@@ -67,7 +67,7 @@ public section
       hdr.set_buddy_nonempty (hdr.buddy_nonempty &&& ~~~(1#64 <<< BitVec.ofNat 64 idx))
   else hdr
 
-theorem unlinkPages1_len (pages : List C0PageMeta) (prev next : BitVec 32) :
+private theorem unlinkPages1_len (pages : List C0PageMeta) (prev next : BitVec 32) :
     (unlinkPages1 pages prev next).length = pages.length := by
   dsimp only [unlinkPages1]; split <;> simp
 
@@ -476,7 +476,7 @@ private theorem wp_unlink_prev_branch (Γ : Env) (Q : Post []) (X : XPost) (J : 
       refine wp_setMetaLink Γ Q X J false hp_lt_prev
         (Rfix := bytes h hdr.toBytes ⋆
           array (t := i32) (h + if isSlab then 176#64 else 80#64) heads ⋆ Rrest)
-        (sep_cast hm (by ac_rfl)) fun () m1 hm1 => hJ () m1 ?_
+        (by fperm hm) fun () m1 hm1 => hJ () m1 ?_
       have hp1_eq : unlinkPages1 pages prev next =
           pages.set prev.toNat { pages[prev.toNat]'hp_lt_prev with next_page := next } := by
         dsimp only [unlinkPages1]; rw [ite_eq_left hpn, getD_eq_getElem_pm pages hp_lt_prev]
@@ -588,7 +588,7 @@ theorem heapMem_unlink_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bo
     · intro J2 hJ2
       refine wp_unlink_next_branch Γ Q X J2
         (Rfix := bytes h hdr'.toBytes ⋆ array (t := i32) (h + headOff) heads' ⋆ Rrest)
-        hnext_lt (sep_cast hm1 (by ac_rfl)) fun () m2 hm2 => hJ2 () m2 (sep_cast hm2 (by ac_rfl))
+        hnext_lt (by fperm hm1) fun () m2 hm2 => hJ2 () m2 (by fperm hm2)
   · intro J1 hJ1
     refine wp_unlink_prev_branch Γ Q X J1 isSlab h st.hdr.meta_ptr idx prev next st.hdr heads
       st.pages hprev_lt hidx_heads hidx_lt hm_keep fun () m1 hm1 =>

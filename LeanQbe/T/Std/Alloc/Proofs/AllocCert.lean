@@ -24,6 +24,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Separation
 
 /-!
@@ -126,35 +127,15 @@ public theorem c0AllocCert : SegCert [] c0AllocMod.fns Spec.Slab.allocSpecs := b
 public abbrev c0AllocEnv : Env := Env.ofTable Spec.Slab.allocSpecs
 
 /-- `c0AllocEnv` satisfies every row of `Spec.Slab.allocSpecs`. -/
-public theorem c0AllocEnv_sat : c0AllocEnv.Sat Spec.Slab.allocSpecs :=
+private theorem c0AllocEnv_sat : c0AllocEnv.Sat Spec.Slab.allocSpecs :=
   Env.Sat.ofTable_self Spec.Slab.allocSpecs_nodup
 
 /-- Every function in `c0AllocMod` is well-formed. -/
-public theorem c0AllocMod_allFns_wf : AllFns Fn.Wf c0AllocMod.fns := by
-  rw [c0AllocMod_fns]
-  refine AllFns.append c0BuddyMod_allFns_wf ?_
-  have hmem : ∀ f ∈ c0_slab_fns, f.Wf := fun f hf =>
-    c0AllocMod_wf f (by rw [c0AllocMod_fns]; exact List.mem_append_right _ hf)
-  have step : ∀ {x : Fn} {xs : List Fn},
-      (∀ f ∈ x :: xs, f.Wf) → x.Wf ∧ ∀ f ∈ xs, f.Wf :=
-    fun h => ⟨h _ List.mem_cons_self, fun _ hf => h _ (List.mem_cons_of_mem _ hf)⟩
-  dsimp only [AllFns, c0_slab_fns] at hmem ⊢
-  obtain ⟨w0, hmem⟩ := step hmem; obtain ⟨w1, hmem⟩ := step hmem
-  obtain ⟨w2, hmem⟩ := step hmem; obtain ⟨w3, hmem⟩ := step hmem
-  obtain ⟨w4, hmem⟩ := step hmem; obtain ⟨w5, hmem⟩ := step hmem
-  obtain ⟨w6, hmem⟩ := step hmem; obtain ⟨w7, hmem⟩ := step hmem
-  obtain ⟨w8, hmem⟩ := step hmem; obtain ⟨w9, hmem⟩ := step hmem
-  obtain ⟨w10, hmem⟩ := step hmem; obtain ⟨w11, hmem⟩ := step hmem
-  obtain ⟨w12, hmem⟩ := step hmem; obtain ⟨w13, hmem⟩ := step hmem
-  obtain ⟨w14, hmem⟩ := step hmem; obtain ⟨w15, hmem⟩ := step hmem
-  obtain ⟨w16, hmem⟩ := step hmem; obtain ⟨w17, hmem⟩ := step hmem
-  obtain ⟨w18, hmem⟩ := step hmem; obtain ⟨w19, hmem⟩ := step hmem
-  obtain ⟨w20, _⟩ := step hmem
-  exact ⟨w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14,
-    w15, w16, w17, w18, w19, w20, trivial⟩
+public theorem c0AllocMod_allFns_wf : AllFns Fn.Wf c0AllocMod.fns :=
+  allFns_of_mem c0AllocMod_wf
 
 /-- Table implementation witness for `c0AllocMod` under `c0AllocEnv`. -/
-public theorem c0AllocMod_tableImpl : TableImpl c0AllocEnv c0AllocMod.fns Spec.Slab.allocSpecs :=
+private theorem c0AllocMod_tableImpl : TableImpl c0AllocEnv c0AllocMod.fns Spec.Slab.allocSpecs :=
   c0AllocCert c0AllocEnv (Env.Sat.nil c0AllocEnv) c0AllocEnv_sat
 
 /-- Whole-module soundness proof for full `c0AllocMod` under canonical `c0AllocEnv`. -/
@@ -690,7 +671,7 @@ public theorem nv_alloc_mixed_lifecycle :
   refine ⟨hp1_ne, hp1_al, ?_⟩
   -- Step 2: `c0_calloc(h, 4, 16)` -> `(p2, cap2 = 64)` zeroed!
   apply c0_calloc_sound
-  refine ⟨0x10000#64, 33500, L1, region p1 48 ⋆ emp, sep_cast hm2 (by ac_rfl), ?_⟩
+  refine ⟨0x10000#64, 33500, L1, region p1 48 ⋆ emp, by fperm hm2, ?_⟩
   intro p2 m3 hres2
   rcases hres2 with ⟨_, hfail2, _⟩ |
       ⟨cap2, _, hp2_ne, hp2_al, _, hcap2_ac, _, _, hp2_fit, hp2_none, hm3⟩
@@ -716,7 +697,7 @@ public theorem nv_alloc_mixed_lifecycle :
   -- Step 3: `c0_malloc(h, 5000)` -> `(p3, cap3 = 8192)` large buddy block!
   apply c0_malloc_sound
   refine ⟨0x10000#64, 33500, L2, bytes p2 (List.replicate 64 0) ⋆ region p1 48 ⋆ emp,
-    sep_cast hm3 (by ac_rfl), ?_⟩
+    by fperm hm3, ?_⟩
   intro p3 m4 hres3
   rcases hres3 with ⟨_, hoom3, _⟩ |
       ⟨cap3, hp3_ne, hp3_al, _, hcap3_ac, _, _, _, hp3_none, hm4⟩
@@ -745,7 +726,7 @@ public theorem nv_alloc_mixed_lifecycle :
   -- Step 4: `c0_realloc(h, p1, 300)` -> `(p1', cap1')` preserving prefix bytes!
   have hm4_r : (region p1 48 ⋆
       (AllocHeapInv h 0x10000#64 33500 L3 ⋆ region p3 8192 ⋆
-        bytes p2 (List.replicate 64 0) ⋆ emp)) m4 := sep_cast hm4 (by ac_rfl)
+        bytes p2 (List.replicate 64 0) ⋆ emp)) m4 := by fperm hm4
   have hm4_bs :
       ((fun m => ∃ bs, bs.length = 48 ∧ bytes p1 bs m) ⋆
         (AllocHeapInv h 0x10000#64 33500 L3 ⋆ region p3 8192 ⋆
@@ -759,7 +740,7 @@ public theorem nv_alloc_mixed_lifecycle :
     48, bs1,
     by simp [L3, L2, L1, AllocMap.insert_ne _ (Ne.symm hp3_ne_p1),
         AllocMap.insert_ne _ (Ne.symm hp2_ne_p1)],
-    hbs1_len, sep_cast hm4_b (by ac_rfl), ?_⟩
+    hbs1_len, by fperm hm4_b, ?_⟩
   rw [ite_eq_right (by decide : (300#64 : BitVec 64) ≠ 0#64)]
   intro p1' m5 hres4
   rcases hres4 with ⟨_, hoom4, _⟩ |
@@ -806,26 +787,16 @@ public theorem nv_alloc_mixed_lifecycle :
   refine ⟨0x10000#64, 33500, L4,
     bytes p1' bs1' ⋆ region p3 8192 ⋆ bytes p2 (List.replicate 64 0) ⋆ emp, ?_⟩
   rw [ite_eq_right hp2_p1_nz, hhostile_none]
-  refine ⟨sep_cast hm5 (by ac_rfl), fun err1 m6 herr1 hm6 => ⟨herr1, ?_⟩⟩
+  refine ⟨by fperm hm5, fun err1 m6 herr1 hm6 => ⟨herr1, ?_⟩⟩
   -- Step 6: `c0_freezero(h, p2)` -> `rc2 = freeOk`!
   have hL4_p2 : L4 p2 = some 64 := by
     simp only [L4, AllocMap.insert_ne _ (Ne.symm hp1'_ne_p2), AllocMap.erase_ne _ hp2_ne_p1,
       L3, AllocMap.insert_ne _ (Ne.symm hp3_ne_p2), L2, AllocMap.insert_self]
-  have hm6_reg2 :
-      (AllocHeapInv h 0x10000#64 33500 L4 ⋆ region p2 64 ⋆
-        (bytes p1' bs1' ⋆ region p3 8192 ⋆ emp)) m6 := by
-    have h1 : (bytes p2 (List.replicate 64 0) ⋆
-        (AllocHeapInv h 0x10000#64 33500 L4 ⋆ bytes p1' bs1' ⋆ region p3 8192 ⋆ emp)) m6 :=
-      sep_cast hm6 (by ac_rfl)
-    have h2 : (region p2 64 ⋆
-        (AllocHeapInv h 0x10000#64 33500 L4 ⋆ bytes p1' bs1' ⋆ region p3 8192 ⋆ emp)) m6 :=
-      sep_mono (fun _ hx => by
-        have hr := bytes_to_region hx; rwa [List.length_replicate] at hr) h1
-    exact sep_cast h2 (by ac_rfl)
   apply c0_freezero_sound
   refine ⟨0x10000#64, 33500, L4, bytes p1' bs1' ⋆ region p3 8192 ⋆ emp, ?_⟩
   rw [ite_eq_right hp2_ne, hL4_p2]
-  refine ⟨hm6_reg2, fun m7 hm7 => ⟨rfl, ?_⟩⟩
+  refine ⟨bytes_sep_to_region (bs := List.replicate 64 0) List.length_replicate (by fperm hm6),
+    fun m7 hm7 => ⟨rfl, ?_⟩⟩
   -- Step 7: `c0_free(h, p3)`!
   let L5 : AllocMap := L4.erase p2
   have hL5_p3 : L5 p3 = some 8192 := by
@@ -834,22 +805,16 @@ public theorem nv_alloc_mixed_lifecycle :
   apply c0_free_sound
   refine ⟨0x10000#64, 33500, L5, bytes p1' bs1' ⋆ emp, ?_⟩
   rw [ite_eq_right hp3_ne]
-  refine ⟨8192, hL5_p3, sep_cast hm7 (by ac_rfl), fun m8 hm8 => ?_⟩
+  refine ⟨8192, hL5_p3, by fperm hm7, fun m8 hm8 => ?_⟩
   -- Step 8: `c0_free(h, p1')`!
   let L6 : AllocMap := L5.erase p3
   have hL6_p1' : L6 p1' = some cap1' := by
     simp only [L6, AllocMap.erase_ne _ hp1'_ne_p3, L5, AllocMap.erase_ne _ hp1'_ne_p2,
       L4, AllocMap.insert_self]
-  have hm8_reg1' : (AllocHeapInv h 0x10000#64 33500 L6 ⋆ region p1' cap1' ⋆ emp) m8 := by
-    have h1 : (bytes p1' bs1' ⋆ (AllocHeapInv h 0x10000#64 33500 L6 ⋆ emp)) m8 :=
-      sep_cast hm8 (by ac_rfl)
-    have h2 : (region p1' cap1' ⋆ (AllocHeapInv h 0x10000#64 33500 L6 ⋆ emp)) m8 :=
-      sep_mono (fun _ hx => by rw [← hbs1'_len]; exact bytes_to_region hx) h1
-    exact sep_cast h2 (by ac_rfl)
   apply c0_free_sound
   refine ⟨0x10000#64, 33500, L6, emp, ?_⟩
   rw [ite_eq_right hp1'_ne]
-  refine ⟨cap1', hL6_p1', hm8_reg1', fun m9 hm9 => ?_⟩
+  refine ⟨cap1', hL6_p1', bytes_sep_to_region hbs1'_len (by fperm hm8), fun m9 hm9 => ?_⟩
   -- Step 9: Prove `L6.erase p1' = AllocMap.empty`, reject hostile double free, and destroy!
   have hL_empty : L6.erase p1' = AllocMap.empty := by
     funext q
@@ -919,8 +884,7 @@ public theorem nv_alloc_base0_safety :
   subst hcap1_val
   let L1 : AllocMap := AllocMap.empty.insert p1 32
   refine ⟨hp1_ne, hp1_al, ?_⟩
-  have hm2_r : (region p1 32 ⋆ (AllocHeapInv h 0#64 33500 L1 ⋆ emp)) m2 :=
-    sep_cast hm2 (by ac_rfl)
+  have hm2_r : (region p1 32 ⋆ (AllocHeapInv h 0#64 33500 L1 ⋆ emp)) m2 := by fperm hm2
   have hm2_bs :
       ((fun m => ∃ bs, bs.length = 32 ∧ bytes p1 bs m) ⋆
         (AllocHeapInv h 0#64 33500 L1 ⋆ emp)) m2 :=
@@ -929,7 +893,7 @@ public theorem nv_alloc_base0_safety :
   rcases sep_pure_l.mp hm2_b0 with ⟨hbs1_len, hm2_b⟩
   apply c0_realloc_sound
   dsimp only [c0ReallocSpec]; rw [ite_eq_right hp1_ne]
-  refine ⟨0#64, 33500, L1, emp, 32, bs1, by simp [L1], hbs1_len, sep_cast hm2_b (by ac_rfl), ?_⟩
+  refine ⟨0#64, 33500, L1, emp, 32, bs1, by simp [L1], hbs1_len, by fperm hm2_b, ?_⟩
   rw [ite_eq_right (by decide : (96#64 : BitVec 64) ≠ 0#64)]
   intro p2 m3 hres2
   rcases hres2 with ⟨_, hoom2, _⟩ |
@@ -949,16 +913,11 @@ public theorem nv_alloc_base0_safety :
     · simp [L1, AllocMap.erase_ne _ h1, AllocMap.insert_ne _ h1, AllocMap.empty]
   rw [hL1_erase] at hm3
   let L2 : AllocMap := AllocMap.empty.insert p2 cap2
-  have hm3_reg2 : (AllocHeapInv h 0#64 33500 L2 ⋆ region p2 cap2 ⋆ emp) m3 := by
-    have h1 : (bytes p2 bs2 ⋆ (AllocHeapInv h 0#64 33500 L2 ⋆ emp)) m3 := sep_cast hm3 (by ac_rfl)
-    have h2 : (region p2 cap2 ⋆ (AllocHeapInv h 0#64 33500 L2 ⋆ emp)) m3 :=
-      sep_mono (fun _ hx => by rw [← hbs2_len]; exact bytes_to_region hx) h1
-    exact sep_cast h2 (by ac_rfl)
   refine ⟨hp2_ne, hp2_al, ?_⟩
   apply c0_freezero_sound
   refine ⟨0#64, 33500, L2, emp, ?_⟩
   rw [ite_eq_right hp2_ne, show L2 p2 = some cap2 by simp [L2]]
-  refine ⟨hm3_reg2, fun m4 hm4 => ⟨rfl, ?_⟩⟩
+  refine ⟨bytes_sep_to_region hbs2_len (by fperm hm3), fun m4 hm4 => ⟨rfl, ?_⟩⟩
   have hL2_erase : L2.erase p2 = AllocMap.empty := by
     funext q; by_cases h2 : q = p2
     · subst h2; simp [AllocMap.empty]

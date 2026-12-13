@@ -162,10 +162,8 @@ private theorem slab_unlink_build_state {h poolBase : BitVec 64} {poolCap : Nat}
     liveAt_congr (by unfold HeapState.dataBase; exact hf.2.2.2.1)
       (by unfold HeapState.dataEnd; exact hf.2.2.2.2.1) hlen3 hall_meta, hdata3⟩
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_unlink`. -/
-theorem c0_slab_unlink_wp (Γ : Env) :
+public theorem c0_slab_unlink_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_unlink.as) (m : Mem 64) (Q : Post c0_slab_unlink.rs) (X : XPost),
     c0SlabUnlinkSpec xs m Q X → Func.wp Γ c0_slab_unlink.body xs m Q X := by
   dsimp [c0_slab_unlink]
@@ -227,8 +225,6 @@ theorem c0_slab_unlink_wp (Γ : Env) :
           have hfin := heapMem_finish_unlink (st := st) (st' := st') (Rrest := R) hp_lt2
             hha.symm hgeom'.2.2.2.2.1 hgeom'.2.2.2.2.2.1 hgeom'.2.2.2.2.2.2.1 rfl
             rfl hgeom'.2.2.2.2.2.2.2.1 rfl rfl rfl rfl rfl hlen3 hdata_eq hm3
-          rwa [sep_emp] at hfin
-
-end
+          fperm hfin
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

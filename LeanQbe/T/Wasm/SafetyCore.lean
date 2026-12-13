@@ -76,7 +76,7 @@ private theorem emitDivRemCore_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitDivRemCore retTys fuel n minC neg1C signed trapOvf code a b k) mem := by
   have htrap := wp_mkTrapExpr (Γ := Γ) (X := X) retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm
-  simp only [emitDivRemCore]; wasm_wp_let; rw [wp_jnz_]
+  dsimp only [emitDivRemCore]; wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun _ => htrap, fun hz => ?_⟩; rw [arg_var_val] at hz
   cases signed <;> simp only [↓reduceIte, Bool.false_eq_true]
   · rw [wp_let_]; exact hcode a.val b.val _ hz (fun h => by cases h) (fun r => hk (.var r))
@@ -332,10 +332,13 @@ private theorem setLocal_getLocalVal32_ne :
   | t :: _, (_, _), _, 0, _ + 1, v, h, _ => by
     cases t <;> cases v <;> dsimp only [setLocal] at h <;> cases h <;> rfl
   | t :: ts, (_, as), _, idx + 1, 0, v, h, _ => by
-    simp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩; cases t <;> rfl
-  | _ :: ts, (_, as), _, idx + 1, j + 1, v, h, hne => by
-    simp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩
-    exact setLocal_getLocalVal32_ne ts as as' idx j v hs (by omega)
+    cases t <;> (
+      dsimp only [setLocal] at h; peel1 h => as' hs; try rcases h with ⟨rfl⟩
+      try rfl)
+  | t :: ts, (_, as), _, idx + 1, j + 1, v, h, hne => by
+    cases t <;> (
+      dsimp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩
+      exact setLocal_getLocalVal32_ne ts as as' idx j v hs (by omega))
 
 theorem setLocal_getLocalVal32_self :
     ∀ (ts : List WValTy) (locs locs' : Tup (Arg Val) (ts.map WValTy.toTy))
@@ -345,9 +348,10 @@ theorem setLocal_getLocalVal32_self :
   | [], (), _, _, _, _, h => by cases h
   | .i32 :: _, (_, _), _, 0, _, _, h => by cases h; rfl
   | .i64 :: _, (_, _), _, 0, _, _, h => by cases h
-  | _ :: ts, (_, as), _, idx + 1, a, orig, h => by
-    simp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩
-    exact setLocal_getLocalVal32_self ts as as' idx a orig hs
+  | t :: ts, (_, as), _, idx + 1, a, orig, h => by
+    cases t <;> (
+      dsimp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩
+      exact setLocal_getLocalVal32_self ts as as' idx a orig hs)
 
 theorem StkOriginOk.clearStkOrigin {locTys : List WValTy}
     {locs locs' : Tup (Arg Val) (locTys.map WValTy.toTy)} {idx : Nat} {v : SVal Val}
@@ -477,12 +481,12 @@ theorem CheckedInv.copyOnSet {locTys : List WValTy}
     CheckedInv locTys locs' curLen (cb.copyOnSet idx v.i32Origin) := by
   have hinv : CheckedInv locTys locs' curLen (cb.invalidate idx) := h.invalidate hset
   cases v with
-  | i64 _ => simpa [CheckedBnd.copyOnSet, SVal.i32Origin] using hinv
+  | i64 _ => exact hinv
   | i32 a orig =>
     cases orig with
-    | none => simpa [CheckedBnd.copyOnSet, SVal.i32Origin] using hinv
+    | none => exact hinv
     | some p =>
-      simp only [CheckedBnd.copyOnSet]
+      dsimp only [CheckedBnd.copyOnSet, SVal.i32Origin]
       by_cases hpeq : p == idx
       · simp only [hpeq, ↓reduceIte, Nat.lt_irrefl]; exact hinv
       · simp only [hpeq, Bool.false_eq_true, ↓reduceIte]

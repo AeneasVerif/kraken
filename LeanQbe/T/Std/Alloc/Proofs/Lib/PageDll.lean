@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Std.Alloc.Spec.Base
+import LeanQbe.T.Logic.BvBits
 
 /-!
 # Out-of-Band `u32` Index Doubly-Linked List & Bitmask Lemmas (`Proofs/Lib/PageDll.lean`)
@@ -22,38 +23,33 @@ set_option autoImplicit false
 namespace LeanQbe.T.Std.Alloc.Proofs.Lib
 
 open LeanQbe.T.Std.Alloc.Spec
-
-public section
+open LeanQbe.T.BvBits
 
 /-! ## 1. `u32` Page Index & `nilPage` Helpers -/
 
-theorem ofNat32_toNat_of_lt {i : Nat} (hi : i < 2 ^ 32) :
-    (BitVec.ofNat 32 i).toNat = i := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi]
+public theorem ofNat32_toNat_of_lt {i : Nat} (hi : i < 2 ^ 32) :
+    (BitVec.ofNat 32 i).toNat = i :=
+  bv_toNat_ofNat_lt hi
 
-theorem ofNat32_toNat_of_le {i : Nat} (hi : i ≤ maxPages) :
+public theorem ofNat32_toNat_of_le {i : Nat} (hi : i ≤ maxPages) :
     (BitVec.ofNat 32 i).toNat = i :=
   ofNat32_toNat_of_lt (by unfold maxPages at hi; omega)
 
-theorem ofNat32_ne_nilPage {i : Nat} (hi : i ≤ maxPages) :
+public theorem ofNat32_ne_nilPage {i : Nat} (hi : i ≤ maxPages) :
     BitVec.ofNat 32 i ≠ nilPage := fun h => by
   have hto := congrArg BitVec.toNat h
   rw [ofNat32_toNat_of_le hi] at hto; unfold maxPages at hi; unfold nilPage at hto
   have : (0xFFFFFFFF#32 : BitVec 32).toNat = 0xFFFFFFFF := rfl; omega
 
-theorem ofNat32_inj {i j : Nat} (hi : i < 2 ^ 32) (hj : j < 2 ^ 32)
-    (h : BitVec.ofNat 32 i = BitVec.ofNat 32 j) : i = j := by
-  have hto := congrArg BitVec.toNat h
-  rwa [ofNat32_toNat_of_lt hi, ofNat32_toNat_of_lt hj] at hto
-
-theorem getD_eq_getElem_pm (pages : List C0PageMeta) {i : Nat} (hi : i < pages.length) :
+public theorem getD_eq_getElem_pm (pages : List C0PageMeta) {i : Nat} (hi : i < pages.length) :
     pages.getD i default = pages[i]'hi := by simp [List.getD_eq_getElem?_getD, hi]
 
-theorem getD_set_self_pm (pages : List C0PageMeta) {i : Nat} (hi : i < pages.length)
+public theorem getD_set_self_pm (pages : List C0PageMeta) {i : Nat} (hi : i < pages.length)
     (pm : C0PageMeta) : (pages.set i pm).getD i default = pm := by
   simp [List.getD_eq_getElem?_getD, hi]
 
-theorem getD_set_ne_pm (pages : List C0PageMeta) {i j : Nat} (hne : j ≠ i) (pm : C0PageMeta) :
+public theorem getD_set_ne_pm (pages : List C0PageMeta) {i j : Nat} (hne : j ≠ i)
+    (pm : C0PageMeta) :
     (pages.set i pm).getD j default = pages.getD j default := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
 
@@ -69,7 +65,7 @@ private theorem list_eq_append_singleton_of_getLast?_eq_some {α : Type} :
 
 /-! ## 2. Basic `PageDll` Properties & Frame Invariance -/
 
-theorem PageDll.mem_lt {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.mem_lt {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
     (h : PageDll pages prev hd xs) : ∀ {i : Nat}, i ∈ xs → i < pages.length := by
   induction xs generalizing prev hd with
   | nil => intro _ hm; nomatch hm
@@ -77,7 +73,7 @@ theorem PageDll.mem_lt {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : Lis
     rcases h with ⟨ha, _, _, hrest⟩; intro i hi
     exact (List.mem_cons.mp hi).elim (fun h => h ▸ ha) (ih hrest)
 
-theorem PageDll.hd_eq_nil_iff {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.hd_eq_nil_iff {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
     (hlen : pages.length ≤ maxPages) (h : PageDll pages prev hd xs) :
     hd = nilPage ↔ xs = [] := by
   cases xs with
@@ -86,7 +82,7 @@ theorem PageDll.hd_eq_nil_iff {pages : List C0PageMeta} {prev hd : BitVec 32} {x
     rcases h with ⟨ha, rfl, _, _⟩
     exact ⟨fun heq => absurd heq (ofNat32_ne_nilPage (by omega)), fun hnil => nomatch hnil⟩
 
-theorem PageDll.hd_ne_nil {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.hd_ne_nil {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
     (h : PageDll pages prev hd xs) (hne : hd ≠ nilPage) :
     ∃ (i : Nat) (rest : List Nat) (hi : i < pages.length),
       xs = i :: rest ∧ hd = BitVec.ofNat 32 i ∧
@@ -97,7 +93,8 @@ theorem PageDll.hd_ne_nil {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : 
   | cons a rest =>
     rcases h with ⟨ha, hhd, hprev, hrest⟩; exact ⟨a, rest, ha, rfl, hhd, hprev, hrest⟩
 
-theorem PageDll.set_of_not_mem {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.set_of_not_mem {pages : List C0PageMeta} {prev hd : BitVec 32}
+    {xs : List Nat}
     (h : PageDll pages prev hd xs) {j : Nat} (hj : j ∉ xs) (pm : C0PageMeta) :
     PageDll (pages.set j pm) prev hd xs := by
   induction xs generalizing prev hd with
@@ -109,7 +106,7 @@ theorem PageDll.set_of_not_mem {pages : List C0PageMeta} {prev hd : BitVec 32} {
     have hget : (pages.set j pm)[a]'ha' = pages[a]'ha := List.getElem_set_ne hne ha'
     exact ⟨ha', hhd, hget ▸ hprev, hget ▸ ih hrest (fun hm => hj (List.mem_cons_of_mem _ hm))⟩
 
-theorem PageDll.set_nonlink {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.set_nonlink {pages : List C0PageMeta} {prev hd : BitVec 32} {xs : List Nat}
     (h : PageDll pages prev hd xs) {j : Nat} {pm : C0PageMeta}
     (hprev : pm.prev_page = (pages.getD j default).prev_page)
     (hnext : pm.next_page = (pages.getD j default).next_page) :
@@ -130,14 +127,15 @@ theorem PageDll.set_nonlink {pages : List C0PageMeta} {prev hd : BitVec 32} {xs 
 
 /-! ## 3. `PageDll` Push -/
 
-theorem PageDll.push_nil {pages : List C0PageMeta} {i : Nat} (hi : i < pages.length)
+public theorem PageDll.push_nil {pages : List C0PageMeta} {i : Nat} (hi : i < pages.length)
     (pmI : C0PageMeta) (hprev : pmI.prev_page = nilPage) (hnext : pmI.next_page = nilPage) :
     PageDll (pages.set i pmI) nilPage (BitVec.ofNat 32 i) [i] := by
   have hi' : i < (pages.set i pmI).length := by simp [hi]
   exact ⟨hi', rfl, by rw [List.getElem_set_self hi']; exact hprev,
     by rw [List.getElem_set_self hi']; exact hnext⟩
 
-theorem PageDll.push_cons {pages : List C0PageMeta} {hd : BitVec 32} {old : Nat} {rest : List Nat}
+public theorem PageDll.push_cons {pages : List C0PageMeta} {hd : BitVec 32} {old : Nat}
+    {rest : List Nat}
     (h : PageDll pages nilPage hd (old :: rest)) (hnodup : (old :: rest).Nodup)
     {i : Nat} (hi : i < pages.length) (hnot : i ∉ old :: rest)
     (pmI : C0PageMeta) (hprev : pmI.prev_page = nilPage) (hnext : pmI.next_page = hd) :
@@ -185,7 +183,7 @@ private theorem PageDll.append_split {pages : List C0PageMeta} {prev hd : BitVec
       simpa using ih hrest
 
 /-- Extract structural predecessor/successor metadata for any node `i ∈ xs` in a nodup `PageDll`. -/
-theorem PageDll.unlink_split {pages : List C0PageMeta} {hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.unlink_split {pages : List C0PageMeta} {hd : BitVec 32} {xs : List Nat}
     (hlen : pages.length ≤ maxPages) (h : PageDll pages nilPage hd xs) (hnodup : xs.Nodup)
     {i : Nat} (hi : i ∈ xs) :
     ∃ (pre suf : List Nat) (hilt : i < pages.length),
@@ -287,7 +285,7 @@ private theorem PageDll.splice_pre {pages pages' : List C0PageMeta} {prev hd : B
       exact ih hrest (fun x hx => hagree x (List.mem_cons_of_mem _ hx))
 
 /-- Master `PageDll` unlink theorem covering all 4 `(prev, next)` combinations in one step. -/
-theorem PageDll.unlink {pages : List C0PageMeta} {hd : BitVec 32} {xs : List Nat}
+public theorem PageDll.unlink {pages : List C0PageMeta} {hd : BitVec 32} {xs : List Nat}
     (hlen : pages.length ≤ maxPages) (h : PageDll pages nilPage hd xs) (hnodup : xs.Nodup)
     {i : Nat} (hi : i ∈ xs) (pmCleared : C0PageMeta) :
     ∃ (pre suf : List Nat) (hilt : i < pages.length),
@@ -525,49 +523,41 @@ theorem PageDll.unlink {pages : List C0PageMeta} {hd : BitVec 32} {xs : List Nat
 
 /-! ## 5. `buddy_nonempty` Bitmask & `c0_ctz64` Lemmas -/
 
-private theorem bv64_shl1_getLsbD {ord j : Nat} (hord : ord < 64) (hj : j < 64) :
+private theorem bv64_shl1_getLsbD {ord j : Nat} (hord : ord < 64) :
     (1#64 <<< BitVec.ofNat 64 ord).getLsbD j = decide (j = ord) := by
-  have hsh : (BitVec.ofNat 64 ord).toNat = ord := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.shiftLeft_eq', hsh, BitVec.getLsbD_shiftLeft]
-  by_cases hjeq : j = ord
-  · subst hjeq; simp [hj, Nat.sub_self]
-  · by_cases hlt : j < ord
-    · simp [hj, hjeq, hlt]
-    · simp [hj, hjeq, hlt, BitVec.getLsbD_one, show j - ord ≠ 0 by omega]
+  rw [BitVec.shiftLeft_eq', bv_toNat_ofNat_lt (by omega : ord < 2 ^ 64)]
+  exact bv_getLsbD_bitmask hord j
 
-theorem bv64_or_shl_getLsbD (mask : BitVec 64) {ord : Nat} (hord : ord < 64)
-    (j : Nat) (hj : j < 64) :
+public theorem bv64_or_shl_getLsbD (mask : BitVec 64) {ord : Nat} (hord : ord < 64)
+    (j : Nat) (_hj : j < 64) :
     (mask ||| (1#64 <<< BitVec.ofNat 64 ord)).getLsbD j =
       (mask.getLsbD j || decide (j = ord)) := by
-  rw [BitVec.getLsbD_or, bv64_shl1_getLsbD hord hj]
+  rw [BitVec.getLsbD_or, bv64_shl1_getLsbD hord]
 
-theorem bv64_and_not_shl_getLsbD (mask : BitVec 64) {ord : Nat} (hord : ord < 64)
+public theorem bv64_and_not_shl_getLsbD (mask : BitVec 64) {ord : Nat} (hord : ord < 64)
     (j : Nat) (hj : j < 64) :
     (mask &&& ~~~(1#64 <<< BitVec.ofNat 64 ord)).getLsbD j =
       (mask.getLsbD j && decide (j ≠ ord)) := by
-  rw [BitVec.getLsbD_and, BitVec.getLsbD_not, bv64_shl1_getLsbD hord hj]
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_not, bv64_shl1_getLsbD hord]
   by_cases h : j = ord <;> simp [hj, h]
 
-theorem bv64_shr_eq_zero_iff (mask : BitVec 64) {ord : Nat} (hord : ord < 64) :
+public theorem bv64_shr_eq_zero_iff (mask : BitVec 64) {ord : Nat} (hord : ord < 64) :
     mask >>> BitVec.ofNat 64 ord = 0#64 ↔
       ∀ k, ord ≤ k → k < 64 → mask.getLsbD k = false := by
-  have hsh : (BitVec.ofNat 64 ord).toNat = ord := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.ushiftRight_eq', hsh]
+  rw [BitVec.ushiftRight_eq', bv_toNat_ofNat_lt (by omega : ord < 2 ^ 64)]
   constructor
-  · intro hz k hk1 hk2
+  · intro hz k hk1 _
     have hbit := congrArg (fun x => x.getLsbD (k - ord)) hz
     simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero,
       show ord + (k - ord) = k by omega] at hbit
     exact hbit
-  · intro hall; apply BitVec.eq_of_getLsbD_eq; intro j hj
+  · intro hall; apply BitVec.eq_of_getLsbD_eq; intro j _
     rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero]
     by_cases hlt : ord + j < 64
     · exact hall (ord + j) (by omega) hlt
     · exact BitVec.getLsbD_of_ge mask _ (by omega)
 
-theorem bv64_ctz_of_shr_ne_zero {mask : BitVec 64} {ord : Nat} (hord : ord < numOrders)
+public theorem bv64_ctz_of_shr_ne_zero {mask : BitVec 64} {ord : Nat} (hord : ord < numOrders)
     (hupper : ∀ k, numOrders ≤ k → k < 64 → mask.getLsbD k = false)
     (hne : mask >>> BitVec.ofNat 64 ord ≠ 0#64) :
     let avail := mask >>> BitVec.ofNat 64 ord
@@ -577,8 +567,8 @@ theorem bv64_ctz_of_shr_ne_zero {mask : BitVec 64} {ord : Nat} (hord : ord < num
   let avail := mask >>> BitVec.ofNat 64 ord
   change avail.reverse.clz.toNat < 64 ∧ ord + avail.reverse.clz.toNat < numOrders ∧
     mask.getLsbD (ord + avail.reverse.clz.toNat) = true
-  have hsh : (BitVec.ofNat 64 ord).toNat = ord := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold numOrders at hord; omega)]
+  have hsh : (BitVec.ofNat 64 ord).toNat = ord :=
+    bv_toNat_ofNat_lt (by unfold numOrders at hord; omega)
   have hctz_lt : avail.reverse.clz.toNat < 64 := by
     have h := (BitVec.ctz_lt_iff_ne_zero (x := avail)).mpr hne
     rw [BitVec.ctz_eq_reverse_clz] at h; simpa [BitVec.lt_def] using h
@@ -594,7 +584,5 @@ theorem bv64_ctz_of_shr_ne_zero {mask : BitVec 64} {ord : Nat} (hord : ord < num
   have hlt24 : ord + avail.reverse.clz.toNat < numOrders := Classical.byContradiction fun hge => by
     rw [hupper _ (by omega) hlt64] at hbit_mask; nomatch hbit_mask
   exact ⟨hctz_lt, hlt24, hbit_mask⟩
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Lib

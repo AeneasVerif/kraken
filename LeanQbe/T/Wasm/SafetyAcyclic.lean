@@ -11,15 +11,13 @@ proves `lowerFuncBody_take_eq`, `wasmAcyclicAux_drop`, and `lowerModule_checkAcy
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T LeanQbe.T.LinkScc
 
 mutual
 /-- Check that all `.call` targets inside `i` have function index `< bound`. -/
-@[expose] def wasmInstrCallsBelow (bound : Nat) : WInstr → Bool
+@[expose] public def wasmInstrCallsBelow (bound : Nat) : WInstr → Bool
   | .block _ body => wasmSeqCallsBelow bound body
   | .loop _ body => wasmSeqCallsBelow bound body
   | .if_ _ t e => wasmSeqCallsBelow bound t && wasmSeqCallsBelow bound e
@@ -27,18 +25,18 @@ mutual
   | _ => true
 
 /-- Check that all `.call` targets in an instruction sequence have function index `< bound`. -/
-@[expose] def wasmSeqCallsBelow (bound : Nat) : List WInstr → Bool
+@[expose] public def wasmSeqCallsBelow (bound : Nat) : List WInstr → Bool
   | [] => true
   | i :: rest => wasmInstrCallsBelow bound i && wasmSeqCallsBelow bound rest
 end
 
 /-- Check that every function in `fs` (starting at index `idx`) only calls earlier functions. -/
-@[expose] def wasmAcyclicAux (idx : Nat) : List WFunc → Bool
+@[expose] public def wasmAcyclicAux (idx : Nat) : List WFunc → Bool
   | [] => true
   | f :: fs => wasmSeqCallsBelow idx f.body && wasmAcyclicAux (idx + 1) fs
 
 /-- Decidable syntactic callee-first acyclicity check on a `WModule`. -/
-@[expose] def wasmAcyclic (m : WModule) : Bool := wasmAcyclicAux 0 m.funcs
+@[expose] public def wasmAcyclic (m : WModule) : Bool := wasmAcyclicAux 0 m.funcs
 
 private theorem lowerSimpleInstr_take_eq {V : Ty → Type} {L : List Ty → Type}
     (ctx : WLowerCtx) (fs : List WFunc) (bound : Nat) (hfs : ctx.funcs = fs)
@@ -262,7 +260,7 @@ private theorem lowerFuncBodyCore_take_eq {V : Ty → Type} {L : List Ty → Typ
       body (Nat.le_refl _) hb _ _
       (fun _ _ s _ => by dsimp only; cases popArgsAux ctx.retTys s <;> rfl))
 
-theorem lowerFuncBody_take_eq (m : WModule) (bound : Nat) (f : WFunc) (ft : WFuncTy)
+public theorem lowerFuncBody_take_eq (m : WModule) (bound : Nat) (f : WFunc) (ft : WFuncTy)
     (hb : wasmSeqCallsBelow bound f.body = true) :
     lowerFuncBody { m with funcs := m.funcs.take bound } f ft = lowerFuncBody m f ft := by
   funext V L xs; dsimp only [lowerFuncBody]
@@ -301,7 +299,7 @@ private theorem lowerFn_callsOk_take (m : WModule) (bound : Nat) (f : WFunc)
         (Tup.units (lowerFn { m with funcs := m.funcs.take bound } f).as)) at h1
   rwa [hbodyEq] at h1
 
-theorem wasmAcyclicAux_drop :
+public theorem wasmAcyclicAux_drop :
     ∀ (fs : List WFunc) (idx : Nat), wasmAcyclicAux idx fs = true →
       ∀ (k : Nat) (f : WFunc), fs[k]? = some f → wasmSeqCallsBelow (idx + k) f.body = true
   | [], _, _, _, _, hk => by cases hk
@@ -314,7 +312,7 @@ theorem wasmAcyclicAux_drop :
 /-- Universal acyclicity theorem: ANY validated callee-first Wasm module (`validateModule m = true`
 and `wasmAcyclic m = true`) lowers to a QBE module satisfying `(lowerModule m).checkAcyclic = true`
 without requiring kernel reduction of `lowerSeq`. -/
-theorem lowerModule_checkAcyclic {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_checkAcyclic {m : WModule} (hv : validateModule m = true)
     (hacyc : wasmAcyclic m = true) : (lowerModule m).checkAcyclic = true := by
   have hnd : (lowerModule m).checkNamesNodup = true := by
     dsimp only [Module.checkNamesNodup]; rw [listNodup_iff]; exact lowerModule_namesNodup hv

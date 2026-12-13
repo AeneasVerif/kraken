@@ -13,6 +13,7 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.BvBits
 import Kraken.Separation
 
 /-!
@@ -30,6 +31,7 @@ namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC
 open LeanQbe.T.Std.Alloc.Src.Slab
 open LeanQbe.T.Std.Alloc.Spec
@@ -53,23 +55,15 @@ private theorem bv32_ctz_pow2 {run : BitVec 32} {ord : Nat} (hord : ord < numOrd
   have hctz_lt : run.ctz.toNat < 32 := by
     have := (BitVec.ctz_lt_iff_ne_zero (x := run)).mpr hne
     simpa [BitVec.lt_def] using this
-  have hbit : ∀ j, j < 32 → run.getLsbD j = decide (j = ord) := fun j hj => by
-    rw [hrun_bv, BitVec.getLsbD_shiftLeft]
-    by_cases hjo : j = ord
-    · subst hjo; simp [hj]
-    · by_cases hlt : j < ord
-      · simp [hj, hlt, hjo]
-      · have hsub : j - ord ≠ 0 := by omega
-        simp [hj, show ¬(j < ord) by omega, hjo, BitVec.getLsbD_one, hsub]
+  have hbit : run.getLsbD run.ctz.toNat = decide (run.ctz.toNat = ord) := by
+    rw [hrun_bv]; exact bv_getLsbD_bitmask hord32 _
   have ht := BitVec.getLsbD_true_ctz_of_ne_zero hne
-  rw [hbit _ hctz_lt] at ht
+  rw [hbit] at ht
   have heq : run.ctz.toNat = ord := of_decide_eq_true ht
   rwa [BitVec.ctz_eq_reverse_clz] at heq
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_try_free`. -/
-theorem c0_try_free_wp (Γ : Env)
+public theorem c0_try_free_wp (Γ : Env)
     (hSlabFree : Γ.Has "c0_slab_free" c0SlabFreeSpec)
     (hBuddyFree : Γ.Has "c0_buddy_free" c0BuddyFreeSpec) :
     ∀ (xs : Tup Val c0_try_free.as) (m : Mem 64) (Q : Post c0_try_free.rs) (X : XPost),
@@ -94,13 +88,12 @@ theorem c0_try_free_wp (Γ : Env)
       cases hlp : live p with
       | some cap =>
         rw [hlp] at hbranch; rcases hbranch with ⟨hm, hQ⟩
-        have hm' : (AllocHeapInv h poolBase poolCap live ⋆ (region p cap ⋆ R)) m :=
-          sep_cast hm (by ac_rfl)
+        have hm' : (AllocHeapInv h poolBase poolCap live ⋆ (region p cap ⋆ R)) m := by fperm hm
         rcases sep_ex_l.mp hm' with ⟨st, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hawf, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hlive, hm1⟩
         refine ⟨st, hawf, hlive, ?_⟩
-        rw [hlive, hlp]; exact ⟨sep_cast hm1 (by ac_rfl), hQ⟩
+        rw [hlive, hlp]; exact ⟨by fperm hm1, hQ⟩
       | none =>
         rw [hlp] at hbranch; rcases hbranch with ⟨hm, hQ⟩
         rcases sep_ex_l.mp hm with ⟨st, hm1⟩
@@ -128,43 +121,26 @@ theorem c0_try_free_wp (Γ : Env)
       by_cases hsl : (st.pages.getD pidxBv.toNat default).state = pageSlab
       · -- Slab page: delegate directly to `c0_slab_free(h, pidx, po)`!
         have hsl_elem : (st.pages[pidxBv.toNat]'hp_lt).state = 3#8 := by rwa [← hgd]
-        cases hlp : st.liveAt p with
-        | some cap =>
-          rw [hlp] at hmatch; rcases hmatch with ⟨hm, hQ⟩
-          have hm_f := hm_hdr_fn (region p cap ⋆ R) (sep_cast hm (by ac_rfl))
-          generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              apply wp_call_of_spec; apply hSlabFree; dsimp only [vals, Arg.val]
-              refine ⟨poolBase, poolCap, st, R, hawf, hp_np, hpo_lt, hsl, ?_⟩
-              exact (show (let p' := st.pageAddr pidxBv.toNat + BitVec.ofNat 64 poBv.toNat
-                match st.liveAt p' with
-                | some cap => (heapMem st ⋆ region p' cap ⋆ R) m ∧
-                    ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p') ⋆ R) m' →
-                      Q (freeOk, ()) m'
-                | none => (heapMem st ⋆ R) m ∧
-                    ∀ err m', err ≠ freeOk →
-                      (AllocHeapInv h poolBase poolCap st.liveAt ⋆ R) m' → Q (err, ()) m') by
-                dsimp only; rw [hp_recon, hlp]; exact ⟨hm, hQ⟩)
-        | none =>
-          rw [hlp] at hmatch; rcases hmatch with ⟨hm, hQ⟩
-          have hm_f := hm_hdr_fn R hm
-          generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              apply wp_call_of_spec; apply hSlabFree; dsimp only [vals, Arg.val]
-              refine ⟨poolBase, poolCap, st, R, hawf, hp_np, hpo_lt, hsl, ?_⟩
-              exact (show (let p' := st.pageAddr pidxBv.toNat + BitVec.ofNat 64 poBv.toNat
-                match st.liveAt p' with
-                | some cap => (heapMem st ⋆ region p' cap ⋆ R) m ∧
-                    ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p') ⋆ R) m' →
-                      Q (freeOk, ()) m'
-                | none => (heapMem st ⋆ R) m ∧
-                    ∀ err m', err ≠ freeOk →
-                      (AllocHeapInv h poolBase poolCap st.liveAt ⋆ R) m' → Q (err, ()) m') by
-                dsimp only; rw [hp_recon, hlp]; exact ⟨hm, hQ⟩)
+        have ⟨R', hm_all⟩ : ∃ R', (heapMem st ⋆ R') m := by
+          cases hlp : st.liveAt p with
+          | none => rw [hlp] at hmatch; exact ⟨R, hmatch.1⟩
+          | some cap => rw [hlp] at hmatch; exact ⟨region p cap ⋆ R, by fperm hmatch.1⟩
+        have hm_f := hm_hdr_fn R' hm_all
+        generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_of_spec; apply hSlabFree; dsimp only [vals, Arg.val]
+            refine ⟨poolBase, poolCap, st, R, hawf, hp_np, hpo_lt, hsl, ?_⟩
+            exact (show (let p' := st.pageAddr pidxBv.toNat + BitVec.ofNat 64 poBv.toNat
+              match st.liveAt p' with
+              | some cap => (heapMem st ⋆ region p' cap ⋆ R) m ∧
+                  ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p') ⋆ R) m' →
+                    Q (freeOk, ()) m'
+              | none => (heapMem st ⋆ R) m ∧
+                  ∀ err m', err ≠ freeOk →
+                    (AllocHeapInv h poolBase poolCap st.liveAt ⋆ R) m' → Q (err, ()) m') by
+              dsimp only; rwa [hp_recon])
       · have hsl_ne : (st.pages[pidxBv.toNat]'hp_lt).state ≠ 3#8 := by rwa [← hgd]
         have hsl_ne32 : BitVec.setWidth 32 (st.pages[pidxBv.toNat]'hp_lt).state ≠ 3#32 :=
           mt (bv8_sw32_eq_iff (by decide)).mp hsl_ne
@@ -189,7 +165,7 @@ theorem c0_try_free_wp (Γ : Env)
               bv32_ctz_pow2 hord24 (by rw [← hgd]; exact hrun_eq)
             have hm_f := hm_hdr_fn
               (region p ((st.pages.getD pidxBv.toNat default).run_pages.toNat * Spec.pageSize) ⋆ R)
-              (sep_cast hm (by ac_rfl))
+              (by fperm hm)
             clear hm
             generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
             sym =>
@@ -323,7 +299,7 @@ theorem c0_try_free_wp (Γ : Env)
               unfold heapMem; rw [← hha]; framecalc using hm_hdr
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_free`. -/
-theorem c0_free_wp (Γ : Env)
+public theorem c0_free_wp (Γ : Env)
     (hTryFree : Γ.Has "c0_try_free" c0TryFreeSpec) :
     ∀ (xs : Tup Val c0_free.as) (m : Mem 64) (Q : Post c0_free.rs) (X : XPost),
     c0FreeSpec xs m Q X → Func.wp Γ c0_free.body xs m Q X := by
@@ -335,14 +311,10 @@ theorem c0_free_wp (Γ : Env)
   by_cases hp0 : p = 0#64
   · rw [ite_eq_left hp0] at hbranch ⊢
     rcases hbranch with ⟨hm, hQ⟩
-    refine ⟨hm, fun m' hm' => ?_⟩
-    sym => fsteps; tactic => exact hm'
+    exact ⟨hm, fun m' hm' => by sym => fsteps; tactic => exact hm'⟩
   · rw [ite_eq_right hp0] at hbranch ⊢
     rcases hbranch with ⟨cap, hlive, hm, hQ⟩
     rw [hlive]
-    refine ⟨hm, fun m' hm' => ?_⟩
-    sym => fsteps; tactic => exact hm'
-
-end
+    exact ⟨hm, fun m' hm' => by sym => fsteps; tactic => exact hm'⟩
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

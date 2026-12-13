@@ -166,9 +166,6 @@ theorem varsTup_rel_nil {V₁ V₂ : Ty → Type} : ∀ {ts : List Ty} {xs₁ : 
   intro ts; induction ts with | nil => exact fun {_ _} => .nil | cons _ _ ih =>
     intro _ _; exact (.cons (.var List.mem_cons_self)
       (TRel_ArgRel_mono (fun _ => List.mem_cons_of_mem _) ih))
-theorem varsTup_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} : ∀ {ts : List Ty} {xs₁ : Tup V₁ ts}
-    {xs₂ : Tup V₂ ts}, TRel (ArgRel (Tup.zip xs₁ xs₂ ++ G)) (varsTup xs₁) (varsTup xs₂) :=
-  TRel_ArgRel_mono (fun _ => List.mem_append_left G) varsTup_rel_nil
 theorem tupAppend_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} : ∀ {as bs : List Ty}
     {a₁ : Tup (Arg V₁) as} {a₂ : Tup (Arg V₂) as} {b₁ : Tup (Arg V₁) bs} {b₂ : Tup (Arg V₂) bs},
     TRel (ArgRel G) a₁ a₂ → TRel (ArgRel G) b₁ b₂ →
@@ -254,7 +251,7 @@ theorem pushArgsAux_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} : ∀ (ts 
     StkRel G (pushArgsAux ts a₁ s₁) (pushArgsAux ts a₂ s₂) := by
   intro ts; induction ts with | nil => exact fun _ hs => hs | cons t _ ih =>
     intro _ _ _ _ ha hs; cases ha with | cons ha has => exact ih has (.cons (SValRel.ofArg t ha) hs)
-theorem getLocalWithOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (orig : Nat) :
+private theorem getLocalWithOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (orig : Nat) :
     ∀ (ts : List WValTy) {l₁ : Tup (Arg V₁) (ts.map WValTy.toTy)}
       {l₂ : Tup (Arg V₂) (ts.map WValTy.toTy)} (idx : Nat), TRel (ArgRel G) l₁ l₂ →
       (getLocalWithOrigin orig ts l₁ idx = none ∧ getLocalWithOrigin orig ts l₂ idx = none) ∨
@@ -459,21 +456,20 @@ private theorem wGroupLoop {ts : List Ty} {b₁ : Tup L₁ [ts] → Tup V₁ ts 
     .jump List.mem_cons_self ha
 end
 
-public section
-
-theorem emitLoadMemLen_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitLoadMemLen_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs} (hk : ∀ {G'},
       (∀ p ∈ G, p ∈ G') → ∀ ml₁ ml₂, ArgRel G' T.i64 ml₁ ml₂ → Wf G' D (k₁ ml₁) (k₂ ml₂)) :
     Wf G D (emitLoadMemLen vc₁ k₁) (emitLoadMemLen vc₂ k₂) := wLoadOff 8#64 hvc hk
-theorem emitLoadAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem emitLoadAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs} (hk : ∀ {G'},
       (∀ p ∈ G, p ∈ G') → ∀ ab₁ ab₂, ArgRel G' T.i64 ab₁ ab₂ → Wf G' D (k₁ ab₁) (k₂ ab₂)) :
     Wf G D (emitLoadAuxBase vc₁ k₁) (emitLoadAuxBase vc₂ k₂) := wLoadOff 24#64 hvc hk
-theorem withAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} (ctx : WLowerCtx)
+public theorem withAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs} (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') →
@@ -482,7 +478,7 @@ theorem withAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   by_cases h0 : ctx.auxBytes == 0 <;> dsimp only [withAuxBase]
   · simp only [h0, ↓reduceIte]; exact hk (fun _ h => h) _ _ (.imm _)
   · simp only [h0, Bool.false_eq_true, ↓reduceIte]; exact emitLoadAuxBase_wf hvc hk
-theorem emitAuxBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+public theorem emitAuxBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {ab₁ f₁ : Arg V₁ T.i64} {ab₂ f₂ : Arg V₂ T.i64}
     (hab : ArgRel G T.i64 ab₁ ab₂) (hf : ArgRel G T.i64 f₁ f₂) (auxBytes : Nat)
     {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32} (hi : ArgRel G T.i32 i₁ i₂) (arg : WMemArg)
@@ -495,7 +491,7 @@ theorem emitAuxBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
     | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
     | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg }) | (apply hk <;> first | wasm_sub | wasm_arg)
     | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
-theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {mb₁ : Arg V₁ T.i64} {mb₂ : Arg V₂ T.i64}
     (hmb : ArgRel G T.i64 mb₁ mb₂) {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32}
     (hi : ArgRel G T.i32 i₁ i₂) (arg : WMemArg) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
@@ -505,7 +501,7 @@ theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
   dsimp only [emitMemAddrUnchecked]; repeat (any_goals first
     | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg }) | (apply hk <;> first | wasm_sub | wasm_arg)
     | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
-theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+public theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64}
     {vc₂ mb₂ ml₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂)
     (hml : ArgRel G T.i64 ml₁ ml₂) (hf : ArgRel G T.i64 f₁ f₂) {i₁ : Arg V₁ T.i32}
@@ -525,15 +521,16 @@ theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
         | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
         | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
         | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
-theorem emitMemSize_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂)
+public theorem emitMemSize_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂)
     {k₁ : Arg V₁ T.i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ T.i32 → Expr V₂ L₂ rs}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ p₁ p₂, ArgRel G' T.i32 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
     Wf G D (emitMemSize vc₁ k₁) (emitMemSize vc₂ k₂) :=
   wLoadOff 8#64 hvc fun hG _ _ hml => wLet2 (.lshr T.i64) hml (.imm _) fun _ _ =>
     wLet1 (.trunc 64 32) (.var List.mem_cons_self) fun _ _ =>
       hk (fun _ h => .tail _ (.tail _ (hG _ h))) _ _ (.var List.mem_cons_self)
-theorem emitMemZeroPage_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem emitMemZeroPage_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {p₁ : Arg V₁ T.i64} {p₂ : Arg V₂ T.i64}
     (hp : ArgRel G T.i64 p₁ p₂) {k₁ : Expr V₁ L₁ rs} {k₂ : Expr V₂ L₂ rs} (hk : Wf G D k₁ k₂) :
     Wf G D (emitMemZeroPage p₁ k₁) (emitMemZeroPage p₂ k₂) :=
@@ -543,7 +540,7 @@ theorem emitMemZeroPage_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
         | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
         | (refine .store ?_ ?_ ?_; { wasm_arg }; { wasm_arg })
         | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))) (by wasm_tr)
-theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+private theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64, T.i32]} {j₂ : L₂ [T.i64, T.i32]}
     (hj : ⟨[T.i64, T.i32], j₁, j₂⟩ ∈ D) {pl₁ nl₁ f₁ d₁ sp₁ : Arg V₁ T.i64}
     {pl₂ nl₂ f₂ d₂ sp₂ : Arg V₂ T.i64} {op₁ : Arg V₁ T.i32} {op₂ : Arg V₂ T.i32}
@@ -556,7 +553,7 @@ theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (by wasm_tr))) (wFuel _ (by wasm_arg) fun _ _ => emitMemZeroPage_wf (by wasm_arg)
         (wLoop3 1#64 65536#64 (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg))))
     (by wasm_tr)) (mkTrapExpr_wf retTys 2#32 (.imm _))
-theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+public theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) (memMaxBytes : BitVec 64) {vc₁ mb₁ f₁ : Arg V₁ T.i64}
     {vc₂ mb₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂)
     (hf : ArgRel G T.i64 f₁ f₂) {d₁ : Arg V₁ T.i32} {d₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
@@ -577,7 +574,7 @@ theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
         | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
         | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg })
         | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
-theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+private theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {bv₁ : Arg V₁ T.i8} {bv₂ : Arg V₂ T.i8} {f₁ r₁ dp₁ : Arg V₁ T.i64}
     {f₂ r₂ dp₂ : Arg V₂ T.i64} (hbv : ArgRel G T.i8 bv₁ bv₂) (hf : ArgRel G T.i64 f₁ f₂)
@@ -587,7 +584,7 @@ theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (.jump (by wasm_mem) (by wasm_tr)) (wFuel _ (by wasm_arg) fun _ _ => .store (by wasm_arg)
       (by wasm_arg) (wLoop3 1#64 1#64 (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg))))
     (by wasm_tr)
-theorem emitMemFillLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+private theorem emitMemFillLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {bv₁ : Arg V₁ T.i8} {bv₂ : Arg V₂ T.i8} {f₁ n₁ dp₁ : Arg V₁ T.i64}
     {f₂ n₂ dp₂ : Arg V₂ T.i64} (hbv : ArgRel G T.i8 bv₁ bv₂) (hf : ArgRel G T.i64 f₁ f₂)
@@ -598,7 +595,7 @@ theorem emitMemFillLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (emitMemFillTail_wf retTys (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg)
         (by wasm_arg)) (wFuel _ (by wasm_arg) fun _ _ => .store (by wasm_arg) (by wasm_arg)
         (wLoop3 8#64 8#64 (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg)))) (by wasm_tr)
-theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+public theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
     {d₁ v₁ n₁ : Arg V₁ T.i32} {d₂ v₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
@@ -617,7 +614,7 @@ theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
       dsimp only [Tup.zip, List.cons_append, List.nil_append]
       apply hk <;> first | wasm_sub | wasm_arg) .nil) fun _ _ => by
       refine emitMemFillLoop_wf retTys ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg
-theorem emitMemCopyTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
+private theorem emitMemCopyTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {f₁ r₁ dp₁ sp₁ : Arg V₁ T.i64} {f₂ r₂ dp₂ sp₂ : Arg V₂ T.i64}
     (hf : ArgRel G T.i64 f₁ f₂) (hr : ArgRel G T.i64 r₁ r₂) (hdp : ArgRel G T.i64 dp₁ dp₂)
@@ -627,7 +624,7 @@ theorem emitMemCopyTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (.jump (by wasm_mem) (by wasm_tr)) (wFuel _ (by wasm_arg) fun _ _ => wLet2 _ (by wasm_arg)
       (.imm _) fun _ _ => wCopyStep fwd T.i8 1#64 (by wasm_mem) (by wasm_arg) (by wasm_arg)
         (by wasm_arg) (by wasm_arg))) (by wasm_tr)
-theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
+private theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {f₁ n₁ dp₁ sp₁ : Arg V₁ T.i64} {f₂ n₂ dp₂ sp₂ : Arg V₂ T.i64}
     (hf : ArgRel G T.i64 f₁ f₂) (hn : ArgRel G T.i64 n₁ n₂) (hdp : ArgRel G T.i64 dp₁ dp₂)
@@ -638,7 +635,7 @@ theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (by wasm_arg)) (wFuel _ (by wasm_arg) fun _ _ => wLet2 _ (by wasm_arg) (.imm _) fun _ _ =>
       wCopyStep fwd T.i64 8#64 (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg)
         (by wasm_arg))) (by wasm_tr)
-theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+public theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
     {d₁ s₁ n₁ : Arg V₁ T.i32} {d₂ s₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
@@ -661,7 +658,5 @@ theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
           exact wLet2 _ (by wasm_arg) (by wasm_arg) fun _ _ => wLet2 _ (by wasm_arg)
             (by wasm_arg) fun _ _ => emitMemCopyLoop_wf _ retTys (by wasm_mem) (by wasm_arg)
               (by wasm_arg) (by wasm_arg) (by wasm_arg)
-
-end
 
 end LeanQbe.T.Wasm

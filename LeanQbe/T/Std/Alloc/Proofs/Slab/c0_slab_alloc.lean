@@ -243,7 +243,7 @@ private theorem slab_alloc_fresh_prep {h poolBase : BitVec 64} {poolCap : Nat}
     dsimp only [pmNew] at hsp
     rw [hsc8] at hsp
     unfold HeapState.pageAddr
-    rw [hsp]; ac_rfl
+    rw [hsp]; sep_perm
   exact ⟨hlay2, hbm2, hcov2_imp hwf1.2.2.1, hnob2_imp hwf1.2.2.2.1,
     by rw [hfp2]; exact hwf1.2.2.2.2, hsfb_other, hldy2, hbm_ne0, hlive2, hdata2⟩
 
@@ -394,28 +394,16 @@ private theorem slab_alloc_fast_prep {h poolBase : BitVec 64} {poolCap : Nat}
     by rw [hfp1]; exact hwf.2.2.2.2, hsfb_other, hldy1, hbm_clr, hup1, hpop_lt,
     hpnz, hpal, hpfit, hlive_none, hlive1, hdata1⟩
 
-private theorem sep_swap12_sa (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
 private theorem sa_split_hdr_sh {Pre Hdr BH SH Flg PM Data Slack R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ PM ⋆ Data ⋆ Slack) ⋆ R) m) :
     (Hdr ⋆ SH ⋆ (Pre ⋆ BH ⋆ Flg ⋆ PM ⋆ Data ⋆ Slack ⋆ R)) m := by
-  have h0 : (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (PM ⋆ (Data ⋆ (Slack ⋆ R)))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_sa Pre Hdr, sep_swap12_sa BH SH, sep_swap12_sa Pre SH] at h0
-  simpa only [sep_assoc] using h0
+  fperm hm
 
 private theorem sa_focus_pm
     {Pre Hdr BH SH Flg PM Take Drop Data Slack R' : Mem 64 → Prop} {m : Mem 64}
     (hm : ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ R') m) :
     (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ R')) m := by
-  have h0 :
-      (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (PM ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ R')))))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_sa Flg PM, sep_swap12_sa SH PM, sep_swap12_sa BH PM,
-    sep_swap12_sa Hdr PM, sep_swap12_sa Pre PM] at h0
-  simpa only [sep_assoc] using h0
+  fperm hm
 
 private theorem sa_repack_fresh
     {PM Pre Hdr BH SH Flg Take Drop Data1 Data2 Slack RegPage RegSlot R : Mem 64 → Prop}
@@ -423,15 +411,9 @@ private theorem sa_repack_fresh
     (hdata : (RegPage ⋆ Data1) = (RegSlot ⋆ Data2))
     (hm : (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data1 ⋆ Slack ⋆ (RegPage ⋆ R))) m) :
     ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data2 ⋆ Slack) ⋆ (RegSlot ⋆ R)) m := by
-  have h0 :
-      (PM ⋆ (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆
-        (Data1 ⋆ (Slack ⋆ (RegPage ⋆ R)))))))))))
-        m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_sa PM Pre, sep_swap12_sa PM Hdr, sep_swap12_sa PM BH,
-    sep_swap12_sa PM SH, sep_swap12_sa PM Flg,
-    sep_swap12_sa Slack RegPage, sep_swap12_sa Data1 RegPage, ← sep_assoc RegPage Data1,
-    hdata, sep_assoc RegSlot Data2, sep_swap12_sa RegSlot Data2, sep_swap12_sa RegSlot Slack] at h0
-  simpa only [sep_assoc] using h0
+  have h0 : ((RegPage ⋆ Data1) ⋆ (PM ⋆ Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Slack ⋆ R)) m :=
+    by fperm hm
+  rw [hdata] at h0; fperm h0
 
 private theorem sa_repack_fast
     {PM Pre Hdr BH SH Flg Take Drop Data0 Data1 Slack RegSlot R : Mem 64 → Prop}
@@ -439,13 +421,7 @@ private theorem sa_repack_fast
     (hdata : Data0 = (RegSlot ⋆ Data1))
     (hm : (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data0 ⋆ Slack ⋆ R)) m) :
     ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data1 ⋆ Slack) ⋆ RegSlot ⋆ R) m := by
-  have h0 :
-      (PM ⋆ (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data0 ⋆ (Slack ⋆ R)))))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [hdata, sep_assoc RegSlot Data1, sep_swap12_sa PM Pre, sep_swap12_sa PM Hdr,
-    sep_swap12_sa PM BH, sep_swap12_sa PM SH, sep_swap12_sa PM Flg,
-    sep_swap12_sa RegSlot Data1, sep_swap12_sa RegSlot Slack] at h0
-  simpa only [sep_assoc] using h0
+  rw [hdata] at hm; fperm hm
 
 /-- Slow path of `c0_slab_alloc`: `slab_head[sc] == NIL` -> fresh 4 KiB page from buddy. -/
 private theorem c0_slab_alloc_slow_wp (Γ : Env)
@@ -829,26 +805,13 @@ private theorem c0_slab_alloc_fast_wp (Γ : Env)
     rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages pidx0.toNat hp_lt] at hm'
     unfold pageMetaCell HeapState.metaAddr at hm'
     have hpm0 := sa_focus_pm hm'
-    refine ⟨_, rfl, hpm0, ?_⟩
-    have h0 :
-        (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx0.toNat))
-           (st.pages[pidx0.toNat]'hp_lt).toBytes ⋆
-         (region st.poolBase st.prefixPad ⋆
-          (bytes h st.hdr.toBytes ⋆
-           (array (t := i32) (h + 80#64) st.buddyHeads ⋆
-            (array (t := i32) (h + 176#64) st.slabHeads ⋆
-             (cell (t := i32) (h + 268#64) st.flags ⋆
-              pageMetaArray st.hdr.meta_ptr (st.pages.take pidx0.toNat) ⋆
-              pageMetaArray (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx0.toNat + 48))
-                (st.pages.drop (pidx0.toNat + 1)) ⋆
-              dataPagesMem st.dataBase st.pages st.pages.length ⋆
-              region st.dataEnd st.tailSlack ⋆ R)))))) m := by
-      simpa only [sep_assoc] using hpm0
-    rw [sep_swap12_sa (array (t := i32) (h + 80#64) _) (array (t := i32) (h + 176#64) _),
-      sep_swap12_sa (bytes h _) (array (t := i32) (h + 176#64) _),
-      sep_swap12_sa (region st.poolBase _) (array (t := i32) (h + 176#64) _),
-      sep_swap12_sa (bytes (st.hdr.meta_ptr + _) _) (array (t := i32) (h + 176#64) _)] at h0
-    exact ⟨_, by simpa only [sep_assoc] using h0⟩
+    refine ⟨_, rfl, hpm0, region st.poolBase st.prefixPad ⋆ bytes h st.hdr.toBytes ⋆
+      array (t := i32) (h + 80#64) st.buddyHeads ⋆ cell (t := i32) (h + 268#64) st.flags ⋆
+      pageMetaArray st.hdr.meta_ptr (st.pages.take pidx0.toNat) ⋆
+      pageMetaArray (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx0.toNat + 48))
+        (st.pages.drop (pidx0.toNat + 1)) ⋆
+      dataPagesMem st.dataBase st.pages st.pages.length ⋆
+      region st.dataEnd st.tailSlack ⋆ R, by fperm hpm0⟩
   clear hm_box
   dsimp [c0_slab_alloc]
   unfold Func.wp c0_slab_alloc_body
@@ -1153,12 +1116,10 @@ private theorem c0_slab_alloc_fast_wp (Γ : Env)
                       unfold pageMetaCell
                       have hrep := sa_repack_fresh (RegPage := region p (slabStride sc.toNat))
                         (RegSlot := region p (slabStride sc.toNat)) rfl hm2
-                      rwa [← sep_assoc] at hrep
-
-public section
+                      fperm hrep
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_alloc`. -/
-theorem c0_slab_alloc_wp (Γ : Env)
+public theorem c0_slab_alloc_wp (Γ : Env)
     (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
     (hBuddyAlloc : Γ.Has "c0_buddy_alloc" c0BuddyAllocSpec)
     (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
@@ -1178,7 +1139,5 @@ theorem c0_slab_alloc_wp (Γ : Env)
   by_cases hnil : st.slabHeads.getD sc.toNat nilPage = nilPage
   · exact c0_slab_alloc_slow_wp Γ hStride hBuddyAlloc hCount hInitWord hPush hawf hsc hnil hm hQ
   · exact c0_slab_alloc_fast_wp Γ hStride hFirstBit hBitMask hUnlink hawf hsc hnil hm hQ
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

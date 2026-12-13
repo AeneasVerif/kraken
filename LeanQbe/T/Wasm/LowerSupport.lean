@@ -15,8 +15,6 @@ culminating in `lowerFuncBody_supportsSource`, `lowerModule_supportsSource`, and
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 /-! ## Target-Independent Supportability (`supportsSource`) & Signature Legality -/
@@ -248,8 +246,7 @@ theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLo
     wasm_pop_all
     tflat_builder_ss! hv <;> first
     | apply hk
-    | simpa [mkStatusTrapExpr, toTFlat, TFlat.supportsSource] using
-        wasmRetSig_supportsTy hv ctx.retTys
+    | exact mkStatusTrapExpr_ss hv ctx.retTys _ _ _ _
   case load resTy width signed arg =>
     wasm_pop_all
     refine emitMemAccess_ss hv ctx vc mb ml0 f _ _ _ checked rest arg width.bytes true _
@@ -394,14 +391,13 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
     | unreachable => rw [lowerSeq.eq_def]; dsimp only; exact htrap nv nl
     | br depth =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
-      simpa [toTFlat, TFlat.supportsSource, labelSig, List.all_cons] using
-        labelSig_supportsTy_pair hv (maskedLocTys _ ctx.locTys) _
+      exact tflat_jump_ss lt _ _ (labelSig_supportsTy hv (maskedLocTys _ ctx.locTys) _)
     | br_table targets defTarget =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       exact emitBrTable_ss hv ctx.locTys ctx.retTys labs locs f _ _ _ 0 targets nv nl
     | return_ =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
-      simpa [toTFlat, TFlat.supportsSource] using wasmRetSig_supportsTy hv ctx.retTys
+      exact tflat_ret_ss lt _ (wasmRetSig_supportsTy hv ctx.retTys)
     | block bt body =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       exact lowerGroupJoin_ss hv ctx ‹_› (writtenLocals ctx.locTys.length body) locs _ checked _ _
@@ -433,11 +429,11 @@ private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (
       true := by
   have hret := wasmRetSig_supportsTy hv ctx.retTys
   refine tflat_group1_ss lt (labelSig [] ctx.retTys) _ _ (labelSig_supportsTy hv [] ctx.retTys)
-    (by simpa [toTFlat, TFlat.supportsSource] using hret) ?_
+    (tflat_ret_ss lt _ hret) ?_
   refine lowerSeq_ss_aux hv ctx (sizeOf body) vc mb ml0 ab f locs [] _ CheckedBnd.empty body
     (Nat.le_refl _) _ (fun f' _ s' _ _ _ => ?_) _ _
   have htrap := mkTrapExpr_ss hv ctx.retTys 1#32 f'
-  wasm_pop_all; simpa [toTFlat, TFlat.supportsSource] using hret
+  wasm_pop_all; exact tflat_ret_ss lt _ hret
 
 theorem lowerFuncBody_supportsSource (m : WModule) (f : WFunc) (ft : WFuncTy)
     {lt : LegalTarget} (hv : lt.valid = true) :
@@ -453,7 +449,7 @@ theorem lowerFuncBody_supportsSource (m : WModule) (f : WFunc) (ft : WFuncTy)
 /-- Universal supportability: every lowered function in `lowerModule m` satisfies
 `fn.body.supportsSource lt` for every valid `LegalTarget` (including both `x64LegalTarget`
 and `armLegalTarget`). -/
-theorem lowerModule_supportsSource (m : WModule) {lt : LegalTarget} (hv : lt.valid = true) :
+public theorem lowerModule_supportsSource (m : WModule) {lt : LegalTarget} (hv : lt.valid = true) :
     ∀ fn ∈ (lowerModule m).fns, fn.body.supportsSource lt = true := fun _ hmem => by
   rcases List.mem_map.mp hmem with ⟨f, _, rfl⟩; exact lowerFuncBody_supportsSource m f _ hv
 
@@ -471,7 +467,7 @@ theorem legalSig_map_toTy {lt : LegalTarget}
 /-- Every lowered function's parameter and result signatures are already legal on any target whose
 `legalTys` preserves scalar `i32` and `i64` (including both `x64LegalTarget` and
 `armLegalTarget`). -/
-theorem lowerModule_legalSig (m : WModule) {lt : LegalTarget}
+public theorem lowerModule_legalSig (m : WModule) {lt : LegalTarget}
     (h32 : lt.legalTys T.i32 = [T.i32]) (h64 : lt.legalTys T.i64 = [T.i64]) :
     ∀ fn ∈ (lowerModule m).fns, lt.legalSig fn.as = fn.as ∧ lt.legalSig fn.rs = fn.rs :=
   fun _ hmem => by

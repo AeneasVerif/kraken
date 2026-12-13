@@ -129,10 +129,8 @@ private theorem slab_push_finish {h poolBase : BitVec 64} {poolCap : Nat}
       let ⟨m1, m2, _⟩ := hall_meta j hj; ⟨m1, m2⟩,
     liveAt_congr rfl rfl hFlen hall_meta⟩
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_push`. -/
-theorem c0_slab_push_wp (Γ : Env) :
+public theorem c0_slab_push_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_push.as) (m : Mem 64) (Q : Post c0_slab_push.rs) (X : XPost),
     c0SlabPushSpec xs m Q X → Func.wp Γ c0_slab_push.body xs m Q X := by
   dsimp [c0_slab_push]
@@ -333,7 +331,5 @@ theorem c0_slab_push_wp (Γ : Env) :
               rw [hdata2_1, hdata1,
                 pageMetaArray_split_replace_mul st.metaAddr pages1 _ old hold_lt1]
               unfold pageMetaCell HeapState.metaAddr; framecalc using hm2
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

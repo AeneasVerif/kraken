@@ -32,10 +32,6 @@ open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem bfr_assoc_pre {H R1 R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ (R1 ⋆ R2)) ⋆ R) m) : ((H ⋆ R1) ⋆ (R2 ⋆ R)) m := by
-  rwa [← sep_assoc H R1 R2, sep_assoc (H ⋆ R1) R2 R] at h
-
 private structure FreeRangeInv (h poolBase : BitVec 64) (poolCap : Nat)
     (st : HeapState) (rem0 : BitVec 32) (ex : Nat → Prop)
     (cur rem : Nat) (stC : HeapState) : Prop where
@@ -274,7 +270,7 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
                           by rw [hcur_toNat]; exact hunc_l,
                           by rw [hcur_toNat]; exact hcov_f,
                           by rw [hcur_toNat]; rw [hreg_sp] at hml
-                             exact bfr_assoc_pre hml, ?_⟩
+                             fperm hml, ?_⟩
                         intro stN mN hlayN hbmN hnobN hsameN hfpN_add hfpN_cnt hcovN
                           hdisjN hliveN hmN
                         rw [hcur_toNat] at hdisjN hliveN
@@ -297,47 +293,26 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
                               · exact Or.inr hc
                             live := hliveN.trans hlive_er }
                         have hsh32 : ((1 : BitVec 32) <<< (ord2.toNat % 32)) =
-                            BitVec.ofNat 32 (1 <<< ord2.toNat) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [Nat.mod_eq_of_lt (by unfold numOrders at h3ord; omega),
-                            BitVec.toNat_shiftLeft,
-                            show ((1 : BitVec 32) : BitVec 32).toNat = 1 from rfl,
-                            BitVec.toNat_ofNat]
+                            BitVec.ofNat 32 (1 <<< ord2.toNat) :=
+                          bv32_shl_mod32_eq (by unfold numOrders at h3ord; omega)
                         have hcurN_bv :
                             BitVec.ofNat 32 cur + ((1 : BitVec 32) <<< (ord2.toNat % 32)) =
                             BitVec.ofNat 32 (cur + (1 <<< ord2.toNat)) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [hsh32, BitVec.toNat_add, hcur_toNat,
-                            ofNat32_toNat_of_lt (by
-                              rw [shiftLeft_one_eq_pow]
-                              exact Nat.pow_lt_pow_right (by decide)
-                                (by unfold numOrders at h3ord; omega)),
-                            BitVec.toNat_ofNat]
+                          rw [hsh32, ← BitVec.ofNat_add]
                         have hremN_bv :
                             BitVec.ofNat 32 rem - ((1 : BitVec 32) <<< (ord2.toNat % 32)) =
                             BitVec.ofNat 32 (rem - (1 <<< ord2.toNat)) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [hsh32, BitVec.toNat_sub_of_le (by
-                              rw [BitVec.le_def, hrem_toNat,
-                                ofNat32_toNat_of_lt (by
-                                  rw [shiftLeft_one_eq_pow]
-                                  exact Nat.pow_lt_pow_right (by decide)
-                                    (by unfold numOrders at h3ord; omega))]
-                              exact hstep_le),
-                            hrem_toNat,
-                            ofNat32_toNat_of_lt (by
-                              rw [shiftLeft_one_eq_pow]
-                              exact Nat.pow_lt_pow_right (by decide)
-                                (by unfold numOrders at h3ord; omega)),
-                            BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by
-                              have := hinv.bound; unfold maxPages at hnp_max; omega)]
+                          rw [hsh32]
+                          have hadd : (rem - (1 <<< ord2.toNat)) + (1 <<< ord2.toNat) = rem :=
+                            Nat.sub_add_cancel hstep_le
+                          conv => lhs; arg 1; rw [← hadd]
+                          rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
                         sym =>
                           fsteps
                           tactic =>
                             rw [hcurN_bv, hremN_bv]
                             exact ih (cur + (1 <<< ord2.toNat), rem - (1 <<< ord2.toNat), stN) mN
-                              (by dsimp only; omega) hinvN (by dsimp only; rwa [sep_assoc]))
+                              (by dsimp only; omega) hinvN (by dsimp only; fperm))
                       (fun J3 hJ3 => by
                         sym =>
                           fsteps
