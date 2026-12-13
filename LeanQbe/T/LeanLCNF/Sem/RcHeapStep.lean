@@ -200,33 +200,6 @@ theorem find_some_mem {α : Type} {xs : List α} {p : α → Bool} {a : α}
       obtain ⟨hm, hpa⟩ := ih h
       exact ⟨List.mem_cons_of_mem _ hm, hpa⟩
 
-theorem find_eq_some_of_mem_nodup {sm : List (Nat × Nat × List Bool)}
-    (hsm : ShadowSmWf sm) {x sz : Nat} {m : List Bool} (hm : (x, sz, m) ∈ sm) :
-    sm.find? (·.1 == x) = some (x, sz, m) :=
-  find?_eq_some_of_nodup_map Prod.fst hsm hm
-
-theorem isVarScalarInit_filter_eq {sm : List (Nat × Nat × List Bool)}
-    (x y : Nat) (hne : y ≠ x) :
-    isVarScalarInit (sm.filter (·.1 != x)) y = isVarScalarInit sm y := by
-  apply Bool.eq_iff_iff.mpr
-  simp only [isVarScalarInit, List.all_eq_true, List.mem_filter, bne_iff_ne, ne_eq, and_imp]
-  grind
-
-theorem find_filter_eq_of_ne {sm : List (Nat × Nat × List Bool)}
-    (x y : Nat) (hne : y ≠ x) :
-    (sm.filter (·.1 != x)).find? (·.1 == y) = sm.find? (·.1 == y) := by
-  induction sm with
-  | nil => rfl
-  | cons e rest ih =>
-    simp only [List.filter_cons]
-    by_cases hex : (e.1 != x) = true
-    · simp only [hex, ite_true, List.find?_cons]
-      cases h : (e.1 == y) <;> simp [ih]
-    · have hex_eq : e.1 = x := by cases h : (e.1 == x) <;> simp_all
-      have hne_y : (e.1 == y) = false := beq_false_of_ne (hex_eq ▸ hne.symm)
-      simp only [hex, List.find?_cons, hne_y]
-      exact ih
-
 theorem varInv_pres_ne {rf rf' : RcFrame} {objs objs' : List LcnfObj} {bv : BitVec 64}
     (hvars : ∀ u ∈ rf.ctx.vars, VarInv u rf objs)
     (hpres_p : ∀ q ∈ objs, q.Wf → q.addr ≠ bv → ∃ q' ∈ objs', ObjDataEq q q')
@@ -260,13 +233,13 @@ theorem varInv_pres_ne {rf rf' : RcFrame} {objs objs' : List LcnfObj} {bv : BitV
     rw [hu'ty]
     refine valRep_mono_pred (P := fun a => a ≠ bv) hpres_p hclosed_p hrep ?_
     intro hns bvu hwu _
-    have hnsb : (!u.ty.isScalar) = true := by cases h : u.ty.isScalar <;> simp_all
+    have hnsb : (!u.ty.isScalar) = true := by simp [hns]
     have := hne hnsb _ (hwu ▸ hh)
     simpa [Word.toBV64?, Word.i64] using this
   refine ⟨pu, wu, by rw [hu'id, hpu, hp], by rw [hu'id, hu'ty, hhu, hh], hrep_u, fun hns => ?_⟩
   have hns_u : ¬u.ty.isScalar = true := hu'ty ▸ hns
   obtain ⟨bvu, hwu, hno_u, hpers_u, hex_u, hbor_u⟩ := hnon hns_u
-  have hnsb : (!u.ty.isScalar) = true := by cases h : u.ty.isScalar <;> simp_all
+  have hnsb : (!u.ty.isScalar) = true := by simp [hns_u]
   have hne_bv : bvu ≠ bv := by
     have := hne hnsb _ (hwu ▸ hh)
     simpa [Word.toBV64?, Word.i64] using this
@@ -465,7 +438,7 @@ theorem backed_set_same_rc {objs : List LcnfObj} {rs : List (BitVec 64)}
 
 /-! ## 3. `objs.eraseIdx` Heap-Lens Preservation Helpers -/
 
-theorem map_eraseIdx {α β : Type} (f : α → β) (xs : List α) (idx : Nat) :
+private theorem map_eraseIdx {α β : Type} (f : α → β) (xs : List α) (idx : Nat) :
     (xs.eraseIdx idx).map f = (xs.map f).eraseIdx idx := by
   induction xs generalizing idx with
   | nil => rfl

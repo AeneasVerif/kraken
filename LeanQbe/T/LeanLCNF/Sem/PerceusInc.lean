@@ -65,7 +65,7 @@ public theorem backed_mono_rc_pos {objs objs' : List LcnfObj}
   · exact Or.inr ⟨r, hroots r hr, nonPersistReach_mono_rc_pos hmap hwf hreach⟩
 
 /-- Element upper bound by list sum for `Nat`. -/
-public theorem nat_le_sum_of_mem {a : Nat} {xs : List Nat} (hm : a ∈ xs) : a ≤ xs.sum := by
+private theorem nat_le_sum_of_mem {a : Nat} {xs : List Nat} (hm : a ∈ xs) : a ≤ xs.sum := by
   induction xs with
   | nil => cases hm
   | cons x rest ih =>
@@ -77,12 +77,8 @@ public theorem nat_le_sum_of_mem {a : Nat} {xs : List Nat} (hm : a ∈ xs) : a �
 /-- `nonPersistRefs` is strictly positive when a non-persistent heap object points to `a`. -/
 public theorem nonPersistRefs_pos_of_mem_cf {objs : List LcnfObj} {o : LcnfObj} {a : BitVec 64}
     (ho : o ∈ objs) (hrc : o.rc ≠ 0#32) (hcf : a ∈ o.childFields) :
-    0 < nonPersistRefs objs a := by
-  obtain ⟨idx, hidx, hget⟩ := obj_mem_idx ho
-  rw [nonPersistRefs_focus objs hidx a, hget]
-  simp only [hrc, ite_false]
-  have hpos : 0 < List.count a o.childFields := List.count_pos_iff.mpr hcf
-  omega
+    0 < nonPersistRefs objs a :=
+  nonPersistRefs_pos_of_mem objs ho hrc hcf
 
 /-- Updating only `o.rc` (preserving `rc = 0#32 ↔ rc' = 0#32`) preserves `nonPersistRefs`. -/
 public theorem nonPersistRefs_set_withRc {objs : List LcnfObj}
@@ -139,7 +135,7 @@ public theorem heapClean_set_withRc {rt : BitVec 64} {σ : HState} (hheap : Heap
   · exact ⟨q, obj_set_mem_of_ne hidx (o.withRc rc') hq hqa, objDataEq_refl q hqwf, id, id, id⟩
 
 /-- `ObjDataEq` across `objs.set idx (objs[idx].withRc rc')` matched by address. -/
-public theorem objDataEq_of_set_withRc {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
+private theorem objDataEq_of_set_withRc {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
     (hwf : ∀ q ∈ objs, q.Wf) {idx : Nat} (hidx : idx < objs.length) {rc' : BitVec 32}
     (hnn : 0 ≤ rc'.toInt) :
     ∀ q' ∈ objs.set idx (objs[idx].withRc rc'), ∀ q ∈ objs, q'.addr = q.addr → ObjDataEq q q' := by
@@ -155,7 +151,7 @@ public theorem objDataEq_of_set_withRc {objs : List LcnfObj} (hnd : (objs.map Lc
     exact objDataEq_refl q (hwf q hq)
 
 /-- `ObjDataEq` when the heap list is unchanged. -/
-public theorem objDataEq_refl_of_nodup {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
+private theorem objDataEq_refl_of_nodup {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
     (hwf : ∀ q ∈ objs, q.Wf) :
     ∀ q' ∈ objs, ∀ q ∈ objs, q'.addr = q.addr → ObjDataEq q q' := fun _ hq' q hq hqa => by
   have hqeq := obj_eq_of_addr_nodup hnd hq' hq hqa
@@ -167,7 +163,7 @@ end IncDelHelpers
 section IncStep
 
 /-- `CleanVar` is preserved by `.inc` on a non-noRc, non-persistent variable. -/
-public theorem inc_cleanVar {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false)
+private theorem inc_cleanVar {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false)
     (hpers : v.persistent = false) (n : Nat) :
     CleanVar { v with owned := v.owned + n, excl := false } := by
   refine ⟨⟨?_, ?_⟩, ?_, ?_, ?_, hcv.2.2.2.2⟩
@@ -178,7 +174,7 @@ public theorem inc_cleanVar {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false
   · exact hcv.2.2.2.1
 
 /-- `ParentsOwned` is preserved by `.inc` (`ctx.put v'`). -/
-public theorem inc_parentsOwned {ctx : RcCtx} (hnodup : (ctx.vars.map RcVar.id).Nodup)
+private theorem inc_parentsOwned {ctx : RcCtx} (hnodup : (ctx.vars.map RcVar.id).Nodup)
     (hclean : CleanVars ctx) (hpo : ParentsOwned ctx)
     {v : RcVar} (hv : v ∈ ctx.vars) (hno : v.noRc = false)
     (hpers : v.persistent = false) {n : Nat} (hn : 0 < n) :
@@ -211,7 +207,7 @@ public theorem inc_parentsOwned {ctx : RcCtx} (hnodup : (ctx.vars.map RcVar.id).
         hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bor⟩
 
 /-- Handle counts after `.inc` when `v.owned` increases by `n`. -/
-public theorem inc_frameHandles_count {rf : RcFrame}
+private theorem inc_frameHandles_count {rf : RcFrame}
     (hnodup : (rf.ctx.vars.map RcVar.id).Nodup) (hclean : CleanVars rf.ctx)
     {x n : Nat} {v : RcVar} (hget : rf.ctx.get? x = some v)
     (hno : v.noRc = false) (hpers : v.persistent = false)
@@ -393,7 +389,7 @@ private theorem inc_hmap_rc {objs objs' : List LcnfObj}
 
 /-- Tagged-value `.inc` preserves `RcInv`, `CleanVars`, `ParentsOwned`, `NoRcCorrect`,
     `ParentChildBacked`, `SharedTargetsHeap`, `HandlesInHeap`, and `EntryPres`. -/
-public theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
+private theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
     (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
@@ -503,7 +499,7 @@ public theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
     hpcb', hsth', hhih, hepres'⟩
 
 /-- `HeapClean` and `HandlesRcSound` preservation for heap-pointer `.inc`. -/
-public theorem inc_heap_clean_sound {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem inc_heap_clean_sound {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx)
     {x n : Nat} {v : RcVar} (hget : rf.ctx.get? x = some v)
     (hno : v.noRc = false) (hpers : v.persistent = false)
@@ -621,7 +617,7 @@ public theorem inc_heap_clean_sound {rt : BitVec 64} {rf : RcFrame} {σ : HState
   exact ⟨hheap', hsound', hmap, hrc'_props.2.1, hflag⟩
 
 /-- `VarInv` preservation across heap-pointer `.inc`. -/
-public theorem inc_heap_varsInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem inc_heap_varsInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hpcb : ParentChildBacked rf σ.objs)
     {x n : Nat} (hn : 0 < n) {v : RcVar} (hget : rf.ctx.get? x = some v) (hlive : v.isLive = true)
@@ -720,7 +716,7 @@ public theorem inc_heap_varsInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     exact ⟨o_u, (list_mem_set_iff hidx).mpr (Or.inr ⟨j, hj, hjne, hget_j⟩), ho_ua, ho_urc⟩
 
 /-- `SharedPredInv` preservation across heap-pointer `.inc`. -/
-public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hpcb : ParentChildBacked rf σ.objs)
     {x n : Nat} {v : RcVar} (hget : rf.ctx.get? x = some v) (hlive : v.isLive = true)
@@ -874,7 +870,7 @@ public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HSta
 
 /-- Heap-pointer `.inc` preserves `RcInv`, `CleanVars`, `ParentsOwned`, `NoRcCorrect`,
     `ParentChildBacked`, `SharedTargetsHeap`, `HandlesInHeap`, and `EntryPres`. -/
-public theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
+private theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
     (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
@@ -971,14 +967,13 @@ public theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   exact ⟨⟨hheap', hnodup', hsound', hvars', hsp'⟩, hclean', hpo', hnorc',
     hpcb', hsth', hhih', hepres'⟩
 
-private theorem tobject_of_ne_even {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+public theorem tobject_of_ne_even {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) {x : Nat} {v : RcVar} (hget : rf.ctx.get? x = some v)
     (hlive : v.isLive = true) (hneeds : v.ty.needsRc = true) {bv : BitVec 64}
     (henvh : rf.envH x = some (v.ty, Word.i64 bv)) (hodd : bv &&& 1#64 ≠ 0#64) :
     v.ty = LcTy.tobject := by
   have ⟨hvm, hxid⟩ := RcCtx.get?_mem hget
-  have hnonsc : ¬v.ty.isScalar = true := by
-    cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+  have hnonsc : ¬v.ty.isScalar = true := by simp [lcTy_isScalar_false_of_needsRc hneeds]
   have ⟨_, wu, _, hwu, hrep, _⟩ := hinv.2.2.2.1 v hvm hlive
   rw [← hxid, hwu] at henvh
   cases henvh
@@ -1046,10 +1041,10 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
       by_cases hskip_ty : (!v.ty.needsRc || n == 0) = true
       · simp only [hskip_ty, ite_true]; exact hstep_id
       · simp [hskip_ty]
-        have hneeds : v.ty.needsRc = true := by cases hnrc : v.ty.needsRc <;> simp_all
-        have hn0 : n ≠ 0 := by intro h0; simp [h0] at hskip_ty
-        have hnonsc : ¬v.ty.isScalar = true := by
-          cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+        have ⟨hnr_f, hn0_f⟩ := Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hskip_ty)
+        have hneeds : v.ty.needsRc = true := by simpa using hnr_f
+        have hn0 : n ≠ 0 := fun h0 => by simp [h0] at hn0_f
+        have hnonsc : ¬v.ty.isScalar = true := by simp [lcTy_isScalar_false_of_needsRc hneeds]
         obtain ⟨_, _, _, hhu, _, hnon⟩ := hinv.2.2.2.1 v (RcCtx.get?_mem hget).1 hlive
         obtain ⟨bvv, hweq, hno_r, hpers_r, _⟩ := hnon hnonsc
         have heq_bv : bv = bvv := by have := henvh.symm.trans (hweq ▸ hhu); cases this; rfl
@@ -1146,33 +1141,6 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
             hwf_k hpr_k hinv' hclean' hpo' hnorc' hpcb' hsth' hhih' hepres' hres'
             (objDataEq_refl_of_nodup hnodup_objs hwf_all)
             ⟨rfl, rfl, rfl, Or.inr ⟨v, hget, by simp [hno, hpers, hn0], rfl⟩⟩⟩
-
-/-- Stepwise simulation for `LcCode.inc`: advances `HWp` given `perceusCodeWf`, `PRWp`,
-    and the Perceus frame/resource invariants. -/
-public theorem inc_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
-    {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv}
-    {Q : PResPost} {Xp : PResXPost} {Qh : HPost} {Xh : HXPost}
-    {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr : Nat}
-    {x n : Nat} {chk : Bool} {k : LcCode}
-    (hwf : perceusCodeWf env retTy jps rf.ctx sm (LcCode.inc x n chk k) = true)
-    (hpr : PRWp m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp (LcCode.inc x n chk k))
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hres : ResStateInv σ rem wr rcr)
-    (hk : ∀ {rf' : RcFrame} {σ' : HState} {rcr' : Nat},
-      perceusCodeWf env retTy jps rf'.ctx sm k = true →
-      PRWp m env retTy Δr jps rf'.ctx Jp ρP rem wr rcr' Q Xp k →
-      RcInv rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx → NoRcCorrect rf'.ctx →
-      ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs →
-      EntryPres rf0 σ0 rf' σ' → ResStateInv σ' rem wr rcr' →
-      (∀ q' ∈ σ'.objs, ∀ q ∈ σ.objs, q'.addr = q.addr → ObjDataEq q q') →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
-    HWp Δh rt retTy J rf.envH Qh Xh (LcCode.inc x n chk k) σ :=
-  inc_step_ctx hwf hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-    fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 _ => hk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
 
 end IncStep
 

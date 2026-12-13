@@ -285,10 +285,6 @@ end JpsOkDefs
 
 section JmpFrame
 
-private theorem nodup_put_mem_of_get? {ctx : RcCtx}
-    {x : Nat} {v : RcVar} (hg : ctx.get? x = some v) : v ∈ ctx.vars ∧ v.id = x :=
-  RcCtx.get?_mem hg
-
 private theorem varHandles_bindParam_eq (envH : HValEnv) (p : LcParam) (w : Word) :
     varHandles (envH.set p.id p.ty w)
       (if p.borrow = true then
@@ -309,7 +305,7 @@ private theorem varHandles_bindParam_eq (envH : HValEnv) (p : LcParam) (w : Word
       | some bv => by_cases hev : (bv &&& 1#64 == 0#64) = true <;> simp
     · simp [varHandles, entryParamHandles, hbr, hnr]
 
-public theorem localHandles_bindParams_perm_fresh (ps : List LcParam) (ws : List Word)
+private theorem localHandles_bindParams_perm_fresh (ps : List LcParam) (ws : List Word)
     (hlen : ws.length = ps.length) (hndP : (ps.map (·.id)).Nodup)
     (ctx : RcCtx) (envH : HValEnv) (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hfr : ps.all (binderFreshOwned ctx ·.id) = true) :
@@ -380,7 +376,7 @@ public theorem localHandles_bindParams_perm_fresh (ps : List LcParam) (ws : List
       exact (List.Perm.append_right _ hstep_perm).trans (by
         simp only [List.append_assoc]; exact List.Perm.refl _)
 
-public theorem count_flatten_map_le_of_inj {α β : Type} [DecidableEq α]
+private theorem count_flatten_map_le_of_inj {α β : Type} [DecidableEq α]
     (l1 l2 : List β) (idFn : β → Nat) (f1 f2 : β → List α)
     (hnd1 : (l1.map idFn).Nodup)
     (hsub : ∀ w ∈ l1, f1 w = [] ∨ ∃ v ∈ l2, idFn v = idFn w ∧ f1 w = f2 v) (a : α) :
@@ -416,7 +412,7 @@ public theorem valRep_nonRc_odd {ty : LcTy} {pv : PVal} {w : Word} {objs : List 
   simp [ValRep, hns] at hrep
   obtain ⟨bv, hw, _⟩ := hrep; exact ⟨bv, hw⟩
 
-public theorem valRep_fst_eq {ty : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj}
+private theorem valRep_fst_eq {ty : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj}
     (hrep : ValRep ty pv w objs) : w.fst = ty.toTTy := by
   by_cases hsc : ty.isScalar = true
   · simp only [ValRep, hsc, ↓reduceIte, ScalarRep] at hrep

@@ -168,9 +168,6 @@ public theorem perceus_sound_idx {m : LcModule} {Δp : Nat → PEnv}
     hres_s hinv hpr (fun r rw σ' rem' wr' rcr' ⟨hqp, hpr_ok⟩ => hq r rw σ' rem' wr' rcr' hqp hpr_ok)
     (fun c rem' wr' rcr' σ' ⟨hxp, her⟩ => hx c rem' wr' rcr' σ' hxp her)
 
-@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
-  cases t1 <;> cases t2 <;> decide
-
 private theorem bindAllP_getElem :
     ∀ (ps0 : List LcParam) (vs0 : List PVal) (ρ0 : PValEnv) (hlen0 : vs0.length = ps0.length),
       (ps0.map (·.id)).Nodup → ∀ (idx : Nat) (hidx : idx < ps0.length),
@@ -351,7 +348,7 @@ private theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
           simp only [HValEnv.evalArgOwn, Option.some.injEq] at hew_i
           rw [← hep_i, ← hew_i, valRepWith_iff]
           have hns_p : e.info.params[i].ty.isScalar = false := by
-            cases h : e.info.params[i].ty.isScalar <;> simp_all
+            revert hm_i; cases e.info.params[i].ty.isScalar <;> simp
           simp only [hns_p, Bool.false_eq_true, ↓reduceIte]
           exact ⟨1#64, rfl, rfl,
             (fun h => by rw [h] at hm_i; cases hm_i),
@@ -986,7 +983,7 @@ private theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
               by_cases hev : (bv &&& 1#64) = 0#64
               · right
                 have hnonsc : ¬v0.ty.isScalar = true := by
-                  cases h : v0.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+                  simp [lcTy_isScalar_false_of_needsRc hnr]
                 obtain ⟨pv_e, w_e, hE_e, hH_e, hrep_e, hnon_e⟩ :=
                   hinv_e.2.2.2.1 v0 (RcCtx.get?_mem hgx).1 hwf0.1.1.1.1
                 dsimp only [eraseCloFrame] at hH_e
@@ -1843,7 +1840,7 @@ private theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv
         rw [hv] at hg0; cases hg0; exact hl0)
       ((rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd) pat
     have hlt_b : sizeOf b < 1 + x + sizeOf alts := by
-      have := List.sizeOf_lt_of_mem hmem; simp_all; omega
+      have := List.sizeOf_lt_of_mem hmem; simp only [Prod.mk.sizeOf_spec] at this; omega
     exact perceus_code_sim_ho hmwf hcompat b (rf := rf') (by simpa only [← hctx_eq] using hjb_ok)
       hbw hbp hinv'
       ⟨by change JpsScopeIn _ ctx'; rw [hctx_eq]; exact jpsScopeIn_mono hjp.scope hcb.2,

@@ -356,14 +356,6 @@ public theorem retValRep_bits {retTy : LcTy} {w : Nat}
 
 /-! ## 3. `primNatP_sim_fast` -/
 
-public theorem dite_opt_some {α : Type} {c : Prop} [Decidable c]
-    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
-    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P)
-    (h : dite c t e = some v) : P := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
 private def natOpStr (op : String) : NatPrimOp → Prop
   | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
   | .div => op = "div" | .mod => op = "mod"
@@ -841,15 +833,6 @@ public theorem dite_bool_true {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c
   by_cases hc : c
   · rw [dite_eq_left hc] at h; exact ht hc h
   · rw [dite_eq_right hc] at h; exact he hc h
-
-public theorem dite_eq_nat {n k : Nat} {t : n = k → Bool}
-    (h : dite (n = k) t (fun _ => false) = true) : n = k :=
-  dite_bool_true (fun hn _ => hn) (fun _ hf => by cases hf) h
-
-public theorem dite_eq_nat12 {n : Nat} {t1 : n = 1 → Bool} {t2 : n = 2 → Bool}
-    (h : dite (n = 1) t1 (fun _ => dite (n = 2) t2 (fun _ => false)) = true) : n = 1 ∨ n = 2 :=
-  dite_bool_true (fun h1 _ => Or.inl h1)
-    (fun _ h' => dite_bool_true (fun h2 _ => Or.inr h2) (fun _ hf => by cases hf) h') h
 
 public inductive UIntOpGroup (op : String) (n : Nat) : Prop
   | ofNat : op = "ofNat" → n = 1 → UIntOpGroup op n
