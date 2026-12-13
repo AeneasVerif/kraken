@@ -1463,6 +1463,8 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
+public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
+public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.Cert
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
@@ -1475,6 +1477,8 @@ public import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstream
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstreamBase
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
+public import LeanQbe.T.Examples.LeanKernel.Env.Quot
+public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
