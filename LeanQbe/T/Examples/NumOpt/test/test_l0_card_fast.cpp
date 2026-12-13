@@ -1217,6 +1217,120 @@ static bool test_rf1_regressions(void) {
   return true;
 }
 
+static bool test_track_c1_regressions(void) {
+  std::mt19937_64 rng(9001ULL);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+
+  /* 1. SOS1 whole-cluster branching parity vs NO_SOS1 on collinear clusters + COMP_DISTINCT */
+  {
+    u64 n = 36, p = 24, K = 3, M = 3;
+    std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, 10.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    std::vector<u32> comp_id(p);
+    for (u64 j = 0; j < p; ++j) {
+      comp_id[j] = (u32)(j / 6);
+      if ((j % 6) == 0) {
+        for (u64 i = 0; i < n; ++i) X[j * n + i] = nd(rng);
+      } else {
+        u64 b = j - (j % 6);
+        for (u64 i = 0; i < n; ++i) X[j * n + i] = X[b * n + i] + 0.005 * nd(rng);
+      }
+    }
+    for (u64 i = 0; i < n; ++i) y[i] = 2.5 * X[0 * n + i] + 1.5 * X[6 * n + i] + 0.05 * nd(rng);
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    auto mk_cd_cfg = [&](u64 extra) {
+      u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM |
+               L0_CARD_FAST_FLAG_COMP_DISTINCT | extra;
+      auto cb = make_cfg_buf(1e-7, 20000ULL, fl, K, M, 0ULL, lam0.data(), p);
+      size_t o = cb.size();
+      cb.resize(o + bwen_align8(p * 4ULL), 0);
+      std::memcpy(cb.data() + o, comp_id.data(), p * 4ULL);
+      return cb;
+    };
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    auto c_nosos = mk_cd_cfg(L0_CARD_FAST_FLAG_NO_SOS1);
+    auto c_sos = mk_cd_cfg(L0_CARD_FAST_FLAG_EMIT_L0C1);
+    std::vector<u8> w1(wb + 64ULL, 0), w2(wb + 8ULL * 1024ULL * 1024ULL, 0);
+    u64 rc1 = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), c_nosos.data(),
+                                            c_nosos.size(), w1.data(), wb);
+    u64 rc2 = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), c_sos.data(),
+                                            c_sos.size(), w2.data(), w2.size());
+    f64 p1 = bwen_rd_f64(w1.data(), 16ULL), p2 = bwen_rd_f64(w2.data(), 16ULL);
+    u64 cb_len = bwen_rd_u64(w2.data(), wb);
+    if (rc1 != 1ULL || rc2 != 1ULL || std::fabs(p1 - p2) > 1e-6 || cb_len < 64ULL) {
+      std::printf("FAIL track_c1_sos1: rc1=%llu rc2=%llu p1=%.9g p2=%.9g cb=%llu\n",
+                  (unsigned long long)rc1, (unsigned long long)rc2, p1, p2,
+                  (unsigned long long)cb_len);
+      return false;
+    }
+  }
+
+  /* 2. Cached (dot_lo, dot_hi) screen parity vs uncached fallback */
+  {
+    u64 n = 20, p = 12, K = 2, M = 1;
+    std::vector<f64> X(n * p), y(n), lo(p, 0.0), hi(p, 5.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-3), lam0(p, 0.5);
+    for (u64 i = 0; i < n * p; ++i) X[i] = nd(rng);
+    for (u64 i = 0; i < n; ++i) y[i] = 2.0 * X[i] + 0.1 * nd(rng);
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    auto cbuf = make_cfg_buf(1e-9, 5000ULL, L0_CARD_FAST_FLAG_SCREEN, K, M, 0ULL, lam0.data(), p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb + 64ULL, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                                       work.data(), M);
+    if (!st) return false;
+    l0c_init_root(st);
+    for (u64 i = 0; i < n; ++i) st->theta_buf[i] = 0.25 * y[i];
+    std::vector<u8> a_cached(p, L0_CARD_FAST_UNDEC), a_fresh(p, L0_CARD_FAST_UNDEC);
+    if (!bwen_l0_card_fast_node_dual_lower(st, a_cached.data(), st->theta_buf, 2ULL, 0.1)) {
+      return false;
+    }
+    if (st->dot_cache_valid != 1ULL) return false;
+    u64 sv = st->fix_len;
+    u64 n_cached = l0c_screen_node(st, a_cached.data(), 0.2, 0.1);
+    st->fix_len = sv;
+    st->dot_cache_valid = 0ULL;
+    u64 n_fresh = l0c_screen_node(st, a_fresh.data(), 0.2, 0.1);
+    if (n_cached != n_fresh || a_cached != a_fresh) {
+      std::printf("FAIL track_c1_dot_cache: cached=%llu fresh=%llu\n",
+                  (unsigned long long)n_cached, (unsigned long long)n_fresh);
+      return false;
+    }
+  }
+
+  /* 3. Residual-space WS CD for p > 2048 (p = 2100, res_mode == 1) */
+  {
+    u64 n = 48, p = 2100, K = 2, M = 1;
+    std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, 10.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    for (u64 i = 0; i < n * p; ++i) X[i] = nd(rng);
+    for (u64 i = 0; i < n; ++i) y[i] = 4.0 * X[3 * n + i] + 3.0 * X[1500 * n + i];
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    auto cbuf = make_cfg_buf(1e-4, 5000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_REL_TOL,
+                             K, M, 0ULL, lam0.data(), p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb + 64ULL, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                                       work.data(), M);
+    if (!st || st->res_mode != 1ULL) {
+      std::printf("FAIL track_c1_res_mode: res_mode not enabled for p=2100\n");
+      return false;
+    }
+    u64 rc = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                                           work.data(), wb);
+    if (rc != 1ULL) {
+      std::printf("FAIL track_c1_res_mode_solve: rc=%llu\n", (unsigned long long)rc);
+      return false;
+    }
+  }
+
+  std::printf("PASS track_c1_regressions (SOS1 + cached dot + p>2048 res_mode + L0C1 emit)\n");
+  return true;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
@@ -1237,6 +1351,7 @@ int main(void) {
   all &= test_r103_regressions();
   all &= test_r104_regressions();
   all &= test_rf1_regressions();
+  all &= test_track_c1_regressions();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }
