@@ -114,7 +114,7 @@ private partial def collectSubobjEnvKeys (sym : SymbolTable) (pfx : String) (qt 
   if fuel == 0 || qt.isAnyRef then []
   else match qt.ty with
     | .array elem len? =>
-      if !qualTyNeedsMoveTrack sym elem (fuel - 1) then []
+      if !qualTyNeedsMoveTrack sym elem then []
       else
         let wildBase := s!"{pfx}[*]"
         let wildKs := wildBase :: collectSubobjEnvKeys sym wildBase elem (fuel - 1)
@@ -139,7 +139,7 @@ private partial def collectSubobjEnvKeys (sym : SymbolTable) (pfx : String) (qt 
               | some aci => aci.fields.filter fun fi => fi.name != "__base"
               | none => []
             flds.flatMap fun fi =>
-              if qualTyNeedsMoveTrack sym fi.ty (fuel - 1) then
+              if qualTyNeedsMoveTrack sym fi.ty then
                 let fk := s!"{pfx}.{fi.name}"
                 fk :: collectSubobjEnvKeys sym fk fi.ty (fuel - 1)
               else []
@@ -328,7 +328,8 @@ private def requireAccessKeyLive (ctx : MoveCheckCtx) (env : MoveEnv)
     (checkSubobjs : Bool := true) : Except String Unit := do
   let localTys := ctx.localTys
   let am := ctx.aliasMap
-  for ek in expandConflictKey am k (includeCap := false) do
+  let (expanded, widened) := expandConflictKeyWithWidened am k (includeCap := false)
+  for ek in expanded do
     match ek with
     | .wholeVar r =>
       if checkSubobjs then requireVarAndSubobjsLive env r else requireVarLive env r
@@ -348,7 +349,7 @@ private def requireAccessKeyLive (ctx : MoveCheckCtx) (env : MoveEnv)
     | .wholeVar r | .fieldPath r _ =>
       (localTys.get? r).any (·.isAnyRef) && am.mayAliasUnknown.contains r
     | .dotRoot _ => false
-  if isUnkAlias then
+  if isUnkAlias || widened then
     requireUnknownAliasTargetLive ctx env pointeeTy? checkSubobjs
 
 private def inferPointeeTyOfPtrExpr? (ctx : MoveCheckCtx) (ptr : CppExpr) : Option QualType :=
@@ -389,7 +390,7 @@ private def markTargetsConsumed (env : MoveEnv) (tgts : List String) : MoveEnv :
 
 private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env : MoveEnv)
     (am : MoveAliasMap) (k : MoveConflictKey) : MoveEnv := Id.run do
-  let expanded := expandConflictKey am k (includeCap := false)
+  let (expanded, widened) := expandConflictKeyWithWidened am k (includeCap := false)
   let mut exactRoots : List String := []
   let mut wildRoots : List String := []
   for ek in expanded do
@@ -429,7 +430,7 @@ private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env 
             else wildRoots := fk :: wildRoots
     | .dotRoot _ => pure ()
   let uniqExact := dedupStrings exactRoots
-  let isSingle := uniqExact.length == 1
+  let isSingle := !widened && uniqExact.length == 1
   let mut out := env
   for r in uniqExact do
     let st := if isSingle then MoveState.moved else (out.getD r .live).join .maybeMoved

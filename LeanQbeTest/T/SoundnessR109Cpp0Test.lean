@@ -303,6 +303,48 @@ u32 test_r114_p1_pos(u64 i) {
     call_holder114(h) + sd.v;
 }
 
+struct Mid118 {
+  MovBox109 b;
+  MovBox109 c;
+  inline Mid118(u32 x, u32 y) : b(x), c(y) {}
+  Mid118(const Mid118 &) = delete;
+  inline Mid118(Mid118 && o) : b(std::move(o.b)), c(std::move(o.c)) {}
+  inline ~Mid118() {}
+};
+
+struct Outer118 {
+  Mid118 f1;
+  Mid118 f2;
+  Mid118 in;
+  inline Outer118(u32 x) : f1(x, x + 1u), f2(x + 2u, x + 3u), in(x + 4u, x + 5u) {}
+  Outer118(const Outer118 &) = delete;
+  inline Outer118(Outer118 && o)
+    : f1(std::move(o.f1)), f2(std::move(o.f2)), in(std::move(o.in)) {}
+  inline ~Outer118() {}
+};
+
+struct ManyPtrs118 {
+  PtrBox109 a;
+  PtrBox109 b;
+  PtrBox109 h;
+};
+
+// [R118-P0-1 / P1-1] Positive multi-branch widened pointer & ref-field chain with unrelated move
+u32 test_r118_p01_pos(u64 c1, u64 c2, u64 c3) {
+  Outer118 o1(10u), o2(20u);
+  Outer118 * p = &o1;
+  Mid118 * mp = (c1 != 0ULL) ? &p->f1 : ((c2 != 0ULL) ? &p->f2 : &p->in);
+  if (c3 != 0ULL) { p = &o2; }
+  MovBox109 live1(7u), live2(8u), unrel(5u);
+  ManyPtrs118 m1, m2;
+  m1.a.p = &live1; m1.b.p = &live1; m1.h.p = &live1;
+  m2.a.p = &live1; m2.b.p = &live1; m2.h.p = &live2;
+  ManyPtrs118 & r = (c1 != 0ULL) ? m1 : m2;
+  PtrBox109 & pb = (c1 != 0ULL) ? r.a : ((c2 != 0ULL) ? r.b : r.h);
+  MovBox109 su = std::move(unrel);
+  return mp->b.v + pb.p->v + su.v;
+}
+
 u32 test_r109_stack_parity(u64 i) {
   return test_r109_p01_pos(i != 0ULL) + test_r109_p02_pos(i) + test_r109_p04_pos();
 }
@@ -374,7 +416,11 @@ private def r109FullMod : LeanQbe.T.Module :=
   let ((r114Pos, ()), m4) ← runFlatOn r109FullMod "test_r114_p1_pos" [i64] [i32] (1#64, ()) m3
   assertEqIO r114Pos 70#32 "FlatInterp R114 P1 parity"
 
-  let ((rFast, ()), _) ← runFlatOn r109FullMod "test_r109_fast_parity" [i64] [i32] (sc, ()) m4
+  let ((r118Pos, ()), m5) ← runFlatOn r109FullMod "test_r118_p01_pos"
+    [i64, i64, i64] [i32] (0#64, 0#64, 1#64, ()) m4
+  assertEqIO r118Pos 27#32 "FlatInterp R118 P0-1/P1-1 parity"
+
+  let ((rFast, ()), _) ← runFlatOn r109FullMod "test_r109_fast_parity" [i64] [i32] (sc, ()) m5
   assertEqIO rFast 101#32 "FlatInterp R109 fast parity"
 
 -- 2.2 Unfused & Fused `FastInterp.RB64` parity
@@ -441,7 +487,8 @@ private def r109AsanDriver : String :=
   "    ASSERT(test_r109_heap_parity(h) == 125u);\n" ++
   "    ASSERT(test_r109_stack_parity(1ULL) == 172u);\n" ++
   "    ASSERT(test_r113_p11_pos(1ULL) == 206u);
-    ASSERT(test_r114_p1_pos(1ULL) == 70u);\n" ++
+    ASSERT(test_r114_p1_pos(1ULL) == 70u);
+    ASSERT(test_r118_p01_pos(0ULL, 0ULL, 1ULL) == 27u);\n" ++
   "    ASSERT(test_r109_fast_parity(sc) == 101u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
@@ -1632,6 +1679,257 @@ u32 bad(void) {
   return pair_use(call_h(h), std::move(a));
 }
 ") "cannot read and std::move"
+
+-- =========================================================================
+-- [R118-P0-1 & R118-P1-1 neg] Widening `.derefElem`/`.fieldPath` preserves conflicts & targets
+-- =========================================================================
+
+-- [R118-P0-1 (a)] `resolvePtrDerefTargets`: multi-branch `.derefElem` widening still catches move
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct Mid {
+  Leaf b; Leaf c;
+  inline Mid(u32 x, u32 y) : b(x), c(y) {}
+  Mid(const Mid &) = delete;
+  inline Mid(Mid && o) : b(std::move(o.b)), c(std::move(o.c)) {}
+  inline ~Mid() {}
+};
+struct Outer {
+  Mid f1; Mid f2; Mid in;
+  inline Outer(u32 x) : f1(x, x), f2(x, x), in(x, x) {}
+  Outer(const Outer &) = delete;
+  inline Outer(Outer && o)
+    : f1(std::move(o.f1)), f2(std::move(o.f2)), in(std::move(o.in)) {}
+  inline ~Outer() {}
+};
+u32 bad(bool c1, bool c2, bool c3) {
+  Outer o1(1u), o2(2u);
+  Outer * p = &o1;
+  Mid * mp = c1 ? &p->f1 : (c2 ? &p->f2 : &p->in);
+  if (c3) { p = &o2; }
+  Leaf mv = std::move(o2.in.b);
+  return mp->b.v + mv.v;
+}
+") "moved-from"
+
+-- [R118-P0-1 (b)] `moveKeyConflict`: `pair_use(mp->b.v, std::move(o2.in.b))` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct Mid {
+  Leaf b; Leaf c;
+  inline Mid(u32 x, u32 y) : b(x), c(y) {}
+  Mid(const Mid &) = delete;
+  inline Mid(Mid && o) : b(std::move(o.b)), c(std::move(o.c)) {}
+  inline ~Mid() {}
+};
+struct Outer {
+  Mid f1; Mid f2; Mid in;
+  inline Outer(u32 x) : f1(x, x), f2(x, x), in(x, x) {}
+  Outer(const Outer &) = delete;
+  inline Outer(Outer && o)
+    : f1(std::move(o.f1)), f2(std::move(o.f2)), in(std::move(o.in)) {}
+  inline ~Outer() {}
+};
+u32 pair_use(u32 x, Leaf l) { return x + l.v; }
+u32 bad(bool c1, bool c2, bool c3) {
+  Outer o1(1u), o2(2u);
+  Outer * p = &o1;
+  Mid * mp = c1 ? &p->f1 : (c2 ? &p->f2 : &p->in);
+  if (c3) { p = &o2; }
+  return pair_use(mp->b.v, std::move(o2.in.b));
+}
+") "cannot read and std::move"
+
+-- [R118-P0-1 (c)] `expandArrowFieldDerefKeys`: `pair_use((*mp).b.v, std::move(o2.in.b))` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct Mid {
+  Leaf b; Leaf c;
+  inline Mid(u32 x, u32 y) : b(x), c(y) {}
+  Mid(const Mid &) = delete;
+  inline Mid(Mid && o) : b(std::move(o.b)), c(std::move(o.c)) {}
+  inline ~Mid() {}
+};
+struct Outer {
+  Mid f1; Mid f2; Mid in;
+  inline Outer(u32 x) : f1(x, x), f2(x, x), in(x, x) {}
+  Outer(const Outer &) = delete;
+  inline Outer(Outer && o)
+    : f1(std::move(o.f1)), f2(std::move(o.f2)), in(std::move(o.in)) {}
+  inline ~Outer() {}
+};
+u32 pair_use(u32 x, Leaf l) { return x + l.v; }
+u32 bad(bool c1, bool c2, bool c3) {
+  Outer o1(1u), o2(2u);
+  Outer * p = &o1;
+  Mid * mp = c1 ? &p->f1 : (c2 ? &p->f2 : &p->in);
+  if (c3) { p = &o2; }
+  return pair_use((*mp).b.v, std::move(o2.in.b));
+}
+") "cannot read and std::move"
+
+-- [R118-P0-1 (d)] Deep `fs.length > 6` `.derefElem` widening still rejects use-after-move
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct L0 { Leaf x; inline L0(u32 a) : x(a) {}
+  L0(const L0 &) = delete; inline L0(L0 && o) : x(std::move(o.x)) {} inline ~L0() {} };
+struct L1 { L0 f; inline L1(u32 a) : f(a) {}
+  L1(const L1 &) = delete; inline L1(L1 && o) : f(std::move(o.f)) {} inline ~L1() {} };
+struct L2 { L1 f; inline L2(u32 a) : f(a) {}
+  L2(const L2 &) = delete; inline L2(L2 && o) : f(std::move(o.f)) {} inline ~L2() {} };
+struct L3 { L2 f; inline L3(u32 a) : f(a) {}
+  L3(const L3 &) = delete; inline L3(L3 && o) : f(std::move(o.f)) {} inline ~L3() {} };
+struct L4 { L3 f; inline L4(u32 a) : f(a) {}
+  L4(const L4 &) = delete; inline L4(L4 && o) : f(std::move(o.f)) {} inline ~L4() {} };
+struct L5 { L4 f; inline L5(u32 a) : f(a) {}
+  L5(const L5 &) = delete; inline L5(L5 && o) : f(std::move(o.f)) {} inline ~L5() {} };
+u32 bad(void) {
+  L5 s(5u);
+  L5 * p = &s;
+  Leaf mv = std::move(s.f.f.f.f.f.x);
+  return p->f.f.f.f.f.x.v + mv.v;
+}
+") "moved-from"
+
+-- [R118-P0-1 (e)] Loop-cyclic pointer widening still rejects use-after-move
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct Mid {
+  Leaf b; Leaf c;
+  inline Mid(u32 x, u32 y) : b(x), c(y) {}
+  Mid(const Mid &) = delete;
+  inline Mid(Mid && o) : b(std::move(o.b)), c(std::move(o.c)) {}
+  inline ~Mid() {}
+};
+struct Outer {
+  Mid f1; Mid f2; Mid in;
+  inline Outer(u32 x) : f1(x, x), f2(x, x), in(x, x) {}
+  Outer(const Outer &) = delete;
+  inline Outer(Outer && o)
+    : f1(std::move(o.f1)), f2(std::move(o.f2)), in(std::move(o.in)) {}
+  inline ~Outer() {}
+};
+u32 bad(u32 n) {
+  Outer o1(1u), o2(2u);
+  Outer * p = &o1;
+  Mid * mp = &p->f1;
+  u32 i = 0u;
+  while (i < n) {
+    if (i == 0u) { mp = &p->f2; }
+    else if (i == 1u) { mp = &p->in; }
+    else { p = &o2; }
+    i = i + 1u;
+  }
+  Leaf mv = std::move(o2.in.b);
+  return mp->b.v + mv.v;
+}
+") "moved-from"
+
+-- [R118-P0-1 (f)] `resolveCapLeafKeys` through widened `.derefElem` still rejects moved capture
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct FrBox { cpp0::function_ref<u32(void)> fr; };
+struct OuterFr { FrBox f1; FrBox f2; FrBox in; };
+u32 bad(bool c1, bool c2, bool c3) {
+  Leaf a(11u), b(22u);
+  auto fa = [&a]() -> u32 { return a.v; };
+  auto fb = [&b]() -> u32 { return b.v; };
+  OuterFr o1, o2;
+  o1.f1.fr = fa; o1.f2.fr = fa; o1.in.fr = fa;
+  o2.f1.fr = fa; o2.f2.fr = fa;
+  OuterFr * p = &o1;
+  FrBox * fp = c1 ? &p->f1 : (c2 ? &p->f2 : &p->in);
+  if (c3) { o2.in.fr = fb; p = &o2; }
+  Leaf mv = std::move(b);
+  return fp->fr() + mv.v;
+}
+") "moved-from"
+
+-- [R118-P1-1 (a)] `derefStoredPtrKey` / `ptrDerefIsExplicitUnknown` on widened `.fieldPath`
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+struct ManyPtrs { PtrBox a; PtrBox b; PtrBox h; };
+u32 bad(bool c0, bool c1, bool c2, bool c3) {
+  Leaf live(10u), dead(20u);
+  ManyPtrs m1, m2;
+  m1.a.p = &live; m1.b.p = &live; m1.h.p = &live;
+  m2.a.p = &live; m2.b.p = &live; m2.h.p = &live;
+  ManyPtrs & r = c0 ? m1 : m2;
+  PtrBox & pb = c1 ? r.a : (c2 ? r.b : r.h);
+  if (c3) { m2.h.p = &dead; }
+  Leaf mv = std::move(dead);
+  return pb.p->v + mv.v;
+}
+") "moved-from"
+
+-- [R118-P1-1 (b)] `resolveCapLeafKeys` on widened `.fieldPath` still rejects moved capture
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct FrBox { cpp0::function_ref<u32(void)> fr; };
+struct ManyFrs { FrBox a; FrBox b; FrBox h; };
+u32 bad(bool c0, bool c1, bool c2, bool c3) {
+  Leaf live(10u), dead(20u);
+  auto fl = [&live]() -> u32 { return live.v; };
+  auto fd = [&dead]() -> u32 { return dead.v; };
+  ManyFrs m1, m2;
+  m1.a.fr = fl; m1.b.fr = fl; m1.h.fr = fl;
+  m2.a.fr = fl; m2.b.fr = fl; m2.h.fr = fl;
+  ManyFrs & r = c0 ? m1 : m2;
+  FrBox & fb = c1 ? r.a : (c2 ? r.b : r.h);
+  if (c3) { m2.h.fr = fd; }
+  Leaf mv = std::move(dead);
+  return fb.fr() + mv.v;
+}
+") "moved-from"
 
 end NegativeGuards
 
