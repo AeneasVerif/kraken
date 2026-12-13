@@ -41,18 +41,18 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 public section
-c0_subexpr! postParseSub from bwen_vsolv_solve_and_check_bytes_body at
-  [to_jnz 3, jnzF,
+c0_subexpr! postParseSub from bwen_verified_solve_arena_body at
+  [to_jnz 2, jnzF,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_jnz 1, jnzF, to_group 1, body 0,
+   to_group 1, body 0,
    to_jnz 2, jnzF, to_call "bwen_prob_bytes_size", callSkip 1, to_jnz 1, jnzF,
    to_call "bwen_vsolv_work_bytes", callSkip 1, to_jnz 2, jnzF,
-   to_call "bwen_parse_prob_bytes", callSkip 1, to_jnz 1, jnzT]
+   to_call "bwen_vsolv_parse_prob_arena", callSkip 1, to_jnz 1, jnzT]
 
 c0_subexpr! postInitSub from postParseSub at
   [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_call "bwen_vsolv_init_state", callSkip 1, to_jnz 1, jnzT]
+   to_call "bwen_vsolv_init_state_arena", callSkip 1, to_jnz 1, jnzT]
 
 c0_subexpr! postSolveSub from postInitSub at
   [to_group 1, body 0, to_call "bwen_vsolv_solve_core", callSkip 1]
@@ -1026,7 +1026,7 @@ private theorem post_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (fun hfc => let ⟨P, hVal, _, _, _, _, _, _, hw⟩ := hok2 hfc; ⟨P, hVal, hw⟩) hconv2)
 
 public theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hInit : Γ.Has "bwen_vsolv_init_state" bwenVsolvInitStateSpec)
+    (hInit : Γ.Has "bwen_vsolv_init_state_arena" bwenVsolvInitStateArenaSpec)
     (hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreSpec)
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
     (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
@@ -1040,7 +1040,7 @@ public theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st0 : BwenVsolvStateStruct} {sb0 : VsolvBufs}
     {R RprobTail Rtail : Mem 64 → Prop} {m1 : Mem 64}
     (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
-    (hwl : wlen.toNat = wb.length) (hwAl : ((workPtr ||| wlen) &&& 7#64) = 0#64)
+    (hwl : wlen.toNat = wb.length) (hwAl : (wlen &&& 7#64) = 0#64)
     (hwwsZ8 : wwsZ.length * 8 = wb.length)
     (hpwsB : bytes64 pws = pb) (hawsB : bytes64 aws = ab)
     (hLayout : ParsedProbLayout probPtr pws psP pbP)
@@ -1050,7 +1050,7 @@ public theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hneedP : bwenVsolvWorkBytes psP.n.toNat psP.p.toNat psP.nGroups.toNat ≤ wb.length)
     (hAlenAws : alen.toNat = 8 * aws.length) (hAuxArrEq : bytes auxPtr ab = array64 auxPtr aws)
     (hPtrs : EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat)
-    (hprobWorkNe : probPtrWork ≠ 0#64) (hw0 : workPtr ≠ 0#64)
+    (hprobWorkNe : probPtrWork ≠ 0#64)
     (hwf0 : ∀ st : BwenVsolvStateStruct,
       VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st sb0)
     (hToProb : ∀ m0, (bytes probPtr (bytes64 pws) ⋆ BwenProbMem probPtrWork psP ⋆ emp) m0 →
@@ -1188,20 +1188,20 @@ public theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           by_cases hst0 : stPtrWork = 0#64
           · refine head_wp_call (vs := (probPtrWork, workPtr, wlen, stPtrWork, ())) rfl
               (hInit (probPtrWork, workPtr, wlen, stPtrWork, ()) mJ24 _ X
-                ⟨fun _ => ?_, fun _ _ h => absurd hst0 h⟩)
+                ⟨fun _ => ?_, fun _ h => absurd hst0 h⟩)
             sym =>
               fsteps
               tactic =>
                 refine rejoin_slab_ret0 hQ hwwsZ8 (hwf0 st0) hSlabRevRaw
                   (by rw [← hAuxArrEq, hPtrs.1, hPtrs.2.1, hPtrs.2.2] at hmInit
                       exact sep_cast hmInit (by ac_rfl))
-                  fun _ _ hwNW _ _ _ _ _ _ _ _ _ =>
+                  fun hwNW _ _ _ _ _ _ _ _ _ =>
                     (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneedP hwNW).2.2
                       (hPtrs.2.2 ▸ hst0)
           refine head_wp_call (vs := (probPtrWork, workPtr, wlen, stPtrWork, ())) rfl
             (hInit (probPtrWork, workPtr, wlen, stPtrWork, ()) mJ24 _ X
-              ⟨fun h => by rcases h with h | h | h <;> contradiction,
-               fun _ _ _ => ⟨psP, st0, _, hmInit, fun okI st1 m2 hm2 hCompI hokI => ?_⟩⟩)
+              ⟨fun h => by rcases h with h | h <;> contradiction,
+               fun _ _ => ⟨psP, st0, _, hmInit, fun okI st1 m2 hm2 hCompI hokI => ?_⟩⟩)
           cases okI
           · exact absurd (hCompI hwAl hn1 hnM hp1 hpM hngP (by omega)) Bool.false_ne_true
           have hptrs1 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 :=

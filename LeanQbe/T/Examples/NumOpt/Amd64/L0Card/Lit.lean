@@ -23,6 +23,7 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_img_lit bwenL0CardSolverImg := bwenL0CardSolverMeta
   with [cardEnc0.rawNat, cardEnc1.rawNat, cardEnc2.rawNat,
         cardEnc3.rawNat, cardEnc4.rawNat, cardEnc5.rawNat]
-  exports ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes"]
+  exports ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes",
+           "bwen_l0_card_solve_arena", "bwen_l0_card_path_arena"]
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0Card

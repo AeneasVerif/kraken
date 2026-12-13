@@ -808,23 +808,71 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
 }
 
 /*
- * 14. Canonical 6-arg canon3BufAbi direct verified in-place l0 BnB solver:
- *     cfg_buf layout (8-byte aligned):
- *       [0..8)   : tol (f64 >= 0 finite)
- *       [8..16)  : max_nodes (u64; 0 => L0_VSOLV_DEF_NODES)
- *       [16..24) : flags (bit 0: simultaneous screening; bits [16..63]: leaf_max_iters,
- *                          0 => 256, capped at 4096)
- *       [24..24+8*p) : lam0[p] (f64 >= 0 finite)
- *    work[0..64) output header:
- *      [0] status (1 = globally certified), [8] min_D_lo, [16] best_P_hi,
- *      [24] max_gap_hi, [32] err_code, [40] nodes_explored, [48] n, [56] p
- *    work[64..64+8*p): certified globally optimal beta_best[p].
- *    Returns 1ULL iff globally certified, else 0ULL.
+ * 14. Arena-safe zero-copy BWN1 parser (skips pointer NULL / alignment bit-checks;
+ *     checks lengths & wire header integrity for QbeCallSpec arena callers).
  */
-BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
-                                                const u8 *cfg_buf, u64 clen,
-                                                u8 *work, u64 wlen) {
-  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+BWEN_FN bool bwen_l0_parse_prob_arena(const u8 *buf, u64 blen,
+                                      BwenProb *prob_out) {
+  if (prob_out == NULL || blen < BWEN_WIRE_HDR_BYTES || (blen & 7ULL) != 0ULL) {
+    return false;
+  }
+  u64 magic = bwen_rd_u64(buf, 0ULL);
+  u64 ver = bwen_rd_u64(buf, 8ULL);
+  u64 n = bwen_rd_u64(buf, 16ULL);
+  u64 p = bwen_rd_u64(buf, 24ULL);
+  u64 ng = bwen_rd_u64(buf, 32ULL);
+  u64 flags = bwen_rd_u64(buf, 40ULL);
+  u64 total_bytes = bwen_rd_u64(buf, 56ULL);
+  if (magic != BWEN_WIRE_MAGIC || ver != BWEN_WIRE_VERSION || flags != 0ULL) {
+    return false;
+  }
+  u64 expected = bwen_prob_bytes_size(n, p, ng);
+  if (expected == 0ULL || total_bytes != expected || blen != expected) {
+    return false;
+  }
+
+  u64 off = BWEN_WIRE_HDR_BYTES;
+  prob_out->n = n;
+  prob_out->p = p;
+  prob_out->n_groups = ng;
+  prob_out->X = (const f64 *)(buf + off);
+  off = off + n * p * 8ULL;
+  prob_out->y = (const f64 *)(buf + off);
+  off = off + n * 8ULL;
+  prob_out->lam_pos = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lam_neg = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->rho = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lo = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->hi = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+
+  if (ng > 0ULL) {
+    prob_out->group_ptr = (const u32 *)(buf + off);
+    off = off + bwen_align8((ng + 1ULL) * 4ULL);
+    prob_out->group_kind = (const u32 *)(buf + off);
+    off = off + bwen_align8(ng * 4ULL);
+    prob_out->group_w = (const f64 *)(buf + off);
+  } else {
+    prob_out->group_ptr = NULL;
+    prob_out->group_kind = NULL;
+    prob_out->group_w = NULL;
+  }
+  return true;
+}
+
+/*
+ * 15. Arena 6-arg canon3BufAbi direct verified in-place l0 BnB solver
+ *     (zero pointer NULL / alignment bit-checks; QbeCallSpec guarantees disjoint
+ *     non-wrapping arena buffers).
+ */
+BWEN_FN u64 bwen_l0_verified_solve_arena(const u8 *prob_buf, u64 plen,
+                                         const u8 *cfg_buf, u64 clen,
+                                         u8 *work, u64 wlen) {
+  if (wlen < BWEN_OUT_HDR_BYTES || (wlen & 7ULL) != 0ULL) {
     return 0ULL;
   }
   bwen_wr_u64(work, 0ULL, 0ULL);
@@ -836,9 +884,7 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 48ULL, 0ULL);
   bwen_wr_u64(work, 56ULL, 0ULL);
 
-  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_VSOLV_CFG_HDR ||
-      (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
-      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+  if (clen < L0_VSOLV_CFG_HDR || (plen & 7ULL) != 0ULL || (clen & 7ULL) != 0ULL) {
     return 0ULL;
   }
 
@@ -847,9 +893,8 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   u64 st_sz = bwen_align8((u64)sizeof(BwenL0VsolvState));
   if (wlen < off + prob_sz) { return 0ULL; }
 
-  /* Temporarily parse prob at work + 64 to read (n, p), then place in final slot */
   BwenProb *tmp_prob = (BwenProb *)(work + off);
-  if (!bwen_parse_prob_bytes(prob_buf, plen, tmp_prob)) {
+  if (!bwen_l0_parse_prob_arena(prob_buf, plen, tmp_prob)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
   }
@@ -891,7 +936,7 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   off = off + stride;
   u8 *stack_buf = work + off;
 
-  if (!bwen_parse_prob_bytes(prob_buf, plen, prob) ||
+  if (!bwen_l0_parse_prob_arena(prob_buf, plen, prob) ||
       !bwen_l0_vsolv_validate_prob(prob, lam0)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
@@ -927,6 +972,33 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 32ULL, st->cert.err_code);
   bwen_wr_u64(work, 40ULL, st->nodes_explored);
   return ok ? 1ULL : 0ULL;
+}
+
+/*
+ * 16. Canonical 6-arg canon3BufAbi direct verified in-place l0 BnB solver
+ *     (C/ABI wrapper preserving NULL and 8-byte alignment checks before
+ *     delegating to bwen_l0_verified_solve_arena).
+ */
+BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
+                                                const u8 *cfg_buf, u64 clen,
+                                                u8 *work, u64 wlen) {
+  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
+  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_VSOLV_CFG_HDR ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
+      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+    bwen_wr_u64(work, 0ULL, 0ULL);
+    bwen_wr_f64(work, 8ULL, iv_ninf());
+    bwen_wr_f64(work, 16ULL, iv_pinf());
+    bwen_wr_f64(work, 24ULL, iv_pinf());
+    bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_BUF);
+    bwen_wr_u64(work, 40ULL, 0ULL);
+    bwen_wr_u64(work, 48ULL, 0ULL);
+    bwen_wr_u64(work, 56ULL, 0ULL);
+    return 0ULL;
+  }
+  return bwen_l0_verified_solve_arena(prob_buf, plen, cfg_buf, clen, work, wlen);
 }
 
 #endif /* LEANQBE_NUMOPT_BWEN_L0_VERIFIED_SOLVER_H */

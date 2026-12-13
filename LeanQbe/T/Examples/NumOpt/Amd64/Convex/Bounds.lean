@@ -96,8 +96,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (inlMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 55 then
-    throwError "NumOpt.Amd64.Convex.Bounds: expected 55 functions, got {flats.size}"
+  if flats.size != 58 then
+    throwError "NumOpt.Amd64.Convex.Bounds: expected 58 functions, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -125,7 +125,7 @@ run_cmd do
     #[
       (0, 12), (12, 18), (18, 20), (20, 23), (23, 24), (24, 25), (25, 27), (27, 28),
       (28, 29), (29, 30), (30, 31), (31, 34), (34, 35), (35, 39),
-      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 55)]
+      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 58)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

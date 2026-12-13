@@ -118,13 +118,13 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let listSymTy := mkApp (Lean.mkConst ``List [.zero]) symTy
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if cardArr.size != 52 || chkArr.size != 39 || fnConsts.length != 13 then
+  if cardArr.size != 55 || chkArr.size != 39 || fnConsts.length != 16 then
     throwError
       "NumOpt.Amd64.L0Card.Flat: sizes card={cardArr.size} chk={chkArr.size} new={fnConsts.length}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
-    #[(0, 3), (3, 5), (5, 7), (7, 9), (9, 10), (10, 11), (11, 12), (12, 13)]
+    #[(0, 3), (3, 5), (5, 7), (7, 9), (9, 10), (10, 11), (11, 14), (14, 16)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let nilSymE := mkApp (Lean.mkConst ``List.nil [.zero]) symTy
@@ -142,8 +142,8 @@ run_cmd do
     let mut sufInlProof := mkApp (Lean.mkConst ``inlineFnsPlan_nil_const) planE
     let mut sufFlatList := nilFnE
     let mut sufSrcList := nilFnE
-    for revI in [:13] do
-      let i := 12 - revI
+    for revI in [:16] do
+      let i := 15 - revI
       let fFlatE := fnArr[i]!
       let fSrcE := cardArr[39 + i]!
       let fNmE := mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) fSrcE

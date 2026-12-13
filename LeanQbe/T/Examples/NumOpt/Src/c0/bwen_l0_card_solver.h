@@ -912,28 +912,71 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
 }
 
 /*
- * 12. Canonical 6-arg buf2Out entry for Extension 1 (M = 1) & Extension 3 (Top-M):
- *     cfg_buf layout (8-byte aligned):
- *       [0]       : tol (f64, finite >= 0)
- *       [8]       : max_nodes (u64; 0 => L0_CARD_DEF_NODES)
- *       [16]      : flags (bit 0 = exact_card, bit 1 = no_screen, bit 2 = has_warm_pool,
- *                          bit 3 must be 0, bits 8..15 = pool_M in [1, 64],
- *                          bits 16..31 = leaf_max_iters)
- *       [24]      : K (u64, must satisfy K <= p)
- *       [32..32+8p) : lam0[p] (f64, finite >= 0)
- *       Optional warm pool (when bit 2 set):
- *         [32+8p] : warm_cnt (u64 <= pool_M)
- *         [40+8p..] : warm_beta[warm_cnt * p] (untrusted Stage-1 proposals)
- *     work output layout:
- *       [0..64)   : status, min_D_lo, best_P_hi, worst_P_hi, err_code, nodes, pool_len, pool_M
- *       [64..64+8M) : pool_pHi[0..M-1]
- *       [64+8M..64+8M+8Mp) : pool_beta[0..M-1]
- *     Returns 1ULL iff globally certified, else 0ULL.
+ * 12. Arena-safe zero-copy BWN1 parser (skips pointer NULL / alignment bit-checks;
+ *     checks lengths & wire header integrity for QbeCallSpec arena callers).
  */
-BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
+BWEN_FN bool bwen_l0_card_parse_prob_arena(const u8 *buf, u64 blen,
+                                           BwenProb *prob_out) {
+  if (prob_out == NULL || blen < BWEN_WIRE_HDR_BYTES || (blen & 7ULL) != 0ULL) {
+    return false;
+  }
+  u64 magic = bwen_rd_u64(buf, 0ULL);
+  u64 ver = bwen_rd_u64(buf, 8ULL);
+  u64 n = bwen_rd_u64(buf, 16ULL);
+  u64 p = bwen_rd_u64(buf, 24ULL);
+  u64 ng = bwen_rd_u64(buf, 32ULL);
+  u64 flags = bwen_rd_u64(buf, 40ULL);
+  u64 total_bytes = bwen_rd_u64(buf, 56ULL);
+  if (magic != BWEN_WIRE_MAGIC || ver != BWEN_WIRE_VERSION || flags != 0ULL) {
+    return false;
+  }
+  u64 expected = bwen_prob_bytes_size(n, p, ng);
+  if (expected == 0ULL || total_bytes != expected || blen != expected) {
+    return false;
+  }
+
+  u64 off = BWEN_WIRE_HDR_BYTES;
+  prob_out->n = n;
+  prob_out->p = p;
+  prob_out->n_groups = ng;
+  prob_out->X = (const f64 *)(buf + off);
+  off = off + n * p * 8ULL;
+  prob_out->y = (const f64 *)(buf + off);
+  off = off + n * 8ULL;
+  prob_out->lam_pos = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lam_neg = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->rho = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lo = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->hi = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+
+  if (ng > 0ULL) {
+    prob_out->group_ptr = (const u32 *)(buf + off);
+    off = off + bwen_align8((ng + 1ULL) * 4ULL);
+    prob_out->group_kind = (const u32 *)(buf + off);
+    off = off + bwen_align8(ng * 4ULL);
+    prob_out->group_w = (const f64 *)(buf + off);
+  } else {
+    prob_out->group_ptr = NULL;
+    prob_out->group_kind = NULL;
+    prob_out->group_w = NULL;
+  }
+  return true;
+}
+
+/*
+ * 13. Arena 6-arg buf2Out entry for Extension 1 (M = 1) & Extension 3 (Top-M)
+ *     (zero pointer NULL / alignment bit-checks; QbeCallSpec guarantees disjoint
+ *     non-wrapping arena buffers).
+ */
+BWEN_FN u64 bwen_l0_card_solve_arena(const u8 *prob_buf, u64 plen,
                                      const u8 *cfg_buf, u64 clen,
                                      u8 *work, u64 wlen) {
-  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+  if (wlen < BWEN_OUT_HDR_BYTES || (wlen & 7ULL) != 0ULL) {
     return 0ULL;
   }
   bwen_wr_u64(work, 0ULL, 0ULL);
@@ -945,8 +988,7 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 48ULL, 0ULL);
   bwen_wr_u64(work, 56ULL, 0ULL);
 
-  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_CARD_CFG_HDR ||
-      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+  if (clen < L0_CARD_CFG_HDR || (clen & 7ULL) != 0ULL) {
     return 0ULL;
   }
 
@@ -956,7 +998,7 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
   if (wlen < off + prob_sz) { return 0ULL; }
 
   BwenProb *tmp_prob = (BwenProb *)(work + off);
-  if (!bwen_parse_prob_bytes(prob_buf, plen, tmp_prob)) {
+  if (!bwen_l0_card_parse_prob_arena(prob_buf, plen, tmp_prob)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
   }
@@ -1028,7 +1070,7 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
   off = off + stride;
   u8 *stack_buf = work + off;
 
-  if (!bwen_parse_prob_bytes(prob_buf, plen, prob) ||
+  if (!bwen_l0_card_parse_prob_arena(prob_buf, plen, prob) ||
       !bwen_l0_card_validate_prob(prob, lam0)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
@@ -1057,7 +1099,6 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
   st->min_D_lo = iv_pinf();
   st->nodes_explored = 0ULL;
 
-  /* Verify & ingest any untrusted Stage-1 warm-pool proposals */
   if (has_warm) {
     const f64 *warm_base = (const f64 *)(cfg_buf + L0_CARD_CFG_HDR + p * 8ULL + 8ULL);
     u64 wi = 0ULL;
@@ -1096,25 +1137,40 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
 }
 
 /*
- * 13. Canonical 6-arg buf2Out entry for Extension 2
- *     (globally-optimal cardinality-capped path ||beta||_0 <= q, q = 1..Q):
- *     cfg_buf layout (8-byte aligned, length 32 + 8*p):
- *       [0]       : tol (f64, finite >= 0)
- *       [8]       : max_nodes (per-step budget; 0 => L0_CARD_DEF_NODES)
- *       [16]      : flags (bit 0 = 0, bit 2 = 0, bit 3 = 1 PATH_MODE,
- *                          bits 8..15 = 1, bits 16..31 = leaf_iters)
- *       [24]      : Q (u64, must satisfy 1 <= Q <= p)
- *       [32..32+8p) : lam0[p] (f64, finite >= 0)
- *     work output layout:
- *       [0..64)   : status, Q, pHi_1, pHi_Q, err_code, total_nodes, n, p
- *       [64..64+8Q) : path_pHi[0..Q-1]
- *       [64+8Q..64+8Q+8Qp) : path_beta[0..Q-1] (each length p)
- *     Returns 1ULL iff ALL q in 1..Q are globally tol-certified, else 0ULL.
+ * 14. Canonical 6-arg buf2Out entry for Extension 1 (M = 1) & Extension 3 (Top-M)
+ *     (C/ABI wrapper preserving NULL and 8-byte alignment checks before
+ *     delegating to bwen_l0_card_solve_arena).
  */
-BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
+BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
+                                     const u8 *cfg_buf, u64 clen,
+                                     u8 *work, u64 wlen) {
+  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
+  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_CARD_CFG_HDR ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
+      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+    bwen_wr_u64(work, 0ULL, 0ULL);
+    bwen_wr_f64(work, 8ULL, iv_ninf());
+    bwen_wr_f64(work, 16ULL, iv_pinf());
+    bwen_wr_f64(work, 24ULL, iv_pinf());
+    bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_BUF);
+    bwen_wr_u64(work, 40ULL, 0ULL);
+    bwen_wr_u64(work, 48ULL, 0ULL);
+    bwen_wr_u64(work, 56ULL, 0ULL);
+    return 0ULL;
+  }
+  return bwen_l0_card_solve_arena(prob_buf, plen, cfg_buf, clen, work, wlen);
+}
+
+/*
+ * 15. Arena 6-arg buf2Out entry for Extension 2 (cardinality-capped path
+ *     ||beta||_0 <= q, q = 1..Q; zero pointer NULL / alignment bit-checks).
+ */
+BWEN_FN u64 bwen_l0_card_path_arena(const u8 *prob_buf, u64 plen,
                                     const u8 *cfg_buf, u64 clen,
                                     u8 *work, u64 wlen) {
-  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+  if (wlen < BWEN_OUT_HDR_BYTES || (wlen & 7ULL) != 0ULL) {
     return 0ULL;
   }
   bwen_wr_u64(work, 0ULL, 0ULL);
@@ -1126,8 +1182,7 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 48ULL, 0ULL);
   bwen_wr_u64(work, 56ULL, 0ULL);
 
-  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_CARD_CFG_HDR ||
-      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+  if (clen < L0_CARD_CFG_HDR || (clen & 7ULL) != 0ULL) {
     return 0ULL;
   }
 
@@ -1137,7 +1192,7 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
   if (wlen < off + prob_sz) { return 0ULL; }
 
   BwenProb *tmp_prob = (BwenProb *)(work + off);
-  if (!bwen_parse_prob_bytes(prob_buf, plen, tmp_prob)) {
+  if (!bwen_l0_card_parse_prob_arena(prob_buf, plen, tmp_prob)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
   }
@@ -1192,7 +1247,7 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
   off = off + stride;
   u8 *stack_buf = work + off;
 
-  if (!bwen_parse_prob_bytes(prob_buf, plen, prob) ||
+  if (!bwen_l0_card_parse_prob_arena(prob_buf, plen, prob) ||
       !bwen_l0_card_validate_prob(prob, lam0)) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
@@ -1255,6 +1310,32 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 32ULL, BWEN_OK);
   bwen_wr_u64(work, 40ULL, total_nodes);
   return 1ULL;
+}
+
+/*
+ * 16. Canonical 6-arg buf2Out entry for Extension 2 (C/ABI wrapper preserving
+ *     NULL and 8-byte alignment checks before delegating to bwen_l0_card_path_arena).
+ */
+BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
+                                    const u8 *cfg_buf, u64 clen,
+                                    u8 *work, u64 wlen) {
+  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
+  if (prob_buf == NULL || cfg_buf == NULL || clen < L0_CARD_CFG_HDR ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
+      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
+    bwen_wr_u64(work, 0ULL, 0ULL);
+    bwen_wr_u64(work, 8ULL, 0ULL);
+    bwen_wr_f64(work, 16ULL, iv_pinf());
+    bwen_wr_f64(work, 24ULL, iv_pinf());
+    bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_BUF);
+    bwen_wr_u64(work, 40ULL, 0ULL);
+    bwen_wr_u64(work, 48ULL, 0ULL);
+    bwen_wr_u64(work, 56ULL, 0ULL);
+    return 0ULL;
+  }
+  return bwen_l0_card_path_arena(prob_buf, plen, cfg_buf, clen, work, wlen);
 }
 
 #endif /* LEANQBE_NUMOPT_BWEN_L0_CARD_SOLVER_H */

@@ -13,12 +13,13 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 # `NumOpt.Src.VerifiedSolver`: Elaborated C0 IR for Safeguarded Monotone `bwen_verified_solver.h`
 
 Elaborates the dual-compiled C0++/C++17 verified safeguarded monotone solver
-(`bwen_verified_solver.h`, 16 solver functions on top of `bwen_checker.h` and `iv64.h`,
-55 functions total, zero `extra_pool` / `ws_list`) directly from disk into kernel
-`LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenVerifiedSolverMod`
-(`<= std3`, zero `*Lemmas*` imports).
+(`bwen_verified_solver.h`, 19 solver functions on top of `bwen_checker.h` and `iv64.h`,
+58 functions total, including arena entrypoints `bwen_verified_solve_arena`,
+`bwen_vsolv_parse_prob_arena`, and `bwen_vsolv_init_state_arena`, zero `extra_pool` / `ws_list`)
+directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
+`bwenVerifiedSolverMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@df4a9f624af7`,
-`bwen_verified_solver.h@f6be3f6f928d`.
+`bwen_verified_solver.h@ee8b6b82ffe3`.
 -/
 
 set_option autoImplicit false

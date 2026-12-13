@@ -585,6 +585,36 @@ witnessing 8-byte pointer alignment and `workLen ≥ bwenVsolvWorkBytes P.n P.p 
     DualGapBudgetOk P (vsolvEffTolBits aws) (vsolvEffMaxIters aws) →
     rc = 1#64 ∧ BwenVsolvBytesWitness pb ab wb'
 
+@[expose] public def bwenVerifiedSolveArenaCompSpec :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) m Q _ =>
+    ∃ (pb ab wb : List UInt8) (Rm : Mem 64 → Prop),
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ Rm) m ∧
+      plen.toNat = pb.length ∧ alen.toNat = ab.length ∧ wlen.toNat = wb.length ∧
+      pb.length < 2 ^ 60 ∧ ab.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
+      ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+        wb'.length = wb.length →
+        (rc = 0#64 ∨ rc = 1#64) →
+        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ Rm) m' →
+        (rc = 1#64 → BwenVsolvBytesWitness pb ab wb') →
+        ((∃ ows : List (BitVec 64),
+            bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
+          wb = List.replicate wb.length 0 →
+          workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          BwenVsolvConvergeWitness pb ab wb' ∧ BwenVsolvDualGapWitness pb ab wb' rc) →
+        (workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          (wlen &&& 7#64) = 0#64 →
+          (plen &&& 7#64) = 0#64 →
+          (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
+          ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
+            bytes64 pws = pb → decodeProbWords pws = some P →
+            bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length →
+            ∃ ows : List (BitVec 64),
+              bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 = BitVec.ofNat 64 P.n) →
+        Q (rc, ()) m'
+
 @[expose] public def bwenVsolvSolveAndCheckBytesCompSpec :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) m Q _ =>
@@ -690,6 +720,11 @@ witnessing 8-byte pointer alignment and `workLen ≥ bwenVsolvWorkBytes P.n P.p 
      bwenVsolvSafeguardedStartSpec, true⟩,
    ⟨"bwen_vsolv_solve_core", [i64, i64, i64], [.bool],
      specOr bwenVsolvSolveCoreSpec bwenVsolvSolveCoreCompSpec, true⟩,
+   ⟨"bwen_vsolv_parse_prob_arena", [i64, i64, i64], [.bool], bwenVsolvParseProbArenaSpec, true⟩,
+   ⟨"bwen_vsolv_init_state_arena", [i64, i64, i64, i64], [.bool],
+     bwenVsolvInitStateArenaSpec, true⟩,
+   ⟨"bwen_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+     specOr bwenVerifiedSolveArenaSpec bwenVerifiedSolveArenaCompSpec, true⟩,
    ⟨"bwen_vsolv_solve_and_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      specOr bwenVsolvSolveAndCheckBytesSpec bwenVsolvSolveAndCheckBytesCompSpec, true⟩]
 
@@ -738,6 +773,16 @@ public theorem bwenDualGapSpecs_nodup :
 public theorem bwenDualGapEnv_sat :
     bwenDualGapEnv.Sat bwenDualGapSpecs :=
   Env.Sat.ofTable bwenDualGapSpecs_nodup (fun _ h => h)
+
+public theorem bwenDualGapEnv_has_verified_solve_arena_comp :
+    bwenDualGapEnv.Has "bwen_verified_solve_arena"
+      bwenVerifiedSolveArenaCompSpec :=
+  has_of_specOr_right
+    (Env.Sat.has
+      (e := ⟨"bwen_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+        specOr bwenVerifiedSolveArenaSpec bwenVerifiedSolveArenaCompSpec, true⟩)
+      bwenDualGapEnv_sat (by simp [bwenDualGapSpecs, dualGapSolverSpecs])
+      (by intro _ _ _ _ _ h; exact h))
 
 public theorem bwenDualGapEnv_has_solve_and_check_bytes_comp :
     bwenDualGapEnv.Has "bwen_vsolv_solve_and_check_bytes"
