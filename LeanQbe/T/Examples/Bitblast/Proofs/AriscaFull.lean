@@ -645,7 +645,7 @@ public theorem nvMem_ok :
       region nvWorkPtr nvWorkCap.toNat f := fun f hf =>
     ⟨List.replicate 0x1000 (0 : UInt8), hw_len, hf.symm⟩
   have hm1 := sep_mono_r hwork hm0
-  simpa only [sep_emp] using (by fperm hm1)
+  simpa only [sep_emp] using (by fperm [bytes] hm1)
 
 /-- Concrete `Mem 64` non-vacuity witness for `bv_solve_bytes_arisca` on valid UNSAT miter
 `nvMiterProgBytes` (`<= std3`, `0` `sorry`). -/

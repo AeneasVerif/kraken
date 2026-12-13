@@ -168,8 +168,8 @@ private theorem subArt_hdr_so_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     array (t := i32) cfg.lits_ptr lp ⋆
     region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
-  · rw [hso, ← hwb]; unfold bvBlastMem at hm; exact sep_ac hm
-  · rw [hso, ← hwb] at hm'; unfold bvBlastMem; exact sep_ac hm'
+  · rw [hso, ← hwb]; fperm [bvBlastMem] hm
+  · rw [hso, ← hwb] at hm'; fperm [bvBlastMem] hm'
 
 private theorem subArt_blast_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
@@ -178,17 +178,14 @@ private theorem subArt_blast_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     (hwb : cfg.work_base = workBase) (hav : cfg.avail = avail)
     (hm : (P ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆ R) m) :
     (P ⋆ region workBase avail ⋆ R) m := by
-  subst hwb hav
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := sep_ac hm
-  obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h1
-  exact sep_ac (sep_iff.mpr ⟨m1, m2, hu, hd, bvBlastMem_to_region hok hm1, hm2⟩)
+  subst hwb hav; sep_frame hm; exact fun _ => bvBlastMem_to_region hok
 
 private theorem subArt_blast_to_coi {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {marksPtr : BitVec 64} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
     {ht lp : List (BitVec 32)} {P R : Mem 64 → Prop} {m : Mem 64}
     (hok : BVWorkspaceOk cfg hdr ab so aw ht lp)
-    (_hap : hdr.aig_ptr = cfg.aig_ptr) (_hmp : hdr.marks_ptr = marksPtr)
-    (_hmp_eq : marksPtr = cfg.aig_ptr + BitVec.ofNat 64 (8 * hdr.aig_len.toNat))
+    (hap : hdr.aig_ptr = cfg.aig_ptr) (hmp : hdr.marks_ptr = marksPtr)
+    (hmp_eq : marksPtr = cfg.aig_ptr + BitVec.ofNat 64 (8 * hdr.aig_len.toNat))
     (hlen : hdr.aig_len.toNat ≤ cfg.aig_cap)
     (hm_fit : 128 + cfg.atom_bytes + cfg.slice_bytes +
       8 * hdr.aig_len.toNat + hdr.aig_len.toNat ≤ cfg.avail)
@@ -201,24 +198,24 @@ private theorem subArt_blast_to_coi {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
         region (marksPtr + BitVec.ofNat 64 hdr.aig_len.toNat)
           (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + hdr.aig_len.toNat)) ⋆
         (P ⋆ R)) m := by
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := sep_ac hm
+  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := by fperm hm
   obtain ⟨m1, m2, hu, hdisj, hm1, hm2⟩ := sep_iff.mp h1
   obtain ⟨marks0, hmlen, hcoi⟩ := bvBlastMem_to_coiMem hok hlen hm_fit hm1
-  have h2 : (bvCoiMem cfg.work_base cfg.aig_ptr
-      (cfg.aig_ptr + BitVec.ofNat 64 (8 * hdr.aig_len.toNat))
+  rw [← hmp_eq] at hcoi
+  have h2 : (bvCoiMem cfg.work_base cfg.aig_ptr marksPtr
       cfg.avail hdr (aw.take hdr.aig_len.toNat) marks0 ⋆ (P ⋆ R)) m :=
     sep_iff.mpr ⟨m1, m2, hu, hdisj, hcoi, hm2⟩
-  exact ⟨marks0, hmlen, by framecalc using h2⟩
+  exact ⟨marks0, hmlen, by unfold bvCoiMem at h2; rw [hmlen] at h2; rw [hap, hmp]; fperm h2⟩
 
 private theorem subArt_coi_pack {wb' wb ap mp : BitVec 64} {av len : Nat} {hdr : BVHdrState}
     {au : List (BitVec 64)} {ms : List UInt8} {R' : Mem 64 → Prop} {m : Mem 64}
-    (_hwb : wb' = wb) (_hap : hdr.aig_ptr = ap) (_hmp : hdr.marks_ptr = mp)
-    (_hmlen : ms.length = len)
+    (hwb : wb' = wb) (hap : hdr.aig_ptr = ap) (hmp : hdr.marks_ptr = mp)
+    (hmlen : ms.length = len)
     (hm : (bvHdrMem wb' hdr ⋆ array64 hdr.aig_ptr au ⋆ bytes hdr.marks_ptr ms ⋆
       (region (wb + 128) (ap.toNat - (wb.toNat + 128)) ⋆
         region (mp + BitVec.ofNat 64 len) (wb.toNat + av - (mp.toNat + len)) ⋆ R')) m) :
     (bvCoiMem wb ap mp av hdr au ms ⋆ R') m := by
-  framecalc using hm
+  rw [hwb, hap, hmp, ← hmlen] at hm; fperm [bvCoiMem] hm
 
 section SubArtHdrRegion
 attribute [local framecalc →] bvHdrMem_to_region
@@ -1009,13 +1006,19 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
     ⟨countAtoms progBytes cfg.n_vars - 1, #[]⟩, ab, so, aw, ht, lp,
     region scrPtr padNat ⋆ Fprog, hcfgWb.symm, hoom1, hinv1, hm1,
     fun ret hdr' g' so' aw' ht' lp' m2 hok' haig' _ _ hretT _ hm2 => ?_⟩
+  have hPackBlast : ∀ {hdrX soX awX htX lpX mX},
+      BVWorkspaceOk cfg hdrX ab soX awX htX lpX →
+      (bytes progPtr progBytes ⋆ bvBlastMem cfg hdrX ab soX awX htX lpX ⋆
+        (region scrPtr padNat ⋆ Fprog)) mX →
+      (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) mX := by
+    intro hdrX soX awX htX lpX mX hokX hmX
+    have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
+        (bytes progPtr progBytes ⋆ Fprog))) mX := by
+      fperm (subArt_blast_to_region hokX hcfgWb hcfgAv' hmX)
+    fperm (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
   cases ret
-  · have hm2Reg := subArt_blast_to_region hok' hcfgWb hcfgAv' hm2
-    have hm2Pack : (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) m2 := by
-      have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
-          (bytes progPtr progBytes ⋆ Fprog))) m2 := by framecalc using hm2Reg
-      exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
-    simp only [wp, Arg.val]; exact ⟨fun h => absurd h (by decide), fun _ => hret0 m2 hm2Pack⟩
+  · simp only [wp, Arg.val]
+    exact ⟨fun h => absurd h (by decide), fun _ => hret0 m2 (hPackBlast hok' hm2)⟩
   · obtain ⟨hoom', hinv'⟩ := hretT rfl
     have hrtLt : hdr'.root_node.toNat < cfg.n_nodes := by
       rw [hinv'.root_eq, hinv'.nn_eq]; exact hp.valid.root_lt
@@ -1032,52 +1035,30 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
     have hmSo' : (bvHdrMem (scrPtr + BitVec.ofNat 64 ((8 - scrPtr.toNat % 8) % 8)) hdr' ⋆
         array (t := i32) hdr'.slice_off_ptr so' ⋆ Fso) m2 := hmSo
     clear hmSo
-    rw [wp.eq_def]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+    dsimp only; rw [wp.eq_def]
+    dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
     sym =>
       fsteps_nogrp
       · tactic =>
-          have hm2' := hunfSo hdr' m2 hmSo'
-          have hm2Reg := subArt_blast_to_region hok' hcfgWb hcfgAv' hm2'
-          have hm2Pack : (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) m2 := by
-            have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
-                (bytes progPtr progBytes ⋆ Fprog))) m2 := by framecalc using hm2Reg
-            exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
           have hr0 : rootLit = 0#32 := by rw [← hrtGet]; wnf_omega
-          exact hFinish m2 (hJoinPack m2 hm2Pack) (prog_unsat_of_root_false hp hrootNd
-            (fun ρ => by rw [← hrootIdx]; show g'.evalLit ρ (UInt32.ofBitVec rootLit) = false
-                         rw [hr0]; exact Aig.evalLit_zero g' ρ) prog hp.parse_eq)
+          exact hFinish m2 (hJoinPack m2 (hPackBlast hok' (hunfSo hdr' m2 hmSo')))
+            (prog_unsat_of_root_false hp hrootNd
+              (fun ρ => by rw [← hrootIdx]; show g'.evalLit ρ (UInt32.ofBitVec rootLit) = false
+                           rw [hr0]; exact Aig.evalLit_zero g' ρ) prog hp.parse_eq)
       · tactic =>
-          have hm2' := hunfSo hdr' m2 hmSo'
-          have hm2Reg := subArt_blast_to_region hok' hcfgWb hcfgAv' hm2'
-          have hm2Pack : (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) m2 := by
-            have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
-                (bytes progPtr progBytes ⋆ Fprog))) m2 := by framecalc using hm2Reg
-            exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
-          exact hret0 m2 hm2Pack
+          exact hret0 m2 (hPackBlast hok' (hunfSo hdr' m2 hmSo'))
       · tactic =>
           rename_i mSt hmSt'
-          have hm2' := hunfSo _ mSt (sep_ac hmSt')
           have hok'' : BVWorkspaceOk cfg
               (hdr'.set_marks_ptr (hdr'.aig_ptr + (BitVec.setWidth 64 hdr'.aig_len <<< (3 : Nat))))
               ab so' aw' ht' lp' := { hok' with }
-          have hm2Reg := subArt_blast_to_region hok'' hcfgWb hcfgAv' hm2'
-          have hm2Pack : (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) mSt := by
-            have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
-                (bytes progPtr progBytes ⋆ Fprog))) mSt := by framecalc using hm2Reg
-            exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
-          exact hret0 mSt hm2Pack
+          exact hret0 mSt (hPackBlast hok'' (hunfSo _ mSt (by fperm hmSt')))
       · tactic =>
           rename_i mSt hmSt' _
-          have hm2' := hunfSo _ mSt (sep_ac hmSt')
           have hok'' : BVWorkspaceOk cfg
               (hdr'.set_marks_ptr (hdr'.aig_ptr + (BitVec.setWidth 64 hdr'.aig_len <<< (3 : Nat))))
               ab so' aw' ht' lp' := { hok' with }
-          have hm2Reg := subArt_blast_to_region hok'' hcfgWb hcfgAv' hm2'
-          have hm2Pack : (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) mSt := by
-            have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
-                (bytes progPtr progBytes ⋆ Fprog))) mSt := by framecalc using hm2Reg
-            exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
-          exact hret0 mSt hm2Pack
+          exact hret0 mSt (hPackBlast hok'' (hunfSo _ mSt (by fperm hmSt')))
       · tactic =>
           rename_i mSt hmSt' hc1
           have haigLenEq : hdr'.aig_len.toNat = g'.A + 1 + g'.nodes.size := haig'.aig_len_eq
@@ -1090,7 +1071,7 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
             have hset : hdr'.set_marks_ptr (hdr'.aig_ptr +
                 (BitVec.setWidth 64 hdr'.aig_len <<< (3 : Nat))) = hdr'' := by
               change { hdr' with marks_ptr := _ } = _; rw [hmptrBv]
-            rw [← hset]; exact sep_ac hmSt')
+            rw [← hset]; fperm hmSt')
           have hmptrEq : (hdr'.aig_ptr.toNat +
               (BitVec.setWidth 64 hdr'.aig_len <<< 3).toNat) % 2 ^ 64 = marksPtr.toNat := by
             rw [← BitVec.toNat_add]; exact congrArg BitVec.toNat hmptrBv

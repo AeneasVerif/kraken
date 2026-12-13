@@ -1533,7 +1533,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
               have hmDirty : (array (t := i32) (fscr + 32#64) dirty ⋆
                   (array (t := i64) fscr hdr0 ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆
                    F_rest ⋆ array (t := i64) accB accJ1 ⋆ bytes pC cert ⋆ R_hyp)) mlJ1 :=
-                sep_cast hmF2 (by dsimp only [hdr0]; sep_perm)
+                by fperm [hdr0] hmF2
               c0_hstraight
               refine wp_store_u32_m2 (fscr + 32#64) nd (by omega) hmDirty
                 (by dsimp only [Arg.val]
@@ -1590,7 +1590,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             have hmJ1' : (MatchFastF fMode accJ1 F_rest ⋆
                 (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accJ1)) mlJ1 := by
               dsimp only [accJ1]; rw [htv0] at hmJ1 ⊢
-              exact mfast_set0 (sep_cast hmJ1 (by dsimp only [tcBv]; sep_perm))
+              exact mfast_set0 (by fperm [tcBv] hmJ1)
             exact hJd () mlJ1 (by fperm hmJ1')
         · have hfmZ : fmBv = 0#64 := bne_eq_false_iff_eq.mp
             (by dsimp only [Arg.val] at hfmZB; exact hfmZB)

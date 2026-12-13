@@ -947,12 +947,8 @@ public theorem sep_lfast_intro {fscr : BitVec 64} {htCap nd ovf : Nat}
          BitVec.ofNat 64 (htCap - 1), BitVec.ofNat 64 (1056 + 4 * htCap)] ⋆
        array (t := i32) (fscr + 32#64) dirty ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆ F ⋆ R) m) :
     (LFastF (some (fscr, htCap, htWs)) aW F ⋆ R) m := by
-  have h1 : ((array (t := i64) fscr
-        [BitVec.ofNat 64 nd, BitVec.ofNat 64 ovf,
-         BitVec.ofNat 64 (htCap - 1), BitVec.ofNat 64 (1056 + 4 * htCap)] ⋆
-       array (t := i32) (fscr + 32#64) dirty ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆
-       F) ⋆ R) m := by fperm h
-  exact sep_mono (fun _ hm1 => ⟨nd, ovf, dirty, hnd, hovf, hdL, hcov, hm1⟩) h1
+  sep_frame h
+  exact fun _ hm1 => ⟨nd, ovf, dirty, hnd, hovf, hdL, hcov, by fperm hm1⟩
 
 private theorem lfastF_set0 {fMode : Option (BitVec 64 × Nat × List (BitVec 32))}
     {aW : List (BitVec 64)} {nv : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}

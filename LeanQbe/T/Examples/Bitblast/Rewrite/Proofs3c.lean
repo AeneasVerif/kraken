@@ -19,7 +19,7 @@ odd-multiplier `(c_odd * x == c2)` modular-inverse rewriting, and `(c_odd * x ==
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
@@ -353,19 +353,16 @@ private theorem eq_swap_emit_wp {Γ : Env} {cfg : RwCfg} {s s1 : RwState}
     (hgy : s1.ndMap.get? y.toNat = some (.bv ew ey))
     (hev : ∀ env, (ex.eval env == ey.eval env) = fT env) :
     wp Γ Q X
-      (Expr.group
-        (fun _Js => Blocks.cons (ts := [i32, i32]) (fun p =>
+      (eGrp1 [i32, i32]
+        (fun p =>
           Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
-            (Arg.var cfg.stPtr, Arg.imm 22, Arg.imm 1, Arg.var p.fst, Arg.var p.snd.fst,
-              Arg.imm 0, ())
-            (fun r => Expr.ret (Arg.var r.fst, ()))) Blocks.nil)
+            (.var cfg.stPtr, .imm 22, .imm 1, .var p.fst, .var p.snd.fst, .imm 0, ())
+            fun r => Expr.ret (.var r.fst, ()))
         (fun Js =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide),
-              args := (Arg.var x, Arg.var y, ()) }
-          fun p => Expr.jnz (Arg.var p.fst)
-            (Expr.jump Js.fst (Arg.var y, Arg.var x, ()))
-            (Expr.jump Js.fst (Arg.var x, Arg.var y, ())))) m := by
+          eLet2 (cmp32 .ugt) (.var x) (.var y) fun p =>
+          Expr.jnz (.var p.fst)
+            (Expr.jump Js.fst (.var y, .var x, ()))
+            (Expr.jump Js.fst (.var x, .var y, ())))) m := by
   refine wp_join_state (ts := [i32, i32]) (fun p : BitVec 32 × BitVec 32 => (p.1, p.2, ()))
     (fun p mS => mS = m ∧ p.1.toNat < s1.nn ∧ p.2.toNat < s1.nn ∧
       ∃ ex' ey' : BVExpr ew,
@@ -441,61 +438,25 @@ private theorem eq_both_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     (hJ1 : ∀ u m', m' = m0 → J1 u m') :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
-        (Arg.var cfg.stPtr, Arg.var a, Arg.var ew32, ()) fun p35 =>
-        Expr.jnz (Arg.var p35.fst)
+        (.var cfg.stPtr, .var a, .var ew32, ()) fun p35 =>
+        Expr.jnz (.var p35.fst)
           (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
-            (Arg.var cfg.stPtr, Arg.var b, Arg.var ew32, ()) fun p36 =>
-            Expr.jnz (Arg.var p36.fst)
-              (Expr.group
-                (fun _Js =>
-                  Blocks.cons (ts := [i32])
-                    (fun p37 =>
-                      Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
-                        (Arg.var cfg.stPtr, Arg.var p37.fst, ())
-                        fun r => Expr.ret (Arg.var r.fst, ()))
-                    Blocks.nil)
-                fun Js =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var a, ()) }
-                  fun pa0 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var pa0.fst, Arg.imm 8, ()) }
-                    fun pa1 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var cfg.ok1Ptr, Arg.var pa1.fst, ()) }
-                      fun pa2 =>
-                        Expr.load i64 (Arg.var pa2.fst) fun lda =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.and i64,
-                              args := (Arg.var lda, Arg.var (mask64 ew), ()) }
-                          fun va =>
-                            Expr.let_
-                              { sig := [i32], code := OpCode.zext 32 64,
-                                args := (Arg.var b, ()) }
-                            fun pb0 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var pb0.fst, Arg.imm 8, ()) }
-                              fun pb1 =>
-                                Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var cfg.ok1Ptr, Arg.var pb1.fst, ()) }
-                                fun pb2 =>
-                                  Expr.load i64 (Arg.var pb2.fst) fun ldb =>
-                                    Expr.let_
-                                      { sig := [i64, i64], code := OpCode.and i64,
-                                        args := (Arg.var ldb, Arg.var (mask64 ew), ()) }
-                                    fun vb =>
-                                      Expr.let_
-                                        { sig := [i64, i64],
-                                          code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                                          args := (Arg.var va.fst, Arg.var vb.fst, ()) }
-                                      fun q =>
-                                        Expr.jnz (Arg.var q.fst)
-                                          (Expr.jump Js.fst (Arg.imm 1, ()))
-                                          (Expr.jump Js.fst (Arg.imm 0, ())))
+            (.var cfg.stPtr, .var b, .var ew32, ()) fun p36 =>
+            Expr.jnz (.var p36.fst)
+              (eGrp1 [i32]
+                (fun p37 =>
+                  Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
+                    (.var cfg.stPtr, .var p37.fst, ())
+                    fun r => Expr.ret (.var r.fst, ()))
+                (fun Js =>
+                  ldArr64Expr cfg.ok1Ptr a fun lda =>
+                  eLet2 (OpCode.and i64) (.var lda) (.var (mask64 ew)) fun va =>
+                  ldArr64Expr cfg.ok1Ptr b fun ldb =>
+                  eLet2 (OpCode.and i64) (.var ldb) (.var (mask64 ew)) fun vb =>
+                  eLet2 (cmp64 .eq) (.var va.fst) (.var vb.fst) fun q =>
+                  Expr.jnz (.var q.fst)
+                    (Expr.jump Js.fst (.imm 1, ()))
+                    (Expr.jump Js.fst (.imm 0, ()))))
               (Expr.jump J1 ()))
           (Expr.jump J1 ())) m0 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
@@ -575,94 +536,49 @@ private theorem eq_add_xor_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     (hxb1 : xb1.toNat = ndW s.outNd (5 * b.toNat + 3))
     (hJ3 : ∀ u m', m' = mA → J3 u m') :
     wp Γ Q X
-      (Expr.group
-        (fun _Js2 =>
-          Blocks.cons (ts := [i32, i32])
-            (fun p31 =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
-                  args := (Arg.var p31.fst, Arg.imm 4294967295, ()) }
-              fun p32 =>
-                Expr.jnz (Arg.var p32.fst)
-                  (Expr.let_
-                    { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                      args := (Arg.var p31.fst, Arg.var p31.snd.fst, ()) }
-                  fun p33 =>
-                    Expr.jnz (Arg.var p33.fst)
-                      (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
-                        (Arg.var cfg.stPtr, Arg.imm 1, ())
-                        fun r => Expr.ret (Arg.var r.fst, ()))
-                      (Expr.group
-                        (fun _Js =>
-                          Blocks.cons (ts := [i32, i32])
-                            (fun p34 =>
-                              Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32])
-                                "rw_emit_raw"
-                                (Arg.var cfg.stPtr, Arg.imm 22, Arg.imm 1, Arg.var p34.fst,
-                                  Arg.var p34.snd.fst, Arg.imm 0, ())
-                                fun r => Expr.ret (Arg.var r.fst, ()))
-                            Blocks.nil)
-                        fun Js =>
-                          Expr.let_
-                            { sig := [i32, i32],
-                              code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide),
-                              args := (Arg.var p31.fst, Arg.var p31.snd.fst, ()) }
-                          fun q =>
-                            Expr.jnz (Arg.var q.fst)
-                              (Expr.jump Js.fst (Arg.var p31.snd.fst, Arg.var p31.fst, ()))
-                              (Expr.jump Js.fst (Arg.var p31.fst, Arg.var p31.snd.fst, ()))))
-                  (Expr.jump J3 ()))
-            Blocks.nil)
-        fun Js =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-              args := (Arg.var xa0, Arg.var xb0, ()) }
-          fun q0 =>
-            Expr.jnz (Arg.var q0.fst)
-              (Expr.jump Js.fst (Arg.var xa1, Arg.var xb1, ()))
-              (Expr.group
-                (fun _Js2 =>
-                  Blocks.cons (ts := [i32, i32])
-                    (fun q => Expr.jump Js.fst (Arg.var q.fst, Arg.var q.snd.fst, ()))
-                    Blocks.nil)
-                fun Js1 =>
-                  Expr.let_
-                    { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                      args := (Arg.var xa0, Arg.var xb1, ()) }
-                  fun q1 =>
-                    Expr.jnz (Arg.var q1.fst)
-                      (Expr.jump Js1.fst (Arg.var xa1, Arg.var xb0, ()))
-                      (Expr.group
-                        (fun _Js2 =>
-                          Blocks.cons (ts := [i32, i32])
-                            (fun q =>
-                              Expr.jump Js1.fst (Arg.var q.fst, Arg.var q.snd.fst, ()))
-                            Blocks.nil)
-                        fun Js2 =>
-                          Expr.let_
-                            { sig := [i32, i32],
-                              code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                              args := (Arg.var xa1, Arg.var xb0, ()) }
-                          fun q2 =>
-                            Expr.jnz (Arg.var q2.fst)
-                              (Expr.jump Js2.fst (Arg.var xa0, Arg.var xb1, ()))
-                              (Expr.group
-                                (fun _Js2 =>
-                                  Blocks.cons (ts := [i32, i32])
-                                    (fun q =>
-                                      Expr.jump Js2.fst
-                                        (Arg.var q.fst, Arg.var q.snd.fst, ()))
-                                    Blocks.nil)
-                                fun Js3 =>
-                                  Expr.let_
-                                    { sig := [i32, i32],
-                                      code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                      args := (Arg.var xa1, Arg.var xb1, ()) }
-                                  fun q3 =>
-                                    Expr.jnz (Arg.var q3.fst)
-                                      (Expr.jump Js3.fst (Arg.var xa0, Arg.var xb0, ()))
-                                      (Expr.jump Js3.fst
-                                        (Arg.imm 4294967295, Arg.imm 4294967295, ())))))) mA := by
+      (eGrp1 [i32, i32]
+        (fun p31 =>
+          eLet2 (cmp32 .ne) (.var p31.fst) (.imm 4294967295) fun p32 =>
+          Expr.jnz (.var p32.fst)
+            (eLet2 (cmp32 .eq) (.var p31.fst) (.var p31.snd.fst) fun p33 =>
+            Expr.jnz (.var p33.fst)
+              (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
+                (.var cfg.stPtr, .imm 1, ()) fun r => Expr.ret (.var r.fst, ()))
+              (eGrp1 [i32, i32]
+                (fun p34 =>
+                  Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
+                    (.var cfg.stPtr, .imm 22, .imm 1, .var p34.fst, .var p34.snd.fst, .imm 0, ())
+                    fun r => Expr.ret (.var r.fst, ()))
+                (fun Js =>
+                  eLet2 (cmp32 .ugt) (.var p31.fst) (.var p31.snd.fst) fun q =>
+                  Expr.jnz (.var q.fst)
+                    (Expr.jump Js.fst (.var p31.snd.fst, .var p31.fst, ()))
+                    (Expr.jump Js.fst (.var p31.fst, .var p31.snd.fst, ())))))
+            (Expr.jump J3 ()))
+        (fun Js =>
+          eLet2 (cmp32 .eq) (.var xa0) (.var xb0) fun q0 =>
+          Expr.jnz (.var q0.fst)
+            (Expr.jump Js.fst (.var xa1, .var xb1, ()))
+            (eGrp1 [i32, i32]
+              (fun q => Expr.jump Js.fst (.var q.fst, .var q.snd.fst, ()))
+              (fun Js1 =>
+                eLet2 (cmp32 .eq) (.var xa0) (.var xb1) fun q1 =>
+                Expr.jnz (.var q1.fst)
+                  (Expr.jump Js1.fst (.var xa1, .var xb0, ()))
+                  (eGrp1 [i32, i32]
+                    (fun q => Expr.jump Js1.fst (.var q.fst, .var q.snd.fst, ()))
+                    (fun Js2 =>
+                      eLet2 (cmp32 .eq) (.var xa1) (.var xb0) fun q2 =>
+                      Expr.jnz (.var q2.fst)
+                        (Expr.jump Js2.fst (.var xa0, .var xb1, ()))
+                        (eGrp1 [i32, i32]
+                          (fun q => Expr.jump Js2.fst (.var q.fst, .var q.snd.fst, ()))
+                          (fun Js3 =>
+                            eLet2 (cmp32 .eq) (.var xa1) (.var xb1) fun q3 =>
+                            Expr.jnz (.var q3.fst)
+                              (Expr.jump Js3.fst (.var xa0, .var xb0, ()))
+                              (Expr.jump Js3.fst (.imm 4294967295, .imm 4294967295, ()))))))))))
+      mA := by
   let AxP : BitVec 32 × BitVec 32 → Mem 64 → Prop := fun p mX =>
     mX = mA ∧ (p.1 ≠ rwErr →
       (ndW s.outNd (5 * a.toNat + 2) = ndW s.outNd (5 * b.toNat + 2) ∧
@@ -764,189 +680,92 @@ private theorem eq_mul_odd_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     (hma0_nn : ma0.toNat < s.nn) (hma1_nn : ma1.toNat < s.nn)
     (hJF' : ∀ u m', m' = m4 → JF' u m') :
     wp Γ Q X
-      (Expr.group
-        (fun _Js2 =>
-          Blocks.cons (ts := [i32, i32, i32])
-            (fun p42 =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
-                  args := (Arg.var p42.fst, Arg.imm 4294967295, ()) }
-              fun p43 =>
-                Expr.jnz (Arg.var p43.fst)
-                  (Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p42.fst, ()) }
-                  fun p44 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var p44.fst, Arg.imm 8, ()) }
-                    fun p45 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var cfg.ok1Ptr, Arg.var p45.fst, ()) }
-                      fun p46 =>
-                        Expr.load i64 (Arg.var p46.fst) fun ld =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.and i64,
-                              args := (Arg.var ld, Arg.var (mask64 ew), ()) }
-                          fun p47 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.and i64,
-                                args := (Arg.var p47.fst, Arg.imm 1, ()) }
-                            fun p48 =>
-                              Expr.let_
-                                { sig := [i64, i64],
-                                  code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                                  args := (Arg.var p48.fst, Arg.imm 1, ()) }
-                              fun p49 =>
-                                Expr.jnz (Arg.var p49.fst)
-                                  (Expr.let_
-                                    { sig := [i32, i32],
-                                      code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                      args := (Arg.var p42.snd.fst, Arg.var p42.snd.snd.fst, ()) }
-                                  fun p50 =>
-                                    Expr.jnz (Arg.var p50.fst)
-                                      (Expr.call (as := [i64, i32]) (bs := [i32])
-                                        "rw_emit_bconst"
-                                        (Arg.var cfg.stPtr, Arg.imm 1, ())
-                                        fun r => Expr.ret (Arg.var r.fst, ()))
-                                      (Expr.group
-                                        (fun _Js =>
-                                          Blocks.cons (ts := [i32, i32])
-                                            (fun p51 =>
-                                              Expr.call
-                                                (as := [i64, i32, i32, i32, i32, i32])
-                                                (bs := [i32]) "rw_emit_raw"
-                                                (Arg.var cfg.stPtr, Arg.imm 22, Arg.imm 1,
-                                                  Arg.var p51.fst, Arg.var p51.snd.fst,
-                                                  Arg.imm 0, ())
-                                                fun r => Expr.ret (Arg.var r.fst, ()))
-                                            Blocks.nil)
-                                        fun Js =>
-                                          Expr.let_
-                                            { sig := [i32, i32],
-                                              code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide),
-                                              args :=
-                                                (Arg.var p42.snd.fst, Arg.var p42.snd.snd.fst, ()) }
-                                          fun q =>
-                                            Expr.jnz (Arg.var q.fst)
-                                              (Expr.jump Js.fst
-                                                (Arg.var p42.snd.snd.fst, Arg.var p42.snd.fst, ()))
-                                              (Expr.jump Js.fst
-                                                (Arg.var p42.snd.fst, Arg.var p42.snd.snd.fst,
-                                                  ()))))
-                                  (Expr.jump JF' ()))
-                  (Expr.jump JF' ()))
-            Blocks.nil)
-        fun JM =>
-          Expr.group
-            (fun _Js2 =>
-              Blocks.cons (ts := [])
-                (fun _p42 =>
-                  Expr.group
-                    (fun _Js3 =>
-                      Blocks.cons (ts := [i32, i32, i32])
+      (eGrp1 [i32, i32, i32]
+        (fun p42 =>
+          eLet2 (cmp32 .ne) (.var p42.fst) (.imm 4294967295) fun p43 =>
+          Expr.jnz (.var p43.fst)
+            (ldArr64Expr cfg.ok1Ptr p42.fst fun ld =>
+            eLet2 (OpCode.and i64) (.var ld) (.var (mask64 ew)) fun p47 =>
+            eLet2 (OpCode.and i64) (.var p47.fst) (.imm 1) fun p48 =>
+            eLet2 (cmp64 .eq) (.var p48.fst) (.imm 1) fun p49 =>
+            Expr.jnz (.var p49.fst)
+              (eLet2 (cmp32 .eq) (.var p42.snd.fst) (.var p42.snd.snd.fst) fun p50 =>
+              Expr.jnz (.var p50.fst)
+                (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
+                  (.var cfg.stPtr, .imm 1, ()) fun r => Expr.ret (.var r.fst, ()))
+                (eGrp1 [i32, i32]
+                  (fun p51 =>
+                    Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
+                      (.var cfg.stPtr, .imm 22, .imm 1, .var p51.fst, .var p51.snd.fst, .imm 0, ())
+                      fun r => Expr.ret (.var r.fst, ()))
+                  (fun Js =>
+                    eLet2 (cmp32 .ugt) (.var p42.snd.fst) (.var p42.snd.snd.fst) fun q =>
+                    Expr.jnz (.var q.fst)
+                      (Expr.jump Js.fst (.var p42.snd.snd.fst, .var p42.snd.fst, ()))
+                      (Expr.jump Js.fst (.var p42.snd.fst, .var p42.snd.snd.fst, ())))))
+              (Expr.jump JF' ()))
+            (Expr.jump JF' ()))
+        (fun JM =>
+          eGrp1 []
+            (fun _ =>
+              eGrp1 [i32, i32, i32]
+                (fun p => Expr.jump JM.fst (.var p.fst, .var p.snd.fst, .var p.snd.snd.fst, ()))
+                (fun JM1 =>
+                  eGrp1 []
+                    (fun _ =>
+                      eGrp1 [i32, i32, i32]
                         (fun p =>
-                          Expr.jump JM.fst
-                            (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst, ()))
-                        Blocks.nil)
-                    fun JM1 =>
-                      Expr.group
-                        (fun _Js3 =>
-                          Blocks.cons (ts := [])
-                            (fun _p43 =>
-                              Expr.group
-                                (fun _Js4 =>
-                                  Blocks.cons (ts := [i32, i32, i32])
-                                    (fun p =>
-                                      Expr.jump JM1.fst
-                                        (Arg.var p.fst, Arg.var p.snd.fst,
-                                          Arg.var p.snd.snd.fst, ()))
-                                    Blocks.nil)
-                                fun JM2 =>
-                                  Expr.group
-                                    (fun _Js4 =>
-                                      Blocks.cons (ts := [])
-                                        (fun _p44 =>
-                                          Expr.group
-                                            (fun _Js5 =>
-                                              Blocks.cons (ts := [i32, i32, i32])
-                                                (fun p =>
-                                                  Expr.jump JM2.fst
-                                                    (Arg.var p.fst, Arg.var p.snd.fst,
-                                                      Arg.var p.snd.snd.fst, ()))
-                                                Blocks.nil)
-                                            fun JM3 =>
-                                              Expr.let_
-                                                { sig := [i32, i32],
-                                                  code :=
-                                                    OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                                  args := (Arg.var ma1, Arg.var mb1, ()) }
-                                              fun q4 =>
-                                                Expr.jnz (Arg.var q4.fst)
-                                                  (Expr.call (as := [i64, i32, i32])
-                                                    (bs := [Ty.bool]) "rw_is_const"
-                                                    (Arg.var cfg.stPtr, Arg.var ma1,
-                                                      Arg.var ew32, ())
-                                                    fun p =>
-                                                      Expr.jnz (Arg.var p.fst)
-                                                        (Expr.jump JM3.fst
-                                                          (Arg.var ma1, Arg.var ma0,
-                                                            Arg.var mb0, ()))
-                                                        (Expr.jump JM3.fst
-                                                          (Arg.imm 4294967295, Arg.imm 4294967295,
-                                                            Arg.imm 4294967295, ())))
-                                                  (Expr.jump JM3.fst
-                                                    (Arg.imm 4294967295, Arg.imm 4294967295,
-                                                      Arg.imm 4294967295, ())))
-                                        Blocks.nil)
-                                    fun JE3 =>
-                                      Expr.let_
-                                        { sig := [i32, i32],
-                                          code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                          args := (Arg.var ma1, Arg.var mb0, ()) }
-                                      fun q3 =>
-                                        Expr.jnz (Arg.var q3.fst)
-                                          (Expr.call (as := [i64, i32, i32])
-                                            (bs := [Ty.bool]) "rw_is_const"
-                                            (Arg.var cfg.stPtr, Arg.var ma1, Arg.var ew32, ())
-                                            fun p =>
-                                              Expr.jnz (Arg.var p.fst)
-                                                (Expr.jump JM2.fst
-                                                  (Arg.var ma1, Arg.var ma0, Arg.var mb1, ()))
-                                                (Expr.jump JE3.fst ()))
-                                          (Expr.jump JE3.fst ()))
-                            Blocks.nil)
-                        fun JE2 =>
-                          Expr.let_
-                            { sig := [i32, i32],
-                              code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                              args := (Arg.var ma0, Arg.var mb1, ()) }
-                          fun q2 =>
-                            Expr.jnz (Arg.var q2.fst)
-                              (Expr.call (as := [i64, i32, i32])
-                                (bs := [Ty.bool]) "rw_is_const"
-                                (Arg.var cfg.stPtr, Arg.var ma0, Arg.var ew32, ())
-                                fun p =>
-                                  Expr.jnz (Arg.var p.fst)
-                                    (Expr.jump JM1.fst
-                                      (Arg.var ma0, Arg.var ma1, Arg.var mb0, ()))
-                                    (Expr.jump JE2.fst ()))
+                          Expr.jump JM1.fst (.var p.fst, .var p.snd.fst, .var p.snd.snd.fst, ()))
+                        (fun JM2 =>
+                          eGrp1 []
+                            (fun _ =>
+                              eGrp1 [i32, i32, i32]
+                                (fun p =>
+                                  Expr.jump JM2.fst
+                                    (.var p.fst, .var p.snd.fst, .var p.snd.snd.fst, ()))
+                                (fun JM3 =>
+                                  eLet2 (cmp32 .eq) (.var ma1) (.var mb1) fun q4 =>
+                                  Expr.jnz (.var q4.fst)
+                                    (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool])
+                                      "rw_is_const" (.var cfg.stPtr, .var ma1, .var ew32, ())
+                                      fun p =>
+                                        Expr.jnz (.var p.fst)
+                                          (Expr.jump JM3.fst (.var ma1, .var ma0, .var mb0, ()))
+                                          (Expr.jump JM3.fst
+                                            (.imm 4294967295, .imm 4294967295, .imm 4294967295,
+                                              ())))
+                                    (Expr.jump JM3.fst
+                                      (.imm 4294967295, .imm 4294967295, .imm 4294967295, ()))))
+                            (fun JE3 =>
+                              eLet2 (cmp32 .eq) (.var ma1) (.var mb0) fun q3 =>
+                              Expr.jnz (.var q3.fst)
+                                (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
+                                  (.var cfg.stPtr, .var ma1, .var ew32, ())
+                                  fun p =>
+                                    Expr.jnz (.var p.fst)
+                                      (Expr.jump JM2.fst (.var ma1, .var ma0, .var mb1, ()))
+                                      (Expr.jump JE3.fst ()))
+                                (Expr.jump JE3.fst ()))))
+                    (fun JE2 =>
+                      eLet2 (cmp32 .eq) (.var ma0) (.var mb1) fun q2 =>
+                      Expr.jnz (.var q2.fst)
+                        (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
+                          (.var cfg.stPtr, .var ma0, .var ew32, ())
+                          fun p =>
+                            Expr.jnz (.var p.fst)
+                              (Expr.jump JM1.fst (.var ma0, .var ma1, .var mb0, ()))
                               (Expr.jump JE2.fst ()))
-                Blocks.nil)
-            fun JE1 =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                  args := (Arg.var ma0, Arg.var mb0, ()) }
-              fun q1 =>
-                Expr.jnz (Arg.var q1.fst)
-                  (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
-                    (Arg.var cfg.stPtr, Arg.var ma0, Arg.var ew32, ())
-                    fun p =>
-                      Expr.jnz (Arg.var p.fst)
-                        (Expr.jump JM.fst (Arg.var ma0, Arg.var ma1, Arg.var mb1, ()))
-                        (Expr.jump JE1.fst ()))
-                  (Expr.jump JE1.fst ())) m4 := by
+                        (Expr.jump JE2.fst ()))))
+            (fun JE1 =>
+              eLet2 (cmp32 .eq) (.var ma0) (.var mb0) fun q1 =>
+              Expr.jnz (.var q1.fst)
+                (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
+                  (.var cfg.stPtr, .var ma0, .var ew32, ())
+                  fun p =>
+                    Expr.jnz (.var p.fst)
+                      (Expr.jump JM.fst (.var ma0, .var ma1, .var mb1, ()))
+                      (Expr.jump JE1.fst ()))
+                (Expr.jump JE1.fst ())))) m4 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hok1Len := hBox.hInv.ok1Len
   unfold RwMem rwStWords at hm
@@ -1271,6 +1090,17 @@ private abbrev eqLinearCancelExpr (cfg : RwCfg) (ew : Nat) (ew32 a b : BitVec 32
           (Expr.jump Js.fst (.var a, ()))))
     (Expr.jump J4 ())
 
+private theorem ndW_idx0_canon {xs : List (BitVec 32)} {x c : BitVec 32}
+    {hbi : 5 * x.toNat < xs.length} (h : xs[5 * x.toNat]'hbi = c) :
+    ndW xs (5 * x.toNat) = c.toNat := by
+  rw [ndW_of_getElem hbi, h]
+
+private theorem ndW_idx2_eq_idx2_canon {xs : List (BitVec 32)} {a b : BitVec 32}
+    {ha : 5 * a.toNat + 2 < xs.length} {hb : 5 * b.toNat + 2 < xs.length}
+    (h : xs[5 * a.toNat + 2]'ha = xs[5 * b.toNat + 2]'hb) :
+    ndW xs (5 * a.toNat + 2) = ndW xs (5 * b.toNat + 2) := by
+  rw [ndW_of_getElem ha, ndW_of_getElem hb, h]
+
 private theorem eq_linear_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {fT : BVExpr.Assignment → Bool} {R : Mem 64 → Prop} {m3 : Mem 64}
     {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
@@ -1311,20 +1141,14 @@ private theorem eq_linear_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
             rw [hew_nat] at hac hbc
             obtain ⟨elhs, hglhs, hevlhs⟩ :=
               opt_eq_lhs_rhs_sem hBox.hInv hew64 ha hb hga hgb hSem hac hbc hne_ab hlhs hrhsC
-            obtain ⟨_, hdl0, hml0, _, _, hdl2, hml2, hdl3, hml3, _, _⟩ :=
-              rw_idx_arith hndCapLt (by omega : lhs.toNat < cfg.ndCap)
-            obtain ⟨_, _, _, _, _, _, _, _, _, hdr8, hmr8⟩ :=
-              rw_idx_arith hndCapLt (by omega : rhsC.toNat < cfg.ndCap)
             have hrhs_ok1 : rhsC.toNat < s.ok1.length := by rw [hok1Len]; omega
             sym =>
               fsteps_nogrp
               ftactic =>
-                generalize hlop_eq :
-                  s.outNd[(BitVec.setWidth 64 lhs * 5#64 * 4#64).toNat / 4]'(by
-                    rw [hdl0]; omega) = lop
+                generalize hlop_eq : s.outNd[5 * lhs.toNat]'(by omega) = lop
                 have hlop_nat : lop.toNat = ndW s.outNd (5 * lhs.toNat) := by
-                  rw [← hlop_eq, ndW_of_getElem (by omega)]; simp only [hdl0]
-                clear hlop_eq hdl0 hml0
+                  rw [← hlop_eq, ndW_of_getElem (by omega)]
+                clear hlop_eq
                 refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mO0 => mO0 = mR)
                   (by intro _ _ mO0 rfl; exact hJ4 () mO0 rfl) ?_
                 intro J4' hJ4'
@@ -1341,19 +1165,15 @@ private theorem eq_linear_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      generalize hl0_eq :
-                        s.outNd[((BitVec.setWidth 64 lhs * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                          rw [hdl2]; omega) = l0
-                      generalize hl1_eq :
-                        s.outNd[((BitVec.setWidth 64 lhs * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                          rw [hdl3]; omega) = l1
+                      generalize hl0_eq : s.outNd[5 * lhs.toNat + 2]'(by omega) = l0
+                      generalize hl1_eq : s.outNd[5 * lhs.toNat + 3]'(by omega) = l1
                       have hl0_nat : l0.toNat = ndW s.outNd (5 * lhs.toNat + 2) := by
-                        rw [← hl0_eq, ndW_of_getElem (by omega)]; simp only [hdl2]
+                        rw [← hl0_eq, ndW_of_getElem (by omega)]
                       have hl1_nat : l1.toNat = ndW s.outNd (5 * lhs.toNat + 3) := by
-                        rw [← hl1_eq, ndW_of_getElem (by omega)]; simp only [hdl3]
+                        rw [← hl1_eq, ndW_of_getElem (by omega)]
                       have hl0_nn : l0.toNat < s.nn := by rw [hl0_nat]; omega
                       have hl1_nn : l1.toNat < s.nn := by rw [hl1_nat]; omega
-                      clear hl0_eq hl1_eq hdl2 hml2 hdl3 hml3
+                      clear hl0_eq hl1_eq
                       refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, l0, ew32, ()) mO _ X ?_)
                       refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hl0_nn, ?_⟩
                       intro l0c hl0c
@@ -1406,10 +1226,6 @@ public theorem rw_opt_eq_wp (Γ : Env)
         ∀ env, (ea.eval env == eb.eval env) = fT env) ?_ ?_
   · intro _J0 ⟨a, b⟩ m0 ⟨rfl, ha, hb, ea, eb, hga, hgb, hSem⟩
     dsimp only at ha hb ea eb hga hgb hSem ⊢
-    obtain ⟨_, hda0, hma0, hda1, hma1, hda2, hma2, hda3, hma3, hda8, hma8⟩ :=
-      rw_idx_arith hndCapLt (by omega : a.toNat < cfg.ndCap)
-    obtain ⟨_, hdb0, hmb0, _, _, hdb2, hmb2, hdb3, hmb3, hdb8, hmb8⟩ :=
-      rw_idx_arith hndCapLt (by omega : b.toNat < cfg.ndCap)
     have ha_ok0 : a.toNat < s.ok0.length := by rw [hok0Len]; omega
     have ha_ok1 : a.toNat < s.ok1.length := by rw [hok1Len]; omega
     have hb_ok0 : b.toNat < s.ok0.length := by rw [hok0Len]; omega
@@ -1421,12 +1237,10 @@ public theorem rw_opt_eq_wp (Γ : Env)
           subst ‹a = b›; rw [hga] at hgb; cases hgb
           exact ret_bconst_wp hBConst hBox hm 1#32 (fun env => by rw [← hSem env]; simp)
       · ftactic =>
-          generalize hew_eq :
-            s.outNd[((BitVec.setWidth 64 a * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-              rw [hda1]; omega) = ew32
+          generalize hew_eq : s.outNd[5 * a.toNat + 1]'(by omega) = ew32
           have hew_nat : ew32.toNat = ew := by
-            rw [← hew_eq, ← hwa, ndW_of_getElem (by omega)]; simp only [hda1]
-          clear hew_eq hda1 hma1
+            rw [← hew_eq, ← hwa, ndW_of_getElem (by omega)]
+          clear hew_eq
           refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m1 => m1 = m0) ?_ ?_
           · intro _J1 _ m1 rfl
             refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m2 => m2 = m1) ?_ ?_
@@ -1440,7 +1254,7 @@ public theorem rw_opt_eq_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hew64 : ew ≤ 64 := by rw [← hew_nat]; bv_omega
+                        have hew64 : ew ≤ 64 := by rw [← hew_nat]; wnf_omega
                         refine wp_call_of_spec _ _ (hMask (ew32, ()) m3 _ X ?_)
                         dsimp only [rwMask64Spec]; rw [hew_nat]
                         let m := mask64 ew
@@ -1461,31 +1275,23 @@ public theorem rw_opt_eq_wp (Γ : Env)
                             fsteps_nogrp
                             · ftactic =>
                                 have hma : ndW s.outNd (5 * a.toNat) = opMul :=
-                                  ndW_idx0_eq hndCapLt (by omega) hndLen 7#32 (by assumption)
+                                  ndW_idx0_canon (c := 7#32) (by assumption)
                                 have hmb : ndW s.outNd (5 * b.toNat) = opMul :=
-                                  ndW_idx0_eq hndCapLt (by omega) hndLen 7#32 (by assumption)
+                                  ndW_idx0_canon (c := 7#32) (by assumption)
                                 obtain ⟨ha0lt, ha1lt, _, _, _, _, _, _, _, _, _⟩ :=
                                   outDag_inv_bin hBox.hInv ha hga hma (by decide) (by decide)
-                                generalize ha0_eq :
-                                  s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat /
-                                    4]'(by rw [hda2]; omega) = ma0
-                                generalize ha1_eq :
-                                  s.outNd[((BitVec.setWidth 64 a * 5#64 + 3#64) * 4#64).toNat /
-                                    4]'(by rw [hda3]; omega) = ma1
-                                generalize hb0_eq :
-                                  s.outNd[((BitVec.setWidth 64 b * 5#64 + 2#64) * 4#64).toNat /
-                                    4]'(by rw [hdb2]; omega) = mb0
-                                generalize hb1_eq :
-                                  s.outNd[((BitVec.setWidth 64 b * 5#64 + 3#64) * 4#64).toNat /
-                                    4]'(by rw [hdb3]; omega) = mb1
+                                generalize ha0_eq : s.outNd[5 * a.toNat + 2]'(by omega) = ma0
+                                generalize ha1_eq : s.outNd[5 * a.toNat + 3]'(by omega) = ma1
+                                generalize hb0_eq : s.outNd[5 * b.toNat + 2]'(by omega) = mb0
+                                generalize hb1_eq : s.outNd[5 * b.toNat + 3]'(by omega) = mb1
                                 have hma0 : ma0.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                                  rw [← ha0_eq, ndW_of_getElem (by omega)]; simp only [hda2]
+                                  rw [← ha0_eq, ndW_of_getElem (by omega)]
                                 have hma1 : ma1.toNat = ndW s.outNd (5 * a.toNat + 3) := by
-                                  rw [← ha1_eq, ndW_of_getElem (by omega)]; simp only [hda3]
+                                  rw [← ha1_eq, ndW_of_getElem (by omega)]
                                 have hmb0 : mb0.toNat = ndW s.outNd (5 * b.toNat + 2) := by
-                                  rw [← hb0_eq, ndW_of_getElem (by omega)]; simp only [hdb2]
+                                  rw [← hb0_eq, ndW_of_getElem (by omega)]
                                 have hmb1 : mb1.toNat = ndW s.outNd (5 * b.toNat + 3) := by
-                                  rw [← hb1_eq, ndW_of_getElem (by omega)]; simp only [hdb3]
+                                  rw [← hb1_eq, ndW_of_getElem (by omega)]
                                 exact eq_mul_odd_cancel_wp hIsC hBConst hRaw hBox hm hew64 hew_nat
                                   ha hb hga hgb hSem hma hmb hma0 hma1 hmb0 hmb1
                                   (by rw [hma0]; omega) (by rw [hma1]; omega)
@@ -1507,26 +1313,18 @@ public theorem rw_opt_eq_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      generalize ha0_eq :
-                        s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                          rw [hda2]; omega) = xa0
-                      generalize ha1_eq :
-                        s.outNd[((BitVec.setWidth 64 a * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                          rw [hda3]; omega) = xa1
-                      generalize hb0_eq :
-                        s.outNd[((BitVec.setWidth 64 b * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                          rw [hdb2]; omega) = xb0
-                      generalize hb1_eq :
-                        s.outNd[((BitVec.setWidth 64 b * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                          rw [hdb3]; omega) = xb1
+                      generalize ha0_eq : s.outNd[5 * a.toNat + 2]'(by omega) = xa0
+                      generalize ha1_eq : s.outNd[5 * a.toNat + 3]'(by omega) = xa1
+                      generalize hb0_eq : s.outNd[5 * b.toNat + 2]'(by omega) = xb0
+                      generalize hb1_eq : s.outNd[5 * b.toNat + 3]'(by omega) = xb1
                       have hxa0 : xa0.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                        rw [← ha0_eq, ndW_of_getElem (by omega)]; simp only [hda2]
+                        rw [← ha0_eq, ndW_of_getElem (by omega)]
                       have hxa1 : xa1.toNat = ndW s.outNd (5 * a.toNat + 3) := by
-                        rw [← ha1_eq, ndW_of_getElem (by omega)]; simp only [hda3]
+                        rw [← ha1_eq, ndW_of_getElem (by omega)]
                       have hxb0 : xb0.toNat = ndW s.outNd (5 * b.toNat + 2) := by
-                        rw [← hb0_eq, ndW_of_getElem (by omega)]; simp only [hdb2]
+                        rw [← hb0_eq, ndW_of_getElem (by omega)]
                       have hxb1 : xb1.toNat = ndW s.outNd (5 * b.toNat + 3) := by
-                        rw [← hb1_eq, ndW_of_getElem (by omega)]; simp only [hdb3]
+                        rw [← hb1_eq, ndW_of_getElem (by omega)]
                       exact eq_add_xor_cancel_wp hBConst hRaw hBox hm ha hb hga hgb hSem hax
                         hxa0 hxa1 hxb0 hxb1 (fun _ m' h => hJ3 () m' h)
                 · intro JA hJA
@@ -1537,8 +1335,8 @@ public theorem rw_opt_eq_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic =>
                           exact hJA () mA2 ⟨rfl, .inr
-                            ⟨ndW_idx0_eq hndCapLt (by omega) hndLen 5#32 (by assumption),
-                             ndW_idx0_eq hndCapLt (by omega) hndLen 5#32 (by assumption)⟩⟩
+                            ⟨ndW_idx0_canon (c := 5#32) (by assumption),
+                             ndW_idx0_canon (c := 5#32) (by assumption)⟩⟩
                       · ftactic => exact hJ3 () mA2 rfl
                       · ftactic => exact hJ3 () mA2 rfl
                   · intro JA2 hJA2
@@ -1546,8 +1344,8 @@ public theorem rw_opt_eq_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic =>
                           exact hJA () m2 ⟨rfl, .inl
-                            ⟨ndW_idx0_eq hndCapLt (by omega) hndLen 6#32 (by assumption),
-                             ndW_idx0_eq hndCapLt (by omega) hndLen 6#32 (by assumption)⟩⟩
+                            ⟨ndW_idx0_canon (c := 6#32) (by assumption),
+                             ndW_idx0_canon (c := 6#32) (by assumption)⟩⟩
                       · ftactic => exact hJA2 () m2 rfl
                       · ftactic => exact hJA2 () m2 rfl
             · intro J2 hJ2
@@ -1556,24 +1354,20 @@ public theorem rw_opt_eq_wp (Γ : Env)
                 · ftactic =>
                     exact ret_bconst_wp hBConst hBox hm 1#32
                       (eq_not_same_ev hBox.hInv ha hb hga hgb hSem
-                        (ndW_idx0_eq hndCapLt (by omega) hndLen 10#32 (by assumption))
-                        (ndW_idx0_eq hndCapLt (by omega) hndLen 10#32 (by assumption))
-                        (ndW_idx2_eq_idx2 hndCapLt (by omega) (by omega) hndLen (by assumption)))
+                        (ndW_idx0_canon (c := 10#32) (by assumption))
+                        (ndW_idx0_canon (c := 10#32) (by assumption))
+                        (ndW_idx2_eq_idx2_canon (by assumption)))
                 · ftactic =>
-                    generalize hx_eq :
-                      s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                        rw [hda2]; omega) = x
-                    generalize hy_eq :
-                      s.outNd[((BitVec.setWidth 64 b * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                        rw [hdb2]; omega) = y
+                    generalize hx_eq : s.outNd[5 * a.toNat + 2]'(by omega) = x
+                    generalize hy_eq : s.outNd[5 * b.toNat + 2]'(by omega) = y
                     have hx_nat : x.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                      rw [← hx_eq, ndW_of_getElem (by omega)]; simp only [hda2]
+                      rw [← hx_eq, ndW_of_getElem (by omega)]
                     have hy_nat : y.toNat = ndW s.outNd (5 * b.toNat + 2) := by
-                      rw [← hy_eq, ndW_of_getElem (by omega)]; simp only [hdb2]
+                      rw [← hy_eq, ndW_of_getElem (by omega)]
                     obtain ⟨hx_nn, hy_nn, ex, ey, hgx, hgy, hevxy⟩ :=
                       eq_not_diff_info hBox.hInv ha hb hga hgb hSem
-                        (ndW_idx0_eq hndCapLt (by omega) hndLen 10#32 (by assumption))
-                        (ndW_idx0_eq hndCapLt (by omega) hndLen 10#32 (by assumption))
+                        (ndW_idx0_canon (c := 10#32) (by assumption))
+                        (ndW_idx0_canon (c := 10#32) (by assumption))
                         hx_nat hy_nat
                     exact eq_swap_emit_wp hRaw hBox hBox.hInv (OutDagExt.refl s) hm
                       hx_nn hy_nn hgx hgy hevxy
@@ -1583,7 +1377,7 @@ public theorem rw_opt_eq_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hew64 : ew ≤ 64 := by rw [← hew_nat]; bv_omega
+                  have hew64 : ew ≤ 64 := by rw [← hew_nat]; wnf_omega
                   refine wp_call_of_spec _ _ (hMask (ew32, ()) m0 _ X ?_)
                   dsimp only [rwMask64Spec]; rw [hew_nat]
                   let m := mask64 ew

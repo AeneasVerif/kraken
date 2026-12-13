@@ -1428,7 +1428,8 @@ public theorem lrat_opAr_decode_of_raw {raw : CpcNodeRec} {nr : NodeRec}
   simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1', Nat.mod_eq_of_lt h2',
     Nat.mod_eq_of_lt h3', Nat.mod_eq_of_lt h4'] at hopNat harNat
   refine ⟨UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hopNat), ?_⟩
-  cases hnrAr : nr.ar <;> cases harW' : arW <;> simp_all [ArityCode.toUInt16]
+  cases h1 : nr.ar <;> cases h2 : arW <;>
+    rw [h1, h2] at harNat <;> first | rfl | exact absurd harNat (by decide)
 
 public theorem lrat_subUnwrapNot?_of_rec {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}

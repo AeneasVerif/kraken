@@ -93,7 +93,7 @@ private theorem wp_load_u32_arr_art {rs : List Ty} {Γ : Env} {Q : Post rs} {X :
   FC.C0Stepper.wp_load_of Γ Q X i32 a k m (xs[i]'hi)
     (ha ▸ loadVal_array (t := i32) (by decide) hi hm) hk
 
-public theorem art_rawResolvePrems?_mem {stepIdx : Nat} {fw : List (BitVec 32)}
+private theorem art_rawResolvePrems?_mem {stepIdx : Nat} {fw : List (BitVec 32)}
     (hstepLe : stepIdx ≤ fw.length) :
     ∀ {prems : List FactId} {premTerms : List TermId} {pf : FactId},
       rawResolvePrems? stepIdx (decodeRawFacts fw stepIdx) prems = some premTerms → pf ∈ prems →
@@ -159,12 +159,10 @@ public theorem tail_split_vmap_tmap_art {tailPtr : BitVec 64} {tailBytes : List 
     rw [htPtrNat, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]; omega
   refine ⟨hvLen, htmapLen, by omega, by omega, ?_, ?_⟩
-  · have hm1 := hmTail; rw [hspV, hvPtrEq] at hm1
-    exact ⟨_, by dsimp only [vmapBs, sliceBytes]; framecalc using hm1⟩
-  · have hm2 := hmTail; rw [hspT, htPtrEq] at hm2
-    exact ⟨_, by dsimp only [tmapBs, sliceBytes]; framecalc using hm2⟩
+  · have hm1 := hmTail; rw [hspV, hvPtrEq] at hm1; fperm [vmapBs, sliceBytes] hm1
+  · have hm2 := hmTail; rw [hspT, htPtrEq] at hm2; fperm [tmapBs, sliceBytes] hm2
 
-public theorem bv_shl2_or_props {wBv b : Val i64} {bn : Nat}
+private theorem bv_shl2_or_props {wBv b : Val i64} {bn : Nat}
     (hw60 : wBv.toNat < 2 ^ 60) (hb : b.toNat = bn) (hbn : bn < 4) :
     let packed : Val i64 := (wBv <<< (OfNat.ofNat 2 : Nat)) ||| b
     (packed >>> 2).toNat = wBv.toNat ∧

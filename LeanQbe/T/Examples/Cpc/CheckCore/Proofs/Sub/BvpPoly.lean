@@ -1239,7 +1239,7 @@ public theorem cpc_bv_check_poly_match_wp (Γ : Env) (hMask : Γ.Has "bvpoly_wid
   refine wp_soa_acc1 hAcc hctx hwFit hwL hstEq hw hvmP hvmO htLt htS hswR hsw32 hswGe hm hr0 fun
     hcP hc30 _ hfit2 r1 t0' t1' t2' al' soa1' soa2 Rem m1 _ hr1Le hs1' hs2L hUP hUA hm1 hev1 => ?_
   refine wp_soa_nsz hNeg hSort hZero (RnoC := bytes wPtr ws.state.toBytes ⋆ CpcRws wPtr wl ws ⋆
-    bytes iPtr in0 ⋆ F) (by sep_perm) hcF hpP hpB hbo hparse hw hmE hcP hc30 hfit2 hr1Le hs1' hs2L
+    bytes iPtr in0 ⋆ F) (by fperm) hcF hpP hpB hbo hparse hw hmE hcP hc30 hfit2 hr1Le hs1' hs2L
     hr0 hUP hUA hm1 fun rc m3 h01 hm3 hok => hQ rc m3 h01 hm3 fun hrc1 val hHom => ?_
   rw [← hev1 val hHom]; exact hok hrc1 _
 public theorem cpc_bv_check_diff_eq_wp (Γ : Env) (hMask : Γ.Has "bvpoly_width_mask" widthMaskSpec)
@@ -1279,8 +1279,7 @@ public theorem cpc_bv_check_diff_eq_wp (Γ : Env) (hMask : Γ.Has "bvpoly_width_
   intro r2 t0'' t1'' t2'' al2 soa1'' m2 hs1'' hm2 hacc2Ok; rw [hpk.2] at hs1''
   dsimp (config := { zeta := false }) only; c0_hstraight
   have hm2P : SPairM scr cB.toNat t0'' t1'' t2'' al2 soa1'' soa2 Rem (bytes wPtr ws.state.toBytes ⋆
-      CpcRws wPtr wl ws ⋆ bytes iPtr in0 ⋆ bytes cPtr cert ⋆ F) m2 :=
-    by unfold SPairM; framecalc using hm2
+      CpcRws wPtr wl ws ⋆ bytes iPtr in0 ⋆ bytes cPtr cert ⋆ F) m2 := by fperm [SPairM] hm2
   refine wp_jnz_split'
     (fun _ => by c0f; exact hr0 m2 (hUP t0'' t1'' t2'' al2 soa1'' soa2 m2 hs1'' hs2L hm2P))
     (fun hr2NeB => ?_)
@@ -1288,7 +1287,7 @@ public theorem cpc_bv_check_diff_eq_wp (Γ : Env) (hMask : Γ.Has "bvpoly_width_
     hacc2Ok (beq_eq_false_iff_ne.mp (by dsimp [Arg.val] at hr2NeB; exact hr2NeB))
   rw [hpk.2] at hr2Le
   refine wp_soa_nsz hNeg hSort hZero (RnoC := bytes wPtr ws.state.toBytes ⋆ CpcRws wPtr wl ws ⋆
-    bytes iPtr in0 ⋆ F) (by sep_perm) hcF hpP hpB hbo hparse hw hmE hcP hc30 hfit2 hr2Le hs1'' hs2L
+    bytes iPtr in0 ⋆ F) (by fperm) hcF hpP hpB hbo hparse hw hmE hcP hc30 hfit2 hr2Le hs1'' hs2L
     hr0 hUP hUA hm2P fun rc m4 h01 hm4 hok => hQ rc m4 h01 hm4 fun hrc1 val hHom => ?_
   have h2 := hev2 val hHom; rw [hpk.1, hpk.2, ← hr1Al] at h2
   rw [show (255 : Val i64) = 0xFF#64 from rfl] at h2

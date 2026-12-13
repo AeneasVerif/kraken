@@ -375,21 +375,13 @@ private theorem cs_mem_to_reg {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8}
     (haL : accWs.length = nv1)
     (hm : CsAccMem p0 pC pW pS in0 cert st nv1 scrLen accWs F m) :
     (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ F) m := by
-  unfold CsAccMem at hm
-  have hmA : (array64 pS accWs ⋆
-      (region (pS + BitVec.ofNat 64 (8 * nv1)) (scrLen - 8 * nv1) ⋆
-        (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F))) m := by
-    rw [array64_eq_array]; framecalc using hm
-  have hreg : (region pS (8 * nv1) ⋆
-      (region (pS + BitVec.ofNat 64 (8 * nv1)) (scrLen - 8 * nv1) ⋆
-        (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F))) m :=
-    sep_mono (P := array64 pS accWs) (P' := region pS (8 * nv1))
-      (fun _ h => array64_to_region_len haL (by omega) h) hmA
   have h2 : ((region pS (8 * nv1) ⋆
       region (pS + BitVec.ofNat 64 (8 * nv1)) (scrLen - 8 * nv1)) ⋆
-      (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F)) m := by framecalc using hreg
+      (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F)) m := by
+    unfold CsAccMem at hm; rw [← array64_eq_array] at hm
+    sep_frame hm; exact fun _ h => array64_to_region_len haL (by omega) h
   rw [region_merge_of_sum (n := scrLen) rfl (by omega) (by omega)] at h2
-  framecalc using h2
+  fperm h2
 
 private theorem cs_mem_focus_arr {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {nv1 scrLen : Nat} {accWs : List (BitVec 64)} {F : Mem 64 → Prop}
@@ -397,9 +389,8 @@ private theorem cs_mem_focus_arr {p0 pC pW pS : BitVec 64} {in0 cert : List UInt
     CsAccMem p0 pC pW pS in0 cert st nv1 scrLen accWs F m ↔
       (array (t := i64) pS accWs ⋆
         (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
-          region (pS + BitVec.ofNat 64 (8 * nv1)) (scrLen - 8 * nv1) ⋆ F)) m := by
-  unfold CsAccMem
-  exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+          region (pS + BitVec.ofNat 64 (8 * nv1)) (scrLen - 8 * nv1) ⋆ F)) m :=
+  ⟨fun h => by fperm [CsAccMem] h, fun h => by fperm [CsAccMem] h⟩
 
 private theorem validateNodeTableMode?_at_cs (mode : WfMode)
     (pool : Array UInt32) (lits : Array UInt64) (sorts : Array SmtSort)

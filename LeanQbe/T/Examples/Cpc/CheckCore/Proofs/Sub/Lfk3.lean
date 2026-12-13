@@ -76,7 +76,7 @@ private theorem bv64_signed_shift_off {num : BitVec 64}
   rw [BitVec.toInt_eq_toNat_cond] at hlo hhi ⊢; rw [BitVec.toNat_add]
   change (num.toNat + 0x10000000000000) % 2 ^ 64 < 0x20000000000000 ∧
     (((num.toNat + 0x10000000000000) % 2 ^ 64 : Nat) : Int) - 0x10000000000000 = _
-  split at hlo <;> split at hhi <;> simp_all <;> omega
+  by_cases h2 : 2 * num.toNat < 2 ^ 64 <;> simp only [h2, ↓reduceIte] at hlo hhi ⊢ <;> omega
 
 private theorem bv64_mul_toInt_exact {a b : BitVec 64}
     (hlo : -(2 ^ 62 : Int) ≤ a.toInt * b.toInt) (hhi : a.toInt * b.toInt < 2 ^ 62) :
@@ -1614,7 +1614,7 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
           have hmScr : (LfkFastScrAt fscr nvBv.toNat htCap 0 0 remB dirty0 htV accW ⋆
               (bytes pC cert ⋆ R)) mlA := hmScr0
           have hmRdy : (LfkFastReady fscr nvBv.toNat htCap remB htV ⋆ (bytes pC cert ⋆ R)) mlA :=
-            sep_mono (fun _ h => ⟨dirty0, accW, hdirL, haccWL, hzA, h⟩) hmScr
+            sep_lfast_ready_intro hdirL haccWL hzA hmScr
           c0_hfast_nogrp_nobound
           exact hJfm (1#64, ()) mlA ⟨Or.inr rfl, LfkFastReady fscr nvBv.toNat htCap remB htV,
             fun h => absurd h (by decide),

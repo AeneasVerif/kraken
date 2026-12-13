@@ -1529,7 +1529,7 @@ public theorem cpc_replay_one_step_ext_wp (Γ : Env) (R : BitVec 64 → RawStepR
   have hmSt : (bytes workPtr ws.state.toBytes ⋆
       (array (t := i32) factBase ws.fact ⋆ array (t := i32) scopeBase ws.scope ⋆
        restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by
-    dsimp only [factBase, scopeBase, restMem]; framecalc using hmWsFocus
+    fperm [factBase, scopeBase, restMem] hmWsFocus
   unfold Func.wp cpc_replay_one_step_ext_body; c0_hstraight
   refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
