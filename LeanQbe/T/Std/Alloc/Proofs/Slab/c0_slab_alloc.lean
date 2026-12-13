@@ -11,6 +11,7 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -182,25 +183,10 @@ private theorem slab_alloc_fresh_prep {h poolBase : BitVec 64} {poolCap : Nat}
       hbh1 hsh1
   have ⟨hbw2, hcov2_imp, hnob2_imp, hfp2⟩ := pagesBlockWf_set_slab_from_unit hbm1.1 hp_lt pmNew
     (Or.inr ⟨hlg1, by rw [hrp1]; rfl⟩) rfl hswf
-  have hp_not_bl : ∀ k : Fin 24, pidx.toNat ∉ st1.buddyLists k := fun k hm => by
-    have hf := ((hbm1.2.1 k).2.2.2 pidx.toNat).mp hm |>.2.1; rw [hlg1] at hf; nomatch hf
-  have hp_not_sl : ∀ c : Fin 23, pidx.toNat ∉ st1.slabLists c := fun c hm => by
-    have hs := ((hbm1.2.2.2.1 c).2.2.2 pidx.toNat).mp hm |>.2.1; rw [hlg1] at hs; nomatch hs
   have hbm2 : st2.BuddyMetaWf :=
-    ⟨hbw2, fun k => ⟨PageDll.set_of_not_mem (hbm1.2.1 k).1 (hp_not_bl k) pmNew,
-        (hbm1.2.1 k).2.1, (hbm1.2.1 k).2.2.1,
-        buddyMem_preserved_of_meta List.length_set (hp_not_bl k)
-          (fun j _ hne => by rw [getD_set_ne_pm st1.pages hne pmNew]; exact ⟨rfl, rfl⟩)
-          (fun hfr => by rw [getD_set_self_pm st1.pages hp_lt pmNew] at hfr; nomatch hfr)
-          (hbm1.2.1 k).2.2.2⟩,
-      hbm1.2.2.1, fun c => ⟨PageDll.set_of_not_mem (hbm1.2.2.2.1 c).1 (hp_not_sl c) pmNew,
-        (hbm1.2.2.2.1 c).2.1, (hbm1.2.2.2.1 c).2.2.1,
-        slabMem_preserved_of_meta List.length_set (hp_not_sl c)
-          (fun j _ hne => by rw [getD_set_ne_pm st1.pages hne pmNew]; exact ⟨rfl, rfl, rfl⟩)
-          (fun _ _ hifc => by
-            rw [getD_set_self_pm st1.pages hp_lt pmNew] at hifc; simp [pmNew] at hifc)
-          (hbm1.2.2.2.1 c).2.2.2⟩,
-      hbm1.2.2.2.2⟩
+    BuddyMetaWf.set_unlinked hbm1 hp_lt hbw2 rfl rfl
+      (by rw [hlg1]; decide) (Or.inl (by rw [hlg1]; decide))
+      (by dsimp only [pmNew]; decide) (Or.inr rfl)
   have hsfb_other : ∀ j, j < pages2.length → j ≠ pidx.toNat →
       (pages2.getD j default).state = pageSlab →
       (0 < (pages2.getD j default).free_cnt.toNat ↔
@@ -336,21 +322,7 @@ private theorem slab_alloc_fast_prep {h poolBase : BitVec 64} {poolCap : Nat}
     layoutWf_of_sameGeom hlay ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ List.length_set hbh hsh
   have ⟨hbw1, hcov1_imp, hnob1_imp, hfp1⟩ := pagesBlockWf_set_slab_from_unit hbm.1 hp_lt pm1
     (Or.inl hsl) (by dsimp only [pm1, pm0]; rw [← hgd]; exact hsl) hswf1
-  have hbm1 : st1.BuddyMetaWf := by
-    refine ⟨hbw1, fun k => ⟨PageDll.set_nonlink (hbm.2.1 k).1 (by rw [hgd]) (by rw [hgd]),
-        (hbm.2.1 k).2.1, (hbm.2.1 k).2.2.1, fun i => ?_⟩, hbm.2.2.1,
-      fun c => ⟨PageDll.set_nonlink (hbm.2.2.2.1 c).1 (by rw [hgd]) (by rw [hgd]),
-        (hbm.2.2.2.1 c).2.1, (hbm.2.2.2.1 c).2.2.1, fun i => ?_⟩, hbm.2.2.2.2⟩
-    · simp only [st1, pages1, List.length_set]
-      by_cases hi : i = pidx.toNat
-      · subst hi; rw [getD_set_self_pm st.pages hp_lt pm1]
-        have h1 := (hbm.2.1 k).2.2.2 pidx.toNat; rw [hgd] at h1; exact h1
-      · rw [getD_set_ne_pm st.pages hi pm1]; exact (hbm.2.1 k).2.2.2 i
-    · simp only [st1, pages1, List.length_set]
-      by_cases hi : i = pidx.toNat
-      · subst hi; rw [getD_set_self_pm st.pages hp_lt pm1]
-        have h1 := (hbm.2.2.2.1 c).2.2.2 pidx.toNat; rw [hgd] at h1; exact h1
-      · rw [getD_set_ne_pm st.pages hi pm1]; exact (hbm.2.2.2.1 c).2.2.2 i
+  have hbm1 : st1.BuddyMetaWf := BuddyMetaWf.set_bm hbm hp_lt hbw1
   have hsfb_other : ∀ j, j < pages1.length → j ≠ pidx.toNat →
       (pages1.getD j default).state = pageSlab →
       (0 < (pages1.getD j default).free_cnt.toNat ↔

@@ -9,10 +9,11 @@ public import LeanQbe.T.Std.Alloc.Spec.Slab
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Std.Alloc.Proofs.BuddyCert
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Std.Alloc.Proofs.Slab.Tables
 import LeanQbe.T.Std.Alloc.Proofs.Slab.MemOps
 import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_push
-import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_unlink
 import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_alloc
 import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_free
 import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_malloc
@@ -197,87 +198,51 @@ public theorem c0_heap_init_alloc_sound {poolBase poolCap : BitVec 64} {R : Mem 
     exact hQ h m' (Or.inr ⟨hnz, hheq, hal, hfit, hmin,
       sep_mono (fun _ hx => ⟨st, hawf, hlive, hx⟩) hm'⟩)
 
+local fc_recipe! prove_slab_sound (fn hasThm) := "
+  intro xs m Q X h
+  refine c0AllocMod_fn_sound (fn := $fn)
+    (mem_slab_mod (by
+      dsimp only [c0_slab_fns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    ($hasThm c0AllocEnv_slab_sat xs m Q X h)
+"
+
 public theorem c0_slab_alloc_sound :
-    ∀ xs m Q X, c0SlabAllocSpec xs m Q X → Func.wp c0AllocEnv c0_slab_alloc.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_slab_alloc)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_slab_alloc c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0SlabAllocSpec xs m Q X → Func.wp c0AllocEnv c0_slab_alloc.body xs m Q X := by
+  frecipe prove_slab_sound c0_slab_alloc has_c0_slab_alloc
 
 public theorem c0_slab_free_sound :
-    ∀ xs m Q X, c0SlabFreeSpec xs m Q X → Func.wp c0AllocEnv c0_slab_free.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_slab_free)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_slab_free c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0SlabFreeSpec xs m Q X → Func.wp c0AllocEnv c0_slab_free.body xs m Q X := by
+  frecipe prove_slab_sound c0_slab_free has_c0_slab_free
 
 public theorem c0_malloc_sound :
-    ∀ xs m Q X, c0MallocSpec xs m Q X → Func.wp c0AllocEnv c0_malloc.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_malloc)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_malloc c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0MallocSpec xs m Q X → Func.wp c0AllocEnv c0_malloc.body xs m Q X := by
+  frecipe prove_slab_sound c0_malloc has_c0_malloc
 
 public theorem c0_try_free_sound :
-    ∀ xs m Q X, c0TryFreeSpec xs m Q X → Func.wp c0AllocEnv c0_try_free.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_try_free)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_try_free c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0TryFreeSpec xs m Q X → Func.wp c0AllocEnv c0_try_free.body xs m Q X := by
+  frecipe prove_slab_sound c0_try_free has_c0_try_free
 
 public theorem c0_free_sound :
-    ∀ xs m Q X, c0FreeSpec xs m Q X → Func.wp c0AllocEnv c0_free.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_free)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_free c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0FreeSpec xs m Q X → Func.wp c0AllocEnv c0_free.body xs m Q X := by
+  frecipe prove_slab_sound c0_free has_c0_free
 
 public theorem c0_malloc_usable_size_sound :
     ∀ xs m Q X, c0MallocUsableSizeSpec xs m Q X →
-      Func.wp c0AllocEnv c0_malloc_usable_size.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_malloc_usable_size)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_malloc_usable_size c0AllocEnv_slab_sat xs m Q X h)
+      Func.wp c0AllocEnv c0_malloc_usable_size.body xs m Q X := by
+  frecipe prove_slab_sound c0_malloc_usable_size has_c0_malloc_usable_size
 
 public theorem c0_calloc_sound :
-    ∀ xs m Q X, c0CallocSpec xs m Q X → Func.wp c0AllocEnv c0_calloc.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_calloc)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_calloc c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0CallocSpec xs m Q X → Func.wp c0AllocEnv c0_calloc.body xs m Q X := by
+  frecipe prove_slab_sound c0_calloc has_c0_calloc
 
 public theorem c0_freezero_sound :
-    ∀ xs m Q X, c0FreezeroSpec xs m Q X → Func.wp c0AllocEnv c0_freezero.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_freezero)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_freezero c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0FreezeroSpec xs m Q X → Func.wp c0AllocEnv c0_freezero.body xs m Q X := by
+  frecipe prove_slab_sound c0_freezero has_c0_freezero
 
 public theorem c0_realloc_sound :
-    ∀ xs m Q X, c0ReallocSpec xs m Q X → Func.wp c0AllocEnv c0_realloc.body xs m Q X :=
-  fun xs m Q X h =>
-    c0AllocMod_fn_sound (fn := c0_realloc)
-      (mem_slab_mod (by
-        dsimp only [c0_slab_fns]
-        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-      (has_c0_realloc c0AllocEnv_slab_sat xs m Q X h)
+    ∀ xs m Q X, c0ReallocSpec xs m Q X → Func.wp c0AllocEnv c0_realloc.body xs m Q X := by
+  frecipe prove_slab_sound c0_realloc has_c0_realloc
 
 /-! ## 3. Pigeonhole `¬MayOom` Helpers on Concrete 8-Page Heaps -/
 
@@ -360,22 +325,7 @@ private theorem nonfree_head_covered_by_live {st : HeapState} {h poolBase : BitV
     ∃ q c, st.liveAt q = some c ∧ blockCoversPage st.dataBase (q, c) i = true := by
   have hlay := hwf.1; have hbm := hwf.2.1
   have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hst_le : (st.pages.getD j default).state.toNat ≤ 3 := (hbm.1 j hj_lt).1
-  have hst : (st.pages.getD j default).state = pageInterior ∨
-      (st.pages.getD j default).state = pageFree ∨
-      (st.pages.getD j default).state = pageLarge ∨
-      (st.pages.getD j default).state = pageSlab := by
-    unfold pageInterior pageFree pageLarge pageSlab
-    have hcases : (st.pages.getD j default).state.toNat = 0 ∨
-        (st.pages.getD j default).state.toNat = 1 ∨
-        (st.pages.getD j default).state.toNat = 2 ∨
-        (st.pages.getD j default).state.toNat = 3 := by omega
-    rcases hcases with h | h | h | h
-    · left; exact BitVec.eq_of_toNat_eq h
-    · right; left; exact BitVec.eq_of_toNat_eq h
-    · right; right; left; exact BitVec.eq_of_toNat_eq h
-    · right; right; right; exact BitVec.eq_of_toNat_eq h
-  rcases hst with h | h | hlg | hsl
+  rcases pageState_cases (hbm.1 j hj_lt).1 with h | h | hlg | hsl
   · exact absurd h hj_ne_int
   · exact absurd h hj_ne_free
   · have hlb := (hbm.1 j hj_lt).2.2.1 hlg
@@ -385,24 +335,14 @@ private theorem nonfree_head_covered_by_live {st : HeapState} {h poolBase : BitV
     have hpa := layoutWf_pageAddr_toNat hlay (by omega : j ≤ st.numPages)
     have hde := layoutWf_dataEnd_toNat hlay
     have hlive_q : st.liveAt (st.pageAddr j) =
-        some ((st.pages.getD j default).run_pages.toNat * Spec.pageSize) := by
-      unfold HeapState.liveAt
-      rw [ite_eq_left (by rw [hpa, hde]; unfold Spec.pageSize; omega)]; dsimp only
-      have hoff : (st.pageAddr j).toNat - st.dataBase.toNat = j * 4096 := by
-        rw [hpa]; unfold Spec.pageSize; omega
-      have hidx : ((st.pageAddr j).toNat - st.dataBase.toNat) >>> pageShift = j := by
-        rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
-      have hpo : ((st.pageAddr j).toNat - st.dataBase.toNat) &&& pageMask = 0 := by
-        rw [hoff]; unfold pageMask; have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-        rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
-      rw [hidx, hpo, List.getElem?_eq_getElem hj_lt, ← getD_eq_getElem_pm st.pages hj_lt]
-      dsimp only; rw [ite_eq_left ⟨hlg, rfl⟩]
+        some ((st.pages.getD j default).run_pages.toNat * Spec.pageSize) :=
+      liveAt_pageAddr_of_large hlay hj_lt hlg
     refine ⟨st.pageAddr j, (st.pages.getD j default).run_pages.toNat * Spec.pageSize, hlive_q, ?_⟩
     unfold blockCoversPage allocPageSpan
     have hgt : ¬((st.pages.getD j default).run_pages.toNat * Spec.pageSize ≤ 2048) := by
       have := hlb.1; unfold Spec.pageSize; omega
     rw [ite_eq_right hgt, Nat.mul_div_cancel _ (by unfold Spec.pageSize; omega)]
-    rw [decide_eq_true_eq, hpa]; unfold Spec.pageSize at *
+    rw [decide_eq_true_eq, hpa]; unfold Spec.pageSize
     refine ⟨by omega, ?_, ?_⟩
     · have : (st.dataBase.toNat + j * 4096 - st.dataBase.toNat) / 4096 = j := by omega
       omega
@@ -552,7 +492,9 @@ private theorem not_mayOom_5000_of_two_small {h poolBase : BitVec 64} {poolCap :
               have hpair : ∀ a b : Nat, ¬(cov a = false ∧ cov b = false) →
                   ([a, b].filter cov).length ≥ 1 := by
                 intro a b hnot
-                cases ha : cov a <;> cases hb : cov b <;> simp_all
+                cases ha : cov a <;> cases hb : cov b
+                · exact False.elim (hnot ⟨ha, hb⟩)
+                all_goals simp [ha, hb]
               have hr8 : List.range 8 = [0, 1] ++ [2, 3] ++ [4, 5] ++ [6, 7] := by decide
               have hlen8 : ((List.range 8).filter cov).length ≥ 4 := by
                 rw [hr8, List.filter_append, List.filter_append, List.filter_append,

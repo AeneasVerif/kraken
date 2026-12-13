@@ -8,6 +8,7 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.BvBits
@@ -116,41 +117,18 @@ private theorem free_entry_state {h poolBase : BitVec 64} {poolCap : Nat}
     rcases hpm_kind with hi | ⟨hl, _⟩
     · rw [hi]; decide
     · rw [hl]; decide
-  have hp_not_bl : ∀ k : Fin 24, pidx.toNat ∉ st.buddyLists k := fun k hm =>
-    hnot_free (((hbm.2.1 k).2.2.2 pidx.toNat).mp hm).2.1
-  have hp_not_sl : ∀ sc : Fin 23, pidx.toNat ∉ st.slabLists sc := fun sc hm =>
-    hnot_slab (((hbm.2.2.2.1 sc).2.2.2 pidx.toNat).mp hm).2.1
   have hsame0 : st0.SameLayout st :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlay0 : st0.LayoutWf h poolBase poolCap :=
     layoutWf_of_sameLayout hlay hsame0 (by rw [List.length_set]) hbh
   have hbw0 : PagesBlockWf pages0 := (PagesBlockWf.clear_block hbm.1 hp_lt pm0 rfl).1
   have hbm0 : st0.BuddyMetaWf :=
-    ⟨hbw0, fun k => ⟨PageDll.set_of_not_mem (hbm.2.1 k).1 (hp_not_bl k) pm0,
-        (hbm.2.1 k).2.1, (hbm.2.1 k).2.2.1,
-        buddyMem_preserved_of_meta List.length_set (hp_not_bl k)
-          (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm0]; exact ⟨rfl, rfl⟩)
-          (fun hfr => by rw [getD_set_self_pm st.pages hp_lt pm0] at hfr; nomatch hfr)
-          (hbm.2.1 k).2.2.2⟩,
-      hbm.2.2.1, fun sc => ⟨PageDll.set_of_not_mem (hbm.2.2.2.1 sc).1 (hp_not_sl sc) pm0,
-        (hbm.2.2.2.1 sc).2.1, (hbm.2.2.2.1 sc).2.2.1,
-        slabMem_preserved_of_meta List.length_set (hp_not_sl sc)
-          (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm0]; exact ⟨rfl, rfl, rfl⟩)
-          (fun hsl _ _ => by rw [getD_set_self_pm st.pages hp_lt pm0] at hsl; nomatch hsl)
-          (hbm.2.2.2.1 sc).2.2.2⟩,
-      hbm.2.2.2.2⟩
-  have hnob0 : NoFreeBuddies pages0 := by
-    dsimp only [NoFreeBuddies]
-    intro i hi hfr ho hb hboth
-    rcases hboth with ⟨hbf, hbo⟩
-    simp only [pages0, List.length_set] at hi hb
-    have hine : i ≠ pidx.toNat := by
-      intro heq; subst heq; rw [getD_set_self_pm st.pages hp_lt pm0] at hfr; nomatch hfr
-    rw [getD_set_ne_pm st.pages hine pm0] at hfr ho hb hbf hbo
-    have hbne : (i ^^^ (1 <<< (st.pages.getD i default).sc_or_ord.toNat)) ≠ pidx.toNat := by
-      intro heq; rw [heq, getD_set_self_pm st.pages hp_lt pm0] at hbf; nomatch hbf
-    rw [getD_set_ne_pm st.pages hbne pm0] at hbf hbo
-    exact hnob i hi hfr ho hb ⟨hbf, hbo⟩
+    BuddyMetaWf.set_unlinked hbm hp_lt hbw0 rfl rfl hnot_free (Or.inl hnot_slab)
+      (by dsimp only [pm0]; decide) (Or.inl (by dsimp only [pm0]; decide))
+  have hnob0 : NoFreeBuddies pages0 :=
+    NoFreeBuddies.of_nonfree_change hnob List.length_set
+      (by rw [getD_set_self_pm st.pages hp_lt pm0]; dsimp only [pm0]; decide)
+      (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm0]; exact ⟨rfl, rfl⟩)
   have hfp_add : hdr0.free_pages.toNat = st.hdr.free_pages.toNat + (1 <<< ord.toNat) := by
     change (st.hdr.free_pages + BitVec.ofNat 32 (1 <<< ord.toNat)).toNat = _
     have hlt32 : 1 <<< ord.toNat < 2 ^ 32 := by
@@ -158,11 +136,8 @@ private theorem free_entry_state {h poolBase : BitVec 64} {poolCap : Nat}
       exact Nat.pow_lt_pow_right (by decide) (by unfold numOrders at hord; omega)
     rw [BitVec.toNat_add, ofNat32_toNat_of_lt hlt32,
       Nat.mod_eq_of_lt (by unfold maxPages at hnp_max; omega)]
-  have hfp0 : freePagesCount pages0 = freePagesCount st.pages := by
-    have h := freePagesCount_set st.pages hp_lt pm0
-    have hnf2 : pm0.state ≠ pageFree := by dsimp only [pm0]; decide
-    simp only [ite_eq_right hnot_free, ite_eq_right hnf2, Nat.add_zero] at h
-    exact h
+  have hfp0 : freePagesCount pages0 = freePagesCount st.pages :=
+    freePagesCount_set_nonfree hp_lt pm0 hnot_free (by dsimp only [pm0]; decide)
   have hlive0 : st0.liveAt = st.liveAt.erase (st.pageAddr pidx.toNat) :=
     liveAt_clear_to_interior (st := st) (st' := st0) hlay rfl rfl (by rw [List.length_set])
       (by omega)
@@ -268,25 +243,9 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
         have ⟨ms, mo, mr, _, _⟩ := hmetaN i hilt hib
         refine Or.inr ⟨i, hile, by omega, by rw [ms]; exact hine, ?_⟩
         unfold blockSpan at hispan ⊢; rw [ms, mo, mr]; exact hispan
-  have hnobN : NoFreeBuddies stN.pages := by
-    dsimp only [NoFreeBuddies]
-    intro i hi hfr ho hb hboth
-    rcases hboth with ⟨hbf, hbo⟩
-    rw [hplenN] at hi hb
-    have hine : i ≠ cur ^^^ (1 <<< curOrd) := by
-      intro heq; subst heq; rw [hb_intN] at hfr; nomatch hfr
-    have ⟨ms, mo, _, _, _⟩ := hmetaN i hi hine
-    rw [ms] at hfr; rw [mo] at ho hb hbf hbo
-    have hbne : (i ^^^ (1 <<< (stC.pages.getD i default).sc_or_ord.toNat)) ≠
-        cur ^^^ (1 <<< curOrd) := by
-      intro heq; rw [heq, hb_intN] at hbf; nomatch hbf
-    have hb_lt : i ^^^ (1 <<< (stC.pages.getD i default).sc_or_ord.toNat) < stC.pages.length := by
-      have : 0 < 1 <<< (stC.pages.getD i default).sc_or_ord.toNat := by
-        rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-      omega
-    have ⟨bs, bo, _, _, _⟩ := hmetaN _ hb_lt hbne
-    rw [bs] at hbf; rw [bo] at hbo
-    exact hinv_nob i hi hfr ho hb ⟨hbf, hbo⟩
+  have hnobN : NoFreeBuddies stN.pages :=
+    NoFreeBuddies.of_nonfree_change hinv_nob hplenN (by rw [hb_intN]; decide)
+      (fun i hi hne => let ⟨ms, mo, _, _, _⟩ := hmetaN i hi hne; ⟨ms, mo⟩)
   have hdisjN : ∀ lo len, 0 < len →
       (pidx.toNat + (1 <<< ord.toNat) ≤ lo ∨ lo + len ≤ pidx.toNat) →
       RangeUnclaimed pages0 lo len →

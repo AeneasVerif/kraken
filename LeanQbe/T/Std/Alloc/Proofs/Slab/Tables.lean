@@ -16,15 +16,9 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 /-!
 # WP Soundness Proofs for Pure Slab Tables & Bit Helpers (`Proofs/Slab/Tables.lean`)
 
-Verifies all 8 pure (`0`-memory-access) Phase 1b helpers (`framecalc.check true`, `<= std3`):
-1. `c0_size_to_class_wp`
-2. `c0_slab_stride_wp`
-3. `c0_slab_count_wp`
-4. `c0_slab_recip_wp`
-5. `c0_slab_init_word_wp`
-6. `c0_bm_first_bit_wp`
-7. `c0_bm_bit_mask_wp`
-8. `c0_pages_to_order_wp`.
+Verifies all 8 pure (`0`-memory-access) Phase 1b helpers (`framecalc.check true`, `<= std3`) plus
+shared division-free reciprocal slot decode lemmas consumed by `c0_malloc_usable_size` and
+`c0_slab_free`.
 -/
 
 set_option autoImplicit false
@@ -124,6 +118,15 @@ private theorem bmTo256_ctz_hit (w0 w1 w2 w3 : BitVec 64) {k : Nat} (hk : k < 4)
     simp only [List.getD_cons_succ, List.getD_cons_zero] at hw; subst hw
     simp [hlt256, hd, hm, hbit]
 
+local fc_simp_set! slabIfSimp := [↓reduceIte]
+
+local fc_recipe! sc_leaf := "
+  sym =>
+    fsteps
+    · tactic => unfold slabSizeToClass; fsimp [slabIfSimp, *]; rfl
+    · tactic => unfold Spec.numClasses; decide
+"
+
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_size_to_class`. -/
 public theorem c0_size_to_class_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_size_to_class.as) (m : Mem 64)
@@ -147,83 +150,57 @@ public theorem c0_size_to_class_wp (Γ : Env) :
         · tactic =>
             change (BitVec.setWidth 32 ((sz - 1#64) >>> 4)).toNat < Spec.numClasses
             unfold Spec.numClasses; rw [hshr, Nat.shiftRight_eq_div_pow]; omega
-    · sym =>
-        fsteps
-        all_goals tactic =>
-          first
-          | (unfold Spec.numClasses; decide)
-          | (try simp only [
-               show (16 : BitVec 64).toNat = 16 from rfl,
-               show (128 : BitVec 64).toNat = 128 from rfl,
-               show (160 : BitVec 64).toNat = 160 from rfl,
-               show (192 : BitVec 64).toNat = 192 from rfl,
-               show (224 : BitVec 64).toNat = 224 from rfl,
-               show (256 : BitVec 64).toNat = 256 from rfl,
-               show (288 : BitVec 64).toNat = 288 from rfl,
-               show (336 : BitVec 64).toNat = 336 from rfl,
-               show (400 : BitVec 64).toNat = 400 from rfl,
-               show (448 : BitVec 64).toNat = 448 from rfl,
-               show (512 : BitVec 64).toNat = 512 from rfl,
-               show (576 : BitVec 64).toNat = 576 from rfl,
-               show (672 : BitVec 64).toNat = 672 from rfl,
-               show (816 : BitVec 64).toNat = 816 from rfl,
-               show (1024 : BitVec 64).toNat = 1024 from rfl,
-               show (1360 : BitVec 64).toNat = 1360 from rfl] at *
-             unfold slabSizeToClass; repeat (split <;> try (first | rfl | omega)))
+    · by_cases h448 : sz.toNat ≤ 448
+      · by_cases h256 : sz.toNat ≤ 256
+        · by_cases h192 : sz.toNat ≤ 192
+          · by_cases h160 : sz.toNat ≤ 160 <;> frecipe sc_leaf
+          · by_cases h224 : sz.toNat ≤ 224 <;> frecipe sc_leaf
+        · by_cases h336 : sz.toNat ≤ 336
+          · by_cases h288 : sz.toNat ≤ 288 <;> frecipe sc_leaf
+          · by_cases h400 : sz.toNat ≤ 400 <;> frecipe sc_leaf
+      · by_cases h816 : sz.toNat ≤ 816
+        · by_cases h576 : sz.toNat ≤ 576
+          · by_cases h512 : sz.toNat ≤ 512 <;> frecipe sc_leaf
+          · by_cases h672 : sz.toNat ≤ 672 <;> frecipe sc_leaf
+        · by_cases h1360 : sz.toNat ≤ 1360
+          · by_cases h1024 : sz.toNat ≤ 1024 <;> frecipe sc_leaf
+          · frecipe sc_leaf
+
+local fc_recipe! prove_table23_wp (fn spec body tbl defVal) := "
+  dsimp [$fn]; rintro ⟨sc, ⟨⟩⟩ m Q X hQ
+  dsimp only [$spec] at hQ; unfold Func.wp $body
+  by_cases hlt : sc.toNat < 23
+  · have hsc : sc = BitVec.ofNat 32 sc.toNat := by simp
+    rw [hsc] at hQ ⊢; generalize sc.toNat = n at hlt hQ ⊢
+    match n, hlt with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
+    | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
+      dsimp only; sym => fsteps; all_goals tactic => exact hQ
+    | _ + 23, h => omega
+  · rw [bv32_ge23_eq (f := $tbl) (d := $defVal) (fun _ => rfl) (by omega)] at hQ
+    sym => fsteps; all_goals tactic => exact hQ
+"
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_stride`. -/
 public theorem c0_slab_stride_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_stride.as) (m : Mem 64)
       (Q : Post c0_slab_stride.rs) (X : XPost),
     c0SlabStrideSpec xs m Q X → Func.wp Γ c0_slab_stride.body xs m Q X := by
-  dsimp [c0_slab_stride]; rintro ⟨sc, ⟨⟩⟩ m Q X hQ
-  dsimp only [c0SlabStrideSpec] at hQ; unfold Func.wp c0_slab_stride_body
-  by_cases hlt : sc.toNat < 23
-  · have hsc : sc = BitVec.ofNat 32 sc.toNat := by simp
-    rw [hsc] at hQ ⊢; generalize sc.toNat = n at hlt hQ ⊢
-    match n, hlt with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
-    | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
-      dsimp only; sym => fsteps; all_goals tactic => exact hQ
-    | _ + 23, h => omega
-  · rw [bv32_ge23_eq (f := slabStride) (d := 16) (fun _ => rfl) (by omega)] at hQ
-    sym => fsteps; all_goals tactic => exact hQ
+  frecipe prove_table23_wp c0_slab_stride c0SlabStrideSpec c0_slab_stride_body slabStride 16
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_count`. -/
 public theorem c0_slab_count_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_count.as) (m : Mem 64)
       (Q : Post c0_slab_count.rs) (X : XPost),
     c0SlabCountSpec xs m Q X → Func.wp Γ c0_slab_count.body xs m Q X := by
-  dsimp [c0_slab_count]; rintro ⟨sc, ⟨⟩⟩ m Q X hQ
-  dsimp only [c0SlabCountSpec] at hQ; unfold Func.wp c0_slab_count_body
-  by_cases hlt : sc.toNat < 23
-  · have hsc : sc = BitVec.ofNat 32 sc.toNat := by simp
-    rw [hsc] at hQ ⊢; generalize sc.toNat = n at hlt hQ ⊢
-    match n, hlt with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
-    | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
-      dsimp only; sym => fsteps; all_goals tactic => exact hQ
-    | _ + 23, h => omega
-  · rw [bv32_ge23_eq (f := slabCount) (d := 0) (fun _ => rfl) (by omega)] at hQ
-    sym => fsteps; all_goals tactic => exact hQ
+  frecipe prove_table23_wp c0_slab_count c0SlabCountSpec c0_slab_count_body slabCount 0
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_recip`. -/
 public theorem c0_slab_recip_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_recip.as) (m : Mem 64)
       (Q : Post c0_slab_recip.rs) (X : XPost),
     c0SlabRecipSpec xs m Q X → Func.wp Γ c0_slab_recip.body xs m Q X := by
-  dsimp [c0_slab_recip]; rintro ⟨sc, ⟨⟩⟩ m Q X hQ
-  dsimp only [c0SlabRecipSpec] at hQ; unfold Func.wp c0_slab_recip_body
-  by_cases hlt : sc.toNat < 23
-  · have hsc : sc = BitVec.ofNat 32 sc.toNat := by simp
-    rw [hsc] at hQ ⊢; generalize sc.toNat = n at hlt hQ ⊢
-    match n, hlt with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
-    | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
-      dsimp only; sym => fsteps; all_goals tactic => exact hQ
-    | _ + 23, h => omega
-  · rw [bv32_ge23_eq (f := slabRecip) (d := 0) (fun _ => rfl) (by omega)] at hQ
-    sym => fsteps; all_goals tactic => exact hQ
+  frecipe prove_table23_wp c0_slab_recip c0SlabRecipSpec c0_slab_recip_body slabRecip 0
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_init_word`. -/
 public theorem c0_slab_init_word_wp (Γ : Env) :
@@ -251,6 +228,15 @@ public theorem c0_slab_init_word_wp (Γ : Env) :
             unfold slabInitWordVal; simp [hle, h64]] at hQ
           rw [hmod]; exact hQ
 
+local fc_recipe! close_bm_hit (w0 w1 w2 w3 k hnz) := "
+  have ⟨h1', h2'⟩ := bmTo256_ctz_hit $w0 $w1 $w2 $w3 (k := $k) (by decide) rfl $hnz
+  try simp only [Nat.mul_zero, BitVec.zero_add] at h1' h2'
+  sym =>
+    fsteps
+    · tactic => exact h1'
+    · tactic => exact h2'
+"
+
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_bm_first_bit`. -/
 public theorem c0_bm_first_bit_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bm_first_bit.as) (m : Mem 64)
@@ -261,28 +247,11 @@ public theorem c0_bm_first_bit_wp (Γ : Env) :
   by_cases h0 : w0 = 0#64
   · by_cases h1 : w1 = 0#64
     · by_cases h2 : w2 = 0#64
-      · have h3 : w3 ≠ 0#64 := by rcases hne with h | h | h | h <;> simp_all
-        have ⟨h1', h2'⟩ := bmTo256_ctz_hit w0 w1 w2 w3 (k := 3) (by decide) rfl h3
-        sym =>
-          fsteps
-          · tactic => exact h1'
-          · tactic => exact h2'
-      · have ⟨h1', h2'⟩ := bmTo256_ctz_hit w0 w1 w2 w3 (k := 2) (by decide) rfl h2
-        sym =>
-          fsteps
-          · tactic => exact h1'
-          · tactic => exact h2'
-    · have ⟨h1', h2'⟩ := bmTo256_ctz_hit w0 w1 w2 w3 (k := 1) (by decide) rfl h1
-      sym =>
-        fsteps
-        · tactic => exact h1'
-        · tactic => exact h2'
-  · have ⟨h1', h2'⟩ := bmTo256_ctz_hit w0 w1 w2 w3 (k := 0) (by decide) rfl h0
-    simp only [Nat.mul_zero, BitVec.zero_add] at h1' h2'
-    sym =>
-      fsteps
-      · tactic => exact h1'
-      · tactic => exact h2'
+      · have h3 : w3 ≠ 0#64 := by rcases hne with h | h | h | h <;> first | contradiction | exact h
+        frecipe close_bm_hit w0 w1 w2 w3 3 h3
+      · frecipe close_bm_hit w0 w1 w2 w3 2 h2
+    · frecipe close_bm_hit w0 w1 w2 w3 1 h1
+  · frecipe close_bm_hit w0 w1 w2 w3 0 h0
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_bm_bit_mask`. -/
 public theorem c0_bm_bit_mask_wp (Γ : Env) :
@@ -350,5 +319,74 @@ public theorem c0_pages_to_order_wp (Γ : Env) :
       · tactic =>
           change pages.toNat ≤ 1 <<< (32#32 - (BitVec.setWidth 32 (pages - 1#64)).clz).toNat
           rw [hsw, hord]; omega
+
+/-- Non-16-byte-aligned intra-page offset `po` cannot align to any `slabStride scNat`. -/
+public theorem po_mod16_ne_zero_not_stride {po : BitVec 32} (scNat : Nat)
+    (hc : (po &&& 15#32) ≠ 0#32) : ¬(po.toNat % slabStride scNat = 0) := fun h0 => by
+  have hand15 : (po &&& 15#32).toNat = po.toNat % 16 := by
+    rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hmod16 : po.toNat % 16 ≠ 0 := fun hz =>
+    hc (BitVec.eq_of_toNat_eq (by change (po &&& 15#32).toNat = 0; rw [hand15, hz]))
+  have hmul : po.toNat = slabStride scNat * (po.toNat / slabStride scNat) := by
+    have := Nat.div_add_mod po.toNat (slabStride scNat); omega
+  exact hmod16 (by rw [hmul, Nat.mul_mod, slabStride_align16 scNat, Nat.zero_mul, Nat.zero_mod])
+
+/-- Shared division-free reciprocal `BitVec` evaluation facts for `c0_malloc_usable_size` and
+`c0_slab_free`. -/
+public theorem slab_recip_decode_props {po : BitVec 32} (scNat : Nat)
+    (hpo_lt : po.toNat < Spec.pageSize) (hc16 : (po &&& 15#32) = 0#32) :
+    po.toNat % 16 = 0 ∧
+    (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
+      ((po.toNat >>> 4) * slabRecip scNat) >>> 16 ∧
+    (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat ∧
+    (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
+  have hand15 : (po &&& 15#32).toNat = po.toNat % 16 := by
+    rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hmod0 : po.toNat % 16 = 0 := by
+    have h1 := congrArg BitVec.toNat hc16
+    change (po &&& 15#32).toNat = 0 at h1; rwa [hand15] at h1
+  have hrec : (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
+      ((po.toNat >>> 4) * slabRecip scNat) >>> 16 := by
+    have hq : (po >>> 4).toNat = po.toNat >>> 4 := BitVec.toNat_ushiftRight po 4
+    have hq_lt : po.toNat >>> 4 < 256 := by
+      rw [Nat.shiftRight_eq_div_pow]; unfold Spec.pageSize at hpo_lt; omega
+    have hr_le := slabRecip_le_65536 scNat
+    have hr_to : (BitVec.ofNat 32 (slabRecip scNat)).toNat = slabRecip scNat := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hmul_lt : (po.toNat >>> 4) * slabRecip scNat < 2 ^ 32 := by
+      have := Nat.mul_le_mul (show po.toNat >>> 4 ≤ 255 by omega) hr_le; omega
+    rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hq, hr_to, Nat.mod_eq_of_lt hmul_lt]
+  have hcnt : (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat := by
+    have := slabCount_le_256 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hstr : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
+    have := slabStride_le_2048 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  exact ⟨hmod0, hrec, hcnt, hstr⟩
+
+/-- Refutes the fallthrough branch `slot < cnt ∧ (u64)slot * stride == (u64)po` when `¬hvalid`. -/
+public theorem slab_recip_invalid_absurd {po : BitVec 32} {scNat : Nat}
+    (hrec_eq : (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
+      ((po.toNat >>> 4) * slabRecip scNat) >>> 16)
+    (hstr_toNat : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat)
+    (hvalid : ¬((((po.toNat >>> 4) * slabRecip scNat) >>> 16) < slabCount scNat ∧
+      (((po.toNat >>> 4) * slabRecip scNat) >>> 16) * slabStride scNat = po.toNat))
+    (hc_lt : ¬(slabCount scNat % 2 ^ 32 ≤
+      (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat))
+    (hc_eq : BitVec.setWidth 64 (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16) *
+      BitVec.ofNat 64 (slabStride scNat) = BitVec.setWidth 64 po) : False := by
+  apply hvalid
+  rw [hrec_eq] at hc_lt
+  have hcnt_le := slabCount_le_256 scNat
+  have hlt_s : ((po.toNat >>> 4) * slabRecip scNat) >>> 16 < slabCount scNat := by omega
+  refine ⟨hlt_s, ?_⟩
+  have h1 := congrArg BitVec.toNat hc_eq
+  rw [BitVec.toNat_mul, bv32_setWidth64_toNat, bv32_setWidth64_toNat, hrec_eq, hstr_toNat] at h1
+  have hlt64 : (((po.toNat >>> 4) * slabRecip scNat) >>> 16) * slabStride scNat < 2 ^ 64 := by
+    have := Nat.mul_le_mul
+      (show ((po.toNat >>> 4) * slabRecip scNat) >>> 16 ≤ 256 by omega)
+      (slabStride_le_2048 scNat)
+    omega
+  rwa [Nat.mod_eq_of_lt hlt64] at h1
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

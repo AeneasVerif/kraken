@@ -633,7 +633,6 @@ public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free_range
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_push
-public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_unlink
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_heap_init
 public import LeanQbe.T.Std.Alloc.Proofs.BuddyCert
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
@@ -650,7 +649,6 @@ public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_realloc
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_alloc
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_free
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_push
-public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_slab_unlink
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_try_free
 public import LeanQbe.T.Std.Alloc.Spec.Base
 public import LeanQbe.T.Std.Alloc.Spec.Buddy

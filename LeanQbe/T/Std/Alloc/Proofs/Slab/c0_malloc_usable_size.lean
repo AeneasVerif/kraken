@@ -8,6 +8,7 @@ public import LeanQbe.T.Std.Alloc.Src.Slab
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Std.Alloc.Proofs.Slab.Tables
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -85,9 +86,6 @@ public theorem c0_malloc_usable_size_wp (Γ : Env)
         unfold HeapState.liveAt; rw [ite_eq_left hin]; dsimp only
         rw [← hpidx_toNat, ← hpo_toNat, List.getElem?_eq_getElem hp_lt,
           ← getD_eq_getElem_pm st.pages hp_lt]
-      have hpo_and15 : (poBv &&& 15#32).toNat = poBv.toNat % 16 := by
-        rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl,
-          Nat.and_two_pow_sub_one_eq_mod]
       sym =>
         fsteps_nogrp
         · ftactic =>
@@ -119,16 +117,7 @@ public theorem c0_malloc_usable_size_wp (Γ : Env)
             have hlg : (st.pages.getD pidxBv.toNat default).state ≠ pageLarge := by
               rw [hsl]; decide
             let scNat := (st.pages.getD pidxBv.toNat default).sc_or_ord.toNat
-            have hmod16 : poBv.toNat % 16 ≠ 0 := fun hz =>
-              hc (BitVec.eq_of_toNat_eq (by
-                change (poBv &&& 15#32).toNat = 0; rw [hpo_and15, hz]))
-            have hal := slabStride_align16 scNat
-            have hne_mod : ¬(poBv.toNat % slabStride scNat = 0) := fun h0 => by
-              have hmul_eq' : poBv.toNat = slabStride scNat * (poBv.toNat / slabStride scNat) := by
-                have := Nat.div_add_mod poBv.toNat (slabStride scNat); omega
-              have hm : poBv.toNat % 16 = 0 := by
-                rw [hmul_eq', Nat.mul_mod, hal, Nat.zero_mul, Nat.zero_mod]
-              exact hmod16 hm
+            have hne_mod := po_mod16_ne_zero_not_stride scNat hc
             rw [ite_eq_right hp0, hlive_in]; dsimp only
             rw [ite_eq_right (fun h => hlg h.1), ite_eq_left hsl,
               ite_eq_right (fun h => hne_mod h.1)]; rfl
@@ -140,31 +129,13 @@ public theorem c0_malloc_usable_size_wp (Γ : Env)
               rw [hsl]; decide
             let scNat := (st.pages.getD pidxBv.toNat default).sc_or_ord.toNat
             have hsc : scNat < Spec.numClasses := ((hbm.1 pidxBv.toNat hp_lt).2.2.2 hsl).1
-            have hmod0 : poBv.toNat % 16 = 0 := by
-              have h1 := congrArg BitVec.toNat hc
-              change (poBv &&& 15#32).toNat = 0 at h1; rwa [hpo_and15] at h1
+            have ⟨hmod0, hrec_eq, hcnt_toNat, hstr_toNat⟩ :=
+              slab_recip_decode_props scNat hpo_lt hc
             have hsc_bv_toNat :
-                (BitVec.setWidth 32 (st.pages[pidxBv.toNat]'hp_lt).sc_or_ord).toNat =
-                scNat := by
+                (BitVec.setWidth 32 (st.pages[pidxBv.toNat]'hp_lt).sc_or_ord).toNat = scNat := by
               rw [BitVec.toNat_setWidth, ← hgd,
                 Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
-            have hrec_eq : (((poBv >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
-                ((poBv.toNat >>> 4) * slabRecip scNat) >>> 16 := by
-              have hq : (poBv >>> 4).toNat = poBv.toNat >>> 4 := BitVec.toNat_ushiftRight poBv 4
-              have hq_lt : poBv.toNat >>> 4 < 256 := by
-                rw [Nat.shiftRight_eq_div_pow]; unfold Spec.pageSize at hpo_lt; omega
-              have hr_le := slabRecip_le_65536 scNat
-              have hr_toNat : (BitVec.ofNat 32 (slabRecip scNat)).toNat = slabRecip scNat := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have hmul_lt : (poBv.toNat >>> 4) * slabRecip scNat < 2 ^ 32 := by
-                have := Nat.mul_le_mul (show poBv.toNat >>> 4 ≤ 255 by omega) hr_le; omega
-              rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hq, hr_toNat,
-                Nat.mod_eq_of_lt hmul_lt]
             let slotNat := ((poBv.toNat >>> 4) * slabRecip scNat) >>> 16
-            have hcnt_toNat : (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat := by
-              have := slabCount_le_256 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            have hstr_toNat : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
-              have := slabStride_le_2048 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
             apply wp_call_of_spec; apply hStride; dsimp only [vals, Arg.val, c0SlabStrideSpec]
             rw [hsc_bv_toNat]
             apply wp_call_of_spec; apply hCount; dsimp only [vals, Arg.val, c0SlabCountSpec]
@@ -246,25 +217,7 @@ public theorem c0_malloc_usable_size_wp (Γ : Env)
                       ite_eq_right (fun h => hnot ⟨h.1, h.2.1⟩)]; rfl
                 · ftactic =>
                     rename_i hc_lt
-                    exfalso; apply hvalid
-                    have hle_c := slabCount_le_256 scNat
-                    change ¬(slabCount scNat % 2 ^ 32 ≤
-                      (((poBv >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat) at hc_lt
-                    rw [hrec_eq] at hc_lt
-                    have hlt_s : slotNat < slabCount scNat := by omega
-                    refine ⟨hlt_s, ?_⟩
-                    have h1 := congrArg BitVec.toNat hc
-                    change (BitVec.setWidth 64
-                        (((poBv >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16) *
-                        BitVec.ofNat 64 (slabStride scNat)).toNat =
-                      (BitVec.setWidth 64 poBv).toNat at h1
-                    rw [BitVec.toNat_mul, bv32_setWidth64_toNat, bv32_setWidth64_toNat,
-                      hrec_eq, hstr_toNat] at h1
-                    have hlt64 : slotNat * slabStride scNat < 2 ^ 64 := by
-                      have hmul := Nat.mul_le_mul (show slotNat ≤ 256 by omega)
-                        (slabStride_le_2048 scNat)
-                      omega
-                    rwa [Nat.mod_eq_of_lt hlt64] at h1
+                    exact False.elim (slab_recip_invalid_absurd hrec_eq hstr_toNat hvalid hc_lt hc)
         · ftactic =>
             rename_i hc_lg
             have hlg : (st.pages.getD pidxBv.toNat default).state ≠ pageLarge := fun h =>
