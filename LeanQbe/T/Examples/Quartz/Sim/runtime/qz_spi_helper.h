@@ -30,6 +30,7 @@ typedef struct qz_spi_pins_t {
 /* Execute an N-bit MSB-first SPI Mode-0 transaction (e.g. 24-bit SiGeLink frame). */
 static inline uint64_t qz_spi_xfer_n(
     void* ctx, const qz_spi_pins_t* p, uint64_t tx_word, uint32_t nbits) {
+  if (nbits == 0U || nbits > 64U) return 0U;
   uint64_t lo = 0, hi = 1, rx = 0;
   qz_set_bits(ctx, p->sig_cs_n, &lo);
   qz_set_bits(ctx, p->sig_sclk, &lo);

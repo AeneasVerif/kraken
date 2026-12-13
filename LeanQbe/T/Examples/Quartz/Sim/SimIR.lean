@@ -258,14 +258,18 @@ def checkPortDescsWf (widths : Array Nat) (ports : Array PortDesc) : List Nat â†
       checkSlotWidth widths p.slot w &&
       checkPortDescsWf widths ports ws (k + 1)
 
-/-- Validate `BlackboxPort` slot bounds and domain indices. -/
+/-- Validate `BlackboxPort` IDs (`bb.id == i`), slot bounds, and domain indices. -/
 def checkBlackboxesWf (numSlots numDomains : Nat) (bbs : Array BlackboxPort) : Bool :=
-  bbs.toList.all fun bb =>
-    bb.inSlots.toList.all (fun s => s < numSlots) &&
-    bb.outSlots.toList.all (fun s => s < numSlots) &&
-    match bb.clockDom? with
-    | none => true
-    | some d => d < numDomains
+  (List.range bbs.size).all fun i =>
+    match bbs[i]? with
+    | none => false
+    | some bb =>
+      (bb.id == i) &&
+      bb.inSlots.toList.all (fun s => s < numSlots) &&
+      bb.outSlots.toList.all (fun s => s < numSlots) &&
+      match bb.clockDom? with
+      | none => true
+      | some d => d < numDomains
 
 /-- Total decidable structural & width validator for a `SimModule`. -/
 def SimModule.checkWf {In Reg Out : List Nat} (m : SimModule In Reg Out) : Bool :=
