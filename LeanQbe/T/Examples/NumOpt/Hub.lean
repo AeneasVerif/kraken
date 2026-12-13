@@ -155,8 +155,10 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Convex.Tier2BlockBase
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.Tier2BlockConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0BnbDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardTreeBound
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Completeness
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Path
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
