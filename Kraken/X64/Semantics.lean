@@ -242,6 +242,16 @@ def sseCvtSi2Sd {n : Width} (v : n.type) : BitVec 64 :=
   Float.Model.UnpackedFloat.pack .binary64
     (Float.Model.UnpackedFloat.ofInt .binary64 v.toInt)
 
+/-- `vcvtps2pd` single-lane IEEE-754 `binary32 → binary64` widening (Intel SDM Vol. 1 §4.8.3.4):
+exact for all non-NaNs; on NaN preserves sign, sets quiet bit 51, and places the 22-bit payload
+in bits `50..29`. -/
+def sseCvtPs2Pd (a : BitVec 32) : BitVec 64 :=
+  if a.toFloat32.isNaN then
+    let sign : BitVec 64 := (a.extractLsb' 31 1).setWidth 64 <<< 63
+    let payload : BitVec 64 := (a.extractLsb' 0 22).setWidth 64 <<< 29
+    sign ||| 0x7ff8000000000000#64 ||| payload
+  else a.toFloat32.toFloat.toBitVec
+
 /-- Truncate a finite `UnpackedFloat` toward zero to an exact integer. -/
 def sseTruncToInt : Float.Model.UnpackedFloat → Option Int
   | .zero _ => some 0
@@ -1139,6 +1149,17 @@ match i with
   | .vbroadcastsd dst src =>
     src.interp64 s p (fun a s =>
       next (s.setAvxReg dst (BitVec.ofLanes w.bits 64 (fun _ => a))))
+  | .vcvtps2pd dst src =>
+    match w, dst, src with
+    | .W128, dst, src =>
+      src.interp64 s p (fun v s =>
+        next (s.setAvxReg dst (BitVec.ofLanes 128 64 (fun i => sseCvtPs2Pd (v.lane 32 i)))))
+    | .W256, dst, src =>
+      src.interp s p (fun v s =>
+        next (s.setAvxReg dst (BitVec.ofLanes 256 64 (fun i => sseCvtPs2Pd (v.lane 32 i)))))
+    | .W512, dst, src =>
+      src.interp s p (fun v s =>
+        next (s.setAvxReg dst (BitVec.ofLanes 512 64 (fun i => sseCvtPs2Pd (v.lane 32 i)))))
   | .vunpcklpd dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>

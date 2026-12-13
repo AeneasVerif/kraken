@@ -626,6 +626,7 @@ syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_av
 syntax withPosition(x64_avx_sd3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(&"vucomisd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(&"vbroadcastsd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(&"vcvtps2pd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vcvtsi2sd_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vcvttsd2si_op ppSpace lineEq x64_avx_operand ", " lineEq x64_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr

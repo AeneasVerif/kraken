@@ -1497,4 +1497,70 @@ info: ⸨prog|
 
 end avx_packed_f64
 
+section avx_vcvtps2pd
+
+#guard ⸨instr| vcvtps2pd %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vcvtps2pd (.xmm .mm0) (.avx (.xmm .mm1)))
+#guard ⸨instr| vcvtps2pd 8(%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vcvtps2pd (.xmm .mm0)
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
+#guard ⸨instr| vcvtps2pd %xmm1, %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vcvtps2pd (.ymm .mm0) (.avx (.xmm .mm1)))
+#guard ⸨instr| vcvtps2pd (%rax), %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vcvtps2pd (.ymm .mm0)
+    (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vcvtps2pd %ymm1, %zmm0 ⸩ =
+  Instr.avx .W64 .W512 (.vcvtps2pd (.zmm .mm0) (.avx (.ymm .mm1)))
+#guard ⸨instr| vcvtps2pd 32(%rsp), %zmm0 ⸩ =
+  Instr.avx .W64 .W512 (.vcvtps2pd (.zmm .mm0)
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 32 }))
+
+/--
+info: ⸨prog|
+  vcvtps2pd (%rax), %xmm0
+  vcvtps2pd %xmm1, %ymm2
+  vcvtps2pd (%rsp), %ymm3
+  vcvtps2pd %ymm4, %zmm5
+  vcvtps2pd 32(%rsp), %zmm6⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vcvtps2pd (%rax), %xmm0
+  vcvtps2pd %xmm1, %ymm2
+  vcvtps2pd (%rsp), %ymm3
+  vcvtps2pd %ymm4, %zmm5
+  vcvtps2pd 32(%rsp), %zmm6
+⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨instr| vcvtps2pd %ymm1, %ymm0 ⸩
+
+/-- error: type error: w256 != w128 -/
+#guard_msgs in
+#check ⸨instr| vcvtps2pd %xmm1, %zmm0 ⸩
+
+/-- error: type error: w256 != w512 -/
+#guard_msgs in
+#check ⸨instr| vcvtps2pd %zmm1, %zmm0 ⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨instr| vcvtps2pd %ymm1, %xmm0 ⸩
+
+section symbolic_width
+variable {w : AvxWidth} (d : AvxReg w) (s : AvxRegOrMem w.halfRegWidth)
+
+/-- info: ⸨dir| vcvtps2pd ❰s❱, %❰d❱ ⸩ : Kraken.Directive Instr ConstExpr -/
+#guard_msgs in
+#check ⸨dir| vcvtps2pd ❰s❱, %❰d❱ ⸩
+
+/-- info: ⸨dir| vcvtps2pd (%rax), %❰d❱ ⸩ : Kraken.Directive Instr ConstExpr -/
+#guard_msgs in
+#check ⸨dir| vcvtps2pd (%rax), %❰d❱ ⸩
+
+end symbolic_width
+
+end avx_vcvtps2pd
+
 end Tests

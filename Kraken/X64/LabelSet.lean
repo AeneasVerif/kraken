@@ -77,7 +77,8 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .vmovOut _ d _ => d.usedLabels
   | .vmovq _ _ | .vzeroupper => []
   | .vaddsd _ _ m | .vsubsd _ _ m | .vmulsd _ _ m | .vdivsd _ _ m | .vsqrtsd _ _ m
-  | .vfmadd231sd _ _ m | .vucomisd _ m | .vcvttsd2si _ _ m | .vbroadcastsd _ m => m.usedLabels
+  | .vfmadd231sd _ _ m | .vucomisd _ m | .vcvttsd2si _ _ m | .vbroadcastsd _ m
+  | .vcvtps2pd _ m => m.usedLabels
   | .vcvtsi2sd _ _ _ m => m.usedLabels
 
 def Instr.usedLabels : Instr → List Label
