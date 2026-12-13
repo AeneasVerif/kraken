@@ -369,14 +369,22 @@ private theorem checkUInt16_lt256 {α : Type} (dec : UInt16 → Option α) (enc 
       · exact checkUInt16Chunk_at dec enc 128 64 hc2 (by omega) h3 h
       · exact checkUInt16Chunk_at dec enc 192 64 hc3 (by omega) hlt h
 
--- Avoid `split` on 146/147-arm matchers, which generates `.match_1.splitter` and `eq_k`
--- constants in `.olean`.
-private theorem dite_u16_none {α : Type} {u m : UInt16} [Decidable (u = m)]
-    {t : u = m → Option α} {e : ¬ (u = m) → Option α}
-    (hu : 256 ≤ u.toNat) (hm : m.toNat < 256) (he : ∀ h, e h = none) :
-    @dite (Option α) (u = m) ‹_› t e = none := by
-  have hne : ¬ (u = m) := fun h => Nat.not_lt_of_le hu (h ▸ hm)
-  rw [dite_eq_right hne, he hne]
+private theorem arr2GetD_none_of_ge {α : Type} {rows : Array (Array (Option α))} {n : Nat}
+    (hle : rows.size ≤ n >>> 4) :
+    (rows.getD (n >>> 4) (Array.mk [])).getD (n &&& 15) none = none := by
+  have h1 : rows.getD (n >>> 4) (Array.mk []) = Array.mk [] := by
+    dsimp only [Array.getD]; exact dite_eq_right (Nat.not_lt.mpr hle)
+  rw [h1]; dsimp only [Array.getD]; exact dite_eq_right (Nat.not_lt_zero _)
+
+public theorem NodeOp.ofUInt16?_eq_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
+    NodeOp.ofUInt16? u = none :=
+  arr2GetD_none_of_ge (Nat.le_trans (by decide : _ ≤ 16)
+    (by rw [Nat.shiftRight_eq_div_pow]; change 16 ≤ u.toNat / 16; omega))
+
+public theorem StepOp.ofUInt16?_eq_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
+    StepOp.ofUInt16? u = none :=
+  arr2GetD_none_of_ge (Nat.le_trans (by decide : _ ≤ 16)
+    (by rw [Nat.shiftRight_eq_div_pow]; change 16 ≤ u.toNat / 16; omega))
 
 public theorem NodeOp.ofUInt16?_toUInt16 (op : NodeOp) :
     NodeOp.ofUInt16? op.toUInt16 = some op := by
@@ -386,14 +394,7 @@ public theorem NodeOp.toUInt16_of_ofUInt16? {u : UInt16} {op : NodeOp}
     (h : NodeOp.ofUInt16? u = some op) : op.toUInt16 = u := by
   by_cases hlt : u.toNat < 256
   · exact checkUInt16_lt256 NodeOp.ofUInt16? NodeOp.toUInt16 rfl rfl rfl rfl hlt h
-  · have hge : 256 ≤ u.toNat := Nat.le_of_not_lt hlt
-    have hnone : NodeOp.ofUInt16? u = none := by
-      unfold NodeOp.ofUInt16? NodeOp.ofUInt16?.match_1
-      dsimp only
-      repeat (refine dite_u16_none hge (by decide) (fun _ => ?_))
-      rfl
-    rw [hnone] at h
-    cases h
+  · rw [NodeOp.ofUInt16?_eq_none_of_ge_256 (Nat.le_of_not_lt hlt)] at h; cases h
 
 public theorem NodeOp.toUInt16_injective {a b : NodeOp}
     (h : a.toUInt16 = b.toUInt16) : a = b := by
@@ -409,14 +410,7 @@ public theorem StepOp.toUInt16_of_ofUInt16? {u : UInt16} {op : StepOp}
     (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
   by_cases hlt : u.toNat < 256
   · exact checkUInt16_lt256 StepOp.ofUInt16? StepOp.toUInt16 rfl rfl rfl rfl hlt h
-  · have hge : 256 ≤ u.toNat := Nat.le_of_not_lt hlt
-    have hnone : StepOp.ofUInt16? u = none := by
-      unfold StepOp.ofUInt16? StepOp.ofUInt16?.match_1
-      dsimp only
-      repeat (refine dite_u16_none hge (by decide) (fun _ => ?_))
-      rfl
-    rw [hnone] at h
-    cases h
+  · rw [StepOp.ofUInt16?_eq_none_of_ge_256 (Nat.le_of_not_lt hlt)] at h; cases h
 
 public theorem StepOp.toUInt16_injective {a b : StepOp}
     (h : a.toUInt16 = b.toUInt16) : a = b := by

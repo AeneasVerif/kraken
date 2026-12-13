@@ -75,11 +75,6 @@ open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 1. Pure `Cutsat` Word-Stream, Accumulator, & Memory Helpers -/
 
-private theorem cs_bv64_add_small {a b : BitVec 64}
-    (ha : a.toNat < 2 ^ 63) (hb : b.toNat < 2 ^ 63) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-
 private theorem cs_bv64_shl3_toNat {x : BitVec 64} (hx : 8 * x.toNat < 2 ^ 64) :
     (x <<< (3 : Nat)).toNat = 8 * x.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
@@ -90,10 +85,6 @@ private theorem cs_work_scr_fit {workPtr workLen : BitVec 64} {scrOff : Nat}
   have hlt := Nat.lt_of_le_of_lt hscrLe workLen.isLt
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
     Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem cs_bv64_succ_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
 
 private theorem bytesOf_i64_eq_bytes64_cs :
     ∀ ws : List (BitVec 64), bytesOf (t := i64) ws = bytes64 ws
@@ -193,20 +184,14 @@ private theorem parseHypsW_one_inv {hypWs : List (BitVec 64)} {nVars : Nat} {h :
          Cutsat.parseTermsW hypWs 3 nt⟩ ∧
     (∀ p ∈ h.terms, p.1 < nVars) := by
   dsimp only; unfold Cutsat.parseHypsW at hp
-  split at hp
-  · dsimp only at hp
-    split at hp
-    · (try dsimp only at hp)
-      split at hp
-      · rename_i hall
-        simp only [Cutsat.parseHypsW, Nat.zero_add, Option.some.injEq, Prod.mk.injEq,
-          List.cons.injEq, and_true] at hp
-        rcases hp with ⟨rfl, hlen⟩
-        refine ⟨hlen.symm, rfl, fun p hpMem => ?_⟩
-        exact of_decide_eq_true (List.all_eq_true.mp hall p hpMem)
-      · cases hp
-    · cases hp
-  · cases hp
+  rcases cpc_ite_else_none_inv hp with ⟨_, hp⟩; dsimp only at hp
+  rcases cpc_ite_else_none_inv hp with ⟨_, hp⟩; (try dsimp only at hp)
+  rcases cpc_ite_else_none_inv hp with ⟨hall, hp⟩
+  simp only [Cutsat.parseHypsW, Nat.zero_add, Option.some.injEq, Prod.mk.injEq,
+    List.cons.injEq, and_true] at hp
+  rcases hp with ⟨rfl, hlen⟩
+  refine ⟨hlen.symm, rfl, fun p hpMem => ?_⟩
+  exact of_decide_eq_true (List.all_eq_true.mp hall p hpMem)
 
 private theorem parseHypsW_len (ws : List (BitVec 64)) (nVars : Nat) :
     ∀ (off n : Nat) (hs : List Cutsat.LiaHyp) (endOff : Nat),
@@ -216,21 +201,16 @@ private theorem parseHypsW_len (ws : List (BitVec 64)) (nVars : Nat) :
     rw [← hp.1]; rfl
   | off, n + 1, hs, endOff, hp => by
     unfold Cutsat.parseHypsW at hp
-    split at hp
-    · dsimp only at hp
-      split at hp
-      · (try dsimp only at hp)
-        split at hp
-        · cases hrec : Cutsat.parseHypsW ws nVars
-            (off + 3 + 2 * ((ws.getD off 0#64).toNat / 256)) n with
-          | none => rw [hrec] at hp; cases hp
-          | some pr =>
-            rcases pr with ⟨rest, eo⟩
-            rw [hrec] at hp; simp only [Option.some.injEq, Prod.mk.injEq] at hp
-            rw [← hp.1, List.length_cons, parseHypsW_len ws nVars _ n rest eo hrec]
-        · cases hp
-      · cases hp
-    · cases hp
+    rcases cpc_ite_else_none_inv hp with ⟨_, hp⟩; dsimp only at hp
+    rcases cpc_ite_else_none_inv hp with ⟨_, hp⟩; (try dsimp only at hp)
+    rcases cpc_ite_else_none_inv hp with ⟨_, hp⟩
+    cases hrec : Cutsat.parseHypsW ws nVars
+        (off + 3 + 2 * ((ws.getD off 0#64).toNat / 256)) n with
+    | none => rw [hrec] at hp; cases hp
+    | some pr =>
+      rcases pr with ⟨rest, eo⟩
+      rw [hrec] at hp; simp only [Option.some.injEq, Prod.mk.injEq] at hp
+      rw [← hp.1, List.length_cons, parseHypsW_len ws nVars _ n rest eo hrec]
 
 private theorem parseHypsW_step {ws : List (BitVec 64)} {nVars posW rem endOff : Nat}
     {remHyps : List Cutsat.LiaHyp}
@@ -244,50 +224,41 @@ private theorem parseHypsW_step {ws : List (BitVec 64)} {nVars posW rem endOff :
       Cutsat.parseHypsW ((ws.drop posW).take (3 + 2 * nt)) nVars 0 1 = some ([h], 3 + 2 * nt) ∧
       Cutsat.parseHypsW ws nVars (posW + 3 + 2 * nt) rem = some (tailHyps, endOff) := by
   unfold Cutsat.parseHypsW at hp
-  split at hp
-  · rename_i h3
-    dsimp only at hp ⊢
-    refine ⟨h3, ?_⟩
-    split at hp
-    · rename_i hcnd
-      (try dsimp only at hp)
-      refine ⟨hcnd.2.2, ?_⟩
-      split at hp
-      · rename_i hall
-        cases hrec : Cutsat.parseHypsW ws nVars
-            (posW + 3 + 2 * ((ws.getD posW 0#64).toNat / 256)) rem with
-        | none => rw [hrec] at hp; cases hp
-        | some pr =>
-          rcases pr with ⟨tailHyps, eo⟩
-          rw [hrec] at hp; simp only [Option.some.injEq, Prod.mk.injEq] at hp
-          rcases hp with ⟨hremEq, heoEq⟩
-          subst hremEq heoEq
-          let nt := (ws.getD posW 0#64).toNat / 256
-          let sub := (ws.drop posW).take (3 + 2 * nt)
-          have hsubL : sub.length = 3 + 2 * nt := by simp [sub]; omega
-          have hgd : ∀ i < 3, sub.getD i 0#64 = ws.getD (posW + i) 0#64 := fun i hi => by
-            dsimp [sub]
-            rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-              List.getElem?_take_of_lt (by omega), List.getElem?_drop]
-          have hgd0 : sub.getD 0 0#64 = ws.getD posW 0#64 := by simpa using hgd 0 (by decide)
-          have hgd1 : sub.getD 1 0#64 = ws.getD (posW + 1) 0#64 := hgd 1 (by decide)
-          have hgd2 : sub.getD 2 0#64 = ws.getD (posW + 2) 0#64 := hgd 2 (by decide)
-          have htermsEq : Cutsat.parseTermsW sub 3 nt = Cutsat.parseTermsW ws (posW + 3) nt := by
-            simpa using parseTermsW_subslice ws posW nt 0 nt (Nat.zero_add nt) hcnd.2.2
-          refine ⟨_, tailHyps, rfl, ?_, rfl⟩
-          unfold Cutsat.parseHypsW
-          have h0_3 : 0 + 3 ≤ sub.length := by omega
-          rw [ite_eq_left h0_3]; (try dsimp only)
-          rw [hgd0, hgd1, hgd2]
-          have hcndSub : (ws.getD posW 0#64).toNat % 256 ≤ 2 ∧
-              ((ws.getD posW 0#64).toNat % 256 = 2 → 0 < (ws.getD (posW + 2) 0#64).toNat) ∧
-              0 + 3 + 2 * nt ≤ sub.length := ⟨hcnd.1, hcnd.2.1, by omega⟩
-          rw [ite_eq_left hcndSub]; (try dsimp only)
-          rw [htermsEq, ite_eq_left hall]
-          simp only [Cutsat.parseHypsW, Nat.zero_add, nt]
-      · cases hp
-    · cases hp
-  · cases hp
+  rcases cpc_ite_else_none_inv hp with ⟨h3, hp⟩; dsimp only at hp ⊢
+  rcases cpc_ite_else_none_inv hp with ⟨hcnd, hp⟩; (try dsimp only at hp)
+  rcases cpc_ite_else_none_inv hp with ⟨hall, hp⟩
+  refine ⟨h3, hcnd.2.2, ?_⟩
+  cases hrec : Cutsat.parseHypsW ws nVars
+      (posW + 3 + 2 * ((ws.getD posW 0#64).toNat / 256)) rem with
+  | none => rw [hrec] at hp; cases hp
+  | some pr =>
+    rcases pr with ⟨tailHyps, eo⟩
+    rw [hrec] at hp; simp only [Option.some.injEq, Prod.mk.injEq] at hp
+    rcases hp with ⟨hremEq, heoEq⟩
+    subst hremEq heoEq
+    let nt := (ws.getD posW 0#64).toNat / 256
+    let sub := (ws.drop posW).take (3 + 2 * nt)
+    have hsubL : sub.length = 3 + 2 * nt := by simp [sub]; omega
+    have hgd : ∀ i < 3, sub.getD i 0#64 = ws.getD (posW + i) 0#64 := fun i hi => by
+      dsimp [sub]
+      rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+        List.getElem?_take_of_lt (by omega), List.getElem?_drop]
+    have hgd0 : sub.getD 0 0#64 = ws.getD posW 0#64 := by simpa using hgd 0 (by decide)
+    have hgd1 : sub.getD 1 0#64 = ws.getD (posW + 1) 0#64 := hgd 1 (by decide)
+    have hgd2 : sub.getD 2 0#64 = ws.getD (posW + 2) 0#64 := hgd 2 (by decide)
+    have htermsEq : Cutsat.parseTermsW sub 3 nt = Cutsat.parseTermsW ws (posW + 3) nt := by
+      simpa using parseTermsW_subslice ws posW nt 0 nt (Nat.zero_add nt) hcnd.2.2
+    refine ⟨_, tailHyps, rfl, ?_, rfl⟩
+    unfold Cutsat.parseHypsW
+    have h0_3 : 0 + 3 ≤ sub.length := by omega
+    rw [ite_eq_left h0_3]; (try dsimp only)
+    rw [hgd0, hgd1, hgd2]
+    have hcndSub : (ws.getD posW 0#64).toNat % 256 ≤ 2 ∧
+        ((ws.getD posW 0#64).toNat % 256 = 2 → 0 < (ws.getD (posW + 2) 0#64).toNat) ∧
+        0 + 3 + 2 * nt ≤ sub.length := ⟨hcnd.1, hcnd.2.1, by omega⟩
+    rw [ite_eq_left hcndSub]; (try dsimp only)
+    rw [htermsEq, ite_eq_left hall]
+    simp only [Cutsat.parseHypsW, Nat.zero_add, nt]
 
 private theorem evalTermsList_append_single (ctx : Int.Internal.Linear.Context) (c : Int)
     (ts : List (Nat × Int)) (v : Nat) (k : Int) :
@@ -300,22 +271,6 @@ private theorem evalTermsList_append_single (ctx : Int.Internal.Linear.Context) 
     simp only [List.cons_append, Cutsat.evalTermsList, ih]; omega
 
 /-! ## 2. Pure Accumulator Lemmas & `cpc_match_lia_cutsat_atom_wp` -/
-
-private theorem gd_eq_cs {α : Type} (l : List α) (i : Nat) (x d : α) (hi : i < l.length) :
-    (l.set i x).getD i d = x := cpc_list_getD_set_self l x d hi
-
-private theorem gd_ne_cs {α : Type} (l : List α) (i j : Nat) (x d : α) (hne : i ≠ j) :
-    (l.set i x).getD j d = l.getD j d := cpc_list_getD_set_ne l x d hne
-
-private theorem map_set_cs {α β : Type} (f : α → β) (l : List α) (i : Nat) (x : α) :
-    (l.set i x).map f = (l.map f).set i (f x) := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons _ _ ih => cases i with | zero => rfl | succ _ => simp [ih]
-
-private theorem gd_map_cs {α β : Type} (f : α → β) (l : List α) (i : Nat) (d : α) :
-    (l.map f).getD i (f d) = f (l.getD i d) := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map]; cases l[i]? <;> rfl
 
 private theorem list_sum_map_range_zero :
     ∀ (n : Nat) (g : Nat → Int), (∀ k < n, g k = 0) → ((List.range n).map g).sum = 0
@@ -357,8 +312,8 @@ private theorem laei_add0_cs (varVal : Nat → Int) {acc : List Int} {d : Int}
     (h0 : 0 < acc.length) :
     linAccEvalInt varVal (acc.set 0 (acc.getD 0 0 + d)) = linAccEvalInt varVal acc + d := by
   unfold linAccEvalInt
-  rw [List.length_set, gd_eq_cs _ 0 _ 0 h0,
-    list_map_range_congr _ (fun k _ => by rw [gd_ne_cs _ 0 (k + 1) _ 0 (by omega)])]
+  rw [List.length_set, cpc_list_getD_set_self _ _ 0 h0,
+    list_map_range_congr _ (fun k _ => by rw [cpc_list_getD_set_ne _ _ 0 (by omega)])]
   omega
 
 private theorem laei_addV_cs (varVal : Nat → Int) {acc : List Int} {v : Nat} {d : Int}
@@ -366,14 +321,14 @@ private theorem laei_addV_cs (varVal : Nat → Int) {acc : List Int} {v : Nat} {
     linAccEvalInt varVal (acc.set v (acc.getD v 0 + d)) =
       linAccEvalInt varVal acc + d * varVal v := by
   unfold linAccEvalInt
-  rw [List.length_set, gd_ne_cs _ v 0 _ 0 (by omega)]
+  rw [List.length_set, cpc_list_getD_set_ne _ _ 0 (by omega)]
   let g : Nat → Int := fun k => acc.getD (k + 1) 0 * varVal (k + 1)
   rw [list_map_range_congr (acc.length - 1)
       (g := fun k => if k = v - 1 then g k + d * varVal v else g k)
       (fun k _ => by
         by_cases hkv : k = v - 1 <;> simp only [hkv, ↓reduceIte] <;> dsimp only [g]
-        · rw [show v - 1 + 1 = v by omega, gd_eq_cs _ v _ 0 hvLt, Int.add_mul]
-        · rw [gd_ne_cs _ v (k + 1) _ 0 (by omega)]),
+        · rw [show v - 1 + 1 = v by omega, cpc_list_getD_set_self _ _ 0 hvLt, Int.add_mul]
+        · rw [cpc_list_getD_set_ne _ _ 0 (by omega)]),
     list_sum_map_range_add_at g (acc.length - 1) (v - 1) (d * varVal v) (by omega)]
   dsimp only [g]; omega
 
@@ -682,7 +637,8 @@ private theorem cutsat_holds_of_acc_zero {d : DagView} {vmapTids : List UInt32}
     DagAtomImpliesCutsatHyp d vmapTids neg atomTid h := by
   have hzInt : ∀ i < (accF.map BitVec.toInt).length, (accF.map BitVec.toInt).getD i 0 = 0 := by
     intro i hi; simp only [List.length_map, haFL] at hi
-    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map_cs BitVec.toInt accF i 0#64,
+    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+      cpc_list_getD_map BitVec.toInt accF i 0#64,
       hzF i hi]
   refine ⟨fun p hp => by rw [hvmapLen]; exact hvars p hp, fun ival ctx hih hctxV => ?_⟩
   have hopOk : IsIntCmpOp nr.op := by
@@ -1012,13 +968,13 @@ private theorem wp_cs_sub_and_zero {Γ : Env} {Q : Post [i64]} {X : XPost}
         (OfNat.ofNat 3 : Nat)).toNat = 8 * (3 + 2 * j.toNat) := by
       have hs1 : (j <<< (1 : Nat)).toNat = 2 * j.toNat := cpc_bv64_shl1_toNat (by omega)
       have ha1 : ((3 : Val i64) + (j <<< (OfNat.ofNat 1 : Nat))).toNat = 3 + 2 * j.toNat := by
-        rw [cs_bv64_add_small (by decide) (by rw [hs1]; omega), hs1]; rfl
+        rw [cpc_bv64_add_small (by decide) (by rw [hs1]; omega), hs1]; rfl
       rw [cs_bv64_shl3_toNat (by rw [ha1]; omega), ha1]
     have hoff4 : (((4 : Val i64) + (j <<< (OfNat.ofNat 1 : Nat))) <<<
         (OfNat.ofNat 3 : Nat)).toNat = 8 * (4 + 2 * j.toNat) := by
       have hs1 : (j <<< (1 : Nat)).toNat = 2 * j.toNat := cpc_bv64_shl1_toNat (by omega)
       have ha1 : ((4 : Val i64) + (j <<< (OfNat.ofNat 1 : Nat))).toNat = 4 + 2 * j.toNat := by
-        rw [cs_bv64_add_small (by decide) (by rw [hs1]; omega), hs1]; rfl
+        rw [cpc_bv64_add_small (by decide) (by rw [hs1]; omega), hs1]; rfl
       rw [cs_bv64_shl3_toNat (by rw [ha1]; omega), ha1]
     have hmJCert : (bytes certPtr cert ⋆
         (bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆ array (t := i64) scratchPtr accJ ⋆
@@ -1045,7 +1001,7 @@ private theorem wp_cs_sub_and_zero {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [BitVec.ule, decide_eq_false_iff_not, hnVarsVal] at htvLtB
       change ¬ nVars ≤ tvBv.toNat at htvLtB; omega
     have htv1N : (tvBv + (1 : Val i64)).toNat = tvBv.toNat + 1 :=
-      cs_bv64_succ_toNat (by omega)
+      cpc_bv64_succ_toNat (by omega)
     have htcLo : -0x10000000000000 < tcBv.toInt :=
       bv64_gt_neg52 (by dsimp only [Arg.val] at htcLoB; exact htcLoB)
     have htcHi : tcBv.toInt < 0x10000000000000 :=
@@ -1070,7 +1026,7 @@ private theorem wp_cs_sub_and_zero {Γ : Env} {Q : Post [i64]} {X : XPost}
     dsimp only [Arg.val] at hmJ1
     c0_hfast_nogrp_nobound
     have hj1 : (j + (1 : Val i64)).toNat = j.toNat + 1 :=
-      cs_bv64_succ_toNat (by omega)
+      cpc_bv64_succ_toNat (by omega)
     have htermJ : h.terms[j.toNat]'hjLt = (tvBv.toNat, tcBv.toInt) := by
       have hjLt' : j.toNat < (hypWs.getD 0 0#64).toNat / 256 := by rwa [← htermsLen]
       have hget := parseTermsW_getElem hypWs 3 ((hypWs.getD 0 0#64).toNat / 256) j.toNat hjLt'
@@ -1084,14 +1040,14 @@ private theorem wp_cs_sub_and_zero {Γ : Env} {Q : Post [i64]} {X : XPost}
       ⟨by rw [hj1]; omega, accJ.set (tvBv.toNat + 1) nvVal, by simp [haJL],
        cs_mem_focus_arr.mpr hmJ1, fun i hi => ?_, fun ival ctx hih hctxV => ?_⟩
     · by_cases hie : i = tvBv.toNat + 1
-      · subst hie; rw [gd_eq_cs _ _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
-      · rw [gd_ne_cs _ _ _ _ _ (Ne.symm hie)]; exact haccJB i hi
+      · subst hie; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
+      · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hie)]; exact haccJB i hi
     · rw [hj1, List.take_succ_eq_append_getElem hjLt, htermJ, evalTermsList_append_single]
       have hmapJ : (accJ.set (tvBv.toNat + 1) nvVal).map BitVec.toInt =
           (accJ.map BitVec.toInt).set (tvBv.toNat + 1)
             ((accJ.map BitVec.toInt).getD (tvBv.toNat + 1) 0 + (-tcBv.toInt)) := by
-        rw [map_set_cs, hnvSub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
-          gd_map_cs BitVec.toInt accJ (tvBv.toNat + 1) 0#64]; rfl
+        rw [cpc_list_map_set, hnvSub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+          cpc_list_getD_map BitVec.toInt accJ (tvBv.toNat + 1) 0#64]; rfl
       rw [hmapJ, laei_addV_cs _ (by omega) (by simp [haJL]; omega)]
       rw [show tvBv.toNat + 1 - 1 = tvBv.toNat by omega,
         ← hctxV tvBv.toNat (by rw [hvmapLen]; exact htvLt)]
@@ -1130,7 +1086,7 @@ private theorem wp_cs_sub_and_zero {Γ : Env} {Q : Post [i64]} {X : XPost}
         bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hv0B; exact hv0B)
       c0_hfast_nogrp_nobound
       have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 :=
-        cs_bv64_succ_toNat (by omega)
+        cpc_bv64_succ_toNat (by omega)
       refine ihV (v + (1 : Val i64), ()) mlJ (by dsimp only; rw [hv1]; omega)
         ⟨rfl, by rw [hv1]; omega, fun i hi => ?_⟩
       rw [hv1] at hi
@@ -1235,15 +1191,15 @@ local macro "step_cs_justify_hyps" pwords:ident "," nVarsBv:ident "," nHypsBv:id
           (((($pwords)[posW.toNat]'hposLt) >>> (OfNat.ofNat 8 : Nat)) <<<
             (OfNat.ofNat 1 : Nat))).toNat = posW.toNat + 3 + 2 * nt := by
         have ha3 : (posW + (3 : Val i64)).toNat = posW.toNat + 3 :=
-          cs_bv64_add_small (by omega) (by decide)
+          cpc_bv64_add_small (by omega) (by decide)
         have hs1 : (((($pwords)[posW.toNat]'hposLt) >>> (OfNat.ofNat 8 : Nat)) <<<
             (OfNat.ofNat 1 : Nat)).toNat = 2 * nt := by
           rw [BitVec.toNat_shiftLeft, show (OfNat.ofNat 1 : Nat) = 1 from rfl,
             Nat.shiftLeft_eq, Nat.pow_one, hntEq, Nat.mul_comm nt 2,
             Nat.mod_eq_of_lt (by omega)]
-        rw [cs_bv64_add_small (by rw [ha3]; omega) (by rw [hs1]; omega), ha3, hs1]
+        rw [cpc_bv64_add_small (by rw [ha3]; omega) (by rw [hs1]; omega), ha3, hs1]
       have hhi1 : (hi + (1 : Val i64)).toNat = hi.toNat + 1 :=
-        cs_bv64_succ_toNat (by omega)
+        cpc_bv64_succ_toNat (by omega)
       have hhiLtH : hi.toNat < ($hyps).length := by rw [($hhypsLen)]; exact hhiLt
       have hcurEq : ($hyps)[hi.toNat]'hhiLtH = hCur := by
         have hd := List.drop_eq_getElem_cons hhiLtH
@@ -1573,14 +1529,14 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     dsimp only [Arg.val] at hm1
     change (array (t := i64) scratchPtr (accZ.set v.toNat 0#64) ⋆ _) m1 at hm1
     c0_hfast_nogrp_nobound
-    have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cs_bv64_succ_toNat (by omega)
+    have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
     refine ihZ (v + (1 : Val i64), ()) m1 (by dsimp only; rw [hv1]; omega)
       ⟨by rw [hv1]; omega, accZ.set v.toNat 0#64, by simp [haZL],
        cs_mem_focus_arr.mpr hm1, fun i hi => ?_⟩
     rw [hv1] at hi
     by_cases hie : i = v.toNat
-    · subst hie; exact gd_eq_cs _ _ _ _ (by omega)
-    · rw [gd_ne_cs _ _ _ _ _ (Ne.symm hie)]; exact hzZ i (by omega)
+    · subst hie; exact cpc_list_getD_set_self _ _ _ (by omega)
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hie)]; exact hzZ i (by omega)
   · have hvEq : v.toNat = nv1 := by
       dsimp only [Arg.val] at hvGeB; rw [BitVec.ult, decide_eq_false_iff_not, hnv1Bv] at hvGeB
       omega
@@ -1595,8 +1551,8 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
       rw [hget]; dsimp only [acc1]
       split
       · by_cases hi0 : i = 0
-        · subst hi0; rw [gd_eq_cs _ 0 _ _ (by omega)]; decide
-        · rw [gd_ne_cs _ 0 i _ _ (Ne.symm hi0), hzZ i hiN]; decide
+        · subst hi0; rw [cpc_list_getD_set_self _ _ _ (by omega)]; decide
+        · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hi0), hzZ i hiN]; decide
       · rw [hzZ i hiN]; decide
     have hacc1Ev : ∀ ival : Nat → Int,
         linAccEvalInt (fun v => ival (vmapTids.getD (v - 1) 0).toNat) (acc1.map BitVec.toInt) =
@@ -1604,7 +1560,8 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
       intro ival
       have hzInt : ∀ i < (accZ.map BitVec.toInt).length, (accZ.map BitVec.toInt).getD i 0 = 0 := by
         intro i hi; simp only [List.length_map, haZL] at hi
-        rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map_cs BitVec.toInt accZ i 0#64,
+        rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+          cpc_list_getD_map BitVec.toInt accZ i 0#64,
           hzZ i hi]
       rcases ht01 with ht0 | ht1
       · dsimp only [acc1]; simp only [ht0, show (0#32 = 1#32) ↔ False by decide,
@@ -1613,7 +1570,7 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
       · dsimp only [acc1]; simp only [ht1, show (1#32 : BitVec 32).toNat = 1 from rfl, ↓reduceIte]
         have hmap1 : (accZ.set 0 1#64).map BitVec.toInt =
             (accZ.map BitVec.toInt).set 0 ((accZ.map BitVec.toInt).getD 0 0 + 1) := by
-          rw [map_set_cs, hzInt 0 (by simp [haZL]; omega)]; rfl
+          rw [cpc_list_map_set, hzInt 0 (by simp [haZL]; omega)]; rfl
         rw [hmap1, laei_add0_cs _ (by simp [haZL]; omega),
           laei_zero_cs _ (by simp [haZL]; omega) hzInt, Int.zero_add]
     refine wp_join0
@@ -1736,8 +1693,8 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
         (acc4.getD i 0#64).toInt < 0x10000000000000 := by
       intro i hi; dsimp only [acc4]
       by_cases hi0 : i = 0
-      · subst hi0; rw [gd_eq_cs _ 0 _ _ (by omega)]; exact ⟨hcdLo, hcdHi⟩
-      · rw [gd_ne_cs _ 0 i _ _ (Ne.symm hi0)]; exact hacc3B_idx i hi
+      · subst hi0; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact ⟨hcdLo, hcdHi⟩
+      · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hi0)]; exact hacc3B_idx i hi
     have hsum0 : ∀ (ival : Nat → Int) (ctx : Int.Internal.Linear.Context),
         IsIntHom d ival →
         (∀ v < vmapTids.length, ctx.get v = ival (vmapTids.getD v 0).toNat) →
@@ -1749,8 +1706,8 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
       have hmap4 : acc4.map BitVec.toInt =
           (acc3.map BitVec.toInt).set 0 ((acc3.map BitVec.toInt).getD 0 0 + (-h.const)) := by
         dsimp only [acc4]
-        rw [map_set_cs, hcdSub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
-          gd_map_cs BitVec.toInt acc3 0 0#64]; rfl
+        rw [cpc_list_map_set, hcdSub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+          cpc_list_getD_map BitVec.toInt acc3 0 0#64]; rfl
       dsimp only [vmapTids]
       rw [List.take_zero, Cutsat.evalTermsList, hmap4,
         laei_add0_cs _ (by simp [ha3L]; dsimp [nv1]; omega),
@@ -1917,9 +1874,9 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     ⟨hlpOLe, hlpLLe, hlcOLe, hlcLLe, hlpL8, _hlcL8, hlpGe16, _hlcGe24, hlpPtrEq, hlcPtrEq⟩
   rw [hauxEq] at hlpOLe hlpLLe hlcOLe hlcLLe
   have hlpAddN : (lpOffBv + lpLenBv).toNat = lpOffBv.toNat + lpLenBv.toNat :=
-    cs_bv64_add_small (by omega) (by omega)
+    cpc_bv64_add_small (by omega) (by omega)
   have hlcAddN : (lcOffBv + lcLenBv).toNat = lcOffBv.toNat + lcLenBv.toNat :=
-    cs_bv64_add_small (by omega) (by omega)
+    cpc_bv64_add_small (by omega) (by omega)
   refine wp_join_grp_mem
     (fun _ => lpOffBv.toNat + lpLenBv.toNat ≤ lcOffBv.toNat ∨
       lcOffBv.toNat + lcLenBv.toNat ≤ lpOffBv.toNat)
@@ -2004,7 +1961,7 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     have hsh : (((2 : Val i64) + nVarsBv) <<< (OfNat.ofNat 2 : Nat)).toNat =
         4 * (2 + nVarsBv.toNat) := by
       have ha : ((2 : Val i64) + nVarsBv).toNat = 2 + nVarsBv.toNat := by
-        rw [cs_bv64_add_small (by decide) (by omega)]; rfl
+        rw [cpc_bv64_add_small (by decide) (by omega)]; rfl
       change (((2 : Val i64) + nVarsBv) <<< (2 : Nat)).toNat = _
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, ha, Nat.mod_eq_of_lt (by omega)]; omega
     have : ¬ (BitVec.setWidth 64 ch.aux_bytes - vmapOffBv).toNat <
@@ -2019,7 +1976,7 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     by change _ + 0 + 4 ≤ _; omega, hmCert0, ?_⟩
   guard_cs0 herr0M, _hvm0B
   have hnv1N : (nVarsBv + (1 : Val i64)).toNat = nVarsBv.toNat + 1 :=
-    cs_bv64_succ_toNat (by omega)
+    cpc_bv64_succ_toNat (by omega)
   have hmValVm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
@@ -2087,7 +2044,7 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
       have hs3 : ((nVarsBv + (1 : Val i64)) <<< (OfNat.ofNat 3 : Nat)).toNat =
           8 * (nVarsBv.toNat + 1) := by
         rw [cs_bv64_shl3_toNat (by rw [hnv1N]; omega), hnv1N]
-      rw [cs_bv64_add_small (by rw [hs3]; omega) (by decide), hs3]; rfl
+      rw [cpc_bv64_add_small (by rw [hs3]; omega) (by decide), hs3]; rfl
     have : ¬ swBv.toNat < 8 * (nVarsBv.toNat + 1) + 64 := by
       rw [← hneed]; simpa [BitVec.ult] using hswMinB
     omega

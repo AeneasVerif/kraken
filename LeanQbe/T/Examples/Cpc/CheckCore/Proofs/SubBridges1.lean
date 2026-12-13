@@ -423,7 +423,8 @@ public theorem subEvalBundle_qfBasic {p : Prob} {c : Cert}
       have hpure : ∀ dv0 dv1 : DynVal M.R M.U M.D, dv1 = ⟨.int, iv1⟩ →
           (evalDagPureOp? d M .intToBv (d.nodeSort i) [nr.a0.toNat, nr.a1.toNat] [dv0, dv1]).getD
             ⟨d.nodeSort i, M.defaultVal (d.nodeSort i)⟩ = ⟨.bv k, BitVec.ofInt k iv1⟩ := by
-        rintro dv0 _ rfl; unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl
+        rintro dv0 _ rfl
+        dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl
       have hcv := congrArg (fun dv => (castDynVal? (.bv k) dv).getD 0#k) (h0.trans (hpure _ _ hev1))
       dsimp only at hcv ⊢; rw [castDynVal?_self] at hcv; exact hcv
     · intro xw k hc0 hc1 hs1 hk
@@ -444,12 +445,16 @@ public theorem subEvalBundle_qfBasic {p : Prob} {c : Cert}
         have hcv := congrArg (fun dv => (castDynVal? (.bv wOut) dv).getD 0#wOut)
           (h0.trans (hp _ _ hev1))
         rw [castDynVal?_self] at hcv; exact hcv
-      exact ⟨fun hop _ =>
-          finish hop fun _ => by unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl,
-        fun hop _ => finish hop fun _ => by unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl,
-        fun hop _ => finish hop fun _ => by unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl,
-        fun hop _ => finish hop fun _ => by unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl,
-        fun hop _ => finish hop fun _ => by unfold evalDagPureOp?; dsimp only [d]; rw [hk]; rfl⟩
+      exact ⟨fun hop _ => finish hop fun _ =>
+          by dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop fun _ =>
+          by dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop fun _ =>
+          by dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop fun _ =>
+          by dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop fun _ =>
+          by dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl⟩
   · have hctx0 := pureDagEvalCtx_qfBasic hdag M VarEnv.empty
     let bvX := (castDynVal? (.bv xw) (d.evalDagNode M cX.toNat VarEnv.empty)).getD 0#xw
     have hevX : d.evalDagNode M cX.toNat VarEnv.empty = ⟨.bv xw, bvX⟩ :=
@@ -474,7 +479,8 @@ public theorem subEvalBundle_qfBasic {p : Prob} {c : Cert}
         (evalDagPureOp? d M .bvextract (d.nodeSort i) [cHi.toNat, cLo.toNat, cX.toNat]
           [dv0, dv1, dv2]).getD ⟨d.nodeSort i, M.defaultVal (d.nodeSort i)⟩ =
           ⟨.bv (hiN - loN + 1), BitVec.extractLsb' loN (hiN - loN + 1) bvX⟩ := by
-      rintro dv0 dv1 _ rfl; unfold evalDagPureOp?; dsimp only [d]; rw [hhi, hlo]; rfl
+      rintro dv0 dv1 _ rfl
+      dsimp only [d, evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hhi, hlo]; rfl
     have hcv := congrArg (fun dv => (castDynVal? (.bv (hiN - loN + 1)) dv).getD 0#(hiN - loN + 1))
       (h0.trans (hp _ _ _ hevX))
     dsimp only at hcv ⊢; rw [castDynVal?_self] at hcv; exact hcv
@@ -631,7 +637,8 @@ public theorem subEvalBundle_fullDtQuant {d : DagView}
       have hpure : ∀ dv0 dv1 : DynVal M.R M.U M.D, dv1 = ⟨.int, iv1⟩ →
           evalDagPureOp? d M .intToBv (d.nodeSortExt i) [nr.a0.toNat, nr.a1.toNat] [dv0, dv1] =
             some ⟨.bv k, BitVec.ofInt k iv1⟩ := by
-        rintro dv0 _ rfl; unfold evalDagPureOp?; dsimp only; rw [hk]; rfl
+        rintro dv0 _ rfl
+        dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl
       have hcv := congrArg (fun dv => (castDynVal? (.bv k) dv).getD 0#k)
         (Option.some.inj (h0.trans (hpure _ _ hev1)))
       dsimp only at hcv ⊢; rw [castDynVal?_self] at hcv; exact hcv
@@ -659,11 +666,15 @@ public theorem subEvalBundle_fullDtQuant {d : DagView}
           (Option.some.inj (h0.trans (hp _ _ hev1)))
         rw [castDynVal?_self] at hcv; exact hcv
       exact ⟨fun hop _ => finish hop rfl fun _ =>
-          by unfold evalDagPureOp?; dsimp only; rw [hk]; rfl,
-        fun hop _ => finish hop rfl fun _ => by unfold evalDagPureOp?; dsimp only; rw [hk]; rfl,
-        fun hop _ => finish hop rfl fun _ => by unfold evalDagPureOp?; dsimp only; rw [hk]; rfl,
-        fun hop _ => finish hop rfl fun _ => by unfold evalDagPureOp?; dsimp only; rw [hk]; rfl,
-        fun hop _ => finish hop rfl fun _ => by unfold evalDagPureOp?; dsimp only; rw [hk]; rfl⟩
+          by dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop rfl fun _ =>
+          by dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop rfl fun _ =>
+          by dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop rfl fun _ =>
+          by dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl,
+        fun hop _ => finish hop rfl fun _ =>
+          by dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hk]; rfl⟩
   · have hctx0 := pureDagEvalCtx_fullDtQuant hvt hsb M VarEnv.empty
     let bvX := (castDynVal? (.bv xw)
       (⟨d.nodeSortExt cX.toNat, d.evalValExt M cX.toNat VarEnv.empty⟩ :
@@ -694,7 +705,8 @@ public theorem subEvalBundle_fullDtQuant {d : DagView}
         evalDagPureOp? d M .bvextract (d.nodeSortExt i) [cHi.toNat, cLo.toNat, cX.toNat]
           [dv0, dv1, dv2] =
           some ⟨.bv (hiN - loN + 1), BitVec.extractLsb' loN (hiN - loN + 1) bvX⟩ := by
-      rintro dv0 dv1 _ rfl; unfold evalDagPureOp?; dsimp only; rw [hhi, hlo]; rfl
+      rintro dv0 dv1 _ rfl
+      dsimp only [evalDagPureOp?, evalPureOpWith?, Bind.bind, Option.bind]; rw [hhi, hlo]; rfl
     have hcv := congrArg (fun dv => (castDynVal? (.bv (hiN - loN + 1)) dv).getD 0#(hiN - loN + 1))
       (Option.some.inj (h0.trans (hp _ _ _ hevX)))
     dsimp only at hcv ⊢; rw [castDynVal?_self] at hcv; exact hcv

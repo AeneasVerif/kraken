@@ -816,8 +816,8 @@ theorem sg_gInt {tm : TheoryModel} {si : SemInst tm} {r : Nat} :
 theorem sg_gLitPos_int {tm : TheoryModel} {si : SemInst tm} {r : Nat} {c : Int}
     (hr : si.terms r = some ⟨.int, c⟩) :
     SemGuardHolds tm si (gLitPos r) → 0 < c := by
-  simp only [gLitPos, semGuardHolds_glit_iff, hr, Option.some.injEq,
-    SemLitVal, evalLitPred, decide_eq_true_eq]
+  dsimp only [gLitPos]; rw [semGuardHolds_glit_iff]; dsimp only [evalLitPred]
+  simp only [hr, Option.some.injEq, SemLitVal, decide_eq_true_eq]
   rintro ⟨dv, w, z, rfl, (⟨_, h⟩ | ⟨_, _, _, h⟩), hz⟩
   · cases eq_of_heq (Sigma.mk.inj h).2; exact hz
   · cases (Sigma.mk.inj h).1
@@ -825,8 +825,8 @@ theorem sg_gLitPos_int {tm : TheoryModel} {si : SemInst tm} {r : Nat} {c : Int}
 theorem sg_gLitNeg_int {tm : TheoryModel} {si : SemInst tm} {r : Nat} {c : Int}
     (hr : si.terms r = some ⟨.int, c⟩) :
     SemGuardHolds tm si (gLitNeg r) → c < 0 := by
-  simp only [gLitNeg, semGuardHolds_glit_iff, hr, Option.some.injEq,
-    SemLitVal, evalLitPred, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  dsimp only [gLitNeg]; rw [semGuardHolds_glit_iff]; dsimp only [evalLitPred]
+  simp only [hr, Option.some.injEq, SemLitVal, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
   rintro ⟨dv, w, z, rfl, (⟨_, h⟩ | ⟨_, _, _, h⟩), _, hz⟩
   · cases eq_of_heq (Sigma.mk.inj h).2; exact hz
   · cases (Sigma.mk.inj h).1

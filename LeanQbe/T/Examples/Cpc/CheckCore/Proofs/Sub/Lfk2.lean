@@ -272,16 +272,6 @@ public theorem gd_ne_m2 {α : Type} (l : List α) (i j : Nat) (x d : α) (hne : 
     (l.set i x).getD j d = l.getD j d := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
 
-private theorem map_set {α β : Type} (f : α → β) (l : List α) (i : Nat) (x : α) :
-    (l.set i x).map f = (l.map f).set i (f x) := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons _ _ ih => cases i with | zero => rfl | succ _ => simp [ih]
-
-private theorem gd_map {α β : Type} (f : α → β) (l : List α) (i : Nat) (d : α) :
-    (l.map f).getD i (f d) = f (l.getD i d) := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map]; cases l[i]? <;> rfl
-
 private theorem foldl_add_init {R α : Type} [RealField R] (f : α → R) :
     ∀ (xs : List α) (init d : R),
       xs.foldl (fun s x => s + f x) (init + d) = xs.foldl (fun s x => s + f x) init + d
@@ -414,8 +404,8 @@ private theorem laer_sub_term {R : Type} [RealField R]
       linAccEvalReal varVal (accWs.map BitVec.toInt) := by
   have hmap : (accWs.set tv (accWs.getD tv 0#64 - tc)).map BitVec.toInt =
       (accWs.map BitVec.toInt).set tv ((accWs.map BitVec.toInt).getD tv 0 + (-tc.toInt)) := by
-    rw [map_set, hsub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
-      gd_map BitVec.toInt accWs tv 0#64]; rfl
+    rw [cpc_list_map_set, hsub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+      cpc_list_getD_map BitVec.toInt accWs tv 0#64]; rfl
   rw [hmap]
   by_cases htv0 : tv = 0
   · subst htv0
@@ -444,8 +434,8 @@ private theorem laei_sub_term
       linAccEvalInt varVal (accWs.map BitVec.toInt) := by
   have hmap : (accWs.set tv (accWs.getD tv 0#64 - tc)).map BitVec.toInt =
       (accWs.map BitVec.toInt).set tv ((accWs.map BitVec.toInt).getD tv 0 + (-tc.toInt)) := by
-    rw [map_set, hsub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
-      gd_map BitVec.toInt accWs tv 0#64]; rfl
+    rw [cpc_list_map_set, hsub, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+      cpc_list_getD_map BitVec.toInt accWs tv 0#64]; rfl
   rw [hmap]
   by_cases htv0 : tv = 0
   · subst htv0
@@ -1027,7 +1017,8 @@ public theorem match_init_tight_eval {d : DagView} {vmapTids : List UInt32}
   dsimp only
   have hzInt : ∀ i < (accZ.map BitVec.toInt).length, (accZ.map BitVec.toInt).getD i 0 = 0 := by
     intro i hi; simp only [List.length_map, haL] at hi
-    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map BitVec.toInt accZ i 0#64,
+    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+      cpc_list_getD_map BitVec.toInt accZ i 0#64,
       hz i hi]
   rcases ht01 with rfl | rfl
   · simp only [show (0#32 = 1#32) ↔ False by decide, ↓reduceIte,
@@ -1040,7 +1031,7 @@ public theorem match_init_tight_eval {d : DagView} {vmapTids : List UInt32}
   · simp only [↓reduceIte, show (1#32 : BitVec 32).toNat = 1 from rfl]
     have hmap1 : (accZ.set 0 1#64).map BitVec.toInt =
         (accZ.map BitVec.toInt).set 0 ((accZ.map BitVec.toInt).getD 0 0 + 1) := by
-      rw [map_set, hzInt 0 (by simp [haL]; exact hnvPos)]; rfl
+      rw [cpc_list_map_set, hzInt 0 (by simp [haL]; exact hnvPos)]; rfl
     refine ⟨by simp [haL], fun i hi => ?_, ?_⟩
     · by_cases hi0 : i = 0
       · subst hi0; rw [gd_eq_m2 _ 0 _ _ (by omega)]; decide
@@ -1142,7 +1133,7 @@ public theorem match_div_eval {d : DagView} {vmapTids : List UInt32}
     refine linAccEvalReal_scale_of_mul _ (gBv.toNat : Int) (by simp [ha3L, ha3'L])
       (by simp [ha3L]; exact hnvPos) fun i hi => ?_
     simp only [List.length_map, ha3L] at hi
-    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map, gd_map]
+    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, cpc_list_getD_map, cpc_list_getD_map]
     exact hmul i hi
 
 public theorem match_atom_finish_holds {d : DagView} {vmapTids : List UInt32}
@@ -1184,7 +1175,8 @@ public theorem match_atom_finish_holds {d : DagView} {vmapTids : List UInt32}
     DagAtomImpliesLinHyp d arithSort vmapTids neg atomTid.toNat h := by
   have hzInt : ∀ i < (acc4.map BitVec.toInt).length, (acc4.map BitVec.toInt).getD i 0 = 0 := by
     intro i hi; simp only [List.length_map, ha4L] at hi
-    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map BitVec.toInt acc4 i 0#64,
+    rw [show (0 : Int) = (0#64 : BitVec 64).toInt from rfl,
+      cpc_list_getD_map BitVec.toInt acc4 i 0#64,
       hz4 i hi]
   have hη : (⟨h.kind, h.terms⟩ : Linarith.LinHyp) = h := by cases h; rfl
   refine ⟨fun t ht => ?_, ?_⟩

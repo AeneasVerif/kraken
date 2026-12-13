@@ -70,23 +70,6 @@ private theorem int_mul_bound_2_28 {a b : Int}
     rw [Int.natAbs_mul]; exact Nat.mul_lt_mul_of_lt_of_lt ha hb
   omega
 
-private theorem lin_const_unpack {x : BitVec 64} (hx : x.toNat < 0x20000000000000) :
-    ((1#64 ||| (x <<< 1#64)) >>> 1#64).toNat = x.toNat := by
-  change ((1#64 ||| (x <<< (1 : Nat))) >>> (1 : Nat)).toNat = x.toNat
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_shiftLeft,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (by omega)]
-  have hor : 1 ||| x.toNat * 2 = x.toNat * 2 + 1 := by
-    apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ j =>
-      have h1 : (1 : Nat).testBit (j + 1) = false := by
-        rw [Nat.testBit_lt_two_pow]; exact Nat.one_lt_two_pow (by omega)
-      rw [h1, Bool.false_or, show x.toNat * 2 + 1 = 2 * x.toNat + 1 by omega,
-        show x.toNat * 2 = 2 * x.toNat by omega]
-      simp [Nat.testBit_succ, show (2 * x.toNat + 1) / 2 = x.toNat by omega]
-  change (1 ||| x.toNat * 2) / 2 = x.toNat; rw [hor]; omega
-
 private theorem bv64_signed_shift_off {num : BitVec 64}
     (hlo : -0x10000000000000 < num.toInt) (hhi : num.toInt < 0x10000000000000) :
     (num + 0x10000000000000#64).toNat < 0x20000000000000 ∧
@@ -151,7 +134,7 @@ public theorem cpc_lin_mul_i64_wp (Γ : Env) :
         obtain ⟨hshLt, hshEq⟩ := bv64_signed_shift_off hpLo hpHi
         have hu : ((1#64 ||| ((prod + 0x10000000000000#64) <<< 1#64)) >>> 1#64).toNat =
             (prod + 0x10000000000000#64).toNat :=
-          lin_const_unpack hshLt
+          cpc_lin_const_unpack hshLt
         change -0x10000000000000 <
             (((1#64 ||| ((prod + 0x10000000000000#64) <<< 1#64)) >>> 1#64).toNat : Int) -
               0x10000000000000 ∧
@@ -1731,21 +1714,6 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
 
 /-! ## 6. `cpc_check_ord_edges_fixed_wp` -/
 
-private theorem bv64_or_shl32_toNat {a b : BitVec 64}
-    (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
-    (a ||| (b <<< 32)).toNat = a.toNat + 2 ^ 32 * b.toNat := by
-  have hand : (a &&& (b <<< 32)) = 0#64 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i _
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]; by_cases h32 : i < 32
-    · rw [BitVec.getLsbD_shiftLeft]; simp [h32]
-    · have hb0 : a.getLsbD i = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.le_of_not_lt h32)))
-      rw [hb0, Bool.false_and]
-  rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand, BitVec.toNat_add, BitVec.toNat_shiftLeft,
-    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
-
 private theorem auxRd64_len8_eq_littleEndian (bs : List UInt8) (h8 : bs.length = 8) :
     (auxRd64 bs 0).toNat = littleEndian bs := by
   rcases bs with
@@ -1755,7 +1723,7 @@ private theorem auxRd64_len8_eq_littleEndian (bs : List UInt8) (h8 : bs.length =
   have := b0.toNat_lt; have := b1.toNat_lt; have := b2.toNat_lt; have := b3.toNat_lt
   have := b4.toNat_lt; have := b5.toNat_lt; have := b6.toNat_lt; have := b7.toNat_lt
   simp only [littleEndian, List.getD_cons_zero, List.getD_cons_succ, Nat.zero_add]
-  rw [bv64_or_shl32_toNat
+  rw [cpc_bv64_or_shl32_toNat
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)]
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),

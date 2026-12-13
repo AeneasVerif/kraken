@@ -657,11 +657,6 @@ private theorem bv32_ofNat_u32_toNat' (bs : List UInt8) (w : Nat) :
     (BitVec.ofNat 32 (u32AtBytes bs w)).toNat = u32AtBytes bs w := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt bs w)]
 
-private theorem bv64_sw32_add_c_toNat' (a : BitVec 32) {c : Nat} (hc : c < 2 ^ 32) :
-    (BitVec.setWidth 64 a + BitVec.ofNat 64 c).toNat = a.toNat + c := by
-  have ha := a.isLt
-  rw [bv64_add_const_toNat (by rw [bv32_setWidth64_toNat]; omega), bv32_setWidth64_toNat]
-
 private theorem r01_eq1_of_nz' {r : BitVec 64} (hr01 : r = 0#64 ∨ r = 1#64)
     (hB : (Arg.var (t := .bool) ((r == 0#64), ()).fst).val = false) : r = 1#64 := by
   rcases hr01 with rfl | rfl
@@ -679,23 +674,14 @@ private theorem wp_jnz_ok {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m
     (herr : wp Γ Q X bT m) (hok : c.val = false → wp Γ Q X bF m) :
     wp Γ Q X (.jnz c bT bF) m := wp_jnz_split' (fun _ => herr) hok
 
-private theorem bv64_sw32_add_toNat' (a b : BitVec 32) :
-    (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega),
-    bv32_setWidth64_toNat, bv32_setWidth64_toNat]
-
 private theorem ptr_sub_add_cancel (base : BitVec 64) (off : Nat) :
     base + BitVec.ofNat 64 off - base = BitVec.ofNat 64 off := by
   rw [BitVec.add_comm, BitVec.add_sub_cancel]
 
-private theorem bv32_ule_true {a b : BitVec 32} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
-  simpa [BitVec.ule] using h
-
 private theorem op16_le_of_ule {x : BitVec 32} {c : Nat} (hc : c < 65536)
     (h : (x &&& (65535 : Val i32)).ule (OfNat.ofNat c) = true) :
     (x &&& 0xFFFF#32).toNat ≤ c := by
-  have h1 : (x &&& 0xFFFF#32).toNat ≤ (BitVec.ofNat 32 c).toNat := bv32_ule_true h
+  have h1 : (x &&& 0xFFFF#32).toNat ≤ (BitVec.ofNat 32 c).toNat := cpc_bv_ule_true h
   rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
 
 private theorem op16_lt_of_uge_false {x : BitVec 32} {c : Nat} (hc : c < 65536)
@@ -1183,7 +1169,7 @@ private theorem cpc_check_one_node_mode_wp_core_pur_ite (Γ : Env)
           refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
           have ha01Le : nrF.a0.toNat + nrF.a1.toNat ≤
               (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
-            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [bv64_sw32_add_toNat', hlocNP] at h1
+            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [cpc_bv64_sw_add_toNat, hlocNP] at h1
           obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
           (try c0_hstraight); refine ld_a0 nrF hmNF (ld_a1 nrF hmNF ?_)
           (try c0_hstraight);
@@ -1281,8 +1267,8 @@ private theorem cpc_check_one_node_mode_wp_core_pur_ite (Γ : Env)
         c0_hfast_nogrp_nobound; exact hJI (fun h4 => absurd h4 hn4))
       obtain ⟨RnS, hmNS⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
       obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
-      have ha0p1 := bv64_sw32_add_c_toNat' nr.a0 (c := 1) (by decide)
-      have ha0p2 := bv64_sw32_add_c_toNat' nr.a0 (c := 2) (by decide)
+      have ha0p1 := cpc_bv64_sw_add_c_toNat nr.a0 (c := 1) (by decide)
+      have ha0p2 := cpc_bv64_sw_add_c_toNat nr.a0 (c := 2) (by decide)
       (try c0_hstraight); refine ld_a0 nr hmNS ?_; (try c0_hstraight);
         refine call_rd32 hRd32 hlpB.2.2.1 hlpB.1
         (by rw [ha0p1]; exact pool3_rd_bound (by decide) ha03Le hlpB.2.2.2.1) hmBuf ?_
@@ -1447,7 +1433,7 @@ private theorem cpc_check_one_node_mode_wp_core_le0e (Γ : Env)
           refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
           have ha01Le : nrF.a0.toNat + nrF.a1.toNat ≤
               (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
-            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [bv64_sw32_add_toNat', hlocNP] at h1
+            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [cpc_bv64_sw_add_toNat, hlocNP] at h1
           obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
           (try c0_hstraight); refine ld_a0 nrF hmNF (ld_a1 nrF hmNF ?_)
           (try c0_hstraight);
@@ -1743,7 +1729,7 @@ private theorem cpc_check_one_node_mode_wp_array (Γ : Env)
           refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
           have ha01Le : nrF.a0.toNat + nrF.a1.toNat ≤
               (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
-            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [bv64_sw32_add_toNat', hlocNP] at h1
+            have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [cpc_bv64_sw_add_toNat, hlocNP] at h1
           obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
           (try c0_hstraight); refine ld_a0 nrF hmNF (ld_a1 nrF hmNF ?_)
           (try c0_hstraight);
@@ -1870,8 +1856,8 @@ private theorem cpc_check_one_node_mode_wp_array (Γ : Env)
         rcases rawOpFramedAt_ar3_cnt3_children hopCtx hfr (bne_eq_false_iff_eq.mp har3B)
           (bne_eq_false_iff_eq.mp ha13B) with ⟨ha03Le, hch3, hc0B, hc0S, hc1B, hc1S, hc2B, hc2S⟩
         obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
-        have ha0p1 := bv64_sw32_add_c_toNat' nr.a0 (c := 1) (by decide)
-        have ha0p2 := bv64_sw32_add_c_toNat' nr.a0 (c := 2) (by decide)
+        have ha0p1 := cpc_bv64_sw_add_c_toNat nr.a0 (c := 1) (by decide)
+        have ha0p2 := cpc_bv64_sw_add_c_toNat nr.a0 (c := 2) (by decide)
         (try c0_hstraight); refine ld_a0 nr hmNSA ?_
         (try c0_hstraight); refine call_rd32 hRd32 hlpB.2.2.1 hlpB.1
           (by rw [bv32_setWidth64_toNat]; exact pool3_rd_bound (k := 0) (by
@@ -2269,7 +2255,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
               (nr.op_ar &&& 0xFFFF#32) = 0x0090#32)
             (fun _ () hg => False.elim (hCoreCase ⟨hmodeNe0, harLe3, hg⟩)) (fun _ hJC1 => ?_)
           c0_hstraight; refine wp_jnz_split' (fun hB => by
-            c0_hfast_nogrp_nobound; exact hJC1 () (Or.inl (bv32_ule_true hB))) (fun _ => ?_)
+            c0_hfast_nogrp_nobound; exact hJC1 () (Or.inl (cpc_bv_ule_true hB))) (fun _ => ?_)
           c0_hstraight; refine wp_jnz_split' (fun hB => by
             c0_hfast_nogrp_nobound; exact hJC1 () (Or.inr (beq_iff_eq.mp hB))) (fun _ => ?_)
           refine wp_join_same (ts := [])
@@ -2283,7 +2269,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
               c0_hfast_nogrp_nobound; exact hJC2a () trivial)
             c0_hstraight; refine wp_jnz_split' (fun hhiB => by
               c0_hfast_nogrp_nobound;
-                exact hJC2 () (Or.inl ⟨bv32_ule_true hloB, bv32_ule_true hhiB⟩))
+                exact hJC2 () (Or.inl ⟨cpc_bv_ule_true hloB, cpc_bv_ule_true hhiB⟩))
               (fun _ => by c0_hfast_nogrp_nobound; exact hJC2a () trivial) }
           c0_hstraight; refine wp_jnz_split' (fun hB => by
             c0_hfast_nogrp_nobound;
@@ -2304,7 +2290,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
                 c0_hfast_nogrp_nobound; exact hJC2ra () trivial)
               c0_hstraight; refine wp_jnz_split' (fun hhiB => by
                 c0_hfast_nogrp_nobound;
-                  exact hJC2r () (Or.inl ⟨bv32_ule_true hloB, bv32_ule_true hhiB⟩))
+                  exact hJC2r () (Or.inl ⟨cpc_bv_ule_true hloB, cpc_bv_ule_true hhiB⟩))
                 (fun _ => by c0_hfast_nogrp_nobound; exact hJC2ra () trivial) }
             c0_hstraight; refine wp_jnz_split' (fun hB => by
               c0_hfast_nogrp_nobound; exact hJC2r () (Or.inr (beq_iff_eq.mp hB))) (fun _ => ?_)
@@ -2324,7 +2310,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
                     dsimp only [nr] at h hn; have := h.1; omega))
               c0_hstraight; refine wp_jnz_split' (fun hhiB => by
                 c0_hfast_nogrp_nobound;
-                  exact hJC3 () (Or.inl ⟨bv32_ule_true hloB, bv32_ule_true hhiB⟩))
+                  exact hJC3 () (Or.inl ⟨cpc_bv_ule_true hloB, cpc_bv_ule_true hhiB⟩))
                 (fun hnhiB => by
                   have hn := op16_gt_of_ule_false (by decide) hnhiB
                   c0_hfast_nogrp_nobound; exact hJC3a () (fun h => by
@@ -2337,7 +2323,8 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
             { c0_hstraight; refine wp_jnz_split' (fun hloB => ?_) (fun _ => by
                 c0_hfast_nogrp_nobound; exact hJC4 () trivial)
               c0_hstraight; refine wp_jnz_split' (fun hhiB =>
-                hdBvSimp ⟨bv32_ule_true hloB, bv32_ule_true hhiB, fun h => h.elim hNot56_5B hNot6B⟩)
+                hdBvSimp ⟨cpc_bv_ule_true hloB, cpc_bv_ule_true hhiB,
+                  fun h => h.elim hNot56_5B hNot6B⟩)
                 (fun _ => by c0_hfast_nogrp_nobound; exact hJC4 () trivial) }
             refine wp_join_same (ts := [])
               (fun () => (0x0080 ≤ (nr.op_ar &&& 0xFFFF#32).toNat ∧
@@ -2350,7 +2337,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
                 c0_hfast_nogrp_nobound; exact hJC5a () trivial)
               c0_hstraight; refine wp_jnz_split' (fun hhiB => by
                 c0_hfast_nogrp_nobound;
-                  exact hJC5 () (Or.inl ⟨bv32_ule_true hloB, bv32_ule_true hhiB⟩))
+                  exact hJC5 () (Or.inl ⟨cpc_bv_ule_true hloB, cpc_bv_ule_true hhiB⟩))
                 (fun _ => by c0_hfast_nogrp_nobound; exact hJC5a () trivial) }
             c0_hstraight; refine wp_jnz_split' (fun hB => by
               c0_hfast_nogrp_nobound; exact hJC5 () (Or.inr (beq_iff_eq.mp hB)))
@@ -2397,7 +2384,7 @@ public theorem cpc_check_one_node_mode_wp (Γ : Env)
                 refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
                 have ha01Le : nrF.a0.toNat + nrF.a1.toNat ≤
                     (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
-                  have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [bv64_sw32_add_toNat', hlocNP] at h1
+                  have h1 := bv64_ult_sw32_rhs_false hpbB; rwa [cpc_bv64_sw_add_toNat, hlocNP] at h1
                 obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
                 (try c0_hstraight); refine ld_a0 nrF hmNF (ld_a1 nrF hmNF ?_)
                 (try c0_hstraight);

@@ -405,19 +405,7 @@ public theorem cpcWork_collapse_region {workPtr : BitVec 64} {workLen : Nat}
 
 /-! ## 3. `cpc_valid_step_opc` & `rawValidStepOpc` ↔ `StepOp.ofUInt16?` -/
 
-private theorem dite_u16_none {u m : UInt16} [Decidable (u = m)]
-    {t : u = m → Option StepOp} {e : ¬ (u = m) → Option StepOp}
-    (hu : 256 ≤ u.toNat) (hm : m.toNat < 256) (he : ∀ h, e h = none) :
-    @dite (Option StepOp) (u = m) ‹_› t e = none := by
-  have hne : ¬ (u = m) := fun h => Nat.not_lt_of_le hu (h ▸ hm)
-  rw [dite_eq_right hne, he hne]
-
-private theorem stepOp_ofUInt16?_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
-    StepOp.ofUInt16? u = none := by
-  unfold StepOp.ofUInt16? StepOp.ofUInt16?.match_1
-  dsimp only
-  repeat (refine dite_u16_none hu (by decide) (fun _ => ?_))
-  rfl
+private abbrev stepOp_ofUInt16?_none_of_ge_256 := @StepOp.ofUInt16?_eq_none_of_ge_256
 
 private def stepOpcChunkB (base : Nat) : Bool :=
   (List.range 32).all fun d =>
@@ -496,12 +484,6 @@ public theorem rawValidStepOpc_eq_isSome (u : UInt16) :
     rw [hrawF, stepOp_ofUInt16?_none_of_ge_256 (Nat.le_of_not_lt hlt)]
     rfl
 
-private theorem opc_ule_t {a b : BitVec 32} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
-  simpa [BitVec.ule] using h
-
-private theorem opc_ule_f {a b : BitVec 32} (h : a.ule b = false) : b.toNat < a.toNat := by
-  simpa [BitVec.ule] using h
-
 public theorem cpc_valid_step_opc_wp (Γ : Env) :
     ∀ xs m Q X, cpcValidStepOpcSpec xs m Q X → Func.wp Γ cpc_valid_step_opc_body xs m Q X := by
   rintro ⟨opc, ⟨⟩⟩ m Q X hQ
@@ -526,12 +508,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0001 ≤ _ at *; change _ ≤ 0x0004 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0004 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0004 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0001 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0001 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0010 ≤ opc.toNat ∧ opc.toNat ≤ 0x001A))
     (fun _ () hnot2 => ?_) (fun _ hJ => ?_)
@@ -539,12 +521,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0010 ≤ _ at *; change _ ≤ 0x001A at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x001A < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x001A < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0010 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0010 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0020 ≤ opc.toNat ∧ opc.toNat ≤ 0x003C))
     (fun _ () hnot3 => ?_) (fun _ hJ => ?_)
@@ -552,12 +534,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0020 ≤ _ at *; change _ ≤ 0x003C at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x003C < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x003C < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0020 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0020 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0040 ≤ opc.toNat ∧ opc.toNat ≤ 0x0054))
     (fun _ () hnot4 => ?_) (fun _ hJ => ?_)
@@ -565,12 +547,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0040 ≤ _ at *; change _ ≤ 0x0054 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0054 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0054 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0040 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0040 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0060 ≤ opc.toNat ∧ opc.toNat ≤ 0x0064))
     (fun _ () hnot5 => ?_) (fun _ hJ => ?_)
@@ -578,12 +560,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0060 ≤ _ at *; change _ ≤ 0x0064 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0064 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0064 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0060 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0060 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0070 ≤ opc.toNat ∧ opc.toNat ≤ 0x0073))
     (fun _ () hnot6 => ?_) (fun _ hJ => ?_)
@@ -591,12 +573,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0070 ≤ _ at *; change _ ≤ 0x0073 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0073 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0073 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0070 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0070 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0080 ≤ opc.toNat ∧ opc.toNat ≤ 0x0088))
     (fun _ () hnot7 => ?_) (fun _ hJ => ?_)
@@ -604,12 +586,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0080 ≤ _ at *; change _ ≤ 0x0088 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0088 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0088 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0080 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0080 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x0090 ≤ opc.toNat ∧ opc.toNat ≤ 0x0099))
     (fun _ () hnot8 => ?_) (fun _ hJ => ?_)
@@ -617,12 +599,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x0090 ≤ _ at *; change _ ≤ 0x0099 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x0099 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x0099 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x0090 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x0090 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x00A0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00AC))
     (fun _ () hnot9 => ?_) (fun _ hJ => ?_)
@@ -630,12 +612,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x00A0 ≤ _ at *; change _ ≤ 0x00AC at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x00AC < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x00AC < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x00A0 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x00A0 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x00B0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00B3))
     (fun _ () hnot10 => ?_) (fun _ hJ => ?_)
@@ -643,12 +625,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x00B0 ≤ _ at *; change _ ≤ 0x00B3 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x00B3 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x00B3 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x00B0 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x00B0 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x00C0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00CE))
     (fun _ () hnot11 => ?_) (fun _ hJ => ?_)
@@ -656,12 +638,12 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x00C0 ≤ _ at *; change _ ≤ 0x00CE at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x00CE < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x00CE < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x00C0 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x00C0 at this; omega }
   try c0_hstraight
   refine wp_join_same (ts := []) (fun () => ¬ (0x00D0 ≤ opc.toNat ∧ opc.toNat ≤ 0x00D9))
     (fun _ () hnot12 => ?_) (fun _ hJ => ?_)
@@ -669,23 +651,23 @@ public theorem cpc_valid_step_opc_wp (Γ : Env) :
   { c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
     · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
       · c0_hfast_nogrp_nobound; apply hV
-        have := opc_ule_t hlo; have := opc_ule_t hhi
+        have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
         change 0x00D0 ≤ _ at *; change _ ≤ 0x00D9 at *; omega
       · c0_hfast_nogrp_nobound; apply hJ (); intro _
-        have := opc_ule_f hn; change 0x00D9 < opc.toNat at this; omega
+        have := cpc_bv_ule_false hn; change 0x00D9 < opc.toNat at this; omega
     · c0_hfast_nogrp_nobound; apply hJ (); intro _
-      have := opc_ule_f hn; change opc.toNat < 0x00D0 at this; omega }
+      have := cpc_bv_ule_false hn; change opc.toNat < 0x00D0 at this; omega }
   c0_hstraight; refine wp_jnz_split' (fun hlo => ?_) (fun hn => ?_)
   · c0_hstraight; refine wp_jnz_split' (fun hhi => ?_) (fun hn => ?_)
     · c0_hfast_nogrp_nobound; apply hV
-      have := opc_ule_t hlo; have := opc_ule_t hhi
+      have := cpc_bv_ule_true hlo; have := cpc_bv_ule_true hhi
       change 0x00E0 ≤ _ at *; change _ ≤ 0x00E9 at *; omega
     · c0_hfast_nogrp_nobound; apply h0; unfold rawValidStepOpc
       simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not]
-      have := opc_ule_f hn; change 0x00E9 < opc.toNat at this; omega
+      have := cpc_bv_ule_false hn; change 0x00E9 < opc.toNat at this; omega
   · c0_hfast_nogrp_nobound; apply h0; unfold rawValidStepOpc
     simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not]
-    have := opc_ule_f hn; change opc.toNat < 0x00E0 at this; omega
+    have := cpc_bv_ule_false hn; change opc.toNat < 0x00E0 at this; omega
 
 /-! ## 4. `cpc_is_implies_node` & `cpc_check_step_prems` WP Proofs -/
 

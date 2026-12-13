@@ -105,9 +105,6 @@ private theorem bvp_or_shl_nat {lo hi : BitVec 64} {k : Nat} (hk : k < 64)
       rw [Nat.add_comm, Nat.testBit_two_pow_mul_add _ hlo, Nat.mul_comm hi.toNat,
         Nat.testBit_two_pow_mul]; simp [hiK, hge]
     rw [h1, h2, Bool.false_or]
-private theorem bvp_or_shl32 {lo hi : BitVec 64} (hlo : lo.toNat < 2 ^ 32) (hhi : hi.toNat < 2 ^ 32)
-    : (lo ||| (hi <<< 32)).toNat = lo.toNat + 2 ^ 32 * hi.toNat :=
-  bvp_or_shl_nat (by decide) hlo hhi
 public theorem bvp_pack8_nv_w {lo hi : BitVec 64} (hlo : lo.toNat < 256) (hhi : hi.toNat < 256) :
     ((lo ||| (hi <<< (OfNat.ofNat 8 : Nat))) &&& 0xFF#64).toNat = lo.toNat ∧ (((lo ||| (hi <<<
     (OfNat.ofNat 8 : Nat))) >>> 8) &&& 0xFF#64).toNat = hi.toNat := by
@@ -199,7 +196,7 @@ public theorem bvp_pk_nv_cap {lo hi : BitVec 64} (hlo : lo.toNat < 2 ^ 32)
     ((lo ||| (hi <<< (OfNat.ofNat 32 : Nat))) &&& 0xFFFFFFFF#64).toNat = lo.toNat ∧ ((lo ||| (hi <<<
     (OfNat.ofNat 32 : Nat))) >>> 32).toNat = hi.toNat := by
   have hor : (lo ||| (hi <<< (OfNat.ofNat 32 : Nat))).toNat = lo.toNat + 2 ^ 32 * hi.toNat :=
-    bvp_or_shl32 hlo hhi
+    cpc_bv64_or_shl32_toNat hlo hhi
   constructor
   · rw [BitVec.toNat_and, hor, show (0xFFFFFFFF#64).toNat = 2 ^ 32 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod]; omega
@@ -800,9 +797,6 @@ public theorem bvp_parseProbWords_of_parts {ws : List (BitVec 64)} {w mode pos1 
 
 private theorem eq_of_sub0 {w : Nat} {a b : BitVec w} (h : a - b = 0#w) : a = b := by
   have h1 := congrArg (· + b) h; rwa [BitVec.sub_add_cancel, BitVec.zero_add] at h1
-private theorem inc_nat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 :=
-  bv64_add_toNat (by rw [show (1#64).toNat = 1 from rfl]; exact hx)
 private theorem ts_app_l (ws1 ws2 : List (BitVec 64)) (cap n : Nat) (h1 : ws1.length = 3 * cap) (hn
     : n ≤ cap) : termsSlice (ws1 ++ ws2) cap 0 n = termsSlice ws1 cap 0 n := by
   unfold termsSlice; apply List.map_congr_left; intro k hk; rw [List.mem_range] at hk; unfold termAt
@@ -1480,7 +1474,7 @@ public theorem cpc_bv_check_sop_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" cp
       c0f; let p3Bv := p2Bv + (1 : Val i64) + (3 : Val i64) * n2Bv
       have hp3Eq : p3Bv.toNat = p3N := by
         dsimp only [p3Bv]; rw [bvp_pos_step (by rw [hp2Eq, hn2Eq]; omega), hp2Eq, hn2Eq]; omega
-      have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := inc_nat (by omega)
+      have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := cpc_bv64_succ_toNat (by omega)
       refine ihL (rN, p3Bv, jBv + 1#64, ()) mN (by dsimp only; rw [hj1]; omega)
         ⟨by rw [hj1]; omega, hrNLe, done ++ [(a, b)], rest', soaN,
           by rw [hpEq, hrestEq, List.append_assoc]; rfl,

@@ -1225,7 +1225,7 @@ public theorem DagView.evalDagNode_not {d : DagView} (hwf : d.Wf) (M : Model d.s
     rw [hr]; dsimp only [bind, Option.bind]
     rw [hop, NodeOp.ofUInt16?_toUInt16, har]; dsimp only
     rw [dite_eq_left hc0, hv0]
-    unfold evalDagPureOp? evalPureOpWith? evalTheoryOp? evalUnaryOp? toTheoryModel; dsimp only
+    dsimp only [evalDagPureOp?, evalPureOpWith?, evalTheoryOp?, toTheoryModel]
     rw [hx0]; rfl
   refine ⟨hev, ?_⟩
   unfold holdsNode; rw [hev]; exact Iff.rfl

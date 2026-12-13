@@ -30,18 +30,13 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-private theorem list_mem_of_getElem? {α : Type _} :
-    ∀ {xs : List α} {i : Nat} {x : α}, xs[i]? = some x → x ∈ xs
-  | _ :: _, 0, _, h => (Option.some.inj h) ▸ List.mem_cons_self ..
-  | _ :: _, _ + 1, _, h => List.mem_cons_of_mem _ (list_mem_of_getElem? h)
-
 public section
 
 /-- Indexed `O(1)` proof-term helper for `Env.Sat` lookup without unfolding the full table. -/
 theorem sat_has_at {Γ : Env} {tbl : List SpecEntry} (h : Γ.Sat tbl) (i : Nat)
     {e : SpecEntry} (hget : tbl[i]? = some e) (hxf : e.spec.XFree) :
     Γ.Has e.name e.spec :=
-  h.has (list_mem_of_getElem? hget) hxf
+  h.has (cpc_list_mem_of_getElem? hget) hxf
 
 /-- Canonical 66-entry specification table for `cpcValidateExtMod`. -/
 @[expose] def extSpecs : List SpecEntry :=

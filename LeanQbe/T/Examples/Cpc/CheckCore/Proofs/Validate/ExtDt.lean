@@ -792,14 +792,6 @@ public theorem cpc_dt_ctor_inhab_wp (Γ : Env)
 
 /-! ## 3. `cpc_validate_dt` WP Proof -/
 
-private theorem dt_succ64_lt {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
-private theorem dt_succ32_lt {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
 private theorem dt_r01_eq1_of_eq0_false {r : BitVec 64} (hr01 : r = 0#64 ∨ r = 1#64)
     (hB : (Arg.var (t := .bool) ((r == 0#64), ()).fst).val = false) : r = 1#64 := by
   rcases hr01 with rfl | rfl
@@ -951,7 +943,7 @@ public theorem cpc_validate_dt_wp (Γ : Env)
         (BitVec.setWidth 32 sp).toNat ≠ 0xFFFFFFFFFFFFFFFF#64)
       (fun _ hsOk => by
         have hsSucc : (s + 1#32).toNat = s.toNat + 1 :=
-          dt_succ32_lt (by have := ph.n_sorts.isLt; omega)
+          cpc_bv32_succ_toNat (by have := ph.n_sorts.isLt; omega)
         c0_hfast_nogrp_nobound
         exact ihB (s + 1#32, ()) mB (by dsimp only; rw [hsSucc]; omega)
           ⟨rfl, by rw [hsSucc]; omega, by rw [hsSucc]; exact dt_prefix_push hpreS hsOk⟩)
@@ -1082,7 +1074,7 @@ public theorem cpc_validate_dt_wp (Γ : Env)
         have hpNext := dt_pcur_next (nDt := ph.n_dt) (pCur := pCur) (nSelsW := nSelsW)
           hcwFitDt hnsEq
         have hcSucc : (c + 1#32).toNat = c.toNat + 1 :=
-          dt_succ32_lt (by have := nCtorsW.isLt; omega)
+          cpc_bv32_succ_toNat (by have := nCtorsW.isLt; omega)
         c0_hfast_nogrp_nobound
         exact ihI (pCur + (2 : Val i64) + BitVec.setWidth 64 nSelsW, c + 1#32, ()) mI
           (by dsimp only; rw [hcSucc]; omega)
@@ -1100,7 +1092,7 @@ public theorem cpc_validate_dt_wp (Γ : Env)
         rw [hdropNil] at hcremAt
         have hpMid : pCur.toNat = mid := hcremAt.1.symm
         have hposLtMid : pos.toNat < mid := by have := (dtCtorsAt_pos_le hctAt).1; omega
-        have hdSucc : (dIdx + 1#64).toNat = dIdx.toNat + 1 := dt_succ64_lt (by omega)
+        have hdSucc : (dIdx + 1#64).toNat = dIdx.toNat + 1 := cpc_bv64_succ_toNat (by omega)
         have hallCtors : ∀ cw ∈ dw.ctors.toList,
             RawDtCtorOk in0 dtWordOff ph.n_dt.toNat (BitVec.setWidth 32 sp).toNat cw :=
               fun cw hmem => by
@@ -1218,7 +1210,7 @@ public theorem cpc_validate_dt_wp (Γ : Env)
                 have hpNext := dt_pcur_next (nDt := ph.n_dt) (pCur := pCur) (nSelsW := nSelsW)
                   hcwFitDt hnsEq
                 have hcSucc : (c + 1#32).toNat = c.toNat + 1 :=
-                  dt_succ32_lt (by have := nCtorsW.isLt; omega)
+                  cpc_bv32_succ_toNat (by have := nCtorsW.isLt; omega)
                 c0_hfast_nogrp_nobound
                 exact ihI (nm', pCur + (2 : Val i64) + BitVec.setWidth 64 nSelsW, c + 1#32, ()) m'
                   (by dsimp only; rw [hcSucc]; omega)
@@ -1258,14 +1250,14 @@ public theorem cpc_validate_dt_wp (Γ : Env)
             rw [hdropNil] at hcremAt
             have hpMid : pCur.toNat = mid := hcremAt.1.symm
             have hrpLtMid : rpos.toNat < mid := by have := (dtCtorsAt_pos_le hctAt).1; omega
-            have hrdSucc : (rd + 1#64).toNat = rd.toNat + 1 := dt_succ64_lt (by omega)
+            have hrdSucc : (rd + 1#64).toNat = rd.toNat + 1 := cpc_bv64_succ_toNat (by omega)
             c0_hfast_nogrp_nobound
             exact ihR (nm, pCur, rd + 1#64, ()) mI (by dsimp only; omega)
               ⟨rfl, by have := dtDeclsAt_pos_le hrestAt; omega, by rw [hrdSucc]; omega,
                 by rw [hpMid, hrdSucc]; exact hrestAt, hnmOk⟩
         · have hrpGe : ph.n_dt.toNat ≤ rpos.toNat :=
             bv64_ult_sw32_false (by dsimp [Arg.val] at hrpgeB; exact hrpgeB)
-          have hrSucc : (round + 1#64).toNat = round.toNat + 1 := dt_succ64_lt (by omega)
+          have hrSucc : (round + 1#64).toNat = round.toNat + 1 := cpc_bv64_succ_toNat (by omega)
           have hms := dt_masks_step hmaskR hmasksOk hnextOk
           c0_hfast_nogrp_nobound
           exact ihD (nextMask, round + 1#64, ()) mR (by dsimp only; rw [hrSucc]; omega)
