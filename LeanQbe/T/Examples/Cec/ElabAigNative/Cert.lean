@@ -66,8 +66,10 @@ public theorem elabAig_callSpec :
     QbeCallSpec elabAigUnit "elab_aig_check_bytes" elabAigAbi elabAigDom elabAigPost :=
   qbeCallSpec_ro1 (body := elabAigCheckBytesFn.body)
     (by simp [elabAigUnit, elabAigMod, elabAigBaseFns, elabAigCheckBytesFn])
-    fun ins p0 b0 inRest m Q hins hb0 _ hnw0 hLen0 hm' hQ =>
-      ⟨b0, arenaMem inRest, hLen0, hnw0, hm', fun rc hrc => hQ rc m fun h1 hpos => by
+    fun ins p0 b0 inRest m Q _ hb0 _ hnw0 hLen0 hm' hQ => by
+      change elabAigEnv "elab_aig_check_bytes" _ _ _ _ _ _
+      rw [elabAigEnv_checkBytes]
+      exact ⟨b0, arenaMem inRest, hLen0, hnw0, hm', fun rc hrc => hQ rc m fun h1 _ => by
         have hchk0 : checkElabAigWire ins[0] = true := by rw [← hb0]; exact hrc h1
         obtain ⟨w, hparse, hwf, _⟩ := checkElabAigWire_sound hchk0
         exact ⟨hchk0, w, hparse, hwf⟩⟩
@@ -113,8 +115,11 @@ public theorem elabToMiter_callSpec :
   qbeCallSpec_ro3 (body := elabToMiterCheckFn.body)
     (by simp [elabAigUnit, elabAigMod, elabAigBaseFns, elabToMiterCheckFn])
     fun ins p0 p1 p2 b0 b1 b2 inRest m Q _ hb0 hb1 hb2 _ hnw0 hnw1 hnw2 hLen0 hLen1 hLen2 hm' hQ =>
-      ⟨b0, b1, b2, arenaMem inRest, hLen0, hLen1, hLen2, hnw0, hnw1, hnw2, hm',
-        fun rc hrc => hQ rc m fun h1 _ => by rw [← hb0, ← hb1, ← hb2]; exact hrc h1⟩
+      by
+        change elabAigEnv "elab_to_miter_check" _ _ _ _ _ _
+        rw [elabAigEnv_toMiter]
+        exact ⟨b0, b1, b2, arenaMem inRest, hLen0, hLen1, hLen2, hnw0, hnw1, hnw2, hm',
+          fun rc hrc => hQ rc m fun h1 _ => by rw [← hb0, ← hb1, ← hb2]; exact hrc h1⟩
 
 /-- Arch-free `NativeProc` for `elab_to_miter_check` (`<= std3`). -/
 @[expose] public def elabToMiterCheckProc : NativeProc where

@@ -5,20 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsB
+meta import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.WPGenLemmas
-import LeanQbe.T.OpsLemmas
-
-public section
 
 /-!
 # Read-Only WP Proofs for `MulCutNative` v2 — Part C (Top-Level Linkage & Cut Coverage)
   (`LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsC`)
 
-Strictly `<= std3` (`0` `sorry`, `0` warnings) WP specifications and proofs for the final `4`
-functions of `mulCutLinkFns`:
-`check_slices`, `check_cut_cover`, `check_all_lanes`, and the top-level exported
-`mul_cut_link_check(%buf0, %len0, %buf1, %len1, %buf2, %len2) -> l`.
+Strictly `<= std3` (`0` `sorry`, `0` warnings) WP specifications and proofs for the final `7`
+functions of `mulCutLinkFns` (`check_slices`, `check_cut_cover`, `check_all_lanes`, `check_dims`,
+`check_tgt_part`, `check_shell_part`, and `mul_cut_link_check`), backed by `Cec.NativeWpProofKit`.
 -/
 
 set_option autoImplicit false
@@ -29,8 +25,11 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
-/-! ## 1. Function Specifications (Part C: 4 Functions) -/
+public section
+
+/-! ## 1. Function Specifications (Part C: 7 Functions) -/
 
 def checkSlicesSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (witBuf, offSlices, nCut, nLanes, ()) m Q _ =>
@@ -132,7 +131,6 @@ def checkAllLanesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
                   piToBvp laneIToBvp) →
         Q (rc, ()) m
 
-/-- Spec for `mul_cut_link_check_dims`. -/
 def checkDimsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (pSub, pShell, pGold, pImpl, buf2, witWords, ()) m Q _ =>
     ∃ (subBs shellBs goldBs implBs bs2 : List UInt8) (Rsub Rsh Rg Ri R2 : Mem 64 → Prop),
@@ -171,7 +169,6 @@ def checkDimsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           4 + (gNPi + gNCut) + shNPi + gNSh + iNSh + gNCut + 2 * nLanes ≤ witWords.toNat) →
         Q (rc, ()) m
 
-/-- Spec for `mul_cut_link_check_tgt_part`. -/
 def checkTgtPartSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (pSub, pGold, pImpl, subNG, subNO, ()) m Q _ =>
     ∃ (subBs goldBs implBs : List UInt8) (Rsub Rg Ri : Mem 64 → Prop),
@@ -192,7 +189,6 @@ def checkTgtPartSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
               word32At implBs (6 + 2 * subNG.toNat + o))) →
         Q (rc, ()) m
 
-/-- Spec for `mul_cut_link_check_shell_part`. -/
 def checkShellPartSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (pShell, pGold, pImpl, buf2, nShellPi, shNPi, ()) m Q _ =>
     ∃ (shellBs goldBs implBs bs2 : List UInt8) (Rsh Rg Ri R2 : Mem 64 → Prop),
@@ -277,7 +273,7 @@ def checkShellPartSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       (bytes buf0 bs0 ⋆ R0) m ∧ (bytes buf1 bs1 ⋆ R1) m ∧ (bytes buf2 bs2 ⋆ R2) m ∧
       ∀ rc : BitVec 64, (rc = 1#64 → MulCutLinkOk bs0 bs1 bs2) → Q (rc, ()) m
 
-/-! ## 2. Framed-Unpack Concatenation Helper -/
+/-! ## 2. Framed-Unpack Concatenation Helpers -/
 
 private theorem unpackFramedBytesAux_snoc {k : Nat} {bs : List UInt8} {pos mid fin : Nat}
     {acc : List (List UInt8)} {item : List UInt8}
@@ -307,51 +303,9 @@ private theorem unpackFramedBytesAux_snoc {k : Nat} {bs : List UInt8} {pos mid f
           rw [hRec] at h1
           simp only [Option.some.injEq, Prod.mk.injEq] at h1
           rcases h1 with ⟨rfl, rfl⟩
-          rw [ih hRec]
-          simp
+          rw [ih hRec]; simp
       · cases h1
     · cases h1
-
-private theorem link_wp_let_step {Γ : Env} {rs bs : List Ty} {op : Op Val bs}
-    {k : Tup Val bs → Expr Val Cont rs} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {r : Tup Val bs}
-    (hop : ∀ P : Tup Val bs → Prop, P r →
-      wp Γ (rs := []) (fun _ _ => True) (fun _ _ _ _ => True)
-        (.let_ op (fun v => .jump (fun x _ => P x) (Tup.map (fun _ => Arg.var) v))) m)
-    (hk : wp Γ Q X (k r) m) : wp Γ Q X (.let_ op k) m := by
-  have h := hop (fun v => wp Γ Q X (k v) m) hk
-  have hmap : ∀ (ts : List Ty) (v : Tup Val ts),
-      vals (Tup.map (fun _ => Arg.var) v) = v := by
-    intro ts; induction ts with
-    | nil => intro v; cases v; rfl
-    | cons _ _ ih => rintro ⟨a, vs⟩; exact congrArg (Prod.mk a) (ih vs)
-  simpa only [wp, hmap] using h
-
-private theorem link_wp_jnz_ret0 {Γ : Env} {b : Bool}
-    {t : Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (ht : b = true → wp Γ Q X t m)
-    (hf : b = false → Q (0#64, ()) m) :
-    wp Γ Q X (.jnz (.var b) t (.ret (.imm 0#64, ()))) m :=
-  ⟨ht, hf⟩
-
-private theorem link_select_1_0_eq_1 {b : Bool}
-    (h : (if b = true then (1 : Val i64) else 0) = 1#64) : b = true := by
-  cases b
-  · cases h
-  · rfl
-
-private theorem linkStepReadVar {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bufArg idxArg : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {bs : List UInt8} {R : Mem 64 → Prop} {n : Nat}
-    (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
-    (hm : (bytes bufArg.val bs ⋆ R) m) (hLen64 : bs.length ≤ 2 ^ 64)
-    (hIdx : idxArg.val.toNat = n) (hBnd : 4 * n + 4 ≤ bs.length)
-    (hk : ∀ v : Val i64, v = BitVec.ofNat 64 (word32At bs n).toNat →
-      wp Γ Q X (k (v, ())) m) :
-    wp Γ Q X (.call "mul_cut_read_u32" (as := [i64, i64]) (bs := [i64]) (bufArg, idxArg, ()) k) m :=
-  linkStepCall (fun (v, ()) m' => m = m' ∧ v = BitVec.ofNat 64 (word32At bs n).toNat)
-    (hRead _ m _ X ⟨bs, R, by rw [hIdx]; exact hBnd, hLen64, hm, ⟨rfl, by rw [hIdx]⟩⟩)
-    (fun ⟨v, ⟨⟩⟩ m' ⟨hm', hv⟩ => hm' ▸ hk v hv)
 
 private theorem unframe4_lengths {bs0 : List UInt8} {a b c d : Nat}
     (hEnd : 4 + a + 4 + b + 4 + c + 4 + d = bs0.length) :
@@ -386,26 +340,7 @@ private theorem unframe4_unpack {bs0 : List UInt8} {a b c d : Nat}
     (fin := bs0.length) (by rw [← hd]) (by rw [← hd]; exact hEnd.symm)
   simpa using h4
 
-local macro "link_step_wp" : tactic =>
-  `(tactic| (
-    repeat (
-      apply link_wp_let_step
-      · intro P hP; dsimp only [LeanQbe.T.Tup.map]
-        simp only [
-          LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_and_eq,
-          LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.wp_let_shl_eq,
-          LeanQbe.T.wp_let_cmp_eq, LeanQbe.T.wp_let_select_eq,
-          LeanQbe.T.wp_jump, LeanQbe.T.vals_nil, LeanQbe.T.vals_cons,
-          LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-          LeanQbe.T.Ty.hasFloat, LeanQbe.T.Ty.isFloatTree,
-          LeanQbe.T.evalBits_eq_beq, LeanQbe.T.evalBits_ult_eq,
-          LeanQbe.T.evalBits_ule_eq, LeanQbe.T.evalBits_uge_eq,
-          LeanQbe.T.lift2, LeanQbe.T.liftCmp, cast_eq,
-          ite_true, ite_false, Bool.false_eq_true, Bool.true_eq_false,
-          BitVec.reduceToNat, Nat.reduceMod]
-        exact hP)))
-
-/-! ## 3. WP Proofs for Part C (4 Functions) -/
+/-! ## 3. WP Proofs for Part C (7 Functions) -/
 
 theorem mulCutLinkCheckSlices_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
@@ -415,6 +350,7 @@ theorem mulCutLinkCheckSlices_wp (Γ : Env)
   have hMC : mulCutMaxCount = 268435456 := rfl
   have hML : mulCutLinkMaxLanes = 1024 := rfl
   have hSM : mulCutLinkMaxSliceLen = 128 := rfl
+  have hRd := rd32Bound_mulCut hRead hm hL64
   dsimp only [Func.wp, mulCutLinkCheckSlicesFn]
   refine wp_loop_group
     (fun rem (mV, ()) mL => m = mL ∧ ∃ idx : Nat, idx ≤ nLanes.toNat ∧ rem = nLanes.toNat - idx ∧
@@ -424,48 +360,35 @@ theorem mulCutLinkCheckSlices_wp (Γ : Env)
         let sl := (word32At witBs (offSlices.toNat + 2 * k + 1)).toNat
         1 ≤ sl ∧ sl ≤ mulCutLinkMaxSliceLen ∧ lo + sl ≤ nCut.toNat)
     ?_ (fun J hJ => by
-      t_wp_unfold
-      exact hJ nLanes.toNat (0#64, ()) m
-        ⟨rfl, 0, Nat.zero_le _, by omega, rfl, fun _ h => by omega⟩)
+      qbe_dsimp; exact hJ nLanes.toNat (0#64, ()) m
+        ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨mV, ⟨⟩⟩ mL hlt ⟨rfl, idx, hLe, hrem, rfl, hPrev⟩
-  dsimp only [Blocks.get_here]; t_wp_unfold
-  have hiN : (BitVec.ofNat 64 idx).toNat = idx := link_bv64_ofNat_toNat_lt (by omega)
+  subst hrem; qbe_dsimp
+  have hB : idx < 2 ^ 64 ∧ idx + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
+  have hiN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
-  · have hGe : nLanes.toNat ≤ idx := by simp [BitVec.ule, hiN] at hDone; exact hDone
-    exact hQ 1#64 fun _ k hk => hPrev k (by omega)
-  · have hiLt : idx < nLanes.toNat := by simp [BitVec.ule, hiN] at hCont; exact hCont
-    have hi0 : (offSlices + ((BitVec.ofNat 64 idx) <<< 1)).toNat =
+  · have hGe := bv64_ule_true_iff.mp hDone; rw [hiN] at hGe
+    exact hQ 1#64 fun _ k hk => hPrev k (Nat.lt_of_lt_of_le hk hGe)
+  · have hiLt := bv64_ule_false_iff.mp hCont; rw [hiN] at hiLt
+    have hi0 : (offSlices + (BitVec.ofNat 64 idx <<< (1 : Nat))).toNat =
         offSlices.toNat + 2 * idx := by
-      have h2 : (((BitVec.ofNat 64 idx) <<< 1)).toNat = 2 * idx := by
-        rw [link_bv64_shl1_toNat (by rw [hiN]; omega), hiN]
-      rw [link_bv64_add_toNat (by bv64_nat; rw [h2]; omega), h2]
-    have hi1 : (offSlices + ((BitVec.ofNat 64 idx) <<< 1) + 1).toNat =
-        offSlices.toNat + 2 * idx + 1 := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hi0]; omega), hi0]; rfl
-    refine linkStepRead hRead hm hL64 hi0 (by omega) ?_; t_wp_unfold
-    refine linkStepRead hRead hm hL64 hi1 (by omega) ?_; t_wp_unfold
+      have h2 : (BitVec.ofNat 64 idx <<< (1 : Nat)).toNat = 2 * idx := by
+        rw [bv64_shl1 _ (by rw [hiN]; clear hPrev hlt hQ; omega), hiN]
+      rw [bv64_add_toNat _ _ (by rw [h2]; clear hPrev hlt hQ; omega), h2]
+    refine hRd.pair hL64 hi0 (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
     let lo := (word32At witBs (offSlices.toNat + 2 * idx)).toNat
     let sl := (word32At witBs (offSlices.toNat + 2 * idx + 1)).toNat
     have hLo32 : lo < 2 ^ 32 := (word32At witBs _).toNat_lt
     have hSl32 : sl < 2 ^ 32 := (word32At witBs _).toNat_lt
     have hHiBv : (BitVec.ofNat 64 lo + BitVec.ofNat 64 sl).toNat = lo + sl := by
-      rw [link_bv64_add_toNat
-          (by bv64_nat; rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]; omega),
-          link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]
+      rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat, bv64_u32_toNat]; clear hPrev hlt hQ; omega),
+          bv64_u32_toNat, bv64_u32_toNat]
     refine ⟨fun hOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     dsimp only [lo, sl] at hHiBv
-    simp only [Bool.and_eq_true, BitVec.ule, decide_eq_true_eq, link_bv64_eq_ofNat_u32,
-      hHiBv] at hOk
-    have hNext : BitVec.ofNat 64 idx + 1 = BitVec.ofNat 64 (idx + 1) := by
-      apply BitVec.eq_of_toNat_eq
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hiN]; omega), hiN,
-          link_bv64_ofNat_toNat_lt (by omega)]; rfl
-    refine hlt (nLanes.toNat - (idx + 1)) _ m (by omega)
-      ⟨rfl, idx + 1, by omega, rfl, hNext, fun k hk => ?_⟩
-    by_cases hki : k < idx
-    · exact hPrev k hki
-    · have : k = idx := by omega
-      subst this; exact ⟨hOk.1.1, hOk.1.2, hOk.2⟩
+    qbe_bool_hyp hOk; rw [hHiBv] at hOk
+    exact hlt (nLanes.toNat - (idx + 1)) _ m (by clear hPrev hlt hQ; omega)
+      ⟨rfl, idx + 1, hiLt, rfl, bv64_ofNat_add_lit idx 1 hB.2,
+        extend_lt_succ hPrev ⟨hOk.1.1, hOk.1.2, hOk.2⟩⟩
 
 theorem mulCutLinkCheckCutCover_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -477,18 +400,19 @@ theorem mulCutLinkCheckCutCover_wp (Γ : Env)
     ⟨witBs, R, hNC, hNL1, hNLM, hLCut, hLSl, hL64, hm, hQ⟩
   have hMC : mulCutMaxCount = 268435456 := rfl
   have hML : mulCutLinkMaxLanes = 1024 := rfl
+  have hRd := rd32Bound_mulCut hRead hm hL64
   dsimp only [Func.wp, mulCutLinkCheckCutCoverFn]
-  refine linkStepCall (fun (rs, ()) m1 => m = m1 ∧
+  refine stepCall (fun (rs, ()) m1 => m = m1 ∧
       (rs = 1#64 → ∀ k < nLanes.toNat,
         let lo := (word32At witBs (offSl.toNat + 2 * k)).toNat
         let sl := (word32At witBs (offSl.toNat + 2 * k + 1)).toNat
         1 ≤ sl ∧ sl ≤ mulCutLinkMaxSliceLen ∧ lo + sl ≤ nCut.toNat))
     (hSl _ m _ X ?_) ?_
-  · dsimp only [vals, Arg.val, checkSlicesSpec]
+  · dsimp only [vals, Arg.val]
     exact ⟨witBs, R, hNC, hNLM, hLSl, hL64, hm, fun rc hrc => ⟨rfl, hrc⟩⟩
-  · rintro ⟨rs, ⟨⟩⟩ m1 ⟨rfl, hRs⟩; t_wp_unfold
+  · rintro ⟨rs, ⟨⟩⟩ m1 ⟨rfl, hRs⟩; qbe_dsimp
     refine ⟨fun hRs1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-    have hSlOk := hRs hRs1
+    have hSlOk := hRs (of_decide_eq_true hRs1)
     let slices := (List.range nLanes.toNat).map fun k =>
       ((word32At witBs (offSl.toNat + 2 * k)).toNat,
        (word32At witBs (offSl.toNat + 2 * k + 1)).toNat)
@@ -499,61 +423,46 @@ theorem mulCutLinkCheckCutCover_wp (Γ : Env)
           let l := (word32At witBs (offCut.toNat + k)).toNat
           ∃ sl, slices[l]? = some sl ∧ sl.1 ≤ k ∧ k < sl.1 + sl.2)
       ?_ (fun J hJ => by
-        t_wp_unfold
-        exact hJ nCut.toNat (0#64, ()) m
-          ⟨rfl, 0, Nat.zero_le _, by omega, rfl, fun _ h => by omega⟩)
+        qbe_dsimp; exact hJ nCut.toNat (0#64, ()) m
+          ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
     rintro J rem ⟨cV, ⟨⟩⟩ mL hlt ⟨rfl, c, hcLe, hrem, rfl, hPrev⟩
-    dsimp only [Blocks.get_here]; t_wp_unfold
-    have hcN : (BitVec.ofNat 64 c).toNat = c := link_bv64_ofNat_toNat_lt (by omega)
+    subst hrem; qbe_dsimp
+    have hB : c < 2 ^ 64 ∧ c + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
+    have hcN := bv64_ofNat_toNat_lt hB.1
     refine ⟨fun hDone => ?_, fun hCont => ?_⟩
-    · have hGe : nCut.toNat ≤ c := by simp [BitVec.ule, hcN] at hDone; exact hDone
+    · have hGe := bv64_ule_true_iff.mp hDone; rw [hcN] at hGe
       refine hQ 1#64 fun _ => ⟨hSlOk, fun k hk => ?_⟩
-      rw [link_readWords_getD hk]
-      exact hPrev k (by omega)
-    · have hcLt : c < nCut.toNat := by simp [BitVec.ule, hcN] at hCont; exact hCont
+      rw [link_readWords_getD hk]; exact hPrev k (Nat.lt_of_lt_of_le hk hGe)
+    · have hcLt := bv64_ule_false_iff.mp hCont; rw [hcN] at hcLt
       have hCi : (offCut + BitVec.ofNat 64 c).toNat = offCut.toNat + c := by
-        rw [link_bv64_add_toNat (by bv64_nat; rw [hcN]; omega), hcN]
-      refine linkStepRead hRead hm hL64 hCi (by omega) ?_; t_wp_unfold
+        rw [bv64_add_toNat _ _ (by rw [hcN]; clear hPrev hlt hQ; omega), hcN]
+      refine hRd.step (idx := .var _) hCi (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
       let l := (word32At witBs (offCut.toNat + c)).toNat
       refine ⟨fun hMLt => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hlLt : l < nLanes.toNat := by
-        rw [BitVec.ult, link_bv64_eq_ofNat_u32] at hMLt; exact of_decide_eq_true hMLt
-      have hi0 : (offSl + ((BitVec.ofNat 64 l) <<< 1)).toNat =
-          offSl.toNat + 2 * l := by
-        have h2 : (((BitVec.ofNat 64 l) <<< 1)).toNat = 2 * l := by
-          rw [link_bv64_shl1_toNat (by rw [link_bv64_eq_ofNat_u32]; omega), link_bv64_eq_ofNat_u32]
-        rw [link_bv64_add_toNat (by bv64_nat; rw [h2]; omega), h2]
-      have hi1 : (offSl + ((BitVec.ofNat 64 l) <<< 1) + 1).toNat =
-          offSl.toNat + 2 * l + 1 := by
-        rw [link_bv64_add_toNat (by bv64_nat; rw [hi0]; omega), hi0]; rfl
-      refine linkStepRead hRead hm hL64 hi0 (by omega) ?_; t_wp_unfold
-      refine linkStepRead hRead hm hL64 hi1 (by omega) ?_; t_wp_unfold
+        have := bv64_ult_true_iff.mp hMLt; rwa [bv64_u32_toNat] at this
+      have hi0 : (offSl + (BitVec.ofNat 64 l <<< (1 : Nat))).toNat = offSl.toNat + 2 * l := by
+        have h2 : (BitVec.ofNat 64 l <<< (1 : Nat)).toNat = 2 * l := by
+          rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; clear hPrev hlt hQ; omega), bv64_u32_toNat]
+        rw [bv64_add_toNat _ _ (by rw [h2]; clear hPrev hlt hQ; omega), h2]
+      refine hRd.pair hL64 hi0 (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
       let lo := (word32At witBs (offSl.toNat + 2 * l)).toNat
       let sl := (word32At witBs (offSl.toNat + 2 * l + 1)).toNat
       have hLo32 : lo < 2 ^ 32 := (word32At witBs _).toNat_lt
       have hSl32 : sl < 2 ^ 32 := (word32At witBs _).toNat_lt
       have hHiBv : (BitVec.ofNat 64 lo + BitVec.ofNat 64 sl).toNat = lo + sl := by
-        rw [link_bv64_add_toNat
-          (by bv64_nat; rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]; omega),
-            link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]
+        rw [bv64_add_toNat _ _
+          (by rw [bv64_u32_toNat, bv64_u32_toNat]; clear hPrev hlt hQ; omega),
+            bv64_u32_toNat, bv64_u32_toNat]
       refine ⟨fun hOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       dsimp only [lo, sl] at hHiBv
-      simp only [Bool.and_eq_true, BitVec.ule, BitVec.ult, decide_eq_true_eq,
-        link_bv64_eq_ofNat_u32, hcN, hHiBv] at hOk
-      have hNext : BitVec.ofNat 64 c + 1 = BitVec.ofNat 64 (c + 1) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [link_bv64_add_toNat (by bv64_nat; rw [hcN]; omega), hcN,
-            link_bv64_ofNat_toNat_lt (by omega)]; rfl
-      refine hlt (nCut.toNat - (c + 1)) _ m (by omega)
-        ⟨rfl, c + 1, by omega, rfl, hNext, fun k hk => ?_⟩
-      by_cases hkc : k < c
-      · exact hPrev k hkc
-      · have : k = c := by omega
-        subst this
-        refine ⟨(lo, sl), ?_, hOk.1, hOk.2⟩
-        have hLenSl : slices.length = nLanes.toNat := by simp [slices]
-        rw [List.getElem?_eq_getElem (by rw [hLenSl]; exact hlLt)]
-        simp [slices, lo, sl, l]
+      qbe_bool_hyp hOk; rw [hcN, hHiBv] at hOk
+      refine hlt (nCut.toNat - (c + 1)) _ m (by clear hPrev hlt hQ; omega)
+        ⟨rfl, c + 1, hcLt, rfl, bv64_ofNat_add_lit c 1 hB.2, extend_lt_succ hPrev ?_⟩
+      refine ⟨(lo, sl), ?_, hOk.1, hOk.2⟩
+      have hLenSl : slices.length = nLanes.toNat := by simp [slices]
+      rw [List.getElem?_eq_getElem (by rw [hLenSl]; exact hlLt)]
+      simp [slices, lo, sl, l]
 
 theorem mulCutLinkCheckAllLanes_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -571,6 +480,10 @@ theorem mulCutLinkCheckAllLanes_wp (Γ : Env)
   have hMC : mulCutMaxCount = 268435456 := rfl
   have hML : mulCutLinkMaxLanes = 1024 := rfl
   have hSM : mulCutLinkMaxSliceLen = 128 := rfl
+  have hRdB := rd32Bound_mulCut hRead hmB (by omega)
+  have hRdW := rd32Bound_mulCut hRead hmW hW64
+  have hRdG := rd32Bound_mulCut hRead hmG hG64
+  have hRdI := rd32Bound_mulCut hRead hmI hI64
   let nPi := (word32At goldBs 0).toNat
   let nCut := (word32At goldBs 1).toNat
   let nOutG := (word32At goldBs 2).toNat
@@ -592,55 +505,48 @@ theorem mulCutLinkCheckAllLanes_wp (Γ : Env)
   let offLaneOutsI := offLaneI + 2 * nLaneI
   let baseRec := nPi + nLaneG + nLaneI
   dsimp only [Func.wp, mulCutLinkCheckAllLanesFn]
-  refine linkStepRead hRead hmG hG64 (n := 0) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 1) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 4) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 5) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 4) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 5) rfl (by omega) ?_
-  refine linkStepRead hRead hmW hW64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hmW hW64 (n := 3) rfl (by omega) ?_; t_wp_unfold
+  refine hRdG.imm 0 (by decide) (by omega) <|
+    hRdG.imm 1 (by decide) (by omega) <|
+    hRdG.imm 4 (by decide) (by omega) <|
+    hRdG.imm 5 (by decide) (by omega) <|
+    hRdI.imm 4 (by decide) (by omega) <|
+    hRdI.imm 5 (by decide) (by omega) <|
+    hRdW.imm 2 (by decide) (by omega) <|
+    hRdW.imm 3 (by decide) (by omega) ?_
+  qbe_dsimp
   have hSPbv : (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut).toNat = nPi + nCut := by
-    rw [link_bv64_add_toNat
-          (by bv64_nat; rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]; omega),
-        link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat, bv64_u32_toNat]; omega),
+        bv64_u32_toNat, bv64_u32_toNat]
   have hOffC2Bv : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
       BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI).toNat =
       offCutToLane := by
     have h0 : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut)).toNat =
         4 + (nPi + nCut) := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hSPbv]; simp; omega), hSPbv]; rfl
+      rw [bv64_add_toNat _ _ (by rw [hSPbv]; change 4 + _ < _; omega), hSPbv]; rfl
     have h1 : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
         BitVec.ofNat 64 cecNPi).toNat = 4 + (nPi + nCut) + cecNPi := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [h0, link_bv64_eq_ofNat_u32]; omega), h0,
-          link_bv64_eq_ofNat_u32]
+      rw [bv64_add_toNat _ _ (by rw [h0, bv64_u32_toNat]; omega), h0, bv64_u32_toNat]
     have h2 : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
         BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG).toNat =
         4 + (nPi + nCut) + cecNPi + nShellG := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [h1, link_bv64_eq_ofNat_u32]; omega), h1,
-          link_bv64_eq_ofNat_u32]
-    rw [link_bv64_add_toNat (by bv64_nat; rw [h2, link_bv64_eq_ofNat_u32]; omega), h2,
-        link_bv64_eq_ofNat_u32]
+      rw [bv64_add_toNat _ _ (by rw [h1, bv64_u32_toNat]; omega), h1, bv64_u32_toNat]
+    rw [bv64_add_toNat _ _ (by rw [h2, bv64_u32_toNat]; omega), h2, bv64_u32_toNat]
   have hOffSlBv : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
       BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI +
       BitVec.ofNat 64 nCut).toNat = offSlices := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOffC2Bv, link_bv64_eq_ofNat_u32]; omega), hOffC2Bv,
-        link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [hOffC2Bv, bv64_u32_toNat]; omega), hOffC2Bv, bv64_u32_toNat]
   have hOffRecsBv : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
       BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI +
-      BitVec.ofNat 64 nCut + ((BitVec.ofNat 64 nLanes) <<< 1)).toNat =
-      offRecs := by
-    have h2 : (((BitVec.ofNat 64 nLanes) <<< 1)).toNat = 2 * nLanes := by
-      rw [link_bv64_shl1_toNat (by rw [link_bv64_eq_ofNat_u32]; omega), link_bv64_eq_ofNat_u32]
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOffSlBv, h2]; omega), hOffSlBv, h2]
+      BitVec.ofNat 64 nCut + (BitVec.ofNat 64 nLanes <<< (1 : Nat))).toNat = offRecs := by
+    have h2 : (BitVec.ofNat 64 nLanes <<< (1 : Nat)).toNat = 2 * nLanes := by
+      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
+    rw [bv64_add_toNat _ _ (by rw [hOffSlBv, h2]; omega), hOffSlBv, h2]
   have hBaseRecBv : (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nLaneG + BitVec.ofNat 64 nLaneI).toNat =
       baseRec := by
     have h0 : (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nLaneG).toNat = nPi + nLaneG := by
-      rw [link_bv64_add_toNat
-          (by bv64_nat; rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]; omega),
-          link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]
-    rw [link_bv64_add_toNat (by bv64_nat; rw [h0, link_bv64_eq_ofNat_u32]; omega), h0,
-        link_bv64_eq_ofNat_u32]
+      rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat, bv64_u32_toNat]; omega),
+          bv64_u32_toNat, bv64_u32_toNat]
+    rw [bv64_add_toNat _ _ (by rw [h0, bv64_u32_toNat]; omega), h0, bv64_u32_toNat]
   let slices := (List.range nLanes).map fun k =>
     ((word32At witBs (offSlices + 2 * k)).toNat, (word32At witBs (offSlices + 2 * k + 1)).toNat)
   refine wp_loop_group
@@ -666,162 +572,119 @@ theorem mulCutLinkCheckAllLanes_wp (Γ : Env)
               (readWords implBs offLaneOutsI nCut) nPi nVars nCore lo sliceLen 1
               piToBvp laneIToBvp)
     ?_ (fun J hJ => by
-      t_wp_unfold
+      qbe_dsimp
       have hInitWit : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
           BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI +
-          BitVec.ofNat 64 nCut + ((BitVec.ofNat 64 nLanes) <<< 1)) =
-          BitVec.ofNat 64 offRecs := by
-        apply BitVec.eq_of_toNat_eq
-        rw [hOffRecsBv, link_bv64_ofNat_toNat_lt (by omega)]
+          BitVec.ofNat 64 nCut + (BitVec.ofNat 64 nLanes <<< (1 : Nat))) =
+          BitVec.ofNat 64 offRecs :=
+        BitVec.eq_of_toNat_eq (by rw [hOffRecsBv, bv64_ofNat_toNat_lt (by omega)])
       exact hJ nLanes (0#64, 0#64, _, ()) m
-        ⟨rfl, 0, 0, offRecs, [], Nat.zero_le _, by omega, rfl, rfl, hInitWit,
-         Nat.zero_le _, rfl, hOffRecsLe, rfl, rfl, fun _ h => by omega⟩)
+        ⟨rfl, 0, 0, offRecs, [], Nat.zero_le _, Nat.sub_zero _, rfl, rfl, hInitWit,
+         Nat.zero_le _, rfl, hOffRecsLe, rfl, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨mV, bvpPosV, witCurV, ⟨⟩⟩ mL hlt
     ⟨rfl, idx, bvpPos, witCur, acc, hIdxLe, hrem, rfl, rfl, rfl,
      hBpLe, hBp4, hWcLe, hAccLen, hUnpAcc, hPrev⟩
-  dsimp only [Blocks.get_here]; t_wp_unfold
-  have hiN : (BitVec.ofNat 64 idx).toNat = idx := link_bv64_ofNat_toNat_lt (by omega)
-  have hBpN : (BitVec.ofNat 64 bvpPos).toNat = bvpPos := link_bv64_ofNat_toNat_lt (by omega)
-  have hWcN : (BitVec.ofNat 64 witCur).toNat = witCur := link_bv64_ofNat_toNat_lt (by omega)
+  subst hrem; qbe_dsimp
+  have hB : idx < 2 ^ 64 ∧ idx + 1 < 2 ^ 64 ∧ bvpPos < 2 ^ 64 ∧ witCur < 2 ^ 64 := by
+    clear hPrev hlt hQ hSlOk; omega
+  have hiN := bv64_ofNat_toNat_lt hB.1
+  have hBpN := bv64_ofNat_toNat_lt hB.2.2.1
+  have hWcN := bv64_ofNat_toNat_lt hB.2.2.2
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
-  · have hGe : nLanes ≤ idx := by
-      simp [BitVec.ule, hiN] at hDone; exact hDone
-    have hIdxEq : idx = nLanes := by omega
+  · have hGe := bv64_ule_true_iff.mp hDone; rw [hiN, bv64_u32_toNat] at hGe
+    have hIdxEq : idx = nLanes := Nat.le_antisymm hIdxLe hGe
     subst hIdxEq
     refine hQ _ fun hSel => ?_
-    by_cases hEqEnd :
-        (BitVec.ofNat 64 bvpPos == bvpLen && BitVec.ofNat 64 witCur == witWords) = true
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hEqEnd
-      have hBpEnd : bvpPos = bvpBs.length := by
-        have ht := congrArg BitVec.toNat hEqEnd.1; rw [hBpN, hBLenEq] at ht; exact ht
-      rw [hBpEnd] at hUnpAcc
-      exact ⟨acc, hAccLen, hUnpAcc, hPrev⟩
-    · simp [hEqEnd] at hSel
-  · have hiLt : idx < nLanes := by
-      simp [BitVec.ule, hiN] at hCont; exact hCont
+    have hEqEnd := sel_eq1 hSel; qbe_bool_hyp hEqEnd
+    have hBpEnd : bvpPos = bvpBs.length := by
+      have ht := congrArg BitVec.toNat hEqEnd.1; rwa [hBpN, hBLenEq] at ht
+    rw [hBpEnd] at hUnpAcc
+    exact ⟨acc, hAccLen, hUnpAcc, hPrev⟩
+  · have hiLt := bv64_ule_false_iff.mp hCont; rw [hiN, bv64_u32_toNat] at hiLt
     have hBp4Bv : (BitVec.ofNat 64 bvpPos + 4).toNat = bvpPos + 4 := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hBpN]; omega), hBpN]; rfl
+      rw [bv64_add4 _ (by rw [hBpN]; clear hPrev hlt hQ hSlOk; omega), hBpN]
     refine ⟨fun hHasHdr => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     have hBp4Le : bvpPos + 4 ≤ bvpBs.length := by
-      rw [BitVec.ule, hBp4Bv, hBLenEq] at hHasHdr; exact of_decide_eq_true hHasHdr
-    have hBwIdx : (BitVec.ofNat 64 bvpPos >>> 2).toNat = bvpPos / 4 := by
-      rw [link_bv64_lshr_toNat, hBpN]
-    refine linkStepRead hRead hmB (by omega) hBwIdx (by omega) ?_; t_wp_unfold
+      have := bv64_ule_true_iff.mp hHasHdr; rwa [hBp4Bv, hBLenEq] at this
+    have hBwIdx : (BitVec.ofNat 64 bvpPos >>> (2 : Nat)).toNat = bvpPos / 4 := by
+      rw [bv64_lshr_toNat, hBpN]
+    refine hRdB.step (idx := .var _) hBwIdx (by clear hPrev hlt hQ hSlOk; omega) ?_; qbe_dsimp
     let bvpSLen := (word32At bvpBs (bvpPos / 4)).toNat
     have hSLen32 : bvpSLen < 2 ^ 32 := (word32At bvpBs (bvpPos / 4)).toNat_lt
     have hBpNext : (BitVec.ofNat 64 bvpPos + 4 + BitVec.ofNat 64 bvpSLen).toNat =
         bvpPos + 4 + bvpSLen := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hBp4Bv, link_bv64_eq_ofNat_u32]; omega),
-          hBp4Bv, link_bv64_eq_ofNat_u32]
+      rw [bv64_add_toNat _ _ (by rw [hBp4Bv, bv64_u32_toNat]; clear hPrev hlt hQ hSlOk; omega),
+          hBp4Bv, bv64_u32_toNat]
     refine ⟨fun hFOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     dsimp only [bvpSLen] at hBpNext
-    simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, decide_eq_true_eq, hBpNext,
-      hBLenEq] at hFOk
+    qbe_bool_hyp hFOk; rw [hBpNext, hBLenEq] at hFOk
     have hSLenAl4 : bvpSLen % 4 = 0 := by
-      have ht := congrArg BitVec.toNat hFOk.1
-      rw [link_bv64_and3_toNat, link_bv64_eq_ofNat_u32] at ht; exact ht
+      have ht := congrArg BitVec.toNat (of_decide_eq_true hFOk.1)
+      rwa [bv64_and3_toNat, bv64_u32_toNat] at ht
     have hBpNextLe : bvpPos + 4 + bvpSLen ≤ bvpBs.length := hFOk.2
-    -- Slice `curBvp := (bvpBs.drop (bvpPos + 4)).take bvpSLen`
     let curBvp := (bvpBs.drop (bvpPos + 4)).take bvpSLen
     have hCurLen : curBvp.length = bvpSLen := by
-      simp only [curBvp, List.length_take, List.length_drop]; omega
-    obtain ⟨Rcur, hmCur⟩ := link_bytes_slice hmB (by omega) (off := bvpPos + 4) (len := bvpSLen)
-      (by omega)
+      simp only [curBvp, List.length_take, List.length_drop]; clear hPrev hlt hQ hSlOk; omega
+    obtain ⟨Rcur, hmCur⟩ := bytes_slice_at hmB (by clear hPrev hlt hQ hSlOk; omega)
+      (off := bvpPos + 4) (len := bvpSLen) (by clear hPrev hlt hQ hSlOk; omega)
     have hBvpPtrEq : bvpBuf + (BitVec.ofNat 64 bvpPos + 4) =
         bvpBuf + BitVec.ofNat 64 (bvpPos + 4) := by
       congr 1; apply BitVec.eq_of_toNat_eq
-      rw [hBp4Bv, link_bv64_ofNat_toNat_lt (by omega)]
+      rw [hBp4Bv, bv64_ofNat_toNat_lt (by clear hPrev hlt hQ hSlOk; omega)]
     rw [← hBvpPtrEq] at hmCur
     change (bytes _ curBvp ⋆ Rcur) m at hmCur
-    -- Read `(lo, sl)` from `offSlices + 2 * idx`
     have hS0 : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
         BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI +
-        BitVec.ofNat 64 nCut + ((BitVec.ofNat 64 idx) <<< 1)).toNat =
+        BitVec.ofNat 64 nCut + (BitVec.ofNat 64 idx <<< (1 : Nat))).toNat =
         offSlices + 2 * idx := by
-      have h2 : (((BitVec.ofNat 64 idx) <<< 1)).toNat = 2 * idx := by
-        rw [link_bv64_shl1_toNat (by rw [hiN]; omega), hiN]
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hOffSlBv, h2]; omega), hOffSlBv, h2]
-    have hS1 : ((4 : BitVec 64) + (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nCut) +
-        BitVec.ofNat 64 cecNPi + BitVec.ofNat 64 nShellG + BitVec.ofNat 64 nShellI +
-        BitVec.ofNat 64 nCut + ((BitVec.ofNat 64 idx) <<< 1) + 1).toNat =
-        offSlices + 2 * idx + 1 := by
-      rw [link_bv64_add_toNat (by bv64_nat; rw [hS0]; omega), hS0]; rfl
-    refine linkStepRead hRead hmW hW64 hS0 (by omega) ?_; t_wp_unfold
-    refine linkStepRead hRead hmW hW64 hS1 (by omega) ?_; t_wp_unfold
+      have h2 : (BitVec.ofNat 64 idx <<< (1 : Nat)).toNat = 2 * idx := by
+        rw [bv64_shl1 _ (by rw [hiN]; clear hPrev hlt hQ hSlOk; omega), hiN]
+      rw [bv64_add_toNat _ _ (by rw [hOffSlBv, h2]; clear hPrev hlt hQ hSlOk; omega),
+          hOffSlBv, h2]
+    refine hRdW.pair hW64 hS0 (by clear hPrev hlt hQ hSlOk; omega) ?_; qbe_dsimp
     let lo := (word32At witBs (offSlices + 2 * idx)).toNat
     let sl := (word32At witBs (offSlices + 2 * idx + 1)).toNat
     have ⟨hSl1, hSlM, hLoHi⟩ := hSlOk idx hiLt
-    -- Call `check_bvp_wf`
-    refine linkStepCall (fun (rwf, ()) m1 => m = m1 ∧ (rwf = 1#64 → bvpLaneValidBs curBvp sl))
+    change 1 ≤ sl at hSl1; change sl ≤ mulCutLinkMaxSliceLen at hSlM; change lo + sl ≤ nCut at hLoHi
+    refine stepCall (fun (rwf, ()) m1 => m = m1 ∧ (rwf = 1#64 → bvpLaneValidBs curBvp sl))
       (hBwf _ m _ X ?_) ?_
-    · dsimp only [vals, Arg.val, checkBvpWfSpec]
-      exact ⟨curBvp, Rcur, by rw [link_bv64_eq_ofNat_u32, hCurLen], by omega, hmCur,
-        fun rc hrc => ⟨rfl, by rw [link_bv64_eq_ofNat_u32] at hrc; exact hrc⟩⟩
-    · rintro ⟨rwf, ⟨⟩⟩ m1 ⟨rfl, hRwf⟩; t_wp_unfold
+    · dsimp only [vals, Arg.val]
+      exact ⟨curBvp, Rcur, by rw [bv64_u32_toNat, hCurLen],
+        by clear hPrev hlt hQ hSlOk; omega, hmCur,
+        fun rc hrc => ⟨rfl, by rw [bv64_u32_toNat] at hrc; exact hrc⟩⟩
+    · rintro ⟨rwf, ⟨⟩⟩ m1 ⟨rfl, hRwf⟩; qbe_dsimp
       refine ⟨fun hRwf1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-      have hCurVal := hRwf hRwf1
+      have hCurVal := hRwf (of_decide_eq_true hRwf1)
       have hCur32 : 32 ≤ curBvp.length := hCurVal.2.2.1
       have hNV : (word32At curBvp 2).toNat < mulCutMaxCount := hCurVal.2.2.2.2.2.2.1
       let nVars := (word32At curBvp 2).toNat
-      refine linkStepRead hRead hmCur (by omega) (n := 2) rfl (by omega) ?_; t_wp_unfold
+      refine (rd32Bound_mulCut hRead hmCur (by clear hPrev hlt hQ hSlOk; omega)).imm 2
+        (by decide) (by clear hPrev hlt hQ hSlOk; omega) ?_; qbe_dsimp
       have hRecW : (BitVec.ofNat 64 nVars +
           (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nLaneG + BitVec.ofNat 64 nLaneI)).toNat =
           nVars + baseRec := by
-        rw [link_bv64_add_toNat (by bv64_nat; rw [link_bv64_eq_ofNat_u32, hBaseRecBv]; omega),
-            link_bv64_eq_ofNat_u32, hBaseRecBv]
+        rw [bv64_add_toNat _ _
+          (by rw [bv64_u32_toNat, hBaseRecBv]; clear hPrev hlt hQ hSlOk; omega),
+          bv64_u32_toNat, hBaseRecBv]
       have hWitNext : (BitVec.ofNat 64 witCur + (BitVec.ofNat 64 nVars +
           (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nLaneG + BitVec.ofNat 64 nLaneI))).toNat =
           witCur + (nVars + baseRec) := by
-        rw [link_bv64_add_toNat (by bv64_nat; rw [hWcN, hRecW]; omega), hWcN, hRecW]
+        rw [bv64_add_toNat _ _ (by rw [hWcN, hRecW]; clear hPrev hlt hQ hSlOk; omega),
+            hWcN, hRecW]
       refine ⟨fun hWInB => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hWitNextLe : witCur + (nVars + baseRec) ≤ witWords.toNat := by
-        rw [BitVec.ule, hWitNext] at hWInB; exact of_decide_eq_true hWInB
-      have hLo32 : lo < 2 ^ 32 := (word32At witBs (offSlices + 2 * idx)).toNat_lt
-      have hSl32 : sl < 2 ^ 32 := (word32At witBs (offSlices + 2 * idx + 1)).toNat_lt
-      have hSlM' : sl ≤ mulCutLinkMaxSliceLen := hSlM
-      have hSlPk : (((BitVec.ofNat 64 lo) <<< 16) ||| BitVec.ofNat 64 sl) =
-          BitVec.ofNat 64 (lo * 65536 + sl) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-            link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32,
-            Nat.mod_eq_of_lt (by omega : lo * 2 ^ 16 < 2 ^ 64),
-            link_bv64_ofNat_toNat_lt (by omega)]
-        have hAddOr : ∀ (w a c : Nat), a < 2 ^ w → a + c * 2 ^ w = a ||| (c <<< w) := by
-          intro w; induction w with
-          | zero =>
-            intro a c ha
-            have : a = 0 := by omega
-            subst this; simp [Nat.shiftLeft_zero]
-          | succ w ih =>
-            intro a c ha
-            have hpow : 2 ^ (w + 1) = 2 * 2 ^ w := by rw [Nat.pow_succ]; omega
-            have hmul : c * 2 ^ (w + 1) = 2 * (c * 2 ^ w) := by rw [hpow, Nat.mul_left_comm]
-            apply Nat.eq_of_testBit_eq; intro j
-            cases j with
-            | zero =>
-              rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero,
-                  Nat.shiftLeft_eq]
-              have h1 : (a + c * 2 ^ (w + 1)) % 2 = a % 2 := by rw [hmul]; omega
-              have h2 : (c * 2 ^ (w + 1)) % 2 = 0 := by rw [hmul]; omega
-              rw [h1, h2]; simp
-            | succ j =>
-              rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
-                  Nat.shiftLeft_eq]
-              have h1 : (a + c * 2 ^ (w + 1)) / 2 = a / 2 + c * 2 ^ w := by rw [hmul]; omega
-              have h2 : (c * 2 ^ (w + 1)) / 2 = c * 2 ^ w := by rw [hmul]; omega
-              rw [h1, h2]
-              have hih := ih (a / 2) c (by omega)
-              rw [Nat.shiftLeft_eq] at hih; rw [hih, Nat.testBit_or]
-        have := hAddOr 16 sl lo (by omega)
-        rw [Nat.shiftLeft_eq] at this
-        rw [Nat.or_comm, ← this]; omega
-      -- Call `check_one_lane`
+        have := bv64_ule_true_iff.mp hWInB; rwa [hWitNext] at this
+      have hSlPk : ((BitVec.ofNat 64 lo <<< (16 : Nat)) ||| BitVec.ofNat 64 sl) =
+          BitVec.ofNat 64 (lo * 65536 + sl) :=
+        (bv64_pack_or_shl (hi := lo) (lo := sl) (k := 16)
+          (by clear hPrev hlt hQ hSlOk; omega) (by clear hPrev hlt hQ hSlOk; omega)).trans
+          (congrArg (BitVec.ofNat 64) (by clear hPrev hlt hQ hSlOk; omega))
       let nCore := (word32At curBvp 3).toNat - (2 * (sl - 1) + 2)
       let varToPi := readWords witBs witCur nVars
       let piToBvp := readWords witBs (witCur + nVars) nPi
       let laneGToBvp := readWords witBs (witCur + nVars + nPi) nLaneG
       let laneIToBvp := readWords witBs (witCur + nVars + nPi + nLaneG) nLaneI
-      refine linkStepCall (fun (rl, ()) m2 => m = m2 ∧
+      refine stepCall (fun (rl, ()) m2 => m = m2 ∧
           (rl = 1#64 →
             BvpPiMapOk curBvp nPi nVars nCore varToPi piToBvp ∧
             LaneSideOk curBvp (Aig.mk nPi (readAndPairs goldBs offLaneG nLaneG))
@@ -831,42 +694,39 @@ theorem mulCutLinkCheckAllLanes_wp (Γ : Env)
               (readWords implBs offLaneOutsI nCut) nPi nVars nCore lo sl 1
               piToBvp laneIToBvp))
         (hOne _ m _ X ?_) ?_
-      · dsimp only [vals, Arg.val, checkOneLaneSpec]
+      · dsimp only [vals, Arg.val]
         exact ⟨curBvp, goldBs, implBs, witBs, Rcur, Rg, Ri, Rw, lo, sl,
           hIPi, hICut, hSl1, hSlM, hLoHi, hSlPk, hCurVal, hG24, hI24,
           hPiM, hCutM, hOutG, hTgtG, hLaneG, hOutI, hTgtI, hLaneI,
-          by omega, hGL, hG64, hIL, hI64, by rw [hWcN]; omega, hW64,
+          by clear hPrev hlt hQ hSlOk; omega, hGL, hG64, hIL, hI64,
+          by rw [hWcN]; clear hPrev hlt hQ hSlOk; omega, hW64,
           hmCur, hmG, hmI, hmW, fun rc hrc => ⟨rfl, by rw [hWcN] at hrc; exact hrc⟩⟩
-      · rintro ⟨rl, ⟨⟩⟩ m2 ⟨rfl, hRl⟩; t_wp_unfold
+      · rintro ⟨rl, ⟨⟩⟩ m2 ⟨rfl, hRl⟩; qbe_dsimp
         refine ⟨fun hRl1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-        obtain ⟨hPiOk, hLG, hLI⟩ := hRl hRl1
-        have hMNext : BitVec.ofNat 64 idx + 1 = BitVec.ofNat 64 (idx + 1) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [link_bv64_add_toNat (by bv64_nat; rw [hiN]; omega), hiN,
-              link_bv64_ofNat_toNat_lt (by omega)]; rfl
+        obtain ⟨hPiOk, hLG, hLI⟩ := hRl (of_decide_eq_true hRl1)
         have hBpNextEq : BitVec.ofNat 64 bvpPos + 4 + BitVec.ofNat 64 bvpSLen =
-            BitVec.ofNat 64 (bvpPos + 4 + bvpSLen) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [hBpNext, link_bv64_ofNat_toNat_lt (by omega)]
+            BitVec.ofNat 64 (bvpPos + 4 + bvpSLen) :=
+          BitVec.eq_of_toNat_eq
+            (by rw [hBpNext, bv64_ofNat_toNat_lt (by clear hPrev hlt hQ hSlOk; omega)])
         have hWcNextEq : BitVec.ofNat 64 witCur + (BitVec.ofNat 64 nVars +
             (BitVec.ofNat 64 nPi + BitVec.ofNat 64 nLaneG + BitVec.ofNat 64 nLaneI)) =
-            BitVec.ofNat 64 (witCur + (nVars + baseRec)) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [hWitNext, link_bv64_ofNat_toNat_lt (by omega)]
+            BitVec.ofNat 64 (witCur + (nVars + baseRec)) :=
+          BitVec.eq_of_toNat_eq
+            (by rw [hWitNext, bv64_ofNat_toNat_lt (by clear hPrev hlt hQ hSlOk; omega)])
         have hUnpNext := unpackFramedBytesAux_snoc hUnpAcc hBp4Le hBp4 hSLenAl4 hBpNextLe rfl rfl
-        refine hlt (nLanes - (idx + 1)) _ m (by omega)
+        refine hlt (nLanes - (idx + 1)) _ m (by clear hPrev hlt hQ hSlOk; omega)
           ⟨rfl, idx + 1, bvpPos + 4 + bvpSLen, witCur + (nVars + baseRec), acc ++ [curBvp],
-           by omega, rfl, hMNext, hBpNextEq, hWcNextEq, hBpNextLe, by omega, hWitNextLe,
+           hiLt, rfl, bv64_ofNat_add_lit idx 1 hB.2.1, hBpNextEq, hWcNextEq, hBpNextLe,
+           by clear hPrev hlt hQ hSlOk; omega, hWitNextLe,
            by simp [hAccLen], hUnpNext, fun k hk => ?_⟩
-        by_cases hki : k < idx
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hki | rfl
         · obtain ⟨cb, lo', sl', v2p, p2b, lg, li, hGet, hRest⟩ := hPrev k hki
           refine ⟨cb, lo', sl', v2p, p2b, lg, li, ?_, hRest⟩
-          rw [List.getElem?_append_left (by omega)]; exact hGet
-        · have : k = idx := by omega
-          subst this
-          refine ⟨curBvp, lo, sl, varToPi, piToBvp, laneGToBvp, laneIToBvp, ?_, ?_, hCurVal,
+          rw [List.getElem?_append_left (by rw [hAccLen]; exact hki)]; exact hGet
+        · refine ⟨curBvp, lo, sl, varToPi, piToBvp, laneGToBvp, laneIToBvp, ?_, ?_, hCurVal,
             hPiOk, hLG, hLI⟩
-          · rw [List.getElem?_append_right (by omega)]; simp [hAccLen]
+          · rw [List.getElem?_append_right (by rw [hAccLen]; exact Nat.le_refl _)]
+            simp [hAccLen]
           · have hLenSl : slices.length = nLanes := by simp [slices]
             rw [List.getElem?_eq_getElem (by rw [hLenSl]; exact hiLt)]
             simp [slices, lo, sl]
@@ -881,63 +741,65 @@ theorem mulCutLinkCheckDims_wp (Γ : Env)
      hShNPiM, hGPiM, hGCutM, hGShM, hIShM, hmSub, hmSh, hmG, hmI, hm2, hQ⟩
   have hMC : mulCutMaxCount = 268435456 := rfl
   have hML : mulCutLinkMaxLanes = 1024 := rfl
+  have hRdSub := rd32Bound_mulCut hRead hmSub hSub64
+  have hRdSh := rd32Bound_mulCut hRead hmSh hSh64
+  have hRdG := rd32Bound_mulCut hRead hmG hG64
+  have hRdI := rd32Bound_mulCut hRead hmI hI64
+  have hRd2 := rd32Bound_mulCut hRead hm2 h2_64
   dsimp only [Func.wp, mulCutLinkCheckDimsFn]
-  refine linkStepRead hRead hmSub hSub64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hmSub hSub64 (n := 3) rfl (by omega) ?_
-  refine linkStepRead hRead hmSub hSub64 (n := 4) rfl (by omega) ?_
-  refine linkStepRead hRead hmSh hSh64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hmSh hSh64 (n := 4) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 0) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 1) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 3) rfl (by omega) ?_
-  refine linkStepRead hRead hmG hG64 (n := 5) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 0) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 1) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 3) rfl (by omega) ?_
-  refine linkStepRead hRead hmI hI64 (n := 5) rfl (by omega) ?_
-  refine linkStepRead hRead hm2 h2_64 (n := 0) rfl (by omega) ?_
-  refine linkStepRead hRead hm2 h2_64 (n := 1) rfl (by omega) ?_
-  refine linkStepRead hRead hm2 h2_64 (n := 2) rfl (by omega) ?_
-  refine linkStepRead hRead hm2 h2_64 (n := 3) rfl (by omega) ?_; link_step_wp
-  dsimp only [wp, vals, Arg.val]
+  refine hRdSub.imm 2 (by decide) (by omega) <|
+    hRdSub.imm 3 (by decide) (by omega) <|
+    hRdSub.imm 4 (by decide) (by omega) <|
+    hRdSh.imm 2 (by decide) (by omega) <|
+    hRdSh.imm 4 (by decide) (by omega) <|
+    hRdG.imm 0 (by decide) (by omega) <|
+    hRdG.imm 1 (by decide) (by omega) <|
+    hRdG.imm 2 (by decide) (by omega) <|
+    hRdG.imm 3 (by decide) (by omega) <|
+    hRdG.imm 5 (by decide) (by omega) <|
+    hRdI.imm 0 (by decide) (by omega) <|
+    hRdI.imm 1 (by decide) (by omega) <|
+    hRdI.imm 2 (by decide) (by omega) <|
+    hRdI.imm 3 (by decide) (by omega) <|
+    hRdI.imm 5 (by decide) (by omega) <|
+    hRd2.imm 0 (by decide) (by omega) <|
+    hRd2.imm 1 (by decide) (by omega) <|
+    hRd2.imm 2 (by decide) (by omega) <|
+    hRd2.imm 3 (by decide) (by omega) ?_
+  qbe_dsimp
   refine hQ _ fun hSel => ?_
-  have hDims := link_select_1_0_eq_1 hSel
-  simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, BitVec.ult, decide_eq_true_eq,
-    link_bv64_eq_ofNat_u32,
-    show (268435456 : BitVec 64).toNat = 268435456 from rfl] at hDims
+  have hDims := sel_eq1 hSel; qbe_bool_hyp hDims
   rcases hDims with ⟨⟨⟨⟨hD0, hD1⟩, ⟨hD2, hD3⟩⟩, ⟨⟨hD4, hD5⟩, ⟨hD6, hD7⟩⟩⟩,
     ⟨⟨⟨hD8, _⟩, ⟨_, hDb⟩⟩, ⟨⟨hDc, hDd⟩, ⟨hDe, hDf⟩⟩⟩⟩
-  have hEqN : ∀ {w1 w2 : UInt32}, BitVec.ofNat 64 w1.toNat = BitVec.ofNat 64 w2.toNat →
-      w1.toNat = w2.toNat := fun h => by
+  have hEqN {w1 w2 : UInt32} (h : BitVec.ofNat 64 w1.toNat = BitVec.ofNat 64 w2.toNat) :
+      w1.toNat = w2.toNat := by
     have ht := congrArg BitVec.toNat h
-    rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32] at ht; exact ht
+    rwa [bv64_u32_toNat, bv64_u32_toNat] at ht
   have hNShPi : (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat).toNat =
       (word32At goldBs 0).toNat + (word32At goldBs 1).toNat := by
-    rw [link_bv64_add_toNat
-          (by bv64_nat; rw [link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]; omega),
-        link_bv64_eq_ofNat_u32, link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat, bv64_u32_toNat]; omega),
+        bv64_u32_toNat, bv64_u32_toNat]
+  rw [hNShPi] at hDe
+  change (word32At goldBs 0).toNat + (word32At goldBs 1).toNat < mulCutMaxCount at hDe
+  change (word32At bs2 2).toNat ≤ mulCutLinkMaxLanes at hDc
   have hU0 : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat)).toNat =
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hNShPi]; omega), hNShPi]; rfl
+    rw [bv64_add_toNat _ _ (by rw [hNShPi]; change 4 + _ < _; omega), hNShPi]; rfl
   have hU1 : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat) +
       BitVec.ofNat 64 (word32At shellBs 2).toNat).toNat =
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) +
         (word32At shellBs 2).toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hU0, link_bv64_eq_ofNat_u32]; omega), hU0,
-        link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [hU0, bv64_u32_toNat]; omega), hU0, bv64_u32_toNat]
   have hU2 : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat) +
       BitVec.ofNat 64 (word32At shellBs 2).toNat +
       BitVec.ofNat 64 (word32At goldBs 5).toNat).toNat =
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) +
         (word32At shellBs 2).toNat + (word32At goldBs 5).toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hU1, link_bv64_eq_ofNat_u32]; omega), hU1,
-        link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [hU1, bv64_u32_toNat]; omega), hU1, bv64_u32_toNat]
   have hOC : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat) +
       BitVec.ofNat 64 (word32At shellBs 2).toNat +
@@ -946,8 +808,7 @@ theorem mulCutLinkCheckDims_wp (Γ : Env)
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) +
         (word32At shellBs 2).toNat + (word32At goldBs 5).toNat +
         (word32At implBs 5).toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hU2, link_bv64_eq_ofNat_u32]; omega), hU2,
-        link_bv64_eq_ofNat_u32]
+    rw [bv64_add_toNat _ _ (by rw [hU2, bv64_u32_toNat]; omega), hU2, bv64_u32_toNat]
   have hOS : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat) +
       BitVec.ofNat 64 (word32At shellBs 2).toNat +
@@ -957,27 +818,24 @@ theorem mulCutLinkCheckDims_wp (Γ : Env)
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) +
         (word32At shellBs 2).toNat + (word32At goldBs 5).toNat +
         (word32At implBs 5).toNat + (word32At goldBs 1).toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOC, link_bv64_eq_ofNat_u32]; omega), hOC,
-        link_bv64_eq_ofNat_u32]
-  have hNL32 : (word32At bs2 2).toNat < 2 ^ 32 := (word32At bs2 2).toNat_lt
-  have hNL2 : ((BitVec.ofNat 64 (word32At bs2 2).toNat) <<< 1).toNat =
+    rw [bv64_add_toNat _ _ (by rw [hOC, bv64_u32_toNat]; omega), hOC, bv64_u32_toNat]
+  have hNL2 : (BitVec.ofNat 64 (word32At bs2 2).toNat <<< (1 : Nat)).toNat =
       2 * (word32At bs2 2).toNat := by
-    rw [link_bv64_shl1_toNat (by rw [link_bv64_eq_ofNat_u32]; omega), link_bv64_eq_ofNat_u32]
+    rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
   have hOR : ((4 : BitVec 64) + (BitVec.ofNat 64 (word32At goldBs 0).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat) +
       BitVec.ofNat 64 (word32At shellBs 2).toNat +
       BitVec.ofNat 64 (word32At goldBs 5).toNat +
       BitVec.ofNat 64 (word32At implBs 5).toNat +
       BitVec.ofNat 64 (word32At goldBs 1).toNat +
-      ((BitVec.ofNat 64 (word32At bs2 2).toNat) <<< 1)).toNat =
+      (BitVec.ofNat 64 (word32At bs2 2).toNat <<< (1 : Nat))).toNat =
       4 + ((word32At goldBs 0).toNat + (word32At goldBs 1).toNat) +
         (word32At shellBs 2).toNat + (word32At goldBs 5).toNat +
         (word32At implBs 5).toNat + (word32At goldBs 1).toNat +
         2 * (word32At bs2 2).toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOS, hNL2]; omega), hOS, hNL2]
-  have hDc' : (word32At bs2 2).toNat ≤ mulCutLinkMaxLanes := hDc
+    rw [bv64_add_toNat _ _ (by rw [hOS, hNL2]; omega), hOS, hNL2]
   exact ⟨hEqN hD0, hEqN hD1, hD2, hEqN hD3, hEqN hD4, hEqN hD5, hEqN hD6, hEqN hD7,
-    hEqN hD8, hDb, hDc', hEqN hDd, by rw [← hNShPi]; exact hDe, by rw [← hOR]; exact hDf⟩
+    hEqN hD8, hDb, hDc, hEqN hDd, hDe, hOR ▸ hDf⟩
 
 theorem mulCutLinkCheckTgtPart_wp (Γ : Env)
     (hTg : ∀ xs m Q X, checkTgtGatesSpec xs m Q X →
@@ -990,42 +848,40 @@ theorem mulCutLinkCheckTgtPart_wp (Γ : Env)
     ⟨subBs, goldBs, implBs, Rsub, Rg, Ri, hNG, hNO, hSubL, hSub64, hGL, hG64, hIL, hI64,
      hmSub, hmG, hmI, hQ⟩
   dsimp only [Func.wp, mulCutLinkCheckTgtPartFn]
-  refine linkStepCall (fun (rt0, ()) m1 => m = m1 ∧
+  refine stepCall (fun (rt0, ()) m1 => m = m1 ∧
       (rt0 = 1#64 → readAndPairs goldBs 6 subNG.toNat = readAndPairs subBs 5 subNG.toNat))
     (hTg _ m _ X ?_) ?_
-  · dsimp only [vals, Arg.val, checkTgtGatesSpec]
+  · dsimp only [vals, Arg.val]
     exact ⟨subBs, goldBs, Rsub, Rg, hNG, by omega, hSub64, by omega, hG64, hmSub, hmG,
       fun rc hrc => ⟨rfl, hrc⟩⟩
   · rintro ⟨rt0, ⟨⟩⟩ m1 ⟨rfl, hRt0⟩
-    refine linkStepCall (fun (rt1, ()) m2 => m = m2 ∧
+    refine stepCall (fun (rt1, ()) m2 => m = m2 ∧
         (rt1 = 1#64 → readAndPairs implBs 6 subNG.toNat = readAndPairs subBs 5 subNG.toNat))
       (hTg _ m _ X ?_) ?_
-    · dsimp only [vals, Arg.val, checkTgtGatesSpec]
+    · dsimp only [vals, Arg.val]
       exact ⟨subBs, implBs, Rsub, Ri, hNG, by omega, hSub64, by omega, hI64, hmSub, hmI,
         fun rc hrc => ⟨rfl, hrc⟩⟩
     · rintro ⟨rt1, ⟨⟩⟩ m2 ⟨rfl, hRt1⟩
-      refine linkStepCall (fun (rt2, ()) m3 => m = m3 ∧
+      refine stepCall (fun (rt2, ()) m3 => m = m3 ∧
           (rt2 = 1#64 → ∀ o < subNO.toNat,
             word32At subBs (5 + 2 * subNG.toNat + 2 * o + 0) =
               word32At goldBs (6 + 2 * subNG.toNat + o)))
         (hTo _ m _ X ?_) ?_
-      · dsimp only [vals, Arg.val, checkTgtOutsSpec]
+      · dsimp only [vals, Arg.val]
         exact ⟨subBs, goldBs, Rsub, Rg, hNG, hNO, Nat.zero_le 1, hSubL, hSub64, hGL, hG64,
           hmSub, hmG, fun rc hrc => ⟨rfl, hrc⟩⟩
       · rintro ⟨rt2, ⟨⟩⟩ m3 ⟨rfl, hRt2⟩
-        refine linkStepCall (fun (rt3, ()) m4 => m = m4 ∧
+        refine stepCall (fun (rt3, ()) m4 => m = m4 ∧
             (rt3 = 1#64 → ∀ o < subNO.toNat,
               word32At subBs (5 + 2 * subNG.toNat + 2 * o + 1) =
                 word32At implBs (6 + 2 * subNG.toNat + o)))
           (hTo _ m _ X ?_) ?_
-        · dsimp only [vals, Arg.val, checkTgtOutsSpec]
+        · dsimp only [vals, Arg.val]
           exact ⟨subBs, implBs, Rsub, Ri, hNG, hNO, Nat.le_refl 1, hSubL, hSub64, hIL, hI64,
             hmSub, hmI, fun rc hrc => ⟨rfl, hrc⟩⟩
-        · rintro ⟨rt3, ⟨⟩⟩ m4 ⟨rfl, hRt3⟩; link_step_wp
-          dsimp only [wp, vals, Arg.val]
+        · rintro ⟨rt3, ⟨⟩⟩ m4 ⟨rfl, hRt3⟩; qbe_dsimp
           refine hQ _ fun hSel => ?_
-          have hOk := link_select_1_0_eq_1 hSel
-          simp only [Bool.and_eq_true, beq_iff_eq] at hOk
+          have hOk := sel_eq1 hSel; qbe_bool_hyp hOk
           exact ⟨hRt0 hOk.1.1, hRt1 hOk.1.2, hRt2 hOk.2.1, hRt3 hOk.2.2⟩
 
 theorem mulCutLinkCheckShellPart_wp (Γ : Env)
@@ -1059,23 +915,24 @@ theorem mulCutLinkCheckShellPart_wp (Γ : Env)
   let shGToCec := readWords bs2 (4 + nShellPi.toNat + shNPi.toNat) gNSh
   let shIToCec := readWords bs2 (4 + nShellPi.toNat + shNPi.toNat + gNSh) iNSh
   dsimp only [Func.wp, mulCutLinkCheckShellPartFn]
-  refine linkStepRead hRead hmG hG64 (n := 5) rfl (by omega) ?_; link_step_wp
+  refine (rd32Bound_mulCut hRead hmG hG64).imm 5 (by decide) (by omega) ?_; qbe_dsimp
   have hU0 : ((4 : BitVec 64) + nShellPi).toNat = 4 + nShellPi.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; omega)]; rfl
+    rw [bv64_add_toNat _ _ (by change 4 + _ < _; omega)]; rfl
   have hU1 : ((4 : BitVec 64) + nShellPi + shNPi).toNat = 4 + nShellPi.toNat + shNPi.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hU0]; omega), hU0]
+    rw [bv64_add_toNat _ _ (by rw [hU0]; omega), hU0]
   have hU2 : ((4 : BitVec 64) + nShellPi + shNPi + BitVec.ofNat 64 gNSh).toNat =
       4 + nShellPi.toNat + shNPi.toNat + gNSh := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hU1, link_bv64_eq_ofNat_u32]; omega), hU1,
-        link_bv64_eq_ofNat_u32]
-  refine linkStepCall (fun (rs0, ()) m1 => m = m1 ∧
+    rw [bv64_add_toNat _ _ (by rw [hU1, bv64_u32_toNat]; omega), hU1, bv64_u32_toNat]
+  have hT4 : (4 : BitVec 64).toNat = 4 := rfl
+  have hT1 : (1 : BitVec 64).toNat = 1 := rfl
+  refine stepCall (fun (rs0, ()) m1 => m = m1 ∧
       (rs0 = 1#64 → ShellPiMapOk nShellPi.toNat shNPi.toNat shPiToCec cecPiToSh))
     (hShPi _ m _ X ?_) ?_
-  · dsimp only [vals, Arg.val, checkShellPiMapSpec]
-    exact ⟨bs2, R2, hNShM, hShPiM, by bv64_nat; omega, by rw [hU0]; omega, h2_64, hm2,
-      fun rc hrc => ⟨rfl, by rw [bv64_toNat_4, hU0] at hrc; exact hrc⟩⟩
+  · dsimp only [vals, Arg.val]
+    exact ⟨bs2, R2, hNShM, hShPiM, by rw [hT4]; omega, by rw [hU0]; omega, h2_64, hm2,
+      fun rc hrc => ⟨rfl, by rw [hT4, hU0] at hrc; exact hrc⟩⟩
   · rintro ⟨rs0, ⟨⟩⟩ m1 ⟨rfl, hRs0⟩
-    refine linkStepCall (fun (rs1, ()) m2 => m = m2 ∧
+    refine stepCall (fun (rs1, ()) m2 => m = m2 ∧
         (rs1 = 1#64 → ∀ j < gNSh,
           let (la, lb) := (readAndPairs goldBs offShG gNSh).getD j (0, 0)
           let ma := mapShellToCecLit nShellPi.toNat shPiToCec shGToCec la
@@ -1086,26 +943,26 @@ theorem mulCutLinkCheckShellPart_wp (Γ : Env)
           gateMatch (cecProbOfValidBs shellBs).orig shNPi.toNat ma mb
             (shGToCec.getD j 0) = true))
       (hShG _ m _ X ?_) ?_
-    · dsimp only [vals, Arg.val, checkShellGatesSpec]
+    · dsimp only [vals, Arg.val]
       exact ⟨shellBs, goldBs, bs2, Rsh, Rg, R2, hSh20, hG24, hGPiM, hGCutM, hGOutM, hGTgtM,
         hGLaneM, hGShM, by omega, by omega, hShNGM, by omega, hSh64, by omega, hG64,
-        by bv64_nat; omega, by rw [hU1]; omega, h2_64, hmSh, hmG, hm2,
-        fun rc hrc => ⟨rfl, by rw [bv64_toNat_4, ← hNShG, ← hShPiEq, hU1] at hrc; exact hrc⟩⟩
+        by rw [hT4]; omega, by rw [hU1]; omega, h2_64, hmSh, hmG, hm2,
+        fun rc hrc => ⟨rfl, by rw [hT4, ← hNShG, ← hShPiEq, hU1] at hrc; exact hrc⟩⟩
     · rintro ⟨rs1, ⟨⟩⟩ m2 ⟨rfl, hRs1⟩
-      refine linkStepCall (fun (rs2, ()) m3 => m = m3 ∧
+      refine stepCall (fun (rs2, ()) m3 => m = m3 ∧
           (rs2 = 1#64 → ∀ o < gNOut,
             let sl := (readWords goldBs (offShG + 2 * gNSh) gNOut).getD o 0
             let ms := mapShellToCecLit nShellPi.toNat shPiToCec shGToCec sl
             (sl >>> 1).toNat < nShellPi.toNat + 1 + gNSh ∧ ms ≠ mulCutLinkUnmapped ∧
             ms = word32At shellBs (5 + 2 * shNG + 2 * o + 0)))
         (hShO _ m _ X ?_) ?_
-      · dsimp only [vals, Arg.val, checkShellOutsSpec]
+      · dsimp only [vals, Arg.val]
         exact ⟨shellBs, goldBs, bs2, Rsh, Rg, R2, hSh20, hG24, Nat.zero_le 1,
           hGPiM, hGCutM, hGOutM, hGTgtM, hGLaneM, hGShM, by omega, hShNGM, hShL, hSh64,
-          hGL, hG64, by bv64_nat; omega, by rw [hU1]; omega, h2_64, hmSh, hmG, hm2,
-          fun rc hrc => ⟨rfl, by rw [bv64_toNat_4, ← hNShG, hU1] at hrc; exact hrc⟩⟩
+          hGL, hG64, by rw [hT4]; omega, by rw [hU1]; omega, h2_64, hmSh, hmG, hm2,
+          fun rc hrc => ⟨rfl, by rw [hT4, ← hNShG, hU1] at hrc; exact hrc⟩⟩
       · rintro ⟨rs2, ⟨⟩⟩ m3 ⟨rfl, hRs2⟩
-        refine linkStepCall (fun (rs3, ()) m4 => m = m4 ∧
+        refine stepCall (fun (rs3, ()) m4 => m = m4 ∧
             (rs3 = 1#64 → ∀ j < iNSh,
               let (la, lb) := (readAndPairs implBs offShI iNSh).getD j (0, 0)
               let ma := mapShellToCecLit nShellPi.toNat shPiToCec shIToCec la
@@ -1116,32 +973,30 @@ theorem mulCutLinkCheckShellPart_wp (Γ : Env)
               gateMatch (cecProbOfValidBs shellBs).orig shNPi.toNat ma mb
                 (shIToCec.getD j 0) = true))
           (hShG _ m _ X ?_) ?_
-        · dsimp only [vals, Arg.val, checkShellGatesSpec]
+        · dsimp only [vals, Arg.val]
           exact ⟨shellBs, implBs, bs2, Rsh, Ri, R2, hSh20, hI24, hIPiM, hICutM, hIOutM, hITgtM,
             hILaneM, hIShM, by omega, by omega, hShNGM, by omega, hSh64, by omega, hI64,
-            by bv64_nat; omega, by rw [hU2]; omega, h2_64, hmSh, hmI, hm2,
-            fun rc hrc => ⟨rfl, by rw [bv64_toNat_4, ← hNShI, ← hShPiEq, hU2] at hrc; exact hrc⟩⟩
+            by rw [hT4]; omega, by rw [hU2]; omega, h2_64, hmSh, hmI, hm2,
+            fun rc hrc => ⟨rfl, by rw [hT4, ← hNShI, ← hShPiEq, hU2] at hrc; exact hrc⟩⟩
         · rintro ⟨rs3, ⟨⟩⟩ m4 ⟨rfl, hRs3⟩
-          refine linkStepCall (fun (rs4, ()) m5 => m = m5 ∧
+          refine stepCall (fun (rs4, ()) m5 => m = m5 ∧
               (rs4 = 1#64 → ∀ o < gNOut,
                 let sl := (readWords implBs (offShI + 2 * iNSh) iNOut).getD o 0
                 let ms := mapShellToCecLit nShellPi.toNat shPiToCec shIToCec sl
                 (sl >>> 1).toNat < nShellPi.toNat + 1 + iNSh ∧ ms ≠ mulCutLinkUnmapped ∧
                 ms = word32At shellBs (5 + 2 * shNG + 2 * o + 1)))
             (hShO _ m _ X ?_) ?_
-          · dsimp only [vals, Arg.val, checkShellOutsSpec]
+          · dsimp only [vals, Arg.val]
             exact ⟨shellBs, implBs, bs2, Rsh, Ri, R2, hSh20, hI24, Nat.le_refl 1,
               hIPiM, hICutM, hIOutM, hITgtM, hILaneM, hIShM, by omega, hShNGM,
-              by rw [← hOutEq]; exact hShL, hSh64, hIL, hI64, by bv64_nat; omega,
+              by rw [← hOutEq]; exact hShL, hSh64, hIL, hI64, by rw [hT4]; omega,
               by rw [hU2]; omega, h2_64, hmSh, hmI, hm2,
               fun rc hrc => ⟨rfl, by
-                rw [bv64_toNat_4, bv64_toNat_1, ← hNShI, hU2] at hrc
+                rw [hT4, hT1, ← hNShI, hU2] at hrc
                 intro h1 o ho; exact hrc h1 o (hOutEq ▸ ho)⟩⟩
-          · rintro ⟨rs4, ⟨⟩⟩ m5 ⟨rfl, hRs4⟩; link_step_wp
-            dsimp only [wp, vals, Arg.val]
+          · rintro ⟨rs4, ⟨⟩⟩ m5 ⟨rfl, hRs4⟩; qbe_dsimp
             refine hQ _ fun hSel => ?_
-            have hOk := link_select_1_0_eq_1 hSel
-            simp only [Bool.and_eq_true, beq_iff_eq] at hOk
+            have hOk := sel_eq1 hSel; qbe_bool_hyp hOk
             rcases hOk with ⟨⟨⟨hS0, hS1⟩, ⟨hS2, hS3⟩⟩, hS4⟩
             exact ⟨hRs0 hS0, hRs1 hS1, hRs2 hS2, hRs3 hS3, hRs4 hS4⟩
 
@@ -1150,6 +1005,24 @@ private theorem mul4_cec2_len (a b : Nat) :
 
 private theorem div4_mul4_of_mod4 {n : Nat} (h : n % 4 = 0) :
     n = 4 * (n / 4) := by omega
+
+private theorem bv64_frame_step {off len : BitVec 64} {offN : Nat}
+    (hOff : off.toNat = offN) (hFit : offN + len.toNat + 4 < 2 ^ 64) :
+    (off + len).toNat = offN + len.toNat ∧
+    (off + len + 4).toNat = offN + len.toNat + 4 ∧
+    ((off + len) >>> (2 : Nat)).toNat = (offN + len.toNat) / 4 ∧
+    off + len + 4 = BitVec.ofNat 64 (offN + len.toNat + 4) := by
+  have h1 : (off + len).toNat = offN + len.toNat := by
+    rw [bv64_add_toNat _ _ (by omega), hOff]
+  have h2 : (off + len + 4).toNat = offN + len.toNat + 4 := by
+    rw [bv64_add4 _ (by omega), h1]
+  exact ⟨h1, h2, by rw [bv64_lshr_toNat, h1],
+    BitVec.eq_of_toNat_eq (by rw [h2, bv64_ofNat_toNat_lt hFit])⟩
+
+private theorem bv64_frame_end {off len : BitVec 64} {offN : Nat}
+    (hOff : off.toNat = offN) (hFit : offN + len.toNat < 2 ^ 64) :
+    (off + len).toNat = offN + len.toNat := by
+  rw [bv64_add_toNat _ _ (by omega), hOff]
 
 private theorem link_wit_section_bnds {nShellPi shNPi gNSh iNSh nCut nLanes bs2Len : Nat}
     (h1 : nShellPi < mulCutMaxCount) (h2 : shNPi < mulCutMaxCount)
@@ -1348,7 +1221,6 @@ private theorem mulCutLinkOk_assemble
       simp only [cecProbOfValidBs, List.getElem_map, List.getElem_range]
     · exact hSEq
 
-set_option maxHeartbeats 800000 in
 theorem mulCutLinkCheck_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
     (hCec2 : ∀ xs m Q X, checkCec2Spec xs m Q X →
@@ -1371,173 +1243,151 @@ theorem mulCutLinkCheck_wp (Γ : Env)
     ⟨bs0, bs1, bs2, R0, R1, R2, hL0Eq, hL064, hL1Eq, hL164, hL2Eq, hL264, hm0, hm1, hm2, hQ⟩
   have hMC : mulCutMaxCount = 268435456 := rfl
   have hML : mulCutLinkMaxLanes = 1024 := rfl
-  dsimp only [Func.wp, mulCutLinkCheckFn]; link_step_wp
-  refine link_wp_jnz_ret0 (fun hInit => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-  simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, decide_eq_true_eq] at hInit
+  dsimp only [Func.wp, mulCutLinkCheckFn]; qbe_dsimp
+  refine ⟨fun hInit => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+  qbe_bool_hyp hInit
   rcases hInit with ⟨⟨⟨hA0, hA1⟩, ⟨hA2, hGe16_2⟩⟩, hGe16_0⟩
+  change 16 ≤ len2.toNat at hGe16_2
+  change 16 ≤ len0.toNat at hGe16_0
   have hAl0 : bs0.length % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hA0; rw [link_bv64_and3_toNat, hL0Eq] at ht; exact ht
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hA0); rwa [bv64_and3_toNat, hL0Eq] at ht
   have hAl1 : bs1.length % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hA1; rw [link_bv64_and3_toNat, hL1Eq] at ht; exact ht
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hA1); rwa [bv64_and3_toNat, hL1Eq] at ht
   have hAl2 : bs2.length % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hA2; rw [link_bv64_and3_toNat, hL2Eq] at ht; exact ht
-  have h2Ge16 : 16 ≤ bs2.length := by rw [← hL2Eq]; exact hGe16_2
-  have h0Ge16 : 16 ≤ bs0.length := by rw [← hL0Eq]; exact hGe16_0
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hA2); rwa [bv64_and3_toNat, hL2Eq] at ht
+  have h2Ge16 : 16 ≤ bs2.length := hL2Eq ▸ hGe16_2
+  have h0Ge16 : 16 ≤ bs0.length := hL0Eq ▸ hGe16_0
   have hL064' : bs0.length ≤ 2 ^ 64 := by omega
   have hL264' : bs2.length ≤ 2 ^ 64 := by omega
+  have hRd0 := rd32Bound_mulCut hRead hm0 hL064'
   clear hA0 hA1 hA2 hGe16_2 hGe16_0
-  -- Unframe 4 sub-buffers in `bs0` using atomic length variables
-  refine linkStepReadVar hRead hm0 hL064' (n := 0) rfl (by omega) fun subLenV hSubV => ?_
-  link_step_wp
+  refine hRd0.varEq (idx := .imm 0) (n := 0) rfl (by omega) fun subLenV hSubV => ?_; qbe_dsimp
   have hSubL32 : subLenV.toNat < 2 ^ 32 := by
-    rw [hSubV, link_bv64_eq_ofNat_u32]; exact (word32At bs0 0).toNat_lt
-  have hSubNat : subLenV.toNat = (word32At bs0 0).toNat := by
-    rw [hSubV, link_bv64_eq_ofNat_u32]
-  have hOff1Bv : ((4 : BitVec 64) + subLenV).toNat = 4 + subLenV.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; omega)]; rfl
-  have hOff1p4Bv : ((4 : BitVec 64) + subLenV + 4).toNat = 4 + subLenV.toNat + 4 := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff1Bv]; omega), hOff1Bv]; rfl
-  refine link_wp_jnz_ret0 (fun hF0 => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-  simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, decide_eq_true_eq, hL0Eq] at hF0
+    rw [hSubV, bv64_u32_toNat]; exact (word32At bs0 0).toNat_lt
+  have hSubNat : subLenV.toNat = (word32At bs0 0).toNat := by rw [hSubV, bv64_u32_toNat]
+  clear hSubV
+  have ⟨_, hOff1p4Bv, hW1, hOff1p4Eq⟩ :=
+    bv64_frame_step (off := 4) (len := subLenV) (offN := 4) rfl (by clear hSubNat; omega)
+  refine ⟨fun hF0 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+  qbe_bool_hyp hF0; rw [hL0Eq] at hF0
   have hSubAl4 : subLenV.toNat % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hF0.1; rw [link_bv64_and3_toNat] at ht; exact ht
-  have hOff1p4Le : 4 + subLenV.toNat + 4 ≤ bs0.length := by rw [← hOff1p4Bv]; exact hF0.2
-  have hW1 : (((4 : BitVec 64) + subLenV) >>> 2).toNat = (4 + subLenV.toNat) / 4 := by
-    rw [link_bv64_lshr_toNat, hOff1Bv]
-  clear hF0 hSubV; link_step_wp
-  refine linkStepReadVar hRead hm0 hL064' hW1 (by omega) fun shellLenV hShV => ?_
-  link_step_wp
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hF0.1); rwa [bv64_and3_toNat] at ht
+  have hOff1p4Le : 4 + subLenV.toNat + 4 ≤ bs0.length := hOff1p4Bv ▸ hF0.2
+  clear hF0
+  refine hRd0.varEq (idx := .var _) hW1 (by clear hSubNat; omega) fun shellLenV hShV => ?_
+  qbe_dsimp
   have hShL32 : shellLenV.toNat < 2 ^ 32 := by
-    rw [hShV, link_bv64_eq_ofNat_u32]; exact (word32At bs0 _).toNat_lt
+    rw [hShV, bv64_u32_toNat]; exact (word32At bs0 _).toNat_lt
   have hShNat : shellLenV.toNat = (word32At bs0 ((4 + subLenV.toNat) / 4)).toNat := by
-    rw [hShV, link_bv64_eq_ofNat_u32]
-  have hOff2Bv : ((4 : BitVec 64) + subLenV + 4 + shellLenV).toNat =
-      4 + subLenV.toNat + 4 + shellLenV.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff1p4Bv]; omega), hOff1p4Bv]
-  have hOff2p4Bv : ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4).toNat =
-      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff2Bv]; omega), hOff2Bv]; rfl
-  refine link_wp_jnz_ret0 (fun hF1 => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-  simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, decide_eq_true_eq, hL0Eq] at hF1
+    rw [hShV, bv64_u32_toNat]
+  clear hShV
+  have ⟨_, hOff2p4Bv, hW2, hOff2p4Eq⟩ :=
+    bv64_frame_step hOff1p4Bv (len := shellLenV) (by clear hSubNat hShNat; omega)
+  refine ⟨fun hF1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+  qbe_bool_hyp hF1; rw [hL0Eq] at hF1
   have hShAl4 : shellLenV.toNat % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hF1.1; rw [link_bv64_and3_toNat] at ht; exact ht
-  have hOff2p4Le : 4 + subLenV.toNat + 4 + shellLenV.toNat + 4 ≤ bs0.length := by
-    rw [← hOff2p4Bv]; exact hF1.2
-  have hW2 : (((4 : BitVec 64) + subLenV + 4 + shellLenV) >>> 2).toNat =
-      (4 + subLenV.toNat + 4 + shellLenV.toNat) / 4 := by
-    rw [link_bv64_lshr_toNat, hOff2Bv]
-  clear hF1 hShV; link_step_wp
-  refine linkStepReadVar hRead hm0 hL064' hW2 (by omega) fun goldLenV hGV => ?_
-  link_step_wp
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hF1.1); rwa [bv64_and3_toNat] at ht
+  have hOff2p4Le : 4 + subLenV.toNat + 4 + shellLenV.toNat + 4 ≤ bs0.length := hOff2p4Bv ▸ hF1.2
+  clear hF1
+  refine hRd0.varEq (idx := .var _) hW2 (by clear hSubNat hShNat; omega) fun goldLenV hGV => ?_
+  qbe_dsimp
   have hGL32 : goldLenV.toNat < 2 ^ 32 := by
-    rw [hGV, link_bv64_eq_ofNat_u32]; exact (word32At bs0 _).toNat_lt
+    rw [hGV, bv64_u32_toNat]; exact (word32At bs0 _).toNat_lt
   have hGNat : goldLenV.toNat =
       (word32At bs0 ((4 + subLenV.toNat + 4 + shellLenV.toNat) / 4)).toNat := by
-    rw [hGV, link_bv64_eq_ofNat_u32]
-  have hOff3Bv : ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4 + goldLenV).toNat =
-      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff2p4Bv]; omega), hOff2p4Bv]
-  have hOff3p4Bv : ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4 + goldLenV + 4).toNat =
-      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4 := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff3Bv]; omega), hOff3Bv]; rfl
-  refine link_wp_jnz_ret0 (fun hF2 => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-  simp only [Bool.and_eq_true, beq_iff_eq, BitVec.ule, decide_eq_true_eq, hL0Eq] at hF2
+    rw [hGV, bv64_u32_toNat]
+  clear hGV
+  have ⟨_, hOff3p4Bv, hW3, hOff3p4Eq⟩ :=
+    bv64_frame_step hOff2p4Bv (len := goldLenV) (by clear hSubNat hShNat hGNat; omega)
+  refine ⟨fun hF2 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+  qbe_bool_hyp hF2; rw [hL0Eq] at hF2
   have hGAl4 : goldLenV.toNat % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hF2.1; rw [link_bv64_and3_toNat] at ht; exact ht
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hF2.1); rwa [bv64_and3_toNat] at ht
   have hOff3p4Le :
-      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4 ≤ bs0.length := by
-    rw [← hOff3p4Bv]; exact hF2.2
-  have hW3 : (((4 : BitVec 64) + subLenV + 4 + shellLenV + 4 + goldLenV) >>> 2).toNat =
-      (4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat) / 4 := by
-    rw [link_bv64_lshr_toNat, hOff3Bv]
-  clear hF2 hGV; link_step_wp
-  refine linkStepReadVar hRead hm0 hL064' hW3 (by omega) fun implLenV hIV => ?_
-  link_step_wp
+      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4 ≤ bs0.length :=
+    hOff3p4Bv ▸ hF2.2
+  clear hF2
+  refine hRd0.varEq (idx := .var _) hW3 (by clear hSubNat hShNat hGNat; omega)
+    fun implLenV hIV => ?_
+  qbe_dsimp
   have hIL32 : implLenV.toNat < 2 ^ 32 := by
-    rw [hIV, link_bv64_eq_ofNat_u32]; exact (word32At bs0 _).toNat_lt
+    rw [hIV, bv64_u32_toNat]; exact (word32At bs0 _).toNat_lt
   have hINat : implLenV.toNat =
       (word32At bs0
         ((4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat) / 4)).toNat := by
-    rw [hIV, link_bv64_eq_ofNat_u32]
-  have hEnd0Bv : ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4 + goldLenV + 4 + implLenV).toNat =
-      4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4 + implLenV.toNat := by
-    rw [link_bv64_add_toNat (by bv64_nat; rw [hOff3p4Bv]; omega), hOff3p4Bv]
-  refine link_wp_jnz_ret0 (fun hF3 => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-  simp only [Bool.and_eq_true, beq_iff_eq] at hF3
+    rw [hIV, bv64_u32_toNat]
+  clear hIV
+  have hEnd0Bv :=
+    bv64_frame_end hOff3p4Bv (len := implLenV) (by clear hSubNat hShNat hGNat hINat; omega)
+  refine ⟨fun hF3 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+  qbe_bool_hyp hF3
   have hIAl4 : implLenV.toNat % 4 = 0 := by
-    have ht := congrArg BitVec.toNat hF3.1; rw [link_bv64_and3_toNat] at ht; exact ht
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hF3.1); rwa [bv64_and3_toNat] at ht
   have hEnd0Eq :
       4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4 + implLenV.toNat =
       bs0.length := by
-    have ht := congrArg BitVec.toNat hF3.2; rw [hEnd0Bv, hL0Eq] at ht; exact ht
-  clear hF3 hIV hW1 hW2 hW3 hOff1Bv hOff2Bv hOff3Bv hEnd0Bv
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hF3.2); rwa [hEnd0Bv, hL0Eq] at ht
   have hLens := unframe4_lengths hEnd0Eq
   have hUnp0' := unframe4_unpack hSubNat hSubAl4 hShNat hShAl4 hGNat hGAl4 hINat hIAl4 hEnd0Eq
+  clear hF3 hW1 hW2 hW3 hEnd0Bv hRd0 hSubNat hShNat hGNat hINat
   obtain ⟨subBs, hSubBsDef⟩ : ∃ xs, xs = (bs0.drop 4).take subLenV.toNat := ⟨_, rfl⟩
-  obtain ⟨shellBs, hShBsDef⟩ : ∃ xs, xs = (bs0.drop (4 + subLenV.toNat + 4)).take shellLenV.toNat :=
-    ⟨_, rfl⟩
+  obtain ⟨shellBs, hShBsDef⟩ :
+      ∃ xs, xs = (bs0.drop (4 + subLenV.toNat + 4)).take shellLenV.toNat := ⟨_, rfl⟩
   obtain ⟨goldBs, hGBsDef⟩ :
       ∃ xs, xs = (bs0.drop (4 + subLenV.toNat + 4 + shellLenV.toNat + 4)).take goldLenV.toNat :=
     ⟨_, rfl⟩
   obtain ⟨implBs, hIBsDef⟩ :
-      ∃ xs, xs = (bs0.drop (4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4)).take
-        implLenV.toNat := ⟨_, rfl⟩
+      ∃ xs,
+        xs = (bs0.drop (4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4)).take
+          implLenV.toNat := ⟨_, rfl⟩
   have hSubLenEq : subBs.length = subLenV.toNat := hSubBsDef ▸ hLens.1
   have hShLenEq : shellBs.length = shellLenV.toNat := hShBsDef ▸ hLens.2.1
   have hGLenEq : goldBs.length = goldLenV.toNat := hGBsDef ▸ hLens.2.2.1
   have hILenEq : implBs.length = implLenV.toNat := hIBsDef ▸ hLens.2.2.2
-  have hUnp0 : unpackFramedBytesAux 4 bs0 0 = some ([subBs, shellBs, goldBs, implBs], bs0.length) :=
+  have hUnp0 :
+      unpackFramedBytesAux 4 bs0 0 = some ([subBs, shellBs, goldBs, implBs], bs0.length) :=
     hSubBsDef ▸ hShBsDef ▸ hGBsDef ▸ hIBsDef ▸ hUnp0'
-  obtain ⟨Rsub, hmSub⟩ := link_bytes_slice hm0 hL064' (off := 4) (len := subLenV.toNat) (by omega)
-  obtain ⟨Rsh, hmSh⟩ := link_bytes_slice hm0 hL064'
+  obtain ⟨Rsub, hmSub⟩ := bytes_slice_at hm0 hL064' (off := 4) (len := subLenV.toNat) (by omega)
+  obtain ⟨Rsh, hmSh⟩ := bytes_slice_at hm0 hL064'
     (off := 4 + subLenV.toNat + 4) (len := shellLenV.toNat) (by omega)
-  obtain ⟨Rg, hmG⟩ := link_bytes_slice hm0 hL064'
+  obtain ⟨Rg, hmG⟩ := bytes_slice_at hm0 hL064'
     (off := 4 + subLenV.toNat + 4 + shellLenV.toNat + 4) (len := goldLenV.toNat) (by omega)
-  obtain ⟨Ri, hmI⟩ := link_bytes_slice hm0 hL064'
+  obtain ⟨Ri, hmI⟩ := bytes_slice_at hm0 hL064'
     (off := 4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4)
     (len := implLenV.toNat) (by omega)
   rw [← hSubBsDef] at hmSub; rw [← hShBsDef] at hmSh; rw [← hGBsDef] at hmG; rw [← hIBsDef] at hmI
-  have hPShEq : buf0 + ((4 : BitVec 64) + subLenV + 4) =
-      buf0 + BitVec.ofNat 64 (4 + subLenV.toNat + 4) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; rw [hOff1p4Bv, link_bv64_ofNat_toNat_lt (by omega)]
-  have hPGEq : buf0 + ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4) =
-      buf0 + BitVec.ofNat 64 (4 + subLenV.toNat + 4 + shellLenV.toNat + 4) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; rw [hOff2p4Bv, link_bv64_ofNat_toNat_lt (by omega)]
-  have hPIEq : buf0 + ((4 : BitVec 64) + subLenV + 4 + shellLenV + 4 + goldLenV + 4) =
-      buf0 + BitVec.ofNat 64
-        (4 + subLenV.toNat + 4 + shellLenV.toNat + 4 + goldLenV.toNat + 4) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; rw [hOff3p4Bv, link_bv64_ofNat_toNat_lt (by omega)]
-  rw [← hPShEq] at hmSh; rw [← hPGEq] at hmG; rw [← hPIEq] at hmI
+  rw [← congrArg (buf0 + ·) hOff1p4Eq] at hmSh
+  rw [← congrArg (buf0 + ·) hOff2p4Eq] at hmG
+  rw [← congrArg (buf0 + ·) hOff3p4Eq] at hmI
   have hSub64 : subBs.length ≤ 2 ^ 64 := by omega
   have hSh64 : shellBs.length ≤ 2 ^ 64 := by omega
   have hG64 : goldBs.length ≤ 2 ^ 64 := by omega
   have hI64 : implBs.length ≤ 2 ^ 64 := by omega
-  clear hSubBsDef hShBsDef hGBsDef hIBsDef hLens hUnp0' hSubNat hShNat hGNat hINat
-    hOff1p4Bv hOff2p4Bv hOff3p4Bv hPShEq hPGEq hPIEq hSubAl4 hShAl4 hGAl4 hIAl4
+  clear hSubBsDef hShBsDef hGBsDef hIBsDef hLens hUnp0'
+    hOff1p4Bv hOff2p4Bv hOff3p4Bv hOff1p4Eq hOff2p4Eq hOff3p4Eq hSubAl4 hShAl4 hGAl4 hIAl4
     hOff1p4Le hOff2p4Le hOff3p4Le hEnd0Eq hL0Eq hL064 hL064' hAl0 h0Ge16
-  -- 1. Validate the 4 sub-buffer headers
-  refine linkStepCall (fun (rc0, ()) m1 => m = m1 ∧ (rc0 = 1#64 → cec2ValidBs subBs))
+  refine stepCall (fun (rc0, ()) m1 => m = m1 ∧ (rc0 = 1#64 → cec2ValidBs subBs))
     (hCec2 _ m _ X ?_) ?_
-  · dsimp only [vals, Arg.val, checkCec2Spec]
+  · dsimp only [vals, Arg.val]
     exact ⟨subBs, Rsub, hSubLenEq.symm, hSub64, hmSub, fun rc hrc => ⟨rfl, hrc⟩⟩
   · rintro ⟨rc0, ⟨⟩⟩ m1 ⟨rfl, hRc0⟩
-    refine linkStepCall (fun (rc1, ()) m2 => m = m2 ∧ (rc1 = 1#64 → cec2ValidBs shellBs))
+    refine stepCall (fun (rc1, ()) m2 => m = m2 ∧ (rc1 = 1#64 → cec2ValidBs shellBs))
       (hCec2 _ m _ X ?_) ?_
-    · dsimp only [vals, Arg.val, checkCec2Spec]
+    · dsimp only [vals, Arg.val]
       exact ⟨shellBs, Rsh, hShLenEq.symm, hSh64, hmSh, fun rc hrc => ⟨rfl, hrc⟩⟩
     · rintro ⟨rc1, ⟨⟩⟩ m2 ⟨rfl, hRc1⟩
-      refine linkStepCall (fun (rc2, ()) m3 => m = m3 ∧ (rc2 = 1#64 → CutHdrValid goldBs))
+      refine stepCall (fun (rc2, ()) m3 => m = m3 ∧ (rc2 = 1#64 → CutHdrValid goldBs))
         (hCutHdr _ m _ X ?_) ?_
-      · dsimp only [vals, Arg.val, checkCutHdrSpec]
+      · dsimp only [vals, Arg.val]
         exact ⟨goldBs, Rg, hGLenEq.symm, hG64, hmG, fun rc hrc => ⟨rfl, hrc⟩⟩
       · rintro ⟨rc2, ⟨⟩⟩ m3 ⟨rfl, hRc2⟩
-        refine linkStepCall (fun (rc3, ()) m4 => m = m4 ∧ (rc3 = 1#64 → CutHdrValid implBs))
+        refine stepCall (fun (rc3, ()) m4 => m = m4 ∧ (rc3 = 1#64 → CutHdrValid implBs))
           (hCutHdr _ m _ X ?_) ?_
-        · dsimp only [vals, Arg.val, checkCutHdrSpec]
+        · dsimp only [vals, Arg.val]
           exact ⟨implBs, Ri, hILenEq.symm, hI64, hmI, fun rc hrc => ⟨rfl, hrc⟩⟩
-        · rintro ⟨rc3, ⟨⟩⟩ m4 ⟨rfl, hRc3⟩; link_step_wp
-          refine link_wp_jnz_ret0 (fun hHdrs => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-          simp only [Bool.and_eq_true, beq_iff_eq] at hHdrs
+        · rintro ⟨rc3, ⟨⟩⟩ m4 ⟨rfl, hRc3⟩; qbe_dsimp
+          refine ⟨fun hHdrs => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+          qbe_bool_hyp hHdrs
           rcases hHdrs with ⟨⟨hK0, hK1⟩, ⟨hK2, hK3⟩⟩
           have hSubVal := hRc0 hK0; have hShVal := hRc1 hK1
           obtain ⟨pG, hPG, hGPi, hGCut, hGOut, hGTgt, hGLane, hGSh,
@@ -1559,13 +1409,11 @@ theorem mulCutLinkCheck_wp (Γ : Env)
             unfold cecMaxNodes at hShOrigBd; omega
           have hSubNGM : (word32At subBs 3).toNat < mulCutMaxCount := by
             unfold cecMaxNodes at hSubOrigBd; omega
-          have hWitWordsBv : (len2 >>> 2).toNat = bs2.length / 4 := by
-            rw [link_bv64_lshr_toNat, hL2Eq]
+          have hWitWordsBv : (len2 >>> (2 : Nat)).toNat = bs2.length / 4 := by
+            rw [bv64_lshr_toNat, hL2Eq]
           clear hSubLenEq hShLenEq hGLenEq hILenEq hSubL32 hShL32 hGL32 hIL32
             hK0 hK1 hK2 hK3 hRc0 hRc1 hRc2 hRc3
-          -- 2. Check cross-buffer dimensions
-          link_step_wp
-          refine linkStepCall (fun (rd, ()) m5 => m = m5 ∧ (rd = 1#64 →
+          refine stepCall (fun (rd, ()) m5 => m = m5 ∧ (rd = 1#64 →
               (word32At subBs 2).toNat = pG.nPi ∧ pG.nPi = pI.nPi ∧
               1 ≤ pG.nCut ∧ pG.nCut = pI.nCut ∧
               (word32At subBs 4).toNat = pG.nOut ∧ pG.nOut = pI.nOut ∧
@@ -1578,7 +1426,7 @@ theorem mulCutLinkCheck_wp (Γ : Env)
               4 + (pG.nPi + pG.nCut) + (word32At shellBs 2).toNat + pG.shell.nodes.size +
                 pI.shell.nodes.size + pG.nCut + 2 * (word32At bs2 2).toNat ≤ bs2.length / 4))
             (hDims _ m _ X ?_) ?_
-          · dsimp only [vals, Arg.val, checkDimsSpec]
+          · dsimp only [vals, Arg.val]
             exact ⟨subBs, shellBs, goldBs, implBs, bs2, Rsub, Rsh, Rg, Ri, R2,
               hSub20, hSub64, hSh20, hSh64, hG24, hG64, hI24, hI64, h2Ge16, hL264',
               hShNPiM, hGPi ▸ hGPiM, hGCut ▸ hGCutM, hGSh ▸ hGShM, hISh ▸ hIShM,
@@ -1586,11 +1434,11 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                 rw [← hGPi, ← hGCut, ← hGOut, ← hGTgt, ← hGSh,
                     ← hIPi, ← hICut, ← hIOut, ← hITgt, ← hISh, hWitWordsBv] at hrc
                 exact hrc⟩⟩
-          · rintro ⟨rd, ⟨⟩⟩ m5 ⟨rfl, hRd⟩; link_step_wp
-            refine link_wp_jnz_ret0 (fun hDOk => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-            simp only [beq_iff_eq] at hDOk
+          · rintro ⟨rd, ⟨⟩⟩ m5 ⟨rfl, hRd⟩; qbe_dsimp
+            refine ⟨fun hDOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
             obtain ⟨hSubPiEq, hPiEq, hCutPos, hCutEq, hSubOEq, hOutEq, hSubGEq, hTgtEq,
-              hShOEq, hNL1, hNLM, hWShPiEq, hNShPiM, hOffRecsLe⟩ := hRd hDOk
+              hShOEq, hNL1, hNLM, hWShPiEq, hNShPiM, hOffRecsLe⟩ :=
+              hRd (of_decide_eq_true hDOk)
             clear hRd hDOk
             let subNG := (word32At subBs 3).toNat
             let subNO := (word32At subBs 4).toNat
@@ -1627,14 +1475,18 @@ theorem mulCutLinkCheck_wp (Γ : Env)
             have hILaneOLe : 4 * (6 + 2 * pI.tgt.nodes.size + pI.nOut + 2 * pI.lanes.nodes.size +
                 pI.nCut) ≤ implBs.length := hILenTot ▸ hIBnds.2.1
             have hWLen4 : bs2.length = 4 * (bs2.length / 4) := div4_mul4_of_mod4 hAl2
+            have hRdSub := rd32Bound_mulCut hRead hmSub hSub64
+            have hRdSh := rd32Bound_mulCut hRead hmSh hSh64
+            have hRdG := rd32Bound_mulCut hRead hmG hG64
+            have hRdI := rd32Bound_mulCut hRead hmI hI64
+            have hRd2 := rd32Bound_mulCut hRead hm2 hL264'
             clear hGBnds hIBnds
-            -- 3. Check target gates & outs (`hMul1Link`)
-            refine linkStepReadVar hRead hmSub hSub64 (n := 3) rfl (by omega) fun subNGV hV1 => ?_
-            refine linkStepReadVar hRead hmSub hSub64 (n := 4) rfl (by omega) fun subNOV hV2 => ?_
-            have hSubNGV : subNGV.toNat = subNG := by rw [hV1, link_bv64_eq_ofNat_u32]
-            have hSubNOV : subNOV.toNat = subNO := by rw [hV2, link_bv64_eq_ofNat_u32]
-            clear hV1 hV2
-            refine linkStepCall (fun (rt, ()) m6 => m = m6 ∧ (rt = 1#64 →
+            refine hRdSub.varEq (idx := .imm 3) (n := 3) rfl (by omega) fun subNGV hV1 =>
+              hRdSub.varEq (idx := .imm 4) (n := 4) rfl (by omega) fun subNOV hV2 => ?_
+            have hSubNGV : subNGV.toNat = subNG := by rw [hV1, bv64_u32_toNat]
+            have hSubNOV : subNOV.toNat = subNO := by rw [hV2, bv64_u32_toNat]
+            clear hV1 hV2 hRdSub
+            refine stepCall (fun (rt, ()) m6 => m = m6 ∧ (rt = 1#64 →
                 readAndPairs goldBs 6 subNG = readAndPairs subBs 5 subNG ∧
                 readAndPairs implBs 6 subNG = readAndPairs subBs 5 subNG ∧
                 (∀ o < subNO, word32At subBs (5 + 2 * subNG + 2 * o + 0) =
@@ -1642,37 +1494,33 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                 (∀ o < subNO, word32At subBs (5 + 2 * subNG + 2 * o + 1) =
                   word32At implBs (6 + 2 * subNG + o))))
               (hTgt _ m _ X ?_) ?_
-            · dsimp only [vals, Arg.val, checkTgtPartSpec]
+            · dsimp only [vals, Arg.val]
               exact ⟨subBs, goldBs, implBs, Rsub, Rg, Ri,
                 hSubNGV ▸ hSubNGM, hSubNOV ▸ hSubNOM,
                 by rw [hSubNGV, hSubNOV]; exact hSubOLe, hSub64,
                 by rw [hSubNGV, hSubNOV]; exact hGOutLe, hG64,
                 by rw [hSubNGV, hSubNOV]; exact hIOutLe, hI64,
                 hmSub, hmG, hmI, fun rc hrc => ⟨rfl, by rw [hSubNGV, hSubNOV] at hrc; exact hrc⟩⟩
-            · rintro ⟨rt, ⟨⟩⟩ m6 ⟨rfl, hRt⟩; link_step_wp
-              refine link_wp_jnz_ret0 (fun hTOk => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-              simp only [beq_iff_eq] at hTOk
-              obtain ⟨hTgtGEq, hTgtIEq, hOutGEq, hOutIEq⟩ := hRt hTOk
+            · rintro ⟨rt, ⟨⟩⟩ m6 ⟨rfl, hRt⟩; qbe_dsimp
+              refine ⟨fun hTOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+              obtain ⟨hTgtGEq, hTgtIEq, hOutGEq, hOutIEq⟩ := hRt (of_decide_eq_true hTOk)
               clear hRt hTOk hSubNGV hSubNOV
-              -- 4. Check shell embedding (`hMul1Shell`)
-              refine linkStepReadVar hRead hmG hG64 (n := 0) rfl (by omega) fun gNPiV hG0 => ?_
-              refine linkStepReadVar hRead hmG hG64 (n := 1) rfl (by omega) fun gNCutV hG1 => ?_
-              refine linkStepReadVar hRead hmG hG64 (n := 5) rfl (by omega) fun gNShV hG5 => ?_
-              refine linkStepReadVar hRead hmI hI64 (n := 5) rfl (by omega) fun iNShV hI5 => ?_
-              refine linkStepReadVar hRead hmSh hSh64 (n := 2) rfl (by omega) fun shNPiV hS2 => ?_
-              refine linkStepReadVar hRead hm2 hL264' (n := 2) rfl (by omega) fun nLanesV hW2 => ?_
-              link_step_wp
-              have hGN0 : gNPiV.toNat = pG.nPi := by rw [hG0, link_bv64_eq_ofNat_u32, ← hGPi]
-              have hGN1 : gNCutV.toNat = pG.nCut := by rw [hG1, link_bv64_eq_ofNat_u32, ← hGCut]
-              have hGN5 : gNShV.toNat = pG.shell.nodes.size := by
-                rw [hG5, link_bv64_eq_ofNat_u32, ← hGSh]
-              have hIN5 : iNShV.toNat = pI.shell.nodes.size := by
-                rw [hI5, link_bv64_eq_ofNat_u32, ← hISh]
-              have hSN2 : shNPiV.toNat = shNPi := by rw [hS2, link_bv64_eq_ofNat_u32]
-              have hWN2 : nLanesV.toNat = nLanes := by rw [hW2, link_bv64_eq_ofNat_u32]
-              clear hG0 hG1 hG5 hI5 hS2 hW2
+              refine hRdG.varEq (idx := .imm 0) (n := 0) rfl (by omega) fun gNPiV hG0 =>
+                hRdG.varEq (idx := .imm 1) (n := 1) rfl (by omega) fun gNCutV hG1 =>
+                hRdG.varEq (idx := .imm 5) (n := 5) rfl (by omega) fun gNShV hG5 =>
+                hRdI.varEq (idx := .imm 5) (n := 5) rfl (by omega) fun iNShV hI5 =>
+                hRdSh.varEq (idx := .imm 2) (n := 2) rfl (by omega) fun shNPiV hS2 =>
+                hRd2.varEq (idx := .imm 2) (n := 2) rfl (by omega) fun nLanesV hW2 => ?_
+              qbe_dsimp
+              have hGN0 : gNPiV.toNat = pG.nPi := by rw [hG0, bv64_u32_toNat, ← hGPi]
+              have hGN1 : gNCutV.toNat = pG.nCut := by rw [hG1, bv64_u32_toNat, ← hGCut]
+              have hGN5 : gNShV.toNat = pG.shell.nodes.size := by rw [hG5, bv64_u32_toNat, ← hGSh]
+              have hIN5 : iNShV.toNat = pI.shell.nodes.size := by rw [hI5, bv64_u32_toNat, ← hISh]
+              have hSN2 : shNPiV.toNat = shNPi := by rw [hS2, bv64_u32_toNat]
+              have hWN2 : nLanesV.toNat = nLanes := by rw [hW2, bv64_u32_toNat]
+              clear hG0 hG1 hG5 hI5 hS2 hW2 hRdSh hRdG hRdI hRd2
               have hNShPiBv : (gNPiV + gNCutV).toNat = nShellPi := by
-                rw [link_bv64_add_toNat (by rw [hGN0, hGN1]; omega), hGN0, hGN1]
+                rw [bv64_add_toNat _ _ (by rw [hGN0, hGN1]; omega), hGN0, hGN1]
               let shPiToCec := readWords bs2 4 nShellPi
               let cecPiToSh := readWords bs2 (4 + nShellPi) shNPi
               let shGToCec := readWords bs2 (4 + nShellPi + shNPi) pG.shell.nodes.size
@@ -1682,11 +1530,11 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                 pG.nCut + pG.lanes.nodes.size
               let offShI := 6 + 2 * pI.tgt.nodes.size + pI.nOut + 2 * pI.lanes.nodes.size +
                 pI.nCut + pI.lanes.nodes.size
-              refine linkStepCall (fun (rs, ()) m7 => m = m7 ∧ (rs = 1#64 →
+              refine stepCall (fun (rs, ()) m7 => m = m7 ∧ (rs = 1#64 →
                   ShellPartPost shellBs goldBs implBs nShellPi shNPi shNG offShG offShI
                     pG pI shPiToCec cecPiToSh shGToCec shIToCec))
                 (hSh _ m _ X ?_) ?_
-              · dsimp only [vals, Arg.val, checkShellPartSpec]
+              · dsimp only [vals, Arg.val]
                 exact ⟨shellBs, goldBs, implBs, bs2, Rsh, Rg, Ri, R2,
                   hSh20, hSh64, hG24, hG64, hI24, hI64, hL264',
                   by rw [hNShPiBv, ← hGPi, ← hGCut],
@@ -1705,30 +1553,27 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                     rw [hNShPiBv, hSN2, ← hGTgt, ← hGOut, ← hGLane, ← hGCut,
                         ← hGSh, ← hITgt, ← hIOut, ← hILane, ← hICut, ← hISh] at hrc
                     exact hrc⟩⟩
-              · rintro ⟨rs, ⟨⟩⟩ m7 ⟨rfl, hRs⟩; link_step_wp
-                refine link_wp_jnz_ret0 (fun hSOk => ?_) (fun _ => hQ 0#64 (fun h => by cases h))
-                simp only [beq_iff_eq] at hSOk
-                have hShPart := hRs hSOk
+              · rintro ⟨rs, ⟨⟩⟩ m7 ⟨rfl, hRs⟩; qbe_dsimp
+                refine ⟨fun hSOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+                have hShPart := hRs (of_decide_eq_true hSOk)
                 clear hRs hSOk
-                -- 5. Check cut coverage + all `BVP1` lanes (`hMul1Lanes`)
-                link_step_wp
                 have hWB := link_wit_section_bnds hNShPiM hShNPiM hGShM hIShM hGCutM hOffRecsLe
                 have hU0 : ((4 : BitVec 64) + (gNPiV + gNCutV)).toNat = 4 + nShellPi := by
-                  rw [link_bv64_add_toNat (by bv64_nat; rw [hNShPiBv]; exact hWB.1), hNShPiBv]; rfl
+                  rw [bv64_add_toNat _ _ (by rw [hNShPiBv]; exact hWB.1), hNShPiBv]; rfl
                 have hU1 : ((4 : BitVec 64) + (gNPiV + gNCutV) + shNPiV).toNat =
                     4 + nShellPi + shNPi := by
-                  rw [link_bv64_add_toNat (by rw [hU0, hSN2]; exact hWB.2.1), hU0, hSN2]
+                  rw [bv64_add_toNat _ _ (by rw [hU0, hSN2]; exact hWB.2.1), hU0, hSN2]
                 have hU2 : ((4 : BitVec 64) + (gNPiV + gNCutV) + shNPiV + gNShV).toNat =
                     4 + nShellPi + shNPi + pG.shell.nodes.size := by
-                  rw [link_bv64_add_toNat (by rw [hU1, hGN5]; exact hWB.2.2.1), hU1, hGN5]
+                  rw [bv64_add_toNat _ _ (by rw [hU1, hGN5]; exact hWB.2.2.1), hU1, hGN5]
                 have hOffCut2 : ((4 : BitVec 64) + (gNPiV + gNCutV) + shNPiV + gNShV +
                     iNShV).toNat = 4 + nShellPi + shNPi + pG.shell.nodes.size +
                     pI.shell.nodes.size := by
-                  rw [link_bv64_add_toNat (by rw [hU2, hIN5]; exact hWB.2.2.2.1), hU2, hIN5]
+                  rw [bv64_add_toNat _ _ (by rw [hU2, hIN5]; exact hWB.2.2.2.1), hU2, hIN5]
                 have hOffSl : ((4 : BitVec 64) + (gNPiV + gNCutV) + shNPiV + gNShV + iNShV +
                     gNCutV).toNat = 4 + nShellPi + shNPi + pG.shell.nodes.size +
                     pI.shell.nodes.size + pG.nCut := by
-                  rw [link_bv64_add_toNat (by rw [hOffCut2, hGN1]; exact hWB.2.2.2.2.1),
+                  rw [bv64_add_toNat _ _ (by rw [hOffCut2, hGN1]; exact hWB.2.2.2.2.1),
                       hOffCut2, hGN1]
                 let offC2N := 4 + nShellPi + shNPi + pG.shell.nodes.size + pI.shell.nodes.size
                 let offSlN := offC2N + pG.nCut
@@ -1736,7 +1581,7 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                   ((word32At bs2 (offSlN + 2 * k)).toNat,
                    (word32At bs2 (offSlN + 2 * k + 1)).toNat)
                 let cutToLane := readWords bs2 offC2N pG.nCut
-                refine linkStepCall (fun (rcov, ()) m8 => m = m8 ∧
+                refine stepCall (fun (rcov, ()) m8 => m = m8 ∧
                     (rcov = 1#64 →
                       (∀ k < nLanes,
                         let lo := (word32At bs2 (offSlN + 2 * k)).toNat
@@ -1746,20 +1591,18 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                         let l := (cutToLane.getD c 0).toNat
                         ∃ sl, slices[l]? = some sl ∧ sl.1 ≤ c ∧ c < sl.1 + sl.2)))
                   (hCov _ m _ X ?_) ?_
-                · dsimp only [vals, Arg.val, checkCutCoverSpec]
+                · dsimp only [vals, Arg.val]
                   exact ⟨bs2, R2, hGN1 ▸ hGCutM, hWN2 ▸ hNL1, hWN2 ▸ hNLM,
                     by rw [hOffCut2, hGN1]; exact hWB.2.2.2.2.2.1,
                     by rw [hOffSl, hWN2]; exact hWB.2.2.2.2.2.2, hL264', hm2,
                     fun rc hrc => ⟨rfl, by rw [hOffCut2, hOffSl, hGN1, hWN2] at hrc; exact hrc⟩⟩
-                · rintro ⟨rcov, ⟨⟩⟩ m8 ⟨rfl, hRcov⟩; link_step_wp
-                  refine link_wp_jnz_ret0 (fun hCovOk => ?_)
-                    (fun _ => hQ 0#64 (fun h => by cases h))
-                  simp only [beq_iff_eq] at hCovOk
-                  obtain ⟨hSlBnd, hCutCov⟩ := hRcov hCovOk
-                  refine linkStepCall (fun (rall, ()) m9 => m = m9 ∧
+                · rintro ⟨rcov, ⟨⟩⟩ m8 ⟨rfl, hRcov⟩; qbe_dsimp
+                  refine ⟨fun hCovOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
+                  obtain ⟨hSlBnd, hCutCov⟩ := hRcov (of_decide_eq_true hCovOk)
+                  refine stepCall (fun (rall, ()) m9 => m = m9 ∧
                       (rall = 1#64 → AllLanesPost bs1 nLanes slices pG pI))
                     (hAll _ m _ X ?_) ?_
-                  · dsimp only [vals, Arg.val, checkAllLanesSpec]
+                  · dsimp only [vals, Arg.val]
                     exact ⟨bs1, bs2, goldBs, implBs, R1, R2, Rg, Ri,
                       hL1Eq, hL164, hAl1, h2Ge16, by rw [hWitWordsBv]; exact hWLen4,
                       hL264', hG24, hI24,
@@ -1784,8 +1627,7 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                         refine ⟨cb, lo, sl, v2p, p2b, lg, li, h1', h2', h3', h4', ?_, ?_⟩
                         · rw [hGLanesDef, hGLaneOutsDef]; exact h5'
                         · rw [hILanesDef, hILaneOutsDef, ← hPiEq, ← hCutEq]; exact h6'⟩⟩
-                  · rintro ⟨rall, ⟨⟩⟩ m9 ⟨rfl, hRall⟩
-                    dsimp only [wp, vals, Arg.val]
+                  · rintro ⟨rall, ⟨⟩⟩ m9 ⟨rfl, hRall⟩; qbe_dsimp
                     exact hQ rall fun h1 =>
                       mulCutLinkOk_assemble hUnp0 hSubVal hShVal hPG hPI hPiEq hCutEq hOutEq
                         hCutPos hSubO1' hSubPiEq hSubOEq hSubGEq hTgtEq hShOEq
@@ -1798,6 +1640,6 @@ theorem mulCutLinkCheck_wp (Γ : Env)
                         (by simp only [cutToLane, readWords, Array.size_ofFn])
                         hCutCov (hRall h1) hAl2
 
-end LeanQbe.T.Examples.Cec.MulCutNative
-
 end
+
+end LeanQbe.T.Examples.Cec.MulCutNative
