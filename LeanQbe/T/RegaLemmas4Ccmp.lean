@@ -455,8 +455,8 @@ private theorem ccmpStepAndTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
         (co.neg.evalBits a₁.val b₁.val = false → wpRoInd ro Γ Ψ Q_cur X_cur t₁ m) := fun hbr => by
       have hw := hWp hbr
       refine ⟨fun hn => hw.2 ?_, fun hn => hw.1 ?_⟩
-      · rw [CmpOp.neg_evalBits] at hn; cases h : co.evalBits a₁.val b₁.val <;> simp_all
-      · rw [CmpOp.neg_evalBits] at hn; cases h : co.evalBits a₁.val b₁.val <;> simp_all
+      · rwa [CmpOp.neg_evalBits, Bool.not_eq_true'] at hn
+      · rwa [CmpOp.neg_evalBits, Bool.not_eq_false'] at hn
     refine ccmpArm_spec hy hwfE hD hA hI ha hb hnf hlabT haF hcCode hReady hWpNeg
       fun s1 cl hst1 hA1 hI1 hReady1 hRest1 => ?_
     exact ccmpTail_ok hy hwfT ihT.1 ihT.2 hst1 (hTail.2 rfl) hcRest hftR hFb hSc hRec hD hA1
@@ -563,8 +563,8 @@ public theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables 
             ft fwd fwdTgts spCur Rest Q_cur X_cur cR nv' nl' ip' (k + c0'.length) kT s0 σ1 m hr
             hcR hftR hFb1 hSc1 hRec hD hA0 hM0 hI0' hnf hlabT
             (fun hneg => ccmpJumpReady_of_zeroMoveJump hy hwfE hD hzm hnf hlabT hA0 hI0'
-              (hwp.2 (by rw [T.gprSpec.negCond_eval, hev] at hneg; cases cv <;> simp_all)))
-            (fun hneg => hwp.1 (by rw [T.gprSpec.negCond_eval, hev] at hneg; cases cv <;> simp_all))
+              (hwp.2 (by rwa [T.gprSpec.negCond_eval, hev, Bool.not_eq_true'] at hneg)))
+            (fun hneg => hwp.1 (by rwa [T.gprSpec.negCond_eval, hev, Bool.not_eq_false'] at hneg))
         · simp [hcs] at h2
 
 private theorem lowerCcmpChain_let_bool_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)

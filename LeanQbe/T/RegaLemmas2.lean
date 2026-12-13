@@ -6,6 +6,8 @@ public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.RegaProofKit
 import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # `RegaLemmas` Part 2: ABI Frame Code (`call`/`ret`/`exit`/entry), `FnPost`, and `Hyps`
@@ -99,7 +101,9 @@ public theorem region_array64_sep {k : Nat} {a : BitVec 64} {G : Mem 64 → Prop
 variable {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
 private theorem sub_add_sub {x : BitVec 64} {n f : Nat} (h : f ≤ n) :
     x - BitVec.ofNat 64 n + BitVec.ofNat 64 (n - f) = x - BitVec.ofNat 64 f := by
-  bv_omega
+  have : BitVec.ofNat 64 n = BitVec.ofNat 64 (n - f) + BitVec.ofNat 64 f := by
+    rw [← BitVec.ofNat_add, Nat.sub_add_cancel h]
+  rw [this]; wnf_omega
 private theorem slots_split (hb : 8 * hints.totalSlots ≤ 2 ^ 64) :
     region (base T hints s₀) (8 * hints.totalSlots) =
       (region (base T hints s₀) (8 * hints.frameLocalSlots) ⋆
@@ -182,14 +186,14 @@ section RegH
 variable {T : Target}
 public abbrev IsAbi (T : Target) (r : T.Reg) : Prop :=
   r ∈ T.frame.argRegs ∨ r ∈ T.frame.retRegs
-public theorem IsAbi.not_scratch {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.scratch := fun hs => by
-  have := T.frameSpec.scratch_disj r hs; rcases h with h | h <;> simp_all
-public theorem IsAbi.not_cs {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.calleeSaved := fun hs => by
-  have := T.frameSpec.cs_disj r hs; rcases h with h | h <;> simp_all
-public theorem IsAbi.not_ra {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.raRegs := fun hs => by
-  have := T.frameSpec.ra_disj r hs; rcases h with h | h <;> simp_all
-public theorem IsAbi.ne_sp {r : T.Reg} (h : IsAbi T r) : r ≠ T.frame.sp := fun e => by
-  have := T.frameSpec.sp_disj; subst e; rcases h with h | h <;> simp_all
+public theorem IsAbi.not_scratch {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.scratch := fun hs =>
+  let d := T.frameSpec.scratch_disj r hs; h.elim d.2.2.1 d.2.2.2
+public theorem IsAbi.not_cs {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.calleeSaved := fun hs =>
+  let d := T.frameSpec.cs_disj r hs; h.elim d.2.1 d.2.2
+public theorem IsAbi.not_ra {r : T.Reg} (h : IsAbi T r) : r ∉ T.frame.raRegs := fun hs =>
+  let d := T.frameSpec.ra_disj r hs; h.elim d.2.2.2.1 d.2.2.2.2
+public theorem IsAbi.ne_sp {r : T.Reg} (h : IsAbi T r) : r ≠ T.frame.sp := fun e =>
+  let d := T.frameSpec.sp_disj.2.2.2; (e ▸ h).elim d.1 d.2.1
 public theorem cs_not_scratch {r : T.Reg} (h : r ∈ T.frame.calleeSaved) :
     r ∉ T.frame.scratch := fun hs => (T.frameSpec.scratch_disj r hs).2.1 h
 public theorem cs_not_ra {r : T.Reg} (h : r ∈ T.frame.calleeSaved) :
@@ -200,7 +204,7 @@ public theorem isMoveGpr_abi {saved : List T.Reg} {r : T.Reg}
     (h : isMoveGpr T.toIsa saved r = false) : ¬IsAbi T r ∧ r ∉ T.frame.scratch := by
   simp only [isMoveGpr, isAllocGpr, Bool.or_eq_false_iff, List.contains_eq_mem,
     decide_eq_false_iff_not] at h
-  exact ⟨fun h' => by rcases h' with h' | h' <;> simp_all, h.2⟩
+  exact ⟨fun h' => h'.elim h.1.1.2 h.1.2, h.2⟩
 
 end RegH
 
@@ -1332,18 +1336,20 @@ private theorem bv_shiftLeft_shiftLeft {w : Nat} (a : BitVec w) (k1 k2 : Nat) :
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   rw [Nat.mod_mul_mod, Nat.pow_add, Nat.mul_assoc]
 
+private abbrev finishLea64 : Option DefFact → Option (Option Nat × Nat × AddrScale × Int64)
+  | some (.scaleOff idx sh disp) =>
+    if Nat.beq sh 0 then none
+    else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
+  | some (.addrSum b idx sh disp) =>
+    if Nat.beq sh 0 && disp == 0#64 then none
+    else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
+  | _ => none
+
 private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x : Nat} {vx c rv : BitVec 64}
     (hmx : ⟨i64, vx, x⟩ ∈ G) (hrv : rv = vx + c)
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
-    (h : (match some (recordAddVarImm defs x c) with
-      | some (.scaleOff idx sh disp) =>
-        if Nat.beq sh 0 then none
-        else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-      | some (.addrSum b idx sh disp) =>
-        if Nat.beq sh 0 && disp == 0#64 then none
-        else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-      | _ => none) = some (base?, idx, sc, disp)) :
+    (h : finishLea64 (some (recordAddVarImm defs x c)) = some (base?, idx, sc, disp)) :
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
@@ -1391,14 +1397,7 @@ private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
        (defs.find? x).bind (recordAddBase · y (defs.find? y)) <|>
        (defs.find? y).bind (recordAddBase · x (defs.find? x))).getD
          (.addrSum x y 0 0) = df →
-      (match some df with
-      | some (.scaleOff idx sh disp) =>
-        if Nat.beq sh 0 then none
-        else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-      | some (.addrSum b idx sh disp) =>
-        if Nat.beq sh 0 && disp == 0#64 then none
-        else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-      | _ => none) = some (base?, idx, sc, disp) →
+      finishLea64 (some df) = some (base?, idx, sc, disp) →
       ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
         (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
         vx + vy = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
@@ -1470,7 +1469,7 @@ private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
               simp only [BitVec.shiftLeft_zero]; rw [hvy]; ac_rfl⟩
         | _ => rega_absurd hk
   obtain ⟨b, i, sh, d, rfl, vb, vi, hb, hi, he⟩ := hsum
-  dsimp only at h; rega_peelIf _ at h
+  dsimp only [finishLea64] at h; rega_peelIf _ at h
   obtain ⟨sc0, hsc, he0⟩ := Option.map_eq_some_iff.mp h; cases he0
   exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
     simp [he, addrScale_ofShift_eq hsc, Int64.toBitVec_ofBitVec]⟩
@@ -1481,15 +1480,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
     (h : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
-      | _ =>
-        match some (recordAddVarImm defs x c) with
-        | some (.scaleOff idx sh disp) =>
-          if Nat.beq sh 0 then none
-          else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-        | some (.addrSum b idx sh disp) =>
-          if Nat.beq sh 0 && disp == 0#64 then none
-          else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-        | _ => none) = some (base?, idx, sc, disp)) :
+      | _ => finishLea64 (some (recordAddVarImm defs x c))) = some (base?, idx, sc, disp)) :
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
@@ -1554,36 +1545,15 @@ private theorem extractLea64_add_vi (defs : Trie DefFact) (x : Nat) (c : BitVec 
     extractLea64 defs (.add (.bits 64)) (.var x, .imm c, ()) =
       match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
-      | _ => match some (recordAddVarImm defs x (c.setWidth 64)) with
-        | some (.scaleOff idx sh disp) =>
-          if Nat.beq sh 0 then none
-          else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-        | some (.addrSum b idx sh disp) =>
-          if Nat.beq sh 0 && disp == 0#64 then none
-          else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-        | _ => none := rfl
+      | _ => finishLea64 (some (recordAddVarImm defs x (c.setWidth 64))) := rfl
 private theorem extractLea64_add_vv (defs : Trie DefFact) (x y : Nat) :
     extractLea64 defs (.add (.bits 64)) (.var x, .var y, ()) =
-      match some (recordAddVarVar defs x y) with
-      | some (.scaleOff idx sh disp) =>
-        if Nat.beq sh 0 then none
-        else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-      | some (.addrSum b idx sh disp) =>
-        if Nat.beq sh 0 && disp == 0#64 then none
-        else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-      | _ => none := rfl
+      finishLea64 (some (recordAddVarVar defs x y)) := rfl
 private theorem extractLea64_sub_vi (defs : Trie DefFact) (x : Nat) (c : BitVec 64) :
     extractLea64 defs (.sub (.bits 64)) (.var x, .imm c, ()) =
       match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d - c))
-      | _ => match some (recordAddVarImm defs x (-(c.setWidth 64))) with
-        | some (.scaleOff idx sh disp) =>
-          if Nat.beq sh 0 then none
-          else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
-        | some (.addrSum b idx sh disp) =>
-          if Nat.beq sh 0 && disp == 0#64 then none
-          else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
-        | _ => none := rfl
+      | _ => finishLea64 (some (recordAddVarImm defs x (-(c.setWidth 64)))) := rfl
 private theorem extractLea64_shl_vi (defs : Trie DefFact) (x : Nat) (k : BitVec 64) :
     extractLea64 defs (.shl (.bits 64)) (.var x, .imm k, ()) =
       let shlOk := match defs.find? x with

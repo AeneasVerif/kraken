@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.AbiLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Amd64.IselStepRules
 import Kraken.X64.Parser
 
@@ -143,15 +145,15 @@ private theorem x64PopD_fallsTo (r : Reg64) (v : BitVec 64) {R : Mem 64 → Prop
 
 private theorem bv64_sub_add_left (x : BitVec 64) (a b : Nat) :
     x - BitVec.ofNat 64 (a + b) + BitVec.ofNat 64 a = x - BitVec.ofNat 64 b := by
-  bv_omega
+  rw [BitVec.ofNat_add]; wnf_omega
 
 private theorem bv64_sub_sub_ofNat (x : BitVec 64) (a b : Nat) :
     x - BitVec.ofNat 64 a - BitVec.ofNat 64 b = x - BitVec.ofNat 64 (a + b) := by
-  bv_omega
+  rw [BitVec.ofNat_add]; wnf_omega
 
 private theorem bv64_add_add_ofNat (x : BitVec 64) (a b : Nat) :
     x + BitVec.ofNat 64 a + BitVec.ofNat 64 b = x + BitVec.ofNat 64 (a + b) := by
-  bv_omega
+  rw [BitVec.ofNat_add]; wnf_omega
 
 private theorem x64SubSpRem_wp [Host] (rem : Nat) (s : MachineData) :
     Program.wp (emitClean (x64SubSpRemIns rem))
@@ -576,7 +578,7 @@ private theorem x64CallReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineDat
   exact x64Call_cont rfl (by isel_x64_frame)
     (Mem.storeInt_sep _ 8 bs G s.dmem ⟨hbs, hl⟩ (Host.addrOf (k + 1)).toBitVec.toInt) hk
 
-public theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
+private theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
     {post : MachineState → Prop}
     (hc : (x64JmpReg r).IsInfixAt Host.prog k)
     (hk : ∀ s' : MachineData,
@@ -639,7 +641,7 @@ public theorem x64CallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg64
       | succ _ => simp [x64CallReg, emitClean] at hi
   have ⟨hr10, hr11⟩ := ne_of_not_mem_x64Scratch hr
   have hshift : idx.setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * idx.toNat) := by
-    bv_omega
+    wnf_omega
   refine x64SymAddr_spec (h := h) (k := k) (sym := tblName) (rd := .r10) (s := s)
     h1 fun s1 ⟨hr10_1, hmem1⟩ hfr1 => ?_
   have hr_1 : s1.regs.get64 r = idx.setWidth 64 := by

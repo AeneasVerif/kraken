@@ -125,14 +125,23 @@ private theorem emitClean_map_fst2 {α β γ} {x : Option (List Instr × α × �
     {c : List Directive} {a : α}
     (h : emitCleanPair (x.map fun p => (p.1, p.2.1)) = some (c, a)) :
     ∃ b g, x.map (fun p => (emitClean p.1, p.2.1, p.2.2.1, p.2.2.2)) = some (c, a, b, g) := by
-  rcases x with _ | ⟨ci, a', b, g⟩ <;> simp_all [emitCleanPair]
+  rcases x with _ | ⟨ci, a', b, g⟩
+  · cases h
+  · dsimp only [Option.map, emitCleanPair] at h ⊢
+    rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
+    exact ⟨b, g, rfl⟩
 
 private theorem emitClean_map_fst3 {α β γ} {x : Option (List Instr × α × β × γ)}
     {c : List Directive} {a : α} {b : β}
     (h : (x.map fun (ci, cl, s', _) => (ci, cl, s')).map
       (fun (ci, cl, s') => (emitClean ci, cl, s')) = some (c, a, b)) :
     ∃ g, x.map (fun p => (emitClean p.1, p.2.1, p.2.2.1, p.2.2.2)) = some (c, a, b, g) := by
-  rcases x with _ | ⟨ci, a', b', g⟩ <;> simp_all
+  rcases x with _ | ⟨ci, a', b', g⟩
+  · cases h
+  · dsimp only [Option.map] at h ⊢
+    rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, h2⟩
+    rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
+    exact ⟨g, rfl⟩
 
 private theorem armLoadTailAddrScr_wp {h : Host} {k : Nat}
     {scr1 scrOut : List (Reg × BitVec 64)} {sa1 saOut : Option (ScrAddr Reg)}
@@ -238,7 +247,10 @@ public theorem armLoadAddrScr_spec {fn h k scr sa t rd a c clob scrOut saOut v s
   | none => simp [hsc] at hc
   | some scale =>
     simp only [hsc, bind, Option.bind_some] at hc
-    have hva : armAddrValid scale a = true := by cases h' : armAddrValid scale a <;> simp_all
+    have hva : armAddrValid scale a = true := by
+      cases h' : armAddrValid scale a with
+      | false => simp [h'] at hc
+      | true => rfl
     rw [show (!armAddrValid scale a) = false by simp [hva]] at hc
     simp only [Bool.false_eq_true, ↓reduceIte] at hc
     have hsetup := armSetupAddrScr2_wp scr sa scale a s haregs hva hscr hsa
@@ -429,16 +441,8 @@ public theorem armLoadSextDir_wp [Host] {m : Nat} {d : XReg} {addr : AddrExpr} {
   dsimp only [loadVal] at hload; rw [Option.bind_eq_some_iff] at hload
   rcases hload with ⟨i, hi, hv⟩
   have hns : m = 8 ∨ m = 16 ∨ m = 32 := by
-    by_cases h8 : m = 8
-    · exact Or.inl h8
-    · by_cases h16 : m = 16
-      · exact Or.inr (Or.inl h16)
-      · by_cases h32 : m = 32
-        · exact Or.inr (Or.inr h32)
-        · exfalso; revert hdir
-          cases m with
-          | zero => intro hdir; cases hdir
-          | succ _ => simp_all [armLoadSextDirI]
+    revert hdir; dsimp only [armLoadSextDirI]
+    split <;> first | (intro _; simp; done) | (intro h; cases h)
   let scale := m / 8
   rcases hns with rfl | rfl | rfl
   all_goals
@@ -558,7 +562,10 @@ public theorem armLoadSextAddrScr_spec {fn h k scr sa m n rd a c clob scrOut saO
     | none => rw [hsc] at hc; cases hc
     | some scale =>
       simp only [hsc, bind, Option.bind_some] at hc
-      have hva : armAddrValid scale a = true := by cases h' : armAddrValid scale a <;> simp_all
+      have hva : armAddrValid scale a = true := by
+        cases h' : armAddrValid scale a with
+        | false => simp [h'] at hc
+        | true => rfl
       rw [show (!armAddrValid scale a) = false by simp [hva]] at hc
       simp only [Bool.false_eq_true, ↓reduceIte] at hc
       have hsetup := armSetupAddrScr2_wp scr sa scale a s haregs hva hscr hsa
@@ -650,12 +657,12 @@ public theorem armLoadSextZextIdx_spec {h : Host} {k m n : Nat} {rd base idx : R
   exact (armLoadSextZextIdxAddrScr_spec (fn := armLoadSextZextIdxAddrScr) rfl hc'' hrd hbase hidx
     (scrOk_nil s) trivial hvb hvi hv).conseq fun _ ⟨h1, h2, _⟩ _ => ⟨h1, h2⟩
 
-public theorem getRegOrZr_low64_reg (regs : Reg64s) (x : XReg) :
+private theorem getRegOrZr_low64_reg (regs : Reg64s) (x : XReg) :
     regs.getRegOrZr (.low (.reg x) .W64) = (regs.getXReg x).toBitVec := by
   dsimp only [Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits]
   simp [BitVec.take]
 
-public theorem getRegOrZr_low64_xzr (regs : Reg64s) :
+private theorem getRegOrZr_low64_xzr (regs : Reg64s) :
     regs.getRegOrZr (.low .XZR .W64) = 0#64 := rfl
 
 private theorem getRegOrZr_low32_eq (regs : Reg64s) (rx : XRegOrXzr) :
@@ -668,7 +675,7 @@ private theorem getRegOrZr_low32_eq (regs : Reg64s) (rx : XRegOrXzr) :
     dsimp only [Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base]
     simp [BitVec.take, hi]
 
-public theorem armStoreValInScr_wp [Host] {scr : List (Reg × BitVec 64)} {t : Ty}
+private theorem armStoreValInScr_wp [Host] {scr : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {v : Val t} {s : MachineData}
     {valSetup : List Instr} {rx : XRegOrXzr} {scr' : List (Reg × BitVec 64)}
     (hpa : armStoreValInScr scr t pa = some (valSetup, rx, scr'))
@@ -764,7 +771,7 @@ public theorem armStoreValInScr_wp [Host] {scr : List (Reg × BitVec 64)} {t : T
         refine ⟨by decide, ⟨_, rfl, hn64, ?_⟩, hdm, hst, hx, hsp, hscr'⟩
         rw [getRegOrZr_low64_reg, h17, BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq]
 
-public theorem armStoreValIn_wp [Host] {t : Ty} {pa : PArg Reg Empty ArmCond t}
+private theorem armStoreValIn_wp [Host] {t : Ty} {pa : PArg Reg Empty ArmCond t}
     {v : Val t} {s : MachineData} {valSetup : List Instr} {rx : XRegOrXzr}
     (hpa : armStoreValInIns t pa = some (valSetup, rx))
     (hp : armMach.PArgHolds s t pa v)
@@ -838,23 +845,10 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
           rw [hval.2]; rfl)))
   | float _ | pair _ _ => cases hdir
 
-public theorem armTy_of_armMemScale {t : Ty} {scale : Nat} (hsc : armMemScale t = some scale) :
+private theorem armTy_of_armMemScale {t : Ty} {scale : Nat} (hsc : armMemScale t = some scale) :
     t = .bool ∨ t = .bits 8 ∨ t = .bits 16 ∨ t = .bits 32 ∨ t = .bits 64 := by
-  match t with
-  | .bool => exact Or.inl rfl
-  | .bits 8 => exact Or.inr (Or.inl rfl)
-  | .bits 16 => exact Or.inr (Or.inr (Or.inl rfl))
-  | .bits 32 => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-  | .bits 64 => exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
-  | .bits n =>
-    rcases (by omega : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 ∨ (n ≠ 8 ∧ n ≠ 16 ∧ n ≠ 32 ∧ n ≠ 64))
-      with hn | hn | hn | hn | ⟨h1, h2, h3, h4⟩
-    · subst hn; exact Or.inr (Or.inl rfl)
-    · subst hn; exact Or.inr (Or.inr (Or.inl rfl))
-    · subst hn; exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-    · subst hn; exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
-    · exfalso; revert hsc; simp [armMemScale, h1, h2, h3, h4]
-  | .float _ | .pair _ _ => cases hsc
+  revert hsc; dsimp only [armMemScale]
+  split <;> first | (intro _; simp; done) | (intro h; cases h)
 
 private theorem armStoreValInScr_noX16 {scrA scrB : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {vs : List Instr} {rx : XRegOrXzr}
@@ -991,7 +985,10 @@ public theorem armStoreAddrScr_spec {fn h k scr sa t pa a c clob scrOut saOut v 
   rcases hc_in with ⟨⟨ci, cl', s'', sa''⟩, hc, hceq⟩; cases hceq
   dsimp only [armStoreAddrScrIns] at hc
   rcases Option.bind_eq_some_iff.mp hc with ⟨scale, hsc, hc'⟩
-  have hvaValid : armAddrValid scale a = true := by cases h' : armAddrValid scale a <;> simp_all
+  have hvaValid : armAddrValid scale a = true := by
+    cases h' : armAddrValid scale a with
+    | false => simp [h'] at hc'
+    | true => rfl
   rw [show (!armAddrValid scale a) = false by simp [hvaValid]] at hc'
   simp only [Bool.false_eq_true, ↓reduceIte, bind, Option.bind_eq_some_iff,
     Option.some.injEq, Prod.mk.injEq] at hc'

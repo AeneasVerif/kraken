@@ -290,9 +290,14 @@ public theorem pickPArgsCode_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s
     dsimp only [pickPArgsCode] at h
     obtain ⟨pa, hk, hg, hv, hp⟩ := tryArgPref_ok hA ha h
     obtain ⟨pas, hk', hg', hv', hp'⟩ := ih (k := fun pas => k (pa, pas)) hk
-    refine ⟨(pa, pas), hk', ?_, ?_, .cons hp hp'⟩
-    · cases pa <;> simp_all [tupArgGprs, PArg.gprs]
-    · cases pa <;> simp_all [tupArgVecs]
+    refine ⟨(pa, pas), hk',
+      fun _ hr => (List.mem_append.mp hr).elim (hg _) (hg' _), ?_, .cons hp hp'⟩
+    intro v hv0
+    rcases List.mem_append.mp hv0 with h1 | h2
+    · cases pa with
+      | vec v' => simp only [PArg.vecs, List.mem_singleton] at h1; exact hv v (h1 ▸ rfl)
+      | _ => nomatch h1
+    · exact hv' v h2
 
 private theorem pickPArgs_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {α : Type} {pref : List T.Cond} :
@@ -309,9 +314,14 @@ private theorem pickPArgs_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : 
     dsimp only [pickPArgs] at h
     obtain ⟨pa, hk, hg, hv, hp⟩ := tryArg_ok hA ha h
     obtain ⟨pas, hk', hg', hv', hp'⟩ := ih (k := fun pas => k (pa, pas)) hk
-    refine ⟨(pa, pas), hk', ?_, ?_, .cons hp hp'⟩
-    · cases pa <;> simp_all [tupArgGprs, PArg.gprs]
-    · cases pa <;> simp_all [tupArgVecs]
+    refine ⟨(pa, pas), hk',
+      fun _ hr => (List.mem_append.mp hr).elim (hg _) (hg' _), ?_, .cons hp hp'⟩
+    intro v hv0
+    rcases List.mem_append.mp hv0 with h1 | h2
+    · cases pa with
+      | vec v' => simp only [PArg.vecs, List.mem_singleton] at h1; exact hv v (h1 ▸ rfl)
+      | _ => nomatch h1
+    · exact hv' v h2
 
 private theorem findAddrCseGpr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {base idx sh : Nat} {d : BitVec 64}

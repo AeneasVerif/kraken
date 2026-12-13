@@ -4,6 +4,8 @@ public import LeanQbe.T.Rega
 public import LeanQbe.T.TargetLemmas
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # `RegaLemmas` Part 0: Slot Splices and `execMovi_spec`
@@ -576,25 +578,23 @@ private theorem defOk_addVarVar {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
   | none =>
     cases hy : defs.find? y with
     | none => rw [hx, hy] at hmid; exact hmid
-    | some dy =>
-      cases dy with
+    | some dy => cases dy with
       | imm64 c =>
-        have hc : vy = c := hdefs y (.imm64 c) hy vy hmy
-        subst hc; simpa using defOk_addVarImm hdefs hlt hmx (c := vy)
+        have hc := hdefs y (.imm64 c) hy vy hmy; subst hc
+        simpa using defOk_addVarImm hdefs hlt hmx (c := vy)
       | _ => rw [hx, hy] at hmid; exact hmid
   | some dx =>
     cases dx with
     | imm64 c =>
-      have hc : vx = c := hdefs x (.imm64 c) hx vx hmx
-      subst hc; simpa [BitVec.add_comm] using defOk_addVarImm hdefs hlt hmy (c := vx)
+      have hc := hdefs x (.imm64 c) hx vx hmx; subst hc
+      simpa [BitVec.add_comm] using defOk_addVarImm hdefs hlt hmy (c := vx)
     | _ =>
       cases hy : defs.find? y with
       | none => rw [hx, hy] at hmid; exact hmid
-      | some dy =>
-        cases dy with
+      | some dy => cases dy with
         | imm64 c =>
-          have hc : vy = c := hdefs y (.imm64 c) hy vy hmy
-          subst hc; simpa using defOk_addVarImm hdefs hlt hmx (c := vy)
+          have hc := hdefs y (.imm64 c) hy vy hmy; subst hc
+          simpa using defOk_addVarImm hdefs hlt hmx (c := vy)
         | _ => rw [hx, hy] at hmid; exact hmid
 
 private theorem defOk_rmwBin {G : VCtx} {nv w : Nat} {op : RmwOp}
@@ -654,29 +654,20 @@ private theorem recordMulVarImm_ok {G : VCtx} {nv n x : Nat} {vx c : BitVec n} {
   by_cases hn64 : n = 64
   · subst hn64
     rw [ite_eq_left (Nat.beq_eq.mpr rfl), BitVec.setWidth_eq] at hd
-    have hm3 : vx * 3#64 = vx + (vx <<< 1) + 0#64 := by
-      simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
-    have hm5 : vx * 5#64 = vx + (vx <<< 2) + 0#64 := by
-      simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
-    have hm9 : vx * 9#64 = vx + (vx <<< 3) + 0#64 := by
-      simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+    have hsum {sh : Nat} (hm : vx * c = vx + (vx <<< sh) + 0#64) :
+        DefOk (⟨i64, vx * c, nv⟩ :: G) nv (.addrSum x x sh 0) :=
+      ⟨fun v hv => by
+        cases mem_cons_top hlt hv
+        exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm⟩,
+       ⟨vx * c, List.mem_cons_self⟩⟩
     by_cases hc3 : c = 3#64
-    · subst hc3; cases hd
-      refine ⟨fun v hv => ?_, ⟨vx * 3#64, List.mem_cons_self⟩⟩
-      cases mem_cons_top hlt hv
-      exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm3⟩
+    · subst hc3; cases hd; exact hsum (by wnf_omega)
     · rw [ite_eq_right (fun h => hc3 (beq_iff_eq.mp h))] at hd
       by_cases hc5 : c = 5#64
-      · subst hc5; cases hd
-        refine ⟨fun v hv => ?_, ⟨vx * 5#64, List.mem_cons_self⟩⟩
-        cases mem_cons_top hlt hv
-        exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm5⟩
+      · subst hc5; cases hd; exact hsum (by wnf_omega)
       · rw [ite_eq_right (fun h => hc5 (beq_iff_eq.mp h))] at hd
         by_cases hc9 : c = 9#64
-        · subst hc9; cases hd
-          refine ⟨fun v hv => ?_, ⟨vx * 9#64, List.mem_cons_self⟩⟩
-          cases mem_cons_top hlt hv
-          exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm9⟩
+        · subst hc9; cases hd; exact hsum (by wnf_omega)
         · rw [ite_eq_right (fun h => hc9 (beq_iff_eq.mp h))] at hd
           obtain ⟨_, rfl⟩ := ite_some_none_eq_some hd
           refine ⟨Nat.le_refl 64, fun v hv => ?_⟩
@@ -1449,6 +1440,38 @@ private theorem trel_abiHolds_vzero {T : Target} {s s' : T.mach.MData}
         simp [hi, show (i : Nat) < 128 by omega]
       rw [hsw (T.mach.getVec s' vr), hlow vr, ← hsw (T.mach.getVec s vr), h1.2]
 
+private theorem cond_vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool}
+    {ts : List Ty} {locs : Tup (AbiReg T.Reg T.VReg) ts} {xs : Tup Val ts} {k : Nat}
+    {s : T.mach.MData} {post : T.mach.State → Prop} (vz? : Option (List T.Directive))
+    (hspec : ∀ {vz}, vz? = some vz → ∃ vClob,
+      T.mach.FallsTo T.gpr.condReads host k vz [] vClob FlagMask.none s
+        (fun s' => (∀ vr, (T.mach.getVec s' vr).setWidth 128 =
+          (T.mach.getVec s vr).setWidth 128) ∧ T.mach.mem s' = T.mach.mem s) post)
+    (hc : (if usesYmm && abiVecs128Ok ts then vz?.getD [] else []).IsInfixAt (T.mach.prog host) k)
+    (hab : TRel (T.mach.AbiHolds s) locs xs)
+    (kont : ∀ s', TRel (T.mach.AbiHolds s') locs xs →
+      (∀ r, T.mach.getGpr s' r = T.mach.getGpr s r) → T.mach.mem s' = T.mach.mem s →
+      T.mach.Run host
+        (k + (if usesYmm && abiVecs128Ok ts then vz?.getD [] else []).length) s' post) :
+    T.mach.Run host k s post := by
+  cases hdo : usesYmm && abiVecs128Ok ts with
+  | false =>
+    simpa only [hdo, Bool.false_eq_true, ↓reduceIte, List.length_nil, Nat.add_zero] using
+      kont s hab (fun _ => rfl) rfl
+  | true =>
+    have h128 : abiVecs128Ok ts = true := (Bool.and_eq_true _ _).mp hdo |>.2
+    cases hvz : vz? with
+    | none =>
+      simpa only [hdo, hvz, ↓reduceIte, Option.getD_none, List.length_nil, Nat.add_zero] using
+        kont s hab (fun _ => rfl) rfl
+    | some vz =>
+      obtain ⟨_, hft⟩ := hspec hvz
+      refine hft (by simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hc)
+        fun s' ⟨hlow, hmem⟩ hfr => ?_
+      simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using
+        kont s' (trel_abiHolds_vzero (fun r => hfr.1 r List.not_mem_nil) hlow h128 hab)
+          (fun r => hfr.1 r List.not_mem_nil) hmem
+
 /-- Conditional `vzeroupper` preserves all GPRs, memory, and `≤ 128`-bit ABI register holdings. -/
 public theorem vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool} {ts : List Ty}
     {locs : Tup (AbiReg T.Reg T.VReg) ts} {xs : Tup Val ts} {k : Nat} {s : T.mach.MData}
@@ -1458,26 +1481,9 @@ public theorem vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool} {
     (kont : ∀ s', TRel (T.mach.AbiHolds s') locs xs →
       (∀ r, T.mach.getGpr s' r = T.mach.getGpr s r) → T.mach.mem s' = T.mach.mem s →
       T.mach.Run host (k + (T.frame.preCallVzero (usesYmm && abiVecs128Ok ts)).length) s' post) :
-    T.mach.Run host k s post := by
-  dsimp only [FrameIsa.preCallVzero] at hc kont
-  cases hdo : usesYmm && abiVecs128Ok ts with
-  | false =>
-    have h0 := kont s hab (fun _ => rfl) rfl
-    simpa only [hdo, Bool.false_eq_true, ↓reduceIte, List.length_nil, Nat.add_zero] using h0
-  | true =>
-    have h128 : abiVecs128Ok ts = true := (Bool.and_eq_true _ _).mp hdo |>.2
-    cases hvz : T.frame.preCallVzero? with
-    | none =>
-      have h0 := kont s hab (fun _ => rfl) rfl
-      simpa only [hdo, hvz, ↓reduceIte, Option.getD_none, List.length_nil, Nat.add_zero] using h0
-    | some vz =>
-      have hc' : vz.IsInfixAt (T.mach.prog host) k := by
-        simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hc
-      obtain ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
-      refine hft hc' fun s' ⟨hlow, hmem⟩ hfr => ?_
-      have hrun := kont s' (trel_abiHolds_vzero (fun r => hfr.1 r List.not_mem_nil) hlow h128 hab)
-        (fun r => hfr.1 r List.not_mem_nil) hmem
-      simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hrun
+    T.mach.Run host k s post :=
+  cond_vzero_abi_ok T.frame.preCallVzero?
+    (fun hvz => let ⟨vClob, h⟩ := T.frameSpec.spec.preCallVzero_spec hvz; ⟨vClob, h⟩) hc hab kont
 
 /-- Conditional epilogue `vzeroupper` preserves all GPRs, memory, and `≤ 128`-bit ABI holdings. -/
 public theorem epilogue_vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool}
@@ -1488,26 +1494,9 @@ public theorem epilogue_vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm 
     (kont : ∀ s', TRel (T.mach.AbiHolds s') locs xs →
       (∀ r, T.mach.getGpr s' r = T.mach.getGpr s r) → T.mach.mem s' = T.mach.mem s →
       T.mach.Run host (k + (T.frame.epilogueVzero (usesYmm && abiVecs128Ok ts)).length) s' post) :
-    T.mach.Run host k s post := by
-  dsimp only [FrameIsa.epilogueVzero] at hc kont
-  cases hdo : usesYmm && abiVecs128Ok ts with
-  | false =>
-    have h0 := kont s hab (fun _ => rfl) rfl
-    simpa only [hdo, Bool.false_eq_true, ↓reduceIte, List.length_nil, Nat.add_zero] using h0
-  | true =>
-    have h128 : abiVecs128Ok ts = true := (Bool.and_eq_true _ _).mp hdo |>.2
-    cases hvz : T.frame.epilogueVzero? with
-    | none =>
-      have h0 := kont s hab (fun _ => rfl) rfl
-      simpa only [hdo, hvz, ↓reduceIte, Option.getD_none, List.length_nil, Nat.add_zero] using h0
-    | some vz =>
-      have hc' : vz.IsInfixAt (T.mach.prog host) k := by
-        simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hc
-      obtain ⟨vClob, hft⟩ := T.frameSpec.spec.epilogueVzero_spec hvz
-      refine hft hc' fun s' ⟨hlow, hmem⟩ hfr => ?_
-      have hrun := kont s' (trel_abiHolds_vzero (fun r => hfr.1 r List.not_mem_nil) hlow h128 hab)
-        (fun r => hfr.1 r List.not_mem_nil) hmem
-      simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hrun
+    T.mach.Run host k s post :=
+  cond_vzero_abi_ok T.frame.epilogueVzero?
+    (fun hvz => let ⟨vClob, h⟩ := T.frameSpec.spec.epilogueVzero_spec hvz; ⟨vClob, h⟩) hc hab kont
 
 end Rega
 end LeanQbe.T

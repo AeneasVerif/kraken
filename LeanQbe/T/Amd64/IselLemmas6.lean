@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.Amd64.IselLemmas4
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 6 (`opBinLeaMul?` & `x64Gpr.testJcc`)
@@ -24,16 +26,6 @@ private theorem ite_else_none_eq {α : Type} {b : Bool} {x : Option α} {y : α}
   cases b with
   | false => cases h
   | true => exact ⟨rfl, h⟩
-
-private theorem ite_pos_b {α : Type} {b : Bool} (hb : b = true) (t e : α) :
-    (if b then t else e) = t := by
-  subst hb; rfl
-
-private theorem ite_neg_b {α : Type} {b : Bool} (hb : ¬b = true) (t e : α) :
-    (if b then t else e) = e := by
-  cases b with
-  | false => rfl
-  | true => exact absurd rfl hb
 
 private theorem dif_neg_p {P : Prop} [inst : Decidable P] (hnp : ¬P) {α : Type}
     (t : P → α) (e : ¬P → α) : @dite α P inst t e = e hnp := by
@@ -120,25 +112,25 @@ private theorem fallsTo_shl2_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : Mac
     · intro h; cases h
 
 private theorem bv_mul3 {w : Width} (v : BitVec w.bits) : v + (v <<< 1) = v * 3#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem bv_mul5 {w : Width} (v : BitVec w.bits) : v + (v <<< 2) = v * 5#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem bv_mul9 {w : Width} (v : BitVec w.bits) : v + (v <<< 3) = v * 9#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem bv_mul6 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) + (v + (v <<< 1)) = v * 6#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem bv_mul10 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 2)) + (v + (v <<< 2)) = v * 10#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem bv_mul12 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) <<< 2 = v * 12#w.bits := by
-  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
+  cases w <;> dsimp only [Width.bits] <;> wnf_omega
 
 private theorem opBinLeaMul_isMul {w : Width} {k : AluBinKind} {ra : Reg64} {cb : BitVec w.bits}
     {rd : Reg64} {res : List Instr × FlagMask} (h : opBinLeaMul? w k ra cb rd = some res) :
@@ -221,25 +213,25 @@ public theorem opBin_leaMul_z [Host] {E : Int64 → MachineData → Prop} (z32 :
   rcases hcond.1.1 with rfl
   have hw3264 : w = .W32 ∨ w = .W64 := hcond.1.2
   by_cases h3 : (cb == 3#w.bits) = true
-  · rw [ite_pos_b h3] at hlea1; cases hlea1; rw [beq_iff_eq.mp h3]
+  · rw [ite_eq_left h3] at hlea1; cases hlea1; rw [beq_iff_eq.mp h3]
     exact opBin_leaMul_one_z z32 w hw3264 ra rd .s2 3#w.bits va s hra (bv_mul3 va)
-  · rw [ite_neg_b h3] at hlea1
+  · rw [ite_eq_right h3] at hlea1
     by_cases h5 : (cb == 5#w.bits) = true
-    · rw [ite_pos_b h5] at hlea1; cases hlea1; rw [beq_iff_eq.mp h5]
+    · rw [ite_eq_left h5] at hlea1; cases hlea1; rw [beq_iff_eq.mp h5]
       exact opBin_leaMul_one_z z32 w hw3264 ra rd .s4 5#w.bits va s hra (bv_mul5 va)
-    · rw [ite_neg_b h5] at hlea1
+    · rw [ite_eq_right h5] at hlea1
       by_cases h9 : (cb == 9#w.bits) = true
-      · rw [ite_pos_b h9] at hlea1; cases hlea1; rw [beq_iff_eq.mp h9]
+      · rw [ite_eq_left h9] at hlea1; cases hlea1; rw [beq_iff_eq.mp h9]
         exact opBin_leaMul_one_z z32 w hw3264 ra rd .s8 9#w.bits va s hra (bv_mul9 va)
-      · rw [ite_neg_b h9] at hlea1
+      · rw [ite_eq_right h9] at hlea1
         by_cases h6 : (cb == 6#w.bits) = true
-        · rw [ite_pos_b h6] at hlea1; cases hlea1; rw [beq_iff_eq.mp h6]
+        · rw [ite_eq_left h6] at hlea1; cases hlea1; rw [beq_iff_eq.mp h6]
           exact opBin_leaMul_add_z z32 w hw3264 ra rd .s2 6#w.bits va s hra (bv_mul6 va)
-        · rw [ite_neg_b h6] at hlea1
+        · rw [ite_eq_right h6] at hlea1
           by_cases h10 : (cb == 10#w.bits) = true
-          · rw [ite_pos_b h10] at hlea1; cases hlea1; rw [beq_iff_eq.mp h10]
+          · rw [ite_eq_left h10] at hlea1; cases hlea1; rw [beq_iff_eq.mp h10]
             exact opBin_leaMul_add_z z32 w hw3264 ra rd .s4 10#w.bits va s hra (bv_mul10 va)
-          · rw [ite_neg_b h10] at hlea1
+          · rw [ite_eq_right h10] at hlea1
             obtain ⟨h12, hlea2⟩ := ite_else_none_eq hlea1
             cases hlea2; rw [beq_iff_eq.mp h12]
             exact opBin_leaMul_shl2_z z32 w hw3264 ra rd va s hra
@@ -460,10 +452,10 @@ public theorem opBinClobRegs_subset_scratch (w : Width) (k : AluBinKind)
   intro r hr
   delta opBinClobRegs at hr
   by_cases hhit : (opBinDispHit w k pa pb vh || opBinDecIncHit w k pa pb vh) = true
-  · rw [ite_pos_b hhit] at hr
+  · rw [ite_eq_left hhit] at hr
     rcases List.mem_singleton.mp hr with rfl
     exact List.mem_cons_self
-  · rw [ite_neg_b hhit] at hr
+  · rw [ite_eq_right hhit] at hr
     delta opBinCoreClobRegs at hr; dsimp only at hr
     rcases List.mem_cons.mp hr with rfl | hrest
     · exact List.mem_cons_self
@@ -471,18 +463,18 @@ public theorem opBinClobRegs_subset_scratch (w : Width) (k : AluBinKind)
       · cases pa <;> cases pb <;> dsimp only at hr10 <;> try cases hr10
         · rename_i ra cb
           by_cases hru : regImmUsesR10 w k ra cb rd = true
-          · rw [ite_pos_b hru] at hr10
+          · rw [ite_eq_left hru] at hr10
             rcases List.mem_singleton.mp hr10 with rfl; simp [x64Scratch]
-          · rw [ite_neg_b hru] at hr10; cases hr10
+          · rw [ite_eq_right hru] at hr10; cases hr10
         · rename_i ca rb
           by_cases hru : (k.isComm && regImmUsesR10 w k rb ca rd) = true
-          · rw [ite_pos_b hru] at hr10
+          · rw [ite_eq_left hru] at hr10
             rcases List.mem_singleton.mp hr10 with rfl; simp [x64Scratch]
-          · rw [ite_neg_b hru] at hr10; cases hr10
+          · rw [ite_eq_right hru] at hr10; cases hr10
       · by_cases h11 : opBinUsesR11 w k pa pb rd = true
-        · rw [ite_pos_b h11] at hr11
+        · rw [ite_eq_left h11] at hr11
           rcases List.mem_singleton.mp hr11 with rfl; simp [x64Scratch]
-        · rw [ite_neg_b h11] at hr11; cases hr11
+        · rw [ite_eq_right h11] at hr11; cases hr11
 
 private theorem opBin_regImm_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     (k : AluBinKind) (ra rd : Reg64) (cb va : BitVec w.bits) (s : MachineData)
@@ -638,14 +630,14 @@ private theorem opBin_leaReg_z [Host] {E : Int64 → MachineData → Prop} (z32 
   subst hk
   have hw3264 : w = .W32 ∨ w = .W64 := hcond.1.1.2
   by_cases h1 : (rb != .rsp) = true
-  · rw [ite_pos_b h1] at hlea1; cases hlea1
+  · rw [ite_eq_left h1] at hlea1; cases hlea1
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaSIB_z w hw3264 s rd ra rb)) ?_
     rintro s' ⟨rv, hrv, hrvz, rfl⟩
     exact ⟨opBinPostZ_of_set64 (by rw [hrv, hra, hrb]; rfl)
       (fun _ hw => by rw [hrvz hw, hra, hrb]; rfl) (updFlags_of_status_eq rfl _),
       fun h => absurd rfl h⟩
-  · rw [ite_neg_b h1] at hlea1
+  · rw [ite_eq_right h1] at hlea1
     obtain ⟨_, hlea2⟩ := ite_else_none_eq hlea1
     cases hlea2
     simp only [emitClean_cons, emitClean_nil]
@@ -755,7 +747,7 @@ private theorem opBin_andMask_z [Host] {E : Int64 → MachineData → Prop} (z32
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_width_iff, beq_iff_eq] at hcond
   rcases hcond with ⟨rfl, hw3264⟩
   by_cases hff : (cb == 0xff#w.bits) = true
-  · rw [ite_pos_b hff] at hm1; cases hm1
+  · rw [ite_eq_left hff] at hm1; cases hm1
     have hff' := beq_iff_eq.mp hff; subst hff'
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx8 s rd ra)) ?_
@@ -766,9 +758,9 @@ private theorem opBin_andMask_z [Host] {E : Int64 → MachineData → Prop} (z32
     exact ⟨opBinPostZ_of_set64 (by rw [hva, h1]; rfl)
       (fun _ hw => by rw [hva, h2 hw]; rfl) (updFlags_of_status_eq rfl _),
       fun h => absurd rfl h⟩
-  · rw [ite_neg_b hff] at hm1
+  · rw [ite_eq_right hff] at hm1
     by_cases hffff : (cb == 0xffff#w.bits) = true
-    · rw [ite_pos_b hffff] at hm1; cases hm1
+    · rw [ite_eq_left hffff] at hm1; cases hm1
       have hffff' := beq_iff_eq.mp hffff; subst hffff'
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx16 s rd ra)) ?_
@@ -779,7 +771,7 @@ private theorem opBin_andMask_z [Host] {E : Int64 → MachineData → Prop} (z32
       exact ⟨opBinPostZ_of_set64 (by rw [hva, h1]; rfl)
         (fun _ hw => by rw [hva, h2 hw]; rfl) (updFlags_of_status_eq rfl _),
         fun h => absurd rfl h⟩
-    · rw [ite_neg_b hffff] at hm1
+    · rw [ite_eq_right hffff] at hm1
       obtain ⟨h32m, hm2⟩ := ite_else_none_eq hm1; clear hm1
       obtain ⟨hw64, hcb⟩ := Bool.and_eq_true_iff.mp h32m
       have hw64' := (beq_width_iff w .W64).mp hw64; subst hw64'
@@ -909,7 +901,8 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
         · simp only [h3, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
           rcases hm with ⟨rfl, rfl⟩
           simp only [emitClean_cons, emitClean_nil]
-          have h3' : k = .sub ∧ rb = rd := by cases k <;> simp_all [beq_reg64_iff]
+          have h3' : k = .sub ∧ rb = rd := by
+            simp only [Bool.and_eq_true, beq_iff_eq, beq_reg64_iff] at h3; exact h3
           rcases h3' with ⟨rfl, rfl⟩
           have hra_ne : ra ≠ rb := fun h => h1 ((beq_reg64_iff ra rb).2 h)
           refine wk_rd (Program.wp.cons (Directive.FallsTo.wp (fallsTo_negW w s rb)) ?_)
@@ -968,10 +961,13 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
               rcases hm with ⟨rfl, rfl⟩
               simp only [emitClean_cons, emitClean_nil]
               have hrbeq : (rb == rd) = true := by
-                cases hbb : (rb == rd) <;> simp_all [bne]
+                simpa [bne] using h4
               have hr11 : opBinUsesR11 w k (.gpr ra) (.gpr rb) rd = true := by
                 delta opBinUsesR11; dsimp only
-                cases hbb : (ra == rd) <;> simp_all [bne]
+                have h1f : (ra == rd) = false := Bool.eq_false_iff.mpr h1
+                have h2f : (k.isComm && rb == rd) = false := Bool.eq_false_iff.mpr h2
+                have h3f : (k == .sub && rb == rd) = false := Bool.eq_false_iff.mpr h3
+                rw [h1f, h2f, h3f, hlea, hrbeq]; rfl
               have hclob_eq : opBinCoreClobRegs w k (.gpr ra) (.gpr rb) rd = [rd, .r11] := by
                 delta opBinCoreClobRegs; dsimp only; rw [hr11]; rfl
               rw [hclob_eq]
@@ -1010,7 +1006,7 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
       (hargs ra (List.mem_append_left _ List.mem_cons_self)) hpa.2 hm
   · rename_i ca rb; rcases hpa with rfl; have hrb := hpb.2
     by_cases hsub0 : (k == .sub && ca == 0) = true
-    · rw [ite_pos_b hsub0] at hm
+    · rw [ite_eq_left hsub0] at hm
       have hsub0' : k = .sub ∧ ca = 0#w.bits := by
         simp only [Bool.and_eq_true, beq_iff_eq] at hsub0; exact hsub0
       rcases hsub0' with ⟨rfl, rfl⟩
@@ -1028,9 +1024,9 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
         hz1 (updFlags_maskAll _ _), fun _ hw => by
         rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩, fun _ => by
         simpa [AluFlagOk, hrd1] using hzf⟩
-    · rw [ite_neg_b hsub0] at hm
+    · rw [ite_eq_right hsub0] at hm
       by_cases hsub1 : (k == .sub && ca == ~~~0#w.bits) = true
-      · rw [ite_pos_b hsub1] at hm
+      · rw [ite_eq_left hsub1] at hm
         have hsub1' : k = .sub ∧ ca = ~~~0#w.bits := by
           simp only [Bool.and_eq_true, beq_iff_eq] at hsub1; exact hsub1
         rcases hsub1' with ⟨rfl, rfl⟩
@@ -1047,9 +1043,9 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
             rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr), hr1 r hr])
           hz1 (updFlags_of_status_eq hst1 _), fun _ hw => by
           rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩, fun h => absurd rfl h⟩
-      · rw [ite_neg_b hsub1] at hm
+      · rw [ite_eq_right hsub1] at hm
         by_cases hcomm : k.isComm = true
-        · rw [ite_pos_b hcomm] at hm
+        · rw [ite_eq_left hcomm] at hm
           rw [AluBinKind.comm_eq hcomm]
           have hr11 : opBinUsesR11 w k (.imm ca) (.gpr rb) rd = false := by
             have hk_ne : (k == .sub) = false := beq_false_of_ne (fun h => by subst h; cases hcomm)
@@ -1062,11 +1058,11 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
           rw [hclob_eq]
           exact opBin_immFb_z z32 w k rb rd ca vb s hz32 hrd
             (hargs rb (List.mem_append_right [] List.mem_cons_self)) hrb hm
-        · rw [ite_neg_b hcomm] at hm
+        · rw [ite_eq_right hcomm] at hm
           have hk : k = .sub := by cases k <;> first | rfl | exact absurd rfl hcomm
           subst hk
           by_cases hne : (rb != rd) = true
-          · rw [ite_pos_b hne] at hm; cases hm
+          · rw [ite_eq_left hne] at hm; cases hm
             simp only [emitClean_cons, emitClean_nil]
             have hrb_ne := (bne_reg64_iff rb rd).1 hne
             refine wk_rd
@@ -1094,11 +1090,14 @@ private theorem opBin_core_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
                 rw [Reg64s.get64_set64_same, setWidth_64_setWidth,
                   Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb] at halu
                 exact halu⟩
-          · rw [ite_neg_b hne] at hm; cases hm
+          · rw [ite_eq_right hne] at hm; cases hm
             simp only [emitClean_cons, emitClean_nil]
             have hr11 : opBinUsesR11 w .sub (.imm ca) (.gpr rb) rd = true := by
               delta opBinUsesR11; dsimp only
-              simp_all [bne]
+              have hc0 : (ca == 0#w.bits) = false := by simpa using hsub0
+              have hc1 : (ca == ~~~0#w.bits) = false := by simpa using hsub1
+              have hrbeq : (rb == rd) = true := by simpa [bne] using hne
+              simp only [beq_self_eq_true, bne, hc0, hc1, hrbeq, Bool.not_false, Bool.and_self]
             have hclob_eq : opBinCoreClobRegs w .sub (.imm ca) (.gpr rb) rd = [rd, .r11] := by
               delta opBinCoreClobRegs; dsimp only; rw [hr11]; rfl
             rw [hclob_eq]
@@ -1147,26 +1146,26 @@ private theorem opBinIns_eq_default_of_miss (w : Width) (k : AluBinKind)
     delta opBinDispHit at hd; dsimp only at hd
     delta opBinIns; dsimp +zetaHave only
     by_cases hwf : ((w == .W32 || w == .W64) && fitsImm32 off.toBitVec) = true
-    · rw [ite_pos_b hwf]
+    · rw [ite_eq_left hwf]
       rw [hwf, Bool.true_and] at hd
       cases k <;> try rfl
       · cases pa <;> cases pb <;> dsimp only at hd ⊢ <;> try rfl
-        · rw [ite_neg_b (by rw [hd]; decide)]
-        · rw [ite_neg_b (by rw [hd]; decide)]
+        · rw [ite_eq_right (by rw [hd]; decide)]
+        · rw [ite_eq_right (by rw [hd]; decide)]
       · cases pa <;> cases pb <;> dsimp only at hd ⊢ <;> try rfl
-        rw [ite_neg_b (by rw [hd]; decide)]
-    · rw [ite_neg_b hwf]
+        rw [ite_eq_right (by rw [hd]; decide)]
+    · rw [ite_eq_right hwf]
   | decInc =>
     delta opBinDecIncHit at hi; dsimp only at hi
     delta opBinIns; dsimp +zetaHave only
     cases k <;> try rfl
     · cases pa <;> cases pb <;> dsimp only at hi ⊢ <;> try rfl
       · obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.mp hi
-        rw [ite_neg_b (by rw [h1]; decide), ite_neg_b (by rw [h2]; decide)]
-      · rw [ite_neg_b (by rw [hi]; decide)]
+        rw [ite_eq_right (by rw [h1]; decide), ite_eq_right (by rw [h2]; decide)]
+      · rw [ite_eq_right (by rw [hi]; decide)]
     · cases pa <;> cases pb <;> dsimp only at hi ⊢ <;> try rfl
       obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.mp hi
-      rw [ite_neg_b (by rw [h1]; decide), ite_neg_b (by rw [h2]; decide)]
+      rw [ite_eq_right (by rw [h1]; decide), ite_eq_right (by rw [h2]; decide)]
 
 private theorem mem_opBinClobRegs_rd {w : Width} {k : AluBinKind}
     {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64} {vh : VariantHint} :
@@ -1209,7 +1208,7 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
             rcases hpb with rfl
             dsimp only at hhit
             delta opBinIns at hc; dsimp +zetaHave only at hc
-            rw [ite_pos_b hwf, ite_pos_b hhit] at hc; cases hc
+            rw [ite_eq_left hwf, ite_eq_left hhit] at hc; cases hc
             exact wk_rd (opBin_disp_spec z32 w .add rd rb off va cb s hwf
               (by rw [hpa.2, beq_iff_eq.mp hhit]; rfl) rfl rfl)
         | imm ca =>
@@ -1219,7 +1218,7 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
             rcases hpa with rfl
             dsimp only at hhit
             delta opBinIns at hc; dsimp +zetaHave only at hc
-            rw [ite_pos_b hwf, ite_pos_b hhit] at hc; cases hc
+            rw [ite_eq_left hwf, ite_eq_left hhit] at hc; cases hc
             exact wk_rd (opBin_disp_spec z32 w .add rd rb off ca vb s hwf
               (by rw [hpb.2, beq_iff_eq.mp hhit, AluBinKind.eval, BitVec.add_comm]) rfl rfl)
       | sub =>
@@ -1232,7 +1231,7 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
             rcases hpb with rfl
             dsimp only at hhit
             delta opBinIns at hc; dsimp +zetaHave only at hc
-            rw [ite_pos_b hwf, ite_pos_b hhit] at hc; cases hc
+            rw [ite_eq_left hwf, ite_eq_left hhit] at hc; cases hc
             have hn : off.toBitVec.setWidth w.bits = -cb := by
               rw [← beq_iff_eq.mp hhit, setWidth_neg_le (width_bits_le_64 w), BitVec.neg_neg]
             exact wk_rd (opBin_disp_spec z32 w .sub rd rb off va cb s hwf
@@ -1255,12 +1254,12 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
               rcases hpb with rfl
               delta opBinIns at hc; dsimp +zetaHave only at hc
               by_cases h1 : (cb == 1#w.bits) = true
-              · rw [ite_pos_b h1] at hc; cases hc; rcases beq_iff_eq.mp h1 with rfl
+              · rw [ite_eq_left h1] at hc; cases hc; rcases beq_iff_eq.mp h1 with rfl
                 exact wk_rd (opBin_incDec_z z32 w .add (Or.inl rfl) true ra rd va s hpa.2)
-              · rw [ite_neg_b h1] at hc
+              · rw [ite_eq_right h1] at hc
                 have h2 : (cb == -1#w.bits) = true :=
                   ((Bool.or_eq_true _ _).mp hi).resolve_left h1
-                rw [ite_pos_b h2] at hc; cases hc; rcases beq_iff_eq.mp h2 with rfl
+                rw [ite_eq_left h2] at hc; cases hc; rcases beq_iff_eq.mp h2 with rfl
                 exact wk_rd (by simpa [AluBinKind.eval, BitVec.sub_eq_add_neg] using
                   opBin_incDec_z z32 w .add (Or.inl rfl) false ra rd va s hpa.2)
           | imm ca =>
@@ -1269,7 +1268,7 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
             | gpr rb =>
               rcases hpa with rfl
               delta opBinIns at hc; dsimp +zetaHave only at hc
-              rw [ite_pos_b hi] at hc; cases hc; rcases beq_iff_eq.mp hi with rfl
+              rw [ite_eq_left hi] at hc; cases hc; rcases beq_iff_eq.mp hi with rfl
               exact wk_rd (by simpa [AluBinKind.eval, BitVec.add_comm] using
                 opBin_incDec_z z32 w .add (Or.inl rfl) true rb rd vb s hpb.2)
         | sub =>
@@ -1282,12 +1281,12 @@ public theorem opBin_scr_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
               rcases hpb with rfl
               delta opBinIns at hc; dsimp +zetaHave only at hc
               by_cases h1 : (cb == 1#w.bits) = true
-              · rw [ite_pos_b h1] at hc; cases hc; rcases beq_iff_eq.mp h1 with rfl
+              · rw [ite_eq_left h1] at hc; cases hc; rcases beq_iff_eq.mp h1 with rfl
                 exact wk_rd (opBin_incDec_z z32 w .sub (Or.inr rfl) false ra rd va s hpa.2)
-              · rw [ite_neg_b h1] at hc
+              · rw [ite_eq_right h1] at hc
                 have h2 : (cb == -1#w.bits) = true :=
                   ((Bool.or_eq_true _ _).mp hi).resolve_left h1
-                rw [ite_pos_b h2] at hc; cases hc; rcases beq_iff_eq.mp h2 with rfl
+                rw [ite_eq_left h2] at hc; cases hc; rcases beq_iff_eq.mp h2 with rfl
                 exact wk_rd (by simpa [AluBinKind.eval, BitVec.sub_eq_add_neg, BitVec.neg_neg] using
                   opBin_incDec_z z32 w .sub (Or.inr rfl) true ra rd va s hpa.2)
     · have hif : opBinDecIncHit w k pa pb vh = false := Bool.eq_false_iff.mpr hi
@@ -1438,8 +1437,8 @@ public theorem wp_x64MovImmScr [Host] {E : Int64 → MachineData → Prop}
         rcases hd with ⟨r, _⟩
         delta x64ScrPick; dsimp only
         by_cases hr : (r == .r10) = true
-        · rw [ite_pos_b hr]; exact List.mem_cons_of_mem _ List.mem_cons_self
-        · rw [ite_neg_b hr]; exact List.mem_cons_self
+        · rw [ite_eq_left hr]; exact List.mem_cons_of_mem _ List.mem_cons_self
+        · rw [ite_eq_right hr]; exact List.mem_cons_self
     refine ⟨hpk, ?_⟩
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s _ c)) ?_
@@ -1508,7 +1507,7 @@ public theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s 
         intro regs' hregs _ p
         have hrr : regs'.get64 r = s.regs.get64 r := hregs r (by simp [AddrArg.regs])
         rw [atReg_interp, hrr]; simp [AddrArg.eval]
-      · rw [ite_neg_b h0] at hem
+      · rw [ite_eq_right h0] at hem
         by_cases hfit : fitsImm32 off.toBitVec = true
         · simp only [addrToExpr, addrToExprIns, h0, Bool.false_eq_true, ↓reduceIte, hfit,
             emitClean_nil]
@@ -1518,7 +1517,7 @@ public theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s 
           have hrr : regs'.get64 r = s.regs.get64 r := hregs r (by simp [AddrArg.regs])
           rw [AddrExpr.interp_base_disp, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, hrr]
           rfl
-        · rw [ite_neg_b hfit] at hem; cases hem
+        · rw [ite_eq_right hfit] at hem; cases hem
     | baseIdxDisp rb ri sc off =>
       dsimp only [addrToExprIns] at hem
       by_cases hfit : fitsImm32 off.toBitVec = true
@@ -1529,7 +1528,7 @@ public theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s 
         have hrb : regs'.get64 rb = s.regs.get64 rb := hregs rb (by simp [AddrArg.regs])
         have hri : regs'.get64 ri = s.regs.get64 ri := hregs ri (by simp [AddrArg.regs])
         rw [atSIB_interp, hrb, hri]; rfl
-      · rw [ite_neg_b hfit] at hem; cases hem
+      · rw [ite_eq_right hfit] at hem; cases hem
 
 private def loadTailDirScr (t : Ty) (rd : Reg64) (addr : AddrExpr) (dir : Directive) : Prop :=
   match t with
@@ -1600,13 +1599,13 @@ private theorem scrOk_addrToExpr {scr : List (Reg64 × BitVec 64)} {a : AddrArg 
     ScrOk x64Mach x64Scratch
       (if (addrToExprIns a).1.isEmpty then scr else x64ScrKill [.r10] scr) s1 := by
   by_cases hem : (addrToExprIns a).1.isEmpty = true
-  · rw [ite_pos_b hem]
+  · rw [ite_eq_left hem]
     refine scrOk_mono hscr fun r hr => ?_
     simp only [x64Scratch, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl
     · exact hr10 hem
     · exact hr11
-  · rw [ite_neg_b hem]
+  · rw [ite_eq_right hem]
     refine scrOk_kill hscr fun r hr hnot => ?_
     simp only [x64Scratch, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl
@@ -1811,7 +1810,7 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine Or.inl ⟨trivial, ⟨trivial, ?_⟩, x64_frame_of_eq ?_ hz2 hf2⟩
       · rintro ⟨r, v'⟩ hp
         by_cases hem : (addrToExprIns a).1.isEmpty = true
-        · rw [ite_pos_b hem] at hp
+        · rw [ite_eq_left hem] at hp
           delta x64ScrKill at hp; simp only [List.mem_filter] at hp
           have hne11 : r ≠ .r11 := fun hm => by simp [hm] at hp
           exact ⟨(hscr (r, v') hp.1).1, by
@@ -1821,7 +1820,7 @@ public theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
               exact hsc.resolve_right hne11
             subst h10; dsimp only [x64Mach, Machine.getGpr]
             rw [hr10_2 hem, h10_1]; exact (hscr (.r10, v') hp.1).2⟩
-        · rw [ite_neg_b hem] at hp
+        · rw [ite_eq_right hem] at hp
           delta x64ScrKill at hp; simp only [List.mem_filter] at hp
           have hne11 : r ≠ .r11 := fun hm => by simp [hm] at hp
           have hne10 : r ≠ .r10 := fun hm => by simp [hm] at hp
@@ -2160,13 +2159,13 @@ private theorem wp_cmpMemCoreScr [Host] {E : Int64 → MachineData → Prop} (w 
     cases swapped
     · delta cmpMemCoreScrIns at hcore; dsimp only at hcore
       by_cases hfit : (w != .W64 || fitsImm32 (cy.setWidth 64)) = true
-      · rw [ite_pos_b hfit] at hcore; cases hcore
+      · rw [ite_eq_left hfit] at hcore; cases hcore
         simp only [emitClean_cons, emitClean_nil]
         refine Program.wp.mono (wp_cmp_mem_imm w s1 _ (a.eval s.regs.get64) va cy
           (fun {_} p => haddr1 s1.regs (fun _ _ => rfl) p) (hm1 ▸ hlv)) ?_
         rintro s2 rfl
         exact ⟨fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1, hm1, hz1, rfl, hscr0⟩
-      · rw [ite_neg_b hfit] at hcore
+      · rw [ite_eq_right hfit] at hcore
         exact runLoadConst false hcore
     · exact runLoadConst true hcore
 
@@ -2234,7 +2233,7 @@ public theorem x64Gpr_cmpMemAddrScr_spec {h : x64Mach.Host} {k : Nat}
   | flag cc =>
     dsimp only [Option.bind_eq_bind] at hw'
     by_cases hcc : (cc == condOf co) = true
-    · rw [ite_pos_b hcc] at hw'
+    · rw [ite_eq_left hcc] at hw'
       have hcc' := (beq_cond_iff cc (condOf co)).1 hcc
       rcases Option.bind_eq_some_iff.mp hw' with ⟨⟨core, scr1⟩, hcore, hm⟩
       simp only [Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl, rfl⟩
@@ -2246,9 +2245,9 @@ public theorem x64Gpr_cmpMemAddrScr_spec {h : x64Mach.Host} {k : Nat}
       · dsimp only [Machine.PDstHolds]; simp only [hst1, hcc', Bool.false_eq_true, ↓reduceIte]
         rw [cond_subFlags hwn co va vb]
       · change x64CmpMemFlagsOut co (.flag cc) = some lf at hlf
-        delta x64CmpMemFlagsOut at hlf; dsimp only at hlf; rw [ite_pos_b hcc] at hlf; cases hlf
+        delta x64CmpMemFlagsOut at hlf; dsimp only at hlf; rw [ite_eq_left hcc] at hlf; cases hlf
         exact x64FlagCmpOk_of_subFlags hwn fun _ => by simp [hst1]
-    · rw [ite_neg_b hcc] at hw'
+    · rw [ite_eq_right hcc] at hw'
       obtain ⟨hccs, hw'⟩ := ite_else_none_eq hw'
       have hcc' := (beq_cond_iff cc (condOf co.swap)).1 hccs
       rcases Option.bind_eq_some_iff.mp hw' with ⟨⟨core, scr1⟩, hcore, hm⟩
@@ -2262,7 +2261,7 @@ public theorem x64Gpr_cmpMemAddrScr_spec {h : x64Mach.Host} {k : Nat}
         rw [cond_subFlags hwn, CmpOp.swap_evalBits]
       · change x64CmpMemFlagsOut co (.flag cc) = some lf at hlf
         delta x64CmpMemFlagsOut at hlf; dsimp only at hlf
-        rw [ite_neg_b hcc, ite_pos_b hccs] at hlf; cases hlf
+        rw [ite_eq_right hcc, ite_eq_left hccs] at hlf; cases hlf
         exact x64FlagCmpOk_of_subFlags hwn fun _ => by simp only [hst1, ↓reduceIte,
           Bool.false_eq_true]
 

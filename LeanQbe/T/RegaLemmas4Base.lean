@@ -165,7 +165,10 @@ public theorem LocOk.frame {G : VCtx} {s s' : T.mach.MData} {σ : List (BitVec 6
 public theorem jumpLocOk_spec {nslots : Nat} {loc : T.toIsa.Loc}
     (h : jumpLocOk T.toIsa nslots loc = true) :
     (∀ r, loc = .gpr r → r ∉ T.frame.scratch) ∧ (∀ vr, loc = .vec vr → vr ∉ T.vec.vecScratch) := by
-  cases loc <;> simp_all [jumpLocOk]
+  cases loc with
+  | gpr _ => simp [jumpLocOk] at h; exact ⟨by rintro _ ⟨⟩; exact h, by rintro _ ⟨⟩⟩
+  | vec _ => simp [jumpLocOk] at h; exact ⟨by rintro _ ⟨⟩, by rintro _ ⟨⟩; exact h⟩
+  | flag _ | slot _ _ => exact ⟨by rintro _ ⟨⟩, by rintro _ ⟨⟩⟩
 
 /-- `Agree` for the block-entry base state (lexical `defs`/`vw` of the enclosing group). -/
 public theorem Agree.base {G : VCtx} {nvg nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
@@ -843,13 +846,20 @@ private theorem jnzMode_spec {I : Isa} {h : I.Hints} {ipT ipE : Nat} {st : SymSt
   cases ht : zeroMoveJump? I h ipT st t <;> rw [ht] at hm <;>
     cases hc : canInv <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at hm
   · rega_absurd hm
-  · cases he : zeroMoveJump? I h ipE st e <;> rw [he] at hm <;> simp_all
-  · simp_all
   · cases he : zeroMoveJump? I h ipE st e <;> rw [he] at hm
-    · simp_all
+    · rega_absurd hm
+    · rcases Prod.mk.inj hm with ⟨rfl, hm'⟩; cases Option.some.inj hm'
+      exact ⟨by nofun, fun _ => rfl⟩
+  · rcases Prod.mk.inj hm with ⟨rfl, hm'⟩; cases Option.some.inj hm'
+    exact ⟨fun _ => rfl, by nofun⟩
+  · cases he : zeroMoveJump? I h ipE st e <;> rw [he] at hm
+    · rcases Prod.mk.inj hm with ⟨rfl, hm'⟩; cases Option.some.inj hm'
+      exact ⟨fun _ => rfl, by nofun⟩
     · dsimp only at hm
-      cases hft : (ft == some (tgtLab fwd _)) <;>
-        rw [hft] at hm <;> simp_all
+      cases hft : (ft == some (tgtLab fwd _)) <;> rw [hft] at hm <;>
+        rcases Prod.mk.inj hm with ⟨rfl, hm'⟩ <;> cases Option.some.inj hm'
+      · exact ⟨fun _ => rfl, by nofun⟩
+      · exact ⟨by nofun, fun _ => rfl⟩
 
 /-- A zero-move threaded jump (`jnz` taken branch straight to a join point). -/
 public theorem thread_ok {RfMem : Mem 64 → Prop} {Q_cur : Post rs} {X_cur : XPost}
@@ -1148,7 +1158,7 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
           flags := killFlags T.toIsa FlagMask.none st1.flags
           scrConsts := []
           scrAddr := none } true t e ft fwd).1 <;>
-        simp_all [T.gprSpec.negCond_eval]
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hc]
     rw [hev]; exact this
   | gpr r =>
     simp only at hc
@@ -1236,7 +1246,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
     | some lf =>
       refine T.gprSpec.cmpMem_flags_spec (s := s1) hcmo hcm (by simpa [PArg.gprs] using hreg)
         (by simp) hlm (rfl : T.mach.PArgHolds s1 (.bits w) (.imm 0#w) 0#w) hbr1
@@ -1244,23 +1256,13 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       have hflOk : FlagFactOk T G sCmp (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
           (.flag cc) cmpCode cl).2.2.1 := by
         simp only [cmpMemRes, hcmo]
-        refine ⟨hw64, if lf then va else 0#w, if lf then 0#w else va, ?_, ?_, ?_, ?_, hfl⟩
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hmx
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hvar
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hmx
-          · exact hzero
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hvar
-          · exact hzero
+        cases lf
+        · exact ⟨hw64, 0#w, va, hzero, hzero, hmx, hvar, hfl⟩
+        · exact ⟨hw64, va, 0#w, hmx, hvar, hzero, hzero, hfl⟩
       have hflLt : FlagFactScope nv (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
           (.flag cc) cmpCode cl).2.2.1 := by
         simp only [cmpMemRes, hcmo]
-        exact ⟨by cases lf <;> simp [hvarLt, hzeroLt], by cases lf <;> simp [hvarLt, hzeroLt]⟩
+        cases lf <;> exact ⟨by simp [hvarLt, hzeroLt], by simp [hvarLt, hzeroLt]⟩
       have hA_cmp : Agree T G nv { st1 with
           regs := killRegs T.toIsa T.frame.scratch [] cl st1.regs
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
@@ -1275,7 +1277,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
   | cmpZeroMemZext co w x rb ri sc disp cc =>
     obtain ⟨hw64, hxlt, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
     delta jnzSetup at hs; dsimp only at hs
@@ -1318,7 +1322,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
     | some lf =>
       refine T.gprSpecExt.cmpMemZextIdx_flags_spec (s := s1) hcmo hcm hrb hri (by simp) (by simp)
         hvb hvi hlm (rfl : T.mach.PArgHolds s1 (.bits w) (.imm 0#w) 0#w) hbr1
@@ -1326,23 +1332,13 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       have hflOk : FlagFactOk T G sCmp (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
           (.flag cc) cmpCode cl).2.2.1 := by
         simp only [cmpMemRes, hcmo]
-        refine ⟨hw64, if lf then va else 0#w, if lf then 0#w else va, ?_, ?_, ?_, ?_, hfl⟩
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hmx
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hvar
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hmx
-          · exact hzero
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hvar
-          · exact hzero
+        cases lf
+        · exact ⟨hw64, 0#w, va, hzero, hzero, hmx, hvar, hfl⟩
+        · exact ⟨hw64, va, 0#w, hmx, hvar, hzero, hzero, hfl⟩
       have hflLt : FlagFactScope nv (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
           (.flag cc) cmpCode cl).2.2.1 := by
         simp only [cmpMemRes, hcmo]
-        exact ⟨by cases lf <;> simp [hvarLt, hzeroLt], by cases lf <;> simp [hvarLt, hzeroLt]⟩
+        cases lf <;> exact ⟨by simp [hvarLt, hzeroLt], by simp [hvarLt, hzeroLt]⟩
       have hA_cmp : Agree T G nv { st1 with
           regs := killRegs T.toIsa T.frame.scratch [] cl st1.regs
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
@@ -1357,7 +1353,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
   | cmpZeroFlag co w x r cc =>
     obtain ⟨hw64, hxlt, hns, va, hgp, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
     delta jnzSetup at hs; dsimp only at hs
@@ -1397,7 +1395,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
     | some lf =>
       refine T.gprSpec.op_cmpFlags_spec (s := s1) hcmo hop (by simpa [PArg.gprs] using hns)
         (by simp) hgp (rfl : T.mach.PArgHolds s1 (.bits w) (.imm 0#w) 0#w) hbr1
@@ -1410,19 +1410,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
           | none => killFlags T.toIsa cl st1.flags
         else killFlags T.toIsa cl st1.flags) := by
         simp only [hwBle, ↓reduceIte, hcmo]
-        refine ⟨hw64, if lf then va else 0#w, if lf then 0#w else va, ?_, ?_, ?_, ?_, hfl⟩
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hmx
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hzero
-          · exact hvar
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hmx
-          · exact hzero
-        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact hvar
-          · exact hzero
+        cases lf
+        · exact ⟨hw64, 0#w, va, hzero, hzero, hmx, hvar, hfl⟩
+        · exact ⟨hw64, va, 0#w, hmx, hvar, hzero, hzero, hfl⟩
       have hflLt : FlagFactScope nv (if Nat.ble w 64 then
           match T.gpr.cmpFlagsOut? co w (.gpr r) (.imm 0#w) (.flag cc) with
           | some lf => some (.cmp w (if lf then .var x else .immBits w 0#64)
@@ -1430,7 +1420,7 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
           | none => killFlags T.toIsa cl st1.flags
         else killFlags T.toIsa cl st1.flags) := by
         simp only [hwBle, ↓reduceIte, hcmo]
-        exact ⟨by cases lf <;> simp [hvarLt, hzeroLt], by cases lf <;> simp [hvarLt, hzeroLt]⟩
+        cases lf <;> exact ⟨by simp [hvarLt, hzeroLt], by simp [hvarLt, hzeroLt]⟩
       have hA_cmp : Agree T G nv { st1 with
           regs := killRegs T.toIsa T.frame.scratch [] cl st1.regs
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
@@ -1449,7 +1439,9 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
       refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
       have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
       simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
-      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+      cases inv <;>
+        simp only [↓reduceIte, Bool.false_eq_true, T.gprSpec.negCond_eval, hev1] at hk ⊢ <;>
+        exact hk
   | testImm neg w r mask =>
     obtain ⟨hns, va, hgp, hcv⟩ := hc
     simp only [jnzSetup] at hs

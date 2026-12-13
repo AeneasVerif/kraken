@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Arm64.Regs
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # AArch64 Pairing Label Preservation and Pure-Directive PC Independence (`IselPairLemmas6`)
@@ -198,7 +200,7 @@ public theorem isPureCE_interp_labels (L1 L2 : Kraken.Labels) {e : ConstExpr} (h
     dsimp only [isPureCE] at h; dsimp only [ConstExpr.interp!]; rw [iha h]
   | label _ | before_current_instruction | after_current_instruction => nomatch h
 
-public theorem isPureCE_interp [L : Kraken.Labels] {e : ConstExpr} (h : isPureCE e = true)
+private theorem isPureCE_interp [L : Kraken.Labels] {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
   isPureCE_interp_labels L L h p1 p2
 
@@ -526,12 +528,14 @@ private theorem and64_imm_upper32_zero (v : BitVec 64) {imm : Int64}
     (h0 : 0 ≤ imm.toInt) (hlt : imm.toInt < 2 ^ 32) :
     ((v &&& BitVec.ofInt 64 imm.toInt).setWidth 32).zeroExtend 64 =
       v &&& BitVec.ofInt 64 imm.toInt := by
-  have heq : BitVec.ofInt 64 imm.toInt = BitVec.ofNat 64 imm.toInt.toNat := by bv_omega
+  have heq : BitVec.ofInt 64 imm.toInt = BitVec.ofNat 64 imm.toInt.toNat := by
+    rw [← BitVec.ofInt_natCast, Int.toNat_of_nonneg h0]
+  have hltN : imm.toInt.toNat < 2 ^ 32 := by omega
   have hle : (v &&& BitVec.ofNat 64 imm.toInt.toNat).toNat ≤
       (BitVec.ofNat 64 imm.toInt.toNat).toNat := by
     rw [BitVec.toNat_and]; exact Nat.and_le_right
   rw [heq]
-  bv_omega
+  wnf_omega
 
 private theorem ubfm64_extract_upper32_zero (v : BitVec 64) {immr imms : Nat}
     (hle : immr ≤ imms) (h63 : imms ≤ 63) (h32 : imms < immr + 32) :
@@ -672,6 +676,14 @@ private theorem interpLoad_pure_all_iff [Kraken.Labels] {w : MemWidth} {a : Addr
   rw [addrExpr_eval_pureUnindexed ha s p1 p2]
   exact load_congr _ _ w hk
 
+private theorem zeroExtend32_64 {k : Nat} (hk : k ≤ 32) (val : BitVec k) :
+    (val.zeroExtend 32).zeroExtend 64 = val.zeroExtend 64 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases h32 : i < 32
+  · simp [h32]
+  · simp [h32, BitVec.getLsbD_of_ge val i (by omega)]
+
 private theorem selfOrrStep_ldrb_effects_iff [Kraken.Labels] (d : XReg) (a : AddrExpr)
     (ha : isPureUnindexedAddr a = true) (imms : Nat)
     (h63 : imms ≤ 63) (h7 : 7 ≤ imms) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -690,14 +702,7 @@ private theorem selfOrrStep_ldrb_effects_iff [Kraken.Labels] (d : XReg) (a : Add
       next { s' with regs := s'.regs.setXReg d v64 }).All post
   simp only [Kraken.Effects.All]
   refine interpLoad_pure_all_iff ha s p1 p _ _ post fun val s' => ?_
-  have hze : (val.zeroExtend 32).zeroExtend 64 = val.zeroExtend 64 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi, decide_true,
-      Bool.true_and]
-    by_cases h32 : i < 32
-    · simp [h32]
-    · simp [h32, BitVec.getLsbD_of_ge val i (by dsimp only [MemWidth.bits]; omega)]
-  simpa only [hze] using mkSelfUbfm64_after_load d imms h63
+  simpa only [zeroExtend32_64 (by decide) val] using mkSelfUbfm64_after_load d imms h63
     (by dsimp only [MemWidth.bits]; omega) s' val p2 next jmp2 post
 
 private theorem selfOrrStep_ldrh_effects_iff [Kraken.Labels] (d : XReg) (a : AddrExpr)
@@ -718,14 +723,7 @@ private theorem selfOrrStep_ldrh_effects_iff [Kraken.Labels] (d : XReg) (a : Add
       next { s' with regs := s'.regs.setXReg d v64 }).All post
   simp only [Kraken.Effects.All]
   refine interpLoad_pure_all_iff ha s p1 p _ _ post fun val s' => ?_
-  have hze : (val.zeroExtend 32).zeroExtend 64 = val.zeroExtend 64 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi, decide_true,
-      Bool.true_and]
-    by_cases h32 : i < 32
-    · simp [h32]
-    · simp [h32, BitVec.getLsbD_of_ge val i (by dsimp only [MemWidth.bits]; omega)]
-  simpa only [hze] using mkSelfUbfm64_after_load d imms h63
+  simpa only [zeroExtend32_64 (by decide) val] using mkSelfUbfm64_after_load d imms h63
     (by dsimp only [MemWidth.bits]; omega) s' val p2 next jmp2 post
 
 private theorem selfOrrStep_ubfm_lsl_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
@@ -765,6 +763,23 @@ private theorem selfOrrStep_csel_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
   rw [mkSelfMov32_after_set]
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]; split <;> rfl
 
+private theorem mkSelfMov32_csel_op_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (cc : CondCode) (f64 : BitVec 64 → BitVec 64) (f32 : BitVec 32 → BitVec 32)
+    (hf : ∀ x : BitVec 64, (f64 x).setWidth 32 = f32 (x.setWidth 32))
+    (p2 : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        (if cc.interp s.status then s.regs.getRegOrZr rn else f64 (s.regs.getRegOrZr rm))) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+      (BitVec.zeroExtend 64 (if cc.interp s.status then s.regs.getRegOrZr (regOrZr32 rn)
+       else f32 (s.regs.getRegOrZr (regOrZr32 rm))))) }).All post := by
+  rw [mkSelfMov32_after_set, getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]
+  split
+  · rfl
+  · rw [hf]
+
 private theorem selfOrrStep_csinc_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
   RegOrZr .W64)
     (cc : CondCode) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -774,22 +789,9 @@ private theorem selfOrrStep_csinc_mov32_effects_iff [Kraken.Labels] (d : XReg) (
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp
         (.instr ⟨.W32, .CSINC (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
-        s p next jmp).All post := by
-  let v1 := if cc.interp s.status then s.regs.getRegOrZr rn else s.regs.getRegOrZr rm + 1#64
-  let v2 := (if cc.interp s.status then s.regs.getRegOrZr (regOrZr32 rn)
-    else s.regs.getRegOrZr (regOrZr32 rm) + 1#32).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]
-  split
-  · rfl
-  · have hadd : ((s.regs.getRegOrZr rm + 1#64).setWidth 32) =
-        (s.regs.getRegOrZr rm).setWidth 32 + 1#32 := by
-      have : ∀ x : BitVec 64, (x + 1#64).setWidth 32 = x.setWidth 32 + 1#32 := fun x => by bv_omega
-      exact this _
-    rw [hadd]
+        s p next jmp).All post :=
+  mkSelfMov32_csel_op_iff d rn rm cc (· + 1#64) (· + 1#32)
+    (fun _ => by wnf_omega) p2 s next jmp2 post
 
 private theorem selfOrrStep_csinv_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
   RegOrZr .W64)
@@ -800,22 +802,10 @@ private theorem selfOrrStep_csinv_mov32_effects_iff [Kraken.Labels] (d : XReg) (
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp
         (.instr ⟨.W32, .CSINV (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
-        s p next jmp).All post := by
-  let v1 := if cc.interp s.status then s.regs.getRegOrZr rn else ~~~(s.regs.getRegOrZr rm)
-  let v2 := (if cc.interp s.status then s.regs.getRegOrZr (regOrZr32 rn)
-    else ~~~(s.regs.getRegOrZr (regOrZr32 rm))).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]
-  split
-  · rfl
-  · have hinv : ((~~~(s.regs.getRegOrZr rm)).setWidth 32) =
-        ~~~((s.regs.getRegOrZr rm).setWidth 32) := by
-      have : ∀ x : BitVec 64, (~~~x).setWidth 32 = ~~~(x.setWidth 32) := fun x => by bv_omega
-      exact this _
-    rw [hinv]
+        s p next jmp).All post :=
+  mkSelfMov32_csel_op_iff d rn rm cc (~~~·) (~~~·)
+    (fun _ => by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by omega])
+    p2 s next jmp2 post
 
 private theorem selfOrrStep_csneg_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
   RegOrZr .W64)
@@ -826,22 +816,8 @@ private theorem selfOrrStep_csneg_mov32_effects_iff [Kraken.Labels] (d : XReg) (
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp
         (.instr ⟨.W32, .CSNEG (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
-        s p next jmp).All post := by
-  let v1 := if cc.interp s.status then s.regs.getRegOrZr rn else -(s.regs.getRegOrZr rm)
-  let v2 := (if cc.interp s.status then s.regs.getRegOrZr (regOrZr32 rn)
-    else -(s.regs.getRegOrZr (regOrZr32 rm))).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]
-  split
-  · rfl
-  · have hneg : ((-(s.regs.getRegOrZr rm)).setWidth 32) =
-        -((s.regs.getRegOrZr rm).setWidth 32) := by
-      have : ∀ x : BitVec 64, (-x).setWidth 32 = -(x.setWidth 32) := fun x => by bv_omega
-      exact this _
-    rw [hneg]
+        s p next jmp).All post :=
+  mkSelfMov32_csel_op_iff d rn rm cc (-·) (-·) (fun _ => by wnf_omega) p2 s next jmp2 post
 
 private theorem selfOrrStep_cset_ubfm_effects_iff [Kraken.Labels] (d : XReg) (cc : CondCode)
     (imms : Nat) (h63 : imms ≤ 63) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -899,10 +875,10 @@ private theorem shiftLeft_setWidth32 (v : BitVec 64) {amt : Int64}
     simp [hlt, h32', h64]
 
 private theorem setWidth32_add (a b : BitVec 64) :
-    (a + b).setWidth 32 = a.setWidth 32 + b.setWidth 32 := by bv_omega
+    (a + b).setWidth 32 = a.setWidth 32 + b.setWidth 32 := by wnf_omega
 
 private theorem setWidth32_sub (a b : BitVec 64) :
-    (a - b).setWidth 32 = a.setWidth 32 - b.setWidth 32 := by bv_omega
+    (a - b).setWidth 32 = a.setWidth 32 - b.setWidth 32 := by wnf_omega
 
 private theorem selfOrrStep_ubfm_lsr_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (immr : Nat) (h1 : 1 ≤ immr) (h31 : immr ≤ 31)
@@ -1059,6 +1035,22 @@ private theorem selfOrrStep_add_uxtw_effects_iff [Kraken.Labels] (d rn : XReg) (
         | (rw [show Int64.toNatClampNeg 4 = 4 from rfl]; omega))
   dsimp only [v2]; rw [heq]
 
+private theorem mkSelfMov32_binShift_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (f64 : BitVec 64 → BitVec 64 → BitVec 64) (f32 : BitVec 32 → BitVec 32 → BitVec 32)
+    (hf : ∀ a b : BitVec 64, (f64 a b).setWidth 32 = f32 (a.setWidth 32) (b.setWidth 32))
+    (p2 : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        (f64 (s.regs.getRegOrZr rn) (s.regs.getRegOrZr rm <<< amt.toNatClampNeg))) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+      (BitVec.zeroExtend 64 (f32 (s.regs.getRegOrZr (regOrZr32 rn))
+        (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)))) }).All post := by
+  rw [mkSelfMov32_after_set, getRegOrZr_regOrZr32, getRegOrZr_regOrZr32, hf,
+    shiftLeft_setWidth32 _ h0 h32]
+
 private theorem selfOrrStep_add_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -1068,16 +1060,8 @@ private theorem selfOrrStep_add_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm 
         { reg := rm, amount := amt, shift := .LSL }⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp (.instr ⟨.W32, .ADD_s (.low (.reg d) .W32) (regOrZr32 rn)
-        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := s.regs.getRegOrZr rn + (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
-  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) +
-    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
-    setWidth32_add, shiftLeft_setWidth32 _ h0 h32]
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post :=
+  mkSelfMov32_binShift_iff d rn rm amt h0 h32 (· + ·) (· + ·) setWidth32_add p2 s next jmp2 post
 
 private theorem selfOrrStep_sub_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
@@ -1088,16 +1072,8 @@ private theorem selfOrrStep_sub_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm 
         { reg := rm, amount := amt, shift := .LSL }⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp (.instr ⟨.W32, .SUB_s (.low (.reg d) .W32) (regOrZr32 rn)
-        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := s.regs.getRegOrZr rn - (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
-  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) -
-    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
-    setWidth32_sub, shiftLeft_setWidth32 _ h0 h32]
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post :=
+  mkSelfMov32_binShift_iff d rn rm amt h0 h32 (· - ·) (· - ·) setWidth32_sub p2 s next jmp2 post
 
 private theorem selfOrrStep_and_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
@@ -1108,16 +1084,9 @@ private theorem selfOrrStep_and_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm 
         { reg := rm, amount := amt, shift := .LSL }⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp (.instr ⟨.W32, .AND_s (.low (.reg d) .W32) (regOrZr32 rn)
-        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := s.regs.getRegOrZr rn &&& (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
-  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) &&&
-    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
-    BitVec.setWidth_and, shiftLeft_setWidth32 _ h0 h32]
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post :=
+  mkSelfMov32_binShift_iff d rn rm amt h0 h32 (· &&& ·) (· &&& ·)
+    (fun _ _ => BitVec.setWidth_and) p2 s next jmp2 post
 
 private theorem selfOrrStep_eor_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
@@ -1128,16 +1097,9 @@ private theorem selfOrrStep_eor_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm 
         { reg := rm, amount := amt, shift := .LSL }⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp (.instr ⟨.W32, .EOR_s (.low (.reg d) .W32) (regOrZr32 rn)
-        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := s.regs.getRegOrZr rn ^^^ (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
-  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) ^^^
-    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
-    BitVec.setWidth_xor, shiftLeft_setWidth32 _ h0 h32]
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post :=
+  mkSelfMov32_binShift_iff d rn rm amt h0 h32 (· ^^^ ·) (· ^^^ ·)
+    (fun _ _ => BitVec.setWidth_xor) p2 s next jmp2 post
 
 private theorem selfOrrStep_orr_i1_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (imm : Int64) (h1 : imm.toInt = 1) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -1165,16 +1127,9 @@ private theorem selfOrrStep_orr_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn
         { reg := rm, amount := amt, shift := .LSL }⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
       (_root_.Directive.interp (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (regOrZr32 rn)
-        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := s.regs.getRegOrZr rn ||| (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
-  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) |||
-    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
-  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
-      p2 next jmp2).All post ↔
-    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
-  rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
-    BitVec.setWidth_or, shiftLeft_setWidth32 _ h0 h32]
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post :=
+  mkSelfMov32_binShift_iff d rn rm amt h0 h32 (· ||| ·) (· ||| ·)
+    (fun _ _ => BitVec.setWidth_or) p2 s next jmp2 post
 
 private theorem selfOrrStep_orr_ubfm_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (imms : Nat) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -1209,7 +1164,7 @@ private theorem selfOrrStep_movz_mov32_effects_iff [Kraken.Labels] (d : XReg) (i
   dsimp only [v1]; simp only [BitVec.shiftLeft_zero]
   have hle : (BitVec.ofInt 64 imm.toInt &&& 65535#64).toNat ≤ 65535 := by
     rw [BitVec.toNat_and]; exact Nat.and_le_right
-  bv_omega
+  wnf_omega
 
 private theorem selfOrrStep_movz_ubfm_effects_iff [Kraken.Labels] (d : XReg) (imm : Int64) (imms :
   Nat)
@@ -1227,7 +1182,10 @@ private theorem selfOrrStep_movz_ubfm_effects_iff [Kraken.Labels] (d : XReg) (im
       p2 next jmp2).All post ↔
     (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }).All post
   rw [mkSelfUbfm64_after_set, evalUBFM_low_lt_pow2 v1 h63]
-  have hnat : (BitVec.ofInt 64 imm.toInt).toNat = imm.toInt.toNat := by bv_omega
+  have heq : BitVec.ofInt 64 imm.toInt = BitVec.ofNat 64 imm.toInt.toNat := by
+    rw [← BitVec.ofInt_natCast, Int.toNat_of_nonneg h0]
+  have hnat : (BitVec.ofInt 64 imm.toInt).toNat = imm.toInt.toNat := by
+    rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hltN : imm.toInt.toNat < 2 ^ (imms + 1) := by
     have h1 : (imm.toInt.toNat : Int) < ((2 ^ (imms + 1) : Nat) : Int) := by
       rw [Int.toNat_of_nonneg h0]; simpa using hlt
