@@ -233,7 +233,7 @@ private theorem lfk_i128_side_pre (termsPtr workPtr : BitVec 64) (ts ws' : List 
   have hslice := array64_slice workPtr ws' (4 * v + off) 2 hb hfit
   rw [take2_drop_eq ws' (4 * v + off) hb] at hslice
   rw [hslice] at hml
-  exact sep_cast hml (by ac_rfl)
+  fperm hml
 
 private theorem lfk_i128_side_post (termsPtr workPtr : BitVec 64) (ts ws ws' : List (BitVec 64))
     (R : Mem 64 → Prop) (m1 : Mem 64) (st lo' hi' wmag cmag cW : BitVec 64)
@@ -274,7 +274,7 @@ private theorem lfk_i128_side_post (termsPtr workPtr : BitVec 64) (ts ws ws' : L
     (ws'.drop (4 * v + off + 2)) (hsum_len ▸ hfit)
   rw [htkl, show ([lo', hi'] : List (BitVec 64)).length = 2 from rfl] at ha
   have hgrp : (array64 termsPtr ts ⋆ array64 workPtr ws1 ⋆ R) m1 := by
-    dsimp only [ws1, off] at ha ⊢; rw [← ha]; exact sep_cast hm1_sl (by ac_rfl)
+    dsimp only [ws1, off] at ha ⊢; rw [← ha]; fperm hm1_sl
   refine ⟨ws1, hws1_len, hgrp, fun h1 u _ => ?_⟩
   have hsum := hst h1
   rw [hmul] at hsum
@@ -572,7 +572,7 @@ private theorem lfk_i128_hyp_slice (probPtr certPtr workPtr : BitVec 64)
        array64 (probPtr + BitVec.ofNat 64 (8 * (p + 2 * nt))) (pws.drop (p + 2 * nt)) ⋆
        array64 certPtr cws ⋆ R)) ml := by
   rw [array64_slice probPtr pws p (2 * nt) hfit hp8] at hml
-  exact sep_cast hml (by ac_rfl)
+  fperm hml
 
 private theorem lfk_i128_hyp_unslice (probPtr certPtr workPtr : BitVec 64)
     (pws cws wws1 : List (BitVec 64)) (R : Mem 64 → Prop) (m1 : Mem 64) (p nt : Nat)
@@ -584,7 +584,7 @@ private theorem lfk_i128_hyp_unslice (probPtr certPtr workPtr : BitVec 64)
        array64 certPtr cws ⋆ R)) m1) :
     (array64 probPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws1 ⋆ R) m1 := by
   rw [array64_slice probPtr pws p (2 * nt) hfit hp8]
-  exact sep_cast hm1 (by ac_rfl)
+  fperm hm1
 
 /-- `lfk_accum_i128` satisfies `lfkAccumI128Spec`. -/
 public theorem lfk_accum_i128_wp (Γ : Env)

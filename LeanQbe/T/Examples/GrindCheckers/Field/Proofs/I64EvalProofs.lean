@@ -24,6 +24,7 @@ open LeanQbe.T.Examples.GrindCheckers.Field
 open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 private theorem bv64_pos {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
   Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
 
@@ -170,7 +171,7 @@ public theorem nat_shift_drop_one (n pos : Nat) :
     (n >>> (64 * pos)) >>> 64 = n >>> (64 * (pos + 1)) := by
   rw [← Nat.shiftRight_add, Nat.mul_add, Nat.mul_one]
 
-public theorem rat_mul_inv_eq (a b : Rat) : (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
+private theorem rat_mul_inv_eq (a b : Rat) : (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
   by_cases ha : a = 0
   · subst ha; simp
   · by_cases hb : b = 0
@@ -208,7 +209,7 @@ public theorem rat_div_nat_one (n : Nat) : ratOfSigned false n 1 = (n : Rat) := 
   have h1 : ((1 : Nat) : Rat) = 1 := by decide
   rw [h1, Rat.div_def, rat_inv_one, Rat.mul_one]
 
-public theorem rat_pow_inv (a : Rat) (k : Nat) : (a ^ k)⁻¹ = a⁻¹ ^ k := by
+private theorem rat_pow_inv (a : Rat) (k : Nat) : (a ^ k)⁻¹ = a⁻¹ ^ k := by
   induction k with
   | zero => rw [Rat.pow_zero, Rat.pow_zero]; exact rat_inv_one
   | succ k ih => rw [Rat.pow_succ, Rat.pow_succ, rat_mul_inv_eq, ih]
@@ -428,29 +429,29 @@ public theorem stepRpnRat_tag4 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem :
   change (if (a == 0) = true then none else some (rem - 1, s >>> 64, a⁻¹ :: rest)) = _
   rw [beq_false_of_ne ha, ite_eq_right (by decide)]
 
-public theorem stepRpnRat_tag0 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
+private theorem stepRpnRat_tag0 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 0) :
     stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a + b) :: rest) := by
   unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
 
-public theorem stepRpnRat_tag1 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
+private theorem stepRpnRat_tag1 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 1) :
     stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a - b) :: rest) := by
   unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
 
-public theorem stepRpnRat_tag2 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
+private theorem stepRpnRat_tag2 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 2) :
     stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a * b) :: rest) := by
   unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
 
-public theorem stepRpnRat_tag3 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
+private theorem stepRpnRat_tag3 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 3) (hb : b ≠ 0) :
     stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a / b) :: rest) := by
   unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]
   change (if (b == 0) = true then none else some (rem - 1, s >>> 64, a / b :: rest)) = _
   rw [beq_false_of_ne hb, ite_eq_right (by decide)]
 
-public theorem stepRpnRat_tag6 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
+private theorem stepRpnRat_tag6 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 6) :
     stepRpnRat rem s (a :: rest) =
       some (rem - 2, (s >>> 64) >>> 64, (a ^ ((s >>> 64) &&& mask64)) :: rest) := by
@@ -460,7 +461,7 @@ public theorem stepRpnRat_tag6 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem :
     else some (rem - 1 - 1, s >>> 64 >>> 64, a ^ (s >>> 64 &&& mask64) :: rest)) = _
   rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_sub_of_add_le hrem)), Nat.sub_sub]
 
-public theorem stepRpnRat_tag7 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
+private theorem stepRpnRat_tag7 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
     (htag : (s &&& mask64) &&& 255 = 7)
     (hdiv0 : ¬ ((BitVec.ofNat 64 ((s >>> 64) &&& mask64)).toInt < 0 ∧ a = 0)) :
     stepRpnRat rem s (a :: rest) =
@@ -487,48 +488,6 @@ public theorem wp_step_cmp_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X (Expr.let_ (op2 (.cmp o i64 Ty.bool) a b) k) m := by
   rw [wp_let_op2]; dsimp only [OpCode.wp, liftCmp, i64, Ty.hasFloat]
   simpa using hk
-
-public theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.mul i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]
-  simpa using hk
-
-public theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.add i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]
-  simpa using hk
-
-public theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.sub i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]
-  simpa using hk
-
-public theorem wp_step_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.and i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]
-  exact hk
-
-public theorem wp_step_lshr_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val >>> (b.val.toNat % 64), ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.lshr i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]
-  simpa using hk
-
-public theorem wp_step_sext32_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a : Arg Val (.bits 32)} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (BitVec.signExtend 64 a.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op1 (.sext 32 64) a) k) m := by
-  rw [wp_let_op1]; dsimp only [OpCode.wp]
-  exact hk
 
 public theorem wp_step_udiv64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -990,7 +949,7 @@ public theorem bv64_words_addr (base idx : BitVec 64) :
   simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64), Nat.mul_comm]
 
-public theorem bv64_add_two_small {a b : BitVec 64} (ha : a.toNat < 2 ^ 63)
+private theorem bv64_add_two_small {a b : BitVec 64} (ha : a.toNat < 2 ^ 63)
     (hb : b.toNat < 2 ^ 63) : (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add,
     Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add ha hb) (by decide))]

@@ -16,6 +16,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntArithProofs`: Profile B Workspace & Tagged/BigNum Arithmetic WP
@@ -27,6 +28,7 @@ Proves (`<= std3`, `0` sorry):
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -35,6 +37,7 @@ open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.LeanLCNF.Runtime.Ref LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 /-! ## 1. Profile B Workspace Pointers & Targeted Split/Rejoin Lemmas -/
 
 public abbrev intPtrPool (work : BitVec 64) : BitVec 64 := work + 2048 * 8
@@ -183,72 +186,51 @@ public theorem intWorkMem_of_sep {work unit : BitVec 64}
 
 private theorem ia_sep_hdr89_iff (A B c8 c9 : Mem 64 → Prop) (m : Mem 64) :
     (A ⋆ (c8 ⋆ (c9 ⋆ B))) m ↔ (c8 ⋆ c9 ⋆ (A ⋆ B)) m :=
-  ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+  ⟨fun h => (by fperm h), fun h => (by fperm h)⟩
 
 private theorem ia_sep_hdr89_iff2 (A B c8 c9 : Mem 64 → Prop) (m : Mem 64) :
     (c8 ⋆ c9 ⋆ (A ⋆ B)) m ↔ (A ⋆ (c8 ⋆ (c9 ⋆ B))) m :=
-  ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+  ⟨fun h => (by fperm h), fun h => (by fperm h)⟩
 
 private theorem ia_sep_pack_trim {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 
 private theorem ia_sep_neg_split {A B1 B2 C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m) : (C ⋆ B2 ⋆ (B1 ⋆ A ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m) : (C ⋆ B2 ⋆ (B1 ⋆ A ⋆ R)) m := by fperm h
 
 private theorem ia_sep_u0 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
     (h : ((c8 ⋆ c9 ⋆ Rh) ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) :
-    (P ⋆ A ⋆ c8 ⋆ (c9 ⋆ Rh ⋆ B ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (P ⋆ A ⋆ c8 ⋆ (c9 ⋆ Rh ⋆ B ⋆ O ⋆ R)) m := by fperm h
 
 private theorem ia_sep_cmp {H P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (A ⋆ B ⋆ (H ⋆ P ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (A ⋆ B ⋆ (H ⋆ P ⋆ O ⋆ R)) m := by fperm h
 
 private theorem ia_sep_op3 {H P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (A ⋆ B ⋆ O ⋆ (H ⋆ P ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (A ⋆ B ⋆ O ⋆ (H ⋆ P ⋆ R)) m := by fperm h
 
 private theorem ia_sep_op3_swap {H P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (B ⋆ A ⋆ O ⋆ (H ⋆ P ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m) : (B ⋆ A ⋆ O ⋆ (H ⋆ P ⋆ R)) m := by fperm h
 
 private theorem sep13_to_hdr_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep13_of_hdr_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
 
 private theorem sep13_to_bnPack_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A9 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A10 ⋆ A11 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep13_of_bnPack_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A9 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A10 ⋆ A11 ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ A9 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A10 ⋆ A11 ⋆ R)) m := by fperm h
 
 private theorem sep13_to_bnOps_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ R)) m := by fperm h
 
 private theorem sep13_of_bnOps_ia {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ R)) m) :
     (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+  (by fperm h)
 
 /-- Targeted split exposing ONLY `hdr` (`2` conjuncts) from `IntWorkMem`. -/
 public theorem intWorkMem_split_hdr {work unit : BitVec 64}
@@ -271,7 +253,7 @@ public theorem intWorkMem_split_hdr {work unit : BitVec 64}
       intWorkMem_of_sep hh' hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_hdr_ia hm')⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
 
 /-- Targeted split exposing ONLY `hdr`, `bnPool`, `bnOut` (`4` conjuncts) for `crp_bn_pack` /
   `crp_int_neg`. -/
@@ -299,7 +281,7 @@ private theorem intWorkMem_split_bnPack {work unit : BitVec 64}
       intWorkMem_of_sep hh' hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hbp'
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hbo'
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_bnPack_ia hm')⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
 
 /-- Targeted split exposing `hdr`, `bnPool`, `bnA`, `bnB`, `bnOut` (`6` conjuncts) for
   `crp_int_add`/`mul`. -/
@@ -617,71 +599,11 @@ private theorem cmpResult64_spec (x y : Nat) :
 
 /-! ## 4. Opaque Head-Stepping WP Helpers, `crp_bn_pack_wp`, & `crp_bn_unpack_wp` -/
 
-private theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) k) m := by
-  rw [wp_let_add_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sub i64) (a, b, ())) k) m := by
-  rw [wp_let_sub_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) k) m := by
-  rw [wp_let_mul_eq]; dsimp only [lift2, i64]; exact hk
-
 private theorem wp_step_neg_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (-a.val, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.neg i64) (a, ())) k) m := by
   rw [wp_let_neg_eq]; dsimp only [lift1, i64]; exact hk
-
-private theorem wp_step_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.and i64) (a, b, ())) k) m := by
-  rw [wp_let_and_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_or_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val ||| b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.or i64) (a, b, ())) k) m := by
-  rw [wp_let_or_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_xor_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val ^^^ b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.xor i64) (a, b, ())) k) m := by
-  rw [wp_let_xor_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_shl_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val <<< (b.val.toNat % 64), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.shl i64) (a, b, ())) k) m := by
-  rw [wp_let_shl_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_lshr_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val >>> (b.val.toNat % 64), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.lshr i64) (a, b, ())) k) m := by
-  rw [wp_let_lshr_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_ashr_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val.sshiftRight (b.val.toNat % 64), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.ashr i64) (a, b, ())) k) m := by
-  rw [wp_let_ashr_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_sext32_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a : Arg Val (.bits 32)} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val.signExtend 64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sext 32 64) (a, ())) k) m := by
-  rw [wp_let_sext_eq]; exact hk
 
 private theorem wp_step_and1_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -726,13 +648,6 @@ private theorem wp_step_sext0_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (.imm 0, ())) k) m := by
   rw [wp_let_sext_eq]; exact hk
 
-private theorem wp_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (c.val + a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.add i64) (c, .var p.1, ())) k) m :=
-  wp_step_mul_i64 (wp_step_add_i64 hk)
-
 private theorem wp_ptr_unit_init {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {w u kMul : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (w.val + 16384#64 + kMul.val * u.val * 8#64, ())) m) :
@@ -743,34 +658,6 @@ private theorem wp_ptr_unit_init {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       .let_ (Op.mk (.add i64) (.var p2.1, .var p4.1, ())) k) m :=
   wp_mul_add (wp_step_mul_i64 (wp_mul_add hk))
 
-private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val = b.val → wp Γ Q X t m) (he : a.val ≠ b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_eq_beq]
-  exact ⟨fun h => ht (beq_iff_eq.mp h), fun h => he (beq_eq_false_iff_ne.mp h)⟩
-
-private theorem wp_jnz_ne {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val ≠ b.val → wp Γ Q X t m) (he : a.val = b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ne_bne]
-  exact ⟨fun h => ht (bne_iff_ne.mp h), fun h => he (bne_eq_false_iff_eq.mp h)⟩
-
-private theorem wp_jnz_ult {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val.toNat < b.val.toNat → wp Γ Q X t m)
-    (he : b.val.toNat ≤ a.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ult_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
 private theorem wp_jnz_ule {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : Arg Val i64} {t e : Expr Val Cont rs}
     (ht : a.val.toNat ≤ b.val.toNat → wp Γ Q X t m)
@@ -779,26 +666,6 @@ private theorem wp_jnz_ule {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
       fun p => .jnz (.var p.1) t e) m := by
   rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
   rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ule_eq]; unfold BitVec.ule
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_le.mp (of_decide_eq_false h))⟩
-
-private theorem wp_jnz_ugt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : b.val.toNat < a.val.toNat → wp Γ Q X t m)
-    (he : a.val.toNat ≤ b.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ugt_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
-private theorem wp_jnz_uge {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : b.val.toNat ≤ a.val.toNat → wp Γ Q X t m)
-    (he : a.val.toNat < b.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .uge i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_uge_eq]; unfold BitVec.ule
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_le.mp (of_decide_eq_false h))⟩
 
 private theorem wp_jnz_slt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -831,15 +698,6 @@ private theorem wp_jnz_sge {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
   rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_sge_eq]; unfold BitVec.sle
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Int.not_le.mp (of_decide_eq_false h))⟩
 
-private theorem call_step {Γ : Env} {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
-    (hHas : Γ.Has f S) (vs : Tup Val as) {args : Tup (Arg Val) as}
-    {k : Tup Val bs → Expr Val Cont rs} {hint : InlineHint}
-    {m : Mem 64} {Q : Post rs} {X : XPost}
-    (hS : S vs m (fun r m' => wp Γ Q X (k r) m') X)
-    (hv : vals args = vs := by rfl) :
-    wp Γ Q X (.call f args k hint) m :=
-  ⟨_, X, hHas _ _ _ _ (hv.symm ▸ hS), fun _ _ h => h, fun _ _ _ _ h => h⟩
-
 private theorem call_step_ret {Γ : Env} {as : List Ty} {f : Sym} {S : Spec as [i64]}
     (hHas : Γ.Has f S) (vs : Tup Val as) {args : Tup (Arg Val) as} {hint : InlineHint}
     {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -848,16 +706,6 @@ private theorem call_step_ret {Γ : Env} {as : List Ty} {f : Sym} {S : Spec as [
   ⟨_, X, hHas _ _ _ _ (hv.symm ▸ hS), fun _ _ h => by rw [wp_ret]; exact h,
    fun _ _ _ _ h => h⟩
 
-private theorem addr_mul8_imm (p : BitVec 64) (i : Nat) :
-    p + BitVec.ofNat 64 i * 8#64 = p + BitVec.ofNat 64 (8 * i) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_mul_mod, Nat.mul_comm]
-
-private theorem addr_mul8_var (p x : BitVec 64) :
-    p + x * 8#64 = p + BitVec.ofNat 64 (8 * x.toNat) :=
-  Common.addr_mul8 p x x.toNat rfl
-
 private theorem ptr_step_succ8 (p x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
     p + x * 8#64 + 1#64 * 8#64 = p + BitVec.ofNat 64 (8 * (x.toNat + 1)) := by
   have h1 : p + x * 8#64 + 1#64 * 8#64 = p + (x + 1#64) * 8#64 := by
@@ -865,76 +713,50 @@ private theorem ptr_step_succ8 (p x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
   rw [h1, ← bv64_ptr_add_mul8, bv64_add_ofNat_toNat x 1 hx]
 
 private theorem ia_sep4_1 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (A ⋆ (B ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (A ⋆ (B ⋆ C ⋆ R)) m := by fperm h
 
 private theorem ia_sep4_2 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem ia_sep4_2_back {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ R)) m := by fperm h
 
 private theorem ia_sep4_3 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem ia_sep4_3_back {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 
 private theorem ia_sep_pack_split2 {B1 B2 A C R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((B1 ⋆ B2) ⋆ (A ⋆ C ⋆ R)) m) : (B2 ⋆ C ⋆ (B1 ⋆ A ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : ((B1 ⋆ B2) ⋆ (A ⋆ C ⋆ R)) m) : (B2 ⋆ C ⋆ (B1 ⋆ A ⋆ R)) m := by fperm h
 
 private theorem ia_sep_pack_rejoin2 {B1 B2 A C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B2 ⋆ C ⋆ (B1 ⋆ A ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (B2 ⋆ C ⋆ (B1 ⋆ A ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m := by fperm h
 
 private theorem ia_sep_unpack_split2 {B1 B2 D S R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((B1 ⋆ B2) ⋆ D ⋆ S ⋆ R) m) : (D ⋆ B2 ⋆ (B1 ⋆ S ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : ((B1 ⋆ B2) ⋆ D ⋆ S ⋆ R) m) : (D ⋆ B2 ⋆ (B1 ⋆ S ⋆ R)) m := by fperm h
 
 private theorem ia_sep_unpack_rejoin2 {B1 B2 D S R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ B2 ⋆ (B1 ⋆ S ⋆ R)) m) : ((B1 ⋆ B2) ⋆ D ⋆ S ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (D ⋆ B2 ⋆ (B1 ⋆ S ⋆ R)) m) : ((B1 ⋆ B2) ⋆ D ⋆ S ⋆ R) m := by fperm h
 
 private theorem ia_sep_neg_rejoin2 {A B1 B2 C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ B2 ⋆ (B1 ⋆ A ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem ia_sep_u0_re2 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ A ⋆ c8 ⋆ (c9 ⋆ Rh ⋆ B ⋆ O ⋆ R)) m) :
-    ((c8 ⋆ c9 ⋆ Rh) ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (C ⋆ B2 ⋆ (B1 ⋆ A ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m := by fperm h
 
 private theorem ia_sep_u1_2 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ A ⋆ c8 ⋆ (c9 ⋆ Rh ⋆ B ⋆ O ⋆ R)) m) :
-    (P ⋆ B ⋆ c9 ⋆ (c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (P ⋆ B ⋆ c9 ⋆ (c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m := by fperm h
 
 private theorem ia_sep_u1_re2 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ B ⋆ c9 ⋆ (c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m) :
-    ((c8 ⋆ c9 ⋆ Rh) ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    ((c8 ⋆ c9 ⋆ Rh) ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m := by fperm h
 
 private theorem ia_sep_u1_c8 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ B ⋆ c9 ⋆ (c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m) :
-    (c8 ⋆ (P ⋆ B ⋆ c9 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (c8 ⋆ (P ⋆ B ⋆ c9 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m := by fperm h
 
 private theorem ia_sep_u1_c9 {c8 c9 Rh P A B O R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ B ⋆ c9 ⋆ (c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m) :
-    (c9 ⋆ (P ⋆ B ⋆ c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (c9 ⋆ (P ⋆ B ⋆ c8 ⋆ Rh ⋆ A ⋆ O ⋆ R)) m := by fperm h
 
 private theorem ia_sep_op3_re2 {H P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ O ⋆ (H ⋆ P ⋆ R)) m) : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem ia_sep_op3_swap_re2 {H P A B O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ A ⋆ O ⋆ (H ⋆ P ⋆ R)) m) : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ O ⋆ (H ⋆ P ⋆ R)) m) : (H ⋆ P ⋆ A ⋆ B ⋆ O ⋆ R) m := by fperm h
 
 private theorem ia_sep6_1 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ R)) m := by fperm h
 
 private theorem bn_pack_alloc_post {bnPool bnOut : List (BitVec 64)}
     {btop sign n : BitVec 64} {nlimbs unit : Nat}
@@ -1051,20 +873,14 @@ private theorem bn_pack_alloc_post {bnPool bnOut : List (BitVec 64)}
       hrOff, hhdrGet, hhdrN, hlimbsEq, hhdrS]
     rw [hnEq, limbsVal_trimLenLoop bnOut nlimbs (by omega)]
 
-private theorem ia_sep4_1_back {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
-
 private theorem ia_sep3_2 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem ia_sep3_2_back {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ R)) m := by fperm h
 
 private theorem ia_sep3_3 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 
 private theorem ia_sep3_3_back {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := (by fperm h)
 
 /-- `crp_bn_pack` satisfies `intBnPackSpec`. -/
 public theorem crp_bn_pack_wp (Γ : Env)
@@ -1081,7 +897,7 @@ public theorem crp_bn_pack_wp (Γ : Env)
   rcases hspP.2.2.2.2.2 with ⟨Rrest, hsep, hre⟩; clear hspP
   have hmemOrig := hre hdr bnPool bnOut mem hhL hbpL hboL hsep
   unfold Func.wp crp_bn_pack_body; dsimp only [op1, op2]
-  refine wp_ptr_unit_init (wp_ptr_unit_init (call_step hTrim (intPtrBnOut work unit, nlimbs, ())
+  refine wp_ptr_unit_init (wp_ptr_unit_init (call_step_vs hTrim (intPtrBnOut work unit, nlimbs, ())
     ⟨bnOut, _, hboL ▸ hnl, ia_sep_pack_trim hsep, ?_⟩))
   have htnLe : trimLenLoop bnOut nlimbs.toNat ≤ nlimbs.toNat := trimLenLoop_le bnOut nlimbs.toNat
   have htnNat : (BitVec.ofNat 64 (trimLenLoop bnOut nlimbs.toNat)).toNat =
@@ -1171,7 +987,7 @@ public theorem crp_bn_pack_wp (Γ : Env)
                     (sign &&& 1#64))).take ((hdr.getD 7 0#64).toNat + 1)) ⋆
                array64 work hdr ⋆ Rrest)) m1 := by
             rw [hptr1]; rw [hsp1] at hm1; exact ia_sep_pack_split2 hm1
-          refine wp_mul_add (wp_mul_add (call_step hCopy
+          refine wp_mul_add (wp_mul_add (call_step_vs hCopy
             (intPtrBnPool work unit + (hdr[7]'hh7) * 8#64 + 1#64 * 8#64,
              intPtrBnOut work unit,
              BitVec.ofNat 64 (trimLenLoop bnOut nlimbs.toNat), ())
@@ -1252,7 +1068,7 @@ public theorem crp_bn_pack_wp (Γ : Env)
               hh'7.trans (by rw [htnNat])
             rw [h7]
             refine hQ ((hdr.getD 7 0#64) <<< 1) _ _ m3
-              (hre _ _ bnOut m3 hh'L hpost.1 hboL (ia_sep4_1_back hm3))
+              (hre _ _ bnOut m3 hh'L hpost.1 hboL ((by fperm hm3)))
               (fun j hj => by rw [bv64_getD_set_ne _ _ _ _ (by omega)])
               ⟨by rw [hh'7]; omega, by rw [hh'7]; omega, hpost.2.1⟩
               fun _ => ⟨by rw [hh'7']; exact hpost.2.2.2.1, hpost.2.2.2.2⟩
@@ -1353,7 +1169,7 @@ public theorem crp_bn_unpack_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec)
               · rw [BitVec.msb_eq_decide] at hm0; simp at hm0; omega
               · rw [hm0] at h1; simp only [↓reduceIte] at h1; omega
             rw [BitVec.toInt_eq_msb_cond, hmsb]; simp
-          refine hQ 1#64 _ 0#64 m2 (by rw [List.length_set]) (ia_sep3_2_back hm2) fun _ =>
+          refine hQ 1#64 _ 0#64 m2 (by rw [List.length_set]) (sep3_2_back hm2) fun _ =>
             ⟨hcap1, Or.inl rfl, ?_⟩
           simp only [show (0#64 : BitVec 64) ≠ 1#64 from by decide, ↓reduceIte,
             show (1#64 : BitVec 64).toNat = 1 from rfl]
@@ -1382,7 +1198,7 @@ public theorem crp_bn_unpack_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec)
             have htoInt : (c.sshiftRight 1).toInt = ((c.sshiftRight 1).toNat : Int) - 2 ^ 64 := by
               rw [BitVec.toInt_eq_msb_cond, hmsb]; simp
             rw [BitVec.toNat_sub, show (0#64 : BitVec 64).toNat = 0 from rfl]; omega
-          refine hQ 1#64 _ 1#64 m2 (by rw [List.length_set]) (ia_sep3_2_back hm2) fun _ =>
+          refine hQ 1#64 _ 1#64 m2 (by rw [List.length_set]) (sep3_2_back hm2) fun _ =>
             ⟨hcap1, Or.inr rfl, ?_⟩
           simp only [↓reduceIte, show (1#64 : BitVec 64).toNat = 1 from rfl]
           rw [show (1 : Nat) = 0 + 1 from rfl,
@@ -1417,7 +1233,7 @@ public theorem crp_bn_unpack_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec)
           (array64 bnPoolPtr (bnPool.take ((c >>> 1).toNat + 1)) ⋆
             cell64 signOut ((bnPool[(c >>> 1).toNat]'hoffLt) &&& 1#64) ⋆ R)) m1 := by
         rw [hptr]; rw [hsp] at hm1'; exact ia_sep_unpack_split2 hm1'
-      refine wp_mul_add (wp_mul_add (call_step hCopy
+      refine wp_mul_add (wp_mul_add (call_step_vs hCopy
         (dst, bnPoolPtr + (c >>> 1) * 8#64 + 1#64 * 8#64,
          (bnPool[(c >>> 1).toNat]'hoffLt) >>> 1, ())
         ⟨dstXs, _, _, Nat.le_trans hnLeCap' hcapLe, ?_, hcpM,
@@ -1538,7 +1354,7 @@ public theorem crp_int_neg_wp (Γ : Env)
           (array64 (intPtrBnPool work unit) (bnPool.take ((a >>> 1).toNat + 1)) ⋆
             array64 work hdr ⋆ Rrest)) mem := by
         rw [hptr]; rw [hsp] at hsep; exact ia_sep_neg_split hsep
-      refine wp_step_and1_i64 (wp_step_xor1_i64 (wp_mul_add (wp_mul_add (call_step hCopy
+      refine wp_step_and1_i64 (wp_step_xor1_i64 (wp_mul_add (wp_mul_add (call_step_vs hCopy
         (intPtrBnOut work unit, intPtrBnPool work unit + (a >>> 1) * 8#64 + 1#64 * 8#64,
          (bnPool[(a >>> 1).toNat]'hoffLt) >>> 1, ())
         ⟨bnOut, _, _, hboL ▸ hnLeU', ?_, hcpM, fun m1 hm1 => ?_⟩))))
@@ -1639,7 +1455,7 @@ public theorem crp_int_add_wp (Γ : Env)
       rw [hhdrEq] at hsep; exact ia_sep_u0 hsep
     clear hsep
     refine wp_ptr_unit_init (wp_ptr_unit_init (wp_ptr_unit_init (wp_ptr_unit_init
-      (wp_mul_add (call_step hUnpack
+      (wp_mul_add (call_step_vs hUnpack
         (intPtrBnPool work unit, a, intPtrBnA work unit, unit, work + 64#64, ())
         ⟨bnPool, bnA, (hdr.getD 7 0#64).toNat, hdr.getD 8 0#64, _, hsepU0,
          by omega, by omega, by omega, hva,
@@ -1652,7 +1468,7 @@ public theorem crp_int_add_wp (Γ : Env)
           array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA1 ⋆
           array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆
           Rrest) m1 := by
-        rw [← hhdrRe sa (hdr.getD 9 0#64)]; exact ia_sep_u0_re2 hm1
+        rw [← hhdrRe sa (hdr.getD 9 0#64)]; fperm hm1
       exact hQ 0#64 _ bnPool bnA1 bnB bnOut m1
         (hre _ bnPool bnA1 bnB bnOut m1 hh1L hbpL (by omega) hbbL hboL hm1')
         (fun j _ h8 h9 _ _ => hh1Oth j h8 h9)
@@ -1661,7 +1477,7 @@ public theorem crp_int_add_wp (Γ : Env)
     · dsimp only [Arg.val] at hnaNe
       obtain ⟨hnaLe, hsa01, hvalA⟩ := hunpA hnaNe
       have hsepU1 := ia_sep_u1_2 hm1; clear hm1
-      refine wp_mul_add (call_step hUnpack
+      refine wp_mul_add (call_step_vs hUnpack
         (intPtrBnPool work unit, b, intPtrBnB work unit, unit, work + 72#64, ())
         ⟨bnPool, bnB, (hdr.getD 7 0#64).toNat, hdr.getD 9 0#64, _, hsepU1,
          by omega, by omega, by omega, hvb,
@@ -1712,7 +1528,7 @@ public theorem crp_int_add_wp (Γ : Env)
                       rw [hmxEq, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
                     hmxEq, show (1#64 : BitVec 64).toNat = 1 from rfl]
                 omega
-              refine call_step hAdd
+              refine call_step_vs hAdd
                 (intPtrBnA work unit, na, intPtrBnB work unit, nb, intPtrBnOut work unit, ())
                 ⟨bnA1, bnB1, bnOut, _,
                  by omega, by omega, by omega, by omega, ia_sep_op3 hm2Full,
@@ -1751,7 +1567,7 @@ public theorem crp_int_add_wp (Γ : Env)
               dsimp only [vals, Arg.val] at h ⊢; omega
         · -- Opposite signs: `sa ≠ sb`
           dsimp only [Arg.val] at hdiff
-          refine call_step hCmp
+          refine call_step_vs hCmp
             (intPtrBnA work unit, na, intPtrBnB work unit, nb, ())
             ⟨bnA1, bnB1, _, by omega, by omega, ia_sep_cmp hm2Full, ?_⟩
           dsimp only
@@ -1778,7 +1594,7 @@ public theorem crp_int_add_wp (Γ : Env)
               have hgtMag : limbsVal (bnB1.take nb.toNat) < limbsVal (bnA1.take na.toNat) :=
                 (cmpResult64_spec (limbsVal (bnA1.take na.toNat))
                   (limbsVal (bnB1.take nb.toNat))).2.1 hcGt
-              refine call_step hSub
+              refine call_step_vs hSub
                 (intPtrBnA work unit, na, intPtrBnB work unit, nb, intPtrBnOut work unit, ())
                 ⟨bnA1, bnB1, bnOut, _,
                  by omega, by omega, by omega, Nat.le_of_lt hgtMag, ia_sep_op3 hm2Full,
@@ -1818,14 +1634,14 @@ public theorem crp_int_add_wp (Γ : Env)
                 (cmpResult64_spec (limbsVal (bnA1.take na.toNat))
                   (limbsVal (bnB1.take nb.toNat))).2.2 hcNe fun hpos => by
                     change (cmpResult64 _ _).toInt ≤ 0 at hcLe; omega
-              refine call_step hSub
+              refine call_step_vs hSub
                 (intPtrBnB work unit, nb, intPtrBnA work unit, na, intPtrBnOut work unit, ())
                 ⟨bnB1, bnA1, bnOut, _,
                  by omega, by omega, by omega, Nat.le_of_lt hltMag, ia_sep_op3_swap hm2Full,
                  fun bnOut1 m3 hbo1L htnLe hlvSub hm3 => ?_⟩
               dsimp only
               have hwm3 := hre _ bnPool bnA1 bnB1 bnOut1 m3 hh1L hbpL (by omega) (by omega)
-                (by omega) (ia_sep_op3_swap_re2 hm3)
+                (by omega) ((by fperm hm3))
               have htnNat : (BitVec.ofNat 64 (limbLenNat (limbsVal (bnB1.take nb.toNat) -
                   limbsVal (bnA1.take na.toNat)))).toNat ≤ unit.toNat := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
@@ -1918,7 +1734,7 @@ public theorem crp_int_mul_wp (Γ : Env)
         rw [hhdrEq] at hsep; exact ia_sep_u0 hsep
       clear hsep
       refine wp_ptr_unit_init (wp_ptr_unit_init (wp_ptr_unit_init (wp_ptr_unit_init
-        (wp_mul_add (call_step hUnpack
+        (wp_mul_add (call_step_vs hUnpack
           (intPtrBnPool work unit, a, intPtrBnA work unit, unit, work + 64#64, ())
           ⟨bnPool, bnA, (hdr.getD 7 0#64).toNat, hdr.getD 8 0#64, _, hsepU0,
            by omega, by omega, by omega, hva,
@@ -1931,7 +1747,7 @@ public theorem crp_int_mul_wp (Γ : Env)
             array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA1 ⋆
             array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆
             Rrest) m1 := by
-          rw [← hhdrRe sa (hdr.getD 9 0#64)]; exact ia_sep_u0_re2 hm1
+          rw [← hhdrRe sa (hdr.getD 9 0#64)]; fperm hm1
         exact hQ 0#64 _ bnPool bnA1 bnB bnOut m1
           (hre _ bnPool bnA1 bnB bnOut m1 hh1L hbpL (by omega) hbbL hboL hm1')
           (fun j _ h8 h9 _ _ => hh1Oth j h8 h9)
@@ -1940,7 +1756,7 @@ public theorem crp_int_mul_wp (Γ : Env)
       · dsimp only [Arg.val] at hnaNe
         obtain ⟨hnaLe, hsa01, hvalA⟩ := hunpA hnaNe
         have hsepU1 := ia_sep_u1_2 hm1; clear hm1
-        refine wp_mul_add (call_step hUnpack
+        refine wp_mul_add (call_step_vs hUnpack
           (intPtrBnPool work unit, b, intPtrBnB work unit, unit, work + 72#64, ())
           ⟨bnPool, bnB, (hdr.getD 7 0#64).toNat, hdr.getD 9 0#64, _, hsepU1,
            by omega, by omega, by omega, hvb,
@@ -1982,7 +1798,7 @@ public theorem crp_int_mul_wp (Γ : Env)
             have hsub : (unit - na).toNat = unit.toNat - na.toNat :=
               BitVec.toNat_sub_of_le (BitVec.le_def.mpr hnaLe)
             omega
-          refine call_step hMul
+          refine call_step_vs hMul
             (intPtrBnA work unit, na, intPtrBnB work unit, nb, intPtrBnOut work unit, ())
             ⟨bnA1, bnB1, bnOut, _,
              by omega, by omega, by omega, by omega, ia_sep_op3 hm2Full,

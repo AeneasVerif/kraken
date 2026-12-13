@@ -29,70 +29,52 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-private theorem dtf_sep_r3 {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ R)) m) :
-    (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
-
 private theorem dtf_sep_sp {A C T R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (C ⋆ T) ⋆ R) m) :
-    (A ⋆ C ⋆ (T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem dtf_sep_jn {A C T R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ C ⋆ (T ⋆ R)) m) :
-    (A ⋆ (C ⋆ T) ⋆ R) m := sep_cast h (by ac_rfl)
+    (A ⋆ C ⋆ (T ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_far_afr {F A R : Mem 64 → Prop} {m : Mem 64} (h : (F ⋆ A ⋆ R) m) :
-    (A ⋆ (F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A ⋆ (F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_afr_far {F A R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (F ⋆ R)) m) :
-    (F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (F ⋆ A ⋆ R) m := by fperm h
 
 private theorem dtf_sep_a4dfr_r {A4 Ad F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ Ad ⋆ (F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A4 ⋆ Ad ⋆ (F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_a4dfr_l {A4 Ad F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A4 ⋆ (Ad ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_mfa_amfr {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (M ⋆ F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_amfr_mfa {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (M ⋆ F ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (M ⋆ F ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ R) m := by fperm h
 
 private theorem dtf_sep_a4dmfr_r {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_a4dmfr_l {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_a4dmfr_jn {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : ((A4 ⋆ Ad) ⋆ (M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : ((A4 ⋆ Ad) ⋆ (M ⋆ F ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_fin_sp {A4 Ad M C Ft Fd R : Mem 64 → Prop} {m : Mem 64}
     (h : (A4 ⋆ (Ad ⋆ M ⋆ (C ⋆ (Ft ⋆ Fd)) ⋆ R)) m) :
-    (A4 ⋆ C ⋆ (Ft ⋆ Fd ⋆ Ad ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A4 ⋆ C ⋆ (Ft ⋆ Fd ⋆ Ad ⋆ M ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_fin_jn {A4 Ad M C Ft Fd R : Mem 64 → Prop} {m : Mem 64}
     (h : (A4 ⋆ C ⋆ (Ft ⋆ Fd ⋆ Ad ⋆ M ⋆ R)) m) :
-    ((C ⋆ (Ft ⋆ Fd)) ⋆ (A4 ⋆ Ad) ⋆ (M ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem dtf_sep_famr_mfa {F A M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (M ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    ((C ⋆ (Ft ⋆ Fd)) ⋆ (A4 ⋆ Ad) ⋆ (M ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_m_f_ar {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ (F ⋆ (A ⋆ R))) m) : (M ⋆ F ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem dtf_sep_mfar_mfa {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ (A ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (M ⋆ (F ⋆ (A ⋆ R))) m) : (M ⋆ F ⋆ (A ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_cmfa_facm {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem dtf_sep_facm_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := by fperm h
 
 private theorem dtf_sep_facm_mfac {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ (C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem dtf_sep_mfac_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ A ⋆ (C ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ (C ⋆ R)) m := by fperm h
 
 /-! ## 1. Pure Helpers & Shared `acc128` WP Combinators -/
 
@@ -235,7 +217,7 @@ private theorem wp_acc_fin_mod_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [h32] at hm7
             change (array64 acc sl2 ⋆ (cell64 (acc + 32#64) rVal ⋆
               array64 (acc + 32#64 + 8#64) tail) ⋆ R) m7
-            exact dtf_sep_jn hm7
+            fperm hm7
           dsimp only [as7]; rw [array64_append, hsl2]; exact h1
         clear hm7
         refine wp_eq_imm_jnz (fun _ => hFail as7 m7 has7Len hm7Re) fun hne3 => ?_
@@ -487,7 +469,7 @@ private theorem lia_dvdtight_fast_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPo
           have hfs'Eq : fs' = fs2.set (nFacts * stride + 3 + v2.toNat)
               (fs0.getD (idLe * stride + 3 + v2.toNat) 0#64) := by
             rw [fs'Eq, hdt2]; congr 1; simp only [hbl2]; exact hsrcEq
-          refine ⟨fs', by omega, dtf_sep_r3 hm', by omega, ?_, ?_, ?_, ?_, ?_⟩
+          refine ⟨fs', by omega, (by fperm hm'), by omega, ?_, ?_, ?_, ?_, ?_⟩
           · intro idx hidx
             rw [hfs'Eq, decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (by omega) idx hidx]
             exact h2Pre idx hidx
@@ -504,7 +486,7 @@ private theorem lia_dvdtight_fast_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPo
       fsteps
       · tactic =>
           rename_i mm1 mp1 mp1Eq hmp1 hmm1 mm2 mp2 mp2Eq hmp2 hmm2
-          exact hDone mp2 fs2 mm2 (by omega) hfs2Len (dtf_sep_r3 hmm2) (by rw [mp2Eq, mp1Eq, hnfBv])
+          exact hDone mp2 fs2 mm2 (by omega) hfs2Len ((by fperm hmm2)) (by rw [mp2Eq, mp1Eq, hnfBv])
             h2Pre h2k h2d h2c (fun u hu => h2cp u (by omega))
 
 private abbrev eFastTightFinTail
@@ -645,7 +627,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                     array64 acc as9 ⋆ (array64 mPtr ms ⋆ R)) m10 := by
                   dsimp only [as9]; rw [array64_append, hsll2]; exact dtf_sep_fin_jn hm10
                 rw [array64_cell_in facts fs (nFacts * stride + 2) newC (by omega)] at h1
-                clear hm10; exact dtf_sep_famr_mfa h1
+                clear hm10; fperm h1
               clear hm10
               refine wp_eq_imm_jnz (fun _ => hFail fs10 as9 m10 hfs10Len has9Len hm10Re)
                 fun hne3 => ?_
@@ -696,7 +678,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                       (dtf_sep_m_f_ar hmf2) ?_
                     intro ms' fs' m' hms'Len hfs'Len hm' hms'Eq h2Pre h2k h2d h2c h2cp
                     refine hOk ms' fs' as9 m' hms'Len hfs'Len has9Len
-                      (dtf_sep_mfar_mfa hm') hms'Eq h2Pre (fun ctx hAll => ?_)
+                      ((by fperm hm')) hms'Eq h2Pre (fun ctx hAll => ?_)
                     refine (GrindScalarCoeff.i64 nVars 0 0 stride).dvdtight_rule_holds ctx fs fs'
                       idDvd idLe nFacts tVal.toInt (Int.ofNat gVal.toNat) (Int.ofNat_lt.mpr hgPos)
                       (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
@@ -969,7 +951,7 @@ public theorem lia_dvdtight_fast_wp (Γ : Env)
                 (by rw [hms0]) hnvLe hstrEq has5 hbdEq hblEq hbdBnd hblBnd
                 hbdLt58 hblLt58 htNeMin
                 (dtf_sep_cmfa_facm hm)
-                (fun as' m' hal hm' => hFail0 fs as' m' rfl hal (dtf_sep_facm_cmfa hm')) ?_
+                (fun as' m' hal hm' => hFail0 fs as' m' rfl hal ((by fperm hm'))) ?_
               intro asV mV hasVLen hmV hVDvd
               refine lia_dvdtight_fast_const_tail hMulAdd hFin hFinMod
                 (R := array64 cert cs ⋆ R) (ms := ms) (fs := fs) (asV := asV)
@@ -981,10 +963,10 @@ public theorem lia_dvdtight_fast_wp (Γ : Env)
                 hbdEq hblEq htNeMin hgPos hgLt63 hDvdKind hLeKind hgd hVDvd
                 (dtf_sep_facm_mfac hmV)
                 (fun fs' as' m' hfl hal hm' => hFail0 fs' as' m' hfl (by omega)
-                  (dtf_sep_mfac_cmfa hm')) ?_
+                  ((by fperm hm'))) ?_
               intro ms' fs' as' m' hms'Len hfs'Len has'Len hm' hms'Eq hFPres hFHolds
               refine hQ 1#64 ms' fs' as' m' (Or.inr rfl) hms'Len hfs'Len (by omega)
-                (dtf_sep_mfac_cmfa hm') (fun _ => ?_)
+                ((by fperm hm')) (fun _ => ?_)
               have hoffN : (ms[48 / 8]'(by omega) + 4#64).toNat = off0 + 4 := by
                 rw [hms6]; exact bv64_add_k_toNat _ 4 (by omega)
               have ⟨hCfg, h3, h1, h6Ge, h6Le⟩ := fast_meta_set16_post ms ms'

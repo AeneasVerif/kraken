@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.RpnProofKit
 import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.RpnEvalStepKit`: Shared `eval_step` (`op >= 2`) WP & Postcondition Kit
@@ -20,12 +21,14 @@ PHOAS continuation of `crp_int_eval_step_body` equals `exprRenameCalls bv64ToInt
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC.Ext
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 
 /-! ## 1. `opNegSpec`, `opPowSpec` & Shared Ring `rpnStepK` Equations (`op ∈ 2..6`) -/
@@ -506,21 +509,6 @@ private theorem eval_op9_post (K : CrpRpnKit) {unit : Nat}
 
 /-! ## 3. Shared WP Proofs for `eval_step` (`op ∈ 2..6` and `op >= 7`) -/
 
-private theorem kit_list_len_set {α : Type} {l : List α} {i n : Nat} {v : α}
-    (h : l.length = n) : (l.set i v).length = n := by
-  rw [List.length_set, h]
-
-private theorem kit_set_len {α : Type} {l : List α} {i k : Nat} {v : α}
-    (h : k < l.length) : k < (l.set i v).length := by
-  rw [List.length_set]; exact h
-
-private theorem kit_hdr_lt {h : List (BitVec 64)} (hl : h.length = 2048) {i : Nat}
-    (hi : i < 2048) : i < h.length :=
-  hl ▸ hi
-
-private theorem kit_ne_add_lo {a b s : Nat} (h : a < b) : b + s ≠ a :=
-  Nat.ne_of_gt (Nat.lt_of_lt_of_le h (Nat.le_add_right b s))
-
 private theorem op_absurd_lt {P : Prop} {w : BitVec 64} {n k : Nat}
     (hge : n ≤ (w &&& 255#64).toNat) (hk : k < n) (hk256 : k < 256)
     (heq : w &&& 255#64 = BitVec.ofNat 64 k) : P := by
@@ -548,13 +536,13 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
   have hm0 : K.MemWf unit.toNat st := (K.splitHdr hm).2.1
   have hfail : Q (0#64, ()) mem := hQ 0#64 hdr st mem hm (fun h => absurd rfl h)
   unfold Func.wp crp_bv64_eval_step_body; dsimp only [op1, op2]
-  refine kit_wp_mul_add (kit_wp_step_mul_i64 (kit_wp_mul_add (kit_wp_mul_add
-    (kit_wp_step_mul_i64 (kit_wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 0) (by decide) (by decide) h)
+  refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add
+    (wp_step_mul_i64 (wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 0) (by decide) (by decide) h)
     fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 1) (by decide) (by decide) h)
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 1) (by decide) (by decide) h)
     fun _ => ?_
-  refine kit_wp_jnz_eq (fun hc2 => ?_) fun hne2 => ?_
+  refine wp_jnz_eq (fun hc2 => ?_) fun hne2 => ?_
   · -- op == 2 (ADD)
     dsimp only [Arg.val] at hc2
     have hop2 : (w &&& 255#64).toNat = 2 := by
@@ -565,7 +553,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
     obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
     exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hm0 (K.splitHdr hm').2.1
       hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inl ⟨rfl, hop2⟩)⟩⟩
-  · refine kit_wp_jnz_eq (fun hc3 => ?_) fun hne3 => ?_
+  · refine wp_jnz_eq (fun hc3 => ?_) fun hne3 => ?_
     · -- op == 3 (SUB)
       dsimp only [Arg.val] at hc3
       have hop3 : (w &&& 255#64).toNat = 3 := by
@@ -576,7 +564,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
       obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
       exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hm0 (K.splitHdr hm').2.1
         hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inr ⟨rfl, hop3⟩)⟩⟩
-    · refine kit_wp_jnz_eq (fun hc4 => ?_) fun hne4 => ?_
+    · refine wp_jnz_eq (fun hc4 => ?_) fun hne4 => ?_
       · -- op == 4 (NEG)
         dsimp only [Arg.val] at hc4
         have hop4 : (w &&& 255#64).toNat = 4 := by
@@ -587,7 +575,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
         obtain ⟨hsp1, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
         exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_unop_stk hm0 (K.splitHdr hm').2.1
           hwf hwf' hext' hsp1 hsp' hstk' (Or.inl ⟨hop4, htop⟩)⟩⟩
-      · refine kit_wp_jnz_eq (fun hc5 => ?_) fun hne5 => ?_
+      · refine wp_jnz_eq (fun hc5 => ?_) fun hne5 => ?_
         · -- op == 5 (MUL)
           dsimp only [Arg.val] at hc5
           have hop5 : (w &&& 255#64).toNat = 5 := by
@@ -595,9 +583,9 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
           obtain ⟨hhL, _, Rhdr, hsepH, _⟩ := K.splitHdr hm
           obtain ⟨hspLe, _, _, hstkWf0, _, _⟩ := K.stateWf_stacks hwf
           clear hopGe2 hopLt7 hc5 hne2 hne3 hne4
-          have hh2 := kit_hdr_lt hhL (by decide : 2 < 2048)
-          refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
-          refine kit_wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hspGe2 => ?_
+          have hh2 := hdr2048_lt hhL (by decide : 2 < 2048)
+          refine wp_mul_add (wp_load_array64 (i := 2) (addr_mul8_imm work 2) hh2 hsepH ?_)
+          refine wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hspGe2 => ?_
           dsimp only [Arg.val] at hspGe2; clear hfail
           have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
           have hsp2' : 2 ≤ (hdr[2]'hh2).toNat := hspGe2
@@ -609,20 +597,20 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
           have hbB : 64 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
           have hbL : 128 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
           have hbI : 192 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') haB hsepH ?_)
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') haL hsepH ?_)
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 192 2 _ (by decide) (by decide) hsp2' hspLe') haI hsepH ?_)
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 64 1 _ (by decide) (by decide)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') haB hsepH ?_)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') haL hsepH ?_)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 192 2 _ (by decide) (by decide) hsp2' hspLe') haI hsepH ?_)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 64 1 _ (by decide) (by decide)
               (Nat.le_trans (by decide) hsp2') hspLe') hbB hsepH ?_)
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 128 1 _ (by decide) (by decide)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 128 1 _ (by decide) (by decide)
               (Nat.le_trans (by decide) hsp2') hspLe') hbL hsepH ?_)
-          refine kit_wp_add_sub_mul_add (wp_load_array64
-            (kit_addr_slot_sub work 192 1 _ (by decide) (by decide)
+          refine wp_add_sub_mul_add (wp_load_array64
+            (addr_slot_sub work 192 1 _ (by decide) (by decide)
               (Nat.le_trans (by decide) hsp2') hspLe') hbI hsepH ?_)
           clear hsepH
           have habnd : (hdr[64 + ((hdr[2]'hh2).toNat - 2)]'haB).toNat +
@@ -635,7 +623,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
             rw [bv64_getElem_getD0 hdr hbB (by rw [hsEq]),
               bv64_getElem_getD0 hdr hbL (by rw [hsEq])]
             exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 1) (by omega)).1
-          refine kit_call_step hMul
+          refine call_step_vs hMul
             (work, unit, hdr[64 + ((hdr[2]'hh2).toNat - 2)]'haB,
              hdr[128 + ((hdr[2]'hh2).toNat - 2)]'haL,
              hdr[64 + ((hdr[2]'hh2).toNat - 1)]'hbB,
@@ -643,7 +631,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
             ⟨hdr, st, R, hm, hwf, hideal, habnd, hbbnd,
              fun r1 hdr1 st1 mem1 hm1 hmulP => ?_⟩
           dsimp only
-          refine kit_wp_jnz_eq
+          refine wp_jnz_eq
             (fun _ => by rw [wp_ret]; exact hQ 0#64 hdr1 st1 mem1 hm1 (fun h => absurd rfl h))
             fun hr1Ne => ?_
           dsimp only [Arg.val] at hr1Ne
@@ -661,39 +649,39 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
                 bv64_getElem_getD0 hdr hbL (by rw [hsEq])] at h
               exact h
           clear hm1 hm hmulP hden1 hr1Ne
-          refine kit_wp_mul_add (kit_wp_step_sub_i64
-            (wp_store_array64 (i := 2) (kit_addr_mul8_imm work 2)
-              (kit_hdr_lt hh1L (by decide)) hsep1 fun m1a hm1a => ?_))
+          refine wp_mul_add (wp_step_sub_i64
+            (wp_store_array64 (i := 2) (addr_mul8_imm work 2)
+              (hdr2048_lt hh1L (by decide)) hsep1 fun m1a hm1a => ?_))
           dsimp only [Arg.val] at hm1a
           have hpk1_5 : 5 < (hdr1.set 2 (hdr[2]'hh2 - 1)).length :=
-            kit_set_len (kit_hdr_lt hh1L (by decide))
+            set_lt (hdr2048_lt hh1L (by decide))
           have hpk1_aB : 64 + ((hdr[2]'hh2).toNat - 2) <
               (hdr1.set 2 (hdr[2]'hh2 - 1)).length :=
-            kit_set_len (by rw [hh1L]; omega)
-          refine kit_wp_add_sub_mul_add (kit_wp_mul_add
-            (wp_load_array64 (i := 5) (kit_addr_mul8_imm work 5) hpk1_5 hm1a ?_))
+            set_lt (by rw [hh1L]; omega)
+          refine wp_add_sub_mul_add (wp_mul_add
+            (wp_load_array64 (i := 5) (addr_mul8_imm work 5) hpk1_5 hm1a ?_))
           refine wp_store_array64
-            (kit_addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') hpk1_aB
+            (addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') hpk1_aB
             hm1a fun m1b hm1b => ?_
           dsimp only [Arg.val] at hm1b
           have hpk2_6 : 6 < ((hdr1.set 2 (hdr[2]'hh2 - 1)).set
               (64 + ((hdr[2]'hh2).toNat - 2))
               ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5)).length :=
-            kit_set_len (kit_set_len (kit_hdr_lt hh1L (by decide)))
+            set_lt (set_lt (hdr2048_lt hh1L (by decide)))
           have hpk2_aL : 128 + ((hdr[2]'hh2).toNat - 2) <
               ((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
                 ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5)).length :=
-            kit_set_len (kit_set_len (by rw [hh1L]; omega))
-          refine kit_wp_add_sub_mul_add (kit_wp_mul_add
-            (wp_load_array64 (i := 6) (kit_addr_mul8_imm work 6) hpk2_6 hm1b ?_))
+            set_lt (set_lt (by rw [hh1L]; omega))
+          refine wp_add_sub_mul_add (wp_mul_add
+            (wp_load_array64 (i := 6) (addr_mul8_imm work 6) hpk2_6 hm1b ?_))
           refine wp_store_array64
-            (kit_addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') hpk2_aL
+            (addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') hpk2_aL
             hm1b fun m1c hm1c => ?_
           dsimp only [Arg.val] at hm1c
-          refine kit_wp_add_sub_mul_add (kit_wp_step_or_i64
+          refine wp_add_sub_mul_add (wp_step_or_i64
             (wp_store_array64
-              (kit_addr_slot_sub work 192 2 (hdr[2]'hh2) (by decide) (by decide) hsp2' hspLe')
-              (kit_set_len (kit_set_len (kit_set_len (by rw [hh1L]; omega))))
+              (addr_slot_sub work 192 2 (hdr[2]'hh2) (by decide) (by decide) hsp2' hspLe')
+              (set_lt (set_lt (set_lt (by rw [hh1L]; omega))))
               hm1c fun mF hmF => ?_))
           rw [wp_ret]; dsimp only [Arg.val] at hmF
           have hg5 : (hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5 = hdr1.getD 5 0#64 := by
@@ -701,7 +689,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
           have hg6 : ((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
               ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5))[6]'hpk2_6 = hdr1.getD 6 0#64 := by
             rw [bv64_getElem_getD0 _ hpk2_6 rfl,
-              bv64_getD_set_ne _ _ _ _ (kit_ne_add_lo (by decide)),
+              bv64_getD_set_ne _ _ _ _ (add_ne_of_lt (by decide)),
               bv64_getD_set_ne _ _ _ _ (by decide)]
           have hpk4Eq :
               ((((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
@@ -721,7 +709,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
             rw [hg6, hg5, bv64_getElem_getD0 hdr haI (by rw [hsEq]),
               bv64_getElem_getD0 hdr hbI (by rw [hsEq]), hsEq]; rfl
           have hwmF := hre1 _ mF
-            (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hh1L)))) hmF
+            (len_set (len_set (len_set (len_set hh1L)))) hmF
           have hpost := K.eval_op5_post hh1L hm0 hm1Wf hwf hideal hwf1 hideal1 hext1
             hsp2 hsp1 hns1 hstk1 h56 rfl rfl hden1' hpk4Eq
           refine hQ 1#64 _ st1 mF hwmF fun _ =>
@@ -739,7 +727,7 @@ public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
               (hdr.getD 2 0#64).toNat - 1 by omega]
           rw [hpost.2.2.2.2 i ctx, (rpnStepK_op26_ring ctx w _).2.2.2.1 hop5 _ _ _ hstk0]
         · -- op == 6 (POW)
-          refine kit_wp_jnz_eq (fun hc6 => ?_) fun hne6 => ?_
+          refine wp_jnz_eq (fun hc6 => ?_) fun hne6 => ?_
           · dsimp only [Arg.val] at hc6
             have hop6 : (w &&& 255#64).toNat = 6 := by
               change w &&& 255#64 = 6#64 at hc6; rw [hc6]; rfl
@@ -771,25 +759,25 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
   obtain ⟨hspLe, hnhLe, hnsLe, _, hhypWf, hstepWf⟩ := K.stateWf_stacks hwf
   clear hm
   unfold Func.wp crp_bv64_eval_step_body; dsimp only [op1, op2]
-  refine kit_wp_mul_add (kit_wp_step_mul_i64 (kit_wp_mul_add (kit_wp_mul_add
-    (kit_wp_step_mul_i64 (kit_wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 0) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 1) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 2) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 3) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 4) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 5) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 6) (by decide) (by decide) h) fun _ => ?_
-  refine kit_wp_jnz_eq (fun _ => by rw [wp_ret]; exact hfail) fun hallowNe => ?_
+  refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add
+    (wp_step_mul_i64 (wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 0) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 1) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 2) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 3) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 4) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 5) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 6) (by decide) (by decide) h) fun _ => ?_
+  refine wp_jnz_eq (fun _ => by rw [wp_ret]; exact hfail) fun hallowNe => ?_
   dsimp only [Arg.val] at hallowNe; clear hopGe7
-  have hh2 := kit_hdr_lt hhL (by decide : 2 < 2048)
-  refine kit_wp_jnz_eq (fun _ => ?_) fun _ => ?_
+  have hh2 := hdr2048_lt hhL (by decide : 2 < 2048)
+  refine wp_jnz_eq (fun _ => ?_) fun _ => ?_
   · -- op == 7 (PUSH_HYP)
-    have hh3 := kit_hdr_lt hhL (by decide : 3 < 2048)
-    refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
-    refine kit_wp_mul_add (wp_load_array64 (i := 3) (kit_addr_mul8_imm work 3) hh3 hsepH ?_)
-    refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
-    refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
+    have hh3 := hdr2048_lt hhL (by decide : 3 < 2048)
+    refine wp_mul_add (wp_load_array64 (i := 2) (addr_mul8_imm work 2) hh2 hsepH ?_)
+    refine wp_mul_add (wp_load_array64 (i := 3) (addr_mul8_imm work 3) hh3 hsepH ?_)
+    refine wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
+    refine wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
     dsimp only [Arg.val] at hspLt' hargLt'; clear hfail
     have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
     have hspLt : (hdr.getD 2 0#64).toNat < 64 := hsEq ▸ hspLt'
@@ -799,7 +787,7 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
     have hsp1024 : (hdr[2]'hh2).toNat < 1024 := Nat.lt_trans hspLt' (by decide)
     have hHB : 256 + (w >>> 8).toNat < hdr.length := by rw [hhL]; omega
     have hhB : 64 + (hdr[2]'hh2).toNat < hdr.length := by rw [hhL]; omega
-    refine kit_wp_add_mul_add (kit_wp_add_mul_add
+    refine wp_add_mul_add (wp_add_mul_add
       (wp_load_array64 (kit_addr_add_c_mul8 work 256 (w >>> 8) (by decide) harg1024)
         hHB hsepH ?_))
     refine wp_store_array64 (kit_addr_add_c_mul8 work 64 (hdr[2]'hh2) (by decide) hsp1024)
@@ -807,20 +795,20 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
     dsimp only [Arg.val] at hm1
     have hHL : 512 + (w >>> 8).toNat <
         (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[256 + (w >>> 8).toNat]'hHB)).length :=
-      kit_set_len (by rw [hhL]; omega)
-    refine kit_wp_add_mul_add (kit_wp_add_mul_add
+      set_lt (by rw [hhL]; omega)
+    refine wp_add_mul_add (wp_add_mul_add
       (wp_load_array64 (kit_addr_add_c_mul8 work 512 (w >>> 8) (by decide) harg1024)
         hHL hm1 ?_))
     refine wp_store_array64 (kit_addr_add_c_mul8 work 128 (hdr[2]'hh2) (by decide) hsp1024)
-      (kit_set_len (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
+      (set_lt (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
     dsimp only [Arg.val] at hm2
-    refine kit_wp_add_mul_add (wp_store_array64
+    refine wp_add_mul_add (wp_store_array64
       (kit_addr_add_c_mul8 work 192 (hdr[2]'hh2) (by decide) hsp1024)
-      (kit_set_len (kit_set_len (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
+      (set_lt (set_lt (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
     dsimp only [Arg.val] at hm3
-    refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 2)
-      (kit_addr_mul8_imm work 2)
-      (kit_set_len (kit_set_len (kit_set_len hh2))) hm3 fun mF hmF => ?_))
+    refine wp_mul_add (wp_step_add_i64 (wp_store_array64 (i := 2)
+      (addr_mul8_imm work 2)
+      (set_lt (set_lt (set_lt hh2))) hm3 fun mF hmF => ?_))
     rw [wp_ret]; dsimp only [Arg.val] at hmF
     have hgHB : hdr[256 + (w >>> 8).toNat]'hHB = hdr.getD (256 + (w >>> 8).toNat) 0#64 :=
       bv64_getElem_getD0 hdr hHB rfl
@@ -840,18 +828,18 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
           (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
       rw [hgHL, hgHB, hsEq]; rfl
     have hwmF := hreH _ mF
-      (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+      (len_set (len_set (len_set (len_set hhL)))) hmF
     have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hhypWf _ hargLt)
       (fun _ _ hhyps => hhyps _ hargLt) hpk4Eq
     exact hQ 1#64 _ st mF hwmF fun _ =>
       ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
-  · refine kit_wp_jnz_eq (fun _ => ?_) fun _ => ?_
+  · refine wp_jnz_eq (fun _ => ?_) fun _ => ?_
     · -- op == 8 (PUSH_STEP)
-      have hh4 := kit_hdr_lt hhL (by decide : 4 < 2048)
-      refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
-      refine kit_wp_mul_add (wp_load_array64 (i := 4) (kit_addr_mul8_imm work 4) hh4 hsepH ?_)
-      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
-      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
+      have hh4 := hdr2048_lt hhL (by decide : 4 < 2048)
+      refine wp_mul_add (wp_load_array64 (i := 2) (addr_mul8_imm work 2) hh2 hsepH ?_)
+      refine wp_mul_add (wp_load_array64 (i := 4) (addr_mul8_imm work 4) hh4 hsepH ?_)
+      refine wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
+      refine wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
       dsimp only [Arg.val] at hspLt' hargLt'; clear hfail
       have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
       have hspLt : (hdr.getD 2 0#64).toNat < 64 := hsEq ▸ hspLt'
@@ -861,7 +849,7 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
       have hsp1024 : (hdr[2]'hh2).toNat < 1024 := Nat.lt_trans hspLt' (by decide)
       have hSB : 768 + (w >>> 8).toNat < hdr.length := by rw [hhL]; omega
       have hhB : 64 + (hdr[2]'hh2).toNat < hdr.length := by rw [hhL]; omega
-      refine kit_wp_add_mul_add (kit_wp_add_mul_add
+      refine wp_add_mul_add (wp_add_mul_add
         (wp_load_array64 (kit_addr_add_c_mul8 work 768 (w >>> 8) (by decide) harg1024)
           hSB hsepH ?_))
       refine wp_store_array64 (kit_addr_add_c_mul8 work 64 (hdr[2]'hh2) (by decide) hsp1024)
@@ -869,20 +857,20 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
       dsimp only [Arg.val] at hm1
       have hSL : 1280 + (w >>> 8).toNat <
           (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[768 + (w >>> 8).toNat]'hSB)).length :=
-        kit_set_len (by rw [hhL]; omega)
-      refine kit_wp_add_mul_add (kit_wp_add_mul_add
+        set_lt (by rw [hhL]; omega)
+      refine wp_add_mul_add (wp_add_mul_add
         (wp_load_array64 (kit_addr_add_c_mul8 work 1280 (w >>> 8) (by decide) harg1024)
           hSL hm1 ?_))
       refine wp_store_array64 (kit_addr_add_c_mul8 work 128 (hdr[2]'hh2) (by decide) hsp1024)
-        (kit_set_len (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
+        (set_lt (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
       dsimp only [Arg.val] at hm2
-      refine kit_wp_add_mul_add (wp_store_array64
+      refine wp_add_mul_add (wp_store_array64
         (kit_addr_add_c_mul8 work 192 (hdr[2]'hh2) (by decide) hsp1024)
-        (kit_set_len (kit_set_len (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
+        (set_lt (set_lt (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
       dsimp only [Arg.val] at hm3
-      refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 2)
-        (kit_addr_mul8_imm work 2)
-        (kit_set_len (kit_set_len (kit_set_len hh2))) hm3 fun mF hmF => ?_))
+      refine wp_mul_add (wp_step_add_i64 (wp_store_array64 (i := 2)
+        (addr_mul8_imm work 2)
+        (set_lt (set_lt (set_lt hh2))) hm3 fun mF hmF => ?_))
       rw [wp_ret]; dsimp only [Arg.val] at hmF
       have hgSB : hdr[768 + (w >>> 8).toNat]'hSB = hdr.getD (768 + (w >>> 8).toNat) 0#64 :=
         bv64_getElem_getD0 hdr hSB rfl
@@ -902,18 +890,18 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
             (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
         rw [hgSL, hgSB, hsEq]; rfl
       have hwmF := hreH _ mF
-        (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+        (len_set (len_set (len_set (len_set hhL)))) hmF
       have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hstepWf _ hargLt)
         (fun i ctx hhyps => (hideal i ctx hhyps).2 _ hargLt) hpk4Eq
       exact hQ 1#64 _ st mF hwmF fun _ =>
         ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
-    · refine kit_wp_jnz_eq (fun _ => ?_) fun _ => by rw [wp_ret]; exact hfail
+    · refine wp_jnz_eq (fun _ => ?_) fun _ => by rw [wp_ret]; exact hfail
       -- op == 9 (STORE_STEP)
-      have hh4 := kit_hdr_lt hhL (by decide : 4 < 2048)
-      refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
-      refine kit_wp_mul_add (wp_load_array64 (i := 4) (kit_addr_mul8_imm work 4) hh4 hsepH ?_)
-      refine kit_wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hsp1' => ?_
-      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hnsLt' => ?_
+      have hh4 := hdr2048_lt hhL (by decide : 4 < 2048)
+      refine wp_mul_add (wp_load_array64 (i := 2) (addr_mul8_imm work 2) hh2 hsepH ?_)
+      refine wp_mul_add (wp_load_array64 (i := 4) (addr_mul8_imm work 4) hh4 hsepH ?_)
+      refine wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hsp1' => ?_
+      refine wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hnsLt' => ?_
       dsimp only [Arg.val] at hsp1' hnsLt'
       have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
       have hnEq : hdr[4]'hh4 = hdr.getD 4 0#64 := bv64_getElem_getD0 hdr hh4 rfl
@@ -923,32 +911,32 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
       have hns1024 : (hdr[4]'hh4).toNat < 1024 := Nat.lt_trans hnsLt' (by decide)
       have htI : 192 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
       have htB : 64 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
-      refine kit_wp_add_sub_mul_add (wp_load_array64
-        (kit_addr_slot_sub work 192 1 _ (by decide) (by decide) hsp1' hspLe') htI hsepH ?_)
-      refine kit_wp_jnz_ne (fun _ => by rw [wp_ret]; exact hfail) fun hid1' => ?_
+      refine wp_add_sub_mul_add (wp_load_array64
+        (addr_slot_sub work 192 1 _ (by decide) (by decide) hsp1' hspLe') htI hsepH ?_)
+      refine wp_jnz_ne (fun _ => by rw [wp_ret]; exact hfail) fun hid1' => ?_
       dsimp only [Arg.val] at hid1'; clear hfail
       have hid1 : hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 = 1#64 := by
         rw [← bv64_getElem_getD0 hdr htI (by rw [hsEq])]; exact hid1'
-      refine kit_wp_add_mul_add (kit_wp_add_sub_mul_add
-        (wp_load_array64 (kit_addr_slot_sub work 64 1 _ (by decide) (by decide) hsp1' hspLe')
+      refine wp_add_mul_add (wp_add_sub_mul_add
+        (wp_load_array64 (addr_slot_sub work 64 1 _ (by decide) (by decide) hsp1' hspLe')
           htB hsepH ?_))
       refine wp_store_array64 (kit_addr_add_c_mul8 work 768 (hdr[4]'hh4) (by decide) hns1024)
         (by rw [hhL]; omega) hsepH fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
       have htL : 128 + ((hdr[2]'hh2).toNat - 1) <
           (hdr.set (768 + (hdr[4]'hh4).toNat) (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB)).length :=
-        kit_set_len (by rw [hhL]; omega)
-      refine kit_wp_add_mul_add (kit_wp_add_sub_mul_add
-        (wp_load_array64 (kit_addr_slot_sub work 128 1 _ (by decide) (by decide) hsp1' hspLe')
+        set_lt (by rw [hhL]; omega)
+      refine wp_add_mul_add (wp_add_sub_mul_add
+        (wp_load_array64 (addr_slot_sub work 128 1 _ (by decide) (by decide) hsp1' hspLe')
           htL hm1 ?_))
       refine wp_store_array64 (kit_addr_add_c_mul8 work 1280 (hdr[4]'hh4) (by decide) hns1024)
-        (kit_set_len (by rw [hhL, hnEq]; omega)) hm1 fun m2 hm2 => ?_
+        (set_lt (by rw [hhL, hnEq]; omega)) hm1 fun m2 hm2 => ?_
       dsimp only [Arg.val] at hm2
-      refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 4)
-        (kit_addr_mul8_imm work 4) (kit_set_len (kit_set_len hh4)) hm2 fun m3 hm3 => ?_))
+      refine wp_mul_add (wp_step_add_i64 (wp_store_array64 (i := 4)
+        (addr_mul8_imm work 4) (set_lt (set_lt hh4)) hm2 fun m3 hm3 => ?_))
       dsimp only [Arg.val] at hm3
-      refine kit_wp_mul_add (kit_wp_step_sub_i64 (wp_store_array64 (i := 2)
-        (kit_addr_mul8_imm work 2) (kit_set_len (kit_set_len (kit_set_len hh2)))
+      refine wp_mul_add (wp_step_sub_i64 (wp_store_array64 (i := 2)
+        (addr_mul8_imm work 2) (set_lt (set_lt (set_lt hh2)))
         hm3 fun mF hmF => ?_))
       rw [wp_ret]; dsimp only [Arg.val] at hmF
       have hgTB : hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB =
@@ -973,7 +961,7 @@ private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
             4 (hdr.getD 4 0#64 + 1#64)).set 2 (hdr.getD 2 0#64 - 1#64) := by
         rw [hgTL, hgTB, hsEq, hnEq]; rfl
       have hwmF := hreH _ mF
-        (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+        (len_set (len_set (len_set (len_set hhL)))) hmF
       have hpost := K.eval_op9_post hhL hm0 hwf hideal hsp1 hnsLt hid1 hpk4Eq
       exact hQ 1#64 _ st mF hwmF fun _ =>
         ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
@@ -994,7 +982,7 @@ public theorem eval_step_ge2_wp (K : CrpRpnKit) (Γ : Env)
 
 /-! ## 3b. Shared `op_pow` Pure Postconditions & Loop/Exit WP on `CrpRpnKit` -/
 
-public theorem hdr_scratch_pres (K : CrpRpnKit) {unit : Nat}
+private theorem hdr_scratch_pres (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st : K.St}
     (hm0 : K.MemWf unit st) (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
     (hpres : ∀ u, u < 5 ∨ u = 7 ∨ 64 ≤ u → hdr'.getD u 0#64 = hdr.getD u 0#64) :
@@ -1272,15 +1260,15 @@ public theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
   · dsimp only [Blocks.get_here]
     rcases hinv with ⟨hdrL, stL, hwmL, hwfL, hidealL, hextL, hspL, hnsL, hstkL,
       hrBndL, hcBndL, hdenL⟩
-    refine kit_wp_jnz_ugt (fun hePosL' => ?_) fun heLe0 => ?_
+    refine wp_jnz_ugt (fun hePosL' => ?_) fun heLe0 => ?_
     · -- loop body: e > 0
       dsimp only [Arg.val] at hePosL'
       have hePosL : 0 < e.toNat := hePosL'
-      refine kit_call_step hStep (work, unit, e, ())
+      refine call_step_vs hStep (work, unit, e, ())
         ⟨hdrL, stL, R, hwmL, hwfL, hidealL, hePosL, hrBndL, hcBndL,
          fun r hdrL2 stL2 memL2 hmL2 hstepPost => ?_⟩
       dsimp only
-      refine kit_wp_jnz_eq
+      refine wp_jnz_eq
         (fun _ => by rw [wp_ret]; exact hQ 0#64 hdrL2 stL2 memL2 hmL2 (fun h => absurd rfl h))
         fun hrNe => ?_
       dsimp only [Arg.val] at hrNe
@@ -1313,25 +1301,25 @@ public theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
       have hsp1L : 1 ≤ sp.toNat := hspEq.symm ▸ hsp1
       clear hwmL hwm5 hStep ih hcBndL hdenL he0 heLe0 hwf5 hideal5 hext15 hext05 h5Oth
         hwf1 hideal1 hext1 h1Bnd honeDen
-      have hL10 := kit_hdr_lt hhLL (by decide : 10 < 2048)
+      have hL10 := hdr2048_lt hhLL (by decide : 10 < 2048)
       have hB : 64 + (sp.toNat - 1) < hdrL.length := by rw [hhLL]; omega
-      refine kit_wp_add_sub_mul_add (kit_wp_mul_add
-        (wp_load_array64 (i := 10) (kit_addr_mul8_imm work 10) hL10 hsepHL ?_))
+      refine wp_add_sub_mul_add (wp_mul_add
+        (wp_load_array64 (i := 10) (addr_mul8_imm work 10) hL10 hsepHL ?_))
       refine wp_store_array64
-        (kit_addr_slot_sub work 64 1 sp (by decide) (by decide) hsp1L hspLeL)
+        (addr_slot_sub work 64 1 sp (by decide) (by decide) hsp1L hspLeL)
         hB hsepHL fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
       have hpk1_11 : 11 < (hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10)).length :=
-        kit_set_len (kit_hdr_lt hhLL (by decide))
-      refine kit_wp_add_sub_mul_add (kit_wp_mul_add
-        (wp_load_array64 (i := 11) (kit_addr_mul8_imm work 11) hpk1_11 hm1 ?_))
+        set_lt (hdr2048_lt hhLL (by decide))
+      refine wp_add_sub_mul_add (wp_mul_add
+        (wp_load_array64 (i := 11) (addr_mul8_imm work 11) hpk1_11 hm1 ?_))
       refine wp_store_array64
-        (kit_addr_slot_sub work 128 1 sp (by decide) (by decide) hsp1L hspLeL)
-        (kit_set_len (by rw [hhLL]; omega)) hm1 fun m2 hm2 => ?_
+        (addr_slot_sub work 128 1 sp (by decide) (by decide) hsp1L hspLeL)
+        (set_lt (by rw [hhLL]; omega)) hm1 fun m2 hm2 => ?_
       dsimp only [Arg.val] at hm2
-      refine kit_wp_add_sub_mul_add (wp_store_array64
-        (kit_addr_slot_sub work 192 1 sp (by decide) (by decide) hsp1L hspLeL)
-        (kit_set_len (kit_set_len (by rw [hhLL]; omega))) hm2 fun mF hmF => ?_)
+      refine wp_add_sub_mul_add (wp_store_array64
+        (addr_slot_sub work 192 1 sp (by decide) (by decide) hsp1L hspLeL)
+        (set_lt (set_lt (by rw [hhLL]; omega))) hm2 fun mF hmF => ?_)
       rw [wp_ret]; dsimp only [Arg.val] at hmF
       have hg10L : hdrL[10]'hL10 = hdrL.getD 10 0#64 := bv64_getElem_getD0 hdrL hL10 rfl
       have hg11L : (hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10))[11]'hpk1_11 =
@@ -1346,7 +1334,7 @@ public theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
             (192 + ((hdr.getD 2 0#64).toNat - 1)) aid := by
         rw [hg11L, hg10L, hspEq]
       have hwmF := hreL _ mF
-        (kit_list_len_set (kit_list_len_set (kit_list_len_set hhLL))) hmF
+        (len_set (len_set (len_set hhLL))) hmF
       have hpost := K.op_pow_finish hhLL hm0 hmL hwf hideal hwfL hidealL hextL hsp1 hspL
         hnsL hstkL hrBndL (Or.inr ⟨haidEq, hexpPos⟩) hden0 hpk3Eq
       exact hQ 1#64 _ stL mF hwmF fun _ => hpost
@@ -1354,24 +1342,19 @@ public theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
 /-! ## 3c. Shared `check_words` Mode 0 / Mode 1 / Mode 2 WP Proofs on `CrpRpnKit` -/
 
 private theorem mode_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m :=
-  sep_cast h (by ac_rfl)
+    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
 
 private theorem mode_sep_rejoin {W P Rt C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
+    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m := by fperm h
 
 private theorem mode_sep_rejoin_c {W C Rt P R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
+    (h : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m := by fperm h
 
 private theorem mode_sep_out {W P C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m := by fperm h
 
 private theorem mode_sep_cert {W P Rt C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m := by fperm h
 
 public theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
     (diffSym : Sym) (Γ : Env) (hDiff : Γ.Has diffSym K.evalDiffSpec)
@@ -1395,11 +1378,11 @@ public theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
       (r = 1#64 → ProbValid) → Q (r, ()) mem') :
     wp Γ Q X (checkWordsMode0Expr diffSym prob pwords work unit) m1 := by
   unfold checkWordsMode0Expr; dsimp only [op1, op2]
-  refine kit_call_step hDiff (prob, pwords, work, unit, 2#64, ())
+  refine call_step_vs hDiff (prob, pwords, work, unit, 2#64, ())
     ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hsp0, hwf0, hideal0,
      fun rD hdr1 st1 m2 hm2 hdiffP => ?_⟩
   dsimp only
-  refine kit_wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
+  refine wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
   · rw [wp_ret]
     obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
       (mode_sep_rejoin hm2)
@@ -1407,9 +1390,9 @@ public theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
   · dsimp only [Arg.val] at hrDNe
     obtain ⟨_, _, _, _, hdiffDen⟩ := hdiffP hrDNe
     obtain ⟨hh1L, _, R1, hsep1, _⟩ := K.splitHdr (mode_sep_assoc_r hm2)
-    have h1_128 := kit_hdr_lt hh1L (by decide : 128 < 2048)
-    refine kit_wp_mul_add (wp_load_array64 (i := 128) (kit_addr_mul8_imm work 128) h1_128 hsep1 ?_)
-    refine kit_wp_jnz_eq (fun hcLen0 => ?_) fun _ => ?_
+    have h1_128 := hdr2048_lt hh1L (by decide : 128 < 2048)
+    refine wp_mul_add (wp_load_array64 (i := 128) (addr_mul8_imm work 128) h1_128 hsep1 ?_)
+    refine wp_jnz_eq (fun hcLen0 => ?_) fun _ => ?_
     · rw [wp_ret]; dsimp only [Arg.val] at hcLen0
       have hlen0 : hdr1.getD 128 0#64 = 0#64 := by
         rw [← bv64_getElem_getD0 hdr1 h1_128 rfl]; exact hcLen0
@@ -1459,11 +1442,11 @@ public theorem check_words_mode1_wp (K : CrpRpnKit) (ProbValid : Prop)
     wp Γ Q X (checkWordsMode1Expr hypsSym diffSym certEqSym prob pwords cert cwords work unit m)
       m1 := by
   unfold checkWordsMode1Expr; dsimp only [op1, op2]
-  refine kit_call_step hHyps (prob, pwords, work, unit, m, ())
+  refine call_step_vs hHyps (prob, pwords, work, unit, m, ())
     ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hp2, hm256,
      hsp0, hnh0, hns0, hwf0, hideal0, fun pos0 hdrH stH mH hmH hhypsP => ?_⟩
   dsimp only
-  refine kit_wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
+  refine wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
   · rw [wp_ret]
     obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
       (mode_sep_rejoin hmH)
@@ -1471,11 +1454,11 @@ public theorem check_words_mode1_wp (K : CrpRpnKit) (ProbValid : Prop)
   · dsimp only [Arg.val] at hposNe
     obtain ⟨_, hwfH, hidealH, hspH, hnhH, hskipH, hhypsDenH⟩ := hhypsP hposNe
     have hmH_wf : K.MemWf unit.toNat stH := (K.splitHdr (mode_sep_assoc_r hmH)).2.1
-    refine kit_call_step hDiff (prob, pwords, work, unit, pos0, ())
+    refine call_step_vs hDiff (prob, pwords, work, unit, pos0, ())
       ⟨hdrH, stH, ps, Rtail ⋆ array64 cert cs ⋆ R, hmH, hpsL, hps58, hspH, hwfH, hidealH,
        fun rD hdr1 st1 m2 hm2 hdiffP => ?_⟩
     dsimp only; clear hmH hwm0 hhypsP hposNe
-    refine kit_wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
+    refine wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
     · rw [wp_ret]
       obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
         (mode_sep_rejoin hm2)
@@ -1533,11 +1516,11 @@ public theorem check_words_mode2_wp (K : CrpRpnKit) (ProbValid : Prop)
     wp Γ Q X (checkWordsMode2Expr hypsSym certUnsatSym prob pwords cert cwords work unit nExprs)
       m1 := by
   unfold checkWordsMode2Expr; dsimp only [op1, op2]
-  refine kit_call_step hHyps (prob, pwords, work, unit, nExprs, ())
+  refine call_step_vs hHyps (prob, pwords, work, unit, nExprs, ())
     ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hp2, hm256,
      hsp0, hnh0, hns0, hwf0, hideal0, fun pos0 hdrH stH mH hmH hhypsP => ?_⟩
   dsimp only
-  refine kit_wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
+  refine wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
   · rw [wp_ret]
     obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
       (mode_sep_rejoin hmH)

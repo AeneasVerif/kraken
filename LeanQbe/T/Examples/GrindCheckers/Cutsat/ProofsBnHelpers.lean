@@ -10,6 +10,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # Mode 1 (`LcnfC0BigNum`) Shared Slicing, Frame & Semantic Helpers (`ProofsBnHelpers`)
@@ -24,6 +25,7 @@ Pure helper lemmas (`<= std3`, zero `sorry`) shared across all Mode 1 WP proof f
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -48,7 +50,7 @@ public theorem list_splice_getD_lt (ws ys : List (BitVec 64)) (off len k : Nat)
     List.getElem?_append_left (by rw [htl]; exact hk),
     List.getElem?_take_of_lt hk]
 
-public theorem list_splice_getD_ge (ws ys : List (BitVec 64)) (off len k : Nat)
+private theorem list_splice_getD_ge (ws ys : List (BitVec 64)) (off len k : Nat)
     (hb : off + len ≤ ws.length) (hy : ys.length = len) (hk : off + len ≤ k) :
     (ws.take off ++ ys ++ ws.drop (off + len)).getD k 0#64 = ws.getD k 0#64 := by
   have htl : (ws.take off ++ ys).length = off + len := by
@@ -65,7 +67,7 @@ public theorem list_splice_getD_mid (ws ys : List (BitVec 64)) (off len k : Nat)
   rw [List.getElem?_append_left (by simp [htl, hy]; omega),
     List.getElem?_append_right (by rw [htl]; omega), htl, Nat.add_sub_cancel_left]
 
-public theorem list_take_drop_eq_of_getD (xs ys : List (BitVec 64)) (off n : Nat)
+private theorem list_take_drop_eq_of_getD (xs ys : List (BitVec 64)) (off n : Nat)
     (hx : off + n ≤ xs.length) (hy : off + n ≤ ys.length)
     (h : ∀ k, k < n → xs.getD (off + k) 0#64 = ys.getD (off + k) 0#64) :
     (xs.drop off).take n = (ys.drop off).take n := by
@@ -581,7 +583,7 @@ public theorem bn_tmp_split6 (tmp : BitVec 64) (ts : List (BitVec 64)) (tstr : N
   rw [array64_split_at (tmp + BitVec.ofNat 64 (8 * (4 * tstr))) (ts.drop (4 * tstr)) tstr
     (by simp; omega)]
   rw [ha 4, List.drop_drop, show 4 * tstr + tstr = 5 * tstr by omega]
-  ac_rfl
+  sep_perm
 
 public theorem bn_tmp_join6 (tmp : BitVec 64)
     (t0 t1 t2 t3 t4 t5 : List (BitVec 64)) (tstr : Nat)

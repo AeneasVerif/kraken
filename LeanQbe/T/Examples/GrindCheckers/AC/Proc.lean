@@ -12,7 +12,7 @@ public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
@@ -129,11 +129,11 @@ public theorem ac_spec6At : Spec6At acEnv ac_module ac_check_bytes AcFiPre AcFiP
   refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ hp1 hp2 hpo hm
-  have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := sep_cast hm (by ac_rfl)
+  have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := (by fperm hm)
   obtain ⟨wb, hwbl, hmWb⟩ := region_sep_elim hreg
   change (bytes po' wb ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m at hmWb
   have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m :=
-    sep_cast hmWb (by rw [sep_emp]; ac_rfl)
+    sep_cast hmWb (by rw [sep_emp]; sep_perm)
   exact acModule_ok.ofModule.wp_mem ac_check_bytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem ac_check_bytes_mem),
       bs1, bs2, wb, emp, hm3,

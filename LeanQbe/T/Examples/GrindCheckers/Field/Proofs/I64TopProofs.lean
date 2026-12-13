@@ -1406,7 +1406,7 @@ private theorem eval_tag67_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (array64 (stkPtr + BitVec.ofNat 64 (8 * off)) mid ⋆
                   (array64 stkPtr pre ⋆ array64 (stkPtr + BitVec.ofNat 64 (8 * (off + 3))) post ⋆
                     (array64 wordsPtr wXs ⋆ R))) := by
-              rw [he]; ac_rfl
+              rw [he]; sep_perm
             exact heqP ▸ hm'
           refine wp_step_call hPow ?_
           dsimp only [fratI64PowSpec, vals, Arg.val]
@@ -1423,7 +1423,7 @@ private theorem eval_tag67_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 (stkPtr + BitVec.ofNat 64 (8 * (off + 3))) post ⋆
                   (array64 wordsPtr wXs ⋆ R))) =
                 (array64 stkPtr stk'' ⋆ (array64 wordsPtr wXs ⋆ R)) := by
-              rw [hslotAddr, ← hjoin.2.2]; ac_rfl
+              rw [hslotAddr, ← hjoin.2.2]; sep_perm
             exact heqJ ▸ hm''
           refine wp_step_cmp_i64 .ne ?_
           rw [wp_jnz]
@@ -1569,7 +1569,7 @@ public theorem frat_i64_eval_expr_wp (Γ : Env)
     intro rc stk' m' hrc hlen' hm'
     have hm'' : (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) m' := by
       have heq : (array64 stkPtr stk' ⋆ (array64 wordsPtr wXs ⋆ R)) =
-          (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) := by ac_rfl
+          (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) := by sep_perm
       exact heq ▸ hm'
     refine hQ rc stk' m' hlen' ?_ (fun h1 => by
       rcases hrc with rfl | rfl <;> simp at h1) hm''
@@ -1690,7 +1690,7 @@ public theorem frat_i64_eval_expr_wp (Γ : Env)
           · rw [wp_ret]
             have hm'' : (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) ml := by
               have heq : (array64 stkPtr stk' ⋆ (array64 wordsPtr wXs ⋆ R)) =
-                  (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) := by ac_rfl
+                  (array64 wordsPtr wXs ⋆ array64 stkPtr stk' ⋆ R) := by sep_perm
               exact heq ▸ hmL
             refine hQ 1#64 stk' ml hlen (Or.inr (Or.inl rfl)) (fun _ => ?_) hm''
             rw [hopsEq, hposEq, Nat.sub_self, h0, ← hnWords] at hpre
@@ -1705,7 +1705,7 @@ public theorem frat_i64_eval_expr_wp (Γ : Env)
     have hstkInv0 : I64StackInv stkXs 0 [] := ⟨by omega, rfl, fun _ h => by omega⟩
     have hm0 : (array64 stkPtr stkXs ⋆ (array64 wordsPtr wXs ⋆ R)) m := by
       have heq : (array64 wordsPtr wXs ⋆ array64 stkPtr stkXs ⋆ R) =
-          (array64 stkPtr stkXs ⋆ (array64 wordsPtr wXs ⋆ R)) := by ac_rfl
+          (array64 stkPtr stkXs ⋆ (array64 wordsPtr wXs ⋆ R)) := by sep_perm
       exact heq ▸ hm
     refine hJ nOps.toNat (0#64, 0#64, 0#64, ()) m
       ⟨stkXs, [], by simp, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, rfl, hstkInv0, rfl, hm0⟩

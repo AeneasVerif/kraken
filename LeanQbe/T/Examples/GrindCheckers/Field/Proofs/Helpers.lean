@@ -281,7 +281,7 @@ public theorem ratOfSigned_mul {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 : Nat}
   cases isNeg1 <;> cases isNeg2 <;>
     simp [Int.natCast_mul, Int.neg_mul, Int.mul_neg, Int.neg_neg]
 
-public theorem ratOfSigned_mul_cross_gcd {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 : Nat}
+private theorem ratOfSigned_mul_cross_gcd {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 : Nat}
     (hd1 : 0 < d1) (hd2 : 0 < d2) :
     let g1 := Nat.gcd n1 d2
     let g2 := Nat.gcd n2 d1
@@ -364,7 +364,7 @@ public theorem bytes_to_array64_field {a : BitVec 64} {bs : List UInt8} {k : Nat
   rw [← littleEndian_eq_bytesToNatLE] at h
   exact ⟨_, h.1, h.2.2.1, h.2.2.2⟩
 
-public theorem region_to_array64_pad {a : BitVec 64} {len : Nat}
+private theorem region_to_array64_pad {a : BitVec 64} {len : Nat}
     (hlen : len < 2 ^ 64) {m : Mem 64} (hm : region a len m) :
     ∃ (xs : List (BitVec 64)) (tailLen : Nat),
       xs.length = len / 8 ∧ len = 8 * (len / 8) + tailLen ∧
@@ -427,7 +427,7 @@ private theorem array64_split2' (a : BitVec 64) (xs : List (BitVec 64)) (k : Nat
       (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k)) (xs.drop k)) :=
   array64_split2 a xs k hk
 
-public theorem bn_work_split {workPtr : BitVec 64} {wXs : List (BitVec 64)}
+private theorem bn_work_split {workPtr : BitVec 64} {wXs : List (BitVec 64)}
     (hlen : 7335 ≤ wXs.length) {m : Mem 64} (hm : array64 workPtr wXs m) :
     ∃ (lhsSave p1 p2 t1 t2 ga gb q r g stkXs tail : List (BitVec 64)),
       lhsSave.length = 99 ∧ BnScrWf p1 p2 t1 t2 ga gb q r g ∧
@@ -484,7 +484,7 @@ public theorem bn_work_split {workPtr : BitVec 64} {wXs : List (BitVec 64)}
   · unfold bnScrMem
     simpa only [ptr_add_nat_bn, sep_assoc] using hm
 
-public theorem bn_work_join {workPtr : BitVec 64} {n : Nat}
+private theorem bn_work_join {workPtr : BitVec 64} {n : Nat}
     {lhsSave p1 p2 t1 t2 ga gb q r g stkXs tail : List (BitVec 64)} {m : Mem 64}
     (hl : lhsSave.length = 99) (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
     (hs : stkXs.length = 6336) (ht : tail.length = n - 7335) (hn : 7335 ≤ n)
@@ -503,7 +503,7 @@ public theorem bn_work_join {workPtr : BitVec 64} {n : Nat}
 
 /-! ## 3. Stream, Stack, and PolyQ Helpers -/
 
-public theorem limbsVal_drop (xs : List (BitVec 64)) (k : Nat) :
+private theorem limbsVal_drop (xs : List (BitVec 64)) (k : Nat) :
     limbsVal (xs.drop k) = limbsVal xs >>> (64 * k) := by
   conv => rhs; rw [← List.take_append_drop k xs, limbsVal_append]
   rw [Nat.shiftRight_eq_div_pow]
@@ -518,7 +518,7 @@ public theorem limbsVal_drop (xs : List (BitVec 64)) (k : Nat) :
       (Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul_left 64 (Nat.le_of_not_le hk)))
     rw [hnil, ht, limbsVal_nil, Nat.mul_zero, Nat.add_zero, Nat.div_eq_of_lt hlt]
 
-public theorem limbsVal_take (xs : List (BitVec 64)) (k : Nat) :
+private theorem limbsVal_take (xs : List (BitVec 64)) (k : Nat) :
     limbsVal (xs.take k) = limbsVal xs % 2 ^ (64 * k) := by
   conv => rhs; rw [← List.take_append_drop k xs, limbsVal_append]
   by_cases hk : k ≤ xs.length
@@ -551,7 +551,7 @@ public theorem limbsVal_slice_eq_getElem {xs : List (BitVec 64)} {i : Nat} (hi :
     (limbsVal xs >>> (64 * i)) &&& mask64 = xs[i]!.toNat :=
   (limbsVal_elem_toNat hi).symm
 
-public theorem limbsVal_bytes_of_mul8 {a : BitVec 64} {bs : List UInt8} {k : Nat}
+private theorem limbsVal_bytes_of_mul8 {a : BitVec 64} {bs : List UInt8} {k : Nat}
     (hlen : bs.length = 8 * k) (hfit : 8 * k ≤ 2 ^ 64) :
     ∃ wXs : List (BitVec 64),
       wXs.length = k ∧ limbsVal wXs = littleEndian bs ∧ bytes a bs = array64 a wXs :=
@@ -696,7 +696,7 @@ public theorem bnStackInv_get {xs : List (BitVec 64)} {sp : Nat} {rstk : List Ra
     BnSlotInv (xs.extract (99 * idx) (99 * idx + 99)) rstk[sp - 1 - idx]! :=
   hinv.2.2.2 idx hi
 
-public theorem signed128Val_neg (s lo hi : BitVec 64)
+private theorem signed128Val_neg (s lo hi : BitVec 64)
     (hs : s = 0#64 ∨ s = 1#64) :
     signed128Val (if lo = 0#64 && hi = 0#64 then 0#64 else 1#64 - s) lo hi =
       -signed128Val s lo hi := by
@@ -746,7 +746,7 @@ public theorem pqTermsOfWords_take_eq {N : Nat} {xs : List (BitVec 64)}
 
 /-! ## 4. Shared `stepRpnRat` & BitVec Index Helpers (`I64TopProofs` / `BnEvalTopProofs`) -/
 
-public theorem rat_add_neg_eq_sub (a b : Rat) : a + -b = a - b := by
+private theorem rat_add_neg_eq_sub (a b : Rat) : a + -b = a - b := by
   simp only [Rat.add_def, Rat.sub_def, Rat.neg_num, Rat.neg_den, Int.neg_mul, Int.sub_eq_add_neg]
 
 public theorem bv64_toInt_nonneg_of_msb0 (ew : BitVec 64) (h : ew >>> 63#64 = 0#64) :

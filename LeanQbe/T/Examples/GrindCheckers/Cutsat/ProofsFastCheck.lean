@@ -31,55 +31,31 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 private theorem fch_sep_cmfba_cmfab {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ A ⋆ (B ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_cmfab_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ (B ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ A ⋆ (B ⋆ R)) m := by fperm h
 
 private theorem fch_sep_cmfba_cmf_ba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ (B ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_cmf_ba_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ (B ⋆ A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ (B ⋆ A ⋆ R)) m := by fperm h
 
 private theorem fch_sep_cmfba_cmfb_a {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m := by fperm h
 
 private theorem fch_sep_cmfb_a_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_r6 {C M F B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (A ⋆ R))))) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := by fperm h
 
 private theorem fch_sep_join_sp {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
-    ((W ⋆ F ⋆ B ⋆ A ⋆ T) ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_join_re {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m := sep_cast h (by ac_rfl)
+    ((W ⋆ F ⋆ B ⋆ A ⋆ T) ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 
 private theorem fch_sep_sp_in {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_sp_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((W ⋆ F ⋆ B ⋆ A ⋆ T) ⋆ (P ⋆ C ⋆ R)) m) :
-    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 
 private theorem fch_sep_ld_in {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ (C ⋆ (W ⋆ (F ⋆ (B ⋆ (A ⋆ (T ⋆ R))))))) m) :
-    (P ⋆ W ⋆ F ⋆ (C ⋆ B ⋆ A ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_ld_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ W ⋆ F ⋆ (C ⋆ B ⋆ A ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (P ⋆ W ⋆ F ⋆ (C ⋆ B ⋆ A ⋆ T ⋆ R)) m := by fperm h
 
 private theorem fch_sep_lp_in {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
-    (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ (P ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fch_sep_lp_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ (P ⋆ T ⋆ R)) m) :
-    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ (P ⋆ T ⋆ R)) m := by fperm h
 
 /-! ## 1. Pure Helpers for Workspace Splitting & `FastSemInv` Preservation -/
 
@@ -168,7 +144,7 @@ private theorem lia_check_fast_acc_call {Γ : Env} {Q : Post [i64]} {X : XPost}
     by rw [hal, hm0], by omega, fch_sep_cmfba_cmfab hm1, ?_⟩
   intro ret ms' fs' as' m' hret hml' hfl' hal' hm' hok
   refine hJ (ret, ()) m' ⟨ms', fs', bsW, as', hret, hml', by omega, hbl, by omega,
-    fch_sep_cmfab_cmfba hm', fun hr1 => ?_⟩
+    (by fperm hm'), fun hr1 => ?_⟩
   have ⟨hcfg', hsp', hnf', hmax', hoff1, hoff2, hpre', hsnd'⟩ := hok hr1
   refine ⟨by rw [hcfg'.2.1, hm0], by rw [hcfg'.2.2.1, hm2],
     by rw [hcfg'.2.2.2.1, hm4], by rw [hcfg'.2.2.2.2, hm5],
@@ -309,7 +285,7 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 by omega, fch_sep_cmfba_cmf_ba hm1, ?_⟩
               intro ret ms' fs' m' hret hml' hfl' hm' hok
               refine hJ2 (ret, ()) m' ⟨ms', fs', bsW, asW, hret, hml', by omega, hbl, hal,
-                fch_sep_cmf_ba_cmfba hm', fun hr1 => ?_⟩
+                (by fperm hm'), fun hr1 => ?_⟩
               have ⟨hcfg', hsp', hnf', hmax', hoff1, hoff2, hpre', hsnd'⟩ := hok hr1
               refine ⟨by rw [hcfg'.2.1, hm0], by rw [hcfg'.2.2.1, hm2],
                 by rw [hcfg'.2.2.2.1, hm4], by rw [hcfg'.2.2.2.2, hm5],
@@ -648,8 +624,8 @@ private theorem lia_check_fast_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact lia_check_fast_dispatch hFarkas hCeil hDvdComb hDvdTight hBranch hUnsat
             hcw hcsLt hnvLe hmfLe hmdLe hmfPos hmdPos hmp1Len (by omega) (by omega) (by omega)
             hmp1_0 hmp1_2 hmp1_4 hmp1_5 (by rw [hmp1_1]; exact hnfW) (by rw [hmp1_3]; exact hspW)
-            hmp1_6 (by omega) (by rw [hmp1_3]; exact hBsW) hmp1Inv (fch_sep_r6 hm1')
-            (hFail mp1' fsW bsW asW m1' hmp1Len hflW hblW halW (fch_sep_r6 hm1'))
+            hmp1_6 (by omega) (by rw [hmp1_3]; exact hBsW) hmp1Inv ((by fperm hm1'))
+            (hFail mp1' fsW bsW asW m1' hmp1Len hflW hblW halW ((by fperm hm1')))
             (fun ms' fs' m' hml' hfl' hm' hUns =>
               hWin ms' fs' bsW asW m' hml' (by omega) hblW halW hm' hUns)
             hJst
@@ -777,7 +753,7 @@ public theorem lia_check_fast_wp (Γ : Env)
           refine ⟨ms' ++ fs' ++ bs' ++ as' ++ tailL, by simp [tailL, hml, hfl, hbl, hal]; omega, ?_⟩
           have h1 := fch_sep_join_sp hm'
           rw [array64_join5 work ms' fs' bs' as' tailL hml hfl hbl hal] at h1
-          clear hm'; exact fch_sep_join_re h1
+          clear hm'; fperm h1
         have hFail5 : ∀ (ms' fs' bs' as' : List (BitVec 64)) (m' : Mem 64),
             ms'.length = 8 → fs'.length = fWords → bs'.length = bWords → as'.length = aWords →
             (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ms' ⋆ array64 factsP fs' ⋆
@@ -793,7 +769,7 @@ public theorem lia_check_fast_wp (Γ : Env)
             array64 tailP tailL ⋆ R) m := by
           have h1 := fch_sep_sp_in hm
           rw [array64_split5 work ws 8 fWords bWords aWords htotLe] at h1
-          clear hm; exact fch_sep_sp_out h1
+          clear hm; fperm h1
         have hm0Len : (ws.take 8).length = 8 := List.length_take_of_le (by omega)
         have hf0Len : ((ws.drop 8).take fWords).length = fWords := by simp; omega
         have hb0Len : ((ws.drop (8 + fWords)).take bWords).length = bWords := by simp; omega
@@ -840,7 +816,7 @@ public theorem lia_check_fast_wp (Γ : Env)
                   array64 factsP fsL ⋆ array64 bstackP ((ws.drop (8 + fWords)).take bWords) ⋆
                   array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆
                   array64 tailP tailL ⋆ R) mL := by
-                rw [hfpEq] at hmL; exact fch_sep_ld_out hmL
+                rw [hfpEq] at hmL; fperm hmL
               clear hmL
               sym =>
                 fsteps_nogrp
@@ -881,12 +857,12 @@ public theorem lia_check_fast_wp (Γ : Env)
                     · intro ms' fs' bs' as' m' hml' hfl' hbl' hal' hm'
                       exact hFail5 ms' fs' bs' as' m' hml' (by omega) (by omega) (by omega)
                         (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm';
-                            exact fch_sep_lp_out hm')
+                            fperm hm')
                     · intro ms' fs' bs' as' m' hml' hfl' hbl' hal' hm' hUns
                       have ⟨ws', hwl', hmw'⟩ := hRejoin ms' fs' bs' as' m' hml'
                         (by omega) (by omega) (by omega)
                         (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm';
-                            exact fch_sep_lp_out hm')
+                            fperm hm')
                       exact hQ 1#64 ws' m' (Or.inr rfl) hwl' hmw'
                         (fun _ => ⟨nVarsBv.toNat, hyps, hParse', hUns⟩)
 

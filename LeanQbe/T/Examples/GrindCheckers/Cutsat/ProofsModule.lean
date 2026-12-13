@@ -28,7 +28,7 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_copy
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
@@ -63,6 +63,7 @@ fast-path functions + `15` Mode 1 BigNum and top-level dispatch functions) into:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -251,7 +252,7 @@ public theorem liaCheck_spec6At :
   have hm : (bytes 0#64 pb ⋆ bytes (fiPtr2 pb.length) cb ⋆
       region (fiPtrOut pb.length cb.length) n ⋆ emp) ((fiInitBytes pb cb n).At 0#64) := by
     rw [Std.ExtHashMap.sep_emp]
-    exact sep_cast hm0 (by ac_rfl)
+    fperm hm0
   refine liaModule_ok.ofModule.wp_mem liaCheckBytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem liaCheckBytes_mem),
      ⟨pb, cb, emp,

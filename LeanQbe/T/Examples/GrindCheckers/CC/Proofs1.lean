@@ -17,6 +17,7 @@ Verifies (`<= std3`) the 6 core array/UF/unlink functions:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
@@ -27,13 +28,10 @@ export Common (idx32_nat idx32_bv idx32_add_bv setWidth64_toNat_32 bv64_add1_toN
 /-! ## 1. Pure Array, Arithmetic, & `SoundUFRel` Helpers -/
 
 public theorem cc_arg_val_var {t : Ty} (x : Val t) : Arg.val (.var x) = x := rfl
-public theorem cc_arg_val_imm {t : Ty} (c : Val t) : Arg.val (.imm c) = c := rfl
-
-private theorem lt_2p60_of_lt_2p32 {n : Nat} (h : n < 2 ^ 32) : n < 2 ^ 60 :=
-  Nat.lt_trans h (by decide)
+private theorem cc_arg_val_imm {t : Ty} (c : Val t) : Arg.val (.imm c) = c := rfl
 
 private theorem bv32_toNat_lt60 (w : BitVec 32) : w.toNat < 2 ^ 60 :=
-  lt_2p60_of_lt_2p32 w.isLt
+  nat_lt_pow60_of_lt32 w.isLt
 
 public theorem addr_mul4_eq (base idx : BitVec 64) :
     base + idx * 4 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
@@ -59,7 +57,7 @@ private theorem addr_mul4_add (base n idx : BitVec 64) (h : n.toNat + idx.toNat 
   simpa only [BitVec.ofNat_one, BitVec.one_mul, Nat.one_mul] using
     addr_mul4_c_add base 1 n idx (by decide) (by simpa only [Nat.one_mul] using h)
 
-public theorem idx32_mul_add_bv (c : Nat) (n i : BitVec 64) (hc : c < 2 ^ 16)
+private theorem idx32_mul_add_bv (c : Nat) (n i : BitVec 64) (hc : c < 2 ^ 16)
     (h : c * n.toNat + i.toNat < 2 ^ 60) :
     ((BitVec.ofNat 64 c * n + i) * 4#64).toNat / 4 = c * n.toNat + i.toNat := by
   have hcn : (BitVec.ofNat 64 c * n).toNat = c * n.toNat := by
@@ -87,18 +85,6 @@ public theorem bv64_step_sub_lt {x n : BitVec 64} (hlt : x.toNat < n.toNat)
       (by decide : (2 ^ 60).succ < 2 ^ 64))
   rw [bv64_add1_toNat x hlt64]
   exact Nat.sub_succ_lt_self n.toNat x.toNat hlt
-
-public theorem lt_of_ult_true {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  unfold BitVec.ult at h; exact decide_eq_true_eq.mp h
-
-public theorem le_of_ult_false {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat := by
-  unfold BitVec.ult at h; exact Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-public theorem le_of_ule_true {a b : BitVec 64} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
-  unfold BitVec.ule at h; exact decide_eq_true_eq.mp h
-
-public theorem lt_of_ule_false {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat := by
-  unfold BitVec.ule at h; exact Nat.not_le.mp (decide_eq_false_iff_not.mp h)
 
 private theorem bv64_setWidth32_toNat (x : BitVec 64) (hx : x.toNat < 2 ^ 32) :
     (BitVec.setWidth 32 x).toNat = x.toNat := by
@@ -182,17 +168,6 @@ private theorem len_set2 {α : Type} (xs : List α) (a b : α) (i0 i1 : Nat) :
     ((xs.set i0 a).set i1 b).length = xs.length := by
   simp only [List.length_set]
 
-private theorem cc_i32_bytes : i32.bytes ≤ 2 ^ 64 := by decide
-
-public theorem load32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {P : BitVec 32 → Prop}
-    (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (4 * i)) (hk : P xs[i]) :
-    ∃ v, loadVal m i32 p = some v ∧ P v := by
-  have h := loadVal_array (t := i32) cc_i32_bytes hi hm
-  change loadVal m i32 (a + BitVec.ofNat 64 (4 * i)) = some xs[i] at h
-  exact ⟨xs[i], heq ▸ h, hk⟩
-
 public theorem load32_with {m : Mem 64} {p a : BitVec 64} {i : Nat}
     {xs : List (BitVec 32)} {R : Mem 64 → Prop} {P : BitVec 32 → Prop}
     (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
@@ -206,7 +181,7 @@ public theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
     (heq : p = a + BitVec.ofNat 64 (4 * i))
     (hk : (array (t := i32) a (xs.set i v) ⋆ R) (storeMem m i32 p v) → P) :
     storeOk m i32 p ∧ P := by
-  obtain ⟨h1, h2⟩ := store_array v (t := i32) cc_i32_bytes hi hm
+  obtain ⟨h1, h2⟩ := store_array v (t := i32) i32_bytes_le_pow64 hi hm
   change storeOk m i32 (a + BitVec.ofNat 64 (4 * i)) at h1
   change (array (t := i32) a (xs.set i v) ⋆ R)
     (storeMem m i32 (a + BitVec.ofNat 64 (4 * i)) v) at h2
@@ -214,16 +189,16 @@ public theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
   exact ⟨h1, hk h2⟩
 
 public theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := (by fperm h)
 
 public theorem sep_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := (by fperm h)
 
 public theorem sep_swap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := (by fperm h)
 
 public theorem sep_unswap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := sep_cast h (by ac_rfl)
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := (by fperm h)
 
 private theorem one_mul_add_lt_mul {d n x : Nat} (hd : 1 < d) (hx : x < n) :
     n + x < d * n := by
@@ -456,7 +431,7 @@ public theorem cc_build_uses_wp (Γ : Env)
       rw [BitVec.toNat_add, h64i, show (3 : BitVec 64).toNat = 3 from rfl,
         Nat.mod_eq_of_lt (Nat.lt_trans h4i60 hps_lt64)]
     have hml_p : (array (t := i32) prob ps ⋆ (array (t := i32) work ws' ⋆ F)) ml :=
-      sep_cast hml (by ac_rfl)
+      (by fperm hml)
     refine load32_step h0lt hml_p hp0 ?_
     refine wp_join_group (ts := [i64])
       (fun (ec', ()) m' => ∃ ws1 : List (BitVec 32),
@@ -479,10 +454,10 @@ public theorem cc_build_uses_wp (Γ : Env)
           (array (t := i32) prob ps ⋆ array (t := i32) work ws1 ⋆ F) m1,
         X, ?_, ?_, fun _ _ _ _ h => h⟩
       · apply hPush
-        refine ⟨ws', array (t := i32) prob ps ⋆ F, sep_cast hml (by ac_rfl),
+        refine ⟨ws', array (t := i32) prob ps ⋆ F, (by fperm hml),
           hwl ▸ hwslen, hwl ▸ hwslt, hec, fun ec1 ws1 m1 hwl1 hec1 hpr1 hm1 => ?_⟩
         exact ⟨ws1, hwl1.trans hwl, hec1, fun k hk => (hpr1 k hk).trans (hpres k hk),
-          sep_cast hm1 (by ac_rfl)⟩
+          (by fperm hm1)⟩
       · rintro ⟨ec1, ⟨⟩⟩ m1 ⟨ws1, hwl1, hec1, hpres1, hm1⟩
         wp_unfold
         refine wp_join_group (ts := [i64])
@@ -495,7 +470,7 @@ public theorem cc_build_uses_wp (Γ : Env)
         wp_unfold
         refine ⟨fun _ => ?_, fun _ => hJ2 (ec1, ()) m1 ⟨ws1, hwl1, hec1, hpres1, hm1⟩⟩
         have hm1_p : (array (t := i32) prob ps ⋆ (array (t := i32) work ws1 ⋆ F)) m1 :=
-          sep_cast hm1 (by ac_rfl)
+          (by fperm hm1)
         refine load32_step h4i60 hm1_p hp3 ?_
         refine wp_join_group (ts := [i64])
           (fun (ec', ()) m' => ∃ ws2 : List (BitVec 32),
@@ -512,10 +487,10 @@ public theorem cc_build_uses_wp (Γ : Env)
             (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m2,
           X, ?_, ?_, fun _ _ _ _ h => h⟩
         · apply hPush
-          refine ⟨ws1, array (t := i32) prob ps ⋆ F, sep_cast hm1 (by ac_rfl),
+          refine ⟨ws1, array (t := i32) prob ps ⋆ F, (by fperm hm1),
             hwl1 ▸ hwslen, hwl1 ▸ hwslt, hec1, fun ec2 ws2 m2 hwl2 hec2 hpr2 hm2 => ?_⟩
           exact ⟨ws2, hwl2.trans hwl1, hec2, fun k hk => (hpr2 k hk).trans (hpres1 k hk),
-            sep_cast hm2 (by ac_rfl)⟩
+            (by fperm hm2)⟩
         · rintro ⟨ec2, ⟨⟩⟩ m2 ⟨ws2, hwl2, hec2, hpres2, hm2⟩
           wp_unfold
           exact hJ3 (ec2, ()) m2 ⟨ws2, hwl2, hec2, hpres2, hm2⟩
