@@ -84,7 +84,7 @@ open LeanQbe.T.Examples.FiatCrypto.Kit
 
 /-! ## 2. Weight Properties & Computable Output-Bound Checks -/
 
-public theorem fe51WtProps : Positional.WeightProps fe51Wt where
+private theorem fe51WtProps : Positional.WeightProps fe51Wt where
   weight_0 := rfl
   weight_pos _ := Nat.pow_pos (by decide)
   weight_multiples i := by
@@ -133,15 +133,15 @@ private theorem checkExprsBound_ok {B : Nat → Nat × Nat} {es : List E} {hiMax
     have hle : hi ≤ hiMax := of_decide_eq_true he'
     exact ⟨lo, hi, rfl, hle, Nat.lt_of_le_of_lt hle h64⟩
 
-public theorem fe51MulExprs_bounds :
+private theorem fe51MulExprs_bounds :
     checkExprsBound fe51BinLooseB fe51MulExprs fe51TightHi = true := by t_kernel_rfl
-public theorem fe51SqrExprs_bounds :
+private theorem fe51SqrExprs_bounds :
     checkExprsBound fe51UnaryLooseB fe51SqrExprs fe51TightHi = true := by t_kernel_rfl
-public theorem fe51AddExprs_bounds :
+private theorem fe51AddExprs_bounds :
     checkExprsBound fe51BinTightB fe51AddExprs fe51LooseHi = true := by t_kernel_rfl
-public theorem fe51SubExprs_bounds :
+private theorem fe51SubExprs_bounds :
     checkExprsBound fe51BinTightB fe51SubExprs fe51LooseHi = true := by t_kernel_rfl
-public theorem fe51CarryExprs_bounds :
+private theorem fe51CarryExprs_bounds :
     checkExprsBound fe51UnaryLooseB fe51CarryExprs fe51TightHi = true := by t_kernel_rfl
 
 private theorem fe51MulExprs_len : fe51MulExprs.length = 5 := by t_kernel_rfl
@@ -325,6 +325,31 @@ private theorem unaryBoundsOk {inHi : Nat} {as : List (BitVec 64)}
   · simp only [hi5, ↓reduceIte, mkUnaryEnv]
     exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
+private theorem finish_fe51_slots {B : Nat → Nat × Nat} {ρ : Nat → Nat} {outHi : Nat}
+    {es : List E} {slots : List (Slot Val)}
+    (hB : ∀ i, (B i).1 ≤ ρ i ∧ ρ i ≤ (B i).2)
+    (hcs_full : ∀ e ∈ es, ∃ lo hi, e.rng B = some (lo, hi) ∧ hi ≤ outHi ∧ hi < W64)
+    (hesLen : es.length = 5) (hlen : slots.length = es.length)
+    (hval : ∀ (i : Nat) (hi : i < es.length),
+      (((slots[i]'(hlen ▸ hi)).loArg.val.toNat : Int) = es[i].eval ρ)) :
+    let rs := (slots.map Slot.loArg).map Arg.val
+    rs.length = 5 ∧ (fe51Eval rs : Int) = Positional.eval ρ fe51Wt 5 es ∧
+      ∀ x ∈ rs, x.toNat ≤ outHi := by
+  let rs := (slots.map Slot.loArg).map Arg.val
+  have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
+  have hmatch : ∀ (i : Nat) (hi : i < 5), (rs[i]'(hrsLen ▸ hi)).toNat = es[i].eval ρ := by
+    intro i hi; simpa [rs] using hval i (hesLen.symm ▸ hi)
+  refine ⟨hrsLen, fe51Eval_eq_posEval ρ rs es hrsLen hesLen hmatch, ?_⟩
+  intro x hx
+  change x ∈ rs at hx
+  rw [List.mem_iff_getElem] at hx
+  rcases hx with ⟨i, hi, rfl⟩
+  have hi5 : i < 5 := hrsLen ▸ hi
+  have hmi := hmatch i hi5
+  obtain ⟨lo, hi', hr, hle, _⟩ := hcs_full (es[i]'(hesLen.symm ▸ hi5)) (List.getElem_mem _)
+  have hsnd := E.rng_sound hB hr
+  omega
+
 private theorem eval_lowerBinCore {Γ : Env} {B : Nat → Nat × Nat} {inHi outHi : Nat}
     {es : List E} {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}
     (hBdef : B = fun i => if i < 10 then (0, inHi) else (0, W64))
@@ -350,26 +375,9 @@ private theorem eval_lowerBinCore {Γ : Env} {B : Nat → Nat × Nat} {inHi outH
   dsimp only [Func.wp, mkBinLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
-  let rs := (slots.map Slot.loArg).map Arg.val
-  have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
-  have hmatch : ∀ (i : Nat) (hi : i < 5),
-      (rs[i]'(hrsLen ▸ hi)).toNat = es[i].eval (mkBinEnv as bs) := by
-    intro i hi
-    have hsi := hslots i (hesLen.symm ▸ hi)
-    simpa [rs] using hsi.2.2
-  have heval : (fe51Eval rs : Int) = Positional.eval (mkBinEnv as bs) fe51Wt 5 es :=
-    fe51Eval_eq_posEval (mkBinEnv as bs) rs es hrsLen hesLen hmatch
-  have hbounds : ∀ x ∈ rs, x.toNat ≤ outHi := by
-    intro x hx
-    rw [List.mem_iff_getElem] at hx
-    rcases hx with ⟨i, hi, rfl⟩
-    have hi5 : i < 5 := by omega
-    have hmi := hmatch i hi5
-    obtain ⟨lo, hi', hr, hle, _⟩ := hcs_full (es[i]'(hesLen.symm ▸ hi5)) (List.getElem_mem _)
-    have hsnd := E.rng_sound hB hr
-    omega
-  exact hQ rs m' hrsLen (hrel as bs rs has hbs hrsLen heval hbounds) hm'
+  obtain ⟨hrsLen, heval, hbounds⟩ := finish_fe51_slots hB hcs_full hesLen hlen
+    fun i hi => (hslots i hi).2.2
+  exact hQ _ m' hrsLen (hrel as bs _ has hbs hrsLen heval hbounds) hm'
 
 private theorem eval_lowerUnaryCore {Γ : Env} {B : Nat → Nat × Nat} {inHi outHi : Nat}
     {es : List E} {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
@@ -394,26 +402,9 @@ private theorem eval_lowerUnaryCore {Γ : Env} {B : Nat → Nat × Nat} {inHi ou
   dsimp only [Func.wp, mkUnaryLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
-  let rs := (slots.map Slot.loArg).map Arg.val
-  have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
-  have hmatch : ∀ (i : Nat) (hi : i < 5),
-      (rs[i]'(hrsLen ▸ hi)).toNat = es[i].eval (mkUnaryEnv as) := by
-    intro i hi
-    have hsi := hslots i (hesLen.symm ▸ hi)
-    simpa [rs] using hsi.2.2
-  have heval : (fe51Eval rs : Int) = Positional.eval (mkUnaryEnv as) fe51Wt 5 es :=
-    fe51Eval_eq_posEval (mkUnaryEnv as) rs es hrsLen hesLen hmatch
-  have hbounds : ∀ x ∈ rs, x.toNat ≤ outHi := by
-    intro x hx
-    rw [List.mem_iff_getElem] at hx
-    rcases hx with ⟨i, hi, rfl⟩
-    have hi5 : i < 5 := by omega
-    have hmi := hmatch i hi5
-    obtain ⟨lo, hi', hr, hle, _⟩ := hcs_full (es[i]'(hesLen.symm ▸ hi5)) (List.getElem_mem _)
-    have hsnd := E.rng_sound hB hr
-    omega
-  exact hQ rs m' hrsLen (hrel as rs has hrsLen heval hbounds) hm'
+  obtain ⟨hrsLen, heval, hbounds⟩ := finish_fe51_slots hB hcs_full hesLen hlen
+    fun i hi => (hslots i hi).2.2
+  exact hQ _ m' hrsLen (hrel as _ has hrsLen heval hbounds) hm'
 
 /-! ## 5. Normative Correctness Theorems (`fe51_*_correct`) -/
 
@@ -454,28 +445,9 @@ public theorem fe51_mulSched_correct (Γ : Env) (order swap : List Nat) (reload 
   refine lowerListSchedK_spec order swap reload hB hcs hin (CacheOk.nil _ _)
     fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, fe51MulExprs_len]) hm fun m' hm' => ?_
-  t_wp_unfold
-  let rs := (slots.map Slot.loArg).map Arg.val
-  have hrsLen : rs.length = 5 := by simp [rs, hlen, fe51MulExprs_len]
-  have hmatch : ∀ (i : Nat) (hi : i < 5),
-      (rs[i]'(hrsLen ▸ hi)).toNat = fe51MulExprs[i].eval (mkBinEnv as bs) := by
-    intro i hi
-    have hsi := hslots i (fe51MulExprs_len.symm ▸ hi)
-    simp only [rs, List.getElem_map]
-    exact hsi.2.2
-  have heval : (fe51Eval rs : Int) = Positional.eval (mkBinEnv as bs) fe51Wt 5 fe51MulExprs :=
-    fe51Eval_eq_posEval (mkBinEnv as bs) rs fe51MulExprs hrsLen fe51MulExprs_len hmatch
-  have hbounds : Fe51Tight rs := by
-    intro x hx
-    rw [List.mem_iff_getElem] at hx
-    rcases hx with ⟨i, hi, rfl⟩
-    have hi5 : i < 5 := by omega
-    have hmi := hmatch i hi5
-    obtain ⟨lo, hi', hr, hle, _⟩ := hcs_full (fe51MulExprs[i]'(fe51MulExprs_len.symm ▸ hi5))
-      (List.getElem_mem _)
-    have hsnd := E.rng_sound hB hr
-    omega
-  refine hQ rs m' hrsLen ⟨nat_mod_eq_of_int_mod_eq ?_, hbounds⟩ hm'
+  obtain ⟨hrsLen, heval, hbounds⟩ := finish_fe51_slots hB hcs_full fe51MulExprs_len hlen
+    fun i hi => (hslots i hi).2.2
+  refine hQ _ m' hrsLen ⟨nat_mod_eq_of_int_mod_eq ?_, hbounds⟩ hm'
   rw [heval, ← fe51Mod_eq]
   dsimp only [fe51MulExprs, fe51N]
   rw [Positional.eval_chained_carries _ fe51Wt fe51WtProps 5 fe51S fe51C _ fe51Chain

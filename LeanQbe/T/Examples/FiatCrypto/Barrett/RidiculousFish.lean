@@ -9,6 +9,9 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # RidiculousFish Constant-Time Division-Free Barrett Reduction (`RidiculousFish`)
@@ -73,7 +76,7 @@ theorem clog2_pos {d : Nat} (hd : 1 < d) : 0 < clog2 d := by
   have h1 : ¬ d ≤ 1 := by omega
   simp [h1]
 
-theorem pow2_clog2_bounds {d : Nat} (hd : 1 < d) :
+private theorem pow2_clog2_bounds {d : Nat} (hd : 1 < d) :
     d ≤ 2 ^ clog2 d ∧ 2 ^ clog2 d < 2 * d := by
   unfold clog2
   have h1 : ¬ d ≤ 1 := by omega
@@ -95,13 +98,13 @@ theorem clog2_le {d bits : Nat} (hd : 1 < d) (hlt : d ≤ 2 ^ bits) :
   rw [Nat.pow_succ, Nat.mul_comm] at hpow
   omega
 
-theorem mul_div_ceil_ge {a d : Nat} (hd : 0 < d) :
+private theorem mul_div_ceil_ge {a d : Nat} (hd : 0 < d) :
     a ≤ d * ((a + d - 1) / d) := by
   have hdm := Nat.div_add_mod (a + d - 1) d
   have hmod : (a + d - 1) % d < d := Nat.mod_lt _ hd
   omega
 
-theorem barrettMagic_full_bounds {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
+private theorem barrettMagic_full_bounds {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
     2 ^ bits ≤ (2 ^ (bits + clog2 d) + d - 1) / d ∧
       (2 ^ (bits + clog2 d) + d - 1) / d < 2 * 2 ^ bits := by
   have hd0 : 0 < d := by omega
@@ -118,7 +121,7 @@ theorem barrettMagic_full_bounds {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bi
       have h1 : 2 ^ bits * (2 * d - 1) + 2 ^ bits = 2 ^ bits * ((2 * d - 1) + 1) := by
         rw [Nat.mul_add, Nat.mul_one]
       rw [h1, show (2 * d - 1) + 1 = 2 * d by omega]
-      ac_rfl
+      grind
     omega
 
 theorem barrettMagic_lt {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
@@ -127,7 +130,7 @@ theorem barrettMagic_lt {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
   unfold barrettMagic
   omega
 
-theorem barrettMagic_add_pow {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
+private theorem barrettMagic_add_pow {bits d : Nat} (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
     2 ^ bits + barrettMagic bits d = (2 ^ (bits + clog2 d) + d - 1) / d := by
   have hb := barrettMagic_full_bounds hd hd2
   unfold barrettMagic
@@ -148,7 +151,7 @@ theorem division_algorithm {bits n d k : Nat} (hn : n < 2 ^ bits) (hd : 1 < d)
       apply Nat.lt_of_mul_lt_mul_left (a := d)
       have hdm : d * M ≤ 2 ^ k + d - 1 := Nat.mul_div_le (2 ^ k + d - 1) d
       have h1 : d * (n * M) ≤ n * (2 ^ k + d - 1) := by
-        rw [show d * (n * M) = n * (d * M) by ac_rfl]
+        rw [show d * (n * M) = n * (d * M) by grind]
         exact Nat.mul_le_mul_left n hdm
       have h2 : n * (2 ^ k + d - 1) = n * 2 ^ k + n * (d - 1) := by
         rw [show 2 ^ k + d - 1 = 2 ^ k + (d - 1) by omega, Nat.mul_add]
@@ -184,11 +187,12 @@ theorem division_algorithm {bits n d k : Nat} (hn : n < 2 ^ bits) (hd : 1 < d)
     rw [Nat.le_div_iff_mul_le h2k]
     have hceil : 2 ^ k ≤ d * M := mul_div_ceil_ge hd0
     have h1 : (n / d) * 2 ^ k ≤ (n / d) * (d * M) := Nat.mul_le_mul_left _ hceil
-    have h2 : (n / d) * (d * M) = (d * (n / d)) * M := by ac_rfl
+    have h2 : (n / d) * (d * M) = (d * (n / d)) * M := by grind
     have h3 : (d * (n / d)) * M ≤ n * M := Nat.mul_le_mul_right M (Nat.mul_div_le n d)
     omega
 
-theorem barrett_quot_eq {bits n d : Nat} (hn : n < 2 ^ bits) (hd : 1 < d) (hd2 : d ≤ 2 ^ bits) :
+private theorem barrett_quot_eq {bits n d : Nat} (hn : n < 2 ^ bits) (hd : 1 < d)
+    (hd2 : d ≤ 2 ^ bits) :
     let m := barrettMagic bits d
     let q := (n * m) / 2 ^ bits
     let t := (n - q) / 2 + q
@@ -235,7 +239,7 @@ end
 /-! ## 2. `BitVec.clz` Bridge for `clog2 d` -/
 
 /-- For any nonzero `n`-bit vector `x` (`0 < x.toNat`), `n - x.clz.toNat = Nat.log2 x.toNat + 1`. -/
-public theorem sub_clz_toNat_eq_log2_succ {n : Nat} {x : BitVec n} (hx : 0 < x.toNat) :
+private theorem sub_clz_toNat_eq_log2_succ {n : Nat} {x : BitVec n} (hx : 0 < x.toNat) :
     n - x.clz.toNat = Nat.log2 x.toNat + 1 := by
   have hne : x ≠ 0 := by
     intro h; rw [h] at hx; simp at hx
@@ -408,29 +412,24 @@ theorem barrettReduce32_wp (Γ : Env) :
       Func.spec Γ barrettReduce32 args m Q X := by
   rintro ⟨n, d, m, sh, ⟨⟩⟩ m0 Q X ⟨hn, hd, hd32, hm, hsh, hQ⟩
   unfold Func.spec Func.wp barrettReduce32
-  simp only [wp_let_mul_eq, wp_let_lshr_eq, wp_let_sub_eq, wp_let_add_eq, wp_ret,
-    vals_cons, vals_nil, Arg.val, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
   have hprod : (n * m).toNat = n.toNat * m.toNat := by
     rw [BitVec.toNat_mul]
     have hmlt : m.toNat < 2 ^ 32 := hm ▸ barrettMagic_lt hd (by omega)
-    have hlt : n.toNat * m.toNat < 2 ^ 64 := by
-      calc n.toNat * m.toNat < 2 ^ 32 * 2 ^ 32 := Nat.mul_lt_mul_of_lt_of_lt hn hmlt
-        _ = 2 ^ 64 := by decide
-    exact Nat.mod_eq_of_lt hlt
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq (Nat.mul_lt_mul_of_lt_of_lt hn hmlt) (by decide))
   have hq : ((n * m) >>> ((32#64 : BitVec 64).toNat % 64)).toNat =
       n.toNat * barrettMagic 32 d.toNat / 2 ^ 32 := by
     rw [show (32#64 : BitVec 64).toNat % 64 = 32 by decide, BitVec.toNat_ushiftRight,
       Nat.shiftRight_eq_div_pow, hprod, hm]
   have hres := bv64_barrett_tail_eq (bits := 32) (by decide) hn hd (by omega) hq hsh
-  simpa using (hres ▸ hQ)
+  sym =>
+    fsteps
+    tactic => simpa using (hres ▸ hQ)
 
 theorem barrettReduce64_wp (Γ : Env) :
     ∀ args m Q X, barrettReduce64Spec args m Q X →
       Func.spec Γ barrettReduce64 args m Q X := by
   rintro ⟨n, d, m, sh, ⟨⟩⟩ m0 Q X ⟨hd, hm, hsh, hQ⟩
   unfold Func.spec Func.wp barrettReduce64
-  simp only [wp_let_umulw_eq, wp_let_sub_eq, wp_let_lshr_eq, wp_let_add_eq, wp_let_mul_eq,
-    wp_ret, vals_cons, vals_nil, Arg.val, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
   have hq : (BitVec.ofNat 64 (n.toNat * m.toNat / 2 ^ 64)).toNat =
       n.toNat * barrettMagic 64 d.toNat / 2 ^ 64 := by
     rw [BitVec.toNat_ofNat, hm]
@@ -441,21 +440,16 @@ theorem barrettReduce64_wp (Γ : Env) :
     exact Nat.mod_eq_of_lt hlt
   have hres := bv64_barrett_tail_eq (bits := 64) (Nat.le_refl 64) n.isLt hd
     (Nat.le_of_lt d.isLt) hq hsh
-  simpa using (hres ▸ hQ)
+  sym =>
+    fsteps
+    tactic => simpa using (hres ▸ hQ)
 
 theorem modU16_wp (Γ : Env) :
     ∀ args m Q X, modU16Spec args m Q X →
       Func.spec Γ modU16 args m Q X := by
   rintro ⟨n, d, ⟨⟩⟩ m0 Q X ⟨hn, hd, hd16, hQ⟩
   unfold Func.spec Func.wp modU16
-  simp only [wp_let_sub_eq, wp_let_clz_eq, wp_let_add_eq, wp_let_shl_eq, wp_let_udiv_eq,
-    wp_let_mul_eq, wp_let_lshr_eq, wp_ret, vals_cons, vals_nil, Arg.val, Ty.hasFloat,
-    Bool.false_eq_true, ↓reduceIte, lift2]
-  have hd_ne : d ≠ 0#64 := by
-    intro h
-    rw [h] at hd
-    simp at hd
-  refine ⟨hd_ne, ?_⟩
+  have hd_ne : d ≠ 0#64 := fun h => by rw [h] at hd; simp at hd
   have hp_bv : 64#64 - (d - 1#64).clz = BitVec.ofNat 64 (clog2 d.toNat) := bv64_clog2_eq hd
   have hp_pos : 0 < clog2 d.toNat := clog2_pos hd
   have hp_le : clog2 d.toNat ≤ 16 := clog2_le hd (by omega)
@@ -464,8 +458,7 @@ theorem modU16_wp (Γ : Env) :
     dsimp only [p_bv]; rw [hp_bv, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   have hsh1_nat : (32#64 + p_bv).toNat = 32 + clog2 d.toNat := by
     rw [BitVec.toNat_add, hp_nat]
-    have : (32#64 : BitVec 64).toNat = 32 := rfl
-    exact Nat.mod_eq_of_lt (by omega)
+    exact Nat.mod_eq_of_lt (by show 32 + clog2 d.toNat < 2 ^ 64; omega)
   have hsh1_lt : (32#64 + p_bv).toNat < 64 := by omega
   have hone_nat : ((1#64 : BitVec 64) <<< ((32#64 + p_bv).toNat % 64)).toNat =
       2 ^ (32 + clog2 d.toNat) := by
@@ -479,41 +472,35 @@ theorem modU16_wp (Γ : Env) :
     Nat.pow_le_pow_right (by decide) (by omega)
   have hnum0_nat : ((1#64 <<< ((32#64 + p_bv).toNat % 64)) + d).toNat =
       2 ^ (32 + clog2 d.toNat) + d.toNat := by
-    rw [BitVec.toNat_add, hone_nat]
-    exact Nat.mod_eq_of_lt (by omega)
+    rw [BitVec.toNat_add, hone_nat]; exact Nat.mod_eq_of_lt (by omega)
   have hnum_nat : (((1#64 <<< ((32#64 + p_bv).toNat % 64)) + d) - 1#64).toNat =
       2 ^ (32 + clog2 d.toNat) + d.toNat - 1 := by
-    rw [BitVec.toNat_sub, hnum0_nat]
-    have : (1#64 : BitVec 64).toNat = 1 := rfl
-    omega
+    rw [BitVec.toNat_sub, hnum0_nat]; have : (1#64 : BitVec 64).toNat = 1 := rfl; omega
   have hmfull_nat : ((((1#64 <<< ((32#64 + p_bv).toNat % 64)) + d) - 1#64) / d).toNat =
       (2 ^ (32 + clog2 d.toNat) + d.toNat - 1) / d.toNat := by
     rw [BitVec.toNat_udiv, hnum_nat]
   have hmb := barrettMagic_full_bounds (bits := 32) hd (by omega)
   let m_bv := ((((1#64 <<< ((32#64 + p_bv).toNat % 64)) + d) - 1#64) / d) - 4294967296#64
   have hm_nat : m_bv.toNat = barrettMagic 32 d.toNat := by
-    dsimp only [m_bv, barrettMagic]
-    rw [BitVec.toNat_sub, hmfull_nat]
+    dsimp only [m_bv, barrettMagic]; rw [BitVec.toNat_sub, hmfull_nat]
     have : (4294967296#64 : BitVec 64).toNat = 2 ^ 32 := by decide
     omega
   have hsh_nat : (p_bv - 1#64).toNat = barrettShift d.toNat := by
-    unfold barrettShift
-    rw [BitVec.toNat_sub, hp_nat]
+    unfold barrettShift; rw [BitVec.toNat_sub, hp_nat]
     have : (1#64 : BitVec 64).toNat = 1 := rfl
     omega
   have hprod : (n * m_bv).toNat = n.toNat * m_bv.toNat := by
     rw [BitVec.toNat_mul]
     have hmlt : m_bv.toNat < 2 ^ 32 := hm_nat ▸ barrettMagic_lt hd (by omega)
-    have hlt : n.toNat * m_bv.toNat < 2 ^ 64 := by
-      calc n.toNat * m_bv.toNat < 2 ^ 32 * 2 ^ 32 := Nat.mul_lt_mul_of_lt_of_lt hn hmlt
-        _ = 2 ^ 64 := by decide
-    exact Nat.mod_eq_of_lt hlt
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq (Nat.mul_lt_mul_of_lt_of_lt hn hmlt) (by decide))
   have hq : ((n * m_bv) >>> ((32#64 : BitVec 64).toNat % 64)).toNat =
       n.toNat * barrettMagic 32 d.toNat / 2 ^ 32 := by
     rw [show (32#64 : BitVec 64).toNat % 64 = 32 by decide, BitVec.toNat_ushiftRight,
       Nat.shiftRight_eq_div_pow, hprod, hm_nat]
   have hres := bv64_barrett_tail_eq (bits := 32) (by decide) hn hd (by omega) hq hsh_nat
-  simpa only [p_bv, m_bv] using (hres ▸ hQ)
+  sym =>
+    fsteps
+    tactic => first | exact hd_ne | simpa only [p_bv, m_bv] using (hres ▸ hQ)
 
 theorem barrettReduce32_wf : Func.Wf barrettReduce32 := by t_wf_reify
 theorem barrettReduce64_wf : Func.Wf barrettReduce64 := by t_wf_reify

@@ -112,7 +112,7 @@ theorem mont_eq_of_cong {r prod : Nat} (hlt : r < p256)
     _ = (1 * r) % p256 := by rw [Nat.one_mul]
     _ = (((p256R * p256RInv) % p256) * r) % p256 := by rw [p256R_mul_RInv_mod]
     _ = ((p256R * p256RInv) * r) % p256 := by rw [Nat.mod_mul_mod]
-    _ = ((p256R * r) * p256RInv) % p256 := by congr 1; ac_rfl
+    _ = ((p256R * r) * p256RInv) % p256 := by rw [Nat.mul_right_comm]
     _ = (((p256R * r) % p256) * p256RInv) % p256 := by rw [Nat.mod_mul_mod]
     _ = ((prod % p256) * p256RInv) % p256 := by rw [hcong]
     _ = (prod * p256RInv) % p256 := by rw [Nat.mod_mul_mod]
@@ -217,8 +217,8 @@ private theorem eval_twoSteps_identity (xs : List Nat) :
           List.replicate (xs.length - 5) ((0 : Nat), (0 : Nat))).map
             fun p : Nat × Nat => p.1 * p.2) = _
   rw [hpps, Nat.add_zero]
-  dsimp only [x, y, xt, xp, h0, c0]
-  ac_rfl
+  dsimp only [x, y, xt, xp]
+  simp only [Nat.add_assoc]
 
 /-- Normative correctness & three-regime range theorem for `twoSteps` (`P256ADX.v:116-122`). -/
 theorem two_steps_correct (xs : List Nat) :
