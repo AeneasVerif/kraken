@@ -61,32 +61,42 @@ private def resolveCapLeafKeys (localTys : Std.HashMap String QualType) (am : Mo
       let seg := match off? with | some i => s!"[{i}]" | none => "[*]"
       some (synthFieldKey r (seg :: fs))
     else none
-  let fieldChains (r : String) (fs : List String) :=
+  let fieldChains (r : String) (fs : List String) : List (String × List String) × Bool :=
     if (localTys.get? r).any (·.isAnyRef) || am.refAliases.contains r then
-      (expandConflictKey am (.fieldPath r fs) (includeCap := false)).filterMap
-        (conflictKeyToStructChains localTys)
-    else [(r, fs)]
+      let (expanded, widened) :=
+        expandConflictKeyWithWidened am (.fieldPath r fs) (includeCap := false)
+      (expanded.filterMap (conflictKeyToStructChains localTys), widened)
+    else ([(r, fs)], false)
   match k with
   | .wholeVar r => ([r], [], derefRootExplicitlyUnknown am r)
   | .fieldPath r fs =>
-    let chains := fieldChains r fs
-    let fks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
-    let unk := am.mayAliasUnknown.contains r || chains.isEmpty ||
+    let (chains, widened) := fieldChains r fs
+    let directFks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
+    let extraFks :=
+      if widened then chains.flatMap fun (r2, _) => syntheticCapFieldKeysOf am r2
+      else []
+    let fks := dedupStrings (directFks ++ extraFks)
+    let unk := widened || am.mayAliasUnknown.contains r || chains.isEmpty ||
       fks.any (derefRootExplicitlyUnknown am)
     ([], fks, unk)
   | .derefElem r off? fs =>
     match arrElemKey r off? fs with
     | some fk => ([], [fk], derefRootExplicitlyUnknown am fk)
     | none =>
-      let expanded := expandConflictKey am (.derefElem r off? fs) (includeCap := false)
-      let vars := expanded.filterMap fun | .wholeVar r2 => some r2 | _ => none
-      let fks := expanded.filterMap fun
+      let (expanded, widened) :=
+        expandConflictKeyWithWidened am (.derefElem r off? fs) (includeCap := false)
+      let vars := dedupStrings (expanded.filterMap fun | .wholeVar r2 => some r2 | _ => none)
+      let baseFks := expanded.filterMap fun
         | .fieldPath r2 fs2 => some (synthFieldKey r2 fs2)
         | .derefElem r2 o2? fs2 => arrElemKey r2 o2? fs2
         | _ => none
-      let unk := derefRootExplicitlyUnknown am r || vars.any (derefRootExplicitlyUnknown am) ||
-        fks.any (derefRootExplicitlyUnknown am)
-      (dedupStrings vars, dedupStrings fks, unk)
+      let extraFks :=
+        if widened then vars.flatMap (syntheticCapFieldKeysOf am)
+        else []
+      let fks := dedupStrings (baseFks ++ extraFks)
+      let unk := widened || derefRootExplicitlyUnknown am r ||
+        vars.any (derefRootExplicitlyUnknown am) || fks.any (derefRootExplicitlyUnknown am)
+      (vars, fks, unk)
   | _ => ([], [], false)
 
 private def capAliasesAndUnkForAccessKey (localTys : Std.HashMap String QualType)
@@ -400,16 +410,17 @@ private def updateDirectFieldAliasMap (am : MoveAliasMap)
   let mut unkA := am.mayAliasUnknown
   if isRefBase || hasWild then
     let initK := if flds.isEmpty then .wholeVar s else .fieldPath s flds
-    let chains := if isRefBase then
-        (expandConflictKey am initK (includeCap := false)).filterMap
-          (conflictKeyToStructChains localTys)
-      else [(s, flds)]
+    let (chains, widened) := if isRefBase then
+        let (expanded, w) := expandConflictKeyWithWidened am initK (includeCap := false)
+        (expanded.filterMap (conflictKeyToStructChains localTys), w)
+      else ([(s, flds)], false)
     let directFks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
     let extraFks :=
-      if isRefBase && (directFks.isEmpty || am.mayAliasUnknown.contains s) then
-        addrTakenLocals.toList.map fun root => synthFieldKey root flds
+      if isRefBase && (widened || directFks.isEmpty || am.mayAliasUnknown.contains s) then
+        (addrTakenLocals.toList.map fun root => synthFieldKey root flds) ++
+          (if widened then chains.flatMap fun (r2, _) => syntheticFieldKeysOf am r2 else [])
       else []
-    let refUnk := isRefBase && (directFks.isEmpty || am.mayAliasUnknown.contains s)
+    let refUnk := isRefBase && (widened || directFks.isEmpty || am.mayAliasUnknown.contains s)
     for fk in dedupStrings (directFks ++ extraFks) do
       let ks := stripSelfAliasKeys fk newKs
       if !ks.isEmpty then fieldMap := fieldMap.insert fk (mergeKeyLists (fieldMap.getD fk []) ks)
@@ -468,18 +479,18 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
         else if qualTyHasPtrOrSpanField sym lty then
           if isRefBase || hasWild then
             let initK := .fieldPath s flds
-            let chains := if isRefBase then
-                (expandConflictKey am initK (includeCap := false)).filterMap
-                  (conflictKeyToStructChains localTys)
-              else [(s, flds)]
+            let (chains, widened) := if isRefBase then
+                let (expanded, w) := expandConflictKeyWithWidened am initK (includeCap := false)
+                (expanded.filterMap (conflictKeyToStructChains localTys), w)
+              else ([(s, flds)], false)
             let mut cur := am
             for (r2, fs2) in chains do
               cur := assignStructChainAlias sym enclosingClass? thisIsConst localTys am cur r2 fs2
                 rhs? false (qualTyHasClosureOrFnRefField sym lty)
-              if hasWild then
+              if hasWild || widened then
                 cur := { cur with mayAliasUnknown :=
                   cur.mayAliasUnknown.insert s!"{synthFieldKey r2 fs2}.*" }
-            if chains.isEmpty then
+            if chains.isEmpty || widened then
               cur := { cur with mayAliasUnknown :=
                 cur.mayAliasUnknown.insert s!"{synthFieldKey s flds}.*" }
             return cur
@@ -512,8 +523,9 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
       else none
     | _, _ => none
   if let some (basePtr, tailSegs) := extractArrowTail? lv [] then
-    let (pKs, pUnk) := ptrTargetsOfExpr localTys am basePtr (some sym) enclosingClass? thisIsConst
-    let isExpUnk := ptrDerefIsExplicitUnknown (some sym) enclosingClass? thisIsConst localTys
+    let (pKs, pUnk, pW) :=
+      ptrTargetsOfExprAux localTys am basePtr (some sym) enclosingClass? thisIsConst
+    let isExpUnk := pW || ptrDerefIsExplicitUnknown (some sym) enclosingClass? thisIsConst localTys
       am basePtr
     let chains := pKs.filterMap (conflictKeyToStructChains localTys)
     let lvTy? := inferMoveLValTyIn sym enclosingClass? thisIsConst localTys lv
