@@ -123,12 +123,9 @@ private theorem lia_mem_pack {in0Ptr certPtr workPtr lpPtr lcPtr : BitVec 64}
   obtain ⟨hpbL, hcbL, wb, Rsub, hwbL, hmWb, hUnf⟩ := cpc_sub_aux_two_spans_ok
     hlpPtr hlcPtr hlpEnd hlcEnd hdisj' hcertFit hscrFit hswLe hm1
   refine ⟨Rsub, hpbL, hcbL, ?_, fun mF hmF => ?_⟩
-  · have hmWb0 : (bytes scrBase wb ⋆
-        (bytes lpPtr (sliceBytes cert (auxOff + lpOff) lpLen) ⋆
-         bytes lcPtr (sliceBytes cert (auxOff + lcOff) lcLen) ⋆ Rsub)) m1 :=
-      (by fperm hmWb)
-    have hreg := sep_mono (fun _ h => hwbL ▸ bytes_to_region h) hmWb0
-    fperm hreg
+  · have hreg : ∀ m', bytes scrBase wb m' → region scrBase swLen m' :=
+      fun _ h => hwbL ▸ bytes_to_region h
+    sep_frame hmWb using [hreg]
   · have hregF : (region scrBase swLen ⋆
         (bytes lpPtr (sliceBytes cert (auxOff + lpOff) lpLen) ⋆
          bytes lcPtr (sliceBytes cert (auxOff + lcOff) lcLen) ⋆ Rsub)) mF :=
@@ -1144,8 +1141,7 @@ local macro "step_cs_justify_hyps" pwords:ident "," nVarsBv:ident "," nHypsBv:id
         hparseSub, hparseNext⟩
       have hposLt : posW.toNat < ($pwords).length := by omega
       have hmCertL : (bytes $certPtr $cert ⋆
-          (bytes $in0Ptr $in0 ⋆ CpcWork.At $workPtr $wl $remScr $ws ⋆ $F)) ml :=
-        sep_cast hmL (by dsimp [$InvMem:ident]; sep_perm)
+          (bytes $in0Ptr $in0 ⋆ CpcWork.At $workPtr $wl $remScr $ws ⋆ $F)) ml := by fperm hmL
       have hp8 : (posW <<< (OfNat.ofNat 3 : Nat)).toNat = 8 * posW.toNat := by
         change (posW <<< (3 : Nat)).toNat = _
         rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega

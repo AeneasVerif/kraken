@@ -776,7 +776,7 @@ public theorem cpc_clear_facts_wp (Γ : Env) :
               rw [hsucc, ← clearFactsRange_step xs hloi (by omega), ← hpk]
               exact ⟨by omega, by omega, hm'⟩
           · tactic =>
-              have heq : i.toNat = hi.toNat := by bv_omega
+              have heq : i.toNat = hi.toNat := by wnf_omega
               exact heq ▸ hml
 
 private theorem zeroU32Prefix_zero (xs : List (BitVec 32)) :
@@ -837,7 +837,7 @@ public theorem cpc_zero_u32_wp (Γ : Env) :
               rw [hsucc, ← zeroU32Prefix_step xs (by omega), ← hpk]
               exact ⟨by omega, hm'⟩
           · tactic =>
-              have heq : i.toNat = count.toNat := by bv_omega
+              have heq : i.toNat = count.toNat := by wnf_omega
               exact heq ▸ hml
 
 public theorem cpc_check_zero_bytes_wp (Γ : Env)
@@ -895,7 +895,7 @@ public theorem cpc_check_zero_bytes_wp (Γ : Env)
                   fsteps
                   tactic => exact herr0
           · tactic =>
-              have heq : k.toNat = hi.toNat := by bv_omega
+              have heq : k.toNat = hi.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => heq ▸ hzeros)
 
 public theorem cpc_sort_pack_wp (Γ : Env) :

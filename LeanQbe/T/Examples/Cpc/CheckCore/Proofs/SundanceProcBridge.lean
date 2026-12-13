@@ -127,13 +127,13 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
     have hmBytes : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
       simp only [bytes]; framecalc
-    have hmReg0 : (region p2 workLen ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m :=
-      sep_mono (fun _ h => hb2 ▸ bytes_to_region h) hmBytes
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
       rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
-      rw [hwLenEq]; fperm hmReg0
+      have hreg : ∀ m', bytes p2 b2 m' → region p2 workLen m' :=
+        fun _ h => hb2 ▸ bytes_to_region h
+      rw [hwLenEq]; sep_frame hmBytes using [hreg]
     simp only [nativeArgs, checkCoreExtSundanceAbi, NativeAbi.ofArgs, evalNativeArg,
       List.toList_toArray, List.getD_cons_zero, List.getD_cons_succ]
     refine wp_mono

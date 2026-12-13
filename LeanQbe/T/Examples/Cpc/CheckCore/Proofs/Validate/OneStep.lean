@@ -807,7 +807,7 @@ private theorem wp_one_step_pop_exec {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
   have hmSt2 : (bytes workPtr wsState.toBytes ⋆
       (array (t := i32) factBase ((clearFactsRange wsFact pushIdx.toNat stepIdx.toNat).set
          stepIdx.toNat shConcl) ⋆ array (t := i32) scopeBase wsScope ⋆ Rrest)) m2 := by
-    dsimp only [Arg.val, pushIdx] at hmFact2 ⊢; fperm hmFact2
+    dsimp only [Arg.val] at hmFact2; fperm hmFact2
   refine wp_store_state_u32 120 hmSt2 (congrArg (_ + ·) rfl) (by decide)
     (wsState.set_cur_depth_toBytes _) fun m3 hmSt3 => ?_
   c0_hfast_nogrp_nobound
@@ -1120,8 +1120,7 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     intro m4 hmFact4
     exact finish_one_step_push hwl hQ hinvOrig hstepLt hstepLtFact hdLtMax hconclLt hconclNeNone
       hconclW hdrop hpos4 hnextPosEnc hwalkNext hstepOp hflagsZero hsFrame hconclLtAll hconclBool
-      hpremsOkB hnp0 hna0 (by omega) (by omega)
-      (sep_cast hmFact4 (by dsimp only [restMem]; sep_perm))
+      hpremsOkB hnp0 hna0 (by omega) (by omega) (by fperm hmFact4)
   -- 9. Branch 4: `POP` (`0x0004u`)
   try c0_hstraight
   refine wp_jnz_split' (fun hop4 => ?_) (fun hnot4 => ?_)
@@ -1163,7 +1162,7 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     exact finish_one_step_pop hwl hQ hinvOrig hstepLt hstepLtFact hcdPos hconclLt hconclNeNone
       hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext hstepOp hflagsZero hsFrame
       hconclLtAll hconclBool hpremsOkB (by omega) (by omega) hprem0Arg hprem0LtS hprem0NeNone
-      htop2Lt hprem0LtF himpOk (sep_cast hmSt3 (by dsimp only [restMem]; sep_perm))
+      htop2Lt hprem0LtF himpOk (by fperm hmSt3)
   -- 10. Branch 5: Generic Rule Step (`opc ∉ {1, 2, 3, 4}`)
   · rcases nonctrl_step_props hstepOp hopcNat hnPremEq hnArgEq hpos4 hnextLe
       hnot1 hnot2 hnot3 hnot4 with ⟨hnotCtrl, hnextPosNat⟩

@@ -881,10 +881,10 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
   c0_hfast_nobound
   all_goals try exact herr0
   all_goals (
-    have hsumLe : a0.toNat + a1.toNat ≤ nLit.toNat := by bv_omega)
+    have hsumLe : a0.toNat + a1.toNat ≤ nLit.toNat := by wnf_omega)
   · exact hQ 1#64 (Or.inr rfl) fun _ =>
-      ⟨hsumLe, Or.inl ⟨by bv_omega, by bv_omega, Or.inl (by bv_omega)⟩⟩
-  · have ha1Pos : 1 ≤ a1.toNat := by bv_omega
+      ⟨hsumLe, Or.inl ⟨by wnf_omega, by wnf_omega, Or.inl (by wnf_omega)⟩⟩
+  · have ha1Pos : 1 ≤ a1.toNat := by wnf_omega
     apply wp_call_of_spec
     dsimp only [vals, Arg.val]
     apply hRd64
@@ -893,9 +893,9 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
     · rw [top_limb_idx_toNat ha1Pos]
       c0_hfast_nobound
       · exact hQ 1#64 (Or.inr rfl) fun _ =>
-          ⟨hsumLe, Or.inl ⟨by bv_omega, by bv_omega, Or.inr (by bv_omega)⟩⟩
+          ⟨hsumLe, Or.inl ⟨by wnf_omega, by wnf_omega, Or.inr (by wnf_omega)⟩⟩
       · exact herr0
-  · have ha1Pos : 1 ≤ a1.toNat := by bv_omega
+  · have ha1Pos : 1 ≤ a1.toNat := by wnf_omega
     apply wp_call_of_spec
     dsimp only [vals, Arg.val]
     apply hRd64
@@ -904,7 +904,7 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
     · rw [top_limb_idx_toNat ha1Pos]
       c0_hfast_nobound
       · exact hQ 1#64 (Or.inr rfl) fun _ =>
-          ⟨hsumLe, Or.inr (Or.inl ⟨by bv_omega, by bv_omega, ha1Pos, by bv_omega⟩)⟩
+          ⟨hsumLe, Or.inr (Or.inl ⟨by wnf_omega, by wnf_omega, ha1Pos, by wnf_omega⟩)⟩
       · exact herr0
   · have htag : (declSp >>> 32) = 3#64 := by assumption
     let w := (BitVec.setWidth 32 declSp).toNat
@@ -923,14 +923,14 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
       have h2 := congrArg BitVec.toNat h1
       rwa [bv32_setWidth64_toNat, hwantEq] at h2
     have hrem0 : w % 64 = 0 := by
-      have h1 : (BitVec.setWidth 32 declSp) &&& 63#32 = 0#32 := by bv_omega
+      have h1 : (BitVec.setWidth 32 declSp) &&& 63#32 = 0#32 := by wnf_omega
       have h2 := congrArg BitVec.toNat h1
       rw [BitVec.toNat_and, show (63#32 : BitVec 32).toNat = 63 from rfl,
         show (0#32 : BitVec 32).toNat = 0 from rfl,
         show w &&& 63 = w % 64 from Nat.and_two_pow_sub_one_eq_mod w 6] at h2
       exact h2
     exact hQ 1#64 (Or.inr rfl) fun _ =>
-      ⟨hsumLe, Or.inr (Or.inr ⟨by bv_omega, htag, ha1Want, Or.inl hrem0⟩)⟩
+      ⟨hsumLe, Or.inr (Or.inr ⟨by wnf_omega, htag, ha1Want, Or.inl hrem0⟩)⟩
   · have htag : (declSp >>> 32) = 3#64 := by assumption
     let w := (BitVec.setWidth 32 declSp).toNat
     have hwLt : w < 2 ^ 32 := (BitVec.setWidth 32 declSp).isLt
@@ -966,7 +966,7 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
           rw [← hmod64]
           assumption
         exact hQ 1#64 (Or.inr rfl) fun _ =>
-          ⟨hsumLe, Or.inr (Or.inr ⟨by bv_omega, htag, ha1Want, Or.inr hsh0⟩)⟩
+          ⟨hsumLe, Or.inr (Or.inr ⟨by wnf_omega, htag, ha1Want, Or.inr hsh0⟩)⟩
       · exact herr0
 
 

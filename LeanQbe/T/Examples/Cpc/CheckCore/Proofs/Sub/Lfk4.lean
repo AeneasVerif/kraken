@@ -152,20 +152,7 @@ private theorem sub_lfk_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F
   refine ⟨wb, Flfk, hpbL, hcbL, hwbLen, ?_, fun wb' m' hwb'L hm' => ?_⟩
   · rw [hcert2] at hmWb; dsimp only [Flfk]; framecalc using hmWb
-  · have hmWb' : (bytes scrBase wb' ⋆
-        (region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-         (bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
-            ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
-          bytes (certPtr + BitVec.ofNat 64 (auxOff + lcOff))
-            ((cert.drop (auxOff + lcOff)).take lcLen) ⋆ Fc0) ⋆
-         bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
-      dsimp only [Flfk] at hm'; framecalc using hm'
-    have hmReg' := sep_mono (P := bytes scrBase wb') (P' := region scrBase subWlen)
-      (fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb) hmWb'
-    have hmM : ((region scrBase subWlen ⋆
+  · have hmM : ((region scrBase subWlen ⋆
          region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen)) ⋆
         ((bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
             ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
@@ -174,10 +161,12 @@ private theorem sub_lfk_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
          bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
          array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
          array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' :=
-      (by fperm hmReg')
+         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
+      have hreg : ∀ m'', bytes scrBase wb' m'' → region scrBase subWlen m'' :=
+        fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb
+      sep_frame hm' using [hreg]
     rw [← hregSp, ← hcert2] at hmM
-    rw [cpcWork_at_eq]; dsimp only [scrBase] at hmM; fperm hmM
+    rw [cpcWork_at_eq]; fperm hmM
 
 private theorem sub_ord_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {ws : CpcWork}
@@ -226,20 +215,6 @@ private theorem sub_ord_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
   · rw [hcert1] at hmWb; rw [bytes_nil 0#64]
     dsimp only [Ford, Fc0]; framecalc using hmWb
   · rw [bytes_nil 0#64] at hm'
-    have hmWb' : (bytes scrBase wb' ⋆
-        (region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-         (bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
-            ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
-          (bytes certPtr (cert.take (auxOff + lpOff)) ⋆
-           bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff + lpLen))
-            (cert.drop (auxOff + lpOff + lpLen)))) ⋆
-         bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
-      dsimp only [Ford, Fc0] at hm'; framecalc using hm'
-    have hmReg' := sep_mono (P := bytes scrBase wb') (P' := region scrBase subWlen)
-      (fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb) hmWb'
     have hmM : ((region scrBase subWlen ⋆
          region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen)) ⋆
         ((bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
@@ -250,10 +225,12 @@ private theorem sub_ord_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
          bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
          array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
          array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' :=
-      (by fperm hmReg')
+         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
+      have hreg : ∀ m'', bytes scrBase wb' m'' → region scrBase subWlen m'' :=
+        fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb
+      sep_frame hm' using [hreg]
     rw [← hregSp, ← hcert1] at hmM
-    rw [cpcWork_at_eq]; dsimp only [scrBase] at hmM; fperm hmM
+    rw [cpcWork_at_eq]; fperm hmM
 
 private theorem sub_work_st_mem {p0 pC pW : BitVec 64} {in0 cert : List UInt8}
     {wl : WorkLayout} {scrLen : Nat} {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
@@ -1069,7 +1046,7 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
         array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
         array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
         array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)
-      (sep_cast hm' (by dsimp only [MemInv, SubWorkMemScr]; sep_perm))
+      (by fperm [SubWorkMemScr] hm')
     dsimp only [SubWorkMem]; rw [cpcWork_at_eq]; fperm h1
   have herr0 : ∀ m', MemInv m' → Q (0#64, ()) m' :=
     fun m' hm' => hQ 0#64 m' (Or.inl rfl) (hUnc m' hm') (fun hc => absurd hc (by decide))
@@ -1118,8 +1095,7 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
           array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
           array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
           array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-          ScrPred ⋆ F)) ml :=
-      sep_cast hmL (by dsimp only [MemInv, SubWorkMemScr]; sep_perm)
+          ScrPred ⋆ F)) ml := by fperm [SubWorkMemScr] hmL
     have hposFitCert : (auxOff + lpOffBv.toNat) + 8 * (lpLenBv.toNat / 8) ≤ cert.length := by
       dsimp only [auxOff]; omega
     have hposBnd : (auxOff + lpOffBv.toNat) + 8 * posW.toNat + 8 ≤ cert.length := by omega
@@ -1517,8 +1493,7 @@ private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
         array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
         array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
         array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
-    dsimp only [SubWorkMem] at hm; rw [cpcWork_at_eq] at hm
-    exact sep_cast hm (by dsimp only [scrBase]; sep_perm)
+    dsimp only [SubWorkMem] at hm; rw [cpcWork_at_eq] at hm; fperm hm
   refine wp_lfk_fast_init hAux32 (pW := pW) (workLen := lW) (pC := pC)
     (vmapBase := c.header.layout.auxOff + vmapOffBv.toNat) (scrLen := scrLen)
     hcertFit rfl hvmapEnd hnvPos (Nat.le_trans hnvMax (by decide)) hswLeScr
@@ -1536,7 +1511,7 @@ private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     (by change (aLpL.val >>> (3 : Nat)) = _; rw [haLpL])
     haLcO haLcL haVm
     haNh haNv haAs rfl haScr haSw hfm01 hfm0 hfm1 hUncarve
-    (sep_cast hmInit (by dsimp only [SubWorkMemScr]; sep_perm)) hQ
+    (by fperm [SubWorkMemScr] hmInit) hQ
 
 public theorem cpc_check_sub_lfk_wp (Γ : Env)
     (hAgree : AgreesSharedSubs Γ)

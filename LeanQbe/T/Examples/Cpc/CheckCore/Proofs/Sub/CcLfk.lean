@@ -381,15 +381,15 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                 fun mZ hmAccZ => ?_
               dsimp only [Arg.val] at hmAccZ hpvVal; c0_hstraight; apply hJc1
               exact lstate_const hnvPos (by omega) rfl haL hsL hpshLt hpLo hpHi hnvLo
-                hnvHi (by unfold LMem; fperm hmAccZ) haccB hstkK1 hpop hpvVal
+                hnvHi (by fperm hmAccZ) haccB hstkK1 hpop hpvVal
             · obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htL
               have hbNr := nodeRec_bounds_of_rawDagCtx hctx htL hnr
               have htNr := dag_arith_typ hctx htL hnr; have hfNr := raw_opar_nat hctx htL hnr
               have hnegSc : (-sc).toInt = -sc.toInt := neg_i64_exact (by omega) (by omega)
               have hsp1_1 : ((sp - 1) + (1 : Val i64)).toNat = sp1.toNat + 1 := by
-                change (sp1 + 1#64).toNat = _; bv_omega
+                change (sp1 + 1#64).toNat = _; wnf_omega
               have hsp1_2 : ((sp - 1) + (2 : Val i64)).toNat = sp1.toNat + 2 := by
-                change (sp1 + 2#64).toNat = _; bv_omega
+                change (sp1 + 2#64).toNat = _; wnf_omega
               refine wp_naddr hAddr hdag hmDL hstIn0 hstCert
                 (by dsimp only [Arg.val]; rw [hnbEq]; exact htL) ?_
               refine wp_load_nr_op_ar_l1 hdag hmDL (nid := tid.toNat) (by rw [hnbEq]; exact htL)
@@ -457,7 +457,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                             c0_hstraight; apply hJs4; rw [hsp1_1]
                             exact lstate_mul isC1 hctx htL hnr har2 rfl hopMul hchLt
                               hnSh (by dsimp only [Arg.val] at hnV; exact hnV)
-                              hsp1Lt haL hsL (by unfold LMem; fperm hmM2) haccB hstkK1 hpop
+                              hsp1Lt haL hsL (by fperm hmM2) haccB hstkK1 hpop
                           · c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun _ => ?_)
                             · rcases hn0Ok (of_decide_eq_true hn0B) with ⟨_, _, hn0Sh, hn0V⟩
                               c0_hstraight
@@ -515,7 +515,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                             fun mS4 hmS4 => ?_
                           dsimp only [Arg.val] at hmS4; c0_hstraight; apply hJs4; rw [hsp1_2]
                           exact lstate_bin true hctx htL hnr har2 hopSub hnegSc hsp2Le haL hsL
-                            (by unfold LMem; fperm hmS4) haccB hstkK1 hpop
+                            (by fperm hmS4) haccB hstkK1 hpop
                       · c0_hstraight
                         refine wp_jnz_split' (fun har3B => ?_) (fun _ => hJe3 () trivial)
                         c0_hstraight
@@ -582,7 +582,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                         fun mA4 hmA4 => ?_
                       dsimp only [Arg.val] at hmA4; c0_hstraight; apply hJs2; rw [hsp1_2]
                       exact lstate_bin false hctx htL hnr har2 hopAdd rfl hsp2Le haL hsL
-                        (by unfold LMem; fperm hmA4) haccB hstkK1 hpop
+                        (by fperm hmA4) haccB hstkK1 hpop
                   · c0_hstraight; refine wp_jnz_split' (fun har1B => ?_) (fun _ => hJe1 () trivial)
                     c0_hstraight; refine wp_jnz_split' (fun hopNB => ?_) (fun _ => hJe1 () trivial)
                     c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hsp1LtB => ?_)
@@ -598,8 +598,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                     c0_hstraight; refine wp_st_u64 sB (2 * sp1.toNat + 1)
                       (by rw [List.length_set]; omega) hmN1 haddr1 fun mN2 hmN2 => ?_
                     dsimp only [Arg.val] at hmN2; c0_hstraight; apply hJs1; rw [hsp1_1]
-                    exact lstate_unary false hctx htL hnr har1 hsp1Lt haL hsL
-                      (by unfold LMem; fperm hmN2)
+                    exact lstate_unary false hctx htL hnr har1 hsp1Lt haL hsL (by fperm hmN2)
                       haccB hstkK1 hpop ⟨hnegSc, hopNeg⟩
                 · step_lin_accum_norm_op aS, ml, d, in0, cert, tid, nr, hJnorm, hnodePack,
                     haNodesSz, htL, hSpack, hstIn0, hstCert, hmDL, hnbEq, htS, hfNr, hret0_L
@@ -622,8 +621,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                 refine wp_st_u64 sB (2 * sp1.toNat + 1) (by rw [List.length_set]; omega) hmT1 haddr1
                   fun mT2 hmT2 => ?_
                 dsimp only [Arg.val] at hmT2; c0_hstraight; apply hJs; rw [hsp1_1]
-                exact lstate_unary true hctx htL hnr har1 hsp1Lt haL hsL
-                  (by unfold LMem; fperm hmT2) haccB
+                exact lstate_unary true hctx htL hnr har1 hsp1Lt haL hsL (by fperm hmT2) haccB
                   hstkK1 hpop ⟨hasNe, hopTR, rfl⟩
           · rcases hmvCase with ⟨rfl, _⟩ | ⟨_, hS⟩
             · exact absurd rfl (of_decide_eq_false hmvNeB)
@@ -971,9 +969,8 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
   have hmFh0 : (array (t := i64) fscr hdr0 ⋆
       (array (t := i32) (fscr + 32#64) dirty ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆
        array (t := i64) accB accIn ⋆ region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆
-       R_fr)) mIn := by dsimp only [hdr0, accOff]; fperm hmIn
-  have hmAcc0 : (array (t := i64) accB accIn ⋆ Frest) mIn := by
-    dsimp only [Frest, hdr0, accOff]; fperm hmIn
+       R_fr)) mIn := by fperm hmIn
+  have hmAcc0 : (array (t := i64) accB accIn ⋆ Frest) mIn := by fperm hmIn
   c0_hstraight
   refine wp_load_acc64 fscr 0 (by simp [hdr0]) hmFh0
     (by dsimp only [Arg.val]; simp) ?_
@@ -997,7 +994,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
     · have hmFh2 : (array (t := i64) fscr hdr0 ⋆
           (array (t := i32) (fscr + 32#64) dirty ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆
            array (t := i64) accB acc2 ⋆ region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆
-           R_fr)) m2 := by dsimp only [Frest] at hm2; fperm hm2
+           R_fr)) m2 := by fperm hm2
       c0_hstraight
       refine wp_store_acc64 fscr 0 (by simp [hdr0]) hmFh2
         (by dsimp only [Arg.val]; simp) fun m3 hm3 => ?_
@@ -1013,8 +1010,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
            BitVec.ofNat 64 accOff] := rfl
       rw [hset01, hregP] at hm4
       have hmR : (LfkFastScrAt fscr nvBv.toNat htCap 0 0 remB dirty htWs acc2 ⋆ R_fr) m4 := by
-        unfold LfkFastScrAt; dsimp only; rw [← haccB]; dsimp only [accOff] at hm4
-        fperm hm4
+        unfold LfkFastScrAt; dsimp only; rw [← haccB]; fperm hm4
       exact hOut ok2 m4 hok2_01 (sep_lfast_ready_intro hdL ha2L hz2All hmR) hok2
     · c0_hstraight; refine wp_jnz_split' (fun hovf0B => ?_) (fun _ => ?_)
       · have hovf0 : ovf = 0 := by
@@ -1052,8 +1048,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
           have hmDirtyL : (array (t := i32) (fscr + 32#64) dirty ⋆
               (array (t := i64) accB accL ⋆ array (t := i64) fscr hdr0 ⋆
                array (t := i32) (fscr + 1056#64) htWs ⋆
-               region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆ R_fr)) ml := by
-            dsimp only [Frest] at hmL; fperm hmL
+               region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆ R_fr)) ml := by fperm hmL
           c0_hstraight
           refine wp_load_u32_m2 (fscr + 32#64) di.toNat (by omega) hmDirtyL
             (by dsimp only [Arg.val]; rw [cpc_bv64_mul4_eq_ofNat (by omega)]; rfl) ?_
@@ -1600,7 +1595,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         · have hfmZ : fmBv = 0#64 := bne_eq_false_iff_eq.mp
             (by dsimp only [Arg.val] at hfmZB; exact hfmZB)
           rcases hfm0 hfmZ with rfl; c0_hfast_nogrp_nobound
-          exact hJd () mlJ1 (sep_cast hmJ1 (by dsimp only [MatchFastF]; sep_perm))
+          exact hJd () mlJ1 (by fperm [MatchFastF] hmJ1)
       · have hokL0 : okL = 0#64 := hokL01.resolve_right (of_decide_eq_false hokNB)
         c0_hfast_nogrp_nobound
         exact hJhyp okL mlJ hokL01 ⟨accJ, haJL, hmJ, fun h1 =>
@@ -1631,17 +1626,17 @@ private theorem match_mem_to_hyp {in0Ptr certPtr workPtr accB : BitVec 64}
   have h1 : (MatchFastF fMode accWs F_rest ⋆
       (bytes certPtr cert ⋆ R_hyp ⋆ array (t := i64) accB accWs)) m := by
     cases fMode with
-    | none => exact sep_cast hm (by dsimp only [MatchAtomAccMem, MatchFastF, F_rest]; sep_perm)
+    | none => fperm [MatchAtomAccMem, MatchFastF] hm
     | some p =>
       rcases p with ⟨fs, hc, hw⟩
       have hmF : (MatchFastF (some (fs, hc, hw)) accWs F ⋆
           (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆ R_hyp ⋆
            array (t := i64) accB accWs ⋆
-           region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) m :=
-        sep_cast hm (by dsimp only [MatchAtomAccMem]; sep_perm)
+           region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) m := by
+        fperm [MatchAtomAccMem] hm
       rcases sep_mfast_elim hmF with ⟨nd, ovf, dr, hnd, hovf, hdL, hcov, hmA⟩
-      exact sep_mfast_intro hnd hovf hdL hcov (sep_cast hmA (by dsimp only [F_rest]; sep_perm))
-  exact sep_cast h1 (by dsimp only [F_rest]; sep_perm)
+      exact sep_mfast_intro hnd hovf hdL hcov (by fperm hmA)
+  fperm h1
 
 private theorem match_mem_of_hyp {in0Ptr certPtr workPtr accB : BitVec 64}
     {in0 cert : List UInt8} {st : CpcState} {nVars remB : Nat} {accWs : List (BitVec 64)}
@@ -1654,21 +1649,20 @@ private theorem match_mem_of_hyp {in0Ptr certPtr workPtr accB : BitVec 64}
   let F_rest := bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆
     region (accB + BitVec.ofNat 64 (8 * nVars)) remB ⋆ F
   cases fMode with
-  | none => exact sep_cast hm (by dsimp only [MatchAtomAccMem, MatchFastF, F_rest]; sep_perm)
+  | none => fperm [MatchAtomAccMem, MatchFastF] hm
   | some p =>
     rcases p with ⟨fs, hc, hw⟩
     have hmF : (MatchFastF (some (fs, hc, hw)) accWs F_rest ⋆
-        (bytes certPtr cert ⋆ R_hyp ⋆ array (t := i64) accB accWs)) m :=
-      sep_cast hm (by dsimp only [F_rest]; sep_perm)
+        (bytes certPtr cert ⋆ R_hyp ⋆ array (t := i64) accB accWs)) m := by fperm hm
     rcases sep_mfast_elim hmF with ⟨nd, ovf, dr, hnd, hovf, hdL, hcov, hmA⟩
     have hmB := sep_mfast_intro hnd hovf hdL hcov
-      (sep_cast hmA (by dsimp only [F_rest]; sep_perm) :
+      ((by fperm hmA) :
         (array (t := i64) fs [BitVec.ofNat 64 nd, BitVec.ofNat 64 ovf,
            BitVec.ofNat 64 (hc - 1), BitVec.ofNat 64 (1056 + 4 * hc)] ⋆
          array (t := i32) (fs + 32#64) dr ⋆ array (t := i32) (fs + 1056#64) hw ⋆ F ⋆
          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆ R_hyp ⋆
           array (t := i64) accB accWs ⋆ region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) m)
-    exact sep_cast hmB (by dsimp only [MatchAtomAccMem]; sep_perm)
+    fperm [MatchAtomAccMem] hmB
 
 local macro "step_match_lfk_cleanup" fmBv:ident "," hfm1:ident "," hfm0:ident ","
     fMode:ident "," scratchPtr:ident "," in0Ptr:ident "," certPtr:ident "," workPtr:ident ","
@@ -1687,13 +1681,13 @@ local macro "step_match_lfk_cleanup" fmBv:ident "," hfm1:ident "," hfm0:ident ",
           (bytes $in0Ptr $in0 ⋆ bytes $certPtr $cert ⋆ bytes $workPtr ($st).toBytes ⋆
            $R_hyp ⋆ array (t := i64) $accB $accF ⋆
            region ($accB + BitVec.ofNat 64 (8 * $nVars)) $remB)) $mlF :=
-        sep_cast $hmF (by dsimp only [MatchAtomAccMem]; sep_perm)
+        by fperm [MatchAtomAccMem] $hmF
       rcases sep_mfast_elim hmUnf with ⟨nd, ovf, dirty, hndLe, hovfLe, hdL, hcov, hmF0⟩
       refine wp_match_lfk_fast_cleanup (remB := $remB) (htWs := htWs)
         (R_fr := bytes $in0Ptr $in0 ⋆ bytes $certPtr $cert ⋆
           bytes $workPtr ($st).toBytes ⋆ $R_hyp ⋆ $F)
         $hnvPos $hnvLe hndLe hovfLe hdL $haFL haccBEq $hok3_01 hcov
-        (sep_cast hmF0 (by dsimp only [$nVars:ident]; sep_perm))
+        (by fperm hmF0)
         fun okOut mOut hokOut01 hmReady hokOut =>
         $hQ okOut mOut hokOut01 (by fperm hmReady) fun h1 =>
           $hFinish (hokOut h1).1 (hokOut h1).2
@@ -1732,8 +1726,8 @@ local macro "step_match_lfk_gcd" ok2:ident "," hok2_01:ident "," hok2Ok:ident ",
              array (t := i64) $accB acc3' ⋆
              region ($accB + BitVec.ofNat 64 (8 * $nVars)) $remB)) m3' :=
           mfast_div (ha3'L.trans ($ha3L).symm) hg1 (by rw [$ha3L:ident]; exact hmul)
-            (sep_cast hm3' (by dsimp only; sep_perm))
-        exact sep_cast h1 (by dsimp only [MatchAtomAccMem]; sep_perm)
+            (by fperm hm3')
+        fperm [MatchAtomAccMem] h1
       exact $hJgn () m3' ⟨gBv, acc3', hg1, hgHi, fun hi => hg1If ($hscInt hi),
         fun ha0 => hg1If ($hscAs0 ha0), ha3'L, hm3'', fun _ =>
         ⟨hacc3'B, match_div_eval $hnvPos $ha3L ha3'L (fun ha0 => hg1If ($hscAs0 ha0)) hmul hsum0⟩⟩

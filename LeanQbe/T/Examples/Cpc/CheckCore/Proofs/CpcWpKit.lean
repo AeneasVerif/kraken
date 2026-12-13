@@ -229,8 +229,7 @@ public theorem cpc_bytes_split_two_ordered (a : BitVec 64) (bs : List UInt8)
     bytes (a + BitVec.ofNat 64 (o1 + l1)) ((bs.drop (o1 + l1)).take (o2 - (o1 + l1))) ⋆
     bytes (a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1) + l2))
       ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1) + l2)), ?_⟩
-  rw [hs1, hs2]; funext m; apply propext
-  exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+  rw [hs1, hs2]; sep_perm
 
 public theorem cpc_bytes_split_two_disjoint (a : BitVec 64) (bs : List UInt8)
     (o1 l1 o2 l2 : Nat) (he1 : o1 + l1 ≤ bs.length) (he2 : o2 + l2 ≤ bs.length)
@@ -243,8 +242,7 @@ public theorem cpc_bytes_split_two_disjoint (a : BitVec 64) (bs : List UInt8)
   · exact cpc_bytes_split_two_ordered a bs o1 l1 o2 l2 h12 he2 hfit
   · rcases cpc_bytes_split_two_ordered a bs o2 l2 o1 l1 h21 he1 hfit with ⟨F, hF⟩
     refine ⟨F, ?_⟩
-    rw [hF]; funext m; apply propext
-    exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+    rw [hF]; sep_perm
 
 public theorem cpc_bytes_split_two_opt (a : BitVec 64) (bs : List UInt8)
     (o1 l1 o2 l2 : Nat) (he1 : o1 + l1 ≤ bs.length) (he2 : o2 + l2 ≤ bs.length)
@@ -258,8 +256,7 @@ public theorem cpc_bytes_split_two_opt (a : BitVec 64) (bs : List UInt8)
     refine ⟨bytes a (bs.take o1) ⋆
       bytes (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1)), ?_⟩
     simp only [List.take_zero, bytes_nil]
-    rw [hs1]; funext m; apply propext
-    exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+    rw [hs1]; sep_perm
   · exact cpc_bytes_split_two_disjoint a bs o1 l1 o2 l2 he1 he2 hdisj' hfit
 
 private theorem auxRd32_toBytes4 (w : BitVec 32) :
@@ -514,18 +511,17 @@ public theorem cpcWork_restore_scratch32 {in0Ptr certPtr workPtr : BitVec 64}
     (hm : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stk ⋆
       cpcWorkRestFrame in0Ptr certPtr workPtr in0 cert wl remScr cnt ws F) m) :
     (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) m := by
-  have hm1 : (region (workPtr + BitVec.ofNat 64 wl.scratchOff) (4 * cnt) ⋆
-      cpcWorkRestFrame in0Ptr certPtr workPtr in0 cert wl remScr cnt ws F) m :=
-    sep_mono (fun _ h => array_i32_to_region_len hlen (by omega) h) hm
-  unfold cpcWorkRestFrame at hm1
   have hmM : ((region (workPtr + BitVec.ofNat 64 wl.scratchOff) (4 * cnt) ⋆
       region (workPtr + BitVec.ofNat 64 wl.scratchOff + BitVec.ofNat 64 (4 * cnt))
         (remScr - 4 * cnt)) ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m :=
-    (by fperm hm1)
+        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
+    have hreg : ∀ m', array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stk m' →
+        region (workPtr + BitVec.ofNat 64 wl.scratchOff) (4 * cnt) m' :=
+      fun _ h => array_i32_to_region_len hlen (by omega) h
+    sep_frame [cpcWorkRestFrame] hm using [hreg]
   rw [region_merge_of_sum rfl (by omega : 4 * cnt + (remScr - 4 * cnt) = remScr) hrem] at hmM
   rw [cpcWork_at_eq]; fperm hmM
 
@@ -579,10 +575,10 @@ public theorem cpcWork_carve_sub_work_bytes {workPtr : BitVec 64} {wl : WorkLayo
       (bytes workPtr ws.state.toBytes ⋆
        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark) ⋆ R') m' :=
-    sep_cast hreg (by dsimp only [Rrest]; sep_perm)
+       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark) ⋆ R') m' := by
+    fperm hreg
   rw [← hspSw] at h1
-  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase]; sep_perm)
+  rw [cpcWork_at_eq]; fperm h1
 
 public theorem cpc_workScratch_setup {wfMode : WfMode}
     {in0Ptr in0Len certPtr certLen workPtr workLen : BitVec 64}
@@ -1442,7 +1438,7 @@ public theorem cpc_sub_aux_two_spans_ok {in0Ptr certPtr workPtr p1 p2 : BitVec 6
   have hmSplit : (CpcWork.At workPtr wl remScr ws ⋆
       (bytes p1 (sliceBytes cert (auxOff + o1) l1) ⋆
        bytes p2 (sliceBytes cert (auxOff + o2) l2) ⋆ Fcert ⋆ bytes in0Ptr in0 ⋆ F)) m := by
-    have h1 := hm; rw [hsplitCert] at h1; exact sep_cast h1 (by dsimp only [sliceBytes]; sep_perm)
+    have h1 := hm; rw [hsplitCert] at h1; fperm [sliceBytes] h1
   obtain ⟨wb, Rws, hwbL, hmWb, hrestWork⟩ := cpcWork_carve_sub_work_bytes hscrFit hswLe hmSplit
   refine ⟨hb1L, hb2L, wb, Rws ⋆ Fcert ⋆ bytes in0Ptr in0 ⋆ F, hwbL,
     (by fperm hmWb), fun wb' m' hwb'L hm' => ?_⟩
@@ -1454,8 +1450,8 @@ public theorem cpc_sub_aux_two_spans_ok {in0Ptr certPtr workPtr p1 p2 : BitVec 6
   have h1 : (bytes in0Ptr in0 ⋆
       (bytes p1 ((cert.drop (auxOff + o1)).take l1) ⋆
        bytes p2 ((cert.drop (auxOff + o2)).take l2) ⋆ Fcert) ⋆
-      CpcWork.At workPtr wl remScr ws ⋆ F) m' :=
-    sep_cast hrest (by dsimp only [sliceBytes]; sep_perm)
+      CpcWork.At workPtr wl remScr ws ⋆ F) m' := by
+    fperm [sliceBytes] hrest
   rwa [← hsplitCert] at h1
 
 /-- Reducible C0 AST pattern for the shared `vmap` `cpc_node_spack` validation loop. -/
@@ -1840,32 +1836,6 @@ scoped macro "peel_p_group" P:term "," hJo:ident "," hJn:ident : tactic =>
   `(tactic| refine LeanQbe.T.wp_join_group $P
     (fun _ xs mN hP => by (try dsimp only [Blocks.get]); c0_done $hJo xs mN hP) (fun _ $hJn => ?_))
 
-scoped macro "c0_eq_hyp" : tactic =>
-  `(tactic| first | assumption | (symm; assumption))
-
-scoped macro "c0_prune_op" : tactic =>
-  `(tactic| all_goals try (exfalso; first | contradiction | bv_omega))
-
-scoped macro "step_opc_range" opc:ident hV:ident lo:num hi:num hnot:ident : tactic =>
-  `(tactic| (
-      try c0_hstraight
-      refine wp_join_same (ts := []) (fun () => ¬ ($lo ≤ ($opc).toNat ∧ ($opc).toNat ≤ $hi))
-        (fun _ () $hnot => ?_) (fun _ hJ => by
-          c0_hfast_nogrp_nobound
-          all_goals first | (apply $hV; bv_omega) | (apply hJ (); bv_omega))))
-
-scoped macro "cpc_chk_op_typing" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| (
-    dsimp only [checkOpTypingB]
-    simp only [List.isEmpty_nil, List.map_cons, List.map_nil, ↓reduceDIte, ↓reduceIte,
-      beq_self_eq_true, Bool.and_self, Bool.and_true, Bool.true_and, $hs,*]))
-
-scoped macro "chk_op_typing" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| cpc_chk_op_typing [$hs,*])
-
-scoped macro "chk_ext_op" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| cpc_chk_op_typing [$hs,*])
-
 /-- Unified 16-byte `CpcNodeRec` field loader (`a0` @ 0, `a1` @ 4, `op_ar` @ 8, `sort_id` @ 12). -/
 scoped macro "cpc_step_node_load" nr:term "," hmNode:term : tactic =>
   `(tactic| (try c0_hstraight) <;> first
@@ -1891,71 +1861,8 @@ scoped macro "step_load_refine" nr:term "," hm:term "," t:term : tactic =>
   `(tactic| cpc_step_node_load $nr, $hm <;> c0_refine $t)
 scoped macro "step_load_guard0" nr:term "," hm:term "," hret0:term "," h:ident : tactic =>
   `(tactic| cpc_step_node_load $nr, $hm <;> step_guard0 $hret0, $h)
-scoped macro "cpc_ld16_off" off:num lenThm:ident slThm:ident r:ident hm:ident : tactic =>
-  `(tactic| ((try c0_hstraight)
-             refine wp_load_bytes_off $off rfl (by decide) $hm rfl
-               (by rw [$lenThm $r]; decide) (by rw [$lenThm $r]; decide) ($slThm $r) ?_))
-scoped macro "ld_nr_a0" nr:ident hm:ident : tactic =>
-  `(tactic| ((try c0_hstraight)
-             refine wp_load_bytes_zero rfl (by decide) $hm rfl
-               (by rw [CpcNodeRec.toBytes_length $nr]; decide)
-               (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_a0 $nr) ?_))
-scoped macro "ld_nr_a1" nr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 4 CpcNodeRec.toBytes_length CpcNodeRec.slice_a1 $nr $hm)
-scoped macro "ld_nr_opar" nr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 8 CpcNodeRec.toBytes_length CpcNodeRec.slice_op_ar $nr $hm)
-scoped macro "ld_nr_sid" nr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 12 CpcNodeRec.toBytes_length CpcNodeRec.slice_sort_id $nr $hm)
-scoped macro "ld_nr_a0_e" nr:ident hm:ident : tactic => `(tactic| ld_nr_a0 $nr $hm)
-scoped macro "ld_nr_a1_e" nr:ident hm:ident : tactic => `(tactic| ld_nr_a1 $nr $hm)
-scoped macro "ld_nr_opar_e" nr:ident hm:ident : tactic => `(tactic| ld_nr_opar $nr $hm)
-scoped macro "ld_nr_sid_e" nr:ident hm:ident : tactic => `(tactic| ld_nr_sid $nr $hm)
 
-/-- Unified 16-byte `CpcSortRec` & `CpcSymRec` & `CpcStepHdr` field loaders. -/
-scoped macro "cpc_step_sort_load" sr:term "," hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_bytes_zero rfl (by decide) $hm rfl
-        (by rw [CpcSortRec.toBytes_length $sr]; decide)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide) (CpcSortRec.slice_self_id $sr) ?_
-    | refine wp_load_bytes_off 4 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide) (CpcSortRec.slice_kind $sr) ?_
-    | refine wp_load_bytes_off 8 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide) (CpcSortRec.slice_a $sr) ?_
-    | refine wp_load_bytes_off 12 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide)
-        (by rw [CpcSortRec.toBytes_length $sr]; decide) (CpcSortRec.slice_b $sr) ?_)
-
-scoped macro "ld_sr_kind_e" sr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 4 CpcSortRec.toBytes_length CpcSortRec.slice_kind $sr $hm)
-scoped macro "ld_sr_a_e" sr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 8 CpcSortRec.toBytes_length CpcSortRec.slice_a $sr $hm)
-scoped macro "ld_sr_b_e" sr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 12 CpcSortRec.toBytes_length CpcSortRec.slice_b $sr $hm)
-
-scoped macro "cpc_step_sym_load" yr:term "," hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_bytes_zero rfl (by decide) $hm rfl
-        (by rw [CpcSymRec.toBytes_length $yr]; decide)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide) (CpcSymRec.slice_self_id $yr) ?_
-    | refine wp_load_bytes_off 4 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide) (CpcSymRec.slice_kind_arity $yr) ?_
-    | refine wp_load_bytes_off 8 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide) (CpcSymRec.slice_ret_sort $yr) ?_
-    | refine wp_load_bytes_off 12 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide)
-        (by rw [CpcSymRec.toBytes_length $yr]; decide) (CpcSymRec.slice_arg_pool_off $yr) ?_)
-
-scoped macro "ld_yr_ka" yr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 4 CpcSymRec.toBytes_length CpcSymRec.slice_kind_arity $yr $hm)
-scoped macro "ld_yr_ret" yr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 8 CpcSymRec.toBytes_length CpcSymRec.slice_ret_sort $yr $hm)
-scoped macro "ld_yr_off" yr:ident hm:ident : tactic =>
-  `(tactic| cpc_ld16_off 12 CpcSymRec.toBytes_length CpcSymRec.slice_arg_pool_off $yr $hm)
-
+/-- Unified 16-byte `CpcStepHdr` field loader. -/
 scoped macro "cpc_step_step_hdr" sh:ident hm:term : tactic =>
   `(tactic| (try c0_hstraight) <;> first
     | refine wp_load_bytes_zero rfl (by decide) $hm rfl
@@ -2012,21 +1919,7 @@ scoped macro "cpc_step_prob_hdr" ph:ident hm:term : tactic =>
 
 scoped macro "step_ph_cc" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
 scoped macro "step_ph_bb" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_ph_ext" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_prob_hdr6" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
 scoped macro "step_prob_hdr6_ext" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_prob_hdr_any" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_prob_hdr_load" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_prob_hdr_ext" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-
-scoped macro "ld_ph" off:num sl:ident hm:ident : tactic =>
-  `(tactic| ((try c0_hstraight)
-             refine wp_load_hdr64_u32 $off $hm (congrArg (_ + ·) rfl)
-               (CpcProbHdr.toBytes_length _) (by decide) ($sl _) ?_))
-
-scoped macro "ld_ph_e" off:num sl:ident hm:ident : tactic => `(tactic| ld_ph $off $sl $hm)
-scoped macro "ld_ph_nsorts_e" hmPh:ident : tactic =>
-  `(tactic| ld_ph 8 CpcProbHdr.slice_n_sorts $hmPh)
 
 /-- Unified 64-byte `CpcCertHdr` loader covering all 16 `u32` fields (`0..60`). -/
 scoped macro "cpc_step_cert_hdr" ch:ident hm:term : tactic =>
@@ -2066,17 +1959,7 @@ scoped macro "cpc_step_cert_hdr" ch:ident hm:term : tactic =>
 
 scoped macro "step_ch_cc" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
 scoped macro "step_ch_bb" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_ch_ext" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_cert_hdr5" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
 scoped macro "step_cert_hdr5_ext" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_cert_hdr_any" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_cert_hdr_load" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-
-scoped macro "ld_ch" off:num sl:ident hm:ident : tactic =>
-  `(tactic| ((try c0_hstraight)
-             refine wp_load_hdr64_u32 $off $hm (congrArg (_ + ·) rfl)
-               (CpcCertHdr.toBytes_length _) (by decide) ($sl _) ?_))
-scoped macro "ld_ch_e" off:num sl:ident hm:ident : tactic => `(tactic| ld_ch $off $sl $hm)
 
 /-- Unified 128-byte `CpcState` field loader & mutator covering all 21 fields (`0..124`). -/
 scoped macro "cpc_step_state_load" hm:term : tactic =>
@@ -2179,9 +2062,6 @@ scoped macro "cpc_step_state_store" m:ident hm:ident : tactic =>
           (CpcState.set_mark_epoch_toBytes _ _) ?_)
     clear $hm $m
     intro $m $hm))
-
-scoped macro "step_state_store_1" m:ident hm:ident : tactic =>
-  `(tactic| cpc_step_state_store $m $hm)
 
 end CpcWpKit
 

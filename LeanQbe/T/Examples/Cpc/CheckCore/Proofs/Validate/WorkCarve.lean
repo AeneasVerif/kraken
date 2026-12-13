@@ -327,81 +327,30 @@ public theorem cpcWork_collapse_region {workPtr : BitVec 64} {workLen : Nat}
   rw [sep_emp] at hm
   have hstLen : ws.state.toBytes.length = wl.factOff := by
     rw [hfOff]; exact ws.state.toBytes_length
-  have hmA : (bytes workPtr ws.state.toBytes ⋆
-      (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hm
-  have hmB : (region workPtr wl.factOff ⋆
-      (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m :=
-    sep_mono (fun _ h => hstLen ▸ bytes_to_region h) hmA
-  have hmC1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-      (region workPtr wl.factOff ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmB
-  have hmC2 : (region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) ⋆
-      (region workPtr wl.factOff ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m :=
-    sep_mono (fun _ h => array_i32_to_region_len hfact (by omega) h) hmC1
-  have hmD1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-      (region workPtr wl.factOff ⋆
-       region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmC2
-  have hmD2 : (region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat)) ⋆
-      (region workPtr wl.factOff ⋆
-       region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m :=
-    sep_mono (fun _ h => array_i32_to_region_len hscope (by omega) h) hmD1
-  have hmE1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-      (region workPtr wl.factOff ⋆
-       region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat)) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmD2
-  have hmE2 : (region (workPtr + BitVec.ofNat 64 wl.markOff) (4 * cpcMarkCap wl) ⋆
-      (region workPtr wl.factOff ⋆
-       region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat)) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m :=
-    sep_mono (fun _ h => array_i32_to_region_len hmark (by omega) h) hmE1
-  have hmM1 : ((region workPtr wl.factOff ⋆
+  have hmM1 : ((((region workPtr wl.factOff ⋆
       region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl)) ⋆
-      (region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat)) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.markOff) (4 * cpcMarkCap wl) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmE2
-  rw [region_merge_of_sum rfl (by omega : wl.factOff + 4 * cpcFactCap wl = wl.scopeOff)
-    (by omega)] at hmM1
-  have hmM2 : ((region workPtr wl.scopeOff ⋆
       region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat))) ⋆
-      (region (workPtr + BitVec.ofNat 64 wl.markOff) (4 * cpcMarkCap wl) ⋆
-       region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmM1
-  rw [region_merge_of_sum rfl (by omega : wl.scopeOff + 4 * (2 * ch.maxDepth.toNat) = wl.markOff)
-    (by omega)] at hmM2
-  have hmM3 : ((region workPtr wl.markOff ⋆
       region (workPtr + BitVec.ofNat 64 wl.markOff) (4 * cpcMarkCap wl)) ⋆
-      (region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R)) m := by
-    framecalc using hmM2
-  rw [region_merge_of_sum rfl (by omega : wl.markOff + 4 * cpcMarkCap wl = wl.scratchOff)
-    (by omega)] at hmM3
-  have hmM4 : ((region workPtr wl.scratchOff ⋆
-      region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff)) ⋆ R) m := by
-    framecalc using hmM3
-  rw [region_merge_of_sum rfl (by omega : wl.scratchOff + (workLen - wl.scratchOff) = workLen)
-    (by omega)] at hmM4
-  exact hmM4
+      region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen - wl.scratchOff) ⋆ R) m := by
+    have h0 : ∀ m', bytes workPtr ws.state.toBytes m' → region workPtr wl.factOff m' :=
+      fun _ h => hstLen ▸ bytes_to_region h
+    have h1 : ∀ m', array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact m' →
+        region (workPtr + BitVec.ofNat 64 wl.factOff) (4 * cpcFactCap wl) m' :=
+      fun _ h => array_i32_to_region_len hfact (by omega) h
+    have h2 : ∀ m', array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope m' →
+        region (workPtr + BitVec.ofNat 64 wl.scopeOff) (4 * (2 * ch.maxDepth.toNat)) m' :=
+      fun _ h => array_i32_to_region_len hscope (by omega) h
+    have h3 : ∀ m', array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark m' →
+        region (workPtr + BitVec.ofNat 64 wl.markOff) (4 * cpcMarkCap wl) m' :=
+      fun _ h => array_i32_to_region_len hmark (by omega) h
+    sep_frame hm using [h0, h1, h2, h3]
+  rw [region_merge_of_sum rfl (by omega : wl.factOff + 4 * cpcFactCap wl = wl.scopeOff) (by omega),
+    region_merge_of_sum rfl (by omega : wl.scopeOff + 4 * (2 * ch.maxDepth.toNat) = wl.markOff)
+      (by omega),
+    region_merge_of_sum rfl (by omega : wl.markOff + 4 * cpcMarkCap wl = wl.scratchOff) (by omega),
+    region_merge_of_sum rfl (by omega : wl.scratchOff + (workLen - wl.scratchOff) = workLen)
+      (by omega)] at hmM1
+  exact hmM1
 
 /-! ## 3. `cpc_valid_step_opc` & `rawValidStepOpc` ↔ `StepOp.ofUInt16?` -/
 
@@ -789,11 +738,11 @@ public theorem cpc_is_implies_node_wp (Γ : Env)
           · have htrue : (nr.op_ar == 0x0002000C#32 && nr.a0 == lhs && nr.a1 == rhs) = true := by
               dsimp only [Arg.val] at hopEq ha0Eq
               simp only [Bool.and_eq_true, beq_iff_eq]
-              exact ⟨⟨of_decide_eq_true hopEq, of_decide_eq_true ha0Eq⟩, by bv_omega⟩
+              exact ⟨⟨of_decide_eq_true hopEq, of_decide_eq_true ha0Eq⟩, by wnf_omega⟩
             simpa [nr, htrue] using hQ
           · have hfalse : (nr.op_ar == 0x0002000C#32 && nr.a0 == lhs && nr.a1 == rhs) = false := by
               simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-              exact Or.inr (by bv_omega)
+              exact Or.inr (by wnf_omega)
             simpa [nr, hfalse] using hQ
         · c0_hfast_nobound
           have hfalse : (nr.op_ar == 0x0002000C#32 && nr.a0 == lhs && nr.a1 == rhs) = false := by
@@ -839,7 +788,7 @@ public theorem cpc_check_step_prems_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hj_lt : j.toNat < nPrem.toNat := by bv_omega
+              have hj_lt : j.toNat < nPrem.toNat := by wnf_omega
               have hposJ :
                   ((pos + (4 : Val i64)) + BitVec.setWidth 64 j).toNat =
                     pos.toNat + 4 + j.toNat := by
@@ -907,10 +856,10 @@ public theorem cpc_check_step_prems_wp (Γ : Env)
                       · subst hkj
                         have hgetEq : factWords[pfN]'hpfLtF = factWords.getD pfN 0xFFFFFFFF#32 := by
                           simp [List.getD_eq_getElem?_getD, hpfLtF]
-                        exact ⟨hpfLtS, by rw [← hgetEq]; bv_omega⟩
+                        exact ⟨hpfLtS, by rw [← hgetEq]; wnf_omega⟩
                       · exact hok k (by omega)
           · tactic =>
-              have hj_eq : j.toNat = nPrem.toNat := by bv_omega
+              have hj_eq : j.toNat = nPrem.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hj_eq ▸ hok)
 
 /-! ## 5. `cpc_carve_work` WP Proof (`O(1)` Header Loads & 21 `CpcState` Field Stores) -/
