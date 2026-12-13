@@ -267,7 +267,9 @@ public theorem sep_pingpong {α : Type} (F : Nat → α → Mem 64 → Prop)
     {c : Nat} (hc : c < 2) (x0 x1 : α) :
     (F 0 x0 ⋆ F 1 x1) =
       (F c (if c = 0 then x0 else x1) ⋆ F (1 - c) (if c = 0 then x1 else x0)) := by
-  rcases (by omega : c = 0 ∨ c = 1) with rfl | rfl <;> simp [sep_comm]
+  rcases (by omega : c = 0 ∨ c = 1) with rfl | rfl
+  · rfl
+  · change (F 0 x0 ⋆ F 1 x1) = (F 1 x1 ⋆ F 0 x0); fperm
 
 public theorem ite_zero_self {α : Type} (c : Nat) (x a b : α) :
     (if c = 0 then (if c = 0 then x else a) else (if c = 0 then b else x)) = x := by
@@ -325,7 +327,7 @@ public theorem tMem_pingpong (s : ArCtxState) {pc tc : Nat} (hpc : pc < 2) (htc 
   have h0 : tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 =
       (FT 0 (tm0, ts0, tl0, th0) ⋆ FT 1 (tm1, ts1, tl1, th1)) ⋆
       (arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ arrayPad i32 (s.pool.getD 1 0#64) pool1) := by
-    dsimp only [tMem, FT]; simp only [sep_assoc]
+    fperm [tMem, FT]
   have hIf1 : (if tc = 0 then (tm0, ts0, tl0, th0) else (tm1, ts1, tl1, th1)) =
       (if tc = 0 then tm0 else tm1, if tc = 0 then ts0 else ts1,
        if tc = 0 then tl0 else tl1, if tc = 0 then th0 else th1) := by split <;> rfl

@@ -16,7 +16,8 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import Kraken.Separation
-meta import Lean.Elab.Tactic
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `arisca_full_solve_and_check_bytes`
@@ -52,14 +53,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Parse
 open LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
-
-private theorem sub_ge32_of_not_lt {avBv dBv : BitVec 64} {avail dOff : Nat}
-    (hav : avBv.toNat = avail) (hd : dBv.toNat = dOff) (hle : dOff ≤ avail)
-    (h : ¬ (avBv - dBv).toNat < ((32 : BitVec 64)).toNat) :
-    dOff + 32 ≤ avail := by
-  have h32 : ((32 : BitVec 64)).toNat = 32 := by rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hav, hd, h32] at h
-  omega
 
 private theorem arisca_bytes_collapse_work {workBase workPtr : BitVec 64}
     {avail padNat workLen : Nat}
@@ -191,9 +184,9 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
     rw [hs1top, hAigRep.aig_len, hAigRep.olit_len]
   have hs1ol' : s1.olit = workBase + BitVec.ofNat 64 (776 + 8 * aigArr.length) := by
     rw [hs1ol, hAigRep.aig_len]
-  have halign_lt : align8 s1.top.toNat < avail + 8 := by unfold align8; fast_omega
+  have halign_lt : align8 s1.top.toNat < avail + 8 := by unfold align8; wnf_omega
   have hal_lt64 : align8 s1.top.toNat < 2 ^ 64 := by
-    have := workLen.isLt; unfold align8; fast_omega
+    have := workLen.isLt; unfold align8; wnf_omega
   have hd_eq : (s1.top + 7 &&& ~~~7).toNat = align8 s1.top.toNat :=
     bv64_align8_toNat s1.top hal_lt64
   have collapse_pre {m' : Mem 64}
@@ -204,7 +197,7 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
       WasmMemInv true vmCtx memBase memLen memCap Rhost m' :=
     ⟨hm0.1, by
       have hcol :=
-        aigArraysPre_collapse (m := m') (by fast_omega) hs1top' hs1tle
+        aigArraysPre_collapse (m := m') (by wnf_omega) hs1top' hs1tle
           hs1aig hs1ol' (by framecalc using hm' [-FC.region_open])
       dsimp only [Rhost, padR, Rvm] at hcol ⊢; rw [hwork_sp]
       framecalc using hcol [→ arCtxMem_to_region, -FC.region_open]⟩
@@ -221,15 +214,14 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
       apply FC.Head.head_wp_sub rfl rfl
       refine wp_ult64_ret rfl rfl (hQ0 m1 (collapse_pre hm1)) fun hc_32 => ?_
       dsimp only [Arg.val] at hc_32 ⊢
-      have hd32_le : align8 s1.top.toNat + 32 ≤ avail :=
-        sub_ge32_of_not_lt hav64 hd_eq hd_le hc_32
+      have hd32_le : align8 s1.top.toNat + 32 ≤ avail := by wnf_omega
       clear hc_32
       let dOff := align8 s1.top.toNat
       let padTop := dOff - s1.top.toNat
       let descPtr := workBase + BitVec.ofNat 64 dOff
       have hdOff_bv : (s1.top + 7 &&& ~~~7) = BitVec.ofNat 64 dOff :=
         BitVec.eq_of_toNat_eq (by
-          rw [hd_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+          rw [hd_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)])
       have hge_top := align8_ge s1.top.toNat
       have htop_bv : s1.top = BitVec.ofNat 64 s1.top.toNat :=
         BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s1.top.isLt])
@@ -237,11 +229,11 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
         (workBase + BitVec.ofNat 64 (dOff + 32))
         (by dsimp only [descPtr]
             rw [htop_bv, BitVec.add_assoc, ← BitVec.ofNat_add,
-              show s1.top.toNat + padTop = dOff by fast_omega])
+              show s1.top.toNat + padTop = dOff by wnf_omega])
         (by rw [htop_bv, BitVec.add_assoc, ← BitVec.ofNat_add,
-              show s1.top.toNat + (padTop + 32) = dOff + 32 by fast_omega])
-        (by fast_omega : padTop + 32 + (avail - (dOff + 32)) = avail - s1.top.toNat)
-        (by fast_omega)
+              show s1.top.toNat + (padTop + 32) = dOff + 32 by wnf_omega])
+        (by wnf_omega : padTop + 32 + (avail - (dOff + 32)) = avail - s1.top.toNat)
+        (by wnf_omega)
       let Rbuf : Mem 64 → Prop :=
         region (workBase + s1.top) padTop ⋆
           region (workBase + BitVec.ofNat 64 (dOff + 32)) (avail - (dOff + 32)) ⋆
@@ -274,7 +266,7 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
           have hsub32 :
               BitVec.ofNat 64 avail - (BitVec.ofNat 64 dOff + (32 : BitVec 64)) =
               BitVec.ofNat 64 (avail - (dOff + 32)) := by
-            apply BitVec.eq_of_toNat_eq; fast_bv_omega
+            apply BitVec.eq_of_toNat_eq; wnf_omega
           rw [hsub32]
           have hAigArr : AigArraysRep g aigArr olit :=
             ⟨hAigRep.aig_len, hAigRep.olit_len, hAigRep.ands_eq, hAigRep.olit_eq⟩
@@ -285,7 +277,7 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
             rw [show ((32 : BitVec 64)) = BitVec.ofNat 64 32 from rfl,
               BitVec.add_assoc, ← BitVec.ofNat_add]
           have htail_toNat : tailLen.toNat = avail - (dOff + 32) := by
-            dsimp only [tailLen]; fast_bv_omega
+            dsimp only [tailLen]; wnf_omega
           let Rinner : Mem 64 → Prop :=
             region (workBase + s1.top) padTop ⋆ arCtxMem workBase s1 ⋆
             arBytesDescMem bytesDescPtr aigPtr aigLen spec ⋆
@@ -327,13 +319,9 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0
   let padNat := (8 - workPtr.toNat % 8) % 8
   have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
-  have hpad_eq :
-      (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =
-        padNat := bv64_pad8_eq workPtr
   have hpad_bv :
       (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))) =
-        BitVec.ofNat 64 padNat :=
-    BitVec.eq_of_toNat_eq (by rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+        BitVec.ofNat 64 padNat := bv64_pad8_bv workPtr
   let Rvm : Mem 64 → Prop :=
     cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
     cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat
@@ -374,8 +362,8 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                       refine wp_ugt64_ret rfl rfl hfail0 fun _ => ?_
                       let workBase := workPtr + BitVec.ofNat 64 padNat
                       let avail := workLen.toNat - padNat
-                      have hav_bv : workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 avail := by
-                        apply BitVec.eq_of_toNat_eq; dsimp only [avail]; fast_bv_omega
+                      have hav_bv : workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 avail :=
+                        bv64_avail_sub_eq hpad_lt8 hlen_ge
                       let padR : Mem 64 → Prop :=
                         arBytesDescMem bytesDescPtr aigPtr aigLen spec ⋆
                           region workPtr padNat ⋆ Rvm ⋆ R
@@ -383,8 +371,8 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                         (by dsimp only [workBase]
                             rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
                               BitVec.add_assoc, ← BitVec.ofNat_add])
-                        (by fast_omega : padNat + 776 + (avail - 776) = workLen.toNat)
-                        (by fast_omega)
+                        (by wnf_omega : padNat + 776 + (avail - 776) = workLen.toNat)
+                        (by wnf_omega)
                       have hm_sp2 :
                           (region workBase 776 ⋆ (region (workBase + 776#64) (avail - 776) ⋆
                             bytes aigPtr aigBytes ⋆ padR)) m := by
@@ -402,18 +390,18 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                           w := workBase, wlen := BitVec.ofNat 64 avail, top := 776#64 }
                       have hs0_len : ArCtxLengthsOk s0 := by dsimp only [s0]; ar_ctx_lengths
                       have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
-                        dsimp only [workBase]; fast_bv_omega
-                      have hwb_pos : 0 < workBase.toNat := by fast_omega
+                        dsimp only [workBase]; wnf_omega
+                      have hwb_pos : 0 < workBase.toNat := by wnf_omega
                       have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by
-                        dsimp only [avail]; fast_bv_omega
+                        dsimp only [avail]; wnf_omega
                       sym =>
                         fsteps
                         ftactic =>
                           dsimp only [Arg.val]
                           apply wp_call_of_spec
                           refine hParse (workBase, aigPtr, aigLen, ()) _ _ _ ⟨s0, aigBytes, padR,
-                            hwb_pos, rfl, by rw [hav64]; fast_omega,
-                            by dsimp only [s0]; rw [hav64, hwb_toNat]; fast_omega, haigLen,
+                            hwb_pos, rfl, by rw [hav64]; wnf_omega,
+                            by dsimp only [s0]; rw [hav64, hwb_toNat]; wnf_omega, haigLen,
                             by
                               dsimp only [s0]; rw [hav64]; clear hm hm0 hm_sp2 hmL_ctx
                               framecalc [-FC.region_open],
@@ -440,7 +428,7 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                               ftactic =>
                                 refine FC.Ext.wp_congr_expr rfl ?_
                                 refine arisca_bytes_post_parse_wp hSolveAig hParseG hAigRep rfl
-                                  hwb_toNat (by fast_omega) (by fast_omega) hav64 hw_fit
+                                  hwb_toNat (by wnf_omega) (by wnf_omega) hav64 hw_fit
                                   hs1M hs1I hs1A hs1O hs1aig hs1ol hs1top hs1tle hwork_sp
                                   hm0 hQ (by dsimp only [padR, Rvm] at hm1; exact hm1)
 

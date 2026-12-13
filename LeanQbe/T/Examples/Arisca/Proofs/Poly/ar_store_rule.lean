@@ -11,6 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_load_rule
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `ar_store_rule` (`Arisca.Proofs.Poly.ar_store_rule`)
@@ -494,14 +496,12 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep
       · ftactic =>
-          have hj_ml : jV.toNat ≤ mlen.toNat := by fast_bv_omega
+          have hj_ml : jV.toNat ≤ mlen.toNat := by wnf_omega
           have hj_src : mOff + jV.toNat < srcPool.length := by omega
           have hj_dst : pt + jV.toNat < rsPJ.length := by omega
           have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := bv32_succ_toNat (by omega)
           have hptj_toNat : (BitVec.ofNat 64 pt + BitVec.setWidth 64 jV).toNat =
-              pt + jV.toNat := by
-            rw [BitVec.toNat_add, BitVec.toNat_setWidth, hpt_toNat,
-              Nat.mod_eq_of_lt (by have := jV.isLt; omega), Nat.mod_eq_of_lt (by omega)]
+              pt + jV.toNat := by wnf_omega
         fsteps_nogrp
         ftactic =>
           refine hrecj (mlen.toNat + 1 - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) _ (by omega)
@@ -515,7 +515,7 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
             · rw [ite_eq_right (by omega)]; exact hCopied r (by rw [hjp1] at hr; omega)
           · rw [hptj_toNat] at *; framecalc
       · ftactic =>
-          have hj_done : jV.toNat = mlen.toNat + 1 := by fast_bv_omega
+          have hj_done : jV.toNat = mlen.toNat + 1 := by wnf_omega
         fsteps_nogrp
         ftactic =>
           have hCopied' : ∀ r ≤ mlen.toNat,
@@ -524,19 +524,9 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
           have hpt'_eq :
               BitVec.ofNat 64 pt + BitVec.setWidth 64 mlen + (1 : BitVec 64) =
                 BitVec.ofNat 64 (pt + mlen.toNat + 1) := by
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-              show ((1 : BitVec 64)).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega : pt < 2 ^ 64),
-              Nat.mod_eq_of_lt (by have := mlen.isLt; omega : mlen.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : pt + mlen.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : pt + mlen.toNat + 1 < 2 ^ 64)]
+            apply BitVec.eq_of_toNat_eq; wnf_omega
           have hrsn'_eq : BitVec.ofNat 32 rsN + (1 : BitVec 32) = BitVec.ofNat 32 (rsN + 1) := by
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-              show ((1 : BitVec 32)).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega : rsN < 2 ^ 32),
-              Nat.mod_eq_of_lt (by omega : rsN + 1 < 2 ^ 32)]
+            apply BitVec.eq_of_toNat_eq; wnf_omega
           try refine FC.Head.head_wp_jump rfl rfl ?_
           refine hDone rsPJ _ hrspJ_len hOld hCopied' ?_
           dsimp only [sC] at *
@@ -665,7 +655,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep; fstep; fstep
       · ftactic =>
-          have hi_lt : iV.toNat < s.tn.toNat := by fast_bv_omega
+          have hi_lt : iV.toNat < s.tn.toNat := by wnf_omega
           have hi_tm : iV.toNat < srcTm.length := by omega
           have hi_tl : iV.toNat < srcTl.length := by omega
           have hi_th : iV.toNat < srcTh.length := by omega
@@ -690,7 +680,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
             exact hFail rsN pt rsMC rsPoolC rsLC rsHC _ hrsN_le hpt_le hrsmC_len hrslC_len
               hrshC_len hrspC_len (by framecalc)
         · ftactic =>
-            have hrsN_lt : rsN < s.rs_cap.toNat := by fast_bv_omega
+            have hrsN_lt : rsN < s.rs_cap.toNat := by wnf_omega
             have hpt_add : pt + mlen.toNat + 1 ≤ s.rs_pcap.toNat := by
               dsimp only [mlen, mOff32]; c0_grind
             clear hmL
@@ -739,7 +729,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
                   by rw [hip1]; exact hstep.2.2.2.2, ?_⟩
               fperm hm'
       · ftactic =>
-          have hi_done : iV.toNat = s.tn.toNat := by fast_bv_omega
+          have hi_done : iV.toNat = s.tn.toNat := by wnf_omega
           have hrsN_done : rsN = s.rs_n.toNat + s.tn.toNat := by rw [hrsN_eq, hi_done]
         fsteps_nogrp
         ftactic =>

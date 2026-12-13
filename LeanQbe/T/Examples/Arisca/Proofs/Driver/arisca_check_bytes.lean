@@ -35,16 +35,6 @@ open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
-private theorem bv64_avail_sub_eq {workLen : BitVec 64} {padNat : Nat}
-    (hpad : padNat < 8) (hlen : padNat + 776 ≤ workLen.toNat) :
-    workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 (workLen.toNat - padNat) := by
-  have := workLen.isLt
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
 @[irreducible] private def hiddenZeroState : ArCtxState := zeroArCtxState
 
 private theorem zeroArCtxState_lengths : ArCtxLengthsOk zeroArCtxState := by

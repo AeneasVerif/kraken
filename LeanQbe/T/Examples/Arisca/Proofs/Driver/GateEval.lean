@@ -610,8 +610,9 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
             refine arCtxMem_iff_gate.mpr ⟨hsO_len, ?_⟩
             rw [show s.partner = sO.partner by rw [hsO_eq]]
             dsimp only [arCtxGateMem, pa', o0, o1]
-            simp only [bv64_sw_toNat] at *
-            rw [← hgo0_eq, ← hgo1_eq]
+            rw [← hgo0_eq, ← hgo1_eq,
+                ← bv64_sw_toNat (v := sO.g_outs[0]'(by rw [hgl_o]; decide)),
+                ← bv64_sw_toNat (v := sO.g_outs[1]'(by rw [hgl_o]; decide))]
             framecalc
     · ftactic =>
         exact hQ true sO rO rN partnerArr gY gL gH rM rL rH rP mO

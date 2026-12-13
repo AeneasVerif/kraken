@@ -226,8 +226,11 @@ private theorem dense8_to_gateBodyMem {cx : BitVec 64} {s sTo sF : ArCtxState}
     (arCtxMem cx sF ⋆ bytes sF.art artBytes ⋆ gateBodyMem sF aig olit bindArr roF rnF
       paF flippedArr inNetArr outRefArr sN sP mN mV denseF gsyF gclF gchF
       rsM rsL rsH rsPool R) mF := by
-  dsimp only [gateBodyMem]
-  simp only [← Std.ExtHashMap.sep_assoc]
+  suffices h : (arCtxMem cx sF ⋆ bytes sF.art artBytes ⋆ aigArraysMem sF aig olit ⋆
+      netTablesMem sF bindArr roF rnF paF flippedArr inNetArr outRefArr ⋆
+      gateScratchMem sF sN sP mN mV denseF gsyF gclF gchF ⋆
+      rsMem sF rsM rsL rsH rsPool ⋆ R) mF by
+    fperm [gateBodyMem] h
   rw [gate_mem_same_rw hgF]
   rw [show sTo.dense = s.dense by rw [hgTo], show sTo.gsy = s.gsy by rw [hgTo],
     show sTo.gcl = s.gcl by rw [hgTo], show sTo.gch = s.gch by rw [hgTo],

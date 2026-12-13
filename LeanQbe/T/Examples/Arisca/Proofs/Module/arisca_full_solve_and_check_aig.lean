@@ -15,7 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import Kraken.Separation
-meta import Lean.Elab.Tactic
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `arisca_full_solve_and_check_aig`
@@ -50,16 +51,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Arisca.WasmFull
 
 private theorem zero_ne_20_64 : (0#64 : BitVec 64) ≠ 20#64 := by decide
-
-private abbrev wp_gen_mem := @wp_replace_mem
-
-private theorem sub_ge128_of_not_lt {mlBv aoBv : BitVec 64} {artOffNat : Nat}
-    (hao : aoBv.toNat = artOffNat) (hle : artOffNat ≤ mlBv.toNat)
-    (h : ¬ (mlBv - aoBv).toNat < ((128 : BitVec 64)).toNat) :
-    128 ≤ mlBv.toNat - artOffNat := by
-  have h128 : ((128 : BitVec 64)).toNat = 128 := by rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hao, h128] at h
-  omega
 
 private abbrev aigPostExpr (V : Ty → Type) (L : List Ty → Type)
     (spec vmCtx memBase memCap hostAigPtr hostOlitPtr : V i64)
@@ -299,10 +290,10 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
     ftactic =>
       have hcap' : memLen'.toNat ≤ memCap.toNat := hm2.1
       have hle_art : artOffNat ≤ memLen'.toNat := Nat.le_trans hart_le_len hle_len
-      have hart_ge40 : 40 ≤ artLen.toNat := by fast_bv_omega
-      have hart_le_max : artLen.toNat ≤ maxArtNat := by rw [← hmax_32]; fast_bv_omega
-      have hsub : (memLen' - artOffBv).toNat = memLen'.toNat - artOffNat := by fast_bv_omega
-      have hart_in_mem2 : artOffNat + artLen.toNat ≤ memLen'.toNat := by fast_bv_omega
+      have hart_ge40 : 40 ≤ artLen.toNat := by wnf_omega
+      have hart_le_max : artLen.toNat ≤ maxArtNat := by rw [← hmax_32]; wnf_omega
+      have hsub : (memLen' - artOffBv).toNat = memLen'.toNat - artOffNat := by wnf_omega
+      have hart_in_mem2 : artOffNat + artLen.toNat ≤ memLen'.toNat := by wnf_omega
       have hart_in_cap : artOffNat + artLen.toNat ≤ memCap.toNat :=
         Nat.le_trans hart_in_mem2 hm2.1
       let artPtr := memBase + artOffBv
@@ -312,7 +303,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
         (by dsimp only [artPtr]; rw [hart_bv])
         (by dsimp only [artPtr, artTailPtr]
             rw [hart_bv, BitVec.add_assoc, ← BitVec.ofNat_add])
-        (by fast_omega : artOffNat + artLen.toNat + artTailLen = memCap.toNat) (by fast_omega)
+        (by wnf_omega : artOffNat + artLen.toNat + artTailLen = memCap.toNat) (by wnf_omega)
       let R_vm_rest : Mem 64 → Prop :=
         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
         cell64 (vmCtx + 16#64) memCap ⋆ region memBase artOffNat ⋆
@@ -334,22 +325,22 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
           ⟨memLen', hle_len, collapse_wasm hm2_bytes⟩
       apply wp_call_of_spec
       refine hRd32 (artPtr + 8#64, ()) _ _ _
-        ⟨artPtr, artBytes, 8, R_vm_rest ⋆ Rhost, rfl, by fast_omega, by fast_omega, hm2_bytes, ?_⟩
+        ⟨artPtr, artBytes, 8, R_vm_rest ⋆ Rhost, rfl, by wnf_omega, by wnf_omega, hm2_bytes, ?_⟩
       sym =>
         fsteps_nogrp
         · ftactic => exact hfail_rd
         · ftactic =>
             have hspec_eq : BitVec.ofNat 32 (wordAt artBytes 2) = spec.setWidth 32 := by
-              apply BitVec.eq_of_toNat_eq; dsimp only [wordAt]; fast_bv_omega
+              apply BitVec.eq_of_toNat_eq; dsimp only [wordAt]; wnf_omega
             have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
-              dsimp only [workBase]; fast_bv_omega
-            have hwb_pos : 0 < workBase.toNat := by rw [hwb_toNat]; fast_omega
-            have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by fast_bv_omega
+              dsimp only [workBase]; wnf_omega
+            have hwb_pos : 0 < workBase.toNat := by rw [hwb_toNat]; wnf_omega
+            have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by wnf_omega
             have hwork_sp := region_split3 workPtr workBase (workBase + 776#64) rfl
               (by dsimp only [workBase]
                   rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
                     BitVec.add_assoc, ← BitVec.ofNat_add])
-              (by fast_omega : padNat + 776 + (avail - 776) = workLen.toNat) (by fast_omega)
+              (by wnf_omega : padNat + 776 + (avail - 776) = workLen.toNat) (by wnf_omega)
             let Rtail : Mem 64 → Prop :=
               bytes artPtr artBytes ⋆ R_vm_rest ⋆
               arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆ R
@@ -374,7 +365,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
             sym =>
               fsteps_nogrp
               ftactic =>
-                apply wp_gen_mem (arCtxMem workBase s1 ⋆ RwRest)
+                apply wp_replace_mem (arCtxMem workBase s1 ⋆ RwRest)
                 · rename_i hm_s1
                   have hs1_ctx :
                       (((((((((zeroArCtxState.toArCtx.set_w workBase).set_wlen
@@ -401,10 +392,10 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                         BitVec.add_assoc, ← BitVec.ofNat_add]
                       exact congrArg (workBase + ·) (BitVec.eq_of_toNat_eq (by
                         rw [hs1_top, htop0_def, BitVec.toNat_ofNat,
-                          Nat.mod_eq_of_lt (by fast_omega)]
-                        fast_omega)))
-                  (by fast_omega : 8 * aigW + 4 * O.toNat + (avail - top0Nat) = avail - 776)
-                  (by fast_omega)
+                          Nat.mod_eq_of_lt (by wnf_omega)]
+                        wnf_omega)))
+                  (by wnf_omega : 8 * aigW + 4 * O.toNat + (avail - top0Nat) = avail - 776)
+                  (by wnf_omega)
                 let R_aig : Mem 64 → Prop :=
                   arCtxMem workBase s1 ⋆ region (workBase + s1.top) (avail - top0Nat) ⋆
                   region workPtr padNat ⋆ array64 hostAigPtr aigArr ⋆
@@ -417,7 +408,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                 obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp (by
                   have hr64 : ∀ m0, region s1.aig (8 * aigW) m0 →
                       (fun f => ∃ xs, xs.length = aigW ∧ array64 s1.aig xs f) m0 :=
-                    fun _ hr => region_to_array_u64 aigW (by fast_omega) hr
+                    fun _ hr => region_to_array_u64 aigW (by wnf_omega) hr
                   exact (by sep_frame hmL_sp using [hr64] :
                     ((fun f => ∃ xs, xs.length = aigW ∧ array64 s1.aig xs f) ⋆
                       (region s1.olit (4 * O.toNat) ⋆ R_aig)) mL1))
@@ -425,7 +416,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                 obtain ⟨cxOlit, hmL_co1⟩ := sep_ex_l.mp (by
                   have hr32 : ∀ m0, region s1.olit (4 * O.toNat) m0 →
                       (fun f => ∃ xs, xs.length = O.toNat ∧ array (t := i32) s1.olit xs f) m0 :=
-                    fun _ hr => region_to_array_u32 O.toNat (by fast_omega) hr
+                    fun _ hr => region_to_array_u32 O.toNat (by wnf_omega) hr
                   exact (by sep_frame hmL_ca using [hr32] :
                     ((fun f => ∃ xs, xs.length = O.toNat ∧ array (t := i32) s1.olit xs f) ⋆
                       (array64 s1.aig cxAig ⋆ R_aig)) mL1))
@@ -447,7 +438,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                     apply wp_call_of_spec
                     have hartPtr_toNat : artPtr.toNat = memBase.toNat + artOffNat := by
                       dsimp only [artPtr]
-                      rw [BitVec.toNat_add, hart_32, Nat.mod_eq_of_lt (by fast_omega)]
+                      rw [BitVec.toNat_add, hart_32, Nat.mod_eq_of_lt (by wnf_omega)]
                     have hm3_chk : (arCtxMem workBase s1 ⋆ array64 s1.aig aigArr ⋆
                         array (t := i32) s1.olit olit ⋆
                         region (s1.w + s1.top) (s1.wlen.toNat - s1.top.toNat) ⋆
@@ -464,18 +455,18 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                         region workPtr padNat ⋆ R_vm_rest ⋆
                           arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
                           array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ R,
-                        hwb_pos, by rw [show s1.w = workBase from rfl, hav64]; fast_omega,
+                        hwb_pos, by rw [show s1.w = workBase from rfl, hav64]; wnf_omega,
                         by rw [hs1_top, htop0_def, haigW_nat]
-                           rw [hI, hA, hO] at *; fast_omega,
+                           rw [hI, hA, hO] at *; wnf_omega,
                         by rw [hs1_top, hav64]; exact hav_top0,
                         hs1_aig,
                         by rw [hs1_ol, show s1.w = workBase from rfl, ← hI, ← hA,
-                             show I.toNat + 1 + A.toNat = M.toNat + 1 by fast_omega],
+                             show I.toNat + 1 + A.toNat = M.toNat + 1 by wnf_omega],
                         hAigArr, hM, hI, hA, hO,
                         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                        by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by fast_omega)]
+                        by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
                            exact hartBytes_len.symm,
-                        by rw [hartPtr_toNat]; fast_omega, hm3_chk, fun ok m4 hok ⟨s', hm4⟩ => ?_⟩
+                        by rw [hartPtr_toNat]; wnf_omega, hm3_chk, fun ok m4 hok ⟨s', hm4⟩ => ?_⟩
                     have hm4_all : WasmMemInv true vmCtx memBase memLen' memCap Rhost m4 := by
                       refine collapse_wasm (by
                         have hc2r : ∀ m0, arCtxMem workBase s' m0 → region workBase 776 m0 :=
@@ -537,12 +528,7 @@ private theorem aig_copy_and_call_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost
       wp Γ Q X (.store (t := i32) v
         (.var (memBase + 0x110000#64 + BitVec.ofNat 64 k * 4#64)) cont) m' := by
     have hoff : (0x110000#64 + BitVec.ofNat 64 k * 4#64).toNat + 4 ≤ memCap.toNat := by
-      have hmul : (BitVec.ofNat 64 k * 4#64).toNat = 4 * k := by
-        rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-          Nat.mod_eq_of_lt (by fast_omega), Nat.mul_comm, Nat.mod_eq_of_lt (by fast_omega)]
-      rw [BitVec.toNat_add, show (0x110000#64 : BitVec 64).toNat = 0x110000 from rfl,
-        hmul, Nat.mod_eq_of_lt (by fast_omega)]
-      fast_omega
+      wnf_omega
     have hst := wasmMemInv_store32_at hm' (off := 0x110000#64 + BitVec.ofNat 64 k * 4#64) hoff v.val
     rw [← BitVec.add_assoc] at hst
     exact FC.C0Stepper.wp_store_of Γ Q X i32 _ _ _ _ hst.1 (hcont hst.2)
@@ -688,9 +674,9 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
   let avail := workLen.toNat - padNat
   let top0Nat := 776 + 8 * aigW + 4 * O.toNat
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0
-  have haigW_eq : (M.setWidth 64 + 1#64).toNat = aigW := by dsimp only [aigW]; fast_bv_omega
+  have haigW_eq : (M.setWidth 64 + 1#64).toNat = aigW := by dsimp only [aigW]; wnf_omega
   have htop0_eq : (776#64 + 8#64 * (M.setWidth 64 + 1#64) +
-      4#64 * O.setWidth 64).toNat = top0Nat := by dsimp only [top0Nat, aigW]; fast_bv_omega
+      4#64 * O.setWidth 64).toNat = top0Nat := by dsimp only [top0Nat, aigW]; wnf_omega
   have hm_vm := hm0.2
   sym =>
     fstep; fstep
@@ -708,8 +694,8 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
               · fstep; ftactic => exact hfail0
               · ftactic =>
                   have hav_top0 : top0Nat ≤ avail := by
-                    dsimp only [avail, top0Nat, aigW] at *; fast_bv_omega
-                  have hcap_le32 : memCap.toNat ≤ 0xFFFFFFFF := by fast_bv_omega
+                    dsimp only [avail, top0Nat, aigW] at *; wnf_omega
+                  have hcap_le32 : memCap.toNat ≤ 0xFFFFFFFF := by wnf_omega
                   apply FC.Head.head_wp_sub rfl rfl
                   refine wp_ugt64_ret rfl rfl hfail0 fun hc_mf => ?_
                   dsimp only [Arg.val] at hc_mf
@@ -733,17 +719,17 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                         have holitOff_toNat :
                             (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64)).toNat =
                               olitOffNat := by
-                          dsimp only [olitOffNat, aigOffNat, aigW]; fast_bv_omega
+                          dsimp only [olitOffNat, aigOffNat, aigW]; wnf_omega
                         have hinEnd_toNat :
                             (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
                               4#64 * O.setWidth 64).toNat = inEndNat := by
-                          dsimp only [inEndNat, olitOffNat, aigOffNat, aigW]; fast_bv_omega
+                          dsimp only [inEndNat, olitOffNat, aigOffNat, aigW]; wnf_omega
                         have hart_eq :
                             ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
                               4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64).toNat = artOffNat := by
                           have hx : align8 (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
                               4#64 * O.setWidth 64).toNat < 2 ^ 64 := by
-                            rw [hinEnd_toNat]; unfold align8; fast_omega
+                            rw [hinEnd_toNat]; unfold align8; wnf_omega
                           have h1 := bv64_align8_toNat _ hx
                           rwa [hinEnd_toNat] at h1
                         have hart_le_len : artOffNat ≤ memLen.toNat := by
@@ -752,28 +738,27 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                         apply FC.Head.head_wp_sub rfl rfl
                         refine wp_ult64_ret rfl rfl hfail0 fun hc_128 => ?_
                         dsimp only [Arg.val] at hc_128 ⊢
-                        have hrem_128 : 128 ≤ memLen.toNat - artOffNat :=
-                          sub_ge128_of_not_lt hart_eq hart_le_len hc_128
+                        have hrem_128 : 128 ≤ memLen.toNat - artOffNat := by wnf_omega
                         clear hc_128
                         sym =>
                           fstep; fstep; fstep; fstep
                           ftactic =>
                             apply FC.Head.head_wp_and rfl rfl
                             have hlen_le_cap := hm0.1
-                            have hart_lt_cap : artOffNat < memCap.toNat := by fast_omega
+                            have hart_lt_cap : artOffNat < memCap.toNat := by wnf_omega
                             have hin_le_art : inEndNat ≤ artOffNat := align8_ge inEndNat
                             have haigW_bv : (M.setWidth 64 + 1#64) = BitVec.ofNat 64 aigW := by
                               apply BitVec.eq_of_toNat_eq
-                              rw [haigW_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)]
+                              rw [haigW_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]
                             have haigB_eq :
                                 (8#64 * (M.setWidth 64 + 1#64)) = BitVec.ofNat 64 (8 * aigW) := by
-                              rw [haigW_bv]; fast_bv_omega
+                              rw [haigW_bv]; wnf_omega
                             have hart_bv_eq :
                                 ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
                                   4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64) =
                                   BitVec.ofNat 64 artOffNat :=
                               BitVec.eq_of_toNat_eq (by
-                                rw [hart_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+                                rw [hart_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)])
                             refine wp_join_group (fun _ m' => m' = m) ?_ ?_
                             · intro _Jm ⟨maxArt, _⟩ m' hm'
                               subst m'
@@ -792,13 +777,13 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                                       rfl haigW_bv haigB_eq rfl htop0_eq rfl hav_top0
                                       hcap_le32 hmem_fit
                                       (by dsimp only [aigOffNat, olitOffNat, inEndNat] at *
-                                          fast_omega)
+                                          wnf_omega)
                                       (by rw [haigOff_toNat]
                                           dsimp only [aigOffNat, olitOffNat, inEndNat] at *
-                                          fast_omega)
+                                          wnf_omega)
                                       (by rw [holitOff_toNat]
                                           dsimp only [aigOffNat, olitOffNat, inEndNat] at *
-                                          fast_omega)
+                                          wnf_omega)
                                       hart_bv_eq hart_eq hart_le_len hart_lt_cap rfl hm0
                             · intro Jm hJm
                               apply FC.Head.head_wp_cmp_bits rfl rfl
@@ -850,13 +835,9 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0
   let padNat := (8 - workPtr.toNat % 8) % 8
   have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
-  have hpad_eq :
-      (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat = padNat :=
-    bv64_pad8_eq workPtr
   have hpad_bv :
       (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))) =
-        BitVec.ofNat 64 padNat :=
-    BitVec.eq_of_toNat_eq (by rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+        BitVec.ofNat 64 padNat := bv64_pad8_bv workPtr
   unfold Func.wp arisca_full_solve_and_check_aig_body
   sym =>
     fstep; fstep
@@ -872,7 +853,7 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
               have hw_ne0 : workPtr ≠ 0#64 := hw_cond
               have hw_pos : 0 < workPtr.toNat :=
                 Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
-              have hspec_le2 : spec.toNat ≤ 2 := by fast_bv_omega
+              have hspec_le2 : spec.toNat ≤ 2 := by wnf_omega
               apply FC.Head.head_wp_sub rfl rfl
               refine wp_ugt64_ret rfl rfl hfail0 fun hc_w => ?_
               have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
@@ -888,13 +869,9 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
                   rename_i hc_len _
                   have hlen_ge : padNat + 776 ≤ workLen.toNat :=
                     pad_ge_of_not_lt_mod hc_len
-                  have hM_bd : M.toNat ≤ 0x3FFFFFF0 := by fast_bv_omega
-                  have hIA_eq : I.toNat + A.toNat = M.toNat := by fast_bv_omega
-                  rw [hpad_bv]
-                  have hav_bv : workLen - BitVec.ofNat 64 padNat =
-                      BitVec.ofNat 64 (workLen.toNat - padNat) := by
-                    apply BitVec.eq_of_toNat_eq; fast_bv_omega
-                  rw [hav_bv]
+                  have hM_bd : M.toNat ≤ 0x3FFFFFF0 := by wnf_omega
+                  have hIA_eq : I.toNat + A.toNat = M.toNat := by wnf_omega
+                  rw [hpad_bv, bv64_avail_sub_eq hpad_lt8 hlen_ge]
                   refine wp_join_group (fun _ m' => m' = m ∧ O.toNat ≤ 256) ?_ ?_
                   · intro J _ m' ⟨hm', hO_le256⟩
                     subst m'
@@ -912,7 +889,7 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
                           hav_def hav_top0 hcap_le32 hmem_fit hin_cap haig_cap hol_cap
                           hart_bv hart_32 hart_le_len hart_lt_cap hmax_32 hm0' => ?_)
                     have haigLen : aigArr.length = aigW := by
-                      rw [hAigArr.aig_len, hI, hA] at *; fast_omega
+                      rw [hAigArr.aig_len, hI, hA] at *; wnf_omega
                     have holLen : olit.length = O.toNat := by rw [hAigArr.olit_len, hO]
                     refine aig_copy_and_call_phase hWasm haigLen holLen haigW_nat haigW_bv
                       hin_cap haig_cap hol_cap hm0'
@@ -938,16 +915,14 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
                             have heq := congrArg BitVec.toNat (‹(O &&& 1#32) = 0#32›)
                             rwa [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
                               show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.and_one_is_mod] at heq
-                          have hO256 : O.toNat ≤ 256 := by
-                            simp only [show (OfNat.ofNat 1 : Nat) = 1 from rfl] at *
-                            fast_bv_omega
+                          have hO256 : O.toNat ≤ 256 := by wnf_omega
                           exact ⟨rfl, hO256⟩
                       · ftactic => exact hfail0
                       · ftactic => exact hfail0
                       · ftactic => exact hfail0
                       · ftactic => exact hfail0
                       · ftactic =>
-                          have hO256 : O.toNat ≤ 256 := by fast_bv_omega
+                          have hO256 : O.toNat ≤ 256 := by wnf_omega
                           exact ⟨rfl, hO256⟩
 
 /-- WP soundness proof for `arisca_full_solve_and_check_aig` against

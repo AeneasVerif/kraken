@@ -25,6 +25,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `arisca_check_aig` (`Arisca.Proofs.Driver.arisca_check_aig`)
@@ -379,15 +381,9 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     · ftactic => exact hFail0
     · ftactic => exact hFail0
     · ftactic =>
-        have hMg : g.M ≤ 0x3FFFFFF0 := by fast_bv_omega
-        have hI32 : s.I.toNat < 2 ^ 32 := s.I.isLt
-        have hA32 : s.A.toNat < 2 ^ 32 := s.A.isLt
-        have hM32 : s.M.toNat < 2 ^ 32 := s.M.isLt
-        have hmeq : g.M = g.I + g.ands.length := by fast_bv_omega
-        have hmax_nat : (2#32 * s.M + 1#32).toNat = 2 * g.M + 1 := by
-          rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
-            show (1#32 : BitVec 32).toNat = 1 from rfl, hM,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        have hMg : g.M ≤ 0x3FFFFFF0 := by wnf_omega
+        have hmeq : g.M = g.I + g.ands.length := by wnf_omega
+        have hmax_nat : (2#32 * s.M + 1#32).toNat = 2 * g.M + 1 := by wnf_omega
         refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
             let ⟨k, ⟨⟩⟩ := args
             m = mL ∧ k.toNat ≤ s.O.toNat ∧ rem = s.O.toNat - k.toNat ∧
@@ -397,7 +393,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hkO : k.toNat < s.O.toNat := by fast_bv_omega
+                have hkO : k.toNat < s.O.toNat := by wnf_omega
                 have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
                 have hk_ol64 : (BitVec.setWidth 64 k).toNat < olit.length := by
                   rw [bv64_sw_toNat]; exact hk_ol
@@ -406,12 +402,10 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                   · ftactic => exact hFail0
                   · ftactic =>
                       have hle_max : (olit.getD k.toNat 0#32).toNat ≤ 2 * g.M + 1 := by
-                        simp only [List.getD_eq_getElem?_getD, bv64_sw_toNat,
-                          List.getElem?_eq_getElem hk_ol] at *
-                        c0_grind
-                      have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by have := s.O.isLt; omega)]
+                        rw [getD_eq_getElem olit 0#32 hk_ol]
+                        simpa only [bv64_sw_toNat] using
+                          (by wnf_omega : olit[(BitVec.setWidth 64 k).toNat].toNat ≤ 2 * g.M + 1)
+                      have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
                       exact hrec (s.O.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m (by omega)
                         ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
                           rw [hkp1] at hj
@@ -419,7 +413,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                           · exact hk_wf j hlt
                           · have ho := hAigArr.olit_eq k.toNat (by omega); omega⟩
             · ftactic =>
-                have hkO : k.toNat = g.outs.length := by fast_bv_omega
+                have hkO : k.toNat = g.outs.length := by wnf_omega
                 have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M := by
                   intro j hj; exact hk_wf j (hkO ▸ hj)
                 refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
@@ -433,11 +427,8 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                   sym =>
                     fsteps
                     · ftactic =>
-                        have hkA : k.toNat < s.A.toNat := by fast_bv_omega
-                        have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
-                          rw [BitVec.toNat_add, BitVec.toNat_add, hI,
-                            show (1#32 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                        have hkA : k.toNat < s.A.toNat := by wnf_omega
+                        have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by wnf_omega
                         have hk_aig : (s.I + 1#32 + k).toNat < aig.length := by
                           rw [hnd_nat, hAigArr.aig_len]; omega
                         have hk_aig64 :
@@ -450,37 +441,22 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                           · ftactic =>
                               let eNd := aig[(BitVec.setWidth 64 (s.I + 1#32 + k)).toNat]'hk_aig64
                               have hlo_ok : (aigLo32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
-                                have hlo_eq :
-                                    ((eNd &&& 0xFFFFFFFF#64).setWidth 32).toNat =
-                                      (aigLo32 eNd).toNat := by
-                                  rw [aigLo32_mask_d2]
-                                dsimp only [eNd] at *
-                                simp only [List.getD_eq_getElem?_getD] at *
-                                c0_grind
+                                rw [← aigLo32_mask_d2]; dsimp only [eNd]; c0_grind
                               have hhi_ok : (aigHi32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
-                                have hhi_eq : ((eNd >>> 32#64).setWidth 32).toNat =
-                                    (aigHi32 eNd).toNat := rfl
-                                dsimp only [eNd] at *
-                                simp only [List.getD_eq_getElem?_getD] at *
-                                c0_grind
+                                dsimp only [aigHi32, eNd]; c0_grind
                               have he_eq := hAigArr.ands_eq k.toNat (by omega)
                               rw [show g.I + 1 + k.toNat =
                                   (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat by
-                                rw [bv64_sw_toNat, hnd_nat]] at he_eq
-                              have hget_e :
-                                  (aig.getD (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat 0#64) =
-                                    eNd :=
-                                getD_eq_getElem aig 0#64 hk_aig64
-                              rw [hget_e] at he_eq
+                                rw [bv64_sw_toNat, hnd_nat],
+                                getD_eq_getElem aig 0#64 hk_aig64] at he_eq
+                              dsimp only [eNd] at hlo_ok hhi_ok
                               have hr0_ok :
                                   (g.ands.getD k.toNat (0, 0)).1 / 2 < g.I + 1 + k.toNat := by
                                 rcases he_eq with ⟨hl, _⟩ | ⟨_, hh⟩ <;> omega
                               have hr1_ok :
                                   (g.ands.getD k.toNat (0, 0)).2 / 2 < g.I + 1 + k.toNat := by
                                 rcases he_eq with ⟨_, hh⟩ | ⟨hl, _⟩ <;> omega
-                              have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by have := s.A.isLt; omega)]
+                              have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
                               exact hrec (s.A.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m
                                 (by omega)
                                 ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
@@ -489,7 +465,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                                   · exact hk_wf j hlt
                                   · exact ⟨hr0_ok, hr1_ok⟩⟩
                     · ftactic =>
-                        have hkA : k.toNat = g.ands.length := by fast_bv_omega
+                        have hkA : k.toNat = g.ands.length := by wnf_omega
                         have hAig : AigRep g aig olit :=
                           { i_le_m := by omega,
                             m_eq := hmeq,
