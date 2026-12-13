@@ -2392,12 +2392,12 @@ theorem scalarRep_extract_box {t : LcTy} (ht : t.isScalar = true)
     ∃ bv : BitVec t.width, w_y = ⟨t.toTTy, bv⟩ ∧ PVal.box t pv_y = some (.bits t.width bv) := by
   rcases hsr with ⟨bv, rfl, rfl⟩ | ⟨c, rfl, _, rfl⟩ | ⟨rfl, rfl⟩
   · refine ⟨bv, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar] <;>
-      exact congrArg (PVal.bits _) (BitVec.setWidth_eq _)
+    cases t <;>
+      first | (cases ht; done) | exact congrArg (some ∘ PVal.bits _) (BitVec.setWidth_eq _)
   · refine ⟨BitVec.ofNat t.width c, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar]
+    cases t <;> first | (cases ht; done) | rfl
   · refine ⟨0#t.width, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar]
+    cases t <;> first | (cases ht; done) | rfl
 @[expose] def noCloRec : PVal → Bool
   | .erased | .bits _ _ | .nat _ | .str _ | .barr _ | .int _ => true
   | .ctor _ [] _ => true
@@ -2411,8 +2411,8 @@ theorem eraseCloObj_mem_of_tag_ne_array {o_e : LcnfObj} {objs : List LcnfObj}
 theorem eraseCloPVal_of_noCloRec {pv : PVal} (h : noCloRec pv = true) :
     eraseCloPVal pv = pv := by
   cases pv with
-  | ctor c fs sc => cases fs with | nil => rfl | cons _ _ => simp [noCloRec] at h
-  | arr _ | clo _ _ _ => simp [noCloRec] at h
+  | ctor c fs sc => cases fs with | nil => rfl | cons _ _ => cases h
+  | arr _ | clo _ _ _ => cases h
   | _ => rfl
 theorem valRepWith_of_noCloRec_erased {ct : CloTab} {ty : LcTy} {pv : PVal} {w : Word}
     {objs : List LcnfObj} (hno : noCloRec pv = true)
@@ -2450,7 +2450,7 @@ theorem valRepWith_of_noCloRec_erased {ct : CloTab} {ty : LcTy} {pv : PVal} {w :
         hoa, hwf, hc, hsd⟩
     | ctor cidx fs sc =>
       cases fs with
-      | cons _ _ => simp [noCloRec] at hno
+      | cons _ _ => cases hno
       | nil =>
         rw [ObjRep.eq_4] at hobj; dsimp only [ObjRepWith]
         rcases hobj with h_inl | ⟨hne_e, o_e, ho_e, hoa, hwf, ht, ht244, hsc_e, hfr_e⟩
@@ -2462,5 +2462,5 @@ theorem valRepWith_of_noCloRec_erased {ct : CloTab} {ty : LcTy} {pv : PVal} {w :
           | nil => trivial
           | cons _ _ => rw [hof] at hfr_e; exact False.elim hfr_e
     | int _ => exact False.elim hobj
-    | arr _ | clo _ _ _ => simp [noCloRec] at hno
+    | arr _ | clo _ _ _ => cases hno
 end LeanQbe.T.LeanLCNF.Sem

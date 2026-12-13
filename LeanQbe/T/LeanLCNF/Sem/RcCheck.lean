@@ -276,88 +276,89 @@ inductive PrimRetKind where
 `Lower.externPrim` and `lcnf_rt.c` (`true` = borrowed `@&`, `false` = owned/consumed). -/
 @[expose] def primRcSig (name : String) (arity : Nat) :
     Option (List Bool × PrimRetKind) :=
-  match splitDot name with
-  | ["Nat", op] =>
-    match op, arity with
-    | "reprFast", 1 => some ([false], .owned)
-    | "pred", 1 | "log2", 1 => some ([true], .owned)
-    | _, 2 => some ([true, true], .owned)
+  match classifyPrim name with
+  | some (.nat op) =>
+    if arity == 1 then
+      if op == "reprFast" then some ([false], .owned)
+      else if op == "pred" || op == "log2" then some ([true], .owned)
+      else none
+    else if arity == 2 then some ([true, true], .owned)
+    else none
+  | some (.int op) =>
+    if arity == 1 then
+      if op == "ofNat" || op == "negSucc" then some ([false], .owned)
+      else if op == "neg" || op == "natAbs" || op == "decNonneg" then some ([true], .owned)
+      else none
+    else if arity == 2 then some ([true, true], .owned)
+    else if arity == 3 && op == "divExact" then some ([true, true, true], .owned)
+    else none
+  | some (.int64 op) =>
+    if arity == 1 then
+      if op == "ofNat" || op == "toInt" || op == "neg" || op == "complement" then
+        some ([true], .owned)
+      else none
+    else if arity == 2 then some ([true, true], .owned)
+    else none
+  | some (.char op) =>
+    match parseCharOp? op, arity with
+    | some .fromNat, 1 | some .utf8Size, 1 => some ([true], .owned)
+    | some .ofNatAux, 2 => some ([true, true], .owned)
     | _, _ => none
-  | ["Int", op] =>
-    match op, arity with
-    | "ofNat", 1 | "negSucc", 1 => some ([false], .owned)
-    | "neg", 1 | "natAbs", 1 | "decNonneg", 1 => some ([true], .owned)
-    | "divExact", 3 => some ([true, true, true], .owned)
-    | _, 2 => some ([true, true], .owned)
+  | some (.float op) =>
+    if arity == 3 && op == "ofScientific" then some ([false, true, false], .owned)
+    else if arity == 1 then some ([true], .owned)
+    else if arity == 2 then some ([true, true], .owned)
+    else none
+  | some (.string rest) =>
+    if arity == 1 then
+      match parseStringOp? rest with
+      | some .toList | some .ofList => some ([false], .owned)
+      | some .length | some .utf8ByteSize => some ([true], .owned)
+      | _ => none
+    else if arity == 2 then
+      match parseStringOp? rest with
+      | some .push | some .append => some ([false, true], .owned)
+      | some .propagateMark => some ([true, false], .owned)
+      | _ => some ([true, true], .owned)
+    else if arity == 3 then some ([true, true, true], .owned)
+    else none
+  | some (.array op) =>
+    match parseArrayOp? op, arity with
+    | some .empty, 1 => some ([true], .owned)
+    | some .mkEmpty, 2 | some .size, 2 | some .usize, 2 => some ([true, true], .owned)
+    | some .mk, 2 | some .toList, 2 | some .pop, 2 => some ([true, false], .owned)
+    | some .push, 3 => some ([true, false, false], .owned)
+    | some .replicate, 3 => some ([true, true, false], .owned)
+    | some .getBang, 4 | some .get, 4 | some .uget, 4 =>
+      some ([true, true, true, true], .owned)
+    | some .getBangBorrowed, 4 => some ([true, true, true, true], .borrowed 2)
+    | some .getBorrowed, 4 | some .ugetBorrowed, 4 =>
+      some ([true, true, true, true], .borrowed 1)
+    | some .setBang, 4 => some ([true, false, true, false], .owned)
+    | some .set, 5 | some .uset, 5 => some ([true, false, true, false, true], .owned)
+    | some .swapIfInBounds, 4 => some ([true, false, true, true], .owned)
+    | some .swap, 6 => some ([true, false, true, true, true, true], .owned)
+    | some .propagateMark, 4 => some ([true, true, true, false], .owned)
     | _, _ => none
-  | ["Int64", op] =>
-    match op, arity with
-    | "ofNat", 1 | "toInt", 1 | "neg", 1 | "complement", 1 => some ([true], .owned)
-    | _, 2 => some ([true, true], .owned)
-    | _, _ => none
-  | ["Char", op] =>
-    match op, arity with
-    | "ofNat", 1 | "utf8Size", 1 => some ([true], .owned)
-    | "ofNatAux", 2 => some ([true, true], .owned)
-    | _, _ => none
-  | ["Float", op] =>
-    match op, arity with
-    | "ofScientific", 3 => some ([false, true, false], .owned)
-    | _, 1 => some ([true], .owned)
-    | _, 2 => some ([true, true], .owned)
-    | _, _ => none
-  | "String" :: rest =>
-    match rest, arity with
-    | ["toListImpl"], 1 | ["data"], 1 | ["ofList"], 1 | ["mk"], 1 => some ([false], .owned)
-    | ["length"], 1 | ["Internal", "length"], 1 | ["utf8ByteSize"], 1 => some ([true], .owned)
-    | ["push"], 2 | ["append"], 2 | ["Internal", "append"], 2 => some ([false, true], .owned)
-    | ["propagateMark"], 2 => some ([true, false], .owned)
-    | _, 2 => some ([true, true], .owned)
-    | _, 3 => some ([true, true, true], .owned)
-    | _, _ => none
-  | ["Array", op] =>
-    match op, arity with
-    | "empty", 1 => some ([true], .owned)
-    | "mkEmpty", 2 | "emptyWithCapacity", 2 | "size", 2 | "usize", 2 =>
+  | some (.byteArray op) =>
+    match parseByteArrayOp? op, arity with
+    | some .empty, 0 => some ([], .persistent)
+    | some .emptyWithCapacity, 1 | some .size, 1 | some .usize, 1 => some ([true], .owned)
+    | some .mk, 1 | some .data, 1 => some ([false], .owned)
+    | some .push, 2 => some ([false, true], .owned)
+    | some .getBang, 2 | some .decEq, 2 | some .decidableLT, 2 | some .compare, 2 =>
       some ([true, true], .owned)
-    | "mk", 2 | "toList", 2 | "pop", 2 => some ([true, false], .owned)
-    | "push", 3 => some ([true, false, false], .owned)
-    | "replicate", 3 => some ([true, true, false], .owned)
-    | "get!Internal", 4 => some ([true, true, true, true], .owned)
-    | "get!InternalBorrowed", 4 => some ([true, true, true, true], .borrowed 2)
-    | "getInternal", 4 | "uget", 4 => some ([true, true, true, true], .owned)
-    | "getInternalBorrowed", 4 | "ugetBorrowed", 4 => some ([true, true, true, true], .borrowed 1)
-    | "set!", 4 => some ([true, false, true, false], .owned)
-    | "set", 5 | "uset", 5 => some ([true, false, true, false, true], .owned)
-    | "swapIfInBounds", 4 => some ([true, false, true, true], .owned)
-    | "swap", 6 => some ([true, false, true, true, true, true], .owned)
-    | "propagateMark", 4 => some ([true, true, true, false], .owned)
+    | some .get, 3 | some .uget, 3 => some ([true, true, true], .owned)
+    | some .setBang, 3 => some ([false, true, true], .owned)
+    | some .set, 4 | some .uset, 4 => some ([false, true, true, true], .owned)
+    | some .propagateMark, 2 => some ([true, false], .owned)
     | _, _ => none
-  | ["ByteArray", op] =>
-    match op, arity with
-    | "empty", 0 => some ([], .persistent)
-    | "emptyWithCapacity", 1 | "size", 1 | "usize", 1 => some ([true], .owned)
-    | "mk", 1 | "data", 1 => some ([false], .owned)
-    | "push", 2 => some ([false, true], .owned)
-    | "get!", 2 | "beq", 2 | "decEq", 2 | "decidableLT", 2 | "compare", 2 =>
-      some ([true, true], .owned)
-    | "get", 3 | "uget", 3 => some ([true, true, true], .owned)
-    | "set!", 3 => some ([false, true, true], .owned)
-    | "set", 4 | "uset", 4 => some ([false, true, true, true], .owned)
-    | "propagateMark", 2 => some ([true, false], .owned)
-    | _, _ => none
-  | ["getObjTagNat"] => some (List.replicate arity true, .owned)
-  | ["System", "Platform", "getNumBits"] => some (List.replicate arity true, .owned)
-  | ["outOfBounds", "_redArg"] =>
-    if arity == 1 then some ([true], .owned) else none
-  | [ty, op] =>
-    match uintWidth? ty with
-    | some _ =>
-      match op, arity with
-      | "ofBitVec", 1 => some ([false], .owned)
-      | _, n => some (List.replicate n true, .owned)
-    | none => none
-  | _ => none
+  | some .getObjTagNat | some .getNumBits => some (List.replicate arity true, .owned)
+  | some .outOfBounds => if arity == 1 then some ([true], .owned) else none
+  | some (.uint _ op) =>
+    if arity == 1 && op == "ofBitVec" then some ([false], .owned)
+    else some (List.replicate arity true, .owned)
+  | none => none
 
 /-! ## 4. Value & Code Ownership Checking -/
 

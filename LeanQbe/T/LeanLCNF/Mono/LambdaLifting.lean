@@ -161,7 +161,7 @@ theorem mkLiftSym_not_prim (padLen idx : Nat) :
     rw [hgo]
   have hu : String.ofList ['_'] = "_" := rfl
   rw [hu] at hsd
-  unfold pIsPrimName
+  unfold pIsPrimName classifyPrim
   rw [hsd]
   rfl
 

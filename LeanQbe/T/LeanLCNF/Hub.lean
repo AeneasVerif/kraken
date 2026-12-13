@@ -78,6 +78,7 @@ public import LeanQbe.T.LeanLCNF.Perceus.InsertRC
 public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMut
 public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMutCore
 public import LeanQbe.T.LeanLCNF.Perceus.Sound
+public import LeanQbe.T.LeanLCNF.PrimOp
 public import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 public import LeanQbe.T.LeanLCNF.Runtime.Io.Program
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

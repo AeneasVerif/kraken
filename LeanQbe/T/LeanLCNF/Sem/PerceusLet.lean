@@ -1165,7 +1165,7 @@ public theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEn
         jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := by
       intro e he
       rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
+      exact hjmut e0 he0
     have hjmp : (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map JpEntry.info =
         jpsOk.map JpEntry.info := by simp
     have hpb' : ∀ e ∈ jpsOk.map (fun e => { e with mutVars := x :: e.mutVars }),

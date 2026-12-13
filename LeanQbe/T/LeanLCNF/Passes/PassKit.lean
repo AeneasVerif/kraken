@@ -273,14 +273,14 @@ theorem valUsesVar_false_of_gt {v : LcVal} {x : Nat} (h : valMaxId v < x) :
   | lit _ | erased => rfl
   | ap f as =>
     simp only [valMaxId, Nat.max_lt] at h
-    simp [valUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1), argsUseVar_false_of_gt h.2]
+    dsimp only [valUsesVar]; simp [beq_false_of_ne (Nat.ne_of_lt h.1), argsUseVar_false_of_gt h.2]
   | ctor _ as | fap _ as | pap _ as =>
     simp only [valMaxId] at h; exact argsUseVar_false_of_gt h
   | oproj _ y | uproj _ y | sproj _ _ y | reset _ y | box _ y | unbox y | isShared y =>
     simp only [valMaxId] at h; exact beq_false_of_ne (Nat.ne_of_lt h)
   | reuse y _ _ as =>
     simp only [valMaxId, Nat.max_lt] at h
-    simp [valUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1), argsUseVar_false_of_gt h.2]
+    dsimp only [valUsesVar]; simp [beq_false_of_ne (Nat.ne_of_lt h.1), argsUseVar_false_of_gt h.2]
 
 theorem paramsHasId_false_of_gt :
     ∀ {ps : List LcParam} {x : Nat}, maxParamIds ps < x → paramsHasId x ps = false
@@ -299,28 +299,31 @@ theorem codeUsesVar_false_of_gt :
     ∀ (c : LcCode) {x : Nat}, codeMaxId c < x → codeUsesVar x c = false
   | .let_ _ _ v k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, valUsesVar_false_of_gt h.2.1, codeUsesVar_false_of_gt k h.2.2]
+    dsimp only [codeUsesVar]; simp [valUsesVar_false_of_gt h.2.1, codeUsesVar_false_of_gt k h.2.2]
   | .jp _ _ b k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, codeUsesVar_false_of_gt b h.2.2.1, codeUsesVar_false_of_gt k h.2.2.2]
+    dsimp only [codeUsesVar]
+    simp [codeUsesVar_false_of_gt b h.2.2.1, codeUsesVar_false_of_gt k h.2.2.2]
   | .jmp _ as, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h; exact argsUseVar_false_of_gt h.2
   | .cases y alts, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1), altsUseVar_false_of_gt alts h.2]
+    dsimp only [codeUsesVar]
+    simp [beq_false_of_ne (Nat.ne_of_lt h.1), altsUseVar_false_of_gt alts h.2]
   | .ret a, _, h => argUsesVar_false_of_gt h
   | .unreach, _, _ => rfl
   | .oset y _ a k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1),
+    dsimp only [codeUsesVar]; simp [beq_false_of_ne (Nat.ne_of_lt h.1),
       argUsesVar_false_of_gt h.2.1, codeUsesVar_false_of_gt k h.2.2]
   | .uset y _ z k, _, h | .sset y _ _ z _ k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1),
+    dsimp only [codeUsesVar]; simp [beq_false_of_ne (Nat.ne_of_lt h.1),
       beq_false_of_ne (Nat.ne_of_lt h.2.1), codeUsesVar_false_of_gt k h.2.2]
   | .setTag y _ k, _, h | .inc y _ _ k, _, h | .dec y _ _ k, _, h | .del y k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesVar, beq_false_of_ne (Nat.ne_of_lt h.1), codeUsesVar_false_of_gt k h.2]
+    dsimp only [codeUsesVar]
+    simp [beq_false_of_ne (Nat.ne_of_lt h.1), codeUsesVar_false_of_gt k h.2]
 
 /-- No variable strictly above `altsMaxId alts` occurs free in `alts`. -/
 theorem altsUseVar_false_of_gt :
@@ -341,7 +344,8 @@ theorem codeUsesJp_false_of_gt :
     simp only [codeMaxId, Nat.max_lt] at h; exact codeUsesJp_false_of_gt k h.2
   | .jp _ _ b k, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h
-    simp [codeUsesJp, codeUsesJp_false_of_gt b h.2.2.1, codeUsesJp_false_of_gt k h.2.2.2]
+    dsimp only [codeUsesJp]
+    simp [codeUsesJp_false_of_gt b h.2.2.1, codeUsesJp_false_of_gt k h.2.2.2]
   | .jmp j' _, _, h => by
     simp only [codeMaxId, Nat.max_lt] at h; exact beq_false_of_ne (Nat.ne_of_lt h.1)
   | .cases _ alts, _, h => by
@@ -425,21 +429,21 @@ theorem PVal.wp_env_agree {ar : PArity} {Δ : PEnv} {ρ₁ ρ₂ : PValEnv} {ty 
   | erased => exact hwp
   | ap f as =>
     dsimp only [PVal.wp] at hwp ⊢
-    rw [← h f (by simp [valUsesVar]),
-      ← PValEnv.evalArgs_agree (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← h f (by dsimp only [valUsesVar]; simp),
+      ← PValEnv.evalArgs_agree (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
   | ctor _ as | fap _ as | pap _ as =>
     dsimp only [PVal.wp] at hwp ⊢
-    rw [← PValEnv.evalArgs_agree (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← PValEnv.evalArgs_agree (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
   | oproj _ x | uproj _ x | sproj _ _ x | reset _ x | box _ x | unbox x | isShared x =>
     dsimp only [PVal.wp] at hwp ⊢
-    rw [← h x (by simp [valUsesVar])]
+    rw [← h x (by dsimp only [valUsesVar]; simp)]
     exact hwp
   | reuse x _ _ as =>
     dsimp only [PVal.wp] at hwp ⊢
-    rw [← h x (by simp [valUsesVar]),
-      ← PValEnv.evalArgs_agree (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← h x (by dsimp only [valUsesVar]; simp),
+      ← PValEnv.evalArgs_agree (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
 
 theorem PVal.wp_elim {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
@@ -449,7 +453,7 @@ theorem PVal.wp_elim {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
   cases v with
   | lit l => cases l <;> exact ⟨_, h⟩
   | erased => exact ⟨.erased, h⟩
-  | ap _ _ => simp [valIsEliminable] at hpure
+  | ap _ _ => dsimp only [valIsEliminable] at hpure; simp at hpure
   | ctor ci as =>
     dsimp only [PVal.wp] at h
     cases has : ρ.evalArgs as with
@@ -475,7 +479,7 @@ theorem PVal.wp_elim {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
     | none => simp [hp] at h
     | some r => simp only [hp] at h; exact ⟨r, h⟩
   | fap f as =>
-    simp only [valIsEliminable, Bool.and_eq_true, bne_iff_ne] at hpure
+    dsimp only [valIsEliminable] at hpure; simp only [Bool.and_eq_true, bne_iff_ne] at hpure
     dsimp only [PVal.wp] at h
     cases has : ρ.evalArgs as with
     | none => simp [has] at h
@@ -523,13 +527,13 @@ theorem PWp_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
   | .let_ z ty v k, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
     refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx)
-      (PVal.wp_env_agree (fun x hx => hρ x (by simp [codeUsesVar, hx])) h)
+      (PVal.wp_env_agree (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) h)
     refine PWp_env_agree k (fun x hx => ?_) (fun j hj => hJ j hj) hk
     by_cases hxz : x = z
     · subst hxz; simp [PValEnv.set]
     · have hne : (z != x) = true := bne_iff_ne.mpr (Ne.symm hxz)
       simp only [PValEnv.set, hxz, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hne, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hne, hx])
   | .jp j ps body k, J₁, J₂, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
     intro Jj hcl
@@ -540,37 +544,37 @@ theorem PWp_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
       · subst hij; simpa [PJEnv.set] using h1
       · simp only [PJEnv.set, hij, ↓reduceIte] at h1 ⊢
         exact hJ i (hi (bne_iff_ne.mpr (Ne.symm hij))) vs h1
-    refine PWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
-      (fun i hi => hJset i fun hne => by simp [codeUsesJp, hne, hi]) (h Jj ?_)
+    refine PWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
+      (fun i hi => hJset i fun hne => by dsimp only [codeUsesJp]; simp [hne, hi]) (h Jj ?_)
     intro as hlen hb1
     refine hcl as hlen (PWp_env_agree body ?_
-      (fun i hi => hJset i fun hne => by simp [codeUsesJp, hne, hi]) hb1)
+      (fun i hi => hJset i fun hne => by dsimp only [codeUsesJp]; simp [hne, hi]) hb1)
     intro x hx
-    exact PValEnv.bindAll_agree hlen fun hnm => hρ x (by simp [codeUsesVar, hnm, hx])
+    exact PValEnv.bindAll_agree hlen fun hnm => hρ x (by dsimp only [codeUsesVar]; simp [hnm, hx])
   | .jmp j as, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← PValEnv.evalArgs_agree (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
+    rw [← PValEnv.evalArgs_agree (fun x hx => hρ x hx)]
     cases hev : ρ₁.evalArgs as <;> simp [hev] at h ⊢
-    exact hJ j (by simp [codeUsesJp]) _ h
+    exact hJ j (by dsimp only [codeUsesJp]; simp) _ h
   | .cases y alts, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← hρ y (by simp [codeUsesVar])]
+    rw [← hρ y (by dsimp only [codeUsesVar]; simp)]
     cases ht : (ρ₁ y).bind PVal.tag? <;> simp [ht] at h ⊢
     exact PWpCtorAlts_env_agree _ alts
       (PWpDfltAlts_env_agree alts
-        (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+        (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
         (fun j hj => hJ j hj))
-      (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
       (fun j hj => hJ j hj) h
   | .ret a, _, _, ρ₁, ρ₂, hρ, _, h => by
     dsimp only [PWp] at h ⊢
-    rw [← PValEnv.evalArg_agree (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
+    rw [← PValEnv.evalArg_agree (fun x hx => hρ x hx)]
     exact h
   | .unreach, _, _, _, _, _, _, h => h
   | .oset y i a k, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← hρ y (by simp [codeUsesVar]),
-      ← PValEnv.evalArg_agree (fun x hx => hρ x (by simp [codeUsesVar, hx]))]
+    rw [← hρ y (by dsimp only [codeUsesVar]; simp),
+      ← PValEnv.evalArg_agree (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))]
     cases hvy : ρ₁ y <;> cases hva : ρ₁.evalArg a <;> simp [hvy, hva] at h ⊢
     rename_i xv yv
     cases hs : xv.setObj i yv <;> simp [hs] at h ⊢
@@ -578,10 +582,10 @@ theorem PWp_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     by_cases hxy : x = y
     · subst hxy; simp [PValEnv.set]
     · simp only [PValEnv.set, hxy, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hx])
   | .uset y i z k, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← hρ y (by simp [codeUsesVar]), ← hρ z (by simp [codeUsesVar])]
+    rw [← hρ y (by dsimp only [codeUsesVar]; simp), ← hρ z (by dsimp only [codeUsesVar]; simp)]
     cases hvy : ρ₁ y <;> cases hvz : ρ₁ z <;> simp [hvy, hvz] at h ⊢
     rename_i xv zv
     cases hs : xv.setUsize i zv <;> simp [hs] at h ⊢
@@ -589,10 +593,10 @@ theorem PWp_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     by_cases hxy : x = y
     · subst hxy; simp [PValEnv.set]
     · simp only [PValEnv.set, hxy, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hx])
   | .sset y m off z ty k, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← hρ y (by simp [codeUsesVar]), ← hρ z (by simp [codeUsesVar])]
+    rw [← hρ y (by dsimp only [codeUsesVar]; simp), ← hρ z (by dsimp only [codeUsesVar]; simp)]
     cases hvy : ρ₁ y <;> cases hvz : ρ₁ z <;> simp [hvy, hvz] at h ⊢
     rename_i xv zv
     cases hs : xv.setScalar m off ty zv <;> simp [hs] at h ⊢
@@ -600,27 +604,27 @@ theorem PWp_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     by_cases hxy : x = y
     · subst hxy; simp [PValEnv.set]
     · simp only [PValEnv.set, hxy, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hx])
   | .setTag y cidx k, _, _, ρ₁, ρ₂, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    rw [← hρ y (by simp [codeUsesVar])]
+    rw [← hρ y (by dsimp only [codeUsesVar]; simp)]
     cases hs : (ρ₁ y).bind (·.setTag cidx) <;> simp [hs] at h ⊢
     refine PWp_env_agree k (fun x hx => ?_) (fun j hj => hJ j hj) h
     by_cases hxy : x = y
     · subst hxy; simp [PValEnv.set]
     · simp only [PValEnv.set, hxy, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hx])
   | .inc _ _ _ k, _, _, _, _, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    exact PWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+    exact PWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
       (fun j hj => hJ j hj) h
   | .dec _ _ _ k, _, _, _, _, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    exact PWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+    exact PWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
       (fun j hj => hJ j hj) h
   | .del _ k, _, _, _, _, hρ, hJ, h => by
     dsimp only [PWp] at h ⊢
-    exact PWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+    exact PWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
       (fun j hj => hJ j hj) h
 
 theorem PWpCtorAlts_env_agree {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} (tag : Nat) :
@@ -735,27 +739,31 @@ theorem HVal.wp_env_agree {Δ : HEnv} {rt : BitVec 64} {ρ₁ ρ₂ : HValEnv} {
   | erased => exact h
   | ap f as =>
     have hf : ρ₁.evalArgOwn (.var f) = ρ₂.evalArgOwn (.var f) := by
-      simp [HValEnv.evalArgOwn, hρ f (by simp [valUsesVar])]
-    have has := HValEnv.evalArgsOwn_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
+      simp [HValEnv.evalArgOwn, hρ f (by dsimp only [valUsesVar]; simp)]
+    have has := HValEnv.evalArgsOwn_agree (as := as) fun x hx =>
+      hρ x (by dsimp only [valUsesVar]; simp [hx])
     dsimp only [HVal.wp] at h ⊢; rwa [← hf, ← has]
   | ctor _ as =>
-    have has := HValEnv.evalObjArgs_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
+    have has := HValEnv.evalObjArgs_agree (as := as) fun x hx =>
+      hρ x (by dsimp only [valUsesVar]; simp [hx])
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
   | fap _ as | pap _ as =>
-    have has := HValEnv.evalArgsOwn_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
+    have has := HValEnv.evalArgsOwn_agree (as := as) fun x hx =>
+      hρ x (by dsimp only [valUsesVar]; simp [hx])
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
   | oproj _ x | uproj _ x | sproj _ _ x | reset _ x | unbox x | isShared x =>
     have hx : ρ₁.getBV64? x = ρ₂.getBV64? x := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ x (by simp [valUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ x (by dsimp only [valUsesVar]; simp)]
     dsimp only [HVal.wp] at h ⊢; rwa [← hx]
   | box t x =>
     have hx : ρ₁.evalArgAt (.var x) t = ρ₂.evalArgAt (.var x) t := by
-      simp [HValEnv.evalArgAt, hρ x (by simp [valUsesVar])]
+      simp [HValEnv.evalArgAt, hρ x (by dsimp only [valUsesVar]; simp)]
     dsimp only [HVal.wp] at h ⊢; rwa [← hx]
   | reuse x _ _ as =>
     have hx : ρ₁.getBV64? x = ρ₂.getBV64? x := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ x (by simp [valUsesVar])]
-    have has := HValEnv.evalObjArgs_agree (as := as) (fun y hy => hρ y (by simp [valUsesVar, hy]))
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ x (by dsimp only [valUsesVar]; simp)]
+    have has := HValEnv.evalObjArgs_agree (as := as) fun y hy =>
+      hρ y (by dsimp only [valUsesVar]; simp [hy])
     dsimp only [HVal.wp] at h ⊢; rwa [← hx, ← has]
 
 mutual
@@ -768,13 +776,13 @@ theorem HWp_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost} {X
   | .let_ z ty v k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     refine HVal.wp_conseq (HEnv.le_refl Δ) (fun r σ' hk => ?_) (fun _ _ hx => hx)
-      (HVal.wp_env_agree (fun x hx => hρ x (by simp [codeUsesVar, hx])) h)
+      (HVal.wp_env_agree (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) h)
     refine HWp_env_agree k (fun x hx => ?_) (fun j hj => hJ j hj) hk
     by_cases hxz : x = z
     · subst hxz; simp [HValEnv.set]
     · have hne : (z != x) = true := bne_iff_ne.mpr (Ne.symm hxz)
       simp only [HValEnv.set, hxz, ↓reduceIte]
-      exact hρ x (by simp [codeUsesVar, hne, hx])
+      exact hρ x (by dsimp only [codeUsesVar]; simp [hne, hx])
   | .jp j ps body k, J₁, J₂, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     intro Jj hcl
@@ -785,83 +793,84 @@ theorem HWp_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost} {X
       · subst hij; simpa [HJEnv.set] using h1
       · simp only [HJEnv.set, hij, ↓reduceIte] at h1 ⊢
         exact hJ i (hi (bne_iff_ne.mpr (Ne.symm hij))) ws σ' h1
-    refine HWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
-      (fun i hi => hJset i fun hne => by simp [codeUsesJp, hne, hi]) (h Jj ?_)
+    refine HWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
+      (fun i hi => hJset i fun hne => by dsimp only [codeUsesJp]; simp [hne, hi]) (h Jj ?_)
     intro as σ' hpm hb1
     refine hcl as σ' hpm (HWp_env_agree body ?_
-      (fun i hi => hJset i fun hne => by simp [codeUsesJp, hne, hi]) hb1)
+      (fun i hi => hJset i fun hne => by dsimp only [codeUsesJp]; simp [hne, hi]) hb1)
     intro x hx
     cases hsh : paramsHasId x ps with
     | true => exact HValEnv.bindAll_agree hpm (Or.inl hsh)
     | false =>
-      exact HValEnv.bindAll_agree hpm (Or.inr (hρ x (by simp [codeUsesVar, hsh, hx])))
+      exact HValEnv.bindAll_agree hpm (Or.inr (hρ x (by dsimp only [codeUsesVar]; simp [hsh, hx])))
   | .jmp j as, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
-    rw [← HValEnv.evalArgsOwn_agree (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
+    rw [← HValEnv.evalArgsOwn_agree (fun x hx => hρ x hx)]
     cases hev : ρ₁.evalArgsOwn as <;> simp [hev] at h ⊢
-    exact hJ j (by simp [codeUsesJp]) _ _ h
+    exact hJ j (by dsimp only [codeUsesJp]; simp) _ _ h
   | .cases y alts, _, _, ρ₁, ρ₂, σ, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     rcases h with ⟨tag, htag, halts⟩
     have htag2 : σ.casesTag ρ₂ y tag := by
-      simpa only [HState.casesTag, ← hρ y (by simp [codeUsesVar])] using htag
+      simpa only [HState.casesTag, ← hρ y (by dsimp only [codeUsesVar]; simp)] using htag
     exact ⟨tag, htag2, HWpCtorAlts_env_agree tag alts
       (fun _ hd => HWpDfltAlts_env_agree alts
-        (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+        (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
         (fun j hj => hJ j hj) hd)
-      (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
       (fun j hj => hJ j hj) halts⟩
   | .ret a, _, _, ρ₁, ρ₂, _, hρ, _, h => by
     dsimp only [HWp] at h ⊢
-    rw [← HValEnv.evalArgAt_agree retTy (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
+    rw [← HValEnv.evalArgAt_agree retTy (fun x hx => hρ x hx)]
     exact h
   | .unreach, _, _, _, _, _, _, _, h => h
   | .oset y _ a k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
-    rw [← hy, ← HValEnv.evalArgAt_agree .tobject (fun x hx => hρ x (by simp [codeUsesVar, hx]))]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by dsimp only [codeUsesVar]; simp)]
+    rw [← hy, ← HValEnv.evalArgAt_agree .tobject fun x hx =>
+      hρ x (by dsimp only [codeUsesVar]; simp [hx])]
     cases h1 : ρ₁.getBV64? y <;> cases h2 : (ρ₁.evalArgAt a .tobject).bind Word.toBV64? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, HWp_env_agree k
-      (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk⟩
   | .uset y _ z k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by dsimp only [codeUsesVar]; simp)]
     have hz : ρ₁.getBV64? z = ρ₂.getBV64? z := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ z (by simp [codeUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ z (by dsimp only [codeUsesVar]; simp)]
     rw [← hy, ← hz]
     cases h1 : ρ₁.getBV64? y <;> cases h2 : ρ₁.getBV64? z <;> simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, c4, HWp_env_agree k
-      (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk⟩
   | .sset y _ _ z ty k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by dsimp only [codeUsesVar]; simp)]
     have hz : ρ₁.evalArgAt (.var z) ty = ρ₂.evalArgAt (.var z) ty := by
-      simp [HValEnv.evalArgAt, hρ z (by simp [codeUsesVar])]
+      simp [HValEnv.evalArgAt, hρ z (by dsimp only [codeUsesVar]; simp)]
     rw [← hy, ← hz]
     cases h1 : ρ₁.getBV64? y <;> cases h2 : (ρ₁.evalArgAt (.var z) ty).bind Word.toNat? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, c4, HWp_env_agree k
-      (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk⟩
   | .setTag y _ k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by dsimp only [codeUsesVar]; simp)]
     rw [← hy]
     cases h1 : ρ₁.getBV64? y <;> simp [h1] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, HWp_env_agree k
-      (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk⟩
   | .inc y n _ k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getTypedBV64? y = ρ₂.getTypedBV64? y := by
-      simp [HValEnv.getTypedBV64?, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getTypedBV64?, hρ y (by dsimp only [codeUsesVar]; simp)]
     rw [← hy]
     cases h1 : ρ₁.getTypedBV64? y with
     | none => simp [h1] at h
@@ -870,29 +879,30 @@ theorem HWp_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost} {X
       simp only [h1] at h ⊢
       by_cases hsk : (!ty.needsRc || n == 0) = true
       · rw [ite_eq_left hsk] at h ⊢
-        exact HWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+        exact HWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
           (fun j hj => hJ j hj) h
       · rw [ite_eq_right hsk] at h ⊢
         by_cases hsc : (addr &&& 1#64) ≠ 0#64
         · rw [ite_eq_left hsc] at h ⊢
-          exact ⟨h.1, h.2.1, HWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+          exact ⟨h.1, h.2.1,
+            HWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
             (fun j hj => hJ j hj) h.2.2⟩
         · rw [ite_eq_right hsc] at h ⊢
           rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
           exact ⟨idx, hidx, c1, c2, c3, HWp_env_agree k
-            (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
+            (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk⟩
   | .dec y n _ k, _, _, ρ₁, ρ₂, σ, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getTypedBV64? y = ρ₂.getTypedBV64? y := by
-      simp [HValEnv.getTypedBV64?, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getTypedBV64?, hρ y (by dsimp only [codeUsesVar]; simp)]
     rw [← hy]
     cases h1 : ρ₁.getTypedBV64? y <;> simp [h1] at h ⊢
     exact HDecN_mono (fun _ hk => HWp_env_agree k
-      (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk) n σ h
+      (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx])) (fun j hj => hJ j hj) hk) n σ h
   | .del y k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
     dsimp only [HWp] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
-      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by dsimp only [codeUsesVar]; simp)]
     rw [← hy]
     cases h1 : ρ₁.getBV64? y with
     | none => simp [h1] at h
@@ -900,12 +910,12 @@ theorem HWp_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost} {X
       simp only [h1] at h ⊢
       by_cases hsc : (addr &&& 1#64) ≠ 0#64
       · rw [ite_eq_left hsc] at h ⊢
-        exact HWp_env_agree k (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+        exact HWp_env_agree k (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
           (fun j hj => hJ j hj) h
       · rw [ite_eq_right hsc] at h ⊢
         rcases h with ⟨idx, hidx, ha1, hk⟩
         exact ⟨idx, hidx, ha1, fun st' m1 m2 m3 => HWp_env_agree k
-          (fun x hx => hρ x (by simp [codeUsesVar, hx]))
+          (fun x hx => hρ x (by dsimp only [codeUsesVar]; simp [hx]))
           (fun j hj => hJ j hj) (hk st' m1 m2 m3)⟩
 
 theorem HWpCtorAlts_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
@@ -1157,20 +1167,20 @@ theorem PVal.wp_subst {ar : PArity} {Δ : PEnv} {sub : List (Nat × Nat)}
   | erased => exact hwp
   | ap f as =>
     dsimp only [substVal, PVal.wp] at hwp ⊢
-    rw [← h f (by simp [valUsesVar]),
-      ← evalArgs_subst (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← h f (by dsimp only [valUsesVar]; simp),
+      ← evalArgs_subst (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
   | ctor _ as | fap _ as | pap _ as =>
     dsimp only [substVal, PVal.wp] at hwp ⊢
-    rw [← evalArgs_subst (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← evalArgs_subst (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
   | oproj _ x | uproj _ x | sproj _ _ x | reset _ x | box _ x | unbox x | isShared x =>
     dsimp only [substVal, PVal.wp] at hwp ⊢
-    rw [← h x (by simp [valUsesVar])]; exact hwp
+    rw [← h x (by dsimp only [valUsesVar]; simp)]; exact hwp
   | reuse x _ _ as =>
     dsimp only [substVal, PVal.wp] at hwp ⊢
-    rw [← h x (by simp [valUsesVar]),
-      ← evalArgs_subst (fun y hy => h y (by simp [valUsesVar, hy]))]
+    rw [← h x (by dsimp only [valUsesVar]; simp),
+      ← evalArgs_subst (fun y hy => h y (by dsimp only [valUsesVar]; simp [hy]))]
     exact hwp
 
 theorem SubstOk.keepLet {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
@@ -1183,9 +1193,9 @@ theorem SubstOk.keepLet {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
   · subst hyx; rw [substVar_filter_eq]; simp [PValEnv.set]
   · rw [substVar_filter_ne _ hyx]
     have hne : substVar sub y ≠ x :=
-      substVar_ne_of_noShadow hns (by simp [codeBindsOrMutates]) hyx
+      substVar_ne_of_noShadow hns (by dsimp only [codeBindsOrMutates]; simp) hyx
     simp only [PValEnv.set, hyx, hne, ↓reduceIte]
-    exact hok y (by simp [codeUsesVar, hy, Ne.symm hyx])
+    exact hok y (by dsimp only [codeUsesVar]; simp [hy, Ne.symm hyx])
 
 theorem SubstOk.dropLet {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
     {x y' : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} {r : PVal}
@@ -1197,7 +1207,7 @@ theorem SubstOk.dropLet {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
   · subst hzx; rw [substVar_cons_eq, hr]; simp [PValEnv.set]
   · rw [substVar_cons_ne _ hzx, substVar_filter_ne _ hzx]
     simp only [PValEnv.set, hzx, ↓reduceIte]
-    exact hok z (by simp [codeUsesVar, hz, Ne.symm hzx])
+    exact hok z (by dsimp only [codeUsesVar]; simp [hz, Ne.symm hzx])
 
 theorem SubstOk.jpBody {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
     {j : Nat} {ps : List LcParam} {b k : LcCode} {as : List PVal}
@@ -1217,10 +1227,10 @@ theorem SubstOk.jpBody {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
       rcases substVar_eq_self_or_mem sub y with heq | hm
       · rw [heq]; exact hmem
       · have h0 := hns _ hm
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
+        dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0
         exact h0.1.1
     rw [PValEnv.bindAll_of_not_mem hmem, PValEnv.bindAll_of_not_mem htarget]
-    exact hok y (by simp [codeUsesVar, hmem, hy])
+    exact hok y (by dsimp only [codeUsesVar]; simp [hmem, hy])
 
 theorem SubstOk.mutStep {sub : List (Nat × Nat)} {ρ₁ ρ₂ : PValEnv}
     {x : Nat} {c k : LcCode} (xv' : PVal)
@@ -1254,12 +1264,12 @@ theorem PWp_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
   | .let_ x ty v k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
     refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx)
-      (PVal.wp_subst (fun y hy => hok y (by simp [codeUsesVar, hy])) hwp)
+      (PVal.wp_subst (fun y hy => hok y (by dsimp only [codeUsesVar]; simp [hy])) hwp)
     exact PWp_substCode k (sub.filter fun p => p.1 != x)
       (SubstOk.keepLet r hok hns)
       (fun p hp => by
         have h0 := hns p (List.mem_filter.mp hp).1
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
+        dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
       (fun p hp => hnm p (List.mem_filter.mp hp).1) hk
   | .jp j ps b k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
@@ -1274,43 +1284,43 @@ theorem PWp_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     refine PWp_substCode k sub hok_k hns_k hnm_k (hwp Jj fun as hlen hb => ?_)
     have hns_b : NoShadow (sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
       have h0 := hns p (List.mem_filter.mp hp).1
-      simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.1.2
+      dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.1.2
     have hnm_b : NoMutKey (sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
       have h0 := hnm p (List.mem_filter.mp hp).1
-      simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.1
+      dsimp only [codeMutatesVar] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.1
     exact hcl as hlen (PWp_substCode b _ (SubstOk.jpBody hlen hok hns) hns_b hnm_b hb)
   | .jmp j as, sub, J, ρ₁, ρ₂, hok, _, _, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
-    rw [← evalArgs_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
+    rw [← evalArgs_subst (fun y hy => hok y hy)]
     exact hwp
   | .cases x alts, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
-    rw [← hok x (by simp [codeUsesVar])]
+    rw [← hok x (by dsimp only [codeUsesVar]; simp)]
     cases ht : (ρ₁ x).bind PVal.tag? with
     | none => simp [ht] at hwp
     | some tag =>
       simp only [ht] at hwp ⊢
       exact PWpCtorAlts_substCode alts sub
-        (fun y hy => hok y (by simp [codeUsesVar, hy]))
-        (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-        (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
+        (fun y hy => hok y (by dsimp only [codeUsesVar]; simp [hy]))
+        (fun p hp => by exact hns p hp)
+        (fun p hp => by exact hnm p hp)
         (PWpDfltAlts_substCode alts sub
-          (fun y hy => hok y (by simp [codeUsesVar, hy]))
-          (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-          (fun p hp => by simpa [codeMutatesVar] using hnm p hp))
+          (fun y hy => hok y (by dsimp only [codeUsesVar]; simp [hy]))
+          (fun p hp => by exact hns p hp)
+          (fun p hp => by exact hnm p hp))
         hwp
   | .ret a, sub, J, ρ₁, ρ₂, hok, _, _, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
-    rw [← evalArg_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
+    rw [← evalArg_subst (fun y hy => hok y hy)]
     exact hwp
   | .unreach, _, _, _, _, _, _, _, hwp => hwp
   | .oset x i y k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
     have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
+      substVar_eq_self_of_noMutKey hnm (by dsimp only [codeMutatesVar]; simp)
     have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by simp [codeUsesVar, hz]))]
+      have h0 := hok x (by dsimp only [codeUsesVar]; simp); rwa [hx_self] at h0
+    rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by dsimp only [codeUsesVar]; simp [hz]))]
     cases hx : ρ₁ x <;> cases hy' : ρ₁.evalArg y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
     cases hs : xv.setObj i yv with
@@ -1318,22 +1328,23 @@ theorem PWp_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     | some xv' =>
       simp only [hs] at hwp ⊢
       exact PWp_substCode k sub
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+        (SubstOk.mutStep xv' hok hns hnm (by dsimp only [codeBindsOrMutates]; simp)
+          (by dsimp only [codeMutatesVar]; simp)
+          (fun z hz => by dsimp only [codeUsesVar]; simp [hz]))
         (fun p hp => by
           have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         (fun p hp => by
           have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeMutatesVar] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         hwp
   | .uset x i y k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
     have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
+      substVar_eq_self_of_noMutKey hnm (by dsimp only [codeMutatesVar]; simp)
     have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
+      have h0 := hok x (by dsimp only [codeUsesVar]; simp); rwa [hx_self] at h0
+    rw [← hx_eq, ← hok y (by dsimp only [codeUsesVar]; simp)]
     cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
     cases hs : xv.setUsize i yv with
@@ -1341,22 +1352,23 @@ theorem PWp_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     | some xv' =>
       simp only [hs] at hwp ⊢
       exact PWp_substCode k sub
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+        (SubstOk.mutStep xv' hok hns hnm (by dsimp only [codeBindsOrMutates]; simp)
+          (by dsimp only [codeMutatesVar]; simp)
+          (fun z hz => by dsimp only [codeUsesVar]; simp [hz]))
         (fun p hp => by
           have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         (fun p hp => by
           have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeMutatesVar] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         hwp
   | .sset x n off y ty k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
     have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
+      substVar_eq_self_of_noMutKey hnm (by dsimp only [codeMutatesVar]; simp)
     have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
+      have h0 := hok x (by dsimp only [codeUsesVar]; simp); rwa [hx_self] at h0
+    rw [← hx_eq, ← hok y (by dsimp only [codeUsesVar]; simp)]
     cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
     cases hs : xv.setScalar n off ty yv with
@@ -1364,42 +1376,44 @@ theorem PWp_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
     | some xv' =>
       simp only [hs] at hwp ⊢
       exact PWp_substCode k sub
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+        (SubstOk.mutStep xv' hok hns hnm (by dsimp only [codeBindsOrMutates]; simp)
+          (by dsimp only [codeMutatesVar]; simp)
+          (fun z hz => by dsimp only [codeUsesVar]; simp [hz]))
         (fun p hp => by
           have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         (fun p hp => by
           have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeMutatesVar] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         hwp
   | .setTag x cidx k, sub, J, ρ₁, ρ₂, hok, hns, hnm, hwp => by
     dsimp only [substCode, PWp] at hwp ⊢
     have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
+      substVar_eq_self_of_noMutKey hnm (by dsimp only [codeMutatesVar]; simp)
     have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+      have h0 := hok x (by dsimp only [codeUsesVar]; simp); rwa [hx_self] at h0
     rw [← hx_eq]
     cases hs : (ρ₁ x).bind (·.setTag cidx) with
     | none => simp [hs] at hwp
     | some xv' =>
       simp only [hs] at hwp ⊢
       exact PWp_substCode k sub
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+        (SubstOk.mutStep xv' hok hns hnm (by dsimp only [codeBindsOrMutates]; simp)
+          (by dsimp only [codeMutatesVar]; simp)
+          (fun z hz => by dsimp only [codeUsesVar]; simp [hz]))
         (fun p hp => by
           have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeBindsOrMutates] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         (fun p hp => by
           have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
+          dsimp only [codeMutatesVar] at h0; simp only [Bool.or_eq_false_iff] at h0; exact h0.2)
         hwp
   | .inc _ _ _ k, sub, _, _, _, hok, hns, hnm, hwp =>
-    PWp_substCode k sub (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm hwp
+    PWp_substCode k sub (fun z hz => hok z (by dsimp only [codeUsesVar]; simp [hz])) hns hnm hwp
   | .dec _ _ _ k, sub, _, _, _, hok, hns, hnm, hwp =>
-    PWp_substCode k sub (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm hwp
+    PWp_substCode k sub (fun z hz => hok z (by dsimp only [codeUsesVar]; simp [hz])) hns hnm hwp
   | .del _ k, sub, _, _, _, hok, hns, hnm, hwp =>
-    PWp_substCode k sub (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm hwp
+    PWp_substCode k sub (fun z hz => hok z (by dsimp only [codeUsesVar]; simp [hz])) hns hnm hwp
 
 theorem PWpCtorAlts_substCode {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
     {J : PJEnv} {ρ₁ ρ₂ : PValEnv} {tag : Nat} :
@@ -1966,14 +1980,6 @@ theorem primNatP_right_id {op : String} {va : PVal} {c : Nat} {r : PVal}
      | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
      | _ => cases h)
 
-theorem primNatP_left_id {op : String} {c : Nat} {vb : PVal} {r : PVal}
-    (hop : (c = 0 ∧ (op = "add" ∨ op = "lor" ∨ op = "xor" ∨ op = "gcd")) ∨
-           (c = 1 ∧ op = "mul"))
-    (h : primNatP op [.nat c, vb] = some r) : r = vb := by
-  rcases hop with ⟨rfl, rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
-    (cases vb with
-     | nat b => dsimp only [primNatP] at h; injection h with h; simp [← h]
-     | _ => cases h)
 
 theorem primNatP_absorb {op : String} {va vb r : PVal}
     (hop : (va = .nat 0 ∧ (op = "sub" ∨ op = "mul" ∨ op = "land")) ∨
@@ -1995,13 +2001,8 @@ theorem primNatP_absorb {op : String} {va vb r : PVal}
     | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h, Nat.mod_one]
     | _ => cases h
 
-theorem primNatP_pow_zero {va r : PVal}
-    (h : primNatP "pow" [va, .nat 0] = some r) : r = .nat 1 := by
-  cases va with
-  | nat a => dsimp only [primNatP] at h; injection h with h; exact h.symm
-  | _ => cases h
 
-theorem primNatP_diag_id {op : String} {va r : PVal}
+private theorem primNatP_diag_id {op : String} {va r : PVal}
     (hop : op = "land" ∨ op = "lor")
     (h : primNatP op [va, va] = some r) : r = va := by
   rcases hop with rfl | rfl <;>
@@ -2009,7 +2010,7 @@ theorem primNatP_diag_id {op : String} {va r : PVal}
      | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
      | _ => cases h)
 
-theorem primNatP_diag_zero {op : String} {va r : PVal}
+private theorem primNatP_diag_zero {op : String} {va r : PVal}
     (hop : op = "sub" ∨ op = "xor")
     (h : primNatP op [va, va] = some r) : r = .nat 0 := by
   rcases hop with rfl | rfl <;>
@@ -2017,7 +2018,7 @@ theorem primNatP_diag_zero {op : String} {va r : PVal}
      | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
      | _ => cases h)
 
-theorem primNatP_diag_true {op : String} {va r : PVal}
+private theorem primNatP_diag_true {op : String} {va r : PVal}
     (hop : op = "decEq" ∨ op = "beq" ∨ op = "decLe" ∨ op = "ble")
     (h : primNatP op [va, va] = some r) : r = PVal.bool true := by
   rcases hop with rfl | rfl | rfl | rfl <;>
@@ -2025,7 +2026,7 @@ theorem primNatP_diag_true {op : String} {va r : PVal}
      | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
      | _ => cases h)
 
-theorem primNatP_diag_false {op : String} {va r : PVal}
+private theorem primNatP_diag_false {op : String} {va r : PVal}
     (hop : op = "decLt" ∨ op = "blt")
     (h : primNatP op [va, va] = some r) : r = PVal.bool false := by
   rcases hop with rfl | rfl <;>
@@ -2084,35 +2085,9 @@ theorem primUintP_right_id {w : Nat} {op : String} {va : PVal} {c : Nat} {r : PV
     (obtain ⟨av, bv, rfl, hbv, rfl⟩ := primUintP_bin_eval h
      rw [hb0 hbv]; simp)
 
-theorem primUintP_left_id {w : Nat} {op : String} {c : Nat} {vb : PVal} {r : PVal}
-    (hop : (c = 0 ∧ (op = "add" ∨ op = "lor" ∨ op = "xor")) ∨
-           (c = 1 ∧ op = "mul"))
-    (h : primUintP w op [.bits w (BitVec.ofNat w c), vb] = some r) : r = vb := by
-  have hb0 : ∀ {z : Nat} {av : BitVec w}, PVal.bits w (BitVec.ofNat w z) = PVal.bits w av →
-      av = BitVec.ofNat w z := fun e => by
-    have ht : (PVal.bits w (BitVec.ofNat w _)).toBits? w = (PVal.bits w _).toBits? w :=
-      congrArg (·.toBits? w) e
-    simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
-  rcases hop with ⟨rfl, rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
-    (obtain ⟨av, bv, hav, rfl, rfl⟩ := primUintP_bin_eval h
-     rw [hb0 hav]; simp)
 
-theorem primUintP_absorb_zero {w : Nat} {op : String} {va vb r : PVal}
-    (hop : (va = .bits w (BitVec.ofNat w 0) ∨ vb = .bits w (BitVec.ofNat w 0)) ∧
-           (op = "mul" ∨ op = "land"))
-    (h : primUintP w op [va, vb] = some r) : r = .bits w (BitVec.ofNat w 0) := by
-  have hb0 : ∀ {bv : BitVec w}, PVal.bits w (BitVec.ofNat w 0) = PVal.bits w bv →
-      bv = BitVec.ofNat w 0 := fun e => by
-    have ht : (PVal.bits w (BitVec.ofNat w 0)).toBits? w = (PVal.bits w _).toBits? w :=
-      congrArg (·.toBits? w) e
-    simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
-  rcases hop with ⟨rfl | rfl, rfl | rfl⟩
-  · obtain ⟨av, bv, hav, _, rfl⟩ := primUintP_bin_eval h; rw [hb0 hav]; simp
-  · obtain ⟨av, bv, hav, _, rfl⟩ := primUintP_bin_eval h; rw [hb0 hav]; simp
-  · obtain ⟨av, bv, _, hbv, rfl⟩ := primUintP_bin_eval h; rw [hb0 hbv]; simp
-  · obtain ⟨av, bv, _, hbv, rfl⟩ := primUintP_bin_eval h; rw [hb0 hbv]; simp
 
-theorem primUintP_diag_id {w : Nat} {op : String} {va r : PVal}
+private theorem primUintP_diag_id {w : Nat} {op : String} {va r : PVal}
     (hop : op = "land" ∨ op = "lor")
     (h : primUintP w op [va, va] = some r) : r = va := by
   rcases hop with rfl | rfl <;>
@@ -2122,7 +2097,7 @@ theorem primUintP_diag_id {w : Nat} {op : String} {va r : PVal}
        simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
      rw [heq, hva]; simp)
 
-theorem primUintP_diag_zero {w : Nat} {op : String} {va r : PVal}
+private theorem primUintP_diag_zero {w : Nat} {op : String} {va r : PVal}
     (hop : op = "sub" ∨ op = "xor")
     (h : primUintP w op [va, va] = some r) : r = .bits w (BitVec.ofNat w 0) := by
   rcases hop with rfl | rfl <;>
@@ -2132,7 +2107,7 @@ theorem primUintP_diag_zero {w : Nat} {op : String} {va r : PVal}
        simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
      rw [heq]; simp)
 
-theorem primUintP_diag_true {w : Nat} {op : String} {va r : PVal}
+private theorem primUintP_diag_true {w : Nat} {op : String} {va r : PVal}
     (hop : op = "decEq" ∨ op = "beq" ∨ op = "decLe" ∨ op = "ble")
     (h : primUintP w op [va, va] = some r) : r = PVal.bool true := by
   rcases hop with rfl | rfl | rfl | rfl <;>
@@ -2142,7 +2117,7 @@ theorem primUintP_diag_true {w : Nat} {op : String} {va r : PVal}
        simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
      rw [heq]; simp)
 
-theorem primUintP_diag_false {w : Nat} {op : String} {va r : PVal}
+private theorem primUintP_diag_false {w : Nat} {op : String} {va r : PVal}
     (hop : op = "decLt" ∨ op = "blt")
     (h : primUintP w op [va, va] = some r) : r = PVal.bool false := by
   rcases hop with rfl | rfl <;>
@@ -2164,40 +2139,6 @@ theorem primUintP_diag {w : Nat} {op : String} {va r : PVal}
    fun hop => primUintP_diag_true hop h,
    fun hop => primUintP_diag_false hop h⟩
 
-theorem primIntP_right_id {op : String} {va : PVal} {c : Int} {r : PVal}
-    (hop : (c = 0 ∧ (op = "add" ∨ op = "sub")) ∨ (c = 1 ∧ op = "mul"))
-    (h : primIntP op [va, .int c] = some r) : r = va := by
-  rcases hop with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
-    (cases va with
-     | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
-     | _ => cases h)
-
-theorem primIntP_left_id {op : String} {c : Int} {vb : PVal} {r : PVal}
-    (hop : (c = 0 ∧ op = "add") ∨ (c = 1 ∧ op = "mul"))
-    (h : primIntP op [.int c, vb] = some r) : r = vb := by
-  rcases hop with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    (cases vb with
-     | int b => dsimp only [primIntP] at h; injection h with h; simp [← h]
-     | _ => cases h)
-
-theorem primIntP_diag {op : String} {va r : PVal}
-    (h : primIntP op [va, va] = some r) :
-    (op = "sub" → r = .int 0) ∧
-    ((op = "decEq" ∨ op = "decLe") → r = PVal.bool true) ∧
-    (op = "decLt" → r = PVal.bool false) := by
-  refine ⟨?_, ?_, ?_⟩
-  · rintro rfl
-    cases va with
-    | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
-    | _ => cases h
-  · rintro (rfl | rfl) <;>
-      (cases va with
-       | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
-       | _ => cases h)
-  · rintro rfl
-    cases va with
-    | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
-    | _ => cases h
 
 private theorem bits64_of_primInt64P_cmp {op : String} {va r : PVal}
     (hop : op = "decEq" ∨ op = "decLe" ∨ op = "decLt")
@@ -2208,10 +2149,14 @@ private theorem bits64_of_primInt64P_cmp {op : String} {va r : PVal}
      | bits m bv =>
        by_cases hm : m = 64
        · subst hm; exact ⟨bv, rfl⟩
-       · unfold primInt64P primInt64P.match_1 at h
+       · first
+           | change primInt64OpP .decEq [.bits m bv, .bits m bv] = some r at h
+           | change primInt64OpP .decLe [.bits m bv, .bits m bv] = some r at h
+           | change primInt64OpP .decLt [.bits m bv, .bits m bv] = some r at h
+         unfold primInt64OpP primInt64OpP.match_1 at h
          dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2,
            PVal.beq._sparseCasesOn_2] at h
-         simp only [String.reduceEq, hm, dite_false, dite_true, reduceCtorEq] at h
+         simp only [hm, dite_false] at h; cases h
      | _ => cases h)
 
 theorem primInt64P_diag {op : String} {va r : PVal}
@@ -2259,16 +2204,6 @@ theorem primStringP_diag {va r : PVal}
     rw [beq_self_eq_true] at hr; exact hr.symm
   | _ => dsimp only [primStringP] at h; cases h
 
-theorem primByteArrayP_diag {op : String} {va r : PVal}
-    (hop : op = "beq" ∨ op = "decEq")
-    (h : primByteArrayP op [va, va] = some r) : r = PVal.bool true := by
-  cases va with
-  | barr bs =>
-    rcases hop with rfl | rfl <;>
-      (dsimp only [primByteArrayP] at h
-       have hr : PVal.bool (bs == bs) = r := Option.some.inj h
-       rw [beq_self_eq_true] at hr; exact hr.symm)
-  | _ => rcases hop with rfl | rfl <;> (dsimp only [primByteArrayP] at h; cases h)
 
 theorem primP_propagateMark_id {f : String} {as : List PVal} {y r : PVal}
     (h : primP f as = some r)
@@ -2276,15 +2211,7 @@ theorem primP_propagateMark_id {f : String} {as : List PVal} {y r : PVal}
              (f = "ByteArray.propagateMark" ∧ ∃ a, as = [a, y]) ∨
              (f = "Array.propagateMark" ∧ ∃ a b c, as = [a, b, c, y])) :
     r = y := by
-  rcases hcase with ⟨rfl, a, rfl⟩ | ⟨rfl, a, rfl⟩ | ⟨rfl, a, b, c, rfl⟩
-  · have hs : splitDot "String.propagateMark" = ["String", "propagateMark"] := by decide
-    dsimp only [primP] at h; rw [hs] at h; dsimp only [primStringP] at h
-    exact (Option.some.inj h).symm
-  · have hs : splitDot "ByteArray.propagateMark" = ["ByteArray", "propagateMark"] := by decide
-    dsimp only [primP] at h; rw [hs] at h; dsimp only [primByteArrayP] at h
-    exact (Option.some.inj h).symm
-  · have hs : splitDot "Array.propagateMark" = ["Array", "propagateMark"] := by decide
-    dsimp only [primP] at h; rw [hs] at h; dsimp only [primArrayP] at h
+  rcases hcase with ⟨rfl, a, rfl⟩ | ⟨rfl, a, rfl⟩ | ⟨rfl, a, b, c, rfl⟩ <;>
     exact (Option.some.inj h).symm
 
 section WpStepEqs
