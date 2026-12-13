@@ -39,7 +39,7 @@ private theorem primUintP_eraseClo_id {f ty op : String} {w ar : Nat}
     primP f (pvs.map eraseCloPVal) = some (eraseCloPVal pv_res) ∧
     noCloRec pv_res = true := by
   have hprim_u : primUintP w op pvs = some pv_res := by
-    have hp := hpval; unfold primP at hp; rw [hsp] at hp
+    have hp := hpval; unfold primP classifyPrim at hp; rw [hsp] at hp
     rcases perceusUintWidth?_cases huw with
       ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     all_goals exact hp
@@ -77,7 +77,7 @@ private theorem primUintP_eraseClo_id {f ty op : String} {w ar : Nat}
             subst hn; exact hsafe
         have hpval' : primP f [PVal.nat n, eraseCloPVal p2] =
             some (PVal.bits w (BitVec.ofNat w n)) := by
-          unfold primP; rw [hsp]
+          unfold primP classifyPrim; rw [hsp]
           rcases perceusUintWidth?_cases huw with
             ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
           all_goals rfl
@@ -100,7 +100,8 @@ private theorem primUintP_eraseClo_id {f ty op : String} {w ar : Nat}
     rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl
     all_goals (
-      dsimp only [primUintP] at hprim_u
+      change (match PVal.toBits? w (.bits w av), PVal.toBits? w (.bits w bv) with
+        | some a, some b => some _ | _, _ => none) = some pv_res at hprim_u
       rw [toBits?_self, toBits?_self] at hprim_u
       cases hprim_u
       first | exact hclose_id rfl rfl | exact hclose_id rfl (noCloRec_bool _))
@@ -130,7 +131,7 @@ public theorem primP_eraseClo {f : String} {ar : Nat} {pvs : List PVal} {pv_res 
     ⟨rfl, rfl⟩ | ⟨rfl, h12⟩ | ⟨rfl, rfl⟩
   · rcases pvs with _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩ <;> simp at hlen
     have hp_n : primNatP op [p1, p2] = some pv_res := by
-      have h := hpval; unfold primP at h; rw [hsp] at h; exact h
+      have h := hpval; unfold primP classifyPrim at h; rw [hsp] at h; exact h
     obtain ⟨a, b, rfl, rfl⟩ := primNatP_bin_nat hp_n
     rcases natBinSlowInfo?_cases hbin with
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -150,9 +151,10 @@ public theorem primP_eraseClo {f : String} {ar : Nat} {pvs : List PVal} {pv_res 
       cases hpval
       have hsp : splitDot "Array.size" = ["Array", "size"] := rfl
       refine ⟨by
-          unfold primResSafe; rw [hsp]; dsimp only [List.map]; cases eraseCloPVal p0 <;> trivial,
+          unfold primResSafe classifyPrim; rw [hsp]; dsimp only [List.map]
+          cases eraseCloPVal p0 <;> trivial,
         ?_, fun _ _ => rfl⟩
-      unfold primP; rw [hsp]
+      unfold primP classifyPrim; rw [hsp]
       change some (PVal.nat (eraseCloPVals xs).length) = some (PVal.nat xs.length)
       rw [eraseCloPVals_length]
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ => cases hpval
@@ -162,9 +164,10 @@ public theorem primP_eraseClo {f : String} {ar : Nat} {pvs : List PVal} {pv_res 
       cases hpval
       have hsp : splitDot "Array.usize" = ["Array", "usize"] := rfl
       refine ⟨by
-          unfold primResSafe; rw [hsp]; dsimp only [List.map]; cases eraseCloPVal p0 <;> trivial,
+          unfold primResSafe classifyPrim; rw [hsp]; dsimp only [List.map]
+          cases eraseCloPVal p0 <;> trivial,
         ?_, fun _ _ => rfl⟩
-      unfold primP; rw [hsp]
+      unfold primP classifyPrim; rw [hsp]
       change some (PVal.bits 64 (BitVec.ofNat 64 (eraseCloPVals xs).length)) =
         some (PVal.bits 64 (BitVec.ofNat 64 xs.length))
       rw [eraseCloPVals_length]
@@ -189,7 +192,8 @@ public theorem primP_eraseClo {f : String} {ar : Nat} {pvs : List PVal} {pv_res 
     cases hpval
     have hsp : splitDot "Array.propagateMark" = ["Array", "propagateMark"] := rfl
     exact ⟨by
-        unfold primResSafe; rw [hsp]; dsimp only [List.map]; cases eraseCloPVal p0 <;> trivial,
+        unfold primResSafe classifyPrim; rw [hsp]; dsimp only [List.map]
+        cases eraseCloPVal p0 <;> trivial,
       rfl, fun _ hpm => by cases hpm⟩
   · rcases pvs with _ | ⟨p0, _ | _⟩ <;> simp at hlen
     cases p0 with
@@ -261,18 +265,18 @@ private theorem hNatPrimWp_unerase_fast {rt : BitVec 64} {op : String} {a b : Bi
     (hK : K_e rw (eraseCloState σ) → K rw σ)
     (hwp : HNatPrimWp rt op [Word.i64 a, Word.i64 b] K_e (fun c _ => Xh c σ) (eraseCloState σ)) :
     HNatPrimWp rt op [Word.i64 a, Word.i64 b] K Xh σ := by
-  unfold HNatPrimWp at hwp ⊢
-  rw [hbin] at hwp ⊢
-  change (match natBinFast? op a b with
-    | some w => K_e w (eraseCloState σ)
-    | none => if isBits then HNatBitsSlowWp rt code a b resW K_e (eraseCloState σ)
-              else HNatArithSlowWp rt code a b resW K_e (eraseCloState σ)) at hwp
-  change (match natBinFast? op a b with
-    | some w => K w σ
-    | none => if isBits then HNatBitsSlowWp rt code a b resW K σ
-              else HNatArithSlowWp rt code a b resW K σ)
-  rw [hfast] at hwp ⊢
-  exact hK hwp
+  unfold natBinSlowInfo? at hbin; unfold natBinFast? at hfast; unfold HNatPrimWp at hwp ⊢
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at hbin; cases hbin
+  | some tag =>
+    rw [ht] at hbin hfast hwp; dsimp only [Option.bind] at hbin hfast hwp ⊢
+    unfold HNatPrimOpWp at hwp ⊢; rw [hbin] at hwp ⊢; dsimp only at hwp ⊢
+    rw [show (Word.i64 a).toBV64? = some a from rfl,
+        show (Word.i64 b).toBV64? = some b from rfl] at hwp ⊢
+    dsimp only at hwp ⊢
+    by_cases h0 : (((a &&& b) &&& 1#64) == 0#64) = true
+    · rw [ite_eq_left h0] at hfast; cases hfast
+    · rw [ite_eq_right h0] at hfast hwp ⊢; rw [hfast] at hwp ⊢; exact hK hwp
 
 private theorem natBinFast?_isSome_of_body {op : String} {a b : BitVec 64}
     (body : Option Word)
@@ -310,7 +314,7 @@ private theorem hnat_bin_wp_unerase {rt : BitVec 64} {σ : HState}
     unfold HPrim.wp at hwp; rw [heq] at hwp; exact hwp
   suffices HNatPrimWp rt op [w1, w2] K Xh σ by unfold HPrim.wp; rw [heq]; exact this
   have hprim_n : primNatP op [p1, p2] = some pv_res := by
-    unfold primP at hprim_ok; rw [heq] at hprim_ok; exact hprim_ok
+    unfold primP classifyPrim at hprim_ok; rw [heq] at hprim_ok; exact hprim_ok
   have hclose : ∀ {n1 n2 : Nat} (hn1 : n1 < 2 ^ 63) (hn2 : n2 < 2 ^ 63)
       (hp1 : p1 = .nat n1) (hp2 : p2 = .nat n2),
       (∃ rw, natBinFast? op (BitVec.ofNat 64 (2 * n1 + 1)) (BitVec.ofNat 64 (2 * n2 + 1)) =
@@ -714,7 +718,7 @@ public theorem hprim_wp_unerase {ct : CloTab} {rt : BitVec 64} {rf : RcFrame} {�
       · rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
     have hprim_u : primUintP w op pvs = some pv_res := by
-      unfold primP at hprim_ok; rw [hsp] at hprim_ok
+      unfold primP classifyPrim at hprim_ok; rw [hsp] at hprim_ok
       rcases perceusUintWidth?_cases huw with
         ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       all_goals exact hprim_ok

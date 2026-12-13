@@ -755,6 +755,80 @@ private theorem jpsOk_mut_step_sameEnvH {rt : BitVec 64} {rf0 : RcFrame} {σ0 : 
   · have hnot' : p.1 ∉ e.mutVars := fun hm => hnot (List.mem_cons_of_mem x hm)
     obtain ⟨hp0, heH, hty⟩ := hlive.2 p (hstep.2 p hp) h1 hnot'
     exact ⟨hp0, (congrFun henvH p.2).trans heH, (hstep.1 p.2).1.trans hty⟩
+@[expose] public def pushMutVar (x : Nat) (jpsOk : List JpEntry) : List JpEntry :=
+  jpsOk.map fun e => { e with mutVars := x :: e.mutVars }
+
+public theorem pushMutVar_info (x : Nat) (jpsOk : List JpEntry) :
+    (pushMutVar x jpsOk).map JpEntry.info = jpsOk.map JpEntry.info := by
+  simp [pushMutVar, List.map_map, Function.comp_def]
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- Bundled first-order join-point context invariants threaded through `perceus_code_sim`. -/
+public structure JpCtxInv (rt : BitVec 64) (rf0 : RcFrame) (σ0 : HState)
+    (Jp : PResJEnv) (Jh : HJEnv) (jpsOk : List JpEntry) (rf : RcFrame) (ρP : PValEnv)
+    (jumps : List (Nat × RcCtx)) (c : LcCode) : Prop where
+  scope : JpsScopeIn (jpsOk.map JpEntry.info) rf.ctx
+  ok : JpsOk rt rf0 σ0 Jp Jh jpsOk rf ρP jumps
+  noMut : ∀ e ∈ jpsOk, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c = true
+  pbody : ∀ e ∈ jpsOk, ∀ pvs, e.PBody pvs
+
+public theorem JpCtxInv.consumeVarStep {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 : HState}
+    {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {ctx' : RcCtx} {ghostH' : List (BitVec 64)}
+    {x n : Nat} (hjp : JpCtxInv rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hnd : (rf.ctx.vars.map RcVar.id).Nodup) (hcons : rf.ctx.consumeVar x n = .ok ctx')
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpCtxInv rt rf0 σ0 Jp Jh jpsOk
+      { ctx := ctx', envP := rf.envP, envH := rf.envH, extH := rf.extH, ghostH := ghostH' }
+      ρP jumps k := by
+  have hcp := consumeVar_ctx_props hnd hcons
+  exact ⟨jpsScopeIn_consumeVar hnd hcons hjp.scope,
+    jpsOk_ctx_step hjp.ok ⟨hcp.1, hcp.2.1⟩ (fun _ h => h),
+    fun e he => (hmut e).trans (hjp.noMut e he), hjp.pbody⟩
+
+public theorem JpCtxInv.consumeArgMut {rt : BitVec 64} {rf0 rf rf' : RcFrame} {σ0 : HState}
+    {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP ρP' : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {x : Nat} {y : LcArg}
+    (hjp : JpCtxInv rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hnd : (rf.ctx.vars.map RcVar.id).Nodup) (hcl : CleanVars rf.ctx)
+    (hrel : rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) ∧
+      rf'.extH = rf.extH ∧ rf.ctx.consumeArg y = .ok rf'.ctx)
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) (x :: e.mutVars) k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpCtxInv rt rf0 σ0 Jp Jh (pushMutVar x jpsOk) rf' ρP' jumps k := by
+  rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
+  rcases hrel with ⟨henvH, hrho, rfl, hcons⟩
+  exact ⟨(pushMutVar_info x jpsOk).symm ▸ jpsScopeIn_consumeArg hnd hcons hjp.scope,
+    jpsOk_mut_step_sameEnvH hjp.ok (consumeArg_ctx_props hnd hcl hcons) henvH
+      (fun z hz => ⟨(hrho z hz).2, (hrho z hz).1⟩) (fun _ h => h),
+    fun e he => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+      exact (hmut e0).trans (hjp.noMut e0 he0),
+    fun e he pvs => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hjp.pbody e0 he0 pvs⟩
+
+public theorem JpCtxInv.sameCtxMut {rt : BitVec 64} {rf0 rf rf' : RcFrame} {σ0 : HState}
+    {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP ρP' : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {x : Nat}
+    (hjp : JpCtxInv rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hrel : rf'.ctx = rf.ctx ∧ rf'.extH = rf.extH ∧ rf'.envH = rf.envH ∧
+      (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z))
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) (x :: e.mutVars) k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpCtxInv rt rf0 σ0 Jp Jh (pushMutVar x jpsOk) rf' ρP' jumps k := by
+  rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
+  rcases hrel with ⟨rfl, rfl, henvH, hrho⟩
+  exact ⟨(pushMutVar_info x jpsOk).symm ▸ hjp.scope,
+    jpsOk_mut_step_sameEnvH hjp.ok ⟨fun _ => ⟨rfl, id⟩, fun _ h => h⟩ henvH
+      (fun z hz => ⟨(hrho z hz).2, (hrho z hz).1⟩) (fun _ h => h),
+    fun e he => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+      exact (hmut e0).trans (hjp.noMut e0 he0),
+    fun e he pvs => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hjp.pbody e0 he0 pvs⟩
+
 public theorem perceus_code_sim {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64}
     (hmwf : ∀ d ∈ m.decls, !isPrimName d.name = true ∧ (d.params.map LcParam.id).Nodup)
@@ -766,130 +840,107 @@ public theorem perceus_code_sim {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {�
       checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) rf.ctx c = .ok jumps →
       perceusCodeWf (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) rf.ctx sm c = true →
       PRWp m (mkRcModEnv m) retTy Δr (jpsOk.map JpEntry.info) rf.ctx Jp ρP rem wr rcr Qp Xp c →
-      RcInv rt rf σ → CleanVars rf.ctx → ParentsOwned rf.ctx → NoRcCorrect rf.ctx →
-      ParentChildBacked rf σ.objs → SharedTargetsHeap rf →
-      HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs → EntryPres rf0 σ0 rf σ →
-      SharedBoolVars rf.ctx → SharedBoolPreds rf.ctx → ExclCtorHeap rf →
-      ShadowSmWf sm → ShadowOk sm rf.ctx ρP rf.envP → ResStateInv σ rem wr rcr →
-      JpsScopeIn (jpsOk.map JpEntry.info) rf.ctx → JpsOk rt rf0 σ0 Jp Jh jpsOk rf ρP jumps →
-      (∀ e ∈ jpsOk, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c = true) →
-      (∀ e ∈ jpsOk, ∀ pvs, e.PBody pvs) →
+      PerceusResInv rt rf0 σ0 sm ρP rf σ rem wr rcr →
+      JpCtxInv rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c →
       (∀ {r : PVal} {rw : Word} {σ' : HState} {rf' : RcFrame} {rem' wr' rcr' : Nat},
         Qp r rem' wr' rcr' → HeapClean rt σ' → ResStateInv σ' rem' wr' rcr' →
         ValRep retTy r rw σ'.objs → (¬retTy.isScalar = true → ¬retTy.needsRc = true →
           ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) →
         HandlesRcSound (retHandles retTy rw ++ rf'.extH ++ rf'.ghostH) σ'.objs →
-        EntryPres rf0 σ0 rf' σ' → Qh rw σ') → (∀ {c rem' wr' rcr' : Nat} {σ' : HState},
+        EntryPres rf0 σ0 rf' σ' → Qh rw σ') →
+      (∀ {c rem' wr' rcr' : Nat} {σ' : HState},
         Xp c rem' wr' rcr' → Xh (BitVec.ofNat 64 c) σ') →
       HWp Δh rt retTy Jh rf.envH Qh Xh c σ := by
   intro c
   match c with
   | .unreach =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      _ _ hpr hrc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx
-    exact unreach_step hpr hrc hx
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hpr hinv _ _ hx
+    exact unreach_step hpr hinv.inv.rcInv hx
   | .ret a =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno _ _ _ hep _ _ _ _ hsh hres _ _ _ _ hq _
-    exact ret_step hcc hwf hpr hrc hcl hpo hno hep hsh hres
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv _ hq _
+    exact ret_step hcc hwf hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.epres hinv.inv.shadow hinv.res
       (fun hQ hc' hres' hvr hodd hsnd hep' => hq hQ hc' hres' hvr hodd hsnd hep')
   | .jmp j as =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex _ hsh hres _ hjok hjmut hpb _ _
-    exact jmp_step hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsh hres hjok
-      hjmut (fun e he _ pvs _ => hpb e he pvs)
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp _ _
+    exact jmp_step hcc hwf hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.sbp
+      hinv.inv.excl hinv.inv.shadow hinv.res hjp.ok hjp.noMut
+      (fun e he _ pvs _ => hjp.pbody e he pvs)
   | .let_ x ty v k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     exact let_step (fun d hd => ⟨by simpa using (hmwf d hd).1, (hmwf d hd).2⟩) hcompat
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hx
-      (fun hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp' hex'
-        hsmwf' hsh' hres' hjsc' hjok' hjmut' hpb' =>
-        perceus_code_sim hmwf hcompat k hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep'
-          hsbv' hsbp' hex' hsmwf' hsh' hres' hjsc' hjok' hjmut' hpb' hq hx)
+      hcc hwf hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc hinv.inv.pcb
+      hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.sbp hinv.inv.excl
+      hinv.inv.smWf hinv.inv.shadow hinv.res hjp.scope hjp.ok hjp.noMut hjp.pbody hx
+      (fun hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex'
+          hsmwf' hsh' hres' hjsc' hjok' hjmut' hpb' =>
+        perceus_code_sim hmwf hcompat k hcc' hwf' hpr'
+          ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩, hsbp', hex', hsmwf', hsh'⟩, hres'⟩
+          ⟨hjsc', hjok', hjmut', hpb'⟩ hq hx)
   | .jp j ps body k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
-    exact jp_step (PBody := fun _ => True) hcc hwf hpr hrc hep hsh
-      (ctxStaticInv_of hrc.2.1 hcl hno hsbp) hjsc hjok hjmut hpb (fun _ => trivial)
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
+    exact jp_step (PBody := fun _ => True) hcc hwf hpr hinv.inv.rcInv hinv.inv.epres
+      hinv.inv.shadow
+      (ctxStaticInv_of hinv.inv.nodup hinv.inv.clean hinv.inv.norc hinv.inv.sbp)
+      hjp.scope hjp.ok hjp.noMut hjp.pbody (fun _ => trivial)
       (fun _ _ _ _ _ _ _ _ _ _ _ hccB hwfB hprB _ hrcB hclB hpoB hnoB hpcbB hsthB hhihB
-          hepB hsbvB hsbpB hexB hshB hsmwfB hresB _ hjscB hjokB hjmutB hpbB =>
-        perceus_code_sim hmwf hcompat body hccB hwfB hprB hrcB hclB hpoB hnoB hpcbB hsthB hhihB
-          hepB hsbvB hsbpB hexB hsmwfB hshB hresB hjscB hjokB hjmutB hpbB hq hx)
+          hepB _ hsbpB hexB hshB hsmwfB hresB _ hjscB hjokB hjmutB hpbB =>
+        perceus_code_sim hmwf hcompat body hccB hwfB hprB
+          ⟨⟨⟨hrcB, hclB, hpoB, hnoB, hpcbB, hsthB, hhihB, hepB⟩, hsbpB, hexB, hsmwfB, hshB⟩, hresB⟩
+          ⟨hjscB, hjokB, hjmutB, hpbB⟩ hq hx)
       (fun _ _ _ _ hprK hccK hwfK hjscK hjokK hjmutK hpbK =>
-        perceus_code_sim hmwf hcompat k hccK hwfK hprK hrc hcl hpo hno hpcb hsth hhih hep
-          hsbv hsbp hex hsmwf hsh hres hjscK hjokK hjmutK hpbK hq hx)
+        perceus_code_sim hmwf hcompat k hccK hwfK hprK hinv ⟨hjscK, hjokK, hjmutK, hpbK⟩ hq hx)
   | .cases x alts =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ rf _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     have hclv_x : rf.ctx.checkLive x = .ok () := by
       dsimp only [checkCode] at hcc
       cases hclv : rf.ctx.checkLive x with
-      | error e => rw [hclv] at hcc; cases hcc
+      | error _ => rw [hclv] at hcc; cases hcc
       | ok _ => rfl
-    refine cases_branch_step hwf hclv_x hpr hrc hcl hpo hno hpcb hsth hhih hep
-      hsbv hsbp hex hsmwf hsh hres ?_
-    intro b _ ctx' rf' ⟨pat, hmem, hctx_eq⟩ hbw hbp h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hres'
+    refine cases_branch_step hwf hclv_x hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po
+      hinv.inv.norc hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv
+      hinv.inv.sbp hinv.inv.excl hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    intro b _ ctx' rf' ⟨pat, hmem, hctx_eq⟩ hbw hbp
+      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsmwf' hsh' hres'
     have hmem' : (pat, b) ∈ alts := hmem
     obtain ⟨jb, hjb_ok, hjb_sub⟩ := checkCode_cases_branch hcc hmem'
-    have hcb := casesBranchCtx_props (env := mkRcModEnv m) hrc.2.1 (fun v hv => by
+    have hcb := casesBranchCtx_props (env := mkRcModEnv m) hinv.inv.nodup (fun v hv => by
       obtain ⟨v0, hg0, hl0⟩ := checkLive_facts hclv_x
       rw [hv] at hg0; cases hg0; exact hl0)
       ((rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd) pat
-    have hjsc' : JpsScopeIn (jpsOk.map JpEntry.info) ctx' := by
-      rw [hctx_eq]; exact jpsScopeIn_mono hjsc hcb.2
-    have hjok' : JpsOk rt rf0 σ0 Jp Jh jpsOk rf' ρP jb :=
-      jpsOk_ctx_step hjok (hctx_eq ▸ hcb.1) hjb_sub
-    have hjmut' : ∀ e ∈ jpsOk,
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars b = true :=
-      fun e he => by
-        have h0 := hjmut e he
-        dsimp only [jpLiveNoMut] at h0
-        exact jpAltsLiveNoMut_mem h0 hmem'
     have hlt_b : sizeOf b < 1 + x + sizeOf alts := by
       have := List.sizeOf_lt_of_mem hmem'; simp_all; omega
     exact perceus_code_sim hmwf hcompat b (rf := rf') (by simpa only [← hctx_eq] using hjb_ok)
-      hbw hbp h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hres' hjsc' hjok' hjmut' hpb hq hx
+      hbw hbp
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩, hsbp', hex', hsmwf', hsh'⟩, hres'⟩
+      ⟨by change JpsScopeIn _ ctx'; rw [hctx_eq]; exact jpsScopeIn_mono hjp.scope hcb.2,
+       jpsOk_ctx_step hjp.ok (hctx_eq ▸ hcb.1) hjb_sub,
+       fun e he => jpAltsLiveNoMut_mem (hjp.noMut e he) hmem', hjp.pbody⟩ hq hx
   | .inc x n chk k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ rf _ _ sm ρP _ _ _ jumps hcc hwf hpr hinv hjp hq hx
     obtain ⟨v0, hgx0, hvl0, hcc0⟩ := checkCode_inc_ctx hcc
-    refine inc_step_ctx hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hres ?_
-    intro rf' σ' rcr' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hres' _ hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, rfl, hctx_rel⟩
+    refine inc_step_ctx hwf hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.res ?_
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' rcr' hwf' hpr'
+      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hres' _ ⟨rfl, rfl, rfl, hctx_rel⟩
     dsimp only at hctx_rel
-    have hjmut' : ∀ e ∈ jpsOk,
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true :=
-      fun e he => by simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e he
     rcases hctx_rel with ⟨v, hgx, hskip, hctx_eq⟩ | ⟨v, hgx, hnskip, hput⟩
     · rw [hgx0] at hgx; cases hgx
-      have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) rf.ctx k =
-          .ok jumps := by
+      have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) rf.ctx k = .ok jumps := by
         simpa [hskip] using hcc0
-      exact perceus_code_sim hmwf hcompat k (hctx_eq ▸ hcc') hwf' hpr' hrc' hcl' hpo' hno'
-        hpcb' hsth' hhih' hep' (hctx_eq ▸ hsbv) (hctx_eq ▸ hsbp) (hctx_eq ▸ hex) hsmwf
-        (hctx_eq ▸ hsh) hres' (hctx_eq ▸ hjsc)
-        (jpsOk_ctx_step hjok (hctx_eq ▸ ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩)
-          (fun _ h => h)) hjmut' hpb hq hx
+      exact perceus_code_sim hmwf hcompat k (hctx_eq ▸ hcc') hwf' hpr'
+        ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+          hctx_eq ▸ hinv.inv.sbp, hctx_eq ▸ hinv.inv.excl, hinv.inv.smWf,
+          hctx_eq ▸ hinv.inv.shadow⟩, hres'⟩
+        ⟨hctx_eq ▸ hjp.scope,
+         jpsOk_ctx_step hjp.ok (hctx_eq ▸ ⟨fun _ => ⟨rfl, id⟩, fun _ h => h⟩) (fun _ h => h),
+         hjp.noMut, hjp.pbody⟩ hq hx
     · rw [hgx0] at hgx; cases hgx
       have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) ctx' k = .ok jumps := by
         simpa [hnskip, hput] using hcc0
       have hv_mem := (RcCtx.get?_mem hgx0).1
-      have hsbv' : SharedBoolVars ctx' :=
-        hput ▸ sharedBoolVars_put_eq_noRc hrc.2.1 hsbv hv_mem rfl rfl
-      have hsbp' : SharedBoolPreds ctx' :=
-        hput ▸ sharedBoolPreds_put_eq_noRc hrc.2.1 hsbp hv_mem rfl rfl
-      have hex' : ExclCtorHeap (RcFrame.mk ctx' rf.envP rf.envH rf.extH ghostH') :=
-        hput ▸ exclCtorHeap_put_exclFalse hrc.2.1 hex rfl
-      have hsh' : ShadowOk sm ctx' ρP rf.envP :=
-        hput ▸ shadowOk_put_live hrc.2.1 hsh hv_mem rfl (fun _ => hvl0)
-      have hjsc' : JpsScopeIn (jpsOk.map JpEntry.info) ctx' := hput ▸ jpsScopeIn_put hrc.2.1 hjsc
+      have hnd0 := hinv.inv.nodup
       have hctx_props :
           (∀ z, Option.map RcVar.ty (ctx'.get? z) = Option.map RcVar.ty (rf.ctx.get? z) ∧
             (Option.map RcVar.isLive (ctx'.get? z) = some true →
@@ -898,154 +949,104 @@ public theorem perceus_code_sim {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {�
         refine ⟨fun z => ?_, fun p hp => by rw [hput] at hp; simpa [RcCtx.put] using hp⟩
         rw [hput]
         by_cases hzx : z = v0.id
-        · rw [hzx, get?_put_self rf.ctx hrc.2.1 _, rcCtx_get?_of_mem hrc.2.1 hv_mem]
+        · rw [hzx, get?_put_self rf.ctx hnd0 _, rcCtx_get?_of_mem hnd0 hv_mem]
           exact ⟨rfl, fun _ => by simp [hvl0]⟩
         · have hne : z ≠ ({ v0 with owned := v0.owned + n, excl := false } : RcVar).id := hzx
-          rw [get?_put_ne rf.ctx hrc.2.1 hne]
-          exact ⟨rfl, fun h => h⟩
-      exact perceus_code_sim hmwf hcompat k hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih'
-        hep' hsbv' hsbp' hex' hsmwf hsh' hres' hjsc'
-        (jpsOk_ctx_step hjok hctx_props fun _ h => h) hjmut' hpb hq hx
+          rw [get?_put_ne rf.ctx hnd0 hne]; exact ⟨rfl, id⟩
+      exact perceus_code_sim hmwf hcompat k hcc' hwf' hpr'
+        ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+          hput ▸ sharedBoolPreds_put_eq_noRc hnd0 hinv.inv.sbp hv_mem rfl rfl,
+          hput ▸ exclCtorHeap_put_exclFalse hnd0 hinv.inv.excl rfl, hinv.inv.smWf,
+          hput ▸ shadowOk_put_live hnd0 hinv.inv.shadow hv_mem rfl (fun _ => hvl0)⟩, hres'⟩
+        ⟨hput ▸ jpsScopeIn_put hnd0 hjp.scope, jpsOk_ctx_step hjp.ok hctx_props (fun _ h => h),
+         hjp.noMut, hjp.pbody⟩ hq hx
   | .dec x n chk k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨ctx0, hcons0, hcc0, _⟩ := checkCode_dec_unwrap hcc hwf
-    refine dec_step_ctx hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres ?_
-    intro rf' σ' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp' hex'
-      hsmwf' hsh' hres' hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, rfl, hcons⟩
+    refine dec_step_ctx hwf hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.sbp
+      hinv.inv.excl hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' hwf' hpr'
+      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsmwf' hsh' hres'
+      ⟨rfl, rfl, rfl, hcons⟩
     dsimp only at hcons
-    have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) ctx' k = .ok jumps := by
-      rw [hcons0] at hcons; cases hcons; exact hcc0
-    have hjsc' := jpsScopeIn_consumeVar hrc.2.1 hcons hjsc
-    have hcp := consumeVar_ctx_props hrc.2.1 hcons
-    have hjok' := jpsOk_ctx_step (ghostH' := ghostH') hjok ⟨hcp.1, hcp.2.1⟩ (fun _ h => h)
-    have hjmut' : ∀ e ∈ jpsOk,
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true :=
-      fun e he => by simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e he
-    exact perceus_code_sim hmwf hcompat k hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih'
-      hep' hsbv' hsbp' hex' hsmwf' hsh' hres' hjsc' hjok' hjmut' hpb hq hx
+    exact perceus_code_sim hmwf hcompat k (by rw [hcons0] at hcons; cases hcons; exact hcc0)
+      hwf' hpr'
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩, hsbp', hex', hsmwf', hsh'⟩, hres'⟩
+      (hjp.consumeVarStep hinv.inv.nodup hcons fun _ => rfl) hq hx
   | .del x k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨ctx0, hchk, hcons0, hcc0, _⟩ := checkCode_del_unwrap hcc hwf
-    refine del_step_ctx hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hres ?_
-    intro rf' σ' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hres' _ hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, rfl, hcons⟩
+    refine del_step_ctx hwf hchk hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.res ?_
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' hwf' hpr'
+      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hres' _ ⟨rfl, rfl, rfl, hcons⟩
     dsimp only at hcons
-    have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) ctx' k = .ok jumps := by
-      rw [hcons0] at hcons; cases hcons; exact hcc0
-    have hsbv' := sharedBoolVars_consumeVar hrc.2.1 hsbv hcons
-    have hsbp' := sharedBoolPreds_consumeVar hrc.2.1 hsbp hcons
-    have hex' := exclCtorHeap_consumeVar hrc.2.1 hcl hcons hex
-    have hsmwf' := shadowSmWf_filter hsmwf x
-    have hsh' := shadowOk_filter_del hrc.2.1 hcl hchk hcons hsh
-    have hjsc' := jpsScopeIn_consumeVar hrc.2.1 hcons hjsc
-    have hcp := consumeVar_ctx_props hrc.2.1 hcons
-    have hjok' := jpsOk_ctx_step (ghostH' := ghostH') hjok ⟨hcp.1, hcp.2.1⟩ (fun _ h => h)
-    have hjmut' : ∀ e ∈ jpsOk,
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true :=
-      fun e he => by simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e he
-    exact perceus_code_sim hmwf hcompat k hcc' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih'
-      hep' hsbv' hsbp' hex' hsmwf' hsh' hres' hjsc' hjok' hjmut' hpb hq hx
+    have hnd0 := hinv.inv.nodup
+    exact perceus_code_sim hmwf hcompat k (by rw [hcons0] at hcons; cases hcons; exact hcc0)
+      hwf' hpr'
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+        sharedBoolPreds_consumeVar hnd0 hinv.inv.sbp hcons,
+        exclCtorHeap_consumeVar hnd0 hinv.inv.clean hcons hinv.inv.excl,
+        shadowSmWf_filter hinv.inv.smWf x,
+        shadowOk_filter_del hnd0 hinv.inv.clean hchk hcons hinv.inv.shadow⟩, hres'⟩
+      (hjp.consumeVarStep hnd0 hcons fun _ => rfl) hq hx
   | .oset x i y k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨ctx1, hchk, hcons1, hcc1, _⟩ := checkCode_oset_unwrap hcc hwf
-    refine oset_step_ctx hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hex'
-      hsmwf' hsh' hres' hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨henvH, hrho_eq, rfl, hcons⟩
-    dsimp only at henvH hcons
-    have hcc' : checkCode (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) ctx' k = .ok jumps := by
-      rw [hcons1] at hcons; cases hcons; exact hcc1
-    have hsbp' := consumeArg_sharedBoolPreds hrc.2.1 hsbp hcons
-    have hjsc' := jpsScopeIn_consumeArg hrc.2.1 hcons hjsc
-    have hjok' := jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok
-      (consumeArg_ctx_props hrc.2.1 hcl hcons) henvH
-      (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h)
-    have hmap_info :
-        (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map JpEntry.info =
-          jpsOk.map JpEntry.info := by
-      simp [List.map_map, Function.comp_def]
-    have hjmut' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := fun e he => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
-    have hpb' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        ∀ pvs, e.PBody pvs := fun e he pvs => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      exact hpb e0 he0 pvs
-    exact perceus_code_sim hmwf hcompat k (hmap_info ▸ hcc') (hmap_info ▸ hwf') (hmap_info ▸ hpr')
-      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp' hex' hsmwf' hsh' hres'
-      (hmap_info ▸ hjsc') hjok' hjmut' hpb' hq hx
+    refine oset_step_ctx hwf hchk hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.excl
+      hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hex' hsmwf' hsh' hres'
+      hrel
+    have hmi := pushMutVar_info x jpsOk
+    have hce : rf'.ctx = ctx1 := by
+      have h0 := hrel.2.2.2; rw [hcons1] at h0; injection h0 with he; exact he.symm
+    exact perceus_code_sim hmwf hcompat k (hmi ▸ hce ▸ hcc1)
+      (hmi ▸ hwf') (hmi ▸ hpr')
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+        consumeArg_sharedBoolPreds hinv.inv.nodup hinv.inv.sbp hrel.2.2.2,
+        hex', hsmwf', hsh'⟩, hres'⟩
+      (hjp.consumeArgMut hinv.inv.nodup hinv.inv.clean hrel fun _ => rfl) hq hx
   | .uset x i y k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨hchk, hclv, hcc1⟩ := checkCode_uset_unwrap hcc
-    refine uset_step hwf hchk hclv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
-      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
-    exact perceus_code_sim hmwf hcompat k
-      (by simpa [List.map_map, Function.comp_def] using hcc1)
-      (by simpa [List.map_map, Function.comp_def] using hwf')
-      (by simpa [List.map_map, Function.comp_def] using hpr')
-      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (by simpa [List.map_map, Function.comp_def] using hjsc)
-      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
-        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
-      (fun e he => by
-        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
-      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs) hq hx
+    refine uset_step hwf hchk hclv hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.excl
+      hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hex' hsmwf' hsh' hres'
+      hrel
+    have hmi := pushMutVar_info x jpsOk
+    exact perceus_code_sim hmwf hcompat k (hmi ▸ hrel.1 ▸ hcc1) (hmi ▸ hwf') (hmi ▸ hpr')
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+        hrel.1 ▸ hinv.inv.sbp, hex', hsmwf', hsh'⟩, hres'⟩
+      (hjp.sameCtxMut hrel fun _ => rfl) hq hx
   | .sset x n off y ty k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨hchk, hclv, hcc1⟩ := checkCode_sset_unwrap hcc
-    refine sset_step hwf hchk hclv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
-      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
-    exact perceus_code_sim hmwf hcompat k
-      (by simpa [List.map_map, Function.comp_def] using hcc1)
-      (by simpa [List.map_map, Function.comp_def] using hwf')
-      (by simpa [List.map_map, Function.comp_def] using hpr')
-      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (by simpa [List.map_map, Function.comp_def] using hjsc)
-      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
-        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
-      (fun e he => by
-        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
-      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs) hq hx
+    refine sset_step hwf hchk hclv hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.excl
+      hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hex' hsmwf' hsh' hres'
+      hrel
+    have hmi := pushMutVar_info x jpsOk
+    exact perceus_code_sim hmwf hcompat k (hmi ▸ hrel.1 ▸ hcc1) (hmi ▸ hwf') (hmi ▸ hpr')
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+        hrel.1 ▸ hinv.inv.sbp, hex', hsmwf', hsh'⟩, hres'⟩
+      (hjp.sameCtxMut hrel fun _ => rfl) hq hx
   | .setTag x cidx k =>
-    intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
-      hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
-      hjsc hjok hjmut hpb hq hx
+    intro _ _ _ _ _ _ jpsOk _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hinv hjp hq hx
     obtain ⟨hchk, hcc1⟩ := checkCode_setTag_unwrap hcc
-    refine setTag_step hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
-      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
-    exact perceus_code_sim hmwf hcompat k
-      (by simpa [List.map_map, Function.comp_def] using hcc1)
-      (by simpa [List.map_map, Function.comp_def] using hwf')
-      (by simpa [List.map_map, Function.comp_def] using hpr')
-      hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (by simpa [List.map_map, Function.comp_def] using hjsc)
-      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
-        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
-      (fun e he => by
-        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
-      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs)
-      hq hx
+    refine setTag_step hwf hchk hpr hinv.inv.rcInv hinv.inv.clean hinv.inv.po hinv.inv.norc
+      hinv.inv.pcb hinv.inv.sth hinv.inv.hih hinv.inv.epres hinv.inv.sbv hinv.inv.excl
+      hinv.inv.smWf hinv.inv.shadow hinv.res ?_
+    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hex' hsmwf' hsh' hres'
+      hrel
+    have hmi := pushMutVar_info x jpsOk
+    exact perceus_code_sim hmwf hcompat k (hmi ▸ hrel.1 ▸ hcc1) (hmi ▸ hwf') (hmi ▸ hpr')
+      ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩,
+        hrel.1 ▸ hinv.inv.sbp, hex', hsmwf', hsh'⟩, hres'⟩
+      (hjp.sameCtxMut hrel fun _ => rfl) hq hx
 termination_by c => sizeOf c
 decreasing_by all_goals (simp; try (first | exact hlt_b | omega))
 private theorem applyArgs_preserves_not_parent_sp {ctx ctx1 : RcCtx} {as : List LcArg}
@@ -1940,6 +1941,131 @@ public theorem PRWpHo_jp_congr_of_check {m : LcModule} {env : RcModEnv} {ct : Cl
   · intro _ _ ih; exact ih
 @[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
   cases t1 <;> cases t2 <;> decide
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- Bundled higher-order Perceus simulation invariant over `(ct, rt, rf0, σ0, sm, ρP, rf, σ)`. -/
+public structure PerceusHoInv (ct : CloTab) (rt : BitVec 64) (rf0 : RcFrame) (σ0 : HState)
+    (sm : List (Nat × Nat × List Bool)) (ρP : PValEnv) (rf : RcFrame) (σ : HState)
+    (rem wr rcr : Nat) : Prop where
+  rcInv : RcInvWith ct rt rf σ
+  clean : CleanVars rf.ctx
+  po : ParentsOwned rf.ctx
+  norc : NoRcCorrect rf.ctx
+  pcb : ParentChildBacked rf σ.objs
+  sth : SharedTargetsHeap rf
+  hih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs
+  epres : EntryPres rf0 σ0 rf σ
+  sbp : SharedBoolPreds rf.ctx
+  excl : ExclCtorHeap rf
+  smWf : ShadowSmWf sm
+  shadow : ShadowOk sm rf.ctx ρP rf.envP
+  res : ResStateInv σ rem wr rcr
+
+namespace PerceusHoInv
+
+public theorem sbv {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) : SharedBoolVars rf.ctx :=
+  sharedBoolPreds_vars h.sbp
+
+public theorem heap {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) : HeapClean rt σ :=
+  (rcInvWith_iff.mp h.rcInv).1
+
+public theorem nodup {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) : (rf.ctx.vars.map RcVar.id).Nodup :=
+  (rcInvWith_iff.mp h.rcInv).2.1
+
+public theorem staticInv {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) : CtxStaticInv rf.ctx :=
+  ctxStaticInv_of h.nodup h.clean h.norc h.sbp
+
+public theorem rcErased {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) :
+    RcInv rt (eraseCloFrame rf) (eraseCloState σ) :=
+  rcInv_erased_of_rcInvWith h.rcInv
+
+/-- Project a higher-order `PerceusHoInv` onto closure-erased first-order `PerceusResInv`. -/
+public theorem erased {ct rt rf0 σ0 sm ρP rf σ rem wr rcr}
+    (h : PerceusHoInv ct rt rf0 σ0 sm ρP rf σ rem wr rcr) :
+    PerceusResInv rt (eraseCloFrame rf) (eraseCloState σ) sm (eraseCloEnvP ρP)
+      (eraseCloFrame rf) (eraseCloState σ) rem wr rcr :=
+  have he := h.rcErased
+  ⟨⟨⟨he, h.clean, h.po, h.norc, parentChildBacked_eraseClo_iff.mpr h.pcb, h.sth,
+     handlesInHeap_eraseCloObj_iff.mpr h.hih,
+     entryPres_refl (eraseCloFrame rf) (eraseCloState σ) he.1.1.2.1 he.1.2⟩,
+    h.sbp, exclCtorHeap_eraseCloFrame_iff.mpr h.excl, h.smWf, shadowOk_eraseClo h.shadow⟩,
+   resStateInv_eraseCloState_iff.mpr h.res⟩
+
+end PerceusHoInv
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- Bundled higher-order join-point context invariants threaded through `perceus_code_sim_ho`. -/
+public structure JpHoCtxInv (ct : CloTab) (rt : BitVec 64) (rf0 : RcFrame) (σ0 : HState)
+    (Jp : PResJEnv) (Jh : HJEnv) (jpsOk : List JpEntry) (rf : RcFrame) (ρP : PValEnv)
+    (jumps : List (Nat × RcCtx)) (c : LcCode) : Prop where
+  scope : JpsScopeIn (jpsOk.map JpEntry.info) rf.ctx
+  ok : JpsOkWith ct rt rf0 σ0 Jp Jh jpsOk rf ρP jumps
+  noMut : ∀ e ∈ jpsOk, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c = true
+  pbody : ∀ e ∈ jpsOk, ∀ pvs, e.PBody pvs
+
+public theorem JpHoCtxInv.consumeVarStep {ct : CloTab} {rt : BitVec 64} {rf0 rf : RcFrame}
+    {σ0 : HState} {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {ctx' : RcCtx} {ghostH' : List (BitVec 64)}
+    {x n : Nat} (hjp : JpHoCtxInv ct rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hnd : (rf.ctx.vars.map RcVar.id).Nodup) (hcons : rf.ctx.consumeVar x n = .ok ctx')
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpHoCtxInv ct rt rf0 σ0 Jp Jh jpsOk
+      { ctx := ctx', envP := rf.envP, envH := rf.envH, extH := rf.extH, ghostH := ghostH' }
+      ρP jumps k := by
+  have hcp := consumeVar_ctx_props hnd hcons
+  exact ⟨jpsScopeIn_consumeVar hnd hcons hjp.scope,
+    jpsOkWith_ctx_step hjp.ok ⟨hcp.1, hcp.2.1⟩ (fun _ h => h),
+    fun e he => (hmut e).trans (hjp.noMut e he), hjp.pbody⟩
+
+public theorem JpHoCtxInv.consumeArgMut {ct : CloTab} {rt : BitVec 64} {rf0 rf rf' : RcFrame}
+    {σ0 : HState} {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP ρP' : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {x : Nat} {y : LcArg}
+    (hjp : JpHoCtxInv ct rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hnd : (rf.ctx.vars.map RcVar.id).Nodup) (hcl : CleanVars rf.ctx)
+    (hrel : rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) ∧
+      rf'.extH = rf.extH ∧ rf.ctx.consumeArg y = .ok rf'.ctx)
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) (x :: e.mutVars) k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpHoCtxInv ct rt rf0 σ0 Jp Jh (pushMutVar x jpsOk) rf' ρP' jumps k := by
+  rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
+  rcases hrel with ⟨henvH, hrho, rfl, hcons⟩
+  exact ⟨(pushMutVar_info x jpsOk).symm ▸ jpsScopeIn_consumeArg hnd hcons hjp.scope,
+    jpsOkWith_mut_step_sameEnvH hjp.ok (consumeArg_ctx_props hnd hcl hcons) henvH
+      (fun z hz => ⟨(hrho z hz).2, (hrho z hz).1⟩) (fun _ h => h),
+    fun e he => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+      exact (hmut e0).trans (hjp.noMut e0 he0),
+    fun e he pvs => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hjp.pbody e0 he0 pvs⟩
+
+public theorem JpHoCtxInv.sameCtxMut {ct : CloTab} {rt : BitVec 64} {rf0 rf rf' : RcFrame}
+    {σ0 : HState} {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {ρP ρP' : PValEnv}
+    {jumps : List (Nat × RcCtx)} {c k : LcCode} {x : Nat}
+    (hjp : JpHoCtxInv ct rt rf0 σ0 Jp Jh jpsOk rf ρP jumps c)
+    (hrel : rf'.ctx = rf.ctx ∧ rf'.extH = rf.extH ∧ rf'.envH = rf.envH ∧
+      (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z))
+    (hmut : ∀ e : JpEntry, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) (x :: e.mutVars) k =
+      jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars c) :
+    JpHoCtxInv ct rt rf0 σ0 Jp Jh (pushMutVar x jpsOk) rf' ρP' jumps k := by
+  rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
+  rcases hrel with ⟨rfl, rfl, henvH, hrho⟩
+  exact ⟨(pushMutVar_info x jpsOk).symm ▸ hjp.scope,
+    jpsOkWith_mut_step_sameEnvH hjp.ok ⟨fun _ => ⟨rfl, id⟩, fun _ h => h⟩ henvH
+      (fun z hz => ⟨(hrho z hz).2, (hrho z hz).1⟩) (fun _ h => h),
+    fun e he => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+      exact (hmut e0).trans (hjp.noMut e0 he0),
+    fun e he pvs => by
+      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hjp.pbody e0 he0 pvs⟩
+
 public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {Jh : HJEnv} {Jp : PResJEnv} {Qp : PResPost} {Xp : PResXPost}
     {Qh : HPost} {Xh : HXPost} {jpsOk : List JpEntry} {rf0 rf : RcFrame} {σ0 σ : HState}
@@ -1953,15 +2079,8 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
       (.let_ x ty v k) = true)
     (hpr : PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr (jpsOk.map JpEntry.info) rf.ctx Jp ρP
       rem wr rcr Qp Xp (.let_ x ty v k))
-    (hrc : RcInvWith (modCloTab m) rt rf σ) (hcl : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hno : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hep : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx) (hsbp : SharedBoolPreds rf.ctx)
-    (hex : ExclCtorHeap rf) (hsmwf : ShadowSmWf sm) (hsh : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr) (hjsc : JpsScopeIn (jpsOk.map JpEntry.info) rf.ctx)
-    (hjok : JpsOkWith (modCloTab m) rt rf0 σ0 Jp Jh jpsOk rf ρP jumps)
-    (hjmut : ∀ e ∈ jpsOk, jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars
-      (.let_ x ty v k) = true) (hpb : ∀ e ∈ jpsOk, ∀ pvs, e.PBody pvs)
+    (hinv : PerceusHoInv (modCloTab m) rt rf0 σ0 sm ρP rf σ rem wr rcr)
+    (hjp : JpHoCtxInv (modCloTab m) rt rf0 σ0 Jp Jh jpsOk rf ρP jumps (.let_ x ty v k))
     (hx : ∀ {c rem' wr' rcr' : Nat} {σ' : HState}, Xp c rem' wr' rcr' → Xh (BitVec.ofNat 64 c) σ')
     (hk : ∀ {jpsOk' : List JpEntry} {rf' : RcFrame} {σ' : HState}
       {sm' : List (Nat × Nat × List Bool)} {ρP' : PValEnv} {rem' wr' rcr' : Nat},
@@ -1970,17 +2089,11 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
         sm' k = true →
       PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr (jpsOk'.map JpEntry.info) rf'.ctx Jp ρP'
         rem' wr' rcr' Qp Xp k →
-      RcInvWith (modCloTab m) rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx →
-      NoRcCorrect rf'.ctx → ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → SharedBoolPreds rf'.ctx → ExclCtorHeap rf' →
-      ShadowSmWf sm' → ShadowOk sm' rf'.ctx ρP' rf'.envP →
-      ResStateInv σ' rem' wr' rcr' → JpsScopeIn (jpsOk'.map JpEntry.info) rf'.ctx →
-      JpsOkWith (modCloTab m) rt rf0 σ0 Jp Jh jpsOk' rf' ρP' jumps →
-      (∀ e ∈ jpsOk', jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true) →
-      (∀ e ∈ jpsOk', ∀ pvs, e.PBody pvs) → HWp Δh rt retTy Jh rf'.envH Qh Xh k σ') :
+      PerceusHoInv (modCloTab m) rt rf0 σ0 sm' ρP' rf' σ' rem' wr' rcr' →
+      JpHoCtxInv (modCloTab m) rt rf0 σ0 Jp Jh jpsOk' rf' ρP' jumps k →
+      HWp Δh rt retTy Jh rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy Jh rf.envH Qh Xh (.let_ x ty v k) σ := by
-  have hrc_iff := rcInvWith_iff.mp hrc
+  have hrc_iff := rcInvWith_iff.mp hinv.rcInv
   dsimp only [checkCode] at hcc
   obtain ⟨ctx', hcv, hcc_k⟩ := except_bind_ok hcc
   have hpw_eq : perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy (jpsOk.map JpEntry.info)
@@ -1989,53 +2102,44 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
         match checkVal (mkRcModEnv m) rf.ctx x ty v with
         | .ok ctx1 => perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy
             (jpsOk.map JpEntry.info) ctx1 (letNextMask x v sm) k
-        | .error _ => false) := by
-    cases v <;> rfl
+        | .error _ => false) := by cases v <;> rfl
   rw [hpw_eq, hcv, Bool.and_eq_true, Bool.and_eq_true] at hpw
   rcases hpw with ⟨⟨hpvwf, hsv⟩, hpw_k⟩
   dsimp only [PRWpHo] at hpr; rw [hcv] at hpr
   change HVal.wp Δh rt rf.envH ty v
     (fun r σ' => HWp Δh rt retTy Jh (rf.envH.set x ty r) Qh Xh k σ') Xh σ
-  let jpsOk' := jpsOk.map fun e => { e with mutVars := x :: e.mutVars }
-  have hjmp : jpsOk'.map JpEntry.info = jpsOk.map JpEntry.info := by simp [jpsOk']
+  let jpsOk' := pushMutVar x jpsOk
+  have hjmp : jpsOk'.map JpEntry.info = jpsOk.map JpEntry.info := pushMutVar_info x jpsOk
   have hjmut' : ∀ e ∈ jpsOk',
       jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := by
-    intro e he; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
-    simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
+    intro e he; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he; exact hjp.noMut e0 he0
   have hpb' : ∀ e ∈ jpsOk', ∀ pvs, e.PBody pvs := by
-    intro e he pvs; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he; exact hpb e0 he0 pvs
-  have hs_ctx := ctxStaticInv_of hrc_iff.2.1 hcl hno hsbp
-  have hst_invs := checkVal_ho_static_invs hs_ctx hpvwf hcv
+    intro e he pvs; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he; exact hjp.pbody e0 he0 pvs
+  have hst_invs := checkVal_ho_static_invs hinv.staticInv hpvwf hcv
   have hstep_ag := checkVal_ho_step_agree hrc_iff.2.1 hcv hpvwf
   have hfinish : ∀ {rf' : RcFrame} {σ' : HState} {pv : PVal} {rw : Word} {rem' wr' rcr' : Nat},
       PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr (jpsOk.map JpEntry.info) ctx' Jp
         (ρP.set x pv) rem' wr' rcr' Qp Xp k →
       rf'.ctx = ctx' → rf'.extH = rf.extH → rf'.envH = rf.envH.set x ty rw →
       (∀ z, z ≠ x → rf'.envP z = rf.envP z ∧ rf'.envH z = rf.envH z) →
-      RcInvWith (modCloTab m) rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx →
-      NoRcCorrect rf'.ctx → ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → SharedBoolPreds rf'.ctx → ExclCtorHeap rf' →
-      ShadowSmWf (letNextMask x v sm) →
-      ShadowOk (letNextMask x v sm) rf'.ctx (ρP.set x pv) rf'.envP →
-      ResStateInv σ' rem' wr' rcr' →
+      PerceusHoInv (modCloTab m) rt rf0 σ0 (letNextMask x v sm) (ρP.set x pv) rf' σ'
+        rem' wr' rcr' →
       HWp Δh rt retTy Jh (rf.envH.set x ty rw) Qh Xh k σ' := by
-    intro rf' σ' pv rw rem' wr' rcr' hK hctx1 hext1 henvH1 henv_ne
-      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
+    intro rf' σ' pv rw rem' wr' rcr' hK hctx1 hext1 henvH1 henv_ne hinv'
     have hjsc' : JpsScopeIn (jpsOk'.map JpEntry.info) rf'.ctx := by
-      rw [hjmp, hctx1]; exact jpsScopeIn_mono hjsc hst_invs.2
+      rw [hjmp, hctx1]; exact jpsScopeIn_mono hjp.scope hst_invs.2
     have hjok' : JpsOkWith (modCloTab m) rt rf0 σ0 Jp Jh jpsOk' rf' (ρP.set x pv) jumps := by
       have hrf_eq : rf' = {
           ctx := ctx', envP := rf'.envP, envH := rf'.envH,
           extH := rf.extH, ghostH := rf'.ghostH } := by
         cases rf'; simp only at hctx1 hext1; subst hctx1; subst hext1; rfl
       rw [hrf_eq]
-      exact jpsOkWith_mut_step hjok hstep_ag
+      exact jpsOkWith_mut_step hjp.ok hstep_ag
         (fun z hz => ⟨(henv_ne z hz).1, (henv_ne z hz).2, by simp [PValEnv.set, hz]⟩)
         (fun _ h => h)
     rw [← henvH1]
     exact hk (hjmp ▸ hctx1 ▸ hcc_k) (hjmp ▸ hctx1 ▸ hpw_k) (hjmp ▸ hctx1 ▸ hK)
-      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 hjsc' hjok' hjmut' hpb'
+      hinv' ⟨hjsc', hjok', hjmut', hpb'⟩
   have hnondecl_run :
       (∀ f as, v = .fap f as →
         (mkRcModEnv m).decls.find? (·.1 == f) = none ∧ f ≠ "outOfBounds._redArg") →
@@ -2058,7 +2162,7 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
           ∃ pv_h, ValRepWith (modCloTab m) ty pv_h rw σ'.objs ∧
             ShadowOk (letNextMask x v sm) ctx' (ρP.set x pv) (rf.envP.set x pv_h)) →
         HWp Δh rt retTy Jh (rf.envH.set x ty rw) Qh Xh k σ'
-    have hrc_e := rcInv_erased_of_rcInvWith hrc
+    have her := hinv.erased
     have hwp_e : HVal.wp HEnv.bot rt rf.envH ty v Kh_e (fun c _ => Xh c σ) (eraseCloState σ) := by
       refine letVal_step (m := m) (Δr := PResEnv.bot) (Δh := HEnv.bot)
         (rf0 := eraseCloFrame rf) (rf := eraseCloFrame rf)
@@ -2066,21 +2170,13 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
         (jpsOk := []) (Jp := PResJEnv.empty) (Jh := HJEnv.empty) (jumps := [])
         hmwf (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => False.elim h)
         hpvwf_fo hsv_fo hcv (prValWp_nondecl_eraseClo hpvwf_fo hnondecl hpr_fo)
-        (fun _ h => nomatch h) hrc_e hcl hpo hno
-        (parentChildBacked_eraseClo_iff.mpr hpcb) hsth
-        (handlesInHeap_eraseCloObj_iff.mpr hhih)
-        (entryPres_refl (eraseCloFrame rf) (eraseCloState σ) hrc_e.1.1.2.1 hrc_e.1.2)
-        hsbv hsbp
-        (fun u hu hlu hexu hnou hpsu _ _ _ hPu => by
-          dsimp only [eraseCloFrame, eraseCloEnvP] at hPu
-          cases h0 : rf.envP u.id <;> simp [h0] at hPu
-          rename_i p0; cases p0 <;> simp [eraseCloPVal] at hPu
-          exact hex u hu hlu hexu hnou hpsu _ _ _ h0)
-        (shadowOk_eraseClo hsh) hsmwf (resStateInv_eraseCloState_iff.mpr hres)
+        (fun _ h => nomatch h) her.inv.rcInv her.inv.clean her.inv.po her.inv.norc
+        her.inv.pcb her.inv.sth her.inv.hih her.inv.epres her.inv.sbv her.inv.sbp
+        her.inv.excl her.inv.shadow her.inv.smWf her.res
         ⟨List.nodup_nil, fun _ h => nomatch h⟩ ?_ (fun hE => hx hE)
       intro rf'_e σ'_e sm' ρP'_e rem' wr' rcr' _ pv_e rw
         ⟨pv, hpv_e, hK, htag⟩ hctx1 henvH1 hrho1 hsm1
-        hrc_e' hcl' hpo' hno' hpcb_e' hsth_e' hhih_e' hep_e' hsbv' hsbp' hex_e'
+        hrc_e' hcl' hpo' hno' hpcb_e' hsth_e' hhih_e' hep_e' _ hsbp' hex_e'
         hsmwf' hsh_e' hres_e' _ _ _
       intro σ' hσ'_eq hmono hnonClo hextra
       subst hσ'_eq; subst hsm1; subst hrho1; subst hpv_e
@@ -2115,7 +2211,7 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
           subst hrw_eq
           refine ⟨pv, valRepWith_of_noCloRec_erased hno_clo (hvx0_ty ▸ hvr_v), ?_⟩
           rw [hmask_flt, hctx1]
-          exact shadowOk_filter_set_same (hctx1 ▸ hrc_e'.2.1) hsh
+          exact shadowOk_filter_set_same (hctx1 ▸ hrc_e'.2.1) hinv.shadow
             fun z hz => (hstep_ag.1 z hz).2
         · exact ⟨pv_h, hvr_h, hctx1 ▸ hsh'⟩
       obtain ⟨pv_h, hvr_h, hsh'⟩ := hvr_sh
@@ -2130,58 +2226,66 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
         rw [obj_eq_of_addr_nodup hcln_m.2 hq' (hmono q hq) hqa]
         exact objDataEq_refl q (hrc_iff.1.1.2.1 q hq)
       obtain ⟨hext', hrc', hpcb', hsth', hhih', hep', hex', hsh_f, hres'⟩ :=
-        unerase_let_frame hrc hep hcln_m.1.2.1 hpres_m hdeq_m (hctx1 ▸ hstep_ag.1) hx_ty henvH1
-          hrc_e' hpcb_e' hsth_e' hhih_e' hep_e' hex_e' hsh_e' hres_e' hvr_h hsh'
+        unerase_let_frame hinv.rcInv hinv.epres hcln_m.1.2.1 hpres_m hdeq_m (hctx1 ▸ hstep_ag.1)
+          hx_ty henvH1 hrc_e' hpcb_e' hsth_e' hhih_e' hep_e' hex_e' hsh_e' hres_e' hvr_h hsh'
       exact hfinish (rf' := { rf'_e with envP := rf.envP.set x pv_h })
         hK hctx1 hext' henvH1
         (fun z hz => ⟨by simp [PValEnv.set, hz],
           by dsimp only; rw [henvH1]; dsimp only [eraseCloFrame]; simp [HValEnv.set, hz]⟩)
-        hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp' hex' hsmwf' hsh_f hres'
-    exact hval_wp_nondecl_unerase hpvwf_fo hsv_fo hcv hnondecl hpr_fo hrc hcl hno hsbp hsh
-      (fun _ _ h => h) hwp_e
+        ⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep', hsbp', hex', hsmwf', hsh_f, hres'⟩
+    exact hval_wp_nondecl_unerase hpvwf_fo hsv_fo hcv hnondecl hpr_fo hinv.rcInv hinv.clean
+      hinv.norc hinv.sbp hinv.shadow (fun _ _ h => h) hwp_e
   cases v with
   | pap f as =>
-    exact pap_step hcompat.2.1 hpvwf hsv hcv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbp hex
-      hsh hsmwf hres fun hK hctx1 hext1 henvH1 hrho1 hother1 hsm1
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 => by
-      subst hrho1; subst hsm1
-      exact hfinish hK hctx1 hext1 henvH1
-        (fun z hz => ⟨(hother1 z hz).1, (hother1 z hz).2.1⟩)
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-  | ap f as =>
-    exact ap_step hcompat.2.2 hpvwf hsv hcv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex
-      hsh hsmwf hres (fun hK hctx1 hext1 henvH1 hrho1 hother1 hsm1
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 => by
+    exact pap_step hcompat.2.1 hpvwf hsv hcv hpr hinv.rcInv hinv.clean hinv.po hinv.norc
+      hinv.pcb hinv.sth hinv.hih hinv.epres hinv.sbp hinv.excl hinv.shadow hinv.smWf hinv.res
+      fun hK hctx1 hext1 henvH1 hrho1 hother1 hsm1
+          hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsmwf' hsh' hres' => by
         subst hrho1; subst hsm1
         exact hfinish hK hctx1 hext1 henvH1
           (fun z hz => ⟨(hother1 z hz).1, (hother1 z hz).2.1⟩)
-          h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14) hx
+          ⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep', hsbp', hex', hsmwf', hsh', hres'⟩
+  | ap f as =>
+    exact ap_step hcompat.2.2 hpvwf hsv hcv hpr hinv.rcInv hinv.clean hinv.po hinv.norc
+      hinv.pcb hinv.sth hinv.hih hinv.epres hinv.sbv hinv.sbp hinv.excl hinv.shadow hinv.smWf
+      hinv.res (fun hK hctx1 hext1 henvH1 hrho1 hother1 hsm1
+          hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsmwf' hsh' hres' => by
+        subst hrho1; subst hsm1
+        exact hfinish hK hctx1 hext1 henvH1
+          (fun z hz => ⟨(hother1 z hz).1, (hother1 z hz).2.1⟩)
+          ⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep', hsbp', hex', hsmwf', hsh', hres'⟩) hx
   | fap f as =>
     cases hfind : (mkRcModEnv m).decls.find? (·.1 == f) with
     | some entry =>
       rcases entry with ⟨nm, brs, pts, rty, isC⟩
       exact fap_decl_step_ho hmwf hcompat hfind hpvwf (List.all_eq_true.mp hsv) hcv hpr
-        hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsh hres
+        hinv.rcInv hinv.clean hinv.po hinv.norc hinv.pcb hinv.sth hinv.hih hinv.epres hinv.sbv
+        hinv.sbp hinv.excl hinv.shadow hinv.res
         (fun hK hctx1 hext1 henvH1 hrho1 hother1
-          h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 => by
+            hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsh' hres' => by
           subst hrho1
           exact hfinish hK hctx1 hext1 henvH1
             (fun z hz => ⟨(hother1 z hz).1, (hother1 z hz).2.1⟩)
-            h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 (shadowSmWf_filter_ne hsmwf) h12 h13) hx
+            ⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep', hsbp', hex',
+             shadowSmWf_filter_ne hinv.smWf, hsh', hres'⟩) hx
     | none =>
       by_cases hoob : f = "outOfBounds._redArg"
       · subst hoob
         exact letVal_oob_step_ho hmwf hfind hpvwf hsv hcv
           (by dsimp only [PRValWpHo] at hpr; exact hpr)
-          hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsh hsmwf hres
-          fun hK hctx1 hext1 henvH1 henv_ne h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =>
-            hfinish hK hctx1 hext1 henvH1 henv_ne h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
+          hinv.rcInv hinv.clean hinv.po hinv.norc hinv.pcb hinv.sth hinv.hih hinv.epres hinv.sbv
+          hinv.sbp hinv.excl hinv.shadow hinv.smWf hinv.res
+          fun hK hctx1 hext1 henvH1 henv_ne
+              hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' _ hsbp' hex' hsmwf' hsh' hres' =>
+            hfinish hK hctx1 hext1 henvH1 henv_ne
+              ⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep', hsbp', hex', hsmwf', hsh', hres'⟩
       · exact hnondecl_run
           (fun _ _ h => by injection h with hf _; subst hf; exact ⟨hfind, hoob⟩)
           hpvwf hsv hpr
   | lit _ | erased | ctor _ _ | oproj _ _ | uproj _ _ | sproj _ _ _
   | box _ _ | unbox _ | isShared _ | reset _ _ | reuse _ _ _ _ =>
     exact hnondecl_run (fun _ _ h => by cases h) hpvwf hsv hpr
+
 public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {Jh : HJEnv} {Jp : PResJEnv} {Qp : PResPost} {Xp : PResXPost}
     {Qh : HPost} {Xh : HXPost} {jps : List RcJpInfo} {rf0 rf : RcFrame} {σ0 σ : HState}
@@ -2191,9 +2295,7 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
     (hpw : perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy jps rf.ctx sm (.ret a) = true)
     (hpr : PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx Jp ρP rem wr rcr Qp Xp
       (.ret a))
-    (hrc : RcInvWith (modCloTab m) rt rf σ) (hcl : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hno : NoRcCorrect rf.ctx) (hep : EntryPres rf0 σ0 rf σ) (hsh : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr)
+    (hinv : PerceusHoInv (modCloTab m) rt rf0 σ0 sm ρP rf σ rem wr rcr)
     (hq : ∀ {r : PVal} {rw : Word} {σ' : HState} {rf' : RcFrame} {rem' wr' rcr' : Nat},
       Qp r rem' wr' rcr' → HeapClean rt σ' → ResStateInv σ' rem' wr' rcr' →
       ValRepWith (modCloTab m) retTy r rw σ'.objs →
@@ -2202,8 +2304,8 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
       HandlesRcSound (retHandles retTy rw ++ rf'.extH ++ rf'.ghostH) σ'.objs →
       EntryPres rf0 σ0 rf' σ' → Qh rw σ') :
     HWp Δh rt retTy Jh rf.envH Qh Xh (.ret a) σ := by
-  have hrc_iff := rcInvWith_iff.mp hrc
-  have hrc_e := rcInv_erased_of_rcInvWith hrc
+  have hrc_iff := rcInvWith_iff.mp hinv.rcInv
+  have her := hinv.erased
   dsimp only [PRWpHo] at hpr
   cases hevp : ρP.evalArg a with
   | none => simp [hevp] at hpr
@@ -2213,17 +2315,15 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
       pv_e = eraseCloPVal r ∧ rem' = rem ∧ wr' = wr ∧ rcr' = rcr
     have hpr_e : PRWp m (mkRcModEnv m) retTy PResEnv.bot jps rf.ctx PResJEnv.empty
         (eraseCloEnvP ρP) rem wr rcr Qp_e Xp (.ret a) := by
-      dsimp only [PRWp]
-      rw [eraseCloEnvP_evalArg, hevp]; exact ⟨rfl, rfl, rfl, rfl⟩
+      dsimp only [PRWp]; rw [eraseCloEnvP_evalArg, hevp]; exact ⟨rfl, rfl, rfl, rfl⟩
     let Qh_e : HPost := fun rw σ'_e =>
       σ'_e = eraseCloState σ → rf.envH.evalArgAt a retTy = some rw → Qh rw σ
     have hpw_fo : perceusCodeWf (mkRcModEnv m) retTy jps rf.ctx sm (.ret a) = true := hpw
     have hwp_e : HWp HEnv.bot rt retTy HJEnv.empty rf.envH Qh_e Xh (.ret a) (eraseCloState σ) := by
       refine ret_step (rf0 := eraseCloFrame rf) (rf := eraseCloFrame rf)
         (σ0 := eraseCloState σ) (σ := eraseCloState σ)
-        hcc hpw_fo hpr_e hrc_e hcl hpo hno
-        (entryPres_refl (eraseCloFrame rf) (eraseCloState σ) hrc_e.1.1.2.1 hrc_e.1.2)
-        (shadowOk_eraseClo hsh) (resStateInv_eraseCloState_iff.mpr hres) ?_
+        hcc hpw_fo hpr_e her.inv.rcInv her.inv.clean her.inv.po her.inv.norc
+        her.inv.epres her.inv.shadow her.res ?_
       intro r_e rw σ'_e rem' wr' rcr' hQp_e _ _ hvr_e hodd hsnd_e _
       rcases hQp_e with ⟨rfl, rfl, rfl, rfl⟩
       intro hσ_eq hev_at; subst hσ_eq
@@ -2246,8 +2346,7 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
               · simp only [hnr, ↓reduceIte, Bind.bind, Except.bind] at hcc
                 obtain ⟨c1, hcons, _⟩ := except_bind_ok hcc
                 dsimp only [RcCtx.consumeArg] at hcons
-                unfold RcCtx.consumeVar at hcons; rw [hgy] at hcons
-                dsimp only at hcons
+                unfold RcCtx.consumeVar at hcons; rw [hgy] at hcons; dsimp only at hcons
                 by_cases hnp : (vy.noRc || vy.persistent) = true
                 · rcases Bool.or_eq_true _ _ |>.mp hnp with h1 | h2 <;> simp [RcVar.isLive, *]
                 · simp only [hnp, Bool.false_eq_true, ↓reduceIte,
@@ -2260,7 +2359,7 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
                 dsimp only [RcCtx.checkArgLive] at hclv
                 unfold RcCtx.checkLive at hclv; rw [hgy] at hclv
                 cases hly0 : vy.isLive <;> simp [hly0] at hclv; rfl
-            have hsh_y := hsh vy (RcCtx.get?_mem hgy).1 hly
+            have hsh_y := hinv.shadow vy (RcCtx.get?_mem hgy).1 hly
             rw [(RcCtx.get?_mem hgy).2] at hsh_y
             dsimp only [argScalarInit] at hinit; simp only [hinit, ↓reduceIte] at hsh_y
             obtain ⟨pv0, w0, hP0, hH0, hvr0, _⟩ :=
@@ -2273,176 +2372,11 @@ public theorem ret_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
             · simp only [Option.some.injEq] at hev_at; subst w0
               exact valRepWith_cast hvr0 hvy_m.1.1.1.1 hvy_m.1.1.1.2 hvy_m.1.2 hvy_m.2
             · cases hev_at
-      exact hq (rf' := rf) hpr hrc_iff.1 hres hvr_w hodd
-        (handlesRcSound_eraseCloObj_iff.mp hsnd_e) hep
+      exact hq (rf' := rf) hpr hrc_iff.1 hinv.res hvr_w hodd
+        (handlesRcSound_eraseCloObj_iff.mp hsnd_e) hinv.epres
     dsimp only [HWp] at hwp_e ⊢
     cases ha_h : rf.envH.evalArgAt a retTy with
     | none => simp [ha_h] at hwp_e
     | some rw => simp only [ha_h] at hwp_e ⊢; exact hwp_e rfl ha_h
-public theorem scalarMut_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
-    {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv} {Q : PResPost} {Xp : PResXPost}
-    {Qh : HPost} {Xh : HXPost} {jps : List RcJpInfo} {rf0 rf : RcFrame} {σ0 σ : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr x n off cidx : Nat}
-    {fs : List PVal} {pscal patch : List UInt8} {op : String} {k : LcCode}
-    (hwf_k : perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy jps rf.ctx
-      (initScalarBytes sm x n off patch.length) k = true) (hchk : rf.ctx.checkExcl x op = .ok ())
-    (hpr_k : PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx Jp
-      (ρP.set x (.ctor cidx fs (writeBytesAt pscal (8 * (n - fs.length) + off) patch)))
-      rem wr rcr Q Xp k)
-    (hrc : RcInvWith (modCloTab m) rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx)
-    (hexcl : ExclCtorHeap rf) (hsm : ShadowSmWf sm) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr)
-    {vx : RcVar} (hgx : rf.ctx.get? x = some vx) (hvx_ns : vx.ty.isScalar = false)
-    (hvx_nt : vx.ty ≠ .tagged) (hρx : ρP x = some (.ctor cidx fs pscal)) (hfs_le : fs.length ≤ n)
-    (_hpat_pos : 0 < patch.length)
-    (hbd_p : 8 * (n - fs.length) + off + patch.length ≤ pscal.length)
-    (hk : ∀ {rf' : RcFrame} {σ' : HState} {ρP' : PValEnv},
-      perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy jps rf'.ctx
-        (initScalarBytes sm x n off patch.length) k = true →
-      PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf'.ctx Jp ρP' rem wr rcr Q Xp k →
-      RcInvWith (modCloTab m) rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx →
-      NoRcCorrect rf'.ctx → ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → ExclCtorHeap rf' →
-      ShadowSmWf (initScalarBytes sm x n off patch.length) →
-      ShadowOk (initScalarBytes sm x n off patch.length) rf'.ctx ρP' rf'.envP →
-      ResStateInv σ' rem wr rcr → rf'.ctx = rf.ctx ∧ rf'.extH = rf.extH ∧
-        rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') : ∃ addr, ∃ (idx : Nat) (hidx : idx < σ.objs.length),
-      let o := σ.objs[idx]
-      rf.envH.getBV64? x = some addr ∧
-      o.addr = addr ∧ o.tag ≤ 244 ∧ o.fields.length ≤ n ∧
-      let bOff := 8 * (n - o.fields.length) + off
-      bOff + patch.length ≤ o.scalarData.length ∧
-      let scal' := writeBytesAt o.scalarData bOff patch
-      HWp Δh rt retTy J rf.envH Qh Xh k
-        { σ with objs := σ.objs.set idx { o with scalarData := scal' } } := by
-  obtain ⟨vx', hgx', hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
-  rw [hgx'] at hgx; cases hgx
-  obtain ⟨hscal, addr, idx, hidx, hE_x, hlen_eq, henvh_x, hgbv_x, hev, haddr, howf, hotag,
-    hotle, hflen, hosc, horc1, hof⟩ := ctor_excl_obj_facts_ho hrc hclean hshd hexcl hgx'
-    hno hpers hrt hown1 hex hlx hvx_ns hρx
-  have hbd_h : 8 * (n - fs.length) + off + patch.length ≤ hscal.length := hlen_eq ▸ hbd_p
-  let bOff := 8 * (n - fs.length) + off
-  let scal' := writeBytesAt hscal bOff patch
-  let o' : LcnfObj := { σ.objs[idx] with scalarData := scal' }
-  have hsc_len : scal'.length = σ.objs[idx].scalarData.length := by
-    rw [hosc]; exact writeBytesAt_length hbd_h
-  have ho'w : o'.Wf := lcnfObj_wf_set_scalar howf hotle hsc_len
-  have hne_pair : ¬(fs = [] ∧ o'.scalarData = []) := fun ⟨_, hs0⟩ => by
-    have h := hsc_len; dsimp only [o'] at hs0; rw [hs0, hosc] at h; simp at h; omega
-  have hcore := exclDataTagMut_lift_ho hrc hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl
-    hgx' hno hpers hrt hown1 hex hvx_ns hvx_nt henvh_x hev hidx haddr horc1 hotle hof
-    o' ho'w haddr horc1 hotle rfl hne_pair
-  obtain ⟨hrc', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres', hsbv', hexcl'⟩ := hcore
-  let σ' : HState := { σ with objs := σ.objs.set idx o' }
-  have hres' : ResStateInv σ' rem wr rcr :=
-    resStateInv_set_le_rc hres hidx (by simp [o', horc1])
-  have hsm' := shadowSmWf_initScalarBytes hsm x n off patch.length
-  have hshd' := shadowOk_update_scalarBytes hsm hshd hgx' hlx hρx hE_x hbd_p hbd_h
-  have hotag_o' : o'.tag = cidx := hotag
-  have hstep_k := hk
-    (rf' := { rf with envP := rf.envP.set x (.ctor o'.tag fs o'.scalarData) }) (σ' := σ')
-    (ρP' := ρP.set x (.ctor cidx fs (writeBytesAt pscal bOff patch)))
-    hwf_k hpr_k hrc' hclean' hpo' hnorc' hpcb' hsth' hhih' hepres' hsbv' hexcl'
-    hsm' (by dsimp only [o'] at hotag_o' ⊢; rwa [hotag_o']) hres'
-    ⟨rfl, rfl, rfl, fun z hzx => ⟨by simp [PValEnv.set, hzx], by simp [PValEnv.set, hzx]⟩⟩
-  refine ⟨addr, idx, hidx, hgbv_x, haddr, hotle, hflen ▸ hfs_le,
-    by simpa [bOff, hflen, hosc] using hbd_h, ?_⟩
-  simpa [σ', o', bOff, scal', hflen, hosc] using hstep_k
-public theorem uset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
-    {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv} {Q : PResPost} {Xp : PResXPost}
-    {Qh : HPost} {Xh : HXPost} {jps : List RcJpInfo} {rf0 rf : RcFrame} {σ0 σ : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr x i y : Nat} {k : LcCode}
-    (hwf : perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy jps rf.ctx sm
-      (.uset x i y k) = true)
-    (hchk : rf.ctx.checkExcl x "uset" = .ok ()) (hly : rf.ctx.checkLive y = .ok ())
-    (hpr : PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp
-      (.uset x i y k))
-    (hrc : RcInvWith (modCloTab m) rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx)
-    (hexcl : ExclCtorHeap rf) (hsm : ShadowSmWf sm) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr) (hk : ∀ {rf' : RcFrame} {σ' : HState} {ρP' : PValEnv},
-      perceusHoCodeWf (mkRcModEnv m) (modCloTab m) retTy jps rf'.ctx
-        (initScalarBytes sm x i 0 8) k = true →
-      PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf'.ctx Jp ρP' rem wr rcr Q Xp k →
-      RcInvWith (modCloTab m) rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx →
-      NoRcCorrect rf'.ctx → ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → ExclCtorHeap rf' → ShadowSmWf (initScalarBytes sm x i 0 8) →
-      ShadowOk (initScalarBytes sm x i 0 8) rf'.ctx ρP' rf'.envP → ResStateInv σ' rem wr rcr →
-      rf'.ctx = rf.ctx ∧ rf'.extH = rf.extH ∧
-        rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
-    HWp Δh rt retTy J rf.envH Qh Xh (.uset x i y k) σ := by
-  have hinv_e := rcInv_erased_of_rcInvWith hrc
-  dsimp only [perceusHoCodeWf] at hwf; dsimp only [PRWpHo] at hpr; dsimp only [HWp]
-  obtain ⟨vx, hgx, _, _, _, _, _, _⟩ := checkExcl_facts hchk
-  obtain ⟨vy, hgy, hly_live⟩ := checkLive_facts hly
-  simp only [Bool.and_eq_true, hgx, hgy, Bool.not_eq_true', beq_iff_eq] at hwf
-  rcases hwf with ⟨⟨⟨_, hy_init⟩, ⟨⟨hvx_ns, hvx_nt_b⟩, hvy_sc⟩, hvy_w⟩, hwf_k⟩
-  have hvx_nt : vx.ty ≠ .tagged := fun h => by rw [h] at hvx_nt_b; cases hvx_nt_b
-  cases hρx : ρP x with
-  | none => simp [hρx] at hpr
-  | some xv =>
-    cases hρy : ρP y with
-    | none => simp [hρx, hρy] at hpr
-    | some yv =>
-      simp only [hρx, hρy] at hpr
-      cases hset : xv.setUsize i yv with
-      | none => simp [hset] at hpr
-      | some xv' =>
-        simp only [hset] at hpr
-        cases yv with
-        | bits w bv_y =>
-          by_cases hw64 : w = 64
-          · subst hw64
-            cases xv with
-            | ctor cidx fs pscal =>
-              have hbits64 : PVal.toBits? 64 (PVal.bits 64 bv_y) = some bv_y := rfl
-              simp only [PVal.setUsize, hbits64] at hset
-              by_cases hfs_le : fs.length ≤ i
-              · simp only [hfs_le, ↓reduceIte] at hset
-                by_cases hbd_p : 8 * (i - fs.length) + 8 ≤ pscal.length
-                · simp only [hbd_p, ↓reduceIte, Option.some.injEq] at hset; subst hset
-                  have ⟨hvy_m, hyid⟩ := RcCtx.get?_mem hgy
-                  have hy_shd := hshd vy hvy_m hly_live
-                  simp only [hyid, hy_init, ↓reduceIte] at hy_shd
-                  have hE_y : rf.envP y = some (.bits 64 bv_y) := hy_shd ▸ hρy
-                  obtain ⟨py0, wy0, hpy0, hwy0, hrep_y, _⟩ := hinv_e.2.2.2.1 vy hvy_m hly_live
-                  dsimp only [eraseCloFrame, eraseCloEnvP] at hpy0 hwy0
-                  rw [hyid, hE_y] at hpy0; cases hpy0
-                  simp only [ValRep, hvy_sc, ↓reduceIte, hvy_w] at hrep_y
-                  rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨_, hc0, _⟩ | ⟨hc0, _⟩
-                  · cases hbv0
-                    have hgbv_y : rf.envH.getBV64? y = some bv_y := by
-                      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hyid ▸ hwy0]; rfl
-                    let patch := writeNatLE bv_y.toNat 8
-                    have hpat_len : patch.length = 8 := writeNatLE_length _ 8
-                    have hstep := scalarMut_step_ho (Δh := Δh) (J := J) (Qh := Qh) (Xh := Xh)
-                      (x := x) (n := i) (off := 0) (patch := patch)
-                      (by simpa [hpat_len] using hwf_k) hchk
-                      (by simpa [writeNatLE_eq_pval, writeBytesAt_eq_pval, patch] using hpr)
-                      hrc hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
-                      hgx hvx_ns hvx_nt hρx hfs_le (by omega) (by simpa [hpat_len] using hbd_p)
-                      (fun hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 => by
-                        rw [hpat_len] at hw' h11 h12
-                        exact hk hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14)
-                    obtain ⟨addr, idx, hidx, hgx_bv, haddr, hotle, hflen_le, hbd_o, hwp_k⟩ := hstep
-                    rw [hgx_bv, hgbv_y]
-                    refine ⟨idx, hidx, haddr, hotle, hflen_le, ?_, ?_⟩
-                    · simpa [patch, hpat_len] using hbd_o
-                    · simpa [patch] using hwp_k
-                  · cases hc0
-                  · cases hc0
-                · simp [hbd_p] at hset
-              · simp [hfs_le] at hset
-            | _ => simp [PVal.setUsize] at hset
-          · simp [PVal.setUsize, PVal.toBits?, hw64] at hset
-        | _ => simp [PVal.setUsize, PVal.toBits?] at hset
+
 end LeanQbe.T.LeanLCNF.Sem

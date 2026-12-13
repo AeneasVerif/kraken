@@ -33,21 +33,19 @@ open Std.ExtHashMap
 
 public theorem arrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (arrayPrim rt op args k) := by
-  unfold arrayPrim arrayPrim.match_1
-  dsimp only
-  repeat (
-    first
-    | exact lfail_mono
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h
-       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | exact lfail_mono
-       | exact hk _
-       | exact loadAt_mono fun _ => boxSmall_mono hk
-       | exact loadAt_mono hk
-       | exact rtCall1_mono hk))
+  unfold arrayPrim
+  cases parseArrayOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;>
+      (cases tag <;> dsimp only [arrayPrimOp?]) <;>
+      first
+        | exact lfail_mono
+        | exact hk _
+        | exact loadAt_mono fun _ => boxSmall_mono hk
+        | exact loadAt_mono hk
+        | exact rtCall1_mono hk
 
 public theorem arrayMkEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg capArg : LArg}
@@ -376,17 +374,28 @@ private theorem hArrayPrimWp_other_false {op : String} {ws : List Word}
     (h5a : op ≠ "get!Internal") (h5b : op ≠ "get!InternalBorrowed")
     (h6 : op ≠ "propagateMark") (h7 : op ≠ "set!") (h8 : op ≠ "set")
     (hwp : HArrayPrimWp op ws K X σ) : False := by
-  unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp
-  dsimp only at hwp
-  revert hwp
-  repeat (first
-    | exact False.elim
-    | refine dite_true_false (fun hc h => by
-        subst hc
-        first
-        | exact h1 rfl | exact h2a rfl | exact h2b rfl | exact h3a rfl | exact h3b rfl
-        | exact h4 rfl | exact h5a rfl | exact h5b rfl | exact h6 rfl | exact h7 rfl
-        | exact h8 rfl | exact h) (fun _ => ?_))
+  unfold HArrayPrimWp at hwp
+  cases ht : parseArrayOp? op with
+  | none => rw [ht] at hwp; exact hwp
+  | some tag =>
+    rw [ht] at hwp; dsimp only at hwp
+    have htag : tag = .empty ∨ tag = .size ∨ tag = .usize ∨ tag = .mkEmpty ∨ tag = .push ∨
+        tag = .getBang ∨ tag = .getBangBorrowed ∨ tag = .propagateMark ∨
+        tag = .setBang ∨ tag = .set := by
+      cases tag <;> (first
+        | (simp; done)
+        | (rcases ws with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩⟩ <;>
+            exact False.elim hwp))
+    clear hwp
+    unfold parseArrayOp? at ht
+    simp only [beq_false_of_ne h1, beq_false_of_ne h2a, beq_false_of_ne h2b, beq_false_of_ne h3a,
+      beq_false_of_ne h3b, beq_false_of_ne h4, beq_false_of_ne h5a, beq_false_of_ne h5b,
+      beq_false_of_ne h6, beq_false_of_ne h7, beq_false_of_ne h8,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte] at ht
+    rcases htag with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      revert ht
+      repeat apply ite_bool_opt_ne
+      all_goals (intro h; cases h))
 
 public theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
@@ -715,87 +724,67 @@ public theorem arrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
 
 private theorem floatPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (floatPrim rt op args k) := by
-  unfold floatPrim floatPrim.match_3
-  dsimp only
-  repeat (
-    first
-    | exact lfail_mono
-    | exact hk _
-    | exact rtCall1_mono hk
-    | (cases floatUnCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
-    | (cases floatBinCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
-    | refine lmMono_dite (fun _ => ?_) (fun _ => ?_)
-    | (subst ‹_›; rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first | exact hk _ | exact rtCall1_mono hk | exact lfail_mono)
-    | (rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | exact lfail_mono
-       | (cases floatUnCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)
-       | (cases floatBinCode op with | none => exact lfail_mono | some _ => exact rtCall1_mono hk)))
+  unfold floatPrim
+  cases parseFloatOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+      (cases tag <;> dsimp only [FloatPrimOp.unCode?, FloatPrimOp.binCode?]) <;>
+      first | exact lfail_mono | exact hk _ | exact rtCall1_mono hk
 
 private theorem charPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (charPrim rt op args k) := by
-  unfold charPrim charPrim.match_1
-  dsimp only
-  repeat (
-    first
-    | exact lfail_mono
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first | exact rtCall1_mono hk | exact uintPrim_mono (fun _ => convW_mono hk) |
-         exact lfail_mono))
+  unfold charPrim
+  cases parseCharOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> (cases tag <;> dsimp only) <;>
+      first | exact rtCall1_mono hk | exact uintOfNat_mono (fun _ => convW_mono hk) |
+        exact lfail_mono
 
 private theorem intPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (intPrim rt op args k) := by
-  unfold intPrim intPrim.match_1
-  simp only [intCall]
-  repeat (
-    first
-    | exact lfail_mono
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | with_reducible exact lfail_mono
-       | with_reducible exact rtCall1_mono hk
-       | (with_reducible refine tagBin_mono (fun _ _ hslow => ?_) hk
-          first
-          | with_reducible exact cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _
-          | exact op1_mono fun _ => op1_mono fun _ => op1_mono fun _ =>
-              add64_mono fun _ => cmpOp_mono fun _ =>
-                bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-                  bind_mono hslow fun _ => pure_mono _)
-       | (with_reducible refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
-          exact bind_mono (lshr64_mono fun _ => cmpOp_mono fun _ =>
-            bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _) fun _ =>
-            bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _)))
+  unfold intPrim
+  cases parseIntOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+      (cases tag <;> dsimp only [intPrimOp?]) <;>
+      first
+        | (with_reducible exact lfail_mono)
+        | (with_reducible exact rtCall1_mono hk)
+        | (with_reducible refine tagBin_mono (fun _ _ hslow => ?_) hk
+           first
+             | exact cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _
+             | exact op1_mono fun _ => op1_mono fun _ => op1_mono fun _ =>
+                 add64_mono fun _ => cmpOp_mono fun _ =>
+                   bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+                     bind_mono hslow fun _ => pure_mono _)
+        | (with_reducible refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
+           exact bind_mono (lshr64_mono fun _ => cmpOp_mono fun _ =>
+             bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _) fun _ =>
+             bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ => pure_mono _)
 
 private theorem int64Prim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (int64Prim rt op args k) := by
-  unfold int64Prim int64Prim.match_1
-  dsimp only
-  repeat (
-    first
-    | exact runExtPrim_mono hk
-    | exact lfail_mono
-    | exact uintPrim_mono hk
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h; rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | exact uintOfNat_mono hk
-       | exact uintPrim_mono hk
-       | exact cmpOp_mono fun _ => boolToU8_mono hk
-       | exact runExtPrim_mono hk
-       | exact lfail_mono
-       | (refine convW_mono fun _ => withJoin1_mono hk fun _ => ?_
-          unfold intCall intFitsSmall
-          refine bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
-            bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-              add64_mono fun _ => cmpOp_mono fun _ => pure_mono _)))
+  unfold int64Prim
+  cases parseInt64Op? op with
+  | none => exact runExtPrim_mono hk
+  | some tag =>
+    cases tag <;> rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
+      dsimp only [Int64PrimOp.toUintOp?, uintPrimOp?] <;>
+      first
+        | exact runExtPrim_mono hk
+        | exact lfail_mono
+        | exact uintOfNat_mono hk
+        | exact cmpOp_mono fun _ => boolToU8_mono hk
+        | exact op1_mono hk
+        | (refine convW_mono fun _ => withJoin1_mono hk fun _ => ?_
+           unfold intFitsSmall
+           exact bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
+             bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+               add64_mono fun _ => cmpOp_mono fun _ => pure_mono _)
 
 private theorem objTagNat_mono {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (objTagNat x k) := by
@@ -806,30 +795,27 @@ private theorem objTagNat_mono {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, L
 
 public theorem externPrim_mono {rt : LArg} {name : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (externPrim rt name args k) := by
-  unfold externPrim externPrim.match_5
-  rcases splitDot name with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
-    dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-  · exact runExtPrim_mono hk
-  all_goals
-    repeat (
-      first
-      | exact runExtPrim_mono hk
-      | exact lfail_mono
-      | exact natPrim_mono hk
-      | exact arrayPrim_mono hk
-      | exact stringPrim_mono hk
-      | exact byteArrayPrim_mono hk
-      | exact floatPrim_mono hk
-      | exact charPrim_mono hk
-      | exact intPrim_mono hk
-      | exact int64Prim_mono hk
-      | exact hk _
-      | (cases uintWidth? p0 with
-         | none => exact runExtPrim_mono hk
-         | some _ => exact uintPrim_mono hk)
-      | (rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
-         dsimp only [call1._sparseCasesOn_2] <;>
-         first | exact objTagNat_mono hk | exact rtCall1_mono hk | exact lfail_mono)
-      | (refine lmMono_dite (fun h => ?_) (fun _ => ?_); subst h; dsimp only))
+  unfold externPrim
+  dsimp only
+  cases classifyPrimParts (splitDot name) with
+  | none => exact runExtPrim_mono hk
+  | some fam =>
+    cases fam with
+    | nat _ => exact natPrim_mono hk
+    | array _ => exact arrayPrim_mono hk
+    | string _ => exact stringPrim_mono hk
+    | byteArray _ => exact byteArrayPrim_mono hk
+    | float _ => exact floatPrim_mono hk
+    | char _ => exact charPrim_mono hk
+    | int _ => exact intPrim_mono hk
+    | int64 _ => exact int64Prim_mono hk
+    | uint _ _ => exact uintPrim_mono hk
+    | getNumBits => exact hk _
+    | getObjTagNat =>
+      rcases args with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;>
+        first | exact lfail_mono | exact objTagNat_mono hk
+    | outOfBounds =>
+      rcases args with _ | ⟨_, _ | _⟩ <;>
+        first | exact lfail_mono | exact rtCall1_mono hk
 
 end LeanQbe.T.LeanLCNF.Sem

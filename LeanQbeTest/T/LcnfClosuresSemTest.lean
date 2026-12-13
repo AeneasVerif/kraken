@@ -545,7 +545,7 @@ theorem papExactMod_nonvac_hwp :
       change match ρ2 3, ρ2.evalArgs [.var 1] with
         | some fn, some vs => PApply (PEvalInf papExactMod false) fn vs _ _
         | _, _ => False
-      rw [hf3, hev3]; dsimp only; rw [PApply.eq_1]; dsimp only
+      rw [hf3, hev3]; dsimp only; rw [PApply.eq_1]
       exact ⟨fun r => r = .nat 42, fun _ => False,
         ⟨2, .ret (.nat 42), rfl, rfl⟩,
         fun r hr => hr, fun _ hf => False.elim hf⟩

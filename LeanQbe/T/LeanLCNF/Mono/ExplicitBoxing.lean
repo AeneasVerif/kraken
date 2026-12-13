@@ -325,7 +325,7 @@ private theorem splitDot_boxPrefix (s : String) :
     splitDot ("_box." ++ s) = "_box" :: splitDot.go s.toList [] := by
   unfold splitDot; rw [toList_boxPrefix]; rfl
 private theorem pIsPrimName_boxPrefix (s : String) : pIsPrimName ("_box." ++ s) = false := by
-  unfold pIsPrimName; rw [splitDot_boxPrefix]
+  unfold pIsPrimName classifyPrim; rw [splitDot_boxPrefix]
   cases splitDot.go s.toList [] with | nil => rfl | cons _ rest => cases rest <;> rfl
 public theorem mkBoxedSym_not_prim (f : String) : pIsPrimName (mkBoxedSym f) = false := by
   unfold mkBoxedSym; cases h : needsBoxPrefix f with
@@ -569,40 +569,6 @@ private def PBox2 (w : String → String) (e₁ e₂ : List PVal → Option PVal
     (r : PVal) : Prop := e₁ vs = some r → e₂ (boxPValList w vs) = some (boxPVal w r)
 private abbrev PBox (w : String → String) (e : List PVal → Option PVal) (vs : List PVal)
     (r : PVal) : Prop := PBox2 w e e vs r
-private theorem pbox_none {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hn : e₁ vs = none := by rfl) : PBox2 w e₁ e₂ vs r :=
-  fun h => by rw [hn] at h; cases h
-private theorem dite_pbox_str {op s : String} {a₁ a₂ b₁ b₂ : Option PVal} {w : String → String}
-    {r : PVal} (hb : b₁ = some r → b₂ = some (boxPVal w r))
-    (ha : a₁ = some r → a₂ = some (boxPVal w r)) :
-    (if h : op = s then Eq.ndrec_symm (motive := fun _ => Option PVal) a₁ h else b₁) = some r →
-    (if h : op = s then Eq.ndrec_symm (motive := fun _ => Option PVal) a₂ h else b₂) =
-      some (boxPVal w r) := by
-  intro h; by_cases hs : op = s
-  · subst hs; rw [dite_eq_left rfl] at h ⊢; exact ha h
-  · rw [dite_eq_right hs] at h ⊢; exact hb h
-private theorem dite_pbox_false {s₁ s₂ : String} {a₁ a₂ : s₁ = s₂ → Option PVal}
-    {b₁ b₂ : Option PVal} {w : String → String} {r : PVal}
-    (hb : b₁ = some r → b₂ = some (boxPVal w r)) (hne : s₁ ≠ s₂ := by decide) :
-    (if h : s₁ = s₂ then a₁ h else b₁) = some r →
-    (if h : s₁ = s₂ then a₂ h else b₂) = some (boxPVal w r) := by
-  intro h; rw [dite_eq_right hne] at h ⊢; exact hb h
-private theorem dite_pbox_true {s : String} {a₁ a₂ b₁ b₂ : Option PVal} {w : String → String}
-    {r : PVal} (ha : a₁ = some r → a₂ = some (boxPVal w r)) :
-    (if h : s = s then Eq.ndrec_symm (motive := fun _ => Option PVal) a₁ h else b₁) = some r →
-    (if h : s = s then Eq.ndrec_symm (motive := fun _ => Option PVal) a₂ h else b₂) =
-      some (boxPVal w r) := by
-  intro h; rw [dite_eq_left rfl] at h ⊢; exact ha h
-private theorem dite_dead_none {α : Type} {x s : String} {a b : Option α}
-    (hb : b = none) (ha : a = none := by rfl) :
-    (if h : x = s then Eq.ndrec_symm (motive := fun _ => Option α) a h else b) = none :=
-  if hs : x = s then by subst hs; exact (dite_eq_left rfl).trans ha else (dite_eq_right hs).trans hb
-private theorem dite_false_none {α : Type} {s₁ s₂ : String} {a : s₁ = s₂ → Option α} {b : Option α}
-    (hb : b = none) (hne : s₁ ≠ s₂ := by first | assumption | decide) :
-    (if h : s₁ = s₂ then a h else b) = none := (dite_eq_right hne).trans hb
-private theorem dite_true_none {α : Type} {s : String} {a b : Option α} (ha : a = none) :
-    (if h : s = s then Eq.ndrec_symm (motive := fun _ => Option α) a h else b) = none :=
-  (dite_eq_left rfl).trans ha
 private theorem pbox_end {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
     {r out₁ out₂ : PVal} (h1 : e₁ [] = some out₁ := by rfl) (h2 : e₂ [] = some out₂ := by rfl)
     (hc : ∀ y ys, e₁ (y :: ys) = none := by intros; rfl)
@@ -678,7 +644,7 @@ private theorem pbox_arr {w : String → String} {e₁ e₂ : List PVal → Opti
   have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
 local elab "pb! " t:term : tactic => do
   let g ← Lean.Elab.Tactic.getMainGoal
-  let tgt ← g.withContext do Lean.instantiateMVars (← g.getType)
+  let tgt := (← g.withContext do Lean.instantiateMVars (← g.getType)).consumeMData
   if !(tgt.isAppOf ``PBox2 || tgt.isAppOf ``PBox) then
     let g' ← g.withContext do
       let lctx ← Lean.getLCtx
@@ -686,8 +652,8 @@ local elab "pb! " t:term : tactic => do
         (Lean.throwError "pb!: missing {n}")
       let (wE, vsE, rE) := (← req `w, ← req `vs, ← req `r)
       let .forallE _ dom body _ := tgt | Lean.throwError "pb!: expected arrow"
-      let some (_, lhs, _) := dom.eq? | Lean.throwError "pb!: expected lhs Eq"
-      let some (_, rhs, _) := body.eq? | Lean.throwError "pb!: expected rhs Eq"
+      let some (_, lhs, _) := dom.consumeMData.eq? | Lean.throwError "pb!: expected lhs Eq"
+      let some (_, rhs, _) := body.consumeMData.eq? | Lean.throwError "pb!: expected rhs Eq"
       let vsTy ← Lean.Meta.inferType vsE
       let boxVs ← Lean.Meta.mkAppM ``boxPValList #[wE, vsE]
       let e₁ := Lean.mkLambda `xs .default vsTy (← Lean.Meta.kabstract lhs vsE)
@@ -695,32 +661,36 @@ local elab "pb! " t:term : tactic => do
       g.replaceTargetDefEq (← Lean.Meta.mkAppM ``PBox2 #[wE, e₁, e₂, vsE, rE])
     Lean.Elab.Tactic.replaceMainGoal [g']
   Lean.Elab.Tactic.evalTactic (← `(tactic| refine $t))
+private theorem primUintOpP_boxPVal {w : String → String} {bw : Nat} {tag : UintPrimOp}
+    {vs : List PVal} {r : PVal} (h : primUintOpP bw tag vs = some r) :
+    primUintOpP bw tag (boxPValList w vs) = some (boxPVal w r) := by
+  cases tag <;> dsimp only [primUintOpP] at h ⊢
+  all_goals first
+    | exact primUintP_bin (hm := h) (fun _ _ => rfl)
+    | exact primUintP_bin (hm := h) (fun _ _ => boxPVal_bool _ _)
+    | exact primUintP_un (hm := h) (fun _ => rfl)
+    | (rcases vs with _ | ⟨_ | _ | n | _, _ | ⟨_, _ | _⟩⟩ <;>
+        first | (injection h with e; subst e; rfl) | cases h)
 private theorem primUintP_boxPVal {w : String → String} {bw : Nat} {op : String} {vs : List PVal}
     {r : PVal} (h : primUintP bw op vs = some r) :
     primUintP bw op (boxPValList w vs) = some (boxPVal w r) := by
-  have hlt : ∀ (n : Nat) tl, PBox2 w
-      (fun ys => match PVal.nat n :: ys with
-        | [.nat m] | [.nat m, _] => some (.bits bw (BitVec.ofNat bw m)) | _ => none)
-      (fun ys => match PVal.nat n :: ys with
-        | [.nat m] | [.nat m, _] => some (.bits bw (BitVec.ofNat bw m)) | _ => none) tl r := by
-    intro _ tl h0
-    rcases tl with _ | ⟨_, _ | _⟩ <;> first | (injection h0 with e; subst e; rfl) | cases h0
-  revert h; unfold primUintP primUintP.match_11; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | (intro h; exact primUintP_bin (hm := h) (fun _ _ => rfl))
-    | (intro h; exact primUintP_bin (hm := h) (fun _ _ => boxPVal_bool _ _))
-    | (intro h; exact primUintP_un (hm := h) (fun _ => rfl))
-    | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_nat hlt
+  unfold primUintP at h ⊢
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag => rw [ht] at h; exact primUintOpP_boxPVal h
 private theorem primFloatP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primFloatP op vs = some r) : primFloatP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primFloatP primFloatP.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | pb! pbox_bits 64 fun _ _ => pbox_end
-    | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
-    | pb! pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_nat fun _ _ => pbox_end
-    | pb! pbox_any fun _ _ => pbox_end
+  unfold primFloatP at h ⊢
+  cases ht : parseFloatOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primFloatOpP primFloatOpP.match_1; cases tag <;> dsimp only []
+    all_goals first
+      | (intro h; cases h) | pb! pbox_bits 64 fun _ _ => pbox_end
+      | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
+      | pb! pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_nat fun _ _ => pbox_end
+      | pb! pbox_any fun _ _ => pbox_end
 private theorem boxPVal_charBitsList (w : String → String) : ∀ cs : List Char,
     boxPVal w (PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat))) =
       PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat))
@@ -744,27 +714,17 @@ private theorem pbox_str_ofList {w : String → String} {e : List PVal → Optio
       | none => rw [hm] at h; cases h
       | some _ => rw [hm] at h; injection h with h'; subst h'; rfl
   · rw [h2] at h; cases h
-local macro "str_split" : tactic => `(tactic| (
-  unfold primStringP primStringP.match_3
-  dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-  repeat (first | refine dite_pbox_true ?_ | refine dite_pbox_false ?_
-                | refine dite_pbox_str ?_ ?_)))
-local macro "str_dead" : tactic => `(tactic| (
-  intro h; exact False.elim (nomatch (show _ = (none : Option PVal) by
-    unfold primStringP primStringP.match_3
-    dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-    repeat (first | refine dite_dead_none ?_ | refine dite_true_none ?_ | refine dite_false_none ?_)
-    rfl).symm.trans h)))
 private theorem primStringP_boxPVal {w : String → String} {parts : List String} {vs : List PVal}
     {r : PVal} (h : primStringP parts vs = some r) :
     primStringP parts (boxPValList w vs) = some (boxPVal w r) := by
-  revert h
-  rcases parts with _ | ⟨p0, tl⟩; · intro h; cases h
-  cases tl with
-  | nil =>
-    str_split
+  unfold primStringP at h ⊢
+  cases ht : parseStringOp? parts with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primStringOpP primStringOpP.match_3; cases tag <;> dsimp only []
     all_goals first
-      | (intro h; cases h) | pb! pbox_str_ofList
+      | pb! pbox_str_ofList
       | pb! pbox_str fun _ _ => pbox_end (hout := (boxPVal_charBitsList w _).symm)
       | pb! pbox_str fun _ _ => pbox_end | pb! pbox_str fun _ _ => pbox_str fun _ _ => pbox_end
       | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_end
@@ -772,35 +732,6 @@ private theorem primStringP_boxPVal {w : String → String} {parts : List String
       | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
       | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
       | pb! pbox_skip fun _ => pbox_any fun _ _ => pbox_end
-  | cons p1 tl1 =>
-    by_cases hi : p0 = "Internal"
-    · subst hi; cases tl1 with
-      | nil =>
-        str_split
-        all_goals first
-          | (intro h; cases h) | pb! pbox_str fun _ _ => pbox_end
-          | pb! pbox_str fun _ _ => pbox_str fun _ _ => pbox_end
-          | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_end
-          | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
-          | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-      | cons _ _ => str_dead
-    by_cases hp : p0 = "Pos"
-    · subst hp; rcases tl1 with _ | ⟨p2, tl2⟩
-      · str_split
-        all_goals first
-          | (intro h; cases h)
-          | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-      · by_cases hrw : p1 = "Raw"
-        · subst hrw; cases tl2 with
-          | nil =>
-            str_split
-            all_goals first
-              | (intro h; cases h) | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_end
-              | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
-              | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-          | cons _ _ => str_dead
-        · str_dead
-    · str_dead
 private theorem pbox_arr_mk {w : String → String} {e₁ e₂ : List PVal → Option PVal}
     {vs : List PVal} {r : PVal} (h0 : e₁ [] = none := by rfl)
     (h1 : ∀ a, e₁ [a] = (a.toList?.map .arr) := by intros; rfl)
@@ -814,35 +745,39 @@ private theorem pbox_arr_mk {w : String → String} {e₁ e₂ : List PVal → O
   · rw [h3] at h; cases h
 private theorem primArrayP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primArrayP op vs = some r) : primArrayP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primArrayP primArrayP.match_3; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first | (intro h; cases h) | pb! (pbox_skip fun _ => ?_)
-  all_goals first
-    | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_arr_mk
-    | pb! pbox_arr fun xs _ => pbox_end (hout := boxPVal_ofList w xs)
-    | pb! pbox_arr fun xs _ => pbox_any fun v _ => pbox_end
-        (hout := congrArg PVal.arr (boxPValList_append w xs [v]).symm)
-    | pb! pbox_nat fun n _ => pbox_any fun v _ => pbox_end
-        (hout := congrArg PVal.arr (replicate_boxPValList w n v))
-    | pb! pbox_arr fun xs _ => pbox_end (hout := by rw [boxPValList_length w xs]; rfl)
-    | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_skip fun _ => pbox_end
-        (hout := getD_erased_boxPValList w xs i)
-    | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_skip fun _ => pbox_end
-        (hout := getD_erased_boxPValList w xs bv.toNat)
-    | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_end
-        (hout := congrArg PVal.arr (set_boxPValList w xs i v))
-    | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_skip fun _ =>
-        pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs i v))
-    | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_any fun v _ => pbox_skip fun _ =>
-        pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs bv.toNat v))
-    | pb! pbox_arr fun xs _ => pbox_end (hout := congrArg PVal.arr (dropLast_boxPValList w xs))
-    | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_skip fun _ =>
-        pbox_skip fun _ => pbox_end (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
-    | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_end
-        (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
-    | pb! pbox_any fun dv _ => pbox_arr fun xs _ => pbox_nat fun i _ => pbox_end
-        (hout := getD_boxPValList w xs i dv)
-    | pb! pbox_skip fun _ => pbox_skip fun _ => pbox_any fun _ _ => pbox_end
+  unfold primArrayP at h ⊢
+  cases ht : parseArrayOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primArrayOpP primArrayOpP.match_3; cases tag <;> dsimp only []
+    all_goals pb! (pbox_skip fun _ => ?_)
+    all_goals first
+      | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_arr_mk
+      | pb! pbox_arr fun xs _ => pbox_end (hout := boxPVal_ofList w xs)
+      | pb! pbox_arr fun xs _ => pbox_any fun v _ => pbox_end
+          (hout := congrArg PVal.arr (boxPValList_append w xs [v]).symm)
+      | pb! pbox_nat fun n _ => pbox_any fun v _ => pbox_end
+          (hout := congrArg PVal.arr (replicate_boxPValList w n v))
+      | pb! pbox_arr fun xs _ => pbox_end (hout := by rw [boxPValList_length w xs]; rfl)
+      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_skip fun _ => pbox_end
+          (hout := getD_erased_boxPValList w xs i)
+      | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_skip fun _ => pbox_end
+          (hout := getD_erased_boxPValList w xs bv.toNat)
+      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_end
+          (hout := congrArg PVal.arr (set_boxPValList w xs i v))
+      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_skip fun _ =>
+          pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs i v))
+      | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_any fun v _ => pbox_skip fun _ =>
+          pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs bv.toNat v))
+      | pb! pbox_arr fun xs _ => pbox_end (hout := congrArg PVal.arr (dropLast_boxPValList w xs))
+      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_skip fun _ =>
+          pbox_skip fun _ => pbox_end (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
+      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_end
+          (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
+      | pb! pbox_any fun dv _ => pbox_arr fun xs _ => pbox_nat fun i _ => pbox_end
+          (hout := getD_boxPValList w xs i dv)
+      | pb! pbox_skip fun _ => pbox_skip fun _ => pbox_any fun _ _ => pbox_end
 private theorem boxPVal_byteBitsArr (w : String → String) (bs : List UInt8) :
     boxPVal w (.arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat))) =
       .arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat)) := by
@@ -863,121 +798,98 @@ private theorem pbox_barr_mk {w : String → String} {e₁ e₂ : List PVal → 
 private theorem primByteArrayP_boxPVal {w : String → String} {op : String} {vs : List PVal}
     {r : PVal} (h : primByteArrayP op vs = some r) :
     primByteArrayP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primByteArrayP primByteArrayP.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end
-    | pb! pbox_arr fun xs _ => pbox_barr_mk xs
-    | pb! pbox_barr fun _ _ => pbox_end (hout := (boxPVal_byteBitsArr w _).symm)
-    | pb! pbox_barr fun _ _ => pbox_bits 8 fun _ _ => pbox_end | pb! pbox_barr fun _ _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_skip fun _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ =>
-        pbox_skip fun _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_bits 8 fun _ _ =>
-        pbox_skip fun _ => pbox_end
-    | pb! pbox_barr fun _ _ => pbox_barr fun _ _ => pbox_end
-    | pb! pbox_skip fun _ => pbox_any fun _ _ => pbox_end
+  unfold primByteArrayP at h ⊢
+  cases ht : parseByteArrayOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primByteArrayOpP primByteArrayOpP.match_1; cases tag <;> dsimp only []
+    all_goals first
+      | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end
+      | pb! pbox_arr fun xs _ => pbox_barr_mk xs
+      | pb! pbox_barr fun _ _ => pbox_end (hout := (boxPVal_byteBitsArr w _).symm)
+      | pb! pbox_barr fun _ _ => pbox_bits 8 fun _ _ => pbox_end | pb! pbox_barr fun _ _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_skip fun _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ =>
+          pbox_skip fun _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_bits 8 fun _ _ =>
+          pbox_skip fun _ => pbox_end
+      | pb! pbox_barr fun _ _ => pbox_barr fun _ _ => pbox_end
+      | pb! pbox_skip fun _ => pbox_any fun _ _ => pbox_end
 private theorem primNatP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primNatP op vs = some r) : primNatP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primNatP primNatP.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | pb! pbox_nat fun _ _ => pbox_end
-    | pb! pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
+  unfold primNatP at h ⊢
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primNatOpP primNatOpP.match_1; cases tag <;> dsimp only []
+    all_goals first
+      | pb! pbox_nat fun _ _ => pbox_end
+      | pb! pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
 private theorem primCharP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primCharP op vs = some r) : primCharP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primCharP primCharP.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | pb! pbox_nat fun _ _ => pbox_end
-    | pb! pbox_nat fun _ _ => pbox_skip fun _ => pbox_end | pb! pbox_bits 32 fun _ _ => pbox_end
+  unfold primCharP at h ⊢
+  cases ht : parseCharOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primCharOpP primCharOpP.match_1; cases tag <;> dsimp only []
+    all_goals first
+      | pb! pbox_nat fun _ _ => pbox_end
+      | pb! pbox_nat fun _ _ => pbox_skip fun _ => pbox_end | pb! pbox_bits 32 fun _ _ => pbox_end
 private theorem primIntP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primIntP op vs = some r) : primIntP op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primIntP primIntP.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_int fun _ _ => pbox_end
-    | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_end
-    | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_skip fun _ => pbox_end
+  unfold primIntP at h ⊢
+  cases ht : parseIntOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primIntOpP primIntOpP.match_1; cases tag <;> dsimp only []
+    all_goals first
+      | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_int fun _ _ => pbox_end
+      | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_end
+      | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_skip fun _ => pbox_end
 private theorem primInt64P_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
     (h : primInt64P op vs = some r) : primInt64P op (boxPValList w vs) = some (boxPVal w r) := by
-  revert h; unfold primInt64P primInt64P.match_1; dsimp only []
-  repeat (refine dite_pbox_str ?_ ?_)
-  all_goals first
-    | (intro h; cases h) | exact fun h => primUintP_boxPVal h
-    | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_bits 64 fun _ _ => pbox_end
-    | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
-private theorem dite_f2_1_nb {α : Type} {f : String → String → α} {x y s : String} {b : α}
-    (hb : b = f x s) :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f y s) h else b) = f x s :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else (dite_eq_right h).trans hb
-private theorem dite_ne_eq {α : Type} {x y : String} {a : x = y → α} {b r : α}
-    (hne : x ≠ y) (hb : b = r) : (if h : x = y then a h else b) = r := (dite_eq_right hne).trans hb
-local macro "pm5_dead " h:ident : tactic => `(tactic|
-  exact False.elim (nomatch (show _ = (none : Option PVal) by
-    unfold primP.match_5
-    dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-    repeat (first | refine dite_dead_none ?_ | refine dite_false_none ?_)
-    rfl).symm.trans $h))
+  unfold primInt64P at h ⊢
+  cases ht : parseInt64Op? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h ⊢
+    revert h; unfold primInt64OpP primInt64OpP.match_1
+    cases tag <;> dsimp only [Int64PrimOp.toUintOp?, Option.bind]
+    all_goals first
+      | exact fun h => primUintOpP_boxPVal h
+      | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_bits 64 fun _ _ => pbox_end
+      | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
 private theorem primP_boxPVal_some {w : String → String} {f : String} {vs : List PVal} {r : PVal}
     (h : primP f vs = some r) : primP f (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primP at h ⊢; generalize splitDot f = sp at h ⊢
-  rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩; · cases h
-  · by_cases h0 : p0 = "String"; · subst h0; exact primStringP_boxPVal h
-    by_cases h1 : p0 = "getObjTagNat"
-    · subst h1; have htag (u : PVal) (hu : (u.tag?.map .nat) = some r) :
+  unfold primP at h ⊢
+  cases hf : classifyPrim f with
+  | none => rw [hf] at h; cases h
+  | some fam =>
+    rw [hf] at h
+    cases fam with
+    | nat => exact primNatP_boxPVal h
+    | array => exact primArrayP_boxPVal h
+    | string => exact primStringP_boxPVal h
+    | byteArray => exact primByteArrayP_boxPVal h
+    | float => exact primFloatP_boxPVal h
+    | char => exact primCharP_boxPVal h
+    | int => exact primIntP_boxPVal h
+    | int64 => exact primInt64P_boxPVal h
+    | uint => exact primUintP_boxPVal h
+    | getObjTagNat =>
+      have htag (u : PVal) (hu : (u.tag?.map .nat) = some r) :
           ((boxPVal w u).tag?.map .nat) = some (boxPVal w r) := by
         rw [boxPVal_tag?]; cases ht : u.tag? <;> simp [ht] at hu ⊢; subst hu; rfl
       rcases vs with _ | ⟨x, _ | ⟨y, _ | _⟩⟩ <;> first | exact htag x h | exact htag y h | cases h
-    · pm5_dead h
-  · by_cases h0 : p0 = "Nat"; · subst h0; exact primNatP_boxPVal h
-    by_cases h1 : p0 = "Array"; · subst h1; exact primArrayP_boxPVal h
-    by_cases h2 : p0 = "String"; · subst h2; exact primStringP_boxPVal h
-    by_cases h3 : p0 = "ByteArray"; · subst h3; exact primByteArrayP_boxPVal h
-    by_cases h4 : p0 = "Float"; · subst h4; exact primFloatP_boxPVal h
-    by_cases h5 : p0 = "Char"; · subst h5; exact primCharP_boxPVal h
-    by_cases h6 : p0 = "Int"; · subst h6; exact primIntP_boxPVal h
-    by_cases h7 : p0 = "Int64"; · subst h7; exact primInt64P_boxPVal h
-    have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12} :
-        primP.match_5 (fun _ => α) [p0, p1] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 = f11 p0 p1 := by
-      unfold primP.match_5
-      dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-      by_cases hs : p0 = "System"
-      · subst hs; repeat (first
-          | exact (dite_eq_left rfl).trans
-              (if hp : p1 = "Platform" then hp ▸ dite_eq_left rfl else dite_eq_right hp)
-          | refine dite_ne_eq (by decide) ?_)
-      · repeat (first | refine dite_ne_eq ‹_› ?_ | refine dite_f2_1_nb ?_)
-        rfl
-    rw [hm] at h ⊢; cases hw : uintWidth? p0 <;> simp [hw] at h ⊢; exact primUintP_boxPVal h
-  · by_cases h0 : p0 = "String"; · subst h0; exact primStringP_boxPVal h
-    by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
-    · rcases hsys with ⟨rfl, rfl, rfl⟩; injection h with hr; subst hr; rfl
-    · by_cases hs1 : p0 = "System"
-      · subst hs1; simp only [true_and] at hsys
-        exact False.elim (nomatch (show _ = (none : Option PVal) by
-          unfold primP.match_5
-          dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-          repeat (first | refine dite_true_none ?_ | refine dite_false_none ?_)
-          exact if hs2 : p1 = "Platform" then by
-            subst hs2; simp only [true_and] at hsys
-            exact (dite_eq_left rfl).trans (dite_eq_right hsys)
-          else dite_eq_right hs2).symm.trans h)
-      · pm5_dead h
-  · by_cases h0 : p0 = "String"; · subst h0; exact primStringP_boxPVal h
-    by_cases hs1 : p0 = "System"
-    · subst hs1; exact False.elim (nomatch (show _ = (none : Option PVal) by
-        unfold primP.match_5
-        dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2]
-        repeat (first | refine dite_true_none ?_ | refine dite_false_none ?_)
-        exact if hs2 : p1 = "Platform" then by
-          subst hs2; refine (dite_eq_left rfl).trans ?_
-          exact if hs3 : p2 = "getNumBits" then hs3 ▸ dite_eq_left rfl else dite_eq_right hs3
-        else dite_eq_right hs2).symm.trans h)
-    · pm5_dead h
+    | getNumBits => injection h with hr; subst hr; rfl
+    | outOfBounds => cases h
 /-! ## 7. Arity, Environment Lookup, & `PApply` Simulation Lemmas -/
 private theorem find_boxDecl_map (m : LcMonoModule) (g : String) :
     ((m.decls.map (boxDecl m)).find? (·.name == g)).map (·.params.length) =

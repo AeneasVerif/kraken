@@ -58,41 +58,11 @@ private def argNonScFlag (ctx : RcCtx) : LcArg → Bool
   | .erased => true
   | .var x => match ctx.get? x with | some v => !v.ty.isScalar | none => false
 
-private theorem dite_ne_step {op s : String} {t : op = s → Bool} {e : ¬op = s → Bool}
-    (hne : op ≠ s) (h : dite (op = s) t e = true) : e hne = true := by
-  rw [dite_eq_right hne] at h; exact h
-
 private theorem perceusPrimWf_args_none {ty : String} {k : Nat → Bool} {b : Bool}
     (hu : uintWidth? ty = none)
-    (h : perceusPrimWf.match_13 (fun _ => Bool) (uintWidth? ty) k (fun _ => b) = true) :
+    (h : (match uintWidth? ty with | some w => k w | none => b) = true) :
     b = true := by
   rw [hu] at h; exact h
-
-private theorem perceusPrimWf_repr_false {n : Nat}
-    (h : perceusPrimWf.match_11 (fun _ _ => Bool) "repr" n
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ _ => false) = true) : False := by
-  unfold perceusPrimWf.match_11 at h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
-  cases h
 
 private theorem propagateMark_valRep {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -861,12 +831,7 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         | none => False
       | _ => False) :
     HPrim.wp rt "outOfBounds._redArg" ws K X σ := by
-  have hsp_oob : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
-  have hlen : as.length = 1 := by
-    have h := hwf; unfold perceusPrimWf perceusPrimWf.match_15 at h
-    rw [hsp_oob] at h
-    repeat (first | rw [dite_eq_left rfl] at h | rw [dite_eq_right (by decide)] at h)
-    exact beq_iff_eq.mp h
+  have hlen : as.length = 1 := beq_iff_eq.mp hwf
   rcases as with _ | ⟨a, _ | _⟩ <;> simp at hlen
   obtain ⟨_, wa, rfl, rfl, _, h1h⟩ := evalArgs_len_one _hpvs hws
   have hobj : ∃ bv, wa = Word.i64 bv ∧
@@ -904,8 +869,6 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           exact Or.inr (Or.inr ⟨o, ho, hoa, hwf_objs o ho⟩)
         · exact Or.inr (Or.inl hev)
   rcases hobj with ⟨bv, rfl, hbv_ok⟩
-  unfold HPrim.wp HPrim.wp.match_5; rw [hsp_oob]
-  repeat (first | rw [dite_eq_left rfl] | rw [dite_eq_right (by decide)])
   exact ⟨hbv_ok, hk⟩
 
 public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
@@ -945,7 +908,7 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       exact fun hs => hodd hs)
   cases hsp : splitDot name with
   | nil =>
-    have h := hwf; unfold perceusPrimWf at h; rw [hsp] at h; cases h
+    have h := hwf; unfold perceusPrimWf classifyPrim at h; rw [hsp] at h; cases h
   | cons s0 rs0 =>
     cases rs0 with
     | nil =>
@@ -958,7 +921,7 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         by_cases hnat : s0 = "Nat"
         · subst hnat
           have hprim_n : primNatP r1 pvs = some pv_res := by
-            have h := hprim; unfold primP at h; rw [hsp] at h; exact h
+            have h := hprim; unfold primP classifyPrim at h; rw [hsp] at h; exact h
           have hnat_wp : HNatPrimWp rt r1 ws K X σ → HPrim.wp rt name ws K X σ := by
             intro h; unfold HPrim.wp; rw [hsp]; exact h
           refine hnat_wp
@@ -971,16 +934,16 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           | some w =>
             have hs0_cases := perceusUintWidth?_cases hw
             have hprim_u : primUintP w r1 pvs = some pv_res := by
-              have hp := hprim; unfold primP at hp; rw [hsp] at hp
+              have hp := hprim; unfold primP classifyPrim at hp; rw [hsp] at hp
               rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
               all_goals exact hp
             have hne_repr : (r1 == "repr") = false := by
               by_cases hr : r1 = "repr"
               · subst hr
-                have hwf' := hwf; unfold perceusPrimWf at hwf'; rw [hsp] at hwf'
+                have hwf' := hwf; unfold perceusPrimWf classifyPrim at hwf'; rw [hsp] at hwf'
                 rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
                   ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-                all_goals exact False.elim (perceusPrimWf_repr_false (n := as.length) hwf')
+                all_goals (rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> cases hwf')
               · exact beq_false_of_ne hr
             have huwp : HUintPrimWp rt w r1 ws K σ → HPrim.wp rt name ws K X σ := by
               intro h; unfold HPrim.wp; rw [hsp]

@@ -302,65 +302,65 @@ private theorem sparse2_lmMono {α : Type _} {xs : List α}
   | nil => exact hf
   | cons _ _ => exact hg _
 
+public theorem ite_bool_opt_ne {α : Type} {c : Bool} {v : α} {r : Option α} {t : α}
+    (hr : r ≠ some t) (hv : v ≠ t) : (if c = true then some v else r) ≠ some t := by
+  cases c
+  · exact hr
+  · intro h; exact hv (Option.some.inj h)
+
 public theorem natPrim_mono {rtArg : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (natPrim rtArg op args k) := by
-  unfold natPrim natPrim.match_1
-  repeat (refine dite_lmMono (fun heq => ?_) (fun _ => ?_); rotate_left)
-  · exact lfail_mono
-  all_goals
-    subst heq
-    first
-    | refine sparse1_lmMono (fun _ _ => sparse1_lmMono (fun _ _ => sparse2_lmMono ?_
-        (fun _ => lfail_mono)) (fun _ => lfail_mono)) (fun _ => lfail_mono)
-    | refine sparse1_lmMono (fun _ _ => sparse2_lmMono ?_
-        (fun _ => lfail_mono)) (fun _ => lfail_mono)
-  · exact natBin_mono (fun _ j hslow =>
-      sub64_mono fun _ => add64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono hslow fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ =>
-      cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => add64_mono fun _ => pure_mono _)
-        fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j hslow =>
-      lshr64_mono fun _ => lshr64_mono fun _ => op2_mono fun _ _ =>
-        lshr64_mono fun _ => or64_mono fun _ => cmpOp_mono fun _ =>
-          bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-            bind_mono hslow fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ =>
-      lshr64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+  unfold natPrim
+  cases parseNatOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (cases tag <;> dsimp only [natPrimOp?]) <;>
+      try exact lfail_mono
+    · refine isScalarObj_mono fun _ => withJoin1_mono hk fun _ => ?_
+      exact bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
+        bind_mono (cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => pure_mono _) fun _ =>
+          pure_mono _) fun _ => pure_mono _
+    · exact rtCall1_mono hk
+    · exact rtCall1_mono hk
+    · exact tagBin_mono (fun _ _ hslow =>
+        sub64_mono fun _ => add64_mono fun _ => cmpOp_mono fun _ =>
+          bind_mono hslow fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ =>
+        cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => add64_mono fun _ => pure_mono _)
           fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ =>
-      lshr64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
-          fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ =>
-      lshr64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono (add64_mono fun _ => lshr64_mono fun _ => boxSmall_mono fun _ => pure_mono _)
-          fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => and64_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => or64_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hk
-  · exact natBin_mono (fun _ j hslow =>
-      lshr64_mono fun _ => cmpOp_mono fun _ => bind_mono
-        (lshr64_mono fun _ => shl64_mono fun _ => lshr64_mono fun _ =>
-          cmpOp_mono fun _ => lshr64_mono fun _ => cmpOp_mono fun _ =>
+    · exact tagBin_mono (fun _ _ hslow =>
+        lshr64_mono fun _ => lshr64_mono fun _ => op2_mono fun _ _ =>
+          lshr64_mono fun _ => or64_mono fun _ => cmpOp_mono fun _ =>
             bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-              bind_mono hslow fun _ => bind_mono hslow fun _ => pure_mono _)
-        fun _ => bind_mono hslow fun _ => pure_mono _) hk
-  · refine isScalarObj_mono fun _ => withJoin1_mono hk fun j => ?_
-    exact bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
-      bind_mono (cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => pure_mono _) fun _ =>
-        pure_mono _) fun _ => pure_mono _
-  · exact rtCall1_mono hk
-  · exact rtCall1_mono hk
-  · exact rtCall1_mono hk
-  · exact rtCall1_mono hk
+              bind_mono hslow fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ =>
+        lshr64_mono fun _ => cmpOp_mono fun _ =>
+          bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+            fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ =>
+        lshr64_mono fun _ => cmpOp_mono fun _ =>
+          bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+            fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ =>
+        lshr64_mono fun _ => cmpOp_mono fun _ =>
+          bind_mono (add64_mono fun _ => lshr64_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+            fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ hslow =>
+        lshr64_mono fun _ => cmpOp_mono fun _ => bind_mono
+          (lshr64_mono fun _ => shl64_mono fun _ => lshr64_mono fun _ =>
+            cmpOp_mono fun _ => lshr64_mono fun _ => cmpOp_mono fun _ =>
+              bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+                bind_mono hslow fun _ => bind_mono hslow fun _ => pure_mono _)
+          fun _ => bind_mono hslow fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => and64_mono fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => or64_mono fun _ => pure_mono _) hk
+    · exact tagBin_mono (fun _ _ _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hk
+    · exact rtCall1_mono hk
+    · exact rtCall1_mono hk
 
 /-! ## 3. Runtime Bridges (`lcnf_nat_slow` and `lcnf_nat_to_str`) -/
 

@@ -216,22 +216,19 @@ public theorem runExtPrim_mono {rt : LArg} {parts : List String} {args : List LA
 public theorem stringPrim_mono {rt : LArg} {parts : List String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (stringPrim rt parts args k) := by
-  unfold stringPrim stringPrim.match_1 stringPrim.match_3 stringPrim.match_5 stringPrim.match_7
-  rcases args with _ | ⟨s, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-  dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-  · exact runExtPrim_mono hk
-  all_goals
-    repeat (
+  unfold stringPrim
+  cases parseStringOp? parts with
+  | none => exact runExtPrim_mono hk
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨s, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+      (cases tag <;> dsimp only [stringPrimOp?]) <;>
       first
-      | exact runExtPrim_mono hk
-      | exact lfail_mono
-      | exact hk _
-      | exact loadAt_mono fun _ => boxSmall_mono hk
-      | exact loadAt_mono fun _ => sub64_mono fun _ => boxSmall_mono hk
-      | exact rtCall1_mono hk
-      | (refine lmMono_dite (fun h => ?_) (fun _ => ?_); subst h; dsimp only)
-      | refine lmMono_lrec1 (fun _ _ _ _ => ?_) (fun _ => ?_)
-      | refine lmMono_lrec2 ?_ (fun _ => ?_))
+        | exact runExtPrim_mono hk
+        | exact hk _
+        | exact loadAt_mono fun _ => boxSmall_mono hk
+        | exact loadAt_mono fun _ => sub64_mono fun _ => boxSmall_mono hk
+        | exact rtCall1_mono hk
 
 private theorem stringAppend_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg s1Arg s2Arg : LArg}
@@ -368,25 +365,24 @@ private theorem hStringPrimWp_other_false {parts : List String} {ws : List Word}
     (h5a : parts ≠ ["append"]) (h5b : parts ≠ ["Internal", "append"])
     (h7a : parts ≠ ["decEq"]) (h7b : parts ≠ ["decidableLT"])
     (hwp : HStringPrimWp parts ws K X σ) : False := by
-  unfold HStringPrimWp HStringPrimWp.match_1 at hwp
-  rcases parts with _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩ <;>
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-  all_goals
-    revert hwp
-    repeat (first
-      | exact False.elim
-      | refine dite_true_false (fun hc h => by
-          subst hc
-          first
-          | exact h1a rfl | exact h3 rfl | exact h4 rfl | exact h5a rfl
-          | exact h7a rfl | exact h7b rfl | exact h
-          | (revert h
-             repeat (first
-               | exact False.elim
-               | refine dite_true_false (fun hc2 h2 => by
-                   subst hc2
-                   first | exact h1b rfl | exact h5b rfl | exact h2) (fun _ => ?_))))
-          (fun _ => ?_))
+  unfold HStringPrimWp at hwp
+  cases ht : parseStringOp? parts with
+  | none => rw [ht] at hwp; exact hwp
+  | some tag =>
+    rw [ht] at hwp; dsimp only at hwp
+    have htag : tag = .length ∨ tag = .utf8ByteSize ∨ tag = .propagateMark ∨
+        tag = .append ∨ tag = .decEq ∨ tag = .decidableLT := by
+      cases tag <;>
+        first | (simp; done) | (rcases ws with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> exact False.elim hwp)
+    clear hwp
+    unfold parseStringOp? at ht
+    simp only [beq_false_of_ne h1a, beq_false_of_ne h1b, beq_false_of_ne h3, beq_false_of_ne h4,
+      beq_false_of_ne h5a, beq_false_of_ne h5b, beq_false_of_ne h7a, beq_false_of_ne h7b,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte] at ht
+    rcases htag with rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      revert ht
+      repeat apply ite_bool_opt_ne
+      all_goals (intro h; cases h))
 
 public theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {parts : List String} {args : List LArg}
@@ -561,23 +557,24 @@ public theorem stringPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List
 
 public theorem byteArrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (byteArrayPrim rt op args k) := by
-  unfold byteArrayPrim byteArrayPrim.match_1
-  dsimp only
-  repeat (
-    first
-    | exact runExtPrim_mono hk
-    | exact lfail_mono
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h
-       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | exact runExtPrim_mono hk
-       | exact lfail_mono
-       | exact hk _
-       | exact loadAt_mono fun _ => boxSmall_mono hk
-       | exact loadAt_mono hk
-       | exact rtCall1_mono hk))
+  have hfb : ∀ b : Bool, LMMono (if b then runExtPrim rt ["ByteArray", op] args k
+      else lfail s!"LeanLCNF: unsupported ByteArray primitive ByteArray.{op}/{args.length}") := by
+    intro b; by_cases hb : b = true
+    · rw [ite_eq_left hb]; exact runExtPrim_mono hk
+    · rw [ite_eq_right hb]; exact lfail_mono
+  unfold byteArrayPrim
+  cases parseByteArrayOp? op with
+  | none => exact hfb _
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+      (cases tag <;> dsimp only [byteArrayPrimOp?]) <;>
+      first
+        | exact hfb _
+        | exact hk _
+        | exact loadAt_mono fun _ => boxSmall_mono hk
+        | exact loadAt_mono hk
+        | exact rtCall1_mono hk
 
 public theorem baGet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg baArg idxArg : LArg} {unboxed : Nat}
@@ -714,16 +711,24 @@ private theorem hByteArrayPrimWp_other_false {op : String} {ws : List Word}
     (h1a : op ≠ "size") (h1b : op ≠ "usize") (h3 : op ≠ "propagateMark")
     (h4 : op ≠ "push") (h5 : op ≠ "get!") (h6 : op ≠ "get")
     (hwp : HByteArrayPrimWp op ws K X σ) : False := by
-  unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp
-  dsimp only at hwp
-  revert hwp
-  repeat (first
-    | exact False.elim
-    | refine dite_true_false (fun hc h => by
-        subst hc
-        first
-        | exact h1a rfl | exact h1b rfl | exact h3 rfl | exact h4 rfl
-        | exact h5 rfl | exact h6 rfl | exact h) (fun _ => ?_))
+  unfold HByteArrayPrimWp at hwp
+  cases ht : parseByteArrayOp? op with
+  | none => rw [ht] at hwp; exact hwp
+  | some tag =>
+    rw [ht] at hwp; dsimp only at hwp
+    have htag : tag = .size ∨ tag = .usize ∨ tag = .propagateMark ∨
+        tag = .push ∨ tag = .getBang ∨ tag = .get := by
+      cases tag <;> (first
+        | (simp; done)
+        | (rcases ws with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> exact False.elim hwp))
+    clear hwp
+    unfold parseByteArrayOp? at ht
+    simp only [beq_false_of_ne h1a, beq_false_of_ne h1b, beq_false_of_ne h3, beq_false_of_ne h4,
+      beq_false_of_ne h5, beq_false_of_ne h6, Bool.false_eq_true, ↓reduceIte] at ht
+    rcases htag with rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      revert ht
+      repeat apply ite_bool_opt_ne
+      all_goals (intro h; cases h))
 
 public theorem byteArrayPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}

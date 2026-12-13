@@ -18,34 +18,66 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 
+private theorem ite_parse_str1 {α : Type} {P : α → Prop} {op s : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s) = true
+  · rw [ite_eq_left hs] at h; cases h; exact hv (beq_iff_eq.mp hs)
+  · rw [ite_eq_right hs] at h; exact hr h
+
+private theorem ite_parse_str2 {α : Type} {P : α → Prop} {op s1 s2 : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s1 ∨ op = s2 → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s1 || op == s2 then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s1 || op == s2) = true
+  · rw [ite_eq_left hs] at h; cases h
+    rcases Bool.or_eq_true _ _ |>.mp hs with h1 | h2
+    · exact hv (Or.inl (beq_iff_eq.mp h1))
+    · exact hv (Or.inr (beq_iff_eq.mp h2))
+  · rw [ite_eq_right hs] at h; exact hr h
+
+private def natOpMatches (op : String) : NatPrimOp → Prop
+  | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
+  | .div => op = "div" | .mod => op = "mod"
+  | .decEq => op = "decEq" ∨ op = "beq"
+  | .decLt => op = "decLt" ∨ op = "blt"
+  | .decLe => op = "decLe" ∨ op = "ble"
+  | .shiftRight => op = "shiftRight" | .shiftLeft => op = "shiftLeft"
+  | .land => op = "land" | .lor => op = "lor" | .xor => op = "xor"
+  | .pow => op = "pow" | .gcd => op = "gcd" | .pred => op = "pred"
+  | .log2 => op = "log2" | .reprFast => op = "reprFast"
+
+private theorem parseNatOp?_sound {op : String} {tag : NatPrimOp}
+    (h : parseNatOp? op = some tag) : natOpMatches op tag := by
+  unfold parseNatOp? at h; revert h
+  repeat (first
+    | refine ite_parse_str1 (P := natOpMatches op) (fun e => e) ?_
+    | refine ite_parse_str2 (P := natOpMatches op) (fun e => e) ?_)
+  intro h; cases h
+
 private theorem isPhase1NatPrim_0_false {op : String} {retTy : LcTy}
     (h : isPhase1NatPrim op 0 retTy = true) : False := by
-  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
-  revert h
-  repeat (
-    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
-    subst hc; cases ht)
-  intro h; cases h
+  unfold isPhase1NatPrim at h
+  cases ht : parseNatOp? op <;> rw [ht] at h
+  · cases h
+  · rename_i t; cases t <;> cases h
 
 private theorem isPhase1NatPrim_3_false {op : String} {k : Nat} {retTy : LcTy}
     (h : isPhase1NatPrim op (k + 3) retTy = true) : False := by
-  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
-  revert h
-  repeat (
-    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
-    subst hc; cases ht)
-  intro h; cases h
+  unfold isPhase1NatPrim at h
+  cases ht : parseNatOp? op <;> rw [ht] at h
+  · cases h
+  · rename_i t; cases t <;> cases h
 
 private theorem isPhase1NatPrim_1_mem {op : String} {retTy : LcTy}
     (h : isPhase1NatPrim op 1 retTy = true) :
     op = "pred" ∨ op = "log2" ∨ op = "reprFast" := by
-  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
-  revert h
-  repeat (
-    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
-    subst hc
-    first | cases ht | simp only [true_or, or_true])
-  intro h; cases h
+  unfold isPhase1NatPrim at h
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at h; cases h
+  | some t =>
+    rw [ht] at h; have hm := parseNatOp?_sound ht
+    cases t <;>
+      (first | cases h | exact Or.inl hm | exact Or.inr (Or.inl hm) | exact Or.inr (Or.inr hm))
 
 private theorem isPhase1NatPrim_2_mem {op : String} {retTy : LcTy}
     (h : isPhase1NatPrim op 2 retTy = true) :
@@ -53,13 +85,13 @@ private theorem isPhase1NatPrim_2_mem {op : String} {retTy : LcTy}
     op = "shiftRight" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨ op = "shiftLeft" ∨
     op = "pow" ∨ op = "gcd" ∨ op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨
     op = "blt" ∨ op = "decLe" ∨ op = "ble" := by
-  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
-  revert h
-  repeat (
-    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
-    subst hc
-    first | cases ht | simp only [true_or, or_true])
-  intro h; cases h
+  unfold isPhase1NatPrim at h
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at h; cases h
+  | some t =>
+    rw [ht] at h; have hm := parseNatOp?_sound ht
+    cases t <;>
+      first | cases h | (dsimp only [natOpMatches] at hm; rcases hm with rfl | rfl <;> simp)
 
 private theorem natBinFast_of_tag0 {op : String} {va vb : BitVec 64}
     (hsc0 : ((va &&& vb) &&& 1#64) = 0#64) : natBinFast? op va vb = none := by
@@ -78,9 +110,13 @@ private theorem hnatPrimWp_of_bin {rt : BitVec 64} {op : String} {wa wb : Word}
           if isBits = true then HNatBitsSlowWp rt code a b resW K σ
           else HNatArithSlowWp rt code a b resW K σ
       | _, _ => False := by
-  unfold HNatPrimWp
-  rw [hinfo]
-  rfl
+  unfold natBinSlowInfo? at hinfo
+  unfold HNatPrimWp HNatPrimOpWp natBinFast?
+  cases hp : parseNatOp? op with
+  | none => rw [hp] at hinfo; cases hinfo
+  | some tag =>
+    rw [hp] at hinfo; dsimp only [Option.bind] at hinfo ⊢; rw [hinfo]; dsimp only
+    cases wa.toBV64? <;> cases wb.toBV64? <;> rfl
 
 private theorem natPrim_shr_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg bArg : LArg}
@@ -108,7 +144,7 @@ private theorem natPrim_shr_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
       LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  dsimp only [natBin, natOpCode] at hrun
+  dsimp only [natBin, natOpCode, parseNatOp?, Option.bind, natPrimOp?, NatPrimOp.opCode] at hrun
   refine tagBin_wp (R := R) (K := K) hΓ hrun
     (fun _ _ _ => lshr64_mono fun _ => cmpOp_mono fun _ =>
       bind_mono (add64_mono fun _ => lshr64_mono fun _ => boxSmall_mono fun _ => pure_mono _)
@@ -199,7 +235,7 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
       LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  dsimp only [natBin, natOpCode] at hrun
+  dsimp only [natBin, natOpCode, parseNatOp?, Option.bind, natPrimOp?, NatPrimOp.opCode] at hrun
   refine tagBin_wp (R := R) (K := K) hΓ hrun
     (fun _ _ hslow => lshr64_mono fun _ => cmpOp_mono fun _ =>
       bind_mono (lshr64_mono fun _ => shl64_mono fun _ => lshr64_mono fun _ =>
@@ -551,15 +587,14 @@ public theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty
       · exact natPrim_shl_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
           (hbW.toBV64? hwb) hbId hinv hm hwp hk
       all_goals (
-        dsimp only [natPrim, natBin, natOpCode] at hrun
+        unfold natPrim at hrun
         try rw [show natBinFast? "beq" va vb = natBinFast? "decEq" va vb from rfl] at hwp
         try rw [show natBinFast? "blt" va vb = natBinFast? "decLt" va vb from rfl] at hwp
         try rw [show natBinFast? "ble" va vb = natBinFast? "decLe" va vb from rfl] at hwp
         exact tagBin_cmp_wp hΓ (by decide)
           (fun h => by
             unfold natBinFast?; rw [ite_eq_right (fun h0 => h (beq_iff_eq.mp h0))]
-            simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.lt_def, BitVec.le_def,
-              decide_eq_true_eq]
+            simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, decide_eq_true_eq]
             try rfl)
           hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk)
     · cases hargsEv.1

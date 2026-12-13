@@ -311,13 +311,7 @@ abbrev PValEnv : Type := Nat → Option PVal
 
 /-- Decidable classifier for built-in extern primitives lowered by `Lower.externPrim`. -/
 @[expose] def pIsPrimName (name : String) : Bool :=
-  match splitDot name with
-  | ["Nat", _] | ["Array", _] | ["ByteArray", _] | ["Float", _]
-  | ["Char", _] | ["Int", _] | ["Int64", _] | ["getObjTagNat"]
-  | ["System", "Platform", "getNumBits"] | ["outOfBounds", "_redArg"] => true
-  | "String" :: _ => true
-  | [ty, _] => (uintWidth? ty).isSome
-  | _ => false
+  (classifyPrim name).isSome
 
 /-- Lexicographical comparison of byte lists (`0 = lt`, `1 = eq`, `2 = gt`). -/
 @[expose] def cmpByteList : List UInt8 → List UInt8 → Nat
@@ -327,31 +321,35 @@ abbrev PValEnv : Type := Nat → Option PVal
   | a :: as, b :: bs =>
     if a < b then 0 else if a > b then 2 else cmpByteList as bs
 
-/-- Pure `Nat.*` primitives. -/
-@[expose] def primNatP (op : String) (as : List PVal) : Option PVal :=
-  match op, as with
-  | "add", [.nat a, .nat b] => some (.nat (a + b))
-  | "sub", [.nat a, .nat b] => some (.nat (a - b))
-  | "mul", [.nat a, .nat b] => some (.nat (a * b))
-  | "div", [.nat a, .nat b] => some (.nat (a / b))
-  | "mod", [.nat a, .nat b] => some (.nat (a % b))
-  | "decEq", [.nat a, .nat b] | "beq", [.nat a, .nat b] => some (PVal.bool (a == b))
-  | "decLt", [.nat a, .nat b] | "blt", [.nat a, .nat b] => some (PVal.bool (decide (a < b)))
-  | "decLe", [.nat a, .nat b] | "ble", [.nat a, .nat b] => some (PVal.bool (decide (a ≤ b)))
-  | "shiftRight", [.nat a, .nat b] => some (.nat (a >>> b))
-  | "shiftLeft", [.nat a, .nat b] => some (.nat (a <<< b))
-  | "land", [.nat a, .nat b] => some (.nat (a &&& b))
-  | "lor", [.nat a, .nat b] => some (.nat (a ||| b))
-  | "xor", [.nat a, .nat b] => some (.nat (a ^^^ b))
-  | "pow", [.nat a, .nat b] => some (.nat (a ^ b))
-  | "gcd", [.nat a, .nat b] => some (.nat (Nat.gcd a b))
-  | "pred", [.nat a] => some (.nat (a - 1))
-  | "log2", [.nat a] => some (.nat a.log2)
-  | "reprFast", [.nat a] => some (.str (PVal.natToDecStr a))
+/-- Pure `Nat.*` primitives over decoded `NatPrimOp`. -/
+@[expose] def primNatOpP (tag : NatPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .add, [.nat a, .nat b] => some (.nat (a + b))
+  | .sub, [.nat a, .nat b] => some (.nat (a - b))
+  | .mul, [.nat a, .nat b] => some (.nat (a * b))
+  | .div, [.nat a, .nat b] => some (.nat (a / b))
+  | .mod, [.nat a, .nat b] => some (.nat (a % b))
+  | .decEq, [.nat a, .nat b] => some (PVal.bool (a == b))
+  | .decLt, [.nat a, .nat b] => some (PVal.bool (decide (a < b)))
+  | .decLe, [.nat a, .nat b] => some (PVal.bool (decide (a ≤ b)))
+  | .shiftRight, [.nat a, .nat b] => some (.nat (a >>> b))
+  | .shiftLeft, [.nat a, .nat b] => some (.nat (a <<< b))
+  | .land, [.nat a, .nat b] => some (.nat (a &&& b))
+  | .lor, [.nat a, .nat b] => some (.nat (a ||| b))
+  | .xor, [.nat a, .nat b] => some (.nat (a ^^^ b))
+  | .pow, [.nat a, .nat b] => some (.nat (a ^ b))
+  | .gcd, [.nat a, .nat b] => some (.nat (Nat.gcd a b))
+  | .pred, [.nat a] => some (.nat (a - 1))
+  | .log2, [.nat a] => some (.nat a.log2)
+  | .reprFast, [.nat a] => some (.str (PVal.natToDecStr a))
   | _, _ => none
 
-/-- Pure `UIntN.*` / `USize.*` primitives at bit width `w`. -/
-@[expose] def primUintP (w : Nat) (op : String) (as : List PVal) : Option PVal :=
+/-- Pure `Nat.*` primitives. -/
+@[expose] def primNatP (op : String) (as : List PVal) : Option PVal :=
+  (parseNatOp? op).bind (primNatOpP · as)
+
+/-- Pure `UIntN.*` / `USize.*` primitives at bit width `w` over decoded `UintPrimOp`. -/
+@[expose] def primUintOpP (w : Nat) (tag : UintPrimOp) (as : List PVal) : Option PVal :=
   let bin (f : BitVec w → BitVec w → BitVec w) : Option PVal :=
     match as with
     | [a, b] => match a.toBits? w, b.toBits? w with
@@ -366,232 +364,230 @@ abbrev PValEnv : Type := Nat → Option PVal
     | _ => none
   let un (f : BitVec w → PVal) : Option PVal :=
     match as with | [a] => (a.toBits? w).map f | _ => none
-  match op with
-  | "add" => bin (· + ·) | "sub" => bin (· - ·) | "mul" => bin (· * ·)
-  | "land" => bin (· &&& ·) | "lor" => bin (· ||| ·) | "xor" => bin (· ^^^ ·)
-  | "shiftLeft" => bin fun a b => a <<< (b &&& BitVec.ofNat w (w - 1))
-  | "shiftRight" => bin fun a b => a >>> (b &&& BitVec.ofNat w (w - 1))
-  | "div" => bin fun a b => if b = 0 then 0 else a / b
-  | "mod" => bin fun a b => if b = 0 then a else a % b
-  | "complement" => un fun a => .bits w (~~~a)
-  | "neg" => un fun a => .bits w (-a)
-  | "decEq" | "beq" => cmp (· == ·)
-  | "decLt" | "blt" => cmp fun a b => decide (a < b)
-  | "decLe" | "ble" => cmp fun a b => decide (a ≤ b)
-  | "ofNat" | "ofBitVec" =>
+  match tag with
+  | .add => bin (· + ·) | .sub => bin (· - ·) | .mul => bin (· * ·)
+  | .land => bin (· &&& ·) | .lor => bin (· ||| ·) | .xor => bin (· ^^^ ·)
+  | .shiftLeft => bin fun a b => a <<< (b &&& BitVec.ofNat w (w - 1))
+  | .shiftRight => bin fun a b => a >>> (b &&& BitVec.ofNat w (w - 1))
+  | .div => bin fun a b => if b = 0 then 0 else a / b
+  | .mod => bin fun a b => if b = 0 then a else a % b
+  | .complement => un fun a => .bits w (~~~a)
+  | .neg => un fun a => .bits w (-a)
+  | .decEq => cmp (· == ·)
+  | .decLt => cmp fun a b => decide (a < b)
+  | .decLe => cmp fun a b => decide (a ≤ b)
+  | .fromNat | .ofBitVec =>
     match as with | [.nat n] => some (.bits w (BitVec.ofNat w n)) | _ => none
-  | "ofNatLT" =>
+  | .ofNatLT =>
     match as with
     | [.nat n] | [.nat n, _] => some (.bits w (BitVec.ofNat w n))
     | _ => none
-  | "toNat" | "toBitVec" => un fun a => .nat a.toNat
-  | "repr" => un fun a => .str (PVal.natToDecStr a.toNat)
-  | "toUInt8" => un fun a => .bits 8 (a.setWidth 8)
-  | "toUInt16" => un fun a => .bits 16 (a.setWidth 16)
-  | "toUInt32" => un fun a => .bits 32 (a.setWidth 32)
-  | "toUInt64" | "toUSize" => un fun a => .bits 64 (a.setWidth 64)
-  | "toFloat" => un fun a => .bits 64 (UInt64.ofNat a.toNat).toFloat.toBits.toBitVec
-  | _ => none
+  | .toNat => un fun a => .nat a.toNat
+  | .repr => un fun a => .str (PVal.natToDecStr a.toNat)
+  | .toUInt8 => un fun a => .bits 8 (a.setWidth 8)
+  | .toUInt16 => un fun a => .bits 16 (a.setWidth 16)
+  | .toUInt32 => un fun a => .bits 32 (a.setWidth 32)
+  | .toUInt64 => un fun a => .bits 64 (a.setWidth 64)
+  | .toFloat => un fun a => .bits 64 (UInt64.ofNat a.toNat).toFloat.toBits.toBitVec
+
+/-- Pure `UIntN.*` / `USize.*` primitives at bit width `w`. -/
+@[expose] def primUintP (w : Nat) (op : String) (as : List PVal) : Option PVal :=
+  (parseUintOp? op).bind (primUintOpP w · as)
+
+/-- Pure `Int.*` primitives over decoded `IntPrimOp`. -/
+@[expose] def primIntOpP (tag : IntPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .fromNat, [.nat n] => some (.int (Int.ofNat n))
+  | .negSucc, [.nat n] => some (.int (Int.negSucc n))
+  | .neg, [.int a] => some (.int (-a))
+  | .add, [.int a, .int b] => some (.int (a + b))
+  | .sub, [.int a, .int b] => some (.int (a - b))
+  | .mul, [.int a, .int b] => some (.int (a * b))
+  | .ediv, [.int a, .int b] => some (.int (Int.ediv a b))
+  | .emod, [.int a, .int b] => some (.int (Int.emod a b))
+  | .tdiv, [.int a, .int b] | .divExact, [.int a, .int b, _] => some (.int (Int.tdiv a b))
+  | .tmod, [.int a, .int b] => some (.int (Int.tmod a b))
+  | .natAbs, [.int a] => some (.nat a.natAbs)
+  | .decEq, [.int a, .int b] => some (PVal.bool (a == b))
+  | .decLt, [.int a, .int b] => some (PVal.bool (decide (a < b)))
+  | .decLe, [.int a, .int b] => some (PVal.bool (decide (a ≤ b)))
+  | .decNonneg, [.int a] => some (PVal.bool (decide (0 ≤ a)))
+  | _, _ => none
 
 /-- Pure `Int.*` primitives. -/
 @[expose] def primIntP (op : String) (as : List PVal) : Option PVal :=
-  match op, as with
-  | "ofNat", [.nat n] => some (.int (Int.ofNat n))
-  | "negSucc", [.nat n] => some (.int (Int.negSucc n))
-  | "neg", [.int a] => some (.int (-a))
-  | "add", [.int a, .int b] => some (.int (a + b))
-  | "sub", [.int a, .int b] => some (.int (a - b))
-  | "mul", [.int a, .int b] => some (.int (a * b))
-  | "ediv", [.int a, .int b] => some (.int (Int.ediv a b))
-  | "emod", [.int a, .int b] => some (.int (Int.emod a b))
-  | "tdiv", [.int a, .int b] | "divExact", [.int a, .int b, _] => some (.int (Int.tdiv a b))
-  | "tmod", [.int a, .int b] => some (.int (Int.tmod a b))
-  | "natAbs", [.int a] => some (.nat a.natAbs)
-  | "decEq", [.int a, .int b] => some (PVal.bool (a == b))
-  | "decLt", [.int a, .int b] => some (PVal.bool (decide (a < b)))
-  | "decLe", [.int a, .int b] => some (PVal.bool (decide (a ≤ b)))
-  | "decNonneg", [.int a] => some (PVal.bool (decide (0 ≤ a)))
-  | _, _ => none
+  (parseIntOp? op).bind (primIntOpP · as)
+
+/-- Pure `Int64.*` primitives over decoded `Int64PrimOp`. -/
+@[expose] def primInt64OpP (tag : Int64PrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .fromNat, [.nat n] => some (.bits 64 (BitVec.ofNat 64 n))
+  | .decEq, [.bits 64 a, .bits 64 b] => some (PVal.bool (a == b))
+  | .decLt, [.bits 64 a, .bits 64 b] => some (PVal.bool (a.slt b))
+  | .decLe, [.bits 64 a, .bits 64 b] => some (PVal.bool (a.sle b))
+  | .toInt, [.bits 64 a] => some (.int a.toInt)
+  | _, _ => tag.toUintOp?.bind (primUintOpP 64 · as)
 
 /-- Pure `Int64.*` primitives (`bits 64`, two's complement). -/
 @[expose] def primInt64P (op : String) (as : List PVal) : Option PVal :=
-  match op, as with
-  | "ofNat", [.nat n] => some (.bits 64 (BitVec.ofNat 64 n))
-  | "decEq", [.bits 64 a, .bits 64 b] => some (PVal.bool (a == b))
-  | "decLt", [.bits 64 a, .bits 64 b] => some (PVal.bool (a.slt b))
-  | "decLe", [.bits 64 a, .bits 64 b] => some (PVal.bool (a.sle b))
-  | "toInt", [.bits 64 a] => some (.int a.toInt)
-  | "add", _ | "sub", _ | "mul", _ | "land", _ | "lor", _ | "xor", _
-  | "neg", _ | "complement", _ => primUintP 64 op as
+  (parseInt64Op? op).bind (primInt64OpP · as)
+
+/-- Pure `Char.*` primitives over decoded `CharPrimOp`. -/
+@[expose] def primCharOpP (tag : CharPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .fromNat, [.nat n] => some (.bits 32 (BitVec.ofNat 32 (Char.ofNat n).toNat))
+  | .ofNatAux, [.nat n, _] => some (.bits 32 (BitVec.ofNat 32 n))
+  | .utf8Size, [.bits 32 c] => some (.nat (Char.ofNat c.toNat).utf8Size)
   | _, _ => none
 
 /-- Pure `Char.*` primitives. -/
 @[expose] def primCharP (op : String) (as : List PVal) : Option PVal :=
-  match op, as with
-  | "ofNat", [.nat n] => some (.bits 32 (BitVec.ofNat 32 (Char.ofNat n).toNat))
-  | "ofNatAux", [.nat n, _] => some (.bits 32 (BitVec.ofNat 32 n))
-  | "utf8Size", [.bits 32 c] => some (.nat (Char.ofNat c.toNat).utf8Size)
+  (parseCharOp? op).bind (primCharOpP · as)
+
+/-- Pure `String.*` primitives over decoded `StringPrimOp`. -/
+@[expose] def primStringOpP (tag : StringPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .length, [.str s] => some (.nat s.length)
+  | .utf8ByteSize, [.str s] => some (.nat s.utf8ByteSize)
+  | .toList, [.str s] =>
+    some (PVal.ofList (s.toList.map fun c => .bits 32 (BitVec.ofNat 32 c.toNat)))
+  | .ofList, [cs] =>
+    (PVal.toList? cs).bind fun xs =>
+      (xs.mapM fun (v : PVal) => v.toNat?.map Char.ofNat).map fun chs => .str (String.ofList chs)
+  | .push, [.str s, .bits 32 c] => some (.str (s.push (Char.ofNat c.toNat)))
+  | .propagateMark, [_, x] => some x
+  | .append, [.str s1, .str s2] => some (.str (s1 ++ s2))
+  | .decEq, [.str s1, .str s2] => some (PVal.bool (s1 == s2))
+  | .decidableLT, [.str s1, .str s2] => some (PVal.bool (decide (s1 < s2)))
+  | .compare, [.str s1, .str s2] =>
+    let r : BitVec 8 := match compare s1 s2 with | .lt => 0#8 | .eq => 1#8 | .gt => 2#8
+    some (.bits 8 r)
+  | .posGet2, [.str s, .nat i] | .posGet3, [.str s, .nat i, _] =>
+    some (.bits 32 (BitVec.ofNat 32 (String.Pos.Raw.get s ⟨i⟩).toNat))
+  | .posNext2, [.str s, .nat i] | .posNext3, [.str s, .nat i, _] =>
+    some (.nat (String.Pos.Raw.next s ⟨i⟩).byteIdx)
+  | .posAtEnd, [.str s, .nat i] => some (PVal.bool (String.Pos.Raw.atEnd s ⟨i⟩))
+  | .posIsValid, [.str s, .nat i] => some (PVal.bool (String.Pos.Raw.isValid s ⟨i⟩))
+  | .posExtract, [.str s, .nat b, .nat e] => some (.str (String.Pos.Raw.extract s ⟨b⟩ ⟨e⟩))
+  | .posUtf8Byte, [.str s, .nat i, _] =>
+    some (.bits 8 (BitVec.ofNat 8 (s.toUTF8.toList.getD i 0).toNat))
   | _, _ => none
 
 /-- Pure `String.*` primitives. -/
 @[expose] def primStringP (parts : List String) (as : List PVal) : Option PVal :=
-  match parts, as with
-  | ["length"], [.str s] | ["Internal", "length"], [.str s] => some (.nat s.length)
-  | ["utf8ByteSize"], [.str s] => some (.nat s.utf8ByteSize)
-  | ["toListImpl"], [.str s] | ["data"], [.str s] =>
-    some (PVal.ofList (s.toList.map fun c => .bits 32 (BitVec.ofNat 32 c.toNat)))
-  | ["ofList"], [cs] | ["mk"], [cs] =>
-    (PVal.toList? cs).bind fun xs =>
-      (xs.mapM fun (v : PVal) => v.toNat?.map Char.ofNat).map fun chs => .str (String.ofList chs)
-  | ["push"], [.str s, .bits 32 c] => some (.str (s.push (Char.ofNat c.toNat)))
-  | ["propagateMark"], [_, x] => some x
-  | ["append"], [.str s1, .str s2] | ["Internal", "append"], [.str s1, .str s2] =>
-    some (.str (s1 ++ s2))
-  | ["decEq"], [.str s1, .str s2] => some (PVal.bool (s1 == s2))
-  | ["decidableLT"], [.str s1, .str s2] => some (PVal.bool (decide (s1 < s2)))
-  | ["compare"], [.str s1, .str s2] =>
-    let r : BitVec 8 := match compare s1 s2 with | .lt => 0#8 | .eq => 1#8 | .gt => 2#8
-    some (.bits 8 r)
-  | ["Pos", "Raw", "get"], [.str s, .nat i]
-  | ["Pos", "Raw", "get!"], [.str s, .nat i]
-  | ["get"], [.str s, .nat i] | ["get!"], [.str s, .nat i]
-  | ["Internal", "get"], [.str s, .nat i]
-  | ["Pos", "Raw", "get'"], [.str s, .nat i, _]
-  | ["get'"], [.str s, .nat i, _] | ["decodeChar"], [.str s, .nat i, _] =>
-    some (.bits 32 (BitVec.ofNat 32 (String.Pos.Raw.get s ⟨i⟩).toNat))
-  | ["Pos", "Raw", "next"], [.str s, .nat i]
-  | ["next"], [.str s, .nat i] | ["Internal", "next"], [.str s, .nat i]
-  | ["Pos", "Raw", "next'"], [.str s, .nat i, _]
-  | ["Pos", "next"], [.str s, .nat i, _] =>
-    some (.nat (String.Pos.Raw.next s ⟨i⟩).byteIdx)
-  | ["Pos", "Raw", "atEnd"], [.str s, .nat i]
-  | ["atEnd"], [.str s, .nat i] | ["Internal", "atEnd"], [.str s, .nat i] =>
-    some (PVal.bool (String.Pos.Raw.atEnd s ⟨i⟩))
-  | ["Pos", "Raw", "isValid"], [.str s, .nat i] =>
-    some (PVal.bool (String.Pos.Raw.isValid s ⟨i⟩))
-  | ["Pos", "Raw", "extract"], [.str s, .nat b, .nat e]
-  | ["extract"], [.str s, .nat b, .nat e]
-  | ["Internal", "extract"], [.str s, .nat b, .nat e] =>
-    some (.str (String.Pos.Raw.extract s ⟨b⟩ ⟨e⟩))
-  | ["getUTF8Byte"], [.str s, .nat i, _]
-  | ["getUtf8Byte"], [.str s, .nat i, _]
-  | ["Internal", "getUTF8Byte"], [.str s, .nat i, _] =>
-    some (.bits 8 (BitVec.ofNat 8 (s.toUTF8.toList.getD i 0).toNat))
+  (parseStringOp? parts).bind (primStringOpP · as)
+
+/-- Pure `Array.*` primitives over decoded `ArrayPrimOp`. -/
+@[expose] def primArrayOpP (tag : ArrayPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .empty, [_] | .mkEmpty, [_, .nat _] => some (.arr [])
+  | .mk, [_, xs] => (PVal.toList? xs).map .arr
+  | .toList, [_, .arr xs] => some (PVal.ofList xs)
+  | .push, [_, .arr xs, v] => some (.arr (xs ++ [v]))
+  | .replicate, [_, .nat n, v] => some (.arr (List.replicate n v))
+  | .size, [_, .arr xs] => some (.nat xs.length)
+  | .usize, [_, .arr xs] => some (.bits 64 (BitVec.ofNat 64 xs.length))
+  | .getBang, [_, dv, .arr xs, .nat i]
+  | .getBangBorrowed, [_, dv, .arr xs, .nat i] => some (xs.getD i dv)
+  | .get, [_, .arr xs, .nat i, _]
+  | .getBorrowed, [_, .arr xs, .nat i, _] => some (xs.getD i .erased)
+  | .uget, [_, .arr xs, .bits 64 i, _]
+  | .ugetBorrowed, [_, .arr xs, .bits 64 i, _] => some (xs.getD i.toNat .erased)
+  | .setBang, [_, .arr xs, .nat i, v]
+  | .set, [_, .arr xs, .nat i, v, _] => some (.arr (xs.set i v))
+  | .uset, [_, .arr xs, .bits 64 i, v, _] => some (.arr (xs.set i.toNat v))
+  | .pop, [_, .arr xs] => some (.arr xs.dropLast)
+  | .swap, [_, .arr xs, .nat i, .nat j, _, _]
+  | .swapIfInBounds, [_, .arr xs, .nat i, .nat j] =>
+    some (.arr (match xs[i]?, xs[j]? with
+      | some vi, some vj => (xs.set i vj).set j vi
+      | _, _ => xs))
+  | .propagateMark, [_, _, _, ys] => some ys
   | _, _ => none
 
 /-- Pure `Array.*` primitives (functional updates). -/
 @[expose] def primArrayP (op : String) (as : List PVal) : Option PVal :=
-  let swapList (xs : List PVal) (i j : Nat) : List PVal :=
-    match xs[i]?, xs[j]? with
-    | some vi, some vj => (xs.set i vj).set j vi
-    | _, _ => xs
-  match op, as with
-  | "empty", [_] => some (.arr [])
-  | "mkEmpty", [_, .nat _] | "emptyWithCapacity", [_, .nat _] => some (.arr [])
-  | "mk", [_, xs] => (PVal.toList? xs).map .arr
-  | "toList", [_, .arr xs] => some (PVal.ofList xs)
-  | "push", [_, .arr xs, v] => some (.arr (xs ++ [v]))
-  | "replicate", [_, .nat n, v] => some (.arr (List.replicate n v))
-  | "size", [_, .arr xs] => some (.nat xs.length)
-  | "usize", [_, .arr xs] => some (.bits 64 (BitVec.ofNat 64 xs.length))
-  | "get!Internal", [_, dv, .arr xs, .nat i]
-  | "get!InternalBorrowed", [_, dv, .arr xs, .nat i] => some (xs.getD i dv)
-  | "getInternal", [_, .arr xs, .nat i, _]
-  | "getInternalBorrowed", [_, .arr xs, .nat i, _] => some (xs.getD i .erased)
-  | "uget", [_, .arr xs, .bits 64 i, _]
-  | "ugetBorrowed", [_, .arr xs, .bits 64 i, _] => some (xs.getD i.toNat .erased)
-  | "set!", [_, .arr xs, .nat i, v]
-  | "set", [_, .arr xs, .nat i, v, _] => some (.arr (xs.set i v))
-  | "uset", [_, .arr xs, .bits 64 i, v, _] => some (.arr (xs.set i.toNat v))
-  | "pop", [_, .arr xs] => some (.arr xs.dropLast)
-  | "swap", [_, .arr xs, .nat i, .nat j, _, _]
-  | "swapIfInBounds", [_, .arr xs, .nat i, .nat j] => some (.arr (swapList xs i j))
-  | "propagateMark", [_, _, _, ys] => some ys
+  (parseArrayOp? op).bind (primArrayOpP · as)
+
+/-- Pure `ByteArray.*` primitives over decoded `ByteArrayPrimOp`. -/
+@[expose] def primByteArrayOpP (tag : ByteArrayPrimOp) (as : List PVal) : Option PVal :=
+  match tag, as with
+  | .empty, [] => some (.barr [])
+  | .emptyWithCapacity, [.nat _] => some (.barr [])
+  | .mk, [.arr xs] => (xs.mapM fun (v : PVal) => v.toNat?.map UInt8.ofNat).map .barr
+  | .data, [.barr bs] => some (.arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat)))
+  | .push, [.barr bs, .bits 8 b] => some (.barr (bs ++ [UInt8.ofNat b.toNat]))
+  | .size, [.barr bs] => some (.nat bs.length)
+  | .usize, [.barr bs] => some (.bits 64 (BitVec.ofNat 64 bs.length))
+  | .getBang, [.barr bs, .nat i] | .get, [.barr bs, .nat i, _] =>
+    some (.bits 8 (BitVec.ofNat 8 (bs.getD i 0).toNat))
+  | .uget, [.barr bs, .bits 64 i, _] =>
+    some (.bits 8 (BitVec.ofNat 8 (bs.getD i.toNat 0).toNat))
+  | .setBang, [.barr bs, .nat i, .bits 8 b] | .set, [.barr bs, .nat i, .bits 8 b, _] =>
+    some (.barr (bs.set i (UInt8.ofNat b.toNat)))
+  | .uset, [.barr bs, .bits 64 i, .bits 8 b, _] =>
+    some (.barr (bs.set i.toNat (UInt8.ofNat b.toNat)))
+  | .decEq, [.barr a, .barr b] => some (PVal.bool (a == b))
+  | .decidableLT, [.barr a, .barr b] => some (PVal.bool (cmpByteList a b == 0))
+  | .compare, [.barr a, .barr b] => some (.bits 8 (BitVec.ofNat 8 (cmpByteList a b)))
+  | .propagateMark, [_, b] => some b
   | _, _ => none
 
 /-- Pure `ByteArray.*` primitives (functional updates). -/
 @[expose] def primByteArrayP (op : String) (as : List PVal) : Option PVal :=
-  match op, as with
-  | "empty", [] => some (.barr [])
-  | "emptyWithCapacity", [.nat _] => some (.barr [])
-  | "mk", [.arr xs] =>
-    (xs.mapM fun (v : PVal) => v.toNat?.map UInt8.ofNat).map .barr
-  | "data", [.barr bs] =>
-    some (.arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat)))
-  | "push", [.barr bs, .bits 8 b] => some (.barr (bs ++ [UInt8.ofNat b.toNat]))
-  | "size", [.barr bs] => some (.nat bs.length)
-  | "usize", [.barr bs] => some (.bits 64 (BitVec.ofNat 64 bs.length))
-  | "get!", [.barr bs, .nat i] | "get", [.barr bs, .nat i, _] =>
-    some (.bits 8 (BitVec.ofNat 8 (bs.getD i 0).toNat))
-  | "uget", [.barr bs, .bits 64 i, _] =>
-    some (.bits 8 (BitVec.ofNat 8 (bs.getD i.toNat 0).toNat))
-  | "set!", [.barr bs, .nat i, .bits 8 b] | "set", [.barr bs, .nat i, .bits 8 b, _] =>
-    some (.barr (bs.set i (UInt8.ofNat b.toNat)))
-  | "uset", [.barr bs, .bits 64 i, .bits 8 b, _] =>
-    some (.barr (bs.set i.toNat (UInt8.ofNat b.toNat)))
-  | "beq", [.barr a, .barr b] | "decEq", [.barr a, .barr b] =>
-    some (PVal.bool (a == b))
-  | "decidableLT", [.barr a, .barr b] =>
-    some (PVal.bool (cmpByteList a b == 0))
-  | "compare", [.barr a, .barr b] =>
-    some (.bits 8 (BitVec.ofNat 8 (cmpByteList a b)))
-  | "propagateMark", [_, b] => some b
-  | _, _ => none
+  (parseByteArrayOp? op).bind (primByteArrayOpP · as)
 
-/-- Pure `Float.*` primitives (`Float` represented as IEEE-754 `bits 64`). Covers
-`Float.Model`-backed ops only (excluding platform `libm` `opaque @[extern]` ops so Tier-P
-closure checks require zero TCB expansion). -/
-@[expose] def primFloatP (op : String) (as : List PVal) : Option PVal :=
+/-- Pure `Float.*` primitives over decoded `FloatPrimOp`. -/
+@[expose] def primFloatOpP (tag : FloatPrimOp) (as : List PVal) : Option PVal :=
   let ofBV (a : BitVec 64) : Float := Float.ofBits (UInt64.ofBitVec a)
   let toBV (f : Float) : PVal := .bits 64 f.toBits.toBitVec
-  match op, as with
-  | "toBits", [a] | "ofBits", [a] | "toModel", [a] | "ofModel", [a] => some a
-  | "ofScientific", [.nat m, .bits 8 neg, .nat e] =>
+  match tag, as with
+  | .idCast, [a] => some a
+  | .ofScientific, [.nat m, .bits 8 neg, .nat e] =>
     some (toBV (Float.ofScientific m (neg != 0#8) e))
-  | "add", [.bits 64 a, .bits 64 b] => some (toBV (ofBV a + ofBV b))
-  | "sub", [.bits 64 a, .bits 64 b] => some (toBV (ofBV a - ofBV b))
-  | "mul", [.bits 64 a, .bits 64 b] => some (toBV (ofBV a * ofBV b))
-  | "div", [.bits 64 a, .bits 64 b] => some (toBV (ofBV a / ofBV b))
-  | "beq", [.bits 64 a, .bits 64 b] => some (PVal.bool (ofBV a == ofBV b))
-  | "decLt", [.bits 64 a, .bits 64 b] | "lt", [.bits 64 a, .bits 64 b] =>
-    some (PVal.bool (decide (ofBV a < ofBV b)))
-  | "decLe", [.bits 64 a, .bits 64 b] | "le", [.bits 64 a, .bits 64 b] =>
-    some (PVal.bool (decide (ofBV a ≤ ofBV b)))
-  | "neg", [.bits 64 a] => some (toBV (-(ofBV a)))
-  | "abs", [.bits 64 a] => some (toBV (Float.abs (ofBV a)))
-  | "sqrt", [.bits 64 a] => some (toBV (Float.sqrt (ofBV a)))
-  | "isNaN", [.bits 64 a] => some (PVal.bool (ofBV a).isNaN)
-  | "isInf", [.bits 64 a] => some (PVal.bool (ofBV a).isInf)
-  | "isFinite", [.bits 64 a] => some (PVal.bool (ofBV a).isFinite)
-  | "toUInt64", [.bits 64 a] => some (.bits 64 (ofBV a).toUInt64.toBitVec)
-  | "toUInt32", [.bits 64 a] => some (.bits 32 (ofBV a).toUInt32.toBitVec)
-  | "toUInt16", [.bits 64 a] => some (.bits 16 (ofBV a).toUInt16.toBitVec)
-  | "toUInt8", [.bits 64 a] => some (.bits 8 (ofBV a).toUInt8.toBitVec)
-  | "toInt64", [.bits 64 a] => some (.bits 64 (ofBV a).toInt64.toBitVec)
+  | .add, [.bits 64 a, .bits 64 b] => some (toBV (ofBV a + ofBV b))
+  | .sub, [.bits 64 a, .bits 64 b] => some (toBV (ofBV a - ofBV b))
+  | .mul, [.bits 64 a, .bits 64 b] => some (toBV (ofBV a * ofBV b))
+  | .div, [.bits 64 a, .bits 64 b] => some (toBV (ofBV a / ofBV b))
+  | .beq, [.bits 64 a, .bits 64 b] => some (PVal.bool (ofBV a == ofBV b))
+  | .decLt, [.bits 64 a, .bits 64 b] => some (PVal.bool (decide (ofBV a < ofBV b)))
+  | .decLe, [.bits 64 a, .bits 64 b] => some (PVal.bool (decide (ofBV a ≤ ofBV b)))
+  | .neg, [.bits 64 a] => some (toBV (-(ofBV a)))
+  | .abs, [.bits 64 a] => some (toBV (Float.abs (ofBV a)))
+  | .sqrt, [.bits 64 a] => some (toBV (Float.sqrt (ofBV a)))
+  | .isNaN, [.bits 64 a] => some (PVal.bool (ofBV a).isNaN)
+  | .isInf, [.bits 64 a] => some (PVal.bool (ofBV a).isInf)
+  | .isFinite, [.bits 64 a] => some (PVal.bool (ofBV a).isFinite)
+  | .toUInt64, [.bits 64 a] => some (.bits 64 (ofBV a).toUInt64.toBitVec)
+  | .toUInt32, [.bits 64 a] => some (.bits 32 (ofBV a).toUInt32.toBitVec)
+  | .toUInt16, [.bits 64 a] => some (.bits 16 (ofBV a).toUInt16.toBitVec)
+  | .toUInt8, [.bits 64 a] => some (.bits 8 (ofBV a).toUInt8.toBitVec)
+  | .toInt64, [.bits 64 a] => some (.bits 64 (ofBV a).toInt64.toBitVec)
   | _, _ => none
+
+/-- Pure `Float.*` primitives (`Float` represented as IEEE-754 `bits 64`). -/
+@[expose] def primFloatP (op : String) (as : List PVal) : Option PVal :=
+  (parseFloatOp? op).bind (primFloatOpP · as)
 
 /-- Top-level pure primitive evaluator mirroring `Lower.externPrim`.
 (`outOfBounds._redArg` returns `dv` at Tier P and calls `lcnf_oob` at Tier H.) -/
 @[expose] def primP (name : String) (as : List PVal) : Option PVal :=
-  match splitDot name with
-  | ["Nat", op] => primNatP op as
-  | ["Array", op] => primArrayP op as
-  | "String" :: rest => primStringP rest as
-  | ["ByteArray", op] => primByteArrayP op as
-  | ["Float", op] => primFloatP op as
-  | ["Char", op] => primCharP op as
-  | ["Int", op] => primIntP op as
-  | ["Int64", op] => primInt64P op as
-  | ["getObjTagNat"] =>
+  match classifyPrim name with
+  | some (.nat op) => primNatP op as
+  | some (.array op) => primArrayP op as
+  | some (.string rest) => primStringP rest as
+  | some (.byteArray op) => primByteArrayP op as
+  | some (.float op) => primFloatP op as
+  | some (.char op) => primCharP op as
+  | some (.int op) => primIntP op as
+  | some (.int64 op) => primInt64P op as
+  | some (.uint w op) => primUintP w op as
+  | some .getObjTagNat =>
     match as with
     | [_, x] | [x] => x.tag?.map .nat
     | _ => none
-  | ["System", "Platform", "getNumBits"] => some (.nat 64)
-  | [ty, op] =>
-    match uintWidth? ty with
-    | some w => primUintP w op as
-    | none => none
-  | _ => none
+  | some .getNumBits => some (.nat 64)
+  | some .outOfBounds | none => none
 
 /-! ## 4. Tier-P Weakest Precondition (`PApply`, `PVal.wp`, `PWp`) -/
 

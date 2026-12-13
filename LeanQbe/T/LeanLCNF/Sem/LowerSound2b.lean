@@ -48,27 +48,25 @@ private theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg 
 public theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (uintPrim rtArg w op args k) := by
-  unfold uintPrim uintPrim.match_1
-  dsimp only
-  repeat (
-    first
-    | exact lfail_mono
-    | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
-    | (subst h; rcases args with _ | ⟨a, _ | ⟨b, _ | tl⟩⟩ <;>
-       dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
-       first
-       | exact lfail_mono
-       | exact convW_mono fun _ => rtCall1_mono hk
-       | exact convW_mono hk
-       | exact uintToNat_mono fun _ => rtCall1_mono hk
-       | exact uintToNat_mono hk
-       | exact uintOfNat_mono fun _ => emitDec1_mono (hk _)
-       | exact uintOfNat_mono hk
-       | exact withJoin1_mono hk fun _ =>
-           bind_mono (op1_mono fun _ => pure_mono _) fun _ => cmpOp_mono fun _ => pure_mono _
-       | exact cmpOp_mono fun _ => boolToU8_mono hk
-       | exact op1_mono fun _ => op1_mono hk
-       | exact op1_mono hk))
+  unfold uintPrim
+  cases parseUintOp? op with
+  | none => exact lfail_mono
+  | some tag =>
+    dsimp only [Option.bind]
+    rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (cases tag <;> dsimp only [uintPrimOp?]) <;>
+      first
+        | exact lfail_mono
+        | exact convW_mono fun _ => rtCall1_mono hk
+        | exact convW_mono hk
+        | exact uintToNat_mono fun _ => rtCall1_mono hk
+        | exact uintToNat_mono hk
+        | exact uintOfNat_mono fun _ => emitDec1_mono (hk _)
+        | exact uintOfNat_mono hk
+        | exact withJoin1_mono hk fun _ =>
+            bind_mono (op1_mono fun _ => pure_mono _) fun _ => cmpOp_mono fun _ => pure_mono _
+        | exact cmpOp_mono fun _ => boolToU8_mono hk
+        | exact op1_mono fun _ => op1_mono hk
+        | exact op1_mono hk
 
 /-! ## 2. `uintOfNat_wp` and `uintToNat_wp` -/
 
@@ -241,56 +239,80 @@ public theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 3. `uintPrim_sound` Across All `isPhase1UintPrim` Ops -/
 
+private theorem ite_parse_u1 {α : Type} {P : α → Prop} {op s : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s) = true
+  · rw [ite_eq_left hs] at h; cases h; exact hv (beq_iff_eq.mp hs)
+  · rw [ite_eq_right hs] at h; exact hr h
+
+private theorem ite_parse_u2 {α : Type} {P : α → Prop} {op s1 s2 : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s1 ∨ op = s2 → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s1 || op == s2 then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s1 || op == s2) = true
+  · rw [ite_eq_left hs] at h; cases h
+    rcases Bool.or_eq_true _ _ |>.mp hs with h1 | h2
+    · exact hv (Or.inl (beq_iff_eq.mp h1))
+    · exact hv (Or.inr (beq_iff_eq.mp h2))
+  · rw [ite_eq_right hs] at h; exact hr h
+
+private def uintOpMatches (op : String) : UintPrimOp → Prop
+  | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
+  | .land => op = "land" | .lor => op = "lor" | .xor => op = "xor"
+  | .shiftLeft => op = "shiftLeft" | .shiftRight => op = "shiftRight"
+  | .div => op = "div" | .mod => op = "mod"
+  | .complement => op = "complement" | .neg => op = "neg"
+  | .decEq => op = "decEq" ∨ op = "beq"
+  | .decLt => op = "decLt" ∨ op = "blt"
+  | .decLe => op = "decLe" ∨ op = "ble"
+  | .fromNat => op = "ofNat" | .ofNatLT => op = "ofNatLT" | .ofBitVec => op = "ofBitVec"
+  | .toNat => op = "toNat" ∨ op = "toBitVec" | .repr => op = "repr"
+  | .toUInt8 => op = "toUInt8" | .toUInt16 => op = "toUInt16" | .toUInt32 => op = "toUInt32"
+  | .toUInt64 => op = "toUInt64" ∨ op = "toUSize" | .toFloat => op = "toFloat"
+
+private theorem parseUintOp?_sound {op : String} {tag : UintPrimOp}
+    (h : parseUintOp? op = some tag) : uintOpMatches op tag := by
+  unfold parseUintOp? at h; revert h
+  repeat (first
+    | refine ite_parse_u1 (P := uintOpMatches op) (fun e => e) ?_
+    | refine ite_parse_u2 (P := uintOpMatches op) (fun e => e) ?_)
+  intro h; cases h
+
 private theorem isPhase1UintPrim_arity {w : Nat} {op : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1UintPrim w op arity retTy = true) : arity = 1 ∨ arity = 2 := by
-  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
-  dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h
-       first
-       | exact Or.inl heq
-       | exact Or.inr heq
-       | (subst heq; dsimp only at h; revert h))
-    | intro _)
+  unfold isPhase1UintPrim at h
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h
+    rcases arity with _ | _ | _ | _ <;>
+      (cases tag <;> first | cases h | exact Or.inl rfl | exact Or.inr rfl)
 
 private theorem isPhase1UintPrim_1_mem {w : Nat} {op : String} {retTy : LcTy}
     (h : isPhase1UintPrim w op 1 retTy = true) :
     op = "complement" ∨ op = "neg" ∨ op = "ofNat" ∨ op = "ofNatLT" ∨ op = "ofBitVec" ∨
     op = "toUInt8" ∨ op = "toUInt16" ∨ op = "toUInt32" ∨ op = "toUInt64" ∨ op = "toUSize" ∨
     op = "toNat" ∨ op = "toBitVec" ∨ op = "repr" := by
-  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
-  dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | (refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
-       · subst heq; dsimp only at h
-         first
-         | (rw [dite_eq_right (by decide)] at h; exact False.elim (Bool.false_ne_true h))
-         | (repeat (first | exact rfl | exact Or.inl rfl | apply Or.inr))))
+  unfold isPhase1UintPrim at h
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; have hm := parseUintOp?_sound ht
+    cases tag <;>
+      first | cases h | (dsimp only [uintOpMatches] at hm; rcases hm with rfl | rfl <;> simp)
 
 private theorem isPhase1UintPrim_2_mem {w : Nat} {op : String} {retTy : LcTy}
     (h : isPhase1UintPrim w op 2 retTy = true) :
     op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨
     op = "shiftLeft" ∨ op = "shiftRight" ∨ op = "div" ∨ op = "mod" ∨ op = "ofNatLT" ∨
     op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨ op = "decLe" ∨ op = "ble" := by
-  unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
-  dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | (refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
-       · subst heq; dsimp only at h
-         first
-         | (rw [dite_eq_right (by decide)] at h; exact False.elim (Bool.false_ne_true h))
-         | (repeat (first | exact rfl | exact Or.inl rfl | apply Or.inr))))
+  unfold isPhase1UintPrim at h
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; have hm := parseUintOp?_sound ht
+    cases tag <;>
+      first | cases h | (dsimp only [uintOpMatches] at hm; rcases hm with rfl | rfl <;> simp)
 
 private theorem huintPrimWp_un_elim {rt : BitVec 64} {w : Nat} {op : String} {wa : Word}
     {K : HPost} {σ : HState} {f : BitVec w → Word}
