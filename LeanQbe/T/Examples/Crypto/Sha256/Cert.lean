@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.Crypto.Sha256.Program
 meta import LeanQbe.T.Native.Std3Guard
@@ -40,10 +41,9 @@ namespace LeanQbe.T.Examples.Crypto.Sha256
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Materialized `TFlatFn` Module, Verified `QbeUnit`, & `InterpRealization` -/
-
-public section
 
 meta section
 open Lean Elab Command in
@@ -76,14 +76,12 @@ run_cmd do
 end
 
 /-- Exact module equality between materialized `sha256FlatMod` and PHOAS `sha256Mod`. -/
-theorem sha256FlatMod_eq : sha256FlatMod = sha256Mod :=
+private theorem sha256FlatMod_eq : sha256FlatMod = sha256Mod :=
   congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))
     sha256FlatMod_fns_eq
 
-theorem sha256FlatMod_moduleOk : ModuleOk sha256Env sha256FlatMod :=
+public theorem sha256FlatMod_moduleOk : ModuleOk sha256Env sha256FlatMod :=
   sha256FlatMod_eq ▸ sha256_moduleOk
-
-end
 
 /-- Verified QBE unit for `sha256_compress` (backed by computable materialized `sha256FlatMod` so
 `linked_seg_cert!` activates per-pass staged `TFlat` kernel compilation). -/
@@ -117,7 +115,7 @@ little-endian `compressBytes` output state. -/
   obs.rc = 0#64 ∧
   obs.outs = #[(compressBytes (State.ofLEBytes ins[0]!) ins[1]!).toLEBytes]
 
-public theorem State.toLEBytes_ofLEBytes {bs : List UInt8} (h : bs.length = 32) :
+private theorem State.toLEBytes_ofLEBytes {bs : List UInt8} (h : bs.length = 32) :
     (State.ofLEBytes bs).toLEBytes = bs := by
   have hwlen : (leBytesToWords bs).length = 8 := leBytesToWords_length (k := 8) h
   rcases hws : leBytesToWords bs with
@@ -180,7 +178,7 @@ public theorem sha256Compress_callSpec :
         Eq (bBlock.At pBlock) ⋆ Eq (bWork.At pWork) ⋆ emp) m := by
       rw [hInitBytes]
       dsimp only [arenaMem] at hm
-      exact sep_ac hm
+      fperm hm
     dsimp only [sha256Unit, sha256CompressAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
       List.toList_toArray, List.getD]
     refine sha256Compress_correct sha256Env (fun _ _ _ _ h => h)
@@ -189,7 +187,7 @@ public theorem sha256Compress_callSpec :
         fun work' m' _ hm' => ?_⟩
     have hmOut : (Eq ((compressBytes init bBlock).toLEBytes.At pOut) ⋆
         (Eq (init.toLEBytes.At pState) ⋆ Eq (bBlock.At pBlock) ⋆
-          Eq (work'.At pWork) ⋆ emp)) m' := sep_ac hm'
+          Eq (work'.At pWork) ⋆ emp)) m' := by fperm hm'
     have hload : m'.loadBytes pOut 32 = some (compressBytes init bBlock).toLEBytes := by
       have hlen32 : (compressBytes init bBlock).toLEBytes.length = 32 :=
         State.toLEBytes_length _
@@ -210,21 +208,9 @@ public theorem sha256Compress_callSpec :
 
 /-! ## 3. Parametric Dual-Arch `Realization sem sha256Unit` Lift & FIPS 180-4 Theorems -/
 
-public theorem sha256Dom_nist_empty :
+private theorem sha256Dom_nist_empty :
     sha256CompressDom #[H0.toLEBytes, vecEmptyBlock0] = true :=
   sha256CompressDom_mk (State.toLEBytes_length H0) rfl
-
-public theorem sha256Dom_nist_abc :
-    sha256CompressDom #[H0.toLEBytes, vecAbcBlock0] = true :=
-  sha256CompressDom_mk (State.toLEBytes_length H0) rfl
-
-public theorem sha256Dom_nist_448_0 :
-    sha256CompressDom #[H0.toLEBytes, vec448Block0] = true :=
-  sha256CompressDom_mk (State.toLEBytes_length H0) rfl
-
-public theorem sha256Dom_nist_448_1 :
-    sha256CompressDom #[(compressBytes H0 vec448Block0).toLEBytes, vec448Block1] = true :=
-  sha256CompressDom_mk (State.toLEBytes_length _) rfl
 
 /-- Lift `sha256Compress_callSpec` through any target `Realization sem sha256Unit`
 (instantiated at both x86-64 `Amd64.Native.byteSem` and AArch64 `Arm64.Native.byteSem`). -/

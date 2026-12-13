@@ -44,9 +44,8 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Entry Specification, 39-Function `cbsCbbTable`, & `cbsCbbEnv` -/
 
-public section
 
-@[expose] def cbsRoundtripEntrySpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+@[expose] public def cbsRoundtripEntrySpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (scrPtr, labelPtr, labelLen, ctxPtr, ctxLen, ()) m Q _ =>
     ∃ (scrBs labelBs ctxBs : List UInt8) (R : Mem 64 → Prop),
       scrBs.length = 688 ∧
@@ -63,7 +62,7 @@ public section
       else
         Q (0#64, ()) m
 
-@[expose] def cbsCbbTable : List SpecEntry :=
+@[expose] public def cbsCbbTable : List SpecEntry :=
   [ ⟨"CBS_init", [i64, i64, i64], [], cbsInitSpec, true⟩,
     ⟨"CBS_data", [i64], [i64], cbsDataSpec, true⟩,
     ⟨"CBS_len", [i64], [i64], cbsLenSpec, true⟩,
@@ -104,12 +103,11 @@ public section
     ⟨"CBB_add_u24_length_prefixed", [i64, i64], [i32], cbbAddU24LenPrefixedSpec, true⟩,
     ⟨"cbs_cbb_roundtrip_entry", [i64, i64, i64, i64, i64], [i64], cbsRoundtripEntrySpec, true⟩ ]
 
-@[expose] def cbsCbbEnv : Env := Env.ofTable cbsCbbTable
+@[expose] public def cbsCbbEnv : Env := Env.ofTable cbsCbbTable
 
-theorem cbsCbbEnv_sat : cbsCbbEnv.Sat cbsCbbTable :=
+public theorem cbsCbbEnv_sat : cbsCbbEnv.Sat cbsCbbTable :=
   Env.Sat.ofTable (by decide) fun _ h => h
 
-end
 
 /-! ## 2. Direct `Γ.Has` Extractors from `cbsCbbTable` -/
 
@@ -154,12 +152,6 @@ private theorem has_cbsLen {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBS_len
     (List.mem_of_getElem? (i := 2) rfl) (by xfree)
 
 /-! ## 3. Scratch-Arena Split / Repack / Merge Helpers (`688` B) -/
-
-private theorem mrg_reg_step (n1 n2 n : Nat) {a p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hp : p = a + BitVec.ofNat 64 n1) (hs : n1 + n2 = n) (hf : n ≤ 2 ^ 64)
-    (h : (region a n1 ⋆ (region p n2 ⋆ R)) m) : (region a n ⋆ R) m := by
-  have h' : ((region a n1 ⋆ region p n2) ⋆ R) m := by framecalc using h
-  rwa [region_merge_of_sum hp hs hf] at h'
 
 private theorem split_scr_cbb_688 (scrPtr : BitVec 64) (scrBs : List UInt8)
     (hlen : scrBs.length = 688) (R : Mem 64 → Prop) {m : Mem 64}
@@ -1761,9 +1753,8 @@ private theorem roundtripValid_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R) hmExp
   exact hpost outTail mEnd houtTailL (by framecalc using hmFinal)
 
-public section
 
-theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable) :
+public theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable) :
     ∀ a m Q X, cbsRoundtripEntrySpec a m Q X →
       Func.wp Γ cbs_cbb_roundtrip_entry_body a m Q X := by
   rintro ⟨scrPtr, labelPtr, labelLen, ctxPtr, ctxLen, ⟨⟩⟩ m Q X
@@ -1793,9 +1784,9 @@ theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable) :
         rw [BitVec.lt_def] at h1 ⊢; change ¬ (249 < _) at h1; change 255 < _; omega
       sym => fsteps
 
-theorem cbsCbbMod_acyclic : cbsCbb_module.checkAcyclic = true := by t_kernel_rfl
+private theorem cbsCbbMod_acyclic : cbsCbb_module.checkAcyclic = true := by t_kernel_rfl
 
-theorem cbsCbbMod_ok : ModuleOk cbsCbbEnv cbsCbb_module :=
+public theorem cbsCbbMod_ok : ModuleOk cbsCbbEnv cbsCbb_module :=
   Env.ofTable_moduleOk cbsCbbMod_acyclic
     ⟨ CBS_init_wf, CBS_data_wf, CBS_len_wf, CBS_skip_wf, CBS_get_u8_wf, CBS_get_u16_wf,
       CBS_get_u24_wf, CBS_get_u32_wf, CBS_get_u64_wf, CBS_get_bytes_wf, CBS_copy_bytes_wf,
@@ -1840,6 +1831,5 @@ theorem cbsCbbMod_ok : ModuleOk cbsCbbEnv cbsCbb_module :=
 
 #assert_std3 cbsCbbMod_ok
 
-end
 
 end LeanQbe.T.Examples.Crypto.CbsCbb
