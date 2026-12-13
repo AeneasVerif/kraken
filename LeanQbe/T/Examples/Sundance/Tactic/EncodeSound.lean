@@ -1511,7 +1511,7 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     nd.lowerUflia.Holds (c.lowerUfliaCore g) (g.funs.map FnSig.lowerUflia) k := by
   cases nd with
   | atom _ => trivial
-  | qall _ _ _ _ | qex _ _ _ _ => simp [Goal.nodeSorted] at hsort
+  | qall _ _ _ _ | qex _ _ _ _ => cases hsort
   | app f args =>
     dsimp only [Goal.nodeSorted] at hsort
     cases hf : g.funs[f]? with
@@ -1530,12 +1530,14 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
       rw [lowerUfliaCore_get hk hsort.1,
         lowerUfliaCore_applyArgs (Nat.le_of_lt hk) sig.args args _ hsort.2, hH]
   | tt | ff | intLit _ | bvLit _ _ =>
-    simp only [Goal.nodeSorted, decide_eq_true_eq] at hsort
+    dsimp only [Goal.nodeSorted] at hsort
+    replace hsort := of_decide_eq_true hsort
     dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
     (try rw [lowerUfliaCore_get_bool hk hsort]); (try rw [lowerUfliaCore_get_int hk hsort])
     (try rw [lowerUfliaCore_get_bv hk hsort]); exact hH
   | not _ | neg _ | mulLit _ _ | bvnot _ _ | bvneg _ _ =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    dsimp only [Goal.nodeSorted] at hsort
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsort
     obtain ⟨ha, hsa⟩ := child_spec hsort.2
     have haN := Nat.lt_trans ha hk
     dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
@@ -1548,7 +1550,8 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
   | bvudiv _ _ _ | bvurem _ _ _ | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _
   | bvshl _ _ _ | bvlshr _ _ _ | bvashr _ _ _ | bvconcat _ _ _ _
   | bvult _ _ _ | bvule _ _ _ | bvslt _ _ _ | bvsle _ _ _ =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    dsimp only [Goal.nodeSorted] at hsort
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsort
     obtain ⟨⟨hsk, ha⟩, hb⟩ := hsort
     obtain ⟨ha, hsa⟩ := child_spec ha
     obtain ⟨hb, hsb⟩ := child_spec hb
@@ -1561,7 +1564,8 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     (try rw [lowerUfliaCore_get_bool hbN hsb]); (try rw [lowerUfliaCore_get_int hbN hsb])
     (try rw [lowerUfliaCore_get_bv hbN hsb]); exact hH
   | eq s a b =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    dsimp only [Goal.nodeSorted] at hsort
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsort
     obtain ⟨⟨hsk, ha⟩, hb⟩ := hsort
     obtain ⟨ha, hsa⟩ := child_spec ha
     obtain ⟨hb, hsb⟩ := child_spec hb
@@ -1570,7 +1574,8 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     rw [lowerUfliaCore_get_bool hk hsk, lowerUfliaCore_get haN hsa, lowerUfliaCore_get hbN hsb,
       Srt.upUflia_eq_node haN hbN s, hH]
   | ite _ p a b =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    dsimp only [Goal.nodeSorted] at hsort
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsort
     obtain ⟨⟨⟨hsk, hp⟩, ha⟩, hb⟩ := hsort
     obtain ⟨hp, hsp⟩ := child_spec hp
     obtain ⟨ha, hsa⟩ := child_spec ha
@@ -1631,9 +1636,10 @@ private theorem collectReuseEq_valid {g : Goal} {c : Ctx} {N : Nat} :
       g.nodesSorted k ns = true →
       NodesHold c g.funs k ns →
       ∀ item ∈ collectReuseEq g.roots k ns, item.Valid c N
-  | [], _, _, _, _, _, hm => by simp [collectReuseEq] at hm
+  | [], _, _, _, _, _, hm => nomatch hm
   | nd :: ns, k, hlen, hsort, hH, item, hm => by
-    simp only [Goal.nodesSorted, withNat_eq, Bool.and_eq_true] at hsort
+    dsimp only [Goal.nodesSorted] at hsort
+    rw [withNat_eq, Bool.and_eq_true] at hsort
     have hk : k < N := by dsimp only [List.length] at hlen; omega
     have hih := collectReuseEq_valid (N := N) ns (k + 1)
       (by dsimp only [List.length] at hlen; omega) hsort.2 hH.2
@@ -1641,17 +1647,20 @@ private theorem collectReuseEq_valid {g : Goal} {c : Ctx} {N : Nat} :
     | eq s a b =>
       cases s with
       | int =>
-        simp only [collectReuseEq, withNat_eq] at hm
+        dsimp only [collectReuseEq] at hm
+        rw [withNat_eq] at hm
         split at hm
         · exact hih item hm
         · rcases List.mem_cons.mp hm with rfl | hm
-          · simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
-            obtain ⟨⟨_, ha⟩, hb⟩ := hsort.1
+          · have hs1 := hsort.1
+            dsimp only [Goal.nodeSorted] at hs1
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hs1
+            obtain ⟨⟨_, ha⟩, hb⟩ := hs1
             exact ⟨hk, Nat.lt_trans (child_spec ha).1 hk,
               Nat.lt_trans (child_spec hb).1 hk, hH.1⟩
           · exact hih item hm
-      | _ => simp only [collectReuseEq, withNat_eq] at hm; exact hih item hm
-    | _ => simp only [collectReuseEq, withNat_eq] at hm; exact hih item hm
+      | _ => dsimp only [collectReuseEq] at hm; rw [withNat_eq] at hm; exact hih item hm
+    | _ => dsimp only [collectReuseEq] at hm; rw [withNat_eq] at hm; exact hih item hm
 
 private theorem triItems_valid {g : Goal} {c : Ctx}
     (hsort : g.nodesSorted 0 g.nodes = true) (hH : NodesHold c g.funs 0 g.nodes) :
@@ -1717,14 +1726,14 @@ private theorem extVals_applyArgs {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
     have haN : a < N := Nat.lt_of_lt_of_le (child_spec hch.1).1 hk
     dsimp only [Ctx.applyArgs]; rw [extVals_get_lt haN s]
     exact extVals_applyArgs hk ss as (fn (c.get a s)) hch.2
-  | [], _ :: _, _, hch | _ :: _, [], _, hch => by simp [Goal.children] at hch
+  | [], _ :: _, _, hch | _ :: _, [], _, hch => nomatch hch
 
 private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (SVal c.sorts.U)}
     {nd : Node} (hk : k < N) (hsort : g.nodeSorted k nd = true) (hH : nd.Holds c g.funs k) :
     nd.Holds (c.extVals N vs) g.funs k := by
   cases nd with
   | atom _ => trivial
-  | qall _ _ _ _ | qex _ _ _ _ => simp [Goal.nodeSorted] at hsort
+  | qall _ _ _ _ | qex _ _ _ _ => cases hsort
   | app f args =>
     dsimp only [Goal.nodeSorted] at hsort
     cases hf : g.funs[f]? with
@@ -1739,7 +1748,7 @@ private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
   | tt | ff | intLit _ | bvLit _ _ =>
     dsimp only [Node.Holds] at hH ⊢; rwa [extVals_get_lt hk]
   | not _ | neg _ | mulLit _ _ | bvnot _ _ | bvneg _ _ =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
+    dsimp only [Goal.nodeSorted] at hsort; rw [Bool.and_eq_true] at hsort
     have haN := Nat.lt_trans (child_spec hsort.2).1 hk
     dsimp only [Node.Holds] at hH ⊢; rwa [extVals_get_lt hk, extVals_get_lt haN]
   | and _ _ | or _ _ | imp _ _ | iff _ _ | eq _ _ _ | add _ _ | sub _ _ | le _ _ | lt _ _
@@ -1747,12 +1756,12 @@ private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
   | bvudiv _ _ _ | bvurem _ _ _ | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _
   | bvshl _ _ _ | bvlshr _ _ _ | bvashr _ _ _ | bvconcat _ _ _ _
   | bvult _ _ _ | bvule _ _ _ | bvslt _ _ _ | bvsle _ _ _ =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
+    dsimp only [Goal.nodeSorted] at hsort; simp only [Bool.and_eq_true] at hsort
     have haN := Nat.lt_trans (child_spec hsort.1.2).1 hk
     have hbN := Nat.lt_trans (child_spec hsort.2).1 hk
     dsimp only [Node.Holds] at hH ⊢; rwa [extVals_get_lt hk, extVals_get_lt haN, extVals_get_lt hbN]
   | ite _ _ _ _ =>
-    simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
+    dsimp only [Goal.nodeSorted] at hsort; simp only [Bool.and_eq_true] at hsort
     have hpN := Nat.lt_trans (child_spec hsort.1.1.2).1 hk
     have haN := Nat.lt_trans (child_spec hsort.1.2).1 hk
     have hbN := Nat.lt_trans (child_spec hsort.2).1 hk
@@ -1830,7 +1839,8 @@ private theorem buildTriNodes_holds {c : Ctx} {funs : List FnSig} {N : Nat}
       (by simpa [List.append_assoc] using hvs') (fun it hit => hval it (List.mem_cons_of_mem _ hit))
     rw [show N + (pre ++ mid).length = N + pre.length + 4 by
       simp [List.length_append, mid, triItemVals]; omega] at hih
-    simp only [buildTriNodes, withNat_eq, show N + pre.length + 1 + 1 = N + pre.length + 2 by omega,
+    dsimp only [buildTriNodes]
+    simp only [withNat_eq, show N + pre.length + 1 + 1 = N + pre.length + 2 by omega,
       show N + pre.length + 2 + 1 = N + pre.length + 3 by omega,
       show N + pre.length + 3 + 1 = N + pre.length + 4 by omega]
     exact ⟨⟨by dsimp only [Node.Holds]; rw [hg0, extVals_get_lt haLt, extVals_get_lt hbLt],
@@ -1852,7 +1862,8 @@ private theorem buildTriNodes_holds {c : Ctx} {funs : List FnSig} {N : Nat}
       (by simpa [List.append_assoc] using hvs') (fun it hit => hval it (List.mem_cons_of_mem _ hit))
     rw [show N + (pre ++ mid).length = N + pre.length + 5 by
       simp [List.length_append, mid, triItemVals]; omega] at hih
-    simp only [buildTriNodes, withNat_eq, show N + pre.length + 1 + 1 = N + pre.length + 2 by omega,
+    dsimp only [buildTriNodes]
+    simp only [withNat_eq, show N + pre.length + 1 + 1 = N + pre.length + 2 by omega,
       show N + pre.length + 2 + 1 = N + pre.length + 3 by omega,
       show N + pre.length + 3 + 1 = N + pre.length + 4 by omega,
       show N + pre.length + 4 + 1 = N + pre.length + 5 by omega]

@@ -32,56 +32,55 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Sundance.Tactic
 
-@[expose] public section
-
 /-! ## Tuples, curried functions and selectors over a list of types -/
 
 /-- A tuple of values of the types `ts`. -/
-def HTup : List Type → Type
+@[expose] public def HTup : List Type → Type
   | [] => PUnit
   | t :: ts => t × HTup ts
 
 /-- Curried functions from the types `ts` to `α`. -/
-def Curry : List Type → Type → Type
+@[expose] public def Curry : List Type → Type → Type
   | [], α => α
   | t :: ts, α => t → Curry ts α
 
 /-- Apply a curried function to a tuple. -/
-def Curry.app {α : Type} : (ts : List Type) → Curry ts α → HTup ts → α
+@[expose] public def Curry.app {α : Type} : (ts : List Type) → Curry ts α → HTup ts → α
   | [], f, _ => f
   | _ :: ts, f, (x, xs) => Curry.app ts (f x) xs
 
 /-- One function `α → t` per type `t` of `ts`. -/
-def Sels (α : Type) : List Type → Type
+@[expose] public def Sels (α : Type) : List Type → Type
   | [] => PUnit
   | t :: ts => (α → t) × Sels α ts
 
 /-- Apply all selectors to `x`. -/
-def Sels.app {α : Type} : (ts : List Type) → Sels α ts → α → HTup ts
+@[expose] public def Sels.app {α : Type} : (ts : List Type) → Sels α ts → α → HTup ts
   | [], _, _ => PUnit.unit
   | _ :: ts, (s, ss), x => (s x, Sels.app ts ss x)
 
 /-- Every component of `xs` has rank (by `fs`) less than `n`. -/
-def RanksLt : (fs : List (Σ τ : Type, τ → Nat)) → HTup (fs.map Sigma.fst) → Nat → Prop
+@[expose] public def RanksLt :
+    (fs : List (Σ τ : Type, τ → Nat)) → HTup (fs.map Sigma.fst) → Nat → Prop
   | [], _, _ => True
   | ⟨_, r⟩ :: fs, (x, xs), n => r x < n ∧ RanksLt fs xs n
 
 /-! ## Datatype laws -/
 
 /-- A constructor of `α`: argument types with rank functions, the constructor, its selectors. -/
-structure CtorV (α : Type) : Type 1 where
+public structure CtorV (α : Type) : Type 1 where
   fields : List (Σ τ : Type, τ → Nat)
   con : Curry (fields.map Sigma.fst) α
   sels : Sels α (fields.map Sigma.fst)
 
 /-- Constructor `c` applied to the tuple `xs`. -/
-def CtorV.app {α : Type} (c : CtorV α) (xs : HTup (c.fields.map Sigma.fst)) : α :=
+@[expose] public def CtorV.app {α : Type} (c : CtorV α) (xs : HTup (c.fields.map Sigma.fst)) : α :=
   Curry.app _ c.con xs
 
 /-- The constructors `cs` of `α` are exhaustive and pairwise disjoint, their selectors invert
 them, and `size` decreases from a constructor application to each argument (by its rank
 function). -/
-structure DtLaws (α : Type) (size : α → Nat) (cs : List (CtorV α)) : Prop where
+public structure DtLaws (α : Type) (size : α → Nat) (cs : List (CtorV α)) : Prop where
   exhaustive : ∀ x : α, ∃ c ∈ cs, ∃ xs, c.app xs = x
   disjoint : cs.Pairwise fun c c' => ∀ xs ys, c.app xs ≠ c'.app ys
   selector : ∀ c ∈ cs, ∀ xs, Sels.app _ c.sels (c.app xs) = xs
@@ -90,7 +89,7 @@ structure DtLaws (α : Type) (size : α → Nat) (cs : List (CtorV α)) : Prop w
 /-! ## Views of the goal's datatypes -/
 
 /-- Rank of a value of sort `s`: `rank j` on slot sorts, `sizeOf` on `Int` and `BitVec w`. -/
-noncomputable def Srt.rankOf {U : Nat → Type} (rank : (j : Nat) → U j → Nat) :
+@[expose] public noncomputable def Srt.rankOf {U : Nat → Type} (rank : (j : Nat) → U j → Nat) :
     (s : Srt) → s.carrier U → Nat
   | .bool => fun _ => 0
   | .int => fun x => sizeOf x
@@ -99,12 +98,12 @@ noncomputable def Srt.rankOf {U : Nat → Type} (rank : (j : Nat) → U j → Na
   | .dt j => rank j
 
 /-- Argument types and rank functions of the sorts `ss`. -/
-noncomputable def fieldsOf {U : Nat → Type} (rank : (j : Nat) → U j → Nat) (ss : List Srt) :
-    List (Σ τ : Type, τ → Nat) :=
+@[expose] public noncomputable def fieldsOf {U : Nat → Type} (rank : (j : Nat) → U j → Nat)
+    (ss : List Srt) : List (Σ τ : Type, τ → Nat) :=
   ss.map fun s => ⟨s.carrier U, s.rankOf rank⟩
 
 /-- A goal function as a curried function over `fieldsOf`. -/
-def toCurry {U : Nat → Type} (rank : (j : Nat) → U j → Nat) :
+@[expose] public def toCurry {U : Nat → Type} (rank : (j : Nat) → U j → Nat) :
     (ss : List Srt) → (r : Srt) → FnSig.funCarrier U ss r →
       Curry ((fieldsOf rank ss).map Sigma.fst) (r.carrier U)
   | [], _, v => v
@@ -112,73 +111,70 @@ def toCurry {U : Nat → Type} (rank : (j : Nat) → U j → Nat) :
 
 /-- The selector functions `sels` of a constructor of datatype `.dt j` with argument sorts
 `ss` (default functions for missing selectors). -/
-def selsView (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) (j : Nat) :
+@[expose] public def selsView (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) (j : Nat) :
     (ss : List Srt) → List Nat → Sels (c.sorts.U j) ((fieldsOf rank ss).map Sigma.fst)
   | [], _ => PUnit.unit
   | s :: ss, f :: fs => (c.funVal f ⟨[.dt j], s⟩, selsView c rank j ss fs)
   | s :: ss, [] => (fun _ => s.dflt c.sorts, selsView c rank j ss [])
 
 /-- The constructor `ct` of datatype `.dt j` in `c`. -/
-noncomputable def ctorView (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) (j : Nat)
-    (ct : CtorSpec) : CtorV (c.sorts.U j) where
+@[expose] public noncomputable def ctorView (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat)
+    (j : Nat) (ct : CtorSpec) : CtorV (c.sorts.U j) where
   fields := fieldsOf rank ct.args
   con := toCurry rank ct.args (.dt j) (c.funVal ct.fn ⟨ct.args, .dt j⟩)
   sels := selsView c rank j ct.args ct.sels
 
 /-- Datatype `d` satisfies the laws in `c`, with rank `rank`. -/
-def DtSpec.Ok (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) (d : DtSpec) : Prop :=
+@[expose] public def DtSpec.Ok (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat)
+    (d : DtSpec) : Prop :=
   DtLaws (c.sorts.U d.slot) (rank d.slot) (d.ctors.map (ctorView c rank d.slot))
 
 /-- All datatypes `ds` satisfy the laws, as a right-nested conjunction. -/
-def DtsOk (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) : List DtSpec → Prop
+@[expose] public def DtsOk (c : Ctx) (rank : (j : Nat) → c.sorts.U j → Nat) : List DtSpec → Prop
   | [] => True
   | d :: ds => d.Ok c rank ∧ DtsOk c rank ds
 
 /-- The datatypes of `g` satisfy the laws in `c`, for some rank. -/
-def Goal.DtOk (g : Goal) (c : Ctx) : Prop :=
+@[expose] public def Goal.DtOk (g : Goal) (c : Ctx) : Prop :=
   ∃ rank : (j : Nat) → c.sorts.U j → Nat, DtsOk c rank g.dts
 
 /-! ## Rank tables and instances -/
 
 /-- One rank function per entry of a sort table. -/
-def UTab.Ranks : UTab → Type
+@[expose] public def UTab.Ranks : UTab → Type
   | [] => PUnit
   | ⟨α, _⟩ :: tab => (α → Nat) × UTab.Ranks tab
 
 /-- The rank function of slot `j` (`0` past the end). -/
-def UTab.rank : (tab : UTab) → tab.Ranks → (j : Nat) → tab.U j → Nat
+@[expose] public def UTab.rank : (tab : UTab) → tab.Ranks → (j : Nat) → tab.U j → Nat
   | [], _, _ => fun _ => 0
   | ⟨_, _⟩ :: _, (r, _), 0 => r
   | _ :: tab, (_, rs), j + 1 => UTab.rank tab rs j
 
 /-- An inductive type `α` as an algebraic datatype: its constructors and selectors satisfy
 `DtLaws` with rank `sizeOf`. -/
-class SmtDatatype (α : Type) [SizeOf α] where
+public class SmtDatatype (α : Type) [SizeOf α] where
   ctors : List (CtorV α)
   laws : DtLaws α sizeOf ctors
 
 /-! ## Proof helpers for instances -/
 
 /-- `P` holds for every constructor of `cs` (a right-nested conjunction). -/
-def CsAll {α : Type} (P : CtorV α → Prop) : List (CtorV α) → Prop
+@[expose] public def CsAll {α : Type} (P : CtorV α → Prop) : List (CtorV α) → Prop
   | [] => True
   | c :: cs => P c ∧ CsAll P cs
 
 /-- Constructor `i` of `cs` (from `k`) builds values of tag `k + i`. -/
-def TagsOk {α : Type} (tag : α → Nat) : List (CtorV α) → Nat → Prop
+@[expose] public def TagsOk {α : Type} (tag : α → Nat) : List (CtorV α) → Nat → Prop
   | [], _ => True
   | c :: cs, k => (∀ xs, tag (c.app xs) = k) ∧ TagsOk tag cs (k + 1)
 
-end
-
-public section
-
-theorem CsAll.mem {α : Type} {P : CtorV α → Prop} :
+public theorem CsAll.mem {α : Type} {P : CtorV α → Prop} :
     ∀ {cs : List (CtorV α)}, CsAll P cs → ∀ c ∈ cs, P c
   | _ :: _, ⟨h, _⟩, _, .head _ => h
   | _ :: _, ⟨_, hs⟩, c, .tail _ hc => CsAll.mem hs c hc
 
-theorem TagsOk.mem {α : Type} {tag : α → Nat} :
+private theorem TagsOk.mem {α : Type} {tag : α → Nat} :
     ∀ {cs : List (CtorV α)} {k : Nat}, TagsOk tag cs k →
       ∀ c ∈ cs, ∃ k', k ≤ k' ∧ ∀ xs, tag (c.app xs) = k'
   | _ :: _, _, ⟨h, _⟩, _, .head _ => ⟨_, Nat.le_refl _, h⟩
@@ -187,17 +183,14 @@ theorem TagsOk.mem {α : Type} {tag : α → Nat} :
     ⟨k', Nat.le_of_succ_le hk, h⟩
 
 /-- Constructors with distinct tags are disjoint. -/
-theorem TagsOk.disjoint {α : Type} {tag : α → Nat} :
+public theorem TagsOk.disjoint {α : Type} {tag : α → Nat} :
     ∀ {cs : List (CtorV α)} {k : Nat}, TagsOk tag cs k →
       cs.Pairwise fun c c' => ∀ xs ys, c.app xs ≠ c'.app ys
   | [], _, _ => .nil
-  | _ :: _, _, ⟨h, hs⟩ => by
-    refine .cons (fun c' hc' xs ys heq => ?_) (TagsOk.disjoint hs)
-    obtain ⟨k', hk, h'⟩ := TagsOk.mem hs c' hc'
-    have := congrArg tag heq
-    rw [h xs, h' ys] at this
-    omega
-
-end
+  | _ :: _, _, ⟨h, hs⟩ =>
+    .cons (fun c' hc' xs ys heq =>
+      let ⟨_, hk, h'⟩ := TagsOk.mem hs c' hc'
+      Nat.ne_of_lt hk ((h xs).symm.trans ((congrArg tag heq).trans (h' ys))))
+      (TagsOk.disjoint hs)
 
 end LeanQbe.T.Examples.Sundance.Tactic
