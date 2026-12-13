@@ -433,6 +433,12 @@ theorem bvBinApp_of_isBv_false {R : Type} {U D : Nat → Type}
     bvBinApp (R := R) (U := U) (D := D) f ⟨σ, x⟩ d = none := by
   cases σ <;> first | exact False.elim (Bool.false_ne_true hs) | rfl
 
+theorem smtSort_bv_or_nonBv (σ : SmtSort) :
+    (∃ w, σ = .bv w) ∨ (match σ with | .bv _ => false | _ => true) = true := by
+  cases σ with
+  | bv w => exact .inl ⟨w, rfl⟩
+  | _ => exact .inr rfl
+
 /-! ### Equational Lemmas for `evalPatPureOp?` (Core, Int, Real, BV) -/
 
 theorem evalPatPureOp?_boolTrue {tm : TheoryModel} :
@@ -973,31 +979,46 @@ meta def mkBindEntries (si : Lean.TSyntax `ident)
 
 meta def mkBindBvFirst (s w x hEval : Lean.TSyntax `ident) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
-  let wP ← `(rcasesPat| $w:ident)
+  let wP ← `(Lean.Parser.Tactic.rcasesPatLo| $w:ident)
+  let cSplit := Lean.mkCIdent ``smtSort_bv_or_nonBv
+  let cBvUn := Lean.mkCIdent ``bvUnApp_of_isBv_false
+  let cBvBin := Lean.mkCIdent ``bvBinApp_of_isBv_false
   `(tactic| (
-    rcases $s:ident with _ | _ | _ | $wP | _ | _ | _ | _ | _ | _ <;>
-      try (
-        exfalso
-        rare_kit_simp dec at $hEval:ident bvunfold
-        first | done | (cases $hEval:ident; done))
+    rcases $cSplit $s:ident with ⟨$wP, _hbvEq⟩ | _hnonBv
+    rotate_left
+    focus (
+      exfalso
+      rare_kit_simp at $hEval:ident collapse with [$cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
+      first
+        | done
+        | (cases $hEval:ident; done)
+        | (rare_kit_simp dec at $hEval:ident bvunfold with [$cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
+           first | done | (cases $hEval:ident; done)))
+    subst _hbvEq
     try dsimp only [Value] at $x:ident))
 
 meta def mkBindBvEq (s w x hEval : Lean.TSyntax `ident) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
   let cDiff := Lean.mkCIdent ``castDynVal?_diff
+  let cSplit := Lean.mkCIdent ``smtSort_bv_or_nonBv
+  let cBvUn := Lean.mkCIdent ``bvUnApp_of_isBv_false
+  let cBvBin := Lean.mkCIdent ``bvBinApp_of_isBv_false
   `(tactic| (
     by_cases _hs : $s:ident = SmtSort.bv $w
     rotate_left
     focus (
       exfalso
       have _hsSymm : ¬ (SmtSort.bv $w = $s:ident) := fun h => _hs h.symm
-      rare_kit_simp at $hEval:ident pure with [$cDiff _hs, $cDiff _hsSymm]
       first
-        | done
-        | (cases $hEval:ident; done)
-        | (cases $s:ident <;> (
-            rare_kit_simp dec at $hEval:ident bvunfold with [$cDiff _hs, $cDiff _hsSymm]
-            first | done | cases $hEval:ident)))
+        | (rare_kit_simp at $hEval:ident collapse with [$cDiff _hs, $cDiff _hsSymm]
+           first | done | (cases $hEval:ident; done))
+        | (rcases $cSplit $s:ident with ⟨_wOther, _hbvO⟩ | _hnonBv
+           · subst _hbvO
+             rare_kit_simp at $hEval:ident pure with [$cDiff _hs, $cDiff _hsSymm]
+             first | done | cases $hEval:ident
+           · rare_kit_simp at $hEval:ident pure
+               with [$cDiff _hs, $cDiff _hsSymm, $cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
+             first | done | cases $hEval:ident))
     subst _hs
     try dsimp only [Value] at $x:ident))
 
@@ -1035,7 +1056,7 @@ meta def mkPrepTac (si patH : Lean.TSyntax `ident) (isRw : Bool) (bindTac : Lean
       eval_pat_simp_core; rw [← $patH:ident]))
 
 macro_rules
-  | `(tactic| kit_theory_wf) => `(tactic| (rare_kit_simp wf; first | done | rfl))
+  | `(tactic| kit_theory_wf) => `(tactic| rare_theory_wf)
   | `(tactic| kit_dsimp_core) => `(tactic| rare_kit_simp core)
   | `(tactic| kit_dsimp_ops) => `(tactic| rare_kit_simp pure)
   | `(tactic| kit_dsimp_step_at $h:ident) => `(tactic| rare_kit_simp at $h:ident pure)
