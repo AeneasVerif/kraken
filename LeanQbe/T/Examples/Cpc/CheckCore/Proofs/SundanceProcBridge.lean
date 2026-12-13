@@ -133,7 +133,7 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
       rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
-      rw [hwLenEq]; exact sep_cast hmReg0 (by ac_rfl)
+      rw [hwLenEq]; fperm hmReg0
     simp only [nativeArgs, checkCoreExtSundanceAbi, NativeAbi.ofArgs, evalNativeArg,
       List.toList_toArray, List.getD_cons_zero, List.getD_cons_succ]
     refine wp_mono
@@ -169,7 +169,7 @@ end -- @[expose] public section
 public section
 
 /-- Sufficient arithmetic condition for `checkCoreExtSundanceDom workLen #[a, b] = true`. -/
-theorem checkCoreExtSundanceDom_of_len_le {workLen : Nat} {a b : List UInt8}
+private theorem checkCoreExtSundanceDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
     checkCoreExtSundanceDom workLen #[a, b] = true := by
   simp only [checkCoreExtSundanceDom, nativeArenaDom, NativeAbi.guardDom,

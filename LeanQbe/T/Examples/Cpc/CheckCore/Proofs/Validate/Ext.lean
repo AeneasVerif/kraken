@@ -341,7 +341,7 @@ public theorem cpc_validate_cert_core_mode_wp (Γ : Env)
       exact ⟨hcertFit, by unfold RawCertTablesValidMode; simpa using hvCert⟩
   · have hmodeNe0 : mode ≠ 0#64 :=
       of_decide_eq_false (by dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hmNe0B; exact hmNe0B)
-    have hmCertFront : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hmCertFront : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by fperm hm
     (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
     refine ⟨cert, _, hcertLen, hmCertFront, fun rH hrH01 hrHOk => ?_⟩; c0_hstraight
     refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrH1 => ?_)
@@ -353,7 +353,7 @@ public theorem cpc_validate_cert_core_mode_wp (Γ : Env)
     have hpf := hpfm.1
     have hmPh : (bytes in0Ptr (probHdrAt in0).toBytes ⋆
         (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ (bytes certPtr cert ⋆ R))) m :=
-      bytes_focus_probHdr hpf.1 (by omega) (sep_cast hm (by ac_rfl))
+      bytes_focus_probHdr hpf.1 (by omega) (by fperm hm)
     have hmCh : (bytes certPtr (certHdrAt cert).toBytes ⋆
         (bytes (certPtr + 64#64) (cert.drop 64) ⋆ (bytes in0Ptr in0 ⋆ R))) m :=
       bytes_focus_certHdr hcf.1 (by omega) hmCertFront
@@ -477,9 +477,9 @@ public theorem cpc_validate_cert_mode_wp (Γ : Env)
     ⟨in0, cert, R, hin0Len, hcertLen, hm, hQ⟩
   unfold Func.wp cpc_validate_cert_mode_body
   (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hProbM
-  refine ⟨in0, bytes certPtr cert ⋆ R, hin0Len, sep_cast hm (by ac_rfl),
+  refine ⟨in0, bytes certPtr cert ⋆ R, hin0Len, (by fperm hm),
     fun rP m1 hrP01 hm1 hrPOk => ?_⟩
-  have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m1 := sep_cast hm1 (by ac_rfl)
+  have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m1 := by fperm hm1
   c0_hstraight
   refine wp_jnz_split' (fun _ => by
     c0_hfast_nogrp_nobound
@@ -504,9 +504,9 @@ public theorem cpc_validate_dag_sundance_wp (Γ : Env)
   unfold Func.wp cpc_validate_dag_sundance_body
   (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCertM
   refine ⟨in0, cert, region workPtr workLen.toNat ⋆ R, hin0Len, hcertLen,
-    sep_cast hm (by ac_rfl), fun rC m1 hrC01 hm1 hrCOk => ?_⟩
+    (by fperm hm), fun rC m1 hrC01 hm1 hrCOk => ?_⟩
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R) m1 :=
-    sep_cast hm1 (by ac_rfl)
+    (by fperm hm1)
   c0_hstraight
   refine wp_jnz_split' (fun _ => by
     c0_hfast_nogrp_nobound

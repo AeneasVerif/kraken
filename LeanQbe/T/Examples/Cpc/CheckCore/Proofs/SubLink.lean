@@ -93,16 +93,14 @@ def AgreesSharedSubs (Γbig : Env) : Prop :=
 
 end -- @[expose] public section
 
-public section
-
-theorem sharedSubCheckerFns_len : sharedSubCheckerFns.length = 210 := by
+public theorem sharedSubCheckerFns_len : sharedSubCheckerFns.length = 210 := by
   t_kernel_rfl
 
-theorem sharedSubCheckersMod_checkAcyclic :
+public theorem sharedSubCheckersMod_checkAcyclic :
     sharedSubCheckersMod.checkAcyclic = true := by
   t_kernel_rfl
 
-theorem sharedSubCheckerFns_nodup :
+public theorem sharedSubCheckerFns_nodup :
     (sharedSubCheckerFns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic sharedSubCheckersMod_checkAcyclic
 
@@ -144,7 +142,7 @@ theorem lift_closed_module {Γsub Γbig : Env} {M : Module}
 
 /-- Closed `ModuleOk` for `bbCoreModule` (`63` Bitblast core functions, `externs = []`), derived
 directly from `bitblast_moduleOk` with **ZERO re-proofs** (`<= std3`). -/
-theorem bbCoreModule_ok : ModuleOk bitblastEnv bbCoreModule := by
+public theorem bbCoreModule_ok : ModuleOk bitblastEnv bbCoreModule := by
   refine Module.moduleOk_of_checkAcyclic bbCoreModule_checkAcyclic bbCoreModule_wf ?_
   intro fn hfn xs m Q X hspec
   rcases list_split_of_mem hfn with ⟨pre, post, hsplit⟩
@@ -417,6 +415,8 @@ private theorem mem_shared_of_crpInt {fn : Fn} (h : fn ∈ crpIntFns) :
     rcases hbn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [liaFns, liaBnPrims]
   · simp only [sharedSubCheckerFns, List.mem_append]; left; left; left; right; exact hmon
   · simp only [sharedSubCheckerFns, List.mem_append]; left; right; exact hcore
+
+public section
 
 /-- **Master 210-Function Sub-Checker Linking Theorem (`<= std3`, `0` re-proofs):**
 Every function in `sharedSubCheckerFns` is well-formed and satisfies `Func.wp Γbig` in any

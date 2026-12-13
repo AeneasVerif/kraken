@@ -23,12 +23,14 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
+import LeanQbe.T.Logic.FcFieldsExt
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FcFieldsExt
 import Init.Omega
 
 /-!
@@ -47,7 +49,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
+open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.FC.Fields
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
 open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
@@ -647,20 +649,17 @@ public theorem rawStepLoopInv_of_factOnly
   have hwsF : ws'.fact = ws.fact.set stepIdx shConcl := rfl
   have hwsSc : ws'.scope = ws.scope := rfl
   have hwsMk : ws'.mark = ws.mark := rfl
-  rcases hinv with ⟨_, hcurLeMax, hstEq, hfactLen, hscopeLen, hmarkLen, hmarkTake,
-    hfactBnd, hscopeBnd, _, _, hloopImp⟩
+  have ⟨_, _, _, hfactLen, _, _, _, hfactBnd, hscopeBnd, _, _, hloopImp⟩ := hinv
   unfold RawStepLoopInv
   rw [hwsSt, hwsF, hwsSc, hwsMk]
-  refine ⟨by omega, hcurLeMax, hstEq, by rw [List.length_set, hfactLen],
-    hscopeLen, hmarkLen, hmarkTake, ?_,
-    fun sc hsc => Nat.lt_trans (hscopeBnd sc hsc) (Nat.lt_succ_self _),
-    hnextPosEnc, hwalkNext, ?_⟩
+  fc_same! [hinv, hfactLen, hnextPosEnc, hwalkNext]
   · intro j hj hne
     by_cases hjs : j = stepIdx
     · rw [hjs, cpc_list_getD_set_self ws.fact shConcl 0xFFFFFFFF#32 hstepLtFact]
       exact hconclLt
     · rw [cpc_list_getD_set_ne ws.fact shConcl 0xFFFFFFFF#32 (Ne.symm hjs)] at hne ⊢
       exact hfactBnd j (by omega) hne
+  · exact fun sc hsc => Nat.lt_trans (hscopeBnd sc hsc) (Nat.lt_succ_self _)
   · intro hnextLoop
     apply hloopImp
     rw [hdrop, hstepEval]

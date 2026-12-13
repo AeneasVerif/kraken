@@ -10,7 +10,9 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
+meta import LeanQbe.T.Logic.BvBitsTactics
 import Init.Omega
 
 /-!
@@ -27,6 +29,7 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Index64
@@ -85,7 +88,7 @@ theorem nodeRecAt_drop {bs : List UInt8} (a b : Nat) :
   unfold nodeRecAt
   rw [List.drop_drop, Nat.add_comm a b]
 
-theorem stepHdrAt_drop {bs : List UInt8} (a b : Nat) :
+private theorem stepHdrAt_drop {bs : List UInt8} (a b : Nat) :
     stepHdrAt (bs.drop a) b = stepHdrAt bs (a + b) := by
   unfold stepHdrAt
   rw [List.drop_drop, Nat.add_comm a b]
@@ -93,48 +96,48 @@ theorem stepHdrAt_drop {bs : List UInt8} (a b : Nat) :
 
 /-! ## 2. Base 42-Function `Validate` Spec Meta-Theorems -/
 
-theorem cpcRdU8Spec_xfree : cpcRdU8Spec.XFree := by xfree
-theorem cpcRdU32Spec_xfree : cpcRdU32Spec.XFree := by xfree
-theorem cpcRdU64Spec_xfree : cpcRdU64Spec.XFree := by xfree
-theorem cpcClearFactsSpec_xfree : cpcClearFactsSpec.XFree := by xfree
-theorem cpcZeroU32Spec_xfree : cpcZeroU32Spec.XFree := by xfree
-theorem cpcCheckZeroBytesSpec_xfree : cpcCheckZeroBytesSpec.XFree := by xfree
-theorem cpcProbHdrOkSpec_xfree : cpcProbHdrOkSpec.XFree := by xfree
-theorem cpcCheckStepFramingSpec_xfree : cpcCheckStepFramingSpec.XFree := by xfree
-theorem cpcCertHdrOkSpec_xfree : cpcCertHdrOkSpec.XFree := by xfree
-theorem cpcCheckOneSortSpec_xfree : cpcCheckOneSortSpec.XFree := by xfree
-theorem cpcCheckSortTableSpec_xfree : cpcCheckSortTableSpec.XFree := by xfree
-theorem cpcSortPackSpec_xfree : cpcSortPackSpec.XFree := by xfree
-theorem cpcCheckPoolLtSpec_xfree : cpcCheckPoolLtSpec.XFree := by xfree
-theorem cpcCheckOneSymSpec_xfree : cpcCheckOneSymSpec.XFree := by xfree
-theorem cpcCheckSymTableSpec_xfree : cpcCheckSymTableSpec.XFree := by xfree
-theorem cpcNodeAddrSpec_xfree : cpcNodeAddrSpec.XFree := by xfree
-theorem cpcNodeSpackSpec_xfree : cpcNodeSpackSpec.XFree := by xfree
-theorem cpcNodeNatLitSpec_xfree : cpcNodeNatLitSpec.XFree := by xfree
-theorem cpcLocalPoolBaseSpec_xfree : cpcLocalPoolBaseSpec.XFree := by xfree
-theorem cpcOpChildAtSpec_xfree : cpcOpChildAtSpec.XFree := by xfree
-theorem cpcCheckNodeLitSpec_xfree : cpcCheckNodeLitSpec.XFree := by xfree
-theorem cpcCheckSymAppArgsSpec_xfree : cpcCheckSymAppArgsSpec.XFree := by xfree
-theorem cpcCheckNodeSymSpec_xfree : cpcCheckNodeSymSpec.XFree := by xfree
-theorem cpcAllChildrenSpackSpec_xfree : cpcAllChildrenSpackSpec.XFree := by xfree
-theorem cpcSumBvChildrenSpec_xfree : cpcSumBvChildrenSpec.XFree := by xfree
-theorem cpcCheckOpCoreSpec_xfree : cpcCheckOpCoreSpec.XFree := by xfree
-theorem cpcCheckOpIntSpec_xfree : cpcCheckOpIntSpec.XFree := by xfree
-theorem cpcCheckOpBvSimpleSpec_xfree : cpcCheckOpBvSimpleSpec.XFree := by xfree
-theorem cpcCheckOpBvIdxSpec_xfree : cpcCheckOpBvIdxSpec.XFree := by xfree
-theorem cpcCheckOneNodeSpec_xfree : cpcCheckOneNodeSpec.XFree := by xfree
-theorem cpcCheckNodeTableSpec_xfree : cpcCheckNodeTableSpec.XFree := by xfree
-theorem cpcCheckBoolIdsSpec_xfree : cpcCheckBoolIdsSpec.XFree := by xfree
-theorem cpcValidateProbSpec_xfree : cpcValidateProbSpec.XFree := by xfree
-theorem cpcValidateCertCoreSpec_xfree : cpcValidateCertCoreSpec.XFree := by xfree
-theorem cpcValidateCertSpec_xfree : cpcValidateCertSpec.XFree := by xfree
-theorem cpcValidStepOpcSpec_xfree : cpcValidStepOpcSpec.XFree := by xfree
-theorem cpcIsImpliesNodeSpec_xfree : cpcIsImpliesNodeSpec.XFree := by xfree
-theorem cpcCheckStepPremsSpec_xfree : cpcCheckStepPremsSpec.XFree := by xfree
-theorem cpcValidateOneStepSpec_xfree : cpcValidateOneStepSpec.XFree := by xfree
-theorem cpcCarveWorkSpec_xfree : cpcCarveWorkSpec.XFree := by xfree
-theorem cpcValidateStepsSpec_xfree : cpcValidateStepsSpec.XFree := by xfree
-theorem cpcValidateDagSpec_xfree : cpcValidateDagSpec.XFree := by xfree
+private theorem cpcRdU8Spec_xfree : cpcRdU8Spec.XFree := by xfree
+private theorem cpcRdU32Spec_xfree : cpcRdU32Spec.XFree := by xfree
+private theorem cpcRdU64Spec_xfree : cpcRdU64Spec.XFree := by xfree
+private theorem cpcClearFactsSpec_xfree : cpcClearFactsSpec.XFree := by xfree
+private theorem cpcZeroU32Spec_xfree : cpcZeroU32Spec.XFree := by xfree
+private theorem cpcCheckZeroBytesSpec_xfree : cpcCheckZeroBytesSpec.XFree := by xfree
+private theorem cpcProbHdrOkSpec_xfree : cpcProbHdrOkSpec.XFree := by xfree
+private theorem cpcCheckStepFramingSpec_xfree : cpcCheckStepFramingSpec.XFree := by xfree
+private theorem cpcCertHdrOkSpec_xfree : cpcCertHdrOkSpec.XFree := by xfree
+private theorem cpcCheckOneSortSpec_xfree : cpcCheckOneSortSpec.XFree := by xfree
+private theorem cpcCheckSortTableSpec_xfree : cpcCheckSortTableSpec.XFree := by xfree
+private theorem cpcSortPackSpec_xfree : cpcSortPackSpec.XFree := by xfree
+private theorem cpcCheckPoolLtSpec_xfree : cpcCheckPoolLtSpec.XFree := by xfree
+private theorem cpcCheckOneSymSpec_xfree : cpcCheckOneSymSpec.XFree := by xfree
+private theorem cpcCheckSymTableSpec_xfree : cpcCheckSymTableSpec.XFree := by xfree
+private theorem cpcNodeAddrSpec_xfree : cpcNodeAddrSpec.XFree := by xfree
+private theorem cpcNodeSpackSpec_xfree : cpcNodeSpackSpec.XFree := by xfree
+private theorem cpcNodeNatLitSpec_xfree : cpcNodeNatLitSpec.XFree := by xfree
+private theorem cpcLocalPoolBaseSpec_xfree : cpcLocalPoolBaseSpec.XFree := by xfree
+private theorem cpcOpChildAtSpec_xfree : cpcOpChildAtSpec.XFree := by xfree
+private theorem cpcCheckNodeLitSpec_xfree : cpcCheckNodeLitSpec.XFree := by xfree
+private theorem cpcCheckSymAppArgsSpec_xfree : cpcCheckSymAppArgsSpec.XFree := by xfree
+private theorem cpcCheckNodeSymSpec_xfree : cpcCheckNodeSymSpec.XFree := by xfree
+private theorem cpcAllChildrenSpackSpec_xfree : cpcAllChildrenSpackSpec.XFree := by xfree
+private theorem cpcSumBvChildrenSpec_xfree : cpcSumBvChildrenSpec.XFree := by xfree
+private theorem cpcCheckOpCoreSpec_xfree : cpcCheckOpCoreSpec.XFree := by xfree
+private theorem cpcCheckOpIntSpec_xfree : cpcCheckOpIntSpec.XFree := by xfree
+private theorem cpcCheckOpBvSimpleSpec_xfree : cpcCheckOpBvSimpleSpec.XFree := by xfree
+private theorem cpcCheckOpBvIdxSpec_xfree : cpcCheckOpBvIdxSpec.XFree := by xfree
+private theorem cpcCheckOneNodeSpec_xfree : cpcCheckOneNodeSpec.XFree := by xfree
+private theorem cpcCheckNodeTableSpec_xfree : cpcCheckNodeTableSpec.XFree := by xfree
+private theorem cpcCheckBoolIdsSpec_xfree : cpcCheckBoolIdsSpec.XFree := by xfree
+private theorem cpcValidateProbSpec_xfree : cpcValidateProbSpec.XFree := by xfree
+private theorem cpcValidateCertCoreSpec_xfree : cpcValidateCertCoreSpec.XFree := by xfree
+private theorem cpcValidateCertSpec_xfree : cpcValidateCertSpec.XFree := by xfree
+private theorem cpcValidStepOpcSpec_xfree : cpcValidStepOpcSpec.XFree := by xfree
+private theorem cpcIsImpliesNodeSpec_xfree : cpcIsImpliesNodeSpec.XFree := by xfree
+private theorem cpcCheckStepPremsSpec_xfree : cpcCheckStepPremsSpec.XFree := by xfree
+private theorem cpcValidateOneStepSpec_xfree : cpcValidateOneStepSpec.XFree := by xfree
+private theorem cpcCarveWorkSpec_xfree : cpcCarveWorkSpec.XFree := by xfree
+private theorem cpcValidateStepsSpec_xfree : cpcValidateStepsSpec.XFree := by xfree
+private theorem cpcValidateDagSpec_xfree : cpcValidateDagSpec.XFree := by xfree
 
 
 theorem specs_sigs : specs.map SpecEntry.sig = cpcValidateMod.fns.map Fn.sig := rfl
@@ -304,7 +307,7 @@ theorem has_cpc_validate_cert_core {Γ : Env} (h : Γ.Sat specs) :
   h.has (e := ⟨"cpc_validate_cert_core", [i64, i64, i64, i64], [i64],
     cpcValidateCertCoreSpec, true⟩) (by simp [specs]) cpcValidateCertCoreSpec_xfree
 
-theorem has_cpc_validate_cert {Γ : Env} (h : Γ.Sat specs) :
+private theorem has_cpc_validate_cert {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_cert" cpcValidateCertSpec :=
   h.has (e := ⟨"cpc_validate_cert", [i64, i64, i64, i64], [i64], cpcValidateCertSpec, true⟩)
     (by simp [specs]) cpcValidateCertSpec_xfree
@@ -368,7 +371,7 @@ public theorem cpc_arg_bne_false {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a != b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = false) : a = b :=
   bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h; exact h)
 
-public theorem cpc_arg_bne_true {n : Nat} {a b : BitVec n}
+private theorem cpc_arg_bne_true {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a != b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = true) : a ≠ b :=
   bne_iff_ne.mp (by dsimp only [Arg.val] at h; exact h)
 
@@ -418,8 +421,8 @@ public theorem cpc_bv64_add_small {a b : BitVec 64}
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
 
 public theorem cpc_bv64_ofNat_lt {x : Nat} (hx : x < 2 ^ 64) :
-    (BitVec.ofNat 64 x).toNat = x := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
+    (BitVec.ofNat 64 x).toNat = x :=
+  bv_toNat_ofNat_lt hx
 
 public theorem cpc_bv64_eq_ofNat_toNat (x : BitVec 64) : x = BitVec.ofNat 64 x.toNat := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt]
@@ -502,36 +505,16 @@ public theorem cpc_bv64_mul8_eq_ofNat {x : BitVec 64} (hx : 8 * x.toNat < 2 ^ 64
 public theorem cpc_bv64_or_shl32_toNat {a b : BitVec 64}
     (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
     (a ||| (b <<< 32)).toNat = a.toNat + 2 ^ 32 * b.toNat := by
-  have hand : (a &&& (b <<< 32)) = 0#64 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i _
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-    by_cases hi : i < 32
-    · rw [BitVec.getLsbD_shiftLeft]; simp [hi]
-    · have haB : a.getLsbD i = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hi)))
-      rw [haB, Bool.false_and]
-  have hor := (BitVec.add_eq_or_of_and_eq_zero _ _ hand).symm
-  have hsh : (b <<< 32).toNat = 2 ^ 32 * b.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hor, BitVec.toNat_add, hsh, Nat.mod_eq_of_lt (by omega)]
+  have hand : (a &&& (b <<< 32)) = 0#64 := by c0_bv_bits
+  rw [(BitVec.add_eq_or_of_and_eq_zero _ _ hand).symm, BitVec.toNat_add,
+    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)]
+  omega
 
 public theorem cpc_lin_const_unpack {x : BitVec 64} (hx : x.toNat < 0x20000000000000) :
     ((1#64 ||| (x <<< 1#64)) >>> 1#64).toNat = x.toNat := by
-  change ((1#64 ||| (x <<< (1 : Nat))) >>> (1 : Nat)).toNat = x.toNat
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_shiftLeft,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (by omega)]
-  have hor : 1 ||| x.toNat * 2 = x.toNat * 2 + 1 := by
-    apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ j =>
-      have h1 : (1 : Nat).testBit (j + 1) = false := by
-        rw [Nat.testBit_lt_two_pow]; exact Nat.one_lt_two_pow (by omega)
-      rw [h1, Bool.false_or, show x.toNat * 2 + 1 = 2 * x.toNat + 1 by omega,
-        show x.toNat * 2 = 2 * x.toNat by omega]
-      simp [Nat.testBit_succ, show (2 * x.toNat + 1) / 2 = x.toNat by omega]
-  change (1 ||| x.toNat * 2) / 2 = x.toNat; rw [hor]; omega
+  suffices h : ((1#64 ||| (x <<< 1#64)) >>> 1#64) = x from congrArg BitVec.toNat h
+  c0_bv_bits
 
 public theorem cpc_list_getD_set_self {α : Type _} (xs : List α) {i : Nat} (v d : α)
     (hi : i < xs.length) : (xs.set i v).getD i d = v := by

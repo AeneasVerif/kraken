@@ -386,7 +386,7 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
     ⟨in0, cert, R, _, hcertLen, hin0Fit, hvProb, hm, hQ⟩
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-  have hmCertFront : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hmCertFront : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by fperm hm
   unfold Func.wp cpc_validate_cert_core_body
   try c0_hstraight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
@@ -397,7 +397,7 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
   rcases hvProb with ⟨hpf, hPSort, hPSym, hPNode, hPAss, hPLem, hdt0⟩
   have hmPh : (bytes in0Ptr (probHdrAt in0).toBytes ⋆
       (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ (bytes certPtr cert ⋆ R))) m :=
-    bytes_focus_probHdr hpf.1 (by omega) (sep_cast hm (by ac_rfl))
+    bytes_focus_probHdr hpf.1 (by omega) (by fperm hm)
   have hmCh : (bytes certPtr (certHdrAt cert).toBytes ⋆
       (bytes (certPtr + 64#64) (cert.drop 64) ⋆ (bytes in0Ptr in0 ⋆ R))) m :=
     bytes_focus_certHdr hcf.1 (by omega) hmCertFront
@@ -558,9 +558,9 @@ public theorem cpc_validate_cert_wp (Γ : Env)
   unfold Func.wp cpc_validate_cert_body
   try c0_hstraight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hProb
-  refine ⟨in0, bytes certPtr cert ⋆ R, hin0Len, sep_cast hm (by ac_rfl),
+  refine ⟨in0, bytes certPtr cert ⋆ R, hin0Len, (by fperm hm),
     fun rP m1 hrP01 hm1 hrPOk => ?_⟩; c0_hstraight
-  have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m1 := sep_cast hm1 (by ac_rfl)
+  have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m1 := by fperm hm1
   refine wp_jnz_split'
     (fun _ => by
       c0_hfast_nogrp_nobound
@@ -589,9 +589,9 @@ public theorem cpc_validate_dag_wp (Γ : Env)
   try c0_hstraight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hProb
   refine ⟨in0, bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R, hin0Len,
-    sep_cast hm (by ac_rfl), fun rP m1 hrP01 hm1 hrPOk => ?_⟩; c0_hstraight
+    (by fperm hm), fun rP m1 hrP01 hm1 hrPOk => ?_⟩; c0_hstraight
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R) m1 :=
-    sep_cast hm1 (by ac_rfl)
+    (by fperm hm1)
   refine wp_jnz_split'
     (fun _ => by
       c0_hfast_nogrp_nobound
@@ -601,9 +601,9 @@ public theorem cpc_validate_dag_wp (Γ : Env)
   try c0_hstraight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCore
   refine ⟨in0, cert, region workPtr workLen.toNat ⋆ R, hin0Len, hcertLen, hin0Fit, hvProb,
-    sep_cast hm1' (by ac_rfl), fun rC m2 hrC01 hm2 hrCOk => ?_⟩; c0_hstraight
+    (by fperm hm1'), fun rC m2 hrC01 hm2 hrCOk => ?_⟩; c0_hstraight
   have hm2' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R) m2 :=
-    sep_cast hm2 (by ac_rfl)
+    (by fperm hm2)
   refine wp_jnz_split'
     (fun _ => by
       c0_hfast_nogrp_nobound

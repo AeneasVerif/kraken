@@ -302,10 +302,10 @@ public theorem cpc_arr_justify_eq_wp (Γ : Env)
       rw [(stepHdr_fields_of_toWire hhdrMatch).2.2.2.1]
     have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
         (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-      sep_cast hm (by ac_rfl)
+      (by fperm hm)
     have hmCert : (bytes certPtr cert ⋆
         (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-      sep_cast hm (by ac_rfl)
+      (by fperm hm)
     have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) hshEnd (by omega) hmCert
     rw [← hstepPtr] at hmSh0
     obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
@@ -959,7 +959,7 @@ public theorem cpc_arr_verify_row1_dir_wp (Γ : Env)
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   unfold Func.wp cpc_arr_verify_row1_dir_body
   (try c0_hstraight); step_st_arr hmSt; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun ht1B => ?_)
@@ -1045,7 +1045,7 @@ public theorem cpc_arr_check_row1_wp (Γ : Env)
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hconclSz : concl.toNat < p.nodes.size + c.nodesX.size := by
     rw [hconclEq, UInt32.toNat_toBitVec]
     have := hinv.2.2.2.2.2.2.1; have := hinv.2.2.2.2.2.2.2.2.2.2.2.2.1; omega

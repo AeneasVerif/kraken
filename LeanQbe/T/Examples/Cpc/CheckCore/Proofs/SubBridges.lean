@@ -99,7 +99,7 @@ private theorem wrapped_eq_holds_inv {d : DagView} {tm : TheoryModel}
 
 /-! ## 2. `BVP1` (`RawSubBvpStepOk`, `0x0085`) Soundness over `SubEvalBundle` -/
 
-public theorem subBundle_rawSubBvp_sound {d : DagView} {tm : TheoryModel}
+private theorem subBundle_rawSubBvp_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
     (hB : SubEvalBundle d tm ev holds) {step : StepRec} {premTerms : List TermId}
     (hOk : RawSubBvpStepOk d.prob d.cert step premTerms)
@@ -194,7 +194,7 @@ private theorem litMap_toList_find?_of_mem {d : DagView} {litMap : Array LitMapE
         subst heqIdx
         exact hbGet.symm.trans haGet |>.symm
 
-public theorem subBundle_rawSubLrat_sound {d : DagView} {tm : TheoryModel}
+private theorem subBundle_rawSubLrat_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
     (hB : SubEvalBundle d tm ev holds) {step : StepRec} {premTerms : List TermId}
     (hOk : RawSubLratStepOk d.prob d.cert step premTerms)
@@ -370,7 +370,7 @@ private theorem rarrayOfFnPLift_get {α : Type} (f : Nat → α) {n i : Nat} (hi
     (rarrayOfFnPLift f n).get i = .up (f i) :=
   rarrayOfFnPLiftAux_get f n 0 i (Nat.zero_le _) (by omega)
 
-public theorem subBundle_rawSubAc_sound {d : DagView} {tm : TheoryModel}
+private theorem subBundle_rawSubAc_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop} {modeFlags : BitVec 64}
     (hB : SubEvalBundle d tm ev holds) {step : StepRec} {premTerms : List TermId}
     (hOk : RawSubAcStepOk modeFlags d.prob d.cert step premTerms) :
@@ -607,7 +607,7 @@ private theorem list_len_lt_of_flatMap_le {hbs : List (List (BitVec 64))} {bound
     · omega
     · exact ih (by omega) hb htl
 
-public theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
+private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop} {modeFlags : BitVec 64}
     (hB : SubEvalBundle d tm ev holds) {step : StepRec} {premTerms : List TermId}
     (hOk : RawSubCrpStepOk modeFlags d.prob d.cert step premTerms)

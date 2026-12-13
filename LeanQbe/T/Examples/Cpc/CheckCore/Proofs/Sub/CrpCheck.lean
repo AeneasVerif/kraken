@@ -55,23 +55,6 @@ private theorem bytesOf_i64_eq_bytes64 :
       Int.toBytes 8 w.toInt ++ bytes64 ws
     rw [bytesOf_i64_eq_bytes64 ws]
 
-private theorem bytes_split_two_crp (a : BitVec 64) (bs : List UInt8)
-    (o1 l1 o2 l2 : Nat) (he1 : o1 + l1 ≤ bs.length) (he2 : o2 + l2 ≤ bs.length)
-    (hdisj : l2 = 0 ∨ o1 + l1 ≤ o2 ∨ o2 + l2 ≤ o1) (hfit : bs.length ≤ 2 ^ 64) :
-    ∃ F : Mem 64 → Prop,
-      bytes a bs =
-        (bytes (a + BitVec.ofNat 64 o1) ((bs.drop o1).take l1) ⋆
-         bytes (a + BitVec.ofNat 64 o2) ((bs.drop o2).take l2) ⋆ F) := by
-  rcases hdisj with rfl | h12 | h21
-  · have hs1 := bytes_slice a bs o1 l1 he1 hfit
-    refine ⟨bytes a (bs.take o1) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1)), ?_⟩
-    simp only [List.take_zero, bytes_nil]; rw [hs1]; funext m; apply propext
-    exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
-  · exact cpc_bytes_split_two_ordered a bs o1 l1 o2 l2 h12 he2 hfit
-  · rcases cpc_bytes_split_two_ordered a bs o2 l2 o1 l1 h21 he1 hfit with ⟨F, hF⟩
-    refine ⟨F, ?_⟩; rw [hF]; funext m; apply propext
-    exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
-
 private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {ws : CpcWork}
     {auxOff cpOff cpLen ccOff ccLen swLen remScr : Nat} {F : Mem 64 → Prop} {m1 : Mem 64}
@@ -97,7 +80,7 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
   let scrBase := workPtr + BitVec.ofNat 64 wl.scratchOff
   have hdisj' : ccLen = 0 ∨ (auxOff + cpOff) + cpLen ≤ auxOff + ccOff ∨
       (auxOff + ccOff) + ccLen ≤ auxOff + cpOff := by omega
-  rcases bytes_split_two_crp certPtr cert (auxOff + cpOff) cpLen (auxOff + ccOff) ccLen
+  rcases cpc_bytes_split_two_opt certPtr cert (auxOff + cpOff) cpLen (auxOff + ccOff) ccLen
     hcpEnd hccEnd hdisj' (by omega) with ⟨Fc0, hcert2⟩
   rw [← hcpPtr, ← hccPtr] at hcert2
   let Rws := array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
@@ -134,9 +117,9 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
       ((region scrBase swLen ⋆ region pTail (remScr - swLen)) ⋆
        (bytes cpPtr ((cert.drop (auxOff + cpOff)).take cpLen) ⋆
         bytes ccPtr ((cert.drop (auxOff + ccOff)).take ccLen) ⋆ Fc0) ⋆
-       Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF := sep_cast hreg (by ac_rfl)
+       Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF := by fperm hreg
   dsimp only [pTail] at h1; rw [← hspSw, ← hcert2] at h1
-  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; ac_rfl)
+  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; sep_perm)
 
 private theorem crp_step_arg_bounds {auxBytesVal : BitVec 32}
     {cpOffBv cpLenBv ccOffBv ccLenBv certPtr : BitVec 64} {auxOff : Nat}
@@ -419,7 +402,7 @@ private theorem wp_sub_crp_engine {Γ : Env} {Q : Post [i64]} {X : XPost} {mx : 
       bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hendEqB; exact hendEqB)
     rw [h1, hpwordsBv]
   have hgClose := hgoalClose hendEq
-  obtain ⟨_, hmStX⟩ := cpcWork_state_sep_crp hmx
+  obtain ⟨_, hmStX⟩ := cpcWork_focus_state hmx
   have hstWLen : ws.state.work_len = workLen := by rw [hstEq]; rfl
   have hstScr : ws.state.scratch_off = BitVec.ofNat 64 wl.scratchOff := by rw [hstEq]; rfl
   c0_hstraight
@@ -488,7 +471,7 @@ private theorem wp_sub_crp_engine {Γ : Env} {Q : Post [i64]} {X : XPost} {mx : 
     · refine hQ 1#64 mF (Or.inr rfl) hmFinal fun _ => ?_
       obtain ⟨ps', hps'Bo, hbvValid⟩ := hcr0Ok (by bv_omega : cr0 = 1#64)
       have hpsEq : ps' = pwords := by
-        apply bytesOf64_inj_crp
+        apply bytesOf64_inj
         rw [bytesOf_i64_eq_bytes64, bytesOf_i64_eq_bytes64, hps'Bo, hpwordsBo]
       rw [hpsEq] at hbvValid
       exact ⟨hopcCrp, profBv.toNat, pwords, vmapTids, hpwords2, hpwordsBv ▸ pwordsBv.isLt,
@@ -518,7 +501,7 @@ private theorem wp_sub_crp_engine {Γ : Env} {Q : Post [i64]} {X : XPost} {mx : 
     · refine hQ 1#64 mF (Or.inr rfl) hmFinal fun _ => ?_
       obtain ⟨ps', hps'Bo, hintValid⟩ := hcr1Ok (by bv_omega : cr1 = 1#64)
       have hpsEq : ps' = pwords := by
-        apply bytesOf64_inj_crp
+        apply bytesOf64_inj
         rw [bytesOf_i64_eq_bytes64, bytesOf_i64_eq_bytes64, hps'Bo, hpwordsBo]
       rw [hpsEq] at hintValid
       exact ⟨hopcCrp, profBv.toNat, pwords, vmapTids, hpwords2, hpwordsBv ▸ pwordsBv.isLt,
@@ -775,7 +758,7 @@ private theorem wp_sub_crp_goal_branch {Γ : Env} {Q : Post [i64]} {X : XPost} {
       omega
     have hmCertL : (bytes certPtr cert ⋆
         (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) ml :=
-      sep_cast hmL (by ac_rfl)
+      (by fperm hmL)
     have hp8 : (posW <<< (3 : Nat)).toNat = 8 * posW.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux64
@@ -1001,7 +984,7 @@ private theorem wp_sub_crp_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       omega
     have hmCertL : (bytes certPtr cert ⋆
         (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) ml :=
-      sep_cast hmL (by dsimp [InvMem]; ac_rfl)
+      sep_cast hmL (by dsimp [InvMem]; sep_perm)
     have hp8 : (posW <<< (3 : Nat)).toNat = 8 * posW.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux64
@@ -1814,12 +1797,12 @@ public theorem cpc_check_sub_crp_wp (Γ : Env)
   rcases crp_step_hdr_facts hactCopy with
     ⟨hstepLtA, hstepBnd, hnextLe, hopcW, hnPremW, hnArgW, hflagsNat⟩
   let stepOff := c.header.layout.stepOff; let sh := stepHdrAt cert (stepOff + 4 * pos)
-  let ch := certHdrAt cert; obtain ⟨_, hmSt0⟩ := cpcWork_state_sep_crp hm
+  let ch := certHdrAt cert; obtain ⟨_, hmSt0⟩ := cpcWork_focus_state hm
   have hmCert0 : (bytes certPtr cert ⋆
-      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmBufs0 : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (CpcWork.At workPtr wl remScr ws ⋆ F)) m := by
-    unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
+    unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert0
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert0
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
