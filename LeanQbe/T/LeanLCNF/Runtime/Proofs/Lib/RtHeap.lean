@@ -8,10 +8,12 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared `LcnfC0Rt` BitVec, Heap, Worklist, and DFS Helpers (`Runtime.Proofs.Lib.RtHeap`)
@@ -74,35 +76,46 @@ public theorem bv_and7_eq_zero_of_mod8
 public theorem bump_cur_nz {cur endp : BitVec 64} {bytes : Nat}
     (hcur : cur ≠ 0#64) (hle : cur.toNat ≤ endp.toNat) (hbytes : bytes ≤ endp.toNat - cur.toNat) :
     cur + BitVec.ofNat 64 bytes ≠ 0#64 := by
-  have := endp.isLt; bv_omega
+  wnf_omega
 
 public theorem bump_cur_align {cur endp : BitVec 64} {bytes : Nat}
     (hal : cur.toNat % 8 = 0) (hle : cur.toNat ≤ endp.toNat)
     (hbytes : bytes ≤ endp.toNat - cur.toNat) (hmod : bytes % 8 = 0) :
     (cur + BitVec.ofNat 64 bytes).toNat % 8 = 0 := by
-  have := hle; have := hbytes; have := endp.isLt; bv_omega
+  wnf_omega
 
 public theorem bump_curLeEnd {cur sEnd : BitVec 64} {bytes : Nat}
     (hle : cur.toNat ≤ sEnd.toNat) (hmax : bytes < rtMaxObjBytes)
     (hrem : bytes ≤ sEnd.toNat - cur.toNat) :
     (cur + BitVec.ofNat 64 bytes).toNat ≤ sEnd.toNat := by
-  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; bv_omega
+  unfold rtMaxObjBytes at hmax; wnf_omega
 
 public theorem bump_rem_eq {cur sEnd : BitVec 64} {bytes : Nat}
     (hle : cur.toNat ≤ sEnd.toNat) (hmax : bytes < rtMaxObjBytes)
     (hrem : bytes ≤ sEnd.toNat - cur.toNat) :
     sEnd.toNat - (cur + BitVec.ofNat 64 bytes).toNat = sEnd.toNat - cur.toNat - bytes := by
-  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; bv_omega
+  unfold rtMaxObjBytes at hmax; wnf_omega
 
 public theorem bv64_shr3_toNat (bytes : Nat) (hb : bytes < 2 ^ 64) :
     (BitVec.ofNat 64 bytes >>> 3#64).toNat = bytes / 8 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt hb]
 
-public theorem bv64_mul8_comm (n : Nat) : BitVec.ofNat 64 n * 8#64 = BitVec.ofNat 64 (8 * n) := by
-  bv_omega
+public theorem bv64_8_mul (n : Nat) : 8#64 * BitVec.ofNat 64 n = BitVec.ofNat 64 (8 * n) :=
+  (BitVec.ofNat_mul 8 n).symm
 
-public theorem bv64_8_mul (n : Nat) : 8#64 * BitVec.ofNat 64 n = BitVec.ofNat 64 (8 * n) := by
-  bv_omega
+public theorem bv64_mul8_comm (n : Nat) : BitVec.ofNat 64 n * 8#64 = BitVec.ofNat 64 (8 * n) := by
+  rw [BitVec.mul_comm]; exact (BitVec.ofNat_mul 8 n).symm
+
+public theorem u64_ofNat_add1 (n : Nat) : BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) :=
+  (BitVec.ofNat_add n 1).symm
+
+public theorem u64_add_one_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
+    (a + 1#64).toNat = a.toNat + 1 :=
+  FC.Index64.bv64_add1_toNat h
+
+public theorem u64_mul8_div8 {x : BitVec 64} (hx : x.toNat < 2 ^ 61) :
+    (x * 8#64).toNat / 8 = x.toNat :=
+  FC.Index64.bv64_mul8_div8 hx
 
 public theorem list_getD_set_self {α : Type} (xs : List α) {i : Nat} (v d : α)
     (hi : i < xs.length) : (xs.set i v).getD i d = v := by
@@ -203,7 +216,7 @@ public theorem lcnfObjHeader_add1 (o : LcnfObj)
       BitVec.ofNat 64 (o.rc + 1#32).toNat + (o.withRc 0#32).header := by
     simpa [LcnfObj.withRc] using obj_header_eq_add (o.withRc (o.rc + 1#32)) hcs hoth ht
   have hrc1 : BitVec.ofNat 64 (o.rc + 1#32).toNat = BitVec.ofNat 64 o.rc.toNat + 1#64 := by
-    bv_omega
+    wnf_omega
   rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; ac_rfl
 
 public theorem lcnfObjHeader_sub1 (o : LcnfObj)
@@ -213,12 +226,11 @@ public theorem lcnfObjHeader_sub1 (o : LcnfObj)
   have hrc : o.rc.toNat < 2147483648 := by
     rw [BitVec.toInt_eq_toNat_cond] at h0; split at h0 <;> omega
   have hw1 : (o.withRc (o.rc - 1#32)).header =
-      BitVec.ofNat 64 (o.rc - 1#32).toNat + (o.withRc 0#32).header := by
-    dsimp only [LcnfObj.withRc]
-    exact obj_header_eq_add (o.withRc (o.rc - 1#32)) hcs hoth ht
+      BitVec.ofNat 64 (o.rc - 1#32).toNat + (o.withRc 0#32).header :=
+    obj_header_eq_add (o.withRc (o.rc - 1#32)) hcs hoth ht
   have hrc1 : BitVec.ofNat 64 (o.rc - 1#32).toNat = BitVec.ofNat 64 o.rc.toNat - 1#64 := by
-    bv_omega
-  rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; bv_omega
+    wnf_omega
+  rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; wnf_omega
 
 public theorem lcnfObjHeader_sub1_wf (o : LcnfObj) (hw : o.Wf) (hgt : 1 < o.rc.toNat) :
     o.header - 1#64 = (o.withRc (o.rc - 1#32)).header :=
@@ -314,16 +326,15 @@ public theorem objWf_rc_lt {o : LcnfObj} (hwf : o.Wf) : o.rc.toNat < 2147483648 
 public theorem objWf_withRc_zero {o : LcnfObj} (hwf : o.Wf) : (o.withRc 0#32).Wf :=
   lcnfObjWf_withRc hwf (by decide)
 
-public theorem objWf_rc_sub1_toInt {o : LcnfObj} (hwf : o.Wf) (hgt : 1 < o.rc.toNat) :
-    (o.rc - 1#32).toInt = o.rc.toInt - 1 := by
-  have hlt := objWf_rc_lt hwf; rw [BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond]
-  have hsub : (o.rc - 1#32).toNat = o.rc.toNat - 1 := by bv_omega
-  rw [hsub]
-  split <;> split <;> omega
-
 public theorem objRc_sub1_toNat {o : LcnfObj} (hgt : 1 < o.rc.toNat) :
     (o.rc - 1#32).toNat = o.rc.toNat - 1 := by
-  bv_omega
+  wnf_omega
+
+public theorem objWf_rc_sub1_toInt {o : LcnfObj} (hwf : o.Wf) (hgt : 1 < o.rc.toNat) :
+    (o.rc - 1#32).toInt = o.rc.toInt - 1 := by
+  have hlt := objWf_rc_lt hwf
+  rw [BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond, objRc_sub1_toNat hgt]
+  split <;> split <;> omega
 
 public theorem lcnfObjMem_load_header {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ F) m) : loadVal m i64 o.addr = some o.header := by

@@ -1031,47 +1031,37 @@ def addMulBOut_40 : BitVec 1118 :=
     , (256, 0x600000000180000000060000000018008220000000000020880000000000082)
     , (0, 0x2000000000002088000000000000600000000180000000060000000018000000) ]
 
-def addMulBTap_0 : BitVec 79 := 0x04800000000000000000#79
-def addMulBTap_1 : BitVec 79 := 0x04060000000100000000#79
-def addMulBTap_2 : BitVec 79 := 0x09060000000100000000#79
-def addMulBTap_3 : BitVec 79 := 0x09060000000900000000#79
-def addMulBTap_4 : BitVec 79 := 0x09060000004b00000000#79
-def addMulBTap_5 : BitVec 79 := 0x09060000008f60001fe0#79
-def addMulBTap_6 : BitVec 79 := 0x0906000000cf00000000#79
-def addMulBTap_7 : BitVec 79 := 0x09060000010f00000000#79
-def addMulBTap_8 : BitVec 79 := 0x09060000014f00000000#79
-def addMulBTap_9 : BitVec 79 := 0x0a060000018f00000000#79
-def addMulBTap_10 : BitVec 79 := 0x0a06000001c70000000d#79
-def addMulBTap_11 : BitVec 79 := 0x0a06000001c500000013#79
-def addMulBTap_12 : BitVec 79 := 0x0906000001c900000000#79
-def addMulBTap_13 : BitVec 79 := 0x0906000002030000000d#79
-def addMulBTap_14 : BitVec 79 := 0x090600000205000000f7#79
-def addMulBTap_15 : BitVec 79 := 0x09060000020960001fec#79
-def addMulBTap_16 : BitVec 79 := 0x09060000024b60001fec#79
-def addMulBTap_17 : BitVec 79 := 0x0a060000028f00000000#79
-def addMulBTap_18 : BitVec 79 := 0x0a06000002c700000000#79
-def addMulBTap_19 : BitVec 79 := 0x0206000002c060001fe8#79
-def addMulBTap_20 : BitVec 79 := 0x0106000002410000010a#79
-def addMulBTap_21 : BitVec 79 := 0x09060000024100000013#79
-def addMulBTap_22 : BitVec 79 := 0x0906000002490000010a#79
-def addMulBTap_23 : BitVec 79 := 0x0a060000028b60001ff0#79
-def addMulBTap_24 : BitVec 79 := 0x0a06000002c7000000f7#79
-def addMulBTap_25 : BitVec 79 := 0x0a06000002c500000005#79
-def addMulBTap_26 : BitVec 79 := 0x0906000002c90000010a#79
-def addMulBTap_27 : BitVec 79 := 0x09060000030b0000010a#79
-def addMulBTap_28 : BitVec 79 := 0x09060000034f000000fc#79
-def addMulBTap_29 : BitVec 79 := 0x09060000038f00000000#79
-def addMulBTap_30 : BitVec 79 := 0x0806000003cf00000000#79
-def addMulBTap_31 : BitVec 79 := 0x00060000040060001ff4#79
-def addMulBTap_32 : BitVec 79 := 0x00060000034160002000#79
-def addMulBTap_33 : BitVec 79 := 0x09060000034160000044#79
-def addMulBTap_34 : BitVec 79 := 0x09060000034960000038#79
-def addMulBTap_35 : BitVec 79 := 0x09060000038b00000000#79
-def addMulBTap_36 : BitVec 79 := 0x0806000003cf000000fc#79
-def addMulBTap_37 : BitVec 79 := 0x08060000040760001000#79
-def addMulBTap_38 : BitVec 79 := 0x08060000040d60002000#79
-def addMulBTap_39 : BitVec 79 := 0x00060000044260000044#79
-def addMulBTap_40 : BitVec 79 := 0x00060000044560000044#79
+def addMulBCpuPacked : Nat → BitVec 4213
+  | 0 => addMulBCpuSt_0 | 1 => addMulBCpuSt_1 | 2 => addMulBCpuSt_2
+  | 3 => addMulBCpuSt_3 | 4 => addMulBCpuSt_4 | 5 => addMulBCpuSt_5
+  | 6 => addMulBCpuSt_6 | 7 => addMulBCpuSt_7 | 8 => addMulBCpuSt_8
+  | 9 => addMulBCpuSt_9 | 10 => addMulBCpuSt_10 | 11 => addMulBCpuSt_11
+  | 12 => addMulBCpuSt_12 | 13 => addMulBCpuSt_13 | 14 => addMulBCpuSt_14
+  | 15 => addMulBCpuSt_15 | 16 => addMulBCpuSt_16 | 17 => addMulBCpuSt_17
+  | 18 => addMulBCpuSt_18 | 19 => addMulBCpuSt_19 | 20 => addMulBCpuSt_20
+  | 21 => addMulBCpuSt_21 | 22 => addMulBCpuSt_22 | 23 => addMulBCpuSt_23
+  | 24 => addMulBCpuSt_24 | 25 => addMulBCpuSt_25 | 26 => addMulBCpuSt_26
+  | 27 => addMulBCpuSt_27 | 28 => addMulBCpuSt_28 | 29 => addMulBCpuSt_29
+  | 30 => addMulBCpuSt_30 | 31 => addMulBCpuSt_31 | 32 => addMulBCpuSt_32
+  | 33 => addMulBCpuSt_33 | 34 => addMulBCpuSt_34 | 35 => addMulBCpuSt_35
+  | 36 => addMulBCpuSt_36 | 37 => addMulBCpuSt_37 | 38 => addMulBCpuSt_38
+  | 39 => addMulBCpuSt_39 | 40 => addMulBCpuSt_40 | _ => addMulBCpuSt_41
+
+def addMulBOutPacked : Nat → BitVec 1118
+  | 0 => addMulBOut_0 | 1 => addMulBOut_1 | 2 => addMulBOut_2
+  | 3 => addMulBOut_3 | 4 => addMulBOut_4 | 5 => addMulBOut_5
+  | 6 => addMulBOut_6 | 7 => addMulBOut_7 | 8 => addMulBOut_8
+  | 9 => addMulBOut_9 | 10 => addMulBOut_10 | 11 => addMulBOut_11
+  | 12 => addMulBOut_12 | 13 => addMulBOut_13 | 14 => addMulBOut_14
+  | 15 => addMulBOut_15 | 16 => addMulBOut_16 | 17 => addMulBOut_17
+  | 18 => addMulBOut_18 | 19 => addMulBOut_19 | 20 => addMulBOut_20
+  | 21 => addMulBOut_21 | 22 => addMulBOut_22 | 23 => addMulBOut_23
+  | 24 => addMulBOut_24 | 25 => addMulBOut_25 | 26 => addMulBOut_26
+  | 27 => addMulBOut_27 | 28 => addMulBOut_28 | 29 => addMulBOut_29
+  | 30 => addMulBOut_30 | 31 => addMulBOut_31 | 32 => addMulBOut_32
+  | 33 => addMulBOut_33 | 34 => addMulBOut_34 | 35 => addMulBOut_35
+  | 36 => addMulBOut_36 | 37 => addMulBOut_37 | 38 => addMulBOut_38
+  | 39 => addMulBOut_39 | _ => addMulBOut_40
 
 end
 

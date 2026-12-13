@@ -23,6 +23,7 @@ Proves `fd_scan_rmap_wp` and `fd_setup_layout_wp` (`set_option framecalc.check t
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -39,19 +40,11 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-local instance : @Std.Associative (Mem 64 → Prop) Std.ExtHashMap.sep :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
-local instance : @Std.Commutative (Mem 64 → Prop) Std.ExtHashMap.sep :=
-  ⟨Std.ExtHashMap.sep_comm⟩
-
-private theorem sep_perm {P Q : Mem 64 → Prop} (hEq : P = Q) {m : Mem 64} (hm : P m) : Q m :=
-  hEq ▸ hm
-
 private theorem rd32LE_bv_at (bs : List UInt8) (pos : Nat) (h : pos + 4 ≤ bs.length) :
     rd32LE bs pos = some (UInt32.ofBitVec (fdRd32At (bs.drop pos) 0).toBitVec, pos + 4) := by
   rw [fdRd32At_drop_zero bs pos h]
 
-public theorem parseRMap_empty_ok {bs : List UInt8} {I0 L0 L1 : Nat}
+private theorem parseRMap_empty_ok {bs : List UInt8} {I0 L0 L1 : Nat}
     (he : bs.length = 0) (hL : L0 = L1) :
     ∃ rm : RMap, parseRMap bs I0 L0 L1 = some rm ∧
       rm.nFree = 0 ∧ fdNMapped rm = L1 ∧ rm.piConsts.length = 0 := by
@@ -157,24 +150,11 @@ private theorem parseRMapPiConstsAux_step' {bs : List UInt8} {I0 total k pos : N
   parseRMapPiConstsAux_step hk hr1 hr2 hPi hVal
     (match prev with | none => trivial | some p => hMono p rfl)
 
-public theorem countFreeBefore_le (acc : Array RMapEntry) :
-    countFreeBefore acc acc.size ≤ acc.size := by
-  unfold countFreeBefore
-  have h : ∀ (l : List RMapEntry) (a : Nat),
-      l.foldl (fun acc e => match e with | .free => acc + 1 | _ => acc) a ≤ a + l.length := by
-    intro l; induction l with
-    | nil => intro a; simp
-    | cons x xs ih =>
-      intro a; simp only [List.foldl_cons, List.length_cons]
-      cases x
-      · exact Nat.le_trans (ih a) (by omega)
-      · exact Nat.le_trans (ih a) (by omega)
-      · exact Nat.le_trans (ih (a + 1)) (by omega)
-  have hL := h (acc.toList.take acc.size) 0
-  simp only [List.length_take, Array.length_toList, Nat.min_self, Nat.zero_add] at hL
-  exact hL
+private theorem countFreeBefore_le (acc : Array RMapEntry) :
+    countFreeBefore acc acc.size ≤ acc.size :=
+  Nat.le_trans (fd_countFreeBefore_le acc acc.size) (Nat.min_le_right _ _)
 
-public theorem countFreeBefore_push {acc : Array RMapEntry} {e : RMapEntry} :
+private theorem countFreeBefore_push {acc : Array RMapEntry} {e : RMapEntry} :
     countFreeBefore (acc.push e) (acc.size + 1) =
       countFreeBefore acc acc.size + (match e with | .free => 1 | _ => 0) := by
   unfold countFreeBefore
@@ -508,7 +488,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
         have h16 : 16 ≤ rmapBs.length := rmap_ge16 hLen ‹¬ s.rmap_len < 16#64›
         obtain ⟨Rrm, hRrm⟩ : ∃ Rrm, Rrm = (Eq ((toFdCtx s).At cx) ⋆ R) := ⟨_, rfl⟩
         obtain ⟨hl0, hl1, hl2, hl3, hm16⟩ :=
-          bytesMem_split16 h16 (by rw [hRrm]; exact sep_perm (by ac_rfl) hm :
+          bytesMem_split16 h16 (by rw [hRrm]; fperm hm :
             (bytesMem s.rmap_ptr rmapBs ⋆ Rrm) m)
         have hmFull : (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ R) m := hm
         clear hm hRrm
@@ -1035,7 +1015,7 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
   unfold fdArenaMem
   dsimp only
   rw [← hOff, ← hSzPi, ← hSzR1, ← hSzL0, ← hSzO0, ← hScr]
-  exact sep_perm (by ac_rfl) h9
+  fperm h9
 
 private def fdSetupCec2Bv (s : FdCtxState) (nO64 : BitVec 64) : BitVec 64 :=
   20#64 + 8#64 * (BitVec.setWidth 64 s.A0 + BitVec.setWidth 64 s.A1) + 8#64 * nO64
@@ -1332,13 +1312,13 @@ public theorem fd_setup_layout_wp (Γ : Env) :
     ⟨_, rfl⟩
   have hmR : (Eq ((toFdCtx s).At cx) ⋆ Rrest) m := by
     rw [fdCtxMem_eq_At] at hm
-    rw [hRrest]; exact sep_perm (by ac_rfl) hm
+    rw [hRrest]; fperm hm
   clear hm
   have hFail1 : ∀ m1, (Eq ((toFdCtx s).At cx) ⋆ Rrest) m1 → Q (false, ()) m1 := by
     intro m1 hm1
     rw [← fdCtxMem_eq_At, hRrest] at hm1
     exact hQ false s [] [] [] [] [] [] [] m1 (fun h => by cases h)
-      (fun _ => sep_perm (by ac_rfl) hm1)
+      (fun _ => sep_cast hm1 (by sep_perm))
   sym =>
     fsteps_nogrp
     tactic =>

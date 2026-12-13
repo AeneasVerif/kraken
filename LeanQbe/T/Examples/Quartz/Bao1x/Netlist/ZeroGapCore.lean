@@ -24,21 +24,26 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 /-!
-# Baochip-1x Tier-0 Zero-Gap Silicon Miter Bridge Core (`ZeroGapCore`)
+# Baochip-1x Tier-0 Silicon Miter Bridge Core (`ZeroGapCore`)
 
-Pure-Lean `<= std3` (`0` `LeanQbeAttest`, `0` `MetaM`, `0` custom axioms) zero-gap silicon miter
-composition core closing the `FrontEndLowering` / `NativeLayer4Lowering` boundary completely:
+Pure-Lean `<= std3` (`0` `LeanQbeAttest`, `0` `MetaM`, `0` custom axioms) silicon miter
+composition core for Baochip-1x (`cram_axi`):
 
-1. `O(1)` wire-parser extraction (`exists_parseCecProb_of_modWordRawOk`,
-   `exists_parseElabToMiterMap_of_check`, `elabToMiter_dims_eq`), `SizedBytes` framing
-   (`u32Sb`, `frameSbList`, `packFramedBytes_eq_sbConcatList`), and balanced divide-and-conquer
-   word-slice verification (`sbWord32_eq_rdU32At`, `rdU32At_sbMiddle`, `checkSbWords_sound`).
+1. Re-exports `ZeroGapSlice` `O(1)` wire-parser extraction, `SizedBytes` framing, fast GMP
+   concatenation, and divide-and-conquer word-slice verification helpers.
 2. Exact `2,647`-bit `SiliconFunctionalPins` PI theorem (`canonicalBaochipPiLit_ok`) and exact
    `2,319`-bit `projSiliconOut` PO alignment theorem (`projSiliconOut_getLsbD_eq_srcBit`).
-3. Master live composition theorem `baochip1x_zero_gap_live` (`<= std3`, parameterized over
-   `tcbProp : Prop`) composing all `8` verified native x86-64 checkers into
+3. Live composition theorem `baochip1x_zero_gap_live` (`<= std3`, parameterized over
+   `tcbProp : Prop`) composing the verified native x86-64 checker postconditions into
    `Baochip1xZeroGapCert tcbProp`.
 4. Compact `O(1)` `SizedBytes` boundary-slice bridge lemmas (`mww*_of_slice`, `emap*_of_slice`).
+
+**TCB note:** `Baochip1xZeroGapCert` certifies `Baochip1xSiliconCorrectness` on
+`siliconStepOfElabWire w`, SHA-256 pinning of `nlBs`, and `VSP1` `ByteSpanNetlistSat nlBs w v`.
+Because `ByteSpanNetlistSat` checks contiguous byte-span partitioning of `nlBs` and `ELAG`
+structural/dead-net self-consistency rather than Verilog parsing or cell/port semantic binding to
+`nlBs`, the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, composite sequential
+wrappers, `tieUndrivenModOutputs`, `emitElabAigWitness`) remains in the TCB for `nlBs → w`.
 -/
 
 set_option autoImplicit false
@@ -1000,12 +1005,13 @@ theorem canonicalBaochipPiLit_ok (k : Nat) (hk : k < Baochip1xSiliconWrapIn.size
     have ⟨hB, hE⟩ := hId k (by omega)
     exact ⟨hB, fun inp _ => hE (Baochip1xSiliconWrapIn.pack inp)⟩
 
-/-! ## 3. Master Zero-Gap Live Composition Theorem (`baochip1x_zero_gap_live`, `<= std3`) -/
+/-! ## 3. Baochip-1x Live Composition Theorem (`baochip1x_zero_gap_live`, `<= std3`) -/
 
-/-- **Zero-Gap Ground Baochip-1x Silicon Certificate (`Baochip1xZeroGapCert`):**
-Zero-hypothesis conjunction of `Baochip1xSiliconCorrectness tcbProp` on concrete
-`siliconStepOfElabWire`, direct SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`, AND
-raw-Verilog `ByteSpanNetlistSat` directly over that same SHA-256-pinned `nlBs`. -/
+/-- **Baochip-1x Silicon Miter Certificate (`Baochip1xZeroGapCert`):**
+Conjunction of `Baochip1xSiliconCorrectness tcbProp` on concrete `siliconStepOfElabWire w`,
+SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`, and `ByteSpanNetlistSat nlBs w v`
+byte-span / `ELAG` witness consistency over that same `nlBs` (with the Lean netlist elaborator in
+the TCB for `nlBs → w`). -/
 abbrev Baochip1xZeroGapCert (tcbProp : Prop)
     (nlBs vspWitBs : List UInt8)
     (w : ElabAigWire) (poMap : Array Nat) (hFlopSz : w.nFlop = Baochip1xState.size)
@@ -1078,13 +1084,14 @@ def baochip1xZeroGapSpec : ChipZeroGapSpec where
   h32           := by decide
   netlistSha256 := hexToBytes32Spec sha256HexVexRedactedClean
 
-/-- **Master Zero-Gap Live Composition Theorem (`baochip1x_zero_gap_live`, `<= std3`):**
-Composes ALL `8` verified x86-64 JIT checkers (`sha256HashProc`, `verilogSpanCheckProc`,
-`elabAigCheckProc`, `elabToMiterCheckProc`, `modWordToMiterCheckProc`, `trimWitnessProc` × 48,
-`maskCoverProc`, `aigCutSubstCheckProc` × 2, `mulCutLinkCheckProc`, `cecProc` × 48,
-`shippedAriscaProc` × 4), kernel `BijectiveRMap 11548`, and `QuartzWordCerts` into the **100%
-CLOSED, ZERO-HYPOTHESIS** `Baochip1xZeroGapCert tcbProp` by instantiating
-`ZeroGapGeneric.chip_zero_gap_live` on `baochip1xZeroGapSpec`! -/
+/-- **Baochip-1x Live Composition Theorem (`baochip1x_zero_gap_live`, `<= std3`):**
+Composes the verified native x86-64 checker postconditions (`sha256HashProc`,
+`verilogSpanCheckProc`, `elabAigCheckProc`, `elabToMiterCheckProc`, `modWordToMiterCheckProc`,
+`trimWitnessProc`, `maskCoverProc`, `aigCutSubstCheckProc`, `mulCutLinkCheckProc`, `cecProc`,
+`shippedAriscaProc`), kernel `BijectiveRMap 11548`, and `QuartzWordCerts` into
+`Baochip1xZeroGapCert tcbProp` by instantiating `ZeroGapGeneric.chip_zero_gap_live` on
+`baochip1xZeroGapSpec` (`VSP1` checks contiguous byte-span/structural witness consistency; the
+Lean netlist elaborator remains in the TCB for `nlBs → w`). -/
 theorem baochip1x_zero_gap_live
     (tcbProp : Prop) (covCap cecWorkCap : Nat)
     (hArtifacts : SiliconArtifactRoot tcbProp)

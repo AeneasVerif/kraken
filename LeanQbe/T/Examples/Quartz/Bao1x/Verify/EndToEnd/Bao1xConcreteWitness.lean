@@ -833,26 +833,9 @@ theorem traceBusEnv_step_wr (codeMem extMem : PhysMem) (bv : BitVec 1)
   unfold Bao1xBusEnvStep Bao1xBusEnvState.step mkTraceBusEnv
   simp [hIb, hAw, hW, hAr, hAa, hWd, hWs, hId]
 
-private theorem absPc_ne_of_check {st : BitVec CpuAclkState.size} {ra : BitVec 32}
-    (h : (absPc (CpuAclkState.unpack st) != ra) = true) :
-    absPc (CpuAclkState.unpack st) ≠ ra := by
-  intro heq; rw [heq, bne_self_eq_false] at h; exact Bool.false_ne_true h
-
-private theorem writeMasked32_preserves_bytes_above
-    {mem : PhysMem} {base wordAddr data : BitVec 32} {bs : ByteArray}
-    (hMem : PhysMemHasBytes mem base bs)
-    (hDisj : base.toNat + bs.size ≤ wordAddr.toNat)
-    (hNoWrapW : wordAddr.toNat + 4 ≤ 2 ^ 32) :
-    PhysMemHasBytes (mem.writeMasked32 wordAddr data 0xf#4) base bs := by
-  intro i hi
-  rw [PhysMem.writeMasked32_disjoint_byte]
-  · exact hMem i hi
-  · intro k hk _ heq
-    have hnat := congrArg BitVec.toNat heq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hnat
-    have h1 : base.toNat + i < 2 ^ 32 := by omega
-    have h2 : wordAddr.toNat + k < 2 ^ 32 := by omega
-    omega
+def writeAlignedWords32 (m : PhysMem) : List (BitVec 32 × BitVec 32) → PhysMem
+  | [] => m
+  | (a, d) :: rest => writeAlignedWords32 (m.writeMasked32 (wordAlign32 a) d 0xf#4) rest
 
 /-! ## 3. Concrete `addMul32(6, 7, 0)` 41-Cycle Kernel-Checked Execution Witness -/
 
@@ -881,6 +864,10 @@ def addMulDcMem0_4 : BitVec 10 → BitVec 32 := updWordMem10 0x3fa#10 0x00000000
 def addMulDcMem0_5 : BitVec 10 → BitVec 32 := updWordMem10 0x3fb#10 0x0000002a#32 addMulDcMem0_4
 def addMulDcMem0_6 : BitVec 10 → BitVec 32 := updWordMem10 0x3fc#10 0x0000002a#32 addMulDcMem0_5
 
+def addMulDcMemAt : Nat → (BitVec 10 → BitVec 32)
+  | 0 => addMulDcMem0_0 | 1 => addMulDcMem0_1 | 2 => addMulDcMem0_2 | 3 => addMulDcMem0_3
+  | 4 => addMulDcMem0_4 | 5 => addMulDcMem0_5 | _ => addMulDcMem0_6
+
 def addMulExtMem_0 : PhysMem := addMulCodeMem
 def addMulExtMem_1 : PhysMem :=
   addMulExtMem_0.writeMasked32 (wordAlign32 0x60001ff4#32) 0x60001000#32 0xf#4
@@ -895,179 +882,66 @@ def addMulExtMem_5 : PhysMem :=
 def addMulExtMem_6 : PhysMem :=
   addMulExtMem_5.writeMasked32 (wordAlign32 0x60001ff0#32) 0x0000002a#32 0xf#4
 
-def addMulCpuTrace : Nat → CpuAclkState.interp
-  | 0 => CpuAclkState.unpack addMulCpuSt_0
-  | 1 => CpuAclkState.unpack addMulCpuSt_1
-  | 2 => CpuAclkState.unpack addMulCpuSt_2
-  | 3 => CpuAclkState.unpack addMulCpuSt_3
-  | 4 => CpuAclkState.unpack addMulCpuSt_4
-  | 5 => CpuAclkState.unpack addMulCpuSt_5
-  | 6 => CpuAclkState.unpack addMulCpuSt_6
-  | 7 => CpuAclkState.unpack addMulCpuSt_7
-  | 8 => CpuAclkState.unpack addMulCpuSt_8
-  | 9 => CpuAclkState.unpack addMulCpuSt_9
-  | 10 => CpuAclkState.unpack addMulCpuSt_10
-  | 11 => CpuAclkState.unpack addMulCpuSt_11
-  | 12 => CpuAclkState.unpack addMulCpuSt_12
-  | 13 => CpuAclkState.unpack addMulCpuSt_13
-  | 14 => CpuAclkState.unpack addMulCpuSt_14
-  | 15 => CpuAclkState.unpack addMulCpuSt_15
-  | 16 => CpuAclkState.unpack addMulCpuSt_16
-  | 17 => CpuAclkState.unpack addMulCpuSt_17
-  | 18 => CpuAclkState.unpack addMulCpuSt_18
-  | 19 => CpuAclkState.unpack addMulCpuSt_19
-  | 20 => CpuAclkState.unpack addMulCpuSt_20
-  | 21 => CpuAclkState.unpack addMulCpuSt_21
-  | 22 => CpuAclkState.unpack addMulCpuSt_22
-  | 23 => CpuAclkState.unpack addMulCpuSt_23
-  | 24 => CpuAclkState.unpack addMulCpuSt_24
-  | 25 => CpuAclkState.unpack addMulCpuSt_25
-  | 26 => CpuAclkState.unpack addMulCpuSt_26
-  | 27 => CpuAclkState.unpack addMulCpuSt_27
-  | 28 => CpuAclkState.unpack addMulCpuSt_28
-  | 29 => CpuAclkState.unpack addMulCpuSt_29
-  | 30 => CpuAclkState.unpack addMulCpuSt_30
-  | 31 => CpuAclkState.unpack addMulCpuSt_31
-  | 32 => CpuAclkState.unpack addMulCpuSt_32
-  | 33 => CpuAclkState.unpack addMulCpuSt_33
-  | 34 => CpuAclkState.unpack addMulCpuSt_34
-  | 35 => CpuAclkState.unpack addMulCpuSt_35
-  | 36 => CpuAclkState.unpack addMulCpuSt_36
-  | 37 => CpuAclkState.unpack addMulCpuSt_37
-  | 38 => CpuAclkState.unpack addMulCpuSt_38
-  | 39 => CpuAclkState.unpack addMulCpuSt_39
-  | 40 => CpuAclkState.unpack addMulCpuSt_40
-  | _ => CpuAclkState.unpack addMulCpuSt_41
+def addMulExtMemAt : Nat → PhysMem
+  | 0 => addMulExtMem_0 | 1 => addMulExtMem_1 | 2 => addMulExtMem_2 | 3 => addMulExtMem_3
+  | 4 => addMulExtMem_4 | 5 => addMulExtMem_5 | _ => addMulExtMem_6
 
-def addMulRamTrace : Nat → CacheRams16
-  | 0 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x0000000000000000#64 0x000000#22 0x000000#22 0x00000000#32
-  | 1 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-  | 2 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-  | 3 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-  | 4 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-  | 5 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32
-  | 6 => mkTraceRams addMulRams0 addMulDcMem0_0
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32
-  | 7 => mkTraceRams addMulRams0 addMulDcMem0_1
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32
-  | 8 => mkTraceRams addMulRams0 addMulDcMem0_2
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32
-  | 9 => mkTraceRams addMulRams0 addMulDcMem0_3
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000006#32
-  | 10 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-  | 11 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-  | 12 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-  | 13 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-  | 14 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-  | 15 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000007#32
-  | 16 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-  | 17 => mkTraceRams addMulRams0 addMulDcMem0_4
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 18 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 19 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 20 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000000#32
-  | 21 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-  | 22 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-  | 23 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x0000002a#32
-  | 24 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 25 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 26 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-  | 27 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-  | 28 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-  | 29 => mkTraceRams addMulRams0 addMulDcMem0_5
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x00000000#32
-  | 30 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-  | 31 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-  | 32 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x60001000#32
-  | 33 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-  | 34 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-  | 35 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x0000002a#32
-  | 36 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-  | 37 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-  | 38 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-  | 39 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-  | 40 => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x00112a23fe010113#64 0x180001#22 0x180005#22 0x60001000#32
-  | _ => mkTraceRams addMulRams0 addMulDcMem0_6
-      0x00112a23fe010113#64 0x180001#22 0x180005#22 0x60001000#32
+def addMulCpuTrace (t : Nat) : CpuAclkState.interp := CpuAclkState.unpack (addMulCpuPacked t)
+def addMulAOutTrace (t : Nat) : VexCoreOut.interp := VexCoreOut.unpack (addMulOutPacked t)
 
-def addMulEnvTrace : Nat → Bao1xBusEnvState
-  | 0 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 1 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 2 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 3 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 4 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 5 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 6 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 7 => mkTraceBusEnv addMulCodeMem addMulExtMem_0 0#1
-  | 8 => mkTraceBusEnv addMulCodeMem addMulExtMem_1 1#1
-  | 9 => mkTraceBusEnv addMulCodeMem addMulExtMem_2 1#1
-  | 10 => mkTraceBusEnv addMulCodeMem addMulExtMem_3 1#1
-  | 11 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 1#1
-  | 12 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 13 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 14 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 15 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 16 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 17 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 18 => mkTraceBusEnv addMulCodeMem addMulExtMem_4 0#1
-  | 19 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 1#1
-  | 20 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 21 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 22 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 23 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 24 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 25 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 26 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 27 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 28 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 29 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 30 => mkTraceBusEnv addMulCodeMem addMulExtMem_5 0#1
-  | 31 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 1#1
-  | 32 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 33 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 34 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 35 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 36 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 37 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 38 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 39 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | 40 => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
-  | _ => mkTraceBusEnv addMulCodeMem addMulExtMem_6 0#1
+def addMulDcIdx (t : Nat) : Nat :=
+  if t < 9 then
+    if t < 7 then 0 else if t < 8 then 1 else 2
+  else
+    if t < 10 then 3 else if t < 18 then 4 else if t < 30 then 5 else 6
+
+def addMulIcB (t : Nat) : BitVec 64 :=
+  if t < 21 then
+    if t < 7 then
+      if t < 1 then 0x0000000000000000#64 else if t < 3 then 0x00112a23fe010113#64
+      else if t < 5 then 0x00b1222300a12023#64 else 0x0001228300c12423#64
+    else
+      if t < 9 then 0x026282b300412303#64 else if t < 15 then 0x00c1228300512623#64
+      else if t < 17 then 0x006282b300812303#64 else if t < 20 then 0x0101250300512823#64
+      else 0x00c1228300512623#64
+  else
+    if t < 32 then
+      if t < 23 then 0x006282b300812303#64 else if t < 27 then 0x0101250300512823#64
+      else if t < 29 then 0x0201011301412083#64 else 0x0000000000008067#64
+    else
+      if t < 33 then 0x0101250300512823#64 else if t < 35 then 0x0201011301412083#64
+      else if t < 38 then 0x0000000000008067#64 else if t < 40 then 0x0000000000000000#64
+      else 0x00112a23fe010113#64
+
+def addMulIcT (t : Nat) : BitVec 22 :=
+  if t < 1 then 0x000000#22 else 0x180001#22
+
+def addMulDcT (t : Nat) : BitVec 22 :=
+  if t < 5 then 0x000000#22 else 0x180005#22
+
+def addMulDcRdA (t : Nat) : BitVec 32 :=
+  if t < 23 then
+    if t < 9 then 0x00000000#32 else if t < 10 then 0x00000006#32
+    else if t < 16 then 0x00000007#32 else 0x00000000#32
+  else
+    if t < 24 then 0x0000002a#32 else if t < 30 then 0x00000000#32
+    else if t < 35 then 0x60001000#32 else if t < 36 then 0x0000002a#32 else 0x60001000#32
+
+def addMulEnvIdxBv (t : Nat) : Nat × BitVec 1 :=
+  if t < 12 then
+    if t < 8 then (0, 0#1) else if t < 9 then (1, 1#1) else if t < 10 then (2, 1#1)
+    else if t < 11 then (3, 1#1) else (4, 1#1)
+  else
+    if t < 19 then (4, 0#1) else if t < 20 then (5, 1#1) else if t < 31 then (5, 0#1)
+    else if t < 32 then (6, 1#1) else (6, 0#1)
+
+def addMulRamTrace (t : Nat) : CacheRams16 :=
+  mkTraceRams addMulRams0 (addMulDcMemAt (addMulDcIdx t))
+    (addMulIcB t) (addMulIcT t) (addMulDcT t) (addMulDcRdA t)
+
+def addMulEnvTrace (t : Nat) : Bao1xBusEnvState :=
+  let p := addMulEnvIdxBv t
+  mkTraceBusEnv addMulCodeMem (addMulExtMemAt p.1) p.2
 
 def addMulBaseCpuIn : CpuAclkIn.interp :=
   (0#1, addMulBaseAddr, 0#32, IBusMemRspIn.default, DBusAxiRspIn.default,
@@ -1083,487 +957,380 @@ def addMulBaseVexIn : VexCoreIn.interp :=
 def addMulEffVexInputs (t : Nat) : VexCoreIn.interp :=
   feedRamsToVexCore (addMulRamTrace t) (feedVexCoreBusEnv (addMulEnvTrace t) addMulBaseVexIn)
 
+/-- Single-cycle kernel-checkable witness obligation for a concrete `(cpu, ram, env, out)` trace. -/
+def CtCycleStepOk (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
+    (ra : BitVec 32) (t : Nat) (tap : BitVec 79) (ds df : BitVec 1) : Prop :=
+  combEval stepCpuAclk
+    (cpuTrace t,
+      feedRamsToCpuAclk (ramTrace t) (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) =
+    (cpuTrace (t + 1), outTrace t, Debug.DebugCoreTapIn.unpack tap, ds, df, ()) ∧
+  qget((Debug.DebugCoreTapIn.unpack tap) .pipe.execEbreak) = 0#1 ∧
+  CacheRams16Step (projCmdsFromCoreOut (outTrace t)) (ramTrace t) (ramTrace (t + 1)) ∧
+  Bao1xBusEnvStep (busCmdOfCoreOut (outTrace t)) (envTrace t) (envTrace (t + 1)) ∧
+  absPc (cpuTrace t) ≠ ra
+
+/-- Existential per-cycle witness obligation (hiding `tap, ds, df`). -/
+def CtCycleStep (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
+    (ra : BitVec 32) (t : Nat) : Prop :=
+  ∃ tap ds df, CtCycleStepOk cpuTrace ramTrace envTrace outTrace ra t tap ds df
+
+/-- Reconstruct a `CacheRams16` trace snapshot via `mkTraceRams` from its own fields. -/
+def mkTraceRamsSame (r : CacheRams16) : CacheRams16 :=
+  mkTraceRams r (r.dcacheData ⟨0, by decide⟩).mem
+    (r.icacheBanks ⟨0, by decide⟩).rdReg
+    (r.icacheTags ⟨0, by decide⟩).rdReg
+    (r.dcacheTags ⟨0, by decide⟩).rdReg
+    (r.dcacheData ⟨0, by decide⟩).rdReg
+
+/-- Expected next `CacheRams16` trace snapshot given `r`, `r'`, and `out`. -/
+def nextTraceRams (r r' : CacheRams16) (out : VexCoreOut.interp) : CacheRams16 :=
+  let cDcD0 := (projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩
+  let dcMem' :=
+    if ramWrEn (ramCmdWr cDcD0) == 1#1 then
+      updWordMem10 (ramWrAddr (ramCmdWr cDcD0)) (ramWrData (ramCmdWr cDcD0))
+        (r.dcacheData ⟨0, by decide⟩).mem
+    else
+      (r.dcacheData ⟨0, by decide⟩).mem
+  mkTraceRams r dcMem'
+    (r'.icacheBanks ⟨0, by decide⟩).rdReg
+    (r'.icacheTags ⟨0, by decide⟩).rdReg
+    (r'.dcacheTags ⟨0, by decide⟩).rdReg
+    (r'.dcacheData ⟨0, by decide⟩).rdReg
+
+/-- Unified boolean `CacheRams16Step` checker dispatching on `dcacheData[0]` write-enable. -/
+def checkCtRamsStep (r r' : CacheRams16) (out : VexCoreOut.interp) : Bool :=
+  let cDcD0 := (projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩
+  let dcMem0 := (r.dcacheData ⟨0, by decide⟩).mem
+  let icB0 := (r.icacheBanks ⟨0, by decide⟩).rdReg
+  let icT0 := (r.icacheTags ⟨0, by decide⟩).rdReg
+  let dcT0 := (r.dcacheTags ⟨0, by decide⟩).rdReg
+  let dcD0 := (r.dcacheData ⟨0, by decide⟩).rdReg
+  let icB0' := (r'.icacheBanks ⟨0, by decide⟩).rdReg
+  let icT0' := (r'.icacheTags ⟨0, by decide⟩).rdReg
+  let dcT0' := (r'.dcacheTags ⟨0, by decide⟩).rdReg
+  let dcD0' := (r'.dcacheData ⟨0, by decide⟩).rdReg
+  if ramWrEn (ramCmdWr cDcD0) == 1#1 then
+    checkDcWr0Rams r dcMem0 icB0 icT0 dcT0 dcD0
+      (ramWrAddr (ramCmdWr cDcD0)) (ramWrData (ramCmdWr cDcD0))
+      icB0' icT0' dcT0' dcD0' out
+  else
+    checkNoWrRams r dcMem0 icB0 icT0 dcT0 dcD0 icB0' icT0' dcT0' dcD0' out
+
+/-- Unified boolean `Bao1xBusEnvStep` checker dispatching on `awValid`. -/
+def checkCtBusStep (out : VexCoreOut.interp) : Bool :=
+  let b := busCmdOfCoreOut out
+  if b.awValid == 1#1 then checkBusWr b.awAddr b.wData out else checkBusNoWr out
+
+/-- Expected next `Bao1xBusEnvState` snapshot given `env` and `out`. -/
+def nextTraceBusEnv (env : Bao1xBusEnvState) (out : VexCoreOut.interp) : Bao1xBusEnvState :=
+  let b := busCmdOfCoreOut out
+  if b.awValid == 1#1 then
+    mkTraceBusEnv env.codeMem
+      (env.extMem.writeMasked32 (wordAlign32 b.awAddr) b.wData 0xf#4) 1#1
+  else
+    mkTraceBusEnv env.codeMem env.extMem 0#1
+
+/-- Tuple type capturing one cycle of `CtCycleStep` obligations checked by definitional `Eq`. -/
+abbrev CtCycleTuple : Type :=
+  (CpuAclkState.interp × VexCoreOut.interp × BitVec 1 × Bool) ×
+    CacheRams16 × CacheRams16 × Bool × Bao1xBusEnvState × Bao1xBusEnvState × Bool
+
+/-- Combinational CPU step output projection tuple for `CtCycleStep`. -/
+def ctCycleCpuTuple
+    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (ra : BitVec 32) (t : Nat) :
+    CpuAclkState.interp × VexCoreOut.interp × BitVec 1 × Bool :=
+  let cpu0 := cpuTrace t
+  match combEval stepCpuAclk
+      (cpu0, feedRamsToCpuAclk (ramTrace t) (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) with
+  | (c', o', tapV, _, _, _) => (c', o', qget(tapV .pipe.execEbreak), absPc cpu0 != ra)
+
+/-- Single-cycle actual computation tuple for `CtCycleStep`. -/
+def ctCycleActual
+    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
+    (ra : BitVec 32) (t : Nat) : CtCycleTuple :=
+  let ram0 := ramTrace t
+  let ram1 := ramTrace (t + 1)
+  let env0 := envTrace t
+  let env1 := envTrace (t + 1)
+  let out0 := outTrace t
+  (ctCycleCpuTuple cpuTrace ramTrace envTrace ra t,
+   ram0, ram1, checkCtRamsStep ram0 ram1 out0,
+   env0, env1, checkCtBusStep out0)
+
+/-- Single-cycle expected tuple matched definitionally against `ctCycleActual`. -/
+def ctCycleExpected
+    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
+    (t : Nat) : CtCycleTuple :=
+  let ram0 := ramTrace t
+  let ram1 := ramTrace (t + 1)
+  let env0 := envTrace t
+  let out0 := outTrace t
+  ((cpuTrace (t + 1), out0, 0#1, true),
+   mkTraceRamsSame ram0, nextTraceRams ram0 ram1 out0, true,
+   mkTraceBusEnv env0.codeMem env0.extMem env0.bValid, nextTraceBusEnv env0 out0, true)
+
+end
+
+public section
+
+theorem ctWriteMasked32_preserves_bytes_above
+    {mem : PhysMem} {base wordAddr data : BitVec 32} {bs : ByteArray}
+    (hMem : PhysMemHasBytes mem base bs)
+    (hDisj : base.toNat + bs.size ≤ wordAddr.toNat)
+    (hNoWrapW : wordAddr.toNat + 4 ≤ 2 ^ 32) :
+    PhysMemHasBytes (mem.writeMasked32 wordAddr data 0xf#4) base bs := by
+  intro i hi
+  rw [PhysMem.writeMasked32_disjoint_byte]
+  · exact hMem i hi
+  · intro k hk _ heq
+    have hnat := congrArg BitVec.toNat heq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hnat
+    have h1 : base.toNat + i < 2 ^ 32 := by omega
+    have h2 : wordAddr.toNat + k < 2 ^ 32 := by omega
+    omega
+
+theorem ctWriteAlignedList_preserves_bytes_above
+    {base : BitVec 32} {bs : ByteArray} {sz : Nat} (hSz : bs.size = sz)
+    {wrs : List (BitVec 32 × BitVec 32)} {mem : PhysMem}
+    (hMem : PhysMemHasBytes mem base bs)
+    (hAll : (wrs.all fun p =>
+      decide (base.toNat + sz ≤ (wordAlign32 p.1).toNat ∧
+        (wordAlign32 p.1).toNat + 4 ≤ 2 ^ 32)) = true) :
+    PhysMemHasBytes (writeAlignedWords32 mem wrs) base bs := by
+  induction wrs generalizing mem with
+  | nil => exact hMem
+  | cons p rest ih =>
+    rcases p with ⟨a, d⟩
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hAll
+    exact ih (ctWriteMasked32_preserves_bytes_above (wordAddr := wordAlign32 a) (data := d)
+      hMem (hSz ▸ hAll.1.1) hAll.1.2) hAll.2
+
+theorem traceRams_step_auto (r r' : CacheRams16) (out : VexCoreOut.interp)
+    (hR : r = mkTraceRamsSame r)
+    (hR' : r' = nextTraceRams r r' out)
+    (hChk : checkCtRamsStep r r' out = true) :
+    CacheRams16Step (projCmdsFromCoreOut out) r r' := by
+  have hEq1 :
+      CacheRams16Step (projCmdsFromCoreOut out) r r' =
+      CacheRams16Step (projCmdsFromCoreOut out) (mkTraceRamsSame r) (nextTraceRams r r' out) :=
+    (congrArg (fun x => CacheRams16Step (projCmdsFromCoreOut out) x r') hR).trans
+      (congrArg (fun y => CacheRams16Step (projCmdsFromCoreOut out) (mkTraceRamsSame r) y) hR')
+  refine hEq1.mpr ?_
+  dsimp only [mkTraceRamsSame]
+  cases hWr : ramWrEn (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)) == 1#1
+  · have hChk' : checkNoWrRams r (r.dcacheData ⟨0, by decide⟩).mem
+        (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
+        (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
+        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
+        out = true := by
+      simpa only [checkCtRamsStep, hWr, Bool.false_eq_true, ↓reduceIte] using hChk
+    have hNext : nextTraceRams r r' out = mkTraceRams r (r.dcacheData ⟨0, by decide⟩).mem
+        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg := by
+      simp only [nextTraceRams, hWr, Bool.false_eq_true, ↓reduceIte]
+    rw [hNext]
+    exact traceRams_step_noWr r (r.dcacheData ⟨0, by decide⟩).mem
+      (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
+      (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
+      (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+      (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
+      out hChk'
+  · have hChk' : checkDcWr0Rams r (r.dcacheData ⟨0, by decide⟩).mem
+        (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
+        (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
+        (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+        (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
+        out = true := by
+      simpa only [checkCtRamsStep, hWr, ↓reduceIte] using hChk
+    have hNext : nextTraceRams r r' out = mkTraceRams r
+        (updWordMem10
+          (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+          (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+          (r.dcacheData ⟨0, by decide⟩).mem)
+        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg := by
+      simp only [nextTraceRams, hWr, ↓reduceIte]
+    rw [hNext]
+    exact traceRams_step_dcWr0 r (r.dcacheData ⟨0, by decide⟩).mem
+      (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
+      (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
+      (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+      (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
+      (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
+      (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
+      out hChk'
+
+theorem traceBusEnv_step_auto (env env' : Bao1xBusEnvState) (out : VexCoreOut.interp)
+    (hE : env = mkTraceBusEnv env.codeMem env.extMem env.bValid)
+    (hE' : env' = nextTraceBusEnv env out)
+    (hChk : checkCtBusStep out = true) :
+    Bao1xBusEnvStep (busCmdOfCoreOut out) env env' := by
+  have hEq1 :
+      Bao1xBusEnvStep (busCmdOfCoreOut out) env env' =
+      Bao1xBusEnvStep (busCmdOfCoreOut out)
+        (mkTraceBusEnv env.codeMem env.extMem env.bValid) (nextTraceBusEnv env out) :=
+    (congrArg (fun x => Bao1xBusEnvStep (busCmdOfCoreOut out) x env') hE).trans
+      (congrArg (fun y =>
+        Bao1xBusEnvStep (busCmdOfCoreOut out)
+          (mkTraceBusEnv env.codeMem env.extMem env.bValid) y) hE')
+  refine hEq1.mpr ?_
+  cases hWr : (busCmdOfCoreOut out).awValid == 1#1
+  · have hChk' : checkBusNoWr out = true := by
+      simpa only [checkCtBusStep, hWr, Bool.false_eq_true, ↓reduceIte] using hChk
+    have hNext : nextTraceBusEnv env out = mkTraceBusEnv env.codeMem env.extMem 0#1 := by
+      simp only [nextTraceBusEnv, hWr, Bool.false_eq_true, ↓reduceIte]
+    rw [hNext]
+    exact traceBusEnv_step_noWr env.codeMem env.extMem env.bValid out hChk'
+  · have hChk' :
+        checkBusWr (busCmdOfCoreOut out).awAddr (busCmdOfCoreOut out).wData out = true := by
+      simpa only [checkCtBusStep, hWr, ↓reduceIte] using hChk
+    have hNext : nextTraceBusEnv env out =
+        mkTraceBusEnv env.codeMem
+          (env.extMem.writeMasked32 (wordAlign32 (busCmdOfCoreOut out).awAddr)
+            (busCmdOfCoreOut out).wData 0xf#4) 1#1 := by
+      simp only [nextTraceBusEnv, hWr, ↓reduceIte]
+    rw [hNext]
+    exact traceBusEnv_step_wr env.codeMem env.extMem env.bValid
+      (busCmdOfCoreOut out).awAddr (busCmdOfCoreOut out).wData out hChk'
+
+/-- Lift a single-cycle `ctCycleActual = ctCycleExpected` witness to `CtCycleStep`. -/
+theorem ctCycleStep_of_eq
+    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
+    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
+    (ra : BitVec 32) (t : Nat)
+    (h : ctCycleActual cpuTrace ramTrace envTrace outTrace ra t =
+         ctCycleExpected cpuTrace ramTrace envTrace outTrace t) :
+    CtCycleStep cpuTrace ramTrace envTrace outTrace ra t := by
+  dsimp only [ctCycleActual, ctCycleExpected, ctCycleCpuTuple] at h
+  have hFst := congrArg Prod.fst h
+  have hR0 := congrArg (fun p => p.2.1) h
+  have hR1 := congrArg (fun p => p.2.2.1) h
+  have hRChk := congrArg (fun p => p.2.2.2.1) h
+  have hE0 := congrArg (fun p => p.2.2.2.2.1) h
+  have hE1 := congrArg (fun p => p.2.2.2.2.2.1) h
+  have hEChk := congrArg (fun p => p.2.2.2.2.2.2) h
+  cases hRes : combEval stepCpuAclk
+      (cpuTrace t, feedRamsToCpuAclk (ramTrace t)
+        (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) with
+  | mk c' rest =>
+    rcases rest with ⟨o', tapV, ds, df, ⟨⟩⟩
+    rw [hRes] at hFst
+    dsimp only at hFst
+    have hCpu : c' = cpuTrace (t + 1) := congrArg Prod.fst hFst
+    have hOut : o' = outTrace t := congrArg (fun p => p.2.1) hFst
+    have hEb : qget(tapV .pipe.execEbreak) = 0#1 := congrArg (fun p => p.2.2.1) hFst
+    have hPc : (absPc (cpuTrace t) != ra) = true := congrArg (fun p => p.2.2.2) hFst
+    refine ⟨Debug.DebugCoreTapIn.pack tapV, ds, df, ?_, ?_,
+      traceRams_step_auto _ _ _ hR0 hR1 hRChk,
+      traceBusEnv_step_auto _ _ _ hE0 hE1 hEChk,
+      bne_iff_ne.mp hPc⟩
+    · rw [QType.unpack_pack, ← hCpu, ← hOut]; exact hRes
+    · rw [QType.unpack_pack]; exact hEb
+
+/-- Empty upper-bound base case for cycle-range assembly. -/
+theorem ctRange_nil {P : Nat → Prop} (hi : Nat) :
+    ∀ t, hi ≤ t → t < hi → P t := by
+  intro _ hlo hhi; omega
+
+/-- Prepend one verified cycle `lo` onto a verified `[lo + 1, hi)` range. -/
+theorem ctRange_cons {P : Nat → Prop} (lo hi : Nat)
+    (hHead : P lo) (hTail : ∀ t, lo + 1 ≤ t → t < hi → P t) :
+    ∀ t, lo ≤ t → t < hi → P t := by
+  intro t hlo hhi
+  by_cases hEq : t = lo
+  · subst hEq; exact hHead
+  · exact hTail t (by omega) hhi
+
+/-- Shared final-register checker for concrete execution witnesses. -/
+theorem ctMemFinalRegs_of_check (st : CpuAclkState.interp) (ra sp a0 : BitVec 32)
+    (h : (absPc st == ra && absReg st regA0 == a0 && absReg st regSp == sp &&
+          absReg st regZero == 0#32 &&
+          calleeSavedRegs.all (fun r => absReg st r == 0#32)) = true) :
+    absPc st = ra ∧ absReg st regA0 = a0 ∧ absReg st regSp = sp ∧
+    absReg st regZero = 0#32 ∧ ∀ r ∈ calleeSavedRegs, absReg st r = 0#32 := by
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
+    beq_iff_eq, beq_iff_eq, beq_iff_eq, beq_iff_eq, List.all_eq_true] at h
+  rcases h with ⟨⟨⟨⟨hPc, hA0⟩, hSp⟩, hZ⟩, hCallee⟩
+  exact ⟨hPc, hA0, hSp, hZ, fun r hr => beq_iff_eq.mp (hCallee r hr)⟩
+
+end
+
+meta section
+open Lean Meta Elab Tactic
+
+elab "ct_step_single" : tactic => withMainContext do
+  let mvar ← getMainGoal
+  let gTy := (← instantiateMVars (← mvar.getType)).consumeMData
+  unless gTy.isAppOfArity ``CtCycleStep 6 do
+    throwError "ct_step_single: expected CtCycleStep, got {gTy}"
+  let a := gTy.getAppArgs
+  let argsEq := #[a[0]!, a[1]!, a[2]!, a[3]!, a[4]!]
+  let tExpr := a[5]!
+  let mut loFound : Option (FVarId × Nat) := none
+  let mut hiFound : Option (FVarId × Nat) := none
+  for ldecl in ← getLCtx do
+    if ldecl.isImplementationDetail then continue
+    let lty := (← instantiateMVars ldecl.type).consumeMData
+    if lty.isAppOfArity ``LE.le 4 then
+      let args := lty.getAppArgs
+      if (← isDefEq args[3]! tExpr) then
+        if let some lo ← getNatValue? (← whnf args[2]!) then
+          loFound := some (ldecl.fvarId, lo)
+    else if lty.isAppOfArity ``LT.lt 4 then
+      let args := lty.getAppArgs
+      if (← isDefEq args[2]! tExpr) then
+        if let some hi ← getNatValue? (← whnf args[3]!) then
+          hiFound := some (ldecl.fvarId, hi)
+  let some (hloFVar, lo) := loFound | throwError "ct_step_single: missing lo ≤ t"
+  let some (hhiFVar, hi) := hiFound | throwError "ct_step_single: missing t < hi"
+  let baseName := (← Term.getDeclName?).getD `ctStep
+  let predLam ← withLocalDeclD `t (mkConst ``Nat) fun tv =>
+    mkLambdaFVars #[tv] (mkAppN (mkConst ``CtCycleStep) (argsEq.push tv))
+  let mut stepNames : Array Name := #[]
+  for t in [lo:hi] do
+    let tLit := mkNatLit t
+    let stepTy := mkAppN (mkConst ``CtCycleStep) (argsEq.push tLit)
+    let lhs := mkAppN (mkConst ``ctCycleActual) (argsEq.push tLit)
+    let rflPrf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``CtCycleTuple) lhs
+    let stepVal := mkAppN (mkConst ``ctCycleStep_of_eq) (argsEq ++ #[tLit, rflPrf])
+    let auxName := mkPrivateName (← getEnv) (baseName ++ Name.mkSimple s!"step_{t}")
+    withCurrHeartbeats do
+      withoutExporting <| addDecl <| .thmDecl {
+        name := auxName, levelParams := [], type := stepTy, value := stepVal
+      }
+    stepNames := stepNames.push auxName
+  let mut acc := mkApp2 (mkConst ``ctRange_nil) predLam (mkNatLit hi)
+  for off in [:stepNames.size] do
+    let idx := stepNames.size - 1 - off
+    acc := mkAppN (mkConst ``ctRange_cons)
+      #[predLam, mkNatLit (lo + idx), mkNatLit hi, mkConst stepNames[idx]!, acc]
+  mvar.assign (mkAppN acc #[tExpr, mkFVar hloFVar, mkFVar hhiFVar])
+
+end
+
+public section
+
 private theorem addMulCpuTrace_0_eq : addMulCpuTrace 0 = qget(addMulCore0.cpuAclk) := by
   kernel_rfl
 
 private theorem addMulRamTrace_0_eq : addMulRamTrace 0 = addMulRams0 :=
   mkTraceRams_eq_preloaded addMulBaseAddr addMul32Bytes addMulCodeMem addMulStackLines
 
-private def AddMulCycleOk (t : Nat) (out : BitVec 1118) (tap : BitVec 79)
-    (ds df : BitVec 1) : Prop :=
-  combEval stepCpuAclk
-    (addMulCpuTrace t, feedRamsToCpuAclk (addMulRamTrace t) (addMulCpuInputs t)) =
-    (addMulCpuTrace (t + 1), VexCoreOut.unpack out,
-     Debug.DebugCoreTapIn.unpack tap, ds, df, ()) ∧
-  qget((Debug.DebugCoreTapIn.unpack tap) .pipe.execEbreak) = 0#1 ∧
-  CacheRams16Step (projCmdsFromCoreOut (VexCoreOut.unpack out))
-    (addMulRamTrace t) (addMulRamTrace (t + 1)) ∧
-  Bao1xBusEnvStep (busCmdOfCoreOut (VexCoreOut.unpack out))
-    (addMulEnvTrace t) (addMulEnvTrace (t + 1)) ∧
-  absPc (addMulCpuTrace t) ≠ addMulRa
+private theorem addMul_cycle_range (t : Nat) (hlo : 0 ≤ t) (hhi : t < addMulCycles) :
+    CtCycleStep addMulCpuTrace addMulRamTrace addMulEnvTrace addMulAOutTrace addMulRa t := by
+  ct_step_single
 
-private theorem addMul_cycle_0 :
-    AddMulCycleOk 0 addMulOut_0 addMulTap_0 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x0000000000000000#64 0x000000#22 0x000000#22 0x00000000#32
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_0) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_0) (by kernel_rfl)
-
-private theorem addMul_cycle_1 :
-    AddMulCycleOk 1 addMulOut_1 addMulTap_1 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_1) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_1) (by kernel_rfl)
-
-private theorem addMul_cycle_2 :
-    AddMulCycleOk 2 addMulOut_2 addMulTap_2 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x00112a23fe010113#64 0x180001#22 0x000000#22 0x00000000#32
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_2) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_2) (by kernel_rfl)
-
-private theorem addMul_cycle_3 :
-    AddMulCycleOk 3 addMulOut_3 addMulTap_3 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_3) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_3) (by kernel_rfl)
-
-private theorem addMul_cycle_4 :
-    AddMulCycleOk 4 addMulOut_4 addMulTap_4 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x00b1222300a12023#64 0x180001#22 0x000000#22 0x00000000#32
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_4) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_4) (by kernel_rfl)
-
-private theorem addMul_cycle_5 :
-    AddMulCycleOk 5 addMulOut_5 addMulTap_5 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_0
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_5) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_5) (by kernel_rfl)
-
-private theorem addMul_cycle_6 :
-    AddMulCycleOk 6 addMulOut_6 addMulTap_6 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_0
-      0x0001228300c12423#64 0x180001#22 0x180005#22 0x00000000#32 0x3fd#10 0x60001000#32
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_6) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_0 0#1
-      (VexCoreOut.unpack addMulOut_6) (by kernel_rfl)
-
-private theorem addMul_cycle_7 :
-    AddMulCycleOk 7 addMulOut_7 addMulTap_7 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_1
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32 0x3f8#10 0x00000006#32
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_7) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_0 0#1 0x60001ff4#32 0x60001000#32
-      (VexCoreOut.unpack addMulOut_7) (by kernel_rfl)
-
-private theorem addMul_cycle_8 :
-    AddMulCycleOk 8 addMulOut_8 addMulTap_8 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_2
-      0x026282b300412303#64 0x180001#22 0x180005#22 0x00000000#32 0x3f9#10 0x00000007#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000006#32
-      (VexCoreOut.unpack addMulOut_8) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_1 1#1 0x60001fe0#32 0x00000006#32
-      (VexCoreOut.unpack addMulOut_8) (by kernel_rfl)
-
-private theorem addMul_cycle_9 :
-    AddMulCycleOk 9 addMulOut_9 addMulTap_9 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_3
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000006#32 0x3fa#10 0x00000000#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_9) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_2 1#1 0x60001fe4#32 0x00000007#32
-      (VexCoreOut.unpack addMulOut_9) (by kernel_rfl)
-
-private theorem addMul_cycle_10 :
-    AddMulCycleOk 10 addMulOut_10 addMulTap_10 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_10) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_3 1#1 0x60001fe8#32 0x00000000#32
-      (VexCoreOut.unpack addMulOut_10) (by kernel_rfl)
-
-private theorem addMul_cycle_11 :
-    AddMulCycleOk 11 addMulOut_11 addMulTap_11 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_11) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 1#1
-      (VexCoreOut.unpack addMulOut_11) (by kernel_rfl)
-
-private theorem addMul_cycle_12 :
-    AddMulCycleOk 12 addMulOut_12 addMulTap_12 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_12) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_12) (by kernel_rfl)
-
-private theorem addMul_cycle_13 :
-    AddMulCycleOk 13 addMulOut_13 addMulTap_13 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_13) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_13) (by kernel_rfl)
-
-private theorem addMul_cycle_14 :
-    AddMulCycleOk 14 addMulOut_14 addMulTap_14 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000007#32
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000007#32
-      (VexCoreOut.unpack addMulOut_14) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_14) (by kernel_rfl)
-
-private theorem addMul_cycle_15 :
-    AddMulCycleOk 15 addMulOut_15 addMulTap_15 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000007#32
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_15) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_15) (by kernel_rfl)
-
-private theorem addMul_cycle_16 :
-    AddMulCycleOk 16 addMulOut_16 addMulTap_16 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_4
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_16) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_16) (by kernel_rfl)
-
-private theorem addMul_cycle_17 :
-    AddMulCycleOk 17 addMulOut_17 addMulTap_17 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_4
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32 0x3fb#10 0x0000002a#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_17) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_4 0#1
-      (VexCoreOut.unpack addMulOut_17) (by kernel_rfl)
-
-private theorem addMul_cycle_18 :
-    AddMulCycleOk 18 addMulOut_18 addMulTap_18 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_18) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_4 0#1 0x60001fec#32 0x0000002a#32
-      (VexCoreOut.unpack addMulOut_18) (by kernel_rfl)
-
-private theorem addMul_cycle_19 :
-    AddMulCycleOk 19 addMulOut_19 addMulTap_19 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_19) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 1#1
-      (VexCoreOut.unpack addMulOut_19) (by kernel_rfl)
-
-private theorem addMul_cycle_20 :
-    AddMulCycleOk 20 addMulOut_20 addMulTap_20 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x00c1228300512623#64 0x180001#22 0x180005#22 0x00000000#32
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_20) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_20) (by kernel_rfl)
-
-private theorem addMul_cycle_21 :
-    AddMulCycleOk 21 addMulOut_21 addMulTap_21 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_21) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_21) (by kernel_rfl)
-
-private theorem addMul_cycle_22 :
-    AddMulCycleOk 22 addMulOut_22 addMulTap_22 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x006282b300812303#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x0000002a#32
-      (VexCoreOut.unpack addMulOut_22) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_22) (by kernel_rfl)
-
-private theorem addMul_cycle_23 :
-    AddMulCycleOk 23 addMulOut_23 addMulTap_23 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x0000002a#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_23) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_23) (by kernel_rfl)
-
-private theorem addMul_cycle_24 :
-    AddMulCycleOk 24 addMulOut_24 addMulTap_24 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_24) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_24) (by kernel_rfl)
-
-private theorem addMul_cycle_25 :
-    AddMulCycleOk 25 addMulOut_25 addMulTap_25 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_25) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_25) (by kernel_rfl)
-
-private theorem addMul_cycle_26 :
-    AddMulCycleOk 26 addMulOut_26 addMulTap_26 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_26) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_26) (by kernel_rfl)
-
-private theorem addMul_cycle_27 :
-    AddMulCycleOk 27 addMulOut_27 addMulTap_27 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_27) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_27) (by kernel_rfl)
-
-private theorem addMul_cycle_28 :
-    AddMulCycleOk 28 addMulOut_28 addMulTap_28 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_5
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x00000000#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x00000000#32
-      (VexCoreOut.unpack addMulOut_28) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_28) (by kernel_rfl)
-
-private theorem addMul_cycle_29 :
-    AddMulCycleOk 29 addMulOut_29 addMulTap_29 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_dcWr0 addMulRams0 addMulDcMem0_5
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x00000000#32 0x3fc#10 0x0000002a#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_29) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_5 0#1
-      (VexCoreOut.unpack addMulOut_29) (by kernel_rfl)
-
-private theorem addMul_cycle_30 :
-    AddMulCycleOk 30 addMulOut_30 addMulTap_30 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_30) (by kernel_rfl)
-  · exact traceBusEnv_step_wr addMulCodeMem addMulExtMem_5 0#1 0x60001ff0#32 0x0000002a#32
-      (VexCoreOut.unpack addMulOut_30) (by kernel_rfl)
-
-private theorem addMul_cycle_31 :
-    AddMulCycleOk 31 addMulOut_31 addMulTap_31 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_31) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 1#1
-      (VexCoreOut.unpack addMulOut_31) (by kernel_rfl)
-
-private theorem addMul_cycle_32 :
-    AddMulCycleOk 32 addMulOut_32 addMulTap_32 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0101250300512823#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_32) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_32) (by kernel_rfl)
-
-private theorem addMul_cycle_33 :
-    AddMulCycleOk 33 addMulOut_33 addMulTap_33 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_33) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_33) (by kernel_rfl)
-
-private theorem addMul_cycle_34 :
-    AddMulCycleOk 34 addMulOut_34 addMulTap_34 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0201011301412083#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x0000002a#32
-      (VexCoreOut.unpack addMulOut_34) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_34) (by kernel_rfl)
-
-private theorem addMul_cycle_35 :
-    AddMulCycleOk 35 addMulOut_35 addMulTap_35 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x0000002a#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_35) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_35) (by kernel_rfl)
-
-private theorem addMul_cycle_36 :
-    AddMulCycleOk 36 addMulOut_36 addMulTap_36 1#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_36) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_36) (by kernel_rfl)
-
-private theorem addMul_cycle_37 :
-    AddMulCycleOk 37 addMulOut_37 addMulTap_37 0#1 1#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000008067#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_37) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_37) (by kernel_rfl)
-
-private theorem addMul_cycle_38 :
-    AddMulCycleOk 38 addMulOut_38 addMulTap_38 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_38) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_38) (by kernel_rfl)
-
-private theorem addMul_cycle_39 :
-    AddMulCycleOk 39 addMulOut_39 addMulTap_39 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x0000000000000000#64 0x180001#22 0x180005#22 0x60001000#32
-      0x00112a23fe010113#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_39) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_39) (by kernel_rfl)
-
-private theorem addMul_cycle_40 :
-    AddMulCycleOk 40 addMulOut_40 addMulTap_40 0#1 0#1 := by
-  refine ⟨by kernel_rfl, by kernel_rfl, ?_, ?_, absPc_ne_of_check (by kernel_rfl)⟩
-  · exact traceRams_step_noWr addMulRams0 addMulDcMem0_6
-      0x00112a23fe010113#64 0x180001#22 0x180005#22 0x60001000#32
-      0x00112a23fe010113#64 0x180001#22 0x180005#22 0x60001000#32
-      (VexCoreOut.unpack addMulOut_40) (by kernel_rfl)
-  · exact traceBusEnv_step_noWr addMulCodeMem addMulExtMem_6 0#1
-      (VexCoreOut.unpack addMulOut_40) (by kernel_rfl)
-
-private theorem addMul_cycle_all (t : Nat) (ht : t < addMulCycles) :
-    ∃ (out : VexCoreOut.interp) (tap : Debug.DebugCoreTapIn.interp) (ds df : BitVec 1),
-      combEval stepCpuAclk
-        (addMulCpuTrace t, feedRamsToCpuAclk (addMulRamTrace t) (addMulCpuInputs t)) =
-        (addMulCpuTrace (t + 1), out, tap, ds, df, ()) ∧
-      qget(tap.pipe.execEbreak) = 0#1 ∧
-      CacheRams16Step (projCmdsFromCoreOut out) (addMulRamTrace t) (addMulRamTrace (t + 1)) ∧
-      Bao1xBusEnvStep (busCmdOfCoreOut out) (addMulEnvTrace t) (addMulEnvTrace (t + 1)) ∧
-      absPc (addMulCpuTrace t) ≠ addMulRa := by
-  match t, ht with
-  | 0, _ => exact ⟨_, _, _, _, addMul_cycle_0⟩
-  | 1, _ => exact ⟨_, _, _, _, addMul_cycle_1⟩
-  | 2, _ => exact ⟨_, _, _, _, addMul_cycle_2⟩
-  | 3, _ => exact ⟨_, _, _, _, addMul_cycle_3⟩
-  | 4, _ => exact ⟨_, _, _, _, addMul_cycle_4⟩
-  | 5, _ => exact ⟨_, _, _, _, addMul_cycle_5⟩
-  | 6, _ => exact ⟨_, _, _, _, addMul_cycle_6⟩
-  | 7, _ => exact ⟨_, _, _, _, addMul_cycle_7⟩
-  | 8, _ => exact ⟨_, _, _, _, addMul_cycle_8⟩
-  | 9, _ => exact ⟨_, _, _, _, addMul_cycle_9⟩
-  | 10, _ => exact ⟨_, _, _, _, addMul_cycle_10⟩
-  | 11, _ => exact ⟨_, _, _, _, addMul_cycle_11⟩
-  | 12, _ => exact ⟨_, _, _, _, addMul_cycle_12⟩
-  | 13, _ => exact ⟨_, _, _, _, addMul_cycle_13⟩
-  | 14, _ => exact ⟨_, _, _, _, addMul_cycle_14⟩
-  | 15, _ => exact ⟨_, _, _, _, addMul_cycle_15⟩
-  | 16, _ => exact ⟨_, _, _, _, addMul_cycle_16⟩
-  | 17, _ => exact ⟨_, _, _, _, addMul_cycle_17⟩
-  | 18, _ => exact ⟨_, _, _, _, addMul_cycle_18⟩
-  | 19, _ => exact ⟨_, _, _, _, addMul_cycle_19⟩
-  | 20, _ => exact ⟨_, _, _, _, addMul_cycle_20⟩
-  | 21, _ => exact ⟨_, _, _, _, addMul_cycle_21⟩
-  | 22, _ => exact ⟨_, _, _, _, addMul_cycle_22⟩
-  | 23, _ => exact ⟨_, _, _, _, addMul_cycle_23⟩
-  | 24, _ => exact ⟨_, _, _, _, addMul_cycle_24⟩
-  | 25, _ => exact ⟨_, _, _, _, addMul_cycle_25⟩
-  | 26, _ => exact ⟨_, _, _, _, addMul_cycle_26⟩
-  | 27, _ => exact ⟨_, _, _, _, addMul_cycle_27⟩
-  | 28, _ => exact ⟨_, _, _, _, addMul_cycle_28⟩
-  | 29, _ => exact ⟨_, _, _, _, addMul_cycle_29⟩
-  | 30, _ => exact ⟨_, _, _, _, addMul_cycle_30⟩
-  | 31, _ => exact ⟨_, _, _, _, addMul_cycle_31⟩
-  | 32, _ => exact ⟨_, _, _, _, addMul_cycle_32⟩
-  | 33, _ => exact ⟨_, _, _, _, addMul_cycle_33⟩
-  | 34, _ => exact ⟨_, _, _, _, addMul_cycle_34⟩
-  | 35, _ => exact ⟨_, _, _, _, addMul_cycle_35⟩
-  | 36, _ => exact ⟨_, _, _, _, addMul_cycle_36⟩
-  | 37, _ => exact ⟨_, _, _, _, addMul_cycle_37⟩
-  | 38, _ => exact ⟨_, _, _, _, addMul_cycle_38⟩
-  | 39, _ => exact ⟨_, _, _, _, addMul_cycle_39⟩
-  | 40, _ => exact ⟨_, _, _, _, addMul_cycle_40⟩
-  | _ + 41, h => dsimp only [addMulCycles] at h; omega
+theorem addMulA_cycle_all_shared (t : Nat) (ht : t < addMulCycles) :
+    CtCycleStep addMulCpuTrace addMulRamTrace addMulEnvTrace addMulAOutTrace addMulRa t :=
+  addMul_cycle_range t (Nat.zero_le t) ht
 
 private theorem cpuAclkStepFn_eq_of_combEval {st cpuNext : CpuAclkState.interp}
     {inp : CpuAclkIn.interp} {out : VexCoreOut.interp}
@@ -1591,30 +1358,24 @@ private theorem addMul_qVexRiscvCore_stateAt (t : Nat) (ht : t ≤ addMulCycles)
     exact ⟨addMulCpuTrace_0_eq.symm, debugAclkQuiescentZero_default, jtagTckQuiescent_default⟩
   | succ k ih =>
     obtain ⟨hCpuK, hQK, hJK⟩ := ih (Nat.le_of_succ_le ht)
-    obtain ⟨out, tap, ds, df, hStep, hEb, _, _, _⟩ := addMul_cycle_all k (Nat.lt_of_succ_le ht)
+    obtain ⟨tap, ds, df, hStep, hEb, _, _, _⟩ := addMulA_cycle_all_shared k (Nat.lt_of_succ_le ht)
     have hLift := qVexRiscvCore_step_of_cpuStep
       (qVexRiscvCore.stateAt addMulCore0 addMulEffVexInputs k)
       (addMulEffVexInputs k)
-      (addMulCpuTrace (k + 1)) out tap ds df
+      (addMulCpuTrace (k + 1)) (addMulAOutTrace k) (Debug.DebugCoreTapIn.unpack tap) ds df
       hQK hJK rfl rfl rfl rfl (by rw [hCpuK, addMulEffVexInputs_cpuIn_eq k]; exact hStep) hEb
     exact ⟨hLift.1, hLift.2.2.1, hLift.2.2.2⟩
 
 private theorem addMul_final_extMem_hasBytes :
     PhysMemHasBytes (addMulEnvTrace addMulCycles).extMem addMulBaseAddr addMul32Bytes := by
-  have h0 : PhysMemHasBytes addMulExtMem_0 addMulBaseAddr addMul32Bytes :=
-    mkCodeMem_hasBytes addMulBaseAddr addMul32Bytes (by decide)
-  have h1 := writeMasked32_preserves_bytes_above h0
-    (wordAddr := wordAlign32 0x60001ff4#32) (data := 0x60001000#32) (by decide) (by decide)
-  have h2 := writeMasked32_preserves_bytes_above h1
-    (wordAddr := wordAlign32 0x60001fe0#32) (data := 0x00000006#32) (by decide) (by decide)
-  have h3 := writeMasked32_preserves_bytes_above h2
-    (wordAddr := wordAlign32 0x60001fe4#32) (data := 0x00000007#32) (by decide) (by decide)
-  have h4 := writeMasked32_preserves_bytes_above h3
-    (wordAddr := wordAlign32 0x60001fe8#32) (data := 0x00000000#32) (by decide) (by decide)
-  have h5 := writeMasked32_preserves_bytes_above h4
-    (wordAddr := wordAlign32 0x60001fec#32) (data := 0x0000002a#32) (by decide) (by decide)
-  exact writeMasked32_preserves_bytes_above h5
-    (wordAddr := wordAlign32 0x60001ff0#32) (data := 0x0000002a#32) (by decide) (by decide)
+  change PhysMemHasBytes
+    (writeAlignedWords32 addMulCodeMem
+      [(0x60001ff4#32, 0x60001000#32), (0x60001fe0#32, 0x00000006#32),
+       (0x60001fe4#32, 0x00000007#32), (0x60001fe8#32, 0x00000000#32),
+       (0x60001fec#32, 0x0000002a#32), (0x60001ff0#32, 0x0000002a#32)])
+    addMulBaseAddr addMul32Bytes
+  exact ctWriteAlignedList_preserves_bytes_above addMul32Bytes_size
+    (mkCodeMem_hasBytes addMulBaseAddr addMul32Bytes (by decide)) (by decide)
 
 private theorem addMul_final_extMem_result :
     (addMulEnvTrace addMulCycles).extMem.readWord32 0x6000_1ff0#32 = 42#32 := by
@@ -1671,11 +1432,13 @@ theorem bao1x_core_exec_addMul32_witness :
     (addMulEnvTrace addMulCycles).extMem.readWord32 0x6000_1ff0#32 = 42#32 ∧
     PhysMemHasBytes (addMulEnvTrace addMulCycles).extMem addMulBaseAddr addMul32Bytes := by
   have hRegs0 := mkCleanCoreState_regs addMulBaseAddr addMulRa addMulSp0 6#32 7#32 0#32
+  have hFin := ctMemFinalRegs_of_check (addMulCpuTrace addMulCycles) addMulRa addMulSp0 42#32
+    (by kernel_rfl)
   refine ⟨addMulCpuTrace_0_eq, addMulRamTrace_0_eq, rfl, fun _ _ => ⟨rfl, rfl⟩,
     mkCleanCoreState_debugAclkIdle addMulBaseAddr addMulRa addMulSp0 6#32 7#32 0#32,
     ?_, mkCodeMem_hasBytes addMulBaseAddr addMul32Bytes (by decide),
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by kernel_rfl, by kernel_rfl, by kernel_rfl,
-    by kernel_rfl, ?_, addMul_final_extMem_result, addMul_final_extMem_hasBytes⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFin.1, hFin.2.1, hFin.2.2.1,
+    hFin.2.2.2.1, ?_, addMul_final_extMem_result, addMul_final_extMem_hasBytes⟩
   · rw [addMulCpuTrace_0_eq, addMulRamTrace_0_eq]
     exact mkCleanCoreState_coreInvConcrete addMulBaseAddr addMulRa addMulSp0 6#32 7#32 0#32
       (by decide) addMulBaseAddr addMul32Bytes addMulCodeMem addMulStackLines
@@ -1687,22 +1450,18 @@ theorem bao1x_core_exec_addMul32_witness :
   · rw [addMulCpuTrace_0_eq]; exact hRegs0.2.1
   · rw [addMulCpuTrace_0_eq]; exact hRegs0.2.2.1
   · intro t ht
-    obtain ⟨out, tap, ds, df, hStep, _, hRams, hBus, hNe⟩ := addMul_cycle_all t ht
+    obtain ⟨tap, ds, df, hStep, _, hRams, hBus, hNe⟩ := addMulA_cycle_all_shared t ht
     have hFn := cpuAclkStepFn_eq_of_combEval hStep
     refine ⟨⟨?_, ?_⟩, ?_, hNe⟩
-    · dsimp only; rw [hFn]
-    · dsimp only; rw [hFn]; exact hRams
-    · rw [hFn]; exact hBus
+    · dsimp only [addMulCpuInputs]; rw [hFn]
+    · dsimp only [addMulCpuInputs]; rw [hFn]; exact hRams
+    · dsimp only [addMulCpuInputs]; rw [hFn]; exact hBus
   · intro t ht
     obtain ⟨hC, hQ, _⟩ := addMul_qVexRiscvCore_stateAt t ht
     exact ⟨hC, hQ.1⟩
   · intro r hr
-    have h0 : absReg (addMulCpuTrace 0) r = 0#32 := by
-      rw [addMulCpuTrace_0_eq]; exact hRegs0.2.2.2.2.2.2 r hr
-    rw [h0]
-    simp only [calleeSavedRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      kernel_rfl
+    rw [hFin.2.2.2.2 r hr, addMulCpuTrace_0_eq]
+    exact (hRegs0.2.2.2.2.2.2 r hr).symm
 
 /-! ## 4. Whole-Chip `11,548`-FF `qBaochip1xSiliconWrap` & `sumArray32([42#32])` Entry Witnesses -/
 
@@ -1780,19 +1539,21 @@ theorem bao1x_chip_addMul32_entry_step :
     (addMulCpuTrace 1) (VexCoreOut.unpack addMulOut_0)
     (Debug.DebugCoreTapIn.unpack addMulTap_0) 0#1 0#1
     debugAclkQuiescentZero_default jtagTckQuiescent_default
-    (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) hCpuChip addMul_cycle_0.2.1
+    (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) hCpuChip (by kernel_rfl)
   have hChipVex : qget(addMulChip0.vexCore) = addMulCore0 := rfl
   rw [hChipVex, hVexIn] at hVexEq
   refine ⟨hClean, ?_, ?_, ?_⟩
   · exact (congrArg (fun v : VexCoreState.interp => qget(v.cpuAclk)) hVexEq.1).trans hLift.1
   · exact (congrArg (fun v : VexCoreState.interp => qget(v.debugAclk)) hVexEq.1).symm ▸
       hLift.2.2.1.1
-  · rw [hVexEq.2, hLift.2.1]; exact addMul_cycle_0.2.2.1
+  · rw [hVexEq.2, hLift.2.1]
+    exact traceRams_step_auto (addMulRamTrace 0) (addMulRamTrace 1)
+      (VexCoreOut.unpack addMulOut_0) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
 
 abbrev sumArrPtr : BitVec 32 := 0x6000_3000#32
-def sumArrDataLines : List (BitVec 32) := [0x6000_1fc0#32, 0x6000_1fe0#32, sumArrPtr]
-def sumArrCodeMem : PhysMem := mkCodeMem addMulBaseAddr sumArray32Bytes
-def sumArrExtMem0 : PhysMem := writeWords32 sumArrPtr [42#32] sumArrCodeMem
+private def sumArrDataLines : List (BitVec 32) := [0x6000_1fc0#32, 0x6000_1fe0#32, sumArrPtr]
+private def sumArrCodeMem : PhysMem := mkCodeMem addMulBaseAddr sumArray32Bytes
+private def sumArrExtMem0 : PhysMem := writeWords32 sumArrPtr [42#32] sumArrCodeMem
 def sumArrCore0 : VexCoreState.interp :=
   mkCleanCoreState addMulBaseAddr addMulRa addMulSp0 sumArrPtr 1#32 0#32
 def sumArrRams0 : CacheRams16 :=
@@ -1870,7 +1631,7 @@ theorem bao1x_core_sumArray32_1elem_entry_witness :
     debugAclkQuiescentZero_default jtagTckQuiescent_default
     rfl rfl rfl rfl (by rw [hInEq]; exact hStep) hEb
   have hBytes : PhysMemHasBytes sumArrExtMem0 addMulBaseAddr sumArray32Bytes :=
-    writeMasked32_preserves_bytes_above
+    ctWriteMasked32_preserves_bytes_above
       (mkCodeMem_hasBytes addMulBaseAddr sumArray32Bytes (by decide))
       (wordAddr := sumArrPtr + BitVec.ofNat 32 0) (data := 42#32) (by decide) (by decide)
   have hWords : PhysMemHasWords32 sumArrExtMem0 sumArrPtr [42#32] := by

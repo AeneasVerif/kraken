@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeSym
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeBridge
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import Init.Omega
@@ -36,6 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.SmtLib2
@@ -71,11 +73,11 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 private theorem pack32_hi_lo (tag : BitVec 32) {w : Nat} (hw : w < 2 ^ 32) :
     ((BitVec.setWidth 64 tag <<< 32) ||| BitVec.ofNat 64 w) >>> 32 = BitVec.setWidth 64 tag ∧
     (BitVec.setWidth 32 ((BitVec.setWidth 64 tag <<< 32) ||| BitVec.ofNat 64 w)).toNat = w := by
-  have heq : BitVec.ofNat 64 w = BitVec.setWidth 64 (BitVec.ofNat 32 w) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hw]
-  rw [heq, bv64_pack_hi32, bv64_pack_lo32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw]
+  have heq : BitVec.ofNat 64 w = BitVec.setWidth 64 (BitVec.ofNat 32 w) :=
+    BitVec.eq_of_toNat_eq (by
+      rw [bv_toNat_ofNat_lt (Nat.lt_trans hw (by decide)),
+          bv_toNat_setWidth_of_le _ (by decide), bv_toNat_ofNat_lt hw])
+  rw [heq, bv64_pack_hi32, bv64_pack_lo32, bv_toNat_ofNat_lt hw]
   exact ⟨rfl, rfl⟩
 
 public theorem phase1SortPack_tag_lo {s : SmtSort} {sp : BitVec 64}
@@ -216,7 +218,7 @@ public theorem phase1SortPack_dt_tag_iff {s : SmtSort} {sp : BitVec 64}
   · rintro ⟨d, hd, _, _, rfl⟩
     exact (pack32_hi_lo 9#32 hd).1
 
-public theorem phase1SortPack_mkBv {w : Nat} (hw1 : 1 ≤ w) (hwM : w < maxBvWidth) :
+private theorem phase1SortPack_mkBv {w : Nat} (hw1 : 1 ≤ w) (hwM : w < maxBvWidth) :
     phase1SortPack (.bv w) = some ((3#64 <<< 32) ||| BitVec.ofNat 64 w) := by
   dsimp only [phase1SortPack]
   simp only [hw1, hwM, and_self, ↓reduceIte]

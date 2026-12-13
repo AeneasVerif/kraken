@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Audit R104–R113 PoC regression tests for `scripts/_bio_guard.py`.
+"""Audit R104–R114 PoC regression tests for `scripts/_bio_guard.py`.
 
 Covers ALL R104 (`P0-3..5`, `P1-6..7`), R106 (`P0-1`), R107 (`P0-2`), R108 (`P1`),
-R109 (`P1-1`), R110 (`P1-1`), R111 (`P1-2..5`, `P2-4`), R112 (`P1-2`), AND ALL R113 (`P1-2`, `P2-1`).
+R109 (`P1-1`), R110 (`P1-1`), R111 (`P1-2..5`, `P2-4`), R112 (`P1-2`), R113 (`P1-2`, `P2-1`),
+AND R114 (`P2`).
 """
 from __future__ import annotations
 
@@ -10,10 +11,15 @@ import base64
 import inspect
 import lzma
 import quopri
+import sys
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from scripts.test_check_bio_netlist_placeholder import (
     _git,
@@ -571,6 +577,12 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
             # R113 P2-1: 10+ quoted columns (column 8 of 11 and column 12 of 16)
             ("docs/r113_wide_col8_of_11_b64.py", wide_col8_of_11, "forbidden compressed/archive"),
             ("docs/r113_wide_col12_of_16_b85.c", wide_col12_of_16, "forbidden compressed/archive"),
+            # R114 P2: depth-2 nested multi-line decoys (`"""` wrapping `` ` `` wrapping `r#"..."#`)
+            (
+                "docs/r114_depth2_decoy_wrap_rust.rs",
+                b'// """open\n// `mid\nlet s = r#"' + _wrap(b"", b64_xz, 22) + b'"#;\n// `end\n// """\n',
+                "forbidden compressed/archive",
+            ),
         ]
         for rel, body, expect in cases:
             with self.subTest(r113=rel):

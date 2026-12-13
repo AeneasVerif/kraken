@@ -11,6 +11,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
@@ -51,15 +52,14 @@ public theorem bn_trim_wp (Γ : Env) :
     · ftactic => rcases hi with ⟨rfl, hle, htrim⟩
       fsteps_nogrp
       · ftactic =>
-          have hi0 : 0 < i.toNat := by bv_omega
+          have hi0 : 0 < i.toNat := by wnf_omega
           have hce : (2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
               i.toNat - 1 := by omega
           have hne : xs[i.toNat - 1] ≠ 0#64 := by
             have hc : ¬xs[(2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 *
                 (8 % 2 ^ 64) % 2 ^ 64 / 8] = 0 := by assumption
-            rw [← getElem!_pos xs _ (by rw [hce]; omega), hce,
+            rwa [← getElem!_pos xs _ (by rw [hce]; omega), hce,
               getElem!_pos xs _ (by omega)] at hc
-            exact hc
           have htr : trimLenLoop xs i.toNat = i.toNat := by
             rw [show i.toNat = (i.toNat - 1) + 1 by omega]
             unfold trimLenLoop
@@ -67,42 +67,30 @@ public theorem bn_trim_wp (Γ : Env) :
           have heq : i = BitVec.ofNat 64 (trimLenLoop xs n.toNat) := by
             rw [← htrim, htr]; apply BitVec.eq_of_toNat_eq; simp
           rw [heq]; exact hQ
+      · ftactic => wnf_omega
       · ftactic =>
-          have hi0 : 0 < i.toNat := by bv_omega
-          have h1 : (1 : BitVec 64).toNat = 1 := rfl
-          rw [BitVec.toNat_sub, h1]
-          have := i.isLt
-          omega
-      · ftactic =>
-          have hi0 : 0 < i.toNat := by bv_omega
-          have h1 : (1 : BitVec 64).toNat = 1 := rfl
-          have hsub : (i - 1).toNat = i.toNat - 1 := by
-            rw [BitVec.toNat_sub, h1]; have := i.isLt; omega
+          have hi0 : 0 < i.toNat := by wnf_omega
+          have hsub : (i - 1).toNat = i.toNat - 1 := by wnf_omega
           have hce : (2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
               i.toNat - 1 := by omega
           have hz : xs[i.toNat - 1] = 0#64 := by
             have hc : xs[(2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 *
                 (8 % 2 ^ 64) % 2 ^ 64 / 8] = 0 := by assumption
-            rw [← getElem!_pos xs _ (by rw [hce]; omega), hce,
+            rwa [← getElem!_pos xs _ (by rw [hce]; omega), hce,
               getElem!_pos xs _ (by omega)] at hc
-            exact hc
           have htr : trimLenLoop xs (i.toNat - 1) = trimLenLoop xs n.toNat := by
             have hstep : trimLenLoop xs (i.toNat - 1 + 1) = trimLenLoop xs (i.toNat - 1) := by
               change (if (xs[i.toNat - 1]! == 0#64) = true then
                   trimLenLoop xs (i.toNat - 1) else i.toNat - 1 + 1) =
                 trimLenLoop xs (i.toNat - 1)
-              rw [getElem!_pos xs (i.toNat - 1) (by omega), hz]
-              simp
-            have htrim' : trimLenLoop xs (i.toNat - 1 + 1) = trimLenLoop xs n.toNat := by
-              rwa [← show i.toNat = i.toNat - 1 + 1 by omega]
-            exact hstep.symm.trans htrim'
+              simp [getElem!_pos xs (i.toNat - 1) (by omega), hz]
+            rw [show i.toNat - 1 + 1 = i.toNat by omega, htrim] at hstep
+            exact hstep.symm
           exact ⟨rfl, by dsimp only; rw [hsub]; omega, by dsimp only; rw [hsub]; exact htr⟩
       · ftactic =>
-          have hi0 : i.toNat = 0 := by bv_omega
+          have hi0 : i.toNat = 0 := by wnf_omega
           have heq : i = BitVec.ofNat 64 (trimLenLoop xs n.toNat) := by
-            rw [← htrim, hi0]
-            apply BitVec.eq_of_toNat_eq
-            simp [trimLenLoop, hi0]
+            rw [← htrim, hi0]; apply BitVec.eq_of_toNat_eq; simp [trimLenLoop, hi0]
           rw [heq]; exact hQ
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

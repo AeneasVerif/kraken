@@ -115,7 +115,7 @@ theorem has_cpc_validate_cert_core_mode {Γ : Env} (h : Γ.Sat extSpecs) :
 theorem has_cpc_validate_cert_mode {Γ : Env} (h : Γ.Sat extSpecs) :
     Γ.Has "cpc_validate_cert_mode" cpcValidateCertModeSpec :=
   sat_has_at h 64 rfl (by xfree)
-theorem has_cpc_validate_dag_sundance {Γ : Env} (h : Γ.Sat extSpecs) :
+private theorem has_cpc_validate_dag_sundance {Γ : Env} (h : Γ.Sat extSpecs) :
     Γ.Has "cpc_validate_dag_sundance" cpcValidateDagSundanceSpec :=
   sat_has_at h 65 rfl (by xfree)
 

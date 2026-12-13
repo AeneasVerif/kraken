@@ -664,10 +664,10 @@ private theorem r01_eq1_of_nz' {r : BitVec 64} (hr01 : r = 0#64 ∨ r = 1#64)
   · rfl
 
 private theorem sep_flip2 {P Q R : Mem 64 → Prop} {m : Mem 64} (h : (P ⋆ Q ⋆ R) m) :
-    (Q ⋆ (P ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Q ⋆ (P ⋆ R)) m := by fperm h
 
 private theorem sep_assoc_r {P Q R : Mem 64 → Prop} {m : Mem 64} (h : (P ⋆ Q ⋆ R) m) :
-    (P ⋆ (Q ⋆ R)) m := sep_cast h (by ac_rfl)
+    (P ⋆ (Q ⋆ R)) m := by fperm h
 
 private theorem wp_jnz_ok {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {c : Arg Val .bool} {bT bF : Expr Val Cont rs}

@@ -54,15 +54,6 @@ public theorem int_toBytes8_nat (n : Nat) : Int.toBytes 8 (n : Int) =
     show ∀ m : Nat, ((m : Int) % 256).toNat = m % 256 from fun _ => by omega,
     show ∀ m : Nat, (m : Int) / 256 = ((m / 256 : Nat) : Int) from fun _ => by omega,
     Nat.div_div_eq_div_mul]
-private theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) : ∀ (n i : Nat), i < 8 * n →
-      (bswapBits.go x n).getLsbD i = x.getLsbD (8 * (n - 1 - i / 8) + i % 8)
-  | 0, _, hi => absurd hi (by omega)
-  | n + 1, i, hi => by
-    dsimp only [bswapBits.go]; rw [BitVec.getLsbD_cast, BitVec.getLsbD_append]
-    by_cases h8 : i < 8
-    · simp only [h8, decide_true, ↓reduceIte, BitVec.getLsbD_extractLsb', Bool.true_and]
-      congr 1; omega
-    · simp only [h8, ↓reduceIte]; rw [bswapBits_go_getLsbD x n (i - 8) (by omega)]; congr 1; omega
 public theorem int_toBytes8_bswapBits (v : BitVec 64) :
     Int.toBytes 8 (bswapBits v).toInt = u64ToBEBytes v.toNat := by
   rw [BytesWord.int_toBytes8_eq_u64ToBytesLE]; dsimp only [BytesWord.u64ToBytesLE, u64ToBEBytes]
@@ -73,7 +64,7 @@ public theorem int_toBytes8_bswapBits (v : BitVec 64) :
     simp only [BytesWord.byteOf_toBitVec, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
       hj, decide_true, Bool.true_and, bswapBits]
     rw [decide_eq_true (by omega), Bool.true_and,
-      bswapBits_go_getLsbD v 8 (8 * k + j) (by omega)]; congr 1; omega
+      CtKit.bswapBits_go_getLsbD v 8 (8 * k + j) (by omega)]; congr 1; omega
   simp [hbyte 0 (by decide), hbyte 1 (by decide), hbyte 2 (by decide), hbyte 3 (by decide),
     hbyte 4 (by decide), hbyte 5 (by decide), hbyte 6 (by decide), hbyte 7 (by decide)]
 public theorem array32_eq_flatMap_At (p : BitVec 64) (ws : List Word)

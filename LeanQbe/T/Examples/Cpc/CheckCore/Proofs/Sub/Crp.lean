@@ -52,10 +52,6 @@ public theorem auxRd64_slice_i64_crp {cert : List UInt8} {off : Nat} {ws : List 
     {i : Nat} (hi : i < ws.length) : auxRd64 cert (off + 8 * i) = ws[i]'hi :=
   auxRd64_slice_i64 hbnd hbs hi
 
-public theorem bytesOf64_inj_crp {w1 w2 : List (BitVec 64)}
-    (h : bytesOf (t := i64) w1 = bytesOf (t := i64) w2) : w1 = w2 :=
-  bytesOf64_inj h
-
 public theorem bytesOf64_subslice_crp {cert : List UInt8} {baseOff : Nat} {ps : List (BitVec 64)}
     (hbnd : baseOff + 8 * ps.length ≤ cert.length)
     (hbs : bytesOf (t := i64) ps = (cert.drop baseOff).take (8 * ps.length))
@@ -269,18 +265,6 @@ public theorem crp_sort_of_wantSpack {σ : SmtSort} {prof : Nat} (hprof : prof �
     exact ((hm.2.2.2.1 64 (by decide)).mp rfl).2.2
   · dsimp [crpWantSpack] at hm ⊢; exact hm.2.1.mp rfl
   · dsimp [crpWantSpack] at hm ⊢; exact hm.2.2.1.mp rfl
-
-public theorem wp_jnz_err_crp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {cond : Arg Val .bool} {rv : Arg Val i64} {eF : Expr Val Cont [i64]} (herr : Q (rv.val, ()) m)
-    (hf : cond.val = false → wp Γ Q X eF m) : wp Γ Q X (.jnz cond (.ret (rv, ())) eF) m :=
-  cpc_wp_jnz_err herr hf
-
-public theorem cpcWork_state_sep_crp {in0Ptr certPtr workPtr : BitVec 64}
-    {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
-    {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
-    ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m :=
-  cpcWork_focus_state hm
 
 private theorem pack_pair_lo_hi_crp (a b : BitVec 32) :
     let pk := BitVec.setWidth 64 a ||| (BitVec.setWidth 64 b <<< 32)
@@ -793,7 +777,7 @@ private theorem wp_crp_lit_pair_try {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; ac_rfl)
+        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_join_state (fun _ : Unit => ()) (fun _ mx => InvMem mx)
     (fun _ _ mx hmx => ?_) (fun _ hJtry2 => ?_)
@@ -989,7 +973,7 @@ private theorem wp_crp_lit_single_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; ac_rfl)
+        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_join_state (fun _ : Unit => ()) (fun _ mx => InvMem mx)
     (fun _ _ mS3 hmS3 => ?_) (fun _ hJcase4 => ?_)
@@ -1002,7 +986,7 @@ private theorem wp_crp_lit_single_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {
     refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes,
       CpcWork.At workPtr wl remScr ws ⋆ F,
       hctx, ha0Lt, by decide, hprofLe, ha0Sort,
-      sep_cast hmS3 (by dsimp [InvMem]; ac_rfl), fun rC4 _ hrC4Ok => ?_⟩
+      sep_cast hmS3 (by dsimp [InvMem]; sep_perm), fun rC4 _ hrC4Ok => ?_⟩
     c0_hstraight; refine wp_jnz_split' (fun hrC4B => ?_)
       (fun _ => by c0_hfast_nogrp_nobound; exact herr0 mS3 hmS3)
     have hrC4 : rC4 = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrC4B; exact hrC4B)
@@ -1035,7 +1019,7 @@ private theorem wp_crp_lit_single_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {
     refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes,
       CpcWork.At workPtr wl remScr ws ⋆ F,
       hctx, ha1Lt, by decide, hprofLe, ha1Sort,
-      sep_cast hm (by ac_rfl), fun rC3 _ hrC3Ok => ?_⟩
+      (by fperm hm), fun rC3 _ hrC3Ok => ?_⟩
     c0_hstraight; refine wp_jnz_split' (fun hrC3B => ?_)
       (fun _ => by c0_hfast_nogrp_nobound; exact hJcase4 () m hm)
     have hrC3 : rC3 = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrC3B; exact hrC3B)
@@ -1179,7 +1163,7 @@ private theorem wp_crp_lit_single {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; ac_rfl)
+        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_load_bytes_zero rfl (by decide) hmNr rfl
     (by rw [rawN.toBytes_length]; decide) (by rw [rawN.toBytes_length]; decide) rawN.slice_a0 ?_
@@ -1281,14 +1265,14 @@ public theorem cpc_crp_lit_matches_wp (Γ : Env)
   have haNodesSz : allNodes.size = d.nNodes :=
     hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hnodePack := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  obtain ⟨_, hmSt0⟩ := cpcWork_state_sep_crp hm
+  obtain ⟨_, hmSt0⟩ := cpcWork_focus_state hm
   have hmCert0 : (bytes certPtr cert ⋆
-      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmIn0Cert0 : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-      (CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmBufs0 : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (CpcWork.At workPtr wl remScr ws ⋆ F)) m := by
-    unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
+    unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
   unfold Func.wp cpc_crp_lit_matches_body
@@ -1316,7 +1300,7 @@ public theorem cpc_crp_lit_matches_wp (Γ : Env)
     refine wp_load_bytes_off 8 rfl (by decide) hmNr (congrArg (_ + ·) rfl)
       (by rw [rawN.toBytes_length]; decide) (by rw [rawN.toBytes_length]; decide)
       rawN.slice_op_ar ?_
-    c0_hstraight; refine wp_jnz_err_crp herr0M fun hopArB => ?_
+    c0_hstraight; refine cpc_wp_jnz_err herr0M fun hopArB => ?_
     rcases crp_eq_node_props hctx heqLt hnr hwantOp34
       (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hopArB; exact hopArB)) with
       ⟨har2, hopW, hopDisj, ha0Lt, ha1Lt, ha0Bv, ha1Bv⟩
@@ -1329,7 +1313,7 @@ public theorem cpc_crp_lit_matches_wp (Γ : Env)
     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSpack
     refine ⟨true, in0, cert, _, hdag, by rw [ha0Bv, hnbEq]; exact ha0Lt,
       by rw [ha0Bv]; exact hnp0.1, hmBufs0, ?_⟩
-    rw [ha0Bv]; c0_hstraight; refine wp_jnz_err_crp herr0M fun hspOkB => ?_
+    rw [ha0Bv]; c0_hstraight; refine cpc_wp_jnz_err herr0M fun hspOkB => ?_
     have hspEq : rawNodeSpack in0 cert nr.a0.toNat = crpWantSpack prof := by
       rw [← hwantSp]; exact bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hspOkB; exact hspOkB)
     have ha0Sort : d.nodeSortExt nr.a0.toNat = wantSort := by

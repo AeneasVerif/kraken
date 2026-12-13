@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
@@ -37,6 +37,7 @@ Full FrameCalc WP proofs (`<= std3`, `framecalc.check = true`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -133,8 +134,8 @@ theorem crc32cBitByte_wp (Γ : Env) :
               exact hQ
 
 private theorem bv32_and255_lt (x : BitVec 32) : (x &&& 255#32).toNat < 256 := by
-  rw [BitVec.toNat_and, show (255#32 : BitVec 32).toNat = 255 from rfl]
-  exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
+  rw [show (255#32 : BitVec 32) = BitVec.ofNat 32 (2 ^ 8 - 1) from rfl,
+    BvBits.bv_mask_low_bits_toNat x (by decide)]; exact Nat.mod_lt _ (by decide)
 
 private theorem crc32c_init_row0_step {ws : List (BitVec 32)} {i : BitVec 64}
     (hwsLen : ws.length = 2048) (hiLt : i.toNat < 256)
@@ -499,7 +500,7 @@ theorem crc32cUpdateSlice8_wp (Γ : Env)
                 (ProofKit.raw_sub64_ge_iff hidxLe len.isLt).mp hc
               have hbs8 : idx.toNat + 8 ≤ bs.length := Nat.le_trans h8 hlen
               have hmArr : (array (t := i32) tblPtr ws ⋆ (bytes bufPtr bs ⋆ R)) ml := by
-                framecalc using hm
+                fperm hm
               clear hm; dsimp only [Prod.fst]
               sym =>
                 fsteps_nogrp
@@ -591,13 +592,13 @@ private theorem crc32c_work_carve {workPtr bufPtr : BitVec 64} {bs wb : List UIn
       bytes (workPtr + BitVec.ofNat 64 8192) (wb.drop 8192) ⋆ R) m := by
   have hm1 : ((bytes workPtr (wb.take 8192)) ⋆
       (bytes bufPtr bs ⋆ bytes (workPtr + BitVec.ofNat 64 8192) (wb.drop 8192) ⋆ R)) m := by
-    rw [FC.bytes_prefix workPtr wb 8192 hwl8192 hwbFit] at hm; framecalc using hm
+    rw [FC.bytes_prefix workPtr wb 8192 hwl8192 hwbFit] at hm; fperm hm
   have htakeLen : (wb.take 8192).length = 4 * 2048 := List.length_take_of_le hwl8192
   rcases sep_iff.mp hm1 with ⟨ml, mr, hun, hdisj, hl, hr⟩
   obtain ⟨ws, hwsL, hwsM⟩ :=
     RegionBytes.region_to_array_i32 2048 (by decide) (htakeLen ▸ bytes_to_region hl)
   have hm2 := sep_iff.mpr ⟨ml, mr, hun, hdisj, hwsM, hr⟩
-  exact ⟨ws, hwsL, by framecalc using hm2⟩
+  exact ⟨ws, hwsL, by fperm hm2⟩
 
 private theorem crc32c_work_rejoin {workPtr bufPtr : BitVec 64} {bs wb : List UInt8}
     {ws' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} (hws : ws'.length = 2048)
@@ -612,13 +613,13 @@ private theorem crc32c_work_rejoin {workPtr bufPtr : BitVec 64} {bs wb : List UI
     obtain ⟨tb, htbL, htbM⟩ := RegionBytes.array_i32_to_bytes_ex workPtr ws' (by omega) hl
     exact ⟨tb, by rw [htbL, hws], sep_iff.mpr ⟨ml, mr, hun, hdisj, htbM, hr⟩⟩
   have hm2 : ((bytes workPtr tblB ⋆ bytes (workPtr + BitVec.ofNat 64 8192) (wb.drop 8192)) ⋆
-      (bytes bufPtr bs ⋆ R)) m := by framecalc using hm1
+      (bytes bufPtr bs ⋆ R)) m := by fperm hm1
   rcases sep_iff.mp hm2 with ⟨mL, mR, hun, hdisj, hmL, hmR⟩
   have hfit2 : tblB.length + (wb.drop 8192).length ≤ 2 ^ 64 := by
     simp only [htblL, List.length_drop]; omega
   have hm3 := sep_iff.mpr ⟨mL, mR, hun, hdisj,
     FC.bytes_append_imp_len workPtr tblB (wb.drop 8192) 8192 htblL hfit2 mL hmL, hmR⟩
-  exact ⟨tblB ++ wb.drop 8192, by simp [htblL]; omega, by framecalc using hm3⟩
+  exact ⟨tblB ++ wb.drop 8192, by simp [htblL]; omega, by fperm hm3⟩
 
 /-- `crc32c_bytes` satisfies `crc32cBytesSpec`. -/
 theorem crc32cBytes_wp (Γ : Env) (hBit : Env.Has Γ "crc32c_bit_byte" crc32cBitByteSpec)

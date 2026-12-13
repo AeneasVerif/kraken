@@ -7,9 +7,12 @@ module
 public import LeanQbe.T.Frontend.Bare.Vm.Program
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # `Bare.Vm.ProofsPrim`: FrameCalc WP Proofs for Wire Primitives (`<= std3`)
@@ -52,39 +55,17 @@ theorem toBA_extract_toList (bs : List UInt8) (lo hi : Nat) (hle : lo ≤ hi) (h
     rw [ByteArray.getElem_extract, List.getElem_take, List.getElem_drop]
     rfl
 
-theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
+private theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
       BitVec.ofNat 8 (bs[k]'hk).toNat := by
-  have hdrop : List.take 1 (List.drop k bs) = [bs[k]'hk] := by
-    induction bs generalizing k with
-    | nil => contradiction
-    | cons _ _ ih =>
-      cases k with
-      | zero => rfl
-      | succ k' => exact ih (by simpa only [List.length_cons, Nat.succ_lt_succ_iff] using hk)
-  rw [hdrop]; apply BitVec.eq_of_toNat_eq
-  have hlt := (bs[k]'hk).toNat_lt
-  have hfold : Int.ofBytes [bs[k]'hk] = ((bs[k]'hk).toNat : Int) := by
-    simp only [Int.ofBytes, List.foldr_cons, List.foldr_nil, Int.zero_mul, Int.zero_add]
-  rw [hfold, BitVec.toNat_ofInt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
-    Int.emod_eq_of_lt (Int.natCast_nonneg _) (by omega), Int.toNat_natCast]
+  rw [FC.ofInt_ofBytes_take1 bs k hk]
+  exact BitVec.eq_of_toNat_eq (by simp)
 
 theorem int_toBytes1_bv8 (v : BitVec 8) :
     Int.toBytes 1 v.toInt = [UInt8.ofNat v.toNat] := by
-  have hv := v.isLt
-  have htake : v.toInt.take 8 = (v.toNat : Int) := by
-    simp only [Int.take, BitVec.toInt_eq_msb_cond]
-    cases v.msb
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by omega : (v.toNat : Int) < 2 ^ 8)
-    · simp only [↓reduceIte]
-      change ((v.toNat : Int) - 256) % 256 = (v.toNat : Int)
-      rw [Int.sub_emod_right]
-      exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by omega : (v.toNat : Int) < 2 ^ 8)
-  rw [← Int.toBytes_emod 1 v.toInt, show 8 * 1 = 8 from rfl, htake]
-  simp only [Int.toBytes, Int.take,
-    Int.emod_eq_of_lt (Int.natCast_nonneg v.toNat) (by omega : (v.toNat : Int) < 2 ^ 8),
-    Int.toNat_natCast]
+  conv => lhs; rw [show v = BitVec.ofInt 8 (v.toNat : Int) by
+    rw [BitVec.ofInt_natCast]; exact BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt v.isLt).symm]
+  rw [FC.toBytes_ofInt_1_eq, show (v.toNat : Int) = (UInt8.ofNat v.toNat).toNat by simp, toBytes_u8]
 
 theorem bytes_set_splice {bs : List UInt8} {k : Nat} {b : UInt8} (hk : k < bs.length) :
     bs.take k ++ [b] ++ bs.drop (k + 1) = bs.set k b := by
@@ -109,10 +90,6 @@ theorem getD0_eq_getElem (ws : List (BitVec 64)) (k : Nat) (hk : k < ws.length) 
     ws.getD k 0#64 = ws[k] := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some]
 
-theorem getElem_eq_getD0 (ws : List (BitVec 64)) {i j : Nat}
-    (hi : i < ws.length) (hij : i = j) : ws[i] = ws.getD j 0#64 := by
-  subst hij; exact (getD0_eq_getElem ws i hi).symm
-
 theorem list_set_congr {α : Type} {xs ys : List α} {i j : Nat} {v w : α}
     (hxy : xs = ys) (hij : i = j) (hvw : v = w) : xs.set i v = ys.set j w := by
   subst hxy; subst hij; subst hvw; rfl
@@ -126,19 +103,9 @@ theorem bytesOf64_length (ws : List (BitVec 64)) :
       bytesOf (t := i64) rest).length = 8 * (rest.length + 1)
     rw [List.length_append, Int.toBytes_length, ih]; wnf_omega
 
-theorem toBytes8_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]; congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]; exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact Int.emod_emod _ _
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
+private theorem toBytes8_ofInt64_eq (x : Int) :
+    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x :=
+  FC.toBytes_ofInt_eq 8 x
 
 theorem exists_words64 :
     ∀ (k : Nat) (bs : List UInt8),
@@ -174,31 +141,15 @@ theorem bytesOf64_append (xs ys : List (BitVec 64)) :
       (Int.toBytes 8 x.toInt ++ bytesOf (t := i64) rest) ++ bytesOf (t := i64) ys
     rw [ih, List.append_assoc]
 
-theorem array64_split (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)
-    (hk : k ≤ ws.length) (hfit : 8 * ws.length ≤ 2 ^ 64) :
-    array (t := i64) p ws =
-      (array (t := i64) p (ws.take k) ⋆
-        array (t := i64) (p + BitVec.ofNat 64 (8 * k)) (ws.drop k)) := by
-  have h1 : 8 * (ws.take k).length ≤ 2 ^ 64 := by rw [List.length_take]; wnf_omega
-  have h2 : 8 * (ws.drop k).length ≤ 2 ^ 64 := by rw [List.length_drop]; wnf_omega
-  rw [array64_eq_bytes p ws hfit, array64_eq_bytes p (ws.take k) h1,
-      array64_eq_bytes _ (ws.drop k) h2]
-  have hb : bytesOf (t := i64) ws =
-      bytesOf (t := i64) (ws.take k) ++ bytesOf (t := i64) (ws.drop k) := by
-    conv => lhs; rw [← List.take_append_drop k ws]
-    exact bytesOf64_append _ _
-  have hlen : (bytesOf (t := i64) (ws.take k)).length = 8 * k := by
-    rw [bytesOf64_length, List.length_take_of_le hk]
-  have happ := eq_append_At p (bytesOf (t := i64) (ws.take k)) (bytesOf (t := i64) (ws.drop k))
-    (by rw [bytesOf64_length, bytesOf64_length, List.length_take, List.length_drop]; wnf_omega)
-  change bytes p (bytesOf (t := i64) ws) =
-    (bytes p (bytesOf (t := i64) (ws.take k)) ⋆
-      bytes (p + BitVec.ofNat 64 (8 * k)) (bytesOf (t := i64) (ws.drop k)))
-  rw [hb, ← hlen]; exact happ
+/-! ## 1b. Shared `Bare.Vm` `BitVec`/`UInt8` Helpers & Private `List` Helpers -/
 
-/-! ## 1b. Private `BitVec`/`List`/`UInt8` Diet Helpers -/
+theorem u8_eq_of_toNat {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
+  (BvBits.u8_eq_iff a b).mpr h
 
-private theorem bv64_add_nat_eq (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
+theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
+  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
+
+theorem bv64_add_nat_eq (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
     x + BitVec.ofNat 64 k = BitVec.ofNat 64 (x.toNat + k) :=
   BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -206,34 +157,41 @@ private theorem bv64_add_nat_eq (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^
 
 private theorem bv64_ptr_toNat (base x : BitVec 64) :
     base + x = base + BitVec.ofNat 64 x.toNat :=
-  congrArg (base + ·)
-    (BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt]))
+  congrArg (base + ·) (bv64_ofNat_toNat x).symm
 
 private theorem bv64_ptr_add_ofNat (base x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
     base + (x + BitVec.ofNat 64 k) = base + BitVec.ofNat 64 (x.toNat + k) :=
   congrArg (base + ·) (bv64_add_nat_eq x k h)
 
-private theorem bv64_add_bv_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+theorem bv64_add_bv_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
+    (a + b).toNat = a.toNat + b.toNat :=
+  FC.Index64.bv64_add_toNat h
 
-private theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+theorem bv64_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
+    (a + 1).toNat = a.toNat + 1 :=
+  bv64_add_bv_toNat h
+
+theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+  FC.Index64.bv64_sub_toNat h
 
-private theorem nat_lt_of_bv64_ult {a b : BitVec 64} (h : BitVec.ult a b = true) :
+theorem bv64_sub1_toNat {a : BitVec 64} (h : 1 ≤ a.toNat) :
+    (a - 1).toNat = a.toNat - 1 :=
+  bv64_sub_toNat h
+
+theorem nat_lt_of_bv64_ult {a b : BitVec 64} (h : BitVec.ult a b = true) :
     a.toNat < b.toNat :=
   of_decide_eq_true h
 
-private theorem nat_le_of_bv64_ult_false {a b : BitVec 64} (h : BitVec.ult a b = false) :
+theorem nat_le_of_bv64_ult_false {a b : BitVec 64} (h : BitVec.ult a b = false) :
     b.toNat ≤ a.toNat :=
   Nat.le_of_not_lt (of_decide_eq_false h)
 
-private theorem nat_le_of_bv64_ule {a b : BitVec 64} (h : BitVec.ule a b = true) :
+theorem nat_le_of_bv64_ule {a b : BitVec 64} (h : BitVec.ule a b = true) :
     a.toNat ≤ b.toNat :=
   of_decide_eq_true h
 
-private theorem nat_lt_of_bv64_ule_false {a b : BitVec 64} (h : BitVec.ule a b = false) :
+theorem nat_lt_of_bv64_ule_false {a b : BitVec 64} (h : BitVec.ule a b = false) :
     b.toNat < a.toNat :=
   Nat.lt_of_not_le (of_decide_eq_false h)
 
@@ -531,12 +489,9 @@ private theorem bv64_pack2_u8 (b0 b1 : UInt8) :
     BitVec.setWidth 64 (BitVec.ofNat 8 b0.toNat) +
         (BitVec.setWidth 64 (BitVec.ofNat 8 b1.toNat) <<< (8 : Nat)) =
       BitVec.ofNat 64 (UInt16.ofNat (b0.toNat + 256 * b1.toNat)).toNat := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, zext8_ofNat_toNat,
-    BitVec.toNat_ofNat, UInt16.toNat_ofNat', Nat.shiftLeft_eq]
-  rw [Nat.mod_eq_of_lt (by wnf_omega : _ < 65536), Nat.mod_eq_of_lt (by wnf_omega : _ < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega : _ < 2 ^ 64), Nat.mod_eq_of_lt (by wnf_omega : _ < 2 ^ 64)]
+  have := b0.toNat_lt; have := b1.toNat_lt
+  apply BitVec.eq_of_toNat_eq; simp [Nat.shiftLeft_eq]
+  repeat rw [Nat.mod_eq_of_lt (by wnf_omega)]
   wnf_omega
 
 private theorem bv64_pack4_u8 (b0 b1 b2 b3 : UInt8) :
@@ -546,36 +501,18 @@ private theorem bv64_pack4_u8 (b0 b1 b2 b3 : UInt8) :
         (BitVec.setWidth 64 (BitVec.ofNat 8 b3.toNat) <<< (24 : Nat)) =
       BitVec.ofNat 64 (UInt32.ofNat (b0.toNat +
         256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)))).toNat := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
-  have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, zext8_ofNat_toNat,
-    BitVec.toNat_ofNat, UInt32.toNat_ofNat', Nat.shiftLeft_eq]
-  rw [Nat.mod_eq_of_lt (by wnf_omega :
-      b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32),
-    Nat.mod_eq_of_lt (by wnf_omega : b1.toNat * 2 ^ 8 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega : b0.toNat + b1.toNat * 2 ^ 8 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega : b2.toNat * 2 ^ 16 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega :
-      b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega : b3.toNat * 2 ^ 24 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega :
-      b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16 + b3.toNat * 2 ^ 24 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by wnf_omega :
-      b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 64)]
+  have := b0.toNat_lt; have := b1.toNat_lt; have := b2.toNat_lt; have := b3.toNat_lt
+  apply BitVec.eq_of_toNat_eq; simp [Nat.shiftLeft_eq]
+  repeat rw [Nat.mod_eq_of_lt (by wnf_omega)]
   wnf_omega
 
 private theorem bv64_pack2_u32 (lo hi : UInt32) :
     BitVec.ofNat 64 lo.toNat + (BitVec.ofNat 64 hi.toNat <<< (32 : Nat)) =
       (UInt64.ofNat (lo.toNat + 2 ^ 32 * hi.toNat)).toBitVec := by
-  have hloLt := lo.toNat_lt; have hhiLt := hi.toNat_lt
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  change (lo.toNat % 2 ^ 64 + hi.toNat % 2 ^ 64 * 2 ^ 32 % 2 ^ 64) % 2 ^ 64 =
-    (UInt64.ofNat (lo.toNat + 2 ^ 32 * hi.toNat)).toNat
-  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by wnf_omega), Nat.mod_eq_of_lt (by wnf_omega),
-    Nat.mod_eq_of_lt (by wnf_omega), Nat.mod_eq_of_lt (by wnf_omega),
-    Nat.mod_eq_of_lt (by wnf_omega)]
+  have := lo.toNat_lt; have := hi.toNat_lt
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat, Nat.shiftLeft_eq, UInt64.toNat_toBitVec, UInt64.toNat_ofNat']
+  iterate 5 rw [Nat.mod_eq_of_lt (by wnf_omega)]
   wnf_omega
 
 theorem bare_rd_u16_wp (Γ : Env) :
@@ -691,8 +628,8 @@ theorem bare_read_uint_wp (Γ : Env) :
     ∀ xs m Q X, readUintSpec xs m Q X → Func.wp Γ bare_read_uint_body xs m Q X := by
   rintro ⟨buf, pos, len, outVal, ⟨⟩⟩ mem Q X ⟨bs, v0, R, hm, hlen, hfit, hQ⟩
   have h64 : bs.length ≤ 2 ^ 64 := by wnf_omega
-  have hmB : (bytes buf bs ⋆ (array64 outVal [v0] ⋆ R)) mem := by framecalc using hm
-  have hmA : (array64 outVal [v0] ⋆ (bytes buf bs ⋆ R)) mem := by framecalc using hm
+  have hmB : (bytes buf bs ⋆ (array64 outVal [v0] ⋆ R)) mem := by fperm hm
+  have hmA : (array64 outVal [v0] ⋆ (bytes buf bs ⋆ R)) mem := by fperm hm
   unfold Func.wp bare_read_uint_body
   by_cases hge : len.toNat ≤ pos.toNat
   · have hnone : decodeUintAt (toBA bs) pos.toNat = none := by
@@ -732,7 +669,7 @@ theorem bare_read_uint_wp (Γ : Env) :
         hmA (by rfl) ?_
       intro m' hm'
       rw [hret]
-      exact hQ m' (by rw [← hveq]; simp only [List.set_cons_zero] at hm'; framecalc using hm')
+      exact hQ m' (by rw [← hveq]; simp only [List.set_cons_zero] at hm'; fperm hm')
     · have hb0 : ¬ ((bs[pos.toNat]'hposLt).toNat < 128) := by
         have := nat_le_of_bv64_ult_false hge128; rw [hb0z] at this; wnf_omega
       have hcont : decodeUintAt (toBA bs) pos.toNat =

@@ -30,6 +30,7 @@ Proves `ii_scan_clause_wp`, `ii_scan_inv_wp`, and `ii_setup_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
@@ -53,7 +54,7 @@ open LeanQbe.T.Examples.Cec.IndInv.Src.IndInv
 
 /-! ## 1. Pure `parseInvLitsAux` & `parseInvClausesAux` Lemmas -/
 
-public theorem parseInvLitsAux_acc (bs : List UInt8) (L : Nat) :
+private theorem parseInvLitsAux_acc (bs : List UInt8) (L : Nat) :
     ∀ k pos acc,
       parseInvLitsAux bs L k pos acc =
         (parseInvLitsAux bs L k pos []).map fun (cl, p) => (acc.reverse ++ cl, p) := by
@@ -71,7 +72,7 @@ public theorem parseInvLitsAux_acc (bs : List UInt8) (L : Nat) :
         cases parseInvLitsAux bs L k pos1 [] <;> simp [List.append_assoc]
       · simp
 
-public theorem parseInvLitsAux_add {bs : List UInt8} {L : Nat} :
+private theorem parseInvLitsAux_add {bs : List UInt8} {L : Nat} :
     ∀ k1 k2 p0 cl1 p1 cl2 p2,
       parseInvLitsAux bs L k1 p0 [] = some (cl1, p1) →
       parseInvLitsAux bs L k2 p1 [] = some (cl2, p2) →
@@ -103,7 +104,7 @@ public theorem parseInvLitsAux_add {bs : List UInt8} {L : Nat} :
       simp
     · cases h1
 
-public theorem parseInvLitsAux_snoc {bs : List UInt8} {L k p0 : Nat} {cl : List UInt32}
+private theorem parseInvLitsAux_snoc {bs : List UInt8} {L k p0 : Nat} {cl : List UInt32}
     {lit : UInt32}
     (h1 : parseInvLitsAux bs L k p0 [] = some (cl, p0 + 4 * k))
     (h2 : rd32LE bs (p0 + 4 * k) = some (lit, p0 + 4 * k + 4))
@@ -162,7 +163,7 @@ public theorem parseInvLitsAux_getElem {bs : List UInt8} {L : Nat} :
         simpa [List.getD, List.getElem?_cons_succ] using hG
     · cases h
 
-public theorem parseInvClausesAux_acc (bs : List UInt8) (L : Nat) :
+private theorem parseInvClausesAux_acc (bs : List UInt8) (L : Nat) :
     ∀ k pos acc,
       parseInvClausesAux bs L k pos acc =
         (parseInvClausesAux bs L k pos []).map fun (cls, p) => (acc.reverse ++ cls, p) := by
@@ -181,7 +182,7 @@ public theorem parseInvClausesAux_acc (bs : List UInt8) (L : Nat) :
         rw [ih pos2 (cl :: acc), ih pos2 [cl]]
         cases parseInvClausesAux bs L k pos2 [] <;> simp [List.append_assoc]
 
-public theorem parseInvClausesAux_add {bs : List UInt8} {L : Nat} :
+private theorem parseInvClausesAux_add {bs : List UInt8} {L : Nat} :
     ∀ k1 k2 p0 cls1 p1 cls2 p2,
       parseInvClausesAux bs L k1 p0 [] = some (cls1, p1) →
       parseInvClausesAux bs L k2 p1 [] = some (cls2, p2) →
@@ -212,7 +213,7 @@ public theorem parseInvClausesAux_add {bs : List UInt8} {L : Nat} :
     rw [ih k2 pos2 rest1 p1' cls2 p2 h1' h2]
     simp
 
-public theorem parseInvClausesAux_snoc {bs : List UInt8} {L k p0 p1 : Nat}
+private theorem parseInvClausesAux_snoc {bs : List UInt8} {L k p0 p1 : Nat}
     {cls : List (List UInt32)} {len32 : UInt32} {cl : List UInt32}
     (h1 : parseInvClausesAux bs L k p0 [] = some (cls, p1))
     (hLen : rd32LE bs p1 = some (len32, p1 + 4))
@@ -276,7 +277,7 @@ public theorem parseInvClausesAux_length {bs : List UInt8} {L : Nat} :
     obtain ⟨_, _, rest, rfl, _, _, _, _, hrest⟩ := parseInvClausesAux_cons_inv h
     simp [ih _ _ _ hrest]
 
-public theorem totalLitsList_append (xs ys : List (List UInt32)) :
+private theorem totalLitsList_append (xs ys : List (List UInt32)) :
     IndInv.totalLitsList (xs ++ ys) = IndInv.totalLitsList xs + IndInv.totalLitsList ys := by
   induction xs with
   | nil => simp [IndInv.totalLitsList]

@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -156,9 +157,9 @@ private theorem cloUnderIncRel_step_pos {pref : List (BitVec 64)} {p : BitVec 64
       rw [BitVec.toInt_eq_toNat_cond] at hnn hbound
       split at hbound <;> omega
     have hinc_toInt : (curObjs[k].rc + 1#32).toInt = curObjs[k].rc.toInt + 1 := by
-      rw [BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond]
-      have hsum : (curObjs[k].rc + 1#32).toNat = curObjs[k].rc.toNat + 1 := by bv_omega
-      rw [hsum]; split <;> split <;> omega
+      rw [BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond,
+        show (curObjs[k].rc + 1#32).toNat = curObjs[k].rc.toNat + 1 by wnf_omega]
+      split <;> split <;> omega
     refine ⟨lcnfObjWf_withRc hw (by rw [hinc_toInt]; omega), ha, f1, f2, f3, f4, f5, f6,
       f7, f8, f9, f10, f11, ?_⟩
     rcases hrc with ⟨_, hz2⟩ | ⟨hpos, heq⟩
@@ -363,25 +364,25 @@ private theorem clo_align8_eq {sz : Nat} (h8 : sz % 8 = 0) : align8 sz = sz := b
   unfold align8; omega
 
 private theorem clo_bv_add1_eq (i : Nat) :
-    BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-  bv_omega
+    BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) :=
+  RtCommon.u64_ofNat_add1 i
 
 private theorem clo_mul8_div8 {i : Nat} (hi : i < 65536) :
     (8#64 * BitVec.ofNat 64 i).toNat / 8 = i := by
-  bv_omega
+  rw [BitVec.mul_comm]; exact (RtCommon.u64_mul8_div8 (by wnf_omega)).trans (by wnf_omega)
 
 private theorem clo_rc_eq_one_of_nat1 {rc : BitVec 32} (h : BitVec.ofNat 64 rc.toNat = 1#64) :
     rc = 1#32 := by
-  have := rc.isLt; bv_omega
+  wnf_omega
 
 private theorem clo_rc_eq_zero_of_nat0 {rc : BitVec 32} (h : BitVec.ofNat 64 rc.toNat = 0#64) :
     rc = 0#32 := by
-  have := rc.isLt; bv_omega
+  wnf_omega
 
 private theorem clo_rc_eq_zero_of_ne1_not_gt1 {rc : BitVec 32}
     (h1 : ¬BitVec.ofNat 64 rc.toNat = 1#64)
     (hlt : ¬(1#64 : BitVec 64).toNat % 2 ^ 64 < rc.toNat % 2 ^ 64) : rc = 0#32 := by
-  have := rc.isLt; bv_omega
+  wnf_omega
 
 private theorem clo_even_not_odd {f : BitVec 64} (hal : f.toNat % 8 = 0) :
     ¬(f &&& 1#64 ≠ 0#64) := fun h => h
@@ -430,9 +431,9 @@ public theorem lcnf_clo_under_wp (Γ : Env)
       BitVec.ofNat 64 nfix := by
     rw [show fc.cloMeta >>> (OfNat.ofNat 16 : BitVec 64) = fc.cloMeta >>> 16 from rfl]
     exact fc_cloMeta_nfix fc harity hnfix_lt
-  have hv9 : BitVec.ofNat 64 nfix + k = BitVec.ofNat 64 (nfix + k.toNat) := by bv_omega
+  have hv9 : BitVec.ofNat 64 nfix + k = BitVec.ofNat 64 (nfix + k.toNat) := by wnf_omega
   have hv11 : 24#64 + 8#64 * (BitVec.ofNat 64 nfix + k) = BitVec.ofNat 64 sz := by
-    rw [hv9]; bv_omega
+    rw [hv9]; dsimp [sz]; wnf_omega
   have hmAlloc : (rtC0Inv rt st ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m :=
     sep_cast hm (clo_sep_alloc_pack _ _ _ _)
   clear hm

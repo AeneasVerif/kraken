@@ -13,21 +13,31 @@ meta import LeanQbe.T.Native.Std3Guard
 (`LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec`)
 
 Defines the compact little-endian `u32` byte-span witness format `VSP1` v1 (`magic = 0x31505356`,
-`version = 1`) bridging SHA-256-pinned structural Verilog source bytes (`nlBs`) directly to a
-verified `ELAG` v1 netlist (`elagBs`) in 4 linear zero-malloc passes:
+`version = 1`) checking byte-span partitioning of Verilog source bytes (`nlBs`) and internal
+structural consistency against a verified `ELAG` v1 netlist (`elagBs`) in 4 linear zero-malloc
+passes:
 1. **Pass 1 (Contiguous Byte Coverage):** Every byte of `nlBs[0..nlLen)` is contiguously
    partitioned into ASCII whitespace (` `, `\t`, `\n`, `\r`), `//...\n` line comments,
-   `/*...*/` block comments, and declared item spans `(startByte, endByte, kind)` (guaranteeing
-   zero omitted statements).
-2. **Pass 2 (Hierarchy & Port Binding):** Every instance anchors a non-empty module-name slice
-   inside its Verilog span with an acyclic `parentInst < i` tree, and every port binding equates
-   `netToLit[childNet] == netToLit[parentNet]` in `ELAG` (proving `env childNet = env parentNet`).
-3. **Pass 3 (Cell & Assign Ops vs. `ELAG`):** Every leaf record (`ASSIGN_COPY`, `COMB_OP`,
-   `DFF_FLOP`, `ICG`, `BLACKBOX_CUT`) is anchored to its Verilog instance and matches its `ELAG`
-   primitive op, flop entry, or cut-blackbox PI/PO binding.
-4. **Pass 4 (Clock/Reset Trace & Dead-Lockup-Latch Isolation):** Every clock/reset hop (`BUF`,
-   `INV`, `ICG_GATE`) preserves its semantic relation in `ELAG`, and no live `ELAG` op, flop, or
-   PO reads any net marked dead (`deadFlags[id] = 1`).
+   `/*...*/` block comments, and non-empty byte spans `(startByte, endByte, kind ≤ 4)`.
+2. **Pass 2 (Instance Index Bounds & Port-Binding Equalities):** Every record in `v.insts` has
+   in-bounds `(spanIdx, modNameOff, modNameLen ≥ 1)` offsets inside `v.spans` and acyclic
+   `parentInst < i`; every record in `v.ports` checks `netToLit[childNet] == netToLit[parentNet]`
+   in `ELAG` (implying `env childNet = env parentNet`).
+3. **Pass 3 (Cell/Op/Flop/Boundary Records vs. `ELAG`):** Every record in `v.cells` checks
+   `instIdx < v.nInsts` and consistency with the referenced `ELAG` primitive op, flop entry, or
+   PI/PO index.
+4. **Pass 4 (Clock/Reset Hop Consistency & Dead-Net Isolation):** Every record in `v.clkHops`
+   satisfies its `BUF`/`INV`/`ICG_GATE` relation in `ELAG`, and no live `ELAG` op, flop, or PO
+   reads any net marked dead (`deadFlags[id] = 1`).
+
+**TCB boundary:** `ByteSpanNetlistSat` checks contiguous byte-span partitioning of `nlBs` and
+internal self-consistency of `(w, v)` against `ELAG`. It does **not** parse Verilog syntax, verify
+cell-type truth tables or port-to-net connectivity in `nlBs`, require every Verilog statement to
+have a `VSP1` cell/instance record (an empty-table witness with a single covering span satisfies
+`ByteSpanNetlistSat`), or semantically bind `instIdx` to the text inside `v.spans`. The Lean
+netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, composite sequential wrappers such as
+`D-MB-CDN`, `tieUndrivenModOutputs`, and `emitElabAigWitness`) therefore remains in the TCB for
+the `nlBs → w : ElabAigWire` translation.
 
 Main theorem (`checkVerilogSpanWire_sound`, `<= std3`, `0` `sorry`, `0` FastInterp/Kissat):
 if `checkElabAigWire elagBs = true` and `checkVerilogSpanWire nlBs elagBs witBs = true`, then
@@ -480,21 +490,28 @@ a dead net (`deadFlags[id] != 0`). -/
       checkVspClkHopsSection elagBs witBs nInsts oClk nClkHops numNets nOp oElagNet oElagOp &&
       checkVspDeadSection elagBs witBs oDead numNets nFlop nPo nOp oElagFlop oElagPo oElagOp
 
-/-! ## 3. Semantic Satisfaction Predicate (`ByteSpanNetlistSat`) & Soundness (`<= std3`) -/
+/-! ## 3. Byte-Span & Structural Witness Predicate (`ByteSpanNetlistSat`) & Soundness (`<= std3`) -/
 
-/-- Structural Verilog byte-span semantic satisfaction predicate connecting raw Verilog bytes
-`nlBs`, parsed `VSP1` witness `v`, parsed `ELAG` witness `w`, and any `ELAG` reactive net
-valuation `env : Nat → Bool` (`env id = w.toAig.evalLit ρ (w.netToLit[id])`):
-1. **Contiguous byte coverage:** Every byte `0..nlBs.length` is partitioned into `WsCmtGap` gaps
-   and valid `v.spans[0..nSpans)` items (zero omitted statements).
-2. **Acyclic hierarchy & port binding:** Every instance anchors a non-empty module-name slice inside
-   its Verilog span with `parentInst < i`, and every port binding satisfies
-   `env childNet = env parentNet`.
-3. **Leaf cell / `assign` / DFF / ICG / blackbox semantics:** Every `VspCellRec` satisfies its exact
-   Boolean equation under `env` and binds to its verified `ELAG` op/flop/PI/PO.
-4. **Clock/reset trace & dead-latch isolation:** Every clock/reset hop satisfies its exact `BUF` /
-   `INV` / `ICG_GATE` semantics under `env`, and NO live `ELAG` op, flop, or PO reads any net with
-   `deadFlags[id] ≠ 0`. -/
+/-- Byte-span and `ELAG` structural consistency predicate over raw bytes `nlBs`, parsed `VSP1`
+witness `v`, parsed `ELAG` witness `w`, and any `ELAG` reactive net valuation `env : Nat → Bool`
+(`env id = w.toAig.evalLit ρ (w.netToLit[id])`):
+1. **Contiguous byte coverage (`spans_contiguous`):** `nlBs[0..nlBs.length)` is partitioned into
+   `WsCmtGap` gaps and non-empty `v.spans[0..nSpans)` byte ranges (`kind ≤ 4`).
+2. **Instance bounds & port equalities (`insts_valid`, `ports_eq`):** Every record in `v.insts`
+   points to an in-bounds non-empty slice of `v.spans` with acyclic `parentInst < i`, and every
+   record in `v.ports` satisfies `env childNet = env parentNet`.
+3. **Listed cell & clock-hop consistency (`cells_sat`, `clkHops_sat`):** Every listed `VspCellRec`
+   and `VspClkHop` has in-bounds indices and agrees with the corresponding `ELAG` op/flop/PI/PO
+   under `env`.
+4. **Dead-net isolation (`dead_isolated`):** No live `ELAG` op, flop, or PO reads any net with
+   `deadFlags[id] ≠ 0`.
+
+**TCB note:** `ByteSpanNetlistSat` does **not** parse Verilog syntax, check cell-type truth tables
+or port-to-net connectivity against `nlBs`, or require every statement in `nlBs` to appear in
+`v.insts`/`v.cells` (e.g., an empty-table witness with `nInsts = nPorts = nCells = nClkHops = 0`
+and one covering span satisfies this predicate). Translating `nlBs → w` therefore remains in the
+TCB of the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, composite sequential
+wrappers, `tieUndrivenModOutputs`, and `emitElabAigWitness`). -/
 structure ByteSpanNetlistSat (nlBs : List UInt8) (w : ElabAigWire) (v : VerilogSpanWire)
     (env : Nat → Bool) : Prop where
   spans_contiguous :
@@ -846,8 +863,9 @@ public section
 /-- **End-to-End `VerilogSpanNative` Soundness Theorem (`<= std3`):**
 Whenever `checkElabAigWire elagBs = true` and `checkVerilogSpanWire nlBs elagBs witBs = true`,
 `parseElabAigWire elagBs = some w` and `parseVerilogSpanWire witBs = some v` succeed, and for EVERY
-input/state assignment `(inp, st)` the `ELAG` reactive net valuation `env` satisfies
-`ByteSpanNetlistSat nlBs w v env`. -/
+input/state assignment `(inp, st)` the `ELAG` reactive net valuation `env` satisfies the byte-span
+and `ELAG` structural consistency predicate `ByteSpanNetlistSat nlBs w v env` (see the TCB note on
+`ByteSpanNetlistSat`). -/
 theorem checkVerilogSpanWire_sound {nlBs elagBs witBs : List UInt8}
     (hElab : checkElabAigWire elagBs = true)
     (hVsp : checkVerilogSpanWire nlBs elagBs witBs = true) :

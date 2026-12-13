@@ -114,7 +114,7 @@ public theorem wp_store_bytes_zero {rs : List Ty} {Γ : Env} {Q : Post rs} {X : 
     (Int.toBytes_length _ _) hfit, sep_assoc]
   exact Mem.storeInt_sep base b (bs.take b) _ m ⟨hm1, htakeLen⟩ v.val.toInt
 
-public theorem wp_store_bytes_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
+private theorem wp_store_bytes_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     {n b : Nat} {base : BitVec 64} {bs bs' : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     {v : Arg Val (.bits n)} {a : Arg Val i64} (off : Nat) {cont : Expr Val Cont rs}
     (hn : n = 8 * b) (htb : (Ty.bits n).bytes = b) (hbLe : b ≤ 2 ^ 64)
@@ -245,7 +245,7 @@ public theorem clearFactsRange_take_zero (xs : List (BitVec 32)) {k : Nat} (hk :
   · simp only [List.length_replicate] at h2
     simp [clearFactsRange, h2]
 
-public theorem zeroU32Prefix_take (xs : List (BitVec 32)) {k : Nat} (hk : k ≤ xs.length) :
+private theorem zeroU32Prefix_take (xs : List (BitVec 32)) {k : Nat} (hk : k ≤ xs.length) :
     (zeroU32Prefix xs k).length = xs.length ∧
     (zeroU32Prefix xs k).take k = List.replicate k 0#32 := by
   refine ⟨by simp [zeroU32Prefix], List.ext_getElem ?_ fun i h1 h2 => ?_⟩
@@ -253,7 +253,7 @@ public theorem zeroU32Prefix_take (xs : List (BitVec 32)) {k : Nat} (hk : k ≤ 
   · simp only [List.length_replicate] at h2
     simp [zeroU32Prefix, h2]
 
-public theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
+private theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
     {nProbNodes : Nat} {ch : CertHeader} {R : Mem 64 → Prop} {m : Mem 64}
     (hn : nProbNodes + ch.nNodesX.toNat < 2 ^ 32) (hfit : workPtr.toNat + workLen < 2 ^ 64)
     (hlen : (computeWorkLayout nProbNodes ch).totalBytes ≤ workLen)
@@ -916,9 +916,9 @@ public theorem cpc_check_step_prems_wp (Γ : Env)
 /-! ## 5. `cpc_carve_work` WP Proof (`O(1)` Header Loads & 21 `CpcState` Field Stores) -/
 
 private theorem pull3_of_sep {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ B ⋆ D)) m := by fperm h
 private theorem pull4_of_sep {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := by fperm h
 private theorem ld_ph_hdr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} (off : Nat) (ph : CpcProbHdr) {v : BitVec 32} {R : Mem 64 → Prop}
     {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}

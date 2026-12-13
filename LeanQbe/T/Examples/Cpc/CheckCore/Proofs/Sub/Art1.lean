@@ -133,7 +133,7 @@ public theorem bvp_aux_field (bs : List UInt8) (nid f : Nat) :
       4 * (nodesOff (u32At bs 2) (u32At bs 4) + 5 * nid + f) by omega]
   exact (u32At_eq_auxRd32 bs _).symm
 
-public theorem bvp_const_cwords_fit {bs : List UInt8} (hv : ValidBVP1 bs) {nid w cwOff : Nat}
+private theorem bvp_const_cwords_fit {bs : List UInt8} (hv : ValidBVP1 bs) {nid w cwOff : Nat}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opConst)
     (hw : bvpNodeField bs nid 1 = w) (ha : bvpNodeField bs nid 2 = cwOff) (hwPos : 0 < w) :
     cwOff + (w + 31) / 32 ≤ u32At bs 4 := by
@@ -148,7 +148,7 @@ public theorem bvp_const_cwords_fit {bs : List UInt8} (hv : ValidBVP1 bs) {nid w
     show (w + 31) / 32 > 0 by omega, ↓reduceIte] at hok
   have := of_decide_eq_true hok; omega
 
-public theorem bvp_bitVec_of_cwords {bs : List UInt8} {vars : BinTree VarEntry}
+private theorem bvp_bitVec_of_cwords {bs : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid w cwOff target : Nat}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opConst)
@@ -191,7 +191,7 @@ public theorem bvp_bitVec_of_cwords {bs : List UInt8} {vars : BinTree VarEntry}
     · simp only [htop, ↓reduceIte] at hm; rw [hm]
   rwa [hbv] at hev
 
-public theorem top_mask_and_eq (w x : Val i64) (hx32 : x.toNat < 2 ^ 32) :
+private theorem top_mask_and_eq (w x : Val i64) (hx32 : x.toNat < 2 ^ 32) :
     let topBits : Val i64 := (32 : Val i64) - (((32 : Val i64) - (w &&& (31 : Val i64))) &&&
       (31 : Val i64))
     let topMask : Val i64 := ((1 : Val i64) <<< (topBits.toNat % 64)) - (1 : Val i64)
@@ -238,7 +238,7 @@ public theorem top_mask_and_eq (w x : Val i64) (hx32 : x.toNat < 2 ^ 32) :
   · simp [h0, Nat.mod_eq_of_lt hx32]
   · simp [h0]
 
-public theorem top_mask_eq_of_and_eq {w x y : Val i64}
+private theorem top_mask_eq_of_and_eq {w x y : Val i64}
     (hx32 : x.toNat < 2 ^ 32) (hy32 : y.toNat < 2 ^ 32)
     (heq :
       (x &&& (((1 : Val i64) <<< ((((32 : Val i64) - (((32 : Val i64) - (w &&& (31 : Val i64))) &&&
@@ -410,7 +410,7 @@ public theorem cpc_bvp_match_bin_wp (Γ : Env)
   · exact absurd hr1Eq.symm hbNe
   · exact ⟨h1, h2, h3, h4, h5.symm.trans (congrArg BitVec.toNat hr1Eq)⟩
 
-public theorem cword_off_eq {progBytes : List UInt8} (hv : ValidBVP1 progBytes)
+private theorem cword_off_eq {progBytes : List UInt8} (hv : ValidBVP1 progBytes)
     {cwOff : Val i64} {nw : Nat} (hfit : cwOff.toNat + nw ≤ u32At progBytes 4)
     (jBv : Val i64) (hjLt : jBv.toNat < nw) :
     ((32 : Val i64) + auxRd32 progBytes (0 + (8 : Val i64).toNat) * (8 : Val i64) +
@@ -991,7 +991,7 @@ public theorem u16_eq_of_bv32 {u want : UInt16} {raw : BitVec 32}
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hu, hw] at hn
   exact UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hn)
 
-public theorem u16_ne_of_bv32 {u want : UInt16} {raw : BitVec 32}
+private theorem u16_ne_of_bv32 {u want : UInt16} {raw : BitVec 32}
     (hop : raw = BitVec.ofNat 32 u.toNat) {v : BitVec 32}
     (hv : raw ≠ v) (hw : v = BitVec.ofNat 32 want.toNat) : u ≠ want := by
   rintro rfl; exact hv (hop.trans hw.symm)
@@ -1088,10 +1088,10 @@ public theorem artDag_setup {wfMode : WfMode}
        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
        region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen.toNat - wl.scratchOff) ⋆ F)) m :=
-    sep_cast hmUnp (by ac_rfl)
+    (by fperm hmUnp)
   have hmDag : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hmFull (by ac_rfl)
+    (by fperm hmFull)
   refine ⟨hdag, hnb, htotLt, by rw [hstEq]; rfl, by rw [hstEq]; rfl, ?_,
     ⟨_, hmSt⟩, ⟨_, hmDag⟩,
     fun nid hnid => ?_⟩
@@ -1530,12 +1530,12 @@ public theorem wp_dag_pool_rd32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
   apply wp_call_of_spec; dsimp only [vals]
   by_cases hC : decide ((probHdrAt in0).toWire.nNodes.toNat ≤ nid) = true
   · rw [hC] at haBase; simp only [hC, ↓reduceIte] at hp2 hp3 hp4
-    have hmC : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hmC : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by fperm hm
     exact hRd32 _ m _ X ⟨certPtr, cert, _, _, haBase.trans (by simpa [hC] using hp1),
       hp2, hp3, hmC, by rwa [hp4]⟩
   · simp only [Bool.not_eq_true] at hC
     rw [hC] at haBase; simp only [hC, Bool.false_eq_true, ↓reduceIte] at hp2 hp3 hp4
-    have hmP : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hmP : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
     exact hRd32 _ m _ X ⟨in0Ptr, in0, _, _, haBase.trans (by simpa [hC] using hp1),
       hp2, hp3, hmP, by rwa [hp4]⟩
 

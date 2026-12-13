@@ -39,6 +39,7 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
@@ -109,13 +110,6 @@ public theorem region_to_indInvCtxMem_frame {ixPtr : BitVec 64} {R : Mem 64 → 
   refine ⟨ofIndInvCtx r, ?_⟩
   rwa [indInvCtxMem_eq_At, toIndInvCtx_ofIndInvCtx]
 
-public theorem indInvCtxMem_to_bytesMem_frame {ixPtr : BitVec 64} {ix : IndInvCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (indInvCtxMem ixPtr ix ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = indInvCtxBytesNat ∧ (bytesMem ixPtr bs ⋆ R) m := by
-  refine ⟨(toIndInvCtx ix).toBytes, toIndInvCtx_toBytes_len ix, ?_⟩
-  rw [indInvCtxMem_eq_At] at hm
-  exact sep_mono (fun _ h => bytes_to_bytesMem (by simp [indInvCtxBytesNat]) h) hm
-
 /-! ## 2. Shared Pure List & `rd32LE` Helpers -/
 
 public theorem rd32LE_of_le {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.length) :
@@ -123,7 +117,7 @@ public theorem rd32LE_of_le {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.le
   unfold rd32Val rd32LE
   simp only [h, ↓reduceDIte]
 
-public theorem rd32Val_eq_of_le {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.length) :
+private theorem rd32Val_eq_of_le {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.length) :
     rd32Val bs pos =
       (bs[pos]'(by omega)).toUInt32 |||
       ((bs[pos + 1]'(by omega)).toUInt32 <<< 8) |||
@@ -131,10 +125,6 @@ public theorem rd32Val_eq_of_le {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ b
       ((bs[pos + 3]'(by omega)).toUInt32 <<< 24) := by
   unfold rd32Val rd32LE
   simp only [h, ↓reduceDIte]
-
-public theorem iiPairsFlat_cons (p : UInt32 × UInt32) (ps : List (UInt32 × UInt32)) :
-    iiPairsFlat (p :: ps) = p.1.toBitVec :: p.2.toBitVec :: iiPairsFlat ps :=
-  Witness.Proofs.wcPairsFlat_cons p ps
 
 public theorem iiPairsFlat_length (ps : List (UInt32 × UInt32)) :
     (iiPairsFlat ps).length = 2 * ps.length :=

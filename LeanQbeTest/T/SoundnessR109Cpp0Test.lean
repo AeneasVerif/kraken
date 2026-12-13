@@ -2158,6 +2158,43 @@ private def r119FuelChainAm : MoveAliasMap := {
 #guard (expandConflictKeyWithWidened r119FuelChainAm (.wholeVar "r0") (fuel := 2)).2 == true
 #guard (expandConflictKeyWithWidened r119FuelChainAm (.wholeVar "r0") (fuel := 8)).2 == false
 
+-- [R120-P2-1] >8-field chained-ref truncation sets `widened = true` & catches use-after-move
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct S9 { Leaf * p; };
+struct S8 { S9 f8; }; struct S7 { S8 f7; }; struct S6 { S7 f6; };
+struct S5 { S6 f5; }; struct S4 { S5 f4; }; struct S3 { S4 f3; };
+struct S2 { S3 f2; }; struct S1 { S2 f1; };
+struct Outer { S1 sub; };
+
+u32 bypass_r120_p2(void) {
+  Leaf dead(10u);
+  Outer w;
+  w.sub.f1.f2.f3.f4.f5.f6.f7.f8.p = &dead;
+  S1 & r = w.sub;
+  S8 & r8 = r.f1.f2.f3.f4.f5.f6.f7;
+  Leaf * & rp = r8.f8.p;
+  Leaf mv = std::move(dead);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+private def r120ArrTruncAm : MoveAliasMap := {
+  refAliases := ({} : Std.HashMap String (List MoveConflictKey))
+    |>.insert "elemRef" [.derefElem "arr" (some 0) ["f1", "f2", "f3", "f4", "f5", "f6"]]
+}
+
+#guard
+  let (ks, widened) := expandConflictKeyWithWidened r120ArrTruncAm
+    (.derefElem "elemRef.f7.f8.p" (some 0) ["v"])
+  widened == true && ks.contains (.wholeVar "arr")
+
 end NegativeGuards
 
 /-! ## 4. `<= std3` Axiom Audit Gate -/

@@ -17,7 +17,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -366,13 +365,13 @@ private theorem jsonCore_unpackSpec {srcPtr srcLen workPtr workCap outPtr writeS
       fun wb' m' hwb hn hmem => hQ0 0#64 wb' m' hwb (by simp [hn]) hmem,
       fun _ vc md rk wb' m' hwb hs hmem => hQ0 1#64 wb' m' hwb (by simp [hs]) hmem,
       fun h => absurd rfl h⟩
-  · refine ⟨outBs, bytes outPtr outBs ⋆ R, by framecalc using hm1, hlen, hltMax, hsFit, hcap,
+  · refine ⟨outBs, bytes outPtr outBs ⋆ R, by fperm hm1, hlen, hltMax, hsFit, hcap,
       hwbFit, hbsLen, fun _ => ⟨h24, hof, rfl⟩,
       fun wb' m' hwb hn hmem => hQ1 0#64 wb' outBs m' hwb rfl (by simp [hn])
-        (by framecalc using hmem),
+        (by fperm hmem),
       fun h => absurd h hne,
       fun _ vc md rk wb' outBs' m' hwb hob htake hs hmem =>
-        hQ1 1#64 wb' outBs' m' hwb hob (by simp [hs, htake]) (by framecalc using hmem)⟩
+        hQ1 1#64 wb' outBs' m' hwb hob (by simp [hs, htake]) (by fperm hmem)⟩
 
 private theorem jsonCore_mode1_done_fin
     {workCap srcLen srcPtr workPtr outPtr writeStats : BitVec 64}
@@ -1212,7 +1211,7 @@ private theorem jsonCore_mode2_wp {Γ : Env}
               all_goals tactic => first | exact hlen | exact hsFit | (rw [hoptTo]; exact hp2leLen)
     all_goals tactic => first | exact hlen | exact hltMax | exact hsFit
 
-theorem jsonScanCore_wp (Γ : Env)
+private theorem jsonScanCore_wp (Γ : Env)
     (hSkipWs : Γ.Has "json_skip_ws" jsonSkipWsSpec)
     (hAtom : Γ.Has "json_scan_atom" jsonScanAtomSpec)
     (hKind : Γ.Has "json_atom_kind" jsonAtomKindSpec)
@@ -1343,7 +1342,7 @@ theorem jsonScanCore_wp (Γ : Env)
                                       rename_i _ out1 h1 _ _ _ out2 h2 _ _ _ out3 h3 _ hm3
                                       have ⟨hl3, ht3⟩ := jsonOutBs_three_i64 h24 h1 h2 h3
                                       exact ⟨fun h => absurd h hc,
-                                        fun _ => ⟨out3, hl3, ht3, by framecalc using hm3⟩⟩
+                                        fun _ => ⟨out3, hl3, ht3, by fperm hm3⟩⟩
                                     all_goals tactic => omega
                                 · tactic => exact ⟨fun _ => rfl, fun h => absurd hc h⟩
                           · tactic =>
@@ -1424,7 +1423,7 @@ theorem jsonScanCore_wp (Γ : Env)
                 (rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : st.pos < 2 ^ 64)];
                  exact hposLeLen))
 
-theorem jsonValidateBytes_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonScanCoreSpec) :
+private theorem jsonValidateBytes_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonScanCoreSpec) :
     ∀ xs m Q X, jsonValidateBytesSpec xs m Q X → Func.wp Γ json_validate_bytes_body xs m Q X := by
   rintro ⟨srcPtr, srcLen, workPtr, workCap, ⟨⟩⟩ mem Q X
     ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit, hm, hQ⟩
@@ -1437,7 +1436,7 @@ theorem jsonValidateBytes_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonSca
       exact ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit,
         Or.inl ⟨by decide, hm, hQ⟩⟩
 
-theorem jsonScanStats_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonScanCoreSpec) :
+private theorem jsonScanStats_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonScanCoreSpec) :
     ∀ xs m Q X, jsonScanStatsSpec_fn xs m Q X → Func.wp Γ json_scan_stats_body xs m Q X := by
   rintro ⟨srcPtr, srcLen, workPtr, workCap, outPtr, ⟨⟩⟩ mem Q X
     ⟨src, wb, outBs, R, hlen, hltMax, hsFit, hcap, hwbFit, h24, hof, hm, hQ⟩
@@ -1520,7 +1519,7 @@ private theorem jsonScanCore_wf : Func.Wf json_scan_core_body := by t_wf_reify
 private theorem jsonValidateBytes_wf : Func.Wf json_validate_bytes_body := by t_wf_reify
 private theorem jsonScanStats_wf : Func.Wf json_scan_stats_body := by t_wf_reify
 
-theorem jsonModule_acyclic : jsonModule.checkAcyclic = true := by decide
+private theorem jsonModule_acyclic : jsonModule.checkAcyclic = true := by decide
 
 private theorem jsonTable_names :
     jsonTable.map SpecEntry.name = jsonModule.fns.map Fn.name := by decide

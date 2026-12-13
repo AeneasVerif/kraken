@@ -282,10 +282,10 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     rw [hstepPtr]; congr 1; congr 1; dsimp [stepOff] at *; omega
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) hshEnd (by omega) hmCert
   rw [← hstepPtr] at hmSh0
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
@@ -537,7 +537,7 @@ public theorem cpc_arr_verify_row2_wp (Γ : Env)
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   unfold Func.wp cpc_arr_verify_row2_body
   (try c0_hstraight); step_st_arr hmSt; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hwB => ?_)
@@ -862,7 +862,7 @@ public theorem cpc_arr_verify_ext_wp (Γ : Env)
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   unfold Func.wp cpc_arr_verify_ext_body
   (try c0_hstraight); step_st_arr hmSt; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hsaB => ?_)
@@ -980,10 +980,10 @@ public theorem cpc_check_array_wp (Γ : Env)
       bv64_shl2_eq (by dsimp [stepOff] at *; omega), ptr_add_ofNat_assoc]
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
   unfold Func.wp cpc_check_array_body

@@ -406,7 +406,7 @@ public theorem cpcValidateDag_callSpec (workLen : Nat := 65536) :
       rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
-      rw [hwLenEq]; exact sep_cast hmReg0 (by ac_rfl)
+      rw [hwLenEq]; fperm hmReg0
     apply cpcValidateModule_ok.wp_mem cpc_validate_dag_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],

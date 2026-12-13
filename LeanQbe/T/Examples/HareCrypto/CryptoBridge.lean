@@ -8,13 +8,6 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.Notation
-public import LeanQbe.T.Examples.Crypto.Sha256.Program
-public import LeanQbe.T.Examples.Crypto.Sha256.Spec
-public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CoreProofs
-public import LeanQbe.T.Examples.Crypto.Ed25519.Program
-public import LeanQbe.T.Examples.Crypto.Ed25519.Spec
-public import LeanQbe.T.Examples.Crypto.X25519.Proofs2
-public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Examples.HareCrypto.Sha256Bridge
 public import LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
 import LeanQbe.T.Frontend.Hare.Lemmas
@@ -26,7 +19,10 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.Logic.LimbGrind
+import LeanQbe.T.Logic.BytesWord
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # Verified Hare Crypto Composition Layer (`CryptoBridge`)
@@ -36,6 +32,7 @@ Arch-free (`0` X64/Arm64 imports, `<= std3`, file-disjoint from `Hare/*` and `Cr
 3. Verified CT-free `Sha256` & `Ed25519` core `ModuleOk` bridges.
 4. Verified Hare crypto wrappers (`<= 6` GPR args, `<= 2` ret regs, bounds checks, `defer` zero). -/
 set_option autoImplicit false
+set_option framecalc.check true
 
 /-! ## 1. Exit-Preserving Module Linking (`Module.linkExits` & `ModuleOk.linkExits`) -/
 namespace LeanQbe.T
@@ -312,7 +309,8 @@ private theorem ext_module_toT_walk {exports : List FnSig} {exts : List ExtDecl}
           cases k with
           | zero =>
               cases hget; obtain ⟨args, P, E, hrel, hS, hP, hE⟩ := hspec
-              simp only [Nat.add_zero, Frontend.Hare.Module.fnBody, ↓reduceIte]
+              rw [Nat.add_zero]; dsimp only [Frontend.Hare.Module.fnBody]
+              rw [ite_eq_left rfl, dite_eq_left ⟨rfl, rfl⟩]
               have hxs := trel_splitArgTup_of_valRelList (by rwa [vals_tupVarsToArgs])
               exact (hb LabelSim args _ hxs).toT_wp .nil
                 (fun v xv m' hr hp => hP v (vals xv) m' hr hp)
@@ -320,7 +318,7 @@ private theorem ext_module_toT_walk {exports : List FnSig} {exts : List ExtDecl}
           | succ k =>
               have hne : j ≠ j + 1 + k := by omega
               have hadd : j + (k + 1) = j + 1 + k := by omega
-              dsimp only [Frontend.Hare.Module.fnBody]; simp only [hadd, hne, ↓reduceIte]
+              dsimp only [Frontend.Hare.Module.fnBody]; rw [hadd, ite_eq_right hne]
               exact hbodies k S' hget xs m Q X hspec
   | _, _, _, .letMutRec _ _ _, .letMutRec _ _ _, _, _, Fs, _, _, hw => by
       cases Fs <;> exact hw.elim
@@ -424,11 +422,11 @@ private theorem ext_module_fnBody_wf {exports : List FnSig} {V₁ V₂ : Ty → 
 /-- Every compiled function in `M.toT` is structurally well-formed (`LeanQbe.T.Fn.Wf`). -/
 public theorem HareExtModule.toT_fns_wf {exts : List ExtDecl} {exports : List FnSig}
     (M : HareExtModule exts exports) (hwf : M.Wf) : ∀ fn ∈ M.toT.fns, fn.Wf := by
-  intro fn hfn; simp only [HareExtModule.toT, List.mem_map] at hfn
+  intro fn hfn; dsimp only [HareExtModule.toT] at hfn; rw [List.mem_map] at hfn
   obtain ⟨⟨⟨sym, as, r⟩, i⟩, _, rfl⟩ := hfn; intro V₁ V₂ L₁ L₂ xs₁ xs₂
-  have hModWf := hwf (HVar V₁) (HVar V₂) (HLabel L₁) (HLabel L₂) HFn HFn
-    (extSymTup exts) (extSymTup exts)
-  exact ext_module_fnBody_wf hModWf (ext_fnCtx_eq exts) as r xs₁ xs₂ i 0 (extSeenSeed exts)
+  exact ext_module_fnBody_wf
+    (hwf (HVar V₁) (HVar V₂) (HLabel L₁) (HLabel L₂) HFn HFn (extSymTup exts) (extSymTup exts))
+    (ext_fnCtx_eq exts) as r xs₁ xs₂ i 0 (extSeenSeed exts)
 /-- Explicit-`Fs` variant of `HareExtModule.toT_ok_with` avoiding existential packaging of `Fs`. -/
 public theorem HareExtModule.toT_ok_fs {exts : List ExtDecl} {exports : List FnSig}
     (M : HareExtModule exts exports) (Γext : Env)
@@ -455,7 +453,7 @@ public theorem HareExtModule.toT_ok_fs {exts : List ExtDecl} {exports : List FnS
   have hModNd : M.toT.namesNodup := Module.namesNodup_of_checkNamesNodup (by
     revert hchk; unfold Module.checkAcyclic; exact fun h => ((Bool.and_eq_true _ _).mp h).1)
   have hmap : M.toT.fns.map Fn.name = Fs.map AnyHareSpec.sym := by
-    unfold HareExtModule.toT; simp only [List.map_map, Function.comp_def, hsigs]
+    dsimp only [HareExtModule.toT]; rw [List.map_map, Function.comp_def, hsigs]
     exact let rec go (k : Nat) : (xs : List AnyHareSpec) → ((xs.map (fun S : AnyHareSpec =>
         (S.sym, S.as, S.r))).zipIdx k).map (·.1.1) = xs.map AnyHareSpec.sym
       | [] => rfl | hd :: tl => congrArg (hd.sym :: ·) (go (k + 1) tl)
@@ -465,7 +463,7 @@ public theorem HareExtModule.toT_ok_fs {exts : List ExtDecl} {exports : List FnS
   refine ⟨?_, hmap.symm, hexps⟩
   refine Module.moduleOk_of_checkAcyclic hchk (M.toT_fns_wf hwf) (fun fn hmemFn xs m Q X hΓ => ?_)
   rcases hΓ with hEnv | ⟨hInExt, _⟩
-  · simp only [HareExtModule.toT, List.mem_map] at hmemFn
+  · dsimp only [HareExtModule.toT] at hmemFn; rw [List.mem_map] at hmemFn
     obtain ⟨⟨⟨sym, as, r⟩, i⟩, hmemZip, rfl⟩ := hmemFn
     have hi := List.mem_zipIdx_iff_getElem?.mp hmemZip; rw [hsigs, List.getElem?_map] at hi
     obtain ⟨⟨sym', as', r', spec'⟩, hS, hSeq⟩ := Option.map_eq_some_iff.mp hi
@@ -476,7 +474,7 @@ public theorem HareExtModule.toT_ok_fs {exts : List ExtDecl} {exports : List FnS
       hbodies i ⟨sym', as', r', spec'⟩ hS xs m Q X hspec
   · rw [Module.namesNodup, Module.names, List.nodup_append] at hModNd
     exact absurd rfl (hModNd.2.2 fn.name (List.mem_map_of_mem hmemFn) fn.name
-      (by simp only [HareExtModule.toT, List.map_map]; exact hInExt))
+      (by dsimp only [HareExtModule.toT]; rw [List.map_map]; exact hInExt))
 /-- Compile-and-verify soundness theorem for `HareExtModule`. -/
 public theorem HareExtModule.toT_ok_with {exts : List ExtDecl} {exports : List FnSig}
     (M : HareExtModule exts exports) (Γext : Env)
@@ -521,14 +519,13 @@ end LeanQbe.T.Examples.HareCrypto
 /-! ## 5. Verified Hare Crypto Primitives & Multi-Primitive Composition Layer -/
 namespace LeanQbe.T.Examples.HareCrypto
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open LeanQbe.T.Frontend.Hare (HareTy IntTy BinOp UnOp CastOp HareCmp SliceVal NonNullPtr AbortReason
   DeferWp VarCtx LblCtx FnCtx loadHare storeOkHare storeMemHare loadStruct alignUp nullablePtrOfAddr
   nullablePtrAddr evalIntCast evalShrExact shrWp unwind neverPost abortToXPost FnSpec FnOk HFn)
 open LeanQbe.T.Examples.Crypto.Sha256 (H0 State Word compressBytes chunkBlocks padMessage sha256
   sha256Digest u64ToBEBytes wordToBEBytes wordToLEBytes)
-open LeanQbe.T.Examples.Crypto.ChaChaPoly (aeadMaxPtLen aeadSealCombined aeadOpenCT poly1305_mac)
-open LeanQbe.T.Examples.Crypto.Ed25519 (edDerivePubkeySpec edScalarReduce natToLEBytes leBytesToNat)
+local macro "co" : tactic => `(tactic| (clearexcept; omega))
 
 /-! ### 5A. Shared Separation Helpers, Slice Structs, Loop Builders & External Specs -/
 public abbrev HExpr := Frontend.Hare.Expr
@@ -564,11 +561,11 @@ public theorem unwind_one (d : DeferWp) (K : Mem 64 → Prop) (m : Mem 64) :
   n = s.len.toNat ∧ s.len.toNat ≤ s.cap.toNat ∧ n < 2 ^ 64 ∧ (n ≠ 0 → s.data.isSome)
 @[expose] public def SliceNoWrap (s : SliceVal) (n : Nat) : Prop :=
   ∀ p, s.data = some p → p.addr.toNat + n < 2 ^ 64
-public theorem bv64_ofNat_toNat {k : Nat} (h : k < 2 ^ 64) : (BitVec.ofNat 64 k).toNat = k := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+public theorem bv64_ofNat_toNat {k : Nat} (h : k < 2 ^ 64) : (BitVec.ofNat 64 k).toNat = k :=
+  BvBits.bv_toNat_ofNat_lt h
 public theorem bv64_add_ofNat_toNat (a : BitVec 64) {k : Nat} (h : a.toNat + k < 2 ^ 64) :
     (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  rw [BitVec.toNat_add, bv64_ofNat_toNat (by omega), Nat.mod_eq_of_lt h]
+  rw [BitVec.toNat_add, bv64_ofNat_toNat (by co), Nat.mod_eq_of_lt h]
 public theorem nat_lt64_of {k : Nat} (hk : k < 65536) : k < 2 ^ 64 :=
   Nat.lt_of_lt_of_le hk (by decide)
 public theorem nat_le64_of {k : Nat} (hk : k ≤ 65536) : k ≤ 2 ^ 64 :=
@@ -577,13 +574,9 @@ public theorem rep_add {α : Type} : ∀ a b : Nat, (x : α) →
     List.replicate (a + b) x = List.replicate a x ++ List.replicate b x
   | 0, _, _ => by rw [Nat.zero_add, List.replicate_zero, List.nil_append]
   | a + 1, b, x => by
-      rw [show a + 1 + b = a + b + 1 by omega]; exact congrArg (x :: ·) (rep_add a b x)
+      rw [show a + 1 + b = a + b + 1 by co]; exact congrArg (x :: ·) (rep_add a b x)
 public theorem eq_nil_At (p : BitVec 64) : Eq (([] : List UInt8).At p) = emp := by
   funext f; simp only [list_At_nil_eq_empty, emp_iff, eq_comm]
-public theorem sep_lc (A B C : Mem 64 → Prop) : A ⋆ (B ⋆ C) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-public theorem sep_lc2 (A B C : Mem 64 → Prop) : (A ⋆ B) ⋆ C = B ⋆ (A ⋆ C) := by
-  rw [sep_assoc, sep_lc]
 public theorem eq_app_At {p : BitVec 64} (off : BitVec 64) {a b : List UInt8}
     (hle : a.length + b.length ≤ 2 ^ 64) (hoff : p + BitVec.ofNat 64 a.length = off) :
     Eq ((a ++ b).At p) = (Eq (a.At p) ⋆ Eq (b.At off)) := by
@@ -605,15 +598,11 @@ public theorem sliceNoWrap_congr {s : SliceVal} {m n : Nat} (h : SliceNoWrap s m
     SliceNoWrap s n := fun p hp => Nat.lt_of_le_of_lt (Nat.add_le_add_left hle _) (h p hp)
 private theorem bytesOf_i8_singleton (v : BitVec 8) :
     Int.toBytes i8.bytes ((toBits i8 v).setWidth (8 * i8.bytes)).toInt = [⟨v⟩] := by
-  change [(v.toInt.take 8).toNat.toUInt8] = [⟨v⟩]
-  congr 1; apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
-  have htake : (v.toInt.take 8).toNat = v.toNat := by
-    have hlt := v.isLt; rw [Int.take, BitVec.toInt_eq_msb_cond]; cases hm : v.msb
-    · change (↑v.toNat % (256 : Int)).toNat = v.toNat; omega
-    · change ((↑v.toNat - (256 : Int)) % 256).toNat = v.toNat; omega
-  rw [UInt8.toNat_toBitVec, htake]
-  change (BitVec.ofNat 8 v.toNat).toNat = v.toNat
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt v.isLt]
+  have htb : Int.toBytes 1 v.toInt = Int.toBytes 1 (v.toNat : Int) := by
+    rw [← Int.toBytes_emod 1 v.toInt, ← Int.toBytes_emod 1 (v.toNat : Int)]
+    congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]
+    cases v.msb <;> simp [Int.sub_emod_right]
+  exact htb.trans (toBytes_u8 ⟨v⟩)
 private theorem i8_bytes_le64 : i8.bytes ≤ 2 ^ 64 := by decide
 private theorem bytesOf_i8_map (bs : List UInt8) :
     bytesOf (t := i8) (bs.map UInt8.toBitVec) = bs := by
@@ -704,15 +693,13 @@ public theorem subslice_valid {s : SliceVal} {n lo hi : Nat} (hv : SliceValid s 
   cell64 a s.dataAddr ⋆ cell64 (a + 8#64) s.len ⋆ cell64 (a + 16#64) s.cap
 public theorem loadHare_sliceCell {a : BitVec 64} {s : SliceVal} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (sliceCell a s ⋆ R) m) : loadHare m (.slice .u8) a = some s := by
+  dsimp only [sliceCell] at hm
   have hd : loadVal m i64 a = some s.dataAddr :=
-    loadVal_cell64 (R := cell64 (a + 8#64) s.len ⋆ cell64 (a + 16#64) s.cap ⋆ R)
-      (by dsimp [sliceCell] at hm; sep_ac hm)
+    loadVal_cell64 (R := cell64 (a + 8#64) s.len ⋆ cell64 (a + 16#64) s.cap ⋆ R) (by fperm hm)
   have hl : loadVal m i64 (a + 8#64) = some s.len :=
-    loadVal_cell64 (R := cell64 a s.dataAddr ⋆ cell64 (a + 16#64) s.cap ⋆ R)
-      (by dsimp [sliceCell] at hm; sep_ac hm)
+    loadVal_cell64 (R := cell64 a s.dataAddr ⋆ cell64 (a + 16#64) s.cap ⋆ R) (by fperm hm)
   have hc : loadVal m i64 (a + 16#64) = some s.cap :=
-    loadVal_cell64 (R := cell64 a s.dataAddr ⋆ cell64 (a + 8#64) s.len ⋆ R)
-      (by dsimp [sliceCell] at hm; sep_ac hm)
+    loadVal_cell64 (R := cell64 a s.dataAddr ⋆ cell64 (a + 8#64) s.len ⋆ R) (by fperm hm)
   dsimp only [loadHare]; rw [hd, hl, hc]; dsimp only [Option.bind, Option.map]
   rw [SliceVal.dataAddr, nullablePtrOfAddr_addr]
 @[expose] public def sliceFieldsNames : List String → Frontend.Hare.StructFields
@@ -729,23 +716,27 @@ private theorem loadStruct_slices_aux (m : Mem 64) (names : List String) (base :
     loadStruct m false base (24 * k) (sliceFieldsNames names) = some vs := by
   induction names generalizing k R with
   | nil => cases vs; rfl
-  | cons nm rest ih =>
+  | cons _ rest ih =>
       rcases vs with ⟨s, vs'⟩
-      have halign : Frontend.Hare.alignUp (24 * k) (HareTy.slice .u8).align = 24 * k := by
-        dsimp only [Frontend.Hare.alignUp, HareTy.align]; split <;> omega
+      have halign : (if false = true then 24 * k else
+          Frontend.Hare.alignUp (24 * k) (HareTy.slice .u8).align) = 24 * k := by
+        rw [ite_eq_right Bool.false_ne_true, show (HareTy.slice .u8).align = 8 from rfl]
+        dsimp only [Frontend.Hare.alignUp]; rw [ite_eq_right (show ¬ 8 ≤ 1 by decide)]; co
       have hmC : (sliceCell (base + BitVec.ofNat 64 (24 * k)) s ⋆
           (sliceStructAt (base + BitVec.ofNat 64 (24 * k) + 24#64) rest vs' ⋆ R)) m := by
-        dsimp [sliceStructAt] at hm; sep_ac hm
+        change ((sliceCell _ s ⋆ sliceStructAt _ rest vs') ⋆ R) m at hm
+        rwa [sep_assoc] at hm
       have hadd : base + BitVec.ofNat 64 (24 * k) + 24#64 =
           base + BitVec.ofNat 64 (24 * (k + 1)) := by
         rw [BitVec.add_assoc]; congr 1
         change BitVec.ofNat 64 (24 * k) + BitVec.ofNat 64 24 = BitVec.ofNat 64 (24 * (k + 1))
-        rw [← BitVec.ofNat_add, show 24 * k + 24 = 24 * (k + 1) by omega]
+        rw [← BitVec.ofNat_add, show 24 * k + 24 = 24 * (k + 1) by co]
       have hrec := ih (k + 1) vs' (R := sliceCell (base + BitVec.ofNat 64 (24 * k)) s ⋆ R)
-        (by rw [← hadd]; sep_ac hmC)
-      have hsz : (HareTy.slice .u8).byteSize = 24 := rfl
-      simp only [loadStruct, sliceFieldsNames, halign, Bool.false_eq_true, ↓reduceIte,
-        loadHare_sliceCell hmC, Option.bind_some, hsz, show 24 * k + 24 = 24 * (k + 1) by omega,
+        (by rw [← hadd]; fperm hmC)
+      dsimp only [loadStruct, sliceFieldsNames]
+      rw [halign, loadHare_sliceCell hmC, Option.bind_some,
+        show 24 * k + (HareTy.slice .u8).byteSize = 24 * (k + 1) by
+          change 24 * k + 24 = 24 * (k + 1); co,
         hrec, Option.map_some]
 public theorem loadHare_slicesReq {m : Mem 64} {name : String} {names : List String}
     {base : BitVec 64} {vs : HVal (slicesReqTy name names)} {R : Mem 64 → Prop}
@@ -928,31 +919,31 @@ public theorem hareCopyExpr_wp {ret} {dst src : SliceVal} {dOff sOff len : BitVe
     (by rw [List.take_zero, List.append_nil, Nat.add_zero, List.take_append_drop]; exact hm) ?_ hQ
   intro k hk m' P hm' hP; have hdl := hdv.1; have hsl := hsv.1
   have hsIdxNat : (sOff + BitVec.ofNat 64 k).toNat = sOff.toNat + k :=
-    bv64_add_ofNat_toNat _ (by omega)
+    bv64_add_ofNat_toNat _ (by co)
   have hdIdxNat : (dOff + BitVec.ofNat 64 k).toNat = dOff.toNat + k :=
-    bv64_add_ofNat_toNat _ (by omega)
-  have hsLt : (sOff + BitVec.ofNat 64 k).toNat < src.len.toNat := by omega
-  have hdLt : (dOff + BitVec.ofNat 64 k).toNat < dst.len.toNat := by omega
+    bv64_add_ofNat_toNat _ (by co)
+  have hsLt : (sOff + BitVec.ofNat 64 k).toNat < src.len.toNat := by rw [hsIdxNat, ← hsl]; co
+  have hdLt : (dOff + BitVec.ofNat 64 k).toNat < dst.len.toNat := by rw [hdIdxNat, ← hdl]; co
   dsimp only [Frontend.Hare.Expr.Wp, BinOp.wp]; simp only [hsLt, hdLt, ↓reduceIte]
   have htkS : ((srcBs.drop sOff.toNat).take k).length = k :=
-    List.length_take_of_le (by rw [List.length_drop]; omega)
-  have htkD : (dstBs.take dOff.toNat).length = dOff.toNat := List.length_take_of_le (by omega)
-  refine slice_u8_load_step srcBs[sOff.toNat + k] hsv hsIdxNat (by omega) rfl (R := Eq
+    List.length_take_of_le (by rw [List.length_drop]; co)
+  have htkD : (dstBs.take dOff.toNat).length = dOff.toNat := List.length_take_of_le (by co)
+  refine slice_u8_load_step srcBs[sOff.toNat + k] hsv hsIdxNat (by co) rfl (R := Eq
       ((dstBs.take dOff.toNat ++ (srcBs.drop sOff.toNat).take k ++ dstBs.drop
-        (dOff.toNat + k)).At dst.dataAddr) ⋆ R) (by rw [← sep_lc2]; exact hm') ?_
+        (dOff.toNat + k)).At dst.dataAddr) ⋆ R) (by fperm hm') ?_
   have hcurL : (dstBs.take dOff.toNat ++ (srcBs.drop sOff.toNat).take k ++ dstBs.drop
       (dOff.toNat + k)).length = dstBs.length := by
-    rw [List.length_append, List.length_append, htkS, htkD, List.length_drop]; omega
+    rw [List.length_append, List.length_append, htkS, htkD, List.length_drop]; co
   have hset : (dstBs.take dOff.toNat ++ (srcBs.drop sOff.toNat).take k ++
-      dstBs.drop (dOff.toNat + k)).set (dOff.toNat + k) (srcBs[sOff.toNat + k]'(by omega)) =
+      dstBs.drop (dOff.toNat + k)).set (dOff.toNat + k) (srcBs[sOff.toNat + k]'(by co)) =
       dstBs.take dOff.toNat ++ (srcBs.drop sOff.toNat).take (k + 1) ++
       dstBs.drop (dOff.toNat + (k + 1)) := by
     rw [← List.getElem_drop (i := sOff.toNat) (j := k) (xs := srcBs)]
     exact list_set_take_mid _ (srcBs.drop sOff.toNat) dstBs dOff.toNat k htkD
-      (by rw [List.length_drop]; omega) (by omega)
-  exact slice_u8_store_step (srcBs[sOff.toNat + k]'(by omega))
-    (R := Eq (srcBs.At src.dataAddr) ⋆ R) hdv hcurL hdIdxNat (by omega)
-    (by rw [← sep_assoc]; exact hm') hset fun _ hm'' => hP _ (by rw [sep_assoc]; exact hm'')
+      (by rw [List.length_drop]; co) (by co)
+  exact slice_u8_store_step (srcBs[sOff.toNat + k]'(by co))
+    (R := Eq (srcBs.At src.dataAddr) ⋆ R) hdv hcurL hdIdxNat (by co)
+    (by fperm hm') hset fun _ hm'' => hP _ (by fperm hm'')
 /-- Write compile-time constant bytes into `dst[off..]`. -/
 @[expose] public def hareStoreConstExpr {V L F ret} (dst : V (.slice .u8)) :
     Nat → List UInt8 → HExpr V L F ret .void
@@ -1017,10 +1008,15 @@ private theorem u64BEByte_shr_eq (v : BitVec 64) (k : Nat) (hk : k < 8) :
     evalIntCast .size .u8 (evalShrExact .size v (8 * (7 - k))) =
       (u64ToBEBytes v.toNat)[k]!.toBitVec := by
   apply BitVec.eq_of_toNat_eq
+  have h1 : (evalIntCast .size .u8 (evalShrExact .size v (8 * (7 - k)))).toNat =
+      (v.toNat / 2 ^ (8 * (7 - k))) % 256 := by
+    change (BitVec.setWidth 8 (v >>> (8 * (7 - k)))).toNat = _
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [h1]; generalize v.toNat = n; clearexcept [hk]
   rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [evalIntCast, evalShrExact, IntTy.width, u64ToBEBytes, BitVec.toNat_ushiftRight,
-      Nat.shiftRight_eq_div_pow] <;> omega
+    (try rw [Nat.sub_self, Nat.mul_zero, Nat.pow_zero, Nat.div_one]) <;>
+    exact (Nat.mod_eq_of_lt (Nat.mod_lt _ (show 0 < 256 by decide))).symm
 public theorem hareWriteU64BEExpr_wp {ret} {dst : SliceVal} {off v : BitVec 64} {dstBs : List UInt8}
     {R : Mem 64 → Prop} {ds : List DeferWp} {Q : HPost .void} {PR : HPost ret} {A : HAbortPost}
     {m : Mem 64} (hdv : SliceValid dst dstBs.length) (hfit : off.toNat + 8 ≤ dstBs.length)
@@ -1039,31 +1035,30 @@ public theorem hareWriteU64BEExpr_wp {ret} {dst : SliceVal} {off v : BitVec 64} 
   intro k hk m' P hm' hP; have h8lt : k < 8 := hk; have hdl := hdv.1
   have hshNat : (8#64 * (7#64 - BitVec.ofNat 64 k)).toNat = 8 * (7 - k) := by
     have h7 : BitVec.ofNat 64 k ≤ 7#64 := by
-      rw [BitVec.le_def, bv64_ofNat_toNat (by omega)]; exact Nat.le_of_lt_succ h8lt
-    have h8n : (8#64 : BitVec 64).toNat = 8 := rfl; have h7n : (7#64 : BitVec 64).toNat = 7 := rfl
-    rw [BitVec.toNat_mul, h8n, BitVec.toNat_sub_of_le h7, h7n, bv64_ofNat_toNat (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hofNat : (off + BitVec.ofNat 64 k).toNat = off.toNat + k :=
-    bv64_add_ofNat_toNat off (by omega)
-  have hdvLt : (off + BitVec.ofNat 64 k).toNat < dst.len.toNat := by omega
+      rw [BitVec.le_def, bv64_ofNat_toNat (by co)]; exact Nat.le_of_lt_succ h8lt
+    rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_sub_of_le h7,
+      show (7#64 : BitVec 64).toNat = 7 from rfl, bv64_ofNat_toNat (by co),
+      Nat.mod_eq_of_lt (by co)]
+  have hofNat : (off + BitVec.ofNat 64 k).toNat = off.toNat + k := bv64_add_ofNat_toNat off (by co)
+  have hdvLt : (off + BitVec.ofNat 64 k).toNat < dst.len.toNat := by rw [hofNat, ← hdl]; co
   dsimp only [Frontend.Hare.Expr.Wp, BinOp.wp, CastOp.wp, shrWp, IntTy.isSigned, IntTy.width]
   simp only [hdvLt, ↓reduceIte, Bool.false_eq_true]; intro r hr
   rw [show r = evalShrExact .size v (8 * (7 - k)) from by
-    rw [← hshNat]; exact hr (by rw [hshNat]; omega), u64BEByte_shr_eq v k h8lt]
+    rw [← hshNat]; exact hr (by rw [hshNat]; co), u64BEByte_shr_eq v k h8lt]
   have htkB : ((u64ToBEBytes v.toNat).take k).length = k :=
-    List.length_take_of_le (by rw [u64ToBEBytes_len]; omega)
-  have htkD : (dstBs.take off.toNat).length = off.toNat := List.length_take_of_le (by omega)
+    List.length_take_of_le (by rw [u64ToBEBytes_len]; co)
+  have htkD : (dstBs.take off.toNat).length = off.toNat := List.length_take_of_le (by co)
   have hkLt : k < (u64ToBEBytes v.toNat).length := by rw [u64ToBEBytes_len]; exact h8lt
   have hcurL : (dstBs.take off.toNat ++ (u64ToBEBytes v.toNat).take k ++ dstBs.drop
       (off.toNat + k)).length = dstBs.length := by
-    rw [List.length_append, List.length_append, htkD, htkB, List.length_drop]; omega
+    rw [List.length_append, List.length_append, htkD, htkB, List.length_drop]; co
   have hset : (dstBs.take off.toNat ++ (u64ToBEBytes v.toNat).take k ++ dstBs.drop
       (off.toNat + k)).set (off.toNat + k) (u64ToBEBytes v.toNat)[k]! =
       dstBs.take off.toNat ++ (u64ToBEBytes v.toNat).take (k + 1) ++
         dstBs.drop (off.toNat + (k + 1)) := by
     rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hkLt, Option.getD_some]
-    exact list_set_take_mid _ (u64ToBEBytes v.toNat) dstBs off.toNat k htkD hkLt (by omega)
-  exact slice_u8_store_step _ hdv hcurL hofNat (by omega) hm' hset hP
+    exact list_set_take_mid _ (u64ToBEBytes v.toNat) dstBs off.toNat k htkD hkLt (by co)
+  exact slice_u8_store_step _ hdv hcurL hofNat (by co) hm' hset hP
 /-- Swap 8 LE `u32` words (`32` bytes) from `src[0..32]` to BE bytes in `dst[0..32]`. -/
 @[expose] public def hareLe32ToBe4Expr {V L F ret} (dst src : V (.slice .u8)) :
     HExpr V L F ret .void := .let_ (.const (t := .size) 8#64) fun n8 =>
@@ -1082,10 +1077,11 @@ public theorem hareLe32ToBe4Expr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {ret : HareT
       (hareLe32ToBe4Expr (ret := ret) dst₂ src₂) := by dsimp only [hareLe32ToBe4Expr]; hare_wf
 private theorem state_word_be_get (st : State) (k j : Nat) (hk : k < 8) (hj : j < 4) :
     st.toLEBytes[4 * k + (3 - j)]! = st.toBEBytes[4 * k + j]! := by
+  have hk8 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by co
+  have hj4 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 := by co
   rcases st with ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
-  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-  rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl <;> rfl
+  rcases hk8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases hj4 with rfl | rfl | rfl | rfl <;> rfl
 public theorem hareLe32ToBe4Expr_wp {ret} {dst src : SliceVal} {dstBs srcTail : List UInt8}
     {st : State} {R : Mem 64 → Prop} {ds : List DeferWp} {Q : HPost .void} {PR : HPost ret}
     {A : HAbortPost} {m : Mem 64} (hdv : SliceValid dst dstBs.length)
@@ -1097,61 +1093,60 @@ public theorem hareLe32ToBe4Expr_wp {ret} {dst src : SliceVal} {dstBs srcTail : 
   have hstLeL : st.toLEBytes.length = 32 := st_toLEBytes_len st
   have hstBeL : st.toBEBytes.length = 32 := st_toBEBytes_len st
   unfold hareLe32ToBe4Expr; dsimp only [Frontend.Hare.Expr.Wp]
-  have h48 : 4 * (8#64 : BitVec 64).toNat = 32 := rfl
-  have hstTake32 : st.toBEBytes.take 32 = st.toBEBytes := List.take_of_length_le (by omega)
+  have hstTake32 : st.toBEBytes.take 32 = st.toBEBytes := List.take_of_length_le (by co)
   refine hareForLoop_wp (bound := 8#64) (Inv := fun k m' =>
     (Eq ((st.toBEBytes.take (4 * k) ++ dstBs.drop (4 * k)).At dst.dataAddr) ⋆ Eq
       ((st.toLEBytes ++ srcTail).At src.dataAddr) ⋆ R) m')
     (by rw [Nat.mul_zero, List.take_zero, List.nil_append, List.drop_zero]; exact hm) ?_
-    (fun m' hm' => hQ m' (by rw [h48, hstTake32] at hm'; exact hm'))
+    (fun m' hm' => hQ m' (by
+      rw [show 4 * (8#64 : BitVec 64).toNat = 32 from rfl, hstTake32] at hm'; exact hm'))
   intro k hk m' P hm' hP; have hk8 : k < 8 := hk
-  dsimp only [Frontend.Hare.Expr.Wp]; have h4n : (4#64 : BitVec 64).toNat = 4 := rfl
-  have h4k4 : 4 * k + 4 = 4 * (k + 1) := by omega
+  dsimp only [Frontend.Hare.Expr.Wp]
   refine hareForLoop_wp (bound := 4#64) (Inv := fun j mj =>
     (Eq ((st.toBEBytes.take (4 * k + j) ++ dstBs.drop (4 * k + j)).At dst.dataAddr) ⋆ Eq
       ((st.toLEBytes ++ srcTail).At src.dataAddr) ⋆ R) mj)
     (by rw [Nat.add_zero]; exact hm') ?_
-    (fun m'' hm'' => hP _ (by rw [h4n, h4k4] at hm''; exact hm''))
+    (fun m'' hm'' => hP _ (by
+      rw [show (4#64 : BitVec 64).toNat = 4 from rfl, show 4 * k + 4 = 4 * (k + 1) by co] at hm''
+      exact hm''))
   intro j hj mj Pj hmj hPj; have hj4 : j < 4 := hj
-  have hdl := hdv.1; have hsl := hsv.1; have h4n : (4#64 : BitVec 64).toNat = 4 := rfl
-  have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
+  have hdl := hdv.1; have hsl := hsv.1
+  have h4n : (4#64 : BitVec 64).toNat = 4 := rfl; have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
   have h4k : (BitVec.ofNat 64 k * 4#64).toNat = 4 * k := by
-    rw [BitVec.toNat_mul, bv64_ofNat_toNat (by omega), h4n, Nat.mod_eq_of_lt (by omega)]; omega
-  have hsNat : (BitVec.ofNat 64 k * 4#64 + (3#64 - BitVec.ofNat 64 j)).toNat =
-      4 * k + (3 - j) := by
-    have hj3 : BitVec.ofNat 64 j ≤ 3#64 := by
-      rw [BitVec.le_def, bv64_ofNat_toNat (by omega), h3n]; omega
-    rw [BitVec.toNat_add, h4k, BitVec.toNat_sub_of_le hj3, h3n, bv64_ofNat_toNat (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_mul, bv64_ofNat_toNat (by co), h4n, Nat.mod_eq_of_lt (by co)]; co
+  have hsNat : (BitVec.ofNat 64 k * 4#64 + (3#64 - BitVec.ofNat 64 j)).toNat = 4 * k + (3 - j) := by
+    have hj3 : BitVec.ofNat 64 j ≤ 3#64 := by rw [BitVec.le_def, bv64_ofNat_toNat (by co), h3n]; co
+    rw [BitVec.toNat_add, h4k, BitVec.toNat_sub_of_le hj3, h3n, bv64_ofNat_toNat (by co),
+      Nat.mod_eq_of_lt (by co)]
   have hdNat : (BitVec.ofNat 64 k * 4#64 + BitVec.ofNat 64 j).toNat = 4 * k + j := by
-    rw [BitVec.toNat_add, h4k, bv64_ofNat_toNat (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, h4k, bv64_ofNat_toNat (by co), Nat.mod_eq_of_lt (by co)]
   have hsLt : (BitVec.ofNat 64 k * 4#64 + (3#64 - BitVec.ofNat 64 j)).toNat < src.len.toNat := by
-    omega
+    rw [hsNat, ← hsl]; co
   dsimp only [Frontend.Hare.Expr.Wp, BinOp.wp]; simp only [hsLt, ↓reduceIte]; have hgetSrc :
-      (st.toLEBytes ++ srcTail)[4 * k + (3 - j)]'(by rw [List.length_append, hstLeL]; omega) =
+      (st.toLEBytes ++ srcTail)[4 * k + (3 - j)]'(by rw [List.length_append, hstLeL]; co) =
       st.toBEBytes[4 * k + j]! := by
-    rw [List.getElem_append_left (by omega), ← state_word_be_get st k j hk8 hj4,
-      List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
+    rw [List.getElem_append_left (by co), ← state_word_be_get st k j hk8 hj4,
+      List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem (by co), Option.getD_some]
   refine slice_u8_load_step st.toBEBytes[4 * k + j]!
     (sliceValid_congr hsv (by rw [List.length_append, hstLeL])) hsNat
-    (by rw [List.length_append, hstLeL]; omega) hgetSrc (R := Eq
+    (by rw [List.length_append, hstLeL]; co) hgetSrc (R := Eq
       ((st.toBEBytes.take (4 * k + j) ++ dstBs.drop (4 * k + j)).At dst.dataAddr) ⋆ R)
-    (by rw [← sep_lc2]; exact hmj) ?_
-  have hdLt : (BitVec.ofNat 64 k * 4#64 + BitVec.ofNat 64 j).toNat < dst.len.toNat := by omega
+    (by fperm hmj) ?_
+  have hdLt : (BitVec.ofNat 64 k * 4#64 + BitVec.ofNat 64 j).toNat < dst.len.toNat := by
+    rw [hdNat, ← hdl]; co
   simp only [hdLt, ↓reduceIte]
-  have htkB : (st.toBEBytes.take (4 * k + j)).length = 4 * k + j :=
-    List.length_take_of_le (by omega)
+  have htkB : (st.toBEBytes.take (4 * k + j)).length = 4 * k + j := List.length_take_of_le (by co)
   have hcurL : (st.toBEBytes.take (4 * k + j) ++ dstBs.drop (4 * k + j)).length = dstBs.length := by
-    rw [List.length_append, htkB, List.length_drop]; omega
-  have hkjLt : 4 * k + j < st.toBEBytes.length := by omega
+    rw [List.length_append, htkB, List.length_drop]; co
+  have hkjLt : 4 * k + j < st.toBEBytes.length := by co
   have hset : (st.toBEBytes.take (4 * k + j) ++ dstBs.drop (4 * k + j)).set (4 * k + j)
       st.toBEBytes[4 * k + j]! =
       st.toBEBytes.take (4 * k + (j + 1)) ++ dstBs.drop (4 * k + (j + 1)) := by
     rw [list_set_take_prefix _ dstBs (4 * k + j) st.toBEBytes[4 * k + j]!
-        (List.length_take_of_le (by omega)) (by omega),
+        (List.length_take_of_le (by co)) (by co),
       List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hkjLt, Option.getD_some,
-      ← List.take_succ_eq_append_getElem hkjLt, show 4 * k + j + 1 = 4 * k + (j + 1) by omega]
+      ← List.take_succ_eq_append_getElem hkjLt, show 4 * k + j + 1 = 4 * k + (j + 1) by co]
   exact slice_u8_store_step st.toBEBytes[4 * k + j]!
-    (R := Eq ((st.toLEBytes ++ srcTail).At src.dataAddr) ⋆ R) hdv hcurL hdNat (by omega)
-    (by rw [← sep_assoc]; exact hmj) hset fun _ hm'' => hPj _ (by rw [sep_assoc]; exact hm'')
+    (R := Eq ((st.toLEBytes ++ srcTail).At src.dataAddr) ⋆ R) hdv hcurL hdNat (by co)
+    (by fperm hmj) hset fun _ hm'' => hPj _ (by fperm hm'')
 end LeanQbe.T.Examples.HareCrypto
