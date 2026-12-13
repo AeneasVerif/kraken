@@ -4,6 +4,8 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound2
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
+import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Tier-H `String.*` and `ByteArray.*` Lowering Soundness (`LowerSound2c`)
@@ -36,7 +38,7 @@ public theorem hmem_focus_obj {rt : BitVec 64} {σ : HState} {R : Mem 64 → Pro
   exact ⟨lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1)) ⋆
     rtC0Inv rt σ.st ⋆ array64 σ.scr σ.scrLimbs ⋆
     cell64 (rt + 33672#64) σ.scr ⋆ cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆ R,
-    sep_cast hm (by ac_rfl)⟩
+    by fperm hm⟩
 
 public theorem lcnfHeap_eraseIdx :
     ∀ (objs : List LcnfObj) {k : Nat} (_hk : k < objs.length),
@@ -63,7 +65,7 @@ public theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj} {F : M
     have hget : (objs.take k1)[k2]'hk2' = o2 := by rw [List.getElem_take]; exact heq2
     rw [lcnfHeap_focus (objs.take k1) hk2', hget] at hm
     exact ⟨lcnfHeap ((objs.take k1).take k2) ⋆ lcnfHeap ((objs.take k1).drop (k2 + 1)) ⋆
-      lcnfHeap (objs.drop (k1 + 1)) ⋆ F, sep_cast hm (by ac_rfl)⟩
+      lcnfHeap (objs.drop (k1 + 1)) ⋆ F, by fperm hm⟩
   · have hk2' : k2 - k1 - 1 < (objs.drop (k1 + 1)).length := by simp [List.length_drop]; omega
     have hget : (objs.drop (k1 + 1))[k2 - k1 - 1]'hk2' = o2 := by
       rw [List.getElem_drop]
@@ -71,7 +73,7 @@ public theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj} {F : M
       exact heq2
     rw [lcnfHeap_focus (objs.drop (k1 + 1)) hk2', hget] at hm
     exact ⟨lcnfHeap (objs.take k1) ⋆ lcnfHeap ((objs.drop (k1 + 1)).take (k2 - k1 - 1)) ⋆
-      lcnfHeap ((objs.drop (k1 + 1)).drop (k2 - k1 - 1 + 1)) ⋆ F, sep_cast hm (by ac_rfl)⟩
+      lcnfHeap ((objs.drop (k1 + 1)).drop (k2 - k1 - 1 + 1)) ⋆ F, by fperm hm⟩
 
 private theorem lcnfObjMem_load_arrSize_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hc : StrCanon o) (hm : (lcnfObjMem o ⋆ F) m) :
@@ -86,8 +88,8 @@ private theorem lcnfObjMem_load_arrSize_string {o : LcnfObj} {F : Mem 64 → Pro
         cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
         bytes (o.addr + 32#64) o.scalarData ⋆
         region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-          (o.totalBytes - (32 + o.scalarData.length)) ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+          (o.totalBytes - (32 + o.scalarData.length)) ⋆ F)) m := by
+    fperm hm
   exact loadVal_cell64 hm'
 
 private theorem lcnfObjMem_load_strLen_string {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
@@ -103,8 +105,8 @@ private theorem lcnfObjMem_load_strLen_string {o : LcnfObj} {F : Mem 64 → Prop
         cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
         bytes (o.addr + 32#64) o.scalarData ⋆
         region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-          (o.totalBytes - (32 + o.scalarData.length)) ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+          (o.totalBytes - (32 + o.scalarData.length)) ⋆ F)) m := by
+    fperm hm
   exact loadVal_cell64 hm'
 
 public theorem lcnfObjMem_load_fieldsLen_array {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
@@ -117,8 +119,8 @@ public theorem lcnfObjMem_load_fieldsLen_array {o : LcnfObj} {F : Mem 64 → Pro
       (cell64 o.addr o.header ⋆ cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
         array64 (o.addr + 24#64) o.fields ⋆
         region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (8 * (o.cap - o.fields.length)) ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+          (8 * (o.cap - o.fields.length)) ⋆ F)) m := by
+    fperm hm
   exact loadVal_cell64 hm'
 
 private theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
@@ -132,8 +134,8 @@ private theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {
       (cell64 o.addr o.header ⋆ cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
         bytes (o.addr + 24#64) o.scalarData ⋆
         region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-          (o.totalBytes - (24 + o.scalarData.length)) ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+          (o.totalBytes - (24 + o.scalarData.length)) ⋆ F)) m := by
+    fperm hm
   exact loadVal_cell64 hm'
 
 private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
@@ -154,20 +156,6 @@ private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
 private theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
   bv_omega
-
-private theorem dite_opt_imp {α : Type _} {c : Prop} [Decidable c]
-    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
-    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P) :
-    dite c t e = some v → P := by
-  intro h; by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
-private theorem dite_true_false {c : Prop} [Decidable c] {t : c → Prop} {e : ¬c → Prop}
-    (ht : ∀ hc : c, t hc → False) (he : ∀ hnc : ¬c, e hnc → False) (h : dite c t e) : False := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
 
 public theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by
@@ -256,7 +244,7 @@ private theorem stringAppend_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {r
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold] at hm
-    exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    dsimp only [scrFrame]; fperm hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfStringAppendSpec (rt, s1, s2, ()) mem P XT := by
@@ -275,7 +263,7 @@ private theorem stringAppend_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {r
         let σ' : HState := { σ with st := st', objs := objs' }
         have hmPost : (σ'.mem rt ⋆ R) m' := by
           rw [hstate_mem_unfold]
-          exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
+          dsimp only [scrFrame, σ'] at hmObj ⊢; fperm hmObj
         exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
           hpost r st' objs' hr0 hr8 hpm hrem hIn hNot⟩
   have hsig : ("lcnf_string_append", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
@@ -336,7 +324,7 @@ public theorem stringCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
           (bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ R)) mem := by
         rw [hstate_mem_unfold] at hm
         dsimp only [bigNumRtInv]
-        exact sep_cast hm (by ac_rfl)
+        fperm hm
       obtain ⟨R', hmTwo⟩ := lcnfHeap_focus_two hm1 hm2 hneAddr hmHeap
       exact ⟨s1Obj, s2Obj, R', ha1, hc1, ha2, hc2, hmTwo, rfl, hK⟩
   have hsig : ("lcnf_string_cmp_op", [i64, i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
@@ -664,7 +652,7 @@ private theorem baPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ lcnfObjMem baObj ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [scrFrame, baObj]; ac_rfl)
+    dsimp only [scrFrame, baObj]; fperm hm
   have hbToNat : UInt8.ofNat (b.setWidth 64).toNat = UInt8.ofNat b.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := b.isLt; omega)]
   let P : Post [i64] := fun (r, ()) m' =>
@@ -690,10 +678,10 @@ private theorem baPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
         by_cases hrc1 : baObj.rc = 1#32
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢
           rw [lcnfHeap_set σ.objs hidx rObj]
-          exact sep_cast hmObj (by dsimp only [scrFrame, newCap, rObj]; ac_rfl)
+          dsimp only [scrFrame, newCap, rObj] at hmObj ⊢; fperm hmObj
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢
           rw [lcnfHeap.eq_2, lcnfHeap_set σ.objs hidx (baObj.withRc (decNonExclRc baObj.rc))]
-          exact sep_cast hmObj (by dsimp only [scrFrame, newCap, rObj, baObj]; ac_rfl)
+          dsimp only [scrFrame, newCap, rObj, baObj] at hmObj ⊢; fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hpost r st' hr0 hr8 hpm hrem hIn hcan⟩
   have hsig : ("lcnf_ba_push", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide

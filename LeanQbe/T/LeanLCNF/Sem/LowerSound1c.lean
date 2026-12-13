@@ -4,6 +4,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound1b
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Reference-Counting Simulation Combinators (`LowerSound1c`)
@@ -104,7 +105,7 @@ theorem incRef_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
   have hmObj : (lcnfObjMem o ⋆ heapRest) mem := by
     rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [heapRest]; ac_rfl)
+    dsimp only [heapRest]; fperm hm
   have hload : loadVal mem i32 (vx + BitVec.ofNat 64 0) = some o.rc := by
     have h0 := lcnfObjMem_load_i32_rc hmObj
     rw [haddrO] at h0
@@ -170,7 +171,7 @@ theorem incRef_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       { st := σ.st, objs := σ.objs.set idx (o.withRc rc'), scr := σ.scr, scrLimbs := σ.scrLimbs }
     have hmPost : (σ'.mem rt ⋆ R) (storeMem mem i32 (vx + BitVec.ofNat 64 0) rc') := by
       rw [HState.mem.eq_1, lcnfHeap_set σ.objs hidx (o.withRc rc')]
-      exact sep_cast hst.2 (by dsimp only [heapRest, σ']; ac_rfl)
+      dsimp only [heapRest, σ'] at hst ⊢; fperm hst.2
     exact hk ek5 ρ5 nk _ (by omega) hek5 hagrOut hinv hmPost
   by_cases h1 : (cnt == 1) = true
   · have hcnt1 : cnt = 1 := beq_iff_eq.mp h1
@@ -276,13 +277,13 @@ theorem emitInc_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
               intro i j hij _ hj
               have hmTmp :
                   (lcnfHeap σ.objs ⋆ (bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ R)) mem := by
-                rw [HState.mem.eq_1] at hm; exact sep_cast hm (by ac_rfl)
+                rw [HState.mem.eq_1] at hm; fperm hm
               rw [lcnfHeap_focus σ.objs hj, lcnfObjMem_eq_header_body, sep_assoc] at hmTmp
               have hmCell :
                   (cell64 σ.objs[j].addr σ.objs[j].header ⋆ lcnfHeap (σ.objs.take j) ⋆
                     (lcnfObjBody σ.objs[j] ⋆ lcnfHeap (σ.objs.drop (j + 1)) ⋆
-                      (bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ R))) mem :=
-                sep_cast hmTmp (by ac_rfl)
+                      (bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ R))) mem := by
+                fperm hmTmp
               have hiTake : i < (σ.objs.take j).length := by simp [List.length_take]; omega
               have hmem : σ.objs[i] ∈ σ.objs.take j := by
                 have hg : (σ.objs.take j)[i]'hiTake = σ.objs[i] := List.getElem_take
@@ -356,7 +357,7 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
   have hmObj : (lcnfObjMem o ⋆ heapRest) mem := by
     rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [heapRest]; ac_rfl)
+    dsimp only [heapRest]; fperm hm
   have hload : loadVal mem i32 (vx + BitVec.ofNat 64 0) = some o.rc := by
     have h0 := lcnfObjMem_load_i32_rc hmObj
     rw [haddrO] at h0
@@ -387,7 +388,7 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       array64 σ.scr σ.scrLimbs ⋆ R
     have hmRt : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
       rw [hstate_mem_unfold] at hm
-      exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+      dsimp only [scrFrame]; fperm hm
     let P : Post [] := fun () m' =>
       ∃ st' objs', st'.PreservesMeta σ.st ∧ st'.rem = σ.st.rem ∧ DecColdRel vx σ.objs objs' ∧
         (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ scrFrame) m'
@@ -409,13 +410,13 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := σ.scrLimbs }
     have hmOut : (σ'.mem rt ⋆ R) m' := by
       rw [hstate_mem_unfold]
-      exact sep_cast hm' (by dsimp only [scrFrame]; ac_rfl)
+      dsimp only [scrFrame] at hm'; fperm hm'
     have hDecRel : HDec1Rel vx ty σ σ' := by
       simp only [HDec1Rel, htyRc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotSc,
         ne_eq, not_true_eq_false]
       exact Or.inr (Or.inr ⟨hpm, hrem, rfl, rfl,
-        lcnfHeap_nodup_addrs (show (lcnfHeap σ'.objs ⋆ (rtC0Inv rt st' ⋆ scrFrame)) m' from
-          sep_cast hm' (by ac_rfl)),
+        lcnfHeap_nodup_addrs (show (lcnfHeap σ'.objs ⋆ (rtC0Inv rt st' ⋆ scrFrame)) m' by
+          fperm hm'),
         hrel⟩)
     exact hj ρ2 m' σ' hagr21 (hinv_of_preservesMeta hinv hpm) hmOut hDecRel
   · intro hfalse
@@ -474,7 +475,7 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have hmOut : (σ'.mem rt ⋆ R) (storeMem mem i32 (vx + BitVec.ofNat 64 0) rc') := by
         rw [hrcSub] at hst ⊢
         rw [HState.mem.eq_1, lcnfHeap_set σ.objs hidx (o.withRc (o.rc - 1#32))]
-        exact sep_cast hst.2 (by dsimp only [heapRest, σ']; ac_rfl)
+        dsimp only [heapRest, σ'] at hst ⊢; fperm hst.2
       have hDecRel : HDec1Rel vx ty σ σ' := by
         simp only [HDec1Rel, htyRc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotSc,
           ne_eq, not_true_eq_false]
@@ -492,7 +493,7 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         have hwith0 : o.withRc 0#32 = o := by rw [← hrc0]; exact lcnfObj_withRc_self o
         rw [hwith0] at hst
         rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx]
-        exact sep_cast hst.2 (by dsimp only [heapRest, o]; ac_rfl)
+        dsimp only [heapRest, o] at hst; fperm hst.2
       have hDecRel : HDec1Rel vx ty σ σ := by
         simp only [HDec1Rel, htyRc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotSc,
           ne_eq, not_true_eq_false]

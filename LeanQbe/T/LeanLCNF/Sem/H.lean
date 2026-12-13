@@ -3,6 +3,7 @@ public import LeanQbe.T.LeanLCNF.Sem.HBase
 public import LeanQbe.T.LeanLCNF.Sem.HPrim
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.Logic.FrameCalc.Tactic
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.LeanLCNF.Sem
@@ -766,13 +767,13 @@ theorem liftSpec_frame (S : HSpec) (hS : S.Mono) (as : List Ty) (retTy : Ty)
   obtain ⟨σ, h2⟩ := sep_ex_l.mp h1
   obtain ⟨R, h3⟩ := sep_ex_l.mp h2
   obtain ⟨⟨hinv, hs⟩, hm⟩ := sep_pure_l.mp h3
-  refine ⟨σ, R ⋆ F, hinv, sep_cast hm (by ac_rfl), hS _ σ _ _ _ _ ?_ ?_ hs⟩
+  refine ⟨σ, R ⋆ F, hinv, by fperm hm, hS _ σ _ _ _ _ ?_ ?_ hs⟩
   · rintro r σ' ⟨heq, hk⟩
     refine ⟨heq, fun m' hinv' hm' => ?_⟩
-    obtain ⟨m₁, hm₁, heqF⟩ := sep_elim_l (sep_cast hm' (by ac_rfl) : ((σ'.mem rt ⋆ R) ⋆ F) m')
+    obtain ⟨m₁, hm₁, heqF⟩ := sep_elim_l (by fperm hm' : ((σ'.mem rt ⋆ R) ⋆ F) m')
     exact hk m₁ hinv' hm₁ m' heqF
   · intro c σ' hk m' hm'
-    obtain ⟨m₁, hm₁, heqF⟩ := sep_elim_l (sep_cast hm' (by ac_rfl) : ((σ'.mem rt ⋆ R) ⋆ F) m')
+    obtain ⟨m₁, hm₁, heqF⟩ := sep_elim_l (by fperm hm' : ((σ'.mem rt ⋆ R) ⋆ F) m')
     exact hk m₁ hm₁ m' heqF
 /-- Environment monotonicity of `liftEnv`. -/
 theorem liftEnv_mono (m : LcModule) {Δ₁ Δ₂ : HEnv} (hΔ : HEnv.le Δ₁ Δ₂) :

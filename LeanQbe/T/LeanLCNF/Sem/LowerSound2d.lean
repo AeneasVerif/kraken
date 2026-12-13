@@ -6,6 +6,8 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
+import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Tier-H `Array.*`, Miscellaneous `LMMono`, `objTagNat`, and `externPrim` Soundness (`LowerSound2d`)
@@ -76,7 +78,7 @@ public theorem arrayMkEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
     array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    rw [hstate_mem_unfold] at hm; dsimp only [scrFrame]; fperm hm
   let P : Post [i64] := fun (p, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 p) σ'
   have hspec : lcnfArrayMkEmptySpec (rt, cap, ()) mem P XT := by
@@ -88,8 +90,8 @@ public theorem arrayMkEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
       let arrObj := mkArrObj p 1#32 c []
       let σ' : HState := { σ with st := st', objs := arrObj :: σ.objs }
       have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-        exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+        rw [hstate_mem_unfold]; dsimp only [σ', scrFrame] at hmObj ⊢; rw [lcnfHeap.eq_2]
+        fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpre.2 p st' hp0 hp8 hpm hrem hcan⟩
     · rw [ite_eq_right hc] at hpre ⊢
       exact hX panicCapCode σ hpre mem hm
@@ -153,7 +155,7 @@ public theorem arrayPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold, lcnfHeap_eraseIdx σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [scrFrame, arrObj, childObjs]; ac_rfl)
+    dsimp only [scrFrame, arrObj, childObjs]; fperm hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArrayPushSpec (rt, arr, v, ()) mem P XT := by
@@ -176,10 +178,10 @@ public theorem arrayPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
         by_cases hrc1 : arrObj.rc = 1#32
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢
           rw [lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [scrFrame, newCap, rObj]; ac_rfl)
+          dsimp only [scrFrame, newCap, rObj] at hmObj ⊢; fperm hmObj
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢
           rw [lcnfHeap.eq_2, lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [scrFrame, newCap, rObj, arrObj]; ac_rfl)
+          dsimp only [scrFrame, newCap, rObj, arrObj] at hmObj ⊢; fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hpost r st' childObjs' hr0 hr8 hpm hrem hIn hcan hC1 hCn⟩
   have hsig : ("lcnf_array_push", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
@@ -230,7 +232,7 @@ public theorem arrayGet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
     cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    rw [hstate_mem_unfold] at hm; dsimp only [scrFrame]; fperm hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArrayGetSpec (rt, dv, arr, idx, BitVec.ofNat 64 mode, ()) mem P
@@ -259,8 +261,8 @@ public theorem arrayGet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
       let σ' : HState := { σ with objs := objs' }
       have hmPost : (σ'.mem rt ⋆ R) m' := by
         rw [hstate_mem_unfold]
-        dsimp only [σ', objs', ret]
-        exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+        dsimp only [σ', objs', ret, scrFrame] at hmObj ⊢
+        fperm hmObj
       exact ⟨σ', hinv, hmPost, hK⟩
     · refine ⟨fun h => absurd (by decide : (1#64 &&& 1#64) ≠ 0#64) h.1, fun m' hbmem _ => ?_⟩
       have hmEq : m' = mem := hbmem (by decide)
@@ -311,7 +313,7 @@ public theorem arraySet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
     cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    rw [hstate_mem_unfold] at hm; dsimp only [scrFrame]; fperm hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArraySetSpec (rt, arr, idx, v, 0#64, ()) mem P (fun _ _ _ _ => False) := by
@@ -329,7 +331,7 @@ public theorem arraySet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
           hm2eq hdec hmObj => ?_⟩
       let σ' : HState := { σ with st := st', objs := objs' }
       have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
+        rw [hstate_mem_unfold]; dsimp only [scrFrame, σ'] at hmObj ⊢; fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hpost r st' objs' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec⟩
     · rw [dite_eq_right hlt]
@@ -340,7 +342,7 @@ public theorem arraySet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
       refine ⟨hvOk, fun st' objs' m' hpm hrem hdec hmObj => ?_⟩
       let σ' : HState := { σ with st := st', objs := objs' }
       have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
+        rw [hstate_mem_unfold]; dsimp only [scrFrame, σ'] at hmObj ⊢; fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpost st' objs' hpm hrem hdec⟩
   have hsig : ("lcnf_array_set", [i64, i64, i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   have hids : ∀ a ∈ [arrArg, idxArg, vArg, imm64 0], argIdsBelow a n := by
@@ -360,12 +362,6 @@ public theorem arraySet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
   exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
-
-private theorem dite_true_false {c : Prop} [Decidable c] {t : c → Prop} {e : ¬c → Prop}
-    (ht : ∀ hc : c, t hc → False) (he : ∀ hnc : ¬c, e hnc → False) (h : dite c t e) : False := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
 
 private theorem hArrayPrimWp_other_false {op : String} {ws : List Word}
     {K : HPost} {X : HXPost} {σ : HState}

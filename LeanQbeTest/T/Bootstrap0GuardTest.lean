@@ -17,11 +17,8 @@ Enforces Seam 3 (`C-ACCEL-3`) architectural quarantine of `LeanQbe.T.Bootstrap0.
      `LeanQbe/T/Examples/LeanKernel/**`, `LeanQbe/T/FastInterp/**`, `LeanQbe/T/Native/**`, and
      `LeanQbe/Claims/**`.
    * **`0` transitive imports** of `LeanQbe.T.Bootstrap0.*` / `LeanQbeBootstrap0*` from
-     `LeanQbe/T/Examples/LeanKernel/**`, `LeanQbe/T/FastInterp/**`, `LeanQbe/T/Native/**`, and
-     `LeanQbe/T/LeanLCNF/Splice.lean`.
-   * **`0` transitive imports** of any non-shim `LeanQbe.T.Bootstrap0.*` module (`Types0`,
-     `Codec0*`, `Compiler0`, `Bridge0*`, `Mod0`, `PrintDir0*`, `Sound0*`, `StageC`) from
-     `LeanQbe/Claims/**`.
+     `LeanQbe/T/Examples/LeanKernel/**`, `LeanQbe/T/FastInterp/**`, `LeanQbe/T/Native/**`,
+     `LeanQbe/Claims/**`, and `LeanQbe/T/LeanLCNF/Splice.lean`.
 2. Smoke test of `LeanQbe.T.LeanLCNF.Splice` (`splice_lcnf_tflat!`, `lcnf_lower_thm!`,
    `reorderBy_perm`) with `0` `Bootstrap0` imports in the active `Environment` (`<= std3`).
 -/
@@ -97,9 +94,6 @@ private def isBootstrap0ModStr (s : String) : Bool :=
   s == "LeanQbeBootstrap0" || s.startsWith "LeanQbeBootstrap0." ||
   s == "LeanQbe.T.Bootstrap0" || s.startsWith "LeanQbe.T.Bootstrap0."
 
-private def isNonShimBootstrap0ModStr (s : String) : Bool :=
-  isBootstrap0ModStr s && s != "LeanQbe.T.Bootstrap0.Splice0"
-
 /-- Strip Lean line (`-- ...`) and nested block (`/- ... -/`) comments while tracking strings. -/
 private def stripComments (src : String) : String := Id.run do
   let cs := src.toList.toArray
@@ -139,7 +133,8 @@ private def parseHeaderImports (src : String) : List String := Id.run do
   let cleaned := stripComments src
   let mut imps : Array String := #[]
   for rawLine in cleaned.splitOn "\n" do
-    let toks := (rawLine.trimAscii.toString.splitOn " ").filter (!·.isEmpty)
+    let norm := String.ofList (rawLine.toList.map fun c => if c.isWhitespace then ' ' else c)
+    let toks := (norm.splitOn " ").filter (!·.isEmpty)
     match toks with
     | [] | ["module"] | ["prelude"] => pure ()
     | "import" :: "all" :: m :: _ | "import" :: m :: _
@@ -177,15 +172,13 @@ private def modToLocalPath? (m : String) : Option System.FilePath :=
     none
 
 private partial def checkTransitiveQuarantine : MetaM Unit := do
-  -- 1. Parser self-test (positive hit & comment-stripping negative test).
+  -- 1. Parser self-test (positive hit, tab-whitespace handling, & comment-stripping negative test).
   let samplePos := "module\n-- import LeanQbe.T.Bootstrap0.Codec0\n" ++
     "/- public import LeanQbe.T.Bootstrap0.Mod0 -/\n" ++
-    "public meta import LeanQbe.T.Bootstrap0.Splice0\nimport LeanQbeBootstrap0\ndef x := 1\n"
+    "public\tmeta\timport\tLeanQbe.T.Bootstrap0.Splice0\nimport \t LeanQbeBootstrap0\ndef x := 1\n"
   let parsedSample := parseHeaderImports samplePos
   if parsedSample != ["LeanQbe.T.Bootstrap0.Splice0", "LeanQbeBootstrap0"] ||
-     !(parsedSample.all isBootstrap0ModStr) ||
-     isNonShimBootstrap0ModStr "LeanQbe.T.Bootstrap0.Splice0" ||
-     !isNonShimBootstrap0ModStr "LeanQbe.T.Bootstrap0.Codec0" then
+     !(parsedSample.all isBootstrap0ModStr) then
     throwError "Bootstrap0GuardTest parser self-test failed: {parsedSample}"
 
   -- 2. Verify active `.olean` import closure of this test has 0 `Bootstrap0` modules.
@@ -199,8 +192,8 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
   let strictRoots :=
     [ "LeanQbe/T/Examples/LeanKernel"
     , "LeanQbe/T/FastInterp"
-    , "LeanQbe/T/Native" ]
-  let allRoots := strictRoots ++ ["LeanQbe/Claims"]
+    , "LeanQbe/T/Native"
+    , "LeanQbe/Claims" ]
   let mut cache : Std.HashMap String (List String) := {}
   let readModImports (m : String) (c : Std.HashMap String (List String)) :
       IO (List String × Std.HashMap String (List String)) := do
@@ -214,8 +207,7 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
       return (imps, c.insert m imps)
 
   let mut strictSeeds : Array String := #["LeanQbe.T.LeanLCNF.Splice"]
-  let mut claimsSeeds : Array String := #[]
-  for rootDir in allRoots do
+  for rootDir in strictRoots do
     let files ← liftM (m := IO) (collectLeanFiles (System.FilePath.mk rootDir))
     if files.isEmpty then
       throwError "Bootstrap0GuardTest found 0 .lean files under {rootDir}"
@@ -226,12 +218,9 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
       let badDirect := imps.filter isBootstrap0ModStr
       if !badDirect.isEmpty then
         throwError "{fp}: forbidden direct Bootstrap0 import(s): {badDirect}"
-      if rootDir == "LeanQbe/Claims" then
-        claimsSeeds := claimsSeeds.push mod
-      else
-        strictSeeds := strictSeeds.push mod
+      strictSeeds := strictSeeds.push mod
 
-  -- 4. Full BFS transitive closure check across strict roots + `LeanLCNF.Splice`.
+  -- 4. Full BFS transitive closure check across all 4 strict roots + `LeanLCNF.Splice`.
   let mut visitedStrict : Std.HashSet String := {}
   let mut queueStrict : List String := strictSeeds.toList
   while !queueStrict.isEmpty do
@@ -248,24 +237,6 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
         for nxt in imps do
           if !visitedStrict.contains nxt then
             queueStrict := nxt :: queueStrict
-
-  -- 5. Full BFS transitive closure check across `LeanQbe/Claims/**` (0 non-shim `Bootstrap0` deps).
-  let mut visitedClaims : Std.HashSet String := {}
-  let mut queueClaims : List String := claimsSeeds.toList
-  while !queueClaims.isEmpty do
-    match queueClaims with
-    | [] => break
-    | cur :: rest =>
-      queueClaims := rest
-      if !visitedClaims.contains cur then
-        visitedClaims := visitedClaims.insert cur
-        if isNonShimBootstrap0ModStr cur then
-          throwError "LeanQbe/Claims closure transitively reached Bootstrap0 module `{cur}`"
-        let (imps, c') ← liftM (m := IO) (readModImports cur cache)
-        cache := c'
-        for nxt in imps do
-          if !visitedClaims.contains nxt then
-            queueClaims := nxt :: queueClaims
 
 #eval checkTransitiveQuarantine
 

@@ -2,6 +2,7 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof3
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof4`)
@@ -41,7 +42,7 @@ theorem factAcc_eq_mul (n acc : Nat) : FactLoop.factAcc n acc = acc * natFact n 
   | succ k ih =>
     rw [FactLoop.factAcc.eq_1]
     simp only [Nat.succ_ne_zero, ↓reduceDIte, Nat.succ_sub_one, ih, natFact]
-    ac_rfl
+    exact Nat.mul_assoc _ _ _
 
 private theorem factAcc_succ_step (k acc : Nat) :
     FactLoop.factAcc (k + 1) acc = FactLoop.factAcc k ((k + 1) * acc) := by
@@ -352,15 +353,11 @@ private theorem limbLenNat_pos_lt63 {k : Nat} (hp : 0 < k) (hk : k < 2 ^ 63) :
 
 private theorem and_zero_of_and_one_zero {x y : BitVec 64} (hx : x &&& 1#64 = 0#64) :
     (x &&& y) &&& 1#64 = 0#64 := by
-  calc (x &&& y) &&& 1#64 = (x &&& 1#64) &&& y := by ac_rfl
-    _ = 0#64 &&& y := by rw [hx]
-    _ = 0#64 := BitVec.zero_and
+  rw [BitVec.and_assoc, BitVec.and_comm y 1#64, ← BitVec.and_assoc, hx, BitVec.zero_and]
 
 private theorem boxNat_and_boxNat_and_one {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     (boxNat a &&& boxNat b) &&& 1#64 = 1#64 := by
-  rw [show (boxNat a &&& boxNat b) &&& 1#64 = (boxNat a &&& 1#64) &&& (boxNat b &&& 1#64) by
-    ac_rfl, boxNat_and_one ha, boxNat_and_one hb]
-  decide
+  rw [BitVec.and_assoc, boxNat_and_one hb, boxNat_and_one ha]
 
 theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
     {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
@@ -370,7 +367,7 @@ theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
     wp Γ Q X (.call f args k) m :=
   ⟨P, X, hcall, hk, fun _ _ _ _ hx => hx⟩
 
-@[expose] def decRefExpr (rt ptr : Val i64) (cont : Expr Val Cont [i64]) :
+private def decRefExpr (rt ptr : Val i64) (cont : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   .let_ (_root_.LeanQbe.T.op2 (OpCode.and i64) (.var ptr) (.imm 1#64)) fun b =>
   .let_ (_root_.LeanQbe.T.op2 (OpCode.ne i64) (.var b.1) (.imm 0#64)) fun c =>
@@ -386,7 +383,7 @@ theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
       .let_ (_root_.LeanQbe.T.op2 (OpCode.sub i32) (.var rc) (.var sub1.1)) fun nrc =>
       .store (.var nrc.1) (.var ptr) (.jump J.1 ())))
 
-@[expose] def factAccSubExpr (rt cn : Val i64)
+private def factAccSubExpr (rt cn : Val i64)
     (cont : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .let_ (_root_.LeanQbe.T.op2 (OpCode.and i64) (.var cn) (.imm 3#64)) fun v4 =>
   .let_ (_root_.LeanQbe.T.op2 (OpCode.and i64) (.var v4.1) (.imm 1#64)) fun v5 =>
@@ -401,7 +398,7 @@ theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
     (.call "lcnf_nat_slow" (as := [i64, i64, i64, i64]) (bs := [i64])
       (.var rt, .imm 2#64, .var cn, .imm 3#64, ()) fun v38 => .jump J.1 (.var v38.1, ()))
 
-@[expose] def factAccMulExpr (rt cn ca : Val i64)
+private def factAccMulExpr (rt cn ca : Val i64)
     (cont : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .let_ (_root_.LeanQbe.T.op2 (OpCode.and i64) (.var ca) (.var cn)) fun v7 =>
   .let_ (_root_.LeanQbe.T.op2 (OpCode.and i64) (.var v7.1) (.imm 1#64)) fun v8 =>
@@ -424,7 +421,7 @@ theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
     (.call "lcnf_nat_slow" (as := [i64, i64, i64, i64]) (bs := [i64])
       (.var rt, .imm 3#64, .var ca, .var cn, ()) fun v34 => .jump J.1 (.var v34.1, ()))
 
-@[expose] def factAccHoas (rt n0 acc0 : Val i64) : Expr Val Cont [i64] :=
+private def factAccHoas (rt n0 acc0 : Val i64) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64]])
     (fun J0 => .cons (fun xs0 =>
       let cn := xs0.1; let ca := xs0.2.1
@@ -777,7 +774,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
           simp [mpzTag, closureTag, arrayTag,
             sarrayTag, stringTag]
         rw [hfocus, haccAt, hobjMem] at hm3
-        exact sep_cast hm3 (by ac_rfl)
+        fperm hm3
       have hldAcc : loadVal m3 i32 ca = some 1#32 := by
         rw [← haccAddr, ← haccRc]; exact loadVal_i32_cell64_header hm3_acc
       refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hldAcc) ?_
@@ -789,9 +786,9 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
             (cell64 (rt + 33672#64) scr ⋆
               cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs1.length) ⋆
               array64 scr scrLimbs1 ⋆ R)) m3 := by
-        unfold bigNumRtInv at hm3; exact sep_cast hm3 (by ac_rfl)
+        unfold bigNumRtInv at hm3; fperm hm3
       have hm3_heap : (lcnfHeap (newObj :: objs) ⋆
-          (bigNumRtInv rt st1 scr scrLimbs1 ⋆ R)) m3 := sep_cast hm3 (by ac_rfl)
+          (bigNumRtInv rt st1 scr scrLimbs1 ⋆ R)) m3 := by fperm hm3
       have hndAddrs := lcnfHeap_nodup_addrs hm3_heap
       simp only [List.map_cons, List.nodup_cons, List.mem_map] at hndAddrs
       have hneAddr : newObj.addr ≠ ca := fun heq =>
@@ -823,10 +820,10 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
       · rintro ⟨⟩ m5 ⟨st2, objs2, hpr2, hrem2, hdecRel, hm5⟩
         have hm5_inv :
             (bigNumRtInv rt st2 scr scrLimbs1 ⋆ lcnfHeap objs2 ⋆ R) m5 := by
-          unfold bigNumRtInv; exact sep_cast hm5 (by ac_rfl)
+          unfold bigNumRtInv; fperm hm5
         have hm5_heap : (lcnfHeap objs2 ⋆
             (bigNumRtInv rt st2 scr scrLimbs1 ⋆ R)) m5 := by
-          unfold bigNumRtInv; exact sep_cast hm5 (by ac_rfl)
+          unfold bigNumRtInv; fperm hm5
         have hstepDec := decColdRel_mpz_step
           (sep_mono2 (fun _ h => h) (fun _ _ => trivial) m3 hm3_heap)
           hnewCan.2.1 hnewRc haccMem haccCan.2.1 hobjsCl (haccAddr.symm ▸ hdecRel)

@@ -6,6 +6,7 @@ public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -44,10 +45,9 @@ open Runtime.Spec Runtime.Spec.Strings
 
 private theorem tree_boxNat_and_one {n : Nat} (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64 : BitVec 64).toNat = 1 := by decide
-  have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, boxNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
 private theorem tree_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
@@ -70,7 +70,7 @@ private theorem tree_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 
   [1#8, 0#8, 0#8, 0#8, 32#8, 0#8, 3#8, 1#8]
 
 /-- Raw byte image of `treeNodeHdrBytes`, matching `LcnfObj.header` for a `Tree.node` cell. -/
-theorem treeNodeHdrBytes_matches_lcnfObj (p v l r : BitVec 64) :
+private theorem treeNodeHdrBytes_matches_lcnfObj (p v l r : BitVec 64) :
     bytesOf (t := i8) treeNodeHdrBytes =
       Int.toBytes 8 (LcnfObj.header
         { addr := p, rc := 1#32, csSz := 32, other := 3, tag := 1,
@@ -98,39 +98,32 @@ private theorem treeNodeAt_load_tag {p v l r : BitVec 64} {R : Mem 64 → Prop} 
     loadVal m i8 (p + 7#64) = some 1#8 := by
   unfold treeNodeAt at hm
   have hm' : (array (t := i8) p treeNodeHdrBytes ⋆
-      (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+      (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)) m := by fperm hm
   exact loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
 
 private theorem treeNodeAt_load_val {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
     loadVal m i64 (p + 8#64) = some v := by
   unfold treeNodeAt at hm
-  have hm' : (cell64 (p + 8#64) v ⋆
-      (array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 16#64) l ⋆
-        cell64 (p + 24#64) r ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact loadVal_cell64 hm'
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)
+    (by fperm hm)
 
 private theorem treeNodeAt_load_left {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
     loadVal m i64 (p + 16#64) = some l := by
   unfold treeNodeAt at hm
-  have hm' : (cell64 (p + 16#64) l ⋆
-      (array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆
-        cell64 (p + 24#64) r ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact loadVal_cell64 hm'
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ cell64 (p + 24#64) r ⋆ R)
+    (by fperm hm)
 
 private theorem treeNodeAt_load_right {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
     loadVal m i64 (p + 24#64) = some r := by
   unfold treeNodeAt at hm
-  have hm' : (cell64 (p + 24#64) r ⋆
-      (array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆
-        cell64 (p + 16#64) l ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact loadVal_cell64 hm'
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ R)
+    (by fperm hm)
 
 /-! ## 2. Reusable Lowered-IR Pattern WP Lemmas -/
 
@@ -342,12 +335,8 @@ private theorem treeSum_step_wp {Γcall : Env} {d : Nat}
     obtain ⟨hp0, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨pl, hm2⟩ := sep_ex_l.mp hm1
     obtain ⟨pr, hmNode⟩ := sep_ex_l.mp hm2
-    have hNodeR : (treeNodeAt p (boxNat v) pl pr ⋆ (treeNatAt pl l ⋆ treeNatAt pr r ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hLeftR : (treeNatAt pl l ⋆ (treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pr r ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hRightR : (treeNatAt pr r ⋆ (treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pl l ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
+    have hNodeR : (treeNodeAt p (boxNat v) pl pr ⋆ (treeNatAt pl l ⋆ treeNatAt pr r ⋆ R)) m := by
+      fperm hmNode
     have hldTag := treeNodeAt_load_tag hNodeR
     have hldVal := treeNodeAt_load_val hNodeR
     have hldL := treeNodeAt_load_left hNodeR
@@ -372,7 +361,7 @@ private theorem treeSum_step_wp {Γcall : Env} {d : Nat}
     have hCallL : Γcall treeDemoSumName [i64, i64] [i64] (rt, pl, ()) m PL X :=
       hrec l.depth hdepL (rt, pl, ()) m PL X
         ⟨l, treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pr r ⋆ R,
-          Nat.le_refl _, hsumL, hLeftR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hsumL, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PL, X, hCallL, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨slVal, ⟨⟩⟩ m1 ⟨hslEq, hm1'⟩
     subst m1
@@ -383,7 +372,7 @@ private theorem treeSum_step_wp {Γcall : Env} {d : Nat}
     have hCallR : Γcall treeDemoSumName [i64, i64] [i64] (rt, pr, ()) m PR X :=
       hrec r.depth hdepR (rt, pr, ()) m PR X
         ⟨r, treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pl l ⋆ R,
-          Nat.le_refl _, hsumR, hRightR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hsumR, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PR, X, hCallR, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨srVal, ⟨⟩⟩ m2 ⟨hsrEq, hm2'⟩
     subst m2
@@ -425,12 +414,8 @@ private theorem treeSize_step_wp {Γcall : Env} {d : Nat}
     obtain ⟨hp0, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨pl, hm2⟩ := sep_ex_l.mp hm1
     obtain ⟨pr, hmNode⟩ := sep_ex_l.mp hm2
-    have hNodeR : (treeNodeAt p (boxNat v) pl pr ⋆ (treeNatAt pl l ⋆ treeNatAt pr r ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hLeftR : (treeNatAt pl l ⋆ (treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pr r ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hRightR : (treeNatAt pr r ⋆ (treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pl l ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
+    have hNodeR : (treeNodeAt p (boxNat v) pl pr ⋆ (treeNatAt pl l ⋆ treeNatAt pr r ⋆ R)) m := by
+      fperm hmNode
     have hldTag := treeNodeAt_load_tag hNodeR
     have hldL := treeNodeAt_load_left hNodeR
     have hldR := treeNodeAt_load_right hNodeR
@@ -452,7 +437,7 @@ private theorem treeSize_step_wp {Γcall : Env} {d : Nat}
     have hCallL : Γcall treeDemoSizeName [i64, i64] [i64] (rt, pl, ()) m PL X :=
       hrec l.depth hdepL (rt, pl, ()) m PL X
         ⟨l, treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pr r ⋆ R,
-          Nat.le_refl _, hszL, hLeftR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hszL, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PL, X, hCallL, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨slVal, ⟨⟩⟩ m1 ⟨hslEq, hm1'⟩
     subst m1
@@ -463,7 +448,7 @@ private theorem treeSize_step_wp {Γcall : Env} {d : Nat}
     have hCallR : Γcall treeDemoSizeName [i64, i64] [i64] (rt, pr, ()) m PR X :=
       hrec r.depth hdepR (rt, pr, ()) m PR X
         ⟨r, treeNodeAt p (boxNat v) pl pr ⋆ treeNatAt pl l ⋆ R,
-          Nat.le_refl _, hszR, hRightR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hszR, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PR, X, hCallR, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨srVal, ⟨⟩⟩ m2 ⟨hsrEq, hm2'⟩
     subst m2
@@ -767,7 +752,7 @@ theorem treeDemoCert_treeSize_eventually
     treeNodeBytes (boxNat 5) 1#64 1#64) ++
    treeNodeBytes (boxNat 30) 1#64 1#64)
 
-theorem treeNodeBytes_length (v l r : BitVec 64) : (treeNodeBytes v l r).length = 32 := by
+private theorem treeNodeBytes_length (v l r : BitVec 64) : (treeNodeBytes v l r).length = 32 := by
   rw [treeNodeBytes, List.length_append, bytes64_length]
   have hHdr : (bytesOf (t := i8) treeNodeHdrBytes).length = 8 := by decide
   rw [hHdr]; simp
@@ -796,12 +781,12 @@ private theorem treeNodeBytes_ok (p v l r : BitVec 64) :
       simp only [array64_cons, array64_nil, sep_emp]
       have h16 : (p + 8#64) + 8 = p + 16#64 := by bv_omega
       have h24 : (p + 16#64) + 8 = p + 24#64 := by bv_omega
-      rw [h16, h24]; ac_rfl
+      rw [h16, h24]; sep_perm
     rwa [← ha]
   have hAll := tree_sep_append_bytes
     (by decide : (bytesOf (t := i8) treeNodeHdrBytes).length = 8)
     (by rw [bytes64_length]; simp : (bytes64 [v, l, r]).length = 24) (by decide) hHdr hFlds'
-  exact sep_cast hAll (by unfold treeNodeAt; ac_rfl)
+  unfold treeNodeAt; fperm hAll
 
 private theorem treeNatAt_leaf_node (p : BitVec 64) (v : Nat) (hp0 : (p &&& 1#64) = 0#64) :
     treeNatAt p (.node v .leaf .leaf) ((treeNodeBytes (boxNat v) 1#64 1#64).At p) := by
@@ -851,21 +836,21 @@ theorem sampleTree_treeNatAt :
       funext m
       exact propext ⟨fun h => by
         have h' : ((treeNodeAt 0x1020#64 (boxNat 20) 1#64 0x1040#64 ⋆
-            treeNatAt 0x1040#64 (.node 5 .leaf .leaf)) ⋆ treeNatAt 1#64 .leaf) m :=
-          sep_cast h (by ac_rfl)
+            treeNatAt 0x1040#64 (.node 5 .leaf .leaf)) ⋆ treeNatAt 1#64 .leaf) m := by
+          fperm h
         obtain ⟨_, hm⟩ := sep_pure_r.mp h'; rwa [sep_emp] at hm,
         fun h => by
           have h' : ((treeNodeAt 0x1020#64 (boxNat 20) 1#64 0x1040#64 ⋆
               treeNatAt 0x1040#64 (.node 5 .leaf .leaf)) ⋆ treeNatAt 1#64 .leaf) m :=
             sep_pure_r.mpr ⟨rfl, by rwa [sep_emp]⟩
-          exact sep_cast h' (by ac_rfl)⟩
+          fperm h'⟩
     rw [hswap]
     exact hsep
   have hSubLR := tree_sep_append_bytes hLenL hLen3 (by decide) hLeft hNode30
   refine ⟨by decide, 0x1020#64, 0x1060#64, ?_⟩
   have hRoot := tree_sep_append_bytes hLen0 hLenLR (by decide)
     (treeNodeBytes_ok 0x1000#64 (boxNat 10) 0x1020#64 0x1060#64) hSubLR
-  exact sep_cast hRoot (by ac_rfl)
+  fperm hRoot
 
 /-- Concrete proof that `([] : List UInt8).At 0x1000#64` realizes `Tree.leaf` at `1#64`. -/
 theorem sampleTreeLeaf_treeNatAt :

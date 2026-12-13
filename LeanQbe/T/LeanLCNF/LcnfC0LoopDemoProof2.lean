@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof1
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof2`)
@@ -516,7 +517,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       bytes (rev + 24#64) revBs ⋆ cell64 rev baHeaderWord ⋆ cell64 (rev + 8#64) dlen ⋆
       cell64 (rev + 16#64) 40#64 ⋆ lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
       cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m := by
-    unfold twoLimbTail at hmk; exact sep_cast hmk (by ac_rfl)
+    unfold twoLimbTail at hmk; fperm hmk
   refine ⟨st3, _, Or.inr hreq_le, hmk_rt, ?_⟩
   intro s st4 m5 hs0 hs8 hpr4 hrem4 _ hm5
   have hm5_reg :
@@ -529,7 +530,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
           array64 (tmp + 16#64) [0#64, 0#64] ⋆ bytes (rev + 24#64) revBs ⋆
           cell64 rev baHeaderWord ⋆ cell64 (rev + 8#64) dlen ⋆ cell64 (rev + 16#64) 40#64 ⋆
           lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
-          cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m5 := sep_cast hm5 (by ac_rfl)
+          cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m5 := by fperm hm5
   obtain ⟨sBs0, hsBs0Len, hm5_bs⟩ :=
     region_pop_bytes (k := dlen.toNat) (Nat.le_refl _) (by omega) hm5_reg
   rw [Nat.sub_self, region_zero, sep_emp] at hm5_bs
@@ -551,7 +552,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
             cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr)
     (fun (idx, ()) _ => dlen.toNat - idx.toNat) ?_ ?_
   · intro Jr hJr
-    exact hJr (0#64, ()) m5 ⟨sBs0, Nat.zero_le _, hsBs0Len, by simp, sep_cast hm5_bs (by ac_rfl)⟩
+    exact hJr (0#64, ()) m5 ⟨sBs0, Nat.zero_le _, hsBs0Len, by simp, by fperm hm5_bs⟩
   · rintro Jr ⟨idx, ⟨⟩⟩ mr ⟨sBs, hidxLe, hsBsL, hsBsTake, hmr⟩ hRecR
     t_wp_unfold
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
@@ -567,8 +568,8 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
                 (strAllocBytes (dlen + 1#64).toNat - (32 + dlen.toNat + 1)) ⋆
               cell64 (rev + 8#64) dlen ⋆ cell64 rev baHeaderWord ⋆ cell64 (rev + 16#64) 40#64 ⋆
               array64 (tmp + 16#64) [0#64, 0#64] ⋆ lcnfHeap objs' ⋆
-              cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr :=
-        sep_cast hmr (by ac_rfl)
+              cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr := by
+        fperm hmr
       have hld := r2_c0_load_bytes_bv (a := rev + 24#64) (i := dlen - 1#64 - idx)
         hmr_r (by rw [hsub, hrevL]; omega) (by rw [hrevL]; decide)
       refine ⟨BitVec.ofNat 8 (revBs[(dlen - 1#64 - idx).toNat]).toNat, by simpa using hld, ?_⟩
@@ -637,22 +638,20 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
               cell64 (rev + 16#64) 40#64 ⋆ bytes (rev + 24#64) revBs ⋆
               array64 (tmp + 16#64) [0#64, 0#64] ⋆ lcnfHeap objs' ⋆
               cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr := by
-        rw [← hdl1_bv, ← hdl_bv, hdecL, ← hdl1_nat]
-        exact sep_cast hmr (by ac_rfl)
+        rw [← hdl1_bv, ← hdl_bv, hdecL, ← hdl1_nat]; fperm hmr
       have hhm_str :
           (cell64 rev baHeaderWord ⋆ cell64 (rev + 8#64) dlen ⋆ cell64 (rev + 16#64) 40#64 ⋆
             bytes (rev + 24#64) revBs ⋆
             (lcnfObjMem sObj ⋆ rtC0Inv rt st4 ⋆ array64 (tmp + 16#64) [0#64, 0#64] ⋆
               lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
               cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr := by
-        have hmem := mkStrObj_mem_of_parts (cap := dec.length + 1) (len := dec.length)
-          (by dsimp only [strMaxCap]; rw [hdecL]; omega) (by rw [hdecL]; omega) hmr_str
-        exact sep_cast hmem (by ac_rfl)
+        fperm (mkStrObj_mem_of_parts (cap := dec.length + 1) (len := dec.length)
+          (by dsimp only [strMaxCap]; rw [hdecL]; omega) (by rw [hdecL]; omega) hmr_str)
       have hm_freeRev :
           (rtC0Inv rt st4 ⋆ freeObjLayout rev (sarrayAllocBytes 40) baHeaderWord ⋆
             (lcnfObjMem sObj ⋆ array64 (tmp + 16#64) [0#64, 0#64] ⋆ lcnfHeap objs' ⋆
-              cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr :=
-        sep_cast (sarrayFreeLayout_of_parts hrevL hhm_str) (by ac_rfl)
+              cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mr := by
+        fperm (sarrayFreeLayout_of_parts hrevL hhm_str)
       apply wp_call_step
       dsimp only [vals, Arg.val]
       apply rtC0CoreEnv_le_loopRtEnv
@@ -668,12 +667,11 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       have hm6' :
           (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
             array64 (tmp + 16#64) [0#64, 0#64] ⋆
-            (rtC0Inv rt st5 ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs' ⋆ R)) m6 :=
-        sep_cast hm6 (by ac_rfl)
+            (rtC0Inv rt st5 ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs' ⋆ R)) m6 := by fperm hm6
       have hm_freeTmp :
           (rtC0Inv rt st5 ⋆ freeObjLayout tmp (mpzAllocBytes 2) mpzHeaderWord ⋆
-            (lcnfObjMem sObj ⋆ lcnfHeap objs' ⋆ R)) m6 :=
-        sep_cast (mpzFreeLayout_of_parts rfl hm6') (by ac_rfl)
+            (lcnfObjMem sObj ⋆ lcnfHeap objs' ⋆ R)) m6 := by
+        fperm (mpzFreeLayout_of_parts rfl hm6')
       apply wp_call_step
       dsimp only [vals, Arg.val]
       apply rtC0CoreEnv_le_loopRtEnv
@@ -688,6 +686,6 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       intro st6 m7 hpr6 hrem6 _ hm7
       t_wp_unfold
       exact hk s st6 m7 hs0 hs8 (hpr4.trans (hpr5.trans hpr6)) (by omega) hsObj_canon
-        (sep_cast hm7 (by ac_rfl))
+        (by fperm hm7)
 
 end LeanQbe.T.LeanLCNF

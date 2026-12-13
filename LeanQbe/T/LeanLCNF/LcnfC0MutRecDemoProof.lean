@@ -6,6 +6,7 @@ public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -43,10 +44,9 @@ open Runtime.Spec Runtime.Spec.Strings
 
 private theorem mr_boxNat_and_one {n : Nat} (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64 : BitVec 64).toNat = 1 := by decide
-  have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, boxNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
 private theorem mr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
@@ -72,13 +72,13 @@ private theorem mr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63
 @[expose] def forestConsHdrBytes : List (Val i8) :=
   [1#8, 0#8, 0#8, 0#8, 24#8, 0#8, 2#8, 1#8]
 
-theorem roseNodeHdrBytes_matches_lcnfObj (p v cs : BitVec 64) :
+private theorem roseNodeHdrBytes_matches_lcnfObj (p v cs : BitVec 64) :
     bytesOf (t := i8) roseNodeHdrBytes =
       Int.toBytes 8 (LcnfObj.header
         { addr := p, rc := 1#32, csSz := 24, other := 2, tag := 0, fields := [v, cs] }).toInt := by
   dsimp only [LcnfObj.header]; decide
 
-theorem forestConsHdrBytes_matches_lcnfObj (p hd tl : BitVec 64) :
+private theorem forestConsHdrBytes_matches_lcnfObj (p hd tl : BitVec 64) :
     bytesOf (t := i8) forestConsHdrBytes =
       Int.toBytes 8 (LcnfObj.header
         { addr := p, rc := 1#32, csSz := 24, other := 2, tag := 1, fields := [hd, tl] }).toInt := by
@@ -111,33 +111,33 @@ end
 private theorem roseNodeAt_load_val {p v cs : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 8#64) = some v := by
   unfold roseNodeAt at hm
-  exact loadVal_cell64 (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 16#64) cs ⋆ R)
-    (sep_cast hm (by ac_rfl))
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 16#64) cs ⋆ R) (by fperm hm)
 
 private theorem roseNodeAt_load_cs {p v cs : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 16#64) = some cs := by
   unfold roseNodeAt at hm
-  exact loadVal_cell64 (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ R)
-    (sep_cast hm (by ac_rfl))
+  exact loadVal_cell64 (m := m) (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ R)
+    (by fperm hm)
 
 private theorem forestConsAt_load_tag {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i8 (p + 7#64) = some 1#8 := by
   unfold forestConsAt at hm
   have hm' : (array (t := i8) p forestConsHdrBytes ⋆
-      (cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl ⋆ R)) m := by fperm hm
   exact loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
 
 private theorem forestConsAt_load_hd {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 8#64) = some hd := by
   unfold forestConsAt at hm
-  exact loadVal_cell64 (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 16#64) tl ⋆ R)
-    (sep_cast hm (by ac_rfl))
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 16#64) tl ⋆ R) (by fperm hm)
 
 private theorem forestConsAt_load_tl {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 16#64) = some tl := by
   unfold forestConsAt at hm
-  exact loadVal_cell64 (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 8#64) hd ⋆ R)
-    (sep_cast hm (by ac_rfl))
+  exact loadVal_cell64 (m := m)
+    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 8#64) hd ⋆ R) (by fperm hm)
 
 /-! ## 2. Reusable Lowered-IR Pattern WP Helpers -/
 
@@ -310,10 +310,7 @@ private theorem roseSum_step_wp {Γcall : Env} {d : Nat}
   | node v cs =>
     obtain ⟨_, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨pcs, hmNode⟩ := sep_ex_l.mp hm1
-    have hNodeR : (roseNodeAt p (boxNat v) pcs ⋆ (forestNatAt pcs cs ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hCsR : (forestNatAt pcs cs ⋆ (roseNodeAt p (boxNat v) pcs ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
+    have hNodeR : (roseNodeAt p (boxNat v) pcs ⋆ (forestNatAt pcs cs ⋆ R)) m := by fperm hmNode
     have hldVal := roseNodeAt_load_val hNodeR
     have hldCs := roseNodeAt_load_cs hNodeR
     have hdepCs : MutRecDemo.forestDepth cs < d := by
@@ -328,7 +325,7 @@ private theorem roseSum_step_wp {Γcall : Env} {d : Nat}
     let PF : Post [i64] := fun s m' => s = (boxNat (MutRecDemo.forestSum cs), ()) ∧ m' = m
     have hCallF : Γcall mutRecDemoForestName [i64, i64] [i64] (rt, pcs, ()) m PF X :=
       hrecF (MutRecDemo.forestDepth cs) hdepCs (rt, pcs, ()) m PF X
-        ⟨cs, roseNodeAt p (boxNat v) pcs ⋆ R, Nat.le_refl _, hsumCs, hCsR, ⟨rfl, rfl⟩⟩
+        ⟨cs, roseNodeAt p (boxNat v) pcs ⋆ R, Nat.le_refl _, hsumCs, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PF, X, hCallF, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨sVal, ⟨⟩⟩ m1 ⟨hsEq, hm1'⟩; subst m1
     obtain rfl : sVal = boxNat (MutRecDemo.forestSum cs) := (Prod.ext_iff.mp hsEq).1
@@ -367,12 +364,8 @@ private theorem forestSum_step_wp {Γcall : Env} {d : Nat}
     obtain ⟨hp0, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨phd, hm2⟩ := sep_ex_l.mp hm1
     obtain ⟨ptl, hmNode⟩ := sep_ex_l.mp hm2
-    have hNodeR : (forestConsAt p phd ptl ⋆ (roseNatAt phd hd ⋆ forestNatAt ptl tl ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hHdR : (roseNatAt phd hd ⋆ (forestConsAt p phd ptl ⋆ forestNatAt ptl tl ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hTlR : (forestNatAt ptl tl ⋆ (forestConsAt p phd ptl ⋆ roseNatAt phd hd ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
+    have hNodeR : (forestConsAt p phd ptl ⋆ (roseNatAt phd hd ⋆ forestNatAt ptl tl ⋆ R)) m := by
+      fperm hmNode
     have hldTag := forestConsAt_load_tag hNodeR
     have hldHd := forestConsAt_load_hd hNodeR
     have hldTl := forestConsAt_load_tl hNodeR
@@ -395,7 +388,7 @@ private theorem forestSum_step_wp {Γcall : Env} {d : Nat}
     have hCallH : Γcall mutRecDemoRoseName [i64, i64] [i64] (rt, phd, ()) m PH X :=
       hrecR (MutRecDemo.roseDepth hd) hdepHd (rt, phd, ()) m PH X
         ⟨hd, forestConsAt p phd ptl ⋆ forestNatAt ptl tl ⋆ R,
-          Nat.le_refl _, hsumHd, hHdR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hsumHd, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PH, X, hCallH, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨shVal, ⟨⟩⟩ m1 ⟨hshEq, hm1'⟩; subst m1
     obtain rfl : shVal = boxNat (MutRecDemo.roseSum hd) := (Prod.ext_iff.mp hshEq).1
@@ -403,7 +396,7 @@ private theorem forestSum_step_wp {Γcall : Env} {d : Nat}
     have hCallT : Γcall mutRecDemoForestName [i64, i64] [i64] (rt, ptl, ()) m PT X :=
       hrecF (MutRecDemo.forestDepth tl) hdepTl (rt, ptl, ()) m PT X
         ⟨tl, forestConsAt p phd ptl ⋆ roseNatAt phd hd ⋆ R,
-          Nat.le_refl _, hsumTl, hTlR, ⟨rfl, rfl⟩⟩
+          Nat.le_refl _, hsumTl, by fperm hmNode, ⟨rfl, rfl⟩⟩
     refine ⟨PT, X, hCallT, ?_, fun _ _ _ _ hx => hx⟩
     rintro ⟨stVal, ⟨⟩⟩ m2 ⟨hstEq, hm2'⟩; subst m2
     obtain rfl : stVal = boxNat (MutRecDemo.forestSum tl) := (Prod.ext_iff.mp hstEq).1
@@ -700,12 +693,13 @@ theorem mutRecDemoCert_forestSum_eventually
 @[expose] def sampleRoseBytes : List UInt8 :=
   roseNodeBytes (boxNat 10) 0x1018#64 ++ sampleForestBytes
 
-theorem roseNodeBytes_length (v cs : BitVec 64) : (roseNodeBytes v cs).length = 24 := by
+private theorem roseNodeBytes_length (v cs : BitVec 64) : (roseNodeBytes v cs).length = 24 := by
   rw [roseNodeBytes, List.length_append, bytes64_length]
   have hHdr : (bytesOf (t := i8) roseNodeHdrBytes).length = 8 := by decide
   rw [hHdr]; simp
 
-theorem forestConsBytes_length (hd tl : BitVec 64) : (forestConsBytes hd tl).length = 24 := by
+private theorem forestConsBytes_length (hd tl : BitVec 64) :
+    (forestConsBytes hd tl).length = 24 := by
   rw [forestConsBytes, List.length_append, bytes64_length]
   have hHdr : (bytesOf (t := i8) forestConsHdrBytes).length = 8 := by decide
   rw [hHdr]; simp
@@ -734,10 +728,10 @@ private theorem roseNodeBytes_ok (p v cs : BitVec 64) :
     array_bytes (t := i8) p roseNodeHdrBytes (by decide)
   have hFlds : (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) cs) ((bytes64 [v, cs]).At (p + 8#64)) := by
     rw [← array64_two_eq]; exact array64_bytes (p + 8#64) [v, cs] (by simp)
-  exact sep_cast (mr_sep_append
+  have hAll := mr_sep_append
     (by decide : (bytesOf (t := i8) roseNodeHdrBytes).length = 8)
-    (by rw [bytes64_length]; simp : (bytes64 [v, cs]).length = 16) (by decide) hHdr hFlds)
-    (by unfold roseNodeAt; ac_rfl)
+    (by rw [bytes64_length]; simp : (bytes64 [v, cs]).length = 16) (by decide) hHdr hFlds
+  unfold roseNodeAt; fperm hAll
 
 private theorem forestConsBytes_ok (p hd tl : BitVec 64) :
     forestConsAt p hd tl ((forestConsBytes hd tl).At p) := by
@@ -746,10 +740,10 @@ private theorem forestConsBytes_ok (p hd tl : BitVec 64) :
   have hFlds : (cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl)
       ((bytes64 [hd, tl]).At (p + 8#64)) := by
     rw [← array64_two_eq]; exact array64_bytes (p + 8#64) [hd, tl] (by simp)
-  exact sep_cast (mr_sep_append
+  have hAll := mr_sep_append
     (by decide : (bytesOf (t := i8) forestConsHdrBytes).length = 8)
-    (by rw [bytes64_length]; simp : (bytes64 [hd, tl]).length = 16) (by decide) hHdr hFlds)
-    (by unfold forestConsAt; ac_rfl)
+    (by rw [bytes64_length]; simp : (bytes64 [hd, tl]).length = 16) (by decide) hHdr hFlds
+  unfold forestConsAt; fperm hAll
 
 private theorem roseNatAt_leaf (p : BitVec 64) (v : Nat) (hp0 : (p &&& 1#64) = 0#64) :
     roseNatAt p (.node v .nil) ((roseNodeBytes (boxNat v) 1#64).At p) := by
@@ -767,7 +761,7 @@ private theorem forestNatAt_single {p : BitVec 64} {bs : List UInt8} {n : Nat}
   have hnil : ((forestConsAt p (p + 24#64) 1#64 ⋆ roseNatAt (p + 24#64) hd) ⋆
       forestNatAt 1#64 .nil) ((forestConsBytes (p + 24#64) 1#64 ++ bs).At p) :=
     sep_pure_r.mpr ⟨rfl, by rwa [sep_emp]⟩
-  exact sep_cast hnil (by ac_rfl)
+  fperm hnil
 
 private theorem forestNatAt_cons_join {p : BitVec 64} {bsHd bsTl : List UInt8} {nHd nTl : Nat}
     {hd : MutRecDemo.Rose} {tl : MutRecDemo.Forest}
@@ -783,7 +777,8 @@ private theorem forestNatAt_cons_join {p : BitVec 64} {bsHd bsTl : List UInt8} {
     (forestConsBytes_ok p (p + 24#64) (p + BitVec.ofNat 64 (24 + nHd))) hhd
   have hLenL : (forestConsBytes (p + 24#64) (p + BitVec.ofNat 64 (24 + nHd)) ++ bsHd).length =
       24 + nHd := by rw [List.length_append, forestConsBytes_length, h1]
-  exact sep_cast (mr_sep_append hLenL h2 hfit2 hL htl) (by ac_rfl)
+  have hJoin := mr_sep_append hLenL h2 hfit2 hL htl
+  fperm hJoin
 
 private theorem sampleForest_forestNatAt :
     forestNatAt 0x1018#64 sampleForest (sampleForestBytes.At 0x1018#64) := by
@@ -857,7 +852,7 @@ theorem sampleRose_forestNatAt :
     (by simp [sampleForestBytes, sampleSub20Bytes, sampleSub15Bytes,
       roseNodeBytes_length, forestConsBytes_length] : sampleForestBytes.length = 288)
     (by decide) (roseNodeBytes_ok 0x1000#64 (boxNat 10) 0x1018#64) sampleForest_forestNatAt
-  exact sep_cast h1 (by ac_rfl)
+  fperm h1
 
 /-- Concrete proof that `([] : List UInt8).At 0x1000#64` realizes `Forest.nil` at `1#64`. -/
 theorem sampleForestNil_forestNatAt :

@@ -52,9 +52,11 @@ private theorem ofNat64_box_and1_ne {n : Nat} (_hn : n < 2 ^ 63) :
     show (1 : Nat) % 2 ^ 64 = 1 from rfl, Nat.and_one_is_mod] at this
   omega
 
-private theorem ofNat64_box_shr1 {n : Nat} (hn : n < 2 ^ 63) :
+theorem ofNat64_box_shr1 {n : Nat} (hn : n < 2 ^ 63) :
     (BitVec.ofNat 64 (2 * n + 1) >>> 1).toNat = n := by
-  bv_omega
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64), Nat.shiftRight_eq_div_pow]
+  omega
 
 theorem natRep_to_natInHeap_small {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
     (hs : n < 2 ^ 63) (hrep : natRep w n objs) : NatInHeap w n objs := by

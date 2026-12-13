@@ -6,7 +6,7 @@ public meta import LeanQbe.T.LeanLCNF.BasicElab
 public meta import LeanQbe.T.LeanLCNF.C0Extern
 public meta import LeanQbe.T.LeanLCNF.Lower1Fast
 public meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-public meta import LeanQbe.T.Bootstrap0.Splice0
+public meta import LeanQbe.T.LeanLCNF.Splice
 
 /-!
 # Elaboration-Time `C0Extern` Borrow-Parity Check, Extraction & Splicing (`C0ExternElab`)
@@ -198,10 +198,10 @@ elab "lcnf_of_lean_with_exts! " modId:ident extsT:term:arg "[" roots:ident,* "]"
 /-- Add `thmNm : lowerModuleWithExts lcE extsE = .ok rawE`, checked purely by kernel `Eq.refl`. -/
 def addLowerWithExtsThm (thmNm : Name) (lcE extsE rawE : Lean.Expr) : CoreM Unit := do
   let exTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero])
-    (Lean.mkConst ``String) Bootstrap0.tflatFnListTy
+    (Lean.mkConst ``String) tflatFnListTy
   let lhs := mkApp2 (Lean.mkConst ``LeanQbe.T.LeanLCNF.lowerModuleWithExts) lcE extsE
   let rhs := mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero])
-    (Lean.mkConst ``String) Bootstrap0.tflatFnListTy rawE
+    (Lean.mkConst ``String) tflatFnListTy rawE
   addDecl <| .thmDecl {
     name := thmNm, levelParams := []
     type := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) exTy lhs rhs
@@ -214,7 +214,7 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
   let ns ← getCurrNamespace
   let outNm := ns ++ modId.getId
   let listC0Ty := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``C0Extern)
-  let tflatListTy := Bootstrap0.tflatFnListTy
+  let tflatListTy := tflatFnListTy
   let exTflatTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero])
     (Lean.mkConst ``String) tflatListTy
   let (lcE, extsE, tfsRes) ← liftTermElabM do
@@ -229,7 +229,7 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
   let tfsRaw ← match tfsRes with
     | .ok tfs => pure tfs
     | .error e => throwError "splice_lcnf_tflat_with_exts!: {e}"
-  let tfs ← match Bootstrap0.topoSortTFlat tfsRaw with
+  let tfs ← match topoSortTFlat tfsRaw with
     | .ok sorted => pure sorted
     | .error e => throwError "splice_lcnf_tflat_with_exts!: {e}"
   for tf in tfs do
@@ -238,7 +238,7 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
   let mut fnNames : List Name := []
   let c0TfConst := Lean.mkConst ``LeanQbe.T.Frontend.C0.TFlatFn
   for (tf, i) in tfs.zip (List.range tfs.length) do
-    let e ← match Bootstrap0.spliceTFlatFn tf with
+    let e ← match spliceTFlatFn tf with
       | .ok e => pure e
       | .error err => throwError "splice_lcnf_tflat_with_exts!: {err}"
     let nm := outNm ++ Name.mkSimple s!"tf_{i}"
@@ -246,15 +246,15 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
     fnNames := fnNames ++ [nm]
   let tfsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) c0TfConst
   liftCoreM <| addExposedDecl outNm tfsTy
-    (Bootstrap0.tflatFnListLit fnNames) (forceExpose := true)
+    (tflatFnListLit fnNames) (forceExpose := true)
   let posIn (xs : List Frontend.C0.TFlatFn) (nm : String) : Nat :=
     (xs.findIdx? (·.name == nm)).getD 0
   let rawNames := tfsRaw.map fun tf => fnNames.getD (posIn tfs tf.name) outNm
   let rawNm := outNm.appendAfter "_raw"
   liftCoreM <| addExposedDecl rawNm tflatListTy
-    (Bootstrap0.tflatFnListLit rawNames) (forceExpose := true)
+    (tflatFnListLit rawNames) (forceExpose := true)
   liftCoreM <| addLowerWithExtsThm (outNm.appendAfter "_lower") lcE extsE (Lean.mkConst rawNm)
-  liftTermElabM <| Bootstrap0.addPermThm (outNm.appendAfter "_perm")
+  liftTermElabM <| addPermThm (outNm.appendAfter "_perm")
     (tfs.map fun tf => posIn tfsRaw tf.name) (Lean.mkConst outNm) (Lean.mkConst rawNm)
 
 /-- Extract impure LCNF via `readLcModule`, lower via `lowerModule`, and splice cyclic/SCC
@@ -274,7 +274,7 @@ elab "splice_lcnf_tflat_scc! " modId:ident "[" roots:ident,* "]" : command => do
   let mut fnNames : List Name := []
   let c0TfConst := Lean.mkConst ``LeanQbe.T.Frontend.C0.TFlatFn
   for (tf, i) in tfs.zip (List.range tfs.length) do
-    let e ← match Bootstrap0.spliceTFlatFn tf with
+    let e ← match spliceTFlatFn tf with
       | .ok e => pure e
       | .error err => throwError "splice_lcnf_tflat_scc!: {err}"
     let nm := outNm ++ Name.mkSimple s!"tf_{i}"
@@ -282,7 +282,7 @@ elab "splice_lcnf_tflat_scc! " modId:ident "[" roots:ident,* "]" : command => do
     fnNames := fnNames ++ [nm]
   let tfsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) c0TfConst
   liftCoreM <| addExposedDecl outNm tfsTy
-    (Bootstrap0.tflatFnListLit fnNames) (forceExpose := true)
+    (tflatFnListLit fnNames) (forceExpose := true)
 
 end
 

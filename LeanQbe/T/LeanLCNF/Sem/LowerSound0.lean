@@ -1261,7 +1261,7 @@ public theorem BigNatLitsOk_nil : BigNatLitsOk [] (.ret .erased) :=
   ⟨(fun _ _ h => False.elim (List.not_mem_nil h)), List.nodup_nil,
     (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
 
-private theorem nodup_snd_unique : ∀ {lits : List (Nat × Nat)},
+public theorem nodup_snd_unique : ∀ {lits : List (Nat × Nat)},
     (lits.map Prod.snd).Nodup → ∀ {b₁ b₂ s : Nat},
       (b₁, s) ∈ lits → (b₂, s) ∈ lits → b₁ = b₂
   | [], _, _, _, _, h1, _ => by cases h1

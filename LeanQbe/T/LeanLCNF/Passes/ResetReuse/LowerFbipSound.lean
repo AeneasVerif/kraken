@@ -11,6 +11,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # End-to-End FBIP Lowering Soundness (`Passes.ResetReuse.LowerFbipSound`)
@@ -84,6 +85,8 @@ end
   m.decls.all (LcDecl.inFbip m.decls)
 
 end LeanQbe.T.LeanLCNF
+
+end
 
 namespace LeanQbe.T.LeanLCNF.Passes.ResetReuse
 
@@ -312,268 +315,7 @@ private theorem hwpFbipCtorAlts_iff_altsPred {Δ : HEnv} {rt : BitVec 64} {retTy
     · simp only [hci, ↓reduceIte]; exact hwpFbipCtorAlts_iff_altsPred rest
   | (.dflt, _) :: rest => hwpFbipCtorAlts_iff_altsPred rest
 
-/-! ## 2. Separation-Logic Store & FreeLemmas for FBIP Object Mutation -/
-
-private theorem tag_ne_special_fbip {t : Nat} (ht : t ≤ 244) :
-    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
-  unfold closureTag arrayTag sarrayTag stringTag mpzTag; omega
-
-private theorem lcnfObjMem_ctor_eq (o : LcnfObj) (htag : o.tag ≤ 244) :
-    lcnfObjMem o =
-      (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-        bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-        region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-          (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_fbip htag
-  simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte]
-
-private theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (htag : o.tag ≤ 244) (hi : i < o.fields.length) (hm : (lcnfObjMem o ⋆ F) m) :
-    storeOk m i64 (o.addr + BitVec.ofNat 64 (8 + 8 * i)) ∧
-      (lcnfObjMem { o with fields := o.fields.set i yv } ⋆ F)
-        (storeMem m i64 (o.addr + BitVec.ofNat 64 (8 + 8 * i)) yv) := by
-  let tail : Mem 64 → Prop :=
-    cell64 o.addr o.header ⋆
-      bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-      region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-        (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmArr : (array64 (o.addr + 8#64) o.fields ⋆ tail) m := by
-    rw [lcnfObjMem_ctor_eq o htag] at hm
-    exact sep_cast hm (by dsimp only [tail]; ac_rfl)
-  obtain ⟨hok, hm'⟩ := store_array64 yv hi hmArr
-  have hptr : o.addr + 8#64 + BitVec.ofNat 64 (8 * i) =
-      o.addr + BitVec.ofNat 64 (8 + 8 * i) := ptr_add_nat_p o.addr 8 (8 * i)
-  rw [hptr] at hok hm'
-  refine ⟨hok, ?_⟩
-  let o' : LcnfObj := { o with fields := o.fields.set i yv }
-  have htag' : o'.tag ≤ 244 := htag
-  rw [lcnfObjMem_ctor_eq o' htag']
-  have hhdr : o'.header = o.header := rfl
-  have hlen : o'.fields.length = o.fields.length := List.length_set
-  dsimp only [o'] at hhdr hlen ⊢
-  rw [hhdr, hlen]
-  exact sep_cast hm' (by dsimp only [tail]; ac_rfl)
-
-private theorem toBytes_readNatLE_fbip :
-    ∀ (k : Nat) (bs : List UInt8) (off : Nat),
-      off + k ≤ bs.length →
-      Int.toBytes k (readNatLE bs off k : Int) = (bs.drop off).take k
-  | 0, _, _, _ => by rw [readNatLE.eq_1, Int.toBytes.eq_1]; rfl
-  | k + 1, bs, off, hk => by
-    have hlt : off < bs.length := by omega
-    have hget : bs.getD off 0 = bs[off] := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
-    rw [readNatLE.eq_2, hget, Int.toBytes.eq_2]
-    have hb : (bs[off]'hlt).toNat < 256 := (bs[off]'hlt).toNat_lt
-    have htake :
-        ((((bs[off]'hlt).toNat + 256 * readNatLE bs (off + 1) k : Nat) : Int).take
-          8).toNat.toUInt8 = bs[off]'hlt := by
-      simp only [Int.take, show (2 ^ 8 : Int) = 256 by decide]
-      have hm :
-          (((bs[off]'hlt).toNat + 256 * readNatLE bs (off + 1) k : Nat) : Int) % 256 =
-            ((bs[off]'hlt).toNat : Int) := by omega
-      rw [hm, Int.toNat_natCast]; exact UInt8.ofNat_toNat
-    have hdiv :
-        (((bs[off]'hlt).toNat + 256 * readNatLE bs (off + 1) k : Nat) : Int) / 256 =
-          (readNatLE bs (off + 1) k : Int) := by omega
-    rw [htake, hdiv, toBytes_readNatLE_fbip k bs (off + 1) (by omega),
-      List.drop_eq_getElem_cons hlt, List.take_succ_cons]
-
-private theorem list_split_three {α : Type} (bs : List α) (off k : Nat) :
-    bs = bs.take off ++ ((bs.drop off).take k ++ bs.drop (off + k)) := by
-  have h1 : bs = bs.take off ++ bs.drop off := (List.take_append_drop off bs).symm
-  have h2 : bs.drop off = (bs.drop off).take k ++ (bs.drop off).drop k :=
-    (List.take_append_drop k (bs.drop off)).symm
-  rw [List.drop_drop] at h2
-  exact h1.trans (congrArg (bs.take off ++ ·) h2)
-
-private theorem lcnfObjMem_store_scalar {o : LcnfObj} {bOff w : Nat} (vv : BitVec w)
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hwf : o.Wf) (htag : o.tag ≤ 244)
-    (hw8 : w = 8 * (Ty.bits w).bytes)
-    (hoff : bOff + (Ty.bits w).bytes ≤ o.scalarData.length)
-    (hm : (lcnfObjMem o ⋆ F) m) :
-    let nbytes := (Ty.bits w).bytes
-    let addr := o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff)
-    let scal' := writeBytesAt o.scalarData bOff (writeNatLE vv.toNat nbytes)
-    storeOk m (.bits w) addr ∧
-      (lcnfObjMem { o with scalarData := scal' } ⋆ F) (storeMem m (.bits w) addr vv) := by
-  dsimp only
-  let nbytes := (Ty.bits w).bytes
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_fbip htag
-  have hspec := hwf.2.2.2.2.2.2.2.2.2
-  simp only [h1, h2, h3, h4, h5, ↓reduceIte] at hspec
-  have hlen64 : o.scalarData.length ≤ 2 ^ 64 := by have := hwf.2.2.2.1; omega
-  let base := o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)
-  let pre := o.scalarData.take bOff
-  let mid := (o.scalarData.drop bOff).take nbytes
-  let suf := o.scalarData.drop (bOff + nbytes)
-  have hpreLen : pre.length = bOff := by simp [pre]; omega
-  have hmidLen : mid.length = nbytes := by simp [mid]; omega
-  have hsufLen : suf.length = o.scalarData.length - (bOff + nbytes) := by simp [suf]
-  have hsplit1 :
-      bytes base o.scalarData =
-        (Eq (pre.At base) ⋆ Eq (mid.At (base + BitVec.ofNat 64 bOff)) ⋆
-          Eq (suf.At (base + BitVec.ofNat 64 bOff + BitVec.ofNat 64 nbytes))) := by
-    rw [bytes.eq_1, list_split_three o.scalarData bOff nbytes]
-    change Eq ((pre ++ (mid ++ suf)).At base) = _
-    rw [Mem.At_append_sep pre (mid ++ suf) base
-        (by rw [List.length_append, hpreLen, hmidLen, hsufLen]; omega),
-      hpreLen,
-      Mem.At_append_sep mid suf (base + BitVec.ofNat 64 bOff)
-        (by rw [hmidLen, hsufLen]; omega),
-      hmidLen, sep_assoc]
-  have hmidEq : mid = Int.toBytes nbytes (readNatLE o.scalarData bOff nbytes : Int) :=
-    (toBytes_readNatLE_fbip nbytes o.scalarData bOff hoff).symm
-  let rest : Mem 64 → Prop :=
-    cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-      Eq (pre.At base) ⋆
-      Eq (suf.At (base + BitVec.ofNat 64 bOff + BitVec.ofNat 64 nbytes)) ⋆
-      region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-        (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmMid :
-      (Eq ((Int.toBytes nbytes (readNatLE o.scalarData bOff nbytes : Int)).At
-          (base + BitVec.ofNat 64 bOff)) ⋆ rest) m := by
-    rw [lcnfObjMem_ctor_eq o htag] at hm
-    change (_ ⋆ _ ⋆ bytes base o.scalarData ⋆ _ ⋆ _) m at hm
-    rw [hsplit1, hmidEq] at hm
-    exact sep_cast hm (by dsimp only [rest]; ac_rfl)
-  have hptr : base + BitVec.ofNat 64 bOff =
-      o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff) :=
-    ptr_add_nat_p o.addr (8 + 8 * o.fields.length) bOff
-  have hnbLe : nbytes ≤ 2 ^ 64 := by omega
-  obtain ⟨hok, hm'⟩ := store_toBytes_bits vv hw8 hnbLe hmMid
-  rw [hptr] at hok
-  refine ⟨hok, ?_⟩
-  rw [← hptr]
-  let patch := writeNatLE vv.toNat nbytes
-  have hpatchEq : Int.toBytes nbytes (vv.toNat : Int) = patch :=
-    (writeNatLE_eq_toBytes nbytes vv.toNat).symm
-  rw [hpatchEq] at hm'
-  have hpatchLen : patch.length = nbytes := by
-    rw [← hpatchEq, Int.toBytes_length]
-  let scal' := writeBytesAt o.scalarData bOff patch
-  have hscalEq : scal' = pre ++ (patch ++ suf) := by
-    simp [scal', writeBytesAt, pre, suf, hpatchLen, List.append_assoc]
-  have hscalLen : scal'.length = o.scalarData.length := by
-    rw [hscalEq, List.length_append, List.length_append, hpreLen, hpatchLen, hsufLen]; omega
-  have hsplit2 :
-      bytes base scal' =
-        (Eq (pre.At base) ⋆ Eq (patch.At (base + BitVec.ofNat 64 bOff)) ⋆
-          Eq (suf.At (base + BitVec.ofNat 64 bOff + BitVec.ofNat 64 nbytes))) := by
-    rw [bytes.eq_1, hscalEq,
-      Mem.At_append_sep pre (patch ++ suf) base
-        (by rw [List.length_append, hpreLen, hpatchLen, hsufLen]; omega),
-      hpreLen,
-      Mem.At_append_sep patch suf (base + BitVec.ofNat 64 bOff)
-        (by rw [hpatchLen, hsufLen]; omega),
-      hpatchLen, sep_assoc]
-  let o' : LcnfObj := { o with scalarData := scal' }
-  rw [lcnfObjMem_ctor_eq o' htag]
-  have hhdr : o'.header = o.header := rfl
-  dsimp only [o'] at hhdr ⊢
-  rw [hhdr, hscalLen]
-  change (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-    bytes base scal' ⋆ _ ⋆ F) _
-  rw [hsplit2]
-  exact sep_cast hm' (by dsimp only [rest]; ac_rfl)
-
-private theorem toBytes_split_pow :
-    ∀ (k m v : Nat),
-      Int.toBytes (k + m) (v : Int) =
-        Int.toBytes k ((v % 2 ^ (8 * k) : Nat) : Int) ++
-          Int.toBytes m ((v / 2 ^ (8 * k) : Nat) : Int)
-  | 0, m, v => by
-    simp [Int.toBytes.eq_1]
-  | k + 1, m, v => by
-    rw [Nat.succ_add, Int.toBytes.eq_2, Int.toBytes.eq_2, List.cons_append]
-    have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
-      rw [Nat.mul_succ, Nat.add_comm, Nat.pow_add]
-    have hmod256 : (v % 2 ^ (8 * (k + 1))) % 256 = v % 256 := by
-      rw [hpow, Nat.mod_mul_right_mod]
-    have htake :
-        (((v % 2 ^ (8 * (k + 1)) : Nat) : Int).take 8).toNat.toUInt8 =
-          ((v : Int).take 8).toNat.toUInt8 := by
-      simp only [Int.take, show (2 ^ 8 : Int) = 256 by decide]
-      have hm1 : ((v % 2 ^ (8 * (k + 1)) : Nat) : Int) % 256 =
-          (((v % 2 ^ (8 * (k + 1))) % 256 : Nat) : Int) := by omega
-      have hm2 : (v : Int) % 256 = ((v % 256 : Nat) : Int) := by omega
-      rw [hm1, hm2, hmod256]
-    have hdiv1 : ((v : Int) / 256) = ((v / 256 : Nat) : Int) := by omega
-    have hdiv2 :
-        (((v % 2 ^ (8 * (k + 1)) : Nat) : Int) / 256) =
-          (((v / 256) % 2 ^ (8 * k) : Nat) : Int) := by
-      rw [hpow]
-      have hq : (v % (256 * 2 ^ (8 * k))) / 256 = (v / 256) % 2 ^ (8 * k) := by
-        rw [Nat.mod_mul_right_div_self]
-      have hi : ((v % (256 * 2 ^ (8 * k)) : Nat) : Int) / 256 =
-          (((v % (256 * 2 ^ (8 * k))) / 256 : Nat) : Int) := by omega
-      rw [hi, hq]
-    have hdiv3 : (v / 256) / 2 ^ (8 * k) = v / 2 ^ (8 * (k + 1)) := by
-      rw [hpow, Nat.div_div_eq_div_mul]
-    rw [htake, hdiv1, hdiv2, toBytes_split_pow k m (v / 256), hdiv3]
-
-private theorem lcnfObjMem_store_tag {o : LcnfObj} (cidx : Nat)
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hwf : o.Wf) (htag : o.tag ≤ 244) (hcidx : cidx ≤ 244)
-    (hm : (lcnfObjMem o ⋆ F) m) :
-    storeOk m i8 (o.addr + 7#64) ∧
-      (lcnfObjMem { o with tag := cidx } ⋆ F)
-        (storeMem m i8 (o.addr + 7#64) (BitVec.ofNat 8 cidx)) := by
-  let o' : LcnfObj := { o with tag := cidx }
-  have hlowEq : o'.header.toNat % 2 ^ 56 = o.header.toNat % 2 ^ 56 := by
-    have h56 : BitVec.setWidth 56 o'.header = BitVec.setWidth 56 o.header := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp [o', LcnfObj.header, hi]
-    simpa [BitVec.toNat_setWidth] using congrArg BitVec.toNat h56
-  have hhiNew : o'.header.toNat / 2 ^ 56 = cidx := by
-    have hht := LcnfObj.header_tag o' hwf.2.2.2.1 hwf.2.2.2.2.1 (by omega : cidx < 256)
-    have hto := congrArg BitVec.toNat hht
-    simpa [o', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-      Nat.mod_eq_of_lt (by omega : cidx < 2 ^ 64)] using hto
-  have hcellEq : ∀ hdr : BitVec 64,
-      cell64 o.addr hdr =
-        (Eq ((Int.toBytes 7 ((hdr.toNat % 2 ^ 56 : Nat) : Int)).At o.addr) ⋆
-          Eq ((Int.toBytes 1 ((hdr.toNat / 2 ^ 56 : Nat) : Int)).At (o.addr + 7#64))) := by
-    intro hdr
-    rw [cell64_eq_word8]
-    change Eq ((Int.toBytes (7 + 1) (hdr.toNat : Int)).At o.addr) = _
-    rw [toBytes_split_pow 7 1 hdr.toNat,
-      Mem.At_append_sep _ _ o.addr (by rw [Int.toBytes_length, Int.toBytes_length]; decide),
-      Int.toBytes_length]
-  let bodyRest : Mem 64 → Prop :=
-    Eq ((Int.toBytes 7 ((o.header.toNat % 2 ^ 56 : Nat) : Int)).At o.addr) ⋆
-      array64 (o.addr + 8#64) o.fields ⋆
-      bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-      region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-        (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmTag :
-      (Eq ((Int.toBytes (Ty.bits 8).bytes ((o.header.toNat / 2 ^ 56 : Nat) : Int)).At
-          (o.addr + 7#64)) ⋆ bodyRest) m := by
-    rw [lcnfObjMem_ctor_eq o htag, hcellEq o.header] at hm
-    change (Eq ((Int.toBytes 1 ((o.header.toNat / 2 ^ 56 : Nat) : Int)).At (o.addr + 7#64)) ⋆
-      bodyRest) m
-    exact sep_cast hm (by dsimp only [bodyRest]; ac_rfl)
-  obtain ⟨hok, hm'⟩ := store_toBytes_bits (BitVec.ofNat 8 cidx) rfl (by decide) hmTag
-  refine ⟨hok, ?_⟩
-  have hbvNat : (BitVec.ofNat 8 cidx).toNat = cidx :=
-    Nat.mod_eq_of_lt (by omega : cidx < 256)
-  have hhiEq :
-      Int.toBytes (Ty.bits 8).bytes ((BitVec.ofNat 8 cidx).toNat : Int) =
-        Int.toBytes 1 ((o'.header.toNat / 2 ^ 56 : Nat) : Int) := by
-    rw [hbvNat, ← hhiNew]; rfl
-  rw [hhiEq] at hm'
-  rw [lcnfObjMem_ctor_eq o' hcidx]
-  change (cell64 o.addr o'.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-    bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-      (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F) _
-  rw [hcellEq o'.header, hlowEq]
-  exact sep_cast hm' (by dsimp only [bodyRest]; ac_rfl)
-
-/-! ## 3. Dedicated Value / Instruction Simulation Helpers -/
+/-! ## 2. Dedicated Value / Instruction Simulation Helpers -/
 
 private theorem lowerIsShared_sound {decls : List LcDecl} {env : LEnv} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {ty : LcTy} {x n n' : Nat}
@@ -618,7 +360,7 @@ private theorem lowerIsShared_sound {decls : List LcDecl} {env : LEnv} {Δ : HEn
           (bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
             (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R)) mem := by
       rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-      exact sep_cast hm (by ac_rfl)
+      fperm hm
     have hld0 := lcnfObjMem_load_i32_rc hmObj
     have hload : loadVal mem i32 (addr + BitVec.ofNat 64 0) = some σ.objs[idx].rc := by
       rw [haddr] at hld0; simpa using hld0
@@ -696,7 +438,7 @@ private theorem lowerDel_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
             cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
             array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R, ?_, rfl⟩
         rw [hstate_mem_unfold] at hm
-        exact sep_cast hm (by ac_rfl)
+        fperm hm
       have hcall := hΓ.rt freeObj_mem_sigs (Runtime.Proofs.Full.rtC0CoreEnv_lcnf_free_obj hspec)
       refine call0_wp hcallRun hevArgs hcall (fun _ _ _ _ hf => False.elim hf) ?_
       intro ek hek m' hmEq
@@ -720,7 +462,7 @@ private theorem lowerDel_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
         rw [ite_eq_right hsc]
         have hmFocus : (rtC0Inv rt σ.st ⋆ lcnfObjMem o ⋆ restHeap) mem := by
           rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx] at hm
-          exact sep_cast hm (by dsimp only [o, restHeap]; ac_rfl)
+          dsimp only [o, restHeap]; fperm hm
         have hmFree : (rtC0Inv rt σ.st ⋆ freeObjLayout addr o.totalBytes o.header ⋆ restHeap)
             mem := by
           rw [← haddr]
@@ -742,7 +484,8 @@ private theorem lowerDel_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
         rw [hstate_mem_unfold]
         dsimp only
         rw [Runtime.Proofs.Lib.lcnfHeap_eraseIdx]
-        exact sep_cast hm' (by dsimp only [restHeap]; ac_rfl)
+        dsimp only [restHeap] at hm'
+        fperm hm'
       exact hk ek σ' m' hek hinv' hmσ' (hK st' m1 m2 m3)
 
 /-! ## 4. Full Body Simulation (`lowerCode_fbip_sound`) -/
@@ -980,14 +723,15 @@ private theorem lowerObjStore_fbip_wp {Δ : HEnv} {Γ : Env}
       (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
   have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frameF) mem := by
     rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [frameF]; ac_rfl)
+    dsimp only [frameF]; fperm hm
   obtain ⟨hok, hmStored⟩ := hstoreObj hmObj
   refine storeAt_wp hstoreRun hEvVal hlaValId hEvX hlaXId hok fun ek ρ' nk hnk hek hagr => ?_
   have hmNext :
       (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
         (storeMem mem storeTy (addr + BitVec.ofNat 64 byteOff) wv) := by
     rw [HState.mem.eq_1]; dsimp only; rw [lcnfHeap_set σ.objs hidx o']
-    exact sep_cast hmStored (by dsimp only [frameF]; ac_rfl)
+    dsimp only [frameF] at hmStored
+    fperm hmStored
   exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek
     (HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)) hinv hmNext hwpK
 
@@ -1069,7 +813,7 @@ private theorem lowerUset_fbip_sound {Δ : HEnv} {Γ : Env}
   exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm hEvY
     (ctxIdsBelow_lookup_var hsim.idsOk hluY) hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
     (fun hmObj => by
-      have h := lcnfObjMem_store_scalar
+      have h := lcnfObjMem_store_scalar_bytes
         (bOff := 8 * (i - (σ.objs[idx]'hidx).fields.length)) yv hoWf htag rfl hboff hmObj
       have hptr : (σ.objs[idx]'hidx).addr +
           BitVec.ofNat 64 (8 + 8 * (σ.objs[idx]'hidx).fields.length +
@@ -1121,7 +865,7 @@ private theorem lowerSset_fbip_sound {Δ : HEnv} {Γ : Env}
   exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm hEvY
     (argAt_idsBelow_fbip hsim.idsOk hrunY) hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
     (fun hmObj => by
-      have h := lcnfObjMem_store_scalar
+      have h := lcnfObjMem_store_scalar_bytes
         (bOff := 8 * (nFld - (σ.objs[idx]'hidx).fields.length) + off) wv
         hoWf htag (lcTy_width_eq_eight_bytes ty) hboff hmObj
       have hptr : (σ.objs[idx]'hidx).addr +
@@ -1162,7 +906,7 @@ private theorem lowerSetTag_fbip_sound {Δ : HEnv} {Γ : Env}
   exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm
     (LArg.eval_imm_self ρL i8 (BitVec.ofNat 8 cidx)) (argIdsBelow_imm _ _ _)
     hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
-    (fun hmObj => haddr ▸ lcnfObjMem_store_tag cidx hoWf htag hcidx hmObj) hwpK hk
+    (fun hmObj => haddr ▸ lcnfObjMem_store_i8_tag hoWf htag hcidx hmObj) hwpK hk
 
 /-- **FBIP Body Lowering Simulation (`lowerCode_fbip_sound_aux`)**:
 for any `LcCode` in `LcCode.inFbip`, Tier-H `HWpFbip` implies `LExpr.wp` of `lowerCode`
@@ -1519,7 +1263,7 @@ decreasing_by all_goals first | exact hlt | (simp; done) | (simp; omega)
 /-- **`lowerCode` FBIP Soundness**: any `LcCode` in the FBIP fragment (`inFbip`) lowered by
 `lowerCode (firstOrderLEnv m)` satisfies `LExpr.wp` against `LeanLCNF.LExprSem` whenever
 `HWpFbip` holds. -/
-theorem lowerCode_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
+public theorem lowerCode_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {n n' : Nat} {code : LcCode} {e : LExpr}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -1539,7 +1283,7 @@ theorem lowerCode_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
 
 /-- **End-to-End `expandResetReuse` → `LExpr.wp` Soundness**: expanding `.reset`/`.reuse` pairs
 via `expandResetReuse` and lowering via `lowerCode` is sound directly against `LExprSem`. -/
-theorem expandResetReuse_lowerCode_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
+public theorem expandResetReuse_lowerCode_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {n n' : Nat} {code : LcCode} {e : LExpr}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -1559,5 +1303,3 @@ theorem expandResetReuse_lowerCode_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
     (expandResetReuse_hwpFbip_sound hwf hwp)
 
 end LeanQbe.T.LeanLCNF.Passes.ResetReuse
-
-end

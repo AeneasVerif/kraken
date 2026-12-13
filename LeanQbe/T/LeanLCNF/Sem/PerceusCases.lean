@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusDec
+import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 
 /-!
 # LCNF Perceus-Sound Simulation: `cases`, `markScalarBranch`, and `markExcl`
@@ -182,16 +183,10 @@ end HandleAndReachHelpers
 
 section CasesStep
 
-private theorem boxNat_shr1_toNat {n : Nat} (hn : n < 2 ^ 63) :
-    (BitVec.ofNat 64 (2 * n + 1) >>> 1).toNat = n := by
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [Nat.shiftRight_eq_div_pow]
-  omega
-
 private theorem bv_setWidth_shl1_or1_shr1 {w : Nat} (hw : w < 64) (v : BitVec w) :
     ((BitVec.setWidth 64 v <<< 1 ||| 1#64) >>> 1).toNat = v.toNat := by
   rw [bv64_tagged_bits_eq_ofNat hw v]
-  exact boxNat_shr1_toNat
+  exact ofNat64_box_shr1
     (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
 
 private theorem bv64_setWidth_self (bv : BitVec 64) : BitVec.setWidth 64 bv = bv := by
@@ -282,7 +277,7 @@ public theorem casesTag_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       have hbv := (natRep_small hnlt).mp hobj
       have hodd : bv &&& 1#64 ≠ 0#64 := hbv ▸ boxNat_and1_ne_zero n
       have hnot_obj : ¬ (vx.ty = .object) := fun h => absurd (ho1 h) hodd
-      have hshr : (bv >>> 1).toNat = n := hbv ▸ boxNat_shr1_toNat hnlt
+      have hshr : (bv >>> 1).toNat = n := hbv ▸ ofNat64_box_shr1 hnlt
       by_cases hobj_ty : vx.ty = .object
       · exact absurd hobj_ty hnot_obj
       · by_cases htag_ty : vx.ty = .tagged <;> simp [hobj_ty, htag_ty, hodd, hshr, htag']
@@ -292,7 +287,7 @@ public theorem casesTag_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       rcases hobj with ⟨rfl, rfl, hclt, hbv⟩ | ⟨_, o, ho, hoa, _, ht, _, _, _⟩
       · have hodd : bv &&& 1#64 ≠ 0#64 := hbv ▸ boxNat_and1_ne_zero cidx
         have hnot_obj : ¬ (vx.ty = .object) := fun h => absurd (ho1 h) hodd
-        have hshr : (bv >>> 1).toNat = cidx := hbv ▸ boxNat_shr1_toNat hclt
+        have hshr : (bv >>> 1).toNat = cidx := hbv ▸ ofNat64_box_shr1 hclt
         by_cases hobj_ty : vx.ty = .object
         · exact absurd hobj_ty hnot_obj
         · by_cases htag_ty : vx.ty = .tagged <;> simp [hobj_ty, htag_ty, hodd, hshr, htag']

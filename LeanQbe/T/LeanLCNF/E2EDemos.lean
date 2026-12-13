@@ -2,13 +2,13 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.E2E
 import LeanQbe.T.LeanLCNF.Sem.Tactic
-import LeanQbe.T.Bootstrap0.Splice0
+import LeanQbe.T.LeanLCNF.Splice
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.BasicElab
 meta import LeanQbe.T.LeanLCNF.Lower1Fast
-meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.LeanLCNF.Splice
 
 /-!
 # End-to-End LCNF `L5` Verification Demos (`E2EDemos`)

@@ -344,21 +344,6 @@ theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
 
 /-! ## 3. `C0Extern` Dispatch and Big-Nat (`≥ 2^63`) Once-Cell Simulation -/
 
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum in
-private theorem nodup_snd_unique_lits : ∀ {lits : List (Nat × Nat)},
-    (lits.map Prod.snd).Nodup → ∀ {b₁ b₂ s : Nat},
-      (b₁, s) ∈ lits → (b₂, s) ∈ lits → b₁ = b₂
-  | [], _, _, _, _, h1, _ => by cases h1
-  | (b0, s0) :: ps, hnd, b₁, b₂, s, h1, h2 => by
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp h1 with h1a | h1b <;> rcases List.mem_cons.mp h2 with h2a | h2b
-    · rw [Prod.mk.injEq] at h1a h2a; exact h1a.1.trans h2a.1.symm
-    · rw [Prod.mk.injEq] at h1a
-      exact False.elim (hnd.1 (h1a.2 ▸ List.mem_map.mpr ⟨(b₂, s), h2b, rfl⟩))
-    · rw [Prod.mk.injEq] at h2a
-      exact False.elim (hnd.1 (h2a.2 ▸ List.mem_map.mpr ⟨(b₁, s), h1b, rfl⟩))
-    · exact nodup_snd_unique_lits hnd.2 h1b h2b
-
 private theorem onceCellGlobalsOk_withExtraArgs {lits : List (Nat × Nat)} {σ : HState}
     {extraArgs' : List (BitVec 64)} {hlen' : extraArgs'.length = rtExtraSlots}
     (h : OnceCellGlobalsOk lits σ) :
@@ -1095,7 +1080,7 @@ private theorem lowerValWithExts_nat_sound {m : LcModule} {exts : List C0Extern}
     have honce' : OnceCellGlobalsOk env.bigNatLits { σ with st := st', objs := objs' } := by
       rcases horState with ⟨rfl, rfl⟩ | ⟨newObj, rfl, had, hwf, hrc, _, hdisj, h0, _, hset⟩
       · exact honce
-      · exact honce.set_once (fun b hb => nodup_snd_unique_lits hlitsOk.2.1 hb hmem)
+      · exact honce.set_once (fun b hb => nodup_snd_unique hlitsOk.2.1 hb hmem)
           hlt h0 hset had hwf hrc hdisj hrep
     have hor' : objs' = σ.objs ∧ st' = σ.st ∨
         ∃ newObj : LcnfObj, objs' = newObj :: σ.objs ∧ newObj.addr = rv ∧
