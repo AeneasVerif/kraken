@@ -27,10 +27,10 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
 open LeanQbe.T.Examples.Xed.Spec.MetaParser2
 open LeanQbe.T.Examples.Xed.Spec.PatTokParser
 
-public theorem ne_empty_left {a b : String} (ha : a ≠ "") : a ++ b ≠ "" :=
+private theorem ne_empty_left {a b : String} (ha : a ≠ "") : a ++ b ≠ "" :=
   append_ne_empty_left ha
 
-public theorem ne_empty_right {a b : String} (hb : b ≠ "") : a ++ b ≠ "" :=
+private theorem ne_empty_right {a b : String} (hb : b ≠ "") : a ++ b ≠ "" :=
   append_ne_empty_right hb
 
 private theorem endsWithStr_parens_none_of_arg (nm a : String)

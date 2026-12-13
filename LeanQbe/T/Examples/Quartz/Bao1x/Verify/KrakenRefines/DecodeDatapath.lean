@@ -655,20 +655,6 @@ private theorem bv32_even_hi_append_zero (x : BitVec 32) (hx : x.getLsbD 0 = fal
     have h1 : 1 + (i - 1) = i := by omega
     simp only [hge, ↓reduceIte, BitVec.getLsbD_extractLsb', hlt31, decide_true, Bool.true_and, h1]
 
-private theorem bv32_add_even (a b : BitVec 32)
-    (ha : a.getLsbD 0 = false) (hb : b.getLsbD 0 = false) :
-    (a + b).getLsbD 0 = false := by
-  have ha0 : a.toNat % 2 = 0 := by
-    have : a.toNat.testBit 0 = false := ha
-    rw [Nat.testBit_zero] at this; simp at this; omega
-  have hb0 : b.toNat % 2 = 0 := by
-    have : b.toNat.testBit 0 = false := hb
-    rw [Nat.testBit_zero] at this; simp at this; omega
-  change (a + b).toNat.testBit 0 = false
-  rw [Nat.testBit_zero, BitVec.toNat_add]
-  have : ((a.toNat + b.toNat) % 2 ^ 32) % 2 = 0 := by omega
-  simp [this]
-
 private theorem immB_even (w : BitVec 32) :
     ((Kraken.RISCV.rvImmB w).toBitVec.setWidth 32).getLsbD 0 = false := by
   rw [← (imm_extract_eq_kraken w).2.2.1]

@@ -995,7 +995,7 @@ theorem fetchStageView_wave123
 
 /-! ## 4. `FetchPcLockstepInv` Preservation (`fetchPcLockstepInv_preserve`) -/
 
-theorem fetchPcLockstepInv_preserve
+private theorem fetchPcLockstepInv_preserve
     {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState} {inp : Core.CpuAclkIn.interp}
     (hLock : FetchPcLockstepInv s)
     (v : FetchStageViewAt s.1 (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)) s'.1)
@@ -1253,7 +1253,7 @@ private theorem stageRegsNext_pc_projs (ps : StageRegs.PipeStagesState.interp)
     all_goals rfl
 
 set_option maxHeartbeats 800000 in
-theorem specDecodeBoundInv_and_stagePcs_preserve
+private theorem specDecodeBoundInv_and_stagePcs_preserve
     {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState}
     {inp : Core.CpuAclkIn.interp} {g g' : PipeGhost}

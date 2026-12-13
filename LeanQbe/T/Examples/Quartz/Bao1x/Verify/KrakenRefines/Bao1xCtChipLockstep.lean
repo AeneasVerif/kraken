@@ -53,15 +53,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep Baochip1xRefinesRv32 Baochip1xChipRams18
 
-private theorem bv1_and_z_l (x : BitVec 1) : (0#1 &&& x) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_and_z_r (x : BitVec 1) : (x &&& 0#1) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_or_z_l (x : BitVec 1) : (0#1 ||| x) = x := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_ofBool_t : BitVec.ofBool true = 1#1 := rfl
-private theorem bv1_ofBool_f : BitVec.ofBool false = 0#1 := rfl
-
 /-! ## 1. 3-Clock-Domain `VexCore` Public Equivalence (`DebugAclkPubEq`, `VexPubStateEqNS`) -/
 
 /-- Public partition of `DebugAclkState` (`327` FF): agrees on EVERY flip-flop except

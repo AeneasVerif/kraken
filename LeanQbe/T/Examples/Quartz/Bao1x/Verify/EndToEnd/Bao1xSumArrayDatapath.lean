@@ -59,15 +59,15 @@ theorem sumArray32_padded_fullWord :
 
 theorem sumArrayWord_0  : sumArrayWord 0  = 0xfc010113#32 := rfl
 theorem sumArrayWord_1  : sumArrayWord 1  = 0x02112a23#32 := rfl
-theorem sumArrayWord_12 : sumArrayWord 12 = 0x0040006f#32 := rfl
-theorem sumArrayWord_18 : sumArrayWord 18 = 0x00029a63#32 := rfl
+private theorem sumArrayWord_12 : sumArrayWord 12 = 0x0040006f#32 := rfl
+private theorem sumArrayWord_18 : sumArrayWord 18 = 0x00029a63#32 := rfl
 theorem sumArrayWord_19 : sumArrayWord 19 = 0x00c12503#32 := rfl
 theorem sumArrayWord_20 : sumArrayWord 20 = 0x03412083#32 := rfl
 theorem sumArrayWord_21 : sumArrayWord 21 = 0x04010113#32 := rfl
 theorem sumArrayWord_22 : sumArrayWord 22 = 0x00008067#32 := rfl
 theorem sumArrayWord_23 : sumArrayWord 23 = 0x00812283#32 := rfl
 theorem sumArrayWord_24 : sumArrayWord 24 = 0x00200313#32 := rfl
-theorem sumArrayWord_61 : sumArrayWord 61 = 0xf41ff06f#32 := rfl
+private theorem sumArrayWord_61 : sumArrayWord 61 = 0xf41ff06f#32 := rfl
 
 @[expose] def isBrInc : BranchCtrl → Bool | .inc => true | _ => false
 @[expose] def isBrJal : BranchCtrl → Bool | .jal => true | _ => false
@@ -280,26 +280,26 @@ theorem readWord32_sumArrayWord {codeMem : PhysMem} {baseAddr pc : BitVec 32}
 
 /-! ## 2. BTFN, Branch-Unit, and Datapath Effect Lemmas -/
 
-theorem srcPlugin_addOut_rs1_imi (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+private theorem srcPlugin_addOut_rs1_imi (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
     (slu : BitVec 1) :
     (evalQFns AluBranchShift.srcPluginFn
       (0#1, rs1, rs2, pc, instHi, Src1Ctrl.rs1.toQ, Src2Ctrl.imi.toQ, 0#1, slu, 0#1, ())).2.2.1 =
     rs1 + (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
       (.var instHi)).interp := rfl
 
-theorem srcPlugin_addOut_rs1_ims (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+private theorem srcPlugin_addOut_rs1_ims (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
     (slu : BitVec 1) :
     (evalQFns AluBranchShift.srcPluginFn
       (0#1, rs1, rs2, pc, instHi, Src1Ctrl.rs1.toQ, Src2Ctrl.ims.toQ, 0#1, slu, 0#1, ())).2.2.1 =
     rs1 + (AluBranchShift.immS (var := QType.interp) (fn := QType.interpFn)
       (.var instHi)).interp := rfl
 
-theorem intAlu_addSub_eq (bw : AluBitwiseCtrl)
+private theorem intAlu_addSub_eq (bw : AluBitwiseCtrl)
     (srcOut : AluBranchShift.SrcOut.qtype.interp) :
     evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, bw.toQ, srcOut, ()) = srcOut.2.2.1 := by
   cases bw <;> rfl
 
-theorem memResultMux_alu_eq (sh1 exRf divR : BitVec 32) :
+private theorem memResultMux_alu_eq (sh1 exRf divR : BitVec 32) :
     evalQFns AluBranchShift.memResultMuxFn
       (({ memValid := 1#1, shCtrl := ShiftCtrl.disable, isDiv := 0#1, isCsr := 0#1,
           shiftRight := sh1, exRfData := exRf, divResult := divR, csrRead := 0#32 } :
@@ -328,11 +328,11 @@ theorem wordAlign32_of_mod4 (x : BitVec 32) (hx : x.toNat % 4 = 0) :
           rfl | rfl | rfl | rfl <;> decide
       simp [hMask]
 
-theorem lsuStoreAlign_word (v : BitVec 32) :
+private theorem lsuStoreAlign_word (v : BitVec 32) :
     Lsu.lsuStoreAlignMod.eval (2#2, v, ()) = v := by
   rw [Rv32DatapathRef.lsuStoreAlign_spec]; rfl
 
-theorem lsuLoadFormat_word (w : BitVec 32) :
+private theorem lsuLoadFormat_word (w : BitVec 32) :
     Lsu.lsuLoadFormatMod.eval (w, 0#2, 2#3, ()) = w := by
   rw [Rv32DatapathRef.lsuLoadFormat_spec w 0#2 2#3 (Or.inr (Or.inr (Or.inl rfl))) rfl]; rfl
 
@@ -352,7 +352,7 @@ theorem btfn_word12 (pc : BitVec 32) :
       (.var ((0x0040006f#32).extractLsb' 7 25))).interp = 4#32 := by decide
   dsimp only; rw [hP1, hBr]; simp only [↓reduceIte]; rw [hImm]
 
-theorem btfn_word61 (pc : BitVec 32) :
+private theorem btfn_word61 (pc : BitVec 32) :
     btfnPredNextPc pc 0xf41ff06f#32 = pc - 192#32 := by
   unfold btfnPredNextPc
   have hP1 : (Decode.Rv32DecodedRec.ofQ
@@ -361,7 +361,8 @@ theorem btfn_word61 (pc : BitVec 32) :
       (DecodeSpecs.rv32DecodeEval 0xf41ff06f#32)).ctrl.branchCtrl = .jal := by decide
   have hImm : (AluBranchShift.immJ (var := QType.interp) (fn := QType.interpFn)
       (.var ((0xf41ff06f#32).extractLsb' 7 25))).interp = (-192#32) := by decide
-  dsimp only; rw [hP1, hBr]; simp only [↓reduceIte]; rw [hImm]; bv_omega
+  dsimp only; rw [hP1, hBr]; simp only [↓reduceIte]; rw [hImm]
+  exact (BitVec.sub_eq_add_neg pc 192#32).symm
 
 theorem btfn_sumArray_closed {baseAddr : BitVec 32} {i : Nat} (hi : i < 62)
     (hM2 : InM2Aperture baseAddr sumArrayPadded.size) :
@@ -382,7 +383,7 @@ theorem btfn_sumArray_closed {baseAddr : BitVec 32} {i : Nat} (hi : i < 62)
   · subst h61
     have hBt : btfnPredNextPc (baseAddr + BitVec.ofNat 32 (4 * 61)) (sumArrayWord 61) =
         baseAddr + 52#32 := by
-      rw [sumArrayWord_61, btfn_word61]; bv_omega
+      rw [sumArrayWord_61, btfn_word61, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
     exact ⟨fun h => absurd rfl (Nat.ne_of_lt h), fun _ => hBt, hBt ▸ hInOf 52 (by decide)⟩
   · have hi61 : i < 61 := by omega
     have hBt : btfnPredNextPc (baseAddr + BitVec.ofNat 32 (4 * i)) (sumArrayWord i) =
@@ -564,7 +565,7 @@ theorem exec_nextPc_range
               Nat.shiftRight_eq_div_pow]
             have := x.isLt; omega
           exact hCast _ hEv
-        rw [hPcCast]; bv_omega
+        rw [hPcCast, BitVec.add_assoc]; rfl
       · left
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -759,7 +760,7 @@ theorem exec_word0_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem me
     (hExec : InstExecMatchesDatapath pc 0xfc010113#32 regs mem rd wbData nextPc mem') :
     rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ - 64#32 ∧ mem' = mem := by
   obtain ⟨hRd, hWb, hMem⟩ := exec_addi_sp_effect 0xfc010113#32 (-64#32) (by decide) hExec
-  exact ⟨hRd, hWb.trans (by bv_omega), hMem⟩
+  exact ⟨hRd, hWb.trans (BitVec.sub_eq_add_neg _ _).symm, hMem⟩
 
 theorem exec_word21_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
@@ -1133,7 +1134,7 @@ theorem pred_idx_of_nextPc_sa
     · rw [hBt.1 (by omega)] at hEq
       have := (offset_eq_iff_sa hM2 (by omega) (by omega)).mp hEq; omega
 
-theorem stageRd_ne2_of_inst (e : StageGhostEntry)
+private theorem stageRd_ne2_of_inst (e : StageGhostEntry)
     (h : e.inst = 0x00029a63#32 ∨ e.inst = 0x00c12503#32 ∨ e.inst = 0x00008067#32 ∨
          e.inst = 0x00812283#32 ∨ e.inst = sumArrayWord 16 ∨ e.inst = sumArrayWord 17 ∨
          e.inst = sumArrayWord 20) :
@@ -1184,7 +1185,7 @@ theorem sumArray_archReg3_sp_of_mem_branchDo1
           (Or.inr (Or.inr (Or.inl (by rw [← hMs.fetchedCode, hWM, hi22]; rfl))))
     have hR2 : g.archReg2 ⟨2, by decide⟩ = g.archReg1 ⟨2, by decide⟩ := by
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs]
-      exact hRegWriteNe _ _ _ hMRdNe
+      exact regFileWrite_ne _ _ _ _ hMRdNe
     cases hEG : g.exG with
     | none => simp only [PipeGhost.archReg3, hEG, Option.elim]; exact hR2
     | some e =>
@@ -1213,7 +1214,7 @@ theorem sumArray_archReg3_sp_of_mem_branchDo1
           exact stageRd_ne2_of_inst e
             (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hEs.fetchedCode, hWE, hi23]; rfl)))))
       simp only [PipeGhost.archReg3, hEG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hERdNe, hR2]
+      rw [regFileWrite_ne _ _ _ _ hERdNe, hR2]
   have hWbNot22 : ∀ w, g.wbG = some w → (w.pc.toNat - baseAddr.toNat) / 4 ≠ 22 := by
     intro w hWG h22
     have hWs := hFull.pipe.stageSpec.wbSpec w hWG
@@ -1252,7 +1253,7 @@ theorem sumArray_archReg3_sp_of_mem_branchDo1
       have hWRdNe := stageRd_ne2_of_inst w
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hWs.fetchedCode, hWW, hi17])))))))
       simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hWRdNe, hBody.1]
+      rw [regFileWrite_ne _ _ _ _ hWRdNe, hBody.1]
   · intro h88
     rw [hMInstSp (Or.inr h88)]
     cases hWG : g.wbG with
@@ -1279,7 +1280,7 @@ theorem sumArray_archReg3_sp_of_mem_branchDo1
       simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
         regFileWrite, hSp0]
       split
-      · bv_omega
+      · exact BitVec.sub_add_cancel sp0 64#32
       · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
 
 theorem sumArray_archReg3_sp_of_ex_18_or_22
@@ -1294,12 +1295,6 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 0#1) :
     (e.pc = baseAddr + 72#32 → g.archReg3 ⟨2, by decide⟩ = sp0 - 64#32) ∧
     (e.pc = baseAddr + 88#32 → g.archReg3 ⟨2, by decide⟩ = sp0) := by
-  have hRegWriteNe : ∀ (regs : Fin 32 → BitVec 32) (rd : Fin 32) (v : BitVec 32),
-      rd ≠ ⟨2, by decide⟩ → regFileWrite regs rd v ⟨2, by decide⟩ = regs ⟨2, by decide⟩ := by
-    intro regs rd v hne; unfold regFileWrite
-    split
-    · rename_i hc; exact absurd hc.1 hne.symm
-    · rfl
   have hEInstSp : (e.pc = baseAddr + 72#32 ∨ e.pc = baseAddr + 88#32) →
       g.archReg3 ⟨2, by decide⟩ = g.archReg2 ⟨2, by decide⟩ := by
     intro hCase
@@ -1316,7 +1311,7 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
         exact stageRd_ne2_of_inst e
           (Or.inr (Or.inr (Or.inl (by rw [← hEs.fetchedCode, hWE, hi22]; rfl))))
     simp only [PipeGhost.archReg3, hEG, Option.elim, StageGhostEntry.applyRegs]
-    exact hRegWriteNe _ _ _ hERdNe
+    exact regFileWrite_ne _ _ _ _ hERdNe
   have hMemNot22 : ∀ m, g.memG = some m → (m.pc.toNat - baseAddr.toNat) / 4 ≠ 22 := by
     intro m hMG h22
     have hMs := hFull.pipe.stageSpec.memSpec m hMG
@@ -1372,7 +1367,7 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
           (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
             (by rw [← hWs.fetchedCode, hWW, hi17])))))))
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-        rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 68 (by omega) hAbs]
+        rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 68 (by omega) hAbs]
     | some m =>
       have hChM := hFull.pipe.stageSpec.pcChain.memToNext m hMG
         (hNonSpec (hFull.pipe.memPresence.mp (by simp [hMG])))
@@ -1387,7 +1382,7 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
       have hMRdNe := stageRd_ne2_of_inst m
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hMs.fetchedCode, hWM, hi17])))))))
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hMRdNe]
+      rw [regFileWrite_ne _ _ _ _ hMRdNe]
       cases hWG : g.wbG with
       | none =>
         have hAbs : absPc s.1 = baseAddr + 68#32 := by
@@ -1408,7 +1403,7 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
         have hWRdNe := stageRd_ne2_of_inst w
           (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hWs.fetchedCode, hWW, hi16]))))))
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-        rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 64 (by omega) hAbs]
+        rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 64 (by omega) hAbs]
   · intro h88
     rw [hEInstSp (Or.inr h88)]
     cases hMG : g.memG with
@@ -1437,7 +1432,7 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
           regFileWrite, hSp0]
         split
-        · bv_omega
+        · exact BitVec.sub_add_cancel sp0 64#32
         · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
     | some m =>
       have hChM := hFull.pipe.stageSpec.pcChain.memToNext m hMG
@@ -1474,11 +1469,11 @@ theorem sumArray_archReg3_sp_of_ex_18_or_22
             (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
               (by rw [← hWs.fetchedCode, hWW, hi20])))))))
           simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-          rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 80 (by omega) hAbs]
+          rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 80 (by omega) hAbs]
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
         regFileWrite, hR1Sp]
       split
-      · bv_omega
+      · exact BitVec.sub_add_cancel sp0 64#32
       · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
 
 theorem wb_none_of_mem_none_and_wb_noMem_sa

@@ -301,9 +301,9 @@ theorem ctMemEqualWord_0   : ctMemEqualWord 0   = 0xfa010113#32 :=
   (ctMemEqualWord_eq_list 0 (by decide)).trans rfl
 theorem ctMemEqualWord_1   : ctMemEqualWord 1   = 0x04112823#32 :=
   (ctMemEqualWord_eq_list 1 (by decide)).trans rfl
-theorem ctMemEqualWord_17  : ctMemEqualWord 17  = 0x0040006f#32 :=
+private theorem ctMemEqualWord_17  : ctMemEqualWord 17  = 0x0040006f#32 :=
   (ctMemEqualWord_eq_list 17 (by decide)).trans rfl
-theorem ctMemEqualWord_23  : ctMemEqualWord 23  = 0x04029463#32 :=
+private theorem ctMemEqualWord_23  : ctMemEqualWord 23  = 0x04029463#32 :=
   (ctMemEqualWord_eq_list 23 (by decide)).trans rfl
 theorem ctMemEqualWord_24  : ctMemEqualWord 24  = 0x01812283#32 :=
   (ctMemEqualWord_eq_list 24 (by decide)).trans rfl
@@ -319,7 +319,7 @@ theorem ctMemEqualWord_41  : ctMemEqualWord 41  = 0x01412283#32 :=
   (ctMemEqualWord_eq_list 41 (by decide)).trans rfl
 theorem ctMemEqualWord_42  : ctMemEqualWord 42  = 0x00200313#32 :=
   (ctMemEqualWord_eq_list 42 (by decide)).trans rfl
-theorem ctMemEqualWord_101 : ctMemEqualWord 101 = 0xeb5ff06f#32 :=
+private theorem ctMemEqualWord_101 : ctMemEqualWord 101 = 0xeb5ff06f#32 :=
   (ctMemEqualWord_eq_list 101 (by decide)).trans rfl
 
 @[expose] def ctMemEqualInstOkWordBool (i : Nat) (w : BitVec 32) : Bool :=
@@ -592,7 +592,7 @@ theorem readWord32_ctMemEqualWord {codeMem : PhysMem} {baseAddr pc : BitVec 32}
 
 /-! ## 2. BTFN, Branch-Unit, and Datapath Effect Lemmas -/
 
-theorem btfn_ct_word101 (pc : BitVec 32) :
+private theorem btfn_ct_word101 (pc : BitVec 32) :
     btfnPredNextPc pc 0xeb5ff06f#32 = pc - 332#32 := by
   unfold btfnPredNextPc
   have hP1 : (Decode.Rv32DecodedRec.ofQ
@@ -601,7 +601,8 @@ theorem btfn_ct_word101 (pc : BitVec 32) :
       (DecodeSpecs.rv32DecodeEval 0xeb5ff06f#32)).ctrl.branchCtrl = .jal := by decide
   have hImm : (AluBranchShift.immJ (var := QType.interp) (fn := QType.interpFn)
       (.var ((0xeb5ff06f#32).extractLsb' 7 25))).interp = (-332#32) := by decide
-  dsimp only; rw [hP1, hBr]; simp only [↓reduceIte]; rw [hImm]; bv_omega
+  dsimp only; rw [hP1, hBr]; simp only [↓reduceIte]; rw [hImm]
+  exact (BitVec.sub_eq_add_neg pc 332#32).symm
 
 theorem btfn_ctMemEqual_closed {baseAddr : BitVec 32} {i : Nat} (hi : i < 102)
     (hM2 : InM2Aperture baseAddr ctMemEqualPadded.size) :
@@ -622,7 +623,7 @@ theorem btfn_ctMemEqual_closed {baseAddr : BitVec 32} {i : Nat} (hi : i < 102)
   · subst h101
     have hBt : btfnPredNextPc (baseAddr + BitVec.ofNat 32 (4 * 101)) (ctMemEqualWord 101) =
         baseAddr + 72#32 := by
-      rw [ctMemEqualWord_101, btfn_ct_word101]; bv_omega
+      rw [ctMemEqualWord_101, btfn_ct_word101, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
     exact ⟨fun h => absurd rfl (Nat.ne_of_lt h), fun _ => hBt, hBt ▸ hInOf 72 (by decide)⟩
   · have hi101 : i < 101 := by omega
     have hBt : btfnPredNextPc (baseAddr + BitVec.ofNat 32 (4 * i)) (ctMemEqualWord i) =
@@ -779,7 +780,7 @@ theorem exec_nextPc_range_ct
               Nat.shiftRight_eq_div_pow]
             have := x.isLt; omega
           exact hCast _ hEv
-        rw [hPcCast]; bv_omega
+        rw [hPcCast, BitVec.add_assoc]; rfl
       · left
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -881,7 +882,7 @@ theorem exec_ct_word0_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem
     (hExec : InstExecMatchesDatapath pc 0xfa010113#32 regs mem rd wbData nextPc mem') :
     rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ - 96#32 ∧ mem' = mem := by
   obtain ⟨hRd, hWb, hMem⟩ := exec_addi_sp_effect 0xfa010113#32 (-96#32) (by decide) hExec
-  exact ⟨hRd, hWb.trans (by bv_omega), hMem⟩
+  exact ⟨hRd, hWb.trans (BitVec.sub_eq_add_neg _ _).symm, hMem⟩
 
 theorem exec_ct_word39_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
@@ -973,7 +974,7 @@ theorem offset_ne_zero_ct {baseAddr : BitVec 32} {a : Nat}
   have h := offset_ne_ct hM2 ha (b := 0) (by decide) hne
   simpa using h
 
-theorem pred_idx_of_nextPc_ct
+private theorem pred_idx_of_nextPc_ct
     {baseAddr : BitVec 32} {codeMem : PhysMem} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {pc inst : BitVec 32} {rd : Fin 32} {wbData nextPc : BitVec 32} {k : Nat}
     (hImg : PhysMemHasBytes codeMem baseAddr ctMemEqualPadded)
@@ -1001,7 +1002,7 @@ theorem pred_idx_of_nextPc_ct
     · rw [hBt.1 (by omega)] at hEq
       have := (offset_eq_iff_ct hM2 (by omega) (by omega)).mp hEq; omega
 
-theorem stageRd_ne2_of_inst_ct (e : StageGhostEntry)
+private theorem stageRd_ne2_of_inst_ct (e : StageGhostEntry)
     (h : e.inst = 0x04029463#32 ∨ e.inst = 0x01812283#32 ∨ e.inst = 0x00008067#32 ∨
          e.inst = 0x01412283#32 ∨ e.inst = ctMemEqualWord 21 ∨ e.inst = ctMemEqualWord 22 ∨
          e.inst = ctMemEqualWord 38) :
@@ -1052,7 +1053,7 @@ theorem ctMemEqual_archReg3_sp_of_mem_branchDo1
           (Or.inr (Or.inr (Or.inl (by rw [← hMs.fetchedCode, hWM, hi40]; rfl))))
     have hR2 : g.archReg2 ⟨2, by decide⟩ = g.archReg1 ⟨2, by decide⟩ := by
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs]
-      exact hRegWriteNe _ _ _ hMRdNe
+      exact regFileWrite_ne _ _ _ _ hMRdNe
     cases hEG : g.exG with
     | none => simp only [PipeGhost.archReg3, hEG, Option.elim]; exact hR2
     | some e =>
@@ -1081,7 +1082,7 @@ theorem ctMemEqual_archReg3_sp_of_mem_branchDo1
           exact stageRd_ne2_of_inst_ct e
             (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hEs.fetchedCode, hWE, hi41]; rfl)))))
       simp only [PipeGhost.archReg3, hEG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hERdNe, hR2]
+      rw [regFileWrite_ne _ _ _ _ hERdNe, hR2]
   have hWbNot40 : ∀ w, g.wbG = some w → (w.pc.toNat - baseAddr.toNat) / 4 ≠ 40 := by
     intro w hWG h40
     have hWs := hFull.pipe.stageSpec.wbSpec w hWG
@@ -1120,7 +1121,7 @@ theorem ctMemEqual_archReg3_sp_of_mem_branchDo1
       have hWRdNe := stageRd_ne2_of_inst_ct w
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hWs.fetchedCode, hWW, hi22])))))))
       simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hWRdNe, hBody.1]
+      rw [regFileWrite_ne _ _ _ _ hWRdNe, hBody.1]
   · intro h160
     rw [hMInstSp (Or.inr h160)]
     cases hWG : g.wbG with
@@ -1147,7 +1148,7 @@ theorem ctMemEqual_archReg3_sp_of_mem_branchDo1
       simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
         regFileWrite, hSp0]
       split
-      · bv_omega
+      · exact BitVec.sub_add_cancel sp0 96#32
       · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
 
 theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
@@ -1162,12 +1163,6 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 0#1) :
     (e.pc = baseAddr + 92#32 → g.archReg3 ⟨2, by decide⟩ = sp0 - 96#32) ∧
     (e.pc = baseAddr + 160#32 → g.archReg3 ⟨2, by decide⟩ = sp0) := by
-  have hRegWriteNe : ∀ (regs : Fin 32 → BitVec 32) (rd : Fin 32) (v : BitVec 32),
-      rd ≠ ⟨2, by decide⟩ → regFileWrite regs rd v ⟨2, by decide⟩ = regs ⟨2, by decide⟩ := by
-    intro regs rd v hne; unfold regFileWrite
-    split
-    · rename_i hc; exact absurd hc.1 hne.symm
-    · rfl
   have hEInstSp : (e.pc = baseAddr + 92#32 ∨ e.pc = baseAddr + 160#32) →
       g.archReg3 ⟨2, by decide⟩ = g.archReg2 ⟨2, by decide⟩ := by
     intro hCase
@@ -1184,7 +1179,7 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
         exact stageRd_ne2_of_inst_ct e
           (Or.inr (Or.inr (Or.inl (by rw [← hEs.fetchedCode, hWE, hi40]; rfl))))
     simp only [PipeGhost.archReg3, hEG, Option.elim, StageGhostEntry.applyRegs]
-    exact hRegWriteNe _ _ _ hERdNe
+    exact regFileWrite_ne _ _ _ _ hERdNe
   have hMemNot40 : ∀ m, g.memG = some m → (m.pc.toNat - baseAddr.toNat) / 4 ≠ 40 := by
     intro m hMG h40
     have hMs := hFull.pipe.stageSpec.memSpec m hMG
@@ -1240,7 +1235,7 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
           (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
             (by rw [← hWs.fetchedCode, hWW, hi22])))))))
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-        rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 88 (by omega) hAbs]
+        rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 88 (by omega) hAbs]
     | some m =>
       have hChM := hFull.pipe.stageSpec.pcChain.memToNext m hMG
         (hNonSpec (hFull.pipe.memPresence.mp (by simp [hMG])))
@@ -1255,7 +1250,7 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
       have hMRdNe := stageRd_ne2_of_inst_ct m
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hMs.fetchedCode, hWM, hi22])))))))
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs]
-      rw [hRegWriteNe _ _ _ hMRdNe]
+      rw [regFileWrite_ne _ _ _ _ hMRdNe]
       cases hWG : g.wbG with
       | none =>
         have hAbs : absPc s.1 = baseAddr + 88#32 := by
@@ -1276,7 +1271,7 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
         have hWRdNe := stageRd_ne2_of_inst_ct w
           (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [← hWs.fetchedCode, hWW, hi21]))))))
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-        rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 84 (by omega) hAbs]
+        rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 84 (by omega) hAbs]
   · intro h160
     rw [hEInstSp (Or.inr h160)]
     cases hMG : g.memG with
@@ -1305,7 +1300,7 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
         simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
           regFileWrite, hSp0]
         split
-        · bv_omega
+        · exact BitVec.sub_add_cancel sp0 96#32
         · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
     | some m =>
       have hChM := hFull.pipe.stageSpec.pcChain.memToNext m hMG
@@ -1342,11 +1337,11 @@ theorem ctMemEqual_archReg3_sp_of_ex_23_or_40
             (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
               (by rw [← hWs.fetchedCode, hWW, hi38])))))))
           simp only [PipeGhost.archReg1, hWG, Option.elim, StageGhostEntry.applyRegs]
-          rw [hRegWriteNe _ _ _ hWRdNe, hSpAtBody 152 (by omega) hAbs]
+          rw [regFileWrite_ne _ _ _ _ hWRdNe, hSpAtBody 152 (by omega) hAbs]
       simp only [PipeGhost.archReg2, hMG, Option.elim, StageGhostEntry.applyRegs, hRd2, hWbV,
         regFileWrite, hR1Sp]
       split
-      · bv_omega
+      · exact BitVec.sub_add_cancel sp0 96#32
       · rename_i hc; exact absurd ⟨trivial, by decide⟩ hc
 
 abbrev wb_none_of_mem_none_and_wb_noMem_ct := @wb_none_of_mem_none_and_wb_noMem_sa
@@ -1359,43 +1354,6 @@ abbrev wb_none_of_mem_none_and_wb_noMem_ct := @wb_none_of_mem_none_and_wb_noMem_
   (∀ e, g.exG = some e → AddrInRange baseAddr 408 e.pc) ∧
   (∀ w, g.wbG = some w → w.pc = baseAddr + 160#32 →
     g.memG = none ∧ g.exG = none ∧ (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 0#1)
-
-private theorem pcInImage_of_ev_ne_dp {baseAddr : BitVec 32} {ra : Int64}
-    {P : MachineState 32 → Prop} {ks : MachineState 32}
-    (hev : Eventually (byteStep1 .rv32im ctMemEqual32Bytes baseAddr)
-      (fun st => st.pc = ra ∧ P st) ks) (hne : ks.pc ≠ ra) :
-    pcInImage baseAddr ctMemEqual32Bytes.size ks.pc := by
-  induction hev with
-  | done s hp => exact absurd hp.1 hne
-  | step s mid_p hs _ ih =>
-    by_cases hin : pcInImage baseAddr ctMemEqual32Bytes.size s.pc
-    · exact hin
-    · exfalso
-      have hstut : mid_p s := by
-        unfold byteStep1 stepB at hs; simp only [hin, ↓reduceIte] at hs; exact hs
-      exact hin (ih s hstut hne)
-
-private theorem addrInRange_of_pcInImage_dp {baseAddr pc : BitVec 32}
-    (h : pcInImage baseAddr ctMemEqual32Bytes.size (Int64.ofBitVec (pc.zeroExtend 64))) :
-    AddrInRange baseAddr 408 pc := by
-  have hNat : (Int64.ofBitVec (pc.zeroExtend 64)).toUInt64.toNat = pc.toNat := by
-    change (Int64.ofBitVec (pc.zeroExtend 64)).toBitVec.toNat = pc.toNat
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by have := pc.isLt; omega : pc.toNat < 2 ^ 64)]
-  rcases h with ⟨_, hLo, hHi⟩
-  rw [hNat] at hLo hHi
-  rw [ctMemEqual32Bytes_size] at hHi
-  exact ⟨hLo, hHi⟩
-
-private theorem int64_ze_ne_dp {a b : BitVec 32} (h : a ≠ b) :
-    Int64.ofBitVec (a.zeroExtend 64) ≠ Int64.ofBitVec (b.zeroExtend 64) := by
-  intro heq; apply h
-  have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) heq
-  have hSW : ∀ x : BitVec 32, (Int64.ofBitVec (x.zeroExtend 64)).toBitVec.setWidth 32 = x := by
-    intro x; apply BitVec.eq_of_toNat_eq
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by have := x.isLt; omega : x.toNat < 2 ^ 64), Nat.mod_eq_of_lt x.isLt]
-  simpa [hSW] using h32
 
 theorem decodePc_in408_of_stageIn408
     {baseAddr ra : BitVec 32} {P : MachineState 32 → Prop}
@@ -1478,9 +1436,10 @@ theorem decodePc_in408_of_stageIn408
         | none =>
           have hPcOld : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc = absPc s.1 := by
             rw [hFull.pipe.absPcEq]; unfold ghostOldestPc; simp [hWG, hMG, hEG]
-          rw [hPcOld]
-          exact addrInRange_of_pcInImage_dp
-            (hRel.pcEq ▸ pcInImage_of_ev_ne_dp hev (hRel.pcEq ▸ int64_ze_ne_dp hNe))
+          rw [hPcOld, ← ctMemEqual32Bytes_size]
+          exact addrInRange_of_pcInImage_core
+            (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hev
+              (hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 hNe))
 
 theorem stageIn408_preserve
     {baseAddr ra : BitVec 32} {P : MachineState 32 → Prop}

@@ -1091,7 +1091,9 @@ public theorem bitsToNatBE_natToBools {w v : Nat} (hlt : v < 2 ^ w) :
     simp only [natToBools, bitsToNatBE_append]
     have hlt' : v / 2 < 2 ^ k := by rw [Nat.pow_succ] at hlt; omega
     rw [ih hlt']
-    cases h : (v % 2 == 1) <;> simp_all <;> omega
+    cases h : (v % 2 == 1)
+    · have := beq_eq_false_iff_ne.mp h; simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    · have := beq_iff_eq.mp h; simp only [↓reduceIte]; omega
 
 private theorem matchBitVals_go_spec :
     ∀ (pat : List BitVal) (bits : List Bool) (acc v : Nat),

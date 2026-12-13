@@ -610,7 +610,7 @@ theorem stepCpuAclk_ctView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
 
 /-- Helper: `CoreBareMModeInv` implies `mmuComb.2.2.2.1 = 0#1` (no PTW command) and
 `itlb.refilling = 0#1 ∧ dtlb.refilling = 0#1`. -/
-theorem bareMMode_mmuLookup_idle
+private theorem bareMMode_mmuLookup_idle
     {s : CoreBridge.CoreWithRams} {inp : CpuAclkIn.interp}
     (hBare : CoreBareMModeInv s)
     (hGod0 : inp.2.2.2.2.2.2.1.1.2.2.1 = 0#1)
@@ -683,7 +683,7 @@ theorem ctView_wbCommit_eq_coreWbCommit
 
 /-- Helper: `coreTimingObsOfCoreOut` agrees bit-for-bit whenever `icRes`, public `axiOut`,
 `wbCommit`, and `wb.pc` agree! -/
-theorem coreTimingObs_eq_of_ctView
+private theorem coreTimingObs_eq_of_ctView
     {st₁ st₂ : CpuAclkState.interp} {inp₁ inp₂ : CpuAclkIn.interp}
     (v₁ : CtStepView st₁ inp₁) (v₂ : CtStepView st₂ inp₂)
     (hIb : v₁.icRes = v₂.icRes)
@@ -779,7 +779,7 @@ theorem coreTimingObs_eq_of_ctView
       hAwEq.1, hAwEq.2.1, hAwEq.2.2, hAwV, hWEq.1, hWEq.2, hWV,
       hArEq.1, hArEq.2.1, hArEq.2.2, hArV, hRr, hBr, hWbCom, hWbPc]
 
-theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
+private theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
     (dcWbValid memCmdReady memRspValid memRspError : BitVec 1) (stD rspD : BitVec 32) :
     let o := DataCache.dcacheWbCombMod.eval
       (dc, dcWbValid, stD, memCmdReady, memRspValid, rspD, memRspError, ())
@@ -806,7 +806,7 @@ theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
     exact ⟨fun h => by simp at h, fun h => by simp at h⟩
   · exact ⟨fun _ => rfl, fun _ => rfl⟩
 
-theorem jumpArb_pubEq
+private theorem jumpArb_pubEq
     (j₁ j₂ : PipeArb.JumpArbIn.interp)
     (h1 : j₁.1 = j₂.1) (h2 : j₁.2.1 = j₂.2.1)
     (h3v : j₁.2.2.1.1 = j₂.2.2.1.1)
@@ -871,7 +871,7 @@ theorem CorePubStateEq.toNS {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂
   dcacheTagsRdEq  := fun _ _ w => by rw [h.dcacheTagsEq]
   busEnvEq        := h.busEnvEq
 
-theorem dcacheNext_pubEq_transport {in₁ in₂ in₁' in₂' : DataCache.DCacheNextIn.interp}
+private theorem dcacheNext_pubEq_transport {in₁ in₂ in₁' in₂' : DataCache.DCacheNextIn.interp}
     (h1 : in₁ = in₁') (h2 : in₂ = in₂')
     {P : DataCache.DCacheNextOut.interp → DataCache.DCacheNextOut.interp → Prop}
     (h : P (DataCache.dcacheNextMod.eval in₁) (DataCache.dcacheNextMod.eval in₂)) :

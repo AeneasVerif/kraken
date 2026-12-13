@@ -272,13 +272,7 @@ instruction with 4B-aligned BTFN target offset. -/
 private def StaticImgOk (img : ByteArray) : Prop :=
   imgAllBareMModeBool img = true ∧ imgAllStoresFullWordBool img = true
 
-private theorem bv8_append4_assoc_crk (b3 b2 b1 b0 : BitVec 8) :
-    b3 ++ (b2 ++ (b1 ++ b0)) = b3 ++ b2 ++ b1 ++ b0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_append]
-  grind
-
-private theorem readU32LE_eq_readWord32_crk {codeMem : PhysMem} {baseAddr pc : BitVec 32}
+theorem readU32LE_eq_readWord32_crk {codeMem : PhysMem} {baseAddr pc : BitVec 32}
     {img : ByteArray}
     (hImg : PhysMemHasBytes codeMem baseAddr img)
     (hM2 : InM2Aperture baseAddr img.size)
@@ -299,12 +293,7 @@ private theorem readU32LE_eq_readWord32_crk {codeMem : PhysMem} {baseAddr pc : B
   unfold readU32LE PhysMem.readWord32
   have h0 := hByte 0 (by decide); simp only [Nat.add_zero, BitVec.add_zero] at h0
   rw [h0, hByte 1 (by decide), hByte 2 (by decide), hByte 3 (by decide)]
-  exact bv8_append4_assoc_crk _ _ _ _
-
-private theorem pc_mod4_of_extract02_crk {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
-    pc.toNat % 4 = 0 := by
-  have hn := congrArg BitVec.toNat h
-  simpa [BitVec.extractLsb'_toNat] using hn
+  exact bv8_append4_assoc _ _ _ _
 
 /-- Any 4B-aligned word in `img` (when `imgAllBareMModeBool img = true`) is bare-M-mode RV32IM
 with 4B-aligned BTFN prediction. -/
@@ -319,7 +308,7 @@ theorem imgAllBareMModeBool_word_ok {codeMem : PhysMem} {baseAddr pc : BitVec 32
     IsBareMModeRv32imInst (codeMem.readWord32 pc) ∧
     (btfnPredNextPc pc (codeMem.readWord32 pc)).extractLsb' 0 2 = 0#2 := by
   obtain ⟨hSz4, hAll⟩ := imgAllWordsBool_spec hOk
-  have hPc4 := pc_mod4_of_extract02_crk hAl
+  have hPc4 := pc_mod4_of_extract02 hAl
   have hOff4 : (pc.toNat - baseAddr.toNat) % 4 = 0 := by omega
   have h4 : (pc.toNat - baseAddr.toNat) + 4 ≤ img.size := by
     have h1 := hRange.1; have h2 := hRange.2; omega
@@ -344,7 +333,7 @@ private theorem imgAllBareMModeBool_nopPad_word_ok {codeMem : PhysMem} {baseAddr
   by_cases hIn : pc.toNat < baseAddr.toNat + img.size
   · exact imgAllBareMModeBool_word_ok hPad.1 hM2 hBase4 hOk hAl ⟨hLo, hIn⟩
   · have hGe : baseAddr.toNat + img.size ≤ pc.toNat := by omega
-    have hNop := hPad.2 pc (pc_mod4_of_extract02_crk hAl) hGe hHi
+    have hNop := hPad.2 pc (pc_mod4_of_extract02 hAl) hGe hHi
     rw [hNop]
     exact ⟨isBareMModeRv32imInst_nop, btfnPredNextPc_nop_aligned pc hAl⟩
 
@@ -457,7 +446,7 @@ theorem fullWord_of_fullCoreInv_static
     rw [hAddrEq, ← hF3]; exact hEx.1
   obtain ⟨hSz4, hAllSw⟩ := imgAllWordsBool_spec hSwOk
   have hRange := hWbInImg w hWG hSt
-  have hPc4 := pc_mod4_of_extract02_crk hWs.pcAligned
+  have hPc4 := pc_mod4_of_extract02 hWs.pcAligned
   have hOff4 : (w.pc.toNat - baseAddr.toNat) % 4 = 0 := by omega
   have h4 : (w.pc.toNat - baseAddr.toNat) + 4 ≤ img.size := by
     have h1 := hRange.1; have h2 := hRange.2; omega
@@ -850,7 +839,7 @@ theorem decAccessOk_of_kraken_byteStep1
       InM2Addr srcOut.2.2.1) ∧
     (c.memEn = 0#1 → brOut.branchDo = 1#1 →
       (BitVec.cast (by decide : 31 + 1 = 32) (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) := by
-  have hAligned : pc.toNat % 4 = 0 := pc_mod4_of_extract02_crk hAl
+  have hAligned : pc.toNat % 4 = 0 := pc_mod4_of_extract02 hAl
   have hIn : pcInImage baseAddr img.size ks.pc := by
     rw [hPc]
     have hnw := hM2.no_wrap

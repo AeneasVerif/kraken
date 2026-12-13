@@ -93,10 +93,11 @@ theorem fourStageArb_flush_dominance (inp : FourStageArbInRec) :
     (o.wb.isFiring  = 1#1 → inp.wb.isValid  = 1#1 ∧ o.wb.isStuck  = 0#1 ∧ o.wb.removeIt  = 0#1) :=
       by
   have hAnd : ∀ a b : BitVec 1, (a &&& b) = 1#1 → a = 1#1 ∧ b = 1#1 := by
-    intro a b h;
-      rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> simp_all
+    intro a b h
+    rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;>
+      revert h <;> decide
   have hNot : ∀ a : BitVec 1, BitVec.ofBool (a == 0#1) = 1#1 → a = 0#1 := by
-    intro a h; rcases bv1_cases a with rfl | rfl <;> simp_all
+    intro a h; rcases bv1_cases a with rfl | rfl <;> revert h <;> decide
   have hOrL : ∀ a b : BitVec 1, a = 1#1 → (a ||| b) = 1#1 := by
     intro a b h; subst h; rcases bv1_cases b with rfl | rfl <;> rfl
   have hOrR : ∀ a b : BitVec 1, b = 1#1 → (a ||| b) = 1#1 := by
@@ -241,7 +242,9 @@ theorem nextPc_priority_spec (pcReg : BitVec 32) (inc : BitVec 1) (s2Pc : BitVec
   rcases bv1_cases jumpValid with rfl | rfl <;>
   rcases bv1_cases redoFetch with rfl | rfl <;>
   rcases bv1_cases inc with rfl | rfl <;>
-  exact ⟨fun _ => by simp_all, fun _ _ => by simp_all, fun _ _ => by simp_all⟩
+  exact ⟨fun h => by cases h <;> rfl,
+    fun h1 h2 => by cases h1 <;> cases h2 <;> rfl,
+    fun h1 h2 => by cases h1 <;> cases h2 <;> rfl⟩
 
 /-- **`Fetch` + `Decomp` reset establishment (§1.2):**
 Holding `rst = 1#1` for one active clock edge establishes both `FetchResetState` and

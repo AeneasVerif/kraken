@@ -120,7 +120,7 @@ private theorem stepDebugPluginBody_idle_of_and_zero
   · change BitVec.ofBool (dbgRst == 0#1) &&&
       (if (0#1 : BitVec 1) != 0#1 then BitVec.extractLsb' 4 1 wDat else 0#1) = 0#1; simp
 
-theorem stepDebugAclk_preserves_debugIdle_of_and_zero
+private theorem stepDebugAclk_preserves_debugIdle_of_and_zero
     (st : Debug.DebugAclkState.interp) (inp : Debug.DebugAclkIn.interp)
     (hIdle : DebugAclkIdle st)
     (hFccQuiescent : inp.2.2.1.1 = st.2.2.1.1.1)
@@ -186,7 +186,8 @@ private theorem bindQFns_elim_core {a b t1 t2 : QType}
   rw [FastWf.bindQFns_interp]; exact h f.interp
 
 /-- `stepCpuAclk`'s `dbgTap.pipe.{execValid, execEbreak}` project directly from `cpu.stages.ex`. -/
-theorem stepCpuAclk_dbgTap_exec_eq (cpu : Core.CpuAclkState.interp) (inp : Core.CpuAclkIn.interp) :
+private theorem stepCpuAclk_dbgTap_exec_eq (cpu : Core.CpuAclkState.interp)
+    (inp : Core.CpuAclkIn.interp) :
     let o := Core.combEval Core.stepCpuAclk (cpu, inp)
     o.2.2.1.2.1.2.2.1 = (StageRegs.PipeStagesStateRec.ofQ (cpuStages cpu)).ex.valid ∧
     o.2.2.1.2.1.1 = (StageRegs.PipeStagesStateRec.ofQ (cpuStages cpu)).ex.ctrl.doEbreak := by
@@ -285,7 +286,7 @@ theorem physMemHasBytes_append_left {mem : PhysMem} {baseAddr : BitVec 32} {img 
   rwa [hGet] at hEq
 
 /-- `ICacheCodeCoherent` on `img ++ pad` implies `ICacheCodeCoherent` on `img`. -/
-theorem icacheCodeCoherent_append_left {img pad : ByteArray} {baseAddr : BitVec 32}
+private theorem icacheCodeCoherent_append_left {img pad : ByteArray} {baseAddr : BitVec 32}
     {s : CoreBridge.CoreWithRams} (h : ICacheCodeCoherent (img ++ pad) baseAddr s) :
     ICacheCodeCoherent img baseAddr s where
   validBanksCoherent w set beat hV hNot j i hi hEq := by
@@ -482,7 +483,7 @@ private theorem step_of_eventually_ne_core {img : ByteArray} {baseAddr : BitVec 
   | done _ hp => exact absurd hp.1 hne
   | step _ mid_p hs hcont => exact ⟨mid_p, hs, hcont⟩
 
-private theorem int64_zeroExtend_ne_of_ne32 {a b : BitVec 32} (h : a ≠ b) :
+theorem int64_zeroExtend_ne_of_ne32 {a b : BitVec 32} (h : a ≠ b) :
     Int64.ofBitVec (a.zeroExtend 64) ≠ Int64.ofBitVec (b.zeroExtend 64) := by
   intro heq; apply h
   have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) heq
@@ -492,13 +493,27 @@ private theorem int64_zeroExtend_ne_of_ne32 {a b : BitVec 32} (h : a ≠ b) :
       Nat.mod_eq_of_lt (by have := x.isLt; omega : x.toNat < 2 ^ 64), Nat.mod_eq_of_lt x.isLt]
   simpa [hSW] using h32
 
-private theorem pc_mod4_of_extract02_core {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
-    pc.toNat % 4 = 0 := by
-  simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat h
+theorem addrInRange_weaken {baseAddr pc : BitVec 32} {n m : Nat}
+    (h : AddrInRange baseAddr n pc) (hle : n ≤ m) : AddrInRange baseAddr m pc :=
+  ⟨h.1, Nat.lt_of_lt_of_le h.2 (Nat.add_le_add_left hle _)⟩
+
+theorem regFileWrite_eq (regs : Fin 32 → BitVec 32) (r : Fin 32) (v : BitVec 32)
+    (hne : r ≠ ⟨0, by decide⟩) : regFileWrite regs r v r = v := by
+  unfold regFileWrite
+  split
+  · rfl
+  · rename_i hc; exact absurd ⟨rfl, fun h0 => hne (Fin.ext h0)⟩ hc
+
+theorem regFileWrite_ne (regs : Fin 32 → BitVec 32) (r r' : Fin 32) (v : BitVec 32)
+    (hne : r ≠ r') : regFileWrite regs r v r' = regs r' := by
+  unfold regFileWrite
+  split
+  · rename_i hc; exact absurd hc.1 hne.symm
+  · rfl
 
 /-- Step one in-flight `StageGhostEntry` forward through `Eventually (byteStep1 .rv32im)` while
 preserving `regsAgree32`, `memAgrees32`, `pc`, and `KrakenDmemInM2`. -/
-theorem kraken_step_one_ghost {img : ByteArray} {baseAddr ra : BitVec 32}
+private theorem kraken_step_one_ghost {img : ByteArray} {baseAddr ra : BitVec 32}
     {P : MachineState 32 → Prop} {codeMem : PhysMem}
     {regs : Fin 32 → BitVec 32} {mem : PhysMem} {e : StageGhostEntry}
     {ks : MachineState 32}
@@ -530,7 +545,7 @@ theorem kraken_step_one_ghost {img : ByteArray} {baseAddr ra : BitVec 32}
   obtain ⟨ks', ⟨hMid', hDom'⟩, hRegs', hMem', hPc'⟩ :=
     instExec_refines_kraken_byteStep1 img baseAddr e.pc e.inst codeMem regs mem
       e.rd e.wbData e.nextPc (e.applyMem mem) ks (fun s => mid_p s ∧ KrakenDmemInM2 s)
-      hImg hM2 hFetch hRange (pc_mod4_of_extract02_core hAl) hExec hRegs hMem hPc hStepD
+      hImg hM2 hFetch hRange (pc_mod4_of_extract02 hAl) hExec hRegs hMem hPc hStepD
   exact ⟨ks', hRegs', hMem', hPc', hDom', hCont ks' hMid'⟩
 
 /-- **Non-Speculative Pipeline Lookahead (`decAccessOk_of_nonSpec_lookahead`):**
@@ -702,7 +717,7 @@ structure Bao1xProgGuardPolicy (img : ByteArray) (baseAddr pc0 ra : BitVec 32)
       g'.archReg0 = g.archReg0 ∧ g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1) →
     ExtraInv s' env' g'
 
-private theorem pcInImage_of_eventually_ne_core {img : ByteArray} {baseAddr : BitVec 32}
+theorem pcInImage_of_eventually_ne_core {img : ByteArray} {baseAddr : BitVec 32}
     {ra : Int64} {P : MachineState 32 → Prop} {ks : MachineState 32}
     (hev : Eventually (byteStep1 .rv32im img baseAddr) (fun st => st.pc = ra ∧ P st) ks)
     (hne : ks.pc ≠ ra) : pcInImage baseAddr img.size ks.pc := by
@@ -716,7 +731,7 @@ private theorem pcInImage_of_eventually_ne_core {img : ByteArray} {baseAddr : Bi
         unfold byteStep1 stepB at hs; simp only [hin, ↓reduceIte] at hs; exact hs
       exact hin (ih s hstut hne)
 
-private theorem addrInRange_of_pcInImage_core {baseAddr pc : BitVec 32} {len : Nat}
+theorem addrInRange_of_pcInImage_core {baseAddr pc : BitVec 32} {len : Nat}
     (h : pcInImage baseAddr len (Int64.ofBitVec (pc.zeroExtend 64))) :
     AddrInRange baseAddr len pc := by
   have hNat : (Int64.ofBitVec (pc.zeroExtend 64)).toUInt64.toNat = pc.toNat := by

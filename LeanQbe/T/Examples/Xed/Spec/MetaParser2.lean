@@ -68,7 +68,7 @@ public abbrev natToHexCharsPos (n : Nat) : List Char :=
 @[expose] public def prettyHexNat (n : Nat) : String :=
   String.ofList ('0' :: 'x' :: natToHexChars n)
 
-public theorem parseHexDigit_hexChar {d : Nat} (hd : d < 16) :
+private theorem parseHexDigit_hexChar {d : Nat} (hd : d < 16) :
     parseHexDigit? (hexChar d) = some d := by
   match d with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
@@ -142,18 +142,18 @@ public theorem prettyHexNat_safe (n : Nat) :
 export LeanQbe.T.Examples.Xed.Spec.Lex
   (startsWithStr_eq stripPrefixStr_eq endsWithStr_eq stripSuffixStr_eq)
 
-public theorem startsWithStr_false_of_ne_len {s pre : String}
+private theorem startsWithStr_false_of_ne_len {s pre : String}
     (hne : s.toList.take pre.toList.length ≠ pre.toList) :
     startsWithStr s pre = false := by
   unfold startsWithStr; exact beq_false_of_ne hne
 
-public theorem startsWithStr_ne_head {a b : String} (ca cb : Char) (csa csb : List Char)
+private theorem startsWithStr_ne_head {a b : String} (ca cb : Char) (csa csb : List Char)
     (ha : a.toList = ca :: csa) (hb : b.toList = cb :: csb) (hne : ca ≠ cb) :
     startsWithStr a b = false := by
   apply startsWithStr_false_of_ne_len
   rw [ha, hb]; simp [hne]
 
-public theorem splitFirstChars_hit_exact (sep lhs rhs : List Char)
+private theorem splitFirstChars_hit_exact (sep lhs rhs : List Char)
     (hne : sep ≠ [])
     (hcross : ∀ i, i < lhs.length → ((lhs ++ sep ++ rhs).drop i).take sep.length ≠ sep) :
     splitFirstChars sep [] (lhs ++ sep ++ rhs) =
@@ -281,7 +281,7 @@ decreasing_by
   SafePlainTok t.argField ∧ ')' ∉ t.argField.toList ∧
   ∀ e ∈ t.entries, ConvEntryWf e
 
-public theorem canonicalLine_of_bounds {s : String}
+private theorem canonicalLine_of_bounds {s : String}
     (hne : s ≠ "") (hh : '#' ∉ s.toList) (hn : '\n' ∉ s.toList) (hr : '\r' ∉ s.toList)
     (hhead : ∀ c, s.toList.head? = some c → isAsciiWs c = false)
     (hlast : ∀ d, s.toList.getLast? = some d → isAsciiWs d = false ∧ d ≠ '\\') :
@@ -521,14 +521,7 @@ public theorem parseConvTables_pretty (ts : List ConvTable) (hts : ∀ t ∈ ts,
 @[expose] public def ChipDeclWf (c : ChipDecl) : Prop :=
   SafePlainTok c.name ∧ ∀ e ∈ c.exprs, ChipExprWf e
 
-@[grind .] public theorem safeTok_append {a b : String} (ha : SafeTok a) (hb : SafeTok b) :
-    SafeTok (a ++ b) :=
-  Lex.safeTok_append ha hb
-
-@[grind .] public theorem safePlainTok_append {a b : String}
-    (ha : SafePlainTok a) (hb : SafePlainTok b) :
-    SafePlainTok (a ++ b) :=
-  Lex.safePlainTok_append ha hb
+attribute [local grind .] Lex.safeTok_append Lex.safePlainTok_append
 
 private theorem parseChipExpr_pretty (e : ChipExpr) (he : ChipExprWf e) :
     parseChipExpr (prettyChipExpr e) = .ok e ∧ SafeTok (prettyChipExpr e) := by

@@ -604,17 +604,23 @@ theorem rv32Decode_invariants (cls : Rv32Class) (ins : BitVec 32) :
     simp only [Bool.and_eq_true, bne_iff_ne] at h
     exact h.2
   · intro h
-    cases cls <;> simp_all
+    simp only [h, Bool.true_or, Bool.not_true, Bool.and_false]
+    exact ⟨trivial, trivial⟩
   · intro h
-    cases cls <;> simp_all
+    rw [beq_iff_eq.mp h]; dsimp only
+    cases (ins.extractLsb' 12 3).getLsbD 2
+    · exact Or.inl rfl
+    · exact Or.inr rfl
   · intro h
-    cases cls <;> simp_all
+    cases cls <;> revert h <;> decide
 
 /-- Soundness of `rv32Classify`: every classified word satisfies `Rv32IsaLegal ∨ isDcacheMgmt`. -/
-private theorem ite_eq_some_or {α : Type} {c : Bool} {a b : Option α} {x : α}
+theorem ite_eq_some_or {α : Type} {c : Bool} {a b : Option α} {x : α}
     (h : (if c = true then a else b) = some x) :
     (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
-  cases c <;> simp_all
+  cases c
+  · exact Or.inr ⟨rfl, h⟩
+  · exact Or.inl ⟨rfl, h⟩
 
 theorem rv32Classify_sound_legal (ins : BitVec 32) (cls : Rv32Class)
     (h : rv32Classify ins = some cls) :
@@ -723,7 +729,10 @@ private theorem op_bit_contradiction (ins : BitVec 32) (op : BitVec 7)
   have g5 : op.getLsbD 5 = false := by
     rw [← hOp, BitVec.getLsbD_extractLsb']; simp only [show decide (5 < 7) = true by rfl,
       Nat.zero_add, Bool.true_and, hBits.2.2]
-  rcases hNot with h | h | h <;> simp_all
+  rcases hNot with h | h | h
+  · exact Bool.noConfusion (h.symm.trans g3)
+  · exact Bool.noConfusion (g4.symm.trans h)
+  · exact Bool.noConfusion (g5.symm.trans h)
 
 /-- **`isFenceI_spec` (`<= std3`):**
 On every legal instruction (`Rv32IsaLegal ins ∨ isDcacheMgmt ins`), silicon's loose 5-bit

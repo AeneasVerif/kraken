@@ -43,24 +43,20 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep Baochip1xRefinesRv32 Baochip1xChipRams18
 
-private theorem bv1_and_z_l (x : BitVec 1) : (0#1 &&& x) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_and_z_r (x : BitVec 1) : (x &&& 0#1) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
+theorem bv1_and_z_l (x : BitVec 1) : (0#1 &&& x) = 0#1 := BitVec.zero_and
+theorem bv1_and_z_r (x : BitVec 1) : (x &&& 0#1) = 0#1 := BitVec.and_zero
 private theorem bv1_and_o_l (x : BitVec 1) : (1#1 &&& x) = x := by
   rcases bv1_cases x with rfl | rfl <;> decide
 private theorem bv1_and_o_r (x : BitVec 1) : (x &&& 1#1) = x := by
   rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_or_z_l (x : BitVec 1) : (0#1 ||| x) = x := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_or_z_r (x : BitVec 1) : (x ||| 0#1) = x := by
-  rcases bv1_cases x with rfl | rfl <;> decide
+theorem bv1_or_z_l (x : BitVec 1) : (0#1 ||| x) = x := BitVec.zero_or
+private theorem bv1_or_z_r (x : BitVec 1) : (x ||| 0#1) = x := BitVec.or_zero
 private theorem bv1_or_o_l (x : BitVec 1) : (1#1 ||| x) = 1#1 := by
   rcases bv1_cases x with rfl | rfl <;> decide
 private theorem bv1_or_o_r (x : BitVec 1) : (x ||| 1#1) = 1#1 := by
   rcases bv1_cases x with rfl | rfl <;> decide
-private theorem bv1_ofBool_t : BitVec.ofBool true = 1#1 := rfl
-private theorem bv1_ofBool_f : BitVec.ofBool false = 0#1 := rfl
+theorem bv1_ofBool_t : BitVec.ofBool true = 1#1 := rfl
+theorem bv1_ofBool_f : BitVec.ofBool false = 0#1 := rfl
 private theorem bv1_eq_one_of_ne_zero {x : BitVec 1} (h : (x != 0#1) = true) : x = 1#1 := by
   rcases bv1_cases x with rfl | rfl
   · cases h

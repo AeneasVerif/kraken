@@ -192,40 +192,6 @@ private theorem decode_nop_props :
 
 /-! ## 2. Address, Word-Fetch, and Branch-Unit Helpers -/
 
-private theorem bv8_append4_assoc_am (b3 b2 b1 b0 : BitVec 8) :
-    b3 ++ (b2 ++ (b1 ++ b0)) = b3 ++ b2 ++ b1 ++ b0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_append]; grind
-
-private theorem readU32LE_eq_readWord32_am {codeMem : PhysMem} {baseAddr pc : BitVec 32}
-    {img : ByteArray}
-    (hImg : PhysMemHasBytes codeMem baseAddr img)
-    (hM2 : InM2Aperture baseAddr img.size)
-    (hGe : baseAddr.toNat ≤ pc.toNat)
-    (h4 : (pc.toNat - baseAddr.toNat) + 4 ≤ img.size) :
-    readU32LE img (pc.toNat - baseAddr.toNat) = codeMem.readWord32 pc := by
-  let off := pc.toNat - baseAddr.toNat
-  have hnw := hM2.no_wrap
-  have hByte : ∀ k < 4, (byteAt img (off + k)).toBitVec = codeMem (pc + BitVec.ofNat 32 k) := by
-    intro k hk
-    have hlt : off + k < img.size := by omega
-    have hAddr : pc + BitVec.ofNat 32 k = baseAddr + BitVec.ofNat 32 (off + k) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    rw [hAddr, hImg (off + k) hlt]; simp [byteAt, hlt]
-  unfold readU32LE PhysMem.readWord32
-  have h0 := hByte 0 (by decide); simp only [Nat.add_zero, BitVec.add_zero] at h0
-  rw [h0, hByte 1 (by decide), hByte 2 (by decide), hByte 3 (by decide)]
-  exact bv8_append4_assoc_am _ _ _ _
-
-private theorem pc_mod4_of_extract02_am {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
-    pc.toNat % 4 = 0 := by
-  simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat h
-
-private theorem addrInRange_weaken {baseAddr pc : BitVec 32} {n m : Nat}
-    (h : AddrInRange baseAddr n pc) (hle : n ≤ m) : AddrInRange baseAddr m pc :=
-  ⟨h.1, Nat.lt_of_lt_of_le h.2 (Nat.add_le_add_left hle _)⟩
-
 private theorem addrInRange_of_eq_offset {baseAddr : BitVec 32} {len off : Nat}
     (hM2 : InM2Aperture baseAddr len) (hoff : off < len) :
     AddrInRange baseAddr len (baseAddr + BitVec.ofNat 32 off) := by
@@ -249,7 +215,7 @@ theorem range64_of_range68_ne64 {baseAddr pc : BitVec 32}
     (hAl : pc.extractLsb' 0 2 = 0#2) (h68 : AddrInRange baseAddr 68 pc)
     (hNe : pc ≠ baseAddr + 64#32) : AddrInRange baseAddr 64 pc := by
   have hnw := hM2.no_wrap
-  have hPc4 := pc_mod4_of_extract02_am hAl
+  have hPc4 := pc_mod4_of_extract02 hAl
   have hLo := h68.1; have hHi := h68.2
   refine ⟨hLo, ?_⟩
   by_cases hLt : pc.toNat < baseAddr.toNat + 64
@@ -289,12 +255,12 @@ private theorem prefix16_ctrl {codeMem : PhysMem} {baseAddr pc : BitVec 32}
     let inst := codeMem.readWord32 pc
     let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
     c.branchCtrl = BranchCtrl.inc ∧ c.predBranched = 0#1 := by
-  have hPc4 := pc_mod4_of_extract02_am hAl
+  have hPc4 := pc_mod4_of_extract02 hAl
   have hLo := h64.1; have hHi := h64.2
   have hOff4 : (pc.toNat - baseAddr.toNat) % 4 = 0 := by omega
   have h4 : (pc.toNat - baseAddr.toNat) + 4 ≤ addMul32Padded.size := by
     rw [addMul32Padded_size]; omega
-  have hW := readU32LE_eq_readWord32_am hImg (by rwa [addMul32Padded_size]) hLo h4
+  have hW := readU32LE_eq_readWord32_crk hImg (by rwa [addMul32Padded_size]) hLo h4
   have hIdx : (pc.toNat - baseAddr.toNat) / 4 < 16 := by omega
   have hMul : 4 * ((pc.toNat - baseAddr.toNat) / 4) = pc.toNat - baseAddr.toNat := by omega
   have hP := imgPrefixIncLoop_spec addMul32_prefix16_inc _ hIdx
@@ -350,9 +316,9 @@ private theorem word_at_60_64 {codeMem : PhysMem} {baseAddr : BitVec 32}
   have h60S := offset_sub_toNat hM2 (show 60 < 84 by decide)
   have h64R := addrInRange_of_eq_offset hM2 (show 64 < 84 by decide)
   have h64S := offset_sub_toNat hM2 (show 64 < 84 by decide)
-  exact ⟨by rw [← readU32LE_eq_readWord32_am hImg hM2P h60R.1
+  exact ⟨by rw [← readU32LE_eq_readWord32_crk hImg hM2P h60R.1
               (by rw [addMul32Padded_size, h60S]; decide), h60S, addMul32_word60_eq],
-         by rw [← readU32LE_eq_readWord32_am hImg hM2P h64R.1
+         by rw [← readU32LE_eq_readWord32_crk hImg hM2P h64R.1
               (by rw [addMul32Padded_size, h64S]; decide), h64S, addMul32_word64_eq]⟩
 
 theorem mem_at64_props
@@ -418,9 +384,9 @@ theorem word_at_nop {codeMem : PhysMem} {baseAddr : BitVec 32}
   have h72R := addrInRange_of_eq_offset hM2 (show 72 < 84 by decide)
   have h72S := offset_sub_toNat hM2 (show 72 < 84 by decide)
   refine ⟨?_, ?_⟩
-  · rw [← readU32LE_eq_readWord32_am hImg (by rwa [addMul32Padded_size]) h68R.1
+  · rw [← readU32LE_eq_readWord32_crk hImg (by rwa [addMul32Padded_size]) h68R.1
       (by rw [addMul32Padded_size, h68S]; decide), h68S, addMul32_word68_eq]
-  · rw [← readU32LE_eq_readWord32_am hImg (by rwa [addMul32Padded_size]) h72R.1
+  · rw [← readU32LE_eq_readWord32_crk hImg (by rwa [addMul32Padded_size]) h72R.1
       (by rw [addMul32Padded_size, h72S]; decide), h72S, addMul32_word72_eq]
 
 private theorem decUnusedReg_of_static
@@ -449,14 +415,14 @@ private theorem decUnusedReg_of_static
   have hWordAt : ∀ pc : BitVec 32, pc.extractLsb' 0 2 = 0#2 → AddrInRange baseAddr 84 pc →
       ∃ idx < 21, env.codeMem.readWord32 pc = readU32LE addMul32Padded (4 * idx) := by
     intro pc hAl hR
-    have hPc4 := pc_mod4_of_extract02_am hAl
+    have hPc4 := pc_mod4_of_extract02 hAl
     have hLo := hR.1; have hHi := hR.2
     have hIdx : (pc.toNat - baseAddr.toNat) / 4 < 21 := by omega
     have hMul : 4 * ((pc.toNat - baseAddr.toNat) / 4) = pc.toNat - baseAddr.toNat := by omega
     have h4 : (pc.toNat - baseAddr.toNat) + 4 ≤ addMul32Padded.size := by
       rw [addMul32Padded_size]; omega
     exact ⟨(pc.toNat - baseAddr.toNat) / 4, hIdx, by
-      rw [hMul]; exact (readU32LE_eq_readWord32_am hFull.pipe.codeMemHasImg
+      rw [hMul]; exact (readU32LE_eq_readWord32_crk hFull.pipe.codeMemHasImg
         (by rwa [addMul32Padded_size]) hLo h4).symm⟩
   obtain ⟨jDec, hjDec, hDecW⟩ := hWordAt _ hFull.pipe.bareMMode.decodePcAligned hDecIn
   rw [hDecFetch] at hDecW
@@ -522,41 +488,6 @@ private theorem decUnusedReg_of_static
   (∀ w, g.wbG = some w → w.pc = baseAddr + 64#32 →
     g.memG = none ∧ g.exG = none ∧ (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 0#1)
 
-private theorem pcInImage_of_ev_ne {img : ByteArray} {baseAddr : BitVec 32}
-    {ra : Int64} {P : Kraken.RISCV.MachineState 32 → Prop} {ks : Kraken.RISCV.MachineState 32}
-    (hev : Eventually (Kraken.RISCV.byteStep1 .rv32im img baseAddr)
-      (fun st => st.pc = ra ∧ P st) ks)
-    (hne : ks.pc ≠ ra) : Kraken.RISCV.pcInImage baseAddr img.size ks.pc := by
-  induction hev with
-  | done s hp => exact absurd hp.1 hne
-  | step s mid_p hs _ ih =>
-    by_cases hin : Kraken.RISCV.pcInImage baseAddr img.size s.pc
-    · exact hin
-    · exfalso
-      have hstut : mid_p s := by
-        unfold Kraken.RISCV.byteStep1 Kraken.RISCV.stepB at hs
-        simp only [hin, ↓reduceIte] at hs; exact hs
-      exact hin (ih s hstut hne)
-
-private theorem addrInRange_of_pcInImage_am {baseAddr pc : BitVec 32} {len : Nat}
-    (h : Kraken.RISCV.pcInImage baseAddr len (Int64.ofBitVec (pc.zeroExtend 64))) :
-    AddrInRange baseAddr len pc := by
-  have hNat : (Int64.ofBitVec (pc.zeroExtend 64)).toUInt64.toNat = pc.toNat := by
-    change (Int64.ofBitVec (pc.zeroExtend 64)).toBitVec.toNat = pc.toNat
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by have := pc.isLt; omega : pc.toNat < 2 ^ 64)]
-  rcases h with ⟨_, hLo, hHi⟩; rw [hNat] at hLo hHi; exact ⟨hLo, hHi⟩
-
-private theorem int64_ze_ne {a b : BitVec 32} (h : a ≠ b) :
-    Int64.ofBitVec (a.zeroExtend 64) ≠ Int64.ofBitVec (b.zeroExtend 64) := by
-  intro heq; apply h
-  have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) heq
-  have hSW : ∀ x : BitVec 32, (Int64.ofBitVec (x.zeroExtend 64)).toBitVec.setWidth 32 = x := by
-    intro x; apply BitVec.eq_of_toNat_eq
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by have := x.isLt; omega : x.toNat < 2 ^ 64), Nat.mod_eq_of_lt x.isLt]
-  simpa [hSW] using h32
-
 private theorem decodePc_range68_of_exNone {baseAddr ra : BitVec 32}
     {P : Kraken.RISCV.MachineState 32 → Prop}
     {s : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState} {g : PipeGhost}
@@ -595,8 +526,9 @@ private theorem decodePc_range68_of_exNone {baseAddr ra : BitVec 32}
       have hPcOld : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc = absPc s.1 := by
         rw [hFull.pipe.absPcEq]; unfold ghostOldestPc; simp [hWG, hMG, hEG]
       rw [hPcOld]
-      exact addrInRange_of_pcInImage_am
-        (hRel.pcEq ▸ pcInImage_of_ev_ne hev (hRel.pcEq ▸ int64_ze_ne hNe))
+      exact addrInRange_of_pcInImage_core
+        (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hev
+          (hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 hNe))
 
 def addMul32GuardPolicy (baseAddr ra : BitVec 32)
     (ks0 : Kraken.RISCV.MachineState 32)
@@ -857,8 +789,9 @@ def addMul32GuardPolicy (baseAddr ra : BitVec 32)
                   rw [hFull'.pipe.absPcEq]; unfold ghostOldestPc; simp [hWG', hMG', hEG', hE'68]
                 rcases bv1_cases qget((coreWbCommit s.1) .fire) with hF0 | hF1
                 · have hR68 : AddrInRange baseAddr 68 (absPc s.1) :=
-                    addrInRange_of_pcInImage_am
-                      (hRel.pcEq ▸ pcInImage_of_ev_ne hev (hRel.pcEq ▸ int64_ze_ne hNe))
+                    addrInRange_of_pcInImage_core
+                      (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hev
+                        (hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 hNe))
                   rw [← (hSt hF0).2.2, hAbs'] at hR68
                   have hSub := offset_sub_toNat hM2Pad (show 68 < 84 by decide)
                   have := hR68.2; omega
@@ -976,7 +909,7 @@ theorem physMemReadBytes_At_eq (mem : PhysMem) (base : BitVec 32) (n : Nat)
       rw [physMemReadBytes_length]; omega
     rw [List.getElem?_eq_none hge] at h; cases h
 
-theorem physMemReadBytes_memAgrees32 (mem : PhysMem) (base : BitVec 32) (n : Nat)
+private theorem physMemReadBytes_memAgrees32 (mem : PhysMem) (base : BitVec 32) (n : Nat)
     (hn : n ≤ 2 ^ 32) :
     memAgrees32 mem ((physMemReadBytes mem base n).At base) := fun a b hab => by
   rw [ExtHashMap.get?_eq_getElem?] at hab
@@ -1152,7 +1085,7 @@ theorem toBytes4_eq_extract (v : BitVec 32) :
   rw [hof] at htb
   simpa [UInt32.toBytes, List.take] using htb
 
-theorem readWord32_eq_iff_bytes (mem : PhysMem) (addr v : BitVec 32) :
+private theorem readWord32_eq_iff_bytes (mem : PhysMem) (addr v : BitVec 32) :
     mem.readWord32 addr = v ↔
       mem addr = v.extractLsb' 0 8 ∧ mem (addr + 1#32) = v.extractLsb' 8 8 ∧
       mem (addr + 2#32) = v.extractLsb' 16 8 ∧ mem (addr + 3#32) = v.extractLsb' 24 8 := by
