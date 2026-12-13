@@ -568,8 +568,10 @@ public theorem ingest_loop0_wp
           have := hbv.2.2.2.2.2; grind
         sym =>
           fstep; fstep; fstep; fstep; fstep; fstep
-          fstep; fstep; fstep; fstep; fstep; fstep
-          · ftactic => {
+          fstep; fstep; fstep; fstep; fstep
+          ftactic => {
+              refine wp_jnz_false
+                (by simp only [Arg.val, BitVec.ule]; exact decide_eq_false hnotuge) ?_
               have hm_repack : (Eq (h'.At hp) ⋆ array (t := i8) h0.values st.vs.values ⋆
                   array (t := i32) h0.frame_dec st.vs.frame_dec ⋆
                   array (t := i32) h0.watch_vec st.vs.watch_vec ⋆

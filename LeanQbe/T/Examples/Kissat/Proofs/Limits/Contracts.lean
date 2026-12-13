@@ -86,10 +86,9 @@ private theorem tickReluctantHdr_cfg (h : FullHdr) :
 public theorem decClauseCountC_le : decClauseCountC.toSpec.Le decClauseCountSpec := by
   rintro ⟨hp, hdr, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, _, hm, _, hPost⟩
   dsimp [decClauseCountC] at hm hPost
-  refine ⟨h, R, sep_cast hm (by simp only [sep_emp]), ?_⟩
+  refine ⟨h, R, by fperm hm, ?_⟩
   intro m' hm'
-  refine hPost () (decClauseCountHdr h hdr) vs m' ⟨decClauseCountHdr_cfg h hdr, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  exact hPost () (decClauseCountHdr h hdr) vs m' ⟨decClauseCountHdr_cfg h hdr, rfl⟩ (by fperm hm')
 
 arr_contract_bundle0! decClauseCountC for decClauseCountSpec
 
@@ -103,10 +102,9 @@ arr_contract_bundle0! decClauseCountC for decClauseCountSpec
 public theorem tickReluctantC_le : tickReluctantC.toSpec.Le tickReluctantSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, _, hm, _, hPost⟩
   dsimp [tickReluctantC] at hm hPost
-  refine ⟨h, R, sep_cast hm (by simp only [sep_emp]), ?_⟩
+  refine ⟨h, R, by fperm hm, ?_⟩
   intro m' hm'
-  refine hPost () (tickReluctantHdr h) vs m' ⟨tickReluctantHdr_cfg h, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  exact hPost () (tickReluctantHdr h) vs m' ⟨tickReluctantHdr_cfg h, rfl⟩ (by fperm hm')
 
 arr_contract_bundle0! tickReluctantC for tickReluctantSpec
 
@@ -126,15 +124,14 @@ arr_contract_bundle0! tickReluctantC for tickReluctantSpec
 public theorem updateSmoothC_le : updateSmoothC.toSpec.Le updateSmoothSpec := by
   rintro ⟨hp, glue, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, _, hm, hNoop, hPost⟩
   dsimp [updateSmoothC] at hm hNoop hPost
-  refine ⟨h, R, sep_cast hm (by simp only [sep_emp]), ?_⟩
+  refine ⟨h, R, by fperm hm, ?_⟩
   by_cases hst : h.stable = 0#64
   · simp only [hst, ne_eq, not_true_eq_false, ↓reduceIte]
     intro fb fe sb se m' hm'
-    refine hPost ()
+    exact hPost ()
       ((((h.set_ema_fast_biased fb).set_ema_fast_exp fe).set_ema_slow_biased
         sb).set_ema_slow_exp se)
-      vs m' ⟨rfl, hst, fb, fe, sb, se, rfl⟩ ?_
-    exact sep_cast hm' (by simp only [sep_emp])
+      vs m' ⟨rfl, hst, fb, fe, sb, se, rfl⟩ (by fperm hm')
   · simp only [hst, ne_eq, not_false_eq_true, ↓reduceIte]
     exact hNoop () hst
 
@@ -151,9 +148,7 @@ arr_contract_bundle0! updateSmoothC for updateSmoothSpec
 public theorem scaleDeltaC_le : scaleDeltaC.toSpec.Le scaleDeltaSpec := by
   rintro ⟨hp, delta, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, _, hm, hNoop, _⟩
   dsimp [scaleDeltaC] at hm hNoop
-  refine ⟨h, R, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro r
-  exact hNoop (r, ()) trivial
+  exact ⟨h, R, by fperm hm, fun r => hNoop (r, ()) trivial⟩
 
 arr_contract_bundle0! scaleDeltaC for scaleDeltaSpec
 
@@ -177,14 +172,10 @@ arr_contract_bundle0! scaleDeltaProbeC for scaleDeltaProbeSpec
 public theorem lcgNextC_le : lcgNextC.toSpec.Le lcgNextSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, _, hm, _, hPost⟩
   dsimp [lcgNextC] at hm hPost
-  refine ⟨h, R, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro m'
-  dsimp only
-  intro hm'
+  refine ⟨h, R, by fperm hm, fun m' hm' => ?_⟩
   have hcfg : ∀ x : BitVec 64, h.CfgEq (h.set_rng_state x) := fun _ => rfl
-  refine hPost (lcgNextVal h.rng_state >>> 32, ()) (h.set_rng_state (lcgNextVal h.rng_state))
-    vs m' ⟨hcfg _, rfl, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  exact hPost (lcgNextVal h.rng_state >>> 32, ()) (h.set_rng_state (lcgNextVal h.rng_state))
+    vs m' ⟨hcfg _, rfl, rfl⟩ (by fperm hm')
 
 arr_contract_bundle0! lcgNextC for lcgNextSpec
 
@@ -200,8 +191,7 @@ arr_contract_bundle0! lcgNextC for lcgNextSpec
 public theorem elimDeltaTicksC_le : elimDeltaTicksC.toSpec.Le elimDeltaTicksSpec := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, hNoop, _⟩
   dsimp [elimDeltaTicksC] at hm hNoop
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  exact hNoop (elimDeltaTicksVal h ext initial, ()) rfl
+  exact ⟨h, ext, R, hm6, by fperm hm, hNoop (elimDeltaTicksVal h ext initial, ()) rfl⟩
 
 m6_arr_contract_bundle0! elimDeltaTicksC for elimDeltaTicksSpec
 
@@ -220,7 +210,7 @@ public theorem extGet64C_le : extGet64C.toSpec.Le extGet64Spec := by
   rintro ⟨hp, idx, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, hNoop, _⟩
   dsimp [extGet64C] at hm hNoop
   rw [guArrSet_eq] at hm
-  exact ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), hNoop _ rfl⟩
+  exact ⟨h, vs.glue_used, R, hgu, by fperm hm, hNoop _ rfl⟩
 
 arr_contract_bundle! extGet64C for extGet64Spec
 
@@ -239,11 +229,10 @@ public theorem extSet64C_le : extSet64C.toSpec.Le extSet64Spec := by
   rintro ⟨hp, idx, val, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
   dsimp [extSet64C] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.glue_used, R, hgu, by fperm hm, ?_⟩
   intro m' gu' hm'
   refine hPost () h (vs.set .glue_used gu') m' ⟨rfl, rfl, rfl⟩ ?_
-  rw [guArrSet_eq]
-  fperm hm'
+  rw [guArrSet_eq]; dsimp only [ArrVals.set]; fperm hm'
 
 arr_contract_bundle! extSet64C for extSet64Spec
 
@@ -259,11 +248,9 @@ public theorem modeStateInitC_le : modeStateInitC.toSpec.Le modeStateInitSpec :=
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
   dsimp [modeStateInitC] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
-  intro gu' m' hpre hok hm'
+  refine ⟨h, vs.glue_used, R, hgu, by fperm hm, fun gu' m' hpre hok hm' => ?_⟩
   refine hPost () h (vs.set .glue_used gu') m' ⟨rfl, rfl, hpre, hok⟩ ?_
-  rw [guArrSet_eq]
-  fperm hm'
+  rw [guArrSet_eq]; dsimp only [ArrVals.set]; fperm hm'
 
 arr_contract_bundle! modeStateInitC for modeStateInitSpec
 
@@ -283,14 +270,14 @@ arr_contract_bundle! modeStateInitC for modeStateInitSpec
 
 public theorem swapAveragesC_le : swapAveragesC.toSpec.Le swapAveragesSpec := by
   rintro ⟨hp, old_m, new_m, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
-  dsimp [swapAveragesC] at hm hPost
+  dsimp only [swapAveragesC, ArrContract.toSpec] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.glue_used, R, hgu, by fperm hm, ?_⟩
   intro fb fe sb se gu' m' st' h' hpre hok hm'
   refine hPost () h' (vs.set .glue_used gu') m'
     ⟨rfl, ⟨fb, fe, sb, se, rfl⟩, hpre, hok⟩ ?_
-  rw [guArrSet_eq]
-  fperm hm'
+  rw [← ArrSet.congr_hdr (rfl : h.CfgEq h'), guArrSet_eq]
+  exact hm'
 
 arr_contract_bundle! swapAveragesC for swapAveragesSpec
 
@@ -318,7 +305,7 @@ public theorem markAddedLiteralC_le : markAddedLiteralC.toSpec.Le markAddedLiter
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, ⟨hcv, hfl, hgu⟩, hm, hNoop, hPost⟩
   dsimp [markAddedLiteralC] at hm hNoop hPost
   rw [markAddedArrSet_eq] at hm
-  refine ⟨h, vs.flags, vs.glue_used, R, hcv, hfl, hgu, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.flags, vs.glue_used, R, hcv, hfl, hgu, by fperm hm, ?_⟩
   by_cases hle : h.cur_vars.toNat ≤ lit.toNat / 2
   · simp only [hle, ↓reduceIte]
     exact hNoop () hle
@@ -332,8 +319,7 @@ public theorem markAddedLiteralC_le : markAddedLiteralC.toSpec.Le markAddedLiter
       extSet64List vs.glue_used 24 (extGet64Val vs.glue_used 24 + 1#64) else vs.glue_used
     refine hPost () h ((vs.set .flags fl').set .glue_used gu') m'
       ⟨rfl, hle, rfl, rfl, rfl⟩ ?_
-    rw [markAddedArrSet_eq]
-    exact sep_cast hm' (by simp only [v, fv, fbit, fl', gu']; fperm)
+    rw [markAddedArrSet_eq]; dsimp only [ArrVals.set]; fperm hm'
 
 arr_contract_bundle! markAddedLiteralC for markAddedLiteralSpec
 

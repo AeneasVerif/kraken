@@ -75,10 +75,9 @@ private theorem defGate_carve {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFi
       Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (ArrSet h (Spec.Definition.defGateCallArrs.filter (· ∉ sub)) vs ⋆
-        Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R)) m :=
-  have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Definition.defGateCallArrs vs ⋆
-      (Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R)) m := sep_cast hm (by fperm)
-  sep_cast (arrSet_carve_wrap hsub Proofs.Definition.defGateCallArrs_nodup hnd hm0) (by fperm)
+        Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R)) m := by
+  have hm0 := arrSet_carve_wrap hsub Proofs.Definition.defGateCallArrs_nodup hnd (by fperm hm)
+  fperm hm0
 
 private theorem defGate_merge {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -89,13 +88,9 @@ private theorem defGate_merge {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFi
         Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R)) m') :
     (Eq (h.At hp) ⋆ ArrSet h Spec.Definition.defGateCallArrs vs' ⋆
       Proofs.Definition.defGatesEmpFrame hp h vs' ⋆ R) m' := by
-  have hm0' : (Eq (h.At hp) ⋆ ArrSet h sub vs' ⋆
-      (ArrSet h (Spec.Definition.defGateCallArrs.filter (· ∉ sub)) vs ⋆
-        (Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R))) m' := sep_cast hm' (by fperm)
   have hm0 := arrSet_merge_wrap (hp := hp) (h := h) (h' := h) rfl hsub
-    Proofs.Definition.defGateCallArrs_nodup hnd hunw hm0'
-  dsimp only [Proofs.Definition.defGatesEmpFrame] at hm0 ⊢
-  fperm hm0
+    Proofs.Definition.defGateCallArrs_nodup hnd hunw (by fperm hm')
+  fperm [Proofs.Definition.defGatesEmpFrame] hm0
 
 private theorem defArrLen_eq_expected_defAssign (h : FullHdr) :
     ∀ a ∈ Spec.Definition.defAssignArrs,
@@ -120,10 +115,9 @@ public theorem def_assignAtLevel0_le :
   rintro ⟨hp, lit, rsn, lvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hlit, hte, hval, hlvl, hm, hQ⟩
   have hlen_d : Spec.Dense.ArrLensOk h Spec.Definition.defAssignArrs vs := fun a ha =>
     (hlen a ha).trans (defArrLen_eq_expected_defAssign h a ha)
-  dsimp only [Proofs.Definition.defUnitEmpFrame] at hm
   refine assignAtLevel_deact_core_le (as := Spec.Definition.defAssignArrs) (R := R)
     (by decide) (by decide) (dimacs2_lt_i31 hb.max_vars_lt) hb.cur_vars_le hlen_d
-    (by simpa only [sep_emp, sep_assoc] using hm)
+    (by fperm [Proofs.Definition.defUnitEmpFrame] hm)
     (fun hbad => by
       rcases hbad with h1 | h2 | h3
       · omega
@@ -133,8 +127,7 @@ public theorem def_assignAtLevel0_le :
     hfl' hph' hqp' hqn' hhp' hps' _ h' vs' hm'
   dsimp only [h', vs'] at hm'; rw [hlvl] at hm'; simp only [↓reduceIte] at hm'
   exact hQ fl' qp' qn' hp' ps' phases' unass' qsi' qss' qf' ql' hl' m'
-    hfl' hqp' hqn' hhp' hps' hph'
-    (by dsimp only [Proofs.Definition.defUnitEmpFrame]; simpa only [sep_emp, sep_assoc] using hm')
+    hfl' hqp' hqn' hhp' hps' hph' (by fperm [Proofs.Definition.defUnitEmpFrame] hm')
 
 public theorem def_findEquivGateDirM8_le :
     (Proofs.Definition.findEquivGateDirM8SpecWith Proofs.Definition.defGatesEmpFrame).Le
@@ -155,7 +148,7 @@ public theorem def_findEquivGateDirM8_le :
       Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R,
     by change 2 * h.cur_vars.toNat ≤ vs.values.length; omega,
     by change 2 * h.cur_vars.toNat ≤ vs.lit_mark.length; omega,
-    hlm, hsl ▸ hcap, hnp, hnn, hbinp, hbinn, sep_cast hm1 (by fperm), ?_⟩
+    hlm, hsl ▸ hcap, hnp, hnn, hbinp, hbinn, by fperm hm1, ?_⟩
   intro ok lm' scr' m' hlm_len hlm' hscr hm'
   let vs' := (vs.set .lit_mark lm').set .scratch_buf scr'
   have hm_sub : (Eq (h.At hp) ⋆ ArrSet h [.values, .lit_mark, .scratch_buf] vs' ⋆
@@ -183,14 +176,13 @@ public theorem def_findAndGateM8Bve_le :
       hb.hdr.cur_vars_le, hb.hdr.arena_len_le, hb.wlen_le, Nat.le_trans (by decide) hb.m8_cap⟩
   have hlen' : Spec.Dense.ArrLensOk h Spec.Gates.bveGateM8Arrs vs := fun a ha =>
     (hlen a ha).trans (defArrLen_eq_expected_bveGateM8 h a ha)
-  dsimp only [Proofs.Definition.defGatesEmpFrame] at hm
   refine ⟨h, vs, R, hbve, hgm8, hlen', hlm, hwsl, hln, hon, hgl, hgo, hhp,
-    by simpa only [sep_emp, sep_assoc] using hm, ?_⟩
+    by fperm [Proofs.Definition.defGatesEmpFrame] hm, ?_⟩
   intro ok h' vs' m' hrel har_len hv hwv hws hqs hsc hlm' hfl har hslen hscr hhp' hm'
-  refine hQ ok h' vs' m' hrel
+  exact hQ ok h' vs' m' hrel
     (fun a ha => (har_len a ha).trans (defArrLen_eq_expected_bveGateM8 h' a ha).symm)
     hv hwv hws hqs hsc hlm' hfl har hslen hscr hhp'
-    (by dsimp only [Proofs.Definition.defGatesEmpFrame]; simpa only [sep_emp, sep_assoc] using hm')
+    (by fperm [Proofs.Definition.defGatesEmpFrame] hm')
 
 public theorem def_findIteGateSideM8_le :
     (Proofs.Definition.findIteGateSideM8SpecWith Proofs.Definition.defGatesEmpFrame).Le
@@ -204,18 +196,17 @@ public theorem def_findIteGateSideM8_le :
       hb.hdr.cur_vars_le, hb.hdr.arena_len_le, hb.wlen_le, Nat.le_trans (by decide) hb.m8_cap⟩
   have hlen' : Spec.Dense.ArrLensOk h Spec.Gates.bveElimClauseArrs vs := fun a ha =>
     (hlen a ha).trans (defArrLen_eq_expected_bveElim h a ha)
-  dsimp only [Proofs.Definition.defGatesEmpFrame] at hm
   refine ⟨h, vs, R, hbve, hite, hlen', hwsl, hv, hnp, hnn,
     (fun i hi h0 => by have hg := hgp i hi; unfold Spec.Gates.GateEntryOk at hg
                        simp only [h0] at hg; have := hg.1; omega),
     (fun j hj h0 => by have hg := hgn j hj; unfold Spec.Gates.GateEntryOk at hg
                        simp only [h0] at hg; have := hg.1; omega),
-    hhp, by simpa only [sep_emp, sep_assoc] using hm, ?_⟩
+    hhp, by fperm [Proofs.Definition.defGatesEmpFrame] hm, ?_⟩
   intro ok h' vs' m' hrel har_len hv' hwv hws hqs hsc hfl har hscr hhp' hm'
-  refine hQ ok h' vs' m' hrel
+  exact hQ ok h' vs' m' hrel
     (fun a ha => (har_len a ha).trans (defArrLen_eq_expected_bveElim h' a ha).symm)
     hv' hwv hws hqs hsc hfl har hscr hhp'
-    (by dsimp only [Proofs.Definition.defGatesEmpFrame]; simpa only [sep_emp, sep_assoc] using hm')
+    (by fperm [Proofs.Definition.defGatesEmpFrame] hm')
 
 private theorem defUnitArrs_nodup : Spec.Definition.defUnitArrs.Nodup := by decide
 
@@ -226,10 +217,9 @@ private theorem defUnit_carve {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFi
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ sub)) vs ⋆
-        Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m :=
-  have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Definition.defUnitArrs vs ⋆
-      (Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m := sep_cast hm (by fperm)
-  sep_cast (arrSet_carve_wrap hsub defUnitArrs_nodup hnd hm0) (by fperm)
+        Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m := by
+  have hm0 := arrSet_carve_wrap hsub defUnitArrs_nodup hnd (by fperm hm)
+  fperm hm0
 
 private theorem defUnit_merge {hp : BitVec 64} {h h' : FullHdr} {sub : List ArrayFieldTag}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -240,12 +230,8 @@ private theorem defUnit_merge {hp : BitVec 64} {h h' : FullHdr} {sub : List Arra
         Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m') :
     (Eq (h'.At hp) ⋆ ArrSet h' Spec.Definition.defUnitArrs vs' ⋆
       Proofs.Definition.defUnitEmpFrame hp h' ⋆ R) m' := by
-  have hm0' : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
-      (ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ sub)) vs ⋆
-        (Proofs.Definition.defUnitEmpFrame hp h ⋆ R))) m' := sep_cast hm' (by fperm)
-  have hm0 := arrSet_merge_wrap hcfg hsub defUnitArrs_nodup hnd hunw hm0'
-  dsimp only [Proofs.Definition.defUnitEmpFrame] at hm0 ⊢
-  fperm hm0
+  have hm0 := arrSet_merge_wrap hcfg hsub defUnitArrs_nodup hnd hunw (by fperm hm')
+  fperm [Proofs.Definition.defUnitEmpFrame] hm0
 
 public theorem def_kitten_init_le :
     Proofs.Definition.kittenInitUnitSpec.Le Spec.Kitten.kittenInitFullSpec := by
@@ -258,7 +244,7 @@ public theorem def_kitten_init_le :
     ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.glue_used, .scratch_buf])) vs ⋆
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R,
     hlen .glue_used (by decide), hlen .scratch_buf (by decide),
-    hb.scratch_cap_lt, hge, hnv, hhwm, sep_cast hm1 (by fperm), ?_⟩
+    hb.scratch_cap_lt, hge, hnv, hhwm, by fperm hm1, ?_⟩
   intro gu' scr' m' hpost hm'
   let vs' := (vs.set .glue_used gu').set .scratch_buf scr'
   have hm_sub : (Eq (h.At hp) ⋆ ArrSet h [.glue_used, .scratch_buf] vs' ⋆
@@ -291,7 +277,7 @@ public theorem def_kitten_addClause_le :
         (· ∉ [.glue_used, .scratch_buf, .tmp_lits])) vs ⋆
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R,
     hge, hb.scratch_cap_lt, hlen .glue_used (by decide), hlen .scratch_buf (by decide),
-    hinv, hsync, hlvl, hsz_le, hsz_lt, hxs, hent, hhwm, sep_cast hm1 (by fperm), ?_⟩
+    hinv, hsync, hlvl, hsz_le, hsz_lt, hxs, hent, hhwm, by fperm hm1, ?_⟩
   intro ok gu' scr' m' hpost hm'
   let vs' := (vs.set .glue_used gu').set .scratch_buf scr'
   have hm_sub : (Eq (h.At hp) ⋆ ArrSet h [.glue_used, .scratch_buf, .tmp_lits] vs' ⋆
@@ -320,7 +306,7 @@ public theorem def_kitten_solve_le :
     ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.scratch_buf])) vs ⋆
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R,
     ⟨hge, hb.scratch_cap_lt, hlen .scratch_buf (by decide), hinv⟩,
-    sep_cast hm1 (by fperm), ?_⟩
+    by fperm hm1, ?_⟩
   intro r fuel' scr' m' hpost hm'
   let h' := h.set_fuel fuel'
   let vs' := vs.set .scratch_buf scr'
@@ -352,13 +338,12 @@ public theorem probe_classify_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hg, hb, hlen, hsp, hm, hQ⟩
   refine ⟨h, ext, ArrSet h Spec.Probe.probeArrs vs ⋆ Spec.swpSchedRegion h ⋆
       Proofs.Probe.probeEmpFrame hp h ⋆ R, hg,
-    by dsimp only [Spec.Probe.ProbeMem] at hm; fperm hm, ?_⟩
+    by fperm [Spec.Probe.ProbeMem] hm, ?_⟩
   dsimp only
   intro ext' m' hext' hm'
   have hg' : M6Geom hp ext' := by
     rw [hext']; exact ⟨hg.cfg, by simp only [Spec.Float64.wm4Write]; split <;> simp [hg.len]⟩
-  exact hQ h ext' vs m' hg' rfl hb hlen rfl hsp
-    (by dsimp only [Spec.Probe.ProbeMem]; fperm hm')
+  exact hQ h ext' vs m' hg' rfl hb hlen rfl hsp (by fperm [Spec.Probe.ProbeMem] hm')
 
 private theorem probe_cw_merge {sub : List ArrayFieldTag}
     {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
@@ -403,13 +388,8 @@ private theorem probe_dense_merge {sub : List ArrayFieldTag}
         Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R)) m') :
     (Spec.Probe.ProbeMem hp h' ext (Proofs.Probe.mergeArrVals sub vs' vs) ⋆
       Proofs.Probe.probeEmpFrame hp h' ⋆ R) m' := by
-  have hm0 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' sub vs' ⋆
-      (ArrSet h (Spec.Probe.probeArrs.filter (· ∉ sub)) vs ⋆
-        Spec.swpSchedRegion h ⋆ (Proofs.Probe.probeEmpFrame hp h ⋆ R))) m' :=
-    sep_cast hm' (by fperm)
-  have hm1 := Proofs.Probe.probeMem_merge_sub sub hsub hnd hp hc hm0
-  dsimp only [Proofs.Probe.probeEmpFrame] at hm1 ⊢
-  fperm hm1
+  have hm1 := Proofs.Probe.probeMem_merge_sub sub hsub hnd hp hc (by fperm hm')
+  fperm [Proofs.Probe.probeEmpFrame] hm1
 
 private theorem probe_m6_merge {sub : List ArrayFieldTag}
     (hsub : sub ⊆ Spec.Probe.probeArrs) (hnd : sub.Nodup)
@@ -420,13 +400,8 @@ private theorem probe_m6_merge {sub : List ArrayFieldTag}
         Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R)) m') :
     (Spec.Probe.ProbeMem hp h' ext' (Proofs.Probe.mergeArrVals sub vs' vs) ⋆
       Proofs.Probe.probeEmpFrame hp h' ⋆ R) m' := by
-  have hm0 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' sub vs' ⋆
-      (ArrSet h (Spec.Probe.probeArrs.filter (· ∉ sub)) vs ⋆
-        Spec.swpSchedRegion h ⋆ (Proofs.Probe.probeEmpFrame hp h ⋆ R))) m' :=
-    sep_cast hm' (by fperm)
-  have hm1 := Proofs.Probe.probeMem_merge_sub sub hsub hnd hp hc hm0
-  dsimp only [Proofs.Probe.probeEmpFrame] at hm1 ⊢
-  fperm hm1
+  have hm1 := Proofs.Probe.probeMem_merge_sub sub hsub hnd hp hc (by fperm hm')
+  fperm [Proofs.Probe.probeEmpFrame] hm1
 
 private theorem probe_hdrBounds_of_cfg {h h' : FullHdr} (hcfg : h.CfgEq h')
     (hb : Spec.Probe.ProbeHdrBounds h) (hd : Spec.Dense.DenseHdrBounds h')
@@ -596,14 +571,14 @@ public theorem probe_congruence_le :
   rintro ⟨hp, _lim, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Congruence.congAllArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Congruence.congAllArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Congruence.congAllArrs)) vs ⋆
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     fun a ha => hlen a (hsub ha),
     ⟨hb.dense, ⟨hb.caps.scratch_cap_lt, hb.red_cap_lt⟩, hw.witness,
       hw.arena_nodup, hw.first_red_ok, hw.cur_level_zero, hw.dense_nz⟩,
-    hw.marks_clear.2, sep_cast hm1 (by fperm), ?_⟩
+    hw.marks_clear.2, by fperm hm1, ?_⟩
   intro r F_cur' h' vs' m' hcfg hlen' hcore hlm' hcv hfl _harl htl hmcl hel _hdl _hd har hr
     hunsat hgu23 hm'
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -625,7 +600,7 @@ public theorem probe_substitute_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Substitute.substArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Substitute.substArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   refine ⟨F0, h, ext, vs,
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Substitute.substArrs)) vs ⋆
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
@@ -634,7 +609,7 @@ public theorem probe_substitute_le :
     ⟨F_cur, ⟨hw.witness, hw.marks_clear.2, hw.arena_nodup, hw.last_learned, hw.first_red_ok,
       hw.dense_zero⟩⟩,
     (fun h => h.elim hw.watch_ok (fun hne => absurd hw.cur_level_zero hne)),
-    by dsimp only [Spec.Substitute.SubstM6Mem]; fperm hm1, ?_⟩
+    by fperm [Spec.Substitute.SubstM6Mem] hm1, ?_⟩
   intro r h' ext' vs' m' hg' _hw2a hfrm hb' hlen' ⟨F_cur', hsw'⟩ hwok' hl0' hfl' hr hunsat
     hgu23 hm'
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfrm.cfg
@@ -645,12 +620,11 @@ public theorem probe_substitute_le :
       hsw'.lit_mark_zero hsw'.arena_nodup (probe_ll_owned (by decide) (by decide) hsw'.last_learned)
       (probe_fr_owned (by decide) hsw'.first_red_ok)
       (by rw [hgu23, hmax]; exact hw.swp_sched_len_le)
-  dsimp only [Spec.Substitute.SubstM6Mem] at hm'
   exact hQ r h' ext' _ m' hg' hfrm.cfg
     (probe_hdrBounds_of_cfg hfrm.cfg hb hb'.dense hb'.tmp_len_le hb'.min_clr_len_le
       hb'.extend_len_le)
     (Proofs.Probe.arrLensOk_merge_sub hfrm.cfg hlen' hlen) hfl' hr hunsat hsp''
-    (probe_m6_merge hsub (by decide) hfrm.cfg hm')
+    (probe_m6_merge hsub (by decide) hfrm.cfg (by fperm [Spec.Substitute.SubstM6Mem] hm'))
 
 public theorem probe_backbone_le :
     (Proofs.Probe.probeSparseM6CallSpec [i64] Proofs.Probe.probeEmpFrame).Le
@@ -658,14 +632,14 @@ public theorem probe_backbone_le :
   rintro ⟨hp, _lim, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Backbone.bbTopArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Backbone.bbTopArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   refine ⟨h, F0, ext, vs,
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Backbone.bbTopArrs)) vs ⋆
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     ⟨hg, hb.dense, hb.caps, fun a ha => hlen a (hsub ha), ⟨F_cur, hw.witness⟩,
       hw.watch_ok, hw.marks_clear.1, hw.arena_nodup, hw.last_learned, hw.first_red_ok,
       hw.dense_zero⟩,
-    sep_cast hm1 (by fperm), ?_⟩
+    by fperm hm1, ?_⟩
   rintro r h' ext' vs' m' ⟨tok, hfr, _hext, hl0, _hpr, hfl, hlm_eq, hgu_eq, hr, h20⟩ hm'
   rcases tok.witness with ⟨F_cur', hcw'⟩
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
@@ -687,13 +661,13 @@ public theorem probe_vivify_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Vivify.vivFullArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Vivify.vivFullArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   refine ⟨F0, F_cur, ext, h, vs,
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Vivify.vivFullArrs)) vs ⋆
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     hg, hb.dense, ⟨hb.red_cap_lt, hb.caps.scratch_cap_lt, hb.caps.delayed_cap_lt⟩,
     fun a ha => hlen a (hsub ha), hw.witness, hw.arena_nodup, hw.watch_ok,
-    hw.marks_clear.2, hw.marks_clear.1, hw.dense_zero, sep_cast hm1 (by fperm), ?_⟩
+    hw.marks_clear.2, hw.marks_clear.1, hw.dense_zero, by fperm hm1, ?_⟩
   intro r ext' h' vs' m' hcfg hg' _hm6 hdb' hlen' ⟨F_cur', hcw'⟩ hnd' hlm' hmrk' hdm' hcl' _hpr
     hfl' htl' hmcl' hext' _har' hfr_eq hrefs' hdw' _hun hr h20 hgu23 hm'
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -714,13 +688,13 @@ public theorem probe_sweep_le :
   rintro ⟨hp, _budget, _tlim, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Sweep.sweepVarsArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Sweep.sweepVarsArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   refine ⟨h, F0, vs, array64 (hp - 2304#64) ext ⋆
       ArrSet h (Spec.Probe.probeArrs.filter (· ∉ Spec.Sweep.sweepVarsArrs)) vs ⋆
       Proofs.Probe.probeEmpFrame hp h ⋆ R,
     ⟨hb.dense, hb.caps.scratch_cap_lt, hb.tmp_len_le, hb.min_clr_len_le⟩,
     ⟨F_cur, hw.witness, hw.cur_level_zero, hw.marks_clear.2, hw.arena_nodup, hw.dense_nz⟩,
-    fun a ha => hlen a (hsub ha), hw.swp_sched_len_le, sep_cast hm1 (by fperm), ?_⟩
+    fun a ha => hlen a (hsub ha), hw.swp_sched_len_le, by fperm hm1, ?_⟩
   intro r h' vs' m' hfr hcv_ge hfl_le hg' ⟨F_cur', hw'⟩ hlen' hrefs hgu' hr hunsat hm'
   have hcfg : h.CfgEq h' := hfr.hdr.cfg
   have hxcap : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
@@ -737,7 +711,7 @@ public theorem probe_sweep_le :
       (hfr.hdr.extend_len ▸ hxcap ▸ hb.extend_len_le))
     (Proofs.Probe.arrLensOk_merge_sub hcfg hlen' hlen) hdn''
     (by rw [hcv_ge]; exact Nat.le_refl _) hfl_le (by simp [hr]) hunsat
-    (probe_dense_merge hsub (by decide) hcfg (sep_cast hm' (by fperm)))
+    (probe_dense_merge hsub (by decide) hcfg (by fperm hm'))
 
 public theorem probe_factor_le :
     (Proofs.Probe.probeDenseCallSpec [i64] false Proofs.Probe.probeEmpFrame).Le
@@ -745,7 +719,7 @@ public theorem probe_factor_le :
   rintro ⟨hp, _lim, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _hg, hb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Factor.factorAllArrs ⊆ Spec.Probe.probeArrs := by decide
   have hm1 := Proofs.Probe.probeMem_carve_sub Spec.Factor.factorAllArrs hsub
-    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (sep_cast hm (by fperm))
+    (by decide) hp h ext vs (Proofs.Probe.probeEmpFrame hp h ⋆ R) m (by fperm hm)
   have hsc : h.scratch_cap.toNat < 2 * dimacsBound := by
     have := hb.caps.scratch_cap_lt; unfold dimacsBound at *; omega
   refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext ⋆
@@ -753,7 +727,7 @@ public theorem probe_factor_le :
       Spec.swpSchedRegion h ⋆ Proofs.Probe.probeEmpFrame hp h ⋆ R,
     ⟨hb.dense, hsc⟩, fun a ha => hlen a (hsub ha), hw.witness.toLevel0 hw.cur_level_zero,
     hw.arena_nodup, hw.marks_clear.1, hw.marks_clear.2, hw.dense_nz,
-    sep_cast hm1 (by fperm), ?_⟩
+    by fperm hm1, ?_⟩
   intro res cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom'
     bva' qcs' qsi' qss' asz' rsz' vs' m'
   dsimp only

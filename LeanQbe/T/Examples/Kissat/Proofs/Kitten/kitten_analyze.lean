@@ -1065,7 +1065,6 @@ private theorem k2a_unit_or_watch_assign {Γ : Env} {Q : Post [.bool]} {X : XPos
                       rw [hhdr_u] at hmU
                       have hmU' : K2AnaBox E kPtr stU R mU := by
                         rw [hstU_eq, k2a_box_unit]; exact hmU
-                      rw [Blocks.get_here]
                       exact hrunJs mU (k2Analyze_to_kittenMem hmU')
                 · have hnu_ge : ¬ nu.toNat < E.effV := by
                     dsimp only [Arg.val, BitVec.ult] at hnu_f

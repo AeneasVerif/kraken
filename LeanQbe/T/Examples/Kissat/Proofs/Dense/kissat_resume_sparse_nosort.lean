@@ -202,44 +202,35 @@ public theorem rsn_flush_large_call
       wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_flush_large_connected"
       (Arg.var hp, ()) k) m := by
-  have hfilt : resumeSparseArrs.filter (· ∉ Watch.watchPushArrs) =
-      [.values, .flags, .level, .reason, .trail, .trail_pos, .arena, .phases,
-       .q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-       .phases_best, .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
-    Watch.watchPushArrs watchPushArrs_sub_resume resumeSparseArrs_nodup (by decide), hfilt] at hm
+    Watch.watchPushArrs watchPushArrs_sub_resume resumeSparseArrs_nodup (by decide)] at hm
   refine wp_call_of_spec _ _ (hFlushConn (hp, ()) m _ X ?_)
   dsimp only [flushLargeConnectedSpec, vals, Arg.val]
   refine ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
     ArrSet h (resumeSparseArrs.filter (· ∉ Watch.watchPushArrs)) vs ⋆ R,
     ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le⟩,
-    arrLensOk_mono watchPushArrs_sub_resume hlen, hmw, ?_, ?_⟩
-  · rw [hfilt]; fperm hm
-  · intro wvec' wstk' wsort' wlen' wu' m' hwb' hwp' hbin' hm'
-    let h' := (h.set_wlen wlen').set_wusable wu'
-    let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-    have hwp_eq : ArrSet h' Watch.watchPushArrs vs' =
-        ArrSet h' Watch.watchPushArrs
-          (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') := rfl
-    have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ Watch.watchPushArrs)) vs' =
-        ArrSet h (resumeSparseArrs.filter (· ∉ Watch.watchPushArrs)) vs := by
-      rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-      exact ArrSet.congr_vals fun a ha => by
-        have hnot : a ∉ Watch.watchPushArrs := by simpa using (List.mem_filter.mp ha).2
-        cases a <;> first | rfl | exact absurd (by decide) hnot
-    have hb' : DenseHdrBounds h' :=
-      ⟨hwb'.max_vars_lt, hb.arena_cap_lt, hwb'.wcap_lt, hwb'.cur_vars_le,
-       hb.arena_len_le, hwb'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
-    have hlen' : ArrLensOk h' resumeSparseArrs vs' := fun a ha => by
-      by_cases hw : a ∈ Watch.watchPushArrs
-      · exact hwp' a hw
-      · have he : vs' a = vs a := by cases a <;> first | rfl | exact absurd (by decide) hw
-        rw [he, expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha
-    refine hK wvec' wstk' wsort' wlen' wu' m' hb' hlen' hbin' ?_
-    rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
-      Watch.watchPushArrs watchPushArrs_sub_resume resumeSparseArrs_nodup (by decide),
-      hwp_eq, hrest_eq, hfilt]
-    fperm hm'
+    arrLensOk_mono watchPushArrs_sub_resume hlen, hmw, by fperm hm, ?_⟩
+  intro wvec' wstk' wsort' wlen' wu' m' hwb' hwp' hbin' hm'
+  let h' := (h.set_wlen wlen').set_wusable wu'
+  let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+  have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ Watch.watchPushArrs)) vs' =
+      ArrSet h (resumeSparseArrs.filter (· ∉ Watch.watchPushArrs)) vs := by
+    rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
+    exact ArrSet.congr_vals fun a ha => by
+      have hnot : a ∉ Watch.watchPushArrs := by simpa using (List.mem_filter.mp ha).2
+      cases a <;> first | rfl | exact absurd (by decide) hnot
+  have hb' : DenseHdrBounds h' :=
+    ⟨hwb'.max_vars_lt, hb.arena_cap_lt, hwb'.wcap_lt, hwb'.cur_vars_le,
+     hb.arena_len_le, hwb'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
+  have hlen' : ArrLensOk h' resumeSparseArrs vs' := fun a ha => by
+    by_cases hw : a ∈ Watch.watchPushArrs
+    · exact hwp' a hw
+    · have he : vs' a = vs a := by cases a <;> first | rfl | exact absurd (by decide) hw
+      rw [he, expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha
+  refine hK wvec' wstk' wsort' wlen' wu' m' hb' hlen' hbin' ?_
+  rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
+    Watch.watchPushArrs watchPushArrs_sub_resume resumeSparseArrs_nodup (by decide), hrest_eq]
+  fperm hm'
 
 public theorem rsn_watch_large_call
     {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs : ArrVals} {h : FullHdr}
@@ -277,18 +268,13 @@ public theorem rsn_watch_large_call
           R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_watch_large_clauses"
       (Arg.var hp, ()) k) m := by
-  have hfilt : resumeSparseArrs.filter (· ∉ watchLargeArrs) =
-      [.flags, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next, .q_stamp,
-       .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
-       .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   have hwl_in : ArrSet h watchLargeArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
        array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
     simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
-    watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide),
-    hwl_in, hfilt] at hm
+    watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide), hwl_in] at hm
   refine wp_call_of_spec _ _ (hWatchLarge (hp, ()) m _ X ?_)
   dsimp only [watchLargeClausesSpec, vals, Arg.val]
   refine ⟨h, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort,
@@ -297,55 +283,54 @@ public theorem rsn_watch_large_call
      hlen .arena (by decide), hlen .values (by decide), hlen .level (by decide),
      hlen .watch_vec (by decide), hlen .watch_stk (by decide), hlen .wsort (by decide), hdm⟩,
     hw.arena, hnd, hw.srch_ok, binOnlyWatchesInv_to_watchesInv hbin,
-    binOnlyWatchesInv_large_nil hbin, ?_, ?_⟩
-  · rw [hfilt]; fperm hm
-  · intro oom' wlen' wu' ar' wvec' wstk' wsort' m' hwl' har' hsrch' hw' hpairs' hperm' hm'
-    let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wu'
-    let vs' : ArrVals :=
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-    have hb' : DenseHdrBounds h' :=
-      ⟨hwl'.max_vars_lt, hwl'.arena_cap_lt, hwl'.wcap_lt, hwl'.cur_vars_le,
-       hwl'.arena_len_le, hwl'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
-    have hlen' : ArrLensOk h' resumeSparseArrs vs' := fun a ha => by
-      cases a with
-      | arena => exact hwl'.ar_len
-      | values => exact hwl'.vals_len
-      | level => exact hwl'.lvl_len
-      | watch_vec => exact hwl'.wvec_len
-      | watch_stk => exact hwl'.wstk_len
-      | wsort => exact hwl'.wsort_len
-      | _ =>
-        have hcongr := expectedArrLen_congr_hdr (h := h) (h' := h') rfl
-        rw [hcongr]
-        exact hlen _ ha
-    have hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-        h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
-      unfold ModeWatchesInv; simp only [show h'.dense_mode = 0#64 from hdm, ↓reduceIte]; exact hw'
-    have hw_out : Level0WitnessInv F0 F_cur h' vs' :=
-      { hw with arena := har', watches := hmw', srch_ok := hsrch' }
-    have hwat' : DenseWatchLargeOk h' vs' := fun _ => hpairs' hdm
-    have hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := arenaPermEq_pres_nodup hperm' hnd
-    have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned :=
-      arenaPermEq_pres_lastLearned hperm' hll
-    have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena :=
-      arenaPermEq_pres_firstReducible hperm' hfrok
-    have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs' =
-        ArrSet h (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs := by
-      rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-      exact ArrSet.congr_vals fun a ha => by
-        have hnot : a ∉ watchLargeArrs := by simpa using (List.mem_filter.mp ha).2
-        cases a <;> first | rfl | exact absurd (by decide) hnot
-    have hwl_eq : ArrSet h' watchLargeArrs vs' =
-        (array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vs.values ⋆
-         array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec' ⋆
-         array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort') := by
-      simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]; rfl
-    refine hK oom' wlen' wu' ar' wvec' wstk' wsort' m' hb' hlen' hw_out hwat' hnd' hll' hfrok'
-      rfl rfl ?_
-    rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
-      watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide),
-      hwl_eq, hrest_eq, hfilt]
-    fperm hm'
+    binOnlyWatchesInv_large_nil hbin, by fperm hm, ?_⟩
+  intro oom' wlen' wu' ar' wvec' wstk' wsort' m' hwl' har' hsrch' hw' hpairs' hperm' hm'
+  let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wu'
+  let vs' : ArrVals :=
+    { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  have hb' : DenseHdrBounds h' :=
+    ⟨hwl'.max_vars_lt, hwl'.arena_cap_lt, hwl'.wcap_lt, hwl'.cur_vars_le,
+     hwl'.arena_len_le, hwl'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
+  have hlen' : ArrLensOk h' resumeSparseArrs vs' := fun a ha => by
+    cases a with
+    | arena => exact hwl'.ar_len
+    | values => exact hwl'.vals_len
+    | level => exact hwl'.lvl_len
+    | watch_vec => exact hwl'.wvec_len
+    | watch_stk => exact hwl'.wstk_len
+    | wsort => exact hwl'.wsort_len
+    | _ =>
+      have hcongr := expectedArrLen_congr_hdr (h := h) (h' := h') rfl
+      rw [hcongr]
+      exact hlen _ ha
+  have hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
+      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
+    unfold ModeWatchesInv; simp only [show h'.dense_mode = 0#64 from hdm, ↓reduceIte]; exact hw'
+  have hw_out : Level0WitnessInv F0 F_cur h' vs' :=
+    { hw with arena := har', watches := hmw', srch_ok := hsrch' }
+  have hwat' : DenseWatchLargeOk h' vs' := fun _ => hpairs' hdm
+  have hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := arenaPermEq_pres_nodup hperm' hnd
+  have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned :=
+    arenaPermEq_pres_lastLearned hperm' hll
+  have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena :=
+    arenaPermEq_pres_firstReducible hperm' hfrok
+  have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs' =
+      ArrSet h (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs := by
+    rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
+    exact ArrSet.congr_vals fun a ha => by
+      have hnot : a ∉ watchLargeArrs := by simpa using (List.mem_filter.mp ha).2
+      cases a <;> first | rfl | exact absurd (by decide) hnot
+  have hwl_eq : ArrSet h' watchLargeArrs vs' =
+      (array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vs.values ⋆
+       array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec' ⋆
+       array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort') := by
+    simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]; rfl
+  refine hK oom' wlen' wu' ar' wvec' wstk' wsort' m' hb' hlen' hw_out hwat' hnd' hll' hfrok'
+    rfl rfl ?_
+  rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
+    watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide),
+    hwl_eq, hrest_eq]
+  fperm hm'
 
 public theorem rsn_flush_trail_call
     {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs : ArrVals} {h : FullHdr}
@@ -375,62 +360,58 @@ public theorem rsn_flush_trail_call
       wp Γ Q X (k (fr, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_flush_trail"
       (Arg.var hp, ()) k) m := by
-  have hfilt : resumeSparseArrs.filter (· ∉ flushTrailArrs) =
-      [.last_learned, .scratch_buf] := by decide
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
-    flushTrailArrs flushTrailArrs_sub_resume resumeSparseArrs_nodup (by decide), hfilt] at hm
+    flushTrailArrs flushTrailArrs_sub_resume resumeSparseArrs_nodup (by decide)] at hm
   refine wp_call_of_spec _ _ (hFlush (hp, ()) m _ X ?_)
   dsimp only [PropSearch.flushTrailSpec, vals, Arg.val]
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
     hm6g, PropSearchHdrBounds.ofDenseCaps hb hm6c, arrLensOk_mono flushTrailArrs_sub_resume hlen,
-    hw.toCore0, fun _ => hwat, hnd, hdm, ?_, ?_⟩
-  · unfold FlushTrailM6Mem; rw [hfilt]; fperm hm
-  · intro fr h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' hun' hgu' hcw_ex _ _ hwat' hnd' hperm'
-      hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
-    let vs'' : ArrVals :=
-      { vs' with last_learned := vs.last_learned, scratch_buf := vs.scratch_buf }
-    have hft_eq : ArrSet h' flushTrailArrs vs'' = ArrSet h' flushTrailArrs vs' :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-    have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs'' =
-        ArrSet h (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs := by
-      rw [ArrSet.congr_hdr hfp'.cfg.symm]
-      exact ArrSet.congr_vals fun a ha => by
-        have ha' : a ∈ resumeSparseArrs := (List.mem_filter.mp ha).1
-        have hnot : a ∉ flushTrailArrs := by simpa using (List.mem_filter.mp ha).2
-        cases a <;> first | rfl | exact absurd (by decide) hnot | exact absurd ha' (by decide)
-    have hlen'' : ArrLensOk h' resumeSparseArrs vs'' := fun a ha => by
-      by_cases hf : a ∈ flushTrailArrs
-      · have he : vs'' a = vs' a := by cases a <;> first | rfl | exact absurd hf (by decide)
-        rw [he]; exact hlen' a hf
-      · have he : vs'' a = vs a := by
-          cases a <;> first | rfl | exact absurd (by decide) hf | exact absurd ha (by decide)
-        rw [he, expectedArrLen_congr_hdr hfp'.cfg]; exact hlen a ha
-    have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
-      change LastLearnedWf h'.arena_len.toNat vs'.arena vs.last_learned
-      rw [hfp'.arena_len]; exact arenaPermEq_pres_lastLearned hperm' hll
-    have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs''.arena := by
-      change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
-      have hfred : h'.first_reducible = h.first_reducible := by rw [hfp'.exact_eq]; rfl
-      rw [hfp'.arena_len, hfred]; exact arenaPermEq_pres_firstReducible hperm' hfrok
-    obtain ⟨F_cur', hcw'⟩ := hcw_ex
-    have hcl' : h'.cur_level = 0#64 := by
-      rcases hfr_cases with rfl | rfl | rfl
-      · exact (h0 rfl).1
-      · exact (h1 rfl).1
-      · exact (h20 rfl).2.2.2 hw.cur_level_zero
-    have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' resumeSparseArrs vs'' ⋆ R) m' := by
-      unfold FlushTrailM6Mem at hm'
-      rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs'')
-        flushTrailArrs flushTrailArrs_sub_resume resumeSparseArrs_nodup (by decide),
-        hft_eq, hrest_eq, hfilt]
-      fperm hm'
-    have hw'' : Level0WitnessInv F0 F_cur' h' vs'' :=
-      let hl0 := hcw'.toLevel0 hcl'
-      { hl0 with arena := hl0.arena }
-    exact hK fr h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
-      ⟨F_cur', hw''⟩ (hwat'.1 hwat) hnd' hll' hfrok' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
-      (fun h20' => (h20 h20').1) hgu' hm''
+    hw.toCore0, fun _ => hwat, hnd, hdm, by fperm [FlushTrailM6Mem] hm, ?_⟩
+  intro fr h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' hun' hgu' hcw_ex _ _ hwat' hnd' hperm'
+    hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
+  let vs'' : ArrVals :=
+    { vs' with last_learned := vs.last_learned, scratch_buf := vs.scratch_buf }
+  have hft_eq : ArrSet h' flushTrailArrs vs'' = ArrSet h' flushTrailArrs vs' :=
+    ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+  have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs'' =
+      ArrSet h (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs := by
+    rw [ArrSet.congr_hdr hfp'.cfg.symm]
+    exact ArrSet.congr_vals fun a ha => by
+      have ha' : a ∈ resumeSparseArrs := (List.mem_filter.mp ha).1
+      have hnot : a ∉ flushTrailArrs := by simpa using (List.mem_filter.mp ha).2
+      cases a <;> first | rfl | exact absurd (by decide) hnot | exact absurd ha' (by decide)
+  have hlen'' : ArrLensOk h' resumeSparseArrs vs'' := fun a ha => by
+    by_cases hf : a ∈ flushTrailArrs
+    · have he : vs'' a = vs' a := by cases a <;> first | rfl | exact absurd hf (by decide)
+      rw [he]; exact hlen' a hf
+    · have he : vs'' a = vs a := by
+        cases a <;> first | rfl | exact absurd (by decide) hf | exact absurd ha (by decide)
+      rw [he, expectedArrLen_congr_hdr hfp'.cfg]; exact hlen a ha
+  have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
+    change LastLearnedWf h'.arena_len.toNat vs'.arena vs.last_learned
+    rw [hfp'.arena_len]; exact arenaPermEq_pres_lastLearned hperm' hll
+  have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs''.arena := by
+    change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+    have hfred : h'.first_reducible = h.first_reducible := by rw [hfp'.exact_eq]; rfl
+    rw [hfp'.arena_len, hfred]; exact arenaPermEq_pres_firstReducible hperm' hfrok
+  obtain ⟨F_cur', hcw'⟩ := hcw_ex
+  have hcl' : h'.cur_level = 0#64 := by
+    rcases hfr_cases with rfl | rfl | rfl
+    · exact (h0 rfl).1
+    · exact (h1 rfl).1
+    · exact (h20 rfl).2.2.2 hw.cur_level_zero
+  have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+      ArrSet h' resumeSparseArrs vs'' ⋆ R) m' := by
+    rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs'')
+      flushTrailArrs flushTrailArrs_sub_resume resumeSparseArrs_nodup (by decide),
+      hft_eq, hrest_eq]
+    fperm [FlushTrailM6Mem] hm'
+  have hw'' : Level0WitnessInv F0 F_cur' h' vs'' :=
+    let hl0 := hcw'.toLevel0 hcl'
+    { hl0 with arena := hl0.arena }
+  exact hK fr h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
+    ⟨F_cur', hw''⟩ (hwat'.1 hwat) hnd' hll' hfrok' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
+    (fun h20' => (h20 h20').1) hgu' hm''
 
 /-- Framed WP soundness proof for `kissat_resume_sparse_nosort`. -/
 public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bool)

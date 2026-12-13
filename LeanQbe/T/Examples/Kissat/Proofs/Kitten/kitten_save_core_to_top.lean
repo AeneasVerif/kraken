@@ -1043,8 +1043,10 @@ public theorem kitten_save_core_to_top_wp (Γ : Env)
   have hm_hdr : (Eq (h.At hp) ⋆ KscMem E kPtr ks0 ks0.clSz ks0.arena
       (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)) m0 := by
     have hm1 := hm0; rw [array_scratch_eq_kitten hL hscr_len'] at hm1
+    change (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆
+      kittenMem E kPtr ks0) ⋆ R) m0 at hm1
     have hm2 : (Eq (h.At hp) ⋆ (kittenMem E kPtr ks0 ⋆
-        (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R))) m0 := sep_cast hm1 (by fperm)
+        (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R))) m0 := by fperm hm1
     rwa [kittenMem_eq_kscMem] at hm2
   have hQ_ar : ∀ (core_cnt : BitVec 32) (ar : List (BitVec 32)) (m' : Mem 64),
       ar.length = E.acap → core_cnt.toNat ≤ top_end.toNat →

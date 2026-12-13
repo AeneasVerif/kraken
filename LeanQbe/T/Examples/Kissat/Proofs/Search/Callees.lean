@@ -890,20 +890,18 @@ public theorem extraArrFrame_ok
 /-! ## 6. Unframed Specializations (`empHdrFrame` / `extraArrFrame (fun _ _ _ => True)`) -/
 
 private theorem lift_frame_sep1 {A F F' R : Mem 64 → Prop} (hF : ∀ x, F x → F' x) {m : Mem 64}
-    (hm : (A ⋆ (F ⋆ R)) m) : (A ⋆ F' ⋆ R) m :=
-  sep_cast (sep_mono_r (P := A) (Q := F ⋆ R) (Q' := F' ⋆ R)
-    (fun _ hx => sep_mono hF hx) hm) (by fperm)
+    (hm : (A ⋆ (F ⋆ R)) m) : (A ⋆ F' ⋆ R) m := by
+  sep_frame hm using [hF]
 
 private theorem lift_frame_sep2 {B A F F' R : Mem 64 → Prop} (hF : ∀ x, F x → F' x) {m : Mem 64}
-    (hm : (B ⋆ A ⋆ (F ⋆ R)) m) : (B ⋆ A ⋆ F' ⋆ R) m :=
-  sep_cast (sep_mono_r (P := B) (Q := A ⋆ (F ⋆ R)) (Q' := A ⋆ F' ⋆ R)
-    (fun _ hx => lift_frame_sep1 hF hx) (sep_cast hm (by fperm))) (by fperm)
+    (hm : (B ⋆ A ⋆ (F ⋆ R)) m) : (B ⋆ A ⋆ F' ⋆ R) m := by
+  sep_frame hm using [hF]
 
 public theorem searchPropagateSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactCfgFrame F) :
     (searchPropagateSpecWith F).Le searchPropagateSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hm, hQ⟩
-  refine ⟨F0, F_cur, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hw, sep_cast hm (by fperm),
+  refine ⟨F0, F_cur, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hw, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hvp' hr' h0 h1 h2 hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hvp' hr' h0 h1 h2
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -912,7 +910,7 @@ public theorem sparseCollectSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
     (hF : CompactCfgFrame F) :
     (sparseCollectSpecWith F).Le sparseCollectSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 hvp' h1 h2 h3 hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 hvp' h1 h2 h3
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -920,9 +918,8 @@ public theorem sparseCollectSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
 public theorem prepScaleDeltaSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
     (prepScaleDeltaSpecWith F).Le scaleDeltaProbeSpec := by
   rintro ⟨hp, base, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, _, hm, hQ⟩
-  unfold SearchPrepMem at hm
   exact ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ swpSchedRegion h ⋆
-    F hp h ⋆ R, by simpa only [sep_assoc] using hm, hQ⟩
+    F hp h ⋆ R, by fperm [SearchPrepMem] hm, hQ⟩
 
 public theorem prepHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
     (prepHasElimCandsSpecWith F).Le Spec.Eliminate.hasElimCandidatesSpec := by
@@ -930,19 +927,13 @@ public theorem prepHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → M
   have hm0 := hm
   unfold SearchPrepMem at hm
   rw [ArrSet.carve [.flags, .values] (by decide) preprocessArrs_nodup (by decide)] at hm
-  have hm_split :
-      (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
-        (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
-          F hp h ⋆ R)) m := by
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-    framecalc using hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   exact ⟨h, vs.flags, vs.values,
     array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
       F hp h ⋆ R,
     ⟨hb.dense.max_vars_lt, hb.dense.cur_vars_le, hl .flags (by decide), hl .values (by decide)⟩,
-    hm_split, fun b => hQ b m hm0⟩
+    by fperm hm, fun b => hQ b m hm0⟩
 
 public theorem searchHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
     (searchHasElimCandsSpecWith F).Le Spec.Eliminate.hasElimCandidatesSpec := by
@@ -950,25 +941,19 @@ public theorem searchHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr →
   have hm0 := hm
   unfold SearchMem at hm
   rw [ArrSet.carve [.flags, .values] (by decide) searchArrs_nodup (by decide)] at hm
-  have hm_split :
-      (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
-        (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (searchArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
-          F hp h ⋆ R)) m := by
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-    framecalc using hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   exact ⟨h, vs.flags, vs.values,
     array64 (hp - 2304#64) ext ⋆
       ArrSet h (searchArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
       F hp h ⋆ R,
     ⟨hb.dense.max_vars_lt, hb.dense.cur_vars_le, hl .flags (by decide), hl .values (by decide)⟩,
-    hm_split, fun b => hQ b m hm0⟩
+    by fperm hm, fun b => hQ b m hm0⟩
 
 public theorem probeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactCfgFrame F) :
     (probeSpecWith F).Le probeSpec := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hpinc h1 hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hpinc h1
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -977,7 +962,7 @@ public theorem backtrackSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     (hF : CompactCfgFrame F) :
     (backtrackSpecWith F).Le backtrackSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, htl, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, htl, hm6, hb, hl, hsp, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, htl, hm6, hb, hl, hsp, by fperm hm,
     fun h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hoom hinc hm' => ?_⟩
   exact hQ h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hoom hinc
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -986,7 +971,7 @@ public theorem eliminateSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     (hF : CompactCfgFrame F) :
     (eliminateSpecWith F).Le eliminateSpec := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hinc h1 hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hinc h1
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -995,9 +980,8 @@ public theorem searchM6ScalarSpecWith_of_spec {extraArgs : List Ty}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F) :
     (searchM6ScalarSpecWith extraArgs F).Le (m6ScalarUpdateSpec extraArgs) := by
   rintro ⟨hp, _⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  unfold SearchMem at hm
   refine ⟨h, ext, ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R, hm6,
-    sep_cast hm (by fperm), fun h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
+    by fperm [SearchMem] hm, fun h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
   have hce : h.CfgEq h' := congrArg SearchCoreView.cfg hv
   have hl' : ArrLensOk h' searchArrs vs := arrLensOk_of_cfgEq hce hl
   have hsp' : SearchSparseInv F0 h' vs := searchSparseInv_of_view hv hsp
@@ -1012,9 +996,8 @@ public theorem searchRestartingSpecWith_of_spec {F : BitVec 64 → FullHdr → M
     (hF : CompactCfgFrame F) :
     (searchRestartingSpecWith F).Le restartingSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  unfold SearchMem at hm
   refine ⟨h, ext, ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R, hm6,
-    sep_cast hm (by fperm), fun r h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
+    by fperm [SearchMem] hm, fun r h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
   have hce : h.CfgEq h' := congrArg SearchCoreView.cfg hv
   have hl' : ArrLensOk h' searchArrs vs := arrLensOk_of_cfgEq hce hl
   have hsp' : SearchSparseInv F0 h' vs := searchSparseInv_of_view hv hsp
@@ -1029,7 +1012,7 @@ public theorem restartSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     (hF : CompactCfgFrame F) :
     (restartSpecWith F).Le restartSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, by fperm hm,
     fun h' ext' vs' m' hm6' hc' hb' hl' hsp' hfl' hcl' hm' => ?_⟩
   exact hQ h' ext' vs' m' hm6' hc' hb' hl' hsp' hfl' hcl'
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -1038,7 +1021,7 @@ public theorem reorderSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     (hF : CompactCfgFrame F) :
     (reorderSpecWith F).Le reorderSpec := by
   rintro ⟨hp, budget, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl'
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -1047,7 +1030,7 @@ public theorem rephaseSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     (hF : CompactCfgFrame F) :
     (rephaseSpecWith F).Le rephaseSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, by fperm hm,
     fun h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hm' => ?_⟩
   exact hQ h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl'
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -1056,7 +1039,7 @@ public theorem decideSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → 
     (hF : CompactCfgFrame F) :
     (decideSpecWith F).Le decideSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, sep_cast hm (by fperm),
+  refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, by fperm hm,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hfl' hr' h1 hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hfl' hr' h1
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
@@ -1075,8 +1058,7 @@ public theorem parseDimacsBodySpecWith_of_spec {F : BitVec 64 → FullHdr → Me
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, hm6, hb, hl, hsp, hm, hQ⟩
   refine ⟨h, ext, vs, cp, bs, i0, F hp h ⋆ R,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, hm6, hb, hl, hsp,
-    sep_cast hm (by fperm), fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' hoom hpr h20 h1p hu
-      hm' => ?_⟩
+    by fperm hm, fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' hoom hpr h20 h1p hu hm' => ?_⟩
   exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' hoom hpr h20 h1p hu
     (lift_frame_sep2 (hF hp h h' (.of_cfgEq hc')) hm')
 

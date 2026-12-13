@@ -136,12 +136,15 @@ public theorem inst_fold3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
 public abbrev instRestAr : List ArrayFieldTag :=
   vivFullArrs.filter (· ≠ ArrayFieldTag.arena)
 
+private theorem inst_sub_ar : vivFullArrs.filter (· ∉ [ArrayFieldTag.arena]) = instRestAr := rfl
+
 public theorem inst_view_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (hA.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
     (Eq (hA.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m := by
-  rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)] at hm
+  rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide), inst_sub_ar]
+    at hm
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   fperm hm
 
@@ -158,7 +161,7 @@ public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   change (Eq (hA.At hp) ⋆ array64 (hp - 2304#64) e ⋆
     ArrSet h vivFullArrs (vs.set .arena ar) ⋆ R) m
   rw [hrem] at hm
-  rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)]
+  rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide), inst_sub_ar]
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   fperm hm
 
@@ -372,10 +375,8 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
       (Arg.var hp, targ, ()) k .auto) m := by
   have hspec := backtrackArrSetSpec_of_spec vivFullArrs_nodup (by decide) hBt
-  have hm' : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆ (array64 (hp - 2304#64) e ⋆ R)) m :=
-    sep_cast hm (by fperm)
   refine wp_call_of_spec _ _ (hspec (hp, targ.val, ()) m _ X
-    ⟨h, vs, array64 (hp - 2304#64) e ⋆ R, inst_backtrackOk_of_cw hb hlen hcw, hm', ?_⟩)
+    ⟨h, vs, array64 (hp - 2304#64) e ⋆ R, inst_backtrackOk_of_cw hb hlen hcw, by fperm hm, ?_⟩)
   split
   · rename_i hle
     exact hk h vs m (FullHdr.CfgEq.refl h) hb hlen hcw hfd (Nat.min_eq_left hle).symm
@@ -425,7 +426,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
-      (by cases h; rfl) (by cases h; rfl) ?_ ?_ (sep_cast hm_post (by fperm))
+      (by cases h; rfl) (by cases h; rfl) ?_ ?_ (by fperm hm_post)
     · intro l hl hvl hlvl0
       have h0le : (vs.level[l / 2]?.getD 0#32).toNat ≤ targ.val.toNat := by omega
       refine ⟨?_, ?_⟩
@@ -585,7 +586,7 @@ public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post r
     (Proofs.Limits.markAddedLiteralC_widen hsub vivFullArrs_nodup frameCfgStable_emp)
     () h vs (array64 (hp - 2304#64) e ⋆ R)
     ⟨by have := hb.cur_vars_le; omega, by have := hb.cur_vars_le; omega, hgu_len⟩
-    (sep_cast hm (by fperm))
+    (by fperm hm)
     (fun _ _ => hk vs.flags vs.glue_used m rfl hgu_len rfl hm) ?_
   rintro ⟨⟩ _ vs' m' ⟨_, _, rfl, hfl_eq, hgu_eq⟩ hm'
   dsimp only [Proofs.Limits.markAddedLiteralC] at hm'
@@ -606,7 +607,7 @@ public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post r
     · simp only [hc0, ↓reduceIte, extSet64List]
       rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
     · simp only [hc0, ↓reduceIte]
-  exact hk vs'.flags vs'.glue_used m' hfl' hgu' hgu23 (sep_cast hm' (by fperm))
+  exact hk vs'.flags vs'.glue_used m' hfl' hgu' hgu23 (by fperm hm')
 
 public theorem inst_denseWatchLargeOk_of_absent_other {h h' : FullHdr} {vs vs' : ArrVals}
     {cref : Nat}

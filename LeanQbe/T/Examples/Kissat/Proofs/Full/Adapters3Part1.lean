@@ -66,17 +66,16 @@ open LeanQbe.T.Examples.Kissat.Spec.Lib
 public theorem parse_assignAtLevel_le :
     Proofs.Parse.assignAtLevelSpec.Le Spec.Backtrack.assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hl, hm, hQ⟩
-  dsimp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] at hm
   refine assignAtLevel_deact_core_le (as := Spec.Parse.parseClauseArrs) (R := R) (by decide)
-    (by decide) (dimacs2_lt_i31 hb.dense.max_vars_lt) hb.dense.cur_vars_le hl (sep_norm hm)
+    (by decide) (dimacs2_lt_i31 hb.dense.max_vars_lt) hb.dense.cur_vars_le hl
+    (by fperm [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] hm)
     (fun hif => by simpa only [hif, ↓reduceIte] using hQ) ?_
   intro hnot flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
     hfl' hph' hqp' hqn' hhp' hps' hnz h' vs' hm'
   simp only [hnot, ↓reduceIte] at hQ
   exact hQ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
-    hfl' hph' hqp' hqn' hhp' hps' hnz (sep_norm hm' (by
-      simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-      try sep_perm))
+    hfl' hph' hqp' hqn' hhp' hps' hnz
+    (by fperm [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] hm')
 
 public theorem parse_newClause_le :
     Proofs.Parse.newClauseSpec.Le Spec.Clause.newClauseSpec := by
@@ -84,7 +83,6 @@ public theorem parse_newClause_le :
     ⟨F0, F_cur, h, vs, R, hb, hl, hcw, hdw, hl0, hdm, hlen_le, hlits, hm, hQ⟩
   have hsub : Spec.Clause.newClauseArrs ⊆ Spec.Parse.parseClauseArrs := by decide
   have hnd_as : Spec.Parse.parseClauseArrs.Nodup := by decide
-  dsimp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] at hm
   have hwat : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have := hcw.watches; rw [hdm] at this; exact this
@@ -111,7 +109,7 @@ public theorem parse_newClause_le :
     ⟨⟨hb.dense.max_vars_lt, hb.dense.arena_cap_lt, hb.dense.wcap_lt, hb.dense.cur_vars_le,
         hb.dense.arena_len_le, hb.dense.wlen_le, hdm, hlen_sub, hcw.arena, hwat⟩,
       ⟨hlen_le, hlits⟩⟩
-    (sep_norm (Q := Eq (h.At hp) ⋆ ArrSet h Spec.Parse.parseClauseArrs vs ⋆ R) hm)
+    (by fperm [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] hm)
     (fun ⟨_, _⟩ h => by
       dsimp only [Proofs.Clause.newClauseC] at h
       rcases h with ⟨hlt2, rfl⟩
@@ -150,9 +148,7 @@ public theorem parse_newClause_le :
       vs_nc'.glue_used m' hpost.ret
       (mkPb h' rfl rfl rfl rfl hb.dense.arena_len_le hok'.wlen_le rfl rfl rfl) hl' hcw' hdw_out
       hpost.glue_used_23_eq
-      (sep_norm hm' (by
-        simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-        try sep_perm))
+      (by fperm [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] hm')
   · simp only [heq2, ↓reduceIte] at hbr hQ
     rcases hbr with ⟨⟨alen', wlen', wu', fred', ni', nr', rfl⟩, hpost⟩
     have hok' := hpost.ok; have htmp_eq := hpost.tmp_eq
@@ -180,16 +176,14 @@ public theorem parse_newClause_le :
       (mkPb h' rfl rfl rfl rfl hok'.arena_len_le hok'.wlen_le rfl rfl rfl) hl' hcw' hdw'
       (fun ref href => (hpost.old_refs ref href).1) hpost.nodup_pres hpost.first_red_pres
       hpost.on_ok hpost.glue_used_23_eq
-      (sep_norm hm' (by
-        simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-        try sep_perm))
+      (by fperm [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] hm')
 
 public theorem parse_defragVectors_le :
     Proofs.Parse.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, hb, hl, hlay, hm, hQ⟩
-  dsimp only [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame] at hm
   refine defragVectors_core_le (as := Spec.Parse.parseArrs) (R := array64 (hp - 2304#64) ext ⋆ R)
-    (by decide) (by decide) (watchHdrBounds_of_dense hb.dense) hl hlay (sep_norm hm) ?_
+    (by decide) (by decide) (watchHdrBounds_of_dense hb.dense) hl hlay
+    (by fperm [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame] hm) ?_
   intro wlen' wvec' wstk' wsort' m' hb' hl' hlay' hge1 hpres hm'
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
   have hvs' : { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' } = vs' := rfl
@@ -197,8 +191,7 @@ public theorem parse_defragVectors_le :
     (hl' .watch_vec (by decide)) (hl' .watch_stk (by decide)) (hl' .wsort (by decide))
     hlay' hge1 hpres ?_
   rw [hvs']
-  exact sep_norm hm' (by
-    simp only [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]; try sep_perm)
+  fperm [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame] hm'
 
 /-! ## 4. `Compact` Adapters -/
 
@@ -479,14 +472,11 @@ public theorem luckyLengthsOk_of_arrLensOk {h h' : FullHdr} {vs vs' : ArrVals}
       extend_stk_len := hl' .extend_stk (by decide), scratch_buf_len :=
         hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
 
-private theorem sep_lucky_swap (A B C D : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ emp ⋆ D) = (A ⋆ C ⋆ (B ⋆ D)) := by sep_perm
-
 public theorem lucky_assign_le :
     Proofs.Lucky.luckyAssignSpec.Le Spec.Backtrack.assignSpec := by
   rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, hl, hcl32, hclnz, hlit_lt, hte_lt, hval0,
     hm, hQ⟩
-  dsimp only [Proofs.Lucky.luckyEmpFrame] at hm; rw [Proofs.Lucky.luckyMem_eq] at hm
+  rw [Proofs.Lucky.luckyMem_eq] at hm
   have hsub : Proofs.Backtrack.assignArrs ⊆ Spec.Lucky.luckyArrays := by decide
   have hnd : Spec.Lucky.luckyArrays.Nodup := by decide
   let alvl := BitVec.ofNat 32 h.cur_level.toNat
@@ -501,7 +491,7 @@ public theorem lucky_assign_le :
   refine ArrContract.widen_bare
     (Proofs.Backtrack.assignC_widen hsub hnd frameCfgStable_emp)
     () h vs (array64 (hp - 2304#64) ext ⋆ R) ⟨haok, Or.inr halvl_nz⟩
-    (sep_cast hm (sep_lucky_swap _ _ _ _))
+    (by fperm [Proofs.Lucky.luckyEmpFrame] hm)
     (fun _ hnc => by
       dsimp only [Proofs.Backtrack.assignC, Proofs.Backtrack.assignNoopCond] at hnc
       rcases hnc with h1 | h2 | h3
@@ -532,21 +522,19 @@ public theorem lucky_assign_le :
   rw [hh_eq, hvs_eq] at hm'
   refine hQ vs.flags vs'.phases unass' m' hl.flags_len
     (by rw [hph']; split <;> simp [hl.phases_len]) ?_
-  rw [Proofs.Lucky.luckyMem_eq]; dsimp only [Proofs.Lucky.luckyEmpFrame]
-  exact sep_cast hm' (sep_lucky_swap _ _ _ _).symm
+  rw [Proofs.Lucky.luckyMem_eq]; fperm [Proofs.Lucky.luckyEmpFrame] hm'
 
 public theorem lucky_backtrack_le :
     Proofs.Lucky.luckyBacktrackSpec.Le Spec.Backtrack.backtrackSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hinv, htl, htl_lt, hm, hQ⟩
-  dsimp only [Proofs.Lucky.luckyEmpFrame] at hm; rw [Proofs.Lucky.luckyMem_eq] at hm
+  rw [Proofs.Lucky.luckyMem_eq] at hm
   have hsub : backtrackArrs ⊆ Spec.Lucky.luckyArrays := by decide
   have hnd : Spec.Lucky.luckyArrays.Nodup := by decide
   have hls := luckyLengthsOk_arrLensOk hinv.lengths
-  have hm_pre : (Eq (h.At hp) ⋆ ArrSet h Spec.Lucky.luckyArrays vs ⋆
-      (array64 (hp - 2304#64) ext ⋆ R)) m := sep_cast hm (sep_lucky_swap _ _ _ _)
   refine backtrack_raw_le hnd hsub (dimacs2_lt_i31 hinv.lengths.max_vars_lt)
     hinv.lengths.cur_vars_le
-    hinv.lengths.trail_end_le hinv.lengths.propagated_le htl_lt hls hm_pre ?_
+    hinv.lengths.trail_end_le hinv.lengths.propagated_le htl_lt hls
+    (by fperm [Proofs.Lucky.luckyEmpFrame] hm) ?_
   intro h' vs' m' bm hl' hun ⟨hle_fn, hlt_fn⟩ hm2
   by_cases hle : h.cur_level.toNat ≤ tl.toNat
   · rcases hle_fn hle with ⟨rfl, rfl⟩
@@ -568,8 +556,7 @@ public theorem lucky_backtrack_le :
     refine hQ h' vs' m' rfl rfl rfl rfl hcl_eq hinv.lengths hvals_eq
       (fun hs => hs) (fun hlt => absurd hlt (by omega))
       (fun h0 => Proofs.Lucky.luckyOtfsInvW_toSparse_of_level0 hinv (hcl_eq.trans h0)) rfl ?_
-    rw [Proofs.Lucky.luckyMem_eq]; dsimp only [Proofs.Lucky.luckyEmpFrame]
-    exact sep_cast hm2 (sep_lucky_swap _ _ _ _).symm
+    rw [Proofs.Lucky.luckyMem_eq]; fperm [Proofs.Lucky.luckyEmpFrame] hm2
   · have hlt : tl.toNat < h.cur_level.toNat := by omega
     obtain ⟨hbp, heq⟩ := hlt_fn hlt
     have hraw := hbp.2.2
@@ -609,7 +596,6 @@ public theorem lucky_backtrack_le :
       (BitVec.eq_of_toNat_eq (by have := bm.cl_min; rw [this]; omega))
       hl'_lucky hvals_eq (fun _ => hinv_sp') (fun _ => hinv_sp') (fun _ => hinv_sp')
       (congrArg (·[23]?) (hun .glue_used (by decide))) ?_
-    rw [Proofs.Lucky.luckyMem_eq]; dsimp only [Proofs.Lucky.luckyEmpFrame]
-    exact sep_cast hm2 (sep_lucky_swap _ _ _ _).symm
+    rw [Proofs.Lucky.luckyMem_eq]; fperm [Proofs.Lucky.luckyEmpFrame] hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Full

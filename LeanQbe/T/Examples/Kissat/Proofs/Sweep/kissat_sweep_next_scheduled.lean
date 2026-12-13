@@ -174,27 +174,22 @@ public theorem kissat_sweep_next_scheduled_wp (Γ : Env) :
                       split
                       · rw [List.getElem?_set_ne (Ne.symm h1)]
                       · rfl
-                    obtain ⟨gu', hm_end, hgu'⟩ :
-                        ∃ gu',
-                          (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
-                            array (t := i32) h.tarjan_reach trc2 ⋆
-                            array (t := i32) h.glue_used gu' ⋆ R) _ ∧
-                          gu' = gu2 :=
-                      ⟨_, sep_cast (by assumption) (by ac_rfl),
-                        by dsimp only [gu2, prev, res, swpGuLast]; grind⟩
-                    rw [hgu'] at hm_end
-                    exact hQ res trc2 gu2 _ htrc2_len (by dsimp only [gu2]; simp [hgu1_len])
+                    refine hQ res trc2 gu2 _ htrc2_len (by dsimp only [gu2]; simp [hgu1_len])
                       hgu_other
                       (Or.inr ⟨hres_lt, init, by rw [hres_nat]; exact happ,
-                        by rw [htrc2_eq, hgu2_eq]; exact hpop⟩)
-                      (nsHeap_eq_arrSet (vs := vs) ▸ hm_end))
+                        by rw [htrc2_eq, hgu2_eq]; exact hpop⟩) ?_
+                    rw [← nsHeap_eq_arrSet (vs := vs)]; dsimp only [nsHeap]
+                    sep_frame
+                    intro _ hmg
+                    exact Eq.mp (congrFun (congrArg (array (t := i32) h.glue_used)
+                      (by dsimp only [gu2, prev, res, swpGuLast]; grind)) _) hmg)
               (fun J hJ => by
                 sym =>
                   fsteps
                   · ftactic =>
                       have hpf : prev = 0xFFFFFFFF#32 := by
                         dsimp only [prev, res, swpGuLast]; grind
-                      refine hJ (_, _) _ ⟨?_, ?_, sep_cast (by assumption) (by ac_rfl)⟩
+                      refine hJ (_, _) _ ⟨?_, ?_, by fperm⟩
                       · simp only [hpf, ↓reduceIte]; dsimp only [trc1, res, swpGuLast]; grind
                       · simp only [hpf, ↓reduceIte]; dsimp only [swpGuFirst]; grind
                   · ftactic =>
@@ -206,8 +201,7 @@ public theorem kissat_sweep_next_scheduled_wp (Γ : Env) :
                       sym =>
                         fsteps
                         ftactic =>
-                          refine hJ (_, vs.glue_used) _
-                            ⟨?_, by simp [hpne], sep_cast (by assumption) (by ac_rfl)⟩
+                          refine hJ (_, vs.glue_used) _ ⟨?_, by simp [hpne], by fperm⟩
                           simp only [hpne, ↓reduceIte]
                           dsimp only [trc1, prev, res, swpGuLast]; grind)
 

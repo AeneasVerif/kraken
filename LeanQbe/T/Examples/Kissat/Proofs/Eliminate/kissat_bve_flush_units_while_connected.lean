@@ -877,7 +877,9 @@ private theorem flush_heap_push_call_wp {τ : List Ty} (Γ : Env)
       dsimp only [bveOccFrame, flushHdr, FullHdr.set_num_irred, FullHdr.set_num_redundant,
         FullHdr.set_arena_garbage, FullHdr.set_wusable] at hm2
       have hm2_f : FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar ws ws1' ws2 ss' scr m2 := by
-        unfold FlushHeap; fperm hm2
+        dsimp only [FlushHeap, flushHdr, FullHdr.set_num_irred, FullHdr.set_num_redundant,
+          FullHdr.set_arena_garbage, FullHdr.set_wusable]
+        fperm hm2
       have hm2_s := flush_sep_scr.mp hm2_f; clear hm0 hm2 hm2_f
       sym =>
         fsteps_nogrp

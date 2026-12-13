@@ -36,7 +36,6 @@ public theorem kissat_elim_delta_ticks_wp (Γ : Env)
   sym =>
     fsteps
     all_goals ftactic => (
-      rw [Blocks.get_here]
       fcall hMax
       unfold elimDeltaTicksVal at hQ
       have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
