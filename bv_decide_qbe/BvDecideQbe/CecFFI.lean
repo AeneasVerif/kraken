@@ -35,6 +35,7 @@ public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.Prover
 public meta import BvDecideQbe.TacticImpl
 public meta import Lean.Elab.Tactic.Grind.Basic
+meta import LeanQbe.T.Native.Std3GuardElab
 
 /-!
 # `runExec`-Backed Combinational CEC Dispatch for `bv_decide_qbe.cec` (`BvDecideQbe.CecFFI`)
@@ -106,19 +107,36 @@ private def cecPadFiGuard : FiProcGuard cecUnit where
 
 private initialize gCecFi : Std.Mutex (Option CompiledProgram) ← Std.Mutex.new none
 
-/-- Lazily compile and cache `Pack64VM` `CompiledProgram` for `cecUnit` (`520` fns). -/
+/-- Lazily compile and cache `Pack64VM` `CompiledProgram` for `cecUnit` (`520` fns) on a worker
+task so `Std3Guard` IR closure scanning does not charge the caller's thread-local heartbeats. -/
 private def getCecFi : IO CompiledProgram :=
   gCecFi.atomically do
     match ← get with
     | some cp => return cp
     | none =>
-      match ← loadFastInterpProgram cecUnit cecUnit_externs
-          {} #[cecPadFiGuard] 500_000_000 with
+      let t ← IO.asTask do
+        loadFastInterpProgram cecUnit cecUnit_externs {} #[cecPadFiGuard] 500_000_000
+      match ← IO.ofExcept (← IO.wait t) with
       | .ok cp =>
         set (some cp)
         return cp
       | .error e =>
         throw (IO.userError s!"CecFFI: FastInterp compile failed: {repr e}")
+
+/-- Warm `Std3Guard`'s process-wide `(ImportStamp, {})` closure cache for `cecProc` and
+`cecInterpRealLit` on a worker task (`O(1)` when already warm, `0` main-thread heartbeats). -/
+private def warmCecAttestStd3 : MetaM Unit := do
+  let env ← getEnv
+  let opts ← getOptions
+  let hasNat ← Tier1.Host.hostHasNativeRealization ``cecUnit
+  let t ← (IO.asTask do
+    let act : CoreM Unit := do
+      LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``cecProc
+      unless hasNat do
+        LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``BvDecideQbe.CecInterp.cecInterpRealLit
+    let _ ← act.toIO { fileName := "<cec-std3>", fileMap := default, options := opts,
+                       maxHeartbeats := 0 } { env } : IO _)
+  IO.ofExcept (← (IO.wait t : IO _))
 
 private initialize gCecStats : Std.Mutex CecStats ← Std.Mutex.new {}
 
@@ -163,10 +181,10 @@ def buildPackedCecUnsatProof (words : Array Nat) (hPost : Expr)
 
 private def mkCecRunExecWitness (words : Array Nat) (workCap : Nat)
     (probBA hintsBA : ByteArray) (cfg : ExecConfig) : UnsatWitness :=
-  mkAttestedWitness words fun reflectedExpr _ => do
+  mkAttestedWitness words fun reflectedExpr _ => Core.withCurrHeartbeats do
+    warmCecAttestStd3
     let procE := mkApp (mkConst ``cecProc) (mkNatLit workCap)
-    let (res, hPost) ← Core.withCurrHeartbeats <|
-      LeanQbe.Attest.runExec procE #[probBA, hintsBA] cfg
+    let (res, hPost) ← LeanQbe.Attest.runExec procE #[probBA, hintsBA] cfg
     unless res.rc == cecAcceptRc do
       throwError "cec_decide: runExec returned rc={res.rc} (expected 20)"
     let axName := findAttestObsAxiom hPost
@@ -206,6 +224,7 @@ def checkCecBytesWithStats (prob hints : ByteArray)
         | .ok out => pure out.rc
         | .error _ => pure 0
       | none =>
+        warmCecAttestStd3
         let procE := mkApp (mkConst ``cecProc) (mkNatLit curBytes)
         let res ← Core.withCurrHeartbeats <|
           LeanQbe.Attest.probeExec procE #[prob, hints] #[] cfg
