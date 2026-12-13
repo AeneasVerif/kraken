@@ -39,6 +39,7 @@ meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 meta import LeanQbe.T.Logic.Rep.RecordElab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
@@ -1072,7 +1073,7 @@ theorem stats_step_sroa_spec (Γ : Env) :
   sym =>
     fsteps
     · tactic =>
-        have hlt : BitVec.ult vMax xArg = true := by simp [BitVec.ult]; bv_omega
+        have hlt : BitVec.ult vMax xArg = true := by simp [BitVec.ult]; wnf_omega
         apply hQ (vSum + BitVec.setWidth 64 xArg, vCnt + 1, xArg, ())
           (statsStep ⟨vSum, vCnt, vMax⟩ xArg) () m rfl
         have hEqTrue : Stats.rep.argPred (vSum + BitVec.setWidth 64 xArg, vCnt + 1, xArg, ())
@@ -1084,7 +1085,7 @@ theorem stats_step_sroa_spec (Γ : Env) :
           (statsStep ⟨vSum, vCnt, vMax⟩ xArg) ⋆ Rep.u32.argPred (xArg, ()) xArg ⋆ emp ⋆ R_fr) m
         rw [hEqTrue]; framecalc
     · tactic =>
-        have hlt : BitVec.ult vMax xArg = false := by simp [BitVec.ult]; bv_omega
+        have hlt : BitVec.ult vMax xArg = false := by simp [BitVec.ult]; wnf_omega
         apply hQ (vSum + BitVec.setWidth 64 xArg, vCnt + 1, vMax, ())
           (statsStep ⟨vSum, vCnt, vMax⟩ xArg) () m rfl
         have hEqTrue : Stats.rep.argPred (vSum + BitVec.setWidth 64 xArg, vCnt + 1, vMax, ())
@@ -1104,12 +1105,12 @@ theorem stats_step_ref_spec (Γ : Env) :
   sym =>
     fsteps
     · tactic =>
-        have hlt : BitVec.ult st.maxv xArg = true := by simp [BitVec.ult]; bv_omega
+        have hlt : BitVec.ult st.maxv xArg = true := by simp [BitVec.ult]; wnf_omega
         apply hQ (statsStep st xArg) () _ rfl
         dsimp only [statsFunctor, FunctorSpec.ofMutPure, statsStep]
         simp only [hlt, ↓reduceIte]; framecalc
     · tactic =>
-        have hlt : BitVec.ult st.maxv xArg = false := by simp [BitVec.ult]; bv_omega
+        have hlt : BitVec.ult st.maxv xArg = false := by simp [BitVec.ult]; wnf_omega
         apply hQ (statsStep st xArg) () _ rfl
         dsimp only [statsFunctor, FunctorSpec.ofMutPure, statsStep]
         simp only [hlt, Bool.false_eq_true, ↓reduceIte]; framecalc
@@ -1138,7 +1139,7 @@ theorem fe_u32_stats_ref_spec (Γ : Env) :
               have hi1 : (i + BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 1)).toNat =
                   i.toNat + 1 := by c0_grind
               have hlt : BitVec.ult ((xs.take i.toNat).foldl statsStep st₀).maxv
-                  (xs[i.toNat]'hiLt) = true := by simp [BitVec.ult]; bv_omega
+                  (xs[i.toNat]'hiLt) = true := by simp [BitVec.ult]; wnf_omega
               rw [hi1, List.take_succ_eq_append_getElem hiLt, List.foldl_append,
                 List.foldl_cons, List.foldl_nil]
               dsimp only [statsStep]; simp only [hlt, ↓reduceIte]; framecalc
@@ -1149,7 +1150,7 @@ theorem fe_u32_stats_ref_spec (Γ : Env) :
               have hi1 : (i + BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 1)).toNat =
                   i.toNat + 1 := by c0_grind
               have hlt : BitVec.ult ((xs.take i.toNat).foldl statsStep st₀).maxv
-                  (xs[i.toNat]'hiLt) = false := by simp [BitVec.ult]; bv_omega
+                  (xs[i.toNat]'hiLt) = false := by simp [BitVec.ult]; wnf_omega
               rw [hi1, List.take_succ_eq_append_getElem hiLt, List.foldl_append,
                 List.foldl_cons, List.foldl_nil]
               dsimp only [statsStep]; simp only [hlt, Bool.false_eq_true, ↓reduceIte]; framecalc
@@ -1309,10 +1310,10 @@ theorem sc_dtor_spec (Γ : Env) (pCnt : BitVec 64) (hp : pCnt ≠ 0#64) :
       apply hQ (k - 1) _ rfl; have h1 : k = (k - 1) + 1 := by omega
       have hsub1 : BitVec.ofNat 32 k + 4294967295#32 = BitVec.ofNat 32 (k - 1) := by
         conv => lhs; arg 1; rw [h1]
-        rw [BitVec.ofNat_add]; bv_omega
+        rw [BitVec.ofNat_add]; wnf_omega
       have hsub2 : BitVec.ofNat 32 k - 1#32 = BitVec.ofNat 32 (k - 1) := by
         conv => lhs; arg 1; rw [h1]
-        rw [BitVec.ofNat_add]; bv_omega
+        rw [BitVec.ofNat_add]; wnf_omega
       try rw [hsub1] at *
       try rw [hsub2] at *
       framecalc
@@ -1336,8 +1337,8 @@ theorem sc_cond_move_scope_wp (Γ : Env) (X : XPost) (pCnt : BitVec 64) (hp : pC
   · dsimp only [Func.wp, sc_cond_move_scope_body]
     sym => fsteps; tactic =>
       refine ⟨rfl, ?_⟩
-      have hC1 : BitVec.ofNat 32 k + 1#32 + 4294967295#32 = BitVec.ofNat 32 k := by bv_omega
-      have hC2 : BitVec.ofNat 32 k + 1#32 - 1#32 = BitVec.ofNat 32 k := by bv_omega
+      have hC1 : BitVec.ofNat 32 k + 1#32 + 4294967295#32 = BitVec.ofNat 32 k := by wnf_omega
+      have hC2 : BitVec.ofNat 32 k + 1#32 - 1#32 = BitVec.ofNat 32 k := by wnf_omega
       try rw [hC1] at *
       try rw [hC2] at *
       framecalc
@@ -1431,7 +1432,7 @@ local macro "prove_dynBuf_new" "(" body:ident "," rep:term "," szBv:term "," szN
           dynBufWf_moved_empty $rep live, .inl ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
         have h1 := dynBufArgPred_moved_intro $rep h hm
         rwa [← sep_assoc, sep_comm (dynBufArgPred $rep h _ _)] at h1
-    · have hcapPos : 0 < capW.toNat := by bv_omega
+    · have hcapPos : 0 < capW.toNat := by wnf_omega
       sym => fsteps; tactic =>
         apply step_wp_call (bs := [i64]) (Q' := fun (rCall : Tup Val [i64]) m1 =>
           (rCall.1 = 0#64 ∧ (AllocHeapInv h $pb $pc live ⋆ R_fr) m1) ∨
@@ -1857,7 +1858,7 @@ theorem mdb_u32_init_spec (Γ : Env) (poolBase : BitVec 64) (poolCap : Nat)
         dsimp only [memDynBufOwnedRep, memDynBufAtPtr, memDynBufHdrCells, dynBufHdrCells,
           DynBufPayload, List.length]
         simp only [↓reduceIte]; framecalc
-  · have hcapPos : 0 < capW.toNat := by bv_omega
+  · have hcapPos : 0 < capW.toNat := by wnf_omega
     sym =>
       fsteps
       tactic =>

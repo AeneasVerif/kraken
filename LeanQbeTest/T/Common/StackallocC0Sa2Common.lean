@@ -29,6 +29,8 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.Cell
 meta import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
@@ -181,32 +183,21 @@ private theorem bytes_to_cells64 :
       k ≤ 16 → bs.length = 8 * k → (R ⋆ bytes p bs) m →
       ∃ vs : Tup (fun _ => BitVec 64) (List.replicate k ()), (R ⋆ Cells64 k p vs) m
   | 0, _, bs, _, _, _, hlen, hm => by
-    have hbs : bs = [] := List.eq_nil_of_length_eq_zero hlen
-    subst hbs
-    exact ⟨(), hm⟩
-  | 1, p, bs, R, m, _, hlen, hm =>
+    have hbs := List.eq_nil_of_length_eq_zero hlen; subst hbs; exact ⟨(), hm⟩
+  | 1, p, bs, _, _, _, hlen, hm =>
     ⟨(BitVec.ofInt 64 (Int.ofBytes bs), ()),
-      Std.ExtHashMap.sep_mono (fun _ h => h)
-        (fun _ hb => FC.cell64_of_bytes p bs hlen _ hb) hm⟩
-  | k + 2, p, bs, R, m, hle, hlen, hm => by
+      Std.ExtHashMap.sep_mono (fun _ h => h) (FC.cell64_of_bytes p bs hlen) hm⟩
+  | k + 2, p, bs, R, m, _, hlen, hm => by
     have hsplit := FC.bytes_prefix p bs 8 (by omega) (by omega)
     have ht : (bs.take 8).length = 8 := List.length_take_of_le (by omega)
     have hd : (bs.drop 8).length = 8 * (k + 1) := by rw [List.length_drop]; omega
+    rw [hsplit] at hm
     have hm1 : ((R ⋆ cell64 p (BitVec.ofInt 64 (Int.ofBytes (bs.take 8)))) ⋆
         bytes (p + 8#64) (bs.drop 8)) m := by
-      have h0 : (R ⋆ (bytes p (bs.take 8) ⋆ bytes (p + 8#64) (bs.drop 8))) m := by
-        refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hb => ?_) hm
-        rwa [hsplit] at hb
-      have h1 : (R ⋆ (cell64 p (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))) ⋆
-          bytes (p + 8#64) (bs.drop 8))) m :=
-        Std.ExtHashMap.sep_mono (fun _ h => h)
-          (fun _ => Std.ExtHashMap.sep_mono
-            (fun _ hb => FC.cell64_of_bytes p (bs.take 8) ht _ hb) (fun _ h => h)) h0
-      exact sep_cast h1 (by ac_rfl)
+      sep_frame hm using [FC.cell64_of_bytes p (bs.take 8) ht]
     obtain ⟨vs, hm2⟩ := bytes_to_cells64 (k + 1) (by omega) hd hm1
     refine ⟨(BitVec.ofInt 64 (Int.ofBytes (bs.take 8)), vs), ?_⟩
-    show (R ⋆ (cell64 p _ ⋆ Cells64 (k + 1) (p + 8#64) vs)) m
-    exact sep_cast hm2 (by ac_rfl)
+    show (R ⋆ (cell64 p _ ⋆ Cells64 (k + 1) (p + 8#64) vs)) m; fperm hm2
 
 private theorem cells64_to_bytes :
     ∀ (k : Nat) {p : BitVec 64}
@@ -215,21 +206,18 @@ private theorem cells64_to_bytes :
       k ≤ 16 → (R ⋆ Cells64 k p vs) m →
       ∃ bs : List UInt8, bs.length = 8 * k ∧ (R ⋆ bytes p bs) m
   | 0, _, (), _, _, _, hm => ⟨[], rfl, hm⟩
-  | 1, _, (v, ()), _, _, _, hm =>
-    ⟨Int.toBytes 8 v.toInt, Int.toBytes_length 8 v.toInt, hm⟩
-  | k + 2, p, (v, vs), R, m, hle, hm => by
+  | 1, _, (v, ()), _, _, _, hm => ⟨Int.toBytes 8 v.toInt, Int.toBytes_length 8 v.toInt, hm⟩
+  | k + 2, p, (v, vs), R, m, _, hm => by
     have hm0 : (R ⋆ (cell64 p v ⋆ Cells64 (k + 1) (p + 8#64) vs)) m := hm
-    have hm1 : ((R ⋆ bytes p (Int.toBytes 8 v.toInt)) ⋆ Cells64 (k + 1) (p + 8#64) vs) m :=
-      sep_cast hm0 (by unfold cell64; ac_rfl)
+    have hm1 : ((R ⋆ bytes p (Int.toBytes 8 v.toInt)) ⋆ Cells64 (k + 1) (p + 8#64) vs) m := by
+      fperm [cell64, bytes] hm0
     obtain ⟨bsRest, hlenR, hm2⟩ := cells64_to_bytes (k + 1) vs (by omega) hm1
-    refine ⟨Int.toBytes 8 v.toInt ++ bsRest,
-      by simp [Int.toBytes_length, hlenR]; omega, ?_⟩
-    have hm3 : (R ⋆ (bytes p (Int.toBytes 8 v.toInt) ⋆ bytes (p + 8#64) bsRest)) m :=
-      sep_cast hm2 (by ac_rfl)
-    refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hb => ?_) hm3
-    exact FC.bytes_append_imp_len p (Int.toBytes 8 v.toInt) bsRest 8
-      (Int.toBytes_length 8 v.toInt)
-      (by simp [Int.toBytes_length, hlenR]; omega) m' hb
+    refine ⟨Int.toBytes 8 v.toInt ++ bsRest, by simp [Int.toBytes_length, hlenR]; omega, ?_⟩
+    have hm3 : (R ⋆ (bytes p (Int.toBytes 8 v.toInt) ⋆ bytes (p + 8#64) bsRest)) m := by
+      fperm hm2
+    exact Std.ExtHashMap.sep_mono (fun _ h => h)
+      (FC.bytes_append_imp_len p (Int.toBytes 8 v.toInt) bsRest 8
+        (Int.toBytes_length 8 v.toInt) (by simp [Int.toBytes_length, hlenR]; omega)) hm3
 
 private theorem reclaim_cells64 (k : Nat) {p : BitVec 64}
     (vs : Tup (fun _ => BitVec 64) (List.replicate k ()))
@@ -248,33 +236,31 @@ public theorem sa2C0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   refine head_wp_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
   intro pArr bsArr _ hlenArr m1 hm1 doneArr hdoneArr
   obtain ⟨⟨a0, a1, a2, a3, ⟨⟩⟩, hmArr⟩ := bytes_to_cells64 4 (by decide) hlenArr hm1
-  clear hm1
-  dsimp only [Cells64] at hmArr
+  clear hm1; dsimp only [Cells64] at hmArr
   sym =>
-    fsteps
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
     tactic =>
       refine head_wp_stackalloc (size := 32) (align := 8)
         (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
       intro pQ bsQ _ hlenQ m2 hm2 doneQ hdoneQ
       obtain ⟨⟨q0, q1, q2, q3, ⟨⟩⟩, hmQ⟩ := bytes_to_cells64 4 (by decide) hlenQ hm2
-      clear hm2
-      dsimp only [Cells64] at hmQ
+      clear hm2; dsimp only [Cells64] at hmQ
       sym =>
         fsteps
         tactic =>
+          rename_i mOut hmOut
           refine reclaim_cells64 4 (x + 5#64, x * 2#64 + 2#64, 13#64, 7#64, ())
-            (H' := Eq m ⋆ Cells64 4 pArr (x, x * 2#64, 10#64, 0#64, ())) (by decide) ?_ ?_
-          · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
-          · intro m3 hm3
-            apply hdoneArr
-            refine reclaim_cells64 4 (x, x * 2#64, 10#64, 0#64, ())
-              (H' := Eq m) (by decide) hm3 ?_
-            intro m4 hm4
-            subst hm4
-            dsimp only [wp, vals, Arg.val]
-            have hres : x + 5#64 + (x * 2#64 + 2#64) + 13#64 + 7#64 =
-                3#64 * x + 27#64 := by grind
-            simpa [hres] using hQ
+            (H' := Eq m ⋆ Cells64 4 pArr (x, x * 2#64, 10#64, 0#64, ())) (m_out := mOut)
+            (by decide) (by
+              dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+              fperm hmOut) ?_
+          intro m3 hm3; apply hdoneArr
+          refine reclaim_cells64 4 (x, x * 2#64, 10#64, 0#64, ()) (H' := Eq m) (by decide) hm3 ?_
+          intro m4 hm4; subst hm4; dsimp only [wp, vals, Arg.val]
+          have hres : x + 5#64 + (x * 2#64 + 2#64) + 13#64 + 7#64 = 3#64 * x + 27#64 := by
+            wnf_omega
+          simpa [hres] using hQ
 
 public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
     (Q : Post [i64]) (X : XPost)
@@ -285,58 +271,56 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   intro pAcc bsAcc _ hlenAcc m1 hm1 doneAcc hdoneAcc
   obtain ⟨⟨c0, c1, c2, c3, c4, c5, c6, c7, ⟨⟩⟩, hmAcc⟩ :=
     bytes_to_cells64 8 (by decide) hlenAcc hm1
-  clear hm1
-  dsimp only [Cells64] at hmAcc
+  clear hm1; dsimp only [Cells64] at hmAcc
   sym =>
-    fsteps
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
     tactic =>
       refine head_wp_stackalloc (size := 8) (align := 8)
         (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
       intro pSlot bsSlot _ hlenSlot m2 hm2 doneSlot hdoneSlot
       obtain ⟨⟨s0, ⟨⟩⟩, hmSlot⟩ := bytes_to_cells64 1 (by decide) hlenSlot hm2
-      clear hm2
-      dsimp only [Cells64] at hmSlot
+      clear hm2; dsimp only [Cells64] at hmSlot
       sym =>
-        fsteps
+        fstep
         tactic =>
           refine head_wp_stackalloc (size := 24) (align := 8)
             (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
           intro pG bsG _ hlenG m3 hm3 doneG hdoneG
           obtain ⟨⟨g0, g1, g2, ⟨⟩⟩, hmG⟩ := bytes_to_cells64 3 (by decide) hlenG hm3
-          clear hm3
-          dsimp only [Cells64] at hmG
+          clear hm3; dsimp only [Cells64] at hmG
           sym =>
             fsteps
             tactic =>
+              rename_i mOut1 hmOut1
               refine reclaim_cells64 3 (pSlot, x, 9#64, ())
                 (H' := Eq m ⋆
                   Cells64 8 pAcc (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ()) ⋆
-                  Cells64 1 pSlot (x + 9#64, ()))
-                (by decide) ?_ ?_
-              · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
-              · intro m4 hm4
-                dsimp only [Cells64] at hm4
-                sym =>
-                  fsteps
-                  tactic =>
-                    refine reclaim_cells64 1 (x + 9#64, ())
-                      (H' := Eq m ⋆
-                        Cells64 8 pAcc (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ()))
-                      (by decide) ?_ ?_
-                    · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
-                    · intro m5 hm5
-                      apply hdoneAcc
-                      refine reclaim_cells64 8
-                        (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ())
-                        (H' := Eq m) (by decide) hm5 ?_
-                      intro m6 hm6
-                      subst hm6
-                      dsimp only [wp, vals, Arg.val]
-                      have hres :
-                          (x + 3#64 + 1#64 + 2#64 + 3#64 + 4#64 + 5#64 + 6#64 + 10#64) +
-                            (x + 9#64) =
-                          2#64 * x + 43#64 := by grind
-                      simpa [hres] using hQ
+                  Cells64 1 pSlot (x + 9#64, ())) (m_out := mOut1)
+                (by decide) (by
+                  dsimp only [Cells64]
+                  simp only [BitVec.add_assoc, BitVec.add_zero, BitVec.reduceAdd] at hmOut1 ⊢
+                  fperm hmOut1) ?_
+              intro m4 hm4; dsimp only [Cells64] at hm4
+              sym =>
+                fsteps
+                tactic =>
+                  refine reclaim_cells64 1 (x + 9#64, ())
+                    (H' := Eq m ⋆
+                      Cells64 8 pAcc (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ()))
+                    (m_out := m4) (by decide) (by
+                      dsimp only [Cells64]
+                      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hm4 ⊢
+                      fperm hm4) ?_
+                  intro m5 hm5; apply hdoneAcc
+                  refine reclaim_cells64 8
+                    (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ())
+                    (H' := Eq m) (by decide) hm5 ?_
+                  intro m6 hm6; subst hm6; dsimp only [wp, vals, Arg.val]
+                  have hres : (x + 3#64 + 1#64 + 2#64 + 3#64 + 4#64 + 5#64 + 6#64 + 10#64) +
+                      (x + 9#64) = 2#64 * x + 43#64 := by wnf_omega
+                  simpa [hres] using hQ
 
 public theorem sa2Mod_moduleOk : ModuleOk sa2Env sa2Mod := by
   refine Module.moduleOk_of_checkAcyclic sa2Mod_acyclic ?_ ?_

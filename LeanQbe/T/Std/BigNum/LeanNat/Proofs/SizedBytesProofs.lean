@@ -929,10 +929,6 @@ private c0_subexpr! ln_decode_inline_sub from ln_decode_sized_bytes_body at
 private c0_subexpr! ln_decode_promoted_sub from ln_decode_sized_bytes_body at
   [callSkip, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF]
 
-private c0_subexpr! ln_decode_rem_sub from ln_decode_sized_bytes_body at
-  [callSkip, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
-   to_group, body 0, to_jnz, jnzF, to_jnz, jnzF]
-
 private theorem ln_decode_inline_wp (Γ : Env)
     {pool a dst dstCap : BitVec 64} {st : PoolState} {n L : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -1024,112 +1020,6 @@ private theorem ln_decode_inline_wp (Γ : Env)
               ftactic =>
                 rw [List.take_of_length_le (by omega)] at hml
                 sep_perm_rep hml)
-
-private theorem ln_decode_rem_wp {Γ : Env}
-    {dst dstCap limbsBase : BitVec 64} {n L nw rem : Nat}
-    {sl : List (BitVec 64)} {dec : List UInt8}
-    {Rop : Mem 64 → Prop} {ml : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hcapFit : dstCap.toNat ≤ 2 ^ 64)
-    (hMaxLen : L ≤ lnSizedBytesMaxLen) (hleCap : L ≤ dstCap.toNat)
-    (hLDef : L = byteLen n) (hnwDef : nw = L / 8) (hremDef : rem = L % 8)
-    (hdecDef : dec = decodeBytes n) (hdecL : dec.length = L)
-    (hsliceL : sl.length = nw + 1) (hvalSlice : limbsVal sl = n)
-    (hnwBv : BitVec.ofNat 64 L >>> (3 : Nat) = BitVec.ofNat 64 nw)
-    (hremBv : BitVec.ofNat 64 L &&& 7#64 = BitVec.ofNat 64 rem)
-    (hml : (array64 limbsBase sl ⋆ bytes dst (dec.take (8 * nw)) ⋆
-      region (dst + BitVec.ofNat 64 (8 * nw)) (dstCap.toNat - 8 * nw) ⋆ Rop) ml)
-    (hDone : ∀ m', (array64 limbsBase sl ⋆ bytes dst dec ⋆
-      region (dst + BitVec.ofNat 64 L) (dstCap.toNat - L) ⋆ Rop) m' →
-      Q (BitVec.ofNat 64 L, ()) m') :
-    wp Γ Q X (ln_decode_rem_sub dst (BitVec.ofNat 64 L) limbsBase
-      (BitVec.ofNat 64 L >>> (3 : Nat)) (BitVec.ofNat 64 L &&& 7#64)) ml := by
-  have hbaseBv : (BitVec.ofNat 64 L >>> (3 : Nat)) <<< (3 : Nat) = BitVec.ofNat 64 (8 * nw) := by
-    rw [hnwBv]; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega),
-      Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega),
-      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega)]
-  have hnwLtSlice : nw < sl.length := by omega
-  have hnwIdx : (BitVec.ofNat 64 L >>> (3 : Nat)).toNat = nw := by
-    rw [hnwBv, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega)]
-  have hremLt8 : rem < 8 := by rw [hremDef]; omega
-  dsimp only [ln_decode_rem_sub]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      obtain ⟨wTop, hwTopDef⟩ : ∃ w, w = sl[nw]'hnwLtSlice := ⟨_, rfl⟩
-      have hBTop : L / 8 < sl.length := hnwDef ▸ hnwLtSlice
-      have hwTopEq : sl[L / 8]'hBTop = wTop := by
-        rw [hwTopDef]; simp only [← hnwDef]
-      rw [hwTopEq]
-      refine wp_while_record (ts := [i64]) (α := Nat)
-        (fun j => (BitVec.ofNat 64 j, ())) (fun j => rem - j) (fun j => j ≤ rem)
-        (fun j => array64 limbsBase sl ⋆ bytes dst (dec.take (8 * nw + j)) ⋆
-          region (dst + BitVec.ofNat 64 (8 * nw + j)) (dstCap.toNat - (8 * nw + j))) Rop
-        (fun L2 hL2 => by
-          dsimp only [wp, vals, Arg.val]
-          refine hL2 0 ml (Nat.zero_le _) ?_
-          rw [Nat.add_zero]; sep_perm_rep hml)
-        (fun L2 j m2 hjLe hm2 ih2 => by
-          dsimp only [Blocks.get] at hm2 ⊢
-          have hjToNat : (BitVec.ofNat 64 j).toNat = j := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          by_cases hjlt : j < rem
-          · have hult2 : (BitVec.ofNat 64 j).ult (BitVec.ofNat 64 L &&& 7#64) = true := by
-              rw [hremBv, BitVec.ult, hjToNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              exact decide_eq_true hjlt
-            have hsh3 : BitVec.ofNat 64 j <<< (3 : Nat) = BitVec.ofNat 64 (8 * j) := by
-              apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_shiftLeft, hjToNat, BitVec.toNat_ofNat,
-                Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mul_comm,
-                Nat.mod_eq_of_lt (by omega)]
-            rw [region_pop_chunk dst (k := 8 * nw + j) (step := 1)
-              (total := dstCap.toNat) (by omega) hcapFit] at hm2
-            have hreg1 : (region (dst + BitVec.ofNat 64 (8 * nw + j)) 1 ⋆
-                (array64 limbsBase sl ⋆ bytes dst (dec.take (8 * nw + j)) ⋆
-                 region (dst + BitVec.ofNat 64 (8 * nw + j + 1))
-                   (dstCap.toNat - (8 * nw + j + 1)) ⋆ Rop)) m2 := by
-              sep_perm_rep hm2
-            have hcell1 := sep_mono (fun _ hx => region_to_cell_bits (b := 1) hx) hreg1
-            rw [sep_ex_l] at hcell1
-            obtain ⟨v0, hm2_c⟩ := hcell1
-            clear hm2 hreg1
-            have hj1Eq : (BitVec.ofNat 64 j).toNat + (1 : BitVec 64).toNat = j + 1 := by
-              rw [hjToNat]; rfl
-            sym =>
-              fsteps_nogrp
-              · tactic => rw [hj1Eq]; omega
-              · tactic => rw [hj1Eq]; omega
-              · tactic =>
-                  rename_i m3 hm3
-                  have hbyteEq : ((wTop >>> (8 * j)) &&& 255#64).setWidth 8 =
-                      (dec[8 * nw + j]'(by omega)).toBitVec := by
-                    rw [decode_byte_from_word wTop (by omega), hwTopDef]
-                    simp only [hdecDef]
-                    congr 1
-                    exact limb_byte_eq_decodeBytes hvalSlice hnwLtSlice (by omega) (by omega)
-                  have htkSucc : dec.take (8 * nw + j + 1) =
-                      dec.take (8 * nw + j) ++ [dec[8 * nw + j]'(by omega)] := by
-                    rw [List.take_add_one, List.getElem?_eq_getElem (by omega)]; rfl
-                  have hmod64 : (BitVec.ofNat 64 (8 * j)).toNat % 64 = 8 * j := by
-                    rw [BitVec.toNat_ofNat]; omega
-                  rw [hsh3, hmod64, hbyteEq, cell_i8_eq_bytes] at hm3
-                  rw [hj1Eq, show 8 * nw + (j + 1) = 8 * nw + j + 1 by omega, htkSucc,
-                    bytes_append_split dst _ _ (8 * nw + j)
-                      (List.length_take_of_le (by omega)) (by simp; omega)]
-                  sep_perm_rep hm3
-          · have hjeq : j = rem := by omega
-            rw [hjeq] at hm2 ⊢
-            have hult2 : (BitVec.ofNat 64 rem).ult (BitVec.ofNat 64 L &&& 7#64) = false := by
-              rw [hremBv, BitVec.ult]; simp
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                have hLsum : 8 * nw + rem = L := by omega
-                rw [hLsum, List.take_of_length_le (by omega)] at hm2
-                sep_perm_rep hm2)
 
 private theorem ln_decode_promoted_wp (Γ : Env)
     {pool a dst dstCap : BitVec 64} {st : PoolState} {n L : Nat}
@@ -1303,9 +1193,8 @@ private theorem ln_decode_promoted_wp (Γ : Env)
             have hult : (BitVec.ofNat 64 nw).ult (BitVec.ofNat 64 L >>> (3 : Nat)) = false := by
               rw [hnwBv, BitVec.ult]; simp
             sym =>
-              fstep; fstep; fstep; fstep
-              · fstep
-                ftactic =>
+              fsteps_nogrp
+              · ftactic =>
                   have hrem0 : rem = 0 := by
                     have h0 : BitVec.ofNat 64 L &&& 7#64 = 0#64 := by assumption
                     rw [hremBv] at h0
@@ -1314,11 +1203,93 @@ private theorem ln_decode_promoted_wp (Γ : Env)
                     exact h1
                   have h8nw : 8 * nw = L := by omega
                   rw [h8nw, List.take_of_length_le (by omega)] at hml
-                  exact hDone ml (by sep_perm_rep hml)
+                  sep_perm_rep hml
               · ftactic =>
-                  exact ln_decode_rem_wp hcapFit hMaxLen hleCap hLDef hnwDef hremDef
-                    hdecDef hdecL hsliceL hvalSlice hnwBv hremBv
-                    (by sep_perm_rep hml) hDone)
+                  have hbaseBv : (BitVec.ofNat 64 L >>> (3 : Nat)) <<< (3 : Nat) =
+                      BitVec.ofNat 64 (8 * nw) := by
+                    rw [hnwBv]; apply BitVec.eq_of_toNat_eq
+                    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega),
+                      Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mul_comm,
+                      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega),
+                      Nat.mod_eq_of_lt (by unfold lnSizedBytesMaxLen at hMaxLen; omega)]
+                  have hnwLtSlice : nw < sl.length := by omega
+                  have hremLt8 : rem < 8 := by rw [hremDef]; omega
+                  obtain ⟨wTop, hwTopDef⟩ : ∃ w, w = sl[nw]'hnwLtSlice := ⟨_, rfl⟩
+                  have hBTop : L / 8 < sl.length := hnwDef ▸ hnwLtSlice
+                  have hwTopEq : sl[L / 8]'hBTop = wTop := by
+                    rw [hwTopDef]; simp only [← hnwDef]
+                  rw [hwTopEq]
+                  refine wp_while_record (ts := [i64]) (α := Nat)
+                    (fun j => (BitVec.ofNat 64 j, ())) (fun j => rem - j) (fun j => j ≤ rem)
+                    (fun j => array64 limbsBase sl ⋆ bytes dst (dec.take (8 * nw + j)) ⋆
+                      region (dst + BitVec.ofNat 64 (8 * nw + j)) (dstCap.toNat - (8 * nw + j))) Rop
+                    (fun L2 hL2 => by
+                      dsimp only [wp, vals, Arg.val]
+                      refine hL2 0 ml (Nat.zero_le _) ?_
+                      rw [Nat.add_zero]; sep_perm_rep hml)
+                    (fun L2 j m2 hjLe hm2 ih2 => by
+                      dsimp only [Blocks.get] at hm2 ⊢
+                      have hjToNat : (BitVec.ofNat 64 j).toNat = j := by
+                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                      by_cases hjlt : j < rem
+                      · have hult2 : (BitVec.ofNat 64 j).ult (BitVec.ofNat 64 L &&& 7#64) =
+                            true := by
+                          rw [hremBv, BitVec.ult, hjToNat, BitVec.toNat_ofNat,
+                            Nat.mod_eq_of_lt (by omega)]
+                          exact decide_eq_true hjlt
+                        have hsh3 : BitVec.ofNat 64 j <<< (3 : Nat) = BitVec.ofNat 64 (8 * j) := by
+                          apply BitVec.eq_of_toNat_eq
+                          rw [BitVec.toNat_shiftLeft, hjToNat, BitVec.toNat_ofNat,
+                            Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mul_comm,
+                            Nat.mod_eq_of_lt (by omega)]
+                        rw [region_pop_chunk dst (k := 8 * nw + j) (step := 1)
+                          (total := dstCap.toNat) (by omega) hcapFit] at hm2
+                        have hreg1 : (region (dst + BitVec.ofNat 64 (8 * nw + j)) 1 ⋆
+                            (array64 limbsBase sl ⋆ bytes dst (dec.take (8 * nw + j)) ⋆
+                             region (dst + BitVec.ofNat 64 (8 * nw + j + 1))
+                               (dstCap.toNat - (8 * nw + j + 1)) ⋆ Rop)) m2 := by
+                          sep_perm_rep hm2
+                        have hcell1 := sep_mono (fun _ hx => region_to_cell_bits (b := 1) hx) hreg1
+                        rw [sep_ex_l] at hcell1
+                        obtain ⟨v0, hm2_c⟩ := hcell1
+                        clear hm2 hreg1
+                        have hj1Eq : (BitVec.ofNat 64 j).toNat + (1 : BitVec 64).toNat = j + 1 := by
+                          rw [hjToNat]; rfl
+                        sym =>
+                          fsteps_nogrp
+                          · tactic => rw [hj1Eq]; omega
+                          · tactic => rw [hj1Eq]; omega
+                          · tactic =>
+                              rename_i m3 hm3
+                              have hbyteEq : ((wTop >>> (8 * j)) &&& 255#64).setWidth 8 =
+                                  (dec[8 * nw + j]'(by omega)).toBitVec := by
+                                rw [decode_byte_from_word wTop (by omega), hwTopDef]
+                                simp only [hdecDef]
+                                congr 1
+                                exact limb_byte_eq_decodeBytes hvalSlice hnwLtSlice
+                                  (by omega) (by omega)
+                              have htkSucc : dec.take (8 * nw + j + 1) =
+                                  dec.take (8 * nw + j) ++ [dec[8 * nw + j]'(by omega)] := by
+                                rw [List.take_add_one, List.getElem?_eq_getElem (by omega)]; rfl
+                              have hmod64 : (BitVec.ofNat 64 (8 * j)).toNat % 64 = 8 * j := by
+                                rw [BitVec.toNat_ofNat]; omega
+                              rw [hsh3, hmod64, hbyteEq, cell_i8_eq_bytes] at hm3
+                              rw [hj1Eq, show 8 * nw + (j + 1) = 8 * nw + j + 1 by omega, htkSucc,
+                                bytes_append_split dst _ _ (8 * nw + j)
+                                  (List.length_take_of_le (by omega)) (by simp; omega)]
+                              sep_perm_rep hm3
+                      · have hjeq : j = rem := by omega
+                        rw [hjeq] at hm2 ⊢
+                        have hult2 : (BitVec.ofNat 64 rem).ult (BitVec.ofNat 64 L &&& 7#64) =
+                            false := by
+                          rw [hremBv, BitVec.ult]; simp
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            have hLsum : 8 * nw + rem = L := by omega
+                            rw [hLsum, List.take_of_length_le (by omega)] at hm2
+                            sep_perm_rep hm2))
 
 theorem ln_decode_sized_bytes_wp (Γ : Env)
     (hLen : Γ.Has "ln_sized_bytes_len" lnSizedBytesLenSpec) :

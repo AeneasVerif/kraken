@@ -905,21 +905,14 @@ private theorem bytes_to_cells64 :
     have hsplit := FC.bytes_prefix p bs 8 (by omega) (by omega)
     have ht : (bs.take 8).length = 8 := List.length_take_of_le (by omega)
     have hd : (bs.drop 8).length = 8 * (k + 1) := by rw [List.length_drop]; omega
+    rw [hsplit] at hm
     have hm1 : ((R ⋆ cell64 p (BitVec.ofInt 64 (Int.ofBytes (bs.take 8)))) ⋆
         bytes (p + 8#64) (bs.drop 8)) m := by
-      have h0 : (R ⋆ (bytes p (bs.take 8) ⋆ bytes (p + 8#64) (bs.drop 8))) m := by
-        refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hb => ?_) hm
-        rwa [hsplit] at hb
-      have h1 : (R ⋆ (cell64 p (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))) ⋆
-          bytes (p + 8#64) (bs.drop 8))) m :=
-        Std.ExtHashMap.sep_mono (fun _ h => h)
-          (fun _ => Std.ExtHashMap.sep_mono
-            (fun _ hb => FC.cell64_of_bytes p (bs.take 8) ht _ hb) (fun _ h => h)) h0
-      exact sep_cast h1 (by ac_rfl)
+      sep_frame hm using [FC.cell64_of_bytes p (bs.take 8) ht]
     obtain ⟨vs, hm2⟩ := bytes_to_cells64 (k + 1) (by omega) hd hm1
     refine ⟨(BitVec.ofInt 64 (Int.ofBytes (bs.take 8)), vs), ?_⟩
     show (R ⋆ (cell64 p _ ⋆ Cells64 (k + 1) (p + 8#64) vs)) m
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
 
 private theorem cells64_to_bytes :
     ∀ (k : Nat) {p : BitVec 64}
@@ -932,17 +925,16 @@ private theorem cells64_to_bytes :
     ⟨Int.toBytes 8 v.toInt, Int.toBytes_length 8 v.toInt, hm⟩
   | k + 2, p, (v, vs), R, m, _, hm => by
     have hm0 : (R ⋆ (cell64 p v ⋆ Cells64 (k + 1) (p + 8#64) vs)) m := hm
-    have hm1 : ((R ⋆ bytes p (Int.toBytes 8 v.toInt)) ⋆ Cells64 (k + 1) (p + 8#64) vs) m :=
-      sep_cast hm0 (by unfold cell64; ac_rfl)
+    have hm1 : ((R ⋆ bytes p (Int.toBytes 8 v.toInt)) ⋆ Cells64 (k + 1) (p + 8#64) vs) m := by
+      fperm [cell64, bytes] hm0
     obtain ⟨bsRest, hlenR, hm2⟩ := cells64_to_bytes (k + 1) vs (by omega) hm1
     refine ⟨Int.toBytes 8 v.toInt ++ bsRest,
       by simp [Int.toBytes_length, hlenR]; omega, ?_⟩
-    have hm3 : (R ⋆ (bytes p (Int.toBytes 8 v.toInt) ⋆ bytes (p + 8#64) bsRest)) m :=
-      sep_cast hm2 (by ac_rfl)
-    refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hb => ?_) hm3
-    exact FC.bytes_append_imp_len p (Int.toBytes 8 v.toInt) bsRest 8
-      (Int.toBytes_length 8 v.toInt)
-      (by simp [Int.toBytes_length, hlenR]; omega) m' hb
+    have hm3 : (R ⋆ (bytes p (Int.toBytes 8 v.toInt) ⋆ bytes (p + 8#64) bsRest)) m := by
+      fperm hm2
+    exact Std.ExtHashMap.sep_mono (fun _ h => h)
+      (FC.bytes_append_imp_len p (Int.toBytes 8 v.toInt) bsRest 8
+        (Int.toBytes_length 8 v.toInt) (by simp [Int.toBytes_length, hlenR]; omega)) hm3
 
 private theorem zero_cells64_to_zero_bytes (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (R ⋆ Cells64 4 p (0#64, 0#64, 0#64, 0#64, ())) m) :
@@ -1010,9 +1002,11 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     fsteps
     · tactic =>
         -- Early return branch: `early ≠ 0`, `~ScopedZeroize()` wiped all 32 stack bytes to 0!
-        have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) _ :=
-          zero_cells64_to_zero_bytes p
-            (by dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl))
+        rename_i mOut hmOut
+        have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) mOut :=
+          zero_cells64_to_zero_bytes p (by
+            dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+            fperm hmOut)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
         subst hm'
@@ -1026,9 +1020,11 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         exact hQ
     · tactic =>
         -- Normal return branch: `early = 0`, `~ScopedZeroize()` wiped all 32 stack bytes to 0!
-        have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) _ :=
-          zero_cells64_to_zero_bytes p
-            (by dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl))
+        rename_i mOut hmOut
+        have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) mOut :=
+          zero_cells64_to_zero_bytes p (by
+            dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+            fperm hmOut)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
         subst hm'
@@ -1037,7 +1033,7 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         have hsum : seed + (seed + 1#64) + (seed + 2#64) + (seed + 3#64) =
             zeroizeExpected seed early := by
           simp only [zeroizeExpected, heq0, ne_eq, not_true_eq_false, ↓reduceIte]
-          bv_omega
+          wnf_omega
         rw [hsum]
         exact hQ
 
@@ -1056,12 +1052,13 @@ theorem wp_ref_capture_lambda_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   sym =>
     fsteps
     tactic =>
-      refine reclaim_cells64 1 (init + x + 5#64, ()) (H' := Eq m) (by decide) ?_ ?_
-      · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
-      · intro m' hm'
-        subst hm'
-        dsimp only [wpRoInd, vals, Arg.val]
-        exact hQ
+      rename_i mOut hmOut
+      refine reclaim_cells64 1 (init + x + 5#64, ()) (H' := Eq m) (m_out := mOut) (by decide)
+        (by dsimp only [Cells64]; fperm hmOut) ?_
+      intro m' hm'
+      subst hm'
+      dsimp only [wpRoInd, vals, Arg.val]
+      exact hQ
 
 -- Theorem 5.3: Proves `cpp0::function_ref<u64(u64)>` (`Expr.callInd` + `Expr.stackalloc`
 -- capturing lambda) dispatches through the erased `void *` thunk and reclaims the closure slot!
@@ -1098,16 +1095,17 @@ theorem wp_fnref_stack_dispatch_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv
     fsteps
     fcall_ind hΨ
     · tactic =>
-        refine ⟨bias, Eq m, sep_cast (by assumption) (by ac_rfl), ?_⟩
+        rename_i mCall hmCall
+        refine ⟨bias, Eq m, by fperm hmCall, ?_⟩
         sym =>
           fsteps
           tactic =>
-            refine reclaim_cells64 1 (bias, ()) (H' := Eq m) (by decide) ?_ ?_
-            · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
-            · intro m' hm'
-              subst hm'
-              dsimp only [wpRoInd, vals, Arg.val]
-              exact hQ
+            refine reclaim_cells64 1 (bias, ()) (H' := Eq m) (m_out := mCall) (by decide)
+              (by dsimp only [Cells64]; fperm hmCall) ?_
+            intro m' hm'
+            subst hm'
+            dsimp only [wpRoInd, vals, Arg.val]
+            exact hQ
 
 def wpSuiteEnv (ro : RoState) : Env := fun f as bs xs m Q X =>
   match f, as, bs with

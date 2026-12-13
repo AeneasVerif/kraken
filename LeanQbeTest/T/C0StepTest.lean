@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
@@ -142,13 +143,13 @@ theorem sv_find_wp (Γ : Env)
               · exact fun _ => ⟨by omega, List.getElem?_eq_some_iff.2 ⟨_, by assumption⟩⟩
               · simp
           · ftactic =>
-              dsimp only [OfNat.ofNat]; bv_omega
+              dsimp only [OfNat.ofNat]; wnf_omega
           · ftactic =>
-              refine ⟨by dsimp only [OfNat.ofNat]; bv_omega, fun j hj => ?_, ?_⟩
+              refine ⟨by dsimp only [OfNat.ofNat]; wnf_omega, fun j hj => ?_, ?_⟩
               · dsimp only [OfNat.ofNat] at hj
                 rcases Nat.lt_or_ge j v.1.toNat with h | h
                 · exact hne j h
-                obtain rfl : j = v.1.toNat := by bv_omega
+                obtain rfl : j = v.1.toNat := by wnf_omega
                 simpa [List.getElem?_eq_getElem (show v.1.toNat < xs.length by omega)]
                   using (by assumption : ¬ xs[v.1.toNat] = key)
               · dsimp only [OfNat.ofNat]
@@ -160,7 +161,7 @@ theorem sv_find_wp (Γ : Env)
           simp only [Solver.At, BitVec.ofNat_eq_ofNat]
           framecalc
         · simp
-        · exact fun _ j hj => hne j (by bv_omega)
+        · exact fun _ j hj => hne j (by wnf_omega)
 
 theorem sv_backtrack_wp (Γ : Env) :
     ∀ a m Q X, svBacktrackSpec a m Q X → Func.wp Γ sv_backtrack_body a m Q X := by
@@ -193,7 +194,7 @@ theorem sv_backtrack_wp (Γ : Env) :
     refine FC.Head.head_wp_load rfl
       (Solver.load_len (m := m1) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
     try c0_hstraight
-    have hi_arr : (s'.len - 1#64).toNat < ys.length := by bv_omega
+    have hi_arr : (s'.len - 1#64).toNat < ys.length := by wnf_omega
     refine FC.Head.head_wp_store rfl rfl
       (c0_store_array (m := m1) 0#64 (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)
         hi_arr rfl (by decide)) ?_
@@ -209,13 +210,13 @@ theorem sv_backtrack_wp (Γ : Env) :
     dsimp only [Arg.val_var, OfNat.ofNat] at hm3
     c0_hsteps
     let s'' : Solver := { s' with len := s'.len - 1#64, steps := s'.steps + 1#64 }
-    refine hJ (s'.len - 1#64).toNat () m3 (by subst hn; bv_omega)
+    refine hJ (s'.len - 1#64).toNat () m3 (by subst hn; wnf_omega)
       ⟨s'', ys.set (s'.len - 1#64).toNat 0#64, rfl, hag.update _,
-       by dsimp only [s'']; bv_omega, fun _ => by dsimp only [s'']; bv_omega,
+       by dsimp only [s'']; wnf_omega, fun _ => by dsimp only [s'']; wnf_omega,
        by simp [hyl], fun j hj => ?_, by dsimp only [s'']; framecalc⟩
     dsimp only [s''] at hj
-    rw [List.getElem?_set_ne (by bv_omega)]
-    exact hys j (by bv_omega)
+    rw [List.getElem?_set_ne (by wnf_omega)]
+    exact hys j (by wnf_omega)
   · c0_hsteps
     have hge_tgt : ¬ tgt.toNat < s'.len.toNat := by simpa [BitVec.ult] using hc
     exact hQ s' ys m hag (by omega) hyl hys hm

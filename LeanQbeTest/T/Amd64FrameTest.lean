@@ -1,9 +1,11 @@
 module
 
 import LeanQbe.T.Amd64.FrameLemmas
+import LeanQbe.T.Logic.FrameCalc.AC
 import Kraken.X64.Parser
 import LeanQbe.T.Native.Std3Guard
 meta import Kraken.Mem
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # SysV x64 Frame & ABI Verification Tests
@@ -136,7 +138,7 @@ theorem x64EchoProg_spec {h : Host} {k ns : Nat} {v : Val i32} {s : MachineData}
         x64FrameSpec.Saved (x64Mach.getGpr s x64Frame.sp) ra ns ⋆ R)) := by
     rw [← hsp1, hsplit1] at hmem1
     rw [show BitVec.ofNat 64 (8 * 0) = 0#64 from rfl, BitVec.add_zero]
-    exact sep_cast hmem1 (by ac_rfl)
+    fperm hmem1
   refine x64FrameSpec.slotSt_spec (r := .rdi) (by simp) trivial hmem1' hst ?_
   intro s2 hmem2 hfr2
   have hval : x64Mach.getGpr s1 .rdi = x64Mach.getGpr s .rdi :=
@@ -164,21 +166,13 @@ theorem x64EchoProg_spec {h : Host} {k ns : Nat} {v : Val i32} {s : MachineData}
     rw [hsp4, BitVec.sub_add_cancel]
     have h42 : s4.dmem = s2.dmem := hdmem4.trans hdmem3
     rw [h42]
-    have hreg : (cell64 (x64Mach.getGpr s2 x64Frame.sp + BitVec.ofNat 64 (8 * 0))
-      (x64Mach.getGpr s .rdi) ⋆
-        (region (x64Mach.getGpr s1 x64Frame.sp + 8#64) (8 * ns - 8) ⋆
-          x64FrameSpec.Saved (x64Mach.getGpr s x64Frame.sp) ra ns ⋆ R)) s2.dmem := hmem2'
-    have hreg2 := sep_mono (fun _ => cell64_region) hreg
-    rw [hsp2, Nat.mul_zero, BitVec.add_zero] at hreg2
-    have hback := sep_cast hreg2 (show
-        (region (x64Mach.getGpr s1 x64Frame.sp) 8 ⋆
-          (region (x64Mach.getGpr s1 x64Frame.sp + 8#64) (8 * ns - 8) ⋆
-            x64FrameSpec.Saved (x64Mach.getGpr s x64Frame.sp) ra ns ⋆ R)) =
-        (x64FrameSpec.Saved (x64Mach.getGpr s x64Frame.sp) ra ns ⋆
-          ((region (x64Mach.getGpr s1 x64Frame.sp) 8 ⋆
-            region (x64Mach.getGpr s1 x64Frame.sp + 8#64) (8 * ns - 8)) ⋆ R)) from by ac_rfl)
-    rw [← hsplit1, hsp1] at hback
-    exact hback
+    have hback : (x64FrameSpec.Saved (x64Mach.getGpr s x64Frame.sp) ra ns ⋆
+        ((region (x64Mach.getGpr s1 x64Frame.sp) 8 ⋆
+          region (x64Mach.getGpr s1 x64Frame.sp + 8#64) (8 * ns - 8)) ⋆ R)) s2.dmem := by
+      have hreg := hmem2'
+      rw [hsp2, Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hreg
+      sep_frame hreg; exact fun _ => cell64_region
+    rwa [← hsplit1, hsp1] at hback
   refine x64FrameSpec.epilogue_spec trivial hF hmem4 hepi ?_
   rintro s5 ⟨hsp5, _, hmem5⟩ hfr5
   have hsp5' : x64Mach.getGpr s5 x64Frame.sp = x64Mach.getGpr s x64Frame.sp := by
@@ -188,25 +182,10 @@ theorem x64EchoProg_spec {h : Host} {k ns : Nat} {v : Val i32} {s : MachineData}
       (region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
         (x64Frame.frameSize ns) ⋆ R) := by
     rw [hsp4, BitVec.sub_add_cancel] at hmem5
-    rw [hsp5']
-    have hsplit_frame := region_frame_split (a :=
-      x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-      (slots := 8 * ns) (frame := x64Frame.frameSize ns) (x64FrameSize_ge ns) hF0
-    have hcast := sep_cast hmem5 (show
-        (x64FrameSpec.RetAddr (x64Mach.getGpr s x64Frame.sp) ra ⋆
-          region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns) +
-            BitVec.ofNat 64 (8 * ns))
-            (x64Frame.frameSize ns - 8 * ns) ⋆
-          (region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-            (8 * ns) ⋆ R)) =
-        (x64FrameSpec.RetAddr (x64Mach.getGpr s x64Frame.sp) ra ⋆
-          ((region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-            (8 * ns) ⋆
-            region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns) +
-              BitVec.ofNat 64 (8 * ns))
-              (x64Frame.frameSize ns - 8 * ns)) ⋆ R)) from by ac_rfl)
-    rw [← hsplit_frame] at hcast
-    exact hcast
+    rw [hsp5', region_frame_split
+      (a := x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
+      (slots := 8 * ns) (frame := x64Frame.frameSize ns) (x64FrameSize_ge ns) hF0]
+    fperm hmem5
   refine x64FrameSpec.ret_spec hretAt trivial hmem5' ?_
   rintro s6 hk6 _ hsp6 hdmem6
   have hrax6 : AbiGprHolds (x64Mach.getGpr s6 .rax) i32 v := by
@@ -232,24 +211,18 @@ theorem x64EchoProg_spec {h : Host} {k ns : Nat} {v : Val i32} {s : MachineData}
   have hmem_out : s6.dmem =⋆
       region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
         (x64Frame.frameSize ns + x64Frame.raBytes) ⋆ R := by
-    dsimp only [x64Mach] at hdmem6
+    change s6.dmem = s5.dmem at hdmem6
     rw [hdmem6]
-    have hm1 := sep_mono (fun _ => x64FrameSpec.retAddr_region _ _ _) hmem5'
-    have hm2 := sep_cast hm1 (show
-        (region (x64Mach.getGpr s5 x64Frame.sp) x64Frame.raBytes ⋆
-          (region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-            (x64Frame.frameSize ns) ⋆ R)) =
-        ((region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-            (x64Frame.frameSize ns) ⋆
-          region (x64Mach.getGpr s5 x64Frame.sp) x64Frame.raBytes) ⋆ R) from by ac_rfl)
-    rw [hsp5'] at hm2
-    have hm3 : (region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
+    have hm2 : ((region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
           (x64Frame.frameSize ns) ⋆
-        region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns) +
-          BitVec.ofNat 64 (x64Frame.frameSize ns)) x64Frame.raBytes) =
-        region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
-          (x64Frame.frameSize ns + x64Frame.raBytes) := by
-      exact (region_split hF).symm
+        region (x64Mach.getGpr s5 x64Frame.sp) x64Frame.raBytes) ⋆ R) s5.dmem := by
+      have hm0 : (x64FrameSpec.RetAddr (x64Mach.getGpr s5 x64Frame.sp) ra ⋆
+          (region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns))
+            (x64Frame.frameSize ns) ⋆ R)) s5.dmem := hmem5'
+      sep_frame hm0; exact fun _ => x64FrameSpec.retAddr_region _ _ _
+    rw [hsp5'] at hm2
+    have hm3 := (region_split (a :=
+      x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize ns)) hF).symm
     rw [BitVec.sub_add_cancel] at hm3
     rwa [hm3] at hm2
   exact hret s6 hrax6 hcs6 hsp_out hmem_out
@@ -306,7 +279,9 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
       region (x64Mach.getGpr s x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize 1))
         (x64Frame.frameSize 1) ⋆ (region (x64Mach.getGpr s x64Frame.sp - 32#64) 24 ⋆ R)) := by
     rw [hsp_frame] at hmem
-    simpa [x64Frame, x64FrameSize] using sep_cast hmem (by ac_rfl)
+    change (x64FrameSpec.RetAddr (x64Mach.getGpr s x64Frame.sp) ra ⋆
+      region (x64Mach.getGpr s x64Frame.sp - 8#64) 8 ⋆ _) s.dmem
+    fperm hmem
   refine x64FrameSpec.prologue_spec (h := concreteHost) (k := 1) (ns := 1) (ra := ra)
     trivial hsp (by decide) hmem_pro (List.isInfixAt_singleton.mpr rfl) ?_
   rintro s1 ⟨hsp1, hmem1⟩ hfr1
@@ -333,7 +308,7 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
     have hra1 : x64Frame.raBytes = 8 := rfl
     rw [hfs1] at hmem1
     rw [hra1]
-    exact sep_cast hmem1 (by ac_rfl)
+    fperm hmem1
   refine x64FrameSpec.call_spec (h := concreteHost) (k := 2) (sym := "callee")
     (List.isInfixAt_singleton.mpr rfl) hmem_call ?_
   rintro s2 hsp2 hfr2 _ hmem2
@@ -367,7 +342,7 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
         x64Mach.getGpr s2 x64Frame.sp - BitVec.ofNat 64 (x64Frame.frameSize 1) := by
       rw [hsp2']; change _ = _ - 8#64; grind
     rw [haddr3, hsub24] at hmem2
-    exact sep_cast hmem2 (by ac_rfl)
+    fperm hmem2
   refine x64EchoProg_spec (ns := 1) (v := v) (h := concreteHost) (k := 6) (by decide) (by decide)
     ⟨[], rfl⟩ hsp2_entry hh2 hmem_callee ?_
   rintro s3 hrax3 hcs3 hsp3 hmem3
@@ -395,7 +370,7 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
         16) (by decide)
       grind
     rw [hsplit_24']
-    exact sep_cast hmem3 (by ac_rfl)
+    fperm hmem3
   refine x64FrameSpec.epilogue_spec (h := concreteHost) (k := 3) (ns := 1) (ra := ra)
     trivial (by decide) hmem_epi (List.isInfixAt_singleton.mpr rfl) ?_
   rintro s4 ⟨hsp4, _, hmem4⟩ hfr4
@@ -407,7 +382,7 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
         (region (x64Mach.getGpr s x64Frame.sp - 8#64) 8 ⋆
           (region (x64Mach.getGpr s x64Frame.sp - 32#64) 24 ⋆ R))) := by
     rw [← hsp4] at hmem4
-    exact sep_cast hmem4 (by ac_rfl)
+    fperm hmem4
   refine x64FrameSpec.ret_spec (h := concreteHost) (k := 4) (ra := ra)
     (List.isInfixAt_singleton.mpr rfl) trivial hmem_ret ?_
   rintro s5 hk5 _ hsp5 _

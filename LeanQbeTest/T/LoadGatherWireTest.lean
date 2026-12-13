@@ -36,6 +36,7 @@ meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.Examples.Bitblast.Src.Full
 meta import LeanQbe.T.Examples.Cec.Src.Module
 meta import LeanQbe.T.Examples.FastInterp.Kit
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Notation
 
 /-!
@@ -325,24 +326,10 @@ private theorem loadVal_bytes4 {p : BitVec 64} {b0 b1 b2 b3 : UInt8} {rest : Lis
     have ha4 : (3#64 + 1#64 : BitVec 64) = 4#64 := by decide
     rw [ha2] at h1; rw [ha3] at h2; rw [ha4] at h3
     rw [h0, h1, h2, h3]
-    ac_rfl
+    sep_perm
   rw [hsplit] at hm
-  refine ⟨loadVal_i8_singleton
-      (R := bytes (p + 1#64) [b1] ⋆ bytes (p + 2#64) [b2] ⋆
-        bytes (p + 3#64) [b3] ⋆ bytes (p + 4#64) rest ⋆ R)
-      (sep_cast hm (by ac_rfl)),
-    loadVal_i8_singleton
-      (R := bytes p [b0] ⋆ bytes (p + 2#64) [b2] ⋆
-        bytes (p + 3#64) [b3] ⋆ bytes (p + 4#64) rest ⋆ R)
-      (sep_cast hm (by ac_rfl)),
-    loadVal_i8_singleton
-      (R := bytes p [b0] ⋆ bytes (p + 1#64) [b1] ⋆
-        bytes (p + 3#64) [b3] ⋆ bytes (p + 4#64) rest ⋆ R)
-      (sep_cast hm (by ac_rfl)),
-    loadVal_i8_singleton
-      (R := bytes p [b0] ⋆ bytes (p + 1#64) [b1] ⋆
-        bytes (p + 2#64) [b2] ⋆ bytes (p + 4#64) rest ⋆ R)
-      (sep_cast hm (by ac_rfl))⟩
+  exact ⟨loadVal_i8_singleton (by fperm hm), loadVal_i8_singleton (by fperm hm),
+    loadVal_i8_singleton (by fperm hm), loadVal_i8_singleton (by fperm hm)⟩
 
 private theorem gatherFiMod_ok : ModuleOk gatherFiEnv gatherFiMod := by
   refine Module.moduleOk_of_checkAcyclic gatherFiMod_acyclic
@@ -394,7 +381,7 @@ private theorem gatherFi_spec6At :
   exact gatherFiMod_ok.ofModule.wp_mem gatherFi_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem gatherFi_mem),
       ⟨bs1, bytes (fiPtr2 bs1.length) bs2 ⋆ region (fiPtrOut bs1.length bs2.length) n,
-        rfl, by omega, sep_cast hm (by unfold p1; ac_rfl), rfl⟩⟩
+        rfl, by omega, by dsimp only [fiInitBytes] at hm; fperm [p1] hm, rfl⟩⟩
 
 #guard fiPrepassPasses.contains .loadGather
 
