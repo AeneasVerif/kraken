@@ -321,8 +321,7 @@ private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
   lit_mark_eq : vs.lit_mark = vs0.lit_mark
   glue_used23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
 
-private theorem bb_set_probing_self (h : FullHdr) : h.set_probing h.probing = h := by
-  cases h; rfl
+private theorem bb_set_probing_self (h : FullHdr) : h.set_probing h.probing = h := rfl
 
 private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -553,11 +552,6 @@ private structure BbAssignSt where
   ui : BitVec 64
   h : FullHdr
   vs : ArrVals
-
-private theorem bb_top_idx4 (i : BitVec 64) (hi : 4 * i.toNat < 2 ^ 64) :
-    (i * 4#64).toNat / 4 = i.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
-    Nat.mod_eq_of_lt hi, Nat.mul_div_right _ (by decide : 0 < 4)]
 
 private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}

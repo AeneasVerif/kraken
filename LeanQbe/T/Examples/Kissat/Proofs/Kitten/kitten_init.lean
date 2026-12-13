@@ -213,7 +213,7 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆
           (array (t := i32) h.glue_used gu ⋆ (Eq (h.At hp) ⋆ R)))) m_w := by
       rw [kittenMem_eq_init]
-      exact sep_cast hm_w (by dsimp only [K2InitMem, ks', k2iHdrState, kittenInitRest]; ac_rfl)
+      exact sep_cast hm_w (by dsimp only [K2InitMem, ks', k2iHdrState, kittenInitRest]; fperm)
     have hjoin := kitten_append_eq_array_scratch (p := h.scratch_buf) hE htk_len hsh'
     have hm_j : (array (t := i32) h.glue_used gu ⋆ (Eq (h.At hp) ⋆
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆

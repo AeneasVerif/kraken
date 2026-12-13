@@ -418,7 +418,7 @@ public theorem store_hdrRangeMem_false {hdr_addr : BitVec 64} {bs : List UInt8}
         ((hdrRangeMem hdr_addr bs 4 140 false).union m_other) :=
       sep_iff.mpr ⟨_, _, rfl, hdj_o, rfl, rfl⟩
     have hs2 := sep_mono (fun _ hm => (hm ▸ hcell_w)) hs1
-    exact sep_cast hs2 (by ac_rfl)
+    fperm hs2
   have hst := store_cell64 v hsep
   refine ⟨hst.1, ?_⟩
   let bs' := writeU64Slot bs (8 * q) v
@@ -480,16 +480,14 @@ public theorem store_hdrRangeMem_false {hdr_addr : BitVec 64} {bs : List UInt8}
       Eq (hdrRangeMemExcl hdr_addr bs q 4 140 false) ⋆ Eq m_other)
       ((hdrRangeMem hdr_addr bs' 4 140 false).union m_other) := by
     have hs := sep_iff.mpr ⟨_, _, rfl, hdj_o', hcell_w'', rfl⟩
-    exact sep_cast hs (by ac_rfl)
+    fperm hs
   have hsrc : (Eq ((Int.toBytes 8 v.toInt).At (hdr_addr + BitVec.ofNat 64 (8 * q))) ⋆
       Eq (hdrRangeMemExcl hdr_addr bs q 4 140 false) ⋆ Eq m_other)
       (storeMem ((hdrRangeMem hdr_addr bs 4 140 false).union m_other) i64
         (hdr_addr + BitVec.ofNat 64 (8 * q)) v) := by
-    have hs := sep_cast hst.2 (by ac_rfl)
-    have hcell_eq : cell64 (hdr_addr + BitVec.ofNat 64 (8 * q)) v =
-        Eq ((Int.toBytes 8 v.toInt).At (hdr_addr + BitVec.ofNat 64 (8 * q))) := by
-      rw [eq_At_cell64]
-    exact sep_cast hs (by rw [show q * 8 = 8 * q by omega, ← hcell_eq]; ac_rfl)
+    have hs := hst.2
+    rw [← eq_At_cell64] at hs
+    fperm hs
   exact sep_eq_uniq3 hsrc htarget
 
 /-! ## 2. `initArenasUpd` Equality Outside `41` `R_DATA` Pointers -/
@@ -611,8 +609,9 @@ public theorem fullHdr_of_dimacs_range {hdr_addr : BitVec 64} {d : KissatDimacs}
   have hm_u : (Eq (d.At hdr_addr) ⋆
       Eq ((hdrRangeMem hdr_addr bs 4 140 false).union (hdrRangeMem hdr_addr bs 4 140 true))) m := by
     have hm_r : (Eq (d.At hdr_addr) ⋆
-        (Eq (hdrRangeMem hdr_addr bs 4 140 false) ⋆ Eq (hdrRangeMem hdr_addr bs 4 140 true))) m :=
-      sep_cast hm (by ac_rfl)
+        (Eq (hdrRangeMem hdr_addr bs 4 140 false) ⋆
+          Eq (hdrRangeMem hdr_addr bs 4 140 true))) m := by
+      fperm hm
     exact sep_mono_r (fun _ hk => by
       rcases sep_iff.mp hk with ⟨_, _, rfl, _, rfl, rfl⟩; rfl) hm_r
   rw [hdrRangeMem_union hbs hfit (q0 := 4) (n := 140) (by decide)] at hm_u
@@ -796,27 +795,38 @@ public theorem sep_unfold_initTail
       exact sep_iff.mpr ⟨_, _, rfl, hdrRangeMem_inter_empty hbs (by omega) (by decide), rfl, rfl⟩
     · intro hs; rcases sep_iff.mp hs with ⟨_, _, rfl, _, rfl, rfl⟩; rfl
   rw [hbt_eq, hbs_eq, ← hd_eq', hrng] at hm_base
-  exact ⟨d, hd_eq', sep_cast hm_base (by ac_rfl)⟩
+  exact ⟨d, hd_eq', by fperm hm_base⟩
 
 public theorem pack_pair_mem {A B C D E : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) :
     ∃ (ma mb : Mem 64), (Eq ma ⋆ Eq mb) m ∧ (A ⋆ B) ma ∧ (C ⋆ D ⋆ E) mb := by
-  have hs : ((A ⋆ B) ⋆ (C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
+  have hs : ((A ⋆ B) ⋆ (C ⋆ D ⋆ E)) m := by fperm h
   rcases sep_iff.mp hs with ⟨ma, mb, hu, hd, hma, hmb⟩
   exact ⟨ma, mb, sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩, hma, hmb⟩
 
 public theorem unpack_pair_mem {A B C D E : Mem 64 → Prop} {ma mb : Mem 64}
     (hma : (A ⋆ B) ma) (hmb : (C ⋆ D ⋆ E) mb) (hdj : ma.inter mb = ∅) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) (ma.union mb) :=
-  sep_cast (sep_iff.mpr ⟨ma, mb, rfl, hdj, hma, hmb⟩) (by ac_rfl)
+    (A ⋆ B ⋆ C ⋆ D ⋆ E) (ma.union mb) := by
+  fperm (sep_iff.mpr ⟨ma, mb, rfl, hdj, hma, hmb⟩)
 
-public theorem sep_dimacs_to_mv {C A C1 C2 C3 C4 R1 R2 R3 : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ A ⋆ R1 ⋆ R2 ⋆ R3) m) (heq : A = (C1 ⋆ C2 ⋆ C3 ⋆ C4)) :
-    (C1 ⋆ (C2 ⋆ (C3 ⋆ C4 ⋆ C ⋆ R1 ⋆ R2 ⋆ R3))) m := by
-  rw [heq] at h; exact sep_cast h (by ac_rfl)
-
-public theorem sep_mv_to_nc {C1 C2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C1 ⋆ (C2 ⋆ R)) m) : (C2 ⋆ (C1 ⋆ R)) m := sep_cast h (by ac_rfl)
+public theorem sep_dimacs_load_mv_nc {inPtr hdr_addr : BitVec 64} {mv nc : Nat}
+    {cnfBytes bs_f bs_t tail : List UInt8} {d' : KissatDimacs} {m_r : Mem 64}
+    (hdmv : d'.mv = BitVec.ofNat 64 mv) (hdnc : d'.nc = BitVec.ofNat 64 nc)
+    (hm_r : (bytes inPtr cnfBytes ⋆ Eq (d'.At hdr_addr) ⋆
+      Eq (hdrRangeMem hdr_addr bs_f 4 140 false) ⋆
+      Eq (hdrRangeMem hdr_addr bs_t 4 140 true) ⋆ Eq (tail.At (hdr_addr + 1152#64))) m_r) :
+    loadVal m_r i64 hdr_addr = some (BitVec.ofNat 64 mv) ∧
+    loadVal m_r i64 (hdr_addr + 8#64) = some (BitVec.ofNat 64 nc) := by
+  rw [dimacs_At_cells d' hdr_addr] at hm_r
+  let R0 := cell64 (hdr_addr + 16#64) d'.cur ⋆ cell64 (hdr_addr + 24#64) d'.val ⋆
+    bytes inPtr cnfBytes ⋆ Eq (hdrRangeMem hdr_addr bs_f 4 140 false) ⋆
+    Eq (hdrRangeMem hdr_addr bs_t 4 140 true) ⋆ Eq (tail.At (hdr_addr + 1152#64))
+  have hm_d : (cell64 hdr_addr d'.mv ⋆ (cell64 (hdr_addr + 8#64) d'.nc ⋆ R0)) m_r := by
+    dsimp only [R0]; fperm hm_r
+  have hm_nc : (cell64 (hdr_addr + 8#64) d'.nc ⋆ (cell64 hdr_addr d'.mv ⋆ R0)) m_r := by
+    fperm hm_d
+  exact ⟨by rw [← hdmv]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_d,
+    by rw [← hdnc]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_nc⟩
 
 public theorem initStateImpl_lockstep_fail
     {inPtr cnf_end hdr_addr avail fuel f0 : BitVec 64}
@@ -842,13 +852,7 @@ public theorem initStateImpl_lockstep_fail
       Eq (hdrRangeMem hdr_addr bs_t 4 140 true) ⋆
       Eq (tail.At (hdr_addr + 1152#64))) (m_ph1.union m_r) :=
     unpack_pair_mem hm_ph_sep hm_r hdj_m
-  have hm_d_cells := sep_dimacs_to_mv hsep (dimacs_At_cells d' hdr_addr)
-  have hld_mv : loadVal (m_ph1.union m_r) i64 hdr_addr = some (BitVec.ofNat 64 mv) := by
-    rw [← hdmv]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_d_cells
-  have hm_nc_cells := sep_mv_to_nc hm_d_cells
-  have hld_nc : loadVal (m_ph1.union m_r) i64 (hdr_addr + 8#64) =
-      some (BitVec.ofNat 64 nc) := by
-    rw [← hdnc]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_nc_cells
+  obtain ⟨hld_mv, hld_nc⟩ := sep_dimacs_load_mv_nc hdmv hdnc hsep
   obtain ⟨f_fb, hrun_fb⟩ := eval_pure_call fnMem_fixedBytes (m := m_ph1.union m_r) hrun_f0
   have hwp : Func.wp (Env.ofModule kissatModule (runEnv kissatModule))
       Src.Internal.kissat_init_state_impl_body
@@ -907,8 +911,8 @@ public theorem store_hdr_false_step {hdr_addr v : BitVec 64} {q : Nat}
     storeOk m i64 (hdr_addr + BitVec.ofNat 64 (8 * q)) ∧
     (C ⋆ D ⋆ Eq (hdrRangeMem hdr_addr (writeU64Slot bs_f (8 * q) v) 4 140 false) ⋆ T1 ⋆ T2)
       (storeMem m i64 (hdr_addr + BitVec.ofNat 64 (8 * q)) v) := by
-  have hs : (Eq (hdrRangeMem hdr_addr bs_f 4 140 false) ⋆ (C ⋆ D ⋆ T1 ⋆ T2)) m :=
-    sep_cast h (by ac_rfl)
+  have hs : (Eq (hdrRangeMem hdr_addr bs_f 4 140 false) ⋆ (C ⋆ D ⋆ T1 ⋆ T2)) m := by
+    fperm h
   obtain ⟨m_f, m_o, hm_eq, hdj, rfl, hm_o⟩ := sep_iff.mp hs
   subst hm_eq
   obtain ⟨hok, hmem⟩ := store_hdrRangeMem_false v hbs_f hfit hq4 hq144 hq41 hdj
@@ -931,7 +935,7 @@ public theorem store_hdr_false_step {hdr_addr v : BitVec 64} {q : Nat}
     have hbot := eq_empty_iff_forall_not_mem.mp hdj (hdr_addr + BitVec.ofNat 64 (8 * q1 + k1))
     rw [inter_eq, mem_inter_iff] at hbot
     exact hbot ⟨h_in1, ha.2⟩
-  exact sep_cast hs' (by ac_rfl)
+  fperm hs'
 
 public theorem sep_pack_hdr_tail {C D F T Tl : Mem 64 → Prop} {m : Mem 64}
     (h : (C ⋆ D ⋆ F ⋆ T ⋆ Tl) m) : ((D ⋆ F ⋆ T) ⋆ (C ⋆ Tl)) m := sep_ac h

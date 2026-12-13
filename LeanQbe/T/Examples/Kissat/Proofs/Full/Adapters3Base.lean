@@ -22,6 +22,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shard 3 Adapter Base Helpers (`Proofs.Full.Adapters3Base`)
@@ -134,7 +135,7 @@ public theorem watchHdrBounds_of_dense {h : FullHdr} (hb : DenseHdrBounds h) :
     Spec.Watch.WatchHdrBounds h := ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le⟩
 
 public theorem sep_norm {P Q : Mem 64 → Prop} {m : Mem 64}
-    (h : P m) (heq : P = Q := by simp only [sep_emp, emp_sep, sep_assoc]; try ac_rfl) :
+    (h : P m) (heq : P = Q := by simp only [sep_emp, emp_sep, sep_assoc]; try sep_perm) :
     Q m := heq ▸ h
 
 public theorem dimacs2_lt_i31 {n : Nat} (h : n < 2 * dimacsBound) : n < 2 ^ 31 := by

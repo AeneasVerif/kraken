@@ -64,24 +64,14 @@ public theorem subTrlOccWvArrs_sub : subTrlOccWvArrs ⊆ forwardSubArrs := by de
 public theorem subTrlOccWvArrs_nodup : subTrlOccWvArrs.Nodup := by decide
 
 public theorem sub_sep_arr1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ ((P1 ⋆ emp) ⋆ P2) ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m := by
-  have heq : (P0 ⋆ ((P1 ⋆ emp) ⋆ P2) ⋆ P3 ⋆ P4) = (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) := by
-    simp only [sep_emp]; ac_rfl
-  rw [heq]
+    (P0 ⋆ ((P1 ⋆ emp) ⋆ P2) ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m := by fperm
 
 public theorem sub_sep_arr2 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ ((P1 ⋆ (P2 ⋆ emp)) ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) m := by
-  have heq : (P0 ⋆ ((P1 ⋆ (P2 ⋆ emp)) ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) := by
-    simp only [sep_emp]; ac_rfl
-  rw [heq]
+    (P0 ⋆ ((P1 ⋆ (P2 ⋆ emp)) ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) m := by fperm
 
 public theorem sub_sep_arr3 {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ ((P1 ⋆ (P2 ⋆ (P3 ⋆ emp))) ⋆ P4) ⋆ P5 ⋆ P6) m ↔
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ (P4 ⋆ P6)) m := by
-  have heq : (P0 ⋆ ((P1 ⋆ (P2 ⋆ (P3 ⋆ emp))) ⋆ P4) ⋆ P5 ⋆ P6) =
-      (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ (P4 ⋆ P6)) := by
-    simp only [sep_emp]; ac_rfl
-  rw [heq]
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ (P4 ⋆ P6)) m := by fperm
 
 /-! ## 2. Unified State Invariant (`SubsumeInv`) -/
 

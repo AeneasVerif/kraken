@@ -259,7 +259,7 @@ public theorem array32_focus_pair (a : BitVec 64) (xs : List (Val i32)) {i : Nat
           cell (t := i32) (a + BitVec.ofNat 64 (4 * i) + 4) xs[i + 1]) ⋆
         (array (t := i32) a (xs.take i) ⋆
           array (t := i32) (a + BitVec.ofNat 64 (4 * i) + 8) (xs.drop (i + 2)))) := by
-    ac_rfl
+    sep_perm
   rw [hcomm, cell_i32_pair_eq_cell64]
 
 public theorem array32_set_pair (a : BitVec 64) (xs : List (Val i32)) {i : Nat}

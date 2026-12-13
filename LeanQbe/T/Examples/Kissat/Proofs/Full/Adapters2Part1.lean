@@ -148,7 +148,7 @@ public theorem forward_unwatchLarge_le :
   dsimp only [Proofs.Watch.unwatchLargeC] at hm'; rw [arrSet_watchBase] at hm'
   exact hQ wu' vs'.watch_vec vs'.watch_stk m'
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) hlay' hmode
-    (sep_cast hm' (by simp only [Proofs.Forward.fwdEmpFrame, sep_emp, sep_assoc]; ac_rfl))
+    (by dsimp only [Proofs.Forward.fwdEmpFrame] at hm' ⊢; fperm hm')
 
 public theorem forward_flushBinaryWatches_le :
     Proofs.Forward.flushBinaryWatchesSpec.Le Spec.Collect.flushBinaryWatchesSpec := by
@@ -183,9 +183,7 @@ public theorem forward_flushBinaryWatches_le :
     (hlen' .flags (by decide))
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) (hlen' .wsort (by decide))
     (Proofs.Collect.binOnlyWatchesInv_to_mode hbin) hnil'
-    (sep_cast hm' (by
-      simp only [Proofs.Forward.fwdEmpFrame, Spec.Collect.collectFlushHdr, sep_emp, sep_assoc]
-      ac_rfl))
+    (by dsimp only [Proofs.Forward.fwdEmpFrame, Spec.Collect.collectFlushHdr] at hm' ⊢; fperm hm')
 
 public theorem eliminate_defragVectors_le :
     Proofs.Eliminate.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
@@ -205,8 +203,7 @@ public theorem eliminate_defragVectors_le :
     ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hb'.wlen_le,
       hlen' .watch_vec (by decide), hlen' .watch_stk (by decide), hlen' .wsort (by decide)⟩
     hlay' h1 hpres
-    (sep_cast hm' (by
-      simp only [Proofs.Eliminate.elimEmpFrame, Spec.Watch.defragHdr, sep_emp, sep_assoc]; ac_rfl))
+    (by dsimp only [Proofs.Eliminate.elimEmpFrame, Spec.Watch.defragHdr] at hm' ⊢; fperm hm')
 
 public theorem eliminate_pushWatch_le :
     Proofs.Eliminate.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
@@ -229,9 +226,7 @@ public theorem eliminate_deleteBinary_le :
   exact hQ wu' nb' vs'.flags vs'.watch_vec vs'.watch_stk m'
     (hlen' .flags (by decide)) (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide))
     hlay' hmode
-    (sep_cast hm' (by
-      simp only [Proofs.Eliminate.elimEmpFrame, Spec.Watch.deleteBinaryHdr, sep_emp, sep_assoc]
-      ac_rfl))
+    (by dsimp only [Proofs.Eliminate.elimEmpFrame, Spec.Watch.deleteBinaryHdr] at hm' ⊢; fperm hm')
 
 public theorem eliminate_removeBinaryWatch_le :
     Proofs.Eliminate.removeBinaryWatchSpec.Le Spec.Watch.removeBinaryWatchSpec := by
@@ -247,7 +242,7 @@ public theorem eliminate_removeBinaryWatch_le :
   dsimp only [Proofs.Watch.removeBinaryWatchC] at hm'; rw [arrSet_watchBase] at hm'
   exact hQ wu' vs'.watch_vec vs'.watch_stk m'
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) (hlay' hlay) hlit hoth hstk hmode
-    (sep_cast hm' (by simp only [Proofs.Eliminate.elimEmpFrame, sep_emp, sep_assoc]; ac_rfl))
+    (by dsimp only [Proofs.Eliminate.elimEmpFrame] at hm' ⊢; fperm hm')
 
 /-! ## 3. Sweep Adapters (`Congruence` & `Kitten`) -/
 

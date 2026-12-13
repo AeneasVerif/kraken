@@ -989,7 +989,8 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
             · ftactic =>
               rename_i gu2 hgu2 _ hm2'
               rw [hgu2] at hm2'
-              exact h_gu_set hst2 28 (by decide) (by decide) _ (sep_cast hm2' (by ac_rfl))
+              exact h_gu_set hst2 28 (by decide) (by decide)
+                (vs2.glue_used[28]'h28_bd + 1#32) (by fperm hm2')
             · ftactic => exact ⟨vs2, hst2, hm2⟩
         · ftactic =>
           rename_i gu' hgu' _ hm'

@@ -223,7 +223,7 @@ public theorem backtrackMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVa
     simp only [ArrSet, backtrackArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
   unfold BacktrackMem
   rw [heq]
-  ac_rfl
+  sep_perm
 
 /-- Carve `backtrackArrs` (`13` arrays) out of `flushTrailArrs` (`19` arrays). -/
 public theorem flushTrailArrs_carve_backtrack (h : FullHdr) (vs : ArrVals) :
@@ -331,10 +331,7 @@ public theorem flushTrailHdrPres_of_bt_prop {h h1 h2 : FullHdr}
     (h2p : PropSearchHdrPres h1 h2) (inc : BitVec 64) :
     FlushTrailHdrPres h (h2.set_inconsistent inc) := by
   rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
-  have h2eq := h2p.exact_eq
-  refine ⟨?_⟩
-  rw [h2eq]
-  cases h; rfl
+  exact ⟨by rw [h2p.exact_eq]; rfl⟩
 
 public theorem flushTrailHdrPres_of_bt_prop_cfl {h h1 h2 : FullHdr}
     (h1eq : ∃ ta ba hl unass qsi qss te prop cl,
@@ -342,35 +339,26 @@ public theorem flushTrailHdrPres_of_bt_prop_cfl {h h1 h2 : FullHdr}
     (h2p : PropSearchHdrPres h1 h2) (cfl inc : BitVec 64) :
     FlushTrailHdrPres h ((h2.set_conflicts cfl).set_inconsistent inc) := by
   rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
-  have h2eq := h2p.exact_eq
-  refine ⟨?_⟩
-  rw [h2eq]
-  cases h; rfl
+  exact ⟨by rw [h2p.exact_eq]; rfl⟩
 
 public theorem propSearchHdrPres_set_trail_end (h : FullHdr) (te : BitVec 64) :
-    PropSearchHdrPres h (h.set_trail_end te) := by
-  refine ⟨?_⟩; cases h; rfl
+    PropSearchHdrPres h (h.set_trail_end te) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_set_confl_bin (h : FullHdr) (l0 l1 : BitVec 64) :
-    PropSearchHdrPres h (((h.set_confl_type 1#64).set_confl_lit0 l0).set_confl_lit1 l1) := by
-  refine ⟨?_⟩; cases h; rfl
+    PropSearchHdrPres h (((h.set_confl_type 1#64).set_confl_lit0 l0).set_confl_lit1 l1) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_set_confl_large (h : FullHdr) (r l0 l1 : BitVec 64) :
     PropSearchHdrPres h
-      ((((h.set_confl_type 2#64).set_confl_ref r).set_confl_lit0 l0).set_confl_lit1 l1) := by
-  refine ⟨?_⟩; cases h; rfl
+      ((((h.set_confl_type 2#64).set_confl_ref r).set_confl_lit0 l0).set_confl_lit1 l1) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_set_confl_large_mem (h : FullHdr) (r : BitVec 64) :
-    PropSearchHdrPres h ((h.set_confl_type 2#64).set_confl_ref r) := by
-  refine ⟨?_⟩; cases h; rfl
+    PropSearchHdrPres h ((h.set_confl_type 2#64).set_confl_ref r) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_set_wlen_wusable (h : FullHdr) (wl wu : BitVec 64) :
-    PropSearchHdrPres h ((h.set_wlen wl).set_wusable wu) := by
-  refine ⟨?_⟩; cases h; rfl
+    PropSearchHdrPres h ((h.set_wlen wl).set_wusable wu) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_set_unfl_unass (h : FullHdr) (uf ua : BitVec 64) :
-    PropSearchHdrPres h ((h.set_unflushed uf).set_unassigned ua) := by
-  refine ⟨?_⟩; cases h; rfl
+    PropSearchHdrPres h ((h.set_unflushed uf).set_unassigned ua) := ⟨rfl⟩
 
 public theorem propSearchHdrPres_to_propSearchHdr {h h' : FullHdr} (hp : PropSearchHdrPres h h')
     (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64) :
@@ -381,7 +369,6 @@ public theorem propSearchHdrPres_to_propSearchHdr {h h' : FullHdr} (hp : PropSea
 
 public theorem propSearchHdrPres_of_common {s a b : FullHdr}
     (ha : PropSearchHdrPres s a) (hb : PropSearchHdrPres s b) : PropSearchHdrPres a b := by
-  have hae := ha.exact_eq; have hbe := hb.exact_eq
-  refine ⟨?_⟩; rw [hbe, hae]; cases s; rfl
+  rw [hb.exact_eq, ha.exact_eq]; cases s; exact ⟨rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

@@ -837,13 +837,7 @@ public theorem transitive_searchPropagate_le :
   have huns : r = 1#64 → F0.Unsat := fun hr1 =>
     level0_unsat_of_propConflict sp.core (sp.hdr.cur_level.trans hcl0) (sp.on_1 rfl hr1).2.2.1
   have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-      ArrSet h' Spec.Transitive.transReductionArrs vs' ⋆ emp ⋆ R) m' := by
-    have hm1 := sep_cast hm' (by ac_rfl :
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' Spec.Transitive.transReductionArrs vs' ⋆ R) =
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' Spec.Transitive.transReductionArrs vs' ⋆ R))
-    simpa only [sep_emp, sep_assoc] using hm1
+      ArrSet h' Spec.Transitive.transReductionArrs vs' ⋆ emp ⋆ R) m' := by fperm hm'
   exact hQ r h' ext' vs' emp m' sp.m6 sp.ext_step.toW2aRel hfr sp.bounds.dense hl' sp.core
     sp.watch_ok sp.arena_perm (sp.unowned .work_stk1 (by decide)) sp.ret_cases huns
     sp.glue_used_23_eq rfl hm''

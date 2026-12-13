@@ -943,7 +943,7 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
   rw [hf]
   unfold eg_scan_mem
   simp only [sub, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  ac_rfl
+  sep_perm
 
 private def egPass0Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (ar_init : List (BitVec 32)) (g_start g_cap ht_sz ht_lim rsz : BitVec 64)
@@ -1229,7 +1229,7 @@ public theorem eg_call_extractAnd {Γ : Env}
   have hscr' : vs'.scratch_buf = scr' := by
     change vs' .scratch_buf = scr'; rw [heq_sub .scratch_buf (by decide)]; rfl
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    eg_arrLensOk_congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)
+    eg_arrLensOk_congr_hdr (rfl : (h.set_res_sz rsz').CfgEq h)
       (cgOverlay_arrLensOk rfl hlen' inv.arr_lens)
   have inv' : EgInv F0 F_cur h vs' :=
     { bounds := inv.bounds
@@ -1252,7 +1252,7 @@ public theorem eg_call_extractAnd {Γ : Env}
         exact (cgOverlay_not_mem hf).symm
     have hcarve_sub : ArrSet (h.set_res_sz rsz') congExtractAndArrs vs_sub =
         ArrSet h congExtractAndArrs vs' := by
-      rw [ArrSet.congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)]
+      rw [ArrSet.congr_hdr (rfl : (h.set_res_sz rsz').CfgEq h)]
       exact ArrSet.congr_vals fun a ha => (cgOverlay_mem ha).symm
     rw [eg_carve_extractAnd, ← hcarve_sub, ← hrest]
     fperm hm'

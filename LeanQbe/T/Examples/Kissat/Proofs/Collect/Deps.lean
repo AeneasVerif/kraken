@@ -504,7 +504,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           simp only [collectAssignLvl0Arrs, collectAssignArrs, List.cons_append, List.nil_append,
             ArrSet.cons, ArrSet.nil, sep_emp]
           dsimp only [arrAtom]
-          ac_rfl
+          sep_perm
         rw [h_sub] at hm_carve
         unfold AssignMem AssignDeactExtraMem
         fperm hm_carve
@@ -599,7 +599,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         simp only [collectAssignLvl0Arrs, collectAssignArrs, List.cons_append, List.nil_append,
           ArrSet.cons, ArrSet.nil, sep_emp]
         dsimp only [arrAtom]
-        ac_rfl
+        sep_perm
       rw [h_sub']
       dsimp only [assignPostLvl0Mem, AssignMem, AssignDeactExtraMem] at hm'
       dsimp only [h', vsSub, ArrVals.set]
@@ -677,7 +677,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           array (t := i32) h'.trail_pos vsSub.trail_pos := by
         simp only [collectAssignArrs, ArrSet.cons, ArrSet.nil, sep_emp]
         dsimp only [arrAtom]
-        ac_rfl
+        sep_perm
       rw [h_sub']
       simp only [halvl0, ↓reduceIte] at hm'
       dsimp only [h', vsSub, ArrVals.set]
@@ -727,7 +727,7 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
         array64 h.score vs.score := by
       simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, sep_emp]
       dsimp only [arrAtom]
-      ac_rfl
+      sep_perm
     rw [h_sub] at hm_carve
     unfold BacktrackMem
     fperm hm_carve
@@ -770,7 +770,7 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
         array64 h'.score vs'.score := by
       simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, sep_emp]
       dsimp only [arrAtom]
-      ac_rfl
+      sep_perm
     rw [h_sub']
     dsimp only [BacktrackMem] at hm'
     dsimp only [vs', ArrVals.set]

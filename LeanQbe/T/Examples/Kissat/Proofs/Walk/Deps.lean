@@ -325,7 +325,7 @@ private theorem walkPushMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVa
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆ R) := by
   simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem forwardFlushLargeEnterDenseSpec_of_spec {Γ : Env}
     (h : Γ.Has "kissat_forward_flush_large" forwardFlushLargeSpec) :
@@ -630,7 +630,7 @@ private theorem walkWatchLargeMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs :
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h walkWatchLargeArrs vs ⋆ R) := by
   simp only [ArrSet, walkWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem watchLargeWalkRunSpec_of_spec {Γ : Env}
     (h : Γ.Has "kissat_watch_large_clauses" watchLargeClausesSpec) :

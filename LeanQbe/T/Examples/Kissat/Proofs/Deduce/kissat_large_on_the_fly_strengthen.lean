@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeLoops2
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 /-!
 # FrameCalc WP Proof of `kissat_large_on_the_fly_strengthen`
 (`Proofs.Deduce.kissat_large_on_the_fly_strengthen`)
@@ -81,11 +82,11 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         l ≠ uip.toNat ∧ l ∈ arenaClauseLits vs.arena cref.toNat) →
       (Eq (h5.At hp) ⋆ ArrSet h5 otfsLargeArrs vs5 ⋆ R) m5 → Q (true, ()) m5) :
     wp Γ Q X (otfsShrinkTailAst hp pArena pLevel cref l0 uip old_sz) m2 := by
-  have h2r_ar : h2_real.arena = h2.arena := by rw [hoom2_eq]; cases h2_real; rfl
-  have h2r_lv : h2_real.level = h2.level := by rw [hoom2_eq]; cases h2_real; rfl
-  have h2r_cv : h2_real.cur_vars = h2.cur_vars := by rw [hoom2_eq]; cases h2_real; rfl
-  have h2r_al : h2_real.arena_len = h2.arena_len := by rw [hoom2_eq]; cases h2_real; rfl
-  have h2r_dm : h2_real.dense_mode = h2.dense_mode := by rw [hoom2_eq]; cases h2_real; rfl
+  have h2r_ar : h2_real.arena = h2.arena := by rw [hoom2_eq]; rfl
+  have h2r_lv : h2_real.level = h2.level := by rw [hoom2_eq]; rfl
+  have h2r_cv : h2_real.cur_vars = h2.cur_vars := by rw [hoom2_eq]; rfl
+  have h2r_al : h2_real.arena_len = h2.arena_len := by rw [hoom2_eq]; rfl
+  have h2r_dm : h2_real.dense_mode = h2.dense_mode := by rw [hoom2_eq]; rfl
   have hbl_pos : 0 < bl_max.toNat := by
     rcases Nat.eq_zero_or_pos bl_max.toNat with h0 | hpos
     · have hzb : bl_max = 0#32 := BitVec.eq_of_toNat_eq h0
@@ -165,16 +166,13 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               otfs_restore_after_swap_bp hoom2_eq hw4 hex4_v4 har4_3 har4_4
             have hok4_real : OtfsLargeOk h2_real { vs3 with arena := ar4 } := by
               have hal2r : h2_real.arena_len = h2.arena_len := h2r_al
-              have hac2r : h2_real.arena_cap = h2.arena_cap := by
-                rw [hoom2_eq]; cases h2_real; rfl
-              have hmv2r : h2_real.max_vars = h2.max_vars := by
-                rw [hoom2_eq]; cases h2_real; rfl
-              have hwc2r : h2_real.wcap = h2.wcap := by rw [hoom2_eq]; cases h2_real; rfl
-              have hwl2r : h2_real.wlen = h2.wlen := by rw [hoom2_eq]; cases h2_real; rfl
+              have hac2r : h2_real.arena_cap = h2.arena_cap := by rw [hoom2_eq]; rfl
+              have hmv2r : h2_real.max_vars = h2.max_vars := by rw [hoom2_eq]; rfl
+              have hwc2r : h2_real.wcap = h2.wcap := by rw [hoom2_eq]; rfl
+              have hwl2r : h2_real.wlen = h2.wlen := by rw [hoom2_eq]; rfl
               have hcv_le2r : h2_real.cur_vars.toNat ≤ h2_real.max_vars.toNat := by
                 rw [h2r_cv, hmv2r]; exact hok4.cur_vars_le
-              have hte2r : h2_real.trail_end = h2.trail_end := by
-                rw [hoom2_eq]; cases h2_real; rfl
+              have hte2r : h2_real.trail_end = h2.trail_end := by rw [hoom2_eq]; rfl
               exact {
                 max_vars_lt := hmv2r ▸ hok4.max_vars_lt
                 arena_cap_lt := hac2r ▸ hok4.arena_cap_lt
@@ -236,24 +234,6 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rw [arrSet_unpack_otfsLarge] at hm5
                 exact hPost h5 fl3 ar4 wstk5 gu3 m5 hpr5 hok5' hw5 hlp5 hrefs5 hgu3_23
                   hng_oth hcref5 hng4 hsub4 (by rw [arrSet_unpack_otfsLarge]; framecalc)
-private theorem otfs_cref_mask_30 {cref : BitVec 32} (hlt30 : cref.toNat < 2 ^ 30) :
-    (cref &&& 0xC0000000#32) = 0#32 := by
-  ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero]
-  by_cases h30 : 30 ≤ i
-  · rw [BitVec.getElem_eq_testBit_toNat,
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hlt30
-        (Nat.pow_le_pow_right (by decide) h30))]
-    simp
-  · have hm : (0xC0000000#32 : BitVec 32)[i] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit,
-        Nat.shiftRight_eq_div_pow, Nat.and_comm 1 _, Nat.and_one_is_mod,
-        show (0xC0000000#32 : BitVec 32).toNat = 2 ^ 30 * 3 from rfl,
-        show (2 ^ 30 * 3 : Nat) = 2 ^ i * (2 * (2 ^ (29 - i) * 3)) by
-          have hi30 : i + 1 + (29 - i) = 30 := by omega
-          rw [← hi30, Nat.pow_add, Nat.pow_add, Nat.pow_one]; ac_rfl,
-        Nat.mul_div_right _ (Nat.two_pow_pos i), Nat.mul_mod_right]
-      rfl
-    simp [hm]
 
 private theorem otfs_oom_fail_witness {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut idx_u : Nat} {hp : BitVec 64} {h h1 h_p : FullHdr} {vs vs1 : ArrVals}
@@ -558,17 +538,16 @@ private theorem otfs_after_unwatch_ctx {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hpr_u := otfsLargeHdr_set_wusable h_p wus2'
   let h_p_mid := h_p.set_oom 1#64
   let h2_mid := h2_real.set_oom 1#64
-  have hcv_pm : h_p_mid.cur_vars = h_p.cur_vars := by cases h1; rfl
-  have hal_pm : h_p_mid.arena_len = h_p.arena_len := by cases h1; rfl
+  have hcv_pm : h_p_mid.cur_vars = h_p.cur_vars := rfl
+  have hal_pm : h_p_mid.arena_len = h_p.arena_len := rfl
   have hpr_mid_u : OtfsLargeHdrPres h_p_mid h2_mid := by
     have hp0 := otfsLargeHdr_set_wusable h_p_mid wus2'
-    have heq : h2_mid = h_p_mid.set_wusable wus2' := by cases h_p; rfl
+    have heq : h2_mid = h_p_mid.set_wusable wus2' := rfl
     rwa [heq]
   have hpr2 := otfsLargeHdrPres_trans (otfsLargeHdrPres_trans hpr_hp hpr_pmid) hpr_mid_u
   have hok2_mid := otfsLargeOk_with (vs' := vs2) hok_p_mid hpr_mid_u hok_p_mid.wlen_le
     (by dsimp only [vs2, vs_sw]; simp only [List.length_set]; exact hok_p_mid.arena_len_arr)
-    hok_p_mid.level_len hok_p_mid.flags_len
-    (by cases h1; exact hwv2') (by cases h1; exact hws2') hok_p_mid.wsort_len
+    hok_p_mid.level_len hok_p_mid.flags_len hwv2' hws2' hok_p_mid.wsort_len
   have hsw_slices : SparseWatchSlicesInv F_cur h_p vs_sw.arena vs_sw.watch_vec vs_sw.watch_stk :=
     { bounds := hlay2_p.bounds, pos_off := hlay2_p.pos_off,
       disjoint := hlay2_p.disjoint, no_sentinel := hlay2_p.no_sentinel,
@@ -576,10 +555,10 @@ private theorem otfs_after_unwatch_ctx {F0 : CNF Nat} {F_cur : List (List Nat)}
         (fun r hr => by unfold arenaClauseRefs at hr ⊢; rwa [← hal_pm])
         (fun _ _ _ => rfl) (hw_sw_mid.watches.slices l (hcv_pm.symm ▸ hl)) }
   have hmw_u_real := hmw_u F_cur vs_sw.arena hsw_slices
-  have hoom_m2 : h2_mid.oom = 1#64 := by cases h1; rfl
-  have hcv_m2 : h2_mid.cur_vars = h2_real.cur_vars := by cases h1; rfl
-  have hal_m2 : h2_mid.arena_len = h2_real.arena_len := by cases h1; rfl
-  have hwl_m2 : h2_mid.wlen = h2_real.wlen := by cases h1; rfl
+  have hoom_m2 : h2_mid.oom = 1#64 := rfl
+  have hcv_m2 : h2_mid.cur_vars = h2_real.cur_vars := rfl
+  have hal_m2 : h2_mid.arena_len = h2_real.arena_len := rfl
+  have hwl_m2 : h2_mid.wlen = h2_real.wlen := rfl
   have hmw2_mid : SparseWatchesInv F_cur h2_mid vs2.arena vs2.watch_vec vs2.watch_stk :=
     { bounds := fun l hl => hwl_m2 ▸ hmw_u_real.bounds l (hcv_m2 ▸ hl)
       pos_off := fun l hl => hmw_u_real.pos_off l (hcv_m2 ▸ hl)
@@ -610,12 +589,12 @@ private theorem otfs_after_unwatch_ctx {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hsub_u_r := hsub_u hdm_p0 F_cur vs_sw.arena
     (by rw [otfs_hal hpr_hp]; have := hok.arena_len_le; omega) hsw_slices
   have hcr_30 : (cref &&& 0xC0000000#32) = 0#32 :=
-    otfs_cref_mask_30 (by have := hwf.2.2.1; have := hok.arena_len_le; omega)
+    Lib.KissatBvKit.bv32_and_c0_of_lt (by have := hwf.2.2.1; have := hok.arena_len_le; omega)
   have hnd_u_sw := (hpairs_sw hdm_p0 uip.toNat (by rw [otfs_hcv hpr_hp]; exact huip_lt)).1
   have hne_u_r := hne_u (by rw [otfs_hcv hpr_hp]; exact huip_lt) hcr_30 hdm_p0 F_cur vs_sw.arena
     (by rw [otfs_hal hpr_hp]; have := hok.arena_len_le; omega) hsw_slices hnd_u_sw
   have hex2 := otfs_except_unwatch_uip (wso' := wso2) hpairs_sw
-    (otfs_hcv hpr_u) (otfs_hal hpr_u) (by cases h1; rfl) hsub_u_r hne_u_r
+    (otfs_hcv hpr_u) (otfs_hal hpr_u) rfl hsub_u_r hne_u_r
   have hal2 := otfs_hal hpr_mid_u; have hal_p := otfs_hal hpr_p
   have hrefs_v12 : arenaClauseRefs h2_mid vs2.arena = arenaClauseRefs h vs.arena := by
     have ht := hrefs_sw; unfold arenaClauseRefs at ht ⊢
@@ -807,14 +786,13 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                 obtain ⟨hwl2, hwv2, hws2, hwso2, hlay2, hoth_p, _, hokF_p⟩ :=
                                   hpost_p
                                 have hlay2_p : WatchStackLayout h_p wv2 ws2 := by
-                                  dsimp only [h_p]; cases h1
                                   exact ⟨hlay2.bounds, hlay2.pos_off, hlay2.disjoint,
                                     hlay2.no_sentinel⟩
                                 have hpr_oom := otfsLargeHdr_set_oom h_p 1#64
                                 rw [ArrSet.congr_hdr hpr_oom.cfg] at hm_p'
                                 fs {
                                   exact otfs_oom_fail_witness hok hw hiu_cut hpr_hp hpr1 hpr_p
-                                    (by cases h1; rfl) hw1 hlp1 hwl2 (otfs_hmv hpr1)
+                                    rfl hw1 hlp1 hwl2 (otfs_hmv hpr1)
                                     (otfs_hwc hpr1) hwv2 hws2 hwso2 hl1_lt rfl hlay2_p hokF_p
                                     hoth_p (by framecalc) hPost_h } } }
       · intro _ hJs

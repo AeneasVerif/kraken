@@ -55,7 +55,7 @@ public theorem redMem_eq_sort (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec
   unfold RedMem
   rw [arrSet_transRed_split_sort]
   simp only [FullHdr.At, sep_assoc]
-  ac_rfl
+  sep_perm
 
 public theorem redMem_congr_ws1 (hp : BitVec 64) {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {ws1' : List (BitVec 32)} {R_ctx R : Mem 64 → Prop} :

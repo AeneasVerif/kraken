@@ -41,6 +41,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Contracts
@@ -167,15 +168,15 @@ public theorem viv_unwatchLarge_le :
   refine Proofs.Watch.unwatchLargeC_le (hp, lit, cref, ()) m Q X
     ⟨(), h, vs, R, ⟨⟨hmx, hwc, hcv, hwl⟩, by arr_lens_ok, hlay⟩,
       by simp only [Proofs.Watch.unwatchLargeC, Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil,
-           arrset_simp, sep_emp]
-         exact sep_cast hm (by simp only [sep_assoc]; ac_rfl),
+           arrset_simp, sep_emp, Proofs.Vivify.vivEmpFrame, vs] at hm ⊢
+         fperm hm,
       fun _ hf => False.elim hf, ?_⟩
   rintro ⟨⟩ h' vs' m' ⟨_, ⟨wu', rfl⟩, hlen', hlay', hmw, hsubl, hnc⟩ hm'
   refine hQ wu' vs'.watch_vec vs'.watch_stk m'
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) hlay' hmw hsubl hnc ?_
   simp only [Proofs.Watch.unwatchLargeC, Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil,
-    arrset_simp, sep_emp] at hm'
-  exact sep_cast hm' (by simp only [sep_assoc]; ac_rfl)
+    arrset_simp, sep_emp, Proofs.Vivify.vivEmpFrame, FullHdr.set_wusable] at hm' ⊢
+  fperm hm'
 
 /-! ## 8. `Backbone` Adapters (`Proofs.Backbone.deps`) -/
 

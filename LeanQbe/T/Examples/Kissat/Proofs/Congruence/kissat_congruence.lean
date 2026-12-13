@@ -871,7 +871,7 @@ public theorem kissat_congruence_wp (Γ : Env)
               (fun a ha => hlen_a0 a (congExtractBinsArrs_sub_all ha)), hcore_a0, ?_, ?_⟩
             · refine sep_cast (P := Eq (h_a0.At hp) ⋆ ArrSet h0 congAllArrs vs0 ⋆ R)
                 (by framecalc) ?_
-              rw [ArrSet.congr_hdr (h := h0) (h' := h_a0) rfl, cg_carve_extractBins]; ac_rfl
+              rw [ArrSet.congr_hdr (h := h0) (h' := h_a0) rfl, cg_carve_extractBins]; sep_perm
             · intro r1 h1 vs1 m1 hcfg1 hlen1 hcore1 hcv1 hfl1 hal1 htmp1 hmc1 hext1 hdel1 hd1
                 har1 hft1 hr1 huns1 hgu1 hm1
               let vs_1 := cgOverlay congExtractBinsArrs vs1 vs0

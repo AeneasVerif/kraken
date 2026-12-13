@@ -47,14 +47,27 @@ open LeanQbe.T.Examples.Kissat.Spec.Lib
 private theorem preprocessArrs_subset_all : preprocessArrs ⊆ ArrayFieldTag.all := by decide
 private theorem searchArrs_subset_all : searchArrs ⊆ ArrayFieldTag.all := by decide
 
+public theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
+    (hfit : a.toNat + b.toNat < 2 ^ 64) : (~~~0#64 - a).ult b = false := by
+  have hle : a ≤ ~~~0#64 := by
+    rw [BitVec.le_def]; have := a.isLt; have : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
+    omega
+  have hsub : (~~~0#64 - a).toNat = 2 ^ 64 - 1 - a.toNat := by
+    rw [BitVec.toNat_sub_of_le hle]; have : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
+    omega
+  change decide ((~~~0#64 - a) < b) = false
+  rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
+  omega
+
 private theorem fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ R) m) : loadVal m i64 hp = some h.d.mv := by
   have htake : h.toBytes.take 32 = h.d.toBytes := FullHdr.slice_d h
   have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
   have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
   rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m :=
-    sep_cast (sep_mono (fun _ ht => (congrFun hsep _).mp ht) hm) (by ac_rfl)
+  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m := by
+    fperm (sep_mono (P' := Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (h.toBytes.drop 32))
+      (fun _ ht => (congrFun hsep _).mp ht) hm)
   have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
     framecalc using hm_d
   obtain ⟨_, hF⟩ := hcell

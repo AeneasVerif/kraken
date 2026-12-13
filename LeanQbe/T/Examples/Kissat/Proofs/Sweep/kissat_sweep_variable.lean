@@ -1284,9 +1284,9 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   refine var_prol_shell_wp hMaxV hmv_ne0 hm ?_
   rw [hmv_eq]
   rw [sweepVar_carve_scr h vs] at hm
-  refine var_ticks_shell_wp (ArrSet h (sweepVarArrs.erase .scratch_buf) vs ⋆ R)
+  refine var_ticks_shell_wp (h := h) (ArrSet h (sweepVarArrs.erase .scratch_buf) vs ⋆ R)
     (by rw [Proofs.Kitten.kittenLayout_mv32_toNat hL]; exact hmv_bds.2.1)
-    (by rw [hk32']; exact hk11_bd) (sep_cast hm (by ac_rfl)) ?_
+    (by rw [hk32']; exact hk11_bd) (by fperm hm) ?_
   intro m_t p_t hp_t hm_t
   clear hm
   let scr_t := vs.scratch_buf.set (L.k6Base + 11) 0#32
@@ -1372,8 +1372,8 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   have hsb1 : h1.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr1.hdr.cfg
   have hsc1 : h1.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.hdr.cfg
   have hL1_mv : (kittenLayoutOfCap h1.scratch_cap.toNat).mv32 = L.mv32 := by rw [hsc1]
-  refine var_unpack_shell_wp (ArrSet h1 sweepVarArrs vs1 ⋆ R)
-    (sep_cast hm1' (by ac_rfl)) ?_
+  refine var_unpack_shell_wp (h1 := h1) (ArrSet h1 sweepVarArrs vs1 ⋆ R)
+    (by fperm hm1') ?_
   refine wp_expr_eq (by rw [hsb1, hL1_mv])
     (var_after_cone_wp hSim hSaveCore hApplyCore hUnits hClasses hDenseProp hQ hb1 hkh1 hd1 hlens1
       hfr1 hcv1 (by rw [hfuel1]; exact Nat.le_refl _) hout1_0 hrefs1 hrep1 hgu1 hcone1' hhwm1 htmk1'

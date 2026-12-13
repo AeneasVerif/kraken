@@ -44,10 +44,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## Pure Arithmetic & Abstract Frame Helpers -/
 
-private theorem bv32_off_add_eq (off idx : BitVec 32) (hsum : off.toNat + idx.toNat ≤ 4002) :
-    (off + idx).toNat = off.toNat + idx.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hsum (by decide))]
-
 private theorem mod64_add2_lt (w ac : BitVec 32)
     (hc : (w.toNat + (2#64).toNat) % 2 ^ 64 < ac.toNat % 2 ^ 64) :
     w.toNat + 2 < ac.toNat := by
@@ -236,7 +232,7 @@ private theorem mtIncLoadW_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 6
       (array (t := i32) pScr scr_s ⋆ R_scr) m_s →
       wp Γ Q X (kDispW (scr_s[opp_off.toNat + j.toNat]'hoj_s)) m_s) :
     wp Γ Q X (mtIncLoadW opp_off pScr j kDispW) m := by
-  have hadd := bv32_off_add_eq opp_off j hsum
+  have hadd := Common.bv32_add_toNat (Nat.lt_of_le_of_lt hsum (by decide))
   have hoj_lt : opp_off.toNat + j.toNat < scr.length :=
     Nat.lt_trans (Nat.lt_of_le_of_lt hsum (by decide : 4002 < 4132)) h4132
   have hz : (BitVec.setWidth 64 (opp_off + j)).toNat = opp_off.toNat + j.toNat := by

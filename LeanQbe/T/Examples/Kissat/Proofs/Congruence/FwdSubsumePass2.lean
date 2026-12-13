@@ -571,7 +571,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
           · rw [show (Eq (h_d.At hp) ⋆ ArrSet h_d assignUnitArrs vs_mg ⋆
                 (ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R)) =
                 (Eq (h_d.At hp) ⋆ ArrSet h_d congFwdSubsumeArrs vs_mg ⋆ R) by
-              rw [fs_carve_assignUnit]; ac_rfl]
+              rw [fs_carve_assignUnit]; sep_perm]
             exact hm_d
           intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs1 m1 _h1
             hpost1 hm1
