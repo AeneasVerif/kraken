@@ -825,10 +825,33 @@ u32 lk_ro_check_pin_entry(u64 got_ci, u64 exp_ci, u32 pin_kind, LkHookWorklist *
         lk_ro_ctor_get_u8(ev, LK_INDUCT_IS_REC_OFF)) {
       return 0u;
     }
+#if LK_LEAN_ABI_4_38
+    if (lk_ro_ctor_get_u8(gv, LK_INDUCT_IS_IMPRED_OFF) !=
+        lk_ro_ctor_get_u8(ev, LK_INDUCT_IS_IMPRED_OFF)) {
+      return 0u;
+    }
+    if (lk_ro_ctor_get_u8(gv, LK_INDUCT_IS_K_OFF) !=
+        lk_ro_ctor_get_u8(ev, LK_INDUCT_IS_K_OFF)) {
+      return 0u;
+    }
+    if (lk_ro_ctor_get_u8(gv, LK_INDUCT_HAS_PROJS_OFF) !=
+        lk_ro_ctor_get_u8(ev, LK_INDUCT_HAS_PROJS_OFF)) {
+      return 0u;
+    }
+    if (lk_ro_ctor_get_u8(gv, LK_INDUCT_HAS_ETA_OFF) !=
+        lk_ro_ctor_get_u8(ev, LK_INDUCT_HAS_ETA_OFF)) {
+      return 0u;
+    }
+    if (lk_ro_ctor_get_u8(gv, LK_INDUCT_HAS_LARGE_OFF) !=
+        lk_ro_ctor_get_u8(ev, LK_INDUCT_HAS_LARGE_OFF)) {
+      return 0u;
+    }
+#else
     if (lk_ro_ctor_get_u8(gv, LK_INDUCT_IS_REFL_OFF) !=
         lk_ro_ctor_get_u8(ev, LK_INDUCT_IS_REFL_OFF)) {
       return 0u;
     }
+#endif
     if (lk_ro_check_cval(lk_ro_ctor_get(gv, 0u), lk_ro_ctor_get(ev, 0u), wl) == 0u) {
       return 0u;
     }

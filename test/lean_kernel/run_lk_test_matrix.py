@@ -592,7 +592,7 @@ int main(void) {
             "-I",
             str(sysroot / "include"),
             str(c_hostile),
-            str(swap_work / "lk_hook.o"),
+            str(swap_work / "lk_wp_hook.o"),
             str(swap_work / "lk_trusted_pins.o"),
             "-L",
             str(sysroot / "lib" / "lean"),
@@ -1469,7 +1469,7 @@ int main(void) {
             "-I", str(REPO_ROOT / "LeanQbe" / "T" / "Runtime"),
             "-I", str(sysroot / "include"),
             str(c_pins),
-            str(swap_work / "lk_hook.o"),
+            str(swap_work / "lk_wp_hook.o"),
             str(swap_work / "lk_trusted_pins.o"),
             "-L", str(sysroot / "lib" / "lean"),
             f"-Wl,-rpath,{sysroot / 'lib' / 'lean'}",
@@ -1949,7 +1949,16 @@ def main() -> int:
             if rc_b != 0:
                 sys.stderr.write(f"build {mode} failed:\n{out_b}\n{err_b}\n")
                 return 1
-            print(f"  {mode} built in {dt_b:.2f}s -> {dest}", flush=True)
+            wdir = dest / ".work"
+            for obj_name in ("lk_wp_hook.o", "jit_wp_emit.o"):
+                obj_p = wdir / obj_name
+                assert obj_p.is_file() and obj_p.read_bytes()[:4] == b"\x7fELF", (
+                    f"Missing or invalid LeanQbe ELF64 object {obj_p}"
+                )
+            assert not (wdir / "lk_hook.c").exists() and not (wdir / "lk_hook.o").exists(), (
+                f"Legacy PrintC lk_hook.c/.o unexpectedly present in {wdir}"
+            )
+            print(f"  {mode} built in {dt_b:.2f}s -> {dest} (ELF64: lk_wp_hook.o + jit_wp_emit.o)", flush=True)
 
         print("== [2/4] Running Stage T0 Hostile Gate ==", flush=True)
         t0_res = run_stage_t0(sysroot, swap_tc, shadow_tc, tmp, base_lean_path)

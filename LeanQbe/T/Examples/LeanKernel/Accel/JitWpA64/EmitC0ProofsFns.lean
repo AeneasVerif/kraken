@@ -959,7 +959,6 @@ theorem jwa_emit_fns_wp (Γ : Env)
                     exact hJB _ m3 ⟨rfl, by rw [wpRefTgt_call_in h25 himmLt]⟩
               · ftactic =>
                   dsimp only [lift2] at *
-                  simp only [show (32 : BitVec 64).toNat % 64 = 32 by decide] at *
                   have hnot23 : ¬ w % 256 = 23 := by assumption
                   have hnot24 : ¬ w % 256 = 24 := by assumption
                   have hnotLt : ¬ (w >>> 32).toNat < numFns.toNat := by assumption
@@ -978,7 +977,6 @@ theorem jwa_emit_fns_wp (Γ : Env)
                     Nat.mod_eq_of_lt (by omega)])
               · ftactic =>
                   dsimp only [lift2] at *
-                  simp only [show (32 : BitVec 64).toNat % 64 = 32 by decide] at *
                   have hnot23 : ¬ w % 256 = 23 := by assumption
                   have hnot24 : ¬ w % 256 = 24 := by assumption
                   have hnot25 : ¬ w % 256 = 25 := by assumption
