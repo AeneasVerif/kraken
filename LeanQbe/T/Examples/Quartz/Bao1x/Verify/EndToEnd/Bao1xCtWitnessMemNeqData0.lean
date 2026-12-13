@@ -1465,65 +1465,6 @@ def ctMemNeqOut_183 : BitVec 1118 :=
     , (256, 0x63000000018c000000063000000018c7ff000000000fedffc000000003fb7ff)
     , (0, 0xfedffc000000003fb00600011fc01800047f00600011fc01800047f) ]
 
-def ctMemNeqTap_126 : BitVec 79 := 0x0b06000011cb60003020#79
-def ctMemNeqTap_127 : BitVec 79 := 0x0b0600001207000000ef#79
-def ctMemNeqTap_128 : BitVec 79 := 0x0b0600001205000000be#79
-def ctMemNeqTap_129 : BitVec 79 := 0x0b060000120912000008#79
-def ctMemNeqTap_130 : BitVec 79 := 0x0b060000124312000008#79
-def ctMemNeqTap_131 : BitVec 79 := 0x0a060000124d0000be00#79
-def ctMemNeqTap_132 : BitVec 79 := 0x0b060000128b000000ff#79
-def ctMemNeqTap_133 : BitVec 79 := 0x0b06000012c70000beef#79
-def ctMemNeqTap_134 : BitVec 79 := 0x0b06000012c5000000ad#79
-def ctMemNeqTap_135 : BitVec 79 := 0x0b06000012c90000be10#79
-def ctMemNeqTap_136 : BitVec 79 := 0x0b06000013030000be10#79
-def ctMemNeqTap_137 : BitVec 79 := 0x0a060000130d00ad0000#79
-def ctMemNeqTap_138 : BitVec 79 := 0x0b060000134b0000beef#79
-def ctMemNeqTap_139 : BitVec 79 := 0x0b060000138700adbeef#79
-def ctMemNeqTap_140 : BitVec 79 := 0x0b0600001385000000de#79
-def ctMemNeqTap_141 : BitVec 79 := 0x0b060000138900ad0018#79
-def ctMemNeqTap_142 : BitVec 79 := 0x0b06000013c300ad0018#79
-def ctMemNeqTap_143 : BitVec 79 := 0x0906000013cdde000000#79
-def ctMemNeqTap_144 : BitVec 79 := 0x09060000140b00adbeff#79
-def ctMemNeqTap_145 : BitVec 79 := 0x09060000144fdeadbeef#79
-def ctMemNeqTap_146 : BitVec 79 := 0x0a060000148f00000000#79
-def ctMemNeqTap_147 : BitVec 79 := 0x0a06000014c712345678#79
-def ctMemNeqTap_148 : BitVec 79 := 0x0a06000014c500000000#79
-def ctMemNeqTap_149 : BitVec 79 := 0x0106000014c1de000000#79
-def ctMemNeqTap_150 : BitVec 79 := 0x0906000014811299e897#79
-def ctMemNeqTap_151 : BitVec 79 := 0x0a060000148912345678#79
-def ctMemNeqTap_152 : BitVec 79 := 0x0a06000014c360001fdc#79
-def ctMemNeqTap_153 : BitVec 79 := 0x0a06000014c5deadbeef#79
-def ctMemNeqTap_154 : BitVec 79 := 0x0906000014c91299e897#79
-def ctMemNeqTap_155 : BitVec 79 := 0x09060000150b1299e897#79
-def ctMemNeqTap_156 : BitVec 79 := 0x09060000154fcc99e897#79
-def ctMemNeqTap_157 : BitVec 79 := 0x0a060000158f00000000#79
-def ctMemNeqTap_158 : BitVec 79 := 0x0a06000015c700000000#79
-def ctMemNeqTap_159 : BitVec 79 := 0x0a06000015c500000000#79
-def ctMemNeqTap_160 : BitVec 79 := 0x0106000015c1debdfeff#79
-def ctMemNeqTap_161 : BitVec 79 := 0x090600001581deadbeef#79
-def ctMemNeqTap_162 : BitVec 79 := 0x0a060000158900000000#79
-def ctMemNeqTap_163 : BitVec 79 := 0x0a06000015c360001fe0#79
-def ctMemNeqTap_164 : BitVec 79 := 0x0a06000015c5cc99e897#79
-def ctMemNeqTap_165 : BitVec 79 := 0x0906000015c9deadbeef#79
-def ctMemNeqTap_166 : BitVec 79 := 0x09060000160bdeadbeef#79
-def ctMemNeqTap_167 : BitVec 79 := 0x08060000164fcc99e897#79
-def ctMemNeqTap_168 : BitVec 79 := 0x0a060000168f00000000#79
-def ctMemNeqTap_169 : BitVec 79 := 0x0a06000016c700000000#79
-def ctMemNeqTap_170 : BitVec 79 := 0x0906000016cd00000001#79
-def ctMemNeqTap_171 : BitVec 79 := 0x09060000170bcc99e898#79
-def ctMemNeqTap_172 : BitVec 79 := 0x09060000174f00000001#79
-def ctMemNeqTap_173 : BitVec 79 := 0x09060000178700000000#79
-def ctMemNeqTap_174 : BitVec 79 := 0x09060000178500000000#79
-def ctMemNeqTap_175 : BitVec 79 := 0x01060000178160001fe8#79
-def ctMemNeqTap_176 : BitVec 79 := 0x09060000174160001fe8#79
-def ctMemNeqTap_177 : BitVec 79 := 0x09060000174960001fe8#79
-def ctMemNeqTap_178 : BitVec 79 := 0x09060000178360001fe0#79
-def ctMemNeqTap_179 : BitVec 79 := 0x09060000178500000001#79
-def ctMemNeqTap_180 : BitVec 79 := 0x09060000178960001fe8#79
-def ctMemNeqTap_181 : BitVec 79 := 0x0906000017cb60001fe8#79
-def ctMemNeqTap_182 : BitVec 79 := 0x09060000180700000000#79
-def ctMemNeqTap_183 : BitVec 79 := 0x090600001805cc99e897#79
-
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
