@@ -13,6 +13,8 @@ public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `ar_parse_aig` (`Arisca.Proofs.Parse.ar_parse_aig`)
@@ -273,26 +275,40 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
             have hokD1 : okD1 = true := by c0_grind
             dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at hd1
             obtain ⟨_, hpD1_le, hd1_fn⟩ := hd1 hokD1; clear hokD1 hd1
+            have hI_le : I.toNat ≤ 0x3FFFFFF0 := by omega
+            have hj_le : st2.j.toNat < 0x3FFFFFF0 := by omega
             let nd := I + 1#32 + st2.j
             have hnd_nat : nd.toNat = I.toNat + 1 + st2.j.toNat := by
-              dsimp only [nd]; fast_bv_omega
+              dsimp only [nd]; wnf_omega
             have hnd_lt : nd.toNat < aigCur.length := by omega
             let lhs := 2#32 * nd
             have hlhs_nat : lhs.toNat = 2 * (I.toNat + 1 + st2.j.toNat) := by
-              dsimp only [lhs, nd]; fast_bv_omega
+              dsimp only [lhs, nd]; wnf_omega
             clear hm2_bytes frameA2
           fsteps
           all_goals ftactic => try exact hm2_fail
           ftactic =>
-            have hd0_pos : 0 < d0.toNat := by fast_bv_omega
-            have hd0_le : d0.toNat ≤ lhs.toNat := by dsimp only [lhs, nd]; fast_bv_omega
+            have hd0_pos : 0 < d0.toNat := by wnf_omega
+            have hd0_le : d0.toNat ≤ lhs.toNat := by
+              have h : ¬ BitVec.toNat (2 : BitVec 32) *
+                  ((I.toNat + BitVec.toNat (1 : BitVec 32) + st2.j.toNat) % 2 ^ 32) % 2 ^ 32 <
+                  d0.toNat := by assumption
+              rw [show BitVec.toNat (2 : BitVec 32) = 2 from rfl,
+                show BitVec.toNat (1 : BitVec 32) = 1 from rfl] at h
+              omega
             let r0 := lhs - d0
-            have hr0_nat : r0.toNat = lhs.toNat - d0.toNat := by dsimp only [r0]; fast_bv_omega
-            have hd1_le : d1.toNat ≤ r0.toNat := by dsimp only [r0, lhs, nd]; fast_bv_omega
+            have hr0_nat : r0.toNat = lhs.toNat - d0.toNat := by dsimp only [r0]; wnf_omega
+            have hd1_le : d1.toNat ≤ r0.toNat := by
+              have h : ¬ (2 ^ 32 - d0.toNat + BitVec.toNat (2 : BitVec 32) *
+                  ((I.toNat + BitVec.toNat (1 : BitVec 32) + st2.j.toNat) % 2 ^ 32)) % 2 ^ 32 <
+                  d1.toNat := by assumption
+              rw [show BitVec.toNat (2 : BitVec 32) = 2 from rfl,
+                show BitVec.toNat (1 : BitVec 32) = 1 from rfl] at h
+              omega
             clear hm2_fail
             let r1 := r0 - d1
-            have hr1_nat : r1.toNat = r0.toNat - d1.toNat := by dsimp only [r1]; fast_bv_omega
-            have hj2'_eq : (st2.j + 1#32).toNat = st2.j.toNat + 1 := by fast_bv_omega
+            have hr1_nat : r1.toNat = r0.toNat - d1.toNat := by dsimp only [r1]; wnf_omega
+            have hj2'_eq : (st2.j + 1#32).toNat = st2.j.toNat + 1 := by wnf_omega
             let packed : BitVec 64 := r1.setWidth 64 ||| (r0.setWidth 64 <<< 32)
             refine hJ2 ⟨pD1, okD1, st2.j + 1#32⟩ _
               (by dsimp only; rw [hj2'_eq]
@@ -303,7 +319,7 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
                 by simp [hj2'_eq, hacc2], Nat.le_trans hpD1_le (hn ▸ Nat.le_refl _),
                 (by clear hinv2_eq hinv2_wf hands_fn hm2 hm_start
                     have hidx : (BitVec.setWidth 64 (I + 1 + st2.j)).toNat =
-                        I.toNat + 1 + st2.j.toNat := by fast_bv_omega
+                        I.toNat + 1 + st2.j.toNat := by wnf_omega
                     dsimp only [packed, r0, r1, lhs, nd]; rw [← hidx]; framecalc),
                 fun k hk => ?_, fun k hk => ?_, fun fail k => ?_⟩
             · dsimp only at hk; rw [hj2'_eq] at hk

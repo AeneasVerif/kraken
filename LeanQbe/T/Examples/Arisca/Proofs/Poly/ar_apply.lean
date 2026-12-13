@@ -467,10 +467,10 @@ public theorem ar_apply_wp (Γ : T.Env)
       array (t := i32) (s.tm.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then tm0 else tm1) ⋆
       array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
       array (t := i32) s.bx bx ⋆ restBx ⋆ R) m0 := fun _ => by
-    have hm' := hm0; simp only [Std.ExtHashMap.sep_assoc] at hm'
-    rw [← Std.ExtHashMap.sep_assoc (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1),
-      hFocTQ0] at hm'
-    fperm [restBx] hm'
+    have hFoc : ∀ m', (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+        qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip) m' → _ :=
+      fun m' h => (congrFun hFocTQ0 m').mp h
+    sep_frame [restBx] hm0 using [hFoc]
   have repackBx : ∀ (bxL : List (BitVec 32)) (mL : Mem 64),
       bxL.length = bx.length →
       (arCtxMem cx s ⋆
@@ -490,9 +490,10 @@ public theorem ar_apply_wp (Γ : T.Env)
     have hp1_id : (if s.pc.toNat = 0 then pool1 else (if s.pc.toNat = 0 then pool0 else pool1)) =
         pool1 := by split <;> rfl
     rw [hp0_id, hp1_id] at hEq
-    simp only [Std.ExtHashMap.sep_assoc]
-    rw [← Std.ExtHashMap.sep_assoc (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1), hEq]
-    fperm [restBx] hmL
+    have hBack : ∀ m', _ → (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+        qMem s qm qs ql qh ix ix2 bxL vqOff vq vqSkip) m' :=
+      fun m' h => (congrFun hEq m').mpr h
+    sep_frame [restBx] hmL using [hBack]
   obtain ⟨R0_opq, hm0_only⟩ : ∃ R0_opq : Mem 64 → Prop, (arCtxMem cx s ⋆ R0_opq) m0 :=
     ⟨_, hm0_cx⟩
   have mkHm0Only : True → (arCtxMem cx s ⋆ R0_opq) m0 := fun _ => hm0_only

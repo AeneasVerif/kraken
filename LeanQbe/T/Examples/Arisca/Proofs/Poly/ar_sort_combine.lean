@@ -867,13 +867,11 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
                                 fsteps_nogrp
                                 · ftactic =>
                                     have hlt : lo + 2#64 * w < BitVec.setWidth 64 s.qn := by
-                                      rw [BitVec.lt_def, bv64_zext32_toNat, hlo_2w_nat]
-                                      simp only [h2_64] at *; omega
+                                      wnf_omega
                                     exact ⟨rfl, by rw [← hhi_eq]; simp only [hlt, ↓reduceIte]; rfl⟩
                                 · ftactic =>
                                     have hlt : ¬ (lo + 2#64 * w < BitVec.setWidth 64 s.qn) := by
-                                      rw [BitVec.lt_def, bv64_zext32_toNat, hlo_2w_nat]
-                                      simp only [h2_64] at *; omega
+                                      wnf_omega
                                     exact ⟨rfl, by rw [← hhi_eq]; simp only [hlt, ↓reduceIte]⟩
                       · intro J1 hJ1
                         sym =>
@@ -987,18 +985,13 @@ private theorem sort_combine_ins_wp (Γ : T.Env)
                     hrec2 (s.qn.toNat - min (i2 + 16#32).toNat s.qn.toNat) (i2 + 16#32, ⟨⟩) m3
                       (by omega) ⟨a3, ha3_len, hperm3, rfl, by omega, hm3⟩
           · intro J hJ
-            have h16 : (16 : BitVec 32).toNat = 16 := rfl
-            have h16' : (16#32 : BitVec 32).toNat = 16 := rfl
-            have hsub : (s.qn - i2).toNat = s.qn.toNat - i2.toNat := by wnf_omega
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hlt : s.qn - i2 < 16#32 := by
-                    simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
+                  have hlt : s.qn - i2 < 16#32 := by wnf_omega
                   exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]⟩
               · ftactic =>
-                  have hlt : ¬ (s.qn - i2 < 16#32) := by
-                    simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
+                  have hlt : ¬ (s.qn - i2 < 16#32) := by wnf_omega
                   exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]; rfl⟩
       · ftactic =>
           rw [hRix] at hm2

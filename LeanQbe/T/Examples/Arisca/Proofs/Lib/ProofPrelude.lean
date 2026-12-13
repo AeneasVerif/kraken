@@ -12,9 +12,11 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 meta import Lean.Elab.Command
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # ARiSCA Lightweight Proof Prelude (`Arisca.Proofs.Lib.ProofPrelude`)
@@ -22,7 +24,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 Lightweight spec, `ArCtx` record-bytes bridge, `[scoped framecalc]` rule, and shared lemma prelude
 for ARiSCA WP proof modules, keeping its public import closure restricted to
 `Arisca.Proofs.Lib.{Ctx, Sem, Arith}` (free of `FrameCalc`, `C0Stepper`, `FrameCalcExt.*`, and
-`C0Grind`). Heavy tactic imports and `fast_omega`/`c0_omega` live in
+`C0Grind`). Heavy tactic imports and `c0_omega` live in
 `LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude`.
 -/
 
@@ -81,34 +83,56 @@ private partial def extractArCtxLengthsFn? (pred : Lean.Expr) :
 
 syntax (name := tacArCtxLengths) "ar_ctx_lengths" : tactic
 
+private partial def extractArCtxLengthsProofs (e pf : Lean.Expr) :
+    Lean.MetaM (Array Lean.Expr) := do
+  let ty := (← Lean.instantiateMVars e).consumeMData
+  if ty.isAppOfArity ``ArCtxLengthsOk 1 then
+    return #[pf]
+  if ty.isAppOfArity ``And 2 then
+    let p1 := ty.getArg! 0
+    let p2 := ty.getArg! 1
+    let a ← extractArCtxLengthsProofs p1 (Lean.mkApp3 (Lean.mkConst ``And.left) p1 p2 pf)
+    let b ← extractArCtxLengthsProofs p2 (Lean.mkApp3 (Lean.mkConst ``And.right) p1 p2 pf)
+    return a ++ b
+  if ty.isApp then
+    if let some (prop, fn) ← extractArCtxLengthsFn? ty.appFn! then
+      let mArg := ty.appArg!
+      try
+        let pf0 := Lean.mkApp2 fn mArg pf
+        if ← Lean.Meta.isDefEq (← Lean.Meta.inferType pf0) prop then
+          return #[pf0]
+      catch _ => pure ()
+  return #[]
+
 @[tactic tacArCtxLengths]
 def evalArCtxLengths : Tactic := fun _ =>
   Lean.Elab.Tactic.withMainContext do
     let mut g ← Lean.Elab.Tactic.getMainGoal
     let mut idx : Nat := 0
+    let mut pfs : Array Lean.Expr := #[]
     for d in (← Lean.getLCtx) do
       if d.isImplementationDetail then continue
-      let ty := (← Lean.instantiateMVars d.type).consumeMData
-      if ty.isApp then
-        if let some (prop, fn) ← extractArCtxLengthsFn? ty.appFn! then
-          let mArg := ty.appArg!
-          try
-            let pf := Lean.mkApp2 fn mArg d.toExpr
-            if ← Lean.Meta.isDefEq (← Lean.Meta.inferType pf) prop then
-              let nm := Lean.Name.mkSimple s!"_ar_hl_{idx}"
-              idx := idx + 1
-              let g1 ← g.assert nm prop pf
-              let (_, g2) ← g1.intro1P
-              g := g2
-          catch _ => pure ()
+      pfs := pfs ++ (← extractArCtxLengthsProofs d.type d.toExpr)
+    for pf in pfs do
+      try
+        let ty ← Lean.Meta.inferType pf
+        let (_, g1) ← (← g.assert (Lean.Name.mkSimple s!"_ar_hl_ok_{idx}") ty pf).intro1P
+        g := g1
+        idx := idx + 1
+        for k in [:13] do
+          let fk := Lean.Expr.proj ``ArCtxLengthsOk k pf
+          let tk ← Lean.Meta.inferType fk
+          let (_, g2) ← (← g.assert (Lean.Name.mkSimple s!"_ar_hl_{idx}_{k}") tk fk).intro1P
+          g := g2
+      catch _ => pure ()
     Lean.Elab.Tactic.setGoals [g]
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       first
       | assumption
       | exact arCtxLengthsOk_toArCtxState _
-      | (simp only [arCtxLengthsOk_iff, zeroArCtxState,
-           List.length_set, List.length_replicate] at *
-         repeat constructor <;> first | assumption | omega | decide)))
+      | (constructor <;>
+          ((try simp +zetaDelta only [zeroArCtxState, List.length_set, List.length_replicate]);
+           try (first | assumption | omega | decide)))))
 
 end
 
@@ -357,11 +381,12 @@ public theorem bv64_pad8_bv (workPtr : BitVec 64) :
 public theorem bv64_sub_max_fit {p cap : BitVec 64} {len : Nat} (hlen : cap.toNat = len)
     (h : ¬ ((18446744073709551615 : BitVec 64) - p).toNat < cap.toNat) :
     p.toNat + len < 2 ^ 64 := by
-  have := p.isLt
-  have hmax : ((18446744073709551615 : BitVec 64)).toNat = 2 ^ 64 - 1 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hmax, hlen] at h
-  omega
+  wnf_omega
+
+public theorem bv64_avail_sub_eq {workLen : BitVec 64} {padNat : Nat}
+    (_hpad : padNat < 8) (hlen : padNat + 776 ≤ workLen.toNat) :
+    workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 (workLen.toNat - padNat) := by
+  apply BitVec.eq_of_toNat_eq; wnf_omega
 
 public theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
     (h : ¬ workLen.toNat <
@@ -370,9 +395,7 @@ public theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
     (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat := by
   have hpad := bv64_pad8_toNat workPtr
   have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
-  have h776 : BitVec.toNat (776 : BitVec 64) = 776 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [hpad, h776, Nat.mod_eq_of_lt (by omega)] at h
+  rw [hpad, show BitVec.toNat (776 : BitVec 64) = 776 from rfl, Nat.mod_eq_of_lt (by omega)] at h
   omega
 
 public theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
@@ -390,8 +413,7 @@ public theorem bv32_rem_step_lt {rem : Nat} {tot j : BitVec 32}
 
 public theorem bv32_add1_lt_toNat {a b : BitVec 32} (h : a.toNat < b.toNat) :
     (a + 1#32).toNat = a.toNat + 1 := by
-  have := b.isLt
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 public theorem align8_add_of_mod8 {a b : Nat} (h : a % 8 = 0) :
     align8 (a + b) = a + align8 b := by

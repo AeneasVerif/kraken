@@ -775,8 +775,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                 hm_l hl_l hh_l hp_l hpreM hpreP hSl hRsSortedCur hTotCur
                 (fun k hk hge => by rw [← hi_eq]; exact hGsyMapCur k hk hge)
                 (fun σ hPart => by rw [← hi_eq]; exact hPoly σ hPart) hQ ?_
-              rw [← hro_c, ← hrn_c]
-              simp only [bv64_sw_toNat] at *
+              rw [← hro_c, ← hrn_c, ← bv64_sw_toNat (v := o)]
               framecalc
     · intro J hJ; sym => fsteps; tactic =>
         refine hJ n.toNat (0#32, 0#32, ⟨⟩) m

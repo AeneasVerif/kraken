@@ -9,7 +9,9 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `ar_setup_dynamic` (`Arisca.Proofs.Driver.ar_setup_dynamic`)
@@ -135,8 +137,6 @@ attribute [semireducible]
   dynAllocsQ3bExpr dynAllocsQ4Expr dynAllocsQ4bExpr dynAllocsQ5Expr dynChecksExpr
 end
 
-private abbrev align8_add_of_mod := @align8_add_of_mod8
-
 private theorem alloc_chain {w p tp : BitVec 64} {prevTop : Nat} {nbytes : BitVec 64}
     {A delta alDelta : Nat}
     (hp : p ≠ 0#64 → p = w + BitVec.ofNat 64 (align8 prevTop) ∧
@@ -149,10 +149,10 @@ private theorem alloc_chain {w p tp : BitVec 64} {prevTop : Nat} {nbytes : BitVe
   rw [hprev] at h1
   rw [hprev, hnb] at h2
   refine ⟨h1, h2, ?_⟩
-  rw [h2, align8_add_of_mod hmod, hal]
+  rw [h2, align8_add_of_mod8 hmod, hal]
 
 private theorem ptr_norm {w p : BitVec 64} {a b : Nat} (h : p = w + BitVec.ofNat 64 a)
-    (heq : a = b := by fast_ptr_omega) :
+    (heq : a = b := by ((try dsimp only); try wnf_omega)) :
     p = w + BitVec.ofNat 64 b :=
   heq ▸ h
 
@@ -326,6 +326,14 @@ local elab "kernel_wp_change " t:term : tactic => open Lean Meta Elab Tactic in 
 @[irreducible] private def InitDynEq (s1 s0 : ArCtxState) (cap : BitVec 64) : Prop :=
   s1 = { s0 with rs_cap := cap.setWidth 32, rs_pcap := cap * 12 }
 
+private theorem ne_of_arr2_0 {l : List (BitVec 64)} {a b : BitVec 64} (hl : l.length = 2)
+    (h : ¬ (mkC0Arr 2 0#64 ((l.set 0 a).set 1 b)).get 0 = 0) : a ≠ 0#64 := by
+  rwa [mkC0Arr_get _ _ _ _ (by decide), getD_set2_0 hl, BitVec.ofNat_eq_ofNat] at h
+
+private theorem ne_of_arr2_1 {l : List (BitVec 64)} {a b : BitVec 64} (hl : l.length = 2)
+    (h : ¬ (mkC0Arr 2 0#64 ((l.set 0 a).set 1 b)).get 1 = 0) : b ≠ 0#64 := by
+  rwa [mkC0Arr_get _ _ _ _ (by decide), getD_set2_1 hl, BitVec.ofNat_eq_ofNat] at h
+
 private theorem dyn_checks_sound (Γ : T.Env) {cx : BitVec 64} {s0 : ArCtxState}
     {cap p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20
       p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 tp31 : BitVec 64}
@@ -366,35 +374,22 @@ private theorem dyn_checks_sound (Γ : T.Env) {cx : BitVec 64} {s0 : ArCtxState}
       first
       | exact hFail
       | (unfold ChecksEq at hr32; subst hr32
-         dsimp only [ArCtxState.toArCtx, ArCtx.set_rs_m, mkC0Arr, FC.C0Arr.get,
-           List.range, List.range.loop, List.map] at *
-         have hd : (default : BitVec 64) = 0#64 := rfl
-         simp only [hd,
-             getD_set2_0 (a := p5) (b := p9) hlens.tm,
-             getD_set2_1 (a := p5) (b := p9) hlens.tm,
-             getD_set2_0 (a := p6) (b := p10) hlens.ts,
-             getD_set2_1 (a := p6) (b := p10) hlens.ts,
-             getD_set2_0 (a := p7) (b := p11) hlens.tl,
-             getD_set2_1 (a := p7) (b := p11) hlens.tl,
-             getD_set2_0 (a := p8) (b := p12) hlens.th,
-             getD_set2_1 (a := p8) (b := p12) hlens.th,
-             getD_set2_0 (a := p13) (b := p14) hlens.pool,
-             getD_set2_1 (a := p13) (b := p14) hlens.pool] at *
+         dsimp only [ArCtxState.toArCtx] at *
          exact hSucc
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
-           (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
+           (ne_of_arr2_0 hlens.tm ‹_›)
+           (ne_of_arr2_0 hlens.ts ‹_›)
+           (ne_of_arr2_0 hlens.tl ‹_›)
+           (ne_of_arr2_0 hlens.th ‹_›)
+           (ne_of_arr2_1 hlens.tm ‹_›)
+           (ne_of_arr2_1 hlens.ts ‹_›)
+           (ne_of_arr2_1 hlens.tl ‹_›)
+           (ne_of_arr2_1 hlens.th ‹_›)
+           (ne_of_arr2_0 hlens.pool ‹_›)
+           (ne_of_arr2_1 hlens.pool ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
            (by simpa [BitVec.ofNat_eq_ofNat] using ‹_›)
@@ -997,6 +992,13 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
   have ⟨e29, _, al29⟩ := alloc_chain hp29 ne29 al28 h8cap_nat ha8_al
   have ⟨e30, _, al30⟩ := alloc_chain hp30 ne30 al29 h8cap_nat ha8_al
   have ⟨e31, t31_eq, _⟩ := alloc_chain hp31 ne31 al30 h4pw_nat hap_al
+  clear hp1 hp2 hp3 hp4 hp5 hp6 hp7 hp8 hp9 hp10 hp11 hp12 hp13 hp14 hp15 hp16
+    hp17 hp18 hp19 hp20 hp21 hp22 hp23 hp24 hp25 hp26 hp27 hp28 hp29 hp30 hp31
+    ne1 ne2 ne3 ne4 ne5 ne6 ne7 ne8 ne9 ne10 ne11 ne12 ne13 ne14 ne15 ne16
+    ne17 ne18 ne19 ne20 ne21 ne22 ne23 ne24 ne25 ne26 ne27 ne28 ne29 ne30 ne31
+    al1 al2 al3 al4 al5 al6 al7 al8 al9 al10 al11 al12 al13 al14 al15
+    al16 al17 al18 al19 al20 al21 al22 al23 al24 al25 al26 al27 al28 al29 al30
+    h4cap_nat h8cap_nat h4pw_nat h4vo_nat ha8_al hap_al
   exact hQ true _ (Or.inr ⟨rfl, dyn_finish_alloc (cap := cap) hlens hfit hcap16 hcapMax
     hpw_nat hcap32_nat
     ⟨ptr_norm e1, ptr_norm e2, ptr_norm e3, ptr_norm e4⟩

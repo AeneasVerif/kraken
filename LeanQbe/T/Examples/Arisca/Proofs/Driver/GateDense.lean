@@ -34,9 +34,6 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
 private theorem dense_dlit {Γ : LeanQbe.T.Env} (hDlit : Γ.Has "ar_dlit" arDlitSpec)
     {pa : Arg Val i64} {ja na : Arg Val i32} {d : List (BitVec 64)} (F : Mem 64 → Prop)
     {rs : List Ty} {Q : Post rs} {X : XPost} {k : Tup Val [] → Expr Val Cont rs} {m : Mem 64}

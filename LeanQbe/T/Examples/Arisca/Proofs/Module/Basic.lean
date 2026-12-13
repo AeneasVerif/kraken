@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.Arith
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared Module-Glue WP Helpers (`Arisca.Proofs.Module.Basic`)
@@ -155,21 +157,21 @@ public theorem moduleOk_append2 {t t1 : List SpecEntry} {m1 M : T.Module}
       Eq (({ aig := aigPtr, olit := olitPtr, M := M, I := I, A := A, O := O
         : ArAigDesc }).At p) := by
   unfold arAigDescMem ArAigDesc.At ArAigDesc.toBytes
-  simp only [cell64, cell, toBits, sep_assoc, show i32.bytes = 4 from rfl]
+  simp only [cell64, cell, toBits, show i32.bytes = 4 from rfl]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
-  simp only [List.length_append, Int.toBytes_length, sep_assoc, BitVec.add_assoc]
-  rfl
+  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc]
+  fperm
 
 @[scoped framecalc] public theorem arBytesDescMem_eq_At (p aigPtr aigLen spec : BitVec 64) :
     arBytesDescMem p aigPtr aigLen spec =
       Eq (({ aig := aigPtr, aig_len := aigLen, spec := spec : ArBytesDesc }).At p) := by
   unfold arBytesDescMem ArBytesDesc.At ArBytesDesc.toBytes
-  simp only [cell64, sep_assoc]
+  simp only [cell64]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
   simp only [Int.toBytes_length, BitVec.add_assoc]
-  rfl
+  fperm
 
 private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64}
     (hb : t.bytes ≤ 2 ^ 64) (h : m =*> cell (t := t) addr v) : loadVal m t addr = some v :=
@@ -311,18 +313,12 @@ public theorem region_split3 (a p2 p3 : BitVec 64) {n n1 n2 n3 : Nat}
     (n := n2 + n3) rfl (by omega)
   have h2 := region_merge_eq (a := a) (n1 := n1) (n2 := n2 + n3) (n := n) (by omega) hn
   rw [BitVec.add_assoc, ← BitVec.ofNat_add] at h1
-  exact (h2.symm.trans (congrArg (region a n1 ⋆ ·) h1.symm)).trans (sep_assoc ..).symm
+  rw [← h2, ← h1]; fperm
 
 public theorem bv64_ult_sub_max_toNat (p cap : BitVec 64)
     (h : ((0xFFFFFFFFFFFFFFFF#64 - p).ult cap) = false) :
     p.toNat + cap.toNat < 2 ^ 64 := by
-  have hp := p.isLt; have hc := cap.isLt
-  have hsub : (0xFFFFFFFFFFFFFFFF#64 - p).toNat = 2 ^ 64 - 1 - p.toNat := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 by decide]; omega)),
-      show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 by decide]
-  simp only [BitVec.ult, decide_eq_false_iff_not, not_lt, hsub] at h
-  omega
+  wnf_omega
 
 public theorem bv64_pad8_eq (p : BitVec 64) :
     (((8 : BitVec 64) - (p &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =

@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cpow2
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `ar_cpow2` (`Arisca.Proofs.Header.ar_cpow2`)
@@ -60,19 +62,19 @@ public theorem ar_cpow2_wp (Γ : Env) :
   sym =>
     fsteps
     · ftactic =>
-        have hlt : e.toNat < 64 := by fast_bv_omega
+        have hlt : e.toNat < 64 := by wnf_omega
         have hlt128 : e.toNat < 128 := by omega
         rw [coeff128_mask hmasks]
         simp only [hlt128, ↓reduceIte]
         exact coeff128_pow2_lo s.modW e hlt
     · ftactic =>
-        have hge64 : 64 ≤ e.toNat := by fast_bv_omega
-        have hlt128 : e.toNat < 128 := by fast_bv_omega
+        have hge64 : 64 ≤ e.toNat := by wnf_omega
+        have hlt128 : e.toNat < 128 := by wnf_omega
         rw [coeff128_mask hmasks]
         simp only [hlt128, ↓reduceIte]
         exact coeff128_pow2_hi s.modW e hge64 hlt128
     · ftactic =>
-        have hge128 : ¬ e.toNat < 128 := by fast_bv_omega
+        have hge128 : ¬ e.toNat < 128 := by wnf_omega
         rw [coeff128_mask hmasks]
         simp only [hge128, ↓reduceIte]
         exact coeff128_zero _

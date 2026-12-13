@@ -11,6 +11,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Gate & Cone Loops of `ar_check_main` (`Arisca.Proofs.Driver.D2Loop`)
@@ -181,7 +183,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
     sym =>
       fsteps
       · ftactic =>
-          have hi_lt : i.toNat < s0.n_gates.toNat := by fast_bv_omega
+          have hi_lt : i.toNat < s0.n_gates.toNat := by wnf_omega
           have hip1 := bv32_add1_lt hi_lt
           let Rgate : Mem 64 → Prop :=
             region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
@@ -511,7 +513,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
     sym =>
       fsteps
       · ftactic =>
-          have hi_lt : i.toNat < s0.n_cones.toNat := by fast_bv_omega
+          have hi_lt : i.toNat < s0.n_cones.toNat := by wnf_omega
           have hip1 := bv32_add1_lt hi_lt
           let Rcone : Mem 64 → Prop :=
             aigArraysMem s1 t1.aig t1.olit ⋆ arrayPad i32 s1.bind t1.bindArr ⋆

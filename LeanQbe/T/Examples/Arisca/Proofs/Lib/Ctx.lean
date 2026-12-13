@@ -280,7 +280,7 @@ private theorem arCtxTree_toArCtxState_eq_bytes (cx : BitVec 64) (r : ArCtx) :
       arCtx_c0Arr32 (cx + 732) r.g_lnode (by decide),
       arCtx_c0Arr32 (cx + 756) r.g_vs (by decide),
       cell_i32_eq_bytes (cx + 772) r.pad_end]
-    simp only [← sep_assoc]; rfl
+    fperm
   change (arCtxTree cx s).eval = bytes cx r.toBytes
   rw [h1]
   rw [merge_at_cx cx 208 b0 b1 208 48 hl0 hl1 rfl (by decide)]

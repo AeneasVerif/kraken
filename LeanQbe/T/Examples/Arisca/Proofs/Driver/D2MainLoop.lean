@@ -14,6 +14,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Top-Level `n_main` Loop of `ar_check_main` (`Arisca.Proofs.Driver.D2MainLoop`)
@@ -354,9 +356,8 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           · ftactic =>
               refine ⟨?_, rfl⟩
               have hc' : flL.getD v.toNat 0#8 ≠ 0#8 := by
-                simp only [List.getD_eq_getElem?_getD, hsw_v,
-                  List.getElem?_eq_getElem hv_in] at *
-                c0_grind
+                rw [getD_eq_getElem flL 0#8 hv_in]
+                simpa only [hsw_v] using (by c0_grind : flL[(BitVec.setWidth 64 v).toNat] ≠ 0#8)
               simp only [hc', ↓reduceIte, not_false_eq_true]
               rw [BitVec.toNat_add, BitVec.toNat_mul,
                 Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega),
@@ -365,9 +366,8 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           · ftactic =>
               refine ⟨?_, rfl⟩
               have hc' : ¬ (flL.getD v.toNat 0#8 ≠ 0#8) := by
-                simp only [List.getD_eq_getElem?_getD, hsw_v,
-                  List.getElem?_eq_getElem hv_in] at *
-                c0_grind
+                rw [getD_eq_getElem flL 0#8 hv_in]
+                simpa only [hsw_v] using (by c0_grind : ¬ flL[(BitVec.setWidth 64 v).toNat] ≠ 0#8)
               simp only [hc', ↓reduceIte]
               rw [BitVec.toNat_mul, Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
               rfl)
@@ -600,7 +600,7 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
         have hlensF : ArCtxLengthsOk sF := by dsimp only [sF]; ar_ctx_lengths
         rw [hrp_noop, toArCtx_set_cur_rm, toArCtx_set_cur_rl,
           toArCtx_set_cur_rh, toArCtx_set_cur_rp, toArCtx_set_cur_nr] at hm_post
-        subst_set_eqs
+        subst_vars
         dsimp only [Arg.val]
         exact main_odd_flip_apply (aig := aig) (v := v) (nl := nl) (nh := nh)
           (Rflip0 := Rflip0) (R := R) Γ hApply hb htLen hdL lfl
@@ -609,7 +609,7 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
           hSlL hSortL hSigL hTotL hEvL
           (by
             have hpost1 := bytes_to_arCtxMem_of_eq hm_post rfl hlensF
-            rw [← hRtail] at hpost1; dsimp only; fperm [tMem, qMem] hpost1)
+            dsimp only; fperm [tMem, qMem] hpost1)
           hFail hkJ
       ftactic => exact hmasks1'
 
@@ -861,10 +861,11 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                         have hv_ne : t.ruleN.getD v.toNat 0#32 ≠ cNone32 := by
                           have hv_in_rn : v.toNat < t.ruleN.length := by
                             have := htLen.2.2.2.2.1; omega
-                          dsimp only [v, cNone32] at *
-                          simp only [List.getD_eq_getElem?_getD, bv64_sw_toNat,
-                            List.getElem?_eq_getElem hv_in_rn] at *
-                          c0_grind
+                          rw [getD_eq_getElem t.ruleN 0#32 hv_in_rn]
+                          dsimp only [v, cNone32]
+                          simpa only [bv64_sw_toNat] using
+                            (by c0_grind :
+                              t.ruleN[(BitVec.setWidth 64 (op >>> 1#32)).toNat] ≠ 0xFFFFFFFF#32)
                         dsimp only [Arg.val]
                         refine main_even_buildR_call Γ hBuildR hApply hb htLen hdL lfl
                           hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
