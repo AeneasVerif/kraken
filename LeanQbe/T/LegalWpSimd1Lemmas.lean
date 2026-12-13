@@ -771,6 +771,57 @@ private theorem valsTup_perm128HalfTup {target : LegalTarget} {a : Ty}
     · rw [h]; exact hy0
     · rw [h]; exact hy1
 
+public theorem legalVfcvt_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
+    {X : XPost} :
+    ∀ (s d : Ty), target.supportsTy s = true → target.supportsTy d = true →
+    (xs : Tup (Arg Val) (target.legalTys s)) → (x : Val s) →
+    valsTup xs = encodeVal target s x →
+    (k : Tup (Arg Val) (target.legalTys d) → Expr Val Cont rs) → (m : Mem 64) →
+    convertFloatTree s d x
+      (fun r => ∀ res, valsTup res = encodeVal target d r → wp Γ Q X (k res) m) →
+    wp Γ Q X (legalVfcvt target s d xs k) m
+  | .float f, .float g, _, _, (a, ()), x, hxs, k, m, hw => by
+    have haeq : a.val = x := (Prod.mk.inj hxs).1
+    dsimp only [legalVfcvt]
+    rw [wp_let, op1_wp_eq, OpCode.wp_fcvt, haeq]
+    exact convertFloat_mono f g x (fun r hr => hr (.var r, ()) rfl) hw
+  | .pair s1 s2, .pair d1 d2, hs, hd, xs, (x1, x2), hxs, k, m, hw => by
+    have ⟨hs1, hs2⟩ := (Bool.and_eq_true _ _).mp hs
+    have ⟨hd1, hd2⟩ := (Bool.and_eq_true _ _).mp hd
+    have hsplit : wp Γ Q X
+        (splitLegalPair target s1 s2 xs fun a1 a2 =>
+         legalVfcvt target s1 d1 a1 fun r1 =>
+         legalVfcvt target s2 d2 a2 fun r2 =>
+         combineLegalPair target d1 d2 r1 r2 k) m :=
+      splitLegalPair_wp target s1 s2 hs1 hs2 xs (x1, x2) hxs fun a1 a2 ha1 ha2 =>
+        legalVfcvt_wp target s1 d1 hs1 hd1 a1 x1 ha1 _ m <|
+          convertFloatTree_mono s1 d1 x1 (fun r1 hr1 => fun res1 hres1 =>
+            legalVfcvt_wp target s2 d2 hs2 hd2 a2 x2 ha2 _ m <|
+              convertFloatTree_mono s2 d2 x2 (fun r2 hr2 => fun res2 hres2 =>
+                combineLegalPair_wp target d1 d2 hd1 hd2 res1 res2 r1 r2 hres1 hres2
+                  (fun res hres => hr2 res hres)) hr1) hw
+    dsimp only [legalVfcvt]
+    by_cases hks : target.keepsPacked (.pair s1 s2) = true
+    · rw [dite_eq_left hks]
+      by_cases hkd : target.keepsPacked (.pair d1 d2) = true
+      · rw [dite_eq_left hkd]
+        by_cases hsup : target.vecFloatOpSupported (.vfcvt (.pair s1 s2) (.pair d1 d2))
+            (.pair d1 d2) = true
+        · rw [ite_bool_true hsup]
+          rw [wp_let, op1_wp_eq, OpCode.wp_vfcvt]; dsimp only
+          rw [opWp_packedToTup_fst hks xs (x1, x2) hxs]
+          exact convertFloatTree_mono (.pair s1 s2) (.pair d1 d2) (x1, x2)
+            (fun r hr => hr _ (opWp_valsTup_tupToPacked hkd (.var r, ()))) hw
+        · rw [ite_bool_false hsup]; exact hsplit
+      · rw [dite_eq_right hkd]; exact hsplit
+    · rw [dite_eq_right hks]; exact hsplit
+  | .bool, _, _, _, _, _, _, _, _, hw | .bits _, _, _, _, _, _, _, _, _, hw
+  | .float _, .bool, _, _, _, _, _, _, _, hw | .float _, .bits _, _, _, _, _, _, _, _, hw
+  | .float _, .pair _ _, _, _, _, _, _, _, _, hw
+  | .pair _ _, .bool, _, _, _, _, _, _, _, hw | .pair _ _, .bits _, _, _, _, _, _, _, _, hw
+  | .pair _ _, .float _, _, _, _, _, _, _, _, hw =>
+    hw _ (opWp_valsTup_encodeImm target _ (Val.inhabited _).default)
+
 public theorem legalPerm128_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
     {X : XPost}
     (imm : BitVec 8) (t : Ty) (ht : target.supportsTy t = true)

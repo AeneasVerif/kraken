@@ -105,6 +105,24 @@ theorem convertFloat_self (src dst : Fmt) (b : BitVec src.width)
     simp only [hu] at hw ⊢
     exact ⟨hw, fun Q hQ => hQ⟩
 
+theorem convertFloatTree_self : ∀ (s d : Ty) (a : Val s) {P : Val d → Prop},
+    convertFloatTree s d a P →
+    convertFloatTree s d a (fun r => P r ∧ ∀ Q, convertFloatTree s d a Q → Q r)
+  | .float f, .float g, a, _, hw => convertFloat_self f g a hw
+  | .pair s1 s2, .pair d1 d2, (a1, a2), _, hw =>
+    have hm := convertFloatTree_mono s1 d1 a1
+      (fun _ h1 => convertFloatTree_self s2 d2 a2 h1) hw
+    convertFloatTree_mono s1 d1 a1 (fun r1 hr1 =>
+      convertFloatTree_mono s2 d2 a2 (fun _r2 hr2 =>
+        ⟨hr2.1, fun Q hQ => hr2.2 (fun y => Q (r1, y))
+          (hr1.2 (fun x => convertFloatTree s2 d2 a2 fun y => Q (x, y)) hQ)⟩) hr1.1)
+      (convertFloatTree_self s1 d1 a1 hm)
+  | .bool, _, _, _, hw | .bits _, _, _, _, hw
+  | .float _, .bool, _, _, hw | .float _, .bits _, _, _, hw
+  | .float _, .pair _ _, _, _, hw
+  | .pair _ _, .bool, _, _, hw | .pair _ _, .bits _, _, _, hw
+  | .pair _ _, .float _, _, _, hw => ⟨hw, fun _ hQ => hQ⟩
+
 private theorem cond_and_self {c : Prop} {rs : List Ty} {r : Tup Val rs}
     (P : Tup Val rs → Prop) (hw : c ∧ P r) :
     c ∧ P r ∧ ∀ Q : Tup Val rs → Prop, (c ∧ Q r) → Q r :=
@@ -164,7 +182,10 @@ local macro "op_wp_self_tac" P:ident "," hw:ident : tactic => `(tactic| (
            (liftFloatRel3_self _ _ _ _ _ _ $hw)
        | exact convertFloat_mono _ _ _
            (fun _ hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
-           (convertFloat_self _ _ _ $hw))))
+           (convertFloat_self _ _ _ $hw)
+       | exact convertFloatTree_mono _ _ _
+           (fun _ hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
+           (convertFloatTree_self _ _ _ $hw))))
 
 /-- Any satisfied `OpCode.wp` witnesses outputs satisfying every other valid postcondition `Q`. -/
 theorem OpCode.wp_self : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →

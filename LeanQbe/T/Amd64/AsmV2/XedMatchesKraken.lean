@@ -236,6 +236,15 @@ namespace LeanQbe.T.Amd64.AsmV2
 @[expose] def xedEvexUnmasked (x : XedDecodedInst) (oMask : XedDecOp) : Prop :=
   oMask.reg? = some "K0" ∧ x.env.get "ZEROING" = 0 ∧ x.env.get "BCRC" = 0
 
+/-- Shared matcher for VEX256 `ymm, xmm/m` unary ops (`VBROADCASTSD`, `VCVTPS2PD`). -/
+@[expose, reducible] def xedVex256YmmRm128Matches (ic memW : String) (x : XedDecodedInst)
+    (ops : List XedDecOp) (rd : RegMm) (s : AvxRegOrMem .W128) (pc : Int64) (sz : Nat)
+    (labels : Kraken.Label → Int64) : Prop :=
+  x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+  ∃ o0 o1, ops = [o0, o1] ∧
+    (∃ nm, o0.reg? = some nm ∧ xedYmmRegMatches rd nm) ∧
+    xedAvxRmMatches memW s o1 pc sz labels
+
 /-- Direct trusted relation stating that decoded XED instruction `x` matches `Kraken.X64.Instr`
 `inst` at `(pc, sz, labels)`. -/
 @[expose] def XedMatchesKraken (x : XedDecodedInst) (inst : Instr)
@@ -670,10 +679,9 @@ namespace LeanQbe.T.Amd64.AsmV2
       (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches rs nm) ∧
       evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
   | .avx .W64 .W256 (.vbroadcastsd (.ymm rd) s) =>
-    x.iclass = "VBROADCASTSD" ∧ x.env.get "OSZ" = 0 ∧
-    ∃ o0 o1, ops = [o0, o1] ∧
-      (∃ nm, o0.reg? = some nm ∧ xedYmmRegMatches rd nm) ∧
-      xedAvxRmMatches "q" s o1 pc sz labels
+    xedVex256YmmRm128Matches "VBROADCASTSD" "q" x ops rd s pc sz labels
+  | .avx .W64 .W256 (.vcvtps2pd (.ymm rd) s) =>
+    xedVex256YmmRm128Matches "VCVTPS2PD" "dq" x ops rd s pc sz labels
   | .avx .W64 .W256 (.vinsertf128 (.ymm rd) (.ymm r1) s2 imm) =>
     x.iclass = "VINSERTF128" ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2 o3 n, ops = [o0, o1, o2, o3] ∧

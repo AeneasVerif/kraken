@@ -1059,6 +1059,27 @@ namespace LeanQbe.T.Amd64.AsmV2
     "PATTERN : VV1 0x15  VL256 V66 V0F MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
     "OPERANDS  : REG0=YMM_R():w:qq:f64 REG1=YMM_N():r:qq:f64 REG2=YMM_B():r:qq:f64",
     "}"
+  ]),
+  ("VCVTPS2PD", [
+    "{",
+    "ICLASS    : VCVTPS2PD",
+    "EXCEPTIONS: avx-type-3",
+    "CPL       : 3",
+    "CATEGORY  : CONVERT",
+    "EXTENSION : AVX",
+    "ATTRIBUTES:  MXCSR",
+    "PATTERN : VV1 0x5A  VNP VL128 V0F NOVSR MOD[mm] MOD!=3 REG[rrr] RM[nnn] MODRM()",
+    "OPERANDS  : REG0=XMM_R():w:dq:f64 MEM0:r:q:f32",
+    "",
+    "PATTERN : VV1 0x5A  VNP VL128 V0F NOVSR MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=XMM_R():w:dq:f64 REG1=XMM_B():r:q:f32",
+    "",
+    "PATTERN : VV1 0x5A  VNP VL256 V0F NOVSR MOD[mm] MOD!=3 REG[rrr] RM[nnn] MODRM()",
+    "OPERANDS  : REG0=YMM_R():w:qq:f64 MEM0:r:dq:f32",
+    "",
+    "PATTERN : VV1 0x5A  VNP VL256 V0F NOVSR MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=YMM_R():w:qq:f64 REG1=XMM_B():r:dq:f32",
+    "}"
   ])
 ]
 

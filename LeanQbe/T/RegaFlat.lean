@@ -444,7 +444,7 @@ def loadSextNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vDepth : Nat) (vEnv
               (jumpAvoidsFlat h nv vd2 ve2 lEnv ee && sextAt vd2 ve2 (ip + 4) (nv + 2) tt))
         | _ => false
     | _ => false)) ||
-  ((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome &&
+  ((vecWidth? I t).isSome && (I.vec.vffmaMem?.isSome || I.vec.vfcvtMem?.isSome) &&
     match e with
     | .let_ (ts := ts) op k =>
       let op' := flatOp vDepth vEnv op

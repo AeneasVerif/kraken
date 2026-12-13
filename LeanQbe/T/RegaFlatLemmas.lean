@@ -807,7 +807,8 @@ private theorem loadSextNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
               rfl
             | _ => flat_miss_var true, false, true, htt, tt, vs2, ls
       | _ => flat_miss_var true, true, false, hk2, k2, vs2, ls
-    · apply congrArg (((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome) && ·)
+    · apply congrArg
+        (((vecWidth? I t).isSome && (I.vec.vffmaMem?.isSome || I.vec.vfcvtMem?.isSome)) && ·)
       apply congrArg (_ && ·)
       exact exprFreeOfVarFlat_eq h nv k2 hΓ2 hΔ hvm2 hlm hwf.2 (nv + 1 + ts.length) 0
   | _ =>

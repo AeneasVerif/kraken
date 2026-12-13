@@ -323,7 +323,7 @@ def opCodeIsDet : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .fadd _ | _, _, .fsub _ | _, _, .fmul _ | _, _, .fdiv _
   | _, _, .ffma _ | _, _, .fsqrt _ | _, _, .fneg _ | _, _, .fabs _
   | _, _, .fcmp _ _ _ _ | _, _, .fptoui _ _ | _, _, .fptosi _ _
-  | _, _, .uitofp _ _ | _, _, .sitofp _ _ | _, _, .fcvt _ _ => false
+  | _, _, .uitofp _ _ | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .vfcvt _ _ => false
   | _, _, _ => true
 
 theorem opCode_wp_of_det_eval? :
@@ -384,7 +384,8 @@ theorem opCode_wp_of_det_eval? :
   | _, _, .fneg _, _, _, _, hd, _, _ | _, _, .fabs _, _, _, _, hd, _, _
   | _, _, .fcmp _ _ _ _, _, _, _, hd, _, _ | _, _, .fptoui _ _, _, _, _, hd, _, _
   | _, _, .fptosi _ _, _, _, _, hd, _, _ | _, _, .uitofp _ _, _, _, _, hd, _, _
-  | _, _, .sitofp _ _, _, _, _, hd, _, _ | _, _, .fcvt _ _, _, _, _, hd, _, _ => by
+  | _, _, .sitofp _ _, _, _, _, hd, _, _ | _, _, .fcvt _ _, _, _, _, hd, _, _
+  | _, _, .vfcvt _ _, _, _, _, hd, _, _ => by
     cases hd
 
 /-! ## 3. Deterministic Flat Slab Interpreter (`interp`) -/

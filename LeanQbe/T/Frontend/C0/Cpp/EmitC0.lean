@@ -88,6 +88,7 @@ mutual
     | .int true 64 => "i64"
     | .int false n => s!"u{n}"
     | .int true n => s!"i{n}"
+    | .f32 => "f32"
     | .f64 => "f64"
     | .v4f64 => "v4f64"
     | .v8f64 => "v8f64"

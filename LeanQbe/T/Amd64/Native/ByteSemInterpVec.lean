@@ -200,7 +200,7 @@ public structure DecodedX64Step where
    "VUCOMISD", "VCVTSI2SD", "VCVTTSD2SI",
    "VPAND", "VPXOR", "VPCMPEQD", "VPSRLQ", "VPSLLQ",
    "VADDPD", "VSUBPD", "VMULPD", "VFMADD231PD",
-   "VBROADCASTSD", "VUNPCKLPD", "VUNPCKHPD", "VINSERTF128", "VEXTRACTF128",
+   "VBROADCASTSD", "VCVTPS2PD", "VUNPCKLPD", "VUNPCKHPD", "VINSERTF128", "VEXTRACTF128",
    "VMOVDQU32", "VMOVUPD", "VPANDQ", "VPXORQ", "VPTERNLOGD",
    "VINSERTF64X4", "VEXTRACTF64X4"]
 
@@ -401,6 +401,14 @@ before unfolding the dispatch table. -/
           let s ← decodeAvxRm? "q" .W128 o1
           some { len := len, instr := .avx .W64 .W512 (.vbroadcastsd (.zmm rd) s) }
         else none
+      | _ => none
+    else none
+  | "VCVTPS2PD" =>
+    if osz == 0 then match ops with
+      | [o0, o1] => do
+        let nm0 ← o0.reg?; let rd ← decodeYmm? nm0
+        let s ← decodeAvxRm? "dq" .W128 o1
+        some { len := len, instr := .avx .W64 .W256 (.vcvtps2pd (.ymm rd) s) }
       | _ => none
     else none
   | "VINSERTF128" =>
@@ -956,6 +964,11 @@ public theorem iclassUsesF3_avx_of_xedMatches {x : XedDecodedInst} {az : Width} 
       | W256 => cases rd with | ymm _ =>
           rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
       | W512 => cases rd with | zmm _ =>
+          rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
+    | vcvtps2pd rd _ =>
+      cases aw with
+      | W128 | W512 => cases hbody
+      | W256 => cases rd with | ymm _ =>
           rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
     | vinsertf128 rd r1 _ _ =>
       cases aw with | W128 | W512 => cases hbody | W256 =>
@@ -1903,6 +1916,23 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
         dsimp only [decodeAvxBodyIc]; rw [hmask]; dsimp only [bind, Option.bind]
         rw [hr0]; dsimp only [bind, Option.bind]
         rw [decodeZmm?_of_matches hm0]; dsimp only [bind, Option.bind]; rw [hs']; rfl
+    | vcvtps2pd rd s =>
+      cases aw with
+      | W128 | W512 => cases hm
+      | W256 =>
+        cases rd with | ymm md =>
+        rcases hm with ⟨hic, hosz, o0, o1, hops, ⟨nm0, hr0, hm0⟩, hs⟩
+        have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
+        obtain ⟨s', hs', hsa⟩ :=
+          @decodeAvxRm?_of_matches L "dq" .W128 s o1 pc x.len hc1.1 hc1.2 hs
+        refine ⟨{ len := x.len, instr := .avx .W64 .W256 (.vcvtps2pd (.ymm md) s') },
+          ?_, by rw [hic]; decide, rfl, fun st next _ => by
+            dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
+            exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128
+              ⟨pc, pc + Int64.ofNat x.len⟩ s' s hsa st false _ _ (fun _ _ => rfl)⟩
+        dsimp only [decodeAvxBody, decodeAvxBodyIc]; rw [hic, hops, hosz]
+        dsimp only [bind, Option.bind]; rw [hr0]; dsimp only [bind, Option.bind]
+        rw [decodeYmm?_of_matches hm0]; dsimp only [bind, Option.bind]; rw [hs']; rfl
     | vinsertf64x4 rd r1 s2 imm =>
       cases aw with
       | W128 | W256 => cases hm

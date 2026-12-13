@@ -453,6 +453,9 @@ theorem encodeAvxPacket_len_eq
     | vbroadcastsd rd s =>
       cases rd with | ymm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeVbroadcastsd_len_eq h1 h2
+    | vcvtps2pd rd s =>
+      cases rd with | ymm _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVcvtps2pd_len_eq h1 h2
     | vinsertf128 rd r1 s2 imm =>
       cases rd with | ymm _ => cases r1 with | ymm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeVinsertf128_len_eq h1 h2
@@ -644,6 +647,9 @@ theorem encodeAvxPacket_ok_zero_of_ok
     | vbroadcastsd rd s =>
       cases rd with | ymm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeVbroadcastsd_ok_zero h
+    | vcvtps2pd rd s =>
+      cases rd with | ymm _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVcvtps2pd_ok_zero h
     | vinsertf128 rd r1 s2 imm =>
       cases rd with | ymm _ => cases r1 with | ymm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeVinsertf128_ok_zero h
@@ -1871,6 +1877,8 @@ theorem encodeAvxPacket_sound
         o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
     | vbroadcastsd rd s =>
       cases rd with | ymm _ => exact encodeVbroadcastsd_sound tail h hrip
+    | vcvtps2pd rd s =>
+      cases rd with | ymm _ => exact encodeVcvtps2pd_sound tail h hrip
     | vinsertf128 rd r1 s2 imm =>
       cases rd with | ymm _ => cases r1 with | ymm _ => exact encodeVinsertf128_sound tail h hrip
     | vextractf128 d rs imm =>

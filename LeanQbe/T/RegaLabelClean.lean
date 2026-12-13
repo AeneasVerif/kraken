@@ -205,6 +205,9 @@ structure LabelClean (I : Isa) : Prop where
   vffmaMem : ∀ fn t vd pa a pc c cl,
     I.vec.vffmaMem? = some fn → fn t vd pa a pc = some (c, cl) → NoLab I c :=
     by intro _ _ _ _ _ _ _ _ h; cases h
+  vfcvtMem : ∀ fn sTy dTy vd a c cl,
+    I.vec.vfcvtMem? = some fn → fn sTy dTy vd a = some (c, cl) → NoLab I c :=
+    by intro _ _ _ _ _ _ _ h; cases h
   (prologue : ∀ n, NoLab I (I.frame.prologue n).1)
   (epilogue : ∀ n, NoLab I (I.frame.epilogue n).1)
   (slotSt : ∀ i r, NoLab I (I.frame.slotSt i r)) (slotLd : ∀ r i, NoLab I (I.frame.slotLd r i))

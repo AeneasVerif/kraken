@@ -273,7 +273,8 @@ where
   c0TypeToString : C0Type → String
     | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64"
     | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64"
-    | .bool => "bool" | .void => "void" | .f64 => "f64" | .v4f64 => "v4f64" | .v8f64 => "v8f64"
+    | .bool => "bool" | .void => "void" | .f32 => "f32" | .f64 => "f64"
+    | .v4f64 => "v4f64" | .v8f64 => "v8f64"
     | .ptr t => s!"{c0TypeToString t}*"
     | .fnPtr r ps =>
       s!"{c0TypeToString r}(*)({String.intercalate ", " (ps.map c0TypeToString)})"
@@ -707,6 +708,8 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
     pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.mkpair) (tyToExpr a) (tyToExpr b)
   | .unpair a b =>
     pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.unpair) (tyToExpr a) (tyToExpr b)
+  | .vfcvt s d =>
+    pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.vfcvt) (tyToExpr s) (tyToExpr d)
   | _ => throw "unsupported OpCode in C0 elaborator"
 
 meta structure TupleProjSpec : Type where

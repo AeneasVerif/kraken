@@ -168,6 +168,7 @@ def opCodeTag {sig rs : List Ty} : OpCode sig rs → Nat
   | .uitofp _ _ => 62
   | .sitofp _ _ => 63
   | .fcvt _ _ => 64
+  | .vfcvt _ _ => 77
   | .prefetch .t0 => 65
   | .prefetch .t1 => 66
   | .urem0 _ => 67

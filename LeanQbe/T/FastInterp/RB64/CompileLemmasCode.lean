@@ -925,7 +925,7 @@ theorem opReqSlots_eq_norm (depth : Nat) {ts : List Ty} (op : Op K ts) :
     | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
     | _ => rfl
   | mkpair t _ | pcmpMask _ t | perm128 t _ | vmovemask t
-  | insertLane t _ _ | permd t _ | splat t _ | extractLane t _ _ =>
+  | insertLane t _ _ | permd t _ | splat t _ | extractLane t _ _ | vfcvt t _ =>
     cases t with
     | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
     | _ => rfl

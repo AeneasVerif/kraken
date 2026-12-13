@@ -857,6 +857,7 @@ private theorem isCmpOp_tag {sig : List Ty} {code : OpCode sig [.bool]}
   case extractLane v _ => cases v <;> intro h <;> rega_absurd h
   case permd idxTy => cases idxTy <;> intro h <;> rega_absurd h
   case fcmp _ t _ => cases t <;> intro h <;> rega_absurd h
+  case vfcvt s => cases s <;> intro h <;> rega_absurd h
   all_goals intro h; first | rfl | rega_absurd h
 
 private theorem isCmpOp_elim {sig : List Ty} {code : OpCode sig [.bool]}
@@ -905,6 +906,7 @@ private theorem zeroExtOpEff_bool_non_cmp (I : Isa) {sig : List Ty} (code : OpCo
   case extractLane v _ => rcases pas with ⟨_, ⟨⟩⟩; cases v <;> rfl
   case permd idxTy => rcases pas with ⟨_, _, ⟨⟩⟩; cases idxTy <;> rfl
   case fcmp _ t _ => rcases pas with ⟨_, _, ⟨⟩⟩; cases t <;> rfl
+  case vfcvt s => rcases pas with ⟨_, ⟨⟩⟩; cases s <;> rfl
   all_goals first | rfl | cases htag
 
 private theorem zeroExtOpEff_bool_inv (I : Isa) {sig : List Ty} (code : OpCode sig [.bool])

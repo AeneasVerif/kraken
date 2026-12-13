@@ -1100,4 +1100,43 @@ public theorem fptoui64_branchless_exact (a : BitVec 64) (z : Int)
           (by omega) (by omega), hz_eq]
         exact xor_msb64_of_lt63 (m - 2 ^ 52) m hd_lt (by omega)
 
+/-- Single-lane `vcvtps2pd` (`binary32 → binary64`) refines `convertFloat .s .d` for all inputs
+(normals, subnormals, `±0.0`, `±∞`, and quieted NaNs). -/
+public theorem sseCvtPs2PdLane_sound (a : BitVec 32) {P : BitVec 64 → Prop}
+    (hw : convertFloat .s .d a P) : P (sseCvtPs2PdLane a) := by
+  dsimp only [convertFloat, sseCvtPs2PdLane, unpackFloat, packFloat, Fmt.format, BitVec.cast_eq]
+    at hw ⊢
+  cases hu : UnpackedFloat.unpack .binary32 a with
+  | notANumber =>
+    simp only [hu] at hw
+    apply hw
+    simp only [isFloatNaN, unpackFloat, Fmt.format, BitVec.cast_eq]
+    unfold UnpackedFloat.unpack
+    have hexp : UnpackedFloat.unpackExponent (spec := .binary64)
+        (((a.extractLsb' 31 1).setWidth 64 <<< 63) ||| 0x7ff8000000000000#64 |||
+          ((a.extractLsb' 0 22).setWidth 64 <<< 29)) = -1#11 := by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      have hi11 : i < 11 := hi
+      rcases i with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | i
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · simp [UnpackedFloat.unpackExponent]
+      · omega
+    have hman : UnpackedFloat.unpackMantissa (spec := .binary64)
+        (((a.extractLsb' 31 1).setWidth 64 <<< 63) ||| 0x7ff8000000000000#64 |||
+          ((a.extractLsb' 0 22).setWidth 64 <<< 29)) ≠ 0#52 := by
+      intro hz; have h51 := congrArg (fun bv : BitVec 52 => bv.getLsbD 51) hz
+      simp [UnpackedFloat.unpackMantissa] at h51
+    simp only [hexp, hman, ↓reduceIte]; rfl
+  | finite _ _ _ _ | infinity _ | zero _ =>
+    simp only [hu] at hw; exact hw
+
 end LeanQbe.T.Amd64

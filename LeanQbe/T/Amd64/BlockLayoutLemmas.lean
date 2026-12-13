@@ -780,6 +780,12 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
     dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm64_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+  | vcvtps2pd _ src =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    cases w with
+    | W128 => exact avxRm64_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+    | W256 | W512 => exact avxRm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
   | vpsrlq _ _ imm | vpsllq _ _ imm =>
     dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢

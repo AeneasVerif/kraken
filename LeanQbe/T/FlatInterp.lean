@@ -593,6 +593,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .fcvt f g, (a, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, evalConvertFloat_sound f g a hw⟩
+  | _, _, .vfcvt s d, (a, ()), _, hw => by
+    dsimp only [OpCode.eval?]; exact ⟨_, rfl, evalConvertFloatTree_core s d a hw⟩
   | _, _, .add _, (_, _, ()), _, hw | _, _, .sub _, (_, _, ()), _, hw
   | _, _, .mul _, (_, _, ()), _, hw | _, _, .and _, (_, _, ()), _, hw
   | _, _, .or _, (_, _, ()), _, hw | _, _, .xor _, (_, _, ()), _, hw

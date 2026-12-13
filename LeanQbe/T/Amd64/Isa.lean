@@ -97,6 +97,7 @@ def x64LegalTargetFor (prof : X64FeatureProfile) : LegalTarget :=
       match code with
       | .fadd _ | .fsub _ => (isF32Vec t && t.size == 128) || f64ArithOk t
       | .fmul _ | .ffma _ | .fabs _ | .fneg _ => f64ArithOk t
+      | .vfcvt s d => s == v4f32 && d == v4f64
       | _ => false }
 
 /-- Baseline SysV x64 legalization target (AVX2/FMA3; zero EVEX on `f64` kernels). -/

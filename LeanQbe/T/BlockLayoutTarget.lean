@@ -694,6 +694,9 @@ private theorem layoutVecSpec (S : LayoutHostSpec T ops) :
   vffmaMem_spec hfn hc h1 h2 h3 h4 h5 h6 h7 h8 :=
     S.lift_fallsTo (S.labelClean.vffmaMem _ _ _ _ _ _ _ _ hfn hc)
       (fun _ _ _ => T.vecSpec.vffmaMem_spec hfn hc h1 h2 h3 h4 h5 h6 h7 h8)
+  vfcvtMem_spec hfn hc h1 h2 h3 h4 :=
+    S.lift_fallsTo (S.labelClean.vfcvtMem _ _ _ _ _ _ _ hfn hc)
+      (fun _ _ _ => T.vecSpec.vfcvtMem_spec hfn hc h1 h2 h3 h4)
 
 private theorem layoutGprSpec (S : LayoutHostSpec T ops) :
     GprTarget (layoutMach T ops S.padDir) T.gpr T.frame.scratch where

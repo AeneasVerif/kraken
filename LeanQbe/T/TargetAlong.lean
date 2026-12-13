@@ -784,6 +784,11 @@ theorem vec_along : VecTarget M' T.vec T.gpr.condReads T.frame.sp T.frame.scratc
       (by simpa [L.mem_eq, L.getGpr_fun] using hload) (L.pargHolds1_to hhc) hwp)
       fun s' h _ => ⟨⟨h.1.choose, h.1.choose_spec.1, L.pdstHolds1_of h.1.choose_spec.2⟩,
         by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  vfcvtMem_spec hfn hc haR hvd hload hwp :=
+    L.fallsTo (T.vecSpec.vfcvtMem_spec hfn hc haR hvd
+      (by simpa [L.mem_eq, L.getGpr_fun] using hload) hwp)
+      fun s' h _ => ⟨⟨h.1.choose, h.1.choose_spec.1, L.pdstHolds1_of h.1.choose_spec.2⟩,
+        by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
 
 theorem frameSpec_along :
     FrameSpec M' T.frame T.gpr.condReads (L.framePreds T.frameSpec.toFramePreds) where

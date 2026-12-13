@@ -431,6 +431,11 @@ def LegalTarget.isLegalOp (target : LegalTarget) :
   | _, _, .fptoui f n, _ | _, _, .fptosi f n, _ | _, _, .uitofp n f, _ | _, _, .sitofp n f, _ =>
     f ∈ target.floatFmts && n ∈ target.bitWidths
   | _, _, .fcvt f g, _ => f ∈ target.floatFmts && g ∈ target.floatFmts
+  | _, _, .vfcvt s d, _ =>
+    match s, d with
+    | .pair _ _, .pair _ _ =>
+      target.keepsPacked s && target.keepsPacked d && target.vecFloatOpSupported (.vfcvt s d) d
+    | _, _ => false
   | _, _, .prefetch _, _ => 64 ∈ target.bitWidths
 
 /-- True iff `code` is a shift/rotate whose right-hand operand in `args` is a uniform `.imm`. -/
@@ -572,6 +577,7 @@ def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → Op
   | _, _, .fptoui f n | _, _, .fptosi f n | _, _, .uitofp n f | _, _, .sitofp n f =>
     target.supportsTy (.float f) && target.supportsTy (.bits n)
   | _, _, .fcvt f g => target.supportsTy (.float f) && target.supportsTy (.float g)
+  | _, _, .vfcvt s d => target.supportsTy s && target.supportsTy d
   | _, _, .prefetch _ => target.supportsTy i64
 
 mutual

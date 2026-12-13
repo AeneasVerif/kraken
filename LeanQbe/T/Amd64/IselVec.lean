@@ -393,6 +393,7 @@ def x64SupportsVecOp {sig rs : List Ty} (code : OpCode sig rs)
     t == f64 || x64IsV4F64 t || x64IsV8F64 t || (x64IsF32Vec t && t.size == 128)
   | .fmul t, _ | .ffma t, _ | .fneg t, _ | .fabs t, _ =>
     t == f64 || x64IsV4F64 t || x64IsV8F64 t
+  | .vfcvt s d, _ => (s == v4f32) && (d == v4f64)
   | .fdiv (.float .d), _ | .fsqrt (.float .d), _
   | .fcmp _ (.float .d) _ _, _ | .select (.float .d), _ => true
   | .bitcast (.float .d) (.bits 64) _, _ | .bitcast (.bits 64) (.float .d) _, _ => true
@@ -836,6 +837,36 @@ def x64EmitFmaMem (t : Ty) (vd : RegMm) (pa : PArg Reg64 RegMm CondCode t)
     (addrB : AddrArg Reg64) (pc : PArg Reg64 RegMm CondCode t) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64EmitFmaMemIns t vd pa addrB pc)
+
+/-- Emit packed 4×`f32` → `v4f64` conversion (`vcvtps2pd ymm, xmm`) from register or immediate. -/
+def x64EmitVfcvtIns (s d : Ty) (pas : Tup (PArg Reg64 RegMm CondCode) [s])
+    (dsts : Tup (PDst Reg64 RegMm CondCode) [d]) : Option (List Instr × FlagMask) :=
+  if h : s = v4f32 ∧ d = v4f64 then
+    let pas' : Tup (PArg Reg64 RegMm CondCode) [v4f32] := h.1 ▸ pas
+    let dsts' : Tup (PDst Reg64 RegMm CondCode) [v4f64] := h.2 ▸ dsts
+    match pas', dsts' with
+    | (.vec vs, ()), (.vec vd, ()) =>
+      some ([x64AvxI .w256 (.vcvtps2pd (.ymm vd) (.avx (.xmm vs)))], maskNone)
+    | (.imm c, ()), (.vec vd, ()) =>
+      let bits := toBits v4f32 c
+      some (x64Movi128VexIns .mm14 .mm15 (bits.extractLsb' 0 64) (bits.extractLsb' 64 64) ++
+        [x64AvxI .w256 (.vcvtps2pd (.ymm vd) (.avx (.xmm .mm14)))], maskNone)
+    | _, _ => none
+  else none
+
+/-- Emit fused memory-operand `vcvtps2pd ymm, xmmword ptr [addr]` (`v4f32 → v4f64`). -/
+def x64EmitVfcvtMemIns (s d : Ty) (vd : RegMm) (addr : AddrArg Reg64) :
+    Option (List Instr × FlagMask) :=
+  if !x64AddrValid addr then none
+  else if s == v4f32 && d == v4f64 then
+    let (pre, memAddr) := x64AddrPrepIns addr
+    some (pre ++ [x64AvxI .w256 (.vcvtps2pd (.ymm vd) (.mem memAddr))], maskNone)
+  else none
+
+/-- Emit fused memory-operand `vcvtps2pd`, returning directives + flag mask. -/
+def x64EmitVfcvtMem (s d : Ty) (vd : RegMm) (addr : AddrArg Reg64) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (x64EmitVfcvtMemIns s d vd addr)
 
 /-- Emit VEX256 `v4f64` sign-bit manipulation purely in YMM (`vpcmpeqd` + `vpsrlq`/`vpsllq` +
 `vpand`/`vpxor`), with zero GPR roundtrips and zero flag clobbers. -/
@@ -1298,6 +1329,7 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
     match f, pas, dsts with
     | .d, (pa, ()), (.gpr rd, ()) => x64EmitFptoui64Ins n rd pa
     | _, _, _ => none
+  | .vfcvt s d => x64EmitVfcvtIns s d pas dsts
   | .mkpair _ _ => x64EmitMkpairIns pas dsts
   | .unpair _ _ => x64EmitUnpairIns pas dsts
   | _ => none
@@ -1326,5 +1358,6 @@ def x64Vop {sig rs : List Ty} (code : OpCode sig rs)
   vstore := x64Vstore
   supportsVecOp := x64SupportsVecOp
   vffmaMem? := some x64EmitFmaMem
+  vfcvtMem? := some x64EmitVfcvtMem
 
 end LeanQbe.T.Amd64

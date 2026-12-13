@@ -94,7 +94,7 @@ extension, pair splitting, or elimination (`copy` / self-cast / `bswap i8` / boo
   | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2
   | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _
   | _, _, .insertLane _ _ _ | _, _, .extractLane _ _ _
-  | _, _, .perm128 _ _ | _, _, .permd _ _ => false
+  | _, _, .perm128 _ _ | _, _, .permd _ _ | _, _, .vfcvt _ _ => false
   | _, _, .fcvt f g =>
     isDirectScalarTy lt (.float f) && isDirectScalarTy lt (.float g)
   | _, _, .prefetch _ => lt.widenWidth 64 == 64

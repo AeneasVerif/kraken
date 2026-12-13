@@ -57,7 +57,8 @@ rel targets (while allowing register-indirect `call *%reg`, gated by `ctCheckPro
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vunpckhpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vbroadcastsd .. | .vcvtps2pd .. | .vunpcklpd .. | .vunpckhpd ..
+  | .vinsertf128 .. | .vextractf128 ..
   | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
   | op => avxOpClean op
 

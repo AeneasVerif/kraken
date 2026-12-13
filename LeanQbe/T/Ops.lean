@@ -206,6 +206,9 @@ inductive OpCode : List Ty → List Ty → Type
   | uitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
   | sitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
   | fcvt (f g : Fmt) : OpCode [.float f] [.float g]
+  /-- Packed lane-wise IEEE float conversion between matching float trees (`v4f32 → v4f64`, etc.;
+  `default` on mismatched/non-float leaves). -/
+  | vfcvt (s d : Ty) : OpCode [s] [d]
   /-- Non-faulting cache prefetch hint (`[i64] → []`, semantic no-op). -/
   | prefetch (hint : PrefetchHint) : OpCode [i64] []
   /-- Explicit declassification / make-public identity (`r = x`, zero runtime cost). -/
@@ -707,6 +710,15 @@ def convertFloat (src dst : Fmt) (b : BitVec src.width) (k : BitVec dst.width �
     k (packFloat dst (Float.Model.UnpackedFloat.round dst.format s m e))
   | u => k (packFloat dst u)
 
+/-- Lane-wise IEEE float conversion between matching float trees (`convertFloat` per leaf,
+`default` on mismatched or non-float leaves). -/
+@[expose]
+def convertFloatTree : (s d : Ty) → Val s → (Val d → Prop) → Prop
+  | .float f, .float g, a, post => convertFloat f g a post
+  | .pair s1 s2, .pair d1 d2, (a1, a2), post =>
+    convertFloatTree s1 d1 a1 fun r1 => convertFloatTree s2 d2 a2 fun r2 => post (r1, r2)
+  | _, d, _, post => post (Val.inhabited d).default
+
 /-! ## Relational `OpCode.wp` and `Op.wp` -/
 
 /-- Relational weakest-precondition semantics of `OpCode`.
@@ -842,6 +854,7 @@ unspecified results (NaN payloads, out-of-range/NaN `fptoui`/`fptosi`) quantify 
   | _, _, .sitofp _ f, (a, ()), post =>
       post (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toInt), ())
   | _, _, .fcvt f g, (a, ()), post => convertFloat f g a fun r => post (r, ())
+  | _, _, .vfcvt s d, (a, ()), post => convertFloatTree s d a fun r => post (r, ())
   | _, _, .prefetch _, (_, ()), post => post ()
   | _, _, .declassify _, (a, ()), post => post (a, ())
 
@@ -925,5 +938,17 @@ theorem convertFloat_mono (src dst : Fmt) (b : BitVec src.width)
   · exact fun hp r hr => h r (hp r hr)
   · exact h _
   · exact h _
+
+theorem convertFloatTree_mono : ∀ (s d : Ty) (a : Val s) {p q : Val d → Prop},
+    (∀ r, p r → q r) → convertFloatTree s d a p → convertFloatTree s d a q
+  | .float f, .float g, a, _, _, h, hp => convertFloat_mono f g a h hp
+  | .pair s1 s2, .pair d1 d2, (a1, a2), _, _, h, hp =>
+    convertFloatTree_mono s1 d1 a1
+      (fun r1 hr1 => convertFloatTree_mono s2 d2 a2 (fun r2 => h (r1, r2)) hr1) hp
+  | .bool, _, _, _, _, h, hp | .bits _, _, _, _, _, h, hp
+  | .float _, .bool, _, _, _, h, hp | .float _, .bits _, _, _, _, h, hp
+  | .float _, .pair _ _, _, _, _, h, hp
+  | .pair _ _, .bool, _, _, _, h, hp | .pair _ _, .bits _, _, _, _, h, hp
+  | .pair _ _, .float _, _, _, _, h, hp => h _ hp
 
 end LeanQbe.T

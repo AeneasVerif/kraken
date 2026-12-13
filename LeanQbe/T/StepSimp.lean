@@ -573,6 +573,10 @@ end WpRoSteps
     (post : Tup Val [.float g] → Prop) :
     OpCode.wp (.fcvt f g) args post = convertFloat f g args.1 (fun r => post (r, ())) := rfl
 
+@[t_step_simp] theorem opc_vfcvt (s d : Ty) (args : Tup Val [s])
+    (post : Tup Val [d] → Prop) :
+    OpCode.wp (.vfcvt s d) args post = convertFloatTree s d args.1 (fun r => post (r, ())) := rfl
+
 /-! ## 4. `TFlat` denotation and de Bruijn lookup step rules -/
 
 @[t_step_simp] theorem castTy_self {f : Ty → Type} :

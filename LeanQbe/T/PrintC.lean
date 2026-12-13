@@ -574,6 +574,21 @@ def cSimdCfg : PrintCKit.SimdCfg EmitM where
       s!"(({expr}.data[{limb}] >> {bit}U) & 1ULL) != 0ULL"
   isCpp := false
 
+/-- Emit recursive `vfcvt` assignment `dst = vfcvt(src, dst, a)`. -/
+def emitVfcvtAux : Ty → Ty → String → String → EmitM String
+  | .float f, .float g, dst, a => do
+    noteTy (.float f); noteTy (.float g)
+    pure s!"{dst} = tqbe_fcvt_{ppFmtChar f}_{ppFmtChar g}({a});"
+  | .pair s1 s2, .pair d1 d2, dst, a => do
+    noteTy (.pair s1 s2); noteTy (.pair d1 d2)
+    let (da, va) ← bindLocal (.pair s1 s2) a "_vfc"
+    let r1 ← emitVfcvtAux s1 d1 s!"{dst}.first" s!"{va}.first"
+    let r2 ← emitVfcvtAux s2 d2 s!"{dst}.second" s!"{va}.second"
+    pure s!"{da} {r1} {r2}"
+  | _, d, dst, a => do
+    noteTy d
+    pure s!"(void)({a}); {dst} = ({ppTy d}){ppZeroInit d};"
+
 /-- Emit recursive `pcmpMask` assignment `dst = pcmpMask(op, a, b)`. -/
 def emitPcmpMaskOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String :=
   let opE := ppCmpEnum op
@@ -708,6 +723,7 @@ def cOpCfg : PrintCKit.OpCfg EmitM where
   fcvt := fun src dst v a => do
     noteTy (.float src); noteTy (.float dst)
     pure s!"  {v} = tqbe_fcvt_{ppFmtChar src}_{ppFmtChar dst}({a});\n"
+  vfcvt := fun src dst v a => wrapDo <$> emitVfcvtAux src dst v a
 
 /-- Render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig →

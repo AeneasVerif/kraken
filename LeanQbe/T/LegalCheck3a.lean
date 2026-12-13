@@ -734,6 +734,84 @@ private theorem ArgsNormal_perm128HalfTup {target : LegalTarget} {Γ : List (Ty 
   · exact hz
   · split <;> assumption
 
+private theorem legalOp_fcvt_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} {Γ : List (Ty × VarKind)} {LG : Ctx K (LVar target K)}
+    (hc : CLegal target Γ LG) {f g : Fmt} {args₁ : Tup (Arg K) [.float f]}
+    {args₂ : Tup (Arg (LVar target K)) [.float f]} (hargs : TRel (ArgRel LG) args₁ args₂)
+    (hsupp : (target.supportsTy (.float f) && target.supportsTy (.float g)) = true)
+    {k : Tup (LVar target K) [.float g] → Expr K KL rs}
+    (hk : IsLegalCont target Γ Δ (fun Γ' res => ArgsNormal target Γ' res)
+      (fun res => k (res, ()))) :
+    (toTFlat (legalOp target (Op.mk (.fcvt f g) args₂) k) Γ.length Δ.length).isLegal
+      target Γ Δ = true := by
+  rcases args₂ with ⟨a, ⟨⟩⟩
+  simp only [Bool.and_eq_true] at hsupp
+  have hf : f ∈ target.floatFmts :=
+    (by simpa [LegalTarget.supportsTy] using hsupp.1 : f ∈ target.floatFmts ∧ f.width ≤ 64).1
+  have hg : g ∈ target.floatFmts :=
+    (by simpa [LegalTarget.supportsTy] using hsupp.2 : g ∈ target.floatFmts ∧ g.width ≤ 64).1
+  have ha := (legalArg_isNormal hc hsupp.1 (ArgRel_single hargs)).1
+  have hlegG : target.isLegalTy (.float g) = true := isLegalTy_float hg
+  dsimp only [legalOp, legalOpFcvt]
+  refine isLegal_let_op1_normal target (.fcvt f g) (legalArg target a).1 _ rfl
+    (isLegalOp_of_and2 (decide_eq_true hf) (decide_eq_true hg) rfl) ha hlegG ?_
+  exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegG, trivial⟩
+
+private theorem legalVfcvt_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} : ∀ (s d : Ty) {Γ : List (Ty × VarKind)},
+    target.supportsTy s = true → target.supportsTy d = true →
+    (xs : Tup (Arg K) (target.legalTys s)) → ArgsNormal target Γ xs →
+    {k : Tup (Arg K) (target.legalTys d) → Expr K KL rs} →
+    IsLegalCont target Γ Δ (fun Γ' res => ArgsNormal target Γ' res) k →
+    (toTFlat (legalVfcvt target s d xs k) Γ.length Δ.length).isLegal target Γ Δ = true
+  | .float f, .float g, Γ, hs, hd, (a, ()), ha, k, hk => by
+    have hf : f ∈ target.floatFmts :=
+      (by simpa [LegalTarget.supportsTy] using hs : f ∈ target.floatFmts ∧ f.width ≤ 64).1
+    have hg : g ∈ target.floatFmts :=
+      (by simpa [LegalTarget.supportsTy] using hd : g ∈ target.floatFmts ∧ g.width ≤ 64).1
+    have hlegG : target.isLegalTy (.float g) = true := isLegalTy_float hg
+    dsimp only [legalVfcvt]
+    refine isLegal_let_op1_normal target (.fcvt f g) a _ rfl
+      (isLegalOp_of_and2 (decide_eq_true hf) (decide_eq_true hg) rfl) ha.1 hlegG ?_
+    exact hk _ _ (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegG, trivial⟩
+  | .pair s1 s2, .pair d1 d2, Γ, hs, hd, xs, hxs, k, hk => by
+    have ⟨hs1, hs2⟩ := (Bool.and_eq_true _ _).mp hs
+    have ⟨hd1, hd2⟩ := (Bool.and_eq_true _ _).mp hd
+    have hsplit : (toTFlat
+        (splitLegalPair target s1 s2 xs fun a1 a2 =>
+         legalVfcvt target s1 d1 a1 fun r1 =>
+         legalVfcvt target s2 d2 a2 fun r2 =>
+         combineLegalPair target d1 d2 r1 r2 k) Γ.length Δ.length).isLegal target Γ Δ = true :=
+      splitLegalPair_isLegal target s1 s2 xs hxs fun Γ1 a1 a2 h1 ha1 ha2 =>
+        legalVfcvt_isLegal target s1 d1 hs1 hd1 a1 ha1 fun Γ2 r1 h2 hr1 =>
+          legalVfcvt_isLegal target s2 d2 hs2 hd2 a2 (ha2.mono h2) fun Γ3 r2 h3 hr2 =>
+            combineLegalPair_isLegal target d1 d2 r1 r2 (hr1.mono h3) hr2 fun Γ4 res h4 hres =>
+              hk Γ4 res (((h1.trans h2).trans h3).trans h4) hres
+    dsimp only [legalVfcvt]
+    split
+    · next hks =>
+      split
+      · next hkd =>
+        by_cases hvec : target.vecFloatOpSupported (.vfcvt (.pair s1 s2) (.pair d1 d2))
+            (.pair d1 d2) = true
+        · simp only [hvec, ↓reduceIte]
+          refine isLegal_let_op1_normal target (.vfcvt (.pair s1 s2) (.pair d1 d2))
+            (packedToTup hks xs).1 _ rfl
+            (isLegalOp_of_and3 hks hkd hvec rfl)
+            (ArgsNormal_packedToTup hks hxs).1 hkd ?_
+          exact hk _ _ (CtxExtends.cons _ _)
+            (ArgsNormal_tupToPacked hkd ⟨ArgNormal.head target Γ hkd, trivial⟩)
+        · simp only [Bool.eq_false_iff.mpr hvec, Bool.false_eq_true, ↓reduceIte]
+          exact hsplit
+      · exact hsplit
+    · exact hsplit
+  | .bool, _, Γ, _, hd, _, _, _, hk | .bits _, _, Γ, _, hd, _, _, _, hk
+  | .float _, .bool, Γ, _, hd, _, _, _, hk | .float _, .bits _, Γ, _, hd, _, _, _, hk
+  | .float _, .pair _ _, Γ, _, hd, _, _, _, hk
+  | .pair _ _, .bool, Γ, _, hd, _, _, _, hk | .pair _ _, .bits _, Γ, _, hd, _, _, _, hk
+  | .pair _ _, .float _, Γ, _, hd, _, _, _, hk =>
+    hk Γ _ (CtxExtends.refl Γ) (ArgsNormal_encodeImm (Γ := Γ) _ hd _)
+
 private theorem legalPerm128_isLegal (target : LegalTarget) {Δ : List (List Ty)}
     {rs : List Ty} {Γ : List (Ty × VarKind)} (imm : BitVec 8) (t : Ty)
     (ht : target.supportsTy t = true)
@@ -1412,20 +1490,13 @@ public theorem legalOp_isLegal_part2 (target : LegalTarget) {Δ : List (List Ty)
         (isLegalOp_of_and2 (decide_eq_true hf) (decide_eq_true hw) rfl) hsa hlegF ?_
       exact hcont1 k hk _ (.var Γ1.length, ()) (hExt1.trans (CtxExtends.cons _ _))
         ⟨ArgNormal.head target Γ1 hlegF, trivial⟩
-  | fcvt f g =>
+  | fcvt _ _ => exact legalOp_fcvt_isLegal target hc hargs hsupp (hcont1 k hk)
+  | vfcvt s d =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     simp only [Bool.and_eq_true] at hsupp
-    have hf : f ∈ target.floatFmts :=
-      (by simpa [LegalTarget.supportsTy] using hsupp.1 : f ∈ target.floatFmts ∧ f.width ≤ 64).1
-    have hg : g ∈ target.floatFmts :=
-      (by simpa [LegalTarget.supportsTy] using hsupp.2 : g ∈ target.floatFmts ∧ g.width ≤ 64).1
-    have ha := (legalArg_isNormal hc hsupp.1 (ArgRel_single hargs)).1
-    have hlegG : target.isLegalTy (.float g) = true := isLegalTy_float hg
-    dsimp only [legalOp]
-    refine isLegal_let_op1_normal target (.fcvt f g) (legalArg target a).1 _ rfl
-      (isLegalOp_of_and2 (decide_eq_true hf) (decide_eq_true hg) rfl) ha hlegG ?_
-    exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-      ⟨ArgNormal.head target Γ hlegG, trivial⟩
+    dsimp only [legalOp, legalOpVfcvt]
+    exact legalVfcvt_isLegal target s d hsupp.1 hsupp.2 (legalArg target a)
+      (legalArg_isNormal hc hsupp.1 (ArgRel_single hargs)) (hcont1 k hk)
   | prefetch h => exact legalOp_prefetch_isLegal target hv hc h hargs hsupp nv₁ hk
   | pcmpMask o t =>
     rcases args₂ with ⟨a, b, ⟨⟩⟩

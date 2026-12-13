@@ -96,6 +96,17 @@ theorem evalConvertFloat_core (src dst : Fmt) (b : BitVec src.width)
   | notANumber => simp only [hu] at hw; exact hw (canonNaN dst) (isFloatNaN_packedNaN dst)
   | finite _ _ _ _ | infinity _ | zero _ => simp only [hu] at hw; exact hw
 
+theorem evalConvertFloatTree_core : ∀ (s d : Ty) (a : Val s) {post : Val d → Prop},
+    convertFloatTree s d a post → post (evalConvertFloatTree s d a)
+  | .float f, .float g, a, _, hw => evalConvertFloat_core f g a hw
+  | .pair s1 s2, .pair d1 d2, (a1, a2), _, hw =>
+    evalConvertFloatTree_core s2 d2 a2 (evalConvertFloatTree_core s1 d1 a1 hw)
+  | .bool, _, _, _, hw | .bits _, _, _, _, hw
+  | .float _, .bool, _, _, hw | .float _, .bits _, _, _, hw
+  | .float _, .pair _ _, _, _, hw
+  | .pair _ _, .bool, _, _, hw | .pair _ _, .bits _, _, _, hw
+  | .pair _ _, .float _, _, _, hw => hw
+
 theorem float_eval?_sound {t : Ty} {res : Tup Val [t]} {post : Tup Val [t] → Prop}
     (ev : Option (Val t)) (h : ev.map (·, ()) = some res)
     (hguard : ∀ r, ev = some r → post (r, ())) :

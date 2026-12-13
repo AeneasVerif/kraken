@@ -743,6 +743,7 @@ def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tu
   | _, _, .uitofp _ _, _ => throw "PrintQbe: float opcode uitofp is not supported"
   | _, _, .sitofp _ _, _ => throw "PrintQbe: float opcode sitofp is not supported"
   | _, _, .fcvt _ _, _ => throw "PrintQbe: float opcode fcvt is not supported"
+  | _, _, .vfcvt _ _, _ => throw "PrintQbe: float opcode vfcvt is not supported"
   | _, _, .prefetch _, _ => throw "PrintQbe: opcode prefetch is not supported"
 
 def loadInstr : Ty → Except String String

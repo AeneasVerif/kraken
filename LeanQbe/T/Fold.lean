@@ -274,6 +274,12 @@ def evalConvertFloat (src dst : Fmt) (b : BitVec src.width) : BitVec dst.width :
   | .finite s m e _ => packFloat dst (Float.Model.UnpackedFloat.round dst.format s m e)
   | u => packFloat dst u
 
+def evalConvertFloatTree : (s d : Ty) → Val s → Val d
+  | .float f, .float g, a => evalConvertFloat f g a
+  | .pair s1 s2, .pair d1 d2, (a1, a2) =>
+    (evalConvertFloatTree s1 d1 a1, evalConvertFloatTree s2 d2 a2)
+  | _, d, _ => (Val.inhabited d).default
+
 /-- Evaluate an `OpCode` on concrete operand values when defined.
 Returns `none` on UB so undefined constant operations are kept in the IR.
 For float NaN results, returns `canonNaN` as a valid refinement of `OpCode.wp`. -/
@@ -397,6 +403,8 @@ def OpCode.eval? :
     some (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toInt), ())
   | _, _, .fcvt f g, (a, ()) =>
     some (evalConvertFloat f g a, ())
+  | _, _, .vfcvt s d, (a, ()) =>
+    some (evalConvertFloatTree s d a, ())
   | _, _, .prefetch _, (_, ()) => some ()
   | _, _, .declassify _, (a, ()) => some (a, ())
 

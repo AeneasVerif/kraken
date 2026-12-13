@@ -87,6 +87,20 @@ theorem convertFloat_conj (src dst : Fmt) (b : BitVec src.width)
   · exact ⟨hp, hq⟩
   · exact ⟨hp, hq⟩
 
+theorem convertFloatTree_conj : ∀ (s d : Ty) (a : Val s) {p q : Val d → Prop},
+    convertFloatTree s d a p → convertFloatTree s d a q →
+    convertFloatTree s d a (fun r => p r ∧ q r)
+  | .float f, .float g, a, _, _, hp, hq => convertFloat_conj f g a hp hq
+  | .pair s1 s2, .pair d1 d2, (a1, a2), _, _, hp, hq =>
+    convertFloatTree_conj s1 d1 a1 hp hq |>
+      convertFloatTree_mono s1 d1 a1 fun _ ⟨h1, h2⟩ =>
+        convertFloatTree_conj s2 d2 a2 h1 h2
+  | .bool, _, _, _, _, hp, hq | .bits _, _, _, _, _, hp, hq
+  | .float _, .bool, _, _, _, hp, hq | .float _, .bits _, _, _, _, hp, hq
+  | .float _, .pair _ _, _, _, _, hp, hq
+  | .pair _ _, .bool, _, _, _, hp, hq | .pair _ _, .bits _, _, _, _, hp, hq
+  | .pair _ _, .float _, _, _, _, hp, hq => ⟨hp, hq⟩
+
 /-- Every `OpCode` satisfies conjunctive weakest preconditions (`wp p ∧ wp q → wp (p ∧ q)`). -/
 theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val sig)
     {p q : Tup Val rs → Prop} (hp : code.wp args p) (hq : code.wp args q) :
@@ -127,6 +141,9 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
   | fcvt f g =>
     rcases args with ⟨a, ⟨⟩⟩
     exact convertFloat_conj f g a hp hq
+  | vfcvt s d =>
+    rcases args with ⟨a, ⟨⟩⟩
+    exact convertFloatTree_conj s d a hp hq
   | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
     | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
     | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2

@@ -578,6 +578,12 @@ theorem wp_let_fcvt_eq (f g : Fmt) (args : Tup (Arg Val) [.float f])
       convertFloat f g args.1.val fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
+theorem wp_let_vfcvt_eq (s d : Ty) (args : Tup (Arg Val) [s])
+    (k : Tup Val [d] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.vfcvt s d) args) k) m =
+      convertFloatTree s d args.1.val fun r => wp Γ Q X (k (r, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
 /-! ## Named-result scalar operation specs (`wp_addc` style) for every scalar opcode -/
 
 theorem wp_copy {t : Ty} (a : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
@@ -1286,6 +1292,11 @@ theorem wp_fcvt (f g : Fmt) (a : Arg Val (.float f)) (k : Tup Val [.float g] →
     (h : convertFloat f g a.val fun r => wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fcvt f g) (a, ())) k) m := by
   rw [wp_let_mk1]; simpa [OpCode.wp_fcvt] using h
+
+theorem wp_vfcvt (s d : Ty) (a : Arg Val s) (k : Tup Val [d] → Expr Val Cont rs)
+    (h : convertFloatTree s d a.val fun r => wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.vfcvt s d) (a, ())) k) m := by
+  rw [wp_let_mk1]; simpa [OpCode.wp_vfcvt] using h
 
 theorem wp_prefetch (h : PrefetchHint) (a : Arg Val i64) (k : Tup Val [] → Expr Val Cont rs)
     (hk : wp Γ Q X (k ()) m) :

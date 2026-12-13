@@ -208,6 +208,8 @@ private def decodeOpCode2 (nm : Name) (a0 a1 : Lean.Expr) : Option AnyOpCode :=
     let n ← decodeNat a0; let f ← decodeFmt a1; return ⟨[.bits n], [.float f], .sitofp n f⟩
   | ``LeanQbe.T.OpCode.fcvt => do
     let f ← decodeFmt a0; let g ← decodeFmt a1; return ⟨[.float f], [.float g], .fcvt f g⟩
+  | ``LeanQbe.T.OpCode.vfcvt => do
+    let s ← decodeTy a0; let d ← decodeTy a1; return ⟨[s], [d], .vfcvt s d⟩
   | ``LeanQbe.T.OpCode.ternlog => do
     let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t, t], [t], .ternlog t i⟩
   | ``LeanQbe.T.OpCode.shufd => do

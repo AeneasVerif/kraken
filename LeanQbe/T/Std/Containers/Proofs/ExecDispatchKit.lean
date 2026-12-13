@@ -41,6 +41,7 @@ open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
+local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.u64ToLeBytes)
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open scoped LeanQbe.T.FC
 

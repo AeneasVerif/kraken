@@ -766,6 +766,7 @@ structure OpCfg (m : Type → Type) where
   fptoi : Bool → Fmt → Nat → String → String → m String
   itofp : Bool → Nat → Fmt → String → String → m String
   fcvt : Fmt → Fmt → String → String → m String
+  vfcvt : Ty → Ty → String → String → m String
 
 /-- Render any `OpCode sig rs` statement binding `outs` from `args` via `cfg`. -/
 def ppOpCodeWith {m : Type → Type} [Monad m] (cfg : OpCfg m) :
@@ -914,6 +915,7 @@ def ppOpCodeWith {m : Type → Type} [Monad m] (cfg : OpCfg m) :
   | _, _, .uitofp n f, (v, _), (a, _) => cfg.itofp false n f v (ppArgWith cfg.ppVal a)
   | _, _, .sitofp n f, (v, _), (a, _) => cfg.itofp true n f v (ppArgWith cfg.ppVal a)
   | _, _, .fcvt src dst, (v, _), (a, _) => cfg.fcvt src dst v (ppArgWith cfg.ppVal a)
+  | _, _, .vfcvt src dst, (v, _), (a, _) => cfg.vfcvt src dst v (ppArgWith cfg.ppVal a)
   | _, _, .prefetch _, _, (a, _) => pure s!"  (void)({ppArgWith cfg.ppVal a});\n"
 
 /-- Language configuration for shared PHOAS `Expr` / `Blocks` traversal (`ppE`, `ppB`). -/

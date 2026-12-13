@@ -327,8 +327,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
   have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
       none := by rcases hm816 with rfl | rfl <;> rfl
   have htvfF : tryFuseVecFma T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
-    dsimp only [tryFuseVecFma]; cases T.toIsa.vec.vffmaMem? <;> rfl
+      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
   simp only [helF, hczF, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htsbmF, htacF,
     htmaF, htmzOpF, htamF, htvfF, hmapN, hnone_or] at hl
   dsimp only [pickK, pd] at hpickEq
@@ -1181,12 +1180,11 @@ private theorem lowerOpBody_finZ32 {zl : Bool} {G : VCtx} {nv k : Nat} {m : Mem 
 private theorem tryFuseVecFma_tag {I : Isa} {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res : List I.Directive × FlagMask}
-    (hvf : tryFuseVecFma I st vh code args dsts = some res) : opTag code = 23 := by
+    (hvf : tryFuseVecFma I st vh code args dsts = some res) :
+    opTagIn maskVecMem (opTag code) = true := by
   dsimp only [tryFuseVecFma] at hvf
-  cases hfn : I.vec.vffmaMem? <;> rw [hfn] at hvf
-  · rega_absurd hvf
-  · revert hvf; cases code <;> intro hvf <;>
-      first | rfl | rega_absurd hvf
+  revert hvf; cases code <;> intro hvf <;>
+    first | rfl | rega_absurd hvf
 
 private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
@@ -1204,23 +1202,23 @@ private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : Varia
         (tupDstVecs dsts ++ T.vec.vecScratch) clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  cases codeN using OpCode.cases_ffma with
+  cases codeN using OpCode.cases_vecMem with
   | other _ hne => rw [tryFuseVecFma_tag hvf] at hne; cases hne
   | ffma t0 =>
     dsimp only [tryFuseVecFma] at hvf
-    cases hfn : T.toIsa.vec.vffmaMem? with
-    | none => rw [hfn] at hvf; rega_absurd hvf
-    | some fn =>
-      rw [hfn] at hvf
-      rcases argsN with ⟨aN, bN, cN, u⟩; cases u
-      rcases args₁N with ⟨a₁, b₁, c₁, u⟩; cases u
-      rcases dsts with ⟨d0, u⟩; cases u
-      cases bN with
-      | imm _ => rega_absurd hvf
-      | var xb =>
-        cases d0 with
-        | vec vd =>
-          dsimp only at hvf
+    rcases argsN with ⟨aN, bN, cN, u⟩; cases u
+    rcases args₁N with ⟨a₁, b₁, c₁, u⟩; cases u
+    rcases dsts with ⟨d0, u⟩; cases u
+    cases bN with
+    | imm _ => rega_absurd hvf
+    | var xb =>
+      cases d0 with
+      | vec vd =>
+        dsimp only at hvf
+        cases hfn : T.toIsa.vec.vffmaMem? with
+        | none => rw [hfn] at hvf; rega_absurd hvf
+        | some fn =>
+          rw [hfn] at hvf
           cases hm : st.memDefs.find? xb with
           | none => rw [hm] at hvf; rega_absurd hvf
           | some p =>
@@ -1254,7 +1252,44 @@ private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : Varia
                   hpaH hloadS hpcH hwpN hc fun s' ⟨⟨rvs, hP, hdh⟩, hmem'⟩ hfr =>
                   kont s' rvs hP (.cons hdh .nil) hmem' hfr
             · rw [dite_eq_right htb] at hvf; rega_absurd hvf
-        | _ => rega_absurd hvf
+      | _ => rega_absurd hvf
+  | vfcvt sTy dTy =>
+    dsimp only [tryFuseVecFma] at hvf
+    rcases argsN with ⟨aN, u⟩; cases u
+    rcases args₁N with ⟨a₁, u⟩; cases u
+    rcases dsts with ⟨d0, u⟩; cases u
+    cases aN with
+    | imm _ => rega_absurd hvf
+    | var x =>
+      cases d0 with
+      | vec vd =>
+        dsimp only at hvf
+        cases hfn : T.toIsa.vec.vfcvtMem? with
+        | none => rw [hfn] at hvf; rega_absurd hvf
+        | some fn =>
+          rw [hfn] at hvf
+          cases hm : st.memDefs.find? x with
+          | none => rw [hm] at hvf; rega_absurd hvf
+          | some p =>
+            rcases p with ⟨tx, addrArg⟩; rw [hm] at hvf; dsimp only at hvf
+            by_cases htx : tx = sTy
+            · rw [dite_eq_left htx] at hvf; subst htx
+              rcases hargsN with _ | ⟨haRel, _⟩
+              cases haRel with
+              | var hmem =>
+                rename_i v₁
+                obtain ⟨addr₁, haRel1, hload1⟩ := (hM x tx addrArg hm).2 v₁ hmem
+                obtain ⟨addr, h1, haddrG, haddrEv⟩ := tryAddr_ok hA haRel1 hvf
+                have hloadS : loadVal (T.mach.mem s) tx (addr.eval (T.mach.getGpr s)) =
+                    some v₁ := by
+                  rw [haddrEv]; exact loadVal_frame hI.2.2.2.1 hload1
+                have hvdNs : vd ∉ T.vec.vecScratch := not_vecScratch_of_isAllocVec
+                  (hdv vd (by simp [tupDstVecs, tupFlatMap, PDst.vecs]))
+                refine T.vecSpec.vfcvtMem_spec hfn h1 haddrG hvdNs hloadS hwpN hc
+                  fun s' ⟨⟨rvs, hP, hdh⟩, hmem'⟩ hfr =>
+                  kont s' rvs hP (.cons hdh .nil) hmem' hfr
+            · rw [dite_eq_right htx] at hvf; rega_absurd hvf
+      | _ => rega_absurd hvf
 
 private theorem lowerOpBody_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip : Nat}
