@@ -62,7 +62,11 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
   | .vpternlogd d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
-  | .vmovIn _ _ m | .movIn _ _ m => m.usedLabels
+  | .addss _ m | .addsd _ m | .subss _ m | .subsd _ m | .mulss _ m | .mulsd _ m | .divss _ m
+  | .divsd _ m | .sqrtss _ m | .sqrtsd _ m | .minss _ m | .minsd _ m | .maxss _ m | .maxsd _ m
+  | .cvtss2sd _ m | .cvtsd2ss _ m | .ucomiss _ m | .ucomisd _ m | .comiss _ m | .comisd _ m
+  | .cvttss2si _ _ m | .cvttsd2si _ _ m => m.usedLabels
+  | .vmovIn _ _ m | .movIn _ _ m | .cvtsi2ss _ _ m | .cvtsi2sd _ _ m => m.usedLabels
   | .vmovOut _ d _ | .movOut _ d _ => d.usedLabels
   | .vmovq _ _ | .movq _ _ | .vzeroupper => []
 

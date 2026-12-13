@@ -71,6 +71,21 @@ theorem MachineData.movScalar_mono [AddressSize] (s : MachineData) (n : Width) (
     simp (disch := exact fun l hl => hb l (by simp_all [AvxRegOrMem.usedLabels, RegOrMem.usedLabels]))
       only [MachineData.movScalar, RegOrMem.interp_mono hL, MachineData.set_mono hL]
 
+theorem AvxRegOrMem.interpScalar_mono [AddressSize] (src : AvxRegOrMem .W128) (n : Width)
+    (hb : ∀ l ∈ src.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
+    (ret : n.type → MachineData → Effects) :
+    @AvxRegOrMem.interpScalar L₁ _ src n s p ret = @AvxRegOrMem.interpScalar L₂ _ src n s p ret := by
+  cases src with
+  | avx => rfl
+  | mem a => exact RegOrMem.interp_mono hL (.mem a) hb s p ret
+
+theorem MachineData.sseScalar_mono [AddressSize] (s : MachineData) (n m : Width) (d : AvxReg .W128)
+    (src : AvxRegOrMem .W128) (hb : ∀ l ∈ src.usedLabels, (L₁.label? l).isSome)
+    (op : m.type → n.type → m.type) (p : Std.Rco Int64) (next : MachineData → Effects) :
+    @MachineData.sseScalar L₁ _ s n m d src op p next =
+      @MachineData.sseScalar L₂ _ s n m d src op p next :=
+  AvxRegOrMem.interpScalar_mono hL src n hb s p _
+
 theorem Operand.interp_mono {w} [AddressSize] (o : Operand w)
     (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
@@ -130,7 +145,8 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
         | exact fun (l : Label) hl => hb l (by simp [AvxOperation.usedLabels, hl])) only
       [AvxOperation.interp, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
        AvxRegOrMem.interp_mono hL, MachineData.set_mono hL, MachineData.setAvx_mono hL,
-       MachineData.setAvxLegacy_mono hL, MachineData.movScalar_mono hL]
+       MachineData.setAvxLegacy_mono hL, MachineData.movScalar_mono hL,
+       AvxRegOrMem.interpScalar_mono hL, MachineData.sseScalar_mono hL]
 
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)

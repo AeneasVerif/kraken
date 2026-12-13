@@ -1,5 +1,16 @@
-{"version": "1.1.0",
+{"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [],
+ "packages":
+ [{"url": "https://github.com/kim-em/lean-x86-float",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "6e4f0bc525ceb0993ae1547918fce7fba4172388",
+   "name": "x86float",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "6e4f0bc525ceb0993ae1547918fce7fba4172388",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
  "name": "Kraken",
- "lakeDir": ".lake"}
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

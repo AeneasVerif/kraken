@@ -232,6 +232,10 @@ declare_affixes avx_ps
 declare_affixes avx_ps_pd extends avx_ps
   | /-- Packed double-precision floating-point (64-bit lanes). -/         "pd"
 
+declare_affixes sse_ss_sd
+  | /-- Scalar single-precision floating-point (the low 32 bits). -/       "ss"
+  | /-- Scalar double-precision floating-point (the low 64 bits). -/       "sd"
+
 declare_affixes avx_dqa
   | /-- Default aligned packed integer move. -/                           ""
   | /-- 32-bit doubleword elements. -/                                    "32"
@@ -366,6 +370,46 @@ syntax &"pshufb" : x64_avx_op
 syntax &"sha256msg1" : x64_avx_op
 /-- Perform a final calculation for the next four SHA-256 message dwords. -/
 syntax &"sha256msg2" : x64_avx_op
+
+/-- SSE scalar floating-point mnemonics (`src, dst`, with an xmm register `dst`). -/
+declare_syntax_cat x64_sse_scalar_op (behavior := both)
+/-- Add scalar floating-point values. -/
+syntax_affixed (suffixes := sse_ss_sd) "add" : x64_sse_scalar_op
+/-- Subtract scalar floating-point values (`dst - src`). -/
+syntax_affixed (suffixes := sse_ss_sd) "sub" : x64_sse_scalar_op
+/-- Multiply scalar floating-point values. -/
+syntax_affixed (suffixes := sse_ss_sd) "mul" : x64_sse_scalar_op
+/-- Divide scalar floating-point values (`dst / src`). -/
+syntax_affixed (suffixes := sse_ss_sd) "div" : x64_sse_scalar_op
+/-- Square root of a scalar floating-point value. -/
+syntax_affixed (suffixes := sse_ss_sd) "sqrt" : x64_sse_scalar_op
+/-- Minimum of scalar floating-point values (`src` unless `dst < src`). -/
+syntax_affixed (suffixes := sse_ss_sd) "min" : x64_sse_scalar_op
+/-- Maximum of scalar floating-point values (`src` unless `dst > src`). -/
+syntax_affixed (suffixes := sse_ss_sd) "max" : x64_sse_scalar_op
+/-- Unordered compare of scalar floating-point values, setting ZF, PF and CF. -/
+syntax_affixed (suffixes := sse_ss_sd) "ucomi" : x64_sse_scalar_op
+/-- Ordered compare of scalar floating-point values, setting ZF, PF and CF. -/
+syntax_affixed (suffixes := sse_ss_sd) "comi" : x64_sse_scalar_op
+/-- Convert a scalar single-precision value to double precision. -/
+syntax &"cvtss2sd" : x64_sse_scalar_op
+/-- Convert a scalar double-precision value to single precision. -/
+syntax &"cvtsd2ss" : x64_sse_scalar_op
+
+/-- Signed integer to scalar floating-point conversion mnemonics (`cvtsi2ss*`, `cvtsi2sd*`). -/
+declare_syntax_cat x64_cvtsi2s_op (behavior := both)
+/-- Convert a signed integer to single precision. -/
+syntax_affixed (suffixes := lq) "cvtsi2ss" : x64_cvtsi2s_op
+/-- Convert a signed integer to double precision. -/
+syntax_affixed (suffixes := lq) "cvtsi2sd" : x64_cvtsi2s_op
+
+/-- Scalar floating-point to signed integer conversion mnemonics, truncating (`cvttss2si*`,
+    `cvttsd2si*`). -/
+declare_syntax_cat x64_cvtts2si_op (behavior := both)
+/-- Convert a single-precision value to a signed integer, truncating. -/
+syntax_affixed (suffixes := lq) "cvttss2si" : x64_cvtts2si_op
+/-- Convert a double-precision value to a signed integer, truncating. -/
+syntax_affixed (suffixes := lq) "cvttsd2si" : x64_cvtts2si_op
 
 /-- SSE/AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_imm_op (behavior := both)
@@ -517,6 +561,9 @@ syntax withPosition(x64_ext_mov_op ppSpace lineEq x64_operand ", " lineEq x64_re
 syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_sse_scalar_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_cvtsi2s_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_cvtts2si_op ppSpace lineEq x64_avx_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr

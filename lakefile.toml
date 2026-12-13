@@ -28,3 +28,8 @@ supportInterpreter = true
 name = "att2intel"
 root = "Att2Intel"
 supportInterpreter = true
+
+[[require]]
+name = "x86float"
+git = "https://github.com/kim-em/lean-x86-float"
+rev = "6e4f0bc525ceb0993ae1547918fce7fba4172388"

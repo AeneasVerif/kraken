@@ -141,6 +141,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
+  let scalar (mn : String) (d : AvxReg .W128) (x : AvxRegOrMem .W128) := s!"{mn} {avxRm aw x}, {avxReg d}"
+  -- A memory source does not determine the width of the integer.
+  let intSuffix {n} : RegOrMem n → String | .reg _ => "" | .mem _ => suffix n
   match op with
   | .movups d x => two "movups" d x
   | .vmovups d x => two "vmovups" d x
@@ -162,6 +165,30 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .movq d x => s!"movq {avxReg x}, {avxReg d}"
   | .movss d x => two "movss" d x
   | .movsd d x => two "movsd" d x
+  | .addss d x => scalar "addss" d x
+  | .addsd d x => scalar "addsd" d x
+  | .subss d x => scalar "subss" d x
+  | .subsd d x => scalar "subsd" d x
+  | .mulss d x => scalar "mulss" d x
+  | .mulsd d x => scalar "mulsd" d x
+  | .divss d x => scalar "divss" d x
+  | .divsd d x => scalar "divsd" d x
+  | .sqrtss d x => scalar "sqrtss" d x
+  | .sqrtsd d x => scalar "sqrtsd" d x
+  | .minss d x => scalar "minss" d x
+  | .minsd d x => scalar "minsd" d x
+  | .maxss d x => scalar "maxss" d x
+  | .maxsd d x => scalar "maxsd" d x
+  | .cvtss2sd d x => scalar "cvtss2sd" d x
+  | .cvtsd2ss d x => scalar "cvtsd2ss" d x
+  | .ucomiss a b => scalar "ucomiss" a b
+  | .ucomisd a b => scalar "ucomisd" a b
+  | .comiss a b => scalar "comiss" a b
+  | .comisd a b => scalar "comisd" a b
+  | .cvtsi2ss _ d x => s!"cvtsi2ss{intSuffix x} {rm aw x}, {avxReg d}"
+  | .cvtsi2sd _ d x => s!"cvtsi2sd{intSuffix x} {rm aw x}, {avxReg d}"
+  | .cvttss2si _ d x => s!"cvttss2si {avxRm aw x}, {reg d}"
+  | .cvttsd2si _ d x => s!"cvttsd2si {avxRm aw x}, {reg d}"
   | .vmovdqu d x => two "vmovdqu" d x
   | .vmovIn n d x => s!"{vmovName n} {rm aw x}, {avxReg d}"
   | .vmovOut n d x => s!"{vmovName n} {avxReg x}, {rm aw d}"

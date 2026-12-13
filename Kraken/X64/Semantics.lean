@@ -13,6 +13,7 @@ public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
 public import Kraken.X64.SIMD
 public import Lean.ToExpr
+public import X86Float.API
 meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
@@ -846,6 +847,52 @@ def MachineData.movScalar [Labels] [AddressSize] (s : MachineData) (n : Width) (
   | .mem a, .avx r => s.set (.mem a : Dst n) ((s.zmms.get r).take n.bits) p next
   | .mem a, .mem b => (RegOrMem.mem b : RegOrMem n).interp s p (fun v s => s.set (.mem a) v p next)
 
+/-- The low `n` bits of an xmm register, or `n` bits of memory: the source of a scalar operation. -/
+def AvxRegOrMem.interpScalar [Labels] [AddressSize] (src : AvxRegOrMem .W128) (n : Width)
+    (s : MachineData) (p : Std.Rco Int64) (ret : n.type → MachineData → Effects) : Effects :=
+  match src with
+  | .avx r => ret ((s.zmms.get r).take n.bits) s
+  | .mem a => (RegOrMem.mem a : RegOrMem n).interp s p ret
+
+/-- A legacy SSE scalar operation: the low `m` bits of `dst` become `op` of themselves and of the
+`n`-bit source; every other bit of `dst` is kept. -/
+def MachineData.sseScalar [Labels] [AddressSize] (s : MachineData) (n m : Width) (dst : AvxReg .W128)
+    (src : AvxRegOrMem .W128) (op : m.type → n.type → m.type) (p : Std.Rco Int64)
+    (next : MachineData → Effects) : Effects :=
+  src.interpScalar n s p (fun b s =>
+    let d := s.zmms.get dst
+    next (s.setAvxLegacyReg dst (d.replaceLow (op (d.take m.bits) b))))
+
+/-- The status flags of an RFLAGS value. -/
+def StatusFlags.ofRflags (r : BitVec 64) : StatusFlags :=
+  { cf := r[0], pf := r[2], af := r[4], zf := r[6], sf := r[7], of := r[11] }
+
+/-- `cvtsi2ss` of an `n`-bit signed integer; a narrower one is sign-extended to 32 bits. -/
+def Width.cvtsi2ss : (n : Width) → n.type → BitVec 32
+  | .W64, v => X86Float.F32.ofInt64 v
+  | .W32, v => X86Float.F32.ofInt32 v
+  | .W16, v | .W8, v => X86Float.F32.ofInt32 (v.signExtend 32)
+
+/-- `cvtsi2sd` of an `n`-bit signed integer; a narrower one is sign-extended to 32 bits. -/
+def Width.cvtsi2sd : (n : Width) → n.type → BitVec 64
+  | .W64, v => X86Float.F64.ofInt64 v
+  | .W32, v => X86Float.F64.ofInt32 v
+  | .W16, v | .W8, v => X86Float.F64.ofInt32 (v.signExtend 32)
+
+/-- `cvttss2si` into an `n`-bit register; a narrower one gets the low `n` bits of the 32-bit
+result. -/
+def Width.cvttss2si : (n : Width) → BitVec 32 → n.type
+  | .W64, a => X86Float.F32.cvtt64 a
+  | .W32, a => X86Float.F32.cvtt32 a
+  | .W16, a | .W8, a => (X86Float.F32.cvtt32 a).setWidth _
+
+/-- `cvttsd2si` into an `n`-bit register; a narrower one gets the low `n` bits of the 32-bit
+result. -/
+def Width.cvttsd2si : (n : Width) → BitVec 64 → n.type
+  | .W64, a => X86Float.F64.cvtt64 a
+  | .W32, a => X86Float.F64.cvtt32 a
+  | .W16, a | .W8, a => (X86Float.F64.cvtt32 a).setWidth _
+
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
@@ -900,6 +947,34 @@ match i with
   | .movq dst src => next (s.setAvxLegacyReg dst (((s.zmms.get src).take 64).zeroExtend _))
   | .movss dst src => s.movScalar .W32 dst src p next
   | .movsd dst src => s.movScalar .W64 dst src p next
+  -- Scalar floating point, in the default environment (round to nearest even, exceptions masked)
+  | .addss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.add p next
+  | .addsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.add p next
+  | .subss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.sub p next
+  | .subsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.sub p next
+  | .mulss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.mul p next
+  | .mulsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.mul p next
+  | .divss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.div p next
+  | .divsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.div p next
+  | .sqrtss dst src => s.sseScalar .W32 .W32 dst src (fun _ b => X86Float.F32.sqrt b) p next
+  | .sqrtsd dst src => s.sseScalar .W64 .W64 dst src (fun _ b => X86Float.F64.sqrt b) p next
+  | .minss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.min p next
+  | .minsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.min p next
+  | .maxss dst src => s.sseScalar .W32 .W32 dst src X86Float.F32.max p next
+  | .maxsd dst src => s.sseScalar .W64 .W64 dst src X86Float.F64.max p next
+  | .cvtss2sd dst src => s.sseScalar .W32 .W64 dst src (fun _ b => X86Float.F32.toF64 b) p next
+  | .cvtsd2ss dst src => s.sseScalar .W64 .W32 dst src (fun _ b => X86Float.F64.toF32 b) p next
+  -- `ucomis*` and `comis*` differ only in which NaNs raise invalid.
+  | .ucomiss a b | .comiss a b => b.interpScalar .W32 s p (fun b s =>
+    next { s with status := .ofRflags (X86Float.F32.cmpRflags ((s.zmms.get a).take 32) b) })
+  | .ucomisd a b | .comisd a b => b.interpScalar .W64 s p (fun b s =>
+    next { s with status := .ofRflags (X86Float.F64.cmpRflags ((s.zmms.get a).take 64) b) })
+  | .cvtsi2ss n dst src => src.interp s p (fun v s =>
+    next (s.setAvxLegacyReg dst ((s.zmms.get dst).replaceLow (n.cvtsi2ss v))))
+  | .cvtsi2sd n dst src => src.interp s p (fun v s =>
+    next (s.setAvxLegacyReg dst ((s.zmms.get dst).replaceLow (n.cvtsi2sd v))))
+  | .cvttss2si n dst src => src.interpScalar .W32 s p (fun a s => next (s.setReg dst (n.cvttss2si a)))
+  | .cvttsd2si n dst src => src.interpScalar .W64 s p (fun a s => next (s.setReg dst (n.cvttsd2si a)))
   | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
   | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))

@@ -1160,6 +1160,47 @@ info: ⸨prog|
   movapd %xmm7, 16(%rsp)
 ⸩
 
+-- SSE scalar floating point: the destination is an xmm register, and the integer width of
+-- `cvtsi2ss`/`cvtsi2sd` comes from the register or the suffix.
+#guard ⸨instr| addsd %xmm2, %xmm1 ⸩ = Instr.avx .W64 .W128 (.addsd (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| sqrtss (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.sqrtss (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| ucomisd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.ucomisd (.xmm .mm0) (.avx (.xmm .mm1)))
+#guard ⸨instr| cvtsi2sd %eax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.cvtsi2sd .W32 (.xmm .mm0) (.reg .eax))
+#guard ⸨instr| cvtsi2ssq (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.cvtsi2ss .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| cvttsd2si %xmm0, %eax ⸩ = Instr.avx .W64 .W128 (.cvttsd2si .W32 .eax (.avx (.xmm .mm0)))
+#guard ⸨instr| cvttss2siq %xmm0, %rax ⸩ = Instr.avx .W64 .W128 (.cvttss2si .W64 .rax (.avx (.xmm .mm0)))
+
+/-- error: could not infer operand width -/
+#guard_msgs in
+#check ⸨prog| cvtsi2sd (%rax), %xmm0 ⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| addsd %xmm0, %ymm1 ⸩
+
+/--
+info: ⸨prog|
+  addss %xmm0, %xmm1
+  maxsd 8(%rsp), %xmm2
+  cvtsd2ss %xmm3, %xmm4
+  comiss (%rax), %xmm5
+  cvtsi2sdq %rax, %xmm6
+  cvtsi2ssl (%rsp), %xmm7
+  cvttsd2si %xmm8, %r9d⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  addss %xmm0, %xmm1
+  maxsd 8(%rsp), %xmm2
+  cvtsd2ss %xmm3, %xmm4
+  comiss (%rax), %xmm5
+  cvtsi2sd %rax, %xmm6
+  cvtsi2ssl (%rsp), %xmm7
+  cvttsd2si %xmm8, %r9d
+⸩
+
 end sse_and_vex
 
 section prefetch_instructions
