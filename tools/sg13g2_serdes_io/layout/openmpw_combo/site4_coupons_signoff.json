@@ -1,0 +1,311 @@
+{
+  "schema_version": "1.0-openmpw-combo-site4-coupons",
+  "top_cell": "combo_site4_coupons",
+  "gds_file": "layout/openmpw_combo/combo_site4_coupons.gds",
+  "cdl_file": "layout/openmpw_combo/combo_site4_coupons.cdl",
+  "gds_size_bytes": 1183464,
+  "gds_sha256": "e84acb5f60f31d4f9efd0479e3f407ae6ebd642f4a85cf4e8142406ad40bc28e",
+  "cdl_sha256": "be134afac6788425ee10994eec2c2d3a681dff0ad9dbfc5be41ddffe9b0ab4b8",
+  "coupon_count": 7,
+  "drc_deck": "run_drc.py --no_density --antenna (sg13g2_maximal + FEOL/BEOL/LU/TGO/OffGrid + antenna)",
+  "lvs_settings": "run_mode=deep, allow_unmatched_ports=false, no_simplify=true, combine_devices=true, top_lvl_pins=true, no_series_res=true, no_parallel_res=true",
+  "coupons": {
+    "cal_gsg_open": {
+      "name": "cal_gsg_open",
+      "has_devices": false,
+      "lvs_mode": null,
+      "width_um": 284.0,
+      "height_um": 118.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSG",
+      "sig_pads": [
+        [
+          "PAD_CAL_OPEN",
+          0.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        0.0,
+        98.0
+      ],
+      "ports": [],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": false,
+          "match": true,
+          "verdict": "N/A (pure passive metal de-embedding/spiral coupon, 0 active/PDK devices)"
+        },
+        "pass": true
+      }
+    },
+    "cal_gsg_short": {
+      "name": "cal_gsg_short",
+      "has_devices": false,
+      "lvs_mode": null,
+      "width_um": 284.0,
+      "height_um": 118.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSG",
+      "sig_pads": [],
+      "gnd_pt": [
+        0.0,
+        92.0
+      ],
+      "ports": [],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": false,
+          "match": true,
+          "verdict": "N/A (pure passive metal de-embedding/spiral coupon, 0 active/PDK devices)"
+        },
+        "pass": true
+      }
+    },
+    "cal_gsg_thru": {
+      "name": "cal_gsg_thru",
+      "has_devices": false,
+      "lvs_mode": null,
+      "width_um": 284.0,
+      "height_um": 298.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "2x_facing_GSG",
+      "cpw_length_um": 150.0,
+      "cpw_tm2_w_um": 3.2,
+      "cpw_gap_um": 6.4,
+      "cpw_tm1_shield_w_um": 28.0,
+      "sig_pads": [
+        [
+          "PAD_CAL_THRU",
+          0.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        -100.0,
+        78.0
+      ],
+      "ports": [],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": false,
+          "match": true,
+          "verdict": "N/A (pure passive metal de-embedding/spiral coupon, 0 active/PDK devices)"
+        },
+        "pass": true
+      }
+    },
+    "cal_tm1_ind_clean": {
+      "name": "cal_tm1_ind_clean",
+      "has_devices": false,
+      "lvs_mode": null,
+      "width_um": 384.0,
+      "height_um": 224.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSSG",
+      "spiral_od_um": 69.4,
+      "spiral_turns": 2,
+      "tm2_shapes_in_halo": 0,
+      "overhead_tm2_straps": null,
+      "sig_pads": [
+        [
+          "PAD_CAL_TM1_IND_CLEAN",
+          -50.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        0.0,
+        220.0
+      ],
+      "gnd_layer": "TM1",
+      "ports": [],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": false,
+          "match": true,
+          "verdict": "N/A (pure passive metal de-embedding/spiral coupon, 0 active/PDK devices)"
+        },
+        "pass": true
+      }
+    },
+    "cal_tm1_ind_ovtm2": {
+      "name": "cal_tm1_ind_ovtm2",
+      "has_devices": false,
+      "lvs_mode": null,
+      "width_um": 384.0,
+      "height_um": 224.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSSG",
+      "spiral_od_um": 69.4,
+      "spiral_turns": 2,
+      "tm2_shapes_in_halo": 4,
+      "overhead_tm2_straps": {
+        "width_um": 10.0,
+        "pitch_um": 40.0,
+        "centers_x_um": [
+          -40.0,
+          0.0,
+          40.0
+        ]
+      },
+      "sig_pads": [
+        [
+          "PAD_CAL_TM1_IND_OVTM2",
+          -50.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        0.0,
+        220.0
+      ],
+      "gnd_layer": "TM2",
+      "ports": [],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": false,
+          "match": true,
+          "verdict": "N/A (pure passive metal de-embedding/spiral coupon, 0 active/PDK devices)"
+        },
+        "pass": true
+      }
+    },
+    "cal_tm2_ind_vco": {
+      "name": "cal_tm2_ind_vco",
+      "has_devices": true,
+      "lvs_mode": "deep",
+      "width_um": 384.0,
+      "height_um": 296.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSSG",
+      "pcell": {
+        "cell": "inductor3",
+        "w_um": 5.0,
+        "s_um": 2.1,
+        "d_um": 71.0,
+        "nr_r": 2
+      },
+      "sig_pads": [
+        [
+          "PAD_CAL_VCO_A",
+          -50.0,
+          38.0
+        ],
+        [
+          "PAD_CAL_VCO_B",
+          50.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        0.0,
+        292.0
+      ],
+      "gnd_layer": "TM1",
+      "ports": [
+        "PAD_A",
+        "PAD_B",
+        "VSS"
+      ],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": true,
+          "run_mode": "deep",
+          "no_simplify": true,
+          "top_lvl_pins": true,
+          "allow_unmatched_ports": false,
+          "no_series_res": true,
+          "no_parallel_res": true,
+          "match": true,
+          "verdict": "2026-12-13 16:09:41 +0000: Memory Usage (431672K) : INFO : Congratulations! Netlists match."
+        },
+        "pass": true
+      }
+    },
+    "cal_esd_tlp_pad": {
+      "name": "cal_esd_tlp_pad",
+      "has_devices": true,
+      "lvs_mode": "deep",
+      "width_um": 372.0,
+      "height_um": 326.0,
+      "pad_pitch_um": 100.0,
+      "pad_pattern": "GSG_TLP (TLP_VSS / TLP_PAD / TLP_VDD)",
+      "sig_pads": [
+        [
+          "PAD_TLP_PAD",
+          0.0,
+          38.0
+        ],
+        [
+          "PAD_TLP_VDD",
+          100.0,
+          38.0
+        ]
+      ],
+      "gnd_pt": [
+        -100.0,
+        38.0
+      ],
+      "gnd_layer": "TM2",
+      "ports": [
+        "TLP_PAD",
+        "TLP_VDD",
+        "TLP_VSS"
+      ],
+      "verification": {
+        "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+        "sg13g2_maximal_drc_by_category": {},
+        "sg13g2_maximal_drc_passed": true,
+        "flat_lvs": {
+          "applicable": true,
+          "run_mode": "deep",
+          "no_simplify": true,
+          "top_lvl_pins": true,
+          "allow_unmatched_ports": false,
+          "no_series_res": true,
+          "no_parallel_res": true,
+          "match": true,
+          "verdict": "2026-12-13 16:09:52 +0000: Memory Usage (440876K) : INFO : Congratulations! Netlists match."
+        },
+        "pass": true
+      }
+    }
+  },
+  "combined_top_verification": {
+    "sg13g2_maximal_drc_no_density_antenna_violations": 0,
+    "sg13g2_maximal_drc_by_category": {},
+    "sg13g2_maximal_drc_passed": true,
+    "flat_lvs": {
+      "applicable": true,
+      "run_mode": "deep",
+      "no_simplify": true,
+      "top_lvl_pins": true,
+      "allow_unmatched_ports": false,
+      "no_series_res": true,
+      "no_parallel_res": true,
+      "match": true,
+      "verdict": "2026-12-13 16:09:54 +0000: Memory Usage (441268K) : INFO : Congratulations! Netlists match."
+    },
+    "pass": true
+  },
+  "all_gates_pass": true
+}

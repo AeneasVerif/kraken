@@ -1,0 +1,251 @@
+{
+  "schema_version": "1.0-openmpw-combo-2x2mm-signoff",
+  "project": "SiGeLink-Ultra 4-Site IHP OpenMPW Combo Die (ihp-sg13g2)",
+  "top_cell": "sigelink_openmpw_combo_2x2mm",
+  "gds_file": "layout/openmpw_combo/sigelink_openmpw_combo_2x2mm.gds",
+  "gds_unfilled_file": "layout/openmpw_combo/sigelink_openmpw_combo_2x2mm_unfilled.gds",
+  "cdl_file": "layout/openmpw_combo/sigelink_openmpw_combo_2x2mm.cdl",
+  "gds_size_bytes": 84794540,
+  "gds_sha256": "4ffea406f60f7f4d9401b3ca5cafb6605cae31301e88e1a60ecf8388086839f2",
+  "gds_unfilled_sha256": "8cfbbc60b3d8c4bc507a0703a9fa19a03d41bf37311d90ab8830ce205480ea8b",
+  "cdl_sha256": "f3029cb2aa4c9b7feb90e593ae49b53dde95cd26ec5f57c776c0079154a6aa7f",
+  "component_sha256": {
+    "site1_optB_gds": "df738b966225c84d01608f7afeee237b6d25515f60426eb3383d732f5a0b37cb",
+    "site2_optA_gds": "4e8c870c85d3e1139ee36e8b42c55e0bf3444d29acecd6a802b12a9c969fd692",
+    "site3_dig_gds": "67e9da3440bd32667d7f8705d81f8d248ed22bad17668a9e766b86175d230c99",
+    "site3_ana_gds": "b3bdda5c8b6af4a5ec1737557ff1223ce13cc0986eea6911d1da541d63b54326",
+    "site4_coupons_gds": "e84acb5f60f31d4f9efd0479e3f407ae6ebd642f4a85cf4e8142406ad40bc28e"
+  },
+  "die_geometry": {
+    "width_um": 2000.0,
+    "height_um": 2000.0,
+    "area_mm2": 4.0,
+    "exact_400um_density_multiple": true,
+    "sealring": "SG13_dev::sealring(w=1950u, l=1950u)",
+    "single_top_cell_verified": true,
+    "top_cell_count_filled": 1,
+    "top_cell_count_unfilled": 1
+  },
+  "floorplan_and_isolation": {
+    "placements_um": {
+      "north_io": [
+        75.0,
+        1680.0
+      ],
+      "mux": [
+        1230.0,
+        1490.0
+      ],
+      "site1_optB_0x22C4": [
+        245.0,
+        1295.0
+      ],
+      "site2_optA_0x22C2_R180": [
+        1445.0,
+        1455.0
+      ],
+      "site3_dig_0x22C8": [
+        604.0,
+        500.0
+      ],
+      "site3_ana_0x22C8": [
+        1072.0,
+        500.0
+      ],
+      "site3_tx_bridged_t": [
+        1420.0,
+        65.0
+      ],
+      "site3_rx_bridged_t_R90": [
+        1935.0,
+        738.0
+      ]
+    },
+    "isolation_metrics_um": {
+      "tx_coil_to_vco_um": 548.7,
+      "tx_coil_to_rx_coil_um": 605.8,
+      "tx_pad_to_rx_pad_um": 794.2,
+      "tx_launch_to_tile_edge_um": 136.3,
+      "rx_launch_to_tile_edge_um": 125.2,
+      "site4_min_dist_to_vco_um": 674.2,
+      "site4_dist_to_vco_by_coupon_um": {
+        "cal_gsg_open": 1112.6,
+        "cal_esd_tlp_pad": 674.2,
+        "cal_tm1_ind_clean": 847.4,
+        "cal_tm1_ind_ovtm2": 796.0,
+        "cal_tm2_ind_vco": 847.0,
+        "cal_gsg_short": 697.0,
+        "cal_gsg_thru": 821.2
+      }
+    },
+    "ua_route_lengths_um": {
+      "PAD_UA0_ATEST": 247.7,
+      "PAD_UA1_VCO_DIV": 196.2,
+      "PAD_UA2_TH_P": 144.7,
+      "PAD_UA3_TH_N": 105.3,
+      "PAD_UA4_VREF_EXT": 156.9,
+      "PAD_UA5_KELVIN": 208.4
+    },
+    "top_ports_count": 35,
+    "top_ports": [
+      "PAD_CAL_VCO_A",
+      "PAD_CAL_VCO_B",
+      "PAD_ENA_S1_OPTB",
+      "PAD_ENA_S2_OPTA",
+      "PAD_ENA_S3_UNCH",
+      "PAD_IOVDD",
+      "PAD_IOVSS",
+      "PAD_REF_CLK",
+      "PAD_RST_N",
+      "PAD_RXN",
+      "PAD_RXP",
+      "PAD_SAFE_KILL_N",
+      "PAD_SPI_CS_N",
+      "PAD_SPI_MISO",
+      "PAD_SPI_MOSI",
+      "PAD_SPI_SCK",
+      "PAD_TLP_PAD",
+      "PAD_TLP_VDD",
+      "PAD_TXN",
+      "PAD_TXP",
+      "PAD_UA0_ATEST",
+      "PAD_UA1_VCO_DIV",
+      "PAD_UA2_TH_P",
+      "PAD_UA3_TH_N",
+      "PAD_UA4_VREF_EXT",
+      "PAD_UA5_KELVIN",
+      "PAD_UO_DIV_MON",
+      "PAD_UO_SYNC_ERR",
+      "PAD_VAPWR_S2",
+      "PAD_VCC_S3",
+      "PAD_VDD_IO",
+      "PAD_VDD_S3",
+      "PAD_VDPWR_S1",
+      "PAD_VDPWR_S2",
+      "PAD_VSS"
+    ],
+    "site_io_mux_gates": 14,
+    "erc_summary": {
+      "top_ports": 35,
+      "unique_subckts": 68,
+      "leaf_mos_defs": 2681,
+      "leaf_bjt_defs": 366,
+      "floating_cmos_gates": 0,
+      "floating_hbt_bases": 0
+    }
+  },
+  "signoff_gates": {
+    "sg13g2_maximal_drc_no_density_antenna": {
+      "total": 0,
+      "categories": {},
+      "rc": 0,
+      "pass": true
+    },
+    "density_drc_all_9_layers": {
+      "total": 0,
+      "categories": {},
+      "rc": 0,
+      "pass": true
+    },
+    "fill_and_sealring_isolation": {
+      "sealring_circuit_overlaps": 0,
+      "fill_isolation": {
+        "Activ": {
+          "filler_polys": 103420,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "GatPoly": {
+          "filler_polys": 103420,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M1": {
+          "filler_polys": 112127,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M2": {
+          "filler_polys": 148621,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M3": {
+          "filler_polys": 114268,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M4": {
+          "filler_polys": 132253,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M5": {
+          "filler_polys": 125663,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "TM1": {
+          "filler_polys": 16777,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "TM2": {
+          "filler_polys": 19480,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        }
+      },
+      "pass": true
+    },
+    "strict_prefill_lvs": {
+      "run_mode": "deep (all non-inductor3 devices flattened; inductor3 scoped for 0 rogue LA/LB/LC ports)",
+      "no_simplify": true,
+      "top_lvl_pins": true,
+      "allow_unmatched_ports": false,
+      "combine_devices": true,
+      "no_series_res": true,
+      "no_parallel_res": true,
+      "extracted_top_ports": 35,
+      "expected_top_ports": 35,
+      "rogue_promoted_ports": 0,
+      "subckts_matched": 1,
+      "subckts_mismatched": 0,
+      "subckts_skipped": 0,
+      "verdict_line": "2026-12-13 22:23:57 +0000: Memory Usage (1730244K) : INFO : Congratulations! Netlists match.",
+      "pass": true
+    },
+    "unified_3site_ams_smoke": {
+      "simulator": "Icarus Verilog (-g2012)",
+      "sites_verified": [
+        "Site 1 Option B (0x22C4)",
+        "Site 2 Option A (0x22C2)",
+        "Site 3 Unchained (0x22C8)"
+      ],
+      "site3_features_verified": [
+        "tx_slew_cfg=2'b10",
+        "dcc_en=1",
+        "rf_ext_en=1",
+        "DIV_MON mux",
+        "PAD_SAFE_KILL_N"
+      ],
+      "miso_contention_events": 0,
+      "log_lines": [
+        "PASS Site 1: ID=0x22c4 ALIVE=0xa55a",
+        "PASS Site 2: ID=0x22c2 ALIVE=0xa55a",
+        "PASS Site 3: ID=0x22c8 ALIVE=0xa55a",
+        "PASS Site 3 CSR02: tx_slew_cfg=10 dcc_en=1 rf_ext_en=1",
+        "PASS Site 3 DIV_MON: 34 edges observed cleanly via combo_site_io_mux",
+        "PASS PAD_SAFE_KILL_N: active-low kill cleanly zeroed blk_en_mask",
+        "ALL_3SITE_AMS_SMOKE_TESTS_PASS",
+        "/tmp/openmpw_combo_2x2_hq38fot0/tb_combo_3site_ams_smoke.sv:145: $finish called at 10665000 (1ps)"
+      ],
+      "pass": true
+    }
+  },
+  "companion_signoff_files": {
+    "site3": "layout/openmpw_combo/combo_site3_signoff.json",
+    "site4": "layout/openmpw_combo/site4_coupons_signoff.json"
+  },
+  "all_gates_pass": true
+}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""SiGeLink-Ultra (IHP SG13G2 Rev 6.3/6.4) Reproducibility & Repository Hygiene Audit.
+"""SiGeLink-Ultra (IHP SG13G2 4-Site OpenMPW Combo Die) Reproducibility & Repository Hygiene Audit.
 
 Verifies:
   1. Every staged .py script passes ast.parse and executable scripts carry line-1 shebangs.
   2. Every staged .sh script passes `bash -n` and carries a line-1 shebang.
-  3. All 19 authoritative primary signoff JSON files (+ staged reference JSONs) parse with
+  3. All 27 authoritative primary signoff JSON files (+ 4 staged reference JSONs) parse with
      0 NaN/Infinity and every signoff pass flag evaluates to True.
   4. Every staged text/script/doc/JSON/CDL/RTL/SPICE file has 0 hardcoded home paths and
      0 conversation UUIDs.
@@ -43,8 +43,24 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "sim/results/reproducibility_audit.json"
 MAX_FILE_BYTES = 100 * 1024  # 102,400 B
 
-# Authoritative 19 primary signoff JSONs -> committed generator script(s)
+# Authoritative 27 primary signoff JSONs -> committed generator script(s)
 PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
+    "layout/openmpw_combo/openmpw_combo_signoff.json": [
+        "layout/openmpw_combo/build_openmpw_combo_2x2mm.py",
+        "layout/openmpw_combo/combo_router_utils.py",
+    ],
+    "layout/openmpw_combo/combo_site3_signoff.json": [
+        "layout/openmpw_combo/site3_unchained_analog.py",
+    ],
+    "layout/openmpw_combo/site4_coupons_signoff.json": [
+        "layout/openmpw_combo/site4_cal_coupons.py",
+    ],
+    "sim/results/site3_unchained_signoff.json": [
+        "sim/verify_site3_unchained_rcpex.py",
+    ],
+    "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json": [
+        "eval_pcb/gen_combo_adapter_kicad.py",
+    ],
     "sim/results/post_em_signoff.json": ["sim/verify_post_em_signoff.py"],
     "sim/results/tx_ffe_dac_signoff.json": ["sim/verify_tx_ffe_dac_signoff.py"],
     "sim/results/rev63_si_polish.json": ["sim/verify_rev63_si_polish.py"],
@@ -116,9 +132,10 @@ REFERENCE_JSONS: list[str] = [
     "sim/results/tt2x2_process_canaries.json",
     "eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json",
     "eval_pcb/sigelink_eval_carrier/kicad_erc_report.json",
+    "eval_pcb/sigelink_combo_adapter/combo_adapter_stackup.json",
 ]
 
-# Curated Rev 6.3/6.4 text/script/doc/JSON/CDL/RTL/SPICE/PCB staging manifest (all <= 100 KiB)
+# Curated text/script/doc/JSON/CDL/RTL/SPICE/PCB staging manifest (all <= 100 KiB)
 STAGING_FILES: list[str] = sorted(
     set(
         [
@@ -135,6 +152,13 @@ STAGING_FILES: list[str] = sorted(
             "eval_pcb/sigelink_eval_carrier/sheet_analog_frontend.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sheet_dut_host.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sigelink_eval_bom.csv",
+            # KiCad 8 4-Site OpenMPW Combo Die COB/RF adapter mezzanine
+            "eval_pcb/gen_combo_adapter_kicad.py",
+            "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pro",
+            "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_sch",
+            "eval_pcb/sigelink_combo_adapter/sheet_combo_die_and_rf.kicad_sch",
+            "eval_pcb/sigelink_combo_adapter/sheet_combo_site3_power.kicad_sch",
+            "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter_bom.csv",
             # Portable docs
             "docs/sigelink_ultra_signoff_report.md",
             "docs/sigelink_ultra_si_characterization_report.md",
@@ -151,9 +175,11 @@ STAGING_FILES: list[str] = sorted(
             "rtl/sg13g2_prbs128_gf2.v",
             "rtl/tt_um_sigelink_canary_2x2_compact.v",
             "rtl/tt_um_sigelink_2x2_canary.v",
+            "rtl/tt_um_sigelink_unchained_dig.v",
             "rtl/tb_v3_1_signoff.sv",
             "rtl/tb_optA_compact_signoff.sv",
             "rtl/tb_optB_canary_signoff.sv",
+            "rtl/tb_site3_unchained_signoff.sv",
             # Active LibreLane PnR configs, SDCs, templates
             "pnr/dig_v3_1_signoff/config.json",
             "pnr/dig_v3_1_signoff/macro.sdc",
@@ -170,6 +196,11 @@ STAGING_FILES: list[str] = sorted(
             "pnr/tt_2x2_canary_dig/pnr_exclude_icg.cells",
             "pnr/tt_2x2_canary_dig/synth_exclude_icg.cells",
             "pnr/tt_2x2_canary_dig/tt_4x2_dig_template.def",
+            "pnr/combo_site3_dig/config.json",
+            "pnr/combo_site3_dig/macro.sdc",
+            "pnr/combo_site3_dig/pin_order.cfg",
+            "pnr/combo_site3_dig/pnr_exclude_icg.cells",
+            "pnr/combo_site3_dig/synth_exclude_icg.cells",
             "pnr/tt_templates/ihp_tt_analog_2x2.def",
             "pnr/tt_templates/ihp_tt_block_2x2_pgvdd.def",
             "pnr/tt_templates/ihp_tt_block_4x2_pgvdd.def",
@@ -191,10 +222,13 @@ STAGING_FILES: list[str] = sorted(
             "layout/tt_canary_analog/tt_canary_optB_4x2_analog.cdl",
             "layout/top_assemblies/tt_um_sigelink_analog_2x2_top.lef",
             "layout/top_assemblies/tt_um_sigelink_digital_4x2_top.lef",
-            # Fast device char script, portable BiCMOS RC PEX engine & Rev 6.4 figure generator
+            "layout/openmpw_combo/combo_site3_unchained_analog.cdl",
+            "layout/openmpw_combo/combo_site4_coupons.cdl",
+            # Fast device char script, portable BiCMOS RC PEX engine & figure generators
             "sim/char_devices.py",
             "sim/sg13g2_bicmos_pex.py",
             "sim/generate_rev64_figures.py",
+            "sim/generate_combo_figure.py",
         ]
         + REFERENCE_JSONS
         + list(PRIMARY_JSON_GENERATORS.keys())
@@ -298,6 +332,8 @@ def find_legacy_orphans() -> dict[str, list[str]]:
         ROOT / "layout/tt_canary_analog",
         ROOT / "layout/top_assemblies",
         ROOT / "layout/analog_core",
+        ROOT / "layout/openmpw_combo",
+        ROOT / "eval_pcb/sigelink_combo_adapter",
     ]:
         if not scan_dir.is_dir():
             continue
@@ -457,8 +493,9 @@ def main() -> int:
         uuid_scan_txt = txt
         if rel.endswith((".kicad_sch", ".kicad_pro")):
             uuid_scan_txt = KICAD_ELEM_UUID_RE.sub("", uuid_scan_txt)
-        elif rel == "eval_pcb/gen_eval_kicad.py":
+        elif rel in ("eval_pcb/gen_eval_kicad.py", "eval_pcb/gen_combo_adapter_kicad.py"):
             uuid_scan_txt = KICAD_NS_UUID_RE.sub("", uuid_scan_txt)
+            uuid_scan_txt = KICAD_ELEM_UUID_RE.sub("", uuid_scan_txt)
         us = UUID_RE.findall(uuid_scan_txt)
         if hs:
             home_hits.append({"file": rel, "count": len(hs)})
@@ -529,6 +566,7 @@ def main() -> int:
         "layout/top_assemblies/tt_um_sigelink_analog_2x2_top.cdl",
         "layout/top_assemblies/tt_um_sigelink_digital_4x2_top.cdl",
         "layout/top_assemblies/sigelink_ultra_mpw_top.cdl",
+        "layout/openmpw_combo/sigelink_openmpw_combo_2x2mm.cdl",
     ]
     clone_top_cdls_absent = False
     with tempfile.TemporaryDirectory(

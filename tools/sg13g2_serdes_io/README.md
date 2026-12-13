@@ -1,24 +1,29 @@
-# SiGeLink-Ultra (IHP SG13G2 Rev 6.5 — Phase-1 Hardened Silicon Canaries)
+# SiGeLink-Ultra (IHP SG13G2 — 4-Site 2.0 × 2.0 mm IHP OpenMPW Combo Die)
 
-Pre-silicon BiCMOS silicon-canary test vehicles, hardened 4-layer KiCad 8 evaluation carrier PCB, live Python-drives-RTL bring-up CLI, and archived exploratory SerDes/RF I/O reference targeting the open-source **IHP SG13G2** 130 nm SiGe:C BiCMOS PDK.
+Pre-silicon 4-site `2.0 × 2.0 mm` (`4.00 mm²`) BiCMOS test-chip package (`sigelink_openmpw_combo_2x2mm`), hardened 4-layer KiCad 8 evaluation carrier PCB + COB/40 GHz RF adapter mezzanine, multi-site Python-drives-RTL bring-up CLI, and archived exploratory SerDes/RF I/O reference targeting the open-source **IHP SG13G2** 130 nm SiGe:C BiCMOS PDK (IHP OpenMPW-only tapeout scope).
 
-> **Status:** Pre-silicon design and verification package (Rev 6.5). All circuit, `<= 0.75 µm` 3D electromagnetic, digital strict-OCV (`250 ps / ±5%`) timing, physical `sg13g2_maximal` DRC / `-rd no_simplify=true` Flat LVS, real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors), and mixed-signal results reported below come from open-source EDA simulations and foundry verification decks. No silicon has been fabricated yet. **Active Phase-1 Tapeout Deliverables:** Option B (`4×2`, `1.20 V` single-rail, `0x22C4`), Option A (`2×2`, derated `<= 3.30 V` OpenMPW, `0x22C2`), the hardened KiCad 8 eval carrier PCB (`129` BOM items, `0/77` single-pin nets), and the live co-sim bring-up CLI (`IverilogPipeTransport`, `<= 10 MHz` SPI cap), targeting a confirmed SG13G2 BiCMOS shuttle or the planned **4-site `~2.0 × 2.0 mm` OpenMPW combo die**. **Archived Exploratory Study:** The `14.08 mm²` full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE library are retained as an archived exploratory/schematic study and are **not pursued for tapeout right now**; see [Verification Scope, Caveats & Limitations](#verification-scope-caveats--limitations) and [Phased Silicon Roadmap](#phased-silicon-roadmap).
+> **Status:** Pre-silicon design and verification package. All circuit, `<= 0.75 µm` 3D electromagnetic, digital strict-OCV (`250 ps / ±5%`) timing, physical `sg13g2_maximal` DRC / `density.drc` / `-rd no_simplify=true` LVS, real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors), and mixed-signal results reported below come from open-source EDA simulations and foundry verification decks. No silicon has been fabricated yet. **Primary Integrated IHP OpenMPW Tapeout Vehicle:** The **4-Site `2.0 × 2.0 mm` (`4.00 mm²`) IHP OpenMPW Combo Die (`sigelink_openmpw_combo_2x2mm`)** combining verbatim hardened **Site 1 Option B (`0x22C4`)**, verbatim hardened **Site 2 Option A (`0x22C2`)**, **Site 3 Unchained (`0x22C8`)** (`TM2` VCO + `100 µm` Bridged-T GSSG + `tx_slew_cap2_1v2` + `dcc_hr_1v2`), and **Site 4's 7 passive/TLP calibration coupons**, paired with the hardened KiCad 8 carrier (`129` BOM, `0/77` single-pin nets), Combo Die COB/RF mezzanine (`44` BOM, `0/53` single-pin nets, `4/4` ERC mutations), and multi-site bring-up CLI (`1,010` live SPI transfers across `0x22C4`/`0x22C2`/`0x22C8`). **IHP OpenMPW-only scope** (no Europractice fallback needed). **Archived Exploratory Study:** The `14.08 mm²` full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE library are retained honestly as an archived exploratory/schematic study and are **not pursued for tapeout right now**; see [Verification Scope, Caveats & Limitations](#verification-scope-caveats--limitations) and [Phased Silicon Roadmap](#phased-silicon-roadmap).
 
 ---
 
-## Architecture & Phase-1 Deliverables Overview
+## Architecture & 4-Site OpenMPW Combo Die Overview
 
-**Active Phase-1 Tapeout Deliverables:**
-1. **Option B Single-Rail `4×2` Canary (`tt_um_sigelink_digital_4x2_top`, `854.40 × 313.74 µm`, SPI ID `0x22C4`):** Stock `1.20 V ± 5%` single-rail (`0 VAPWR`, `0 ua[]`, `0 TopMetal2`, `0 ThickGateOx`) digital+analog loopback tile matching `ihp_tt_block_4x2_pgvdd.def` to `0 nm`. Hardened with a **4-stage CML `/16` + 3-stage CMOS `/8` = `/128` divider**, passing **`6/6` true slow-hot `SS 125 °C / 1.14 V` (`mos_ss + hbt_wcs + Rpex×1.58 / Cpex×1.10`) exact `/128.0`**, **`FF -40 °C / 1.26 V + +25% Q` @ `0.5 ps` `max V_CE = 1.298 V < 1.35 V`**, **strict `250 ps / ±5%` OCV OpenSTA (`0` violations)**, **`0` `sg13g2_maximal --no_density --antenna` DRC**, and **real `-rd no_simplify=true` Flat LVS MATCH**.
-2. **Option A Analog `2×2` Canary (`tt_um_sigelink_analog_2x2_top`, `419.52 × 313.74 µm`, SPI ID `0x22C2`):** Derated **`VAPWR <= 3.30 V`** LDO-regulated (`2.40 V` CML) + `1.20 V` digital loopback tile with 8 `ua[0..7]` analog test hooks matching `ihp_tt_analog_2x2.def` (for OpenMPW / planned 4-site `~2.0 × 2.0 mm` combo die). Hardened with **`0` `npn13G2v` catchers**, cascoded bandgap `Q_bg_2`, **`12/12` as-built LDO Middlebrook `PM >= 83.5°`**, **`18–22 µs` `2 nH` trap bondwire load step (`-1.38%/+0.49%`)**, **direct PSRR `38.3 dB @ 10 kHz`**, **`N=50` real-bandgap global-MOS MC `2.409 V ± 84.7 mV`**, **`SS 125 °C / 3.15 V + ×1.58 R` PASS**, **`FF -40 °C / 3.30 V + +25% Q` @ `0.5 ps` `max V_CE = 1.301 V` (`Δf = 0.078%`)**, **strict `250 ps / ±5%` OCV OpenSTA (`0` violations)**, **`0` `sg13g2_maximal --no_density --antenna` DRC**, and **real `-rd no_simplify=true` Flat LVS MATCH**.
-3. **Hardened KiCad 8 Eval Carrier PCB (`eval_pcb/sigelink_eval_carrier/`):** 4-layer RO4350B/FR-4 schematic hierarchy + **`129`-component / `408`-pin / `0/77` single-pin-net** ERC-clean BOM (`$196.35` key BOM, every sheet `<= 100 KiB`) with hardware-bounded **`VDPWR` (`1.080–1.306 V`, open-pot `1.317 V <= 1.320 V`, `10.8k/2.37k`)** and **`VAPWR` (`2.940–3.273 V`, open-pot `3.297 V <= 3.300 V`, `29.4k/3.57k`)**, `BAV199` clamps, `ua[4] <= 1.250 V` divider, and direct passive Kelvin `SMA_KELVIN_UA5` PSRR tap.
-4. **Live-Co-Sim Host Bring-Up CLI (`scripts/sigelink_bringup.py`):** Supports FT232H, Linux `spidev`, mock, and **true Python-drives-RTL `IverilogPipeTransport` co-simulation** (`289` live SPI transfers on OptB `0x22C4` + `417` live SPI transfers on OptA `0x22C2`, all PASS) with a hard **`<= 10 MHz` SPI clock cap**.
+**Primary Integrated IHP OpenMPW Tapeout Vehicle (`layout/openmpw_combo/sigelink_openmpw_combo_2x2mm.gds`):**
+- **Top-Level Die (`sigelink_openmpw_combo_2x2mm`, `2000.0 × 2000.0 µm = 4.00 mm²`, `35` ports):** Exact `5×5` (`400 µm`) density-tile die framed with official `SG13_dev::sealring(w=1950u, l=1950u)`, `16` North `sg13g2_io` pads, `6` North-East Option A analog pads (`PAD_UA0..5`, `105.3–247.7 µm` TM1), `15` West isolated dual-bondwire power & star-ground pads, South TX / East RX `100 µm` Bridged-T GSSG launches (`136.3 / 125.2 µm` to tile edge; `548.7 µm` TX↔VCO, `605.8 µm` TX↔RX coil, `794.2 µm` TX↔RX pad), and a `14`-gate `combo_site_io_mux`. Passes **`0` full `sg13g2_maximal` DRC**, **`0` `density.drc` across all 9 layers**, **`0` sealring/fill overlaps across `876,029` filler polygons**, **strict pre-fill `-rd no_simplify=true` LVS MATCH (`35/35` ports, `0` rogue, `0` floating gates/bases)**, and **unified 3-site Icarus Verilog AMS smoke (`0` MISO contention)** (`layout/openmpw_combo/openmpw_combo_signoff.json`).
+- **Site 1 — Option B Single-Rail `4×2` Canary (`tt_um_sigelink_digital_4x2_top`, `854.40 × 313.74 µm`, SPI ID `0x22C4`, placed verbatim @ `(245, 1295)`):** Stock `1.20 V ± 5%` single-rail (`0 VAPWR`, `0 ua[]`, `0 TopMetal2`, `0 ThickGateOx`) tile with **4-stage CML `/16` + 3-stage CMOS `/8` = `/128` divider**, passing **`6/6` true slow-hot `SS 125 °C / 1.14 V` (`mos_ss + hbt_wcs + Rpex×1.58 / Cpex×1.10`) exact `/128.0`**, **`FF -40 °C / 1.26 V + +25% Q` @ `0.5 ps` `max V_CE = 1.298 V < 1.35 V`**, **strict `250 ps / ±5%` OCV OpenSTA (`SS 256.33 MHz`, `0` violations)**, **`0` `sg13g2_maximal` DRC**, and **`-rd no_simplify=true` Flat LVS MATCH**.
+- **Site 2 — Option A Analog `2×2` Canary (`tt_um_sigelink_analog_2x2_top`, `419.52 × 313.74 µm`, SPI ID `0x22C2`, placed verbatim @ `(1445, 1455)` R180):** Derated **`VAPWR <= 3.30 V`** LDO-regulated (`2.40 V` CML) + `1.20 V` digital tile with **`0` `npn13G2v` catchers**, cascoded bandgap `Q_bg_2`, `PAD_UA0..5` wired `105.3–247.7 µm` on TM1, **`12/12` as-built LDO Middlebrook `PM >= 83.5°`**, **`18–22 µs` `2 nH` trap bondwire load step (`-1.38%/+0.49%`)**, **direct PSRR `38.3 dB @ 10 kHz`**, **`N=50` real-bandgap global-MOS MC `2.409 V ± 84.7 mV`**, **`SS 125 °C / 3.15 V + ×1.58 R` PASS**, **`FF -40 °C / 3.30 V + +25% Q` @ `0.5 ps` `max V_CE = 1.301 V` (`Δf = 0.078%`)**, **strict `250 ps / ±5%` OCV OpenSTA (`SS 250.78 MHz`, `0` violations)**, **`0` `sg13g2_maximal` DRC**, and **`-rd no_simplify=true` Flat LVS MATCH**.
+- **Site 3 — Unchained Performance (`tt_um_sigelink_unchained_dig` + `combo_site3_unchained_analog`, SPI ID `0x22C8`):** Native `1.20 V` (`0 ThickGateOx`, isolated `VDD_S3` + `VCC_S3`) high-speed site (`422.4 × 325.08 µm` dig + `493.29 × 322.54 µm` analog, `80` ports, `796` devices, `0.0 µm²` VCO halo intrusion) integrating **`SG13_dev::inductor3` `TM2` VCO**, **4-stage CML `/16`**, **`tx_slew_cap2_1v2`**, **`dcc_hr_1v2`**, and **external `32 Gb/s` South TX / East RX `100 µm` Bridged-T GSSG launches**. Digital closes **strict `250 ps / ±5%` OCV `SS +0.465 ns / 282.9 MHz`** (`0` violations, `3/3` full-`INTERCONNECT` SDF GLS **`9/9` PASS**). Physical passes **`0` `sg13g2_maximal` DRC** & **`-rd no_simplify=true` Flat LVS MATCH** (`combo_site3_signoff.json`). Real BiCMOS RC-PEX (`0` Magic err, `684 R / 1,108 C = 11.58 pF`, `site3_unchained_signoff.json`) verifies: **`TT` `13.77–17.26 GHz`**, **`397.1 mVppd`** external `32 Gb/s` TX, **`3.98×`** `tx_slew_cap2_1v2` rise-time slowdown (`31.34–124.67 ps`), **`10.1×`** `dcc_hr_1v2` DCD reduction (`3.237 → 0.320 ps`), **`SS 125 °C / 1.14 V / ×1.58 R` `13.07–16.58 GHz`** (exact `/128.0`), **`FF -40 °C / 1.26 V / +25% Q` @ `0.5 ps` `max V_CE = 1.325 V < 1.35 V`** (`Δ 0.24–0.36%`), and `0.373 µA` off leakage.
+- **Site 4 — 7 Passive & TLP Calibration Coupons (`combo_site4_coupons`, `site4_coupons_signoff.json`):** `cal_gsg_open`, `cal_gsg_short`, `cal_gsg_thru`, `cal_tm1_ind_clean`, `cal_tm1_ind_ovtm2`, `cal_tm2_ind_vco` (`PAD_CAL_VCO_A/B`), and `cal_esd_tlp_pad` (`PAD_TLP_PAD/VDD`), placed `674.2–1112.6 µm` from the Site 3 VCO. All `7/7` coupons and combined top pass **`0` `sg13g2_maximal` DRC** and **strict `-rd no_simplify=true` LVS MATCH**.
+- **Companion KiCad 8 Eval Carrier + Combo Mezzanine & Multi-Site CLI:**
+  - **Eval Carrier (`eval_pcb/sigelink_eval_carrier/`):** 4-layer RO4350B/FR-4 (`129` BOM, `$196.35`, `408` pins, `0/77` single-pin nets) with hardware-bounded `VDPWR <= 1.317 V` (`10.8k/2.37k`) & `VAPWR <= 3.297 V` (`29.4k/3.57k`), `BAV199` clamps, `ua[4] <= 1.250 V`, and passive Kelvin `SMA_KELVIN_UA5` PSRR tap.
+  - **Combo Die COB/RF Mezzanine (`eval_pcb/sigelink_combo_adapter/`):** `75 × 65 mm` 4-layer RO4350B/Isola 370HR ENEPIG adapter (`44` BOM, `$231.60`, `166` pins, **`0/53` single-pin nets**, **`4/4` ERC mutation tests caught**, max sheet `86,542 B`) docking directly to `J_TT_QFN_DOCK`, adding a hardware-bounded Site 3 `1.20 V` `VCC_S3` `LT3045` (`1.080–1.306 V`, open-pot `1.317 V <= 1.320 V`), `4×` `40 GHz` `2.92 mm` K-connectors + Thru cal coupon, per-site power/enable jumpers, and Site 4 bare-probe keepout.
+  - **Multi-Site Host Bring-Up CLI (`scripts/sigelink_bringup.py`):** FT232H, Linux `spidev`, mock, and **true Python-drives-RTL `IverilogPipeTransport` co-simulation** (`set-site3`, `combo-ab-compare`, **`1,010` live SPI transfers**: `289` OptB `0x22C4` + `417` OptA `0x22C2` + `304` Site 3 `0x22C8`, all PASS, hard `<= 10 MHz` SPI cap).
 
 **Archived Exploratory Study (Not Pursued for Tapeout Right Now):**
-- **Compact OpenMPW Full-Die (`sigelink_ultra_mpw_top`, `3200.0 × 4400.0 µm = 14.08 mm²`, SPI ID `0x5A3C`) & Flagship Schematic SPICE Library:** Combines Flagship `v3.1` 128b/64b PCS + 24-bit MASH 1-1-1 PLL (`10/10` Verilator RTL PASS), `sg13g2_serdes_analog_core` (`5.792 mm²`), passive bridged-T GSSG/C4 RF pads, and 6 RF/TLP test structures. Retained as a schematic/physical reference only; uncompacted MPW RC-PEX and schematic-only blocks are outside Phase-1 tapeout scope.
+- **Compact Full-Die MPW (`sigelink_ultra_mpw_top`, `3200.0 × 4400.0 µm = 14.08 mm²`, SPI ID `0x5A3C`) & Flagship Schematic SPICE Library:** Combines Flagship `v3.1` 128b/64b PCS + 24-bit MASH 1-1-1 PLL (`10/10` Verilator RTL PASS), `sg13g2_serdes_analog_core` (`5.792 mm²`), passive bridged-T GSSG/C4 RF pads, and 6 RF/TLP test structures. Retained honestly as an archived exploratory/schematic study only; uncompacted MPW RC-PEX and schematic-only blocks are not pursued for tapeout right now.
 
-*(Figure omitted from git binary guard: SiGeLink-Ultra Rev 6.5 Phase-1 Verification Scorecard — `docs/figures/fig2_tapeout_risk_dashboard.png`)*
-
+> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** SiGeLink-Ultra 4-Site 2.0 x 2.0 mm IHP OpenMPW Combo Die Floorplan & Site 3 Real RC-PEX (`docs/figures/fig7_openmpw_combo_2x2mm.png`)
+> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** SiGeLink-Ultra 4-Site OpenMPW Combo Die Verification Scorecard (`docs/figures/fig2_tapeout_risk_dashboard.png`)
 ---
 
 ## Repository Directory Layout
@@ -27,50 +32,50 @@ Pre-silicon BiCMOS silicon-canary test vehicles, hardened 4-layer KiCad 8 evalua
 .
 ├── README.md                          # Project overview, verified metrics, caveats, and reproduction guide
 ├── docs/
-│   ├── sigelink_ultra_signoff_report.md            # Full Rev 6.4 pre-silicon signoff & closure matrix
-│   ├── sigelink_ultra_si_characterization_report.md # 12-category, 7-figure SI & datasheet characterization
-│   ├── tt_2x2_eval_board_design.md                 # Canary & MPW bench bring-up handbook + PCB/BOM design
+│   ├── sigelink_ultra_signoff_report.md            # Complete pre-silicon signoff, 4-Site Combo Die & closure matrix
+│   ├── sigelink_ultra_si_characterization_report.md # 12-category, 7-figure SI & datasheet characterization (archived study)
+│   ├── tt_2x2_eval_board_design.md                 # 4-Site Combo Die & Canary bench bring-up handbook + PCB/BOM design
 │   ├── open_pdk_serdes_catalog.md                  # Open-PDK SerDes survey and process comparison
-│   └── figures/fig1..6_*.png, fig_si_1..7_*.png    # Overview & characterization figures from live JSONs & KLayout GDS
+│   └── figures/fig1..7_*.png, fig_si_1..7_*.png    # Overview, 4-Site Combo Die (fig7) & SI figures from live JSONs & KLayout GDS
 ├── scripts/
-│   ├── reproduce_all.sh               # Portable end-to-end reproduction driver (--quick/--spice/--em/--rtl/--pnr/--layout/--si/--all)
+│   ├── reproduce_all.sh               # Portable end-to-end reproduction driver (--quick/--combo/--spice/--em/--rtl/--pnr/--layout/--si/--all)
 │   ├── verify_reproducibility.py      # Automated syntax, JSON integrity, portability, size, & isolated STAGING_FILES clone smoke audit
-│   └── sigelink_bringup.py            # Host SPI bring-up & characterization CLI (FT232H / spidev / mock / iverilog RTL backends)
+│   └── sigelink_bringup.py            # Multi-site host SPI bring-up CLI (set-site3, combo-ab-compare, 1,010 live RTL pipe xfers)
 ├── eval_pcb/
-│   ├── gen_eval_kicad.py              # Procedural KiCad 8 4-layer eval carrier schematic, BOM & ERC generator
-│   └── sigelink_eval_carrier/         # ERC-clean KiCad 8 project (.kicad_pro, 4 .kicad_sch, 40-item BOM CSV, stackup/ERC JSONs)
+│   ├── gen_eval_kicad.py, gen_combo_adapter_kicad.py # Procedural KiCad 8 carrier & 4-Site Combo COB/RF mezzanine generators + ERC
+│   ├── sigelink_eval_carrier/         # ERC-clean KiCad 8 carrier (129 BOM, 0/77 1-pin nets, bounded VDPWR/VAPWR)
+│   └── sigelink_combo_adapter/        # ERC-clean KiCad 8 Combo Die COB/40G K-conn mezzanine (44 BOM, 0/53 1-pin nets, 4/4 mut)
 ├── spice/
 │   ├── canonical_params.json          # Single-source-of-truth device geometry & bias manifest
-│   ├── sg13g2_serdes_v5_ultra.sp      # Flagship analog/RF transistor-level SPICE library
+│   ├── sg13g2_serdes_v5_ultra.sp      # Flagship analog/RF transistor-level SPICE library (archived exploratory study)
 │   ├── tt_2x2_canary_analog.sp        # Option A & Option B canary analog SPICE library
 │   └── diff_channels.sp               # VSR/SR/LR differential channel models
 ├── rtl/
-│   ├── sg13g2_serdes_digital_v3_1.v   # Flagship 128b/64b PCS + CDR + SAR + AFC + SPI top
-│   ├── sg13g2_fracn_mash_pll.v        # Pipelined 24-bit MASH 1-1-1 Frac-N PLL modulator
-│   ├── sg13g2_prbs128_gf2.v           # 128-bit parallel PRBS-7/15/31 GF(2) engine
-│   ├── tt_um_sigelink_2x2_canary.v    # Option B 4x2 canary digital core (SPI ID 0x22C4)
-│   ├── tt_um_sigelink_canary_2x2_compact.v # Option A 2x2 canary digital core (SPI ID 0x22C2)
-│   └── tb_{v3_1,optA_compact,optB_canary}_signoff.sv # SystemVerilog signoff testbenches
+│   ├── tt_um_sigelink_2x2_canary.v    # Site 1 Option B 4x2 canary digital core (SPI ID 0x22C4)
+│   ├── tt_um_sigelink_canary_2x2_compact.v # Site 2 Option A 2x2 canary digital core (SPI ID 0x22C2)
+│   ├── tt_um_sigelink_unchained_dig.v # Site 3 Unchained Performance digital core (SPI ID 0x22C8, CSR 0x02[15:12])
+│   ├── sg13g2_serdes_digital_v3_1.v, sg13g2_fracn_mash_pll.v, sg13g2_prbs128_gf2.v # Archived Flagship MPW RTL (0x5A3C)
+│   └── tb_{optA_compact,optB_canary,site3_unchained,v3_1}_signoff.sv # SystemVerilog signoff testbenches
 ├── pnr/
-│   ├── dig_v3_1_signoff/              # LibreLane config, SDCs, and ICG exclusion lists (Flagship v3.1)
-│   ├── tt_2x2_compact_dig/            # LibreLane config, SDC, pin order (Option A 2x2)
-│   ├── tt_2x2_canary_dig/             # LibreLane config, SDC, DEF template (Option B 4x2)
+│   ├── tt_2x2_canary_dig/, tt_2x2_compact_dig/, combo_site3_dig/ # LibreLane strict-OCV configs, SDCs & pin orders (Sites 1, 2, 3)
+│   ├── dig_v3_1_signoff/              # Archived Flagship v3.1 LibreLane config & SDC
 │   └── tt_templates/                  # Official Tiny Tapeout IHP DEF templates & pin precheck scripts
 ├── layout/
-│   ├── build_rev4_padring_suite.py    # 100 um GSSG pure-passive bridged-T pad-ring builder
-│   ├── run_rev4_signoff.sh            # KLayout DRC/Antenna/Density/Filler/LVS runner for GSSG pad-ring
-│   ├── analog_core/                   # Compact analog_core + C4 flip-chip pad-ring builders & analog_core_signoff.json
-│   ├── tt_canary_analog/              # Option A & Option B TM2-free analog strip builders & tt_canary_analog_signoff.json
-│   └── top_assemblies/                # TT Option A/B & MPW top assembly builders & {tt_top_assemblies,mpw_top}_signoff.json
+│   ├── openmpw_combo/                 # 4-Site 2.0x2.0 mm OpenMPW Combo Die (Site 3 analog, Site 4 coupons, combo assembler, signoff JSONs/CDLs)
+│   ├── build_rev4_padring_suite.py, run_rev4_signoff.sh # 100 um GSSG pure-passive bridged-T pad-ring builder & signoff
+│   ├── analog_core/                   # Archived compact analog_core + C4 flip-chip pad-ring builders & analog_core_signoff.json
+│   ├── tt_canary_analog/              # Site 1 OptB & Site 2 OptA TM2-free analog strip builders & tt_canary_analog_signoff.json
+│   └── top_assemblies/                # Site 1/2 top assemblies & archived MPW top assembly + signoff JSONs
 └── sim/
     ├── char_devices.py                # Fast foundry npn13G2 / LV-NMOS / rppd / ESD characterization
     ├── sg13g2_bicmos_pex.py           # Portable real SG13G2 BiCMOS RC PEX engine (KLayout + Magic + openEMS, 0 Magic err)
-    ├── generate_rev64_figures.py      # Overview Figures 1-6 generator (primary JSONs + real KLayout GDS polygons)
+    ├── verify_site3_unchained_rcpex.py # Site 3 (0x22C8) digital OCV/GLS + full real BiCMOS RC-PEX corner/slew/DCC/SOA verifier
+    ├── generate_combo_figure.py, generate_rev64_figures.py # Figure 7 (4-Site Combo) & Figures 1-6 generators from live JSONs & KLayout GDS
     ├── gen_em_gds.py, run_openems_3d_em.py, run_openems_crosstalk.py # 3D FDTD openEMS suite
-    ├── verify_*.py                    # Post-EM PVT, TX FFE, Rev 6.3 SI, ESD/div16, MC/PDA, canary, as-built CDL/RC-PEX/AMS, consistency
+    ├── verify_*.py                    # PVT, TX FFE, SI polish, ESD/div16, MC/PDA, canary, as-built CDL/RC-PEX/AMS, consistency
     ├── run_rtl_and_gls_signoff.py     # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
-    ├── si_char_*.py                   # 7-figure SI & JSSC datasheet characterization suite
-    └── results/                       # 19 primary signoff JSONs + reproducibility_audit.json + tt2x2_process_canaries.json
+    ├── si_char_*.py                   # 7-figure SI & JSSC datasheet characterization suite (archived study)
+    └── results/                       # Primary signoff JSONs (incl. site3_unchained_signoff.json) + reproducibility_audit.json
 ```
 
 ---
@@ -129,13 +134,14 @@ Every value below is taken verbatim from its primary JSON file under `sim/result
 | ESD `100 ns` TLP/CDM, LDO (`ldo_3v3_canary_v55`) & Canary `1.20 V` PVT | `±2 kV` HBM TLP: `v_be >= -0.845 V`, `v_lv <= 0.155 V`, `I_B = 1.40 mA` plateau (`3.14 mA` pk); `ldo_3v3_canary_v55` `6/6` PASS (`PM >= 104.7°`, `1.018 µs` soft-start, `0 V` floating-VREF, `2.519 V` OVP); Opt B `1.14–1.26 V` VCO `14.088–16.948 GHz`, link `281.0–697.9 mV`, off `0.0431 µA` | Foundry small-signal ESD models (see Caveats below) | `rev53_esd_div16_closure.json`, `rev3_physical_realism.json`, `optb_1v2_pvt.json` |
 | `N = 100` Process+Mismatch MC & PRBS-31 PDA | VCO `100/100` osc (`12.870 GHz`, `σ=123.8 MHz`, `V_CE <= 1.200 V`); CTLE `3σ=22.61 mV`; LDO `2.3962 V ± 92.04 mV (3σ)`; ΔV_BE `3σ = 2.25 °C` untrimmed / `0.65 °C` 1-pt; `32G √f+f` PDA `1e-12`: `79.4 mV / 0.715 UI` | IHP `*_stat.lib` + `*_mod_mismatch.lib`; PDA `k = -6..+24 UI` | `statistical_pda_mc.json` |
 
-### 3. Digital RTL, Strict-OCV (`250 ps / ±5%`) LibreLane PnR, OpenSTA & SDF GLS (`sim/results/rtl_gls_pnr_signoff.json`, `optb_hardened_corners.json`)
+### 3. Digital RTL, Strict-OCV (`250 ps / ±5%`) LibreLane PnR, OpenSTA & SDF GLS (`sim/results/rtl_gls_pnr_signoff.json`, `site3_unchained_signoff.json`)
 
 | Macro | Die (`µm`) / Stdcells / Util | `1.20 V` Strict-OCV Fmax `SS / TT / FF` (`MHz`) | Timing / Removal / DRC / LVS / Ant (`250 ps / ±5% OCV`, `TIMING_VIOLATION_CORNERS=["*"]`) | Worst IR (`mV`) | Verilator RTL & 3-Corner Post-PnR GLS |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Phase-1 Option B** `tt_um_sigelink_2x2_canary` (`0x22C4`) | `393.6 × 313.74` / **`5,588`** / `84.3%` | **`256.33 / 395.62 / 575.06`** | `0` vio; SS setup **`+0.099 ns`**, FF hold **`+0.045 ns`**, rem **`>= +0.115 ns`**; `0` DRC/LVS/Ant/TM2, `0 nm` pin drift | **`1.82`** VPWR / `1.70` VGND | **`8/8` (`T1..T8` atomic `ber_latch`)** RTL + **`8/8`** × 3 corners Icarus 13.0 full `IOPATH` + `11,812` `INTERCONNECT` SDF |
-| **Phase-1 Option A** `tt_um_sigelink_canary_2x2_compact` (`0x22C2`) | `220.8 × 313.74` / **`4,012`** / `93.3%` | **`250.78 / 384.00 / 553.06`** | `0` vio; SS setup **`+0.012 ns`**, FF hold **`+0.026 ns`**, rem **`>= +0.045 ns`**; `0` DRC/LVS/Ant/TM2, `0 nm` pin drift | **`1.39`** VPWR / `7.70` VGND | `7/7` RTL + `7/7` × 3 corners Icarus 13.0 full `IOPATH` + `8,063` `INTERCONNECT` SDF |
-| *Archived Exploratory* Flagship `sg13g2_serdes_digital_v3_1` (`0x5A3C`) | `1440.0 × 997.92` / `40,990` *(archived)* | *(archived MPW study — not Phase-1 tapeout)* | Verilator RTL `10/10` PASS (`±200 ppm` async 128b PCS + MASH); full-die MPW PnR not pursued for Phase-1 | — | `10/10` Verilator RTL (`+200 / -200 ppm`) PASS |
+| :--- | :---: | :---: | :--- | :---: | :--- |
+| **Site 1 Option B** `tt_um_sigelink_2x2_canary` (`0x22C4`) | `393.6 × 313.74` / **`5,588`** / `84.3%` | **`256.33 / 395.62 / 575.06`** | `0` vio; SS setup **`+0.099 ns`**, FF hold **`+0.045 ns`**, rem **`>= +0.115 ns`**; `0` DRC/LVS/Ant/TM2, `0 nm` pin drift | **`1.82`** VPWR / `1.70` VGND | **`8/8` (`T1..T8` atomic `ber_latch`)** RTL + **`8/8`** × 3 corners Icarus 13.0 full `IOPATH` + `11,812` `INTERCONNECT` SDF |
+| **Site 2 Option A** `tt_um_sigelink_canary_2x2_compact` (`0x22C2`) | `220.8 × 313.74` / **`4,012`** / `93.3%` | **`250.78 / 384.00 / 553.06`** | `0` vio; SS setup **`+0.012 ns`**, FF hold **`+0.026 ns`**, rem **`>= +0.045 ns`**; `0` DRC/LVS/Ant/TM2, `0 nm` pin drift | **`1.39`** VPWR / `7.70` VGND | `7/7` RTL + `7/7` × 3 corners Icarus 13.0 full `IOPATH` + `8,063` `INTERCONNECT` SDF |
+| **Site 3 Unchained** `tt_um_sigelink_unchained_dig` (`0x22C8`) | `422.4 × 325.08` / **`5,893`** / `82.2%` | **`282.88 / 437.02 / 622.71`** | `0` vio; SS setup **`+0.465 ns`**, FF hold **`+0.011 ns`**, rem **`>= +0.029 ns`**; `0` Magic/KL DRC, `0` LVS/XOR/Ant | **`4.24`** VPWR / `1.39` VGND | **`9/9` (`T1..T9`, `0` `-Wall` warn)** RTL + **`9/9`** × 3 corners Icarus 13.0 full `IOPATH` + `12,266` `INTERCONNECT` SDF |
+| *Archived Exploratory* Flagship `sg13g2_serdes_digital_v3_1` (`0x5A3C`) | `1440.0 × 997.92` / `40,990` *(archived)* | *(archived MPW study — not pursued for tapeout)* | Verilator RTL `10/10` PASS (`±200 ppm` async 128b PCS + MASH); full-die MPW PnR not pursued right now | — | `10/10` Verilator RTL (`+200 / -200 ppm`) PASS |
 
 ### 4. Physical GDSII, Strict LVS, Real Extracted BiCMOS RC-PEX & Mixed-Signal AMS
 
@@ -143,31 +149,30 @@ Active devices are reported separately from `ptap1` substrate-tie tiles. Real ex
 
 | GDSII Assembly (`layout/`) | Outline (`µm`) / Area | Device Census *(Active vs `ptap1`)* | DRC / Ant / Den | Strict LVS (`allow_unmatched_ports=false`) | Live As-Built CDL / Real BiCMOS RC-PEX / AMS |
 | :--- | :---: | :--- | :---: | :--- | :--- |
-| `sg13g2_hsio_gssg_padring_tile.gds` | `1552.00 × 326.00` | Pure passive bridged-T (`100 µm` GSSG, `0` HBT, `0.0 µm` IND crossing) | `0 / 0 / 0` | Deep Match (`4/4` cells) | Synced to `0.75 µm` `openems_3d_em_signoff.json` (`S11 = -22.77 dB @ 16G`) |
-| `sg13g2_hsio_c4_padring_tile.gds` | `1552.00 × 331.00` | `12` C4 bumps (`130 µm`, `Padb.a–f = 0` w/ `55 µm` EdgeSeal) | `0 / 0 / —` | Deep Match (`4/4` cells) | Synced to `analog_core_signoff.json` (`ERL = 15.38 dB` `32G` / `15.43 dB` `53G`) |
-| `sg13g2_serdes_analog_core.gds` | `2615.68 × 2214.27` (`5.792 mm²`) | `1,920` active + `798` `ptap1` (`86` ports, `16` active subcells, `364 mW` / `157 mA`) | `0 / 0 / —` | Deep Match (`21/21` cells incl. C4) | `5/5` CDLs live `ngspice-47`; real full-RC PEX baseline (`0` Magic err): `R_term_eff = 56.29 Ω`, VCO `9.00–10.09 GHz`, CTLE `+1.86 dB`, `32G` eye `0.0 mV` worst-case *(motivates next-pass core compaction)* |
-| `tt_canary_optB_4x2_analog.gds` | `438.79 × 297.30` (`0.13045 mm²`) | `682` active/passive (`496` LV MOS, `50` `npn13G2` — 4-stage CML `/16`, `136` passives), `0 TM2`, `0 TGO`, `0.0 µm²` halo intrusion | `0 / 0 / —` *(maximal)* | Flat `-rd no_simplify=true` Match (`68` ports) | **`18/18` + `optb_hardened_corners.json` PASS:** real RC-PEX (`0` Magic err, `675 R / 886 C = 7.87 pF`): `12.94–16.72 GHz` clean / `13.89–17.61 GHz` ovtm2; `6/6` `SS 125 °C / 1.14 V + ×1.58 R` exact `/128.0`; `FF -40 °C + +25% Q` @ `0.5 ps` `max V_CE = 1.298 V`; off `0.218 µA` |
-| `tt_canary_optA_2x2_analog.gds` | `195.16 × 311.64` (`0.06082 mm²`) | `1,050` active/passive (`470` MOS, `254` `npn13G2`, **`0` `npn13G2v`**, `326` passives), `0 TM2`, **`0.0 µm²` halo intrusion** | `0 / 0 / —` *(maximal)* | Flat `-rd no_simplify=true` Match (`69` ports) | **`16/16` + `opta_asbuilt_ldo_and_corners.json` PASS:** `12/12` as-built LDO `PM >= 83.5°`, `18–22 µs` `2 nH` trap step `-1.38%/+0.49%`, PSRR `38.3 dB @ 10 kHz`, `N=50` real-BG global-MOS MC `2.409 V ± 84.7 mV`; real RC-PEX (`488 R / 2,406 C = 22.63 pF`): `13.98–16.74 GHz` clean / `15.21–17.94 GHz` ovtm2; `SS125` PASS; `FF +25% Q` @ `0.5 ps` `max V_CE = 1.301 V` (`Δf = 0.078%`); off `0.023 µA` |
-| `tt_um_sigelink_digital_4x2_top.gds` (Opt B) | `854.40 × 313.74` (`0.26806 mm²`) | `61,238` active/passive (`61,046` MOS, `50` BJT) + `595` `ptap1`; `45` ports (`0` rogue, `0 VAPWR`, `0 ua[]`, `0 TM2`, `0 TGO`), `3,154.97 µm²` MIM (`1.81%`) | **`0` maximal / `0` Ant** | Flat `-rd no_simplify=true` Match (`precheck_pin_check` PASS) | Unified Icarus AMS smoke + live `IverilogPipeTransport` CLI (`289` xfers) PASS (`0x22C4`) · **Phase-1 GO** |
-| `tt_um_sigelink_analog_2x2_top.gds` (Opt A) | `419.52 × 313.74` (`0.13162 mm²`) | `36,284` active/passive (`35,694` MOS, `254` BJT, `0` `npn13G2v`) + `539` `ptap1`; `54` ports (`0` rogue, `8 ua[]`, `<=3.30 V` `VAPWR`, `0 TM2`), `13,404.58 µm²` MIM (`7.67%`) | **`0` maximal / `0` Ant** | Flat `-rd no_simplify=true` Match (`precheck_pin_check` PASS) | Unified Icarus AMS smoke + live `IverilogPipeTransport` CLI (`417` xfers) PASS (`0x22C2`) · **Phase-1 OpenMPW GO** |
-| `sigelink_ultra_mpw_top.gds` *(Archived Study)* | `3200.0 × 4400.0` (`14.08 mm²`) | `20` dig IO + `14` PWR North, RF S/E/W + 6 test structures, `28` ports (`0` rogue), `3,405,049` fill shapes (`0` overlaps) | `0 / 0 / 0` *(filled)* | Deep Match `87,983/87,983` *(pre-fill excl. sealring)* | Archived exploratory study (not pursued for Phase-1 tapeout) |
+| **`openmpw_combo/sigelink_openmpw_combo_2x2mm.gds`** *(Primary 4-Site Tapeout)* | **`2000.0 × 2000.0`** (`4.00 mm²`) | `35` ports (`0` rogue), `68` unique subckts, `2,681` leaf MOS + `366` leaf BJT defs, `14`-gate IO mux, **`876,029` fill shapes (`0` overlaps)**, `SG13_dev::sealring` | **`0` maximal / `0` Ant / `0` Den** *(9 layers)* | Pre-fill `-rd no_simplify=true` Deep Match (`35/35` ports, `0` floating) | **Unified 3-Site Icarus AMS Smoke PASS** (`0x22C4` + `0x22C2` + `0x22C8`, `0` MISO contention, `PAD_SAFE_KILL_N` verified) · **IHP OpenMPW GO** |
+| **`openmpw_combo/combo_site3_unchained_analog.gds`** *(Site 3 `0x22C8`)* | **`493.29 × 322.54`** (`0.15911 mm²`) | `796` devices, `80` ports, `TM2` `inductor3`, `0` TGO, `33` MIM (`4,689.77 µm²`), **`0.0 µm²` halo intrusion** | **`0` maximal / `0` Ant** | Flat `-rd no_simplify=true` Match (`80` ports, `0` floating) | **Real RC-PEX (`684 R / 1,108 C = 11.58 pF`, `0` Magic err):** `TT` `13.77–17.26 GHz`, `397.1 mVppd` ext `32G` TX, **`3.98×`** slew (`31.3–124.7 ps`), **`10.1×`** DCC (`3.237→0.320 ps`), `SS125 ×1.58R` `13.07–16.58 GHz`, `FF -40°C +25%Q 0.5ps` **`V_CE = 1.325 V`**, off `0.373 µA` |
+| **`openmpw_combo/combo_site4_coupons.gds`** *(Site 4 — 7 Coupons)* | `7` coupons (`>= 674.2 µm` to VCO) | `cal_gsg_{open,short,thru}`, `cal_tm1_ind_{clean,ovtm2}`, `cal_tm2_ind_vco`, `cal_esd_tlp_pad` | **`0` maximal / `0` Ant** (`7/7` + top) | Strict `-rd no_simplify=true` Deep Match (`cal_tm2_ind_vco`, `cal_esd_tlp_pad`, top) | All `7/7` passive/TLP calibration coupons pass DRC & LVS (`site4_coupons_signoff.json`) |
+| `tt_um_sigelink_digital_4x2_top.gds` *(Site 1 OptB `0x22C4` verbatim)* | `854.40 × 313.74` (`0.26806 mm²`) | `61,238` active/passive (`61,046` MOS, `50` BJT) + `595` `ptap1`; `45` ports (`0` rogue, `0 VAPWR`, `0 ua[]`, `0 TM2`, `0 TGO`), `3,154.97 µm²` MIM (`1.81%`) | **`0` maximal / `0` Ant** | Flat `-rd no_simplify=true` Match (`precheck_pin_check` PASS) | Real RC-PEX (`675 R / 886 C = 7.87 pF`): `12.94–16.72 GHz` clean / `13.89–17.61 GHz` ovtm2; `6/6` `SS125 ×1.58R` `/128.0`; `FF +25%Q 0.5ps` `V_CE = 1.298 V`; `289` live CLI xfers |
+| `tt_um_sigelink_analog_2x2_top.gds` *(Site 2 OptA `0x22C2` verbatim)* | `419.52 × 313.74` (`0.13162 mm²`) | `36,284` active/passive (`35,694` MOS, `254` BJT, `0` `npn13G2v`) + `539` `ptap1`; `54` ports (`0` rogue, `8 ua[]`, `<=3.30 V` `VAPWR`, `0 TM2`), `13,404.58 µm²` MIM (`7.67%`) | **`0` maximal / `0` Ant** | Flat `-rd no_simplify=true` Match (`precheck_pin_check` PASS) | `12/12` LDO `PM >= 83.5°`, `2 nH` step `-1.38%/+0.49%`, PSRR `38.3 dB`, `N=50` MC `2.409 ± 0.085 V`; real RC-PEX `13.98–16.74 / 15.21–17.94 GHz`; `FF +25%Q 0.5ps` `V_CE = 1.301 V`; `417` live CLI xfers |
+| `sg13g2_hsio_{gssg,c4}_padring_tile.gds` | `1552 × 326` / `1552 × 331` | Pure passive bridged-T (`100 µm` GSSG / `130 µm` C4, `0` HBT, `0.0 µm` IND crossing) | `0 / 0 / 0` | Deep Match (`4/4` cells each) | Synced to `0.75 µm` `openems_3d_em_signoff.json` (`S11 = -22.77 dB @ 16G`, C4 ERL `15.38 dB`) |
+| `sigelink_ultra_mpw_top.gds` & `analog_core.gds` *(Archived Study)* | `3200 × 4400` (`14.08 mm²`) / `5.792 mm²` | `28` ports (`0` rogue), `1,920` active + `798` `ptap1`, `3,405,049` fill shapes (`0` overlaps) | `0 / 0 / 0` *(filled)* | Deep Match `87,983/87,983` *(pre-fill excl. sealring)* | Archived exploratory study (uncompacted MPW RC-PEX baseline `R_term_eff = 56.29 Ω`, VCO `9.00–10.09 GHz`, `32G` eye `0.0 mV`; not pursued for tapeout right now) |
 
 ---
 
 ## Verification Scope, Caveats & Limitations
 
-1. **Tiny Tapeout IHP Platform Reality (`M2 P0-13` / `P1-13`):** Official `tt-support-tools` raises `NotImplementedError` for `VAPWR` on `ihp-sg13g2`, `ttihp26b` closed on `2026-09-21`, and `ttihp27a` is CMOS-only `ihp-sg13cmos5l` (no HBTs or MIM capacitors). Option B (`854.40 × 313.74 µm`, `0x22C4`) operates strictly on single-rail `1.20 V` (`0 VAPWR`, `0 ua[]`, `0 TM2`, `0 TGO`), but HBT/MIM layers still require a confirmed SG13G2 BiCMOS shuttle whitelist or placement on an IHP OpenMPW canary mini-die. Option A (`419.52 × 313.74 µm`, `0x22C2`) requires OpenMPW or a custom-`3.3 V` BiCMOS shuttle.
-2. **ESD Model Limitations:** Foundry small-signal ESD models (`diodevdd_2kv`, `diodevss_2kv`, `nmoscl_4`) are not TLP-calibrated for high-current snapback or thermal second breakdown. Treat custom RF pads on first silicon as `≥ 500 V` HBM ESD-sensitive devices until on-die TLP test-structure data is measured; low-speed digital/SPI pins use standard foundry `sg13g2_io` pads.
-3. **MPW Top Filled DRC vs Pre-Fill LVS:** Main DRC (`0`), Antenna (`0`), Density (`0`), and Fill/Sealring geometric isolation (`0` overlaps across `3,405,049` fill shapes) ran on the **final filled** `sigelink_ultra_mpw_top.gds`. Strict Deep LVS (`allow_unmatched_ports=false`, `87,983/87,983` matched) ran on the **pre-fill** GDS (`sigelink_ultra_mpw_top_unfilled.gds`) with the isolated mechanical `sealring` excluded to work around IHP PDK `cap_derivations.lvs:45` (`ptap.extents` missing `.not(edgeseal_drw)`).
-4. **Gate-Level Simulation (GLS) Scope:** Icarus Verilog `13.0` annotates full `IOPATH` + `INTERCONNECT` SDF delays on Option A (`7/7` × 3 corners) and Option B (`8/8` `T1..T8` × 3 corners) but treats `$setuphold` and `$recrem` checks as no-ops. Flagship `v3.1` (`40,990` stdcells) ran 3-corner post-PnR Verilator `5.044 --timing` verification (`10/10` PASS) using corner-specific median DFF `CLK→Q` delays from OpenSTA SDFs. Formal setup, hold, recovery, removal (`>= +0.158 ns` across all 3 macros), slew, cap, and fanout signoff across all 3 corners is established by OpenSTA post-RCX (`0` violations with `TIMING_VIOLATION_CORNERS: ["*"]`).
-5. **Real BiCMOS RC-PEX & `<= 0.75 µm` 3D EM Status:** Both Option B (`12.865–16.587 / 13.810–17.373 GHz`, `18/18` PASS) and Option A (`13.270–16.654 / 14.281–17.855 GHz`, `16/16` PASS) pass full real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors). All 5 `openEMS` 3D EM structures now run at `<= 0.75 µm` mesh (`0.65 µm` `tcoil_bare`, `0.75 µm` on the other 4, convergence `|ΔL| <= 0.34%`, `|ΔQ| <= 2.86%`). On the uncompacted MPW `analog_core` subcells, real full-RC PEX establishes an honest baseline (`R_term_eff = 56.29 Ω`, VCO `9.00–10.09 GHz`, CTLE `+1.86 dB`, `32G` eye `0.0 mV` worst-case) motivating next-pass M3/M4 interconnect compaction prior to commercial MPW fabrication.
+1. **IHP OpenMPW-Only Scope & Tiny Tapeout Platform Reality (`M2 P0-13` / `P1-13`):** Official `tt-support-tools` raises `NotImplementedError` for `VAPWR` on `ihp-sg13g2`, `ttihp26b` closed on `2026-09-21`, and `ttihp27a` is CMOS-only `ihp-sg13cmos5l` (no HBTs or MIM capacitors). Packaging Sites 1–4 together on the **`4.00 mm²` IHP OpenMPW Combo Die (`sigelink_openmpw_combo_2x2mm`)** resolves all TT shuttle constraints directly on IHP OpenMPW (no Europractice fallback needed) while preserving Site 1 Option B (`0x22C4`) and Site 2 Option A (`0x22C2`) verbatim.
+2. **ESD Model Limitations:** Foundry small-signal ESD models (`diodevdd_2kv`, `diodevss_2kv`, `nmoscl_4`) are not TLP-calibrated for high-current snapback or thermal second breakdown. Treat custom RF pads on first silicon as `≥ 500 V` HBM ESD-sensitive devices until on-die TLP data from **Site 4's `cal_esd_tlp_pad`** (`PAD_TLP_PAD/VDD`) is measured; low-speed digital/SPI pins use standard foundry `sg13g2_io` pads.
+3. **Filled DRC/Density vs Pre-Fill Strict LVS:** Main `sg13g2_maximal` DRC (`0`), Antenna (`0`), `density.drc` (`0` across all 9 layers), and geometric Fill/Sealring isolation (`0` overlaps across `876,029` fill polygons on `sigelink_openmpw_combo_2x2mm.gds`, and `3,405,049` on archived `mpw_top`) ran on the **final filled** GDS. Strict `-rd no_simplify=true` LVS (`allow_unmatched_ports=false`) ran on the **pre-fill** GDS (`*_unfilled.gds`) with the isolated mechanical `sealring` excluded to work around IHP PDK `cap_derivations.lvs:45` (`ptap.extents` missing `.not(edgeseal_drw)`).
+4. **Gate-Level Simulation (GLS) Scope:** Icarus Verilog `13.0` annotates full `IOPATH` + `INTERCONNECT` SDF delays across 3 corners on Site 1 Option B (`8/8` `T1..T8`, `11,812` interconnects), Site 2 Option A (`7/7`, `8,063` interconnects), and Site 3 Unchained (`9/9` `T1..T9`, `12,266` interconnects), while treating `$setuphold`/`$recrem` checks as no-ops. Formal setup, hold, recovery, removal, slew, cap, and fanout signoff under strict `250 ps / ±5%` OCV across all 3 corners is established by OpenSTA post-RCX (`0` violations with `TIMING_VIOLATION_CORNERS: ["*"]`).
+5. **Real BiCMOS RC-PEX & `<= 0.75 µm` 3D EM Status:** Sites 1 (`12.94–16.72 / 13.89–17.61 GHz`), 2 (`13.98–16.74 / 15.21–17.94 GHz`), and 3 (`13.77–17.26 GHz` TT, `13.07–16.58 GHz` `SS 125 °C ×1.58 R`, `397.1 mVppd` `32G` ext TX, `3.98×` slew, `10.1×` DCC, `FF -40 °C +25% Q @ 0.5 ps` `V_CE = 1.325 V`) all close full real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors). All 5 `openEMS` 3D EM structures run at `<= 0.75 µm` mesh (`|ΔL| <= 0.34%`, `|ΔQ| <= 2.86%`). The uncompacted archived MPW `analog_core` real RC-PEX baseline (`R_term_eff = 56.29 Ω`, VCO `9.00–10.09 GHz`, `32G` eye `0.0 mV`) remains outside active tapeout scope.
 
 ---
 
 ## Phased Silicon Roadmap
 
-- **Phase 1 — Hardened Silicon Canaries & Companion Carrier (Active Tapeout — GO):** Fabricate Option B (`1.20 V` single-rail, `0x22C4`) and Option A (derated `<= 3.30 V`, `0x22C2`, `0` `npn13G2v` catchers) on a confirmed SG13G2 BiCMOS shuttle or the planned **4-site `~2.0 × 2.0 mm` IHP OpenMPW combo die** (combining both hardened canaries with standalone passive/ESD test structures) to correlate HBT, TM1 inductor, VCO bank, LDO, ΔV_BE sensor, and on-die loopback hardware against real RC-PEX and `openEMS` models, using the hardened KiCad 8 carrier (`eval_pcb/sigelink_eval_carrier/`, `129` BOM items, `0/77` single-pin nets) and live co-sim CLI (`scripts/sigelink_bringup.py`, `IverilogPipeTransport`, `<= 10 MHz` SPI cap).
-- **Archived Exploratory Study — Compact Full-Die MPW (`14.08 mm²`, Not Pursued for Tapeout Right Now):** The full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE suite remain archived as an exploratory/schematic reference. Any future full-PHY tapeout would first incorporate silicon lessons from the Phase-1 canaries and compact core M3/M4 interconnects, fix gearbox/clocking, and integrate SPICE-verified blocks.
+- **Primary Tapeout Vehicle — 4-Site `2.0 × 2.0 mm` (`4.00 mm²`) IHP OpenMPW Combo Die (GO):** Submit `sigelink_openmpw_combo_2x2mm.gds` to **IHP OpenMPW** (IHP OpenMPW-only scope; no Europractice fallback needed) integrating verbatim Site 1 Option B (`0x22C4`), verbatim Site 2 Option A (`0x22C2`), Site 3 Unchained (`0x22C8` with `TM2` VCO, `100 µm` Bridged-T GSSG `32G` TX/RX, `tx_slew_cap2_1v2`, `dcc_hr_1v2`), and Site 4's 7 passive/TLP calibration coupons. Bring up on the hardened KiCad 8 eval carrier (`eval_pcb/sigelink_eval_carrier/`) + Combo Die COB/40 GHz RF mezzanine (`eval_pcb/sigelink_combo_adapter/`) using `scripts/sigelink_bringup.py` (`set-site3`, `combo-ab-compare`, `1,010` live RTL co-sim SPI transfers, `<= 10 MHz` SPI cap).
+- **Archived Exploratory Study — Compact Full-Die MPW (`14.08 mm²`, Not Pursued for Tapeout Right Now):** The full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE suite remain archived honestly as an exploratory/schematic reference; any future full-PHY tapeout would follow Combo Die silicon correlation.
 
 ---
 
@@ -206,13 +211,15 @@ export PYTHON_EM="${PYTHON_EM:-$HOME/.mamba/envs/em/bin/python}"                
 ./scripts/reproduce_all.sh --quick
 
 # Individual verification domains (run selectively or sequentially)
+./scripts/reproduce_all.sh --combo     # 4-Site 2.0x2.0 mm OpenMPW Combo Die: Site 3 PnR/analog/RC-PEX, Site 4 coupons, combo top, adapter ERC & fig7
 ./scripts/reproduce_all.sh --spice     # All ngspice-47 analog/RF, TX FFE, SI polish, ESD, canary, MC/PDA signoff JSONs
 ./scripts/reproduce_all.sh --em        # 3D openEMS geometry generation, single-structure PML_8 extraction & coil coupling
 ./scripts/reproduce_all.sh --rtl       # Verilator RTL + OpenSTA audit + 3-corner post-PnR GLS
-./scripts/reproduce_all.sh --pnr       # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Option A, and Option B
+./scripts/reproduce_all.sh --pnr       # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Option A, Option B, and Site 3
 ./scripts/reproduce_all.sh --layout    # GSSG & C4 pad-rings, analog_core, TT analog strips, TT & MPW top assemblies + CDL/RC-PEX/AMS
 ./scripts/reproduce_all.sh --si        # 12-category, 7-figure SI & JSSC datasheet suite (figs 1–7 + summary JSON)
-$PYTHON_AMS sim/generate_rev64_figures.py # Regenerate Rev 6.4 overview & real KLayout GDS figures (fig1..fig6)
+$PYTHON_AMS sim/generate_combo_figure.py   # Regenerate Figure 7 (4-Site 2.0x2.0 mm Combo Die KLayout GDS + Site 3 RC-PEX)
+$PYTHON_AMS sim/generate_rev64_figures.py  # Regenerate overview & real KLayout GDS figures (fig1..fig6)
 
 # Full end-to-end regeneration (multi-hour due to 3D FDTD openEMS + LibreLane PnR + 12k-UI .trannoise)
 ./scripts/reproduce_all.sh --all
@@ -220,17 +227,24 @@ $PYTHON_AMS sim/generate_rev64_figures.py # Regenerate Rev 6.4 overview & real K
 # Automated repository & reproducibility audit (incl. isolated STAGING_FILES-only clone `--quick` smoke gate)
 python3 scripts/verify_reproducibility.py
 
-# Host bench bring-up CLI self-test (iverilog RTL + mock backends) & KiCad 8 carrier generator
-python3 scripts/sigelink_bringup.py --help
+# Multi-site bring-up CLI (1,010 live RTL pipe SPI transfers across 0x22C4/0x22C2/0x22C8) & KiCad 8 generators
+python3 scripts/sigelink_bringup.py --verify-rtlsim --rtlsim-target all
 python3 eval_pcb/gen_eval_kicad.py
+python3 eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
 ```
 
 ### Primary Result JSON → Generator Script Mapping
 
-Every authoritative JSON result file in the repository maps directly to a committed generator script (plus staged reference datasets `sim/results/tt2x2_process_canaries.json`, `eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json`, and `eval_pcb/sigelink_eval_carrier/kicad_erc_report.json`):
+Every authoritative JSON result file in the repository maps directly to a committed generator script (plus staged reference datasets `sim/results/tt2x2_process_canaries.json`, `eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json`, `eval_pcb/sigelink_eval_carrier/kicad_erc_report.json`, and `eval_pcb/sigelink_combo_adapter/combo_adapter_stackup.json`):
 
 | Authoritative JSON / Deliverable | Generator Command |
 | :--- | :--- |
+| `layout/openmpw_combo/openmpw_combo_signoff.json` + `sigelink_openmpw_combo_2x2mm.gds` | `$PYTHON_AMS layout/openmpw_combo/build_openmpw_combo_2x2mm.py` |
+| `layout/openmpw_combo/combo_site3_signoff.json` + `combo_site3_unchained_analog.{gds,cdl}` | `KLAYOUT_PATH=$PDK_ROOT/ihp-sg13g2/libs.tech/klayout $EDA_SHELL klayout -zz -r layout/openmpw_combo/site3_unchained_analog.py` |
+| `layout/openmpw_combo/site4_coupons_signoff.json` + `combo_site4_coupons.{gds,cdl}` | `KLAYOUT_PATH=$PDK_ROOT/ihp-sg13g2/libs.tech/klayout $EDA_SHELL klayout -zz -r layout/openmpw_combo/site4_cal_coupons.py` |
+| `sim/results/site3_unchained_signoff.json` | `$PYTHON_AMS sim/verify_site3_unchained_rcpex.py` |
+| `eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json` + KiCad 8 mezzanine | `$PYTHON_AMS eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter` |
+| `docs/figures/fig7_openmpw_combo_2x2mm.png` | `$PYTHON_AMS sim/generate_combo_figure.py` |
 | `sim/results/post_em_signoff.json` | `$PYTHON_AMS sim/verify_post_em_signoff.py` |
 | `sim/results/statistical_pda_mc.json` | `$PYTHON_AMS sim/verify_post_em_signoff.py --mc-pda` |
 | `sim/results/tx_ffe_dac_signoff.json` | `$PYTHON_AMS sim/verify_tx_ffe_dac_signoff.py` |
@@ -246,7 +260,7 @@ Every authoritative JSON result file in the repository maps directly to a commit
 | `sim/results/tt_asbuilt_cdl_pex_ams_signoff.json` | `$PYTHON_AMS sim/verify_tt_asbuilt_cdl_and_pex.py` |
 | `sim/results/optb_hardened_corners.json` | `$PYTHON_AMS sim/verify_optb_hardened_corners.py` |
 | `sim/results/opta_asbuilt_ldo_and_corners.json` | `$PYTHON_AMS sim/verify_opta_asbuilt_ldo_and_corners.py` |
-| `sim/results/eval_pcb_and_bringup_signoff.json` | `$PYTHON_AMS eval_pcb/gen_eval_kicad.py && $PYTHON_AMS scripts/sigelink_bringup.py --self-test` |
+| `sim/results/eval_pcb_and_bringup_signoff.json` | `$PYTHON_AMS eval_pcb/gen_eval_kicad.py && $PYTHON_AMS scripts/sigelink_bringup.py --verify-rtlsim` |
 | `sim/results/mpw_asbuilt_cdl_pex_ams_signoff.json` | `$PYTHON_AMS sim/verify_mpw_asbuilt_cdl_and_pex.py` |
 | `sim/results/doc_rtl_cdl_consistency.json` | `python3 sim/verify_doc_rtl_cdl_consistency.py --run-mutation-tests` |
 | `layout/sg13g2_hsio_gssg_padring_tile.gds` (`4/4` GSSG tiles) | `bash layout/run_rev4_signoff.sh` |
@@ -255,4 +269,4 @@ Every authoritative JSON result file in the repository maps directly to a commit
 | `layout/top_assemblies/tt_top_assemblies_signoff.json` + TT Option A/B top GDS/LEF/CDL | `KLAYOUT_PATH=$PDK_ROOT/ihp-sg13g2/libs.tech/klayout $EDA_SHELL klayout -zz -r layout/top_assemblies/build_tt_top_assemblies.py` |
 | `layout/top_assemblies/mpw_top_signoff.json` + `sigelink_ultra_mpw_top.gds` | `$PYTHON_AMS layout/top_assemblies/build_mpw_top_assembly.py` |
 | `sim/results/reproducibility_audit.json` | `python3 scripts/verify_reproducibility.py` |
-| `docs/figures/fig1..6_*.png` (Rev 6.4 Overview & GDS Figures) | `$PYTHON_AMS sim/generate_rev64_figures.py` |
+| `docs/figures/fig1..6_*.png` (Overview & GDS Figures) | `$PYTHON_AMS sim/generate_rev64_figures.py` |

@@ -1,0 +1,14 @@
+{
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_track_width": 0.127,
+        "min_via_diameter": 0.45
+      }
+    }
+  },
+  "meta": {
+    "filename": "sigelink_combo_adapter.kicad_pro",
+    "version": 1
+  }
+}

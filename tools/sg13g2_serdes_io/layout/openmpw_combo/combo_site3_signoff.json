@@ -1,0 +1,738 @@
+{
+  "cell_name": "combo_site3_unchained_analog",
+  "gds_path": "layout/openmpw_combo/combo_site3_unchained_analog.gds",
+  "cdl_path": "layout/openmpw_combo/combo_site3_unchained_analog.cdl",
+  "bbox_um": [
+    1.21,
+    1.2,
+    494.5,
+    323.74
+  ],
+  "width_um": 493.29,
+  "height_um": 322.54,
+  "area_mm2": 0.15911,
+  "bbox_pass": true,
+  "topmetal2_134_0_shapes": 29,
+  "topvia2_133_0_shapes": 36,
+  "thickgateox_44_0_shapes": 0,
+  "nometfiller_160_0_shapes": 1,
+  "vco_coil": {
+    "pcell": "SG13_dev::inductor3 (w=5.0u, s=2.1u, d=71.0u, nr_r=2)",
+    "origin_um": [
+      106.0,
+      168.5
+    ],
+    "ind_bbox_um": [
+      28.38,
+      168.5,
+      183.62,
+      323.74
+    ],
+    "nometfiller_halo_um": [
+      43.39,
+      152.5,
+      168.61,
+      308.72
+    ],
+    "tap_y_um": 149.5
+  },
+  "power_grid": {
+    "supply_rail": "VCC_S3 (1.20 V dedicated low-noise analog pad)",
+    "m5_h_rails_count": 20,
+    "tm1_v_trunks_count": 4,
+    "power_via_counts": {
+      "TopVia1": 672,
+      "TopVia2": 20,
+      "Via4": 999
+    },
+    "signal_double_vias": 30
+  },
+  "mim_plate_count": 33,
+  "mim_total_area_um2": 4689.77,
+  "mim_max_plate_um2": 900.0,
+  "mim_pass": true,
+  "device_count_total": 796,
+  "port_count": 80,
+  "ports": [
+    "VCC_S3",
+    "VSS",
+    "EN_BIAS",
+    "EN_VCO",
+    "EN_DIV",
+    "EN_TX",
+    "EN_LB",
+    "EN_RX",
+    "EN_EOM",
+    "TX_SLEW0",
+    "TX_SLEW1",
+    "DCC_EN",
+    "RF_EXT_EN",
+    "CH_SEL0",
+    "CH_SEL1",
+    "VCO_SW0",
+    "VCO_SW1",
+    "VCO_SW2",
+    "VCO_SW3",
+    "VCO_DIV128_OUT",
+    "PAT_MODE0",
+    "PAT_MODE1",
+    "CAN_RO_EN",
+    "OS_B0",
+    "OS_B1",
+    "OS_B2",
+    "OS_B3",
+    "OS_B4",
+    "OS_SIGN",
+    "RX_CAL_SQUELCH",
+    "EOM_PI0",
+    "EOM_PI1",
+    "EOM_V0",
+    "EOM_V1",
+    "EOM_V2",
+    "EOM_V3",
+    "EOM_V4",
+    "EOM_V5",
+    "TX_DIG_DIN",
+    "RX_DES_0",
+    "RX_DES_1",
+    "RX_DES_2",
+    "RX_DES_3",
+    "RX_DES_4",
+    "RX_DES_5",
+    "RX_DES_6",
+    "RX_DES_7",
+    "RX_DES_8",
+    "RX_DES_9",
+    "RX_DES_10",
+    "RX_DES_11",
+    "RX_DES_12",
+    "RX_DES_13",
+    "RX_DES_14",
+    "RX_DES_15",
+    "RX_MON_0",
+    "RX_MON_1",
+    "RX_MON_2",
+    "RX_MON_3",
+    "RX_MON_4",
+    "RX_MON_5",
+    "RX_MON_6",
+    "RX_MON_7",
+    "RX_MON_8",
+    "RX_MON_9",
+    "RX_MON_10",
+    "RX_MON_11",
+    "RX_MON_12",
+    "RX_MON_13",
+    "RX_MON_14",
+    "RX_MON_15",
+    "RX_LOS_OUT",
+    "TX_EXT_TERM_N",
+    "TX_EXT_N",
+    "TX_EXT_P",
+    "TX_EXT_TERM_P",
+    "RX_EXT_TERM_N",
+    "RX_EXT_N",
+    "RX_EXT_P",
+    "RX_EXT_TERM_P"
+  ],
+  "port_coordinates": {
+    "EN_BIAS": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 2.84
+    },
+    "EN_VCO": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 5.0
+    },
+    "EN_DIV": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 6.44
+    },
+    "EN_TX": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 8.6
+    },
+    "EN_LB": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 11.48
+    },
+    "EN_RX": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 13.64
+    },
+    "EN_EOM": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 16.52
+    },
+    "TX_SLEW0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 18.68
+    },
+    "TX_SLEW1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 21.56
+    },
+    "DCC_EN": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 23.72
+    },
+    "RF_EXT_EN": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 26.6
+    },
+    "CH_SEL0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 48.92
+    },
+    "CH_SEL1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 51.8
+    },
+    "VCO_SW0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 53.96
+    },
+    "VCO_SW1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 56.84
+    },
+    "VCO_SW2": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 59.0
+    },
+    "VCO_SW3": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 61.88
+    },
+    "VCO_DIV128_OUT": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 69.08
+    },
+    "PAT_MODE0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 71.96
+    },
+    "PAT_MODE1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 74.12
+    },
+    "CAN_RO_EN": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 82.04
+    },
+    "OS_B0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 84.2
+    },
+    "OS_B1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 87.08
+    },
+    "OS_B2": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 89.24
+    },
+    "OS_B3": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 92.12
+    },
+    "OS_B4": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 94.28
+    },
+    "OS_SIGN": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 99.32
+    },
+    "RX_CAL_SQUELCH": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 102.2
+    },
+    "EOM_PI0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 104.36
+    },
+    "EOM_PI1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 107.24
+    },
+    "EOM_V0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 122.36
+    },
+    "EOM_V1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 124.52
+    },
+    "EOM_V2": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 127.4
+    },
+    "EOM_V3": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 129.56
+    },
+    "EOM_V4": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 132.44
+    },
+    "EOM_V5": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 134.6
+    },
+    "TX_DIG_DIN": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 137.48
+    },
+    "RX_DES_0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 177.8
+    },
+    "RX_DES_1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 179.96
+    },
+    "RX_DES_2": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 182.84
+    },
+    "RX_DES_3": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 185.0
+    },
+    "RX_DES_4": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 187.88
+    },
+    "RX_DES_5": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 190.04
+    },
+    "RX_DES_6": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 192.92
+    },
+    "RX_DES_7": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 195.08
+    },
+    "RX_DES_8": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 197.96
+    },
+    "RX_DES_9": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 200.12
+    },
+    "RX_DES_10": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 203.0
+    },
+    "RX_DES_11": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 205.16
+    },
+    "RX_DES_12": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 208.04
+    },
+    "RX_DES_13": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 210.2
+    },
+    "RX_DES_14": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 213.08
+    },
+    "RX_DES_15": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 215.24
+    },
+    "RX_MON_0": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 218.12
+    },
+    "RX_MON_1": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 220.28
+    },
+    "RX_MON_2": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 223.16
+    },
+    "RX_MON_3": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 225.32
+    },
+    "RX_MON_4": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 228.2
+    },
+    "RX_MON_5": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 230.36
+    },
+    "RX_MON_6": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 233.24
+    },
+    "RX_MON_7": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 235.4
+    },
+    "RX_MON_8": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 238.28
+    },
+    "RX_MON_9": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 240.44
+    },
+    "RX_MON_10": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 243.32
+    },
+    "RX_MON_11": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 245.48
+    },
+    "RX_MON_12": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 248.36
+    },
+    "RX_MON_13": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 250.52
+    },
+    "RX_MON_14": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 253.4
+    },
+    "RX_MON_15": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 255.56
+    },
+    "RX_LOS_OUT": {
+      "edge": "W",
+      "layer": "M3",
+      "x_um": 2.12,
+      "y_um": 258.44
+    },
+    "TX_EXT_TERM_N": {
+      "edge": "S",
+      "layer": "TM1",
+      "x_um": 408.0,
+      "y_um": 3.5
+    },
+    "TX_EXT_N": {
+      "edge": "S",
+      "layer": "TM2",
+      "x_um": 418.0,
+      "y_um": 3.5
+    },
+    "TX_EXT_P": {
+      "edge": "S",
+      "layer": "TM2",
+      "x_um": 432.0,
+      "y_um": 3.5
+    },
+    "TX_EXT_TERM_P": {
+      "edge": "S",
+      "layer": "TM1",
+      "x_um": 442.0,
+      "y_um": 3.5
+    },
+    "RX_EXT_TERM_N": {
+      "edge": "E",
+      "layer": "TM1",
+      "x_um": 492.5,
+      "y_um": 104.0
+    },
+    "RX_EXT_N": {
+      "edge": "E",
+      "layer": "TM2",
+      "x_um": 492.5,
+      "y_um": 114.0
+    },
+    "RX_EXT_P": {
+      "edge": "E",
+      "layer": "TM2",
+      "x_um": 492.5,
+      "y_um": 128.0
+    },
+    "RX_EXT_TERM_P": {
+      "edge": "E",
+      "layer": "TM1",
+      "x_um": 492.5,
+      "y_um": 138.0
+    },
+    "VSS": {
+      "edge": "PWR",
+      "layer": "TM1",
+      "x_um": 11.0,
+      "y_um": 162.5
+    },
+    "VCC_S3": {
+      "edge": "PWR",
+      "layer": "TM1",
+      "x_um": 21.0,
+      "y_um": 162.5
+    }
+  },
+  "blocks": {
+    "process_canaries": {
+      "sg13_lv_nmos": 12,
+      "sg13_lv_pmos": 12,
+      "cap_cmim": 3,
+      "rppd": 3
+    },
+    "loopback_rfext_decoder_cmos": {
+      "sg13_lv_nmos": 33,
+      "sg13_lv_pmos": 33
+    },
+    "tx_cmos2cml_1v2": {
+      "rppd": 6,
+      "sg13_lv_nmos": 6
+    },
+    "tx_ext_32g_drv": {
+      "rppd": 8,
+      "npn13G2": 8,
+      "sg13_lv_nmos": 4
+    },
+    "prescaler_div128_cmos": {
+      "sg13_lv_nmos": 47,
+      "sg13_lv_pmos": 49,
+      "rppd": 1
+    },
+    "prbs7_1v2_cmos": {
+      "sg13_lv_nmos": 87,
+      "sg13_lv_pmos": 87
+    },
+    "prescaler_div16_cml_1v2": {
+      "npn13G2": 32,
+      "rppd": 24,
+      "sg13_lv_nmos": 24
+    },
+    "dcc_hr_1v2": {
+      "npn13G2": 2,
+      "rppd": 5,
+      "sg13_lv_nmos": 13,
+      "rhigh": 5,
+      "sg13_lv_pmos": 4,
+      "cap_cmim": 4
+    },
+    "tx_slew_cap2_1v2": {
+      "sg13_lv_nmos": 6,
+      "rhigh": 4,
+      "cap_cmim": 4
+    },
+    "tx_drv_int_1v2": {
+      "npn13G2": 2,
+      "rppd": 5,
+      "sg13_lv_nmos": 1
+    },
+    "loopback_and_ext_rx_mux": {
+      "npn13G2": 8,
+      "rppd": 28,
+      "sg13_lv_nmos": 4,
+      "rfcmim": 5
+    },
+    "rx_ctle_1v2": {
+      "npn13G2": 4,
+      "rppd": 8,
+      "sg13_lv_nmos": 4,
+      "rfcmim": 1
+    },
+    "rx_osdac_eom_slicers": {
+      "sg13_lv_nmos": 70,
+      "npn13G2": 2,
+      "rppd": 5,
+      "sg13_lv_pmos": 45,
+      "rhigh": 8
+    },
+    "lc_vco_tm2_inductor3": {
+      "inductor3_vco_mid_285ph": 1,
+      "rfcmim": 6,
+      "npn13G2": 4,
+      "rppd": 11,
+      "rsil": 2,
+      "rhigh": 16,
+      "sg13_lv_nmos": 17,
+      "sg13_lv_pmos": 3,
+      "cap_cmim": 10
+    }
+  },
+  "gds_sha256": "b3bdda5c8b6af4a5ec1737557ff1223ce13cc0986eea6911d1da541d63b54326",
+  "cdl_sha256": "f9bc14d8fff18bf1b360526b4072149df0c54ec1d0898e1f419694b108612b24",
+  "gds_size_bytes": 4359608,
+  "halo_and_erc": {
+    "mim_in_15u_halo_um2": 0.0,
+    "non_coil_tm1_in_15u_halo_um2": 0.0,
+    "non_coil_tm2_in_15u_halo_um2": 0.0,
+    "lower_metals_in_15u_halo_um2": {
+      "M1": 0.0,
+      "M2": 0.0,
+      "M3": 0.0,
+      "M4": 0.0,
+      "M5": 0.0
+    },
+    "halo_clean_pass": true,
+    "rfcmim_min_dim_um": 7.0,
+    "floating_cmos_gates": [],
+    "floating_hbt_bases": [],
+    "erc_pass": true
+  },
+  "signoff": {
+    "strict_flat_lvs": {
+      "flags": "run_mode=flat allow_unmatched_ports=false no_simplify=true combine_devices=true no_series_res=true no_parallel_res=true",
+      "simplify_false": true,
+      "purge_false": true,
+      "match": true
+    },
+    "sg13g2_maximal_drc_no_density_antenna": {
+      "total_violations": 0,
+      "by_category": {},
+      "pass": true
+    },
+    "all_physical_pass": true
+  },
+  "all_pass": true
+}

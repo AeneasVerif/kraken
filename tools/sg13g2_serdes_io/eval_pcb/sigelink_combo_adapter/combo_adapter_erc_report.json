@@ -1,0 +1,50 @@
+{
+  "files": {
+    "sigelink_combo_adapter.kicad_pro": 230,
+    "sigelink_combo_adapter.kicad_sch": 1127,
+    "sheet_combo_site3_power.kicad_sch": 86542,
+    "sheet_combo_die_and_rf.kicad_sch": 53126,
+    "sigelink_combo_adapter_bom.csv": 7994,
+    "combo_adapter_stackup.json": 2612
+  },
+  "max_file_bytes": 86542,
+  "all_files_le_100kib": true,
+  "bom_line_items": 44,
+  "bom_total_usd": 231.6,
+  "site3_vcml_bounded_math": {
+    "i_set_uA": 100.0,
+    "r_fixed_kohm": 12.0,
+    "r_base_kohm": 10.8,
+    "r_par_kohm": 2.37,
+    "r_pot_max_kohm": 50.0,
+    "v_por_V": 1.2,
+    "v_trim_min_V": 1.08,
+    "v_trim_max_V": 1.3063,
+    "v_open_pot_V": 1.317,
+    "hard_ceiling_V": 1.32
+  },
+  "strict_netlist_erc": {
+    "unbalanced": [],
+    "oversized_gt_100kib": [],
+    "duplicate_uuids": 0,
+    "total_pins": 166,
+    "total_wires": 166,
+    "unconnected_pins_count": 0,
+    "total_nets": 53,
+    "single_pin_nets_count": 0,
+    "single_pin_nets": [],
+    "vcml_s3_bounded_ok": true,
+    "silicon_wirebonded_pads_expected": 31,
+    "silicon_probe_only_pads_documented": 4,
+    "missing_die_pads": [],
+    "pass": true
+  },
+  "erc_mutation_tests": {
+    "m1_dangling_net_caught": true,
+    "m2_duplicate_uuid_caught": true,
+    "m3_unbounded_ldo_caught": true,
+    "m4_unbalanced_sexpr_caught": true,
+    "pass": true
+  },
+  "all_pass": true
+}

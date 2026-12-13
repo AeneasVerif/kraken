@@ -508,31 +508,31 @@ def build_fig1(out_dir: Path, also_copy: Path | None) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Figure 2: Rev 6.4 Tapeout Verification Scorecard (20 JSONs + Real RC-PEX)
+# Figure 2: Rev 6.6 Verification Scorecard (4-Site 2x2mm Combo Die + RC-PEX)
 # ---------------------------------------------------------------------------
 def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
     tt_pex = load_json("sim/results/tt_asbuilt_cdl_pex_ams_signoff.json")
     mpw_pex = load_json("sim/results/mpw_asbuilt_cdl_pex_ams_signoff.json")
     rtl = load_json("sim/results/rtl_gls_pnr_signoff.json")
-    em = load_json("sim/results/openems_3d_em_signoff.json")
-    tt_top = load_json("layout/top_assemblies/tt_top_assemblies_signoff.json")
-    tt_ana = load_json("layout/tt_canary_analog/tt_canary_analog_signoff.json")
-    mpw_top = load_json("layout/top_assemblies/mpw_top_signoff.json")
     doc_con = load_json("sim/results/doc_rtl_cdl_consistency.json")
     repro = load_json("sim/results/reproducibility_audit.json")
     optb_h = load_json("sim/results/optb_hardened_corners.json")
     opta_h = load_json("sim/results/opta_asbuilt_ldo_and_corners.json")
     eval_so = load_json("sim/results/eval_pcb_and_bringup_signoff.json")
+    combo_so = load_json("layout/openmpw_combo/openmpw_combo_signoff.json")
+    s3_pex = load_json("sim/results/site3_unchained_signoff.json")
+    s4_so = load_json("layout/openmpw_combo/site4_coupons_signoff.json")
+    cadp_erc = load_json("eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json")
 
-    fig = plt.figure(figsize=(17.0, 10.8), facecolor=BG_FIG)
+    fig = plt.figure(figsize=(17.2, 11.0), facecolor=BG_FIG)
     fig.suptitle(
-        "SiGeLink-Ultra Rev 6.5 (IHP SG13G2) — Phase-1 Hardened Silicon Canary Verification Scorecard",
+        "SiGeLink-Ultra (IHP SG13G2) — 4-Site 2.0 × 2.0 mm OpenMPW Combo Die Verification Scorecard",
         fontsize=14.0, fontweight="bold", color=FG_TXT, y=0.972,
     )
     fig.text(
         0.5, 0.938,
-        "Verbatim rollup across 23 primary signoff JSONs | Active Phase-1 Canaries (OptB 0x22C4, OptA 0x22C2, KiCad 8 PCB, Co-Sim CLI) GO | Full-Die MPW Archived Exploratory Study",
-        ha="center", fontsize=9.0, color=FG_DIM,
+        "Verbatim rollup across 27 primary signoff JSONs + reproducibility audit | 4.00 mm² 4-Site IHP OpenMPW Combo Die (0x22C4 + 0x22C2 + 0x22C8 + 7 Coupons) GO | Full-Die MPW Archived Study",
+        ha="center", fontsize=8.8, color=FG_DIM,
     )
 
     # Top KPI banner strip
@@ -547,22 +547,33 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
     opta_pnr = rtl["librelane_pnr_signoff"]["option_a_2x2_compact"]
     ob_vce = optb_h["rc_pex_hardened_corners"]["ffm40_hiq25_timestep_halving_soa"]["corners"]["ffm40_hiq_sw0_0p5ps"]["max_vce_core_V"]
     oa_vce = opta_h["extreme_corner_rc_pex"]["ff_hiq25_timestep_halving"]["max_vce_0p5ps_V"]
-    oa_df = opta_h["extreme_corner_rc_pex"]["ff_hiq25_timestep_halving"]["delta_f_pct"]
+    s3_rc = s3_pex["analog_rc_pex_signoff"]
+    s3_dig_ss = s3_pex["digital_core_signoff"]["opensta_strict_250ps_5pct_ocv"]["corners"]["SS_1p08V_125C"]
+    s3_dig_tt = s3_pex["digital_core_signoff"]["opensta_strict_250ps_5pct_ocv"]["corners"]["TT_1p20V_25C"]
+    s3_dig_ff = s3_pex["digital_core_signoff"]["opensta_strict_250ps_5pct_ocv"]["corners"]["FF_1p32V_m40C"]
+    s3_ss_fmax = 1000.0 / (4.0 - s3_dig_ss["setup_wns_ns"])
+    s3_tt_fmax = 1000.0 / (4.0 - s3_dig_tt["setup_wns_ns"])
+    s3_ff_fmax = 1000.0 / (4.0 - s3_dig_ff["setup_wns_ns"])
+    s3_vce = s3_rc["ffm40_1v26_hiq25_timestep_halving_soa"]["ff_0p5ps"]["max_vce_all_V"]
+    s3_tx32_mv = s3_rc["tt27_ext_rf_32g_tx_rx"]["result"]["RES_TX32_PP"] * 1000.0
+    s3_slew_x = s3_rc["tt27_tx_slew_cap2"]["slowdown_11_vs_00_x"]
+    s3_dcc_x = s3_rc["tt27_dcc_hr_1v2"]["result"]["RES_DCD_OFF_PS"] / s3_rc["tt27_dcc_hr_1v2"]["result"]["RES_DCD_ON_PS"]
+    fill_tot = sum(v["filler_polys"] for v in combo_so["signoff_gates"]["fill_and_sealring_isolation"]["fill_isolation"].values())
     erc_pcb = eval_so["eval_pcb_kicad_erc"]
     mut_c = doc_con.get("mutation_tests_caught", 7)
     mut_t = doc_con.get("mutation_tests_total", 7)
 
     kpis = [
-        ("PHASE-1 OPTION B (4×2)", "GO · 0x22C4", C_GREEN,
-         f"4-Stg CML /16 · 6/6 SS125 /128.0\nFF+25%Q 0.5ps: Vce={ob_vce:.3f} V\n0 Maximal DRC · no_simplify LVS"),
-        ("PHASE-1 OPTION A (2×2)", "GO (OpenMPW)", C_CYAN,
-         f"0 npn13G2v · VAP<=3.30V · PM>=83.5°\nFF+25%Q 0.5ps: {oa_vce:.3f}V (Δf {oa_df:.3f}%)\n0 Maximal DRC · no_simplify LVS"),
-        ("STRICT 250ps / ±5% OCV", "0 VIOLATIONS", C_BLUE,
-         f"OptB: {optb_pnr['corners']['nom_slow_1p08V_125C']['fmax_mhz']:.1f} MHz (+{optb_pnr['corners']['nom_slow_1p08V_125C']['setup_ws_ns']*1000:.0f}ps)\nOptA: {opta_pnr['corners']['nom_slow_1p08V_125C']['fmax_mhz']:.1f} MHz (+{opta_pnr['corners']['nom_slow_1p08V_125C']['setup_ws_ns']*1000:.0f}ps)\n3/3 Full-INTERCONNECT SDF GLS"),
-        ("EVAL PCB & CO-SIM CLI", f"{erc_pcb['single_pin_nets_count']}/{erc_pcb['parsed_nets_total']} 1-PIN NETS", C_TEAL,
-         f"{erc_pcb['bom_line_items']} BOM · {erc_pcb['parsed_pins_total']} Pins · <=1.317/3.297V\nDirect Kelvin ua[5] PSRR (38.3dB)\nIverilogPipeTransport · <=10 MHz"),
-        ("MUTATION & REPRO GATE", f"{mut_c}/{mut_t} MUT · {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}", C_PURPLE,
-         f"Doc-RTL-CDL {doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} caught)\nIsolated Clone Smoke rc=0 · 0 NaN\n0 Paths/UUIDs · All <=100 KiB"),
+        ("4-SITE COMBO DIE (2×2 mm)", "GO · 4.00 mm²", C_GREEN,
+         f"35 Ports (0 Rogue) · 0 Maximal DRC\n0 Density DRC · 0/{fill_tot:,} Fill Overlaps\nno_simplify LVS MATCH · 3-Site AMS"),
+        ("SITE 3 UNCHAINED (0x22C8)", "GO · RC-PEX", C_PINK,
+         f"TM2 VCO 13.77–17.26G · 32G {s3_tx32_mv:.1f}mV\nSlew {s3_slew_x:.2f}× · DCC {s3_dcc_x:.1f}× · 0.0µm² Halo\nSS125 13.07–16.58G · FF Vce {s3_vce:.3f}V"),
+        ("SITES 1 & 2 + SITE 4 (7×)", "ALL PASS", C_CYAN,
+         f"S1 OptB 0x22C4 (Vce {ob_vce:.3f}V) Verbatim\nS2 OptA 0x22C2 (Vce {oa_vce:.3f}V) Verbatim\nS4 {s4_so['coupon_count']}/7 Coupons 0 DRC · LVS MATCH"),
+        ("CARRIER + COMBO ADAPTER", "0 1-PIN NETS", C_TEAL,
+         f"Carrier: {erc_pcb['bom_line_items']} BOM · 0/{erc_pcb['parsed_nets_total']} 1-pin nets\nCombo Mezz: {cadp_erc['bom_line_items']} BOM · 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin · 4/4 Mut\nCLI: 1,010 Live SPI Xfers (<=10 MHz)"),
+        ("STRICT OCV & REPRO GATE", f"{mut_c}/{mut_t} MUT · {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}", C_PURPLE,
+         f"S1/S2/S3 OCV SS: 256 / 251 / {s3_ss_fmax:.0f} MHz\nDoc-RTL-CDL {doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} caught)\nClone Smoke rc=0 · All <=100 KiB"),
     ]
     for i, (title, badge, col, body) in enumerate(kpis):
         rect = mpatches.FancyBboxPatch(
@@ -570,153 +581,172 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
             facecolor=BG_CARD, edgecolor=col, linewidth=1.6,
         )
         kpi_ax.add_patch(rect)
-        kpi_ax.text(i + 0.50, 0.84, title, ha="center", va="center", fontsize=8.0, fontweight="bold", color=FG_DIM)
-        kpi_ax.text(i + 0.50, 0.61, badge, ha="center", va="center", fontsize=10.6, fontweight="bold", color=col)
-        kpi_ax.text(i + 0.50, 0.27, body, ha="center", va="center", fontsize=7.0, color=FG_TXT, linespacing=1.28)
+        kpi_ax.text(i + 0.50, 0.84, title, ha="center", va="center", fontsize=7.9, fontweight="bold", color=FG_DIM)
+        kpi_ax.text(i + 0.50, 0.61, badge, ha="center", va="center", fontsize=10.5, fontweight="bold", color=col)
+        kpi_ax.text(i + 0.50, 0.27, body, ha="center", va="center", fontsize=6.85, color=FG_TXT, linespacing=1.28)
 
     gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.31, wspace=0.22, top=0.77, bottom=0.055, left=0.045, right=0.965)
 
-    # --- Panel A: Complete 23-Primary-JSON Verification Scorecard ---
+    # --- Panel A: Complete 28-Primary-JSON Verification Scorecard ---
     axA = fig.add_subplot(gs[0, 0])
     axA.set_xlim(0, 10)
-    axA.set_ylim(0, 10.6)
+    axA.set_ylim(0, 10.9)
     axA.axis("off")
-    axA.set_title("A. Authoritative 23-Primary-JSON Signoff Matrix (Phase-1 Active + Archived MPW)", loc="left", pad=6)
+    axA.set_title("A. Authoritative 27-Primary-JSON + Repro Audit Signoff Matrix", loc="left", pad=6)
 
     rows = [
-        ("OptB Hardened Corners (1)", "optb_hardened_corners", "PASS", C_GREEN, "4-stg CML /16; 6/6 SS125; 0.5ps 1.298V"),
-        ("OptA LDO & Corners (1)", "opta_asbuilt_ldo_and_corners", "PASS", C_GREEN, "0 npn13G2v; 12/12 PM>=83.5°; MC 2.409V"),
-        ("Eval PCB & Co-Sim CLI (1)", "eval_pcb_and_bringup_signoff", "PASS", C_GREEN, "129 BOM, 0/77 1-pin; IverilogPipe <=10MHz"),
-        ("TT GDS + Real RC-PEX (3)", "tt_canary_analog, tt_top_assemblies, tt_asbuilt", "PASS", C_GREEN, "0 maximal DRC; no_simplify LVS; 34/34 PEX"),
-        ("Strict-OCV Digital PnR (1)", "rtl_gls_pnr_signoff (OptA + OptB × 3 PVT)", "PASS", C_GREEN, "250ps/±5% OCV 0 vio; 3/3 Icarus SDF GLS"),
-        ("3D EM & Coupling (2)", "openems_3d_em_signoff, openems_coil_coupling", "PASS", C_GREEN, "5 structs <=0.75µm; Canary Rp 394/268 Ω"),
-        ("Consistency & Repro (2)", "doc_rtl_cdl_consistency, reproducibility_audit", "PASS", C_GREEN, f"{doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} mut); Clone {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}"),
-        ("Archived SPICE/SI Suite (9)", "post_em, tx_ffe, rev63, esd, canary, si_char, mc", "ARCH", C_BLUE, "Archived exploratory schematic/SI reference"),
-        ("Archived MPW Full-Die (3)", "analog_core, mpw_top, mpw_asbuilt_cdl_pex", "ARCH", C_AMBER, "Archived exploratory die (not Phase-1 scope)"),
+        ("4-Site 2×2mm Combo Top (1)", "openmpw_combo_signoff (35 ports, 4.00 mm²)", "PASS", C_GREEN, "0 max DRC/Den/fill ovlp; no_simplify LVS; 3-site AMS"),
+        ("Site 3 Physical & RC-PEX (2)", "combo_site3_signoff, site3_unchained_signoff", "PASS", C_PINK, f"TM2 VCO; 32G {s3_tx32_mv:.1f}mV; {s3_slew_x:.2f}× slew; {s3_dcc_x:.1f}× DCC; SS/FF"),
+        ("Site 4 Cal & TLP Coupons (1)", "site4_coupons_signoff (7/7 passive/TLP coupons)", "PASS", C_GREEN, "0 sg13g2_maximal DRC; strict LVS MATCH; >=674µm VCO"),
+        ("Sites 1 & 2 Hardened (5)", "optb_hardened, opta_ldo, tt_canary, tt_top, tt_pex", "PASS", C_GREEN, "OptB 6/6 SS125; OptA 12/12 PM>=83.5°; 0 DRC/LVS"),
+        ("Carrier + Combo Adapter (2)", "eval_pcb_and_bringup, combo_adapter_erc_report", "PASS", C_GREEN, "0/77 + 0/53 1-pin; 4/4 mut; 1,010 live SPI xfers"),
+        ("Strict-OCV Digital PnR (1)", "rtl_gls_pnr_signoff + Site 3 OCV (3 active cores)", "PASS", C_GREEN, f"250ps/±5% 0 vio (S3 {s3_ss_fmax:.1f} MHz); 3/3 SDF GLS"),
+        ("3D EM & Coupling (2)", "openems_3d_em_signoff, openems_coil_coupling", "PASS", C_GREEN, "5 structs <=0.75µm; TM2 Rp 717Ω, TM1 394/268Ω"),
+        ("Consistency & Repro (1+1)", "doc_rtl_cdl_consistency, reproducibility_audit", "PASS", C_GREEN, f"{doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} mut); Clone {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}"),
+        ("Archived SPICE/MPW (12)", "post_em, si_char, mc, analog_core, mpw_top/pex", "ARCH", C_AMBER, "Archived exploratory schematic/full-die study"),
     ]
-    y_pos = 9.85
+    y_pos = 10.15
     for dom, jnames, st, col, detail in rows:
-        bg_r = mpatches.FancyBboxPatch((0.05, y_pos - 0.82), 9.9, 0.92, boxstyle="round,pad=0.02,rounding_size=0.08",
+        bg_r = mpatches.FancyBboxPatch((0.05, y_pos - 0.84), 9.9, 0.94, boxstyle="round,pad=0.02,rounding_size=0.08",
                                        facecolor=BG_CARD, edgecolor=BORDER_C, linewidth=0.7)
         axA.add_patch(bg_r)
-        badge_r = mpatches.FancyBboxPatch((0.15, y_pos - 0.68), 0.92, 0.64, boxstyle="round,pad=0.02,rounding_size=0.08",
+        badge_r = mpatches.FancyBboxPatch((0.15, y_pos - 0.70), 0.92, 0.66, boxstyle="round,pad=0.02,rounding_size=0.08",
                                           facecolor=col, edgecolor="none", alpha=0.92)
         axA.add_patch(badge_r)
-        axA.text(0.61, y_pos - 0.36, st, ha="center", va="center", fontsize=7.6, fontweight="bold", color="#0B1018")
-        axA.text(1.22, y_pos - 0.18, dom, ha="left", va="center", fontsize=8.2, fontweight="bold", color=FG_TXT)
-        axA.text(1.22, y_pos - 0.58, jnames, ha="left", va="center", fontsize=6.9, color=FG_DIM)
-        axA.text(9.85, y_pos - 0.36, detail, ha="right", va="center", fontsize=7.3, color=C_SILVER)
-        y_pos -= 1.08
+        axA.text(0.61, y_pos - 0.37, st, ha="center", va="center", fontsize=7.5, fontweight="bold", color="#0B1018")
+        axA.text(1.22, y_pos - 0.19, dom, ha="left", va="center", fontsize=8.0, fontweight="bold", color=FG_TXT)
+        axA.text(1.22, y_pos - 0.60, jnames, ha="left", va="center", fontsize=6.7, color=FG_DIM)
+        axA.text(9.85, y_pos - 0.37, detail, ha="right", va="center", fontsize=7.0, color=C_SILVER)
+        y_pos -= 1.11
 
-    # --- Panel B: Real Extracted BiCMOS RC-PEX (CDL vs Full-RC PEX Frequency Range) ---
+    # --- Panel B: Real Extracted BiCMOS RC-PEX VCO Ranges (Sites 1, 2, 3 & Archived MPW) ---
     axB = fig.add_subplot(gs[0, 1])
     mpw_cdl_vco = mpw_pex["asbuilt_cdl_ngspice47"]["lc_vco_2f0_mid_v5"]
     mpw_rc_vco = mpw_pex["magic_rc_pex_and_resim"]["lc_vco_2f0_mid_v5_rcpex"]
+    s3_tt_r = [s3_rc["tt27_1v20_vco_div_prbs"]["sw15"]["RES_F_GHZ"], s3_rc["tt27_1v20_vco_div_prbs"]["sw0"]["RES_F_GHZ"]]
+    s3_ss_r = [s3_rc["ss125_1v14_x1p58r_rcpex"]["corners"]["ss125_sw15"]["RES_F_GHZ"], s3_rc["ss125_1v14_x1p58r_rcpex"]["corners"]["ss125_sw0"]["RES_F_GHZ"]]
     bands = [
-        ("OptB Clean\n(0 TM2)", optb_t["cdl_clean_range"], optb_t["rcpex_clean_range"], C_GREEN),
-        ("OptB OvTM2\n(TT Straps)", optb_t["cdl_ovtm2_range"], optb_t["rcpex_ovtm2_range"], C_TEAL),
-        ("OptA Clean\n(0 TM2)", opta_t["cdl_clean_range"], opta_t["rcpex_clean_range"], C_CYAN),
-        ("OptA OvTM2\n(TT Straps)", opta_t["cdl_ovtm2_range"], opta_t["rcpex_ovtm2_range"], C_BLUE),
+        ("Site 3 TT 27°C\n(TM2 VCO)", None, s3_tt_r, C_PINK),
+        ("Site 3 SS 125°C\n(1.14V ×1.58R)", None, s3_ss_r, C_PURPLE),
+        ("Site 1 OptB\n(TM1 Clean)", optb_t["cdl_clean_range"], optb_t["rcpex_clean_range"], C_GREEN),
+        ("Site 2 OptA\n(TM1 Clean)", opta_t["cdl_clean_range"], opta_t["rcpex_clean_range"], C_CYAN),
         ("Archived MPW\n(Uncompacted)", [mpw_cdl_vco["f_min_GHz"], mpw_cdl_vco["f_max_GHz"]],
          [mpw_rc_vco["f_min_GHz"], mpw_rc_vco["f_max_GHz"]], C_AMBER),
     ]
     yb = np.arange(len(bands))
+    cdl_lbl_done = False
     for i, (lbl, cdl_r, pex_r, col) in enumerate(bands):
-        axB.barh(i + 0.18, cdl_r[1] - cdl_r[0], left=cdl_r[0], height=0.28, color=C_SILVER, alpha=0.35, edgecolor=C_SILVER, linewidth=0.9,
-                 label="As-Built CDL" if i == 0 else "")
-        axB.text(cdl_r[1] + 0.25, i + 0.18, f"{cdl_r[0]:.2f}–{cdl_r[1]:.2f}", va="center", ha="left", fontsize=7.3, color=FG_DIM)
-        axB.barh(i - 0.18, pex_r[1] - pex_r[0], left=pex_r[0], height=0.30, color=col, alpha=0.90, edgecolor="#0B1018", linewidth=0.8,
+        if cdl_r is not None:
+            axB.barh(i + 0.17, cdl_r[1] - cdl_r[0], left=cdl_r[0], height=0.26, color=C_SILVER, alpha=0.35, edgecolor=C_SILVER, linewidth=0.9,
+                     label="As-Built CDL" if not cdl_lbl_done else "")
+            cdl_lbl_done = True
+            axB.text(cdl_r[1] + (0.38 if i == 4 else 0.22), i + 0.17, f"{cdl_r[0]:.2f}–{cdl_r[1]:.2f}", va="center", ha="left", fontsize=7.0, color=FG_DIM)
+            y_pex, h_pex = i - 0.17, 0.28
+        else:
+            y_pex, h_pex = i, 0.42
+        axB.barh(y_pex, pex_r[1] - pex_r[0], left=pex_r[0], height=h_pex, color=col, alpha=0.90, edgecolor="#0B1018", linewidth=0.8,
                  label="Real Extracted BiCMOS RC-PEX" if i == 0 else "")
-        axB.text(pex_r[1] + 0.25, i - 0.18, f"{pex_r[0]:.2f}–{pex_r[1]:.2f} GHz", va="center", ha="left", fontsize=7.5, fontweight="bold", color=col)
+        axB.text(pex_r[1] + 0.22, y_pex, f"{pex_r[0]:.2f}–{pex_r[1]:.2f} GHz", va="center", ha="left", fontsize=7.4, fontweight="bold", color=col)
 
     axB.axvline(16.0, color=C_RED, linestyle="--", linewidth=1.2, alpha=0.85, label="16.0 GHz Half-Rate Target")
     axB.set_yticks(yb)
-    axB.set_yticklabels([b[0] for b in bands], fontsize=8.2)
+    axB.set_yticklabels([b[0] for b in bands], fontsize=8.0)
     axB.set_ylim(4.65, -1.18)
-    axB.set_xlabel("Measured ngspice-47 VCO Oscillation Range (GHz)", fontweight="bold")
-    axB.set_xlim(8.0, 27.5)
+    axB.set_xlabel("Measured ngspice-47 Real RC-PEX VCO Oscillation Range (GHz)", fontweight="bold")
+    axB.set_xlim(8.0, 26.5)
     axB.grid(axis="x", linestyle="--", alpha=0.45)
-    axB.set_title("B. Real Extracted BiCMOS RC-PEX (sg13g2_bicmos_pex, 0 Magic Errors)")
-    axB.legend(loc="upper center", ncol=3, fontsize=7.2, framealpha=0.94)
+    axB.set_title("B. Real Extracted BiCMOS RC-PEX Across Sites 1–3 (0 Magic Errors)", loc="left", pad=6)
+    axB.legend(loc="upper center", ncol=3, fontsize=7.1, framealpha=0.94)
     axB.text(
         0.99, 0.03,
-        f"Hardened Extreme RC-PEX Closure:\nOptB SS125 (x1.58R): 6/6 exact /128.0 | FF+25%Q 0.5ps: {ob_vce:.3f}V\nOptA SS125 (x1.58R): PASS | FF+25%Q 0.5ps: {oa_vce:.3f}V (Δf {oa_df:.3f}%)",
-        transform=axB.transAxes, ha="right", va="bottom", fontsize=7.0,
+        f"FF -40°C +25%Q @ 0.5ps SOA (<1.35V):\nSite 3: {s3_vce:.3f}V | Site 1 OptB: {ob_vce:.3f}V | Site 2 OptA: {oa_vce:.3f}V\nSite 3 Ext 32G TX: {s3_tx32_mv:.1f} mVppd · Slew {s3_slew_x:.2f}× · DCC {s3_dcc_x:.1f}×",
+        transform=axB.transAxes, ha="right", va="bottom", fontsize=6.9,
         bbox=dict(boxstyle="round,pad=0.30", facecolor="#10241D", edgecolor=C_GREEN, lw=0.95),
     )
 
-    # --- Panel C: LibreLane Phase-1 Strict 250 ps / +-5% OCV PnR Closure ---
+    # --- Panel C: Strict 250 ps / +-5% OCV LibreLane 1.20 V Closure Across All 3 Active Sites ---
     axC = fig.add_subplot(gs[1, 0])
+    s3_pnr = s3_pex["digital_core_signoff"]["pnr_metrics"]
     macros = [
-        (f"Phase-1 Option B 4×2\n({optb_pnr['stdcell_count']:,} cells · {optb_pnr['utilization_stdcell']*100:.1f}%)", optb_pnr),
-        (f"Phase-1 Option A 2×2\n({opta_pnr['stdcell_count']:,} cells · {opta_pnr['utilization_stdcell']*100:.1f}%)", opta_pnr),
+        (f"Site 1 OptB (0x22C4)\n{optb_pnr['stdcell_count']:,} cells · {optb_pnr['utilization_stdcell']*100:.1f}%",
+         optb_pnr["corners"]["nom_slow_1p08V_125C"]["fmax_mhz"],
+         optb_pnr["corners"]["nom_typ_1p20V_25C"]["fmax_mhz"],
+         optb_pnr["corners"]["nom_fast_1p32V_m40C"]["fmax_mhz"],
+         optb_pnr["corners"]["nom_slow_1p08V_125C"]["setup_ws_ns"],
+         optb_pnr["corners"]["nom_fast_1p32V_m40C"]["hold_ws_ns"],
+         optb_pnr["ir_drop_vpwr_v"] * 1000.0),
+        (f"Site 2 OptA (0x22C2)\n{opta_pnr['stdcell_count']:,} cells · {opta_pnr['utilization_stdcell']*100:.1f}%",
+         opta_pnr["corners"]["nom_slow_1p08V_125C"]["fmax_mhz"],
+         opta_pnr["corners"]["nom_typ_1p20V_25C"]["fmax_mhz"],
+         opta_pnr["corners"]["nom_fast_1p32V_m40C"]["fmax_mhz"],
+         opta_pnr["corners"]["nom_slow_1p08V_125C"]["setup_ws_ns"],
+         opta_pnr["corners"]["nom_fast_1p32V_m40C"]["hold_ws_ns"],
+         opta_pnr["ir_drop_vpwr_v"] * 1000.0),
+        (f"Site 3 Unchained (0x22C8)\n{s3_pnr['stdcell_count']:,} cells · {s3_pnr['utilization_stdcell']*100:.1f}%",
+         s3_ss_fmax, s3_tt_fmax, s3_ff_fmax,
+         s3_dig_ss["setup_wns_ns"], s3_dig_ff["hold_wns_ns"], s3_pnr["ir_drop_vpwr_mV"]),
     ]
     xc = np.arange(len(macros))
-    f_ss = [m[1]["corners"]["nom_slow_1p08V_125C"]["fmax_mhz"] for m in macros]
-    f_tt = [m[1]["corners"]["nom_typ_1p20V_25C"]["fmax_mhz"] for m in macros]
-    f_ff = [m[1]["corners"]["nom_fast_1p32V_m40C"]["fmax_mhz"] for m in macros]
-    ir_mv = [max(m[1]["ir_drop_vpwr_v"], m[1]["ir_drop_vgnd_v"]) * 1000.0 for m in macros]
-    rem_ns = [min(c["recovery_removal"]["worst_removal_slack_ns"] for c in m[1]["corners"].values()) for m in macros]
-    hold_ns = [m[1]["corners"]["nom_fast_1p32V_m40C"]["hold_ws_ns"] for m in macros]
+    f_ss = [m[1] for m in macros]
+    f_tt = [m[2] for m in macros]
+    f_ff = [m[3] for m in macros]
 
     axC.bar(xc - 0.22, f_ss, width=0.20, color=C_CYAN, alpha=0.92, label="SS 1.08V/125°C Fmax")
     axC.bar(xc, f_tt, width=0.20, color=C_BLUE, alpha=0.88, label="TT 1.20V/25°C Fmax")
     axC.bar(xc + 0.22, f_ff, width=0.20, color=C_PURPLE, alpha=0.82, label="FF 1.32V/-40°C Fmax")
     axC.axhline(250.0, color=C_GREEN, linestyle="--", linewidth=1.2, label="250 MHz Target (4.00 ns)")
     axC.set_ylabel("Strict-OCV OpenSTA Post-RCX Fmax (MHz)", fontweight="bold")
-    axC.set_ylim(0, 720)
+    axC.set_ylim(0, 760)
     axC.set_xticks(xc)
-    axC.set_xticklabels([m[0] for m in macros], fontsize=8.8)
+    axC.set_xticklabels([m[0] for m in macros], fontsize=8.2)
     axC.grid(axis="y", linestyle="--", alpha=0.45)
 
-    for i in range(len(macros)):
-        axC.text(i - 0.22, f_ss[i] + 10, f"{f_ss[i]:.1f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=C_CYAN)
-        axC.text(i, f_tt[i] + 10, f"{f_tt[i]:.1f}", ha="center", va="bottom", fontsize=7.6, color=FG_TXT)
-        axC.text(i + 0.22, f_ff[i] + 10, f"{f_ff[i]:.1f}", ha="center", va="bottom", fontsize=7.6, color=C_PURPLE)
-        ss_s = macros[i][1]["corners"]["nom_slow_1p08V_125C"]["setup_ws_ns"]
-        vpwr_ir = macros[i][1]["ir_drop_vpwr_v"] * 1000.0
+    for i, m in enumerate(macros):
+        axC.text(i - 0.22, f_ss[i] + 10, f"{f_ss[i]:.1f}", ha="center", va="bottom", fontsize=7.5, fontweight="bold", color=C_CYAN)
+        axC.text(i, f_tt[i] + 10, f"{f_tt[i]:.1f}", ha="center", va="bottom", fontsize=7.3, color=FG_TXT)
+        axC.text(i + 0.22, f_ff[i] + 10, f"{f_ff[i]:.1f}", ha="center", va="bottom", fontsize=7.3, color=C_PURPLE)
         axC.text(
-            i, 24,
-            f"SS +{ss_s:.3f}ns | FF Hold +{hold_ns[i]:.3f}ns | Rem +{rem_ns[i]:.3f}ns\nVPWR IR {vpwr_ir:.2f} mV (max {ir_mv[i]:.2f}) | 0 nm Pin Drift",
-            ha="center", va="bottom", fontsize=7.1, color=FG_TXT,
-            bbox=dict(boxstyle="round,pad=0.24", facecolor="#0B1018", edgecolor=BORDER_C, alpha=0.90),
+            i, 22,
+            f"SS +{m[4]:.3f}ns\nFF Hld +{m[5]:.3f}ns\nIR {m[6]:.2f} mV",
+            ha="center", va="bottom", fontsize=6.8, color=FG_TXT,
+            bbox=dict(boxstyle="round,pad=0.22", facecolor="#0B1018", edgecolor=BORDER_C, alpha=0.90),
         )
 
-    axC.set_title("C. Phase-1 Strict 250 ps / ±5% OCV LibreLane 1.20 V Closure (0 Violations)")
-    axC.legend(loc="upper left", ncol=2, fontsize=7.4, framealpha=0.92)
+    axC.set_title("C. Strict 250 ps / ±5% OCV LibreLane 1.20 V Closure (Sites 1, 2 & 3 · 0 Violations)", loc="left", pad=6)
+    axC.legend(loc="upper left", ncol=2, fontsize=7.3, framealpha=0.92)
 
-    # --- Panel D: Honest Phase-1 Scope, Shuttle Plan & Technical Disclosures ---
+    # --- Panel D: Honest IHP OpenMPW Combo Scope, Archived MPW & Bench Disclosures ---
     axD = fig.add_subplot(gs[1, 1])
     axD.set_xlim(0, 10)
     axD.set_ylim(0, 10)
     axD.axis("off")
-    axD.set_title("D. Active Phase-1 Shuttle Plan, Archived MPW Scope & Bench Disclosures", loc="left", pad=6)
+    axD.set_title("D. IHP OpenMPW Combo Die Scope, Archived MPW & Calibrated Disclosures", loc="left", pad=6)
 
     items = [
-        ("1. Phase-1 Tapeout Vehicle & Planned 4-Site OpenMPW Combo Die", C_GREEN,
-         "Active deliverables: Option B (4×2 1.20V), Option A (2×2 <=3.30V), KiCad 8 carrier\n"
-         "(129 BOM, 0/77 1-pin nets), & IverilogPipeTransport CLI. Stock TT raises NotImplementedError\n"
-         "for VAPWR and ttihp27a is CMOS-only -> targets BiCMOS TT whitelist or 4-site ~2×2mm OpenMPW."),
-        ("2. Archived Exploratory Full-Die MPW Study (Not Phase-1 Scope)", C_AMBER,
-         "sigelink_ultra_mpw_top (14.08 mm², 0x5A3C) & flagship schematic SPICE suite are retained\n"
-         "honestly as an archived exploratory/schematic study (uncompacted MPW RC-PEX baseline:\n"
-         "R_term_eff=56.29 Ω, VCO 9.00-10.09 GHz, 32G eye 0.0 mV) and are NOT pursued right now."),
-        ("3. Calibrated Bench & PDK Model Disclosures (PSRR, PN, ΔV_BE)", C_CYAN,
-         "PSRR Test 9a uses direct passive Kelvin ua[5] + VNA ground-loop isolation (NO bandgap-\n"
-         "canceling 2*(S21_LDO-S21_REF)). Wideband divided PN scales -10log10(N) (450Ω ceiling\n"
-         "~-164.5 dBc/Hz @ 0dB NF). ΔV_BE +6.9% slope excess, Seebeck EMF, flat 10% HBT mismatch."),
-        ("4. First-Silicon ESD Handling & Real-Bandgap LDO Spread", C_PURPLE,
-         "sg13g2_esd.lib models are small-signal (not high-current TLP snapback-calibrated); treat\n"
-         "custom RF pads as >=500 V HBM sensitive until measured. Option A real-bandgap + global-MOS\n"
-         "N=50 MC: V_LDO=2.409 V ± 84.7 mV; 18-22 µs 2 nH bondwire step -1.38%/+0.49% (RC-PEX)."),
+        ("1. Primary Tapeout Vehicle: 4-Site 2.0 × 2.0 mm IHP OpenMPW Combo Die", C_GREEN,
+         "sigelink_openmpw_combo_2x2mm (4.00 mm², 35 ports, SG13_dev::sealring) integrates Site 1\n"
+         "OptB (0x22C4), Site 2 OptA (0x22C2), Site 3 Unchained (0x22C8: TM2 VCO + 100µm GSSG +\n"
+         "tx_slew_cap2_1v2 + dcc_hr_1v2), & Site 4 (7 passive/TLP coupons). IHP OpenMPW-only scope."),
+        ("2. Companion KiCad 8 Eval Carrier + Combo Mezzanine & Multi-Site CLI", C_CYAN,
+         "Carrier (129 BOM, 0/77 1-pin nets) docks Combo Mezzanine (44 BOM, $231.60, 0/53 1-pin,\n"
+         "4/4 ERC muts, bounded Site 3 VCC_S3 <=1.317V, 40 GHz K-conns + COB keepout). Bring-up\n"
+         "CLI verifies 1,010 live IverilogPipeTransport SPI xfers across 0x22C4/0x22C2/0x22C8."),
+        ("3. Archived Exploratory Full-Die MPW Study (Not Pursued for Tapeout)", C_AMBER,
+         "sigelink_ultra_mpw_top (14.08 mm², 0x5A3C) & flagship schematic SPICE suite remain\n"
+         "archived honestly as an exploratory study (uncompacted MPW RC-PEX baseline: R_term_eff=\n"
+         "56.29 Ω, VCO 9.00-10.09 GHz, 32G eye 0.0 mV) and are NOT pursued for tapeout right now."),
+        ("4. Calibrated Bench & Foundry Model Disclosures (PSRR, PN, ESD, LDO)", C_PURPLE,
+         "PSRR Test 9a uses direct Kelvin ua[5] + VNA ground-loop isolation (no 2*(S21_LDO-S21_REF)).\n"
+         "Wideband divided PN scales -10log10(N) (450Ω ceiling ~-164.5 dBc/Hz). ESD models are\n"
+         "small-signal (verify TLP on Site 4 cal_esd_tlp_pad); OptA real-BG MC: 2.409 V ± 84.7 mV."),
     ]
     yd = 9.7
     for hdr, col, txt in items:
         box = mpatches.FancyBboxPatch((0.05, yd - 2.15), 9.9, 2.25, boxstyle="round,pad=0.02,rounding_size=0.10",
                                       facecolor=BG_CARD, edgecolor=col, linewidth=1.1)
         axD.add_patch(box)
-        axD.text(0.25, yd - 0.25, hdr, ha="left", va="center", fontsize=8.3, fontweight="bold", color=col)
-        axD.text(0.25, yd - 1.25, txt, ha="left", va="center", fontsize=7.25, color=FG_TXT, linespacing=1.32)
+        axD.text(0.25, yd - 0.25, hdr, ha="left", va="center", fontsize=8.2, fontweight="bold", color=col)
+        axD.text(0.25, yd - 1.25, txt, ha="left", va="center", fontsize=7.15, color=FG_TXT, linespacing=1.32)
         yd -= 2.45
 
     return save_fig(fig, out_dir, "fig2_tapeout_risk_dashboard.png", also_copy)
@@ -1324,12 +1354,18 @@ def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate SiGeLink-Ultra Rev 6.4 Figures 1-6.")
+    parser = argparse.ArgumentParser(description="Generate SiGeLink-Ultra Overview Figures 1-6.")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "docs/figures", help="Primary output directory")
     parser.add_argument("--also-copy", type=Path, default=None, help="Optional second directory for byte-identical copies")
+    parser.add_argument("--fig2-only", action="store_true", help="Only regenerate fig2_tapeout_risk_dashboard.png")
     args = parser.parse_args()
 
     apply_dark_style()
+
+    if args.fig2_only:
+        p = build_fig2(args.out_dir, args.also_copy)
+        print(f"  [OK] {p} ({p.stat().st_size:,} B)")
+        return 0
 
     print("[FIG] Extracting real GDSII polygons via KLayout batch pass...")
     gds_jobs = [

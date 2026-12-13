@@ -1,0 +1,483 @@
+{
+  "schema_version": "1.0-site3-unchained-signoff",
+  "title": "SiGeLink-Ultra Site 3 (Unchained Performance, ID=0x22C8) Full Digital, Physical & RC-PEX Signoff",
+  "verification_script": "sim/verify_site3_unchained_rcpex.py",
+  "digital_core_signoff": {
+    "design": "tt_um_sigelink_unchained_dig",
+    "chip_id_hex": "0x22C8",
+    "verilator_wall_zero_warnings": true,
+    "verilator_rtl_pass": true,
+    "verilator_rtl_checks": [
+      "[SITE3:RTL_SITE3] T1 ID=0x22c8 Alive=0xa55a CSR2_rst=0x0700 GPIO=0x805c -> PASS",
+      "[SITE3:RTL_SITE3] T2 Site3 CSR02[15:12] tx_slew_cfg/dcc_en/rf_ext_en + SafeKill -> PASS",
+      "[SITE3:RTL_SITE3] T3 Dedicated Static CSR Ports: pm=0 l1/cid=0/1 ro=1 pi=27 -> PASS",
+      "[SITE3:RTL_SITE3] T4 Mode-3 Livelock Immunity: 16/16 locked -> PASS",
+      "[SITE3:RTL_SITE3] T5 Exact Error-Word Snapshot + 32b rx_bit_cnt: sm0=0x4863 bits=8944 -> PASS",
+      "[SITE3:RTL_SITE3] T6 BER 32b Sticky Saturation + Carry Flush -> PASS",
+      "[SITE3:RTL_SITE3] T7 /4->/512 VCO Out & Freq Cnt: div4=20/20 fcnt=286 -> PASS",
+      "[SITE3:RTL_SITE3] T8 Sign-Mag SAR (+47mV=0/11 -47mV=1/11) + Gated EOM (16) -> PASS",
+      "[SITE3:RTL_SITE3] T9 Atomic ber_latch 16b Rollover: r1=0x0000f750 post=0x00012cf0 cy=0x00100000 -> PASS",
+      "=== SIGNOFF_SITE3 [RTL_SITE3]: fail_cnt=0 -> ALL_PASS ==="
+    ],
+    "pnr_metrics": {
+      "die_bbox_um": "0.0 0.0 422.4 325.08",
+      "stdcell_count": 5893,
+      "utilization_stdcell": 0.821595,
+      "ir_drop_vpwr_mV": 4.235,
+      "ir_drop_vgnd_mV": 1.39,
+      "magic_drc_errors": 0,
+      "klayout_drc_errors": 0,
+      "lvs_errors": 0,
+      "xor_differences": 0,
+      "antenna_violations": 0,
+      "pass": true
+    },
+    "opensta_strict_250ps_5pct_ocv": {
+      "corners": {
+        "SS_1p08V_125C": {
+          "setup_wns_ns": 0.46494,
+          "hold_wns_ns": 0.1458,
+          "recovery_ws_ns": 0.8011,
+          "removal_ws_ns": 0.4598,
+          "violator_count": 0,
+          "pass": true
+        },
+        "TT_1p20V_25C": {
+          "setup_wns_ns": 1.71178,
+          "hold_wns_ns": 0.14617,
+          "recovery_ws_ns": 1.8831,
+          "removal_ws_ns": 0.1893,
+          "violator_count": 0,
+          "pass": true
+        },
+        "FF_1p32V_m40C": {
+          "setup_wns_ns": 2.39413,
+          "hold_wns_ns": 0.01094,
+          "recovery_ws_ns": 2.5331,
+          "removal_ws_ns": 0.0289,
+          "violator_count": 0,
+          "pass": true
+        }
+      },
+      "pass": true
+    },
+    "icarus_full_interconnect_sdf_gls": {
+      "corners": {
+        "nom_slow_1p08V_125C": {
+          "pass": true,
+          "interconnect_annotated": 12266,
+          "interconnect_escaped_skipped": 263,
+          "sdf_errors": 1,
+          "checks": [
+            "[SITE3:GLS_nom_slow_1p08V_125C] T1 ID=0x22c8 Alive=0xa55a CSR2_rst=0x0700 GPIO=0x805c -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T2 Site3 CSR02[15:12] tx_slew_cfg/dcc_en/rf_ext_en + SafeKill -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T3 Dedicated Static CSR Ports: pm=0 l1/cid=0/1 ro=1 pi=27 -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T4 Mode-3 Livelock Immunity: 16/16 locked -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T5 Exact Error-Word Snapshot + 32b rx_bit_cnt: sm0=0xb65e bits=8928 -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T6 BER 32b Sticky Saturation + Carry Flush -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T7 /4->/512 VCO Out & Freq Cnt: div4=19/20 fcnt=287 -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T8 Sign-Mag SAR (+47mV=0/11 -47mV=1/11) + Gated EOM (16) -> PASS",
+            "[SITE3:GLS_nom_slow_1p08V_125C] T9 Atomic ber_latch 16b Rollover: r1=0x0000f750 post=0x00012ce0 cy=0x00100000 -> PASS",
+            "=== SIGNOFF_SITE3 [GLS_nom_slow_1p08V_125C]: fail_cnt=0 -> ALL_PASS ==="
+          ]
+        },
+        "nom_typ_1p20V_25C": {
+          "pass": true,
+          "interconnect_annotated": 12266,
+          "interconnect_escaped_skipped": 263,
+          "sdf_errors": 1,
+          "checks": [
+            "[SITE3:GLS_nom_typ_1p20V_25C] T1 ID=0x22c8 Alive=0xa55a CSR2_rst=0x0700 GPIO=0x805c -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T2 Site3 CSR02[15:12] tx_slew_cfg/dcc_en/rf_ext_en + SafeKill -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T3 Dedicated Static CSR Ports: pm=0 l1/cid=0/1 ro=1 pi=27 -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T4 Mode-3 Livelock Immunity: 16/16 locked -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T5 Exact Error-Word Snapshot + 32b rx_bit_cnt: sm0=0xb65e bits=8928 -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T6 BER 32b Sticky Saturation + Carry Flush -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T7 /4->/512 VCO Out & Freq Cnt: div4=19/20 fcnt=287 -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T8 Sign-Mag SAR (+47mV=0/11 -47mV=1/11) + Gated EOM (16) -> PASS",
+            "[SITE3:GLS_nom_typ_1p20V_25C] T9 Atomic ber_latch 16b Rollover: r1=0x0000f750 post=0x00012ce0 cy=0x00100000 -> PASS",
+            "=== SIGNOFF_SITE3 [GLS_nom_typ_1p20V_25C]: fail_cnt=0 -> ALL_PASS ==="
+          ]
+        },
+        "nom_fast_1p32V_m40C": {
+          "pass": true,
+          "interconnect_annotated": 12266,
+          "interconnect_escaped_skipped": 263,
+          "sdf_errors": 1,
+          "checks": [
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T1 ID=0x22c8 Alive=0xa55a CSR2_rst=0x0700 GPIO=0x805c -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T2 Site3 CSR02[15:12] tx_slew_cfg/dcc_en/rf_ext_en + SafeKill -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T3 Dedicated Static CSR Ports: pm=0 l1/cid=0/1 ro=1 pi=27 -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T4 Mode-3 Livelock Immunity: 16/16 locked -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T5 Exact Error-Word Snapshot + 32b rx_bit_cnt: sm0=0xb65e bits=8928 -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T6 BER 32b Sticky Saturation + Carry Flush -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T7 /4->/512 VCO Out & Freq Cnt: div4=19/20 fcnt=287 -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T8 Sign-Mag SAR (+47mV=0/11 -47mV=1/11) + Gated EOM (16) -> PASS",
+            "[SITE3:GLS_nom_fast_1p32V_m40C] T9 Atomic ber_latch 16b Rollover: r1=0x0000f750 post=0x00012ce0 cy=0x00100000 -> PASS",
+            "=== SIGNOFF_SITE3 [GLS_nom_fast_1p32V_m40C]: fail_cnt=0 -> ALL_PASS ==="
+          ]
+        }
+      },
+      "pass": true
+    },
+    "east_pin_count": 134,
+    "north_pin_count": 38,
+    "pass": true
+  },
+  "analog_physical_signoff": {
+    "gds_path": "layout/openmpw_combo/combo_site3_unchained_analog.gds",
+    "cdl_path": "layout/openmpw_combo/combo_site3_unchained_analog.cdl",
+    "gds_sha256": "b3bdda5c8b6af4a5ec1737557ff1223ce13cc0986eea6911d1da541d63b54326",
+    "cdl_sha256": "f9bc14d8fff18bf1b360526b4072149df0c54ec1d0898e1f419694b108612b24",
+    "width_um": 493.29,
+    "height_um": 322.54,
+    "port_count": 80,
+    "thickgateox_44_0_shapes": 0,
+    "vco_coil": {
+      "pcell": "SG13_dev::inductor3 (w=5.0u, s=2.1u, d=71.0u, nr_r=2)",
+      "origin_um": [
+        106.0,
+        168.5
+      ],
+      "ind_bbox_um": [
+        28.38,
+        168.5,
+        183.62,
+        323.74
+      ],
+      "nometfiller_halo_um": [
+        43.39,
+        152.5,
+        168.61,
+        308.72
+      ],
+      "tap_y_um": 149.5
+    },
+    "halo_and_erc": {
+      "mim_in_15u_halo_um2": 0.0,
+      "non_coil_tm1_in_15u_halo_um2": 0.0,
+      "non_coil_tm2_in_15u_halo_um2": 0.0,
+      "lower_metals_in_15u_halo_um2": {
+        "M1": 0.0,
+        "M2": 0.0,
+        "M3": 0.0,
+        "M4": 0.0,
+        "M5": 0.0
+      },
+      "halo_clean_pass": true,
+      "rfcmim_min_dim_um": 7.0,
+      "floating_cmos_gates": [],
+      "floating_hbt_bases": [],
+      "erc_pass": true
+    },
+    "signoff": {
+      "strict_flat_lvs": {
+        "flags": "run_mode=flat allow_unmatched_ports=false no_simplify=true combine_devices=true no_series_res=true no_parallel_res=true",
+        "simplify_false": true,
+        "purge_false": true,
+        "match": true
+      },
+      "sg13g2_maximal_drc_no_density_antenna": {
+        "total_violations": 0,
+        "by_category": {},
+        "pass": true
+      },
+      "all_physical_pass": true
+    },
+    "all_pass": true
+  },
+  "analog_rc_pex_signoff": {
+    "extraction": {
+      "top_cell": "combo_site3_unchained_analog",
+      "subckt_name": "pex_combo_site3_unchained_analog",
+      "mode": "rc",
+      "gds_sha256": "b3bdda5c8b6af4a5ec1737557ff1223ce13cc0986eea6911d1da541d63b54326",
+      "pex_spice_sha256": "af3993b72e4b588edc1671256449076008487198c2f471e4a6c43b20e58fad7e",
+      "pex_spice_bytes": 161601,
+      "port_count": 80,
+      "magic_errors": 0,
+      "blackbox_cells": {
+        "cmim": 11,
+        "rfcmim": 4,
+        "ind": 1,
+        "npn": 4
+      },
+      "spiral_stitch": [
+        {
+          "kind": "inductor3",
+          "la": "bb_rfcmim_5__PLUS",
+          "lb": "bb_rfcmim_3__PLUS",
+          "lc": "bb_inductor3_0__LC",
+          "model": "vco_mid_285ph_rlck"
+        }
+      ],
+      "rpex_count": 684,
+      "rpex_max_ohm": 348.353,
+      "rpex_sum_ohm": 16778.18,
+      "cpex_count": 1108,
+      "cpex_total_fF": 11577.23
+    },
+    "off_leakage_1v20_27C_uA": 0.37292,
+    "off_leakage_pass": true,
+    "tt27_1v20_vco_div_prbs": {
+      "sw0": {
+        "runtime_s": 484.4,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 2.0,
+        "aborted": false,
+        "RES_F_D128_MHZ": 134.823,
+        "RES_DIV_RATIO": 128.037,
+        "RES_DES_R2_NS": 16.5442,
+        "RES_DES_F2_NS": 11.8818,
+        "RES_F_GHZ": 17.2624,
+        "RES_VCO_PP": 2.09137,
+        "RES_D128_PP": 1.24133,
+        "RES_DES0_PP": 1.21654,
+        "RES_IDD_MA": 59.5854,
+        "max_vce_core_V": 1.11516,
+        "max_vce_all_V": 1.17058
+      },
+      "sw7": {
+        "runtime_s": 454.7,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 7,
+        "dt_max_ps": 2.0,
+        "aborted": false,
+        "RES_F_D128_MHZ": 120.917,
+        "RES_DIV_RATIO": 128.16,
+        "RES_DES_R2_NS": 17.5565,
+        "RES_DES_F2_NS": 12.3624,
+        "RES_F_GHZ": 15.4967,
+        "RES_VCO_PP": 1.62749,
+        "RES_D128_PP": 1.24128,
+        "RES_DES0_PP": 1.21704,
+        "RES_IDD_MA": 60.1243,
+        "max_vce_core_V": 0.93113,
+        "max_vce_all_V": 1.14919
+      },
+      "sw15": {
+        "runtime_s": 276.2,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 15,
+        "dt_max_ps": 2.0,
+        "aborted": false,
+        "RES_F_D128_MHZ": 107.569,
+        "RES_DIV_RATIO": 128.015,
+        "RES_DES_R2_NS": 19.142,
+        "RES_DES_F2_NS": 13.3078,
+        "RES_F_GHZ": 13.7704,
+        "RES_VCO_PP": 1.21958,
+        "RES_D128_PP": 1.24162,
+        "RES_DES0_PP": 1.21569,
+        "RES_IDD_MA": 59.918,
+        "max_vce_core_V": 0.86501,
+        "max_vce_all_V": 1.12106
+      },
+      "pass": true
+    },
+    "tt27_ext_rf_32g_tx_rx": {
+      "result": {
+        "runtime_s": 406.8,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 7,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_TX32_PP": 0.397072,
+        "RES_RXEXT_R2_NS": 5.67405,
+        "RES_F_GHZ": 15.5183,
+        "RES_VCO_PP": 1.61706,
+        "RES_D128_PP": 1.24122,
+        "RES_DES0_PP": 1.15755,
+        "RES_IDD_MA": 89.1879,
+        "max_vce_core_V": 0.92612,
+        "max_vce_all_V": 1.14458
+      },
+      "tx32_vppd_gate_V": 0.3,
+      "pass": true
+    },
+    "tt27_tx_slew_cap2": {
+      "slew_00": {
+        "runtime_s": 188.5,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_TR_PS": 31.339,
+        "RES_TX_PP": 0.594156
+      },
+      "slew_01": {
+        "runtime_s": 214.5,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_TR_PS": 48.942,
+        "RES_TX_PP": 0.597527
+      },
+      "slew_10": {
+        "runtime_s": 118.7,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_TR_PS": 96.556,
+        "RES_TX_PP": 0.605082
+      },
+      "slew_11": {
+        "runtime_s": 201.6,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_TR_PS": 124.674,
+        "RES_TX_PP": 0.608418
+      },
+      "slowdown_11_vs_00_x": 3.978,
+      "gate_min_x": 2.5,
+      "pass": true
+    },
+    "tt27_dcc_hr_1v2": {
+      "result": {
+        "runtime_s": 446.7,
+        "corner": "tt",
+        "temp_C": 27,
+        "vcc_s3_V": 1.2,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_DCD_OFF_PS": 3.237,
+        "RES_DCD_ON_PS": 0.32,
+        "RES_F_GHZ": 15.5909
+      },
+      "gate_max_residual_dcd_ps": 0.5,
+      "pass": true
+    },
+    "ss125_1v14_x1p58r_rcpex": {
+      "corners": {
+        "ss125_sw0": {
+          "runtime_s": 393.2,
+          "corner": "ss_true",
+          "temp_C": 125,
+          "vcc_s3_V": 1.14,
+          "sw": 0,
+          "dt_max_ps": 2.0,
+          "aborted": false,
+          "RES_F_D128_MHZ": 129.572,
+          "RES_DIV_RATIO": 127.957,
+          "RES_DES_R2_NS": 17.5401,
+          "RES_DES_F2_NS": 12.5673,
+          "RES_F_GHZ": 16.5796,
+          "RES_VCO_PP": 1.70759,
+          "RES_D128_PP": 1.17312,
+          "RES_DES0_PP": 1.15497,
+          "RES_IDD_MA": 51.2394,
+          "max_vce_core_V": 0.95561,
+          "max_vce_all_V": 1.01733
+        },
+        "ss125_sw7": {
+          "runtime_s": 316.8,
+          "corner": "ss_true",
+          "temp_C": 125,
+          "vcc_s3_V": 1.14,
+          "sw": 7,
+          "dt_max_ps": 2.0,
+          "aborted": false,
+          "RES_F_D128_MHZ": 115.42,
+          "RES_DIV_RATIO": 128.025,
+          "RES_DES_R2_NS": 19.0981,
+          "RES_DES_F2_NS": 13.5906,
+          "RES_F_GHZ": 14.7766,
+          "RES_VCO_PP": 1.08941,
+          "RES_D128_PP": 1.17355,
+          "RES_DES0_PP": 1.15589,
+          "RES_IDD_MA": 51.5042,
+          "max_vce_core_V": 0.7891,
+          "max_vce_all_V": 0.98354
+        },
+        "ss125_sw15": {
+          "runtime_s": 335.5,
+          "corner": "ss_true",
+          "temp_C": 125,
+          "vcc_s3_V": 1.14,
+          "sw": 15,
+          "dt_max_ps": 2.0,
+          "aborted": false,
+          "RES_F_D128_MHZ": 102.147,
+          "RES_DIV_RATIO": 127.959,
+          "RES_DES_R2_NS": 20.7057,
+          "RES_DES_F2_NS": 14.5136,
+          "RES_F_GHZ": 13.0706,
+          "RES_VCO_PP": 0.668298,
+          "RES_D128_PP": 1.17387,
+          "RES_DES0_PP": 1.15403,
+          "RES_IDD_MA": 51.4356,
+          "max_vce_core_V": 0.73455,
+          "max_vce_all_V": 0.96641
+        }
+      },
+      "pass": true
+    },
+    "ffm40_1v26_hiq25_timestep_halving_soa": {
+      "ff_1p0ps": {
+        "runtime_s": 505.1,
+        "corner": "ff_true",
+        "temp_C": -40,
+        "vcc_s3_V": 1.26,
+        "sw": 0,
+        "dt_max_ps": 1.0,
+        "aborted": false,
+        "RES_F_GHZ": 18.0005,
+        "RES_VCO_PP": 2.53919,
+        "RES_D128_PP": 1.31104,
+        "RES_DES0_PP": 1.27907,
+        "RES_IDD_MA": 73.7794,
+        "max_vce_core_V": 1.31993,
+        "max_vce_all_V": 1.31993
+      },
+      "ff_0p5ps": {
+        "runtime_s": 382.8,
+        "corner": "ff_true",
+        "temp_C": -40,
+        "vcc_s3_V": 1.26,
+        "sw": 0,
+        "dt_max_ps": 0.5,
+        "aborted": false,
+        "RES_F_GHZ": 18.0443,
+        "RES_VCO_PP": 2.54736,
+        "RES_D128_PP": 1.30586,
+        "RES_DES0_PP": 1.26948,
+        "RES_IDD_MA": 74.118,
+        "max_vce_core_V": 1.32475,
+        "max_vce_all_V": 1.32475
+      },
+      "halving_delta_pct": {
+        "freq": 0.243,
+        "vco_pp": 0.321,
+        "max_vce_core": 0.364,
+        "limit": 1.5
+      },
+      "soa_limit_V": 1.35,
+      "bvceo_min_V": 1.4,
+      "pass": true
+    },
+    "pass": true
+  },
+  "all_pass": true
+}

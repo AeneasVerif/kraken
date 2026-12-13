@@ -49,11 +49,12 @@ DEFAULT_REF_CLK_MHZ = 25.0
 CHIP_NAMES = {
     0x22C4: "Option B (4x2 Digital Canary)",
     0x22C2: "Option A (2x2 OpenMPW Canary)",
+    0x22C8: "Site 3 (Unchained Performance, 2.0x2.0mm Combo)",
     0x5A3C: "Dedicated MPW (SiGeLink-Ultra)",
 }
 
-TT_TARGET_TOKENS = {"opta", "optb", "0x22c2", "0x22c4"}
-TT_CHIP_IDS = {0x22C2, 0x22C4}
+TT_TARGET_TOKENS = {"opta", "optb", "site3", "0x22c2", "0x22c4", "0x22c8"}
+TT_CHIP_IDS = {0x22C2, 0x22C4, 0x22C8}
 
 # Register addresses shared across Option A (0x22C2) and Option B (0x22C4)
 CAN_REG_CSR0 = 0x00
@@ -232,7 +233,7 @@ class MockBackend(SpiTransport):
         self.regs: Dict[int, int] = {
             0x00: 0x0100 if chip_id != 0x5A3C else 0x0004,
             0x01: 0x2B56,
-            0x02: 0x4700 if chip_id != 0x5A3C else 0x0120,
+            0x02: 0x0700 if chip_id == 0x22C8 else (0x4700 if chip_id != 0x5A3C else 0x0120),
             0x03: 0x0020 if chip_id != 0x5A3C else 0x0000,
             0x04: 0x0001 if chip_id != 0x5A3C else 88,
             0x05: 0x0000 if chip_id != 0x5A3C else 0x00A0,
@@ -261,7 +262,12 @@ class MockBackend(SpiTransport):
         vco_band = (c2 >> 8) & 0xF
         clk_src_sel = (c7 >> 7) & 0x3
         vco_code = ((clk_src_sel & 1) << 4) | vco_band if self.chip_id == 0x22C2 else vco_band
-        f_vco_mhz = (16654.0 - 109.0 * vco_code) if self.chip_id == 0x22C2 else (16587.0 - 248.0 * vco_code)
+        if self.chip_id == 0x22C2:
+            f_vco_mhz = 16654.0 - 109.0 * vco_code
+        elif self.chip_id == 0x22C8:
+            f_vco_mhz = 17200.0 - 220.0 * vco_code
+        else:
+            f_vco_mhz = 16587.0 - 248.0 * vco_code
         return {
             "blk_en_mask": (c7 & 0x7F) if safe_on else 0,
             "vco_band": vco_band,
@@ -271,11 +277,14 @@ class MockBackend(SpiTransport):
             "can_ro_en": int(bool((c6 >> 2) & 1) and safe_on),
             "th_clk_en": int(bool((c6 >> 1) & 1) and safe_on) if self.chip_id == 0x22C2 else 0,
             "f_vco_sim_mhz": f_vco_mhz,
+            "tx_slew_cfg": ((c2 >> 12) & 0x3) if self.chip_id == 0x22C8 else 0,
+            "dcc_en": int(bool((c2 >> 14) & 1) and safe_on) if self.chip_id == 0x22C8 else 0,
+            "rf_ext_en": int(bool((c2 >> 15) & 1) and safe_on) if self.chip_id == 0x22C8 else 0,
         }
 
     def wait_cycles(self, n_clk: int) -> None:
         if not self._ber_latched:
-            w = 16 if self.chip_id == 0x22C4 else (8 if self.chip_id == 0x22C2 else 128)
+            w = 16 if self.chip_id in (0x22C4, 0x22C8) else (8 if self.chip_id == 0x22C2 else 128)
             self._rx_bits = min(0xFFFF_FFFF, self._rx_bits + n_clk * w)
 
     def xfer(self, write: bool, addr: int, wdata: int = 0) -> int:
@@ -322,7 +331,7 @@ class MockBackend(SpiTransport):
                 dist = abs(pi - 32) / 22.0 + abs(vr - 32) / 22.0
                 return 0 if dist < 0.72 else int(min(65535, (dist - 0.70) * 4000))
             st = self.get_dut_state()
-            gate = 512.0 if self.chip_id == 0x22C4 else 256.0
+            gate = 512.0 if self.chip_id in (0x22C4, 0x22C8) else 256.0
             f_vco_hz = st["f_vco_sim_mhz"] * 1e6
             return int(round((f_vco_hz / 128.0) * (gate / (self.ref_clk_mhz * 1e6))))
         if addr == 0x18:
@@ -355,20 +364,36 @@ def _build_generic_canary_pipe_harness(target: str) -> str:
         mod = "tt_um_sigelink_2x2_canary"
         width = 16
         is_opta = 0
+        is_site3 = 0
+        dfe_or_s3_ports = ".dfe_h1_cfg(),"
         extra_ports = ".pat_mode(), .pat_lone1_en(), .pat_cid72_en(),"
         th_expr = "1'b0"
+        slew_expr, dcc_expr, rfext_expr = "2'd0", "1'b0", "1'b0"
     elif target == "optA":
         mod = "tt_um_sigelink_canary_2x2_compact"
         width = 8
         is_opta = 1
+        is_site3 = 0
+        dfe_or_s3_ports = ".dfe_h1_cfg(),"
         extra_ports = ".prbs_pat_sel(), .th_clk_en(th_clk_en),"
         th_expr = "th_clk_en"
+        slew_expr, dcc_expr, rfext_expr = "2'd0", "1'b0", "1'b0"
+    elif target == "site3":
+        mod = "tt_um_sigelink_unchained_dig"
+        width = 16
+        is_opta = 0
+        is_site3 = 1
+        dfe_or_s3_ports = ".tx_slew_cfg(tx_slew_cfg), .dcc_en(dcc_en), .rf_ext_en(rf_ext_en),"
+        extra_ports = ".pat_mode(), .pat_lone1_en(), .pat_cid72_en(),"
+        th_expr = "1'b0"
+        slew_expr, dcc_expr, rfext_expr = "tx_slew_cfg", "dcc_en", "rf_ext_en"
     else:
         raise ValueError(f"Unsupported canary pipe target: {target}")
 
     return f"""`timescale 1ns/1ps
 module tb_sigelink_spi_pipe_harness;
   localparam integer IS_OPTA = {is_opta};
+  localparam integer IS_SITE3 = {is_site3};
   localparam integer W = {width};
 
   reg [7:0] ui_in = 8'h42;  // ui_in[1]=spi_cs_n=1, ui_in[7]=safe_kill=0
@@ -379,11 +404,10 @@ module tb_sigelink_spi_pipe_harness;
   reg rx_los_in = 1'b0;
 
   wire [3:0] vco_band;
-  wire [1:0] clk_src_sel;
+  wire [1:0] clk_src_sel, tx_slew_cfg;
   wire [5:0] eom_pi_code, eom_vref_dac, rx_os_dac_cfg;
   wire [6:0] blk_en_mask;
-  wire can_ro_en, dig_quiet_bist;
-  wire th_clk_en;
+  wire can_ro_en, dig_quiet_bist, th_clk_en, dcc_en, rf_ext_en;
 
   // Behavioral analog EOM monitor responding ONLY to wired eom_pi_code[1:0] & eom_vref_dac[5:0]
   wire [1:0] eom_pi_wired = eom_pi_code[1:0];
@@ -399,7 +423,7 @@ module tb_sigelink_spi_pipe_harness;
     .ena(ena), .clk(clk), .rst_n(rst_n), .vco_div_clk(vco_div_clk),
     .tx_ser_word(tx_ser_word), .rx_des_data(tx_ser_word), .rx_mon_data(rx_mon_data),
     .rx_los_in(rx_los_in), .ch_sel(), .atest_sel(), .ffe_pre_cfg(), .ffe_main_cfg(),
-    .ffe_post_cfg(), .ctle_boost_cfg(), .dfe_h1_cfg(), .vco_band(vco_band), .vco_gm_boost(),
+    .ffe_post_cfg(), .ctle_boost_cfg(), {dfe_or_s3_ports} .vco_band(vco_band), .vco_gm_boost(),
     .rx_os_dac_cfg(rx_os_dac_cfg), .rx_os_sign(), .eom_pi_code(eom_pi_code),
     .eom_vref_dac(eom_vref_dac), .pdn_agg_drv(), .rx_cal_squelch(), .pam4_mode_en(),
     .blk_en_mask(blk_en_mask), .clk_src_sel(clk_src_sel), .ldo_trim_cfg(),
@@ -421,7 +445,8 @@ module tb_sigelink_spi_pipe_harness;
   // Dynamic analog VCO behavioral divider responding to live DUT vco_band & OptA VCO_SW4 (clk_src_sel[0])
   always begin
     vco_code = IS_OPTA ? {{clk_src_sel[0], vco_band}} : {{1'b0, vco_band}};
-    f_vco_mhz = IS_OPTA ? (16654.0 - 109.0 * vco_code) : (16587.0 - 248.0 * vco_code);
+    f_vco_mhz = IS_OPTA ? (16654.0 - 109.0 * vco_code) :
+                (IS_SITE3 ? (17200.0 - 220.0 * vco_code) : (16587.0 - 248.0 * vco_code));
     vco_half_ns = 500.0 / (f_vco_mhz / 128.0);
     #(vco_half_ns) vco_div_clk = ~vco_div_clk;
   end
@@ -485,12 +510,12 @@ module tb_sigelink_spi_pipe_harness;
           end else if (cmd == "KILL") begin
             ui_in[7] = a0[0];
             #10.0;
-            $fwrite(fd_out, "OK %02x %0d %0d\\n", blk_en_mask, can_ro_en, {th_expr});
+            $fwrite(fd_out, "OK %02x %0d %0d %0d %0d\\n", blk_en_mask, can_ro_en, {th_expr}, {dcc_expr}, {rfext_expr});
             $fflush(fd_out);
           end else if (cmd == "STATE") begin
-            $fwrite(fd_out, "STATE %02x %01x %01x %02x %02x %02x %0d %0d %.3f\\n",
+            $fwrite(fd_out, "STATE %02x %01x %01x %02x %02x %02x %0d %0d %.3f %0d %0d %0d\\n",
                     blk_en_mask, vco_band, clk_src_sel, eom_pi_code, eom_vref_dac,
-                    uo_out, can_ro_en, {th_expr}, f_vco_mhz);
+                    uo_out, can_ro_en, {th_expr}, f_vco_mhz, {slew_expr}, {dcc_expr}, {rfext_expr});
             $fflush(fd_out);
           end else if (cmd == "QUIT") begin
             $fwrite(fd_out, "BYE\\n");
@@ -537,8 +562,10 @@ class IverilogPipeTransport(SpiTransport):
             rtl_files = [self.rtl_dir / "tt_um_sigelink_2x2_canary.v"]
         elif target == "optA":
             rtl_files = [self.rtl_dir / "tt_um_sigelink_canary_2x2_compact.v"]
+        elif target == "site3":
+            rtl_files = [self.rtl_dir / "tt_um_sigelink_unchained_dig.v"]
         else:
-            raise ValueError(f"IverilogPipeTransport supports canary targets 'optB'/'optA', got '{target}'")
+            raise ValueError(f"IverilogPipeTransport supports canary targets 'optB'/'optA'/'site3', got '{target}'")
 
         tb_path = self._tmpdir / f"tb_pipe_{target}.sv"
         vvp_path = self._tmpdir / f"sim_pipe_{target}.vvp"
@@ -612,7 +639,7 @@ class IverilogPipeTransport(SpiTransport):
     def set_safe_kill(self, assert_kill: bool) -> Dict[str, Any]:
         resp = self._cmd(f"KILL {1 if assert_kill else 0:x}")
         toks = resp.split()
-        if len(toks) != 4 or toks[0] != "OK":
+        if len(toks) != 6 or toks[0] != "OK":
             raise RuntimeError(f"Unexpected KILL response: {resp!r}")
         return {
             "hardware_pin_supported": True,
@@ -620,12 +647,14 @@ class IverilogPipeTransport(SpiTransport):
             "blk_en_mask": int(toks[1], 16),
             "can_ro_en": int(toks[2]),
             "th_clk_en": int(toks[3]),
+            "dcc_en": int(toks[4]),
+            "rf_ext_en": int(toks[5]),
         }
 
     def get_dut_state(self) -> Dict[str, Any]:
         resp = self._cmd("STATE")
         toks = resp.split()
-        if len(toks) != 10 or toks[0] != "STATE":
+        if len(toks) != 13 or toks[0] != "STATE":
             raise RuntimeError(f"Unexpected STATE response: {resp!r}")
         return {
             "blk_en_mask": int(toks[1], 16),
@@ -637,6 +666,9 @@ class IverilogPipeTransport(SpiTransport):
             "can_ro_en": int(toks[7]),
             "th_clk_en": int(toks[8]),
             "f_vco_sim_mhz": float(toks[9]),
+            "tx_slew_cfg": int(toks[10]),
+            "dcc_en": int(toks[11]),
+            "rf_ext_en": int(toks[12]),
         }
 
     def close(self) -> None:
@@ -703,6 +735,39 @@ class SigelinkBringup:
     @property
     def is_optb(self) -> bool:
         return self.chip_id == 0x22C4
+
+    @property
+    def is_site3(self) -> bool:
+        return self.chip_id == 0x22C8
+
+    @property
+    def is_16b_canary(self) -> bool:
+        return self.chip_id in (0x22C4, 0x22C8)
+
+    def set_site3_controls(
+        self,
+        tx_slew_cfg: int = 0,
+        dcc_en: bool = False,
+        rf_ext_en: bool = False,
+    ) -> Dict[str, Any]:
+        """Configure Site 3 (0x22C8) CSR 0x02[15:12] = {rf_ext_en, dcc_en, tx_slew_cfg[1:0]}."""
+        if not self.is_site3:
+            raise RuntimeError(f"set_site3_controls requires Site 3 (0x22C8), probed 0x{self.chip_id:04X}")
+        if not (0 <= tx_slew_cfg <= 3):
+            raise ValueError(f"tx_slew_cfg must be 0..3, got {tx_slew_cfg}")
+        cur = self.read(CAN_REG_CSR2) & 0x0FFF
+        nxt = cur | ((1 if rf_ext_en else 0) << 15) | ((1 if dcc_en else 0) << 14) | ((tx_slew_cfg & 0x3) << 12)
+        self.write(CAN_REG_CSR2, nxt)
+        rb = self.read(CAN_REG_CSR2)
+        dut_st = self.spi.get_dut_state()
+        return {
+            "chip_id": f"0x{self.chip_id:04X}",
+            "csr2": f"0x{rb:04X}",
+            "tx_slew_cfg": (rb >> 12) & 0x3,
+            "dcc_en": bool((rb >> 14) & 1),
+            "rf_ext_en": bool((rb >> 15) & 1),
+            "dut_state": dut_st,
+        }
 
     def read_id(self) -> Dict[str, Any]:
         """Read Chip ID (0x7E) and hardwired SPI alive echo (0x7F == 0xA55A on TT canaries)."""
@@ -855,9 +920,9 @@ class SigelinkBringup:
             self.write(MPW_REG_OVR, 0x0000)
             return {"chip_id": f"0x{self.chip_id:04X}", "ref_clk_mhz": f_ref, "bands": rows}
 
-        n_bands = 16 if self.is_optb else 32
+        n_bands = 16 if self.is_16b_canary else 32
         band_list = bands if bands is not None else list(range(n_bands))
-        g_cyc = gate_cycles or (512 if self.is_optb else 256)
+        g_cyc = gate_cycles or (512 if self.is_16b_canary else 256)
         # Exact RTL denominator: g_cyc / 128 = 4 for OptB (512), 2 for OptA (256)
         rtl_denom = g_cyc / 128.0
         csr2_base = self.read(CAN_REG_CSR2) & ~0x0F00
@@ -957,7 +1022,7 @@ class SigelinkBringup:
 
         # Dwell long enough to cross 16-bit low-word rollover (65,536 bits = 4096 words OptB / 8192 words OptA)
         if dwell_cycles is None:
-            dwell = 4200 if self.is_optb else 8400
+            dwell = 4200 if self.is_16b_canary else 8400
         else:
             dwell = int(dwell_cycles)
 
@@ -1178,7 +1243,7 @@ def verify_target_via_python_pipe_rtlsim(
     Execute the REAL Python SigelinkBringup controller methods word-by-word over
     IverilogPipeTransport against the ACTUAL Verilog RTL (`optB` or `optA`).
     """
-    expected_id = 0x22C4 if target == "optB" else 0x22C2
+    expected_id = {"optB": 0x22C4, "optA": 0x22C2, "site3": 0x22C8}[target]
     t0 = time.monotonic()
     transport = IverilogPipeTransport(
         rtl_dir,
@@ -1217,7 +1282,7 @@ def verify_target_via_python_pipe_rtlsim(
         freqs = [r["f_vco_GHz"] for r in vco_res["bands"]]
         vco_mono = all(freqs[i] > freqs[i + 1] for i in range(len(freqs) - 1))
         vco_ok = (
-            vco_res["bands_swept"] == (16 if target == "optB" else 32)
+            vco_res["bands_swept"] == (16 if target in ("optB", "site3") else 32)
             and vco_res.get("max_rel_err_pct", 999.0) < 0.5
             and vco_mono
             and all(r["fcnt_done"] for r in vco_res["bands"])
@@ -1237,7 +1302,32 @@ def verify_target_via_python_pipe_rtlsim(
             and eom_res["nonzero_error_points"] > 0
         )
 
-        passed = id_ok and safe_kill_ok and vco_ok and ber_ok and eom_ok
+        # 6. Site 3 (0x22C8) live CSR 0x02[15:12] controls (tx_slew_cfg[1:0], dcc_en, rf_ext_en + safe_kill gate!)
+        site3_ctrl_res = None
+        site3_ok = True
+        if target == "site3":
+            slew_obs = []
+            for sl in range(4):
+                r_s3 = ctl.set_site3_controls(tx_slew_cfg=sl, dcc_en=(sl >= 2), rf_ext_en=(sl == 3))
+                ds = r_s3["dut_state"] or {}
+                slew_obs.append((ds.get("tx_slew_cfg"), ds.get("dcc_en"), ds.get("rf_ext_en")))
+            # Assert clockless safe_kill while dcc_en=1 & rf_ext_en=1 -> MUST force both to 0!
+            sk_s3 = ctl.safe_kill(True, clear_csr_enables=False)
+            ctl.safe_kill(False, clear_csr_enables=False)
+            ctl.set_site3_controls(tx_slew_cfg=0, dcc_en=False, rf_ext_en=False)
+            site3_ok = (
+                slew_obs == [(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 1, 1)]
+                and sk_s3.get("dcc_en") == 0
+                and sk_s3.get("rf_ext_en") == 0
+                and sk_s3.get("blk_en_mask") == 0
+            )
+            site3_ctrl_res = {
+                "observed_slew_dcc_rfext_tuples": slew_obs,
+                "safe_kill_forces_dcc_rfext_zero": (sk_s3.get("dcc_en") == 0 and sk_s3.get("rf_ext_en") == 0),
+                "pass": site3_ok,
+            }
+
+        passed = id_ok and safe_kill_ok and vco_ok and ber_ok and eom_ok and site3_ok
         elapsed_s = round(time.monotonic() - t0, 2)
         return {
             "target": target,
@@ -1281,6 +1371,7 @@ def verify_target_via_python_pipe_rtlsim(
                 "v_open_codes": eom_res["v_open_codes"],
                 "pass": eom_ok,
             },
+            **({"site3_controls": site3_ctrl_res} if site3_ctrl_res is not None else {}),
             "pass": passed,
         }
     finally:
@@ -1300,14 +1391,19 @@ def run_rtlsim_bringup_verification(
     if target == "all":
         res_b = verify_target_via_python_pipe_rtlsim(rtl_dir, "optB", ref_clk_mhz=ref_clk_mhz, spi_hz=spi_hz, eda_wrapper=eda_wrapper)
         res_a = verify_target_via_python_pipe_rtlsim(rtl_dir, "optA", ref_clk_mhz=ref_clk_mhz, spi_hz=spi_hz, eda_wrapper=eda_wrapper)
-        ok = spi_cap_tests["pass"] and res_b["pass"] and res_a["pass"]
-        return {
+        out_all: Dict[str, Any] = {
             "mode": "python_controller_drives_live_rtl_pipe",
             "spi_hz_cap_unit_tests": spi_cap_tests,
             "optB": res_b,
             "optA": res_a,
-            "pass": ok,
         }
+        ok = spi_cap_tests["pass"] and res_b["pass"] and res_a["pass"]
+        if (Path(rtl_dir) / "tt_um_sigelink_unchained_dig.v").is_file():
+            res_s3 = verify_target_via_python_pipe_rtlsim(rtl_dir, "site3", ref_clk_mhz=ref_clk_mhz, spi_hz=spi_hz, eda_wrapper=eda_wrapper)
+            out_all["site3"] = res_s3
+            ok = ok and res_s3["pass"]
+        out_all["pass"] = ok
+        return out_all
     res_t = verify_target_via_python_pipe_rtlsim(rtl_dir, target, ref_clk_mhz=ref_clk_mhz, spi_hz=spi_hz, eda_wrapper=eda_wrapper)
     return {
         "mode": "python_controller_drives_live_rtl_pipe",
@@ -1359,7 +1455,7 @@ def make_backend(args: argparse.Namespace) -> SpiTransport:
 def main() -> int:
     ap = argparse.ArgumentParser(description="SiGeLink-Ultra Lab Bring-Up & Characterization CLI")
     ap.add_argument("--backend", choices=("mock", "ftdi", "spidev", "rtlsim"), default="mock")
-    ap.add_argument("--mock-id", default="0x22C4", help="Mock Chip ID (0x22C4, 0x22C2, or 0x5A3C)")
+    ap.add_argument("--mock-id", default="0x22C4", help="Mock Chip ID (0x22C4, 0x22C2, 0x22C8, or 0x5A3C)")
     ap.add_argument("--ftdi-url", default="ftdi://ftdi:232h/1")
     ap.add_argument("--spidev-bus", type=int, default=0)
     ap.add_argument("--spidev-dev", type=int, default=0)
@@ -1367,7 +1463,7 @@ def main() -> int:
     ap.add_argument("--unsafe-override-spi-hz", action="store_true", help="Explicitly override 10 MHz TT SPI limit")
     ap.add_argument("--ref-clk-mhz", type=float, default=DEFAULT_REF_CLK_MHZ, help="Bench reference clock MHz (default 25.0)")
     ap.add_argument("--rtl-dir", type=Path, default=None, help="Path to rtl/ dir (defaults to ../rtl)")
-    ap.add_argument("--rtlsim-target", choices=("all", "optB", "optA"), default="all")
+    ap.add_argument("--rtlsim-target", choices=("all", "optB", "optA", "site3"), default="all")
     ap.add_argument("--verify-rtlsim", action="store_true", help="Run full Python-controller-drives-RTL co-sim + unit tests")
     ap.add_argument("--out-json", type=Path, default=None)
 
@@ -1389,6 +1485,11 @@ def main() -> int:
     p_ffe.add_argument("--allow-hdmi-alias", action="store_true")
     p_sk = sub.add_parser("safe-kill", help="Assert/release clockless hardware safe_kill (ui_in[7])")
     p_sk.add_argument("--release", action="store_true")
+    p_s3 = sub.add_parser("set-site3", help="Configure Site 3 (0x22C8) tx_slew_cfg[1:0], dcc_en, rf_ext_en")
+    p_s3.add_argument("--slew", type=int, default=0, choices=(0, 1, 2, 3))
+    p_s3.add_argument("--dcc-en", action="store_true")
+    p_s3.add_argument("--rf-ext-en", action="store_true")
+    sub.add_parser("combo-ab-compare", help="Run same-die A/B comparison across Site 1 (0x22C4), Site 2 (0x22C2), & Site 3 (0x22C8)")
     sub.add_parser("bringup-all", help="Run full Day-1 automated bring-up checklist")
     sub.add_parser("verify-rtlsim", help="Verify exact bring-up SPI transactions live via Python->vvp pipe")
 
@@ -1437,6 +1538,27 @@ def main() -> int:
                 print(row)
         elif args.cmd == "safe-kill":
             res = ctl.safe_kill(assert_kill=not args.release)
+        elif args.cmd == "set-site3":
+            res = ctl.set_site3_controls(tx_slew_cfg=args.slew, dcc_en=args.dcc_en, rf_ext_en=args.rf_ext_en)
+        elif args.cmd == "combo-ab-compare":
+            rtl_dir = args.rtl_dir or (Path(__file__).resolve().parent.parent / "rtl")
+            if args.backend == "rtlsim":
+                res = run_rtlsim_bringup_verification(rtl_dir, target="all", ref_clk_mhz=args.ref_clk_mhz, spi_hz=args.spi_hz)
+            else:
+                cmp_out: Dict[str, Any] = {"mode": f"combo_ab_compare_{args.backend}", "sites": {}}
+                for s_lbl, cid in (("site1_optB", 0x22C4), ("site2_optA", 0x22C2), ("site3_unchained", 0x22C8)):
+                    mb = MockBackend(chip_id=cid, spi_hz=args.spi_hz, ref_clk_mhz=args.ref_clk_mhz, unsafe_override_spi_hz=args.unsafe_override_spi_hz)
+                    sc = SigelinkBringup(mb, spi_hz=args.spi_hz, ref_clk_mhz=args.ref_clk_mhz, unsafe_override_spi_hz=args.unsafe_override_spi_hz)
+                    vs = sc.vco_sweep(ref_clk_mhz=args.ref_clk_mhz)
+                    bm = sc.ber_measure(prbs="prbs7")
+                    cmp_out["sites"][s_lbl] = {
+                        "chip_id": f"0x{cid:04X}",
+                        "f_min_GHz": vs["f_min_GHz"],
+                        "f_max_GHz": vs["f_max_GHz"],
+                        "ber_pass": bm["pass"],
+                    }
+                cmp_out["pass"] = all(v["ber_pass"] for v in cmp_out["sites"].values())
+                res = cmp_out
         elif args.cmd == "set-ffe":
             res = ctl.set_tx_ffe_ramped(args.pre, args.main, args.post, args.ctle, allow_hdmi_alias=args.allow_hdmi_alias)
         elif args.cmd == "bringup-all":

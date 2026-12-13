@@ -1,0 +1,61 @@
+* Golden CDL for Site 4 Calibration & ESD TLP Coupons (combo_site4_coupons)
+
+.SUBCKT cal_tm2_ind_vco PAD_A PAD_B VSS
+L_VCO PAD_A VSS PAD_B VSS inductor3 w=5u s=2.097u d=71.026u nr_r=2
+.ENDS cal_tm2_ind_vco
+
+.SUBCKT cal_esd_tlp_pad TLP_PAD TLP_VDD TLP_VSS
+* Bridged-T inductor3 + cap_cmim + rsil constant-R bridge
+L_TC TLP_PAD TLP_CORE TLP_TERM TLP_VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+C_BR TLP_PAD N_BR cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+R_BR N_BR TLP_TERM rsil w=4u l=1.2u m=1
+* Primary 2x 2kV ESD diodes at center tap LC (TLP_CORE)
+D_VP1 TLP_VDD TLP_CORE TLP_VSS diodevdd_2kv
+D_VP2 TLP_VDD TLP_CORE TLP_VSS diodevdd_2kv
+D_VN1 TLP_VDD TLP_CORE TLP_VSS diodevss_2kv
+D_VN2 TLP_VDD TLP_CORE TLP_VSS diodevss_2kv
+* Secondary 24u 35-ohm rppd + secondary CDM ESD diodes
+R_SEC TLP_CORE TLP_SEC rppd w=24u l=2.95u m=1
+D_CDM_P TLP_VDD TLP_SEC TLP_VSS diodevdd_2kv
+D_CDM_N TLP_VDD TLP_SEC TLP_VSS diodevss_2kv
+* Full esd_rc_rail_clamp_v5 (4800u big-FET + RC timer + HV inv) + nmoscl_4
+R_RC TLP_VDD RC_NODE rhigh w=1u l=72u m=1
+M_CAP_0 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_1 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_2 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_3 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_4 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_5 TLP_VSS RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=10u m=1
+M_INV_P NGATE RC_NODE TLP_VDD TLP_VDD sg13_hv_pmos W=240u L=0.6u m=1
+M_INV_N NGATE RC_NODE TLP_VSS TLP_VSS sg13_hv_nmos W=40u L=0.6u m=1
+M_BIG_0 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_1 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_2 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_3 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_4 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_5 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_6 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_7 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_8 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_9 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_10 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_11 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_12 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_13 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_14 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_15 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_16 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_17 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_18 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_19 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_20 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_21 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_22 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_23 TLP_VDD NGATE TLP_VSS TLP_VSS sg13_hv_nmos W=200u L=0.6u m=1
+D_GG TLP_VDD TLP_VSS nmoscl_4
+.ENDS cal_esd_tlp_pad
+
+.SUBCKT combo_site4_coupons VCO_PAD_A VCO_PAD_B TLP_PAD TLP_VDD VSS
+X_VCO_CAL VCO_PAD_A VCO_PAD_B VSS cal_tm2_ind_vco
+X_TLP_ESD TLP_PAD TLP_VDD VSS cal_esd_tlp_pad
+.ENDS combo_site4_coupons

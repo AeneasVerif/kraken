@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Portable end-to-end reproduction driver for SiGeLink-Ultra (IHP SG13G2 Rev 6.3/6.4).
+# Portable end-to-end reproduction driver for SiGeLink-Ultra (IHP SG13G2 4-Site OpenMPW Combo Die).
 # Zero hardcoded user home directories or conversation UUIDs.
 #
 # Usage:
 #   ./scripts/reproduce_all.sh --quick    # Fast portability, consistency, SPICE device & RTL lint smoke
+#   ./scripts/reproduce_all.sh --combo    # 4-Site 2.0x2.0 mm OpenMPW Combo Die (Site 3 PnR/analog/RC-PEX, Site 4, combo top, adapter & fig7)
 #   ./scripts/reproduce_all.sh --spice    # All ngspice-47 analog/RF, FFE, SI polish, ESD, canary & MC/PDA JSONs
 #   ./scripts/reproduce_all.sh --em       # 3D openEMS FDTD single-structure & coil-coupling extraction
 #   ./scripts/reproduce_all.sh --rtl      # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
-#   ./scripts/reproduce_all.sh --pnr      # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Opt A & Opt B
+#   ./scripts/reproduce_all.sh --pnr      # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Opt A, Opt B & Site 3
 #   ./scripts/reproduce_all.sh --layout   # Pad-rings, analog_core, TT strips/tops, MPW top + CDL/PEX/AMS
 #   ./scripts/reproduce_all.sh --si       # 12-category, 7-figure SI & JSSC characterization suite
 #   ./scripts/reproduce_all.sh --all      # Run every stage end-to-end
@@ -92,16 +93,19 @@ Usage: ./scripts/reproduce_all.sh [OPTIONS]
 Options (may be combined):
   --quick    Fast sanity check: tool/PDK check, doc<->RTL<->CDL consistency,
              Python/Bash syntax check, JSON NaN/Inf check, ngspice device smoke,
-             and Verilator RTL lint across all 3 digital cores (~5-10 s).
+             and Verilator RTL lint across all 4 digital cores (~5-10 s).
+  --combo    Rebuild & sign off the 4-Site 2.0x2.0 mm IHP OpenMPW Combo Die:
+             Site 3 PnR + analog + real RC-PEX, Site 4 coupons, filled 2x2 mm
+             combo top (DRC/Density/Fill/LVS/3-site AMS), KiCad 8 adapter & fig7.
   --spice    Regenerate all ngspice-47 analog/RF signoff JSONs (post_em, MC/PDA,
              TX FFE, Rev 6.3 SI polish, ESD/div16, Rev 4 canary, Opt B 1.2V, Rev 3).
   --em       Regenerate 3D openEMS FDTD EM models & coil-to-coil coupling JSONs.
   --rtl      Run Verilator RTL signoff, LibreLane OpenSTA audit, and 3-corner GLS.
-  --pnr      Re-run LibreLane 3.0.17 PnR for Flagship v3.1, Option A, and Option B.
+  --pnr      Re-run LibreLane 3.0.17 PnR for Flagship v3.1, Opt A, Opt B & Site 3.
   --layout   Rebuild & sign off GSSG/C4 pad-rings, analog_core, TT analog strips,
              TT & MPW top assemblies, and as-built CDL + real BiCMOS RC-PEX + AMS.
   --si       Run 12-category, 7-figure SI & datasheet characterization suite.
-  --all      Run --spice, --em, --pnr, --rtl, --layout, --si, and --quick.
+  --all      Run --spice, --em, --pnr, --rtl, --layout, --combo, --si, and --quick.
   -h, --help Show this help text.
 
 Environment overrides:
@@ -110,6 +114,7 @@ EOF
 }
 
 DO_QUICK=0
+DO_COMBO=0
 DO_SPICE=0
 DO_EM=0
 DO_RTL=0
@@ -125,6 +130,7 @@ fi
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick)  DO_QUICK=1 ;;
+    --combo)  DO_COMBO=1 ;;
     --spice)  DO_SPICE=1 ;;
     --em)     DO_EM=1 ;;
     --rtl)    DO_RTL=1 ;;
@@ -137,6 +143,7 @@ while [ $# -gt 0 ]; do
       DO_PNR=1
       DO_RTL=1
       DO_LAYOUT=1
+      DO_COMBO=1
       DO_SI=1
       DO_QUICK=1
       ;;
@@ -180,7 +187,7 @@ run_quick() {
   echo "=== [QUICK 3/5] Live ngspice-47 IHP SG13G2 Foundry Device Smoke ==="
   "$PYTHON_AMS" sim/char_devices.py | tail -n 18
 
-  echo "=== [QUICK 4/5] Verilator RTL Lint (Flagship v3.1, Option A, Option B) ==="
+  echo "=== [QUICK 4/5] Verilator RTL Lint (Flagship v3.1, Option A, Option B, Site 3 Unchained) ==="
   run_eda verilator --lint-only \
     -Wno-DECLFILENAME -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
     -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
@@ -197,6 +204,8 @@ run_quick() {
     -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
     -Wno-SYNCASYNCNET -Wno-BLKSEQ \
     rtl/tt_um_sigelink_2x2_canary.v
+  run_eda verilator --lint-only -Wall \
+    rtl/tt_um_sigelink_unchained_dig.v
 
   echo "=== [QUICK 5/5] Active Script Syntax & Primary JSON Integrity Check ==="
   bash -n scripts/reproduce_all.sh
@@ -207,6 +216,11 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 primary_jsons = [
+    "layout/openmpw_combo/openmpw_combo_signoff.json",
+    "layout/openmpw_combo/combo_site3_signoff.json",
+    "layout/openmpw_combo/site4_coupons_signoff.json",
+    "sim/results/site3_unchained_signoff.json",
+    "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json",
     "sim/results/post_em_signoff.json",
     "sim/results/tx_ffe_dac_signoff.json",
     "sim/results/rev63_si_polish.json",
@@ -234,6 +248,7 @@ reference_jsons = [
     "sim/results/tt2x2_process_canaries.json",
     "eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json",
     "eval_pcb/sigelink_eval_carrier/kicad_erc_report.json",
+    "eval_pcb/sigelink_combo_adapter/combo_adapter_stackup.json",
 ]
 
 def check_finite(obj):
@@ -251,10 +266,11 @@ for rel in primary_jsons + reference_jsons:
     data = json.loads(p.read_text())
     assert check_finite(data), f"NaN/Inf in {rel}"
 
-for rel in [
+py_mods = [
     "scripts/verify_reproducibility.py",
     "scripts/sigelink_bringup.py",
     "eval_pcb/gen_eval_kicad.py",
+    "eval_pcb/gen_combo_adapter_kicad.py",
     "sim/verify_post_em_signoff.py",
     "sim/verify_tx_ffe_dac_signoff.py",
     "sim/verify_rev63_si_polish.py",
@@ -269,18 +285,25 @@ for rel in [
     "sim/verify_optb_hardened_corners.py",
     "sim/verify_opta_asbuilt_ldo_and_corners.py",
     "sim/verify_mpw_asbuilt_cdl_and_pex.py",
+    "sim/verify_site3_unchained_rcpex.py",
     "sim/sg13g2_bicmos_pex.py",
     "sim/generate_rev64_figures.py",
+    "sim/generate_combo_figure.py",
     "sim/verify_doc_rtl_cdl_consistency.py",
     "layout/build_rev4_padring_suite.py",
     "layout/analog_core/build_analog_core_gds.py",
     "layout/tt_canary_analog/build_tt_canary_analog_strips.py",
     "layout/top_assemblies/build_tt_top_assemblies.py",
     "layout/top_assemblies/build_mpw_top_assembly.py",
-]:
+    "layout/openmpw_combo/site3_unchained_analog.py",
+    "layout/openmpw_combo/site4_cal_coupons.py",
+    "layout/openmpw_combo/combo_router_utils.py",
+    "layout/openmpw_combo/build_openmpw_combo_2x2mm.py",
+]
+for rel in py_mods:
     ast.parse((root / rel).read_text(), filename=rel)
 
-print(f"[QUICK] Verified {len(primary_jsons)} primary + {len(reference_jsons)} reference JSONs (0 NaN/Inf) and 23 active Python modules.")
+print(f"[QUICK] Verified {len(primary_jsons)} primary + {len(reference_jsons)} reference JSONs (0 NaN/Inf) and {len(py_mods)} active Python modules.")
 PYEOF
   echo "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
 }
@@ -315,6 +338,33 @@ run_pnr() {
     --run-tag wave1_optA_signoff --overwrite pnr/tt_2x2_compact_dig/config.json
   run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
     --run-tag wave1_optB_signoff --overwrite pnr/tt_2x2_canary_dig/config.json
+  run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
+    --run-tag site3_signoff --overwrite pnr/combo_site3_dig/config.json
+}
+
+run_combo() {
+  check_pdk_and_tools
+  echo "=== [COMBO 1/7] Site 3 Unchained (0x22C8) Strict-OCV LibreLane PnR ==="
+  run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
+    --run-tag site3_signoff --overwrite pnr/combo_site3_dig/config.json
+
+  echo "=== [COMBO 2/7] Site 3 Unchained Analog Macro (0 DRC, Flat no_simplify LVS) ==="
+  run_eda klayout -zz -r layout/openmpw_combo/site3_unchained_analog.py
+
+  echo "=== [COMBO 3/7] Site 4 Calibration & ESD Coupons (7/7 DRC=0, Strict LVS) ==="
+  run_eda klayout -zz -r layout/openmpw_combo/site4_cal_coupons.py
+
+  echo "=== [COMBO 4/7] 4-Site 2.0x2.0 mm OpenMPW Combo Die Assembly & Signoff ==="
+  "$PYTHON_AMS" layout/openmpw_combo/build_openmpw_combo_2x2mm.py
+
+  echo "=== [COMBO 5/7] Site 3 Full Real BiCMOS RC-PEX, Slew, DCC & SOA Signoff ==="
+  "$PYTHON_AMS" sim/verify_site3_unchained_rcpex.py
+
+  echo "=== [COMBO 6/7] 4-Site Combo Die KiCad 8 COB/RF Adapter + 4/4 ERC Mutations ==="
+  "$PYTHON_AMS" eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
+
+  echo "=== [COMBO 7/7] Figure 7 (Real KLayout Combo Die GDS + Site 3 RC-PEX) ==="
+  "$PYTHON_AMS" sim/generate_combo_figure.py
 }
 
 run_rtl() {
@@ -362,5 +412,6 @@ run_si() {
 [ "$DO_PNR"    -eq 1 ] && run_pnr
 [ "$DO_RTL"    -eq 1 ] && run_rtl
 [ "$DO_LAYOUT" -eq 1 ] && run_layout
+[ "$DO_COMBO"  -eq 1 ] && run_combo
 [ "$DO_SI"     -eq 1 ] && run_si
 [ "$DO_QUICK"  -eq 1 ] && run_quick

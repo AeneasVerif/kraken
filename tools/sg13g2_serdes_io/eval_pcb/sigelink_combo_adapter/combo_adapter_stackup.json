@@ -1,0 +1,107 @@
+{
+  "board_name": "SiGeLink-Ultra 4-Site 2.0x2.0mm OpenMPW Combo Die COB/Probe Mezzanine",
+  "pcb_dimensions_mm": [
+    75.0,
+    65.0
+  ],
+  "layer_count": 4,
+  "stackup": [
+    {
+      "layer": "L1 (RF CPWG + COB Gold Wirebond Pads)",
+      "copper_oz": 1.0,
+      "finish": "ENEPIG (soft Au for Al/Au wedge bonding)"
+    },
+    {
+      "dielectric": "Core1",
+      "material": "Rogers RO4350B",
+      "er_10ghz": 3.66,
+      "df_10ghz": 0.0037,
+      "thickness_um": 254.0
+    },
+    {
+      "layer": "L2 (Solid RF GND)",
+      "copper_oz": 1.0,
+      "material": "Solid unbroken GND + die thermal via array"
+    },
+    {
+      "dielectric": "Core2",
+      "material": "Isola 370HR FR-4",
+      "thickness_um": 1000.0
+    },
+    {
+      "layer": "L3 (Isolated Power Islands)",
+      "copper_oz": 1.0,
+      "material": "Split VDPWR_S1/S2/S3, VAPWR_S2, VCC_S3 (1.20 V)"
+    },
+    {
+      "layer": "L4 (Carrier Dock & Low-Speed)",
+      "copper_oz": 1.0,
+      "finish": "ENEPIG"
+    }
+  ],
+  "cob_assembly_rules": {
+    "die_cavity_mm": [
+      2.0,
+      2.0
+    ],
+    "rf_bond_style": "Dual-parallel 25 um Au wedge bonds (<= 450 um length -> ~150 pH / 30 fF, 15.66 dB ERL @ 32G)",
+    "site4_probe_keepout": "No glob-top / epoxy over South/East GSSG & Site 4 GSG probe coupons (dam-only around North/West low-speed bonds)"
+  },
+  "site3_vcml_bounded_math": {
+    "i_set_uA": 100.0,
+    "r_fixed_kohm": 12.0,
+    "r_base_kohm": 10.8,
+    "r_par_kohm": 2.37,
+    "r_pot_max_kohm": 50.0,
+    "v_por_V": 1.2,
+    "v_trim_min_V": 1.08,
+    "v_trim_max_V": 1.3063,
+    "v_open_pot_V": 1.317,
+    "hard_ceiling_V": 1.32
+  },
+  "silicon_pad_parity": {
+    "top_cell": "sigelink_openmpw_combo_2x2mm",
+    "wirebonded_pads_count": 31,
+    "probe_only_pads_count": 4,
+    "total_cdl_ports": 35,
+    "wirebonded_pads": [
+      "PAD_IOVSS",
+      "PAD_IOVDD",
+      "PAD_VSS",
+      "PAD_VDD_IO",
+      "PAD_REF_CLK",
+      "PAD_RST_N",
+      "PAD_SAFE_KILL_N",
+      "PAD_SPI_SCK",
+      "PAD_SPI_CS_N",
+      "PAD_SPI_MOSI",
+      "PAD_SPI_MISO",
+      "PAD_UO_DIV_MON",
+      "PAD_UO_SYNC_ERR",
+      "PAD_ENA_S1_OPTB",
+      "PAD_ENA_S2_OPTA",
+      "PAD_ENA_S3_UNCH",
+      "PAD_UA0_ATEST",
+      "PAD_UA1_VCO_DIV",
+      "PAD_UA2_TH_P",
+      "PAD_UA3_TH_N",
+      "PAD_UA4_VREF_EXT",
+      "PAD_UA5_KELVIN",
+      "PAD_VDPWR_S1",
+      "PAD_VDPWR_S2",
+      "PAD_VAPWR_S2",
+      "PAD_VDD_S3",
+      "PAD_VCC_S3",
+      "PAD_TXP",
+      "PAD_TXN",
+      "PAD_RXP",
+      "PAD_RXN"
+    ],
+    "probe_only_pads": [
+      "PAD_CAL_VCO_A",
+      "PAD_CAL_VCO_B",
+      "PAD_TLP_PAD",
+      "PAD_TLP_VDD"
+    ]
+  }
+}

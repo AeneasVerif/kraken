@@ -22,7 +22,7 @@
     "mpw_signoff": "3ba86c1eee7e927fe34ea344e9f40da51c69465dcd210608bcdf07ed0a905182",
     "kicad_erc": "08482cddf5768fbccc26413565ef9c7ab770a6330ba622d469a0955221587189",
     "eval_signoff": "7fec52f71103fdf1418a32c85a9c9d3af7f7a331c43d87fc9528c06865b41545",
-    "doc_portable": "d7391a3f0dd5e18957849a95325fe30c8951b880d8c803aea240efb190ca664e",
+    "doc_portable": "925a6dbedf30fc9b843ba13c8baea217a7828da97ef750645ab349dd0dc31a2e",
     "cdl_opta_manifest_sha256": "c735e5aa2cf3f8e84fd8eeec56402316880ca5047a75355e960f64d1d0d94a53",
     "cdl_optb_manifest_sha256": "579a149bf7830d4ddb869abf1b43201e80414d0ad7062d0b206e4a19e7e51f09",
     "cdl_mpw_manifest_sha256": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c"
@@ -186,6 +186,7 @@
         "kicad_single_pin_nets": "0/77",
         "doc_vdp_max_vals": [
           1.306,
+          1.306,
           1.306
         ],
         "doc_vap_max_vals": [
@@ -247,7 +248,7 @@
     "file_size_under_100kib": {
       "pass": true,
       "detail": {
-        "doc_bytes": 78324,
+        "doc_bytes": 85767,
         "script_bytes": 49534,
         "limit_bytes": 102400
       }
