@@ -125,50 +125,37 @@ theorem outDag_const_val {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
   rw [ofNat_and_mask64 hw]
   exact kb_is_const hw (hkb env) hfull
 
-private def opToBvBin (op : Nat) : BVBinOp :=
-  match op with
-  | 3 => .and | 4 => .or | 5 => .xor | 6 => .add | 7 => .mul | 8 => .udiv | _ => .umod
+theorem outDag_inv_node_of {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+    {i : Nat} {nd : ProgNode} (hi : i < s.nn) (hget : s.ndMap.get? i = some nd) :
+    let op := ndW s.outNd (5 * i)
+    let w := match nd with | .bv w _ => w | .bool _ => 1
+    let a := ndW s.outNd (5 * i + 2)
+    let b := ndW s.outNd (5 * i + 3)
+    let c := ndW s.outNd (5 * i + 4)
+    NodeArgsOk cfg.inBs s.nc i s.outNd op w a b c ∧
+    decodeNode cfg.vars s.cwMap s.ndMap op w a b c = some nd := by
+  obtain ⟨nd', hnd, hdec, _, _⟩ := hInv.nodeDec i hi
+  rw [hget] at hnd; cases hnd
+  cases nd with
+  | bv w e =>
+    obtain ⟨_, rfl, _⟩ := outDag_bv_info hInv hi hget
+    exact ⟨hInv.nodeWf i hi, hdec⟩
+  | bool e =>
+    dsimp only; rw [← (outDag_bool_info hInv hi hget).2]
+    exact ⟨hInv.nodeWf i hi, hdec⟩
 
-private theorem decodeNode_bvBin_eq (v : BinTree VarEntry) (cw : BinTree Nat)
-    (nm : BinTree ProgNode) {op w a b c : Nat} (hlo : opAnd ≤ op) (hhi : op ≤ opUmod) :
-    decodeNode v cw nm op w a b c = mkBvBin nm w a b (opToBvBin op) := by
-  unfold opAnd at hlo; unfold opUmod at hhi
-  rcases (by omega : op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 ∨ op = 7 ∨ op = 8 ∨ op = 9) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact decodeNode_3 v cw nm w a b c
-  · exact decodeNode_4 v cw nm w a b c
-  · exact decodeNode_5 v cw nm w a b c
-  · exact decodeNode_6 v cw nm w a b c
-  · exact decodeNode_7 v cw nm w a b c
-  · exact decodeNode_8 v cw nm w a b c
-  · exact decodeNode_9 v cw nm w a b c
-
-private theorem outDag_inv_bvUn_core {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+theorem outDag_inv_un {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {i w op : Nat} {e : BVExpr w} (hi : i < s.nn)
     (hget : s.ndMap.get? i = some (.bv w e)) (hop : ndW s.outNd (5 * i) = op)
-    (hlo : opNot ≤ op) (hhi : op ≤ opCpop) (uop : BVUnOp)
-    (hdecOp : decodeNode cfg.vars s.cwMap s.ndMap op w (ndW s.outNd (5 * i + 2))
-      (ndW s.outNd (5 * i + 3)) (ndW s.outNd (5 * i + 4)) =
-      mkBvUn s.ndMap w (ndW s.outNd (5 * i + 2)) uop) :
+    (hlo : opNot ≤ op) (hhi : op ≤ opCpop) :
     let a := ndW s.outNd (5 * i + 2)
-    a < i ∧ ∃ ea : BVExpr w, s.ndMap.get? a = some (.bv w ea) ∧ e = .un uop ea := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw_eq := (outDag_bv_info hInv hi hget).2.1
-  have hwf := (hInv.nodeWf i hi).2.2.2.2.2.1 ⟨by rw [hop]; exact hlo, by rw [hop]; exact hhi⟩
-  refine ⟨hwf.1, ?_⟩
-  rw [hop, hw_eq, hdecOp] at hdec
-  unfold mkBvUn at hdec
-  cases hga : s.ndMap.get? (ndW s.outNd (5 * i + 2)) with
-  | none => rw [hga] at hdec; cases hdec
-  | some nda =>
-    cases nda with
-    | bool _ => rw [hga] at hdec; cases hdec
-    | bv wa ea =>
-      rw [hga] at hdec; dsimp only at hdec
-      split at hdec
-      · rename_i hwa; subst hwa; cases hdec; exact ⟨ea, rfl, rfl⟩
-      · cases hdec
+    a < i ∧ ∃ ea : BVExpr w, s.ndMap.get? a = some (.bv w ea) ∧
+      e = .un (opToBvUn op (ndW s.outNd (5 * i + 3))) ea := by
+  obtain ⟨hwf, hdec⟩ := outDag_inv_node_of hInv hi hget
+  dsimp only at hwf hdec; rw [hop] at hwf hdec
+  rw [decodeNode_bvUn _ _ _ hlo hhi, mkBvUn_eq_some] at hdec
+  obtain ⟨ea, hga, hnd⟩ := hdec; cases hnd
+  exact ⟨(hwf.2.2.2.2.2.1 ⟨hlo, hhi⟩).1, ea, hga, rfl⟩
 
 theorem outDag_inv_not {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {i w : Nat} {e : BVExpr w} (hi : i < s.nn)
@@ -176,19 +163,7 @@ theorem outDag_inv_not {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     let a := ndW s.outNd (5 * i + 2)
     a < i ∧ ∃ ea : BVExpr w, s.ndMap.get? a = some (.bv w ea) ∧
       ∀ env, e.eval env = ~~~(ea.eval env) := by
-  obtain ⟨ha, ea, hga, rfl⟩ := outDag_inv_bvUn_core hInv hi hget hop (by decide) (by decide) .not
-    (by rw [show opNot = 10 from rfl]; exact decodeNode_10 _ _ _ _ _ _ _)
-  exact ⟨ha, ea, hga, fun _ => rfl⟩
-
-theorem outDag_inv_reverse {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {i w : Nat} {e : BVExpr w} (hi : i < s.nn)
-    (hget : s.ndMap.get? i = some (.bv w e)) (hop : ndW s.outNd (5 * i) = opReverse) :
-    let a := ndW s.outNd (5 * i + 2)
-    a < i ∧ ∃ ea : BVExpr w, s.ndMap.get? a = some (.bv w ea) ∧
-      ∀ env, e.eval env = (ea.eval env).reverse := by
-  obtain ⟨ha, ea, hga, rfl⟩ :=
-    outDag_inv_bvUn_core hInv hi hget hop (by decide) (by decide) .reverse
-      (by rw [show opReverse = 14 from rfl]; exact decodeNode_14 _ _ _ _ _ _ _)
+  obtain ⟨ha, ea, hga, rfl⟩ := outDag_inv_un hInv hi hget hop (by decide) (by decide)
   exact ⟨ha, ea, hga, fun _ => rfl⟩
 
 theorem outDag_inv_bin {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
@@ -205,103 +180,23 @@ theorem outDag_inv_bin {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
       (op = opXor → ∀ env, e.eval env = ea.eval env ^^^ eb.eval env) ∧
       (op = opAdd → ∀ env, e.eval env = ea.eval env + eb.eval env) ∧
       (op = opMul → ∀ env, e.eval env = ea.eval env * eb.eval env) := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw_eq := (outDag_bv_info hInv hi hget).2.1
-  have hwf := (hInv.nodeWf i hi).2.2.2.2.1 ⟨by rw [hop]; exact hlo, by rw [hop]; exact hhi⟩
-  refine ⟨hwf.1, hwf.2.1, ?_⟩
-  rw [hop, hw_eq, decodeNode_bvBin_eq _ _ _ hlo hhi] at hdec
-  unfold mkBvBin at hdec
-  cases hga : s.ndMap.get? (ndW s.outNd (5 * i + 2)) with
-  | none => rw [hga] at hdec; cases hdec
-  | some nda =>
-    cases nda with
-    | bool _ => rw [hga] at hdec; cases hdec
-    | bv wa ea =>
-      cases hgb : s.ndMap.get? (ndW s.outNd (5 * i + 3)) with
-      | none => rw [hga, hgb] at hdec; cases hdec
-      | some ndb =>
-        cases ndb with
-        | bool _ => rw [hga, hgb] at hdec; cases hdec
-        | bv wb eb =>
-          rw [hga, hgb] at hdec; dsimp only at hdec
-          split at hdec
-          · rename_i hwa; subst hwa
-            split at hdec
-            · rename_i hwb; subst hwb; cases hdec
-              refine ⟨ea, eb, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl _ <;> rfl
-            · cases hdec
-          · cases hdec
-
-theorem outDag_inv_extract {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {i w : Nat} {e : BVExpr w} (hi : i < s.nn)
-    (hget : s.ndMap.get? i = some (.bv w e)) (hop : ndW s.outNd (5 * i) = opExtract) :
-    let st := ndW s.outNd (5 * i + 2)
-    let b := ndW s.outNd (5 * i + 3)
-    b < i ∧ ∃ eb : BVExpr (ndW s.outNd (5 * b + 1)),
-      s.ndMap.get? b = some (.bv (ndW s.outNd (5 * b + 1)) eb) ∧
-      ∀ env, e.eval env = BitVec.extractLsb' st w (eb.eval env) := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw_eq := (outDag_bv_info hInv hi hget).2.1
-  have hwf := (hInv.nodeWf i hi).2.2.2.1 hop
-  refine ⟨hwf.1, ?_⟩
-  rw [hop, hw_eq, show opExtract = 2 from rfl, decodeNode_2] at hdec
-  match hgb : s.ndMap.get? (ndW s.outNd (5 * i + 3)) with
-  | none => rw [hgb] at hdec; cases hdec
-  | some (.bool _) => rw [hgb] at hdec; cases hdec
-  | some (.bv wb eb) =>
-    rw [hgb] at hdec; cases hdec
-    have hwb : ndW s.outNd (5 * (ndW s.outNd (5 * i + 3)) + 1) = wb :=
-      (outDag_bv_info hInv (Nat.lt_trans hwf.1 hi) hgb).2.1
-    rw [hwb]; exact ⟨eb, rfl, fun _ => rfl⟩
-
-theorem outDag_inv_append {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {i w : Nat} {e : BVExpr w} (hi : i < s.nn)
-    (hget : s.ndMap.get? i = some (.bv w e)) (hop : ndW s.outNd (5 * i) = opAppend) :
-    let a := ndW s.outNd (5 * i + 2)
-    let b := ndW s.outNd (5 * i + 3)
-    let lw := ndW s.outNd (5 * a + 1)
-    let rw_ := ndW s.outNd (5 * b + 1)
-    a < i ∧ b < i ∧ ∃ (hw : w = lw + rw_) (ea : BVExpr lw) (eb : BVExpr rw_),
-      s.ndMap.get? a = some (.bv lw ea) ∧ s.ndMap.get? b = some (.bv rw_ eb) ∧
-      ∀ env, e.eval env = hw ▸ (ea.eval env ++ eb.eval env) := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw_eq := (outDag_bv_info hInv hi hget).2.1
-  have hwf := (hInv.nodeWf i hi).2.2.2.2.2.2.1 hop
-  refine ⟨hwf.1, hwf.2.1, ?_⟩
-  rw [hop, hw_eq, show opAppend = 17 from rfl, decodeNode_17] at hdec
-  match hga : s.ndMap.get? (ndW s.outNd (5 * i + 2)),
-        hgb : s.ndMap.get? (ndW s.outNd (5 * i + 3)) with
-  | some (.bv wa ea), some (.bv wb eb) =>
-    rw [hga, hgb] at hdec; dsimp only at hdec
-    split at hdec
-    · rename_i hsum; cases hdec
-      have hwa := (outDag_bv_info hInv (Nat.lt_trans hwf.1 hi) hga).2.1
-      have hwb := (outDag_bv_info hInv (Nat.lt_trans hwf.2.1 hi) hgb).2.1
-      rw [hwa, hwb]; exact ⟨hsum, ea, eb, rfl, rfl, fun _ => rfl⟩
-    · cases hdec
-  | none, _ => rw [hga] at hdec; cases hdec
-  | some (.bool _), _ => rw [hga] at hdec; cases hdec
-  | some (.bv _ _), none => rw [hga, hgb] at hdec; cases hdec
-  | some (.bv _ _), some (.bool _) => rw [hga, hgb] at hdec; cases hdec
+  obtain ⟨hwf, hdec⟩ := outDag_inv_node_of hInv hi hget
+  dsimp only at hwf hdec; rw [hop] at hwf hdec
+  have ⟨ha, hb, _⟩ := hwf.2.2.2.2.1 ⟨hlo, hhi⟩
+  rw [decodeNode_bvBin _ _ _ hlo hhi, mkBvBin_eq_some] at hdec
+  obtain ⟨ea, eb, hga, hgb, hnd⟩ := hdec; cases hnd
+  refine ⟨ha, hb, ea, eb, hga, hgb, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl _ <;> rfl
 
 theorem outDag_inv_bconst {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {i : Nat} {e : BVLogicalExpr} (hi : i < s.nn)
     (hget : s.ndMap.get? i = some (.bool e)) (hop : ndW s.outNd (5 * i) = opBConst) :
     ndW s.outNd (5 * i + 2) < 2 ∧
     ∀ env, e.eval env = (ndW s.outNd (5 * i + 2) == 1) := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw1 := (outDag_bool_info hInv hi hget).2
-  have hwf := (hInv.nodeWf i hi).2.2.2.2.2.2.2.2.2.2.2.2.1 hop
-  refine ⟨hwf, ?_⟩
-  rw [hop, hw1, show opBConst = 25 from rfl, decodeNode_25] at hdec
-  have hlt : Nat.blt (ndW s.outNd (5 * i + 2)) 2 = true := by
-    simp [Nat.blt_eq]; omega
-  rw [hlt] at hdec; simp only [Nat.beq_refl, Bool.true_and] at hdec
-  cases hdec; intro env; rfl
+  obtain ⟨hwf, hdec⟩ := outDag_inv_node_of hInv hi hget
+  dsimp only at hwf hdec; rw [hop] at hwf hdec
+  have hlt2 := hwf.2.2.2.2.2.2.2.2.2.2.2.2.1 rfl
+  rw [show opBConst = 25 from rfl, decodeNode_bconst, Nat.blt_eq.mpr hlt2] at hdec
+  cases hdec; exact ⟨hlt2, fun _ => rfl⟩
 
 theorem outDag_inv_bnot {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {i : Nat} {e : BVLogicalExpr} (hi : i < s.nn)
@@ -309,21 +204,14 @@ theorem outDag_inv_bnot {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     let a := ndW s.outNd (5 * i + 2)
     a < i ∧ ∃ ea : BVLogicalExpr, s.ndMap.get? a = some (.bool ea) ∧
       ∀ env, e.eval env = !(ea.eval env) := by
-  obtain ⟨nd, hnd, hdec, _, _⟩ := hInv.nodeDec i hi
-  rw [hget] at hnd; cases hnd
-  have hw1 := (outDag_bool_info hInv hi hget).2
-  have hwf := (hInv.nodeWf i hi).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hop
-  refine ⟨hwf.1, ?_⟩
-  rw [hop, hw1, show opBNot = 26 from rfl, decodeNode_26] at hdec
+  obtain ⟨hwf, hdec⟩ := outDag_inv_node_of hInv hi hget
+  dsimp only at hwf hdec; rw [hop, show opBNot = 26 from rfl, decodeNode_bnot] at hdec
   dsimp only at hdec
-  cases hga : s.ndMap.get? (ndW s.outNd (5 * i + 2)) with
-  | none => rw [hga] at hdec; cases hdec
-  | some nda =>
-    cases nda with
-    | bv _ _ => rw [hga] at hdec; cases hdec
-    | bool ea =>
-      rw [hga] at hdec; cases hdec
-      exact ⟨ea, rfl, fun _ => rfl⟩
+  match hga : s.ndMap.get? (ndW s.outNd (5 * i + 2)) with
+  | some (.bool ea) =>
+    rw [hga] at hdec; cases hdec
+    exact ⟨(hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hop).1, ea, hga, fun _ => rfl⟩
+  | none | some (.bv _ _) => rw [hga] at hdec; cases hdec
 
 theorem decode_bvUn_eq {cfg : RwCfg} {s : RwState} {op w a b : Nat}
     {ea eT : BVExpr w} (hga : s.ndMap.get? a = some (.bv w ea))
@@ -334,19 +222,10 @@ theorem decode_bvUn_eq {cfg : RwCfg} {s : RwState} {op w a b : Nat}
     (op = opReverse → eT = .un .reverse ea) ∧
     (op = opClz → eT = .un .clz ea) ∧
     (op = opCpop → eT = .un .cpop ea) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro h; subst h; rw [show opRotL = 11 from rfl, decodeNode_11] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
-  · intro h; subst h; rw [show opRotR = 12 from rfl, decodeNode_12] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
-  · intro h; subst h; rw [show opAshrC = 13 from rfl, decodeNode_13] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
-  · intro h; subst h; rw [show opReverse = 14 from rfl, decodeNode_14] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
-  · intro h; subst h; rw [show opClz = 15 from rfl, decodeNode_15] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
-  · intro h; subst h; rw [show opCpop = 16 from rfl, decodeNode_16] at hdec
-    unfold mkBvUn at hdec; simp [hga] at hdec; exact hdec.symm
+  have h (hlo : opNot ≤ op) (hhi : op ≤ opCpop) : eT = .un (opToBvUn op b) ea := by
+    rw [decodeNode_bvUn _ _ _ hlo hhi, mkBvUn_eq_some] at hdec
+    obtain ⟨ea', hga', hnd⟩ := hdec; rw [hga] at hga'; cases hga'; cases hnd; rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (rintro rfl; exact h (by decide) (by decide))
 
 theorem decode_shift_eq {cfg : RwCfg} {s : RwState} {op w a b : Nat}
     {ea eT : BVExpr w} (hInv : OutDagInv cfg s)
@@ -363,59 +242,49 @@ theorem decode_shift_eq {cfg : RwCfg} {s : RwState} {op w a b : Nat}
       (op = opAshr → ∀ env, eT.eval env = (ea.eval env).sshiftRight' (eb.eval env)) := by
   have hsh := hwf.2.2.2.2.2.2.2.2.1 ⟨hlo, hhi⟩
   have hb : b < s.nn := hsh.2.1
-  refine ⟨hb, ?_⟩
   obtain ⟨ndb, hndb, _, hbv, _⟩ := hInv.nodeDec b hb
   obtain ⟨eb, rfl, _⟩ := hbv hsh.2.2.2.1
-  have hwb := (outDag_bv_info hInv hb hndb).2.1
-  refine ⟨_, eb, hndb, hwb, ?_, ?_, ?_⟩
-  · intro h; subst h; rw [show opShl = 19 from rfl, decodeNode_19, hga, hndb] at hdec
-    simp only [↓reduceDIte, Option.some.injEq, ProgNode.bv.injEq, heq_eq_eq, true_and] at hdec
-    subst hdec; intro _; rfl
-  · intro h; subst h; rw [show opUshr = 20 from rfl, decodeNode_20, hga, hndb] at hdec
-    simp only [↓reduceDIte, Option.some.injEq, ProgNode.bv.injEq, heq_eq_eq, true_and] at hdec
-    subst hdec; intro _; rfl
-  · intro h; subst h; rw [show opAshr = 21 from rfl, decodeNode_21, hga, hndb] at hdec
-    simp only [↓reduceDIte, Option.some.injEq, ProgNode.bv.injEq, heq_eq_eq, true_and] at hdec
-    subst hdec; intro _; rfl
+  rw [decodeNode_shift _ _ _ hlo hhi, hga, hndb] at hdec
+  dsimp only at hdec; rw [dite_eq_left rfl] at hdec; cases hdec
+  refine ⟨hb, _, eb, hndb, (outDag_bv_info hInv hb hndb).2.1, ?_, ?_, ?_⟩ <;> rintro rfl _ <;> rfl
 
-theorem decode_extract_eq {cfg : RwCfg} {s : RwState} {w a b : Nat}
-    {eT : BVExpr w} (hInv : OutDagInv cfg s)
-    (hwf : NodeArgsOk cfg.inBs s.nc s.nn s.outNd opExtract w a b 0)
-    (hdec : decodeNode cfg.vars s.cwMap s.ndMap opExtract w a b 0 = some (.bv w eT)) :
-    b < s.nn ∧
+theorem decode_extract_eq {cfg : RwCfg} {s : RwState} {bnd w a b c : Nat}
+    {eT : BVExpr w} (hInv : OutDagInv cfg s) (hbnd : bnd ≤ s.nn)
+    (hwf : NodeArgsOk cfg.inBs s.nc bnd s.outNd opExtract w a b c)
+    (hdec : decodeNode cfg.vars s.cwMap s.ndMap opExtract w a b c = some (.bv w eT)) :
+    b < bnd ∧
     ∃ (bw : Nat) (eb : BVExpr bw),
       s.ndMap.get? b = some (.bv bw eb) ∧
       ndW s.outNd (5 * b + 1) = bw ∧
       ∀ env, BitVec.extractLsb' a w (eb.eval env) = eT.eval env := by
   have ⟨hb, htb⟩ := hwf.2.2.2.1 rfl
-  obtain ⟨ndb, hndb, _, hbv, _⟩ := hInv.nodeDec b hb
+  have hb_nn := Nat.lt_of_lt_of_le hb hbnd
+  obtain ⟨ndb, hndb, _, hbv, _⟩ := hInv.nodeDec b hb_nn
   obtain ⟨eb, rfl, _⟩ := hbv htb
-  have hwb := (outDag_bv_info hInv hb hndb).2.1
-  rw [show opExtract = 2 from rfl, decodeNode_2, hndb] at hdec
-  cases hdec
-  exact ⟨hb, _, eb, hndb, hwb, fun _ => rfl⟩
+  rw [show opExtract = 2 from rfl, decodeNode_extract, hndb] at hdec; cases hdec
+  exact ⟨hb, _, eb, hndb, (outDag_bv_info hInv hb_nn hndb).2.1, fun _ => rfl⟩
 
-theorem decode_append_eq {cfg : RwCfg} {s : RwState} {w a b : Nat}
-    {eT : BVExpr w} (hInv : OutDagInv cfg s)
-    (hwf : NodeArgsOk cfg.inBs s.nc s.nn s.outNd opAppend w a b 0)
-    (hdec : decodeNode cfg.vars s.cwMap s.ndMap opAppend w a b 0 = some (.bv w eT)) :
-    a < s.nn ∧ b < s.nn ∧
+theorem decode_append_eq {cfg : RwCfg} {s : RwState} {bnd w a b c : Nat}
+    {eT : BVExpr w} (hInv : OutDagInv cfg s) (hbnd : bnd ≤ s.nn)
+    (hwf : NodeArgsOk cfg.inBs s.nc bnd s.outNd opAppend w a b c)
+    (hdec : decodeNode cfg.vars s.cwMap s.ndMap opAppend w a b c = some (.bv w eT)) :
+    a < bnd ∧ b < bnd ∧
     ∃ (aw bw : Nat) (hsum : w = aw + bw) (ea : BVExpr aw) (eb : BVExpr bw),
       s.ndMap.get? a = some (.bv aw ea) ∧ s.ndMap.get? b = some (.bv bw eb) ∧
       ndW s.outNd (5 * a + 1) = aw ∧ ndW s.outNd (5 * b + 1) = bw ∧
       ∀ env, hsum ▸ (ea.eval env ++ eb.eval env) = eT.eval env := by
   have ⟨ha, hb, hta, htb, _⟩ := hwf.2.2.2.2.2.2.1 rfl
-  obtain ⟨nda, hnda, _, hbva, _⟩ := hInv.nodeDec a ha
-  obtain ⟨ndb, hndb, _, hbvb, _⟩ := hInv.nodeDec b hb
+  have ha_nn := Nat.lt_of_lt_of_le ha hbnd
+  have hb_nn := Nat.lt_of_lt_of_le hb hbnd
+  obtain ⟨nda, hnda, _, hbva, _⟩ := hInv.nodeDec a ha_nn
+  obtain ⟨ndb, hndb, _, hbvb, _⟩ := hInv.nodeDec b hb_nn
   obtain ⟨ea, rfl, _⟩ := hbva hta
   obtain ⟨eb, rfl, _⟩ := hbvb htb
-  have hwa := (outDag_bv_info hInv ha hnda).2.1
-  have hwb := (outDag_bv_info hInv hb hndb).2.1
-  rw [show opAppend = 17 from rfl, decodeNode_17, hnda, hndb] at hdec
-  dsimp only at hdec
+  rw [show opAppend = 17 from rfl, decodeNode_append, hnda, hndb] at hdec; dsimp only at hdec
   split at hdec
   · rename_i hsum; cases hdec
-    exact ⟨ha, hb, _, _, hsum, ea, eb, hnda, hndb, hwa, hwb, fun _ => rfl⟩
+    exact ⟨ha, hb, _, _, hsum, ea, eb, hnda, hndb,
+      (outDag_bv_info hInv ha_nn hnda).2.1, (outDag_bv_info hInv hb_nn hndb).2.1, fun _ => rfl⟩
   · cases hdec
 
 theorem decode_replicate_eq {cfg : RwCfg} {s : RwState} {w a b : Nat}
@@ -429,16 +298,14 @@ theorem decode_replicate_eq {cfg : RwCfg} {s : RwState} {w a b : Nat}
   have ⟨ha, hta, _⟩ := hwf.2.2.2.2.2.2.2.1 rfl
   obtain ⟨nda, hnda, _, hbva, _⟩ := hInv.nodeDec a ha
   obtain ⟨ea, rfl, _⟩ := hbva hta
-  rw [show opReplicate = 18 from rfl, decodeNode_18, hnda] at hdec
-  dsimp only at hdec
+  rw [show opReplicate = 18 from rfl, decodeNode_replicate, hnda] at hdec; dsimp only at hdec
   split at hdec
-  · rename_i hmul; cases hdec
-    exact ⟨ha, _, hmul, ea, hnda, fun _ => rfl⟩
+  · rename_i hmul; cases hdec; exact ⟨ha, _, hmul, ea, hnda, fun _ => rfl⟩
   · cases hdec
 
 /-! ## 5. Monotonicity Helpers for `NodeArgsOk`, `readConstNatAux`, & `decodeNode` -/
 
-private theorem nodeArgsOk_mono {inBs : List UInt8} {nc nc' bnd bnd' : Nat}
+theorem nodeArgsOk_mono {inBs : List UInt8} {nc nc' bnd bnd' : Nat}
     {nd nd' : List (BitVec 32)} {op w a b c : Nat}
     (hnc : nc ≤ nc') (hbnd : bnd ≤ bnd')
     (hnd : ∀ i < bnd, ∀ d < 5, nd'.getD (5 * i + d) 0#32 = nd.getD (5 * i + d) 0#32)
@@ -477,68 +344,7 @@ private theorem nodeArgsOk_mono {inBs : List UInt8} {nc nc' bnd bnd' : Nat}
     exact ⟨by omega, by omega, by omega, by rw [hW0 a ha]; exact hta,
       by rw [hW0 b hb]; exact htb, by rw [hW0 c hc]; exact htc⟩
 
-private def opToBvUn (op b : Nat) : BVUnOp :=
-  match op with
-  | 10 => .not | 11 => .rotateLeft b | 12 => .rotateRight b
-  | 13 => .arithShiftRightConst b | 14 => .reverse | 15 => .clz | _ => .cpop
-
-private theorem decodeNode_bvUn_eq (v : BinTree VarEntry) (cw : BinTree Nat)
-    (nm : BinTree ProgNode) {op w a b c : Nat} (hlo : opNot ≤ op) (hhi : op ≤ opCpop) :
-    decodeNode v cw nm op w a b c = mkBvUn nm w a (opToBvUn op b) := by
-  unfold opNot at hlo; unfold opCpop at hhi
-  rcases (by omega : op = 10 ∨ op = 11 ∨ op = 12 ∨ op = 13 ∨ op = 14 ∨ op = 15 ∨ op = 16) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact decodeNode_10 v cw nm w a b c
-  · exact decodeNode_11 v cw nm w a b c
-  · exact decodeNode_12 v cw nm w a b c
-  · exact decodeNode_13 v cw nm w a b c
-  · exact decodeNode_14 v cw nm w a b c
-  · exact decodeNode_15 v cw nm w a b c
-  · exact decodeNode_16 v cw nm w a b c
-
-private def opToShift (op : Nat) : ∀ {lw bw}, BVExpr lw → BVExpr bw → BVExpr lw :=
-  match op with
-  | 19 => fun a b => .shiftLeft a b
-  | 20 => fun a b => .shiftRight a b
-  | _ => fun a b => .arithShiftRight a b
-
-private theorem decodeNode_shift_eq (v : BinTree VarEntry) (cw : BinTree Nat)
-    (nm : BinTree ProgNode) {op w a b c : Nat}
-    (hlo : 19 ≤ op) (hhi : op ≤ 21) :
-    decodeNode v cw nm op w a b c =
-      (match nm.get? a, nm.get? b with
-      | some (.bv lw lhs), some (.bv _ rhs) =>
-        if h : lw = w then some (.bv w (opToShift op (h ▸ lhs) rhs)) else none
-      | _, _ => none) := by
-  rcases (by omega : op = 19 ∨ op = 20 ∨ op = 21) with rfl | rfl | rfl
-  · exact decodeNode_19 v cw nm w a b c
-  · exact decodeNode_20 v cw nm w a b c
-  · exact decodeNode_21 v cw nm w a b c
-
-private def opToPred (op : Nat) : BVBinPred := if op = 22 then .eq else .ult
-
-private theorem decodeNode_pred_eq (v : BinTree VarEntry) (cw : BinTree Nat)
-    (nm : BinTree ProgNode) {op w a b c : Nat} (hlo : opEq ≤ op) (hhi : op ≤ opUlt) :
-    decodeNode v cw nm op w a b c = mkPredBin nm w a b (opToPred op) := by
-  unfold opEq at hlo; unfold opUlt at hhi
-  rcases (by omega : op = 22 ∨ op = 23) with rfl | rfl
-  · exact decodeNode_22 v cw nm w a b c
-  · exact decodeNode_23 v cw nm w a b c
-
-private def opToGate (op : Nat) : Gate :=
-  match op with | 27 => .and | 28 => .xor | 29 => .beq | _ => .or
-
-private theorem decodeNode_gate_eq (v : BinTree VarEntry) (cw : BinTree Nat)
-    (nm : BinTree ProgNode) {op w a b c : Nat} (hlo : opGateAnd ≤ op) (hhi : op ≤ opGateOr) :
-    decodeNode v cw nm op w a b c = mkGateNode nm w a b (opToGate op) := by
-  unfold opGateAnd at hlo; unfold opGateOr at hhi
-  rcases (by omega : op = 27 ∨ op = 28 ∨ op = 29 ∨ op = 30) with rfl | rfl | rfl | rfl
-  · exact decodeNode_27 v cw nm w a b c
-  · exact decodeNode_28 v cw nm w a b c
-  · exact decodeNode_29 v cw nm w a b c
-  · exact decodeNode_30 v cw nm w a b c
-
-private theorem decodeNode_congr {vars : BinTree VarEntry} {c1 c2 : BinTree Nat}
+theorem decodeNode_congr {vars : BinTree VarEntry} {c1 c2 : BinTree Nat}
     {n1 n2 : BinTree ProgNode} {inBs : List UInt8} {nc bnd : Nat} {nd : List (BitVec 32)}
     {op w a b c : Nat}
     (hwf : NodeArgsOk inBs nc bnd nd op w a b c)
@@ -551,37 +357,31 @@ private theorem decodeNode_congr {vars : BinTree VarEntry} {c1 c2 : BinTree Nat}
       op = 26 ∨ (27 ≤ op ∧ op ≤ 30) ∨ op = 31) with
     rfl | rfl | rfl | h | h | rfl | rfl | h | h | rfl | rfl | rfl | h | rfl
   · rfl
-  · rw [decodeNode_1, decodeNode_1]
+  · rw [decodeNode_const, decodeNode_const]
     by_cases hnw : (w + 31) / 32 > 0
     · have ⟨ha, hle⟩ := hwf.2.2.1 rfl hnw
       rw [readConstNatAux_congr ((w + 31) / 32) 0 (fun k hk => hcw (a + k) (by omega))]
     · have hz : (w + 31) / 32 = 0 := by omega
       simp [hz, readConstNatAux]
-  · rw [decodeNode_2, decodeNode_2, hnd b (hwf.2.2.2.1 rfl).1]
-  · rw [decodeNode_bvBin_eq _ _ _ h.1 h.2, decodeNode_bvBin_eq _ _ _ h.1 h.2]
-    have ⟨ha, hb, _⟩ := hwf.2.2.2.2.1 h
-    unfold mkBvBin; rw [hnd a ha, hnd b hb]
-  · rw [decodeNode_bvUn_eq _ _ _ h.1 h.2, decodeNode_bvUn_eq _ _ _ h.1 h.2]
-    have ⟨ha, _⟩ := hwf.2.2.2.2.2.1 h
-    unfold mkBvUn; rw [hnd a ha]
-  · rw [decodeNode_17, decodeNode_17]
+  · rw [decodeNode_extract, decodeNode_extract, hnd b (hwf.2.2.2.1 rfl).1]
+  · rw [decodeNode_bvBin _ _ _ h.1 h.2, decodeNode_bvBin _ _ _ h.1 h.2]
+    have ⟨ha, hb, _⟩ := hwf.2.2.2.2.1 h; unfold mkBvBin; rw [hnd a ha, hnd b hb]
+  · rw [decodeNode_bvUn _ _ _ h.1 h.2, decodeNode_bvUn _ _ _ h.1 h.2]
+    unfold mkBvUn; rw [hnd a (hwf.2.2.2.2.2.1 h).1]
+  · rw [decodeNode_append, decodeNode_append]
     have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.1 rfl; rw [hnd a ha, hnd b hb]
-  · rw [decodeNode_18, decodeNode_18]
-    have ⟨ha, _⟩ := hwf.2.2.2.2.2.2.2.1 rfl; rw [hnd a ha]
-  · rw [decodeNode_shift_eq _ _ _ h.1 h.2, decodeNode_shift_eq _ _ _ h.1 h.2]
+  · rw [decodeNode_replicate, decodeNode_replicate, hnd a (hwf.2.2.2.2.2.2.2.1 rfl).1]
+  · rw [decodeNode_shift _ _ _ h.1 h.2, decodeNode_shift _ _ _ h.1 h.2]
     have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.1 h; rw [hnd a ha, hnd b hb]
-  · rw [decodeNode_pred_eq _ _ _ h.1 h.2, decodeNode_pred_eq _ _ _ h.1 h.2]
-    have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.1 h
-    unfold mkPredBin; rw [hnd a ha, hnd b hb]
-  · rw [decodeNode_24, decodeNode_24]
-    have ⟨ha, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.1 rfl; rw [hnd a ha]
+  · rw [decodeNode_predBin _ _ _ h.1 h.2, decodeNode_predBin _ _ _ h.1 h.2]
+    have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.1 h; unfold mkPredBin; rw [hnd a ha, hnd b hb]
+  · rw [decodeNode_getLsbD, decodeNode_getLsbD, hnd a (hwf.2.2.2.2.2.2.2.2.2.2.2.1 rfl).1]
   · rfl
-  · rw [decodeNode_26, decodeNode_26]
-    have ⟨ha, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.1 rfl; rw [hnd a ha]
-  · rw [decodeNode_gate_eq _ _ _ h.1 h.2, decodeNode_gate_eq _ _ _ h.1 h.2]
+  · rw [decodeNode_bnot, decodeNode_bnot, hnd a (hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.1 rfl).1]
+  · rw [decodeNode_gate _ _ _ h.1 h.2, decodeNode_gate _ _ _ h.1 h.2]
     have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 h
     unfold mkGateNode; rw [hnd a ha, hnd b hb]
-  · rw [decodeNode_31, decodeNode_31]
+  · rw [decodeNode_ite, decodeNode_ite]
     have ⟨ha, hb, hc, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 rfl
     rw [hnd a ha, hnd b hb, hnd c hc]
 
@@ -589,168 +389,86 @@ private theorem decodeNode_sort {vars : BinTree VarEntry} {cw : BinTree Nat}
     {nm : BinTree ProgNode} {op w a b c : Nat} {nd : ProgNode}
     (hlt32 : op < 32) (hdec : decodeNode vars cw nm op w a b c = some nd) :
     (op < opEq → ∃ e, nd = .bv w e) ∧ (opEq ≤ op → ∃ e, nd = .bool e) := by
-  rcases (by omega : op = 0 ∨ op = 1 ∨ op = 2 ∨ (3 ≤ op ∧ op ≤ 9) ∨ (10 ≤ op ∧ op ≤ 16) ∨
-      op = 17 ∨ op = 18 ∨ (19 ≤ op ∧ op ≤ 21) ∨ (22 ≤ op ∧ op ≤ 23) ∨ op = 24 ∨ op = 25 ∨
-      op = 26 ∨ (27 ≤ op ∧ op ≤ 30) ∨ op = 31) with
-    rfl | rfl | rfl | h | h | rfl | rfl | h | h | rfl | rfl | rfl | h | rfl
-  · rw [decodeNode_0] at hdec; refine ⟨fun _ => ?_, fun h => by unfold opEq at h; omega⟩
-    cases h1 : vars.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some ve =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : Nat.beq ve.width w <;> rw [h2] at hdec <;> cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_1] at hdec; refine ⟨fun _ => ?_, fun h => by unfold opEq at h; omega⟩
-    cases h1 : readConstNatAux cw a ((w + 31) / 32) 0 with
-    | none => rw [h1] at hdec; cases hdec
-    | some val => rw [h1] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_2] at hdec; refine ⟨fun _ => ?_, fun h => by unfold opEq at h; omega⟩
-    cases h1 : nm.get? b with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv _ ex => rw [h1] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_bvBin_eq _ _ _ h.1 h.2] at hdec
-    refine ⟨fun _ => ?_, fun hb => by unfold opEq at hb; omega⟩
-    unfold mkBvBin at hdec
-    cases h1 : nm.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv lx ex => cases h2 : nm.get? b with
-        | none => rw [h1, h2] at hdec; cases hdec
-        | some y => cases y with
-          | bool _ => rw [h1, h2] at hdec; cases hdec
-          | bv ly ey =>
-            rw [h1, h2] at hdec; dsimp only at hdec
-            split at hdec
-            · split at hdec
-              · cases hdec; exact ⟨_, rfl⟩
-              · cases hdec
-            · cases hdec
-  · rw [decodeNode_bvUn_eq _ _ _ h.1 h.2] at hdec
-    refine ⟨fun _ => ?_, fun hb => by unfold opEq at hb; omega⟩
-    unfold mkBvUn at hdec
-    cases h1 : nm.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv lx ex =>
-        rw [h1] at hdec; dsimp only at hdec; split at hdec
-        · cases hdec; exact ⟨_, rfl⟩
-        · cases hdec
-  · rw [decodeNode_17] at hdec; refine ⟨fun _ => ?_, fun h => by unfold opEq at h; omega⟩
-    cases h1 : nm.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv _ ex => cases h2 : nm.get? b with
-        | none => rw [h1, h2] at hdec; cases hdec
-        | some y => cases y with
-          | bool _ => rw [h1, h2] at hdec; cases hdec
-          | bv _ ey =>
-            rw [h1, h2] at hdec; dsimp only at hdec; split at hdec
-            · cases hdec; exact ⟨_, rfl⟩
-            · cases hdec
-  · rw [decodeNode_18] at hdec; refine ⟨fun _ => ?_, fun h => by unfold opEq at h; omega⟩
-    cases h1 : nm.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv _ ex =>
-        rw [h1] at hdec; dsimp only at hdec; split at hdec
-        · cases hdec; exact ⟨_, rfl⟩
-        · cases hdec
-  · rw [decodeNode_shift_eq _ _ _ h.1 h.2] at hdec
-    refine ⟨fun _ => ?_, fun hb => by unfold opEq at hb; omega⟩
-    cases h1 : nm.get? a with
-    | none => rw [h1] at hdec; cases hdec
-    | some x => cases x with
-      | bool _ => rw [h1] at hdec; cases hdec
-      | bv lx ex => cases h2 : nm.get? b with
-        | none => rw [h1, h2] at hdec; cases hdec
-        | some y => cases y with
-          | bool _ => rw [h1, h2] at hdec; cases hdec
-          | bv ly ey =>
-            rw [h1, h2] at hdec; dsimp only at hdec; split at hdec
-            · cases hdec; exact ⟨_, rfl⟩
-            · cases hdec
-  · rw [decodeNode_pred_eq _ _ _ h.1 h.2] at hdec
-    refine ⟨fun hb => by unfold opEq at hb; omega, fun _ => ?_⟩
-    unfold mkPredBin at hdec
-    cases h1 : Nat.beq w 1 with
-    | false => rw [h1] at hdec; cases hdec
-    | true =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : nm.get? a with
-      | none => rw [h2] at hdec; cases hdec
-      | some x => cases x with
-        | bool _ => rw [h2] at hdec; cases hdec
-        | bv lx ex => cases h3 : nm.get? b with
-          | none => rw [h2, h3] at hdec; cases hdec
-          | some y => cases y with
-            | bool _ => rw [h2, h3] at hdec; cases hdec
-            | bv ly ey =>
-              rw [h2, h3] at hdec; dsimp only at hdec; split at hdec
-              · cases hdec; exact ⟨_, rfl⟩
-              · cases hdec
-  · rw [decodeNode_24] at hdec; refine ⟨fun h => by unfold opEq at h; omega, fun _ => ?_⟩
-    cases h1 : Nat.beq w 1 with
-    | false => rw [h1] at hdec; cases hdec
-    | true =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : nm.get? a with
-      | none => rw [h2] at hdec; cases hdec
-      | some x => cases x with
-        | bool _ => rw [h2] at hdec; cases hdec
-        | bv _ ex => rw [h2] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_25] at hdec; refine ⟨fun h => by unfold opEq at h; omega, fun _ => ?_⟩
-    cases h1 : (Nat.beq w 1 && Nat.blt a 2) with
-    | false => rw [h1] at hdec; cases hdec
-    | true => rw [h1] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_26] at hdec; refine ⟨fun h => by unfold opEq at h; omega, fun _ => ?_⟩
-    cases h1 : Nat.beq w 1 with
-    | false => rw [h1] at hdec; cases hdec
-    | true =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : nm.get? a with
-      | none => rw [h2] at hdec; cases hdec
-      | some x => cases x with
-        | bv _ _ => rw [h2] at hdec; cases hdec
-        | bool ex => rw [h2] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_gate_eq _ _ _ h.1 h.2] at hdec
-    refine ⟨fun hb => by unfold opEq at hb; omega, fun _ => ?_⟩
-    unfold mkGateNode at hdec
-    cases h1 : Nat.beq w 1 with
-    | false => rw [h1] at hdec; cases hdec
-    | true =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : nm.get? a with
-      | none => rw [h2] at hdec; cases hdec
-      | some x => cases x with
-        | bv _ _ => rw [h2] at hdec; cases hdec
-        | bool ex => cases h3 : nm.get? b with
-          | none => rw [h2, h3] at hdec; cases hdec
-          | some y => cases y with
-            | bv _ _ => rw [h2, h3] at hdec; cases hdec
-            | bool ey => rw [h2, h3] at hdec; cases hdec; exact ⟨_, rfl⟩
-  · rw [decodeNode_31] at hdec; refine ⟨fun h => by unfold opEq at h; omega, fun _ => ?_⟩
-    cases h1 : Nat.beq w 1 with
-    | false => rw [h1] at hdec; cases hdec
-    | true =>
-      rw [h1] at hdec; dsimp only at hdec
-      cases h2 : nm.get? a with
-      | none => rw [h2] at hdec; cases hdec
-      | some x => cases x with
-        | bv _ _ => rw [h2] at hdec; cases hdec
-        | bool ex => cases h3 : nm.get? b with
-          | none => rw [h2, h3] at hdec; cases hdec
-          | some y => cases y with
-            | bv _ _ => rw [h2, h3] at hdec; cases hdec
-            | bool ey => cases h4 : nm.get? c with
-              | none => rw [h2, h3, h4] at hdec; cases hdec
-              | some z => cases z with
-                | bv _ _ => rw [h2, h3, h4] at hdec; cases hdec
-                | bool ez => rw [h2, h3, h4] at hdec; cases hdec; exact ⟨_, rfl⟩
+  by_cases hbv : op < opEq
+  · refine ⟨fun _ => ?_, fun hge => absurd hbv (Nat.not_lt_of_ge hge)⟩
+    rcases (by unfold opEq opAnd opUmod opNot opCpop opShl opAshr at *; omega :
+        op = 0 ∨ op = 1 ∨ op = 2 ∨ (opAnd ≤ op ∧ op ≤ opUmod) ∨ (opNot ≤ op ∧ op ≤ opCpop) ∨
+        op = 17 ∨ op = 18 ∨ (opShl ≤ op ∧ op ≤ opAshr)) with
+      rfl | rfl | rfl | h | h | rfl | rfl | h
+    · rw [decodeNode_var] at hdec
+      cases h1 : vars.get? a with
+      | none => rw [h1] at hdec; cases hdec
+      | some ve =>
+        rw [h1] at hdec; dsimp only at hdec
+        cases h2 : Nat.beq ve.width w <;> rw [h2] at hdec <;> cases hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_const] at hdec
+      cases h1 : readConstNatAux cw a ((w + 31) / 32) 0 <;> rw [h1] at hdec <;> cases hdec
+      exact ⟨_, rfl⟩
+    · rw [decodeNode_extract] at hdec
+      match h1 : nm.get? b with
+      | some (.bv _ _) => rw [h1] at hdec; cases hdec; exact ⟨_, rfl⟩
+      | none | some (.bool _) => rw [h1] at hdec; cases hdec
+    · rw [decodeNode_bvBin _ _ _ h.1 h.2, mkBvBin_eq_some] at hdec
+      obtain ⟨_, _, _, _, rfl⟩ := hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_bvUn _ _ _ h.1 h.2, mkBvUn_eq_some] at hdec
+      obtain ⟨_, _, rfl⟩ := hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_append] at hdec
+      match h1 : nm.get? a, h2 : nm.get? b with
+      | some (.bv _ _), some (.bv _ _) =>
+        rw [h1, h2] at hdec; dsimp only at hdec; split at hdec <;> cases hdec; exact ⟨_, rfl⟩
+      | none, _ | some (.bool _), _ => rw [h1] at hdec; cases hdec
+      | some (.bv _ _), none | some (.bv _ _), some (.bool _) => rw [h1, h2] at hdec; cases hdec
+    · rw [decodeNode_replicate] at hdec
+      match h1 : nm.get? a with
+      | some (.bv _ _) =>
+        rw [h1] at hdec; dsimp only at hdec; split at hdec <;> cases hdec; exact ⟨_, rfl⟩
+      | none | some (.bool _) => rw [h1] at hdec; cases hdec
+    · rw [decodeNode_shift _ _ _ h.1 h.2] at hdec
+      match h1 : nm.get? a, h2 : nm.get? b with
+      | some (.bv _ _), some (.bv _ _) =>
+        rw [h1, h2] at hdec; dsimp only at hdec; split at hdec <;> cases hdec; exact ⟨_, rfl⟩
+      | none, _ | some (.bool _), _ => rw [h1] at hdec; cases hdec
+      | some (.bv _ _), none | some (.bv _ _), some (.bool _) => rw [h1, h2] at hdec; cases hdec
+  · refine ⟨fun hlt => absurd hlt hbv, fun _ => ?_⟩
+    rcases (by unfold opEq opUlt opGateAnd opGateOr at *; omega :
+        (opEq ≤ op ∧ op ≤ opUlt) ∨ op = 24 ∨ op = 25 ∨ op = 26 ∨
+        (opGateAnd ≤ op ∧ op ≤ opGateOr) ∨ op = 31) with
+      h | rfl | rfl | rfl | h | rfl
+    · rw [decodeNode_predBin _ _ _ h.1 h.2, mkPredBin_eq_some] at hdec
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_getLsbD] at hdec
+      cases h1 : Nat.beq w 1 with
+      | false => rw [h1] at hdec; cases hdec
+      | true =>
+        rw [h1] at hdec; dsimp only at hdec
+        match h2 : nm.get? a with
+        | some (.bv _ _) => rw [h2] at hdec; cases hdec; exact ⟨_, rfl⟩
+        | none | some (.bool _) => rw [h2] at hdec; cases hdec
+    · rw [decodeNode_bconst] at hdec
+      cases h1 : (Nat.beq w 1 && Nat.blt a 2) <;> rw [h1] at hdec <;> cases hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_bnot] at hdec
+      cases h1 : Nat.beq w 1 with
+      | false => rw [h1] at hdec; cases hdec
+      | true =>
+        rw [h1] at hdec; dsimp only at hdec
+        match h2 : nm.get? a with
+        | some (.bool _) => rw [h2] at hdec; cases hdec; exact ⟨_, rfl⟩
+        | none | some (.bv _ _) => rw [h2] at hdec; cases hdec
+    · rw [decodeNode_gate _ _ _ h.1 h.2, mkGateNode_eq_some] at hdec
+      obtain ⟨_, _, _, _, _, rfl⟩ := hdec; exact ⟨_, rfl⟩
+    · rw [decodeNode_ite] at hdec
+      cases h1 : Nat.beq w 1 with
+      | false => rw [h1] at hdec; cases hdec
+      | true =>
+        rw [h1] at hdec; dsimp only at hdec
+        match h2 : nm.get? a, h3 : nm.get? b, h4 : nm.get? c with
+        | some (.bool _), some (.bool _), some (.bool _) =>
+          rw [h2, h3, h4] at hdec; cases hdec; exact ⟨_, rfl⟩
+        | none, _, _ | some (.bv _ _), _, _ => rw [h2] at hdec; cases hdec
+        | some (.bool _), none, _ | some (.bool _), some (.bv _ _), _ =>
+          rw [h2, h3] at hdec; cases hdec
+        | some (.bool _), some (.bool _), none | some (.bool _), some (.bool _), some (.bv _ _) =>
+          rw [h2, h3, h4] at hdec; cases hdec
 
 private theorem kb_join_sound {w : Nat} {k0a k1a k0b k1b : BitVec 64} {v : BitVec w}
     (ha : KnownBitsSound w k0a k1a v) (hb : KnownBitsSound w k0b k1b v) :
@@ -887,6 +605,10 @@ private theorem outDagInv_append_node {cfg : RwCfg} {s : RwState}
   have hExt : OutDagExt s s' :=
     ⟨Nat.le_refl _, by dsimp only [s']; omega, fun _ _ => ⟨rfl, rfl⟩,
       fun i hi => ⟨hndEqOld i hi, hnmOld i hi⟩⟩
+  have hndEqW0 : ∀ i < s.nn, ndW outNd' (5 * i) = ndW s.outNd (5 * i) := fun i hi => by
+    unfold ndW; simpa using congrArg BitVec.toNat (hndEqOld i hi 0 (by omega))
+  have hndEqW : ∀ i < s.nn, ∀ d < 5, ndW outNd' (5 * i + d) = ndW s.outNd (5 * i + d) :=
+    fun i hi d hd => by unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hi d hd)
   refine ⟨?_, hExt, hnmSame⟩
   refine ⟨hInv.ncLe, by dsimp only [s']; omega, hInv.outCwLen, by simp [s', outNd', hndLen],
     by simp [s', hInv.ok0Len], by simp [s', hInv.ok1Len], by simp [s', hInv.htLen],
@@ -894,17 +616,8 @@ private theorem outDagInv_append_node {cfg : RwCfg} {s : RwState}
   · intro i hi
     dsimp only [s'] at hi ⊢
     by_cases hlt : i < s.nn
-    · have hw0 : ndW outNd' (5 * i) = ndW s.outNd (5 * i) := by
-        unfold ndW; simpa using congrArg BitVec.toNat (hndEqOld i hlt 0 (by omega))
-      have hw1 : ndW outNd' (5 * i + 1) = ndW s.outNd (5 * i + 1) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 1 (by omega))
-      have hw2 : ndW outNd' (5 * i + 2) = ndW s.outNd (5 * i + 2) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 2 (by omega))
-      have hw3 : ndW outNd' (5 * i + 3) = ndW s.outNd (5 * i + 3) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 3 (by omega))
-      have hw4 : ndW outNd' (5 * i + 4) = ndW s.outNd (5 * i + 4) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 4 (by omega))
-      rw [hw0, hw1, hw2, hw3, hw4]
+    · rw [hndEqW0 i hlt, hndEqW i hlt 1 (by omega), hndEqW i hlt 2 (by omega),
+        hndEqW i hlt 3 (by omega), hndEqW i hlt 4 (by omega)]
       exact nodeArgsOk_mono (Nat.le_refl _) (Nat.le_refl _)
         (fun j hj => hndEqOld j (Nat.lt_trans hj hlt)) (hInv.nodeWf i hlt)
     · have hieq : i = s.nn := by omega
@@ -915,40 +628,29 @@ private theorem outDagInv_append_node {cfg : RwCfg} {s : RwState}
     dsimp only [s'] at hi ⊢
     by_cases hlt : i < s.nn
     · obtain ⟨nd, hnd, hdec_i, hbv_i, hbl_i⟩ := hInv.nodeDec i hlt
-      have hw0 : ndW outNd' (5 * i) = ndW s.outNd (5 * i) := by
-        unfold ndW; simpa using congrArg BitVec.toNat (hndEqOld i hlt 0 (by omega))
-      have hw1 : ndW outNd' (5 * i + 1) = ndW s.outNd (5 * i + 1) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 1 (by omega))
-      have hw2 : ndW outNd' (5 * i + 2) = ndW s.outNd (5 * i + 2) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 2 (by omega))
-      have hw3 : ndW outNd' (5 * i + 3) = ndW s.outNd (5 * i + 3) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 3 (by omega))
-      have hw4 : ndW outNd' (5 * i + 4) = ndW s.outNd (5 * i + 4) := by
-        unfold ndW; exact congrArg BitVec.toNat (hndEqOld i hlt 4 (by omega))
       refine ⟨nd, by rw [hnmOld i hlt]; exact hnd, ?_, ?_, ?_⟩
-      · rw [hw0, hw1, hw2, hw3, hw4]
-        rw [decodeNode_congr (hInv.nodeWf i hlt) (fun _ _ => rfl)
-          (fun j hj => hnmOld j (Nat.lt_trans hj hlt))]
+      · rw [hndEqW0 i hlt, hndEqW i hlt 1 (by omega), hndEqW i hlt 2 (by omega),
+          hndEqW i hlt 3 (by omega), hndEqW i hlt 4 (by omega),
+          decodeNode_congr (hInv.nodeWf i hlt) (fun _ _ => rfl)
+            (fun j hj => hnmOld j (Nat.lt_trans hj hlt))]
         exact hdec_i
       · intro hltOp
-        rw [hw0] at hltOp
+        rw [hndEqW0 i hlt] at hltOp
         obtain ⟨e, he, hkb⟩ := hbv_i hltOp
-        rw [hw1]
+        rw [hndEqW i hlt 1 (by omega)]
         refine ⟨e, he, fun env => ?_⟩
         rw [list_getD_set_ne (by omega), list_getD_set_ne (by omega)]
         exact hkb env
-      · intro hgeOp; rw [hw0] at hgeOp; exact hbl_i hgeOp
+      · intro hgeOp; rw [hndEqW0 i hlt] at hgeOp; exact hbl_i hgeOp
     · have hieq : i = s.nn := by omega
       subst hieq
       have hsort := decodeNode_sort hwf.1 hdec
       have hw0 : ndW outNd' (5 * s.nn) = op.toNat := by unfold ndW; rw [hndNew0]
       have hw1 : ndW outNd' (5 * s.nn + 1) = w.toNat := by unfold ndW; rw [hndNew1]
-      have hw2 : ndW outNd' (5 * s.nn + 2) = a.toNat := by unfold ndW; rw [hndNew2]
-      have hw3 : ndW outNd' (5 * s.nn + 3) = b.toNat := by unfold ndW; rw [hndNew3]
-      have hw4 : ndW outNd' (5 * s.nn + 4) = c.toNat := by unfold ndW; rw [hndNew4]
       refine ⟨ndVal, hnmSame, ?_, ?_, ?_⟩
-      · rw [hw0, hw1, hw2, hw3, hw4]
-        rw [decodeNode_congr hwf (fun _ _ => rfl) hnmOld]; exact hdec
+      · unfold ndW; rw [hndNew0, hndNew1, hndNew2, hndNew3, hndNew4,
+          decodeNode_congr hwf (fun _ _ => rfl) hnmOld]
+        exact hdec
       · intro hltOp
         rw [hw0] at hltOp
         obtain ⟨e, he⟩ := hsort.1 hltOp
@@ -1177,7 +879,7 @@ private theorem outDagInv_push_cw {cfg : RwCfg} {s : RwState}
     nodeArgsOk_const (fun _ => ⟨by dsimp only [s']; omega, by dsimp only [s', nw]; omega⟩)
   have hdecC : decodeNode cfg.vars s'.cwMap s'.ndMap opConst w s.nc 0 0 =
       some (.bv w (.const (BitVec.ofNat w v.toNat))) := by
-    rw [show opConst = 1 from rfl, decodeNode_1]
+    rw [show opConst = 1 from rfl, decodeNode_const]
     change (match readConstNatAux cwMap' s.nc nw 0 with
       | some val => some (ProgNode.bv w (.const (BitVec.ofNat w val)))
       | none => none) = _
@@ -1497,10 +1199,7 @@ public theorem rw_emit_bconst_wp (Γ : Env)
     nodeArgsOk_bconst hbit_lt
   have hdec : decodeNode cfg.vars s.cwMap s.ndMap opBConst 1 (bv &&& 1#32).toNat 0 0 =
       some (.bool (.const (Nat.beq (bv &&& 1#32).toNat 1))) := by
-    rw [show opBConst = 25 from rfl, decodeNode_25]
-    have hlt2 : Nat.blt (bv &&& 1#32).toNat 2 = true :=
-      Nat.blt_eq.mpr hbit_lt
-    rw [hlt2]; rfl
+    rw [show opBConst = 25 from rfl, decodeNode_bconst, Nat.blt_eq.mpr hbit_lt]; rfl
   sym =>
     fsteps_nogrp
     ftactic =>

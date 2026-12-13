@@ -819,11 +819,7 @@ private theorem bvp1_rewrite_st_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
         rw [list_set_16 hstL, hCwB64, hNdB64, hKbB64, hcw64, hnd64,
           hnv64, hnn64, hnc64, hrt64]; rfl
       rw [hStEq] at hmInit
-      try rw [show (72 : Nat) / 8 = 9 from rfl]
-      rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-        List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-        List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-        List.getElem_set_self, hCwB64, hNdB64, hKbB64]
+      simp only [hStEq, rwStWords]; dsimp only [cfg]
       exact hNext cw0 nd0 ht0 mp0 ok0_0 ok1_0 WPad pMp pHt pOk1 pOk0 pNd pCw wb mInit
         hcwL hndL hok0L hok1L hhtL hmpL hCfgWf (by dsimp only [cfg] at hmInit; fperm hmInit) hRepack
 

@@ -155,8 +155,8 @@ theorem ret_eq_raw_wp {Γ : Env} {cfg : RwCfg} {s s1 : RwState}
   have hwf := nodeArgsOk_predBin (inBs := cfg.inBs) (nc := s1.nc) (op := opEq)
     (by decide) (by decide) hx hy htx hty (by rw [hwx, hwy])
   have hdec : decodeNode cfg.vars s1.cwMap s1.ndMap 22 1 x.toNat y.toNat 0 =
-      some (.bool (.literal (.bin ex .eq ey))) := by
-    rw [decodeNode_22]; simp only [mkPredBin, hgx, hgy, ↓reduceDIte]
+      some (.bool (.literal (.bin ex .eq ey))) :=
+    mkPredBin_eq_some.mpr ⟨rfl, _, _, _, hgx, hgy, rfl⟩
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 22#32, 1#32, x, y, 0#32, ()) m _ X ?_)
   refine ⟨cfg, s1, .bool (.literal (.bin ex .eq ey)), R,
     rfl, hBox.hCfg, hInv1, hm, hwf, hdec, ?_⟩
@@ -191,40 +191,23 @@ private theorem decode_ult_lsb_eq {cfg : RwCfg} {s : RwState} {op a b : Nat}
         ∀ env, eT.eval env = BitVec.ult (ea.eval env) (eb.eval env)) ∧
       (op = opGetLsbD → ∀ env, eT.eval env = (ea.eval env).getLsbD b) := by
   rcases hop with rfl | rfl
-  · have ⟨ha, hb, _, _, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.1 ⟨by decide, by decide⟩
-    rw [show opUlt = 23 from rfl, decodeNode_23] at hdec
-    unfold mkPredBin at hdec
-    cases hnda : s.ndMap.get? a with
-    | none => rw [hnda] at hdec; cases hdec
-    | some nda => cases nda with
-      | bool _ => rw [hnda] at hdec; cases hdec
-      | bv wa ea => cases hndb : s.ndMap.get? b with
-        | none => rw [hnda, hndb] at hdec; cases hdec
-        | some ndb => cases ndb with
-          | bool _ => rw [hnda, hndb] at hdec; cases hdec
-          | bv wb eb =>
-            rw [hnda, hndb] at hdec; dsimp only at hdec
-            split at hdec
-            · rename_i heq; subst heq; cases hdec
-              have hwa := (outDag_bv_info hInv ha hnda).2.1
-              exact ⟨ha, wb, ea, rfl, hwa, fun _ => ⟨hb, eb, rfl, fun _ => rfl⟩,
-                fun h => by cases h⟩
-            · cases hdec
+  · have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.1 ⟨by decide, by decide⟩
+    rw [decodeNode_predBin _ _ _ (by decide) (by decide), mkPredBin_eq_some] at hdec
+    obtain ⟨_, wb, ea, eb, hnda, hndb, hnd⟩ := hdec; cases hnd
+    exact ⟨ha, wb, ea, hnda, (outDag_bv_info hInv ha hnda).2.1,
+      fun _ => ⟨hb, eb, hndb, fun _ => rfl⟩, fun h => by cases h⟩
   · have ⟨ha, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.1 rfl
-    rw [show opGetLsbD = 24 from rfl, decodeNode_24] at hdec
-    have h11 : Nat.beq 1 1 = true := rfl
-    rw [h11] at hdec; dsimp only at hdec
-    cases hnda : s.ndMap.get? a with
-    | none => rw [hnda] at hdec; cases hdec
-    | some nda => cases nda with
-      | bool _ => rw [hnda] at hdec; cases hdec
-      | bv wa ea =>
-        rw [hnda] at hdec; cases hdec
-        have hwa := (outDag_bv_info hInv ha hnda).2.1
-        exact ⟨ha, wa, ea, rfl, hwa, (fun h => by cases h), fun _ _ => rfl⟩
+    rw [show opGetLsbD = 24 from rfl, decodeNode_getLsbD] at hdec
+    dsimp only at hdec
+    match hnda : s.ndMap.get? a with
+    | some (.bv wa ea) =>
+      rw [hnda] at hdec; cases hdec
+      exact ⟨ha, wa, ea, rfl, (outDag_bv_info hInv ha hnda).2.1,
+        (fun h => by cases h), fun _ _ => rfl⟩
+    | none | some (.bool _) => rw [hnda] at hdec; cases hdec
 
 private theorem decode_gate_eq {cfg : RwCfg} {s : RwState} {op a b : Nat}
-    {eT : BVLogicalExpr} (hInv : OutDagInv cfg s)
+    {eT : BVLogicalExpr} (_hInv : OutDagInv cfg s)
     (hlo : opGateAnd ≤ op) (hhi : op ≤ opGateOr)
     (hwf : NodeArgsOk cfg.inBs s.nc s.nn s.outNd op 1 a b 0)
     (hdec : decodeNode cfg.vars s.cwMap s.ndMap op 1 a b 0 = some (.bool eT)) :
@@ -235,24 +218,10 @@ private theorem decode_gate_eq {cfg : RwCfg} {s : RwState} {op a b : Nat}
       (op = opGateXor → ∀ env, eT.eval env = (ea.eval env ^^ eb.eval env)) ∧
       (op = opGateBeq → ∀ env, eT.eval env = (ea.eval env == eb.eval env)) ∧
       (op = opGateOr → ∀ env, eT.eval env = (ea.eval env || eb.eval env)) := by
-  have ⟨ha, hb, hta, htb⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨hlo, hhi⟩
-  obtain ⟨nda, hnda, _, _, hbla⟩ := hInv.nodeDec a ha
-  obtain ⟨ndb, hndb, _, _, hblb⟩ := hInv.nodeDec b hb
-  obtain ⟨ea, rfl⟩ := hbla hta
-  obtain ⟨eb, rfl⟩ := hblb htb
-  refine ⟨ha, hb, ea, eb, hnda, hndb, ?_, ?_, ?_, ?_⟩
-  · intro h; subst h; rw [show opGateAnd = 27 from rfl, decodeNode_27] at hdec
-    simp only [mkGateNode, hnda, hndb] at hdec
-    cases hdec; intro _; rfl
-  · intro h; subst h; rw [show opGateXor = 28 from rfl, decodeNode_28] at hdec
-    simp only [mkGateNode, hnda, hndb] at hdec
-    cases hdec; intro _; rfl
-  · intro h; subst h; rw [show opGateBeq = 29 from rfl, decodeNode_29] at hdec
-    simp only [mkGateNode, hnda, hndb] at hdec
-    cases hdec; intro _; rfl
-  · intro h; subst h; rw [show opGateOr = 30 from rfl, decodeNode_30] at hdec
-    simp only [mkGateNode, hnda, hndb] at hdec
-    cases hdec; intro _; rfl
+  have ⟨ha, hb, _⟩ := hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨hlo, hhi⟩
+  rw [decodeNode_gate _ _ _ hlo hhi, mkGateNode_eq_some] at hdec
+  obtain ⟨_, ea, eb, hnda, hndb, hnd⟩ := hdec; cases hnd
+  refine ⟨ha, hb, ea, eb, hnda, hndb, ?_, ?_, ?_, ?_⟩ <;> rintro rfl _ <;> rfl
 
 private theorem ndW_eq_of_getElem {nd : List (BitVec 32)} {k : Nat} {hk : k < nd.length}
     {c : BitVec 32} (h : nd[k]'hk = c) : ndW nd k = c.toNat := by
@@ -391,7 +360,7 @@ public theorem rw_opt_bnot_wp (Γ : Env)
         have hwf := nodeArgsOk_bnot (inBs := cfg.inBs) (nc := s.nc) ha hta
         have hdec : decodeNode cfg.vars s.cwMap s.ndMap 26 1 a.toNat 0 0 =
             some (.bool (.not ea)) := by
-          rw [decodeNode_26]; simp only [hga]
+          rw [decodeNode_bnot, hga]
         refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 26#32, 1#32, a, 0#32, 0#32, ()) mem _ X ?_)
         refine ⟨cfg, s, .bool (.not ea), R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
         intro res s' m' hInv' hExt' hm' hres
@@ -709,38 +678,23 @@ public theorem rw_opt_gate_wp (Γ : Env)
             have ⟨htb, _⟩ := outDag_bool_info hBox.hInv hb hgb
             have hwf := nodeArgsOk_gate (inBs := cfg.inBs) (nc := s.nc) (op := op.toNat)
               hop.1 hop.2 ha hb hta htb
-            let g : Gate :=
-              if op.toNat = opGateAnd then .and
-              else if op.toNat = opGateXor then .xor
-              else if op.toNat = opGateBeq then .beq else .or
-            have h4 : op.toNat = 27 ∨ op.toNat = 28 ∨ op.toNat = 29 ∨ op.toNat = 30 := by
-              unfold opGateAnd opGateOr at hop; wnf_omega
+            let g := opToGate op.toNat
             have hdec : decodeNode cfg.vars s.cwMap s.ndMap op.toNat 1 a.toNat b.toNat 0 =
                 some (.bool (.gate g ea eb)) := by
-              rcases h4 with h | h | h | h
-              · have hg : g = .and := by dsimp only [g]; rw [h]; decide
-                rw [h, hg, decodeNode_27]; simp only [mkGateNode, hga, hgb]
-              · have hg : g = .xor := by dsimp only [g]; rw [h]; decide
-                rw [h, hg, decodeNode_28]; simp only [mkGateNode, hga, hgb]
-              · have hg : g = .beq := by dsimp only [g]; rw [h]; decide
-                rw [h, hg, decodeNode_29]; simp only [mkGateNode, hga, hgb]
-              · have hg : g = .or := by dsimp only [g]; rw [h]; decide
-                rw [h, hg, decodeNode_30]; simp only [mkGateNode, hga, hgb]
+              rw [decodeNode_gate _ _ _ hop.1 hop.2]
+              exact mkGateNode_eq_some.mpr ⟨rfl, _, _, hga, hgb, rfl⟩
             refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, op, 1#32, a, b, 0#32, ()) mF _ X ?_)
             refine ⟨cfg, s, .bool (.gate g ea eb), R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
             intro res s' m' hInv' hExt' hm' hres
             refine hBox.hQ res s' m' hInv' hExt' hm' ?_
             intro hne; obtain ⟨hlt, hgr⟩ := hres hne
             refine ⟨hlt, .gate g ea eb, hgr, fun env => ?_⟩
-            rcases h4 with h | h | h | h
-            · have hg : g = .and := by dsimp only [g]; rw [h]; decide
-              rw [(hSem env).1 h, hg]; rfl
-            · have hg : g = .xor := by dsimp only [g]; rw [h]; decide
-              rw [(hSem env).2.1 h, hg]; rfl
-            · have hg : g = .beq := by dsimp only [g]; rw [h]; decide
-              rw [(hSem env).2.2.1 h, hg]; rfl
-            · have hg : g = .or := by dsimp only [g]; rw [h]; decide
-              rw [(hSem env).2.2.2 h, hg]; rfl
+            rcases (by unfold opGateAnd opGateOr at hop; wnf_omega :
+              op.toNat = 27 ∨ op.toNat = 28 ∨ op.toNat = 29 ∨ op.toNat = 30) with h | h | h | h
+            · rw [(hSem env).1 h]; dsimp only [g]; rw [h]; rfl
+            · rw [(hSem env).2.1 h]; dsimp only [g]; rw [h]; rfl
+            · rw [(hSem env).2.2.1 h]; dsimp only [g]; rw [h]; rfl
+            · rw [(hSem env).2.2.2 h]; dsimp only [g]; rw [h]; rfl
           · intro JF hJF
             have hRetA : (∀ env, ea.eval env = eT.eval env) → Q (a, ()) m1 := fun hev =>
               hBox.hQ a s m1 hBox.hInv (OutDagExt.refl s) hm (fun _ => ⟨ha, ea, hga, hev⟩)
@@ -967,11 +921,8 @@ public theorem rw_opt_ite_wp (Γ : Env)
               hlo hhi hx hy htx hty
             have hdec : decodeNode cfg.vars s1.cwMap s1.ndMap op32.toNat 1 x.toNat y.toNat 0 =
                 some (.bool (.gate g ex ey)) := by
-              rcases hopg with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-              · rw [show (27#32).toNat = 27 from rfl, decodeNode_27]
-                simp only [mkGateNode, hgx, hgy]
-              · rw [show (30#32).toNat = 30 from rfl, decodeNode_30]
-                simp only [mkGateNode, hgx, hgy]
+              rcases hopg with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+                exact mkGateNode_eq_some.mpr ⟨rfl, _, _, hgx, hgy, rfl⟩
             refine wp_call_of_spec _ _ (hGate (cfg.stPtr, op32, x, y, ()) m1 _ X ?_)
             refine ⟨cfg, s1, .gate g ex ey, R, rfl, hBox.hCfg, hInv1, hm1, ⟨hlo, hhi⟩,
               hwf, hdec, ?_⟩
@@ -1077,7 +1028,7 @@ public theorem rw_opt_ite_wp (Γ : Env)
                         nodeArgsOk_ite (inBs := cfg.inBs) (nc := s.nc) hd hl hr htd htl htr
                       have hdec : decodeNode cfg.vars s.cwMap s.ndMap 31 1 d.toNat l.toNat r.toNat =
                           some (.bool (.ite ed el er)) := by
-                        rw [decodeNode_31]; simp only [hgd, hgl, hgr]
+                        rw [decodeNode_ite, hgd, hgl, hgr]
                       refine wp_call_of_spec _ _
                         (hRaw (cfg.stPtr, 31#32, 1#32, d, l, r, ()) m1 _ X ?_)
                       refine ⟨cfg, s, .bool (.ite ed el er), R, rfl, hBox.hCfg, hBox.hInv, hm,
@@ -1212,7 +1163,7 @@ public theorem rw_opt_ult_lsb_wp (Γ : Env)
                                     (nc := s1.nc) heq_lt hteq
                                   have hdec_bn : decodeNode cfg.vars s1.cwMap s1.ndMap
                                       26 1 eq0.toNat 0 0 = some (.bool (.not eeq)) := by
-                                    rw [decodeNode_26]; simp only [hgeq]
+                                    rw [decodeNode_bnot, hgeq]
                                   refine wp_call_of_spec _ _
                                     (hRaw (cfg.stPtr, 26#32, 1#32, eq0, 0#32, 0#32, ())
                                       m1 _ X ?_)

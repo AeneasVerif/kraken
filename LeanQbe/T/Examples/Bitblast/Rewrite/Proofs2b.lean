@@ -689,7 +689,7 @@ private theorem wp_mul_pow2_branch {cfg : RwCfg} {s : RwState} {w a1 : BitVec 32
           have hdec_hi :
               decodeNode cfg.vars s.cwMap s.ndMap 2 (w - k32).toNat 0 a1.toNat 0 =
                 some (.bv (w - k32).toNat (.extract 0 (w - k32).toNat ea1)) := by
-            rw [decodeNode_2, hga1]
+            rw [decodeNode_extract, hga1]
           refine wp_call_of_spec _ _
             (hRaw (cfg.stPtr, 2#32, w - k32, 0#32, a1, 0#32, ()) mP _ X ?_)
           refine ⟨cfg, s, .bv (w - k32).toNat (.extract 0 (w - k32).toNat ea1), R, rfl,
@@ -721,7 +721,7 @@ private theorem wp_mul_pow2_branch {cfg : RwCfg} {s : RwState} {w a1 : BitVec 32
                   decodeNode cfg.vars s2.cwMap s2.ndMap 17 w.toNat hi.toNat lo.toNat 0 =
                     some (.bv w.toNat
                       (.append (.extract 0 (w - k32).toNat ea1) elo hsum)) := by
-                rw [decodeNode_17, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
+                rw [decodeNode_append, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
               refine wp_call_of_spec _ _
                 (hRaw (cfg.stPtr, 17#32, w, hi, lo, 0#32, ()) m2a _ X ?_)
               refine ⟨cfg, s2, .bv w.toNat
@@ -923,7 +923,7 @@ private theorem wp_divmod_pow2_branch
           have hdec_lo :
               decodeNode cfg.vars s1.cwMap s1.ndMap 2 (w - k32).toNat k32.toNat a.toNat 0 =
                 some (.bv (w - k32).toNat (.extract k32.toNat (w - k32).toNat ea)) := by
-            rw [decodeNode_2, hga1]
+            rw [decodeNode_extract, hga1]
           refine wp_call_of_spec _ _
             (hRaw (cfg.stPtr, 2#32, w - k32, k32, a, 0#32, ()) m1a _ X ?_)
           refine ⟨cfg, s1, .bv (w - k32).toNat (.extract k32.toNat (w - k32).toNat ea), R,
@@ -950,7 +950,7 @@ private theorem wp_divmod_pow2_branch
                   decodeNode cfg.vars s2.cwMap s2.ndMap 17 w.toNat hi.toNat lo.toNat 0 =
                     some (.bv w.toNat
                       (.append ehi (.extract k32.toNat (w - k32).toNat ea) hsum)) := by
-                rw [decodeNode_17, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
+                rw [decodeNode_append, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
               refine wp_call_of_spec _ _
                 (hRaw (cfg.stPtr, 17#32, w, hi, lo, 0#32, ()) m2a _ X ?_)
               refine ⟨cfg, s2, .bv w.toNat
@@ -998,7 +998,7 @@ private theorem wp_divmod_pow2_branch
           have hdec_lo :
               decodeNode cfg.vars s1.cwMap s1.ndMap 2 k32.toNat 0 a.toNat 0 =
                 some (.bv k32.toNat (.extract 0 k32.toNat ea)) := by
-            rw [decodeNode_2, hga1]
+            rw [decodeNode_extract, hga1]
           refine wp_call_of_spec _ _
             (hRaw (cfg.stPtr, 2#32, k32, 0#32, a, 0#32, ()) m1a _ X ?_)
           refine ⟨cfg, s1, .bv k32.toNat (.extract 0 k32.toNat ea), R,
@@ -1026,7 +1026,7 @@ private theorem wp_divmod_pow2_branch
                   decodeNode cfg.vars s2.cwMap s2.ndMap 17 w.toNat hi.toNat lo.toNat 0 =
                     some (.bv w.toNat
                       (.append ehi (.extract 0 k32.toNat ea) hsum)) := by
-                rw [decodeNode_17, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
+                rw [decodeNode_append, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
               refine wp_call_of_spec _ _
                 (hRaw (cfg.stPtr, 17#32, w, hi, lo, 0#32, ()) m2a _ X ?_)
               refine ⟨cfg, s2, .bv w.toNat
@@ -1133,8 +1133,7 @@ public theorem rw_opt_add_wp (Γ : Env)
     obtain ⟨hga, hgb, hcomm⟩ := hSem
     exact emit_bin_finish_wp hRaw hFin hBox hm 6#32 .add k0 k1
       (by decide) (by decide) ha hb hga hgb
-      (by rw [show (6#32).toNat = 6 from rfl, decodeNode_6]
-          simp only [mkBvBin, hga, hgb, ↓reduceDIte])
+      (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
       hcomm hkb
   intro J4 hJ4
   sym =>
@@ -1334,8 +1333,7 @@ public theorem rw_opt_mul_wp (Γ : Env)
     dsimp only at haf hbf hgaf hgbf hcf hkbf ⊢
     exact emit_bin_finish_wp hRaw hFin hBox hm 7#32 .mul k0 0#64
       (by decide) (by decide) haf hbf hgaf hgbf
-      (by rw [show (7#32).toNat = 7 from rfl, decodeNode_7]
-          simp only [mkBvBin, hgaf, hgbf, ↓reduceDIte])
+      (mkBvBin_eq_some.mpr ⟨_, _, hgaf, hgbf, rfl⟩)
       hcf hkbf
   intro JF hJF
   sym =>
@@ -1552,25 +1550,20 @@ public theorem rw_opt_divmod_wp (Γ : Env)
     obtain ⟨hga, hgb⟩ := hSem
     have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv ha hga
     have ⟨htb, hwb, _⟩ := outDag_bv_info hBox.hInv hb hgb
-    have hwf := nodeArgsOk_bvBin (inBs := cfg.inBs) (nc := s.nc) (op := op.toNat)
-      (by rcases hop with h | h <;> rw [h] <;> decide)
-      (by rcases hop with h | h <;> rw [h] <;> decide) ha hb hta htb hwa hwb
-    let bop : BVBinOp := if op.toNat = opUdiv then .udiv else .umod
+    have hlo : opAnd ≤ op.toNat := by rcases hop with h | h <;> rw [h] <;> decide
+    have hhi : op.toNat ≤ opUmod := by rcases hop with h | h <;> rw [h] <;> decide
+    have hwf := nodeArgsOk_bvBin (inBs := cfg.inBs) (nc := s.nc) hlo hhi ha hb hta htb hwa hwb
+    let bop := opToBvBin op.toNat
     have hdec : decodeNode cfg.vars s.cwMap s.ndMap op.toNat w.toNat a.toNat b.toNat 0 =
         some (.bv w.toNat (.bin ea bop eb)) := by
-      rcases hop with h | h
-      · rw [h, show opUdiv = 8 from rfl, decodeNode_8]
-        simp only [bop, h, ↓reduceIte, mkBvBin, hga, hgb, ↓reduceDIte]
-      · rw [h, show opUmod = 9 from rfl, decodeNode_9]
-        have hne : opUmod ≠ opUdiv := by decide
-        simp only [bop, h, hne, ↓reduceIte, mkBvBin, hga, hgb, ↓reduceDIte]
+      rw [decodeNode_bvBin _ _ _ hlo hhi]; exact mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩
     refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, op, w, a, b, 0#32, ()) mF _ X ?_)
     refine ⟨cfg, s, .bv w.toNat (.bin ea bop eb), R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
     intro res s' m' hInv' hExt' hm' hres
     refine hBox.hQ res s' m' hInv' hExt' hm' ?_
     intro hne; obtain ⟨hlt, hget⟩ := hres hne
     refine ⟨hlt, .bin ea bop eb, hget, fun env => ?_⟩
-    by_cases hu : op.toNat = opUdiv <;> simp only [evalOp, bop, hu, ↓reduceIte] <;> rfl
+    rcases hop with h | h <;> (dsimp only [bop, evalOp]; rw [h]; rfl)
   intro JF hJF
   sym =>
     fsteps_nogrp
