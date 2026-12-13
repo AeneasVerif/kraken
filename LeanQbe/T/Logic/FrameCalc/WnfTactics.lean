@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public meta import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 public meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 
 /-!

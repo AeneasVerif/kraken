@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.Std.Join
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
