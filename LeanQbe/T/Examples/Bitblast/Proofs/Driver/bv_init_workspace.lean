@@ -1253,7 +1253,8 @@ public theorem bv_init_workspace_wp (Γ : Env)
   subst workBase'
   have hm_reg : (region workBase avail.toNat ⋆ (bytes progPtr progBytes ⋆ R)) m := by fperm hm
   obtain ⟨initBytes, hinit_len, hm_bytes⟩ := region_sep_elim hm_reg
-  have hm_b : (bytes progPtr progBytes ⋆ bytes workBase initBytes ⋆ R) m := by fperm hm_bytes
+  have hm_b : (bytes progPtr progBytes ⋆ bytes workBase initBytes ⋆ R) m := by
+    fperm [bytes] hm_bytes
   refine bv_init_workspace_bytes_wp Γ hRead hCount hAigInit workBase avail progPtr progBytes
     initBytes vars cwords nodes prog R m Q X hp hprog_fit hwb_fit hinit_len hm_b ?_ ?_
   · intro hfc cfg hdr ab so aw ht lp m' hwb hav hoom hinv hm' _ _ _
