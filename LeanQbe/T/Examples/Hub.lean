@@ -1417,6 +1417,7 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpProofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ElfEmit
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.HookElab
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGate

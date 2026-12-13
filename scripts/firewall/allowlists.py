@@ -53,7 +53,12 @@ def _arch_prefixes(arch: str, jits: tuple[str, ...], krk: str) -> tuple[str, ...
         for s in ("Kissat", "Bitblast", "Arisca", "Cec")
         for sub in ("", "Oracle.")
     )
-    lk = tuple(f"LeanQbe.T.Examples.LeanKernel.Accel.{j}." for j in jits)
+    lk = tuple(
+        f"LeanQbe.T.Examples.LeanKernel.Accel.{j}"
+        if "." in j
+        else f"LeanQbe.T.Examples.LeanKernel.Accel.{j}."
+        for j in jits
+    )
     return (
         f"LeanQbe.T.{arch}.",
         *ex,
@@ -65,8 +70,8 @@ def _arch_prefixes(arch: str, jits: tuple[str, ...], krk: str) -> tuple[str, ...
     )
 
 
-AMD64_PREFIXES = _arch_prefixes("Amd64", ("JitX64", "JitWpX64"), "X64")
-ARM64_PREFIXES = _arch_prefixes("Arm64", ("JitA64", "JitWpA64"), "AArch64")
+AMD64_PREFIXES = _arch_prefixes("Amd64", ("JitX64", "JitWpX64", "Hook.DispatchWpX64"), "X64")
+ARM64_PREFIXES = _arch_prefixes("Arm64", ("JitA64", "JitWpA64", "Hook.DispatchWpA64"), "AArch64")
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
 
 

@@ -1568,6 +1568,15 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Watch
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64Bounds
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64Real
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegCert
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS0
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS1
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS2
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS3
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS4
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64SegS5
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Bridge
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Cert

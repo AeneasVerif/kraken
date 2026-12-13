@@ -4,9 +4,9 @@
 # Resolves Lean sysroot (`LEAN_SYSROOT` or `lean --print-prefix`) and toolchain binaries dynamically
 # (zero hardcoded personal paths). Produces an isolated shadow/swapped toolchain copy where
 # `bin/leanchecker` is statically relinked with `ld.lld --wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb`
-# (plus kernel stats wrappers), compiling the verified C0->C99 `lkWpHookMod` + Mode-V zero-SFI
-# JIT emitter (`jitWpX64Emit_module` on x86-64 / `jitWpA64Emit_module` on AArch64) and trusted
-# `EnvPinned` DAG snapshot with `-fno-strict-aliasing`.
+# (plus kernel stats wrappers), linking the verified LeanQbe-emitted ELF64 objects
+# (`lk_wp_hook.o` for 71-fn `lkWpHookUnit` + `jit_wp_emit.o` for `jitWp{X64,A64}EmitUnit`)
+# and trusted `EnvPinned` DAG snapshot (`-fno-strict-aliasing`).
 #
 # Modes:
 #   --mode shadow : Differential shadow-check: runs BOTH verified hook (Stage T1 CoreVM for
@@ -240,16 +240,30 @@ if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
   HOST_ARCH="$(uname -m)"
   case "$HOST_ARCH" in
     x86_64|amd64)
-      JIT_WP_MOD_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Program"
-      JIT_WP_MOD_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64"
-      JIT_WP_MOD_EXPR="jitWpX64Emit_module"
-      JIT_WP_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpX64/EmitC0Program.olean"
+      ELF_MACH=".x86_64"
+      HOOK_REAL_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64Real"
+      HOOK_REAL_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpX64"
+      HOOK_IMG_EXPR="lkWpHookX64Img"
+      HOOK_POOL_EXPR="none"
+      HOOK_REAL_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/DispatchWpX64Real.olean"
+      JIT_WP_REAL_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0X64Real"
+      JIT_WP_REAL_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64"
+      JIT_WP_IMG_EXPR="jitWpX64EmitX64Img"
+      JIT_WP_POOL_EXPR="none"
+      JIT_WP_REAL_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpX64/EmitC0X64Real.olean"
       ;;
     aarch64|arm64)
-      JIT_WP_MOD_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.EmitC0"
-      JIT_WP_MOD_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64"
-      JIT_WP_MOD_EXPR="jitWpA64Emit_module"
-      JIT_WP_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpA64/EmitC0.olean"
+      ELF_MACH=".aarch64"
+      HOOK_REAL_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64Real"
+      HOOK_REAL_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64"
+      HOOK_IMG_EXPR="lkWpHookA64Img.image"
+      HOOK_POOL_EXPR="(if lkWpHookA64Img.pool.isEmpty then none else some lkWpHookA64Img.poolStart)"
+      HOOK_REAL_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/DispatchWpA64Real.olean"
+      JIT_WP_REAL_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.EmitC0A64Real"
+      JIT_WP_REAL_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64"
+      JIT_WP_IMG_EXPR="jitWpA64EmitA64Img.image"
+      JIT_WP_POOL_EXPR="(if jitWpA64EmitA64Img.pool.isEmpty then none else some jitWpA64EmitA64Img.poolStart)"
+      JIT_WP_REAL_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpA64/EmitC0A64Real.olean"
       ;;
     *)
       echo "ERROR: unsupported host architecture '$HOST_ARCH' (expected x86_64 or aarch64)" >&2
@@ -257,16 +271,16 @@ if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
       ;;
   esac
 
-  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/DispatchWp.olean" ]; then
-    echo "ERROR: missing DispatchWp.olean; build LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp first" >&2
+  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/ElfEmit.olean" ]; then
+    echo "ERROR: missing ElfEmit.olean; build LeanQbe.T.Examples.LeanKernel.Accel.Hook.ElfEmit first" >&2
     exit 1
   fi
-  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/WpTrigger.olean" ]; then
-    echo "ERROR: missing WpTrigger.olean; build LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger first" >&2
+  if [ ! -f "$HOOK_REAL_OLEAN" ]; then
+    echo "ERROR: missing $HOOK_REAL_OLEAN; build $HOOK_REAL_IMPORT first" >&2
     exit 1
   fi
-  if [ ! -f "$JIT_WP_OLEAN" ]; then
-    echo "ERROR: missing $JIT_WP_OLEAN; build $JIT_WP_MOD_IMPORT first" >&2
+  if [ ! -f "$JIT_WP_REAL_OLEAN" ]; then
+    echo "ERROR: missing $JIT_WP_REAL_OLEAN; build $JIT_WP_REAL_IMPORT first" >&2
     exit 1
   fi
 
@@ -275,14 +289,19 @@ if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
     cd "$REPO_ROOT"
     {
       printf 'import Lean\n'
-      printf 'import LeanQbe.T.PrintC\n'
       printf 'import LeanQbe.T.Frontend.C0.Elab\n'
-      printf 'import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp\n'
+      printf 'import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ElfEmit\n'
       printf 'import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\n'
       printf 'import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger\n'
-      printf 'import %s\n' "$JIT_WP_MOD_IMPORT"
-      printf 'open Lean LeanQbe.T LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp %s\n' "$JIT_WP_MOD_OPEN"
-      printf 'private abbrev lkSelectedJitWpMod : LeanQbe.T.Module := %s\n' "$JIT_WP_MOD_EXPR"
+      printf 'import %s\n' "$HOOK_REAL_IMPORT"
+      printf 'import %s\n' "$JIT_WP_REAL_IMPORT"
+      printf 'open Lean LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Native\n'
+      printf 'open LeanQbe.T.Examples.LeanKernel.Accel.Hook.ElfEmit %s %s\n' "$HOOK_REAL_OPEN" "$JIT_WP_REAL_OPEN"
+      printf 'private abbrev lkElfMach : ElfMach := %s\n' "$ELF_MACH"
+      printf 'private abbrev lkSelectedHookImg : CodeImage := %s\n' "$HOOK_IMG_EXPR"
+      printf 'private abbrev lkSelectedHookPool : Option Nat := %s\n' "$HOOK_POOL_EXPR"
+      printf 'private abbrev lkSelectedJitWpImg : CodeImage := %s\n' "$JIT_WP_IMG_EXPR"
+      printf 'private abbrev lkSelectedJitWpPool : Option Nat := %s\n' "$JIT_WP_POOL_EXPR"
       cat <<'EOF'
 
 private structure ExactExpr where
@@ -317,17 +336,9 @@ private def escCStr (s : String) : String := Id.run do
   IO.FS.writeFile s!"{dir}/c0_growable_alloc.h" (hdrs.getD "c0_growable_alloc.h" "")
   IO.FS.writeFile s!"{dir}/lk_accel_hook.h" (hdrs.getD "lk_accel_hook.h" "")
   IO.FS.writeFile s!"{dir}/lk_proof_gate.h" (hdrs.getD "lk_proof_gate.h" "")
-  let wpNames : Std.HashSet String :=
-    lkWpHookMod.fns.foldl (fun s f => s.insert f.name) {}
-  let combinedMod : LeanQbe.T.Module :=
-    { fns := lkWpHookMod.fns ++ (lkSelectedJitWpMod.fns.filter fun f => !wpNames.contains f.name)
-      externs := [], exits := [] }
-  match PrintC.ppTModule combinedMod with
-  | .ok s => IO.FS.writeFile s!"{dir}/lk_hook.c" s
-  | .error e => throwError "PrintC combinedMod failed: {e}"
-  match PrintC.ppTHeader combinedMod with
-  | .ok s => IO.FS.writeFile s!"{dir}/lk_hook.h" s
-  | .error e => throwError "PrintC ppTHeader combinedMod failed: {e}"
+  IO.FS.writeFile s!"{dir}/lk_hook_abi.h" lkHookAbiH
+  writeCodeImageElf64 s!"{dir}/lk_wp_hook.o" lkElfMach lkSelectedHookImg lkSelectedHookPool
+  writeCodeImageElf64 s!"{dir}/jit_wp_emit.o" lkElfMach lkSelectedJitWpImg lkSelectedJitWpPool
 
   let pushNm (vis : NameHashSet) (acc : List Name) (n : Name) : List Name :=
     if vis.contains n then acc else n :: acc
@@ -744,12 +755,10 @@ EOF
     } | LK_EMIT_DIR="$EMIT_ENV_DIR" lake env lean --stdin
   )
 
-  # Compile verified C0->C99 lk_hook.c and trusted EnvPinned DAG with -fno-strict-aliasing
-  "$CC_BIN" -std=c99 -O2 -Wall -Wextra -Werror -fno-strict-aliasing \
-    "${INC_FLAGS[@]}" -c "$WORK_DIR/lk_hook.c" -o "$WORK_DIR/lk_hook.o"
+  # Compile trusted EnvPinned DAG; link directly with LeanQbe-emitted lk_wp_hook.o + jit_wp_emit.o
   "$CC_BIN" -std=c11 -O0 -Wall -Wextra -fno-strict-aliasing \
     "${INC_FLAGS[@]}" -c "$WORK_DIR/lk_trusted_pins.c" -o "$WORK_DIR/lk_trusted_pins.o"
-  OBJS+=("$WORK_DIR/lk_hook.o" "$WORK_DIR/lk_trusted_pins.o")
+  OBJS+=("$WORK_DIR/lk_wp_hook.o" "$WORK_DIR/jit_wp_emit.o" "$WORK_DIR/lk_trusted_pins.o")
 
   # C++17 wrapper around lean::type_checker::whnf_core + kernel instrumentation
   SHIM_CPP="$WORK_DIR/lk_kernel_shim.cpp"
@@ -784,7 +793,7 @@ typedef int64_t i64;
 
 #include "c0_growable_alloc.h"
 #include "lk_proof_gate.h"
-#include "lk_hook.h"
+#include "lk_hook_abi.h"
 
 /* Non-trivial 8-byte RAII return wrapper matching lean::expr (lean::object_ref) ABI on both
  * x86-64 SysV (hidden sret in %rdi) and AArch64 AAPCS64 (hidden sret in x8). */
@@ -880,10 +889,6 @@ extern void __gmpz_clear(LkRawMpz* z);
 extern void __gmpz_import(LkRawMpz* rop, size_t count, int order, size_t size,
                           int endian, size_t nails, const void* op);
 extern lean_object* lean_alloc_mpz(LkRawMpz* z);
-
-uint64_t lk_ro_atomic_load_u64(uint64_t addr) {
-  return __atomic_load_n((const volatile uint64_t*)(uintptr_t)addr, __ATOMIC_ACQUIRE);
-}
 
 extern lean_object* __real_lean_add_decl(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
@@ -1210,8 +1215,61 @@ static void lk_force_imported_tree_for_pins(
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
 }
 
-/* Pre-force any lazy ImportedTree thunks transitively referenced by proof_o so read-only
- * lk_ro_check_expr_std3 sees every forced ConstantInfo without mutating refcounts. */
+/* Drain expr_stk[0..sp) enqueuing Expr.const.declName and Expr.proj.typeName into vis. */
+static bool lk_force_drain_expr_stk(
+    u64* stk, u64 expr_cap, u64 sp, u64* vis, u64 vis_cap, u64* vis_len, u64* steps) {
+  while (sp > 0ULL) {
+    if (*steps >= 5000000ULL) return false;
+    (*steps)++;
+    u64 e = stk[--sp];
+    if (lk_ro_is_ptr(e) == 0u) return false;
+    u32 tag = lk_ro_obj_tag(e);
+    if (tag == LK_H_EXPR_BVAR || tag == LK_H_EXPR_SORT || tag == LK_H_EXPR_LIT) continue;
+    if (tag == LK_H_EXPR_FVAR || tag == LK_H_EXPR_MVAR) return false;
+    if (tag == LK_H_EXPR_CONST) {
+      if (lk_ro_vis_enqueue((u64)(uintptr_t)vis, vis_cap, (u64)(uintptr_t)vis_len,
+                            lk_ro_ctor_get(e, 0u)) == 0u) return false;
+      continue;
+    }
+    if (tag == LK_H_EXPR_APP) {
+      if (expr_cap - sp < 2ULL) return false;
+      stk[sp++] = lk_ro_ctor_get(e, 0u);
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_LAM || tag == LK_H_EXPR_FORALLE) {
+      if (expr_cap - sp < 2ULL) return false;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_LETE) {
+      if (expr_cap - sp < 3ULL) return false;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      stk[sp++] = lk_ro_ctor_get(e, 3u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_MDATA) {
+      if (sp >= expr_cap) return false;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_PROJ) {
+      if (lk_ro_vis_enqueue((u64)(uintptr_t)vis, vis_cap, (u64)(uintptr_t)vis_len,
+                            lk_ro_ctor_get(e, 0u)) == 0u) return false;
+      if (sp >= expr_cap) return false;
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/* Pre-force every lazy ImportedTree thunk transitively referenced by proof_o (mirroring
+ * lk_ro_check_expr_std3's full BFS: Expr.const, Expr.proj.typeName, InductiveVal.{all,ctors},
+ * ConstructorVal.induct, RecursorVal.{all,rules[].ctor}, and cinfo exprs). */
 static void lk_force_imported_tree_for_expr(
     lean_object* env, lean_object* proof_o, LkTlsBuffers& tls) {
   if (!env || !proof_o || lean_is_scalar(proof_o)) return;
@@ -1229,89 +1287,29 @@ static void lk_force_imported_tree_for_expr(
     return;
   }
 
-  u64 sp = 1ULL;
   u64 vis_len = 0ULL;
   u64 steps = 0ULL;
   stk[0] = (u64)(uintptr_t)proof_o;
-  while (sp > 0ULL && steps < 5000000ULL) {
+  if (!lk_force_drain_expr_stk(stk, expr_cap, 1ULL, vis, vis_cap, &vis_len, &steps)) return;
+  u64 vis_head = 0ULL;
+  while (vis_head < vis_len && steps < 5000000ULL) {
     steps++;
-    u64 e = stk[--sp];
-    if (lk_ro_is_ptr(e) == 0u) return;
-    u32 tag = lk_ro_obj_tag(e);
-    if (tag == LK_H_EXPR_BVAR || tag == LK_H_EXPR_SORT || tag == LK_H_EXPR_LIT) {
-      continue;
+    u64 nm = vis[vis_head++];
+    u64 ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
+    if (ci == 0ULL) {
+      lk_force_imported_tree_for_name(iconsts, nm);
+      __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
     }
-    if (tag == LK_H_EXPR_FVAR || tag == LK_H_EXPR_MVAR) {
+    if (ci == 0ULL || lk_ro_cinfo_is_safe_decl(ci) == 0u) return;
+    if (lk_ro_enqueue_cinfo_names(ci, (u64)(uintptr_t)vis, vis_cap, (u64)(uintptr_t)&vis_len) == 0u) {
       return;
     }
-    if (tag == LK_H_EXPR_CONST) {
-      u64 nm = lk_ro_ctor_get(e, 0u);
-      if (lk_ro_vis_contains((u64)(uintptr_t)vis, vis_len, nm) != 0u) {
-        continue;
-      }
-      u64 ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
-      if (ci == 0ULL) {
-        lk_force_imported_tree_for_name(iconsts, nm);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
-      }
-      if (ci == 0ULL || lk_ro_cinfo_is_safe_decl(ci) == 0u || vis_len >= vis_cap) {
-        return;
-      }
-      vis[vis_len++] = nm;
-      if (lk_ro_push_cinfo_exprs(ci, (u64)(uintptr_t)stk, expr_cap, (u64)(uintptr_t)&sp) == 0u) {
-        return;
-      }
-      if (lk_ro_obj_tag(ci) == LK_CINFO_INDUCT) {
-        u64 iv = lk_ro_ctor_get(ci, 0u);
-        u64 ctors = lk_ro_is_ptr(iv) ? lk_ro_ctor_get(iv, 4u) : LK_H_LIST_NIL;
-        for (u32 cs_i = 0u; cs_i < 256u && ctors != LK_H_LIST_NIL; cs_i++) {
-          if (lk_ro_is_ptr(ctors) == 0u || lk_ro_obj_tag(ctors) != LK_H_LIST_CONS) break;
-          u64 cnm = lk_ro_ctor_get(ctors, 0u);
-          if (lk_ro_env_find((u64)(uintptr_t)env, cnm, (u64)(uintptr_t)path_buf, 64ULL) == 0ULL) {
-            lk_force_imported_tree_for_name(iconsts, cnm);
-            __atomic_thread_fence(__ATOMIC_ACQUIRE);
-          }
-          ctors = lk_ro_ctor_get(ctors, 1u);
-        }
-      }
-      continue;
+    u64 sp = 0ULL;
+    if (lk_ro_push_cinfo_exprs(ci, (u64)(uintptr_t)stk, expr_cap, (u64)(uintptr_t)&sp) == 0u) {
+      return;
     }
-    if (tag == LK_H_EXPR_APP) {
-      if (expr_cap - sp < 2ULL) return;
-      stk[sp++] = lk_ro_ctor_get(e, 0u);
-      stk[sp++] = lk_ro_ctor_get(e, 1u);
-      continue;
-    }
-    if (tag == LK_H_EXPR_LAM || tag == LK_H_EXPR_FORALLE) {
-      if (expr_cap - sp < 2ULL) return;
-      stk[sp++] = lk_ro_ctor_get(e, 1u);
-      stk[sp++] = lk_ro_ctor_get(e, 2u);
-      continue;
-    }
-    if (tag == LK_H_EXPR_LETE) {
-      if (expr_cap - sp < 3ULL) return;
-      stk[sp++] = lk_ro_ctor_get(e, 1u);
-      stk[sp++] = lk_ro_ctor_get(e, 2u);
-      stk[sp++] = lk_ro_ctor_get(e, 3u);
-      continue;
-    }
-    if (tag == LK_H_EXPR_MDATA) {
-      if (sp >= expr_cap) return;
-      stk[sp++] = lk_ro_ctor_get(e, 1u);
-      continue;
-    }
-    if (tag == LK_H_EXPR_PROJ) {
-      u64 tnm = lk_ro_ctor_get(e, 0u);
-      if (lk_ro_env_find((u64)(uintptr_t)env, tnm, (u64)(uintptr_t)path_buf, 64ULL) == 0ULL) {
-        lk_force_imported_tree_for_name(iconsts, tnm);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-      }
-      if (sp >= expr_cap) return;
-      stk[sp++] = lk_ro_ctor_get(e, 2u);
-      continue;
-    }
-    return;
+    if (!lk_force_drain_expr_stk(stk, expr_cap, sp, vis, vis_cap, &vis_len, &steps)) return;
   }
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
 }
@@ -2239,55 +2237,28 @@ uint8_t __wrap_lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b) {
 __attribute__((destructor)) static void lk_swapped_tc_report(void) {
   const char* rep = getenv("LK_SWAP_REPORT");
   if (rep != NULL && rep[0] != '\0' && rep[0] != '0') {
+#define LK_LD(x) ((unsigned long long)__atomic_load_n(&(x), __ATOMIC_RELAXED))
+    fprintf(stderr,
+      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
+      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu "
+      "wp_jit_hits=%llu wp_jit_rejects=%llu wp_shadow_matches=%llu wp_jit_cache_hits=%llu "
+      "corevm_us=%llu wp_jit_us=%llu"
 #ifdef LK_WRAP_LK2B
-    fprintf(stderr,
-      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
-      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu "
-      "wp_jit_hits=%llu wp_jit_rejects=%llu wp_shadow_matches=%llu wp_jit_cache_hits=%llu "
-      "corevm_us=%llu wp_jit_us=%llu "
-      "lvl_eq=%llu expr_eq=%llu expr_eqv=%llu\n",
-      (unsigned long long)g_lk_add_decl_cnt,
-      (unsigned long long)g_lk_check_cnt,
-      (unsigned long long)g_lk_whnf_cnt,
-      (unsigned long long)g_lk_defeq_cnt,
-      (unsigned long long)g_lk_whnf_core_cnt,
-      (unsigned long long)g_lk_hook_hit_cnt,
-      (unsigned long long)g_lk_hook_reject_cnt,
-      (unsigned long long)g_lk_shadow_match_cnt,
-      (unsigned long long)g_lk_err_env_unpinned_cnt,
-      (unsigned long long)g_lk_buf_grow_cnt,
-      (unsigned long long)g_lk_wp_jit_hit_cnt,
-      (unsigned long long)g_lk_wp_jit_reject_cnt,
-      (unsigned long long)g_lk_wp_shadow_match_cnt,
-      (unsigned long long)g_lk_wp_jit_cache_hit_cnt,
-      (unsigned long long)(g_lk_corevm_exec_ns / 1000ULL),
-      (unsigned long long)(g_lk_wp_jit_exec_ns / 1000ULL),
-      (unsigned long long)g_lk_lvl_eq_cnt,
-      (unsigned long long)g_lk_expr_eq_cnt,
-      (unsigned long long)g_lk_expr_eqv_cnt);
-#else
-    fprintf(stderr,
-      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
-      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu "
-      "wp_jit_hits=%llu wp_jit_rejects=%llu wp_shadow_matches=%llu wp_jit_cache_hits=%llu "
-      "corevm_us=%llu wp_jit_us=%llu\n",
-      (unsigned long long)g_lk_add_decl_cnt,
-      (unsigned long long)g_lk_check_cnt,
-      (unsigned long long)g_lk_whnf_cnt,
-      (unsigned long long)g_lk_defeq_cnt,
-      (unsigned long long)g_lk_whnf_core_cnt,
-      (unsigned long long)g_lk_hook_hit_cnt,
-      (unsigned long long)g_lk_hook_reject_cnt,
-      (unsigned long long)g_lk_shadow_match_cnt,
-      (unsigned long long)g_lk_err_env_unpinned_cnt,
-      (unsigned long long)g_lk_buf_grow_cnt,
-      (unsigned long long)g_lk_wp_jit_hit_cnt,
-      (unsigned long long)g_lk_wp_jit_reject_cnt,
-      (unsigned long long)g_lk_wp_shadow_match_cnt,
-      (unsigned long long)g_lk_wp_jit_cache_hit_cnt,
-      (unsigned long long)(g_lk_corevm_exec_ns / 1000ULL),
-      (unsigned long long)(g_lk_wp_jit_exec_ns / 1000ULL));
+      " lvl_eq=%llu expr_eq=%llu expr_eqv=%llu"
 #endif
+      "\n",
+      LK_LD(g_lk_add_decl_cnt), LK_LD(g_lk_check_cnt), LK_LD(g_lk_whnf_cnt),
+      LK_LD(g_lk_defeq_cnt), LK_LD(g_lk_whnf_core_cnt), LK_LD(g_lk_hook_hit_cnt),
+      LK_LD(g_lk_hook_reject_cnt), LK_LD(g_lk_shadow_match_cnt),
+      LK_LD(g_lk_err_env_unpinned_cnt), LK_LD(g_lk_buf_grow_cnt),
+      LK_LD(g_lk_wp_jit_hit_cnt), LK_LD(g_lk_wp_jit_reject_cnt),
+      LK_LD(g_lk_wp_shadow_match_cnt), LK_LD(g_lk_wp_jit_cache_hit_cnt),
+      LK_LD(g_lk_corevm_exec_ns) / 1000ULL, LK_LD(g_lk_wp_jit_exec_ns) / 1000ULL
+#ifdef LK_WRAP_LK2B
+      , LK_LD(g_lk_lvl_eq_cnt), LK_LD(g_lk_expr_eq_cnt), LK_LD(g_lk_expr_eqv_cnt)
+#endif
+      );
+#undef LK_LD
   }
 }
 
@@ -2299,14 +2270,22 @@ EOF
   [ "$MODE" = "shadow" ] && SHIM_DEFS+=("-DLK_MODE_SHADOW")
   "$CXX_BIN" -std=c++17 -O2 -Wall -Wextra -Werror -fno-strict-aliasing \
     "${SHIM_DEFS[@]}" "${INC_FLAGS[@]}" -c "$SHIM_CPP" -o "$WORK_DIR/lk_kernel_shim.o"
-  # Guard W5-P0-5: assert recursive __wrap_whnf_core allocates a small stack frame (< 1024 B)
+  # Guard W5-P0-5: assert recursive __wrap_whnf_core allocates < 1024 B stack frame
+  # (x86-64 `sub $imm,%rsp`, AArch64 `sub sp, sp, #imm` and pre-indexed `stp`/`str [sp, #-imm]!`)
   if command -v objdump >/dev/null 2>&1; then
-    WRAP_SUB="$(objdump -d "$WORK_DIR/lk_kernel_shim.o" \
+    WRAP_SUB=0
+    while IFS= read -r tok; do
+      [ -n "$tok" ] && WRAP_SUB=$((WRAP_SUB + tok))
+    done < <(objdump -d "$WORK_DIR/lk_kernel_shim.o" \
       | awk '/<__wrap__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb>:/,/^$/' \
-      | sed -n 's/.*sub[[:space:]]\+\$0x\([0-9a-fA-F]\+\),%rsp.*/0x\1/p; s/.*sub[[:space:]]\+sp,[[:space:]]*sp,[[:space:]]*#0x\([0-9a-fA-F]\+\).*/0x\1/p' \
-      | head -n 1)"
-    if [ -n "$WRAP_SUB" ] && [ "$((WRAP_SUB))" -ge 1024 ]; then
-      echo "ERROR: __wrap_whnf_core stack frame too large ($((WRAP_SUB)) bytes >= 1024)" >&2
+      | sed -n \
+          -e 's/.*sub[[:space:]]\+\$0x\([0-9a-fA-F]\+\),%rsp.*/0x\1/p' \
+          -e 's/.*sub[[:space:]]\+sp,[[:space:]]*sp,[[:space:]]*#0x\([0-9a-fA-F]\+\).*/0x\1/p' \
+          -e 's/.*sub[[:space:]]\+sp,[[:space:]]*sp,[[:space:]]*#\([0-9]\+\).*/\1/p' \
+          -e 's/.*st[pr][[:space:]].*\[sp,[[:space:]]*#-0x\([0-9a-fA-F]\+\)\]!.*/0x\1/p' \
+          -e 's/.*st[pr][[:space:]].*\[sp,[[:space:]]*#-\([0-9]\+\)\]!.*/\1/p')
+    if [ "$WRAP_SUB" -ge 1024 ]; then
+      echo "ERROR: __wrap_whnf_core stack frame too large ($WRAP_SUB bytes >= 1024)" >&2
       exit 1
     fi
   fi

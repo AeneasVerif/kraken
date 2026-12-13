@@ -173,11 +173,27 @@ typedef struct {
 #define LK_DEF_SAFETY_PARTIAL     2u
 #define LK_H_RHINTS_REGULAR       2u
 
+/* Lean ABI version selector: 0 = 4.37.0 (default on main), 1 = 4.38.0+ (SCALE-1).
+ * 4.37.0 InductiveVal has 3 scalar bools (+48..+50): isRec, isUnsafe, isReflexive.
+ * 4.38.0 InductiveVal has 7 scalar bools (+48..+54): isRec, isUnsafe, isImpredicative,
+ * isK, hasProjections, hasEta, hasLargeElim. */
+#ifndef LK_LEAN_ABI_4_38
+#define LK_LEAN_ABI_4_38          0
+#endif
+
 #define LK_AXIOM_IS_UNSAFE_OFF    8u
 #define LK_DEFN_SAFETY_OFF        32u
 #define LK_INDUCT_IS_REC_OFF      48u
 #define LK_INDUCT_IS_UNSAFE_OFF   49u
+#if LK_LEAN_ABI_4_38
+#define LK_INDUCT_IS_IMPRED_OFF   50u
+#define LK_INDUCT_IS_K_OFF        51u
+#define LK_INDUCT_HAS_PROJS_OFF   52u
+#define LK_INDUCT_HAS_ETA_OFF     53u
+#define LK_INDUCT_HAS_LARGE_OFF   54u
+#else
 #define LK_INDUCT_IS_REFL_OFF     50u
+#endif
 #define LK_CTOR_IS_UNSAFE_OFF     40u
 #define LK_REC_K_OFF              56u
 #define LK_REC_IS_UNSAFE_OFF      57u
@@ -572,7 +588,7 @@ u64 lk_c0_marshal_u64_nat(C0MultiHeap *mh, u64 v) {
     return 0ULL;
   }
   *(u64 *)d = v;
-  *(u64 *)p = 1ULL | (((u64)LK_H_TAG_MPZ) << 56ULL);
+  *(u64 *)p = 1ULL | (24ULL << 32ULL) | (((u64)LK_H_TAG_MPZ) << 56ULL);
   LkHookMpz *mpz = (LkHookMpz *)p;
   mpz->mp_alloc = 1;
   mpz->mp_size = 1;
@@ -628,7 +644,7 @@ u64 lk_c0_marshal_sized_bytes_nat(C0MultiHeap *mh, u8 *buf, u64 len) {
     b = b + 1ULL;
   }
   limbs[full_words] = tail;
-  *(u64 *)p = 1ULL | (((u64)LK_H_TAG_MPZ) << 56ULL);
+  *(u64 *)p = 1ULL | (24ULL << 32ULL) | (((u64)LK_H_TAG_MPZ) << 56ULL);
   LkHookMpz *mpz = (LkHookMpz *)p;
   mpz->mp_alloc = (i32)nlimbs;
   mpz->mp_size = (i32)nlimbs;
