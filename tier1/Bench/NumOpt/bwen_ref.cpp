@@ -42,6 +42,7 @@
 #include "bwen_solver.h"
 #include "bwen_verified_solver.h"
 #include "bwen_csc.h"
+#include "bwen_dual_shard.h"
 
 namespace {
 
@@ -51,6 +52,8 @@ enum class RunMode {
   kVsolv,
   kTwoStage,
   kCsc,
+  kDualShard,
+  kTwoStageDs,
 };
 
 struct AlignedBuf {
@@ -115,6 +118,11 @@ u64 compute_work_len(RunMode mode, const AlignedBuf &prob, const AlignedBuf &in2
     u64 wlen = bwen2_solver_work_bytes(n, p, ng);
     return (wlen >= BWEN_OUT_HDR_BYTES) ? wlen : BWEN_OUT_HDR_BYTES;
   }
+  if (mode == RunMode::kDualShard) {
+    if (n == 0ULL || n > BWEN_MAX_DIM || p == 0ULL || p > BWEN_MAX_DIM) { return 400ULL; }
+    u64 flags = (in2.len >= 16ULL) ? bwen_rd_u64(in2.data(), 8ULL) : 1ULL;
+    return bwen_dual_shard_single_work_bytes(n, p, flags);
+  }
   u32 m = BWEN_AA_MAX_M;
   if (in2.len >= 24ULL) {
     u32 m_req = static_cast<u32>(bwen_rd_u64(in2.data(), 16ULL) & 0xFFULL);
@@ -165,9 +173,14 @@ int main(int argc, char **argv) {
     mode = RunMode::kTwoStage;
   } else if (mode_str == "csc") {
     mode = RunMode::kCsc;
+  } else if (mode_str == "dualshard") {
+    mode = RunMode::kDualShard;
+  } else if (mode_str == "twostage-ds") {
+    mode = RunMode::kTwoStageDs;
   } else {
     std::fprintf(stderr,
-                 "Unknown mode '%s' (expected 'check', 'solve', 'vsolv', 'twostage', or 'csc')\n",
+                 "Unknown mode '%s' (expected 'check', 'solve', 'vsolv', "
+                 "'twostage', 'csc', 'dualshard', or 'twostage-ds')\n",
                  argv[1]);
     return 2;
   }
@@ -197,6 +210,9 @@ int main(int argc, char **argv) {
   if (mode == RunMode::kTwoStage) {
     u64 wlen2 = compute_work_len(RunMode::kVsolv, prob, in2);
     work2.alloc_zeros(wlen2);
+  } else if (mode == RunMode::kTwoStageDs) {
+    u64 wlen2 = bwen_dual_shard_single_work_bytes(prob_n, prob_p, 1ULL);
+    work2.alloc_zeros((wlen2 >= 400ULL) ? wlen2 : 400ULL);
   }
 
   volatile u64 sink = 0ULL;
@@ -205,7 +221,7 @@ int main(int argc, char **argv) {
 
   for (int r = 0; r < reps; ++r) {
     work.clear_zeros();
-    if (mode == RunMode::kTwoStage) { work2.clear_zeros(); }
+    if (mode == RunMode::kTwoStage || mode == RunMode::kTwoStageDs) { work2.clear_zeros(); }
     auto t0 = std::chrono::steady_clock::now();
     if (mode == RunMode::kCheck) {
       rc = bwen_check_bytes(prob.data(), prob.len,
@@ -223,6 +239,28 @@ int main(int argc, char **argv) {
       rc = bwen2_solve_and_check_bytes(prob.data(), prob.len,
                                        in2.data(), in2.len,
                                        work.data(), work.len);
+    } else if (mode == RunMode::kDualShard) {
+      rc = bwen_dual_shard_check_single_bytes(prob.data(), prob.len,
+                                              in2.data(), in2.len,
+                                              work.data(), work.len);
+    } else if (mode == RunMode::kTwoStageDs) {
+      u64 rc1 = bwen_solve_and_check_bytes(prob.data(), prob.len,
+                                           in2.data(), in2.len,
+                                           work.data(), work.len);
+      (void)rc1;
+      u64 cert_len = 16ULL + (prob_p + prob_n) * 8ULL;
+      aux2.alloc_zeros(cert_len);
+      f64 tol = (in2.len >= 8ULL) ? bwen_rd_f64(in2.data(), 0ULL) : 1e-10;
+      bwen_wr_f64(aux2.data(), 0ULL, tol);
+      bwen_wr_u64(aux2.data(), 8ULL, 1ULL);
+      u64 payload = (prob_p + prob_n) * 8ULL;
+      if (work.len >= BWEN_OUT_HDR_BYTES + payload) {
+        std::memcpy(aux2.data() + 16ULL, work.data() + BWEN_OUT_HDR_BYTES,
+                    static_cast<size_t>(payload));
+      }
+      rc = bwen_dual_shard_check_single_bytes(prob.data(), prob.len,
+                                              aux2.data(), aux2.len,
+                                              work2.data(), work2.len);
     } else {
       u64 rc1 = bwen_solve_and_check_bytes(prob.data(), prob.len,
                                            in2.data(), in2.len,
@@ -234,14 +272,16 @@ int main(int argc, char **argv) {
                                             work2.data(), work2.len);
     }
     auto t1 = std::chrono::steady_clock::now();
-    const AlignedBuf &out_buf = (mode == RunMode::kTwoStage) ? work2 : work;
+    const AlignedBuf &out_buf =
+        (mode == RunMode::kTwoStage || mode == RunMode::kTwoStageDs) ? work2 : work;
     sink ^= rc ^ bwen_rd_u64(out_buf.data(), 24ULL);
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (ms < best_ms) { best_ms = ms; }
   }
   (void)sink;
 
-  const AlignedBuf &final_buf = (mode == RunMode::kTwoStage) ? work2 : work;
+  const AlignedBuf &final_buf =
+      (mode == RunMode::kTwoStage || mode == RunMode::kTwoStageDs) ? work2 : work;
   u64 d_lo_bits = bwen_rd_u64(final_buf.data(), 8ULL);
   u64 p_hi_bits = bwen_rd_u64(final_buf.data(), 16ULL);
   u64 gap_hi_bits = bwen_rd_u64(final_buf.data(), 24ULL);

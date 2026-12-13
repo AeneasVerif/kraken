@@ -694,6 +694,15 @@ BWEN_FN f64 bwen_build_grp_gram_and_lip(const BwenProb *prob,
     const f64 *xa = prob->X + (g0 + a) * n;
     Gg[a * dg + a] = st->col_norm2[g0 + a];
     u64 b = 0ULL;
+    while (b + 4ULL <= a) {
+      f64 *row = Gg + a * dg + b;
+      bwen_fast_dot4(prob->X + (g0 + b) * n, n, xa, row);
+      Gg[b * dg + a] = row[0ULL];
+      Gg[(b + 1ULL) * dg + a] = row[1ULL];
+      Gg[(b + 2ULL) * dg + a] = row[2ULL];
+      Gg[(b + 3ULL) * dg + a] = row[3ULL];
+      b = b + 4ULL;
+    }
     while (b < a) {
       f64 dot = bwen_fast_dot(xa, prob->X + (g0 + b) * n, n);
       Gg[a * dg + b] = dot;
@@ -844,6 +853,12 @@ BWEN_FN f64 bwen_compute_grp_lip(const BwenProb *prob,
       p_eig = u2;
       f64 w2 = 0.0;
       k = 0ULL;
+      while (k + 4ULL <= dg) {
+        bwen_fast_dot4(prob->X + (g0 + k) * n, n, u, v + k);
+        w2 = w2 + v[k] * v[k] + v[k + 1ULL] * v[k + 1ULL] +
+             v[k + 2ULL] * v[k + 2ULL] + v[k + 3ULL] * v[k + 3ULL];
+        k = k + 4ULL;
+      }
       while (k < dg) {
         f64 wk = bwen_fast_dot(prob->X + (g0 + k) * n, u, n);
         v[k] = wk;
@@ -1306,12 +1321,33 @@ BWEN_FN f64 bwen_update_group_sgl(const BwenProb *prob,
 
   f64 *grad_neg = st->beta_tmp + g0;
   f64 s_sq0 = 0.0;
+  u64 k0 = 0ULL;
+  while (k0 + 4ULL <= dg) {
+    u64 jj = g0 + k0;
+    if (ignore_screen != 0u ||
+        (st->screen[jj] | st->screen[jj + 1ULL] |
+         st->screen[jj + 2ULL] | st->screen[jj + 3ULL]) == 0u) {
+      bwen_fast_dot4(prob->X + jj * n, n, st->r, grad_neg + k0);
+    } else {
+      u64 q = 0ULL;
+      while (q < 4ULL) {
+        grad_neg[k0 + q] = (st->screen[jj + q] == BWEN_SCREEN_ACTIVE)
+            ? bwen_fast_dot(prob->X + (jj + q) * n, st->r, n) : 0.0;
+        q = q + 1ULL;
+      }
+    }
+    k0 = k0 + 4ULL;
+  }
+  while (k0 < dg) {
+    u64 jj = g0 + k0;
+    grad_neg[k0] = (ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE)
+        ? bwen_fast_dot(prob->X + jj * n, st->r, n) : 0.0;
+    k0 = k0 + 1ULL;
+  }
   j = g0;
   while (j < g1) {
     if (ignore_screen != 0u || st->screen[j] == BWEN_SCREEN_ACTIVE) {
-      f64 gj = bwen_fast_dot(prob->X + j * n, st->r, n);
-      grad_neg[j - g0] = gj;
-      f64 zj = Lg * st->beta[j] + gj;
+      f64 zj = Lg * st->beta[j] + grad_neg[j - g0];
       f64 sj = 0.0;
       if (zj > prob->lam_pos[j]) {
         sj = zj - prob->lam_pos[j];
@@ -1319,8 +1355,6 @@ BWEN_FN f64 bwen_update_group_sgl(const BwenProb *prob,
         sj = zj + prob->lam_neg[j];
       }
       s_sq0 = s_sq0 + sj * sj;
-    } else {
-      grad_neg[j - g0] = 0.0;
     }
     j = j + 1ULL;
   }
