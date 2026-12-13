@@ -1,0 +1,542 @@
+{
+  "schema_version": "3.0-rev65-opta-asbuilt-ldo-and-extreme-rcpex",
+  "title": "SiGeLink-Ultra Option A (2x2 OpenMPW Canary) As-Built LDO, Catcher-SOA, <=3.30V Derating & Extreme RC-PEX Closure",
+  "elapsed_s": 1045.3,
+  "physical_signoff": {
+    "gds_sha256": "7fb65e693c37f7b4338e7d16fbb2c51b6c5c6b981c502d7f96eecb7d3aa2d6ce",
+    "cdl_sha256": "d2e4deb390a678dc79f543474de2e1faf145f7a02772d9fbde6fb36ff6ca610d",
+    "bbox_um": [
+      0.5,
+      1.2,
+      195.66,
+      312.84
+    ],
+    "width_um": 195.16,
+    "height_um": 311.64,
+    "topmetal2_shapes": 0,
+    "topvia2_shapes": 0,
+    "mim_total_area_um2": 13404.58,
+    "mim_pct_of_174800": 7.67,
+    "mim_intrusion_all_halos_um2": 0.0,
+    "non_spiral_tm1_in_vco_halo_um2": 0.0,
+    "npn13G2v_count": 0,
+    "hv_moscap_l1p5_area_um2": 195.0,
+    "hv_moscap_est_pF": 0.916,
+    "rfcmim_min_dim_um": 7.0,
+    "floating_cmos_gates": 0,
+    "floating_hbt_bases": 0,
+    "sg13g2_maximal_drc_violations": 0,
+    "sg13g2_maximal_drc_by_category": {},
+    "lvs_no_simplify_flat_match": true,
+    "lvs_flags": "run_mode=flat allow_unmatched_ports=false no_simplify=true combine_devices=true top_lvl_pins=true no_series_res=true no_parallel_res=true",
+    "pass": true
+  },
+  "schematic_ldo_catcher_soa": {
+    "corners": {
+      "TT_27C_3p30V": {
+        "RES_VCE_CAT_MAX": 1.48269,
+        "RES_VBE_CAT_MIN": -0.032692,
+        "RES_VCE_REP_MAX": 0.708695,
+        "RES_VBE_REP_MIN": -0.012829,
+        "RES_VCE_Q2_MAX": 0.764029,
+        "RES_VBE_Q2_MIN": -0.182611,
+        "RES_VOUT_ON": 2.3998,
+        "RES_VOUT_KILL": 4e-06,
+        "RES_IOFF_PRE_UA": 0.004792,
+        "RES_IOFF_POST_UA": 0.012953,
+        "pass": true
+      },
+      "FF_m40C_3p30V": {
+        "RES_VCE_CAT_MAX": 1.51662,
+        "RES_VBE_CAT_MIN": -0.031968,
+        "RES_VCE_REP_MAX": 0.785823,
+        "RES_VBE_REP_MIN": -0.008452,
+        "RES_VCE_Q2_MAX": 0.824582,
+        "RES_VBE_Q2_MIN": 0.17822,
+        "RES_VOUT_ON": 2.40228,
+        "RES_VOUT_KILL": 3e-05,
+        "RES_IOFF_PRE_UA": 0.020949,
+        "RES_IOFF_POST_UA": 0.026813,
+        "pass": true
+      },
+      "SS_125C_3p15V": {
+        "RES_VCE_CAT_MAX": 1.35951,
+        "RES_VBE_CAT_MIN": -0.06277,
+        "RES_VCE_REP_MAX": 0.579496,
+        "RES_VBE_REP_MIN": -0.003026,
+        "RES_VCE_Q2_MAX": 0.608754,
+        "RES_VBE_Q2_MIN": -0.048826,
+        "RES_VOUT_ON": 2.4015,
+        "RES_VOUT_KILL": 1.8e-05,
+        "RES_IOFF_PRE_UA": 0.249563,
+        "RES_IOFF_POST_UA": 0.260964,
+        "pass": true
+      }
+    },
+    "pass": true
+  },
+  "asbuilt_ldo_6_gates": {
+    "vapwr_derated_range_V": [
+      3.15,
+      3.25,
+      3.3
+    ],
+    "gate1_iq_and_off_leakage": {
+      "results": {
+        "off_TT_27C_3p25V": {
+          "RES_IVAP_UA": 0.001773,
+          "RES_IVDD_UA": 0.021405,
+          "RES_VLDO": 0.0
+        },
+        "on_TT_27C_3p25V": {
+          "RES_IVAP_CHIP_IDLE_MA": 17.8479,
+          "RES_IQ_LDO_INTERNAL_MA": 3.70207,
+          "RES_I_BLEED_MA": 2.26727,
+          "RES_I_CGSH_MA": 0.184107,
+          "RES_I_OVSH_MA": 1e-06,
+          "RES_I_PASS_MA": 16.5972,
+          "RES_VLDO_V": 2.41838,
+          "RES_UA5_V": 2.41838,
+          "RES_VBG_V": 1.06203,
+          "RES_VINT_V": 0.935087
+        },
+        "off_FF_m40C_3p30V": {
+          "RES_IVAP_UA": 0.003915,
+          "RES_IVDD_UA": 0.935715,
+          "RES_VLDO": 0.0
+        },
+        "on_FF_m40C_3p30V": {
+          "RES_IVAP_CHIP_IDLE_MA": 19.0799,
+          "RES_IQ_LDO_INTERNAL_MA": 4.24027,
+          "RES_I_BLEED_MA": 2.52763,
+          "RES_I_CGSH_MA": 0.208363,
+          "RES_I_OVSH_MA": 0.0,
+          "RES_I_PASS_MA": 17.5756,
+          "RES_VLDO_V": 2.38995,
+          "RES_UA5_V": 2.38995,
+          "RES_VBG_V": 1.05038,
+          "RES_VINT_V": 0.923853
+        },
+        "off_SS_125C_3p15V": {
+          "RES_IVAP_UA": 0.04438,
+          "RES_IVDD_UA": 0.110403,
+          "RES_VLDO": 1e-06
+        },
+        "on_SS_125C_3p15V": {
+          "RES_IVAP_CHIP_IDLE_MA": 17.2476,
+          "RES_IQ_LDO_INTERNAL_MA": 3.3865,
+          "RES_I_BLEED_MA": 2.0242,
+          "RES_I_CGSH_MA": 0.194034,
+          "RES_I_OVSH_MA": 4.9e-05,
+          "RES_I_PASS_MA": 16.0794,
+          "RES_VLDO_V": 2.46072,
+          "RES_UA5_V": 2.46072,
+          "RES_VBG_V": 1.0818,
+          "RES_VINT_V": 0.953261
+        },
+        "off_rcpex_TT_27C_3p25V": {
+          "RES_IVAP_UA": 0.001914,
+          "RES_IVDD_UA": 0.016268
+        }
+      },
+      "pass": true
+    },
+    "gate2_enable_shutdown_soa": {
+      "results": {
+        "TT_27C_3p30V": {
+          "RES_VCE_Q2_MAX": 0.733717,
+          "RES_VBE_Q2_MIN": -0.101819,
+          "RES_VSG_PASS_MAX": 1.10799,
+          "RES_VDS_PASS_MAX": 3.31318,
+          "RES_VGS_KIL_MAX": 3.30178,
+          "RES_VOUT_ON_V": 2.41878,
+          "RES_VOUT_KILL_V": 8e-06,
+          "RES_IOFF_PRE_UA": 0.001856,
+          "RES_IOFF_POST_UA": 0.017809
+        },
+        "FF_m40C_3p30V": {
+          "RES_VCE_Q2_MAX": 0.711101,
+          "RES_VBE_Q2_MIN": -0.005145,
+          "RES_VSG_PASS_MAX": 1.09991,
+          "RES_VDS_PASS_MAX": 3.31498,
+          "RES_VGS_KIL_MAX": 3.30144,
+          "RES_VOUT_ON_V": 2.38995,
+          "RES_VOUT_KILL_V": -4e-06,
+          "RES_IOFF_PRE_UA": 0.003915,
+          "RES_IOFF_POST_UA": 0.016329
+        },
+        "SS_125C_3p15V": {
+          "RES_VCE_Q2_MAX": 0.685946,
+          "RES_VBE_Q2_MIN": -0.021394,
+          "RES_VSG_PASS_MAX": 1.11148,
+          "RES_VDS_PASS_MAX": 3.16095,
+          "RES_VGS_KIL_MAX": 3.15231,
+          "RES_VOUT_ON_V": 2.46072,
+          "RES_VOUT_KILL_V": -1.3e-05,
+          "RES_IOFF_PRE_UA": 0.044381,
+          "RES_IOFF_POST_UA": 0.0636
+        }
+      },
+      "npn13G2v_count": 0,
+      "pass": true
+    },
+    "gate3_middlebrook_ac_stability": {
+      "results": {
+        "on_die_only__SS_125C_3p15V_0mA": {
+          "RES_VOUT_V": 2.46071,
+          "RES_DC_LG_DB": 39.4412,
+          "RES_UGF_MHZ": 12.6238,
+          "RES_PM_DEG": 95.4746
+        },
+        "on_die_only__SS_125C_3p15V_45mA": {
+          "RES_VOUT_V": 2.43323,
+          "RES_DC_LG_DB": 30.3802,
+          "RES_UGF_MHZ": 6.14505,
+          "RES_PM_DEG": 92.9558
+        },
+        "on_die_only__TT_27C_3p25V_0mA": {
+          "RES_VOUT_V": 2.41836,
+          "RES_DC_LG_DB": 44.5006,
+          "RES_UGF_MHZ": 18.2882,
+          "RES_PM_DEG": 95.5015
+        },
+        "on_die_only__TT_27C_3p25V_45mA": {
+          "RES_VOUT_V": 2.39821,
+          "RES_DC_LG_DB": 37.1612,
+          "RES_UGF_MHZ": 12.3396,
+          "RES_PM_DEG": 92.5779
+        },
+        "on_die_only__FF_m40C_3p30V_0mA": {
+          "RES_VOUT_V": 2.38994,
+          "RES_DC_LG_DB": 45.3242,
+          "RES_UGF_MHZ": 24.9507,
+          "RES_PM_DEG": 93.1822
+        },
+        "on_die_only__FF_m40C_3p30V_55mA": {
+          "RES_VOUT_V": 2.37035,
+          "RES_DC_LG_DB": 38.8007,
+          "RES_UGF_MHZ": 17.7792,
+          "RES_PM_DEG": 91.365
+        },
+        "ua5_100nF_bw__SS_125C_3p15V_0mA": {
+          "RES_VOUT_V": 2.46071,
+          "RES_DC_LG_DB": 39.441,
+          "RES_UGF_MHZ": 1.01175,
+          "RES_PM_DEG": 84.5684
+        },
+        "ua5_100nF_bw__SS_125C_3p15V_45mA": {
+          "RES_VOUT_V": 2.43323,
+          "RES_DC_LG_DB": 30.3802,
+          "RES_UGF_MHZ": 1.20436,
+          "RES_PM_DEG": 88.0831
+        },
+        "ua5_100nF_bw__TT_27C_3p25V_0mA": {
+          "RES_VOUT_V": 2.41836,
+          "RES_DC_LG_DB": 44.5003,
+          "RES_UGF_MHZ": 1.21816,
+          "RES_PM_DEG": 84.1072
+        },
+        "ua5_100nF_bw__TT_27C_3p25V_45mA": {
+          "RES_VOUT_V": 2.39821,
+          "RES_DC_LG_DB": 37.1612,
+          "RES_UGF_MHZ": 1.82454,
+          "RES_PM_DEG": 89.7499
+        },
+        "ua5_100nF_bw__FF_m40C_3p30V_0mA": {
+          "RES_VOUT_V": 2.38994,
+          "RES_DC_LG_DB": 45.324,
+          "RES_UGF_MHZ": 1.44882,
+          "RES_PM_DEG": 83.4636
+        },
+        "ua5_100nF_bw__FF_m40C_3p30V_55mA": {
+          "RES_VOUT_V": 2.37035,
+          "RES_DC_LG_DB": 38.8007,
+          "RES_UGF_MHZ": 2.40891,
+          "RES_PM_DEG": 90.505
+        }
+      },
+      "pass": true
+    },
+    "gate4_trapezoidal_load_step": {
+      "on_die_only": {
+        "RES_VNOM_V": 2.41775,
+        "RES_VMIN_V": 2.10249,
+        "RES_VMAX_V": 2.62001,
+        "RES_RIP_HI_V": 0.000503,
+        "RES_RIP_LO_V": 0.000355,
+        "droop_pct": -13.04,
+        "overshoot_pct": 8.37,
+        "late_ripple_hi_mV": 0.503,
+        "late_ripple_lo_mV": 0.355
+      },
+      "pass": true
+    },
+    "gate5_bondwire_multi_us_step": {
+      "cdl_22us_2nH_0p35ohm_100nF_100mOhm": {
+        "RES_VNOM_V": 2.4177,
+        "RES_VMIN_V": 2.31555,
+        "RES_VMAX_V": 2.4938,
+        "RES_RIP_HI_V": 1e-06,
+        "RES_RIP_LO_V": 0.0,
+        "RES_UA5_MIN_V": 2.38431,
+        "RES_UA5_MAX_V": 2.42948,
+        "droop_pct": -4.23,
+        "overshoot_pct": 3.15,
+        "late_ripple_hi_mV": 0.001,
+        "late_ripple_lo_mV": 0.0
+      },
+      "rcpex_18us_2nH_0p35ohm_100nF_100mOhm": {
+        "RES_VNOM_V": 2.41758,
+        "RES_VMIN_V": 2.3841,
+        "RES_VMAX_V": 2.42951,
+        "RES_RIP_HI_V": 1e-06,
+        "RES_RIP_LO_V": 3e-06,
+        "droop_pct": -1.38,
+        "overshoot_pct": 0.49,
+        "late_ripple_hi_mV": 0.001,
+        "late_ripple_lo_mV": 0.003
+      },
+      "pass": true
+    },
+    "gate6_direct_psrr_and_mc50": {
+      "direct_psrr_dB": {
+        "on_die_only": {
+          "RES_VCC_10K": 38.2961,
+          "RES_VCC_100K": 35.2885,
+          "RES_VCC_1M": 19.1405,
+          "RES_VCC_10M": 7.76422,
+          "RES_VCC_100M": 5.39866,
+          "RES_VCC_1G": 10.1451,
+          "RES_UA5_10K": 38.2961,
+          "RES_UA5_1M": 19.1405,
+          "RES_UA5_100M": 5.39866,
+          "RES_UA5_1G": 10.1451
+        },
+        "ua5_100nF_bw": {
+          "RES_VCC_10K": 38.2958,
+          "RES_VCC_100K": 35.2547,
+          "RES_VCC_1M": 19.5539,
+          "RES_VCC_10M": 19.5127,
+          "RES_VCC_100M": 23.5476,
+          "RES_VCC_1G": 8.624,
+          "RES_UA5_10K": 38.2967,
+          "RES_UA5_1M": 24.3276,
+          "RES_UA5_100M": 29.6731,
+          "RES_UA5_1G": 8.76977
+        }
+      },
+      "psrr_pass": true,
+      "monte_carlo_50_real_bandgap_global_corners": {
+        "total_trials": 50,
+        "reference_source": "real_ondie_bandgap_VREF_INT (VREF_EXT_SEL=0, NOT ideal 1.20V)",
+        "global_corners_included": [
+          "mos_ss_mismatch + hbt_wcs_mismatch + res_wcs_mismatch (125C, 3.15V)",
+          "mos_tt_mismatch + hbt_typ_mismatch + res_typ_mismatch (27C, 3.25V)",
+          "mos_ff_mismatch + hbt_bcs_mismatch + res_bcs_mismatch (-40C, 3.30V)"
+        ],
+        "pdk_model_note": "IHP SG13G2 cornerHBT mismatch uses a flat area-scaling term in sg13g2_hbt_mod_mismatch.lib; global MOS/HBT/RES/CAP corners are explicitly sampled across SS/TT/FF to capture full wafer+local spread.",
+        "combined_vldo": {
+          "n": 50,
+          "mean_V": 2.4093,
+          "sigma_mV": 84.73,
+          "min_V": 2.2052,
+          "max_V": 2.6128
+        },
+        "combined_vbg": {
+          "n": 50,
+          "mean_V": 1.0677,
+          "sigma_mV": 35.5,
+          "min_V": 0.9893,
+          "max_V": 1.1493
+        },
+        "by_global_corner": {
+          "ss": {
+            "n": 16,
+            "mean_V": 2.4577,
+            "sigma_mV": 83.27,
+            "min_V": 2.3197,
+            "max_V": 2.6128
+          },
+          "tt": {
+            "n": 18,
+            "mean_V": 2.4063,
+            "sigma_mV": 89.73,
+            "min_V": 2.2052,
+            "max_V": 2.5286
+          },
+          "ff": {
+            "n": 16,
+            "mean_V": 2.3642,
+            "sigma_mV": 52.1,
+            "min_V": 2.285,
+            "max_V": 2.4814
+          }
+        },
+        "pass": true
+      },
+      "pass": true
+    },
+    "pass": true
+  },
+  "extreme_corner_rc_pex": {
+    "extraction_metadata": {
+      "top_cell": "tt_canary_optA_2x2_analog",
+      "subckt_name": "pex_tt_canary_optA_2x2_analog",
+      "mode": "rc",
+      "gds_sha256": "7fb65e693c37f7b4338e7d16fbb2c51b6c5c6b981c502d7f96eecb7d3aa2d6ce",
+      "pex_spice_sha256": "01b5210b921974c337fe40f010538cdead7b5e324b17e70753aa10d09a7e9729",
+      "pex_spice_bytes": 235888,
+      "port_count": 69,
+      "magic_errors": 0,
+      "blackbox_cells": {
+        "npn": 5,
+        "cmim": 20,
+        "rfcmim": 2,
+        "rm6_spiral_leg": 3
+      },
+      "spiral_stitch": [
+        {
+          "kind": "vco_3pin",
+          "la": "bb_rm6_0_0__A",
+          "lb": "bb_rm6_1_0__A",
+          "lc": "bb_rm6_1_0__B",
+          "model": "canary_tm1_clean_rlck"
+        },
+        {
+          "kind": "tail_2pin",
+          "la": "bb_rm6_2_0__A",
+          "lb": "bb_rm6_2_0__B",
+          "model": "tm1_ind_canary Lval=180p Q16g=9.23 Csub=10f"
+        }
+      ],
+      "rpex_count": 488,
+      "rpex_max_ohm": 687.792,
+      "rpex_sum_ohm": 20554.96,
+      "cpex_count": 2406,
+      "cpex_total_fF": 22626.48
+    },
+    "discovered_nodes": {
+      "vcc_cml": "bb_npn13G2_p1_9__C",
+      "vbias_domain": "a_15452_41840_h",
+      "cap16_nodes": [
+        "bb_cmim_p1_0__PLUS",
+        "bb_cmim_p1_1__PLUS",
+        "bb_cmim_p1_2__PLUS",
+        "bb_cmim_p1_3__PLUS"
+      ],
+      "vco_em": "bb_rm6_2_0__B"
+    },
+    "corners": {
+      "TT_3p25V_clean_sw0": {
+        "RES_F_GHZ": 16.7439,
+        "RES_VCO_PP": 0.531344,
+        "RES_VCE_C": 1.10729,
+        "RES_VLDO_AVG": 2.3833,
+        "RES_D128_PP": 1.24045,
+        "RES_DES0_PP": 1.21074,
+        "pass": true
+      },
+      "TT_3p25V_clean_sw15": {
+        "RES_F_GHZ": 14.9748,
+        "RES_VCO_PP": 0.240128,
+        "RES_VCE_C": 1.05619,
+        "RES_VLDO_AVG": 2.38313,
+        "RES_D128_PP": 1.24053,
+        "RES_DES0_PP": 1.20332,
+        "pass": true
+      },
+      "TT_3p25V_clean_sw31": {
+        "RES_F_GHZ": 13.9767,
+        "RES_VCO_PP": 0.560859,
+        "RES_VCE_C": 1.12165,
+        "RES_VLDO_AVG": 2.38321,
+        "RES_D128_PP": 1.24079,
+        "RES_DES0_PP": 1.21314,
+        "pass": true
+      },
+      "TT_3p25V_ovtm2_sw0": {
+        "RES_F_GHZ": 17.9423,
+        "RES_VCO_PP": 0.534358,
+        "RES_VCE_C": 1.11529,
+        "RES_VLDO_AVG": 2.38326,
+        "RES_D128_PP": 1.24007,
+        "RES_DES0_PP": 1.20663,
+        "pass": true
+      },
+      "TT_3p25V_ovtm2_sw15": {
+        "RES_F_GHZ": 16.0825,
+        "RES_VCO_PP": 0.226196,
+        "RES_VCE_C": 1.05833,
+        "RES_VLDO_AVG": 2.38308,
+        "RES_D128_PP": 1.24199,
+        "RES_DES0_PP": 1.19343,
+        "pass": true
+      },
+      "TT_3p25V_ovtm2_sw31": {
+        "RES_F_GHZ": 15.2098,
+        "RES_VCO_PP": 0.259255,
+        "RES_VCE_C": 1.06608,
+        "RES_VLDO_AVG": 2.38306,
+        "RES_D128_PP": 1.24098,
+        "RES_DES0_PP": 1.20092,
+        "pass": true
+      },
+      "SS_125C_3p15V_x158R_sw0": {
+        "RES_F_GHZ": 17.2748,
+        "RES_VCO_PP": 1.0216,
+        "RES_VCE_C": 1.11957,
+        "RES_VLDO_AVG": 2.39855,
+        "RES_D128_PP": 1.24419,
+        "RES_DES0_PP": 1.16382,
+        "pass": true
+      },
+      "SS_125C_3p15V_x158R_sw15": {
+        "RES_F_GHZ": 15.2523,
+        "RES_VCO_PP": 0.07489,
+        "RES_VCE_C": 0.938939,
+        "RES_VLDO_AVG": 2.3986,
+        "RES_D128_PP": 1.24331,
+        "RES_DES0_PP": 1.16326,
+        "pass": true
+      },
+      "FF_m40C_3p30V_hiQ25_1p0ps": {
+        "RES_F_GHZ": 18.6497,
+        "RES_VCO_PP": 1.3753,
+        "RES_VCE_C": 1.30037,
+        "RES_VLDO_AVG": 2.36967,
+        "pass": true
+      },
+      "FF_m40C_3p30V_hiQ25_0p5ps": {
+        "RES_F_GHZ": 18.6643,
+        "RES_VCO_PP": 1.37673,
+        "RES_VCE_C": 1.30076,
+        "RES_VLDO_AVG": 2.36967,
+        "pass": true
+      }
+    },
+    "tt_tuning_brackets_16GHz": {
+      "clean_range_GHz": [
+        13.9767,
+        16.7439
+      ],
+      "ovtm2_range_GHz": [
+        15.2098,
+        17.9423
+      ],
+      "pass": true
+    },
+    "ff_hiq25_timestep_halving": {
+      "f_1p0ps_GHz": 18.6497,
+      "f_0p5ps_GHz": 18.6643,
+      "delta_f_pct": 0.078,
+      "vpp_1p0ps_V": 1.3753,
+      "vpp_0p5ps_V": 1.37673,
+      "delta_vpp_pct": 0.104,
+      "max_vce_1p0ps_V": 1.30037,
+      "max_vce_0p5ps_V": 1.30076,
+      "pass": true
+    },
+    "pass": true
+  },
+  "all_pass": true
+}

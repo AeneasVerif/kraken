@@ -1,0 +1,574 @@
+{
+  "schema_version": "2.1-rev64-asbuilt-cdl-real-rcpex-ams",
+  "title": "SiGeLink-Ultra TTIHP Rev 6.4 Unmodified As-Built CDL, Real Extracted BiCMOS RC-PEX & Unified AMS Signoff",
+  "simulator": "ngspice-47 (OSDI PSP103/VBIC/r3_cmc) + sg13g2_bicmos_pex (Magic+KLayout+openEMS) + Icarus Verilog",
+  "pex_method": "real_extracted_bicmos_rc_pex_sg13g2_bicmos_pex",
+  "verification_script": "sim/verify_tt_asbuilt_cdl_and_pex.py",
+  "unified_ams_smoke": {
+    "simulator": "Icarus Verilog (-g2012)",
+    "option_a_ams": {
+      "id": "22C2",
+      "sk": 1,
+      "f0": 181,
+      "f15": 151,
+      "lock": 1,
+      "ber": 0,
+      "bits": 6400,
+      "eom": 70,
+      "sar": 1,
+      "sign": 0,
+      "mag": 9,
+      "latch": 1,
+      "pass": true
+    },
+    "option_b_ams": {
+      "id": "22C4",
+      "sk": 1,
+      "f0": 355,
+      "f15": 262,
+      "lock": 1,
+      "ber": 0,
+      "bits": 12912,
+      "eom": 121,
+      "sar": 1,
+      "sign": 1,
+      "mag": 10,
+      "latch": 1,
+      "pass": true
+    },
+    "all_ams_smoke_pass": true
+  },
+  "option_b_asbuilt_cdl_and_pex": {
+    "cdl_path": "layout/tt_canary_analog/tt_canary_optB_4x2_analog.cdl",
+    "cdl_sha256": "f122386d65f0787c801b6877b189954d733cd40c1bf8a9a05bd03a8fef582609",
+    "gds_sha256": "3794ac87698736814d420e0266768b3bd4cc6e00756a6720017b15cfcecbd68c",
+    "stock_vdpwr_only_no_1v5_overdrive": true,
+    "steady_state_window_ns": [
+      6.0,
+      14.0
+    ],
+    "off_leakage_1v2_uA": 0.218,
+    "cdl_corners": {
+      "clean_sw0": {
+        "RES_F_GHZ": 20.6441,
+        "RES_VCO_PP": 2.04112,
+        "RES_CLK_PP": 0.594209,
+        "RES_D8_PP": 0.980894,
+        "RES_D8C_PP": 1.30776,
+        "RES_D128_PP": 1.31094,
+        "RES_TX_PP": 0.448703,
+        "RES_LB_PP": 0.484594,
+        "RES_RX_PP": 0.920034,
+        "RES_DES0_PP": 1.22712,
+        "RES_VCE_C": 1.08156,
+        "RES_VCE_B": 0.854923,
+        "RES_IDD_MA": 57.0124
+      },
+      "clean_sw4": {
+        "RES_F_GHZ": 18.4979,
+        "RES_VCO_PP": 1.79032,
+        "RES_CLK_PP": 0.636715,
+        "RES_D8_PP": 1.07829,
+        "RES_D8C_PP": 1.3075,
+        "RES_D128_PP": 1.31061,
+        "RES_TX_PP": 0.448719,
+        "RES_LB_PP": 0.4833,
+        "RES_RX_PP": 0.918568,
+        "RES_DES0_PP": 1.22711,
+        "RES_VCE_C": 0.985323,
+        "RES_VCE_B": 0.86804,
+        "RES_IDD_MA": 56.9878
+      },
+      "clean_sw8": {
+        "RES_F_GHZ": 16.3035,
+        "RES_VCO_PP": 1.62372,
+        "RES_CLK_PP": 0.666176,
+        "RES_D8_PP": 1.20167,
+        "RES_D8C_PP": 1.3071,
+        "RES_D128_PP": 1.31082,
+        "RES_TX_PP": 0.448518,
+        "RES_LB_PP": 0.482965,
+        "RES_RX_PP": 0.917365,
+        "RES_DES0_PP": 1.2271,
+        "RES_VCE_C": 0.918611,
+        "RES_VCE_B": 0.878252,
+        "RES_IDD_MA": 56.9789
+      },
+      "clean_sw15": {
+        "RES_F_GHZ": 14.269,
+        "RES_VCO_PP": 1.07052,
+        "RES_CLK_PP": 0.5987,
+        "RES_D8_PP": 1.25123,
+        "RES_D8C_PP": 1.30614,
+        "RES_D128_PP": 1.30935,
+        "RES_TX_PP": 0.448621,
+        "RES_LB_PP": 0.482965,
+        "RES_RX_PP": 0.91747,
+        "RES_DES0_PP": 1.22705,
+        "RES_VCE_C": 0.858377,
+        "RES_VCE_B": 0.899646,
+        "RES_IDD_MA": 55.7011
+      },
+      "ovtm2_sw0": {
+        "RES_F_GHZ": 21.2231,
+        "RES_VCO_PP": 1.84129,
+        "RES_CLK_PP": 0.520797,
+        "RES_D8_PP": 1.03645,
+        "RES_D8C_PP": 1.30777,
+        "RES_D128_PP": 1.31093,
+        "RES_TX_PP": 0.448258,
+        "RES_LB_PP": 0.483141,
+        "RES_RX_PP": 0.917123,
+        "RES_DES0_PP": 1.22712,
+        "RES_VCE_C": 1.00102,
+        "RES_VCE_B": 0.848395,
+        "RES_IDD_MA": 56.6393
+      },
+      "ovtm2_sw4": {
+        "RES_F_GHZ": 19.0779,
+        "RES_VCO_PP": 1.07394,
+        "RES_CLK_PP": 0.457993,
+        "RES_D8_PP": 1.11265,
+        "RES_D8C_PP": 1.30586,
+        "RES_D128_PP": 1.30948,
+        "RES_TX_PP": 0.448649,
+        "RES_LB_PP": 0.483013,
+        "RES_RX_PP": 0.917515,
+        "RES_DES0_PP": 1.22705,
+        "RES_VCE_C": 0.862287,
+        "RES_VCE_B": 0.876835,
+        "RES_IDD_MA": 55.8675
+      },
+      "ovtm2_sw8": {
+        "RES_F_GHZ": 17.4241,
+        "RES_VCO_PP": 0.939504,
+        "RES_CLK_PP": 0.481541,
+        "RES_D8_PP": 1.17375,
+        "RES_D8C_PP": 1.30574,
+        "RES_D128_PP": 1.30919,
+        "RES_TX_PP": 0.448614,
+        "RES_LB_PP": 0.482811,
+        "RES_RX_PP": 0.91737,
+        "RES_DES0_PP": 1.22704,
+        "RES_VCE_C": 0.85897,
+        "RES_VCE_B": 0.887275,
+        "RES_IDD_MA": 55.6601
+      },
+      "ovtm2_sw15": {
+        "RES_F_GHZ": 15.2973,
+        "RES_VCO_PP": 0.735279,
+        "RES_CLK_PP": 0.490169,
+        "RES_D8_PP": 1.21205,
+        "RES_D8C_PP": 1.30611,
+        "RES_D128_PP": 1.30924,
+        "RES_TX_PP": 0.448721,
+        "RES_LB_PP": 0.482939,
+        "RES_RX_PP": 0.917734,
+        "RES_DES0_PP": 1.22702,
+        "RES_VCE_C": 0.85336,
+        "RES_VCE_B": 0.898964,
+        "RES_IDD_MA": 55.1541
+      },
+      "clean_1v14_sw0": {
+        "RES_F_GHZ": 19.7952,
+        "RES_VCO_PP": 1.94249,
+        "RES_CLK_PP": 0.509463,
+        "RES_D8_PP": 0.757956,
+        "RES_D8C_PP": 1.24037,
+        "RES_D128_PP": 1.24541,
+        "RES_TX_PP": 0.373649,
+        "RES_LB_PP": 0.399327,
+        "RES_RX_PP": 0.742565,
+        "RES_DES0_PP": 0.928337,
+        "RES_VCE_C": 1.03697,
+        "RES_VCE_B": 0.852069,
+        "RES_IDD_MA": 49.1866
+      },
+      "clean_1v26_sw0": {
+        "RES_F_GHZ": 20.4614,
+        "RES_VCO_PP": 2.12022,
+        "RES_CLK_PP": 0.673525,
+        "RES_D8_PP": 1.27126,
+        "RES_D8C_PP": 1.36583,
+        "RES_D128_PP": 1.37616,
+        "RES_TX_PP": 0.52498,
+        "RES_LB_PP": 0.569094,
+        "RES_RX_PP": 1.1014,
+        "RES_DES0_PP": 1.28717,
+        "RES_VCE_C": 1.11933,
+        "RES_VCE_B": 0.866081,
+        "RES_IDD_MA": 65.192
+      },
+      "ch1_10db_sw0": {
+        "RES_F_GHZ": 20.6465,
+        "RES_VCO_PP": 2.03868,
+        "RES_CLK_PP": 0.594282,
+        "RES_D8_PP": 0.979285,
+        "RES_D8C_PP": 1.30805,
+        "RES_D128_PP": 1.31101,
+        "RES_TX_PP": 0.449794,
+        "RES_LB_PP": 0.289363,
+        "RES_RX_PP": 0.701769,
+        "RES_DES0_PP": 1.22709,
+        "RES_VCE_C": 1.08014,
+        "RES_VCE_B": 0.854758,
+        "RES_IDD_MA": 55.2628
+      },
+      "ch2_18db_sw0": {
+        "RES_F_GHZ": 20.6408,
+        "RES_VCO_PP": 2.04069,
+        "RES_CLK_PP": 0.594029,
+        "RES_D8_PP": 0.980441,
+        "RES_D8C_PP": 1.30756,
+        "RES_D128_PP": 1.31093,
+        "RES_TX_PP": 0.448789,
+        "RES_LB_PP": 0.226798,
+        "RES_RX_PP": 0.628669,
+        "RES_DES0_PP": 1.22708,
+        "RES_VCE_C": 1.08108,
+        "RES_VCE_B": 0.854812,
+        "RES_IDD_MA": 54.9003
+      },
+      "ext_din_pat0_sw0": {
+        "RES_F_GHZ": 20.6694,
+        "RES_VCO_PP": 2.04546,
+        "RES_CLK_PP": 0.59631,
+        "RES_D8_PP": 1.00874,
+        "RES_D8C_PP": 1.30779,
+        "RES_D128_PP": 1.31099,
+        "RES_TX_PP": 0.448905,
+        "RES_LB_PP": 0.484656,
+        "RES_RX_PP": 0.915964,
+        "RES_DES0_PP": 1.227,
+        "RES_VCE_C": 1.08336,
+        "RES_VCE_B": 0.856339,
+        "RES_IDD_MA": 57.0988
+      }
+    },
+    "real_bicmos_rc_pex_extraction": {
+      "top_cell": "tt_canary_optB_4x2_analog",
+      "subckt_name": "pex_tt_canary_optB_4x2_analog",
+      "mode": "rc",
+      "gds_sha256": "3794ac87698736814d420e0266768b3bd4cc6e00756a6720017b15cfcecbd68c",
+      "pex_spice_sha256": "65151c6c62be5d2f19553c2c6444cdddb981206e1b928dc60c5e0b9485658af2",
+      "pex_spice_bytes": 139127,
+      "port_count": 68,
+      "magic_errors": 0,
+      "blackbox_cells": {
+        "cmim": 7,
+        "npn": 5,
+        "rfcmim": 5,
+        "rm6_spiral_leg": 2
+      },
+      "spiral_stitch": [
+        {
+          "kind": "vco_3pin",
+          "la": "bb_rm6_0_0__A",
+          "lb": "bb_rm6_1_0__A",
+          "lc": "bb_rm6_1_0__B",
+          "model": "canary_tm1_clean_rlck"
+        }
+      ],
+      "rpex_count": 675,
+      "rpex_max_ohm": 221.853,
+      "rpex_sum_ohm": 15300.12,
+      "cpex_count": 886,
+      "cpex_total_fF": 7867.24
+    },
+    "real_rc_pex_corners": {
+      "clean_sw0_rcpex": {
+        "RES_F_GHZ": 16.7223,
+        "RES_VCO_PP": 1.99346,
+        "RES_D128_PP": 1.25017,
+        "RES_DES0_PP": 1.21608,
+        "RES_IDD_MA": 57.1082
+      },
+      "clean_sw15_rcpex": {
+        "RES_F_GHZ": 12.9438,
+        "RES_VCO_PP": 1.1156,
+        "RES_D128_PP": 1.24318,
+        "RES_DES0_PP": 1.21612,
+        "RES_IDD_MA": 56.2247
+      },
+      "ovtm2_sw0_rcpex": {
+        "RES_F_GHZ": 17.609,
+        "RES_VCO_PP": 1.34573,
+        "RES_D128_PP": 1.2498,
+        "RES_DES0_PP": 1.21599,
+        "RES_IDD_MA": 56.1877
+      },
+      "ovtm2_sw15_rcpex": {
+        "RES_F_GHZ": 13.8943,
+        "RES_VCO_PP": 0.776778,
+        "RES_D128_PP": 1.24316,
+        "RES_DES0_PP": 1.21613,
+        "RES_IDD_MA": 55.4124
+      }
+    },
+    "tuning_summary_GHz": {
+      "cdl_clean_range": [
+        14.269,
+        20.6441
+      ],
+      "cdl_ovtm2_range": [
+        15.2973,
+        21.2231
+      ],
+      "rcpex_clean_range": [
+        12.9438,
+        16.7223
+      ],
+      "rcpex_ovtm2_range": [
+        13.8943,
+        17.609
+      ],
+      "pex_freq_shift_clean_sw0_pct": -19.0
+    },
+    "all_optb_gates_pass": true
+  },
+  "option_a_asbuilt_cdl_and_pex": {
+    "cdl_path": "layout/tt_canary_analog/tt_canary_optA_2x2_analog.cdl",
+    "cdl_sha256": "d2e4deb390a678dc79f543474de2e1faf145f7a02772d9fbde6fb36ff6ca610d",
+    "gds_sha256": "7fb65e693c37f7b4338e7d16fbb2c51b6c5c6b981c502d7f96eecb7d3aa2d6ce",
+    "steady_state_window_ns": [
+      6.0,
+      14.0
+    ],
+    "off_leakage_all_blk_off": {
+      "RES_IVAP_UA": 0.018884,
+      "RES_IVDD_UA": 6.13637,
+      "RES_ITOT_UA": 6.15526,
+      "RES_VLDO_OFF": 0.0
+    },
+    "ldo_dynamic_startup_0_to_1v2": {
+      "RES_VLDO_INIT": 0.000253,
+      "RES_VLDO_FINAL": 2.41511,
+      "RES_VLDO_PEAK": 2.41511,
+      "RES_VREF_BG": 1.06203,
+      "RES_VREF_INT": 0.935087,
+      "RES_ATEST_HALF": 1.20634,
+      "RES_VTEMP": 0.68235
+    },
+    "ldo_floating_vref_failsafe": {
+      "RES_VLDO": 0.960897,
+      "RES_VREF": 3e-06
+    },
+    "ldo_ovp_clamp_vref_2v50": {
+      "RES_VLDO": 2.35708,
+      "RES_ATEST": 1.15647,
+      "RES_VTEMP": 0.743534,
+      "RES_VBG": 1.06224,
+      "RES_IVAP_MA": 24.4724
+    },
+    "temp_sensor_dvbe_1x_10x_mV": 61.18,
+    "cdl_corners": {
+      "clean_sw0": {
+        "RES_F_GHZ": 20.6132,
+        "RES_VCO_PP": 0.744357,
+        "RES_CLK_PP": 0.410102,
+        "RES_D8_PP": 0.445106,
+        "RES_PRBS_PP": 0.345914,
+        "RES_TX_PP": 0.310846,
+        "RES_LB_PP": 0.471167,
+        "RES_RX_PP": 0.401016,
+        "RES_D128_PP": 1.2496,
+        "RES_DES0_PP": 1.24294,
+        "RES_VCE_C": 1.10591,
+        "RES_VCE_B": 1.14354,
+        "RES_MIN_TX_VCE": 0.703245,
+        "RES_MAX_VGD_LV": 0.451068,
+        "RES_VLDO_AVG": 2.405
+      },
+      "clean_sw15": {
+        "RES_F_GHZ": 16.7672,
+        "RES_VCO_PP": 0.527886,
+        "RES_CLK_PP": 0.36809,
+        "RES_D8_PP": 0.445509,
+        "RES_PRBS_PP": 0.345692,
+        "RES_TX_PP": 0.309994,
+        "RES_LB_PP": 0.471213,
+        "RES_RX_PP": 0.401627,
+        "RES_D128_PP": 1.24969,
+        "RES_DES0_PP": 1.24294,
+        "RES_VCE_C": 1.08548,
+        "RES_VCE_B": 1.15184,
+        "RES_MIN_TX_VCE": 0.710139,
+        "RES_MAX_VGD_LV": 0.451479,
+        "RES_VLDO_AVG": 2.40527
+      },
+      "clean_sw31": {
+        "RES_F_GHZ": 14.3363,
+        "RES_VCO_PP": 0.626969,
+        "RES_CLK_PP": 0.389497,
+        "RES_D8_PP": 0.446707,
+        "RES_PRBS_PP": 0.344956,
+        "RES_TX_PP": 0.309264,
+        "RES_LB_PP": 0.469794,
+        "RES_RX_PP": 0.399892,
+        "RES_D128_PP": 1.24949,
+        "RES_DES0_PP": 1.23932,
+        "RES_VCE_C": 1.10214,
+        "RES_VCE_B": 1.14794,
+        "RES_MIN_TX_VCE": 0.721932,
+        "RES_MAX_VGD_LV": 0.451364,
+        "RES_VLDO_AVG": 2.40427
+      },
+      "ovtm2_sw0": {
+        "RES_F_GHZ": 21.9019,
+        "RES_VCO_PP": 0.698677,
+        "RES_CLK_PP": 0.401935,
+        "RES_D8_PP": 0.444711,
+        "RES_PRBS_PP": 0.345997,
+        "RES_TX_PP": 0.310134,
+        "RES_LB_PP": 0.470797,
+        "RES_RX_PP": 0.400757,
+        "RES_D128_PP": 1.24957,
+        "RES_DES0_PP": 1.24294,
+        "RES_VCE_C": 1.1023,
+        "RES_VCE_B": 1.14345,
+        "RES_MIN_TX_VCE": 0.70902,
+        "RES_MAX_VGD_LV": 0.450712,
+        "RES_VLDO_AVG": 2.40424
+      },
+      "ovtm2_sw15": {
+        "RES_F_GHZ": 17.9972,
+        "RES_VCO_PP": 0.519888,
+        "RES_CLK_PP": 0.366622,
+        "RES_D8_PP": 0.44453,
+        "RES_PRBS_PP": 0.345023,
+        "RES_TX_PP": 0.308905,
+        "RES_LB_PP": 0.471001,
+        "RES_RX_PP": 0.401251,
+        "RES_D128_PP": 1.24948,
+        "RES_DES0_PP": 1.24293,
+        "RES_VCE_C": 1.08671,
+        "RES_VCE_B": 1.14955,
+        "RES_MIN_TX_VCE": 0.706711,
+        "RES_MAX_VGD_LV": 0.449094,
+        "RES_VLDO_AVG": 2.40448
+      },
+      "ovtm2_sw31": {
+        "RES_F_GHZ": 15.4571,
+        "RES_VCO_PP": 0.42107,
+        "RES_CLK_PP": 0.335147,
+        "RES_D8_PP": 0.446487,
+        "RES_PRBS_PP": 0.346163,
+        "RES_TX_PP": 0.309481,
+        "RES_LB_PP": 0.471381,
+        "RES_RX_PP": 0.401528,
+        "RES_D128_PP": 1.24962,
+        "RES_DES0_PP": 1.243,
+        "RES_VCE_C": 1.0775,
+        "RES_VCE_B": 1.15167,
+        "RES_MIN_TX_VCE": 0.720657,
+        "RES_MAX_VGD_LV": 0.448469,
+        "RES_VLDO_AVG": 2.40491
+      }
+    },
+    "vco_gm_boost_policy": {
+      "clean_tm1": "2'b01 (VCO_GM0=1, VCO_GM1=0)",
+      "overhead_tm2": "2'b11 (VCO_GM0=1, VCO_GM1=1)"
+    },
+    "real_bicmos_rc_pex_extraction": {
+      "top_cell": "tt_canary_optA_2x2_analog",
+      "subckt_name": "pex_tt_canary_optA_2x2_analog",
+      "mode": "rc",
+      "gds_sha256": "7fb65e693c37f7b4338e7d16fbb2c51b6c5c6b981c502d7f96eecb7d3aa2d6ce",
+      "pex_spice_sha256": "0e85088b93824cb90589ecd5831e95193fc4754405a0d1d7b4bac596fefb2a84",
+      "pex_spice_bytes": 235888,
+      "port_count": 69,
+      "magic_errors": 0,
+      "blackbox_cells": {
+        "npn": 5,
+        "cmim": 20,
+        "rfcmim": 2,
+        "rm6_spiral_leg": 3
+      },
+      "spiral_stitch": [
+        {
+          "kind": "vco_3pin",
+          "la": "bb_rm6_0_0__A",
+          "lb": "bb_rm6_1_0__A",
+          "lc": "bb_rm6_1_0__B",
+          "model": "canary_tm1_clean_rlck"
+        },
+        {
+          "kind": "tail_2pin",
+          "la": "bb_rm6_2_0__A",
+          "lb": "bb_rm6_2_0__B",
+          "model": "tm1_ind_canary Lval=180p Q16g=9.23 Csub=10f"
+        }
+      ],
+      "rpex_count": 488,
+      "rpex_max_ohm": 687.792,
+      "rpex_sum_ohm": 20554.96,
+      "cpex_count": 2406,
+      "cpex_total_fF": 22626.48
+    },
+    "real_rc_pex_corners": {
+      "clean_sw0_rcpex": {
+        "RES_F_GHZ": 16.7438,
+        "RES_VCO_PP": 0.531468,
+        "RES_D128_PP": 1.2404,
+        "RES_DES0_PP": 1.21063,
+        "RES_VLDO_AVG": 2.38329
+      },
+      "clean_sw15_rcpex": {
+        "RES_F_GHZ": 14.9748,
+        "RES_VCO_PP": 0.240604,
+        "RES_D128_PP": 1.24057,
+        "RES_DES0_PP": 1.20331,
+        "RES_VLDO_AVG": 2.38313
+      },
+      "clean_sw31_rcpex": {
+        "RES_F_GHZ": 13.9766,
+        "RES_VCO_PP": 0.560988,
+        "RES_D128_PP": 1.24076,
+        "RES_DES0_PP": 1.21306,
+        "RES_VLDO_AVG": 2.3832
+      },
+      "ovtm2_sw0_rcpex": {
+        "RES_F_GHZ": 17.9422,
+        "RES_VCO_PP": 0.53435,
+        "RES_D128_PP": 1.24014,
+        "RES_DES0_PP": 1.20658,
+        "RES_VLDO_AVG": 2.38324
+      },
+      "ovtm2_sw15_rcpex": {
+        "RES_F_GHZ": 16.0826,
+        "RES_VCO_PP": 0.226094,
+        "RES_D128_PP": 1.24205,
+        "RES_DES0_PP": 1.19355,
+        "RES_VLDO_AVG": 2.38309
+      },
+      "ovtm2_sw31_rcpex": {
+        "RES_F_GHZ": 15.2098,
+        "RES_VCO_PP": 0.259076,
+        "RES_D128_PP": 1.24098,
+        "RES_DES0_PP": 1.20089,
+        "RES_VLDO_AVG": 2.38306
+      }
+    },
+    "tuning_summary_GHz": {
+      "cdl_clean_range": [
+        14.3363,
+        20.6132
+      ],
+      "cdl_ovtm2_range": [
+        15.4571,
+        21.9019
+      ],
+      "rcpex_clean_range": [
+        13.9766,
+        16.7438
+      ],
+      "rcpex_ovtm2_range": [
+        15.2098,
+        17.9422
+      ],
+      "pex_freq_shift_clean_sw0_pct": -18.77
+    },
+    "all_opta_gates_pass": true
+  },
+  "all_gates_pass": true
+}

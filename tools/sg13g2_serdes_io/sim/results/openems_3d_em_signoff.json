@@ -1,0 +1,2690 @@
+{
+  "schema_version": "2.0-wave1-pml8-deembed-rlck",
+  "solver": {
+    "engine": "openEMS 3D FDTD (headless XML+Run, no AppCSXCAD)",
+    "stackup_xml": "ihp-sg13g2/libs.tech/openems/openems_ihp_sg13g2/workflow/SG13G2.xml",
+    "boundary_conditions": [
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8"
+    ],
+    "margin_um": 60.0,
+    "air_around_um": 60.0,
+    "end_criteria_dB": -45.0,
+    "max_timesteps": 1000000,
+    "freq_sweep_GHz": [
+      0.0,
+      40.0,
+      201
+    ],
+    "report_freqs_GHz": [
+      2.0,
+      8.0,
+      10.0,
+      12.0,
+      14.0,
+      16.0,
+      20.0,
+      28.0,
+      36.0
+    ],
+    "gds_generator": "sim/gen_em_gds.py",
+    "work_dir": "sim/openems_work_v2",
+    "suite_elapsed_s": 5133.1
+  },
+  "port_deembedding": {
+    "method": "2-step_open_short_Y_Z_deembedding (passive open Y + lossless PEC short Z)",
+    "open_fixture_s2p": "port_open_deembed.s2p",
+    "short_fixture_s2p": "port_short_deembed.s2p",
+    "open_mesh": {
+      "mesh_lines_xyz": [
+        48,
+        31,
+        39
+      ],
+      "total_cells": 58032,
+      "min_cell_um": [
+        0.9,
+        0.9,
+        0.4
+      ],
+      "refined_cell_um": 0.9,
+      "ports_elapsed_s": {
+        "P1": 683.37,
+        "P2": 545.96
+      }
+    },
+    "short_mesh": {
+      "mesh_lines_xyz": [
+        48,
+        31,
+        39
+      ],
+      "total_cells": 58032,
+      "min_cell_um": [
+        0.9,
+        0.9,
+        0.4
+      ],
+      "refined_cell_um": 0.9,
+      "ports_elapsed_s": {
+        "P1": 238.07,
+        "P2": 192.88
+      }
+    },
+    "extracted_parasitics": {
+      "TopMetal1": {
+        "C_port_16GHz_fF": 1.201,
+        "C_port_mean_2_36GHz_fF": 1.203,
+        "L_port_16GHz_pH": 1.998,
+        "L_port_mean_2_36GHz_pH": 1.996,
+        "R_port_16GHz_ohm": 0.0007,
+        "R_port_mean_2_36GHz_ohm": 0.0008,
+        "fixture_isolation_open_dB": -84.6,
+        "fixture_isolation_short_dB": -110.8
+      },
+      "TopMetal2": {
+        "C_port_16GHz_fF": 1.17,
+        "C_port_mean_2_36GHz_fF": 1.171,
+        "L_port_16GHz_pH": 3.41,
+        "L_port_mean_2_36GHz_pH": 3.408,
+        "R_port_16GHz_ohm": 0.0008,
+        "R_port_mean_2_36GHz_ohm": 0.0009,
+        "fixture_isolation_open_dB": -84.6,
+        "fixture_isolation_short_dB": -110.8
+      }
+    },
+    "geometry": {
+      "open": {
+        "gds": "port_open_deembed.gds",
+        "kind": "open",
+        "port_separation_um": 50.0,
+        "ports": {
+          "P1_TM1": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -27.0,
+              -4.0,
+              -23.0,
+              -1.5
+            ],
+            "z_height_um": 6.4303
+          },
+          "P2_TM2": {
+            "layer": "TopMetal2",
+            "box_um": [
+              23.0,
+              -4.0,
+              27.0,
+              -1.5
+            ],
+            "z_height_um": 11.2303
+          }
+        }
+      },
+      "short": {
+        "gds": "port_short_deembed.gds",
+        "kind": "short",
+        "port_separation_um": 50.0,
+        "ports": {
+          "P1_TM1": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -27.0,
+              -4.0,
+              -23.0,
+              -1.5
+            ],
+            "z_height_um": 6.4303
+          },
+          "P2_TM2": {
+            "layer": "TopMetal2",
+            "box_um": [
+              23.0,
+              -4.0,
+              27.0,
+              -1.5
+            ],
+            "z_height_um": 11.2303
+          }
+        }
+      }
+    }
+  },
+  "mesh_convergence_study": {
+    "target_structure": "tcoil_bare (inductor3 w=4u, s=2.1u, d=42.36u, nr_r=2 + halo + M1-TM2 fill, full 3-port P1/P2/P3)",
+    "coarse_refined_cell_um": 0.9,
+    "mid_refined_cell_um": 0.75,
+    "fine_refined_cell_um": 0.65,
+    "octagon_gap_um": 2.1,
+    "coarse_diag_um": 1.273,
+    "mid_diag_um": 1.061,
+    "fine_diag_um": 0.919,
+    "coarse_mesh": {
+      "mesh_lines_xyz": [
+        93,
+        98,
+        48
+      ],
+      "total_cells": 437472,
+      "min_cell_um": [
+        0.7198,
+        0.7499,
+        0.4
+      ],
+      "refined_cell_um": 0.9,
+      "ports_elapsed_s": {
+        "P1": 4375.94,
+        "P2": 2321.42,
+        "P3": 3039.77
+      }
+    },
+    "mid_mesh": {
+      "mesh_lines_xyz": [
+        109,
+        109,
+        48
+      ],
+      "total_cells": 570288,
+      "min_cell_um": [
+        0.6551,
+        0.59,
+        0.4
+      ],
+      "refined_cell_um": 0.75,
+      "ports_elapsed_s": {
+        "P1": 4467.63,
+        "P2": 3052.3,
+        "P3": 3364.89
+      }
+    },
+    "fine_mesh": {
+      "mesh_lines_xyz": [
+        122,
+        124,
+        48
+      ],
+      "total_cells": 726144,
+      "min_cell_um": [
+        0.5178,
+        0.5146,
+        0.4
+      ],
+      "refined_cell_um": 0.65,
+      "ports_elapsed_s": {
+        "P1": 5236.29,
+        "P2": 4205.6,
+        "P3": 3513.16
+      }
+    },
+    "by_freq": {
+      "10GHz": {
+        "coarse_0p90u_L_diff_pH": 316.84,
+        "mid_0p75u_L_diff_pH": 319.42,
+        "fine_0p65u_L_diff_pH": 320.09,
+        "richardson_L_diff_pH": 324.44,
+        "abs_dL_0p90_vs_0p65_pct": 1.02,
+        "abs_dL_0p75_vs_0p65_pct": 0.21,
+        "coarse_0p90u_Q_diff": 6.93,
+        "mid_0p75u_Q_diff": 7.14,
+        "fine_0p65u_Q_diff": 7.35,
+        "richardson_Q_diff": 8.71,
+        "abs_dQ_0p90_vs_0p65_pct": 5.71,
+        "abs_dQ_0p75_vs_0p65_pct": 2.86
+      },
+      "16GHz": {
+        "coarse_0p90u_L_diff_pH": 316.3,
+        "mid_0p75u_L_diff_pH": 319.26,
+        "fine_0p65u_L_diff_pH": 320.34,
+        "richardson_L_diff_pH": 327.36,
+        "abs_dL_0p90_vs_0p65_pct": 1.26,
+        "abs_dL_0p75_vs_0p65_pct": 0.34,
+        "coarse_0p90u_Q_diff": 9.06,
+        "mid_0p75u_Q_diff": 9.3,
+        "fine_0p65u_Q_diff": 9.55,
+        "richardson_Q_diff": 11.18,
+        "abs_dQ_0p90_vs_0p65_pct": 5.13,
+        "abs_dQ_0p75_vs_0p65_pct": 2.62
+      },
+      "28GHz": {
+        "coarse_0p90u_L_diff_pH": 328.18,
+        "mid_0p75u_L_diff_pH": 330.85,
+        "fine_0p65u_L_diff_pH": 331.85,
+        "richardson_L_diff_pH": 338.35,
+        "abs_dL_0p90_vs_0p65_pct": 1.11,
+        "abs_dL_0p75_vs_0p65_pct": 0.3,
+        "coarse_0p90u_Q_diff": 12.18,
+        "mid_0p75u_Q_diff": 12.18,
+        "fine_0p65u_Q_diff": 12.24,
+        "richardson_Q_diff": 12.63,
+        "abs_dQ_0p90_vs_0p65_pct": 0.49,
+        "abs_dQ_0p75_vs_0p65_pct": 0.49
+      }
+    },
+    "max_abs_dL_0p90_vs_0p65_pct": 1.26,
+    "max_abs_dQ_0p90_vs_0p65_pct": 5.71,
+    "max_abs_dL_0p75_vs_0p65_pct": 0.34,
+    "max_abs_dQ_0p75_vs_0p65_pct": 2.86,
+    "criteria": {
+      "max_abs_dL_pct_lt": 3.0,
+      "max_abs_dQ_pct_lt": 5.0
+    },
+    "pass": true
+  },
+  "structures": {
+    "tcoil_bare": {
+      "s3p_raw": "tcoil_bare_fine_0p65u.s3p",
+      "s3p_deembedded": "tcoil_bare_fine_0p65u_deembed.s3p",
+      "mesh": {
+        "mesh_lines_xyz": [
+          122,
+          124,
+          48
+        ],
+        "total_cells": 726144,
+        "min_cell_um": [
+          0.5178,
+          0.5146,
+          0.4
+        ],
+        "refined_cell_um": 0.65,
+        "ports_elapsed_s": {
+          "P1": 5236.29,
+          "P2": 4205.6,
+          "P3": 3513.16
+        }
+      },
+      "geometry": {
+        "gds": "tcoil_bare.gds",
+        "pcell": {
+          "lib": "SG13_dev",
+          "cell": "inductor3",
+          "w_um": 4.0,
+          "s_um": 2.1,
+          "d_um": 42.36,
+          "nr_r": 2
+        },
+        "tm2_coil_bbox_um": [
+          -31.29,
+          -1.0,
+          31.29,
+          92.58
+        ],
+        "ind_bbox_um": [
+          -61.3,
+          0.0,
+          61.3,
+          122.6
+        ],
+        "ports": {
+          "P1_LA": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -8.1,
+              -4.0,
+              -4.1,
+              -1.5
+            ]
+          },
+          "P2_LB": {
+            "layer": "TopMetal1",
+            "box_um": [
+              4.1,
+              -4.0,
+              8.1,
+              -1.5
+            ]
+          },
+          "P3_LC": {
+            "layer": "TopMetal2",
+            "box_um": [
+              -2.0,
+              -4.0,
+              2.0,
+              -1.5
+            ]
+          }
+        },
+        "fill": {
+          "halo_um": 15.0,
+          "fill_layers": [
+            "Metal1",
+            "Metal2",
+            "Metal3",
+            "Metal4",
+            "Metal5",
+            "TopMetal1",
+            "TopMetal2"
+          ],
+          "tile_size_um": [
+            5.0,
+            5.0
+          ],
+          "pitch_um": 8.2,
+          "density_pct": 37.2,
+          "rings": 1,
+          "tiles_per_layer": 53,
+          "fill_outer_bbox_um": [
+            -69.5,
+            -27.2,
+            69.5,
+            130.8
+          ],
+          "nofill_excl_boxes_um": [
+            [
+              -61.3,
+              -19.0,
+              61.3,
+              122.6
+            ]
+          ]
+        }
+      },
+      "deembedded": {
+        "SRF_GHz": 122.4,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "La_pH": 118.44,
+            "Lb_pH": 119.89,
+            "L_diff_pH": 328.39,
+            "M_pH": 45.03,
+            "k_mutual": 0.378,
+            "Ra_ohm": 0.934,
+            "Rb_ohm": 1.187,
+            "R_ser_diff_ohm": 2.045,
+            "Qa": 1.59,
+            "Qb": 1.27,
+            "Q_diff": 2.02,
+            "C_shunt_P1_fF": 4.79,
+            "C_shunt_P2_fF": 5.05,
+            "C_shunt_P3_fF": 4.16,
+            "Csub_total_fF": 14.0,
+            "max_sv_S": 0.9996
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "La_pH": 114.33,
+            "Lb_pH": 115.82,
+            "L_diff_pH": 320.87,
+            "M_pH": 45.36,
+            "k_mutual": 0.394,
+            "Ra_ohm": 1.207,
+            "Rb_ohm": 1.463,
+            "R_ser_diff_ohm": 2.528,
+            "Qa": 4.76,
+            "Qb": 3.98,
+            "Q_diff": 6.38,
+            "C_shunt_P1_fF": 4.08,
+            "C_shunt_P2_fF": 4.39,
+            "C_shunt_P3_fF": 3.95,
+            "Csub_total_fF": 12.42,
+            "max_sv_S": 0.9984
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "La_pH": 113.5,
+            "Lb_pH": 114.99,
+            "L_diff_pH": 320.09,
+            "M_pH": 45.8,
+            "k_mutual": 0.401,
+            "Ra_ohm": 1.32,
+            "Rb_ohm": 1.577,
+            "R_ser_diff_ohm": 2.734,
+            "Qa": 5.4,
+            "Qb": 4.58,
+            "Q_diff": 7.35,
+            "C_shunt_P1_fF": 4.07,
+            "C_shunt_P2_fF": 4.38,
+            "C_shunt_P3_fF": 3.88,
+            "Csub_total_fF": 12.33,
+            "max_sv_S": 0.9981
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "La_pH": 112.86,
+            "Lb_pH": 114.36,
+            "L_diff_pH": 319.76,
+            "M_pH": 46.27,
+            "k_mutual": 0.407,
+            "Ra_ohm": 1.432,
+            "Rb_ohm": 1.692,
+            "R_ser_diff_ohm": 2.943,
+            "Qa": 5.94,
+            "Qb": 5.1,
+            "Q_diff": 8.19,
+            "C_shunt_P1_fF": 4.06,
+            "C_shunt_P2_fF": 4.38,
+            "C_shunt_P3_fF": 3.84,
+            "Csub_total_fF": 12.28,
+            "max_sv_S": 0.9979
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "La_pH": 112.39,
+            "Lb_pH": 113.9,
+            "L_diff_pH": 319.83,
+            "M_pH": 46.77,
+            "k_mutual": 0.413,
+            "Ra_ohm": 1.543,
+            "Rb_ohm": 1.806,
+            "R_ser_diff_ohm": 3.155,
+            "Qa": 6.41,
+            "Qb": 5.55,
+            "Q_diff": 8.92,
+            "C_shunt_P1_fF": 4.06,
+            "C_shunt_P2_fF": 4.38,
+            "C_shunt_P3_fF": 3.81,
+            "Csub_total_fF": 12.25,
+            "max_sv_S": 0.9976
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "La_pH": 112.08,
+            "Lb_pH": 113.6,
+            "L_diff_pH": 320.34,
+            "M_pH": 47.33,
+            "k_mutual": 0.419,
+            "Ra_ohm": 1.654,
+            "Rb_ohm": 1.92,
+            "R_ser_diff_ohm": 3.373,
+            "Qa": 6.81,
+            "Qb": 5.95,
+            "Q_diff": 9.55,
+            "C_shunt_P1_fF": 4.06,
+            "C_shunt_P2_fF": 4.37,
+            "C_shunt_P3_fF": 3.8,
+            "Csub_total_fF": 12.23,
+            "max_sv_S": 0.9973
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "La_pH": 111.92,
+            "Lb_pH": 113.45,
+            "L_diff_pH": 322.6,
+            "M_pH": 48.61,
+            "k_mutual": 0.431,
+            "Ra_ohm": 1.87,
+            "Rb_ohm": 2.144,
+            "R_ser_diff_ohm": 3.818,
+            "Qa": 7.52,
+            "Qb": 6.65,
+            "Q_diff": 10.62,
+            "C_shunt_P1_fF": 4.06,
+            "C_shunt_P2_fF": 4.37,
+            "C_shunt_P3_fF": 3.79,
+            "Csub_total_fF": 12.22,
+            "max_sv_S": 0.9966
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "La_pH": 113.17,
+            "Lb_pH": 114.74,
+            "L_diff_pH": 331.85,
+            "M_pH": 51.97,
+            "k_mutual": 0.456,
+            "Ra_ohm": 2.289,
+            "Rb_ohm": 2.587,
+            "R_ser_diff_ohm": 4.772,
+            "Qa": 8.7,
+            "Qb": 7.8,
+            "Q_diff": 12.24,
+            "C_shunt_P1_fF": 4.06,
+            "C_shunt_P2_fF": 4.38,
+            "C_shunt_P3_fF": 3.8,
+            "Csub_total_fF": 12.24,
+            "max_sv_S": 0.9947
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "La_pH": 116.5,
+            "Lb_pH": 118.15,
+            "L_diff_pH": 348.05,
+            "M_pH": 56.7,
+            "k_mutual": 0.483,
+            "Ra_ohm": 2.724,
+            "Rb_ohm": 3.053,
+            "R_ser_diff_ohm": 5.91,
+            "Qa": 9.67,
+            "Qb": 8.75,
+            "Q_diff": 13.32,
+            "C_shunt_P1_fF": 4.07,
+            "C_shunt_P2_fF": 4.4,
+            "C_shunt_P3_fF": 3.82,
+            "Csub_total_fF": 12.29,
+            "max_sv_S": 0.9922
+          }
+        }
+      },
+      "raw_before_deembed": {
+        "SRF_GHz": 116.6,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "La_pH": 123.84,
+            "Lb_pH": 125.29,
+            "L_diff_pH": 332.39,
+            "M_pH": 41.63,
+            "k_mutual": 0.334,
+            "Ra_ohm": 0.935,
+            "Rb_ohm": 1.188,
+            "R_ser_diff_ohm": 2.046,
+            "Qa": 1.66,
+            "Qb": 1.33,
+            "Q_diff": 2.04,
+            "C_shunt_P1_fF": 6.04,
+            "C_shunt_P2_fF": 6.29,
+            "C_shunt_P3_fF": 5.23,
+            "Csub_total_fF": 17.56,
+            "max_sv_S": 0.9996
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "La_pH": 119.78,
+            "Lb_pH": 121.26,
+            "L_diff_pH": 325.03,
+            "M_pH": 41.99,
+            "k_mutual": 0.348,
+            "Ra_ohm": 1.208,
+            "Rb_ohm": 1.464,
+            "R_ser_diff_ohm": 2.531,
+            "Qa": 4.98,
+            "Qb": 4.16,
+            "Q_diff": 6.45,
+            "C_shunt_P1_fF": 5.34,
+            "C_shunt_P2_fF": 5.65,
+            "C_shunt_P3_fF": 5.0,
+            "Csub_total_fF": 16.0,
+            "max_sv_S": 0.9984
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "La_pH": 118.98,
+            "Lb_pH": 120.47,
+            "L_diff_pH": 324.33,
+            "M_pH": 42.44,
+            "k_mutual": 0.355,
+            "Ra_ohm": 1.321,
+            "Rb_ohm": 1.579,
+            "R_ser_diff_ohm": 2.739,
+            "Qa": 5.66,
+            "Qb": 4.79,
+            "Q_diff": 7.44,
+            "C_shunt_P1_fF": 5.33,
+            "C_shunt_P2_fF": 5.64,
+            "C_shunt_P3_fF": 4.93,
+            "Csub_total_fF": 15.9,
+            "max_sv_S": 0.9981
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "La_pH": 118.36,
+            "Lb_pH": 119.87,
+            "L_diff_pH": 324.11,
+            "M_pH": 42.94,
+            "k_mutual": 0.36,
+            "Ra_ohm": 1.434,
+            "Rb_ohm": 1.695,
+            "R_ser_diff_ohm": 2.95,
+            "Qa": 6.22,
+            "Qb": 5.33,
+            "Q_diff": 8.28,
+            "C_shunt_P1_fF": 5.33,
+            "C_shunt_P2_fF": 5.64,
+            "C_shunt_P3_fF": 4.89,
+            "Csub_total_fF": 15.85,
+            "max_sv_S": 0.9979
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "La_pH": 117.93,
+            "Lb_pH": 119.44,
+            "L_diff_pH": 324.31,
+            "M_pH": 43.47,
+            "k_mutual": 0.366,
+            "Ra_ohm": 1.547,
+            "Rb_ohm": 1.81,
+            "R_ser_diff_ohm": 3.166,
+            "Qa": 6.7,
+            "Qb": 5.8,
+            "Q_diff": 9.01,
+            "C_shunt_P1_fF": 5.32,
+            "C_shunt_P2_fF": 5.63,
+            "C_shunt_P3_fF": 4.86,
+            "Csub_total_fF": 15.82,
+            "max_sv_S": 0.9976
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "La_pH": 117.66,
+            "Lb_pH": 119.18,
+            "L_diff_pH": 324.97,
+            "M_pH": 44.07,
+            "k_mutual": 0.372,
+            "Ra_ohm": 1.659,
+            "Rb_ohm": 1.926,
+            "R_ser_diff_ohm": 3.388,
+            "Qa": 7.13,
+            "Qb": 6.22,
+            "Q_diff": 9.64,
+            "C_shunt_P1_fF": 5.32,
+            "C_shunt_P2_fF": 5.63,
+            "C_shunt_P3_fF": 4.85,
+            "Csub_total_fF": 15.81,
+            "max_sv_S": 0.9973
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "La_pH": 117.59,
+            "Lb_pH": 119.13,
+            "L_diff_pH": 327.6,
+            "M_pH": 45.44,
+            "k_mutual": 0.384,
+            "Ra_ohm": 1.878,
+            "Rb_ohm": 2.154,
+            "R_ser_diff_ohm": 3.844,
+            "Qa": 7.87,
+            "Qb": 6.95,
+            "Q_diff": 10.71,
+            "C_shunt_P1_fF": 5.32,
+            "C_shunt_P2_fF": 5.64,
+            "C_shunt_P3_fF": 4.84,
+            "Csub_total_fF": 15.8,
+            "max_sv_S": 0.9966
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "La_pH": 119.12,
+            "Lb_pH": 120.7,
+            "L_diff_pH": 337.94,
+            "M_pH": 49.06,
+            "k_mutual": 0.409,
+            "Ra_ohm": 2.308,
+            "Rb_ohm": 2.608,
+            "R_ser_diff_ohm": 4.834,
+            "Qa": 9.08,
+            "Qb": 8.14,
+            "Q_diff": 12.3,
+            "C_shunt_P1_fF": 5.33,
+            "C_shunt_P2_fF": 5.64,
+            "C_shunt_P3_fF": 4.84,
+            "Csub_total_fF": 15.82,
+            "max_sv_S": 0.9947
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "La_pH": 122.9,
+            "Lb_pH": 124.56,
+            "L_diff_pH": 355.87,
+            "M_pH": 54.2,
+            "k_mutual": 0.438,
+            "Ra_ohm": 2.762,
+            "Rb_ohm": 3.095,
+            "R_ser_diff_ohm": 6.042,
+            "Qa": 10.07,
+            "Qb": 9.1,
+            "Q_diff": 13.32,
+            "C_shunt_P1_fF": 5.34,
+            "C_shunt_P2_fF": 5.66,
+            "C_shunt_P3_fF": 4.86,
+            "Csub_total_fF": 15.86,
+            "max_sv_S": 0.9922
+          }
+        }
+      },
+      "broadband_rlck_model": {
+        "topology": "3port_coupled_2section_skin_effect_RLCK_ladder",
+        "fit_band_GHz": [
+          2.0,
+          36.0
+        ],
+        "rms_s_error": 0.0013,
+        "rms_s_error_pct": 0.13,
+        "max_s_error": 0.00371,
+        "params": {
+          "R_dc_a_ohm": 0.8947,
+          "La0_pH": 101.612,
+          "R_skin_a_ohm": 1.591,
+          "L_skin_a_pH": 12.592,
+          "R_dc_b_ohm": 1.152,
+          "Lb0_pH": 103.008,
+          "R_skin_b_ohm": 1.627,
+          "L_skin_b_pH": 12.613,
+          "k_mutual": 0.4512,
+          "C_ww_ab_fF": 0.05,
+          "C_ww_ac_fF": 12.764,
+          "C_ww_bc_fF": 12.356,
+          "C_ox_la_fF": 5.036,
+          "R_sub_la_ohm": 10000.0,
+          "C_si_la_fF": 17.537,
+          "C_ox_lb_fF": 6.61,
+          "R_sub_lb_ohm": 10000.0,
+          "C_si_lb_fF": 11.788,
+          "C_ox_lc_fF": 4.256,
+          "R_sub_lc_ohm": 259.16,
+          "C_si_lc_fF": 0.05
+        },
+        "spice_subckt": ".subckt tcoil_ind3_bare_rlck la lb lc vss\n* Coupled 3-port 2-section skin-effect RLCK T-coil (2-36 GHz openEMS PML_8 fit, RMS |dS|=0.0013)\nRdc_a la na1 0.8947\nLa0   na1 na2 101.612p\nRsk_a na2 lc  1.5910\nLsk_a na2 lc  12.592p\nLb0   lc  nb2 103.008p\nRsk_b nb2 nb1 1.6270\nLsk_b nb2 nb1 12.613p\nRdc_b nb1 lb  1.1520\nK_ab  La0 Lb0 0.4512\nCww_ab la lb 0.050f\nCww_ac la lc 12.764f\nCww_bc lb lc 12.356f\nCox_a la sa 5.036f\nRsub_a sa vss 10000.00\nCsi_a  sa vss 17.537f\nCox_b lb sb 6.610f\nRsub_b sb vss 10000.00\nCsi_b  sb vss 11.788f\nCox_c lc sc 4.256f\nRsub_c sc vss 259.16\nCsi_c  sc vss 0.050f\n.ends tcoil_ind3_bare_rlck"
+      }
+    },
+    "tcoil_pad_bridged": {
+      "s3p_raw": "tcoil_pad_bridged.s3p",
+      "s3p_deembedded": "tcoil_pad_bridged_deembed.s3p",
+      "mesh": {
+        "mesh_lines_xyz": [
+          116,
+          182,
+          48
+        ],
+        "total_cells": 1013376,
+        "min_cell_um": [
+          0.5925,
+          0.59,
+          0.4
+        ],
+        "refined_cell_um": 0.75,
+        "ports_elapsed_s": {
+          "P1": 5040.92,
+          "P2": 5102.0,
+          "P3": 3814.47
+        }
+      },
+      "geometry": {
+        "gds": "tcoil_pad_bridged.gds",
+        "topology": "true_constant_R_bridged_T (P1=bondpad->LA, P2=LB_term, P3=LC_esd_core)",
+        "ind_crossing_um": 0.0,
+        "pcell": {
+          "lib": "SG13_dev",
+          "cell": "inductor3",
+          "w_um": 4.0,
+          "s_um": 2.1,
+          "d_um": 42.36,
+          "nr_r": 2
+        },
+        "bondpad": {
+          "lib": "SG13_dev",
+          "cell": "bondpad",
+          "diameter_um": 55.8,
+          "shape": "octagon",
+          "center_um": [
+            -7.9,
+            -56.0
+          ]
+        },
+        "straight_tm2_feed_um": {
+          "width_um": 8.0,
+          "box_um": [
+            -11.9,
+            -30.1,
+            -3.9,
+            -10.8
+          ],
+          "topvia2_2x2_boxes_um": [
+            [
+              -9.33,
+              -14.33,
+              -8.43,
+              -13.43
+            ],
+            [
+              -9.33,
+              -12.37,
+              -8.43,
+              -11.47
+            ],
+            [
+              -7.37,
+              -14.33,
+              -6.47,
+              -13.43
+            ],
+            [
+              -7.37,
+              -12.37,
+              -6.47,
+              -11.47
+            ]
+          ]
+        },
+        "ports": {
+          "P1_PAD_LA": {
+            "layer": "TopMetal2",
+            "box_um": [
+              -9.9,
+              -86.4,
+              -5.9,
+              -83.9
+            ]
+          },
+          "P2_LB_TERM": {
+            "layer": "TopMetal1",
+            "box_um": [
+              4.1,
+              -4.0,
+              8.1,
+              -1.5
+            ]
+          },
+          "P3_LC_CORE": {
+            "layer": "TopMetal2",
+            "box_um": [
+              -2.0,
+              -4.0,
+              2.0,
+              -1.5
+            ]
+          }
+        },
+        "fill": {
+          "halo_um": 15.0,
+          "fill_layers": [
+            "Metal1",
+            "Metal2",
+            "Metal3",
+            "Metal4",
+            "Metal5",
+            "TopMetal1",
+            "TopMetal2"
+          ],
+          "tile_size_um": [
+            5.0,
+            5.0
+          ],
+          "pitch_um": 8.2,
+          "density_pct": 37.2,
+          "rings": 1,
+          "tiles_per_layer": 113,
+          "fill_outer_bbox_um": [
+            -69.5,
+            -109.6,
+            69.5,
+            130.8
+          ],
+          "nofill_excl_boxes_um": [
+            [
+              -61.3,
+              -15.0,
+              61.3,
+              122.6
+            ],
+            [
+              -50.8,
+              -101.4,
+              35.0,
+              0.0
+            ]
+          ]
+        }
+      },
+      "deembedded": {
+        "SRF_GHz": 106.0,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "La_pH": 153.09,
+            "Lb_pH": 120.2,
+            "L_diff_pH": 361.24,
+            "M_pH": 43.97,
+            "k_mutual": 0.324,
+            "Ra_ohm": 1.179,
+            "Rb_ohm": 1.207,
+            "R_ser_diff_ohm": 2.31,
+            "Qa": 1.63,
+            "Qb": 1.25,
+            "Q_diff": 1.97,
+            "C_shunt_P1_fF": 19.13,
+            "C_shunt_P2_fF": 4.82,
+            "C_shunt_P3_fF": 7.35,
+            "Csub_total_fF": 31.3,
+            "max_sv_S": 0.9993
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "La_pH": 147.39,
+            "Lb_pH": 115.63,
+            "L_diff_pH": 351.74,
+            "M_pH": 44.36,
+            "k_mutual": 0.34,
+            "Ra_ohm": 1.531,
+            "Rb_ohm": 1.51,
+            "R_ser_diff_ohm": 2.89,
+            "Qa": 4.84,
+            "Qb": 3.85,
+            "Q_diff": 6.12,
+            "C_shunt_P1_fF": 18.49,
+            "C_shunt_P2_fF": 3.68,
+            "C_shunt_P3_fF": 7.09,
+            "Csub_total_fF": 29.26,
+            "max_sv_S": 0.9976
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "La_pH": 146.35,
+            "Lb_pH": 114.7,
+            "L_diff_pH": 350.85,
+            "M_pH": 44.9,
+            "k_mutual": 0.347,
+            "Ra_ohm": 1.67,
+            "Rb_ohm": 1.632,
+            "R_ser_diff_ohm": 3.132,
+            "Qa": 5.51,
+            "Qb": 4.42,
+            "Q_diff": 7.04,
+            "C_shunt_P1_fF": 18.29,
+            "C_shunt_P2_fF": 3.59,
+            "C_shunt_P3_fF": 7.17,
+            "Csub_total_fF": 29.06,
+            "max_sv_S": 0.9972
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "La_pH": 145.57,
+            "Lb_pH": 114.01,
+            "L_diff_pH": 350.59,
+            "M_pH": 45.5,
+            "k_mutual": 0.353,
+            "Ra_ohm": 1.806,
+            "Rb_ohm": 1.751,
+            "R_ser_diff_ohm": 3.376,
+            "Qa": 6.08,
+            "Qb": 4.91,
+            "Q_diff": 7.83,
+            "C_shunt_P1_fF": 18.16,
+            "C_shunt_P2_fF": 3.51,
+            "C_shunt_P3_fF": 7.26,
+            "Csub_total_fF": 28.93,
+            "max_sv_S": 0.997
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "La_pH": 145.05,
+            "Lb_pH": 113.54,
+            "L_diff_pH": 350.91,
+            "M_pH": 46.16,
+            "k_mutual": 0.36,
+            "Ra_ohm": 1.941,
+            "Rb_ohm": 1.868,
+            "R_ser_diff_ohm": 3.623,
+            "Qa": 6.57,
+            "Qb": 5.35,
+            "Q_diff": 8.52,
+            "C_shunt_P1_fF": 18.08,
+            "C_shunt_P2_fF": 3.45,
+            "C_shunt_P3_fF": 7.32,
+            "Csub_total_fF": 28.85,
+            "max_sv_S": 0.9968
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "La_pH": 144.76,
+            "Lb_pH": 113.28,
+            "L_diff_pH": 351.83,
+            "M_pH": 46.89,
+            "k_mutual": 0.366,
+            "Ra_ohm": 2.073,
+            "Rb_ohm": 1.981,
+            "R_ser_diff_ohm": 3.874,
+            "Qa": 7.02,
+            "Qb": 5.75,
+            "Q_diff": 9.13,
+            "C_shunt_P1_fF": 18.02,
+            "C_shunt_P2_fF": 3.41,
+            "C_shunt_P3_fF": 7.36,
+            "Csub_total_fF": 28.8,
+            "max_sv_S": 0.9966
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "La_pH": 144.85,
+            "Lb_pH": 113.33,
+            "L_diff_pH": 355.33,
+            "M_pH": 48.57,
+            "k_mutual": 0.379,
+            "Ra_ohm": 2.328,
+            "Rb_ohm": 2.2,
+            "R_ser_diff_ohm": 4.383,
+            "Qa": 7.82,
+            "Qb": 6.47,
+            "Q_diff": 10.19,
+            "C_shunt_P1_fF": 17.96,
+            "C_shunt_P2_fF": 3.37,
+            "C_shunt_P3_fF": 7.43,
+            "Csub_total_fF": 28.76,
+            "max_sv_S": 0.9962
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "La_pH": 147.39,
+            "Lb_pH": 115.48,
+            "L_diff_pH": 369.05,
+            "M_pH": 53.09,
+            "k_mutual": 0.407,
+            "Ra_ohm": 2.829,
+            "Rb_ohm": 2.629,
+            "R_ser_diff_ohm": 5.505,
+            "Qa": 9.17,
+            "Qb": 7.73,
+            "Q_diff": 11.79,
+            "C_shunt_P1_fF": 17.92,
+            "C_shunt_P2_fF": 3.29,
+            "C_shunt_P3_fF": 7.57,
+            "Csub_total_fF": 28.78,
+            "max_sv_S": 0.9953
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "La_pH": 153.19,
+            "Lb_pH": 120.43,
+            "L_diff_pH": 393.06,
+            "M_pH": 59.72,
+            "k_mutual": 0.44,
+            "Ra_ohm": 3.389,
+            "Rb_ohm": 3.104,
+            "R_ser_diff_ohm": 6.965,
+            "Qa": 10.23,
+            "Qb": 8.78,
+            "Q_diff": 12.77,
+            "C_shunt_P1_fF": 17.94,
+            "C_shunt_P2_fF": 3.22,
+            "C_shunt_P3_fF": 7.72,
+            "Csub_total_fF": 28.88,
+            "max_sv_S": 0.9943
+          }
+        }
+      },
+      "raw_before_deembed": {
+        "SRF_GHz": 100.5,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "La_pH": 159.91,
+            "Lb_pH": 125.6,
+            "L_diff_pH": 366.65,
+            "M_pH": 40.57,
+            "k_mutual": 0.286,
+            "Ra_ohm": 1.18,
+            "Rb_ohm": 1.209,
+            "R_ser_diff_ohm": 2.311,
+            "Qa": 1.7,
+            "Qb": 1.31,
+            "Q_diff": 1.99,
+            "C_shunt_P1_fF": 20.08,
+            "C_shunt_P2_fF": 6.02,
+            "C_shunt_P3_fF": 8.73,
+            "Csub_total_fF": 34.83,
+            "max_sv_S": 0.9993
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "La_pH": 154.3,
+            "Lb_pH": 121.09,
+            "L_diff_pH": 357.4,
+            "M_pH": 41.01,
+            "k_mutual": 0.3,
+            "Ra_ohm": 1.533,
+            "Rb_ohm": 1.512,
+            "R_ser_diff_ohm": 2.894,
+            "Qa": 5.06,
+            "Qb": 4.03,
+            "Q_diff": 6.21,
+            "C_shunt_P1_fF": 19.43,
+            "C_shunt_P2_fF": 4.94,
+            "C_shunt_P3_fF": 8.44,
+            "Csub_total_fF": 32.81,
+            "max_sv_S": 0.9976
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "La_pH": 153.3,
+            "Lb_pH": 120.19,
+            "L_diff_pH": 356.65,
+            "M_pH": 41.58,
+            "k_mutual": 0.306,
+            "Ra_ohm": 1.672,
+            "Rb_ohm": 1.634,
+            "R_ser_diff_ohm": 3.14,
+            "Qa": 5.76,
+            "Qb": 4.62,
+            "Q_diff": 7.14,
+            "C_shunt_P1_fF": 19.24,
+            "C_shunt_P2_fF": 4.85,
+            "C_shunt_P3_fF": 8.52,
+            "Csub_total_fF": 32.6,
+            "max_sv_S": 0.9972
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "La_pH": 152.58,
+            "Lb_pH": 119.54,
+            "L_diff_pH": 356.57,
+            "M_pH": 42.22,
+            "k_mutual": 0.313,
+            "Ra_ohm": 1.811,
+            "Rb_ohm": 1.754,
+            "R_ser_diff_ohm": 3.387,
+            "Qa": 6.35,
+            "Qb": 5.14,
+            "Q_diff": 7.94,
+            "C_shunt_P1_fF": 19.11,
+            "C_shunt_P2_fF": 4.78,
+            "C_shunt_P3_fF": 8.59,
+            "Csub_total_fF": 32.48,
+            "max_sv_S": 0.997
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "La_pH": 152.12,
+            "Lb_pH": 119.12,
+            "L_diff_pH": 357.1,
+            "M_pH": 42.93,
+            "k_mutual": 0.319,
+            "Ra_ohm": 1.948,
+            "Rb_ohm": 1.872,
+            "R_ser_diff_ohm": 3.64,
+            "Qa": 6.87,
+            "Qb": 5.6,
+            "Q_diff": 8.63,
+            "C_shunt_P1_fF": 19.03,
+            "C_shunt_P2_fF": 4.72,
+            "C_shunt_P3_fF": 8.65,
+            "Csub_total_fF": 32.4,
+            "max_sv_S": 0.9968
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "La_pH": 151.92,
+            "Lb_pH": 118.91,
+            "L_diff_pH": 358.26,
+            "M_pH": 43.72,
+            "k_mutual": 0.325,
+            "Ra_ohm": 2.082,
+            "Rb_ohm": 1.988,
+            "R_ser_diff_ohm": 3.898,
+            "Qa": 7.33,
+            "Qb": 6.01,
+            "Q_diff": 9.24,
+            "C_shunt_P1_fF": 18.98,
+            "C_shunt_P2_fF": 4.68,
+            "C_shunt_P3_fF": 8.69,
+            "Csub_total_fF": 32.35,
+            "max_sv_S": 0.9966
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "La_pH": 152.2,
+            "Lb_pH": 119.08,
+            "L_diff_pH": 362.37,
+            "M_pH": 45.55,
+            "k_mutual": 0.338,
+            "Ra_ohm": 2.343,
+            "Rb_ohm": 2.211,
+            "R_ser_diff_ohm": 4.424,
+            "Qa": 8.16,
+            "Qb": 6.77,
+            "Q_diff": 10.29,
+            "C_shunt_P1_fF": 18.92,
+            "C_shunt_P2_fF": 4.64,
+            "C_shunt_P3_fF": 8.75,
+            "Csub_total_fF": 32.32,
+            "max_sv_S": 0.9962
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "La_pH": 155.32,
+            "Lb_pH": 121.62,
+            "L_diff_pH": 377.94,
+            "M_pH": 50.5,
+            "k_mutual": 0.367,
+            "Ra_ohm": 2.865,
+            "Rb_ohm": 2.654,
+            "R_ser_diff_ohm": 5.607,
+            "Qa": 9.54,
+            "Qb": 8.06,
+            "Q_diff": 11.86,
+            "C_shunt_P1_fF": 18.91,
+            "C_shunt_P2_fF": 4.57,
+            "C_shunt_P3_fF": 8.89,
+            "Csub_total_fF": 32.36,
+            "max_sv_S": 0.9953
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "La_pH": 162.08,
+            "Lb_pH": 127.22,
+            "L_diff_pH": 405.05,
+            "M_pH": 57.87,
+            "k_mutual": 0.403,
+            "Ra_ohm": 3.466,
+            "Rb_ohm": 3.157,
+            "R_ser_diff_ohm": 7.192,
+            "Qa": 10.58,
+            "Qb": 9.11,
+            "Q_diff": 12.74,
+            "C_shunt_P1_fF": 18.96,
+            "C_shunt_P2_fF": 4.5,
+            "C_shunt_P3_fF": 9.03,
+            "Csub_total_fF": 32.49,
+            "max_sv_S": 0.9943
+          }
+        }
+      },
+      "extracted_pad_and_feed_16GHz": {
+        "C_pad_bondpad_55p8u_fF": 13.96,
+        "L_straight_8u_feed_plus_tv2_pH": 32.68,
+        "IND_box_crossing_um": 0.0
+      },
+      "probe_plane_bridged_t_check": {
+        "assumptions": {
+          "C_load_LC_fF": 90.0,
+          "C_bridge_LA_LB_fF": 18.0,
+          "R_bridge_ohm": 4.0,
+          "R_term_LB_ohm": 50.0
+        },
+        "S11_probe_plane_dB": {
+          "2GHz": -32.68,
+          "8GHz": -28.26,
+          "10GHz": -26.79,
+          "12GHz": -25.41,
+          "14GHz": -24.08,
+          "16GHz": -22.77,
+          "20GHz": -20.21,
+          "28GHz": -15.3,
+          "36GHz": -10.97
+        }
+      },
+      "broadband_rlck_model": {
+        "topology": "3port_coupled_2section_skin_effect_RLCK_ladder",
+        "fit_band_GHz": [
+          2.0,
+          36.0
+        ],
+        "rms_s_error": 0.00136,
+        "rms_s_error_pct": 0.136,
+        "max_s_error": 0.00339,
+        "params": {
+          "R_dc_a_ohm": 1.1288,
+          "La0_pH": 131.59,
+          "R_skin_a_ohm": 1.822,
+          "L_skin_a_pH": 15.673,
+          "R_dc_b_ohm": 1.1491,
+          "Lb0_pH": 102.613,
+          "R_skin_b_ohm": 1.4016,
+          "L_skin_b_pH": 13.08,
+          "k_mutual": 0.3913,
+          "C_ww_ab_fF": 0.05,
+          "C_ww_ac_fF": 7.193,
+          "C_ww_bc_fF": 17.447,
+          "C_ox_la_fF": 41.32,
+          "R_sub_la_ohm": 10000.0,
+          "C_si_la_fF": 31.371,
+          "C_ox_lb_fF": 3.234,
+          "R_sub_lb_ohm": 10000.0,
+          "C_si_lb_fF": 200.0,
+          "C_ox_lc_fF": 9.423,
+          "R_sub_lc_ohm": 373.87,
+          "C_si_lc_fF": 38.599
+        },
+        "spice_subckt": ".subckt tcoil_pad_bridged_rlck la lb lc vss\n* Coupled 3-port 2-section skin-effect RLCK T-coil (2-36 GHz openEMS PML_8 fit, RMS |dS|=0.0014)\nRdc_a la na1 1.1288\nLa0   na1 na2 131.590p\nRsk_a na2 lc  1.8220\nLsk_a na2 lc  15.673p\nLb0   lc  nb2 102.613p\nRsk_b nb2 nb1 1.4016\nLsk_b nb2 nb1 13.080p\nRdc_b nb1 lb  1.1491\nK_ab  La0 Lb0 0.3913\nCww_ab la lb 0.050f\nCww_ac la lc 7.193f\nCww_bc lb lc 17.447f\nCox_a la sa 41.320f\nRsub_a sa vss 10000.00\nCsi_a  sa vss 31.371f\nCox_b lb sb 3.234f\nRsub_b sb vss 10000.00\nCsi_b  sb vss 200.000f\nCox_c lc sc 9.423f\nRsub_c sc vss 373.87\nCsi_c  sc vss 38.599f\n.ends tcoil_pad_bridged_rlck"
+      }
+    },
+    "vco_mid_285ph": {
+      "s2p_raw": "vco_mid_285ph.s2p",
+      "s2p_deembedded": "vco_mid_285ph_deembed.s2p",
+      "mesh": {
+        "mesh_lines_xyz": [
+          152,
+          139,
+          48
+        ],
+        "total_cells": 1014144,
+        "min_cell_um": [
+          0.5943,
+          0.5943,
+          0.4
+        ],
+        "refined_cell_um": 0.75,
+        "ports_elapsed_s": {
+          "P1": 3863.44
+        }
+      },
+      "geometry": {
+        "gds": "vco_mid_285ph.gds",
+        "pcell": {
+          "lib": "SG13_dev",
+          "cell": "inductor3",
+          "w_um": 5.0,
+          "s_um": 2.1,
+          "d_um": 71.0,
+          "nr_r": 2
+        },
+        "outer_diameter_um": 95.22,
+        "tm2_coil_bbox_um": [
+          -47.61,
+          -1.0,
+          47.61,
+          125.22
+        ],
+        "ind_bbox_um": [
+          -77.62,
+          0.0,
+          77.62,
+          155.24
+        ],
+        "ports": {
+          "P1_LA": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -9.6,
+              -4.0,
+              -4.6,
+              -1.5
+            ]
+          },
+          "P2_LB": {
+            "layer": "TopMetal1",
+            "box_um": [
+              4.6,
+              -4.0,
+              9.6,
+              -1.5
+            ]
+          },
+          "LC_center_tap_stub": {
+            "layer": "TopMetal2",
+            "box_um": [
+              -2.5,
+              -1.0,
+              2.5,
+              1.0
+            ]
+          }
+        },
+        "fill": {
+          "halo_um": 15.0,
+          "fill_layers": [
+            "Metal1",
+            "Metal2",
+            "Metal3",
+            "Metal4",
+            "Metal5",
+            "TopMetal1",
+            "TopMetal2"
+          ],
+          "tile_size_um": [
+            5.0,
+            5.0
+          ],
+          "pitch_um": 8.2,
+          "density_pct": 37.2,
+          "rings": 1,
+          "tiles_per_layer": 65,
+          "fill_outer_bbox_um": [
+            -85.82,
+            -27.2,
+            85.82,
+            163.44
+          ],
+          "nofill_excl_boxes_um": [
+            [
+              -77.62,
+              -19.0,
+              77.62,
+              155.24
+            ]
+          ]
+        }
+      },
+      "deembedded": {
+        "SRF_GHz": 64.2,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 558.47,
+            "L_per_side_pH": 279.23,
+            "R_ser_diff_ohm": 2.493,
+            "Q_diff": 2.81,
+            "Rp_diff_ohm": 22.2,
+            "Csub_total_fF": 22.26,
+            "max_sv_S": 0.9989
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 559.29,
+            "L_per_side_pH": 279.65,
+            "R_ser_diff_ohm": 3.303,
+            "Q_diff": 8.51,
+            "Rp_diff_ohm": 242.6,
+            "Csub_total_fF": 19.83,
+            "max_sv_S": 0.996
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 561.68,
+            "L_per_side_pH": 280.84,
+            "R_ser_diff_ohm": 3.634,
+            "Q_diff": 9.71,
+            "Rp_diff_ohm": 346.3,
+            "Csub_total_fF": 19.72,
+            "max_sv_S": 0.9953
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 565.63,
+            "L_per_side_pH": 282.82,
+            "R_ser_diff_ohm": 3.986,
+            "Q_diff": 10.7,
+            "Rp_diff_ohm": 460.3,
+            "Csub_total_fF": 19.65,
+            "max_sv_S": 0.9944
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 571.23,
+            "L_per_side_pH": 285.62,
+            "R_ser_diff_ohm": 4.356,
+            "Q_diff": 11.53,
+            "Rp_diff_ohm": 583.9,
+            "Csub_total_fF": 19.62,
+            "max_sv_S": 0.9934
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 578.54,
+            "L_per_side_pH": 289.27,
+            "R_ser_diff_ohm": 4.749,
+            "Q_diff": 12.25,
+            "Rp_diff_ohm": 717.0,
+            "Csub_total_fF": 19.6,
+            "max_sv_S": 0.9922
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 598.74,
+            "L_per_side_pH": 299.37,
+            "R_ser_diff_ohm": 5.622,
+            "Q_diff": 13.38,
+            "Rp_diff_ohm": 1012.7,
+            "Csub_total_fF": 19.59,
+            "max_sv_S": 0.9895
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 667.77,
+            "L_per_side_pH": 333.88,
+            "R_ser_diff_ohm": 8.021,
+            "Q_diff": 14.65,
+            "Rp_diff_ohm": 1728.8,
+            "Csub_total_fF": 19.62,
+            "max_sv_S": 0.9825
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 799.76,
+            "L_per_side_pH": 399.88,
+            "R_ser_diff_ohm": 12.701,
+            "Q_diff": 14.24,
+            "Rp_diff_ohm": 2589.3,
+            "Csub_total_fF": 19.73,
+            "max_sv_S": 0.9735
+          }
+        }
+      },
+      "raw_before_deembed": {
+        "SRF_GHz": 62.7,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 562.48,
+            "L_per_side_pH": 281.24,
+            "R_ser_diff_ohm": 2.494,
+            "Q_diff": 2.83,
+            "Rp_diff_ohm": 22.5,
+            "Csub_total_fF": 24.65,
+            "max_sv_S": 0.9989
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 563.77,
+            "L_per_side_pH": 281.88,
+            "R_ser_diff_ohm": 3.309,
+            "Q_diff": 8.56,
+            "Rp_diff_ohm": 246.0,
+            "Csub_total_fF": 22.24,
+            "max_sv_S": 0.996
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 566.43,
+            "L_per_side_pH": 283.21,
+            "R_ser_diff_ohm": 3.645,
+            "Q_diff": 9.76,
+            "Rp_diff_ohm": 351.2,
+            "Csub_total_fF": 22.12,
+            "max_sv_S": 0.9953
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 570.73,
+            "L_per_side_pH": 285.37,
+            "R_ser_diff_ohm": 4.002,
+            "Q_diff": 10.75,
+            "Rp_diff_ohm": 466.7,
+            "Csub_total_fF": 22.06,
+            "max_sv_S": 0.9944
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 576.76,
+            "L_per_side_pH": 288.38,
+            "R_ser_diff_ohm": 4.381,
+            "Q_diff": 11.58,
+            "Rp_diff_ohm": 591.9,
+            "Csub_total_fF": 22.02,
+            "max_sv_S": 0.9934
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 584.59,
+            "L_per_side_pH": 292.3,
+            "R_ser_diff_ohm": 4.785,
+            "Q_diff": 12.28,
+            "Rp_diff_ohm": 726.7,
+            "Csub_total_fF": 22.01,
+            "max_sv_S": 0.9922
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 606.18,
+            "L_per_side_pH": 303.09,
+            "R_ser_diff_ohm": 5.688,
+            "Q_diff": 13.39,
+            "Rp_diff_ohm": 1025.8,
+            "Csub_total_fF": 22.0,
+            "max_sv_S": 0.9895
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 680.21,
+            "L_per_side_pH": 340.1,
+            "R_ser_diff_ohm": 8.227,
+            "Q_diff": 14.55,
+            "Rp_diff_ohm": 1749.0,
+            "Csub_total_fF": 22.03,
+            "max_sv_S": 0.9826
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 823.99,
+            "L_per_side_pH": 412.0,
+            "R_ser_diff_ohm": 13.355,
+            "Q_diff": 13.96,
+            "Rp_diff_ohm": 2614.5,
+            "Csub_total_fF": 22.15,
+            "max_sv_S": 0.9735
+          }
+        }
+      },
+      "broadband_rlck_model": {
+        "topology": "2-section_skin_effect_RLCK_pi_ladder",
+        "fit_band_GHz": [
+          2.0,
+          36.0
+        ],
+        "rms_s_error": 0.00165,
+        "rms_s_error_pct": 0.165,
+        "max_s_error": 0.00497,
+        "params": {
+          "R_dc_diff_ohm": 2.3952,
+          "L0_diff_pH": 529.69,
+          "R_skin_diff_ohm": 2.1645,
+          "L_skin_diff_pH": 35.11,
+          "L_dc_total_pH": 564.8,
+          "C_ww_fF": 7.414,
+          "C_ox_per_port_fF": 9.916,
+          "R_sub_per_port_ohm": 55.29,
+          "C_si_per_port_fF": 0.1
+        },
+        "spice_subckt": ".subckt vco_mid_285ph_rlck p n ct vss\n* Broadband 2-section skin-effect RLCK ladder (2-36 GHz openEMS PML_8 fit, RMS |dS|=0.0016)\nRdc_p p n1p 1.1976\nL0_p  n1p n2p 264.845p\nRsk_p n2p ct  1.0823\nLsk_p n2p ct  17.555p\nRdc_n n n1n 1.1976\nL0_n  n1n n2n 264.845p\nRsk_n n2n ct  1.0823\nLsk_n n2n ct  17.555p\nCww   p n 7.414f\nCox_p p sp 9.916f\nRsub_p sp vss 55.29\nCsi_p  sp vss 0.100f\nCox_n n sn 9.916f\nRsub_n sn vss 55.29\nCsi_n  sn vss 0.100f\n.ends vco_mid_285ph_rlck"
+      }
+    },
+    "canary_tm1_clean": {
+      "s2p_raw": "canary_tm1_clean.s2p",
+      "s2p_deembedded": "canary_tm1_clean_deembed.s2p",
+      "mesh": {
+        "mesh_lines_xyz": [
+          85,
+          69,
+          46
+        ],
+        "total_cells": 269790,
+        "min_cell_um": [
+          0.7,
+          0.7,
+          0.4
+        ],
+        "refined_cell_um": 0.75,
+        "ports_elapsed_s": {
+          "P1": 1857.86
+        }
+      },
+      "geometry": {
+        "geometry": {
+          "type": "2turn_center_tapped_differential_square_tm1_only",
+          "topmetal2_shapes": 0,
+          "outer_diameter_um": 69.4,
+          "inner_diameter_um": 49.0,
+          "w_um": 4.0,
+          "s_um": 2.2,
+          "turns": 2,
+          "origin_bbox_um": [
+            -34.7,
+            -3.5,
+            34.7,
+            73.4
+          ],
+          "tm1_rects_um": [
+            [
+              -34.7,
+              4.0,
+              -5.0,
+              8.0
+            ],
+            [
+              5.0,
+              4.0,
+              34.7,
+              8.0
+            ],
+            [
+              -34.7,
+              4.0,
+              -30.7,
+              73.4
+            ],
+            [
+              30.7,
+              4.0,
+              34.7,
+              73.4
+            ],
+            [
+              -34.7,
+              69.4,
+              5.1,
+              73.4
+            ],
+            [
+              1.1,
+              63.2,
+              5.1,
+              73.4
+            ],
+            [
+              7.5,
+              69.4,
+              34.7,
+              73.4
+            ],
+            [
+              -28.5,
+              10.2,
+              28.5,
+              14.2
+            ],
+            [
+              -28.5,
+              10.2,
+              -24.5,
+              67.2
+            ],
+            [
+              24.5,
+              10.2,
+              28.5,
+              67.2
+            ],
+            [
+              -28.5,
+              63.2,
+              -1.5,
+              67.2
+            ],
+            [
+              1.1,
+              63.2,
+              28.5,
+              67.2
+            ],
+            [
+              -2.0,
+              -1.0,
+              2.0,
+              10.5
+            ],
+            [
+              -9.0,
+              -3.5,
+              -5.0,
+              4.5
+            ],
+            [
+              5.0,
+              -3.5,
+              9.0,
+              4.5
+            ]
+          ],
+          "m5_underpass_rects_um": [
+            [
+              -5.5,
+              63.2,
+              11.5,
+              67.2
+            ],
+            [
+              7.5,
+              63.2,
+              11.5,
+              73.4
+            ]
+          ],
+          "topvia1_arrays": [
+            {
+              "name": "top_r_outer",
+              "origin_um": [
+                8.03,
+                69.93
+              ],
+              "rows": 4,
+              "cols": 4,
+              "via_size_um": 0.42,
+              "pitch_um": 0.84,
+              "enclosure_um": 0.53
+            },
+            {
+              "name": "top_l_inner",
+              "origin_um": [
+                -4.97,
+                63.73
+              ],
+              "rows": 4,
+              "cols": 4,
+              "via_size_um": 0.42,
+              "pitch_um": 0.84,
+              "enclosure_um": 0.53
+            }
+          ],
+          "center_tap_tm1_um": [
+            -2.0,
+            -1.0,
+            2.0,
+            10.5
+          ]
+        },
+        "ports": {
+          "P1_LA": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -9.0,
+              -3.5,
+              -5.0,
+              -1.0
+            ]
+          },
+          "P2_LB": {
+            "layer": "TopMetal1",
+            "box_um": [
+              5.0,
+              -3.5,
+              9.0,
+              -1.0
+            ]
+          }
+        },
+        "gds": "canary_tm1_clean.gds",
+        "fill": {
+          "halo_um": 15.0,
+          "fill_layers": [
+            "Metal1",
+            "Metal2",
+            "Metal3",
+            "Metal4",
+            "Metal5",
+            "TopMetal1"
+          ],
+          "tile_size_um": [
+            5.0,
+            5.0
+          ],
+          "pitch_um": 8.2,
+          "density_pct": 37.2,
+          "rings": 1,
+          "tiles_per_layer": 28,
+          "fill_outer_bbox_um": [
+            -57.9,
+            -26.7,
+            57.9,
+            96.6
+          ],
+          "nofill_excl_boxes_um": [
+            [
+              -49.7,
+              -18.5,
+              49.7,
+              88.4
+            ]
+          ]
+        }
+      },
+      "deembedded": {
+        "SRF_GHz": 103.4,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 418.26,
+            "L_per_side_pH": 209.13,
+            "R_ser_diff_ohm": 2.945,
+            "Q_diff": 1.79,
+            "Rp_diff_ohm": 12.3,
+            "Csub_total_fF": 19.37,
+            "max_sv_S": 0.9997
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 412.41,
+            "L_per_side_pH": 206.2,
+            "R_ser_diff_ohm": 3.429,
+            "Q_diff": 6.04,
+            "Rp_diff_ohm": 128.7,
+            "Csub_total_fF": 17.85,
+            "max_sv_S": 0.997
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 412.25,
+            "L_per_side_pH": 206.12,
+            "R_ser_diff_ohm": 3.675,
+            "Q_diff": 7.05,
+            "Rp_diff_ohm": 186.3,
+            "Csub_total_fF": 17.71,
+            "max_sv_S": 0.9965
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 412.68,
+            "L_per_side_pH": 206.34,
+            "R_ser_diff_ohm": 3.928,
+            "Q_diff": 7.92,
+            "Rp_diff_ohm": 250.4,
+            "Csub_total_fF": 17.63,
+            "max_sv_S": 0.996
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 413.59,
+            "L_per_side_pH": 206.79,
+            "R_ser_diff_ohm": 4.192,
+            "Q_diff": 8.68,
+            "Rp_diff_ohm": 320.0,
+            "Csub_total_fF": 17.58,
+            "max_sv_S": 0.9954
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 415.05,
+            "L_per_side_pH": 207.52,
+            "R_ser_diff_ohm": 4.47,
+            "Q_diff": 9.33,
+            "Rp_diff_ohm": 394.0,
+            "Csub_total_fF": 17.56,
+            "max_sv_S": 0.9948
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 419.77,
+            "L_per_side_pH": 209.89,
+            "R_ser_diff_ohm": 5.06,
+            "Q_diff": 10.42,
+            "Rp_diff_ohm": 554.9,
+            "Csub_total_fF": 17.55,
+            "max_sv_S": 0.9934
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 436.49,
+            "L_per_side_pH": 218.25,
+            "R_ser_diff_ohm": 6.401,
+            "Q_diff": 12.0,
+            "Rp_diff_ohm": 927.6,
+            "Csub_total_fF": 17.58,
+            "max_sv_S": 0.9894
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 464.76,
+            "L_per_side_pH": 232.38,
+            "R_ser_diff_ohm": 8.14,
+            "Q_diff": 12.92,
+            "Rp_diff_ohm": 1365.9,
+            "Csub_total_fF": 17.63,
+            "max_sv_S": 0.9841
+          }
+        }
+      },
+      "raw_before_deembed": {
+        "SRF_GHz": 98.8,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 422.26,
+            "L_per_side_pH": 211.13,
+            "R_ser_diff_ohm": 2.946,
+            "Q_diff": 1.8,
+            "Rp_diff_ohm": 12.5,
+            "Csub_total_fF": 21.76,
+            "max_sv_S": 0.9997
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 416.66,
+            "L_per_side_pH": 208.33,
+            "R_ser_diff_ohm": 3.434,
+            "Q_diff": 6.1,
+            "Rp_diff_ohm": 131.2,
+            "Csub_total_fF": 20.26,
+            "max_sv_S": 0.997
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 416.65,
+            "L_per_side_pH": 208.32,
+            "R_ser_diff_ohm": 3.683,
+            "Q_diff": 7.11,
+            "Rp_diff_ohm": 189.8,
+            "Csub_total_fF": 20.12,
+            "max_sv_S": 0.9965
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 417.26,
+            "L_per_side_pH": 208.63,
+            "R_ser_diff_ohm": 3.94,
+            "Q_diff": 7.99,
+            "Rp_diff_ohm": 255.2,
+            "Csub_total_fF": 20.03,
+            "max_sv_S": 0.996
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 418.39,
+            "L_per_side_pH": 209.19,
+            "R_ser_diff_ohm": 4.209,
+            "Q_diff": 8.74,
+            "Rp_diff_ohm": 326.0,
+            "Csub_total_fF": 19.99,
+            "max_sv_S": 0.9954
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 420.1,
+            "L_per_side_pH": 210.05,
+            "R_ser_diff_ohm": 4.494,
+            "Q_diff": 9.4,
+            "Rp_diff_ohm": 401.4,
+            "Csub_total_fF": 19.96,
+            "max_sv_S": 0.9948
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 425.46,
+            "L_per_side_pH": 212.73,
+            "R_ser_diff_ohm": 5.103,
+            "Q_diff": 10.48,
+            "Rp_diff_ohm": 565.2,
+            "Csub_total_fF": 19.96,
+            "max_sv_S": 0.9934
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 444.09,
+            "L_per_side_pH": 222.04,
+            "R_ser_diff_ohm": 6.509,
+            "Q_diff": 12.0,
+            "Rp_diff_ohm": 944.3,
+            "Csub_total_fF": 19.99,
+            "max_sv_S": 0.9894
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 475.56,
+            "L_per_side_pH": 237.78,
+            "R_ser_diff_ohm": 8.382,
+            "Q_diff": 12.83,
+            "Rp_diff_ohm": 1388.8,
+            "Csub_total_fF": 20.05,
+            "max_sv_S": 0.9841
+          }
+        }
+      },
+      "broadband_rlck_model": {
+        "topology": "2-section_skin_effect_RLCK_pi_ladder",
+        "fit_band_GHz": [
+          2.0,
+          36.0
+        ],
+        "rms_s_error": 0.0008,
+        "rms_s_error_pct": 0.08,
+        "max_s_error": 0.00153,
+        "params": {
+          "R_dc_diff_ohm": 2.863,
+          "L0_diff_pH": 387.855,
+          "R_skin_diff_ohm": 2.8952,
+          "L_skin_diff_pH": 26.32,
+          "L_dc_total_pH": 414.174,
+          "C_ww_fF": 3.406,
+          "C_ox_per_port_fF": 8.839,
+          "R_sub_per_port_ohm": 44.58,
+          "C_si_per_port_fF": 0.1
+        },
+        "spice_subckt": ".subckt canary_tm1_clean_rlck p n ct vss\n* Broadband 2-section skin-effect RLCK ladder (2-36 GHz openEMS PML_8 fit, RMS |dS|=0.0008)\nRdc_p p n1p 1.4315\nL0_p  n1p n2p 193.927p\nRsk_p n2p ct  1.4476\nLsk_p n2p ct  13.160p\nRdc_n n n1n 1.4315\nL0_n  n1n n2n 193.927p\nRsk_n n2n ct  1.4476\nLsk_n n2n ct  13.160p\nCww   p n 3.406f\nCox_p p sp 8.839f\nRsub_p sp vss 44.58\nCsi_p  sp vss 0.100f\nCox_n n sn 8.839f\nRsub_n sn vss 44.58\nCsi_n  sn vss 0.100f\n.ends canary_tm1_clean_rlck"
+      }
+    },
+    "canary_tm1_tt_tm2_overhead": {
+      "s2p_raw": "canary_tm1_tt_tm2_overhead.s2p",
+      "s2p_deembedded": "canary_tm1_tt_tm2_overhead_deembed.s2p",
+      "mesh": {
+        "mesh_lines_xyz": [
+          100,
+          86,
+          50
+        ],
+        "total_cells": 430000,
+        "min_cell_um": [
+          0.7,
+          0.7,
+          0.4
+        ],
+        "refined_cell_um": 0.75,
+        "ports_elapsed_s": {
+          "P1": 2189.73
+        }
+      },
+      "geometry": {
+        "geometry": {
+          "type": "2turn_center_tapped_differential_square_tm1_only",
+          "topmetal2_shapes": 5,
+          "outer_diameter_um": 69.4,
+          "inner_diameter_um": 49.0,
+          "w_um": 4.0,
+          "s_um": 2.2,
+          "turns": 2,
+          "origin_bbox_um": [
+            -34.7,
+            -3.5,
+            34.7,
+            73.4
+          ],
+          "tm1_rects_um": [
+            [
+              -34.7,
+              4.0,
+              -5.0,
+              8.0
+            ],
+            [
+              5.0,
+              4.0,
+              34.7,
+              8.0
+            ],
+            [
+              -34.7,
+              4.0,
+              -30.7,
+              73.4
+            ],
+            [
+              30.7,
+              4.0,
+              34.7,
+              73.4
+            ],
+            [
+              -34.7,
+              69.4,
+              5.1,
+              73.4
+            ],
+            [
+              1.1,
+              63.2,
+              5.1,
+              73.4
+            ],
+            [
+              7.5,
+              69.4,
+              34.7,
+              73.4
+            ],
+            [
+              -28.5,
+              10.2,
+              28.5,
+              14.2
+            ],
+            [
+              -28.5,
+              10.2,
+              -24.5,
+              67.2
+            ],
+            [
+              24.5,
+              10.2,
+              28.5,
+              67.2
+            ],
+            [
+              -28.5,
+              63.2,
+              -1.5,
+              67.2
+            ],
+            [
+              1.1,
+              63.2,
+              28.5,
+              67.2
+            ],
+            [
+              -2.0,
+              -1.0,
+              2.0,
+              10.5
+            ],
+            [
+              -9.0,
+              -3.5,
+              -5.0,
+              4.5
+            ],
+            [
+              5.0,
+              -3.5,
+              9.0,
+              4.5
+            ]
+          ],
+          "m5_underpass_rects_um": [
+            [
+              -5.5,
+              63.2,
+              11.5,
+              67.2
+            ],
+            [
+              7.5,
+              63.2,
+              11.5,
+              73.4
+            ]
+          ],
+          "topvia1_arrays": [
+            {
+              "name": "top_r_outer",
+              "origin_um": [
+                8.03,
+                69.93
+              ],
+              "rows": 4,
+              "cols": 4,
+              "via_size_um": 0.42,
+              "pitch_um": 0.84,
+              "enclosure_um": 0.53
+            },
+            {
+              "name": "top_l_inner",
+              "origin_um": [
+                -4.97,
+                63.73
+              ],
+              "rows": 4,
+              "cols": 4,
+              "via_size_um": 0.42,
+              "pitch_um": 0.84,
+              "enclosure_um": 0.53
+            }
+          ],
+          "center_tap_tm1_um": [
+            -2.0,
+            -1.0,
+            2.0,
+            10.5
+          ]
+        },
+        "ports": {
+          "P1_LA": {
+            "layer": "TopMetal1",
+            "box_um": [
+              -9.0,
+              -3.5,
+              -5.0,
+              -1.0
+            ]
+          },
+          "P2_LB": {
+            "layer": "TopMetal1",
+            "box_um": [
+              5.0,
+              -3.5,
+              9.0,
+              -1.0
+            ]
+          }
+        },
+        "gds": "canary_tm1_tt_tm2_overhead.gds",
+        "tt_overhead_tm2": {
+          "strap_width_um": 10.0,
+          "strap_pitch_um": 40.0,
+          "strap_centers_x_um": [
+            -40.0,
+            0.0,
+            40.0
+          ],
+          "z_clearance_above_tm1_um": 2.8,
+          "strap_boxes_um": [
+            [
+              -45.0,
+              -24.0,
+              -35.0,
+              96.0
+            ],
+            [
+              -5.0,
+              -24.0,
+              5.0,
+              96.0
+            ],
+            [
+              35.0,
+              -24.0,
+              45.0,
+              96.0
+            ]
+          ],
+          "bus_bars_um": [
+            [
+              -62.0,
+              -30.0,
+              62.0,
+              -24.0
+            ],
+            [
+              -62.0,
+              96.0,
+              62.0,
+              102.0
+            ]
+          ],
+          "grounded_perimeter_posts_um": [
+            [
+              -62.0,
+              -30.0,
+              -56.0,
+              -24.0
+            ],
+            [
+              56.0,
+              -30.0,
+              62.0,
+              -24.0
+            ],
+            [
+              -62.0,
+              96.0,
+              -56.0,
+              102.0
+            ],
+            [
+              56.0,
+              96.0,
+              62.0,
+              102.0
+            ]
+          ]
+        },
+        "fill": {
+          "halo_um": 15.0,
+          "fill_layers": [
+            "Metal1",
+            "Metal2",
+            "Metal3",
+            "Metal4",
+            "Metal5",
+            "TopMetal1"
+          ],
+          "tile_size_um": [
+            5.0,
+            5.0
+          ],
+          "pitch_um": 8.2,
+          "density_pct": 37.2,
+          "rings": 1,
+          "tiles_per_layer": 27,
+          "fill_outer_bbox_um": [
+            -57.9,
+            -26.7,
+            57.9,
+            96.6
+          ],
+          "nofill_excl_boxes_um": [
+            [
+              -49.7,
+              -18.5,
+              49.7,
+              88.4
+            ]
+          ]
+        }
+      },
+      "deembedded": {
+        "SRF_GHz": 113.4,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 364.25,
+            "L_per_side_pH": 182.13,
+            "R_ser_diff_ohm": 2.873,
+            "Q_diff": 1.59,
+            "Rp_diff_ohm": 10.2,
+            "Csub_total_fF": 41.3,
+            "max_sv_S": 0.9983
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 353.01,
+            "L_per_side_pH": 176.5,
+            "R_ser_diff_ohm": 3.528,
+            "Q_diff": 5.03,
+            "Rp_diff_ohm": 92.8,
+            "Csub_total_fF": 38.65,
+            "max_sv_S": 0.9904
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 352.03,
+            "L_per_side_pH": 176.02,
+            "R_ser_diff_ohm": 3.815,
+            "Q_diff": 5.8,
+            "Rp_diff_ohm": 132.1,
+            "Csub_total_fF": 38.37,
+            "max_sv_S": 0.9869
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 351.59,
+            "L_per_side_pH": 175.8,
+            "R_ser_diff_ohm": 4.117,
+            "Q_diff": 6.44,
+            "Rp_diff_ohm": 174.8,
+            "Csub_total_fF": 38.18,
+            "max_sv_S": 0.9827
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 351.69,
+            "L_per_side_pH": 175.85,
+            "R_ser_diff_ohm": 4.438,
+            "Q_diff": 6.97,
+            "Rp_diff_ohm": 220.1,
+            "Csub_total_fF": 38.02,
+            "max_sv_S": 0.9779
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 352.35,
+            "L_per_side_pH": 176.18,
+            "R_ser_diff_ohm": 4.773,
+            "Q_diff": 7.42,
+            "Rp_diff_ohm": 267.7,
+            "Csub_total_fF": 37.87,
+            "max_sv_S": 0.9725
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 355.2,
+            "L_per_side_pH": 177.6,
+            "R_ser_diff_ohm": 5.477,
+            "Q_diff": 8.15,
+            "Rp_diff_ohm": 369.2,
+            "Csub_total_fF": 37.56,
+            "max_sv_S": 0.9597
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 367.1,
+            "L_per_side_pH": 183.55,
+            "R_ser_diff_ohm": 7.104,
+            "Q_diff": 9.09,
+            "Rp_diff_ohm": 594.3,
+            "Csub_total_fF": 36.8,
+            "max_sv_S": 0.9275
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 388.41,
+            "L_per_side_pH": 194.21,
+            "R_ser_diff_ohm": 9.215,
+            "Q_diff": 9.53,
+            "Rp_diff_ohm": 846.9,
+            "Csub_total_fF": 35.83,
+            "max_sv_S": 0.9013
+          }
+        }
+      },
+      "raw_before_deembed": {
+        "SRF_GHz": 108.3,
+        "SRF_measured_in_band": false,
+        "by_freq": {
+          "2GHz": {
+            "freq_ghz": 2.0,
+            "L_diff_pH": 368.25,
+            "L_per_side_pH": 184.12,
+            "R_ser_diff_ohm": 2.874,
+            "Q_diff": 1.61,
+            "Rp_diff_ohm": 10.3,
+            "Csub_total_fF": 43.69,
+            "max_sv_S": 0.9983
+          },
+          "8GHz": {
+            "freq_ghz": 8.0,
+            "L_diff_pH": 357.19,
+            "L_per_side_pH": 178.6,
+            "R_ser_diff_ohm": 3.533,
+            "Q_diff": 5.08,
+            "Rp_diff_ohm": 94.8,
+            "Csub_total_fF": 41.06,
+            "max_sv_S": 0.9904
+          },
+          "10GHz": {
+            "freq_ghz": 10.0,
+            "L_diff_pH": 356.32,
+            "L_per_side_pH": 178.16,
+            "R_ser_diff_ohm": 3.822,
+            "Q_diff": 5.86,
+            "Rp_diff_ohm": 135.0,
+            "Csub_total_fF": 40.78,
+            "max_sv_S": 0.9869
+          },
+          "12GHz": {
+            "freq_ghz": 12.0,
+            "L_diff_pH": 356.01,
+            "L_per_side_pH": 178.01,
+            "R_ser_diff_ohm": 4.128,
+            "Q_diff": 6.5,
+            "Rp_diff_ohm": 178.7,
+            "Csub_total_fF": 40.59,
+            "max_sv_S": 0.9827
+          },
+          "14GHz": {
+            "freq_ghz": 14.0,
+            "L_diff_pH": 356.27,
+            "L_per_side_pH": 178.13,
+            "R_ser_diff_ohm": 4.454,
+            "Q_diff": 7.04,
+            "Rp_diff_ohm": 225.0,
+            "Csub_total_fF": 40.44,
+            "max_sv_S": 0.9779
+          },
+          "16GHz": {
+            "freq_ghz": 16.0,
+            "L_diff_pH": 357.11,
+            "L_per_side_pH": 178.55,
+            "R_ser_diff_ohm": 4.795,
+            "Q_diff": 7.49,
+            "Rp_diff_ohm": 273.6,
+            "Csub_total_fF": 40.29,
+            "max_sv_S": 0.9725
+          },
+          "20GHz": {
+            "freq_ghz": 20.0,
+            "L_diff_pH": 360.41,
+            "L_per_side_pH": 180.2,
+            "R_ser_diff_ohm": 5.517,
+            "Q_diff": 8.21,
+            "Rp_diff_ohm": 377.3,
+            "Csub_total_fF": 39.99,
+            "max_sv_S": 0.9597
+          },
+          "28GHz": {
+            "freq_ghz": 28.0,
+            "L_diff_pH": 373.64,
+            "L_per_side_pH": 186.82,
+            "R_ser_diff_ohm": 7.205,
+            "Q_diff": 9.12,
+            "Rp_diff_ohm": 606.9,
+            "Csub_total_fF": 39.24,
+            "max_sv_S": 0.9276
+          },
+          "36GHz": {
+            "freq_ghz": 36.0,
+            "L_diff_pH": 397.14,
+            "L_per_side_pH": 198.57,
+            "R_ser_diff_ohm": 9.444,
+            "Q_diff": 9.51,
+            "Rp_diff_ohm": 863.9,
+            "Csub_total_fF": 38.29,
+            "max_sv_S": 0.9009
+          }
+        }
+      },
+      "broadband_rlck_model": {
+        "topology": "2-section_skin_effect_RLCK_pi_ladder",
+        "fit_band_GHz": [
+          2.0,
+          36.0
+        ],
+        "rms_s_error": 0.00295,
+        "rms_s_error_pct": 0.295,
+        "max_s_error": 0.01021,
+        "params": {
+          "R_dc_diff_ohm": 2.6329,
+          "L0_diff_pH": 331.003,
+          "R_skin_diff_ohm": 2.0134,
+          "L_skin_diff_pH": 35.609,
+          "L_dc_total_pH": 366.612,
+          "C_ww_fF": 0.05,
+          "C_ox_per_port_fF": 19.511,
+          "R_sub_per_port_ohm": 69.14,
+          "C_si_per_port_fF": 2.197
+        },
+        "spice_subckt": ".subckt canary_tm1_tt_tm2_overhead_rlck p n ct vss\n* Broadband 2-section skin-effect RLCK ladder (2-36 GHz openEMS PML_8 fit, RMS |dS|=0.0030)\nRdc_p p n1p 1.3164\nL0_p  n1p n2p 165.502p\nRsk_p n2p ct  1.0067\nLsk_p n2p ct  17.804p\nRdc_n n n1n 1.3164\nL0_n  n1n n2n 165.502p\nRsk_n n2n ct  1.0067\nLsk_n n2n ct  17.804p\nCww   p n 0.050f\nCox_p p sp 19.511f\nRsub_p sp vss 69.14\nCsi_p  sp vss 2.197f\nCox_n n sn 19.511f\nRsub_n sn vss 69.14\nCsi_n  sn vss 2.197f\n.ends canary_tm1_tt_tm2_overhead_rlck"
+      }
+    }
+  },
+  "tt_overhead_tm2_impact": {
+    "description": "Direct 3D FDTD delta of grounded TT shuttle TM2 straps (w=10u, pitch=40u, 2.8 um above TM1) vs clean TM1 spiral",
+    "by_freq": {
+      "10GHz": {
+        "clean_L_diff_pH": 412.25,
+        "overhead_L_diff_pH": 352.03,
+        "delta_L_pct": -14.61,
+        "clean_Q_diff": 7.05,
+        "overhead_Q_diff": 5.8,
+        "delta_Q_pct": -17.73,
+        "clean_Rp_diff_ohm": 186.3,
+        "overhead_Rp_diff_ohm": 132.1,
+        "delta_Rp_pct": -29.09,
+        "implied_delta_fosc_pct": 8.22
+      },
+      "12GHz": {
+        "clean_L_diff_pH": 412.68,
+        "overhead_L_diff_pH": 351.59,
+        "delta_L_pct": -14.8,
+        "clean_Q_diff": 7.92,
+        "overhead_Q_diff": 6.44,
+        "delta_Q_pct": -18.69,
+        "clean_Rp_diff_ohm": 250.4,
+        "overhead_Rp_diff_ohm": 174.8,
+        "delta_Rp_pct": -30.19,
+        "implied_delta_fosc_pct": 8.34
+      },
+      "14GHz": {
+        "clean_L_diff_pH": 413.59,
+        "overhead_L_diff_pH": 351.69,
+        "delta_L_pct": -14.97,
+        "clean_Q_diff": 8.68,
+        "overhead_Q_diff": 6.97,
+        "delta_Q_pct": -19.7,
+        "clean_Rp_diff_ohm": 320.0,
+        "overhead_Rp_diff_ohm": 220.1,
+        "delta_Rp_pct": -31.22,
+        "implied_delta_fosc_pct": 8.44
+      },
+      "16GHz": {
+        "clean_L_diff_pH": 415.05,
+        "overhead_L_diff_pH": 352.35,
+        "delta_L_pct": -15.11,
+        "clean_Q_diff": 9.33,
+        "overhead_Q_diff": 7.42,
+        "delta_Q_pct": -20.47,
+        "clean_Rp_diff_ohm": 394.0,
+        "overhead_Rp_diff_ohm": 267.7,
+        "delta_Rp_pct": -32.06,
+        "implied_delta_fosc_pct": 8.53
+      },
+      "20GHz": {
+        "clean_L_diff_pH": 419.77,
+        "overhead_L_diff_pH": 355.2,
+        "delta_L_pct": -15.38,
+        "clean_Q_diff": 10.42,
+        "overhead_Q_diff": 8.15,
+        "delta_Q_pct": -21.79,
+        "clean_Rp_diff_ohm": 554.9,
+        "overhead_Rp_diff_ohm": 369.2,
+        "delta_Rp_pct": -33.47,
+        "implied_delta_fosc_pct": 8.71
+      }
+    },
+    "derisking_guidance": {
+      "at_16GHz_delta_L_pct": -15.11,
+      "at_16GHz_delta_Q_pct": -20.47,
+      "at_16GHz_delta_Rp_pct": -32.06,
+      "at_16GHz_implied_delta_fosc_pct": 8.53,
+      "recommended_vco_margin": "5-bit binary cap bank (>=30% overlap) + |gm*Rp| >= 2.5 at degraded overhead-TM2 Rp corner"
+    }
+  }
+}

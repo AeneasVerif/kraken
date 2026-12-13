@@ -1,0 +1,324 @@
+{
+  "schema_version": "2.0-phase1-mutation-hardened-doc-rtl-cdl-consistency",
+  "generator_script": "sim/verify_doc_rtl_cdl_consistency.py",
+  "verification_mode": "staged_signoff_manifest",
+  "full_cdls_present": {
+    "cdl_opta": false,
+    "cdl_optb": false,
+    "cdl_mpw": false
+  },
+  "source_sha256": {
+    "rtl_opta": "9afd96f92c15dac7663e1784d7e2b981a91c16589c266df1d6daa3a1f576d20e",
+    "rtl_optb": "5c25a855f5c3601856a6941ad2a2b2c19eb47a93d8288f2925f96201a09a91eb",
+    "rtl_mpw": "c6f08f6ed9b0fb1ce695b822f2e0dae618161c3a2fafd49e9baecf5a9ec25029",
+    "rtl_mash": "f2d096f9caa8befa034c795858e7465b50bda31596d74c8666815221195f45cd",
+    "strip_opta": "7d861e8903b44563ee0da18fe7787f385d819666407673938b31421e97abd2e8",
+    "strip_cdl_opta": "d2e4deb390a678dc79f543474de2e1faf145f7a02772d9fbde6fb36ff6ca610d",
+    "strip_cdl_optb": "f122386d65f0787c801b6877b189954d733cd40c1bf8a9a05bd03a8fef582609",
+    "lef_opta": "8d2ef507294e9142baa800af1215d79553457c593f3db5ca931814975fd77c19",
+    "lef_optb": "a28c4e8fa1662667a3089959f486e189983feb190dfc10e9e314ebe108974bf9",
+    "tt_builder": "717cd1dd0c42dfb231bb266473a5a65a90bb26c28ae0939a9b6da1549b1d7e0b",
+    "tt_signoff": "7550ffdd587c51d3972b405dc1ccb999cd2a1f7813b84774032f87c70bdc2087",
+    "mpw_signoff": "3ba86c1eee7e927fe34ea344e9f40da51c69465dcd210608bcdf07ed0a905182",
+    "kicad_erc": "08482cddf5768fbccc26413565ef9c7ab770a6330ba622d469a0955221587189",
+    "eval_signoff": "7fec52f71103fdf1418a32c85a9c9d3af7f7a331c43d87fc9528c06865b41545",
+    "doc_portable": "d7391a3f0dd5e18957849a95325fe30c8951b880d8c803aea240efb190ca664e",
+    "cdl_opta_manifest_sha256": "c735e5aa2cf3f8e84fd8eeec56402316880ca5047a75355e960f64d1d0d94a53",
+    "cdl_optb_manifest_sha256": "579a149bf7830d4ddb869abf1b43201e80414d0ad7062d0b206e4a19e7e51f09",
+    "cdl_mpw_manifest_sha256": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c"
+  },
+  "summary": {
+    "total_checks": 17,
+    "passed_checks": 17,
+    "failed_checks": []
+  },
+  "checks": {
+    "spi_ids_rtl_vs_doc": {
+      "pass": true,
+      "detail": {
+        "rtl_opta_id": "0x22C2",
+        "rtl_optb_id": "0x22C4",
+        "rtl_mpw_id": "0x5A3C",
+        "alive": "0xA55A"
+      }
+    },
+    "opta_optb_id_section_isolation": {
+      "pass": true,
+      "detail": {
+        "opta_csr_has_0x22C4": false,
+        "opta_seq_has_0x22C4": false,
+        "optb_csr_has_0x22C2": false,
+        "optb_seq_has_0x22C2": false
+      }
+    },
+    "csr_table_rows_exact_sync": {
+      "pass": true,
+      "detail": {
+        "opta_addr_match": true,
+        "optb_addr_match": true,
+        "opta_missing": [],
+        "opta_extra": [],
+        "optb_missing": [],
+        "optb_extra": [],
+        "opta_semantics_ok": true,
+        "optb_semantics_ok": true,
+        "bad_ber_latch_hits": []
+      }
+    },
+    "cdl_port_counts_and_zero_rogue": {
+      "pass": true,
+      "detail": {
+        "verification_mode": "staged_signoff_manifest",
+        "opta_ports": 54,
+        "optb_ports": 45,
+        "mpw_ports": 28,
+        "optb_doc_mentions": [
+          45,
+          45,
+          45
+        ],
+        "opta_doc_mentions": [
+          54,
+          54,
+          54
+        ],
+        "mpw_doc_mentions": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "all_mentions_exact": true
+      }
+    },
+    "opta_ua0_to_ua7_exact_3way_match": {
+      "pass": true,
+      "detail": {
+        "optA_strip_py": {
+          "ua[0]": "UA0_ATEST_OUT",
+          "ua[1]": "UA1_VCO_DIV_ANA",
+          "ua[2]": "UA2_TH_OUT_P",
+          "ua[3]": "UA3_TH_OUT_N",
+          "ua[4]": "UA4_VREF_EXT",
+          "ua[5]": "UA5_KELVIN_VSENSE",
+          "ua[6]": "UA6_CAN_RO_OUT",
+          "ua[7]": "UA7_CAN_RC_OUT"
+        },
+        "top_cdl": {
+          "ua[0]": "UA0_ATEST_OUT",
+          "ua[1]": "UA1_VCO_DIV_ANA",
+          "ua[2]": "UA2_TH_OUT_P",
+          "ua[3]": "UA3_TH_OUT_N",
+          "ua[4]": "UA4_VREF_EXT",
+          "ua[5]": "UA5_KELVIN_VSENSE",
+          "ua[6]": "UA6_CAN_RO_OUT",
+          "ua[7]": "UA7_CAN_RC_OUT"
+        },
+        "doc_table": {
+          "ua[0]": "UA0_ATEST_OUT",
+          "ua[1]": "UA1_VCO_DIV_ANA",
+          "ua[2]": "UA2_TH_OUT_P",
+          "ua[3]": "UA3_TH_OUT_N",
+          "ua[4]": "UA4_VREF_EXT",
+          "ua[5]": "UA5_KELVIN_VSENSE",
+          "ua[6]": "UA6_CAN_RO_OUT",
+          "ua[7]": "UA7_CAN_RC_OUT"
+        }
+      }
+    },
+    "opta_atest_8to1_exact_match": {
+      "pass": true,
+      "detail": {
+        "optA_strip_py": {
+          "000": "VTEMP_NODE",
+          "001": "V_LDO_HALF",
+          "010": "VREF_BG",
+          "011": "VCM_RX",
+          "100": "VBIAS_N",
+          "101": "UA2_TH_OUT_P",
+          "110": "UA3_TH_OUT_N",
+          "111": "VCO_VTUNE"
+        },
+        "doc_table": {
+          "000": "VTEMP_NODE",
+          "001": "V_LDO_HALF",
+          "010": "VREF_BG",
+          "011": "VCM_RX",
+          "100": "VBIAS_N",
+          "101": "UA2_TH_OUT_P",
+          "110": "UA3_TH_OUT_N",
+          "111": "VCO_VTUNE"
+        },
+        "prose_atest_ok": true
+      }
+    },
+    "vco_divider_chain_128_to_512_sync": {
+      "pass": true,
+      "detail": {
+        "opta_cdl_div128_wired": true,
+        "optb_cdl_div128_wired": true,
+        "opta_uo_out3": "vco_pre4[1]",
+        "optb_uo_out3": "vco_pre4[1]"
+      }
+    },
+    "fcnt_widths_and_formulas_sync": {
+      "pass": true,
+      "detail": {
+        "opta_gate_cycles": 256,
+        "optb_gate_cycles": 512,
+        "opta_formulas_all_sections_ok": true,
+        "optb_formulas_all_sections_ok": true
+      }
+    },
+    "ber_rxbitcnt_sar_and_static_controls": {
+      "pass": true,
+      "detail": {
+        "opta_ber_bits": 20,
+        "optb_ber_bits": 32,
+        "zero_pdn_agg_hijack": true
+      }
+    },
+    "eval_pcb_bounded_rails_and_erc_sync": {
+      "pass": true,
+      "detail": {
+        "kicad_vdpwr_open_V": 1.317,
+        "kicad_vapwr_open_V": 3.297,
+        "kicad_single_pin_nets": "0/77",
+        "doc_vdp_max_vals": [
+          1.306,
+          1.306
+        ],
+        "doc_vap_max_vals": [
+          3.273,
+          3.297,
+          3.273
+        ],
+        "bad_vdp_over": [],
+        "bad_vap_over": []
+      }
+    },
+    "psrr_kelvin_and_ua4_limit_sync": {
+      "pass": true,
+      "detail": {
+        "ua4_limits_found_V": [
+          1.25,
+          1.25,
+          1.25
+        ],
+        "flawed_psrr_hits": [],
+        "has_kelvin_ua5_method": true
+      }
+    },
+    "phase_noise_aliasing_and_thermal_ceiling_sync": {
+      "pass": true,
+      "detail": {
+        "has_10logN_wideband": true,
+        "has_450ohm_164p5_ceiling": true,
+        "stale_163_removed": true
+      }
+    },
+    "mpw_probe_loopback_plan_sync": {
+      "pass": true,
+      "detail": {
+        "rtl_mpw_checks": {
+          "spi_id": "0x5A3C",
+          "cdr_off_at_reset": true,
+          "ber_latch_csr2_bit2": true,
+          "pma_lb_ovr_csr0e_bit7": true,
+          "ext_clk_mux_en_spi_direct": true,
+          "mash_reset_160_aligned": true
+        },
+        "missing_doc_tokens": []
+      }
+    },
+    "pcb_bom_platform_and_bench_limits_complete": {
+      "pass": true,
+      "detail": {
+        "total_required": 46,
+        "missing": []
+      }
+    },
+    "zero_banned_legacy_claims_and_portable": {
+      "pass": true,
+      "detail": {
+        "banned_hits": {}
+      }
+    },
+    "file_size_under_100kib": {
+      "pass": true,
+      "detail": {
+        "doc_bytes": 78324,
+        "script_bytes": 49534,
+        "limit_bytes": 102400
+      }
+    },
+    "mutation_self_test_7of7_caught": {
+      "pass": true,
+      "detail": {
+        "mutation_tests_caught": 7,
+        "mutation_tests_total": 7
+      }
+    }
+  },
+  "all_checks_pass": true,
+  "mutation_tests_caught": 7,
+  "mutation_tests_total": 7,
+  "mutation_self_test": {
+    "mutation_tests_caught": 7,
+    "mutation_tests_total": 7,
+    "all_mutations_caught": true,
+    "cases": {
+      "mut1_csr_addr": {
+        "description": "Mutate Option B CSR 0x0D (vco_fcnt_val) -> 0x1D in \u00a72.2 table",
+        "caught": true,
+        "triggered_gates": [
+          "csr_table_rows_exact_sync"
+        ]
+      },
+      "mut2_atest_bit": {
+        "description": "Mutate ATEST code 001 (V_LDO_HALF) -> 011 in \u00a71.3 table",
+        "caught": true,
+        "triggered_gates": [
+          "opta_atest_8to1_exact_match"
+        ]
+      },
+      "mut3_divider_formula": {
+        "description": "Mutate Option B VCO divider formula / 4 -> / 2 in \u00a72.2",
+        "caught": true,
+        "triggered_gates": [
+          "fcnt_widths_and_formulas_sync"
+        ]
+      },
+      "mut4_vdpwr_max_v": {
+        "description": "Mutate VDPWR open-pot max 1.317 V -> 1.341 V in \u00a73",
+        "caught": true,
+        "triggered_gates": [
+          "zero_banned_legacy_claims_and_portable"
+        ]
+      },
+      "mut5_vapwr_max_v": {
+        "description": "Mutate VAPWR open-pot max 3.297 V -> 3.442 V in \u00a73",
+        "caught": true,
+        "triggered_gates": [
+          "eval_pcb_bounded_rails_and_erc_sync",
+          "zero_banned_legacy_claims_and_portable"
+        ]
+      },
+      "mut6_port_count": {
+        "description": "Mutate Option B port count 45 -> 46 in \u00a70.2 (single site)",
+        "caught": true,
+        "triggered_gates": [
+          "cdl_port_counts_and_zero_rogue"
+        ]
+      },
+      "mut7_ua4_limit_and_psrr": {
+        "description": "Mutate ua[4] hardware ceiling <= 1.250 V -> <= 1.500 V & inject flawed S21_LDO - S21_REF",
+        "caught": true,
+        "triggered_gates": [
+          "psrr_kelvin_and_ua4_limit_sync",
+          "zero_banned_legacy_claims_and_portable"
+        ]
+      }
+    }
+  }
+}

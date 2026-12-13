@@ -1,11 +1,180 @@
-* Golden CDL for SiGeLink-Ultra Rev 4 4-Coil 3-Tile GSSG Pad-Ring (TX + Dedicated RX + EXT_CLK)
-* Split VCC_TX / VCC_RX / VCC_CLK domains + Unified TM2/TM1/M1-M5 VSS Ground Plane + 6x nmoscl_2!
-.INCLUDE sg13g2_hsio_tx_pad_macro.cdl
-.INCLUDE sg13g2_hsio_rx_pad_tile.cdl
-.INCLUDE sg13g2_hsio_extclk_pad_tile.cdl
+* Golden CDL for Pure Passive Bridged-T 3-Tile GSSG RF Pad-Ring (Rev 6.2)
+* Golden CDL for Pure Passive Constant-R Bridged-T RF Pad Tile (sg13g2_hsio_tx_pad_macro)
+* 1:1 synced to canonical_params.json (hsio_tcoil_pad_v5 + esd_rc_rail_clamp_v5) & openEMS tcoil_pad_bridged
+.SUBCKT sg13g2_hsio_tx_pad_macro VSS VCC_ESD_TX CORE_N CORE_P TERM_N TERM_P TXN TXP
+* Bridged T-Coils: LA=PAD, LC=CORE (ESD+core), LB=TERM (inductor3 w=4u s=2.1u d=42.36u nr_r=2)
+L_TC_N TXN CORE_N TERM_N VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+L_TC_P TXP CORE_P TERM_P VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+* Real foundry cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) constant-R bridge across LA-LB
+C_BR_N TXN CB_N cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+C_BR_P TXP CB_P cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+R_BR_N CB_N TERM_N rsil w=4u l=1.2u m=1
+R_BR_P CB_P TERM_P rsil w=4u l=1.2u m=1
+* Foundry 2x parallel 2kV ESD diodes absorbed at center tap LC (CORE_N/P)
+D_VDD_N1 VCC_ESD_TX CORE_N VSS diodevdd_2kv
+D_VDD_N2 VCC_ESD_TX CORE_N VSS diodevdd_2kv
+D_VDD_P1 VCC_ESD_TX CORE_P VSS diodevdd_2kv
+D_VDD_P2 VCC_ESD_TX CORE_P VSS diodevdd_2kv
+D_VSS_N1 VCC_ESD_TX CORE_N VSS diodevss_2kv
+D_VSS_N2 VCC_ESD_TX CORE_N VSS diodevss_2kv
+D_VSS_P1 VCC_ESD_TX CORE_P VSS diodevss_2kv
+D_VSS_P2 VCC_ESD_TX CORE_P VSS diodevss_2kv
+* Foundry esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap + HV inv + 24x 200u/0.6u big-FET + nmoscl_4)
+R_RC VCC_ESD_TX RC_NODE rhigh w=1u l=72u m=1
+M_CAP_0 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_1 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_2 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_3 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_4 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_5 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_INV_P NGATE RC_NODE VCC_ESD_TX VCC_ESD_TX sg13_hv_pmos W=240u L=0.6u m=1
+M_INV_N NGATE RC_NODE VSS VSS sg13_hv_nmos W=40u L=0.6u m=1
+M_BIG_0 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_1 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_2 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_3 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_4 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_5 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_6 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_7 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_8 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_9 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_10 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_11 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_12 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_13 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_14 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_15 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_16 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_17 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_18 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_19 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_20 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_21 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_22 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_23 VCC_ESD_TX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+D_GG VCC_ESD_TX VSS nmoscl_4
+R_PTAP VSS VSS ptap1 A=192p P=192u
+.ENDS sg13g2_hsio_tx_pad_macro
 
-.SUBCKT sg13g2_hsio_gssg_padring_3tile VSS VCC_TX VCC_RX VCC_CLK VCM_RX VCM_CLK VBIAS DIN_P DIN_N RX_BN RX_BP TXN TXP RXN RXP EXT_CLKN EXT_CLKP
-X_TX  VSS VCC_TX  VBIAS  DIN_P DIN_N TXN TXP sg13g2_hsio_tx_pad_macro
-X_RX  VSS VCC_RX  VCM_RX RX_BN RX_BP RXN RXP sg13g2_hsio_rx_pad_tile
-X_CLK VSS VCM_CLK VCC_CLK EXT_CLKN EXT_CLKP  sg13g2_hsio_extclk_pad_tile
+* Golden CDL for Pure Passive Constant-R Bridged-T RF Pad Tile (sg13g2_hsio_rx_pad_tile)
+* 1:1 synced to canonical_params.json (hsio_tcoil_pad_v5 + esd_rc_rail_clamp_v5) & openEMS tcoil_pad_bridged
+.SUBCKT sg13g2_hsio_rx_pad_tile VSS VCC_ESD_RX CORE_N CORE_P TERM_N TERM_P RXN RXP
+* Bridged T-Coils: LA=PAD, LC=CORE (ESD+core), LB=TERM (inductor3 w=4u s=2.1u d=42.36u nr_r=2)
+L_TC_N RXN CORE_N TERM_N VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+L_TC_P RXP CORE_P TERM_P VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+* Real foundry cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) constant-R bridge across LA-LB
+C_BR_N RXN CB_N cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+C_BR_P RXP CB_P cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+R_BR_N CB_N TERM_N rsil w=4u l=1.2u m=1
+R_BR_P CB_P TERM_P rsil w=4u l=1.2u m=1
+* Foundry 2x parallel 2kV ESD diodes absorbed at center tap LC (CORE_N/P)
+D_VDD_N1 VCC_ESD_RX CORE_N VSS diodevdd_2kv
+D_VDD_N2 VCC_ESD_RX CORE_N VSS diodevdd_2kv
+D_VDD_P1 VCC_ESD_RX CORE_P VSS diodevdd_2kv
+D_VDD_P2 VCC_ESD_RX CORE_P VSS diodevdd_2kv
+D_VSS_N1 VCC_ESD_RX CORE_N VSS diodevss_2kv
+D_VSS_N2 VCC_ESD_RX CORE_N VSS diodevss_2kv
+D_VSS_P1 VCC_ESD_RX CORE_P VSS diodevss_2kv
+D_VSS_P2 VCC_ESD_RX CORE_P VSS diodevss_2kv
+* Foundry esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap + HV inv + 24x 200u/0.6u big-FET + nmoscl_4)
+R_RC VCC_ESD_RX RC_NODE rhigh w=1u l=72u m=1
+M_CAP_0 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_1 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_2 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_3 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_4 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_5 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_INV_P NGATE RC_NODE VCC_ESD_RX VCC_ESD_RX sg13_hv_pmos W=240u L=0.6u m=1
+M_INV_N NGATE RC_NODE VSS VSS sg13_hv_nmos W=40u L=0.6u m=1
+M_BIG_0 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_1 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_2 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_3 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_4 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_5 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_6 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_7 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_8 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_9 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_10 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_11 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_12 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_13 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_14 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_15 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_16 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_17 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_18 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_19 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_20 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_21 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_22 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_23 VCC_ESD_RX NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+D_GG VCC_ESD_RX VSS nmoscl_4
+R_PTAP VSS VSS ptap1 A=192p P=192u
+.ENDS sg13g2_hsio_rx_pad_tile
+
+* Golden CDL for Pure Passive Constant-R Bridged-T RF Pad Tile (sg13g2_hsio_extclk_pad_tile)
+* 1:1 synced to canonical_params.json (hsio_tcoil_pad_v5 + esd_rc_rail_clamp_v5) & openEMS tcoil_pad_bridged
+.SUBCKT sg13g2_hsio_extclk_pad_tile VSS VCC_ESD_CLK CORE_N CORE_P TERM_N TERM_P EXT_CLKN EXT_CLKP
+* Bridged T-Coils: LA=PAD, LC=CORE (ESD+core), LB=TERM (inductor3 w=4u s=2.1u d=42.36u nr_r=2)
+L_TC_N EXT_CLKN CORE_N TERM_N VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+L_TC_P EXT_CLKP CORE_P TERM_P VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+* Real foundry cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) constant-R bridge across LA-LB
+C_BR_N EXT_CLKN CB_N cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+C_BR_P EXT_CLKP CB_P cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+R_BR_N CB_N TERM_N rsil w=4u l=1.2u m=1
+R_BR_P CB_P TERM_P rsil w=4u l=1.2u m=1
+* Foundry 2x parallel 2kV ESD diodes absorbed at center tap LC (CORE_N/P)
+D_VDD_N1 VCC_ESD_CLK CORE_N VSS diodevdd_2kv
+D_VDD_N2 VCC_ESD_CLK CORE_N VSS diodevdd_2kv
+D_VDD_P1 VCC_ESD_CLK CORE_P VSS diodevdd_2kv
+D_VDD_P2 VCC_ESD_CLK CORE_P VSS diodevdd_2kv
+D_VSS_N1 VCC_ESD_CLK CORE_N VSS diodevss_2kv
+D_VSS_N2 VCC_ESD_CLK CORE_N VSS diodevss_2kv
+D_VSS_P1 VCC_ESD_CLK CORE_P VSS diodevss_2kv
+D_VSS_P2 VCC_ESD_CLK CORE_P VSS diodevss_2kv
+* Foundry esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap + HV inv + 24x 200u/0.6u big-FET + nmoscl_4)
+R_RC VCC_ESD_CLK RC_NODE rhigh w=1u l=72u m=1
+M_CAP_0 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_1 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_2 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_3 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_4 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_CAP_5 VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1
+M_INV_P NGATE RC_NODE VCC_ESD_CLK VCC_ESD_CLK sg13_hv_pmos W=240u L=0.6u m=1
+M_INV_N NGATE RC_NODE VSS VSS sg13_hv_nmos W=40u L=0.6u m=1
+M_BIG_0 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_1 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_2 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_3 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_4 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_5 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_6 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_7 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_8 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_9 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_10 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_11 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_12 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_13 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_14 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_15 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_16 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_17 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_18 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_19 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_20 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_21 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_22 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+M_BIG_23 VCC_ESD_CLK NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1
+D_GG VCC_ESD_CLK VSS nmoscl_4
+R_PTAP VSS VSS ptap1 A=192p P=192u
+.ENDS sg13g2_hsio_extclk_pad_tile
+
+.SUBCKT sg13g2_hsio_gssg_padring_3tile VSS VCC_ESD_TX VCC_ESD_RX VCC_ESD_CLK TX_CORE_N TX_CORE_P TX_TERM_N TX_TERM_P TXN TXP RX_CORE_N RX_CORE_P RX_TERM_N RX_TERM_P RXN RXP EXTCLK_CORE_N EXTCLK_CORE_P EXTCLK_TERM_N EXTCLK_TERM_P EXT_CLKN EXT_CLKP
+X_TX  VSS VCC_ESD_TX  TX_CORE_N     TX_CORE_P     TX_TERM_N     TX_TERM_P     TXN      TXP      sg13g2_hsio_tx_pad_macro
+X_RX  VSS VCC_ESD_RX  RX_CORE_N     RX_CORE_P     RX_TERM_N     RX_TERM_P     RXN      RXP      sg13g2_hsio_rx_pad_tile
+X_CLK VSS VCC_ESD_CLK EXTCLK_CORE_N EXTCLK_CORE_P EXTCLK_TERM_N EXTCLK_TERM_P EXT_CLKN EXT_CLKP sg13g2_hsio_extclk_pad_tile
 .ENDS sg13g2_hsio_gssg_padring_3tile

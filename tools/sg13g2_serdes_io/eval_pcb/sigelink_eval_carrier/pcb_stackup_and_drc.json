@@ -1,0 +1,80 @@
+{
+  "board_name": "SiGeLink-Ultra Companion Evaluation Carrier (Rev 6.4 Hardened)",
+  "pcb_dimensions_mm": [
+    120.0,
+    90.0
+  ],
+  "layer_count": 4,
+  "stackup": [
+    {
+      "layer": "L1 (Top RF + Digital)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "material": "Copper + ENIG"
+    },
+    {
+      "dielectric": "Core1 (RF)",
+      "material": "Rogers RO4350B",
+      "er_10ghz": 3.66,
+      "df_10ghz": 0.0037,
+      "thickness_um": 254.0
+    },
+    {
+      "layer": "L2 (Solid RF GND)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "material": "Solid unbroken GND plane"
+    },
+    {
+      "dielectric": "Prepreg (Core)",
+      "material": "FR-4 (Isola 370HR)",
+      "er_10ghz": 4.04,
+      "thickness_um": 1000.0
+    },
+    {
+      "layer": "L3 (Power Planes)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "material": "Split +5V0_ANA / -5V0_ANA / +3V3_IO / VDPWR / VAPWR"
+    },
+    {
+      "dielectric": "Prepreg (Bot)",
+      "material": "FR-4 (Isola 370HR)",
+      "er_10ghz": 4.04,
+      "thickness_um": 200.0
+    },
+    {
+      "layer": "L4 (Bottom Low-Speed)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "material": "Copper + ENIG"
+    }
+  ],
+  "rf_geometry": {
+    "cpwg_50ohm_w_um": 460.0,
+    "cpwg_50ohm_gap_um": 200.0,
+    "diff_100ohm_w_um": 360.0,
+    "diff_100ohm_s_um": 220.0,
+    "gnd_via_fence_pitch_mm": 1.2
+  },
+  "on_board_calibration_coupons": [
+    {
+      "name": "PCB_THRU_20MM",
+      "type": "50 Ohm CPWG Thru",
+      "length_mm": 20.0,
+      "connectors": "2x End-Launch SMA (142-0701-851)"
+    },
+    {
+      "name": "PCB_TRL_LINE_30MM",
+      "type": "50 Ohm CPWG Delay Line",
+      "length_mm": 30.0,
+      "connectors": "2x End-Launch SMA"
+    },
+    {
+      "name": "PCB_TRL_SHORT",
+      "type": "50 Ohm CPWG Reflect Short",
+      "length_mm": 10.0,
+      "connectors": "1x End-Launch SMA"
+    }
+  ]
+}

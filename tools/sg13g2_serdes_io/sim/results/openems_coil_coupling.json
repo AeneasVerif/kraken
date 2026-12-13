@@ -1,0 +1,1594 @@
+{
+  "schema_version": "1.0-pml8-multi-coil-crosstalk",
+  "solver": {
+    "engine": "openEMS 3D FDTD (headless XML+Run, no AppCSXCAD)",
+    "stackup_xml": "ihp-sg13g2/libs.tech/openems/openems_ihp_sg13g2/workflow/SG13G2.xml",
+    "boundary_conditions": [
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8",
+      "PML_8"
+    ],
+    "margin_um": 70.0,
+    "air_around_um": 70.0,
+    "end_criteria_dB": -40.0,
+    "max_timesteps": 250000,
+    "freq_sweep_GHz": [
+      0.0,
+      40.0,
+      201
+    ],
+    "diff_port_Z0_ohm": 100.0,
+    "script": "sim/run_openems_crosstalk.py",
+    "touchstone_dir": "sim/openems_work_v2",
+    "elapsed_s": 0.0
+  },
+  "cases": {
+    "tx_tcoil_to_vco_250u": {
+      "pair_type": "tx_to_vco",
+      "separation_um": 250.0,
+      "s4p_file": "tx_tcoil_to_vco_250u.s4p",
+      "diff_s2p_file": "tx_tcoil_to_vco_250u_diff.s2p",
+      "reciprocity_check_16GHz_max_dS": 5e-06,
+      "mesh": {
+        "mesh_lines_xyz": [
+          172,
+          119,
+          36
+        ],
+        "total_cells": 736848,
+        "min_cell_um": [
+          0.8967,
+          0.8885,
+          0.4
+        ],
+        "refined_cell_um": 1.1,
+        "port_trace_convergence": {
+          "P1": {
+            "t_end_ps": 287.3,
+            "port_tail_dB": -100.4
+          },
+          "P2": {
+            "t_end_ps": 317.3,
+            "port_tail_dB": -100.2
+          },
+          "P3": {
+            "t_end_ps": 292.3,
+            "port_tail_dB": -96.9
+          }
+        }
+      },
+      "geometry": {
+        "gds": "tx_tcoil_to_vco_250u.gds",
+        "separation_um": 250.0,
+        "coils": [
+          {
+            "label": "tx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              -125.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              -159.29,
+              -68.29,
+              -90.71,
+              34.29
+            ],
+            "halo_bbox_um": [
+              -186.3,
+              -80.29,
+              -63.7,
+              61.31
+            ]
+          },
+          {
+            "label": "vco_mid_285ph",
+            "w_um": 5.0,
+            "s_um": 2.1,
+            "d_um": 71.0,
+            "nr_r": 2,
+            "ring_center_um": [
+              125.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              74.39,
+              -84.61,
+              175.61,
+              50.61
+            ],
+            "halo_bbox_um": [
+              47.38,
+              -96.61,
+              202.62,
+              77.63
+            ]
+          }
+        ]
+      },
+      "by_freq": {
+        "2GHz": {
+          "freq_ghz": 2.0,
+          "S_dd21_dB": -74.45,
+          "S_dd21_mag": 0.000189,
+          "M_imag_pH": -0.4168,
+          "M_mag_pH": 0.7911,
+          "k_12": 0.001819,
+          "L1_diff_pH": 332.15,
+          "L2_diff_pH": 569.17,
+          "Z_dd21_mag_ohm": 0.00994
+        },
+        "8GHz": {
+          "freq_ghz": 8.0,
+          "S_dd21_dB": -67.41,
+          "S_dd21_mag": 0.000426,
+          "M_imag_pH": -0.4595,
+          "M_mag_pH": 0.4722,
+          "k_12": 0.001116,
+          "L1_diff_pH": 320.13,
+          "L2_diff_pH": 558.82,
+          "Z_dd21_mag_ohm": 0.02374
+        },
+        "10GHz": {
+          "freq_ghz": 10.0,
+          "S_dd21_dB": -67.08,
+          "S_dd21_mag": 0.000442,
+          "M_imag_pH": -0.4041,
+          "M_mag_pH": 0.4046,
+          "k_12": 0.000956,
+          "L1_diff_pH": 318.96,
+          "L2_diff_pH": 561.65,
+          "Z_dd21_mag_ohm": 0.02542
+        },
+        "12GHz": {
+          "freq_ghz": 12.0,
+          "S_dd21_dB": -64.37,
+          "S_dd21_mag": 0.000605,
+          "M_imag_pH": -0.4773,
+          "M_mag_pH": 0.478,
+          "k_12": 0.001126,
+          "L1_diff_pH": 318.37,
+          "L2_diff_pH": 566.43,
+          "Z_dd21_mag_ohm": 0.03604
+        },
+        "14GHz": {
+          "freq_ghz": 14.0,
+          "S_dd21_dB": -62.64,
+          "S_dd21_mag": 0.000738,
+          "M_imag_pH": -0.5205,
+          "M_mag_pH": 0.5209,
+          "k_12": 0.001219,
+          "L1_diff_pH": 318.46,
+          "L2_diff_pH": 573.32,
+          "Z_dd21_mag_ohm": 0.04582
+        },
+        "16GHz": {
+          "freq_ghz": 16.0,
+          "S_dd21_dB": -61.83,
+          "S_dd21_mag": 0.00081,
+          "M_imag_pH": -0.5173,
+          "M_mag_pH": 0.5246,
+          "k_12": 0.001217,
+          "L1_diff_pH": 319.13,
+          "L2_diff_pH": 582.5,
+          "Z_dd21_mag_ohm": 0.05274
+        },
+        "20GHz": {
+          "freq_ghz": 20.0,
+          "S_dd21_dB": -62.14,
+          "S_dd21_mag": 0.000782,
+          "M_imag_pH": -0.4362,
+          "M_mag_pH": 0.453,
+          "k_12": 0.001024,
+          "L1_diff_pH": 322.13,
+          "L2_diff_pH": 608.14,
+          "Z_dd21_mag_ohm": 0.05693
+        },
+        "28GHz": {
+          "freq_ghz": 28.0,
+          "S_dd21_dB": -61.83,
+          "S_dd21_mag": 0.00081,
+          "M_imag_pH": -0.453,
+          "M_mag_pH": 0.4535,
+          "k_12": 0.000939,
+          "L1_diff_pH": 334.4,
+          "L2_diff_pH": 698.37,
+          "Z_dd21_mag_ohm": 0.07979
+        },
+        "36GHz": {
+          "freq_ghz": 36.0,
+          "S_dd21_dB": -58.97,
+          "S_dd21_mag": 0.001126,
+          "M_imag_pH": -0.7559,
+          "M_mag_pH": 0.7635,
+          "k_12": 0.001362,
+          "L1_diff_pH": 355.63,
+          "L2_diff_pH": 884.28,
+          "Z_dd21_mag_ohm": 0.17271
+        }
+      },
+      "sweep_2_36GHz": {
+        "freq_GHz": [
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0,
+          13.0,
+          14.0,
+          15.0,
+          16.0,
+          17.0,
+          18.0,
+          19.0,
+          20.0,
+          21.0,
+          22.0,
+          23.0,
+          24.0,
+          25.0,
+          26.0,
+          27.0,
+          28.0,
+          29.0,
+          30.0,
+          31.0,
+          32.0,
+          33.0,
+          34.0,
+          35.0,
+          36.0
+        ],
+        "S_dd21_dB": [
+          -74.45,
+          -80.61,
+          -75.81,
+          -68.76,
+          -66.23,
+          -66.13,
+          -67.41,
+          -68.18,
+          -67.08,
+          -65.56,
+          -64.37,
+          -63.42,
+          -62.64,
+          -62.1,
+          -61.83,
+          -61.78,
+          -61.84,
+          -61.97,
+          -62.14,
+          -62.35,
+          -62.55,
+          -62.68,
+          -62.68,
+          -62.6,
+          -62.43,
+          -62.18,
+          -61.83,
+          -61.44,
+          -61.05,
+          -60.67,
+          -60.28,
+          -59.89,
+          -59.55,
+          -59.25,
+          -58.97
+        ],
+        "M_mag_pH": [
+          0.7911,
+          0.2613,
+          0.3431,
+          0.6232,
+          0.7025,
+          0.6169,
+          0.4722,
+          0.39,
+          0.4046,
+          0.4464,
+          0.478,
+          0.5019,
+          0.5209,
+          0.5296,
+          0.5246,
+          0.5097,
+          0.4909,
+          0.4719,
+          0.453,
+          0.4347,
+          0.419,
+          0.4091,
+          0.4064,
+          0.4096,
+          0.4178,
+          0.4321,
+          0.4535,
+          0.4801,
+          0.5095,
+          0.5421,
+          0.5798,
+          0.622,
+          0.6661,
+          0.7122,
+          0.7635
+        ]
+      },
+      "vco_injection_pulling": {
+        "assumptions": {
+          "I_tx_pp_mA": 25.0,
+          "I_tx_sin_pk_mA": 12.5,
+          "I_tx_nrz_fundamental_pk_mA": 15.915,
+          "V_vco_tank_ppd_V": 1.2,
+          "V_vco_tank_pk_V": 0.6,
+          "formula_f_lock": "f_L = (f0 / 2) * (2*pi*f0 * |M_dd| * I_tx_pk) / V_tank_pk",
+          "formula_spur_dBc": "20*log10(f_L / (2 * delta_f)) for delta_f >> f_L",
+          "formula_DJ_fs_pp": "DJ_pp = f_L / (pi * f0 * delta_f) * 1e15"
+        },
+        "by_vco_freq": {
+          "10GHz": {
+            "M_mag_pH": 0.4046,
+            "V_ind_sin_pk_uV": 317.77,
+            "V_ind_nrz_pk_uV": 404.6,
+            "adler_lock_range_sin_MHz": 2.6481,
+            "adler_lock_range_nrz_MHz": 3.3717,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -31.54,
+                "spur_nrz_fund_dBc": -29.44,
+                "DJ_sin_fs_pp": 1685.83,
+                "DJ_nrz_fund_fs_pp": 2146.47
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -37.56,
+                "spur_nrz_fund_dBc": -35.46,
+                "DJ_sin_fs_pp": 842.92,
+                "DJ_nrz_fund_fs_pp": 1073.23
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -45.52,
+                "spur_nrz_fund_dBc": -43.42,
+                "DJ_sin_fs_pp": 337.17,
+                "DJ_nrz_fund_fs_pp": 429.29
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -51.54,
+                "spur_nrz_fund_dBc": -49.44,
+                "DJ_sin_fs_pp": 168.58,
+                "DJ_nrz_fund_fs_pp": 214.65
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -57.56,
+                "spur_nrz_fund_dBc": -55.46,
+                "DJ_sin_fs_pp": 84.29,
+                "DJ_nrz_fund_fs_pp": 107.32
+              }
+            }
+          },
+          "14GHz": {
+            "M_mag_pH": 0.5209,
+            "V_ind_sin_pk_uV": 572.76,
+            "V_ind_nrz_pk_uV": 729.26,
+            "adler_lock_range_sin_MHz": 6.6822,
+            "adler_lock_range_nrz_MHz": 8.508,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -23.5,
+                "spur_nrz_fund_dBc": -21.4,
+                "DJ_sin_fs_pp": 3038.58,
+                "DJ_nrz_fund_fs_pp": 3868.84
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -29.52,
+                "spur_nrz_fund_dBc": -27.42,
+                "DJ_sin_fs_pp": 1519.29,
+                "DJ_nrz_fund_fs_pp": 1934.42
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -37.48,
+                "spur_nrz_fund_dBc": -35.38,
+                "DJ_sin_fs_pp": 607.72,
+                "DJ_nrz_fund_fs_pp": 773.77
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -43.5,
+                "spur_nrz_fund_dBc": -41.4,
+                "DJ_sin_fs_pp": 303.86,
+                "DJ_nrz_fund_fs_pp": 386.88
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -49.52,
+                "spur_nrz_fund_dBc": -47.42,
+                "DJ_sin_fs_pp": 151.93,
+                "DJ_nrz_fund_fs_pp": 193.44
+              }
+            }
+          },
+          "16GHz": {
+            "M_mag_pH": 0.5246,
+            "V_ind_sin_pk_uV": 659.23,
+            "V_ind_nrz_pk_uV": 839.36,
+            "adler_lock_range_sin_MHz": 8.7898,
+            "adler_lock_range_nrz_MHz": 11.1915,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -21.12,
+                "spur_nrz_fund_dBc": -19.02,
+                "DJ_sin_fs_pp": 3497.33,
+                "DJ_nrz_fund_fs_pp": 4452.94
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -27.14,
+                "spur_nrz_fund_dBc": -25.04,
+                "DJ_sin_fs_pp": 1748.67,
+                "DJ_nrz_fund_fs_pp": 2226.47
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -35.1,
+                "spur_nrz_fund_dBc": -33.0,
+                "DJ_sin_fs_pp": 699.47,
+                "DJ_nrz_fund_fs_pp": 890.59
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -41.12,
+                "spur_nrz_fund_dBc": -39.02,
+                "DJ_sin_fs_pp": 349.73,
+                "DJ_nrz_fund_fs_pp": 445.29
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -47.14,
+                "spur_nrz_fund_dBc": -45.04,
+                "DJ_sin_fs_pp": 174.87,
+                "DJ_nrz_fund_fs_pp": 222.65
+              }
+            }
+          }
+        }
+      }
+    },
+    "tx_tcoil_to_vco_450u": {
+      "pair_type": "tx_to_vco",
+      "separation_um": 450.0,
+      "s4p_file": "tx_tcoil_to_vco_450u.s4p",
+      "diff_s2p_file": "tx_tcoil_to_vco_450u_diff.s2p",
+      "reciprocity_check_16GHz_max_dS": 3e-06,
+      "mesh": {
+        "mesh_lines_xyz": [
+          179,
+          119,
+          36
+        ],
+        "total_cells": 766836,
+        "min_cell_um": [
+          0.8967,
+          0.8885,
+          0.4
+        ],
+        "refined_cell_um": 1.1,
+        "port_trace_convergence": {
+          "P1": {
+            "t_end_ps": 284.8,
+            "port_tail_dB": -100.2
+          },
+          "P2": {
+            "t_end_ps": 277.3,
+            "port_tail_dB": -100.4
+          },
+          "P3": {
+            "t_end_ps": 304.8,
+            "port_tail_dB": -96.5
+          }
+        }
+      },
+      "geometry": {
+        "gds": "tx_tcoil_to_vco_450u.gds",
+        "separation_um": 450.0,
+        "coils": [
+          {
+            "label": "tx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              -225.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              -259.29,
+              -68.29,
+              -190.71,
+              34.29
+            ],
+            "halo_bbox_um": [
+              -286.3,
+              -80.29,
+              -163.7,
+              61.31
+            ]
+          },
+          {
+            "label": "vco_mid_285ph",
+            "w_um": 5.0,
+            "s_um": 2.1,
+            "d_um": 71.0,
+            "nr_r": 2,
+            "ring_center_um": [
+              225.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              174.39,
+              -84.61,
+              275.61,
+              50.61
+            ],
+            "halo_bbox_um": [
+              147.38,
+              -96.61,
+              302.62,
+              77.63
+            ]
+          }
+        ]
+      },
+      "by_freq": {
+        "2GHz": {
+          "freq_ghz": 2.0,
+          "S_dd21_dB": -84.72,
+          "S_dd21_mag": 5.8e-05,
+          "M_imag_pH": -0.0708,
+          "M_mag_pH": 0.2426,
+          "k_12": 0.000558,
+          "L1_diff_pH": 332.0,
+          "L2_diff_pH": 569.32,
+          "Z_dd21_mag_ohm": 0.00305
+        },
+        "8GHz": {
+          "freq_ghz": 8.0,
+          "S_dd21_dB": -76.6,
+          "S_dd21_mag": 0.000148,
+          "M_imag_pH": -0.1286,
+          "M_mag_pH": 0.1639,
+          "k_12": 0.000387,
+          "L1_diff_pH": 320.19,
+          "L2_diff_pH": 558.72,
+          "Z_dd21_mag_ohm": 0.00824
+        },
+        "10GHz": {
+          "freq_ghz": 10.0,
+          "S_dd21_dB": -73.58,
+          "S_dd21_mag": 0.000209,
+          "M_imag_pH": -0.1798,
+          "M_mag_pH": 0.1915,
+          "k_12": 0.000452,
+          "L1_diff_pH": 318.91,
+          "L2_diff_pH": 561.71,
+          "Z_dd21_mag_ohm": 0.01203
+        },
+        "12GHz": {
+          "freq_ghz": 12.0,
+          "S_dd21_dB": -74.86,
+          "S_dd21_mag": 0.000181,
+          "M_imag_pH": -0.0657,
+          "M_mag_pH": 0.1429,
+          "k_12": 0.000337,
+          "L1_diff_pH": 318.39,
+          "L2_diff_pH": 566.38,
+          "Z_dd21_mag_ohm": 0.01078
+        },
+        "14GHz": {
+          "freq_ghz": 14.0,
+          "S_dd21_dB": -78.24,
+          "S_dd21_mag": 0.000123,
+          "M_imag_pH": 0.0212,
+          "M_mag_pH": 0.0865,
+          "k_12": 0.000203,
+          "L1_diff_pH": 318.43,
+          "L2_diff_pH": 573.34,
+          "Z_dd21_mag_ohm": 0.00761
+        },
+        "16GHz": {
+          "freq_ghz": 16.0,
+          "S_dd21_dB": -82.41,
+          "S_dd21_mag": 7.6e-05,
+          "M_imag_pH": 0.0489,
+          "M_mag_pH": 0.0491,
+          "k_12": 0.000114,
+          "L1_diff_pH": 319.13,
+          "L2_diff_pH": 582.45,
+          "Z_dd21_mag_ohm": 0.00493
+        },
+        "20GHz": {
+          "freq_ghz": 20.0,
+          "S_dd21_dB": -75.2,
+          "S_dd21_mag": 0.000174,
+          "M_imag_pH": -0.0261,
+          "M_mag_pH": 0.1007,
+          "k_12": 0.000227,
+          "L1_diff_pH": 322.13,
+          "L2_diff_pH": 608.1,
+          "Z_dd21_mag_ohm": 0.01265
+        },
+        "28GHz": {
+          "freq_ghz": 28.0,
+          "S_dd21_dB": -69.23,
+          "S_dd21_mag": 0.000345,
+          "M_imag_pH": -0.1887,
+          "M_mag_pH": 0.1934,
+          "k_12": 0.0004,
+          "L1_diff_pH": 334.39,
+          "L2_diff_pH": 698.35,
+          "Z_dd21_mag_ohm": 0.03403
+        },
+        "36GHz": {
+          "freq_ghz": 36.0,
+          "S_dd21_dB": -69.85,
+          "S_dd21_mag": 0.000322,
+          "M_imag_pH": -0.2066,
+          "M_mag_pH": 0.2181,
+          "k_12": 0.000389,
+          "L1_diff_pH": 355.62,
+          "L2_diff_pH": 884.24,
+          "Z_dd21_mag_ohm": 0.04933
+        }
+      },
+      "sweep_2_36GHz": {
+        "freq_GHz": [
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0,
+          13.0,
+          14.0,
+          15.0,
+          16.0,
+          17.0,
+          18.0,
+          19.0,
+          20.0,
+          21.0,
+          22.0,
+          23.0,
+          24.0,
+          25.0,
+          26.0,
+          27.0,
+          28.0,
+          29.0,
+          30.0,
+          31.0,
+          32.0,
+          33.0,
+          34.0,
+          35.0,
+          36.0
+        ],
+        "S_dd21_dB": [
+          -84.72,
+          -80.6,
+          -79.63,
+          -82.09,
+          -88.28,
+          -81.74,
+          -76.6,
+          -74.29,
+          -73.58,
+          -73.89,
+          -74.86,
+          -76.3,
+          -78.24,
+          -80.62,
+          -82.41,
+          -81.64,
+          -79.31,
+          -77.06,
+          -75.2,
+          -73.68,
+          -72.48,
+          -71.55,
+          -70.84,
+          -70.28,
+          -69.83,
+          -69.47,
+          -69.23,
+          -69.1,
+          -69.05,
+          -69.04,
+          -69.08,
+          -69.18,
+          -69.37,
+          -69.61,
+          -69.85
+        ],
+        "M_mag_pH": [
+          0.2426,
+          0.2615,
+          0.2209,
+          0.1343,
+          0.0555,
+          0.1022,
+          0.1639,
+          0.1928,
+          0.1915,
+          0.171,
+          0.1429,
+          0.114,
+          0.0865,
+          0.0628,
+          0.0491,
+          0.0518,
+          0.0657,
+          0.083,
+          0.1007,
+          0.1178,
+          0.1336,
+          0.1473,
+          0.1589,
+          0.1691,
+          0.1783,
+          0.1866,
+          0.1934,
+          0.1987,
+          0.2029,
+          0.2069,
+          0.2105,
+          0.2133,
+          0.2149,
+          0.2162,
+          0.2181
+        ]
+      },
+      "vco_injection_pulling": {
+        "assumptions": {
+          "I_tx_pp_mA": 25.0,
+          "I_tx_sin_pk_mA": 12.5,
+          "I_tx_nrz_fundamental_pk_mA": 15.915,
+          "V_vco_tank_ppd_V": 1.2,
+          "V_vco_tank_pk_V": 0.6,
+          "formula_f_lock": "f_L = (f0 / 2) * (2*pi*f0 * |M_dd| * I_tx_pk) / V_tank_pk",
+          "formula_spur_dBc": "20*log10(f_L / (2 * delta_f)) for delta_f >> f_L",
+          "formula_DJ_fs_pp": "DJ_pp = f_L / (pi * f0 * delta_f) * 1e15"
+        },
+        "by_vco_freq": {
+          "10GHz": {
+            "M_mag_pH": 0.1915,
+            "V_ind_sin_pk_uV": 150.4,
+            "V_ind_nrz_pk_uV": 191.5,
+            "adler_lock_range_sin_MHz": 1.2534,
+            "adler_lock_range_nrz_MHz": 1.5958,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -38.04,
+                "spur_nrz_fund_dBc": -35.94,
+                "DJ_sin_fs_pp": 797.92,
+                "DJ_nrz_fund_fs_pp": 1015.94
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -44.06,
+                "spur_nrz_fund_dBc": -41.96,
+                "DJ_sin_fs_pp": 398.96,
+                "DJ_nrz_fund_fs_pp": 507.97
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -52.02,
+                "spur_nrz_fund_dBc": -49.92,
+                "DJ_sin_fs_pp": 159.58,
+                "DJ_nrz_fund_fs_pp": 203.19
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -58.04,
+                "spur_nrz_fund_dBc": -55.94,
+                "DJ_sin_fs_pp": 79.79,
+                "DJ_nrz_fund_fs_pp": 101.59
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -64.06,
+                "spur_nrz_fund_dBc": -61.96,
+                "DJ_sin_fs_pp": 39.9,
+                "DJ_nrz_fund_fs_pp": 50.8
+              }
+            }
+          },
+          "14GHz": {
+            "M_mag_pH": 0.0865,
+            "V_ind_sin_pk_uV": 95.11,
+            "V_ind_nrz_pk_uV": 121.1,
+            "adler_lock_range_sin_MHz": 1.1096,
+            "adler_lock_range_nrz_MHz": 1.4128,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -39.1,
+                "spur_nrz_fund_dBc": -37.0,
+                "DJ_sin_fs_pp": 504.58,
+                "DJ_nrz_fund_fs_pp": 642.46
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -45.12,
+                "spur_nrz_fund_dBc": -43.02,
+                "DJ_sin_fs_pp": 252.29,
+                "DJ_nrz_fund_fs_pp": 321.23
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -53.08,
+                "spur_nrz_fund_dBc": -50.98,
+                "DJ_sin_fs_pp": 100.92,
+                "DJ_nrz_fund_fs_pp": 128.49
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -59.1,
+                "spur_nrz_fund_dBc": -57.0,
+                "DJ_sin_fs_pp": 50.46,
+                "DJ_nrz_fund_fs_pp": 64.25
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -65.12,
+                "spur_nrz_fund_dBc": -63.02,
+                "DJ_sin_fs_pp": 25.23,
+                "DJ_nrz_fund_fs_pp": 32.12
+              }
+            }
+          },
+          "16GHz": {
+            "M_mag_pH": 0.0491,
+            "V_ind_sin_pk_uV": 61.7,
+            "V_ind_nrz_pk_uV": 78.56,
+            "adler_lock_range_sin_MHz": 0.8227,
+            "adler_lock_range_nrz_MHz": 1.0475,
+            "by_offset": {
+              "df_50MHz": {
+                "spur_sin_dBc": -41.7,
+                "spur_nrz_fund_dBc": -39.6,
+                "DJ_sin_fs_pp": 327.33,
+                "DJ_nrz_fund_fs_pp": 416.77
+              },
+              "df_100MHz": {
+                "spur_sin_dBc": -47.72,
+                "spur_nrz_fund_dBc": -45.62,
+                "DJ_sin_fs_pp": 163.67,
+                "DJ_nrz_fund_fs_pp": 208.39
+              },
+              "df_250MHz": {
+                "spur_sin_dBc": -55.67,
+                "spur_nrz_fund_dBc": -53.58,
+                "DJ_sin_fs_pp": 65.47,
+                "DJ_nrz_fund_fs_pp": 83.35
+              },
+              "df_500MHz": {
+                "spur_sin_dBc": -61.7,
+                "spur_nrz_fund_dBc": -59.6,
+                "DJ_sin_fs_pp": 32.73,
+                "DJ_nrz_fund_fs_pp": 41.68
+              },
+              "df_1000MHz": {
+                "spur_sin_dBc": -67.72,
+                "spur_nrz_fund_dBc": -65.62,
+                "DJ_sin_fs_pp": 16.37,
+                "DJ_nrz_fund_fs_pp": 20.84
+              }
+            }
+          }
+        }
+      }
+    },
+    "tx_to_rx_tcoil_200u": {
+      "pair_type": "tx_to_rx_next",
+      "separation_um": 200.0,
+      "s4p_file": "tx_to_rx_tcoil_200u.s4p",
+      "diff_s2p_file": "tx_to_rx_tcoil_200u_diff.s2p",
+      "reciprocity_check_16GHz_max_dS": 0.0,
+      "mesh": {
+        "mesh_lines_xyz": [
+          142,
+          85,
+          36
+        ],
+        "total_cells": 434520,
+        "min_cell_um": [
+          0.8967,
+          0.9,
+          0.4
+        ],
+        "refined_cell_um": 1.1,
+        "port_trace_convergence": {
+          "P1": {
+            "t_end_ps": 430.0,
+            "port_tail_dB": -98.3
+          },
+          "P2": {
+            "t_end_ps": 432.5,
+            "port_tail_dB": -98.3
+          }
+        }
+      },
+      "geometry": {
+        "gds": "tx_to_rx_tcoil_200u.gds",
+        "separation_um": 200.0,
+        "coils": [
+          {
+            "label": "tx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              -100.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              -134.29,
+              -68.29,
+              -65.71,
+              34.29
+            ],
+            "halo_bbox_um": [
+              -161.3,
+              -80.29,
+              -38.7,
+              61.31
+            ]
+          },
+          {
+            "label": "rx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              100.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              65.71,
+              -68.29,
+              134.29,
+              34.29
+            ],
+            "halo_bbox_um": [
+              38.7,
+              -80.29,
+              161.3,
+              61.31
+            ]
+          }
+        ]
+      },
+      "by_freq": {
+        "2GHz": {
+          "freq_ghz": 2.0,
+          "S_dd21_dB": -73.02,
+          "S_dd21_mag": 0.000223,
+          "M_imag_pH": -0.9203,
+          "M_mag_pH": 0.9312,
+          "k_12": 0.002814,
+          "L1_diff_pH": 330.89,
+          "L2_diff_pH": 330.89,
+          "Z_dd21_mag_ohm": 0.0117,
+          "next_victim_mVpp_from_Sdd21": 0.2792,
+          "next_victim_mVpp_from_Zdd21": 0.2925
+        },
+        "8GHz": {
+          "freq_ghz": 8.0,
+          "S_dd21_dB": -68.88,
+          "S_dd21_mag": 0.00036,
+          "M_imag_pH": -0.388,
+          "M_mag_pH": 0.3881,
+          "k_12": 0.001213,
+          "L1_diff_pH": 320.01,
+          "L2_diff_pH": 320.01,
+          "Z_dd21_mag_ohm": 0.01951,
+          "next_victim_mVpp_from_Sdd21": 0.4499,
+          "next_victim_mVpp_from_Zdd21": 0.4877
+        },
+        "10GHz": {
+          "freq_ghz": 10.0,
+          "S_dd21_dB": -68.65,
+          "S_dd21_mag": 0.000369,
+          "M_imag_pH": -0.3242,
+          "M_mag_pH": 0.3242,
+          "k_12": 0.001017,
+          "L1_diff_pH": 318.76,
+          "L2_diff_pH": 318.76,
+          "Z_dd21_mag_ohm": 0.02037,
+          "next_victim_mVpp_from_Sdd21": 0.4618,
+          "next_victim_mVpp_from_Zdd21": 0.5093
+        },
+        "12GHz": {
+          "freq_ghz": 12.0,
+          "S_dd21_dB": -67.02,
+          "S_dd21_mag": 0.000446,
+          "M_imag_pH": -0.332,
+          "M_mag_pH": 0.3325,
+          "k_12": 0.001045,
+          "L1_diff_pH": 318.11,
+          "L2_diff_pH": 318.11,
+          "Z_dd21_mag_ohm": 0.02507,
+          "next_victim_mVpp_from_Sdd21": 0.5573,
+          "next_victim_mVpp_from_Zdd21": 0.6267
+        },
+        "14GHz": {
+          "freq_ghz": 14.0,
+          "S_dd21_dB": -65.03,
+          "S_dd21_mag": 0.00056,
+          "M_imag_pH": -0.3656,
+          "M_mag_pH": 0.366,
+          "k_12": 0.001151,
+          "L1_diff_pH": 318.09,
+          "L2_diff_pH": 318.09,
+          "Z_dd21_mag_ohm": 0.0322,
+          "next_victim_mVpp_from_Sdd21": 0.7001,
+          "next_victim_mVpp_from_Zdd21": 0.8049
+        },
+        "16GHz": {
+          "freq_ghz": 16.0,
+          "S_dd21_dB": -63.66,
+          "S_dd21_mag": 0.000656,
+          "M_imag_pH": -0.3846,
+          "M_mag_pH": 0.3846,
+          "k_12": 0.001207,
+          "L1_diff_pH": 318.7,
+          "L2_diff_pH": 318.7,
+          "Z_dd21_mag_ohm": 0.03867,
+          "next_victim_mVpp_from_Sdd21": 0.8205,
+          "next_victim_mVpp_from_Zdd21": 0.9667
+        },
+        "20GHz": {
+          "freq_ghz": 20.0,
+          "S_dd21_dB": -62.43,
+          "S_dd21_mag": 0.000756,
+          "M_imag_pH": -0.3709,
+          "M_mag_pH": 0.3753,
+          "k_12": 0.001167,
+          "L1_diff_pH": 321.55,
+          "L2_diff_pH": 321.55,
+          "Z_dd21_mag_ohm": 0.04716,
+          "next_victim_mVpp_from_Sdd21": 0.9455,
+          "next_victim_mVpp_from_Zdd21": 1.179
+        },
+        "28GHz": {
+          "freq_ghz": 28.0,
+          "S_dd21_dB": -61.95,
+          "S_dd21_mag": 0.000799,
+          "M_imag_pH": -0.3263,
+          "M_mag_pH": 0.3284,
+          "k_12": 0.000985,
+          "L1_diff_pH": 333.34,
+          "L2_diff_pH": 333.34,
+          "Z_dd21_mag_ohm": 0.05777,
+          "next_victim_mVpp_from_Sdd21": 0.9992,
+          "next_victim_mVpp_from_Zdd21": 1.4442
+        },
+        "36GHz": {
+          "freq_ghz": 36.0,
+          "S_dd21_dB": -60.21,
+          "S_dd21_mag": 0.000976,
+          "M_imag_pH": -0.3799,
+          "M_mag_pH": 0.3805,
+          "k_12": 0.001076,
+          "L1_diff_pH": 353.75,
+          "L2_diff_pH": 353.75,
+          "Z_dd21_mag_ohm": 0.08608,
+          "next_victim_mVpp_from_Sdd21": 1.2197,
+          "next_victim_mVpp_from_Zdd21": 2.1519
+        }
+      },
+      "sweep_2_36GHz": {
+        "freq_GHz": [
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0,
+          13.0,
+          14.0,
+          15.0,
+          16.0,
+          17.0,
+          18.0,
+          19.0,
+          20.0,
+          21.0,
+          22.0,
+          23.0,
+          24.0,
+          25.0,
+          26.0,
+          27.0,
+          28.0,
+          29.0,
+          30.0,
+          31.0,
+          32.0,
+          33.0,
+          34.0,
+          35.0,
+          36.0
+        ],
+        "S_dd21_dB": [
+          -73.02,
+          -72.24,
+          -81.94,
+          -75.95,
+          -71.23,
+          -69.85,
+          -68.88,
+          -68.85,
+          -68.65,
+          -67.82,
+          -67.02,
+          -65.97,
+          -65.03,
+          -64.32,
+          -63.66,
+          -63.19,
+          -62.86,
+          -62.58,
+          -62.43,
+          -62.32,
+          -62.24,
+          -62.22,
+          -62.18,
+          -62.15,
+          -62.12,
+          -62.04,
+          -61.95,
+          -61.82,
+          -61.64,
+          -61.46,
+          -61.24,
+          -61.0,
+          -60.75,
+          -60.48,
+          -60.21
+        ],
+        "M_mag_pH": [
+          0.9312,
+          0.681,
+          0.1681,
+          0.2693,
+          0.3887,
+          0.3936,
+          0.3881,
+          0.3488,
+          0.3242,
+          0.3273,
+          0.3325,
+          0.3498,
+          0.366,
+          0.3755,
+          0.3846,
+          0.3871,
+          0.3852,
+          0.3823,
+          0.3753,
+          0.3677,
+          0.3601,
+          0.3513,
+          0.3442,
+          0.338,
+          0.3326,
+          0.33,
+          0.3284,
+          0.3288,
+          0.3318,
+          0.3356,
+          0.3419,
+          0.3497,
+          0.3584,
+          0.3692,
+          0.3805
+        ]
+      }
+    },
+    "tx_to_rx_tcoil_600u": {
+      "pair_type": "tx_to_rx_next",
+      "separation_um": 600.0,
+      "s4p_file": "tx_to_rx_tcoil_600u.s4p",
+      "diff_s2p_file": "tx_to_rx_tcoil_600u_diff.s2p",
+      "reciprocity_check_16GHz_max_dS": 0.0,
+      "mesh": {
+        "mesh_lines_xyz": [
+          157,
+          85,
+          36
+        ],
+        "total_cells": 480420,
+        "min_cell_um": [
+          0.8967,
+          0.9,
+          0.4
+        ],
+        "refined_cell_um": 1.1,
+        "port_trace_convergence": {
+          "P1": {
+            "t_end_ps": 405.0,
+            "port_tail_dB": -98.4
+          },
+          "P2": {
+            "t_end_ps": 377.5,
+            "port_tail_dB": -98.4
+          }
+        }
+      },
+      "geometry": {
+        "gds": "tx_to_rx_tcoil_600u.gds",
+        "separation_um": 600.0,
+        "coils": [
+          {
+            "label": "tx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              -300.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              -334.29,
+              -68.29,
+              -265.71,
+              34.29
+            ],
+            "halo_bbox_um": [
+              -361.3,
+              -80.29,
+              -238.7,
+              61.31
+            ]
+          },
+          {
+            "label": "rx_tcoil",
+            "w_um": 4.0,
+            "s_um": 2.1,
+            "d_um": 42.36,
+            "nr_r": 2,
+            "ring_center_um": [
+              300.0,
+              0.0
+            ],
+            "active_bbox_um": [
+              265.71,
+              -68.29,
+              334.29,
+              34.29
+            ],
+            "halo_bbox_um": [
+              238.7,
+              -80.29,
+              361.3,
+              61.31
+            ]
+          }
+        ]
+      },
+      "by_freq": {
+        "2GHz": {
+          "freq_ghz": 2.0,
+          "S_dd21_dB": -92.85,
+          "S_dd21_mag": 2.3e-05,
+          "M_imag_pH": -0.0837,
+          "M_mag_pH": 0.0949,
+          "k_12": 0.000286,
+          "L1_diff_pH": 331.96,
+          "L2_diff_pH": 331.96,
+          "Z_dd21_mag_ohm": 0.00119,
+          "next_victim_mVpp_from_Sdd21": 0.0285,
+          "next_victim_mVpp_from_Zdd21": 0.0298
+        },
+        "8GHz": {
+          "freq_ghz": 8.0,
+          "S_dd21_dB": -84.58,
+          "S_dd21_mag": 5.9e-05,
+          "M_imag_pH": -0.0521,
+          "M_mag_pH": 0.0636,
+          "k_12": 0.000199,
+          "L1_diff_pH": 320.13,
+          "L2_diff_pH": 320.13,
+          "Z_dd21_mag_ohm": 0.0032,
+          "next_victim_mVpp_from_Sdd21": 0.0738,
+          "next_victim_mVpp_from_Zdd21": 0.08
+        },
+        "10GHz": {
+          "freq_ghz": 10.0,
+          "S_dd21_dB": -84.5,
+          "S_dd21_mag": 6e-05,
+          "M_imag_pH": 0.0145,
+          "M_mag_pH": 0.0523,
+          "k_12": 0.000164,
+          "L1_diff_pH": 318.74,
+          "L2_diff_pH": 318.74,
+          "Z_dd21_mag_ohm": 0.00329,
+          "next_victim_mVpp_from_Sdd21": 0.0745,
+          "next_victim_mVpp_from_Zdd21": 0.0821
+        },
+        "12GHz": {
+          "freq_ghz": 12.0,
+          "S_dd21_dB": -85.53,
+          "S_dd21_mag": 5.3e-05,
+          "M_imag_pH": 0.0394,
+          "M_mag_pH": 0.0395,
+          "k_12": 0.000124,
+          "L1_diff_pH": 318.08,
+          "L2_diff_pH": 318.08,
+          "Z_dd21_mag_ohm": 0.00298,
+          "next_victim_mVpp_from_Sdd21": 0.0662,
+          "next_victim_mVpp_from_Zdd21": 0.0744
+        },
+        "14GHz": {
+          "freq_ghz": 14.0,
+          "S_dd21_dB": -84.72,
+          "S_dd21_mag": 5.8e-05,
+          "M_imag_pH": 0.0215,
+          "M_mag_pH": 0.0379,
+          "k_12": 0.000119,
+          "L1_diff_pH": 318.11,
+          "L2_diff_pH": 318.11,
+          "Z_dd21_mag_ohm": 0.00334,
+          "next_victim_mVpp_from_Sdd21": 0.0726,
+          "next_victim_mVpp_from_Zdd21": 0.0834
+        },
+        "16GHz": {
+          "freq_ghz": 16.0,
+          "S_dd21_dB": -83.07,
+          "S_dd21_mag": 7e-05,
+          "M_imag_pH": -0.0052,
+          "M_mag_pH": 0.0411,
+          "k_12": 0.000129,
+          "L1_diff_pH": 318.71,
+          "L2_diff_pH": 318.71,
+          "Z_dd21_mag_ohm": 0.00414,
+          "next_victim_mVpp_from_Sdd21": 0.0877,
+          "next_victim_mVpp_from_Zdd21": 0.1034
+        },
+        "20GHz": {
+          "freq_ghz": 20.0,
+          "S_dd21_dB": -80.39,
+          "S_dd21_mag": 9.6e-05,
+          "M_imag_pH": -0.0414,
+          "M_mag_pH": 0.0475,
+          "k_12": 0.000148,
+          "L1_diff_pH": 321.55,
+          "L2_diff_pH": 321.55,
+          "Z_dd21_mag_ohm": 0.00596,
+          "next_victim_mVpp_from_Sdd21": 0.1196,
+          "next_victim_mVpp_from_Zdd21": 0.1491
+        },
+        "28GHz": {
+          "freq_ghz": 28.0,
+          "S_dd21_dB": -80.1,
+          "S_dd21_mag": 9.9e-05,
+          "M_imag_pH": -0.0314,
+          "M_mag_pH": 0.0406,
+          "k_12": 0.000122,
+          "L1_diff_pH": 333.34,
+          "L2_diff_pH": 333.34,
+          "Z_dd21_mag_ohm": 0.00714,
+          "next_victim_mVpp_from_Sdd21": 0.1235,
+          "next_victim_mVpp_from_Zdd21": 0.1785
+        },
+        "36GHz": {
+          "freq_ghz": 36.0,
+          "S_dd21_dB": -85.83,
+          "S_dd21_mag": 5.1e-05,
+          "M_imag_pH": -0.0013,
+          "M_mag_pH": 0.0199,
+          "k_12": 5.6e-05,
+          "L1_diff_pH": 353.75,
+          "L2_diff_pH": 353.75,
+          "Z_dd21_mag_ohm": 0.00451,
+          "next_victim_mVpp_from_Sdd21": 0.0639,
+          "next_victim_mVpp_from_Zdd21": 0.1127
+        }
+      },
+      "sweep_2_36GHz": {
+        "freq_GHz": [
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0,
+          13.0,
+          14.0,
+          15.0,
+          16.0,
+          17.0,
+          18.0,
+          19.0,
+          20.0,
+          21.0,
+          22.0,
+          23.0,
+          24.0,
+          25.0,
+          26.0,
+          27.0,
+          28.0,
+          29.0,
+          30.0,
+          31.0,
+          32.0,
+          33.0,
+          34.0,
+          35.0,
+          36.0
+        ],
+        "S_dd21_dB": [
+          -92.85,
+          -90.83,
+          -91.79,
+          -90.36,
+          -87.14,
+          -85.37,
+          -84.58,
+          -84.28,
+          -84.5,
+          -85.08,
+          -85.53,
+          -85.38,
+          -84.72,
+          -83.9,
+          -83.07,
+          -82.27,
+          -81.52,
+          -80.89,
+          -80.39,
+          -79.99,
+          -79.69,
+          -79.51,
+          -79.44,
+          -79.47,
+          -79.58,
+          -79.8,
+          -80.1,
+          -80.48,
+          -80.96,
+          -81.54,
+          -82.18,
+          -82.92,
+          -83.8,
+          -84.75,
+          -85.83
+        ],
+        "M_mag_pH": [
+          0.0949,
+          0.0801,
+          0.054,
+          0.0512,
+          0.0623,
+          0.0659,
+          0.0636,
+          0.059,
+          0.0523,
+          0.0449,
+          0.0395,
+          0.0375,
+          0.0379,
+          0.0394,
+          0.0411,
+          0.0431,
+          0.0449,
+          0.0464,
+          0.0475,
+          0.0481,
+          0.0483,
+          0.048,
+          0.0472,
+          0.046,
+          0.0446,
+          0.0427,
+          0.0406,
+          0.0384,
+          0.0359,
+          0.0333,
+          0.0307,
+          0.028,
+          0.0252,
+          0.0226,
+          0.0199
+        ]
+      }
+    }
+  },
+  "comparisons": {
+    "tx_to_vco_450u_vs_250u": {
+      "10GHz": {
+        "S_dd21_250u_dB": -67.08,
+        "S_dd21_450u_dB": -73.58,
+        "isolation_improvement_dB": 6.5,
+        "M_250u_pH": 0.4046,
+        "M_450u_pH": 0.1915,
+        "M_reduction_ratio": 2.11
+      },
+      "14GHz": {
+        "S_dd21_250u_dB": -62.64,
+        "S_dd21_450u_dB": -78.24,
+        "isolation_improvement_dB": 15.6,
+        "M_250u_pH": 0.5209,
+        "M_450u_pH": 0.0865,
+        "M_reduction_ratio": 6.02
+      },
+      "16GHz": {
+        "S_dd21_250u_dB": -61.83,
+        "S_dd21_450u_dB": -82.41,
+        "isolation_improvement_dB": 20.58,
+        "M_250u_pH": 0.5246,
+        "M_450u_pH": 0.0491,
+        "M_reduction_ratio": 10.68
+      },
+      "28GHz": {
+        "S_dd21_250u_dB": -61.83,
+        "S_dd21_450u_dB": -69.23,
+        "isolation_improvement_dB": 7.4,
+        "M_250u_pH": 0.4535,
+        "M_450u_pH": 0.1934,
+        "M_reduction_ratio": 2.34
+      }
+    },
+    "tx_to_rx_next_600u_vs_200u": {
+      "10GHz": {
+        "S_dd21_200u_dB": -68.65,
+        "S_dd21_600u_dB": -84.5,
+        "isolation_improvement_dB": 15.85,
+        "M_200u_pH": 0.3242,
+        "M_600u_pH": 0.0523,
+        "M_reduction_ratio": 6.2
+      },
+      "14GHz": {
+        "S_dd21_200u_dB": -65.03,
+        "S_dd21_600u_dB": -84.72,
+        "isolation_improvement_dB": 19.69,
+        "M_200u_pH": 0.366,
+        "M_600u_pH": 0.0379,
+        "M_reduction_ratio": 9.66
+      },
+      "16GHz": {
+        "S_dd21_200u_dB": -63.66,
+        "S_dd21_600u_dB": -83.07,
+        "isolation_improvement_dB": 19.41,
+        "M_200u_pH": 0.3846,
+        "M_600u_pH": 0.0411,
+        "M_reduction_ratio": 9.36
+      },
+      "28GHz": {
+        "S_dd21_200u_dB": -61.95,
+        "S_dd21_600u_dB": -80.1,
+        "isolation_improvement_dB": 18.15,
+        "M_200u_pH": 0.3284,
+        "M_600u_pH": 0.0406,
+        "M_reduction_ratio": 8.09
+      }
+    }
+  }
+}

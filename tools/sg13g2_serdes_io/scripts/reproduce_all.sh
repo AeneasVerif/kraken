@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# Portable end-to-end reproduction driver for SiGeLink-Ultra (IHP SG13G2 Rev 6.3/6.4).
+# Zero hardcoded user home directories or conversation UUIDs.
+#
+# Usage:
+#   ./scripts/reproduce_all.sh --quick    # Fast portability, consistency, SPICE device & RTL lint smoke
+#   ./scripts/reproduce_all.sh --spice    # All ngspice-47 analog/RF, FFE, SI polish, ESD, canary & MC/PDA JSONs
+#   ./scripts/reproduce_all.sh --em       # 3D openEMS FDTD single-structure & coil-coupling extraction
+#   ./scripts/reproduce_all.sh --rtl      # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
+#   ./scripts/reproduce_all.sh --pnr      # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Opt A & Opt B
+#   ./scripts/reproduce_all.sh --layout   # Pad-rings, analog_core, TT strips/tops, MPW top + CDL/PEX/AMS
+#   ./scripts/reproduce_all.sh --si       # 12-category, 7-figure SI & JSSC characterization suite
+#   ./scripts/reproduce_all.sh --all      # Run every stage end-to-end
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT_DIR"
+
+# ---------------------------------------------------------------------------
+# Portable Tool & Environment Auto-Detection (override via env vars)
+# ---------------------------------------------------------------------------
+export PDK_ROOT="${PDK_ROOT:-$HOME/.local/eda/pdks}"
+if [ -d "$PDK_ROOT/ihp-sg13g2/libs.tech" ]; then
+  PDK_SG13G2="$PDK_ROOT/ihp-sg13g2"
+elif [ -d "$PDK_ROOT/libs.tech" ]; then
+  PDK_SG13G2="$PDK_ROOT"
+else
+  PDK_SG13G2="$PDK_ROOT/ihp-sg13g2"
+fi
+
+if [ -z "${NGSPICE:-}" ]; then
+  if [ -x "$HOME/.local/eda/ngspice/bin/ngspice" ]; then
+    NGSPICE="$HOME/.local/eda/ngspice/bin/ngspice"
+  elif command -v ngspice >/dev/null 2>&1; then
+    NGSPICE="$(command -v ngspice)"
+  else
+    NGSPICE="ngspice"
+  fi
+fi
+export NGSPICE
+export NGSPICE_BIN="$NGSPICE"
+
+if [ -z "${EDA_SHELL+x}" ]; then
+  if [ -x "$HOME/.local/eda/librelane-devshell-x86_64.AppImage" ]; then
+    EDA_SHELL="$HOME/.local/eda/librelane-devshell-x86_64.AppImage"
+  else
+    EDA_SHELL=""
+  fi
+fi
+export EDA_SHELL
+export EDA_DEVSHELL="${EDA_DEVSHELL:-$EDA_SHELL}"
+export EDA_WRAPPER="${EDA_WRAPPER:-$EDA_SHELL}"
+export LIBRELANE_APPIMAGE="${LIBRELANE_APPIMAGE:-$EDA_SHELL}"
+export LIBRELANE_DEVSHELL="${LIBRELANE_DEVSHELL:-$EDA_SHELL}"
+
+if [ -z "${PYTHON_AMS:-}" ]; then
+  if [ -x "$HOME/.mamba/envs/ams/bin/python" ]; then
+    PYTHON_AMS="$HOME/.mamba/envs/ams/bin/python"
+  else
+    PYTHON_AMS="$(command -v python3)"
+  fi
+fi
+export PYTHON_AMS
+
+if [ -z "${PYTHON_EM:-}" ]; then
+  if [ -x "$HOME/.mamba/envs/em/bin/python" ]; then
+    PYTHON_EM="$HOME/.mamba/envs/em/bin/python"
+  else
+    PYTHON_EM="$PYTHON_AMS"
+  fi
+fi
+export PYTHON_EM
+
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
+export KLAYOUT_PATH="${KLAYOUT_PATH:-$PDK_SG13G2/libs.tech/klayout}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+
+run_eda() {
+  if [ -n "$EDA_SHELL" ] && [ -x "$EDA_SHELL" ]; then
+    "$EDA_SHELL" "$@"
+  else
+    "$@"
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/reproduce_all.sh [OPTIONS]
+
+Options (may be combined):
+  --quick    Fast sanity check: tool/PDK check, doc<->RTL<->CDL consistency,
+             Python/Bash syntax check, JSON NaN/Inf check, ngspice device smoke,
+             and Verilator RTL lint across all 3 digital cores (~5-10 s).
+  --spice    Regenerate all ngspice-47 analog/RF signoff JSONs (post_em, MC/PDA,
+             TX FFE, Rev 6.3 SI polish, ESD/div16, Rev 4 canary, Opt B 1.2V, Rev 3).
+  --em       Regenerate 3D openEMS FDTD EM models & coil-to-coil coupling JSONs.
+  --rtl      Run Verilator RTL signoff, LibreLane OpenSTA audit, and 3-corner GLS.
+  --pnr      Re-run LibreLane 3.0.17 PnR for Flagship v3.1, Option A, and Option B.
+  --layout   Rebuild & sign off GSSG/C4 pad-rings, analog_core, TT analog strips,
+             TT & MPW top assemblies, and as-built CDL + real BiCMOS RC-PEX + AMS.
+  --si       Run 12-category, 7-figure SI & datasheet characterization suite.
+  --all      Run --spice, --em, --pnr, --rtl, --layout, --si, and --quick.
+  -h, --help Show this help text.
+
+Environment overrides:
+  PDK_ROOT, NGSPICE, EDA_SHELL, PYTHON_AMS, PYTHON_EM
+EOF
+}
+
+DO_QUICK=0
+DO_SPICE=0
+DO_EM=0
+DO_RTL=0
+DO_PNR=0
+DO_LAYOUT=0
+DO_SI=0
+
+if [ $# -eq 0 ]; then
+  usage
+  exit 1
+fi
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quick)  DO_QUICK=1 ;;
+    --spice)  DO_SPICE=1 ;;
+    --em)     DO_EM=1 ;;
+    --rtl)    DO_RTL=1 ;;
+    --pnr)    DO_PNR=1 ;;
+    --layout) DO_LAYOUT=1 ;;
+    --si)     DO_SI=1 ;;
+    --all)
+      DO_SPICE=1
+      DO_EM=1
+      DO_PNR=1
+      DO_RTL=1
+      DO_LAYOUT=1
+      DO_SI=1
+      DO_QUICK=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+check_pdk_and_tools() {
+  echo "[ENV] ROOT_DIR   = $ROOT_DIR"
+  echo "[ENV] PDK_SG13G2 = $PDK_SG13G2"
+  echo "[ENV] NGSPICE    = $NGSPICE"
+  echo "[ENV] EDA_SHELL  = ${EDA_SHELL:-<PATH>}"
+  echo "[ENV] PYTHON_AMS = $PYTHON_AMS"
+  echo "[ENV] PYTHON_EM  = $PYTHON_EM"
+  [ -f "$PDK_SG13G2/libs.tech/ngspice/osdi/psp103.osdi" ] || {
+    echo "ERROR: IHP SG13G2 OSDI models not found under PDK_ROOT=$PDK_ROOT" >&2
+    exit 1
+  }
+  [ -x "$NGSPICE" ] || command -v "$NGSPICE" >/dev/null 2>&1 || {
+    echo "ERROR: ngspice not found (set NGSPICE)" >&2
+    exit 1
+  }
+}
+
+run_quick() {
+  echo "=== [QUICK 1/5] Environment & PDK Check ==="
+  check_pdk_and_tools
+
+  echo "=== [QUICK 2/5] Doc <-> RTL <-> CDL <-> Eval-PCB Consistency & Mutation Gate ==="
+  "$PYTHON_AMS" sim/verify_doc_rtl_cdl_consistency.py --run-mutation-tests
+
+  echo "=== [QUICK 3/5] Live ngspice-47 IHP SG13G2 Foundry Device Smoke ==="
+  "$PYTHON_AMS" sim/char_devices.py | tail -n 18
+
+  echo "=== [QUICK 4/5] Verilator RTL Lint (Flagship v3.1, Option A, Option B) ==="
+  run_eda verilator --lint-only \
+    -Wno-DECLFILENAME -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
+    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
+    -Wno-SYNCASYNCNET -Wno-BLKSEQ -Wno-MULTIDRIVEN \
+    --top-module sg13g2_serdes_digital_v3_1 \
+    rtl/sg13g2_fracn_mash_pll.v rtl/sg13g2_prbs128_gf2.v rtl/sg13g2_serdes_digital_v3_1.v
+  run_eda verilator --lint-only \
+    -Wno-DECLFILENAME -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
+    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
+    -Wno-SYNCASYNCNET -Wno-BLKSEQ \
+    rtl/tt_um_sigelink_canary_2x2_compact.v
+  run_eda verilator --lint-only \
+    -Wno-DECLFILENAME -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
+    -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
+    -Wno-SYNCASYNCNET -Wno-BLKSEQ \
+    rtl/tt_um_sigelink_2x2_canary.v
+
+  echo "=== [QUICK 5/5] Active Script Syntax & Primary JSON Integrity Check ==="
+  bash -n scripts/reproduce_all.sh
+  bash -n layout/run_rev4_signoff.sh
+  "$PYTHON_AMS" - "$ROOT_DIR" <<'PYEOF'
+import ast, json, math, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+primary_jsons = [
+    "sim/results/post_em_signoff.json",
+    "sim/results/tx_ffe_dac_signoff.json",
+    "sim/results/rev63_si_polish.json",
+    "sim/results/rev53_esd_div16_closure.json",
+    "sim/results/rev4_canary_fixes.json",
+    "sim/results/optb_1v2_pvt.json",
+    "sim/results/rev3_physical_realism.json",
+    "sim/results/statistical_pda_mc.json",
+    "sim/results/openems_3d_em_signoff.json",
+    "sim/results/openems_coil_coupling.json",
+    "sim/results/rtl_gls_pnr_signoff.json",
+    "sim/results/si_characterization_summary.json",
+    "sim/results/tt_asbuilt_cdl_pex_ams_signoff.json",
+    "sim/results/optb_hardened_corners.json",
+    "sim/results/opta_asbuilt_ldo_and_corners.json",
+    "sim/results/eval_pcb_and_bringup_signoff.json",
+    "sim/results/mpw_asbuilt_cdl_pex_ams_signoff.json",
+    "sim/results/doc_rtl_cdl_consistency.json",
+    "layout/tt_canary_analog/tt_canary_analog_signoff.json",
+    "layout/top_assemblies/tt_top_assemblies_signoff.json",
+    "layout/analog_core/analog_core_signoff.json",
+    "layout/top_assemblies/mpw_top_signoff.json",
+]
+reference_jsons = [
+    "sim/results/tt2x2_process_canaries.json",
+    "eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json",
+    "eval_pcb/sigelink_eval_carrier/kicad_erc_report.json",
+]
+
+def check_finite(obj):
+    if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
+        return False
+    if isinstance(obj, dict):
+        return all(check_finite(v) for v in obj.values())
+    if isinstance(obj, list):
+        return all(check_finite(v) for v in obj)
+    return True
+
+for rel in primary_jsons + reference_jsons:
+    p = root / rel
+    assert p.is_file(), f"Missing staged JSON: {rel}"
+    data = json.loads(p.read_text())
+    assert check_finite(data), f"NaN/Inf in {rel}"
+
+for rel in [
+    "scripts/verify_reproducibility.py",
+    "scripts/sigelink_bringup.py",
+    "eval_pcb/gen_eval_kicad.py",
+    "sim/verify_post_em_signoff.py",
+    "sim/verify_tx_ffe_dac_signoff.py",
+    "sim/verify_rev63_si_polish.py",
+    "sim/verify_esd_and_div16.py",
+    "sim/verify_rev4_canary_fixes.py",
+    "sim/verify_optb_1v2_pvt.py",
+    "sim/verify_rev3_physical_realism.py",
+    "sim/run_openems_3d_em.py",
+    "sim/run_openems_crosstalk.py",
+    "sim/run_rtl_and_gls_signoff.py",
+    "sim/verify_tt_asbuilt_cdl_and_pex.py",
+    "sim/verify_optb_hardened_corners.py",
+    "sim/verify_opta_asbuilt_ldo_and_corners.py",
+    "sim/verify_mpw_asbuilt_cdl_and_pex.py",
+    "sim/sg13g2_bicmos_pex.py",
+    "sim/generate_rev64_figures.py",
+    "sim/verify_doc_rtl_cdl_consistency.py",
+    "layout/build_rev4_padring_suite.py",
+    "layout/analog_core/build_analog_core_gds.py",
+    "layout/tt_canary_analog/build_tt_canary_analog_strips.py",
+    "layout/top_assemblies/build_tt_top_assemblies.py",
+    "layout/top_assemblies/build_mpw_top_assembly.py",
+]:
+    ast.parse((root / rel).read_text(), filename=rel)
+
+print(f"[QUICK] Verified {len(primary_jsons)} primary + {len(reference_jsons)} reference JSONs (0 NaN/Inf) and 23 active Python modules.")
+PYEOF
+  echo "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
+}
+
+run_spice() {
+  check_pdk_and_tools
+  echo "=== [SPICE] Running Rev 6.3 ngspice-47 Signoff Suite ==="
+  "$PYTHON_AMS" sim/verify_post_em_signoff.py
+  "$PYTHON_AMS" sim/verify_post_em_signoff.py --mc-pda
+  "$PYTHON_AMS" sim/verify_tx_ffe_dac_signoff.py
+  "$PYTHON_AMS" sim/verify_rev63_si_polish.py
+  "$PYTHON_AMS" sim/verify_esd_and_div16.py
+  "$PYTHON_AMS" sim/verify_rev4_canary_fixes.py
+  "$PYTHON_AMS" sim/verify_optb_1v2_pvt.py
+  "$PYTHON_AMS" sim/verify_rev3_physical_realism.py
+}
+
+run_em() {
+  check_pdk_and_tools
+  echo "=== [EM] Running 3D openEMS FDTD Extraction & Coil Coupling ==="
+  "$PYTHON_EM" sim/gen_em_gds.py
+  "$PYTHON_EM" sim/run_openems_3d_em.py
+  "$PYTHON_EM" sim/run_openems_crosstalk.py
+}
+
+run_pnr() {
+  check_pdk_and_tools
+  echo "=== [PNR] Running LibreLane 3.0.17 Digital Signoff Flows ==="
+  run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
+    --run-tag wave1_v31_128b_signoff --overwrite pnr/dig_v3_1_signoff/config.json
+  run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
+    --run-tag wave1_optA_signoff --overwrite pnr/tt_2x2_compact_dig/config.json
+  run_eda librelane --manual-pdk --pdk ihp-sg13g2 --pdk-root "$PDK_ROOT" \
+    --run-tag wave1_optB_signoff --overwrite pnr/tt_2x2_canary_dig/config.json
+}
+
+run_rtl() {
+  check_pdk_and_tools
+  echo "=== [RTL/GLS] Running Verilator RTL + Post-PnR OpenSTA + 3-Corner GLS ==="
+  "$PYTHON_AMS" sim/run_rtl_and_gls_signoff.py
+}
+
+run_layout() {
+  check_pdk_and_tools
+  echo "=== [LAYOUT 1/6] Pure Passive Bridged-T 100 um GSSG Pad-Ring ==="
+  bash layout/run_rev4_signoff.sh
+
+  echo "=== [LAYOUT 2/6] Compact Active Analog Core + 130 um C4 Pad-Ring ==="
+  "$PYTHON_AMS" layout/analog_core/build_analog_core_gds.py
+
+  echo "=== [LAYOUT 3/6] Tiny Tapeout TM2-Free Analog Strips (Opt A & Opt B) ==="
+  run_eda klayout -zz -r layout/tt_canary_analog/build_tt_canary_analog_strips.py
+
+  echo "=== [LAYOUT 4/6] Official-Template TT Top Assemblies (Opt A & Opt B) ==="
+  run_eda klayout -zz -r layout/top_assemblies/build_tt_top_assemblies.py
+
+  echo "=== [LAYOUT 5/6] Compact Orthogonal MPW Top Assembly & Filled Signoff ==="
+  "$PYTHON_AMS" layout/top_assemblies/build_mpw_top_assembly.py
+
+  echo "=== [LAYOUT 6/6] Live As-Built CDL + Real BiCMOS RC-PEX + Unified AMS Smoke ==="
+  "$PYTHON_AMS" sim/verify_tt_asbuilt_cdl_and_pex.py
+  "$PYTHON_AMS" sim/verify_mpw_asbuilt_cdl_and_pex.py
+}
+
+run_si() {
+  check_pdk_and_tools
+  echo "=== [SI] Running 12-Category, 7-Figure SI & JSSC Characterization Suite ==="
+  "$PYTHON_AMS" sim/si_char_fig1_tdr_sparam.py
+  "$PYTHON_AMS" sim/si_char_fig2_3_eyes_jitter.py
+  "$PYTHON_AMS" sim/si_char_fig4_tx_ffe.py
+  "$PYTHON_AMS" sim/si_char_fig5_pulse_vco_pi_jtol.py
+  "$PYTHON_AMS" sim/si_char_fig6_shmoo_overload_xtalk.py
+  "$PYTHON_AMS" sim/si_char_fig7_acq_psrr_mc_fec_esd.py
+  "$PYTHON_AMS" sim/si_char_assemble.py
+}
+
+[ "$DO_SPICE"  -eq 1 ] && run_spice
+[ "$DO_EM"     -eq 1 ] && run_em
+[ "$DO_PNR"    -eq 1 ] && run_pnr
+[ "$DO_RTL"    -eq 1 ] && run_rtl
+[ "$DO_LAYOUT" -eq 1 ] && run_layout
+[ "$DO_SI"     -eq 1 ] && run_si
+[ "$DO_QUICK"  -eq 1 ] && run_quick

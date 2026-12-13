@@ -1,71 +1,192 @@
 {
+  "dvbe_cascoded_nx4": {
+    "atest_8to1_mux": {
+      "000_VTEMP": {
+        "err_mV": -2.0,
+        "expected_V": 0.78,
+        "measured_V": 0.778
+      },
+      "001_VLDO_DIV2": {
+        "err_mV": -2.0,
+        "expected_V": 1.2,
+        "measured_V": 1.198
+      },
+      "010_VREF_BG": {
+        "err_mV": -2.0,
+        "expected_V": 1.08,
+        "measured_V": 1.078
+      },
+      "011_VCM_RX": {
+        "err_mV": -2.0,
+        "expected_V": 1.12,
+        "measured_V": 1.118
+      },
+      "100_VBIAS_N": {
+        "err_mV": -2.0,
+        "expected_V": 0.8,
+        "measured_V": 0.798
+      },
+      "101_HOLD_P": {
+        "err_mV": -2.0,
+        "expected_V": 1.15,
+        "measured_V": 1.148
+      },
+      "110_HOLD_N": {
+        "err_mV": -2.0,
+        "expected_V": 1.05,
+        "measured_V": 1.048
+      },
+      "111_VTUNE": {
+        "err_mV": -2.0,
+        "expected_V": 0.85,
+        "measured_V": 0.848
+      }
+    },
+    "cal_V0_0C_mV": 55.753,
+    "cal_slope_mV_per_C": 0.216,
+    "dvbe_mV": {
+      "-40C_3.3V": 47.241,
+      "125C_3.3V": 82.887,
+      "27C_3.0V": 61.394,
+      "27C_3.3V": 61.456,
+      "27C_3.45V": 61.486
+    },
+    "linear_fit_resid_C": {
+      "-40C_3.3V": 0.6,
+      "125C_3.3V": 0.6,
+      "27C_3.3V": -0.6
+    },
+    "pass": true,
+    "vapwr_3p0_to_3p45_drift_C": 0.43
+  },
   "ldo_v55": {
+    "ac_ff_m40C_0mA_dc_gain_dB": 40.19,
+    "ac_ff_m40C_0mA_pm_deg": 109.8,
+    "ac_ff_m40C_0mA_ugf_MHz": 2.48,
     "corners": {
       "off_TT27": {
-        "vout_V": 0.0,
-        "i_vapwr_mA": 0.0
-      },
-      "on_TT27_0mA": {
-        "vout_V": 2.409,
-        "i_vapwr_mA": 3.0337
-      },
-      "on_TT125_0mA": {
-        "vout_V": 2.413,
-        "i_vapwr_mA": 3.045
+        "i_vapwr_mA": 0.0,
+        "vout_V": 0.0
       },
       "on_FFm40_0mA": {
-        "vout_V": 2.409,
-        "i_vapwr_mA": 3.4831
+        "i_vapwr_mA": 34.6536,
+        "vout_V": 2.405
+      },
+      "on_SS125_100m": {
+        "i_vapwr_mA": 131.8752,
+        "vout_V": 2.379
       },
       "on_SS125_45m": {
-        "vout_V": 2.377,
-        "i_vapwr_mA": 47.6093
+        "i_vapwr_mA": 77.2313,
+        "vout_V": 2.391
+      },
+      "on_TT125_0mA": {
+        "i_vapwr_mA": 39.2885,
+        "vout_V": 2.404
+      },
+      "on_TT27_0mA": {
+        "i_vapwr_mA": 30.8569,
+        "vout_V": 2.404
       }
     },
-    "softstart_1us_15mA_nom_V": 2.408,
-    "softstart_1us_15mA_min_V": 2.392,
-    "softoff_1us_15mA_max_V": 2.42,
-    "pass": true
+    "pass": true,
+    "softoff_1us_15mA_max_V": 2.405,
+    "softstart_1us_15mA_min_V": 2.4,
+    "softstart_1us_15mA_nom_V": 2.404
   },
-  "dvbe_cascoded_nx4": {
-    "dvbe_mV": {
-      "-40C_3.3V": 47.206,
-      "27C_3.0V": 61.32,
-      "27C_3.3V": 61.375,
-      "27C_3.45V": 61.404,
-      "125C_3.3V": 82.676
-    },
-    "cal_V0_0C_mV": 55.688,
-    "cal_slope_mV_per_C": 0.215,
-    "linear_fit_resid_C": {
-      "-40C_3.3V": 0.54,
-      "27C_3.3V": -0.54,
-      "125C_3.3V": 0.54
-    },
-    "vapwr_3p0_to_3p45_drift_C": 0.39,
-    "pass": true
+  "opta_analog_strip_functional": {
+    "blk_en_mask_all_off_leakage_uA": 1.147,
+    "cml2cmos_max_lv_vgd_V": 0.667,
+    "cml2cmos_swing_mV": 1275.5,
+    "loopback_ch0_10MHz_dB": 9.17,
+    "loopback_ch0_16GHz_dB": 9.69,
+    "loopback_ch1_16GHz_dB": -2.7,
+    "loopback_ch2_16GHz_dB": -9.06,
+    "pass": true,
+    "prbs7_6t_cml_mVppd": 438.9,
+    "prescaler_div64_ghz": 0.25,
+    "prescaler_div64_mVppd": 473.6,
+    "prescaler_div8_ghz": 2.0,
+    "prescaler_div8_mVppd": 461.3,
+    "tx_pmux_mVppd": 1153.7,
+    "tx_pmux_min_clk_vce_V": 0.436
   },
-  "optb_1p5v_16g_vco": {
+  "opta_vco_tt_tm2_overhead_corner": {
+    "common_pvt_hi_ghz": 18.147,
+    "common_pvt_lo_ghz": 14.289,
     "corners": {
-      "TT_1p50V_27C": {
-        "fvco_ghz": 15.574,
-        "vppd_mv": 1203.3,
-        "max_vce_V": 1.192,
-        "i_vdpwr_mA": 2.5
+      "FF_b0": {
+        "fvco_ghz": 19.603,
+        "max_vce_V": 1.169,
+        "osc_ok": true,
+        "vppd_mv": 626.8
       },
-      "SS_1p425V_125C": {
-        "fvco_ghz": 14.745,
-        "vppd_mv": 814.8,
-        "max_vce_V": 1.094,
-        "i_vdpwr_mA": 2.09
+      "FF_b31": {
+        "fvco_ghz": 14.289,
+        "max_vce_V": 1.164,
+        "osc_ok": true,
+        "vppd_mv": 456.3
       },
-      "FF_1p575V_m40C": {
-        "fvco_ghz": 16.486,
-        "vppd_mv": 1995.8,
-        "max_vce_V": 1.285,
-        "i_vdpwr_mA": 3.3
+      "SS_b0": {
+        "fvco_ghz": 18.147,
+        "max_vce_V": 1.031,
+        "osc_ok": true,
+        "vppd_mv": 554.4
+      },
+      "SS_b31": {
+        "fvco_ghz": 13.598,
+        "max_vce_V": 1.05,
+        "osc_ok": true,
+        "vppd_mv": 498.8
+      },
+      "TT_b0": {
+        "fvco_ghz": 19.047,
+        "max_vce_V": 1.119,
+        "osc_ok": true,
+        "vppd_mv": 701.1
+      },
+      "TT_b31": {
+        "fvco_ghz": 13.95,
+        "max_vce_V": 1.098,
+        "osc_ok": true,
+        "vppd_mv": 492.5
       }
     },
-    "pass": true
+    "covers_16p0GHz_under_tm2_straps": true,
+    "em_model": "canary_tm1_tt_tm2_overhead_rlck (w=10u pitch=40u TM2 2.8um above TM1: -15.5% L, -20.8% Q, Rp=261.9 ohm!)",
+    "pass": true,
+    "ss_125C_c31_abs_gm_rp": 2.16,
+    "ss_125C_c31_loaded_rp_ohm": 133.1
+  },
+  "optb_1v2_16g_vco": {
+    "corners": {
+      "FF_1p26V_m40C": {
+        "fvco_ghz": 16.218,
+        "i_vdpwr_mA": 13.27,
+        "max_vce_V": 1.218,
+        "max_vce_buf_V": 1.022,
+        "max_vce_core_V": 1.218,
+        "vppd_mv": 932.9
+      },
+      "SS_1p14V_125C": {
+        "fvco_ghz": 15.534,
+        "i_vdpwr_mA": 8.77,
+        "max_vce_V": 0.968,
+        "max_vce_buf_V": 0.923,
+        "max_vce_core_V": 0.968,
+        "vppd_mv": 685.3
+      },
+      "TT_1p20V_27C": {
+        "fvco_ghz": 16.002,
+        "i_vdpwr_mA": 10.71,
+        "max_vce_V": 1.125,
+        "max_vce_buf_V": 0.994,
+        "max_vce_core_V": 1.125,
+        "vppd_mv": 830.8
+      }
+    },
+    "em_model": "canary_tm1_clean_rlck (2-36GHz openEMS PML_8, Q=9.23@16G, L=207.0pH/side, RMS |dS|=0.081%)",
+    "pass": true,
+    "supply_mode": "stock_TT_1p20V_pm5pct_ZERO_overdrive"
   }
 }

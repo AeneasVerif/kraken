@@ -1,0 +1,114 @@
+{
+  "schema_version": "2.1-rev64-tt-canary-analog-signoff",
+  "title": "SiGeLink-Ultra TTIHP Strictly TopMetal2-Free Analog Strips Signoff (Rev 6.4)",
+  "pdk": "IHP SG13G2 (KLayout SG13_dev PyCells + sg13g2.lvs flat strict + ihp-sg13g2.drc --no_density + antenna.drc)",
+  "generator_script": "layout/tt_canary_analog/build_tt_canary_analog_strips.py",
+  "single_source_of_truth": [
+    "spice/canonical_params.json",
+    "spice/tt_2x2_canary_analog.sp",
+    "sim/results/openems_3d_em_signoff.json"
+  ],
+  "option_a_2x2_analog_strip": {
+    "cell_name": "tt_canary_optA_2x2_analog",
+    "gds_path": "layout/tt_canary_analog/tt_canary_optA_2x2_analog.gds",
+    "cdl_path": "layout/tt_canary_analog/tt_canary_optA_2x2_analog.cdl",
+    "gds_sha256": "7fb65e693c37f7b4338e7d16fbb2c51b6c5c6b981c502d7f96eecb7d3aa2d6ce",
+    "cdl_sha256": "d2e4deb390a678dc79f543474de2e1faf145f7a02772d9fbde6fb36ff6ca610d",
+    "gds_size_bytes": 7290628,
+    "cdl_erc_audit": {
+      "port_count": 69,
+      "mos_count": 470,
+      "bjt_count": 254,
+      "total_devices": 1050,
+      "device_counts_by_model": {
+        "cap_cmim": 34,
+        "npn13G2": 254,
+        "res_topmetal1": 3,
+        "rfcmim": 6,
+        "rhigh": 59,
+        "rppd": 220,
+        "rsil": 4,
+        "sg13_hv_nmos": 81,
+        "sg13_hv_pmos": 68,
+        "sg13_lv_nmos": 232,
+        "sg13_lv_pmos": 89
+      },
+      "rfcmim_count": 6,
+      "rfcmim_min_dim_um": 7.0,
+      "rfcmim_legal_ge_7u": true,
+      "floating_cmos_gates": [],
+      "floating_hbt_bases": [],
+      "erc_pass": true
+    },
+    "vco_halo_audit": {
+      "nometfiller_halo_boxes": 2,
+      "vco_main_halo_area_um2": 9588.93,
+      "mim_intrusion_all_halos_um2": 0.0,
+      "mim_intrusion_vco_halo_um2": 0.0,
+      "non_spiral_tm1_intrusion_vco_halo_um2": 0.0,
+      "halo_clean_pass": true
+    },
+    "signoff": {
+      "strict_flat_lvs_match": true,
+      "strict_flat_lvs_verdict": "2026-12-13 13:58:35 +0000: Memory Usage (507532K) : INFO : Congratulations! Netlists match.",
+      "lvs_flags": "run_mode=flat allow_unmatched_ports=false no_simplify=true combine_devices=true no_series_res=true no_parallel_res=true",
+      "full_drc_violations": 0,
+      "full_drc_by_category": {},
+      "antenna_violations": 0,
+      "antenna_by_category": {},
+      "all_physical_checks_pass": true
+    },
+    "pass": true
+  },
+  "option_b_4x2_single_rail_strip": {
+    "cell_name": "tt_canary_optB_4x2_analog",
+    "gds_path": "layout/tt_canary_analog/tt_canary_optB_4x2_analog.gds",
+    "cdl_path": "layout/tt_canary_analog/tt_canary_optB_4x2_analog.cdl",
+    "gds_sha256": "3794ac87698736814d420e0266768b3bd4cc6e00756a6720017b15cfcecbd68c",
+    "cdl_sha256": "f122386d65f0787c801b6877b189954d733cd40c1bf8a9a05bd03a8fef582609",
+    "gds_size_bytes": 3761902,
+    "cdl_erc_audit": {
+      "port_count": 68,
+      "mos_count": 496,
+      "bjt_count": 50,
+      "total_devices": 682,
+      "device_counts_by_model": {
+        "cap_cmim": 13,
+        "npn13G2": 50,
+        "res_topmetal1": 2,
+        "rfcmim": 12,
+        "rhigh": 24,
+        "rppd": 83,
+        "rsil": 2,
+        "sg13_lv_nmos": 284,
+        "sg13_lv_pmos": 212
+      },
+      "rfcmim_count": 12,
+      "rfcmim_min_dim_um": 7.0,
+      "rfcmim_legal_ge_7u": true,
+      "floating_cmos_gates": [],
+      "floating_hbt_bases": [],
+      "erc_pass": true
+    },
+    "vco_halo_audit": {
+      "nometfiller_halo_boxes": 1,
+      "vco_main_halo_area_um2": 10625.86,
+      "mim_intrusion_all_halos_um2": 0.0,
+      "mim_intrusion_vco_halo_um2": 0.0,
+      "non_spiral_tm1_intrusion_vco_halo_um2": 0.0,
+      "halo_clean_pass": true
+    },
+    "signoff": {
+      "strict_flat_lvs_match": true,
+      "strict_flat_lvs_verdict": "2026-12-13 13:59:03 +0000: Memory Usage (483712K) : INFO : Congratulations! Netlists match.",
+      "lvs_flags": "run_mode=flat allow_unmatched_ports=false no_simplify=true combine_devices=true no_series_res=true no_parallel_res=true",
+      "full_drc_violations": 0,
+      "full_drc_by_category": {},
+      "antenna_violations": 0,
+      "antenna_by_category": {},
+      "all_physical_checks_pass": true
+    },
+    "pass": true
+  },
+  "all_deliverables_signoff_pass": true
+}

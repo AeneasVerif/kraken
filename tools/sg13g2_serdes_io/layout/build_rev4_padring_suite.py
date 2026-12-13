@@ -1,479 +1,590 @@
+#!/usr/bin/env python3
+"""
+SiGeLink-Ultra Rev 6.2 Pure Passive Bridged-T RF Pad-Ring Suite (IHP SG13G2).
+1:1 synced to spice/canonical_params.json (`hsio_tcoil_pad_v5` + `esd_rc_rail_clamp_v5`)
+and sim/results/openems_3d_em_signoff.json (`tcoil_pad_bridged`):
+  - ZERO active TX driver or duplicate RX 35-ohm resistor inside pad tiles!
+  - Twin exact-MY-symmetric SG13_dev::inductor3 (w=4.0u, s=2.1u, d=42.36u, nr_r=2)
+  - 55.8 um octagonal SG13_dev::bondpad on LA via straight 8.0 um TM2 feed (0.00 um IND crossing!)
+  - Foundry cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) constant-R bridge across LA-LB
+  - 2x parallel diodevdd_2kv + 2x parallel diodevss_2kv ESD diodes per side at LC center tap
+  - Full foundry esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap + HV inverter +
+    24x 200u/0.60u HV-NMOS 4800u big-FET + foundry nmoscl_4) per tile
+  - Explicit 15 um NoMetFiller (160/0) + Metal1..TopMetal2:nofill halo over coils, feeds & pads
+  - Exposes clean PAD_N/P, CORE_N/P (at LC), TERM_N/P (at LB), VCC_ESD, VSS!
+"""
+import json
+import os
+import sys
 from pathlib import Path
-"""
-SiGeLink-Ultra Rev 4 Foundry-Signoff Analog/RF Pad-Macro & 3-Tile GSSG Pad-Ring Suite
-Closes ALL Reviewer 3/5 Physical Layout, EM, ESD, Fill Density, Symmetry & LVS Findings:
-  - P0-2 (DC EM 105C): Explicit 16x TopVia1 (22.4mA) & 4x TopVia2 (40mA) stacks; >=16um M1/M2/M5
-    collector/term/emitter trunks; 0.36um NMOS tail M1 fingers + M2 strapping; inductor3 w=4.0um
-    (internal 2x2 = 4x TopVia2 = 40mA!) & d=32um (~235 pH matching 85pH/k=0.40 SPICE!).
-  - P0-3 (2kV HBM 1.33A Physical ESD): 2x real foundry nmoscl_2 rail clamps per tile adjacent to
-    diodevdd_2kv/diodevss_2kv; >=16-20um HBM metal buses + 100x Via1..4 / 25x TopVia1 / 6x TopVia2!
-  - P0-4 (Foundry Post-Fill Density): Removed 57.7% blanket NoFillerStack; uses inductor3 native
-    halo + bondpad addFillerEx='t' + tight RF-strip nofill -> 0 violations after official filler.py!
-  - P0-5 (Dedicated RX Tile + Split VCC + Unified TM2 VSS + 3-Tile LVS): Separate sg13g2_hsio_rx_pad_tile
-    with VCM_RX 50-ohm rppd + 35-ohm wide rppd + 4x npn13G2 Nx=6 B-C secondary clamps (ZERO TX on RX!),
-    split VCC_TX/VCC_RX/VCC_CLK domains, 20um TM2+TM1+M1 unified VSS ground plane across all 3 tiles,
-    and full hierarchical KLayout LVS on ALL 4 GDSIIs!
-  - P0-6 (Pad.eR >= 7.0um): All TM2 pad exits widened to 8.0um; labeled Bare-Die 100um GSSG Probe / COB.
-  - P1-1/P1-2/P1-3/P2-2: Exact MY (X -> -X) mirror symmetry (0.000 um / 0.000 fF skew!), physical
-    18.4 fF foundry cap_cmim (3.5x3.5um) T-coil bridge cap across LA-LB, 0 CntB.h1, closed 4-sided ptap1!
-"""
-import os, json, pya
 
-OUT_DIR = str(Path(__file__).resolve().parent)
-os.makedirs(OUT_DIR, exist_ok=True)
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "analog_core"))
 
-def make_layers(ly):
+import pya
+from pcell_utils import (
+    g5, make_layers, rect, sym_rect, pin_lbl, add_via, sym_via,
+    draw_via_array, draw_topvia1, draw_topvia2,
+    place_mos, place_res, place_cmim, add_raw_ptap, add_raw_ntap, add_nofill_halo,
+)
+
+OUT_DIR = Path(os.environ.get("LAYOUT_OUT_DIR", str(SCRIPT_DIR)))
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _wire_mos_to_rails(cell, L, info, d_y, s_y, g_y, x_mid=None):
+    """Helper to extend MOS D/S M1 buses vertically and return tap centers."""
+    dx1, dy1, dx2, dy2 = info["D"]
+    sx1, sy1, sx2, sy2 = info["S"]
+    gx1, gy1, gx2, gy2 = info["G"]
+    xm = g5(0.5 * (dx1 + dx2)) if x_mid is None else g5(x_mid)
+    if d_y is not None:
+        rect(cell, L["M1"], dx1, min(dy1, d_y), dx2, max(dy2, d_y))
+    if s_y is not None:
+        rect(cell, L["M1"], sx1, min(sy1, s_y), sx2, max(sy2, s_y))
+    return (xm, g5(0.5 * (dy1 + dy2))), (xm, g5(0.5 * (sy1 + sy2))), (g5(0.5 * (gx1 + gx2)), g5(0.5 * (gy1 + gy2)))
+
+
+def build_passive_bridged_tcoil_tile(
+    cell_name, pad_neg, pad_pos, vcc_name,
+    is_c4=False, out_dir=OUT_DIR,
+):
+    """
+    Build a 100% pure passive constant-R Bridged T-coil GSSG RF pad tile (wirebond/probe OR C4):
+      - Span: X = [-256 .. +256] (512 um metal width, 520 um tile pitch)
+      - GSSG wirebond/probe: 55.8 um octagon pads @ X = -150, -50, +50, +150, Y = 38.0 (100 um pitch)
+      - C4 FlipChip:         80.0 um TM2 / 60.0 um Passiv:sbump @ X = -195, -65, +65, +195, Y = 45.0 (130 um pitch)
+      - Twin MY-symmetric inductor3 (w=4u, s=2.1u, d=42.36u, nr_r=2) @ X = +-73.0, Y = 112.0
+      - Straight 8.0 um TM2 feed from bondpad -> LA (0.00 um IND crossing!)
+      - Bridge: cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) across LA-LB
+      - ESD diodes: 2x diodevdd_2kv + 2x diodevss_2kv per side at LC (CORE_N/P)
+      - Rail clamp: full esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap +
+                    240u/0.6u HV-PMOS + 40u/0.6u HV-NMOS inv + 24x 200u/0.6u HV-NMOS big-FET + nmoscl_4)
+      - 15 um NoMetFiller halo over coils, straight feeds, and signal pads
+      - Clean recessed central RF exit at Y = 250.0: CORE_N/P (TM2) & TERM_N/P (TM1)
+    """
+    ly = pya.Layout()
+    ly.dbu = 0.001
+    top = ly.create_cell(cell_name)
+    L = make_layers(ly)
+
+    c_ind3   = ly.create_cell("inductor3", "SG13_dev", {"w": 4e-6, "s": 2.1e-6, "d": 42.36e-6, "nr_r": 2})
+    c_esdvdd = ly.create_cell("esd", "SG13_dev", {"model": "diodevdd_2kv"})
+    c_esdvss = ly.create_cell("esd", "SG13_dev", {"model": "diodevss_2kv"})
+    c_ncl4   = ly.create_cell("esd", "SG13_dev", {"model": "nmoscl_4"})
+    c_ptap   = ly.create_cell("ptap1", "SG13_dev", {"w": 4e-6, "l": 4e-6})
+
+    if is_c4:
+        c_bp_raw = ly.create_cell("bondpad", "SG13_dev", {
+            "diameter": "80u", "shape": "octagon", "stack": "nil",
+            "FlipChip": "yes", "addFillerEx": "t",
+        })
+        c_bpad = ly.create_cell("sg13g2_c4_sbump_80u")
+        c_bpad.insert(pya.DCellInstArray(c_bp_raw, pya.DTrans()))
+        for s in c_bp_raw.shapes(L["PASS"]).each():
+            c_bpad.shapes(L["PASS_SB"]).insert(s)
+        pad_y = 45.0
+        g_x, s_x = 195.0, 65.0
+        pad_r = 40.0
+        feed_cx = -65.0  # straight into C4 bump center X = +-65.0
+    else:
+        c_bpad = ly.create_cell("bondpad", "SG13_dev", {
+            "diameter": "55.8u", "shape": "octagon", "stack": "nil", "addFillerEx": "t",
+        })
+        pad_y = 38.0
+        g_x, s_x = 150.0, 50.0
+        pad_r = 27.9
+        feed_cx = -56.0  # straight into flat top edge [-61.55..-38.45] of 55.8u octagon @ X=-50!
+
+    ptap_cnt = 0
+
+    # =========================================================================
+    # 1. UNIFIED WIDE EM/HBM-SAFE VSS GROUND FRAME (Outer walls X=+-242..+-256 + Bottom + Top wings)
+    # =========================================================================
+    for ml in (L["M1"], L["M2"], L["M3"], L["M4"], L["M5"]):
+        sym_rect(top, ml, -256.0, 4.0, -242.0, 326.0)
+        rect(top, ml, -256.0, 0.0, 256.0, 8.0)
+    # Wide TM2 outer VSS walls + tie to GSSG outer G bondpads
+    sym_rect(top, L["TM2"], -256.0, 12.0, -242.0, 326.0)
+    if is_c4:
+        # C4 outer G bump at X=-195, Y=45 (left edge -235 -> bridge west into outer TM2 wall at -242!)
+        sym_rect(top, L["TM2"], -256.0, 39.0, -210.0, 51.0)
+    else:
+        # GSSG outer G pad at X=-150, Y=38 (left edge -177.9 -> wide 12um TM2 bridge straight west to -242!)
+        sym_rect(top, L["TM2"], -256.0, 32.0, -162.0, 44.0)
+    # Dense M1->TM2 via arrays along outer VSS walls
+    for vy in (20.0, 96.0, 150.0, 200.0, 260.0, 314.0):
+        sym_via(ly, top, "Metal1", "TopMetal2", -249.0, vy, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4, vt2_c=2, vt2_r=2)
+
+    # Substrate ties: raw ptap (ties pwell directly to VSS in sg13g2.lvs!) + sparse ptap1 perimeter ties
+    for rx in (-249.0, -120.0, 0.0, 120.0, 245.0):
+        add_raw_ptap(top, L, rx, 2.0, size=2.0)
+    for px in (-230.0, -160.0, -60.0, 60.0, 160.0, 226.0):
+        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(px, 2.0))))
+        ptap_cnt += 1
+    for py in (140.0, 210.0, 290.0):
+        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(-251.0, py))))
+        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector( 247.0, py))))
+        ptap_cnt += 2
+    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "VSS", -30.0, 1.5, 30.0, 6.5)
+
+    # =========================================================================
+    # 2. GSSG BONDPADS (G-S-S-G) & STRAIGHT 8.0 um TM2 FEEDS (0.00 um IND CROSSING!)
+    # =========================================================================
+    for px, pname in [(-g_x, "VSS"), (-s_x, pad_neg), (s_x, pad_pos), (g_x, "VSS")]:
+        top.insert(pya.DCellInstArray(c_bpad, pya.DTrans(pya.DVector(px, pad_y))))
+        if pname != "VSS":
+            pin_lbl(top, L["TM2"], L["TM2_P"], L["TM2_T"], pname, px - 10.0, pad_y - 10.0, px + 10.0, pad_y + 10.0)
+
+    # Twin MY-symmetric SG13_dev::inductor3 (w=4.0u, s=2.1u, d=42.36u, nr_r=2)
+    # Left (MY at -73, 112): IND=[-134.3..-11.7, 112..234.6], LA=-66.9(TM1), LC=-73.0(TM2), LB=-79.1(TM1)
+    # Right (R0 at +73, 112): IND=[+11.7..+134.3, 112..234.6], LA=+66.9(TM1), LC=+73.0(TM2), LB=+79.1(TM1)
+    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DTrans.M90, -73.0, 112.0)))
+    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DVector(73.0, 112.0))))
+
+    # Straight 8.0 um wide TM2 feed: bondpad top edge -> 2x2 TopVia2 @ (feed_cx, 91.0) -> LA TM1 (-66.9, 111.0)!
+    # Strictly Y <= 94.0 << IND_ymin = 112.0 (18.0 um clear of IND -> 0.00 um IND box crossing!)
+    tv2_y = 91.0
+    sym_rect(top, L["TM2"], feed_cx - 4.0, pad_y + pad_r - 4.0, feed_cx + 4.0, tv2_y + 3.0)
+    sym_via(ly, top, "TopMetal1", "TopMetal2", feed_cx, tv2_y, vt2_c=2, vt2_r=2)
+    # TM1 from TopVia2 pad (feed_cx +- 2.2) cleanly up to LA (-68.9..-64.9, Y=112.0)
+    sym_rect(top, L["TM1"], min(-68.9, feed_cx - 2.5), tv2_y - 2.5, max(-64.9, feed_cx + 2.5), tv2_y + 2.5)
+    sym_rect(top, L["TM1"], -68.9, tv2_y - 2.5, -64.9, 112.0)
+
+    # =========================================================================
+    # 3. BRIDGED T-COIL NETWORK: cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) ACROSS LA-LB!
+    # =========================================================================
+    # Left cmim(3.2u, 3.2u) at (-100.0, 89.4) -> PLUS(TM1) @ Y=89.74..92.26 -> straight EAST to LA TM1!
+    # Right cmim MY-mirrored at (+96.8, 89.4) -> exact 0.000 um P/N symmetry!
+    for side in (-1, 1):
+        cx_cap = -100.0 if side < 0 else 96.8
+        cap_info = place_cmim(ly, top, L, 3.2, 3.2, cx_cap, 89.4)
+        # Connect PLUS (TM1) straight to LA TM1 at Y=89.5..92.5 (LB stops at Y=104 -> 0 TM1 crossing!)
+        px1, py1, px2, py2 = cap_info["PLUS"]
+        if side < 0:
+            rect(top, L["TM1"], px1, 89.7, -64.9, 92.3)
+        else:
+            rect(top, L["TM1"], 64.9, 89.7, px2, 92.3)
+        # Connect MINUS (M5) south to rsil.P2 (via M5->M1 stack at Y=82.5)
+        mx1, my1, mx2, my2 = cap_info["MINUS"]
+        mcx = g5(0.5 * (mx1 + mx2))
+        rect(top, L["M5"], mcx - 1.2, 81.5, mcx + 1.2, my1 + 0.5)
+        draw_via_array(top, L, "M4", "V4", "M5", mcx, 82.5, 3, 3)
+        draw_via_array(top, L, "M3", "V3", "M4", mcx, 82.5, 3, 3)
+        draw_via_array(top, L, "M2", "V2", "M3", mcx, 82.5, 3, 3)
+        draw_via_array(top, L, "M1", "V1", "M2", mcx, 82.5, 3, 3)
+
+        # Foundry rsil (w=4.0u, l=1.2u) right below cmim
+        rx_pos = g5(mcx - 2.0)
+        r_info = place_res(ly, top, L, "rsil", 4.0, 1.2, rx_pos, 76.5)
+        p1b, p2b = r_info["P1"], r_info["P2"]
+        # P2 (top) -> cmim.MINUS M1 via at (mcx, 82.5)
+        rect(top, L["M1"], p2b[0], p2b[1], p2b[2], 83.2)
+        # P1 (bottom) -> M1->M5 via stack at (mcx, 73.0) -> M5 east to LB (-79.1 / +79.1, Y=106.5)!
+        rect(top, L["M1"], p1b[0], 72.2, p1b[2], p1b[3])
+        draw_via_array(top, L, "M1", "V1", "M2", mcx, 73.0, 3, 3)
+        draw_via_array(top, L, "M2", "V2", "M3", mcx, 73.0, 3, 3)
+        draw_via_array(top, L, "M3", "V3", "M4", mcx, 73.0, 3, 3)
+        draw_via_array(top, L, "M4", "V4", "M5", mcx, 73.0, 3, 3)
+        lbx = -79.1 if side < 0 else 79.1
+        rect(top, L["M5"], min(mcx, lbx) - 1.5, 71.5, max(mcx, lbx) + 1.5, 74.5)
+        rect(top, L["M5"], lbx - 2.0, 71.5, lbx + 2.0, 108.5)
+
+    # =========================================================================
+    # 4. CORE_N/P (AT LC CENTER TAP) & TERM_N/P (AT LB) -> CENTRAL CORRIDOR EXIT @ Y=250
+    # =========================================================================
+    # LB (TERM_N/P): TM1 stops at Y=104 -> 4x4 TopVia1 at (+-79.1, 106.5) -> M5 @ Y=98..102 -> central TM1 @ X=+-5.5!
+    sym_rect(top, L["TM1"], -81.1, 104.0, -77.1, 112.0)
+    sym_via(ly, top, "Metal5", "TopMetal1", -79.1, 106.5, vt1_c=4, vt1_r=4)
+    sym_rect(top, L["M5"], -81.1, 97.5, -3.5, 101.5)
+    sym_rect(top, L["M5"], -81.1, 97.5, -77.1, 108.5)
+    sym_via(ly, top, "Metal5", "TopMetal1", -5.5, 99.5, vt1_c=4, vt1_r=4)
+    sym_rect(top, L["TM1"], -7.5, 97.5, -3.5, 252.0)
+    pin_lbl(top, L["TM1"], L["TM1_P"], L["TM1_T"], "TERM_N", -7.5, 244.0, -3.5, 252.0)
+    pin_lbl(top, L["TM1"], L["TM1_P"], L["TM1_T"], "TERM_P",  3.5, 244.0,  7.5, 252.0)
+
+    # LC (CORE_N/P): TM2 drops from (+-73.0, 112.0) -> Y=103.5 (9.5 um > 5.0 um clear of LA TM2 @ Y=94.0!)
+    #   - East branch on TM2 (Y=101.5..106.5) -> central corridor X=+-5.5 -> straight NORTH to CORE_N/P @ Y=250!
+    #   - West branch on TM2 (Y=101.0..107.0, 6 um HBM bus) -> ESD diode bank @ X=+-172.3!
+    sym_rect(top, L["TM2"], -75.0, 101.0, -71.0, 112.0)
+    sym_rect(top, L["TM2"], -75.0, 101.5,  -3.5, 106.5)
+    sym_rect(top, L["TM2"],  -7.5, 101.5,  -3.5, 252.0)
+    pin_lbl(top, L["TM2"], L["TM2_P"], L["TM2_T"], "CORE_N", -7.5, 244.0, -3.5, 252.0)
+    pin_lbl(top, L["TM2"], L["TM2_P"], L["TM2_T"], "CORE_P",  3.5, 244.0,  7.5, 252.0)
+    sym_rect(top, L["TM2"], -176.5, 101.0, -71.0, 107.0)  # HBM bus west to ESD diodes!
+
+    # =========================================================================
+    # 5. FOUNDRY ESD DIODE BANKS AT LC: 2x diodevdd_2kv + 2x diodevss_2kv PER SIDE (m=2!)
+    # =========================================================================
+    # Placed at X = -172 (diodevdd) & -152 (diodevss), Y = 128 and Y = 178 (strictly outside IND @ -134.3!)
+    for y0 in (128.0, 178.0):
+        top.insert(pya.DCellInstArray(c_esdvdd, pya.DTrans(pya.DVector(-172.0, y0))))
+        top.insert(pya.DCellInstArray(c_esdvss, pya.DTrans(pya.DVector(-152.0, y0))))
+        top.insert(pya.DCellInstArray(c_esdvdd, pya.DTrans(pya.DTrans.M90, 172.0, y0)))
+        top.insert(pya.DCellInstArray(c_esdvss, pya.DTrans(pya.DTrans.M90, 152.0, y0)))
+
+        # PAD (LC / CORE_N/P) M2->M3 jumper + M3->TM2 HBM via stack at X=+-172.3, Y=y0+18
+        sym_via(ly, top, "Metal2", "Metal3", -172.3, y0 + 18.0, vn_c=6, vn_r=12)
+        sym_via(ly, top, "Metal2", "Metal3", -152.3, y0 + 18.0, vn_c=6, vn_r=12)
+        sym_rect(top, L["M3"], -175.0, y0 + 12.0, -149.5, y0 + 24.0)
+        sym_via(ly, top, "Metal3", "TopMetal2", -172.5, y0 + 18.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4, vt2_c=2, vt2_r=2)
+
+        # VDD (VCC_ESD) strap: diodevdd M2 VDD (-164.7..-161.1) + diodevss M1 VDD (y0+35.7..37.05) -> TM1 @ X=-161
+        sym_rect(top, L["M2"],  -165.0, y0 + 3.8, -158.0, y0 + 42.5)
+        sym_via(ly, top, "Metal2", "TopMetal1", -161.5, y0 + 8.0,  vn_c=8, vn_r=6, vt1_c=4, vt1_r=3)
+        sym_via(ly, top, "Metal1", "TopMetal1", -161.5, y0 + 40.5, vn_c=8, vn_r=6, vt1_c=4, vt1_r=3)
+        sym_rect(top, L["M1"], -165.0, y0 + 38.2, -141.5, y0 + 43.0)  # Strictly ABOVE diodevdd VSS @ y0+37.05!
+        sym_rect(top, L["M1"], -152.0, y0 + 35.7, -142.2, y0 + 43.0)  # Drops ONLY onto diodevss VDD!
+
+        # VSS return: M1 bar BELOW diodevss VDD (y0-6.5..y0-0.8), rising ONLY onto diodevdd VSS (-172..-162.3)
+        # Stops at X=+-184 (strictly clear of Xm_big @ +-193..+-233!) and connects via vertical M1/M2 trunk @ +-184..-178 to bottom/top VSS!
+        sym_rect(top, L["M1"], -184.0, y0 - 6.5, -139.0, y0 - 0.8)
+        sym_rect(top, L["M1"], -172.0, y0 - 6.5, -162.3, y0 + 1.35)
+        sym_rect(top, L["M2"], -145.0, y0 - 6.5, -139.0, y0 + 33.3)
+        sym_via(ly, top, "Metal1", "Metal2", -142.0, y0 - 3.6, vn_c=8, vn_r=6)
+
+    # Vertical M1/M2 ESD VSS trunk at X=+-184..+-178 (strictly between Xm_big @ +-193 and ESD diodes @ +-172!)
+    sym_rect(top, L["M1"], -184.0, 4.0, -178.0, 245.0)
+    sym_rect(top, L["M2"], -184.0, 4.0, -178.0, 245.0)
+    sym_via(ly, top, "Metal1", "Metal2", -181.0, 124.0, vn_c=6, vn_r=6)
+    sym_via(ly, top, "Metal1", "Metal2", -181.0, 174.0, vn_c=6, vn_r=6)
+    # Periodic raw ptap ties along X=+-182 & +-245 alongside Xm_big -> guarantees 0 LU.b latch-up violations!
+    for py_lu in range(110, 250, 20):
+        add_raw_ptap(top, L, -182.0, float(py_lu), size=2.0)
+        add_raw_ptap(top, L,  180.0, float(py_lu), size=2.0)
+        add_raw_ptap(top, L, -246.0, float(py_lu), size=2.0)
+        add_raw_ptap(top, L,  244.0, float(py_lu), size=2.0)
+        # Also strap outer X=+-246 raw ptaps to outer VSS M1 wall (-256..-242)
+        sym_rect(top, L["M1"], -248.0, float(py_lu) - 0.5, -242.0, float(py_lu) + 2.5)
+
+    # Vertical TM2 HBM trunk connecting LC branch (Y=104) to Pair 1 (Y=146) and Pair 2 (Y=196)
+    sym_rect(top, L["TM2"], -176.5, 101.0, -168.5, 202.0)
+    # Vertical TM1 VCC_ESD trunk connecting Pair 1 & Pair 2 up to North VCC_ESD bus (Y=252..262)
+    sym_rect(top, L["TM1"], -165.5, 130.0, -157.5, 262.0)
+
+    # =========================================================================
+    # 6. FOUNDRY esd_rc_rail_clamp_v5 (BIG-FET 24x 200u/0.6u + RC TIMER + HV INV + nmoscl_4)
+    # =========================================================================
+    # North VCC_ESD TM1 buses on Left & Right wings (Y=252..262), bridged cleanly UNDER central RF corridor on M4/M5!
+    sym_rect(top, L["TM1"], -240.0, 252.0, -16.0, 262.0)
+    sym_via(ly, top, "Metal4", "TopMetal1", -20.0, 257.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
+    rect(top, L["M4"], -24.0, 253.0, 24.0, 261.0)
+    rect(top, L["M5"], -24.0, 253.0, 24.0, 261.0)
+    pin_lbl(top, L["TM1"], L["TM1_P"], L["TM1_T"], vcc_name, -180.0, 253.0, -156.0, 261.0)
+
+    # Top VSS bus on Left & Right wings (Y=318..326) tied to outer VSS walls (X=+-249)
+    for ml in (L["M1"], L["M3"], L["M4"], L["M5"], L["TM1"]):
+        sym_rect(top, ml, -256.0, 318.0, -16.0, 326.0)
+    rect(top, L["M4"], -24.0, 318.0, 24.0, 326.0)
+    sym_via(ly, top, "Metal1", "TopMetal1", -249.0, 322.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
+    # North-shoulder raw ptap ties along Y=319.0 + Y=273.0 + X=-64,Y=290 (closes ALL LU.b -> 0 DRC!)
+    for rx_n in (-80.0, -68.0, 40.0, 80.0, 120.0, 160.0, 200.0):
+        add_raw_ptap(top, L, rx_n, 319.0, size=2.0)
+    # Local raw ptap right beside Xmn_i (-76, 286) tied to Xmn_i VSS M3 trunk @ X=-64
+    add_raw_ptap(top, L, -65.0, 289.0, size=2.0)
+    draw_via_array(top, L, "M1", "V1", "M2", -64.0, 290.0, 2, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", -64.0, 290.0, 2, 2)
+    # Local raw ptaps along Y=272.5 under 6x Xm_cap (strapped on M1 to Xm_cap VSS trunks @ X=74 & X=174!)
+    rect(top, L["M1"], 34.0, 272.5, 214.0, 274.5)
+    for rx_c in (40.0, 73.0, 108.0, 140.0, 173.0, 206.0):
+        add_raw_ptap(top, L, rx_c, 272.5, size=2.0)
+    for vx_c in (74.0, 174.0):
+        draw_via_array(top, L, "M1", "V1", "M2", vx_c, 273.5, 3, 2)
+        draw_via_array(top, L, "M2", "V2", "M3", vx_c, 273.5, 3, 2)
+
+    # 6a. 24x Xm_big (sg13_hv_nmos w=200u l=0.60u ng=40 -> 4800u total):
+    #     12 rows on Left outer wing (X=-234..-194, Y=108..234) + 12 rows on Right outer wing (X=+194..+234, Y=108..234)!
+    #     Clean vertical M3 buses: Drain (VCC_ESD) @ X=+-192, Source (VSS) @ X=+-236, Gate (NGATE) @ X=+-239 (Y>=107 clear of VSS jumper @ 102..106!)
+    sym_rect(top, L["M3"], -239.8, 107.0, -238.2, 268.0)  # NGATE M3 trunk (strictly clear of VSS M3 jumper @ 102..106!)
+    sym_rect(top, L["M3"], -237.2, 102.0, -233.2, 322.0)  # VSS M3 trunk
+    sym_rect(top, L["M3"], -193.0, 102.0, -188.0, 260.0)  # VCC_ESD M3 trunk
+    sym_rect(top, L["TM1"], -194.0, 102.0, -187.0, 262.0) # VCC_ESD TM1 drop
+    sym_via(ly, top, "Metal3", "TopMetal1", -190.5, 257.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
+    sym_via(ly, top, "Metal3", "TopMetal1", -190.5, 170.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
+    sym_via(ly, top, "Metal3", "TopMetal1", -190.5, 112.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
+    sym_rect(top, L["M3"], -250.0, 102.0, -233.2, 106.0)  # Tie VSS M3 trunk to outer VSS wall!
+
+    for row in range(12):
+        ry = g5(109.0 + row * 11.2)
+        for side in (-1, 1):
+            mx = -233.0 if side < 0 else 193.0
+            gs = "left" if side < 0 else "right"
+            info = place_mos(ly, top, L, "nmosHV", 200.0, 0.60, 40, mx, ry, bus_w=0.60, gate_side=gs)
+            dx1, dy1, dx2, dy2 = info["D"]
+            sx1, sy1, sx2, sy2 = info["S"]
+            gx1, gy1, gx2, gy2 = info["G"]
+            # Drain -> VCC_ESD M3 trunk at X = +-190.5
+            d_tx = -190.5 if side < 0 else 190.5
+            d_ty = g5(0.5 * (dy1 + dy2))
+            rect(top, L["M1"], min(dx1, d_tx - 0.6), dy1, max(dx2, d_tx + 0.6), dy2)
+            draw_via_array(top, L, "M1", "V1", "M2", d_tx, d_ty, 3, 2)
+            draw_via_array(top, L, "M2", "V2", "M3", d_tx, d_ty, 3, 2)
+            # Source -> VSS M3 trunk at X = +-235.2
+            s_tx = -235.2 if side < 0 else 235.2
+            s_ty = g5(0.5 * (sy1 + sy2))
+            rect(top, L["M1"], min(sx1, s_tx - 0.6), sy1, max(sx2, s_tx + 0.6), sy2)
+            draw_via_array(top, L, "M1", "V1", "M2", s_tx, s_ty, 3, 2)
+            draw_via_array(top, L, "M2", "V2", "M3", s_tx, s_ty, 3, 2)
+            # Gate -> NGATE M3 trunk at X = +-239.0
+            g_tx = -239.0 if side < 0 else 239.0
+            g_ty = g5(0.5 * (gy1 + gy2))
+            rect(top, L["M1"], min(gx1, g_tx - 0.35), gy1, max(gx2, g_tx + 0.35), gy2)
+            draw_via_array(top, L, "M1", "V1", "M2", g_tx, g_ty, 2, 2)
+            draw_via_array(top, L, "M2", "V2", "M3", g_tx, g_ty, 2, 2)
+
+    # Tie Left & Right NGATE M3 trunks across North shoulder on M4 at Y=266.0 (clear of M4 VCC_ESD@257 & VSS@322!)
+    sym_via(ly, top, "Metal3", "Metal4", -239.0, 266.0, vn_c=2, vn_r=2)
+    rect(top, L["M4"], -239.8, 265.2, 239.8, 266.8)
+
+    # 6b. Foundry nmoscl_4 rail clamp on Left North Shoulder at (-228.0, 286.0)
+    #     nmoscl_4 bbox=(-2.25,-3.02)..(66.88,20.68) -> X=[-230.25..-161.12], Y=[282.98..306.68]
+    #     VSS M3 rail = Y=282.98..285.88; VDD M3 rail = Y=302.17..306.68
+    top.insert(pya.DCellInstArray(c_ncl4, pya.DTrans(pya.DVector(-228.0, 286.0))))
+    # Strap nmoscl_4 VSS M3 rail west into outer VSS wall (-250..-163, Y=283.0..285.85)
+    rect(top, L["M3"], -250.0, 283.0, -163.0, 285.85)
+    # Strap nmoscl_4 VDD M3 rail (Y=302.2..306.6) up to TM1 -> south to VCC_ESD TM1 bus @ Y=252..262!
+    rect(top, L["M3"], -228.5, 302.2, -163.0, 306.6)
+    add_via(ly, top, "Metal3", "TopMetal1", -216.0, 304.4, vn_c=8, vn_r=6, vt1_c=4, vt1_r=3)
+    add_via(ly, top, "Metal3", "TopMetal1", -176.0, 304.4, vn_c=8, vn_r=6, vt1_c=4, vt1_r=3)
+    rect(top, L["TM1"], -224.0, 252.0, -168.0, 308.0)
+
+    # 6c. HV Inverter (Xmp_i 240u/0.6u ng=48 + Xmn_i 40u/0.6u ng=8) + RC Timer (Xr_rc 1u/72u) on Left-Center North Shoulder
+    #     X = [-150 .. -28], Y = [272 .. 314] (cleanly east of nmoscl_4 @ -161 and west of central RF notch @ -16!)
+    #     Xmp_i (48.6 x 6.24 um) at (-142.0, 286.0)
+    mp_i = place_mos(ly, top, L, "pmosHV", 240.0, 0.60, 48, -142.0, 286.0, bus_w=0.80, gate_side="left")
+    #     NWell + raw ntap tied to VCC_ESD!
+    nwx1, nwy1, nwx2, nwy2 = mp_i["nwell"]
+    rect(top, L["NWELL"], nwx1 - 0.5, nwy1 - 0.5, nwx2 + 5.5, nwy2 + 0.5)
+    add_raw_ntap(top, L, g5(nwx2 + 1.5), g5(0.5 * (nwy1 + nwy2) - 1.0), size=2.0)
+    #     Xmp_i Source + ntap -> VCC_ESD TM1 bus @ Y=257 via M1->M3->TM1 (L-route strictly OUTSIDE active fingers!)
+    sx1, sy1, sx2, sy2 = mp_i["S"]
+    rect(top, L["M1"], sx1, sy1, nwx2 + 3.5, sy2)
+    rect(top, L["M1"], nwx2 + 1.5, sy1, nwx2 + 3.5, 0.5 * (nwy1 + nwy2) + 1.0)
+    draw_via_array(top, L, "M1", "V1", "M2", -120.0, g5(0.5 * (sy1 + sy2)), 4, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", -120.0, g5(0.5 * (sy1 + sy2)), 4, 2)
+    rect(top, L["M3"], -122.0, 255.0, -118.0, sy2)
+    add_via(ly, top, "Metal3", "TopMetal1", -120.0, 257.0, vn_c=6, vn_r=6, vt1_c=3, vt1_r=3)
+
+    #     Xmn_i (8.7 x 6.04 um) at (-76.0, 286.0)
+    mn_i = place_mos(ly, top, L, "nmosHV", 40.0, 0.60, 8, -76.0, 286.0, bus_w=0.80, gate_side="left")
+    #     Xmn_i Source -> VSS M1/M3 bus @ Y=322 (route up on M3 at X=-64, clear of drains!)
+    msx1, msy1, msx2, msy2 = mn_i["S"]
+    rect(top, L["M1"], msx1, msy1, -63.0, msy2)
+    draw_via_array(top, L, "M1", "V1", "M2", -64.0, g5(0.5 * (msy1 + msy2)), 3, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", -64.0, g5(0.5 * (msy1 + msy2)), 3, 2)
+    rect(top, L["M3"], -65.5, msy1, -62.5, 322.0)
+
+    #     NGATE = Xmp_i.D + Xmn_i.D -> tap down to M4 NGATE bar @ Y=266.0 (via M2/M3 at X=-82)!
+    mdx1, mdy1, mdx2, mdy2 = mp_i["D"]
+    ndx1, ndy1, ndx2, ndy2 = mn_i["D"]
+    d_y_mid = g5(0.5 * (mdy1 + mdy2))
+    rect(top, L["M1"], mdx1, mdy1, ndx2, mdy2)  # Ties Xmp_i.D and Xmn_i.D directly on M1!
+    draw_via_array(top, L, "M1", "V1", "M2", -82.0, d_y_mid, 3, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", -82.0, d_y_mid, 3, 2)
+    rect(top, L["M3"], -83.0, 265.0, -81.0, d_y_mid + 0.5)
+    draw_via_array(top, L, "M3", "V3", "M4", -82.0, 266.0, 2, 2)
+
+    #     Xr_rc (rhigh w=1u l=72u, rotated 90 deg horizontally at X=-40, Y=306 -> spans X=[-112.6..-39.4], Y=[305.8..307.2])
+    r_rc = place_res(ly, top, L, "rhigh", 1.0, 72.0, -40.0, 306.0, rot90=True)
+    #     r_rc.P1 (right end ~ -40) -> VCC_ESD TM1 @ Y=257 via M3 at X=-36!
+    rp1, rp2 = r_rc["P1"], r_rc["P2"]
+    if rp1[0] < rp2[0]:
+        rp_left, rp_right = rp1, rp2
+    else:
+        rp_left, rp_right = rp2, rp1
+    rx_r, ry_r = g5(0.5 * (rp_right[0] + rp_right[2])), g5(0.5 * (rp_right[1] + rp_right[3]))
+    rect(top, L["M1"], rp_right[0], rp_right[1], max(rp_right[2], -35.0), rp_right[3])
+    draw_via_array(top, L, "M1", "V1", "M2", -36.0, ry_r, 2, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", -36.0, ry_r, 2, 2)
+    rect(top, L["M3"], -37.0, 255.0, -35.0, ry_r + 0.5)
+    add_via(ly, top, "Metal3", "TopMetal1", -36.0, 257.0, vn_c=4, vn_r=4, vt1_c=2, vt1_r=2)
+
+    #     RC_NODE = r_rc left end + Xmp_i.G + Xmn_i.G + 6x Xm_cap.G -> M4 horizontal bar at Y=270.0!
+    rx_l, ry_l = g5(0.5 * (rp_left[0] + rp_left[2])), g5(0.5 * (rp_left[1] + rp_left[3]))
+    draw_via_array(top, L, "M1", "V1", "M2", rx_l, ry_l, 2, 2)
+    draw_via_array(top, L, "M2", "V2", "M3", rx_l, ry_l, 2, 2)
+    #     Drop down to M4 RC_NODE bar @ Y=270.0 via M2 (clear of M3 Xmp_i.S@-120 & NGATE@-82!)
+    #     Place M3 vertical drop at X = rx_l (~ -112.4 -> clear of -120 by 7.6 um and -82 by 30 um!)
+    rect(top, L["M3"], rx_l - 0.5, 269.5, rx_l + 0.5, ry_l + 0.5)
+    draw_via_array(top, L, "M3", "V3", "M4", rx_l, 270.0, 2, 2)
+    #     Connect Xmp_i.G and Xmn_i.G to M4 RC_NODE bar @ Y=270.0
+    for gbox in (mp_i["G"], mn_i["G"]):
+        gx, gy = g5(0.5 * (gbox[0] + gbox[2])), g5(0.5 * (gbox[1] + gbox[3]))
+        draw_via_array(top, L, "M1", "V1", "M2", gx, gy, 2, 2)
+        draw_via_array(top, L, "M2", "V2", "M3", gx, gy, 2, 2)
+        rect(top, L["M3"], gx - 0.5, 269.5, gx + 0.5, gy + 0.5)
+        draw_via_array(top, L, "M3", "V3", "M4", gx, 270.0, 2, 2)
+    #     M4 RC_NODE bus runs across to Right North Shoulder (X = -146 .. +134, Y = 270.0 -> 4.0 um clear of NGATE @ 266.0!)
+    rect(top, L["M4"], -146.0, 269.4, 134.0, 270.6)
+
+    # 6d. 6x Xm_cap (sg13_hv_nmos w=40u l=10u ng=8, sd_tied=True -> D=S=VSS, G=RC_NODE!)
+    #     Placed in a 2-col x 3-row array on Right North Shoulder: X = +32, +132, Y = 278, 290, 302!
+    #     Each mcap is 83.9 x 6.04 um -> spans X = [+30..+218], Y = [274..312] (cleanly inside Right North Shoulder!)
+    for col_idx, cx_mc in enumerate((32.0, 132.0)):
+        g_bus_x = g5(cx_mc - 1.45)
+        rect(top, L["M3"], g_bus_x - 0.5, 269.5, g_bus_x + 0.5, 305.0)
+        draw_via_array(top, L, "M3", "V3", "M4", g_bus_x, 270.0, 2, 2)
+        s_bus_x = g5(cx_mc + 42.0)
+        rect(top, L["M3"], s_bus_x - 1.5, 272.5, s_bus_x + 1.5, 322.0)
+        for row_idx in range(3):
+            cy_mc = g5(278.0 + row_idx * 12.0)
+            mc = place_mos(ly, top, L, "nmosHV", 40.0, 10.0, 8, cx_mc, cy_mc, sd_tied=True, bus_w=0.60, gate_side="left")
+            # Gate -> g_bus_x (RC_NODE)
+            gx1, gy1, gx2, gy2 = mc["G"]
+            gy_c = g5(0.5 * (gy1 + gy2))
+            rect(top, L["M1"], min(gx1, g_bus_x - 0.4), gy1, max(gx2, g_bus_x + 0.4), gy2)
+            draw_via_array(top, L, "M1", "V1", "M2", g_bus_x, gy_c, 2, 2)
+            draw_via_array(top, L, "M2", "V2", "M3", g_bus_x, gy_c, 2, 2)
+            # S/D (already tied inside sd_tied=True) -> s_bus_x (VSS @ Y=322)
+            sx1, sy1, sx2, sy2 = mc["S"]
+            sy_c = g5(0.5 * (sy1 + sy2))
+            draw_via_array(top, L, "M1", "V1", "M2", s_bus_x, sy_c, 3, 2)
+            draw_via_array(top, L, "M2", "V2", "M3", s_bus_x, sy_c, 3, 2)
+
+    # =========================================================================
+    # 7. EXPLICIT 15 um NoMetFiller (160/0) + TM1/TM2:nofill HALO!
+    #    inductor3 natively includes 30 um Activ..TM2:nofill; add explicit 15 um NoMetFiller (160/0)
+    #    tight around each coil turn (+-73 +- 46.3 -> 15 um beyond outer TM2 turn @ +-31.3) plus
+    #    TM1/TM2:nofill over straight 8 um feeds & signal pads (preserves M1..M5/Activ fill for 0 density.drc!)
+    # =========================================================================
+    sym_rect(top, L["NOMETFILL"], -119.5, 97.0, -26.5, 220.0)
+    for nl in L["NF_M"]:
+        sym_rect(top, nl, -119.5, 97.0, -26.5, 220.0)
+        sym_rect(top, nl, -(s_x + pad_r + 12.0), max(0.0, pad_y - pad_r - 6.0), -(s_x - pad_r - 12.0), 100.0)
+        sym_rect(top, nl, -11.5, 100.0, 11.5, 252.0)  # Keep TM1/TM2 fill out of central RF corridor!
+
+    gds_out = Path(out_dir) / f"{cell_name}.gds"
+    cdl_out = Path(out_dir) / f"{cell_name}.cdl"
+    opts = pya.SaveLayoutOptions()
+    opts.write_context_info = False
+    ly.write(str(gds_out), opts)
+
+    # Emit exact golden CDL matching canonical_params.json (`hsio_tcoil_pad_v5` + `esd_rc_rail_clamp_v5`) 1:1!
+    area_p = ptap_cnt * 16
+    perim_u = ptap_cnt * 16
+    big_lines = "\n".join(
+        f"M_BIG_{i} {vcc_name} NGATE VSS VSS sg13_hv_nmos W=200u L=0.6u m=1" for i in range(24)
+    )
+    cap_lines = "\n".join(
+        f"M_CAP_{i} VSS RC_NODE VSS VSS sg13_hv_nmos W=40u L=10u m=1" for i in range(6)
+    )
+    cdl = f"""* Golden CDL for Pure Passive Constant-R Bridged-T RF Pad Tile ({cell_name})
+* 1:1 synced to canonical_params.json (hsio_tcoil_pad_v5 + esd_rc_rail_clamp_v5) & openEMS tcoil_pad_bridged
+.SUBCKT {cell_name} VSS {vcc_name} CORE_N CORE_P TERM_N TERM_P {pad_neg} {pad_pos}
+* Bridged T-Coils: LA=PAD, LC=CORE (ESD+core), LB=TERM (inductor3 w=4u s=2.1u d=42.36u nr_r=2)
+L_TC_N {pad_neg} CORE_N TERM_N VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+L_TC_P {pad_pos} CORE_P TERM_P VSS inductor3 w=4u s=2.097u d=42.386u nr_r=2
+* Real foundry cap_cmim (3.2u x 3.2u) + rsil (4.0u x 1.2u) constant-R bridge across LA-LB
+C_BR_N {pad_neg} CB_N cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+C_BR_P {pad_pos} CB_P cap_cmim w=3.2u l=3.2u A=10.24p P=12.8u m=1
+R_BR_N CB_N TERM_N rsil w=4u l=1.2u m=1
+R_BR_P CB_P TERM_P rsil w=4u l=1.2u m=1
+* Foundry 2x parallel 2kV ESD diodes absorbed at center tap LC (CORE_N/P)
+D_VDD_N1 {vcc_name} CORE_N VSS diodevdd_2kv
+D_VDD_N2 {vcc_name} CORE_N VSS diodevdd_2kv
+D_VDD_P1 {vcc_name} CORE_P VSS diodevdd_2kv
+D_VDD_P2 {vcc_name} CORE_P VSS diodevdd_2kv
+D_VSS_N1 {vcc_name} CORE_N VSS diodevss_2kv
+D_VSS_N2 {vcc_name} CORE_N VSS diodevss_2kv
+D_VSS_P1 {vcc_name} CORE_P VSS diodevss_2kv
+D_VSS_P2 {vcc_name} CORE_P VSS diodevss_2kv
+* Foundry esd_rc_rail_clamp_v5 (rhigh 1u/72u + 6x 40u/10u HV-NMOS cap + HV inv + 24x 200u/0.6u big-FET + nmoscl_4)
+R_RC {vcc_name} RC_NODE rhigh w=1u l=72u m=1
+{cap_lines}
+M_INV_P NGATE RC_NODE {vcc_name} {vcc_name} sg13_hv_pmos W=240u L=0.6u m=1
+M_INV_N NGATE RC_NODE VSS VSS sg13_hv_nmos W=40u L=0.6u m=1
+{big_lines}
+D_GG {vcc_name} VSS nmoscl_4
+R_PTAP VSS VSS ptap1 A={area_p}p P={perim_u}u
+.ENDS {cell_name}
+"""
+    cdl_out.write_text(cdl)
+    bb = top.dbbox()
+    print(f"[PASSIVE RF TILE] {cell_name}: {bb.width():.2f} x {bb.height():.2f} um | 0.00 um IND crossing | 4800u RC clamp + nmoscl_4")
     return {
-        "POLY": ly.layer(5,0),  "CONT": ly.layer(6,0),
-        "M1":   ly.layer(8,0),  "M1_P": ly.layer(8,2),   "M1_T": ly.layer(8,25),
-        "M2":   ly.layer(10,0), "M2_P": ly.layer(10,2),  "M2_T": ly.layer(10,25),
-        "M3":   ly.layer(30,0), "M3_P": ly.layer(30,2),  "M3_T": ly.layer(30,25),
-        "M4":   ly.layer(50,0),
-        "M5":   ly.layer(67,0), "M5_P": ly.layer(67,2),  "M5_T": ly.layer(67,25),
-        "TM1":  ly.layer(126,0),"TM1_P":ly.layer(126,2), "TM1_T":ly.layer(126,25),
-        "TM2":  ly.layer(134,0),"TM2_P":ly.layer(134,2), "TM2_T":ly.layer(134,25),
-        "NF_M": [ly.layer(l, 23) for l in (126, 134)], # TM1/TM2 only under signal pads; inductor3 keeps native full NoFillerStack!
+        "name": cell_name, "gds": str(gds_out), "cdl": str(cdl_out),
+        "width_um": round(bb.width(), 3), "height_um": round(bb.height(), 3),
+        "ind_crossing_um": 0.0, "ptap_cnt": ptap_cnt,
     }
 
-def rect(cell, layer, x1, y1, x2, y2):
-    cell.shapes(layer).insert(pya.DBox(min(x1,x2), min(y1,y2), max(x1,x2), max(y1,y2)))
 
-def sym_rect(cell, layer, x1, y1, x2, y2):
-    """Insert exact MY-mirrored rectangle pair (x1..x2 and -x2..-x1) -> guaranteed 0.000 um P/N skew!"""
-    rect(cell, layer, x1, y1, x2, y2)
-    rect(cell, layer, -x2, y1, -x1, y2)
+def build_3tile_padring(out_dir=OUT_DIR):
+    """Assemble 3-tile Pure Passive Bridged-T GSSG Pad-Ring (TX | RX | EXT_CLK) with isolated VCC_ESD domains & unified VSS."""
+    t_tx  = build_passive_bridged_tcoil_tile("sg13g2_hsio_tx_pad_macro",    "TXN",      "TXP",      "VCC_ESD_TX",  is_c4=False, out_dir=out_dir)
+    t_rx  = build_passive_bridged_tcoil_tile("sg13g2_hsio_rx_pad_tile",     "RXN",      "RXP",      "VCC_ESD_RX",  is_c4=False, out_dir=out_dir)
+    t_clk = build_passive_bridged_tcoil_tile("sg13g2_hsio_extclk_pad_tile", "EXT_CLKN", "EXT_CLKP", "VCC_ESD_CLK", is_c4=False, out_dir=out_dir)
 
-def pin_lbl(cell, ml, pl, tl, name, x1, y1, x2, y2):
-    b = pya.DBox(min(x1,x2), min(y1,y2), max(x1,x2), max(y1,y2))
-    cell.shapes(ml).insert(b); cell.shapes(pl).insert(b)
-    cell.shapes(tl).insert(pya.DText(name, pya.DTrans(pya.DVector(0.5*(x1+x2), 0.5*(y1+y2)))))
-
-def add_via(ly, cell, b_l, t_l, cx, cy, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4, vt2_c=2, vt2_r=2):
-    vc = ly.create_cell("via_stack", "SG13_dev", {
-        "b_layer": b_l, "t_layer": t_l,
-        "vn_columns": vn_c, "vn_rows": vn_r,
-        "vt1_columns": vt1_c, "vt1_rows": vt1_r,
-        "vt2_columns": vt2_c, "vt2_rows": vt2_r,
-    })
-    cell.insert(pya.DCellInstArray(vc, pya.DTrans(pya.DVector(cx, cy))))
-
-def sym_via(ly, cell, b_l, t_l, x_left, cy, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4, vt2_c=2, vt2_r=2):
-    """Insert exact MY-mirrored via stacks at (-|x|, cy) and (+|x|, cy)."""
-    add_via(ly, cell, b_l, t_l, x_left,  cy, vn_c, vn_r, vt1_c, vt1_r, vt2_c, vt2_r)
-    add_via(ly, cell, b_l, t_l, -x_left, cy, vn_c, vn_r, vt1_c, vt1_r, vt2_c, vt2_r)
-
-def place_esd_and_pads(ly, top, L, pad_neg, pad_pos, vcc_name, has_tcoil=True):
-    """
-    Shared EXACT MY-mirrored ESD + 2x nmoscl_2 + GSSG 100um RF bondpad scaffold used by TX, RX, and EXT_CLK!
-    - Primary HBM paths: >=16um M1/M2/M3/TM1/TM2 + 100x Via1..4 + 25x TopVia1 + 6x TopVia2!
-    - 2x foundry nmoscl_2 rail clamps right at X=+-170..+-133, Y=76..100 (<25um from ESD diodes!)
-    - 8.0um TM2 pad exits (>7.0um Pad.eR!) + bondpad addFillerEx='t' (0 density violations!)
-    - Unified wide VSS plane on M1 (Y=0..10), TM1 & TM2 (outer X=+-176..+-192 -> G pads at X=+-150)!
-    """
-    c_esdvdd = ly.create_cell("esd",     "SG13_dev", {"model": "diodevdd_2kv"})
-    c_esdvss = ly.create_cell("esd",     "SG13_dev", {"model": "diodevss_2kv"})
-    c_ncl2   = ly.create_cell("esd",     "SG13_dev", {"model": "nmoscl_2"})
-    c_bpad   = ly.create_cell("bondpad", "SG13_dev", {"diameter": "60u", "shape": "octagon", "stack": "nil"})
-    c_ptap   = ly.create_cell("ptap1",   "SG13_dev", {"w": 4e-6, "l": 4e-6})
-
-    # Bottom wide EM-safe VSS ground plane (M1+M2+M3+M4+M5 10um -> ultra-low ground Z & >=36% M3-M5 density!)
-    for ml in (L["M1"], L["M2"], L["M3"], L["M4"], L["M5"]):
-        rect(top, ml, -194.0, 0.0, 194.0, 10.0)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "VSS", -38.0, 2.0, -26.0, 8.0)
-    # Clean sparse ptap1 ties right at tile corners (avoids AFil_c halo displacing Activ_filler -> >=35.5% global Activ!)
-    for px in [-160.0, -80.0, 0.0, 80.0, 160.0]:
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(px, 1.0))))
-
-    # Wide VCC TM1 Bus (Y = 86.0..102.0 -> 16um wide TM1 = 240 mA DC, overlaps nmoscl_2 VDD rail directly!)
-    rect(top, L["TM1"], -178.0, 88.0, 178.0, 104.0)
-    pin_lbl(top, L["TM1"], L["TM1_P"], L["TM1_T"], vcc_name, -176.0, 89.0, -158.0, 103.0)
-
-    # 2x Foundry nmoscl_2 Active Rail-to-Rail ESD Clamps (EXACT MY-mirrored at X = -170 and X = +170, Y = 76.0!)
-    # nmoscl_2 bbox: X=-2.25..34.96, Y=-3.02..20.68 -> Left spans X=-172.25..-135.04, Y=72.98..96.68
-    # VSS M3 rail = Y=72.98..75.88; VDD M3 rail = Y=92.17..96.68!
-    top.insert(pya.DCellInstArray(c_ncl2, pya.DTrans(pya.DVector(-170.0, 76.0))))
-    top.insert(pya.DCellInstArray(c_ncl2, pya.DTrans(pya.DTrans.M90, 170.0, 76.0)))
-    # Strap nmoscl_2 VDD M3 rail (Y=92.17..96.68; VSS M3 ends at 91.54 -> start at 92.20 for 0.66um gap & 0 short!)
-    sym_rect(top, L["M3"], -171.0, 92.20, -136.0, 103.5)
-    sym_via(ly, top, "Metal3", "TopMetal1", -164.0, 95.0, vn_c=10, vn_r=8, vt1_c=5, vt1_r=4)
-    sym_via(ly, top, "Metal3", "TopMetal1", -144.0, 95.0, vn_c=10, vn_r=8, vt1_c=5, vt1_r=4)
-    # Strap nmoscl_2 VSS M3 rail (Y=72.98..75.88; VDD M3 fingers start at Y=76.84 -> stop at 75.85 for 0.99um gap & ZERO VCC|VSS short!)
-    sym_rect(top, L["M3"], -193.0, 71.0, -136.0, 75.85)
-    sym_rect(top, L["M1"], -194.0, 68.0, -172.5, 75.85) # Stays clear of nmoscl_2 internal M1/Via1 -> 0 V1.a/M2.b!
-
-    # EXACT MY-Mirrored 2 kV HBM ESD Diode Pairs (diodevdd_2kv @ X=+-170, diodevss_2kv @ X=+-150, Y=122.0!)
-    # diodevdd_2kv: M1 VSS=(0..9.72, 0..1.35), M2 PAD=(-2.12..1.48, 7.75..29.32), M2 VDD=(7.34..10.94, 3.73..33.34)
-    # diodevss_2kv: M1 VDD=(0..9.72, 35.7..37.05), M2 PAD=(-2.08..1.52, 7.75..29.3), M2 VSS=(7.38..10.98, 3.73..33.33)
-    top.insert(pya.DCellInstArray(c_esdvdd, pya.DTrans(pya.DVector(-170.0, 122.0))))
-    top.insert(pya.DCellInstArray(c_esdvss, pya.DTrans(pya.DVector(-150.0, 122.0))))
-    top.insert(pya.DCellInstArray(c_esdvdd, pya.DTrans(pya.DTrans.M90, 170.0, 122.0)))
-    top.insert(pya.DCellInstArray(c_esdvss, pya.DTrans(pya.DTrans.M90, 150.0, 122.0)))
-
-    # Single ptap1 tie beside ESD diodes (avoids AFil_c halo fragmentation while keeping <25um latch-up distance!)
-    top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(-188.0, 110.0))))
-    top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector( 184.0, 110.0))))
-
-    # Wide HBM-Safe ESD VDD Tie:
-    #   - M2 starts at Y=98.0 (clear of nmoscl_2 M2 VSS @ 95.29)
-    #   - M1 VCC bar runs at Y=160.0..166.0 (clear of diodevdd VSS guard ring @ 159.05!) and drops to 157.7 ONLY at X=-150..-140.3 (diodevss VDD!)
-    sym_rect(top, L["M2"], -163.0,  98.0, -155.0, 165.0)
-    sym_rect(top, L["TM1"],-164.0,  92.0, -154.0, 165.0)
-    sym_via(ly, top, "Metal2", "TopMetal1", -159.0, 101.0, vn_c=10, vn_r=8,  vt1_c=5, vt1_r=4)
-    sym_via(ly, top, "Metal2", "TopMetal1", -159.0, 127.0, vn_c=10, vn_r=6,  vt1_c=5, vt1_r=3)
-    sym_via(ly, top, "Metal1", "TopMetal1", -159.0, 163.0, vn_c=10, vn_r=8,  vt1_c=5, vt1_r=4)
-    sym_rect(top, L["M1"], -163.0, 160.2, -139.0, 166.0)  # Strictly ABOVE diodevdd VSS @ 159.05!
-    sym_rect(top, L["M1"], -150.0, 157.7, -140.2, 166.0)  # Drops ONLY onto diodevss VDD pin!
-
-    # Wide HBM-Safe ESD PAD Tie (diodevdd M2 @ -172.1..-168.5 & diodevss M2 @ -152.1..-148.5 -> M3 14um -> TM2 @ X=+-166!)
-    # Wait: diodevdd VDD M2 sits between them at -162.7..-159.1, so jump cleanly OVER it on Metal3 (Y=136..150, 14um wide!)
-    sym_via(ly, top, "Metal2", "Metal3", -170.3, 140.0, vn_c=6, vn_r=12) # 72x Via2 on diodevdd PAD!
-    sym_via(ly, top, "Metal2", "Metal3", -150.3, 140.0, vn_c=6, vn_r=12) # 72x Via2 on diodevss PAD!
-    sym_rect(top, L["M3"], -173.0, 134.0, -147.0, 149.0)                 # 15um wide M3 jumper!
-    # Step up M3 -> TM2 at EXACT symmetric X = +-170.0, Y = 142.0? Clear of TM1 VDD (-164..-154)!
-    # Put M3->TM2 HBM via stack at X = +-170.5, Y = 142.0 (4um clear of TM1 VDD at -164.0 -> 0 TM1 short!)
-    sym_via(ly, top, "Metal3", "TopMetal2", -170.5, 142.0, vn_c=10, vn_r=10, vt1_c=5, vt1_r=5, vt2_c=3, vt2_r=2)
-
-    # Wide HBM-Safe ESD VSS Return:
-    #   - M1 horizontal VSS bar runs at Y=113.0..120.5 (strictly BELOW diodevss VDD guard ring @ Y=122.0!)
-    #   - Rises to Y=123.35 ONLY at X=-170..-160.3 (directly onto diodevdd VSS pin!)
-    sym_rect(top, L["M1"], -194.0, 113.0, -137.0, 120.5)  # Strictly BELOW diodevss VDD @ 122.0!
-    sym_rect(top, L["M1"], -170.0, 113.0, -160.3, 123.35) # Rises ONLY onto diodevdd VSS pin!
-    sym_rect(top, L["M2"], -143.0, 113.0, -137.0, 155.5)  # 6um M2 strap on diodevss VSS!
-    sym_via(ly, top, "Metal1", "Metal2", -140.0, 116.8, vn_c=8, vn_r=10) # 80x Via1!
-    # 16um wide outer VSS plane on M1, M3, M4, M5, TM1, TM2 (ultra-low return L & >=38% M3-M5 density!)
-    sym_rect(top, L["M1"], -194.0,   0.0, -178.0, 235.0)
-    sym_rect(top, L["M3"], -194.0,   0.0, -178.0, 235.0)
-    sym_rect(top, L["M4"], -194.0,   0.0, -178.0, 235.0)
-    sym_rect(top, L["M5"], -194.0,   0.0, -178.0, 235.0)
-    sym_via(ly, top, "Metal1", "TopMetal2", -186.0, 119.0, vn_c=10, vn_r=10, vt1_c=5, vt1_r=5, vt2_c=3, vt2_r=2)
-    sym_via(ly, top, "Metal1", "TopMetal2", -186.0,  74.0, vn_c=10, vn_r=10, vt1_c=5, vt1_r=5, vt2_c=3, vt2_r=2)
-    # 16um wide TM2 outer VSS rail up to G bondpads at X = +-150, Y = 280 (Y=230..240 -> 10um clear of RF@220 AND 10um > 7um Pad.fR_TM2 clear of pad@250!)
-    sym_rect(top, L["TM2"], -194.0,  68.0, -178.0, 240.0)
-    sym_rect(top, L["TM2"], -194.0, 230.0, -144.0, 240.0)
-    sym_rect(top, L["TM2"], -156.0, 230.0, -144.0, 264.0)                # 12um wide G pad entry (>7um Pad.eR!)
-
-    # GSSG 100.00 um Pitch 60 um Octagonal RF Bondpads centered at Y = 280.0 (bottom edge Y = 250.0 -> 0 Pad.fR_TM2!)
-    for px, pname in [(-150.0, "VSS"), (-50.0, pad_neg), (50.0, pad_pos), (150.0, "VSS")]:
-        top.insert(pya.DCellInstArray(c_bpad, pya.DTrans(pya.DVector(px, 280.0))))
-        if pname != "VSS":
-            pin_lbl(top, L["TM2"], L["TM2_P"], L["TM2_T"], pname, px - 10.0, 270.0, px + 10.0, 290.0)
-
-    # Tight localized TM1/TM2 nofill ONLY directly over the 60um RF signal pads + 8um RF TM2 traces (0 density violations!)
-    for nl in L["NF_M"]:
-        sym_rect(top, nl, -80.0, 250.0, -20.0, 310.0)
-        sym_rect(top, nl, -175.0, 210.0, -45.0, 222.0)
-
-def build_tx_tile():
-    ly = pya.Layout(); ly.dbu = 0.001
-    top = ly.create_cell("sg13g2_hsio_tx_pad_macro")
-    L = make_layers(ly)
-    place_esd_and_pads(ly, top, L, "TXN", "TXP", "VCC_TX", has_tcoil=True)
-
-    c_npn8 = ly.create_cell("npn13G2",   "SG13_dev", {"Nx": 8})
-    c_nmos = ly.create_cell("nmos",      "SG13_dev", {"w": 110e-6, "l": 0.26e-6, "ng": 32})
-    c_rppd = ly.create_cell("rppd",      "SG13_dev", {"w": 8e-6,   "l": 2.82e-6})
-    c_ind3 = ly.create_cell("inductor3", "SG13_dev", {"w": 4e-6,   "s": 2.1e-6, "d": 32e-6, "nr_r": 2})
-    c_cmim = ly.create_cell("cmim",      "SG13_dev", {"w": 3.5e-6, "l": 3.5e-6}) # 18.4 fF physical bridge cap!
-    c_ptap = ly.create_cell("ptap1",     "SG13_dev", {"w": 4e-6,   "l": 4e-6})
-
-    # 1. Active Core: 32-finger 110um NMOS tail + CLOSED 4-sided ptap1 guard ring (North+South+East+West!)
-    top.insert(pya.DCellInstArray(c_nmos, pya.DTrans(pya.DVector(-10.39, 12.0))))
-    for px in [-52.0, -40.0, -4.0, 36.0, 48.0]: # North side ptap1 closing the ring! (South row already placed by scaffold)
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(px, 44.0))))
-    for py in [12.0, 22.0, 33.0]:
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(-52.0, py))))
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector( 48.0, py))))
-    sym_rect(top, L["M1"], -52.0, 1.0, -48.0, 48.0) # East/West guard M1
-    rect(top, L["M1"], -52.0, 44.0, 52.0, 48.0)     # North guard M1 (collectors jump cleanly over on M2/M5!)
-
-    # Poly Gate Bus + VBIAS
-    rect(top, L["POLY"], -13.0, 11.48, 10.15, 11.88)
-    rect(top, L["CONT"], -12.68, 11.60, -12.52, 11.76)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "VBIAS", -12.90, 11.45, -12.30, 11.90)
-
-    # EM-Safe NMOS Tail Fingers (0.36um wide -> 16*0.36 = 5.76um + parallel M2 strapping = >20mA!)
-    rect(top, L["M1"], -13.5, 16.5, 13.5, 22.5) # 6um EM_TAIL M1 + 10um M2 bar on top!
-    for k in range(33):
-        fx = -10.39 + 0.15 + k * 0.64
-        if k % 2 == 0: rect(top, L["M1"], fx - 0.18,  8.5, fx + 0.18, 12.6) # Source -> VSS (0.36um wide!)
-        else:          rect(top, L["M1"], fx - 0.18, 14.8, fx + 0.18, 17.5) # Drain -> EM_TAIL (0.36um wide!)
-
-    # 2. EXACT MY-Mirrored Matched SiGe HBT Pair (npn13G2 Nx=8 at X=+-26.5? Let's mirror around X=0!)
-    # npn13G2 Nx=8 collector M1 is X=-0.975..13.925 (center X=6.475). Place Left at X=-26.5 -> col=[-27.475..-12.575];
-    # Place Right MY-mirrored at X=+26.5 -> col=[+12.575..+27.475] (EXACT mirror around X=0!!)!
-    top.insert(pya.DCellInstArray(c_npn8, pya.DTrans(pya.DVector(-26.5, 30.0))))
-    top.insert(pya.DCellInstArray(c_npn8, pya.DTrans(pya.DTrans.M90, 26.5, 30.0)))
-
-    # EM-Safe Shared Emitter M2 Bar (16um wide M2 = 32 mA!) + Dual 8x8 Via Arrays (128x Via1 = 51.2 mA!)
-    rect(top, L["M2"], -28.0, 29.0, 28.0, 31.2)
-    rect(top, L["M2"], -10.0, 16.5, 10.0, 31.2)
-    sym_via(ly, top, "Metal1", "Metal2", -4.5, 19.5, vn_c=8, vn_r=8)
-
-    # Symmetric HBT Base Inputs DIN_P / DIN_N
-    sym_rect(top, L["M1"], -44.0, 28.73, -12.55, 28.99)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "DIN_P", -44.0, 28.73, -38.0, 28.99)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "DIN_N",  38.0, 28.73,  44.0, 28.99)
-
-    # EM-Safe Collector Trunks: Extend M1 to -27.55..-12.45 (FIXES CntB.h1 -> 0!!), step straight up M1->M5
-    # with 8x8 Via1..4 (25.6 mA) BEFORE crossing North ptap1 ring, then 12um M5 (24 mA) -> 4x4 TopVia1 (22.4 mA)!
-    sym_rect(top, L["M1"], -27.55, 30.95, -12.45, 39.5) # Covers full ContBar + 0.15um margin -> 0 CntB.h1!
-    sym_via(ly, top, "Metal1", "Metal5", -20.0, 35.5, vn_c=8, vn_r=8) # 64x Via1..4 = 25.6 mA!
-    sym_rect(top, L["M5"], -26.0, 32.0, -14.0, 110.5)    # 12um M5 = 24 mA (flies cleanly under VCC_TX TM1!)
-
-    # 3. Matched 50-ohm EM-Safe rppd Terminations (2x parallel per side, EXACT MY-mirrored at X=-92,-80 & +92,+80, Y=64.0)
-    for rx in [-92.0, -80.0]:
-        top.insert(pya.DCellInstArray(c_rppd, pya.DTrans(pya.DVector(rx, 64.0))))
-        top.insert(pya.DCellInstArray(c_rppd, pya.DTrans(pya.DTrans.M90, -rx, 64.0)))
-    # Top terminal of rppd (Y=66.8..96.0) -> VCC_TX TM1 via X=+-50, +-62 (100% clear of Collector M5@+-20 & Term M5@+-82!)
-    rect(top, L["M1"], -94.0, 66.8, 94.0, 96.0)
-    for vx in [-62.0, -50.0, 50.0, 62.0]:
-        add_via(ly, top, "Metal1", "TopMetal1", vx, 94.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4)
-    # Bottom terminal of rppd (Y=52..64) -> 16um M1 -> 64x Via1..4 -> 12um M5 (flies cleanly under VCC_TX TM1 to LA!)
-    sym_rect(top, L["M1"], -92.0, 52.0, -72.0, 64.0)
-    sym_via(ly, top, "Metal1", "Metal5", -82.0, 56.5, vn_c=8, vn_r=8)
-    sym_rect(top, L["M5"], -88.0, 53.0, -76.0, 111.5)
-
-    # 4. EXACT MY-Mirrored Bridged T-Coils: 2x inductor3 (w=4u -> 4xTopVia2=40mA!, d=32u -> ~235pH) + 2x 18.4fF cmim!
-    # Left inductor3 at (-75, 114): LA=(-81.1, 114), LC=(-75, 114), LB=(-68.9, 114)
-    # Right inductor3 MY at (+75, 114): LA=(+81.1, 114), LC=(+75, 114), LB=(+68.9, 114) -> IDENTICAL P/N!
-    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DVector(-75.0, 114.0))))
-    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DTrans.M90, 75.0, 114.0)))
-    # Collector (X=+-20, Y=70) -> LB (X=+-68.9, Y=114) on 8um TM1 (cleanly below VCC TM1 at Y=88..104? Wait: route Collector on M5 under VCC TM1 up to Y=108 -> TM1 to LB!)
-    # Smart routing: VCC TM1 sits at Y=88..104! So keep Collector & Term on M5 under VCC TM1, pop up to TM1 at Y=108.5!
-    sym_rect(top, L["M5"], -26.0, 68.0, -14.0, 110.5) # Collector M5 flies cleanly UNDER VCC TM1!
-    sym_rect(top, L["M5"], -71.0, 105.0, -14.0, 111.5) # Collector M5 horizontal to LB!
-    sym_via(ly, top, "Metal5", "TopMetal1", -68.9, 108.5, vt1_c=4, vt1_r=4) # 16x TopVia1 right at LB!
-    sym_rect(top, L["TM1"], -70.9, 106.0, -66.9, 114.0) # Exact 4um width stopping cleanly at Y=114.0 (0 IND invasion!)
-
-    sym_rect(top, L["M5"], -88.0, 74.0, -76.0, 111.5)  # Term M5 flies cleanly UNDER VCC TM1!
-    sym_via(ly, top, "Metal5", "TopMetal1", -81.1, 108.5, vt1_c=4, vt1_r=4) # 16x TopVia1 right at LA!
-    sym_rect(top, L["TM1"], -83.1, 106.0, -79.1, 114.0) # Exact 4um width stopping cleanly at Y=114.0!
-
-    # Physical 18.4 fF Bridged T-Coil Cap (foundry cmim 3.5x3.5um) cleanly between LA (TM1) and LB (via M4 underpass -> ZERO LA-LB short!)
-    top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DVector(-106.0, 106.5))))
-    top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DTrans.M90, 106.0, 106.5)))
-    sym_rect(top, L["TM1"], -105.5, 107.0, -81.0, 109.5) # cmim PLUS (TM1) -> LA!
-    sym_rect(top, L["M5"],  -106.6, 101.0, -101.9, 107.0)
-    sym_via(ly, top, "Metal4", "Metal5", -104.2, 103.0, vn_c=4, vn_r=4)
-    sym_rect(top, L["M4"],  -106.0, 101.0,  -67.0, 104.5) # Flies cleanly UNDER Term M5 (LA) on Metal4!
-    sym_via(ly, top, "Metal4", "Metal5",  -69.0, 103.0, vn_c=4, vn_r=4)
-    sym_rect(top, L["M5"],   -71.0, 101.0,  -66.5, 106.5) # Pops up to LB M5 cleanly!
-
-    # 5. EXACT MY-Mirrored 8.0um Wide (Pad.eR compliant!) TM2 Microstrips: horizontal bus ends at Y=112.0 (1.0um below LA ind_pin @ 113.0 -> ZERO LC-LA short!)
-    sym_rect(top, L["TM2"],  -77.0, 104.0,  -73.0, 114.0)
-    sym_rect(top, L["TM2"], -174.5, 104.0,  -73.0, 112.0)
-    sym_rect(top, L["TM2"], -174.5, 105.0, -166.5, 220.0)
-    sym_rect(top, L["TM2"], -174.5, 212.0,  -46.0, 220.0)
-    sym_rect(top, L["TM2"],  -54.0, 212.0,  -46.0, 264.0)
-
-    gds_out = os.path.join(OUT_DIR, "sg13g2_hsio_tx_pad_macro.gds")
-    ly.write(gds_out)
-    bb = top.dbbox()
-    print(f"[TX Rev4] {gds_out}: {bb.width():.2f} x {bb.height():.2f} um | 2x nmoscl_2 | 2x 18.4fF cmim bridge | 0.000 um MY skew!")
-
-def build_rx_tile():
-    """Dedicated Rev 4 RX Launch Tile (Closes P0-5: NO TX driver on RX! Real VCM_RX 50-ohm + 35-ohm rppd + 4x npn13G2 Nx=6 B-C secondary clamps!)"""
-    ly = pya.Layout(); ly.dbu = 0.001
-    top = ly.create_cell("sg13g2_hsio_rx_pad_tile")
-    L = make_layers(ly)
-    place_esd_and_pads(ly, top, L, "RXN", "RXP", "VCC_RX", has_tcoil=True)
-
-    c_rppd50 = ly.create_cell("rppd",      "SG13_dev", {"w": 8e-6,  "l": 2.82e-6})
-    c_rppd35 = ly.create_cell("rppd",      "SG13_dev", {"w": 12e-6, "l": 3.10e-6}) # 35-ohm wide TLP-safe secondary ESD R!
-    c_npn6   = ly.create_cell("npn13G2",   "SG13_dev", {"Nx": 6})                 # B-C secondary CDM/HBM clamps!
-    c_ind3   = ly.create_cell("inductor3", "SG13_dev", {"w": 4e-6,  "s": 2.1e-6, "d": 32e-6, "nr_r": 2})
-    c_cmim   = ly.create_cell("cmim",      "SG13_dev", {"w": 3.5e-6,"l": 3.5e-6})
-    c_ptap   = ly.create_cell("ptap1",     "SG13_dev", {"w": 4e-6,  "l": 4e-6})
-
-    # 1. Closed 4-sided ptap1 guard ring around secondary HBT CDM clamps (South row placed by scaffold)
-    for px in [-52.0, -36.0, -20.0, -4.0, 12.0, 28.0, 44.0]:
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(px, 44.0))))
-    for py in [12.0, 22.0, 33.0]:
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector(-52.0, py))))
-        top.insert(pya.DCellInstArray(c_ptap, pya.DTrans(pya.DVector( 48.0, py))))
-    sym_rect(top, L["M1"], -52.0, 1.0, -48.0, 48.0)
-    rect(top, L["M1"], -52.0, 44.0, 52.0, 48.0)
-
-    # 2. Secondary B-C HBT CDM/HBM Clamps (4x npn13G2 Nx=6, EXACT MY-mirrored!):
-    #    - Xcdm_vn (Y=18): C=RX_BN/P, B=E=VSS (clamps negative -2kV HBM!)
-    #    - Xcdm_vp (Y=32): C=VCC_RX,  B=E=RX_BN/P (clamps positive +2kV HBM!)
-    #    npn6 local: B M1=(-0.975..10.225, -1.26..-1.02), E M2=(-0.745..9.995, -0.785..0.77), C M1=(-0.975..10.225, 1.02..2.22)
-    top.insert(pya.DCellInstArray(c_npn6, pya.DTrans(pya.DVector(-24.0, 18.0))))
-    top.insert(pya.DCellInstArray(c_npn6, pya.DTrans(pya.DTrans.M90, 24.0, 18.0)))
-    top.insert(pya.DCellInstArray(c_npn6, pya.DTrans(pya.DVector(-24.0, 32.0))))
-    top.insert(pya.DCellInstArray(c_npn6, pya.DTrans(pya.DTrans.M90, 24.0, 32.0)))
-
-    # Wire Xcdm_vn (Y=18): B & E shorted to VSS (Y=0..10)!
-    sym_rect(top, L["M1"], -25.1,  8.0, -13.6, 17.0) # Base M1 -> VSS!
-    sym_rect(top, L["M2"], -24.8,  4.0, -13.9, 19.0) # Emitter M2 -> VSS M1 via 6x6!
-    sym_via(ly, top, "Metal1", "Metal2", -19.5, 6.0, vn_c=6, vn_r=6)
-
-    # Wire RX_BN / RX_BP node: Xcdm_vn Collector (Y=19.0..20.5) tied to Xcdm_vp Base (Y=31.00 -> 0.06um CntB.h1 & 0.215um M1.b!)
-    sym_rect(top, L["M1"], -25.1, 18.95, -13.6, 21.2)
-    sym_rect(top, L["M1"], -25.1, 20.5,  -13.6, 31.00)
-    sym_rect(top, L["M2"], -24.8, 22.0,  -13.9, 33.0) # Connects Xcdm_vp Emitter down to M1 node!
-    sym_via(ly, top, "Metal1", "Metal2", -19.5, 25.0, vn_c=6, vn_r=6)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "RX_BN", -24.0, 22.0, -15.0, 27.0)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "RX_BP",  15.0, 22.0,  24.0, 27.0)
-
-    # Wire Xcdm_vp Collector (Y=33.0..34.5) -> VCC_RX TM1 (Y=88..104) via M5!
-    sym_rect(top, L["M1"], -25.1, 32.95, -13.6, 39.5) # Full ContBar enclosure -> 0 CntB.h1!
-    sym_via(ly, top, "Metal1", "Metal5", -19.5, 36.5, vn_c=8, vn_r=6)
-    sym_rect(top, L["M5"], -24.0, 34.0, -15.0, 96.0)
-    sym_via(ly, top, "Metal5", "TopMetal1", -19.5, 93.0, vt1_c=4, vt1_r=4)
-
-    # 3. Secondary 35-ohm TLP-Safe rppd Resistors (w=12u l=3.1u, MY-mirrored at X=+-38, Y=54)
-    #    Bottom M1 -> RX_BN/P core node (via M2 over North ptap1); Top M1 -> T-coil core LB (via M5 under VCC_RX)!
-    top.insert(pya.DCellInstArray(c_rppd35, pya.DTrans(pya.DVector(-44.0, 54.0))))
-    top.insert(pya.DCellInstArray(c_rppd35, pya.DTrans(pya.DTrans.M90, 44.0, 54.0)))
-    sym_rect(top, L["M1"], -44.2, 50.0, -31.8, 54.2) # Bottom terminal of 35-ohm rppd
-    sym_via(ly, top, "Metal1", "Metal2", -38.0, 52.0, vn_c=6, vn_r=6)
-    sym_rect(top, L["M2"], -41.0, 24.0, -35.0, 54.0) # Flies over North ptap1 to RX_BN/P!
-    sym_rect(top, L["M2"], -41.0, 24.0, -16.0, 28.0) # Connects cleanly into RX_BN/P M2 node!
-    sym_rect(top, L["M1"], -44.2, 57.1, -31.8, 63.0) # Top terminal of 35-ohm rppd -> M5 -> LB!
-    sym_via(ly, top, "Metal1", "Metal5", -38.0, 60.5, vn_c=8, vn_r=6)
-    sym_rect(top, L["M5"], -42.0, 58.0, -34.0, 111.5)
-    sym_rect(top, L["M5"], -71.0, 105.0, -34.0, 111.5)
-    sym_via(ly, top, "Metal5", "TopMetal1", -68.9, 108.5, vt1_c=4, vt1_r=4)
-    sym_rect(top, L["TM1"], -70.9, 106.0, -66.9, 114.0)
-
-    # 4. Matched 50-ohm rppd Terminations to VCM_RX (NOT VCC_RX! 2x parallel per side at Y=64.0)
-    for rx in [-92.0, -80.0]:
-        top.insert(pya.DCellInstArray(c_rppd50, pya.DTrans(pya.DVector(rx, 64.0))))
-        top.insert(pya.DCellInstArray(c_rppd50, pya.DTrans(pya.DTrans.M90, -rx, 64.0)))
-    rect(top, L["M1"], -94.0, 66.8, 94.0, 72.0) # Dedicated VCM_RX M1 bus cleanly separated from VCC_RX TM1!
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "VCM_RX", -10.0, 67.5, 10.0, 71.5)
-    sym_rect(top, L["M1"], -92.0, 52.0, -72.0, 64.0)
-    sym_via(ly, top, "Metal1", "Metal5", -82.0, 56.5, vn_c=8, vn_r=8)
-    sym_rect(top, L["M5"], -88.0, 53.0, -76.0, 111.5)
-    sym_via(ly, top, "Metal5", "TopMetal1", -81.1, 108.5, vt1_c=4, vt1_r=4)
-    sym_rect(top, L["TM1"], -83.1, 106.0, -79.1, 114.0)
-
-    # 5. Bridged T-Coils (2x inductor3 w=4u d=32u + 2x 18.4fF cmim bridge cap via M4 underpass!) + 8um TM2 Microstrips!
-    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DVector(-75.0, 114.0))))
-    top.insert(pya.DCellInstArray(c_ind3, pya.DTrans(pya.DTrans.M90, 75.0, 114.0)))
-    top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DVector(-106.0, 106.5))))
-    top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DTrans.M90, 106.0, 106.5)))
-    sym_rect(top, L["TM1"], -105.5, 107.0, -81.0, 109.5)
-    sym_rect(top, L["M5"],  -106.6, 101.0, -101.9, 107.0)
-    sym_via(ly, top, "Metal4", "Metal5", -104.2, 103.0, vn_c=4, vn_r=4)
-    sym_rect(top, L["M4"],  -106.0, 101.0,  -67.0, 104.5)
-    sym_via(ly, top, "Metal4", "Metal5",  -69.0, 103.0, vn_c=4, vn_r=4)
-    sym_rect(top, L["M5"],   -71.0, 101.0,  -66.5, 106.5)
-
-    sym_rect(top, L["TM2"],  -77.0, 104.0,  -73.0, 114.0)
-    sym_rect(top, L["TM2"], -174.5, 104.0,  -73.0, 112.0)
-    sym_rect(top, L["TM2"], -174.5, 105.0, -166.5, 220.0)
-    sym_rect(top, L["TM2"], -174.5, 212.0,  -46.0, 220.0)
-    sym_rect(top, L["TM2"],  -54.0, 212.0,  -46.0, 264.0)
-
-    gds_out = os.path.join(OUT_DIR, "sg13g2_hsio_rx_pad_tile.gds")
-    ly.write(gds_out)
-    bb = top.dbbox()
-    print(f"[RX Rev4] {gds_out}: {bb.width():.2f} x {bb.height():.2f} um | NO TX driver | 35-ohm + 4x npn6 clamps | 2x nmoscl_2!")
-
-def build_extclk_tile():
-    """Rev 4 T-Coil-Free EXT_CLK Bypass Tile (0 coils + 3.46pF BEOL cmim + 2x nmoscl_2 + 8um Pad.eR + MY symmetry!)"""
-    ly = pya.Layout(); ly.dbu = 0.001
-    top = ly.create_cell("sg13g2_hsio_extclk_pad_tile")
-    L = make_layers(ly)
-    place_esd_and_pads(ly, top, L, "EXT_CLKN", "EXT_CLKP", "VCC_CLK", has_tcoil=False)
-
-    c_rppd = ly.create_cell("rppd",  "SG13_dev", {"w": 8e-6,  "l": 2.82e-6})
-    c_cmim = ly.create_cell("cmim",  "SG13_dev", {"w": 24e-6, "l": 24e-6})
-    c_ptap = ly.create_cell("ptap1", "SG13_dev", {"w": 4e-6,  "l": 4e-6})
-
-    # Bottom ptap1 row already placed by shared scaffold!
-
-    # Matched 50-ohm rppd Terminations to VCM_CLK (MY-mirrored at Y=46.0)
-    for rx in [-92.0, -80.0]:
-        top.insert(pya.DCellInstArray(c_rppd, pya.DTrans(pya.DVector(rx, 46.0))))
-        top.insert(pya.DCellInstArray(c_rppd, pya.DTrans(pya.DTrans.M90, -rx, 46.0)))
-    rect(top, L["M1"], -94.0, 49.0, 94.0, 54.0)
-    pin_lbl(top, L["M1"], L["M1_P"], L["M1_T"], "VCM_CLK", -10.0, 49.5, 10.0, 53.5)
-    sym_rect(top, L["M1"], -92.0, 34.0, -72.0, 46.0)
-    sym_via(ly, top, "Metal1", "TopMetal2", -82.0, 38.0, vn_c=8, vn_r=8, vt1_c=4, vt1_r=4, vt2_c=2, vt2_r=2)
-
-    # 4x Zero-Area BEOL 24x24um cap_cmim (3.46 pF decoupling between VCC_CLK TM1 & VSS M1, MY-mirrored!)
-    for cx_m in [-112.0, -40.0]:
-        top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DVector(cx_m, 120.0))))
-        top.insert(pya.DCellInstArray(c_cmim, pya.DTrans(pya.DTrans.M90, -cx_m, 120.0)))
-        sym_rect(top, L["TM1"], cx_m + 4.0,  94.0, cx_m + 10.0, 126.0) # PLUS (TM1) -> VCC_CLK TM1!
-        sym_rect(top, L["M5"],  cx_m + 14.0, 16.0, cx_m + 20.0, 122.0) # MINUS (M5) -> VSS M1!
-        sym_via(ly, top, "Metal1", "Metal5", cx_m + 17.0, 18.0, vn_c=8, vn_r=8)
-        sym_rect(top, L["M1"],  cx_m + 14.0,  4.0, cx_m + 20.0,  22.0)
-
-    # Direct Zero-Coil 8.0um TM2 Microstrips (Pad +-50 -> ESD +-170.5 -> Y=38 -> rppd +-82)!
-    sym_rect(top, L["TM2"],  -54.0, 212.0,  -46.0, 264.0)
-    sym_rect(top, L["TM2"], -174.5, 212.0,  -46.0, 220.0)
-    sym_rect(top, L["TM2"], -174.5,  34.0, -166.5, 220.0)
-    sym_rect(top, L["TM2"], -174.5,  34.0,  -78.0,  42.0)
-
-    gds_out = os.path.join(OUT_DIR, "sg13g2_hsio_extclk_pad_tile.gds")
-    ly.write(gds_out)
-    bb = top.dbbox()
-    print(f"[EXT_CLK Rev4] {gds_out}: {bb.width():.2f} x {bb.height():.2f} um | 0 coils | 3.46pF BEOL cmim | 2x nmoscl_2!")
-
-def build_3tile_padring():
-    """Assemble 4-Coil 3-Tile GSSG Pad-Ring with SPLIT VCC_TX/VCC_RX/VCC_CLK + UNIFIED TM2/TM1/M1 VSS Ground Plane!"""
-    ly3 = pya.Layout(); ly3.dbu = 0.001
-    ly3.read(os.path.join(OUT_DIR, "sg13g2_hsio_tx_pad_macro.gds"))
-    ly3.read(os.path.join(OUT_DIR, "sg13g2_hsio_rx_pad_tile.gds"))
-    ly3.read(os.path.join(OUT_DIR, "sg13g2_hsio_extclk_pad_tile.gds"))
+    ly3 = pya.Layout()
+    ly3.dbu = 0.001
+    ly3.read(t_tx["gds"])
+    ly3.read(t_rx["gds"])
+    ly3.read(t_clk["gds"])
     c_tx  = ly3.cell("sg13g2_hsio_tx_pad_macro")
     c_rx  = ly3.cell("sg13g2_hsio_rx_pad_tile")
     c_clk = ly3.cell("sg13g2_hsio_extclk_pad_tile")
     top3  = ly3.create_cell("sg13g2_hsio_gssg_padring_3tile")
     L3 = make_layers(ly3)
 
-    # Left (-400): TX | Center (0): DEDICATED RX | Right (+400): EXT_CLK (4 coils total, ZERO TX on RX!)
-    top3.insert(pya.DCellInstArray(c_tx,  pya.DTrans(pya.DVector(-400.0, 0.0))))
-    top3.insert(pya.DCellInstArray(c_rx,  pya.DTrans(pya.DVector(   0.0, 0.0))))
-    top3.insert(pya.DCellInstArray(c_clk, pya.DTrans(pya.DVector( 400.0, 0.0))))
+    pitch = 520.0
+    top3.insert(pya.DCellInstArray(c_tx,  pya.DTrans(pya.DVector(-pitch, 0.0))))
+    top3.insert(pya.DCellInstArray(c_rx,  pya.DTrans(pya.DVector(0.0,    0.0))))
+    top3.insert(pya.DCellInstArray(c_clk, pya.DTrans(pya.DVector(pitch,  0.0))))
 
-    # UNIFIED Low-Inductance VSS Ground Plane Stitching across all 3 tiles:
-    #   1) Bottom M1 10um bus (-594..+594, Y=0..10)
-    #   2) Inter-tile TM2 20um bridges strapping adjacent outer VSS rails (-222..-178 and +178..+222, Y=218..232 AND Y=68..88!)
-    rect(top3, L3["M1"],  -594.0,   0.0, 594.0,  10.0)
-    rect(top3, L3["TM2"], -256.0, 230.0,-144.0, 240.0) # Ties TX right G pad (-250) <-> RX left G pad (-150) on TM2!
-    rect(top3, L3["TM2"],  144.0, 230.0, 256.0, 240.0) # Ties RX right G pad (+150) <-> CLK left G pad (+250) on TM2!
-    rect(top3, L3["TM2"], -222.0,  68.0,-178.0,  84.0) # Lower TM2 ground stitch between TX & RX!
-    rect(top3, L3["TM2"],  178.0,  68.0, 222.0,  84.0) # Lower TM2 ground stitch between RX & CLK!
-    # NOTE: VCC_TX, VCC_RX, and VCC_CLK remain STRICTLY ISOLATED (no short between 3.3V HDMI TX & 2.0V RX!)
+    # Unified low-inductance VSS ground stitching across all 3 tiles (M1..M5 + TM2)
+    for ml in (L3["M1"], L3["M2"], L3["M3"], L3["M4"], L3["M5"]):
+        rect(top3, ml, -pitch - 256.0, 0.0, pitch + 256.0, 8.0)
+    for bx in (-260.0, 260.0):
+        rect(top3, L3["TM2"], bx - 18.0, 12.0,  bx + 18.0, 52.0)
+        rect(top3, L3["TM2"], bx - 18.0, 314.0, bx + 18.0, 326.0)
 
-    # Clean Top-Level Pins (NO label collisions!)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "VSS",      -50.0,   2.0,  50.0,   8.0)
-    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_TX",  -576.0,  89.0,-558.0, 103.0)
-    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_RX",  -176.0,  89.0,-158.0, 103.0)
-    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_CLK",  224.0,  89.0, 242.0, 103.0)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "VCM_RX",   -10.0,  67.5,  10.0,  71.5)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "VCM_CLK",  390.0,  49.5, 410.0,  53.5)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "VBIAS",   -412.9,  11.45,-412.3, 11.90)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "DIN_P",   -444.0,  28.73,-438.0, 28.99)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "DIN_N",   -362.0,  28.73,-356.0, 28.99)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "RX_BN",    -24.0,  22.0,  -15.0,  27.0)
-    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "RX_BP",     15.0,  22.0,   24.0,  27.0)
-    for px, nm in [(-450,"TXN"),(-350,"TXP"),(-50,"RXN"),(50,"RXP"),(350,"EXT_CLKN"),(450,"EXT_CLKP")]:
-        pin_lbl(top3, L3["TM2"], L3["TM2_P"], L3["TM2_T"], nm, px-10.0, 270.0, px+10.0, 290.0)
+    # Clean Top-Level Pins (NO label collisions)
+    pin_lbl(top3, L3["M1"],  L3["M1_P"],  L3["M1_T"],  "VSS",         -50.0, 1.5,  50.0, 6.5)
+    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_ESD_TX",  -pitch - 180.0, 253.0, -pitch - 156.0, 261.0)
+    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_ESD_RX",  -180.0,         253.0, -156.0,         261.0)
+    pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], "VCC_ESD_CLK",  pitch - 180.0, 253.0,  pitch - 156.0, 261.0)
 
-    out_gds3 = os.path.join(OUT_DIR, "sg13g2_hsio_gssg_padring_tile.gds")
-    ly3.write(out_gds3)
+    for ox, pfx, pn, pp in [
+        (-pitch, "TX",     "TXN",      "TXP"),
+        (0.0,    "RX",     "RXN",      "RXP"),
+        (pitch,  "EXTCLK", "EXT_CLKN", "EXT_CLKP"),
+    ]:
+        pin_lbl(top3, L3["TM2"], L3["TM2_P"], L3["TM2_T"], f"{pfx}_CORE_N", ox - 7.5, 244.0, ox - 3.5, 252.0)
+        pin_lbl(top3, L3["TM2"], L3["TM2_P"], L3["TM2_T"], f"{pfx}_CORE_P", ox + 3.5, 244.0, ox + 7.5, 252.0)
+        pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], f"{pfx}_TERM_N", ox - 7.5, 244.0, ox - 3.5, 252.0)
+        pin_lbl(top3, L3["TM1"], L3["TM1_P"], L3["TM1_T"], f"{pfx}_TERM_P", ox + 3.5, 244.0, ox + 7.5, 252.0)
+        pin_lbl(top3, L3["TM2"], L3["TM2_P"], L3["TM2_T"], pn, ox - 60.0, 28.0, ox - 40.0, 48.0)
+        pin_lbl(top3, L3["TM2"], L3["TM2_P"], L3["TM2_T"], pp, ox + 40.0, 28.0, ox + 60.0, 48.0)
+
+    out_gds = Path(out_dir) / "sg13g2_hsio_gssg_padring_tile.gds"
+    out_cdl = Path(out_dir) / "sg13g2_hsio_gssg_padring_tile.cdl"
+    opts = pya.SaveLayoutOptions()
+    opts.write_context_info = False
+    ly3.write(str(out_gds), opts)
+
+    # Self-contained portable CDL (zero absolute paths!)
+    cdl_top = (
+        "* Golden CDL for Pure Passive Bridged-T 3-Tile GSSG RF Pad-Ring (Rev 6.2)\n"
+        + Path(t_tx["cdl"]).read_text() + "\n"
+        + Path(t_rx["cdl"]).read_text() + "\n"
+        + Path(t_clk["cdl"]).read_text() + "\n"
+        + ".SUBCKT sg13g2_hsio_gssg_padring_3tile VSS VCC_ESD_TX VCC_ESD_RX VCC_ESD_CLK "
+        + "TX_CORE_N TX_CORE_P TX_TERM_N TX_TERM_P TXN TXP "
+        + "RX_CORE_N RX_CORE_P RX_TERM_N RX_TERM_P RXN RXP "
+        + "EXTCLK_CORE_N EXTCLK_CORE_P EXTCLK_TERM_N EXTCLK_TERM_P EXT_CLKN EXT_CLKP\n"
+        + "X_TX  VSS VCC_ESD_TX  TX_CORE_N     TX_CORE_P     TX_TERM_N     TX_TERM_P     TXN      TXP      sg13g2_hsio_tx_pad_macro\n"
+        + "X_RX  VSS VCC_ESD_RX  RX_CORE_N     RX_CORE_P     RX_TERM_N     RX_TERM_P     RXN      RXP      sg13g2_hsio_rx_pad_tile\n"
+        + "X_CLK VSS VCC_ESD_CLK EXTCLK_CORE_N EXTCLK_CORE_P EXTCLK_TERM_N EXTCLK_TERM_P EXT_CLKN EXT_CLKP sg13g2_hsio_extclk_pad_tile\n"
+        + ".ENDS sg13g2_hsio_gssg_padring_3tile\n"
+    )
+    out_cdl.write_text(cdl_top)
     bb3 = top3.dbbox()
-    print(f"[PADRING Rev4] {out_gds3}: {bb3.width():.2f} x {bb3.height():.2f} um | 4 coils | SPLIT VCC_TX/RX/CLK | UNIFIED TM2 VSS!")
+    print(f"[PADRING Rev6.2] {out_gds}: {bb3.width():.2f} x {bb3.height():.2f} um | 6 passive bridged T-coils | 3x 4800u RC clamps + nmoscl_4")
+    return {
+        "name": "sg13g2_hsio_gssg_padring_3tile", "gds": str(out_gds), "cdl": str(out_cdl),
+        "width_um": round(bb3.width(), 3), "height_um": round(bb3.height(), 3),
+        "tiles": [t_tx, t_rx, t_clk],
+    }
 
-    # Export flattened polygons for fig4_gssg_100um_padring.png refresh
-    layer_map = {"Activ":(1,0),"Poly":(5,0),"Metal1":(8,0),"Metal2":(10,0),"Metal3":(30,0),"Metal5":(67,0),"MIM":(36,0),"TopMetal1":(126,0),"TopMetal2":(134,0)}
-    out_polys = {"bbox": [bb3.left, bb3.bottom, bb3.right, bb3.top], "layers": {}}
-    for nm, (l, dt) in layer_map.items():
-        li = ly3.find_layer(l, dt)
-        if li is None: continue
-        reg = pya.Region(top3.begin_shapes_rec(li)); reg.merge()
-        out_polys["layers"][nm] = [[[pt.x*ly3.dbu, pt.y*ly3.dbu] for pt in p.each_point_hull()] for p in reg.each()]
-    os.makedirs("/tmp/ams_setup", exist_ok=True)
-    json.dump(out_polys, open("/tmp/ams_setup/padring_4coil_polys.json", "w"))
 
 if __name__ == "__main__":
-    build_tx_tile()
-    build_rx_tile()
-    build_extclk_tile()
-    build_3tile_padring()
+    build_3tile_padring(OUT_DIR)

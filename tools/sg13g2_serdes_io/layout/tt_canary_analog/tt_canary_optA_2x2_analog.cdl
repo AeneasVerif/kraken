@@ -1,0 +1,1053 @@
+* Golden LVS CDL for tt_canary_optA_2x2_analog (IHP SG13G2, Wave-2A, Strictly TopMetal2-Free!)
+.SUBCKT tt_canary_optA_2x2_analog VAPWR VDD_1V2 VSS UA7_CAN_RC_OUT UA6_CAN_RO_OUT UA5_KELVIN_VSENSE UA4_VREF_EXT UA3_TH_OUT_N UA2_TH_OUT_P UA1_VCO_DIV_ANA UA0_ATEST_OUT EN_LDO EN_VCO EN_DIV EN_TX EN_LB EN_RX EN_EOM VREF_EXT_SEL ATEST_SEL0 ATEST_SEL1 ATEST_SEL2 TEMP_10X_SEL CH_SEL0 CH_SEL1 VCO_SW0 VCO_SW1 VCO_SW2 VCO_SW3 VCO_GM0 VCO_GM1 VCO_DIV128_OUT PRBS_PAT_SEL TH_CLK_EN CAN_RO_EN OS_B0 OS_B1 OS_B2 OS_B3 OS_B4 OS_SIGN RX_CAL_SQUELCH EOM_PI0 EOM_PI1 EOM_V0 EOM_V1 EOM_V2 EOM_V3 EOM_V4 EOM_V5 TX_DIG_DIN RX_DES_0 RX_DES_1 RX_DES_2 RX_DES_3 RX_DES_4 RX_DES_5 RX_DES_6 RX_DES_7 RX_MON_0 RX_MON_1 RX_MON_2 RX_MON_3 RX_MON_4 RX_MON_5 RX_MON_6 RX_MON_7 RX_LOS_OUT VCO_SW4
+M_ro_en RO_EN_F CAN_RO_EN VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_ro_pu RO_N1 CAN_RO_EN VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n0 RO_N1 UA6_CAN_RO_OUT RO_EN_F VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p0 RO_N1 UA6_CAN_RO_OUT VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n1 RO_N2 RO_N1 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p1 RO_N2 RO_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n2 RO_N3 RO_N2 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p2 RO_N3 RO_N2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n3 RO_N4 RO_N3 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p3 RO_N4 RO_N3 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n4 RO_N5 RO_N4 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p4 RO_N5 RO_N4 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n5 RO_N6 RO_N5 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p5 RO_N6 RO_N5 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ro_n6 UA6_CAN_RO_OUT RO_N6 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ro_p6 UA6_CAN_RO_OUT RO_N6 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_rc_en RC_EN_F CAN_RO_EN VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_rc_pu RC_I1 CAN_RO_EN VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_rc_n0 RC_I1 RC_T0 RC_EN_F VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_rc_p0 RC_I1 RC_T0 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2.25u L=0.13u m=1
+C_rc_0 VSS RC_T1 cap_cmim w=4u l=4u A=16p P=16u m=1
+M_rc_n1 RC_I2 RC_T1 VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_rc_p1 RC_I2 RC_T1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2.25u L=0.13u m=1
+C_rc_1 VSS RC_T2 cap_cmim w=4u l=4u A=16p P=16u m=1
+M_rc_n2 UA7_CAN_RC_OUT RC_T2 VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_rc_p2 UA7_CAN_RC_OUT RC_T2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2.25u L=0.13u m=1
+C_rc_2 VSS RC_T0 cap_cmim w=4u l=4u A=16p P=16u m=1
+M_ls_ldo_n EN_LDO_B EN_LDO VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_ldo_p EN_LDO_B EN_LDO VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ls_vr_n VREF_EXT_B VREF_EXT_SEL VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_vr_p VREF_EXT_B VREF_EXT_SEL VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ls_a0_n AT_S0_B ATEST_SEL0 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_a0_p AT_S0_B ATEST_SEL0 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ls_a1_n AT_S1_B ATEST_SEL1 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_a1_p AT_S1_B ATEST_SEL1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ls_a2_n AT_S2_B ATEST_SEL2 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_a2_p AT_S2_B ATEST_SEL2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ls_tp_n T10X_B TEMP_10X_SEL VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ls_tp_p T10X_B TEMP_10X_SEL VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_d_s0_n CH_S0B CH_SEL0 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_d_s0_p CH_S0B CH_SEL0 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_d_s1_n CH_S1B CH_SEL1 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_d_s1_p CH_S1B CH_SEL1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_os_sg_n OS_SIGN_B OS_SIGN VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_os_sg_p OS_SIGN_B OS_SIGN VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_em_v5_n EOM_V5_B EOM_V5 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_em_v5_p EOM_V5_B EOM_V5 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_pr_sel_n PRBS_PAT_B PRBS_PAT_SEL VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_pr_sel_p PRBS_PAT_B PRBS_PAT_SEL VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_rx_los_n RX_LOS_OUT EN_RX VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_rx_los_p RX_LOS_OUT EN_RX VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ua1_b_n UA1_DIV_B VCO_DIV128_OUT VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ua1_b_p UA1_DIV_B VCO_DIV128_OUT VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_ua1_o_n UA1_VCO_DIV_ANA UA1_DIV_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_ua1_o_p UA1_VCO_DIV_ANA UA1_DIV_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_rxb_m_n RX_MAIN_B RX_MAIN_C VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_rxb_m_p RX_MAIN_B RX_MAIN_C VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_rxb_e_n EOM_MON_B EOM_MON_C VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_rxb_e_p EOM_MON_B EOM_MON_C VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_txd_i_n TX_DIG_B TX_DIG_DIN VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_txd_i_p TX_DIG_B TX_DIG_DIN VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd0_n RX_DES_0 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd0_p RX_DES_0 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd1_n RX_DES_1 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd1_p RX_DES_1 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd2_n RX_DES_2 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd2_p RX_DES_2 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd3_n RX_DES_3 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd3_p RX_DES_3 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd4_n RX_DES_4 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd4_p RX_DES_4 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd5_n RX_DES_5 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd5_p RX_DES_5 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd6_n RX_DES_6 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd6_p RX_DES_6 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bd7_n RX_DES_7 RX_MAIN_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bd7_p RX_DES_7 RX_MAIN_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm0_n RX_MON_0 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm0_p RX_MON_0 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm1_n RX_MON_1 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm1_p RX_MON_1 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm2_n RX_MON_2 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm2_p RX_MON_2 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm3_n RX_MON_3 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm3_p RX_MON_3 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm4_n RX_MON_4 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm4_p RX_MON_4 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm5_n RX_MON_5 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm5_p RX_MON_5 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm6_n RX_MON_6 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm6_p RX_MON_6 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_bm7_n RX_MON_7 EOM_MON_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_bm7_p RX_MON_7 EOM_MON_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0a_n1 CH0_NB CH_S1B c0a_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c0a_n2 c0a_NM CH_S0B VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c0a_p1 CH0_NB CH_S1B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0a_p2 CH0_NB CH_S0B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0c_n1 SL0_B CH0_R c0c_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c0c_n2 c0c_NM EN_LB VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c0c_p1 SL0_B CH0_R VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0c_p2 SL0_B EN_LB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1a_n1 CH1_NB CH_S1B c1a_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c1a_n2 c1a_NM CH_SEL0 VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c1a_p1 CH1_NB CH_S1B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1a_p2 CH1_NB CH_SEL0 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1c_n1 SL1_B CH1_R c1c_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c1c_n2 c1c_NM EN_LB VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c1c_p1 SL1_B CH1_R VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1c_p2 SL1_B EN_LB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2a_n1 CH2_NB CH_SEL1 c2a_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c2a_n2 c2a_NM CH_S0B VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c2a_p1 CH2_NB CH_SEL1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2a_p2 CH2_NB CH_S0B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2c_n1 SL2_B CH2_R c2c_NM VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c2c_n2 c2c_NM EN_LB VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_c2c_p1 SL2_B CH2_R VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2c_p2 SL2_B EN_LB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0b_n CH0_R CH0_NB VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c0b_p CH0_R CH0_NB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c0d_n SEL_CH0 SL0_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c0d_p SEL_CH0 SL0_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1b_n CH1_R CH1_NB VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c1b_p CH1_R CH1_NB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c1d_n SEL_CH1 SL1_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c1d_p SEL_CH1 SL1_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2b_n CH2_R CH2_NB VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c2b_p CH2_R CH2_NB VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_c2d_n SEL_CH2 SL2_B VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_c2d_p SEL_CH2 SL2_B VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_epi0 EOM_MON_C EOM_PI0 VSS VSS sg13_lv_nmos W=2u L=0.13u m=1
+M_epi1 EOM_MON_C EOM_PI1 VSS VSS sg13_lv_nmos W=4u L=0.13u m=1
+M_vbg_div_iv_n vbg_div_ENB EN_DIV VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_div_iv_p vbg_div_ENB EN_DIV VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_div_pn VBIAS_N EN_DIV VBIAS_DIV VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_div_pd VBIAS_DIV vbg_div_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_div_pp VBIAS_N vbg_div_ENB VBIAS_DIV VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_tx_iv_n vbg_tx_ENB EN_TX VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_tx_iv_p vbg_tx_ENB EN_TX VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_tx_pn VBIAS_N EN_TX VBIAS_TX VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_tx_pd VBIAS_TX vbg_tx_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_tx_pp VBIAS_N vbg_tx_ENB VBIAS_TX VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_lb0_iv_n vbg_lb0_ENB SEL_CH0 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_lb0_iv_p vbg_lb0_ENB SEL_CH0 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_lb0_pn VBIAS_N SEL_CH0 VBIAS_LB0 VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb0_pd VBIAS_LB0 vbg_lb0_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb0_pp VBIAS_N vbg_lb0_ENB VBIAS_LB0 VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_lb1_iv_n vbg_lb1_ENB SEL_CH1 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_lb1_iv_p vbg_lb1_ENB SEL_CH1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_lb1_pn VBIAS_N SEL_CH1 VBIAS_LB1 VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb1_pd VBIAS_LB1 vbg_lb1_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb1_pp VBIAS_N vbg_lb1_ENB VBIAS_LB1 VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_lb2_iv_n vbg_lb2_ENB SEL_CH2 VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_lb2_iv_p vbg_lb2_ENB SEL_CH2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_lb2_pn VBIAS_N SEL_CH2 VBIAS_LB2 VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb2_pd VBIAS_LB2 vbg_lb2_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_lb2_pp VBIAS_N vbg_lb2_ENB VBIAS_LB2 VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_rx_iv_n vbg_rx_ENB EN_RX VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_rx_iv_p vbg_rx_ENB EN_RX VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_rx_pn VBIAS_N EN_RX VBIAS_RX VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_rx_pd VBIAS_RX vbg_rx_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_rx_pp VBIAS_N vbg_rx_ENB VBIAS_RX VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_vbg_eom_iv_n vbg_eom_ENB EN_EOM VSS VSS sg13_lv_nmos W=1u L=0.13u m=1
+M_vbg_eom_iv_p vbg_eom_ENB EN_EOM VDD_1V2 VDD_1V2 sg13_lv_pmos W=2u L=0.13u m=1
+M_vbg_eom_pn VBIAS_N EN_EOM VBIAS_EOM VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_eom_pd VBIAS_EOM vbg_eom_ENB VSS VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_vbg_eom_pp VBIAS_N vbg_eom_ENB VBIAS_EOM VDD_1V2 sg13_lv_pmos W=24u L=0.13u m=1
+M_c2c_d_n1 c2c_d_N1 C2C_D_GP c2c_d_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_d_n2 c2c_d_N2 C2C_D_GN c2c_d_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_d_nt c2c_d_NT VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_c2c_d_n3 c2c_d_N3 c2c_d_N2 VSS VSS sg13_lv_nmos W=3u L=0.13u m=1
+M_c2c_d_n4 VCO_DIV128_OUT c2c_d_N3 VSS VSS sg13_lv_nmos W=6u L=0.13u m=1
+M_c2c_d_p1 c2c_d_N1 c2c_d_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_d_p2 c2c_d_N2 c2c_d_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_d_p3 c2c_d_N3 c2c_d_N2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=6u L=0.13u m=1
+M_c2c_d_p4 VCO_DIV128_OUT c2c_d_N3 VDD_1V2 VDD_1V2 sg13_lv_pmos W=12u L=0.13u m=1
+M_c2c_r_n1 c2c_r_N1 C2C_R_GP c2c_r_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_r_n2 c2c_r_N2 C2C_R_GN c2c_r_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_r_nt c2c_r_NT VBIAS_RX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_c2c_r_n3 c2c_r_N3 c2c_r_N2 VSS VSS sg13_lv_nmos W=3u L=0.13u m=1
+M_c2c_r_n4 RX_MAIN_C c2c_r_N3 VSS VSS sg13_lv_nmos W=6u L=0.13u m=1
+M_c2c_r_p1 c2c_r_N1 c2c_r_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_r_p2 c2c_r_N2 c2c_r_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_r_p3 c2c_r_N3 c2c_r_N2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=6u L=0.13u m=1
+M_c2c_r_p4 RX_MAIN_C c2c_r_N3 VDD_1V2 VDD_1V2 sg13_lv_pmos W=12u L=0.13u m=1
+M_c2c_e_n1 c2c_e_N1 C2C_E_GP c2c_e_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_e_n2 c2c_e_N2 C2C_E_GN c2c_e_NT VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_c2c_e_nt c2c_e_NT VBIAS_EOM VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_c2c_e_n3 c2c_e_N3 c2c_e_N2 VSS VSS sg13_lv_nmos W=3u L=0.13u m=1
+M_c2c_e_n4 EOM_MON_C c2c_e_N3 VSS VSS sg13_lv_nmos W=6u L=0.13u m=1
+M_c2c_e_p1 c2c_e_N1 c2c_e_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_e_p2 c2c_e_N2 c2c_e_N1 VDD_1V2 VDD_1V2 sg13_lv_pmos W=8u L=0.13u m=1
+M_c2c_e_p3 c2c_e_N3 c2c_e_N2 VDD_1V2 VDD_1V2 sg13_lv_pmos W=6u L=0.13u m=1
+M_c2c_e_p4 EOM_MON_C c2c_e_N3 VDD_1V2 VDD_1V2 sg13_lv_pmos W=12u L=0.13u m=1
+M_pt_ref VBIAS_N VBIAS_N VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pt_sof PT_ST VBIAS_N VSS VSS sg13_lv_nmos W=8u L=0.26u m=1
+M_vls_in VCO_INB EN_VCO VSS VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_vr_ni VREF_INT VREF_S33_B LDO_VREF VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_vr_ne UA4_VREF_EXT VREF_S33 LDO_VREF VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_sin BG_NSUJ BG_NSU BG_NSUE VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_at_mb AT_VBN AT_VBN AT_VBS VSS sg13_hv_nmos W=6u L=0.6u m=1
+M_at_nb AT_VBP AT_VBN AT_VBS VSS sg13_hv_nmos W=6u L=0.6u m=1
+M_pt_sin PT_C2 PT_ST PT_SUE VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_ldo_mb LDO_VBN LDO_VBN VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_at1_n0 VTEMP_NODE AT_S0_33_B AT_M0 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n1 V_LDO_HALF AT_S0_33 AT_M0 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n2 VREF_BG AT_S0_33_B AT_M1 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n3 VCM_RX AT_S0_33 AT_M1 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n4 VBIAS_N AT_S0_33_B AT_M2 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n5 UA2_TH_OUT_P AT_S0_33 AT_M2 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n6 UA3_TH_OUT_N AT_S0_33_B AT_M3 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at1_n7 VCO_VTUNE AT_S0_33 AT_M3 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at2_n0 AT_M0 AT_S1_33_B AT_M2_0 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at2_n1 AT_M1 AT_S1_33 AT_M2_0 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at2_n2 AT_M2 AT_S1_33_B AT_M2_1 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at2_n3 AT_M3 AT_S1_33 AT_M2_1 VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at3_n0 AT_M2_0 AT_S2_33_B ATEST_MUX VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_at3_n1 AT_M2_1 AT_S2_33 ATEST_MUX VSS sg13_hv_nmos W=2u L=0.6u m=1
+M_ls_ldo_na LDO_EN33_B EN_LDO VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_ldo_nb LDO_EN33 EN_LDO_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_vr_na VREF_S33_B VREF_EXT_SEL VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_vr_nb VREF_S33 VREF_EXT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a0_na AT_S0_33_B ATEST_SEL0 VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a0_nb AT_S0_33 AT_S0_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a1_na AT_S1_33_B ATEST_SEL1 VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a1_nb AT_S1_33 AT_S1_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a2_na AT_S2_33_B ATEST_SEL2 VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_a2_nb AT_S2_33 AT_S2_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_tp_na T10X_33_B TEMP_10X_SEL VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ls_tp_nb T10X_33 T10X_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_at_no UA0_ATEST_OUT AT_N2 VSS VSS sg13_hv_nmos W=24u L=1u m=1
+M_vls_na VCO_EN2B EN_VCO VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_vls_nb VCO_EN2 VCO_INB VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_bg_pd1 VREF_BG LDO_EN33_B VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_pd2 VREF_INT LDO_EN33_B VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_sof BG_NSU BG_N3A VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_sen BG_NSUE LDO_EN33 VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_c4n BG_NCAS BG_NCAS BG_CASM VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_bg_c4m BG_CASM BG_CASM VSS VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_bg_cp BG_NCAS LDO_EN33_B VSS VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_bg_q2c BG_N2 BG_NCAS BG_N2C VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_bg_q2p BG_N2C LDO_EN33_B VSS VSS sg13_hv_nmos W=4u L=0.6u m=1
+M_at_en AT_VBS LDO_EN33 VSS VSS sg13_hv_nmos W=16u L=0.6u m=1
+M_at_n1 AT_N1 AT_N1 VSS VSS sg13_hv_nmos W=16u L=1.2u m=1
+M_at_n2 AT_N2 AT_N1 VSS VSS sg13_hv_nmos W=16u L=1.2u m=1
+M_pt_sen PT_SUE LDO_EN33 VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_pt_pd VBIAS_N LDO_EN33_B VSS VSS sg13_hv_nmos W=16u L=0.6u m=1
+M_vco_varp VCO_VTW1 VCO_VGVP VCO_VTW1 VSS sg13_hv_nmos W=12u L=0.6u m=1
+M_vco_varn VCO_VTW2 VCO_VGVN VCO_VTW2 VSS sg13_hv_nmos W=12u L=0.6u m=1
+M_ldo_sspd LDO_VRSS LDO_EN33_B VSS VSS sg13_hv_nmos W=16u L=0.6u m=1
+M_ldo_bsw LDO_VBNR LDO_EN33 LDO_VBN VSS sg13_hv_nmos W=16u L=0.6u m=1
+M_ldo_mbpd LDO_VBN LDO_EN33_B VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_ldo_n1 LDO_N1 LDO_VFB LDO_NT VSS sg13_hv_nmos W=48u L=0.6u m=1
+M_ldo_n2 LDO_VG LDO_VRSS LDO_NT VSS sg13_hv_nmos W=48u L=0.6u m=1
+M_ldo_mt LDO_NT LDO_VBN LDO_NTS VSS sg13_hv_nmos W=32u L=0.6u m=1
+M_ldo_mte LDO_NTS LDO_EN33 VSS VSS sg13_hv_nmos W=48u L=0.6u m=1
+M_ldo_ovre LDO_OVRS LDO_EN33 VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_ldo_cg1 LDO_NCG LDO_NCG VSS VSS sg13_hv_nmos W=32u L=0.6u m=1
+M_ldo_cgof LDO_NCG LDO_EN33_B VSS VSS sg13_hv_nmos W=8u L=0.6u m=1
+M_ldo_cgsh VCC_CML LDO_NCG VSS VSS sg13_hv_nmos W=100u L=0.6u m=1
+M_ldo_cn1 LDO_NC1 LDO_VFBOV LDO_NTC VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ldo_cn2 LDO_VGCL VREF_BG LDO_NTC VSS sg13_hv_nmos W=28u L=0.6u m=1
+M_ldo_ct LDO_NTC LDO_VBN LDO_NTCS VSS sg13_hv_nmos W=32u L=0.6u m=1
+M_ldo_cte LDO_NTCS LDO_EN33 VSS VSS sg13_hv_nmos W=32u L=0.6u m=1
+M_ldo_clof LDO_VGCL LDO_EN33_B VSS VSS sg13_hv_nmos W=16u L=0.6u m=1
+M_ldo_ovsh VCC_CML LDO_VGCL VSS VSS sg13_hv_nmos W=100u L=0.6u m=1
+M_ldo_ovm LDO_OPM LDO_VGCL VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ldo_kil VCC_CML LDO_EN33_B VSS VSS sg13_hv_nmos W=96u L=0.6u m=1
+M_ldo_ble LDO_NBL LDO_EN33 VSS VSS sg13_hv_nmos W=32u L=0.6u m=1
+M_pr_sk0 PR_SK0 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk1 PR_SK1 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk2 PR_SK2 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk3 PR_SK3 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk4 PR_SK4 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk5 PR_SK5 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_pr_sk6 PR_SK6 PRBS_PAT_B VSS VSS sg13_hv_nmos W=24u L=0.6u m=1
+M_ldo_dec0 VSS VCC_CML VSS VSS sg13_hv_nmos W=80u L=1.5u m=1
+M_ls_ldo_pa LDO_EN33_B LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_ldo_pb LDO_EN33 LDO_EN33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_vr_pa VREF_S33_B VREF_S33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_vr_pb VREF_S33 VREF_S33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a0_pa AT_S0_33_B AT_S0_33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a0_pb AT_S0_33 AT_S0_33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a1_pa AT_S1_33_B AT_S1_33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a1_pb AT_S1_33 AT_S1_33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a2_pa AT_S2_33_B AT_S2_33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_a2_pb AT_S2_33 AT_S2_33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_tp_pa T10X_33_B T10X_33 VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_ls_tp_pb T10X_33 T10X_33_B VAPWR VAPWR sg13_hv_pmos W=6u L=0.6u m=1
+M_tmp_r2 TMP_VBC TMP_VBC VAPWR VAPWR sg13_hv_pmos W=3u L=2u m=1
+M_at_pb AT_VBP AT_VBP VAPWR VAPWR sg13_hv_pmos W=12u L=0.6u m=1
+M_vr_pi VREF_INT VREF_S33 LDO_VREF VAPWR sg13_hv_pmos W=16u L=0.6u m=1
+M_vr_pe UA4_VREF_EXT VREF_S33_B LDO_VREF VAPWR sg13_hv_pmos W=16u L=0.6u m=1
+M_bg_p1 BG_N1 BG_N2 VAPWR VAPWR sg13_hv_pmos W=24u L=2u m=1
+M_bg_p2 BG_N2 BG_N2 VAPWR VAPWR sg13_hv_pmos W=24u L=2u m=1
+M_bg_p3a BG_N3A BG_N2 VAPWR VAPWR sg13_hv_pmos W=24u L=2u m=1
+M_bg_p3b BG_N3B BG_N2 VAPWR VAPWR sg13_hv_pmos W=24u L=2u m=1
+M_bg_c4p BG_NCAS BG_N2 VAPWR VAPWR sg13_hv_pmos W=4u L=2u m=1
+M_bg_pof BG_N2 LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=8u L=0.6u m=1
+M_tmp_r1 TMP_VBP TMP_VBP VAPWR VAPWR sg13_hv_pmos W=16u L=2.5u m=1
+M_tmp_1x TMP_N1C TMP_VBP VAPWR VAPWR sg13_hv_pmos W=8u L=2.5u m=1
+M_tmp_1c VTEMP_NODE TMP_VBC TMP_N1C VAPWR sg13_hv_pmos W=8u L=0.6u m=1
+M_tmp_9x TMP_N9C TMP_VBP VAPWR VAPWR sg13_hv_pmos W=72u L=2.5u m=1
+M_tmp_9c TMP_N9X TMP_VBC TMP_N9C VAPWR sg13_hv_pmos W=64u L=0.6u m=1
+M_tmp_sw VTEMP_NODE T10X_33_B TMP_N9X VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_tmp_of TMP_VBP LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=8u L=0.6u m=1
+M_at_pt AT_NT AT_VBP VAPWR VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_at_p1 AT_N1 UA0_ATEST_OUT AT_NT VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_at_p2 AT_N2 ATEST_MUX AT_NT VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_at_po UA0_ATEST_OUT AT_VBP VAPWR VAPWR sg13_hv_pmos W=24u L=1u m=1
+M_at_of AT_VBP LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=8u L=0.6u m=1
+M_ldo_p1 LDO_N1 LDO_N1 VAPWR VAPWR sg13_hv_pmos W=48u L=0.6u m=1
+M_ldo_p2 LDO_VG LDO_N1 VAPWR VAPWR sg13_hv_pmos W=48u L=0.6u m=1
+M_ldo_poff LDO_VG LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=40u L=0.6u m=1
+M_ldo_cp1 LDO_NC1 LDO_NC1 VAPWR VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_ldo_cp2 LDO_VGCL LDO_NC1 VAPWR VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_ldo_opmp LDO_OPM LDO_OPM VAPWR VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_ldo_ovpg LDO_VG LDO_OPM VAPWR VAPWR sg13_hv_pmos W=80u L=0.6u m=1
+M_ldo_ovr LDO_OVB0 LDO_OVB0 VCC_CML VAPWR sg13_hv_pmos W=24u L=0.6u m=1
+M_ldo_ovo LDO_OVB LDO_EN33 VAPWR VAPWR sg13_hv_pmos W=16u L=0.6u m=1
+M_ldo_cg LDO_NCG LDO_OVB VCC_CML VAPWR sg13_hv_pmos W=80u L=0.6u m=1
+M_at1_p0 VTEMP_NODE AT_S0_33 AT_M0 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p1 V_LDO_HALF AT_S0_33_B AT_M0 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p2 VREF_BG AT_S0_33 AT_M1 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p3 VCM_RX AT_S0_33_B AT_M1 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p4 VBIAS_N AT_S0_33 AT_M2 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p5 UA2_TH_OUT_P AT_S0_33_B AT_M2 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p6 UA3_TH_OUT_N AT_S0_33 AT_M3 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at1_p7 VCO_VTUNE AT_S0_33_B AT_M3 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at2_p0 AT_M0 AT_S1_33 AT_M2_0 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at2_p1 AT_M1 AT_S1_33_B AT_M2_0 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at2_p2 AT_M2 AT_S1_33 AT_M2_1 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at2_p3 AT_M3 AT_S1_33_B AT_M2_1 VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at3_p0 AT_M2_0 AT_S2_33 ATEST_MUX VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_at3_p1 AT_M2_1 AT_S2_33_B ATEST_MUX VAPWR sg13_hv_pmos W=4u L=0.6u m=1
+M_ldo_ps0 VCC_CML LDO_VG VAPWR VAPWR sg13_hv_pmos W=920u L=0.5u m=1
+M_ldo_ps1 VCC_CML LDO_VG VAPWR VAPWR sg13_hv_pmos W=920u L=0.5u m=1
+M_ldo_ps2 VCC_CML LDO_VG VAPWR VAPWR sg13_hv_pmos W=560u L=0.5u m=1
+M_pt_p1 PT_C1 PT_C2 VCC_CML VCC_CML sg13_hv_pmos W=60u L=1u m=1
+M_pt_p2 PT_C2 PT_C2 VCC_CML VCC_CML sg13_hv_pmos W=60u L=1u m=1
+M_pt_p3 VBIAS_N PT_C2 VCC_CML VCC_CML sg13_hv_pmos W=240u L=1u m=1
+M_pt_pof PT_C2 LDO_EN33 VCC_CML VCC_CML sg13_hv_pmos W=16u L=0.6u m=1
+M_vls_pa VCO_EN2B VCO_EN2 VCC_CML VCC_CML sg13_hv_pmos W=6u L=0.6u m=1
+M_vls_pb VCO_EN2 VCO_EN2B VCC_CML VCC_CML sg13_hv_pmos W=6u L=0.6u m=1
+M_vco_hd VCO_VCCG VCO_EN2B VCC_CML VCC_CML sg13_hv_pmos W=320u L=0.6u m=1
+C_vref_bg VREF_BG VSS cap_cmim w=16u l=16u A=256p P=64u m=1
+C_vref_in VREF_INT VSS cap_cmim w=16u l=16u A=256p P=64u m=1
+C_vbias_n VBIAS_N VSS cap_cmim w=16u l=16u A=256p P=64u m=1
+C_vtemp VTEMP_NODE VSS cap_cmim w=8u l=8u A=64p P=32u m=1
+C_at_amp AT_N2 UA0_ATEST_OUT cap_cmim w=25.8u l=25.8u A=665.64p P=103.2u m=1
+C_ldo_comp LDO_NZC VCC_CML cap_cmim w=40u l=40u A=1600p P=160u m=1
+C_ldo_css LDO_VRSS VSS cap_cmim w=16u l=16u A=256p P=64u m=1
+C_ldo_covb LDO_OVB VSS cap_cmim w=14u l=14u A=196p P=56u m=1
+C_ldo_out1 VCC_CML VSS cap_cmim w=47u l=47u A=2209p P=188u m=2
+R_at_b VAPWR AT_VBN rhigh w=1u l=18u m=1
+R_at_div1 VCC_CML V_LDO_HALF rhigh w=1u l=18u m=1
+R_at_div2 V_LDO_HALF VSS rhigh w=1u l=18u m=1
+R_tmp_ref_0 TMP_VBP R_tmp_ref_S1 rhigh w=1u l=19u m=1
+R_tmp_ref_1 R_tmp_ref_S1 R_tmp_ref_S2 rhigh w=1u l=19u m=1
+R_tmp_ref_2 R_tmp_ref_S2 R_tmp_ref_S3 rhigh w=1u l=19u m=1
+R_tmp_ref_3 R_tmp_ref_S3 R_tmp_ref_S4 rhigh w=1u l=19u m=1
+R_tmp_ref_4 R_tmp_ref_S4 AT_VBS rhigh w=1u l=19u m=1
+Q_d2_ef_p VC_EF_SH d2_ef_BP d2_ef_EP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_ef_n VC_EF_SH d2_ef_BN d2_ef_EN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_t1 C4_N Q4_N d2_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_t2 C4_P Q4_P d2_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_h1 C4_N C4_P d2_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_h2 C4_P C4_N d2_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_cp d2_m_ET d2_CKP d2_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_m_cn d2_m_EH d2_CKN d2_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_t1 Q4_N C4_P d2_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_t2 Q4_P C4_N d2_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_h1 Q4_N Q4_P d2_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_h2 Q4_P Q4_N d2_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_cp d2_s_ET d2_CKN d2_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d2_s_cn d2_s_EH d2_CKP d2_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_ef_p VC_EF_SH d3_ef_BP d3_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_ef_n VC_EF_SH d3_ef_BN d3_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_t1 D8_N Q8_N d3_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_t2 D8_P Q8_P d3_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_h1 D8_N D8_P d3_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_h2 D8_P D8_N d3_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_cp d3_m_ET d3_CKP d3_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_m_cn d3_m_EH d3_CKN d3_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_t1 Q8_N D8_P d3_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_t2 Q8_P D8_N d3_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_h1 Q8_N Q8_P d3_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_h2 Q8_P Q8_N d3_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_cp d3_s_ET d3_CKN d3_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d3_s_cn d3_s_EH d3_CKP d3_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_ef_p VC_EF_SH d4_ef_BP d4_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_ef_n VC_EF_SH d4_ef_BN d4_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_t1 C16_N Q16_N d4_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_t2 C16_P Q16_P d4_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_h1 C16_N C16_P d4_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_h2 C16_P C16_N d4_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_cp d4_m_ET d4_CKP d4_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_m_cn d4_m_EH d4_CKN d4_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_t1 Q16_N C16_P d4_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_t2 Q16_P C16_N d4_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_h1 Q16_N Q16_P d4_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_h2 Q16_P Q16_N d4_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_cp d4_s_ET d4_CKN d4_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d4_s_cn d4_s_EH d4_CKP d4_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr_xef_p VC_EF_SH pr_xef_BP PR_X5P VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr_xef_n VC_EF_SH pr_xef_BN PR_X5N VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_a1 PR_FBP PR_Q6P PR_XE1 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_a2 PR_FBN PR_Q6N PR_XE1 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_a3 PR_FBN PR_Q6P PR_XE2 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_a4 PR_FBP PR_Q6N PR_XE2 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_b1 PR_XE1 PR_X5P PR_XET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_xor_b2 PR_XE2 PR_X5N PR_XET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_t1 PR_M0N PR_FBP pr0m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_t2 PR_M0P PR_FBN pr0m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_h1 PR_M0N PR_M0P pr0m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_h2 PR_M0P PR_M0N pr0m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_cp pr0m_ET PR_CKN pr0m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0m_cn pr0m_EH PR_CKP pr0m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_t1 PR_Q0N PR_M0P pr0s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_t2 PR_Q0P PR_M0N pr0s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_h1 PR_Q0N PR_Q0P pr0s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_h2 PR_Q0P PR_Q0N pr0s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_cp pr0s_ET PR_CKP pr0s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr0s_cn pr0s_EH PR_CKN pr0s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_t1 PR_M1N PR_Q0P pr1m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_t2 PR_M1P PR_Q0N pr1m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_h1 PR_M1N PR_M1P pr1m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_h2 PR_M1P PR_M1N pr1m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_cp pr1m_ET PR_CKN pr1m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1m_cn pr1m_EH PR_CKP pr1m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_t1 PR_Q1N PR_M1P pr1s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_t2 PR_Q1P PR_M1N pr1s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_h1 PR_Q1N PR_Q1P pr1s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_h2 PR_Q1P PR_Q1N pr1s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_cp pr1s_ET PR_CKP pr1s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr1s_cn pr1s_EH PR_CKN pr1s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_t1 PR_M2N PR_Q1P pr2m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_t2 PR_M2P PR_Q1N pr2m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_h1 PR_M2N PR_M2P pr2m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_h2 PR_M2P PR_M2N pr2m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_cp pr2m_ET PR_CKN pr2m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2m_cn pr2m_EH PR_CKP pr2m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_t1 PR_Q2N PR_M2P pr2s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_t2 PR_Q2P PR_M2N pr2s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_h1 PR_Q2N PR_Q2P pr2s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_h2 PR_Q2P PR_Q2N pr2s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_cp pr2s_ET PR_CKP pr2s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr2s_cn pr2s_EH PR_CKN pr2s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_t1 PR_M3N PR_Q2P pr3m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_t2 PR_M3P PR_Q2N pr3m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_h1 PR_M3N PR_M3P pr3m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_h2 PR_M3P PR_M3N pr3m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_cp pr3m_ET PR_CKN pr3m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3m_cn pr3m_EH PR_CKP pr3m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_t1 PR_Q3N PR_M3P pr3s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_t2 PR_Q3P PR_M3N pr3s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_h1 PR_Q3N PR_Q3P pr3s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_h2 PR_Q3P PR_Q3N pr3s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_cp pr3s_ET PR_CKP pr3s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr3s_cn pr3s_EH PR_CKN pr3s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_t1 PR_M4N PR_Q3P pr4m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_t2 PR_M4P PR_Q3N pr4m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_h1 PR_M4N PR_M4P pr4m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_h2 PR_M4P PR_M4N pr4m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_cp pr4m_ET PR_CKN pr4m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4m_cn pr4m_EH PR_CKP pr4m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_t1 PR_Q4N PR_M4P pr4s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_t2 PR_Q4P PR_M4N pr4s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_h1 PR_Q4N PR_Q4P pr4s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_h2 PR_Q4P PR_Q4N pr4s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_cp pr4s_ET PR_CKP pr4s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr4s_cn pr4s_EH PR_CKN pr4s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_t1 PR_M5N PR_Q4P pr5m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_t2 PR_M5P PR_Q4N pr5m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_h1 PR_M5N PR_M5P pr5m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_h2 PR_M5P PR_M5N pr5m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_cp pr5m_ET PR_CKN pr5m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5m_cn pr5m_EH PR_CKP pr5m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_t1 PR_Q5N PR_M5P pr5s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_t2 PR_Q5P PR_M5N pr5s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_h1 PR_Q5N PR_Q5P pr5s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_h2 PR_Q5P PR_Q5N pr5s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_cp pr5s_ET PR_CKP pr5s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr5s_cn pr5s_EH PR_CKN pr5s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_t1 PR_M6N PR_Q5P pr6m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_t2 PR_M6P PR_Q5N pr6m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_h1 PR_M6N PR_M6P pr6m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_h2 PR_M6P PR_M6N pr6m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_cp pr6m_ET PR_CKN pr6m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6m_cn pr6m_EH PR_CKP pr6m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_t1 PR_Q6N PR_M6P pr6s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_t2 PR_Q6P PR_M6N pr6s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_h1 PR_Q6N PR_Q6P pr6s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_h2 PR_Q6P PR_Q6N pr6s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_cp pr6s_ET PR_CKP pr6s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pr6s_cn pr6s_EH PR_CKN pr6s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_tx_efe_p VC_EF_SH tx_efe_BP TX_EP_EF VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_tx_efe_n VC_EF_SH tx_efe_BN TX_EN_EF VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_tx_efo_p VC_EF_SH tx_efo_BP TX_OP_EF VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_tx_efo_n VC_EF_SH tx_efo_BN TX_ON_EF VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef0_p VC_EF_SH TX_DP LB_P0P VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef0_n VC_EF_SH TX_DN LB_P0N VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef1_p VC_EF_SH CH1_OP LB_P1P VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef1_n VC_EF_SH CH1_ON LB_P1N VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef2_p VC_EF_SH CH2_OP LB_P2P VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_lb_ef2_n VC_EF_SH CH2_ON LB_P2N VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_rx_efin_p VC_EF_SH LB_OP RX_BP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_rx_efin_n VC_EF_SH LB_ON RX_BN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_efck_p VC_EF_SH D8_P TH_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_efck_n VC_EF_SH D8_N TH_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_d_ef_p VC_EF_SH c2c_d_ef_BP c2c_d_EFP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_d_ef_n VC_EF_SH c2c_d_ef_BN c2c_d_EFN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_r_ef_p VC_EF_SH c2c_r_ef_BP c2c_r_EFP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_r_ef_n VC_EF_SH c2c_r_ef_BN c2c_r_EFN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_e_ef_p VC_EF_SH c2c_e_ef_BP c2c_e_EFP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_c2c_e_ef_n VC_EF_SH c2c_e_ef_BN c2c_e_EFN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_em_1 EOM_DN RX_BP EOM_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_em_2 EOM_DP RX_BN EOM_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_i1 TH_VN RX_BP TH_EI1 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_i2 TH_VP RX_BN TH_EI2 VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_tp UA2_TH_OUT_P TH_CKP TH_ESP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_hp TH_VP TH_CKN TH_ESP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_tn UA3_TH_OUT_N TH_CKP TH_ESN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_th_hn TH_VN TH_CKN TH_ESN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d1_ef_p VC_EF_SH d1_ef_BP d1_ef_EP VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_ef_n VC_EF_SH d1_ef_BN d1_ef_EN VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_t1 C2_N Q2_N d1_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_t2 C2_P Q2_P d1_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_h1 C2_N C2_P d1_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_h2 C2_P C2_N d1_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_cp d1_m_ET d1_CKP d1_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_m_cn d1_m_EH d1_CKN d1_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_t1 Q2_N C2_P d1_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_t2 Q2_P C2_N d1_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_h1 Q2_N Q2_P d1_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_h2 Q2_P Q2_N d1_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_cp d1_s_ET d1_CKN d1_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_d1_s_cn d1_s_EH d1_CKP d1_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_pr_ef1_p VC_EF_SH pr_ef1_BP pr_ef1_EP VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_pr_ef1_n VC_EF_SH pr_ef1_BN pr_ef1_EN VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_efck_p VC_EF_SH tx_efck_BP TX_CKP0 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_efck_n VC_EF_SH tx_efck_BN TX_CKN0 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb0_p LB_ON LB_P0P LB_EM0 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb0_n LB_OP LB_P0N LB_EM0 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb1_p LB_ON LB_P1P LB_EM1 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb1_n LB_OP LB_P1N LB_EM1 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb2_p LB_ON LB_P2P LB_EM2 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_lb2_n LB_OP LB_P2N LB_EM2 VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_pe1 TX_ENB TX_EP_EF TX_EMPE VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_pe2 TX_EPB TX_EN_EF TX_EMPE VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_po1 TX_ONB TX_OP_EF TX_EMPO VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_po2 TX_OPB TX_ON_EF TX_EMPO VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_rx_1p RX_S1N RX_BP RX_E1P VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_rx_1n RX_S1P RX_BN RX_E1N VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_th_sefp VCC_CML TH_VP_B UA2_TH_OUT_P VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_th_sefn VCC_CML TH_VN_B UA3_TH_OUT_N VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_tx_me1 TX_DN TX_EPB TX_EME VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_tx_me2 TX_DP TX_ENB TX_EME VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_tx_mo1 TX_DN TX_OPB TX_EMO VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_tx_mo2 TX_DP TX_ONB TX_EMO VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_tx_mc1 TX_EME TX_CKPD TX_EMT VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_tx_mc2 TX_EMO TX_CKND TX_EMT VSS npn13G2 AE=0.063p PE=1.94u NE=6 m=6
+Q_vbuf_1 VCO_CLKN VCO_BPB VCO_EMB VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_vbuf_2 VCO_CLKP VCO_BNB VCO_EMB VSS npn13G2 AE=0.063p PE=1.94u NE=2 m=2
+Q_vco_1 VCO_TANKP VCO_BP VCO_EM VSS npn13G2 AE=0.063p PE=1.94u NE=4 m=4
+Q_vco_2 VCO_TANKN VCO_BN VCO_EM VSS npn13G2 AE=0.063p PE=1.94u NE=4 m=4
+Q_vco_cl VCC_TANK VCO_CLB VCO_CL1 VSS npn13G2 AE=0.063p PE=1.94u NE=4 m=4
+M_c2c_d_ef_n c2c_d_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+M_c2c_r_ef_p c2c_r_ef_ND VBIAS_RX VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+R_d1_ef_ep d1_ef_EP d1_CKP rppd w=6u l=0.5u m=1
+R_d1_ef_en d1_ef_EN d1_CKN rppd w=6u l=0.5u m=1
+R_d2_ef_ep d2_ef_EP d2_CKP rppd w=6u l=0.5u m=1
+R_d2_ef_en d2_ef_EN d2_CKN rppd w=6u l=0.5u m=1
+R_pr_ef1_ep pr_ef1_EP PR_CKP rppd w=6u l=0.5u m=1
+R_pr_ef1_en pr_ef1_EN PR_CKN rppd w=6u l=0.5u m=1
+R_c1_1p TX_DP C1_N1P rppd w=8u l=0.56u m=1
+R_c1_1n TX_DN C1_N1N rppd w=8u l=0.56u m=1
+R_c1_2p C1_N1P C1_N2P rppd w=8u l=0.56u m=1
+R_c1_2n C1_N1N C1_N2N rppd w=8u l=0.56u m=1
+R_c1_3p C1_N2P CH1_OP rppd w=8u l=0.56u m=1
+R_c1_3n C1_N2N CH1_ON rppd w=8u l=0.56u m=1
+R_d1_ef_bp VCO_CLKP d1_ef_BP rppd w=4u l=0.6u m=1
+R_d1_ef_bn VCO_CLKN d1_ef_BN rppd w=4u l=0.6u m=1
+R_d2_ef_bp C2_P d2_ef_BP rppd w=4u l=0.6u m=1
+R_d2_ef_bn C2_N d2_ef_BN rppd w=4u l=0.6u m=1
+R_pr_ef1_bp D8_P pr_ef1_BP rppd w=4u l=0.6u m=1
+R_pr_ef1_bn D8_N pr_ef1_BN rppd w=4u l=0.6u m=1
+R_pr_sk0 PR_Q0N PR_SK0 rppd w=8u l=0.6u m=1
+R_pr_sk1 PR_Q1N PR_SK1 rppd w=8u l=0.6u m=1
+R_pr_sk2 PR_Q2N PR_SK2 rppd w=8u l=0.6u m=1
+R_pr_sk3 PR_Q3N PR_SK3 rppd w=8u l=0.6u m=1
+R_pr_sk4 PR_Q4N PR_SK4 rppd w=8u l=0.6u m=1
+R_pr_sk5 PR_Q5N PR_SK5 rppd w=8u l=0.6u m=1
+R_pr_sk6 PR_Q6N PR_SK6 rppd w=8u l=0.6u m=1
+R_th_d1 TH_EI1 TH_EIT rppd w=4u l=0.6u m=1
+R_th_d2 TH_EI2 TH_EIT rppd w=4u l=0.6u m=1
+R_vco_bdp VCO_BP0 VCO_BP rppd w=24u l=0.6u m=1
+R_vco_bdn VCO_BN0 VCO_BN rppd w=24u l=0.6u m=1
+R_tx_efck_bp C2_P tx_efck_BP rppd w=4u l=0.6u m=1
+R_tx_efck_bn C2_N tx_efck_BN rppd w=4u l=0.6u m=1
+R_ef_drop_sh VCC_CML VC_EF_SH rsil w=32u l=0.7u m=1
+R_c2_1p TX_DP C2_N1P rppd w=8u l=0.7u m=1
+R_c2_1n TX_DN C2_N1N rppd w=8u l=0.7u m=1
+R_c2_2p C2_N1P C2_N2P rppd w=8u l=0.7u m=1
+R_c2_2n C2_N1N C2_N2N rppd w=8u l=0.7u m=1
+R_c2_3p C2_N2P C2_N3P rppd w=8u l=0.7u m=1
+R_c2_3n C2_N2N C2_N3N rppd w=8u l=0.7u m=1
+R_c2_4p C2_N3P CH2_OP rppd w=8u l=0.7u m=1
+R_c2_4n C2_N3N CH2_ON rppd w=8u l=0.7u m=1
+R_vco_cl3 VCO_CL1 VSS rppd w=12u l=0.9u m=1
+R_d3_ef_bp C4_P d3_ef_BP rppd w=4u l=1u m=1
+R_d3_ef_bn C4_N d3_ef_BN rppd w=4u l=1u m=1
+R_d4_ef_bp D8_P d4_ef_BP rppd w=4u l=1u m=1
+R_d4_ef_bn D8_N d4_ef_BN rppd w=4u l=1u m=1
+R_d5_ef_bp C16_P d5_ef_BP rppd w=4u l=1u m=1
+R_d5_ef_bn C16_N d5_ef_BN rppd w=4u l=1u m=1
+R_vbuf_lp VCO_VBUF VCO_CLKP rppd w=4u l=1.05u m=1
+R_vbuf_ln VCO_VBUF VCO_CLKN rppd w=4u l=1.05u m=1
+R_d1_m_lp VCC_CML C2_P rppd w=4u l=1.18u m=1
+R_d1_m_ln VCC_CML C2_N rppd w=4u l=1.18u m=1
+R_d1_s_lp VCC_CML Q2_P rppd w=4u l=1.18u m=1
+R_d1_s_ln VCC_CML Q2_N rppd w=4u l=1.18u m=1
+R_tx_pep TX_VPRE TX_EPB rppd w=4u l=1.18u m=1
+R_tx_pen TX_VPRE TX_ENB rppd w=4u l=1.18u m=1
+R_tx_pop TX_VPRE TX_OPB rppd w=4u l=1.18u m=1
+R_tx_pon TX_VPRE TX_ONB rppd w=4u l=1.18u m=1
+R_d1_ef_cp d1_ef_EP d1_ef_ND rppd w=4u l=1.2u m=1
+R_d1_ef_cn d1_ef_EN d1_ef_NND rppd w=4u l=1.2u m=1
+R_d2_ef_cp d2_ef_EP d2_ef_ND rppd w=4u l=1.2u m=1
+R_d2_ef_cn d2_ef_EN d2_ef_NND rppd w=4u l=1.2u m=1
+R_d3_ef_cp d3_CKP d3_ef_ND rppd w=4u l=1.2u m=1
+R_d3_ef_cn d3_CKN d3_ef_NND rppd w=4u l=1.2u m=1
+R_d4_ef_cp d4_CKP d4_ef_ND rppd w=4u l=1.2u m=1
+R_d4_ef_cn d4_CKN d4_ef_NND rppd w=4u l=1.2u m=1
+R_d5_ef_cp d5_CKP d5_ef_ND rppd w=4u l=1.2u m=1
+R_d5_ef_cn d5_CKN d5_ef_NND rppd w=4u l=1.2u m=1
+R_d6_ef_cp d6_CKP d6_ef_ND rppd w=4u l=1.2u m=1
+R_d6_ef_cn d6_CKN d6_ef_NND rppd w=4u l=1.2u m=1
+R_d7_ef_cp d7_CKP d7_ef_ND rppd w=4u l=1.2u m=1
+R_d7_ef_cn d7_CKN d7_ef_NND rppd w=4u l=1.2u m=1
+R_pr_ef1_cp pr_ef1_EP pr_ef1_ND rppd w=4u l=1.2u m=1
+R_pr_ef1_cn pr_ef1_EN pr_ef1_NND rppd w=4u l=1.2u m=1
+R_pr_xef_cp PR_X5P pr_xef_ND rppd w=4u l=1.2u m=1
+R_pr_xef_cn PR_X5N pr_xef_NND rppd w=4u l=1.2u m=1
+R_em_lp VCC_CML EOM_DP rppd w=4u l=1.2u m=1
+R_em_ln VCC_CML EOM_DN rppd w=4u l=1.2u m=1
+R_tx_efe_cp TX_EP_EF tx_efe_ND rppd w=4u l=1.2u m=1
+R_tx_efe_cn TX_EN_EF tx_efe_NND rppd w=4u l=1.2u m=1
+R_tx_efo_cp TX_OP_EF tx_efo_ND rppd w=4u l=1.2u m=1
+R_tx_efo_cn TX_ON_EF tx_efo_NND rppd w=4u l=1.2u m=1
+R_tx_efck_cp TX_CKP0 tx_efck_ND rppd w=4u l=1.2u m=1
+R_tx_efck_cn TX_CKN0 tx_efck_NND rppd w=4u l=1.2u m=1
+R_lb_ef0_cp LB_P0P lb_ef0_ND rppd w=4u l=1.2u m=1
+R_lb_ef0_cn LB_P0N lb_ef0_NND rppd w=4u l=1.2u m=1
+R_lb_ef1_cp LB_P1P lb_ef1_ND rppd w=4u l=1.2u m=1
+R_lb_ef1_cn LB_P1N lb_ef1_NND rppd w=4u l=1.2u m=1
+R_lb_ef2_cp LB_P2P lb_ef2_ND rppd w=4u l=1.2u m=1
+R_lb_ef2_cn LB_P2N lb_ef2_NND rppd w=4u l=1.2u m=1
+R_rx_efin_cp RX_BP rx_efin_ND rppd w=4u l=1.2u m=1
+R_rx_efin_cn RX_BN rx_efin_NND rppd w=4u l=1.2u m=1
+R_th_efck_cp TH_CKP th_efck_ND rppd w=4u l=1.2u m=1
+R_th_efck_cn TH_CKN th_efck_NND rppd w=4u l=1.2u m=1
+R_c2c_d_ef_cp c2c_d_EFP c2c_d_ef_ND rppd w=4u l=1.2u m=1
+R_c2c_d_ef_cn c2c_d_EFN c2c_d_ef_NND rppd w=4u l=1.2u m=1
+R_c2c_r_ef_cp c2c_r_EFP c2c_r_ef_ND rppd w=4u l=1.2u m=1
+R_c2c_r_ef_cn c2c_r_EFN c2c_r_ef_NND rppd w=4u l=1.2u m=1
+R_c2c_e_ef_cp c2c_e_EFP c2c_e_ef_ND rppd w=4u l=1.2u m=1
+R_c2c_e_ef_cn c2c_e_EFN c2c_e_ef_NND rppd w=4u l=1.2u m=1
+R_lb_lp VCC_CML LB_OP rppd w=4u l=1.3u m=1
+R_lb_ln VCC_CML LB_ON rppd w=4u l=1.3u m=1
+R_rx_l1p VCC_CML RX_S1P rppd w=4u l=1.3u m=1
+R_rx_l1n VCC_CML RX_S1N rppd w=4u l=1.3u m=1
+R_c1_t CH1_OP CH1_ON rppd w=4u l=1.41u m=1
+R_c2_t CH2_OP CH2_ON rppd w=4u l=1.41u m=1
+R_sw4_p SW4_P VCO_SWOF rhigh w=1u l=1.5u m=1
+R_sw4_n SW4_N VCO_SWOF rhigh w=1u l=1.5u m=1
+R_d2_m_lp VCC_CML C4_P rppd w=3u l=1.65u m=1
+R_d2_m_ln VCC_CML C4_N rppd w=3u l=1.65u m=1
+R_d2_s_lp VCC_CML Q4_P rppd w=3u l=1.65u m=1
+R_d2_s_ln VCC_CML Q4_N rppd w=3u l=1.65u m=1
+R_d3_m_lp VCC_CML D8_P rppd w=3u l=1.65u m=1
+R_d3_m_ln VCC_CML D8_N rppd w=3u l=1.65u m=1
+R_d3_s_lp VCC_CML Q8_P rppd w=3u l=1.65u m=1
+R_d3_s_ln VCC_CML Q8_N rppd w=3u l=1.65u m=1
+R_d4_m_lp VCC_CML C16_P rppd w=3u l=1.65u m=1
+R_d4_m_ln VCC_CML C16_N rppd w=3u l=1.65u m=1
+R_d4_s_lp VCC_CML Q16_P rppd w=3u l=1.65u m=1
+R_d4_s_ln VCC_CML Q16_N rppd w=3u l=1.65u m=1
+R_d5_m_lp VCC_CML C32_P rppd w=3u l=1.65u m=1
+R_d5_m_ln VCC_CML C32_N rppd w=3u l=1.65u m=1
+R_d5_s_lp VCC_CML Q32_P rppd w=3u l=1.65u m=1
+R_d5_s_ln VCC_CML Q32_N rppd w=3u l=1.65u m=1
+R_d6_m_lp VCC_CML D64_P rppd w=3u l=1.65u m=1
+R_d6_m_ln VCC_CML D64_N rppd w=3u l=1.65u m=1
+R_d6_s_lp VCC_CML Q64_P rppd w=3u l=1.65u m=1
+R_d6_s_ln VCC_CML Q64_N rppd w=3u l=1.65u m=1
+R_d7_m_lp VCC_CML D128_P rppd w=3u l=1.65u m=1
+R_d7_m_ln VCC_CML D128_N rppd w=3u l=1.65u m=1
+R_d7_s_lp VCC_CML Q128_P rppd w=3u l=1.65u m=1
+R_d7_s_ln VCC_CML Q128_N rppd w=3u l=1.65u m=1
+R_xor_lp VCC_CML PR_FBP rppd w=3u l=1.65u m=1
+R_xor_ln VCC_CML PR_FBN rppd w=3u l=1.65u m=1
+R_pr0m_lp VCC_CML PR_M0P rppd w=3u l=1.65u m=1
+R_pr0m_ln VCC_CML PR_M0N rppd w=3u l=1.65u m=1
+R_pr0s_lp VCC_CML PR_Q0P rppd w=3u l=1.65u m=1
+R_pr0s_ln VCC_CML PR_Q0N rppd w=3u l=1.65u m=1
+R_pr1m_lp VCC_CML PR_M1P rppd w=3u l=1.65u m=1
+R_pr1m_ln VCC_CML PR_M1N rppd w=3u l=1.65u m=1
+R_pr1s_lp VCC_CML PR_Q1P rppd w=3u l=1.65u m=1
+R_pr1s_ln VCC_CML PR_Q1N rppd w=3u l=1.65u m=1
+R_pr2m_lp VCC_CML PR_M2P rppd w=3u l=1.65u m=1
+R_pr2m_ln VCC_CML PR_M2N rppd w=3u l=1.65u m=1
+R_pr2s_lp VCC_CML PR_Q2P rppd w=3u l=1.65u m=1
+R_pr2s_ln VCC_CML PR_Q2N rppd w=3u l=1.65u m=1
+R_pr3m_lp VCC_CML PR_M3P rppd w=3u l=1.65u m=1
+R_pr3m_ln VCC_CML PR_M3N rppd w=3u l=1.65u m=1
+R_pr3s_lp VCC_CML PR_Q3P rppd w=3u l=1.65u m=1
+R_pr3s_ln VCC_CML PR_Q3N rppd w=3u l=1.65u m=1
+R_pr4m_lp VCC_CML PR_M4P rppd w=3u l=1.65u m=1
+R_pr4m_ln VCC_CML PR_M4N rppd w=3u l=1.65u m=1
+R_pr4s_lp VCC_CML PR_Q4P rppd w=3u l=1.65u m=1
+R_pr4s_ln VCC_CML PR_Q4N rppd w=3u l=1.65u m=1
+R_pr5m_lp VCC_CML PR_M5P rppd w=3u l=1.65u m=1
+R_pr5m_ln VCC_CML PR_M5N rppd w=3u l=1.65u m=1
+R_pr5s_lp VCC_CML PR_Q5P rppd w=3u l=1.65u m=1
+R_pr5s_ln VCC_CML PR_Q5N rppd w=3u l=1.65u m=1
+R_pr6m_lp VCC_CML PR_M6P rppd w=3u l=1.65u m=1
+R_pr6m_ln VCC_CML PR_M6N rppd w=3u l=1.65u m=1
+R_pr6s_lp VCC_CML PR_Q6P rppd w=3u l=1.65u m=1
+R_pr6s_ln VCC_CML PR_Q6N rppd w=3u l=1.65u m=1
+R_bg_pt BG_E2 VSS rhigh w=1u l=1.8u m=1
+R_th_lp VCC_CML TH_VP rppd w=4u l=1.8u m=1
+R_th_ln VCC_CML TH_VN rppd w=4u l=1.8u m=1
+R_vco_vw1 VCO_VTUNE VCO_VTW1 rsil w=8u l=1.8u m=1
+R_vco_vw2 VCO_VTUNE VCO_VTW2 rsil w=8u l=1.8u m=1
+R_bg_fla BG_N3A VREF_BG rhigh w=1u l=2u m=1
+R_bg_flb BG_N3B VREF_INT rhigh w=1u l=2u m=1
+R_rx_deg RX_E1P RX_E1N rppd w=4u l=2.2u m=1
+R_vco_cl1 VCC_TANK VCO_CLB rppd w=4.4u l=2.2u m=1
+R_vbuf_b1 VCO_VBUF VCO_VCMB rppd w=2u l=2.2u m=1
+R_pt_ptat PT_E2 VSS rppd w=2.6u l=2.4u m=1
+R_tx_c1p TX_CKP0 TX_CKPD rppd w=12u l=2.4u m=1
+R_tx_c1n TX_CKN0 TX_CKND rppd w=12u l=2.4u m=1
+R_vco_vb0 VCC_TANK VCO_VCM rppd w=2u l=2.4u m=1
+R_tx_tp1 VCC_CML TX_DP rppd w=8u l=2.82u m=1
+R_tx_tp2 VCC_CML TX_DP rppd w=8u l=2.82u m=1
+R_tx_tn1 VCC_CML TX_DN rppd w=8u l=2.82u m=1
+R_tx_tn2 VCC_CML TX_DN rppd w=8u l=2.82u m=1
+R_vco_vgp VCO_VCMV VCO_VGVP rhigh w=0.5u l=3u m=1
+R_vco_vgn VCO_VCMV VCO_VGVN rhigh w=0.5u l=3u m=1
+R_sw2_p SW2_P VCO_SWOF rhigh w=0.5u l=3u m=1
+R_sw2_n SW2_N VCO_SWOF rhigh w=0.5u l=3u m=1
+R_sw3_p SW3_P VCO_SWOF rhigh w=1u l=3u m=1
+R_sw3_n SW3_N VCO_SWOF rhigh w=1u l=3u m=1
+R_c2c_d_1p c2c_d_EFP C2C_D_GP rppd w=2u l=3u m=1
+R_c2c_d_1n c2c_d_EFN C2C_D_GN rppd w=2u l=3u m=1
+R_c2c_r_1p c2c_r_EFP C2C_R_GP rppd w=2u l=3u m=1
+R_c2c_r_1n c2c_r_EFN C2C_R_GN rppd w=2u l=3u m=1
+R_c2c_e_1p c2c_e_EFP C2C_E_GP rppd w=2u l=3u m=1
+R_c2c_e_1n c2c_e_EFN C2C_E_GN rppd w=2u l=3u m=1
+R_vco_bp VCO_VCM VCO_BP0 rhigh w=1u l=3.5u m=1
+R_vco_bn VCO_VCM VCO_BN0 rhigh w=1u l=3.5u m=1
+R_vbuf_bp VCO_VCMB VCO_BPB rhigh w=1u l=3.5u m=1
+R_vbuf_bn VCO_VCMB VCO_BNB rhigh w=1u l=3.5u m=1
+R_ldo_ov2 LDO_VFBOV VSS rhigh w=0.5u l=3.75u m=1
+R_c2c_d_2p C2C_D_GP VSS rppd w=1.8u l=3.8u m=1
+R_c2c_d_2n C2C_D_GN VSS rppd w=1.8u l=3.8u m=1
+R_c2c_r_2p C2C_R_GP VSS rppd w=1.8u l=3.8u m=1
+R_c2c_r_2n C2C_R_GN VSS rppd w=1.8u l=3.8u m=1
+R_c2c_e_2p C2C_E_GP VSS rppd w=1.8u l=3.8u m=1
+R_c2c_e_2n C2C_E_GN VSS rppd w=1.8u l=3.8u m=1
+M_tx_pet TX_EMPE VBIAS_TX VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+R_L_vco_p VCC_TANK VCO_TANKP res_topmetal1 R=1 L=4u W=4u
+R_L_vco_n VCC_TANK VCO_TANKN res_topmetal1 R=1 L=4u W=4u
+M_sw0_dp SW0_P VCO_SW0 VSS VSS sg13_lv_nmos W=1.5u L=0.13u m=1
+M_sw0_dn SW0_N VCO_SW0 VSS VSS sg13_lv_nmos W=1.5u L=0.13u m=1
+M_sw1_dp SW1_P VCO_SW1 VSS VSS sg13_lv_nmos W=3u L=0.13u m=1
+M_sw1_dn SW1_N VCO_SW1 VSS VSS sg13_lv_nmos W=3u L=0.13u m=1
+M_sw2_dp SW2_P VCO_SW2 VSS VSS sg13_lv_nmos W=6u L=0.13u m=1
+M_sw2_dn SW2_N VCO_SW2 VSS VSS sg13_lv_nmos W=6u L=0.13u m=1
+M_sw0_m SW0_P VCO_SW0 SW0_N VSS sg13_lv_nmos W=4u L=0.13u m=1
+M_sw1_m SW1_P VCO_SW1 SW1_N VSS sg13_lv_nmos W=8u L=0.13u m=1
+M_sw2_m SW2_P VCO_SW2 SW2_N VSS sg13_lv_nmos W=16u L=0.13u m=1
+M_sw3_m SW3_P VCO_SW3 SW3_N VSS sg13_lv_nmos W=32u L=0.13u m=1
+M_sw3_dp SW3_P VCO_SW3 VSS VSS sg13_lv_nmos W=10u L=0.13u m=1
+M_sw3_dn SW3_N VCO_SW3 VSS VSS sg13_lv_nmos W=10u L=0.13u m=1
+M_sw4_m SW4_P VCO_SW4 SW4_N VSS sg13_lv_nmos W=64u L=0.13u m=1
+M_sw4_dp SW4_P VCO_SW4 VSS VSS sg13_lv_nmos W=10u L=0.13u m=1
+M_sw4_dn SW4_N VCO_SW4 VSS VSS sg13_lv_nmos W=10u L=0.13u m=1
+M_os_b0 OS_BUS OS_B0 OS_EN_S VSS sg13_lv_nmos W=0.5u L=0.5u m=1
+M_em_v0 EM_BUS EOM_V0 EM_EN_S VSS sg13_lv_nmos W=0.5u L=0.5u m=1
+M_os_b1 OS_BUS OS_B1 OS_EN_S VSS sg13_lv_nmos W=1u L=0.5u m=1
+M_em_v1 EM_BUS EOM_V1 EM_EN_S VSS sg13_lv_nmos W=1u L=0.5u m=1
+M_d1_ef_p d1_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_d1_ef_n d1_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_d1_m_t d1_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=32u L=0.26u m=1
+M_d1_s_t d1_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=32u L=0.26u m=1
+M_d2_ef_p d2_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d2_ef_n d2_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d2_m_t d2_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=22u L=0.26u m=1
+M_d2_s_t d2_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=22u L=0.26u m=1
+M_d3_ef_p d3_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d3_ef_n d3_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d3_m_t d3_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_d3_s_t d3_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_d4_ef_p d4_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d4_ef_n d4_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d4_m_t d4_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d4_s_t d4_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d5_ef_p d5_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d5_ef_n d5_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d5_m_t d5_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d5_s_t d5_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d6_ef_p d6_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d6_ef_n d6_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d6_m_t d6_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d6_s_t d6_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d7_ef_p d7_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d7_ef_n d7_ef_NND VBIAS_DIV VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_d7_m_t d7_m_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_d7_s_t d7_s_EM VBIAS_DIV VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr_ef1_p pr_ef1_ND VBIAS_TX VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_pr_ef1_n pr_ef1_NND VBIAS_TX VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_pr_xef_p pr_xef_ND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_pr_xef_n pr_xef_NND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_xor_t PR_XET VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr0m_t pr0m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr0s_t pr0s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr1m_t pr1m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr1s_t pr1s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr2m_t pr2m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr2s_t pr2s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr3m_t pr3m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr3s_t pr3s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr4m_t pr4m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr4s_t pr4s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr5m_t pr5m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr5s_t pr5s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr6m_t pr6m_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_pr6s_t pr6s_EM VBIAS_TX VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_vco_t0 VCO_END VBIAS_N VSS VSS sg13_lv_nmos W=48u L=0.26u m=1
+M_vco_g0 VCO_GM0N VBIAS_N VSS VSS sg13_lv_nmos W=16u L=0.26u m=1
+M_tx_efe_p tx_efe_ND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_tx_efe_n tx_efe_NND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_tx_efo_p tx_efo_ND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_tx_efo_n tx_efo_NND VBIAS_TX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_tx_efck_p tx_efck_ND VBIAS_TX VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_tx_efck_n tx_efck_NND VBIAS_TX VSS VSS sg13_lv_nmos W=20u L=0.26u m=1
+M_lb_ef0_p lb_ef0_ND VBIAS_LB0 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb_ef0_n lb_ef0_NND VBIAS_LB0 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb0_t LB_EM0 VBIAS_LB0 VSS VSS sg13_lv_nmos W=36u L=0.26u m=1
+M_lb_ef1_p lb_ef1_ND VBIAS_LB1 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb_ef1_n lb_ef1_NND VBIAS_LB1 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb1_t LB_EM1 VBIAS_LB1 VSS VSS sg13_lv_nmos W=36u L=0.26u m=1
+M_lb_ef2_p lb_ef2_ND VBIAS_LB2 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb_ef2_n lb_ef2_NND VBIAS_LB2 VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_lb2_t LB_EM2 VBIAS_LB2 VSS VSS sg13_lv_nmos W=36u L=0.26u m=1
+M_rx_efin_p rx_efin_ND VBIAS_RX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_rx_efin_n rx_efin_NND VBIAS_RX VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_th_efck_p th_efck_ND VBIAS_EOM VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_th_efck_n th_efck_NND VBIAS_EOM VSS VSS sg13_lv_nmos W=10u L=0.26u m=1
+M_c2c_d_ef_p c2c_d_ef_ND VBIAS_DIV VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+M_tx_mt TX_EMT VBIAS_TX VSS VSS sg13_lv_nmos W=72u L=0.26u m=1
+M_tx_cep TX_CKPG EN_TX VSS VSS sg13_lv_nmos W=32u L=0.13u m=1
+M_tx_cen TX_CKNG EN_TX VSS VSS sg13_lv_nmos W=32u L=0.13u m=1
+M_os_b4 OS_BUS OS_B4 OS_EN_S VSS sg13_lv_nmos W=8u L=0.5u m=1
+M_em_v4 EM_BUS EOM_V4 EM_EN_S VSS sg13_lv_nmos W=8u L=0.5u m=1
+M_c2c_r_ef_n c2c_r_ef_NND VBIAS_RX VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+M_c2c_e_ef_p c2c_e_ef_ND VBIAS_EOM VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+M_c2c_e_ef_n c2c_e_ef_NND VBIAS_EOM VSS VSS sg13_lv_nmos W=6u L=0.26u m=1
+M_os_b3 OS_BUS OS_B3 OS_EN_S VSS sg13_lv_nmos W=4u L=0.5u m=1
+M_em_v3 EM_BUS EOM_V3 EM_EN_S VSS sg13_lv_nmos W=4u L=0.5u m=1
+M_os_b2 OS_BUS OS_B2 OS_EN_S VSS sg13_lv_nmos W=2u L=0.5u m=1
+M_em_v2 EM_BUS EOM_V2 EM_EN_S VSS sg13_lv_nmos W=2u L=0.5u m=1
+C_vco_op VCO_TANKP VCO_BPB VSS rfcmim w=7u l=7u A=49p P=28u m=1 wfeed=3u
+C_vco_on VCO_TANKN VCO_BNB VSS rfcmim w=7u l=7u A=49p P=28u m=1 wfeed=3u
+R_th_sefbp TH_VP TH_VP_B rppd w=4u l=0.6u m=1
+R_th_sefbn TH_VN TH_VN_B rppd w=4u l=0.6u m=1
+R_kelvin_s VCC_CML UA5_KELVIN_VSENSE rsil w=8u l=0.9u m=1
+R_c2c_d_ef_bp D128_P c2c_d_ef_BP rppd w=4u l=1u m=1
+R_c2c_d_ef_bn D128_N c2c_d_ef_BN rppd w=4u l=1u m=1
+R_c2c_r_ef_bp RX_S1P c2c_r_ef_BP rppd w=4u l=1u m=1
+R_c2c_r_ef_bn RX_S1N c2c_r_ef_BN rppd w=4u l=1u m=1
+R_c2c_e_ef_bp EOM_DP c2c_e_ef_BP rppd w=4u l=1u m=1
+R_c2c_e_ef_bn EOM_DN c2c_e_ef_BN rppd w=4u l=1u m=1
+R_vco_bv VCO_VCCG VCO_VBUF rppd w=12u l=3.4u m=1
+R_vco_sb2 VCO_SWOF VSS rppd w=2u l=4.6u m=1
+R_vcm2 VCM_RX VSS rppd w=4u l=4.7u m=1
+R_ldo_b VAPWR LDO_VBNR rhigh w=0.5u l=5u m=1
+R_rc_0 RC_I1 RC_T1 rppd w=2u l=5u m=1
+R_rc_1 RC_I2 RC_T2 rppd w=2u l=5u m=1
+R_rc_2 UA7_CAN_RC_OUT RC_T0 rppd w=2u l=5u m=1
+R_tx_pre VCC_CML TX_VPRE rppd w=16u l=5.2u m=1
+R_vbuf_b2 VCO_VCMB VSS rppd w=1u l=5.2u m=1
+R_ldo_ov1 VCC_CML LDO_VFBOV rhigh w=0.5u l=5.25u m=1
+R_vco_vg1 VCO_VCMV VSS rppd w=2u l=5.4u m=1
+R_vcm1 VCC_CML VCM_RX rppd w=4u l=5.5u m=1
+R_vco_cl2 VCO_CLB VSS rppd w=4u l=6u m=1
+R_vco_vg0 VCO_VCCG VCO_VCMV rppd w=2u l=6u m=1
+R_vco_vt1 VCO_VCCG VCO_VTUNE rhigh w=0.5u l=6u m=1
+R_vco_vt2 VCO_VTUNE VSS rhigh w=0.5u l=6u m=1
+R_sw1_p SW1_P VCO_SWOF rhigh w=0.5u l=6u m=1
+R_sw1_n SW1_N VCO_SWOF rhigh w=0.5u l=6u m=1
+R_vco_sb1 VCO_VCCG VCO_SWOF rppd w=2u l=6.2u m=1
+R_vco_vb1 VCO_VCM VSS rppd w=1u l=6.5u m=1
+R_ldo_ovf LDO_OVB0 LDO_OVB rhigh w=0.5u l=7.5u m=1
+R_ldo_fb2 LDO_VFB VSS rhigh w=1u l=7.5u m=1
+R_ldo_bl VCC_CML LDO_NBL rppd w=2u l=7.5u m=1
+R_ldo_zc LDO_VG LDO_NZC rppd w=1u l=7.5u m=1
+R_vls_in VCC_CML VCO_INB rhigh w=0.5u l=7.5u m=1
+R_bg_su2 BG_N2 BG_NSUJ rhigh w=0.5u l=9u m=1
+R_bg_su_0 VAPWR R_bg_su_S1 rhigh w=0.5u l=9u m=1
+R_bg_su_1 R_bg_su_S1 BG_NSU rhigh w=0.5u l=9u m=1
+R_pt_su_0 VCC_CML R_pt_su_S1 rhigh w=0.5u l=9u m=1
+R_pt_su_1 R_pt_su_S1 PT_ST rhigh w=0.5u l=9u m=1
+R_ldo_ovr_0 LDO_OVB0 R_ldo_ovr_S1 rhigh w=0.5u l=9u m=1
+R_ldo_ovr_1 R_ldo_ovr_S1 R_ldo_ovr_S2 rhigh w=0.5u l=9u m=1
+R_ldo_ovr_2 R_ldo_ovr_S2 LDO_OVRS rhigh w=0.5u l=9u m=1
+R_sw0_p SW0_P VCO_SWOF rhigh w=0.5u l=9u m=1
+R_sw0_n SW0_N VCO_SWOF rhigh w=0.5u l=9u m=1
+R_tmp_cas_0 TMP_VBC R_tmp_cas_S1 rhigh w=0.5u l=9.15u m=1
+R_tmp_cas_1 R_tmp_cas_S1 R_tmp_cas_S2 rhigh w=0.5u l=9.15u m=1
+R_tmp_cas_2 R_tmp_cas_S2 AT_VBS rhigh w=0.5u l=9.15u m=1
+R_ldo_vpd_0 LDO_VREF R_ldo_vpd_S1 rhigh w=0.5u l=9.5u m=1
+R_ldo_vpd_1 R_ldo_vpd_S1 R_ldo_vpd_S2 rhigh w=0.5u l=9.5u m=1
+R_ldo_vpd_2 R_ldo_vpd_S2 R_ldo_vpd_S3 rhigh w=0.5u l=9.5u m=1
+R_ldo_vpd_3 R_ldo_vpd_S3 R_ldo_vpd_S4 rhigh w=0.5u l=9.5u m=1
+R_ldo_vpd_4 R_ldo_vpd_S4 VSS rhigh w=0.5u l=9.5u m=1
+C_vco_vp VCO_TANKP VCO_VGVP VSS rfcmim w=7u l=7u A=49p P=28u m=1 wfeed=3u
+C_vco_vn VCO_TANKN VCO_VGVN VSS rfcmim w=7u l=7u A=49p P=28u m=1 wfeed=3u
+C_vco_cc1 VCO_TANKP VCO_BN0 VSS rfcmim w=7.5u l=7.5u A=56.25p P=30u m=1 wfeed=3u
+C_vco_cc2 VCO_TANKN VCO_BP0 VSS rfcmim w=7.5u l=7.5u A=56.25p P=30u m=1 wfeed=3u
+M_ldo_dec1 VSS VCC_CML VSS VSS sg13_hv_nmos W=50u L=1.5u m=1
+C_th_hp UA2_TH_OUT_P VSS cap_cmim w=10u l=10u A=100p P=40u m=1
+C_th_hn UA3_TH_OUT_N VSS cap_cmim w=10u l=10u A=100p P=40u m=1
+C_vcm_rx VCM_RX VSS cap_cmim w=20u l=20u A=400p P=80u m=1
+C_tx_pre TX_VPRE VSS cap_cmim w=18u l=18u A=324p P=72u m=1
+C_vco_bv VCO_VBUF VSS cap_cmim w=22u l=22u A=484p P=88u m=1
+R_L_vco_2f0 VCO_EM VCO_EMT res_topmetal1 R=1 L=3u W=2.2u
+C_vco_cm VCC_TANK VSS cap_cmim w=43.2u l=30u A=1296p P=146.4u m=1
+C_vco_2f0 VCO_EMT VSS cap_cmim w=52u l=30.8u A=1601.6p P=165.6u m=1
+C_ch1_1 C1_N1P C1_N1N cap_cmim w=7u l=7u A=49p P=28u m=1
+C_ch1_2 C1_N2P C1_N2N cap_cmim w=7u l=7u A=49p P=28u m=1
+C_ch2_1 C2_N1P C2_N1N cap_cmim w=7.2u l=7.2u A=51.84p P=28.8u m=1
+C_ch2_2 C2_N2P C2_N2N cap_cmim w=7.2u l=7.2u A=51.84p P=28.8u m=1
+C_ch2_3 C2_N3P C2_N3N cap_cmim w=7.2u l=7.2u A=51.84p P=28.8u m=1
+C_sw4_p VCO_TANKP SW4_P cap_cmim w=11.6u l=11.6u A=134.56p P=46.4u m=1
+C_sw4_n VCO_TANKN SW4_N cap_cmim w=11.6u l=11.6u A=134.56p P=46.4u m=1
+C_sw3_p VCO_TANKP SW3_P cap_cmim w=8.2u l=8.2u A=67.24p P=32.8u m=1
+C_sw3_n VCO_TANKN SW3_N cap_cmim w=8.2u l=8.2u A=67.24p P=32.8u m=1
+C_sw2_p VCO_TANKP SW2_P cap_cmim w=5.8u l=5.8u A=33.64p P=23.2u m=1
+C_sw2_n VCO_TANKN SW2_N cap_cmim w=5.8u l=5.8u A=33.64p P=23.2u m=1
+C_sw1_p VCO_TANKP SW1_P cap_cmim w=4.1u l=4.1u A=16.81p P=16.4u m=1
+C_sw1_n VCO_TANKN SW1_N cap_cmim w=4.1u l=4.1u A=16.81p P=16.4u m=1
+C_sw0_p VCO_TANKP SW0_P cap_cmim w=2.9u l=2.9u A=8.41p P=11.6u m=1
+C_sw0_n VCO_TANKN SW0_N cap_cmim w=2.9u l=2.9u A=8.41p P=11.6u m=1
+R_vco_cm VCO_VCCG VCC_TANK rppd w=10.6u l=7.8u m=1
+R_ldo_ss_0 LDO_VREF R_ldo_ss_S1 rhigh w=0.5u l=9.5u m=1
+R_ldo_ss_1 R_ldo_ss_S1 R_ldo_ss_S2 rhigh w=0.5u l=9.5u m=1
+R_ldo_ss_2 R_ldo_ss_S2 R_ldo_ss_S3 rhigh w=0.5u l=9.5u m=1
+R_ldo_ss_3 R_ldo_ss_S3 R_ldo_ss_S4 rhigh w=0.5u l=9.5u m=1
+R_ldo_ss_4 R_ldo_ss_S4 LDO_VRSS rhigh w=0.5u l=9.5u m=1
+R_bg_a BG_N3A BG_Q3A rhigh w=1u l=11u m=1
+R_bg_b BG_N3B BG_Q3B rhigh w=1u l=11u m=1
+R_tx_c2p TX_CKPD TX_CKPG rppd w=4u l=12u m=1
+R_tx_c2n TX_CKND TX_CKNG rppd w=4u l=12u m=1
+R_ldo_fb1 VCC_CML LDO_VFB rhigh w=1u l=12.1u m=1
+Q_bg_2 BG_N2C BG_N1 BG_E2 VSS npn13G2 AE=0.063p PE=1.94u NE=8 m=8
+Q_pt_2 PT_C2 PT_C1 PT_E2 VSS npn13G2 AE=0.063p PE=1.94u NE=8 m=8
+Q_temp_nx4 VTEMP_NODE VTEMP_NODE VSS VSS npn13G2 AE=0.063p PE=1.94u NE=4 m=4
+Q_bg_1 BG_N1 BG_N1 VSS VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_bg_3a BG_Q3A BG_Q3A VSS VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_bg_3b BG_Q3B BG_Q3B VSS VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_pt_1 PT_C1 PT_C1 VSS VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_ef_p VC_EF_SH d5_ef_BP d5_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_ef_n VC_EF_SH d5_ef_BN d5_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_t1 C32_N Q32_N d5_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_t2 C32_P Q32_P d5_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_h1 C32_N C32_P d5_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_h2 C32_P C32_N d5_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_cp d5_m_ET d5_CKP d5_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_m_cn d5_m_EH d5_CKN d5_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_t1 Q32_N C32_P d5_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_t2 Q32_P C32_N d5_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_h1 Q32_N Q32_P d5_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_h2 Q32_P Q32_N d5_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_cp d5_s_ET d5_CKN d5_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d5_s_cn d5_s_EH d5_CKP d5_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_ef_p VC_EF_SH d6_ef_BP d6_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_ef_n VC_EF_SH d6_ef_BN d6_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_t1 D64_N Q64_N d6_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_t2 D64_P Q64_P d6_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_h1 D64_N D64_P d6_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_h2 D64_P D64_N d6_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_cp d6_m_ET d6_CKP d6_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_m_cn d6_m_EH d6_CKN d6_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_t1 Q64_N D64_P d6_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_t2 Q64_P D64_N d6_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_h1 Q64_N Q64_P d6_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_h2 Q64_P Q64_N d6_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_cp d6_s_ET d6_CKN d6_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d6_s_cn d6_s_EH d6_CKP d6_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_ef_p VC_EF_SH d7_ef_BP d7_CKP VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_ef_n VC_EF_SH d7_ef_BN d7_CKN VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_t1 D128_N Q128_N d7_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_t2 D128_P Q128_P d7_m_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_h1 D128_N D128_P d7_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_h2 D128_P D128_N d7_m_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_cp d7_m_ET d7_CKP d7_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_m_cn d7_m_EH d7_CKN d7_m_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_t1 Q128_N D128_P d7_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_t2 Q128_P D128_N d7_s_ET VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_h1 Q128_N Q128_P d7_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_h2 Q128_P Q128_N d7_s_EH VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_cp d7_s_ET d7_CKN d7_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+Q_d7_s_cn d7_s_EH d7_CKP d7_s_EM VSS npn13G2 AE=0.063p PE=1.94u NE=1 m=1
+R_d6_ef_bp C32_P d6_ef_BP rppd w=4u l=1u m=1
+R_d6_ef_bn C32_N d6_ef_BN rppd w=4u l=1u m=1
+R_d7_ef_bp D64_P d7_ef_BP rppd w=4u l=1u m=1
+R_d7_ef_bn D64_N d7_ef_BN rppd w=4u l=1u m=1
+R_pr_xef_bp PR_Q5P pr_xef_BP rppd w=4u l=1u m=1
+R_pr_xef_bn PR_Q5N pr_xef_BN rppd w=4u l=1u m=1
+R_tx_efe_bp PR_Q6P tx_efe_BP rppd w=4u l=1u m=1
+R_tx_efe_bn PR_Q6N tx_efe_BN rppd w=4u l=1u m=1
+R_tx_efo_bp PR_Q3P tx_efo_BP rppd w=4u l=1u m=1
+R_tx_efo_bn PR_Q3N tx_efo_BN rppd w=4u l=1u m=1
+M_vco_ens VCO_EMT EN_VCO VCO_END VSS sg13_lv_nmos W=200u L=0.13u m=1
+M_vco_g1s VCO_END VCO_GM1 VCO_GM1N VSS sg13_lv_nmos W=160u L=0.13u m=1
+M_vco_g1 VCO_GM1N VBIAS_N VSS VSS sg13_lv_nmos W=120u L=0.26u m=1
+M_vbuf_es VCO_EMB EN_VCO VCO_EBD VSS sg13_lv_nmos W=64u L=0.13u m=1
+M_vco_g0s VCO_END VCO_GM0 VCO_GM0N VSS sg13_lv_nmos W=80u L=0.13u m=1
+M_th_it TH_EIT VBIAS_EOM VSS VSS sg13_lv_nmos W=28u L=0.26u m=1
+M_vbuf_t VCO_EBD VBIAS_N VSS VSS sg13_lv_nmos W=26.01u L=0.26u m=1
+M_tx_pot TX_EMPO VBIAS_TX VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_rx_t1 RX_E1P VBIAS_RX VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_rx_t2 RX_E1N VBIAS_RX VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_em_t EOM_EM VBIAS_EOM VSS VSS sg13_lv_nmos W=24u L=0.26u m=1
+M_th_sp TH_ESP VBIAS_EOM VSS VSS sg13_lv_nmos W=18u L=0.26u m=1
+M_th_sn TH_ESN VBIAS_EOM VSS VSS sg13_lv_nmos W=18u L=0.26u m=1
+M_txd_s TX_D_EM PRBS_PAT_B TX_D_T VSS sg13_lv_nmos W=15.99u L=0.13u m=1
+M_txd_t TX_D_T VBIAS_TX VSS VSS sg13_lv_nmos W=15.99u L=0.26u m=1
+M_os_t OS_EN_S VBIAS_RX VSS VSS sg13_lv_nmos W=15.99u L=0.26u m=1
+M_em_dt EM_EN_S VBIAS_EOM VSS VSS sg13_lv_nmos W=15.99u L=0.26u m=1
+M_txd_p TX_ENB TX_DIG_DIN TX_D_EM VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_txd_n TX_EPB TX_DIG_B TX_D_EM VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_rx_sq RX_BP RX_CAL_SQUELCH RX_BN VSS sg13_lv_nmos W=12u L=0.13u m=1
+M_os_sp OS_BUS OS_SIGN_B RX_S1P VSS sg13_lv_nmos W=7.995u L=0.13u m=1
+M_os_sn OS_BUS OS_SIGN RX_S1N VSS sg13_lv_nmos W=7.995u L=0.13u m=1
+M_em_sp EM_BUS EOM_V5_B EOM_DP VSS sg13_lv_nmos W=7.995u L=0.13u m=1
+M_em_sn EM_BUS EOM_V5 EOM_DN VSS sg13_lv_nmos W=7.995u L=0.13u m=1
+M_th_ce TH_ESP TH_CLK_EN TH_ESP VSS sg13_lv_nmos W=7.995u L=0.13u m=1
+.ENDS tt_canary_optA_2x2_analog

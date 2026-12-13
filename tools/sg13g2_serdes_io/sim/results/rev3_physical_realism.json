@@ -1,47 +1,149 @@
 {
-  "ua1_realistic_4p5pf_qfn": {
-    "R_asw_ohm": 400,
-    "C_total_pf": 5.0,
-    "f_3db_mhz": 79.36,
-    "loss_div512_31p25MHz_db": -0.63,
-    "loss_div256_62p5MHz_db": -2.09,
-    "loss_div128_125MHz_db": -5.4
+  "all_pass": true,
+  "ldo_area_realistic_mim": {
+    "ac_stability_all_corners": {
+      "FF_m40C_0mA": {
+        "dc_lg_dB": 40.2,
+        "iq_mA": 34.65,
+        "pm_deg": 109.8,
+        "ugf_MHz": 2.48,
+        "vout_V": 2.405
+      },
+      "SS_125C_100mA": {
+        "dc_lg_dB": 33.5,
+        "iq_mA": 31.88,
+        "pm_deg": 105.3,
+        "ugf_MHz": 2.06,
+        "vout_V": 2.379
+      },
+      "SS_125C_45mA": {
+        "dc_lg_dB": 37.4,
+        "iq_mA": 32.23,
+        "pm_deg": 106.0,
+        "ugf_MHz": 2.07,
+        "vout_V": 2.391
+      },
+      "TT_27C_0mA": {
+        "dc_lg_dB": 40.1,
+        "iq_mA": 30.86,
+        "pm_deg": 109.1,
+        "ugf_MHz": 2.21,
+        "vout_V": 2.404
+      },
+      "TT_27C_45mA": {
+        "dc_lg_dB": 43.9,
+        "iq_mA": 30.57,
+        "pm_deg": 108.7,
+        "ugf_MHz": 3.49,
+        "vout_V": 2.396
+      }
+    },
+    "effective_mos_plus_mim_decap_pF": 355.0,
+    "ff_0mA_dc_lg_db": 40.2,
+    "ff_0mA_pm_deg": 109.8,
+    "ff_0mA_ugf_mhz": 2.48,
+    "floating_vref_vout_V": 0.0,
+    "ldo_load_step_subckt": "ldo_3v3_canary_v55",
+    "load_steps_2ns": {
+      "step_0p5_to_45mA": {
+        "droop_pct": -4.81,
+        "overshoot_pct": 5.27,
+        "v_max_V": 2.531,
+        "v_min_V": 2.289,
+        "v_nom_V": 2.404,
+        "within_8pct": true
+      },
+      "step_1_to_80mA": {
+        "droop_pct": -5.96,
+        "overshoot_pct": 7.94,
+        "v_max_V": 2.595,
+        "v_min_V": 2.261,
+        "v_nom_V": 2.404,
+        "within_8pct": true
+      }
+    },
+    "mim_area_2ldo_total_um2": 10912,
+    "mim_area_per_ldo_um2": 5456,
+    "ondie_vref_int_V": 1.208,
+    "overdriven_vref_2p5V_ovp_clamp_V": 2.561,
+    "pass": true,
+    "pct_of_ihp_Mim_gR": 6.2,
+    "psrr_dB": {
+      "100MHz": 12.5,
+      "100kHz": 29.0,
+      "10MHz": 10.8,
+      "10kHz": 42.2,
+      "1GHz": 34.5,
+      "1MHz": 19.9
+    },
+    "safe_kill_vout_after_200ns_V": 0.0,
+    "soft_start_10_90_us": 1.009,
+    "soft_start_peak_V": 2.404,
+    "ss_3p0V_100mA_V": 2.379,
+    "ss_3p0V_45mA_V": 2.391,
+    "tt_load_off_max_V": 2.531,
+    "tt_load_on_min_V": 2.289,
+    "tt_v_nom_V": 2.404
   },
   "link_4p05pf_vcm_32g_sr": {
-    "rate_gbps": 32.0,
-    "Lpkg": "250p",
     "Cpkg": "35f",
+    "Lpkg": "250p",
     "channel": "ch_sr_12db",
-    "eye_height_mV": 409.9,
-    "eye_width_UI": 0.642,
-    "err_of_72": 0
+    "ctle_linear_err_of_72": 0,
+    "ctle_linear_ew_UI": 0.84,
+    "ctle_linear_eye_mV": 279.4,
+    "err_of_72": 0,
+    "eye_height_mV": 337.8,
+    "eye_width_UI": 0.84,
+    "pass": true,
+    "rate_gbps": 32.0
   },
   "qfn64_1p8nH_300fF_10p3g_vsr": {
-    "rate_gbps": 10.3125,
-    "Lpkg": "1.8n",
     "Cpkg": "300f",
+    "Lpkg": "1.8n",
     "channel": "ch_vsr_6db",
-    "eye_height_mV": 407.0,
-    "eye_width_UI": 0.593,
-    "err_of_72": 0
+    "ctle_linear_err_of_72": 0,
+    "ctle_linear_ew_UI": 0.79,
+    "ctle_linear_eye_mV": 328.6,
+    "err_of_72": 0,
+    "eye_height_mV": 336.1,
+    "eye_width_UI": 0.79,
+    "pass": true,
+    "rate_gbps": 10.3125
   },
   "qfn64_1p8nH_300fF_16g_vsr": {
-    "rate_gbps": 16.0,
-    "Lpkg": "1.8n",
     "Cpkg": "300f",
+    "Lpkg": "1.8n",
     "channel": "ch_vsr_6db",
-    "eye_height_mV": 407.0,
-    "eye_width_UI": 0.593,
-    "err_of_72": 0
+    "ctle_linear_err_of_72": 0,
+    "ctle_linear_ew_UI": 0.716,
+    "ctle_linear_eye_mV": 304.1,
+    "err_of_72": 0,
+    "eye_height_mV": 333.8,
+    "eye_width_UI": 0.716,
+    "pass": true,
+    "rate_gbps": 16.0
   },
   "qfn64_1p8nH_300fF_25p8g_vsr": {
-    "rate_gbps": 25.78125,
-    "Lpkg": "1.8n",
     "Cpkg": "300f",
+    "Lpkg": "1.8n",
     "channel": "ch_vsr_6db",
-    "eye_height_mV": 399.4,
-    "eye_width_UI": 0.728,
-    "err_of_72": 0
+    "ctle_linear_err_of_72": 0,
+    "ctle_linear_ew_UI": 0.605,
+    "ctle_linear_eye_mV": 105.2,
+    "err_of_72": 0,
+    "eye_height_mV": 232.2,
+    "eye_width_UI": 0.617,
+    "pass": true,
+    "rate_gbps": 25.78125
   },
-  "note_ldo": "Superseded by Rev 5.5 ldo_3v3_canary_v55 in rev4_canary_fixes.json (pass=true, <1uA off, 3.05mA @ 125C, -16/+12mV 1us soft-start)."
+  "ua1_realistic_4p5pf_qfn": {
+    "C_total_pf": 5.0,
+    "R_asw_ohm": 400,
+    "f_3db_mhz": 79.36,
+    "loss_div128_125MHz_db": -5.4,
+    "loss_div256_62p5MHz_db": -2.09,
+    "loss_div512_31p25MHz_db": -0.63,
+    "pass": true
+  }
 }

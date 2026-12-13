@@ -1,0 +1,170 @@
+{
+  "project_dir": "sigelink_eval_carrier",
+  "erc_tool": "built_in_sexpr_pin_to_wire_netlist_erc (kicad-cli not installed on host)",
+  "files": {
+    "sigelink_eval_carrier.kicad_pro": 310,
+    "sigelink_eval_carrier.kicad_sch": 1693,
+    "sheet_power_monitor.kicad_sch": 96695,
+    "sheet_analog_frontend.kicad_sch": 78835,
+    "sheet_dut_host.kicad_sch": 54632,
+    "sigelink_eval_bom.csv": 20498,
+    "pcb_stackup_and_drc.json": 1903
+  },
+  "max_file_bytes": 96695,
+  "all_files_le_100kib": true,
+  "bom_line_items": 129,
+  "bom_key_components_usd": 196.35,
+  "parsed_components": 129,
+  "parsed_pins_total": 408,
+  "parsed_nets_total": 77,
+  "single_pin_nets_count": 0,
+  "single_pin_nets": [],
+  "unconnected_pins_count": 0,
+  "unconnected_pins": [],
+  "unconnected_power_or_protection_pins": [],
+  "shorted_distinct_nets": [],
+  "label_coordinate_collisions": [],
+  "schematic_checks": {
+    "sigelink_eval_carrier.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 68,
+      "bytes": 1693,
+      "le_100kib": true,
+      "uuids": 4
+    },
+    "sheet_power_monitor.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 5673,
+      "bytes": 96695,
+      "le_100kib": true,
+      "uuids": 473
+    },
+    "sheet_analog_frontend.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 4680,
+      "bytes": 78835,
+      "le_100kib": true,
+      "uuids": 369
+    },
+    "sheet_dut_host.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 3333,
+      "bytes": 54632,
+      "le_100kib": true,
+      "uuids": 230
+    }
+  },
+  "bounded_set_network_audit": {
+    "VDPWR": {
+      "ldo_ref": "U1",
+      "jumper_ref": "JP1",
+      "pot_ref": "U3",
+      "zero_bare_50k_pot_on_set": true,
+      "pot_vdd_is_5v0": true,
+      "pot_vlogic_is_3v3": true,
+      "r_fixed_ohm": 12000.0,
+      "v_por_fixed_V": 1.2,
+      "r_ser_ohm": 10800.0,
+      "r_par_ohm": 2370.0,
+      "v_min_code0_V": 1.08,
+      "v_max_code1023_V": 1.3063,
+      "v_max_open_pot_V": 1.317,
+      "max_allowed_V": 1.32,
+      "r_ilim_ohm": 1500.0,
+      "i_lim_mA": 100.0,
+      "en_pulldown_kOhm": 100.0,
+      "pass": true
+    },
+    "VAPWR": {
+      "ldo_ref": "U2",
+      "jumper_ref": "JP2",
+      "pot_ref": "U4",
+      "zero_bare_50k_pot_on_set": true,
+      "pot_vdd_is_5v0": true,
+      "pot_vlogic_is_3v3": true,
+      "r_fixed_ohm": 33000.0,
+      "v_por_fixed_V": 3.3,
+      "r_ser_ohm": 29400.0,
+      "r_par_ohm": 3570.0,
+      "v_min_code0_V": 2.94,
+      "v_max_code1023_V": 3.2732,
+      "v_max_open_pot_V": 3.297,
+      "max_allowed_V": 3.3,
+      "r_ilim_ohm": 1500.0,
+      "i_lim_mA": 100.0,
+      "en_pulldown_kOhm": 100.0,
+      "pass": true
+    }
+  },
+  "hardware_protection_checks": {
+    "ina228_alert_to_safe_kill_n_and_ldo_en_gate": true,
+    "jp_sleep_10k_parallel_100m_both_rails": true,
+    "dac80504_2to1_divider_buffer_bav199_ua4_le_1v25": true,
+    "psrr_zfbt_jp_decap_snubber_tvs_and_kelvin_ua5": true,
+    "wideband_ltc6268_lmh6702_sma2_with_neg5v_and_cfb_fb": true,
+    "ads127l11_ref6225_2v50_and_buffered_1v25_ainn": true,
+    "thermal_tmp117_and_pt1000_rtd_connected": true,
+    "host_spi_coupled_to_dut_and_all_cs_wired": true
+  },
+  "rail_decoupling_audit": {
+    "+5V0_IN": {
+      "cap_count": 4,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "+5V0_ANA": {
+      "cap_count": 7,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "-5V0_ANA": {
+      "cap_count": 3,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "+3V3_IO": {
+      "cap_count": 11,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "VDPWR_LDO": {
+      "cap_count": 2,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "VDPWR_DUT": {
+      "cap_count": 2,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "VAPWR_LDO": {
+      "cap_count": 2,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "VAPWR_PRE_BT": {
+      "cap_count": 2,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    },
+    "VREF_2V50": {
+      "cap_count": 2,
+      "has_10uF": true,
+      "has_100nF": true,
+      "pass": true
+    }
+  },
+  "all_rails_decoupled_10uF_100nF": true,
+  "unique_refdes": true,
+  "unique_uuids": true,
+  "missing_required_safety_mpns": [],
+  "erc_all_pass": true
+}

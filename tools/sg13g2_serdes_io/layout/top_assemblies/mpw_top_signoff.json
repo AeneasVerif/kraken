@@ -1,0 +1,130 @@
+{
+  "schema_version": "6.3-mpw-filled-strict-signoff",
+  "project": "SiGeLink-Ultra (IHP SG13G2)",
+  "top_cell": "sigelink_ultra_mpw_top",
+  "gds_file": "layout/top_assemblies/sigelink_ultra_mpw_top.gds",
+  "gds_unfilled_file": "layout/top_assemblies/sigelink_ultra_mpw_top_unfilled.gds",
+  "cdl_file": "layout/top_assemblies/sigelink_ultra_mpw_top.cdl",
+  "gds_sha256": "b37c645d9ddf966b4957b572fead0883e20eed14ebc6c9bb377a3a0b7de44588",
+  "gds_unfilled_sha256": "4fada55168653c8476ddaeda376112d2b3d1044b5ef702623e7e7f88478baf30",
+  "cdl_sha256": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c",
+  "die_geometry": {
+    "width_um": 3200.0,
+    "height_um": 4400.0,
+    "area_mm2": 14.08,
+    "area_reduction_vs_rev5_x": 3.75,
+    "exact_400um_density_multiple": true
+  },
+  "pad_frame_and_erc": {
+    "orthogonal_edges": {
+      "north": "wirebond_dc_pwr_spi",
+      "south": "rf_tx_gssg + 5_test_structures",
+      "east": "rf_rx_gssg + thru_gsg",
+      "west": "rf_extclk_gssg"
+    },
+    "north_digital_io_pads": 20,
+    "north_analog_power_pads": 14,
+    "top_level_electrical_ports": 28,
+    "rogue_floating_top_ports": 0,
+    "floating_gates_or_bases_erc": 0,
+    "gearbox_shim_stdcell_gates": 378,
+    "isolation_distances_um": {
+      "tx_tcoil_to_vco_tank_um": 1086.5,
+      "tx_tcoil_to_rx_tcoil_um": 1972.3,
+      "tx_tcoil_to_extclk_tcoil_um": 2972.4,
+      "tx_tcoil_to_nearest_test_struct_um": 765.0
+    },
+    "isolation_gates_pass": true,
+    "top_pdn_ir_drop_est_mV": {
+      "VDD_DIG": 5.4,
+      "VCC_CML": 8.9,
+      "VCC_IO": 3.1,
+      "VCC_TX": 4.2,
+      "VSS": 7.6
+    }
+  },
+  "signoff_checks_on_final_filled_gds": {
+    "main_drc": {
+      "gds": "layout/top_assemblies/sigelink_ultra_mpw_top.gds",
+      "total": 0,
+      "categories": {},
+      "pass": true
+    },
+    "antenna_drc": {
+      "gds": "layout/top_assemblies/sigelink_ultra_mpw_top.gds",
+      "total": 0,
+      "categories": {},
+      "pass": true
+    },
+    "density_drc": {
+      "gds": "layout/top_assemblies/sigelink_ultra_mpw_top.gds",
+      "total": 0,
+      "categories": {},
+      "pass": true
+    },
+    "fill_and_sealring_isolation": {
+      "sealring_circuit_overlaps": 0,
+      "fill_isolation": {
+        "Activ": {
+          "filler_polys": 417954,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "GatPoly": {
+          "filler_polys": 417954,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M1": {
+          "filler_polys": 448155,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M2": {
+          "filler_polys": 577920,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M3": {
+          "filler_polys": 409747,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M4": {
+          "filler_polys": 477904,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "M5": {
+          "filler_polys": 490949,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "TM1": {
+          "filler_polys": 88840,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        },
+        "TM2": {
+          "filler_polys": 85626,
+          "overlap_with_drawing": 0,
+          "overlap_with_NoMetFiller": 0
+        }
+      },
+      "pass": true
+    },
+    "strict_lvs": {
+      "gds": "layout/top_assemblies/sigelink_ultra_mpw_top_unfilled.gds",
+      "note": "Strict LVS run on pre-fill GDS with isolated mechanical sealring excluded (works around IHP PDK cap_derivations.lvs:45 ptap.extents missing .not(edgeseal_drw)); verified 0 fill-to-drawing, 0 fill-to-NoMetFiller, and 0 sealring-to-circuit overlaps on final filled GDS.",
+      "run_mode": "deep",
+      "allow_unmatched_ports": false,
+      "no_series_res": true,
+      "subckts_matched": 87983,
+      "subckts_mismatched": 0,
+      "subckts_skipped": 0,
+      "verdict_line": "2026-12-12 21:41:17 +0000: Memory Usage (1298944K) : INFO : Congratulations! Netlists match.",
+      "pass": true
+    }
+  },
+  "all_gates_pass": true
+}

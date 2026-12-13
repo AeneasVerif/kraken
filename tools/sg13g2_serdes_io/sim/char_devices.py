@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import os, subprocess, re
 
-NGSPICE = os.path.expanduser("~/.local/eda/ngspice/bin/ngspice")
-PDK = os.path.expanduser("~/.local/eda/pdks/ihp-sg13g2")
+NGSPICE = os.environ.get("NGSPICE", os.path.expanduser("~/.local/eda/ngspice/bin/ngspice"))
+_pdk_env = os.environ.get("PDK_ROOT", os.path.expanduser("~/.local/eda/pdks"))
+PDK = _pdk_env if os.path.isdir(os.path.join(_pdk_env, "libs.tech")) else os.path.join(_pdk_env, "ihp-sg13g2")
 MOD = f"{PDK}/libs.tech/ngspice/models"
 OSDI = f"{PDK}/libs.tech/ngspice/osdi"
 WORK = "/tmp/ams_setup/char"

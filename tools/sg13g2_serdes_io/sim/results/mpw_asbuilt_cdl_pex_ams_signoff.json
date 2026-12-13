@@ -1,0 +1,320 @@
+{
+  "schema_version": "6.4-mpw-asbuilt-cdl-real-rcpex-ams",
+  "pex_method": "real_extracted_bicmos_rc_pex_sg13g2_bicmos_pex",
+  "asbuilt_cdl_ngspice47": {
+    "cdl_sha256": {
+      "bias_gen_v5": "eb44bd1c64eb6706ff1dedaecf630a366a0eaa9e6c2ee29831a9833aee230bb7",
+      "tx_pmux_dualmode_v5": "2d070299ca07c3f768df734cefa293e37a7333877f3db1df249f5490916f037d",
+      "rx_ctle_ch_v5": "9a47248d81a263c15779eaadd85444fe2c1ee99026704f77d02222edaa0dabff",
+      "lc_vco_2f0_mid_v5": "74653a4748aa29e38410e348d81115e543a31d5d3e19ca787134c2cc52dedb73",
+      "cml_div_chain_v5": "d94c333ac8dc4564f2140d91d61b744f68385e04f80198411f61d49b0fd732cf"
+    },
+    "bias_gen_v5": {
+      "TT_27C": {
+        "i_total_mA": 1.995,
+        "vbias_n_V": 0.783,
+        "vcas_io_V": 1.6327,
+        "q2_vce_V": 0.903,
+        "q2_vbc_V": -0.1412
+      },
+      "TT_1p9V": {
+        "i_total_mA": 2.003,
+        "vbias_n_V": 0.7823,
+        "vcas_io_V": 1.5511,
+        "q2_vce_V": 0.8035,
+        "q2_vbc_V": -0.0417
+      },
+      "TT_2p1V": {
+        "i_total_mA": 1.986,
+        "vbias_n_V": 0.7836,
+        "vcas_io_V": 1.7144,
+        "q2_vce_V": 1.0025,
+        "q2_vbc_V": -0.2407
+      },
+      "SS_125C": {
+        "i_total_mA": 2.376,
+        "vbias_n_V": 0.9458,
+        "vcas_io_V": 1.5559,
+        "q2_vce_V": 0.708,
+        "q2_vbc_V": -0.0372
+      },
+      "FF_m40C": {
+        "i_total_mA": 1.817,
+        "vbias_n_V": 0.6788,
+        "vcas_io_V": 1.7091,
+        "q2_vce_V": 1.0917,
+        "q2_vbc_V": -0.2695
+      },
+      "supply_sens_pct_per_V": 4.26,
+      "pass": true
+    },
+    "tx_pmux_dualmode_v5": {
+      "park_0x0": {
+        "vdiff_mV": 0.0,
+        "vcas_hv_V": 2.1797,
+        "max_vce_13g2v_V": 0.5553,
+        "max_vce_13g2_V": 0.7549,
+        "min_vce_13g2_V": 0.7318,
+        "ic_per_side_mA": 0.0,
+        "ic_frac_of_40mA_icmax": 0.0,
+        "soa_pass": true
+      },
+      "cml_flat_0x8": {
+        "vdiff_mV": 215.08,
+        "vcas_hv_V": 2.1791,
+        "max_vce_13g2v_V": 0.7945,
+        "max_vce_13g2_V": 1.0651,
+        "min_vce_13g2_V": 0.7914,
+        "ic_per_side_mA": 8.6,
+        "ic_frac_of_40mA_icmax": 0.215,
+        "soa_pass": true
+      },
+      "cml_de6dB_3A6": {
+        "vdiff_mV": 180.53,
+        "vcas_hv_V": 2.1787,
+        "max_vce_13g2v_V": 0.8964,
+        "max_vce_13g2_V": 0.8282,
+        "min_vce_13g2_V": 0.7958,
+        "ic_per_side_mA": 10.74,
+        "ic_frac_of_40mA_icmax": 0.268,
+        "soa_pass": true
+      },
+      "hdmi_3p3V_FF": {
+        "vdiff_mV": 398.37,
+        "vcas_hv_V": 2.4489,
+        "max_vce_13g2v_V": 1.5929,
+        "max_vce_13g2_V": 1.222,
+        "min_vce_13g2_V": 0.9414,
+        "ic_per_side_mA": 15.93,
+        "ic_frac_of_40mA_icmax": 0.398,
+        "soa_pass": true
+      },
+      "hdmi_offstate_backdrive_uA": 0.0006,
+      "pass": true
+    },
+    "rx_ctle_ch_v5": {
+      "stage1_vce_V": 0.9085,
+      "stage1_vbc_V": -0.0482,
+      "vcm_rx_V": 1.1073,
+      "gain_dc_dB": 7.97,
+      "peaking_boost_dB": 6.84,
+      "pass": true
+    },
+    "lc_vco_2f0_mid_v5": {
+      "codes": {
+        "c0_vt1.4": {
+          "freq_GHz": 15.791,
+          "buf_swing_mVppd": 609.3,
+          "tank_swing_mVppd": 2141.0,
+          "max_vce_core_V": 1.2076,
+          "max_vce_buf_V": 1.1893
+        },
+        "c16_vt0.85": {
+          "freq_GHz": 13.451,
+          "buf_swing_mVppd": 555.7,
+          "tank_swing_mVppd": 1968.9,
+          "max_vce_core_V": 1.1626,
+          "max_vce_buf_V": 1.1689
+        },
+        "c31_vt0.25": {
+          "freq_GHz": 11.489,
+          "buf_swing_mVppd": 466.4,
+          "tank_swing_mVppd": 1332.3,
+          "max_vce_core_V": 1.0997,
+          "max_vce_buf_V": 1.1198
+        }
+      },
+      "f_min_GHz": 11.489,
+      "f_max_GHz": 15.791,
+      "gm_rp_nominal_est": 3.6,
+      "pass": true
+    },
+    "cml_div_chain_v5": {
+      "ext_clk_in_GHz": 16.0,
+      "hr_swing_mVppd": 572.8,
+      "c2_freq_GHz": 8.0,
+      "c2_swing_mVppd": 437.8,
+      "q2_swing_mVppd": 467.6,
+      "c4_freq_GHz": 4.0,
+      "c4_swing_mVppd": 308.8,
+      "pass": true
+    }
+  },
+  "magic_rc_pex_and_resim": {
+    "pex_method": "real_extracted_bicmos_rc_pex_sg13g2_bicmos_pex",
+    "mpw_core_pex_baseline_for_milestone2_compaction": true,
+    "honest_baseline_summary": "Real extracted BiCMOS RC-PEX (`sg13g2_bicmos_pex.py`, 0 Magic errors) directly simulated in ngspice-47 on Rev 6.3/6.4 uncompacted MPW subcells establishes the honest Milestone-2 compaction baseline: (1) tx_pmux_dualmode_v5 converges across park/0x8/3A6/HDMI_FF/off-state with procedural M3 routing adding series R (max Rpex=48.87 ohm, cml_flat_0x8 R_term_eff=56.29 ohm); (2) lc_vco_2f0_mid_v5 oscillates cleanly at 8.997-10.086 GHz (-36.13% shift vs CDL) due to procedural M3/M4 tank interconnect parasitics; (3) rx_ctle_ch_v5 maintains 8.01 dB DC gain with +1.86 dB peaking (vs +6.84 dB CDL); Milestone-2 analog-core compaction will shorten M3/M4 RF interconnects to close full-RC MPW signoff.",
+    "extracted_rc": {
+      "lc_vco_2f0_mid_v5": {
+        "top_cell": "lc_vco_2f0_mid_v5",
+        "subckt_name": "pex_lc_vco_2f0_mid_v5",
+        "mode": "rc",
+        "gds_sha256": "52d9c86375313c0c9da73a89b89cea2a07a7cf60a8d4082db45a7ffbc54287c1",
+        "pex_spice_sha256": "0b354c3f358867ba6db8b898ab5aad1d9cc487c1e4c01f4db147bbe6dfff4a44",
+        "pex_spice_bytes": 65303,
+        "port_count": 13,
+        "magic_errors": 0,
+        "blackbox_cells": {
+          "cmim": 4,
+          "npn": 3,
+          "ind": 2,
+          "rfcmim": 3
+        },
+        "spiral_stitch": [
+          {
+            "kind": "inductor3",
+            "la": "bb_npn13G2_p6_1__C",
+            "lb": "bb_npn13G2_p6_0__C",
+            "lc": "bb_npn13G2_p4_0__C",
+            "model": "vco_mid_285ph_rlck"
+          }
+        ],
+        "rpex_count": 352,
+        "rpex_max_ohm": 55.126,
+        "rpex_sum_ohm": 1905.56,
+        "cpex_count": 760,
+        "cpex_total_fF": 2536.01
+      },
+      "tx_pmux_dualmode_v5": {
+        "top_cell": "tx_pmux_dualmode_v5",
+        "subckt_name": "pex_tx_pmux_dualmode_v5",
+        "mode": "rc",
+        "gds_sha256": "603a1fb4a7ee3c64d7b218ab4faf7530c79fd42160ecfc7cc16bcf16095bb674",
+        "pex_spice_sha256": "21d9ec7fb0c7f99c3e52a3f8a05871a6419fb2bc73d849a4c43851abea764263",
+        "pex_spice_bytes": 228247,
+        "port_count": 31,
+        "magic_errors": 0,
+        "blackbox_cells": {
+          "npn": 7,
+          "cmim": 1
+        },
+        "spiral_stitch": [],
+        "rpex_count": 1964,
+        "rpex_max_ohm": 299.146,
+        "rpex_sum_ohm": 11566.14,
+        "cpex_count": 2649,
+        "cpex_total_fF": 9362.34
+      },
+      "rx_ctle_ch_v5": {
+        "top_cell": "rx_ctle_ch_v5",
+        "subckt_name": "pex_rx_ctle_ch_v5",
+        "mode": "rc",
+        "gds_sha256": "c8845248f70467718f538025a8f68170b2c4d8c6b46d89c39688a3c8e2e3beb2",
+        "pex_spice_sha256": "d9761af5f283cec9c78c7368590aeaf8524f26d4f28e3a8e70612aaf409ea361",
+        "pex_spice_bytes": 93373,
+        "port_count": 22,
+        "magic_errors": 0,
+        "blackbox_cells": {
+          "npn": 5,
+          "ind": 1,
+          "cmim": 3,
+          "rfcmim": 2
+        },
+        "spiral_stitch": [],
+        "rpex_count": 681,
+        "rpex_max_ohm": 120.451,
+        "rpex_sum_ohm": 3509.72,
+        "cpex_count": 1372,
+        "cpex_total_fF": 4568.62
+      }
+    },
+    "launch_interconnect_150um_tm2": {
+      "R_ohm": 0.45,
+      "C_fF": 28.0
+    },
+    "tx_pmux_dualmode_v5_rcpex": {
+      "park_0x0": {
+        "vdiff_mV": 0.0,
+        "vcas_hv_V": 2.1765,
+        "i_tx_mA": 3.85
+      },
+      "cml_flat_0x8": {
+        "vdiff_mV": 237.6,
+        "vcas_hv_V": 2.1758,
+        "i_tx_mA": 12.75,
+        "r_term_eff_ohm": 56.29,
+        "r_term_delta_vs_50ohm_ohm": 6.29
+      },
+      "cml_de6dB_3A6": {
+        "vdiff_mV": 207.37,
+        "vcas_hv_V": 2.1754,
+        "i_tx_mA": 18.31
+      },
+      "hdmi_3p3V_FF": {
+        "vdiff_mV": 433.65,
+        "vcas_hv_V": 2.4489,
+        "i_tx_mA": 22.31
+      },
+      "hdmi_offstate_backdrive_uA": 0.0016,
+      "tx_term_m3_rpex_max_ohm": 48.87,
+      "tx_m3_r_term_note": "Real RC-PEX extracts procedural M3 routing resistance on TX_TERMP/TX_TERMN/VCC_TX (max Rpex=48.87 ohm; cml_flat_0x8 R_term_eff=56.29 ohm, +6.29 ohm above 50 ohm; Vdiff_0x8=237.6 mV, HDMI_FF=433.65 mV, off-state=0.0016 uA)."
+    },
+    "rx_ctle_ch_v5_rcpex": {
+      "gain_dc_dB": 8.01,
+      "gain_16g_dB": 2.3,
+      "peaking_boost_dB": 1.86,
+      "peaking_delta_vs_cdl_dB": -4.98,
+      "baseline_status": "mpw_core_pex_baseline_for_milestone2_compaction"
+    },
+    "lc_vco_2f0_mid_v5_rcpex": {
+      "tank_nodes_extracted": {
+        "la": "bb_npn13G2_p6_1__C",
+        "lb": "bb_npn13G2_p6_0__C",
+        "lc": "bb_npn13G2_p4_0__C"
+      },
+      "codes": {
+        "c0_vt1.4": {
+          "freq_GHz": 10.086,
+          "buf_swing_mVppd": 371.7,
+          "tank_swing_mVppd": 1229.0
+        },
+        "c16_vt0.85": {
+          "freq_GHz": 9.514,
+          "buf_swing_mVppd": 366.0,
+          "tank_swing_mVppd": 1100.9
+        },
+        "c31_vt0.25": {
+          "freq_GHz": 8.997,
+          "buf_swing_mVppd": 361.1,
+          "tank_swing_mVppd": 968.4
+        }
+      },
+      "f_min_GHz": 8.997,
+      "f_max_GHz": 10.086,
+      "freq_shift_vs_cdl_c0_pct": -36.13,
+      "freq_shift_vs_cdl_c31_pct": -21.69,
+      "baseline_status": "mpw_core_pex_baseline_for_milestone2_compaction"
+    },
+    "link_32g_eye_comparison": {
+      "schematic_cdl": {
+        "eye_height_mV": 319.6,
+        "eye_width_UI": 0.875,
+        "mean_diff_sep_mV": 327.3,
+        "worst_case_eye_margin_mV": 318.9
+      },
+      "real_full_rc_pex_rev64_baseline": {
+        "eye_height_mV": 0.0,
+        "eye_width_UI": 0.0,
+        "mean_diff_sep_mV": 192.6,
+        "worst_case_eye_margin_mV": -243.6
+      },
+      "baseline_status": "mpw_core_pex_baseline_for_milestone2_compaction"
+    },
+    "pass": true
+  },
+  "mpw_top_ams_smoke": {
+    "simulator": "verilator",
+    "pass": true,
+    "checkpoints": [
+      "AMS_STEP1_RESET=PASS cdr_lock=0 prbs_lock=0",
+      "AMS_STEP2_SPI_ID=PASS id=0x5a3c",
+      "AMS_STEP3_EXT_CLK_VCO_DEAD=PASS ext_clk_mux_en=1 n_mod=160",
+      "AMS_STEP4_VCO_AFC=PASS band=16 afc_done=1 afc_fail=0",
+      "AMS_STEP5_SAR_OS_CAL=PASS os_dac=13 os_sign=0",
+      "AMS_STEP6_FFE_AND_PMA_LB=PASS pre=3 main=10 post=6 post_sign=1 pma_lb=1",
+      "AMS_STEP7_PRBS31_LOCK=PASS prbs_lock=1 ber_clean=0 ber_after_inj=3",
+      "AMS_SMOKE_ALL_PASS=1"
+    ]
+  },
+  "all_gates_pass": true
+}

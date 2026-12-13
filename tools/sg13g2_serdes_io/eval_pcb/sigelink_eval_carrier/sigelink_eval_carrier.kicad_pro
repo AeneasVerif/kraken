@@ -1,0 +1,19 @@
+{
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_track_width": 0.127,
+        "min_via_diameter": 0.45
+      }
+    }
+  },
+  "meta": {
+    "filename": "sigelink_eval_carrier.kicad_pro",
+    "version": 1
+  },
+  "schematic": {
+    "drawing": {
+      "default_line_thickness": 6.0
+    }
+  }
+}

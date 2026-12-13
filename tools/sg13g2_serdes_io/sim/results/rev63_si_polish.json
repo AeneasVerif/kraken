@@ -1,0 +1,269 @@
+{
+  "all_pass": true,
+  "generator_script": "sim/verify_rev63_si_polish.py",
+  "ldo_guard": {
+    "decision": "KEPT_REV62_LDO_UNTOUCHED (strict guard honored: 0.5-1.0pF C_ff yielded only +0.1 dB @ 80MHz while degrading 1MHz PSRR by -0.3 dB due to Xmp_pass Cgs~15pF + Xq_cat rds/Cjc floor!)",
+    "measured_candidates": {
+      "0.5pF_cand": {
+        "psrr_100MHz_dB": 11.13,
+        "psrr_1MHz_dB": 19.74,
+        "psrr_80MHz_dB": 7.48
+      },
+      "0pF_rev62_kept": {
+        "psrr_100MHz_dB": 11.0,
+        "psrr_1MHz_dB": 19.91,
+        "psrr_80MHz_dB": 7.45
+      },
+      "1.0pF_cand": {
+        "psrr_100MHz_dB": 11.26,
+        "psrr_1MHz_dB": 19.57,
+        "psrr_80MHz_dB": 7.51
+      }
+    },
+    "pass": true
+  },
+  "lp_dfe": {
+    "legacy_nx2_power_mW": 156.81,
+    "lr22db_32g_dfe_bits_checked_per_phase": 27,
+    "lr22db_32g_dfe_even_err": 0,
+    "lr22db_32g_dfe_even_min_eye_margin_mV": 265.3,
+    "lr22db_32g_dfe_even_swing_mVppd": 634.9,
+    "lr22db_32g_dfe_odd_err": 0,
+    "lr22db_32g_dfe_odd_min_eye_margin_mV": 269.3,
+    "lr22db_32g_dfe_odd_swing_mVppd": 634.3,
+    "pass": true,
+    "power_reduction_pct": 48.9,
+    "power_saved_mW": 76.73,
+    "rev63_nx1_lp_power_mW": 80.08,
+    "w_h1_um": 3.2
+  },
+  "pi": {
+    "pass": true,
+    "unary_32cell": {
+      "freq_ghz": 16.0,
+      "max_abs_dnl_lsb": 0.459,
+      "max_abs_inl_lsb": 0.629,
+      "max_swing_mVppd": 505.6,
+      "min_swing_mVppd": 428.3,
+      "monotonic": true,
+      "n_codes_simulated": 32,
+      "pass": true,
+      "span_deg": 89.93
+    },
+    "unit_finger": {
+      "freq_ghz": 16.0,
+      "max_abs_dnl_lsb": 0.246,
+      "max_abs_inl_lsb": 0.707,
+      "max_swing_mVppd": 577.4,
+      "min_swing_mVppd": 436.2,
+      "monotonic": true,
+      "n_codes_simulated": 128,
+      "pass": true,
+      "span_deg": 357.72
+    }
+  },
+  "pll_3rd": {
+    "fracn_rj_2nd_order_baseline_fs": 301.0,
+    "fracn_rj_3rd_order_rev63_fs": 219.0,
+    "icp_uA": 95.0,
+    "loop_bw_MHz": 0.89,
+    "p3_extra_mash_atten_dB": {
+      "15MHz": -5.4,
+      "30MHz": -10.3,
+      "50MHz": -14.5
+    },
+    "pass": true,
+    "phase_margin_deg": 56.5
+  },
+  "pmux_notch": {
+    "em_mt_min_at_clock_crossing_V": 0.417,
+    "fig_si_4b_5GHz_notch_after_mV": 104.7,
+    "fig_si_4b_5GHz_notch_before_mV": 182.6,
+    "notch_reduction_pct": 42.7,
+    "nyquist_32G_1010_swing_mVppd": 669.9,
+    "pass": true,
+    "system_design_notes": {
+      "fc_32gfc_vco_mapping": "28.05 Gbps (14.025 GHz half-rate) mapped to lc_vco_2f0_high_v5 (+409 MHz margin)",
+      "lr22db_pre_cursor_headroom": "4-bit pre_cfg=0x6..0x7 available in tx_pmux_ffe_v5 to further null -22 dB LR residual h_-1",
+      "rx_os_dac_range": "+-50 mV (6-bit, 1.6 mV/LSB = 6.6 sigma input-referred offset coverage)"
+    }
+  },
+  "rterm_tdr": {
+    "corners": {
+      "res_bcs": {
+        "Sdd11_c4_16G_dB": -21.08,
+        "Sdd11_c4_1G_dB": -26.71,
+        "Sdd11_c4_28G_dB": -23.03,
+        "Sdd11_c4_8G_dB": -24.0,
+        "r_diff_pad_tdr_ohm": 91.32,
+        "rterm_bare_ohm": 42.93
+      },
+      "res_typ": {
+        "Sdd11_c4_16G_dB": -19.37,
+        "Sdd11_c4_1G_dB": -41.37,
+        "Sdd11_c4_28G_dB": -21.27,
+        "Sdd11_c4_8G_dB": -23.59,
+        "r_diff_pad_tdr_ohm": 99.88,
+        "rterm_bare_ohm": 47.22
+      },
+      "res_wcs": {
+        "Sdd11_c4_16G_dB": -17.68,
+        "Sdd11_c4_1G_dB": -27.66,
+        "Sdd11_c4_28G_dB": -19.72,
+        "Sdd11_c4_8G_dB": -21.02,
+        "r_diff_pad_tdr_ohm": 108.45,
+        "rterm_bare_ohm": 51.5
+      }
+    },
+    "pass": true,
+    "pvt_range_ohm": [
+      91.32,
+      108.45
+    ],
+    "typical_diff_tdr_ohm": 99.88,
+    "within_100pm10pct_across_res_pvt": true
+  },
+  "rx_lin": {
+    "group_delay_pp_1_to_20GHz_ps": {
+      "eq_hi_1p2": 22.97,
+      "lin_hi_1p2": 19.54
+    },
+    "ip1db_lin_hi_mVppd": 965.4,
+    "pam4_levels_at_800mVppd_mV": [
+      -302.3,
+      -102.6,
+      102.6,
+      302.3
+    ],
+    "pam4_rlm_at_800mVppd": 0.9815,
+    "pass": true
+  },
+  "rx_tj": {
+    "analytical_dcc_adjusted_tj_ps": 9.07,
+    "ch_la_35_60GHz_oob_noise_power_drop_pct": 8.8,
+    "ch_la_40GHz_gain_after_dB": 6.97,
+    "ch_la_40GHz_gain_before_dB": 7.68,
+    "ch_la_50GHz_gain_after_dB": 3.2,
+    "ch_la_50GHz_gain_before_dB": 4.29,
+    "ch_la_onoise_after_mVrms": 54.6,
+    "ch_la_onoise_before_mVrms": 55.67,
+    "dcc_hr_16G_results": {
+      "neg_2ps": {
+        "dcd_in_ps": -1.99,
+        "dcd_out_ps": -0.15,
+        "suppression_x": 13.3
+      },
+      "pos_2ps": {
+        "dcd_in_ps": 2.0,
+        "dcd_out_ps": 0.03,
+        "suppression_x": 66.7
+      }
+    },
+    "dcc_max_residual_dcd_ps": 0.15,
+    "pass": true,
+    "rx_slicer_tj_1e12_before_ps": 12.85,
+    "trannoise_live_tj_ps": 11.705,
+    "trannoise_live_tj_source": "sim/results/si_characterization_summary.json:cat3_jitter_4mech_and_bathtub.rx_slicer.tj_1e12_ps"
+  },
+  "slew": {
+    "pass": true,
+    "qfn64_1p8nH_ringing_and_xtalk": {
+      "00": {
+        "qfn64_1p8nH_overshoot_pct": 2.76,
+        "qfn64_mutual_L_0p25nH_xtalk_mVpk": 25.85
+      },
+      "01": {
+        "qfn64_1p8nH_overshoot_pct": 0.0,
+        "qfn64_mutual_L_0p25nH_xtalk_mVpk": 13.86
+      },
+      "10": {
+        "qfn64_1p8nH_overshoot_pct": 0.0,
+        "qfn64_mutual_L_0p25nH_xtalk_mVpk": 7.79
+      },
+      "11": {
+        "qfn64_1p8nH_overshoot_pct": 0.0,
+        "qfn64_mutual_L_0p25nH_xtalk_mVpk": 6.25
+      }
+    },
+    "qfn64_overshoot_reduction_11_vs_00_pct": 100.0,
+    "qfn64_xtalk_reduction_11_vs_00_pct": 75.8,
+    "slew00_output_pad_cap_added_fF": 0.0,
+    "soa_ss_tt_ff": {
+      "FF_m40C_slew00": {
+        "max_lv_slew_sw_V": 0.589,
+        "pass": true,
+        "quiescent_vbc_V": -0.294,
+        "quiescent_vce_V": 1.165
+      },
+      "FF_m40C_slew11": {
+        "max_lv_slew_sw_V": 0.001,
+        "pass": true,
+        "quiescent_vbc_V": -0.294,
+        "quiescent_vce_V": 1.165
+      },
+      "SS_125C_slew00": {
+        "max_lv_slew_sw_V": 0.532,
+        "pass": true,
+        "quiescent_vbc_V": -0.314,
+        "quiescent_vce_V": 1.063
+      },
+      "SS_125C_slew11": {
+        "max_lv_slew_sw_V": 0.001,
+        "pass": true,
+        "quiescent_vbc_V": -0.314,
+        "quiescent_vce_V": 1.063
+      },
+      "TT_27C_slew00": {
+        "max_lv_slew_sw_V": 0.561,
+        "pass": true,
+        "quiescent_vbc_V": -0.284,
+        "quiescent_vce_V": 1.109
+      },
+      "TT_27C_slew11": {
+        "max_lv_slew_sw_V": 0.001,
+        "pass": true,
+        "quiescent_vbc_V": -0.284,
+        "quiescent_vce_V": 1.109
+      }
+    },
+    "tr_20_80_c4_ps": {
+      "00": 9.73,
+      "01": 39.78,
+      "10": 100.62,
+      "11": 129.51
+    }
+  },
+  "soft_ramp": {
+    "corner": "FF / -40C / VCC_CML=2.52V (4 ns/step 1-LSB/word ramp)",
+    "pass": true,
+    "soa_improvement_mV": 102.0,
+    "vs_instant_200ps_slam_vce_V": 1.386,
+    "windows": {
+      "0_to_2": {
+        "codes": [
+          0,
+          1,
+          2
+        ],
+        "peak_vce_13g2_V": 1.241
+      },
+      "13_to_15_max": {
+        "codes": [
+          13,
+          14,
+          15
+        ],
+        "peak_vce_13g2_V": 1.282
+      },
+      "7_to_9_carry": {
+        "codes": [
+          7,
+          8,
+          9
+        ],
+        "peak_vce_13g2_V": 1.284
+      }
+    },
+    "worst_soft_ramp_vce_V": 1.284
+  }
+}

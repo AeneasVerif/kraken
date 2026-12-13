@@ -1,0 +1,469 @@
+{
+  "schema_version": "1.0-eval-pcb-and-bringup-signoff",
+  "generators": [
+    "eval_pcb/gen_eval_kicad.py",
+    "scripts/sigelink_bringup.py"
+  ],
+  "eval_pcb_kicad_erc": {
+    "project_dir": "sigelink_eval_carrier",
+    "erc_tool": "built_in_sexpr_pin_to_wire_netlist_erc (kicad-cli not installed on host)",
+    "files": {
+      "sigelink_eval_carrier.kicad_pro": 310,
+      "sigelink_eval_carrier.kicad_sch": 1693,
+      "sheet_power_monitor.kicad_sch": 96695,
+      "sheet_analog_frontend.kicad_sch": 78835,
+      "sheet_dut_host.kicad_sch": 54632,
+      "sigelink_eval_bom.csv": 20498,
+      "pcb_stackup_and_drc.json": 1903
+    },
+    "max_file_bytes": 96695,
+    "all_files_le_100kib": true,
+    "bom_line_items": 129,
+    "bom_key_components_usd": 196.35,
+    "parsed_components": 129,
+    "parsed_pins_total": 408,
+    "parsed_nets_total": 77,
+    "single_pin_nets_count": 0,
+    "single_pin_nets": [],
+    "unconnected_pins_count": 0,
+    "unconnected_pins": [],
+    "unconnected_power_or_protection_pins": [],
+    "shorted_distinct_nets": [],
+    "label_coordinate_collisions": [],
+    "schematic_checks": {
+      "sigelink_eval_carrier.kicad_sch": {
+        "balanced_sexpr": true,
+        "sexpr_nodes": 68,
+        "bytes": 1693,
+        "le_100kib": true,
+        "uuids": 4
+      },
+      "sheet_power_monitor.kicad_sch": {
+        "balanced_sexpr": true,
+        "sexpr_nodes": 5673,
+        "bytes": 96695,
+        "le_100kib": true,
+        "uuids": 473
+      },
+      "sheet_analog_frontend.kicad_sch": {
+        "balanced_sexpr": true,
+        "sexpr_nodes": 4680,
+        "bytes": 78835,
+        "le_100kib": true,
+        "uuids": 369
+      },
+      "sheet_dut_host.kicad_sch": {
+        "balanced_sexpr": true,
+        "sexpr_nodes": 3333,
+        "bytes": 54632,
+        "le_100kib": true,
+        "uuids": 230
+      }
+    },
+    "bounded_set_network_audit": {
+      "VDPWR": {
+        "ldo_ref": "U1",
+        "jumper_ref": "JP1",
+        "pot_ref": "U3",
+        "zero_bare_50k_pot_on_set": true,
+        "pot_vdd_is_5v0": true,
+        "pot_vlogic_is_3v3": true,
+        "r_fixed_ohm": 12000.0,
+        "v_por_fixed_V": 1.2,
+        "r_ser_ohm": 10800.0,
+        "r_par_ohm": 2370.0,
+        "v_min_code0_V": 1.08,
+        "v_max_code1023_V": 1.3063,
+        "v_max_open_pot_V": 1.317,
+        "max_allowed_V": 1.32,
+        "r_ilim_ohm": 1500.0,
+        "i_lim_mA": 100.0,
+        "en_pulldown_kOhm": 100.0,
+        "pass": true
+      },
+      "VAPWR": {
+        "ldo_ref": "U2",
+        "jumper_ref": "JP2",
+        "pot_ref": "U4",
+        "zero_bare_50k_pot_on_set": true,
+        "pot_vdd_is_5v0": true,
+        "pot_vlogic_is_3v3": true,
+        "r_fixed_ohm": 33000.0,
+        "v_por_fixed_V": 3.3,
+        "r_ser_ohm": 29400.0,
+        "r_par_ohm": 3570.0,
+        "v_min_code0_V": 2.94,
+        "v_max_code1023_V": 3.2732,
+        "v_max_open_pot_V": 3.297,
+        "max_allowed_V": 3.3,
+        "r_ilim_ohm": 1500.0,
+        "i_lim_mA": 100.0,
+        "en_pulldown_kOhm": 100.0,
+        "pass": true
+      }
+    },
+    "hardware_protection_checks": {
+      "ina228_alert_to_safe_kill_n_and_ldo_en_gate": true,
+      "jp_sleep_10k_parallel_100m_both_rails": true,
+      "dac80504_2to1_divider_buffer_bav199_ua4_le_1v25": true,
+      "psrr_zfbt_jp_decap_snubber_tvs_and_kelvin_ua5": true,
+      "wideband_ltc6268_lmh6702_sma2_with_neg5v_and_cfb_fb": true,
+      "ads127l11_ref6225_2v50_and_buffered_1v25_ainn": true,
+      "thermal_tmp117_and_pt1000_rtd_connected": true,
+      "host_spi_coupled_to_dut_and_all_cs_wired": true
+    },
+    "rail_decoupling_audit": {
+      "+5V0_IN": {
+        "cap_count": 4,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "+5V0_ANA": {
+        "cap_count": 7,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "-5V0_ANA": {
+        "cap_count": 3,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "+3V3_IO": {
+        "cap_count": 11,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "VDPWR_LDO": {
+        "cap_count": 2,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "VDPWR_DUT": {
+        "cap_count": 2,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "VAPWR_LDO": {
+        "cap_count": 2,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "VAPWR_PRE_BT": {
+        "cap_count": 2,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      },
+      "VREF_2V50": {
+        "cap_count": 2,
+        "has_10uF": true,
+        "has_100nF": true,
+        "pass": true
+      }
+    },
+    "all_rails_decoupled_10uF_100nF": true,
+    "unique_refdes": true,
+    "unique_uuids": true,
+    "missing_required_safety_mpns": [],
+    "erc_all_pass": true
+  },
+  "eval_pcb_erc_mutation_checks": {
+    "broken_single_pin_net_detected": true,
+    "vdpwr_1v341_open_pot_overvoltage_detected": true,
+    "vapwr_3v382_open_pot_overvoltage_detected": true,
+    "bare_50k_pot_on_set_detected": true,
+    "pass": true
+  },
+  "bringup_cli_rtlsim_verification": {
+    "mode": "python_controller_drives_live_rtl_pipe",
+    "spi_hz_cap_unit_tests": {
+      "rejected_12mhz_optB": true,
+      "rejected_12mhz_optA": true,
+      "rejected_12mhz_controller_init": true,
+      "accepted_10mhz_optB": true,
+      "accepted_4mhz_optA": true,
+      "accepted_12mhz_with_unsafe_override": true,
+      "pass": true
+    },
+    "optB": {
+      "target": "optB",
+      "transport": "IverilogPipeTransport (live Python SigelinkBringup -> stdin/stdout pipe -> vvp RTL)",
+      "ref_clk_mhz": 25.0,
+      "spi_hz": 4000000.0,
+      "total_live_spi_xfers": 289,
+      "elapsed_s": 9.7,
+      "read_id": {
+        "chip_id": "0x22C4",
+        "chip_id_int": 8900,
+        "chip_name": "Option B (4x2 Digital Canary)",
+        "alive_0x7F": "0xA55A",
+        "alive_ok": true,
+        "pass": true
+      },
+      "safe_kill": {
+        "blk_en_before_kill": "0x7F",
+        "blk_en_during_kill": "0x00",
+        "can_ro_during_kill": 0,
+        "th_clk_during_kill": 0,
+        "blk_en_after_release": "0x7F",
+        "pass": true
+      },
+      "vco_sweep": {
+        "ref_clk_mhz": 25.0,
+        "gate_cycles": 512,
+        "rtl_formula": "f_VCO = f_ref * fcnt / 4",
+        "bands_swept": 16,
+        "f_max_GHz": 16.5875,
+        "f_min_GHz": 12.8688,
+        "max_rel_err_pct": 0.0354,
+        "monotonic_decreasing": true,
+        "opta_vco_sw4_verified": true,
+        "sample_bands": [
+          {
+            "band": 0,
+            "fcnt": 2654,
+            "fcnt_done": true,
+            "f_vco_GHz": 16.5875,
+            "f_vco_sim_GHz": 16.587,
+            "rel_err_pct": 0.003,
+            "dut_vco_band": 0
+          },
+          {
+            "band": 8,
+            "fcnt": 2337,
+            "fcnt_done": true,
+            "f_vco_GHz": 14.6062,
+            "f_vco_sim_GHz": 14.603,
+            "rel_err_pct": 0.0223,
+            "dut_vco_band": 8
+          },
+          {
+            "band": 15,
+            "fcnt": 2059,
+            "fcnt_done": true,
+            "f_vco_GHz": 12.8688,
+            "f_vco_sim_GHz": 12.867,
+            "rel_err_pct": 0.0136,
+            "dut_vco_band": 15
+          }
+        ],
+        "pass": true
+      },
+      "ber_measure": {
+        "chip_id": "0x22C4",
+        "pattern": "prbs7",
+        "dwell_cycles": 4200,
+        "prbs_lock": true,
+        "ber_clean": 0,
+        "rx_bits_read1": 72208,
+        "rx_bits_read2_while_latched": 72208,
+        "atomic_latch_delta_bits": 0,
+        "atomic_latch_delta_ber": 0,
+        "rollover_16b_crossed": true,
+        "ber_line_est": 0.0,
+        "ber_after_inject": 3,
+        "pass": true
+      },
+      "eom_scan": {
+        "wired_pi_bits": 2,
+        "pi_step": 1,
+        "vref_step": 8,
+        "observed_wired_pi_codes": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "observed_vref_codes": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56
+        ],
+        "zero_error_points": 6,
+        "nonzero_error_points": 26,
+        "h_open_UI": 0.5,
+        "v_open_codes": 24,
+        "pass": true
+      },
+      "pass": true
+    },
+    "optA": {
+      "target": "optA",
+      "transport": "IverilogPipeTransport (live Python SigelinkBringup -> stdin/stdout pipe -> vvp RTL)",
+      "ref_clk_mhz": 25.0,
+      "spi_hz": 4000000.0,
+      "total_live_spi_xfers": 417,
+      "elapsed_s": 7.88,
+      "read_id": {
+        "chip_id": "0x22C2",
+        "chip_id_int": 8898,
+        "chip_name": "Option A (2x2 OpenMPW Canary)",
+        "alive_0x7F": "0xA55A",
+        "alive_ok": true,
+        "pass": true
+      },
+      "safe_kill": {
+        "blk_en_before_kill": "0x7F",
+        "blk_en_during_kill": "0x00",
+        "can_ro_during_kill": 0,
+        "th_clk_during_kill": 0,
+        "blk_en_after_release": "0x7F",
+        "pass": true
+      },
+      "vco_sweep": {
+        "ref_clk_mhz": 25.0,
+        "gate_cycles": 256,
+        "rtl_formula": "f_VCO = f_ref * fcnt / 2",
+        "bands_swept": 32,
+        "f_max_GHz": 16.65,
+        "f_min_GHz": 13.275,
+        "max_rel_err_pct": 0.0707,
+        "monotonic_decreasing": true,
+        "opta_vco_sw4_verified": true,
+        "sample_bands": [
+          {
+            "band": 0,
+            "fcnt": 1332,
+            "fcnt_done": true,
+            "f_vco_GHz": 16.65,
+            "f_vco_sim_GHz": 16.654,
+            "rel_err_pct": 0.024,
+            "dut_vco_band": 0,
+            "dut_vco_sw4": 0
+          },
+          {
+            "band": 16,
+            "fcnt": 1193,
+            "fcnt_done": true,
+            "f_vco_GHz": 14.9125,
+            "f_vco_sim_GHz": 14.91,
+            "rel_err_pct": 0.0168,
+            "dut_vco_band": 0,
+            "dut_vco_sw4": 1
+          },
+          {
+            "band": 31,
+            "fcnt": 1062,
+            "fcnt_done": true,
+            "f_vco_GHz": 13.275,
+            "f_vco_sim_GHz": 13.275,
+            "rel_err_pct": 0.0,
+            "dut_vco_band": 15,
+            "dut_vco_sw4": 1
+          }
+        ],
+        "pass": true
+      },
+      "ber_measure": {
+        "chip_id": "0x22C2",
+        "pattern": "prbs7",
+        "dwell_cycles": 8400,
+        "prbs_lock": true,
+        "ber_clean": 0,
+        "rx_bits_read1": 69704,
+        "rx_bits_read2_while_latched": 69704,
+        "atomic_latch_delta_bits": 0,
+        "atomic_latch_delta_ber": 0,
+        "rollover_16b_crossed": true,
+        "ber_line_est": 0.0,
+        "ber_after_inject": 3,
+        "pass": true
+      },
+      "eom_scan": {
+        "wired_pi_bits": 2,
+        "pi_step": 1,
+        "vref_step": 8,
+        "observed_wired_pi_codes": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "observed_vref_codes": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56
+        ],
+        "zero_error_points": 6,
+        "nonzero_error_points": 26,
+        "h_open_UI": 0.5,
+        "v_open_codes": 24,
+        "pass": true
+      },
+      "pass": true
+    },
+    "pass": true
+  },
+  "bringup_cli_12mhz_subprocess_rejected": true,
+  "owned_files_manifest": {
+    "eval_pcb/gen_eval_kicad.py": {
+      "bytes": 94146,
+      "le_100kib": true,
+      "sha256": "c50cf62f73fb60297ec4d8ec054e92825c13e63b21a3f625a75ba71e6e9089a0"
+    },
+    "scripts/sigelink_bringup.py": {
+      "bytes": 60408,
+      "le_100kib": true,
+      "sha256": "082b2b87eaa840d3bf392d9df7362ab0fbec491ca54585b8c775655ec6268336"
+    },
+    "eval_pcb/sigelink_eval_carrier/sigelink_eval_carrier.kicad_pro": {
+      "bytes": 310,
+      "le_100kib": true,
+      "sha256": "45dfc29fb6d0b78a1400d2e5d0686b219f5031d11b401e64f4376e364c17287e"
+    },
+    "eval_pcb/sigelink_eval_carrier/sigelink_eval_carrier.kicad_sch": {
+      "bytes": 1693,
+      "le_100kib": true,
+      "sha256": "f5ce2ea7733ab6ce1c38d5fb0947d80a65914de52498198354e493349af8c82b"
+    },
+    "eval_pcb/sigelink_eval_carrier/sheet_power_monitor.kicad_sch": {
+      "bytes": 96695,
+      "le_100kib": true,
+      "sha256": "883eea56b23cfab8aefb4172b577d290133e595876cab76f6e1b91a83a00ee0d"
+    },
+    "eval_pcb/sigelink_eval_carrier/sheet_analog_frontend.kicad_sch": {
+      "bytes": 78835,
+      "le_100kib": true,
+      "sha256": "5ed3ae50508a4505b9f64ba6d87ebcda38421c58f604ed8f9b0184048cc1f3cb"
+    },
+    "eval_pcb/sigelink_eval_carrier/sheet_dut_host.kicad_sch": {
+      "bytes": 54632,
+      "le_100kib": true,
+      "sha256": "0bc7988b5d1f751607fbd3ae02709d98f3ab3223a961c0fbb2986b70e5c99030"
+    },
+    "eval_pcb/sigelink_eval_carrier/sigelink_eval_bom.csv": {
+      "bytes": 20498,
+      "le_100kib": true,
+      "sha256": "fc0e5a7bb08b371c7d3cb483287e5ef4c90235f357f7f4bed7bc6a6ab9e1c63f"
+    },
+    "eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json": {
+      "bytes": 1903,
+      "le_100kib": true,
+      "sha256": "89dde116efeacc22d18f738af2074cdf7313022cd4716f75d0e3b7b79a9ff2eb"
+    },
+    "eval_pcb/sigelink_eval_carrier/kicad_erc_report.json": {
+      "bytes": 4413,
+      "le_100kib": true,
+      "sha256": "08482cddf5768fbccc26413565ef9c7ab770a6330ba622d469a0955221587189"
+    }
+  },
+  "all_owned_files_le_100kib": true,
+  "all_pass": true
+}

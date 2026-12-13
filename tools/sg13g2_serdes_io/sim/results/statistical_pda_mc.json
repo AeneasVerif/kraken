@@ -1,0 +1,80 @@
+{
+  "all_pass": true,
+  "generator_command": "sim/verify_post_em_signoff.py --mc-pda",
+  "ldo_regulation_mc": {
+    "pass": true,
+    "vout_45mA_3sigma_mV": 92.04,
+    "vout_45mA_mean_V": 2.3962,
+    "vout_45mA_sigma_mV": 30.68,
+    "vout_max_V": 2.4795,
+    "vout_min_V": 2.3237,
+    "vref_bg_1v2_mean_V": 1.1938,
+    "vref_bg_1v2_sigma_mV": 37.26
+  },
+  "mc_models": "IHP SG13G2 PDK combined process (*_stat.lib) + device mismatch (*_mod_mismatch.lib)",
+  "n_monte_carlo_trials": 100,
+  "rx_ctle_dc_offset_mc": {
+    "max_abs_mV": 20.558,
+    "mean_mV": -0.617,
+    "os_dac_6bit_range_mV": 35.0,
+    "pass": true,
+    "sigma_mV": 7.536,
+    "three_sigma_mV": 22.609
+  },
+  "statistical_pda_32g_skinf": {
+    "ber_1e12_eye_height_mV": 79.4,
+    "ber_1e12_eye_width_UI": 0.715,
+    "ber_1e15_eye_height_mV": 74.8,
+    "ber_1e15_eye_width_UI": 0.7,
+    "channel": "ch_sr_12db_skinf",
+    "main_cursor_h0_mV": 104.4,
+    "pass": true,
+    "pattern_basis": "PRBS-31_worst_case_PDA_k=-6..+24UI",
+    "pda_worst_case_eye_height_mV": 114.6,
+    "pda_worst_case_eye_width_UI": 0.827,
+    "rate_gbps": 32.0,
+    "rj_rms_fs": 250.0,
+    "sum_pre_post_isi_mV": 46.1,
+    "supply_noise_induced_diff_mV": 2.01,
+    "supply_noise_mVpp": 30.0
+  },
+  "statistical_pda_32g_sr": {
+    "ber_1e12_eye_height_mV": 199.8,
+    "ber_1e12_eye_width_UI": 0.665,
+    "ber_1e15_eye_height_mV": 195.3,
+    "ber_1e15_eye_width_UI": 0.651,
+    "channel": "ch_sr_12db",
+    "main_cursor_h0_mV": 156.0,
+    "pass": true,
+    "pattern_basis": "PRBS-31_worst_case_PDA_k=-6..+24UI",
+    "pda_worst_case_eye_height_mV": 235.0,
+    "pda_worst_case_eye_width_UI": 0.778,
+    "rate_gbps": 32.0,
+    "rj_rms_fs": 250.0,
+    "sum_pre_post_isi_mV": 37.0,
+    "supply_noise_induced_diff_mV": 3.1,
+    "supply_noise_mVpp": 30.0
+  },
+  "temp_sensor_dvbe_mc": {
+    "dvbe_27C_mean_mV": 61.467,
+    "dvbe_27C_sigma_mV": 0.164,
+    "mirror_unit_geometry": "sg13_hv_pmos w=8u l=2.5u (10x area vs Rev5)",
+    "pass": true,
+    "slope_mV_per_C": 0.2187,
+    "trimmed_1pt_at_125C_1sigma_C": 0.22,
+    "trimmed_1pt_at_125C_3sigma_C": 0.65,
+    "untrimmed_125C_3sigma_C": 2.54,
+    "untrimmed_27C_1sigma_C": 0.75,
+    "untrimmed_27C_3sigma_C": 2.25
+  },
+  "vco_mid_c15_mc": {
+    "all_100_osc_and_soa_ok": true,
+    "fvco_max_ghz": 13.151,
+    "fvco_mean_ghz": 12.87,
+    "fvco_min_ghz": 12.597,
+    "fvco_sigma_MHz": 123.8,
+    "max_vce_worst_V": 1.2,
+    "pass": true,
+    "vppd_min_mV": 408.0
+  }
+}
