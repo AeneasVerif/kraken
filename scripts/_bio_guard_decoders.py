@@ -430,7 +430,7 @@ def _clean_js_template(body: bytes) -> bytes:
 def _extract_multiline_str_bodies(buf: bytes, depth: int = 0) -> list[bytes]:
     """Extract inner bodies of multi-line string literals (`\"\"\"`, `'''`, `` ` ``, `r#*\"`, `R\"(`, `@\"`,
     and C/Python `\\`-continued `\"...\"`/`'...'`) in O(N), descending through Markdown fences and
-    1 level of enclosing decoy delimiters (`R111`/`R112`/`R113-P1-2`)."""
+    up to 3 levels of enclosing decoy delimiters (`R111`/`R112`/`R113-P1-2`/`R114-P2`)."""
     out_bodies: list[bytes] = []
     pos = 0
     n = len(buf)
@@ -518,11 +518,11 @@ def _extract_multiline_str_bodies(buf: bytes, depth: int = 0) -> list[bytes]:
             pos = j + 1
         if b"\n" in body and len(body.strip()) >= 16:
             out_bodies.append(body)
-            if depth == 0 and (
+            if depth < 3 and (
                 b'"""' in body or b"'''" in body or b'@"' in body or b'r"' in body
                 or b'r#' in body or b'R"' in body or b'R#' in body or b"`" in body
             ):
-                out_bodies.extend(_extract_multiline_str_bodies(body, depth=1))
+                out_bodies.extend(_extract_multiline_str_bodies(body, depth=depth + 1))
     if b"\\\n" in buf or b"\\\r\n" in buf:
         for rx, q, unesc_re in ((_ML_BS_DQ_RE, b'"', _UNESC_DQ_RE), (_ML_BS_SQ_RE, b"'", _UNESC_SQ_RE)):
             pos = 0

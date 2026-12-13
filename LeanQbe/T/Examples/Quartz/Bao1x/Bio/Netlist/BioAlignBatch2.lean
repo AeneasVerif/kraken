@@ -43,9 +43,10 @@ Lightweight, pure Tier-0 (`<= std3`, zero Kissat/Bitblast proof imports, public 
 register names and structural patterns only — ZERO external netlist excerpts) alignment
 specifications and reusable helpers for Batch 2 of Layer L2 module-level verified CEC:
 
-1. **Combinational Lifting & Triple-Underscore Bank Unpacking:**
+1. **Combinational Lifting & Shared Multi-Bit Bank Unpacking:**
    - `combToSeqMod`: lifts any `QCombModule In Out` to a 0-FF `QSeqModule In (.bits 0) Out`.
-   - `disambiguateReportRegKeysWithTriple`: unpacks Synopsys DC `___`-merged multi-bit banks
+   - `disambiguateRegKeys` (shared by `BioAlign`, `BioAlignBatch2`, and `BioWholeBlockAlign`) and
+     `disambiguateReportRegKeysWithTriple`: unpacks Synopsys DC `___`-merged multi-bit banks
      (e.g. `fifo_wr_ptr_reg_reg_5___..._2_` in `axil_crossbar_{rd,wr}`) AND disambiguates
      non-contiguous MB2/MB4 banks against claimed `(base, bit)` siblings.
 2. **S8 Primitives (`200` FF):**
@@ -242,9 +243,12 @@ structure Batch2Alignment where
       | _   => some tok
     else none
 
-/-- Disambiguated `reportRegKeys` handling BOTH Synopsys DC `___`-merged multi-bit banks AND
-non-contiguous `__` MB2/MB4 banks. -/
-def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array String := Id.run do
+/-- Shared disambiguated `SiliconAlign.reportRegKeys` implementation resolving ambiguous
+Synopsys DC descending/ascending multi-bit bank names (and optionally `___`-merged multi-bit
+banks when `splitTriple = true`) by eliminating candidates that collide with already-claimed
+`(base, bit)` pairs across sibling instances. -/
+def disambiguateRegKeys (report : ClockTraceReport) (splitTriple : Bool := false) :
+    Array String := Id.run do
   let unwrapped := report.flops.toArray.map fun tf => unwrapHarnessFlopInst tf.instName
   let laneCount : Std.HashMap String Nat := unwrapped.foldl (fun acc (orig, ln) =>
     acc.insert orig (max (acc.getD orig 0) (ln + 1))) {}
@@ -259,7 +263,7 @@ def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array Stri
   let mut claimed : Std.HashSet (String × Nat) := {}
   for orig in uniqOrigs do
     let nL := laneCount.getD orig 1
-    if (splitTripleLane? orig 0 nL).isSome then continue
+    if splitTriple && (splitTripleLane? orig 0 nL).isSome then continue
     let (base, nums) := trailingNums orig
     let cands :=
       if nums.isEmpty then (if nL == 1 then [[]] else [])
@@ -272,7 +276,8 @@ def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array Stri
   for _ in [0:8] do
     let mut changed := false
     for orig in uniqOrigs do
-      if resolved.contains orig || (splitTripleLane? orig 0 (laneCount.getD orig 1)).isSome then
+      if resolved.contains orig ||
+          (splitTriple && (splitTripleLane? orig 0 (laneCount.getD orig 1)).isSome) then
         continue
       let (base, cands) := candsByOrig.getD orig ("", [])
       let valid := cands.filter fun bits => bits.all fun b => !claimed.contains (base, b)
@@ -284,7 +289,7 @@ def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array Stri
     if !changed then break
   return unwrapped.map fun (orig, ln) =>
     let nL := laneCount.getD orig 1
-    match splitTripleLane? orig ln nL with
+    match if splitTriple then splitTripleLane? orig ln nL else none with
     | some k => k
     | none =>
       let (base, _) := trailingNums orig
@@ -292,6 +297,11 @@ def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array Stri
       | some [] => orig
       | some bits => s!"{base}[{bits.getD ln 0}]"
       | none => regKey orig ln nL
+
+/-- Disambiguated `reportRegKeys` handling BOTH Synopsys DC `___`-merged multi-bit banks AND
+non-contiguous `__` MB2/MB4 banks. -/
+def disambiguateReportRegKeysWithTriple (report : ClockTraceReport) : Array String :=
+  disambiguateRegKeys report true
 
 /-- Resolve `(domainRootClock, domainPolarity)` labels from `elabBase` + `piBitKeysMsb`. -/
 @[expose] def resolveBatch2DomainLabels (elabBase : ElabNetlist)
@@ -320,7 +330,19 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
   let outPaths := flattenLeafBitPathsArr Out
   let numTicks := if multiClock then domains.size else 0
   let domLabels := resolveBatch2DomainLabels elabBase piBitKeysMsb domains
+  let mut refNets : Std.HashSet NetId := {}
+  for drv in elabBase.drivers do
+    for nid in drv.expr.deps do refNets := refNets.insert nid
+  for f in elabBase.flops do
+    for nid in f.dSig.deps do refNets := refNets.insert nid
+    for en in f.enConds do
+      for nid in en.deps do refNets := refNets.insert nid
+    for nid in f.rst.deps do refNets := refNets.insert nid
+    for nid in f.rootClock.deps do refNets := refNets.insert nid
+  for s in elabBase.poSigs do
+    for nid in s.deps do refNets := refNets.insert nid
   let mut implPiToGold : Array (Option Nat) := Array.mkEmpty (numTicks + piBitKeysMsb.size)
+  let mut liveGoldPis : Std.HashSet Nat := {}
   if multiClock then
     for dIdx in [0:domains.size] do
       let (clkNm, pol) := domLabels[dIdx]!
@@ -329,9 +351,15 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
         let some gp := inMap.get? (rule.goldPath, 0)
           | .error s!"[{spec.label}] tickRule `{clkNm}` -> unknown Gold In path {rule.goldPath}"
         implPiToGold := implPiToGold.push (some gp)
+        liveGoldPis := liveGoldPis.insert gp
       | none =>
         .error s!"[{spec.label}] unmapped clock domain #{dIdx} (`{clkNm}`/{pol.describe})"
-  for (pName, bitIdx) in piBitKeysMsb do
+  for i in [0:piBitKeysMsb.size] do
+    let (pName, bitIdx) := piBitKeysMsb[i]!
+    let isLivePi : Bool :=
+      match elabBase.piIds[i]? with
+      | some nid => refNets.contains nid
+      | none => true
     if spec.clockPorts.contains pName then
       implPiToGold := implPiToGold.push none
     else
@@ -340,9 +368,12 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
         let some gp := inMap.get? (gPath, gBit)
           | .error s!"[{spec.label}] piMapOverride `{pName}[{bitIdx}]` -> unknown ({gPath},{gBit})"
         implPiToGold := implPiToGold.push (some gp)
+        if isLivePi then liveGoldPis := liveGoldPis.insert gp
       | none =>
         match inMap.get? ([pName], bitIdx) with
-        | some gp => implPiToGold := implPiToGold.push (some gp)
+        | some gp =>
+          implPiToGold := implPiToGold.push (some gp)
+          if isLivePi then liveGoldPis := liveGoldPis.insert gp
         | none =>
           if spec.allowedUnmappedImplPiPorts.contains pName ||
               spec.allowUnmappedImplPi pName bitIdx then
@@ -354,6 +385,12 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
   for rule in spec.goldPiConsts do
     let some gp := inMap.get? (rule.goldPath, rule.bitIdx)
       | .error s!"[{spec.label}] goldPiConsts unknown ({rule.goldPath}, {rule.bitIdx})"
+    if liveGoldPis.contains gp then
+      .error s!"[{spec.label}] goldPiConsts ({rule.goldPath}, {rule.bitIdx}) overlaps \
+live Gold PI #{gp}"
+    if let some prev := constMap.get? gp then
+      if prev != rule.val then
+        .error s!"[{spec.label}] conflicting goldPiConsts for Gold PI #{gp}"
     constMap := constMap.insert gp rule.val
   let goldPiConsts := (constMap.toList.toArray.qsort (fun a b => a.1 < b.1)).toList
   let mut poKeyToIdx : Std.HashMap (String × Nat) Nat := {}

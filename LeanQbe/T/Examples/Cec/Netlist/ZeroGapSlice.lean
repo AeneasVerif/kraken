@@ -20,7 +20,7 @@ meta import LeanQbe.T.Native.Std3Guard
 # Chip-Agnostic Tier-0 `SizedBytes` Slicing, Framing & Boundary-Bridge Core (`ZeroGapSlice`)
 
 Pure-Lean `<= std3` (`0` Bao1x/ISA/solver/`LeanQbeAttest` imports) utilities shared across
-zero-gap whole-chip silicon verification targets (`cram_axi`, `bio_bdma`, ...):
+whole-chip silicon miter verification targets (`cram_axi`, `bio_bdma`, ...):
 
 1. `O(1)` wire-parser extraction (`exists_parseCecProb_of_modWordRawOk`,
    `exists_parseElabToMiterMap_of_check`, `elabToMiter_dims_eq`).
