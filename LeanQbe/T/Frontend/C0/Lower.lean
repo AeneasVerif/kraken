@@ -2234,7 +2234,7 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) :
   checkMultiRetAbi ctx.layout fd.name (fd.params.map (·.1)) fd.retTy
   let mut env : LocalEnv := []
   let mut paramLVs : List LVar := []
-  let mut st : LowerState := {}
+  let mut st : LowerState := initRoSymMemRanges ctx {}
   let mut spillDecls : List Stmt := []
   for ((pt, nm), pIdx) in fd.params.zipIdx do
     let rpt ← resolveType ctx.layout pt

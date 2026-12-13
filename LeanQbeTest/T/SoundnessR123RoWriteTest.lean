@@ -1434,6 +1434,224 @@ private def r130PosSiblingSrc : String := "
     return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3 + (uint64_t)(kArr[0]);
   }"
 
+private def r131NegCases : List (String × Bool) := [
+  ("R131 P0-A <64-bit helper p->lo / p->hi straight-line", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Split { uint32_t lo; uint32_t hi; };
+    static uint32_t read_lo(struct Split * p) { return p->lo; }
+    static uint32_t read_hi(struct Split * p) { return p->hi; }
+    uint32_t bad(void) {
+      struct Split s = { 0 };
+      uint64_t addr = (uint64_t)kArr;
+      s.lo = (uint32_t)(addr & 0xFFFFFFFFULL);
+      s.hi = (uint32_t)(addr >> 32);
+      uint64_t re = (uint64_t)read_lo(&s) | ((uint64_t)read_hi(&s) << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-A <64-bit helper by-val s.lo / (*p).lo / *p / p[0]", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Split { uint32_t lo; uint32_t hi; };
+    static uint32_t read_val_lo(struct Split s) { return s.lo; }
+    static uint32_t read_deref_hi(struct Split * p) { return (*p).hi; }
+    static uint32_t read_u32(uint32_t * p) { return *p; }
+    static uint32_t read_idx0(uint32_t * p) { return p[0]; }
+    uint32_t bad(void) {
+      struct Split s = { 0 };
+      uint64_t addr = (uint64_t)kArr;
+      s.lo = (uint32_t)(addr & 0xFFFFFFFFULL);
+      s.hi = (uint32_t)(addr >> 32);
+      uint32_t lo = read_u32(&s.lo) ^ (read_val_lo(s) ^ read_val_lo(s));
+      uint32_t hi = read_idx0(&s.hi) ^ (read_deref_hi(&s) ^ read_deref_hi(&s));
+      uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-B1 straight-line punned <64-bit read from .data.rel.ro", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * q; };
+    struct Split { uint32_t lo; uint32_t hi; };
+    static const struct Inner kIn = { (uint32_t *)kArr };
+    uint32_t bad(void) {
+      struct Split * sp = (struct Split *)&kIn;
+      uint64_t re = (uint64_t)sp->lo | ((uint64_t)sp->hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-B1b straight-line (*sp).lo and ((uint32_t *)&kIn)[1]", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * q; };
+    struct Split { uint32_t lo; uint32_t hi; };
+    static const struct Inner kIn = { (uint32_t *)kArr };
+    uint32_t bad(void) {
+      uint32_t lo = (*((struct Split *)&kIn)).lo;
+      uint32_t hi = ((uint32_t *)&kIn)[1];
+      uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-B2 (*((struct Split *)&s)).lo loop punning", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint32_t a : 32; uint32_t b : 32; };
+    struct Split { uint32_t lo; uint32_t hi; };
+    uint32_t bad(uint32_t n) {
+      struct BF s = { 0 };
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = (*((struct Split *)&s)).lo;
+          uint32_t hi = (*((struct Split *)&s)).hi;
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        uint64_t addr = (uint64_t)kArr;
+        s.a = (uint32_t)(addr & 0xFFFFFFFFULL);
+        s.b = (uint32_t)(addr >> 32);
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-C uint64_t param bitfield punning in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint64_t a : 64; uint64_t pad; };
+    struct Plain { uint32_t * ptr; uint64_t pad; };
+    static void taint_u64(uint64_t p, uint64_t v) { ((struct BF *)p)->a = v; }
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct Plain pl = { 0 };
+      pl.ptr = &loc;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) { *(pl.ptr) = 99u; }
+        taint_u64((uint64_t)&pl, (uint64_t)kArr);
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-D write_elem(&p.a) sibling p.b in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Pair { uint32_t * a; uint32_t * b; };
+    static void write_elem(uint32_t ** q) { *(q[1]) = 99u; }
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct Pair p = { 0 };
+      p.a = &loc; p.b = &loc;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) { write_elem(&p.a); }
+        p.b = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P0-Db pointer arith q + 1 and q[1] = kArr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Pair { uint32_t * a; uint32_t * b; };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct Pair p = { 0 };
+      p.a = &loc; p.b = &loc;
+      uint32_t ** q = &p.a;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) { *(p.b) = 99u; }
+        *(q + 1) = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P1-A(i)+(ii) struct-by-value punning *(struct Plain *)&bf", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint64_t a : 64; uint64_t pad; };
+    struct Plain { uint32_t * ptr; uint64_t pad; };
+    uint32_t bad(void) {
+      struct BF bf = { 0 };
+      bf.a = (uint64_t)kArr;
+      struct Plain pl = *(struct Plain *)&bf;
+      *(pl.ptr) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P1-A(iii) roResolveRetPath struct-by-value pun_read in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint64_t a : 64; uint64_t pad; };
+    struct Plain { uint32_t * ptr; uint64_t pad; };
+    static struct Plain pun_read(struct BF * bp) { return *(struct Plain *)bp; }
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct BF bf = { 0 };
+      bf.a = (uint64_t)&loc;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          struct Plain pl = pun_read(&bf);
+          *(pl.ptr) = 99u;
+        }
+        bf.a = (uint64_t)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P1-A(iv) roExprSegsIsRo intermediate void* field in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Holder { void * vp; };
+    struct BF { uint64_t a : 64; uint64_t pad; };
+    struct Plain { uint32_t * ptr; uint64_t pad; };
+    static uint32_t * read_holder(struct Holder * h) {
+      return (uint32_t *)((struct BF *)h->vp)->a;
+    }
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct Plain pl = { 0 };
+      pl.ptr = &loc;
+      struct Holder h = { 0 };
+      h.vp = (void *)&pl;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) { *(read_holder(&h)) = 99u; }
+        pl.ptr = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R131 P1-B derefOutParamFields multi-seg slotPtrTargets", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t ** pp; };
+    static void copy_pp(struct Box * dst, struct Box * src) { *(dst->pp) = *(src->pp); }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      uint32_t * src_slot = (uint32_t *)kArr;
+      uint32_t * dst_slot = &loc;
+      struct Box src = { 0 };
+      struct Box dst = { 0 };
+      src.pp = &src_slot;
+      dst.pp = &dst_slot;
+      copy_pp(&dst, &src);
+      *dst_slot = 99u;
+      return kArr[0];
+    }" "read-only")
+]
+
+private def r131PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct Desc { uint32_t id; const uint32_t * ro; };
+  static const struct Desc kDesc = { 42u, kArr };
+  struct SArr { uint32_t * ro; uint32_t arr[2]; uint32_t * ok; };
+  static uint32_t get_desc_id(const struct Desc * d) { return d->id; }
+  static void write_arr1(uint32_t * a) { a[1] = 22u; }
+  static void write_ok1(struct SArr * s) { s->ok[1] = 33u; }
+  uint64_t test_r131_pos_sibling(uint64_t x) {
+    uint32_t buf[2] = { 0 };
+    buf[0] = (uint32_t)x;
+    struct SArr s = { 0 };
+    s.ro = (uint32_t *)kArr;
+    s.arr[0] = get_desc_id(&kDesc);
+    s.ok = buf;
+    write_arr1(s.arr);
+    write_ok1(&s);
+    return (uint64_t)s.arr[0] + (uint64_t)s.arr[1] + (uint64_t)s.ok[1] + (uint64_t)(*(s.ro));
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -1450,6 +1668,9 @@ private def r130PosSiblingSrc : String := "
   for (lbl, ok) in r130NegCases do
     if !ok then
       throw <| IO.userError s!"R130 expected rejection failed: {lbl}"
+  for (lbl, ok) in r131NegCases do
+    if !ok then
+      throw <| IO.userError s!"R131 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -1492,6 +1713,13 @@ private def r130PosSiblingSrc : String := "
       throw <| IO.userError s!"R130 positive sibling mismatch: got {r}, expected 76"
   | .error e =>
     throw <| IO.userError s!"R130 positive sibling failed: {e}"
+  match runC0Flat1 r131PosSiblingSrc "test_r131_pos_sibling" 7#64 with
+  | .ok r =>
+    -- s.arr[0] = 42, s.arr[1] = 22, s.ok[1] = 33, *(s.ro) = 10 => 107
+    if r != 107#64 then
+      throw <| IO.userError s!"R131 positive sibling mismatch: got {r}, expected 107"
+  | .error e =>
+    throw <| IO.userError s!"R131 positive sibling failed: {e}"
 
 end
 
