@@ -232,13 +232,6 @@ private theorem sha256_bytes_to_bufMem {out state block work : BitVec 64} {init 
 
 /-! ## 3. Compositional `WP.wp` Proofs for `sha256LoadK8` & `sha256Compress` -/
 
-private theorem wp_let_bswap32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {x : Word} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (bswap32 x, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.bswap i32) (.var x, ())) k) m := by
-  simpa only [wp_let, Op.wp, OpCode.wp_bswap, CtKit.not_bswap32_bad, Bool.false_eq_true,
-    ↓reduceIte, vals, Arg.val, lift1, bswapBits_eq_bswap32] using hk
-
 private theorem loadWordK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List Word} {R : Mem 64 → Prop} (idx : Nat)
     (hi : idx < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
@@ -334,16 +327,10 @@ private theorem roundDynK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp Γ Q X (k st'.h0 st'.h1 st'.h2 st'.h3 st'.h4 st'.h5 st'.h6 st'.h7) m) :
     wp Γ Q X (roundDynK st.h0 st.h1 st.h2 st.h3 st.h4 st.h5 st.h6 st.h7 kt w k) m := by
   dsimp only [roundDynK]
-  have hrot :
-      (2 : Word).toNat % 32 = 2 ∧ (6 : Word).toNat % 32 = 6 ∧
-      (11 : Word).toNat % 32 = 11 ∧ (13 : Word).toNat % 32 = 13 ∧
-      (22 : Word).toNat % 32 = 22 ∧ (25 : Word).toNat % 32 = 25 :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   sym =>
     fsteps_nogrp
     tactic =>
-      simp only [hrot.1, hrot.2.1, hrot.2.2.1, hrot.2.2.2.1, hrot.2.2.2.2.1, hrot.2.2.2.2.2,
-        Ch_eq_opt, Maj_eq_opt]
+      simp only [Ch_eq_opt, Maj_eq_opt]
       have ht1 : st.h7 + kt + w + (st.h4.rotateRight 6 ^^^ st.h4.rotateRight 11 ^^^
           st.h4.rotateRight 25) + Ch st.h4 st.h5 st.h6 =
           st.h7 + Sigma1 st.h4 + Ch st.h4 st.h5 st.h6 + kt + w := by
@@ -617,11 +604,7 @@ public theorem sha256Compress_word_correct (Γ : Env)
               conv => rhs; rw [msgWord]
               simp only [show ¬ t < 16 by omega, ↓reduceIte, schedStep, sigma0, sigma1,
                 BitVec.add_assoc, bv32_add_left_comm, BitVec.add_comm]
-            have hrotNorm :
-                (7 : Word).toNat % 32 = 7 ∧ (17 : Word).toNat % 32 = 17 ∧
-                (18 : Word).toNat % 32 = 18 ∧ (19 : Word).toNat % 32 = 19 ∧
-                (OfNat.ofNat 3 : Nat) = 3 ∧ (OfNat.ofNat 10 : Nat) = 10 :=
-              ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+            have hrotNorm : (OfNat.ofNat 3 : Nat) = 3 ∧ (OfNat.ofNat 10 : Nat) = 10 := ⟨rfl, rfl⟩
             generalize hRk : @roundDynK Val Cont [] = rk
             sym =>
               fsteps_nogrp
@@ -634,8 +617,7 @@ public theorem sha256Compress_word_correct (Γ : Env)
                   u32_idx_mod16 t 9 9#32 (by omega),
                   u32_idx_mod16 t 1 1#32 (by omega),
                   u32_idx_mod16 t 14 14#32 (by omega),
-                  hrotNorm.1, hrotNorm.2.1, hrotNorm.2.2.1, hrotNorm.2.2.2.1,
-                  hrotNorm.2.2.2.2.1, hrotNorm.2.2.2.2.2, hwEq] at hmJ' ⊢
+                  hrotNorm.1, hrotNorm.2, hwEq] at hmJ' ⊢
                 refine roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_
                 dsimp only
               fsteps
@@ -729,13 +711,11 @@ public theorem sha256Compress_word_correct (Γ : Env)
           generalize hRk : @roundDynK Val Cont [] = rk
           sym =>
             fsteps_nogrp
-            ftactic => apply wp_let_bswap32
-            fsteps_nogrp
             ftactic =>
               rename_i mJ' pk hpk _ hmJ'
               subst hpk; clear hRk rk
               dsimp only at hmJ' ⊢
-              simp only [← list_getD_eq_getElem (d := 0#32)] at hmJ' ⊢
+              simp only [← list_getD_eq_getElem (d := 0#32), bswapBits_eq_bswap32] at hmJ' ⊢
               simp only [htAdd, u32_toNat_lt jn (by omega), u32_toNat_lt t (by omega),
                 hKget jn hjn8, hrawElem] at hmJ' ⊢
               refine roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_

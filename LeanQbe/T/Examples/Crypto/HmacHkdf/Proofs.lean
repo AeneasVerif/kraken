@@ -193,7 +193,7 @@ private theorem initKRangeK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   | n + 1, t, R, m, hsum, hm, hk => by
     dsimp only [initKRangeK]
     rw [op2_eq_mk, wp_let_add_eq]; dsimp only [Arg.val, Prod.fst, Prod.snd]
-    rw [wp_store]; dsimp only [Arg.val]
+    rw [wp_store]; dsimp only [Arg.val, lift2]
     rw [show 4 * (n + 1) = 4 + 4 * n by omega, region_split (by omega), bv_add_ofNat_add,
       show 4 * t + 4 = 4 * (t + 1) by omega] at hm
     have hmC := sep_mono (fun _ hf => region_to_cell_bits (b := 4) hf)
@@ -548,13 +548,7 @@ private theorem sha256Round1K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   sym =>
     fsteps_nogrp
     tactic =>
-      simp only [Ch_eq_opt, Maj_eq_opt,
-        show BitVec.toNat (6 : BitVec 32) % 32 = 6 from rfl,
-        show BitVec.toNat (11 : BitVec 32) % 32 = 11 from rfl,
-        show BitVec.toNat (25 : BitVec 32) % 32 = 25 from rfl,
-        show BitVec.toNat (2 : BitVec 32) % 32 = 2 from rfl,
-        show BitVec.toNat (13 : BitVec 32) % 32 = 13 from rfl,
-        show BitVec.toNat (22 : BitVec 32) % 32 = 22 from rfl]
+      simp only [Ch_eq_opt, Maj_eq_opt]
       have ht1 : st.h7 + kt + wt + (st.h4.rotateRight 6 ^^^ st.h4.rotateRight 11 ^^^
           st.h4.rotateRight 25) + Ch st.h4 st.h5 st.h6 =
           st.h7 + Sigma1 st.h4 + Ch st.h4 st.h5 st.h6 + kt + wt := by
@@ -1236,6 +1230,7 @@ public theorem sha256CtxFinal_wp (Γ : Env)
       (region out 32 ⋆ array (t := i32) ctx (sha256Chain acc).toWords ⋆
         Eq (tail.At (ctx + 32)) ⋆ region (ctx + 32 + BitVec.ofNat 64 r + 1) (63 - r) ⋆
         region (ctx + 96) 64 ⋆ array (t := i32) kptr KList ⋆ R)) m)
+  rw [show (0x80 : UInt8).toBitVec = 128 from rfl] at hm1
   clear hm hreg1 htotEq
   refine ⟨hok80, ?_⟩; rw [bv64_ult_const_decide r (k := 56) 56 (by omega) rfl]
   have hstream := sha256_eq_stream_final acc; dsimp only at hstream
@@ -1300,10 +1295,11 @@ public theorem sha256CtxFinal_wp (Γ : Env)
       tactic =>
         rename_i m5
         have hFin := collapse_ctx160 (State.toWords_length _) hfinLen
-          (by fperm : (array (t := i32) ctx (sha256 acc).toWords ⋆ Eq (finBlk.At (ctx + 32)) ⋆
+          (by fperm [bytes] :
+            (array (t := i32) ctx (sha256 acc).toWords ⋆ Eq (finBlk.At (ctx + 32)) ⋆
             region (ctx + 96) 64 ⋆ (Eq ((sha256 acc).toBEBytes.At out) ⋆
               array (t := i32) kptr KList ⋆ R)) m5)
-        dsimp only [sha256Digest]; fperm hFin
+        dsimp only [sha256Digest]; fperm [bytes] hFin
   · rw [decide_eq_false hr56]; refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
     rw [show (63 : BitVec 64) = BitVec.ofNat 64 63 from rfl,
         show acc.length % 64 = r from rfl, bv64_sub_nat 63 r (by omega) (by decide)]
@@ -1358,10 +1354,10 @@ public theorem sha256CtxFinal_wp (Γ : Env)
       tactic =>
         rename_i m7
         have hFin := collapse_ctx160 (State.toWords_length _) hblk2Len
-          (by fperm : (array (t := i32) ctx (sha256 acc).toWords ⋆ Eq (blk2.At (ctx + 32)) ⋆
+          (by fperm [bytes] : (array (t := i32) ctx (sha256 acc).toWords ⋆ Eq (blk2.At (ctx + 32)) ⋆
             region (ctx + 96) 64 ⋆ (Eq ((sha256 acc).toBEBytes.At out) ⋆
               array (t := i32) kptr KList ⋆ R)) m7)
-        dsimp only [sha256Digest]; fperm hFin
+        dsimp only [sha256Digest]; fperm [bytes] hFin
 private theorem initCtx_of_initIv {Γ : Env}
     (h : ∀ xs m Q X, sha256InitIvSpec xs m Q X → Γ "sha256_init_iv" [i64] [] xs m Q X) :
     ∀ xs m Q X, (fun (ctx, ()) m Q (_ : XPost) => ∃ R, (region ctx 160 ⋆ R) m ∧
@@ -1462,7 +1458,7 @@ public theorem sha256HashK_wp (Γ : Env)
     fcall! hUpdate
     fcall! hFinal
     fsteps
-    tactic => rw [htk] at *; fperm
+    tactic => rw [htk] at *; fperm [bytes]
 @[expose] public def sha256HashSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (out, msg, mlen, work, ()) m Q _ =>
     if mlen.toNat < maxMsgBytes then
@@ -1496,7 +1492,7 @@ public theorem sha256Hash_wp (Γ : Env)
       tactic =>
         rename_i m2
         have hmRegK := sep_array_to_region (t := i32) (n := 256) (by rw [KList_length]; rfl)
-          (by decide) (by fperm : (array (t := i32) work KList ⋆
+          (by decide) (by fperm [bytes] : (array (t := i32) work KList ⋆
             (region (work + 256) 160 ⋆ Eq ((sha256Digest bs).At out) ⋆ Eq (bs.At msg) ⋆ R)) m2)
         refine stepMemzero_wp hZero (n := sha256WorkBytes) rfl
           (R := Eq ((sha256Digest bs).At out) ⋆ Eq (bs.At msg) ⋆ R)
@@ -1540,7 +1536,7 @@ public theorem hmacNormKey_wp (Γ : Env)
             rw [show hmacNormalizeKey kbs = sha256Digest kbs ++ List.replicate 32 0 by
                   simp [hmacNormalizeKey, hlong, sha256Digest_length],
                 eq_append_At kblk _ _ (by simp [sha256Digest_length]), sha256Digest_length]
-            fperm
+            fperm [bytes]
     · tactic =>
         have hshort : ¬ 64 < kbs.length := by simp_all
         have hEqSp : Eq ((List.replicate 64 (0 : UInt8)).At kblk) =
@@ -1598,7 +1594,7 @@ public theorem hmacOuterHash_wp (Γ : Env)
       try simp only [show (64 : Val i64).toNat = 64 from rfl,
         show (32 : Val i64).toNat = 32 from rfl, show (64#64).toNat = 64 from rfl,
         show (32#64).toNat = 32 from rfl, List.nil_append, ho64, hi32] at *
-      fperm
+      fperm [bytes]
 private theorem split_work576 (work : BitVec 64) :
     region work hmacWorkBytes = (region work 256 ⋆ region (work + 256) 160 ⋆
       region (work + 416) 64 ⋆ region (work + 480) 64 ⋆ region (work + 544) 32) := by
@@ -1705,7 +1701,7 @@ public theorem hmacSha256_wp (Γ : Env)
             (hZero _ m9 _ X ⟨_, hmC, fun _ h => h⟩)
             fun () m10 hm10 => by rw [wp_ret]; exact hQ m10 (by fperm hm10)
         refine finish rfl ?_
-        dsimp only [hmacSha256, ipadBs] at *; fperm
+        dsimp only [hmacSha256, ipadBs] at *; fperm [bytes]
   · rw [ite_eq_right hok] at hspec
     sym => fsteps
 @[expose] public def hmacSha256VerifySpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
