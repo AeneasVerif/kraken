@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Pure-Lits Helpers for `Proofs.OpsShiftMul.*` (`Proofs.OpsShiftMul.Basic`)

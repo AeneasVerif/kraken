@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Cells
 import Kraken.Separation
@@ -34,9 +34,9 @@ open Kraken.Bedrock2.Test
 
 open scoped LeanQbe.T.C0Grind
 
-public theorem bvHdrState_u64s_len (s : BVHdrState) : s.u64s.length = 10 := rfl
+private theorem bvHdrState_u64s_len (s : BVHdrState) : s.u64s.length = 10 := rfl
 
-public theorem bvHdrState_u32s_len (s : BVHdrState) : s.u32s.length = 12 := rfl
+private theorem bvHdrState_u32s_len (s : BVHdrState) : s.u32s.length = 12 := rfl
 
 private theorem toBytes4_ofInt_eq_setWidth (x : BitVec 64) :
     Int.toBytes 4 (x.toNat : Int) = Int.toBytes 4 (x.setWidth 32).toInt := by
@@ -76,7 +76,7 @@ public theorem region_to_array32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 6
   rw [int4Array_to_array32] at hmem
   exact ⟨xs.map (BitVec.setWidth 32), by simp [hlen], hmem⟩
 
-public theorem bvHdrMem_eq_At (h : BitVec 64) (s : BVHdrState) :
+private theorem bvHdrMem_eq_At (h : BitVec 64) (s : BVHdrState) :
     bvHdrMem h s = Eq (s.toBVHdr.At h) :=
   bvHdrMem_eq_BVHdrState_At h s
 
@@ -168,28 +168,28 @@ public theorem store_hdr_marks_ptr (v : BitVec 64) (hm : (bvHdrMem h s ⋆ R) m)
       (bvHdrMem h { s with marks_ptr := v } ⋆ R) (storeMem m i64 (h + 64#64) v) :=
   store_hdr_u64 8 (by decide) 64#64 rfl v hm { s with marks_ptr := v } rfl rfl
 
-public theorem load_hdr_work_end_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_work_end_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i64 (h + 8) = some s.work_end := load_hdr_work_end hm
 
-public theorem load_hdr_aig_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_aig_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i64 (h + 24) = some s.aig_ptr := load_hdr_aig_ptr hm
 
-public theorem load_hdr_slice_off_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_slice_off_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i64 (h + 48) = some s.slice_off_ptr := load_hdr_slice_off_ptr hm
 
-public theorem load_hdr_marks_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_marks_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i64 (h + 64) = some s.marks_ptr := load_hdr_marks_ptr hm
 
-public theorem load_hdr_dimacs_start_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_dimacs_start_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i64 (h + 72) = some s.dimacs_start := load_hdr_dimacs_start hm
 
-public theorem load_hdr_root_node_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_root_node_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i32 (h + 92) = some s.root_node := load_hdr_root_node hm
 
-public theorem load_hdr_aig_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_aig_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i32 (h + 100) = some s.aig_len := load_hdr_aig_len hm
 
-public theorem load_hdr_dimacs_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
+private theorem load_hdr_dimacs_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
     loadVal m i32 (h + 124) = some s.dimacs_len := load_hdr_dimacs_len hm
 
 end HdrLoadStore

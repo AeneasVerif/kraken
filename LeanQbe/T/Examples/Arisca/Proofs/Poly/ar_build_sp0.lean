@@ -15,7 +15,7 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Loop
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_build_sp0` (`Arisca.Proofs.Poly.ar_build_sp0`)
@@ -160,7 +160,8 @@ private def Sp0Inv (cx : Val i64) (w : Nat) (s : ArCtxState) (g : Aig)
   Sp0MulHeap cx s bindArr inNetArr outRefArr partnerArr tm0 tm1
     ts0 tl0 th0 ts1 tl1 th1 st restQ R0 m
 
-private def sp0MulLoop2Expr (cx : Val i64) (nV : Val i32) : Expr Val Cont [.bool] :=
+private noncomputable def sp0MulLoop2Expr (cx : Val i64) (nV : Val i32) :
+    Expr Val Cont [.bool] :=
   match sp0FindElse 20 (ar_build_sp0_body Val Cont (cx, ())) with
   | @Expr.let_ _ _ _ [.bits 64] _ k1 => match k1 (cx + 640#64, ()) with
     | @Expr.load _ _ _ (.bits 32) _ k2 => match k2 nV with

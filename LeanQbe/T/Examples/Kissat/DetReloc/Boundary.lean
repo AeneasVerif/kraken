@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 

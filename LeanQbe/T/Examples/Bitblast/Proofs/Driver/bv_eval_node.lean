@@ -21,7 +21,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_eval_node` (`Proofs.Driver.bv_eval_node`)
@@ -52,18 +52,6 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Boolean `ParsedBVP1` & Call Helpers (`BCONST`, `BNOT`, `GATE_*`, `ITE`) -/
-
-private theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {p : BitVec 64} {progBytes : List UInt8}
-    {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hfit : p.toNat + progBytes.length < 2 ^ 64)
-    (hidx : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
-    (hm : m =*> bytes p progBytes)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
-    (hp : (vals args).1 = p := by rfl) :
-    wp Γ Q X (.call "bv_read_u32" args k) m := by
-  subst hp; obtain ⟨R', hm'⟩ := hm; rw [← hidx.1] at hk
-  exact wp_call_of_spec args k (hRead _ _ _ _ ⟨progBytes, R', hfit, hidx.2, hm', hk⟩)
 
 private abbrev blastAigRest (cfg : BVWorkspaceCfg) (progPtr : BitVec 64) (progBytes : List UInt8)
     (atomBases sliceOffs litsPool : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=

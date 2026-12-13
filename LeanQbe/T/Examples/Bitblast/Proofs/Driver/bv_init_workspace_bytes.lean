@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 

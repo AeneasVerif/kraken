@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ClzHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Invariants and Step Lemmas for `bv_blast_mul` (`MulHelpers`)

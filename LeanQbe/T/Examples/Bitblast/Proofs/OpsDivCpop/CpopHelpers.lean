@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.Base
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Pure Loop Invariant & Postcondition Helpers for `bv_blast_cpop` (`Proofs.OpsDivCpop.CpopHelpers`)
@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
-public theorem mul_w_sub_one_le (w : Nat) : 9 * (w - 1) * w ≤ 9 * w * w := by
+private theorem mul_w_sub_one_le (w : Nat) : 9 * (w - 1) * w ≤ 9 * w * w := by
   have h1 : 9 * (w - 1) ≤ 9 * w := Nat.mul_le_mul_left 9 (by c0_grind)
   exact Nat.mul_le_mul_right w h1
 
@@ -65,7 +65,7 @@ public theorem cpop_halve_next_bv {curLen : Nat} (hcl : curLen < 2 ^ 32) :
     Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.mod_eq_of_lt hhalf,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hhalf]
 
-public theorem cpop_row_mul_toNat {i : Nat} {w : BitVec 32}
+private theorem cpop_row_mul_toNat {i : Nat} {w : BitVec 32}
     (hw2 : w.toNat * w.toNat < 2 ^ 32) (hi : i < w.toNat) :
     (BitVec.ofNat 32 i * w).toNat = i * w.toNat := by
   have hiw : i * w.toNat < 2 ^ 32 :=
@@ -420,7 +420,7 @@ public theorem cpop_halve_bounds {w buf0 buf1 curIn curOut : BitVec 32} {curLen 
     · exact Or.inr (by c0_grind)
     · exact Or.inl (by c0_grind)
 
-public theorem cpop_gates_budget (curLen w : Nat) (hge1 : 1 ≤ curLen) :
+private theorem cpop_gates_budget (curLen w : Nat) (hge1 : 1 ≤ curLen) :
     (curLen / 2) * (9 * w) + 9 * ((curLen + 1) / 2 - 1) * w = 9 * (curLen - 1) * w := by
   have hid := cpop_gates_halving curLen hge1
   rw [← Nat.mul_assoc (curLen / 2) 9 w, Nat.mul_comm (curLen / 2) 9,

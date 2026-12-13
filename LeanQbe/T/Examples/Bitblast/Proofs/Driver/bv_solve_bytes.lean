@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -31,6 +31,7 @@ chaining validation, workspace initialization, evaluation, COI marking, DIMACS e
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
@@ -229,9 +230,7 @@ private theorem bv64_marksPtr_bv (aigPtr : BitVec 64) (aigLen : BitVec 32)
   try simp only [show (2 ^ OfNat.ofNat 3 : Nat) = 8 from rfl] at *
   try c0_grind
 
-private theorem drv_split_init {A P Q : Prop} (hP : P) (hQ : ¬ A → Q) :
-    (A → P) ∧ (¬ A → P ∧ Q) :=
-  ⟨fun _ => hP, fun h => ⟨hP, hQ h⟩⟩
+private abbrev drv_split_init := @split_init_branches
 
 private theorem drv_tu_root_zero {progPtr workPtr workCap fuel : BitVec 64}
     {progBytes : List UInt8} {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
@@ -300,34 +299,9 @@ private theorem drv_marksPtr_bounds {cfg : BVWorkspaceCfg} {hdr' : BVHdrState}
       Nat.mod_eq_of_lt (by c0_grind : cfg.avail < 2 ^ 64), Nat.mod_eq_of_lt hfit_c]
   exact ⟨haig_le_cap, haig_bd, htot_c, haig_toNat, hmptr_64, hmptr_bv, hmptr_toNat, hwe_toNat⟩
 
-private theorem solve_with_unfocus {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {P : Mem 64 → Prop} {m' : Mem 64}
-    (hP : P m') (hk : P m' → wp Γ Q X e m') : wp Γ Q X e m' :=
-  hk hP
-
-private theorem bv64_sub_of_le_bv {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    a - b = BitVec.ofNat 64 (a.toNat - b.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) a.isLt)]
-
-private theorem bv_u64max_sub_bv (p : BitVec 64) :
-    (18446744073709551615 : BitVec 64) - p = BitVec.ofNat 64 (2 ^ 64 - 1 - p.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  have hmax : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
-  have hle : p ≤ (18446744073709551615 : BitVec 64) := by
-    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  rw [BitVec.toNat_sub_of_le hle, hmax, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-private theorem bv_pad_bv (workPtr : BitVec 64) :
-    (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64))) &&& (7 : BitVec 64)) =
-      BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8) := by
-  apply BitVec.eq_of_toNat_eq
-  have hmod := bv64_pad_eq workPtr
-  rw [hmod, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+private abbrev solve_with_unfocus := @wp_with_mem_pred
+private abbrev bv_u64max_sub_bv := bv64_max_sub_eq
+private abbrev bv_pad_bv := bv64_pad8_bv
 
 /-! ## 2. `bv_solve_bytes_wp` -/
 

@@ -7,11 +7,6 @@ module
 public import LeanQbe.T.Det.RelocBoundary
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Det.FlatInterpDet
-public import LeanQbe.T.Logic.FrameCalc
-public import LeanQbe.T.Logic.FrameCalc.Std.C0
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-public import LeanQbe.T.Logic.FrameCalc.Std.Join
-public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
@@ -35,8 +30,8 @@ Suite-parametric (`Kissat`, `Bitblast`, `Vibesat`, future solvers) boundary-proo
 4. **Scalar masking & `checkCallsOk` monotonicity**: `maskScalars`, `maskScalars_length`,
    `scalarBytesEq_iff_mask`, `scalarBytesEq_mask_self`, `{expr,blocks}_checkCallsOk_mono`,
    `checkFnsCallsOk_{mono_left,append}`.
-5. **`FrameCalc.C0Stepper` early-return automation**: `wp_jnz_{iff,true,false}`,
-   `detOutcome_eq_of_wp`, and `det_early_ret_wp` replacing legacy `c0_hstraight`/`c0_hsplit` chains.
+5. **Early-return WP combinators**: `wp_jnz_{iff,true,false}` and `detOutcome_eq_of_wp`
+   (with `FrameCalc.C0Stepper` `det_early_ret_wp` split into `LeanQbe.T.Det.BoundaryTactics`).
 -/
 
 set_option autoImplicit false
@@ -44,8 +39,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Det.BoundaryKit
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T
 
 public section
 
@@ -362,7 +356,7 @@ theorem regionPart_3way_eq {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlacemen
 theorem valRel_regionBase_eq {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {r : RegionId} {step : Nat} {p₂ : BitVec 64}
     (h : ValRel cfg ρ₁ ρ₂ (.hdr r 0 0 step) i64 (ρ₁.base r) p₂) : p₂ = ρ₂.base r := by
-  simp only [ValRel] at h
+  dsimp only [ValRel] at h
   obtain ⟨_, off, _, hle0, _, _, _, h2⟩ := h
   have hoff0 : off = 0 := Nat.le_zero.mp hle0
   subst hoff0
@@ -372,7 +366,7 @@ theorem valRel_regionBase_eq {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 theorem valRel_regionBase_mk {cfg : RelocCfg} {r : RegionId} {step : Nat}
     (hr : r < cfg.numRegions) (ρ₁ ρ₂ : Placement) :
     ValRel cfg ρ₁ ρ₂ (.hdr r 0 0 step) i64 (ρ₁.base r) (ρ₂.base r) := by
-  simp only [ValRel]
+  dsimp only [ValRel]
   refine ⟨hr, 0, Nat.le_refl 0, Nat.le_refl 0, ⟨0, rfl⟩, Nat.zero_le _, ?_, ?_⟩ <;> simp
 
 /-- `W2-BLD-E` kernel-fast region-size equality for 3-region `RelocCfg`s, avoiding structural
@@ -531,7 +525,7 @@ theorem checkFnsCallsOk_append :
     refine ⟨h1.1, checkFnsCallsOk_append rest fns₂ (al ++ [fn.sig]) h1.2 ?_⟩
     simpa [List.map_cons, List.append_assoc] using h2
 
-/-! ## 5. `FrameCalc.C0Stepper`-Based Early-Return WP Automation (`det_early_ret_wp`) -/
+/-! ## 5. Early-Return WP & `detOutcome` Combinators -/
 
 theorem jnz_true {b : Bool} {A B : Prop} (hb : b = true) (ht : A) :
     (b = true → A) ∧ (b = false → B) :=
@@ -570,20 +564,6 @@ theorem detOutcome_eq_of_wp {M : Module} [ModuleNoStackAlloc M] {Γ : Env} {fn :
     detOutcome M fn xs m = (rv, m') := by
   obtain ⟨_, _, _, hrun, hr, hm'⟩ := interpFn_terminates_of_wp hM hext hmem hwp
   rw [detOutcome_eq_of_interpFn hrun, hr, hm']
-
-/-- Close straight-line / branch-guarded early-return `wp` goals using `FrameCalc.C0Stepper`
-(`sym => fsteps_nogrp`), replacing legacy `C0HeadStep` `c0_hstraight`/`c0_hsplit` chains. -/
-macro "det_early_ret_wp" : tactic =>
-  `(tactic| (sym =>
-    fsteps_nogrp
-    all_goals tactic => first | assumption | exact ⟨rfl, rfl⟩ | omega | decide))
-
-/-- Close a single straight-line `wp` branch via `FrameCalc.C0Stepper` (`sym => fsteps_nogrp`)
-applying `h` to every terminal return subgoal. -/
-macro "det_early_ret_wp" " using " h:term : tactic =>
-  `(tactic| (sym =>
-    fsteps_nogrp
-    all_goals tactic => first | exact $h | omega | decide))
 
 end
 

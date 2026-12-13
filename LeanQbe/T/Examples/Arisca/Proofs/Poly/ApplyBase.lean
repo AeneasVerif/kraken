@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # ARiSCA `ar_apply` Pure Algebra, Bounds & Focus Helpers (`Arisca.Proofs.Poly.ApplyBase`)
@@ -66,7 +66,7 @@ public theorem bxTermSum_succ (nOut : Nat) (σ : Nat → Bool) (pool tm : List (
         termEval nOut σ pool tm tl th (bx.getD nb 0#32).toNat := by
   simp only [bxTermSum, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-public theorem bxSymLenSum_zero (pool tm bx : List (BitVec 32)) :
+private theorem bxSymLenSum_zero (pool tm bx : List (BitVec 32)) :
     bxSymLenSum pool tm bx 0 = 0 := rfl
 
 public theorem bxSymLenSum_succ (pool tm bx : List (BitVec 32)) (nb : Nat) :
@@ -75,7 +75,7 @@ public theorem bxSymLenSum_succ (pool tm bx : List (BitVec 32)) (nb : Nat) :
         (pool.getD (tm.getD (bx.getD nb 0#32).toNat 0#32).toNat 0#32).toNat := by
   simp only [bxSymLenSum, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-public theorem rSymLenSum_zero (rp rm : List (BitVec 32)) :
+private theorem rSymLenSum_zero (rp rm : List (BitVec 32)) :
     rSymLenSum rp rm 0 = 0 := rfl
 
 public theorem rSymLenSum_succ (rp rm : List (BitVec 32)) (nR : Nat) :
@@ -223,7 +223,7 @@ public theorem bxSymLenSum_add_nb_le_monoTotalWords (pool tm bx : List (BitVec 3
   bxSymLenSum_le_monoTotalWords_aux pool tm bx hinc n nb (le_refl _)
     (fun p hp => hinc.1 p hp) (fun h => absurd h (Nat.lt_irrefl _))
 
-public theorem monoValL_filter_and_sym {σ : Nat → Bool} {mSyms : List Nat} {sym : Nat}
+private theorem monoValL_filter_and_sym {σ : Nat → Bool} {mSyms : List Nat} {sym : Nat}
     (hmem : sym ∈ mSyms) :
     (monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) && σ sym) = monoValL σ mSyms := by
   rw [monoValL_eq_decide, monoValL_eq_decide]
@@ -264,7 +264,7 @@ public theorem termEval_subst_prod {nOut : Nat} {σ : Nat → Bool} {mSyms mrSym
   cases monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) <;>
     cases monoValL σ mrSyms <;> simp
 
-public theorem foldl_mul_left_add {w : Nat} (a : BitVec w) (f : Nat → BitVec w) (n : Nat) :
+private theorem foldl_mul_left_add {w : Nat} (a : BitVec w) (f : Nat → BitVec w) (n : Nat) :
     (List.range n).foldl (fun acc r => acc + a * f r) 0#w =
       a * (List.range n).foldl (fun acc r => acc + f r) 0#w := by
   induction n with
@@ -396,7 +396,7 @@ public theorem list_getD_append_right {α : Type} (xs ys : List α) (d : α) {i 
     (hi : xs.length ≤ i) : (xs ++ ys).getD i d = ys.getD (i - xs.length) d := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
 
-public theorem symListAt_take_eq {pool : List (BitVec 32)} {off pt : Nat}
+private theorem symListAt_take_eq {pool : List (BitVec 32)} {off pt : Nat}
     (hsl : MonoSliceOk pool off pt) :
     symListAt (pool.take pt) off = symListAt pool off := by
   have hlen : (pool.take pt).getD off 0#32 = pool.getD off 0#32 := list_getD_take pool 0#32 hsl.1
@@ -433,7 +433,7 @@ public theorem array32_split_at (base : BitVec 64) (xs : List (BitVec 32)) {k : 
   conv => lhs; rw [← List.take_append_drop k xs]
   rw [array_append, show (i32 : Ty).bytes = 4 from rfl, List.length_take_of_le hk]
 
-public theorem array32_join_written (base : BitVec 64) (xs ys zs : List (BitVec 32)) :
+private theorem array32_join_written (base : BitVec 64) (xs ys zs : List (BitVec 32)) :
     (array (t := i32) base xs ⋆
      array (t := i32) (base + BitVec.ofNat 64 (4 * xs.length)) ys ⋆
      array (t := i32) (base + BitVec.ofNat 64 (4 * (xs.length + ys.length))) zs) =

@@ -324,7 +324,7 @@ private theorem arCtxTree_toArCtxState_eq_bytes (cx : BitVec 64) (r : ArCtx) :
   simp only [List.flatMap_cons, List.flatMap_nil, List.append_assoc, List.append_nil,
     BitVec.setWidth_eq, Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul]
 
-public theorem arCtxTree_eval_eq_bytes (cx : BitVec 64) (s : ArCtxState) (hl : ArCtxLengthsOk s) :
+private theorem arCtxTree_eval_eq_bytes (cx : BitVec 64) (s : ArCtxState) (hl : ArCtxLengthsOk s) :
     (arCtxTree cx s).eval = bytes cx s.toArCtx.toBytes := by
   conv => lhs; rw [← toArCtxState_toArCtx hl]
   exact arCtxTree_toArCtxState_eq_bytes cx s.toArCtx
@@ -335,7 +335,7 @@ public theorem arCtxMem_eq_bytes {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLe
   exact propext ⟨fun h => (arCtxTree_eval_eq_bytes cx s hl ▸ h.2),
     fun h => ⟨hl, arCtxTree_eval_eq_bytes cx s hl ▸ h⟩⟩
 
-public theorem arCtxMem_eq_At {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLengthsOk s) :
+private theorem arCtxMem_eq_At {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLengthsOk s) :
     arCtxMem cx s = Eq (s.toArCtx.At cx) :=
   arCtxMem_eq_bytes hl
 
@@ -351,7 +351,7 @@ public theorem arCtxMem_of_bytes_rule (cx : BitVec 64) (s : ArCtxState) (hl : Ar
     (m : Mem 64) (hm : bytes cx s.toArCtx.toBytes m) : arCtxMem cx s m :=
   (congrFun (arCtxMem_eq_bytes hl) m).mpr hm
 
-public theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) :
+private theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) :
     ∃ s : ArCtxState, arCtxMem cx s m := by
   obtain ⟨r, hr⟩ := ArCtx.of_region hm
   refine ⟨toArCtxState r, ?_⟩

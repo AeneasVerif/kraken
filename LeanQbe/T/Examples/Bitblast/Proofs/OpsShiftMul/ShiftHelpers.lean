@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Invariants and Step Lemmas for Variable Shifts (`ShiftHelpers`)
@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
@@ -33,23 +34,15 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `BitVec` & `AigInv` Helpers -/
 
-public theorem shift1_aig_le_self (g : Aig) : g ≤ g :=
-  Aig.extends_rfl g
-
+public theorem shift1_aig_le_self (g : Aig) : g ≤ g := aig_le_self g
 public theorem shift1_aigInv_with_oom {hdr : BVHdrState} {g : Aig} {aw : List (BitVec 64)}
     {ht : List (BitVec 32)} (haig : AigInv hdr g aw ht) (v : BitVec 32) :
-    AigInv { hdr with oom := v } g aw ht :=
-  { haig with }
-
+    AigInv { hdr with oom := v } g aw ht := aigInv_with_oom haig v
 public theorem shift1_aigInv_with_lits_len {hdr : BVHdrState} {g : Aig} {aw : List (BitVec 64)}
     {ht : List (BitVec 32)} (haig : AigInv hdr g aw ht) (v : BitVec 32) :
-    AigInv { hdr with lits_len := v } g aw ht :=
-  { haig with }
-
+    AigInv { hdr with lits_len := v } g aw ht := aigInv_with_lits_len haig v
 public theorem shift1_bv32_succ_add {j : Nat} (hj : j + 1 < 2 ^ 32) :
-    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj]
+    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := bv32_ofNat_add1 hj
 
 public theorem shift1_dist_toNat {p : Nat} (hp : p < 32) :
     (BitVec.setWidth 32
@@ -168,7 +161,7 @@ public theorem shiftVar_ok_close {h : BitVec 64} {aOff w bOff nw op : BitVec 32}
   rw [← hsem ρ va vb hva hvb]
   exact sliceDenotes_evalPoolSlice (by rw [hlen, hcap0]; exact hfit)
 
-public theorem shiftVar_cond_false_step {g0 g : Aig} {lp0 lp : List (BitVec 32)}
+private theorem shiftVar_cond_false_step {g0 g : Aig} {lp0 lp : List (BitVec 32)}
     {aOff bOff w op : BitVec 32} {out p nw : Nat}
     (hcond0 : lp.getD (bOff.toNat + p) 0#32 = 0#32)
     (hpre : ∀ q < out, lp.getD q 0#32 = lp0.getD q 0#32)
@@ -290,7 +283,7 @@ public theorem shiftVar_ite_step_ok {g0 g g' : Aig} {lp0 lp lp' : List (BitVec 3
         rw [Aig.evalLit_extend_node hext (by rw [ofBv_shr1_toNat]; exact hwf_tmp k (by c0_grind))]
         exact heval_tmp ρ va vb k (by c0_grind) hva hvb⟩
 
-public theorem shiftVar_copy_step_ok {g0 g : Aig} {lp0 lp lp' : List (BitVec 32)}
+private theorem shiftVar_copy_step_ok {g0 g : Aig} {lp0 lp lp' : List (BitVec 32)}
     {aOff bOff w op : BitVec 32} {out p nw : Nat}
     (hlen' : lp'.length = lp.length) (hlen : lp.length = lp0.length)
     (hout_ag : ∀ q, q < out ∨ out + w.toNat ≤ q → lp'.getD q 0#32 = lp.getD q 0#32)

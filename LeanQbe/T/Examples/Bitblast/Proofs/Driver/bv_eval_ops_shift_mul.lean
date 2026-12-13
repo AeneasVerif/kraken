@@ -23,7 +23,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverParsed
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_eval_ops_shift_mul` (`Proofs.Driver.bv_eval_ops_shift_mul`)
@@ -57,18 +57,6 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Reindexing & Semantic Closing Helpers -/
 
-private theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {p : BitVec 64} {progBytes : List UInt8}
-    {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hfit : p.toNat + progBytes.length < 2 ^ 64)
-    (hidx : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
-    (hm : m =*> bytes p progBytes)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
-    (hp : (vals args).1 = p := by rfl) :
-    wp Γ Q X (.call "bv_read_u32" args k) m := by
-  subst hp; obtain ⟨R', hm'⟩ := hm; rw [← hidx.1] at hk
-  exact wp_call_of_spec args k (hRead _ _ _ _ ⟨progBytes, R', hfit, hidx.2, hm', hk⟩)
-
 private theorem drv_child_sm_ok {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
@@ -85,15 +73,8 @@ private theorem drv_child_sm_ok {pin : Bool} {progBytes : List UInt8} {vars : Bi
       ∀ assign : BVExpr.Assignment,
         SliceDenotes g (atomAssign progBytes assign) (litsSlice lp off.toNat aw_n)
           (ea.eval assign) := by
-  obtain ⟨h0, _, h2, _, h4, _, h6⟩ :=
-    drv_child_bv_prep ha_lt ha_lt_ni hoom0 hinv hni_lt hga
-  have ha32 : (BitVec.ofNat 32 a).toNat = a := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt]
-  have ha_so : a < so.length := by
-    rwa [bv32_setWidth64_toNat, ha32] at h0
-  have heq : so[a]'ha_so =
-      so[(BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat]'h0 := by
-    rw [list_getD_eq_getElem _ 0#32, list_getD_eq_getElem _ 0#32, bv32_setWidth64_toNat, ha32]
-  exact ⟨ha_so, heq ▸ h2, heq ▸ h4, heq ▸ h6⟩
+  obtain ⟨ha_so, h2, _, h4, _, h6⟩ := drv_child_bv_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  exact ⟨ha_so, h2, h4, h6⟩
 
 private theorem dsm_getLsbD_rotl {w : Nat} (v : BitVec w) (n j : Nat) (hj : j < w) :
     (v.rotateLeft n).getLsbD j =
@@ -325,6 +306,77 @@ private c0_subexpr! dsm_rotl_sub from bv_eval_ops_shift_mul_body at [to_jnz 1, j
 private c0_subexpr! dsm_rotr_sub from bv_eval_ops_shift_mul_body at [to_jnz 2, jnzT, to_load 1]
 private c0_subexpr! dsm_ashrc_sub from bv_eval_ops_shift_mul_body at [to_jnz 3, jnzT, to_load 1]
 private c0_subexpr! dsm_mul_sub from bv_eval_ops_shift_mul_body at [to_jnz 10, jnzT, to_load 1]
+private c0_subexpr! dsm_call_tail from bv_eval_ops_shift_mul_body at
+  [to_jnz 1, jnzT, to_call "bv_blast_rotl", callSkip 1]
+
+private theorem dsm_const_shift_call_wp {pin : Bool} {Γ : Env}
+    {fn : Sym} {sp : Spec [i64, i32, i32, i32] [i32]}
+    {idxFn : BitVec 32 → BitVec 32 → BitVec 32 → Nat → Nat} {uop : BVUnOp}
+    (hFn : Γ.Has fn sp)
+    (hsp : ∀ (h0 : BitVec 64) (a0 w0 n0 : BitVec 32) m0 Q0 X0,
+      bvLitsPureOpBody h0
+        (fun hdr => decide (hdr.oom = 0#32 ∧ sliceOkBool hdr a0 w0 = true ∧
+          w0.toNat ≤ hdr.lits_cap.toNat - hdr.lits_len.toNat))
+        w0 (idxFn a0 w0 n0) m0 Q0 →
+      sp (h0, a0, w0, n0, ()) m0 Q0 X0)
+    {h : BitVec 64} {nodeIdx aOff : BitVec 32} {Q : Post [.bool]} {X : XPost}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+    {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
+    {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig} {atomBases sliceOffs : List (BitVec 32)}
+    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
+    {m : Mem 64} {w b : Nat} {ea : BVExpr w}
+    (hw_lt : w < 4294967296) (hw32 : (BitVec.ofNat 32 w).toNat = w)
+    (hoom0 : hdr.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hlp_cap : litsPool.length = hdr.lits_cap.toNat)
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
+    (ha_le : aOff.toNat + w ≤ hdr.lits_len.toNat)
+    (ha_sd : ∀ assign : BVExpr.Assignment,
+      SliceDenotes g (atomAssign progBytes assign) (litsSlice litsPool aOff.toNat w)
+        (ea.eval assign))
+    (hbd : ∀ j < w,
+      (litsPool.getD (idxFn aOff (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) j) 0#32 >>> 1).toNat <
+        g.A + 1 + g.nodes.size)
+    (hnd : nodes.get? nodeIdx.toNat = some (.bv w (.un uop ea)))
+    (hev : ∀ (v : BitVec w) (j : Nat), j < w →
+      (uop.eval v).getLsbD j =
+        v.getLsbD (idxFn aOff (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) j - aOff.toNat))
+    (hidx_sub : ∀ j < w,
+      aOff.toNat ≤ idxFn aOff (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) j ∧
+      idxFn aOff (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) j - aOff.toNat < w)
+    (hm : (bytes progPtr progBytes ⋆
+      bvBlastMemAt h cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m)
+    (hQ : BvEvalSubQGen pin h cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
+    wp Γ Q X (.call (as := [i64, i32, i32, i32]) (bs := [i32]) fn
+      (Arg.var h, Arg.var aOff, Arg.var (BitVec.ofNat 32 w), Arg.var (BitVec.ofNat 32 b), ())
+      fun (p : BitVec 32 × Unit) => dsm_call_tail h nodeIdx hdr.slice_off_ptr p.1) m := by
+  have _ : nodeIdx.toNat < sliceOffs.length := hok.so_len ▸ hni_lt
+  have _ := hok.hdr_so
+  refine wp_call_of_spec _ _ (hFn _ _ _ _ ?_); dsimp only [vals, Arg.val]
+  refine hsp _ _ _ _ _ _ _ ⟨hdr, litsPool, _, hlp_cap, blast_hdr_lits_focus hok.hdr_lits hm, ?_⟩
+  clear hm
+  intro res hdr1 lp1 m1 hfr1 hal1 hlp1 hpres1 hgood1 hbad1 hm1
+  have hm1_b := blast_hdr_lits_unfocus (hfr1.lits_ptr.trans hok.hdr_lits) hm1
+  obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b; clear hm1 hm1_b
+  dsimp only [dsm_call_tail, Prod.fst]
+  sym =>
+    fsteps
+    · tactic => exact dsm_pure_oom hok hfr1 hal1 hlp1 hinv (hunf_p _ _ hm_p) hQ
+    · tactic =>
+        rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
+        have hoom1 : hdr1.oom = 0#32 := by c0_grind
+        exact dsm_pure_unop_idx hoom0 hoom1 hni_lt hw_lt hok hfr1 hal1 hlp1 hinv hgood1 hbad1
+          (fun h => by dsimp only at h; rw [decide_eq_true_eq, hw32] at h; exact h.2.2)
+          hpres1 hbd hnd
+          (fun assign j hj => by
+            have hsd := (sliceDenotes_iff
+              (by rw [hok.lits_len]; have := hinv.lits_le_cap; c0_grind)).mp (ha_sd assign)
+            obtain ⟨hle_idx, hlt_idx⟩ := hidx_sub j hj
+            simp only [BVExpr.eval]; rw [hev _ j hj, ← hsd _ hlt_idx,
+              Nat.add_sub_cancel' hle_idx])
+          (hunf_p _ _ (sep_ac hm_st)) hQ
 
 private theorem dsm_rotl_sub_wp {pin : Bool} {Γ : Env}
     (hRotl : Γ.Has "bv_blast_rotl" bvBlastRotlSpec)
@@ -353,42 +405,29 @@ private theorem dsm_rotl_sub_wp {pin : Bool} {Γ : Env}
       atomBases nodeIdx R Q) :
     wp Γ Q X (dsm_rotl_sub h nodeIdx (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) hdr.slice_off_ptr
       (hdr.slice_off_ptr + (BitVec.ofNat 32 a).setWidth 64 * 4)) m := by
-  have _ : nodeIdx.toNat < sliceOffs.length := hok.so_len ▸ hni_lt
-  have _ := hok.hdr_so
   have hun := parsed_node_unop hp hn_lt
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop11]; unfold opUmod opRotL; decide)
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop11]; unfold opCpop opRotL; decide)
   dsimp only at hun; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hun
   rcases hun with ⟨ha_lt_ni, uop, ea, _, huop, _, _, _, _, _, hga, hnd⟩
   rw [huop hop11] at hnd
-  obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  obtain ⟨ha_so, ha_le, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
   obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
   sym =>
     fsteps
     tactic =>
-      have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-      refine wp_call_of_spec _ _ (hRotl _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-      refine ⟨hdr, litsPool, _, hlp_cap, blast_hdr_lits_focus hok.hdr_lits hm, ?_⟩
-      intro res hdr1 lp1 m1 hfr1 hal1 hlp1 hpres1 hgood1 hbad1 hm1
-      have hm1_b := blast_hdr_lits_unfocus (hfr1.lits_ptr.trans hok.hdr_lits) hm1
-      obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b; clear hm1 hm1_b
-      sym =>
-        fsteps
-        · tactic => exact dsm_pure_oom hok hfr1 hal1 hlp1 hinv (hunf_p _ _ hm_p) hQ
-        · tactic =>
-            rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-            have hoom1 : hdr1.oom = 0#32 := by c0_grind
-            exact dsm_pure_unop_idx hoom0 hoom1 hni_lt hw_lt hok hfr1 hal1 hlp1 hinv hgood1 hbad1
-              (fun h => by dsimp only at h; rw [decide_eq_true_eq, hw32] at h; exact h.2.2)
-              hpres1 (fun j hj => by
-                simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
-                split <;> exact ha_wf _ (by c0_grind)) hnd
-              (fun assign j hj => by
-                have hsd := (sliceDenotes_iff
-                  (by rw [hok.lits_len]; have := hinv.lits_le_cap; c0_grind)).mp (ha_sd assign)
-                simp only [hw32, hb32, BVExpr.eval, BVUnOp.eval]; rw [dsm_getLsbD_rotl _ b j hj]
-                have := Nat.mod_lt b (by c0_grind : 0 < w); split <;> exact hsd _ (by c0_grind))
-              (hunf_p _ _ (sep_ac hm_st)) hQ
+      exact dsm_const_shift_call_wp hRotl (fun _ _ _ _ _ _ _ h => h)
+        hw_lt hw32 hoom0 hni_lt hok hlp_cap hinv ha_le ha_sd
+        (fun j hj => by
+          simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
+          split <;> exact ha_wf _ (by c0_grind)) hnd
+        (fun v j hj => by
+          simp only [hw32, hb32, BVUnOp.eval]; rw [dsm_getLsbD_rotl v b j hj]
+          split <;> simp only [Nat.add_sub_cancel_left])
+        (fun j hj => by
+          simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
+          split <;> exact ⟨Nat.le_add_right .., by c0_grind⟩)
+        (hunf_so _ _ hm_so) hQ
 
 private theorem dsm_rotr_sub_wp {pin : Bool} {Γ : Env}
     (hRotr : Γ.Has "bv_blast_rotr" bvBlastRotrSpec)
@@ -417,42 +456,29 @@ private theorem dsm_rotr_sub_wp {pin : Bool} {Γ : Env}
       atomBases nodeIdx R Q) :
     wp Γ Q X (dsm_rotr_sub h nodeIdx (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) hdr.slice_off_ptr
       (hdr.slice_off_ptr + (BitVec.ofNat 32 a).setWidth 64 * 4)) m := by
-  have _ : nodeIdx.toNat < sliceOffs.length := hok.so_len ▸ hni_lt
-  have _ := hok.hdr_so
   have hun := parsed_node_unop hp hn_lt
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop12]; unfold opUmod opRotR; decide)
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop12]; unfold opCpop opRotR; decide)
   dsimp only at hun; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hun
   rcases hun with ⟨ha_lt_ni, uop, ea, _, _, huop, _, _, _, _, hga, hnd⟩
   rw [huop hop12] at hnd
-  obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  obtain ⟨ha_so, ha_le, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
   obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
   sym =>
     fsteps
     tactic =>
-      have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-      refine wp_call_of_spec _ _ (hRotr _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-      refine ⟨hdr, litsPool, _, hlp_cap, blast_hdr_lits_focus hok.hdr_lits hm, ?_⟩
-      intro res hdr1 lp1 m1 hfr1 hal1 hlp1 hpres1 hgood1 hbad1 hm1
-      have hm1_b := blast_hdr_lits_unfocus (hfr1.lits_ptr.trans hok.hdr_lits) hm1
-      obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b; clear hm1 hm1_b
-      sym =>
-        fsteps
-        · tactic => exact dsm_pure_oom hok hfr1 hal1 hlp1 hinv (hunf_p _ _ hm_p) hQ
-        · tactic =>
-            rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-            have hoom1 : hdr1.oom = 0#32 := by c0_grind
-            exact dsm_pure_unop_idx hoom0 hoom1 hni_lt hw_lt hok hfr1 hal1 hlp1 hinv hgood1 hbad1
-              (fun h => by dsimp only at h; rw [decide_eq_true_eq, hw32] at h; exact h.2.2)
-              hpres1 (fun j hj => by
-                simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
-                split <;> exact ha_wf _ (by c0_grind)) hnd
-              (fun assign j hj => by
-                have hsd := (sliceDenotes_iff
-                  (by rw [hok.lits_len]; have := hinv.lits_le_cap; c0_grind)).mp (ha_sd assign)
-                simp only [hw32, hb32, BVExpr.eval, BVUnOp.eval]; rw [dsm_getLsbD_rotr _ b j hj]
-                have := Nat.mod_lt b (by c0_grind : 0 < w); split <;> exact hsd _ (by c0_grind))
-              (hunf_p _ _ (sep_ac hm_st)) hQ
+      exact dsm_const_shift_call_wp hRotr (fun _ _ _ _ _ _ _ h => h)
+        hw_lt hw32 hoom0 hni_lt hok hlp_cap hinv ha_le ha_sd
+        (fun j hj => by
+          simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
+          split <;> exact ha_wf _ (by c0_grind)) hnd
+        (fun v j hj => by
+          simp only [hw32, hb32, BVUnOp.eval]; rw [dsm_getLsbD_rotr v b j hj]
+          split <;> simp only [Nat.add_sub_cancel_left])
+        (fun j hj => by
+          simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
+          split <;> exact ⟨Nat.le_add_right .., by c0_grind⟩)
+        (hunf_so _ _ hm_so) hQ
 
 private theorem dsm_ashrc_sub_wp {pin : Bool} {Γ : Env}
     (hAshrc : Γ.Has "bv_blast_ashrc" bvBlastAshrcSpec)
@@ -481,42 +507,98 @@ private theorem dsm_ashrc_sub_wp {pin : Bool} {Γ : Env}
       atomBases nodeIdx R Q) :
     wp Γ Q X (dsm_ashrc_sub h nodeIdx (BitVec.ofNat 32 w) (BitVec.ofNat 32 b) hdr.slice_off_ptr
       (hdr.slice_off_ptr + (BitVec.ofNat 32 a).setWidth 64 * 4)) m := by
-  have _ : nodeIdx.toNat < sliceOffs.length := hok.so_len ▸ hni_lt
-  have _ := hok.hdr_so
   have hun := parsed_node_unop hp hn_lt
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop13]; unfold opUmod opAshrC; decide)
     (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop13]; unfold opCpop opAshrC; decide)
   dsimp only at hun; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hun
   rcases hun with ⟨ha_lt_ni, uop, ea, _, _, _, huop, _, _, _, hga, hnd⟩
   rw [huop hop13] at hnd
-  obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  obtain ⟨ha_so, ha_le, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
   obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
   sym =>
     fsteps
     tactic =>
-      have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-      refine wp_call_of_spec _ _ (hAshrc _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-      refine ⟨hdr, litsPool, _, hlp_cap, blast_hdr_lits_focus hok.hdr_lits hm, ?_⟩
-      intro res hdr1 lp1 m1 hfr1 hal1 hlp1 hpres1 hgood1 hbad1 hm1
-      have hm1_b := blast_hdr_lits_unfocus (hfr1.lits_ptr.trans hok.hdr_lits) hm1
-      obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b; clear hm1 hm1_b
-      sym =>
-        fsteps
-        · tactic => exact dsm_pure_oom hok hfr1 hal1 hlp1 hinv (hunf_p _ _ hm_p) hQ
-        · tactic =>
-            rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-            have hoom1 : hdr1.oom = 0#32 := by c0_grind
-            exact dsm_pure_unop_idx hoom0 hoom1 hni_lt hw_lt hok hfr1 hal1 hlp1 hinv hgood1 hbad1
-              (fun h => by dsimp only at h; rw [decide_eq_true_eq, hw32] at h; exact h.2.2)
-              hpres1 (fun j hj => by
-                simp only [hw32, hb32]; have := Nat.mod_lt b (by c0_grind : 0 < w)
-                split <;> exact ha_wf _ (by c0_grind)) hnd
-              (fun assign j hj => by
-                have hsd := (sliceDenotes_iff
-                  (by rw [hok.lits_len]; have := hinv.lits_le_cap; c0_grind)).mp (ha_sd assign)
-                simp only [hw32, hb32, BVExpr.eval, BVUnOp.eval]; rw [dsm_getLsbD_ashrc _ b j hj]
-                have := Nat.mod_lt b (by c0_grind : 0 < w); split <;> exact hsd _ (by c0_grind))
-              (hunf_p _ _ (sep_ac hm_st)) hQ
+      exact dsm_const_shift_call_wp hAshrc (fun _ _ _ _ _ _ _ h => h)
+        hw_lt hw32 hoom0 hni_lt hok hlp_cap hinv ha_le ha_sd
+        (fun j hj => by
+          simp only [hw32, hb32]; split <;> exact ha_wf _ (by c0_grind)) hnd
+        (fun v j hj => by
+          simp only [hw32, hb32, BVUnOp.eval]; rw [dsm_getLsbD_ashrc v b j hj]
+          split <;> simp only [Nat.add_sub_cancel_left])
+        (fun j hj => by
+          simp only [hw32, hb32]; split <;> exact ⟨Nat.le_add_right .., by c0_grind⟩)
+        (hunf_so _ _ hm_so) hQ
+
+private theorem dsm_var_shift_call_wp {pin : Bool} {Γ : Env}
+    {fn : Sym} {sp : Spec [i64, i32, i32, i32, i32] [i32]}
+    {h : BitVec 64} {nodeIdx aOff bOff : BitVec 32} {Q : Post [.bool]} {X : XPost}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
+    {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
+    {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig} {atomBases sliceOffs : List (BitVec 32)}
+    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
+    {m : Mem 64} {w nw : Nat} {ea : BVExpr w} {eb : BVExpr nw} {e : BVExpr w}
+    (sem : BitVec (BitVec.ofNat 32 w).toNat → BitVec (BitVec.ofNat 32 nw).toNat →
+      BitVec (BitVec.ofNat 32 w).toNat)
+    (hFn : Γ.Has fn sp)
+    (hsp : ∀ m0 Q0 X0,
+      bvBlastBinOpSpecBody h aOff (BitVec.ofNat 32 w) bOff (BitVec.ofNat 32 nw)
+        true sem false m0 Q0 →
+      sp (h, aOff, BitVec.ofNat 32 w, bOff, BitVec.ofNat 32 nw, ()) m0 Q0 X0)
+    (hw_lt : w < 4294967296) (hw32 : (BitVec.ofNat 32 w).toNat = w)
+    (hnw_lt : nw < 4294967296) (hnw32 : (BitVec.ofNat 32 nw).toNat = nw)
+    (hoom0 : hdr.oom = 0#32) (hni_lt : nodeIdx.toNat < cfg.n_nodes)
+    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (haig : AigInv hdr g aigWords htSlots) (hlp_cap : litsPool.length = hdr.lits_cap.toNat)
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool nodeIdx.toNat)
+    (ha_wf : SliceLitsWf g litsPool aOff.toNat w) (hb_wf : SliceLitsWf g litsPool bOff.toNat nw)
+    (ha_sd : ∀ assign : BVExpr.Assignment,
+      SliceDenotes g (atomAssign progBytes assign) (litsSlice litsPool aOff.toNat w)
+        (ea.eval assign))
+    (hb_sd : ∀ assign : BVExpr.Assignment,
+      SliceDenotes g (atomAssign progBytes assign) (litsSlice litsPool bOff.toNat nw)
+        (eb.eval assign))
+    (hnd : nodes.get? nodeIdx.toNat = some (.bv w e))
+    (hcast : ∀ assign : BVExpr.Assignment,
+      sem
+        (BitVec.cast (m := (BitVec.ofNat 32 w).toNat)
+          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]) (ea.eval assign))
+        (BitVec.cast (m := (BitVec.ofNat 32 nw).toNat)
+          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnw_lt]) (eb.eval assign)) =
+      BitVec.cast (m := (BitVec.ofNat 32 w).toNat)
+        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]) (e.eval assign))
+    (hm : (bytes progPtr progBytes ⋆
+      bvBlastMemAt h cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m)
+    (hQ : BvEvalSubQGen pin h cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases nodeIdx R Q) :
+    wp Γ Q X (.call (as := [i64, i32, i32, i32, i32]) (bs := [i32]) fn
+      (Arg.var h, Arg.var aOff, Arg.var (BitVec.ofNat 32 w),
+       Arg.var bOff, Arg.var (BitVec.ofNat 32 nw), ())
+      fun (p : BitVec 32 × Unit) => dsm_call_tail h nodeIdx hdr.slice_off_ptr p.1) m := by
+  have _ : nodeIdx.toNat < sliceOffs.length := hok.so_len ▸ hni_lt
+  have _ := hok.hdr_so
+  refine wp_call_of_spec _ _ (hFn _ _ _ _ ?_); dsimp only [vals, Arg.val]
+  refine hsp _ _ _ ⟨hdr, g, aigWords, htSlots, litsPool, _, haig, hlp_cap,
+    fun hf => absurd hf Bool.false_ne_true,
+    fun _ _ _ _ => ⟨by rw [hw32]; exact ha_wf, by rw [hnw32]; exact hb_wf⟩,
+    blast_full_focus hok.hdr_aig hok.hdr_ht hok.hdr_lits hm, ?_⟩
+  clear hm
+  intro res hdr1 g1 aw1 ht1 lp1 m1 hfr1 hext1 haig1 hlp1 hlits_le hlcap_fn hpres1 _ _ hok_res hm1
+  have hok1 := bvWorkspaceOk_of_smOpsFrame hok hfr1 haig1 hlp1
+  have hm1_b := blast_full_unfocus hok1.hdr_aig hok1.hdr_ht hok1.hdr_lits hm1
+  obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b; clear hm1 hm1_b
+  dsimp only [dsm_call_tail, Prod.fst]
+  sym =>
+    fsteps
+    · tactic => exact dsm_aig_oom hok1 haig1 hfr1 hext1 hinv (hunf_p _ _ hm_p) hQ
+    · tactic =>
+        rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
+        have hoom1 : hdr1.oom = 0#32 := by c0_grind
+        obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
+        have hlcap1 := hlcap_fn (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
+        refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
+          hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (sep_ac hm_st)) hQ
+        exact dsm_shift_mul_sd hw_lt hnw_lt ha_sd hb_sd hsd1 hcast
 
 private theorem dsm_mul_sub_wp {pin : Bool} {Γ : Env}
     (hMul : Γ.Has "bv_blast_mul" bvBlastMulSpec)
@@ -803,45 +885,22 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
               (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop19]; unfold opShl opAshr; decide)
             dsimp only at hsh; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hsh
             rcases hsh with ⟨ha_lt_ni, hb_lt_ni, ea, eb, hga, hgb, hnd_f, _, _⟩
-            have hnd := hnd_f hop19
             refine drv_read_step hRead hfit' (drv0_node_width_read hinv hok hb_lt hb_lt_ni hni_lt)
               hpb.val ?_; clear hpb
             let nw_n := u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * b + 1)
             have hnw_lt : nw_n < 4294967296 := u32At_lt ..
-            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnw_lt]
+            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n :=
+              (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt hnw_lt)
             obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
             obtain ⟨hb_so, _, hb_wf, hb_sd⟩ := drv_child_sm_ok hb_lt hb_lt_ni hoom0 hinv hni_lt hgb
             obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
             sym =>
               fsteps
               tactic =>
-                have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-                refine wp_call_of_spec _ _ (hShl _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-                refine ⟨hdr, g, aigWords, htSlots, litsPool, _, haig, hlp_cap,
-                  fun hf => absurd hf Bool.false_ne_true,
-                  fun _ _ _ _ => ⟨by rw [hw32]; exact ha_wf, by rw [hnw32]; exact hb_wf⟩,
-                  blast_full_focus hok.hdr_aig hok.hdr_ht hok.hdr_lits hm, ?_⟩
-                intro res hdr1 g1 aw1 ht1 lp1 m1 hfr1 hext1 haig1 hlp1 hlits_le hlcap_fn hpres1
-                  _ _ hok_res hm1
-                have hok1 := bvWorkspaceOk_of_smOpsFrame hok hfr1 haig1 hlp1
-                have hm1_b := blast_full_unfocus hok1.hdr_aig hok1.hdr_ht hok1.hdr_lits hm1
-                obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b
-                clear hm1 hm1_b
-                sym =>
-                  fsteps
-                  · tactic => exact dsm_aig_oom hok1 haig1 hfr1 hext1 hinv (hunf_p _ _ hm_p) hQ
-                  · tactic =>
-                      rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-                      have hoom1 : hdr1.oom = 0#32 := by c0_grind
-                      obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
-                      have hlcap1 := hlcap_fn
-                        (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
-                      refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
-                        hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
-                      exact dsm_shift_mul_sd hw_lt hnw_lt ha_sd hb_sd hsd1
-                        (fun _ => bv_shl_cast hw32.symm hnw32.symm ..)
+                exact dsm_var_shift_call_wp (· <<< ·) hShl (fun _ _ _ h => h)
+                  hw_lt hw32 hnw_lt hnw32 hoom0 hni_lt
+                  hok haig hlp_cap hinv ha_wf hb_wf ha_sd hb_sd (hnd_f hop19)
+                  (fun _ => bv_shl_cast hw32.symm hnw32.symm ..) (hunf_so _ _ hm_so) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr
             have hop20 : op = opUshr := op_eq_of_bv32 hop_lt (by unfold opUshr; c0_grind)
@@ -850,45 +909,22 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
               (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop20]; unfold opUshr opAshr; decide)
             dsimp only at hsh; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hsh
             rcases hsh with ⟨ha_lt_ni, hb_lt_ni, ea, eb, hga, hgb, _, hnd_f, _⟩
-            have hnd := hnd_f hop20
             refine drv_read_step hRead hfit' (drv0_node_width_read hinv hok hb_lt hb_lt_ni hni_lt)
               hpb.val ?_; clear hpb
             let nw_n := u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * b + 1)
             have hnw_lt : nw_n < 4294967296 := u32At_lt ..
-            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnw_lt]
+            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n :=
+              (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt hnw_lt)
             obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
             obtain ⟨hb_so, _, hb_wf, hb_sd⟩ := drv_child_sm_ok hb_lt hb_lt_ni hoom0 hinv hni_lt hgb
             obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
             sym =>
               fsteps
               tactic =>
-                have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-                refine wp_call_of_spec _ _ (hUshr _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-                refine ⟨hdr, g, aigWords, htSlots, litsPool, _, haig, hlp_cap,
-                  fun hf => absurd hf Bool.false_ne_true,
-                  fun _ _ _ _ => ⟨by rw [hw32]; exact ha_wf, by rw [hnw32]; exact hb_wf⟩,
-                  blast_full_focus hok.hdr_aig hok.hdr_ht hok.hdr_lits hm, ?_⟩
-                intro res hdr1 g1 aw1 ht1 lp1 m1 hfr1 hext1 haig1 hlp1 hlits_le hlcap_fn hpres1
-                  _ _ hok_res hm1
-                have hok1 := bvWorkspaceOk_of_smOpsFrame hok hfr1 haig1 hlp1
-                have hm1_b := blast_full_unfocus hok1.hdr_aig hok1.hdr_ht hok1.hdr_lits hm1
-                obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b
-                clear hm1 hm1_b
-                sym =>
-                  fsteps
-                  · tactic => exact dsm_aig_oom hok1 haig1 hfr1 hext1 hinv (hunf_p _ _ hm_p) hQ
-                  · tactic =>
-                      rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-                      have hoom1 : hdr1.oom = 0#32 := by c0_grind
-                      obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
-                      have hlcap1 := hlcap_fn
-                        (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
-                      refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
-                        hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
-                      exact dsm_shift_mul_sd hw_lt hnw_lt ha_sd hb_sd hsd1
-                        (fun _ => bv_ushr_cast hw32.symm hnw32.symm ..)
+                exact dsm_var_shift_call_wp (· >>> ·) hUshr (fun _ _ _ h => h)
+                  hw_lt hw32 hnw_lt hnw32
+                  hoom0 hni_lt hok haig hlp_cap hinv ha_wf hb_wf ha_sd hb_sd (hnd_f hop20)
+                  (fun _ => bv_ushr_cast hw32.symm hnw32.symm ..) (hunf_so _ _ hm_so) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr
             have hop21 : op = opAshr := op_eq_of_bv32 hop_lt (by unfold opAshr; c0_grind)
@@ -897,45 +933,22 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
               (by rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hop21]; unfold opAshr; decide)
             dsimp only at hsh; rw [← hinv.nv_eq, ← hinv.nc_eq, hop_eq, hw_eq, ha_eq, hb_eq] at hsh
             rcases hsh with ⟨ha_lt_ni, hb_lt_ni, ea, eb, hga, hgb, _, _, hnd_f⟩
-            have hnd := hnd_f hop21
             refine drv_read_step hRead hfit' (drv0_node_width_read hinv hok hb_lt hb_lt_ni hni_lt)
               hpb.val ?_; clear hpb
             let nw_n := u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * b + 1)
             have hnw_lt : nw_n < 4294967296 := u32At_lt ..
-            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnw_lt]
+            have hnw32 : (BitVec.ofNat 32 nw_n).toNat = nw_n :=
+              (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt hnw_lt)
             obtain ⟨ha_so, _, ha_wf, ha_sd⟩ := drv_child_sm_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
             obtain ⟨hb_so, _, hb_wf, hb_sd⟩ := drv_child_sm_ok hb_lt hb_lt_ni hoom0 hinv hni_lt hgb
             obtain ⟨F_so, hm_so, hunf_so⟩ := blast_so_only_focus hok.hdr_so hm; clear hm
             sym =>
               fsteps
               tactic =>
-                have hm := hunf_so _ _ hm_so; clear F_so hm_so hunf_so
-                refine wp_call_of_spec _ _ (hAshr _ _ _ _ ?_); try dsimp only [vals, Arg.val]
-                refine ⟨hdr, g, aigWords, htSlots, litsPool, _, haig, hlp_cap,
-                  fun hf => absurd hf Bool.false_ne_true,
-                  fun _ _ _ _ => ⟨by rw [hw32]; exact ha_wf, by rw [hnw32]; exact hb_wf⟩,
-                  blast_full_focus hok.hdr_aig hok.hdr_ht hok.hdr_lits hm, ?_⟩
-                intro res hdr1 g1 aw1 ht1 lp1 m1 hfr1 hext1 haig1 hlp1 hlits_le hlcap_fn hpres1
-                  _ _ hok_res hm1
-                have hok1 := bvWorkspaceOk_of_smOpsFrame hok hfr1 haig1 hlp1
-                have hm1_b := blast_full_unfocus hok1.hdr_aig hok1.hdr_ht hok1.hdr_lits hm1
-                obtain ⟨F_p, hm_p, hunf_p⟩ := blast_hdr_so_only_focus hok.hdr_so hm1_b
-                clear hm1 hm1_b
-                sym =>
-                  fsteps
-                  · tactic => exact dsm_aig_oom hok1 haig1 hfr1 hext1 hinv (hunf_p _ _ hm_p) hQ
-                  · tactic =>
-                      rename_i m_st pk pk_h _ hm_st; rw [pk_h] at hm_st
-                      have hoom1 : hdr1.oom = 0#32 := by c0_grind
-                      obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
-                      have hlcap1 := hlcap_fn
-                        (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
-                      refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
-                        hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
-                      exact dsm_shift_mul_sd hw_lt hnw_lt ha_sd hb_sd hsd1
-                        (fun _ => bv_ashr_cast hw32.symm hnw32.symm ..)
+                exact dsm_var_shift_call_wp BitVec.sshiftRight' hAshr (fun _ _ _ h => h)
+                  hw_lt hw32 hnw_lt hnw32
+                  hoom0 hni_lt hok haig hlp_cap hinv ha_wf hb_wf ha_sd hb_sd (hnd_f hop21)
+                  (fun _ => bv_ashr_cast hw32.symm hnw32.symm ..) (hunf_so _ _ hm_so) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr hpb
             have hop7 : op = opMul := op_eq_of_bv32 hop_lt (by unfold opMul; c0_grind)

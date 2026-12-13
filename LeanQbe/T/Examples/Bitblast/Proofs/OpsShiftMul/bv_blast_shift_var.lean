@@ -15,7 +15,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_shift_var
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ShiftHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_shift_var` (`Proofs.OpsShiftMul.bv_blast_shift_var`)

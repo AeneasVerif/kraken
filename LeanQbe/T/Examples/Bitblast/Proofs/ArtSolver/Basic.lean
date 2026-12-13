@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 public import LeanQbe.T.Examples.CircuitLib.AigBridge
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

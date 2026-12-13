@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -22,6 +22,7 @@ Factoring `wp_writeLitGrow`, `wp_writeEndGrow`, `wp_writeClause{1,2,3}`,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
@@ -126,7 +127,7 @@ public theorem wp_writeClause1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       ← BitVec.ofNat_add, ← hcb_len]
   rw [hcur2]; rw [hcur2, List.append_assoc] at hm2; exact hk m2 hm2
 
-public theorem wp_writeClause2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_writeClause2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
     (base cur : BitVec 64) (pref : List UInt8) (l1 l2 : BitVec 32) (restLen : Nat)
@@ -163,7 +164,7 @@ public theorem wp_writeClause2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (by dsimp only [lb1, lb2] at hcur1_nat ⊢; rw [hcur1_nat]; c0_grind) hm1 cont fun m2 hm2 => ?_
   simp only [List.append_assoc] at hk hm2 ⊢; exact hk m2 hm2
 
-public theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
     (base cur : BitVec 64) (pref : List UInt8) (l1 l2 l3 : BitVec 32) (restLen : Nat)
@@ -207,7 +208,7 @@ public theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (by dsimp only [lb1, lb2, lb3] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 cont fun m2 hm2 => ?_
   simp only [List.append_assoc] at hk hm2 ⊢; exact hk m2 hm2
 
-public theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
     (base cur : BitVec 64) (pref : List UInt8) (v63 l0 l1 : BitVec 32)

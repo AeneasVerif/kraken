@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_check_main
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_bytes
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
@@ -34,47 +34,9 @@ open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
-private theorem bv64_pad_eq (p : BitVec 64) :
-    (((8 : BitVec 64) - (p &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =
-      (8 - p.toNat % 8) % 8 := by
-  have h1 : (p &&& (7 : BitVec 64)).toNat = p.toNat % 8 := by
-    rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl]
-    simpa using Nat.and_two_pow_sub_one_eq_mod p.toNat 3
-  have hsub : ((8 : BitVec 64) - (p &&& (7 : BitVec 64))).toNat = 8 - p.toNat % 8 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [show ((8 : BitVec 64)).toNat = 8 from rfl]; omega)),
-      show ((8 : BitVec 64)).toNat = 8 from rfl, h1]
-  rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl, hsub]
-  simpa using Nat.and_two_pow_sub_one_eq_mod (8 - p.toNat % 8) 3
-
-private theorem bv64_ult_sub_max_toNat {p cap : BitVec 64} {len : Nat} (hlen : cap.toNat = len)
-    (h : ¬ ((18446744073709551615 : BitVec 64) - p).toNat < cap.toNat) :
-    p.toNat + len < 2 ^ 64 := by
-  have := p.isLt
-  have hmax : ((18446744073709551615 : BitVec 64)).toNat = 2 ^ 64 - 1 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hmax, hlen] at h
-  omega
-
-private theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
-    (h : ¬ workLen.toNat <
-      ((((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat +
-        BitVec.toNat (776 : BitVec 64)) % 2 ^ 64) :
-    (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat := by
-  have hpad := bv64_pad_eq workPtr
-  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
-  have h776 : BitVec.toNat (776 : BitVec 64) = 776 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [hpad, h776, Nat.mod_eq_of_lt (by omega)] at h
-  omega
-
-private theorem bv64_pad_bv_eq (workPtr : BitVec 64) :
-    (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))) =
-      BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8) := by
-  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
-  apply BitVec.eq_of_toNat_eq
-  rw [bv64_pad_eq, BitVec.toNat_ofNat]
-  exact (Nat.mod_eq_of_lt (by omega)).symm
+private abbrev bv64_pad_eq := bv64_pad8_toNat
+private abbrev bv64_ult_sub_max_toNat := @bv64_sub_max_fit
+private abbrev bv64_pad_bv_eq := bv64_pad8_bv
 
 private theorem bv64_avail_sub_eq {workLen : BitVec 64} {padNat : Nat}
     (hpad : padNat < 8) (hlen : padNat + 776 ≤ workLen.toNat) :
@@ -93,13 +55,6 @@ private theorem zeroArCtxState_lengths : ArCtxLengthsOk zeroArCtxState := by
 
 private theorem hiddenZeroState_lengths : ArCtxLengthsOk hiddenZeroState := by
   unfold hiddenZeroState; exact zeroArCtxState_lengths
-
-private theorem bytes_to_arCtxMem_of_eq {cx : BitVec 64} {r : ArCtx} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes cx r.toBytes ⋆ R) m) (hr : r = s.toArCtx) (hl : ArCtxLengthsOk s) :
-    (arCtxMem cx s ⋆ R) m := by
-  rw [hr] at hm
-  exact sep_mono (fun m0 h0 => arCtxMem_of_bytes_rule cx s hl m0 h0) hm
 
 c0_subexpr! checkBytesLoopExpr from arisca_check_bytes_body at
   [letSkip, jnzF, letSkip, jnzF, letSkip, jnzF, letSkip 2, jnzF,

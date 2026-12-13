@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2Loop
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RCombine
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RSort
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

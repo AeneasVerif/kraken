@@ -6,8 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
+public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -362,5 +363,42 @@ public theorem validNodeAt_ite {bs : List UInt8} {nVars nCwords idx : Nat}
     bv_ite_f (by simp; omega), bv_ite_f (by simp; omega), bv_ite_f (by omega),
     bv_ite_f (by simp [hw]), bv_ite_f (by omega), bv_ite_f (by simp; omega),
     bv_ite_f (by simp; omega), bv_ite_f (by simp; omega), bv_ite_f (by omega)]
+
+public theorem bv_nodesOff64_eq {nv nc : Nat} (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) :
+    ((8 : BitVec 64) + ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)) +
+      (BitVec.ofNat 32 nc).setWidth 64).toNat = nodesOff nv nc := by
+  unfold nodesOff
+  have hsh : ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)).toNat = 2 * nv := by
+    rw [BitVec.toNat_shiftLeft, bv32_ofNat_zext64_toNat hnv, Nat.shiftLeft_eq, Nat.pow_one,
+      Nat.mod_eq_of_lt (by omega)]; omega
+  rw [BitVec.toNat_add, BitVec.toNat_add, show (8 : BitVec 64).toNat = 8 from rfl, hsh,
+    bv32_ofNat_zext64_toNat hnc, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+public theorem bv_nodeWord64_eq {nv nc idx : Nat}
+    (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) (hidx : idx < 2 ^ 32) :
+    (((8 : BitVec 64) + ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)) +
+        (BitVec.ofNat 32 nc).setWidth 64) +
+      (BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64)).toNat = nodesOff nv nc + 5 * idx := by
+  have hm : ((BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64)).toNat = 5 * idx := by
+    rw [BitVec.toNat_mul, bv32_ofNat_zext64_toNat hidx, show (5 : BitVec 64).toNat = 5 from rfl,
+      Nat.mod_eq_of_lt (by omega)]; omega
+  rw [BitVec.toNat_add, bv_nodesOff64_eq hnv hnc, hm,
+    Nat.mod_eq_of_lt (by unfold nodesOff; omega)]
+
+public theorem bv_read_const_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hRead : Γ.Has "bv_read_u32" Spec.Validate.bvReadU32Spec)
+    {progPtr : BitVec 64} {progBytes : List UInt8}
+    {R : Mem 64 → Prop} {args : Tup (Arg Val) [i64, i64]}
+    (hfit : progPtr.toNat + progBytes.length < 2 ^ 64)
+    (hm : (bytes progPtr progBytes ⋆ R) m) (k : Nat)
+    (hp : (vals args).1 = progPtr) (hk : (vals args).2.1.toNat = k)
+    (hlen : 4 * (k + 1) ≤ progBytes.length)
+    {cont : Tup Val [i32] → Expr Val Cont rs}
+    (hcont : wp Γ Q X (cont (BitVec.ofNat 32 (u32At progBytes k), ())) m) :
+    wp Γ Q X (.call "bv_read_u32" args cont) m := by
+  dsimp only [vals] at hp hk; subst hp
+  refine wp_call_of_spec args cont (hRead _ _ _ _ ⟨progBytes, R, hfit, ?_, hm, ?_⟩)
+  · rwa [hk]
+  · rwa [hk]
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-public import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -42,14 +42,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 
 /-! ## 1. `rsMem` & Prefix Congruence Helpers -/
-
-public theorem rsMem_unfold (s : ArCtxState) (rsM : List (BitVec 32))
-    (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) :
-    rsMem s rsM rsL rsH rsPool =
-      (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
-       array (t := i32) s.rs_pool rsPool ⋆
-       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
 
 public theorem polyEval_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}
@@ -215,13 +207,13 @@ public theorem flipCount_le_length (flippedArr : List (BitVec 8)) (xs : List Nat
     rw [flipCount_cons, List.length_cons]
     split <;> omega
 
-public theorem monoValL_append (σ : Nat → Bool) (xs ys : List Nat) :
+private theorem monoValL_append (σ : Nat → Bool) (xs ys : List Nat) :
     monoValL σ (xs ++ ys) = (monoValL σ xs && monoValL σ ys) := by
   induction xs with
   | nil => simp [monoValL]
   | cons x xs ih => simp [monoValL, ih, Bool.and_assoc]
 
-public theorem monoValL_dedupPush (σ : Nat → Bool) (acc : List Nat) (x : Nat) :
+private theorem monoValL_dedupPush (σ : Nat → Bool) (acc : List Nat) (x : Nat) :
     monoValL σ (dedupPush acc x) = (monoValL σ acc && σ x) := by
   unfold dedupPush
   by_cases h : acc.getLast? = some x
@@ -234,12 +226,12 @@ public theorem monoValL_dedupPush (σ : Nat → Bool) (acc : List Nat) (x : Nat)
     · simp
   · rw [ite_eq_right h, monoValL_append, monoValL_cons, monoValL_nil, Bool.and_true]
 
-public theorem dedupPush_length_le (acc : List Nat) (x : Nat) :
+private theorem dedupPush_length_le (acc : List Nat) (x : Nat) :
     (dedupPush acc x).length ≤ acc.length + 1 := by
   unfold dedupPush
   split <;> simp
 
-public theorem mem_dedupPush (acc : List Nat) (x y : Nat) :
+private theorem mem_dedupPush (acc : List Nat) (x y : Nat) :
     y ∈ dedupPush acc x → y ∈ acc ∨ y = x := by
   unfold dedupPush
   split
@@ -249,7 +241,7 @@ public theorem mem_dedupPush (acc : List Nat) (x y : Nat) :
     · exact Or.inl h1
     · exact Or.inr (List.mem_singleton.mp h2)
 
-public theorem expandFold_shift (flippedArr : List (BitVec 8)) (S d : Nat)
+private theorem expandFold_shift (flippedArr : List (BitVec 8)) (S d : Nat)
     (xs acc : List Nat) (fi par : Nat) :
     let r1 := xs.foldl (expandStep flippedArr S) (acc, fi + d, par)
     let r2 := xs.foldl (expandStep flippedArr (S / 2 ^ d)) (acc, fi, par)
@@ -286,7 +278,7 @@ public theorem expandFold_len_le (flippedArr : List (BitVec 8)) (S : Nat)
     · have := ih (dedupPush acc x) fi par
       have hd := dedupPush_length_le acc x; omega
 
-public theorem expandFold_symsBound (flippedArr : List (BitVec 8)) (S bd : Nat)
+private theorem expandFold_symsBound (flippedArr : List (BitVec 8)) (S bd : Nat)
     (xs acc : List Nat) (fi par : Nat)
     (hacc : ∀ z ∈ acc, z / 2 < bd) (hxs : ∀ x ∈ xs, x / 2 < bd) :
     ∀ y ∈ (xs.foldl (expandStep flippedArr S) (acc, fi, par)).1, y / 2 < bd := by
@@ -567,7 +559,7 @@ private theorem loadVal_arr8_idx {a base : BitVec 64} {xs : List (BitVec 8)} {i 
   rw [ha']
   exact loadVal_array (t := i8) (by decide) hi hm
 
-public theorem wp_load_arr8_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_load_arr8_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32} {R : Mem 64 → Prop}
     (ha : a.val = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
@@ -625,7 +617,7 @@ public theorem pass2_dedup_slice_ok {rpool : List (BitVec 32)} {rp mlen : Nat}
         rw [hacc_eq p hplt, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
           List.getElem?_append_left hplt]
 
-public theorem pass2_finalize_slice {rpool : List (BitVec 32)} {rp mlen : Nat}
+private theorem pass2_finalize_slice {rpool : List (BitVec 32)} {rp mlen : Nat}
     {acc : List Nat}
     (hrp_len : rp + mlen + 1 ≤ rpool.length) (_hacc_len : acc.length ≤ mlen)
     (hacc32 : acc.length < 2 ^ 32)
@@ -655,7 +647,7 @@ public theorem pass2_finalize_slice {rpool : List (BitVec 32)} {rp mlen : Nat}
     rw [getD_set_eq rpool 0#32 _ hrp_lt, ite_eq_right (by omega), hacc_eq p hp1,
       getD_eq_getElem acc 0 hp1]
 
-public theorem expandFold_par_xor (flippedArr : List (BitVec 8)) (S : Nat)
+private theorem expandFold_par_xor (flippedArr : List (BitVec 8)) (S : Nat)
     (xs acc : List Nat) (fi par b : Nat) :
     let r1 := xs.foldl (expandStep flippedArr S) (acc, fi, par ^^^ b)
     let r2 := xs.foldl (expandStep flippedArr S) (acc, fi, par)
@@ -757,7 +749,7 @@ private theorem expandFold_pairwise_aux (flippedArr : List (BitVec 8)) (S fi par
         · have := lt_of_le_of_lt (hacc_x a ha0) (hxs.1 y hy); omega
         · have := hxs.1 y hy; omega
 
-public theorem expandFold_pairwise (flippedArr : List (BitVec 8)) (S fi par : Nat) (xs : List Nat)
+private theorem expandFold_pairwise (flippedArr : List (BitVec 8)) (S fi par : Nat) (xs : List Nat)
     (hxs : xs.Pairwise (· < ·)) :
     (xs.foldl (expandStep flippedArr S) ([], fi, par)).1.Pairwise (· < ·) :=
   expandFold_pairwise_aux flippedArr S fi par xs [] hxs (List.Pairwise.nil)

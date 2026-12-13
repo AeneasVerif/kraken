@@ -9,8 +9,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate_node
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_validate` (`Proofs.Validate.bv_validate`)
@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
@@ -46,40 +47,9 @@ private theorem bv64_and3_eq_zero (x : BitVec 64) :
       Nat.and_two_pow_sub_one_eq_mod]
   rw [h1]
 
-private theorem u64max_sub_bv (p : BitVec 64) :
-    (18446744073709551615 : BitVec 64) - p = BitVec.ofNat 64 (2 ^ 64 - 1 - p.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  have hmax : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
-  have hle : p ≤ (18446744073709551615 : BitVec 64) := by
-    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  rw [BitVec.toNat_sub_of_le hle, hmax, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-private theorem val_u32_zext64 (x : Nat) (hx : x < 2 ^ 32) :
-    ((BitVec.ofNat 32 x).setWidth 64).toNat = x := by
-  rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
-
-private theorem val_nodesOff_eq (nv nc : Nat) (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) :
-    ((8 : BitVec 64) + ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)) +
-      (BitVec.ofNat 32 nc).setWidth 64).toNat = nodesOff nv nc := by
-  unfold nodesOff
-  have hsh : ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)).toNat = 2 * nv := by
-    rw [BitVec.toNat_shiftLeft, val_u32_zext64 nv hnv, Nat.shiftLeft_eq, Nat.pow_one,
-      Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
-  rw [BitVec.toNat_add, BitVec.toNat_add, show (8 : BitVec 64).toNat = 8 from rfl, hsh,
-    val_u32_zext64 nc hnc, Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
-
-private theorem val_rootOff_eq (nv nc rt : Nat)
-    (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) (hrt : rt < 2 ^ 32) :
-    (((8 : BitVec 64) + ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)) +
-        (BitVec.ofNat 32 nc).setWidth 64) +
-      (BitVec.ofNat 32 rt).setWidth 64 * (5 : BitVec 64)).toNat = nodesOff nv nc + 5 * rt := by
-  have hm : ((BitVec.ofNat 32 rt).setWidth 64 * (5 : BitVec 64)).toNat = 5 * rt := by
-    rw [BitVec.toNat_mul, val_u32_zext64 rt hrt, show (5 : BitVec 64).toNat = 5 from rfl,
-      Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
-  rw [BitVec.toNat_add, val_nodesOff_eq nv nc hnv hnc, hm,
-    Nat.mod_eq_of_lt (by unfold nodesOff; c0_grind)]
+private abbrev u64max_sub_bv := bv64_max_sub_eq
+private abbrev val_nodesOff_eq (nv nc : Nat) := @bv_nodesOff64_eq nv nc
+private abbrev val_rootOff_eq (nv nc rt : Nat) := @bv_nodeWord64_eq nv nc rt
 
 private theorem val_tot_words_bv (nv nn nc : Nat)
     (hnv : nv < 2 ^ 32) (hnn : nn < 2 ^ 32) (hnc : nc < 2 ^ 32) :
@@ -88,27 +58,14 @@ private theorem val_tot_words_bv (nv nn nc : Nat)
       (BitVec.ofNat 32 nn).setWidth 64 * (5 : BitVec 64)) <<< (2 : Nat)) =
       BitVec.ofNat 64 (4 * (8 + 2 * nv + nc + 5 * nn)) := by
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_shiftLeft, val_rootOff_eq nv nc nn hnv hnc hnn, Nat.shiftLeft_eq,
+  rw [BitVec.toNat_shiftLeft, bv_nodeWord64_eq hnv hnc hnn, Nat.shiftLeft_eq,
     BitVec.toNat_ofNat]
   unfold nodesOff
   have hlt : (8 + 2 * nv + nc + 5 * nn) * 2 ^ 2 < 2 ^ 64 := by c0_grind
   have hlt' : 4 * (8 + 2 * nv + nc + 5 * nn) < 2 ^ 64 := by c0_grind
   rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt hlt']; c0_grind
 
-private theorem val_read_const_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {progPtr : BitVec 64} {progBytes : List UInt8}
-    {R : Mem 64 → Prop} {args : Tup (Arg Val) [i64, i64]}
-    (hfit : progPtr.toNat + progBytes.length < 2 ^ 64)
-    (hm : (bytes progPtr progBytes ⋆ R) m) (k : Nat)
-    (hp : (vals args).1 = progPtr) (hk : (vals args).2.1.toNat = k)
-    (hlen : 4 * (k + 1) ≤ progBytes.length)
-    {cont : Tup Val [i32] → Expr Val Cont rs}
-    (hcont : wp Γ Q X (cont (BitVec.ofNat 32 (u32At progBytes k), ())) m) :
-    wp Γ Q X (.call "bv_read_u32" args cont) m := by
-  dsimp only [vals] at hp hk; subst hp
-  refine wp_call_of_spec args cont (hRead _ _ _ _ ⟨progBytes, R, hfit, ?_, hm, ?_⟩)
-  · rwa [hk]
-  · rwa [hk]
+private abbrev val_read_const_step := @bv_read_const_step
 
 private theorem bv_validate_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
     {progPtr progLen : BitVec 64} {progBytes : List UInt8} {R : Mem 64 → Prop}

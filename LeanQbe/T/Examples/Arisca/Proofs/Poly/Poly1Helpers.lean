@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -22,6 +22,7 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero hub imports, zero `public sec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
@@ -94,7 +95,7 @@ public theorem getD_set_eq {α : Type} (xs : List α) (d v : α) {i j : Nat} (hi
 
 /-! ## 2. `array64` WP Helpers & Pure Permutation / `nonBx` Lemmas -/
 
-public theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 64)} {i : BitVec 32} {R : Mem 64 → Prop}
     (ha : a.val = base + BitVec.setWidth 64 i * 8)
@@ -103,7 +104,7 @@ public theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
   cases a <;> simp only [Arg.val] at ha <;> subst ha <;>
     (sym => fstep; ftactic => simpa using hk)
 
-public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64} {k : Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 64)} {idx : BitVec 32} {R : Mem 64 → Prop}
     (hv : v.val = val) (ha : a.val = base + BitVec.setWidth 64 idx * 8)
@@ -113,7 +114,7 @@ public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   cases v <;> cases a <;> simp only [Arg.val] at hv ha <;> subst hv ha <;>
     (sym => fstep; ftactic => exact hk _ (by framecalc))
 
-public theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
+private theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     (List.range (a + b)).map f =
       (List.range a).map f ++ (List.range b).map (fun t => f (a + t)) := by
   induction b with
@@ -122,7 +123,7 @@ public theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     rw [← Nat.add_assoc, List.range_succ, List.map_append, List.map_singleton, ih,
       List.range_succ, List.map_append, List.map_singleton, List.append_assoc]
 
-public theorem list_perm_middle_move {α : Type} (l1 l2 l3 : List α) (x : α) :
+private theorem list_perm_middle_move {α : Type} (l1 l2 l3 : List α) (x : α) :
     ((l1 ++ [x]) ++ l2 ++ l3).Perm (l1 ++ (x :: l2) ++ l3) := by
   simp [List.append_assoc]
 
@@ -135,7 +136,7 @@ public theorem polyEvalIdxOf_split_one (nOut : Nat) (σ : Nat → Bool) (pool mO
   rw [Nat.add_comm 1 n] at h
   rw [h, polyEvalIdxOf_succ, polyEvalIdxOf_nil, BitVec.zero_add, Nat.add_zero]
 
-public theorem polyEvalIdxOf_congr_coeff {nOut : Nat} {σ : Nat → Bool}
+private theorem polyEvalIdxOf_congr_coeff {nOut : Nat} {σ : Nat → Bool}
     {pool mOff : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}
     {ix1 ix2 : List (BitVec 32)} {lo n : Nat}
     (hx : ∀ t < n, ix1.getD (lo + t) 0#32 = ix2.getD (lo + t) 0#32)
@@ -153,7 +154,7 @@ public theorem polyEvalIdxOf_congr_coeff {nOut : Nat} {σ : Nat → Bool}
     have hcn := hc n (Nat.lt_succ_self n)
     simp only [termEval, ← hxn, hcn.1, hcn.2]
 
-public theorem termEval_zero_coeff (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
+private theorem termEval_zero_coeff (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
     (cl ch : List (BitVec 64)) (idx : Nat)
     (hl : cl.getD idx 0#64 = 0#64) (hh : ch.getD idx 0#64 = 0#64) :
     termEval nOut σ pool mOff cl ch idx = 0#nOut := by
@@ -172,7 +173,7 @@ public theorem nonBxRangeSum_succ (nOut : Nat) (σ : Nat → Bool) (pool tm : Li
   simp only [nonBxRangeSum, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
   split <;> simp
 
-public theorem nonBxRangeSum_add (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
+private theorem nonBxRangeSum_add (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo a b : Nat) :
     nonBxRangeSum nOut σ pool tm tl th bx nb lo (a + b) =
       nonBxRangeSum nOut σ pool tm tl th bx nb lo a +
@@ -183,7 +184,7 @@ public theorem nonBxRangeSum_add (nOut : Nat) (σ : Nat → Bool) (pool tm : Lis
     rw [← Nat.add_assoc, nonBxRangeSum_succ, nonBxRangeSum_succ, ih, BitVec.add_assoc,
       show lo + (a + b) = lo + a + b by omega]
 
-public theorem nonBxRangeSum_split_one (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
+private theorem nonBxRangeSum_split_one (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo len : Nat) :
     nonBxRangeSum nOut σ pool tm tl th bx nb lo (len + 1) =
       (if (bx.take nb).any (fun x => x.toNat == lo) then 0#nOut
@@ -228,7 +229,7 @@ public theorem strictIncBelow.any_eq {bx : List (BitVec 32)} {nb n bp cur : Nat}
     have hbp' : bp < nb := of_decide_eq_true hbp
     exact ⟨bx.getD bp 0#32, ⟨bp, hbp', (getD_eq_getElem bx 0#32 (by omega)).symm⟩, hpeq⟩
 
-public theorem nonBxRangeSum_eq_polyEval_of_none {nOut : Nat} {σ : Nat → Bool}
+private theorem nonBxRangeSum_eq_polyEval_of_none {nOut : Nat} {σ : Nat → Bool}
     {pool tm : List (BitVec 32)} {tl th : List (BitVec 64)}
     {bx : List (BitVec 32)} {nb lo len : Nat}
     (hnone : ∀ t < len, (bx.take nb).any (fun x => x.toNat == lo + t) = false) :
@@ -375,7 +376,7 @@ public theorem tqMem_focus_ix (s : ArCtxState)
             show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
             hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs, hi1, hi2, hl1, hl2]; ac_rfl⟩
 
-public theorem merge_chunk_perm {aArr bArr : List (BitVec 32)} {lo p q o mid hi : Nat}
+private theorem merge_chunk_perm {aArr bArr : List (BitVec 32)} {lo p q o mid hi : Nat}
     (_hlo : lo ≤ p) (_hp : p ≤ mid) (_hmid : mid ≤ q) (_hq : q ≤ hi)
     (_ho : o = lo + (p - lo) + (q - mid))
     (hperm : ((List.range (o - lo)).map (fun t => (bArr.getD (lo + t) 0#32).toNat) ++
@@ -451,7 +452,7 @@ public theorem merge_chunk_perm {aArr bArr : List (BitVec 32)} {lo p q o mid hi 
     rw [← hcons] at hm
     exact hm.trans hperm
 
-public theorem mergeChunkPerm_done {aArr bOut : List (BitVec 32)} {lo hi : Nat}
+private theorem mergeChunkPerm_done {aArr bOut : List (BitVec 32)} {lo hi : Nat}
     (hlo_hi : lo ≤ hi)
     (hprev : ((List.range lo).map (fun t => (bOut.getD t 0#32).toNat)).Perm
       ((List.range lo).map (fun t => (aArr.getD t 0#32).toNat)))
@@ -553,7 +554,7 @@ public theorem ins_e_val {qn i2 : BitVec 32} (hi2_lt : i2.toNat < qn.toNat)
       simpa [BitVec.lt_def, hsub, show (16#32 : BitVec 32).toNat = 16 from rfl] using h
     simp only [h, ↓reduceIte, hadd]; omega
 
-public theorem merge_w_loop_bounds {qn : BitVec 32} {w : BitVec 64}
+private theorem merge_w_loop_bounds {qn : BitVec 32} {w : BitVec 64}
     (hw_lo : 16 ≤ w.toNat) (hw_lt : w.toNat < qn.toNat) (hq32 : qn.toNat + 16 < 2 ^ 32) :
     2 * w.toNat < 2 ^ 64 ∧ (w <<< 1#64).toNat = 2 * w.toNat ∧
       (w <<< 1#64).toNat ≤ 2 * max 16 qn.toNat := by
@@ -697,7 +698,7 @@ public theorem combine_idx_unmod {aFinal aCur : List (BitVec 32)}
     (by simpa [show idx < n by omega, ht_lt] using heqF)
   omega
 
-public theorem combine_emit_ok {nOut : Nat}
+private theorem combine_emit_ok {nOut : Nat}
     {srcPool qm : List (BitVec 32)} {ql qlCur qh qhCur : List (BitVec 64)}
     {aFinal aCur : List (BitVec 32)} {n k i j : Nat} {h0 : BitVec 32} {l h : BitVec 64}
     (_hk_le : k ≤ i) (hi_lt : i < n) (hj_lo : i + 1 ≤ j) (hj_le : j ≤ n)

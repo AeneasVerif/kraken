@@ -76,12 +76,12 @@ public abbrev opsCoreOwnSpecTable : List SpecEntry := Spec.OpsCore.specs
 public theorem specs_sigs :
     Spec.OpsCore.specs.map SpecEntry.sig = Src.OpsCore.fns.map Fn.sig := rfl
 
-public theorem opsCoreSpecTable_nodup : (opsCoreSpecTable.map SpecEntry.name).Nodup := by
+private theorem opsCoreSpecTable_nodup : (opsCoreSpecTable.map SpecEntry.name).Nodup := by
   simp only [opsCoreSpecTable, opsCoreOwnSpecTable, Spec.OpsCore.specs, opsCoreAigExternSpecs,
     List.map_cons, List.map_nil, List.cons_append, List.nil_append]
   decide
 
-public theorem opsCoreSpecTable_noExit : ∀ e ∈ opsCoreSpecTable, e.noExit = true := by
+private theorem opsCoreSpecTable_noExit : ∀ e ∈ opsCoreSpecTable, e.noExit = true := by
   intro e he
   simp only [opsCoreSpecTable, opsCoreOwnSpecTable, Spec.OpsCore.specs, opsCoreAigExternSpecs,
     List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -90,7 +90,7 @@ public theorem opsCoreSpecTable_noExit : ∀ e ∈ opsCoreSpecTable, e.noExit = 
       rfl
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
-public theorem opsCoreAigExternSpecs_xfree : ∀ e ∈ opsCoreAigExternSpecs, e.spec.XFree := by
+private theorem opsCoreAigExternSpecs_xfree : ∀ e ∈ opsCoreAigExternSpecs, e.spec.XFree := by
   intro e he
   simp only [opsCoreAigExternSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl
@@ -101,22 +101,22 @@ public theorem opsCoreAigExternSpecs_xfree : ∀ e ∈ opsCoreAigExternSpecs, e.
   · exact bvAigBeqSpec_xfree
   · exact bvLitsAllocSpec_xfree
 
-public theorem opsCoreOwnSpecTable_xfree : ∀ e ∈ opsCoreOwnSpecTable, e.spec.XFree :=
+private theorem opsCoreOwnSpecTable_xfree : ∀ e ∈ opsCoreOwnSpecTable, e.spec.XFree :=
   Spec.OpsCore.specs_xfree
 
-public theorem opsCoreSpecTable_xfree : ∀ e ∈ opsCoreSpecTable, e.spec.XFree := by
+private theorem opsCoreSpecTable_xfree : ∀ e ∈ opsCoreSpecTable, e.spec.XFree := by
   intro e he
   rcases List.mem_append.mp he with he | he
   · exact opsCoreOwnSpecTable_xfree e he
   · exact opsCoreAigExternSpecs_xfree e he
 
-public theorem opsCoreEnv_sat : opsCoreEnv.Sat opsCoreSpecTable :=
+private theorem opsCoreEnv_sat : opsCoreEnv.Sat opsCoreSpecTable :=
   Env.Sat.ofTable_self opsCoreSpecTable_nodup
 
-public theorem opsCoreEnv_sat_own : opsCoreEnv.Sat opsCoreOwnSpecTable :=
+private theorem opsCoreEnv_sat_own : opsCoreEnv.Sat opsCoreOwnSpecTable :=
   Env.Sat.left opsCoreEnv_sat
 
-public theorem opsCoreEnv_sat_extern : opsCoreEnv.Sat opsCoreAigExternSpecs :=
+private theorem opsCoreEnv_sat_extern : opsCoreEnv.Sat opsCoreAigExternSpecs :=
   Env.Sat.right opsCoreEnv_sat
 
 public theorem opsCoreEnv_noExit :
@@ -182,27 +182,27 @@ private theorem mem_ext_has {Γ : Env} (hSat : Γ.Sat opsCoreAigExternSpecs)
     Γ.Has nm sp :=
   Env.Sat.has hSat hmem hx
 
-public theorem opsCoreEnv_has_bv_mk_and :
+private theorem opsCoreEnv_has_bv_mk_and :
     opsCoreEnv.Has "bv_mk_and" bvMkAndSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvMkAndSpec_xfree
 
-public theorem opsCoreEnv_has_bv_aig_not :
+private theorem opsCoreEnv_has_bv_aig_not :
     opsCoreEnv.Has "bv_aig_not" bvAigNotSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigNotSpec_xfree
 
-public theorem opsCoreEnv_has_bv_aig_or :
+private theorem opsCoreEnv_has_bv_aig_or :
     opsCoreEnv.Has "bv_aig_or" bvAigOrSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigOrSpec_xfree
 
-public theorem opsCoreEnv_has_bv_aig_xor :
+private theorem opsCoreEnv_has_bv_aig_xor :
     opsCoreEnv.Has "bv_aig_xor" bvAigXorSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigXorSpec_xfree
 
-public theorem opsCoreEnv_has_bv_aig_beq :
+private theorem opsCoreEnv_has_bv_aig_beq :
     opsCoreEnv.Has "bv_aig_beq" bvAigBeqSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigBeqSpec_xfree
 
-public theorem opsCoreEnv_has_bv_lits_alloc :
+private theorem opsCoreEnv_has_bv_lits_alloc :
     opsCoreEnv.Has "bv_lits_alloc" bvLitsAllocSpec :=
   mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvLitsAllocSpec_xfree
 
@@ -244,13 +244,13 @@ public theorem cert :
 public abbrev opsCore_segCert :
     SegCert opsCoreAigExternSpecs opsCoreFns opsCoreOwnSpecTable := cert
 
-public theorem opsCore_tableImpl :
+private theorem opsCore_tableImpl :
     TableImpl opsCoreEnv opsCoreFns opsCoreSpecTable := by
   have hseg := cert opsCoreEnv opsCoreEnv_sat_extern opsCoreEnv_sat_own
   simpa [TableImpl, opsCoreFns, ops_core_fns, opsCoreSpecTable, opsCoreOwnSpecTable,
     Spec.OpsCore.specs] using hseg
 
-public theorem opsCore_allFns_wf : AllFns Fn.Wf opsCoreModule.fns := by
+private theorem opsCore_allFns_wf : AllFns Fn.Wf opsCoreModule.fns := by
   simp only [AllFns, opsCoreModule, opsCoreFns, ops_core_fns]
   exact ⟨bv_slice_ok_wf, bv_blast_extract_wf, bv_blast_append_wf, bv_blast_not_wf,
     bv_blast_bin_bitwise_wf, bv_blast_and_wf, bv_blast_or_wf, bv_blast_xor_wf,

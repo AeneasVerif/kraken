@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateBase
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateDense
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Staged Input / Variable-Set / Truth-Table Phases (`Arisca.Proofs.Driver.GatePhases`)
@@ -61,10 +61,7 @@ private theorem gate_bv32_add1_lt6 {x : BitVec 32} (hx : x.toNat < 6) :
     (x + 1).toNat = x.toNat + 1 :=
   bv32_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hx 1) (by decide : 7 < 2 ^ 32))
 
-private theorem gate_rem_lt {rem : Nat} {tot j : BitVec 32}
-    (hrem : rem = tot.toNat - j.toNat) (hj : j.toNat < tot.toNat)
-    (hjp1 : (j + 1).toNat = j.toNat + 1) :
-    tot.toNat - (j + 1).toNat < rem := by omega
+private abbrev gate_rem_lt := @bv32_rem_step_lt
 
 private theorem gate_j_le_of_lt {j n : BitVec 32}
     (hj : j.toNat < n.toNat) (hjp1 : (j + 1).toNat = j.toNat + 1) :
@@ -73,17 +70,6 @@ private theorem gate_j_le_of_lt {j n : BitVec 32}
 private theorem gate_lt_eq_of_nlt {j n : BitVec 32}
     (hle : j.toNat ≤ n.toNat) (hnlt : ¬ j.toNat < n.toNat) : j.toNat = n.toNat :=
   Nat.le_antisymm hle (Nat.not_lt.mp hnlt)
-
-private theorem arCtxMem_iff_gate_upd {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')
-    (hm : (array64 cx s.blk0 ⋆ array (t := i32) (cx + 616#64) s.u32Blk ⋆
-      arCtxGateMem cx s' ⋆ arCtxNonGateEval cx s ⋆ R) m)
-    (hblk0 : s'.blk0 = s.blk0 := by rfl)
-    (hu32 : s'.u32Blk = s.u32Blk := by rfl)
-    (hnon : arCtxNonGateEval cx s' = arCtxNonGateEval cx s := by rfl) :
-    (arCtxMem cx s' ⋆ R) m := by
-  rw [← hblk0, ← hu32, ← hnon] at hm
-  exact arCtxMem_iff_gate.mpr ⟨hl, hm⟩
 
 private theorem arCtxMem_of_gate {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
     {R1 R2 : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')

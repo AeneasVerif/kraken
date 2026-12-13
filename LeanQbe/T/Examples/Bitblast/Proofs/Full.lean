@@ -13,6 +13,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsShiftMulExterns
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsDivCpopExterns
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig
@@ -104,7 +106,7 @@ public def nvWorkPtr : BitVec 64 := 0x100034#64
 public def nvMem : Mem 64 :=
   (nvProgBytes ++ List.replicate 0x1000 (0 : UInt8)).At nvProgPtr
 
-public theorem bitblastSpecTable_length : bitblastSpecTable.length = 65 := rfl
+private theorem bitblastSpecTable_length : bitblastSpecTable.length = 65 := rfl
 
 public theorem bitblastSpecTable_nodup : (bitblastSpecTable.map SpecEntry.name).Nodup := by
   show ([ "bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate"
@@ -128,7 +130,7 @@ public theorem bitblastSpecTable_nodup : (bitblastSpecTable.map SpecEntry.name).
     , "kissat_solve_bytes" ] : List String).Nodup
   decide
 
-public theorem bitblastSpecTable_noExit : ∀ e ∈ bitblastSpecTable, e.noExit = true := by
+private theorem bitblastSpecTable_noExit : ∀ e ∈ bitblastSpecTable, e.noExit = true := by
   intro e he
   have hmap : e.noExit ∈ bitblastSpecTable.map SpecEntry.noExit := List.mem_map_of_mem he
   have hall : (bitblastSpecTable.map SpecEntry.noExit).all (· == true) = true := by
@@ -151,7 +153,7 @@ public theorem bitblastEnv_row_at (i : Nat) (e : SpecEntry)
 
 /-! ## Spec Refinement Bridges (`OpsShiftMul` & `OpsDivCpop` -> `OpsCore`) -/
 
-private theorem smBvBlastAddSpec_refines_opsCore
+public theorem smBvBlastAddSpec_refines_opsCore
     {xs : Tup Val [i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (h : smBvBlastAddSpec xs m Q X) : bvBlastAddSpec xs m Q X := by
   rcases xs with ⟨hPtr, aOff, bOff, w, ⟨⟩⟩
@@ -177,9 +179,9 @@ private theorem smBvBlastAddSpec_refines_opsCore
         fun j hj => by rw [← haig'.aig_len_eq]; exact hwf' j hj, hsd⟩)
     hm'
 
-private theorem dcBvBlastEqSpec_refines_opsCore
+public theorem dcBvBlastEqSpec_refines_opsCore
     {xs : Tup Val [i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (h : Spec.OpsDivCpop.bvBlastEqSpec xs m Q X) : bvBlastEqSpec xs m Q X := by
+    (h : Bitblast.Spec.OpsDivCpop.bvBlastEqSpec xs m Q X) : bvBlastEqSpec xs m Q X := by
   rcases xs with ⟨hPtr, aOff, bOff, w, ⟨⟩⟩
   rcases h with ⟨hdr, g, aw, ht, lp, R, haig, hcap_le, hlen_cap, hwf, hm, hQ⟩
   refine ⟨hdr, g, aw, ht, lp, R, haig, Nat.le_trans hlen_cap hcap_le,
@@ -316,7 +318,7 @@ private theorem bitblastModule_fns_nodup : (bitblastModule.fns.map Fn.name).Nodu
   Module.fns_namesNodup_of_checkAcyclic bitblastModule_checkAcyclic
 
 /-- All `64` C0 functions of `bitblastModule` implement `bitblastSpecTable`. -/
-public theorem bitblastModule_tableImpl :
+private theorem bitblastModule_tableImpl :
     TableImpl bitblastEnv bitblastModule.fns bitblastSpecTable := by
   have hOwn := Env.Sat.left bitblastEnv_sat_self
   have h012345 := Env.Sat.left hOwn

@@ -102,7 +102,7 @@ public def nvMem : Mem 64 :=
   (nvAigBytes ++ nvArtBytes ++ List.replicate 0x1000 (0 : UInt8)).At nvAigPtr
 
 /-- `ariscaSpecTable` has exact length `45`. -/
-public theorem ariscaSpecTable_length : ariscaSpecTable.length = 45 := rfl
+private theorem ariscaSpecTable_length : ariscaSpecTable.length = 45 := rfl
 
 /-- All `45` function names in `ariscaSpecTable` are pairwise distinct. -/
 public theorem ariscaSpecTable_nodup : (ariscaSpecTable.map SpecEntry.name).Nodup := by
@@ -149,7 +149,7 @@ private theorem ariscaModule_fns_nodup : (ariscaModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic ariscaModule_checkAcyclic
 
 /-- All `45` C0 functions of `ariscaModule` implement `ariscaSpecTable`. -/
-public theorem ariscaModule_tableImpl :
+private theorem ariscaModule_tableImpl :
     TableImpl ariscaEnv ariscaModule.fns ariscaSpecTable := by
   have h012 := Env.Sat.left ariscaEnv_sat_self
   have h01 := Env.Sat.left h012
@@ -184,7 +184,7 @@ private theorem ariscaModule_fns_split :
 
 /-- Top-level `arisca_check_aig` ART v1.5 soundness (`XPost := False`, `<= std3`) restricted to
 the `42` declared internal callees (`spec = 0 / 1` multiplier and `spec = 2` `SPEC_MITER`). -/
-public theorem arisca_check_aig_sound (cx art artLen : BitVec 64)
+private theorem arisca_check_aig_sound (cx art artLen : BitVec 64)
     (m : Mem 64) (Q : Post [.bool]) (s : ArCtxState) (g : Aig)
     (aig : List (BitVec 64)) (olit : List (BitVec 32)) (artBytes : List UInt8) (R : Mem 64 → Prop)
     (hwPos : 0 < s.w.toNat) (hwFit : s.w.toNat + s.wlen.toNat < 2 ^ 64)

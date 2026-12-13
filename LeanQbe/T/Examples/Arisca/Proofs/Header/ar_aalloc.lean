@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.Arith
 
 /-!

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Module.Base
 public import LeanQbe.T.LinkLfp
 import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
@@ -97,7 +97,7 @@ public theorem env_ofTable_append_of_not_mem_left {t1 t2 : List SpecEntry}
     · exact ih hf.2 hs
 
 /-- Lift a closed `Func.wp` judgment from `Γ` to any stronger `Γ'` using `ModuleOk Γ M`. -/
-public theorem wp_lift_of_moduleOk {Γ Γ' : T.Env} {M : T.Module} (hM : ModuleOk Γ M)
+private theorem wp_lift_of_moduleOk {Γ Γ' : T.Env} {M : T.Module} (hM : ModuleOk Γ M)
     (hΓ : T.Env.le Γ Γ') {fn : Fn} (hfn : fn ∈ M.fns) {xs : Tup Val fn.as} {m : Mem 64}
     {Q : Post fn.rs} {X : XPost} (hwp : Func.wp Γ fn.body xs m Q X) :
     Func.wp Γ' fn.body xs m Q X := by
@@ -150,7 +150,7 @@ public theorem moduleOk_append2 {t t1 : List SpecEntry} {m1 M : T.Module}
 /-- Expose the concrete memory state `m` of a `wp` goal to a framing side condition `P m`. -/
 public theorem wp_with_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m := hk hP
+    (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m := wp_assert_mem P hP hk
 
 /-! ## 2. `ArAigDesc` & `ArBytesDesc` `@[scoped framecalc]` Bridges, `BitVec`, & Region Helpers -/
 
@@ -331,17 +331,7 @@ public theorem bv64_ult_sub_max_toNat (p cap : BitVec 64)
 
 public theorem bv64_pad8_eq (p : BitVec 64) :
     (((8 : BitVec 64) - (p &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =
-      (8 - p.toNat % 8) % 8 := by
-  have h1 : (p &&& (7 : BitVec 64)).toNat = p.toNat % 8 := by
-    rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl]
-    simpa using Nat.and_two_pow_sub_one_eq_mod p.toNat 3
-  have hlt1 : (p &&& (7 : BitVec 64)).toNat < 8 := by rw [h1]; exact Nat.mod_lt _ (by decide)
-  have hsub : ((8 : BitVec 64) - (p &&& (7 : BitVec 64))).toNat = 8 - p.toNat % 8 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [show ((8 : BitVec 64)).toNat = 8 from rfl]; omega)),
-      show ((8 : BitVec 64)).toNat = 8 from rfl, h1]
-  rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl, hsub]
-  simpa using Nat.and_two_pow_sub_one_eq_mod (8 - p.toNat % 8) 3
+      (8 - p.toNat % 8) % 8 := bv64_pad8_toNat p
 
 public theorem bv64_shr2_and_not7_le (x : BitVec 64) :
     ((x >>> 2) &&& ~~~7#64).toNat ≤ x.toNat / 4 := by
@@ -444,72 +434,6 @@ private theorem bytesOf_replicate_u8 (n : Nat) :
       bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate (n + 1) 0
     have h1 : Int.toBytes 1 ((toBits i8 (0#8 : Val i8)).setWidth 8).toInt = [0] := by decide
     rw [ih, h1]; rfl
-
-private theorem bytes64_replicate_zero (n : Nat) :
-    bytes64 (List.replicate n (0#64 : BitVec 64)) = List.replicate (8 * n) (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 8 (0#64 : BitVec 64).toInt ++ bytes64 (List.replicate n 0#64) =
-      List.replicate (8 * (n + 1)) 0
-    rw [ih]
-    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := by decide
-    rw [h8, ← list_replicate_add, show 8 + 8 * n = 8 * (n + 1) by omega]
-
-private theorem bytesOf_replicate_u32 (n : Nat) :
-    bytesOf (t := i32) (List.replicate n (0#32 : Val i32)) =
-      List.replicate (4 * n) (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 4 ((toBits i32 (0#32 : Val i32)).setWidth 32).toInt ++
-      bytesOf (t := i32) (List.replicate n (0#32 : Val i32)) = List.replicate (4 * (n + 1)) 0
-    rw [ih]
-    have h4 : Int.toBytes 4 ((toBits i32 (0#32 : Val i32)).setWidth 32).toInt =
-        List.replicate 4 (0 : UInt8) := by decide
-    rw [h4, ← list_replicate_add, show 4 + 4 * n = 4 * (n + 1) by omega]
-
-private theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) ⋆ R) m) :
-    (arCtxMem cx zeroArCtxState ⋆ R) m := by
-  refine sep_mono (fun m0 hm0 => ?_) hm
-  have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
-    (by rw [List.length_replicate]; decide) hm0
-  rw [bytesOf_replicate_u8, show (776 : Nat) = 8 * 77 + 4 * 40 by decide,
-    list_replicate_add, ← bytes64_replicate_zero 77, ← bytesOf_replicate_u32 40] at hm_eq
-  have h1 := array64_bytes cx (List.replicate 77 0#64) (by decide)
-  have h2 := array_bytes (t := i32) (cx + 616) (List.replicate 40 0#32)
-    (by rw [List.length_replicate]; decide)
-  have hlen : (bytes64 (List.replicate 77 0#64)).length +
-      (bytesOf (t := i32) (List.replicate 40 0#32)).length ≤ 2 ^ 64 := by
-    rw [bytes64_length, bytesOf_length, List.length_replicate, List.length_replicate]
-    decide
-  have hsep := Mem.At_append_sep (bytes64 (List.replicate 77 0#64))
-    (bytesOf (t := i32) (List.replicate 40 0#32)) cx hlen
-  rw [bytes64_length, List.length_replicate] at hsep
-  have hsep0 : (array64 cx (List.replicate 77 0#64) ⋆
-      array (t := i32) (cx + 616) (List.replicate 40 0#32)) m0 := by
-    have hm_sep : Eq ((bytes64 (List.replicate 77 0#64) ++
-        bytesOf (t := i32) (List.replicate 40 0#32)).At cx) m0 := hm_eq.symm
-    rw [hsep] at hm_sep
-    exact sep_mono2 (fun _ h => h ▸ h1) (fun _ h => h ▸ h2) _ hm_sep
-  have hm_tree : (arCtxTree cx zeroArCtxState).eval m0 := by
-    rw [arCtxMem_zero_split]; exact hsep0
-  exact ⟨⟨by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState]⟩, hm_tree⟩
-
-private theorem region776_to_array_u8 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a 776 ⋆ R) m) :
-    ∃ xs : List (BitVec 8), xs.length = 776 ∧ (array (t := i8) a xs ⋆ R) m := by
-  have hm0 : (region (a + BitVec.ofNat 64 0) 776 ⋆ R) m := by
-    simpa only [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using hm
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u8 776 (by decide) (by decide) hm0
-  simp only [align8, Nat.zero_add, Nat.sub_self,
-    show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, region_zero, emp_sep, sep_emp] at hm1
-  exact ⟨xs, hlen, hm1⟩
 
 /-- Zero-initialize the 776-byte `ArCtx` header at `workBase` and convert `region workBase 776`
 into `arCtxMem workBase zeroArCtxState`. -/

@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cneg
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver

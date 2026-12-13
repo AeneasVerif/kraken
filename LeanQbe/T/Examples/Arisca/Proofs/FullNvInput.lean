@@ -72,7 +72,7 @@ open LeanQbe.T.Examples.Arisca.Proofs.CertBridge
   nvMul2AigBytes ++ nvMul2ArtBytes ++ List.replicate 16000 (0 : UInt8)
 
 /-- `nvMul2ArtBytes` certifies unsigned multiplication (`spec = 0`). -/
-public theorem nvMul2Art_spec0 : wordAt nvMul2ArtBytes 2 = 0 := rfl
+private theorem nvMul2Art_spec0 : wordAt nvMul2ArtBytes 2 = 0 := rfl
 
 /-- Exact byte length of `nvMul2AigBytes` (`48` bytes). -/
 public theorem nvMul2AigBytes_length : nvMul2AigBytes.length = 48 := rfl

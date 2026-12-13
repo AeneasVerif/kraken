@@ -51,6 +51,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_node
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_eval_program
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Segment Certificate Hub for `Bitblast.Src.Driver` (`Proofs.Driver`)
@@ -65,6 +66,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.Driver
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -117,11 +119,6 @@ open LeanQbe.T.Examples.Bitblast.Spec.Driver
 /-- Signature list of `Spec.Driver.specs` matches `Src.Driver.fns` 1-to-1. -/
 public theorem specs_sigs :
     Spec.Driver.specs.map SpecEntry.sig = Src.Driver.fns.map Fn.sig := rfl
-
-private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
-    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
-    Γ.Has nm sp ∧ Γ.Sat es :=
-  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
 
 /-- Canonical segment certificate for `Bitblast.Src.Driver` (`7` functions, `37` externs). -/
 public theorem cert :

@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
@@ -375,7 +376,7 @@ public theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
     intro ρ ⟨hp, rt, ⟨⟩⟩ m hV hsz' ⟨hrel_hp, hrel_rt, _⟩ hm_r
     have hvp_r : ValidPair bvPostMarkCfg ρ₁ ρ := ⟨hvp.valid₁, hV, hsz'⟩
     have hhp_eq : hp = ρ.base 1 := bvHdrPtr_valRel_base1 hrel_hp
-    have hrt_eq : root = rt := by simp only [ValRel] at hrel_rt; exact hrel_rt.1
+    have hrt_eq : root = rt := by dsimp only [ValRel] at hrel_rt; exact hrel_rt.1
     subst hhp_eq; subst hrt_eq
     have htr_m := memRel_bvCoi_transfer (Or.inr rfl) hvp_r hsz1 hm_r hp_len haig_ge hmptr
       haig_end hm1
@@ -480,7 +481,7 @@ public theorem bv_coi_mark_calleeBoundary {ρ₁ ρ₂ : Placement}
   rcases xs₂ with ⟨hp₂, rt₂, ⟨⟩⟩
   obtain ⟨hrel_hp, hrel_rt, _⟩ := hargs
   have hhp2 : hp₂ = ρ₂.base 1 := bvHdrPtr_valRel_base1 hrel_hp
-  have hrt2 : root = rt₂ := by simp only [ValRel] at hrel_rt; exact hrel_rt.1
+  have hrt2 : root = rt₂ := by dsimp only [ValRel] at hrel_rt; exact hrel_rt.1
   subst hhp2; subst hrt2
   obtain ⟨f, m₁_d, m₂_d, _, hr₁_d, hr₂_d, hm_d, _⟩ :=
     bv_coi_mark_reloc hvp hsz1 hfit hm₁₂ hp_len haig_ge hmptr haig_end hap hmp hwf hnum hlen hbd

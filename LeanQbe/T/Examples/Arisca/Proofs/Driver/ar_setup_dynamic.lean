@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_setup_dynamic
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Examples.Arisca.Src.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom
 meta import Lean.Elab.Tactic
 
@@ -135,9 +135,7 @@ attribute [semireducible]
   dynAllocsQ3bExpr dynAllocsQ4Expr dynAllocsQ4bExpr dynAllocsQ5Expr dynChecksExpr
 end
 
-private theorem align8_add_of_mod {a b : Nat} (ha : a % 8 = 0) :
-    align8 (a + b) = a + align8 b := by
-  unfold align8; omega
+private abbrev align8_add_of_mod := @align8_add_of_mod8
 
 private theorem alloc_chain {w p tp : BitVec 64} {prevTop : Nat} {nbytes : BitVec 64}
     {A delta alDelta : Nat}
@@ -158,16 +156,6 @@ private theorem ptr_norm {w p : BitVec 64} {a b : Nat} (h : p = w + BitVec.ofNat
     p = w + BitVec.ofNat 64 b :=
   heq ▸ h
 
-private theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
-    ((l.set 0 a).set 1 b).getD 0 0#64 = a := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by decide),
-    List.getElem?_set_self (by omega)]
-  rfl
-
-private theorem getD_set2_1 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
-    ((l.set 0 a).set 1 b).getD 1 0#64 = b := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by simp [h])]; rfl
-
 private theorem lengths_upd {s s' : ArCtxState} (hl : ArCtxLengthsOk s)
     (h1 : s'.g_lmask = s.g_lmask := by dsimp; try rfl)
     (h2 : s'.g_tin = s.g_tin := by dsimp; try rfl)
@@ -187,13 +175,6 @@ private theorem lengths_upd {s s' : ArCtxState} (hl : ArCtxLengthsOk s)
   ⟨h1 ▸ hl.g_lmask, h2 ▸ hl.g_tin, h3 ▸ hl.g_tto,
    h4.trans hl.tm, h5.trans hl.ts, h6.trans hl.tl, h7.trans hl.th, h8.trans hl.pool,
    h9 ▸ hl.g_outs, h10 ▸ hl.g_innet, h11 ▸ hl.g_inneg, h12 ▸ hl.g_lnode, h13 ▸ hl.g_vs⟩
-
-private theorem bytes_to_arCtxMem_of_eq {cx : BitVec 64} {r : ArCtx} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes cx r.toBytes ⋆ R) m) (hr : r = s.toArCtx) (hl : ArCtxLengthsOk s) :
-    (arCtxMem cx s ⋆ R) m := by
-  rw [hr] at hm
-  exact sep_mono (fun m0 h0 => arCtxMem_of_bytes_rule cx s hl m0 h0) hm
 
 local macro "grab_alloc" p:ident tp:ident hb:ident ht:ident hp:ident : grind =>
   `(grind| ftactic => rename_i $p:ident $tp:ident _ $hb:ident $ht:ident $hp:ident)

@@ -57,7 +57,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 @[expose] public def baNativeEnv : Env :=
   Env.ofTable baNativeSpecTable
 
-public theorem baNativeSpecTable_length : baNativeSpecTable.length = 116 := rfl
+private theorem baNativeSpecTable_length : baNativeSpecTable.length = 116 := rfl
 
 public theorem baNativeSpecTable_nodup : (baNativeSpecTable.map SpecEntry.name).Nodup := by
   show ([ "ar_rd32", "ar_next_word", "ar_aalloc", "u64_mul128", "ar_cmul", "ar_cadd", "ar_csub",
@@ -90,7 +90,7 @@ public theorem baNativeSpecTable_nodup : (baNativeSpecTable.map SpecEntry.name).
     "arisca_wasm_solve_aig" ] : List String).Nodup
   decide
 
-public theorem baNativeSpecTable_noExit : ∀ e ∈ baNativeSpecTable, e.noExit = true := by
+private theorem baNativeSpecTable_noExit : ∀ e ∈ baNativeSpecTable, e.noExit = true := by
   intro e he
   simp only [baNativeSpecTable, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with htake | rfl | rfl
@@ -113,7 +113,7 @@ private theorem baFullSpecTable_mem_baNative (e : SpecEntry) (he : e ∈ baFullS
     subst hi114
     refine List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
-public theorem baFullEnv_le_baNativeEnv : baFullEnv.le baNativeEnv :=
+private theorem baFullEnv_le_baNativeEnv : baFullEnv.le baNativeEnv :=
   env_ofTable_sub baFullSpecTable_mem_baNative baNativeSpecTable_nodup
 
 public theorem baNativeEnv_row_at (i : Nat) (e : SpecEntry)
@@ -310,7 +310,7 @@ public theorem baClosedEnv_bvSolveBytesAriscaNative_of_spec (pkg : AriscaWasmGue
 
 /-- Target-generic `LinkedCertScc` guest + `baNativeHostMod` `LinkedCert` composition theorem for
 `"bv_solve_bytes_arisca_native"` (`0` ISA imports, `<= std3`). -/
-public theorem linked_certScc_bv_arisca_native_fnSpec
+private theorem linked_certScc_bv_arisca_native_fnSpec
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     (pkg : AriscaWasmGuestPkg)

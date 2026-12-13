@@ -8,8 +8,9 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_gate
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_cone
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 
 /-!
 # Gate & Cone Loops of `ar_check_main` (`Arisca.Proofs.Driver.D2Loop`)
@@ -374,7 +375,7 @@ private theorem arena_unpack_cone {s0 s1 s : ArCtxState} {top0 : Nat}
   have h3 : rMem s d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool =
       rMem s1 d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool := by
     (conv => lhs; rw [hs]); rfl
-  rw [h1, h2, h3, d2_netTablesMem_unpack]
+  rw [h1, h2, h3, netTablesMem_unpack]
   simp only [arrayPad_u32_unfold,
     show s.bind = s1.bind by rw [hs], show s.rule_off = s1.rule_off by rw [hs],
     show s.rule_n = s1.rule_n by rw [hs], show s.partner = s1.partner by rw [hs],

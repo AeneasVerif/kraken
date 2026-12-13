@@ -15,7 +15,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverParsed
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_eval_ops_div_cpop` (`Proofs.Driver.bv_eval_ops_div_cpop`)
@@ -58,18 +58,6 @@ private theorem bv_umod_cast {w1 w2 : Nat} (h : w1 = w2) (a b : BitVec w1) :
     BitVec.cast h a % BitVec.cast h b = BitVec.cast h (a % b) := by
   subst h; rfl
 
-private theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {p : BitVec 64} {progBytes : List UInt8}
-    {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hfit : p.toNat + progBytes.length < 2 ^ 64)
-    (hidx : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
-    (hm : m =*> bytes p progBytes)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
-    (hp : (vals args).1 = p := by rfl) :
-    wp Γ Q X (.call "bv_read_u32" args k) m := by
-  subst hp; obtain ⟨R', hm'⟩ := hm; rw [← hidx.1] at hk
-  exact wp_call_of_spec args k (hRead _ _ _ _ ⟨progBytes, R', hfit, hidx.2, hm', hk⟩)
-
 private theorem drv_child_dc_ok {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
@@ -85,15 +73,8 @@ private theorem drv_child_dc_ok {pin : Bool} {progBytes : List UInt8} {vars : Bi
       ∀ assign : BVExpr.Assignment,
         SliceDenotes g (atomAssign progBytes assign) (litsSlice lp off.toNat aw_n)
           (ea.eval assign) := by
-  obtain ⟨h0, _, _, _, _, h5, h6⟩ :=
-    drv_child_bv_prep ha_lt ha_lt_ni hoom0 hinv hni_lt hga
-  have ha32 : (BitVec.ofNat 32 a).toNat = a := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt]
-  have ha_so : a < so.length := by
-    rwa [bv32_setWidth64_toNat, ha32] at h0
-  have heq : so[a]'ha_so =
-      so[(BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat]'h0 := by
-    rw [list_getD_eq_getElem _ 0#32, list_getD_eq_getElem _ 0#32, bv32_setWidth64_toNat, ha32]
-  exact ⟨ha_so, heq ▸ h5, heq ▸ h6⟩
+  obtain ⟨ha_so, _, _, _, h5, h6⟩ := drv_child_bv_ok ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  exact ⟨ha_so, h5, h6⟩
 
 private theorem ddc_sliceVal_cast {g : Aig} {ρ : Nat → Bool} {lp : List (BitVec 32)}
     {off w : Nat} {v : BitVec w} (hw_lt : w < 4294967296) (hle : off + w ≤ lp.length)

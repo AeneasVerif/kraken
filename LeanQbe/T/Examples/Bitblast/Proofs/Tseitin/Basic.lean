@@ -9,7 +9,7 @@ public import LeanQbe.T.Logic.FrameCalc.Lemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -22,6 +22,7 @@ lemmas, and inline `detectIteExpr` WP lemma shared across `Proofs/Tseitin/*.lean
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
@@ -90,7 +91,7 @@ public theorem encodeDimacsLit_length_bv (l : BitVec 32) :
       c0_grind
     simp [hc, h1]; c0_grind
 
-public theorem encodeDimacsLit_length_le_bv (l : BitVec 32) :
+private theorem encodeDimacsLit_length_le_bv (l : BitVec 32) :
     (encodeDimacsLit (litToDimacs (UInt32.ofBitVec l))).length ≤ 12 := by
   rw [encodeDimacsLit_length_bv]
   have ha := bv32_and1_le_one l
@@ -98,7 +99,7 @@ public theorem encodeDimacsLit_length_le_bv (l : BitVec 32) :
   have hn := natToBytes_length_le_10 hl
   c0_grind
 
-public theorem marksToBool_getD (ms : List UInt8) {i : Nat} (hi : i < ms.length) :
+private theorem marksToBool_getD (ms : List UInt8) {i : Nat} (hi : i < ms.length) :
     (marksToBool ms).getD i false = (ms[i] != 0) := by
   simp [marksToBool, hi]
 
@@ -116,15 +117,10 @@ public theorem marksToBool_set_one (ms : List UInt8) (i : Nat) :
     simp only [hsz, ↓reduceDIte]; apply Array.ext'; simp [List.map_set]
   · simp [hi, Array.setIfInBounds]
 
-public theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
+private theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
-      BitVec.ofNat 8 (bs[k]'hk).toNat := by
-  have hdrop : List.take 1 (List.drop k bs) = [bs[k]'hk] := by
-    induction bs generalizing k with
-    | nil => contradiction
-    | cons _ _ ih => cases k with | zero => simp | succ _ => exact ih (by simpa using hk)
-  rw [hdrop]; apply BitVec.eq_of_toNat_eq
-  have := (bs[k]'hk).toNat_lt; simp [Int.ofBytes]
+      BitVec.ofNat 8 (bs[k]'hk).toNat :=
+  Lib.bv8_ofInt_ofBytes_take1_drop hk
 
 public theorem marksToBool_true_of_ne (ms : List UInt8) {i : Nat} (hi : i < ms.length)
     (hne : (ms[i]'hi).toNat ≠ 0) : (marksToBool ms).getD i false = true := by
@@ -191,7 +187,7 @@ public theorem litToDimacs_pos_out {n : Nat} (hn : n < 2 ^ 31) :
     rw [bv32_and1_toNat, hshl]; c0_grind
   rw [h1, h2]
 
-public theorem litToDimacs_xor1 (l : BitVec 32) :
+private theorem litToDimacs_xor1 (l : BitVec 32) :
     litToDimacs (UInt32.ofBitVec (l ^^^ 1#32)) =
       ((litToDimacs (UInt32.ofBitVec l)).1, !(litToDimacs (UInt32.ofBitVec l)).2) := by
   unfold litToDimacs
@@ -223,7 +219,7 @@ public theorem foldl_max_init {α : Type} (f : α → Nat) (xs : List α) (m0 : 
   | cons x xs ih =>
     simp only [List.foldl_cons, Nat.zero_max]; rw [ih (max m0 (f x)), ih (f x)]; c0_grind
 
-public theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 : Nat) :
+private theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 : Nat) :
     List.foldl clauseMaxVar m0 cs = max m0 (List.foldl clauseMaxVar 0 cs) := by
   induction cs generalizing m0 with
   | nil => simp
@@ -233,11 +229,11 @@ public theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 
     simp only [List.foldl_cons]; rw [hc, ih (max m0 (clauseMaxVar 0 cl)), ih (clauseMaxVar 0 cl)]
     c0_grind
 
-public theorem cnfMaxVar_eq_foldl (cnf : Std.Sat.CNF Nat) :
+private theorem cnfMaxVar_eq_foldl (cnf : Std.Sat.CNF Nat) :
     cnfMaxVar cnf = List.foldl clauseMaxVar 0 cnf.clauses.toList := by
   unfold cnfMaxVar clauseMaxVar; rw [← Array.foldl_toList]
 
-public theorem clauses_foldl_add (init : Std.Sat.CNF Nat) (cs : List (Std.Sat.CNF.Clause Nat)) :
+private theorem clauses_foldl_add (init : Std.Sat.CNF Nat) (cs : List (Std.Sat.CNF.Clause Nat)) :
     (List.foldl Std.Sat.CNF.add init cs).clauses.toList = init.clauses.toList ++ cs := by
   induction cs generalizing init <;> simp [Std.Sat.CNF.add, List.append_assoc, *]
 
@@ -264,7 +260,7 @@ public theorem encodeDimacs_root0 (g : Aig) (marks : Array Bool) :
     if marks.getD (g.A + 1 + i) false = true then
       gateClauses g i h else [] else []
 
-public theorem prefixClauses_succ (g : Aig) (marks : Array Bool) {k : Nat}
+private theorem prefixClauses_succ (g : Aig) (marks : Array Bool) {k : Nat}
     (hk : k < g.nodes.size) :
     prefixClauses g marks (k + 1) = prefixClauses g marks k ++
       if marks.getD (g.A + 1 + k) false = true then
@@ -539,7 +535,7 @@ public theorem pass1_end_eq (g : Aig) (marks : Array Bool) (root : BitVec 32)
   refine ⟨hmv, hnc, ?_, henc⟩
   rw [henc, hmv, hnc]; unfold pass1BodyBytes; simp [dimacsHeaderPrefix, List.length_append]; omega
 
-public theorem pass1BodyBytes_lt_pow64 {g : Aig} {marks : Array Bool} {root : BitVec 32}
+private theorem pass1BodyBytes_lt_pow64 {g : Aig} {marks : Array Bool} {root : BitVec 32}
     (hbd : g.A + 1 + g.nodes.size < bvDimacsBound) {k : Nat} :
     pass1BodyBytes g marks root k ≤ 14 + 40 * pass1Nc g marks k := by
   induction k with
@@ -899,7 +895,7 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
 
 /-! ## 5. Shared Pure Dimacs-Write Arithmetic & Pass-1/Pass-2 Lemmas -/
 
-public theorem u32_xor1_lsr1_toNat (x : UInt32) :
+private theorem u32_xor1_lsr1_toNat (x : UInt32) :
     ((x ^^^ 1) >>> 1).toNat = (x >>> 1).toNat :=
   congrArg BitVec.toNat (by c0_bv_bit_grind : (x.toBitVec ^^^ 1#32) >>> 1 = x.toBitVec >>> 1)
 
@@ -942,7 +938,7 @@ public theorem detectIte_children_lt {g : Aig} (hwf : g.Wf) {k : Nat} (hk : k < 
     · simp only [h1] at hd; cases hd
   · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hd; cases hd
 
-public theorem bv32_lsr1_add1_lt {x : UInt32} {bd : Nat}
+private theorem bv32_lsr1_add1_lt {x : UInt32} {bd : Nat}
     (hlt : (x >>> 1).toNat < bd) (hbd : bd < 2 ^ 28) :
     (x.toBitVec >>> (1 : Nat) + 1#32).toNat = (x >>> 1).toNat + 1 ∧
       (x.toBitVec >>> (1 : Nat) + 1#32).toNat < 268435456 := by
@@ -955,11 +951,11 @@ public theorem bv32_max_toNat (x y : BitVec 32) :
     (BitVec.ofNat 32 (max x.toNat y.toNat)).toNat = max x.toNat y.toNat := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.max_lt.mpr ⟨x.isLt, y.isLt⟩)]
 
-public theorem bv64_shl_nat2 (n : Nat) (hn : n ≤ 10) :
+private theorem bv64_shl_nat2 (n : Nat) (hn : n ≤ 10) :
     BitVec.ofNat 64 n <<< (2 : Nat) = BitVec.ofNat 64 (4 * n) := by
   apply BitVec.eq_of_toNat_eq; wnf_omega
 
-public theorem bv64_shl_nat1 (n : Nat) (hn : n ≤ 10) :
+private theorem bv64_shl_nat1 (n : Nat) (hn : n ≤ 10) :
     BitVec.ofNat 64 n <<< (1 : Nat) = BitVec.ofNat 64 (2 * n) := by
   apply BitVec.eq_of_toNat_eq; wnf_omega
 

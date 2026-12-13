@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_munion
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cmul
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplySubst
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # ARiSCA `ar_apply` Loop 4 WP (`Arisca.Proofs.Poly.ApplyLoop`)
@@ -40,7 +40,7 @@ private theorem wp_assert_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPo
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
     (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m := hk hP
 
-@[reducible] private def appStepPure : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[reducible] private noncomputable def appStepPure : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] op k =>
     match op with
     | .mk (.mul (.bits 64)) (a, b, ()) => k (a.val * b.val, ())
@@ -57,7 +57,7 @@ private theorem wp_assert_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPo
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
   | e => e
 
-@[reducible] private def appSkipToGrp (n : Nat)
+@[reducible] private noncomputable def appSkipToGrp (n : Nat)
     (l8 : List (Val i8)) (l32 : List (Val i32)) (l64 : List (Val i64)) :
     Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | e@(.group _ _) => e

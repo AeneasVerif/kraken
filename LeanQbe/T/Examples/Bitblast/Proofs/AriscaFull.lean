@@ -24,6 +24,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
+import LeanQbe.T.Examples.Bitblast.Proofs.Full
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -199,86 +201,10 @@ private theorem tableImpl_hostAriscaFullMod :
   tableImpl_hostAriscaFullMod_aux [] hostAriscaFullMod.fns (fullSpecTable.take 47) rfl
     (by decide) (fun e he => List.mem_of_mem_take he)
 
-private theorem smBvBlastAddSpec_refines_opsCore
-    {xs : Tup Val [i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (h : smBvBlastAddSpec xs m Q X) : bvBlastAddSpec xs m Q X := by
-  rcases xs with ⟨hPtr, aOff, bOff, w, ⟨⟩⟩
-  rcases h with ⟨hdr, g, aw, ht, lp, R, haig, hlp_eq, hreq, hwf, hm, hQ⟩
-  obtain ⟨hoom0, _, hsA, hsB⟩ := hreq rfl
-  obtain ⟨hwfA, hwfB⟩ := hwf hoom0 rfl hsA hsB
-  refine ⟨hdr, g, aw, ht, lp, R, haig, Nat.le_of_eq hlp_eq.symm, fun _ _ _ =>
-    ⟨fun j hj => by rw [haig.aig_len_eq]; exact hwfA j hj,
-     fun j hj => by rw [haig.aig_len_eq]; exact hwfB j hj⟩, hm, ?_⟩
-  intro ret hdr' g' aw' ht' lp' m' hfr hext _ haig' hlp' hpres hlits_le _ hlcap' _ _ hok_r hoom_r
-    hm'
-  refine hQ ret hdr' g' aw' ht' lp' m' hfr hext haig' hlp' hlits_le hlcap' hpres
-    (fun hbad => by
-      rcases hbad with h1 | h2 | h3 | h4
-      · exact absurd hoom0 h1
-      · cases h2
-      · rw [hsA] at h3; cases h3
-      · rw [hsB] at h4; cases h4)
-    hoom_r
-    (fun hz => by
-      obtain ⟨h0, h1, h2, _, hret, hlen, hwf', hsd⟩ := hok_r hz
-      exact ⟨h0, rfl, h1, h2, hret, hlen,
-        fun j hj => by rw [← haig'.aig_len_eq]; exact hwf' j hj, hsd⟩)
-    hm'
-
-private theorem ba_sliceBoundsOk_sum {hdr : BVHdrState} {off w : BitVec 32}
-    (h : sliceBoundsOk hdr off w = true) :
-    hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧ (0 < w.toNat → hdr.lits_ptr ≠ 0#64) ∧
-      off.toNat + w.toNat ≤ hdr.lits_len.toNat := by
-  simp only [sliceBoundsOk, decide_eq_true_eq] at h
-  exact ⟨h.1, h.2.1, by omega⟩
-
-private theorem ba_sliceBoundsOk_of_parts {hdr : BVHdrState} {off w : BitVec 32}
-    (h1 : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat) (h2 : 0 < w.toNat → hdr.lits_ptr ≠ 0#64)
-    (h3 : off.toNat + w.toNat ≤ hdr.lits_len.toNat) : sliceBoundsOk hdr off w = true := by
-  simp only [sliceBoundsOk, decide_eq_true_eq]
-  exact ⟨h1, h2, by omega, by omega⟩
-
-private theorem dcBvBlastEqSpec_refines_opsCore
-    {xs : Tup Val [i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (h : Bitblast.Spec.OpsDivCpop.bvBlastEqSpec xs m Q X) : bvBlastEqSpec xs m Q X := by
-  rcases xs with ⟨hPtr, aOff, bOff, w, ⟨⟩⟩
-  rcases h with ⟨hdr, g, aw, ht, lp, R, haig, hcap_le, hlen_cap, hwf, hm, hQ⟩
-  refine ⟨hdr, g, aw, ht, lp, R, haig, Nat.le_trans hlen_cap hcap_le,
-    fun h0 hsA hsB => by
-      obtain ⟨hlc, hptr, ha_s⟩ := ba_sliceBoundsOk_sum hsA
-      obtain ⟨_, _, hb_s⟩ := ba_sliceBoundsOk_sum hsB
-      obtain ⟨hwfA, hwfB⟩ := hwf h0 hlc hptr ha_s hb_s
-      exact ⟨hwfA.2, hwfB.2⟩, hm, ?_⟩
-  intro ret hdr' g' aw' ht' m' hfr hext hsz haig' hoom_pr hbound hok_r hoom_r hm'
-  refine hQ ret hdr' g' aw' ht' m' hfr hext hsz haig' hoom_pr
-    (fun h0 hlc hptr ha_s hb_s hc hg =>
-      hbound h0 (ba_sliceBoundsOk_of_parts hlc hptr ha_s)
-        (ba_sliceBoundsOk_of_parts hlc hptr hb_s) hc hg)
-    hoom_r
-    (fun hz => by
-      obtain ⟨h0, hsA, hsB, hret_lt, hev⟩ := hok_r hz
-      obtain ⟨hlc, hptr, ha_s⟩ := ba_sliceBoundsOk_sum hsA
-      obtain ⟨_, _, hb_s⟩ := ba_sliceBoundsOk_sum hsB
-      refine ⟨h0, hlc, hptr, ha_s, hb_s, hret_lt, fun ρ => ?_⟩
-      rw [hev ρ]
-      by_cases hall : ∀ j < w.toNat,
-          g.evalLit ρ (UInt32.ofBitVec (lp.getD (aOff.toNat + j) 0#32)) =
-            g.evalLit ρ (UInt32.ofBitVec (lp.getD (bOff.toNat + j) 0#32))
-      · have hveq : Bitblast.Spec.OpsDivCpop.sliceVal g ρ lp aOff.toNat w.toNat =
-            Bitblast.Spec.OpsDivCpop.sliceVal g ρ lp bOff.toNat w.toNat := by
-          apply BitVec.eq_of_getLsbD_eq; intro j hj
-          rw [Bitblast.Proofs.Lib.OpsDivCpop.sliceVal_getLsbD hj,
-            Bitblast.Proofs.Lib.OpsDivCpop.sliceVal_getLsbD hj]
-          exact hall j hj
-        rw [decide_eq_true hall, decide_eq_true hveq]
-      · have hvne : Bitblast.Spec.OpsDivCpop.sliceVal g ρ lp aOff.toNat w.toNat ≠
-            Bitblast.Spec.OpsDivCpop.sliceVal g ρ lp bOff.toNat w.toNat :=
-          fun heq => hall fun j hj => by
-            have := congrArg (fun v => v.getLsbD j) heq
-            rwa [Bitblast.Proofs.Lib.OpsDivCpop.sliceVal_getLsbD hj,
-              Bitblast.Proofs.Lib.OpsDivCpop.sliceVal_getLsbD hj] at this
-        rw [decide_eq_false hall, decide_eq_false hvne])
-    hm'
+private abbrev smBvBlastAddSpec_refines_opsCore := @Full.smBvBlastAddSpec_refines_opsCore
+private abbrev ba_sliceBoundsOk_sum := @Lib.sliceBoundsOk_sum
+private abbrev ba_sliceBoundsOk_of_parts := @Lib.sliceBoundsOk_of_parts
+private abbrev dcBvBlastEqSpec_refines_opsCore := @Full.dcBvBlastEqSpec_refines_opsCore
 
 private theorem baFullEnv_sat_tbl {tbl : List SpecEntry}
     (hsub : ∀ e ∈ tbl, e ∈ baFullSpecTable) : baFullEnv.Sat tbl :=
@@ -699,7 +625,7 @@ private theorem baHostMod_fns_split :
     rw [← ht, List.take_add_one, bvSolveBytesAriscaFn_at_113]; rfl
   simpa [List.concat_eq_append] using h
 
-public theorem nvMiterProgBytes_valid : ValidBVP1 nvMiterProgBytes :=
+private theorem nvMiterProgBytes_valid : ValidBVP1 nvMiterProgBytes :=
   { len_ge := by decide
     len_mod4 := by decide
     magic_eq := by decide
@@ -715,7 +641,7 @@ public theorem nvMiterProgBytes_valid : ValidBVP1 nvMiterProgBytes :=
       rcases hi' with rfl | rfl | rfl <;> decide
     root_bool := by decide }
 
-public theorem nvMiterProgBytes_miterRootOk : MiterRootOk nvMiterProgBytes := by
+private theorem nvMiterProgBytes_miterRootOk : MiterRootOk nvMiterProgBytes := by
   unfold MiterRootOk
   decide
 
@@ -781,7 +707,7 @@ public theorem nvMem_ok :
 
 /-- Concrete `Mem 64` non-vacuity witness for `bv_solve_bytes_arisca` on valid UNSAT miter
 `nvMiterProgBytes` (`<= std3`, `0` `sorry`). -/
-public theorem bv_solve_bytes_arisca_nv :
+private theorem bv_solve_bytes_arisca_nv :
     Func.wp baSolvedEnv bv_solve_bytes_arisca_body
       (nvProgPtr, nvProgLen, nvVmCtx, nvFuel, nvWorkPtr, nvWorkCap, ⟨⟩) nvMem
       (fun r m' =>

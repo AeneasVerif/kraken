@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_init
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 /-!
@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig

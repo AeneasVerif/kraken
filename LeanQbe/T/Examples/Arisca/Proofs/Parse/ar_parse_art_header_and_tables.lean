@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.Arith
 meta import Lean.Elab.Command
 
@@ -95,13 +95,8 @@ private theorem bv64_shl_sub64_lt128 {x : BitVec 32} (h1 : 64 ≤ x.toNat) (h2 :
 private theorem add_mod8_zero {a b : Nat} (ha : a % 8 = 0) (hb : b % 8 = 0) : (a + b) % 8 = 0 := by
   omega
 
-private theorem align8_add_right {a b : Nat} (ha : a % 8 = 0) : align8 (a + b) = a + align8 b := by
-  unfold align8; omega
-
-private theorem bv32_add1_toNat {a b : BitVec 32} (h : a.toNat < b.toNat) :
-    (a + 1#32).toNat = a.toNat + 1 := by
-  have hlt : a.toNat + 1 < 2 ^ 32 := Nat.lt_of_le_of_lt h b.isLt
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt hlt]
+private abbrev align8_add_right := @align8_add_of_mod8
+private abbrev bv32_add1_toNat := @bv32_add1_lt_toNat
 
 private theorem bv32_spec_cases {h2 : BitVec 32} (h : ¬ (2 : BitVec 32).toNat < h2.toNat) :
     h2 = 0#32 ∨ h2 = 1#32 ∨ h2 = 2#32 := by
@@ -162,10 +157,7 @@ private theorem arCtx_set_pos_set_pos (r : ArCtx) (p1 p2 : BitVec 64) :
 private theorem arCtx_set_pos_eq_self {r : ArCtx} {p : BitVec 64} (h : r.pos = p) :
     r.set_pos p = r := by cases r; dsimp only at h; subst h; rfl
 
-private theorem bytes_to_arCtxMem_frame {cx : BitVec 64} {r : ArCtx} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes cx r.toBytes ⋆ R) m)
-    (hr : r = s.toArCtx) (hl : ArCtxLengthsOk s) : (arCtxMem cx s ⋆ R) m := by
-  rw [hr] at hm; exact sep_mono (fun m0 h0 => arCtxMem_of_bytes_rule cx s hl m0 h0) hm
+private abbrev bytes_to_arCtxMem_frame := @bytes_to_arCtxMem_of_eq
 
 private theorem bytes_to_arCtxMem_toState {cx : BitVec 64} {r : ArCtx}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes cx r.toBytes ⋆ R) m) :

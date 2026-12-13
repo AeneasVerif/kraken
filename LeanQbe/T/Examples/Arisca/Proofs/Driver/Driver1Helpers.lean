@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -200,7 +200,7 @@ public theorem rulesRep_install_done {nOut : Nat} {σ : Nat → Bool}
       (fun k hk => (hpreP k hk).symm)
       (fun k hk => hpreM _ (by omega))).symm
 
-public theorem all_mask_testBit {nl : BitVec 32} (hnl1 : 1 ≤ nl.toNat) (hnl6 : nl.toNat ≤ 6)
+private theorem all_mask_testBit {nl : BitVec 32} (hnl1 : 1 ≤ nl.toNat) (hnl6 : nl.toNat ≤ 6)
     {t : Nat} (ht : t < 2 ^ nl.toNat) :
     (if nl = 6#32 then ~~~0#64
       else (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)) - 1#64).toNat.testBit t = true := by
@@ -306,10 +306,10 @@ public theorem rsMem_unpack {s : ArCtxState} {rsM : List (BitVec 32)}
     rsMem s rsM rsL rsH rsPool =
       (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
        array (t := i32) s.rs_pool rsPool ⋆
-       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
+       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) :=
+  Poly.rsMem_unfold s rsM rsL rsH rsPool
 
-public theorem rsMem_repack {s : ArCtxState} {rsM rsM' : List (BitVec 32)}
+private theorem rsMem_repack {s : ArCtxState} {rsM rsM' : List (BitVec 32)}
     {rsL' rsH' : List (BitVec 64)} {rsPool rsPool' : List (BitVec 32)}
     (hm : rsM'.length = rsM.length) (hp : rsPool'.length = rsPool.length) :
     (array (t := i32) s.rs_m rsM' ⋆ array64 s.rs_l rsL' ⋆ array64 s.rs_h rsH' ⋆
@@ -330,7 +330,7 @@ public theorem netTablesMem_unpack {s : ArCtxState}
        arrayPad i32 s.out_ref outRefArr) := by
   simp only [netTablesMem, arrayPad_u32_unfold]; ac_rfl
 
-public theorem netTablesMem_repack {s : ArCtxState}
+private theorem netTablesMem_repack {s : ArCtxState}
     {bindArr ruleOff ruleOff' ruleN ruleN' partnerArr partnerArr' : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr : List (BitVec 32)}
     (h1 : ruleOff'.length = ruleOff.length) (h2 : ruleN'.length = ruleN.length)
@@ -352,7 +352,7 @@ public theorem gateScratchMem_unpack {s : ArCtxState} {stkN stkP memoN : List (B
        array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ u32PadTail s.gsy gsy.length) := by
   simp only [gateScratchMem, arrayPad_u32_unfold]; ac_rfl
 
-public theorem gateScratchMem_repack {s : ArCtxState} {stkN stkP memoN : List (BitVec 32)}
+private theorem gateScratchMem_repack {s : ArCtxState} {stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy gsy' : List (BitVec 32)}
     {gcl gch : List (BitVec 64)} (hg : gsy'.length = gsy.length) :
     (arrayPad i32 s.stk_n stkN ⋆ arrayPad i32 s.stk_p stkP ⋆ arrayPad i32 s.memo_n memoN ⋆

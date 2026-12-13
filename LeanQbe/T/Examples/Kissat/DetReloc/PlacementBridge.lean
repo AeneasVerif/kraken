@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryMem
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_tiers_init

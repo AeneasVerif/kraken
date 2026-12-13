@@ -16,7 +16,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_copy_lits
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -65,21 +65,8 @@ far (`0 .. w`). -/
 /-! ## 2. AIG Literal, `SliceLitsWf`, and `evalPoolSlice` Lemmas -/
 
 public theorem ofBv_shr1_toNat (l : BitVec 32) :
-    ((UInt32.ofBitVec l) >>> 1).toNat = (l >>> 1).toNat := by
-  rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
-    show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  change ((l.toNat / 2) : Nat) = (l >>> 1).toNat
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
-public theorem evalLit_ofBv_zero (g : Aig) (ρ : Nat → Bool) :
-    g.evalLit ρ (UInt32.ofBitVec 0#32) = false := by
-  change g.evalLit ρ 0 = false
-  exact Aig.evalLit_zero g ρ
-
-public theorem evalLit_ofBv_one (g : Aig) (ρ : Nat → Bool) :
-    g.evalLit ρ (UInt32.ofBitVec 1#32) = true := by
-  change g.evalLit ρ 1 = true
-  exact Aig.evalLit_one g ρ
+    ((UInt32.ofBitVec l) >>> 1).toNat = (l >>> 1).toNat :=
+  u32_ofBv_shr1_toNat l
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
@@ -196,7 +183,7 @@ public theorem anyOrBool_step_hi (p : Nat → Bool) {lo hi : Nat} (hle : lo ≤ 
     anyOrBool p lo (hi + 1) = (anyOrBool p lo hi || p hi) := by
   simp [anyOrBool, hle]
 
-public theorem anyOrBool_eq_true_iff (p : Nat → Bool) (lo hi : Nat) :
+private theorem anyOrBool_eq_true_iff (p : Nat → Bool) (lo hi : Nat) :
     anyOrBool p lo hi = true ↔ ∃ i, lo ≤ i ∧ i < hi ∧ p i = true := by
   induction hi with
   | zero => simp [anyOrBool]

@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 import LeanQbe.T.Wasm.BulkSafety
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import Kraken.Separation
@@ -49,75 +49,9 @@ open LeanQbe.T.Examples.Arisca.Spec.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Arisca.WasmFull
 
-meta section
-private def isHeavyAigOmega (ty : Lean.Expr) : Bool :=
-  let t := ty.consumeMData
-  (t.isForall && t.bindingBody!.hasLooseBVars) ||
-  Option.isSome (t.find? fun e =>
-    match e with
-    | .const nm _ =>
-      nm == ``Mem || nm == ``arCtxMem || nm == ``ArCtxState ||
-      nm == ``ArCtxLengthsOk || nm == ``arAigDescMem ||
-      nm == ``WasmMemInv || nm == ``AigRep || nm == ``AigArraysRep ||
-      nm == ``array || nm == ``array64 || nm == ``bytes || nm == ``region ||
-      nm == ``LeanQbe.T.wp || nm == ``LeanQbe.T.Func.wp
-    | _ => false)
-end
-
-local elab "fast_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
-  let mut g1 ← getMainGoal
-  let ty ← instantiateMVars (← g1.getType)
-  let lctx ← getLCtx
-  for d in lctx.decls.toList.reverse do
-    if let some d := d then
-      if !d.isImplementationDetail then
-        if (d.isLet && !ty.containsFVar d.fvarId) ||
-            ((← isProp d.type) && isHeavyAigOmega d.type) then
-          if let some g2 ← observing? (g1.clear d.fvarId) then
-            g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| omega))
-
-local elab "fast_bv_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
-  let mut g1 ← getMainGoal
-  let ty ← instantiateMVars (← g1.getType)
-  let lctx ← getLCtx
-  for d in lctx.decls.toList.reverse do
-    if let some d := d then
-      if !d.isImplementationDetail then
-        if (d.isLet && !ty.containsFVar d.fvarId) ||
-            ((← isProp d.type) && isHeavyAigOmega d.type) then
-          if let some g2 ← observing? (g1.clear d.fvarId) then
-            g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| bv_omega))
-
 private theorem zero_ne_20_64 : (0#64 : BitVec 64) ≠ 20#64 := by decide
 
-private theorem wp_gen_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : ∀ m1, P m1 → wp Γ Q X e m1) : wp Γ Q X e m := hk m hP
-
-private theorem bv64_sub_max_fit {p cap : BitVec 64} {len : Nat} (hlen : cap.toNat = len)
-    (h : ¬ ((18446744073709551615 : BitVec 64) - p).toNat < cap.toNat) :
-    p.toNat + len < 2 ^ 64 := by
-  have := p.isLt
-  have hmax : ((18446744073709551615 : BitVec 64)).toNat = 2 ^ 64 - 1 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hmax, hlen] at h
-  omega
-
-private theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
-    (h : ¬ workLen.toNat <
-      ((((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat +
-        BitVec.toNat (776 : BitVec 64)) % 2 ^ 64) :
-    (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat := by
-  have hpad := bv64_pad8_eq workPtr
-  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
-  have h776 : BitVec.toNat (776 : BitVec 64) = 776 := by
-    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
-  rw [hpad, h776, Nat.mod_eq_of_lt (by omega)] at h
-  omega
+private abbrev wp_gen_mem := @wp_replace_mem
 
 private theorem sub_ge128_of_not_lt {mlBv aoBv : BitVec 64} {artOffNat : Nat}
     (hao : aoBv.toNat = artOffNat) (hle : artOffNat ≤ mlBv.toNat)
@@ -126,32 +60,6 @@ private theorem sub_ge128_of_not_lt {mlBv aoBv : BitVec 64} {artOffNat : Nat}
   have h128 : ((128 : BitVec 64)).toNat = 128 := by rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hao, h128] at h
   omega
-
-private theorem wp_ugt64_ret {Γ : T.Env} {Q : Post [i64]}
-    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
-    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
-    (hf : ¬ vb.toNat < va.toNat → wp Γ Q X f m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
-  apply FC.Head.head_wp_cmp_bits ha hb
-  by_cases h : vb.toNat < va.toNat
-  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
-  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
-
-private theorem wp_ult64_ret {Γ : T.Env} {Q : Post [i64]}
-    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
-    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
-    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
-  apply FC.Head.head_wp_cmp_bits ha hb
-  by_cases h : va.toNat < vb.toNat
-  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
-  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
 
 private abbrev aigPostExpr (V : Ty → Type) (L : List Ty → Type)
     (spec vmCtx memBase memCap hostAigPtr hostOlitPtr : V i64)

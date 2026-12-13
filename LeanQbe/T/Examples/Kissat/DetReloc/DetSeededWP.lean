@@ -18,7 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-import LeanQbe.T.Det.BoundaryKit
+import LeanQbe.T.Det.BoundaryTactics
 
 /-!
 # Relocation-Aware Post-Init WP Adapter (`Kissat.DetReloc.DetSeededWP`)

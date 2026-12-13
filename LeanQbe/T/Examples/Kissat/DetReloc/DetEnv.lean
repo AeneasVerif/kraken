@@ -24,7 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-import LeanQbe.T.Det.BoundaryKit
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
