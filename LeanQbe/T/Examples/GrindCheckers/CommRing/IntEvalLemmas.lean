@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCombineProofs
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntEvalLemmas`: Profile B Evaluator Pure Lemmas
@@ -21,14 +22,13 @@ attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 private theorem sep13_to_hptc_e {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
 
 private theorem sep13_of_hptc_e {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
     (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+  (by fperm h)
 
 /-- Targeted 4-array split exposing `hdr`, `pool`, `tmon`, `tcoef` for evaluator steps. -/
 public theorem intWorkMem_split_hptc_eval {work unit : BitVec 64}

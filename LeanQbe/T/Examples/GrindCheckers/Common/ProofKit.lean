@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.GrindCheckers.Common.Wire32
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `GrindCheckers.Common.ProofKit`: Shared `List`, `BitVec`, `array64`, & `QbeCallSpec` Lemmas
@@ -410,7 +412,7 @@ theorem array64_slice_in (a : BitVec 64) (xs ys : List (BitVec 64)) (off len : N
   have hlen12 : (xs.take off ++ ys).length = off + len := by simp [hlen1, hy]
   rw [array64_append a (xs.take off ++ ys) (xs.drop (off + len)), hlen12,
     array64_append a (xs.take off) ys, hlen1]
-  ac_rfl
+  sep_perm
 
 theorem array64_cell_out (a : BitVec 64) (xs : List (BitVec 64)) (idx : Nat)
     (hi : idx < xs.length) :
@@ -458,7 +460,7 @@ theorem array64_split5 (w : BitVec 64) (ws : List (BitVec 64))
     array64_split_add w (ws.drop (n0 + n1)) (n0 + n1) n2 (by simp; omega), List.drop_drop,
     array64_split_add w (ws.drop (n0 + n1 + n2)) (n0 + n1 + n2) n3 (by simp; omega),
     List.drop_drop]
-  ac_rfl
+  sep_perm
 
 theorem array64_join5 (w : BitVec 64) {n0 n1 n2 n3 : Nat}
     (l0 l1 l2 l3 l4 : List (BitVec 64))
@@ -486,7 +488,7 @@ theorem array64_split6 (w : BitVec 64) (ws : List (BitVec 64))
   rw [array64_split5 w ws n0 n1 n2 n3 (by omega),
     array64_split_add w (ws.drop (n0 + n1 + n2 + n3)) (n0 + n1 + n2 + n3) n4 (by simp; omega),
     List.drop_drop]
-  ac_rfl
+  sep_perm
 
 theorem array64_join6 (w : BitVec 64) {n0 n1 n2 n3 n4 : Nat}
     (l0 l1 l2 l3 l4 l5 : List (BitVec 64))
@@ -646,8 +648,8 @@ theorem callSpec_of_region_wp {U : QbeUnit} {fn : Sym} {workLen : Nat}
       (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R)) m := sep_ac hm
   have hm2 : (region ps workLen ⋆ (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R)) m :=
     sep_mono (fun _ h => ⟨List.replicate workLen 0, List.length_replicate, h.symm⟩) hm1
-  have hmReg : (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ region ps workLen ⋆ R) m :=
-    sep_cast hm2 (by ac_rfl)
+  have hmReg : (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ region ps workLen ⋆ R) m := by
+    fperm hm2
   exact hwp hdom hi p0 p1 ps R m
     (toNat_ofNat_lt64 (by omega))
     (toNat_ofNat_lt64 (by omega))

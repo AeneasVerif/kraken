@@ -17,6 +17,7 @@ Proves `Func.wp` (`<= std3`) for the 9 core C0 functions:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
@@ -25,26 +26,6 @@ open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Pure List, BitVec & Slice32 Helpers -/
-
-private theorem ac_i32_bytes : i32.bytes ≤ 2 ^ 64 := by decide
-
-private theorem lt_of_ult_true {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
-
-private theorem lt_of_ule_false {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat :=
-  Nat.not_le.mp (by simpa only [BitVec.ule, decide_eq_false_iff_not] using h)
-
-private theorem le_of_ule_true {a b : BitVec 64} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
-  simpa only [BitVec.ule, decide_eq_true_eq] using h
-
-private theorem le_of_ult_false {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat :=
-  Nat.not_lt.mp (by simpa only [BitVec.ult, decide_eq_false_iff_not] using h)
-
-private theorem lt_of_ult32_true {a b : BitVec 32} (h : a.ult b = true) : a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
-
-private theorem le_of_ult32_false {a b : BitVec 32} (h : a.ult b = false) : b.toNat ≤ a.toNat :=
-  Nat.not_lt.mp (by simpa only [BitVec.ult, decide_eq_false_iff_not] using h)
 
 private theorem bv64_add1_lt60 {a : BitVec 64} (h : a.toNat < 2 ^ 60) :
     (a + 1#64).toNat = a.toNat + 1 :=
@@ -80,22 +61,13 @@ private theorem addr_add_mul4 (a off idx : BitVec 64)
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
   rw [addr_mul4, hadd]
 
-private theorem load32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {P : BitVec 32 → Prop}
-    (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (4 * i)) (hk : P xs[i]) :
-    ∃ v, loadVal m i32 p = some v ∧ P v := by
-  have h := loadVal_array (t := i32) ac_i32_bytes hi hm
-  change loadVal m i32 (a + BitVec.ofNat 64 (4 * i)) = some xs[i] at h
-  exact ⟨xs[i], heq ▸ h, hk⟩
-
 private theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
     {xs : List (BitVec 32)} (v : BitVec 32) {R : Mem 64 → Prop} {P : Prop}
     (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
     (heq : p = a + BitVec.ofNat 64 (4 * i))
     (hk : (array (t := i32) a (xs.set i v) ⋆ R) (storeMem m i32 p v) → P) :
     storeOk m i32 p ∧ P := by
-  obtain ⟨h1, h2⟩ := store_array v (t := i32) ac_i32_bytes hi hm
+  obtain ⟨h1, h2⟩ := store_array v (t := i32) i32_bytes_le_pow64 hi hm
   change storeOk m i32 (a + BitVec.ofNat 64 (4 * i)) at h1
   change (array (t := i32) a (xs.set i v) ⋆ R)
     (storeMem m i32 (a + BitVec.ofNat 64 (4 * i)) v) at h2

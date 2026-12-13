@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCombineProofs
 import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntOpsProofs`: Profile B Neg / AddSub WP Proofs
@@ -15,22 +16,15 @@ Proves (`<= std3`, `0` sorry):
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC.Ext
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 /-! ## 1. Arithmetic, Opaque Step, & Separation Helpers -/
-
-private theorem int_idx_lt {x n u len i : Nat}
-    (hx : x + n ≤ u) (hi : i < n) (hl : len = u) : x + i < len :=
-  hl ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi x) hx
-
-private theorem int_le_of_add_le {a b u : Nat} (h : a + b ≤ u) : a ≤ u :=
-  Nat.le_trans (Nat.le_add_right a b) h
-
-private theorem int_eq_len_le {a b u : Nat} (h : a ≤ u) (he : b = u) : a ≤ b := he ▸ h
 
 private theorem int_lt_pow58 {u k : Nat}
     (hu : 2048 + 16 * u < 2 ^ 58) (hk : k ≤ u) : k < 2 ^ 59 := by omega
@@ -38,18 +32,6 @@ private theorem int_lt_pow58 {u k : Nat}
 private theorem int_lt_2p64 {u k : Nat}
     (hu : 2048 + 16 * u < 2 ^ 58) (hk : k ≤ u) : k < 2 ^ 64 :=
   Nat.lt_trans (int_lt_pow58 hu hk) (by decide)
-
-private theorem int_eq_of_lt_succ_not_lt {u i : Nat}
-    (hu : u < i + 1) (hn : ¬u < i) : u = i :=
-  Nat.le_antisymm (Nat.lt_succ_iff.mp hu) (Nat.not_lt.mp hn)
-
-private theorem int_len_set {l : List (BitVec 64)} {i n : Nat} {v : BitVec 64}
-    (h : l.length = n) : (l.set i v).length = n := by
-  rw [List.length_set, h]
-
-private theorem int_set_lt {l : List (BitVec 64)} {i k : Nat} {v : BitVec 64}
-    (h : k < l.length) : k < (l.set i v).length := by
-  rw [List.length_set]; exact h
 
 private theorem int_fit_sub_le {unit ttop len : BitVec 64}
     (htt : ttop.toNat ≤ unit.toNat) (hc : len.toNat ≤ (unit - ttop).toNat) :
@@ -61,131 +43,10 @@ private theorem int_fit_sub2_le {unit ttop alen blen : BitVec 64}
     (hc : blen.toNat ≤ (unit - ttop - alen).toNat) :
     ttop.toNat + alen.toNat + blen.toNat ≤ unit.toNat := by
   have h1 : (unit - ttop).toNat = unit.toNat - ttop.toNat :=
-    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (int_le_of_add_le hfitA))
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (le_of_add_le_left hfitA))
   have h2 : (unit - ttop - alen).toNat = unit.toNat - ttop.toNat - alen.toNat := by
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h1]; omega)), h1]
   rw [h2] at hc; omega
-
-private theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) k) m := by
-  rw [wp_let_add_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sub i64) (a, b, ())) k) m := by
-  rw [wp_let_sub_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) k) m := by
-  rw [wp_let_mul_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.and i64) (a, b, ())) k) m := by
-  rw [wp_let_and_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (c.val + a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.add i64) (c, .var p.1, ())) k) m :=
-  wp_step_mul_i64 (wp_step_add_i64 hk)
-
-private theorem wp_add_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c d : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (d.val + (a.val + b.val) * c.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.mul i64) (.var p.1, c, ())) fun q =>
-      .let_ (Op.mk (.add i64) (d, .var q.1, ())) k) m :=
-  wp_step_add_i64 (wp_mul_add hk)
-
-private theorem wp_add2_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c d e : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (e.val + (a.val + b.val + c.val) * d.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) fun p1 =>
-      .let_ (Op.mk (.add i64) (.var p1.1, c, ())) fun p2 =>
-      .let_ (Op.mk (.mul i64) (.var p2.1, d, ())) fun p3 =>
-      .let_ (Op.mk (.add i64) (e, .var p3.1, ())) k) m :=
-  wp_step_add_i64 (wp_add_mul_add hk)
-
-private theorem wp_add_sub_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c d e : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (e.val + (a.val + b.val - c.val) * d.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) fun p1 =>
-      .let_ (Op.mk (.sub i64) (.var p1.1, c, ())) fun p2 =>
-      .let_ (Op.mk (.mul i64) (.var p2.1, d, ())) fun p3 =>
-      .let_ (Op.mk (.add i64) (e, .var p3.1, ())) k) m :=
-  wp_step_add_i64 (wp_step_sub_i64 (wp_mul_add hk))
-
-private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val = b.val → wp Γ Q X t m) (he : a.val ≠ b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_eq_beq]
-  exact ⟨fun h => ht (beq_iff_eq.mp h), fun h => he (beq_eq_false_iff_ne.mp h)⟩
-
-private theorem wp_jnz_ne {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val ≠ b.val → wp Γ Q X t m) (he : a.val = b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ne_bne]
-  exact ⟨fun h => ht (bne_iff_ne.mp h), fun h => he (bne_eq_false_iff_eq.mp h)⟩
-
-private theorem wp_jnz_ult {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val.toNat < b.val.toNat → wp Γ Q X t m)
-    (he : b.val.toNat ≤ a.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ult_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
-private theorem wp_jnz_ugt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : b.val.toNat < a.val.toNat → wp Γ Q X t m)
-    (he : a.val.toNat ≤ b.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ugt_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
-private theorem call_step {Γ : Env} {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
-    (hHas : Γ.Has f S) {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
-    {hint : InlineHint} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (hS : S (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
-    wp Γ Q X (.call f args k hint) m :=
-  ⟨_, X, hHas _ _ _ _ hS, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-private theorem addr_mul8_imm (p : BitVec 64) (i : Nat) :
-    p + BitVec.ofNat 64 i * 8 = p + BitVec.ofNat 64 (8 * i) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_mul_mod, Nat.mul_comm]
-
-private theorem addr_add_mul8 (p a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    p + (a + b) * 8 = p + BitVec.ofNat 64 (8 * (a.toNat + b.toNat)) :=
-  Common.addr_mul8 p (a + b) _ (Common.bv64_add_toNat a b h)
-
-private theorem addr_add2_mul8 (p a b c : BitVec 64)
-    (h : a.toNat + b.toNat + c.toNat < 2 ^ 64) :
-    p + (a + b + c) * 8 = p + BitVec.ofNat 64 (8 * (a.toNat + b.toNat + c.toNat)) := by
-  have hab : (a + b).toNat = a.toNat + b.toNat :=
-    Common.bv64_add_toNat a b (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h)
-  have habc : (a + b + c).toNat = a.toNat + b.toNat + c.toNat := by
-    rw [Common.bv64_add_toNat (a + b) c (hab ▸ h), hab]
-  exact Common.addr_mul8 p _ _ habc
 
 private theorem addr_stk_slot (p : BitVec 64) (c d : Nat) (sp : BitVec 64)
     (hd : d ≤ 2) (hc1 : d ≤ c) (hc : c ≤ 256) (hlo : d ≤ sp.toNat) (h64 : sp.toNat ≤ 64) :
@@ -201,18 +62,6 @@ private theorem addr_stk_slot (p : BitVec 64) (c d : Nat) (sp : BitVec 64)
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hadd, hdNat]; omega)), hadd, hdNat]
     have _ := hc1; have _ := hlo; omega
   exact Common.addr_mul8 p _ _ hsub
-
-private theorem sep2_1 {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (A ⋆ (B ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep2_1_back {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep2_2 {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep2_2_back {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
 
 /-! ## 2. Pure Postcondition Lemmas -/
 
@@ -278,14 +127,14 @@ private theorem int_op_neg_post {unit : Nat}
       by rw [h3_1]; exact hfitT, by rw [hg2]; exact hsp, by rw [hg3]; exact hnh,
       by rw [hg4]; exact hns, fun k hk => ?_, fun s hs => ?_, fun h hh => ?_, fun t ht => ?_⟩
     · rw [h3_1] at hk; rw [hg0, h3_7]
-      have htt_u := int_le_of_add_le hfitT
+      have htt_u := le_of_add_le_left hfitT
       by_cases hkt : k < ttop.toNat
       · rw [list_getD_prefix 0#64 htmPref hkt
-            (int_eq_len_le htt_u htm0L) (int_eq_len_le htt_u htmLL),
+            (le_of_le_of_eq htt_u htm0L) (le_of_le_of_eq htt_u htmLL),
           list_getD_prefix 0#64 htcPref hkt
-            (int_eq_len_le htt_u htc0L) (int_eq_len_le htt_u htcLL)]
+            (le_of_le_of_eq htt_u htc0L) (le_of_le_of_eq htt_u htcLL)]
         have h := hmV k (by rw [← httEq]; exact hkt)
-        exact ⟨h.1, (coefValid_prefix hbPref hb1 (int_eq_len_le hb2 hbpLL) h.2).1⟩
+        exact ⟨h.1, (coefValid_prefix hbPref hb1 (le_of_le_of_eq hb2 hbpLL) h.2).1⟩
       · have hkt_ge : ttop.toNat ≤ k := Nat.not_lt.mp hkt
         have h := hvLoop (k - ttop.toNat) (Nat.sub_lt_left_of_lt_add hkt_ge hk)
         rwa [Nat.add_sub_of_le hkt_ge] at h
@@ -294,7 +143,7 @@ private theorem int_op_neg_post {unit : Nat}
       · obtain ⟨a, b, c⟩ := hgStk s hst; rw [a, b, c]
         have h := hstk s hs
         exact ⟨Nat.le_trans (by rw [httEq]; exact h.1) (Nat.le_add_right _ _), h.2⟩
-      · have hse : s = sp.toNat - 1 := int_eq_of_lt_succ_not_lt (by rwa [hsp1_s]) hst
+      · have hse : s = sp.toNat - 1 := eq_of_lt_succ_not_lt (by rwa [hsp1_s]) hst
         subst hse; rw [h3_64, h3_128, hg192 _ hsp1m]
         exact ⟨Nat.le_refl _, (hstk (sp.toNat - 1) (Nat.sub_lt hsp1 Nat.zero_lt_one)).2⟩
     · rw [hg3] at hh; obtain ⟨a, b⟩ := hgHyp h; rw [h3_1, a, b]
@@ -319,7 +168,7 @@ private theorem int_op_neg_post {unit : Nat}
         rw [intExtends_stkDen hwf0 hpL hpL htm0L htmLL htc0L htcLL hbp0L hbpLL hextF hwfF hs
           a b ctx]
         exact (hideal0 ctx hhyps0).1 s hs hid
-      · have hse : s = sp.toNat - 1 := int_eq_of_lt_succ_not_lt (by rwa [hsp1_s]) hst
+      · have hse : s = sp.toNat - 1 := eq_of_lt_succ_not_lt (by rwa [hsp1_s]) hst
         subst hse
         have hz0 := (hideal0 ctx hhyps0).1 (sp.toNat - 1) (Nat.sub_lt hsp1 Nat.zero_lt_one) hid
         unfold intStkDen; rw [h3_64, h3_128, hdenLoop ctx, habEq, halEq]
@@ -474,7 +323,7 @@ public theorem crp_int_op_neg_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_neg" intN
           (hdr0[1]'hh1).toNat :=
         Nat.lt_of_lt_of_le (Nat.add_lt_add_left hilt _) habBnd
       have habiU : (hdr0[64 + ((hdr0[2]'hh2).toNat - 1)]'hhB).toNat + i.toNat < unit.toNat :=
-        Nat.lt_of_lt_of_le habi_tt (int_le_of_add_le hfitT)
+        Nat.lt_of_lt_of_le habi_tt (le_of_add_le_left hfitT)
       have habi64 : (hdr0[64 + ((hdr0[2]'hh2).toNat - 1)]'hhB).toNat + i.toNat < 2 ^ 64 :=
         Nat.lt_trans habiU huLt64
       have hsrcLtC : (hdr0[64 + ((hdr0[2]'hh2).toNat - 1)]'hhB).toNat + i.toNat < tcL.length :=
@@ -487,7 +336,7 @@ public theorem crp_int_op_neg_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_neg" intN
           tc0.getD ((hdr0[64 + ((hdr0[2]'hh2).toNat - 1)]'hhB).toNat + i.toNat) 0#64 :=
         (bv64_getElem_getD0 tcL hsrcLtC rfl).trans
           (list_getD_prefix 0#64 htcPref habi_tt
-            (htc0L ▸ int_le_of_add_le hfitT) (htcLL ▸ int_le_of_add_le hfitT))
+            (htc0L ▸ le_of_add_le_left hfitT) (htcLL ▸ le_of_add_le_left hfitT))
       have hcv0 := (hwf0.2.2.2.2.2.2.2.2.2.1 _ (httEq ▸ habi_tt)).2
       have hcvP := coefValid_prefix hbPref hb1 (hbpLL ▸ hb2) hcv0
       refine call_step hIntNeg ⟨hdrL, pool, tmL, tcL, tmpM, tmpC, ix, ix2,
@@ -526,11 +375,11 @@ public theorem crp_int_op_neg_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_neg" intN
           tm0.getD ((hdr0[64 + ((hdr0[2]'hh2).toNat - 1)]'hhB).toNat + i.toNat) 0#64 :=
         (bv64_getElem_getD0 tmL hsrcLtM rfl).trans
           (list_getD_prefix 0#64 htmPref habi_tt
-            (htm0L ▸ int_le_of_add_le hfitT) (htmLL ▸ int_le_of_add_le hfitT))
+            (htm0L ▸ le_of_add_le_left hfitT) (htmLL ▸ le_of_add_le_left hfitT))
       have hi1 : (i + 1).toNat = i.toNat + 1 :=
         Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt
           (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) httiU)) huLt64)
-      have hwm3 := hreTC1 _ _ m3 (int_len_set htmLL) (int_len_set htcLL) (sep2_2_back hm3)
+      have hwm3 := hreTC1 _ _ m3 (len_set htmLL) (len_set htcLL) (sep2_2_back hm3)
       refine ih (i + 1, ()) m3 (by dsimp only; rw [hi1]; omega)
         ⟨hdr1, _, _, bnPool1, bnOut1, hwm3,
           fun u hu => (hhdr1Oth u hu).trans (hhdrOth u hu),
@@ -545,7 +394,7 @@ public theorem crp_int_op_neg_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_neg" intN
               bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left hui _))]
           exact ⟨(hvLoop u hui).1,
             (coefValid_prefix hb1Pref hb1_1 (hbp1L ▸ hb1_2) (hvLoop u hui).2).1⟩
-        · have hue : u = i.toNat := int_eq_of_lt_succ_not_lt hu hui
+        · have hue : u = i.toNat := eq_of_lt_succ_not_lt hu hui
           subst hue
           rw [bv64_getD_set_self _ _ _ (htmLL ▸ httiU),
               bv64_getD_set_self _ _ _ (htcLL ▸ httiU), hmSrc]
@@ -567,12 +416,12 @@ public theorem crp_int_op_neg_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_neg" intN
         (hhLL ▸ by decide) hsepHF fun m1 hm1 => ?_))
       refine wp_add_sub_mul_add (wp_store_array64
         (addr_stk_slot work 64 1 _ (by decide) (by decide) (by decide) hsp1' hspLe)
-        (int_set_lt (hhLL ▸ hh0L ▸ hhB)) hm1 fun m2 hm2 => ?_)
+        (set_lt (hhLL ▸ hh0L ▸ hhB)) hm1 fun m2 hm2 => ?_)
       refine wp_add_sub_mul_add (wp_store_array64
         (addr_stk_slot work 128 1 _ (by decide) (by decide) (by decide) hsp1' hspLe)
-        (int_set_lt (int_set_lt (hhLL ▸ hh0L ▸ hhLv))) hm2 fun mF hmF => ?_)
+        (set_lt (set_lt (hhLL ▸ hh0L ▸ hhLv))) hm2 fun mF hmF => ?_)
       dsimp only [Arg.val] at hmF
-      have hwmF := hreHF _ mF (int_len_set (int_len_set (int_len_set hhLL))) hmF
+      have hwmF := hreHF _ mF (len_set (len_set (len_set hhLL))) hmF
       have hpost := int_op_neg_post hhLL hpL htm0L htmLL htc0L htcLL hbp0L hbpLL hu58 hwf0
         hideal0 hsp1 habEq halEq httEq hfitT hhdrOth hb1 hb2 hbPref htmPref htcPref
         (hiEq ▸ hvLoop) (fun ctx => hiEq ▸ hdenLoop ctx)
@@ -686,14 +535,14 @@ private theorem int_op_addsub_post {unit : Nat}
       by rw [hg3]; exact hnh, by rw [hg4]; exact hns,
       fun u hu => ?_, fun s hs => ?_, fun h hh => ?_, fun t ht => ?_⟩
     · rw [h5_1] at hu; rw [hg0, h5_7]
-      have htt_u := int_le_of_add_le hfitK
+      have htt_u := le_of_add_le_left hfitK
       by_cases hut : u < ttop.toNat
       · rw [list_getD_prefix 0#64 htmPref hut
-            (int_eq_len_le htt_u htm0L) (int_eq_len_le htt_u htm'L),
+            (le_of_le_of_eq htt_u htm0L) (le_of_le_of_eq htt_u htm'L),
           list_getD_prefix 0#64 htcPref hut
-            (int_eq_len_le htt_u htc0L) (int_eq_len_le htt_u htc'L)]
+            (le_of_le_of_eq htt_u htc0L) (le_of_le_of_eq htt_u htc'L)]
         have h := hmV u (by rw [← httEq]; exact hut)
-        exact ⟨h.1, (coefValid_prefix hbPref hb1 (int_eq_len_le hb2 hbpCL) h.2).1⟩
+        exact ⟨h.1, (coefValid_prefix hbPref hb1 (le_of_le_of_eq hb2 hbpCL) h.2).1⟩
       · have hut_ge : ttop.toNat ≤ u := Nat.not_lt.mp hut
         have h := hvOut (u - ttop.toNat) (Nat.sub_lt_left_of_lt_add hut_ge hu)
         rwa [Nat.add_sub_of_le hut_ge] at h
@@ -703,7 +552,7 @@ private theorem int_op_addsub_post {unit : Nat}
         have h := hstk s
           (Nat.lt_trans hst (Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hsp2) (by decide)))
         exact ⟨Nat.le_trans (by rw [httEq]; exact h.1) (Nat.le_add_right _ _), h.2⟩
-      · have hse : s = sp.toNat - 2 := int_eq_of_lt_succ_not_lt (hsp2_s ▸ hs) hst
+      · have hse : s = sp.toNat - 2 := eq_of_lt_succ_not_lt (hsp2_s ▸ hs) hst
         subst hse; rw [h5_64, h5_128, h5_192]; exact ⟨Nat.le_refl _, hband.1⟩
     · rw [hg3] at hh; obtain ⟨a, b⟩ := hgHyp h; rw [h5_1, a, b]
       have h := hhyp h hh; rw [← httEq] at h; exact Nat.le_trans h (Nat.le_add_right _ _)
@@ -739,7 +588,7 @@ private theorem int_op_addsub_post {unit : Nat}
         rw [intExtends_stkDen hwf0 hpL hpL htm0L htm'L htc0L htc'L hbp0L hbpCL hextF hwfF
           hs' a b ctx]
         exact (hideal0 ctx hhyps0).1 s hs' hid
-      · have hse : s = sp.toNat - 2 := int_eq_of_lt_succ_not_lt (hsp2_s ▸ hs) hst
+      · have hse : s = sp.toNat - 2 := eq_of_lt_succ_not_lt (hsp2_s ▸ hs) hst
         subst hse; rw [h5_192] at hid
         obtain ⟨ha1, hb1'⟩ := hband.2.mp hid
         have hza := (hideal0 ctx hhyps0).1 (sp.toNat - 2)
@@ -966,7 +815,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
           (hdr0[1]'hh1).toNat :=
         Nat.lt_of_lt_of_le (Nat.add_lt_add_left hilt _) habBnd
       have habiU : (hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat < unit.toNat :=
-        Nat.lt_of_lt_of_le habi_tt (int_le_of_add_le hfitA)
+        Nat.lt_of_lt_of_le habi_tt (le_of_add_le_left hfitA)
       have httiU : (hdr0[1]'hh1).toNat + i.toNat < unit.toNat :=
         Nat.lt_of_lt_of_le (Nat.add_lt_add_left hilt _) hfitA
       have habi64 : (hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat < 2 ^ 64 :=
@@ -995,15 +844,15 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
             tm0.getD ((hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat) 0#64 :=
         fun h => (bv64_getElem_getD0 tm1 h rfl).trans
           (list_getD_prefix 0#64 htm1P habi_tt
-            (htm0L ▸ int_le_of_add_le hfitA) (htm1L ▸ int_le_of_add_le hfitA))
+            (htm0L ▸ le_of_add_le_left hfitA) (htm1L ▸ le_of_add_le_left hfitA))
       have hcSrc : ∀ h : (hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat < tc1.length,
           tc1[(hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat]'h =
             tc0.getD ((hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat + i.toNat) 0#64 :=
         fun h => (bv64_getElem_getD0 tc1 h rfl).trans
           (list_getD_prefix 0#64 htc1P habi_tt
-            (htc0L ▸ int_le_of_add_le hfitA) (htc1L ▸ int_le_of_add_le hfitA))
+            (htc0L ▸ le_of_add_le_left hfitA) (htc1L ▸ le_of_add_le_left hfitA))
       refine ih1 (i + 1, ()) m2 (by dsimp only; rw [hi1]; omega)
-        ⟨_, _, int_len_set htm1L, int_len_set htc1L, sep2_2_back hm2, by rw [hi1]; exact hilt,
+        ⟨_, _, len_set htm1L, len_set htc1L, sep2_2_back hm2, by rw [hi1]; exact hilt,
           by rw [bv64_take_set_ge _ _ _ _ (Nat.le_add_right _ _)]; exact htm1P,
           by rw [bv64_take_set_ge _ _ _ _ (Nat.le_add_right _ _)]; exact htc1P,
           fun u hu => ?_⟩
@@ -1012,7 +861,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
       · rw [bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left hui _)),
             bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left hui _))]
         exact hcopyA u hui
-      · have hue : u = i.toNat := int_eq_of_lt_succ_not_lt hu hui
+      · have hue : u = i.toNat := eq_of_lt_succ_not_lt hu hui
         subst hue
         rw [bv64_getD_set_self _ _ _ (htm1L ▸ httiU),
             bv64_getD_set_self _ _ _ (htc1L ▸ httiU), hmSrc _, hcSrc _]
@@ -1028,8 +877,8 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
           polySlice tm0 tc0 (hdr0[64 + ((hdr0[2]'hh2).toNat - 2)]'hhAB).toNat
             (hdr0[128 + ((hdr0[2]'hh2).toNat - 2)]'hhAL).toNat :=
         polySlice_eq_of_getD (htm1L ▸ hfitA) (htc1L ▸ hfitA)
-          (htm0L ▸ Nat.le_trans habBnd (int_le_of_add_le hfitA))
-          (htc0L ▸ Nat.le_trans habBnd (int_le_of_add_le hfitA))
+          (htm0L ▸ Nat.le_trans habBnd (le_of_add_le_left hfitA))
+          (htc0L ▸ Nat.le_trans habBnd (le_of_add_le_left hfitA))
           (fun u hu => (hcopyA u hu).1) (fun u hu => (hcopyA u hu).2)
       clear hsep1 hreTC0 ih1 hile hiEq
       let dst0 := (hdr0[1]'hh1).toNat + (hdr0[128 + ((hdr0[2]'hh2).toNat - 2)]'hhAL).toNat
@@ -1070,7 +919,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
           obtain ⟨htm2L, htc2L, _, _, Rtc2, hsepTC2, hreTC2⟩ := intWorkMem_split_tmc hwmL
           have hbpLL := (intWorkMem_to_sep hwmL).2.2.2.2.2.2.2.2.1
           have hbbj_tt := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjlt _) hbbBnd
-          have hbbjU := Nat.lt_of_lt_of_le hbbj_tt (int_le_of_add_le hfitA)
+          have hbbjU := Nat.lt_of_lt_of_le hbbj_tt (le_of_add_le_left hfitA)
           have hdstU := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjlt _) hfitAB
           have hbbj64 := Nat.lt_trans hbbjU huLt64
           have hdst64 := Nat.lt_trans hdstU huLt64
@@ -1080,12 +929,12 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
               tm2[bbase0 + j.toNat]'h = tm0.getD (bbase0 + j.toNat) 0#64 :=
             fun h => (bv64_getElem_getD0 tm2 h rfl).trans
               (list_getD_prefix 0#64 htm2P0 hbbj_tt
-                (htm0L ▸ int_le_of_add_le hfitA) (htm2L ▸ int_le_of_add_le hfitA))
+                (htm0L ▸ le_of_add_le_left hfitA) (htm2L ▸ le_of_add_le_left hfitA))
           have hcSrc : ∀ h : bbase0 + j.toNat < tc2.length,
               tc2[bbase0 + j.toNat]'h = tc0.getD (bbase0 + j.toNat) 0#64 :=
             fun h => (bv64_getElem_getD0 tc2 h rfl).trans
               (list_getD_prefix 0#64 htc2P0 hbbj_tt
-                (htc0L ▸ int_le_of_add_le hfitA) (htc2L ▸ int_le_of_add_le hfitA))
+                (htc0L ▸ le_of_add_le_left hfitA) (htc2L ▸ le_of_add_le_left hfitA))
           have hcv0 := (hwf0.2.2.2.2.2.2.2.2.2.1 _ (httEq ▸ hbbj_tt))
           have hcvP := coefValid_prefix hbPref hb1 (hbpLL ▸ hb2) hcv0.2
           have hj1 : (j + 1).toNat = j.toNat + 1 :=
@@ -1104,7 +953,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
           refine wp_jnz_ne (fun hnegNe => ?_) fun hneg0 => ?_
           · -- `neg_b != 0`
             dsimp only [Arg.val] at hnegNe hmS1
-            have hwmCall := hreTC2 _ tc2 mS1 (int_len_set htm2L) htc2L (sep2_1_back hmS1)
+            have hwmCall := hreTC2 _ tc2 mS1 (len_set htm2L) htc2L (sep2_1_back hmS1)
             clear hwmL hsepTC2 hreTC2 hmS1
             refine call_step hIntNeg ⟨hdrL, pool, _, tc2, tmpM0, tmpC0, ix0, ix20,
               bnPoolL, bnA0, bnB0, bnOutL, R, hwmCall,
@@ -1129,7 +978,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
               (sep2_2 hsepTC3) fun m2 hm2 => ?_
             refine wp_step_add_i64 ?_
             rw [wp_jump]; dsimp only [vals, Arg.val] at hm2 ⊢
-            have hwm2 := hreTC3 _ _ m2 (int_len_set htm2L) (int_len_set htc2L) (sep2_2_back hm2)
+            have hwm2 := hreTC3 _ _ m2 (len_set htm2L) (len_set htc2L) (sep2_2_back hm2)
             refine ih2 (j + 1, ()) m2 (by dsimp only; rw [hj1]; omega)
               ⟨hdr1, _, _, bnPool1, bnOut1, hwm2,
                 fun u hu => (hhdr1Oth u hu).trans (hhdrOth u hu),
@@ -1143,7 +992,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
                     bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left huj _))]
                 exact ⟨(hv2 u huj).1,
                   (coefValid_prefix hb1Pref hb1_1 (hbp1L ▸ hb1_2) (hv2 u huj).2).1⟩
-              · have hue : u = j.toNat := int_eq_of_lt_succ_not_lt hu huj
+              · have hue : u = j.toNat := eq_of_lt_succ_not_lt hu huj
                 subst hue
                 rw [bv64_getD_set_self _ _ _ (htm2L ▸ hdstU),
                     bv64_getD_set_self _ _ _ (htc2L ▸ hdstU), hmSrc _]
@@ -1162,7 +1011,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
               (sep2_2 (sep2_1_back hmS1)) fun m2 hm2 => ?_
             refine wp_step_add_i64 ?_
             rw [wp_jump]; dsimp only [vals, Arg.val] at hm2 ⊢
-            have hwm2 := hreTC2 _ _ m2 (int_len_set htm2L) (int_len_set htc2L) (sep2_2_back hm2)
+            have hwm2 := hreTC2 _ _ m2 (len_set htm2L) (len_set htc2L) (sep2_2_back hm2)
             refine ih2 (j + 1, ()) m2 (by dsimp only; rw [hj1]; omega)
               ⟨hdrL, _, _, bnPoolL, bnOutL, hwm2, hhdrOth, hb1, hb2, hbPref,
                 by rw [bv64_take_set_ge _ _ _ _ (Nat.le_add_right _ _)]; exact htm2P,
@@ -1173,7 +1022,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
               · rw [bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left huj _)),
                     bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.add_lt_add_left huj _))]
                 exact hv2 u huj
-              · have hue : u = j.toNat := int_eq_of_lt_succ_not_lt hu huj
+              · have hue : u = j.toNat := eq_of_lt_succ_not_lt hu huj
                 subst hue
                 rw [bv64_getD_set_self _ _ _ (htm2L ▸ hdstU),
                     bv64_getD_set_self _ _ _ (htc2L ▸ hdstU), hmSrc _, hcSrc _]
@@ -1236,26 +1085,26 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
           refine wp_step_sub_i64 (wp_mul_add (wp_step_add_i64
             (wp_store_array64 (addr_mul8_imm work 1) (hhCL ▸ by decide) hsepHC fun m1 hm1 => ?_)))
           refine wp_mul_add (wp_step_sub_i64
-            (wp_store_array64 (addr_mul8_imm work 2) (int_set_lt (hhCL ▸ by decide))
+            (wp_store_array64 (addr_mul8_imm work 2) (set_lt (hhCL ▸ by decide))
               hm1 fun m2 hm2 => ?_))
           refine wp_add_sub_mul_add (wp_store_array64
             (addr_stk_slot work 64 2 _ (by decide) (by decide) (by decide) hsp2' hspLe)
-            (int_set_lt (int_set_lt (hhCL ▸ hh0L ▸ hhAB))) hm2 fun m3 hm3 => ?_)
+            (set_lt (set_lt (hhCL ▸ hh0L ▸ hhAB))) hm2 fun m3 hm3 => ?_)
           refine wp_add_sub_mul_add (wp_store_array64
             (addr_stk_slot work 128 2 _ (by decide) (by decide) (by decide) hsp2' hspLe)
-            (int_set_lt (int_set_lt (int_set_lt (hhCL ▸ hh0L ▸ hhAL)))) hm3 fun m4 hm4 => ?_)
+            (set_lt (set_lt (set_lt (hhCL ▸ hh0L ▸ hhAL)))) hm3 fun m4 hm4 => ?_)
           refine wp_add_sub_mul_add (wp_step_and_i64 (wp_store_array64
             (addr_stk_slot work 192 2 _ (by decide) (by decide) (by decide) hsp2' hspLe)
-            (int_set_lt (int_set_lt (int_set_lt (int_set_lt (hhCL ▸ hh0L ▸ hhAI)))))
+            (set_lt (set_lt (set_lt (set_lt (hhCL ▸ hh0L ▸ hhAI)))))
             hm4 fun mF hmF => ?_))
           dsimp only [Arg.val] at hmF
           have hwmF := hreHC _ mF
-            (int_len_set (int_len_set (int_len_set (int_len_set (int_len_set hhCL))))) hmF
+            (len_set (len_set (len_set (len_set (len_set hhCL))))) hmF
           have hkEq : (kp1 - 1#64).toNat = kp1.toNat - 1 := bv64_sub_ofNat_toNat kp1 1 hkp1Ge1
           have hpreDen {α : Type} [CommRing α] (ctx : Context α) :=
             int_addsub_pre_den (hpL ▸ hwf0.2.1)
-              (htm0L ▸ Nat.le_trans habBnd (int_le_of_add_le hfitA))
-              (htc0L ▸ Nat.le_trans habBnd (int_le_of_add_le hfitA))
+              (htm0L ▸ Nat.le_trans habBnd (le_of_add_le_left hfitA))
+              (htc0L ▸ Nat.le_trans habBnd (le_of_add_le_left hfitA))
               (htm1L ▸ hfitA) (htc1L ▸ hfitA)
               (htm2L ▸ Nat.add_assoc _ _ _ ▸ hfitAB) (htc2L ▸ Nat.add_assoc _ _ _ ▸ hfitAB)
               hbPref hb1 (hbpLL ▸ hb2) htm2P htc2P hpsA

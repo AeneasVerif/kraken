@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntMulLemmas
 import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntMulRowProofs`: Profile B Row Multiplication WP Proof
@@ -15,12 +16,14 @@ Defines `intMulRowSpec15` (incorporating `crp_int_mul`'s scratch slot `15` allow
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC.Ext
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 /-- Contract for `crp_int_mul_row(work, unit, ma, ca, bbase, blen)` allowing scratch slot `15`. -/
 @[expose] public def intMulRowSpec15 : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨work, unit, ma, ca, bbase, blen, ⟨⟩⟩ mem Q _ =>
@@ -63,111 +66,6 @@ open LeanQbe.T LeanQbe.T.FC.Ext
                   polyDenB ctx pool bnPool (polySlice tmon tcoef bbase.toNat blen.toNat))) →
         Q (r, ()) mem'
 
-private theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) k) m := by
-  rw [wp_let_add_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sub i64) (a, b, ())) k) m := by
-  rw [wp_let_sub_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) k) m := by
-  rw [wp_let_mul_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (c.val + a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.add i64) (c, .var p.1, ())) k) m :=
-  wp_step_mul_i64 (wp_step_add_i64 hk)
-
-private theorem wp_add_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c d : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (d.val + (a.val + b.val) * c.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.mul i64) (.var p.1, c, ())) fun q =>
-      .let_ (Op.mk (.add i64) (d, .var q.1, ())) k) m :=
-  wp_step_add_i64 (wp_mul_add hk)
-
-private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val = b.val → wp Γ Q X t m) (he : a.val ≠ b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_eq_beq]
-  exact ⟨fun h => ht (beq_iff_eq.mp h), fun h => he (beq_eq_false_iff_ne.mp h)⟩
-
-private theorem wp_jnz_ult {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val.toNat < b.val.toNat → wp Γ Q X t m)
-    (he : b.val.toNat ≤ a.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ult_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
-private theorem wp_jnz_uge {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : b.val.toNat ≤ a.val.toNat → wp Γ Q X t m)
-    (he : a.val.toNat < b.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .uge i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_uge_eq]; unfold BitVec.ule
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_le.mp (of_decide_eq_false h))⟩
-
-private theorem call_step {Γ : Env} {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
-    (hHas : Γ.Has f S) {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
-    {hint : InlineHint} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (hS : S (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
-    wp Γ Q X (.call f args k hint) m :=
-  ⟨_, X, hHas _ _ _ _ hS, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-private theorem addr_mul8_imm (p : BitVec 64) (i : Nat) :
-    p + BitVec.ofNat 64 i * 8 = p + BitVec.ofNat 64 (8 * i) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_mul_mod, Nat.mul_comm]
-
-private theorem addr_add_mul8 (p a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    p + (a + b) * 8 = p + BitVec.ofNat 64 (8 * (a.toNat + b.toNat)) :=
-  Common.addr_mul8 p (a + b) _ (Common.bv64_add_toNat a b h)
-
-private theorem sep2_2 {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_2 {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_2_back {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C ⋆ D ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_3 {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_3_back {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ D ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_4 {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep4_4_back {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ (A ⋆ B ⋆ C ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem mr_len_set {l : List (BitVec 64)} {i n : Nat} {v : BitVec 64}
-    (h : l.length = n) : (l.set i v).length = n := by
-  rw [List.length_set, h]
-
-/-- `crp_int_mul_row` satisfies `intMulRowSpec15`. -/
 public theorem crp_int_mul_row_wp (Γ : Env)
     (hIntMul : Γ.Has "crp_int_mul" intMulSpec)
     (hMonMul : Γ.Has "crp_mon_mul" monMulSpec) :
@@ -388,7 +286,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
           Common.bv64_add1_toNat cnt (Nat.lt_of_le_of_lt
             (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) htcLtU)) huLt64)
         have hwm5 := hre hdr2 pool2 _ _ m5 hh2L hp2L'
-          (mr_len_set htm1L') (mr_len_set htc1L') (sep4_4_back hm5)
+          (len_set htm1L') (len_set htc1L') (sep4_4_back hm5)
         have hpk1Eq : tm1.set ((hdr[1]'hh1).toNat + cnt.toNat) mtop =
             tm1.set ((hdr.getD 1 0#64).toNat + cnt.toNat) (BitVec.ofNat 64 mtop.toNat) := by
           rw [httopEq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
@@ -445,7 +343,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
       refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 14)
         (by rw [List.length_set, hh1L]; decide) hm2 fun m3 hm3 => ?_)
       dsimp only [Arg.val] at hm3
-      have hwm3 := hreH1 _ m3 (mr_len_set (mr_len_set hh1L)) hm3
+      have hwm3 := hreH1 _ m3 (len_set (len_set hh1L)) hm3
       refine hQ 1#64 _ pool1 tm1 tc1 bnPool1 bnA1 bnB1 bnOut1 m3 hwm3 fun _ => ?_
       have hg0 : ((hdr1.set 0 mtop).set 14 cnt).getD 0 0#64 = mtop := by
         rw [bv64_getD_set_ne _ 14 0 _ (by decide), bv64_getD_set_self _ 0 _ (hh1L ▸ by decide)]

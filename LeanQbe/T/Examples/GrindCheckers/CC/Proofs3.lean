@@ -18,12 +18,14 @@ Verifies (`<= std3`) `cc_check_nodes`, `cc_check_pairs`, `cc_run_closure`,
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 /-! ## 1. Local Arithmetic, BitVec, & Separation Helpers -/
 
 private theorem bv32_eq_of_setWidth64_zero {x : BitVec 32}
@@ -40,23 +42,6 @@ private theorem bv32_pos_of_setWidth64_ne_zero {x : BitVec 32}
   apply BitVec.eq_of_toNat_eq
   rw [setWidth64_toNat_32]
   exact h0
-
-private theorem lt_of_ult32_true3 {a b : BitVec 32} (h : a.ult b = true) : a.toNat < b.toNat :=
-  decide_eq_true_eq.mp h
-
-private theorem le_of_ult32_false3 {a b : BitVec 32} (h : a.ult b = false) : b.toNat ≤ a.toNat :=
-  Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-private theorem lt_6_4_add_of_le3 {n k : Nat} {ps : List (BitVec 32)}
-    (hk : k < n) (h4n : 6 + 4 * n ≤ ps.length) (j : Nat) (hj : j ≤ 3) :
-    6 + 4 * k + j < ps.length := by
-  have h1 : 4 * k + 4 ≤ 4 * n := by
-    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 4 hk
-  have h2 : 6 + 4 * k + j < 6 + 4 * n :=
-    Nat.lt_of_le_of_lt (Nat.add_le_add_left hj _)
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 3 < 4) _)
-        (Nat.add_le_add_left (by simpa only [Nat.add_assoc] using h1) 6))
-  exact Nat.lt_of_lt_of_le h2 h4n
 
 private theorem bv64_6_4n_toNat (n : BitVec 64) (hn : n.toNat < 2 ^ 60) :
     ((6 : BitVec 64) + (4 : BitVec 64) * n).toNat = 6 + 4 * n.toNat := by
@@ -108,10 +93,7 @@ private theorem addr_off_2k_0 (base off k : BitVec 64)
   simpa using addr_off_2k_add base off k 0 h
 
 private theorem sep_bytes_to_arr {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ C ⋆ (B ⋆ D)) m := sep_cast h (by ac_rfl)
-
-private theorem sep_arr_to_bytes {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ (B ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ C ⋆ (B ⋆ D)) m := by fperm h
 
 private theorem add_2k_lt_of_lt {off k c len : Nat} (hk : k < c) (j : Nat) (hj : j ≤ 1)
     (hle : off + 2 * c ≤ len) : off + 2 * k + j < len := by
@@ -161,9 +143,9 @@ private theorem cc_check_nodes_wp (Γ : Env) :
     refine ⟨fun hiLtB => ?_, fun hiGeB => ?_⟩
     · have hiLt : i.toNat < n.toNat := lt_of_ult_true hiLtB
       have hi32 : i.toNat < 2 ^ 32 := Nat.lt_trans hiLt hn32
-      have hi0_lt : 6 + 4 * i.toNat < ps.length := lt_6_4_add_of_le3 hiLt hpslen 0 (by decide)
-      have hi2_lt : 6 + 4 * i.toNat + 2 < ps.length := lt_6_4_add_of_le3 hiLt hpslen 2 (by decide)
-      have hi3_lt : 6 + 4 * i.toNat + 3 < ps.length := lt_6_4_add_of_le3 hiLt hpslen 3 (by decide)
+      have hi0_lt : 6 + 4 * i.toNat < ps.length := lt_6_4_add_of_le hiLt hpslen 0 (by decide)
+      have hi2_lt : 6 + 4 * i.toNat + 2 < ps.length := lt_6_4_add_of_le hiLt hpslen 2 (by decide)
+      have hi3_lt : 6 + 4 * i.toNat + 3 < ps.length := lt_6_4_add_of_le hiLt hpslen 3 (by decide)
       have hpi0 : prob + (6 + 4 * i) * 4 = prob + BitVec.ofNat 64 (4 * (6 + 4 * i.toNat)) :=
         addr_6_4_mul4_0 prob i hi32
       have hpi2 : prob + (6 + 4 * i + 2) * 4 =
@@ -175,7 +157,7 @@ private theorem cc_check_nodes_wp (Γ : Env) :
       refine load32_step hi0_lt hm hpi0 ?_
       refine ⟨fun _ => herr0, fun hTagLe2B => ?_⟩
       have hTagLe2 : (ps.getD (6 + 4 * i.toNat) 0#32).toNat ≤ 2 := by
-        rw [getD0_eq_getElem _ _ hi0_lt]; exact le_of_ult32_false3 hTagLe2B
+        rw [getD0_eq_getElem _ _ hi0_lt]; exact le_of_ult32_false hTagLe2B
       refine wp_join_group (ts := [])
         (fun _ mj1 => mem = mj1 ∧
           (1 ≤ (ps.getD (6 + 4 * i.toNat) 0#32).toNat →
@@ -357,7 +339,7 @@ private theorem cc_run_closure_wp (Γ : Env)
         refine ⟨fun hiLtB => ?_, fun hiGeB => ?_⟩
         · have hiLt : i.toNat < n.toNat := lt_of_ult_true hiLtB
           have hi32 : i.toNat < 2 ^ 32 := Nat.lt_trans hiLt hn32
-          have hi0_lt : 6 + 4 * i.toNat < ps.length := lt_6_4_add_of_le3 hiLt hps4n 0 (by decide)
+          have hi0_lt : 6 + 4 * i.toNat < ps.length := lt_6_4_add_of_le hiLt hps4n 0 (by decide)
           have hpi0 : prob + (6 + 4 * i) * 4 = prob + BitVec.ofNat 64 (4 * (6 + 4 * i.toNat)) :=
             addr_6_4_mul4_0 prob i hi32
           refine load32_step hi0_lt (sep_assoc_r hm3) hpi0 ?_
@@ -958,7 +940,7 @@ public theorem cc_solve_bytes_wp (Γ : Env)
     simp only [cc_arg_val_var] at hm'
     rw [array32_eq_bytes work ws' h4w, array32_eq_bytes prob ps h4p] at hm'
     rw [← hpsBytes]
-    exact sep_arr_to_bytes hm'
+    fperm hm'
   exact hQ r wb' mem' hwb'Len hr01 hmBytes' (fun h1 => ⟨ps, hpsBytes, hok h1⟩)
 
 /-- Contract environment binding all 14 functions of `cc_module`. -/

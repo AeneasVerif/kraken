@@ -118,227 +118,161 @@ public theorem limbLenNat_le_of_lt_pow_lia {n k : Nat} (h : n < 2 ^ (64 * k)) :
     omega
 
 private theorem sbn_sep_2to1 {A1 A2 B1 B2 F : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ F) m) : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ F)) m := sep_cast h (by ac_rfl)
+    (h : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ F) m) : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ F)) m := by fperm h
 private theorem sbn_sep_2from1 {A1 A2 B1 B2 F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ F)) m) : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ F) m := sep_cast h (by ac_rfl)
+    (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ F)) m) : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ F) m := by fperm h
 private theorem sbn_sep_slot_out {O A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ O ⋆ R) m) : (O ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_slot_out4 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ O ⋆ R) m) : (O ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 private theorem sbn_sep_slot_rejoin_copy {O1 O2 A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (O2 ⋆ A ⋆ (O1 ⋆ R)) m) : ((O1 ⋆ O2) ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (O2 ⋆ A ⋆ (O1 ⋆ R)) m) : ((O1 ⋆ O2) ⋆ (A ⋆ R)) m := by fperm h
 private theorem sbn_sep_slot_rejoin2 {O1 O2 A1 A2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ R)) m) : ((O1 ⋆ O2) ⋆ (A1 ⋆ A2) ⋆ R) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_slot_split2 {O1 O2 A1 A2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((O1 ⋆ O2) ⋆ (A1 ⋆ A2) ⋆ R) m) : (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_rot_4_to_3 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (B ⋆ C ⋆ (A ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_split5 {P1 P2 N1 N2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : ((P1 ⋆ P2 ⋆ N1 ⋆ N2 ⋆ T) ⋆ F) m) : (P2 ⋆ N2 ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_split5_sw {P1 P2 N1 N2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : ((P1 ⋆ P2 ⋆ N1 ⋆ N2 ⋆ T) ⋆ F) m) : (N2 ⋆ P2 ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ R)) m) : ((O1 ⋆ O2) ⋆ (A1 ⋆ A2) ⋆ R) m := by fperm h
 private theorem sbn_sep_read_split {O1 O2 C M R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((O1 ⋆ O2) ⋆ (C ⋆ M ⋆ R)) m) : (O2 ⋆ (O1 ⋆ C ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_sub {P1 P2 N1 N2 T O F : Mem 64 → Prop} {m : Mem 64}
-    (h : (P2 ⋆ N2 ⋆ (P1 ⋆ N1 ⋆ T ⋆ O ⋆ F)) m) : (P2 ⋆ N2 ⋆ O ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_sub_sw {P1 P2 N1 N2 T O F : Mem 64 → Prop} {m : Mem 64}
-    (h : (P2 ⋆ N2 ⋆ (P1 ⋆ N1 ⋆ T ⋆ O ⋆ F)) m) : (N2 ⋆ P2 ⋆ O ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_rejoin5 {P1 P2 N1 N2 T O F : Mem 64 → Prop} {m : Mem 64}
-    (h : (P2 ⋆ N2 ⋆ O ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m) : ((P1 ⋆ P2 ⋆ N1 ⋆ N2 ⋆ T) ⋆ O ⋆ F) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_rejoin5_sw {P1 P2 N1 N2 T O F : Mem 64 → Prop} {m : Mem 64}
-    (h : (N2 ⋆ P2 ⋆ O ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m) : ((P1 ⋆ P2 ⋆ N1 ⋆ N2 ⋆ T) ⋆ O ⋆ F) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_rejoin_cmp {P1 P2 N1 N2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (P2 ⋆ N2 ⋆ (P1 ⋆ N1 ⋆ T ⋆ F)) m) : ((P1 ⋆ P2 ⋆ N1 ⋆ N2 ⋆ T) ⋆ F) m :=
-  sep_cast h (by ac_rfl)
+    (h : ((O1 ⋆ O2) ⋆ (C ⋆ M ⋆ R)) m) : (O2 ⋆ (O1 ⋆ C ⋆ M ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_out {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (B ⋆ C ⋆ (A ⋆ D)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_fin_in {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ C ⋆ (A ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (B ⋆ C ⋆ (A ⋆ D)) m := by fperm h
 private theorem sbn_sep_slot_split1 {O1 O2 A R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((O1 ⋆ O2) ⋆ (A ⋆ R)) m) : (O2 ⋆ A ⋆ (O1 ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_read_loop {C M O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (O ⋆ R))) m) : (C ⋆ M ⋆ O ⋆ R) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_out_b_r5 {A O B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (O ⋆ (B ⋆ (T ⋆ R)))) m) : (O ⋆ B ⋆ (A ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_out_a_r5 {A B O T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (O ⋆ (T ⋆ R)))) m) : (O ⋆ A ⋆ (B ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : ((O1 ⋆ O2) ⋆ (A ⋆ R)) m) : (O2 ⋆ A ⋆ (O1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_copy_b_split2 {A O1 O2 B1 B2 T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B1 ⋆ B2 ⋆ ((O1 ⋆ O2) ⋆ (T ⋆ R)))) m) :
-    (O2 ⋆ B2 ⋆ (O1 ⋆ B1 ⋆ A ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ B2 ⋆ (O1 ⋆ B1 ⋆ A ⋆ T ⋆ R)) m := by fperm h
 private theorem sbn_sep_copy_a_split2 {A1 A2 B O1 O2 T R : Mem 64 → Prop} {m : Mem 64}
     (h : ((A1 ⋆ A2) ⋆ (B ⋆ ((O1 ⋆ O2) ⋆ (T ⋆ R)))) m) :
-    (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ B ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ B ⋆ T ⋆ R)) m := by fperm h
 private theorem sbn_sep_copy_b_hm3 {O2 B2 O1 B1 A T R : Mem 64 → Prop} {m : Mem 64}
     (h : (O2 ⋆ B2 ⋆ (O1 ⋆ B1 ⋆ A ⋆ T ⋆ R)) m) :
-    (O2 ⋆ B2 ⋆ (O1 ⋆ B1 ⋆ (A ⋆ T ⋆ R))) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ B2 ⋆ (O1 ⋆ B1 ⋆ (A ⋆ T ⋆ R))) m := by fperm h
 private theorem sbn_sep_copy_a_hm3 {O2 A2 O1 A1 B T R : Mem 64 → Prop} {m : Mem 64}
     (h : (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ B ⋆ T ⋆ R)) m) :
-    (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ (B ⋆ T ⋆ R))) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_copy_b_ret {B O A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ O ⋆ (A ⋆ T ⋆ R)) m) : (A ⋆ B ⋆ O ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_copy_a_ret {A O B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ O ⋆ (B ⋆ T ⋆ R)) m) : (A ⋆ B ⋆ O ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ A2 ⋆ (O1 ⋆ A1 ⋆ (B ⋆ T ⋆ R))) m := by fperm h
 private theorem sbn_sep_assoc_pair_r5 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (A ⋆ B ⋆ (C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (A ⋆ B ⋆ (C ⋆ D ⋆ E)) m := by fperm h
 private theorem sbn_sep_pull3_in {A2 B2 A1 B1 O T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (O ⋆ T ⋆ R))) m) :
-    (A2 ⋆ B2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := by fperm h
 private theorem sbn_sep_cmp_ok {A2 B2 A1 B1 O T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (O ⋆ T ⋆ R))) m) :
-    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ O ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ O ⋆ T ⋆ R)) m := by fperm h
 private theorem sbn_sep_cmp0_rejoin_prep {A2 B2 A1 B1 O T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ (B2 ⋆ (A1 ⋆ (B1 ⋆ (O ⋆ (T ⋆ R)))))) m) :
-    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (O ⋆ T ⋆ R))) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_cmp0_done {A B O T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ (O ⋆ T ⋆ R)) m) : (A ⋆ B ⋆ O ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (O ⋆ T ⋆ R))) m := by fperm h
 private theorem sbn_sep_cmp_out {A2 B2 A1 B1 O T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ O ⋆ T ⋆ R)) m) :
-    (A2 ⋆ B2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := by fperm h
 private theorem sbn_sep_cmp_out_sw {A2 B2 A1 B1 O T R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ O ⋆ T ⋆ R)) m) :
-    (B2 ⋆ A2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_sub_cont_sw {B2 A2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (B2 ⋆ A2 ⋆ T ⋆ F) m) : (A2 ⋆ B2 ⋆ T ⋆ F) m := sep_cast h (by ac_rfl)
+    (B2 ⋆ A2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m := by fperm h
 private theorem sbn_sep_rejoin_in_t {A2 B2 T A1 B1 O R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ B2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m) :
-    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (T ⋆ O ⋆ R))) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (T ⋆ O ⋆ R))) m := by fperm h
 private theorem sbn_sep_rejoin_in_t_sw {B2 A2 T A1 B1 O R : Mem 64 → Prop} {m : Mem 64}
     (h : (B2 ⋆ A2 ⋆ T ⋆ (A1 ⋆ B1 ⋆ O ⋆ R)) m) :
-    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (T ⋆ O ⋆ R))) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ (T ⋆ O ⋆ R))) m := by fperm h
 private theorem sbn_sep_rejoin_out_t {A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ (T ⋆ O ⋆ R)) m) : (O ⋆ T ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_rejoin_fail {A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ (T ⋆ O ⋆ R)) m) : (A ⋆ B ⋆ O ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_ot_to_ab {O T A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (O ⋆ T ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ O ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ (T ⋆ O ⋆ R)) m) : (O ⋆ T ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 private theorem sbn_sep_mul_in {Acc W A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Acc ⋆ W ⋆ A ⋆ T0 ⋆ T1 ⋆ R) m) : (W ⋆ A ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (Acc ⋆ W ⋆ A ⋆ T0 ⋆ T1 ⋆ R) m) : (W ⋆ A ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_mul_split {W1 W2 A1 A2 Acc T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : ((W1 ⋆ W2) ⋆ (A1 ⋆ A2) ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m) :
-    (W2 ⋆ A2 ⋆ T0 ⋆ (W1 ⋆ A1 ⋆ Acc ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (W2 ⋆ A2 ⋆ T0 ⋆ (W1 ⋆ A1 ⋆ Acc ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_mul_rejoin_prep {W2 A2 T0 W1 A1 Acc T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (W2 ⋆ A2 ⋆ T0 ⋆ (W1 ⋆ A1 ⋆ Acc ⋆ T1 ⋆ R)) m) :
-    ((W1 ⋆ W2) ⋆ (A1 ⋆ A2) ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_mul_rejoin_done {W A Acc T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ A ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m) : (Acc ⋆ W ⋆ A ⋆ T0 ⋆ T1 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-private theorem sbn_sep_acc_side_sw {C1 A1 C2 A2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T ⋆ F) m) : (C2 ⋆ A2 ⋆ C1 ⋆ A1 ⋆ T ⋆ F) m := sep_cast h (by ac_rfl)
+    ((W1 ⋆ W2) ⋆ (A1 ⋆ A2) ⋆ (Acc ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_pack5 {C1 A1 C2 A2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T ⋆ F) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m := sep_cast h (by ac_rfl)
+    (h : (C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T ⋆ F) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m := by fperm h
 private theorem sbn_sep_acc_pack5_sw {C2 A2 C1 A1 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (C2 ⋆ A2 ⋆ C1 ⋆ A1 ⋆ T ⋆ F) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m := sep_cast h (by ac_rfl)
+    (h : (C2 ⋆ A2 ⋆ C1 ⋆ A1 ⋆ T ⋆ F) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m := by fperm h
 private theorem sbn_sep_acc_unpack_wa {C1 A1 C2 A2 T W A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ W ⋆ A ⋆ T0 ⋆ T1 ⋆ R) m) :
-    (C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_split_frame {C1 A1 C2 A2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m) : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ F)) m :=
-  sep_cast h (by ac_rfl)
+    (h : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m) : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ F)) m := by fperm h
 private theorem sbn_sep_acc_rejoin_frame {A1 A2 C1 C2 T F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ F)) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ F)) m) : ((C1 ⋆ A1 ⋆ C2 ⋆ A2 ⋆ T) ⋆ F) m := by fperm h
 private theorem sbn_sep_acc_add_call {CS AS CO AO T W A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (CS ⋆ AS ⋆ CO ⋆ AO ⋆ T ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m) :
-    (AS ⋆ T0 ⋆ T1 ⋆ ((CS ⋆ CO ⋆ AO ⋆ T) ⋆ W ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (AS ⋆ T0 ⋆ T1 ⋆ ((CS ⋆ CO ⋆ AO ⋆ T) ⋆ W ⋆ A ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_add_ret_pos {CS AS CO AO T W A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (AS ⋆ T0 ⋆ T1 ⋆ ((CS ⋆ CO ⋆ AO ⋆ T) ⋆ W ⋆ A ⋆ R)) m) :
-    ((CS ⋆ AS ⋆ CO ⋆ AO ⋆ T) ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    ((CS ⋆ AS ⋆ CO ⋆ AO ⋆ T) ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_add_ret_neg {CO AO CS AS T W A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (AS ⋆ T0 ⋆ T1 ⋆ ((CS ⋆ CO ⋆ AO ⋆ T) ⋆ W ⋆ A ⋆ R)) m) :
-    ((CO ⋆ AO ⋆ CS ⋆ AS ⋆ T) ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    ((CO ⋆ AO ⋆ CS ⋆ AS ⋆ T) ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_copy_prep {AS T0 T1 Fother W A R : Mem 64 → Prop} {m : Mem 64}
     (h : (AS ⋆ T0 ⋆ T1 ⋆ (Fother ⋆ W ⋆ A ⋆ R)) m) :
-    (AS ⋆ T1 ⋆ (Fother ⋆ W ⋆ A ⋆ T0 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (AS ⋆ T1 ⋆ (Fother ⋆ W ⋆ A ⋆ T0 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_rejoin_copy {AS T1 CS CO AO T W A T0 R : Mem 64 → Prop} {m : Mem 64}
     (h : (AS ⋆ (T1 ⋆ (CS ⋆ (CO ⋆ (AO ⋆ (T ⋆ (W ⋆ (A ⋆ (T0 ⋆ R))))))))) m) :
-    (CS ⋆ AS ⋆ CO ⋆ AO ⋆ T ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (CS ⋆ AS ⋆ CO ⋆ AO ⋆ T ⋆ (W ⋆ A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_pair_flat5 {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := by fperm h
 private theorem sbn_sep_fin_to_pair {A O T0 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ O ⋆ T0 ⋆ R) m) : (A ⋆ (O ⋆ T0 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ O ⋆ T0 ⋆ R) m) : (A ⋆ (O ⋆ T0 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_from_pair {A O T0 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (O ⋆ T0 ⋆ R)) m) : (A ⋆ O ⋆ T0 ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (O ⋆ T0 ⋆ R)) m) : (A ⋆ O ⋆ T0 ⋆ R) m := by fperm h
 private theorem sbn_sep_acc_fin_cmp_pre {A1 A2 C1 C2 T O T0 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ T0 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ T0 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_cmp0 {A1 A2 C1 C2 T O T0 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ (A2 ⋆ (C1 ⋆ (C2 ⋆ (T ⋆ (O ⋆ (T0 ⋆ R))))))) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := by fperm h
 private theorem sbn_sep_acc_fin_sub {A1 A2 C1 C2 T O T0 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m) :
-    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_sub_sw {A1 A2 C1 C2 T O T0 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m) :
-    (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_rejoin_sub {A1 A2 T0 C1 C2 T O R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := by fperm h
 private theorem sbn_sep_acc_fin_rejoin_sub_sw {A2 A1 T0 C1 C2 T O R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ O ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (O ⋆ T0 ⋆ R))) m := by fperm h
 private theorem sbn_sep_fin_mod_to_pair {A D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m) : (A ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m) : (A ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_mod_cmp_pre {A1 A2 C1 C2 T D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_acc_fin_mod_cmp0 {A1 A2 C1 C2 T D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ (A2 ⋆ (C1 ⋆ (C2 ⋆ (T ⋆ (D ⋆ (O ⋆ (T0 ⋆ (T1 ⋆ R))))))))) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_fin_mod_flat6 {A D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (D ⋆ (O ⋆ (T0 ⋆ (T1 ⋆ R))))) m) : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m := by fperm h
 private theorem sbn_sep_fin_mod_split_in {A D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m) : (D ⋆ O ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m) : (D ⋆ O ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_split {D1 D2 O1 O2 A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : ((D1 ⋆ D2) ⋆ (O1 ⋆ O2) ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m) :
-    (T0 ⋆ D2 ⋆ T1 ⋆ O2 ⋆ (D1 ⋆ O1 ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (T0 ⋆ D2 ⋆ T1 ⋆ O2 ⋆ (D1 ⋆ O1 ⋆ A ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_trim {T0 D2 T1 O2 D1 O1 A R : Mem 64 → Prop} {m : Mem 64}
     (h : (T0 ⋆ D2 ⋆ T1 ⋆ O2 ⋆ (D1 ⋆ O1 ⋆ A ⋆ R)) m) :
-    (O2 ⋆ (T0 ⋆ D2 ⋆ T1 ⋆ D1 ⋆ O1 ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ (T0 ⋆ D2 ⋆ T1 ⋆ D1 ⋆ O1 ⋆ A ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_out_rejoin {T0 D2 T1 O2 D1 O1 A R : Mem 64 → Prop} {m : Mem 64}
     (h : (T0 ⋆ (D2 ⋆ (T1 ⋆ (O2 ⋆ (D1 ⋆ (O1 ⋆ (A ⋆ R))))))) m) :
-    ((D1 ⋆ D2) ⋆ (O1 ⋆ O2) ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_fin_mod_store_ret {O A D T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (O ⋆ (A ⋆ (D ⋆ (T0 ⋆ (T1 ⋆ R))))) m) : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    ((D1 ⋆ D2) ⋆ (O1 ⋆ O2) ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_sub {T0 D2 T1 O2 D1 O1 A R : Mem 64 → Prop} {m : Mem 64}
     (h : (T0 ⋆ D2 ⋆ T1 ⋆ O2 ⋆ (D1 ⋆ O1 ⋆ A ⋆ R)) m) :
-    (D2 ⋆ O2 ⋆ T0 ⋆ (D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (D2 ⋆ O2 ⋆ T0 ⋆ (D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_copy {D2 O2 T0 D1 O1 T1 A R : Mem 64 → Prop} {m : Mem 64}
     (h : (D2 ⋆ O2 ⋆ T0 ⋆ (D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m) :
-    (O2 ⋆ T0 ⋆ (D2 ⋆ D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (O2 ⋆ T0 ⋆ (D2 ⋆ D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_div_rejoin4 {O2 T0 D2 D1 O1 T1 A R : Mem 64 → Prop} {m : Mem 64}
     (h : (O2 ⋆ T0 ⋆ (D2 ⋆ D1 ⋆ O1 ⋆ T1 ⋆ A ⋆ R)) m) :
-    ((D1 ⋆ D2) ⋆ (O1 ⋆ O2) ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_fin_mod_ret {A D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ O ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m) : (A ⋆ D ⋆ O ⋆ T0 ⋆ T1 ⋆ R) m := sep_cast h (by ac_rfl)
+    ((D1 ⋆ D2) ⋆ (O1 ⋆ O2) ⋆ (A ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_mod_sub_pos {A1 A2 C1 C2 T D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m) :
-    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_mod_sub_sw {A1 A2 C1 C2 T D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m) :
-    (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_mod_sub_rejoin {A2 A1 C1 C2 T D O T0 T1 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A2 ⋆ A1 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m := by fperm h
 private theorem sbn_sep_fin_mod_sub_cont_rejoin {A1 A2 T0 C1 C2 T D O T1 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ T0 ⋆ (C1 ⋆ C2 ⋆ T ⋆ D ⋆ O ⋆ T1 ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m := sep_cast h (by ac_rfl)
-private theorem sbn_sep_fin_mod_out_ret {O1 O2 A D T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((O1 ⋆ O2) ⋆ (A ⋆ (D ⋆ (T0 ⋆ (T1 ⋆ R))))) m) :
-    (A ⋆ D ⋆ (O1 ⋆ O2) ⋆ T0 ⋆ T1 ⋆ R) m := sep_cast h (by ac_rfl)
-
+    (A1 ⋆ A2 ⋆ (C1 ⋆ C2 ⋆ T ⋆ (D ⋆ O ⋆ T0 ⋆ T1 ⋆ R))) m := by fperm h
 private theorem sbn_array64_len2 {a b : BitVec 64} {xs ys : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 a xs ⋆ array64 b ys ⋆ R) m) :
     ys.length ≤ 2 ^ 61 :=
-  array64_length_le_pow61 (by exact sep_cast h (by ac_rfl) : (array64 b ys ⋆ (array64 a xs ⋆ R)) m)
+  array64_length_le_pow61 (by fperm h : (array64 b ys ⋆ (array64 a xs ⋆ R)) m)
 
 private theorem sbn_split_2slots (a b : BitVec 64) (aXs bXs : List (BitVec 64))
     (F : Mem 64 → Prop) (m : Mem 64) (ha : 2 ≤ aXs.length) (hb : 2 ≤ bXs.length)
@@ -620,7 +554,7 @@ public theorem sbn_read_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             · tactic => exact Nat.sub_lt_sub_left hiLt (hi1 ▸ Nat.lt_succ_self _)
             · tactic =>
                 rename_i m' os' _ _ hm'
-                exact ⟨os', by omega, sbn_sep_read_loop hm', hi1 ▸ hiLt⟩
+                exact ⟨os', by omega, (by fperm hm'), hi1 ▸ hiLt⟩
         · have hiEq : i.toNat = lenBv.toNat := Nat.le_antisymm hiLe hiGe0
           sym =>
             fsteps
@@ -663,7 +597,7 @@ public theorem sbn_read_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                                   show (1#64 : BitVec 64).toNat = 1 from rfl,
                                   Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
                               refine hQ 1#64 mp3 o2 m3 (Or.inr rfl) (by omega) (by omega)
-                                (sbn_sep_read_loop hm3) (fun _ => ⟨
+                                ((by fperm hm3)) (fun _ => ⟨
                                   fun k hk hne => by
                                     rw [hmp3Eq, getD0_set_ne _ _ _ _ hne],
                                   by rw [hm310Nat]; omega, by rw [hm310Nat]; omega, ?_⟩)
@@ -966,11 +900,11 @@ private theorem sbn_add_signed_sub_cont {Γ : Env} {Q : Post [i64]} {X : XPost}
             (Expr.jump Jng.fst (Arg.var signBv, ())))) m1 := by
   have hm1Re : (array64 out oXs ⋆ array64 tmp0 tXs' ⋆ (array64 a aXs ⋆ array64 b bXs ⋆ R)) m1 := by
     have h1 := sbn_rejoin_2slots a b aXs bXs (array64 tmp0 tXs' ⋆ array64 out oXs ⋆ R) m1
-      haLen hbLen (sep_cast hm1 (by ac_rfl))
-    exact sep_cast h1 (by ac_rfl)
+      haLen hbLen ((by fperm hm1))
+    fperm h1
   refine sbn_write_res_wp hCopy (val := bigVal - smallVal) hmlLe hosLen htnLe hdiffVal hs01 hm1Re
     hFail fun oXs' m2 ho2Len hm2 hwf hdec =>
-      hDone oXs' m2 ho2Len (sep_cast hm2 (by ac_rfl)) hwf hdec
+      hDone oXs' m2 ho2Len ((by fperm hm2)) hwf hdec
 
 private theorem sbn_decode_ite_of_01 {xs : List (BitVec 64)}
     (h01 : (xs.getD 0 0#64).toNat = 0 ∨ (xs.getD 0 0#64).toNat = 1)
@@ -1073,7 +1007,7 @@ public theorem sbn_add_signed_wp (Γ : Env)
                     have hz' : bXs.getD 1 0#64 = 0#64 := BitVec.eq_of_toNat_eq hz
                     simp only [hng, show bn = 0#64 from hz', ↓reduceIte])
                   hbTrim (by dsimp only [bn] at hm3; exact sbn_sep_copy_b_hm3 hm3)
-                refine hQ 1#64 _ tXs m3 (Or.inr rfl) hoL rfl (sbn_sep_copy_b_ret hm3Re)
+                refine hQ 1#64 _ tXs m3 (Or.inr rfl) hoL rfl ((by fperm hm3Re))
                   (fun _ => ⟨hwf', ?_⟩)
                 rw [hdec', haVal0, Int.zero_add, hbDec', hng]
                 dsimp only [bn, bneg, bMag]
@@ -1122,7 +1056,7 @@ public theorem sbn_add_signed_wp (Γ : Env)
                 (array64 b bXs ⋆ array64 tmp0 tXs ⋆ R) m3 aneg maxLimbs.toNat haLen hosLen hmlLe
                 haLenLe' haNegBv (fun hz => absurd (BitVec.eq_of_toNat_eq hz) hanNe0) haTrim
                 (by dsimp only [an] at hm3; exact sbn_sep_copy_a_hm3 hm3)
-              refine hQ 1#64 _ tXs m3 (Or.inr rfl) hoL rfl (sbn_sep_copy_a_ret hm3Re)
+              refine hQ 1#64 _ tXs m3 (Or.inr rfl) hoL rfl ((by fperm hm3Re))
                 (fun _ => ⟨hwf', by rw [hdec', hbVal0, Int.add_zero, haDec']⟩)
     · tactic =>
         have hsame : aneg = bneg := by rw [← ha0, ← hb0]; assumption
@@ -1151,9 +1085,9 @@ public theorem sbn_add_signed_wp (Γ : Env)
         refine sbn_write_res_wp hCopy (val := aMag + bMag) hmlLe hosLen
           (by rw [ht1Len]; simpa [ha1, hb1, aMag, bMag] using htn1Le)
           (by simpa [ha1, hb1, aMag, bMag] using hsumVal) haNegBv hm1Re
-          (hFail0 oXs tXs' m1 rfl ht1Len (sbn_sep_ot_to_ab hm1Re))
+          (hFail0 oXs tXs' m1 rfl ht1Len ((by fperm hm1Re)))
           fun oXs' m2 ho2Len hm2 hwf hdec => hQ 1#64 oXs' tXs' m2 (Or.inr rfl) ho2Len ht1Len
-            (sbn_sep_ot_to_ab hm2) fun _ => ⟨hwf, by
+            ((by fperm hm2)) fun _ => ⟨hwf, by
               rw [hdec, haDec', hbDec', ← hsame]
               rcases haNegBv with h | h <;> simp [h, show (1#64 : BitVec 64) ≠ 0#64 by decide] <;>
                 omega⟩
@@ -1190,7 +1124,7 @@ public theorem sbn_add_signed_wp (Γ : Env)
                   array64 tmp0 tXs ⋆ R) m2 := by
                 have h1 := sbn_rejoin_2slots a b aXs bXs (array64 out o2 ⋆ array64 tmp0 tXs ⋆ R) m2
                   (by omega) (by omega) (sbn_sep_cmp0_rejoin_prep hm2)
-                exact sbn_sep_cmp0_done h1
+                fperm h1
               have ⟨hwf, hdec⟩ := sbnSlotWf_zero_write oXs maxLimbs.toNat (by omega)
               refine hQ 1#64 o2 tXs m2 (Or.inr rfl) (by omega) rfl hm2Re (fun _ => ⟨by
                 rwa [ho2Eq], ?_⟩)
@@ -1221,7 +1155,7 @@ public theorem sbn_add_signed_wp (Γ : Env)
                   have h1 := sbn_rejoin_2slots a b aXs bXs
                     (array64 tmp0 tXs' ⋆ array64 out oXs ⋆ R) m1 (by omega) (by omega)
                     (sbn_sep_rejoin_in_t hm1)
-                  exact sbn_sep_rejoin_fail h1)) fun oXs' m2 ho2Len hm2 hwf hdec =>
+                  fperm h1)) fun oXs' m2 ho2Len hm2 hwf hdec =>
                 hQ 1#64 oXs' tXs' m2 (Or.inr rfl) ho2Len ht1Len hm2 fun _ => ⟨hwf, by
                   rw [hdec, haDec', hbDec']
                   rcases haNegBv with h0 | h1 <;> rcases hbNegBv with h2 | h3
@@ -1246,14 +1180,14 @@ public theorem sbn_add_signed_wp (Γ : Env)
                 sbn_sep_cmp_out_sw hmCmp, fun tXs' m1 ht1Len htn1Le hdiffVal hm1 => ?_⟩
               rw [h16] at hm1; rw [hb0, ha1, hb1]
               refine sbn_add_signed_sub_cont hCopy a b out tmp0 aXs bXs oXs tXs' R m1 maxLimbs
-                bneg bMag aMag hmlLe hosLen (by omega) (by omega) hbNegBv (sbn_sep_sub_cont_sw hm1)
+                bneg bMag aMag hmlLe hosLen (by omega) (by omega) hbNegBv ((by fperm hm1))
                 (by rw [ht1Len]; simpa [ha1, hb1, aMag, bMag] using htn1Le)
                 (by simpa [ha1, hb1, aMag, bMag] using hdiffVal)
                 (hFail0 oXs tXs' m1 rfl ht1Len (by
                   have h1 := sbn_rejoin_2slots a b aXs bXs
                     (array64 tmp0 tXs' ⋆ array64 out oXs ⋆ R) m1 (by omega) (by omega)
                     (sbn_sep_rejoin_in_t_sw hm1)
-                  exact sbn_sep_rejoin_fail h1)) fun oXs' m2 ho2Len hm2 hwf hdec =>
+                  fperm h1)) fun oXs' m2 ho2Len hm2 hwf hdec =>
                 hQ 1#64 oXs' tXs' m2 (Or.inr rfl) ho2Len ht1Len hm2 fun _ => ⟨hwf, by
                   rw [hdec, haDec', hbDec']
                   rcases haNegBv with h0 | h1 <;> rcases hbNegBv with h2 | h3
@@ -1292,7 +1226,7 @@ private theorem sbn_mul_acc_rejoin_wa {acc wSlot aSlot tmp0 tmp1 : BitVec 64}
   rw [show (2 : BitVec 64) * (8 : BitVec 64) = 16#64 from rfl] at hm1
   have h1 := sbn_sep_mul_rejoin_prep hm1
   rw [← sbnSlot_split2 wSlot wXs hwLen, ← sbnSlot_split2 aSlot aXs haLen] at h1
-  exact sbn_sep_mul_rejoin_done h1
+  fperm h1
 
 private theorem accBn_split_side (isPos : Bool) (acc pLen0 nLen0 : BitVec 64)
     (pBody0 nBody0 tail0 : List (BitVec 64)) (cap : Nat) (F : Mem 64 → Prop) (m : Mem 64)
@@ -1311,7 +1245,7 @@ private theorem accBn_split_side (isPos : Bool) (acc pLen0 nLen0 : BitVec 64)
   · simp only [Bool.false_eq_true, ↓reduceIte, show (0 : Nat) + 1 = 1 by rfl,
       show 8 * 0 = 0 from rfl, BitVec.add_zero,
       show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl, show cap + 1 + 1 = cap + 2 by omega]
-    exact sbn_sep_acc_side_sw hm
+    fperm hm
   · simp only [↓reduceIte, show (0 : Nat) + 1 = 1 by rfl, show 8 * 0 = 0 from rfl, BitVec.add_zero,
       show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl, show cap + 1 + 1 = cap + 2 by omega]
     exact hm
@@ -1910,7 +1844,7 @@ public theorem sbn_finish_wp (Γ : Env)
                 hmlLe (by omega) (by rw [ht0'Len]; exact htnLe) hdiffVal (Or.inl rfl) (by omega)
                 (sbn_sep_acc_fin_out hm1Flat) (hFail0 oXs t0Xs' m1 rfl ht0'Len hm1Flat)
                 fun oXs' m4 ho4L hm4 hwf hdec => hQ 1#64 oXs' t0Xs' m4 (Or.inr rfl) ho4L ht0'Len
-                  (sbn_sep_acc_fin_in hm4) fun _ => ⟨hwf, by rw [hdec, hAccVal0]; simp; omega⟩
+                  ((by fperm hm4)) fun _ => ⟨hwf, by rw [hdec, hAccVal0]; simp; omega⟩
           · tactic =>
               have hlt : pVal < nVal := lt_of_cmp_not_eq0_not_gt0 (by assumption) (by assumption)
               apply wp_call_of_spec; apply hSub
@@ -1931,7 +1865,7 @@ public theorem sbn_finish_wp (Γ : Env)
                 hmlLe (by omega) (by rw [ht0'Len]; exact htnLe) hdiffVal (Or.inr rfl) (by omega)
                 (sbn_sep_acc_fin_out hm1Flat) (hFail0 oXs t0Xs' m1 rfl ht0'Len hm1Flat)
                 fun oXs' m4 ho4L hm4 hwf hdec => hQ 1#64 oXs' t0Xs' m4 (Or.inr rfl) ho4L ht0'Len
-                  (sbn_sep_acc_fin_in hm4) fun _ => ⟨hwf, by rw [hdec, hAccVal0]; simp; omega⟩
+                  ((by fperm hm4)) fun _ => ⟨hwf, by rw [hdec, hAccVal0]; simp; omega⟩
 
 private theorem sbn_finish_mod_d_props (dXs : List (BitVec 64)) (maxLimbs : Nat)
     (hDWf : sbnSlotWf dXs 0 maxLimbs)
@@ -2011,7 +1945,7 @@ private theorem sbn_finish_mod_rejoin4 {acc dSlot out tmp0 tmp1 : BitVec 64}
       (array64 out (oXs.take 2) ⋆ array64 (out + 16#64) body2) := by
     rw [array64_append, List.length_take_of_le hoLen]
   rw [← sbnSlot_split2 dSlot dXs hdLen, ← hoApp] at h1
-  exact sbn_sep_fin_mod_ret h1
+  fperm h1
 
 private theorem sbn_finish_mod_set01_eq (oXs body2 : List (BitVec 64)) (v : BitVec 64)
     (h2 : 2 ≤ oXs.length) :
@@ -2195,7 +2129,7 @@ public theorem sbn_finish_mod_wp (Γ : Env)
                       have ho2Eq : o2 = (oXs.set 0 0#64).set 1 0#64 := by rw [o2Eq, o1Eq]
                       have ⟨hwf, hdec⟩ := sbnSlotWf_zero_write oXs maxLimbs (by omega)
                       refine hQ 1#64 o2 t0Xs' t1Xs m3 (Or.inr rfl) (by omega) ht0'Len rfl
-                        (sbn_sep_fin_mod_flat6 hm3)
+                        ((by fperm hm3))
                         (fun _ => ⟨by rw [hdDecPos]; exact Int.ofNat_lt.mpr hdValPos,
                           by rw [ho2Eq]; exact hwf, by rw [ho2Eq, hdec, hacc0, hdDecPos]; rfl⟩)
                   · tactic =>
@@ -2269,7 +2203,7 @@ public theorem sbn_finish_mod_wp (Γ : Env)
                                       have h1 := sbn_sep_fin_div_out_rejoin hm4
                                       rw [← sbnSlot_split2 dSlot dXs (by omega),
                                         sbnSlot_join2 out 0#64 _ oBody'] at h1
-                                      exact sbn_sep_fin_mod_ret h1
+                                      fperm h1
                                     refine hQ 1#64 outFin t0Xs' t1Xs' m4 (Or.inr rfl)
                                       (by simp [outFin, hoBodyLen]; omega) ht0'Len ht1'Len hm4Re
                                       (fun _ => ⟨by rw [hdDecPos]; exact Int.ofNat_lt.mpr hdValPos,
@@ -2365,7 +2299,7 @@ public theorem sbn_finish_mod_wp (Γ : Env)
                                                   (Or.inl rfl) (fun _ => rfl) (by rw [hfnVal])
                                                 refine hQ 1#64 o2 t0Xs'' t1Xs' m6 (Or.inr rfl) (by
                                                   rw [ho2Eq]; simp [body2, hoBodyLen]; omega)
-                                                  (by omega) ht1'Len (sbn_sep_fin_mod_flat6 hm6)
+                                                  (by omega) ht1'Len ((by fperm hm6))
                                                   (fun _ => ⟨by
                                                     rw [hdDecPos]; exact Int.ofNat_lt.mpr hdValPos,
                                                   by rw [ho2Eq]; exact hwf, ?_⟩)

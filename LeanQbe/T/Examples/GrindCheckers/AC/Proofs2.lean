@@ -31,7 +31,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Helpers -/
 
-public theorem getElem_eq_idx2 {α : Type} (xs : List α) {a b : Nat}
+private theorem getElem_eq_idx2 {α : Type} (xs : List α) {a b : Nat}
     (ha : a < xs.length) (hb : b < xs.length) (h : a = b) : xs[a] = xs[b] := by
   subst h; rfl
 
@@ -89,8 +89,6 @@ private theorem bv64_add1_u32_toNat (a : BitVec 64) (b : BitVec 32) (ha : a.toNa
     (a + 1 + BitVec.setWidth 64 b).toNat = a.toNat + 1 + b.toNat := by
   have := b.isLt; have h1 := bv64_add1_toNat a (by omega)
   rw [BitVec.toNat_add, h1, setWidth64_toNat_32, Nat.mod_eq_of_lt (by omega)]
-private theorem nat_lt_pow60_of_lt32 {a : Nat} (h : a < 2 ^ 32) : a < 2 ^ 60 :=
-  Nat.lt_trans h (by decide)
 private theorem nat_sub_add1_lt {k n : Nat} {bv : BitVec 64}
     (hlt : k < n) (heq : bv.toNat = k + 1) : n - bv.toNat < n - k := by rw [heq]; omega
 private theorem nat_sub_bv64_step {k n : Nat} {bv : BitVec 64}
@@ -568,7 +566,7 @@ private theorem ac_check_mode0_cont {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine ⟨ps, s0,
     array (t := i32) (work + cap * 4) s1 ⋆ array (t := i32) (work + 2 * cap * 4) s2 ⋆
       array (t := i32) (work + 3 * cap * 4) s3 ⋆ R,
-    sep_cast hm (by ac_rfl),
+    (by fperm hm),
     by change 5 + (BitVec.setWidth 64 ps[4]).toNat ≤ ps.length
        rw [setWidth64_toNat_32]; exact Nat.le_of_lt hposR',
     Nat.zero_le _, hs0 ▸ Nat.le_refl _, hps60, hs0 ▸ hcap60, ?_⟩
@@ -756,12 +754,12 @@ private theorem ac_step_mode1_run {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine ⟨ps, cs, candL,
     array (t := i32) work curL ⋆ array (t := i32) (work + 2#64 * cap * 4#64) tmpL ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offsL ⋆ R,
-    sep_cast hm (by ac_rfl), hpatLt, hpatEndD, hcpos3, hcEndD, hcandL.symm,
+    (by fperm hm), hpatLt, hpatEndD, hcpos3, hcEndD, hcandL.symm,
     hps60, hcs60, hcandL ▸ hcap60, ?_⟩
   intro clen1 cand1 ml1 hcand1 hm1 hbuildPat
   have hcand1L := hcand1.trans hcandL
   refine wp_eq_imm_jnz_ac
-    (fun _ => herr curL cand1 tmpL ml1 hcurL hcand1L htmpL (sep_cast hm1 (by ac_rfl)))
+    (fun _ => herr curL cand1 tmpL ml1 hcurL hcand1L htmpL ((by fperm hm1)))
     (fun hne1 => ?_)
   obtain ⟨patVars, hcl1Ge, hcl1Le, hpatFlat, hcand1Tk⟩ := hbuildPat hne1
   apply wp_call_of_spec; apply hNorm
@@ -769,7 +767,7 @@ private theorem ac_step_mode1_run {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine ⟨cand1, tmpL,
     array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆ array (t := i32) work curL ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offsL ⋆ R,
-    sep_cast hm1 (by ac_rfl), hcl1Ge, hcand1L ▸ hcl1Le, htmpL ▸ hcl1Le,
+    (by fperm hm1), hcl1Ge, hcand1L ▸ hcl1Le, htmpL ▸ hcl1Le,
     hcand1L ▸ hcap60, htmpL ▸ hcap60, ?_⟩
   intro clen2 cand2 tmp2 ml2 hcand2 htmp2 _ hcl2Le hcandNorm hm2
   have hcand2L := hcand2.trans hcand1L; have htmp2L := htmp2.trans htmpL
@@ -779,11 +777,11 @@ private theorem ac_step_mode1_run {Γ : Env} {Q : Post [i64]} {X : XPost}
     array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆
       array (t := i32) (work + 2#64 * cap * 4#64) tmp2 ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offsL ⋆ R,
-    sep_cast hm2 (by ac_rfl), hcurL ▸ hcurLe, hcand2L ▸ Nat.le_trans hcl2Le hcl1Le,
+    (by fperm hm2), hcurL ▸ hcurLe, hcand2L ▸ Nat.le_trans hcl2Le hcl1Le,
     hcurL ▸ hcap60, hcand2L ▸ hcap60, ?_⟩
   intro rEq1 hrEq01 hrSeqEq
   refine wp_eq_imm_jnz_ac
-    (fun _ => herr curL cand2 tmp2 ml2 hcurL hcand2L htmp2L (sep_cast hm2 (by ac_rfl)))
+    (fun _ => herr curL cand2 tmp2 ml2 hcurL hcand2L htmp2L ((by fperm hm2)))
     (fun hne0 => ?_)
   have hseqEq := hrSeqEq (bv64_eq1_of_ne0 hrEq01 hne0)
   apply wp_call_of_spec; apply hBuild
@@ -791,12 +789,12 @@ private theorem ac_step_mode1_run {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine ⟨ps, cs, curL,
     array (t := i32) (work + cap * 4#64) cand2 ⋆ array (t := i32) (work + 2#64 * cap * 4#64) tmp2 ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offsL ⋆ R,
-    sep_cast hm2 (by ac_rfl), hrepLt, hrepEndD, hcpos3, hcEndD, hcurL.symm,
+    (by fperm hm2), hrepLt, hrepEndD, hcpos3, hcEndD, hcurL.symm,
     hps60, hcs60, hcurL ▸ hcap60, ?_⟩
   intro curNext1 cur2 ml3 hcur2 hm3 hbuildRep
   have hcur2L := hcur2.trans hcurL
   refine wp_eq_imm_jnz_ac
-    (fun _ => herr cur2 cand2 tmp2 ml3 hcur2L hcand2L htmp2L (sep_cast hm3 (by ac_rfl)))
+    (fun _ => herr cur2 cand2 tmp2 ml3 hcur2L hcand2L htmp2L ((by fperm hm3)))
     (fun hne2 => ?_)
   obtain ⟨repVars, hcn1Ge, hcn1Le, hrepFlat, hcur2Tk⟩ := hbuildRep hne2
   apply wp_call_of_spec; apply hNorm
@@ -805,12 +803,12 @@ private theorem ac_step_mode1_run {Γ : Env} {Q : Post [i64]} {X : XPost}
     array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆
       array (t := i32) (work + cap * 4#64) cand2 ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offsL ⋆ R,
-    sep_cast hm3 (by ac_rfl), hcn1Ge, hcur2L ▸ hcn1Le, htmp2L ▸ hcn1Le,
+    (by fperm hm3), hcn1Ge, hcur2L ▸ hcn1Le, htmp2L ▸ hcn1Le,
     hcur2L ▸ hcap60, htmp2L ▸ hcap60, ?_⟩
   intro curNext2 cur3 tmp3 ml4 hcur3 htmp3 hcnGe hcnLe hnextNorm hm4
   exact hOk curNext2 clen2 cur3 cand2 tmp3 patVars repVars ml4
     (hcur3.trans hcur2L) hcand2L (htmp3.trans htmp2L) hcnGe (Nat.le_trans hcnLe hcn1Le)
-    hpatFlat hrepFlat (hcand1Tk ▸ hcandNorm) hseqEq (hcur2Tk ▸ hnextNorm) (sep_cast hm4 (by ac_rfl))
+    hpatFlat hrepFlat (hcand1Tk ▸ hcandNorm) hseqEq (hcur2Tk ▸ hnextNorm) ((by fperm hm4))
 
 /-- `ac_step_mode1` satisfies `stepMode1Spec`. -/
 public theorem ac_step_mode1_wp (Γ : Env)

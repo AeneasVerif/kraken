@@ -29,22 +29,17 @@ loop theorem `frat_bn_eval_expr_wp`, and proves the arbitrary-precision Mode-0 f
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 private theorem bnEvalMem_to_call {St W L S R : Mem 64 → Prop} {m : Mem 64}
-    (h : (St ⋆ W ⋆ L ⋆ S ⋆ R) m) : (St ⋆ L ⋆ S ⋆ (W ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem bnEvalMem_of_call {St W L S R : Mem 64 → Prop} {m : Mem 64}
-    (h : (St ⋆ L ⋆ S ⋆ (W ⋆ R)) m) : (St ⋆ W ⋆ L ⋆ S ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (St ⋆ W ⋆ L ⋆ S ⋆ R) m) : (St ⋆ L ⋆ S ⋆ (W ⋆ R)) m := by fperm h
 
 private theorem bnEvalMem_to_pow {Pre Sl Post W L S R : Mem 64 → Prop} {m : Mem 64}
     (h : ((Pre ⋆ Sl ⋆ Post) ⋆ W ⋆ L ⋆ S ⋆ R) m) :
-    (Sl ⋆ L ⋆ S ⋆ (Pre ⋆ Post ⋆ W ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem bnEvalMem_of_pow {Pre Sl Post W L S R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Sl ⋆ L ⋆ S ⋆ (Pre ⋆ Post ⋆ W ⋆ R)) m) :
-    ((Pre ⋆ Sl ⋆ Post) ⋆ W ⋆ L ⋆ S ⋆ R) m := sep_cast h (by ac_rfl)
+    (Sl ⋆ L ⋆ S ⋆ (Pre ⋆ Post ⋆ W ⋆ R)) m := by fperm h
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -61,7 +56,7 @@ open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
 /-! ## 1. `Arg`-Generic Call Wrapper & Arithmetic Helpers -/
 
-public theorem frat_bn_eval_expr_call_wp {Γ : Env}
+private theorem frat_bn_eval_expr_call_wp {Γ : Env}
     (hCallee : Γ.Has "frat_bn_eval_expr" fratBnEvalExprSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost}
     {wordsPtr nWords nOps stkPtr workPtr : Arg Val i64}
@@ -189,8 +184,8 @@ private theorem bn_eval_tag01_wp {Γ : Env}
           (by dsimp [Arg.val]; exact hmCall)
         intro rc stk'' m'' hlen'' hrc hinv'' hm''
         dsimp only [Arg.val] at hinv'' hm''
-        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' :=
-          bnEvalMem_of_call hm''
+        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' := by
+          unfold BnEvalMem; fperm hm''
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro _; rw [wp_ret]; exact hExit stk'' m'' hlen'' hm''Out
         · intro hrcNzB
@@ -324,8 +319,8 @@ private theorem bn_eval_tag23_wp {Γ : Env}
           (by dsimp [Arg.val]; exact hmCall)
         intro rc stk'' m'' hlen'' hrc hinv'' hm''
         dsimp only [Arg.val] at hinv'' hm''
-        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' :=
-          bnEvalMem_of_call hm''
+        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' := by
+          unfold BnEvalMem; fperm hm''
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro _; rw [wp_ret]; exact hExit stk'' m'' hlen'' hm''Out
         · intro hrcNzB
@@ -502,7 +497,7 @@ private theorem bn_eval_tag67_wp {Γ : Env}
               BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave (pre ++ slot' ++ post) R m'' := by
             unfold BnEvalMem
             rw [← hjStk.2.2.2, ← htopAddr]
-            dsimp only [topPtr] at hm'' ⊢; exact bnEvalMem_of_pow hm''
+            dsimp only [topPtr] at hm'' ⊢; fperm hm''
           refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
           · intro _; rw [wp_ret]; exact hExit _ m'' hjStk.1 hm''Out
           · intro hrcNzB
@@ -592,7 +587,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
       have hac : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk' R =
           (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
             bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stk' ⋆ R) := by
-        unfold BnEvalMem; ac_rfl
+        unfold BnEvalMem; sep_perm
       exact hac ▸ hm'
     exact hQ 0#64 stk' m' hlen' (Or.inl rfl) (by simp) hmOut
   let Inv : Nat → Tup Val [i64, i64, i64] → Mem 64 → Prop :=
@@ -686,7 +681,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
               have hac : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk' R =
                   (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
                     bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stk' ⋆ R) := by
-                unfold BnEvalMem; ac_rfl
+                unfold BnEvalMem; sep_perm
               exact hac ▸ hmL
             refine hQ 1#64 stk' ml hinv.1 (Or.inr rfl) (fun _ => ?_) hmOut
             rw [hopsEq, hposEq, Nat.sub_self, h0, ← hnWords] at hpre
@@ -701,7 +696,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
       have hac : (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
           bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stkXs ⋆ R) =
           BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stkXs R := by
-        unfold BnEvalMem; ac_rfl
+        unfold BnEvalMem; sep_perm
       exact hac ▸ hm
     exact hJ nOps.toNat (0#64, 0#64, 0#64, ()) m
       ⟨stkXs, [], by simp, Nat.zero_le _, Nat.zero_le _, hstkInv0, rfl, hm0⟩
@@ -783,43 +778,37 @@ private theorem bnScrMem_eq_p12 (scrBase : BitVec 64) (p1 p2 t1 t2 ga gb q r g :
          array64 (scrBase + 3200#64) ga ⋆ array64 (scrBase + 4000#64) gb ⋆
          array64 (scrBase + 4800#64) q ⋆ array64 (scrBase + 5600#64) r ⋆
          array64 (scrBase + 6400#64) g)) := by
-  unfold bnScrMem; ac_rfl
+  unfold bnScrMem; sep_perm
 
 private theorem bn_cmp_ac_hdrL {P1 P2 ST HL NL DL HR NR DR Pre2 Post2 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : ((P1 ⋆ P2 ⋆ ST) ⋆ (HL ⋆ NL ⋆ DL ⋆ (Pre2 ⋆ (HR ⋆ NR ⋆ DR) ⋆ Post2) ⋆ R)) m) :
-    (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m := by fperm h
 
 private theorem bn_cmp_ac_hdrR {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m) :
-    (HR ⋆ (HL ⋆ NL ⋆ DL ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (HR ⋆ (HL ⋆ NL ⋆ DL ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m := by fperm h
 
 private theorem bn_cmp_ac_mul1 {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m) :
-    (NL ⋆ DR ⋆ P1 ⋆ (HL ⋆ DL ⋆ HR ⋆ NR ⋆ Pre2 ⋆ Post2 ⋆ P2 ⋆ ST ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (NL ⋆ DR ⋆ P1 ⋆ (HL ⋆ DL ⋆ HR ⋆ NR ⋆ Pre2 ⋆ Post2 ⋆ P2 ⋆ ST ⋆ R)) m := by fperm h
 
 private theorem bn_cmp_ac_mul2 {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (NL ⋆ DR ⋆ P1 ⋆ (HL ⋆ DL ⋆ HR ⋆ NR ⋆ Pre2 ⋆ Post2 ⋆ P2 ⋆ ST ⋆ R)) m) :
-    (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m := by fperm h
 
 private theorem bn_cmp_ac_scr {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m) :
-    ((P1 ⋆ P2 ⋆ ST) ⋆ ((HL ⋆ NL ⋆ DL) ⋆ (Pre2 ⋆ (HR ⋆ NR ⋆ DR) ⋆ Post2) ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    ((P1 ⋆ P2 ⋆ ST) ⋆ ((HL ⋆ NL ⋆ DL) ⋆ (Pre2 ⋆ (HR ⋆ NR ⋆ DR) ⋆ Post2) ⋆ R)) m := by fperm h
 
 private theorem bn_cmp_ac_cmp {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m) :
-    (P1 ⋆ P2 ⋆ (HL ⋆ NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ ST ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (P1 ⋆ P2 ⋆ (HL ⋆ NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ ST ⋆ R)) m := by fperm h
 
 private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -1077,33 +1066,29 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
 
 private theorem bn_top_ac_init {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : ((H ⋆ Lh ⋆ Rh) ⋆ (Sv ⋆ Scr ⋆ St ⋆ Tl) ⋆ R) m) :
-    (H ⋆ (Lh ⋆ Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem bn_top_ac_fin {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Scr ⋆ (Sv ⋆ St ⋆ Tl ⋆ H ⋆ Lh ⋆ Rh ⋆ R)) m) :
-    ((H ⋆ Lh ⋆ Rh) ⋆ (Sv ⋆ Scr ⋆ St ⋆ Tl) ⋆ R) m := sep_cast h (by ac_rfl)
+    (H ⋆ (Lh ⋆ Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ Tl ⋆ R)) m := by fperm h
 
 private theorem bn_top_ac_m0scr {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (Lh ⋆ Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ Tl ⋆ R)) m) :
-    (Scr ⋆ (Lh ⋆ Sv ⋆ St ⋆ H ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Scr ⋆ (Lh ⋆ Sv ⋆ St ⋆ H ⋆ Rh ⋆ Tl ⋆ R)) m := by fperm h
 
 private theorem bn_top_ac_evalL {Scr Lh Sv St H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : (Scr ⋆ (Lh ⋆ Sv ⋆ St ⋆ H ⋆ Rh ⋆ Tl ⋆ R)) m) :
-    (Lh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Lh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m := by fperm h
 
 private theorem bn_top_ac_ret0 {Lh Sv Scr St H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : (Lh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m) :
-    (Scr ⋆ (Sv ⋆ St ⋆ Tl ⋆ H ⋆ Lh ⋆ Rh ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Scr ⋆ (Sv ⋆ St ⋆ Tl ⋆ H ⋆ Lh ⋆ Rh ⋆ R)) m := by fperm h
 
 private theorem bn_top_ac_copy {Lh Sv Scr Pre Sl Post H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : (Lh ⋆ Sv ⋆ Scr ⋆ (Pre ⋆ Sl ⋆ Post) ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m) :
-    (Sv ⋆ Sl ⋆ (Pre ⋆ Post ⋆ Scr ⋆ H ⋆ Lh ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Sv ⋆ Sl ⋆ (Pre ⋆ Post ⋆ Scr ⋆ H ⋆ Lh ⋆ Rh ⋆ Tl ⋆ R)) m := by fperm h
 
 private theorem bn_top_ac_evalR {Sv Sl Pre Post Scr St H Lh Rh Tl R : Mem 64 → Prop} {m : Mem 64}
     (h : (Sv ⋆ Sl ⋆ (Pre ⋆ Post ⋆ Scr ⋆ H ⋆ Lh ⋆ Rh ⋆ Tl ⋆ R)) m)
     (hstk : St = (Pre ⋆ Sl ⋆ Post)) :
     (Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Lh ⋆ Tl ⋆ R)) m :=
-  hstk ▸ sep_cast h (by ac_rfl)
+  hstk ▸ (by fperm h)
 
 public theorem frat_eval_bn_wp (Γ : Env)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1184,7 +1169,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
           R) mF := by
         rw [hbytesEq, hpSplit,
           bn_work_eq workPtr sv p1' p2' t1' t2' ga' gb' q' r' g' st tail0 hsvL hwf' hstL]
-        exact bn_top_ac_fin hmScrF
+        fperm hmScrF
       exact hQ rc _ mF hlen' hrc hok hmJoinF
     refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
     refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hm0 ?_
@@ -1311,7 +1296,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
               (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆
                 array64 (workPtr + 58680#64) tail0 ⋆
                 array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by ac_rfl
+                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by sep_perm
         exact hac ▸ hm3
       refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
       · intro _; rw [wp_ret]
@@ -1334,7 +1319,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
               (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆
                 array64 (workPtr + 58680#64) tail0 ⋆
                 array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by ac_rfl
+                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by sep_perm
         exact frat_eval_bn_cmp_slots_wp hMul hCmp hslot1L hstk2L hslot1Inv hslotR
           (hRFrame.symm ▸ hm3Any)
           fun rc mF hrc hok hmF =>

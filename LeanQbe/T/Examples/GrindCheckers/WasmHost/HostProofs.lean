@@ -436,7 +436,7 @@ private theorem grind_wasm_host_post_guest
           conv => lhs; rw [htot]
           rw [region_split (by omega), region_split (by omega),
             bv64_ofNat_toNat, bv64_ofNat_toNat]
-          ac_rfl
+          sep_perm
         rw [hwasm_sp3] at hsep1
         obtain ⟨cb, hcbLen, hm_cb⟩ := region_to_bytes_len
           (by framecalc using hsep1 : (region (memBase + certOffBv) clen64.toNat ⋆ _) m1)
@@ -646,8 +646,11 @@ private theorem grind_wasm_host_carve_wasm
     have h1 : (1016#64 : BitVec 64) + 8#64 = 1024#64 := rfl
     have h2 : (1016#64 : BitVec 64) + (8#64 + 15360#64) = 16384#64 := rfl
     have h3 : (1016#64 : BitVec 64) + (8#64 + (15360#64 + 8#64)) = 16392#64 := rfl
-    rw [h1, h2, h3]
-    ac_rfl
+    have h4 : (1016#64 : BitVec 64) + (8#64 + (15360#64 + (8#64 + probLen))) =
+        16392#64 + probLen := by
+      rw [← BitVec.add_assoc, ← BitVec.add_assoc, ← BitVec.add_assoc]; rfl
+    rw [h1, h2, h3, h4]
+    sep_perm
   rw [hwm_split] at hm
   obtain ⟨vInit, hm_init⟩ := region_to_cell64
     (by framecalc using hm : (region (memBase + 1016#64) 8 ⋆ _) m)

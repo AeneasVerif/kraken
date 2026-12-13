@@ -35,28 +35,16 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
 private theorem fbr_sep_r4 {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem fbr_sep_r5 {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem fbr_sep_mfb_c_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (A ⋆ B ⋆ C ⋆ R) m := by fperm h
 
 private theorem fbr_sep_cmfb_cf_mb {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fbr_sep_cf_mb_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m := by fperm h
 
 private theorem fbr_sep_cf_mb_mfb_c {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := by fperm h
 
 private theorem fbr_sep_cmfb_mb_cr {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fbr_sep_mb_cr_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := by fperm h
 
 /-! ## 1. Signed `BitVec 64` Contradiction Bridge via `RuleSemantics.signedInt` -/
 
@@ -308,7 +296,7 @@ public theorem lia_branch_fast_wp (Γ : Env) :
                 (by rw [hms0]) L.hnvLe L.hstrEq hcsLt
                 (by rw [hms6]; exact bv64_add_k_toNat _ 2 (by omega))
                 hoffEnd hdstEq hdstBnd hfs3Len hfs3Pre (fbr_sep_cmfb_cf_mb hm3)
-                (fun fs' m' hfl hm' => hFail0 fs' bs m' hfl rfl (fbr_sep_cf_mb_cmfb hm')) ?_
+                (fun fs' m' hfl hm' => hFail0 fs' bs m' hfl rfl ((by fperm hm'))) ?_
               intro offEnd _tEnd fsJ mJ hfsJLen hmJ hoffEndEq hJPre hJk _hJd hJc hJNe _ _
               rw [hfs3Hdr.1] at hJk; rw [hfs3Hdr.2] at hJc
               refine lia_branch_fast_push_bstack L
@@ -320,7 +308,7 @@ public theorem lia_branch_fast_wp (Γ : Env) :
                 hfsJLen hfsLen hbsLen (fbr_sep_cf_mb_mfb_c hmJ) ?_
               intro mp3 bs2 mm3 hmp3Len hbs2Len hmm3 hmp3Eq hB2Pre hB2n hB2k hB2c hB2neg
               refine hQ 1#64 mp3 fsJ bs2 mm3 (Or.inr rfl) hmp3Len hfsJLen hbs2Len
-                (fbr_sep_mfb_c_cmfb hmm3) fun _ => ?_
+                ((by fperm hmm3)) fun _ => ?_
               have hCfg : FastMetaSameCfg ms mp3 := by
                 rw [hmp3Eq]
                 refine ⟨by simp [hmsLen], ?_, ?_, ?_, ?_⟩ <;>
@@ -603,7 +591,7 @@ public theorem lia_unsat_fast_wp (Γ : Env) :
                           have h : ms[3]'(by omega) = 0#64 := by assumption
                           rw [hms3] at h; dsimp only [L]; rw [h]; rfl
                         refine hQ 2#64 mp1 fs m1 (Or.inr (Or.inr rfl)) (hmp1.trans hmsLen) rfl
-                          (fbr_sep_r5 hm1) (fun h => absurd h (by decide)) fun _ ctx hInv => ?_
+                          ((by fperm hm1)) (fun h => absurd h (by decide)) fun _ ctx hInv => ?_
                         rw [GrindScalarCoeff.fastSemInv_iff] at hInv
                         exact L.coeff.unsat_root_sem ctx fs bs L.nFacts idBv.toNat hidLt L.hnfLe
                           (hContra ctx) (hsp0 ▸ hInv)
@@ -622,7 +610,7 @@ public theorem lia_unsat_fast_wp (Γ : Env) :
                             1 (savedNBv + 1#64)).set 3 (ms.getD 3 0#64 - 1#64) := by
                           rw [hmp3Eq, mp1Eq, hms6, hms3]
                         refine hQ 1#64 mp3 fsC m3 (Or.inr (Or.inl rfl)) hmp3Len hfsCLen
-                          (fbr_sep_mb_cr_cmfb hm3) (fun _ => ?_) (fun h => absurd h (by decide))
+                          ((by fperm hm3)) (fun _ => ?_) (fun h => absurd h (by decide))
                         have hCfg : FastMetaSameCfg ms mp3 := by
                           rw [hmp3Eq']
                           refine ⟨by simp [hmsLen], ?_, ?_, ?_, ?_⟩ <;>
