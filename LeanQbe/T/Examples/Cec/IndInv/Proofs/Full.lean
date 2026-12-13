@@ -28,6 +28,7 @@ import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterA
 import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Parse19
 import LeanQbe.T.Examples.Cec.Witness.Proofs.InitLayout
 import LeanQbe.T.Examples.Cec.Witness.Proofs.LoadAig
+public import LeanQbe.T.Examples.Cec.Witness.Proofs.Full
 import LeanQbe.T.Examples.Cec.IndInv.Proofs.Common
 import LeanQbe.T.Examples.Cec.IndInv.Proofs.Scan
 import LeanQbe.T.Examples.Cec.IndInv.Proofs.Emit
@@ -46,7 +47,6 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs.Full
 
@@ -67,6 +67,7 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 open LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 open LeanQbe.T.Examples.Cec.Witness.Spec
 open LeanQbe.T.Examples.Cec.Witness.Proofs
+open LeanQbe.T.Examples.Cec.Witness.Proofs.Full (wcBaseAigSpecs wc_tbl_has_at wcBaseAig_tableImpl)
 open LeanQbe.T.Examples.Cec.IndInv
 open LeanQbe.T.Examples.Cec.IndInv.Src.IndInv
 open LeanQbe.T.Examples.Cec.IndInv.Src.Module
@@ -117,91 +118,55 @@ public theorem aiger_indinv_check_bytes_wp (Γ : Env)
               framecalc using hm1
           · ftactic =>
               have hPostGt : 8 < post.length := by c0_grind
-              let endN := workPtr.toNat + (pre ++ encodeCecProbOf p).length
-              let cwN := align8Nat endN
-              let padN := cwN - endN
-              have hA1 := align8Nat_le endN
-              have hA2 := align8Nat_le_add7 endN
-              have hEL : (pre ++ encodeCecProbOf p).length =
-                  pre.length + (encodeCecProbOf p).length := List.length_append
-              have hE64 : pp + pl = BitVec.ofNat 64 endN := by
-                rw [hEnd]; dsimp only [endN]; wnf_omega
-              have hCw : (pp + pl + 7 &&& 18446744073709551608) = BitVec.ofNat 64 cwN := by
-                rw [hE64]; exact align8_bv64 endN (by omega)
-              have hCwEq : pp + pl + BitVec.ofNat 64 padN = BitVec.ofNat 64 cwN := by
-                rw [hE64, ← BitVec.ofNat_add]; congr 1; omega
-              have hRestLen : (post.drop padN).length =
-                  (workPtr + workCap - BitVec.ofNat 64 cwN).toNat := by
-                rw [List.length_drop]; dsimp only [padN, cwN, endN] at *; wnf_omega
+              obtain ⟨cw, padBs, tailBs, hCw, hRestLen, hmSplit, hRejoin⟩ :=
+                wc_cec_check_tail_split hPl hPp hLen hFit hPostGt (by framecalc using hm1 :
+                  (bytesMem workPtr pre ⋆ bytesMem pp (encodeCecProbOf p) ⋆
+                    bytesMem (pp + pl) post ⋆
+                    (bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆ R)) m1)
               rw [hCw]
-              rw [bytesMem_split (pp + pl) post (by omega : padN ≤ post.length), hCwEq] at hm1
               apply wp_call_of_spec; apply hCheck
               dsimp only [vals, Arg.val]
-              refine ⟨encodeCecProbOf p, [], post.drop padN,
-                bytesMem workPtr pre ⋆ bytesMem (pp + pl) (post.take padN) ⋆
+              refine ⟨encodeCecProbOf p, [], tailBs,
+                bytesMem workPtr pre ⋆ bytesMem (pp + pl) padBs ⋆
                   bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆ R,
                 hPl.symm, rfl, hRestLen,
-                by rw [bytesMem_nil, Std.ExtHashMap.sep_emp]; framecalc using hm1, ?_⟩
+                by rw [bytesMem_nil, Std.ExtHashMap.sep_emp]; fperm hmSplit, ?_⟩
               intro resC rest' m2 hRest' _ hAcc _ hm2
               rw [bytesMem_nil, Std.ExtHashMap.sep_emp] at hm2
-              have hPadL : (post.take padN).length = padN := by simp [List.length_take]; omega
-              have hCw' : BitVec.ofNat 64 cwN =
-                  pp + pl + BitVec.ofNat 64 (post.take padN).length := by rw [hPadL, hCwEq]
-              let workBs' := pre ++ encodeCecProbOf p ++ (post.take padN ++ rest')
+              obtain ⟨hTotL, hm2j⟩ := hRejoin rest' m2 hRest' (by fperm hm2)
               have hm2' : (bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆
-                  bytesMem workPtr workBs' ⋆ R) m2 := by
-                dsimp only [workBs']
-                rw [← bytesMem_join (a := workPtr) (xs := pre ++ encodeCecProbOf p) hEnd,
-                  ← bytesMem_join (a := workPtr) (xs := pre) hPp,
-                  ← bytesMem_join (a := pp + pl) (xs := post.take padN) hCw']
-                framecalc using hm2
-              have hTotL : workBs'.length = workCap.toNat := by
-                simp only [workBs', List.length_append, hPadL, hRest', ← hRestLen, List.length_drop]
-                omega
+                  bytesMem workPtr (pre ++ encodeCecProbOf p ++ (padBs ++ rest')) ⋆ R) m2 := by
+                fperm hm2j
               sym =>
                 fsteps
                 · ftactic =>
-                    refine hQ 20#64 workBs' m2 hTotL (Or.inl rfl) (fun _ => ?_) hm2'
+                    refine hQ 20#64 _ m2 hTotL (Or.inl rfl) (fun _ => ?_) hm2'
                     obtain ⟨p', hP', hMeq⟩ := hAcc ‹resC = 20#64›
-                    rw [hRound, Option.some.injEq] at hP'
-                    subst hP'
+                    rw [hRound, Option.some.injEq] at hP'; subst hP'
                     exact ⟨g, ci, p, hP, hCi, hProb, hMeq⟩
                 · ftactic =>
-                    exact hQ 0#64 workBs' m2 hTotL (Or.inr rfl)
+                    exact hQ 0#64 _ m2 hTotL (Or.inr rfl)
                       (fun h => absurd h (by decide)) hm2'
 
 /-! ## 2. Canonical `28`-Row Specification Table & `ModuleOk` -/
 
 /-- Own `27`-row specification table matching `aigIndInvModule.fns` 1-to-1. -/
 @[expose] public def aigIndInvOwnSpecs : List SpecEntry :=
-  [ ⟨"fd_pch", [i64, i64, i64, i8], [.bool, i64], fdPchSpec, true⟩
-  , ⟨"fd_pnum", [i64, i64, i64], [.bool, i64, i32], fdPnumSpec, true⟩
-  , ⟨"fd_pvarint", [i64, i64, i64], [.bool, i64, i32], fdPvarintSpec, true⟩
-  , ⟨"fd19_hdr_tail", [i64, i64, i64, i32], [.bool, i64, i32], fd19HdrTailSpec, true⟩
-  , ⟨"fd19_skip_lits", [i64, i64, i64, i64, i32], [.bool, i64], fd19SkipLitsSpec, true⟩
-  , ⟨"fd19_sum_sizes", [i64, i64, i64, i32], [.bool, i64, i64], fd19SumSizesSpec, true⟩
-  , ⟨"wc_init", [i64], [i64], wcInitSpec, true⟩
-  , ⟨"wc_parse_hdr", [i64], [.bool], wcParseHdrSpec, true⟩
-  , ⟨"wc_layout", [i64], [.bool], wcLayoutSpec, true⟩
-  , ⟨"wc_load_latches", [i64], [.bool], wcLoadLatchesSpec, true⟩
-  , ⟨"wc_load_lits", [i64, i64, i32], [.bool], wcLoadLitsSpec, true⟩
-  , ⟨"wc_skip_jf", [i64], [.bool], wcSkipJfSpec, true⟩
-  , ⟨"wc_load_ands", [i64], [.bool], wcLoadAndsSpec, true⟩
-  , ⟨"wc_load_aiger", [i64], [.bool], wcLoadAigerSpec, true⟩
-  , ⟨"ii_rd32", [i64, i64], [i32], iiRd32Spec, true⟩
-  , ⟨"ii_init", [i64, i64, i64, i64, i64, i64], [i64], iiInitSpec, true⟩
-  , ⟨"ii_scan_clause", [i64, i64, i32], [.bool], iiScanClauseSpec, true⟩
-  , ⟨"ii_scan_inv", [i64, i32], [.bool, i64], iiScanInvSpec, true⟩
-  , ⟨"ii_setup", [i64], [i64], iiSetupSpec, true⟩
-  , ⟨"ii_copy_ands", [i64, i64], [], iiCopyAndsSpec, true⟩
-  , ⟨"ii_emit_cur_clause", [i64, i64, i64, i32, i32], [i32], iiEmitCurClauseSpec, true⟩
-  , ⟨"ii_emit_cur_inv", [i64, i64, i32], [i32, i32], iiEmitCurInvSpec, true⟩
-  , ⟨"ii_emit_cons_bad", [i64, i64, i32, i32], [i32, i32], iiEmitConsBadSpec, true⟩
-  , ⟨"ii_emit_nxt_clause", [i64, i64, i64, i32, i32, i32], [i32], iiEmitNxtClauseSpec, true⟩
-  , ⟨"ii_emit_nxt_inv", [i64, i64, i32, i32], [], iiEmitNxtInvSpec, true⟩
-  , ⟨"ii_build", [i64, i64, i64, i64, i64, i64], [.bool, i64, i64], iiBuildSpec, true⟩
-  , ⟨"aiger_indinv_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
-      aigerIndInvCheckBytesSpec, true⟩ ]
+  wcBaseAigSpecs ++
+    [ ⟨"ii_rd32", [i64, i64], [i32], iiRd32Spec, true⟩
+    , ⟨"ii_init", [i64, i64, i64, i64, i64, i64], [i64], iiInitSpec, true⟩
+    , ⟨"ii_scan_clause", [i64, i64, i32], [.bool], iiScanClauseSpec, true⟩
+    , ⟨"ii_scan_inv", [i64, i32], [.bool, i64], iiScanInvSpec, true⟩
+    , ⟨"ii_setup", [i64], [i64], iiSetupSpec, true⟩
+    , ⟨"ii_copy_ands", [i64, i64], [], iiCopyAndsSpec, true⟩
+    , ⟨"ii_emit_cur_clause", [i64, i64, i64, i32, i32], [i32], iiEmitCurClauseSpec, true⟩
+    , ⟨"ii_emit_cur_inv", [i64, i64, i32], [i32, i32], iiEmitCurInvSpec, true⟩
+    , ⟨"ii_emit_cons_bad", [i64, i64, i32, i32], [i32, i32], iiEmitConsBadSpec, true⟩
+    , ⟨"ii_emit_nxt_clause", [i64, i64, i64, i32, i32, i32], [i32], iiEmitNxtClauseSpec, true⟩
+    , ⟨"ii_emit_nxt_inv", [i64, i64, i32, i32], [], iiEmitNxtInvSpec, true⟩
+    , ⟨"ii_build", [i64, i64, i64, i64, i64, i64], [.bool, i64, i64], iiBuildSpec, true⟩
+    , ⟨"aiger_indinv_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+        aigerIndInvCheckBytesSpec, true⟩ ]
 
 /-- Full `28`-row canonical table for `aigIndInvModule` (`27` own + extern `cec_check_bytes`). -/
 @[expose] public def aigIndInvSpecs : List SpecEntry :=
@@ -214,57 +179,36 @@ public theorem aiger_indinv_check_bytes_wp (Γ : Env)
 public theorem aigIndInvSpecs_nodup : (aigIndInvSpecs.map SpecEntry.name).Nodup := by
   decide
 
-private theorem ii_has_at {Γ : Env} (hSat : Γ.Sat aigIndInvSpecs)
-    (i : Nat) {n : Sym} {as rs : List Ty} {S : Spec as rs}
-    (hi : aigIndInvSpecs[i]? = some ⟨n, as, rs, S, true⟩ := by rfl)
-    (hX : Spec.XFree S := by xfree) :
-    Γ.Has n S :=
-  hSat.has (List.mem_of_getElem? hi) hX
-
 private theorem aigIndInv_ownImpl :
     TableImpl aigIndInvEnv aigIndInvModule.fns aigIndInvOwnSpecs := by
   have hSat : aigIndInvEnv.Sat aigIndInvSpecs := Env.Sat.ofTable_self aigIndInvSpecs_nodup
+  have hFns : aigIndInvModule.fns =
+      (ii_reused_hdr_fns ++ ii_reused_fd19_fns ++ wc_aig_fns) ++
+      (ii_core_fns ++ [aiger_indinv_check_bytes]) := by
+    simp only [aigIndInvModule, aigIndInvFns, aigIndInvBuildFns, List.append_assoc]
+  rw [hFns]
+  refine TableImpl.append (wcBaseAig_tableImpl (tail := aigIndInvSpecs.drop 14) hSat) rfl ?_
   exact
-    ⟨ ⟨⟨rfl, rfl, rfl⟩, fd_pch_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd_pnum_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd_pvarint_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_hdr_tail_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_skip_lits_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_sum_sizes_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_init_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_parse_hdr_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1) (ii_has_at hSat 3)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_layout_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_latches_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_lits_wp aigIndInvEnv
-        (ii_has_at hSat 0) (ii_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_skip_jf_wp aigIndInvEnv
-        (ii_has_at hSat 5) (ii_has_at hSat 4)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_ands_wp aigIndInvEnv (ii_has_at hSat 2)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_aiger_wp aigIndInvEnv
-        (ii_has_at hSat 9) (ii_has_at hSat 10) (ii_has_at hSat 4)
-        (ii_has_at hSat 11) (ii_has_at hSat 12)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_rd32_wp aigIndInvEnv⟩
+    ⟨ ⟨⟨rfl, rfl, rfl⟩, ii_rd32_wp aigIndInvEnv⟩
     , ⟨⟨rfl, rfl, rfl⟩, ii_init_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_scan_clause_wp aigIndInvEnv (ii_has_at hSat 14)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_scan_inv_wp aigIndInvEnv (ii_has_at hSat 14) (ii_has_at hSat 16)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_setup_wp aigIndInvEnv (ii_has_at hSat 14) (ii_has_at hSat 17)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_scan_clause_wp aigIndInvEnv (wc_tbl_has_at hSat 14)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_scan_inv_wp aigIndInvEnv
+        (wc_tbl_has_at hSat 14) (wc_tbl_has_at hSat 16)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_setup_wp aigIndInvEnv (wc_tbl_has_at hSat 14) (wc_tbl_has_at hSat 17)⟩
     , ⟨⟨rfl, rfl, rfl⟩, ii_copy_ands_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_cur_clause_wp aigIndInvEnv (ii_has_at hSat 14)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_cur_inv_wp aigIndInvEnv (ii_has_at hSat 14) (ii_has_at hSat 20)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_cur_clause_wp aigIndInvEnv (wc_tbl_has_at hSat 14)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_cur_inv_wp aigIndInvEnv
+        (wc_tbl_has_at hSat 14) (wc_tbl_has_at hSat 20)⟩
     , ⟨⟨rfl, rfl, rfl⟩, ii_emit_cons_bad_wp aigIndInvEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_nxt_clause_wp aigIndInvEnv (ii_has_at hSat 14)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_nxt_inv_wp aigIndInvEnv (ii_has_at hSat 14) (ii_has_at hSat 23)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_nxt_clause_wp aigIndInvEnv (wc_tbl_has_at hSat 14)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, ii_emit_nxt_inv_wp aigIndInvEnv
+        (wc_tbl_has_at hSat 14) (wc_tbl_has_at hSat 23)⟩
     , ⟨⟨rfl, rfl, rfl⟩, ii_build_wp aigIndInvEnv
-        (ii_has_at hSat 15) (ii_has_at hSat 7) (ii_has_at hSat 8) (ii_has_at hSat 13)
-        (ii_has_at hSat 18) (ii_has_at hSat 19) (ii_has_at hSat 21) (ii_has_at hSat 22)
-        (ii_has_at hSat 24)⟩
+        (wc_tbl_has_at hSat 15) (wc_tbl_has_at hSat 7) (wc_tbl_has_at hSat 8)
+        (wc_tbl_has_at hSat 13) (wc_tbl_has_at hSat 18) (wc_tbl_has_at hSat 19)
+        (wc_tbl_has_at hSat 21) (wc_tbl_has_at hSat 22) (wc_tbl_has_at hSat 24)⟩
     , ⟨⟨rfl, rfl, rfl⟩, aiger_indinv_check_bytes_wp aigIndInvEnv
-        (ii_has_at hSat 25) (ii_has_at hSat 27)⟩
+        (wc_tbl_has_at hSat 25) (wc_tbl_has_at hSat 27)⟩
     , trivial ⟩
 
 /-- All `27` C0 functions of `aigIndInvModule` implement `aigIndInvSpecs`. -/

@@ -27,7 +27,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -237,7 +236,7 @@ public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
                               fsteps
                               ftactic =>
                                 exact hQ ok s3 b3 ng3 m3 hex3 (hyb_fields_trans hs20 hs3)
-                                  (sep_cast hm3 (by sep_perm))
+                                  (by fperm hm3)
                       · ftactic =>
                           apply wp_call_of_spec
                           apply hArtCutAux

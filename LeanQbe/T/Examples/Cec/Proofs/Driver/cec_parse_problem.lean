@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc WP proof of `cec_parse_problem` (`Proofs.Driver.cec_parse_problem`)
@@ -27,7 +28,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -54,14 +54,14 @@ private theorem pp_orig_max {nPi nGates : BitVec 32} (hnPiLt : nPi.toNat < cecMa
     (hlt : decide ((67108864#32 - 1#32 - nPi).toNat ≤ nGates.toNat) = false) :
     nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat := by
   have hlt2 := of_decide_eq_false hlt
-  unfold cecMaxNodesNat at hnPiLt ⊢; bv_omega
+  unfold cecMaxNodesNat at hnPiLt ⊢; wnf_omega
 
 private theorem pp_out_bd {nOut : BitVec 32} (hnz : decide (nOut = 0#32) = false)
     (hle : decide ((1048576#32).toNat < nOut.toNat) = false) :
     1 ≤ nOut.toNat ∧ nOut.toNat ≤ cecMaxOutNat := by
   have hnz2 := of_decide_eq_false hnz
   have hle2 := of_decide_eq_false hle
-  unfold cecMaxOutNat; bv_omega
+  unfold cecMaxOutNat; wnf_omega
 
 private theorem pp_newcap_facts {nPi nGates nOut : BitVec 32}
     (horigMax : nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat)
@@ -73,10 +73,10 @@ private theorem pp_newcap_facts {nPi nGates nOut : BitVec 32}
     newCap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat := by
   intro origLen newCap
   have horigSum : nPi.toNat + 1 + nGates.toNat = origLen.toNat := by
-    dsimp only [origLen]; unfold cecMaxNodesNat at horigMax; bv_omega
+    dsimp only [origLen]; unfold cecMaxNodesNat at horigMax; wnf_omega
   have hncNat : (origLen + 4#32 * nOut + 1#32).toNat =
       origLen.toNat + 4 * nOut.toNat + 1 := by
-    unfold cecMaxNodesNat cecMaxOutNat at *; bv_omega
+    unfold cecMaxNodesNat cecMaxOutNat at *; wnf_omega
   have hncAlign : ((origLen.toNat + 4 * nOut.toNat + 1) / 2) * 2 = newCap.toNat := by
     dsimp only [newCap]
     rw [show (4294967294#32 : BitVec 32) = 0xFFFFFFFE#32 from rfl, bv32_align2_toNat, hncNat]
@@ -87,7 +87,7 @@ private theorem pp_newcap_facts {nPi nGates nOut : BitVec 32}
 private theorem pp_npi_lt {nPi : BitVec 32}
     (hnot : ¬ (67108864#32 - 1#32 : BitVec 32).toNat ≤ nPi.toNat) :
     nPi.toNat < cecMaxNodesNat - 1 := by
-  unfold cecMaxNodesNat; bv_omega
+  unfold cecMaxNodesNat; wnf_omega
 
 private theorem wp_parse_hdr_tail {Γ : Env}
     (hNext : ∀ xs m Q X, cecNextU32Spec xs m Q X →

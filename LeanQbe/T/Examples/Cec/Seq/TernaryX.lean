@@ -518,7 +518,11 @@ theorem dualRail_stepMiter_sound {spec : TernaryCircuit} {impl : SeqCircuit}
       · cases inv <;> simp [evalDrPair, DualRail.decode, hdef]
       · have heq := miterChecksDefPair_sound hdr.origWf hm hreg hguard hdef
         rw [hdr.implNext_ok inpS inpI sS sI i hInR hAS hAI hR hInv] at heq
-        cases inv <;> simp_all [evalDrPair, DualRail.decode, Aig.evalLit_xor_one]
+        cases inv
+        · simp [evalDrPair, DualRail.decode, hdef] at heq ⊢; exact heq.symm
+        · cases hval : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI) (hdr.specNextValLits idx) <;>
+            cases himp : impl.nextState inpI sI i <;>
+            simp [evalDrPair, DualRail.decode, Aig.evalLit_xor_one, hdef, hval, himp] at heq ⊢
   · have heq := miterChecksPair_sound hdr.origWf hm hdr.inv_pair hguard
     rw [Aig.evalLit_one] at heq
     exact hdr.invNext_ok inpS inpI sS sI hInR hAS hAI hR hInv heq
@@ -671,7 +675,8 @@ theorem dualRail_witness_refutes_stepMiter {spec : TernaryCircuit} {impl : SeqCi
     | free => simp [hbm] at hreg
     | constVal _ => simp only [hbm] at hreg hr; exact hreg hr
     | goldBit _ inv =>
-      simp only [hbm] at hreg hr; rcases hreg with ⟨_, hsp, _⟩; cases inv <;> simp_all
+      simp only [hbm] at hreg hr; rcases hreg with ⟨b, hsp, hne⟩
+      cases inv <;> cases b <;> simp [hsp, Refines] at hr hne <;> rw [hr] at hne <;> cases hne
   · exact hnoinv hok.2.2
 
 /-- Counterexample soundness: `MiterNonEquiv m` refutes `DualRailStepMiterHolds` (witnessing

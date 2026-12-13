@@ -328,7 +328,7 @@ theorem aig_stepMiter_sound {gold impl : SeqCircuit}
         exact heq.symm
       · simp only [↓reduceIte, Aig.evalLit_xor_one, Bool.bne_true] at heq ⊢
         rw [haig.goldNext_ok inp sG sI idx hAG hAI hR hInv] at heq
-        cases hgn : gold.nextState inp sG idx <;> simp_all [inpI]
+        cases hgn : gold.nextState inp sG idx <;> simp [inpI, hgn] at heq ⊢ <;> exact heq
   · have heq := miterChecksPair_sound haig.origWf hm haig.inv_pair hguard
     rw [Aig.evalLit_one] at heq
     exact (haig.invNext_ok inp sG sI hAG hAI hR hInv heq).2

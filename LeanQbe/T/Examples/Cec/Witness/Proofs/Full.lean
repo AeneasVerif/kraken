@@ -41,7 +41,6 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs.Full
@@ -70,20 +69,6 @@ private abbrev wcFullPads (s : WcCtxState) : Mem 64 → Prop :=
   wcArenaPads s ⋆
   region (wcArenaTail s) (s.work_cap.toNat - wcNeedBytes s)
 
-private theorem wcArenaMem_unpack_full {s : WcCtxState}
-    {lnxt : List (BitVec 32)} {lrst : List UInt8}
-    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (wcArenaMem s lnxt lrst bad cons ands val st ⋆ R) m) :
-    (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      wcFullPads s ⋆ R) m := by
-  unfold wcArenaMem at hm
-  unfold wcFullPads wcArenaPads wcArenaTail
-  dsimp only at hm ⊢
-  fperm hm
-
 private theorem wcFull_collapse_arena {s sCur : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
     {bad cons ands : List (BitVec 32)} {val st : List UInt8}
@@ -102,13 +87,9 @@ private theorem wcFull_collapse_arena {s sCur : WcCtxState}
       workBs'.length = s.work_cap.toNat ∧ (bytesMem s.work_ptr workBs' ⋆ R) m := by
   rcases hSame with ⟨p1, p2, p3, rfl⟩
   let s' : WcCtxState := { s with aig_pos := p1, prop := p2, wit_pos := p3 }
-  have hArena : (wcArenaMem s' lnxt lrst bad cons ands val st ⋆ R) m := by
-    unfold wcArenaMem
-    unfold wcFullPads wcArenaPads wcArenaTail at hm
-    dsimp only [s', wcNeedBytes] at hm ⊢
-    fperm hm
-  have hPtrs' : WcArenaPtrs s' := hPtrs
-  exact wcArenaMem_to_bytesMem (s := s') hPtrs' hLn hLr hBd hCn hAn hVl hSt hArena
+  exact wcArenaMem_collapse (s := s') hPtrs hLn hLr hBd hCn hAn hVl hSt
+    (by unfold wcFullPads at hm; dsimp only [s', wcArenaPads, wcArenaTail, wcNeedBytes] at hm ⊢
+        fperm hm)
 
 private theorem wcArenaPtrs_aigPos {s : WcCtxState} {p : BitVec 64} (h : WcArenaPtrs s) :
     WcArenaPtrs { s with aig_pos := p } := h
@@ -136,12 +117,7 @@ private theorem wcFull_collapse_wit_post {d : WitDescState} {descPtr : BitVec 64
         bytesMem d.work_ptr workBs' ⋆ R) m := by
   rw [← hWp] at hm
   obtain ⟨workBs', hWLen, hm'⟩ := wcFull_collapse_arena hPtrs hSame
-    hLn hLr hBd hCn hAn hVl hSt (sep_cast hm (by sep_perm) :
-      (wcCtxMem s.work_ptr sCur ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-        array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-        array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-        wcFullPads s ⋆ (witDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆
-          bytesMem d.wit_ptr witBs ⋆ R)) m)
+    hLn hLr hBd hCn hAn hVl hSt (by sep_frame hm)
   refine ⟨workBs', by rw [← hWc]; exact hWLen, ?_⟩
   rw [hWp] at hm'
   fperm hm'
@@ -161,13 +137,6 @@ private def wcFullKeepRest (s : WcCtxState) (g : Aiger19) (descPtr : BitVec 64)
     array (t := i32) s.cons (wcU32List g.cons) ⋆
     array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
     wcFullBaseRest s descPtr d aigBs R
-
-private theorem wcFull_hdrMatch_of_pres {s1 s2 : WcCtxState} {hdr : AigerHdr19}
-    (hPres : WcLayoutPreserves s2 s1) (hMatch : WcHdrMatch s1 hdr) : WcHdrMatch s2 hdr := by
-  rcases hPres with ⟨_, _, _, _, _, _, _, _, hM, hI, hL, hO, hA, hB, hC, hJ, hF, hNb⟩
-  rcases hMatch with ⟨mM, mI, mL, mO, mA, mB, mC, mJ, mF, mNb, mBd, mSum⟩
-  exact ⟨hM ▸ mM, hI ▸ mI, hL ▸ mL, hO ▸ mO, hA ▸ mA, hB ▸ mB,
-    hC ▸ mC, hJ ▸ mJ, hF ▸ mF, hNb ▸ mNb, mBd, mSum⟩
 
 /-! ## 2. `aig_check_witness_wp` -/
 
@@ -195,14 +164,13 @@ public theorem aig_check_witness_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val]
-      refine ⟨d, workBs, bytesMem d.aig_ptr aigBs ⋆ bytesMem d.wit_ptr witBs ⋆ R,
-        hDescNz, hWorkLen, sep_cast hm (by sep_perm), ?_⟩
+      refine ⟨d, workBs, _, hDescNz, hWorkLen, by sep_frame hm, ?_⟩
       intro ctxAddr m0 hInit0 hInitNz
       sym =>
         fsteps_nogrp
         · ftactic =>
             obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
-            exact hFinishRej m0 ⟨workBs', hLen, sep_cast hm0' (by sep_perm)⟩
+            exact hFinishRej m0 ⟨workBs', hLen, by fperm hm0'⟩
         · ftactic =>
             obtain ⟨hCtxEq, _, _, _, _, hCap, hAigFit, hWitFit, hWorkFit,
               s0, hs0Ap, hs0Al, _, hs0Wp, hs0Wl, _, hs0Work, hs0Cap, hm0⟩ :=
@@ -229,17 +197,16 @@ public theorem aig_check_witness_wp (Γ : Env)
                     hMatch.1.symm ▸ hMatch.2.2.2.2.2.2.2.2.2.2.1
                   rw [← hs1Work, ← hs1Cap, hs0Ap] at hm1
                   apply wp_call_of_spec; apply hLayout; dsimp only [vals, Arg.val]
-                  refine ⟨s1, bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R,
-                    hs1Work.symm, by rw [hs1Cap]; exact hCap,
+                  refine ⟨s1, _, hs1Work.symm, by rw [hs1Cap]; exact hCap,
                     by rw [hs1Work, hs1Cap]; exact hWorkFit, hS1MBd,
-                    sep_cast hm1 (by sep_perm), ?_⟩
+                    by sep_frame hm1, ?_⟩
                   intro okL m2 hLT hLF
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
                         obtain ⟨s2, ln0, lr0, bd0, cn0, an0, vl0, st0, hPres, hPtrs2,
                           hLn0, hLr0, hBd0, hCn0, hAn0, hVl0, hSt0, hm2⟩ := hLT ‹okL = true›
-                        have hMatch2 : WcHdrMatch s2 hdr := wcFull_hdrMatch_of_pres hPres hMatch
+                        have hMatch2 : WcHdrMatch s2 hdr := wcHdrMatch_of_pres hPres hMatch
                         rcases hPres with ⟨h2Ap0, h2Al0, h2Apos, h2Wp0, h2Wl0, _, h2Work0, h2Cap0,
                           h2M, _, h2L, _, h2A, _, h2C, _, _, h2Nb⟩
                         have h2Work : s2.work_ptr = d.work_ptr := by rw [h2Work0, hs1Work]
@@ -297,11 +264,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                               have hSt3 : st0.length = s3.L.toNat := by
                                 rw [hs3Eq, h2L]; exact hSt0
                               rw [h2Ap] at hm3
-                              have hm3u := wcArenaMem_unpack_full
-                                (sep_cast hm3 (by sep_perm) :
-                                  (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                    (bytesMem d.aig_ptr aigBs ⋆
-                                      wcFullPreRest descPtr d witBs R)) m3)
+                              have hm3u := wcArenaMem_unpack (by sep_frame hm3)
                               rw [hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq, h3Work] at hm3u
                               have hRejOf : ∀ (sCur : WcCtxState) (valC stC : List UInt8)
                                   (mC : Mem 64),
@@ -316,7 +279,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                                 unfold wcFullKeepRest wcFullBaseRest at hmC
                                 exact wcFull_collapse_wit_post h3Work h3Cap hPtrs3
                                   ⟨s3.aig_pos, p2, p3, hsC⟩ hLn3 hLr3 hBd3 hCn3 hAn3 hV hS
-                                  (sep_cast hmC (by sep_perm))
+                                  (by fperm hmC)
                               have hm3b : (wcCtxMem d.work_ptr s3 ⋆ bytesMem s3.wit_ptr witBs ⋆
                                   (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
                                     bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆
@@ -445,61 +408,49 @@ public theorem aig_check_witness_wp (Γ : Env)
                                           exact hFinishRej m5 (hRejOf s5 vl0 st1 m5
                                             ⟨prop32.toBitVec, BitVec.ofNat 64 p5w, hs5S⟩
                                             hVl3 (by rw [h4L] at hSt1Len; exact hSt1Len)
-                                            (sep_cast hm5 (by sep_perm)))
+                                            (by fperm hm5))
                                 · ftactic =>
                                     have hs4Eq := hWF ‹okW = false›
                                     exact hFinishRej m4 (hRejOf s4 vl0 st0 m4
                                       ⟨s3.prop, s3.wit_pos, hs4Eq⟩ hVl3 hSt3
-                                      (sep_cast hm4 (by sep_perm)))
+                                      (by fperm hm4))
                           · ftactic =>
                               rw [h2Ap] at hm3
-                              obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem
+                              obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem (s := s3)
                                 (by rw [hs3Eq]; exact wcArenaPtrs_aigPos hPtrs2)
                                 (by rw [hs3Eq]; exact hLn1) (by rw [hs3Eq]; exact hLr1)
                                 (by rw [hs3Eq]; exact hBd1) (by rw [hs3Eq]; exact hCn1)
                                 (by rw [hs3Eq]; exact hAn1)
                                 (by rw [hs3Eq, h2M]; exact hVl0)
                                 (by rw [hs3Eq, h2L]; exact hSt0)
-                                (sep_cast hm3 (by sep_perm) :
-                                  (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                    (bytesMem d.aig_ptr aigBs ⋆
-                                      wcFullPreRest descPtr d witBs R)) m3)
+                                (by sep_frame hm3)
                               rw [hs3Eq, h2Cap] at hWLen'
                               rw [hs3Eq, h2Work] at hmW'
                               unfold wcFullPreRest at hmW'
-                              exact hFinishRej m3 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                              exact hFinishRej m3 ⟨workBs', hWLen', by fperm hmW'⟩
                     · ftactic =>
                         have hmF := hLF ‹okL = false›
                         obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                          (by rw [hs1Cap]; exact hCap)
-                          (sep_cast hmF (by sep_perm) :
-                            (wcCtxMem s1.work_ptr s1 ⋆
-                              region (s1.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                                (s1.work_cap.toNat - wcCtxBytesNat) ⋆
-                              (bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R)) m2)
+                          (by rw [hs1Cap]; exact hCap) (by sep_frame hmF)
                         rw [hs1Cap] at hWLen'
                         rw [hs1Work] at hmW'
                         unfold wcFullPreRest at hmW'
-                        exact hFinishRej m2 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                        exact hFinishRej m2 ⟨workBs', hWLen', by fperm hmW'⟩
               · ftactic =>
                   have hs1Eq := hHF ‹okH = false›
                   rw [hs1Eq, hs0Ap, ← hs0Work, ← hs0Cap] at hm1
                   obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                    (by rw [hs0Cap]; exact hCap)
-                    (sep_cast hm1 (by sep_perm) :
-                      (wcCtxMem s0.work_ptr s0 ⋆
-                        region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                          (s0.work_cap.toNat - wcCtxBytesNat) ⋆
-                        (bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R)) m1)
+                    (by rw [hs0Cap]; exact hCap) (by sep_frame hm1)
                   rw [hs0Cap] at hWLen'
                   rw [hs0Work] at hmW'
                   unfold wcFullPreRest at hmW'
-                  exact hFinishRej m1 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                  exact hFinishRej m1 ⟨workBs', hWLen', by fperm hmW'⟩
 
 /-! ## 3. Canonical `23`-Row Specification Table & Closed `ModuleOk` -/
 
-/-- Canonical `23`-row specification table matching `aigWitnessModule.fns` 1-to-1. -/
-@[expose] public def aigWitnessSpecs : List SpecEntry :=
+/-- Shared `14`-row AIGER 1.9 parser & loader specification prefix reused across `Witness`,
+`Bmc`, and `IndInv`. -/
+@[expose] public def wcBaseAigSpecs : List SpecEntry :=
   [ ⟨"fd_pch", [i64, i64, i64, i8], [.bool, i64], fdPchSpec, true⟩
   , ⟨"fd_pnum", [i64, i64, i64], [.bool, i64, i32], fdPnumSpec, true⟩
   , ⟨"fd_pvarint", [i64, i64, i64], [.bool, i64, i32], fdPvarintSpec, true⟩
@@ -513,17 +464,52 @@ public theorem aig_check_witness_wp (Γ : Env)
   , ⟨"wc_load_lits", [i64, i64, i32], [.bool], wcLoadLitsSpec, true⟩
   , ⟨"wc_skip_jf", [i64], [.bool], wcSkipJfSpec, true⟩
   , ⟨"wc_load_ands", [i64], [.bool], wcLoadAndsSpec, true⟩
-  , ⟨"wc_load_aiger", [i64], [.bool], wcLoadAigerSpec, true⟩
-  , ⟨"wc_wit_head", [i64], [.bool], wcWitHeadSpec, true⟩
-  , ⟨"wc_parse_bits", [i64, i64, i32], [.bool], wcParseBitsSpec, true⟩
-  , ⟨"wc_init_state", [i64], [.bool], wcInitStateSpec, true⟩
-  , ⟨"wc_eval_frame", [i64], [], wcEvalFrameSpec, true⟩
-  , ⟨"wc_check_cons", [i64], [.bool], wcCheckConsSpec, true⟩
-  , ⟨"wc_step_state", [i64], [], wcStepStateSpec, true⟩
-  , ⟨"wc_drain_frames", [i64], [.bool], wcDrainFramesSpec, true⟩
-  , ⟨"wc_run_frames", [i64], [i64], wcRunFramesSpec, true⟩
-  , ⟨"aig_check_witness", [i64], [i64], aigCheckWitnessSpec, true⟩
-  ]
+  , ⟨"wc_load_aiger", [i64], [.bool], wcLoadAigerSpec, true⟩ ]
+
+/-- Indexed `Γ.Has` projection out of any `Γ.Sat tbl`. -/
+public theorem wc_tbl_has_at {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
+    (i : Nat) {n : Sym} {as rs : List Ty} {S : Spec as rs}
+    (hi : tbl[i]? = some ⟨n, as, rs, S, true⟩ := by rfl)
+    (hX : Spec.XFree S := by xfree) :
+    Γ.Has n S :=
+  hSat.has (List.mem_of_getElem? hi) hX
+
+/-- Shared `14`-function `TableImpl` prefix for `wc_reused_hdr_fns ++ wc_reused_fd19_fns ++
+wc_aig_fns`. -/
+public theorem wcBaseAig_tableImpl {Γ : Env} {tail : List SpecEntry}
+    (hSat : Γ.Sat (wcBaseAigSpecs ++ tail)) :
+    TableImpl Γ (wc_reused_hdr_fns ++ wc_reused_fd19_fns ++ wc_aig_fns) wcBaseAigSpecs :=
+  ⟨ ⟨⟨rfl, rfl, rfl⟩, fd_pch_wp Γ⟩
+  , ⟨⟨rfl, rfl, rfl⟩, fd_pnum_wp Γ⟩
+  , ⟨⟨rfl, rfl, rfl⟩, fd_pvarint_wp Γ⟩
+  , ⟨⟨rfl, rfl, rfl⟩, fd19_hdr_tail_wp Γ (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, fd19_skip_lits_wp Γ (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, fd19_sum_sizes_wp Γ (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_init_wp Γ⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_parse_hdr_wp Γ
+      (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1) (wc_tbl_has_at hSat 3)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_layout_wp Γ⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_load_latches_wp Γ (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_load_lits_wp Γ (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_skip_jf_wp Γ (wc_tbl_has_at hSat 5) (wc_tbl_has_at hSat 4)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_load_ands_wp Γ (wc_tbl_has_at hSat 2)⟩
+  , ⟨⟨rfl, rfl, rfl⟩, wc_load_aiger_wp Γ
+      (wc_tbl_has_at hSat 9) (wc_tbl_has_at hSat 10) (wc_tbl_has_at hSat 4)
+      (wc_tbl_has_at hSat 11) (wc_tbl_has_at hSat 12)⟩
+  , trivial ⟩
+
+/-- Canonical `23`-row specification table matching `aigWitnessModule.fns` 1-to-1. -/
+@[expose] public def aigWitnessSpecs : List SpecEntry :=
+  wcBaseAigSpecs ++
+    [ ⟨"wc_wit_head", [i64], [.bool], wcWitHeadSpec, true⟩
+    , ⟨"wc_parse_bits", [i64, i64, i32], [.bool], wcParseBitsSpec, true⟩
+    , ⟨"wc_init_state", [i64], [.bool], wcInitStateSpec, true⟩
+    , ⟨"wc_eval_frame", [i64], [], wcEvalFrameSpec, true⟩
+    , ⟨"wc_check_cons", [i64], [.bool], wcCheckConsSpec, true⟩
+    , ⟨"wc_step_state", [i64], [], wcStepStateSpec, true⟩
+    , ⟨"wc_drain_frames", [i64], [.bool], wcDrainFramesSpec, true⟩
+    , ⟨"wc_run_frames", [i64], [i64], wcRunFramesSpec, true⟩
+    , ⟨"aig_check_witness", [i64], [i64], aigCheckWitnessSpec, true⟩ ]
 
 /-- Canonical environment for `aigWitnessModule`. -/
 @[expose] public def aigWitnessEnv : Env :=
@@ -535,56 +521,27 @@ private theorem aigWitnessSpecs_nodup : (aigWitnessSpecs.map SpecEntry.name).Nod
 private theorem aigWitnessModule_fns_nodup : (aigWitnessModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic aigWitnessModule_checkAcyclic
 
-private theorem wc_has_at {Γ : Env} (hSat : Γ.Sat aigWitnessSpecs)
-    (i : Nat) {n : Sym} {as rs : List Ty} {S : Spec as rs}
-    (hi : aigWitnessSpecs[i]? = some ⟨n, as, rs, S, true⟩ := by rfl)
-    (hX : Spec.XFree S := by xfree) :
-    Γ.Has n S :=
-  hSat.has (List.mem_of_getElem? hi) hX
-
 private theorem aigWitness_tableImpl :
     TableImpl aigWitnessEnv aigWitnessModule.fns aigWitnessSpecs := by
   have hSat : aigWitnessEnv.Sat aigWitnessSpecs :=
     Env.Sat.ofTable_self aigWitnessSpecs_nodup
+  refine TableImpl.append (wcBaseAig_tableImpl hSat) rfl ?_
   exact
-    ⟨ ⟨⟨rfl, rfl, rfl⟩, fd_pch_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd_pnum_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd_pvarint_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_hdr_tail_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_skip_lits_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, fd19_sum_sizes_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_init_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_parse_hdr_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1) (wc_has_at hSat 3)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_layout_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_latches_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_lits_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_skip_jf_wp aigWitnessEnv
-        (wc_has_at hSat 5) (wc_has_at hSat 4)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_ands_wp aigWitnessEnv (wc_has_at hSat 2)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_load_aiger_wp aigWitnessEnv
-        (wc_has_at hSat 9) (wc_has_at hSat 10) (wc_has_at hSat 4)
-        (wc_has_at hSat 11) (wc_has_at hSat 12)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_wit_head_wp aigWitnessEnv
-        (wc_has_at hSat 0) (wc_has_at hSat 1)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_parse_bits_wp aigWitnessEnv (wc_has_at hSat 0)⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_init_state_wp aigWitnessEnv (wc_has_at hSat 0)⟩
+    ⟨ ⟨⟨rfl, rfl, rfl⟩, wc_wit_head_wp aigWitnessEnv
+        (wc_tbl_has_at hSat 0) (wc_tbl_has_at hSat 1)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, wc_parse_bits_wp aigWitnessEnv (wc_tbl_has_at hSat 0)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, wc_init_state_wp aigWitnessEnv (wc_tbl_has_at hSat 0)⟩
     , ⟨⟨rfl, rfl, rfl⟩, wc_eval_frame_wp aigWitnessEnv⟩
     , ⟨⟨rfl, rfl, rfl⟩, wc_check_cons_wp aigWitnessEnv⟩
     , ⟨⟨rfl, rfl, rfl⟩, wc_step_state_wp aigWitnessEnv⟩
-    , ⟨⟨rfl, rfl, rfl⟩, wc_drain_frames_wp aigWitnessEnv (wc_has_at hSat 15)⟩
+    , ⟨⟨rfl, rfl, rfl⟩, wc_drain_frames_wp aigWitnessEnv (wc_tbl_has_at hSat 15)⟩
     , ⟨⟨rfl, rfl, rfl⟩, wc_run_frames_wp aigWitnessEnv
-        (wc_has_at hSat 15) (wc_has_at hSat 17) (wc_has_at hSat 18)
-        (wc_has_at hSat 19) (wc_has_at hSat 20)⟩
+        (wc_tbl_has_at hSat 15) (wc_tbl_has_at hSat 17) (wc_tbl_has_at hSat 18)
+        (wc_tbl_has_at hSat 19) (wc_tbl_has_at hSat 20)⟩
     , ⟨⟨rfl, rfl, rfl⟩, aig_check_witness_wp aigWitnessEnv
-        (wc_has_at hSat 6) (wc_has_at hSat 7) (wc_has_at hSat 8)
-        (wc_has_at hSat 13) (wc_has_at hSat 14) (wc_has_at hSat 16)
-        (wc_has_at hSat 21)⟩
+        (wc_tbl_has_at hSat 6) (wc_tbl_has_at hSat 7) (wc_tbl_has_at hSat 8)
+        (wc_tbl_has_at hSat 13) (wc_tbl_has_at hSat 14) (wc_tbl_has_at hSat 16)
+        (wc_tbl_has_at hSat 21)⟩
     , trivial ⟩
 
 /-- Closed `ModuleOk` certificate for the standalone `23`-fn `aigWitnessModule` (`0` externs). -/

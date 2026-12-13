@@ -29,7 +29,6 @@ Proves `cec_cone_refute_wp` (`Γ`-parametric `Func.wp` soundness for `cec_cone_r
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -154,8 +153,8 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                           (s.work_end.toNat - s.sub_work.toNat)
                                           (s.kitten_ok != 0#32) s.kissat_hdr
                                           s.kitten_max_v.toNat ⋆
-                                        (bytesMem s.dimacs_buf dimBs ⋆ R)) m1 :=
-                                      sep_cast hm1 (by sep_perm)
+                                        (bytesMem s.dimacs_buf dimBs ⋆ R)) m1 := by
+                                      fperm hm1
                                     clear hm1
                                     refine LeanQbe.T.wp_call_of_spec _ _ (hKitten _ _ _ _ ?_)
                                     dsimp only [vals, Arg.val]

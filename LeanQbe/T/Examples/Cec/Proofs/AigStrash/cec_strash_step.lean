@@ -17,7 +17,6 @@ import LeanQbe.T.Examples.Cec.Model.Strash
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash

@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -136,7 +135,7 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
         refine ⟨workBs, probBs, hintsBs,
           cecHybDescMem hdPtr d ⋆ region d.ar_work_ptr d.ar_work_cap.toNat ⋆
             cecWasmMem vmCtx memBase memCap ⋆ R,
-          hworkLen, hprobLen, hhintsLen, sep_cast hm (by sep_perm), ?_⟩
+          hworkLen, hprobLen, hhintsLen, by fperm hm, ?_⟩
         intro ctxAddr m1 hSucc hFail
         sym =>
           fsteps_nogrp
@@ -145,7 +144,7 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
               refine hQ cecReject64 workBs' m1 hwl' (Or.inr (Or.inr rfl))
                 (fun h => by simp [cecReject64, cecAccept64] at h)
                 (fun h => by simp [cecReject64, cecSat64] at h)
-                (sep_cast hm1' (by sep_perm))
+                (by fperm hm1')
           · ftactic =>
               obtain ⟨s, b, orig, ng, outs, hctx, hwb, hwe, hpp, hhp, _, _, hex, hm1'⟩ :=
                 hSucc (by assumption)

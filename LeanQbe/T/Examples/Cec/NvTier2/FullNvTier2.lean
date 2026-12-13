@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.NvTier2.Shard10
 public import LeanQbe.T.InlinePlanLemmas
+import LeanQbe.T.Examples.Cec.KissatSigs
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -51,6 +52,7 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src
 open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Spec
+open LeanQbe.T.Examples.Cec.KissatSigs
 
 public section
 
@@ -219,20 +221,6 @@ cecCoreModule` (defeq to `Cec.KissatLink.cecPlanLinkedMod` / `Linked.cecMod` at 
       bbCoreModule (uSlabRunEnv cecRawMod))
     cecCoreModule (uSlabRunEnv cecRawMod)
 
-private theorem mem_fn_sig_of_getElem? {fs : List Fn} {i : Nat} {fn : Fn}
-    (h : fs[i]? = some fn) : fn.sig ∈ fs.map Fn.sig :=
-  List.mem_map.mpr ⟨fn, List.mem_of_getElem? h, rfl⟩
-
-private theorem sig_bb_at {xs : List Fn} {i : Nat} {fn : Fn}
-    (hsub : ∀ f ∈ xs, f ∈ bbCoreFns) (h : xs[i]? = some fn) :
-    fn.sig ∈ bbCoreModule.fns.map Fn.sig :=
-  List.mem_map.mpr ⟨fn, hsub fn (List.mem_of_getElem? h), rfl⟩
-
-private theorem sig_k_at {xs : List Fn} {i : Nat} {fn : Fn}
-    (hsub : ∀ f ∈ xs, f ∈ kissatModule.fns) (h : xs[i]? = some fn) :
-    fn.sig ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr ⟨fn, hsub fn (List.mem_of_getElem? h), rfl⟩
-
 private theorem mem_kb_sigs_of_bb (plan : InlPlan) {s : SigEntry}
     (h : s ∈ bbCoreModule.fns.map Fn.sig) :
     s ∈ ((kissatModule.inlinePlan plan).link bbCoreModule).sigs :=
@@ -257,82 +245,6 @@ private theorem mem_kinl_sigs (plan : InlPlan) {s : SigEntry}
     s ∈ (kissatModule.inlinePlan plan).sigs := by
   rw [Module.inlinePlan_sigs]
   exact List.mem_append_left _ h
-
-private theorem sig_bb_hash_pair :
-    ("bv_hash_pair", [i32, i32], [i32]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Aig
-    (rfl : Bitblast.Src.Aig.fns[0]? =
-      some ⟨"bv_hash_pair", [i32, i32], [i32], Bitblast.Src.Aig.bv_hash_pair_body⟩)
-
-private theorem sig_bb_dec_len :
-    ("bv_dec_len", [i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Tseitin
-    (rfl : Bitblast.Src.Tseitin.fns[1]? =
-      some ⟨"bv_dec_len", [i32], [i64], Bitblast.Src.Tseitin.bv_dec_len_body⟩)
-
-private theorem sig_bb_lit_bytes :
-    ("bv_lit_bytes", [i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Tseitin
-    (rfl : Bitblast.Src.Tseitin.fns[2]? =
-      some ⟨"bv_lit_bytes", [i32], [i64], Bitblast.Src.Tseitin.bv_lit_bytes_body⟩)
-
-private theorem sig_bb_write_lit :
-    ("bv_write_lit", [i64, i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Tseitin
-    (rfl : Bitblast.Src.Tseitin.fns[4]? =
-      some ⟨"bv_write_lit", [i64, i32], [i64], Bitblast.Src.Tseitin.bv_write_lit_body⟩)
-
-private theorem sig_bb_write_dimacs_hdr :
-    ("bv_write_dimacs_hdr", [i64, i32, i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Tseitin
-    (rfl : Bitblast.Src.Tseitin.fns[5]? =
-      some ⟨"bv_write_dimacs_hdr", [i64, i32, i32], [i64],
-        Bitblast.Src.Tseitin.bv_write_dimacs_hdr_body⟩)
-
-private theorem sig_bb_write_clause_end :
-    ("bv_write_clause_end", [i64], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  sig_bb_at mem_bbCore_of_Tseitin
-    (rfl : Bitblast.Src.Tseitin.fns[6]? =
-      some ⟨"bv_write_clause_end", [i64], [i64], Bitblast.Src.Tseitin.bv_write_clause_end_body⟩)
-
-private theorem sig_k_init_ws :
-    ("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Internal
-    (rfl : Kissat.Src.Internal.fns[11]? =
-      some ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-        Kissat.Src.Internal.kissat_init_workspace_body⟩)
-
-private theorem sig_k_kitten_max_vars :
-    ("kitten_max_vars", [i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Kitten
-    (rfl : Kissat.Src.Kitten.fns[0]? =
-      some ⟨"kitten_max_vars", [i64], [i64], Kissat.Src.Kitten.kitten_max_vars_body⟩)
-
-private theorem sig_k_kitten_init :
-    ("kitten_init", [i64, i32], []) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Kitten
-    (rfl : Kissat.Src.Kitten.fns[2]? =
-      some ⟨"kitten_init", [i64, i32], [], Kissat.Src.Kitten.kitten_init_body⟩)
-
-private theorem sig_k_kitten_add_clause :
-    ("kitten_add_clause", [i64, i64, i32], [.bool]) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Kitten
-    (rfl : Kissat.Src.Kitten.fns[5]? =
-      some ⟨"kitten_add_clause", [i64, i64, i32], [.bool],
-        Kissat.Src.Kitten.kitten_add_clause_body⟩)
-
-private theorem sig_k_kitten_solve :
-    ("kitten_solve", [i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Kitten
-    (rfl : Kissat.Src.Kitten.fns[14]? =
-      some ⟨"kitten_solve", [i64, i64], [i64], Kissat.Src.Kitten.kitten_solve_body⟩)
-
-private theorem sig_k_solve_bytes :
-    ("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  sig_k_at mem_of_Search
-    (rfl : Kissat.Src.Search.fns[4]? =
-      some ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
-        Kissat.Src.Search.kissat_solve_bytes_body⟩)
 
 /-- Zero-recompilation `ModuleOk` lift: for ANY `plan : InlPlan` and ANY `ModuleOk Γ₀ cecRawMod`,
 the plan-inlined module `cecPlanModOf plan` satisfies `ModuleOk (cecTier2PlanEnv plan)` with

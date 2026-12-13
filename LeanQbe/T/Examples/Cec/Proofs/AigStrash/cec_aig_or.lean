@@ -11,7 +11,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
 

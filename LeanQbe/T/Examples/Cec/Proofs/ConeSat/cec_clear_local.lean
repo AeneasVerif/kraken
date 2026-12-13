@@ -23,7 +23,6 @@ Proves `cec_clear_local_wp` (`Γ`-parametric `Func.wp` soundness for `cec_clear_
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -79,7 +78,7 @@ public theorem cec_clear_local_wp (Γ : Env) :
         sym =>
           fstep; fstep
           · tactic =>
-              have hi_lt : i.toNat < nv.toNat := by bv_omega
+              have hi_lt : i.toNat < nv.toNat := by wnf_omega
               obtain ⟨nd, hlk, hnd_len, _⟩ := hfwd i.toNat hi_lt
               have hi_l2n : i.toNat < l2n.length := by omega
               have hi_n2l : (l2n[i.toNat]'hi_l2n).toNat < n2l'.length := by
@@ -90,13 +89,13 @@ public theorem cec_clear_local_wp (Γ : Env) :
                 rw [h]; exact hlt
               sym =>
                 fsteps
-                · tactic => bv_omega
-                · tactic => bv_omega
+                · tactic => wnf_omega
+                · tactic => wnf_omega
                 · tactic =>
                     subst_vars
                     have hlk_get : l2n[i.toNat]'hi_l2n = nd :=
                       Option.some.inj (by rw [← List.getElem?_eq_getElem hi_l2n, hlk])
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
                     have hset_eq : n2l'.set (l2n[i.toNat]'hi_l2n).toNat 4294967295#32 =
                         n2l'.set nd.toNat 4294967295#32 := by rw [hlk_get]
                     rw [Std.ExtHashMap.sep_emp]
@@ -135,7 +134,7 @@ public theorem cec_clear_local_wp (Γ : Env) :
                     · rw [← hset_eq]
                       framecalc
           · tactic =>
-              have hi_eq : i.toNat = nv.toNat := by bv_omega
+              have hi_eq : i.toNat = nv.toNat := by wnf_omega
               refine hpost n2l' ml ⟨hn2l'_len, fun nd hnd => ?_⟩ ?_
               · refine hrest nd hnd fun j hj1 hj2 =>
                   absurd (Nat.lt_of_le_of_lt hj1 hj2) (by omega)

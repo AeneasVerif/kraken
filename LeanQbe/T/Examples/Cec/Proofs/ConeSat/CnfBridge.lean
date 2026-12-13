@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Dimacs.RoundTrip
+import LeanQbe.T.Examples.Cec.Model.CutArt
 import LeanQbe.T.Examples.Cec.Seq.AigGrind
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
@@ -37,6 +38,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
+open LeanQbe.T.Examples.Cec.Model (nat_two_mul_or_mod2)
 open LeanQbe.T.Examples.Cec.Seq.AigGrind
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.C0Grind
 
@@ -107,19 +109,6 @@ private theorem conePartialMap_roundtrip {newLen newCap nv : Nat} {n2l l2n : Lis
     rw [hvEqK, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   rw [hvk]
   exact ⟨hlk, hnd'_len⟩
-
-private theorem nat_two_mul_or_mod2 (a b : Nat) : (2 * a) ||| (b % 2) = 2 * a + b % 2 := by
-  apply Nat.eq_of_testBit_eq; intro k
-  rw [Nat.testBit_or]
-  cases k with
-  | zero =>
-    simp only [Nat.testBit_zero, show (2 * a) % 2 = 0 by omega,
-      show (2 * a + b % 2) % 2 = b % 2 by omega]
-    cases h : decide (b % 2 % 2 = 1) <;>
-      rcases Nat.mod_two_eq_zero_or_one b with hm | hm <;> simp [hm] at h ⊢
-  | succ k =>
-    simp only [Nat.testBit_succ, show b % 2 / 2 = 0 by omega, Nat.zero_testBit,
-      Bool.or_false, show (2 * a + b % 2) / 2 = a by omega, show (2 * a) / 2 = a by omega]
 
 public theorem mapLocalLit_toNat {n2l : List (BitVec 32)} {lit : UInt32} {v : BitVec 32}
     (hn2l : n2l[lit.toNat / 2]? = some v) (hv : v.toNat < 0x80000000) :
@@ -348,10 +337,10 @@ private theorem targetCls_sat {s : CecCtxState} {newW : List (BitVec 64)}
     · simp only [h0, Nat.zero_mod, Nat.xor_zero, List.any_cons, List.any_nil, Bool.or_false,
         ht_ev]
       rw [hrhs_ev, h0] at hne
-      cases hlv : ng.evalLit ρ lhs <;> simp_all
+      cases hlv : ng.evalLit ρ lhs <;> simp [hlv] at hne ⊢
     · simp only [h1, Nat.one_mod, List.any_cons, List.any_nil, Bool.or_false, htn_ev]
       rw [hrhs_ev, h1] at hne
-      cases hlv : ng.evalLit ρ lhs <;> simp_all
+      cases hlv : ng.evalLit ρ lhs <;> simp [hlv] at hne ⊢
   · simp only [hr1, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at hcl
     obtain ⟨vr, hn2l_r, hvr⟩ := hmap_rhs (by omega)
     have hrt_r := conePartialMap_roundtrip hpm hcap_lt hn2l_r hvr
@@ -364,9 +353,9 @@ private theorem targetCls_sat {s : CecCtxState} {newW : List (BitVec 64)}
     rw [htl_eq, hrl_eq] at hcl
     rcases hcl with rfl | rfl <;> refine clause_sat_of_any_lit ?_
     · simp only [List.any_cons, List.any_nil, Bool.or_false, ht_ev, hr_ev]
-      cases hlv : ng.evalLit ρ lhs <;> cases hrv : ng.evalLit ρ rhs <;> simp_all
+      cases hlv : ng.evalLit ρ lhs <;> cases hrv : ng.evalLit ρ rhs <;> simp [hlv, hrv] at hne ⊢
     · simp only [List.any_cons, List.any_nil, Bool.or_false, htn_ev, hrn_ev]
-      cases hlv : ng.evalLit ρ lhs <;> cases hrv : ng.evalLit ρ rhs <;> simp_all
+      cases hlv : ng.evalLit ρ lhs <;> cases hrv : ng.evalLit ρ rhs <;> simp [hlv, hrv] at hne ⊢
 
 /-- Soundness bridge `m3` for `coneCnf1`: unsatisfiability of `coneCnf1` under `NewAigInv`,
 `ConeBufValid`, `ConeAssignedInv`, and `2 ≤ lhs.toNat` proves

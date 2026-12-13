@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `cec_eval_orig_cex` (`Proofs.Driver.cec_eval_orig_cex`)
@@ -24,7 +25,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -166,7 +166,7 @@ private structure EvalGateSt (orig : Aig) (ρ : Nat → Bool) (origLen len : Nat
   hall : ∀ u, u < i.toNat → l2n[u]? = some (bitBv (orig.evalNode ρ u))
 
 private theorem bv32_sub1_ge1_eo {x : BitVec 32} (h : 1 ≤ x.toNat) :
-    (x - 1#32).toNat = x.toNat - 1 := by bv_omega
+    (x - 1#32).toNat = x.toNat - 1 := by wnf_omega
 
 private theorem bv32_ofNat_sub1_eq {x : BitVec 32} (h : 1 ≤ x.toNat) :
     BitVec.ofNat 32 (x.toNat - 1) = x - 1#32 := by
@@ -202,9 +202,6 @@ private theorem eo_div2_lt_l2n {g i origLen l2nLen : Nat}
 
 private theorem eo_div2_lt_l2n_out {p origLen l2nLen : Nat}
     (hp : p / 2 < origLen) (hl2n : origLen ≤ l2nLen) : p / 2 < l2nLen := by omega
-
-private theorem eo_out_step_bounds {j nOut : Nat} (h : j < nOut) :
-    j + 1 ≤ nOut ∧ nOut - (j + 1) < nOut - j := by omega
 
 private def evalCexR1 (s : CecCtxState) (origW outW : List (BitVec 64))
     (bitsPtr : BitVec 64) (piBytes : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -526,7 +523,10 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                   exact st2.hall _ hp2i
                                 have hj1 : (j + 1#32).toNat = j.toNat + 1 :=
                                   cec_bv32_add1_lit_lt hlt
-                                have ⟨hjle', hjdec'⟩ := eo_out_step_bounds hlt
+                                have ⟨hjle', hjdec'⟩ :
+                                    j.toNat + 1 ≤ s.n_out.toNat ∧
+                                      s.n_out.toNat - (j.toNat + 1) < s.n_out.toNat - j.toNat := by
+                                  omega
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>

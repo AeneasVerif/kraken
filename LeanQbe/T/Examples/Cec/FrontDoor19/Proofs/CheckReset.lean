@@ -50,23 +50,6 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Spec
 
 /-! ## 1. `fd19_latch_rst` -/
 
-private theorem bv64_add1_toNat {p : BitVec 64} (h : p.toNat + 1 < 2 ^ 64) :
-    (p + 1#64).toNat = p.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#32).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
-    (2#32 * v + 1#32).toNat = 2 * v.toNat + 1 := by
-  have hv : 2#32 * v + 1#32 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
-    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
-  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem bv64_ptr_off_16_4 (p : BitVec 64) (j : BitVec 32) :
     p + 16#64 + 4#64 * BitVec.setWidth 64 j = p + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
   have hj : BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
@@ -237,11 +220,6 @@ public theorem fd19_latch_rst_wp (Γ : Env)
 
 /-! ## 2. `fd19_scan_gold_resets` -/
 
-private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
-
-private theorem fd_maxlit_lt32 {x : Nat} (h : x ≤ 0x03FFFFFE) : 2 * x + 1 < 2 ^ 32 := by omega
-
 private theorem fdArenaMem_split_lnxt0 (s : FdCtxState) (cx : BitVec 64)
     (cec2Bs : List UInt8) (piVal r1Latch out0 lnxt1 out1 : List (BitVec 32)) :
     ∃ R_ar : Mem 64 → Prop,
@@ -294,9 +272,6 @@ private theorem rst_loop_end {iB lB : BitVec 32} {L : Nat}
     (hLe : iB.toNat ≤ L) (hLEq : lB.toNat = L) (hNlt : ¬ iB < lB) :
     iB.toNat = L :=
   Nat.le_antisymm hLe (Nat.ge_of_not_lt fun h => hNlt (BitVec.lt_def.mpr (hLEq.symm ▸ h)))
-
-private theorem rst_step_dec {i L : Nat} (hLt : i < L) :
-    i + 1 ≤ L ∧ L - (i + 1) < L - i := by omega
 
 /-- FrameCalc V2 WP soundness for `fd19_scan_gold_resets`. -/
 public theorem fd19_scan_gold_resets_wp (Γ : Env)
@@ -378,7 +353,8 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                         (accLn.push nxt) (accLr.push r) := by
                   rw [hParse, parseLatchesAux_one_step hILt, ← hI0, hOne]
                 have hCurLt : i.toNat < curLnxt.length := hLen'.symm ▸ hILt
-                have ⟨hINextLe, hIDec⟩ := rst_step_dec hILt
+                have hINextLe := Nat.succ_le_of_lt hILt
+                have hIDec := Nat.sub_succ_lt_self _ _ hILt
                 refine ⟨(pk, accLn.push nxt, accLr.push r),
                   ⟨by rw [hIAdd]; exact hINextLe,
                    by rw [hpkLen, hLen'],
@@ -1110,7 +1086,8 @@ public theorem fd19_check_resets_wp (Γ : Env)
                               (j.toNat + 1) pNext.toNat
                               (accLn1.push nxt) (accLr1.push r) := by
                         rw [hParse1, parseLatchesAux_one_step hJLt, ← hI1, hOne]
-                      have ⟨hJNextLe, hJDec⟩ := rst_step_dec hJLt
+                      have hJNextLe := Nat.succ_le_of_lt hJLt
+                      have hJDec := Nat.sub_succ_lt_self _ _ hJLt
                       refine ⟨(accLn1.push nxt, accLr1.push r),
                         ⟨by rw [hJAdd]; exact hJNextLe,
                          by rw [Array.size_push, hAccLn1, hJAdd],

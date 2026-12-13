@@ -28,7 +28,6 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -703,5 +702,78 @@ public theorem fd_arena_collapse_base {s : FdCtxState} {ctxPtr : BitVec 64}
     hPtrPi hPtrR1 hPtrL0 hPtrO0 hPtrL1 hPtrO1 hScrLe hCtxLe hNoWrap hSOEq hm
   rw [hWc] at hLen; rw [hWp] at hm'
   exact ⟨wb, hLen, hTake, hm'⟩
+
+/-! ## Shared Pure `BitVec` & `Option` Helpers across `FrontDoor`, `FrontDoor19`, & `Witness` -/
+
+public theorem bv64_setWidth32_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat :=
+  (BitVec.toNat_setWidth 64 x).trans (Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)))
+
+public theorem bv64_sum3_u32_toNat (I L A : BitVec 32) :
+    (BitVec.setWidth 64 I + BitVec.setWidth 64 L + BitVec.setWidth 64 A).toNat =
+      I.toNat + L.toNat + A.toNat := by
+  have hI := I.isLt; have hL := L.isLt; have hA := A.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_add, bv64_setWidth32_toNat,
+    bv64_setWidth32_toNat, bv64_setWidth32_toNat,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+public theorem bv32_two_mul_add1_toNat {a b : BitVec 32} (h : a.toNat + 1 + b.toNat < 2 ^ 31) :
+    (2 * (a + 1 + b)).toNat = 2 * (a.toNat + 1 + b.toNat) := by
+  have hv : (2 : BitVec 32) * (a + 1 + b) = BitVec.ofNat 32 (2 * (a.toNat + 1 + b.toNat)) := by
+    change 2#32 * (a + 1#32 + b) = _
+    simp [BitVec.ofNat_mul, BitVec.ofNat_add]
+  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+public theorem fd_maxlit_lt32 {x : Nat} (h : x ≤ 0x03FFFFFE) : 2 * x + 1 < 2 ^ 32 := by omega
+
+public theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1).toNat = x.toNat + 1 := by
+  change (x + 1#64).toNat = x.toNat + 1
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+public theorem bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
+    (2 * v + 1).toNat = 2 * v.toNat + 1 := by
+  have hv : (2 : BitVec 32) * v + 1 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
+    change 2#32 * v + 1#32 = _
+    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
+  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+public theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
+  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
+
+public theorem toFdCtx_set_hdr0 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p : BitVec 64) :
+    ((((((toFdCtx s).set_M0 vM).set_I0 vI).set_L0 vL).set_O0 vO).set_A0 vA).set_pos0 p =
+      toFdCtx { s with M0 := vM, I0 := vI, L0 := vL, O0 := vO, A0 := vA, pos0 := p } := rfl
+
+public theorem toFdCtx_set_hdr1 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p : BitVec 64) :
+    ((((((toFdCtx s).set_M1 vM).set_I1 vI).set_L1 vL).set_O1 vO).set_A1 vA).set_pos1 p =
+      toFdCtx { s with M1 := vM, I1 := vI, L1 := vL, O1 := vO, A1 := vA, pos1 := p } := rfl
+
+public theorem align8_bv64_mask (x : BitVec 64) :
+    (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+  have hmask : ∀ k < 64, (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD k = decide (3 ≤ k) := by
+    decide
+  rw [hmask i hi]
+  by_cases h3 : i < 3
+  · simp [decide_eq_false (by omega : ¬ 3 ≤ i), h3]
+  · simp [decide_eq_true (by omega : 3 ≤ i), h3, hi, Nat.add_sub_of_le (by omega : 3 ≤ i)]
+
+public theorem bind_some {α β : Type} {x : α} {o : Option α}
+    (h : o = some x) (f : α → Option β) : (o >>= f) = f x := by
+  rw [h]; rfl
+
+public theorem option_bind_eq_some {α β : Type} {o : Option α} {f : α → Option β} {y : β}
+    (h : (o >>= f) = some y) : ∃ x, o = some x ∧ f x = some y :=
+  Option.bind_eq_some_iff.mp h
+
+public theorem option_bind_prod_eq_some {α₁ α₂ β : Type}
+    {o : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β} {y : β}
+    (h : (o >>= f) = some y) : ∃ x1 x2, o = some (x1, x2) ∧ f (x1, x2) = some y := by
+  obtain ⟨p, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨p.1, p.2, h1, h2⟩
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

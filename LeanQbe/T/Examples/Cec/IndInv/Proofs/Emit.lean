@@ -27,7 +27,6 @@ Proves `ii_copy_ands_wp`, `ii_emit_cur_clause_wp`, `ii_emit_cur_inv_wp`, `ii_emi
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 

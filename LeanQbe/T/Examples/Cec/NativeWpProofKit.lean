@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -1157,11 +1158,7 @@ theorem qbeCallSpec_ro1_scr1 {unit : QbeUnit} {fn : Sym} {body : Func [i64, i64,
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
       have hreg : ((Eq (b0.At p0) ⋆ arenaMem inRest) ⋆ region p1 b1.length) m :=
         sep_mono_r (fun _ hf => ⟨b1, rfl, hf.symm⟩) hm
-      have hassoc : ((Eq (b0.At p0) ⋆ arenaMem inRest) ⋆ region p1 b1.length) =
-          (Eq (b0.At p0) ⋆ region p1 b1.length ⋆ arenaMem inRest) := by
-        rw [sep_assoc (Eq (b0.At p0)), sep_comm (arenaMem inRest) (region p1 b1.length),
-            ← sep_assoc (Eq (b0.At p0))]
-      rw [hLen1]; exact sep_cast hreg hassoc
+      rw [hLen1]; fperm hreg
     have hMod := modOk_wp_of_mem hmem
     dsimp only [NativeAbi.ofArgs, nativeArgs, evalNativeArg,
       List.getD, List.getElem?_cons_zero, Option.getD_some] at hMod ⊢

@@ -23,7 +23,6 @@ Proves `wc_run_frames_wp` against `wcRunFramesSpec` (`set_option framecalc.check
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
@@ -315,7 +314,7 @@ public theorem wc_run_frames_wp (Γ : Env)
     intro sCur valC stC mC hV hS hP hmC
     unfold wcRunBadRest at hmC
     exact hQ wcReject64 sCur valC stC mC hV hS hP (Or.inr rfl) (fun h => by cases h)
-      (sep_cast hmC (by sep_perm))
+      (by fperm hmC)
   have hBadLen : (wcU32List g.badLits).length = g.badLits.size := wcU32List_length _
   rw [wcCtxMem_eq_At] at hm
   sym =>
@@ -369,7 +368,7 @@ public theorem wc_run_frames_wp (Γ : Env)
                           ← bytesMem_eq_bytes s.wit_ptr witBs hWitLenFit] at hm
                         unfold wcRunLoopRest at hm
                         exact hQRej _ curVal _ mL hVLen (wcBitsVecBytes_length st)
-                          ⟨pCur, rfl⟩ (sep_cast hm (by sep_perm))
+                          ⟨pCur, rfl⟩ (by fperm hm)
                     · tactic =>
                         have hNDot : witBs[pCur.toNat] ≠ 46 := by
                           intro h46; apply hc
@@ -495,7 +494,7 @@ public theorem wc_run_frames_wp (Γ : Env)
                                                   (Or.inl rfl)
                                                   (fun _ => ⟨_, t, hWit.1, hWit.2.1, hWit.2.2.1,
                                                     hWit.2.2.2⟩)
-                                                  (sep_cast hm (by sep_perm))
+                                                  (by fperm hm)
                                             · ftactic =>
                                                 have hsDS : sD = { s with wit_pos := pD } := by
                                                   rw [hsDEq, hsBS]
@@ -552,7 +551,7 @@ public theorem wc_run_frames_wp (Γ : Env)
                                 · ftactic =>
                                     exact hQRej sB _ _ mE (wcEvalVals_length g.base inp st)
                                       (wcBitsVecBytes_length st) ⟨BitVec.ofNat 64 pNext, hsBS⟩
-                                      (sep_cast hm (by sep_perm))
+                                      (by fperm hm)
                           · ftactic =>
                               have hsBEq := hBF ‹okB = false›
                               have hsBS : sB = { s with wit_pos := pCur } := by rw [hsBEq]
@@ -580,6 +579,6 @@ public theorem wc_run_frames_wp (Γ : Env)
                   rw [← wcCtxMem_eq_At] at hm
                   unfold wcRunLoopRest at hm
                   exact hQRej _ curVal _ mL hVLen (wcBitsVecBytes_length st) ⟨pCur, rfl⟩
-                    (sep_cast hm (by sep_perm))
+                    (by fperm hm)
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

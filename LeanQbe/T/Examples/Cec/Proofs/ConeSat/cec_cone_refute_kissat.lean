@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `cec_cone_refute_kissat` (`Cec.Proofs.ConeSat.cec_cone_refute_kissat`)
@@ -31,7 +32,6 @@ Proves `cec_cone_refute_kissat_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -177,7 +177,7 @@ private theorem kissat_sub_fit (a b : BitVec 64) : a.toNat - b.toNat ≤ 2 ^ 64 
 
 private theorem kissat_bv64_sub_eq_ofNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     a - b = BitVec.ofNat 64 (a.toNat - b.toNat) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  apply BitVec.eq_of_toNat_eq; wnf_omega
 
 private theorem kissat_add_sub_lt {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     b.toNat + (a.toNat - b.toNat) < 2 ^ 64 := by
@@ -269,7 +269,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                   rw [coneMapMem, cecCtxMem_eq_At,
                     show (toCecCtx s).At s.work_base = (toCecCtx s).toBytes.At s.work_base from rfl]
                     at hm1
-                  unfold kissatArraysRest; exact sep_cast hm1 (by dsimp only [i32]; sep_perm)
+                  unfold kissatArraysRest; dsimp only [i32] at hm1 ⊢; fperm hm1
                 clear hm1
                 sym =>
                   fsteps
@@ -295,8 +295,8 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                           (s.work_end.toNat - s.sub_work.toNat)
                           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
                           (cecCtxMem s0.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
-                            kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
-                        sep_cast hm1_st (by sep_perm)
+                            kissatArraysRest s newW n2l l2n cone lits R)) m_st := by
+                        fperm hm1_st
                       have hreg_front := cecSubWorkMem_to_region_frame hsub_fit hsub_front
                       fperm hreg_front
                     let cnfBs := dimBs'.take need
@@ -315,8 +315,8 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                           (cecCtxMem s0.work_base s0 ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
                             region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
-                            kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
-                        sep_cast hm1_raw (by sep_perm)
+                            kissatArraysRest s newW n2l l2n cone lits R)) m_st := by
+                        fperm hm1_raw
                       have hm1_bytes : (bytes s.dimacs_buf cnfBs ⋆
                           (cecCtxMem s0.work_base s0 ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
@@ -363,8 +363,8 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                               bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need)) ⋆
                               cecSubWorkRaw s.sub_work (s.work_end.toNat - s0.sub_work.toNat) ⋆
                               (cecCtxMem s0.work_base s0 ⋆
-                                kissatArraysRest s newW n2l l2n cone lits R)) m2 :=
-                            sep_cast h1 (by sep_perm)
+                                kissatArraysRest s newW n2l l2n cone lits R)) m2 := by
+                            fperm h1
                           rwa [hback] at h1'
                         change (cecCtxMem s.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
                             cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆

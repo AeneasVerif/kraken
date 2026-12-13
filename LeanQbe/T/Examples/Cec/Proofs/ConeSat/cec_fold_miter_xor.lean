@@ -27,7 +27,6 @@ Proves `cec_fold_miter_xor_wp` (`Γ`-parametric `Func.wp` soundness for `cec_fol
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -209,7 +208,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                   refine ⟨sub, wl,
                     Eq ((toCecCtx s_j).toBytes.At cxPtr) ⋆ array64 s.new_aig newW_j ⋆
                       array (t := i32) s.ht ht_j ⋆ array64 s.out_pairs outW ⋆ R,
-                    hol_sub, hwl, sep_cast hml (by sep_perm), ?_⟩
+                    hol_sub, hwl, by fperm hml, ?_⟩
                   sym =>
                     fsteps
                     tactic =>
@@ -218,7 +217,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                       refine ⟨sub, wr,
                         Eq ((toCecCtx s_j).toBytes.At cxPtr) ⋆ array64 s.new_aig newW_j ⋆
                           array (t := i32) s.ht ht_j ⋆ array64 s.out_pairs outW ⋆ R,
-                        hor_sub, hwr, sep_cast hml (by sep_perm), ?_⟩
+                        hor_sub, hwr, by fperm hml, ?_⟩
                       have hnl_bd := fmx_lit_bd_ext (x := ol) hwl_bd hext_j
                         haig0.2.2.1 haig_j.2.2.1
                       have hnr_bd := fmx_lit_bd_ext (x := or_) hwr_bd hext_j

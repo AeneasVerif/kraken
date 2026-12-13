@@ -24,7 +24,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -95,10 +94,10 @@ private theorem cec_run_collapse_exit {s0 s' : CecCtxState} {b' : CecBufs}
         workBs'.length = s'.work_end.toNat - s'.work_base.toNat ∧
         (bytesMem s'.work_base workBs' ⋆
           (bytesMem s'.prob_ptr probBs ⋆ bytesMem s'.hints_ptr hintsBs ⋆ R)) m' :=
-    cecArenaMem_collapse_toNat_frame hex'.1.1 (sep_cast hm' (by sep_perm))
+    cecArenaMem_collapse_toNat_frame hex'.1.1 (by fperm hm')
   rw [hwb, hwe] at hwl
   rw [hwb, hpp, hhp] at hrm
-  exact hQ res workBs' m' hwl hdom hacc hsat (sep_cast hrm (by sep_perm))
+  exact hQ res workBs' m' hwl hdom hacc hsat (by fperm hrm)
 
 private theorem cec_run_ctx_loop_wp {Γ : Env}
     (hExec : ∀ xs m Q X, cecExecHintOpSpec xs m Q X →

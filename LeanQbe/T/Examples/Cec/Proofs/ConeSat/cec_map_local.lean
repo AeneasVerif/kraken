@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_map_local
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
+import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
 import LeanQbe.T.Logic.MemLemmas
@@ -21,7 +22,6 @@ Proves `cec_map_local_wp` (`Γ`-parametric `Func.wp` soundness for `cec_map_loca
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -36,54 +36,7 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Pure `ConePartialMap` & Index Helpers -/
 
-private theorem mem_erase_ne_of_nodup {α : Type} [BEq α] [LawfulBEq α]
-    {xs : List α} {x y : α} (hnd : xs.Nodup) (hy : y ∈ xs.erase x) :
-    y ≠ x ∧ y ∈ xs := by
-  induction xs with
-  | nil => simp at hy
-  | cons a xs ih =>
-    rw [List.nodup_cons] at hnd
-    rw [List.erase_cons] at hy
-    split at hy
-    · rename_i h
-      have hax : a = x := beq_iff_eq.mp h
-      subst hax
-      exact ⟨fun heq => hnd.1 (heq ▸ hy), List.mem_cons_of_mem _ hy⟩
-    · rename_i h
-      have hne : a ≠ x := fun heq => h (beq_iff_eq.mpr heq)
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact ⟨hne, by simp⟩
-      · obtain ⟨hne', hm'⟩ := ih hnd.2 hy'
-        exact ⟨hne', List.mem_cons_of_mem _ hm'⟩
-
-private theorem nodup_lt_length_le :
-    ∀ (m : Nat) (ys : List Nat), ys.Nodup → (∀ y ∈ ys, y < m) → ys.length ≤ m := by
-  intro m
-  induction m with
-  | zero =>
-    intro ys _ hlt
-    cases ys with
-    | nil => simp
-    | cons y _ => exact absurd (hlt y (by simp)) (by omega)
-  | succ m ih =>
-    intro ys hnd hlt
-    by_cases hm : m ∈ ys
-    · let ys1 := ys.erase m
-      have hnd1 : ys1.Nodup := List.Nodup.erase m hnd
-      have hlt1 : ∀ y ∈ ys1, y < m := by
-        intro y hy
-        obtain ⟨hne, hy'⟩ := mem_erase_ne_of_nodup hnd hy
-        have := hlt y hy'
-        omega
-      have hlen1 : ys1.length = ys.length - 1 := List.length_erase_of_mem hm
-      have hle1 := ih ys1 hnd1 hlt1
-      cases ys with
-      | nil => simp at hm
-      | cons _ _ => simp only [List.length_cons] at hlen1 ⊢; omega
-    · exact Nat.le_succ_of_le (ih ys hnd fun y hy => by
-        have := hlt y hy
-        have hne : y ≠ m := fun h => hm (h ▸ hy)
-        omega)
+open LeanQbe.T.Examples.Cec.Model (nodup_lt_length_le)
 
 private theorem nodup_map_on_list {α β : Type} {f : α → β} {xs : List α}
     (hnd : xs.Nodup) (hinj : ∀ a ∈ xs, ∀ b ∈ xs, f a = f b → a = b) :

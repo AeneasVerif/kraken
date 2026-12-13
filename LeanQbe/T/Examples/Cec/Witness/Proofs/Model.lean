@@ -39,8 +39,8 @@ public theorem witnessHits_badReachable {g : Aiger19} {w : Witness19} {t : Nat}
   unfold Witness19.groundInit
   cases hr : g.base.latchReset.getD j.val .undef <;>
     cases hw : w.init.getD j.val none with
-    | none => simp_all
-    | some b => cases b <;> simp_all
+    | none => simp [hr, hw] at hc ⊢
+    | some b => cases b <;> simp [hr, hw] at hc ⊢
 
 /-! ## 2. Witness Parser Lemmas -/
 

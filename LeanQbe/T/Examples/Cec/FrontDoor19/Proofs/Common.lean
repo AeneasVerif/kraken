@@ -53,10 +53,6 @@ public theorem fd19_u8_eq_of_zext_nat {b : UInt8} {k : Nat} (hk : k < 256)
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)] at h32
   simpa [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk] using h32
 
-private theorem bv64_setWidth32_toNat (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat :=
-  (BitVec.toNat_setWidth 64 x).trans (Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)))
-
 private theorem bv64_sum3_u32_lt (a b c : BitVec 32) :
     (a.toNat + b.toNat) < 2 ^ 64 ∧ (a.toNat + b.toNat + c.toNat) < 2 ^ 64 := by
   have ha := a.isLt; have hb := b.isLt; have hc := c.isLt
@@ -184,20 +180,6 @@ private theorem parseHdr19Tail_acc_props {bs : List UInt8} :
         · cases hc
       · cases hc
 
-private theorem option_bind_eq_some {α β : Type} {x : Option α} {f : α → Option β} {y : β}
-    (h : (x >>= f) = some y) : ∃ a, x = some a ∧ f a = some y :=
-  Option.bind_eq_some_iff.mp h
-
-private theorem option_bind_prod_eq_some {α₁ α₂ β : Type} {x : Option (α₁ × α₂)}
-    {f : α₁ × α₂ → Option β} {y : β}
-    (h : (x >>= f) = some y) : ∃ a b, x = some (a, b) ∧ f (a, b) = some y := by
-  obtain ⟨p, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-  exact ⟨p.1, p.2, h1, h2⟩
-
-private theorem bind_some {α β : Type} {x : Option α} {a : α} (h : x = some a)
-    (f : α → Option β) : (x >>= f) = f a := by
-  rw [h]; rfl
-
 private theorem parseCh_pos_eq {bs : List UInt8} {pos p' : Nat} {c : UInt8}
     (h : parseCh bs pos c = some p') : p' = pos + 1 ∧ pos < bs.length := by
   unfold parseCh at h
@@ -245,7 +227,7 @@ private theorem parseAigerHdrPrefix_elim {P : Prop} {bs : List UInt8} {M I L O A
     hc0 hc1 hc2 hc3 hdM hc4 hdI hc5 hdL hc6 hdO hc7 hdA
     hM.symm hI.symm hL.symm hO.symm hA.symm
 
-private theorem parseAigerHdrPrefix_intro {bs : List UInt8}
+public theorem parseAigerHdrPrefix_intro {bs : List UInt8}
     {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 : Nat}
     {m32 i32 l32 o32 a32 : UInt32}
     (hc0 : parseCh bs 0 97 = some p1) (hc1 : parseCh bs p1 105 = some p2)

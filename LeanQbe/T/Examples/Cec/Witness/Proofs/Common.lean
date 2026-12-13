@@ -44,6 +44,7 @@ open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec (align8Nat)
+open LeanQbe.T.Examples.Cec.FrontDoor.Proofs (align8_bv64_mask)
 open LeanQbe.T.Examples.Cec.Ref (u32LE u32sLE)
 open LeanQbe.T.Examples.Cec.Witness.Spec
 
@@ -277,8 +278,7 @@ public theorem wcArenaPre_to_region {s : WcCtxState}
       wcArenaPads s ⋆ R) m) :
     (region s.work_ptr (wcNeedBytes s) ⋆ R) m := by
   unfold wcArenaPads at hm0
-  exact wcArenaPre_to_region_core hPtrs hLn hLr hBd hCn hAn hVl hSt
-    (sep_cast hm0 (by sep_perm))
+  exact wcArenaPre_to_region_core hPtrs hLn hLr hBd hCn hAn hVl hSt (by fperm hm0)
 
 private theorem wc_region_to_arr32_pad_tail {p : BitVec 64} {k : Nat}
     (hk : align8Nat (4 * k) ≤ 2 ^ 64) {S : Mem 64 → Prop} {m : Mem 64}
@@ -305,9 +305,6 @@ private theorem wc_region_to_bytes_pad_tail {p : BitVec 64} {k : Nat}
   rcases sep_iff.mp hm with ⟨mB, mPS, hun, hd, hRegB, hPS⟩
   obtain ⟨bs, hbs, hB⟩ := region_to_bytesMem (Nat.le_trans hle hk) hRegB
   exact ⟨bs, hbs, sep_iff.mpr ⟨mB, mPS, hun, hd, hB, hPS⟩⟩
-
-public theorem sep_cast {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 public theorem wc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
     Q m := heq ▸ h
@@ -494,29 +491,11 @@ public theorem parseAiger19_of_all_stages {bs : List UInt8} {hdr : AigerHdr19}
   rw [hFair]; dsimp only
   rw [hAnds]
 
-private theorem bv64_align8_mask (x : BitVec 64) :
-    (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-  have hmask : (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by
-    rw [show (0xFFFFFFFFFFFFFFF8#64 : BitVec 64) = BitVec.allOnes 64 <<< 3 from rfl,
-      BitVec.getLsbD_shiftLeft, BitVec.getLsbD_allOnes]
-    by_cases h3 : i < 3
-    · simp [h3, Nat.not_le.mpr h3]
-    · have hge : 3 ≤ i := Nat.le_of_not_lt h3
-      simp [h3, hge, show i - 3 < 64 by omega, hi]
-  rw [hmask]
-  by_cases h3 : i < 3
-  · simp [decide_eq_false (Nat.not_le.mpr h3), h3]
-  · have hge : 3 ≤ i := Nat.le_of_not_lt h3
-    simp [decide_eq_true hge, h3, hi, Nat.add_sub_of_le hge]
-
 /-- Extract `align8Nat` equality from the C0 `(x + 7) & ~7` mask formula. -/
 public theorem bv64_align8_eq {x : Nat} (hx : x + 7 < 2 ^ 64) :
     ((BitVec.ofNat 64 x + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
       BitVec.ofNat 64 (align8Nat x) := by
-  rw [bv64_align8_mask]
+  rw [align8_bv64_mask]
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_add,
     BitVec.toNat_ofNat]
@@ -733,5 +712,104 @@ public theorem array_i32_eq_bytesMem_u32sLE (a : BitVec 64) (ws : List (BitVec 3
     array (t := i32) a ws = bytesMem a (u32sLE (ws.map BitVec.toNat)) := by
   rw [RegionBytes.array_i32_eq_bytes a ws hfit,
     ← bytesMem_eq_bytes a _ (by rw [FC.bytesOf_i32_length]; exact hfit), bytesOf_i32_eq_u32sLE]
+
+public theorem wcHdrMatch_of_pres {s1 s2 : WcCtxState} {hdr : AigerHdr19}
+    (hPres : WcLayoutPreserves s2 s1) (hMatch : WcHdrMatch s1 hdr) : WcHdrMatch s2 hdr := by
+  rcases hPres with ⟨_, _, _, _, _, _, _, _, hM, hI, hL, hO, hA, hB, hC, hJ, hF, hNb⟩
+  rcases hMatch with ⟨mM, mI, mL, mO, mA, mB, mC, mJ, mF, mNb, mBd, mSum⟩
+  exact ⟨hM ▸ mM, hI ▸ mI, hL ▸ mL, hO ▸ mO, hA ▸ mA, hB ▸ mB,
+    hC ▸ mC, hJ ▸ mJ, hF ▸ mF, hNb ▸ mNb, mBd, mSum⟩
+
+public theorem wcArenaMem_unpack {s : WcCtxState}
+    {lnxt : List (BitVec 32)} {lrst : List UInt8}
+    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (wcArenaMem s lnxt lrst bad cons ands val st ⋆ R) m) :
+    (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
+      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
+      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
+      wcArenaPads s ⋆ region (wcArenaTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
+  unfold wcArenaMem at hm
+  unfold wcArenaPads wcArenaTail
+  dsimp only at hm ⊢
+  fperm hm
+
+public theorem wcArenaMem_collapse {s : WcCtxState}
+    {lnxt : List (BitVec 32)} {lrst : List UInt8}
+    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hPtrs : WcArenaPtrs s)
+    (hLn : lnxt.length = s.L.toNat) (hLr : lrst.length = s.L.toNat)
+    (hBd : bad.length = s.n_bad.toNat) (hCn : cons.length = s.C.toNat)
+    (hAn : ands.length = 2 * s.A.toNat) (hVl : val.length = s.M.toNat + 1)
+    (hSt : st.length = s.L.toNat)
+    (hm : (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
+      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
+      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
+      wcArenaPads s ⋆ region (wcArenaTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m) :
+    ∃ workBs' : List UInt8,
+      workBs'.length = s.work_cap.toNat ∧ (bytesMem s.work_ptr workBs' ⋆ R) m := by
+  refine wcArenaMem_to_bytesMem hPtrs hLn hLr hBd hCn hAn hVl hSt ?_
+  unfold wcArenaMem
+  unfold wcArenaPads wcArenaTail at hm
+  dsimp only at hm ⊢
+  fperm hm
+
+public theorem wc_cec_check_tail_split {workPtr workCap pp pl : BitVec 64}
+    {pre probBs post : List UInt8} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (hPl : pl.toNat = probBs.length)
+    (hPp : pp = workPtr + BitVec.ofNat 64 pre.length)
+    (hLen : pre.length + probBs.length + post.length = workCap.toNat)
+    (hFit : workPtr.toNat + workCap.toNat < 2 ^ 64)
+    (hPostGt : 8 < post.length)
+    (hm1 : (bytesMem workPtr pre ⋆ bytesMem pp probBs ⋆ bytesMem (pp + pl) post ⋆ R) m1) :
+    ∃ (cw : BitVec 64) (padBs tailBs : List UInt8),
+      (pp + pl + 7 &&& 18446744073709551608) = cw ∧
+      tailBs.length = (workPtr + workCap - cw).toNat ∧
+      (bytesMem pp probBs ⋆ bytesMem cw tailBs ⋆
+        (bytesMem workPtr pre ⋆ bytesMem (pp + pl) padBs ⋆ R)) m1 ∧
+      ∀ (rest' : List UInt8) (m2 : Mem 64),
+        rest'.length = (workPtr + workCap - cw).toNat →
+        (bytesMem pp probBs ⋆ bytesMem cw rest' ⋆
+          (bytesMem workPtr pre ⋆ bytesMem (pp + pl) padBs ⋆ R)) m2 →
+        (pre ++ probBs ++ (padBs ++ rest')).length = workCap.toNat ∧
+        (bytesMem workPtr (pre ++ probBs ++ (padBs ++ rest')) ⋆ R) m2 := by
+  have hplEq : pl = BitVec.ofNat 64 probBs.length := by
+    apply BitVec.eq_of_toNat_eq; rw [hPl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hEnd : pp + pl = workPtr + BitVec.ofNat 64 (pre ++ probBs).length := by
+    rw [hPp, hplEq, List.length_append, BitVec.add_assoc, ← BitVec.ofNat_add]
+  let endN := workPtr.toNat + (pre ++ probBs).length
+  let cwN := align8Nat endN
+  let padN := cwN - endN
+  have hA1 : endN ≤ cwN := wc_le_align8 endN
+  have hA2 : cwN ≤ endN + 7 := Nat.div_mul_le_self (endN + 7) 8
+  have hEL : (pre ++ probBs).length = pre.length + probBs.length := List.length_append
+  have hE64 : pp + pl = BitVec.ofNat 64 endN := by
+    apply BitVec.eq_of_toNat_eq
+    rw [hEnd, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hCw : (pp + pl + 7 &&& 18446744073709551608) = BitVec.ofNat 64 cwN := by
+    rw [hE64]; exact bv64_align8_eq (by omega)
+  have hCwEq : pp + pl + BitVec.ofNat 64 padN = BitVec.ofNat 64 cwN := by
+    rw [hE64, ← BitVec.ofNat_add]; congr 1; omega
+  have hAlLe : cwN ≤ workPtr.toNat + workCap.toNat := by omega
+  have hRestLen : (post.drop padN).length = (workPtr + workCap - BitVec.ofNat 64 cwN).toNat := by
+    rw [List.length_drop, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hFit,
+          Nat.mod_eq_of_lt (by omega)]
+        exact hAlLe)),
+      BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hFit, Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [bytesMem_split (pp + pl) post (by omega : padN ≤ post.length), hCwEq] at hm1
+  refine ⟨BitVec.ofNat 64 cwN, post.take padN, post.drop padN, hCw, hRestLen, by fperm hm1, ?_⟩
+  intro rest' m2 hRest' hm2
+  have hPadL : (post.take padN).length = padN := by simp [List.length_take]; omega
+  have hCw' : BitVec.ofNat 64 cwN = pp + pl + BitVec.ofNat 64 (post.take padN).length := by
+    rw [hPadL, hCwEq]
+  refine ⟨by simp only [List.length_append, hPadL, hRest', ← hRestLen, List.length_drop]; omega, ?_⟩
+  rw [← bytesMem_join (a := workPtr) (xs := pre ++ probBs) hEnd,
+    ← bytesMem_join (a := workPtr) (xs := pre) hPp,
+    ← bytesMem_join (a := pp + pl) (xs := post.take padN) hCw']
+  fperm hm2
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

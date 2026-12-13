@@ -113,7 +113,7 @@ private theorem initEnv_piId {nl : ElabNetlist} (hsrc : checkSourcesWf nl = true
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hd'
     have hcont : nl.piIds.toList.contains d.outId = true :=
       List.contains_iff_mem.mpr (beq_iff_eq.mp heq ▸ hpiMem)
-    simp_all
+    rw [hd'.1] at hcont; cases hcont
   rw [evalDrivers_preserves (initEnv nl inp st) nl.drivers nl.piIds[i] hNotDrv]
   dsimp only [initEnv]
   cases hFind : (List.finRange nl.piIds.size).find? (fun i' => nl.piIds[i'] == nl.piIds[i]) with
@@ -138,33 +138,6 @@ private theorem netSig_eval_congr {env₁ env₂ : NetId → Bool} (s : NetSig)
   cases s with
   | const b => rfl
   | net id => exact h id (by simp [NetSig.deps])
-
-private theorem combNetExpr_eval_congr {env₁ env₂ : NetId → Bool} (e : CombNetExpr)
-    (h : ∀ id ∈ e.deps, env₁ id = env₂ id) : e.eval env₁ = e.eval env₂ := by
-  induction e with
-  | const _ => rfl
-  | net id => exact h id (by simp [CombNetExpr.deps])
-  | not a ih =>
-    change (!a.eval env₁) = (!a.eval env₂)
-    rw [ih (fun id hid => h id (by simpa [CombNetExpr.deps] using hid))]
-  | and a b iha ihb =>
-    change (a.eval env₁ && b.eval env₁) = (a.eval env₂ && b.eval env₂)
-    rw [iha (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihb (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
-  | or a b iha ihb =>
-    change (a.eval env₁ || b.eval env₁) = (a.eval env₂ || b.eval env₂)
-    rw [iha (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihb (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
-  | xor a b iha ihb =>
-    change (a.eval env₁ ^^ b.eval env₁) = (a.eval env₂ ^^ b.eval env₂)
-    rw [iha (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihb (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
-  | ite c t f ihc iht ihf =>
-    change (if c.eval env₁ then t.eval env₁ else f.eval env₁) =
-           (if c.eval env₂ then t.eval env₂ else f.eval env₂)
-    rw [ihc (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        iht (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihf (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
 
 private theorem elabEnable_eval_congr {env₁ env₂ : NetId → Bool} (e : ElabEnable)
     (h : ∀ id ∈ e.deps, env₁ id = env₂ id) : e.eval env₁ = e.eval env₂ := by

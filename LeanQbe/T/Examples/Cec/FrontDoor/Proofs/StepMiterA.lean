@@ -23,7 +23,6 @@ Proves `fd_scan_rmap_wp` and `fd_setup_layout_wp` (`set_option framecalc.check t
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -1318,7 +1317,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
     intro m1 hm1
     rw [← fdCtxMem_eq_At, hRrest] at hm1
     exact hQ false s [] [] [] [] [] [] [] m1 (fun h => by cases h)
-      (fun _ => sep_cast hm1 (by sep_perm))
+      (fun _ => by fperm hm1)
   sym =>
     fsteps_nogrp
     tactic =>

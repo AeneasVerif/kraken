@@ -27,7 +27,6 @@ Proves `cec_assign_cone_vars_wp` (`Γ`-parametric `Func.wp` soundness for `cec_a
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -139,7 +138,7 @@ private theorem acv_hi_lt2_false {l0 l1 : UInt32} (hge : 2 ≤ l1.toNat)
     False := by
   simp only [encodeGate64_hi_toNat, bv32_two_toNat,
     BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hc
-  bv_omega
+  wnf_omega
 private theorem acv_not_ge2 {x : BitVec 32} (h : ¬ BitVec.toNat (2 : BitVec 32) ≤ x.toNat) :
     ¬ x.toNat ≥ 2 := by rw [bv32_two_toNat] at h; exact h
 private theorem acv_ge2_of_le {x : BitVec 32} (h : BitVec.toNat (2 : BitVec 32) ≤ x.toNat) :
@@ -332,7 +331,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
               refine ⟨n2l, l2n, hpm0,
                 fun _ hj => absurd hj (Nat.not_lt_zero _),
                 fun _ hj => absurd hj (Nat.not_lt_zero _),
-                sep_cast hm (by sep_perm)⟩
+                by fperm hm⟩
       · rename_i J1 st ml hi_le hml _ih1
         rcases st with ⟨nv, loc, i, ⟨⟩⟩
         rw [Std.ExtHashMap.sep_emp] at hml
@@ -418,7 +417,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                               hi1 ▸ acv_loop1_map_step hnew_len_le hcap_lt hnv1_le hi_lt hpm'
                                 hbuf.2.2.1 hci (let ⟨v, hv, hlt, _⟩ := hmapped; ⟨v, hv, hlt⟩)
                                 hn2l' hmap1,
-                              sep_cast hm' (by sep_perm)⟩
+                              by fperm hm'⟩
           · tactic =>
               have hi_eq : i.toNat = nCone.toNat :=
                 cec_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
@@ -553,7 +552,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                           hj1 ▸ acv_loop2_in_step hnew_len_le hcap_lt hnv3_le hj_lt
                                             hpm4 hbuf.2.2.1 hgates1 hcj hwg hnd_len hl0_lt hm3'
                                             hm4' hn2l4 hin2 step34,
-                                          sep_cast hm4 (by sep_perm)⟩
+                                          by fperm hm4⟩
                       · tactic =>
                           have hj_eq : j.toNat = nCone.toNat :=
                             cec_eq_of_le_not_lt hj_le ‹¬ j.toNat < nCone.toNat›
@@ -581,7 +580,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                 dsimp only [vals, Arg.val]
                                 refine ⟨s, n2lL, l2nL,
                                   (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                                  hrhs_bd, hpmL, sep_cast hmL (by sep_perm),
+                                  hrhs_bd, hpmL, by fperm hmL,
                                   fun locR nvR n2lR l2nR mR hpmR hmappedR hl2nR hn2lR hmR => ?_⟩
                                 sym =>
                                   fsteps

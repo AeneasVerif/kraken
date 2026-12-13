@@ -25,7 +25,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -94,7 +93,7 @@ private theorem wp_hint_u32_init {Γ : Env}
           Nat.mod_eq_of_lt hp4Lt]
       have hstr' : StreamReadable s.hints_ptr (s.hints_pos + 4#64) s.hints_end hintsBs :=
         ⟨by rw [hadd]; have := hstr.1; omega, by rw [hadd]; omega, hstr.2.2⟩
-      exact hOk _ m' hstr' (sep_cast hm' (by sep_perm))
+      exact hOk _ m' hstr' (by fperm hm')
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
 
@@ -271,7 +270,7 @@ private theorem wp_init_ctx_js {Γ : Env}
             intro _
             rw [hwb, hwendNat] at hrl
             rw [hwb, hpp] at hrm
-            exact ⟨rawW, by omega, sep_cast hrm (by sep_perm)⟩
+            exact ⟨rawW, by omega, by fperm hrm⟩
 
 /-- WP soundness proof for `cec_init_ctx`. -/
 public theorem cec_init_ctx_wp (Γ : Env)
@@ -331,7 +330,7 @@ public theorem cec_init_ctx_wp (Γ : Env)
             (cecCtxMem workPtr s0 ⋆
               (bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
                 bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ R)) m :=
-          bytesMem_to_cecCtxMem_frame htakeLen (sep_cast hmSplit (by sep_perm))
+          bytesMem_to_cecCtxMem_frame htakeLen (by fperm hmSplit)
         let s1 : CecCtxState := { s0 with
           work_base := workPtr, work_end := workPtr + workCap,
           prob_ptr := probPtr, pos_ptr := probPtr, prob_end := probPtr + probLen,
@@ -358,7 +357,7 @@ public theorem cec_init_ctx_wp (Γ : Env)
           rw [hwbC, hweC, BitVec.toNat_add, Nat.mod_eq_of_lt hwNoOv] at hrl
           rw [hwbC] at hrm
           exact hQ 0#64 m' (fun h => False.elim (h rfl))
-            (fun _ => ⟨rawW, by omega, sep_cast hrm (by sep_perm)⟩)
+            (fun _ => ⟨rawW, by omega, by fperm hrm⟩)
         rw [cecCtxMem_eq_At] at hmS0
         generalize hRtail :
           (bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆

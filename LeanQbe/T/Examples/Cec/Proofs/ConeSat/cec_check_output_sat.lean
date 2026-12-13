@@ -27,7 +27,6 @@ Proves `cec_check_output_sat_wp` (`Γ`-parametric `Func.wp` soundness for `cec_c
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -237,10 +236,8 @@ private theorem fold_refute_miter_equiv {orig ng ng1 : Aig} {s : CecCtxState}
       rw [hany, href ρ, evalLit_zero] at hf
       exact Bool.noConfusion hf
   have hng_eq : ng.evalLit ρ (substLit (b.sub.map UInt32.ofBitVec).toArray p.1) =
-      ng.evalLit ρ (substLit (b.sub.map UInt32.ofBitVec).toArray p.2) := by
-    cases a : ng.evalLit ρ (substLit (b.sub.map UInt32.ofBitVec).toArray p.1) <;>
-      cases b_val : ng.evalLit ρ (substLit (b.sub.map UInt32.ofBitVec).toArray p.2) <;>
-      simp_all
+      ng.evalLit ρ (substLit (b.sub.map UInt32.ofBitVec).toArray p.2) :=
+    bne_eq_false_iff_eq.mp hxor_false
   have hp1_lt : (p.1 >>> 1).toNat < s.cur.toNat := by
     change (p.1 >>> 1).toNat < s.cur.toNat
     have : (p.1 >>> 1).toNat = p.1.toNat / 2 := by

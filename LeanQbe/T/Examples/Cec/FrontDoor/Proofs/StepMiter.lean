@@ -33,7 +33,6 @@ Defines `fdBuildStepMiterBodyOf` and `fdCheckPairBodyOf` (matching both `v07` `F
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -80,8 +79,8 @@ private theorem fd_step_collapse_ret0_base {s : FdCtxState} {descPtr cxPtr : Bit
   obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse_base (m := m) hInit hWp hWc
     (R := bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
       cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)
-    (sep_cast hm (by sep_perm))
-  exact hRet0 wb m hLen (sep_cast hmRes (by sep_perm))
+    (by fperm hm)
+  exact hRet0 wb m hLen (by fperm hmRes)
 
 public theorem parseCh_pos_le_len {bs : List UInt8} {p : Nat} {b : UInt8} {p' : Nat}
     (h : parseCh bs p b = some p') : p' ≤ bs.length := by
@@ -557,7 +556,7 @@ private theorem fd_emit_pairs_tail_wp (Γ : Env)
     (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
       bytesMem d.rmap_ptr rmapBs ⋆ R),
     hBase, hOut0Eq, hOut1Eq, hG0Wf, hG1Wf, hG0I, hG0L, hG0O, hG0A, hG1I, hG1L, hG1O, hG1A,
-    sep_cast hm (by sep_perm), ?_⟩
+    by fperm hm, ?_⟩
   intro cec2Bs3 m3 hLen3 hPoHdr hPoGates hPoOuts _ hm3
   have hBase3 := fdInitBase_with_bufs hBase (by rw [hLen3, hCecBs])
     hPiLen hR1Len hL0Len hO0Len hL1Len hO1Len
@@ -609,14 +608,14 @@ private theorem fd_emit_pairs_tail_wp (Γ : Env)
   have hm4'' : (fdArenaMem s cxPtr cec2Bs4 (fdPiValList rm hdr0.I)
       (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
       (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-       bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 :=
-    sep_cast hm4 (by sep_perm)
+       bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 := by
+    fperm hm4
   obtain ⟨workBs', hLen', hTake', hmRes⟩ := fd_arena_collapse_base hBase4 hWp hWc hm4''
   obtain ⟨Rctx, hmCtx⟩ := fdArenaMem_extract_ctx hm4''
   refine fd_ret_cec2_len_wp Γ Q X cxPtr s Rctx m4 hmCtx ?_
   have hWNz := hLay.2.2.2.2.2.2.2.2.1
   have hWAlign := hLay.2.2.2.2.2.2.2.2.2.1
-  refine hQ s.cec2_len workBs' m4 hLen' ?_ (sep_cast hmRes (by sep_perm))
+  refine hQ s.cec2_len workBs' m4 hLen' ?_ (by fperm hmRes)
   intro _
   have hLenTake : cec2Bs4.length ≤ workBs'.length := by
     have h1 : (workBs'.take cec2Bs4.length).length ≤ workBs'.length := by
@@ -895,7 +894,7 @@ private theorem fd_build_miter_impl_of
           (by rw [hkA.2.2.2.2.2.2.1]; exact hAnd0Take)
           hAndPfx
           (by rw [hkA.2.2.2.2.2.2.1, ← hkM.2.2.2.2.2.2.1]; exact hAndEm)
-          hMkPost hQ (sep_cast hmA (by sep_perm))
+          hMkPost hQ (by fperm hmA)
       · intro hNoA
         dsimp only [Arg.val] at hNoA
         have hFA : okA = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoA; cases hNoA
@@ -1113,7 +1112,7 @@ private theorem fd_build_miter_gold_of
           (hkA.2.2.1.trans hA0p) (hkA.2.2.2.1.trans hA1p) (hkA.2.2.2.2.1.trans hRmp)
           hG0Wf rfl rfl rfl rfl hLn0Eq hOut0Eq
           (by rw [hkAM.2.2.2.2.2.2.1]; exact hAndEm)
-          (by rw [hkA.2.2.2.2.2.2.2.2]; exact hAssemble1) hQ (sep_cast hmA (by sep_perm))
+          (by rw [hkA.2.2.2.2.2.2.2.2]; exact hAssemble1) hQ (by fperm hmA)
       · intro hNoA
         dsimp only [Arg.val] at hNoA
         have hFA : okA = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoA; cases hNoA
@@ -1290,7 +1289,7 @@ public theorem cec_build_step_miter_wp_of
       exact fd_build_miter_gold_of Γ (fun h => hToBase h) (fun h => hInitPos0 h)
         (fun h => hInitPos1 h) (fun h c p r l0 o0 l1 o1 => hInitBufs h c p r l0 o0 l1 o1)
         hLatches hOuts hMid hAnds hPo hLatch hInitFill hPos0Le hPos1Le
-        hWp hWc hA0p hA1p hRmp (hAssembleAll extra hExtra) hQ (sep_cast hm2 (by sep_perm))
+        hWp hWc hA0p hA1p hRmp (hAssembleAll extra hExtra) hQ (by fperm hm2)
 
 /-- Parametric WP soundness for `fdCheckPairBodyOf` covering `v07` and `v19`. -/
 public theorem cec_check_pair_wp_of (buildSym : Sym)
@@ -1324,16 +1323,16 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
     have hmDesc : (cecPairDescMem descPtr d ⋆
         (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
           bytesMem d.rmap_ptr rmapBs ⋆ bytesMem hintsPtr hintsBs ⋆
-          bytesMem d.work_ptr workBs ⋆ R)) m :=
-      sep_cast hm (by sep_perm)
+          bytesMem d.work_ptr workBs ⋆ R)) m := by
+      fperm hm
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
     rw [wp_load]; refine ⟨d.work_ptr, load_desc_u64 6 (by decide) 48 rfl hmDesc, ?_⟩
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
     rw [wp_load]; refine ⟨d.work_cap, load_desc_u64 7 (by decide) 56 rfl hmDesc, ?_⟩
     have hmBuild : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
         bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-        bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m :=
-      sep_cast hm (by sep_perm)
+        bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by
+      fperm hm
     apply wp_call_of_spec; apply hBuild
     dsimp only [vals, Arg.val]
     refine ⟨d, aig0Bs, aig1Bs, rmapBs, workBs, (bytesMem hintsPtr hintsBs ⋆ R),
@@ -1345,7 +1344,7 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
       rw [wp_ret]
       exact hQ fdReject64 workBs' m1 hWLen1 (Or.inr (Or.inr rfl))
         (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-        (sep_cast hm1 (by sep_perm))
+        (by fperm hm1)
     · intro hNe0
       dsimp only [Arg.val] at hNe0
       have hResNz : res ≠ 0#64 := fun h => by rw [h] at hNe0; simp at hNe0
@@ -1386,7 +1385,7 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
         rw [wp_ret]
         exact hQ fdReject64 workBs' m1 hWLen1 (Or.inr (Or.inr rfl))
           (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-          (sep_cast hm1 (by sep_perm))
+          (by fperm hm1)
       · intro hNotUge
         dsimp only [Arg.val] at hNotUge
         have hNotLe : ¬ (d.work_cap ≤ BitVec.ofNat 64 (align8Nat res.toNat)) :=
@@ -1466,7 +1465,7 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
                 bytesMem hintsPtr hintsBs ⋆ R)) m2 := by
             framecalc using hmRe
           rw [hJ] at hmMid; exact hmMid
-        refine hQ resChk workBs'' m2 hWLen2 hResChk ?_ ?_ (sep_cast hmJoin2 (by sep_perm))
+        refine hQ resChk workBs'' m2 hWLen2 hResChk ?_ ?_ (by fperm hmJoin2)
         · intro hAcc
           rcases hChkAcc hAcc with ⟨p', hPars', hMeq⟩
           rw [hProbEq, hTakeEnc, parseCecProb_encodeCecProbOf hPWf, Option.some.injEq] at hPars'

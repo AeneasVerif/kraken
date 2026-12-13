@@ -35,7 +35,6 @@ Proves `cec_cone_refute_kitten_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -350,12 +349,12 @@ private theorem wp_finishSolveRet {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   dsimp only [vals, Arg.val]
   refine ⟨h, subAvail - 2304, maxV, nv, coneKittenPred newW n2l cone lhs rhs nCone,
     gu, scr, coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆
-      array64 subWork ext ⋆ R, hLive, sep_cast hm (by sep_perm), ?_⟩
+      array64 subWork ext ⋆ R, hLive, by fperm hm, ?_⟩
   intro r0 fuel' scr' m' h' hkh' hscr' _ _ hno _ hm'
   have hm_wk : (array64 subWork ext ⋆ Eq (h'.At kh) ⋆
       kittenWorkMem h' kh (subAvail - 2304) gu scr' ⋆
-      (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆ R)) m' :=
-    sep_cast hm' (by sep_perm)
+      (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆ R)) m' := by
+    fperm hm'
   have hm_cec := cecKittenMem_collapse_work hmin hhp hbound hext hkh'
     hLive.gu_len hscr' hm_wk
   have hkok_t : (s.kitten_ok != 0#32) = true := by simp [hs_kok]
@@ -874,8 +873,8 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
             (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆ R)) m := by
           have hm1 : (cecSubWorkMem s.sub_work subAvail (s.kitten_ok != 0#32)
               s.kissat_hdr s.kitten_max_v.toNat ⋆
-              (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆ R)) m :=
-            sep_cast hm (by sep_perm)
+              (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆ R)) m := by
+            fperm hm
           unfold cecSubWorkMem at hm1
           rw [hkok_t] at hm1
           simp only [↓reduceIte] at hm1
@@ -950,8 +949,8 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                           ((kh.toNat + (subAvail - 2304)) -
                             (h1.scratch_buf.toNat + 4 * h1.scratch_cap.toNat))) ⋆
                       (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
-                        array64 s.sub_work ext ⋆ R)) m0 :=
-                    sep_cast hm0 (by sep_perm)
+                        array64 s.sub_work ext ⋆ R)) m0 := by
+                    fperm hm0
                   rw [← h_hdr_slice, ← FC.eq_At_eq_bytes] at hm1
                   exact hm1
                 clear hm0 hm_gu R_kh_tail

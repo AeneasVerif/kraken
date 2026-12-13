@@ -25,7 +25,6 @@ Proves `cec_sim_chunk_wp` against `cecSimChunkSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -426,7 +425,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     unfold simChunkGateRest at hml; fperm hml
                   obtain ⟨dimBs', hdimLen', hmJoined⟩ :=
                     dimBs_join_sim hvalsLen htailLen hdimNeed hm_arr
-                  refine hQ _ dimBs' _ hdimLen' (sep_cast hmJoined (by sep_perm)) ?_
+                  refine hQ _ dimBs' _ hdimLen' (by fperm hmJoined) ?_
                   intro hok b hb
                   have hbeq :
                       ((valsL[(n2l[(lhs >>> 1).toNat]'hlhsN2l).toNat]'(hlhsIdx)) ^^^ _) =

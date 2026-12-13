@@ -45,30 +45,11 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Spec
 
 /-! ## 1. Pure Helpers for Header Tail & Literal/Justice Skipping -/
 
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#32).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#64).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
 private theorem bv32_sub1_toNat {x : BitVec 32} (h : 0 < x.toNat) :
     (x - 1).toNat = x.toNat - 1 := by
   change (x - 1#32).toNat = x.toNat - 1
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by show 1 ≤ x.toNat; omega))]
   rfl
-
-private theorem bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
-    (2 * v + 1).toNat = 2 * v.toNat + 1 := by
-  have hv : (2 : BitVec 32) * v + 1 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
-    change 2#32 * v + 1#32 = _
-    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
-  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem parseHdr19Tail_step_nl {bs : List UInt8} {pos rem pEnd : Nat} {acc : List Nat}
     (h : parseCh bs pos 10 = some pEnd) :
@@ -477,42 +458,6 @@ private theorem parseCh0_bv_none {bs : List UInt8} (c : UInt8) {ok : Bool}
     (hok : ok = false) : parseCh bs 0 c = none := by
   simpa [hc] using h hok
 
-private theorem bind_some {α β : Type} {x : α} {o : Option α}
-    (h : o = some x) (f : α → Option β) : (o >>= f) = f x := by
-  rw [h]; rfl
-
-private theorem option_bind_eq_some {α β : Type} {o : Option α} {f : α → Option β} {y : β}
-    (h : (o >>= f) = some y) : ∃ x, o = some x ∧ f x = some y := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
-
-private theorem option_bind_prod_eq_some {α₁ α₂ β : Type}
-    {o : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β} {y : β}
-    (h : (o >>= f) = some y) : ∃ x1 x2, o = some (x1, x2) ∧ f (x1, x2) = some y := by
-  cases o with
-  | none => cases h
-  | some p => exact ⟨p.1, p.2, rfl, h⟩
-
-private theorem parseAigerHdrPrefix_intro {bs : List UInt8}
-    {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 : Nat}
-    {m32 i32 l32 o32 a32 : UInt32}
-    (hc0 : parseCh bs 0 97 = some p1) (hc1 : parseCh bs p1 105 = some p2)
-    (hc2 : parseCh bs p2 103 = some p3) (hc3 : parseCh bs p3 32 = some p4)
-    (hdM : parseDec bs p4 = some (m32, p5)) (hc4 : parseCh bs p5 32 = some p6)
-    (hdI : parseDec bs p6 = some (i32, p7)) (hc5 : parseCh bs p7 32 = some p8)
-    (hdL : parseDec bs p8 = some (l32, p9)) (hc6 : parseCh bs p9 32 = some p10)
-    (hdO : parseDec bs p10 = some (o32, p11)) (hc7 : parseCh bs p11 32 = some p12)
-    (hdA : parseDec bs p12 = some (a32, p13)) :
-    parseAigerHdrPrefix bs =
-      some (m32.toNat, i32.toNat, l32.toNat, o32.toNat, a32.toNat, p13) := by
-  unfold parseAigerHdrPrefix
-  rw [bind_some hc0, bind_some hc1, bind_some hc2, bind_some hc3, bind_some hdM]; dsimp only
-  rw [bind_some hc4, bind_some hdI]; dsimp only
-  rw [bind_some hc5, bind_some hdL]; dsimp only
-  rw [bind_some hc6, bind_some hdO]; dsimp only
-  rw [bind_some hc7, bind_some hdA]
-
 private theorem bind_none {α β : Type} {o : Option α}
     (h : o = none) (f : α → Option β) : (o >>= f) = none := by
   rw [h]; rfl
@@ -520,24 +465,6 @@ private theorem bind_none {α β : Type} {o : Option α}
 private theorem le_aigerMaxM_of_not_lt {mV : BitVec 32}
     (h : ¬ (67108862 : BitVec 32).toNat < mV.toNat) : mV.toNat ≤ aigerMaxM :=
   Nat.le_of_not_lt h
-
-private theorem bv64_sum3_u32_toNat (I L A : BitVec 32) :
-    (BitVec.setWidth 64 I + BitVec.setWidth 64 L + BitVec.setWidth 64 A).toNat =
-      I.toNat + L.toNat + A.toNat := by
-  have hI := I.isLt; have hL := L.isLt; have hA := A.isLt
-  simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (Nat.lt_trans hI (by decide : 2 ^ 32 < 2 ^ 64)),
-    Nat.mod_eq_of_lt (Nat.lt_trans hL (by decide : 2 ^ 32 < 2 ^ 64)),
-    Nat.mod_eq_of_lt (Nat.lt_trans hA (by decide : 2 ^ 32 < 2 ^ 64))]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
-private theorem toFdCtx_set_hdr0 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p : BitVec 64) :
-    ((((((toFdCtx s).set_M0 vM).set_I0 vI).set_L0 vL).set_O0 vO).set_A0 vA).set_pos0 p =
-      toFdCtx { s with M0 := vM, I0 := vI, L0 := vL, O0 := vO, A0 := vA, pos0 := p } := rfl
-
-private theorem toFdCtx_set_hdr1 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p : BitVec 64) :
-    ((((((toFdCtx s).set_M1 vM).set_I1 vI).set_L1 vL).set_O1 vO).set_A1 vA).set_pos1 p =
-      toFdCtx { s with M1 := vM, I1 := vI, L1 := vL, O1 := vO, A1 := vA, pos1 := p } := rfl
 
 private theorem wp_field_pch (Γ : Env) (hPch : Γ.Has "fd_pch" fdPchSpec)
     {Q : Post [.bool, i64, i32]} {X : XPost} {b n : BitVec 64} {pArg : Arg Val i64}
@@ -839,11 +766,6 @@ private theorem parseAigerHdr19_field_eq {bs : List UInt8} {n pos' : BitVec 64}
   · subst h; simp only [BitVec.toNat_ofNat] at hVal; rw [hVal, ← hB]
   · subst h; simp only [BitVec.toNat_ofNat] at hVal; rw [hVal, ← hJ]
   · subst h; simp only [BitVec.toNat_ofNat] at hVal; rw [hVal, ← hF]
-
-private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
-
-private theorem fd_maxlit_lt32 {x : Nat} (h : x ≤ 0x03FFFFFE) : 2 * x + 1 < 2 ^ 32 := by omega
 
 private theorem fdArenaMem_frame_skip0 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs cec2Bs : List UInt8)

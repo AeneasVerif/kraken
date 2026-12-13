@@ -28,7 +28,6 @@ Proves `cec_cone_dimacs_bytes_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 

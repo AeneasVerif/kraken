@@ -24,7 +24,6 @@ Proves `parseRMap_destruct_some` and `fd_fill_tables_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 

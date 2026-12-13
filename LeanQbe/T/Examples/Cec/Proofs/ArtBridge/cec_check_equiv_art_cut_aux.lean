@@ -35,7 +35,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
@@ -57,44 +56,6 @@ open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.Driver
-
-private theorem aux_work_unpack
-    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
-      Mem 64 → Prop} {m : Mem 64}
-    (h : (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
-      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m) :
-    (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
-      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
-        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := by
-  have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
-      (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
-    sep_cast h (by sep_perm)
-  fperm h1
-
-private theorem aux_work_repack
-    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
-      Mem 64 → Prop} {m : Mem 64}
-    (h : (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
-      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
-        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m) :
-    (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
-      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := by
-  have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
-      (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
-    sep_cast h (by sep_perm)
-  fperm h1
-
-private theorem wp_aux_cmp_ne20_jnz {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {ret : BitVec 64} {k : Expr Val Cont [.bool]} {m : Mem 64}
-    (hNe : ret ≠ 20#64 → Q (false, ()) m)
-    (hEq : ret = 20#64 → wp Γ Q X k m) :
-    wp Γ Q X
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 .bool rfl,
-          args := (Arg.var ret, Arg.imm 20#64, ()) }
-        fun p => Expr.jnz (Arg.var p.1) (Expr.ret (Arg.imm false, ())) k) m := by
-  change ((ret != 20#64) = true → Q (false, ()) m) ∧ ((ret != 20#64) = false → wp Γ Q X k m)
-  exact ⟨fun h => hNe (by simpa using h), fun h => hEq (by simpa using h)⟩
 
 private theorem wp_aux_fill_desc {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {cxPtr hdPtr descPtr aigPtr olitPtr aigP0 olitP0 arWorkPtr arWorkCap : BitVec 64}
@@ -186,7 +147,7 @@ private theorem wp_aux_fill_desc {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                       K))))))) m := by
   sym =>
     fsteps_nogrp
-    ftactic => exact hCont _ (sep_cast (by assumption) (by sep_perm))
+    ftactic => exact hCont _ (by fperm)
 
 private theorem aux_add3_lt32 {a b c : Nat} (h : 1 + a + b + c < 2 ^ 31) :
     a + b < 2 ^ 32 ∧ a + b + c < 2 ^ 32 ∧ b + c < 2 ^ 32 ∧ 1 + a + (b + c) = 1 + a + b + c := by
@@ -635,7 +596,7 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
           rw [← hcx, cecCtxMem_eq_At,
             show (toCecCtx s11).At cxPtr = (toCecCtx s11).toBytes.At cxPtr from rfl,
             ← hdimBufEq] at hm13
-          have hm13Unf := aux_work_unpack hm13
+          have hm13Unf := art_cut_work_unpack hm13
           clear hm13
           refine wp_aux_fill_desc
             (aigPtr := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64 +
@@ -674,9 +635,9 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
             rw [← hcx, cecCtxMem_eq_At,
               show (toCecCtx s11).At cxPtr = (toCecCtx s11).toBytes.At cxPtr from rfl,
               ← hdimBufEq]
-            exact aux_work_repack hmF
+            exact art_cut_work_repack hmF
           intro ret m14 hret hm14
-          refine wp_aux_cmp_ne20_jnz
+          refine wp_art_cmp_ne20_jnz
             (fun _ => art_gen_exit_clean false hex hs110
               (by rw [hs110]; exact hex.1.2.2.2.2.1) (by rw [hs110]; exact hex.2.1)
               hclr3 hl2n2L hcone1L hstr11 hne hp1L ho1L ht1L hpadL

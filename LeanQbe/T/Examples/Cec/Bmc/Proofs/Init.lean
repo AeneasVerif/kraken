@@ -26,7 +26,6 @@ within the per-declaration heartbeat budget); the arena tail is carved by `bmc_c
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
@@ -173,7 +172,7 @@ private theorem bmc_carve {T : BitVec 64} {n L nG nO : Nat}
     show (48#64 : BitVec 64) = 48 from rfl,
     show BitVec.ofNat 64 (4 * 5) = 20 from rfl] at h5
   rcases hdr with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;> simp at hl2
-  exact ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, sep_cast h5 (by sep_perm)⟩
+  exact ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, by fperm h5⟩
 
 /-! ## 3. `bmc_init_wp` -/
 
@@ -455,8 +454,8 @@ public theorem bmc_setup_wp (Γ : Env) :
           s.work_cap.toNat - wcNeedBytes s :=
         bi_fitN_of_guard hNeed hNw hFit
       have hm1 : (region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
-          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m :=
-        sep_cast hm (by sep_perm)
+          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m := by
+        fperm hm
       obtain ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, hmC⟩ :=
         bmc_carve hFitN (bi_cap_sub_le_u64 hNw) hm1
       have hL32 : s.L.toNat < 2 ^ 32 := s.L.isLt

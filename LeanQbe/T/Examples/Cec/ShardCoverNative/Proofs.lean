@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Examples.Cec.NativeWpProofKit
 meta import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.BytesUnaligned
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WfLemmas
@@ -658,7 +659,7 @@ private theorem checkMaskCover_wp (Γ : Env) :
     have hmSplit : (region cov nOut ⋆ Rtail) m := by
       have hmC := sep_rot2 hm
       rw [hspCov] at hmC
-      dsimp only [Rtail]; exact sep_ac hmC
+      dsimp only [Rtail]; fperm hmC
     have hrejoin : ∀ (cbs : List UInt8) (m1 : Mem 64), cbs.length = nOut →
         (Eq (cbs.At cov) ⋆ Rtail) m1 →
         (Eq (bufBs.At buf) ⋆ region cov covLen.toNat ⋆ R) m1 := by
@@ -667,7 +668,7 @@ private theorem checkMaskCover_wp (Γ : Env) :
         sep_mono (fun _ hf => ⟨cbs, hclen, hf.symm⟩) hm1
       dsimp only [Rtail] at hreg
       have h1 : ((region cov nOut ⋆ region (cov + BitVec.ofNat 64 nOut) (covLen.toNat - nOut)) ⋆
-          Eq (bufBs.At buf) ⋆ R) m1 := sep_ac hreg
+          Eq (bufBs.At buf) ⋆ R) m1 := by fperm hreg
       rw [← hspCov] at h1; have h2 := sep_rot2 h1; rwa [← sep_assoc] at h2
     obtain ⟨bs0, hbs0Len, hm0⟩ := region_sep_elim hmSplit
     refine wp_loop_break_group
@@ -760,7 +761,7 @@ private theorem checkMaskCover_wp (Γ : Env) :
             simpa [Nat.mul_comm] using bv64_shl_nat (n := t) (s := 2) (by omega)
           have hmBuf : (Eq (bufBs.At buf) ⋆
               (Eq (cbs.At cov) ⋆ region (cov + BitVec.ofNat 64 nOut) (covLen.toNat - nOut) ⋆ R))
-              mL := by dsimp only [Rtail] at hmL; exact sep_ac hmL
+              mL := by dsimp only [Rtail] at hmL; fperm hmL
           rw [h4t, bv64_lit_add buf 8 (4 * t) hTB.2.1]
           refine wp_load_val (loadVal_u32_At (off := 8 + 4 * t) hTB.1 hBFit hmBuf) ?_; qbe_dsimp
           rw [extuw_toBitVec]
