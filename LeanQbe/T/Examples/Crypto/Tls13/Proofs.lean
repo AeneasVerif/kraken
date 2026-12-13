@@ -14,6 +14,7 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Full `tls13KeySched384Mod` WP, `ModuleOk`, & Unified TLS 1.3 Proof Umbrella (`Tls13.Proofs`)
@@ -36,101 +37,14 @@ namespace LeanQbe.T.Examples.Crypto.Tls13
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open LeanQbe.T.Examples.Crypto
+open scoped LeanQbe.T.FC
+local macro "fcast" h:term : term =>
+  `(sep_cast $h (by
+    try dsimp only [bytes, vals, Arg.val, Nat.mul_zero, List.drop_zero, List.take_zero]
+    sep_perm))
 
 /-! ## 1. Shared SHA-384 Memory, Combinator, & Step Helpers -/
 
-private theorem bytes_to_reg {a : BitVec 64} {bs : List UInt8} {n : Nat}
-    (hn : bs.length = n) : ∀ f, Eq (bs.At a) f → region a n f := fun _ hf => ⟨bs, hn, hf.symm⟩
-private theorem rep0_to_reg {a : BitVec 64} {n : Nat} :
-    ∀ f, Eq ((List.replicate n (0 : UInt8)).At a) f → region a n f :=
-  bytes_to_reg List.length_replicate
-private theorem eq_append_off {base : BitVec 64} {off : Nat} {a b : List UInt8}
-    (ha : a.length = off) (hfit : a.length + b.length ≤ 2 ^ 64) :
-    (Eq (a.At base) ⋆ Eq (b.At (base + BitVec.ofNat 64 off))) = Eq ((a ++ b).At base) := by
-  rw [eq_append_At base a b hfit, ha]
-private theorem eq_append6_off {base : BitVec 64} {a b c d e f : List UInt8}
-    {n0 n1 n2 n3 n4 n5 : Nat}
-    (h0 : a.length = n0) (h1 : b.length = n1) (h2 : c.length = n2) (h3 : d.length = n3)
-    (h4 : e.length = n4) (h5 : f.length = n5) (hfit : n0 + n1 + n2 + n3 + n4 + n5 ≤ 2 ^ 64) :
-    Eq ((a ++ b ++ c ++ d ++ e ++ f).At base) =
-      (Eq (a.At base) ⋆ Eq (b.At (base + BitVec.ofNat 64 n0)) ⋆
-       Eq (c.At (base + BitVec.ofNat 64 (n0 + n1))) ⋆
-       Eq (d.At (base + BitVec.ofNat 64 (n0 + n1 + n2))) ⋆
-       Eq (e.At (base + BitVec.ofNat 64 (n0 + n1 + n2 + n3))) ⋆
-       Eq (f.At (base + BitVec.ofNat 64 (n0 + n1 + n2 + n3 + n4)))) := by
-  have l1 : (a ++ b).length = n0 + n1 := by rw [List.length_append, h0, h1]
-  have l2 : (a ++ b ++ c).length = n0 + n1 + n2 := by rw [List.length_append, l1, h2]
-  have l3 : (a ++ b ++ c ++ d).length = n0 + n1 + n2 + n3 := by rw [List.length_append, l2, h3]
-  have l4 : (a ++ b ++ c ++ d ++ e).length = n0 + n1 + n2 + n3 + n4 := by
-    rw [List.length_append, l3, h4]
-  rw [← eq_append_off l4 (by omega), ← eq_append_off l3 (by omega), ← eq_append_off l2 (by omega),
-    ← eq_append_off l1 (by omega), ← eq_append_off h0 (by omega)]
-private theorem eq_append5_off {base : BitVec 64} {a b c d e : List UInt8}
-    {n0 n1 n2 n3 n4 : Nat}
-    (h0 : a.length = n0) (h1 : b.length = n1) (h2 : c.length = n2) (h3 : d.length = n3)
-    (h4 : e.length = n4) (hfit : n0 + n1 + n2 + n3 + n4 ≤ 2 ^ 64) :
-    Eq ((a ++ b ++ c ++ d ++ e).At base) =
-      (Eq (a.At base) ⋆ Eq (b.At (base + BitVec.ofNat 64 n0)) ⋆
-       Eq (c.At (base + BitVec.ofNat 64 (n0 + n1))) ⋆
-       Eq (d.At (base + BitVec.ofNat 64 (n0 + n1 + n2))) ⋆
-       Eq (e.At (base + BitVec.ofNat 64 (n0 + n1 + n2 + n3)))) := by
-  have l1 : (a ++ b).length = n0 + n1 := by rw [List.length_append, h0, h1]
-  have l2 : (a ++ b ++ c).length = n0 + n1 + n2 := by rw [List.length_append, l1, h2]
-  have l3 : (a ++ b ++ c ++ d).length = n0 + n1 + n2 + n3 := by rw [List.length_append, l2, h3]
-  rw [← eq_append_off l3 (by omega), ← eq_append_off l2 (by omega), ← eq_append_off l1 (by omega),
-    ← eq_append_off h0 (by omega)]
-private theorem rpeel {base : BitVec 64} (off sz nextOff nextRem : Nat) {rem : Nat}
-    (h1 : off + sz = nextOff) (h2 : sz + nextRem = rem) (h3 : rem ≤ 2 ^ 64) :
-    region (base + BitVec.ofNat 64 off) rem =
-      (region (base + BitVec.ofNat 64 off) sz ⋆
-        region (base + BitVec.ofNat 64 nextOff) nextRem) := by
-  subst h1 h2
-  have h := region_split (a := base + BitVec.ofNat 64 off) (n1 := sz) (n2 := nextRem) h3
-  rwa [HmacHkdf.bv_add_ofNat_add] at h
-private theorem encodeHkdfLabel_length (outLen : Nat) (lbl ctx : List UInt8) :
-    (CbsCbb.encodeHkdfLabel outLen lbl ctx).length = 10 + lbl.length + ctx.length := by
-  have hpfx : (CbsCbb.asciiBytes "tls13 ").length = 6 := by decide
-  simp [CbsCbb.encodeHkdfLabel, CbsCbb.encodeU16BE, hpfx]; omega
-private theorem storeBytesAtK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {ptr : BitVec 64} {k : Expr Val Cont rs} :
-    ∀ (off : Nat) (bs : List UInt8) {R : Mem 64 → Prop} {m : Mem 64},
-      bs.length ≤ 2 ^ 64 → (region (ptr + BitVec.ofNat 64 off) bs.length ⋆ R) m →
-      (∀ m', (Eq (bs.At (ptr + BitVec.ofNat 64 off)) ⋆ R) m' → wp Γ Q X k m') →
-      wp Γ Q X (storeBytesAtK ptr off bs k) m
-  | off, [], _, m, _, hm, hk => by
-    dsimp only [storeBytesAtK]
-    rw [List.length_nil, region_zero, eq_nil_At (ptr + BitVec.ofNat 64 off)] at hm; exact hk m hm
-  | off, b :: rest, R, m, hfit, hm, hk => by
-    rw [show region (ptr + BitVec.ofNat 64 off) (b :: rest).length =
-        (region (ptr + BitVec.ofNat 64 off) 1 ⋆
-          region (ptr + BitVec.ofNat 64 (off + 1)) rest.length) by
-      rw [show (b :: rest).length = 1 + rest.length by simp; omega,
-        region_split (by simp at hfit; omega), HmacHkdf.bv_add_ofNat_add]] at hm
-    obtain ⟨hok, hm1⟩ := HmacHkdf.store_region1_u8 b (sep_ac hm :
-      (region (ptr + BitVec.ofNat 64 off) 1 ⋆
-        (region (ptr + BitVec.ofNat 64 (off + 1)) rest.length ⋆ R)) m)
-    dsimp only [storeBytesAtK]; by_cases h0 : off = 0
-    · subst h0; simp only [beq_self_eq_true, ↓reduceIte]; t_wp_unfold
-      rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hok hm1
-      refine ⟨hok, storeBytesAtK_wp 1 rest (R := Eq ([b].At ptr) ⋆ R) (by simp at hfit; omega)
-        (sep_ac hm1) fun m' hm' => ?_⟩
-      have hm'' : ((Eq ([b].At ptr) ⋆ Eq (rest.At (ptr + 1#64))) ⋆ R) m' := sep_ac hm'
-      rw [eq_append_off (a := [b]) (off := 1) rfl (by simp at hfit ⊢; omega)] at hm''
-      exact hk m' (by simpa using hm'')
-    · have hbeq : (off == 0) = false := Bool.eq_false_iff.mpr fun h => h0 (eq_of_beq h)
-      simp only [hbeq, Bool.false_eq_true, ↓reduceIte]; t_wp_unfold
-      refine ⟨hok, storeBytesAtK_wp (off + 1) rest
-        (R := Eq ([b].At (ptr + BitVec.ofNat 64 off)) ⋆ R) (by simp at hfit; omega)
-        (sep_ac hm1) fun m' hm' => ?_⟩
-      have hm'' : ((Eq ([b].At (ptr + BitVec.ofNat 64 off)) ⋆
-          Eq (rest.At (ptr + BitVec.ofNat 64 (off + 1)))) ⋆ R) m' := sep_ac hm'
-      rw [show (Eq ([b].At (ptr + BitVec.ofNat 64 off)) ⋆
-            Eq (rest.At (ptr + BitVec.ofNat 64 (off + 1)))) =
-            Eq ((b :: rest).At (ptr + BitVec.ofNat 64 off)) by
-          simpa [List.singleton_append, HmacHkdf.bv_add_ofNat_add] using
-            (eq_append_At (ptr + BitVec.ofNat 64 off) [b] rest (by simp at hfit ⊢; omega)).symm]
-        at hm''
-      exact hk m' hm''
 private theorem stepMemzero384Arg_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} (hZero : Γ.Has "sha384_memzero" Sha384.sha384MemzeroSpec)
     {buf : BitVec 64} {lenArg : Arg Val i64} {n : Nat} {R : Mem 64 → Prop}
@@ -197,34 +111,35 @@ private theorem wp_hmac_pad_compress384_ks {Γ : Env} {rs : List Ty} {Q : Post r
         (.var (wk + 640), .var (wk + 832), .var wk, .var (wk + 704), ()) k) m := by
   have hsp := Sha384.sep_region_split (a := wk + 704) (n1 := 128) (n2 := 128)
     (R := region (wk + 640) 64 ⋆ bytes (wk + 960) k0 ⋆ array64 wk Sha384.k512Words ⋆ R) (by decide)
-    (by rw [show (128 + 128 : Nat) = 256 from rfl]; exact sep_ac hm)
+    (by rw [show (128 + 128 : Nat) = 256 from rfl]; exact fcast hm)
   rw [show wk + 704 + BitVec.ofNat 64 128 = wk + 832 from by rw [BitVec.add_assoc]; rfl] at hsp
   let R1 := region (wk + 704) 128 ⋆ region (wk + 640) 64 ⋆ array64 wk Sha384.k512Words ⋆ R
   refine Sha384.wp_call_has hXor
     (fun () m1 => (bytes (wk + 832) (Sha512.Spec.xorPad k0 pad) ⋆ bytes (wk + 960) k0 ⋆ R1) m1)
-    ⟨k0, pad, R1, rfl, hk0, by dsimp only [R1, vals, Arg.val]; exact sep_ac hsp,
+    ⟨k0, pad, R1, rfl, hk0, by dsimp only [R1, vals, Arg.val]; exact fcast hsp,
       fun _ h => h⟩ fun () m1 hm1 => ?_
   let R2 := bytes (wk + 832) (Sha512.Spec.xorPad k0 pad) ⋆ region (wk + 704) 128 ⋆
     bytes (wk + 960) k0 ⋆ array64 wk Sha384.k512Words ⋆ R
   refine Sha384.wp_call_has hIv
     (fun () m2 => (array64 (wk + 640) Sha384.Spec.initState384.toList ⋆ R2) m2)
-    ⟨R2, by dsimp only [R1] at hm1; dsimp only [R2]; exact sep_ac hm1, fun _ h => h⟩
+    ⟨R2, by dsimp only [R1] at hm1; dsimp only [R2]; exact fcast hm1, fun _ h => h⟩
     fun () m2 hm2 => ?_
   refine Sha384.wp_compressW_call hCw (wk + 640) (wk + 832) wk (wk + 704)
     Sha384.Spec.initState384 (Sha512.Spec.xorPad k0 pad) (bytes (wk + 960) k0 ⋆ R)
-    (by simp [Sha512.Spec.xorPad, hk0]) (by dsimp only [R2] at hm2; exact sep_ac hm2)
+    (by simp [Sha512.Spec.xorPad, hk0]) (by dsimp only [R2] at hm2; exact fcast hm2)
     fun m3 hm3 => ?_
+  let s1 := Sha512.Spec.sha512Compress Sha384.Spec.initState384
+    (Sha512.Spec.Block512.ofBytesBE (Sha512.Spec.xorPad k0 pad))
   have hm3_b := Sha384.sep_bytes_to_region (a := wk + 832) (bs := Sha512.Spec.xorPad k0 pad)
-    (n := 128) (R := array64 (wk + 640)
-        (Sha512.Spec.sha512Compress Sha384.Spec.initState384
-          (Sha512.Spec.Block512.ofBytesBE (Sha512.Spec.xorPad k0 pad))).toList ⋆
+    (n := 128) (R := array64 (wk + 640) s1.toList ⋆
       array64 wk Sha384.k512Words ⋆ region (wk + 704) 128 ⋆ bytes (wk + 960) k0 ⋆ R)
-    (by simp [Sha512.Spec.xorPad, hk0]) (sep_ac hm3)
+    (by simp [Sha512.Spec.xorPad, hk0]) (fcast hm3)
   have hm_m := Sha384.sep_region_merge (a := wk + 704) (n1 := 128) (n2 := 128)
-    (R := array64 (wk + 640) _ ⋆ array64 wk Sha384.k512Words ⋆ bytes (wk + 960) k0 ⋆ R) (by decide)
+    (R := array64 (wk + 640) s1.toList ⋆ array64 wk Sha384.k512Words ⋆ bytes (wk + 960) k0 ⋆ R)
+    (by decide)
     (by rw [show wk + 704 + BitVec.ofNat 64 128 = wk + 832 from by rw [BitVec.add_assoc]; rfl]
-        exact sep_ac hm3_b)
-  rw [show (128 + 128 : Nat) = 256 from rfl] at hm_m; exact hk _ m3 rfl (sep_ac hm_m)
+        exact fcast hm3_b)
+  rw [show (128 + 128 : Nat) = 256 from rfl] at hm_m; exact hk _ m3 rfl (fcast hm_m)
 
 private theorem hmac_teardown_wk384_ks {wk : BitVec 64} {stOut_xs : List (BitVec 64)}
     {k0 stIn_bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} (hstOut : stOut_xs.length = 8)
@@ -234,19 +149,19 @@ private theorem hmac_teardown_wk384_ks {wk : BitVec 64} {stOut_xs : List (BitVec
     (region wk Sha384.hmacSha384WorkBytes ⋆ R) m := by
   have hr0 := Sha384.sep_array64_to_region (a := wk) (n := 80) (R := region (wk + 704) 256 ⋆
     array64 (wk + 640) stOut_xs ⋆ bytes (wk + 960) k0 ⋆ bytes (wk + 1088) stIn_bs ⋆
-    region (wk + 1136) 16 ⋆ R) Sha384.k512Words_length (by decide) (sep_ac hm)
+    region (wk + 1136) 16 ⋆ R) Sha384.k512Words_length (by decide) (fcast hm)
   have hr1 := Sha384.sep_array64_to_region (a := wk + 640) (n := 8) (R := region wk 640 ⋆
     region (wk + 704) 256 ⋆ bytes (wk + 960) k0 ⋆ bytes (wk + 1088) stIn_bs ⋆
     region (wk + 1136) 16 ⋆ R) hstOut (by decide)
-    (by rw [show (8 * 80 : Nat) = 640 from rfl] at hr0; exact sep_ac hr0)
+    (by rw [show (8 * 80 : Nat) = 640 from rfl] at hr0; exact fcast hr0)
   have hr2 := Sha384.sep_bytes_to_region (a := wk + 960) (n := 128) (R := region wk 640 ⋆
     region (wk + 640) 64 ⋆ region (wk + 704) 256 ⋆ bytes (wk + 1088) stIn_bs ⋆
     region (wk + 1136) 16 ⋆ R) hk0
-    (by rw [show (8 * 8 : Nat) = 64 from rfl] at hr1; exact sep_ac hr1)
+    (by rw [show (8 * 8 : Nat) = 64 from rfl] at hr1; exact fcast hr1)
   have hr3 := Sha384.sep_bytes_to_region (a := wk + 1088) (n := 48) (R := region wk 640 ⋆
     region (wk + 640) 64 ⋆ region (wk + 704) 256 ⋆ region (wk + 960) 128 ⋆
-    region (wk + 1136) 16 ⋆ R) hin (sep_ac hr2)
-  rw [Sha384.Detail.region_hmacWorkBytes384 wk]; exact sep_ac hr3
+    region (wk + 1136) 16 ⋆ R) hin (fcast hr2)
+  rw [Sha384.Detail.region_hmacWorkBytes384 wk]; exact fcast hr3
 
 private theorem hmacSha384Alias_wp {Γ : Env}
     (hInitK : Γ.Has "sha512_init_k" Sha384.sha512InitKSpec)
@@ -269,7 +184,7 @@ private theorem hmacSha384Alias_wp {Γ : Env}
     let R0 := region (work + 640) 64 ⋆ region (work + 704) 256 ⋆ region (work + 960) 128 ⋆
       region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ bytes key bs ⋆ R
     refine Sha384.wp_call_has hInitK (fun () m1 => (array64 work Sha384.k512Words ⋆ R0) m1)
-      ⟨R0, by dsimp only [R0]; exact sep_ac hm, fun _ h => h⟩ fun () m1 hm1 => ?_
+      ⟨R0, by dsimp only [R0]; exact fcast hm, fun _ h => h⟩ fun () m1 hm1 => ?_
     t_wp_unfold; dsimp only [R0] at hm1
     let k0 := Sha384.Spec.hmacNormalizeKey384 bs
     have hk0L : k0.length = 128 := Sha384.Spec.hmacNormalizeKey384_length bs
@@ -277,43 +192,43 @@ private theorem hmacSha384Alias_wp {Γ : Env}
       (R := region (work + 960) 128 ⋆ array64 work Sha384.k512Words ⋆ region (work + 1088) 48 ⋆
         region (work + 1136) 16 ⋆ region out 48 ⋆ bytes key bs ⋆ R) (by decide)
       (by rw [show work + 640 + BitVec.ofNat 64 64 = work + 704 from by rw [BitVec.add_assoc]; rfl]
-          exact sep_ac hm1)
+          exact fcast hm1)
     rw [show (64 + 256 : Nat) = 320 from rfl] at hm1_320
     let Rnorm := region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ R
     refine Sha384.wp_call_has hNormK (fun () m2 => (bytes (work + 960) k0 ⋆ bytes key bs ⋆
         array64 work Sha384.k512Words ⋆ region (work + 640) 320 ⋆ Rnorm) m2)
       ⟨bs, Rnorm, by rw [hlen]; rfl, by rw [hlen]; decide,
-        by dsimp only [Rnorm]; exact sep_ac hm1_320, fun _ h => h⟩ fun () m2 hm2 => ?_
+        by dsimp only [Rnorm]; exact fcast hm1_320, fun _ h => h⟩ fun () m2 hm2 => ?_
     dsimp only [Rnorm] at hm2
     have hm2_sp := Sha384.sep_region_split (a := work + 640) (n1 := 64) (n2 := 256)
       (R := bytes (work + 960) k0 ⋆ bytes key bs ⋆ array64 work Sha384.k512Words ⋆
         region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ R) (by decide)
-      (by rw [show (64 + 256 : Nat) = 320 from rfl]; exact sep_ac hm2)
+      (by rw [show (64 + 256 : Nat) = 320 from rfl]; exact fcast hm2)
     rw [show work + 640 + BitVec.ofNat 64 64 = work + 704 from by rw [BitVec.add_assoc]; rfl]
       at hm2_sp
     rw [show (Sha512.ipadWord64 : BitVec 64) = Sha512.Spec.repByteWord64 0x36 by decide]
     refine wp_hmac_pad_compress384_ks hXor hIv hCw (pad := 0x36)
       (R := region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ bytes key bs ⋆ R)
-      hk0L (sep_ac hm2_sp) fun sI m3 hsI hm3 => ?_
+      hk0L (fcast hm2_sp) fun sI m3 hsI hm3 => ?_
     t_wp_unfold
     have hm3_sp := Sha384.sep_region_split (a := work + 704) (n1 := 128) (n2 := 128)
       (R := array64 (work + 640) sI.toList ⋆ bytes key bs ⋆ array64 work Sha384.k512Words ⋆
         bytes (work + 960) k0 ⋆ region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆
         region out 48 ⋆ R) (by decide)
-      (by rw [show (128 + 128 : Nat) = 256 from rfl]; exact sep_ac hm3)
+      (by rw [show (128 + 128 : Nat) = 256 from rfl]; exact fcast hm3)
     rw [show work + 704 + BitVec.ofNat 64 128 = work + 832 from by rw [BitVec.add_assoc]; rfl]
       at hm3_sp
     let Rblk := region (work + 832) 128 ⋆ bytes (work + 960) k0 ⋆ region (work + 1088) 48 ⋆
       region (work + 1136) 16 ⋆ region out 48 ⋆ R
-    refine Sha384.stepCompB384_wp hBlk (q := 0) (by decide) (by omega) (by rw [hlen]; decide)
-      (R := Rblk) (by dsimp only [Rblk]; exact sep_ac hm3_sp) fun m4 hm4 => ?_
-    dsimp only [Rblk] at hm4
+    refine Sha384.stepCompB384_wp hBlk (init := sI) (bs := bs) (q := 0) (by decide) (by omega)
+      (by rw [hlen]; decide) (R := Rblk) (by dsimp only [Rblk]; exact fcast hm3_sp) fun m4 hm4 => ?_
+    dsimp only [Rblk, Nat.mul_zero, List.take_zero, Sha512.Spec.sha512CompressBlocks] at hm4
     have hm4_m := Sha384.sep_region_merge (a := work + 704) (n1 := 128) (n2 := 128)
       (R := array64 (work + 640) sI.toList ⋆ bytes key bs ⋆ array64 work Sha384.k512Words ⋆
         bytes (work + 960) k0 ⋆ region (work + 1088) 48 ⋆ region (work + 1136) 16 ⋆
         region out 48 ⋆ R) (by decide)
       (by rw [show work + 704 + BitVec.ofNat 64 128 = work + 832 from by rw [BitVec.add_assoc]; rfl]
-          exact sep_ac hm4)
+          exact fcast hm4)
     rw [show (128 + 128 : Nat) = Sha384.finalizeWorkBytes from rfl] at hm4_m
     t_wp_unfold
     rw [show (48#64 : BitVec 64) &&& ~~~(127 : BitVec 64) = 0#64 by decide,
@@ -326,7 +241,7 @@ private theorem hmacSha384Alias_wp {Γ : Env}
         bytes key bs ⋆ array64 work Sha384.k512Words ⋆
         region (work + 704) Sha384.finalizeWorkBytes ⋆ Rfin1) m5)
       ⟨sI, bs, Rfin1, by rw [hlen]; rfl, by rw [hlen]; decide,
-        by dsimp only [Rfin1]; exact sep_ac hm4_m, fun _ h => h⟩ fun () m5 hm5 => ?_
+        by dsimp only [Rfin1]; exact fcast hm4_m, fun _ h => h⟩ fun () m5 hm5 => ?_
     dsimp only [Rfin1] at hm5
     let Rst1 := bytes key bs ⋆ array64 work Sha384.k512Words ⋆ region (work + 704) 256 ⋆
       bytes (work + 960) k0 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ R
@@ -334,18 +249,18 @@ private theorem hmacSha384Alias_wp {Γ : Env}
         array64 (work + 640) stIn.toList ⋆ Rst1) m6)
       ⟨stIn, Rst1, by
           dsimp only [Rst1, vals, Arg.val]; rw [show Sha384.finalizeWorkBytes = 256 from rfl] at hm5
-          exact sep_ac hm5,
+          exact fcast hm5,
         fun _ h => h⟩ fun () m6 hm6 => ?_
     dsimp only [Rst1] at hm6
     have hm6_st := Sha384.sep_array64_to_region (a := work + 640) (xs := stIn.toList) (n := 8)
       (R := bytes (work + 1088) stIn.toBytesBE48 ⋆ bytes key bs ⋆ array64 work Sha384.k512Words ⋆
         region (work + 704) 256 ⋆ bytes (work + 960) k0 ⋆ region (work + 1136) 16 ⋆
-        region out 48 ⋆ R) (by cases stIn; rfl) (by decide) (sep_ac hm6)
+        region out 48 ⋆ R) (by cases stIn; rfl) (by decide) (fcast hm6)
     rw [show (8 * 8 : Nat) = 64 by decide] at hm6_st
     rw [show (Sha512.opadWord64 : BitVec 64) = Sha512.Spec.repByteWord64 0x5c by decide]
     refine wp_hmac_pad_compress384_ks hXor hIv hCw (pad := 0x5c)
       (R := bytes (work + 1088) stIn.toBytesBE48 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆
-        bytes key bs ⋆ R) hk0L (sep_ac hm6_st) fun sO m7 hsO hm7 => ?_
+        bytes key bs ⋆ R) hk0L (fcast hm6_st) fun sO m7 hsO hm7 => ?_
     have hinL : stIn.toBytesBE48.length = 48 := Sha384.Spec.State512.toBytesBE48_length stIn
     let stOut := Sha512.Spec.sha512FinalizeTail sO stIn.toBytesBE48 176
     let Rfin2 := bytes (work + 960) k0 ⋆ region (work + 1136) 16 ⋆ region out 48 ⋆ bytes key bs ⋆ R
@@ -355,14 +270,14 @@ private theorem hmacSha384Alias_wp {Γ : Env}
       ⟨sO, stIn.toBytesBE48, Rfin2, by rw [hinL]; rfl, by rw [hinL]; decide, by
           dsimp only [Rfin2, vals, Arg.val]
           rw [show (256 : Nat) = Sha384.finalizeWorkBytes from rfl] at hm7
-          exact sep_ac hm7,
+          exact fcast hm7,
         fun _ h => h⟩ fun () m8 hm8 => ?_
     dsimp only [Rfin2] at hm8
     let Rst2 := bytes (work + 1088) stIn.toBytesBE48 ⋆ array64 work Sha384.k512Words ⋆
       region (work + 704) 256 ⋆ bytes (work + 960) k0 ⋆ region (work + 1136) 16 ⋆ bytes key bs ⋆ R
     refine Sha384.wp_call_has hStore (fun () m9 => (bytes out stOut.toBytesBE48 ⋆
         array64 (work + 640) stOut.toList ⋆ Rst2) m9)
-      ⟨stOut, Rst2, by dsimp only [Rst2]; exact sep_ac hm8, fun _ h => h⟩ fun () m9 hm9 => ?_
+      ⟨stOut, Rst2, by dsimp only [Rst2]; exact fcast hm8, fun _ h => h⟩ fun () m9 hm9 => ?_
     dsimp only [Rst2] at hm9
     have hdigest : stOut.toBytesBE48 = Sha384.Spec.hmacSha384 bs bs := by
       have hin_s := Sha384.Spec.sha384Stream_eq (Sha512.Spec.xorPad k0 0x36) bs
@@ -391,14 +306,14 @@ private theorem hmacSha384Alias_wp {Γ : Env}
     rw [hdigest] at hm9
     have hm9_w := hmac_teardown_wk384_ks (wk := work) (stOut_xs := stOut.toList)
       (by cases stOut; rfl) hk0L hinL
-      (R := bytes out (Sha384.Spec.hmacSha384 bs bs) ⋆ bytes key bs ⋆ R) (sep_ac hm9)
+      (R := bytes out (Sha384.Spec.hmacSha384 bs bs) ⋆ bytes key bs ⋆ R) (fcast hm9)
     refine Sha384.wp_call_has hZero (fun () m10 => (bytes work
         (List.replicate Sha384.hmacSha384WorkBytes 0) ⋆
         bytes out (Sha384.Spec.hmacSha384 bs bs) ⋆ bytes key bs ⋆ R) m10)
       ⟨bytes out (Sha384.Spec.hmacSha384 bs bs) ⋆ bytes key bs ⋆ R,
-        by dsimp only [vals, Arg.val]; exact sep_ac hm9_w,
-        fun _ h => by dsimp only [vals, Arg.val] at h; exact sep_ac h⟩ fun () m10 hm10 => ?_
-    t_wp_unfold; exact hQ m10 (sep_ac hm10)
+        by dsimp only [vals, Arg.val]; exact fcast hm9_w,
+        fun _ h => by dsimp only [vals, Arg.val] at h; exact fcast h⟩ fun () m10 hm10 => ?_
+    t_wp_unfold; exact hQ m10 (fcast hm10)
 
 private theorem hkdfExtract384Alias_wp {Γ : Env}
     (hHmac : Γ.Has "hmac_sha384" hmacSha384AliasSpec) :
@@ -433,7 +348,7 @@ private theorem split520 (p : BitVec 64) {encLen : Nat} (hle : encLen ≤ 520) :
   have h := region_split (a := p) (n1 := encLen) (n2 := 520 - encLen) (by omega)
   rwa [show encLen + (520 - encLen) = 520 by omega] at h
 
-public theorem tls13DeriveSecret384_wp {Γ : Env}
+private theorem tls13DeriveSecret384_wp {Γ : Env}
     (hEnc : Γ.Has "tls13_encode_hkdf_label" tls13EncodeHkdfLabelSpec)
     (hExp : Γ.Has "hkdf_expand_sha384" Sha384.hkdfExpandSha384Spec)
     (hZero : Γ.Has "sha384_memzero" Sha384.sha384MemzeroSpec) :
@@ -462,7 +377,7 @@ public theorem tls13DeriveSecret384_wp {Γ : Env}
       (by dsimp only [tls13EncodeHkdfLabelSpec, vals, Arg.val]
           rw [ite_eq_left ⟨by decide, hok.1, hok.2⟩]
           exact ⟨lblBs, thBs, Renc, hllen, htlen,
-            by dsimp only [Renc, encLen] at hm ⊢; exact sep_ac hm, fun _ h => ⟨rfl, h⟩⟩)
+            by dsimp only [Renc, encLen] at hm ⊢; exact fcast hm, fun _ h => ⟨rfl, h⟩⟩)
       fun ⟨r, ⟨⟩⟩ m1 ⟨hr, hm1⟩ => ?_
     subst hr; dsimp only [Renc] at hm1; t_wp_unfold
     refine ⟨fun _ => ?_, fun hz => by
@@ -488,7 +403,7 @@ public theorem tls13DeriveSecret384_wp {Γ : Env}
                    (Eq (enc.At (out_ws + 1408#64)) ⋆ Eq (lblBs.At label) ⋆ Eq (thBs.At thash) ⋆
                    (region out_ws 1408 ⋆
                     region (out_ws + 1408#64 + BitVec.ofNat 64 encLen) (520 - encLen) ⋆
-                    Eq (secBs.At secret) ⋆ R)) := by ac_rfl
+                    Eq (secBs.At secret) ⋆ R)) := by sep_perm
                rw [hEq]; exact hm1,
             fun _ h => ⟨rfl, by dsimp only [bytes] at h; exact h⟩⟩)
       fun ⟨ok, ⟨⟩⟩ m2 ⟨hok1, hm2⟩ => ?_
@@ -498,7 +413,7 @@ public theorem tls13DeriveSecret384_wp {Γ : Env}
          Eq ((List.replicate Sha384.hkdfExpandWorkBytes384 0).At (out_ws + 48#64)) ⋆
          region (out_ws + 1408#64 + BitVec.ofNat 64 encLen) (520 - encLen) ⋆
          Eq (secBs.At secret) ⋆ Eq (lblBs.At label) ⋆ Eq (thBs.At thash) ⋆ R)) m2 :=
-      sep_mono (bytes_to_reg hencL) (sep_ac hm2)
+      sep_mono (bytes_to_reg hencL) (fcast hm2)
     refine stepMemzero384Arg_wp hZero hencToNat hm2Z fun m3 hm3 => ?_; t_wp_unfold
     have hm3' : (region (out_ws + 48#64) (tls13DeriveSecret384WorkBytes - 48) ⋆
         (Eq ((deriveSecret .sha384 secBs lblBs thBs).At out_ws) ⋆
@@ -510,8 +425,8 @@ public theorem tls13DeriveSecret384_wp {Γ : Env}
         rw [region_split (by decide), show out_ws + 48#64 + 1360#64 = out_ws + 1408#64 by
             rw [BitVec.add_assoc]; rfl,
           split520 _ hencLe]; simp only [sep_assoc]]
-      exact sep_mono (sep_mono2 (sep_mono2 rep0_to_reg rep0_to_reg) (fun _ h => h)) (sep_ac hm3)
-    exact hQ m3 (sep_ac hm3')
+      exact sep_mono (sep_mono2 (sep_mono2 rep0_to_reg rep0_to_reg) (fun _ h => h)) (fcast hm3)
+    exact hQ m3 (fcast hm3')
   · rw [ite_eq_right hok] at hspec
     refine Sha384.wp_call_has hEnc (fun (r, ()) m1 => r = 0#64 ∧ m1 = m)
       (by dsimp only [tls13EncodeHkdfLabelSpec, vals, Arg.val]
@@ -529,7 +444,7 @@ public theorem tls13DeriveSecret384_wp {Γ : Env}
         region (out_ws + 44#64) (tls13DeriveKeyIv384WorkBytes - 44) ⋆
         Eq (trBs.At traffic) ⋆ R) m' → Q (1#64, ()) m'
 
-public theorem tls13DeriveKeyIv384_wp {Γ : Env}
+private theorem tls13DeriveKeyIv384_wp {Γ : Env}
     (hEnc : Γ.Has "tls13_encode_hkdf_label" tls13EncodeHkdfLabelSpec)
     (hExp : Γ.Has "hkdf_expand_sha384" Sha384.hkdfExpandSha384Spec)
     (hZero : Γ.Has "sha384_memzero" Sha384.sha384MemzeroSpec) :
@@ -557,7 +472,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
   refine storeBytesAtK_wp 0 labelKey
     (R := region out_ws 1408 ⋆ region lbl_buf 32 ⋆ region (str_buf + 3#64) 5 ⋆
       Eq (trBs.At traffic) ⋆ R) (by rw [hlkLen]; decide)
-    (by rw [hlkLen, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact sep_ac hm)
+    (by rw [hlkLen, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact fcast hm)
     fun m1 hm1 => ?_
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, hlbl13] at hm1
   let encK := CbsCbb.encodeHkdfLabel 32 labelKey []
@@ -568,7 +483,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
       (Eq (encK.At lbl_buf) ⋆ Eq (labelKey.At str_buf) ⋆ Eq (([] : List UInt8).At str_buf) ⋆ R1) m2)
     (by dsimp only [tls13EncodeHkdfLabelSpec, vals, Arg.val]; rw [ite_eq_left (by decide)]
         refine ⟨labelKey, [], R1, hlkLen.symm, rfl, ?_, fun _ h => ⟨rfl, h⟩⟩
-        rw [← eq_nil_At str_buf, hlkLen]; dsimp only [R1]; exact sep_ac hm1)
+        rw [← eq_nil_At str_buf, hlkLen]; dsimp only [R1]; exact fcast hm1)
     fun ⟨r, ⟨⟩⟩ m2 ⟨hr13, hm2⟩ => ?_
   subst hr13; dsimp only [R1] at hm2
   rw [← eq_nil_At str_buf, region_split (a := out_ws) (n1 := 1392) (n2 := 16) (by decide)] at hm2
@@ -580,7 +495,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
         Eq (trBs.At traffic) ⋆ Eq (encK.At lbl_buf) ⋆ R2) m3)
     (by dsimp only [Sha384.hkdfExpandSha384Spec, vals, Arg.val]; rw [ite_eq_left (by decide)]
         exact ⟨trBs, encK, R2, htrLen, by rw [hencKL]; rfl,
-          by dsimp only [R2, bytes]; exact sep_ac hm2,
+          by dsimp only [R2, bytes]; exact fcast hm2,
           fun _ h => ⟨rfl, by dsimp only [bytes] at h; exact h⟩⟩)
     fun ⟨ok1, ⟨⟩⟩ m3 ⟨hok1, hm3⟩ => ?_
   subst hok1; dsimp only [R2] at hm3
@@ -589,17 +504,17 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
   have hm3S : (region str_buf 8 ⋆ (Eq (encK.At lbl_buf) ⋆
       region (lbl_buf + 13#64) 19 ⋆ R3a)) m3 := by
     rw [hstr35]; dsimp only [R3a]
-    exact sep_mono (sep_mono2 (bytes_to_reg hlkLen) (fun _ h => h)) (sep_ac hm3)
+    exact sep_mono (sep_mono2 (bytes_to_reg hlkLen) (fun _ h => h)) (fcast hm3)
   rw [region_split (a := str_buf) (n1 := 2) (n2 := 6) (by decide)] at hm3S
   refine storeBytesAtK_wp 0 labelIv
     (R := region (str_buf + 2#64) 6 ⋆ Eq (encK.At lbl_buf) ⋆ region (lbl_buf + 13#64) 19 ⋆ R3a)
     (by rw [hliLen]; decide)
-    (by rw [hliLen, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact sep_ac hm3S)
+    (by rw [hliLen, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact fcast hm3S)
     fun m4 hm4 => ?_
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hm4
   have hm4L32 : (region lbl_buf 32 ⋆ (Eq (labelIv.At str_buf) ⋆
       region (str_buf + 2#64) 6 ⋆ R3a)) m4 := by
-    rw [hlbl13]; exact sep_mono (sep_mono2 (bytes_to_reg hencKL) (fun _ h => h)) (sep_ac hm4)
+    rw [hlbl13]; exact sep_mono (sep_mono2 (bytes_to_reg hencKL) (fun _ h => h)) (fcast hm4)
   rw [region_split (a := lbl_buf) (n1 := 12) (n2 := 20) (by decide)] at hm4L32
   let encI := CbsCbb.encodeHkdfLabel 12 labelIv []
   have hencIL : encI.length = 12 := by rw [encodeHkdfLabel_length, hliLen]; rfl
@@ -608,7 +523,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
       (Eq (encI.At lbl_buf) ⋆ Eq (labelIv.At str_buf) ⋆ Eq (([] : List UInt8).At str_buf) ⋆ R3) m5)
     (by dsimp only [tls13EncodeHkdfLabelSpec, vals, Arg.val]; rw [ite_eq_left (by decide)]
         refine ⟨labelIv, [], R3, hliLen.symm, rfl, ?_, fun _ h => ⟨rfl, h⟩⟩
-        rw [← eq_nil_At str_buf, hliLen]; dsimp only [R3]; exact sep_ac hm4L32)
+        rw [← eq_nil_At str_buf, hliLen]; dsimp only [R3]; exact fcast hm4L32)
     fun ⟨r, ⟨⟩⟩ m5 ⟨hr12, hm5⟩ => ?_
   subst hr12; dsimp only [R3] at hm5; rw [← eq_nil_At str_buf] at hm5
   let R4a := Eq (labelIv.At str_buf) ⋆ region (lbl_buf + 12#64) 20 ⋆
@@ -616,7 +531,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
   have hm5W1376 : (region (out_ws + 32#64) 1376 ⋆
       (Eq (encI.At lbl_buf) ⋆ Eq (trBs.At traffic) ⋆ R4a)) m5 := by
     rw [rpeel 32 1360 1392 16 rfl rfl (by decide)]; dsimp only [R3a] at hm5; dsimp only [R4a]
-    exact sep_mono (sep_mono2 rep0_to_reg (fun _ h => h)) (sep_ac hm5)
+    exact sep_mono (sep_mono2 rep0_to_reg (fun _ h => h)) (fcast hm5)
   rw [rpeel 32 1372 1404 4 rfl rfl (by decide)] at hm5W1376
   let R4 := region (out_ws + 1404#64) 4 ⋆ R4a
   refine Sha384.wp_call_has hExp (fun (ok2, ()) m6 => ok2 = 1#64 ∧
@@ -624,7 +539,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
         Eq (trBs.At traffic) ⋆ Eq (encI.At lbl_buf) ⋆ R4) m6)
     (by dsimp only [Sha384.hkdfExpandSha384Spec, vals, Arg.val]; rw [ite_eq_left (by decide)]
         exact ⟨trBs, encI, R4, htrLen, by rw [hencIL]; rfl,
-          by dsimp only [R4, bytes]; exact sep_ac hm5W1376,
+          by dsimp only [R4, bytes]; exact fcast hm5W1376,
           fun _ h => ⟨rfl, by dsimp only [bytes] at h; exact h⟩⟩)
     fun ⟨ok2, ⟨⟩⟩ m6 ⟨hok2, hm6⟩ => ?_
   subst hok2; dsimp only [R4, R4a] at hm6
@@ -637,7 +552,7 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
         region_split (by decide), region_split (by decide), hstrDef]
       simp only [HmacHkdf.bv_add_ofNat_add, Nat.reduceAdd, sep_assoc]]
     exact sep_mono (sep_mono2 (sep_mono2 (sep_mono2 (bytes_to_reg hencIL)
-      (fun _ h => h)) (bytes_to_reg hliLen)) (fun _ h => h)) (sep_ac hm6)
+      (fun _ h => h)) (bytes_to_reg hliLen)) (fun _ h => h)) (fcast hm6)
   refine stepMemzero384Arg_wp hZero (n := 40) rfl hm6Z40 fun m7 hm7 => ?_
   t_wp_unfold; rw [show (1#64 : BitVec 64) &&& 1#64 = 1#64 from rfl]
   have hlen := deriveTrafficKeys_lengths .aes256GcmSha384 trBs
@@ -651,8 +566,8 @@ public theorem tls13DeriveKeyIv384_wp {Γ : Env}
         region_split (by decide), region_split (by decide), hlblDef]
       simp only [HmacHkdf.bv_add_ofNat_add, Nat.reduceAdd, sep_assoc],
       ← eq_append_off hlen.1 (by rw [hlen.1, hlen.2]; decide)]
-    exact sep_mono (sep_mono2 (sep_mono2 rep0_to_reg (fun _ h => h)) rep0_to_reg) (sep_ac hm7)
-  exact hQ m7 (sep_ac hm7')
+    exact sep_mono (sep_mono2 (sep_mono2 rep0_to_reg (fun _ h => h)) rep0_to_reg) (fcast hm7)
+  exact hQ m7 (fcast hm7')
 
 /-! ## 4. `tls13_key_schedule_sha384` Combinators, WP, & `tls13KeySched384Mod_ok` -/
 
@@ -676,7 +591,7 @@ private theorem split_tmp2384_ext (tmpWork : BitVec 64) :
     region tmpWork 2384 = (region tmpWork 48 ⋆ region (tmpWork + 48#64) Sha384.hmacSha384WorkBytes ⋆
       region (tmpWork + 1200#64) 1184) := by
   rw [show (2384 : Nat) = 48 + (1152 + 1184) from rfl, region_split (by decide),
-    region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; ac_rfl
+    region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; sep_perm
 
 private theorem collapse_tmp2384_ext {tmpWork : BitVec 64} {prkBs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hp : prkBs.length = 48)
@@ -709,16 +624,16 @@ private theorem extractSlotK384_core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
   let R1 := region (outBase + BitVec.ofNat 64 outOff) 48 ⋆ region (tmpWork + 1200#64) 1184 ⋆ R
   refine HmacHkdf.stepCall (fun (r, ()) m1 => r = 1#64 ∧ (Eq (prkBs.At tmpWork) ⋆
       Eq ((List.replicate Sha384.hmacSha384WorkBytes 0).At (tmpWork + 48#64)) ⋆ R1) m1)
-    (hExt _ m _ X (hCall R1 (sep_ac hm) rfl)) fun ⟨r, ⟨⟩⟩ m1 ⟨hr, hm1⟩ => ?_
+    (hExt _ m _ X (hCall R1 (fcast hm) rfl)) fun ⟨r, ⟨⟩⟩ m1 ⟨hr, hm1⟩ => ?_
   subst hr; dsimp only [R1] at hm1; t_wp_unfold
   let Rcp := Eq ((List.replicate Sha384.hmacSha384WorkBytes 0).At (tmpWork + 48#64)) ⋆
     region (tmpWork + 1200#64) 1184 ⋆ R
   refine stepCopy384Arg_wp hCopy (n := 48) (R := Rcp) rfl (by rw [hprkLen]; exact Nat.le_refl _)
-    (by rw [hprkLen]; decide) (by dsimp only [Rcp]; exact sep_ac hm1) fun m2 hm2 => ?_
+    (by rw [hprkLen]; decide) (by dsimp only [Rcp]; exact fcast hm1) fun m2 hm2 => ?_
   rw [List.take_of_length_le (by rw [hprkLen]; exact Nat.le_refl _)] at hm2
   t_wp_unfold; rw [show (1#64 : BitVec 64) &&& 1#64 = 1#64 from rfl]; dsimp only [Rcp] at hm2
-  exact hk m2 (sep_ac (collapse_tmp2384_ext (tmpWork := tmpWork)
-    (R := Eq (prkBs.At (outBase + BitVec.ofNat 64 outOff)) ⋆ R) hprkLen (sep_ac hm2)))
+  exact hk m2 (fcast (collapse_tmp2384_ext (tmpWork := tmpWork)
+    (R := Eq (prkBs.At (outBase + BitVec.ofNat 64 outOff)) ⋆ R) hprkLen (fcast hm2)))
 
 private theorem extractSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hExt : Γ.Has "hkdf_extract_sha384" hkdfExtract384AliasSpec)
@@ -741,9 +656,9 @@ private theorem extractSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       rw [ite_eq_left ⟨by decide, by rw [hiBv]; dsimp [Sha512.maxMsgBytes]; omega⟩]
       let Rext := region (outBase + BitVec.ofNat 64 outOff) 48 ⋆ region (tmpWork + 1200#64) 1184 ⋆ R
       exact ⟨sbs, ibs, Rext, hsLen, hiLen.trans hiBv.symm,
-        by dsimp only [Rext, bytes]; exact sep_ac hm1,
-        fun _ h => ⟨rfl, by rw [hR1]; dsimp only [Rext, bytes] at h; exact sep_ac h⟩⟩))
-    (sep_ac hm) (fun m' hm' => hk m' (sep_ac hm'))
+        by dsimp only [Rext, bytes]; exact fcast hm1,
+        fun _ h => ⟨rfl, by rw [hR1]; dsimp only [Rext, bytes] at h; exact fcast h⟩⟩))
+    (fcast hm) (fun m' hm' => hk m' (fcast hm'))
 
 private theorem extractSlotK384_alias_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hExt : Γ.Has "hkdf_extract_sha384" hkdfExtract384AliasSpec)
@@ -759,9 +674,9 @@ private theorem extractSlotK384_alias_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
     hExt hCopy (Sha384.Spec.hkdfExtractSha384_length bs bs)
     (fun R1 hm1 hR1 => Or.inr (by
       let Rext := region (outBase + BitVec.ofNat 64 outOff) 48 ⋆ region (tmpWork + 1200#64) 1184 ⋆ R
-      exact ⟨rfl, rfl, rfl, bs, Rext, hLen, by dsimp only [Rext, bytes]; exact sep_ac hm1,
-        fun _ h => ⟨rfl, by rw [hR1]; dsimp only [Rext, bytes] at h; exact sep_ac h⟩⟩))
-    (sep_ac hm) (fun m' hm' => hk m' (sep_ac hm'))
+      exact ⟨rfl, rfl, rfl, bs, Rext, hLen, by dsimp only [Rext, bytes]; exact fcast hm1,
+        fun _ h => ⟨rfl, by rw [hR1]; dsimp only [Rext, bytes] at h; exact fcast h⟩⟩))
+    (fcast hm) (fun m' hm' => hk m' (fcast hm'))
 
 private theorem deriveSecretSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDer : Γ.Has "tls13_derive_secret_sha384" tls13DeriveSecret384Spec)
@@ -789,7 +704,7 @@ private theorem deriveSecretSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     (R := region (lblStr + BitVec.ofNat 64 label.length) (64 - label.length) ⋆
       region (outBase + BitVec.ofNat 64 outOff) 48 ⋆ region tmpWork tls13DeriveSecret384WorkBytes ⋆
       region (tmpWork + 1928#64) 456 ⋆ Eq (secBs.At secret) ⋆ Eq (thBs.At thash) ⋆ R) (by omega)
-    (by rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact sep_ac hm)
+    (by rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]; exact fcast hm)
     fun m1 hm1 => ?_
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hm1; t_wp_unfold
   let R1 := region (lblStr + BitVec.ofNat 64 label.length) (64 - label.length) ⋆
@@ -805,7 +720,7 @@ private theorem deriveSecretSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         rw [ite_eq_left ⟨by omega, by omega⟩]
         exact ⟨secBs, label, thBs, R1, hSecLen, hlBv, htBv.trans hThLen.symm,
-          by dsimp only [R1]; exact sep_ac hm1, fun _ h => ⟨rfl, h⟩⟩)
+          by dsimp only [R1]; exact fcast hm1, fun _ h => ⟨rfl, h⟩⟩)
     fun ⟨r, ⟨⟩⟩ m2 ⟨hr, hm2⟩ => ?_
   subst hr; dsimp only [R1] at hm2; t_wp_unfold
   have hdsLen : (deriveSecret .sha384 secBs label thBs).length = 48 :=
@@ -815,7 +730,7 @@ private theorem deriveSecretSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     region (lblStr + BitVec.ofNat 64 label.length) (64 - label.length) ⋆
     region (tmpWork + 1928#64) 456 ⋆ R
   refine stepCopy384Arg_wp hCopy (n := 48) (R := Rcp) rfl (by rw [hdsLen]; exact Nat.le_refl _)
-    (by rw [hdsLen]; decide) (by dsimp only [Rcp]; exact sep_ac hm2) fun m3 hm3 => ?_
+    (by rw [hdsLen]; decide) (by dsimp only [Rcp]; exact fcast hm2) fun m3 hm3 => ?_
   dsimp only [Rcp] at hm3
   rw [List.take_of_length_le (by rw [hdsLen]; exact Nat.le_refl _)] at hm3
   t_wp_unfold; rw [show (1#64 : BitVec 64) &&& 1#64 = 1#64 from rfl]
@@ -825,12 +740,12 @@ private theorem deriveSecretSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     rw [show region tmpWork 2384 =
         (region tmpWork 48 ⋆ region (tmpWork + 48#64) 1880 ⋆ region (tmpWork + 1928#64) 456) by
       rw [show (2384 : Nat) = 48 + (1880 + 456) from rfl, region_split (by decide),
-        region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; ac_rfl,
+        region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; sep_perm,
       hspLbl]
     exact sep_mono (sep_mono2
       (sep_mono2 (sep_mono2 (bytes_to_reg hdsLen) (fun _ h => h)) (fun _ h => h))
-      (sep_mono2 (bytes_to_reg rfl) (fun _ h => h))) (sep_ac hm3)
-  exact hk m3 (sep_ac hm3')
+      (sep_mono2 (bytes_to_reg rfl) (fun _ h => h))) (fcast hm3)
+  exact hk m3 (fcast hm3')
 
 private theorem deriveKeyIvSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hKv : Γ.Has "tls13_derive_key_iv_aes256" tls13DeriveKeyIv384Spec)
@@ -855,24 +770,24 @@ private theorem deriveKeyIvSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
       (Eq ((tk.key ++ tk.iv).At tmpWork) ⋆
         region (tmpWork + 44#64) (tls13DeriveKeyIv384WorkBytes - 44) ⋆
         Eq (trBs.At (outBase + BitVec.ofNat 64 trOff)) ⋆ R1) m1)
-    ⟨trBs, R1, htrLen, by dsimp only [R1, vals, Arg.val]; exact sep_ac hm,
+    ⟨trBs, R1, htrLen, by dsimp only [R1, vals, Arg.val]; exact fcast hm,
       fun _ h => ⟨rfl, h⟩⟩ fun ⟨r, ⟨⟩⟩ m1 ⟨hr, hm1⟩ => ?_
   subst hr; dsimp only [R1] at hm1; t_wp_unfold
   let Rcp := region (tmpWork + 44#64) (tls13DeriveKeyIv384WorkBytes - 44) ⋆
     Eq (trBs.At (outBase + BitVec.ofNat 64 trOff)) ⋆ region (tmpWork + 1448#64) 936 ⋆ R
   refine stepCopy384Arg_wp hCopy (n := 44) (R := Rcp) rfl (by rw [htkL]; exact Nat.le_refl _)
-    (by rw [htkL]; decide) (by dsimp only [Rcp]; exact sep_ac hm1) fun m2 hm2 => ?_
+    (by rw [htkL]; decide) (by dsimp only [Rcp]; exact fcast hm1) fun m2 hm2 => ?_
   dsimp only [Rcp] at hm2; rw [List.take_of_length_le (by rw [htkL]; exact Nat.le_refl _)] at hm2
   t_wp_unfold; rw [show (1#64 : BitVec 64) &&& 1#64 = 1#64 from rfl]
   have hTmpRe : region tmpWork 2384 =
       (region tmpWork 44 ⋆ region (tmpWork + 44#64) 1404 ⋆ region (tmpWork + 1448#64) 936) := by
     rw [show (2384 : Nat) = 44 + (1404 + 936) from rfl, region_split (by decide),
-      region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; ac_rfl
+      region_split (by decide), HmacHkdf.bv_add_ofNat_add]; simp only [Nat.reduceAdd]; sep_perm
   have hm2' : (region tmpWork 2384 ⋆ (Eq ((tk.key ++ tk.iv).At (outBase + BitVec.ofNat 64 outOff)) ⋆
       Eq (trBs.At (outBase + BitVec.ofNat 64 trOff)) ⋆ R)) m2 := by
     rw [hTmpRe]; exact sep_mono (sep_mono2 (sep_mono2 (bytes_to_reg htkL) (fun _ h => h))
-      (fun _ h => h)) (sep_ac hm2)
-  exact hk m2 (sep_ac hm2')
+      (fun _ h => h)) (fcast hm2)
+  exact hk m2 (fcast hm2')
 
 /-- Functional contract for `tls13_key_schedule_sha384`. -/
 @[expose] public def tls13KeySched384EntrySpec : Spec [i64, i64, i64, i64] [i64] :=
@@ -887,7 +802,7 @@ private theorem deriveKeyIvSlotK384_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         Eq (ecdheBs.At ecdhe32) ⋆ Eq (chShBs.At ch_sh48) ⋆ Eq (chSfBs.At ch_sf48) ⋆ R) m' →
         Q (1#64, ()) m'
 
-public theorem tls13KeySched384Entry_wp {Γ : Env}
+private theorem tls13KeySched384Entry_wp {Γ : Env}
     (hZero : Γ.Has "sha384_memzero" Sha384.sha384MemzeroSpec)
     (hCopy : Γ.Has "sha384_copy_bytes" Sha384.sha384CopyBytesSpec)
     (hHash : Γ.Has "sha384_hash" Sha384.sha384HashSpec)
@@ -938,7 +853,7 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
       region_split (by decide), region_split (by decide), hzDef, hehDef, hlsDef, htmpDef]
     simp only [HmacHkdf.bv_add_ofNat_add, Nat.reduceAdd, sep_assoc]] at hm
   have hmA : (region out_ws 520 ⋆ region zero48 48 ⋆ region empty_h 48 ⋆ region lbl_str 64 ⋆
-      region tmp 2384 ⋆ Rext) m := by dsimp only [Rext]; exact sep_ac hm
+      region tmp 2384 ⋆ Rext) m := by dsimp only [Rext]; exact fcast hm
   dsimp only [Func.wp, tls13KeySched384EntryFn]; t_wp_unfold
   rw [show out_ws + (528 : BitVec 64) = zero48 from hzDef.symm,
     show out_ws + (576 : BitVec 64) = empty_h from hehDef.symm,
@@ -946,7 +861,7 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
     show out_ws + (688 : BitVec 64) = tmp from htmpDef.symm]
   refine stepMemzero384Arg_wp hZero (n := 48) rfl
     (R := region out_ws 520 ⋆ region empty_h 48 ⋆ region lbl_str 64 ⋆ region tmp 2384 ⋆ Rext)
-    (sep_ac hmA) fun m0 hm0 => ?_
+    (fcast hmA) fun m0 hm0 => ?_
   have hspTmpH : region tmp 2384 =
       (region tmp Sha384.sha384HashWorkBytes ⋆ region (tmp + 960#64) 1424) :=
     region_split (a := tmp) (n1 := 960) (n2 := 1424) (by decide)
@@ -958,23 +873,23 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
         Eq ((List.replicate Sha384.sha384HashWorkBytes 0).At tmp) ⋆ Rh) m1)
     (by dsimp only [Sha384.sha384HashSpec, vals, Arg.val]; rw [ite_eq_left (by decide)]
         refine ⟨[], Rh, rfl, ?_, fun _ h => ⟨rfl, by dsimp only [bytes] at h; exact h⟩⟩
-        dsimp only [bytes]; rw [← eq_nil_At zero48]; dsimp only [Rh, z48]; exact sep_ac hm0)
+        dsimp only [bytes]; rw [← eq_nil_At zero48]; dsimp only [Rh, z48]; exact fcast hm0)
     fun ⟨ok0, ⟨⟩⟩ m1 ⟨hok0, hm1⟩ => ?_
   subst hok0; dsimp only [Rh] at hm1; rw [← eq_nil_At zero48] at hm1
   have hm1M : (region tmp 2384 ⋆ (Eq (Tls13Hash.sha384.emptyHash.At empty_h) ⋆ Eq (z48.At zero48) ⋆
       region out_ws 520 ⋆ region lbl_str 64 ⋆ Rext)) m1 := by
-    rw [hspTmpH]; exact sep_mono (sep_mono2 rep0_to_reg (fun _ h => h)) (sep_ac hm1)
+    rw [hspTmpH]; exact sep_mono (sep_mono2 rep0_to_reg (fun _ h => h)) (fcast hm1)
   rw [show region out_ws 520 = region (out_ws + 0#64) 520 by simp,
     rpeel 0 48 48 472 rfl rfl (by decide)] at hm1M
   refine extractSlotK384_alias_wp hExt hCopy (outOff := 0) (bs := z48)
     (R := region (out_ws + 48#64) 472 ⋆ region lbl_str 64 ⋆
       Eq (Tls13Hash.sha384.emptyHash.At empty_h) ⋆ Rext)
-    List.length_replicate (sep_ac hm1M) fun m2 hm2 => ?_
+    List.length_replicate (fcast hm1M) fun m2 hm2 => ?_
   rw [hks0, show out_ws + 0#64 = out_ws from BitVec.add_zero out_ws,
     rpeel 48 48 96 424 rfl rfl (by decide)] at hm2
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 48) (thashLen := 48)
     (R := region (out_ws + 96#64) 424 ⋆ Eq (z48.At zero48) ⋆ Rext)
-    (by decide) hl0 (Tls13Hash.emptyHash_length .sha384) (by decide) (sep_ac hm2) fun m3 hm3 => ?_
+    (by decide) hl0 (Tls13Hash.emptyHash_length .sha384) (by decide) (fcast hm2) fun m3 hm3 => ?_
   rw [hks1, rpeel 96 48 144 376 rfl rfl (by decide)] at hm3; t_wp_unfold
   rw [show out_ws + (48 : BitVec 64) = out_ws + 48#64 from rfl]
   let R_p1 := Eq ((ks.earlySecret ++ ks.derivedEarly).At out_ws) ⋆
@@ -984,30 +899,30 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
     (R := region (out_ws + 144#64) 376 ⋆ region lbl_str 64 ⋆ Eq (ks.earlySecret.At out_ws) ⋆
       Eq (Tls13Hash.sha384.emptyHash.At empty_h) ⋆ Eq (z48.At zero48) ⋆
       region (out_ws + 520#64) 8 ⋆ Eq (chShBs.At ch_sh48) ⋆ Eq (chSfBs.At ch_sf48) ⋆ R)
-    hl1 hecdheL (by decide) (by dsimp only [Rext] at hm3; exact sep_ac hm3) fun m4 hm4 => ?_
+    hl1 hecdheL (by decide) (by dsimp only [Rext] at hm3; exact fcast hm3) fun m4 hm4 => ?_
   rw [hks2] at hm4
   have hm4P : (Eq (ks.handshakeSecret.At (out_ws + 96#64)) ⋆ region (out_ws + 144#64) 376 ⋆
       region tmp 2384 ⋆ region lbl_str 64 ⋆ Eq (Tls13Hash.sha384.emptyHash.At empty_h) ⋆
       Eq (z48.At zero48) ⋆ Eq (chShBs.At ch_sh48) ⋆ Eq (chSfBs.At ch_sf48) ⋆ R_p1) m4 := by
-    dsimp only [R_p1]; rw [← eq_append_off hl0 (by rw [hl0, hl1]; decide)]; exact sep_ac hm4
+    dsimp only [R_p1]; rw [← eq_append_off hl0 (by rw [hl0, hl1]; decide)]; exact fcast hm4
   rw [rpeel 144 48 192 328 rfl rfl (by decide)] at hm4P; t_wp_unfold
   rw [show out_ws + (96 : BitVec 64) = out_ws + 96#64 from rfl]
   let R_sh := Eq (Tls13Hash.sha384.emptyHash.At empty_h) ⋆ Eq (z48.At zero48) ⋆
     Eq (chSfBs.At ch_sf48) ⋆ R_p1
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 144) (thashLen := 48)
     (R := region (out_ws + 192#64) 328 ⋆ R_sh) (by decide) hl2 hchShL (by decide)
-    (by dsimp only [R_sh]; exact sep_ac hm4P) fun m5 hm5 => ?_
+    (by dsimp only [R_sh]; exact fcast hm4P) fun m5 hm5 => ?_
   rw [hks3, rpeel 192 48 240 280 rfl rfl (by decide)] at hm5
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 192) (thashLen := 48)
     (R := region (out_ws + 240#64) 280 ⋆ Eq (ks.clientHsTraffic.At (out_ws + 144#64)) ⋆ R_sh)
-    (by decide) hl2 hchShL (by decide) (sep_ac hm5) fun m6 hm6 => ?_
+    (by decide) hl2 hchShL (by decide) (fcast hm5) fun m6 hm6 => ?_
   rw [hks4, rpeel 240 48 288 232 rfl rfl (by decide)] at hm6
   let R_dhs := region (out_ws + 288#64) 232 ⋆ Eq (ks.clientHsTraffic.At (out_ws + 144#64)) ⋆
     Eq (ks.serverHsTraffic.At (out_ws + 192#64)) ⋆ Eq (chShBs.At ch_sh48) ⋆
     Eq (z48.At zero48) ⋆ Eq (chSfBs.At ch_sf48) ⋆ R_p1
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 240) (thashLen := 48) (R := R_dhs)
     (by decide) hl2 (Tls13Hash.emptyHash_length .sha384) (by decide)
-    (by dsimp only [R_dhs, R_sh] at hm6 ⊢; exact sep_ac hm6) fun m7 hm7 => ?_
+    (by dsimp only [R_dhs, R_sh] at hm6 ⊢; exact fcast hm6) fun m7 hm7 => ?_
   rw [hks5] at hm7; dsimp only [R_dhs] at hm7
   let pfx0_5 := ks.earlySecret ++ ks.derivedEarly ++ ks.handshakeSecret ++ ks.clientHsTraffic ++
     ks.serverHsTraffic ++ ks.derivedHs
@@ -1022,13 +937,13 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
     region (out_ws + 520#64) 8 ⋆ Eq (ecdheBs.At ecdhe32) ⋆ Eq (chShBs.At ch_sh48) ⋆ R
   have hm7P : (Eq (ks.derivedHs.At (out_ws + 240#64)) ⋆ region (out_ws + 288#64) 232 ⋆
       region tmp 2384 ⋆ region lbl_str 64 ⋆ Eq (z48.At zero48) ⋆ Eq (chSfBs.At ch_sf48) ⋆
-      R_p2) m7 := by dsimp only [R_p2, R_p1] at hm7 ⊢; exact sep_ac hm7
+      R_p2) m7 := by dsimp only [R_p2, R_p1] at hm7 ⊢; exact fcast hm7
   rw [rpeel 288 48 336 184 rfl rfl (by decide)] at hm7P; t_wp_unfold
   rw [show out_ws + (240 : BitVec 64) = out_ws + 240#64 from rfl]
   refine extractSlotK384_wp hExt hCopy (outOff := 288) (ikmLen := 48) (sbs := ks.derivedHs)
     (ibs := z48)
     (R := region (out_ws + 336#64) 184 ⋆ region lbl_str 64 ⋆ Eq (chSfBs.At ch_sf48) ⋆ R_p2)
-    hl9 List.length_replicate (by decide) (sep_ac hm7P) fun m8 hm8 => ?_
+    hl9 List.length_replicate (by decide) (fcast hm7P) fun m8 hm8 => ?_
   rw [hks6, rpeel 336 48 384 136 rfl rfl (by decide)] at hm8; t_wp_unfold
   rw [show out_ws + (288 : BitVec 64) = out_ws + 288#64 from rfl]
   let R_sf := Eq (pfx0_5.At out_ws) ⋆ Eq (z48.At zero48) ⋆
@@ -1037,25 +952,25 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
   have hm8P : (region (out_ws + 336#64) 48 ⋆ region tmp 2384 ⋆ region lbl_str 64 ⋆
       Eq (ks.masterSecret.At (out_ws + 288#64)) ⋆ Eq (chSfBs.At ch_sf48) ⋆
       (region (out_ws + 384#64) 136 ⋆ R_sf)) m8 := by
-    dsimp only [R_sf]; rw [hP0_5]; dsimp only [R_p2] at hm8; exact sep_ac hm8
+    dsimp only [R_sf]; rw [hP0_5]; dsimp only [R_p2] at hm8; exact fcast hm8
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 336) (thashLen := 48)
     (R := region (out_ws + 384#64) 136 ⋆ R_sf) (by decide) hl10 hchSfL (by decide)
     hm8P fun m9 hm9 => ?_
   rw [hks7, rpeel 384 48 432 88 rfl rfl (by decide)] at hm9
   refine deriveSecretSlotK384_wp hDer hCopy (outOff := 384) (thashLen := 48)
     (R := region (out_ws + 432#64) 88 ⋆ Eq (ks.clientAppTraffic.At (out_ws + 336#64)) ⋆ R_sf)
-    (by decide) hl10 hchSfL (by decide) (sep_ac hm9) fun m10 hm10 => ?_
+    (by decide) hl10 hchSfL (by decide) (fcast hm9) fun m10 hm10 => ?_
   rw [hks8, rpeel 432 44 476 44 rfl rfl (by decide)] at hm10
   let R_kv := region lbl_str 64 ⋆ Eq (ks.masterSecret.At (out_ws + 288#64)) ⋆
     Eq (chSfBs.At ch_sf48) ⋆ R_sf
   refine deriveKeyIvSlotK384_wp hKv hCopy (outOff := 432) (trOff := 336)
     (R := region (out_ws + 476#64) 44 ⋆ Eq (ks.serverAppTraffic.At (out_ws + 384#64)) ⋆ R_kv)
-    hl11 (by dsimp only [R_kv]; exact sep_ac hm10) fun m11 hm11 => ?_
+    hl11 (by dsimp only [R_kv]; exact fcast hm10) fun m11 hm11 => ?_
   rw [hks9] at hm11
   refine deriveKeyIvSlotK384_wp hKv hCopy (outOff := 476) (trOff := 384)
     (R := Eq (ks.clientAppTraffic.At (out_ws + 336#64)) ⋆
       Eq ((ks.clientAppKeys.key ++ ks.clientAppKeys.iv).At (out_ws + 432#64)) ⋆ R_kv)
-    hl12 (sep_ac hm11) fun m12 hm12 => ?_
+    hl12 (fcast hm11) fun m12 hm12 => ?_
   rw [hks10] at hm12; dsimp only [R_kv, R_sf] at hm12; t_wp_unfold
   let sfx6_10 := ks.masterSecret ++ ks.clientAppTraffic ++ ks.serverAppTraffic ++
     (ks.clientAppKeys.key ++ ks.clientAppKeys.iv) ++ (ks.serverAppKeys.key ++ ks.serverAppKeys.iv)
@@ -1076,7 +991,7 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
     region tmp 2384 ⋆ Eq (ecdheBs.At ecdhe32) ⋆ Eq (chShBs.At ch_sh48) ⋆ Eq (chSfBs.At ch_sf48) ⋆ R
   refine stepMemzero384Arg_wp hZero (n := 8) (R := Rz8) rfl
     (by dsimp only [Rz8]; rw [hS6_10, show out_ws + (520 : BitVec 64) = out_ws + 520#64 from rfl]
-        exact sep_ac hm12) fun m13 hm13 => ?_
+        exact fcast hm12) fun m13 hm13 => ?_
   dsimp only [Rz8] at hm13
   have hm13Scr : (region zero48 2544 ⋆ (Eq (pfx0_5.At out_ws) ⋆ Eq (sfx6_10.At (out_ws + 288#64)) ⋆
       Eq ((List.replicate 8 0).At (out_ws + 520#64)) ⋆ Eq (ecdheBs.At ecdhe32) ⋆
@@ -1089,7 +1004,7 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
     dsimp only [z48] at hm13
     exact sep_mono (sep_mono2 (sep_mono2 (sep_mono2 rep0_to_reg
       (bytes_to_reg (Tls13Hash.emptyHash_length .sha384))) (fun _ h => h)) (fun _ h => h))
-      (sep_ac hm13)
+      (fcast hm13)
   refine stepMemzero384Arg_wp hZero (n := 2544) rfl hm13Scr fun m14 hm14 => ?_
   t_wp_unfold; rw [hzDef] at hm14; refine hQ m14 ?_
   rw [show Eq ((tls13KeySched384Out ecdheBs chShBs chSfBs).At out_ws) =
@@ -1101,7 +1016,7 @@ public theorem tls13KeySched384Entry_wp {Γ : Env}
       (by simp [pfx0_5, hl0, hl1, hl2, hl3, hl4, hl9])
       (by simp [pfx0_5, sfx6_10, hl0, hl1, hl2, hl3, hl4, hl9, hl10, hl11, hl12,
         hl13k, hl13i, hl14k, hl14i])).symm]
-  exact sep_ac hm14
+  exact fcast hm14
 
 /-- Canonical 24-entry specification table for `tls13KeySched384Mod`. -/
 @[expose] public def tls13KeySched384SpecTbl : List SpecEntry :=
@@ -1201,7 +1116,7 @@ public theorem tls13KeySched384Mod_ok : ModuleOk tls13KeySched384Env tls13KeySch
     SpecEntry.Impl.of (tls13DeriveKeyIv384_wp h20 h19 h7),
     SpecEntry.Impl.of (tls13KeySched384Entry_wp h7 h8 h13 h18 h21 h22), trivial⟩
 
-public theorem tls13KeySched384Env_sat : tls13KeySched384Env.Sat tls13KeySched384SpecTbl :=
+private theorem tls13KeySched384Env_sat : tls13KeySched384Env.Sat tls13KeySched384SpecTbl :=
   Env.Sat.ofTable_self (nodup_of_checkAcyclic tls13KeySched384Mod_acyclic rfl)
 
 public theorem tls13KeySched384Env_has_entry :

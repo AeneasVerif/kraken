@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -282,24 +282,14 @@ end
 
 public section
 
-theorem bv64_add_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
 theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := (ProofKit.bv64_sub_of_le h).1
 
-theorem bv64_u8_ofNat_id {b : BitVec 64} (hb : b.toNat < 256) :
+private theorem bv64_u8_ofNat_id {b : BitVec 64} (hb : b.toNat < 256) :
     (UInt8.ofNat b.toNat).toNat = b.toNat := by simp [UInt8.ofNat, Nat.mod_eq_of_lt hb]
-
-theorem u8_load_take {src : List UInt8} {n i : Nat} (hn : n ≤ src.length) (hi : i < n) :
-    (src.take n)[i]'(by simp [List.length_take_of_le hn]; exact hi) =
-      src[i]'(Nat.lt_of_lt_of_le hi hn) := List.getElem_take
 
 theorem bv64_load_setWidth_lt (b : UInt8) : (BitVec.setWidth 64 b.toBitVec).toNat < 256 :=
   ProofKit.u8_zext64_lt256 b.toBitVec
-
-theorem bv64_load_u8_ofNat (b : UInt8) : UInt8.ofNat (BitVec.setWidth 64 b.toBitVec).toNat = b :=
-  ProofKit.bv64_load_u8_ofNat_eq b
 
 theorem optPos_ne_err {p : Nat} (hp : p < 2 ^ 64 - 1) :
     jsonOptPosVal (some p) ≠ 0xffffffffffffffff#64 := by
@@ -324,14 +314,6 @@ theorem bytesOf_three_i64 (a b c : BitVec 64) :
   simp only [bytesOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, toBits]
   rw [show i64.bytes = 8 from rfl, show 8 * 8 = 64 from rfl, BitVec.setWidth_eq,
     BitVec.setWidth_eq, BitVec.setWidth_eq, List.append_assoc]
-
-theorem u8_load_iff_eq {src : List UInt8} {len pos : BitVec 64} {k : Nat} {v : UInt8}
-    (hlen : len.toNat ≤ src.length) (_hltMax : len.toNat < 2 ^ 64 - 1)
-    (hk : pos.toNat + k < len.toNat) (hkBv : (pos + BitVec.ofNat 64 k).toNat = pos.toNat + k) :
-    (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
-        ((src.drop (pos + BitVec.ofNat 64 k).toNat).take 1))) = BitVec.ofNat 64 v.toNat) ↔
-      (src.take len.toNat)[pos.toNat + k]'(by rw [List.length_take_of_le hlen]; exact hk) = v :=
-  ProofKit.u8_slice_load_eq_iff hlen hk hkBv v
 
 theorem u8_of_ofInt (src : List UInt8) (i : Nat) (hi : i < src.length) :
     UInt8.ofNat (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((src.drop i).take 1)))).toNat =
@@ -359,46 +341,38 @@ theorem u8_load_eq_iff (src : List UInt8) (i : Nat) (hi : i < src.length)
     BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((src.drop i).take 1))) = BitVec.ofNat 64 k ↔
       src[i]'hi = UInt8.ofNat k := ProofKit.u8_load_eq_nat_iff src hi k hk
 
-theorem bv64_add_one_toNat {n : Nat} (hn : n + 1 < 2 ^ 64) :
+private theorem bv64_add_one_toNat {n : Nat} (hn : n + 1 < 2 ^ 64) :
     (BitVec.ofNat 64 n + 1#64).toNat = n + 1 := by
   simp [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_succ_lt hn), Nat.mod_eq_of_lt hn]
 
-theorem bv64_add_const_toNat {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
+private theorem bv64_add_const_toNat {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
     (hkLt : k < 2 ^ 64) : (p + BitVec.ofNat 64 k).toNat = p.toNat + k := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkLt, Nat.mod_eq_of_lt hk]
 
-theorem bv64_add_const_eq {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
+private theorem bv64_add_const_eq {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
     (hkLt : k < 2 ^ 64) : p + BitVec.ofNat 64 k = BitVec.ofNat 64 (p.toNat + k) :=
   bv64_eq_ofNat hk (bv64_add_const_toNat hk hkLt)
 
 theorem bv64_add1_toNat {p : BitVec 64} (hp : p.toNat + 1 < 2 ^ 64) :
     (p + 1#64).toNat = p.toNat + 1 := bv64_add_const_toNat hp (by decide)
 
-theorem bv64_add1_eq {p : BitVec 64} (hp : p.toNat + 1 < 2 ^ 64) :
+private theorem bv64_add1_eq {p : BitVec 64} (hp : p.toNat + 1 < 2 ^ 64) :
     p + 1#64 = BitVec.ofNat 64 (p.toNat + 1) := bv64_add_const_eq hp (by decide)
-
-theorem bv64_sub_le_iff {len p : BitVec 64} {k : Nat} (hp : p.toNat ≤ len.toNat) (hk : k < 2 ^ 64) :
-    (len - p ≤ BitVec.ofNat 64 k) ↔ len.toNat - p.toNat ≤ k := by
-  rw [BitVec.le_def, bv64_sub_toNat hp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
 
 theorem bv64_sub_lt_iff {len p : BitVec 64} {k : Nat} (hp : p.toNat ≤ len.toNat) (hk : k < 2 ^ 64) :
     (BitVec.ofNat 64 k < len - p) ↔ k < len.toNat - p.toNat := by
   rw [BitVec.lt_def, bv64_sub_toNat hp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
 
-theorem jsonExpDigitPos_le (bs : List UInt8) (p : Nat) :
+private theorem jsonExpDigitPos_le (bs : List UInt8) (p : Nat) :
     jsonExpDigitPos bs p ≤ p + 2 := by
   unfold jsonExpDigitPos; split <;> (try split) <;> omega
 
 private theorem bv64_u8_beq_iff {b : BitVec 64} (hb : b.toNat < 256) (k : UInt8) :
     (UInt8.ofNat b.toNat == k) = (b == BitVec.ofNat 64 k.toNat) := by
-  apply Bool.eq_iff_iff.mpr
   have hk64 : k.toNat < 2 ^ 64 := Nat.lt_trans k.toNat_lt (by decide)
-  simp only [beq_iff_eq, ← UInt8.toNat_inj, bv64_u8_ofNat_id hb]
-  exact ⟨fun h => BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]; exact h),
-    fun h => by
-      have := congrArg BitVec.toNat h
-      rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64] at this⟩
+  apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq, BvBits.u8_eq_iff, bv64_u8_ofNat_id hb]
+  exact ⟨fun h => ProofKit.bv64_eq_ofNat_of_lt hk64 h,
+    fun h => by simpa [Nat.mod_eq_of_lt hk64] using congrArg BitVec.toNat h⟩
 
 private theorem bv64_add_lt_of_not_sub_le {len p : BitVec 64} {k : Nat}
     (hp : p.toNat ≤ len.toNat) (hk : k < 2 ^ 64) (hc : ¬ len - p ≤ BitVec.ofNat 64 k) :
@@ -1148,7 +1122,7 @@ theorem jsonScanStr_step0_eof {bs : List UInt8} {st : Nat} :
     jsonScanStrAtPos bs bs.length st = none := by
   simp [jsonScanStrAtPos, jsonScanStrLoop]
 
-theorem jsonScanStrEscape_map (bs : List UInt8) (f : Nat → Option Nat) (p : Nat) :
+private theorem jsonScanStrEscape_map (bs : List UInt8) (f : Nat → Option Nat) (p : Nat) :
     jsonScanStrEscape bs f p =
       match jsonScanStrEscape bs some p with | none => none | some np => f np := by
   unfold jsonScanStrEscape

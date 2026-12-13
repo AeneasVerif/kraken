@@ -23,6 +23,7 @@ functions of `barevm_module` directly against `Bare.Rom` (`encodeRom`/`decodeRom
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -210,7 +211,7 @@ theorem encodeRom_node_b (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
   have h := decodeU64At_append_exact (r.nodes[tid]'htid).b pre8 post
   rw [heq, ← hsz8]; unfold encodeRomNode; simpa [pre8, ba_append_assoc] using h
 
-theorem encodeRom_tag_u64 (r : BareRom) {idx : Nat} (hidx : idx < r.tags.size) :
+private theorem encodeRom_tag_u64 (r : BareRom) {idx : Nat} (hidx : idx < r.tags.size) :
     decodeU64At (encodeRom r) (24 + 16 * r.nodes.size + 8 * idx) =
       some (r.tags[idx]'hidx, 24 + 16 * r.nodes.size + 8 * idx + 8) := by
   have hlt : idx < r.tags.toList.length := by simpa using hidx
