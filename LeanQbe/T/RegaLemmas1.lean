@@ -95,9 +95,10 @@ public theorem array64_toRegion (a : BitVec 64) (xs : List (BitVec 64)) (f : Mem
   | none => True
   | some (.cmp _ lhs rhs _) => symArgScopeOk nv lhs = true ∧ symArgScopeOk nv rhs = true
 
-@[simp] public theorem FlagFactOk_none (T : Target) (G : VCtx) (s : T.mach.MData) :
+@[simp] private theorem FlagFactOk_none (T : Target) (G : VCtx) (s : T.mach.MData) :
     FlagFactOk T G s none = True := rfl
-@[simp] public theorem FlagFactScope_none (nv : Nat) : FlagFactScope nv none = True := rfl
+@[simp] private theorem FlagFactScope_none (nv : Nat) :
+    FlagFactScope nv none = True := rfl
 
 @[expose] public def SlotEntry.sas : SlotEntry → List SymArg
   | .gpr sas => sas | .gprZ sas => sas.map (·.1) | .vec _ sas => sas
@@ -608,25 +609,25 @@ variable {G G' : VCtx} {sa : SymArg}
   (hT : ∀ x, sa = .var x → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → ⟨t, v, x⟩ ∈ G')
 include hT
 
-public theorem GprSym.tr {w : BitVec 64} (h : GprSym G' w sa) : GprSym G w sa := by
+private theorem GprSym.tr {w : BitVec 64} (h : GprSym G' w sa) : GprSym G w sa := by
   cases sa <;> first | exact h | exact fun t v hm => h t v (hT _ rfl t v hm)
 public theorem SymZ.tr {w : BitVec 64} (h : SymZ G' w sa) : SymZ G w sa := by
   cases sa with
   | var x => exact fun t v hm => h t v (hT x rfl t v hm)
   | _ => trivial
-public theorem VecSym.tr {sw : SlotWidth} {bv : BitVec 512} (h : VecSym G' sw bv sa) :
+private theorem VecSym.tr {sw : SlotWidth} {bv : BitVec 512} (h : VecSym G' sw bv sa) :
     VecSym G sw bv sa := by
   cases sa <;> first | exact h | exact fun t v hm => h t v (hT _ rfl t v hm)
-public theorem FlagSym.tr {b : Bool} (h : FlagSym G' b sa) : FlagSym G b sa := by
+private theorem FlagSym.tr {b : Bool} (h : FlagSym G' b sa) : FlagSym G b sa := by
   cases sa <;> first | exact h | exact fun t v hm => h t v (hT _ rfl t v hm)
-public theorem VecTy.tr (h : VecTy G' sa) : VecTy G sa := by
+private theorem VecTy.tr (h : VecTy G' sa) : VecTy G sa := by
   cases sa <;> first | exact h | exact fun t v hm => h t v (hT _ rfl t v hm)
-public theorem SymBits.tr {w : Nat} {bv : BitVec w} (h : SymBits G' w bv sa) :
+private theorem SymBits.tr {w : Nat} {bv : BitVec w} (h : SymBits G' w bv sa) :
     SymBits G w bv sa := by
   cases sa with
   | var x => exact fun v hm => h v (hT x rfl (.bits w) v hm)
   | _ => exact h
-public theorem RegLocOk.tr {R V C D : Type} {M : Machine R V C D} {s : M.MData}
+private theorem RegLocOk.tr {R V C D : Type} {M : Machine R V C D} {s : M.MData}
     {rl : RegLoc R V C} (h : RegLocOk M G' s sa rl) : RegLocOk M G s sa rl := by
   cases rl with
   | gpr _ => exact GprSym.tr hT h
@@ -635,7 +636,7 @@ public theorem RegLocOk.tr {R V C D : Type} {M : Machine R V C D} {s : M.MData}
   | flag _ => exact FlagSym.tr hT h
 end Tr
 
-public theorem SlotOk.tr {G G' : VCtx} {i : Nat} {se : SlotEntry}
+private theorem SlotOk.tr {G G' : VCtx} {i : Nat} {se : SlotEntry}
     (hT : ∀ sa ∈ se.sas, ∀ x, sa = .var x → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → ⟨t, v, x⟩ ∈ G')
     (h : SlotOk G' σ i se) : SlotOk G σ i se := by
   cases se with
@@ -702,7 +703,7 @@ public theorem bindAbiParams_memDefs {I : Isa} :
     dsimp only [bindAbiParams] at h; obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
     exact (bindAbiParams_memDefs h).trans rfl
 
-public theorem keepRegLoc_frame {gClob : List T.Reg} {vClob : List T.VReg} {fClob : FlagMask}
+private theorem keepRegLoc_frame {gClob : List T.Reg} {vClob : List T.VReg} {fClob : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' gClob vClob fClob) {sa : SymArg}
     {rl : RegLoc T.Reg T.VReg T.Cond} (hk : keepRegLoc T.toIsa gClob vClob fClob rl = true)
     (h : RegLocOk T.mach G s sa rl) : RegLocOk T.mach G s' sa rl := by
@@ -903,7 +904,7 @@ public theorem isMoveGpr_scratch {saved : List T.Reg} {r : T.Reg} (h : r ∈ T.f
 public theorem isMoveGpr_of_alloc {saved : List T.Reg} {r : T.Reg}
     (h : isAllocGpr T.toIsa saved r = true) :
     isMoveGpr T.toIsa saved r = true := by dsimp only [isMoveGpr]; simp [h]
-public theorem Agree.frame (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vClob : List T.VReg}
+private theorem Agree.frame (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vClob : List T.VReg}
     {fClob : FlagMask} (hfr : T.mach.Frame T.gpr.condReads s s' gClob vClob fClob)
     (hk : ∀ p ∈ st.regs, keepRegLoc T.toIsa gClob vClob fClob p.2 = true)
     (hz : ∀ r ∈ st.zeroExt32, T.mach.getGpr s' r = ((T.mach.getGpr s' r).setWidth 32).setWidth 64)
@@ -993,13 +994,13 @@ private theorem VecSym.setW {sw : SlotWidth} {bv bv' : BitVec 512} {sa : SymArg}
     exact ⟨h1, by
       rw [← BitVec.setWidth_setWidth_of_le bv' h1, he, BitVec.setWidth_setWidth_of_le bv h1, h2]⟩
   | _ => exact h
-public theorem VecSym.widen {sw sw' : SlotWidth} {bv : BitVec 512} {sa : SymArg}
+private theorem VecSym.widen {sw sw' : SlotWidth} {bv : BitVec 512} {sa : SymArg}
     (hle : sw.bits ≤ sw'.bits) (h : VecSym G sw bv sa) : VecSym G sw' bv sa := by
   cases sa with
   | var x => exact fun t v hm => ⟨Nat.le_trans (h t v hm).1 hle, (h t v hm).2⟩
   | immVec w c => exact ⟨Nat.le_trans h.1 hle, h.2⟩
   | _ => exact h
-public theorem VecSym.narrow (hA : Agree T G nv st s σ) {sw w wsa : SlotWidth} {bv : BitVec 512}
+private theorem VecSym.narrow (hA : Agree T G nv st s σ) {sw w wsa : SlotWidth} {bv : BitVec 512}
     {sa : SymArg} (hw : symArgWidth st.vecWidths sa = some wsa) (hle : wsa.bits ≤ w.bits)
     (h : VecSym G sw bv sa) : VecSym G w bv sa := by
   cases sa with
@@ -1020,14 +1021,14 @@ private theorem FlagSym.toGpr {b : Bool} {w : BitVec 64} {sa : SymArg} (hb : Gpr
   | _ => exact h.elim
 
 /-- The frame memory outside slots `[i, i + k)`. -/
-public abbrev Rest (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData) (ra : T.mach.Addr)
+private abbrev Rest (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData) (ra : T.mach.Addr)
     (n : Nat) (Rf : Mem 64 → Prop) (m : Mem 64) (σ : List (BitVec 64)) (i k : Nat)
     (zl : Bool := false) : Mem 64 → Prop :=
   Eq m ⋆ ((array64 (baseZ T hints s₀ zl) (σ.take i) ⋆
     array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * (i + k))) (σ.drop (i + k))) ⋆
       FrZ T hints s₀ ra n Rf zl)
 
-public theorem Inv.window {zl : Bool} (hI : Inv T hints s₀ ra n Rf m s σ zl) {i k : Nat}
+private theorem Inv.window {zl : Bool} (hI : Inv T hints s₀ ra n Rf m s σ zl) {i k : Nat}
     (h : i + k ≤ σ.length) : T.mach.mem s =⋆ array64
     (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) (slice σ i k) ⋆
       Rest T hints s₀ ra n Rf m σ i k zl := by
@@ -1828,7 +1829,7 @@ public theorem locVal_of_locOk {G : VCtx} {s : T.mach.MData} {σ : List (BitVec 
         exact Or.inl ⟨⟨bv, h1, Nat.le_trans hle hww, immVec_vecHolds hle he⟩, trivial⟩
       | _ => exact hok.elim
     | float f =>
-      simp only [toSymArg, Option.map_eq_some_iff] at hsa
+      dsimp only [toSymArg] at hsa; rw [Option.map_eq_some_iff] at hsa
       obtain ⟨w', hw', rfl⟩ := hsa
       have hle := (vecWidth?_spec hw').1
       cases loc with

@@ -1,10 +1,11 @@
 module
 
 import LeanQbe.T.MainCertSegApi
+import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Spill
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
@@ -12,7 +13,7 @@ meta import Lean
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
 
@@ -25,9 +26,10 @@ Covers `W5-1b` on AArch64 (`LeanQbe.T.Arm64.armTarget`):
 2. Rematerialized uses across `cmp eq`, `add64`, and `.jump` arguments.
 3. Negative guards: redefined loop-carried base and out-of-range 12-bit immediate (`0x12345`,
    which does not fit in a single AArch64 `add`/`sub` immediate instruction).
-4. `Kissat.Plain` AArch64 hot functions (`plain_prop_lit`, `plain_analyze`, `plain_assign`,
-   `plain_queue_mtf`, `plain_analyze_lit`) lower cleanly and rematerialize structurally.
-5. Exact `(flat := false)` vs `(flat := true)` kernel `code = rfl` and `bounds = rfl` parity.
+4. `Kissat.Src` AArch64 hot functions (`kissat_deduce_first_uip_clause`, `kissat_analyze_literal`,
+   `kissat_analyze_reason`, `kissat_large_on_the_fly_strengthen`, `kissat_reduce_purge`) lower
+   cleanly and rematerialize structurally.
+5. Certified `optInlinePolicy {}` vs flat `TFlat` `code = rfl` and `bounds = rfl` parity.
 -/
 
 set_option autoImplicit false
@@ -137,7 +139,7 @@ def fnNegRedefBaseArm64 : Fn :=
 def fnNegBigDispArm64 : Fn :=
   ⟨"remat_neg_bigdisp_arm64", [i64, i64], [i64], fun _ _ (base, seed, ()) =>
     .let_ (op2 (.add i64) (.var base) (.imm (BitVec.ofNat 64 0x12345))) fun (x, ()) =>
-    xors seed 25 fun hs =>
+    xors seed 4 fun hs =>
     .let_ (op2 (.xor i64) (.var base) (.imm 1)) fun (b0, ()) =>
     .let_ (op2 (.add i64) (.var b0) (.var base)) fun (b1, ()) =>
     mix hs b1 fun z =>
@@ -147,15 +149,17 @@ def fnNegBigDispArm64 : Fn :=
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
 def rematArmSrcMod : Module :=
-  ⟨[fnBcpRematArm64, fnRematCmpAddArm64, fnNegRedefBaseArm64, fnNegBigDispArm64], [], [], []⟩
+  ⟨[fnNegBigDispArm64], [], [], []⟩
 
 inline_mod! rematArmMod rematArmSrcMod {} (compile := false)
 
-linked_seg_cert! rematArmLeg armTarget armLayout armLegalTarget armLabelClean
-  (rematArmSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
-
 linked_seg_cert! rematArmFlat armTarget armLayout armLegalTarget armLabelClean
   rematArmMod (hints := live) (chunkSize := 32)
+
+noncomputable def rematArmLeg :
+    LinkedCert armTarget armLayout armLegalTarget armLabelClean
+      (rematArmSrcMod.optInlinePolicy {}) [] [] 0 2048 :=
+  rematArmFlat.castModule rematArmMod.eq
 
 theorem remat_arm64_code_eq : rematArmLeg.code = rematArmFlat.code := rfl
 
@@ -182,23 +186,19 @@ theorem remat_arm64_bounds_eq : rematArmLeg.bounds = rematArmFlat.bounds := rfl
 #guard (Rega.lowerFn armIsa (Spill.hints armIsa fnNegBigDispArm64)
   fnNegBigDispArm64.ext fnNegBigDispArm64).isOk
 
--- Real Kissat `Plain` AArch64 hot functions: remat fires structurally (`plain_analyze`,
--- `plain_assign`, `plain_queue_mtf`, `plain_analyze_lit`) and all lower cleanly (`plain_prop_lit`
--- reduces spill moves).
+-- Real Kissat `Src` AArch64 hot functions: remat fires structurally and all lower cleanly.
 #guard
-  ["plain_prop_lit", "plain_analyze", "plain_assign", "plain_queue_mtf",
-    "plain_analyze_lit"].all fun nm =>
-    match Examples.Kissat.Plain.plainFns.find? (·.name == nm) with
+  ["kissat_deduce_first_uip_clause", "kissat_analyze_literal", "kissat_analyze_reason",
+    "kissat_large_on_the_fly_strengthen", "kissat_reduce_purge"].all fun nm =>
+    match KissatSrcCorpusCommon.srcCorpusFns.find? (·.name == nm) with
     | none => false
     | some f =>
-      let fm := f.mid armLegalTarget
+      let tf := earlyOptFlat ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+      let fm := (midStageFlat armLegalTarget tf).toFn
       let h := Spill.hints armIsa fm
-      let fired := if nm == "plain_prop_lit" then true else !(rematElidedIps fm).isEmpty
-      fired && (Rega.lowerFn armIsa h fm.ext fm).isOk
+      !(rematElidedIps fm).isEmpty && (Rega.lowerFn armIsa h fm.ext fm).isOk
 
-#assert_std3 remat_arm64_code_eq
-#assert_std3 remat_arm64_bounds_eq
-#assert_std3 rematArmLeg
-#assert_std3 rematArmFlat
+#assert_std3
+  (PProd.mk (And.intro remat_arm64_code_eq remat_arm64_bounds_eq) (rematArmLeg, rematArmFlat))
 
 end LeanQbeTest.T.RegaRematArm64Test

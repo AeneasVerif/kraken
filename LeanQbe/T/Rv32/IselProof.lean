@@ -104,11 +104,7 @@ private theorem op_rv32im_preserves_csrs [Kraken.Labels] (op : Operation)
   | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _ | MULHU _ _ _ | DIV _ _ _ | DIVU _ _ _
   | REM _ _ _ | REMU _ _ _ =>
     exact hnext _ rfl h
-  | LWU _ _ | LD _ _ | SD _ _ | ADDIW _ _ _ | SLLIW _ _ _ | SRLIW _ _ _ | SRAIW _ _ _
-  | ADDW _ _ _ | SUBW _ _ _ | SLLW _ _ _ | SRLW _ _ _ | SRAW _ _ _ | MULW _ _ _ | DIVW _ _ _
-  | DIVUW _ _ _ | REMW _ _ _ | REMUW _ _ _ | ECALL | EBREAK | CFLUSH_D_L1
-  | LR_W _ _ | SC_W _ _ _ | AMO_W _ _ _ _ | MRET | WFI
-  | CSRRW _ _ _ | CSRRS _ _ _ | CSRRC _ _ _ | CSRRWI _ _ _ | CSRRSI _ _ _ | CSRRCI _ _ _ =>
+  | _ =>
     exact False.elim h
 
 private theorem dirs_rv32im_preserves_csrs [Kraken.Labels]

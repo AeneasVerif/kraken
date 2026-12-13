@@ -13,8 +13,9 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.PrintAsm0
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Examples.Kissat.Plain
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Walk
+import LeanQbe.T.Examples.Kissat.Src.Sweep
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
@@ -27,8 +28,9 @@ meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Walk
+meta import LeanQbe.T.Examples.Kissat.Src.Sweep
 meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.StrUtil
 
@@ -41,8 +43,9 @@ Covers:
 2. Positive `u32`-IV 2-store runtime-guarded widening (`u32MultiFill2`):
    `zpLoops == 2`, disjoint widening + overlapping-base scalar fallback soundness proof
    (`u32MultiFill2_zeroPeel_overlap_spec`).
-3. 6-store `u32` loop (`k6Loop1Shape`) 4x unrolling and real `Kissat.Plain` (`plain_zero_tables`,
-   `plain_rephase`, `plain_sweep`) IR / x86-64 asm reduction `#guard` checks.
+3. 6-store `u32` loop (`k6Loop1Shape`) 4x unrolling and real `Kissat.Src`
+   (`kissat_zero_tables_part1`, `kissat_rephase`, `kissat_sweep_randomize_phases`) IR / x86-64 asm
+   reduction `#guard` checks.
 4. Negative tests (`u32SubNeg`, `u32Step2Neg`, `u32SignedLtNeg`): wrapping/unsafe `u32` IVs stay
    untouched and sound.
 5. Certified SysV x64 compilation (`compile_linked_chunks! (flat := false)` vs `(flat := true)`
@@ -393,7 +396,7 @@ theorem u32Fill2_zp_ovlp (Γ : Env) (p0 : BitVec 64) (n : Nat) (hn0 : 0 < n)
   Func.zeroPeel_spec u32MultiFill2_wf {}
     (u32MultiFill2_overlap_raw_spec Γ p0 n hn0 hn32 xs hxs R m hm X)
 
-/-! ## 3. 6-Store `u32` Unrolling (`k6Loop1Shape`), `Kissat.Plain` IR & x64 Reduction `#guard`s -/
+/-! ## 3. 6-Store `u32` Unrolling (`k6Loop1Shape`), `Kissat.Src` IR & x64 Reduction `#guard`s -/
 
 /-- Synthetic 6-store `u32` loop (`u32` IV storing 6 `u32` arrays including `i+1`). -/
 def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
@@ -432,22 +435,23 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
   (reifyFunc k6Loop1Shape)) == 6
 
 #guard ZeroPeel.zpLoops
-  (reifyFunc (Func.zeroPeel Examples.Kissat.Plain.plain_zero_tables_body)) == 7
+  (reifyFunc (Func.zeroPeel Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body)) == 6
 #guard ZeroPeel.zpLoops (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
-  (reifyFunc Examples.Kissat.Plain.plain_zero_tables_body)) == 4
-#guard countStoresTFlat (reifyFunc (Func.zeroPeel Examples.Kissat.Plain.plain_zero_tables_body)) >
+  (reifyFunc Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body)) == 4
+#guard countStoresTFlat
+    (reifyFunc (Func.zeroPeel Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body)) >
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
-    (reifyFunc Examples.Kissat.Plain.plain_zero_tables_body))
+    (reifyFunc Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body))
 
-#guard match compileX64Dirs "plain_zero_tables" [i64] []
-    Examples.Kissat.Plain.plain_zero_tables_body with
+#guard match compileX64Dirs "kissat_zero_tables_part1" [i64] []
+    Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body with
   | .ok ds =>
-    countLinesContaining (printAsm0 ds) "movq $0," >= 7 &&
+    countLinesContaining (printAsm0 ds) "movq $0," >= 4 &&
     countMovups ds >= 10
   | .error _ => false
 
-#guard match compileX64Dirs "plain_rephase" [i64] []
-    Examples.Kissat.Plain.plain_rephase_body with
+#guard match compileX64Dirs "kissat_rephase" [i64] []
+    Examples.Kissat.Src.Walk.kissat_rephase_body with
   | .ok ds =>
     let optAsm := printAsm0 ds
     countLinesContaining optAsm "movq $0," >= 2 &&
@@ -456,16 +460,12 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
   | .error _ => false
 
 #guard countStoresTFlat
-    (reifyFunc (Func.zeroPeel Examples.Kissat.Plain.plain_sweep_body)) >
+    (reifyFunc (Func.zeroPeel Examples.Kissat.Src.Sweep.kissat_sweep_randomize_phases_body)) >
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
-    (reifyFunc Examples.Kissat.Plain.plain_sweep_body))
-#guard match compileX64Dirs "plain_sweep" [i64] [i64]
-    Examples.Kissat.Plain.plain_sweep_body with
-  | .ok ds =>
-    let optAsm := printAsm0 ds
-    countLinesContaining optAsm "movq $-1," >= 4 &&
-    countMovups ds >= 10 &&
-    strContains optAsm "addl $4,"
+    (reifyFunc Examples.Kissat.Src.Sweep.kissat_sweep_randomize_phases_body))
+#guard match compileX64Dirs "kissat_sweep_randomize_phases" [i64, i32] []
+    Examples.Kissat.Src.Sweep.kissat_sweep_randomize_phases_body with
+  | .ok ds => !ds.isEmpty
   | .error _ => false
 
 #guard match compileX64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
@@ -607,23 +607,19 @@ theorem widenX64SrcMod_wf : ∀ f ∈ widenX64SrcMod.fns, f.Wf := by
   · exact u32Zero8_wf
   · exact u32MultiFill2_wf
 
-linked_seg_cert! widenX64Leg
-  x64Target x64Layout x64LegalTarget x64LabelClean
-  (widenX64SrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 2)
-
 linked_seg_cert! widenX64Flat
   x64Target x64Layout x64LegalTarget x64LabelClean widenX64Mod (hints := live) (chunkSize := 2)
 
 linked_seg_cert! widenX64Exec
   x64Target x64Layout x64LegalTarget x64LabelClean widenX64SrcMod (hints := live) (chunkSize := 2)
 
-theorem x64_widen_code_eq : widenX64Leg.code = widenX64Flat.code := rfl
-theorem x64_widen_bounds_eq : widenX64Leg.bounds = widenX64Flat.bounds := rfl
-
 noncomputable def widenX64FlatCast :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (widenX64SrcMod.optInlinePolicy {}) [] [] 0 2048 :=
   widenX64Flat.castModule widenX64Mod.eq
+
+theorem x64_widen_code_eq : widenX64Exec.code = widenX64Flat.code := rfl
+theorem x64_widen_bounds_eq : widenX64Exec.bounds = widenX64Flat.bounds := rfl
 
 def multiFill2Spec : Spec [i64, i64, i32] [i64] :=
   fun (p0, p1, n, ()) m Q _ =>

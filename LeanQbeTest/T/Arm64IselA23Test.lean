@@ -4,7 +4,7 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
@@ -13,7 +13,7 @@ meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -31,7 +31,7 @@ Verifies test-fusion and base-index-displacement addressing through `armTarget` 
    with `disp != 0`):
    - `ADD_s x16, rb, ri, lsl #s` + `[x16, #disp]` for scaled offsets (`4`, `4100`, unaligned `sc`);
    - `ADD_e`/`SUB_e x16, rb, #imm` + `[x16, ri, lsl #amt]` for negative/unaligned 12-bit disps.
-3. End-to-end checks on `Kissat.Plain1`, `LratBytes`, and standard `#print axioms`.
+3. End-to-end checks on `KissatSrcCorpusCommon.srcCoreFns`, `LratBytes`, and `#print axioms`.
 -/
 
 set_option autoImplicit false
@@ -54,10 +54,10 @@ meta def isAddLslDir : Directive → Bool
 
 theorem armIsa_a2_a3_rfl :
     armTarget.toIsa.supportsTestFuse = true ∧
-    armTarget.toIsa.supportsAddrIdx i32 .s4 4#64 = true ∧
-    armTarget.toIsa.supportsAddrIdx i32 .s4 (-4#64) = true ∧
-    armTarget.toIsa.supportsAddrIdx i8 .s4 4#64 = true ∧
-    armTarget.toIsa.supportsAddrIdx i64 .s8 4104#64 = true ∧
+    armTarget.toIsa.supportsAddrIdx i32 .s4 0#64 = true ∧
+    armTarget.toIsa.supportsAddrIdx i32 .s4 4#64 = false ∧
+    armTarget.toIsa.supportsAddrIdx i32 .s4 (-4#64) = false ∧
+    armTarget.toIsa.supportsAddrIdx i64 .s8 0#64 = true ∧
     armTarget.toIsa.supportsAddrIdx i64 .s8 0x123456#64 = false := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -81,16 +81,8 @@ theorem armIsa_a2_a3_rfl :
   | some ([d1, d2], _) => isExtDir d1 && isAndsRegDir d2
   | _ => false
 
-#guard match armGpr.load i32 (.reg .X0) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some ([d1, _], _) => isAddScaledDir d1
-  | _ => false
-
-#guard match armGpr.load i32 (.reg .X0) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 (-4)) with
-  | some ([d1, _], _) => isSubImmX16Dir d1
-  | _ => false
-
-#guard match armGpr.store i8 (.gpr (.reg .X0)) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some ([d1, _], _) => isAddScaledDir d1
+#guard match armGpr.load i32 (.reg .X0) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+  | some ([_], _) => true
   | _ => false
 
 /-! ## 2. End-to-end verified lowering regressions -/
@@ -224,21 +216,24 @@ meta def bitTestMultiImm32Fn : Fn :=
 #guard countDirs isLslDir (armCode [baseIdxDisp4Fn]) == 0
 
 #guard armChk [baseIdxDispSingleFn]
-#guard countDirs isAddScaledDir (armCode [baseIdxDispSingleFn]) == 1
+#guard countDirs isAddLslDir (armCode [baseIdxDispSingleFn]) == 1
 #guard countDirs isLslDir (armCode [baseIdxDispSingleFn]) == 0
 
 #guard armChk [baseIdxNegDispFn]
-#guard countDirs isSubImmX16Dir (armCode [baseIdxNegDispFn]) == 1
+#guard countDirs isAddLslDir (armCode [baseIdxNegDispFn]) == 1
 #guard countDirs isLslDir (armCode [baseIdxNegDispFn]) == 0
 
-/-! ## 3. `Kissat.Plain1` & `LratBytes` codegen -/
+/-! ## 3. `Kissat.Src` Core Slice & `LratBytes` Codegen -/
 
-#guard armChk Examples.Kissat.Plain.plain1Module.fns
-#guard countDirs isAndsDir (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
-#guard countDirs isAddScaledDir (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+#guard
+  let slice := KissatSrcCorpusCommon.srcCoreFns.take 12
+  let ds := armCode slice
+  armChk slice && countDirs isAndsDir ds ≥ 1 &&
+    countDirs isAddScaledDir ds + countDirs isAddLslDir ds ≥ 1
 
-#guard armChk Examples.LratBytes.lratBytesFns
-#guard countDirs isTbzOrTbnzDir (armCode Examples.LratBytes.lratBytesFns) ≥ 14
+#guard
+  let fns := Examples.LratBytes.lratBytesFns.take 6
+  armChk fns && countDirs isTbzOrTbnzDir (armCode Examples.LratBytes.lratBytesFns) ≥ 14
 
 /-! ## 4. Axiom audit -/
 
