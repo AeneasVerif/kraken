@@ -83,9 +83,9 @@ Arch-isolated (`0` ISA / `Accel/` imports, `Init`+`Std`+`Lean` only, `<= std3`) 
    - Wires `LkIndTcOps` directly to live `libleanshared.so` `lean_kernel_{whnf,check,is_def_eq}`
      and compares every `InductiveVal`, `ConstructorVal`, `RecursorVal`, and `RecursorRule`
      (exact flags, arities, level params, and strict `lk_expr_equal` on types & RHSs!) against
-     upstream `lean_add_decl` (`lean::environment::add_inductive`) across 18 positive inductives
-     (incl. mutual `Even`/`Odd`, reflexive `Acc` & `WideTree`, nested `RoseTree`, `PRose`, and
-     double-nested `Tree2 (Array Tree2)`) and 7 hostile negative cases + `unsafe` positivity skip.
+     upstream `lean_add_decl` (`lean::environment::add_inductive`) across 20 positive inductives
+     (incl. mutual `Even`/`Odd`, reflexive `Acc` & `WideTree`, nested `RoseTree`, `PRose`,
+     double-nested `Tree2 (Array Tree2)`, and `UnsafeBad`) and 8 hostile negative cases.
 -/
 
 set_option autoImplicit false
@@ -1099,7 +1099,7 @@ private def lk3bLiveOraclePart5 : String :=
   "}\n"
 
 private def lk3bLiveOraclePart6 : String :=
-  "/* All 7 hostile negative cases + unsafe positivity bypass parity! */\n" ++
+  "/* All 8 hostile negative cases + unsafe positivity bypass parity! */\n" ++
   "static int run_negative_and_unsafe_suite(uint64_t env, lean_object **kp, uint64_t ops) {\n" ++
   "  uint64_t d;\n" ++
   "  /* N1. Non-positive safe: (BadNeg -> False) -> BadNeg */\n" ++
@@ -1245,7 +1245,7 @@ private def lk3bLiveOraclePart6 : String :=
   "    return 13;\n" ++
   "  }\n" ++
   "  lk_rt_destroy(rt);\n" ++
-  "  printf(\"LK3B_LIVE_ORACLE_19_POS_7_NEG_LIVE_OBJS_0_OK\\n\");\n" ++
+  "  printf(\"LK3B_LIVE_ORACLE_20_POS_8_NEG_LIVE_OBJS_0_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
 
@@ -1290,7 +1290,7 @@ private def lk3bLiveOracleDriver : String :=
        , "-L", leanLibDir, s!"-Wl,-rpath,{leanLibDir}", "-lleanshared"
        , "-o", liveBin.toString ]
     let liveOut ← runCmdChecked liveBin.toString #[]
-    if !liveOut.trimAscii.toString.endsWith "LK3B_LIVE_ORACLE_19_POS_7_NEG_LIVE_OBJS_0_OK" then
+    if !liveOut.trimAscii.toString.endsWith "LK3B_LIVE_ORACLE_20_POS_8_NEG_LIVE_OBJS_0_OK" then
       throw (IO.userError s!"unexpected live oracle output: {liveOut}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()

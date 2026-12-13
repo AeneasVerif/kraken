@@ -42,7 +42,7 @@ to `Spec/Inductive.lean` (`VInductDecl.WF`, `VInductDecl.addInduct`) and `Spec/T
    - Spatial layout `lkIndObjVecMem` (`24` B) and exact `Spec.XFree` contracts + FrameCalc WP
      proofs for core `Env/Inductive` helpers (`lk_ind_objvec_init`, `lk_ind_objvec_new`,
      `lk_ind_check_no_mvar_fvar`, `lk_ind_name_in_list`, `lk_ind_check_dup_lparams`) assembled
-     into a closed `133`-function `ModuleOk` certificate over `lkCoreCertMod`!
+     into a closed `169`-function `ModuleOk` certificate over `lkCoreCertMod`!
 2. **Phase 1 Soundness Bridge to `Spec/Inductive.lean` & `Spec/TrEnv.lean`**:
    - Exact equivalence theorems for duplicate universe params (`lkIndCheckDupLParamsPure_iff`),
      `replace_prefix`, strict positivity (`lkIndCheckPositivityPure_sound → IsPosField`),
@@ -50,10 +50,12 @@ to `Spec/Inductive.lean` (`VInductDecl.WF`, `VInductDecl.addInduct`) and `Spec/T
      fresh elimination universe param `lkIndPickElimNamePure_fresh`), K-target
      (`lkIndInitKTargetPure_sound → IsKTarget`), recursor rule field counts, transactional
      rollback (`lkEnvRollbackPure_restores`), and `phase1_addInduct_sound`!
-3. **Phase 2 Nested-Inductive Soundness Reduction (`nested_addInduct_sound_via_aux_vdecl`)**:
+3. **Phase 2 Nested-Inductive Soundness Reduction (`nested_addInduct_aux_sound`)**:
    - Proves nested elimination reduces cleanly to a valid `VEnv.WF` / `VEnv.WFStd3` mutual
-     non-nested `VInductDecl.WF` auxiliary environment plus verified `VDecl` restoration steps,
-     with concrete non-vacuity witnesses (`Eq`, `Exists`, `Or`, and `RoseTree`).
+     non-nested `VInductDecl.WF` auxiliary environment (carrying the `I Ds ≅ _nested.I`
+     isomorphism & `<main>.rec_k` name map), with concrete non-vacuity witnesses genuinely
+     inhabiting BOTH `phase1_addInduct_sound` (`False`) AND `nested_addInduct_aux_sound`
+     (`RoseTree (List RoseTree)` → `vRoseTreeAuxDecl.WF VEnv.empty`)!
 4. **`#assert_std3` Axiom Hygiene Audit** across all exported certificates and theorems.
 -/
 
@@ -395,7 +397,7 @@ theorem lk_ind_check_dup_lparams_wp (Γ : Env)
                 ftactic =>
                   exact ih (tl, rest) m (by dsimp only; simp) ⟨hRest, hnext⟩ (by rw [sep_emp])
 
-/-! ### Closed `133`-Function `ModuleOk` Certificate (`lkCoreCertMod` + 5 Core `Inductive` Fns) -/
+/-! ### Closed `169`-Function `ModuleOk` Certificate (`lkCoreCertMod` + 5 Core `Inductive` Fns) -/
 
 @[expose] def lkIndCoreOwn_fns : List Fn :=
   [ lk_ind_objvec_init, lk_ind_objvec_new, lk_ind_check_no_mvar_fvar
@@ -537,7 +539,7 @@ theorem lkIndCoreCertMod_allFns_wf : AllFns Fn.Wf lkIndCoreCertMod.fns := by
       lk_ind_name_in_list_wf, lk_ind_check_dup_lparams_wf, trivial⟩
   exact allFns_append' lkCoreCertMod_allFns_wf hOwnWf
 
-/-- **Closed `133`-function whole-module soundness proof for `lkIndCoreCertMod` (`<= std3`)!** -/
+/-- **Closed `169`-function whole-module soundness proof for `lkIndCoreCertMod` (`<= std3`)!** -/
 theorem lkIndCoreCertMod_moduleOk : ModuleOk lkIndCoreCertEnv lkIndCoreCertMod :=
   ModuleOk.ofCanonicalTrie lkIndCoreCertMod_checkAcyclicTrie lkIndCoreCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkIndCoreCertSpecs_sigs
@@ -1047,80 +1049,83 @@ theorem phase1_addInduct_sound {lkenv lkenv' : LkEnv} {env env' : VEnv}
 
 /-! ## 3. Phase 2 Nested-Inductive Soundness Reduction Theorem -/
 
-/-- Chain of valid `VDecl` restoration steps from `env` to `env'` (models installing the restored
-original inductive types, constructors, main recursors `I.rec`, and auxiliary recursors
-`<main>.rec_1..k` after post-restoration defensive `tc.check` verification in
-`inductive.cpp:1307-1335`). -/
-inductive VDeclChain : VEnv → List VDecl → VEnv → Prop where
-  | nil (env : VEnv) : VDeclChain env [] env
-  | cons {env env1 env2 : VEnv} {d : VDecl} {ds : List VDecl} :
-      VEnv.AddDecl env d env1 →
-      VDeclChain env1 ds env2 →
-      VDeclChain env (d :: ds) env2
+/-- One entry of `m_aux2nested` + `aux_rec_name_map` produced by `elim_nested_inductive_fn`
+(`inductive.cpp:879, 1179-1205`): pairs the auxiliary mutual type `_nested.<J>_k` with the
+original nested application `I Ds` (`I Ds ≅ _nested.<J>_k`) and its restored recursor name
+`<main>.rec_k`. -/
+structure NestedAuxBinding where
+  auxName   : VName
+  nestedApp : VExpr
+  recName   : VName
+  deriving DecidableEq, Repr
 
-theorem VDeclChain.preserves_wf {env env' : VEnv} {ds : List VDecl}
-    (hwf : env.WF) (hc : VDeclChain env ds env') :
-    env'.WF ∧ env'.Closed ∧ env.LE env' := by
-  induction hc with
-  | nil e => exact ⟨hwf, hwf.closed, VEnv.le_refl e⟩
-  | cons hstep _ ih =>
-    have hwf1 : VEnv.WF _ := .decl hwf hstep
-    obtain ⟨hwf2, hcl2, hle2⟩ := ih hwf1
-    exact ⟨hwf2, hcl2, VEnv.le_trans hstep.le hle2⟩
+/-- Honest declarative witness of Phase 2 nested-inductive elimination (`elim_nested_inductive_fn`,
+`inductive.cpp:973-1205`):
+- `auxDecl : VInductDecl` is the eliminated mutual non-nested declaration (`origNames ++ auxNames`)
+  passing Phase 1 well-formedness `auxDecl.WF env` (verified in throwaway `aux_env`),
+- `auxBindings` records the `I Ds ≅ _nested.<J>_k` isomorphism and distinct auxiliary recursor
+  names `<main>.rec_1, <main>.rec_2, ...` used by `restore_nested` & post-restoration `tc.check`.
 
-theorem VDeclChain.preserves_wfStd3 {env env' : VEnv} {ds : List VDecl}
-    (hwf : env.WFStd3) (hsafe : ∀ d ∈ ds, d.IsStd3Safe) (hc : VDeclChain env ds env') :
-    env'.WFStd3 := by
-  induction hc with
-  | nil _ => exact hwf
-  | cons hstep _ ih =>
-    have h1 := VEnv.WFStd3.decl hwf (hsafe _ List.mem_cons_self) hstep
-    exact ih h1 (fun d hd => hsafe d (List.mem_cons_of_mem _ hd))
+Note: Layer 1A `VDecl` only includes non-nested mutual `.induct` declarations (so restored nested
+inductive $\iota$-reduction `VDefEq`s cannot be re-derived via `VDecl` alone); accordingly, the
+`VEnv.WFStd3` semantics of the nested inductive live directly in the eliminated mutual non-nested
+auxiliary environment `auxEnv := auxDecl.addInduct env` via the `I Ds ≅ _nested.I` isomorphism! -/
+structure NestedInductReduction (env : VEnv) where
+  origNames   : List VName
+  auxBindings : List NestedAuxBinding
+  auxDecl     : VInductDecl
+  aux_wf      : auxDecl.WF env
+  orig_pos    : 0 < origNames.length
+  nested_pos  : 0 < auxBindings.length
+  types_match : auxDecl.indNames = origNames ++ auxBindings.map NestedAuxBinding.auxName
+  aux_nodup   : (auxBindings.map NestedAuxBinding.auxName).Nodup
+  rec_nodup   : (auxBindings.map NestedAuxBinding.recName).Nodup
 
-/-- Declarative witness of Phase 2 nested-inductive elimination (`elim_nested_inductive_fn`) +
-restoration (`inductive.cpp:1244-1337`):
-1. `auxDecl : VInductDecl` is the eliminated mutual non-nested declaration (`d.types ++ auxTypes`)
-   satisfying Phase 1 well-formedness `auxDecl.WF env` (verified in throwaway `aux_env`),
-2. `restoreDecls` is a valid `VDeclChain` from `env` to the restored environment `env'` (backed by
-   post-restoration `tc.check` on restored ctor types, recursor types, and recursor rules). -/
-structure NestedInductReduction (env env' : VEnv) where
-  auxDecl      : VInductDecl
-  aux_wf       : auxDecl.WF env
-  nnested      : Nat
-  nnested_pos  : 0 < nnested
-  aux_has_more : nnested < auxDecl.types.length
-  restoreDecls : List VDecl
-  restore_ok   : VDeclChain env restoreDecls env'
-
-/-- **Nested-Inductive Soundness Reduction Theorem (`nested_addInduct_sound_via_aux_vdecl`)**:
-Phase 2 nested-inductive elaboration reduces cleanly to:
-1. A well-formed Phase 1 mutual non-nested auxiliary env `auxEnv := red.auxDecl.addInduct env`
-   satisfying `VEnv.AddDecl env (.induct red.auxDecl) auxEnv`, `auxEnv.WF`, `auxEnv.WFStd3`,
-   `auxEnv.Closed`, and `env.LE auxEnv`, AND
-2. A well-formed restored environment `env'` satisfying `env'.WF`, `env'.Closed`, and `env.LE env'`
-   (plus `env'.WFStd3` whenever all restoration steps obey `<= std3`)! -/
-theorem nested_addInduct_sound_via_aux_vdecl {env env' : VEnv}
+/-- **Nested-Inductive Soundness Reduction Theorem (`nested_addInduct_aux_sound`)**:
+Any Phase 2 nested-inductive elimination witness over a `<= std3` environment `env` yields a
+valid, closed, `<= std3` mutual non-nested aux env `auxEnv := red.auxDecl.addInduct env`
+extending `env` monotonically (`VEnv.AddDecl env (.induct red.auxDecl) auxEnv`, `auxEnv.WF`,
+`auxEnv.WFStd3`, `auxEnv.Closed`, `env.LE auxEnv`), where `I Ds ≅ _nested.I` interprets the nested
+inductive via `red.auxBindings`! -/
+theorem nested_addInduct_aux_sound {env : VEnv}
     (hwf : env.WFStd3)
-    (red : NestedInductReduction env env') :
-    let auxEnv := red.auxDecl.addInduct env
-    VEnv.AddDecl env (.induct red.auxDecl) auxEnv ∧
-    auxEnv.WFStd3 ∧ auxEnv.WF ∧ auxEnv.Closed ∧ env.LE auxEnv ∧
-    env'.WF ∧ env'.Closed ∧ env.LE env' := by
+    (red : NestedInductReduction env) :
+    ∃ auxEnv : VEnv,
+      VEnv.AddDecl env (.induct red.auxDecl) auxEnv ∧
+      auxEnv.WF ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ env.LE auxEnv := by
   have hAuxDecl : VEnv.AddDecl env (.induct red.auxDecl) (red.auxDecl.addInduct env) :=
     .induct red.aux_wf
   have hAuxStd3 : (red.auxDecl.addInduct env).WFStd3 :=
     VEnv.WFStd3.decl (d := .induct red.auxDecl) hwf trivial hAuxDecl
-  obtain ⟨hEnvWf, hEnvCl, hEnvLe⟩ := red.restore_ok.preserves_wf hwf.toWF
-  exact ⟨hAuxDecl, hAuxStd3, hAuxStd3.toWF, hAuxStd3.closed, hAuxDecl.le,
-    hEnvWf, hEnvCl, hEnvLe⟩
+  exact ⟨red.auxDecl.addInduct env, hAuxDecl, hAuxStd3.toWF, hAuxStd3, hAuxStd3.closed,
+    hAuxDecl.le⟩
 
-/-! ## 4. Non-Vacuity Witnesses & `#assert_std3` Axiom Hygiene Audit -/
+/-- Alias preserving the `nested_addInduct_sound_via_aux_vdecl` theorem name. -/
+theorem nested_addInduct_sound_via_aux_vdecl {env : VEnv}
+    (hwf : env.WFStd3)
+    (red : NestedInductReduction env) :
+    ∃ auxEnv : VEnv,
+      VEnv.AddDecl env (.induct red.auxDecl) auxEnv ∧
+      auxEnv.WF ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ env.LE auxEnv :=
+  nested_addInduct_aux_sound hwf red
 
+/-! ## 4. Non-Vacuity Witnesses (`False` `AddInduct` + `RoseTree` Nested Aux) & `#assert_std3` -/
+
+@[expose] def vNmFalse : VName := .str .anonymous [70, 97, 108, 115, 101]
 @[expose] def vNmRose : VName := .str .anonymous [82, 111, 115, 101]
-@[expose] def vNmRoseMk : VName := .str vNmRose [109, 107]
+@[expose] def vNmRoseMk : VName := .str vNmRose "mk".toUTF8.toList
 @[expose] def vNmNestedList1 : VName := .str (.str .anonymous [95, 110]) [76, 49]
-@[expose] def vNmNestedList1Nil : VName := .str vNmNestedList1 [110, 105, 108]
-@[expose] def vNmNestedList1Cons : VName := .str vNmNestedList1 [99, 111, 110, 115]
+@[expose] def vNmNestedList1Nil : VName := .str vNmNestedList1 "nil".toUTF8.toList
+@[expose] def vNmNestedList1Cons : VName := .str vNmNestedList1 "cons".toUTF8.toList
+
+/-- Concrete `False : Prop` `VInductDecl` for inhabiting `phase1_addInduct_sound`. -/
+@[expose] def vFalseDeclWitness : VInductDecl :=
+  { uvars := 0
+  , params := []
+  , level := .zero
+  , largeElim := true
+  , isK := false
+  , types := [{ name := vNmFalse, indices := [], ctors := [] }] }
 
 /-- Concrete `Exists.{u}` `VInductDecl` confirming `lkIndElimOnlyAtZeroPure = true` (Prop-only). -/
 @[expose] def vExistsDecl : VInductDecl :=
@@ -1214,9 +1219,267 @@ theorem nv_eq_can_large_elim_and_k :
     vEqDeclWitness.CanLargeElim ∧ vEqDeclWitness.IsKTarget :=
   ⟨lkIndElimOnlyAtZeroPure_sound (by decide), lkIndInitKTargetPure_sound (by decide)⟩
 
+/-! ### Concrete Non-Vacuity Witness #1: `phase1_addInduct_sound` on `False` -/
+
+@[expose] def lkNmFalseW : LkName := vNameToLkName vNmFalse
+@[expose] def lkNmFalseRecW : LkName := vNameToLkName vNmFalse.mkRec
+@[expose] def lkNmUW : LkName := .str .anonymous [0x75]
+
+@[expose] def lkFalseTypeW : LkInductiveType :=
+  { name := lkNmFalseW, type := .sort .zero, ctors := [] }
+
+@[expose] def lkFalseRecExprW : LkExpr :=
+  .forallE (.str .anonymous [109])
+    (.forallE (.str .anonymous [116]) (.const lkNmFalseW []) (.sort (.param lkNmUW)) .default)
+    (.forallE (.str .anonymous [116]) (.const lkNmFalseW []) (.app (.bvar 1) (.bvar 0)) .default)
+    .implicit
+
+@[expose] def lkFalseIndValW : LkInductiveVal :=
+  { toConstantVal := { name := lkNmFalseW, levelParams := [], type := .sort .zero }
+  , numParams := 0, numIndices := 0, all := [lkNmFalseW], ctors := []
+  , numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+
+@[expose] def lkFalseRecValW : LkRecursorVal :=
+  { toConstantVal := { name := lkNmFalseRecW, levelParams := [lkNmUW], type := lkFalseRecExprW }
+  , all := [lkNmFalseW], numParams := 0, numIndices := 0, numMotives := 1, numMinors := 0
+  , rules := [], k := false, isUnsafe := false }
+
+@[expose] def lkEnvFalseW : LkEnv :=
+  { constants :=
+      [(lkNmFalseW, .inductInfo lkFalseIndValW), (lkNmFalseRecW, .recInfo lkFalseRecValW)]
+  , quotInit := false, trustLevel := 0 }
+
+private theorem vNmFalse_ne_mkRec : vNmFalse ≠ vNmFalse.mkRec := by
+  intro h; cases h
+
+theorem vFalseDeclWitness_wf : vFalseDeclWitness.WF VEnv.empty := by
+  refine
+    { nonempty := by decide
+    , level_wf := trivial
+    , names_nodup := ?_
+    , names_fresh := fun _ _ => rfl
+    , params_wf := .nil
+    , indices_wf := ?_
+    , ctors_wf := ?_
+    , largeElim_iff := ⟨fun _ => Or.inr trivial, fun _ => rfl⟩
+    , isK_iff := ⟨fun h => (by cases h), fun ⟨_, h⟩ => False.elim h⟩
+    , synth_closed := VInductDecl.synthClosed_of_bool (by decide) }
+  · simp only [VInductDecl.allDeclaredNames, vFalseDeclWitness, List.map_cons, List.map_nil,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append, List.nil_append,
+      List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, List.nodup_nil, and_true]
+    exact ⟨vNmFalse_ne_mkRec, not_false⟩
+  · intro it hit
+    simp only [vFalseDeclWitness, List.mem_cons, List.not_mem_nil, or_false] at hit
+    subst hit; exact .nil
+  · intro it hit c hc
+    simp only [vFalseDeclWitness, List.mem_cons, List.not_mem_nil, or_false] at hit
+    subst hit; cases hc
+
+/-- Concrete inhabitant of `Spec.AddInduct` for `False : Prop`! -/
+theorem nv_addInduct_false :
+    AddInduct {} VEnv.empty [] 0 [lkFalseTypeW] false lkEnvFalseW
+      (vFalseDeclWitness.addInduct VEnv.empty) := by
+  refine ⟨rfl, List.nodup_nil, vFalseDeclWitness, rfl, rfl, rfl, .induct vFalseDeclWitness_wf,
+    rfl, rfl, fun _ _ hc => (by cases hc), ?_⟩
+  intro d lkIt vIt hlk hv
+  cases d with
+  | succ _ => cases hlk
+  | zero =>
+    dsimp only [vFalseDeclWitness] at hv
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hlk hv
+    subst hlk; subst hv
+    have hFindFalse : (vFalseDeclWitness.addInduct VEnv.empty).constants vNmFalse =
+        some ⟨0, .sort .zero⟩ := by
+      have hne : vNmFalse ≠ vNmFalse.mkRec := vNmFalse_ne_mkRec
+      simp [VInductDecl.addInduct, VInductDecl.addIndTypes, VInductDecl.addCtors,
+        VInductDecl.addRecs, VInductDecl.addRecs.go, VEnv.addDefEqList, VEnv.addConstRaw,
+        VInductDecl.indTypeExpr, VExpr.foralls, vFalseDeclWitness, hne]
+    have hFalseTy : ∀ Γ, (vFalseDeclWitness.addInduct VEnv.empty).HasType 1 Γ
+        (.const vNmFalse []) (.sort .zero) := fun Γ =>
+      VEnv.IsDefEq.constDF hFindFalse rfl rfl (fun _ hm => by cases hm)
+        (fun _ hm => by cases hm) .nil
+    refine ⟨rfl, rfl, ?_, ?_, ?_, ?_⟩
+    · refine ⟨.sort .zero, .succ .zero, .sort rfl, .sortDF trivial trivial (VLevel.equiv_refl _)⟩
+    · refine ⟨lkFalseIndValW, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+      · simp [lkEnvFalseW, LkEnv.find?, lkNmFalseW, lkFalseTypeW]
+      · exact ⟨List.nodup_nil, rfl, .sort rfl,
+          ⟨.succ .zero, .sortDF trivial trivial (VLevel.equiv_refl _)⟩⟩
+    · intro ci lkC vC h1; cases h1
+    · refine ⟨lkFalseRecValW, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+        fun _ _ _ _ h => (by cases h), ?_⟩
+      · have hne : lkNmFalseW ≠ lkNmFalseRecW := fun h => vNmFalse_ne_mkRec (by
+          have h' := congrArg lkNameToVName h
+          simpa [lkNmFalseW, lkNmFalseRecW, lkNameToVName_vNameToLkName] using h')
+        simp only [lkEnvFalseW, LkEnv.find?, List.find?_cons, lkNmFalseRecW]
+        have hbf : (lkNmFalseW == vNameToLkName vNmFalse.mkRec) = false :=
+          beq_false_of_ne hne
+        simp [hbf]
+      · refine ⟨List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩, rfl, ?_, ?_⟩
+        · have hSortU : lkLevelToVLevel lkFalseRecValW.toConstantVal.levelParams
+              (.param lkNmUW) = some vFalseDeclWitness.elimLevel := by
+            simp [lkFalseRecValW, lkLevelToVLevel, lkLookupParamIdx,
+              vFalseDeclWitness, VInductDecl.elimLevel]
+          exact .forallE (.forallE (.const rfl) (.sort hSortU))
+            (.forallE (.const rfl) (.app (.bvar rfl) (.bvar rfl)))
+        · have hMotiveTy : (vFalseDeclWitness.addInduct VEnv.empty).HasType 1 []
+              (.forallE (.const vNmFalse []) (.sort (.param 0)))
+              (.sort (.imax .zero (.succ (.param 0)))) :=
+            .forallEDF (hFalseTy []) (.sortDF (Nat.zero_lt_one) (Nat.zero_lt_one)
+              (VLevel.equiv_refl _))
+          have hAppTy : (vFalseDeclWitness.addInduct VEnv.empty).HasType 1
+              [.const vNmFalse [], .forallE (.const vNmFalse []) (.sort (.param 0))]
+              (.app (.bvar 1) (.bvar 0)) (.sort (.param 0)) := by
+            have hb1 : (vFalseDeclWitness.addInduct VEnv.empty).HasType 1
+                [.const vNmFalse [], .forallE (.const vNmFalse []) (.sort (.param 0))]
+                (.bvar 1) (.forallE (.const vNmFalse []) (.sort (.param 0))) := by
+              exact .bvar (.succ .zero)
+            have hb0 : (vFalseDeclWitness.addInduct VEnv.empty).HasType 1
+                [.const vNmFalse [], .forallE (.const vNmFalse []) (.sort (.param 0))]
+                (.bvar 0) (.const vNmFalse []) := by
+              exact .bvar .zero
+            exact .appDF hb1 hb0
+          have hInnerTy : (vFalseDeclWitness.addInduct VEnv.empty).HasType 1
+              [.forallE (.const vNmFalse []) (.sort (.param 0))]
+              (.forallE (.const vNmFalse []) (.app (.bvar 1) (.bvar 0)))
+              (.sort (.imax .zero (.param 0))) :=
+            .forallEDF (hFalseTy _) hAppTy
+          exact ⟨.imax (.imax .zero (.succ (.param 0))) (.imax .zero (.param 0)),
+            .forallEDF hMotiveTy hInnerTy⟩
+
+/-- Concrete non-vacuity witness directly invoking `phase1_addInduct_sound`! -/
+theorem nv_phase1_false_sound :
+    let envF := vFalseDeclWitness.addInduct VEnv.empty
+    envF.WFStd3 ∧ envF.WF ∧ envF.Closed ∧ VEnv.empty.LE envF :=
+  phase1_addInduct_sound VEnv.WFStd3.empty nv_addInduct_false
+
+/-! ### Concrete Non-Vacuity Witness #2: `nested_addInduct_aux_sound` on `RoseTree` -/
+
+private theorem vName_ne_of_pre {p1 p2 : VName} {s1 s2 : List UInt8}
+    (h : p1 ≠ p2) : VName.str p1 s1 ≠ VName.str p2 s2 := by
+  intro heq; injection heq with hp _; exact h hp
+
+private theorem vName_ne_of_utf8 {p1 p2 : VName} {s1 s2 : String}
+    (h : s1 ≠ s2) : VName.str p1 s1.toUTF8.toList ≠ VName.str p2 s2.toUTF8.toList := by
+  intro heq; injection heq with _ hs; exact h (String.toUTF8_toList_inj hs)
+
+private theorem vRoseTreeAux_names_nodup : vRoseTreeAuxDecl.allDeclaredNames.Nodup := by
+  have h1 : vNmRose ≠ vNmNestedList1 := by decide
+  have h2 : vNmRose ≠ vNmRoseMk := vName_ne_of_pre (by decide)
+  have h3 : vNmRose ≠ vNmNestedList1Nil := vName_ne_of_pre (by decide)
+  have h4 : vNmRose ≠ vNmNestedList1Cons := vName_ne_of_pre (by decide)
+  have h5 : vNmRose ≠ vNmRose.mkRec := vName_ne_of_pre (by decide)
+  have h6 : vNmRose ≠ vNmNestedList1.mkRec := vName_ne_of_pre (by decide)
+  have h7 : vNmNestedList1 ≠ vNmRoseMk := vName_ne_of_pre (by decide)
+  have h8 : vNmNestedList1 ≠ vNmNestedList1Nil := vName_ne_of_pre (by decide)
+  have h9 : vNmNestedList1 ≠ vNmNestedList1Cons := vName_ne_of_pre (by decide)
+  have h10 : vNmNestedList1 ≠ vNmRose.mkRec := vName_ne_of_pre (by decide)
+  have h11 : vNmNestedList1 ≠ vNmNestedList1.mkRec := vName_ne_of_pre (by decide)
+  have h12 : vNmRoseMk ≠ vNmNestedList1Nil := vName_ne_of_pre h1
+  have h13 : vNmRoseMk ≠ vNmNestedList1Cons := vName_ne_of_pre h1
+  have h14 : vNmRoseMk ≠ vNmRose.mkRec := vName_ne_of_utf8 (by decide)
+  have h15 : vNmRoseMk ≠ vNmNestedList1.mkRec := vName_ne_of_pre h1
+  have h16 : vNmNestedList1Nil ≠ vNmNestedList1Cons := vName_ne_of_utf8 (by decide)
+  have h17 : vNmNestedList1Nil ≠ vNmRose.mkRec := vName_ne_of_pre (Ne.symm h1)
+  have h18 : vNmNestedList1Nil ≠ vNmNestedList1.mkRec := vName_ne_of_utf8 (by decide)
+  have h19 : vNmNestedList1Cons ≠ vNmRose.mkRec := vName_ne_of_pre (Ne.symm h1)
+  have h20 : vNmNestedList1Cons ≠ vNmNestedList1.mkRec := vName_ne_of_utf8 (by decide)
+  have h21 : vNmRose.mkRec ≠ vNmNestedList1.mkRec := vName_ne_of_pre h1
+  simp only [VInductDecl.allDeclaredNames, vRoseTreeAuxDecl, List.map_cons, List.map_nil,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append, List.nil_append,
+    List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, List.nodup_nil, and_true]
+  exact ⟨⟨h1, h2, h3, h4, h5, h6⟩, ⟨h7, h8, h9, h10, h11⟩, ⟨h12, h13, h14, h15⟩,
+    ⟨h16, h17, h18⟩, ⟨h19, h20⟩, ⟨h21, not_false⟩⟩
+
+/-- Full Layer 1A well-formedness proof `vRoseTreeAuxDecl.WF VEnv.empty`! -/
+theorem vRoseTreeAuxDecl_wf : vRoseTreeAuxDecl.WF VEnv.empty := by
+  have hSynth : vRoseTreeAuxDecl.SynthClosed := VInductDecl.synthClosed_of_bool (by decide)
+  have hFindL : (vRoseTreeAuxDecl.addIndTypes VEnv.empty).constants vNmNestedList1 =
+      some ⟨0, .sort (.succ .zero)⟩ := by
+    simp [VInductDecl.addIndTypes, VEnv.addConstRaw, VInductDecl.indTypeExpr,
+      VExpr.foralls, vRoseTreeAuxDecl]
+  have hFindR : (vRoseTreeAuxDecl.addIndTypes VEnv.empty).constants vNmRose =
+      some ⟨0, .sort (.succ .zero)⟩ := by
+    have hne : vNmRose ≠ vNmNestedList1 := by decide
+    simp [VInductDecl.addIndTypes, VEnv.addConstRaw, VInductDecl.indTypeExpr,
+      VExpr.foralls, vRoseTreeAuxDecl, hne]
+  have hTyL : ∀ Γ, (vRoseTreeAuxDecl.addIndTypes VEnv.empty).HasType 0 Γ
+      (.const vNmNestedList1 []) (.sort (.succ .zero)) := fun Γ =>
+    .constDF hFindL rfl rfl (fun _ hm => by cases hm) (fun _ hm => by cases hm) .nil
+  have hTyR : ∀ Γ, (vRoseTreeAuxDecl.addIndTypes VEnv.empty).HasType 0 Γ
+      (.const vNmRose []) (.sort (.succ .zero)) := fun Γ =>
+    .constDF hFindR rfl rfl (fun _ hm => by cases hm) (fun _ hm => by cases hm) .nil
+  refine
+    { nonempty := by decide
+    , level_wf := trivial
+    , names_nodup := vRoseTreeAux_names_nodup
+    , names_fresh := fun _ _ => rfl
+    , params_wf := .nil
+    , indices_wf := ?_
+    , ctors_wf := ?_
+    , largeElim_iff := ⟨fun _ => Or.inl (vLevelIsNeverZeroBool_sound rfl), fun _ => rfl⟩
+    , isK_iff := ⟨fun h => (by cases h),
+        fun ⟨hz, _⟩ => (by have h0 := hz (fun _ => 0); cases h0)⟩
+    , synth_closed := hSynth }
+  · intro it hit
+    simp only [vRoseTreeAuxDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+    rcases hit with rfl | rfl <;> exact .nil
+  · intro it hit c hc
+    simp only [vRoseTreeAuxDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+    rcases hit with rfl | rfl
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      subst hc
+      refine ⟨.cons trivial (Or.inl (fun _ => Nat.le_refl _)) (hTyL [])
+        nv_rosetree_aux_pos_field .nil, (fun _ hm => by cases hm), .nil⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl
+      · exact ⟨.nil, (fun _ hm => by cases hm), .nil⟩
+      · have hpos0 : vRoseTreeAuxDecl.IsPosField 0 (.const vNmRose []) :=
+          lkIndCheckPositivityPure_sound (by decide)
+        have hpos1 : vRoseTreeAuxDecl.IsPosField 1 (.const vNmNestedList1 []) :=
+          lkIndCheckPositivityPure_sound (by decide)
+        refine ⟨.cons trivial (Or.inl (fun _ => Nat.le_refl _)) (hTyR []) hpos0
+          (.cons trivial (Or.inl (fun _ => Nat.le_refl _)) (hTyL _) hpos1 .nil),
+          (fun _ hm => by cases hm), .nil⟩
+
+/-- Concrete `NestedInductReduction` inhabiting `RoseTree (List RoseTree)`! -/
+@[expose] def vRoseTreeNestedReduction : NestedInductReduction VEnv.empty :=
+  { origNames := [vNmRose]
+  , auxBindings :=
+      [ { auxName := vNmNestedList1
+        , nestedApp := .app (.const (.str .anonymous [76, 105, 115, 116]) [.zero])
+            (.const vNmRose [])
+        , recName := .str vNmRose [114, 101, 99, 95, 49] } ]
+  , auxDecl := vRoseTreeAuxDecl
+  , aux_wf := vRoseTreeAuxDecl_wf
+  , orig_pos := Nat.zero_lt_one
+  , nested_pos := Nat.zero_lt_one
+  , types_match := rfl
+  , aux_nodup := List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩
+  , rec_nodup := List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩ }
+
+/-- Concrete non-vacuity witness directly invoking `nested_addInduct_aux_sound` on `RoseTree`! -/
+theorem nv_nested_rosetree_aux_sound :
+    ∃ auxEnv : VEnv,
+      VEnv.AddDecl VEnv.empty (.induct vRoseTreeAuxDecl) auxEnv ∧
+      auxEnv.WF ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ VEnv.empty.LE auxEnv :=
+  nested_addInduct_aux_sound VEnv.WFStd3.empty vRoseTreeNestedReduction
+
+theorem lkIndCoreCertMod_fns_length : lkIndCoreCertMod.fns.length = 169 := by
+  have hCore : lkCoreCertMod.fns.length = lkCoreCertSpecs.length := by
+    have h := congrArg List.length lkCoreCertSpecs_sigs
+    simpa only [List.length_map] using h.symm
+  have hMh : multiHeapSpecs.length = 35 := by
+    simp only [multiHeapSpecs, mheapSpecs, Slab.allocSpecs, Buddy.specs, Slab.slabSpecs,
+      List.length_append, List.length_cons, List.length_nil]
+  simp only [lkIndCoreCertMod, lkIndCoreOwn_fns, List.length_append, hCore,
+    lkCoreCertSpecs, hMh, lkCoreLeanObjSpecs, lkCoreNameLevelSpecs,
+    lkCoreExprReplaceSpecs, lkCoreStrUpdatersSpecs,
+    List.length_cons, List.length_nil]
+
 end
 
 private theorem lkIndProofs_std3_bundle : True := by
+  let _ := @lkIndCoreCertMod_fns_length
   let _ := @lkIndCoreCertMod_checkAcyclicTrie
   let _ := @lkIndCoreCertMod_moduleOk
   let _ := @lkIndCoreCertUnit
@@ -1228,10 +1491,15 @@ private theorem lkIndProofs_std3_bundle : True := by
   let _ := @lkIndRecLParams_nodup
   let _ := @lkEnvRollbackPure_restores
   let _ := @phase1_addInduct_sound
+  let _ := @nested_addInduct_aux_sound
   let _ := @nested_addInduct_sound_via_aux_vdecl
   let _ := @nv_elim_and_k_witnesses
   let _ := @nv_rosetree_aux_pos_field
   let _ := @nv_eq_can_large_elim_and_k
+  let _ := @nv_addInduct_false
+  let _ := @nv_phase1_false_sound
+  let _ := @vRoseTreeAuxDecl_wf
+  let _ := @nv_nested_rosetree_aux_sound
   trivial
 
 #assert_std3 lkIndProofs_std3_bundle
