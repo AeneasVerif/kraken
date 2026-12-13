@@ -1403,6 +1403,9 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Cert
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclCtors
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclExtra
