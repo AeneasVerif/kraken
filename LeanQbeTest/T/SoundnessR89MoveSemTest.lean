@@ -868,6 +868,72 @@ extern \"C\" u32 test_r89_p09_nrvo_addrtaken(void * heap, u32 * was_null) {
   }
   return acc; // 141
 }
+
+// [R132 P0/P1] Positive `this`/`m_field`/`*this` move+reinit, move-ctor/assign & 9-hop ptr
+class R132PairHolder {
+public:
+  UniquePtr<u32> m_a;
+  UniquePtr<u32> m_b;
+  u64 m_pad[2];
+  inline R132PairHolder(void * h, u32 a, u32 b)
+      : m_a(MakeUnique<u32>(h, a)), m_b(MakeUnique<u32>(h, b)) {
+    m_pad[0] = 0ULL; m_pad[1] = 0ULL;
+  }
+  R132PairHolder(const R132PairHolder &) = delete;
+  R132PairHolder & operator=(const R132PairHolder &) = delete;
+  inline R132PairHolder(R132PairHolder && o)
+      : m_a(std::move(o.m_a)), m_b(std::move(o.m_b)) {
+    m_pad[0] = o.m_pad[0]; m_pad[1] = o.m_pad[1];
+  }
+  inline R132PairHolder & operator=(R132PairHolder && o) {
+    if (this != &o) {
+      m_a = std::move(o.m_a);
+      m_b = std::move(o.m_b);
+      m_pad[0] = o.m_pad[0]; m_pad[1] = o.m_pad[1];
+    }
+    return *this;
+  }
+  inline u32 take_reinit_read(void * h, u32 nv) {
+    UniquePtr<u32> old = std::move(m_a);
+    u32 acc = *old + *m_b;
+    this->m_a = MakeUnique<u32>(h, nv);
+    (*this).m_a = std::move((*this).m_a);
+    m_a = std::move(m_a);
+    return acc + *m_a;
+  }
+  inline u32 steal_this_reinit(R132PairHolder & other) {
+    R132PairHolder tmp = std::move(*this);
+    *this = std::move(other);
+    return *(tmp.m_a) + *m_a + *m_b;
+  }
+};
+
+extern \"C\" u32 test_r132_this_and_deep_ptr(void * heap) {
+  u32 acc = 0u;
+  {
+    R132PairHolder ph1(heap, 10u, 20u);
+    acc += ph1.take_reinit_read(heap, 30u); // 10 + 20 + 30 = 60
+    R132PairHolder ph2(heap, 40u, 50u);
+    acc += ph1.steal_this_reinit(ph2); // 30 + 40 + 50 = 120
+  }
+  {
+    UniquePtr<u32> x = MakeUnique<u32>(heap, 42u);
+    UniquePtr<u32> z = MakeUnique<u32>(heap, 7u);
+    UniquePtr<u32> * pz = &z;
+    UniquePtr<u32> * p0 = &x;
+    UniquePtr<u32> * p1 = p0;
+    UniquePtr<u32> * p2 = p1;
+    UniquePtr<u32> * p3 = p2;
+    UniquePtr<u32> * p4 = p3;
+    UniquePtr<u32> * p5 = p4;
+    UniquePtr<u32> * p6 = p5;
+    UniquePtr<u32> * p7 = p6;
+    UniquePtr<u32> * p8 = p7;
+    UniquePtr<u32> y = std::move(*p8);
+    acc += *y + *(*pz); // 42 + 7 = 49
+  }
+  return acc; // 60 + 120 + 49 = 229
+}
 "
 
 private def r89StackFullMod : LeanQbe.T.Module :=
@@ -912,9 +978,12 @@ private def r89StackFullMod : LeanQbe.T.Module :=
   let ((r09, ()), m4) ← runFlatOn r89StackFullMod "test_r89_p09_nrvo_addrtaken"
     [i64, i64] [i32] (h, sc + 256#64, ()) m3
   assertEqIO r09 141#32 "FlatInterp P0-9 nrvo_addrtaken"
-  assertEqIO (loadVal m4 i64 (h + 56#64)) (some 0#64) "r89Stack live_allocs == 0"
-  assertEqIO (loadVal m4 i64 (h + 64#64)) (some 0#64) "r89Stack live_bytes == 0"
-  assertEqIO (loadVal m4 i32 (h + 76#64)) free0 "r89Stack free_pages restored"
+  let ((r132, ()), m5) ← runFlatOn r89StackFullMod "test_r132_this_and_deep_ptr"
+    [i64] [i32] (h, ()) m4
+  assertEqIO r132 229#32 "FlatInterp R132 this_and_deep_ptr"
+  assertEqIO (loadVal m5 i64 (h + 56#64)) (some 0#64) "r89Stack live_allocs == 0"
+  assertEqIO (loadVal m5 i64 (h + 64#64)) (some 0#64) "r89Stack live_bytes == 0"
+  assertEqIO (loadVal m5 i32 (h + 76#64)) free0 "r89Stack free_pages restored"
 
 -- 2.2 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
 private def runCmdChecked (exe : String) (args : Array String) : IO String := do
@@ -957,6 +1026,7 @@ private def r89AsanDriver : String :=
   "    ASSERT(test_r89_p05_memonly_shadow(sc) == 51u);\n" ++
   "    ASSERT(test_r89_p07_inlined_ctor_self_alias(h, sc, sc + 192ULL) == 90u);\n" ++
   "    ASSERT(test_r89_p09_nrvo_addrtaken(h, sc + 256ULL) == 141u);\n" ++
+  "    ASSERT(test_r132_this_and_deep_ptr(h) == 229u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);\n" ++
@@ -1427,6 +1497,189 @@ void bad(PrivDtor & y) {
   PrivDtor x = std::move(y);
 }
 ") "private"
+
+-- [R132 P0] `std::move(m_p)` / `std::move(this->m_p)` / `std::move(*this)` UAM & double-move
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_uam(void) {
+    UniquePtr<u32> stolen = std::move(m_p);
+    return *m_p + *stolen;
+  }
+};
+") "moved-from variable 'this->m_p'"
+
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_double(void) {
+    UniquePtr<u32> a = std::move(this->m_p);
+    UniquePtr<u32> b = std::move(this->m_p);
+    return *a + *b;
+  }
+};
+") "moved-from variable 'this->m_p'"
+
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_this_uam(void) {
+    Holder copy = std::move(*this);
+    return *m_p + *(copy.m_p);
+  }
+};
+") "moved-from variable 'this'"
+
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_deref_this_field(void) {
+    UniquePtr<u32> s = std::move((*this).m_p);
+    return *m_p + *s;
+  }
+};
+") "moved-from variable 'this->m_p'"
+
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_ref_to_field(void) {
+    UniquePtr<u32> & r = m_p;
+    UniquePtr<u32> s = std::move(r);
+    return *m_p + *s;
+  }
+};
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+struct Base {
+  UniquePtr<u32> m_p;
+  inline Base(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+};
+struct Derived : public Base {
+  inline Derived(void * h, u32 v) : Base(h, v) {}
+  inline u32 bad_inherited(void) {
+    UniquePtr<u32> s = std::move(m_p);
+    return *m_p + *s;
+  }
+};
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+struct ArrHolder {
+  UniquePtr<u32> m_arr[2];
+  inline ArrHolder(void * h) {
+    m_arr[0] = MakeUnique<u32>(h, 1u);
+    m_arr[1] = MakeUnique<u32>(h, 2u);
+  }
+  inline u32 bad_arr(void) {
+    UniquePtr<u32> s = std::move(m_arr[0]);
+    return *(m_arr[0]) + *s;
+  }
+};
+") "moved-from"
+
+-- [R132 P1] 9-hop pointer chain & deep struct/pointer-to-pointer chains REJECTED!
+#guard errHas (compileCpp0ToC0 "
+u32 bad_deep_ptr(void * heap) {
+  UniquePtr<u32> x = MakeUnique<u32>(heap, 42u);
+  UniquePtr<u32> * p0 = &x;
+  UniquePtr<u32> * p1 = p0;
+  UniquePtr<u32> * p2 = p1;
+  UniquePtr<u32> * p3 = p2;
+  UniquePtr<u32> * p4 = p3;
+  UniquePtr<u32> * p5 = p4;
+  UniquePtr<u32> * p6 = p5;
+  UniquePtr<u32> * p7 = p6;
+  UniquePtr<u32> * p8 = p7;
+  UniquePtr<u32> y = std::move(*p8);
+  return *x + *y;
+}
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+u32 bad_deep_pp(void * heap) {
+  UniquePtr<u32> x = MakeUnique<u32>(heap, 42u);
+  UniquePtr<u32> * p0 = &x;
+  UniquePtr<u32> ** p1 = &p0;
+  UniquePtr<u32> *** p2 = &p1;
+  UniquePtr<u32> **** p3 = &p2;
+  UniquePtr<u32> ***** p4 = &p3;
+  UniquePtr<u32> ****** p5 = &p4;
+  UniquePtr<u32> ******* p6 = &p5;
+  UniquePtr<u32> ******** p7 = &p6;
+  UniquePtr<u32> ********* p8 = &p7;
+  UniquePtr<u32> y = std::move(*********p8);
+  return *x + *y;
+}
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+struct L7 { UniquePtr<u32> p; };
+struct L6 { L7 f7; };
+struct L5 { L6 f6; };
+struct L4 { L5 f5; };
+struct L3 { L4 f4; };
+struct L2 { L3 f3; };
+struct L1 { L2 f2; };
+u32 bad_deep_struct_ptr(void * heap) {
+  L1 s;
+  s.f2.f3.f4.f5.f6.f7.p = MakeUnique<u32>(heap, 42u);
+  L1 * ptr = &s;
+  UniquePtr<u32> y = std::move(ptr->f2.f3.f4.f5.f6.f7.p);
+  return *(s.f2.f3.f4.f5.f6.f7.p) + *y;
+}
+") "moved-from"
+
+private def r132DeepPtrAm : MoveAliasMap := {
+  ptrAliases := ({} : Std.HashMap String (List MoveConflictKey))
+    |>.insert "p8" [.derefElem "p7" (some 0) []]
+    |>.insert "p7" [.derefElem "p6" (some 0) []]
+    |>.insert "p6" [.derefElem "p5" (some 0) []]
+    |>.insert "p5" [.derefElem "p4" (some 0) []]
+    |>.insert "p4" [.derefElem "p3" (some 0) []]
+    |>.insert "p3" [.derefElem "p2" (some 0) []]
+    |>.insert "p2" [.derefElem "p1" (some 0) []]
+    |>.insert "p1" [.derefElem "p0" (some 0) []]
+    |>.insert "p0" [.wholeVar "x"]
+}
+
+#guard
+  let (ks8, w8) := expandConflictKeyWithWidened r132DeepPtrAm (.derefElem "p8" (some 0) [])
+    (fuel := 8) (includeCap := false)
+  let (ksDef, wDef) := expandConflictKeyWithWidened r132DeepPtrAm (.derefElem "p8" (some 0) [])
+    (includeCap := false)
+  w8 && !ks8.contains (.wholeVar "x") && !wDef && ksDef.contains (.wholeVar "x")
+
+-- Direct `checkMoveBody` guard verifying `widened = true` (diamond ptrAliases) conservatively
+-- marks `addrTaken` `x` moved via `markUnknownAddrTakenMoved` even when `derefRootMayBeUnknown`
+-- is `false` on `p1`.
+private def r132WidenedMoveBodyCheck : Except String Unit :=
+  let upTy := QualType.plain (.uniquePtr (QualType.plain .u32))
+  let ptrUpTy := QualType.plain (.ptr upTy)
+  let body : List CppStmt := [
+    .decl upTy "x" .zeroInit,
+    .decl upTy "d" .zeroInit,
+    .decl ptrUpTy "p0" (.expr (.unary .addrOf (.var "x"))),
+    .decl ptrUpTy "p1" (.expr (.var "p0")),
+    .ifStmt (.boolLit true)
+      (.assign (.var "p1") none (.binary .add (.var "p0") (.intLit 1 .ll true))) none,
+    .decl upTy "y" (.expr (.stdMove (.unary .deref (.var "p1")))),
+    .retStmt [.binary .add (.unary .deref (.var "x")) (.unary .deref (.var "y"))]
+  ]
+  checkMoveBody {} [] body none (QualType.plain .u32)
+
+#guard errHas r132WidenedMoveBodyCheck "moved-from"
 
 end NegativeGuards
 

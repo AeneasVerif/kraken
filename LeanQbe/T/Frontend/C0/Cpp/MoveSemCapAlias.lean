@@ -525,6 +525,8 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
   let baseLv := unwrapDotRoot lv
   let isDotField := lv matches .dot _ _
   let (tgts, mustTgt?, isUnkIndirect) : List String × Option String × Bool := match baseLv with
+    | .deref .thisExpr =>
+      (["__this__"], if isDotField then none else some "__this__", false)
     | .deref p =>
       match unwrapPtrArithRoot? localTys p with
       | some (root, off?) =>

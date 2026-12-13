@@ -36,7 +36,10 @@ open LeanQbe.T.Frontend.C0
 /-! ## 3. Static Linear Ownership & Use-After-Move Dataflow Checker (`checkMoveUseAfterMove`) -/
 
 def prettyMovedVarName (nm : String) : String :=
-  if nm.endsWith "__iv_sz" then (nm.dropEnd 7).toString else nm
+  if nm == "__this__" then "this"
+  else if nm.startsWith "__this__." then s!"this->{(nm.drop 9).toString}"
+  else if nm.endsWith "__iv_sz" then (nm.dropEnd 7).toString
+  else nm
 
 private def pushGotoLabelAlias (m : Std.HashMap String (List MoveAliasMap)) (lbl : String)
     (am : MoveAliasMap) : Std.HashMap String (List MoveAliasMap) :=
@@ -110,7 +113,7 @@ private def arrayWildEnvKey (root : String) (flds : List String) : String :=
   if flds.isEmpty then base else s!"{base}.{String.intercalate "." flds}"
 
 private partial def collectSubobjEnvKeys (sym : SymbolTable) (pfx : String) (qt : QualType)
-    (fuel : Nat := 6) : List String :=
+    (fuel : Nat := 9) : List String :=
   if fuel == 0 || qt.isAnyRef then []
   else match qt.ty with
     | .array elem len? =>
@@ -134,10 +137,12 @@ private partial def collectSubobjEnvKeys (sym : SymbolTable) (pfx : String) (qt 
             cls.startsWith "bssl_Array_" then []
         else match sym.classes.get? cls with
           | some ci =>
-            let flds := (cls :: ci.ancestors).flatMap fun anc =>
-              match sym.classes.get? anc with
-              | some aci => aci.fields.filter fun fi => fi.name != "__base"
-              | none => []
+            let flds :=
+              if ci.fields.any (·.name == "__base") || ci.ancestors.isEmpty then ci.fields
+              else (cls :: ci.ancestors).flatMap fun anc =>
+                match sym.classes.get? anc with
+                | some aci => aci.fields.filter fun fi => fi.name != "__base"
+                | none => []
             flds.flatMap fun fi =>
               if qualTyNeedsMoveTrack sym fi.ty then
                 let fk := s!"{pfx}.{fi.name}"
@@ -359,7 +364,7 @@ private def inferPointeeTyOfPtrExpr? (ctx : MoveCheckCtx) (ptr : CppExpr) : Opti
     | _ => none
 
 private def exprIsInlineArrayField (ctx : MoveCheckCtx) (e : CppExpr) : Bool :=
-  (e matches .field _ _) &&
+  (e matches .field _ _ | .arrow .thisExpr _) &&
   (inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys e).any fun qt =>
     qt.stripRef.ty matches .array _ _
 
@@ -389,7 +394,7 @@ private def markTargetsConsumed (env : MoveEnv) (tgts : List String) : MoveEnv :
   return out
 
 private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env : MoveEnv)
-    (am : MoveAliasMap) (k : MoveConflictKey) : MoveEnv := Id.run do
+    (am : MoveAliasMap) (k : MoveConflictKey) : MoveEnv × Bool := Id.run do
   let (expanded, widened) := expandConflictKeyWithWidened am k (includeCap := false)
   let mut exactRoots : List String := []
   let mut wildRoots : List String := []
@@ -400,6 +405,11 @@ private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env 
     | .fieldPath r fs =>
       let fk := fieldPathEnvKey r fs
       if env.contains fk then exactRoots := fk :: exactRoots
+      else if env.contains r then
+        let deepest := (fieldPrefixes fs).reverse.findSome? fun pfx =>
+          let pk := fieldPathEnvKey r pfx
+          if env.contains pk then some pk else none
+        wildRoots := (deepest.getD r) :: wildRoots
     | .derefElem r off? fs =>
       if env.contains (arrayWildEnvKey r []) then
         match off? with
@@ -445,7 +455,7 @@ private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env 
     for (mk, _) in env.toList do
       if isSubobjOf w mk then
         out := out.insert mk ((out.getD mk .live).join .maybeMoved)
-  return out
+  return (out, widened)
 
 private def markUnknownAddrTakenMoved (ctx : MoveCheckCtx) (env : MoveEnv) : MoveEnv := Id.run do
   let mut out := env
@@ -473,12 +483,15 @@ private def reviveMustTarget (env : MoveEnv) (tgt? : Option String) : MoveEnv :=
 
 private def lvalDirectFieldChain? : CppLVal → Option (String × List String)
   | .var nm => some (nm, [])
+  | .deref .thisExpr => some ("__this__", [])
+  | .arrow .thisExpr fld => some ("__this__", [fld])
   | .dot b fld => (lvalDirectFieldChain? b).map fun (r, fs) => (r, fs ++ [fld])
   | _ => none
 
 private def reviveLValDerefTarget (ctx : MoveCheckCtx) (env : MoveEnv) (lv : CppLVal) :
     MoveEnv :=
   match lv with
+  | .deref .thisExpr => reviveKeyAndSubobjs env "__this__"
   | .deref p =>
     match unwrapPtrArithRoot? ctx.localTys p with
     | some (root, off?) =>
@@ -491,6 +504,7 @@ private def reviveLValDerefTarget (ctx : MoveCheckCtx) (env : MoveEnv) (lv : Cpp
           | _ => env
         else env
     | none => env
+  | .arrow .thisExpr fld => reviveKeyAndSubobjs env (fieldPathEnvKey "__this__" [fld])
   | .arrow p fld =>
     match unwrapPtrArithRoot? ctx.localTys p with
     | some (root, off?) =>
@@ -749,8 +763,8 @@ mutual
               (some ctx1.sym) ctx1.enclosingClass? ctx1.thisIsConst
         match subKey? with
         | some k =>
-          let env2 := markAccessKeyConsumed ctx1.localTys env1 am1 k
-          let isUnk : Bool := match k with
+          let (env2, widened) := markAccessKeyConsumed ctx1.localTys env1 am1 k
+          let isUnk : Bool := widened || match k with
             | .wholeVar nm | .fieldPath nm _ => am1.mayAliasUnknown.contains nm
             | .derefElem root _ _ => derefRootMayBeUnknown env1 am1 root
             | .dotRoot _ => true
@@ -767,9 +781,10 @@ mutual
             | .field b fld =>
               ((expandArrowFieldDerefKeys ctx1.localTys am1 b [fld]).getD [], false)
             | _ => ([], false)
-          let env2 := arrowKs.foldl (fun acc ak =>
-            markAccessKeyConsumed ctx1.localTys acc am1 ak) env1
-          if isExpUnk ||
+          let (env2, anyWidened) := arrowKs.foldl (fun (acc, wAcc) ak =>
+            let (acc', w') := markAccessKeyConsumed ctx1.localTys acc am1 ak
+            (acc', wAcc || w')) (env1, false)
+          if isExpUnk || anyWidened ||
               isSyntacticLValIn ctx1.sym ctx1.enclosingClass? ctx1.thisIsConst
                 ctx1.localTys sub then
             pure (markUnknownAddrTakenMoved ctx1 env2, am1)
@@ -1663,12 +1678,22 @@ private def runMoveStmtListFixpoint (mctx : MoveCheckCtx) (initEnv : MoveEnv)
     curLblAliases := nextLblAliases
   throw "move analysis goto/label fixpoint did not converge"
 
+private def seedThisMoveEnv (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (env : MoveEnv) (tys : Std.HashMap String QualType) :
+    MoveEnv × Std.HashMap String QualType :=
+  match enclosingClass? with
+  | some cls =>
+    let thisTy : QualType := { ty := .structTag [cls] false, isConst := thisIsConst }
+    (initLocalMoveEnv sym env "__this__" thisTy, tys.insert "__this__" thisTy)
+  | none => (env, tys)
+
 /-- Run static linear use-after-move verification on a single body with `params`. -/
 def checkMoveBody (sym : SymbolTable) (params : List ParamDecl) (body : List CppStmt)
     (enclosingClass? : Option String := none) (retTy : QualType := QualType.plain .void)
     (thisIsConst : Bool := false) (maxGotoRounds? : Option Nat := none) : Except String Unit := do
-  let mut initEnv : MoveEnv := {}
-  let mut initTys : Std.HashMap String QualType := {}
+  let (initEnv0, initTys0) := seedThisMoveEnv sym enclosingClass? thisIsConst {} {}
+  let mut initEnv := initEnv0
+  let mut initTys := initTys0
   for p in params do
     if let some nm := p.name then
       initEnv := initLocalMoveEnv sym initEnv nm p.ty
@@ -1703,8 +1728,9 @@ def checkMoveUseAfterMove (sym : SymbolTable) (unit : CppUnit) : Except String U
             checkFnSigMoveRules sym s!"{cd.name}::{cd.name}" (QualType.plain .void) c.params
               (isMoveCtorSig sym cd.name c.params)
             if let some body := c.body then
-              let mut env0 : MoveEnv := {}
-              let mut tys0 : Std.HashMap String QualType := {}
+              let (initEnv0, initTys0) := seedThisMoveEnv sym (some cd.name) false {} {}
+              let mut env0 := initEnv0
+              let mut tys0 := initTys0
               for p in c.params do
                 if let some nm := p.name then
                   env0 := initLocalMoveEnv sym env0 nm p.ty
