@@ -1728,6 +1728,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
