@@ -126,7 +126,7 @@ struct LiraBbState {
   u32 cap_emitted_trich;
   NoPair *emitted_trich;
 
-  const u64 *cpcp_prob_lits;
+  u64 *cpcp_prob_lits;
   u32 cpcp_n_prob_lits;
   u32 cpcp_concl_tid;
   u32 cpcp_require_prob_lits;

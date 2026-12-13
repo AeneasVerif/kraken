@@ -1181,9 +1181,9 @@ static u64 bve_emit_cpcp_cert(BvElimCtx const *ctx, const u8 *art_aux, u64 bvp32
 
 static u64 bve_try_solve_bvp(BvElimCtx *ctx, const u8 *eprob, u64 eplen, bool cert_only,
                              u64 fuel_and_bvp_cap, u8 *bvp_buf) {
-  u32 f32 = static_cast<u32>(fuel_and_bvp_cap >> 32);
+  u32 fuel = static_cast<u32>(fuel_and_bvp_cap >> 32);
   u64 bvp_cap = fuel_and_bvp_cap & 0xFFFFFFFFULL;
-  u64 eff_fuel = (f32 == 0u) ? BVELIM_DEF_FUEL : static_cast<u64>(f32);
+  u64 eff_fuel = (fuel == 0u) ? BVELIM_DEF_FUEL : static_cast<u64>(fuel);
   u8 *sub_work = reinterpret_cast<u8 *>(ctx->wp2[0]);
   u64 sub_wcap = ctx->wp2[1];
   u32 ne = cert_only ? ctx->n_steps : ctx->n_extra;
@@ -1229,7 +1229,7 @@ extern \"C\" u64 sundance_bv_elim_solve_scpr(const u8 *prob_ptr, u64 prob_len_an
     return 0ULL;
   }
   u64 prob_len = prob_len_and_fuel & 0xFFFFFFFFULL;
-  u32 f32      = static_cast<u32>(prob_len_and_fuel >> 32);
+  u32 fuel     = static_cast<u32>(prob_len_and_fuel >> 32);
   u64 waddr = bv::align8_u64(reinterpret_cast<u64>(work_ptr));
   u64 pad = waddr - reinterpret_cast<u64>(work_ptr);
   if (work_cap <= pad + 131072ULL) { return 0ULL; }
@@ -1263,7 +1263,7 @@ extern \"C\" u64 sundance_bv_elim_solve_scpr(const u8 *prob_ptr, u64 prob_len_an
 
   ctx->wp2[0] = reinterpret_cast<u64>(sub_work);
   ctx->wp2[1] = sub_wcap;
-  u64 fb = bvp_cap | (static_cast<u64>(f32) << 32);
+  u64 fb = bvp_cap | (static_cast<u64>(fuel) << 32);
   u64 res = bve_try_solve_bvp(ctx, scpr_out + 32ULL, eplen, false, fb, bvp_buf);
   u64 rc = res & 0xFFULL;
   u64 bvp32_len = res >> 8;
@@ -1328,7 +1328,7 @@ extern \"C\" u64 sundance_bv_elim_solve_scpr(const u8 *prob_ptr, u64 prob_len_an
       u64 lcap = bvp_cap - lrat_off;
       if (lcap > 0x7FFFFFFFULL) { lcap = 0x7FFFFFFFULL; }
       u64 lrat_len = bv::capture_binary_lrat_fueled(
-          dptr, dlen, bvp_buf + lrat_off, lcap | (static_cast<u64>(f32) << 32), sub_work, kcap);
+          dptr, dlen, bvp_buf + lrat_off, lcap | (static_cast<u64>(fuel) << 32), sub_work, kcap);
       if (lrat_len == 0ULL) { return 0ULL; }
       art_end = bv::align8_u64(lrat_off + lrat_len);
       if (art_end > bvp_cap) { return 0ULL; }

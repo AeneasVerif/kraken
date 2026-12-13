@@ -1091,8 +1091,8 @@ extern \"C\" u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_
                                                u8 *work_ptr, u64 work_cap) {
   if (prob_ptr == nullptr || out_ptr == nullptr || work_ptr == nullptr) { return 0ULL; }
   u64 prob_len = prob_len_and_fuel & 0xFFFFFFFFULL;
-  u32 f32 = static_cast<u32>(prob_len_and_fuel >> 32);
-  u64 eff_fuel = (f32 == 0u) ? DEFAULT_SOLVE_FUEL : static_cast<u64>(f32);
+  u32 fuel = static_cast<u32>(prob_len_and_fuel >> 32);
+  u64 eff_fuel = (fuel == 0u) ? DEFAULT_SOLVE_FUEL : static_cast<u64>(fuel);
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
   u64 pv_sz = align8_u64(static_cast<u64>(sizeof(ProbView)));
@@ -1172,7 +1172,7 @@ extern \"C\" u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_
   u8 *lrat_dst = (lrat_off < aux_cap) ? (aux_buf + lrat_off) : nullptr;
   u64 lrat_cap = (lrat_off < aux_cap) ? (aux_cap - lrat_off) : 0ULL;
   if (lrat_cap > 0x7FFFFFFFULL) { lrat_cap = 0x7FFFFFFFULL; }
-  u64 pk_dm = dlen | (static_cast<u64>(f32) << 32);
+  u64 pk_dm = dlen | (static_cast<u64>(fuel) << 32);
   u64 res = sundance_cdcl_lrat_solve(dptr, pk_dm, lrat_dst, lrat_cap, sub_work, kcap);
   u64 rc = res & 0xFFULL;
   if (rc == 10ULL) {

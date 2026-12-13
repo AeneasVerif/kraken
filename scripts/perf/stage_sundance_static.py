@@ -274,9 +274,6 @@ extern uint64_t sundance_lira_solve_fe_only(uint64_t fe_ptr, uint64_t fe_len_and
 extern uint64_t sundance_lira_solve_cpcp(uint64_t in_ptr, uint64_t in_len_and_query,
                                          uint64_t out_ptr, uint64_t out_cap,
                                          uint64_t heap_ptr, uint64_t heap_cap);
-extern uint64_t sundance_nop_solve_fe_bytes(uint64_t fe_ptr, uint64_t fe_len_and_fuel,
-                                            uint64_t out_ptr, uint64_t out_cap,
-                                            uint64_t work_ptr, uint64_t work_cap);
 
 enum {
   THEORY_UF       = 1u << 0,
@@ -404,7 +401,6 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   uint32_t tmask = rd32_le(fe_buf, 40);
   uint64_t poff = rd32_le(fe_buf, 48), plen = rd32_le(fe_buf, 52);
   uint64_t dmoff = rd32_le(fe_buf, 64), dmlen = rd32_le(fe_buf, 68);
-  uint32_t aoff = rd32_le(fe_buf, 100);
   uint64_t eff_fuel = (fuel32 == 0u) ? 4000000ULL : (uint64_t)fuel32;
 
   if (tmask == 0u) {
@@ -447,56 +443,9 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
-    const uint8_t *prob_p = fe_buf + poff;
-    uint32_t nn_est = 128u, eg_est = 128u;
-    if (plen >= 64ULL) {
-      uint32_t ns_p = (uint32_t)prob_p[8] | ((uint32_t)prob_p[9] << 8u);
-      uint32_t nsy_est = (uint32_t)prob_p[12] | ((uint32_t)prob_p[13] << 8u) |
-                         ((uint32_t)prob_p[14] << 16u);
-      nn_est = (uint32_t)prob_p[16] | ((uint32_t)prob_p[17] << 8u) | ((uint32_t)prob_p[18] << 16u);
-      uint64_t so = 64ULL, no = so + (uint64_t)(ns_p + nsy_est) * 16ULL;
-      if (no + (uint64_t)nn_est * 16ULL <= plen) {
-        uint32_t bsid = 0u, cnt = 16u;
-        for (uint32_t s = 0u; s < ns_p; s++) {
-          if (prob_p[so + (uint64_t)s * 16ULL + 4ULL] == 0u) { bsid = s; break; }
-        }
-        for (uint32_t i = 0u; i < nn_est; i++) {
-          uint64_t r = no + (uint64_t)i * 16ULL;
-          uint32_t op = (uint32_t)prob_p[r + 8ULL] | ((uint32_t)prob_p[r + 9ULL] << 8u);
-          uint32_t sid = (uint32_t)prob_p[r + 12ULL] | ((uint32_t)prob_p[r + 13ULL] << 8u);
-          if (sid != bsid || op == 1u) cnt++;
-        }
-        eg_est = cnt;
-      } else {
-        eg_est = nn_est;
-      }
-    }
-    int has_th = ((tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u);
-    uint32_t min_t = eg_est + 64u;
-    uint32_t pad_t = (!has_th && eng_wcap >= 16777216ULL) ? 2048u : 256u;
-    uint32_t want_t = eg_est + (eg_est >> 2u) + pad_t;
-    if (want_t < min_t) want_t = min_t;
-    uint32_t max_by_mem = (uint32_t)(eng_wcap / (has_th ? 4608ULL : 2560ULL));
-    if (want_t > max_by_mem) want_t = (min_t < max_by_mem) ? max_by_mem : min_t;
-    uint32_t cap_t = (want_t < 256u) ? 256u : want_t;
-    uint32_t v_ceil = (eng_wcap >= 134217728ULL) ? 262144u : 65536u;
-    uint32_t cap_v = (nn_est * 4u + 1024u > cap_t * 2u) ? (nn_est * 4u + 1024u) : (cap_t * 2u);
-    if (cap_v > v_ceil) cap_v = v_ceil;
-    uint64_t st_h = sundance_cdclt_init(eng_work, eng_wcap, cap_t, cap_v, cap_v * 2u);
-    if (st_h == 0ULL && cap_t > 256u) {
-      st_h = sundance_cdclt_init(eng_work, eng_wcap, 256u, 1024u, 4096u);
-    }
-    uint64_t crc = 0ULL;
-    if (st_h != 0ULL) {
-      uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap)
-                          ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
-      uint64_t alen = (aptr != 0ULL) ? (fe_cap - (uint64_t)aoff) : 0ULL;
-      if (sundance_cdclt_load_prob_bytes(st_h, (uint64_t)(uintptr_t)prob_p, plen,
-                                         aptr, alen)) {
-        crc = sundance_cdclt_solve(st_h, fuel32);
-      }
-    }
-    if (crc != 0ULL || (tmask & THEORY_LIA) == 0u) return crc;
+    uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
+    return sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                         0ULL, 0ULL, eng_work, eng_wcap);
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     *out_eng = 4u;
@@ -507,11 +456,9 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
                  THEORY_QUANT | THEORY_DT)) == 0u) {
     *out_eng = 5u;
-    uint64_t sc_cap = align8_u64(eng_wcap >> 2);
-    if (sc_cap < 4096ULL || eng_wcap <= sc_cap + 131072ULL) return 0ULL;
     uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
-    return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
-                                       eng_work, sc_cap, eng_work + sc_cap, eng_wcap - sc_cap);
+    return sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                         0ULL, 0ULL, eng_work, eng_wcap);
   }
   return 0ULL;
 }
@@ -641,17 +588,6 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
     rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                        (uint64_t)(uintptr_t)out_ptr, capped_out,
                                        eng_work, eng_wcap);
-    if ((tmask & THEORY_LIA) != 0u &&
-        (rc == 0ULL || (rc == 10ULL && rd32_le(out_ptr, 0) == 0x52504353u &&
-                        sundance_validate_model_bytes(
-                            (uint64_t)(uintptr_t)(out_ptr + 32), rd32_le(out_ptr, 12),
-                            (uint64_t)(uintptr_t)(out_ptr + rd32_le(out_ptr, 16)),
-                            rd32_le(out_ptr, 20), eng_work, eng_wcap) != 1ULL))) {
-      *out_eng = 5u;
-      rc = sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
-                                       (uint64_t)(uintptr_t)out_ptr, capped_out,
-                                       eng_work, eng_wcap);
-    }
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     *out_eng = 4u;
     rc = sundance_lira_solve_cpcp((uint64_t)(uintptr_t)(fe_buf + poff), plen,
@@ -660,9 +596,9 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
                         THEORY_QUANT | THEORY_DT)) == 0u) {
     *out_eng = 5u;
-    rc = sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
-                                     (uint64_t)(uintptr_t)out_ptr, capped_out,
-                                     eng_work, eng_wcap);
+    rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       (uint64_t)(uintptr_t)out_ptr, capped_out,
+                                       eng_work, eng_wcap);
   } else {
     return 0ULL;
   }
@@ -907,17 +843,15 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/ArrayTheory.lean",
     "LeanQbe/T/Examples/Sundance/Src/DriverModelEval.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvTheoryElim.lean",
-    "LeanQbe/T/Examples/Sundance/Src/CdclTBase.lean",
-    "LeanQbe/T/Examples/Sundance/Src/CdclT.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraTableau.lean",
     "LeanQbe/T/Examples/Sundance/Src/LraSimplex.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraBb.lean",
     "LeanQbe/T/Examples/Sundance/Src/FarkasEmit.lean",
+    "LeanQbe/T/Examples/Sundance/Src/CdclTBase.lean",
+    "LeanQbe/T/Examples/Sundance/Src/CdclTLira.lean",
+    "LeanQbe/T/Examples/Sundance/Src/CdclT.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2Base.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2.lean",
-    "LeanQbe/T/Examples/Sundance/Src/NopCombineBase.lean",
-    "LeanQbe/T/Examples/Sundance/Src/NopCombine.lean",
-    "LeanQbe/T/Examples/Sundance/Src/DriverModelEval.lean",
     "LeanQbe/T/Examples/Sundance/Src/DriverRouter.lean",
     "LeanQbe/T/Examples/Sundance/Src/Driver.lean",
 ]
@@ -1105,7 +1039,9 @@ private def lowerPopcnt64Expr {V : Ty → Type} {L : List Ty → Type} {rs : Lis
   | .group bodies k =>
     .group (fun ls => lowerPopcnt64Blocks (bodies ls)) (fun ls => lowerPopcnt64Expr (k ls))
   | .roAddr sym k => .roAddr sym fun p => lowerPopcnt64Expr (k p)
+  | .fnAddr sym k => .fnAddr sym fun p => lowerPopcnt64Expr (k p)
   | .callTable tbl idx args k => .callTable tbl idx args fun xs => lowerPopcnt64Expr (k xs)
+  | .callInd fn args k => .callInd fn args fun xs => lowerPopcnt64Expr (k xs)
   | .stackalloc sz al body k =>
     .stackalloc sz al (fun p done => lowerPopcnt64Expr (body p done))
       (fun xs => lowerPopcnt64Expr (k xs))
@@ -1678,7 +1614,8 @@ def stage_sundance_arch_bundle(
         obj_dir.mkdir(parents=True, exist_ok=True)
         c0_flags = cec0.c0_c99_flags(ROOT, srcs["inc_dir"], unused_fn=True)
         cpp0_flags = [
-            "-x", "c++", "-std=c++17", *cec0.C0_C99_BASE_FLAGS[1:], "-fno-exceptions", "-fno-rtti",
+            "-x", "c++", "-std=c++17", "-D_Static_assert=static_assert",
+            *cec0.C0_C99_BASE_FLAGS[1:], "-fno-exceptions", "-fno-rtti",
             "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
             "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-unused-command-line-argument",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}", *c0_flags[-2:],

@@ -133,7 +133,7 @@ struct TheoryLemma {
 };
 
 struct DtQuantEngine {
-  const DagView * dag;
+  DagView * dag;
   DtSortDesc * dt_sorts;
   DtCtorDesc * dt_ctors;
   u32 * sel_syms;
@@ -278,12 +278,13 @@ bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
   if (max_levels < 8u) { max_levels = 8u; }
 
   bool big = (cap_terms >= 256u);
-  u32 cap_dts = big ? 64u : 16u;
-  u32 cap_ctors = big ? 256u : 64u;
-  u32 cap_sels = big ? 512u : 128u;
+  bool huge = (cap_terms >= 1024u);
+  u32 cap_dts = huge ? 256u : (big ? 64u : 16u);
+  u32 cap_ctors = huge ? 1024u : (big ? 256u : 64u);
+  u32 cap_sels = huge ? 2048u : (big ? 512u : 128u);
   u32 cap_tasns = cap_terms * 4u;
   u32 cap_oc = cap_terms * 4u;
-  u32 cap_qs = big ? 256u : 32u;
+  u32 cap_qs = huge ? 2048u : (big ? 256u : 32u);
   u32 cap_qv = cap_qs * 8u;
   u32 cap_qi = big ? ((cap_terms * 2u > 1024u) ? (cap_terms * 2u) : 1024u) : 256u;
   if (cap_qi > 4096u) { cap_qi = 4096u; }
@@ -1798,9 +1799,16 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
     }
 
     bool need_fb = (q->trig_cnt == 0u);
-    for (u32 v = 0u; v < q->n_vars && !need_fb; v = v + 1u) {
+    for (u32 v = 0u; v < q->n_vars; v = v + 1u) {
       u32 vs = dq->qvar_pool[q->sorts_off + v];
-      if (vs < d->n_sorts && d->sorts[vs].kind == SORT_BOOL) { need_fb = true; }
+      if (vs < d->n_sorts) {
+        u32 vk = d->sorts[vs].kind;
+        if (vk == SORT_BOOL) { need_fb = true; }
+        else if (q->trig_cnt == 0u &&
+                 (vk == SORT_INT || vk == SORT_REAL || vk == SORT_ARRAY)) {
+          dq->overflowed = 1u;
+        }
+      }
     }
     if (need_fb && q->n_vars > 4u) { dq->overflowed = 1u; }
     if (need_fb && q->n_vars > 0u && q->n_vars <= 4u) {
@@ -1826,7 +1834,7 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
             cnt = cnt + 1u;
           }
         }
-        if (cnt == 0u) { all_nonempty = false; break; }
+        if (cnt == 0u) { all_nonempty = false; dq->overflowed = 1u; break; }
         cnts[v] = cnt;
         idx_vec[v] = 0u;
       }

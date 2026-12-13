@@ -2200,6 +2200,7 @@ public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.CdclCore
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
+public import LeanQbe.T.Examples.Sundance.Src.CdclTLira
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
@@ -2217,8 +2218,6 @@ public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
-public import LeanQbe.T.Examples.Sundance.Src.NopCombine
-public import LeanQbe.T.Examples.Sundance.Src.NopCombineBase
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.Sundance.Tactic.Datatype

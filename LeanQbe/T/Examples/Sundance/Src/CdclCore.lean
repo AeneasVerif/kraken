@@ -490,7 +490,9 @@ bool cdcl_core_ensure_clauses(CdclCoreCtx &g, u32 add_slots, u32 add_lits) {
     if (g.dyn_used == nullptr) { return false; }
     u32 want_s = g.n_slots + add_slots + 2u;
     u32 ns = (g.max_slots < 64u) ? 64u : g.max_slots;
-    while (ns <= want_s && ns < 0x20000000u) { ns = ns << 1; }
+    if (*g.dyn_used * 2ULL >= g.dyn_cap && g.max_slots >= 16384u) {
+      ns = g.max_slots + (g.max_slots >> 2) + (g.max_slots >> 3) + add_slots + 256u;
+    } else { while (ns <= want_s && ns < 0x20000000u) { ns = ns << 1; } }
     if (ns <= want_s) { return false; }
     u64 cu32 = static_cast<u64>(ns + 2u) * 4ULL;
     u64 cu8  = static_cast<u64>(ns + 2u);
@@ -502,9 +504,11 @@ bool cdcl_core_ensure_clauses(CdclCoreCtx &g, u32 add_slots, u32 add_lits) {
     if (no == nullptr || nl == nullptr || nc == nullptr || nlb == nullptr || nus == nullptr) {
       return false;
     }
-    for (u32 i = 0u; i <= g.n_slots; i = i + 1u) {
-      no[i] = g.cl_off[i]; nl[i] = g.cl_len[i]; nc[i] = g.cl_cid[i];
-      nlb[i] = g.cl_lbd[i]; nus[i] = g.cl_used[i];
+    if (g.cl_off != nullptr) {
+      for (u32 i = 0u; i <= g.n_slots; i = i + 1u) {
+        no[i] = g.cl_off[i]; nl[i] = g.cl_len[i]; nc[i] = g.cl_cid[i];
+        nlb[i] = g.cl_lbd[i]; nus[i] = g.cl_used[i];
+      }
     }
     g.cl_off = no; g.cl_len = nl; g.cl_cid = nc;
     g.cl_lbd = nlb; g.cl_used = nus; g.max_slots = ns;
@@ -514,18 +518,23 @@ bool cdcl_core_ensure_clauses(CdclCoreCtx &g, u32 add_slots, u32 add_lits) {
     if (g.dyn_used == nullptr) { return false; }
     u32 want_p = g.pool_len + add_lits;
     u32 np = (g.pool_cap < 256u) ? 256u : g.pool_cap;
-    while (np < want_p && np < 0x40000000u) { np = np << 1; }
+    if (*g.dyn_used * 2ULL >= g.dyn_cap && g.pool_cap >= 65536u) {
+      np = g.pool_cap + (g.pool_cap >> 2) + (g.pool_cap >> 3) + add_lits + 1024u;
+    } else { while (np < want_p && np < 0x40000000u) { np = np << 1; } }
     if (np < want_p) { return false; }
     u32 *nlp = reinterpret_cast<u32 *>(g.dyn_alloc(static_cast<u64>(np) * 4ULL, 4ULL));
-    if (nlp == nullptr && g.dyn_used != nullptr && *g.dyn_used + 256ULL < g.dyn_cap) {
-      u64 max_p = (g.dyn_cap - *g.dyn_used - 32ULL) >> 2;
+    if (nlp == nullptr && g.dyn_used != nullptr && *g.dyn_used + 512ULL < g.dyn_cap) {
+      u64 max_p = ((g.dyn_cap - *g.dyn_used - 64ULL) >> 1) >> 2;
+      if (max_p < static_cast<u64>(want_p)) { max_p = (g.dyn_cap - *g.dyn_used - 64ULL) >> 2; }
       if (max_p >= static_cast<u64>(want_p) && max_p < 0x40000000ULL) {
         np = static_cast<u32>(max_p);
         nlp = reinterpret_cast<u32 *>(g.dyn_alloc(static_cast<u64>(np) * 4ULL, 4ULL));
       }
     }
     if (nlp == nullptr) { return false; }
-    for (u32 i = 0u; i < g.pool_len; i = i + 1u) { nlp[i] = g.lit_pool[i]; }
+    if (g.lit_pool != nullptr) {
+      for (u32 i = 0u; i < g.pool_len; i = i + 1u) { nlp[i] = g.lit_pool[i]; }
+    }
     g.lit_pool = nlp; g.pool_cap = np;
   }
   return true;
@@ -542,11 +551,22 @@ bool cdcl_core_watch_push(CdclCoreCtx &g, u32 li, u64 w) {
       if (g.dyn_used == nullptr) { g.oom = 1u; return false; }
       u32 want_w = g.w_pool_top + ncap;
       u32 nw = (g.w_pool_cap < 256u) ? 256u : g.w_pool_cap;
-      while (nw < want_w && nw < 0x20000000u) { nw = nw << 1; }
+      if (*g.dyn_used * 2ULL >= g.dyn_cap && g.w_pool_cap >= 65536u) {
+        nw = g.w_pool_cap + (g.w_pool_cap >> 2) + (g.w_pool_cap >> 3) + ncap + 1024u;
+      } else { while (nw < want_w && nw < 0x20000000u) { nw = nw << 1; } }
       if (nw < want_w) { g.oom = 1u; return false; }
       u64 *nwp = reinterpret_cast<u64 *>(g.dyn_alloc(static_cast<u64>(nw) * 8ULL, 8ULL));
+      if (nwp == nullptr && *g.dyn_used + 512ULL < g.dyn_cap) {
+        u64 max_w = (g.dyn_cap - *g.dyn_used - 64ULL) >> 3;
+        if (max_w >= static_cast<u64>(want_w) && max_w < 0x20000000ULL) {
+          nw = static_cast<u32>(max_w);
+          nwp = reinterpret_cast<u64 *>(g.dyn_alloc(static_cast<u64>(nw) * 8ULL, 8ULL));
+        }
+      }
       if (nwp == nullptr) { g.oom = 1u; return false; }
-      for (u32 i = 0u; i < g.w_pool_cap; i = i + 1u) { nwp[i] = g.w_pool[i]; }
+      if (g.w_pool != nullptr) {
+        for (u32 i = 0u; i < g.w_pool_cap; i = i + 1u) { nwp[i] = g.w_pool[i]; }
+      }
       g.w_pool = nwp;
       g.w_pool_cap = nw;
       g.w_guard = (nw >> 3);
@@ -1517,6 +1537,12 @@ bool cdcl_core_prepare_ext_batch(CdclCoreCtx &g, const i32 *ext_lits,
       if (v0 < static_cast<i8>(0) && lv0 == 0u) { g.unsat = 1u; return true; }
       if (!(v0 > static_cast<i8>(0) && lv0 == 0u)) { min_bt = 0u; }
     } else {
+      if (g.w_pool_top + (g.w_guard >> 2) + 64u >= g.w_pool_cap) {
+        u32 sv = g.n_slots; g.n_slots = ref - 1u;
+        bool rok = cdcl_core_rebuild_watches(g);
+        g.n_slots = sv;
+        if (!rok) { return 0u; }
+      }
       cdcl_core_order_top2(g, off, clen);
       u32 l0 = g.lit_pool[off];
       u32 l1 = g.lit_pool[off + 1u];
@@ -1566,6 +1592,12 @@ u32 cdcl_core_commit_ext_batch(CdclCoreCtx &g) {
         g.assign_lit(l0, g.dec_lvl, ref);
       }
     } else {
+      if (g.w_pool_top + (g.w_guard >> 2) + 64u >= g.w_pool_cap) {
+        u32 sv = g.n_slots; g.n_slots = ref - 1u;
+        bool rok = cdcl_core_rebuild_watches(g);
+        g.n_slots = sv;
+        if (!rok) { return 0u; }
+      }
       cdcl_core_order_top2(g, off, clen);
       u32 l0 = g.lit_pool[off];
       u32 l1 = g.lit_pool[off + 1u];
