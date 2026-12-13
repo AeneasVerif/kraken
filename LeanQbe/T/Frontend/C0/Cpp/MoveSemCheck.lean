@@ -779,7 +779,7 @@ mutual
               resolvePtrDerefTargets ctx1.sym ctx1.enclosingClass? ctx1.thisIsConst
                 ctx1.localTys am1 p [fld]
             | .field b fld =>
-              ((expandArrowFieldDerefKeys ctx1.localTys am1 b [fld]).getD [], false)
+              (expandArrowFieldDerefKeys ctx1.localTys am1 b [fld]).getD ([], false)
             | _ => ([], false)
           let (env2, anyWidened) := arrowKs.foldl (fun (acc, wAcc) ak =>
             let (acc', w') := markAccessKeyConsumed ctx1.localTys acc am1 ak
@@ -1698,7 +1698,8 @@ def checkMoveBody (sym : SymbolTable) (params : List ParamDecl) (body : List Cpp
     if let some nm := p.name then
       initEnv := initLocalMoveEnv sym initEnv nm p.ty
       initTys := initTys.insert nm p.ty
-  let addrTaken := collectBodyImplicitAddrTaken sym retTy.isAnyRef [] body true
+  let addrTaken0 := collectBodyImplicitAddrTaken sym retTy.isAnyRef [] body true
+  let addrTaken := if enclosingClass?.isSome then addrTaken0.insert "__this__" else addrTaken0
   runMoveStmtListFixpoint
     { sym, enclosingClass?, thisIsConst, retTy, localTys := initTys, addrTakenLocals := addrTaken }
     initEnv body maxGotoRounds?
@@ -1735,7 +1736,8 @@ def checkMoveUseAfterMove (sym : SymbolTable) (unit : CppUnit) : Except String U
                 if let some nm := p.name then
                   env0 := initLocalMoveEnv sym env0 nm p.ty
                   tys0 := tys0.insert nm p.ty
-              let addrTaken := collectBodyImplicitAddrTaken sym false c.inits body true
+              let addrTaken :=
+                (collectBodyImplicitAddrTaken sym false c.inits body true).insert "__this__"
               let mut mctx : MoveCheckCtx := {
                 sym, enclosingClass? := some cd.name, thisIsConst := false
                 retTy := QualType.plain .void, localTys := tys0, addrTakenLocals := addrTaken

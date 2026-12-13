@@ -1681,6 +1681,106 @@ private def r132WidenedMoveBodyCheck : Except String Unit :=
 
 #guard errHas r132WidenedMoveBodyCheck "moved-from"
 
+-- [R133 P1] `(u64)this` / `(Holder *)addr` aliasing MUST mark `__this__` in `addrTakenLocals`
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_u64_alias(void) {
+    u64 addr = (u64)this;
+    Holder * p = (Holder *)addr;
+    UniquePtr<u32> s = std::move(p->m_p);
+    return *m_p + *s;
+  }
+};
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+class Holder {
+public:
+  UniquePtr<u32> m_p;
+  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
+  inline u32 bad_u64_alias_read(void) {
+    u64 addr = (u64)this;
+    Holder * p = (Holder *)addr;
+    UniquePtr<u32> s = std::move(m_p);
+    return *(p->m_p) + *s;
+  }
+};
+") "moved-from"
+
+-- [R133 P2] `expandArrowFieldDerefKeys` propagates inner `widened` flag & `MoveSemCheck` uses it
+private def r133ArrowFieldAm : MoveAliasMap := {
+  ptrAliases := ({} : Std.HashMap String (List MoveConflictKey))
+    |>.insert "pbp" [.wholeVar "b"]
+    |>.insert "b.p" [.fieldPath "q" ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"]]
+}
+
+#guard
+  match expandArrowFieldDerefKeys {} r133ArrowFieldAm (.arrow (.var "pbp") "p") ["m_p"] with
+  | some (_, w) => w
+  | none => false
+
+private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
+  let upTy := QualType.plain (.structTag ["Up"] false)
+  let l8Ty := QualType.plain (.structTag ["L8"] false)
+  let ptrL8Ty := QualType.plain (.ptr l8Ty)
+  let boxTy := QualType.plain (.structTag ["Box"] false)
+  let ptrBoxTy := QualType.plain (.ptr boxTy)
+  let clsMap : Std.HashMap String ClassInfo :=
+    ({} : Std.HashMap String ClassInfo)
+      |>.insert "Up" { canonName := "Up", isMoveOnly := true, hasMoveCtor := true }
+      |>.insert "L8" { canonName := "L8", fields := [{ name := "m_p", ty := upTy }] }
+      |>.insert "L7" { canonName := "L7", fields := [{ name := "f8", ty := l8Ty }] }
+      |>.insert "L6" {
+        canonName := "L6"
+        fields := [{ name := "f7", ty := QualType.plain (.structTag ["L7"] false) }]
+      }
+      |>.insert "L5" {
+        canonName := "L5"
+        fields := [{ name := "f6", ty := QualType.plain (.structTag ["L6"] false) }]
+      }
+      |>.insert "L4" {
+        canonName := "L4"
+        fields := [{ name := "f5", ty := QualType.plain (.structTag ["L5"] false) }]
+      }
+      |>.insert "L3" {
+        canonName := "L3"
+        fields := [{ name := "f4", ty := QualType.plain (.structTag ["L4"] false) }]
+      }
+      |>.insert "L2" {
+        canonName := "L2"
+        fields := [{ name := "f3", ty := QualType.plain (.structTag ["L3"] false) }]
+      }
+      |>.insert "L1" {
+        canonName := "L1"
+        fields := [{ name := "f2", ty := QualType.plain (.structTag ["L2"] false) }]
+      }
+      |>.insert "Root" {
+        canonName := "Root"
+        fields := [{ name := "f1", ty := QualType.plain (.structTag ["L1"] false) }]
+      }
+      |>.insert "Box" { canonName := "Box", fields := [{ name := "p", ty := ptrL8Ty }] }
+  let rootTy := QualType.plain (.structTag ["Root"] false)
+  let sym : SymbolTable := { classes := clsMap }
+  let qChain : CppExpr :=
+    .field (.field (.field (.field (.field (.field (.field (.field
+      (.var "q") "f1") "f2") "f3") "f4") "f5") "f6") "f7") "f8"
+  let body : List CppStmt := [
+    .decl rootTy "q" .zeroInit,
+    .decl upTy "z" .zeroInit,
+    .decl (QualType.plain (.ptr upTy)) "pz" (.expr (.unary .addrOf (.var "z"))),
+    .decl boxTy "b" .zeroInit,
+    .assign (.dot (.var "b") "p") none (.unary .addrOf qChain),
+    .decl ptrBoxTy "pbp" (.expr (.unary .addrOf (.var "b"))),
+    .decl upTy "y" (.expr (.stdMove (.field (.cast l8Ty (.arrow (.var "pbp") "p")) "m_p"))),
+    .retStmt [.var "z"]
+  ]
+  checkMoveBody sym [] body none upTy
+
+#guard errHas r133ArrowFieldWidenedMoveBody "moved-from"
+
 end NegativeGuards
 
 /-! ## 4. `<= std3` Axiom Audit Gate -/

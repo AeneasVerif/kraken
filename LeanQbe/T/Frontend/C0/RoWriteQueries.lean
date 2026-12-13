@@ -516,9 +516,10 @@ private def roStructValTypeMismatch (ctx : RoCheckCtx) (st : RoCheckFnState)
     | _, _ => false
   let ptrMismatch := match valE with
     | .unary .deref ptrE => roPtrTargetTypeMismatch ctx st ptrE tgtKey
-    | .index arrE _ =>
+    | .index arrE idxE =>
       if roInferResolvedType? ctx st arrE false matches some (.ptr _) then
-        roPtrTargetTypeMismatch ctx st arrE tgtKey
+        let effTgt := if roIsZeroIndex idxE then tgtKey else roWidenKeyToStructRoot ctx st tgtKey
+        roPtrTargetTypeMismatch ctx st arrE effTgt
       else false
     | _ => false
   directMismatch || ptrMismatch
@@ -614,10 +615,12 @@ mutual
       roDedup <| (roExprAddrTargets ctx st fnSums base).map
         (roAppendFieldKey ctx st.varTys · fld isUA)
     | .unary .deref p => roExprAddrTargets ctx st fnSums p
-    | .index arr _ =>
+    | .index arr idx =>
       if roInferResolvedType? ctx st arr false matches some (.array _ _) then
         roAddrOfBaseTargets ctx st fnSums arr
-      else roExprAddrTargets ctx st fnSums arr
+      else
+        let ts := roExprAddrTargets ctx st fnSums arr
+        if roIsZeroIndex idx then ts else roDedup (ts.map (roWidenKeyToStructRoot ctx st))
     | .ternary _ t f =>
       roDedup (roExprStructKeys ctx st fnSums t ++ roExprStructKeys ctx st fnSums f)
     | .cast _ e => roExprStructKeys ctx st fnSums e
@@ -895,7 +898,8 @@ mutual
                 (roPtrTargetTypeMismatch ctx st arr v &&
                   (roKeySubfieldIsRo st v ||
                     (roKeyOrPrefixIsRoSym ctx v && roKeyRootContainsPtr ctx v)))) ||
-              widened.any (fun w => roKeyOrPrefixIsRo st w || roKeySubfieldIsRo st w)
+              widened.any (fun w => roKeyOrPrefixIsRo st w || roKeySubfieldIsRo st w ||
+                (roKeyOrPrefixIsRoSym ctx w && roKeyRootContainsPtr ctx w))
             else (roAddrOfBaseTargets ctx st fnSums arr).any (roKeyOrPrefixIsRo st)
           | none =>
             (roExprAddrTargets ctx st fnSums arr).any fun v =>
