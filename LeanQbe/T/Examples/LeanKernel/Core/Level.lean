@@ -82,6 +82,7 @@ c0_header! "lk_level.h" "
 #define LK_LEVEL_HASH_SUCC    2243ULL
 #define LK_LEVEL_HASH_MAX     2251ULL
 #define LK_LEVEL_HASH_IMAX    2267ULL
+#define LK_LEVEL_UNDEF_OOM    2ULL
 
 #endif
 "
@@ -131,6 +132,15 @@ u64 lk_list_head(u64 l) {
 
 u64 lk_list_tail(u64 l) {
   return lk_ctor_get(l, 1u);
+}
+
+u64 lk_list_len(u64 l) {
+  u64 n = 0ULL;
+  while ((l & LK_SCALAR_MASK) == 0ULL) {
+    n = n + 1ULL;
+    l = lk_ctor_get(l, 1u);
+  }
+  return n;
 }
 
 u64 lk_level_mk_data(u64 h, u64 depth, u32 has_mvar, u32 has_param) {
@@ -187,6 +197,18 @@ u64 lk_level_mk_succ(LkRuntime *rt, u64 u) {
   lk_ctor_set(o, 0u, u);
   lk_ctor_set_uint64(o, 8u, data);
   return o;
+}
+
+u64 lk_level_mk_one(LkRuntime *rt) {
+  return lk_level_mk_succ(rt, LK_LEVEL_ZERO);
+}
+
+u32 lk_level_is_one(u64 u) {
+  if ((u & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(u) == LK_LEVEL_TAG_SUCC &&
+      lk_ctor_get(u, 0u) == LK_LEVEL_ZERO) {
+    return 1u;
+  }
+  return 0u;
 }
 
 u64 lk_level_mk_max_raw(LkRuntime *rt, u64 u, u64 v) {
@@ -498,6 +520,11 @@ u32 lk_level_is_always_zero(LkRuntime *rt, u64 u) {
     cur = stk[top];
   }
   return 0u;
+}
+
+/* Upstream `normalizes_to_zero` (`level.cpp:163-176`): alias of `lk_level_is_always_zero`. */
+u32 lk_level_normalizes_to_zero(LkRuntime *rt, u64 u) {
+  return lk_level_is_always_zero(rt, u);
 }
 
 u32 lk_level_eq(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
@@ -868,6 +895,7 @@ extern u32 lk_name_eq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
 extern u32 lk_level_has_param(u64 u);
 extern u64 lk_level_mk_succ(LkRuntime *rt, u64 u);
+extern u64 lk_level_mk_param(LkRuntime *rt, u64 name);
 extern u64 lk_level_mk_max(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
 extern u64 lk_level_mk_imax(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
 extern u64 lk_level_mk_imax_aux(LkRuntime *rt, BiPool *pool, u64 u1, u64 u2);
@@ -1653,9 +1681,150 @@ u64 lk_level_list_instantiate(LkRuntime *rt, BiPool *pool, u64 us, u64 ps, u64 v
   c0_mheap_free(&rt->mh, raw);
   return acc;
 }
+
+/* Upstream `get_undef_param` (`level.cpp:249-259`): returns `0ULL` if all universe params in `l`
+   occur in `lparams`, `LK_LEVEL_UNDEF_OOM (2ULL)` on worklist OOM, or the borrowed `Name` of
+   the first undefined universe parameter in preorder DFS. */
+u64 lk_level_get_undef_param(LkRuntime *rt, BiPool *pool, u64 l, u64 lparams) {
+  if (lk_level_has_param(l) == 0u) {
+    return 0ULL;
+  }
+  if ((l & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(l) == LK_LEVEL_TAG_PARAM) {
+    u64 nm = lk_ctor_get(l, 0u);
+    u64 ps = lparams;
+    while ((ps & LK_SCALAR_MASK) == 0ULL) {
+      if (lk_name_eq(pool, nm, lk_ctor_get(ps, 0u)) != 0u) {
+        return 0ULL;
+      }
+      ps = lk_ctor_get(ps, 1u);
+    }
+    return nm;
+  }
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+  if (raw == 0ULL) {
+    return LK_LEVEL_UNDEF_OOM;
+  }
+  u64 *stk = (u64 *)raw;
+  stk[0ULL] = l;
+  u64 top = 1ULL;
+  u64 found = 0ULL;
+  u32 oom = 0u;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 cur = stk[top];
+    if (lk_level_has_param(cur) == 0u) {
+      continue;
+    }
+    u32 tag = lk_obj_tag(cur);
+    if (tag == LK_LEVEL_TAG_PARAM) {
+      u64 nm = lk_ctor_get(cur, 0u);
+      u64 ps = lparams;
+      u32 ok = 0u;
+      while ((ps & LK_SCALAR_MASK) == 0ULL) {
+        if (lk_name_eq(pool, nm, lk_ctor_get(ps, 0u)) != 0u) {
+          ok = 1u;
+          break;
+        }
+        ps = lk_ctor_get(ps, 1u);
+      }
+      if (ok == 0u) {
+        found = nm;
+        break;
+      }
+    } else if (tag == LK_LEVEL_TAG_SUCC) {
+      if (top == cap) {
+        u64 ncap = cap << 1ULL;
+        if (ncap <= cap || ncap > 0x01000000ULL) {
+          oom = 1u;
+          break;
+        }
+        u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
+        if (np == 0ULL) {
+          oom = 1u;
+          break;
+        }
+        stk = (u64 *)np;
+        cap = ncap;
+      }
+      stk[top] = lk_ctor_get(cur, 0u);
+      top = top + 1ULL;
+    } else if (tag == LK_LEVEL_TAG_MAX || tag == LK_LEVEL_TAG_IMAX) {
+      if (top + 2ULL > cap) {
+        u64 ncap = (cap << 1ULL) + 2ULL;
+        if (ncap <= cap || ncap > 0x01000000ULL) {
+          oom = 1u;
+          break;
+        }
+        u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
+        if (np == 0ULL) {
+          oom = 1u;
+          break;
+        }
+        stk = (u64 *)np;
+        cap = ncap;
+      }
+      stk[top] = lk_ctor_get(cur, 1u);
+      top = top + 1ULL;
+      stk[top] = lk_ctor_get(cur, 0u);
+      top = top + 1ULL;
+    }
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  return (oom != 0u) ? LK_LEVEL_UNDEF_OOM : found;
+}
+
+/* Upstream `lparams_to_levels` (`level.cpp:505-510`): maps `List Name` `[u1, ..., un]` to owned
+   `List Level` `[param u1, ..., param un]` (`0ULL` on OOM). */
+u64 lk_level_lparams_to_levels(LkRuntime *rt, u64 lparams) {
+  if ((lparams & LK_SCALAR_MASK) != 0ULL) {
+    return LK_LIST_NIL;
+  }
+  u64 len = 0ULL;
+  u64 cur = lparams;
+  while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (len >= 0x0FFFFFFFULL) {
+      return 0ULL;
+    }
+    len = len + 1ULL;
+    cur = lk_ctor_get(cur, 1u);
+  }
+  u64 raw = c0_mheap_malloc(&rt->mh, len << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *arr = (u64 *)raw;
+  u64 i = 0ULL;
+  cur = lparams;
+  while (i < len) {
+    arr[i] = lk_ctor_get(cur, 0u);
+    cur = lk_ctor_get(cur, 1u);
+    i = i + 1ULL;
+  }
+  u64 acc = LK_LIST_NIL;
+  while (len > 0ULL) {
+    len = len - 1ULL;
+    u64 nm = arr[len];
+    lk_inc(nm);
+    u64 p = lk_level_mk_param(rt, nm);
+    if (p == 0ULL) {
+      (void)lk_dec(rt, acc);
+      c0_mheap_free(&rt->mh, raw);
+      return 0ULL;
+    }
+    u64 node = lk_list_cons(rt, p, acc);
+    if (node == 0ULL) {
+      c0_mheap_free(&rt->mh, raw);
+      return 0ULL;
+    }
+    acc = node;
+  }
+  c0_mheap_free(&rt->mh, raw);
+  return acc;
+}
 "
 
-/-- All `Level` & `List` C0 functions (`22 + 9 + 8 = 39` functions). -/
+/-- All `Level` & `List` C0 functions (`25 + 10 + 10 = 45` functions). -/
 @[expose] def lkLevel_fns : List Fn :=
   lkLevelCore_fns ++ lkLevelAlg_fns ++ lkLevelNormGeq_fns
 
@@ -1665,10 +1834,10 @@ u64 lk_level_list_instantiate(LkRuntime *rt, BiPool *pool, u64 us, u64 ps, u64 v
 
 end
 
-#guard lkLevelCore_fns.length == 22
-#guard lkLevelAlg_fns.length == 9
-#guard lkLevelNormGeq_fns.length == 8
-#guard lkLevel_fns.length == 39
+#guard lkLevelCore_fns.length == 25
+#guard lkLevelAlg_fns.length == 10
+#guard lkLevelNormGeq_fns.length == 10
+#guard lkLevel_fns.length == 45
 #guard (lkLevelMod.fns.map Fn.name).eraseDups.length == lkLevelMod.fns.length
 #guard lkLevelMod.checkAcyclic == true
 #guard lkLevel_fns.all (fun f => f.as.length <= 5)
@@ -1681,11 +1850,12 @@ theorem lkLevelCore_fns_wf : ∀ f ∈ lkLevelCore_fns, f.Wf := by
   intro f hf
   simp only [lkLevelCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_list_nil_wf
   · exact lk_list_cons_wf
   · exact lk_list_head_wf
   · exact lk_list_tail_wf
+  · exact lk_list_len_wf
   · exact lk_level_mk_data_wf
   · exact lk_level_zero_wf
   · exact lk_level_data_wf
@@ -1694,6 +1864,8 @@ theorem lkLevelCore_fns_wf : ∀ f ∈ lkLevelCore_fns, f.Wf := by
   · exact lk_level_has_mvar_wf
   · exact lk_level_has_param_wf
   · exact lk_level_mk_succ_wf
+  · exact lk_level_mk_one_wf
+  · exact lk_level_is_one_wf
   · exact lk_level_mk_max_raw_wf
   · exact lk_level_mk_imax_raw_wf
   · exact lk_level_mk_param_wf
@@ -1708,9 +1880,10 @@ theorem lkLevelCore_fns_wf : ∀ f ∈ lkLevelCore_fns, f.Wf := by
 theorem lkLevelAlg_fns_wf : ∀ f ∈ lkLevelAlg_fns, f.Wf := by
   intro f hf
   simp only [lkLevelAlg_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_level_is_never_zero_wf
   · exact lk_level_is_always_zero_wf
+  · exact lk_level_normalizes_to_zero_wf
   · exact lk_level_eq_wf
   · exact lk_level_subsumes_wf
   · exact lk_level_mk_max_wf
@@ -1722,7 +1895,7 @@ theorem lkLevelAlg_fns_wf : ∀ f ∈ lkLevelAlg_fns, f.Wf := by
 theorem lkLevelNormGeq_fns_wf : ∀ f ∈ lkLevelNormGeq_fns, f.Wf := by
   intro f hf
   simp only [lkLevelNormGeq_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_level_normalize_wf
   · exact lk_level_is_geq_core_wf
   · exact lk_level_is_geq_wf
@@ -1731,6 +1904,8 @@ theorem lkLevelNormGeq_fns_wf : ∀ f ∈ lkLevelNormGeq_fns, f.Wf := by
   · exact lk_level_instantiate_wf
   · exact lk_level_list_eq_wf
   · exact lk_level_list_instantiate_wf
+  · exact lk_level_get_undef_param_wf
+  · exact lk_level_lparams_to_levels_wf
 
 theorem lkLevel_fns_wf : ∀ f ∈ lkLevel_fns, f.Wf := by
   intro f hf

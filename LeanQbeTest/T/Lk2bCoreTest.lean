@@ -1321,7 +1321,7 @@ private def lk2bTestMod : LeanQbe.T.Module :=
 -- P1-5 structural guard: in all 4 traversals, `lk_is_likely_unshared` is NEVER called between
 -- `lk_expr_update_*` and `lk_rep_cache_insert` (snapshotted BEFORE `lk_inc` in `update_*`).
 #eval show IO Unit from do
-  for fn in [lk_expr_shift_loose_bvars_core, lk_expr_instantiate_core,
+  for fn in [lk_expr_shift_loose_bvars_core, lk_expr_instantiate_from,
              lk_expr_instantiate_lparams, lk_expr_abstract] do
     let cSrc ← match PrintC.ppTModule { fns := [fn], externs := [], exits := [] } with
       | .ok s => pure s | .error e => throw (IO.userError e)

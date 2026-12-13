@@ -11,6 +11,7 @@ public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 public import LeanQbe.T.Examples.LeanKernel.Core.Name
 public import LeanQbe.T.Examples.LeanKernel.Core.Level
 public import LeanQbe.T.Examples.LeanKernel.Core.Expr
@@ -25,6 +26,7 @@ meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 meta import LeanQbe.T.Examples.LeanKernel.Core.Name
 meta import LeanQbe.T.Examples.LeanKernel.Core.Level
 meta import LeanQbe.T.Examples.LeanKernel.Core.Expr
@@ -55,6 +57,7 @@ open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.LeanKernel.Runtime
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 open LeanQbe.T.Examples.LeanKernel.Core.Name
 open LeanQbe.T.Examples.LeanKernel.Core.Level
 open LeanQbe.T.Examples.LeanKernel.Core.Expr
@@ -66,6 +69,7 @@ lk_c0! lkLiftLowerCore "
 #include \"c0_growable_alloc.h\"
 #include \"c0_std_bignum.h\"
 #include \"lk_lean_obj.h\"
+#include \"lk_hash_map.h\"
 #include \"lk_name.h\"
 #include \"lk_level.h\"
 #include \"lk_expr.h\"
@@ -80,8 +84,13 @@ extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern u64 lk_expr_loose_bvar_range(u64 e);
+extern u32 lk_expr_has_loose_bvars(u64 e);
+extern u32 lk_expr_binder_info(u64 e);
 extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
 extern u32 lk_is_likely_unshared(u64 e);
+extern void lk_pset_init(LkPtrPairSet *s);
+extern void lk_pset_destroy(C0MultiHeap *mh, LkPtrPairSet *s);
+extern u32 lk_pset_insert(C0MultiHeap *mh, LkPtrPairSet *s, u64 a, u64 b);
 extern void lk_rep_cache_init(LkReplaceCache *c);
 extern u64 lk_rep_cache_lookup(LkReplaceCache *c, u64 key, u32 off);
 extern u64 lk_rep_cache_insert(LkRuntime *rt, LkReplaceCache *c, u64 key, u32 off, u64 val);
@@ -89,6 +98,7 @@ extern void lk_rep_cache_destroy(LkRuntime *rt, LkReplaceCache *c);
 extern u64 lk_expr_update_app(LkRuntime *rt, u64 orig, u64 nfn, u64 narg);
 extern u64 lk_expr_update_lam(LkRuntime *rt, u64 orig, u64 nty, u64 nbody);
 extern u64 lk_expr_update_forall(LkRuntime *rt, u64 orig, u64 nty, u64 nbody);
+extern u64 lk_expr_update_binding_bi(LkRuntime *rt, u64 orig, u64 nty, u64 nbody, u32 bi);
 extern u64 lk_expr_update_let(LkRuntime *rt, u64 orig, u64 nty, u64 nval, u64 nbody);
 extern u64 lk_expr_update_mdata(LkRuntime *rt, u64 orig, u64 ne);
 extern u64 lk_expr_update_proj(LkRuntime *rt, u64 orig, u64 ne);
@@ -331,15 +341,24 @@ u64 lk_expr_lower_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d) {
   return lk_expr_shift_loose_bvars_core(rt, e, s, d, 1u);
 }
 
-/* Upstream `Expr.hasLooseBVar`: returns `1` if `bvar idx` occurs loose in `e`, `0` if not,
-   `LK_RES_OOM (2)` on worklist allocation failure. */
+/* Upstream `Expr.hasLooseBVar` (`expr.cpp:344-366` + `for_each_offset_fn` DAG memoization):
+   uses `LkPtrPairSet` on `(cur, want)` whenever `!lk_is_likely_unshared(cur)` so shared DAGs
+   run in `O(|V|)`. Returns `1` if loose `bvar idx` occurs, `0` if not, `2` (`LK_RES_OOM`) OOM. */
 u32 lk_expr_has_loose_bvar(LkRuntime *rt, u64 e, u64 idx) {
   if (lk_expr_loose_bvar_range(e) <= idx) {
     return 0u;
   }
+  u64 ps_raw = c0_mheap_malloc(&rt->mh, 24ULL);
+  if (ps_raw == 0ULL) {
+    return 2u;
+  }
+  LkPtrPairSet *ps = (LkPtrPairSet *)ps_raw;
+  lk_pset_init(ps);
   u64 cap = 32ULL;
   u64 raw = c0_mheap_malloc(&rt->mh, cap << 4ULL);
   if (raw == 0ULL) {
+    lk_pset_destroy(&rt->mh, ps);
+    c0_mheap_free(&rt->mh, ps_raw);
     return 2u;
   }
   u64 *stk = (u64 *)raw;
@@ -363,6 +382,16 @@ u32 lk_expr_has_loose_bvar(LkRuntime *rt, u64 e, u64 idx) {
         break;
       }
       continue;
+    }
+    if (lk_is_likely_unshared(cur) == 0u) {
+      u32 ins = lk_pset_insert(&rt->mh, ps, cur, want);
+      if (ins == 2u) {
+        oom = 1u;
+        break;
+      }
+      if (ins == 0u) {
+        continue;
+      }
     }
     if (top + 3ULL > cap) {
       u64 ncap = (cap << 1ULL) + 3ULL;
@@ -413,7 +442,188 @@ u32 lk_expr_has_loose_bvar(LkRuntime *rt, u64 e, u64 idx) {
     }
   }
   c0_mheap_free(&rt->mh, (u64)stk);
+  lk_pset_destroy(&rt->mh, ps);
+  c0_mheap_free(&rt->mh, ps_raw);
   return (oom != 0u) ? 2u : found;
+}
+
+/* Upstream `is_arrow` (`expr.cpp:243-251`): returns `1` iff `e` is a `forallE` whose body does
+   not contain loose `bvar 0`, `0` otherwise, `2` (`LK_RES_OOM`) on OOM. */
+u32 lk_expr_is_arrow(LkRuntime *rt, u64 e) {
+  if (lk_obj_tag(e) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
+  u64 body = lk_ctor_get(e, 2u);
+  if (lk_expr_has_loose_bvars(e) != 0u) {
+    u32 h = lk_expr_has_loose_bvar(rt, body, 0ULL);
+    if (h == 2u) {
+      return 2u;
+    }
+    return (h == 0u) ? 1u : 0u;
+  }
+  return (lk_expr_has_loose_bvars(body) == 0u) ? 1u : 0u;
+}
+
+/* Upstream `has_loose_bvars_in_domain` (`expr.cpp:325-342`): iterative worklist + `LkPtrPairSet`
+   memoization (handling transitive implicit-binder dependency without recursion).
+   Returns `1` if `vidx` occurs in a later explicit domain (or non-strict result), `0` otherwise,
+   `2` on OOM. */
+u32 lk_has_loose_bvars_in_domain(LkRuntime *rt, u64 b, u64 vidx, u32 strict) {
+  u64 ps_raw = c0_mheap_malloc(&rt->mh, 24ULL);
+  if (ps_raw == 0ULL) {
+    return 2u;
+  }
+  LkPtrPairSet *ps = (LkPtrPairSet *)ps_raw;
+  lk_pset_init(ps);
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 4ULL);
+  if (raw == 0ULL) {
+    lk_pset_destroy(&rt->mh, ps);
+    c0_mheap_free(&rt->mh, ps_raw);
+    return 2u;
+  }
+  u64 *stk = (u64 *)raw;
+  stk[0ULL] = b;
+  stk[1ULL] = vidx;
+  u64 top = 1ULL;
+  u32 found = 0u;
+  u32 oom = 0u;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 cur = stk[top << 1ULL];
+    u64 cv = stk[(top << 1ULL) + 1ULL];
+    u32 ins = lk_pset_insert(&rt->mh, ps, cur, cv);
+    if (ins == 2u) {
+      oom = 1u;
+      break;
+    }
+    if (ins == 0u) {
+      continue;
+    }
+    if (lk_obj_tag(cur) == LK_EXPR_FORALLE) {
+      u64 dom = lk_ctor_get(cur, 1u);
+      u64 body = lk_ctor_get(cur, 2u);
+      u32 h = lk_expr_has_loose_bvar(rt, dom, cv);
+      if (h == 2u) {
+        oom = 1u;
+        break;
+      }
+      u32 push_zero = 0u;
+      if (h != 0u) {
+        if (lk_expr_binder_info(cur) == LK_BI_DEFAULT) {
+          found = 1u;
+          break;
+        }
+        push_zero = 1u;
+      }
+      if (top + 2ULL > cap) {
+        u64 ncap = (cap << 1ULL) + 2ULL;
+        if (ncap <= cap || ncap > 0x01000000ULL) {
+          oom = 1u;
+          break;
+        }
+        u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 4ULL);
+        if (np == 0ULL) {
+          oom = 1u;
+          break;
+        }
+        stk = (u64 *)np;
+        cap = ncap;
+      }
+      stk[top << 1ULL] = body;
+      stk[(top << 1ULL) + 1ULL] = cv + 1ULL;
+      top = top + 1ULL;
+      if (push_zero != 0u) {
+        stk[top << 1ULL] = body;
+        stk[(top << 1ULL) + 1ULL] = 0ULL;
+        top = top + 1ULL;
+      }
+    } else if (strict == 0u) {
+      u32 h = lk_expr_has_loose_bvar(rt, cur, cv);
+      if (h == 2u) {
+        oom = 1u;
+        break;
+      }
+      if (h != 0u) {
+        found = 1u;
+        break;
+      }
+    }
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  lk_pset_destroy(&rt->mh, ps);
+  c0_mheap_free(&rt->mh, ps_raw);
+  return (oom != 0u) ? 2u : found;
+}
+
+/* Upstream `infer_implicit(t, num_params, strict)` (`expr.cpp:438-454`): marks explicit binders
+   among the first `num_params` `forallE` binders as `LK_BI_IMPLICIT` whenever they occur in
+   later explicit domains (or result type when `strict == 0`). Returns owned `Expr` (`0` on OOM). */
+u64 lk_expr_infer_implicit_n(LkRuntime *rt, u64 e, u64 num_params, u32 strict) {
+  if (num_params == 0ULL || lk_obj_tag(e) != LK_EXPR_FORALLE) {
+    lk_inc(e);
+    return e;
+  }
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *pis = (u64 *)raw;
+  u64 cnt = 0ULL;
+  u64 cur = e;
+  while (cnt < num_params && lk_obj_tag(cur) == LK_EXPR_FORALLE) {
+    if (cnt == cap) {
+      u64 ncap = cap << 1ULL;
+      if (ncap <= cap || ncap > 0x01000000ULL) {
+        c0_mheap_free(&rt->mh, (u64)pis);
+        return 0ULL;
+      }
+      u64 np = c0_mheap_realloc(&rt->mh, (u64)pis, ncap << 3ULL);
+      if (np == 0ULL) {
+        c0_mheap_free(&rt->mh, (u64)pis);
+        return 0ULL;
+      }
+      pis = (u64 *)np;
+      cap = ncap;
+    }
+    pis[cnt] = cur;
+    cnt = cnt + 1ULL;
+    cur = lk_ctor_get(cur, 2u);
+  }
+  lk_inc(cur);
+  u64 acc = cur;
+  while (cnt > 0ULL) {
+    cnt = cnt - 1ULL;
+    u64 orig = pis[cnt];
+    u32 bi = lk_expr_binder_info(orig);
+    u32 nbi = bi;
+    if (bi == LK_BI_DEFAULT) {
+      u32 indom = lk_has_loose_bvars_in_domain(rt, acc, 0ULL, strict);
+      if (indom == 2u) {
+        (void)lk_dec(rt, acc);
+        c0_mheap_free(&rt->mh, (u64)pis);
+        return 0ULL;
+      }
+      if (indom != 0u) {
+        nbi = LK_BI_IMPLICIT;
+      }
+    }
+    u64 dom = lk_ctor_get(orig, 1u);
+    lk_inc(dom);
+    acc = lk_expr_update_binding_bi(rt, orig, dom, acc, nbi);
+    if (acc == 0ULL) {
+      c0_mheap_free(&rt->mh, (u64)pis);
+      return 0ULL;
+    }
+  }
+  c0_mheap_free(&rt->mh, (u64)pis);
+  return acc;
+}
+
+/* Upstream `infer_implicit(t, strict)` (`expr.cpp:456-458`). */
+u64 lk_expr_infer_implicit(LkRuntime *rt, u64 e, u32 strict) {
+  return lk_expr_infer_implicit_n(rt, e, 0xFFFFFFFFULL, strict);
 }
 "
 
@@ -435,10 +645,13 @@ extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern u64 lk_expr_loose_bvar_range(u64 e);
+extern u32 lk_expr_has_loose_bvars(u64 e);
 extern u32 lk_expr_has_level_param(u64 e);
+extern u64 lk_list_len(u64 l);
 extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
 extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
 extern u64 lk_expr_mk_const(LkRuntime *rt, u64 name, u64 us);
+extern u64 lk_expr_mk_app(LkRuntime *rt, u64 fn, u64 arg);
 extern u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs);
 extern u64 lk_level_list_instantiate(LkRuntime *rt, BiPool *pool, u64 us, u64 ps, u64 vs);
 extern u32 lk_is_likely_unshared(u64 e);
@@ -454,8 +667,11 @@ extern u64 lk_expr_update_mdata(LkRuntime *rt, u64 orig, u64 ne);
 extern u64 lk_expr_update_proj(LkRuntime *rt, u64 orig, u64 ne);
 extern u64 lk_expr_lift_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d);
 
-u64 lk_expr_instantiate_core(LkRuntime *rt, u64 e, u64 n, u64 *subst, u32 rev) {
-  if (n == 0ULL || lk_expr_loose_bvar_range(e) == 0ULL) {
+/* Upstream `instantiate(a, start, n, subst)` (`instantiate.cpp:15-41`): substitutes loose bvars
+   `[start + off, start + off + n)` at binder depth `off`, lifting substituted terms by `off`
+   (NOT `start + off`) and decrementing loose bvars `>= start + off + n` by `n`. */
+u64 lk_expr_instantiate_from(LkRuntime *rt, u64 e, u64 start, u64 n, u64 *subst, u32 rev) {
+  if (n == 0ULL || lk_expr_loose_bvar_range(e) <= start) {
     lk_inc(e);
     return e;
   }
@@ -484,7 +700,8 @@ u64 lk_expr_instantiate_core(LkRuntime *rt, u64 e, u64 n, u64 *subst, u32 rev) {
 
   while (oom == 0u) {
     if (has_res == 0u) {
-      if (lk_expr_loose_bvar_range(cur) <= off) {
+      u64 s1 = (off > 0xFFFFFFFFFFFFFFFFULL - start) ? 0xFFFFFFFFFFFFFFFFULL : (start + off);
+      if (lk_expr_loose_bvar_range(cur) <= s1) {
         lk_inc(cur);
         res = cur;
         has_res = 1u;
@@ -501,7 +718,7 @@ u64 lk_expr_instantiate_core(LkRuntime *rt, u64 e, u64 n, u64 *subst, u32 rev) {
           u32 tag = lk_obj_tag(cur);
           if (tag == LK_EXPR_BVAR) {
             u64 iv = lk_ctor_get(cur, 0u) >> 1ULL;
-            u64 rel = iv - off;
+            u64 rel = iv - s1;
             if (rel < n) {
               u64 idx = (rev != 0u) ? (n - 1ULL - rel) : rel;
               u64 sv = subst[idx];
@@ -677,6 +894,10 @@ u64 lk_expr_instantiate_core(LkRuntime *rt, u64 e, u64 n, u64 *subst, u32 rev) {
   lk_rep_cache_destroy(rt, cache);
   c0_mheap_free(&rt->mh, craw);
   return res;
+}
+
+u64 lk_expr_instantiate_core(LkRuntime *rt, u64 e, u64 n, u64 *subst, u32 rev) {
+  return lk_expr_instantiate_from(rt, e, 0ULL, n, subst, rev);
 }
 
 u64 lk_expr_instantiate(LkRuntime *rt, u64 e, u64 n, u64 *subst) {
@@ -941,24 +1162,205 @@ u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 
   c0_mheap_free(&rt->mh, craw);
   return res;
 }
+
+/* Upstream `cheap_beta_reduce` (`instantiate.cpp:190-209`): beta-reduces `(fun ... => body) a...`
+   without general substitution when `body` is closed (`!has_loose_bvars`) or a single `bvar`
+   bound by the leading lambdas. Returns owned `Expr` (`0` on OOM). */
+u64 lk_expr_cheap_beta_reduce(LkRuntime *rt, u64 e) {
+  if (lk_obj_tag(e) != LK_EXPR_APP) {
+    lk_inc(e);
+    return e;
+  }
+  u64 fn = e;
+  u64 nargs = 0ULL;
+  while (lk_obj_tag(fn) == LK_EXPR_APP) {
+    fn = lk_ctor_get(fn, 0u);
+    nargs = nargs + 1ULL;
+  }
+  if (lk_obj_tag(fn) != LK_EXPR_LAM) {
+    lk_inc(e);
+    return e;
+  }
+  u64 body = fn;
+  u64 i = 0ULL;
+  while (lk_obj_tag(body) == LK_EXPR_LAM && i < nargs) {
+    body = lk_ctor_get(body, 2u);
+    i = i + 1ULL;
+  }
+  u64 head = 0ULL;
+  if (lk_expr_has_loose_bvars(body) == 0u) {
+    head = body;
+  } else if (lk_obj_tag(body) == LK_EXPR_BVAR) {
+    u64 bidx_raw = lk_ctor_get(body, 0u);
+    if ((bidx_raw & LK_SCALAR_MASK) == 0ULL) {
+      lk_inc(e);
+      return e;
+    }
+    u64 bidx = bidx_raw >> 1ULL;
+    if (bidx >= i) {
+      lk_inc(e);
+      return e;
+    }
+    u64 steps = nargs - (i - bidx);
+    u64 p = e;
+    while (steps > 0ULL) {
+      p = lk_ctor_get(p, 0u);
+      steps = steps - 1ULL;
+    }
+    head = lk_ctor_get(p, 1u);
+  } else {
+    lk_inc(e);
+    return e;
+  }
+  u64 rem = nargs - i;
+  if (rem == 0ULL) {
+    lk_inc(head);
+    return head;
+  }
+  u64 raw = c0_mheap_malloc(&rt->mh, rem << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *tail = (u64 *)raw;
+  u64 p = e;
+  u64 k = rem;
+  while (k > 0ULL) {
+    k = k - 1ULL;
+    tail[k] = lk_ctor_get(p, 1u);
+    p = lk_ctor_get(p, 0u);
+  }
+  lk_inc(head);
+  u64 acc = head;
+  k = 0ULL;
+  while (k < rem) {
+    lk_inc(tail[k]);
+    acc = lk_expr_mk_app(rt, acc, tail[k]);
+    if (acc == 0ULL) {
+      c0_mheap_free(&rt->mh, raw);
+      return 0ULL;
+    }
+    k = k + 1ULL;
+  }
+  c0_mheap_free(&rt->mh, raw);
+  return acc;
+}
+
+/* Upstream `apply_beta(f, num_rev_args, rev_args, preserve_data, zeta)` (`instantiate.cpp:158`):
+   `rev_args` is in reverse application order (`rev_args[n-1]` is the first arg applied,
+   `rev_args[0]` is the last arg, matching `get_app_rev_args` / `mk_rev_app`).
+   Returns owned `Expr` (`0` on OOM). */
+u64 lk_expr_apply_beta(LkRuntime *rt, u64 e, u64 n, u64 *rev_args, u32 preserve_data, u32 zeta) {
+  if (n == 0ULL) {
+    lk_inc(e);
+    return e;
+  }
+  u64 cur = e;
+  u32 cur_owned = 0u;
+  u64 i = 0ULL;
+  while (1) {
+    u32 tag = lk_obj_tag(cur);
+    if (tag == LK_EXPR_LAM) {
+      u64 b = lk_ctor_get(cur, 2u);
+      if (i + 1ULL < n) {
+        if (cur_owned != 0u) {
+          lk_inc(b);
+          (void)lk_dec(rt, cur);
+        }
+        cur = b;
+        i = i + 1ULL;
+        continue;
+      }
+      u64 out = lk_expr_instantiate(rt, b, n, rev_args);
+      if (cur_owned != 0u) {
+        (void)lk_dec(rt, cur);
+      }
+      return out;
+    } else if (tag == LK_EXPR_LETE && zeta != 0u && i < n) {
+      u64 next = lk_expr_instantiate1(rt, lk_ctor_get(cur, 3u), lk_ctor_get(cur, 2u));
+      if (cur_owned != 0u) {
+        (void)lk_dec(rt, cur);
+      }
+      if (next == 0ULL) {
+        return 0ULL;
+      }
+      cur = next;
+      cur_owned = 1u;
+      continue;
+    } else if (tag == LK_EXPR_MDATA && preserve_data == 0u) {
+      u64 inner = lk_ctor_get(cur, 1u);
+      if (cur_owned != 0u) {
+        lk_inc(inner);
+        (void)lk_dec(rt, cur);
+      }
+      cur = inner;
+      continue;
+    } else {
+      break;
+    }
+  }
+  u64 rem = n - i;
+  u64 acc = 0ULL;
+  if (i > 0ULL) {
+    u64 *slice = (u64 *)(((u64)rev_args) + (rem << 3ULL));
+    acc = lk_expr_instantiate(rt, cur, i, slice);
+    if (cur_owned != 0u) {
+      (void)lk_dec(rt, cur);
+    }
+    if (acc == 0ULL) {
+      return 0ULL;
+    }
+  } else {
+    if (cur_owned == 0u) {
+      lk_inc(cur);
+    }
+    acc = cur;
+  }
+  u64 k = rem;
+  while (k > 0ULL) {
+    k = k - 1ULL;
+    u64 a = rev_args[k];
+    lk_inc(a);
+    acc = lk_expr_mk_app(rt, acc, a);
+    if (acc == 0ULL) {
+      return 0ULL;
+    }
+  }
+  return acc;
+}
+
+/* Checked `instantiate_lparams` helper (prep for `instantiate_{type,value}_lparams` at
+   `instantiate.cpp:231-247`): returns `0ULL` on `#universes` mismatch or OOM, else owned `Expr`. */
+u64 lk_expr_instantiate_lparams_checked(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs) {
+  if (lk_list_len(ps) != lk_list_len(vs)) {
+    return 0ULL;
+  }
+  if ((vs & LK_SCALAR_MASK) != 0ULL || lk_expr_has_level_param(e) == 0u) {
+    lk_inc(e);
+    return e;
+  }
+  return lk_expr_instantiate_lparams(rt, pool, e, ps, vs);
+}
 "
 
-/-- All `Instantiate` C0 functions (`4 + 5 = 9` functions). -/
+/-- All `Instantiate` C0 functions (`8 + 9 = 17` functions). -/
 @[expose] def lkInstantiate_fns : List Fn :=
   lkLiftLowerCore_fns ++ lkInstantiateCore_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining `lkReplaceMod` + `lkInstantiate_fns`. -/
+/-- Closed acyclic `LeanQbe.T.Module` combining `lkExprMod`, `lkHashMap_fns`, `lkReplace_fns`,
+and `lkInstantiate_fns`. -/
 @[expose] def lkInstantiateMod : LeanQbe.T.Module :=
-  { fns := lkReplaceMod.fns ++ lkInstantiate_fns, externs := [], exits := [] }
+  { fns := lkExprMod.fns ++ lkHashMap_fns ++ lkReplace_fns ++ lkInstantiate_fns
+    externs := []
+    exits := [] }
 
 end
 
-#guard lkLiftLowerCore_fns.length == 4
-#guard lkInstantiateCore_fns.length == 5
-#guard lkInstantiate_fns.length == 9
+#guard lkLiftLowerCore_fns.length == 8
+#guard lkInstantiateCore_fns.length == 9
+#guard lkInstantiate_fns.length == 17
 #guard (lkInstantiateMod.fns.map Fn.name).eraseDups.length == lkInstantiateMod.fns.length
 #guard lkInstantiateMod.checkAcyclic == true
-#guard lkInstantiate_fns.all (fun f => f.as.length <= 5)
+#guard lkInstantiate_fns.all (fun f => f.as.length <= 6)
 
 public section
 
@@ -967,21 +1369,29 @@ theorem lkInstantiateMod_checkAcyclic : lkInstantiateMod.checkAcyclic = true := 
 theorem lkLiftLowerCore_fns_wf : ∀ f ∈ lkLiftLowerCore_fns, f.Wf := by
   intro f hf
   simp only [lkLiftLowerCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_expr_shift_loose_bvars_core_wf
   · exact lk_expr_lift_loose_bvars_wf
   · exact lk_expr_lower_loose_bvars_wf
   · exact lk_expr_has_loose_bvar_wf
+  · exact lk_expr_is_arrow_wf
+  · exact lk_has_loose_bvars_in_domain_wf
+  · exact lk_expr_infer_implicit_n_wf
+  · exact lk_expr_infer_implicit_wf
 
 theorem lkInstantiateCore_fns_wf : ∀ f ∈ lkInstantiateCore_fns, f.Wf := by
   intro f hf
   simp only [lkInstantiateCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact lk_expr_instantiate_from_wf
   · exact lk_expr_instantiate_core_wf
   · exact lk_expr_instantiate_wf
   · exact lk_expr_instantiate_rev_wf
   · exact lk_expr_instantiate1_wf
   · exact lk_expr_instantiate_lparams_wf
+  · exact lk_expr_cheap_beta_reduce_wf
+  · exact lk_expr_apply_beta_wf
+  · exact lk_expr_instantiate_lparams_checked_wf
 
 theorem lkInstantiate_fns_wf : ∀ f ∈ lkInstantiate_fns, f.Wf := by
   intro f hf

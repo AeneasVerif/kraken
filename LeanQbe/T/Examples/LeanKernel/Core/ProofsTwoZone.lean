@@ -32,6 +32,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Rep
 open LeanQbe.T.Std.BigNum
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 
@@ -50,11 +51,94 @@ disjoint domains, and every mapped heap or persistent pointer is non-null and no
   (∀ p e, H p = some e → p ≠ 0#64 ∧ isTaggedScalar p = false) ∧
   (∀ p po, P p = some po → p ≠ 0#64 ∧ isTaggedScalar p = false)
 
+/-- Root-scoped heap-extension relation preserving object tags, `m_other`, and payloads only on
+addresses in `S` (allowing `lk_dec` to reclaim dead temporary allocations outside `S` without
+breaking `Realizes` on live roots). -/
+@[expose] def LkHeapMonoOn (S : BitVec 64 → Prop) (H H' : LkHeapMap) : Prop :=
+  ∀ p e, S p → H p = some e → ∃ e', H' p = some e' ∧
+    e'.hdr.tag = e.hdr.tag ∧ e'.hdr.other = e.hdr.other ∧ e'.pay = e.pay
+
 /-- Heap-extension relation preserving all existing object tags, `m_other`, and payloads
-(allowing fresh allocations and refcount updates, matching `lk_inc`/`lk_alloc_ctor`). -/
+(special case of `LkHeapMonoOn (fun _ => True)`, allowing fresh allocations and refcount updates,
+matching `lk_inc`/`lk_alloc_ctor`). -/
 @[expose] def LkHeapMono (H H' : LkHeapMap) : Prop :=
   ∀ p e, H p = some e → ∃ e', H' p = some e' ∧
     e'.hdr.tag = e.hdr.tag ∧ e'.hdr.other = e.hdr.other ∧ e'.pay = e.pay
+
+/-- One-step child edge in `(H, P)` from a constructor or array node `p` to an embedded child
+pointer `q`. -/
+@[expose] def TwoZoneEdge (H : LkHeapMap) (P : LkPersistMap) (p q : BitVec 64) : Prop :=
+  (∃ tag objs sc, LkTwoZoneCtor H P p tag objs sc ∧ q ∈ objs) ∨
+  (∃ elems, LkArrayPtrs H P elems p ∧ q ∈ elems)
+
+/-- `S` is closed under all child pointer edges in `(H, P)` (e.g., `TwoZoneReach H P roots` or
+`fun _ => True`). -/
+@[expose] def TwoZoneClosed (H : LkHeapMap) (P : LkPersistMap) (S : BitVec 64 → Prop) : Prop :=
+  ∀ p q, S p → TwoZoneEdge H P p q → S q
+
+/-- Reflexive-transitive reachability from a root set `R` along two-zone child edges. -/
+inductive TwoZoneReach (H : LkHeapMap) (P : LkPersistMap) (R : BitVec 64 → Prop) :
+    BitVec 64 → Prop where
+  | root {p} : R p → TwoZoneReach H P R p
+  | step {p q} : TwoZoneReach H P R p → TwoZoneEdge H P p q → TwoZoneReach H P R q
+
+/-- Persistent-zone graph closure (`P0-2`): no object in `H_persist` points into mutable
+`H_heap`, ruling out dangling `H_persist → H_heap` pointers after `lk_dec`. -/
+@[expose] def TwoZonePersistClosed (H : LkHeapMap) (P : LkPersistMap) : Prop :=
+  ∀ p q, P p ≠ none → TwoZoneEdge H P p q → H q = none
+
+theorem lkHeapMonoOn_of_mono {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hm : LkHeapMono H H') : LkHeapMonoOn S H H' :=
+  fun p e _ he => hm p e he
+
+theorem lkHeapMono_iff_monoOn_true {H H' : LkHeapMap} :
+    LkHeapMono H H' ↔ LkHeapMonoOn (fun _ => True) H H' :=
+  ⟨fun hm => lkHeapMonoOn_of_mono hm, fun hm p e he => hm p e trivial he⟩
+
+theorem lkHeapMonoOn_refl (S : BitVec 64 → Prop) (H : LkHeapMap) : LkHeapMonoOn S H H :=
+  fun _ e _ he => ⟨e, he, rfl, rfl, rfl⟩
+
+theorem lkHeapMonoOn_trans {S : BitVec 64 → Prop} {H1 H2 H3 : LkHeapMap}
+    (h12 : LkHeapMonoOn S H1 H2) (h23 : LkHeapMonoOn S H2 H3) : LkHeapMonoOn S H1 H3 := by
+  intro p e hS he1
+  obtain ⟨e2, he2, ht2, ho2, hp2⟩ := h12 p e hS he1
+  obtain ⟨e3, he3, ht3, ho3, hp3⟩ := h23 p e2 hS he2
+  exact ⟨e3, he3, ht3.trans ht2, ho3.trans ho2, hp3.trans hp2⟩
+
+theorem lkHeapMonoOn_anti {S S' : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hsub : ∀ p, S' p → S p) (hm : LkHeapMonoOn S H H') : LkHeapMonoOn S' H H' :=
+  fun p e hS' he => hm p e (hsub p hS') he
+
+theorem lkHeapMonoOn_erase_outside {S : BitVec 64 → Prop} {H : LkHeapMap} {q : BitVec 64}
+    (hnot : ¬ S q) : LkHeapMonoOn S H (LkHeapMap.erase H q) := by
+  intro p e hS he
+  have hne : p ≠ q := fun h => hnot (h ▸ hS)
+  refine ⟨e, ?_, rfl, rfl, rfl⟩
+  simp [LkHeapMap.erase, hne, he]
+
+theorem lkHeapMonoOn_insert_outside {S : BitVec 64 → Prop} {H : LkHeapMap}
+    {q : BitVec 64} {obj : LkHeapObj} (hnot : ¬ S q) :
+    LkHeapMonoOn S H (LkHeapMap.insert H q obj) := by
+  intro p e hS he
+  have hne : p ≠ q := fun h => hnot (h ▸ hS)
+  refine ⟨e, ?_, rfl, rfl, rfl⟩
+  simp [LkHeapMap.insert, hne, he]
+
+theorem twoZoneClosed_true (H : LkHeapMap) (P : LkPersistMap) :
+    TwoZoneClosed H P (fun _ => True) :=
+  fun _ _ _ _ => trivial
+
+theorem twoZoneClosed_reach (H : LkHeapMap) (P : LkPersistMap) (R : BitVec 64 → Prop) :
+    TwoZoneClosed H P (TwoZoneReach H P R) :=
+  fun _ _ hp he => TwoZoneReach.step hp he
+
+theorem twoZoneClosed_union {H : LkHeapMap} {P : LkPersistMap} {S1 S2 : BitVec 64 → Prop}
+    (h1 : TwoZoneClosed H P S1) (h2 : TwoZoneClosed H P S2) :
+    TwoZoneClosed H P (fun p => S1 p ∨ S2 p) := by
+  intro p q hp he
+  rcases hp with hp1 | hp2
+  · exact Or.inl (h1 p q hp1 he)
+  · exact Or.inr (h2 p q hp2 he)
 
 theorem twoZoneWf_of_inv {rt : BitVec 64} {H : LkHeapMap} {P : LkPersistMap} {m : Mem 64}
     (hinv : LkTwoZoneInv rt H P m) : TwoZoneWf H P := by
@@ -814,210 +898,386 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
       lkNatTwoZone_det hwf hi1 (ho.2.1 ▸ hi2),
       ih he1 (ho.2.2 ▸ he2)]
 
-/-- Monotonicity of `LkTwoZoneCtor` under refcount updates and disjoint heap extensions! -/
-theorem lkTwoZoneCtor_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {p : BitVec 64} {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
+/-- Root-scoped monotonicity of `LkTwoZoneCtor` under `LkHeapMonoOn S H H'`. -/
+theorem lkTwoZoneCtor_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') {p : BitVec 64} (hS : S p)
+    {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
     (h : LkTwoZoneCtor H P p tag objs sc) : LkTwoZoneCtor H' P p tag objs sc := by
   rcases h with ⟨h1, h2, ⟨e, he, ht, ho, hp⟩ | hpers⟩
-  · obtain ⟨e', he', ht', ho', hp'⟩ := hm p e he
+  · obtain ⟨e', he', ht', ho', hp'⟩ := hm p e hS he
     exact ⟨h1, h2, Or.inl ⟨e', he', by rw [ht']; exact ht, by rw [ho']; exact ho, hp'.trans hp⟩⟩
   · exact ⟨h1, h2, Or.inr hpers⟩
 
-theorem lkStringRealizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {p : BitVec 64} {bs : List UInt8}
+theorem lkStringRealizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') {p : BitVec 64} (hS : S p) {bs : List UInt8}
     (h : LkStringRealizes H P p bs) : LkStringRealizes H' P p bs := by
   rcases h with ⟨h1, h2, h3, ⟨e, sz, c, u, he, ht, hp, hsz⟩ | hpers⟩
-  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e hS he
     exact ⟨h1, h2, h3, Or.inl ⟨e', sz, c, u, he', by rw [ht']; exact ht, hp'.trans hp, hsz⟩⟩
   · exact ⟨h1, h2, h3, Or.inr hpers⟩
 
-theorem lkNatTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {p : BitVec 64} {n : Nat}
+theorem lkNatTwoZone_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') {p : BitVec 64} (hS : S p) {n : Nat}
     (h : LkNatTwoZone H P p n) : LkNatTwoZone H' P p n := by
   rcases h with (hs | ⟨hgt, e, ma, ms, md, ls, lc, he, ht, hp, h1, h2, h3, h4, h5⟩) | hpers
   · exact Or.inl (Or.inl hs)
-  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e hS he
     exact Or.inl (Or.inr ⟨hgt, e', ma, ms, md, ls, lc, he', by rw [ht']; exact ht, hp'.trans hp,
       h1, h2, h3, h4, h5⟩)
   · exact Or.inr hpers
 
-theorem lkIntTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {p : BitVec 64} {z : Int}
+theorem lkIntTwoZone_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') {p : BitVec 64} (hS : S p) {z : Int}
     (h : LkIntTwoZone H P p z) : LkIntTwoZone H' P p z := by
   rcases h with hs | ⟨hbig, hne, hns,
       ⟨e, ma, ms, md, ls, lc, he, ht, hp, h1, h2, h3, h4, h5, h6⟩ | hpers⟩
   · exact Or.inl hs
-  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e hS he
     exact Or.inr ⟨hbig, hne, hns,
       Or.inl ⟨e', ma, ms, md, ls, lc, he', by rw [ht']; exact ht, hp'.trans hp,
         h1, h2, h3, h4, h5, h6⟩⟩
   · exact Or.inr ⟨hbig, hne, hns, Or.inr hpers⟩
 
-theorem lkArrayPtrs_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {p : BitVec 64} {elems : List (BitVec 64)}
+theorem lkArrayPtrs_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') {p : BitVec 64} (hS : S p) {elems : List (BitVec 64)}
     (h : LkArrayPtrs H P elems p) : LkArrayPtrs H' P elems p := by
   rcases h with ⟨h1, h2, ⟨e, c, he, ht, hp⟩ | hpers⟩
-  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e hS he
     exact ⟨h1, h2, Or.inl ⟨e', c, he', by rw [ht']; exact ht, hp'.trans hp⟩⟩
   · exact ⟨h1, h2, Or.inr hpers⟩
 
-theorem lkSubstringRaw_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {s : LkSubstringRaw} {p : BitVec 64} (h : s.Realizes H P p) : s.Realizes H' P p := by
+private theorem closed_ctor_child {S : BitVec 64 → Prop} {H : LkHeapMap} {P : LkPersistMap}
+    (hcl : TwoZoneClosed H P S) {p q : BitVec 64} (hS : S p)
+    {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
+    (hc : LkTwoZoneCtor H P p tag objs sc) (hq : q ∈ objs) : S q :=
+  hcl p q hS (Or.inl ⟨tag, objs, sc, hc, hq⟩)
+
+private theorem closed_array_child {S : BitVec 64 → Prop} {H : LkHeapMap} {P : LkPersistMap}
+    (hcl : TwoZoneClosed H P S) {p q : BitVec 64} (hS : S p)
+    {elems : List (BitVec 64)} (ha : LkArrayPtrs H P elems p) (hq : q ∈ elems) : S q :=
+  hcl p q hS (Or.inr ⟨elems, ha, hq⟩)
+
+theorem lkSubstringRaw_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {P : LkPersistMap} (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {s : LkSubstringRaw} {p : BitVec 64} (hS : S p) (h : s.Realizes H P p) :
+    s.Realizes H' P p := by
   rcases s with ⟨str, b, e⟩
   rcases h with ⟨sp, bp, ep, hc, hs, hb, he⟩
-  exact ⟨sp, bp, ep, lkTwoZoneCtor_mono hm hc, lkStringRealizes_mono hm hs,
-    lkNatTwoZone_mono hm hb, lkNatTwoZone_mono hm he⟩
+  have hsp : S sp := closed_ctor_child hcl hS hc (by simp)
+  have hbp : S bp := closed_ctor_child hcl hS hc (by simp)
+  have hep : S ep := closed_ctor_child hcl hS hc (by simp)
+  exact ⟨sp, bp, ep, lkTwoZoneCtor_monoOn hm hS hc, lkStringRealizes_monoOn hm hsp hs,
+    lkNatTwoZone_monoOn hm hbp hb, lkNatTwoZone_monoOn hm hep he⟩
 
-theorem lkSourceInfo_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {si : LkSourceInfo} {p : BitVec 64} (h : si.Realizes H P p) : si.Realizes H' P p := by
+theorem lkSourceInfo_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {P : LkPersistMap} (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {si : LkSourceInfo} {p : BitVec 64} (hS : S p) (h : si.Realizes H P p) :
+    si.Realizes H' P p := by
   cases si with
   | original lead pos trail endPos =>
     rcases h with ⟨lp, pp, tp, ep, hc, hl, hp, ht, he⟩
-    exact ⟨lp, pp, tp, ep, lkTwoZoneCtor_mono hm hc, lkSubstringRaw_realizes_mono hm hl,
-      lkNatTwoZone_mono hm hp, lkSubstringRaw_realizes_mono hm ht, lkNatTwoZone_mono hm he⟩
+    have hlp : S lp := closed_ctor_child hcl hS hc (by simp)
+    have hpp : S pp := closed_ctor_child hcl hS hc (by simp)
+    have htp : S tp := closed_ctor_child hcl hS hc (by simp)
+    have hep : S ep := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨lp, pp, tp, ep, lkTwoZoneCtor_monoOn hm hS hc,
+      lkSubstringRaw_realizes_monoOn hm hcl hlp hl, lkNatTwoZone_monoOn hm hpp hp,
+      lkSubstringRaw_realizes_monoOn hm hcl htp ht, lkNatTwoZone_monoOn hm hep he⟩
   | synthetic pos endPos canonical =>
     rcases h with ⟨pp, ep, hc, hp, he⟩
-    exact ⟨pp, ep, lkTwoZoneCtor_mono hm hc, lkNatTwoZone_mono hm hp, lkNatTwoZone_mono hm he⟩
+    have hpp : S pp := closed_ctor_child hcl hS hc (by simp)
+    have hep : S ep := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨pp, ep, lkTwoZoneCtor_monoOn hm hS hc, lkNatTwoZone_monoOn hm hpp hp,
+      lkNatTwoZone_monoOn hm hep he⟩
   | none => exact h
 
-theorem lkName_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {n : LkName} {p : BitVec 64} (h : n.Realizes H P p) : n.Realizes H' P p := by
+theorem lkName_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {n : LkName} {p : BitVec 64} (hS : S p) (h : n.Realizes H P p) : n.Realizes H' P p := by
   induction n generalizing p with
   | anonymous => exact h
   | str pre s ih =>
     rcases h with ⟨pp, sp, hc, hp, hs⟩
-    exact ⟨pp, sp, lkTwoZoneCtor_mono hm hc, ih hp, lkStringRealizes_mono hm hs⟩
+    have hpp : S pp := closed_ctor_child hcl hS hc (by simp)
+    have hsp : S sp := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨pp, sp, lkTwoZoneCtor_monoOn hm hS hc, ih hpp hp, lkStringRealizes_monoOn hm hsp hs⟩
   | num pre k ih =>
     rcases h with ⟨pp, np, hc, hp, hn⟩
-    exact ⟨pp, np, lkTwoZoneCtor_mono hm hc, ih hp, lkNatTwoZone_mono hm hn⟩
+    have hpp : S pp := closed_ctor_child hcl hS hc (by simp)
+    have hnp : S np := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨pp, np, lkTwoZoneCtor_monoOn hm hS hc, ih hpp hp, lkNatTwoZone_monoOn hm hnp hn⟩
 
-theorem lkLevel_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {u : LkLevel} {p : BitVec 64} (h : u.Realizes H P p) : u.Realizes H' P p := by
+theorem lkLevel_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {u : LkLevel} {p : BitVec 64} (hS : S p) (h : u.Realizes H P p) : u.Realizes H' P p := by
   induction u generalizing p with
   | zero => exact h
-  | succ u ih => rcases h with ⟨up, hc, hu⟩; exact ⟨up, lkTwoZoneCtor_mono hm hc, ih hu⟩
+  | succ u ih =>
+    rcases h with ⟨up, hc, hu⟩
+    exact ⟨up, lkTwoZoneCtor_monoOn hm hS hc, ih (closed_ctor_child hcl hS hc (by simp)) hu⟩
   | max u v ihu ihv =>
     rcases h with ⟨up, vp, hc, hu, hv⟩
-    exact ⟨up, vp, lkTwoZoneCtor_mono hm hc, ihu hu, ihv hv⟩
+    exact ⟨up, vp, lkTwoZoneCtor_monoOn hm hS hc,
+      ihu (closed_ctor_child hcl hS hc (by simp)) hu,
+      ihv (closed_ctor_child hcl hS hc (by simp)) hv⟩
   | imax u v ihu ihv =>
     rcases h with ⟨up, vp, hc, hu, hv⟩
-    exact ⟨up, vp, lkTwoZoneCtor_mono hm hc, ihu hu, ihv hv⟩
+    exact ⟨up, vp, lkTwoZoneCtor_monoOn hm hS hc,
+      ihu (closed_ctor_child hcl hS hc (by simp)) hu,
+      ihv (closed_ctor_child hcl hS hc (by simp)) hv⟩
   | param n =>
-    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+    rcases h with ⟨np, hc, hn⟩
+    exact ⟨np, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn⟩
   | mvar n =>
-    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+    rcases h with ⟨np, hc, hn⟩
+    exact ⟨np, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn⟩
 
-theorem lkListRealizes_mono {α : Type} {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {R R' : α → BitVec 64 → Prop} (hR : ∀ a p, R a p → R' a p)
-    {xs : List α} {p : BitVec 64} (h : LkListRealizes H P R xs p) :
+theorem lkListRealizes_monoOn {α : Type} {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {P : LkPersistMap} (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {R R' : α → BitVec 64 → Prop} (hR : ∀ a p, S p → R a p → R' a p)
+    {xs : List α} {p : BitVec 64} (hS : S p) (h : LkListRealizes H P R xs p) :
     LkListRealizes H' P R' xs p := by
   induction xs generalizing p with
   | nil => exact h
   | cons a xs ih =>
     rcases h with ⟨hp, tp, hc, ha, hxs⟩
-    exact ⟨hp, tp, lkTwoZoneCtor_mono hm hc, hR a hp ha, ih hxs⟩
+    have hhp : S hp := closed_ctor_child hcl hS hc (by simp)
+    have htp : S tp := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨hp, tp, lkTwoZoneCtor_monoOn hm hS hc, hR a hp hhp ha, ih htp hxs⟩
 
-theorem lkSyntaxPreresolved_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap}
-    (hm : LkHeapMono H H') {pr : LkSyntaxPreresolved} {p : BitVec 64}
-    (h : pr.Realizes H P p) : pr.Realizes H' P p := by
+theorem lkSyntaxPreresolved_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {P : LkPersistMap} (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {pr : LkSyntaxPreresolved} {p : BitVec 64} (hS : S p) (h : pr.Realizes H P p) :
+    pr.Realizes H' P p := by
   cases pr with
   | «namespace» ns =>
-    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+    rcases h with ⟨np, hc, hn⟩
+    exact ⟨np, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn⟩
   | decl nm flds =>
     rcases h with ⟨np, fp, hc, hn, hf⟩
-    exact ⟨np, fp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn,
-      lkListRealizes_mono hm (fun _ _ => lkStringRealizes_mono hm) hf⟩
+    have hnp : S np := closed_ctor_child hcl hS hc (by simp)
+    have hfp : S fp := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨np, fp, lkTwoZoneCtor_monoOn hm hS hc, lkName_realizes_monoOn hm hcl hnp hn,
+      lkListRealizes_monoOn hm hcl (fun _ _ hSq => lkStringRealizes_monoOn hm hSq) hfp hf⟩
 
 mutual
-theorem lkSyntax_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H') :
-    ∀ {s : LkSyntax} {p : BitVec 64}, s.Realizes H P p → s.Realizes H' P p
-  | .missing, _, h => h
-  | .node _ _ _, _, ⟨ip, kp, ap, es, hc, hi, hk, ha, hl⟩ =>
-    ⟨ip, kp, ap, es, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
-      lkName_realizes_mono hm hk, lkArrayPtrs_mono hm ha, lkSyntax_realizesList_mono hm hl⟩
-  | .atom _ _, _, ⟨ip, vp, hc, hi, hv⟩ =>
-    ⟨ip, vp, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
-      lkStringRealizes_mono hm hv⟩
-  | .ident _ _ _ _, _, ⟨ip, rp, vp, pp, hc, hi, hr, hv, hp⟩ =>
-    ⟨ip, rp, vp, pp, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
-      lkSubstringRaw_realizes_mono hm hr, lkName_realizes_mono hm hv,
-      lkListRealizes_mono hm (fun _ _ => lkSyntaxPreresolved_realizes_mono hm) hp⟩
+theorem lkSyntax_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S) :
+    ∀ {s : LkSyntax} {p : BitVec 64}, S p → s.Realizes H P p → s.Realizes H' P p
+  | .missing, _, _, h => h
+  | .node _ _ _, _, hS, ⟨ip, kp, ap, es, hc, hi, hk, ha, hl⟩ =>
+    let hip : S ip := closed_ctor_child hcl hS hc (by simp)
+    let hkp : S kp := closed_ctor_child hcl hS hc (by simp)
+    let hap : S ap := closed_ctor_child hcl hS hc (by simp)
+    ⟨ip, kp, ap, es, lkTwoZoneCtor_monoOn hm hS hc,
+      lkSourceInfo_realizes_monoOn hm hcl hip hi, lkName_realizes_monoOn hm hcl hkp hk,
+      lkArrayPtrs_monoOn hm hap ha,
+      lkSyntax_realizesList_monoOn hm hcl (fun q hq => closed_array_child hcl hap ha hq) hl⟩
+  | .atom _ _, _, hS, ⟨ip, vp, hc, hi, hv⟩ =>
+    let hip : S ip := closed_ctor_child hcl hS hc (by simp)
+    let hvp : S vp := closed_ctor_child hcl hS hc (by simp)
+    ⟨ip, vp, lkTwoZoneCtor_monoOn hm hS hc, lkSourceInfo_realizes_monoOn hm hcl hip hi,
+      lkStringRealizes_monoOn hm hvp hv⟩
+  | .ident _ _ _ _, _, hS, ⟨ip, rp, vp, pp, hc, hi, hr, hv, hp⟩ =>
+    let hip : S ip := closed_ctor_child hcl hS hc (by simp)
+    let hrp : S rp := closed_ctor_child hcl hS hc (by simp)
+    let hvp : S vp := closed_ctor_child hcl hS hc (by simp)
+    let hpp : S pp := closed_ctor_child hcl hS hc (by simp)
+    ⟨ip, rp, vp, pp, lkTwoZoneCtor_monoOn hm hS hc,
+      lkSourceInfo_realizes_monoOn hm hcl hip hi, lkSubstringRaw_realizes_monoOn hm hcl hrp hr,
+      lkName_realizes_monoOn hm hcl hvp hv,
+      lkListRealizes_monoOn hm hcl
+        (fun _ _ hSq => lkSyntaxPreresolved_realizes_monoOn hm hcl hSq) hpp hp⟩
 
-theorem lkSyntax_realizesList_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H') :
+theorem lkSyntax_realizesList_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {P : LkPersistMap} (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S) :
     ∀ {xs : List LkSyntax} {ps : List (BitVec 64)},
-      LkSyntax.RealizesList H P xs ps → LkSyntax.RealizesList H' P xs ps
-  | [], [], h => h
-  | _ :: _, [], h => h
-  | [], _ :: _, h => h
-  | _ :: _, _ :: _, ⟨hx, hxs⟩ =>
-    ⟨lkSyntax_realizes_mono hm hx, lkSyntax_realizesList_mono hm hxs⟩
+      (∀ q ∈ ps, S q) → LkSyntax.RealizesList H P xs ps → LkSyntax.RealizesList H' P xs ps
+  | [], [], _, h => h
+  | _ :: _, [], _, h => h
+  | [], _ :: _, _, h => h
+  | _ :: _, p :: _, hS, ⟨hx, hxs⟩ =>
+    ⟨lkSyntax_realizes_monoOn hm hcl (hS p List.mem_cons_self) hx,
+     lkSyntax_realizesList_monoOn hm hcl (fun q hq => hS q (List.mem_cons_of_mem p hq)) hxs⟩
 end
 
-theorem lkExpr_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
-    {e : LkExpr} {p : BitVec 64} (h : e.Realizes H P p) : e.Realizes H' P p := by
+/-- Root-scoped monotonicity of `LkExpr.Realizes`: dead temporaries outside `S` can be freed by
+`lk_dec` without invalidating `e.Realizes H' P p` for any root `p ∈ S` of a `TwoZoneClosed`
+live subgraph `S`! -/
+theorem lkExpr_realizes_monoOn {S : BitVec 64 → Prop} {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMonoOn S H H') (hcl : TwoZoneClosed H P S)
+    {e : LkExpr} {p : BitVec 64} (hS : S p) (h : e.Realizes H P p) : e.Realizes H' P p := by
   induction e generalizing p with
   | bvar i =>
     rcases h with ⟨ip, hc, hi, hb⟩
-    exact ⟨ip, lkTwoZoneCtor_mono hm hc, lkNatTwoZone_mono hm hi, hb⟩
+    exact ⟨ip, lkTwoZoneCtor_monoOn hm hS hc,
+      lkNatTwoZone_monoOn hm (closed_ctor_child hcl hS hc (by simp)) hi, hb⟩
   | fvar id =>
-    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+    rcases h with ⟨np, hc, hn⟩
+    exact ⟨np, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn⟩
   | mvar id =>
-    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+    rcases h with ⟨np, hc, hn⟩
+    exact ⟨np, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn⟩
   | sort u =>
     rcases h with ⟨up, hc, hu, hb⟩
-    exact ⟨up, lkTwoZoneCtor_mono hm hc, lkLevel_realizes_mono hm hu, hb⟩
+    exact ⟨up, lkTwoZoneCtor_monoOn hm hS hc,
+      lkLevel_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hu, hb⟩
   | const n us =>
     rcases h with ⟨np, usp, hc, hn, hus, hb⟩
-    exact ⟨np, usp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn,
-      lkListRealizes_mono hm (fun _ _ => lkLevel_realizes_mono hm) hus, hb⟩
+    have hnp : S np := closed_ctor_child hcl hS hc (by simp)
+    have husp : S usp := closed_ctor_child hcl hS hc (by simp)
+    exact ⟨np, usp, lkTwoZoneCtor_monoOn hm hS hc, lkName_realizes_monoOn hm hcl hnp hn,
+      lkListRealizes_monoOn hm hcl (fun _ _ hSq => lkLevel_realizes_monoOn hm hcl hSq) husp hus,
+      hb⟩
   | app f a ihf iha =>
     rcases h with ⟨fp, ap, hc, hf, ha⟩
-    exact ⟨fp, ap, lkTwoZoneCtor_mono hm hc, ihf hf, iha ha⟩
+    exact ⟨fp, ap, lkTwoZoneCtor_monoOn hm hS hc,
+      ihf (closed_ctor_child hcl hS hc (by simp)) hf,
+      iha (closed_ctor_child hcl hS hc (by simp)) ha⟩
   | lam n t b bi iht ihb =>
     rcases h with ⟨np, tp, bp, hc, hn, ht, hb⟩
-    exact ⟨np, tp, bp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn, iht ht, ihb hb⟩
+    exact ⟨np, tp, bp, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn,
+      iht (closed_ctor_child hcl hS hc (by simp)) ht,
+      ihb (closed_ctor_child hcl hS hc (by simp)) hb⟩
   | forallE n t b bi iht ihb =>
     rcases h with ⟨np, tp, bp, hc, hn, ht, hb⟩
-    exact ⟨np, tp, bp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn, iht ht, ihb hb⟩
+    exact ⟨np, tp, bp, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn,
+      iht (closed_ctor_child hcl hS hc (by simp)) ht,
+      ihb (closed_ctor_child hcl hS hc (by simp)) hb⟩
   | letE n t v b nd iht ihv ihb =>
     rcases h with ⟨np, tp, vp, bp, hc, hn, ht, hv, hb⟩
-    exact ⟨np, tp, vp, bp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn,
-      iht ht, ihv hv, ihb hb⟩
+    exact ⟨np, tp, vp, bp, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hn,
+      iht (closed_ctor_child hcl hS hc (by simp)) ht,
+      ihv (closed_ctor_child hcl hS hc (by simp)) hv,
+      ihb (closed_ctor_child hcl hS hc (by simp)) hb⟩
   | lit l =>
     rcases h with ⟨lp, hc, hl⟩
-    refine ⟨lp, lkTwoZoneCtor_mono hm hc, ?_⟩
+    have hlp : S lp := closed_ctor_child hcl hS hc (by simp)
+    refine ⟨lp, lkTwoZoneCtor_monoOn hm hS hc, ?_⟩
     cases l with
     | natVal _ =>
-      rcases hl with ⟨np, hc', hn'⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc', lkNatTwoZone_mono hm hn'⟩
+      rcases hl with ⟨np, hc', hn'⟩
+      exact ⟨np, lkTwoZoneCtor_monoOn hm hlp hc',
+        lkNatTwoZone_monoOn hm (closed_ctor_child hcl hlp hc' (by simp)) hn'⟩
     | strVal _ =>
       rcases hl with ⟨sp, hc', hs'⟩
-      exact ⟨sp, lkTwoZoneCtor_mono hm hc', lkStringRealizes_mono hm hs'⟩
+      exact ⟨sp, lkTwoZoneCtor_monoOn hm hlp hc',
+        lkStringRealizes_monoOn hm (closed_ctor_child hcl hlp hc' (by simp)) hs'⟩
   | mdata md e ih =>
     rcases h with ⟨mp, ep, hc, hmd, he⟩
-    refine ⟨mp, ep, lkTwoZoneCtor_mono hm hc, ?_, ih he⟩
-    refine lkListRealizes_mono hm (fun kv q hkv => ?_) hmd
+    have hmp : S mp := closed_ctor_child hcl hS hc (by simp)
+    have hep : S ep := closed_ctor_child hcl hS hc (by simp)
+    refine ⟨mp, ep, lkTwoZoneCtor_monoOn hm hS hc, ?_, ih hep he⟩
+    refine lkListRealizes_monoOn hm hcl (fun kv q hSq hkv => ?_) hmp hmd
     rcases kv with ⟨k, v⟩
     rcases hkv with ⟨kp, vp, hpc, hk, hv⟩
-    refine ⟨kp, vp, lkTwoZoneCtor_mono hm hpc, lkName_realizes_mono hm hk, ?_⟩
+    have hkp : S kp := closed_ctor_child hcl hSq hpc (by simp)
+    have hvp : S vp := closed_ctor_child hcl hSq hpc (by simp)
+    refine ⟨kp, vp, lkTwoZoneCtor_monoOn hm hSq hpc, lkName_realizes_monoOn hm hcl hkp hk, ?_⟩
     cases v with
     | ofString _ =>
       rcases hv with ⟨sp, hc', hs'⟩
-      exact ⟨sp, lkTwoZoneCtor_mono hm hc', lkStringRealizes_mono hm hs'⟩
-    | ofBool _ => exact lkTwoZoneCtor_mono hm hv
+      exact ⟨sp, lkTwoZoneCtor_monoOn hm hvp hc',
+        lkStringRealizes_monoOn hm (closed_ctor_child hcl hvp hc' (by simp)) hs'⟩
+    | ofBool _ => exact lkTwoZoneCtor_monoOn hm hvp hv
     | ofName _ =>
       rcases hv with ⟨np, hc', hn'⟩
-      exact ⟨np, lkTwoZoneCtor_mono hm hc', lkName_realizes_mono hm hn'⟩
+      exact ⟨np, lkTwoZoneCtor_monoOn hm hvp hc',
+        lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hvp hc' (by simp)) hn'⟩
     | ofNat _ =>
-      rcases hv with ⟨np, hc', hn'⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc', lkNatTwoZone_mono hm hn'⟩
+      rcases hv with ⟨np, hc', hn'⟩
+      exact ⟨np, lkTwoZoneCtor_monoOn hm hvp hc',
+        lkNatTwoZone_monoOn hm (closed_ctor_child hcl hvp hc' (by simp)) hn'⟩
     | ofInt _ =>
-      rcases hv with ⟨ip, hc', hi'⟩; exact ⟨ip, lkTwoZoneCtor_mono hm hc', lkIntTwoZone_mono hm hi'⟩
+      rcases hv with ⟨ip, hc', hi'⟩
+      exact ⟨ip, lkTwoZoneCtor_monoOn hm hvp hc',
+        lkIntTwoZone_monoOn hm (closed_ctor_child hcl hvp hc' (by simp)) hi'⟩
     | ofSyntax _ =>
       rcases hv with ⟨sp, hc', hs'⟩
-      exact ⟨sp, lkTwoZoneCtor_mono hm hc', lkSyntax_realizes_mono hm hs'⟩
+      exact ⟨sp, lkTwoZoneCtor_monoOn hm hvp hc',
+        lkSyntax_realizes_monoOn hm hcl (closed_ctor_child hcl hvp hc' (by simp)) hs'⟩
   | proj s i e ih =>
     rcases h with ⟨sp, ip, ep, hc, hs, hi, he⟩
-    exact ⟨sp, ip, ep, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hs,
-      lkNatTwoZone_mono hm hi, ih he⟩
+    exact ⟨sp, ip, ep, lkTwoZoneCtor_monoOn hm hS hc,
+      lkName_realizes_monoOn hm hcl (closed_ctor_child hcl hS hc (by simp)) hs,
+      lkNatTwoZone_monoOn hm (closed_ctor_child hcl hS hc (by simp)) hi,
+      ih (closed_ctor_child hcl hS hc (by simp)) he⟩
+
+/-- Monotonicity of `LkTwoZoneCtor` under refcount updates and disjoint heap extensions! -/
+theorem lkTwoZoneCtor_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
+    (h : LkTwoZoneCtor H P p tag objs sc) : LkTwoZoneCtor H' P p tag objs sc :=
+  lkTwoZoneCtor_monoOn (S := fun _ => True) (lkHeapMonoOn_of_mono hm) trivial h
+
+theorem lkStringRealizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {bs : List UInt8}
+    (h : LkStringRealizes H P p bs) : LkStringRealizes H' P p bs :=
+  lkStringRealizes_monoOn (S := fun _ => True) (lkHeapMonoOn_of_mono hm) trivial h
+
+theorem lkNatTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {n : Nat}
+    (h : LkNatTwoZone H P p n) : LkNatTwoZone H' P p n :=
+  lkNatTwoZone_monoOn (S := fun _ => True) (lkHeapMonoOn_of_mono hm) trivial h
+
+theorem lkIntTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {z : Int}
+    (h : LkIntTwoZone H P p z) : LkIntTwoZone H' P p z :=
+  lkIntTwoZone_monoOn (S := fun _ => True) (lkHeapMonoOn_of_mono hm) trivial h
+
+theorem lkArrayPtrs_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {elems : List (BitVec 64)}
+    (h : LkArrayPtrs H P elems p) : LkArrayPtrs H' P elems p :=
+  lkArrayPtrs_monoOn (S := fun _ => True) (lkHeapMonoOn_of_mono hm) trivial h
+
+theorem lkSubstringRaw_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {s : LkSubstringRaw} {p : BitVec 64} (h : s.Realizes H P p) : s.Realizes H' P p :=
+  lkSubstringRaw_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkSourceInfo_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {si : LkSourceInfo} {p : BitVec 64} (h : si.Realizes H P p) : si.Realizes H' P p :=
+  lkSourceInfo_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkName_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {n : LkName} {p : BitVec 64} (h : n.Realizes H P p) : n.Realizes H' P p :=
+  lkName_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkLevel_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {u : LkLevel} {p : BitVec 64} (h : u.Realizes H P p) : u.Realizes H' P p :=
+  lkLevel_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkListRealizes_mono {α : Type} {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {R R' : α → BitVec 64 → Prop} (hR : ∀ a p, R a p → R' a p)
+    {xs : List α} {p : BitVec 64} (h : LkListRealizes H P R xs p) :
+    LkListRealizes H' P R' xs p :=
+  lkListRealizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P)
+    (fun a p _ => hR a p) trivial h
+
+theorem lkSyntaxPreresolved_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMono H H') {pr : LkSyntaxPreresolved} {p : BitVec 64}
+    (h : pr.Realizes H P p) : pr.Realizes H' P p :=
+  lkSyntaxPreresolved_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkSyntax_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {s : LkSyntax} {p : BitVec 64} (h : s.Realizes H P p) : s.Realizes H' P p :=
+  lkSyntax_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
+
+theorem lkSyntax_realizesList_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {xs : List LkSyntax} {ps : List (BitVec 64)}
+    (h : LkSyntax.RealizesList H P xs ps) : LkSyntax.RealizesList H' P xs ps :=
+  lkSyntax_realizesList_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P)
+    (fun _ _ => trivial) h
+
+theorem lkExpr_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {e : LkExpr} {p : BitVec 64} (h : e.Realizes H P p) : e.Realizes H' P p :=
+  lkExpr_realizes_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H P) trivial h
 
 /-! ## 2. 16-Slot `replace_cache` Soundness (`<= std3`) -/
 
@@ -1094,14 +1354,23 @@ theorem replaceCacheInv_set {f : Nat → LkExpr → LkExpr}
   · exact hinv x hmem hxk
   · exact hent hxk
 
-theorem replaceCacheInv_mono {f : Nat → LkExpr → LkExpr}
+theorem replaceCacheInv_monoOn {f : Nat → LkExpr → LkExpr} {S : BitVec 64 → Prop}
     {H_in H_out H_out' : LkHeapMap} {P : LkPersistMap} {slots : List LkRepEntryVal}
-    (hm : LkHeapMono H_out H_out')
+    (hm : LkHeapMonoOn S H_out H_out') (hcl : TwoZoneClosed H_out P S)
+    (hvals : ∀ ent ∈ slots, ent.key ≠ 0#64 → S ent.val)
     (hinv : ReplaceCacheInv f H_in H_out P slots) :
     ReplaceCacheInv f H_in H_out' P slots := by
   intro ent hmem hk0
   obtain ⟨e, he, hv⟩ := hinv ent hmem hk0
-  exact ⟨e, he, lkExpr_realizes_mono hm hv⟩
+  exact ⟨e, he, lkExpr_realizes_monoOn hm hcl (hvals ent hmem hk0) hv⟩
+
+theorem replaceCacheInv_mono {f : Nat → LkExpr → LkExpr}
+    {H_in H_out H_out' : LkHeapMap} {P : LkPersistMap} {slots : List LkRepEntryVal}
+    (hm : LkHeapMono H_out H_out')
+    (hinv : ReplaceCacheInv f H_in H_out P slots) :
+    ReplaceCacheInv f H_in H_out' P slots :=
+  replaceCacheInv_monoOn (lkHeapMonoOn_of_mono hm) (twoZoneClosed_true H_out P)
+    (fun _ _ _ => trivial) hinv
 
 /-! ## 3. `expr_eq_fn` DAG Memoization & Hash-Consistency Soundness (`<= std3`) -/
 

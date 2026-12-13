@@ -742,15 +742,43 @@ theorem lk_expr_mk_app_wp (Γ : Env)
 
 /-! ## 3. 16-Slot `LkReplaceCache` WP Proofs (`is_likely_unshared`, `hash`, `init`, `lookup`) -/
 
-theorem lk_is_likely_unshared_wp (Γ : Env) (hExcl : Γ.Has "lk_is_exclusive" lkIsExclusiveSpec) :
+private theorem bv32_setWidth64_eq_iff (a b : BitVec 32) :
+    a.setWidth 64 = b.setWidth 64 ↔ a = b := by
+  constructor
+  · intro h
+    apply BitVec.eq_of_toNat_eq
+    have h1 := congrArg BitVec.toNat h
+    have halt : a.toNat < 2 ^ 64 := by have := a.isLt; omega
+    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt halt,
+      Nat.mod_eq_of_lt (by have := b.isLt; omega : b.toNat < 2 ^ 64)] at h1
+    exact h1
+  · intro h; subst h; rfl
+
+theorem lk_is_likely_unshared_wp (Γ : Env) :
     ∀ xs m Q X, lkIsLikelyUnsharedSpec xs m Q X →
       Func.wp Γ lk_is_likely_unshared.body xs m Q X := by
   dsimp [lk_is_likely_unshared]; rintro ⟨e, ⟨⟩⟩ m Q X hspec
-  unfold Func.wp lk_is_likely_unshared_body; unfold lkIsLikelyUnsharedSpec at hspec
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; apply hExcl; dsimp only [vals, Arg.val]; exact hspec
+  unfold Func.wp lk_is_likely_unshared_body; dsimp only [lkIsLikelyUnsharedSpec] at hspec
+  by_cases hsc : isTaggedScalar e = true
+  · have hand := (isTaggedScalar_iff_and1_ne e).mp hsc
+    rw [ite_eq_left hsc] at hspec; sym => fsteps
+  · have hand0 := (isTaggedScalar_false_iff_and1_eq e).mp (Bool.eq_false_iff.mpr hsc)
+    rw [ite_eq_right hsc] at hspec
+    rcases hspec with ⟨hdr, R, hm, hQ⟩
+    change (cell64 e hdr.toWord ⋆ R) m at hm
+    have hlow := leanObjHdr_toWord_low32 hdr
+    by_cases hrc1 : hdr.rc = 1#32
+    · have hrc64 : hdr.rc.setWidth 64 = 1#64 := (bv32_setWidth64_eq_iff hdr.rc 1#32).mpr hrc1
+      rw [ite_eq_left (Or.inl hrc1)] at hQ; sym => fsteps
+    · have hrc64 : hdr.rc.setWidth 64 ≠ 1#64 := fun h =>
+        hrc1 ((bv32_setWidth64_eq_iff hdr.rc 1#32).mp h)
+      by_cases hrcm : hdr.rc = 0xFFFFFFFF#32
+      · have hrcm64 : hdr.rc.setWidth 64 = 0xFFFFFFFF#64 :=
+          (bv32_setWidth64_eq_iff hdr.rc 0xFFFFFFFF#32).mpr hrcm
+        rw [ite_eq_left (Or.inr hrcm)] at hQ; sym => fsteps
+      · have hrcm64 : hdr.rc.setWidth 64 ≠ 0xFFFFFFFF#64 := fun h =>
+          hrcm ((bv32_setWidth64_eq_iff hdr.rc 0xFFFFFFFF#32).mp h)
+        rw [ite_eq_right (not_or.mpr ⟨hrc1, hrcm⟩)] at hQ; sym => fsteps
 
 theorem lk_rep_hash_wp (Γ : Env) :
     ∀ xs m Q X, lkRepHashSpec xs m Q X → Func.wp Γ lk_rep_hash.body xs m Q X := by

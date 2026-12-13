@@ -290,8 +290,13 @@ lk_c0! lkExprCtors "
 #include \"lk_level.h\"
 #include \"lk_expr.h\"
 
+extern u32 lk_obj_tag(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
+extern u64 lk_string_size(u64 o);
+extern u32 lk_string_byte_at(u64 o, u64 i);
+extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern void lk_ctor_set_uint8(u64 o, u32 off, u32 v);
 extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
@@ -300,6 +305,7 @@ extern u64 lk_mix_hash(u64 h, u64 k);
 extern u32 lk_mix_hash32(u32 h, u32 k);
 extern u64 lk_nat_hash(u64 n);
 extern u64 lk_name_hash(u64 n);
+extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
 extern u64 lk_level_hash(u64 u);
 extern u32 lk_level_has_mvar(u64 u);
 extern u32 lk_level_has_param(u64 u);
@@ -551,6 +557,150 @@ u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e) {
   lk_ctor_set_uint64(o, 24u, data);
   return o;
 }
+
+/* Upstream `lean_lit_type` / `Literal.type` (`expr.cpp:69-70`, `Lean/Expr.lean:624-629`):
+   borrows `lit`, returns owned `Expr.const `Nat []` or `Expr.const `String []` (`0` on OOM). */
+u64 lk_lit_type(LkRuntime *rt, u64 lit) {
+  u64 s = 0ULL;
+  if (lk_obj_tag(lit) == LK_LIT_NAT) {
+    s = lk_alloc_string(rt, 4ULL, 4ULL, 3ULL);
+    if (s == 0ULL) {
+      return 0ULL;
+    }
+    u8 *d = (u8 *)(s + 32ULL);
+    d[0ULL] = (u8)78u;
+    d[1ULL] = (u8)97u;
+    d[2ULL] = (u8)116u;
+  } else {
+    s = lk_alloc_string(rt, 7ULL, 7ULL, 6ULL);
+    if (s == 0ULL) {
+      return 0ULL;
+    }
+    u8 *d = (u8 *)(s + 32ULL);
+    d[0ULL] = (u8)83u;
+    d[1ULL] = (u8)116u;
+    d[2ULL] = (u8)114u;
+    d[3ULL] = (u8)105u;
+    d[4ULL] = (u8)110u;
+    d[5ULL] = (u8)103u;
+  }
+  u64 nm = lk_name_mk_str(rt, LK_NAME_ANON, s);
+  if (nm == 0ULL) {
+    return 0ULL;
+  }
+  return lk_expr_mk_const(rt, nm, LK_LIST_NIL);
+}
+
+/* Upstream `mk_arrow` (`expr.cpp:168-170`): consumes owned `dom` and `body`, returns owned
+   `forallE `a dom body .default` (`0` on OOM, freeing `dom` and `body`). */
+u64 lk_expr_mk_arrow(LkRuntime *rt, u64 dom, u64 body) {
+  u64 s = lk_alloc_string(rt, 2ULL, 2ULL, 1ULL);
+  if (s == 0ULL) {
+    (void)lk_dec(rt, dom);
+    (void)lk_dec(rt, body);
+    return 0ULL;
+  }
+  *(u8 *)(s + 32ULL) = (u8)97u;
+  u64 nm = lk_name_mk_str(rt, LK_NAME_ANON, s);
+  if (nm == 0ULL) {
+    (void)lk_dec(rt, dom);
+    (void)lk_dec(rt, body);
+    return 0ULL;
+  }
+  return lk_expr_mk_forall(rt, nm, dom, body, LK_BI_DEFAULT);
+}
+
+/* Upstream `is_atomic` (`expr.cpp:51-64`): `1` for `bvar/fvar/mvar/sort/const/lit`, else `0`. */
+u32 lk_expr_is_atomic(u64 e) {
+  u32 t = lk_obj_tag(e);
+  return (t <= LK_EXPR_CONST || t == LK_EXPR_LIT) ? 1u : 0u;
+}
+
+/* Upstream `get_app_fn` (`expr.cpp:225-231`): returns borrowed head expression. */
+u64 lk_expr_get_app_fn(u64 e) {
+  while (lk_obj_tag(e) == LK_EXPR_APP) {
+    e = lk_ctor_get(e, 0u);
+  }
+  return e;
+}
+
+/* Upstream `get_app_num_args` (`expr.cpp:233-241`): counts leading `App` spine nodes. */
+u64 lk_expr_get_app_num_args(u64 e) {
+  u64 n = 0ULL;
+  while (lk_obj_tag(e) == LK_EXPR_APP) {
+    e = lk_ctor_get(e, 0u);
+    n = n + 1ULL;
+  }
+  return n;
+}
+
+/* Upstream `Expr.consumeTypeAnnotations` (`Lean/Expr.lean:1773-1780`, `expr.cpp:320`):
+   strips `outParam`/`semiOutParam` (1-arg) and `optParam`/`autoParam` (2-arg) wrappers.
+   Returns borrowed `Expr` (zero-alloc, cannot OOM). */
+u64 lk_expr_consume_type_annotations(u64 e) {
+  while (lk_obj_tag(e) == LK_EXPR_APP) {
+    u64 f = lk_ctor_get(e, 0u);
+    u32 ft = lk_obj_tag(f);
+    if (ft == LK_EXPR_CONST) {
+      u64 nm = lk_ctor_get(f, 0u);
+      if ((nm & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(nm) == LK_NAME_TAG_STR &&
+          (lk_ctor_get(nm, 0u) & LK_SCALAR_MASK) != 0ULL) {
+        u64 s = lk_ctor_get(nm, 1u);
+        u64 sz = lk_string_size(s);
+        if (sz == 9ULL &&
+            lk_string_byte_at(s, 0ULL) == 111u && lk_string_byte_at(s, 1ULL) == 117u &&
+            lk_string_byte_at(s, 2ULL) == 116u && lk_string_byte_at(s, 3ULL) == 80u &&
+            lk_string_byte_at(s, 4ULL) == 97u  && lk_string_byte_at(s, 5ULL) == 114u &&
+            lk_string_byte_at(s, 6ULL) == 97u  && lk_string_byte_at(s, 7ULL) == 109u) {
+          e = lk_ctor_get(e, 1u);
+          continue;
+        }
+        if (sz == 13ULL &&
+            lk_string_byte_at(s, 0ULL) == 115u && lk_string_byte_at(s, 1ULL) == 101u &&
+            lk_string_byte_at(s, 2ULL) == 109u && lk_string_byte_at(s, 3ULL) == 105u &&
+            lk_string_byte_at(s, 4ULL) == 79u  && lk_string_byte_at(s, 5ULL) == 117u &&
+            lk_string_byte_at(s, 6ULL) == 116u && lk_string_byte_at(s, 7ULL) == 80u &&
+            lk_string_byte_at(s, 8ULL) == 97u  && lk_string_byte_at(s, 9ULL) == 114u &&
+            lk_string_byte_at(s, 10ULL) == 97u && lk_string_byte_at(s, 11ULL) == 109u) {
+          e = lk_ctor_get(e, 1u);
+          continue;
+        }
+      }
+      return e;
+    } else if (ft == LK_EXPR_APP) {
+      u64 ff = lk_ctor_get(f, 0u);
+      if (lk_obj_tag(ff) == LK_EXPR_CONST) {
+        u64 nm = lk_ctor_get(ff, 0u);
+        if ((nm & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(nm) == LK_NAME_TAG_STR &&
+            (lk_ctor_get(nm, 0u) & LK_SCALAR_MASK) != 0ULL) {
+          u64 s = lk_ctor_get(nm, 1u);
+          u64 sz = lk_string_size(s);
+          if (sz == 9ULL &&
+              lk_string_byte_at(s, 0ULL) == 111u && lk_string_byte_at(s, 1ULL) == 112u &&
+              lk_string_byte_at(s, 2ULL) == 116u && lk_string_byte_at(s, 3ULL) == 80u &&
+              lk_string_byte_at(s, 4ULL) == 97u  && lk_string_byte_at(s, 5ULL) == 114u &&
+              lk_string_byte_at(s, 6ULL) == 97u  && lk_string_byte_at(s, 7ULL) == 109u) {
+            e = lk_ctor_get(f, 1u);
+            continue;
+          }
+          if (sz == 10ULL &&
+              lk_string_byte_at(s, 0ULL) == 97u  && lk_string_byte_at(s, 1ULL) == 117u &&
+              lk_string_byte_at(s, 2ULL) == 116u && lk_string_byte_at(s, 3ULL) == 111u &&
+              lk_string_byte_at(s, 4ULL) == 80u  && lk_string_byte_at(s, 5ULL) == 97u &&
+              lk_string_byte_at(s, 6ULL) == 114u && lk_string_byte_at(s, 7ULL) == 97u &&
+              lk_string_byte_at(s, 8ULL) == 109u) {
+            e = lk_ctor_get(f, 1u);
+            continue;
+          }
+        }
+      }
+      return e;
+    } else {
+      return e;
+    }
+  }
+  return e;
+}
 "
 
 cpp0_header! "lk_core_cpp.hpp" "
@@ -564,10 +714,12 @@ cpp0_header! "lk_core_cpp.hpp" "
 
 extern \"C\" {
   u64 lk_name_hash(u64 n);
+  u64 lk_name_get_root(u64 n);
   u64 lk_level_data(u64 u);
   u64 lk_level_hash(u64 u);
   u32 lk_level_has_mvar(u64 u);
   u32 lk_level_has_param(u64 u);
+  u32 lk_level_is_one(u64 u);
   u64 lk_expr_data(u64 e);
   u32 lk_expr_hash(u64 e);
   u32 lk_expr_approx_depth(u64 e);
@@ -575,9 +727,14 @@ extern \"C\" {
   u32 lk_expr_has_expr_mvar(u64 e);
   u32 lk_expr_has_level_mvar(u64 e);
   u32 lk_expr_has_level_param(u64 e);
+  u32 lk_expr_has_mvar(u64 e);
   u64 lk_expr_loose_bvar_range(u64 e);
   u32 lk_expr_binder_info(u64 e);
   u32 lk_expr_let_nondep(u64 e);
+  u32 lk_expr_is_atomic(u64 e);
+  u64 lk_expr_get_app_fn(u64 e);
+  u64 lk_expr_get_app_num_args(u64 e);
+  u64 lk_expr_consume_type_annotations(u64 e);
 }
 
 namespace lean {
@@ -586,13 +743,21 @@ class name : public object_ref {
 public:
   using object_ref::object_ref;
   inline bool is_anonymous(void) const { return is_scalar(); }
+  inline bool is_string(void) const { return !is_scalar() && tag() == LK_NAME_TAG_STR; }
+  inline bool is_numeral(void) const { return !is_scalar() && tag() == LK_NAME_TAG_NUM; }
   inline u64 hash(void) const { return lk_name_hash(raw()); }
+  inline u64 get_prefix_raw(void) const {
+    return is_scalar() ? raw() : lk_ctor_get(raw(), 0u);
+  }
+  inline u64 get_root_raw(void) const { return lk_name_get_root(raw()); }
 };
 
 class level : public object_ref {
 public:
   using object_ref::object_ref;
   inline bool is_zero(void) const { return is_scalar(); }
+  inline bool is_one(void) const { return lk_level_is_one(raw()) != 0u; }
+  inline u32 kind(void) const { return tag(); }
   inline u64 data(void) const { return lk_level_data(raw()); }
   inline u64 hash(void) const { return lk_level_hash(raw()); }
   inline bool has_mvar(void) const { return lk_level_has_mvar(raw()) != 0u; }
@@ -602,6 +767,24 @@ public:
 class expr : public object_ref {
 public:
   using object_ref::object_ref;
+  inline u32 kind(void) const { return lk_obj_tag(raw()); }
+  inline bool is_bvar(void) const { return kind() == LK_EXPR_BVAR; }
+  inline bool is_fvar(void) const { return kind() == LK_EXPR_FVAR; }
+  inline bool is_mvar(void) const { return kind() == LK_EXPR_MVAR; }
+  inline bool is_sort(void) const { return kind() == LK_EXPR_SORT; }
+  inline bool is_const(void) const { return kind() == LK_EXPR_CONST; }
+  inline bool is_app(void) const { return kind() == LK_EXPR_APP; }
+  inline bool is_lambda(void) const { return kind() == LK_EXPR_LAM; }
+  inline bool is_pi(void) const { return kind() == LK_EXPR_FORALLE; }
+  inline bool is_binding(void) const {
+    u32 k = kind();
+    return k == LK_EXPR_LAM || k == LK_EXPR_FORALLE;
+  }
+  inline bool is_let(void) const { return kind() == LK_EXPR_LETE; }
+  inline bool is_lit(void) const { return kind() == LK_EXPR_LIT; }
+  inline bool is_mdata(void) const { return kind() == LK_EXPR_MDATA; }
+  inline bool is_proj(void) const { return kind() == LK_EXPR_PROJ; }
+  inline bool is_atomic(void) const { return lk_expr_is_atomic(raw()) != 0u; }
   inline u64 data(void) const { return lk_expr_data(raw()); }
   inline u32 hash(void) const { return lk_expr_hash(raw()); }
   inline u32 approx_depth(void) const { return lk_expr_approx_depth(raw()); }
@@ -609,10 +792,43 @@ public:
   inline bool has_expr_mvar(void) const { return lk_expr_has_expr_mvar(raw()) != 0u; }
   inline bool has_level_mvar(void) const { return lk_expr_has_level_mvar(raw()) != 0u; }
   inline bool has_level_param(void) const { return lk_expr_has_level_param(raw()) != 0u; }
+  inline bool has_mvar(void) const { return lk_expr_has_mvar(raw()) != 0u; }
   inline u64 loose_bvar_range(void) const { return lk_expr_loose_bvar_range(raw()); }
   inline bool has_loose_bvars(void) const { return loose_bvar_range() > 0ULL; }
   inline u32 binder_info(void) const { return lk_expr_binder_info(raw()); }
   inline bool let_nondep(void) const { return lk_expr_let_nondep(raw()) != 0u; }
+  inline u64 bvar_idx(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 fvar_name_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 mvar_name_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 sort_level_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 const_name_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 const_levels_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 app_fn_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 app_arg_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 binding_name_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 binding_domain_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 binding_body_raw(void) const { return lk_ctor_get(raw(), 2u); }
+  inline u64 let_name_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 let_type_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 let_value_raw(void) const { return lk_ctor_get(raw(), 2u); }
+  inline u64 let_body_raw(void) const { return lk_ctor_get(raw(), 3u); }
+  inline u64 lit_value_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 mdata_data_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 mdata_expr_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 proj_sname_raw(void) const { return lk_ctor_get(raw(), 0u); }
+  inline u64 proj_idx_raw(void) const { return lk_ctor_get(raw(), 1u); }
+  inline u64 proj_expr_raw(void) const { return lk_ctor_get(raw(), 2u); }
+  inline u64 get_app_fn_raw(void) const { return lk_expr_get_app_fn(raw()); }
+  inline u64 get_app_num_args(void) const { return lk_expr_get_app_num_args(raw()); }
+  inline expr app_fn(void) const { return expr(lk_ctor_get(raw(), 0u), true); }
+  inline expr app_arg(void) const { return expr(lk_ctor_get(raw(), 1u), true); }
+  inline expr binding_domain(void) const { return expr(lk_ctor_get(raw(), 1u), true); }
+  inline expr binding_body(void) const { return expr(lk_ctor_get(raw(), 2u), true); }
+  inline expr let_type(void) const { return expr(lk_ctor_get(raw(), 1u), true); }
+  inline expr let_value(void) const { return expr(lk_ctor_get(raw(), 2u), true); }
+  inline expr let_body(void) const { return expr(lk_ctor_get(raw(), 3u), true); }
+  inline expr mdata_expr(void) const { return expr(lk_ctor_get(raw(), 1u), true); }
+  inline expr proj_expr(void) const { return expr(lk_ctor_get(raw(), 2u), true); }
 };
 
 template <typename T>
@@ -673,6 +889,33 @@ inline bool is_shared_ref(const object_ref & a) {
   return a.is_shared();
 }
 
+inline bool is_bvar(const expr & e) { return e.is_bvar(); }
+inline bool is_fvar(const expr & e) { return e.is_fvar(); }
+inline bool is_mvar(const expr & e) { return e.is_mvar(); }
+inline bool is_sort(const expr & e) { return e.is_sort(); }
+inline bool is_const(const expr & e) { return e.is_const(); }
+inline bool is_app(const expr & e) { return e.is_app(); }
+inline bool is_lambda(const expr & e) { return e.is_lambda(); }
+inline bool is_pi(const expr & e) { return e.is_pi(); }
+inline bool is_binding(const expr & e) { return e.is_binding(); }
+inline bool is_let(const expr & e) { return e.is_let(); }
+inline bool is_lit(const expr & e) { return e.is_lit(); }
+inline bool is_mdata(const expr & e) { return e.is_mdata(); }
+inline bool is_proj(const expr & e) { return e.is_proj(); }
+inline u64 bvar_idx(const expr & e) { return e.bvar_idx(); }
+inline expr app_fn(const expr & e) { return e.app_fn(); }
+inline expr app_arg(const expr & e) { return e.app_arg(); }
+inline expr binding_domain(const expr & e) { return e.binding_domain(); }
+inline expr binding_body(const expr & e) { return e.binding_body(); }
+inline expr let_type(const expr & e) { return e.let_type(); }
+inline expr let_value(const expr & e) { return e.let_value(); }
+inline expr let_body(const expr & e) { return e.let_body(); }
+inline expr mdata_expr(const expr & e) { return e.mdata_expr(); }
+inline expr proj_expr(const expr & e) { return e.proj_expr(); }
+inline expr consume_type_annotations(const expr & e) {
+  return expr(lk_expr_consume_type_annotations(e.raw()), true);
+}
+
 } // namespace lean
 
 #endif
@@ -698,7 +941,7 @@ extern \"C\" u64 lk_cpp_core_upcast_check(u64 raw_e, u64 raw_l, u64 raw_n) {
 }
 "
 
-/-- All `Expr` data/accessor/literal/constructor C0 functions (`19 + 12 = 31` functions). -/
+/-- All `Expr` data/accessor/literal/constructor C0 functions (`19 + 18 = 37` functions). -/
 @[expose] def lkExpr_fns : List Fn :=
   lkExprCore_fns ++ lkExprCtors_fns
 
@@ -709,8 +952,8 @@ extern \"C\" u64 lk_cpp_core_upcast_check(u64 raw_e, u64 raw_l, u64 raw_n) {
 end
 
 #guard lkExprCore_fns.length == 19
-#guard lkExprCtors_fns.length == 12
-#guard lkExpr_fns.length == 31
+#guard lkExprCtors_fns.length == 18
+#guard lkExpr_fns.length == 37
 #guard (lkExprMod.fns.map Fn.name).eraseDups.length == lkExprMod.fns.length
 #guard lkExprMod.checkAcyclic == true
 #guard lkExpr_fns.all (fun f => f.as.length <= 6)
@@ -747,7 +990,8 @@ theorem lkExprCore_fns_wf : ∀ f ∈ lkExprCore_fns, f.Wf := by
 theorem lkExprCtors_fns_wf : ∀ f ∈ lkExprCtors_fns, f.Wf := by
   intro f hf
   simp only [lkExprCtors_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_expr_mk_bvar_wf
   · exact lk_expr_mk_fvar_wf
   · exact lk_expr_mk_mvar_wf
@@ -760,6 +1004,12 @@ theorem lkExprCtors_fns_wf : ∀ f ∈ lkExprCtors_fns, f.Wf := by
   · exact lk_expr_mk_lit_wf
   · exact lk_expr_mk_mdata_wf
   · exact lk_expr_mk_proj_wf
+  · exact lk_lit_type_wf
+  · exact lk_expr_mk_arrow_wf
+  · exact lk_expr_is_atomic_wf
+  · exact lk_expr_get_app_fn_wf
+  · exact lk_expr_get_app_num_args_wf
+  · exact lk_expr_consume_type_annotations_wf
 
 theorem lkExpr_fns_wf : ∀ f ∈ lkExpr_fns, f.Wf := by
   intro f hf
