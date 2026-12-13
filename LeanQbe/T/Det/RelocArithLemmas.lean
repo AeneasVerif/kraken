@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.RelocCmpLemmas
 import LeanQbe.T.Det.DetTactics
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Relocatable-IR Arithmetic & Boolean Operation Soundness (`RelocArithLemmas`)
@@ -25,11 +26,11 @@ open scoped LeanQbe.T.DetGrind
 private theorem bv64_sub_ofNat_offset {off : Nat} {b : BitVec 64} (hle : b.toNat ≤ off)
     (base : BitVec 64) :
     base + BitVec.ofNat 64 off - b = base + BitVec.ofNat 64 (off - b.toNat) := by
-  bv_omega
+  wnf_omega
 
 private theorem bv64_sub_same_base (base a b : BitVec 64) :
     (base + a) - (base + b) = a - b := by
-  bv_omega
+  wnf_omega
 
 private theorem ScalRel.zero_lo_of_le {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {n : Nat}
     {v v' : BitVec n} (hle : v'.toNat ≤ v.toNat) :

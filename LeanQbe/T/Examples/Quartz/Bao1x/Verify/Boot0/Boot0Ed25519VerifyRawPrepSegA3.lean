@@ -485,7 +485,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
     (CryptoRegionV2.byte (spF + 1136#32) 128 s1136B).asSep ⋆ frame
   obtain ⟨kZ, sZ, hBZ, hLZ, hPZ, hSpZ, hS0Z, hS2Z, hS3Z, hS4Z, hS6Z, hS7Z, hS8Z, hLyZ, hMZ⟩ :=
     vr_seg_a3_bitlen_pad env (frame := frP) hLay hPosLt hPc hSp hS2 hS3 hS7 hSpAl hSpSr
-      ((congrFun (by dsimp only [frP]; ac_rfl) _).mp hMem)
+      (by dsimp only [frP] at *; fperm hMem)
   let blTuple := sha512BitLenBswap (BitVec.ofNat 32 blocks) 0#32 0#32 0#32 (BitVec.ofNat 32 posF)
   let s4v := blTuple.1; let s6v := blTuple.2.1; let s0v := blTuple.2.2.1; let s8v := blTuple.2.2.2
   let bufPad : Nat → UInt8 := fun i => if i < posF then bufF i else if i = posF then 0x80 else 0
@@ -712,7 +712,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
       vr_seg_a3_two_block env cc (frKeep := frKeep) (s1136B := s1136B) (pad1 := pad1)
         (pad2 := pad2) (len16 := len16) hLyZ hLive hPZ hSpZ hS0Z hS2Z hS3Z hS4Z hS6Z hS7Z hS8Z
         hSpAl hSpSr hCalAl hCalSr hLen16Eq hP1Len hP2Len rfl hBufPadEq
-        ((congrFun (by dsimp only [frP, frKeep]; ac_rfl) _).mp hMZ)
+        (by dsimp only [frP, frKeep] at *; fperm hMZ)
     refine ⟨_, sE, cal16E, bufPad, (fun i => pad2.getD i 0), pfx2 ++ pfx1,
       hBZ.trans hBE, by rw [hLE, hLZ],
       by dsimp only [padTail, blocks, ch] at hTakeP hDropP
@@ -722,7 +722,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
          rw [hTakeP, hDropP]; exact hasOrderedMmio_join_vr hOrd1 hOrd2,
       fun a v w hm => (List.mem_append.mp hm).elim (hRds2 a v w) (hRds1 a v w),
       fun hm => (List.mem_append.mp hm).elim hNoO2 hNoO1,
-      hPE, hSpE, hS2E, hS7E, hLyE, (congrFun (by dsimp only [frKeep]; ac_rfl) _).mp hME⟩
+      hPE, hSpE, hS2E, hS7E, hLyE, by dsimp only [frKeep] at *; fperm hME⟩
 
 /-! ## 4. Segment A4 (`0x6001_30ca..0x6001_311a`) & Complete Segment A -/
 
@@ -1048,7 +1048,7 @@ theorem bao1xBoot0_verify_raw_seg_a_correct (env : MmioEnv 32)
     vr_seg_a1_init env (frame := frA1) hLay hPc hSp hA0 hA1 hA2 hA3 hA4 hA5 hRa hSpAl hSpSr
       hCal4Al hCal4Sr hVkNW hSigNW
       (by rw [cal16_split_a3 spF cal16W] at hMem
-          exact (congrFun (by dsimp only [frA1]; ac_rfl) _).mp hMem)
+          dsimp only [frA1] at *; fperm hMem)
   obtain ⟨cal16_1, hC16_1⟩ := cal16_merge_a3 spF cal16W cal4_1
   -- A2: Streaming `update(msg)` (`0x6001_2e06..0x6001_2eee`)
   let RL := (List.range 32).map sigB
@@ -1110,13 +1110,13 @@ theorem bao1xBoot0_verify_raw_seg_a_correct (env : MmioEnv 32)
               wordRegionV2_eq_byteRegionV2 (spF + 880#32) 16 s880W,
               wordRegionV2_eq_byteRegionV2 (spF + 1136#32) 32 s1136W,
               wordRegionV2_eq_byteRegionV2 (spF + 3976#32) 16 s3976W] at hM2
-          exact (congrFun (by dsimp only [frA3]; ac_rfl) _).mp hM2)
+          dsimp only [frA3] at *; fperm hM2)
   -- A4: Digest readout (`0x6001_30ca..0x6001_311a`)
   let frA4 := (CryptoRegionV2.byte (spF + 1136#32) 128 s1136').asSep ⋆ frA3
   obtain ⟨k4, s4, cal16_4, hW, pfxR, hB4, hL4, hPfxREq, hOrdR, hP4, hSp4, hS1_4, hS2_4, hS7_4,
     hLy4, hM4⟩ :=
     vr_seg_a4_digest env (frame := frA4) hLy3 hP3 hSp3 hS2_3 hS7_3 hSpAl hSpSr hCalAl hCalSr
-      ((congrFun (by dsimp only [frA4]; ac_rfl) _).mp hM3)
+      (by dsimp only [frA4] at *; fperm hM3)
   let pfxWr := pfxF ++ pfxU ++ [.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32]
   have hLogAll : s4.mmioLog = (pfxR ++ pfxWr) ++ st.mmioLog := by
     rw [hL4, hL3, hL2, hL1]; dsimp only [pfxWr]; simp [List.append_assoc]
@@ -1146,7 +1146,7 @@ theorem bao1xBoot0_verify_raw_seg_a_correct (env : MmioEnv 32)
       hB168 (spF + 8#32), hB168 (spF + 2416#32), hW1136] at hM4
   exact ⟨_, s4, cal16_4, _, _, _, hW, pfxR, pfxWr,
     ((hB1.trans hB2).trans hB3).trans hB4, hLogAll, hPfxREq, hRdsWr, hOrdAll,
-    hP4, hSp4, hS1_4, hS2_4, hS7_4, hLy4, (congrFun (by ac_rfl) _).mp hM4⟩
+    hP4, hSp4, hS1_4, hS2_4, hS7_4, hLy4, by fperm hM4⟩
 
 end -- public section
 

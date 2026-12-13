@@ -1008,7 +1008,7 @@ theorem memRel_freeStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 
 /-! ## 3. Unified Label-Frame Stack Invariant (`RelocEntriesRelRo`, `RelocFramesRelRo`) -/
 
-inductive RelocEntriesRelRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
+private inductive RelocEntriesRelRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
     (hints : BlockHints) (retKinds : List RKind) (doneSpec? : Option LabelSpec) {rs : List Ty}
     (ls_chk : List (List LabelSpec)) (nv_f : Nat) (env_f : Trie VarInfo) :
     List ((_ts : List Ty) × TFlat rs) → List LabelSpec → Prop
@@ -1024,7 +1024,7 @@ inductive RelocEntriesRelRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSig
       RelocEntriesRelRo rc sigs fnSigs hints retKinds doneSpec? ls_chk nv_f env_f
         (⟨ts, b⟩ :: entries) ((ts, ks) :: specs)
 
-inductive RelocFramesRelRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
+private inductive RelocFramesRelRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
     (hints : BlockHints) (retKinds : List RKind) (doneSpec? : Option LabelSpec)
     (ρ₁ ρ₂ : Placement) {rs : List Ty} :
     List (GroupFrame rs) → List (GroupFrame rs) → List (List LabelSpec) → Prop
@@ -1221,7 +1221,7 @@ private theorem RelocFramesRelRo.lookup_none_and_count {rc : RoRelocCfg} {sigs :
 /-! ## 4. Unified Same-Fuel Lock-Step Simulation over `interpCoreRo` -/
 
 /-- Outcome relation matching two `CoreResult`s (`.ok` or `.done`) under `retKinds`/`doneSpec?`. -/
-@[expose] def CoreResultRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (retKinds : List RKind)
+private def CoreResultRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (retKinds : List RKind)
     (doneSpec? : Option LabelSpec) {rs : List Ty} :
     CoreResult rs → CoreResult rs → Prop
   | .ok r₁ m₁', .ok r₂ m₂' =>
@@ -1234,7 +1234,7 @@ private theorem RelocFramesRelRo.lookup_none_and_count {rc : RoRelocCfg} {sigs :
   | _, _ => False
 
 /-- Memory disjointness preservation across `.ok` / `.done` outcomes (`P0-2`). -/
-@[expose] def CoreResultDisj (ro₁ ro₂ : RoState) {rs : List Ty} :
+private def CoreResultDisj (ro₁ ro₂ : RoState) {rs : List Ty} :
     CoreResult rs → CoreResult rs → Prop
   | .ok _ m₁', .ok _ m₂' => m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅
   | .done _ _ m₁', .done _ _ m₂' => m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅
@@ -1762,7 +1762,8 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
 
 /-- Unified same-fuel lock-step simulation over `interpCoreRo`, covering `.roAddr`, `.fnAddr`,
 `.callInd`, `.load`/`roLoadMem`, `.store` (with `readOnlyRegions`), and `.stackalloc`. -/
-theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {M : Module} :
+private theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup}
+    {M : Module} :
     ∀ (fuel : Nat) {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
       {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
       {rs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}

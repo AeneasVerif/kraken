@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocBase
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Theorem B Core Lemmas: `Placement`, `ValidPlacement`, `GoodPair`, and `V_mid`
@@ -29,22 +30,22 @@ theorem Placement.delta_self (ρ : Placement) (r : RegionId) : ρ.delta ρ r = 0
 theorem Placement.delta_symm (ρ₁ ρ₂ : Placement) (r : RegionId) :
     ρ₂.delta ρ₁ r = -(ρ₁.delta ρ₂ r) := by
   simp only [Placement.delta]
-  bv_omega
+  wnf_omega
 
 theorem Placement.delta_add (ρ₁ ρ₂ ρ₃ : Placement) (r : RegionId) :
     ρ₁.delta ρ₂ r + ρ₂.delta ρ₃ r = ρ₁.delta ρ₃ r := by
   simp only [Placement.delta]
-  bv_omega
+  wnf_omega
 
 theorem Placement.base_add_delta (ρ₁ ρ₂ : Placement) (r : RegionId) :
     ρ₁.base r + ρ₁.delta ρ₂ r = ρ₂.base r := by
   simp only [Placement.delta]
-  bv_omega
+  wnf_omega
 
 theorem Placement.base_sub_delta (ρ₁ ρ₂ : Placement) (r : RegionId) :
     ρ₂.base r - ρ₁.delta ρ₂ r = ρ₁.base r := by
   simp only [Placement.delta]
-  bv_omega
+  wnf_omega
 
 namespace DetGrind
 attribute [scoped grind =]
@@ -59,7 +60,7 @@ theorem StructDesc.slotKind_ne_scal_bounds {sd : StructDesc} {q : Nat}
   · assumption
   · exact absurd rfl h
 
-theorem ValidPlacement.base_pos {cfg : RelocCfg} {ρ : Placement}
+private theorem ValidPlacement.base_pos {cfg : RelocCfg} {ρ : Placement}
     (hV : ValidPlacement cfg ρ) {r : RegionId} (hr : r < cfg.numRegions) :
     1 ≤ (ρ.base r).toNat := by
   have hne := hV.nonnull r hr
@@ -101,7 +102,7 @@ private theorem list_le_sum_of_mem : ∀ {xs : List Nat} {x : Nat}, x ∈ xs →
   | _ :: _, _, .head _ => Nat.le_add_right _ _
   | y :: _, _, .tail _ h => Nat.le_trans (list_le_sum_of_mem h) (Nat.le_add_left _ y)
 
-theorem ValidPlacement.size_le_total {cfg : RelocCfg} {ρ : Placement}
+private theorem ValidPlacement.size_le_total {cfg : RelocCfg} {ρ : Placement}
     {r : RegionId} (hr : r < cfg.numRegions) :
     ρ.size r ≤ totalRegionSize cfg ρ := by
   unfold totalRegionSize
@@ -109,7 +110,8 @@ theorem ValidPlacement.size_le_total {cfg : RelocCfg} {ρ : Placement}
     List.mem_map.mpr ⟨r, List.mem_range.mpr hr, rfl⟩
   exact list_le_sum_of_mem hmem
 
-theorem RelocCfg.alignLog2_le_max (cfg : RelocCfg) {r : RegionId} (hr : r < cfg.numRegions) :
+private theorem RelocCfg.alignLog2_le_max (cfg : RelocCfg) {r : RegionId}
+    (hr : r < cfg.numRegions) :
     cfg.alignLog2 r ≤ cfg.maxAlignLog2 := by
   have hmem : cfg.regionSpec r ∈ cfg.regions := by
     unfold RelocCfg.regionSpec
@@ -147,13 +149,13 @@ theorem RelocCfg.alignLog2_le_max (cfg : RelocCfg) {r : RegionId} (hr : r < cfg.
       · exact ih (max init a.alignLog2) x htail
   exact hfold cfg.regions 0 (cfg.regionSpec r) hmem
 
-theorem ValidPlacement.align_dvd_base {cfg : RelocCfg} {ρ : Placement}
+private theorem ValidPlacement.align_dvd_base {cfg : RelocCfg} {ρ : Placement}
     (hV : ValidPlacement cfg ρ) {r : RegionId} (hr : r < cfg.numRegions)
     {k : Nat} (hk : k ≤ cfg.alignLog2 r) :
     2 ^ k ∣ (ρ.base r).toNat :=
   Nat.dvd_trans (Nat.pow_dvd_pow 2 hk) (hV.aligned r hr)
 
-theorem dvd_sub_bitvec64 {a b : BitVec 64} {k : Nat} (hk : k ≤ 64)
+private theorem dvd_sub_bitvec64 {a b : BitVec 64} {k : Nat} (hk : k ≤ 64)
     (ha : 2 ^ k ∣ a.toNat) (hb : 2 ^ k ∣ b.toNat) :
     2 ^ k ∣ (b - a).toNat := by
   have h64 : 2 ^ k ∣ 2 ^ 64 := Nat.pow_dvd_pow 2 hk
@@ -202,7 +204,7 @@ theorem GoodPair.mk' {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   sameSize := hsz
   shift_coh₁ := hcoh
   shift_coh₂ := fun r hr r₁ hr₁ r₂ hr₂ p hp₂ hp₁ => by
-    have heq : (p - ρ₁.delta ρ₂ r) + ρ₁.delta ρ₂ r = p := by bv_omega
+    have heq : (p - ρ₁.delta ρ₂ r) + ρ₁.delta ρ₂ r = p := BitVec.sub_add_cancel _ _
     exact hcoh r hr r₁ hr₁ r₂ hr₂ (p - ρ₁.delta ρ₂ r) hp₁ (by rw [heq]; exact hp₂)
   null_disj := hnull
 
@@ -211,7 +213,7 @@ theorem GoodPair.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   refine GoodPair.mk' hg.valid₂ hg.valid₁ (fun r hr => (hg.sameSize r hr).symm) ?_ ?_
   · intro r hr r₂ hr₂ r₁ hr₁ p hp₂ hp₁
     have heq : p + ρ₂.delta ρ₁ r = p - ρ₁.delta ρ₂ r := by
-      rw [Placement.delta_symm]; bv_omega
+      rw [Placement.delta_symm]; wnf_omega
     have ⟨h1, h2⟩ := hg.shift_coh₂ r hr r₁ hr₁ r₂ hr₂ p hp₂ (heq ▸ hp₁)
     exact ⟨h2, h1⟩
   · intro r hr hne p hp₂ hp₁
@@ -428,7 +430,7 @@ private theorem filter_mod_interval_count (A K : Nat) (hA : 0 < A) (hKA : K * A 
 /-- Constructive pigeonhole: given any finite list of forbidden modular intervals `(c, w)` in
 `BitVec 64` whose covered `A`-grid points sum to `< K`, there exists `k ∈ [1, K]` such that
 `BitVec.ofNat 64 (k * A)` avoids every forbidden interval. -/
-theorem exists_grid_avoiding (A K : Nat) (hA : 0 < A) (hKA : K * A < 2 ^ 64)
+private theorem exists_grid_avoiding (A K : Nat) (hA : 0 < A) (hKA : K * A < 2 ^ 64)
     (forb : List (BitVec 64 × Nat))
     (hcnt : (forb.map (fun p => p.2 / A + 2)).sum < K) :
     ∃ k, 1 ≤ k ∧ k ≤ K ∧
@@ -489,19 +491,15 @@ theorem exists_grid_avoiding (A K : Nat) (hA : 0 < A) (hKA : K * A < 2 ^ 64)
     rw [hany] at hnbad
     cases hnbad
 
-private theorem bv64_add_neg (x : BitVec 64) : x + -x = 0#64 := by bv_omega
-
-private theorem bv64_neg_add (x : BitVec 64) : -x + x = 0#64 := by bv_omega
-
-private theorem bv64_neg_sub (x y : BitVec 64) : -(x - y) = -x + y := by bv_omega
-
-private theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by bv_omega
-
 private theorem bv64_base_shift (b1 b2 o : BitVec 64) :
-    b1 + o + (b2 - b1) = b2 + o := by bv_omega
+    b1 + o + (b2 - b1) = b2 + o := by wnf_omega
 
 private theorem bv64_base_unshift (b1 b2 o : BitVec 64) :
-    b2 + o - (b2 - b1) = b1 + o := by bv_omega
+    b2 + o - (b2 - b1) = b1 + o := by wnf_omega
+
+private theorem bv64_add_neg (x : BitVec 64) : x + -x = 0#64 := by wnf_omega
+private theorem bv64_neg_add (x : BitVec 64) : -x + x = 0#64 := by wnf_omega
+private theorem bv64_neg_sub (x y : BitVec 64) : -(x - y) = -x + y := by wnf_omega
 
 private theorem bv64_mod_rearr1 (bm b2 a1 a2 o1 o2 : BitVec 64)
     (h : a1 + o1 + (bm - a2) = b2 + o2) :
@@ -513,14 +511,12 @@ private theorem bv64_mod_rearr1 (bm b2 a1 a2 o1 o2 : BitVec 64)
         = (a1 + -a1) + ((-a2 + a2) + (bm + o1)) := by ac_rfl
       _ = 0#64 + (0#64 + (bm + o1)) := by rw [bv64_add_neg, bv64_neg_add]
       _ = bm + o1 := by simp
-  have hr : b2 + o2 + (a2 + -a1) = b2 + (a2 + -a1) + o2 := by ac_rfl
-  rw [hl, hr] at h1
+  rw [hl, show b2 + o2 + (a2 + -a1) = b2 + (a2 + -a1) + o2 by ac_rfl] at h1
   exact h1
 
 private theorem bv64_mod_rearr2 (bm a1 b1 a2 o1 o2 : BitVec 64)
     (h : a1 + o1 + (b1 - a2) = bm + o2) :
-    bm + o2 = (a1 + (b1 - a2)) + o1 := by
-  rw [← h]; ac_rfl
+    bm + o2 = (a1 + (b1 - a2)) + o1 := by rw [← h]; ac_rfl
 
 private theorem bv64_mod_rearr3 (bm b1 a1 a2 o1 o2 : BitVec 64)
     (h : b1 + o1 + (a2 - bm) = a1 + o2) :
@@ -536,17 +532,13 @@ private theorem bv64_mod_rearr3 (bm b1 a1 a2 o1 o2 : BitVec 64)
     calc a1 + o2 + (bm + -a1) = (a1 + -a1) + (bm + o2) := by ac_rfl
       _ = 0#64 + (bm + o2) := by rw [bv64_add_neg]
       _ = bm + o2 := BitVec.zero_add _
-  rw [hl, hr] at h1
-  exact h1.symm
+  rw [hl, hr] at h1; exact h1.symm
 
 private theorem bv64_mod_rearr4 (bm a1 a2 b1 o1 o2 : BitVec 64)
     (h : bm + o1 + (a2 - b1) = a1 + o2) :
     bm + o1 = (a1 - (a2 - b1)) + o2 := by
   have h1 := congrArg (· - (a2 - b1)) h
-  rw [bv64_add_sub_cancel] at h1
-  rw [h1]
-  simp only [BitVec.sub_eq_add_neg]
-  ac_rfl
+  rw [BitVec.add_sub_cancel] at h1; rw [h1]; simp only [BitVec.sub_eq_add_neg]; ac_rfl
 
 private theorem mod_interval_of_offsets (b c : BitVec 64) (s₁ s₂ o₁ o₂ : Nat)
     (h1 : o₁ < s₁) (h2 : o₂ < s₂) (hsum : s₁ + s₂ < 2 ^ 64)
@@ -555,8 +547,7 @@ private theorem mod_interval_of_offsets (b c : BitVec 64) (s₁ s₂ o₁ o₂ :
   have hdiff : b - (c - BitVec.ofNat 64 s₁) = BitVec.ofNat 64 (s₁ + o₂ - o₁) := by
     have h_o : BitVec.ofNat 64 (s₁ + o₂ - o₁) + BitVec.ofNat 64 o₁ =
         BitVec.ofNat 64 s₁ + BitVec.ofNat 64 o₂ := by
-      rw [← BitVec.ofNat_add, ← BitVec.ofNat_add]
-      congr 1; omega
+      rw [← BitVec.ofNat_add, ← BitVec.ofNat_add]; congr 1; omega
     have hadd : (b - (c - BitVec.ofNat 64 s₁)) + BitVec.ofNat 64 o₁ =
         BitVec.ofNat 64 (s₁ + o₂ - o₁) + BitVec.ofNat 64 o₁ := by
       rw [h_o, BitVec.sub_eq_add_neg, bv64_neg_sub]
@@ -566,10 +557,8 @@ private theorem mod_interval_of_offsets (b c : BitVec 64) (s₁ s₂ o₁ o₂ :
         _ = (c + -c) + (BitVec.ofNat 64 s₁ + BitVec.ofNat 64 o₂) := by ac_rfl
         _ = 0#64 + (BitVec.ofNat 64 s₁ + BitVec.ofNat 64 o₂) := by rw [bv64_add_neg]
         _ = BitVec.ofNat 64 s₁ + BitVec.ofNat 64 o₂ := BitVec.zero_add _
-    have hsub := congrArg (· - BitVec.ofNat 64 o₁) hadd
-    simpa [bv64_add_sub_cancel] using hsub
-  rw [hdiff, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+    simpa [BitVec.add_sub_cancel] using congrArg (· - BitVec.ofNat 64 o₁) hadd
+  rw [hdiff, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
 
 /-- Constructive existence of a completely disjoint intermediate placement `V_mid` between ANY two
 valid placements `ρ₁` and `ρ₂` of the same sizes, additionally satisfying `TotalFit cfg ρ_mid`. -/
@@ -917,7 +906,7 @@ theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       · subst r₂
         have hsame : inRegion ρ₁ r p := by
           refine ⟨o₂, ho₂, ?_⟩
-          rw [← bv64_add_sub_cancel p (ρ₁.delta ρ_mid r), hp2]
+          rw [← BitVec.add_sub_cancel p (ρ₁.delta ρ_mid r), hp2]
           exact bv64_base_unshift (ρ₁.base r) (b r) (BitVec.ofNat 64 o₂)
         exact absurd ⟨o₁, ho₁, hp1⟩ (hV₁.disjoint r hr r₁ hr₁ (Ne.symm h1) _ hsame)
       · exfalso
@@ -940,7 +929,7 @@ theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       · subst r₂
         have hsame : inRegion ρ_mid r p := by
           refine ⟨o₂, ho₂, ?_⟩
-          rw [← bv64_add_sub_cancel p (ρ_mid.delta ρ₂ r), hp2]
+          rw [← BitVec.add_sub_cancel p (ρ_mid.delta ρ₂ r), hp2]
           exact bv64_base_unshift (b r) (ρ₂.base r) (BitVec.ofNat 64 o₂)
         exact absurd ⟨o₁, ho₁, hp1⟩ (hV_mid.disjoint r hr r₁ hr₁ (Ne.symm h1) _ hsame)
       · exfalso

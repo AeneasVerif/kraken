@@ -13,10 +13,10 @@ Eliminates hardcoded `take`/`drop` slice boundaries and numeric `fns[k]` index l
 sharded `fnsRelocChecked` proofs:
 - `sliceStart` / `slicePart k i xs`: divides any `List` of length `n` into `k` balanced
   contiguous slices `[i * n / k, (i + 1) * n / k)` without inspecting element bodies.
-- `fnsRelocChecked_of_sliceParts` & `fnsRelocChecked_parts{2..6}`: reassemble per-slice
+- `fnsRelocChecked_of_sliceParts` & `fnsRelocChecked_parts2`: reassemble per-slice
   `t_kernel_rfl` certificates into `fnsRelocChecked ... xs = true` regardless of `xs.length`.
 - `mem_slicePart_2`: membership cover for 2-way module splits across shards.
-- `findFnByName` / `findFnByName_mem` / `findFnByName_name`: name-based `Fn` lookup replacing
+- `findFnByName` / `findFnByName_mem`: name-based `Fn` lookup replacing
   brittle `fns[k]` index literals.
 -/
 
@@ -55,7 +55,7 @@ private theorem sliceStart_self (n k : Nat) (hk : 0 < k) : sliceStart n k k = n 
 private theorem sliceStart_mono (n k i : Nat) : sliceStart n k i ≤ sliceStart n k (i + 1) :=
   Nat.div_le_div_right (Nat.mul_le_mul_right n (Nat.le_succ i))
 
-theorem fnsRelocChecked_sliceStep {cfg : RelocCfg} {tbl : SigTable}
+private theorem fnsRelocChecked_sliceStep {cfg : RelocCfg} {tbl : SigTable}
     {hintsOf : Sym → BlockHints} {xs : List Fn} (k i : Nat)
     (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart k i xs) = true)
     (h2 : fnsRelocChecked cfg tbl hintsOf (xs.drop (sliceStart xs.length k (i + 1))) = true) :
@@ -66,7 +66,7 @@ theorem fnsRelocChecked_sliceStep {cfg : RelocCfg} {tbl : SigTable}
   rw [Nat.add_sub_cancel' hle]
   exact h2
 
-theorem fnsRelocChecked_sliceEnd {cfg : RelocCfg} {tbl : SigTable}
+private theorem fnsRelocChecked_sliceEnd {cfg : RelocCfg} {tbl : SigTable}
     {hintsOf : Sym → BlockHints} {xs : List Fn} (k : Nat) (hk : 0 < k) :
     fnsRelocChecked cfg tbl hintsOf (xs.drop (sliceStart xs.length k k)) = true := by
   rw [sliceStart_self xs.length k hk, List.drop_length]
@@ -100,66 +100,10 @@ theorem fnsRelocChecked_parts2 {cfg : RelocCfg} {tbl : SigTable}
     {hintsOf : Sym → BlockHints} {xs : List Fn}
     (h0 : fnsRelocChecked cfg tbl hintsOf (slicePart 2 0 xs) = true)
     (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart 2 1 xs) = true) :
-    fnsRelocChecked cfg tbl hintsOf xs = true := by
-  have hs := fnsRelocChecked_sliceStep 2 0 h0
-    (fnsRelocChecked_sliceStep 2 1 h1 (fnsRelocChecked_sliceEnd 2 (by decide)))
-  simpa only [sliceStart_zero, List.drop_zero] using hs
-
-theorem fnsRelocChecked_parts3 {cfg : RelocCfg} {tbl : SigTable}
-    {hintsOf : Sym → BlockHints} {xs : List Fn}
-    (h0 : fnsRelocChecked cfg tbl hintsOf (slicePart 3 0 xs) = true)
-    (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart 3 1 xs) = true)
-    (h2 : fnsRelocChecked cfg tbl hintsOf (slicePart 3 2 xs) = true) :
-    fnsRelocChecked cfg tbl hintsOf xs = true := by
-  have hs := fnsRelocChecked_sliceStep 3 0 h0
-    (fnsRelocChecked_sliceStep 3 1 h1
-      (fnsRelocChecked_sliceStep 3 2 h2 (fnsRelocChecked_sliceEnd 3 (by decide))))
-  simpa only [sliceStart_zero, List.drop_zero] using hs
-
-theorem fnsRelocChecked_parts4 {cfg : RelocCfg} {tbl : SigTable}
-    {hintsOf : Sym → BlockHints} {xs : List Fn}
-    (h0 : fnsRelocChecked cfg tbl hintsOf (slicePart 4 0 xs) = true)
-    (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart 4 1 xs) = true)
-    (h2 : fnsRelocChecked cfg tbl hintsOf (slicePart 4 2 xs) = true)
-    (h3 : fnsRelocChecked cfg tbl hintsOf (slicePart 4 3 xs) = true) :
-    fnsRelocChecked cfg tbl hintsOf xs = true := by
-  have hs := fnsRelocChecked_sliceStep 4 0 h0
-    (fnsRelocChecked_sliceStep 4 1 h1
-      (fnsRelocChecked_sliceStep 4 2 h2
-        (fnsRelocChecked_sliceStep 4 3 h3 (fnsRelocChecked_sliceEnd 4 (by decide)))))
-  simpa only [sliceStart_zero, List.drop_zero] using hs
-
-theorem fnsRelocChecked_parts5 {cfg : RelocCfg} {tbl : SigTable}
-    {hintsOf : Sym → BlockHints} {xs : List Fn}
-    (h0 : fnsRelocChecked cfg tbl hintsOf (slicePart 5 0 xs) = true)
-    (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart 5 1 xs) = true)
-    (h2 : fnsRelocChecked cfg tbl hintsOf (slicePart 5 2 xs) = true)
-    (h3 : fnsRelocChecked cfg tbl hintsOf (slicePart 5 3 xs) = true)
-    (h4 : fnsRelocChecked cfg tbl hintsOf (slicePart 5 4 xs) = true) :
-    fnsRelocChecked cfg tbl hintsOf xs = true := by
-  have hs := fnsRelocChecked_sliceStep 5 0 h0
-    (fnsRelocChecked_sliceStep 5 1 h1
-      (fnsRelocChecked_sliceStep 5 2 h2
-        (fnsRelocChecked_sliceStep 5 3 h3
-          (fnsRelocChecked_sliceStep 5 4 h4 (fnsRelocChecked_sliceEnd 5 (by decide))))))
-  simpa only [sliceStart_zero, List.drop_zero] using hs
-
-theorem fnsRelocChecked_parts6 {cfg : RelocCfg} {tbl : SigTable}
-    {hintsOf : Sym → BlockHints} {xs : List Fn}
-    (h0 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 0 xs) = true)
-    (h1 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 1 xs) = true)
-    (h2 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 2 xs) = true)
-    (h3 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 3 xs) = true)
-    (h4 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 4 xs) = true)
-    (h5 : fnsRelocChecked cfg tbl hintsOf (slicePart 6 5 xs) = true) :
-    fnsRelocChecked cfg tbl hintsOf xs = true := by
-  have hs := fnsRelocChecked_sliceStep 6 0 h0
-    (fnsRelocChecked_sliceStep 6 1 h1
-      (fnsRelocChecked_sliceStep 6 2 h2
-        (fnsRelocChecked_sliceStep 6 3 h3
-          (fnsRelocChecked_sliceStep 6 4 h4
-            (fnsRelocChecked_sliceStep 6 5 h5 (fnsRelocChecked_sliceEnd 6 (by decide)))))))
-  simpa only [sliceStart_zero, List.drop_zero] using hs
+    fnsRelocChecked cfg tbl hintsOf xs = true :=
+  fnsRelocChecked_of_sliceParts 2 (by decide) fun
+    | 0, _ => h0
+    | 1, _ => h1
 
 /-- Every element of `xs` lies in either half of `slicePart 2`. -/
 theorem mem_slicePart_2 {α : Type _} {xs : List α} {x : α} (hx : x ∈ xs) :
@@ -180,16 +124,6 @@ theorem findFnByName_mem {xs : List Fn} {name : Sym}
   cases hf : xs.find? (fun fn => fn.name == name) with
   | none => rw [hf] at h; cases h
   | some fn => exact List.mem_of_find?_eq_some hf
-
-theorem findFnByName_name {xs : List Fn} {name : Sym}
-    (h : (xs.find? fun fn => fn.name == name).isSome = true) :
-    (findFnByName xs name).name = name := by
-  dsimp only [findFnByName]
-  cases hf : xs.find? (fun fn => fn.name == name) with
-  | none => rw [hf] at h; cases h
-  | some fn =>
-      have hfn := List.find?_some (p := fun f : Fn => f.name == name) hf
-      exact beq_iff_eq.mp hfn
 
 end
 

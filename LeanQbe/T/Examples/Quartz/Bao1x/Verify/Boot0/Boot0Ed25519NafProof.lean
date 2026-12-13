@@ -283,8 +283,8 @@ private theorem curveCalleeRegs_of_rvCalleeSaved {rf1 rf2 : RegFile 32}
 /-- ZERO-ASSUMPTION aligned `memcpy` step combinator for any `nWords ≥ 4` (40B, 160B, 1280B). -/
 private theorem stepMemcpyN {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pD pS pc0 : BitVec 32} {calWords nW : Nat}
-    {cW dInit sW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
-    (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
+    {cW dInit sW : Nat → BitVec 32} {c0 : CurveCal12} {M fr : Mem 32 → Prop}
+    (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hNGe : 4 ≤ nW) (hLe : 4 ≤ calWords)
     (hVC : WordNoWrap spCal calWords)
@@ -306,7 +306,7 @@ private theorem stepMemcpyN {env : MmioEnv 32} {st0 s : MmioState 32}
   obtain ⟨s1, _, ⟨⟨_, hB1⟩, hL1, hPc1, hSp1, hC1, hM1⟩, hR1, hO⟩ :=
     aluStep_curveAt tr hChk _ PC_MEMCPY _ c1 _ (hAt.reframe hMF) hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ := carve_top_stack_nw (by decide : 0 < 4) (calW := cW) hLe hVC
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', hB2, hL2, hPc2, _, hSp2, hC2, hM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env s1
       ((CryptoRegionV2.word spCal (calWords - 4) cW).asSep ⋆ fr)
@@ -315,19 +315,20 @@ private theorem stepMemcpyN {env : MmioEnv 32} {st0 s : MmioState 32}
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       ((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO))
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hNGe hVT.1 hVT.2 hDAl hDNW hSAl hSNW hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hNGe hVT.1 hVT.2 hDAl hDNW hSAl hSNW
+      (by fperm hM1)
   let cW' : Nat → BitVec 32 :=
     fun i => if i < calWords - 4 then cW i else tW' (i - (calWords - 4))
   refine ⟨s2, cW', ⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs (curveCalleeRegs_of_rvCalleeSaved hC2)).trans hC1, ?_⟩
-  rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega), sep_rot3]
-  exact hM2
+  rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega)]
+  fperm hM2
 
 /-- Direct `EdwardsPoint::as_projective_niels` (`0x6001_1180`) step combinator. -/
 private theorem stepAsProjNiels {env : MmioEnv 32} (cb : CurveBaseContracts env)
     {st0 s : MmioState 32} {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
-    {cW o0 o1 o2 o3 xW yW zW tW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
-    (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
+    {cW o0 o1 o2 o3 xW yW zW tW : Nat → BitVec 32} {c0 : CurveCal12} {M fr : Mem 32 → Prop}
+    (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hLe : cb.memcpyStack + 28 ≤ calWords ∧ cb.subStack + 28 ≤ calWords ∧ 252 ≤ calWords)
     (hVC : WordNoWrap spCal calWords)
@@ -385,8 +386,8 @@ private theorem stepAsProjNiels {env : MmioEnv 32} (cb : CurveBaseContracts env)
 /-- Direct `ProjectivePoint::double` (`0x6001_0e04`) step combinator exposing all 4 coordinates. -/
 private theorem stepDouble4 {env : MmioEnv 32} (cb : CurveBaseContracts env)
     {st0 s : MmioState 32} {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
-    {cW o0 o1 o2 o3 xW yW zW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
-    (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
+    {cW o0 o1 o2 o3 xW yW zW : Nat → BitVec 32} {c0 : CurveCal12} {M fr : Mem 32 → Prop}
+    (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hLe : cb.memcpyStack + 88 ≤ calWords ∧ cb.subStack + 88 ≤ calWords ∧ 156 ≤ calWords)
     (hVC : WordNoWrap spCal calWords)
@@ -442,8 +443,8 @@ private theorem stepDouble4 {env : MmioEnv 32} (cb : CurveBaseContracts env)
 private theorem stepAddNiels {env : MmioEnv 32} (cb : CurveBaseContracts env)
     {st0 s : MmioState 32} {spCal pO pP pQ pc0 : BitVec 32} {calWords : Nat}
     {cW o0 o1 o2 o3 pxW pyW pzW ptW q0 q1 q2 q3 : Nat → BitVec 32} {Q : ExtPoint}
-    {c0 : CurveCal12} {M : Mem 32 → Prop}
-    (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop}
+    (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
     (raC a0e a1e a2e : BitVec 32) (c1 : CurveCal12)
     (hLe : cb.memcpyStack + 96 ≤ calWords ∧ cb.subStack + 96 ≤ calWords ∧ 320 ≤ calWords)
     (hVC : WordNoWrap spCal calWords)
@@ -510,8 +511,8 @@ private theorem stepAddNiels {env : MmioEnv 32} (cb : CurveBaseContracts env)
 /-- Wide-input `CompletedPoint::as_extended` (`0x6001_0f6a`) step combinator. -/
 private theorem stepAsExtWide {env : MmioEnv 32} (asExt : CompletedAsExtWideContract env)
     {st0 s : MmioState 32} {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
-    {cW o0 o1 o2 o3 xW yW zW tW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
-    (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
+    {cW o0 o1 o2 o3 xW yW zW tW : Nat → BitVec 32} {c0 : CurveCal12} {M fr : Mem 32 → Prop}
+    (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hLe : asExt.stackWords ≤ calWords)
     (hVC : WordNoWrap spCal calWords)
@@ -538,21 +539,22 @@ private theorem stepAsExtWide {env : MmioEnv 32} (asExt : CompletedAsExtWideCont
   obtain ⟨s1, _, ⟨⟨_, hB1⟩, hL1, hPc1, hSp1, hC1, hM1⟩, hR1, hO⟩ :=
     aluStep_curveAt tr hChk _ PC_COMPLETED_AS_EXT _ c1 _ (hAt.reframe hMF) hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ := carve_top_stack_nw asExt.hPos (calW := cW) hLe hVC
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', exW, eyW, ezW, etW, hB2, hL2, hPc2, hSp2, hC2, hM2,
           hX, hY, hZ, hT, hBX', hBY', hBZ', hBT'⟩ :=
     asExt.sound s1 ((CryptoRegionV2.word spCal (calWords - asExt.stackWords) cW).asSep ⋆ fr)
       _ pO pIn _ o0 o1 o2 o3 xW yW zW tW raC hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2) hO)).trans hA1e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT.toValid hVO hVI hBX hBY hBZ hBT hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT.toValid hVO hVI hBX hBY hBZ hBT
+      (by fperm hM1)
   let cW' : Nat → BitVec 32 := fun i =>
     if i < calWords - asExt.stackWords then cW i else tW' (i - (calWords - asExt.stackWords))
   refine ⟨s2, cW', exW, eyW, ezW, etW, ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2,
     hSp2.trans hSpT, (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩,
     hX, hY, hZ, hT, hBX', hBY', hBZ', hBT'⟩
-  rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega), sep_rot3]
-  exact hM2
+  rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega)]
+  fperm hM2
 
 /-! ## 3. Loop 1 (Init) & Loop 2 (Odd Multiples `[1P..15P]`) of `NafLookupTable5::from` -/
 
@@ -598,13 +600,10 @@ private theorem naf_tbl_init_loop (env : MmioEnv 32) {st0 : MmioState 32}
           ← BitVec.ofNat_add, show 4 * (3 + 40 * j) = 12 + 160 * j by omega]
     have hVEnt : WordNoWrap (spF + 12#32 + BitVec.ofNat 32 (160 * j)) 40 := by
       rw [← hEntEq]; exact hVSl (3 + 40 * j) 40 (by decide) (by omega)
-    let frStep := (CryptoRegionV2.word (spF + 12#32) (40 * j) tblW).asSep ⋆
-      (CryptoRegionV2.word (spF + 12#32 + BitVec.ofNat 32 (160 * (j + 1))) (40 * (7 - j))
-        (fun i => tblW (40 * (j + 1) + i))).asSep ⋆ fr
-    obtain ⟨s1, cW1, hAt1⟩ := stepMemcpyN (nW := 40) frStep tr_tbl_l1_call hcCall
+    obtain ⟨s1, cW1, hAt1⟩ := stepMemcpyN (nW := 40) tr_tbl_l1_call hcCall
       0x6001_19fa#32 (0#32 + (spF + 12#32 + BitVec.ofNat 32 (160 * j))) (spF + 1772#32) cCur
       (by decide) hCal hVCal hVEnt.1 hVEnt.2 hVN0.1 hVN0.2 (by decide) hAt
-      (by rw [tbl320_split_word (spF + 12#32) j hj tblW]; dsimp only [frStep]; ac_rfl)
+      (by rw [tbl320_split_word (spF + 12#32) j hj tblW]; sep_perm)
       (by simp) rfl rfl
     let tblW1 := tblSetEntry tblW j n0W
     have hAt1' : CurveAt env st0 s1 0x6001_19fa#32 spF cCur
@@ -612,7 +611,7 @@ private theorem naf_tbl_init_loop (env : MmioEnv 32) {st0 : MmioState 32}
          (CryptoRegionV2.word (spF + 12#32) 320 tblW1).asSep ⋆
          (CryptoRegionV2.word (spF + 1772#32) 40 n0W).asSep ⋆ fr) :=
       hAt1.reframe (by
-        dsimp only [frStep, tblW1]; rw [← tbl320_glue_set (spF + 12#32) j hj tblW n0W]; sep_perm)
+        dsimp only [tblW1]; rw [← tbl320_glue_set (spF + 12#32) j hj tblW n0W]; sep_perm)
     let cNxt : CurveCal12 :=
       { cCur with s0 := spF + 12#32 + BitVec.ofNat 32 (160 * j) + 160#32 }
     obtain ⟨s2, _, hAt2, _, _⟩ := aluStep_curveAt tr_tbl_l1_inc hcInc (fun _ => ())
@@ -744,19 +743,12 @@ private theorem naf_tbl_main_loop (env : MmioEnv 32) (cb : CurveBaseContracts en
       rw [← hE]; exact hVSl (3 + 40 * j) 40 (by decide) (by omega)
     have hEj := hInv j (Nat.le_refl _)
     -- 1. add_niels(tmpComp, P2, Ai[j])
-    let frAdd := (CryptoRegionV2.word (spF + 12#32) (40 * j) tblW).asSep ⋆
-      (CryptoRegionV2.word (spF + 12#32 + BitVec.ofNat 32 (160 * (j + 1))) (40 * (7 - j))
-        (fun i => tblW (40 * (j + 1) + i))).asSep ⋆
-      ExtPointRegion (spF + 1452#32) tn0 tn1 tn2 tn3 ⋆
-      ExtPointRegion (spF + 1612#32) te0 te1 te2 te3 ⋆
-      (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ fr
     obtain ⟨s1, cW1, cxW, cyW, czW, ctW, hAt1, hAddExt, hBCx, hBCy, hBCz, hBCt⟩ :=
-      stepAddNiels cb (Q := edOddMul P j) frAdd tr_tbl_l2_add hcAdd
+      stepAddNiels cb (Q := edOddMul P j) tr_tbl_l2_add hcAdd
         0x6001_1a74#32 (spF + 1772#32) (spF + 1292#32)
         (0#32 + (spF + 12#32 + BitVec.ofNat 32 (160 * j))) cCur
         ⟨hCal.1, hCal.2.1, hCal.2.2.1⟩ hVCal hVTc hVP2 hVEntJ (by decide) hAt
-        (by rw [nafTable5_split_entry (spF + 12#32) j (by omega) tblW]
-            dsimp only [frAdd]; ac_rfl)
+        (by rw [nafTable5_split_entry (spF + 12#32) j (by omega) tblW]; sep_perm)
         hBP2x hBP2y hBP2z hBP2t hEj.2.2.2.2.1
         (fun i hi => Nat.lt_trans (hEj.2.2.2.2.2.1 i hi) (by decide))
         (fun i hi => Nat.lt_trans (hEj.2.2.2.2.2.2.1 i hi) (by decide))
@@ -768,27 +760,17 @@ private theorem naf_tbl_main_loop (env : MmioEnv 32) (cb : CurveBaseContracts en
       exact edPointAdd_scale_pm1_left (edPointDouble P)
         ⟨feVal p2x, feVal p2y, feVal p2z, feVal p2t⟩ (edOddMul P j) hP2x hP2y hP2z hP2t
     -- 2. CompletedPoint::as_extended(tmpExt, tmpComp)
-    let frExt := (CryptoRegionV2.word (spF + 12#32) 320 tblW).asSep ⋆
-      ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆
-      ExtPointRegion (spF + 1452#32) tn0 tn1 tn2 tn3 ⋆
-      (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ fr
     obtain ⟨s2, cW2, exW, eyW, ezW, etW, hAt2, hEx, hEy, hEz, hEt, hBEx, hBEy, hBEz, hBEt⟩ :=
-      stepAsExtWide asExt frExt tr_tbl_l2_ext hcExt 0x6001_1a84#32
+      stepAsExtWide asExt tr_tbl_l2_ext hcExt 0x6001_1a84#32
         (spF + 1612#32) (spF + 1772#32) cCur hCal.2.2.2 hVCal hVTe hVTc (by decide) hAt1
-        (by dsimp only [frAdd, frExt]
-            rw [nafTable5_split_entry (spF + 12#32) j (by omega) tblW]; ac_rfl)
-        hBCx hBCy hBCz hBCt rfl rfl rfl
+        (by sep_perm) hBCx hBCy hBCz hBCt rfl rfl rfl
     -- 3. EdwardsPoint::as_projective_niels(tmpNiels, tmpExt)
-    let frNiels := (CryptoRegionV2.word (spF + 12#32) 320 tblW).asSep ⋆
-      ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆
-      ExtPointRegion (spF + 1772#32) cxW cyW czW ctW ⋆ fr
     obtain ⟨s3, cW3, nypx, nymx, nz, nt2d, hAt3, hNYp, hNYm, hNZ, hNT,
             hBNYp, hBNYm, hBNZ, hBNT⟩ :=
-      stepAsProjNiels cb frNiels tr_tbl_l2_niels hcNiels 0x6001_1a94#32
+      stepAsProjNiels cb tr_tbl_l2_niels hcNiels 0x6001_1a94#32
         (spF + 1452#32) (spF + 1612#32) cCur
         ⟨by omega, by omega, by omega⟩ hVCal hVTn hVTe (by decide) hAt2
-        (by dsimp only [frExt, frNiels]; ac_rfl)
-        hBEx hBEy hBEz hBEt rfl rfl rfl
+        (by sep_perm) hBEx hBEy hBEz hBEt rfl rfl rfl
     -- Match N = extToProjNiels (edOddMul P (j + 1)) via hAddOdd
     have hExOdd : feVal exW % p25519 = (edOddMul P (j + 1)).X % p25519 := by
       rw [hEx, ← hAddOdd]; exact (feMul_mod_p _ _).symm
@@ -822,19 +804,19 @@ private theorem naf_tbl_main_loop (env : MmioEnv 32) (cb : CurveBaseContracts en
       rw [← hEntNxtEq]; exact hVSl (3 + 40 * (j + 1)) 40 (by decide) (by omega)
     let cNxt : CurveCal12 :=
       { cCur with s1 := spF + 12#32 + BitVec.ofNat 32 (160 * j) + 160#32 }
-    let frCp := (CryptoRegionV2.word (spF + 12#32) (40 * (j + 1)) tblW).asSep ⋆
-      (CryptoRegionV2.word (spF + 12#32 + BitVec.ofNat 32 (160 * (j + 1 + 1)))
-        (40 * (7 - (j + 1))) (fun i => tblW (40 * (j + 1 + 1) + i))).asSep ⋆
-      ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆
-      ExtPointRegion (spF + 1612#32) exW eyW ezW etW ⋆
-      ExtPointRegion (spF + 1772#32) cxW cyW czW ctW ⋆
-      (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ fr
-    obtain ⟨s4, cW4, hAt4⟩ := stepMemcpyN (nW := 40) frCp tr_tbl_l2_cp hcCp
+    obtain ⟨s4, cW4, hAt4⟩ := stepMemcpyN (nW := 40) tr_tbl_l2_cp hcCp
       0x6001_1aaa#32 (0#32 + (spF + 12#32 + BitVec.ofNat 32 (160 * j) + 160#32))
       (spF + 1452#32) cNxt (by decide) (by omega) hVCal
       hVEntNxt.1 hVEntNxt.2 hVTn.1 hVTn.2 (by decide) hAt3
-      (by rw [hNW]; dsimp only [frNiels, frCp]
-          rw [tbl320_split_word (spF + 12#32) (j + 1) (by omega) tblW]; ac_rfl)
+      (by refine Eq.trans (b := (CryptoRegionV2.word spCal calWords cW3).asSep ⋆
+            (CryptoRegionV2.word (spF + 12#32) 320 tblW).asSep ⋆
+            (CryptoRegionV2.word (spF + 1452#32) 40 nW).asSep ⋆
+            ExtPointRegion (spF + 1612#32) exW eyW ezW etW ⋆
+            (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆
+            ExtPointRegion (spF + 1772#32) cxW cyW czW ctW ⋆
+            ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆ fr) ?_ ?_
+          · rw [hNW, nafTable5_split_entry (spF + 12#32) j (by omega) tblW]; sep_perm
+          · rw [tbl320_split_word (spF + 12#32) (j + 1) (by omega) tblW]; sep_perm)
       (by rw [BitVec.zero_add, hS1Nxt]) rfl rfl
     let tblW1 := tblSetEntry tblW (j + 1) nW
     have hAt4' : CurveAt env st0 s4 0x6001_1aaa#32 spF cNxt
@@ -846,7 +828,7 @@ private theorem naf_tbl_main_loop (env : MmioEnv 32) (cb : CurveBaseContracts en
          ExtPointRegion (spF + 1772#32) cxW cyW czW ctW ⋆
          (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆ fr) :=
       hAt4.reframe (by
-        dsimp only [frCp, tblW1]
+        dsimp only [tblW1]
         rw [hNW, ← tbl320_glue_set (spF + 12#32) (j + 1) (by omega) tblW nW]; sep_perm)
     have hInv1 : ∀ k ≤ j + 1, NafTable5EntryOk P tblW1 k := by
       intro k hk
@@ -944,31 +926,20 @@ private theorem splitStk488 (spF : BitVec 32) (w : Nat → BitVec 32) :
       (CryptoRegionV2.word (spF + 1612#32) 40 (fun i => w (403 + i))).asSep ⋆
       (CryptoRegionV2.word (spF + 1772#32) 40 (fun i => w (443 + i))).asSep ⋆
       (CryptoRegionV2.word (spF + 1932#32) 5 (fun i => w (483 + i))).asSep := by
-  have hS : ∀ (b : BitVec 32) (a n1 n2 : Nat), 4 * (n1 + n2) ≤ 2 ^ 32 →
-      (CryptoRegionV2.word b (n1 + n2) (fun i => w (a + i))).asSep =
-      (CryptoRegionV2.word b n1 (fun i => w (a + i))).asSep ⋆
-      (CryptoRegionV2.word (b + BitVec.ofNat 32 (4 * n1)) n2
-        (fun i => w ((a + n1) + i))).asSep := fun b a n1 n2 hSz => by
-    rw [wordRegionV2_split_at b n1 n2 (fun i => w (a + i)) hSz]
+  have hS : ∀ (o1 o2 a1 a2 n1 n2 n12 : Nat)
+      (ho : o1 + 4 * n1 = o2 := by rfl) (ha : a1 + n1 = a2 := by rfl)
+      (hn : n1 + n2 = n12 := by rfl) (hSz : 4 * n12 ≤ 2 ^ 32 := by decide),
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n12 (fun i => w (a1 + i))).asSep =
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n1 (fun i => w (a1 + i))).asSep ⋆
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o2) n2 (fun i => w (a2 + i))).asSep := by
+    intro o1 o2 a1 a2 n1 n2 n12 ho ha hn hSz; subst ho; subst ha; subst hn
+    rw [wordRegionV2_split_at _ n1 n2 _ hSz, BitVec.add_assoc, ← BitVec.ofNat_add]
     congr 1; exact wordRegionV2_congr _ _ _ _ (fun i _ => by congr 1; omega)
-  have h0 := hS spF 0 3 485 (by decide); simp only [Nat.zero_add] at h0
-  have h1 := hS (spF + 12#32) 3 320 165 (by decide)
-  have h2 := hS (spF + 1292#32) 323 40 125 (by decide)
-  have h3 := hS (spF + 1452#32) 363 40 85 (by decide)
-  have h4 := hS (spF + 1612#32) 403 40 45 (by decide)
-  have h5 := hS (spF + 1772#32) 443 40 5 (by decide)
-  rw [show (spF + 12#32) + BitVec.ofNat 32 (4 * 320) = spF + 1292#32 by
-    rw [BitVec.add_assoc]; rfl] at h1
-  rw [show (spF + 1292#32) + BitVec.ofNat 32 (4 * 40) = spF + 1452#32 by
-    rw [BitVec.add_assoc]; rfl] at h2
-  rw [show (spF + 1452#32) + BitVec.ofNat 32 (4 * 40) = spF + 1612#32 by
-    rw [BitVec.add_assoc]; rfl] at h3
-  rw [show (spF + 1612#32) + BitVec.ofNat 32 (4 * 40) = spF + 1772#32 by
-    rw [BitVec.add_assoc]; rfl] at h4
-  rw [show (spF + 1772#32) + BitVec.ofNat 32 (4 * 40) = spF + 1932#32 by
-    rw [BitVec.add_assoc]; rfl] at h5
-  rw [show BitVec.ofNat 32 (4 * 3) = 12#32 from rfl] at h0
-  rw [h0, h1, h2, h3, h4, h5]; sep_perm
+  have h0 := hS 0 12 0 3 3 485 488
+  simp only [BitVec.add_zero, Nat.zero_add] at h0
+  rw [h0, hS 12 1292 3 323 320 165 485, hS 1292 1452 323 363 40 125 165,
+      hS 1452 1612 363 403 40 85 125, hS 1612 1772 403 443 40 45 85,
+      hS 1772 1932 443 483 40 5 45]; sep_perm
 
 private theorem glueStk488 (spF : BitVec 32)
     (pad tblW p2W tnW teW tcW svW : Nat → BitVec 32) :
@@ -1165,37 +1136,18 @@ theorem bao1xBoot0_naf_table5_from_correct (env : MmioEnv 32)
   have hVTe0 : WordNoWrap (spF + 1612#32) 10 := hVSl 403 10 (by decide) (by decide)
   have hVTe1 : WordNoWrap (spF + 1652#32) 10 := hVSl 413 10 (by decide) (by decide)
   have hVTe2 : WordNoWrap (spF + 1692#32) 10 := hVSl 423 10 (by decide) (by decide)
-  let rFixed := (CryptoRegionV2.word (spF + 12#32) 320 tblW0).asSep ⋆
-    (CryptoRegionV2.word (spF + 1292#32) 40 (fun i => stkW (323 + i))).asSep ⋆
-    (CryptoRegionV2.word (spF + 1452#32) 40 (fun i => stkW (363 + i))).asSep ⋆
-    (CryptoRegionV2.word (spF + 1732#32) 10 (fun i => stkW (433 + i))).asSep ⋆
-    (CryptoRegionV2.word (spF + 1772#32) 40 n0W).asSep ⋆
-    rPad ⋆ rSv ⋆ rOut outInit ⋆ rD2 ⋆ frame
   obtain ⟨st5, cW3, hAt5⟩ := stepMemcpyN (nW := 10)
-      ((CryptoRegionV2.word (spF + 1612#32) 10 (fun i => stkW (403 + i))).asSep ⋆
-       (CryptoRegionV2.word (spF + 1692#32) 10 (fun i => stkW (423 + i))).asSep ⋆
-       (CryptoRegionV2.word pP 10 xW).asSep ⋆ (CryptoRegionV2.word (pP + 80#32) 10 zW).asSep ⋆
-       (CryptoRegionV2.word (pP + 120#32) 10 tW).asSep ⋆ rFixed)
       tr_tbl_cp1 hcCp1 0x6001_1a16#32 (spF + 1652#32) (pP + 40#32) c3
       (by decide) (by omega) hVCal hVTe1.1 hVTe1.2 hVP1.1 hVP1.2 (by decide) hAt4
-      (by rw [hSplitTe]; dsimp only [spF, rP, rFixed]; unfold ExtPointRegion; ac_rfl) rfl rfl rfl
+      (by rw [hSplitTe]; dsimp only [spF, rC, rP]; unfold ExtPointRegion; sep_perm) rfl rfl rfl
   obtain ⟨st6, cW4, hAt6⟩ := stepMemcpyN (nW := 10)
-      ((CryptoRegionV2.word (spF + 1612#32) 10 (fun i => stkW (403 + i))).asSep ⋆
-       (CryptoRegionV2.word (spF + 1652#32) 10 yW).asSep ⋆
-       (CryptoRegionV2.word pP 10 xW).asSep ⋆ (CryptoRegionV2.word (pP + 40#32) 10 yW).asSep ⋆
-       (CryptoRegionV2.word (pP + 120#32) 10 tW).asSep ⋆ rFixed)
       tr_tbl_cp2 hcCp2 0x6001_1a2a#32 (spF + 1692#32) (pP + 80#32) c3
       (by decide) (by omega) hVCal hVTe2.1 hVTe2.2 hVP2p.1 hVP2p.2 (by decide) hAt5
-      (by ac_rfl) rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   obtain ⟨st7, cW5, hAt7⟩ := stepMemcpyN (nW := 10)
-      ((CryptoRegionV2.word (spF + 1652#32) 10 yW).asSep ⋆
-       (CryptoRegionV2.word (spF + 1692#32) 10 zW).asSep ⋆
-       (CryptoRegionV2.word (pP + 40#32) 10 yW).asSep ⋆
-       (CryptoRegionV2.word (pP + 80#32) 10 zW).asSep ⋆
-       (CryptoRegionV2.word (pP + 120#32) 10 tW).asSep ⋆ rFixed)
       tr_tbl_cp3 hcCp3 0x6001_1a3c#32 (spF + 1612#32) (0#32 + pP) c3
       (by decide) (by omega) hVCal hVTe0.1 hVTe0.2 hVP0.1 hVP0.2 (by decide) hAt6
-      (by ac_rfl) rfl (by simp) rfl
+      (by sep_perm) rfl (by simp) rfl
   have hProjTe : (CryptoRegionV2.word (spF + 1612#32) 10 xW).asSep ⋆
       (CryptoRegionV2.word (spF + 1652#32) 10 yW).asSep ⋆
       (CryptoRegionV2.word (spF + 1692#32) 10 zW).asSep =
@@ -1203,28 +1155,17 @@ theorem bao1xBoot0_naf_table5_from_correct (env : MmioEnv 32)
     unfold ProjPointRegion
     rw [show (spF + 1612#32) + 40#32 = spF + 1652#32 by rw [BitVec.add_assoc]; rfl,
         show (spF + 1612#32) + 80#32 = spF + 1692#32 by rw [BitVec.add_assoc]; rfl]
-  let rFixed2 := (CryptoRegionV2.word (spF + 12#32) 320 tblW0).asSep ⋆
-    (CryptoRegionV2.word (spF + 1452#32) 40 (fun i => stkW (363 + i))).asSep ⋆
-    (CryptoRegionV2.word (spF + 1732#32) 10 (fun i => stkW (433 + i))).asSep ⋆
-    rPad ⋆ rSv ⋆ rOut outInit ⋆ rP ⋆ rD2 ⋆ frame
   obtain ⟨st8, cW6, dcx, dcy, dcz, dct, hAt8, hDX, hDY, hDZ, hDT, hBDx, hBDy, hBDz, hBDt⟩ :=
-    stepDouble4 cb
-      ((CryptoRegionV2.word (spF + 1292#32) 40 (fun i => stkW (323 + i))).asSep ⋆ rFixed2)
-      tr_tbl_dbl hcDbl 0x6001_1a4c#32 (spF + 1772#32) (spF + 1612#32) c3
+    stepDouble4 cb tr_tbl_dbl hcDbl 0x6001_1a4c#32 (spF + 1772#32) (spF + 1612#32) c3
       ⟨by omega, by omega, by omega⟩ hVCal hVTc
       (hVSl 403 30 (by decide) (by decide)) (by decide) hAt7
-      (by have hExtP : rP = (CryptoRegionV2.word pP 10 xW).asSep ⋆
-            (CryptoRegionV2.word (pP + 40#32) 10 yW).asSep ⋆
-            (CryptoRegionV2.word (pP + 80#32) 10 zW).asSep ⋆
-            (CryptoRegionV2.word (pP + 120#32) 10 tW).asSep := rfl
-          dsimp only [rFixed, rFixed2]; rw [hExtP, ← hProjTe, ← hN0W]; ac_rfl)
+      (by rw [← hN0W, ← hProjTe]; sep_perm)
       hBX hBY hBZ rfl rfl rfl
   obtain ⟨st9, cW7, p2x, p2y, p2z, p2t, hAt9, hP2x', hP2y', hP2z', hP2t',
           hBP2x, hBP2y, hBP2z, hBP2t⟩ :=
-    stepAsExtWide asExt (ProjPointRegion (spF + 1612#32) xW yW zW ⋆ rFixed2)
-      tr_tbl_ext1 hcExt1 0x6001_1a5c#32 (spF + 1292#32) (spF + 1772#32) c3
+    stepAsExtWide asExt tr_tbl_ext1 hcExt1 0x6001_1a5c#32 (spF + 1292#32) (spF + 1772#32) c3
       hCal.2.2.2 hVCal hVP2 hVTc (by decide) hAt8
-      (by rw [word40_eq_extPointRegion (spF + 1292#32)]; ac_rfl)
+      (by rw [word40_eq_extPointRegion (spF + 1292#32)]; sep_perm)
       hBDx hBDy (fun i hi => Nat.lt_trans (hBDz i hi) (by decide)) hBDt rfl rfl rfl
   have hDblEq : edPointDouble ⟨feVal xW, feVal yW, feVal zW, 0⟩ = edPointDouble P := by
     unfold edPointDouble; rfl
@@ -1246,8 +1187,11 @@ theorem bao1xBoot0_naf_table5_from_correct (env : MmioEnv 32)
     (hAt10.updCal (c2 := c4')
       (CurveCal12.ext rfl (by dsimp only [c4, c4']; simp) rfl rfl rfl rfl rfl rfl rfl rfl rfl
         rfl)).reframe
-      (by dsimp only [rFixed2]
-          rw [word40_eq_extPointRegion (spF + 1452#32)]
+      (by have hExtP : rP = (CryptoRegionV2.word pP 10 xW).asSep ⋆
+              (CryptoRegionV2.word (pP + 40#32) 10 yW).asSep ⋆
+              (CryptoRegionV2.word (pP + 80#32) 10 zW).asSep ⋆
+              (CryptoRegionV2.word (pP + 120#32) 10 tW).asSep := rfl
+          rw [word40_eq_extPointRegion (spF + 1452#32), hExtP]
           have hTe40 : ExtPointRegion (spF + 1612#32) xW yW zW (fun i => stkW (433 + i)) =
               ProjPointRegion (spF + 1612#32) xW yW zW ⋆
               (CryptoRegionV2.word (spF + 1732#32) 10 (fun i => stkW (433 + i))).asSep := by
@@ -1291,15 +1235,10 @@ theorem bao1xBoot0_naf_table5_from_correct (env : MmioEnv 32)
   -- 5. Final memcpy(pOut, spF + 12, 1280) + epilogue (`exitSave5`)
   have hVTbl : WordNoWrap (spF + 12#32) 320 := hVSl 3 320 (by decide) (by decide)
   let c5 : CurveCal12 := { c1 with s0 := spF + 1132#32, s1 := spF + 1132#32 }
-  let frOut := ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆
-    ExtPointRegion (spF + 1452#32) tn0' tn1' tn2' tn3' ⋆
-    ExtPointRegion (spF + 1612#32) te0' te1' te2' te3' ⋆
-    ExtPointRegion (spF + 1772#32) tc0' tc1' tc2' tc3' ⋆
-    rPad ⋆ rSv ⋆ rP ⋆ rD2 ⋆ frame
   obtain ⟨st12, cW9, hAt12⟩ := stepMemcpyN (nW := 320) (dInit := outInit) (sW := tblWF)
-    frOut tr_tbl_out hcOut 0x6001_1abe#32 (0#32 + pOut) (spF + 12#32) c5
+    tr_tbl_out hcOut 0x6001_1abe#32 (0#32 + pOut) (spF + 12#32) c5
     (by decide) (by omega) hVCal hVOut.1 hVOut.2 hVTbl.1 hVTbl.2 (by decide) hAt11
-    (by dsimp only [spF, frOut, rOut, rD2]; ac_rfl) (by simp) rfl rfl
+    (by dsimp only [spF, rOut]; sep_perm) (by simp) rfl rfl
   let frEpi := rC cW9 ⋆ (CryptoRegionV2.word (spF + 12#32) 320 tblWF).asSep ⋆
     ExtPointRegion (spF + 1292#32) p2x p2y p2z p2t ⋆
     ExtPointRegion (spF + 1452#32) tn0' tn1' tn2' tn3' ⋆
@@ -1309,7 +1248,7 @@ theorem bao1xBoot0_naf_table5_from_correct (env : MmioEnv 32)
   obtain ⟨kF, stF, hBF, hLF, hPcF, hSpOut, _, hCalF, hMemF⟩ :=
     exitSave5 frEpi tr_tbl_epi hcEpi 0x6001_1ad6#32 st12.mach.data.regs.X10 hDecRet hRaAl
       (hVSl 483 5 (by decide) (by decide)) hAt12
-      (by dsimp only [frOut, frEpi, rC, rOut, rSv]; ac_rfl)
+      (by dsimp only [frEpi, rC, rOut, rSv]; sep_perm)
       hsv0 hsv1 hsv2 hsv3 hsv4 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       (by rw [BitVec.add_assoc]; simp) rfl
   obtain ⟨p2W, hP2W, _⟩ := extPointRegion_eq_word40 (spF + 1292#32) p2x p2y p2z p2t

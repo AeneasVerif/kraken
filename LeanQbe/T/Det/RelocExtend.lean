@@ -19,8 +19,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T
 
-public section
-
 private theorem listGet?_append_left' {α : Type} :
     ∀ (xs ys : List α) (i : Nat), i < xs.length → listGet? (xs ++ ys) i = listGet? xs i
   | [], _, _, hi => absurd hi (Nat.not_lt_zero _)
@@ -58,7 +56,7 @@ private theorem extend_maxHdrOff {cfg : RelocCfg} {extra : List RegionSpec} {r :
     maxHdrOff ⟨cfg.regions ++ extra⟩ r = maxHdrOff cfg r := by
   unfold maxHdrOff; rw [extend_struct? hr]
 
-theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : Ty}
+private theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : Ty}
     {k₁ k₂ : RKind} (h : k₁.le cfg t k₂ = true) :
     k₁.le ⟨cfg.regions ++ extra⟩ t k₂ = true := by
   cases k₁ with
@@ -762,7 +760,7 @@ private theorem checkStoreAddr_extendRegions {cfg : RelocCfg} {extra : List Regi
     exact h
 
 mutual
-theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
+private theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {sigs : SigLookup} {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
     {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hid hid' : Nat}
     {hdrOnly : Bool} :
@@ -849,7 +847,7 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       rw [relocCheckBlocksAux_extendRegions (extra := extra) bodies hb]
       exact relocCheckFlatAux_extendRegions k h
 
-theorem relocCheckBlocksAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
+private theorem relocCheckBlocksAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {sigs : SigLookup} {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
     {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hintId curHid hid' : Nat}
     {hdrOnly : Bool} :
@@ -865,6 +863,8 @@ theorem relocCheckBlocksAux_extendRegions {cfg : RelocCfg} {extra : List RegionS
          rw [relocCheckFlatAux_extendRegions (extra := extra) b hb]
          exact relocCheckBlocksAux_extendRegions bs h)
 end
+
+public section
 
 /-- Appending extra regions preserves `Func.relocCheck` without re-running `t_kernel_rfl`. -/
 theorem Func.relocCheck_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
@@ -899,8 +899,10 @@ theorem Fn.relocCheckEntry_extendRegions {cfg : RelocCfg} {extra : List RegionSp
     rw [relocCheckFlatAux_extendRegions (extra := extra) (reifyFunc fn.body) haux]; rfl
   · cases h
 
+end
+
 /-- Appending extra regions preserves `Fn.relocCheckTbl`. -/
-theorem Fn.relocCheckTbl_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
+private theorem Fn.relocCheckTbl_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {tbl : SigTable} {hints : BlockHints} {fn : Fn}
     (h : fn.relocCheckTbl cfg tbl hints = true) :
     fn.relocCheckTbl ⟨cfg.regions ++ extra⟩ tbl hints = true := by
@@ -908,7 +910,5 @@ theorem Fn.relocCheckTbl_extendRegions {cfg : RelocCfg} {extra : List RegionSpec
   cases hlk : tbl.lookup fn.name with
   | none => rw [hlk] at h; cases h
   | some sig => rw [hlk] at h; exact Fn.relocCheck_extendRegions h
-
-end
 
 end LeanQbe.T

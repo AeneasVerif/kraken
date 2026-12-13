@@ -597,128 +597,99 @@ private theorem stfRawHi_eq (s : Fin 9 → BitVec 32) (k : Fin 65) :
     exact u64_mul_hi_s _ _
   | _ + 65, h => exact absurd h (by omega)
 
-@[expose] def sigTree319_0 (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32) (lo : Fin 65 → BitVec 32)
-    (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 0)) (.leaf (lo (f65 48))) (.leaf (w 128)) (.leaf (w 192)))
-      (.node (.leaf (lo (f65 7))) (.leaf ((w 95).ushiftRight 14)) (.leaf (w 144)) (.leaf (w 208)))
-      (.node (.leaf (lo (f65 11))) (.leaf (w 96)) (.leaf (w 160)) (.leaf (w 224)))
-      (.node (.leaf (hi (f65 41))) (.leaf (w 112)) (.leaf (w 176)) (.leaf (w 240)))
-    )
-    (.node
-      (.node (.leaf ((hi (f65 63) + hi (f65 55)))) (.leaf (lo (f65 41)))
-        (.leaf (w 132)) (.leaf (w 196)))
-      (.node (.leaf (lo (f65 5))) (.leaf (lo (f65 15))) (.leaf (w 148)) (.leaf (w 212)))
-      (.node (.leaf (hi (f65 47))) (.leaf (w 100)) (.leaf (w 164)) (.leaf (w 228)))
-      (.node (.leaf (hi (f65 45))) (.leaf (w 116)) (.leaf (w 180)) (.leaf (w 244)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 60))) (.leaf (hi (f65 57))) (.leaf (w 136)) (.leaf (w 200)))
-      (.node (.leaf (s (f9 7))) (.leaf (lo (f65 42))) (.leaf (w 152)) (.leaf (w 216)))
-      (.node (.leaf (hi (f65 0))) (.leaf (w 104)) (.leaf (w 168)) (.leaf (w 232)))
-      (.node (.leaf (hi (f65 48))) (.leaf (w 120)) (.leaf (w 184)) (.leaf (w 248)))
-    )
-    (.node
-      (.node (.leaf (hi (f65 42))) (.leaf (lo (f65 56))) (.leaf (w 140)) (.leaf (w 204)))
-      (.node (.leaf (hi (f65 43))) (.leaf (w 92)) (.leaf (w 156)) (.leaf (w 220)))
-      (.node (.leaf (hi (f65 21))) (.leaf (w 108)) (.leaf (w 172)) (.leaf (w 236)))
-      (.node (.leaf (lo (f65 45))) (.leaf (w 124)) (.leaf (w 188)) (.leaf (w 252)))
-    )
-
-@[expose] def sigTree319_1 (w : Nat → BitVec 32) (lo : Fin 65 → BitVec 32)
-    (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 1)) (.leaf (hi (f65 58))) (.leaf (w 129)) (.leaf (w 193)))
-      (.node (.leaf (lo (f65 1))) (.leaf (lo (f65 21))) (.leaf (w 145)) (.leaf (w 209)))
-      (.node (.leaf (hi (f65 46))) (.leaf (w 97)) (.leaf (w 161)) (.leaf (w 225)))
-      (.node (.leaf (hi (f65 62))) (.leaf (w 113)) (.leaf (w 177)) (.leaf (w 241)))
-    )
-    (.node
-      (.node (.leaf (w 5)) (.leaf (lo (f65 53))) (.leaf (w 133)) (.leaf (w 197)))
-      (.node (.leaf (lo (f65 23))) (.leaf (hi (f65 20))) (.leaf (w 149)) (.leaf (w 213)))
-      (.node (.leaf (lo (f65 46))) (.leaf (w 101)) (.leaf (w 165)) (.leaf (w 229)))
-      (.node (.leaf (hi (f65 44))) (.leaf (w 117)) (.leaf (w 181)) (.leaf (w 245)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 14))) (.leaf (hi (f65 56))) (.leaf (w 137)) (.leaf (w 201)))
-      (.node (.leaf (lo (f65 64))) (.leaf ((hi (f65 19) + hi (f65 23))))
-        (.leaf (w 153)) (.leaf (w 217)))
-      (.node (.leaf (hi (f65 16))) (.leaf (w 105)) (.leaf (w 169)) (.leaf (w 233)))
-      (.node (.leaf (hi (f65 49))) (.leaf (w 121)) (.leaf (w 185)) (.leaf (w 249)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 13))) (.leaf (w 77)) (.leaf (w 141)) (.leaf (w 205)))
-      (.node (.leaf (lo (f65 63))) (.leaf (w 93)) (.leaf (w 157)) (.leaf (w 221)))
-      (.node (.leaf (lo (f65 16))) (.leaf (w 109)) (.leaf (w 173)) (.leaf (w 237)))
-      (.node (.leaf (lo (f65 59))) (.leaf (w 125)) (.leaf (w 189)) (.leaf (w 253)))
-    )
-
-@[expose] def sigTree319_2 (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32) (lo : Fin 65 → BitVec 32)
-    (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 2)) (.leaf (lo (f65 49))) (.leaf (w 130)) (.leaf (w 194)))
-      (.node (.leaf (lo (f65 19))) (.leaf (hi (f65 15))) (.leaf (w 146)) (.leaf (w 210)))
-      (.node (.leaf (lo (f65 62))) (.leaf (w 98)) (.leaf (w 162)) (.leaf (w 226)))
-      (.node (.leaf (lo (f65 61))) (.leaf (w 114)) (.leaf (w 178)) (.leaf (w 242)))
-    )
-    (.node
-      (.node (.leaf ((hi (f65 64) + hi (f65 60)))) (.leaf (lo (f65 52)))
-        (.leaf (w 134)) (.leaf (w 198)))
-      (.node (.leaf (s (f9 8))) (.leaf (lo (f65 22))) (.leaf (w 150)) (.leaf (w 214)))
-      (.node (.leaf (lo (f65 0))) (.leaf (w 102)) (.leaf (w 166)) (.leaf (w 230)))
-      (.node (.leaf (lo (f65 51))) (.leaf (w 118)) (.leaf (w 182)) (.leaf (w 246)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 3))) (.leaf (lo (f65 58))) (.leaf (w 138)) (.leaf (w 202)))
-      (.node (.leaf ((w 94).ushiftRight 17)) (.leaf (w 90)) (.leaf (w 154)) (.leaf (w 218)))
-      (.node (.leaf (lo (f65 24))) (.leaf (w 106)) (.leaf (w 170)) (.leaf (w 234)))
-      (.node (.leaf (lo (f65 50))) (.leaf (w 122)) (.leaf (w 186)) (.leaf (w 250)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 2))) (.leaf (w 78)) (.leaf (w 142)) (.leaf (w 206)))
-      (.node (.leaf (lo (f65 12))) (.leaf (w 94)) (.leaf (w 158)) (.leaf (w 222)))
-      (.node (.leaf (hi (f65 59))) (.leaf (w 110)) (.leaf (w 174)) (.leaf (w 238)))
-      (.node (.leaf (lo (f65 54))) (.leaf (w 126)) (.leaf (w 190)) (.leaf (w 254)))
-    )
-
-@[expose] def sigTree319_3 (w : Nat → BitVec 32) (lo : Fin 65 → BitVec 32)
-    (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 3)) (.leaf (hi (f65 52))) (.leaf (w 131)) (.leaf (w 195)))
-      (.node (.leaf (lo (f65 6))) (.leaf ((hi (f65 1) + hi (f65 5))))
-        (.leaf (w 147)) (.leaf (w 211)))
-      (.node (.leaf (lo (f65 47))) (.leaf (w 99)) (.leaf (w 163)) (.leaf (w 227)))
-      (.node (.leaf (hi (f65 61))) (.leaf (w 115)) (.leaf (w 179)) (.leaf (w 243)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 4))) (.leaf (lo (f65 20))) (.leaf (w 135)) (.leaf (w 199)))
-      (.node (.leaf (lo (f65 55))) (.leaf ((w 96).ushiftRight 11)) (.leaf (w 151)) (.leaf (w 215)))
-      (.node (.leaf (hi (f65 51))) (.leaf (w 103)) (.leaf (w 167)) (.leaf (w 231)))
-      (.node (.leaf (hi (f65 54))) (.leaf (w 119)) (.leaf (w 183)) (.leaf (w 247)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 8))) (.leaf (lo (f65 57))) (.leaf (w 139)) (.leaf (w 203)))
-      (.node (.leaf (lo (f65 43))) (.leaf (w 91)) (.leaf (w 155)) (.leaf (w 219)))
-      (.node (.leaf (hi (f65 24))) (.leaf (w 107)) (.leaf (w 171)) (.leaf (w 235)))
-      (.node (.leaf (lo (f65 44))) (.leaf (w 123)) (.leaf (w 187)) (.leaf (w 251)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 18))) (.leaf (lo (f65 10))) (.leaf (w 143)) (.leaf (w 207)))
-      (.node (.leaf (lo (f65 17))) (.leaf (w 95)) (.leaf (w 159)) (.leaf (w 223)))
-      (.node (.leaf (hi (f65 50))) (.leaf (w 111)) (.leaf (w 175)) (.leaf (w 239)))
-      (.node (.leaf (hi (f65 53))) (.leaf (w 127)) (.leaf (w 191)) (.leaf (w 255)))
-    )
-
 @[expose] def sigTree319 (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32)
     (lo hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node (sigTree319_0 w s lo hi)
-        (sigTree319_1 w lo hi)
-        (sigTree319_2 w s lo hi)
-        (sigTree319_3 w lo hi)
+  .node
+    (.node
+      (.node
+        (.node (.leaf (w 0)) (.leaf (lo (f65 48))) (.leaf (w 128)) (.leaf (w 192)))
+        (.node (.leaf (lo (f65 7))) (.leaf ((w 95).ushiftRight 14)) (.leaf (w 144)) (.leaf (w 208)))
+        (.node (.leaf (lo (f65 11))) (.leaf (w 96)) (.leaf (w 160)) (.leaf (w 224)))
+        (.node (.leaf (hi (f65 41))) (.leaf (w 112)) (.leaf (w 176)) (.leaf (w 240))))
+      (.node
+        (.node (.leaf ((hi (f65 63) + hi (f65 55)))) (.leaf (lo (f65 41)))
+          (.leaf (w 132)) (.leaf (w 196)))
+        (.node (.leaf (lo (f65 5))) (.leaf (lo (f65 15))) (.leaf (w 148)) (.leaf (w 212)))
+        (.node (.leaf (hi (f65 47))) (.leaf (w 100)) (.leaf (w 164)) (.leaf (w 228)))
+        (.node (.leaf (hi (f65 45))) (.leaf (w 116)) (.leaf (w 180)) (.leaf (w 244))))
+      (.node
+        (.node (.leaf (lo (f65 60))) (.leaf (hi (f65 57))) (.leaf (w 136)) (.leaf (w 200)))
+        (.node (.leaf (s (f9 7))) (.leaf (lo (f65 42))) (.leaf (w 152)) (.leaf (w 216)))
+        (.node (.leaf (hi (f65 0))) (.leaf (w 104)) (.leaf (w 168)) (.leaf (w 232)))
+        (.node (.leaf (hi (f65 48))) (.leaf (w 120)) (.leaf (w 184)) (.leaf (w 248))))
+      (.node
+        (.node (.leaf (hi (f65 42))) (.leaf (lo (f65 56))) (.leaf (w 140)) (.leaf (w 204)))
+        (.node (.leaf (hi (f65 43))) (.leaf (w 92)) (.leaf (w 156)) (.leaf (w 220)))
+        (.node (.leaf (hi (f65 21))) (.leaf (w 108)) (.leaf (w 172)) (.leaf (w 236)))
+        (.node (.leaf (lo (f65 45))) (.leaf (w 124)) (.leaf (w 188)) (.leaf (w 252)))))
+    (.node
+      (.node
+        (.node (.leaf (w 1)) (.leaf (hi (f65 58))) (.leaf (w 129)) (.leaf (w 193)))
+        (.node (.leaf (lo (f65 1))) (.leaf (lo (f65 21))) (.leaf (w 145)) (.leaf (w 209)))
+        (.node (.leaf (hi (f65 46))) (.leaf (w 97)) (.leaf (w 161)) (.leaf (w 225)))
+        (.node (.leaf (hi (f65 62))) (.leaf (w 113)) (.leaf (w 177)) (.leaf (w 241))))
+      (.node
+        (.node (.leaf (w 5)) (.leaf (lo (f65 53))) (.leaf (w 133)) (.leaf (w 197)))
+        (.node (.leaf (lo (f65 23))) (.leaf (hi (f65 20))) (.leaf (w 149)) (.leaf (w 213)))
+        (.node (.leaf (lo (f65 46))) (.leaf (w 101)) (.leaf (w 165)) (.leaf (w 229)))
+        (.node (.leaf (hi (f65 44))) (.leaf (w 117)) (.leaf (w 181)) (.leaf (w 245))))
+      (.node
+        (.node (.leaf (lo (f65 14))) (.leaf (hi (f65 56))) (.leaf (w 137)) (.leaf (w 201)))
+        (.node (.leaf (lo (f65 64))) (.leaf ((hi (f65 19) + hi (f65 23))))
+          (.leaf (w 153)) (.leaf (w 217)))
+        (.node (.leaf (hi (f65 16))) (.leaf (w 105)) (.leaf (w 169)) (.leaf (w 233)))
+        (.node (.leaf (hi (f65 49))) (.leaf (w 121)) (.leaf (w 185)) (.leaf (w 249))))
+      (.node
+        (.node (.leaf (lo (f65 13))) (.leaf (w 77)) (.leaf (w 141)) (.leaf (w 205)))
+        (.node (.leaf (lo (f65 63))) (.leaf (w 93)) (.leaf (w 157)) (.leaf (w 221)))
+        (.node (.leaf (lo (f65 16))) (.leaf (w 109)) (.leaf (w 173)) (.leaf (w 237)))
+        (.node (.leaf (lo (f65 59))) (.leaf (w 125)) (.leaf (w 189)) (.leaf (w 253)))))
+
+    (.node
+      (.node
+        (.node (.leaf (w 2)) (.leaf (lo (f65 49))) (.leaf (w 130)) (.leaf (w 194)))
+        (.node (.leaf (lo (f65 19))) (.leaf (hi (f65 15))) (.leaf (w 146)) (.leaf (w 210)))
+        (.node (.leaf (lo (f65 62))) (.leaf (w 98)) (.leaf (w 162)) (.leaf (w 226)))
+        (.node (.leaf (lo (f65 61))) (.leaf (w 114)) (.leaf (w 178)) (.leaf (w 242))))
+      (.node
+        (.node (.leaf ((hi (f65 64) + hi (f65 60)))) (.leaf (lo (f65 52)))
+          (.leaf (w 134)) (.leaf (w 198)))
+        (.node (.leaf (s (f9 8))) (.leaf (lo (f65 22))) (.leaf (w 150)) (.leaf (w 214)))
+        (.node (.leaf (lo (f65 0))) (.leaf (w 102)) (.leaf (w 166)) (.leaf (w 230)))
+        (.node (.leaf (lo (f65 51))) (.leaf (w 118)) (.leaf (w 182)) (.leaf (w 246))))
+      (.node
+        (.node (.leaf (lo (f65 3))) (.leaf (lo (f65 58))) (.leaf (w 138)) (.leaf (w 202)))
+        (.node (.leaf ((w 94).ushiftRight 17)) (.leaf (w 90)) (.leaf (w 154)) (.leaf (w 218)))
+        (.node (.leaf (lo (f65 24))) (.leaf (w 106)) (.leaf (w 170)) (.leaf (w 234)))
+        (.node (.leaf (lo (f65 50))) (.leaf (w 122)) (.leaf (w 186)) (.leaf (w 250))))
+      (.node
+        (.node (.leaf (lo (f65 2))) (.leaf (w 78)) (.leaf (w 142)) (.leaf (w 206)))
+        (.node (.leaf (lo (f65 12))) (.leaf (w 94)) (.leaf (w 158)) (.leaf (w 222)))
+        (.node (.leaf (hi (f65 59))) (.leaf (w 110)) (.leaf (w 174)) (.leaf (w 238)))
+        (.node (.leaf (lo (f65 54))) (.leaf (w 126)) (.leaf (w 190)) (.leaf (w 254)))))
+    (.node
+      (.node
+        (.node (.leaf (w 3)) (.leaf (hi (f65 52))) (.leaf (w 131)) (.leaf (w 195)))
+        (.node (.leaf (lo (f65 6))) (.leaf ((hi (f65 1) + hi (f65 5))))
+          (.leaf (w 147)) (.leaf (w 211)))
+        (.node (.leaf (lo (f65 47))) (.leaf (w 99)) (.leaf (w 163)) (.leaf (w 227)))
+        (.node (.leaf (hi (f65 61))) (.leaf (w 115)) (.leaf (w 179)) (.leaf (w 243))))
+      (.node
+        (.node (.leaf (lo (f65 4))) (.leaf (lo (f65 20))) (.leaf (w 135)) (.leaf (w 199)))
+        (.node (.leaf (lo (f65 55))) (.leaf ((w 96).ushiftRight 11)) (.leaf (w 151))
+          (.leaf (w 215)))
+        (.node (.leaf (hi (f65 51))) (.leaf (w 103)) (.leaf (w 167)) (.leaf (w 231)))
+        (.node (.leaf (hi (f65 54))) (.leaf (w 119)) (.leaf (w 183)) (.leaf (w 247))))
+      (.node
+        (.node (.leaf (lo (f65 8))) (.leaf (lo (f65 57))) (.leaf (w 139)) (.leaf (w 203)))
+        (.node (.leaf (lo (f65 43))) (.leaf (w 91)) (.leaf (w 155)) (.leaf (w 219)))
+        (.node (.leaf (hi (f65 24))) (.leaf (w 107)) (.leaf (w 171)) (.leaf (w 235)))
+        (.node (.leaf (lo (f65 44))) (.leaf (w 123)) (.leaf (w 187)) (.leaf (w 251))))
+      (.node
+        (.node (.leaf (lo (f65 18))) (.leaf (lo (f65 10))) (.leaf (w 143)) (.leaf (w 207)))
+        (.node (.leaf (lo (f65 17))) (.leaf (w 95)) (.leaf (w 159)) (.leaf (w 223)))
+        (.node (.leaf (hi (f65 50))) (.leaf (w 111)) (.leaf (w 175)) (.leaf (w 239)))
+        (.node (.leaf (hi (f65 53))) (.leaf (w 127)) (.leaf (w 191)) (.leaf (w 255)))))
 
 private structure SigP1Regs where
   pc : BitVec 32
@@ -934,133 +905,108 @@ private theorem hiProds16Raw_eq_canon (w : Nat → BitVec 32) :
   have hm40 : rvMulhu (s (f9 8)) 0x000fffff#32 = s64Hi (P (f65 40)) := u64_mul_hi_s _ _
   rw [h25, h28, h29, h32, h33, h36, h37, h40, hm25, hm28, hm29, hm32, hm33, hm36, hm37, hm40]
 
-@[expose] def sigTree405_0 (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32)
-    (lo hi : Fin 65 → BitVec 32) (hp : HiProds16) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 0)) (.leaf (lo (f65 48))) (.leaf (w 128)) (.leaf (w 192)))
-      (.node (.leaf (((if ((lo (f65 3) + lo (f65 7))).ult (lo (f65 7)) then 1#32 else 0#32) + (hi
-        (f65 11) + (hi (f65 7) + hi (f65 3)))))) (.leaf ((w 95).ushiftRight 14)) (.leaf (w 144))
-        (.leaf (w 208)))
-      (.node (.leaf (lo (f65 11))) (.leaf (w 96)) (.leaf (w 160)) (.leaf (w 224)))
-      (.node (.leaf (hi (f65 41))) (.leaf (w 112)) (.leaf (w 176)) (.leaf (w 240)))
-    )
-    (.node
-      (.node (.leaf ((hi (f65 63) + hi (f65 55)))) (.leaf (lo (f65 41))) (.leaf (w 132)) (.leaf (w
-        196)))
-      (.node (.leaf (hp.lo29)) (.leaf (lo (f65 15))) (.leaf (w 148)) (.leaf (w 212)))
-      (.node (.leaf (hi (f65 47))) (.leaf (w 100)) (.leaf (w 164)) (.leaf (w 228)))
-      (.node (.leaf (hi (f65 45))) (.leaf (w 116)) (.leaf (w 180)) (.leaf (w 244)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 60))) (.leaf (hi (f65 57))) (.leaf (w 136)) (.leaf (w 200)))
-      (.node (.leaf (s (f9 7))) (.leaf (lo (f65 42))) (.leaf (w 152)) (.leaf (w 216)))
-      (.node (.leaf (hi (f65 0))) (.leaf (w 104)) (.leaf (w 168)) (.leaf (w 232)))
-      (.node (.leaf (hi (f65 48))) (.leaf (w 120)) (.leaf (w 184)) (.leaf (w 248)))
-    )
-    (.node
-      (.node (.leaf (hi (f65 42))) (.leaf (lo (f65 56))) (.leaf (w 140)) (.leaf (w 204)))
-      (.node (.leaf (hi (f65 43))) (.leaf (w 92)) (.leaf (w 156)) (.leaf (w 220)))
-      (.node (.leaf (hi (f65 21))) (.leaf (w 108)) (.leaf (w 172)) (.leaf (w 236)))
-      (.node (.leaf (lo (f65 45))) (.leaf (w 124)) (.leaf (w 188)) (.leaf (w 252)))
-    )
-
-@[expose] def sigTree405_1 (w : Nat → BitVec 32) (_s : Fin 9 → BitVec 32)
-    (lo hi : Fin 65 → BitVec 32) (hp : HiProds16) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 1)) (.leaf (hi (f65 58))) (.leaf (w 129)) (.leaf (w 193)))
-      (.node (.leaf (((hi (f65 1) + hi (f65 5)) + (if ((lo (f65 5) + lo (f65 1))).ult (lo (f65 5))
-        then 1#32 else 0#32)))) (.leaf (lo (f65 21))) (.leaf (w 145)) (.leaf (w 209)))
-      (.node (.leaf (hi (f65 46))) (.leaf (w 97)) (.leaf (w 161)) (.leaf (w 225)))
-      (.node (.leaf (hi (f65 62))) (.leaf (w 113)) (.leaf (w 177)) (.leaf (w 241)))
-    )
-    (.node
-      (.node (.leaf (0x1fffffff#32)) (.leaf (lo (f65 53))) (.leaf (w 133)) (.leaf (w 197)))
-      (.node (.leaf (((hi (f65 19) + hi (f65 23)) + (if ((lo (f65 19) + lo (f65 23))).ult (lo (f65
-        23)) then 1#32 else 0#32)))) (.leaf (hi (f65 20))) (.leaf (w 149)) (.leaf (w 213)))
-      (.node (.leaf (lo (f65 46))) (.leaf (w 101)) (.leaf (w 165)) (.leaf (w 229)))
-      (.node (.leaf (hi (f65 44))) (.leaf (w 117)) (.leaf (w 181)) (.leaf (w 245)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 14))) (.leaf (hi (f65 56))) (.leaf (w 137)) (.leaf (w 201)))
-      (.node (.leaf (lo (f65 64))) (.leaf (hp.lo40)) (.leaf (w 153)) (.leaf (w 217)))
-      (.node (.leaf (hi (f65 16))) (.leaf (w 105)) (.leaf (w 169)) (.leaf (w 233)))
-      (.node (.leaf (hi (f65 49))) (.leaf (w 121)) (.leaf (w 185)) (.leaf (w 249)))
-    )
-    (.node
-      (.node (.leaf ((((hi (f65 13) + hi (f65 9)) + hi (f65 17)) + (if ((lo (f65 9) + lo (f65
-        13))).ult (lo (f65 13)) then 1#32 else 0#32)))) (.leaf (w 77)) (.leaf (w 141)) (.leaf (w
-        205)))
-      (.node (.leaf (lo (f65 63))) (.leaf (w 93)) (.leaf (w 157)) (.leaf (w 221)))
-      (.node (.leaf (lo (f65 16))) (.leaf (w 109)) (.leaf (w 173)) (.leaf (w 237)))
-      (.node (.leaf (lo (f65 59))) (.leaf (w 125)) (.leaf (w 189)) (.leaf (w 253)))
-    )
-
-@[expose] def sigTree405_2 (w : Nat → BitVec 32) (_s : Fin 9 → BitVec 32)
-    (lo hi : Fin 65 → BitVec 32) (hp : HiProds16) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf (w 2)) (.leaf (lo (f65 49))) (.leaf (w 130)) (.leaf (w 194)))
-      (.node (.leaf (lo (f65 19))) (.leaf (hi (f65 15))) (.leaf (w 146)) (.leaf (w 210)))
-      (.node (.leaf (lo (f65 62))) (.leaf (w 98)) (.leaf (w 162)) (.leaf (w 226)))
-      (.node (.leaf (lo (f65 61))) (.leaf (w 114)) (.leaf (w 178)) (.leaf (w 242)))
-    )
-    (.node
-      (.node (.leaf ((hi (f65 64) + hi (f65 60)))) (.leaf (lo (f65 52))) (.leaf (w 134)) (.leaf (w
-        198)))
-      (.node (.leaf (hp.lo32)) (.leaf (lo (f65 22))) (.leaf (w 150)) (.leaf (w 214)))
-      (.node (.leaf (lo (f65 0))) (.leaf (w 102)) (.leaf (w 166)) (.leaf (w 230)))
-      (.node (.leaf (lo (f65 51))) (.leaf (w 118)) (.leaf (w 182)) (.leaf (w 246)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 3))) (.leaf (lo (f65 58))) (.leaf (w 138)) (.leaf (w 202)))
-      (.node (.leaf ((w 94).ushiftRight 17)) (.leaf (w 90)) (.leaf (w 154)) (.leaf (w 218)))
-      (.node (.leaf (lo (f65 24))) (.leaf (w 106)) (.leaf (w 170)) (.leaf (w 234)))
-      (.node (.leaf (lo (f65 50))) (.leaf (w 122)) (.leaf (w 186)) (.leaf (w 250)))
-    )
-    (.node
-      (.node (.leaf (((hi (f65 12) + (hi (f65 8) + hi (f65 4))) + (if ((lo (f65 4) + lo (f65
-        8))).ult (lo (f65 8)) then 1#32 else 0#32)))) (.leaf (w 78)) (.leaf (w 142)) (.leaf (w
-        206)))
-      (.node (.leaf (lo (f65 12))) (.leaf (w 94)) (.leaf (w 158)) (.leaf (w 222)))
-      (.node (.leaf (hi (f65 59))) (.leaf (w 110)) (.leaf (w 174)) (.leaf (w 238)))
-      (.node (.leaf (lo (f65 54))) (.leaf (w 126)) (.leaf (w 190)) (.leaf (w 254)))
-    )
-
-@[expose] def sigTree405_3 (w : Nat → BitVec 32) (_s : Fin 9 → BitVec 32)
-    (lo hi : Fin 65 → BitVec 32) (hp : HiProds16) : WordTree4 :=
-  .node
-    (.node
-      (.node (.leaf ((lo (f65 5) + lo (f65 1)))) (.leaf (hi (f65 52))) (.leaf (w 131)) (.leaf (w
-        195)))
-      (.node (.leaf (hp.hi25)) (.leaf ((hi (f65 1) + hi (f65 5)))) (.leaf (w 147)) (.leaf (w 211)))
-      (.node (.leaf (lo (f65 47))) (.leaf (w 99)) (.leaf (w 163)) (.leaf (w 227)))
-      (.node (.leaf (hi (f65 61))) (.leaf (w 115)) (.leaf (w 179)) (.leaf (w 243)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 4))) (.leaf (lo (f65 20))) (.leaf (w 135)) (.leaf (w 199)))
-      (.node (.leaf (lo (f65 55))) (.leaf (hp.hi40)) (.leaf (w 151)) (.leaf (w 215)))
-      (.node (.leaf (hi (f65 51))) (.leaf (w 103)) (.leaf (w 167)) (.leaf (w 231)))
-      (.node (.leaf (hi (f65 54))) (.leaf (w 119)) (.leaf (w 183)) (.leaf (w 247)))
-    )
-    (.node
-      (.node (.leaf (hp.hi32)) (.leaf (lo (f65 57))) (.leaf (w 139)) (.leaf (w 203)))
-      (.node (.leaf (lo (f65 43))) (.leaf (w 91)) (.leaf (w 155)) (.leaf (w 219)))
-      (.node (.leaf (hi (f65 24))) (.leaf (w 107)) (.leaf (w 171)) (.leaf (w 235)))
-      (.node (.leaf (lo (f65 44))) (.leaf (w 123)) (.leaf (w 187)) (.leaf (w 251)))
-    )
-    (.node
-      (.node (.leaf (lo (f65 18))) (.leaf (lo (f65 10))) (.leaf (w 143)) (.leaf (w 207)))
-      (.node (.leaf (lo (f65 17))) (.leaf (w 95)) (.leaf (w 159)) (.leaf (w 223)))
-      (.node (.leaf (hi (f65 50))) (.leaf (w 111)) (.leaf (w 175)) (.leaf (w 239)))
-      (.node (.leaf (hi (f65 53))) (.leaf (w 127)) (.leaf (w 191)) (.leaf (w 255)))
-    )
-
 @[expose] def sigTree405_gen (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32)
     (lo hi : Fin 65 → BitVec 32) (hp : HiProds16) : WordTree4 :=
-  .node (sigTree405_0 w s lo hi hp) (sigTree405_1 w s lo hi hp)
-        (sigTree405_2 w s lo hi hp) (sigTree405_3 w s lo hi hp)
+  .node
+    (.node
+      (.node
+        (.node (.leaf (w 0)) (.leaf (lo (f65 48))) (.leaf (w 128)) (.leaf (w 192)))
+        (.node (.leaf (((if ((lo (f65 3) + lo (f65 7))).ult (lo (f65 7)) then 1#32 else 0#32) +
+          (hi (f65 11) + (hi (f65 7) + hi (f65 3)))))) (.leaf ((w 95).ushiftRight 14))
+          (.leaf (w 144)) (.leaf (w 208)))
+        (.node (.leaf (lo (f65 11))) (.leaf (w 96)) (.leaf (w 160)) (.leaf (w 224)))
+        (.node (.leaf (hi (f65 41))) (.leaf (w 112)) (.leaf (w 176)) (.leaf (w 240))))
+      (.node
+        (.node (.leaf ((hi (f65 63) + hi (f65 55)))) (.leaf (lo (f65 41)))
+          (.leaf (w 132)) (.leaf (w 196)))
+        (.node (.leaf (hp.lo29)) (.leaf (lo (f65 15))) (.leaf (w 148)) (.leaf (w 212)))
+        (.node (.leaf (hi (f65 47))) (.leaf (w 100)) (.leaf (w 164)) (.leaf (w 228)))
+        (.node (.leaf (hi (f65 45))) (.leaf (w 116)) (.leaf (w 180)) (.leaf (w 244))))
+      (.node
+        (.node (.leaf (lo (f65 60))) (.leaf (hi (f65 57))) (.leaf (w 136)) (.leaf (w 200)))
+        (.node (.leaf (s (f9 7))) (.leaf (lo (f65 42))) (.leaf (w 152)) (.leaf (w 216)))
+        (.node (.leaf (hi (f65 0))) (.leaf (w 104)) (.leaf (w 168)) (.leaf (w 232)))
+        (.node (.leaf (hi (f65 48))) (.leaf (w 120)) (.leaf (w 184)) (.leaf (w 248))))
+      (.node
+        (.node (.leaf (hi (f65 42))) (.leaf (lo (f65 56))) (.leaf (w 140)) (.leaf (w 204)))
+        (.node (.leaf (hi (f65 43))) (.leaf (w 92)) (.leaf (w 156)) (.leaf (w 220)))
+        (.node (.leaf (hi (f65 21))) (.leaf (w 108)) (.leaf (w 172)) (.leaf (w 236)))
+        (.node (.leaf (lo (f65 45))) (.leaf (w 124)) (.leaf (w 188)) (.leaf (w 252)))))
+    (.node
+      (.node
+        (.node (.leaf (w 1)) (.leaf (hi (f65 58))) (.leaf (w 129)) (.leaf (w 193)))
+        (.node (.leaf (((hi (f65 1) + hi (f65 5)) +
+          (if ((lo (f65 5) + lo (f65 1))).ult (lo (f65 5)) then 1#32 else 0#32))))
+          (.leaf (lo (f65 21))) (.leaf (w 145)) (.leaf (w 209)))
+        (.node (.leaf (hi (f65 46))) (.leaf (w 97)) (.leaf (w 161)) (.leaf (w 225)))
+        (.node (.leaf (hi (f65 62))) (.leaf (w 113)) (.leaf (w 177)) (.leaf (w 241))))
+      (.node
+        (.node (.leaf (0x1fffffff#32)) (.leaf (lo (f65 53))) (.leaf (w 133)) (.leaf (w 197)))
+        (.node (.leaf (((hi (f65 19) + hi (f65 23)) +
+          (if ((lo (f65 19) + lo (f65 23))).ult (lo (f65 23)) then 1#32 else 0#32))))
+          (.leaf (hi (f65 20))) (.leaf (w 149)) (.leaf (w 213)))
+        (.node (.leaf (lo (f65 46))) (.leaf (w 101)) (.leaf (w 165)) (.leaf (w 229)))
+        (.node (.leaf (hi (f65 44))) (.leaf (w 117)) (.leaf (w 181)) (.leaf (w 245))))
+      (.node
+        (.node (.leaf (lo (f65 14))) (.leaf (hi (f65 56))) (.leaf (w 137)) (.leaf (w 201)))
+        (.node (.leaf (lo (f65 64))) (.leaf (hp.lo40)) (.leaf (w 153)) (.leaf (w 217)))
+        (.node (.leaf (hi (f65 16))) (.leaf (w 105)) (.leaf (w 169)) (.leaf (w 233)))
+        (.node (.leaf (hi (f65 49))) (.leaf (w 121)) (.leaf (w 185)) (.leaf (w 249))))
+      (.node
+        (.node (.leaf ((((hi (f65 13) + hi (f65 9)) + hi (f65 17)) +
+          (if ((lo (f65 9) + lo (f65 13))).ult (lo (f65 13)) then 1#32 else 0#32))))
+          (.leaf (w 77)) (.leaf (w 141)) (.leaf (w 205)))
+        (.node (.leaf (lo (f65 63))) (.leaf (w 93)) (.leaf (w 157)) (.leaf (w 221)))
+        (.node (.leaf (lo (f65 16))) (.leaf (w 109)) (.leaf (w 173)) (.leaf (w 237)))
+        (.node (.leaf (lo (f65 59))) (.leaf (w 125)) (.leaf (w 189)) (.leaf (w 253)))))
+
+    (.node
+      (.node
+        (.node (.leaf (w 2)) (.leaf (lo (f65 49))) (.leaf (w 130)) (.leaf (w 194)))
+        (.node (.leaf (lo (f65 19))) (.leaf (hi (f65 15))) (.leaf (w 146)) (.leaf (w 210)))
+        (.node (.leaf (lo (f65 62))) (.leaf (w 98)) (.leaf (w 162)) (.leaf (w 226)))
+        (.node (.leaf (lo (f65 61))) (.leaf (w 114)) (.leaf (w 178)) (.leaf (w 242))))
+      (.node
+        (.node (.leaf ((hi (f65 64) + hi (f65 60)))) (.leaf (lo (f65 52)))
+          (.leaf (w 134)) (.leaf (w 198)))
+        (.node (.leaf (hp.lo32)) (.leaf (lo (f65 22))) (.leaf (w 150)) (.leaf (w 214)))
+        (.node (.leaf (lo (f65 0))) (.leaf (w 102)) (.leaf (w 166)) (.leaf (w 230)))
+        (.node (.leaf (lo (f65 51))) (.leaf (w 118)) (.leaf (w 182)) (.leaf (w 246))))
+      (.node
+        (.node (.leaf (lo (f65 3))) (.leaf (lo (f65 58))) (.leaf (w 138)) (.leaf (w 202)))
+        (.node (.leaf ((w 94).ushiftRight 17)) (.leaf (w 90)) (.leaf (w 154)) (.leaf (w 218)))
+        (.node (.leaf (lo (f65 24))) (.leaf (w 106)) (.leaf (w 170)) (.leaf (w 234)))
+        (.node (.leaf (lo (f65 50))) (.leaf (w 122)) (.leaf (w 186)) (.leaf (w 250))))
+      (.node
+        (.node (.leaf (((hi (f65 12) + (hi (f65 8) + hi (f65 4))) +
+          (if ((lo (f65 4) + lo (f65 8))).ult (lo (f65 8)) then 1#32 else 0#32))))
+          (.leaf (w 78)) (.leaf (w 142)) (.leaf (w 206)))
+        (.node (.leaf (lo (f65 12))) (.leaf (w 94)) (.leaf (w 158)) (.leaf (w 222)))
+        (.node (.leaf (hi (f65 59))) (.leaf (w 110)) (.leaf (w 174)) (.leaf (w 238)))
+        (.node (.leaf (lo (f65 54))) (.leaf (w 126)) (.leaf (w 190)) (.leaf (w 254)))))
+    (.node
+      (.node
+        (.node (.leaf ((lo (f65 5) + lo (f65 1)))) (.leaf (hi (f65 52)))
+          (.leaf (w 131)) (.leaf (w 195)))
+        (.node (.leaf (hp.hi25)) (.leaf ((hi (f65 1) + hi (f65 5))))
+          (.leaf (w 147)) (.leaf (w 211)))
+        (.node (.leaf (lo (f65 47))) (.leaf (w 99)) (.leaf (w 163)) (.leaf (w 227)))
+        (.node (.leaf (hi (f65 61))) (.leaf (w 115)) (.leaf (w 179)) (.leaf (w 243))))
+      (.node
+        (.node (.leaf (lo (f65 4))) (.leaf (lo (f65 20))) (.leaf (w 135)) (.leaf (w 199)))
+        (.node (.leaf (lo (f65 55))) (.leaf (hp.hi40)) (.leaf (w 151)) (.leaf (w 215)))
+        (.node (.leaf (hi (f65 51))) (.leaf (w 103)) (.leaf (w 167)) (.leaf (w 231)))
+        (.node (.leaf (hi (f65 54))) (.leaf (w 119)) (.leaf (w 183)) (.leaf (w 247))))
+      (.node
+        (.node (.leaf (hp.hi32)) (.leaf (lo (f65 57))) (.leaf (w 139)) (.leaf (w 203)))
+        (.node (.leaf (lo (f65 43))) (.leaf (w 91)) (.leaf (w 155)) (.leaf (w 219)))
+        (.node (.leaf (hi (f65 24))) (.leaf (w 107)) (.leaf (w 171)) (.leaf (w 235)))
+        (.node (.leaf (lo (f65 44))) (.leaf (w 123)) (.leaf (w 187)) (.leaf (w 251))))
+      (.node
+        (.node (.leaf (lo (f65 18))) (.leaf (lo (f65 10))) (.leaf (w 143)) (.leaf (w 207)))
+        (.node (.leaf (lo (f65 17))) (.leaf (w 95)) (.leaf (w 159)) (.leaf (w 223)))
+        (.node (.leaf (hi (f65 50))) (.leaf (w 111)) (.leaf (w 175)) (.leaf (w 239)))
+        (.node (.leaf (hi (f65 53))) (.leaf (w 127)) (.leaf (w 191)) (.leaf (w 255)))))
 
 @[expose] def sigRegsOvs405_gen (mulSp : BitVec 32) (lo hi : Fin 65 → BitVec 32)
     (hp : HiProds16) : List (Reg × RVal) :=

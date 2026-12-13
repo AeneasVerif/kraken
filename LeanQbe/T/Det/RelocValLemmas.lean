@@ -44,11 +44,11 @@ end
 /-! ## 1. BitVec, Divisibility, and `Kraken.Mem 64` Helpers -/
 
 public theorem bv64_shift_add (b1 b2 off : BitVec 64) :
-    b1 + off + (b2 - b1) = b2 + off := by
-  bv_omega
+    b1 + off + (b2 - b1) = b2 + off :=
+  DetGrind.bv64_shift_add b1 b2 off
 
-public theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x := by
-  bv_omega
+public theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x :=
+  BitVec.add_sub_cancel x d
 
 private theorem dvd_step_lift {x lo₁ lo₂ s₁ s₂ : Nat}
     (hlo : lo₂ ≤ lo₁) (hx : lo₁ ≤ x) (h1 : s₁ ∣ (x - lo₁))
@@ -413,18 +413,20 @@ public theorem nat_ofBytes_toBytes_bits {n : Nat} (v : BitVec n) :
 public theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind}
     {t : Ty} {v₁ v₂ : Val t} (hns : k.isScal = false) (h : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     t = i64 := by
-  cases k with
-  | scal _ => cases hns
-  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
-  | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
-    cases t with
-    | bits n =>
-      by_cases hn : n = 64
-      · exact hn ▸ rfl
-      · delta ValRel ValRel.match_1 ScalRel._sparseCasesOn_1 at h
-        dsimp only at h
-        simp only [hn, ↓reduceDIte] at h
-    | _ => delta ValRel ValRel.match_1 ScalRel._sparseCasesOn_1 at h; cases h
+  by_cases ht : t = i64
+  · exact ht
+  · have hno : ∀ (a b : Val (.bits 64)), t = .bits 64 → v₁ ≍ a → v₂ ≍ b → False :=
+      fun _ _ he _ _ => ht he
+    cases k with
+    | scal _ => cases hns
+    | ptr => rw [ValRel.eq_3 _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | hdr => rw [ValRel.eq_5 _ _ _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | optPtr => rw [ValRel.eq_7 _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | optHdr => rw [ValRel.eq_9 _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | optPtrOff => rw [ValRel.eq_11 _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | wrapLimit => rw [ValRel.eq_13 _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | codePtr => rw [ValRel.eq_15 _ _ _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
+    | optCodePtr => rw [ValRel.eq_17 _ _ _ _ _ _ _ _ _ _ hno] at h; exact False.elim h
 
 public theorem ValRel.of_totalCap_of_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
@@ -647,7 +649,11 @@ public theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ 
         rcases hle with ⟨rfl, hb⟩; rcases h with ⟨hr, h0 | ⟨off, hoff, rfl, rfl⟩⟩
         · exact ⟨hr, Or.inl h0⟩
         · exact ⟨hr, Or.inr ⟨off, by
-            cases b₁ <;> cases b₂ <;> simp_all <;> omega, rfl, rfl⟩⟩
+            cases b₁ <;> cases b₂
+            · exact hoff
+            · rcases hb with h | h <;> cases h
+            · simp only [↓reduceIte] at hoff ⊢; omega
+            · exact hoff, rfl, rfl⟩⟩
       | optPtrOff r₂ =>
         obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
         rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨off, _, rfl, rfl⟩⟩

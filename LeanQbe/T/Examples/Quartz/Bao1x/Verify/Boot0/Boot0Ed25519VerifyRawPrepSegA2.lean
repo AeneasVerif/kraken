@@ -1006,7 +1006,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
                 simp [show ¬(pos0 + msg.length + i < pos0) by omega,
                       show ¬(pos0 + (msg.length + i) < pos0) by omega,
                       show ¬(pos0 + (msg.length + i) < pos0 + msg.length) by omega])]
-        ac_rfl
+        sep_perm
       obtain ⟨calJ, hCJ⟩ := cal16_merge_vr spF cal16W cal4'
       refine ⟨_, s5, calJ, bufF, [], (hB3.trans hB4).trans hB5,
         by rw [hL5, hL4, hL3, hL2, hL1]; rfl,
@@ -1054,9 +1054,9 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
           (get_eq_of_rf hR2 hS0_1) (get_eq_of_rf hR2 hS2_1) (get_eq_of_rf hR2 hS3_1)
           (get_eq_of_rf hR2 hS4_1) (get_eq_of_rf hR2 hS5_1) (get_eq_of_rf hR2 hS6_1)
           (get_eq_of_rf hR2 hS7_1) hSpAl hSpSr hCalAl hCalSr
-          (by rw [hD2]; exact (congrFun (by dsimp only [frU0, frGe]; ac_rfl) _).mp hM1)
+          (by rw [hD2]; dsimp only [frU0, frGe] at *; fperm hM1)
       exact ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, by rw [hLJ, hL2, hL1], hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ,
-        hS0J, hS2J, hS3J, hS7J, hLyJ, hBufJ, (congrFun (by dsimp only [frGe]; ac_rfl) _).mp hMJ⟩
+        hS0J, hS2J, hS3J, hS7J, hLyJ, hBufJ, by dsimp only [frGe] at *; fperm hMJ⟩
   -- Join point `0x6001_2ed4`: `SB s0, 168(sp)` + `memcpy(spF + 2416, spF + 8, 168)`
   obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ, hS0J, hS2J, hS3J,
     hS7J, hLyJ, hBufJ, hMJ⟩ := hAtJoin
