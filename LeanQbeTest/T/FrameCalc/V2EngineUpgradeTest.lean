@@ -862,6 +862,67 @@ private theorem v27_mid_wp_foldpk_safeguard_test (Γ : Env) (X : XPost)
       simp only [List.getElem_set_self] at *
       grind
 
+/-! ## 5c. V2.8 Regression Test: Single-Wrapped `OfNat.ofNat` on Immediate Shifts -/
+
+private def v28ShiftBranchProg : Func [i64, i64] [i64] := fun _V _L (rem, d, ()) =>
+  Expr.let_ (op2 (.lshr i64) (Arg.var rem) (Arg.imm 63#64)) fun hi =>
+  Expr.let_ (op2 (.shl i64) (Arg.var rem) (Arg.imm 1#64)) fun sh =>
+  Expr.let_ (op2 (.cmp .eq i64 .bool) (Arg.var hi.fst) (Arg.imm 0#64)) fun isZ =>
+  Expr.jnz (Arg.var isZ.fst)
+    (Expr.ret (Arg.var sh.fst, ()))
+    (Expr.let_ (op2 (.sub i64) (Arg.var sh.fst) (Arg.var d)) fun sub =>
+     Expr.ret (Arg.var sub.fst, ()))
+
+private theorem v28_shift_imm_single_ofnat_test (Γ : Env) (X : XPost)
+    (rem d : BitVec 64) (Q : Post [i64]) (m : Mem 64)
+    (hQ : Q (if rem >>> 63 = 0#64 then rem <<< 1 else (rem <<< 1) - d, ()) m) :
+    Func.wp Γ v28ShiftBranchProg (rem, d, ()) m Q X := by
+  unfold Func.wp v28ShiftBranchProg
+  sym =>
+    fsteps
+    all_goals ftactic =>
+      run_tac Lean.Elab.Tactic.withMainContext do
+        let noDoubleOfNat (e : Lean.Expr) : Bool :=
+          (e.find? fun s => s.isAppOfArity ``OfNat.ofNat 3 &&
+            (s.getArg! 1).consumeMData.isAppOfArity ``OfNat.ofNat 3).isNone
+        let some dHc := (← Lean.MonadLCtx.getLCtx).findFromUserName? `hc
+          | throwError "V2.8 regression: expected `hc` branch hypothesis"
+        unless noDoubleOfNat dHc.type && noDoubleOfNat (← Lean.Elab.Tactic.getMainTarget) do
+          throwError "V2.8 regression: double-wrapped `OfNat.ofNat` in shift branch"
+      simp only [hc, ↓reduceIte] at hQ
+      exact hQ
+
+/-! ## 5d. V2.8 Regression Tests: Forward `lctx` Order & Branching-`Exists` Safe `wnf_omega` -/
+
+private structure V28DummyObj where
+  addr : BitVec 64
+  rc : BitVec 32
+
+private theorem v28_wnf_omega_branching_exists_forward_order_test
+    (n v arr : BitVec 64) (stRem st1Rem allocB maxCap : Nat) (objs : List V28DummyObj)
+    (Pclosed : Prop) (_hfree : Pclosed ∨ allocB ≤ stRem)
+    (_ha0 : arr ≠ 0#64) (_ha8 : arr.toNat % 8 = 0)
+    (_hrem1 : st1Rem ≤ stRem) (_hrem2 : stRem - allocB ≤ st1Rem)
+    (_hcap : (n >>> (1 : Nat)).toNat ≤ maxCap)
+    (h1 : ¬ (1 : BitVec 64).toNat < (n >>> (1 : BitVec 64)).toNat)
+    (h2 : (n >>> (1 : BitVec 64)) ≠ 0#64)
+    (_h0pre : (n >>> (1 : Nat)).toNat = 0 ∧ v ≠ 0#64 ∧ v &&& 1#64 = 0#64 →
+      ∃ o : V28DummyObj, o ∈ objs ∧ o.addr = v ∧ (o.rc = 1#32 → Pclosed))
+    (_hgtpre : 1 < (n >>> (1 : Nat)).toNat ∧ v ≠ 0#64 ∧ v &&& 1#64 = 0#64 →
+      ∃ o : V28DummyObj, o ∈ objs ∧ o.addr = v ∧
+        (o.rc ≠ 0#32 ∧ 2147483647 - o.rc.toNat < (n >>> (1 : Nat)).toNat - 1 → Pclosed)) :
+    (n >>> (1 : BitVec 64)).toNat = 1 := by
+  let cntBv : BitVec 64 := n >>> (1 : Nat)
+  let cnt : Nat := cntBv.toNat
+  have _hpos : 1 ≤ cnt := Nat.pos_of_ne_zero (fun h0 => h2 (BitVec.eq_of_toNat_eq h0))
+  have _ : cnt = cnt := rfl
+  wnf_omega
+
+private theorem v28_wnf_omega_branching_exists_completeness_test
+    (a : Nat) (ha : 0 < a) (heven : 0 < a → ∃ k : Nat, a = 2 * k + 1) :
+    a % 2 = 1 := by
+  wnf_omega
+
 /-! ## 6. `#assert_std3` Kernel Purity Audit -/
 
 #assert_std3 LeanQbe.T.FC.sepPick_eq_of_perm
@@ -885,7 +946,10 @@ private theorem v27_mid_wp_foldpk_safeguard_test (Γ : Env) (X : XPost)
   ``v27_wnf_omega_ignores_cont_and_spatial_test,
   ``v27_setlens_nonwrapper_unfocus_compat_test, ``v27_framecalc_setlens_set_bridge_test,
   ``v27_multi_return_tuple_fjoin_test, ``v27_fjump_packed_cont_fst_test,
-  ``v27_mid_wp_foldpk_safeguard_test
+  ``v27_mid_wp_foldpk_safeguard_test,
+  ``v28_shift_imm_single_ofnat_test,
+  ``v28_wnf_omega_branching_exists_forward_order_test,
+  ``v28_wnf_omega_branching_exists_completeness_test
 ]
 
 end LeanQbeTest.T.FrameCalc.V2EngineUpgradeTest

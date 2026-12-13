@@ -1718,6 +1718,67 @@ private def collectOmegaBoundFacts (propTypes : Array Expr) : MetaM (List Expr) 
   for ty in propTypes do if exprHasWordTerm ty then visitOmegaExpr seenRef extraRef visitRef ty
   extraRef.get
 
+private partial def hasExistsSubprop (ty : Expr) : Bool :=
+  let ty := ty.consumeMData
+  if ty.isAppOfArity ``Exists 2 then true
+  else if ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Or 2 || ty.isAppOfArity ``Iff 2 then
+    hasExistsSubprop (ty.getArg! 0) || hasExistsSubprop (ty.getArg! 1)
+  else if let some inner := ty.not? then hasExistsSubprop inner
+  else if let .forallE _ d b _ := ty then
+    !b.hasLooseBVars && (hasExistsSubprop d || hasExistsSubprop b)
+  else false
+
+private partial def hasBranchingExists (ty : Expr) (neg : Bool := false) : Bool :=
+  let ty := ty.consumeMData
+  if let some inner := ty.not? then
+    hasBranchingExists inner (!neg)
+  else if !neg then
+    if ty.isAppOfArity ``And 2 then
+      hasBranchingExists (ty.getArg! 0) false || hasBranchingExists (ty.getArg! 1) false
+    else if ty.isAppOfArity ``Exists 2 then
+      match (ty.getArg! 1).consumeMData with
+      | .lam _ _ b _ => hasBranchingExists b false
+      | _ => false
+    else if ty.isAppOfArity ``Or 2 || ty.isAppOfArity ``Iff 2 then
+      hasExistsSubprop (ty.getArg! 0) || hasExistsSubprop (ty.getArg! 1)
+    else if let .forallE _ d b _ := ty then
+      !b.hasLooseBVars && (hasExistsSubprop d || hasExistsSubprop b)
+    else false
+  else
+    if ty.isAppOfArity ``Or 2 then
+      hasBranchingExists (ty.getArg! 0) true || hasBranchingExists (ty.getArg! 1) true
+    else if let .forallE _ d b _ := ty then
+      !b.hasLooseBVars && (hasBranchingExists d false || hasBranchingExists b true)
+    else if ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Iff 2 then
+      hasExistsSubprop (ty.getArg! 0) || hasExistsSubprop (ty.getArg! 1)
+    else false
+
+private def isIgnoredOmegaHyp (ty : Expr) : MetaM Bool := do
+  let fn := ty.getAppFn
+  let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
+    !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
+  if maybeSpatial && (← FC.isSpatialHyp ty) then return true
+  isWpOrJoinHyp ty
+
+private def runOmegaSafe (mkCorePrefix : MetaM (List Expr)) (coreFacts : List Expr)
+    (mkExtraPrefix : MetaM (List Expr)) (extraFacts : List Expr) (g : MVarId) : MetaM Unit := do
+  if extraFacts.isEmpty then
+    Elab.Tactic.Omega.omega ((← mkCorePrefix) ++ coreFacts) g
+    return
+  let saved ← saveState
+  try
+    Elab.Tactic.Omega.omega ((← mkCorePrefix) ++ coreFacts) g
+  catch coreErr =>
+    saved.restore
+    try
+      -- Place branching-`Exists` hyps before `coreFacts` so Omega's LIFO `disjunctions` stack
+      -- splits `coreFacts` and the negated goal first; discard any upstream Lean `Omega`
+      -- `CanonM`/`Exists.choose` dangling-fvar failure so `coreErr` is preserved cleanly.
+      Elab.Tactic.Omega.omega ((← mkExtraPrefix) ++ extraFacts ++ coreFacts) g
+    catch _ =>
+      saved.restore
+      throw coreErr
+
 /-- Close `mvarId` via Tier-1 fast-path, then FVar-relevance-filtered `Omega.omega`, with
 full non-spatial `boundFacts ++ facts` fallback. -/
 public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
@@ -1728,8 +1789,12 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
   let some g ← mvarId.falseOrByContra | return
   g.withContext do
     let lctx ← getLCtx
-    let mut allFacts : List Expr := []; let mut allPropTypes : Array Expr := #[origTarget]
-    let mut goalFacts : Array (Expr × Expr) := #[]
+    let mut allCoreFacts : Array Expr := #[]
+    let mut allCorePropTypes : Array Expr := #[origTarget]
+    let mut allExtraFacts : Array Expr := #[]
+    let mut allExtraPropTypes : Array Expr := #[]
+    let mut groundHyps : Array (Expr × Expr) := #[]
+    let mut goalHyps : Array (Expr × Expr) := #[]
     let mut candHyps : Array (Array FVarId × (Expr × Expr)) := #[]
     let mut relSeed : FVarIdSet := initArr.foldl (·.insert ·) {}
     for d in lctx do
@@ -1737,31 +1802,36 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
       let ty ← instantiateMVars d.type
       if !(← isProp ty) then continue
       let isGoalHyp := !origLCtx.contains d.fvarId
-      if !isGoalHyp then
-        let fn := ty.getAppFn
-        let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
-          !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
-        if maybeSpatial && (← FC.isSpatialHyp ty) then continue
-        if ← isWpOrJoinHyp ty then continue
-      allFacts := d.toExpr :: allFacts; allPropTypes := allPropTypes.push ty
+      if !isGoalHyp && (← isIgnoredOmegaHyp ty) then continue
+      if !isGoalHyp && hasBranchingExists ty then
+        allExtraFacts := allExtraFacts.push d.toExpr
+        allExtraPropTypes := allExtraPropTypes.push ty
+        continue
+      allCoreFacts := allCoreFacts.push d.toExpr
+      allCorePropTypes := allCorePropTypes.push ty
       if isGoalHyp then
         let fvs ← collectExprDataFVars lctx ty
-        relSeed := fvs.foldl (·.insert ·) relSeed; goalFacts := goalFacts.push (d.toExpr, ty)
+        relSeed := fvs.foldl (·.insert ·) relSeed
+        goalHyps := goalHyps.push (d.toExpr, ty)
       else if ← isOmegaRelProp ty then
         let fvs ← collectExprDataFVars lctx ty
-        if fvs.isEmpty then goalFacts := goalFacts.push (d.toExpr, ty)
+        if fvs.isEmpty then groundHyps := groundHyps.push (d.toExpr, ty)
         else candHyps := candHyps.push (fvs, (d.toExpr, ty))
     if !relSeed.isEmpty then
       let (relPicked, _) := closeRelFVars relSeed candHyps
-      if goalFacts.size + relPicked.size < allFacts.length then
-        let mut relFacts : List Expr := []; let mut relPropTypes : Array Expr := #[origTarget]
-        for (e, ty) in goalFacts ++ relPicked do
-          relFacts := e :: relFacts; relPropTypes := relPropTypes.push ty
+      if groundHyps.size + relPicked.size + goalHyps.size < allCoreFacts.size then
+        let mut relFacts : Array Expr := #[]
+        let mut relPropTypes : Array Expr := #[origTarget]
+        for (e, ty) in groundHyps ++ relPicked ++ goalHyps do
+          relFacts := relFacts.push e; relPropTypes := relPropTypes.push ty
         let saved ← saveState
         try
-          Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts relPropTypes) ++ relFacts) g; return
+          Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts relPropTypes) ++ relFacts.toList) g
+          return
         catch _ => saved.restore
-    Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts allPropTypes) ++ allFacts) g
+    runOmegaSafe
+      (collectOmegaBoundFacts allCorePropTypes) allCoreFacts.toList
+      (collectOmegaBoundFacts (allCorePropTypes ++ allExtraPropTypes)) allExtraFacts.toList g
 
 private def runRawOmegaMeta (mvarId : MVarId) : MetaM Unit := do
   if ← withReducibleAndInstances mvarId.assumptionCore then return
@@ -1770,19 +1840,18 @@ private def runRawOmegaMeta (mvarId : MVarId) : MetaM Unit := do
   let some g ← mvarId.falseOrByContra | return
   g.withContext do
     let lctx ← getLCtx
-    let mut facts : List Expr := []
+    let mut coreFacts : Array Expr := #[]
+    let mut extraFacts : Array Expr := #[]
     for d in lctx do
       if d.isImplementationDetail || d.isAuxDecl then continue
       let ty ← instantiateMVars d.type
       if !(← isProp ty) then continue
       if origLCtx.contains d.fvarId then
-        let fn := ty.getAppFn
-        let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
-          !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
-        if maybeSpatial && (← FC.isSpatialHyp ty) then continue
-        if ← isWpOrJoinHyp ty then continue
-      facts := d.toExpr :: facts
-    Elab.Tactic.Omega.omega facts g
+        if ← isIgnoredOmegaHyp ty then continue
+        if hasBranchingExists ty then
+          extraFacts := extraFacts.push d.toExpr; continue
+      coreFacts := coreFacts.push d.toExpr
+    runOmegaSafe (pure []) coreFacts.toList (pure []) extraFacts.toList g
 
 private def tryCloseOmegaMeta (mvarId : MVarId) : MetaM (Option Exception) := do
   let saved ← Meta.saveState
