@@ -754,6 +754,224 @@ private def r127PosSiblingSrc : String := "
     return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3;
   }"
 
+private def r128NegCases : List (String × Bool) := [
+  ("R128 P0-1 id_box(make_box(x)) inside wrap", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static struct Box make_box(uint32_t * x) {
+      struct Box b = { 0 };
+      b.p = x;
+      return b;
+    }
+    static struct Box id_box(struct Box z) { return z; }
+    static void wrap(uint32_t * x) {
+      struct Box b = id_box(make_box(x));
+      *(b.p) = 99u;
+    }
+    uint32_t bad(void) {
+      wrap((uint32_t *)kArr);
+      return kArr[0];
+    }" "to mutating call 'wrap'"),
+  ("R128 P0-1 write_via_pun(make_box(*pp))", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static struct Box make_box(uint32_t * x) {
+      struct Box b = { 0 };
+      b.p = x;
+      return b;
+    }
+    static void write_via_pun(struct Box b) {
+      uint32_t * q = *(uint32_t **)&b;
+      *q = 99u;
+    }
+    static void wrap(uint32_t ** pp) {
+      write_via_pun(make_box(*pp));
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      wrap(&ro);
+      return kArr[0];
+    }" "to mutating call 'wrap'"),
+  ("R128 P0-1 write_via_pun(id_box(make_box(kArr)))", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static struct Box make_box(uint32_t * x) {
+      struct Box b = { 0 };
+      b.p = x;
+      return b;
+    }
+    static struct Box id_box(struct Box z) { return z; }
+    static void write_via_pun(struct Box b) {
+      uint32_t * q = *(uint32_t **)&b;
+      *q = 99u;
+    }
+    uint32_t bad(void) {
+      write_via_pun(id_box(make_box((uint32_t *)kArr)));
+      return kArr[0];
+    }" "to mutating call 'write_via_pun'"),
+  ("R128 P0-2 copy_sub(&out, &o) 16B struct offset-8 subfield", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Sub { uint64_t ok; uint32_t * p; };
+    static void copy_sub(struct Sub * dst, struct Sub * src) { *dst = *src; }
+    uint32_t bad(void) {
+      struct Sub o = { 0 };
+      o.p = (uint32_t *)kArr;
+      struct Sub out = { 0 };
+      copy_sub(&out, &o);
+      *(out.p) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R128 P0-2 wrap_copy(&out) 16B struct offset-8 subfield", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Sub { uint64_t ok; uint32_t * p; };
+    static void copy_sub(struct Sub * dst, struct Sub * src) { *dst = *src; }
+    static void wrap_copy(struct Sub * dst) {
+      struct Sub o = { 0 };
+      o.p = (uint32_t *)kArr;
+      copy_sub(dst, &o);
+    }
+    uint32_t bad(void) {
+      struct Sub out = { 0 };
+      wrap_copy(&out);
+      *(out.p) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R128 P0-2 derefMutSegs punning 16B struct offset-8", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Sub { uint64_t ok; uint32_t * p; };
+    static void write_pun2(struct Sub ** pp) {
+      uint32_t * q = *(uint32_t **)((uint64_t)(*pp) + 8ULL);
+      *q = 99u;
+    }
+    uint32_t bad(void) {
+      struct Sub s = { 0 };
+      s.p = (uint32_t *)kArr;
+      struct Sub * ps = &s;
+      write_pun2(&ps);
+      return kArr[0];
+    }" "to mutating call 'write_pun2'"),
+  ("R128 P0-3 *((*pp)->arr[0]) = 99u embedded array field", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct S { uint32_t * arr[2]; };
+    static void write_arr2(struct S ** pp) { *((*pp)->arr[0]) = 99u; }
+    uint32_t bad(void) {
+      struct S s = { 0 };
+      s.arr[0] = (uint32_t *)kArr;
+      struct S * ps = &s;
+      write_arr2(&ps);
+      return kArr[0];
+    }" "to mutating call 'write_arr2'"),
+  ("R128 P0-3 *(s.arr[0]) = 99u by-value struct array field", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct S { uint32_t * arr[2]; };
+    static void write_arr_val(struct S s) { *(s.arr[0]) = 99u; }
+    uint32_t bad(void) {
+      struct S s = { 0 };
+      s.arr[0] = (uint32_t *)kArr;
+      write_arr_val(s);
+      return kArr[0];
+    }" "to mutating call 'write_arr_val'"),
+  ("R128 P0-4 union FnPun u.fp2 = write_u32; u.fp1((uint64_t)kArr)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    union FnPun { void (*fp1)(uint64_t); void (*fp2)(uint32_t *); };
+    static void write_u32(uint32_t * p) { *p = 99u; }
+    uint32_t bad(void) {
+      union FnPun u = { 0 };
+      u.fp2 = write_u32;
+      u.fp1((uint64_t)kArr);
+      return kArr[0];
+    }" "read-only"),
+  ("R128 P0-4 union FnPun ret mismatch u64 vs void", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    union FnPun2 { uint64_t (*fp1)(uint64_t); void (*fp2)(uint32_t *); };
+    static void write_u32(uint32_t * p) { *p = 99u; }
+    uint32_t bad(void) {
+      union FnPun2 u = { 0 };
+      u.fp2 = write_u32;
+      (void)u.fp1((uint64_t)kArr);
+      return kArr[0];
+    }" "read-only"),
+  ("R128 P1-1 intermediate star *p.pp in roVars & roMemRanges", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * q; };
+    struct Outer { struct Inner * pp; };
+    static const struct Inner kIn = { (uint32_t *)kArr };
+    static void write_inner_q(struct Outer * p) { *(p->pp->q) = 99u; }
+    static void wrap(struct Outer * p) {
+      p->pp = (struct Inner *)&kIn;
+      write_inner_q(p);
+    }
+    uint32_t bad(void) {
+      struct Outer o = { 0 };
+      wrap(&o);
+      return kArr[0];
+    }" "read-only"),
+  ("R128 P1-1 extern source intermediate star *p.pp", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * q; };
+    struct Outer { struct Inner * pp; };
+    static const struct Inner kIn = { (uint32_t *)kArr };
+    extern struct Outer * ext_get_outer(void);
+    static void write_inner_q(struct Outer * p) { *(p->pp->q) = 99u; }
+    static void wrap_ext(struct Outer * p) {
+      p->pp = (struct Inner *)&kIn;
+      write_inner_q(p);
+    }
+    uint32_t bad(void) {
+      struct Outer * p = ext_get_outer();
+      wrap_ext(p);
+      return kArr[0];
+    }" "read-only")
+]
+
+private def r128PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct Sub { uint32_t * ok; uint32_t * p; };
+  struct SArr { uint32_t * w; uint32_t * arr[2]; };
+  struct Box { uint32_t * ok; uint32_t * p; };
+  static void copy_sub(struct Sub * dst, struct Sub * src) { *dst = *src; }
+  static void write_arr2(struct SArr ** pp) { *((*pp)->arr[0]) = 22u; }
+  static struct Box make_box(uint32_t * p, uint32_t * ok) {
+    struct Box b = { 0 };
+    b.p = p;
+    b.ok = ok;
+    return b;
+  }
+  static struct Box id_box(struct Box z) { return z; }
+  uint64_t test_r128_pos_sibling(uint64_t x) {
+    uint32_t loc1 = (uint32_t)x;
+    struct Sub o = { 0 };
+    o.ok = &loc1;
+    o.p = (uint32_t *)kArr;
+    struct Sub out = { 0 };
+    copy_sub(&out, &o);
+    *(out.ok) = 11u;
+    uint32_t loc2 = 0u;
+    struct SArr sa = { 0 };
+    sa.w = (uint32_t *)kArr;
+    sa.arr[0] = &loc2;
+    struct SArr * psa = &sa;
+    write_arr2(&psa);
+    uint32_t loc3 = 0u;
+    struct Box b = id_box(make_box((uint32_t *)kArr, &loc3));
+    *(b.ok) = 33u;
+    return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3 +
+      (uint64_t)(*(out.p)) + (uint64_t)(*(sa.w)) + (uint64_t)(*(b.p));
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -761,6 +979,9 @@ private def r127PosSiblingSrc : String := "
   for (lbl, ok) in r127NegCases do
     if !ok then
       throw <| IO.userError s!"R127 expected rejection failed: {lbl}"
+  for (lbl, ok) in r128NegCases do
+    if !ok then
+      throw <| IO.userError s!"R128 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -782,6 +1003,13 @@ private def r127PosSiblingSrc : String := "
       throw <| IO.userError s!"R127 positive sibling mismatch: got {r}, expected 66"
   | .error e =>
     throw <| IO.userError s!"R127 positive sibling failed: {e}"
+  match runC0Flat1 r128PosSiblingSrc "test_r128_pos_sibling" 7#64 with
+  | .ok r =>
+    -- loc1 = 11, loc2 = 22, loc3 = 33, *(out.p) = 10, *(sa.w) = 10, *(b.p) = 10 => 96
+    if r != 96#64 then
+      throw <| IO.userError s!"R128 positive sibling mismatch: got {r}, expected 96"
+  | .error e =>
+    throw <| IO.userError s!"R128 positive sibling failed: {e}"
 
 end
 
