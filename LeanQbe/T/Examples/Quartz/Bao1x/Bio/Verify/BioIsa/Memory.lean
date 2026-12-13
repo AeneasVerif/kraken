@@ -172,14 +172,28 @@ instructions spanning two 32-bit memory words, `picorv32.v:437-439`). -/
   let hi16 := bioReadHalf cid shared (pc + 2#32)
   hi16 ++ lo16
 
-/-! ## 4. Non-Aliasing Writable Address Predicate (`isFlatBioAddr`) -/
+/-! ## 4. Non-Aliasing Writable Address Predicates (`isFlatRamBioAddr`, `isFlatBioAddr`) -/
 
-/-- Non-aliasing, non-filtered, writable BIO address predicate: either canonical local 4 KiB
-RAM `[0, 0x1000)` or an allowed (unfiltered) BDMA memory/peripheral address.
-On this set `(routeAddr cfg a, a[1:0])` is injective and every write persists uniquely. -/
+/-- Non-aliasing, non-filtered, plain-RAM BIO address predicate: either canonical local 4 KiB
+RAM `[0, 0x1000)` or an allowed (unfiltered) BDMA memory-aperture (`0x6000_0000/29`) address.
+Excludes the BDMA peripheral MMIO window (`0x4000_0000/29`, `bdmaPeri`), where real hardware
+registers may have side effects and are NOT plain RAM. -/
+@[expose] def isFlatRamBioAddr (cfg : FilterConfig) (a : BitVec 32) : Prop :=
+  a.toNat < 0x1000 ∨ routeAddr cfg a = .bdmaMem (a &&& ~~~3#32) false
+
+/-- Backwards-compatible non-aliasing writable BIO address predicate over `BioSharedState`'s
+flat `extMem` model (includes `bdmaPeri` modeled as plain `extMem`; prefer `isFlatRamBioAddr`
+when lifting pure-RAM `Kraken.RISCV` proofs so MMIO peripheral accesses are excluded). -/
 @[expose] def isFlatBioAddr (cfg : FilterConfig) (a : BitVec 32) : Prop :=
   a.toNat < 0x1000 ∨
   routeAddr cfg a = .bdmaPeri (a &&& ~~~3#32) false ∨
   routeAddr cfg a = .bdmaMem  (a &&& ~~~3#32) false
+
+/-- Every plain-RAM BIO address (`isFlatRamBioAddr`) satisfies `isFlatBioAddr`. -/
+theorem isFlatBioAddr_of_isFlatRamBioAddr {cfg : FilterConfig} {a : BitVec 32}
+    (h : isFlatRamBioAddr cfg a) : isFlatBioAddr cfg a := by
+  rcases h with hloc | hmem
+  · exact Or.inl hloc
+  · exact Or.inr (Or.inr hmem)
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
