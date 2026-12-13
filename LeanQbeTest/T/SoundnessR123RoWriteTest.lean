@@ -457,6 +457,187 @@ private def r123NegCases : List (String × Bool) := [
     }" "levels of indirection")
 ]
 
+private def r127NegCases : List (String × Bool) := [
+  ("R127 P0-A capped prefix strip loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint32_t * p; };
+    struct L4 { struct L5 b; };
+    struct L3 { struct L4 a; };
+    struct L2 { struct L3 y; };
+    struct L1 { struct L2 x; };
+    static struct L3 make_inner(uint32_t * q) {
+      struct L3 s = { 0 };
+      s.a.b.p = q;
+      return s;
+    }
+    static struct L1 make_outer(struct L3 z) {
+      struct L1 o = { 0 };
+      o.x.y = z;
+      return o;
+    }
+    static void write_deep(struct L1 w) {
+      if (w.x.y.a.b.p != 0) *(w.x.y.a.b.p) = 99u;
+    }
+    uint32_t bad(void) {
+      uint32_t * q = 0;
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_deep(make_outer(make_inner(q)));
+        q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "to mutating call 'write_deep'"),
+  ("R127 P0-A capped prefix strip wrapper", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint32_t * p; };
+    struct L4 { struct L5 b; };
+    struct L3 { struct L4 a; };
+    struct L2 { struct L3 y; };
+    struct L1 { struct L2 x; };
+    static struct L3 make_inner(uint32_t * q) {
+      struct L3 s = { 0 };
+      s.a.b.p = q;
+      return s;
+    }
+    static struct L1 make_outer(struct L3 z) {
+      struct L1 o = { 0 };
+      o.x.y = z;
+      return o;
+    }
+    static void write_deep(struct L1 w) {
+      if (w.x.y.a.b.p != 0) *(w.x.y.a.b.p) = 99u;
+    }
+    static void wrapper(uint32_t * q) {
+      write_deep(make_outer(make_inner(q)));
+    }
+    uint32_t bad(void) {
+      wrapper((uint32_t *)kArr);
+      return kArr[0];
+    }" "to mutating call 'wrapper'"),
+  ("R127 P0-B wrapper write_p(*pp)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void write_p(uint32_t * p) { *p = 99u; }
+    static void wrapper(uint32_t ** pp) { write_p(*pp); }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      wrapper(&ro);
+      return kArr[0];
+    }" "to mutating call 'wrapper'"),
+  ("R127 P0-B wrapper q = *pp; write_p(q)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void write_p(uint32_t * p) { *p = 99u; }
+    static void wrapper(uint32_t ** pp) {
+      uint32_t * q = *pp;
+      write_p(q);
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      wrapper(&ro);
+      return kArr[0];
+    }" "to mutating call 'wrapper'"),
+  ("R127 P0-B wrapper b.p = *pp; write_box(b)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static void write_box(struct Box b) { *(b.p) = 99u; }
+    static void wrapper(uint32_t ** pp) {
+      struct Box b = { 0 };
+      b.p = *pp;
+      write_box(b);
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      wrapper(&ro);
+      return kArr[0];
+    }" "to mutating call 'wrapper'"),
+  ("R127 P0-C depth-3 write ***ppp = 99u", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void write_p3(uint32_t *** ppp) { ***ppp = 99u; }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      write_p3(&p2);
+      return kArr[0];
+    }" "to mutating call 'write_p3'"),
+  ("R127 P0-C depth-3 field write *((*pp)->p) = 99u", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * w; uint32_t * p; };
+    static void write_box_p2(struct Box ** pp) { *((*pp)->p) = 99u; }
+    uint32_t bad(void) {
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      struct Box * pb = &b;
+      write_box_p2(&pb);
+      return kArr[0];
+    }" "to mutating call 'write_box_p2'"),
+  ("R127 P0-D local struct return b = make_box(****p5)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static struct Box make_box(uint32_t * p) {
+      struct Box b = { 0 };
+      b.p = p;
+      return b;
+    }
+    static struct Box wrap_ret(uint32_t ***** p5) {
+      struct Box b = make_box(****p5);
+      return b;
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      struct Box b = wrap_ret(&p4);
+      *(b.p) = 99u;
+      return kArr[0];
+    }" "levels of indirection"),
+  ("R127 P0-D local struct field b.p = ****p5 write_box(b)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static void write_box(struct Box b) { *(b.p) = 99u; }
+    static void wrap_call(uint32_t ***** p5) {
+      struct Box b = { 0 };
+      b.p = ****p5;
+      write_box(b);
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      wrap_call(&p4);
+      return kArr[0];
+    }" "read-only pointer to mutating call 'write_box'"),
+  ("R127 P2 roArgMayCarryRo .arrow (.unary .deref / .index)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box4 { uint32_t **** p4; };
+    struct Wrap { struct Box4 ** pp; };
+    static struct Wrap make_w(struct Box4 ** pp) {
+      struct Wrap w = { 0 };
+      w.pp = pp;
+      return w;
+    }
+    static void deep_w(uint32_t **** p4) { ****p4 = 99u; }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      struct Box4 b = { 0 };
+      b.p4 = &p3;
+      struct Box4 * pb = &b;
+      deep_w((*(make_w(&pb).pp))->p4);
+      return kArr[0];
+    }" "read-only")
+]
+
 private def r123PosSrc : String := "
   #include <stdint.h>
   static const uint32_t kArr[2] = { 10u, 20u };
@@ -540,10 +721,46 @@ private def r125PosSiblingSrc : String := "
     return (uint64_t)(*(s.a.b.c.d.p)) + (uint64_t)loc;
   }"
 
+private def r127PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct Box { uint32_t * w; uint32_t * p; };
+  static void write_p3(uint32_t *** ppp) { ***ppp = 11u; }
+  static void write_box_p2(struct Box ** pp) { *((*pp)->p) = 22u; }
+  static void write_box_p(struct Box b) { *(b.p) = 33u; }
+  static void wrap_ovf_sibling(uint32_t ***** p5, uint32_t * wp) {
+    struct Box b = { 0 };
+    b.w = ****p5;
+    b.p = wp;
+    write_box_p(b);
+  }
+  uint64_t test_r127_pos_sibling(uint64_t x) {
+    uint32_t loc1 = (uint32_t)x;
+    uint32_t * p1 = &loc1;
+    uint32_t ** p2 = &p1;
+    write_p3(&p2);
+    uint32_t loc2 = 0u;
+    struct Box b = { 0 };
+    b.w = (uint32_t *)kArr;
+    b.p = &loc2;
+    struct Box * pb = &b;
+    write_box_p2(&pb);
+    uint32_t loc3 = 0u;
+    uint32_t * r1 = (uint32_t *)kArr;
+    uint32_t ** r2 = &r1;
+    uint32_t *** r3 = &r2;
+    uint32_t **** r4 = &r3;
+    wrap_ovf_sibling(&r4, &loc3);
+    return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3;
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
       throw <| IO.userError s!"R123 expected rejection failed: {lbl}"
+  for (lbl, ok) in r127NegCases do
+    if !ok then
+      throw <| IO.userError s!"R127 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -558,6 +775,13 @@ private def r125PosSiblingSrc : String := "
       throw <| IO.userError s!"R125 positive sibling mismatch: got {r}, expected 52"
   | .error e =>
     throw <| IO.userError s!"R125 positive sibling failed: {e}"
+  match runC0Flat1 r127PosSiblingSrc "test_r127_pos_sibling" 7#64 with
+  | .ok r =>
+    -- loc1 = 11, loc2 = 22, loc3 = 33 => 66
+    if r != 66#64 then
+      throw <| IO.userError s!"R127 positive sibling mismatch: got {r}, expected 66"
+  | .error e =>
+    throw <| IO.userError s!"R127 positive sibling failed: {e}"
 
 end
 

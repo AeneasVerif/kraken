@@ -154,6 +154,7 @@ structure RoFnSummary : Type where
   mutFlags : List Bool := []
   mutFields : List (Nat × List String) := []
   derefMutFields : List (Nat × List String) := []
+  derefMutSegs : List (Nat × List (List String)) := []
   retRo : Bool := false
   retRoFields : List (List String) := []
   retParamFields : List (Nat × List String) := []
@@ -1283,6 +1284,14 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
             | none => isMemRangeRo curSt a 8
           | _ =>
             (roPickFieldWordArgs ctx.layout pty ws flds).any (isMemRangeRo curSt · 8)
+        if isRo then
+          throw "cannot pass read-only '.rodata' pointer contents to mutating parameter"
+    for (i, segs) in sum.derefMutSegs do
+      if let some (pty, ws) := paramGroups[i]? then
+        let curSt ← get
+        let isRo :=
+          (roResolveMemLocs ctx.layout curSt pty ws segs).any fun (b, o?, sz) =>
+            isBaseRangeRo curSt b o? sz
         if isRo then
           throw "cannot pass read-only '.rodata' pointer contents to mutating parameter"
     for (i, flds) in sum.outRoFields do
