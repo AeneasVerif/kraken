@@ -46,11 +46,11 @@ private theorem xorGateDef_eval {f : CNF Nat} {g a b : Nat}
       evalLitVal α (litNeg b)) = true := by
     have := (CNF.entails_clause_def.mp h4) α hα
     rw [← clauseEvalVal_iff] at this; simpa [clauseEvalVal, Bool.or_assoc] using this
-  rw [evalLitVal_litNeg] at c1 c2 c3 c4
-  cases hg : evalLitVal α g <;> cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;>
-    simp_all
+  simp only [evalLitVal_litNeg] at c1 c2 c3 c4
+  revert c1 c2 c3 c4
+  cases evalLitVal α g <;> cases evalLitVal α a <;> cases evalLitVal α b <;> decide
 
-private theorem bv32_bit0_eval (α : Nat → Bool) (x : BitVec 32) :
+public theorem bv32_bit0_eval (α : Nat → Bool) (x : BitVec 32) :
     evalLitVal α x.toNat =
       (evalLitVal α (x &&& ~~~1#32).toNat != decide ((x &&& 1#32) ≠ 0#32)) := by
   have hev := cg_bv32_and_not1_toNat x
@@ -76,7 +76,7 @@ private theorem bv32_getLsb0_eq_and1 (y : BitVec 32) :
   have h0 : (y &&& 1#32).toNat = if y.getLsbD 0 then 1 else 0 := by
     rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod,
       BitVec.getLsbD, Nat.testBit_zero]
-    cases hm : y.toNat % 2 == 1 <;> simp_all <;> omega
+    rcases Nat.mod_two_eq_zero_or_one y.toNat with hm | hm <;> simp only [hm] <;> rfl
   cases hg : y.getLsbD 0
   · simp only [hg, Bool.false_eq_true, ↓reduceIte] at h0
     have hz : (y &&& 1#32) = 0#32 := BitVec.eq_of_toNat_eq h0

@@ -503,38 +503,22 @@ public theorem t2_ite_xor_eval (lhs c t e : BitVec 32) (hte : t = e ^^^ 1#32)
   have h1 : evalLitVal α lhs.toNat = !(evalLitVal α c.toNat != evalLitVal α t.toNat) := by
     rw [hite α hα, he_eval]
     cases evalLitVal α c.toNat <;> cases evalLitVal α t.toNat <;> rfl
-  have hbit : ((1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32) ↔
-      ((c &&& 1#32 = 1#32) = (t &&& 1#32 = 1#32)) := by
+  have hd : decide ((1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32) =
+      !(decide (c &&& 1#32 = 1#32) != decide (t &&& 1#32 = 1#32)) := by
     have hdist : ∀ a b : BitVec 32, (a ^^^ b) &&& 1#32 = (a &&& 1#32) ^^^ (b &&& 1#32) := by
       intro a b; apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
       rw [BitVec.toNat_and, BitVec.toNat_xor, BitVec.toNat_xor, BitVec.toNat_and,
         BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl]
       simp only [Nat.testBit_and, Nat.testBit_xor]
       cases (1 : Nat).testBit i <;> cases a.toNat.testBit i <;> cases b.toNat.testBit i <;> rfl
-    rcases ev_bv32_and1_eq01 c with hc0 | hc1 <;> rcases ev_bv32_and1_eq01 t with ht0 | ht1
-    · have hxor : (1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32 := by
-        rw [hdist, hdist, hc0, ht0]; decide
-      simp [hxor, hc0, ht0]
-    · have hxor : (1#32 ^^^ c ^^^ t) &&& 1#32 = 0#32 := by
-        rw [hdist, hdist, hc0, ht1]; decide
-      simp [hxor, hc0, ht1]
-    · have hxor : (1#32 ^^^ c ^^^ t) &&& 1#32 = 0#32 := by
-        rw [hdist, hdist, hc1, ht0]; decide
-      simp [hxor, hc1, ht0]
-    · have hxor : (1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32 := by
-        rw [hdist, hdist, hc1, ht1]; decide
-      simp [hxor, hc1, ht1]
+    rcases ev_bv32_and1_eq01 c with hc | hc <;> rcases ev_bv32_and1_eq01 t with ht | ht <;>
+      rw [hdist, hdist, hc, ht] <;> decide
   have hlhs_f : evalLitVal α (lhs ^^^ ((1#32 ^^^ c ^^^ t) &&& 1#32)).toNat =
       (evalLitVal α lhs.toNat != decide ((1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32)) := by
     rcases ev_bv32_and1_eq01 (1#32 ^^^ c ^^^ t) with h0 | h1'
     · simp [h0]
     · rw [h1', cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg]; simp
-  rw [hlhs_f, h1, ev_xor_bit0_eval, ev_xor_bit0_eval]
-  have hd : decide ((1#32 ^^^ c ^^^ t) &&& 1#32 = 1#32) =
-      !(decide (c &&& 1#32 = 1#32) != decide (t &&& 1#32 = 1#32)) := by
-    cases hdc : decide (c &&& 1#32 = 1#32) <;> cases hdt : decide (t &&& 1#32 = 1#32) <;>
-      simp_all
-  rw [hd]
+  rw [hlhs_f, h1, ev_xor_bit0_eval, ev_xor_bit0_eval, hd]
   cases evalLitVal α c.toNat <;> cases evalLitVal α t.toNat <;>
     cases decide (c &&& 1#32 = 1#32) <;> cases decide (t &&& 1#32 = 1#32) <;> rfl
 

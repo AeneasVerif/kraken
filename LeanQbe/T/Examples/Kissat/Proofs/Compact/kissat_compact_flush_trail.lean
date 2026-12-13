@@ -11,6 +11,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_flush_trail` (`Proofs.Compact.kissat_compact_flush_trail`)
@@ -24,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -54,9 +56,9 @@ private theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
         | exact hQ 1#64 h ext vs m hg (hExtRefl ext) (DenseHdrFrame.refl h) hb hlen
             hw hwat hnd hdm rfl rfl (Nat.le_refl _) (Or.inr (Or.inl rfl)) (Nat.le_refl _)
             (fun h20 => absurd h20 (by decide))
-            (fun _ => ⟨by bv_omega,
-              BitVec.eq_of_toNat_eq (Nat.le_antisymm hb.propagated_le (by bv_omega)),
-              by bv_omega, fun hcl0 => by bv_omega⟩) rfl hm
+            (fun _ => ⟨by wnf_omega,
+              BitVec.eq_of_toNat_eq (Nat.le_antisymm hb.propagated_le (by wnf_omega)),
+              by wnf_omega, fun hcl0 => by wnf_omega⟩) rfl hm
 
 /-- Canonical FrameCalc WP proof for `kissat_compact_flush_trail`. -/
 public theorem kissat_compact_flush_trail_wp (Γ : Env)
@@ -67,10 +69,10 @@ public theorem kissat_compact_flush_trail_wp (Γ : Env)
   exact kissat_compact_flush_trail_wp_framed Γ compactEmpFrame compactFlushArrs M6ExtW2aRel
     Dense.m6ExtW2aRel_refl (compactFlushSpecWith_emp_of_spec hFlush) (hp, ()) m Q X
     ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm,
-      by simpa only [compactEmpFrame, sep_emp] using hm,
+      by fperm [compactEmpFrame] hm,
       fun r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
           hfu' h20 h1 hgu hm' =>
         hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
-          hfu' h20 h1 hgu (by simpa only [compactEmpFrame, sep_emp] using hm')⟩
+          hfu' h20 h1 hgu (by fperm [compactEmpFrame] hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

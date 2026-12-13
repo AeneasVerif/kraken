@@ -439,18 +439,10 @@ public theorem kissat_factor_update_literal_wp (Γ : Env)
     · ftactic =>
         rw [hmask]
         fcall! hCount
-        simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
-          at hm
+        simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp] at hm
         have hm_u : UpdCore h vs.repr vs.tarjan_mark vs.tarjan_reach
             (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆ R)) m := by
-          unfold UpdCore
-          rwa [show (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆
-              (array (t := i32) h.repr vs.repr ⋆ (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
-                (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R))))) =
-            (array (t := i32) h.repr vs.repr ⋆ (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
-              (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
-                (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆ R))))) by fperm]
-            at hm
+          fperm [UpdCore] hm
         clear hm
         have hm_rp : (array (t := i32) h.repr vs.repr ⋆ _) m := hm_u
         sym =>

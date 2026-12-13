@@ -275,8 +275,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                     · intro Jm hJm
                       have hstay_m : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri wsortw scri
                           lmw ⋆ R) mw := by
-                        rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                        simpa only [sep_assoc] using hmw
+                        rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmw
                       have hstay : Jm (seen_nc, ()) mw := hJm (seen_nc, ()) mw
                         ⟨lmw, wsortw, hlmw, hwsw, hmkw, hb0w, hb4w, hsw, hcntw, hentw, hstay_m⟩
                       sym =>
@@ -313,10 +312,9 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                             have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri
                                 (wsortw.set seen_nc.toNat other) scri (lmw.set
                                   other.toNat (lmw[other.toNat]'hot_lm ||| 4#8)) ⋆ R) m_pk := by
-                              rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                              simpa only [sep_assoc, hot_swap, hv8_eq, BitVec.toNat_setWidth,
-                                Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
-                                  (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                              rw [ae_mem_eq_scan]
+                              simp only [hot_swap, hv8_eq] at hm_pk
+                              fperm [ae_scan_mem] hm_pk
                             have hent_bin' : (cnfOfClauses F_cur).EntailsClause
                                 (cnfClause [not_lhs.toNat, other.toNat]) := by
                               rwa [hot_eq_w]
@@ -347,8 +345,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                     have hst := ae_watch_step (by decide) hw2 (by omega) hslice_nx
                     have hmw' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri wsortw scri lmw ⋆ R)
                         mw := by
-                      rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                      simpa only [sep_assoc] using hmw
+                      rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmw
                     exact ⟨hst.1, hst.2.1, hst.2.2, lmw, wsortw, hlmw, hwsw, hmkw, hb0w,
                       hb4w, hsw, hcntw, hentw, hmw'⟩
       · ftactic => exact hw_exit
@@ -455,7 +452,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
       fsteps_nogrp
       · ftactic =>
           have hmi' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri wsorti scri lmi ⋆ R) mi := by
-            rw [ae_mem_eq_scan]; unfold ae_scan_mem; simpa only [sep_assoc] using hmi
+            rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmi
           refine wp_join_group (ts := [i64, i64, i32]) (fun (tkw, _wp, seen_n, ()) mw =>
               seen_n.toNat ≤ usz.toNat - 1 ∧ ∃ lmw wsortw,
                 aeScanKInv hp F_cur h vs usz.toNat isel not_lhs tmpi mclri scri R seen_n lmw
@@ -532,10 +529,8 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                               rw [pk1_h] at hm_pk
                               have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrf' wsortw scr3
                                   lmf ⋆ R) m_pk := by
-                                rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                                simpa only [sep_assoc, mclrf', sl, BitVec.toNat_setWidth,
-                                  Nat.mod_eq_of_lt (Nat.lt_trans sw.isLt
-                                    (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                                rw [ae_mem_eq_scan]
+                                fperm [ae_scan_mem, mclrf', sl] hm_pk
                               exact ⟨by rw [hsw1]; exact Nat.succ_le_succ hsw_le, lmf, mclrf',
                                 hlmf, by simp [mclrf', hmcf], hmkf, hb0f, hb4f,
                                 by simpa only [mclrf', hsw1] using hsv_nx,
@@ -562,10 +557,8 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                               rw [pk1_h] at hm_pk
                               have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrf wsortw scr3
                                   lmf' ⋆ R) m_pk := by
-                                rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                                simpa only [sep_assoc, BitVec.toNat_setWidth,
-                                  Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
-                                    (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                                rw [ae_mem_eq_scan]
+                                fperm [ae_scan_mem] hm_pk
                               exact ⟨Nat.le_trans hsw_le (Nat.le_succ _), lmf',
                                 mclrf, by simp [lmf', hlmf], hmcf, hmkf', hb0f', hb4f', hsvf,
                                 fun r hr1 hr2 => htailf r (by omega) hr2, hm_pk'⟩
@@ -574,7 +567,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                       have hsw_le' : sw.toNat ≤ usz.toNat - 1 := by omega
                       have hmkf_m' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrf wsortw scr3 lmf ⋆ R)
                           mk := by
-                        rw [ae_mem_eq_scan]; unfold ae_scan_mem; simpa only [sep_assoc] using hmkf_m
+                        rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmkf_m
                       refine wp_loop_inv (ts := [i32]) (fun (sc, ()) mc =>
                           aeSeenClrInv hp h vs usz.toNat sw.toNat seen_n.toNat tmpi mclrf wsortw
                             scr3 R sc mc)
@@ -619,10 +612,9 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                                         x &&& 3#8 := fun x => by ext i _; simp
                                     have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrf wsortw
                                         scr3 lmc' ⋆ R) m_pk := by
-                                      rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                                      simpa only [sep_assoc, lmc', hv8_eq, BitVec.toNat_setWidth,
-                                        Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
-                                          (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                                      rw [ae_mem_eq_scan]
+                                      rw [hv8_eq] at hm_pk
+                                      fperm [ae_scan_mem, lmc'] hm_pk
                                     exact ⟨by rw [hsc1]; omega, lmc', by simp [lmc', hlmc], hmkc',
                                       hb0c', by rw [hsc1]; exact hb4c', hm_pk'⟩
                           · ftactic =>
@@ -633,8 +625,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                                 rcases hb4c l hl hne with ⟨r, hr1, hr2, _⟩; omega
                               have hmc' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrf wsortw scr3 lmc ⋆
                                   R) mc := by
-                                rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                                simpa only [sep_assoc] using hmc
+                                rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmc
                               exact ⟨hgna, hgnb, hsw_le', lmc, mclrf,
                                 wsortw, scr3, hlmc, hmcf, hws_w, hscr3, hpre3, hhi3, hseq3,
                                 ⟨hmkc, hb0c, hb4_all⟩, hsvf, hmc'⟩
@@ -686,7 +677,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                 hJw (tkw, wp0, seen_n, ()) mw ⟨hsn_le, hinv⟩)
       · ftactic =>
           have hmi' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri wsorti scri lmi ⋆ R) mi := by
-            rw [ae_mem_eq_scan]; unfold ae_scan_mem; simpa only [sep_assoc] using hmi
+            rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmi
           exact ⟨hg_c1, hg_c2, hsn_le, lmi, mclri, wsorti, scri,
             hlmi, hmci, hwsi, hscri, hprei, hhii, hseqi, hbi, hsurvi, hmi'⟩
 

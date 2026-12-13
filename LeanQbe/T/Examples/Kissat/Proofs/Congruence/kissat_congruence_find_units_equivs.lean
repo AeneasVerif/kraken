@@ -156,19 +156,19 @@ private theorem fue_p2_sce_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; bv_omega
-          bv_omega
+          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; wnf_omega
+          wnf_omega
       · ftactic =>
-          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; bv_omega
-          have his2_2 : (is2 + 2).toNat = is2.toNat + 2 := by bv_omega
+          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; wnf_omega
+          have his2_2 : (is2 + 2).toNat = is2.toNat + 2 := by wnf_omega
           have ⟨his_len, _, hstep_o⟩ := fue_denseSlice_step his_lt hb2_1 hws_len hsl_s
           have ⟨_, _, hsl_r⟩ := hstep_o (by assumption)
           exact ⟨lm_s, tmp_s, hlms, htmps, by rw [his2_2]; omega,
             by rw [his2_2]; omega, hmc_le, by rw [his2_2]; exact hsl_r,
             hpref_s, htmp_eq, hms⟩
       · ftactic =>
-          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; bv_omega
-          have his2_1 : (is2 + 1).toNat = is2.toNat + 1 := by bv_omega
+          have his_lt : is2.toNat < off1 + sz1 := by rw [← hnend_bv]; wnf_omega
+          have his2_1 : (is2 + 1).toNat = is2.toNat + 1 := by wnf_omega
           have ⟨his_len, hstep_b, _⟩ := fue_denseSlice_step his_lt hb2_1 hws_len hsl_s
           have ⟨hot_lt, hent_b, hsl_r⟩ := hstep_b (by assumption)
           refine wp_join_group (ts := [i64]) (fun (nmc, ⟨⟩) ms' =>
@@ -244,7 +244,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
                           have hmc_cur : mcnt.toNat < hp2p.cur_vars.toNat := by
                             rw [hst2p.coreSt.hdr.cur_vars]; assumption
                           have hmc_lt : mcnt.toNat < tmp_s.length := by rw [htmps]; omega
-                          have hmc1 : (mcnt + 1).toNat = mcnt.toNat + 1 := by bv_omega
+                          have hmc1 : (mcnt + 1).toNat = mcnt.toNat + 1 := by wnf_omega
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -276,11 +276,11 @@ private theorem fue_p2_sce_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; bv_omega
-                  bv_omega
+                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; wnf_omega
+                  wnf_omega
               · ftactic =>
-                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; bv_omega
-                  have hic2_2 : (ic2 + 2).toNat = ic2.toNat + 2 := by bv_omega
+                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; wnf_omega
+                  have hic2_2 : (ic2 + 2).toNat = ic2.toNat + 2 := by wnf_omega
                   have ⟨hic_len, _, hstep_o⟩ := fue_denseSlice_step hic_lt hb2_0 hws_len hsl_c
                   have ⟨_, hms1, hsl_r⟩ := hstep_o (by assumption)
                   have hpref_r := fueClear_step_occ hpref_c
@@ -288,8 +288,8 @@ private theorem fue_p2_sce_wp (Γ : Env)
                   exact ⟨lm_c, hlmc, by rw [hic2_2]; omega, by rw [hic2_2]; omega,
                     by rw [hic2_2]; exact hsl_r, by rw [hic2_2]; exact hpref_r, hmc2⟩
               · ftactic =>
-                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; bv_omega
-                  have hic2_1 : (ic2 + 1).toNat = ic2.toNat + 1 := by bv_omega
+                  have hic_lt : ic2.toNat < off0 + sz0 := by rw [← hend0_bv]; wnf_omega
+                  have hic2_1 : (ic2 + 1).toNat = ic2.toNat + 1 := by wnf_omega
                   have ⟨hic_len, hstep_b, _⟩ := fue_denseSlice_step hic_lt hb2_0 hws_len hsl_c
                   have ⟨hot_lt, _, hsl_r⟩ := hstep_b (by assumption)
                   refine wp_join_group (ts := []) (fun _ mc2' =>
@@ -393,7 +393,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
                                   ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
                                 refine fue_call_evalEquiv hEval hste hlit_lt_e hek_lt hek_eqv
                                   hmeq fun r h' vs' m' hst' hcv htmp_keep hr2 hm_pack => ?_
-                                have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                                have hk1 : (k + 1).toNat = k.toNat + 1 := by wnf_omega
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
@@ -476,7 +476,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
     hst2p.coreSt.arr_lens .tmp_lits (by decide)
   have hv2_lt : v2.toNat < hp2p.cur_vars.toNat := by
     rw [hst2p.coreSt.hdr.cur_vars]; exact hv2_lt_h
-  have hv2_1 : (v2 + 1#64).toNat = v2.toNat + 1 := by bv_omega
+  have hv2_1 : (v2 + 1#64).toNat = v2.toNat + 1 := by wnf_omega
   have hlit2_nat : lit2_bv.toNat = 2 * v2.toNat := by
     rw [hlit2_bv, hv2_shl_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -505,12 +505,12 @@ private theorem fue_p2_mark_wp (Γ : Env)
       · ftactic =>
           have him_lt : im2.toNat < off0 + sz0 := by
             rw [← hend0_bv]; exact ‹BitVec.toNat im2 < end0_bv.toNat›
-          have him2_2 : (im2 + 2).toNat = im2.toNat + 2 := by bv_omega
-          bv_omega
+          have him2_2 : (im2 + 2).toNat = im2.toNat + 2 := by wnf_omega
+          wnf_omega
       · ftactic =>
           have him_lt : im2.toNat < off0 + sz0 := by
             rw [← hend0_bv]; exact ‹BitVec.toNat im2 < end0_bv.toNat›
-          have him2_2 : (im2 + 2).toNat = im2.toNat + 2 := by bv_omega
+          have him2_2 : (im2 + 2).toNat = im2.toNat + 2 := by wnf_omega
           have ⟨hi_len, _, hstep_o⟩ := fue_denseSlice_step him_lt hb2_0 hws2_len hslm
           have ⟨_, _, hsl_r⟩ := hstep_o ‹_›
           refine ⟨lm', hlml, by rw [him2_2]; omega, by rw [him2_2]; omega,
@@ -519,7 +519,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
       · ftactic =>
           have him_lt : im2.toNat < off0 + sz0 := by
             rw [← hend0_bv]; exact ‹BitVec.toNat im2 < end0_bv.toNat›
-          have him2_1 : (im2 + 1).toNat = im2.toNat + 1 := by bv_omega
+          have him2_1 : (im2 + 1).toNat = im2.toNat + 1 := by wnf_omega
           have ⟨hi_len, hstep_b, _⟩ := fue_denseSlice_step him_lt hb2_0 hws2_len hslm
           have ⟨hot_lt, hent_b, hsl_r⟩ := hstep_b ‹_›
           let Pm_step : Tup Val [.bool] → Mem 64 → Prop := fun (nmk, _) mm' =>
@@ -533,7 +533,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
             rw [Blocks.get_here]
             sym =>
               fsteps
-              · ftactic => bv_omega
+              · ftactic => wnf_omega
               · ftactic =>
                   refine ⟨lm'', hlml'', by rw [him2_1]; omega, by rw [him2_1]; omega,
                     by rw [him2_1]; exact hsl_r, by rw [him2_1]; exact hpref'', hmkf'', hmm'⟩
@@ -569,7 +569,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
             rw [Blocks.get_here]
             sym =>
               fsteps
-              · ftactic => bv_omega
+              · ftactic => wnf_omega
               · ftactic =>
                   refine ⟨hc', vc', hstc', ?_, hmc'⟩
                   change (v2 + 1).toNat ≤ hc'.cur_vars.toNat
@@ -684,7 +684,7 @@ private theorem fue_p2_wp (Γ : Env)
         · ftactic =>
             have hv2_lt : v2.toNat < hp2p.cur_vars.toNat := by
               rw [hst2p.coreSt.hdr.cur_vars]; exact ‹BitVec.toNat v2 < h.cur_vars.toNat›
-            have hv2_1 : (v2 + 1#64).toNat = v2.toNat + 1 := by bv_omega
+            have hv2_1 : (v2 + 1#64).toNat = v2.toNat + 1 := by wnf_omega
             have hfl2_bd : v2.toNat < vp2p.flags.length := by omega
             have hv2_shl : (v2 <<< (1 : BitVec 64)).toNat = 2 * v2.toNat := by
               simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
@@ -694,7 +694,7 @@ private theorem fue_p2_wp (Γ : Env)
             · rintro _ ⟨⟩ mc2 ⟨hc2, vc2, hstc2, hmc2⟩
               sym =>
                 fsteps
-                · ftactic => bv_omega
+                · ftactic => wnf_omega
                 · ftactic =>
                     refine ⟨hc2, vc2, hstc2, ?_, hmc2⟩
                     change (v2 + 1#64).toNat ≤ hc2.cur_vars.toNat
@@ -800,13 +800,13 @@ private theorem fue_p2_wp (Γ : Env)
                               BitVec.setWidth 64 (vp2p.watch_vec[2 * (2 * v2.toNat + 1) + 1]'(by
                                 rw [← hnlit2_nat]; exact hwv2_3))).toNat = off1 + sz1 := by
                             have hb1 : off1 + sz1 < 2 ^ 64 := by omega
-                            bv_omega
+                            wnf_omega
                           have hend0_bv : (BitVec.setWidth 64 (vp2p.watch_vec[4 *
                               v2.toNat]'(by omega)) +
                               BitVec.setWidth 64 (vp2p.watch_vec[4 * v2.toNat + 1]'(by
                                 omega))).toNat = off0 + sz0 := by
                             have hb0 : off0 + sz0 < 2 ^ 64 := by omega
-                            bv_omega
+                            wnf_omega
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -864,13 +864,13 @@ private theorem fue_p1_sgn_wp (Γ : Env)
     have hv1_1 : (v1 + 1).toNat = v1.toNat + 1 := by
       have hmxs := hss.coreSt.core.bounds.max_vars_lt
       have hcvs_le := hss.coreSt.core.bounds.cur_vars_le
-      unfold dimacsBound at hmxs; bv_omega
+      unfold dimacsBound at hmxs; wnf_omega
     refine wp_join_group (ts := []) P_st ?_ ?_
     · rintro _ ⟨⟩ msb ⟨hsb, vsb, hssb, hmsb⟩
       rw [Blocks.get_here]
       sym =>
         fsteps
-        · ftactic => bv_omega
+        · ftactic => wnf_omega
         · ftactic =>
             refine ⟨hsb, vsb, hssb, ?_, hmsb⟩
             change (v1 + 1).toNat ≤ hsb.cur_vars.toNat
@@ -904,7 +904,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
             have hsgn_lt : sgn.toNat < 2 := by
               have hlt : sgn.toNat < (2 : BitVec 64).toNat := by assumption
               simpa using hlt
-            have hsgn_1 : (sgn + 1).toNat = sgn.toNat + 1 := by bv_omega
+            have hsgn_1 : (sgn + 1).toNat = sgn.toNat + 1 := by wnf_omega
             have hlit_or : ((v1 <<< (1 : Nat)) ||| sgn).toNat = 2 * v1.toNat + sgn.toNat := by
               rw [BitVec.toNat_or, hv1_shl_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               exact fue_two_mul_or_bit v1.toNat sgn.toNat hsgn_lt
@@ -943,7 +943,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                 off + sz := by
               simp only [hlit_wv]
               have hb : off + sz < 2 ^ 64 := by omega
-              bv_omega
+              wnf_omega
             have hms_w : (Eq (hs.At hp) ⋆ fue_watch_mem h vs_s vs_s.lit_mark vs_s.tmp_lits ⋆ R)
                 ms := by
               have hw := hms
@@ -979,11 +979,11 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          bv_omega
+                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          wnf_omega
                       · ftactic =>
-                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          have hic1_2 : (ic1 + 2).toNat = ic1.toNat + 2 := by bv_omega
+                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          have hic1_2 : (ic1 + 2).toNat = ic1.toNat + 2 := by wnf_omega
                           have ⟨hic_len, _, hstep_o⟩ :=
                             fue_denseSlice_step hic_lt hb_s hws_len hsl_c
                           have ⟨_, hms1, hsl_r⟩ := hstep_o (by assumption)
@@ -993,8 +993,8 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                           exact ⟨lm_c, hlmc, by rw [hic1_2]; omega, by rw [hic1_2]; omega,
                             by rw [hic1_2]; exact hsl_r, by rw [hic1_2]; exact hpref_r, hmc1⟩
                       · ftactic =>
-                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          have hic1_1 : (ic1 + 1).toNat = ic1.toNat + 1 := by bv_omega
+                          have hic_lt : ic1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          have hic1_1 : (ic1 + 1).toNat = ic1.toNat + 1 := by wnf_omega
                           have ⟨hic_len, hstep_b, _⟩ :=
                             fue_denseSlice_step hic_lt hb_s hws_len hsl_c
                           have ⟨hot_lt, _, hsl_r⟩ := hstep_b (by assumption)
@@ -1053,7 +1053,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                                 BitVec.setWidth 64
                                   (vs_s.watch_vec[2 * (v1 <<< (1 : Nat) ||| sgn).toNat + 1]'
                                     hwv_1')).toNat ≤ ic1.toNat := by
-                            bv_omega
+                            wnf_omega
                           have hic_eq : ic1.toNat = off + sz := by
                             rw [hend_bv] at hic_ge; omega
                           rw [hic_eq] at hpref_c
@@ -1114,19 +1114,19 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          bv_omega
+                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          wnf_omega
                       · ftactic =>
-                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          have him1_2 : (im1 + 2).toNat = im1.toNat + 2 := by bv_omega
+                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          have him1_2 : (im1 + 2).toNat = im1.toNat + 2 := by wnf_omega
                           have ⟨hi_len, _, hstep_o⟩ := fue_denseSlice_step him_lt hb_s hws_len hslm
                           have ⟨_, _, hsl_r⟩ := hstep_o (by assumption)
                           exact ⟨lm', hlml, by rw [him1_2]; omega, by rw [him1_2]; omega,
                             by rw [him1_2]; exact hsl_r,
                             fueMarkPrefix_mono (by rw [him1_2]; omega) hpref, hmm⟩
                       · ftactic =>
-                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; bv_omega
-                          have him1_1 : (im1 + 1).toNat = im1.toNat + 1 := by bv_omega
+                          have him_lt : im1.toNat < off + sz := by rw [← hend_bv]; wnf_omega
+                          have him1_1 : (im1 + 1).toNat = im1.toNat + 1 := by wnf_omega
                           have ⟨hi_len, hstep_b, _⟩ := fue_denseSlice_step him_lt hb_s hws_len hslm
                           have ⟨hot_lt, hent_b, hsl_r⟩ := hstep_b (by assumption)
                           refine wp_join_group (ts := [.bool]) (fun _ mm' =>
@@ -1221,7 +1221,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                                 BitVec.setWidth 64
                                   (vs_s.watch_vec[2 * (v1 <<< (1 : Nat) ||| sgn).toNat + 1]'
                                     hwv_1')).toNat ≤ im1.toNat := by
-                            bv_omega
+                            wnf_omega
                           have him_eq : im1.toNat = off + sz := by
                             rw [hend_bv] at him_ge; omega
                           rw [him_eq] at hpref
@@ -1280,7 +1280,7 @@ private theorem fue_p1_wp (Γ : Env)
     · ftactic =>
         have hv1_lt : v1.toNat < hp1.cur_vars.toNat := by
           rw [hst1.coreSt.hdr.cur_vars]; exact ‹BitVec.toNat v1 < h.cur_vars.toNat›
-        have hv1_1 : (v1 + 1#64).toNat = v1.toNat + 1 := by bv_omega
+        have hv1_1 : (v1 + 1#64).toNat = v1.toNat + 1 := by wnf_omega
         have hfl_bd : v1.toNat < vp1.flags.length := by omega
         have hv1_shl : (v1 <<< (1 : Nat)).toNat = 2 * v1.toNat := by
           rw [fue_bv64_shl1_nat_eq (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -1289,7 +1289,7 @@ private theorem fue_p1_wp (Γ : Env)
         · rintro _ ⟨⟩ mc ⟨hc1, vc1, hstc1, hmc⟩
           sym =>
             fsteps
-            · ftactic => bv_omega
+            · ftactic => wnf_omega
             · ftactic =>
                 refine ⟨hc1, vc1, hstc1, ?_, hmc⟩
                 change (v1 + 1#64).toNat ≤ hc1.cur_vars.toNat

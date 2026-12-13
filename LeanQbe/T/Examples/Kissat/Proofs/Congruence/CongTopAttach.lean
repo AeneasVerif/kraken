@@ -543,8 +543,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                                 ArrSet.congr_hdr
                                                   (rfl : (pushWatchHdr hb wlen' wu').CfgEq hb)
                                               rw [hres_eq]
-                                              simpa only [FullHdr.At, Std.ExtHashMap.sep_assoc]
-                                                using hmp'
+                                              fperm [FullHdr.At] hmp'
                                             clear hmp'
                                             have hpk1_le : (pk + 1).toNat ≤ sz.toNat := by
                                               rw [hpk1]; exact hpk_lt

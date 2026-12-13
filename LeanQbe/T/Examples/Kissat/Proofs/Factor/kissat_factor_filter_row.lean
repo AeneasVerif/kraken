@@ -364,7 +364,7 @@ private theorem filter_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     fsteps_nogrp
                     · ftactic =>
                         rename_i _ ar_next har_eq _ hm_next
-                        refine ⟨ar_next, ?_, by simpa only [sep_assoc] using hm_next⟩
+                        refine ⟨ar_next, ?_, by fperm hm_next⟩
                         subst har_eq; flist at har_next; exact har_next
               · ftactic =>
                   have hne0 :
@@ -544,7 +544,7 @@ private theorem filter_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                               exact ⟨sb2, by rw [hnq1]; omega,
                                 by rw [hnq1, hsb2_eq']; exact ho_push,
                                 by rw [hnq1, hsb2_eq']; simpa [hqw_orig] using ha_push,
-                                by simpa only [sep_assoc] using hm_bin⟩
+                                by fperm hm_bin⟩
       · ftactic => exact ⟨sb, Nat.le_of_lt hnq_lt, hout, har_inv, hmp_ws⟩
   · fjump
     exact ⟨rfl, by rw [hqoff_q]; omega, by rw [hqoff_q, hqend_q]; omega,
@@ -636,7 +636,7 @@ private theorem filter_clr_lm_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       (ar'[qw.toNat + 3 + j.toNat]?.getD 0#32).toNat := by
                     flist; congr 1; congr 1; omega
                   rw [hlm_nxt_eq]; simp only [hidx_eq, hbv8_clr]; congr 2; flist
-                refine ⟨lm_nxt, by rw [hj1]; omega, ?_, by simpa only [sep_assoc] using hm_nxt⟩
+                refine ⟨lm_nxt, by rw [hj1]; omega, ?_, by fperm hm_nxt⟩
                 rw [hj1, hlm_eq']; exact lmBit2ClrInv_step hlmj hj_lt har'_j hnj
       · ftactic =>
           have hdone : j.toNat = csz.toNat := by omega
@@ -800,8 +800,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                               fjoin_same (fun (ml', md', _) =>
                                 ml' ≠ 0xFFFFFFFF#32 → ml'.toNat < 2 * h.cur_vars.toNat)
                               · rename_i hml'
-                                exact ⟨lm_or, hfc_le, hml', hlm_or_inv,
-                                  by simpa only [sep_assoc] using hm_or⟩
+                                exact ⟨lm_or, hfc_le, hml', hlm_or_inv, by fperm hm_or⟩
                               · sym =>
                                   fsteps_nogrp
                                   · ftactic => intro _; rw [← hl_norm]; exact hl_lt_cv
@@ -1024,7 +1023,7 @@ private theorem filter_match_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                          Nat.mod_eq_of_lt (by omega : dr.toNat < 2 ^ 64)] using har'_eq
                   exact ⟨ar', sb2, by rw [hnq1]; omega, by rw [hnq1, hsb2_eq']; exact hho_push,
                     by rw [hnq1, hsb2_eq', har'_eq']; exact hha_push.2,
-                    hback_as ar' sb2 _ (by simpa only [sep_assoc] using hm_ok)⟩
+                    hback_as ar' sb2 _ (by fperm hm_ok)⟩
       · ftactic =>
           exact ⟨ar, sb, Nat.le_of_lt hnq_lt, hout, har_inv, hmp⟩
   · fjump

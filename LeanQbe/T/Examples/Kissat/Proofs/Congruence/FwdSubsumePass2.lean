@@ -516,7 +516,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
     have hc := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
       [.tmp_lits, .lit_mark, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
     rw [hc] at hm
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm; fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -534,7 +534,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
           have hc := ArrSet.carve (h := h_mg) (as := congFwdSubsumeArrs) (vs := vs_mg)
             [.tmp_lits, .lit_mark, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
           rw [hc]
-          dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+          dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
           have htmp_e : vs_mg.tmp_lits = vs.tmp_lits := rfl
           have hlm_e : vs_mg.lit_mark = lm' := rfl
           have har_e : vs_mg.arena = vs.arena.set cref.toNat (chdr ||| 524288#32) := by
@@ -555,7 +555,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
           [.tmp_lits] (by decide) congFwdSubsumeArrs_nodup (by decide)
         have h1 := hm_d; rw [hc] at h1
         have ht : vs_mg.tmp_lits = vs.tmp_lits := rfl
-        simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, ht] using h1
+        simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, ht] at h1; fperm h1
       rw [htmp_d_ptr]
       sym =>
         fsteps_nogrp
@@ -658,7 +658,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
     have hc := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
       [.scratch_buf, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
     rw [hc] at hm2
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm2
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2; fperm hm2
   clear hm2
   unfold fs_pass2_body_expr
   sym =>

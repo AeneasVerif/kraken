@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Framed Callee Contracts for `Proofs.Compact` (`Proofs.Compact.Callees`)
@@ -498,11 +499,11 @@ public theorem compactFlushSpecWith_emp_of_spec {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X
     ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, hm, hQ⟩
   refine hFlush (hp, ()) m Q X ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, ?_, ?_⟩
-  · simpa only [compactEmpFrame, sep_emp] using hm
+  · fperm [compactEmpFrame] hm
   · intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
       hfu' h20 h1 hgu' hm'
     exact hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
-      hfu' h20 h1 hgu' (by simpa only [compactEmpFrame, sep_emp] using hm')
+      hfu' h20 h1 hgu' (by fperm [compactEmpFrame] hm')
 
 private theorem compact_carve_open {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
     {vs : ArrVals} {P R : Mem 64 → Prop} {m : Mem 64}
@@ -511,7 +512,7 @@ private theorem compact_carve_open {hp : BitVec 64} {h : FullHdr} {sub : List Ar
     (Eq (h.At hp) ⋆ P ⋆ ArrSet h sub vs ⋆
       (ArrSet h (compactArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub compactArrs_nodup hnd] at hm
-  simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm
+  fperm [compactEmpFrame] hm
 
 private theorem compact_carve_open_noext {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -520,7 +521,7 @@ private theorem compact_carve_open_noext {hp : BitVec 64} {h : FullHdr} {sub : L
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (ArrSet h (compactArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub compactArrs_nodup hnd] at hm
-  simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm
+  fperm [compactEmpFrame] hm
 
 private theorem compact_carve_close {hp : BitVec 64} (h : FullHdr) {h' : FullHdr}
     {sub : List ArrayFieldTag} (vs : ArrVals) {vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -538,7 +539,7 @@ private theorem compact_carve_close {hp : BitVec 64} (h : FullHdr) {h' : FullHdr
       (heq a (List.mem_filter.mp ha).1 (by simpa using (List.mem_filter.mp ha).2)).symm
   rw [hsub_h, hrest_v] at hm'
   rw [ArrSet.carve sub hsub compactArrs_nodup hnd]
-  simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm'
+  fperm [compactEmpFrame] hm'
 
 private theorem compactFlushCall_emp_of_spec {Γ : Env}
     (hFlush : Γ.Has "kissat_compact_flush_trail" compactFlushSpec) :
@@ -550,15 +551,14 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     hlen a (compactFlushArrs_subset_compactArrs ha)
   refine hFlush (hp, ()) m Q X
     ⟨h, F0, ext, vs, ArrSet h (compactArrs.filter (· ∉ compactFlushArrs)) vs ⋆ R,
-      hg, hb, hdc, hsub_len, hw, hwat, hnd, hdm, by simpa only [sep_assoc] using hm0, ?_⟩
+      hg, hb, hdc, hsub_len, hw, hwat, hnd, hdm, by fperm hm0, ?_⟩
   intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr hfu'
     h20 h1 hgu' hm'
   let vs_out : ArrVals :=
     { vs' with
       work_stk1 := vs.work_stk1, work_stk2 := vs.work_stk2, extend_stk := vs.extend_stk
       last_learned := vs.last_learned, frame_dec := vs.frame_dec, walk_best := vs.walk_best }
-  have heq_sub : ∀ a ∈ compactFlushArrs, vs_out a = vs' a := fun a ha => by
-    cases a <;> first | rfl | exact absurd ha (by decide)
+  have heq_sub : ∀ a ∈ compactFlushArrs, vs_out a = vs' a := by arr_congr
   have heq_out : ∀ a ∈ compactArrs, a ∉ compactFlushArrs → vs_out a = vs a := fun a ha hnot => by
     cases a <;> first | rfl | exact absurd ha (by decide) | exact absurd (by decide) hnot
   have hlen_out : ArrLensOk h' compactArrs vs_out := fun a ha => by
@@ -591,7 +591,7 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     rw [hrest_v] at hm'
     rw [ArrSet.carve compactFlushArrs compactFlushArrs_subset_compactArrs
       compactArrs_nodup (by decide)]
-    simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm'
+    fperm [compactEmpFrame] hm'
   exact hQ r h' ext' vs_out m' hg' hw2a' hfr' hb' hlen_out heq_out hw_out
     (Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl)
     hnd_out hll_out hfr_out hdm' hcl' hr hfu' h20 h1 hgu' hm_out
@@ -601,18 +601,19 @@ private theorem compactAssignMapCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_assign_map" (compactAssignMapCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactAssignMapArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hMap (hp, ()) m Q X
     ⟨h, vs.values, vs.flags, vs.level, vs.work_stk1, vs.work_stk2,
       ArrSet h (compactArrs.filter (· ∉ [.values, .flags, .level, .work_stk1, .work_stk2])) vs ⋆
         R,
-      hok, by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, by fperm hm0, ?_⟩
   intro ncv ws1' ws2' m' hws1' hws2' hbij huniq hm'
   let vs' := { vs with work_stk1 := ws1', work_stk2 := ws2' }
   have hm'' : (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ compactEmpFrame hp h ⋆ R) m' := by
     refine compact_carve_close h vs compactAssignMapArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs']
+    fperm hm'
   exact hQ ncv ws1' ws2' m' hws1' hws2' hbij huniq hm''
 
 private theorem compactRecordExtCall_emp_of_spec {Γ : Env}
@@ -620,18 +621,19 @@ private theorem compactRecordExtCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_record_extend" (compactRecordExtCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactRecordExtArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hExt (hp, old_cv, ncv, ()) m Q X
     ⟨h, vs.values, vs.level, vs.work_stk2, vs.extend_stk,
       ArrSet h (compactArrs.filter (· ∉ [.values, .level, .work_stk2, .extend_stk])) vs ⋆ R,
-      hok, by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, by fperm hm0, ?_⟩
   intro ok elen' extStk' m' hext' hel' hfalse hm'
   let h' := h.set_extend_len elen'
   let vs' := { vs with extend_stk := extStk' }
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactRecordExtArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, h', vs'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, h', vs']
+    fperm hm'
   exact hQ ok elen' extStk' m' hext' hel' hfalse hm''
 
 private theorem compactMarkReasonsCall_emp_of_spec {Γ : Env}
@@ -639,18 +641,19 @@ private theorem compactMarkReasonsCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_mark_reason_clauses_impl" (compactMarkReasonsCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, set_flag, ⟨⟩⟩ m Q X ⟨h, vs, R, hpre, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactMarkReasonsArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hMark (hp, set_flag, ()) m Q X
     ⟨h, vs.trail, vs.level, vs.reason, vs.frame_trail, vs.arena,
       ArrSet h (compactArrs.filter (· ∉ [.trail, .level, .reason, .frame_trail, .arena])) vs ⋆ R,
-      hpre, by simpa only [sep_assoc] using hm0, ?_⟩
+      hpre, by fperm hm0, ?_⟩
   intro m' hm'
   let ar' := markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena
   let vs' := { vs with arena := ar' }
   have hm'' : (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ compactEmpFrame hp h ⋆ R) m' := by
     refine compact_carve_close h vs compactMarkReasonsArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs', ar'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', ar']
+    fperm hm'
   exact hQ m' hm''
 
 private theorem compactBinsCall_emp_of_spec {Γ : Env}
@@ -658,19 +661,19 @@ private theorem compactBinsCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_binaries" (compactBinsCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, F_cur, inv, vs, R, hok, hbij, hwat, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactBinsArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hBins (hp, old_cv, ncv, ()) m Q X
     ⟨h, F_cur, inv, vs.values, vs.level, vs.work_stk1, vs.watch_vec, vs.watch_stk,
       ArrSet h (compactArrs.filter (· ∉ [.values, .level, .work_stk1, .watch_vec, .watch_stk]))
         vs ⋆ R,
-      hok, hbij, ⟨h.arena_len.toNat, vs.arena, hwat⟩,
-      by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, hbij, ⟨h.arena_len.toNat, vs.arena, hwat⟩, by fperm hm0, ?_⟩
   intro wu' nb' wvec' wstk' m' h' hwv' hws' hbin' hm'
   let vs' := { vs with watch_vec := wvec', watch_stk := wstk' }
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactBinsArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs']
+    fperm hm'
   exact hQ wu' nb' wvec' wstk' m' hwv' hws' hbin' hm''
 
 private theorem compactDefragCall_emp_of_spec {Γ : Env}
@@ -680,14 +683,14 @@ private theorem compactDefragCall_emp_of_spec {Γ : Env}
   have hm0 := compact_carve_open_noext watchSortArrs_sub (by decide) hm
   refine hDefrag (hp, ()) m Q X
     ⟨h, vs, ArrSet h (compactArrs.filter (· ∉ Learn.watchSortArrays)) vs ⋆ R,
-      hok, hlay, by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, hlay, by fperm hm0, ?_⟩
   intro wvec' wstk' wsort' wlen' m' h' vs' hok' hlay' hnz hpres hm'
   have heq : ∀ a ∈ compactArrs, a ∉ Learn.watchSortArrays → vs' a = vs a := fun a _ ha => by
     cases a <;> first | rfl | exact absurd (by decide) ha
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs watchSortArrs_sub (by decide) rfl heq ?_
     rw [ArrSet.congr_hdr (show h.CfgEq h' from rfl)]
-    simpa only [sep_assoc] using hm'
+    fperm hm'
   exact hQ wvec' wstk' wsort' wlen' m' hok' hlay' hnz hpres hm''
 
 private theorem compactArenaCall_emp_of_spec {Γ : Env}
@@ -695,39 +698,23 @@ private theorem compactArenaCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_arena" (compactArenaCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ncv, inv, vs, R, hpre, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactArenaArrs_subset_compactArrs compactArenaArrs_nodup hm
-  have har_eq :
-      ArrSet h compactArenaArrs vs =
-      (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
-       array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
-       array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.last_learned vs.last_learned ⋆
-       array (t := i32) h.wsort vs.wsort) := by
-    simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  rw [har_eq] at hm0
+  simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hArena (hp, old_cv, ()) m Q X
     ⟨h, F0, F_cur, ncv, inv, vs.arena, vs.values, vs.level, vs.reason, vs.work_stk1,
       vs.watch_vec, vs.watch_stk, vs.last_learned, vs.wsort,
       ArrSet h (compactArrs.filter (· ∉ compactArenaArrs)) vs ⋆ R,
-      hpre, by simpa only [sep_assoc] using hm0, ?_⟩
+      hpre, by fperm hm0, ?_⟩
   intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' h' hpost hm'
   let vs' :=
     { vs with
       arena := ar', reason := rsns', watch_vec := wvec', watch_stk := wstk',
       last_learned := ll', wsort := ws' }
-  have har_eq' :
-      ArrSet h compactArenaArrs vs' =
-      (array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vs.values ⋆
-       array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason rsns' ⋆
-       array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
-       array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.last_learned ll' ⋆
-       array (t := i32) h.wsort ws') := by
-    simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactArenaArrs_subset_compactArrs
       compactArenaArrs_nodup rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    rw [har_eq']
-    simpa only [sep_assoc] using hm'
+    simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs']
+    fperm hm'
   exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' hpost hm''
 
 private theorem arrSet_congr_compat {h h' : FullHdr} (hc : CompactCfgCompat h h')
@@ -748,12 +735,7 @@ private theorem compactVarsCall_emp_of_spec {Γ : Env}
     at hm
   have hm0 : (Eq (h.At hp) ⋆ ArrSet h compactVarsArrs vs ⋆ swpSchedRegion h ⋆
       (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs ⋆ R)) m := by
-    simp only [compactEmpFrame, sep_emp, sep_assoc] at hm
-    rw [← sep_assoc (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs)
-        (swpSchedRegion h) R,
-      sep_comm (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs) (swpSchedRegion h),
-      sep_assoc (swpSchedRegion h)] at hm
-    simpa only [sep_assoc] using hm
+    fperm [compactEmpFrame] hm
   have hsub_len : ArrLensOk h compactVarsArrs vs := fun a ha =>
     hlen a (compactVarsArrs_subset_compactArrs ha)
   refine hVars (hp, old_cv, ncv, ()) m Q X
@@ -766,8 +748,7 @@ private theorem compactVarsCall_emp_of_spec {Γ : Env}
       watch_vec := vs.watch_vec, arena := vs.arena, watch_stk := vs.watch_stk
       heap := vs.heap, wsort := vs.wsort, delayed := vs.delayed
       extend_stk := vs.extend_stk, last_learned := vs.last_learned }
-  have heq_sub : ∀ a ∈ compactVarsArrs, vs_out a = vs' a := fun a ha => by
-    cases a <;> first | rfl | exact absurd ha (by decide)
+  have heq_sub : ∀ a ∈ compactVarsArrs, vs_out a = vs' a := by arr_congr
   have heq_out : ∀ a ∈ compactArrs, a ∉ compactVarsArrs → vs_out a = vs a := fun a ha hnot => by
     cases a <;> first | rfl | exact absurd ha (by decide) | exact absurd (by decide) hnot
   have hcompat := compactVarsUpdHdr_compat (tgt_asg := tgt_asg) (bst_asg := bst_asg)
@@ -792,13 +773,7 @@ private theorem compactVarsCall_emp_of_spec {Γ : Env}
     rw [hrest_v] at hm'
     rw [ArrSet.carve compactVarsArrs compactVarsArrs_subset_compactArrs
       compactArrs_nodup (by decide)]
-    simp only [compactEmpFrame, sep_emp, sep_assoc]
-    simp only [sep_assoc] at hm'
-    rw [← sep_assoc (ArrSet h' (compactArrs.filter (· ∉ compactVarsArrs)) vs_out)
-        (swpSchedRegion h') R,
-      sep_comm (ArrSet h' (compactArrs.filter (· ∉ compactVarsArrs)) vs_out) (swpSchedRegion h'),
-      sep_assoc (swpSchedRegion h')]
-    exact hm'
+    fperm [compactEmpFrame] hm'
   exact hQ tgt_asg bst_asg n_unass qsi' vs_out m' hlens_out heq_out hft' hfd' hfok'
     hval_lvl' hrsn' htrl' hws1' hws2' hgu' hm_out
 
@@ -807,17 +782,18 @@ private theorem compactQueueCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_queue" (compactQueueCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactQueueArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hQueue (hp, ncv, ()) m Q X
     ⟨h, vs.q_stamp, vs.q_prev, vs.q_next, vs.wsort, vs.flags,
       ArrSet h (compactArrs.filter (· ∉ [.q_stamp, .q_prev, .q_next, .wsort, .flags])) vs ⋆ R,
-      hok, by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, by fperm hm0, ?_⟩
   intro qf' ql' qsi' qss' qcs' qs' qp' qn' ws' m' h' hqs' hqp' hqn' hws' hm'
   let vs' := { vs with q_stamp := qs', q_prev := qp', q_next := qn', wsort := ws' }
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactQueueArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, h', vs'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, h', vs']
+    fperm hm'
   exact hQ qf' ql' qsi' qss' qcs' qs' qp' qn' ws' m' hqs' hqp' hqn' hws' hm''
 
 private theorem compactHeapCall_emp_of_spec {Γ : Env}
@@ -825,18 +801,19 @@ private theorem compactHeapCall_emp_of_spec {Γ : Env}
     Γ.Has "kissat_compact_heap" (compactHeapCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactHeapArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   refine hHeap (hp, ncv, ()) m Q X
     ⟨h, vs.score, vs.heap, vs.pos, vs.flags, vs.work_stk1,
       ArrSet h (compactArrs.filter (· ∉ [.score, .heap, .pos, .flags, .work_stk1])) vs ⋆ R,
-      hok, by simpa only [sep_assoc] using hm0, ?_⟩
+      hok, by fperm hm0, ?_⟩
   intro hlen' hparr' ps' m' hhp' hps' hm'
   let h' := h.set_heap_len hlen'
   let vs' := { vs with heap := hparr', pos := ps' }
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactHeapArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, h', vs'] using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, h', vs']
+    fperm hm'
   exact hQ hlen' hparr' ps' m' hhp' hps' hm''
 
 private theorem compactRewatch_emp_of_spec {Γ : Env}
@@ -849,8 +826,7 @@ private theorem compactRewatch_emp_of_spec {Γ : Env}
     hl a (compactRewatchArrs_sub ha)
   refine hRew (hp, dst, ()) m Q X
     ⟨h, F_cur, vs, ArrSet h (compactArrs.filter (· ∉ collectRewatchArrs)) vs ⋆ R,
-      hwb, hsub_len, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hgarb,
-      by simpa only [sep_assoc] using hm0, ?_⟩
+      hwb, hsub_len, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hgarb, by fperm hm0, ?_⟩
   intro ok ar' wvec' wstk' wsort' wlen' wu' oom' m' h' vs'_r hwb' hl' har' hwat' hperm hhdr
     hsrch' hdwl' ho0 ho1 hm'
   let vs' : ArrVals :=
@@ -870,8 +846,7 @@ private theorem compactRewatch_emp_of_spec {Γ : Env}
       exact hl a ha
   rw [← ArrSet.congr_vals heq_sub, ArrSet.congr_hdr hcfg.symm] at hm'
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' :=
-    compact_carve_close h vs compactRewatchArrs_sub (by decide) hcfg heq_out
-      (by simpa only [ArrSet.congr_hdr hcfg.symm, sep_assoc] using hm')
+    compact_carve_close h vs compactRewatchArrs_sub (by decide) hcfg heq_out (by fperm hm')
   have hdwl_out : DenseWatchLargeOk h' vs' := by
     refine Proofs.Dense.denseWatchLargeOk_congr hdwl' rfl rfl rfl rfl ?_ ?_ ?_
     · exact heq_sub .arena (by decide)

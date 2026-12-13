@@ -72,7 +72,7 @@ public theorem fs_carve_arena (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.arena])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs) [.arena]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -80,7 +80,7 @@ public theorem fs_carve_scr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.scratch_buf])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs) [.scratch_buf]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_w2 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -88,7 +88,7 @@ public theorem fs_carve_w2 (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.work_stk2])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs) [.work_stk2]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_mchInit (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -98,7 +98,7 @@ public theorem fs_carve_mchInit (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.min_clr, .flags, .repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.min_clr, .flags, .repr] (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_clearLm (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -107,7 +107,7 @@ public theorem fs_carve_clearLm (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.tmp_lits, .lit_mark])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.tmp_lits, .lit_mark] (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_reduce1 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -122,7 +122,7 @@ public theorem fs_carve_reduce1 (h : FullHdr) (vs : ArrVals) :
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.arena, .values, .min_clr, .repr, .lit_mark, .tmp_lits]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_reduce2 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -136,7 +136,7 @@ public theorem fs_carve_reduce2 (h : FullHdr) (vs : ArrVals) :
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.arena, .values, .repr, .lit_mark, .tmp_lits]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_subsumption (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -154,7 +154,7 @@ public theorem fs_carve_subsumption (h : FullHdr) (vs : ArrVals) :
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.tmp_lits, .work_stk2, .watch_vec, .watch_stk, .arena, .values, .repr, .lit_mark]
     (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fs_carve_flush (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFwdSubsumeArrs vs =
@@ -165,7 +165,7 @@ public theorem fs_carve_flush (h : FullHdr) (vs : ArrVals) :
           (· ∉ [.work_stk2, .watch_vec, .watch_stk])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.work_stk2, .watch_vec, .watch_stk] (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 /-! ## 2. `CongCoreState` Transition Lemmas for `forward_subsume` -/
 

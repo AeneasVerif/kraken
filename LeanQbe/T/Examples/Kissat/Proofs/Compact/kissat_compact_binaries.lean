@@ -162,7 +162,7 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
                have heq_w' : wvec3_raw = wvec3' := by
                  rw [heq_w, h_c, h_b, h_a]
                rw [← heq_w']
-               simpa only [Std.ExtHashMap.sep_assoc] using hm3')
+               fperm hm3')
       · ftactic =>
           have := st3.hle
           have hv3_eq : st3.v3.toNat = old_cv.toNat := by omega
@@ -283,7 +283,7 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
          erw [hw0_eq, h4nv_m4, h4nv1_m4, h4nv2_m4, h4nv3_m4]
        exact ⟨wvec2', hwv2', hhi2', hmap2', by
          rw [← heq_wv']
-         simpa only [Std.ExtHashMap.sep_assoc] using hm2'⟩)
+         fperm hm2'⟩)
 
 set_option framecalc.canonAddr false in
 private theorem kissat_compact_binaries_loop2 {Γ : Env} {Q : Post []} {X : XPost}
@@ -582,7 +582,7 @@ private theorem kissat_compact_binaries_loop1 {Γ : Env} {Q : Post []} {X : XPos
                      · have hweq : wvec_raw = wvec' := by
                          rw [heq_w]; dsimp only [wvec']; erw [h2l_m4]
                        rw [← hweq]
-                       simpa only [Std.ExtHashMap.sep_assoc] using hm')
+                       fperm hm')
             · ftactic =>
                 have hsz_pos : 0 < sz0 := by grind
                 clear hc

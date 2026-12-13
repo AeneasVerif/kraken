@@ -45,9 +45,9 @@ private theorem ee_carve_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEvalEquivArrs vs =
       (array (t := i32) h.repr vs.repr ⋆
         ArrSet h (congEvalEquivArrs.filter (· ∉ [.repr])) vs) := by
-  have h1 := ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.repr]
-    (by decide) congEvalEquivArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.repr]
+    (by decide) congEvalEquivArrs_nodup (by decide)]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem ee_merge_repr (h : FullHdr) (vs : ArrVals) (repr' : List (BitVec 32)) :
     (array (t := i32) h.repr repr' ⋆
@@ -61,20 +61,17 @@ private theorem ee_merge_repr (h : FullHdr) (vs : ArrVals) (repr' : List (BitVec
       simp only [decide_eq_true_eq] at hf
       have hnr : c ≠ .repr := fun he => hf (by simp [he])
       exact (ArrVals.get_set_ne vs hnr repr').symm
-  have hm := ArrSet.merge (h := h) (as := congEvalEquivArrs) (vs := vs') [.repr]
-    (by decide) congEvalEquivArrs_nodup (by decide)
-  change (array (t := i32) h.repr vs'.repr ⋆
-    ArrSet h (congEvalEquivArrs.filter (· ∉ [.repr])) vs) = _
-  rw [hrem]
-  simpa only [vs', ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
+  rw [hrem, ← ArrSet.merge (h := h) (as := congEvalEquivArrs) (vs := vs') [.repr]
+    (by decide) congEvalEquivArrs_nodup (by decide)]
+  simp only [vs', ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem ee_carve_values (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEvalEquivArrs vs =
       (array (t := i8) h.values vs.values ⋆
         ArrSet h (congEvalEquivArrs.filter (· ∉ [.values])) vs) := by
-  have h1 := ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.values]
-    (by decide) congEvalEquivArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.values]
+    (by decide) congEvalEquivArrs_nodup (by decide)]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem ee_carve_equivFold (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEvalEquivArrs vs =
@@ -291,18 +288,18 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       refine ⟨F_cur, 2 * h0.cur_vars.toNat, vs0.repr,
         Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
-        hrepr0, ha_lt, sep_cast hm0 (by fperm), ?_⟩
+        hrepr0, ha_lt, by fperm hm0, ?_⟩
       intro ra repr1 m1 hrl1 hrepr1 hra_le hra_lt _ hm1
       have hm1' : (Eq (h0.At hp) ⋆ array (t := i32) h0.repr repr1 ⋆
           ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R) m1 :=
-        sep_cast hm1 (by fperm)
+        by fperm hm1
       sym =>
         fsteps_nogrp
         ftactic =>
           refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           refine ⟨F_cur, 2 * h0.cur_vars.toNat, repr1,
             Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
-            hrepr1, hb_lt, sep_cast hm1' (by fperm), ?_⟩
+            hrepr1, hb_lt, by fperm hm1', ?_⟩
           intro rb repr2 m2 hrl2 hrepr2 hrb_le hrb_lt _ hm2
           have hrl2' : repr2.length = 2 * h0.max_vars.toNat := hrl2.trans (hrl1.trans hrepr_len0)
           let vs2 := vs0.set .repr repr2

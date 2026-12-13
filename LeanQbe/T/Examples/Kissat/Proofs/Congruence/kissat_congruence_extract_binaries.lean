@@ -633,7 +633,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     have hm : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr_s ⋆
         array (t := i32) h.arena vsw.arena ⋆ array (t := i8) h.values vsw.values ⋆
         ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vsw) ⋆
-        R) m_s := sep_cast hm_s (by fperm)
+        R) m_s := by fperm hm_s
     rwa [eb_merge_scr h vsw scr_s] at hm
   sym =>
     fstep
@@ -729,7 +729,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
                   (har''.trans har') (hft''.trans hft') (Or.inr rfl)
                   (fun _ => cg_unsat_of_inconsistent hc_r.witness (by assumption))
-                  hgu'' (sep_cast hm_s (by fperm))
+                  hgu'' (by fperm hm_s)
               }
             · ftactic => {
                 rename_i m_s hm_s
@@ -740,7 +740,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                   (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
                   (har''.trans har') (hft''.trans hft') (Or.inl rfl)
-                  (fun h20 => absurd h20 (by decide)) hgu'' (sep_cast hm_s (by fperm))
+                  (fun h20 => absurd h20 (by decide)) hgu'' (by fperm hm_s)
               }
         · exact hJs_2 () m'' (ih2 (bi + 2#64, ()) m'' (by dsimp only; rw [hbi2]; omega)
             ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, _, vs'',
@@ -888,7 +888,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i8) h.values vsl.values ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
             (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-      sep_cast hmp_sav (by fperm)
+      by fperm hmp_sav
     step_eb
     refine eb_load32 rfl hp0 hmp_ar ?_
     step_eb
@@ -974,7 +974,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i32) h.arena vsl.arena ⋆
             (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
               (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-        sep_cast hmp_sav (by fperm)
+        by fperm hmp_sav
       rintro ⟨Js, ⟨⟩⟩ ⟨hJs, _⟩
       have hJs_exit : Js (npairs, ticks + 1#64, ()) mp := hJs (npairs, ticks + 1#64, ()) mp (by
         dsimp only [wp, vals, Arg.val]
@@ -1027,7 +1027,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                   (array (t := i32) h.arena vsl.arena ⋆ array (t := i8) h.values vsl.values ⋆
                     (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
                       (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-                sep_cast hmp_sav (by fperm)
+                by fperm hmp_sav
               refine eb_store32 rfl hnp0 hmp_scr fun m1' hm1' => ?_
               step_eb
               refine eb_store32 rfl hnp1 hm1' fun m hm => ?_

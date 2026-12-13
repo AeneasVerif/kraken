@@ -56,28 +56,19 @@ private structure HLoop2NextSt (hparr ps : List (BitVec 32)) where
   hlen_hp : hpL.length = hparr.length
   hlen_ps : psL.length = ps.length
 
-private theorem hsep_lcomm (p q r : Mem 64 → Prop) : (p ⋆ (q ⋆ r)) = (q ⋆ (p ⋆ r)) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm p q, Std.ExtHashMap.sep_assoc]
-
 private theorem hmem_to_push {h : FullHdr} {hp : BitVec 64}
     {sc : List (BitVec 64)} {hpL psL : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array64 h.score sc ⋆ array (t := i32) h.heap hpL ⋆
       array (t := i32) h.pos psL ⋆ R) m) :
     (HeapMem hp h hpL psL sc ⋆ R) m := by
-  simp only [HeapMem, Std.ExtHashMap.sep_assoc] at hm ⊢
-  rw [hsep_lcomm (array64 h.score sc) (array (t := i32) h.heap hpL)] at hm
-  rw [hsep_lcomm (array64 h.score sc) (array (t := i32) h.pos psL) R] at hm
-  exact hm
+  fperm [HeapMem] hm
 
 private theorem hmem_from_push {h : FullHdr} {hp : BitVec 64}
     {sc : List (BitVec 64)} {hpL psL : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (HeapMem hp h hpL psL sc ⋆ R) m) :
     (Eq (h.At hp) ⋆ array64 h.score sc ⋆ array (t := i32) h.heap hpL ⋆
       array (t := i32) h.pos psL ⋆ R) m := by
-  simp only [HeapMem, Std.ExtHashMap.sep_assoc] at hm ⊢
-  rw [hsep_lcomm (array (t := i32) h.pos psL) (array64 h.score sc) R] at hm
-  rw [hsep_lcomm (array (t := i32) h.heap hpL) (array64 h.score sc)] at hm
-  exact hm
+  fperm [HeapMem] hm
 
 /-- Canonical FrameCalc WP proof for `kissat_compact_heap`. -/
 public theorem kissat_compact_heap_wp (Γ : Env)
@@ -115,8 +106,7 @@ public theorem kissat_compact_heap_wp (Γ : Env)
               ?_ ?_
             · intro J1 hJ1
               rename_i m0 hm0
-              exact hJ1 ⟨0#64, ps, Nat.zero_le _, rfl⟩ m0
-                (by simp only [h0, Std.ExtHashMap.sep_assoc] at hm0 ⊢; exact hm0)
+              exact hJ1 ⟨0#64, ps, Nat.zero_le _, rfl⟩ m0 (by fperm [h0] hm0)
             · rintro J1 st1 m1 hm1 hstep1
               rw [Blocks.get_here]; dsimp only
               sym =>
@@ -134,8 +124,7 @@ public theorem kissat_compact_heap_wp (Γ : Env)
                         have hi1 : (st1.i + 1#64).toNat = st1.i.toNat + 1 :=
                           bv64_add1_toNat (by omega)
                         exact hstep1 ⟨st1.i + 1#64, ps1, by omega, by rw [hlen_ps1, st1.hlen_ps]⟩
-                          m1a (by dsimp only; rw [hi1]; have := hc; omega)
-                          (by simp only [Std.ExtHashMap.sep_assoc] at hm1a ⊢; exact hm1a)
+                          m1a (by dsimp only; rw [hi1]; have := hc; omega) (by fperm hm1a)
                 · ftactic =>
                     refine wp_while_state
                       (fun st2 : HLoop2St hparr ps cap_hl.toNat => (st2.i, ()))
@@ -147,7 +136,7 @@ public theorem kissat_compact_heap_wp (Γ : Env)
                       ?_ ?_
                     · intro J2 hJ2
                       exact hJ2 ⟨0#64, 0#64, hparr, st1.psL, Nat.zero_le _, rfl, st1.hlen_ps⟩ m1
-                        (by simp only [h0, Std.ExtHashMap.sep_assoc] at hm1 ⊢; exact hm1)
+                        (by fperm [h0] hm1)
                     · rintro J2 st2 m2 hm2 hstep2
                       rw [Blocks.get_here]; dsimp only
                       sym =>
@@ -237,9 +226,7 @@ public theorem kissat_compact_heap_wp (Γ : Env)
                                                         array (t := i32) h'.heap st2.hpL ⋆
                                                         array (t := i32) h'.pos st2.psL ⋆
                                                         R_p) m2 := by
-                                                      simp only [R_p, h', Std.ExtHashMap.sep_assoc]
-                                                        at hm2 ⊢
-                                                      exact hm2
+                                                      fperm [R_p, h'] hm2
                                                     unfold wp
                                                     dsimp only [vals, Arg.val]
                                                     refine ⟨Pp, X, hpush _ m2 Pp X ?_,
@@ -251,16 +238,13 @@ public theorem kissat_compact_heap_wp (Γ : Env)
                                                     · rcases hm' with
                                                         ⟨hl', hp', ps', hhp', hps', hm''⟩
                                                       have hm_back := hmem_from_push hm''
-                                                      simp only [R_p,
-                                                        Std.ExtHashMap.sep_assoc] at hm_back
                                                       sym =>
                                                         fstep
                                                         ftactic =>
                                                           exact hJs_done ⟨hl', hp', ps',
                                                             hhp'.trans st2.hlen_hp,
-                                                            hps'.trans st2.hlen_ps⟩ m' (by
-                                                            simp only [Std.ExtHashMap.sep_assoc]
-                                                            exact hm_back)
+                                                            hps'.trans st2.hlen_ps⟩ m'
+                                                            (by fperm [R_p] hm_back)
                                                 · ftactic =>
                                                     exact hJs_done ⟨st2.hlen', st2.hpL, st2.psL,
                                                       st2.hlen_hp, st2.hlen_ps⟩ m2 hm2
@@ -274,8 +258,8 @@ public theorem kissat_compact_heap_wp (Γ : Env)
                                         exact hJs_next ⟨st2.hlen', st2.hpL, st2.psL,
                                           st2.hlen_hp, st2.hlen_ps⟩ m2 hm2
                         · ftactic =>
-                            exact hQ st2.hlen' st2.hpL st2.psL m2 st2.hlen_hp st2.hlen_ps (by
-                              simp only [Std.ExtHashMap.sep_assoc] at hm2 ⊢; exact hm2)
+                            exact hQ st2.hlen' st2.hpL st2.psL m2 st2.hlen_hp st2.hlen_ps
+                              (by fperm hm2)
       · intro J hJ
         sym =>
           fsteps_nogrp

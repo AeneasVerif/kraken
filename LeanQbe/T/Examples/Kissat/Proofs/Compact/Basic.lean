@@ -27,11 +27,6 @@ open LeanQbe.T
 
 /-! ## 1. Pure `BitVec` Arithmetic & Indexing Bridges -/
 
-public theorem bv64_setWidth32_eq_ofNat {x : BitVec 64} (_h : x.toNat < 2 ^ 32) :
-    x.setWidth 32 = BitVec.ofNat 32 x.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-
 public theorem bv64_mul4_mod4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
     (k * 4#64).toNat % 4 = 0 := by
   have hk' : k.toNat * 4 < 2 ^ 64 := by have : 2 ^ 62 * 4 = 2 ^ 64 := rfl; omega

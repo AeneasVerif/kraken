@@ -95,28 +95,10 @@ private theorem exk_carve_hck (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)) vs) := by
   sep_perm
 
-private theorem exk_carve_hck_tmp (h : FullHdr) (vs : ArrVals) :
-    ArrSet h congHasClauseKArrs vs =
-      (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-        ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) := by
-  sep_perm
-
 private theorem exk_merge_hck_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32)) :
     (array (t := i32) h.tmp_lits xs ⋆
         ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) =
       ArrSet h congHasClauseKArrs (vs.set .tmp_lits xs) := by
-  sep_perm
-
-private theorem exk_carve_tmp (h : FullHdr) (vs : ArrVals) :
-    ArrSet h congExtractXorKArrs vs =
-      (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-        ArrSet h (congExtractXorKArrs.filter (· ∉ [.tmp_lits])) vs) := by
-  sep_perm
-
-private theorem exk_merge_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32)) :
-    (array (t := i32) h.tmp_lits xs ⋆
-        ArrSet h (congExtractXorKArrs.filter (· ∉ [.tmp_lits])) vs) =
-      ArrSet h congExtractXorKArrs (vs.set .tmp_lits xs) := by
   sep_perm
 
 private theorem exk_carve_scr (h : FullHdr) (vs : ArrVals) :
@@ -144,14 +126,6 @@ private theorem exk_arrs_congr_tmp_lm_scr {h : FullHdr} {vs vs' : ArrVals}
   | lit_mark => exact hlm
   | scratch_buf => exact hscr
   | _ => exact hfr _ (by decide) (by decide) (by decide)
-
-private theorem exk_arrs_congr_set_rest {h : FullHdr} {vs vs' : ArrVals}
-    (hfr : ∀ t, t ∉ congHasClauseKArrs → vs'.get t = vs.get t) :
-    ArrSet h (congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)) vs' =
-      ArrSet h (congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)) vs := by
-  refine ArrSet.congr_vals fun t ht => ?_
-  rw [List.mem_filter] at ht
-  exact hfr t (by simpa using ht.2)
 
 private abbrev ExkPhase4Inv (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (F_cur : List (List Nat)) (k : BitVec 32) (R : Mem 64 → Prop)
@@ -888,7 +862,7 @@ private theorem exk_p5_sort_copy {Γ : Env} {Q : Post [i64]} {X : XPost}
       dsimp only [wp, vals, Arg.val]
       exact hJ5b (0#32, ()) m5b ⟨Nat.zero_le _, scr_h,
         by simp [scr_h, hscr5l], fun _ _ => rfl, fun _ _ => rfl,
-        fun _ h => by simp at h, sep_cast hm5b (by fperm)⟩)
+        fun _ h => by simp at h, by fperm hm5b⟩)
     (fun J5b (q, ()) m5c ⟨hq_le, scr_q, hscrl_q, hpres_q, hpres_q_hi, hcov_q, hm5c⟩ ih5b => ?_)
   rw [Blocks.get_here]; step_exk
   refine ⟨fun hc => ?_, fun hc => ?_⟩
@@ -1229,7 +1203,7 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have heq : j.toNat = i.toNat := congrArg BitVec.toNat (by simpa using hc)
           refine hJj (cnt, ()) m5a ⟨by rw [hj1]; omega, by rw [hj1]; omega,
             hcnt_km1, fun _ => by rw [hj1]; have := hle (by omega); omega,
-            fun h => by rw [hj1] at h; omega, tmp_j, htmpl_j, ?_, sep_cast hm5a (by fperm)⟩
+            fun h => by rw [hj1] at h; omega, tmp_j, htmpl_j, ?_, by fperm hm5a⟩
           rw [hj1, List.range_succ, List.filter_append, List.filter_cons, List.filter_nil]
           simpa [heq] using hperm_j
       · exk_ult_f hc

@@ -184,7 +184,7 @@ private theorem fac_build_push_lit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
                   fac_heap_push_lists hcv_le rfl htm_l htr_l hlt hhsz_lt htm_lt hpk_tm hpk_tr
                 refine fac_heapUp_arr hUp (h := h_mem) hmv_lt hcv_le hrp_l htm' htr'
                   (Nat.le_refl _) hhsz_lt htm_le
-                  (by simpa only [MainMem, sep_assoc] using hm_tr) ?_
+                  (by fperm [MainMem] hm_tr) ?_
                 intro tm' tr' m' htm'' htr'' htm'_le hm'
                 have hhsz_n : (hsz + (1 : BitVec 32)).toNat = hsz.toNat + 1 := by
                   have hmv_un := hmv_lt
@@ -195,7 +195,7 @@ private theorem fac_build_push_lit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
                   fsteps_nogrp
                   · ftactic =>
                       refine ⟨by rw [hhsz_n]; exact Nat.le_refl _, tm', tr', htm'', htr'',
-                        ?_, by simpa only [MainMem, sep_assoc] using hm'⟩
+                        ?_, by fperm [MainMem] hm'⟩
                       intro i hi
                       exact htm'_le i (by rw [hhsz_n] at hi; omega)
             · ftactic =>
@@ -362,8 +362,9 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
               array (t := i32) h_m.flags vs_m.flags ⋆
               array (t := i32) h_m.repr vs_m.repr ⋆ Rf) m := by
             rw [← hRf]
-            simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-              sep_assoc] using hmf
+            rw [show ArrSet h_m facFilterArrs vs_m = _ by
+              simp only [facFilterArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; rfl] at hmf
+            fperm hmf
           clear hmf
           sym =>
             fsteps_nogrp
@@ -380,14 +381,13 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                   arrLensOk_set hlen_m .flags pk_fl hfl_len
                 have hm_f : (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_f ⋆ R) mf := by
                   have h1 : (Eq (h_m.At hp) ⋆ ArrSet h_m facFilterArrs vs_f ⋆ Rf) mf := by
-                    simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-                      sep_assoc, vs_f, FullHdr.At] using hmf_out
+                    dsimp only [vs_f]
+                    simp only [facFilterArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+                    fperm [FullHdr.At] hmf_out
                   rw [← hRf] at h1
-                  have h2 := arrSet_uncarve_sep facFilterArrs_sub factorAllArrs_nodup
+                  exact arrSet_uncarve_sep facFilterArrs_sub factorAllArrs_nodup
                     facFilterArrs_nodup (FullHdr.CfgEq.refl h_m)
-                    (fun a ha hna => facSetFlags_out a ha hna)
-                    (by simpa only [sep_assoc] using h1)
-                  simpa only [sep_assoc] using h2
+                    (fun a ha hna => facSetFlags_out a ha hna) h1
                 have hw_f : FactorWitnessInv F0 F_m h_m vs_f :=
                   fac_witnessInv_arrs hw_m rfl rfl rfl rfl rfl rfl rfl rfl
                 have hnod_f : ArenaVarsNodup h_m.arena_len.toNat vs_f.arena := hnod_m
@@ -415,7 +415,7 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                        arrLensOk_mono factorTryLitArrs_sub_all hlen_f
                      refine wp_call_of_spec _ _ (hTry (hp, lit, initCv, ()) mf _ _
                        ⟨F0, F_m, h_m, vs_f, _, hb_m, hlen_try, hw_f, hnod_f, hmrk_f, hlm_f,
-                         hdm_m, hlit_lt, by simpa only [sep_assoc] using hm_try, ?_⟩)
+                         hdm_m, hlit_lt, by fperm hm_try, ?_⟩)
                      intro ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom'
                        bva' asz' rsz' vs_sub m_t h_t hb_t hlen_sub hw_ex hnod_t hmrk_t hlm_t
                        hdm_t ht_cv_le ht_al_le ht_refs ht_te_le ht_gu23 hok_bva hm_t
@@ -430,12 +430,12 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                        rw [ArrSet.congr_vals (h := h_t) (as := factorTryLitArrs)
                          (vs := vs_sub) (vs' := vs_t)
                          (fun a ha => (facSetTryLit_in a ha).symm)]
-                       simpa only [sep_assoc, FullHdr.At] using hm_t
+                       fperm [FullHdr.At] hm_t
                      have hm_t_all := arrSet_uncarve_sep factorTryLitArrs_sub_all
                        factorAllArrs_nodup factorTryLitArrs_nodup hcfg_mt
                        (fun a ha hna => facSetTryLit_out a ha hna) hm_t_rw
                      have hm_t_all' : (Eq (h_t.At hp) ⋆ ArrSet h_t factorAllArrs vs_t ⋆ R) m_t := by
-                       simpa only [sep_assoc] using hm_t_all
+                       fperm hm_t_all
                      have h_t_all := fac_tryLitHdr_of_allHdr h h_m h_is_all cv' al' ag' wl' wu' te'
                        unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva' asz' rsz'
                      have hw_t' : FactorWitnessInv F0 F_t h_t vs_t :=
@@ -655,8 +655,9 @@ private theorem fac_pop_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           have hm_c' : MainMem hp h_m vs_m.values vs_m.flags vs_m.repr
               vs_m.tarjan_mark vs_m.tarjan_reach Rm m := by
             rw [← hRm]
-            simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-              sep_assoc] using hm_c
+            rw [show ArrSet h_m facMainArrs vs_m = _ by
+              simp only [facMainArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; rfl] at hm_c
+            fperm [MainMem] hm_c
           clear hm_c
           dsimp only [MainMem] at hm_c'
           have h0_tm : (0 : BitVec 64).toNat < vs_m.tarjan_mark.length := by
@@ -700,8 +701,7 @@ private theorem fac_pop_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                           exact htm_lt i (by omega)
                       rw [htm_p, htr_p, hrp_p]
                       refine fac_heapDown_arr hDown (by unfold dimacsBound; exact hmv_lt) hcv_mv
-                        hrp_l hpk_len hpk_tr_len (by omega) hhsz_pos hpk_lt_n
-                        (by simpa only [sep_assoc] using hm2) ?_
+                        hrp_l hpk_len hpk_tr_len (by omega) hhsz_pos hpk_lt_n (by fperm hm2) ?_
                       intro tm' tr' m'' htm' htr' htm'' hm''
                       sym =>
                         fsteps_nogrp
@@ -712,14 +712,14 @@ private theorem fac_pop_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                                 (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_1 ⋆ R) m'' := by
                               have h1 :
                                   (Eq (h_m.At hp) ⋆ ArrSet h_m facMainArrs vs_1 ⋆ Rm) m'' := by
-                                simpa only [facMainArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-                                  sep_emp, sep_assoc, vs_1, FullHdr.At, facSetMain] using hm''
+                                dsimp only [vs_1]
+                                simp only [facMainArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
+                                  sep_emp, facSetMain]
+                                fperm [FullHdr.At] hm''
                               rw [← hRm] at h1
-                              have h2 := arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup
+                              exact arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup
                                 facMainArrs_nodup (FullHdr.CfgEq.refl h_m)
-                                (fun a ha hna => facSetMain_out a ha hna)
-                                (by simpa only [sep_assoc] using h1)
-                              simpa only [sep_assoc] using h2
+                                (fun a ha hna => facSetMain_out a ha hna) h1
                             have hw_1 : FactorWitnessInv F0 F_m h_m vs_1 :=
                               fac_witnessInv_arrs hw_m rfl rfl rfl rfl rfl rfl rfl rfl
                             exact ⟨vs_1, hlen_1, hw_1, hnod_m, hmrk_m, hlm_m,
@@ -883,8 +883,10 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hm_ez' : (Eq (h_m.At hp) ⋆ array (t := i32) h_m.tarjan_mark vs_m.tarjan_mark ⋆
                 array (t := i32) h_m.tarjan_reach vs_m.tarjan_reach ⋆ Re) mx := by
               rw [← hRe]
-              simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-                sep_assoc] using hm_ez
+              rw [show ArrSet h_m facEndZeroArrs vs_m = _ by
+                simp only [facEndZeroArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+                rfl] at hm_ez
+              fperm hm_ez
             clear hm_ez
             have htm0_lt : (vs_m.tarjan_mark[0]).toNat < 2 * h_m.cur_vars.toNat := by
               have hlt := htm_lt 0 hhsz_pos
@@ -903,14 +905,14 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hlen_1 := facSetTmTr_arrLensOk hlen_m htm_l hpk_tr_len
                   have hm_1 : (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_1 ⋆ R) m1 := by
                     have h1 : (Eq (h_m.At hp) ⋆ ArrSet h_m facEndZeroArrs vs_1 ⋆ Re) m1 := by
-                      simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-                        sep_emp, sep_assoc, vs_1, FullHdr.At, facSetTmTr] using hm1
+                      dsimp only [vs_1]
+                      simp only [facEndZeroArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+                        facSetTmTr]
+                      fperm [FullHdr.At] hm1
                     rw [← hRe] at h1
-                    have h2 := arrSet_uncarve_sep facEndZeroArrs_sub factorAllArrs_nodup
+                    exact arrSet_uncarve_sep facEndZeroArrs_sub factorAllArrs_nodup
                       facEndZeroArrs_nodup (FullHdr.CfgEq.refl h_m)
-                      (fun a ha hna => facSetTmTr_out a ha hna)
-                      (by simpa only [sep_assoc] using h1)
-                    simpa only [sep_assoc] using h2
+                      (fun a ha hna => facSetTmTr_out a ha hna) h1
                   have hw_1 : FactorWitnessInv F0 F_m h_m vs_1 :=
                     fac_witnessInv_arrs hw_m rfl rfl rfl rfl rfl rfl rfl rfl
                   have hsz1_nat : (hsz - 1).toNat = hsz.toNat - 1 := by
@@ -1054,15 +1056,14 @@ private theorem fac_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           fac_conn_post hlen hlw hnod hmrk hlm hdm hh1_eq hvs1_eq hlen1 hfw1 hm1
         clear hm1 hm hm_conn
         generalize hR1 : ArrSet h1 factorAllArrs vs1 ⋆ R = R1
-        have hm1_sep : (Eq (h1.At hp) ⋆ R1) m1 := by
-          rw [← hR1]; simpa only [sep_assoc] using hm1_all
+        have hm1_sep : (Eq (h1.At hp) ⋆ R1) m1 := by rw [← hR1]; fperm hm1_all
         clear hm1_all
         sym =>
           fsteps_nogrp
           · ftactic =>
               rw [← hR1] at hm1_sep
               have hm1_all' : (Eq (h1.At hp) ⋆ ArrSet h1 factorAllArrs vs1 ⋆ R) m1 := by
-                simpa only [sep_assoc] using hm1_sep
+                fperm hm1_sep
               clear hm1_sep hR1 R1
               have hfl_arr := factorFlushLargeArr_of_spec factorAllArrs hFlush
               refine wp_call_of_spec _ _ (hfl_arr (hp, ()) m1 _ _
@@ -1087,8 +1088,7 @@ private theorem fac_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 exact FullHdr.CfgEq.trans (FullHdr.CfgEq.symm hcfg1) this
               rw [← hR1] at hm1a
               have hm1a_all : (Eq (h1a.At hp) ⋆ ArrSet h1a factorAllArrs vs1 ⋆ R) m1a := by
-                rw [ArrSet.congr_hdr hcfg1a] at hm1a
-                simpa only [h1a, sep_assoc] using hm1a
+                rw [ArrSet.congr_hdr hcfg1a] at hm1a; fperm [h1a] hm1a
               clear hm1_sep hm1a hR1 R1
               have hoom : oom1 = 0#64 := by
                 have h_eq : h1.oom = oom1 := by rw [hh1_eq]; rfl
@@ -1145,8 +1145,7 @@ private theorem fac_zero_loop_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hwsz' : pk_ws.length = 2 * h.max_vars.toNat := by rw [hpk_ws]; simp [hwsz]
           have htmz' : pk_tm.length = 2 * h.max_vars.toNat := by rw [hpk_tm]; simp [htmz]
           have htrz' : pk_tr.length = 2 * h.max_vars.toNat := by rw [hpk_tr]; simp [htrz]
-          refine ⟨?_, pk_ws, pk_tm, pk_tr, hwsz', htmz', htrz',
-            by simpa only [ZeroMem, sep_assoc] using hm_tr⟩
+          refine ⟨?_, pk_ws, pk_tm, pk_tr, hwsz', htmz', htrz', by fperm [ZeroMem] hm_tr⟩
           dsimp only [id]; change (zi + 1#64).toNat ≤ 2 * h.max_vars.toNat; rw [hzi1]; omega
       · ftactic =>
           clear hrecz
@@ -1294,8 +1293,9 @@ public theorem kissat_factor_wp (Γ : Env)
   generalize hRz : ArrSet h1a (factorAllArrs.filter fun x => decide ¬x ∈ facZeroArrs) vs1 ⋆ R = Rz
   have hm_z' : ZeroMem hp h1a vs1.wsort vs1.tarjan_mark vs1.tarjan_reach Rz m1a := by
     rw [← hRz]
-    simpa only [ZeroMem, facZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-      sep_emp, sep_assoc] using hm_z
+    rw [show ArrSet h1a facZeroArrs vs1 = _ by
+      simp only [facZeroArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; rfl] at hm_z
+    fperm [ZeroMem] hm_z
   clear hm_z
   have hmx_eq : h1.max_vars = h.max_vars := rfl
   have hmv_lt : h.max_vars.toNat < 2 * 2 ^ 28 := by
@@ -1312,14 +1312,15 @@ public theorem kissat_factor_wp (Γ : Env)
   obtain ⟨_, _hcfg_z, hh1a_mv, hh1a_cv, hh1a_lvl, hlen_z, hw_z, hmrk_z, hlm_z, hm_b⟩ :=
     fac_zero_exit_prep (h1 := h1) (budget := budget) rfl hcfg1 hlw.cur_level_zero hlen1_all
       hw1 hmrk1 hlm1 hwsz htmz htrz
-      (by rw [← hRz] at hmz; simpa only [ZeroMem, sep_assoc] using hmz)
+      (by rw [← hRz] at hmz; fperm [ZeroMem] hmz)
   clear hm_z' hmz hRz Rz
   generalize hRb : ArrSet h1a (factorAllArrs.filter fun x => decide ¬x ∈ facMainArrs) vs_z ⋆ R = Rb
   have hm_b' : MainMem hp h1a vs_z.values vs_z.flags vs_z.repr
       vs_z.tarjan_mark vs_z.tarjan_reach Rb mz := by
     rw [← hRb]
-    simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-      sep_emp, sep_assoc] using hm_b
+    rw [show ArrSet h1a facMainArrs vs_z = _ by
+      simp only [facMainArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; rfl] at hm_b
+    fperm [MainMem] hm_b
   clear hm_b
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb1.cur_vars_le
   have hv8_l : vs_z.values.length = 2 * h.max_vars.toNat := hlen_z .values (by decide)
@@ -1337,13 +1338,12 @@ public theorem kissat_factor_wp (Γ : Env)
   let vs_m := facSetMain vs_z vs_z.flags tm_b tr_b
   have hm_b_all : (Eq (h1a.At hp) ⋆ ArrSet h1a factorAllArrs vs_m ⋆ R) mb := by
     have h1_m : (Eq (h1a.At hp) ⋆ ArrSet h1a facMainArrs vs_m ⋆ Rb) mb := by
-      simpa only [facMainArrs, MainMem, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-        sep_assoc, vs_m, FullHdr.At, facSetMain] using hmb
+      dsimp only [vs_m]
+      simp only [facMainArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, facSetMain]
+      fperm [MainMem, FullHdr.At] hmb
     rw [← hRb] at h1_m
-    have h2_m := arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup facMainArrs_nodup
-      (FullHdr.CfgEq.refl h1a) (fun a ha hna => facSetMain_out a ha hna)
-      (by simpa only [sep_assoc] using h1_m)
-    simpa only [sep_assoc] using h2_m
+    exact arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup facMainArrs_nodup
+      (FullHdr.CfgEq.refl h1a) (fun a ha hna => facSetMain_out a ha hna) h1_m
   have hb1a := factorHdrBounds_set_ant_sz hb1 budget
   have hlen_m := facSetMain_arrLensOk hlen_z hfl_l htmb htrb
   have hw_m : FactorWitnessInv F0 F_cur h1a vs_m :=

@@ -15,6 +15,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Factor.ScanHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
@@ -33,6 +35,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
 open Std.Sat
 open LeanQbe.T
+open scoped LeanQbe.T.FC.Wnf
 open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -1061,7 +1064,8 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by have := hc; bv_omega
+                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by
+                            have := hc; wnf_omega
                           exact hJpost (ml, md, fc + 1#32, k, lm) m'
                             ⟨Nat.le_of_lt hk_lt, hlm, fun h1 => absurd h1 hfc1_ne1, hml_lt, hm'⟩
                       · ftactic =>
@@ -1075,7 +1079,7 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                             rw [List.getElem?_eq_getElem (by rw [hlm_cur_len]; exact hl_lt_mv),
                               Option.getD_some]; exact hnz
                           have hfc1_le : (fc + 1#32).toNat ≤ 1 := by
-                            have : fc.toNat + 1 ≤ 1 := hc; bv_omega
+                            have : fc.toNat + 1 ≤ 1 := hc; wnf_omega
                           exact hJinc (ml, md, fc + 1#32, lm) m'
                             ⟨hfc1_le, hml_lt, lmBit2Inv_skip hlm hlm0_b0, hm'⟩
                       · ftactic =>
@@ -2045,18 +2049,18 @@ private theorem scan_qi_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort ws1 ⋆
             array (t := i32) h.work_stk1 ws1_1 ⋆ array (t := i32) h.work_stk2 ws2_1 ⋆
             array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m_e := by
-        unfold SM at hm1; simpa only [Std.ExtHashMap.sep_assoc] using hm1
+        unfold SM at hm1; fperm hm1
       clear hm1
       have hqi1 : (qi + 1#32).toNat = qi.toNat + 1 :=
         scan_add1_32 (by have := cur_qn.isLt; omega)
       exact scan_qi_ant_tail_wp hm1_hdr
         (fun ant2 m_s hm_s => hJ_clean _ m_s ⟨ant2, ar1, ws1, ws1_1, ws2_1,
           har1, hcands1, hws1_l,
-          by unfold SM; simpa only [Std.ExtHashMap.sep_assoc] using hm_s⟩)
+          by unfold SM; fperm hm_s⟩)
         (fun ant2 m_s hm_s => hrec _ m_s (by dsimp only; rw [hqi1]; omega)
           ⟨by dsimp only; rw [hqi1]; omega, ant2, ar1, ws1, ws1_1,
           ws2_1, har1, hcands1, hws1_l,
-          by unfold SM; simpa only [Std.ExtHashMap.sep_assoc] using hm_s⟩))
+          by unfold SM; fperm hm_s⟩))
     (fun hqi_lt hidx_lt J_end hJ_end hc => by
       clear hm_sb
       have hqw_ok := hsc_ok qi.toNat hqi_lt
@@ -2097,8 +2101,7 @@ public theorem kissat_factor_scan_candidates_wp {Γ : Env}
       Func.wp Γ kissat_factor_scan_candidates_body a m Q X := by
   rintro ⟨hp, row_off, cur_qn, init_lits, ⟨⟩⟩ m Q X
     ⟨F_cur, h, vs, R, hb, hlen, ha, hw, hcl, hdm, hlm0, hsc_bd, hsc_ok, hm, hQ⟩
-  have hm_hdr : (Eq (h.At hp) ⋆ (ArrSet h factorScanArrs vs ⋆ R)) m := by
-    simpa only [Std.ExtHashMap.sep_assoc] using hm
+  have hm_hdr : (Eq (h.At hp) ⋆ (ArrSet h factorScanArrs vs ⋆ R)) m := by fperm hm
   have hm' := sm_of_scanMem (scanMem_of_arrSet hm); clear hm
   unfold Func.wp
   fsplit_wp (scan_hdr_loads_wp hm_hdr)

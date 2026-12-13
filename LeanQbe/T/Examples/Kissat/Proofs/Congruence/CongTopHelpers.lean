@@ -115,7 +115,7 @@ public theorem cg_carve_arena (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.arena])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.arena]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -123,7 +123,7 @@ public theorem cg_carve_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.repr]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_tmk (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -131,7 +131,7 @@ public theorem cg_carve_tmk (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.tarjan_mark])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.tarjan_mark]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -139,7 +139,7 @@ public theorem cg_carve_scr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.scratch_buf])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.scratch_buf]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_attach (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -148,7 +148,7 @@ public theorem cg_carve_attach (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.arena, .values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.arena, .values]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_flush (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -157,7 +157,7 @@ public theorem cg_carve_flush (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.watch_vec, .watch_stk])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.watch_vec, .watch_stk]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_vals_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -166,7 +166,7 @@ public theorem cg_carve_vals_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.values, .repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.values, .repr]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem cg_carve_flushBins (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -182,15 +182,15 @@ public theorem cg_carve_saveBins_with (h : FullHdr) (vs : ArrVals) (b : ArrayFie
   rcases List.mem_cons.mp hb with rfl | hb
   · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
       (congSaveClearBinsArrs ++ [.arena]) (by decide) congAllArrs_nodup (by decide)
-    simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+    rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
   · rcases List.mem_cons.mp hb with rfl | hb
     · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
         (congSaveClearBinsArrs ++ [.red_refs]) (by decide) congAllArrs_nodup (by decide)
-      simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+      rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
     · rcases List.mem_cons.mp hb with rfl | hb
       · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
           (congSaveClearBinsArrs ++ [.work_stk1]) (by decide) congAllArrs_nodup (by decide)
-        simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+        rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
       · cases hb
 
 public theorem cg_carve_restoreBins_with (h : FullHdr) (vs : ArrVals) (b : ArrayFieldTag)
@@ -201,16 +201,16 @@ public theorem cg_carve_restoreBins_with (h : FullHdr) (vs : ArrVals) (b : Array
   rcases List.mem_cons.mp hb with rfl | hb
   · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
       ((congRestoreBinsArrs ++ [.wsort]) ++ [.arena]) (by decide) congAllArrs_nodup (by decide)
-    simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+    rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
   · rcases List.mem_cons.mp hb with rfl | hb
     · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
         ((congRestoreBinsArrs ++ [.wsort]) ++ [.red_refs]) (by decide) congAllArrs_nodup (by decide)
-      simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+      rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
     · rcases List.mem_cons.mp hb with rfl | hb
       · have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs)
           ((congRestoreBinsArrs ++ [.wsort]) ++ [.work_stk1]) (by decide) congAllArrs_nodup
           (by decide)
-        simpa only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc] using h1
+        rw [h1]; simp only [ArrSet.append, ArrSet.cons, ArrSet.nil, sep_emp]; try fperm
       · cases hb
 
 /-! ## 2. `CongCoreState` Transition Lemmas on `congAllArrs` -/

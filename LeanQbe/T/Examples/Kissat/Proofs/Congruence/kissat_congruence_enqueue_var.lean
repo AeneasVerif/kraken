@@ -238,7 +238,7 @@ private theorem ev_post_updated {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitV
   · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 9 (by omega) (by omega)]; exact h9)
   · exact hctrl_pres 10 (by omega) (by omega)
   · exact hctrl_pres 11 (by omega) (by omega)
-  · simpa only [sep_assoc] using hm3
+  · fperm hm3
 
 private theorem ev_stores_step (Γ : Env) (Q : Post []) (X : XPost)
     (hp ctrl_off : BitVec 64) (lit new_w : BitVec 32)

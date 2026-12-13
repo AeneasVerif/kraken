@@ -275,14 +275,14 @@ public theorem connBinArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆
        array (t := i32) h.tarjan_mark vs.tarjan_mark) := by
-  simp only [connBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [connBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem connCandsArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connCandsArrs vs =
       (array (t := i32) h.arena vs.arena ⋆
        array (t := i8) h.values vs.values ⋆
        array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [connCandsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [connCandsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem connPruneArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connPruneArrs vs =
@@ -291,7 +291,7 @@ public theorem connPruneArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
        array (t := i32) h.work_stk2 vs.work_stk2) := by
-  simp only [connPruneArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [connPruneArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem connPushArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connPushArrs vs =
@@ -302,7 +302,7 @@ public theorem connPushArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆
        array (t := i32) h.wsort vs.wsort) := by
-  simp only [connPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [connPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem conn_cur_vars_shl1 {h : FullHdr} (hb : FactorHdrBounds h) :
     (h.cur_vars <<< (1#64 : BitVec 64)).toNat = 2 * h.cur_vars.toNat ∧

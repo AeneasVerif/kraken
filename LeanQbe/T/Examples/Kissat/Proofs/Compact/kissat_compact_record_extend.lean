@@ -267,7 +267,7 @@ private theorem creNeedChk_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : M
     ftactic =>
       have hneed_le : nfix.toNat + ncv.toNat + 1 ≤ h.extend_cap.toNat - h.extend_len.toNat := by
         have hcmp : (nfix + ncv + 1#64).toNat ≤ (h.extend_cap - h.extend_len).toNat := by
-          bv_omega
+          wnf_omega
         grind (instances := 0)
       exact hOk hneed_le
 

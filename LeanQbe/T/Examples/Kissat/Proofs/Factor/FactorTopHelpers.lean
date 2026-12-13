@@ -277,15 +277,6 @@ public theorem facStampArrs_nodup : facStampArrs.Nodup := by decide
 public theorem facHeapArrs_sub : facHeapArrs ⊆ factorAllArrs := by decide
 public theorem facHeapArrs_nodup : facHeapArrs.Nodup := by decide
 
-public theorem fac_arrLensOk_congr {h h' : FullHdr} {arrs : List ArrayFieldTag}
-    {vs vs' : ArrVals} (hcfg : h.CfgEq h') (hl : ArrLensOk h arrs vs)
-    (hlen : ∀ a ∈ arrs, (vs'.get a).length = (vs.get a).length) :
-    ArrLensOk h' arrs vs' := by
-  intro a ha
-  have hs := expectedArrLen_congr_hdr hcfg a
-  change (vs'.get a).length = expectedArrLen h' a
-  rw [hlen a ha, hl a ha, hs]
-
 public theorem fac_heapUp_arr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hUp : Γ.Has "kissat_factor_heap_up" factorHeapUpSpec)
     {hp : BitVec 64} {h : FullHdr} {fl rp tm tr : List (BitVec 32)}
@@ -780,7 +771,7 @@ public theorem fac_oom_flush_q {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hflush_eq ▸ hnod2) (hflush_eq ▸ mrkZero_of_eq hmrk1 hmv2 (fun i _ => hmrk2_eq i))
     (hflush_eq ▸ lmZero_of_eq hlm1 hmv2 (fun i _ => hlm2_eq i))
     (hflush_eq ▸ hdm2) (Nat.le_refl _) (Nat.le_refl _) (hflush_eq ▸ h_ref) (Nat.le_refl _)
-    hgu2 rfl (by simpa only [hflush_eq, sep_assoc] using hm2)
+    hgu2 rfl (by rw [hflush_eq] at hm2; fperm hm2)
 
 public theorem fac_zero_exit_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {vs1 : ArrVals} {R : Mem 64 → Prop} {hp budget oom1 wlen1 wu1 : BitVec 64}
@@ -819,10 +810,16 @@ public theorem fac_zero_exit_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hh1a_mv : h1a.max_vars = h.max_vars := rfl
   have hh1a_cv : h1a.cur_vars = h.cur_vars := rfl
   have hh1a_lvl : h1a.cur_level = 0#64 := hlw0
-  have hm_z_un := arrSet_uncarve_sep facZeroArrs_sub factorAllArrs_nodup facZeroArrs_nodup
+  have hm_z_un := arrSet_uncarve_sep (vs := vs1) (vs' := vs_z) (R := R)
+    facZeroArrs_sub factorAllArrs_nodup facZeroArrs_nodup
     (FullHdr.CfgEq.refl h1a) (fun a ha hna => facSetZero_out a ha hna) (by
-      simpa only [facZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc,
-        vs_z, facSetZero] using hmz)
+      rw [show ArrSet h1a facZeroArrs vs_z =
+          (array (t := i32) h1a.wsort ws_z ⋆ array (t := i32) h1a.tarjan_mark tm_z ⋆
+            array (t := i32) h1a.tarjan_reach tr_z) by
+        dsimp only [vs_z]
+        simp only [facZeroArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, facSetZero]
+        fperm]
+      fperm [h1a, h1] hmz)
   have hlen_z : ArrLensOk h1a factorAllArrs vs_z :=
     facSetZero_arrLensOk (arrLensOk_congr_hdr hcfg1a hlen1_all)
       (by rw [hh1a_mv]; exact hwsz) (by rw [hh1a_mv]; exact htmz)

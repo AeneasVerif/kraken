@@ -161,8 +161,8 @@ public theorem commitMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     CommitMem hp h h vs vs R m := by
   have hc := arrSet_carve_sep (sub := commitActiveArrs) (parent := factorCommitArrs)
     (by decide) (by decide) (by decide) hm
-  simpa only [CommitMem, commitActiveArrs, commitRestArrs, ArrSet.cons, ArrSet.nil,
-    arrset_simp, sep_emp, sep_assoc] using hc
+  simp only [commitActiveArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
+  fperm [CommitMem] hc
 
 public theorem commitMem_to_arrSet {hp : BitVec 64} {h h0 : FullHdr} {vs_rest vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -173,18 +173,9 @@ public theorem commitMem_to_arrSet {hp : BitVec 64} {h h0 : FullHdr} {vs_rest vs
   have hm' :
       (Eq (h.At hp) ⋆ ArrSet h commitActiveArrs vs ⋆
         (ArrSet h0 commitRestArrs vs_rest ⋆ R)) m := by
-    have h1 : h.values = h0.values := congrArg FullHdrCfg.values hcfg
-    have h2 : h.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
-    have h3 : h.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
-    have h4 : h.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-    have h5 : h.tmp_lits = h0.tmp_lits := congrArg FullHdrCfg.tmp_lits hcfg
-    have h6 : h.wsort = h0.wsort := congrArg FullHdrCfg.wsort hcfg
-    have h7 : h.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
-    have h8 : h.repr = h0.repr := congrArg FullHdrCfg.repr hcfg
-    have h9 : h.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-    simp only [commitActiveArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-      h1, h2, h3, h4, h5, h6, h7, h8, h9, sep_assoc]
-    simpa only [CommitMem, sep_assoc] using hm
+    rw [ArrSet.congr_hdr hcfg.symm]
+    simp only [commitActiveArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+    fperm [CommitMem, commitRestArrs] hm
   exact arrSet_uncarve_sep (sub := commitActiveArrs)
     (by decide) (by decide) (by decide) hcfg hrest hm'
 

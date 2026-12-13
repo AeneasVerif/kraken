@@ -44,8 +44,8 @@ private theorem cbMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆ R) m) :
     CbMem hp h vs vs.work_stk1 R m := by
-  simpa only [CbMem, congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
-    sep_assoc] using hm
+  simp only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp] at hm
+  fperm [CbMem] hm
 
 private theorem cbMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ws1 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -56,7 +56,7 @@ private theorem cbMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         (array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.work_stk1 ws1)) := by
     simp only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
-  simpa only [CbMem, sep_assoc] using hm
+  fperm [CbMem] hm
 
 public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
     ∀ a m Q X, congCountBinsSpec a m Q X →
@@ -102,7 +102,7 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
                     rename_i _ pk hpk _ hm'
                     subst pk
                     exact ⟨ws1.set i.toNat 0#32, by bv_alg, by simp [hws1l], by
-                      simpa only [CbMem, sep_assoc] using hm'⟩
+                      fperm [CbMem] hm'⟩
           · ftactic =>
               sym =>
                 fsteps_nogrp
@@ -190,8 +190,7 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
                                             rename_i _ pk hpk _ hm'
                                             subst pk
                                             exact ⟨ws1_l.set (l ^^^ 1#64).toNat cnt, by bv_alg,
-                                              by simp [hws1ll],
-                                              by simpa only [CbMem, sep_assoc] using hm'⟩
+                                              by simp [hws1ll], by fperm [CbMem] hm'⟩
                       · ftactic =>
                           sym =>
                             fsteps
