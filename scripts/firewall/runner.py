@@ -11,9 +11,7 @@ from pathlib import Path
 
 from lean_imports import (
     ImportStmt,
-    _map_fork_or_inline,
     list_lean_file_strs,
-    parse_imports,
     rel_path_to_mod,
 )
 
@@ -24,7 +22,7 @@ from .allowlists import (
     PURITY_SPEC_PATH_RE,
     SCOPES,
 )
-from .models import LeakGroupReport, Violation, load_imports, root_prefix
+from .models import LeakGroupReport, Violation, load_imports, prewarm_import_cache, root_prefix
 from .rules_boundaries import (
     check_boundary_files,
     check_direct_lemmas,
@@ -49,6 +47,7 @@ from .rules_modsys import (
     check_m5_import_all_repo_wide,
     check_m6_hub_and_leaf_tests,
     check_rb64_a7_firewall,
+    format_m5_violation,
 )
 
 
@@ -92,40 +91,13 @@ def _discover_m5_extra_files(
     ]
 
 
-_PREWARM_ROOT_PFX: str = ""
-
-
-def _parse_imports_worker(rel: str) -> list[ImportStmt]:
-    """Worker: parse header imports for `rel` under `_PREWARM_ROOT_PFX`."""
-    _, imps = parse_imports(_PREWARM_ROOT_PFX + rel)
-    return imps
-
-
 def _prewarm_import_cache(
     root: Path,
     rel_files: list[str],
     cache: dict[str, list[ImportStmt]],
 ) -> None:
-    """Populate `cache` in parallel via `_map_fork_or_inline` when many files are uncached."""
-    global _PREWARM_ROOT_PFX
-    pfx = root_prefix(root)
-    missing = [rel for rel in rel_files if (pfx + rel) not in cache]
-    if not missing:
-        return
-    if len(missing) < 256:
-        for rel in missing:
-            load_imports(pfx + rel, cache)
-        return
-    prev_pfx = _PREWARM_ROOT_PFX
-    _PREWARM_ROOT_PFX = pfx
-    try:
-        imps_list = _map_fork_or_inline(
-            _parse_imports_worker, missing, threshold=256, chunksize=128
-        )
-    finally:
-        _PREWARM_ROOT_PFX = prev_pfx
-    for rel, imps in zip(missing, imps_list):
-        cache[pfx + rel] = imps
+    """Populate `cache` in parallel via `prewarm_import_cache` when many files are uncached."""
+    prewarm_import_cache(root_prefix(root), rel_files, cache, threshold=256)
 
 
 def _all_scopes_under_modsys_roots() -> bool:
@@ -151,31 +123,9 @@ def _check_m5_from_cache(
     violations: list[Violation] = []
     for rel in all_files:
         for imp in load_imports(pfx + rel, cache):
-            if not imp.is_all:
-                continue
-            if not imp.is_public and not imp.is_meta:
-                if isinstance(eff_allowlist, Mapping):
-                    if imp.module in eff_allowlist.get(rel, ()):
-                        continue
-                elif rel in eff_allowlist:
-                    continue
-            is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
-            kind = "bad-import-all" if is_bad else "import-all"
-            prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
-            detail = (
-                f"forbidden `{prefix}import all {imp.module}`"
-                + (" (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)")
-            )
-            violations.append(
-                Violation(
-                    leak_id="M5",
-                    file=rel,
-                    line=imp.line,
-                    module=imp.module,
-                    kind=kind,
-                    detail=detail,
-                )
-            )
+            v = format_m5_violation(rel, imp, eff_allowlist)
+            if v is not None:
+                violations.append(v)
     return violations
 
 
@@ -189,6 +139,7 @@ def run_audit(
     modsys_report_only: bool = False,
     m5_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
     ref_gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
+    spec_gf_max_viols: Mapping[str, int] | None = None,
     hints_gf_claims: AbstractSet[str] | None = None,
     j1_excluded_subdirs: tuple[str, ...] | None = None,
     j1_native_decide_allowlist: AbstractSet[str] | None = None,
@@ -338,7 +289,9 @@ def run_audit(
                 leak_id="P-Spec",
                 label="C0 scopes `Spec/` purity (`0` proofs/deps/meta/cross-Spec/raw-idx/legacy)",
                 files=spec_files,
-                violations=check_purity_spec_files(root, spec_files, cache),
+                violations=check_purity_spec_files(
+                    root, spec_files, cache, gf_max_viols=spec_gf_max_viols
+                ),
             )
         )
     h1_files, h1_viols = check_h1_hints_firewall(

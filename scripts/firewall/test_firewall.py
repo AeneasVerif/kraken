@@ -628,6 +628,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             "format_human_report",
             "main",
             "PURITY_REF_GF_THEOREMS",
+            "PURITY_SPEC_GF_MAX_VIOLS",
             "H1_CLAIMS_GF",
             "check_j1_jit_tier_firewall",
             "J1_TIER0_ROOTS",
@@ -658,9 +659,6 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     ),
                     # Bridge allowlist modules are permitted to import FastInterp.{Instr,Fuse*,Pack64*}.
                     "LeanQbe/T/FastInterp/RB64/ToFI.lean": (
-                        "module\npublic import LeanQbe.T.FastInterp.Instr\n"
-                    ),
-                    "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean": (
                         "module\npublic import LeanQbe.T.FastInterp.Instr\n"
                     ),
                     "LeanQbe/T/FastInterp/RB64/VM.lean": (

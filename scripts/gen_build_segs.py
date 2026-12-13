@@ -157,39 +157,12 @@ def to_lean_ident(fn_name: str) -> str:
 
 def ns_to_rel_path(mod_ns: str) -> str:
     """Map a Lean module namespace (`A.B.C`) to its repo-relative path (`A/B/C.lean`)."""
-    return "/".join(mod_ns.split(".")) + ".lean"
-
-
-def _wrap_oversized_token(indent: str, tok: str) -> list[str]:
-    """Split a `(<key> := <val>)` token onto two lines when `indent + tok` exceeds 100 cols."""
-    if len(indent) + len(tok) > MAX_LINE_LEN and " := " in tok:
-        head, rhs = tok.split(" := ", 1)
-        return [f"{indent}{head} :=", f"{indent}  {rhs}"]
-    return [f"{indent}{tok}"]
+    return gen_build_twins._ns_to_rel_path(mod_ns)
 
 
 def wrap_line(prefix: str, items: list[str], indent: str = "  ", sep: str = " ") -> list[str]:
     """Wrap `prefix + sep.join(items)` cleanly within `MAX_LINE_LEN`."""
-    if not items:
-        return [prefix]
-    one = f"{prefix}{sep.join(items)}"
-    if len(one) <= MAX_LINE_LEN:
-        return [one]
-    lines: list[str] = []
-    cur = prefix.rstrip()
-    for tok in items:
-        joiner = " " if cur else ""
-        if cur and len(cur) + len(joiner) + len(tok) <= MAX_LINE_LEN:
-            cur = f"{cur}{joiner}{tok}"
-        else:
-            if cur:
-                lines.append(cur)
-            wrapped = _wrap_oversized_token(indent, tok)
-            lines.extend(wrapped[:-1])
-            cur = wrapped[-1]
-    if cur:
-        lines.append(cur)
-    return lines
+    return [prefix] if not items else gen_build_twins._wrap_line(prefix, items, indent, sep)
 
 
 def load_profile_sizes(profile_path: Path) -> dict[str, int]:
@@ -429,50 +402,26 @@ def load_manifest(
                 )
             )
             seen_names.append(nm)
-        return BuildManifest(
-            base_ns=m_base_ns,
-            src_full_mod=m_src_full,
-            src_full_mod_sym=m_src_sym,
-            segs=tuple(segs),
-            max_bound=max_bound,
-            max_dirs=max_dirs,
-            chunk_size=chunk_size,
-            tree_groups=tree_groups,
-            heavy_threshold=heavy_threshold,
-            max_seg_nodes=eff_max_seg,
-            seg_target_nodes=eff_target,
-            split_segs=eff_split,
+    else:
+        src_full_file = root / ns_to_rel_path(src_full_mod)
+        sub_names = parse_src_full_subsystems(src_full_file)
+        m_base_ns, m_src_full, m_src_sym = base_ns, src_full_mod, src_full_mod_sym
+        eff_max_seg, eff_target, eff_split = _resolve_split_budget(
+            base_ns=base_ns,
+            has_profile=bool(prof),
+            seg_names=set(sub_names),
+            max_seg_nodes=max_seg_nodes,
+            seg_target_nodes=seg_target_nodes,
+            split_segs=split_segs,
+            legacy_tail_only=legacy_tail_only,
+            seg_thr_map=seg_thr_map,
         )
-
-    src_full_file = root / ns_to_rel_path(src_full_mod)
-    sub_names = parse_src_full_subsystems(src_full_file)
-    eff_max_seg, eff_target, eff_split = _resolve_split_budget(
-        base_ns=base_ns,
-        has_profile=bool(prof),
-        seg_names=set(sub_names),
-        max_seg_nodes=max_seg_nodes,
-        seg_target_nodes=seg_target_nodes,
-        split_segs=split_segs,
-        legacy_tail_only=legacy_tail_only,
-        seg_thr_map=seg_thr_map,
-    )
-    src_pkg = src_full_mod.rsplit(".", 1)[0]
-    segs = [
-        SegSpec(
-            name=nm,
-            src_mod=f"{src_pkg}.{nm}",
-            src_fns="fns",
-            fns=(),
-            deps=(),
-            exports=(),
-            heavy_fns=(),
-        )
-        for nm in sub_names
-    ]
+        src_pkg = src_full_mod.rsplit(".", 1)[0]
+        segs = [SegSpec(name=nm, src_mod=f"{src_pkg}.{nm}", src_fns="fns", fns=()) for nm in sub_names]
     return BuildManifest(
-        base_ns=base_ns,
-        src_full_mod=src_full_mod,
-        src_full_mod_sym=src_full_mod_sym,
+        base_ns=m_base_ns,
+        src_full_mod=m_src_full,
+        src_full_mod_sym=m_src_sym,
         segs=tuple(segs),
         max_bound=max_bound,
         max_dirs=max_dirs,
@@ -1563,7 +1512,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--max-dirs", type=int, default=DEFAULT_MAX_DIRS)
     ap.add_argument("--chunk-size", type=int, default=1)
     ap.add_argument("--tree-groups", type=int, default=0)
-    ap.add_argument("--all-twins", action="store_true", help="Process all scripts/manifests/*.json.")
+    ap.add_argument(
+        "--all-twins",
+        action="store_true",
+        help="Process all kind='dual_arch_twins' manifests under scripts/manifests/*.json.",
+    )
     ap.add_argument("--dry-run", action="store_true", help="Validate without writing files.")
     ap.add_argument(
         "--check",
@@ -1634,21 +1587,22 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.all_twins:
-            manifests = sorted((repo_root / "scripts" / "manifests").glob("*.json"))
-            if not manifests:
-                raise ValueError(f"no manifests found under {repo_root / 'scripts' / 'manifests'}")
+            manifests_dir = repo_root / "scripts" / "manifests"
+            twin_manifests: list[Path] = []
             all_files: list[tuple[str, str]] = []
-            for mp in manifests:
+            for mp in sorted(manifests_dir.glob("*.json")):
                 twin_res = gen_build_twins.load_twin_manifest_if_applicable(
                     mp, arches, ARCH_INFOS, repo_root
                 )
-                if twin_res is None:
-                    raise ValueError(f"{mp}: expected kind='dual_arch_twins'")
-                all_files.extend(twin_res[0])
+                if twin_res is not None:
+                    twin_manifests.append(mp)
+                    all_files.extend(twin_res[0])
+            if not twin_manifests:
+                raise ValueError(f"no dual_arch_twins manifests found under {manifests_dir}")
             validate_files(all_files)
             return _emit_or_check(
                 mode,
-                f"gen_build_segs ({mode}): manifests={len(manifests)} "
+                f"gen_build_segs ({mode}): manifests={len(twin_manifests)} "
                 f"arch={args.arch} files={len(all_files)}",
                 all_files,
                 dry_run=args.dry_run,

@@ -39,7 +39,7 @@ from .allowlists import (
     J1_TOKEN_SCAN_EXCLUDED_PREFIXES,
     MODSYS_ROOTS,
 )
-from .models import Violation, load_imports, root_prefix
+from .models import Violation, load_imports, prewarm_import_cache, root_prefix
 from .rules_modsys import _reverse_bfs_reach, _shortest_chain_from_imps
 
 _SKIP_DIR_PARTS = frozenset({".lake", ".git", "archive", "third_party"})
@@ -109,34 +109,6 @@ _J1_FORBIDDEN_MOD_RE = re.compile(
 _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
 _BANNED_PRE_BYTES_RE = re.compile(J1_BANNED_TOKEN_PRE_RE.pattern.encode("utf-8"))
-_PREWARM_ROOT_PFX = ""
-
-
-def _parse_imports_worker(rel: str) -> list[ImportStmt]:
-    """Worker: parse header imports for `rel` under `_PREWARM_ROOT_PFX`."""
-    return load_imports(_PREWARM_ROOT_PFX + rel, {})
-
-
-def _prewarm_imports(
-    pfx: str, rel_files: list[str], cache: dict[str, list[ImportStmt]]
-) -> None:
-    """Populate `cache` for uncached files, using fork parallelism for large batches."""
-    global _PREWARM_ROOT_PFX
-    missing = [r for r in rel_files if (pfx + r) not in cache and not _is_lakefile_lean(r)]
-    if not missing:
-        return
-    if len(missing) < 512:
-        for rel in missing:
-            load_imports(pfx + rel, cache)
-        return
-    prev_pfx = _PREWARM_ROOT_PFX
-    _PREWARM_ROOT_PFX = pfx
-    try:
-        parsed = _map_fork_or_inline(_parse_imports_worker, missing, threshold=512, chunksize=128)
-    finally:
-        _PREWARM_ROOT_PFX = prev_pfx
-    for rel, imps in zip(missing, parsed):
-        cache[pfx + rel] = imps
 
 
 def _is_active_path(rel: str) -> bool:
@@ -888,7 +860,7 @@ def check_j1_jit_tier_firewall(
 
     tier0_all = _discover_tier0_files(root, modsys_files)
     tier1_all = _discover_tier1_files(root)
-    _prewarm_imports(pfx, [*tier0_all, *tier1_all], cache)
+    prewarm_import_cache(pfx, [*tier0_all, *tier1_all], cache, threshold=512)
 
     tier0_checked = [r for r in tier0_all if not _is_under_dirs(r, eff_excl)]
     verified_tier1 = [

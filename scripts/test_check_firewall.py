@@ -470,6 +470,44 @@ class TestPurityFirewalls(unittest.TestCase):
                 {"ref-forbidden-import", "ref-forbidden-decl"},
             )
 
+    def test_purity_spec_grandfather_ratchet_and_18_group_repo_clean(self) -> None:
+        groups = cf.run_audit(
+            REPO_ROOT,
+            require_isa=True,
+            data_proof=True,
+            purity_ref=True,
+            purity_spec=True,
+            modsys=True,
+        )
+        self.assertEqual(len(groups), 18)
+        for grp in groups:
+            self.assertEqual(grp.violations, [], f"{grp.leak_id}: {grp.violations}")
+        for rel, cap in cf.PURITY_SPEC_GF_MAX_VIOLS.items():
+            self.assertGreaterEqual(cap, 1, rel)
+            self.assertRegex(rel, cf.PURITY_SPEC_PATH_RE)
+
+        gf_rel = "LeanQbe/T/Examples/Arisca/Spec/Driver/ar_check_main.lean"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gf_p = root / gf_rel
+            new_p = root / "LeanQbe/T/Examples/Arisca/Spec/Driver/ar_new_fn.lean"
+            gf_p.parent.mkdir(parents=True, exist_ok=True)
+            # At ceiling (1) and shrunk (0) both pass; exceeding ceiling (2) or any new file fails.
+            gf_p.write_text("module\ntheorem ok_gf : True := trivial\n", encoding="utf-8")
+            self.assertEqual(cf.check_purity_spec_files(root, [gf_rel], {}), [])
+            gf_p.write_text("module\ndef pureSpec : Nat := 1\n", encoding="utf-8")
+            self.assertEqual(cf.check_purity_spec_files(root, [gf_rel], {}), [])
+            gf_p.write_text(
+                "module\ntheorem t1 : True := trivial\ntheorem t2 : True := trivial\n",
+                encoding="utf-8",
+            )
+            over = cf.check_purity_spec_files(root, [gf_rel], {})
+            self.assertEqual(len(over), 2)
+            self.assertIn("[P-Spec ratchet: 2 > 1 grandfathered]", over[0].detail)
+            new_p.write_text("module\ntheorem new_bad : True := trivial\n", encoding="utf-8")
+            new_v = cf.check_purity_spec_files(root, [new_p.relative_to(root).as_posix()], {})
+            self.assertEqual(len(new_v), 1)
+
 
 class TestModsysFirewalls(unittest.TestCase):
     """Covers Wave M0 `--modsys` / `--modsys-report-only` rules (`M1`-`M6`)."""
