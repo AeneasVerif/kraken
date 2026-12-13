@@ -504,13 +504,13 @@ private theorem wp_bv_justify_gen (Γ : Env) (fn : String) (pf cf : Val i32) (li
     fun hmx => by dsimp only [InvMem] at hmx; rw [cpcWork_at_eq] at hmx; fperm hmx
   have hmCert : ∀ {mx}, InvMem mx →
       (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem] at hmx; fperm hmx
+    fun hmx => by fperm hmx
   have hmDag : ∀ {mx}, InvMem mx →
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem] at hmx; fperm hmx
+    fun hmx => by fperm hmx
   have hmBufs : ∀ {mx}, InvMem mx →
       (cpcBufs true in0Ptr in0 certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem] at hmx; unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
+    fun hmx => by unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) (hmCert hm)
   unfold Func.wp mkJustifyFunc; (try c0_hstraight)
   refine wp_load_state_0 (hmSt hm) rfl ?_; (try c0_hstraight); rw [hstIn0]
@@ -1009,7 +1009,7 @@ private theorem wp_bvp_loop4_mode0_final {Γ : Env} {Q : Post [i64]} {X : XPost}
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark
   have hmSt : ∀ {mx}, InvMem mx → (bytes workPtr ws.state.toBytes ⋆ (region scr remScr ⋆ Rws ⋆
       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem, Rws, scr] at hmx ⊢; rw [cpcWork_at_eq] at hmx; fperm hmx
+    fun hmx => by dsimp only [InvMem] at hmx; rw [cpcWork_at_eq] at hmx; fperm hmx
   have hmBpArr : ∀ {mx}, InvMem mx → (array (t := i64) bpPtrV bpWs ⋆
         (RcertBp ⋆ bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) mx :=
     fun hmx => bvp2_mem_bpArr hcertArr hmx
@@ -1338,12 +1338,12 @@ public theorem cpc_check_sub_bvp_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpcR
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark
   have hmSt : ∀ {mx}, InvMem mx → (bytes workPtr ws.state.toBytes ⋆ (region scr remScr ⋆ Rws ⋆
       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem, Rws, scr] at hmx ⊢; rw [cpcWork_at_eq] at hmx; fperm hmx
+    fun hmx => by dsimp only [InvMem] at hmx; rw [cpcWork_at_eq] at hmx; fperm hmx
   have hmCert : ∀ {mx}, InvMem mx → (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl
-      remScr ws ⋆ F)) mx := fun hmx => by dsimp only [InvMem] at hmx; fperm hmx
+      remScr ws ⋆ F)) mx := fun hmx => by fperm hmx
   have hmBufs : ∀ {mx}, InvMem mx → (cpcBufs true in0Ptr in0 certPtr cert ⋆ (CpcWork.At workPtr wl
       remScr ws ⋆ F)) mx :=
-    fun hmx => by dsimp only [InvMem] at hmx; unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
+    fun hmx => by unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) (hmCert hm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) (hmCert hm)
   have hshL : sh.toBytes.length = 16 := sh.toBytes_length

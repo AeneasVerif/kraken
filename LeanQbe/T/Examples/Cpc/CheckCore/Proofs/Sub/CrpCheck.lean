@@ -14,8 +14,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -119,7 +121,7 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
         bytes ccPtr ((cert.drop (auxOff + ccOff)).take ccLen) ⋆ Fc0) ⋆
        Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF := by fperm hreg
   dsimp only [pTail] at h1; rw [← hspSw, ← hcert2] at h1
-  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; sep_perm)
+  rw [cpcWork_at_eq]; fperm h1
 
 private theorem crp_step_arg_bounds {auxBytesVal : BitVec 32}
     {cpOffBv cpLenBv ccOffBv ccLenBv certPtr : BitVec 64} {auxOff : Nat}
@@ -469,7 +471,7 @@ private theorem wp_sub_crp_engine {Γ : Env} {Q : Post [i64]} {X : XPost} {mx : 
     have hmFinal : InvMem mF := hUnfCrp wb' mF hwb'L hmF
     c0_hfast_nobound
     · refine hQ 1#64 mF (Or.inr rfl) hmFinal fun _ => ?_
-      obtain ⟨ps', hps'Bo, hbvValid⟩ := hcr0Ok (by bv_omega : cr0 = 1#64)
+      obtain ⟨ps', hps'Bo, hbvValid⟩ := hcr0Ok (by wnf_omega : cr0 = 1#64)
       have hpsEq : ps' = pwords := by
         apply bytesOf64_inj
         rw [bytesOf_i64_eq_bytes64, bytesOf_i64_eq_bytes64, hps'Bo, hpwordsBo]
@@ -499,7 +501,7 @@ private theorem wp_sub_crp_engine {Γ : Env} {Q : Post [i64]} {X : XPost} {mx : 
     have hmFinal : InvMem mF := hUnfCrp wb' mF hwb'L hmF
     c0_hfast_nobound
     · refine hQ 1#64 mF (Or.inr rfl) hmFinal fun _ => ?_
-      obtain ⟨ps', hps'Bo, hintValid⟩ := hcr1Ok (by bv_omega : cr1 = 1#64)
+      obtain ⟨ps', hps'Bo, hintValid⟩ := hcr1Ok (by wnf_omega : cr1 = 1#64)
       have hpsEq : ps' = pwords := by
         apply bytesOf64_inj
         rw [bytesOf_i64_eq_bytes64, bytesOf_i64_eq_bytes64, hps'Bo, hpwordsBo]
@@ -983,8 +985,7 @@ private theorem wp_sub_crp_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       have : ¬ pwordsBv.toNat ≤ posW.toNat := by simpa [BitVec.ule] using hposLtB
       omega
     have hmCertL : (bytes certPtr cert ⋆
-        (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) ml :=
-      sep_cast hmL (by dsimp [InvMem]; sep_perm)
+        (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) ml := by fperm hmL
     have hp8 : (posW <<< (3 : Nat)).toNat = 8 * posW.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux64
@@ -1703,7 +1704,7 @@ private theorem wp_sub_crp_vmap_and_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hne4 : ((vmapPtr + (4 : Val i64)) == vmapPtr) = false := by
             apply beq_eq_false_iff_ne.mpr; intro hbad
             have h40 : (4 : BitVec 64) = 0#64 := by
-              change vmapPtr + 4#64 = vmapPtr at hbad; bv_omega
+              change vmapPtr + 4#64 = vmapPtr at hbad; wnf_omega
             cases h40
           refine hJvb1 _ ⟨2, Or.inr rfl, ?_, ?_⟩
           · change (certPtr + BitVec.ofNat 64 c.header.layout.auxOff + vmapOffBv) +

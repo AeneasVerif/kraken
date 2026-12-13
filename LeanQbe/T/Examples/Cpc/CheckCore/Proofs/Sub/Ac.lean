@@ -13,8 +13,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -172,13 +174,11 @@ private theorem cpcWork_carve_u32_ac {workPtr : BitVec 64} {workLen nProbNodes :
   let Rtail := region (stkBase + BitVec.ofNat 64 (4 * cap)) (rem - 4 * cap)
   refine ⟨stkWs, Rtail ⋆ Rmid, hstkLen, by dsimp only [Rtail]; framecalc using hmCarved,
     fun stkWs' m' hlen' hm' => ?_⟩
-  have hmA : (array (t := i32) stkBase stkWs' ⋆
-      (Rtail ⋆ bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by framecalc using hm'
-  have hmR1 : (region stkBase (4 * cap) ⋆
-      (Rtail ⋆ bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := sep_mono
-    (fun _ h => array_i32_to_region_len hlen' (by dsimp [cap] at *; omega) h) hmA
   have hmR2 : ((region stkBase (4 * cap) ⋆ Rtail) ⋆
-      (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by framecalc using hmR1
+      (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by
+    have hreg : ∀ m'', array (t := i32) stkBase stkWs' m'' → region stkBase (4 * cap) m'' :=
+      fun _ h => array_i32_to_region_len hlen' (by dsimp [cap] at *; omega) h
+    sep_frame hm' using [hreg]
   dsimp only [Rtail] at hmR2
   rw [region_merge_of_sum rfl (by dsimp [cap]; omega : 4 * cap + (rem - 4 * cap) = rem)
     (by omega)] at hmR2
@@ -765,7 +765,7 @@ private theorem ac_mem_pack {in0Ptr certPtr workPtr apPtr : BitVec 64}
         (bytes apPtr apBytes ⋆ RcertRest) ⋆ Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF :=
     (by fperm hreg)
   dsimp only [pTail, RcertRest] at h1; rw [← hspSw, ← hcertSlice] at h1
-  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; sep_perm)
+  rw [cpcWork_at_eq]; fperm h1
 
 private theorem ac_concl_eq_props {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
@@ -1279,7 +1279,7 @@ private theorem wp_sub_ac_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
   have hmFinal : InvMem mF := hUnfAc wb' mF hwb'L hmF
   c0_hfast_nobound
   · refine hQ 1#64 mF (Or.inr rfl) hmFinal fun _ => ?_
-    obtain ⟨ps', hps'Bo, hvalid⟩ := hacOk (by bv_omega : ar = 1#64)
+    obtain ⟨ps', hps'Bo, hvalid⟩ := hacOk (by wnf_omega : ar = 1#64)
     rw [bytesOf32_inj (hps'Bo.trans hpsBo.symm)] at hvalid
     have hm0Valid : AC.AcMode0Valid ps := hvalid.elim id fun h1 => by
       have hget1 := h1.2.2.2.1; rw [List.getElem?_eq_getElem (by omega : 1 < ps.length),

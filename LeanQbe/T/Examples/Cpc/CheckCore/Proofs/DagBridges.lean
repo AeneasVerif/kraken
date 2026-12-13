@@ -2150,7 +2150,8 @@ public theorem pureDagEvalCtx_qfBasic (hdag : DagTablesWf p c allSorts allSyms a
       fun hop => d.evalDagNode_intNeg M hr hop har hl env, fun q hop hq => ?_,
       fun w hop hbw => d.evalDagNode_bvLit M hr hop har ((hnsEq i).symm.trans hbw) hl env⟩
     rw [d.evalDagNode_eq M i env]; unfold evalDagStep evalDagStep?; dsimp only [d]
-    simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, hq, bind, Option.bind]; rfl
+    simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, evalLitOp?, NodeOp.casesLit, hq,
+      bind, Option.bind]; rfl
   · rw [d.evalDagNode_eq M i env]; unfold evalDagStep evalDagStep?; dsimp only [d]
     simp only [hr, hop, har, hc0, ↓reduceDIte, bind, Option.bind]
     rw [(evalDagPureOp?_of_not_indexed d M hni _ _ _).trans (hnsEq i ▸ hev)]; rfl

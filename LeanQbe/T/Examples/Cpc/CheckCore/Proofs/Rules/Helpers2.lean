@@ -512,8 +512,8 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
         have hpEqMid : pCur.toNat = mid := hcremAt.1.symm
         c0_hfast_nobound
         · refine hQ 1#64 (Or.inr rfl) fun _ => ?_
-          rcases hf1 (by bv_omega) with ⟨hdsM, cw1, hcw1M, hc1E⟩
-          rcases hf2 (by bv_omega) with ⟨_, cw2, hcw2M, hc2E⟩
+          rcases hf1 (by wnf_omega) with ⟨hdsM, cw1, hcw1M, hc1E⟩
+          rcases hf2 (by wnf_omega) with ⟨_, cw2, hcw2M, hc2E⟩
           exact ⟨dts, hdec, dw, hdwMem, hdsM, ⟨cw1, hcw1M, hc1E⟩, ⟨cw2, hcw2M, hc2E⟩⟩
         · exact ih (pCur, ()) (by dsimp only; omega)
             ⟨by omega, rest, fun d hd => hremSub d (List.mem_cons_of_mem _ hd), by rwa [hpEqMid]⟩
@@ -619,14 +619,14 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
           exact BitVec.eq_of_toNat_eq (hlo8.trans (congrArg UInt8.toNat hcode.symm))
     c0_hfast_nobound
     · have hnotC : (p.syms[csym.toNat]'hltSyms).kind ≠ .ctorSym :=
-        fun hk => (by bv_omega : (yr.kind_arity &&& 0xFF#32) ≠ 2#32) (hctorIff.mpr hk)
+        fun hk => (by wnf_omega : (yr.kind_arity &&& 0xFF#32) ≠ 2#32) (hctorIff.mpr hk)
       have hnone : dagDtTermCtor? ⟨p, c⟩ tid.toNat = none := by
         unfold dagDtTermCtor?
         have hkcF : ((p.syms[csym.toNat]'hltSyms).kind == .ctorSym) = false :=
           Bool.eq_false_iff.mpr fun h => hnotC ((symKind_beq_iff _ _).mp h)
         rw [hwnr]; dsimp only; rw [hcsymOpt]; dsimp only; simp [hltSyms, hkcF]
       simpa [hnone] using hQ
-    · have hisC : (p.syms[csym.toNat]'hltSyms).kind = .ctorSym := hctorIff.mp (by bv_omega)
+    · have hisC : (p.syms[csym.toNat]'hltSyms).kind = .ctorSym := hctorIff.mp (by wnf_omega)
       have hsome : dagDtTermCtor? ⟨p, c⟩ tid.toNat = some csym := by
         unfold dagDtTermCtor?
         have hkcT : ((p.syms[csym.toNat]'hltSyms).kind == .ctorSym) = true :=
@@ -1908,10 +1908,8 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
     rw [hstepBase]; congr 1; congr 1; dsimp [stepWordOff, stepOff]; omega
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   let Rbuf : Mem 64 → Prop := CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F
-  have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m :=
-    sep_cast hm (by dsimp only [Rbuf, wl]; sep_perm)
-  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m :=
-    sep_cast hm (by dsimp only [Rbuf, wl]; sep_perm)
+  have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m := by fperm hm
+  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m := by fperm hm
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   have hshAddr : stepBase + (pos <<< (2 : BitVec 64)) =

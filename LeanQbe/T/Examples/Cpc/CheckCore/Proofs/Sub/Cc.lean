@@ -1302,20 +1302,16 @@ private theorem cpcWork_focus_cc_solve {in0Ptr certPtr workPtr workLen ccPtr : B
   have hmWorkIn : (CpcWork.At workPtr wl remScr ws ⋆
       (bytes ccPtr (cert.drop ccByteOff |>.take ccLen) ⋆
        bytes in0Ptr in0 ⋆ Fcert ⋆ F)) m := by
-    have h1 := hm; rw [hcertSplit, ← hccPtr] at h1
-    dsimp only [Fcert]
-    fperm h1
+    have h1 := hm; rw [hcertSplit, ← hccPtr] at h1; fperm h1
   obtain ⟨wb, Rws, hwbLen, hmWb, hWorkUnf⟩ :=
     cpcWork_carve_sub_work_bytes hscrFit hswLe hmWorkIn
   let Fcc := Rws ⋆ bytes in0Ptr in0 ⋆ Fcert ⋆ F
   refine ⟨wb, Fcc, hccLenEq, hwbLen, ?_, fun wb' m' hwb'Len hm' => ?_⟩
-  · rw [bytes_nil]; exact sep_cast hmWb (by dsimp [Fcc]; sep_perm)
+  · rw [bytes_nil]; fperm hmWb
   · rw [bytes_nil] at hm'
     have hm1 : (bytes (workPtr + BitVec.ofNat 64 wl.scratchOff) wb' ⋆ Rws ⋆
         (bytes ccPtr (cert.drop ccByteOff |>.take ccLen) ⋆
-         bytes in0Ptr in0 ⋆ Fcert ⋆ F)) m' := by
-      dsimp only [wl]
-      exact sep_cast hm' (by dsimp only [Fcc]; sep_perm)
+         bytes in0Ptr in0 ⋆ Fcert ⋆ F)) m' := by fperm hm'
     have hmWork' := hWorkUnf wb' m' (hwb'Len.trans hwbLen) hm1
     have h1 : (bytes in0Ptr in0 ⋆
         (bytes ccPtr ((cert.drop ccByteOff).take ccLen) ⋆ Fcert) ⋆

@@ -305,7 +305,7 @@ public theorem cpc_term_is_closed_wp (Γ : Env) (hVar : Γ.Has "cpc_node_is_var_
     (fun _ => by
       (try dsimp (config := { zeta := false }) only [Blocks.get])
       c0_hfast_nobound
-      · have hz : sp.toNat = 0 := by bv_omega
+      · have hz : sp.toNat = 0 := by wnf_omega
         exact hQ 1#64 mL (Or.inr rfl) (cpcWork_restore_scratch32 h4capLe hremLe64 hstkLen hmL)
           fun _ => hcont.2 fun j hj => absurd (hz ▸ hj) (Nat.not_lt_zero _)
       · exact hret0 hstkLen hmL)
@@ -574,10 +574,8 @@ public theorem cpc_check_dt_quant_wp (Γ : Env) (hSplit : Γ.Has "cpc_check_dt_s
   have hstepBase4 : stepBase = certPtr + BitVec.ofNat 64 (4 * stepWordOff) := by
     rw [hstepBase]; congr 1; congr 1; dsimp [stepWordOff, stepOff]; omega
   let Rbuf : Mem 64 → Prop := CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F
-  have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m := sep_cast hm
-    (by dsimp only [Rbuf, wl]; sep_perm)
-  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m := sep_cast hm
-    (by dsimp only [Rbuf, wl]; sep_perm)
+  have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m := by fperm hm
+  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m := by fperm hm
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   rcases cpcWork_focus_fact hm with ⟨_, hmFact⟩
@@ -2230,7 +2228,7 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
     refine wp_join0_same_unit
       (fun _ => by
         (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nobound
-        · have hz : sp.toNat = 0 := (by bv_omega); refine hQ 1#64 mL (Or.inr rfl)
+        · have hz : sp.toNat = 0 := (by wnf_omega); refine hQ 1#64 mL (Or.inr rfl)
             (cpcWork_restore_scratch32 h8capLe hremLe64 hstkLen hmL) fun _ =>
             ⟨qnr, bodyTid, bvars, hqLt, hinstLt, hqnr, hqar, hqge2,
               (by rw [htargsEq, List.length_map, List.length_range]),

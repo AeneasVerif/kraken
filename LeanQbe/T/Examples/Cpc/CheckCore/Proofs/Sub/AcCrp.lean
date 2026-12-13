@@ -13,8 +13,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpMatch
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -133,7 +135,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
   have hflGeF : ¬ (acFlags.toNat ≥ 4) := by omega
   clear hfl4B; try c0_hstraight; refine wp_ac_or2 9 10 (fun _ hop => ?_) ?_
   · dsimp only [Blocks.get_here]; c0_hfast_nobound
-    · have hsp0 : sortSp = 0#64 := by bv_omega
+    · have hsp0 : sortSp = 0#64 := by wnf_omega
       refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inl hsp0, fun σ hσ => ?_⟩
       rw [sort_eq_bool_of_sp0 hsp0 hσ]
       rcases hop with rfl | rfl <;>
@@ -145,7 +147,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
       (fun _ => by c0_hfast_nogrp_nobound; exact herr) (fun hfl2B => ?_)
     have hfl2 := acFlags_and2_zero (bne_eq_false_iff_eq.mp hfl2B)
     c0_hfast_nobound
-    · have hsp0 : sortSp = 0#64 := by bv_omega
+    · have hsp0 : sortSp = 0#64 := by wnf_omega
       refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inl hsp0, fun σ hσ => ?_⟩
       rw [sort_eq_bool_of_sp0 hsp0 hσ]; subst hop11
       dsimp only [acOpSortOkB, NodeOp.toUInt16]; simp [UInt32.toNat, hflGeF, hfl2]
@@ -155,7 +157,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
         (fun _ => by c0_hfast_nogrp_nobound; exact herr) (fun hfl2B => ?_)
       have hfl2 := acFlags_and2_zero (bne_eq_false_iff_eq.mp hfl2B)
       c0_hfast_nobound
-      · have hsp1 : sortSp = 4294967296#64 := by bv_omega
+      · have hsp1 : sortSp = 4294967296#64 := by wnf_omega
         refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inr (Or.inl hsp1), fun σ hσ => ?_⟩
         rw [sort_eq_int_of_sp1 hsp1 hσ]
         rcases hop with rfl | rfl <;>
@@ -169,7 +171,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
         (fun _ => by c0_hfast_nogrp_nobound; exact herr) (fun hfl2B => ?_)
       have hfl2 := acFlags_and2_zero (bne_eq_false_iff_eq.mp hfl2B)
       c0_hfast_nobound
-      · have hsp2 : sortSp = 8589934592#64 := by bv_omega
+      · have hsp2 : sortSp = 8589934592#64 := by wnf_omega
         refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inr (Or.inr (Or.inl hsp2)), fun σ hσ => ?_⟩
         rw [sort_eq_real_of_sp2 hsp2 hσ]
         rcases hop with rfl | rfl <;>
@@ -177,7 +179,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
       · exact herr
     refine wp_ac_or2 0x43 0x44 (fun _ hop => ?_) ?_
     · dsimp only [Blocks.get_here]; c0_hfast_nobound
-      · have hsp3 : (sortSp >>> 32) = 3#64 := by bv_omega
+      · have hsp3 : (sortSp >>> 32) = 3#64 := by wnf_omega
         refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inr (Or.inr (Or.inr hsp3)), fun σ hσ => ?_⟩
         rcases sort_eq_bv_of_tag3 hsp3 hσ with ⟨w, rfl⟩
         rcases hop with rfl | rfl <;>
@@ -189,7 +191,7 @@ public theorem cpc_ac_op_sort_ok_wp (Γ : Env) : ∀ xs m Q X, cpcAcOpSortOkSpec
         (fun _ => by c0_hfast_nogrp_nobound; exact herr) fun hfl2B => ?_
       have hfl2 := acFlags_and2_zero (bne_eq_false_iff_eq.mp hfl2B)
       c0_hfast_nobound
-      · have hsp3 : (sortSp >>> 32) = 3#64 := by bv_omega
+      · have hsp3 : (sortSp >>> 32) = 3#64 := by wnf_omega
         refine hQ 1#64 (Or.inr rfl) fun _ => ⟨Or.inr (Or.inr (Or.inr hsp3)), fun σ hσ => ?_⟩
         rcases sort_eq_bv_of_tag3 hsp3 hσ with ⟨w, rfl⟩
         rcases hop with rfl | rfl | rfl <;>
@@ -407,7 +409,7 @@ public theorem cpc_crp_const_matches_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_add
         rw [bv32_setWidth64_toNat]; c0_hfast_nobound
         · exact hQ 1#64 (Or.inr rfl) fun _ => crp_bv64_lit_matches hctx htid harg hsort hsval
             hopAr ha1 (by rw [ite_eq_left hltN]; exact ha0Lt) (by rw [ite_eq_left hltN])
-            (by bv_omega)
+            (by wnf_omega)
         · exact herr
       · simp only [hltN, ↓reduceIte] at ha0Lt ⊢
         have hbndC := (cert_litX_eq_u64AtByteOff hctx.2.2.1 (by rw [hliC, hcHdr]; exact ha0Lt)).1
@@ -417,7 +419,7 @@ public theorem cpc_crp_const_matches_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_add
         rw [bv32_setWidth64_toNat]; c0_hfast_nobound
         · exact hQ 1#64 (Or.inr rfl) fun _ => crp_bv64_lit_matches hctx htid harg hsort hsval
             hopAr ha1 (by rw [ite_eq_right hltN]; exact ha0Lt) (by rw [ite_eq_right hltN])
-            (by bv_omega)
+            (by wnf_omega)
         · exact herr
     · have hp12 : prof.toNat = 1 ∨ prof.toNat = 2 := by
         have hne0 : prof ≠ 0#64 := of_decide_eq_false (by dsimp [Arg.val] at hpNzB; exact hpNzB)
@@ -441,7 +443,7 @@ public theorem cpc_crp_const_matches_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_add
           exact BitVec.eq_of_toNat_eq (by change (cenc &&& 1#64).toNat = 1; omega)
         rcases hcenc hodd with ⟨_, _, hbnd, hlin⟩; subst hasort; c0_hfast_nobound
         · exact hQ 1#64 (Or.inr rfl) fun _ =>
-            crp_arith_lit_matches harg hp12 hsort hsval hbnd hlin (by bv_omega)
+            crp_arith_lit_matches harg hp12 hsort hsval hbnd hlin (by wnf_omega)
         · exact herr
       · c0_hstraight; refine wp_jnz_split' (fun hp2B => ?_) (fun hpNot2B => ?_)
         · c0_hfast_nogrp_nobound
@@ -714,7 +716,7 @@ public theorem cpc_crp_justify_item_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" c
         bv32_setWidth64_toNat, Nat.mod_eq_of_lt (by omega)]
     have hmCertL : (bytes certPtr cert ⋆
         (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F))
-        mAfterP := sep_cast hmAfterP (by dsimp only [MemInv, wl]; sep_perm)
+        mAfterP := by fperm hmAfterP
     refine ⟨certPtr, cert, stepOff / 4 + pos, _,
       by rw [hstepPtr]; congr 1; congr 1; omega, hcertFit,
       by rw [h4pNat]; omega, hmCertL, ?_⟩
@@ -796,7 +798,7 @@ public theorem cpc_crp_justify_item_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" c
     have hCertOf : ∀ {mz}, MemInv mz →
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) mz := fun hmz =>
-      sep_cast hmz (by dsimp only [MemInv, wl]; sep_perm)
+      by fperm hmz
     have hBufsOf : ∀ {mz}, MemInv mz → (cpcBufs true in0Ptr in0 certPtr cert ⋆
         (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) mz := fun hmz => by
       unfold cpcBufs; simp only [↓reduceIte]; exact hCertOf hmz

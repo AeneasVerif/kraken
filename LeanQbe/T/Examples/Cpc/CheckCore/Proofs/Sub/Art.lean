@@ -1042,7 +1042,7 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
             have h1 : (region workBase avail ⋆ (region scrPtr padNat ⋆
                 (bytes progPtr progBytes ⋆ Fprog))) m2 := by framecalc using hm2Reg
             exact sep_ac (subArt_region_merge rfl hwbFit hscrFit (by omega) rfl h1)
-          have hr0 : rootLit = 0#32 := by rw [← hrtGet]; bv_omega
+          have hr0 : rootLit = 0#32 := by rw [← hrtGet]; wnf_omega
           exact hFinish m2 (hJoinPack m2 hm2Pack) (prog_unsat_of_root_false hp hrootNd
             (fun ρ => by rw [← hrootIdx]; show g'.evalLit ρ (UInt32.ofBitVec rootLit) = false
                          rw [hr0]; exact Aig.evalLit_zero g' ρ) prog hp.parse_eq)
