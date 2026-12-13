@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
-public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_exhaustive
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 

@@ -3,15 +3,17 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
+-- c0-scc: lb_parse_dimacs_header lb_parse_dimacs_body
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_body
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 
 /-!
-# WP Soundness Proof for `lb_parse_dimacs_body` (`LratBytes.Proofs.Prog.lb_parse_dimacs_body`)
+# WP Soundness Proofs for `lb_parse_dimacs_header` & `lb_parse_dimacs_body`
+(`LratBytes.Proofs.Prog.lb_parse_dimacs_body`)
 -/
 
 set_option autoImplicit false
@@ -25,10 +27,99 @@ open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.LratBytes
 
 attribute [local framecalc] int4Array_nil
+
+/-! ## 1. `lb_parse_dimacs_header_wp` -/
+
+/-- Canonical WP proof for `lb_parse_dimacs_header` against `lbParseDimacsHeaderSpec`. -/
+public theorem lb_parse_dimacs_header_wp (Γ : Env) :
+    ∀ args m Q X, lbParseDimacsHeaderSpec args m Q X →
+      Func.wp Γ lbParseDimacsHeader args m Q X := by
+  rintro _ m Q X ⟨cnf_ptr, hdr, cnfBytes, R, rfl, hcnf, _, hm, hpost⟩
+  unfold lbParseDimacsHeader Func.wp
+  have hm_cnf : (Eq (cnfBytes.At cnf_ptr) ⋆ (region hdr 80 ⋆ R)) m := by
+    framecalc [-FC.region_open]
+  refine wp_join0 (fun m' => m' = m ∧ parseHeader cnfBytes = none)
+    (fun _ m' ⟨hm', hnone⟩ => by
+      subst m'; dsimp only [Blocks.get_here]; rw [wp_ret]
+      apply hpost; rw [hnone]; exact ⟨rfl, hm⟩) ?_
+  intro Jfail hJfail
+  have hfail_of : parseHeader cnfBytes = none → Jfail () m := fun h => hJfail m ⟨rfl, h⟩
+  conv => arg 4; arg 1; rw [show cnf_ptr = cnf_ptr + BitVec.ofNat 64 0 by simp]
+  refine skipWsCommentsQbe_spec (i0 := 0) hcnf (Nat.zero_le _) hm_cnf fun i1 _ hi1 hsw1 => ?_
+  simp only [List.drop_zero] at hsw1
+  refine wp_expectByte 112 112 rfl hcnf hi1 hm_cnf
+    (fun hnil => hfail_of (Dimacs.parseHeader_of_skip_nil (hsw1.symm.trans hnil)))
+    (fun _ _ hd hne => hfail_of (Dimacs.parseHeader_of_skip_ne_p (hsw1.symm.trans hd) hne))
+    fun hi1' hd1 => ?_
+  have hph1 := Dimacs.parseHeader_of_skip_p (hsw1.symm.trans hd1)
+  frecipe wpLetB; rw [ptr_step_1]
+  refine skipWs1Qbe_spec hcnf hi1' hm_cnf (fun hn => hfail_of (by rw [hph1, hn]; rfl))
+    fun i2 bs2 hbs2 _ hi2 hd2 => ?_
+  refine wp_expectByte 99 99 rfl hcnf hi2 hm_cnf
+    (fun hn => hfail_of (by rw [hph1, hbs2, ← hd2, hn]; rfl))
+    (fun _ _ hd hne => hfail_of (by
+      rw [hph1, hbs2, ← hd2, hd]; exact Dimacs.bind_cnf_none (Or.inr (Or.inl ⟨_, _, rfl, hne⟩))))
+    fun hi2_1 hd2_0 => ?_
+  frecipe wpLetB; rw [ptr_step_1]
+  refine wp_expectByte 110 110 rfl hcnf hi2_1 hm_cnf
+    (fun hn => hfail_of (by
+      rw [hph1, hbs2, ← hd2, hd2_0, hn]; exact Dimacs.bind_cnf_none (Or.inl (by decide))))
+    (fun _ _ hd hne => hfail_of (by
+      rw [hph1, hbs2, ← hd2, hd2_0, hd]
+      exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inl ⟨_, _, rfl, hne⟩)))))
+    fun hi2_2 hd2_1 => ?_
+  frecipe wpLetB
+  rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ptr_add_ofNat]
+  refine wp_expectByte 102 102 rfl hcnf hi2_2 hm_cnf
+    (fun hn => hfail_of (by
+      rw [hph1, hbs2, ← hd2, hd2_0, hd2_1, hn]; exact Dimacs.bind_cnf_none (Or.inl (by decide))))
+    (fun _ _ hd hne => hfail_of (by
+      rw [hph1, hbs2, ← hd2, hd2_0, hd2_1, hd]
+      exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inr ⟨_, _, rfl, hne⟩)))))
+    fun hi2_3 hd2_2 => ?_
+  have hph2 : parseHeader cnfBytes = Dimacs.parseHeaderAfterCnf (cnfBytes.drop (i2 + 3)) := by
+    rw [hph1, hbs2, ← hd2, hd2_0, hd2_1, hd2_2]; rfl
+  frecipe wpLetB
+  rw [show (3 : BitVec 64) = BitVec.ofNat 64 3 from rfl, ptr_add_ofNat]
+  refine skipWs1Qbe_spec hcnf hi2_3 hm_cnf
+    (fun hn => hfail_of (hph2.trans (Dimacs.parseHeaderAfterCnf_ws1_none hn)))
+    fun i3 bs4 hbs4 _ hi3 hd3 => ?_
+  subst hd3; refine readDimacsNat_spec hcnf hi3 hm_cnf
+    (fun hn => hfail_of (hph2.trans (Dimacs.parseHeaderAfterCnf_nat1_none hbs4 hn)))
+    fun mv i4 bs5 hbs5 hmv _ hi4 hd4 => ?_
+  subst hd4; refine skipWs1Qbe_spec hcnf hi4 hm_cnf
+    (fun hn => hfail_of (hph2.trans (Dimacs.parseHeaderAfterCnf_ws2_none hbs4 hbs5 hn)))
+    fun i5 bs6 hbs6 _ hi5 hd5 => ?_
+  subst hd5; refine readDimacsNat_spec hcnf hi5 hm_cnf
+    (fun hn => hfail_of (hph2.trans (Dimacs.parseHeaderAfterCnf_nat2_none hbs4 hbs5 hbs6 hn)))
+    fun nc i6 bs7 hbs7 hnc _ hi6 hd6 => ?_
+  have hph_ok : parseHeader cnfBytes = some (mv, nc, bs7) :=
+    hph2.trans (Dimacs.parseHeaderAfterCnf_some hbs4 hbs5 hbs6 hbs7)
+  have hm80 : (region hdr WsState.sizeof ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by
+    change (region hdr 80 ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m; fperm hm
+  obtain ⟨ws, hm_ws⟩ := WsState.of_region_frame hm80; clear hm hm_cnf hm80
+  sym =>
+    fsteps
+    ftactic =>
+      rw [hph_ok]
+      have hi6_eq : cnfBytes.length - bs7.length = i6 := by
+        rw [← hd6, List.length_drop, Nat.sub_sub_self hi6]
+      refine ⟨rfl, hmv, hnc, by rw [hi6_eq, hd6],
+        by rw [← hd6, List.length_drop]; exact Nat.sub_le _ _,
+        ws.cap, ws.vb, ws.tb, ws.tlim, ws.cb, ws.plim, ws.pcur, ?_⟩
+      let ws' : WsState :=
+        ((ws.set_mv (BitVec.ofNat 64 mv)).set_nc (BitVec.ofNat 64 nc)).set_cur
+          (cnf_ptr + BitVec.ofNat 64 i6)
+      rw [hi6_eq, show [BitVec.ofNat 64 mv, BitVec.ofNat 64 nc, ws.cap, ws.vb, ws.tb,
+        ws.tlim, ws.cb, ws.plim, ws.pcur, cnf_ptr + BitVec.ofNat 64 i6] = ws'.toWords from rfl,
+        word8Array_wsState_eq_At]
+      framecalc
+
+/-! ## 2. `lb_parse_dimacs_body_wp` -/
 
 private theorem parseBodyPure_zero (mv poolRem : Nat)
     (revClauses : List (List (BitVec 64))) (bs : List UInt8) :
@@ -127,14 +218,14 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
     (WorkState c 0 c.poolInts (cnf_ptr + BitVec.ofNat 64 idx0)
       (List.replicate c.cap 0) (List.replicate c.cap none) emp ⋆
       (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m)
-  simp only [Nat.mul_zero, BitVec.add_zero] at hm_u
+  fsimp [lbNil] at hm_u
   let cur0 := cnf_ptr + BitVec.ofNat 64 idx0
   have hm_hdr : (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆
       (wsFixed c (List.replicate c.cap 0) emp ⋆ region c.pbase (4 * c.poolInts) ⋆
         Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by
     unfold wsFixed; dsimp only [cur0]; fperm hm_u
   clear hm hm_u
-  rw [wp_load]; refine ⟨_, loadl_hdr 0 (by decide) hm_hdr (by simp), ?_⟩
+  frecipe wpLoad (loadl_hdr 0 (by decide) hm_hdr (by simp))
   refine wp_ws_hdr_load 1 (BitVec.ofNat 64 c.nc) (by decide) rfl rfl hm_hdr ?_
   refine wp_ws_hdr_load 6 c.cb (by decide) rfl rfl hm_hdr ?_
   refine wp_ws_hdr_load 7 c.plim (by decide) rfl rfl hm_hdr ?_
@@ -143,7 +234,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
   refine wp_join0 (fun m' => parseBodyPure c.mv c.nc c.poolInts [] (cnfBytes.drop idx0) = none ∧
     (Eq (cnfBytes.At cnf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
     (fun _ m' ⟨hnone, hm'⟩ => by
-      dsimp only [Blocks.get_here]; rw [wp_ret]; dsimp only [vals, Arg.val]
+      dsimp only [Blocks.get_here]; frecipe wpRet
       apply hpost; rw [hnone]; exact ⟨rfl, hm'⟩) ?_
   intro Jfail hJfail
   have hmv64 : c.mv < 2 ^ 64 := Nat.lt_trans c.hmv (by decide : dimacsBound < 2 ^ 64)
@@ -167,7 +258,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
         (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆ wsFixed c st.ptrs st.PoolUsed ⋆
           region (c.pbase + BitVec.ofNat 64 (4 * st.poolUsed)) (4 * st.poolRem)) ⋆ R) m_cl)
     (fun Jcl hJcl => by
-      rw [wp_jump]; dsimp only [vals, Arg.val]
+      frecipe wpJump
       simpa only [show BitVec.ofNat 64 1 = (1 : BitVec 64) from rfl,
         Nat.mul_zero, BitVec.add_zero] using hJcl
         ⟨1, idx0, 0, c.poolInts, [], List.replicate c.cap 0, emp⟩ m
@@ -175,7 +266,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
           by dsimp only; rw [Nat.add_sub_cancel],
           by simpa [initClauseTable_nil (by wnf_omega : 1 ≤ c.cap)] using htr0,
           fun f hf => by simpa [region_zero] using hf,
-          by dsimp only; simp only [Nat.mul_zero, BitVec.add_zero]; fperm hm_hdr⟩)
+          by dsimp only; fsimp [lbNil]; fperm hm_hdr⟩)
     fun Jcl ⟨cidNat, idx, poolUsed, poolRem, revClauses, ptrs, PoolUsed⟩ m_cl hcl_st ih_cl => by
       obtain ⟨hcid1, hcid2, hrev_len, hidx, hpsum, hbody_inv, htr, hpu, hm_cl⟩ := hcl_st
       dsimp only at hcid1 hcid2 hrev_len hidx hpsum hbody_inv htr hpu hm_cl
@@ -207,8 +298,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 (Eq (cnfBytes.At cnf_ptr) ⋆ R)) (storeMem m_cl i64 (c.hdr + 64) pcur) :=
               workState_sep.mpr ⟨hpsum, htr, hpu,
                 by unfold wsFixed at hm_done; dsimp only [pcur] at hm_done ⊢; fperm hm_done⟩
-            rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_p64, ?_⟩
-            rw [wp_ret]; dsimp only [vals, Arg.val]; apply hpost; rw [hbody_ok]
+            frecipe wpStore ok_p64; frecipe wpRet; apply hpost; rw [hbody_ok]
             exact ⟨rfl, by rw [List.length_reverse, hrev_len]; wnf_omega, by wnf_omega,
               ptrs, PoolUsed,
               by rw [show c.poolInts - poolRem = poolUsed by wnf_omega]; fperm hws_done⟩)
@@ -221,8 +311,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
             rw [wp_jump]; exact hJfail m_cl ⟨hbody_none,
               wsFixed_fail_collapse c (pcur0 := c.pbase) (cur0 := cur0) (acc := [])
                 htr.1 (by simp only [List.length_nil]; wnf_omega) hpu
-                (by simp only [List.reverse_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero,
-                      int4Array_nil, sep_emp]; fperm hm_cl)⟩)
+                (by fsimp [lbNil, int4Array_nil]; fperm hm_cl)⟩)
       · rw [show c.nc + 1 - cidNat = (c.nc - cidNat) + 1 by wnf_omega] at hbody_inv
         let pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)
         refine wp_while_state (fun st : BodyLitSt => (cnf_ptr + BitVec.ofNat 64 st.lidx,
@@ -240,12 +329,11 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 int4Array pcur st.acc.reverse ⋆
                 region (pcur + BitVec.ofNat 64 (4 * st.acc.length)) (4 * st.rem)) ⋆ R) m_lit)
           (fun Jlit hJlit => by
-            rw [wp_jump]; dsimp only [vals, Arg.val]
+            frecipe wpJump
             have h1 := hJlit ⟨idx, poolRem, []⟩ m_cl
-              ⟨Nat.le_refl _, hidx, by simp only [List.length_nil, Nat.add_zero]; exact hpsum,
+              ⟨Nat.le_refl _, hidx, by fsimp [lbNil]; exact hpsum,
                 Nat.zero_add _, (fun _ h => nomatch h), rfl,
-                by simp only [List.reverse_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero,
-                     int4Array_nil, sep_emp]; fperm hm_cl⟩
+                by fsimp [lbNil, int4Array_nil]; fperm hm_cl⟩
             simpa only [List.length_nil, Nat.mul_zero, BitVec.add_zero] using h1)
           fun Jlit ⟨lidx, rem, acc⟩ m_lit ⟨hlidx1, hlidx2, hlsum, _, hacc_val, hcl_inv, hm_lit⟩
               ih_lit => by
@@ -300,24 +388,20 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                       .jump Jlit (.var (cnf_ptr + BitVec.ofNat 64 idx2), .var w2.1, ()))) m_lit :=
               fun lit idx2 hidx2 _ hlit_val hinv' => by
                 obtain ⟨ok_sw, hm_sw⟩ := wsFixed_push_lit lit hrem_pos (by wnf_omega) hm_lit
-                apply wp_let_cast; dsimp only [OpCode.wp, Arg.val]
-                rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_sw, ?_⟩
-                apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
-                rw [wp_jump]; dsimp only [vals, Arg.val]
+                frecipe wpLetC; frecipe wpStore ok_sw; frecipe wpLetB; frecipe wpJump
                 simpa only [List.length_cons, ptr4] using
                   ih_lit ⟨idx2, rem - 1, lit :: acc⟩ _ (by dsimp only; wnf_omega)
                     ⟨by dsimp only; wnf_omega, hidx2, by simp only [List.length_cons]; wnf_omega,
                       by simp only [List.length_cons]; wnf_omega,
                       fun x hx => (List.mem_cons.mp hx).elim (· ▸ hlit_val) (hacc_val x),
                       hinv', hm_sw⟩
-            rw [wp_load]
-            refine ⟨_, loadu8_At hlt1 (Nat.le_of_lt hcnb64) (by framecalc using hm_lit), ?_⟩
-            apply wp_let_cast; dsimp only [OpCode.wp, Arg.val]; rw [setWidth64_ofNat8]
+            frecipe wpLoad (loadu8_At hlt1 (Nat.le_of_lt hcnb64) (by framecalc using hm_lit))
+            frecipe wpLetC; rw [setWidth64_ofNat8]
             refine wp_ceql_jnz (fun h45 => ?_) fun hn45 => ?_
             · have hb45 : cnfBytes[idx1] = 45 := bv64_u8_eq.mp h45
               have hsw45 : skipWsComments (cnfBytes.drop lidx) =
                   45 :: cnfBytes.drop (idx1 + 1) := by rwa [hb45] at hsw1'
-              apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]; rw [ptr_step_1]
+              frecipe wpLetB; rw [ptr_step_1]
               refine readDimacsNat_spec hcnf hlt1 (by framecalc using hm_lit)
                 (fun hnone => hfail_lit m_lit
                   (by rw [parseClausePure_succ_45 hsw45, hrem_b, hnone]; rfl) hm_lit)
@@ -334,17 +418,16 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 (fun hmv_v => by
                   rw [wp_jump]; exact hfail_lit m_lit
                     (by rw [parseClausePure_succ_45 hsw45, hp_v]
-                        simp only [hrem_b, hmv_v, decide_true, Bool.or_true,
-                          Bool.false_eq_true, ↓reduceIte]) hm_lit)
+                        fsimp [lbCond, hrem_b, hmv_v]) hm_lit)
                 fun hnvbig => ?_
-              apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+              frecipe wpLetB
               rw [show (0 : BitVec 64) - BitVec.ofNat 64 v = -BitVec.ofNat 64 v by simp]
               exact hpush (-BitVec.ofNat 64 v) hidx2
                 (Nat.lt_of_le_of_lt hidx1_lo (Nat.lt_trans (Nat.lt_succ_self _) hidx2_gt))
                 (isValidLit_neg (isValidLit_ofNat (by wnf_omega) (by wnf_omega) c.hmv)) (by
                   rw [← hcl_inv, parseClausePure_succ_45 hsw45, hp_v]
-                  simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
-                    Bool.false_or, decide_eq_false_iff_not.mpr hnvbig, ↓reduceIte, ← hd2]
+                  fsimp [lbCond, hrem_b, beq_eq_false_iff_ne.mpr hnvz,
+                    decide_eq_false_iff_not.mpr hnvbig, ← hd2]
                   exact parseClausePure_fuel_irrel
                     (by simp only [List.length_drop]; wnf_omega)
                     (by simp only [List.length_drop]; wnf_omega))
@@ -368,15 +451,9 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 have hwcur_step : pcur + BitVec.ofNat 64 (4 * acc.length) + 4 =
                     c.pbase + BitVec.ofNat 64 (4 * (poolUsed + (acc.length + 1))) := by
                   dsimp only [pcur]; rw [ptr4, ptr_add_ofNat]; congr 2; wnf_omega
-                have hoff_eq : BitVec.ofNat 64 cidNat <<< (BitVec.toNat (3 : BitVec 64) % 64) =
-                    BitVec.ofNat 64 (8 * cidNat) := by
-                  change BitVec.ofNat 64 cidNat <<< (3 : Nat) = _
-                  rw [bv_shl_ofNat hcid64 (by decide), Nat.shiftLeft_eq, Nat.mul_comm]
-                rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_z, ?_⟩
-                iterate 3 (apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2])
-                rw [hoff_eq, wp_store]; dsimp only [Arg.val]; refine ⟨ok_slot, ?_⟩
-                apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
-                rw [wp_jump]; dsimp only [vals, Arg.val]
+                frecipe wpStore ok_z; frecipe wpLetB
+                refine wp_idx8_store hcid64 ok_slot ?_
+                frecipe wpLetB; frecipe wpJump
                 rw [show BitVec.ofNat 64 cidNat + 1 = BitVec.ofNat 64 (cidNat + 1) from
                   bv_add_ofNat cidNat 1, hwcur_step]
                 refine ih_cl ⟨cidNat + 1, idx2, poolUsed + (acc.length + 1), rem - 1,
@@ -392,14 +469,12 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                   (fun hmv_v => by
                     rw [wp_jump]; exact hfail_lit m_lit
                       (by rw [parseClausePure_succ_pos hsw1' hb_ne45, hp_v']
-                          simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
-                            ↓reduceIte, hmv_v]) hm_lit)
+                          fsimp [lbCond, hrem_b, beq_eq_false_iff_ne.mpr hnvz, hmv_v]) hm_lit)
                   fun hnvbig => ?_
                 exact hpush (BitVec.ofNat 64 v) hidx2 (Nat.lt_of_le_of_lt hidx1_lo hidx2_gt)
                   (isValidLit_ofNat (by wnf_omega) (by wnf_omega) c.hmv) (by
                     rw [← hcl_inv, parseClausePure_succ_pos hsw1' hb_ne45, hp_v']
-                    simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
-                      hnvbig, ↓reduceIte, ← hd2]
+                    fsimp [lbCond, hrem_b, beq_eq_false_iff_ne.mpr hnvz, hnvbig, ← hd2]
                     exact parseClausePure_fuel_irrel
                       (by simp only [List.length_drop]; wnf_omega)
                       (by simp only [List.length_drop]; wnf_omega))

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 import Kraken.Mem
 import Kraken.Separation

@@ -8,14 +8,12 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 public import LeanQbe.T.Examples.LratBytes.Spec.Lib.TopContracts
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Wf
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
-import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_header
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
-import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_exhaustive
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_check_prf
@@ -40,6 +38,12 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std.ExtHashMap Std.Sat LeanQbe.T
 open LeanQbe.T.Examples.LratBytes.Proofs.Prog
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+
+local fc_recipe! simpCnf (c) := "simp [$c, cnfMaxVar, dimacsBound, CNF.empty, CNF.add]"
+local fc_recipe! simpDimacs (d c) := "
+  simp [$d, $c, encodeDimacs, cnfMaxVar, encodeDimacsClause, encodeDimacsLit, CNF.empty, CNF.add]
+  rfl
+"
 
 /-! ## 1. Closed per-function correctness and exact module environment -/
 
@@ -189,15 +193,13 @@ public theorem lratCheckBytes_encoded_correct (cnf : CNF Nat) : ∀ args m Q X,
 /-! ## 4. Concrete accepting and rejecting instances -/
 
 public theorem nvBytesCnf_valid : ValidDimacsCnf nvBytesCnf := by
-  refine ⟨by simp [nvBytesCnf, cnfMaxVar, dimacsBound, CNF.empty, CNF.add],
-    by simp [nvBytesCnf, dimacsBound, CNF.empty, CNF.add], fun cl hcl l hl => ?_⟩
+  refine ⟨by frecipe simpCnf nvBytesCnf, by frecipe simpCnf nvBytesCnf, fun cl hcl l hl => ?_⟩
   simp [nvBytesCnf, CNF.empty, CNF.add] at hcl
   rcases hcl with rfl | rfl <;> simp at hl <;> subst hl <;> wnf_omega
 
 public theorem nvDimacsBytes_eq : nvDimacsBytes =
     [112, 32, 99, 110, 102, 32, 49, 32, 50, 10, 49, 32, 48, 10, 45, 49, 32, 48, 10] := by
-  simp [nvDimacsBytes, nvBytesCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, CNF.empty, CNF.add]; rfl
+  frecipe simpDimacs nvDimacsBytes nvBytesCnf
 
 @[simp] public theorem nvDimacsBytes_length : nvDimacsBytes.length = 19 := by
   rw [nvDimacsBytes_eq]; rfl
@@ -310,7 +312,7 @@ private theorem concreteMem_sep (cnfBytes prfBytes : List UInt8)
   have h := lratBytesPayload_sep cnfBytes prfBytes hcb hpb
   unfold lratBytesPayload at h; fperm h
 
-private theorem lratCheckBytes_accepts_nonvacuous :
+public theorem lratCheckBytes_accepts :
     let cnf_ptr : BitVec 64 := 0x1000#64
     let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
     let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratAcceptBytes.length
@@ -331,7 +333,7 @@ private theorem lratCheckBytes_accepts_nonvacuous :
     ⟨cp, pp, wp, emp, rfl, by simp [cp], by simp [pp, cp], by simp [wp, pp, cp],
       concreteMem_sep _ _ (by simp) (by simp), fun m' h hm' => ⟨rfl, h, hm'⟩⟩
 
-private theorem lratCheckBytes_rejects_nonvacuous :
+public theorem lratCheckBytes_rejects :
     let cnf_ptr : BitVec 64 := 0x1000#64
     let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
     let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratRejectBytes.length
@@ -352,39 +354,8 @@ private theorem lratCheckBytes_rejects_nonvacuous :
     ⟨cp, pp, wp, emp, rfl, by simp [cp], by simp [pp, cp], by simp [wp, pp, cp],
       concreteMem_sep _ _ (by simp) (by simp), fun m' hm' => ⟨rfl, hm'⟩⟩
 
-public theorem lratCheckBytes_accepts :
-    let cnf_ptr : BitVec 64 := 0x1000#64
-    let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
-    let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratAcceptBytes.length
-    let m0 : Mem 64 := ((nvDimacsBytes ++ nvLratAcceptBytes) ++ List.replicate 512 0).At cnf_ptr
-    Func.spec lratBytesAcceptEnv lratCheckBytes
-      (cnf_ptr, BitVec.ofNat 64 nvDimacsBytes.length,
-       prf_ptr, BitVec.ofNat 64 nvLratAcceptBytes.length,
-       work_ptr, 512#64, ())
-      m0
-      (fun rs m' => rs = (1, ()) ∧ nvBytesCnf.Unsat ∧
-        ((Eq (nvDimacsBytes.At cnf_ptr) ⋆ Eq (nvLratAcceptBytes.At prf_ptr) ⋆
-          region work_ptr 512) ⋆ emp) m')
-      (fun _ _ _ _ => False) := lratCheckBytes_accepts_nonvacuous
-
-public theorem lratCheckBytes_rejects :
-    let cnf_ptr : BitVec 64 := 0x1000#64
-    let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
-    let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratRejectBytes.length
-    let m0 : Mem 64 := ((nvDimacsBytes ++ nvLratRejectBytes) ++ List.replicate 512 0).At cnf_ptr
-    Func.spec lratBytesRejectEnv lratCheckBytes
-      (cnf_ptr, BitVec.ofNat 64 nvDimacsBytes.length,
-       prf_ptr, BitVec.ofNat 64 nvLratRejectBytes.length,
-       work_ptr, 512#64, ())
-      m0
-      (fun rs m' => rs = (0, ()) ∧
-        ((Eq (nvDimacsBytes.At cnf_ptr) ⋆ Eq (nvLratRejectBytes.At prf_ptr) ⋆
-          region work_ptr 512) ⋆ emp) m')
-      (fun _ _ _ _ => False) := lratCheckBytes_rejects_nonvacuous
-
 public theorem nvRatCnf_valid : ValidDimacsCnf nvRatCnf := by
-  refine ⟨by simp [nvRatCnf, cnfMaxVar, dimacsBound, CNF.empty, CNF.add],
-    by simp [nvRatCnf, dimacsBound, CNF.empty, CNF.add], fun cl hcl l hl => ?_⟩
+  refine ⟨by frecipe simpCnf nvRatCnf, by frecipe simpCnf nvRatCnf, fun cl hcl l hl => ?_⟩
   simp [nvRatCnf, CNF.empty, CNF.add] at hcl
   rcases hcl with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at hl <;>
     rcases hl with rfl | rfl | rfl <;> wnf_omega
@@ -397,8 +368,7 @@ public theorem nvRatDimacsBytes_eq : nvRatDimacsBytes =
      45, 49, 32, 45, 50, 32, 45, 51, 32, 48, 10,
      49, 32, 50, 32, 48, 10,
      49, 32, 45, 50, 32, 48, 10] := by
-  simp [nvRatDimacsBytes, nvRatCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, CNF.empty, CNF.add]; rfl
+  frecipe simpDimacs nvRatDimacsBytes nvRatCnf
 
 public theorem nvRatAcceptBytes_eq : nvRatAcceptBytes =
     [0x61, 14, 3, 0, 11, 2, 4, 13, 6, 8, 0, 0x61, 16, 0, 14, 10, 12, 0] := by

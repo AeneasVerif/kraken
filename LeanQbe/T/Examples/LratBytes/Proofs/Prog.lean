@@ -8,11 +8,9 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Wf
-import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_header
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
-import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_exhaustive
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_check_prf
@@ -21,12 +19,48 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lrat_check_bytes
 /-!
 # Segment Certificate Hub for `LratBytes` (`LratBytes.Proofs.Prog`)
 
-Upward-only hub establishing `specs_sigs`, `SegCert [] lratBytesFns Spec.Prog.specs`, and
-`lratBytes_moduleOk : ModuleOk (Env.ofTable Spec.Prog.specs) lratBytesModule` from the `8`
-per-function leaf WP proofs under `Proofs/Prog/*.lean`.
+Upward-only hub establishing `Spec.Prog.{specs_nodup,specs_noExit,specs_xfree}`, `specs_sigs`,
+`SegCert [] lratBytesFns Spec.Prog.specs`, and
+`lratBytes_moduleOk : ModuleOk (Env.ofTable Spec.Prog.specs) lratBytesModule`.
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.LratBytes.Spec.Prog
+
+open LeanQbe.T
+open LeanQbe.T.Examples.LratBytes
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only
+  · unfold lbParseDimacsHeaderSpec; xfree
+  · unfold lbParseDimacsBodySpec; xfree
+  · unfold lbReadAddLitsSpec; xfree
+  · unfold lbRatExhaustiveSpec; xfree
+  · unfold lbRatCheckSpec; xfree
+  · unfold lbRupCheckSpec; xfree
+  · unfold lbCheckPrfSpec; xfree
+  · unfold lratCheckBytesExactSpec; xfree
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+public theorem has_lb_parse_dimacs_header {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lb_parse_dimacs_header" lbParseDimacsHeaderSpec :=
+  own_has h 0 rfl
+
+public theorem has_lrat_check_bytes {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lrat_check_bytes" lratCheckBytesExactSpec :=
+  own_has h 7 rfl
+
+end LeanQbe.T.Examples.LratBytes.Spec.Prog
 
 namespace LeanQbe.T.Examples.LratBytes.Proofs.Prog
 
@@ -41,15 +75,15 @@ public theorem specs_sigs :
 /-- Canonical segment certificate for `LratBytes` (`8` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) lratBytesFns Spec.Prog.specs := fun Γ _ hSat => by
-  have hHdr := Spec.Prog.has_lb_parse_dimacs_header hSat
-  have hBody := Spec.Prog.has_lb_parse_dimacs_body hSat
-  have hRead := Spec.Prog.has_lb_read_add_lits hSat
-  have hRatExh := Spec.Prog.has_lb_rat_exhaustive hSat
-  have hRatChk := Spec.Prog.has_lb_rat_check hSat
-  have hRup := Spec.Prog.has_lb_rup_check hSat
-  have hChk := Spec.Prog.has_lb_check_prf hSat
+  have hHdr := own_has hSat 0 rfl
+  have hBody := own_has hSat 1 rfl
+  have hRead := own_has hSat 2 rfl
+  have hRatExh := own_has hSat 3 rfl
+  have hRatChk := own_has hSat 4 rfl
+  have hRup := own_has hSat 5 rfl
+  have hChk := own_has hSat 6 rfl
   simp only [TableImpl, lratBytesFns, Spec.Prog.specs]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, lb_parse_dimacs_header_wp Γ⟩,
+  exact ⟨⟨⟨rfl, rfl, rfl⟩, lb_parse_dimacs_header_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lb_parse_dimacs_body_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lb_read_add_lits_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lb_rat_exhaustive_wp Γ⟩,

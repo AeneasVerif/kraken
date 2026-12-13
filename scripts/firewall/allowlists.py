@@ -288,9 +288,6 @@ Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
   kissat_vivify_subsumes_clause kissat_vivify_tier kissat_vivify_tier_match kissat_vivify_unreason
 Examples/Kissat/Spec/Walk: Base=18
 Examples/Kissat/Spec/Watch: Base=3
-Examples/LratBytes/Spec: Prog=19
-Examples/LratBytes/Spec/Prog: lb_check_prf lb_parse_dimacs_body lb_parse_dimacs_header
-  lb_rat_check lb_rat_exhaustive lb_read_add_lits lb_rup_check lrat_check_bytes
 Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=3
 Examples/Vibesat/Spec/Cardinality: Base=2 vibesat_card_refute vibesat_card_uf_find
 Examples/Vibesat/Spec/Lib: Wasm

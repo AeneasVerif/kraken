@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_header
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_body
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_check_prf
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lrat_check_bytes
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
@@ -193,12 +190,11 @@ public theorem lrat_check_bytes_wp (Γ : Env)
   have hw64 : work_len < 2 ^ 64 := by wnf_omega
   refine wp_cultl_nat_jnz (nb := 128) rfl rfl hw64 (by decide)
     (fun hlt128 => by
-      rw [wp_ret]; dsimp only [vals, Arg.val]
-      exact hQ 0 m0 (by simp [runLratCheckBytes_lt128 hlt128]) hm0)
+      frecipe wpRet; exact hQ 0 m0 (by simp [runLratCheckBytes_lt128 hlt128]) hm0)
     fun hnot_lt128 => ?_
   let R80 := region (work_ptr + 80) (work_len - 80) ⋆ Eq (prfBytes.At prf_ptr) ⋆ R_mem
   have hm0_hdr := split_work80 (by wnf_omega) hwork_fit hm0
-  iterate 2 (rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2])
+  frecipe wpLetB; frecipe wpLetB
   refine wp_call_ret1 _ _ _
     (hParseHeader _ _ _ _ ⟨cnf_ptr, work_ptr, cnfBytes, R80, rfl, hcnf_fit, by wnf_omega,
       hm0_hdr, fun r m1 hr => hr⟩) ?_
@@ -207,7 +203,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
   | none =>
     rw [hhdr_eq] at hhdr_res; obtain ⟨rfl, hm1_reg⟩ := hhdr_res
     exact wp_cnel_jnz (fun h => absurd rfl h) fun _ => by
-      rw [wp_ret]; dsimp only [vals, Arg.val]
+      frecipe wpRet
       exact hQ 0 m1 (by simp [runLratCheckBytes_hdr_none hnot_lt128 hhdr_eq])
         (collapse_work 80 (by wnf_omega) hwork_fit hm1_reg)
   | some val_hdr =>
@@ -231,9 +227,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
     have hld_nc : loadVal m1 i64 (work_ptr + 8) = some (BitVec.ofNat 64 nc) :=
       load_word8Array (xs := hdrInit.toWords) (i := 1)
         (Nat.succ_lt_succ (Nat.zero_lt_succ 8)) hm1_focus
-    rw [wp_load]; refine ⟨_, hld_mv, ?_⟩
-    rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-    rw [wp_load]; refine ⟨_, hld_nc, ?_⟩
+    frecipe wpLoad hld_mv; frecipe wpLetB; frecipe wpLoad hld_nc
     have hmv_lt : mv < 2 ^ 28 := hmv; have hnc_lt : nc < 2 ^ 28 := hnc
     let v_bytes := ((mv + 8) / 8) * 8; let t_raw := 4 * (mv + 1)
     let t_bytes := ((t_raw + 7) / 8) * 8; let fixed := 80 + v_bytes + t_bytes
@@ -270,7 +264,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
             dsimp only [fixed, v_bytes, t_bytes, t_raw] at *; wnf_omega
           rw [runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
           dsimp only [fixed, v_bytes, t_bytes, t_raw] at hlt_fixed
-          simp only [hlt_fixed, ↓reduceIte]; rfl
+          fsimp [lbCond, hlt_fixed]
       · ftactic => exact hcollapse_init
       · ftactic =>
           rw [htraw_bv, hvbytes_bv, htbytes_bv, hfixed_bv] at *
@@ -306,11 +300,11 @@ public theorem lrat_check_bytes_wp (Γ : Env)
           have hnc_lt64 : nc < 2 ^ 64 := Nat.lt_trans hnc_lt (by decide : 2 ^ 28 < 2 ^ 64)
           refine wp_culel_nat_jnz rfl rfl hcap_lt64 hnc_lt64
             (fun hcap_le_nc => by
-              rw [wp_ret]; dsimp only [vals, Arg.val]; refine hQ 0 m1 ?_ hcollapse_init
+              frecipe wpRet; refine hQ 0 m1 ?_ hcollapse_init
               rw [runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
               dsimp only [cap, c_half, want, p_cap, rem, fixed, v_bytes, t_bytes, t_raw]
                 at hnot_lt_fixed hcap_le_nc
-              simp only [hnot_lt_fixed, hcap_le_nc, ↓reduceIte]; rfl)
+              fsimp [lbCond, hnot_lt_fixed, hcap_le_nc])
             fun hnot_cap_le_nc => ?_
           have hnc_cap : nc < cap := by wnf_omega
           let cb_bytes := 8 * cap; let pool_rem := rem - cb_bytes; let pool_ints := pool_rem / 4
@@ -318,9 +312,8 @@ public theorem lrat_check_bytes_wp (Γ : Env)
           have hact_le : 80 + v_bytes + t_bytes + 8 * cap + 4 * pool_ints ≤ work_len := by
             dsimp only [pool_ints, pool_rem, cb_bytes, rem]; wnf_omega
           have hrem64 : rem < 2 ^ 64 := by dsimp only [rem]; wnf_omega
-          have hcb_shl : BitVec.ofNat 64 cap <<< 3 = BitVec.ofNat 64 cb_bytes := by
-            change BitVec.ofNat 64 cap <<< (3 : Nat) = _
-            rw [bv_shl_ofNat hcap_lt64 (by decide), Nat.shiftLeft_eq, Nat.mul_comm]
+          have hcb_shl : BitVec.ofNat 64 cap <<< 3 = BitVec.ofNat 64 cb_bytes :=
+            bv_shl3_ofNat hcap_lt64
           have hpool_and : (BitVec.ofNat 64 rem - BitVec.ofNat 64 cb_bytes) &&& (-4 : BitVec 64) =
               BitVec.ofNat 64 (4 * pool_ints) := by
             rw [bv_sub_ofNat hcb_le_rem hrem64,
@@ -336,7 +329,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
             conv => lhs; rw [hbody_drop]
             dsimp only [idx0, pool_ints, pool_rem, cb_bytes, cap, c_half, want, p_cap, rem, fixed,
               v_bytes, t_bytes, t_raw] at hnot_lt_fixed hnot_cap_le_nc ⊢
-            simp only [hnot_lt_fixed, hnot_cap_le_nc, ↓reduceIte]
+            fsimp [lbCond, hnot_lt_fixed, hnot_cap_le_nc]
           clear hrem64 hfix64 hcb_le_rem hcap_le_chalf hm0 hm0_hdr hm1 hcollapse_init hnot_lt128
             hnot_lt_fixed hnot_cap_le_nc hbody_drop
           sym =>
@@ -406,8 +399,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                       | none =>
                         rw [hbody_eq] at hbody_res hrun_body; obtain ⟨rfl, hm_b_reg⟩ := hbody_res
                         exact wp_cnel_jnz (fun h => absurd rfl h) fun _ => by
-                          rw [wp_ret]; dsimp only [vals, Arg.val]
-                          exact hQ 0 m_b (by rw [hrun_body]; rfl)
+                          frecipe wpRet; exact hQ 0 m_b (by rw [hrun_body]; rfl)
                             (collapse_work c.activeBytes hc_act_le hwork_fit hm_b_reg)
                       | some val_b =>
                         rcases val_b with ⟨clauses, poolRem'⟩
@@ -416,8 +408,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                         refine wp_cnel_jnz (fun _ => ?_) (fun h => by cases h)
                         obtain ⟨hok72, hm_b2⟩ := store_ws_cur
                           (F := Eq (cnfBytes.At cnf_ptr) ⋆ RBody) (cur' := prf_ptr) (by fperm hm_b)
-                        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-                        rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok72, ?_⟩
+                        frecipe wpLetB; frecipe wpStore hok72
                         let RPrf := region (c.hdr + BitVec.ofNat 64 c.activeBytes)
                           (work_len - c.activeBytes) ⋆ Eq (cnfBytes.At cnf_ptr) ⋆ R_mem
                         have hm_prf_ws : (Eq (prfBytes.At prf_ptr) ⋆
@@ -433,8 +424,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                           (hCheckPrf _ _ _ _ ⟨c, prf_ptr, prfBytes, c.poolInts - poolRem', poolRem',
                             ptrs, initClauseTable c.cap clauses, PoolUsed, RPrf, rfl, hprf_fit,
                             hm_prf_ws, fun r m_fin hr hm_fin => ⟨hr, hm_fin⟩⟩) ?_
-                        rintro pok m_fin ⟨hpok, hm_fin⟩
-                        rw [wp_ret]; dsimp only [vals, Arg.val]
+                        rintro pok m_fin ⟨hpok, hm_fin⟩; frecipe wpRet
                         exact hQ pok m_fin (by rw [hpok, hrun_body])
                           (collapse_swap c.activeBytes hc_act_le hwork_fit hm_fin)
                 · intro Jzcb_done hJzcb_done
@@ -444,8 +434,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                       (word8Array c.cb (List.replicate j 0 ++ cs0.drop j) ⋆
                         (byte1Array c.vb (List.replicate (c.mv + 1) 0) ⋆
                           (word8Array c.hdr hdrInit.toWords ⋆ Rest0))) m)
-                    (fun J hJ => by
-                      rw [wp_jump]; dsimp only [vals, Arg.val]; exact hJ 0 _ ⟨Nat.zero_le _, hm_zv⟩)
+                    (fun J hJ => by frecipe wpJump; exact hJ 0 _ ⟨Nat.zero_le _, hm_zv⟩)
                     fun J j m ⟨hj_le, hm_j⟩ ih_zcb => by
                       dsimp only [Blocks.get_here]
                       have hjl64 : j < 2 ^ 64 := Nat.lt_of_le_of_lt hj_le hcap_lt64
@@ -455,14 +444,8 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                           (by rw [List.length_append, List.length_replicate, List.length_drop, hcs0]
                               wnf_omega) hm_j
                         rw [replicate_zero_set (hcs0 ▸ hj_lt)] at hm_j''
-                        have hsh_j : BitVec.ofNat 64 j <<< (BitVec.toNat (3 : BitVec 64) % 64) =
-                            BitVec.ofNat 64 (8 * j) := by
-                          change BitVec.ofNat 64 j <<< (3 : Nat) = _
-                          rw [bv_shl_ofNat hjl64 (by decide), Nat.shiftLeft_eq, Nat.mul_comm]
-                        iterate 2 (rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2])
-                        rw [hsh_j, wp_store]; dsimp only [Arg.val]; refine ⟨hok_j, ?_⟩
-                        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-                        rw [wp_jump]; dsimp only [vals, Arg.val]
+                        refine wp_idx8_store hjl64 hok_j ?_
+                        frecipe wpLetB; frecipe wpJump
                         rw [show BitVec.ofNat 64 j + (1 : BitVec 64) = BitVec.ofNat 64 (j + 1) from
                           bv_add_ofNat j 1]
                         exact ih_zcb (j + 1) _ (by wnf_omega) ⟨hj_lt, hm_j''⟩
@@ -479,9 +462,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                   (fun i m => i ≤ c.mv + 1 ∧
                     (byte1Array c.vb (List.replicate i 0 ++ vs0.drop i) ⋆
                       (word8Array c.cb cs0 ⋆ (word8Array c.hdr hdrInit.toWords ⋆ Rest0))) m)
-                  (fun J hJ => by
-                    rw [wp_jump]; dsimp only [vals, Arg.val]
-                    exact hJ 0 _ ⟨Nat.zero_le _, hm1_split⟩)
+                  (fun J hJ => by frecipe wpJump; exact hJ 0 _ ⟨Nat.zero_le _, hm1_split⟩)
                   fun J i m ⟨hi_le, hm_i⟩ ih_zv => by
                     dsimp only [Blocks.get_here]
                     have hil64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi_le hmv1_64
@@ -493,10 +474,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                             wnf_omega) hm_i
                       rw [show (0#8).setWidth 64 = (0 : BitVec 64) from rfl,
                         replicate_zero_set (hvs0 ▸ hi_lt_c)] at hm_i'
-                      rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-                      rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok_i, ?_⟩
-                      rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-                      rw [wp_jump]; dsimp only [vals, Arg.val]
+                      frecipe wpLetB; frecipe wpStore hok_i; frecipe wpLetB; frecipe wpJump
                       rw [show BitVec.ofNat 64 i + (1 : BitVec 64) = BitVec.ofNat 64 (i + 1) from
                         bv_add_ofNat i 1]
                       exact ih_zv (i + 1) _ (by wnf_omega) ⟨hi_lt_c, hm_i'⟩

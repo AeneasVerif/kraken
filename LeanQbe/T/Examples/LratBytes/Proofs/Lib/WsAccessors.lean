@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells
@@ -36,6 +36,27 @@ open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+
+/-! ## 0. FrameCalc V2.9 Zero-Quotation Simp Sets & Tactic Recipes -/
+
+scoped fc_simp_set! lbCond := [
+  ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false,
+  Bool.not_true, Bool.not_false, Bool.false_or, Bool.true_or, Bool.or_false, Bool.or_true,
+  decide_true, decide_false, beq_self_eq_true, bne_self_eq_false
+]
+
+scoped fc_simp_set! lbNil := [
+  List.length_nil, List.reverse_nil, List.nil_append,
+  Nat.mul_zero, Nat.add_zero, Nat.zero_add, BitVec.add_zero, sep_emp
+]
+
+scoped fc_recipe! wpLetB := "apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]"
+scoped fc_recipe! wpLetC := "apply wp_let_cast; dsimp only [OpCode.wp, Arg.val]"
+scoped fc_recipe! wpLet := "rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]"
+scoped fc_recipe! wpStore (hok) := "rw [wp_store]; dsimp only [Arg.val]; refine ⟨$hok, ?_⟩"
+scoped fc_recipe! wpLoad (hld) := "rw [wp_load]; refine ⟨_, $hld, ?_⟩"
+scoped fc_recipe! wpJump := "rw [wp_jump]; dsimp only [vals, Arg.val]"
+scoped fc_recipe! wpRet := "rw [wp_ret]; dsimp only [vals, Arg.val]"
 
 /-! ## 1. `c0_record_bytes!` for 80-Byte Workspace Header (`WsState`) -/
 
@@ -388,5 +409,41 @@ public theorem wp_ws_hdr_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       fun p => .load i64 (.var p.1) fun x => k p x) m := by
   subst hv; apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
   rw [wp_load]; exact ⟨_, loadl_hdr i hi hm (by rw [hoff]; rfl), hk⟩
+
+public theorem bv_shl3_ofNat {i : Nat} (hi64 : i < 2 ^ 64) :
+    BitVec.ofNat 64 i <<< (BitVec.toNat (3 : BitVec 64) % 64) = BitVec.ofNat 64 (8 * i) := by
+  change BitVec.ofNat 64 i <<< (3 : Nat) = _
+  rw [bv_shl_ofNat hi64 (by decide), Nat.shiftLeft_eq, Nat.mul_comm]
+
+public theorem bv_and1_eq_zero_iff {u : Nat} (hu64 : u < 2 ^ 64) :
+    (BitVec.ofNat 64 u &&& (1 : BitVec 64)) = 0 ↔ u % 2 = 0 := by
+  rw [bv_and_one hu64, bv_eq_zero_iff (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+
+public theorem wp_idx8_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : BitVec 64} {i : Nat} {v : BitVec 64} {m : Mem 64}
+    {k : Tup Val [i64] → BitVec 64 → Expr Val Cont rs} (hi64 : i < 2 ^ 64)
+    (hld : loadVal m i64 (base + BitVec.ofNat 64 (8 * i)) = some v)
+    (hk : wp Γ Q X (k (base + BitVec.ofNat 64 (8 * i), ()) v) m) :
+    wp Γ Q X (.let_ (Op.mk (.shl i64) (.var (BitVec.ofNat 64 i), .imm 3, ())) fun off =>
+      .let_ (Op.mk (.add i64) (.var base, .var off.1, ())) fun slot =>
+        .load i64 (.var slot.1) fun x => k slot x) m := by
+  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]; rw [bv_shl3_ofNat hi64]
+  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+  rw [wp_load]; exact ⟨_, hld, hk⟩
+
+public theorem wp_idx8_store {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : BitVec 64} {i : Nat} {v : Arg Val i64} {m : Mem 64}
+    {k : Expr Val Cont rs} (hi64 : i < 2 ^ 64)
+    (hok : storeOk m i64 (base + BitVec.ofNat 64 (8 * i)))
+    (hk : wp Γ Q X k (storeMem m i64 (base + BitVec.ofNat 64 (8 * i)) v.val)) :
+    wp Γ Q X (tqbe {
+      %off:l = shl ⟨.var (BitVec.ofNat 64 i)⟩, 3
+      %slot:l = add ⟨.var base⟩, %off
+      store ⟨v⟩, %slot
+      ⟨k⟩
+    }) m := by
+  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]; rw [bv_shl3_ofNat hi64]
+  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+  rw [wp_store]; exact ⟨hok, hk⟩
 
 end LeanQbe.T.Examples.LratBytes
