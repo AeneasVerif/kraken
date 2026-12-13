@@ -43,14 +43,6 @@ public theorem evalPerm_neg (permVar : Nat → Nat) (v : Nat) :
   have hmod : (2 * v + 1) % 2 = 1 := by omega
   rw [hdiv, hmod]
 
-private theorem nat_xor1_val (x : Nat) :
-    x ^^^ 1 = if x % 2 = 0 then x + 1 else x - 1 := by
-  have hd := nat_xor1_div2 x
-  have hm := nat_xor1_mod2 x
-  have hx : x = 2 * (x / 2) + x % 2 := by omega
-  have hy : x ^^^ 1 = 2 * ((x ^^^ 1) / 2) + (x ^^^ 1) % 2 := by omega
-  split <;> omega
-
 public theorem evalPerm_id_of_fixed {permVar : Nat → Nat} {l : Nat}
     (hf : permVar (l / 2) = 2 * (l / 2)) :
     evalPerm permVar l = l := by
@@ -59,7 +51,7 @@ public theorem evalPerm_id_of_fixed {permVar : Nat → Nat} {l : Nat}
   have h01 : l % 2 = 0 ∨ l % 2 = 1 := by omega
   rcases h01 with h0 | h1
   · rw [h0, Nat.xor_zero]; omega
-  · rw [h1, nat_xor1_val]
+  · rw [h1, nat_xor1_eq]
     simp only [show (2 * (l / 2)) % 2 = 0 by omega, ↓reduceIte]
     omega
 
@@ -71,7 +63,7 @@ public theorem evalPerm_lt {permVar : Nat → Nat} {twoNv l : Nat}
   have h01 : l % 2 = 0 ∨ l % 2 = 1 := by omega
   rcases h01 with h0 | h1
   · rw [h0, Nat.xor_zero]; exact hp
-  · rw [h1, nat_xor1_val]
+  · rw [h1, nat_xor1_eq]
     split <;> omega
 
 public theorem litEval_pullback (permVar : Nat → Nat) (α : Nat → Bool) (l : Nat) :

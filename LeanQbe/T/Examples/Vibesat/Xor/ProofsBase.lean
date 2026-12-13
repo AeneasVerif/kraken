@@ -25,10 +25,14 @@ namespace LeanQbe.T.Examples.Vibesat.Xor
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.SliceCarve
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Vibesat.Common
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Vibesat.Ref
 
 /-! ## 1. Pure BitVec, Parity-Count & Literal Helpers -/
+
+@[simp] public theorem bv32_toNat_mod_2pow64 (x : BitVec 32) :
+    x.toNat % 18446744073709551616 = x.toNat := bv32_toNat_mod64 x
 
 public theorem bv64_add_x (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b).toNat = a.toNat + b.toNat := by
@@ -72,7 +76,7 @@ public theorem pack_tcnt_rhs (tcnt : BitVec 64) (rhs : BitVec 32)
   rcases bv32_eq_0_or_1_x hr with rfl | rfl
   · have hr0 :
         (tcnt <<< (1 : BitVec 64)) ||| BitVec.setWidth 64 0#32 = tcnt <<< (1 : BitVec 64) := by
-      apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_or, bv_setWidth64_toNat_x]; simp
+      apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_or, bv_setWidth64_toNat]; simp
     refine ⟨?_, ?_, ?_⟩
     · intro h; rw [hr0] at h
       have h1 := congrArg BitVec.toNat h; rw [hsh] at h1
@@ -86,7 +90,7 @@ public theorem pack_tcnt_rhs (tcnt : BitVec 64) (rhs : BitVec 32)
       rw [ha0]; decide
   · have hto :
         ((tcnt <<< (1 : BitVec 64)) ||| BitVec.setWidth 64 1#32).toNat = 2 * tcnt.toNat + 1 := by
-      rw [BitVec.toNat_or, hsh, bv_setWidth64_toNat_x, show (1#32).toNat = 1 from rfl]
+      rw [BitVec.toNat_or, hsh, bv_setWidth64_toNat, show (1#32).toNat = 1 from rfl]
       rw [show 2 * tcnt.toNat = tcnt.toNat <<< 1 by rw [Nat.shiftLeft_eq]; omega]
       rw [Nat.shiftLeft_add_eq_or_of_lt (by omega), Nat.shiftLeft_eq]
     refine ⟨?_, ?_, ?_⟩
@@ -165,7 +169,7 @@ public theorem bv32_lit_pol_false_iff (α : Nat → Bool) (v p : BitVec 32)
 public theorem bv32_imp_lit_false_iff (α : Nat → Bool) (l : BitVec 32) :
     litEval α l.toNat = false →
       α (l >>> (1 : BitVec 32)).toNat = ((l &&& 1#32) != 0#32) := by
-  rw [bv32_ushr1_toNat_x]
+  rw [bv32_ushr1_toNat]
   have hand : (l &&& 1#32).toNat = l.toNat % 2 := by
     rw [BitVec.toNat_and, show (1#32).toNat = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
   unfold litEval
@@ -257,11 +261,11 @@ public theorem poolRowsOk_snoc {F0 : List (List Nat)} {nv nXors k : Nat} {rhs : 
       apply List.ext_getElem
       · simp [slice32, hp0L, hpL]
       · intro j hj1 hj2
-        rw [slice32_getElem_x pool1 _ _ j hj1, slice32_getElem_x pool0 _ _ j hj2]
+        rw [slice32_getElem pool1 _ _ j hj1, slice32_getElem pool0 _ _ j hj2]
         have hk6' : (pool0.getD (8 * rid) 0#32).toNat ≤ 6 := hrow.1
         have hjlt : j < (pool0.getD (8 * rid) 0#32).toNat := by
           simp only [slice32, List.length_take, List.length_drop, hpL] at hj1; omega
-        rw [getElem_eq_getD_u32_x pool1 _ (by omega), getElem_eq_getD_u32_x pool0 _ (by omega)]
+        rw [getElem_eq_getD_u32 pool1 _ (by omega), getElem_eq_getD_u32 pool0 _ (by omega)]
         exact hpre _ (by omega)
     dsimp only; rw [hk_eq, hr_eq, hdec_eq]; exact hrow
   · have heq : rid = nXors := by omega
@@ -272,8 +276,8 @@ public theorem poolRowsOk_snoc {F0 : List (List Nat)} {nv nXors k : Nat} {rhs : 
       apply List.ext_getElem
       · simp [slice32, hpL, hvsL]; omega
       · intro j hj1 hj2
-        rw [slice32_getElem_x pool1 _ _ j hj1, getElem_eq_getD_u32_x pool1 _ (by omega),
-          hvs j (by omega), ← getElem_eq_getD_u32_x vs j hj2]
+        rw [slice32_getElem pool1 _ _ j hj1, getElem_eq_getD_u32 pool1 _ (by omega),
+          hvs j (by omega), ← getElem_eq_getD_u32 vs j hj2]
     have hdec : decodePoolRow pool1 nXors = ⟨vs.map BitVec.toNat, rhs != 0#32⟩ := by
       unfold decodePoolRow; dsimp only; rw [hkN, h1, hsl]
     dsimp only; rw [hkN, h1, hdec]; exact ⟨hk6, hrhs, hbnd, hent⟩
@@ -285,107 +289,7 @@ public theorem clauseSat_of_contradiction {α : Nat → Bool} {c : List Nat}
   | false => rfl
   | true => exact absurd ⟨l, hl, hv⟩ hns
 
-/-! ## 2. Byte / Word Conversion & 7-Slice Workspace Carving Helpers -/
-
-public theorem cnf1Decoded_of_copy_x {cs outWs : List (BitVec 32)} {nv0 : Nat}
-    {F0 : List (List Nat)} (hdec : Cnf1Decoded cs nv0 F0)
-    (houtL : outWs.length = 16384) (hcsL : cs.length ≤ 16384)
-    (htk : outWs.take (cs.getD 3 0#32).toNat = cs.take (cs.getD 3 0#32).toNat) :
-    Cnf1Decoded outWs nv0 F0 := by
-  rcases hdec with ⟨hcs4, hmagic, hnv, hnv28, htot4, htotLe, offs, hoffsL, hscan⟩
-  have hget : ∀ i < 4, outWs.getD i 0#32 = cs.getD i 0#32 := by
-    intro i hi
-    have h1 : (outWs.take (cs.getD 3 0#32).toNat)[i]? =
-        (cs.take (cs.getD 3 0#32).toNat)[i]? := congrArg (·[i]?) htk
-    rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega)] at h1
-    simp only [List.getD_eq_getElem?_getD, h1]
-  refine ⟨by omega, ?_, ?_, hnv28, ?_, ?_, offs, ?_, ?_⟩
-  · rw [hget 0 (by decide)]; exact hmagic
-  · rw [hget 1 (by decide)]; exact hnv
-  · rw [hget 3 (by decide)]; exact htot4
-  · rw [hget 3 (by decide)]; omega
-  · rw [hget 2 (by decide)]; exact hoffsL
-  · rw [hget 3 (by decide), htk]; exact hscan
-
-public theorem array32_eq_bytes_x (p : BitVec 64) (ws : List (BitVec 32))
-    (h : 4 * ws.length ≤ 2 ^ 64) : array (t := i32) p ws = bytes p (bytesOf (t := i32) ws) := by
-  funext m; apply propext
-  exact ⟨fun hm => (array_eq_bytesOf (t := i32) p ws h hm).symm,
-    fun hm => by rw [← hm]; exact array_bytes (t := i32) p ws h⟩
-
-public theorem toNat_mod4_of_and3_x (n : BitVec 64) (h : n &&& 3#64 = 0#64) :
-    n.toNat % 4 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_and, show (3#64).toNat = 2 ^ 2 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod] at h1
-  exact h1
-
-public theorem toNat_shr2_x (n : BitVec 64) : (n >>> (2 : BitVec 64)).toNat = n.toNat / 4 := by
-  change (n >>> (2 : BitVec 64).toNat).toNat = n.toNat / 4
-  rw [BitVec.toNat_ushiftRight, show (2 : BitVec 64).toNat = 2 from rfl, Nat.shiftRight_eq_div_pow]
-
-public theorem carve_vxg2_work {work : BitVec 64} {n : Nat}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region work n ⋆ R) m) :
-    ∃ out0 offs0 vals0 pool0 mrk0 tq0 tmp0 : List (BitVec 32),
-      Vxg2SliceLens out0 offs0 vals0 pool0 mrk0 tq0 tmp0 ∧
-      (Vxg2WorkSlices work out0 offs0 vals0 pool0 mrk0 tq0 tmp0 ⋆
-        region (work + 458752#64) (n - 458752) ⋆ R) m := by
-  obtain ⟨out0, offs0, vals0, pool0, mrk0, tq0, tmp0,
-      hl0, hl1, hl2, hl3, hl4, hl5, hl6, hmem⟩ :=
-    region_carve_array32_7 (cnt := 16384) (by omega) hfit hm
-  exact ⟨out0, offs0, vals0, pool0, mrk0, tq0, tmp0,
-    ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩,
-    by unfold Vxg2WorkSlices; framecalc using hmem⟩
-
-public theorem collapse_vxg2_work_tail {work : BitVec 64} {n : Nat}
-    {outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
-    (hlens : Vxg2SliceLens outWs offsWs valsWs poolWs mrkWs tqWs tmpWs)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆
-      region (work + 458752#64) (n - 458752) ⋆ R) m) :
-    (array (t := i32) work outWs ⋆ region (work + 65536#64) (n - 65536) ⋆ R) m := by
-  rcases hlens with ⟨_, hl1, hl2, hl3, hl4, hl5, hl6⟩
-  have hm' : (array (t := i32) work outWs ⋆
-      (array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) valsWs ⋆
-        array (t := i32) (work + 196608#64) poolWs ⋆
-        array (t := i32) (work + 262144#64) mrkWs ⋆
-        array (t := i32) (work + 327680#64) tqWs ⋆
-        array (t := i32) (work + 393216#64) tmpWs ⋆
-        region (work + 458752#64) (n - 458752) ⋆ R)) m := by
-    unfold Vxg2WorkSlices at hm; framecalc using hm
-  rw [sep_assoc]
-  exact sep_mono_r (fun _ hrest => by
-    have hcol := region_collapse_array32_6_tail (p := work) (cnt := 16384)
-      (tailRem := n - 458752) hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hrest
-    rwa [show 6 * (4 * 16384) + (n - 458752) = n - 65536 by omega,
-      show BitVec.ofNat 64 (4 * 16384) = 65536#64 from rfl] at hcol) hm'
-
-public theorem collapse_vxg2_work_all {work : BitVec 64} {n : Nat}
-    {outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
-    (hlens : Vxg2SliceLens outWs offsWs valsWs poolWs mrkWs tqWs tmpWs)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆
-      region (work + 458752#64) (n - 458752) ⋆ R) m) :
-    (region work n ⋆ R) m := by
-  rcases hlens with ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩
-  have hm' : (array (t := i32) work outWs ⋆
-      array (t := i32) (work + 65536#64) offsWs ⋆
-      array (t := i32) (work + 131072#64) valsWs ⋆
-      array (t := i32) (work + 196608#64) poolWs ⋆
-      array (t := i32) (work + 262144#64) mrkWs ⋆
-      array (t := i32) (work + 327680#64) tqWs ⋆
-      array (t := i32) (work + 393216#64) tmpWs ⋆
-      region (work + 458752#64) (n - 458752) ⋆ R) m := by
-    unfold Vxg2WorkSlices at hm; framecalc using hm
-  have hfull := region_collapse_array32_7 (p := work) (cnt := 16384) (tailRem := n - 458752)
-    hl0 hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hm'
-  rwa [show 7 * (4 * 16384) + (n - 458752) = n by omega] at hfull
-
-/-! ## 3. Shared `vxg2_clear_marks` Failure-Return WP Helper -/
+/-! ## 2. Shared `vxg2_clear_marks` Failure-Return WP Helper -/
 
 public theorem vxg2_clear_marks_ret_wp {Γ : Env}
     (hClear : Γ.Has "vxg2_clear_marks" vxg2ClearMarksSpec)

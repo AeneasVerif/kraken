@@ -152,8 +152,7 @@ private theorem bin_load_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
     (hm : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m)
     (hk : P (rdU32At wmem off)) :
     ∃ v, loadVal m i32 addr = some v ∧ P v := by
-  have hm' : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hm' : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by fperm hm
   exact ⟨_, load_wmem_u32_at hoff hw64 haddr hm', hk⟩
 
 private theorem bin_store_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
@@ -166,8 +165,7 @@ private theorem bin_store_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
       (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase bs' ⋆ R) (storeMem m i32 addr v) → P) :
     storeOk m i32 addr ∧ P := by
   subst haddr
-  have hm1 : (wasmMemBytes memBase bs ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hm1 : (wasmMemBytes memBase bs ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by fperm hm
   obtain ⟨hok, hm'⟩ := store_bytes_u32 (base := memBase) (bs := bs) (off := off) v hlen hcap hm1
   have hwr : List.take off bs ++
       [UInt8.ofBitVec (BitVec.setWidth 8 v), UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 8)),
@@ -175,19 +173,7 @@ private theorem bin_store_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
        UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 24))] ++
       List.drop (off + 4) bs = wrU32Bytes bs off v := rfl
   rw [hwr] at hm'
-  exact ⟨hok, hk (sep_cast hm' (by ac_rfl))⟩
-
-private theorem bin_lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
-
-private theorem bin_le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := by
-  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
-
-private theorem bin_lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
+  exact ⟨hok, hk (by fperm hm')⟩
 
 private theorem bv64_recAddr_eq (outOff : BitVec 64) (b : BitVec 32)
     (_hb : outOff.toNat + 32 + 32 * b.toNat < 2 ^ 64) :
@@ -396,8 +382,7 @@ private theorem vg_bin_ev_rec_wp {Γ : Env}
     have h1 : l1 = (rdU32At wmem (recOffN + 16) <<< 1#32) ||| ((maskBv >>> 1#32) &&& 1#32) := by
       simpa [bne_iff_ne] using hl1Eq_c
     simpa [recOffN] using h1
-  have hm_prep : (SearchPrepMem hp h ext vs ⋆ (wasmMemBytes memBase wmem ⋆ R)) ml :=
-    sep_cast hm' (by ac_rfl)
+  have hm_prep : (SearchPrepMem hp h ext vs ⋆ (wasmMemBytes memBase wmem ⋆ R)) ml := by fperm hm'
   refine ⟨_, _, prep_hasBinary_call hBin hx (a := l0) (b := l1) hm_prep,
     ?_, fun _ _ _ _ hf => False.elim hf⟩
   rintro ⟨ok_bin, ⟨⟩⟩ m' ⟨hbin, hmEq⟩
@@ -488,7 +473,7 @@ public theorem vg_check_bin_evs_wp (Γ : Env)
     t_wp_unfold
     refine ⟨fun he_lt => ?_, fun _ => hPost true wmem ml hwlen' hpre hpostR (fun _ => hSound') hm'⟩
     have he : e < nBevBv.toNat := by
-      have h1 := bin_lt_of_ult_true he_lt
+      have h1 := lt_of_ult_true he_lt
       rw [he_bv, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_trans nBevBv.isLt (by decide))] at h1
       exact h1
@@ -522,10 +507,10 @@ public theorem vg_check_bin_evs_wp (Γ : Env)
     let bBv := rdU32At wmem bevOffN
     let maskBv := rdU16At wmem (bevOffN + 4)
     have hb : bBv.toNat < nBaseBv.toNat := by
-      have h1 := bin_lt_of_ule_false hb_false
+      have h1 := lt_of_ule_false hb_false
       dsimp only [bBv, nBaseBv]; exact h1
     have hmask4 : maskBv.toNat < 4 := by
-      have h1 := bin_lt_of_ule_false hmask_false
+      have h1 := lt_of_ule_false hmask_false
       rw [show (4 : BitVec 32).toNat = 4 from rfl] at h1
       exact h1
     let recOffN := outOff.toNat + 32 + 32 * bBv.toNat

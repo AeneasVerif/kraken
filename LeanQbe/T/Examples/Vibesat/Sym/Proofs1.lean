@@ -26,52 +26,10 @@ namespace LeanQbe.T.Examples.Vibesat.Sym
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Vibesat.Common
 open LeanQbe.T.Examples.Vibesat.Xor
 
-/-! ## 1. Pure Indexing & List Update Helpers -/
-
-public theorem idx32_nat (i : Nat) (h : i < 2 ^ 60) :
-    i * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i := Common.idx32_nat i h
-public theorem idx32_bv (i : BitVec 64) (h : i.toNat < 2 ^ 60) :
-    (i * 4#64).toNat / 4 = i.toNat := Common.idx32_bv i h
-public theorem idx32_add_bv (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
-    ((a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := Common.idx32_add_bv a b h
-public theorem idx32_add3_bv (a b c : BitVec 64) (h : a.toNat + b.toNat + c.toNat < 2 ^ 60) :
-    ((a + b + c) * 4#64).toNat / 4 = a.toNat + b.toNat + c.toNat := Common.idx32_add3_bv a b c h
-public theorem getElem_eq_idx {α : Type} (xs : List α) {a b : Nat}
-    (ha : a < xs.length) (hb : b < xs.length) (h : a = b) : xs[a] = xs[b] :=
-  Common.getElem_eq_idx xs ha hb h
-public theorem bv_setWidth64_toNat (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := Common.bv_setWidth64_toNat x
-public theorem bv32_toNat_mod64 (x : BitVec 32) :
-    x.toNat % 2 ^ 64 = x.toNat := Common.bv32_toNat_mod64 x
-public theorem take_set_self_snoc {α : Type} (xs : List α) (w : Nat) (v : α) (hw : w < xs.length) :
-    (xs.set w v).take (w + 1) = xs.take w ++ [v] := Common.take_set_self_snoc xs w v hw
-public theorem drop_set_of_lt {α : Type} (xs : List α) (w i : Nat) (v : α) (hw : w < i) :
-    (xs.set w v).drop i = xs.drop i := Common.drop_set_of_lt xs w i v hw
-public theorem getD_set_self {α : Type} (xs : List α) (i : Nat) (v d : α) (hi : i < xs.length) :
-    (xs.set i v).getD i d = v := Common.getD_set_self xs i v d hi
-public theorem getD_set_ne {α : Type} (xs : List α) {i j : Nat} (v d : α) (hne : i ≠ j) :
-    (xs.set i v).getD j d = xs.getD j d := Common.getD_set_ne xs v d hne
-public theorem getElem_eq_getD_u32 (xs : List (BitVec 32)) (i : Nat) (hi : i < xs.length) :
-    xs[i] = xs.getD i 0#32 := Common.getElem_eq_getD_u32 xs i hi
-public theorem getElem_idx_eq_getD (xs : List (BitVec 32)) {a b : Nat}
-    (ha : a < xs.length) (hb : b < xs.length) (h : a = b) :
-    xs[a] = xs.getD b 0#32 := Common.getElem_idx_eq_getD xs ha hb h
-public theorem slice32_snoc (xs : List (BitVec 32)) (off i : Nat) (hi : off + i < xs.length) :
-    slice32 xs off (i + 1) = slice32 xs off i ++ [xs[off + i]] := Common.slice32_snoc xs off i hi
-public theorem slice32_getElem (xs : List (BitVec 32)) (off len j : Nat)
-    (hj : j < (slice32 xs off len).length) :
-    (slice32 xs off len)[j]'hj = xs[off + j]'(by simp [slice32] at hj; omega) :=
-  Common.slice32_getElem xs off len j hj
-public theorem bv32_ushr1_toNat (x : BitVec 32) :
-    (x >>> (1 : BitVec 32)).toNat = x.toNat / 2 := Common.bv32_ushr1_toNat x
-public theorem bv32_ushr1_ofNat_toNat (x : BitVec 32) :
-    (x >>> (OfNat.ofNat 1 : BitVec 32)).toNat = x.toNat / 2 := Common.bv32_ushr1_ofNat_toNat x
-public theorem bv32_xor1_eq_nat (p : BitVec 32) :
-    (p ^^^ 1#32).toNat = p.toNat ^^^ 1 := Common.bv32_xor1_toNat p
-
-/-! ## 2. `vsb1_copy_u32`, `vsb1_zero_u32`, `vsb1_reset_perm`, `vsb1_scan_clauses` -/
+/-! ## 1. `vsb1_copy_u32`, `vsb1_zero_u32`, `vsb1_reset_perm`, `vsb1_scan_clauses` -/
 
 public theorem vsb1_copy_u32_wp (Γ : Env) :
     ∀ xs m Q X, vsb1CopySpec xs m Q X → Func.wp Γ vsb1_copy_u32_body xs m Q X :=
@@ -362,7 +320,7 @@ private theorem bv32_evalPerm_eq (ps : List (BitVec 32)) (l : BitVec 32) {nv : N
     rw [ha, h0, BitVec.xor_zero, Nat.xor_zero]
   · have ha : l &&& 1#32 = 1#32 := BitVec.eq_of_toNat_eq
       (by rw [BitVec.toNat_and]; change l.toNat &&& 1 = 1; rw [Nat.and_one_is_mod, h1])
-    rw [ha, h1, bv32_xor1_eq_nat]
+    rw [ha, h1, bv32_xor1_toNat]
 
 private theorem subsumed_mark_idx_bounds (cs ps : List (BitVec 32)) (cOff idx : BitVec 64)
     (nv lmLen : Nat) (hin : cOff.toNat + 1 + idx.toNat < cs.length)

@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Basic
-public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.StageExprs
+import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 
@@ -39,6 +40,26 @@ private structure Pass2St where
 private structure Pass3St where
   u : BitVec 64
   holes : BitVec 64
+
+private def Pass2CszPrefix (cv : Nat) (par csz deg : List (BitVec 32)) (bnd : Nat) : Prop :=
+  ∀ r < cv, par[r]? = some (BitVec.ofNat 32 r) →
+    csz[r]?.getD 0#32 = 0#32 ∨
+    ((csz[r]?.getD 0#32).toNat = (compNodes cv par r).length ∧
+     ∀ w < bnd, CardHasRoot cv par w r →
+       (deg[w]?.getD 0#32).toNat = (csz[r]?.getD 0#32).toNat - 1)
+
+private def Pass2PreInv (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
+    (par0 deg seen pused : List (BitVec 32)) (Frm : Mem 64 → Prop)
+    (bnd : Nat) (par csz : List (BitVec 32)) (m : Mem 64) : Prop :=
+  par.length = 2 * h.max_vars.toNat ∧
+  csz.length = 2 * h.max_vars.toNat ∧
+  CardUfForest h.cur_vars.toNat par ∧
+  (∀ w r, w < h.cur_vars.toNat →
+    (CardHasRoot h.cur_vars.toNat par w r ↔ CardHasRoot h.cur_vars.toNat par0 w r)) ∧
+  (∀ w < bnd, ∀ r, CardHasRoot h.cur_vars.toNat par w r →
+    par[w]? = some (BitVec.ofNat 32 r)) ∧
+  Pass2CszPrefix h.cur_vars.toNat par csz deg bnd ∧
+  (CardMem hp h vs par csz deg seen pused ⋆ Frm) m
 
 /-- FrameCalc WP proof for Pass 2 (`cardPass2Expr`): flattens `par[0..cv)` via
 `vibesat_card_uf_find`, invalidates any component root `r` failing `deg[u] == csz[r] - 1`, and
@@ -76,26 +97,15 @@ public theorem card_pass2_wp {Γ : Env}
     (fun st => h.cur_vars.toNat - st.u.toNat)
     (fun st ml =>
       st.u.toNat ≤ h.cur_vars.toNat ∧
-      st.par.length = 2 * h.max_vars.toNat ∧
-      st.csz.length = 2 * h.max_vars.toNat ∧
-      CardUfForest h.cur_vars.toNat st.par ∧
-      (∀ w r, w < h.cur_vars.toNat →
-        (CardHasRoot h.cur_vars.toNat st.par w r ↔ CardHasRoot h.cur_vars.toNat par0 w r)) ∧
-      (∀ w < st.u.toNat, ∀ r, CardHasRoot h.cur_vars.toNat st.par w r →
-        st.par[w]? = some (BitVec.ofNat 32 r)) ∧
-      (∀ r < h.cur_vars.toNat, st.par[r]? = some (BitVec.ofNat 32 r) →
-        st.csz[r]?.getD 0#32 = 0#32 ∨
-        ((st.csz[r]?.getD 0#32).toNat = (compNodes h.cur_vars.toNat st.par r).length ∧
-         ∀ w < st.u.toNat, CardHasRoot h.cur_vars.toNat st.par w r →
-           (deg[w]?.getD 0#32).toNat = (st.csz[r]?.getD 0#32).toNat - 1)) ∧
-      (CardMem hp h vs st.par st.csz deg seen pused ⋆ Frm) ml)
+      Pass2PreInv hp h vs par0 deg seen pused Frm st.u.toNat st.par st.csz ml)
     (fun _ hJw =>
       hJw ⟨0#64, par0, csz0⟩ m0
         ⟨Nat.zero_le _, hparL0, hcszL0, hFor0, fun _ _ _ => Iff.rfl,
           (fun _ h => by cases h),
           (fun r hr hself => .inr ⟨hCsz0 r hr hself, fun _ h => by cases h⟩), hm0⟩)
-    (fun _ ⟨u, parC, cszC⟩ ml
-      ⟨hu_le, hparL, hcszL, hForC, hRootEq, hFlatC, hCszC, hmC⟩ ih => ?_)
+    (fun _ stC ml hInvC ih => ?_)
+  rcases stC with ⟨u, parC, cszC⟩
+  rcases hInvC with ⟨hu_le, hparL, hcszL, hForC, hRootEq, hFlatC, hCszC, hmC⟩
   dsimp only [Blocks.get] at hu_le hparL hcszL hForC hRootEq hFlatC hCszC hmC ⊢
   sym =>
     fsteps_nogrp
@@ -105,27 +115,16 @@ public theorem card_pass2_wp {Γ : Env}
         have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
         have hu4 : u.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = u.toNat := by omega
         refine wp_join0 (fun m' => ∃ parN cszN,
-            parN.length = 2 * h.max_vars.toNat ∧
-            cszN.length = 2 * h.max_vars.toNat ∧
-            CardUfForest h.cur_vars.toNat parN ∧
-            (∀ w r, w < h.cur_vars.toNat →
-              (CardHasRoot h.cur_vars.toNat parN w r ↔ CardHasRoot h.cur_vars.toNat par0 w r)) ∧
-            (∀ w < u.toNat + 1, ∀ r, CardHasRoot h.cur_vars.toNat parN w r →
-              parN[w]? = some (BitVec.ofNat 32 r)) ∧
-            (∀ r < h.cur_vars.toNat, parN[r]? = some (BitVec.ofNat 32 r) →
-              cszN[r]?.getD 0#32 = 0#32 ∨
-              ((cszN[r]?.getD 0#32).toNat = (compNodes h.cur_vars.toNat parN r).length ∧
-               ∀ w < u.toNat + 1, CardHasRoot h.cur_vars.toNat parN w r →
-                 (deg[w]?.getD 0#32).toNat = (cszN[r]?.getD 0#32).toNat - 1)) ∧
-            (CardMem hp h vs parN cszN deg seen pused ⋆ Frm) m') ?_ ?_
-        · intro _ m' ⟨parN, cszN, hpNL, hcNL, hFN, hRN, hFlN, hCN, hmN⟩
+            Pass2PreInv hp h vs par0 deg seen pused Frm (u.toNat + 1) parN cszN m') ?_ ?_
+        · intro _ m' hN
+          rcases hN with ⟨parN, cszN, hpNL, hcNL, hFN, hRN, hFlN, hCN, hmN⟩
           sym =>
             fsteps_nogrp
             ftactic =>
               exact ih ⟨u + 1#64, parN, cszN⟩ m' (by dsimp only; wnf_omega)
                 ⟨by dsimp only; omega, hpNL, hcNL, hFN, hRN,
                   by dsimp only; rw [hu1]; exact hFlN,
-                  by dsimp only; rw [hu1]; exact hCN, hmN⟩
+                  by dsimp only [Pass2CszPrefix]; rw [hu1]; exact hCN, hmN⟩
         · intro J1 hJ1
           sym =>
             fsteps_nogrp
@@ -200,13 +199,10 @@ public theorem card_pass2_wp {Γ : Env}
                     clear hm1s
                     refine wp_join0 (fun m2 => ∃ cszN,
                         cszN.length = 2 * h.max_vars.toNat ∧
-                        (∀ r < h.cur_vars.toNat, par1[r]? = some (BitVec.ofNat 32 r) →
-                          cszN[r]?.getD 0#32 = 0#32 ∨
-                          ((cszN[r]?.getD 0#32).toNat = (compNodes h.cur_vars.toNat par1 r).length ∧
-                           ∀ w < u.toNat + 1, CardHasRoot h.cur_vars.toNat par1 w r →
-                             (deg[w]?.getD 0#32).toNat = (cszN[r]?.getD 0#32).toNat - 1)) ∧
+                        Pass2CszPrefix h.cur_vars.toNat par1 cszN deg (u.toNat + 1) ∧
                         (CardMem hp h vs par1 cszN deg seen pused ⋆ Frm) m2) ?_ ?_
-                    · intro _ m2 ⟨cszN, hcszNL, hCszN, hm2⟩
+                    · intro _ m2 h2
+                      rcases h2 with ⟨cszN, hcszNL, hCszN, hm2⟩
                       exact hJ1 m2
                         ⟨par1, cszN, hpar1_len, hcszNL, hFor1, hRoot10, hFlat1, hCszN, hm2⟩
                     · intro J2 hJ2
@@ -349,7 +345,9 @@ public theorem card_pass3_wp {Γ : Env}
     (fun st ml => ml = m0 ∧ st.u.toNat ≤ h.cur_vars.toNat ∧
       st.holes.toNat = ((List.range st.u.toNat).filter isHole).length)
     (fun _ hJw => hJw ⟨0#64, 0#64⟩ m0 ⟨rfl, Nat.zero_le _, rfl⟩)
-    (fun _ ⟨u, holes⟩ ml ⟨hml, hu_le, hholes⟩ ih => ?_)
+    (fun _ stC ml hInvC ih => ?_)
+  rcases stC with ⟨u, holes⟩
+  rcases hInvC with ⟨hml, hu_le, hholes⟩
   subst hml
   dsimp only [Blocks.get] at hu_le hholes ⊢
   have hholes_le : holes.toNat ≤ u.toNat := by
@@ -368,7 +366,8 @@ public theorem card_pass3_wp {Γ : Env}
         refine wp_join_state (fun h' : BitVec 64 => (h', ()))
           (fun h' m' => m' = ml ∧
             h'.toNat = ((List.range (u.toNat + 1)).filter isHole).length) ?_ ?_
-        · intro _ holes' m' ⟨hm', hh'⟩
+        · intro _ holes' m' h'
+          rcases h' with ⟨hm', hh'⟩
           rw [hm']
           sym =>
             fsteps_nogrp
@@ -406,7 +405,7 @@ public theorem card_pass3_wp {Γ : Env}
                   simpa only [hu4] using h'
                 have hfalse : isHole u.toNat = false := by
                   dsimp only [isHole]; rw [decide_eq_false_iff_not, hcsz_get]
-                  intro ⟨_, hge⟩; exact hcu (by rw [BitVec.le_def]; simp; omega)
+                  intro hge'; exact hcu (by rw [BitVec.le_def]; simp; exact hge'.2)
                 refine ⟨rfl, ?_⟩
                 rw [hStep, hfalse]; simp [hholes]
             · ftactic =>
@@ -417,7 +416,7 @@ public theorem card_pass3_wp {Γ : Env}
                   simpa only [hu4] using h'
                 have hfalse : isHole u.toNat = false := by
                   dsimp only [isHole]; rw [decide_eq_false_iff_not, hpar_get, ← hu32]
-                  intro ⟨heq, _⟩; exact hpu (Option.some.inj heq)
+                  intro heq'; exact hpu (Option.some.inj heq'.1)
                 refine ⟨rfl, ?_⟩
                 rw [hStep, hfalse]; simp [hholes]
     · ftactic =>

@@ -33,56 +33,7 @@ open LeanQbe.T.Examples.Vibesat.Common
 open LeanQbe.T.Examples.Vibesat.Xor
 open LeanQbe.T.Examples.Kissat.Ref
 
-/-! ## 1. Pure & Spatial Workspace Carving Helpers -/
-
-public theorem cnf1Decoded_of_copy {cs outWs : List (BitVec 32)} {nv0 : Nat}
-    {F0 : List (List Nat)} (hdec : Cnf1Decoded cs nv0 F0)
-    (houtL : outWs.length = 16384) (hcsL : cs.length ≤ 16384)
-    (htk : outWs.take (cs.getD 3 0#32).toNat = cs.take (cs.getD 3 0#32).toNat) :
-    Cnf1Decoded outWs nv0 F0 := Common.cnf1Decoded_of_copy hdec houtL hcsL htk
-
-public theorem array32_eq_bytes_s (p : BitVec 64) (ws : List (BitVec 32))
-    (h : 4 * ws.length ≤ 2 ^ 64) : array (t := i32) p ws = bytes p (bytesOf (t := i32) ws) :=
-  Common.array32_eq_bytes p ws h
-
-public theorem toNat_mod4_of_and3_s (n : BitVec 64) (h : n &&& 3#64 = 0#64) :
-    n.toNat % 4 = 0 := Common.toNat_mod4_of_and3 n h
-public theorem toNat_shr2_s (n : BitVec 64) : (n >>> (2 : BitVec 64)).toNat = n.toNat / 4 :=
-  Common.toNat_shr2 n
-public theorem toNat_mod4_of_and3_u32_s (w : BitVec 32) (h : w &&& 3#32 = 0#32) :
-    w.toNat % 4 = 0 := Common.toNat_mod4_of_and3_u32 w h
-public theorem toNat_shr2_u32_s (w : BitVec 32) :
-    (w >>> (2 : BitVec 32)).toNat = w.toNat / 4 := Common.toNat_shr2_u32 w
-
-public theorem carve_vsb1_work {work : BitVec 64} {n : Nat}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region work n ⋆ R) m) :
-    ∃ out0 offs0 ord0 supp0 perm0 mark0 seen0 : List (BitVec 32),
-      Vsb1SliceLens out0 offs0 ord0 supp0 perm0 mark0 seen0 ∧
-      (Vsb1WorkSlices work out0 offs0 ord0 supp0 perm0 mark0 seen0 ⋆
-        region (work + 458752#64) (n - 458752) ⋆ R) m :=
-  Common.carve_wasm_cnf_work hn hfit hm
-
-public theorem collapse_vsb1_work_tail {work : BitVec 64} {n : Nat}
-    {outWs offsWs ordWs suppWs permWs markWs seenWs : List (BitVec 32)}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
-    (hlens : Vsb1SliceLens outWs offsWs ordWs suppWs permWs markWs seenWs)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Vsb1WorkSlices work outWs offsWs ordWs suppWs permWs markWs seenWs ⋆
-      region (work + 458752#64) (n - 458752) ⋆ R) m) :
-    (array (t := i32) work outWs ⋆ region (work + 65536#64) (n - 65536) ⋆ R) m :=
-  Common.collapse_wasm_cnf_work_tail hn hfit hlens hm
-
-public theorem collapse_vsb1_work_all {work : BitVec 64} {n : Nat}
-    {outWs offsWs ordWs suppWs permWs markWs seenWs : List (BitVec 32)}
-    (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
-    (hlens : Vsb1SliceLens outWs offsWs ordWs suppWs permWs markWs seenWs)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Vsb1WorkSlices work outWs offsWs ordWs suppWs permWs markWs seenWs ⋆
-      region (work + 458752#64) (n - 458752) ⋆ R) m) :
-    (region work n ⋆ R) m := Common.collapse_wasm_cnf_work_all hn hfit hlens hm
-
-/-! ## 2. `vsb1_verify_and_emit` WP Proof -/
+/-! ## 1. `vsb1_verify_and_emit` WP Proof -/
 
 private theorem rollback_copy_wp {Γ : Env} (hCopy : Γ.Has "vsb1_copy_u32" vsb1CopySpec)
     {cnf cert work totWBv : BitVec 64}

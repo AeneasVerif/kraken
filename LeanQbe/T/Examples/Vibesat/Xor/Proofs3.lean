@@ -66,7 +66,7 @@ private theorem cpos_step_setup2_x {cwords cpos : BitVec 64} {certs : List (BitV
   rw [hcwords, hk64] at hremCond
   have hrem : cpos.toNat + k ≤ certs.length := by wnf_omega
   exact ⟨hrem, by wnf_omega, by wnf_omega,
-    getElem_eq_getD_u32_x certs _ (by wnf_omega), getElem_eq_getD_u32_x certs _ (by wnf_omega)⟩
+    getElem_eq_getD_u32 certs _ (by wnf_omega), getElem_eq_getD_u32 certs _ (by wnf_omega)⟩
 
 private theorem base_branch_bounds_x {cwords cpos : BitVec 64} {certs : List (BitVec 32)}
     (hcwords : cwords.toNat = certs.length) (hcert32 : certs.length < 2 ^ 32)
@@ -82,7 +82,7 @@ private theorem base_branch_bounds_x {cwords cpos : BitVec 64} {certs : List (Bi
     1 ≤ (certs.getD (cpos.toNat + 1) 0#32).toNat ∧ (certs.getD (cpos.toNat + 1) 0#32).toNat ≤ 6 ∧
     cpos.toNat + 3 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
       2 ^ ((certs.getD (cpos.toNat + 1) 0#32).toNat - 1) ≤ certs.length := by
-  simp only [getElem_eq_getD_u32_x, hcwords] at hk1Cond hk6Cond hneedCond
+  simp only [getElem_eq_getD_u32, hcwords] at hk1Cond hk6Cond hneedCond
   have hk1 : 1 ≤ (certs.getD (cpos.toNat + 1) 0#32).toNat :=
     by change ¬ _ < 1 at hk1Cond; wnf_omega
   have hk6 : (certs.getD (cpos.toNat + 1) 0#32).toNat ≤ 6 :=
@@ -100,7 +100,7 @@ private theorem comb_branch_bounds_x {cwords cpos : BitVec 64} {certs : List (Bi
         (certs[cpos.toNat + 2]'hlt2).toNat) % 2 ^ 64) :
     cpos.toNat + 5 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
       (certs.getD (cpos.toNat + 2) 0#32).toNat ≤ certs.length := by
-  simp only [getElem_eq_getD_u32_x, bv32_toNat_mod64_x, hcwords,
+  simp only [getElem_eq_getD_u32, bv32_toNat_mod64, hcwords,
     show (5 : Val i64).toNat = 5 from rfl,
     show (6 : Val i64).toNat = 6 from rfl] at hokCond hcombCond
   have := (certs.getD (cpos.toNat + 1) 0#32).isLt; wnf_omega
@@ -116,7 +116,7 @@ private theorem cert_branch_bounds_x {cwords cpos : BitVec 64} {certs : List (Bi
         (certs[cpos.toNat + 2]'hlt2).toNat % 2 ^ 64 * (2 : Val i64).toNat) % 2 ^ 64) :
     cpos.toNat + 4 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
       2 * (certs.getD (cpos.toNat + 2) 0#32).toNat ≤ certs.length := by
-  simp only [getElem_eq_getD_u32_x, bv32_toNat_mod64_x, hcwords,
+  simp only [getElem_eq_getD_u32, bv32_toNat_mod64, hcwords,
     show (2 : Val i64).toNat = 2 from rfl, show (4 : Val i64).toNat = 4 from rfl,
     show (64 : Val i64).toNat = 64 from rfl] at hrvCond hcertCond
   have := (certs.getD (cpos.toNat + 1) 0#32).isLt; wnf_omega
@@ -196,7 +196,7 @@ private theorem vxg2_bcp_lookup {Γ : Env} {cnf cert cwords work : BitVec 64}
   dsimp only at hlk; rw [show (offsWs.take (cs.getD 2 0#32).toNat)[ci32.toNat]'hciTk =
     offsWs[ci32.toNat]'hciOffs from List.getElem_take] at hlk
   exact ⟨hciOffs,
-    by rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; wnf_omega), bv_setWidth64_toNat_x]
+    by rw [idx32_bv _ (by rw [bv_setWidth64_toNat]; wnf_omega), bv_setWidth64_toNat]
        exact hciOffs,
     hlk.2.2.1, hlk.2.2.2.2.1, hlk.2.2.2.2.2.1,
     (scanClausesRel_bounds hctx.hdec.1 hctx.hscan).2.2.2 _ hlk.2.2.2.2.2.1⟩
@@ -273,7 +273,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
         Arg.var (work + 131072#64), ())
       fun r => vxg2BcpApplyTailExpr work cpos nXors r.fst ulitBv Jstep) ml := by
   have hnv8192 := hctx.hnv8192
-  have hcOffNat := bv_setWidth64_toNat_x cOff32
+  have hcOffNat := bv_setWidth64_toNat cOff32
   have hml := hmlW; unfold Vxg2WorkSlices WasmCnfWorkSlices at hml
   refine wp_call_of_spec _ _ (hctx.hBcp
     (cnf, BitVec.setWidth 64 cOff32, ulitBv, work + 131072#64, ()) ml _ X
@@ -306,7 +306,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
         have hulLt : ulitBv.toNat < 2 * nv0 := hulitCase.elim (fun h => absurd h ‹_›) id
         have huEnt := bcp_unit_entailed hvalsL hcMem hcBnd hother
         have hulNegLt : (ulitBv ^^^ 1#32).toNat < 2 * nv0 := by
-          rw [bv32_xor1_toNat_x]; exact xor1_lt_even hulLt (by wnf_omega)
+          rw [bv32_xor1_toNat]; exact xor1_lt_even hulLt (by wnf_omega)
         have hldNeg : (ulitBv ^^^ 1#32).toNat < valsL.length := by rw [hlL.2.2.1]; wnf_omega
         have hstUl : ulitBv.toNat < valsL.length := by rw [hlL.2.2.1]; wnf_omega
         have hstTmp0 : 0 < tmpL.length := by rw [hlL.2.2.2.2.2.2]; decide
@@ -322,7 +322,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
           fsteps_nogrp
           · tactic =>
               have h1 := hc
-              simp only [getElem_eq_getD_u32_x, bv32_xor1_toNat_x] at h1
+              simp only [getElem_eq_getD_u32, bv32_xor1_toNat] at h1
               exact hctx.hQ 20#64 outL valsL poolL mrkL tqL tmpL ml hlL (Or.inr rfl) hmlW
                 (fun _ => unsat_of_conflicting_vals hvalsL hulLt huEnt h1)
                 (fun h => absurd h (by decide))
@@ -530,9 +530,9 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
       let nvBv := BitVec.setWidth 64 nv32; let totWBv := BitVec.setWidth 64 totW32
       change nvBv.toNat = nv0 at hnvBvNat
       change totWBv.toNat = (cs.getD 3 0#32).toNat at htotWBvNat
-      have hnv32Nat : nv32.toNat = nv0 := by rw [← bv_setWidth64_toNat_x, hnvBvNat]
+      have hnv32Nat : nv32.toNat = nv0 := by rw [← bv_setWidth64_toNat, hnvBvNat]
       have hnCls32Nat : nCls32.toNat = (cs.getD 2 0#32).toNat := by
-        rw [← bv_setWidth64_toNat_x, hnClsBvNat]
+        rw [← bv_setWidth64_toNat, hnClsBvNat]
       clear hnv32 hnCls32 htotW32
       refine wp_call_of_spec _ _ (hctx.hCopy (work, cnf, totWBv, ()) mem _ X
         ⟨outWs, cs, array (t := i32) cert certs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
@@ -546,7 +546,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
       intro out0 m0 hout0L htk0 hdrop0 hm0; clear hm hdrop0
       have hout0L16 : out0.length = 16384 := hout0L.trans hlens.1
       rw [htotWBvNat] at htk0
-      have hdec0 := cnf1Decoded_of_copy_x hctx.hdec hout0L16 hctx.hcs16384 htk0
+      have hdec0 := cnf1Decoded_of_copy hctx.hdec hout0L16 hctx.hcs16384 htk0
       have hm0w : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
           Vxg2WorkSlices work out0 offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆ R) m0 := by
         unfold Vxg2WorkSlices WasmCnfWorkSlices; framecalc using hm0
@@ -665,7 +665,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                         have hciLt : (certs[cpos.toNat + 1]'hld1).toNat <
                             (cs.getD 2 0#32).toNat := by
                           have h1 := hc
-                          simp only [getElem_eq_getD_u32_x, bv32_toNat_mod64_x, hnCls32Nat] at h1 ⊢
+                          simp only [getElem_eq_getD_u32, bv32_toNat_mod64, hnCls32Nat] at h1 ⊢
                           wnf_omega
                         clear hc
                         generalize certs[cpos.toNat + 1]'hld1 = ci32 at hciLt ⊢
@@ -683,7 +683,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                                     ulitBv.toNat % 2 ^ 64›
                                 change ¬ nv32.toNat % 2 ^ 64 * 2 % 2 ^ 64 ≤
                                   ulitBv.toNat % 2 ^ 64 at h1
-                                rw [bv32_toNat_mod64_x, bv32_toNat_mod64_x, hnv32Nat] at h1
+                                rw [bv32_toNat_mod64, bv32_toNat_mod64, hnv32Nat] at h1
                                 exact hJul () ml ⟨rfl, Or.inr (by wnf_omega)⟩
                             · tactic => exact hJul () ml ⟨rfl, Or.inl ‹_›⟩
                         · subst hmEqB; simp only [Blocks.get_here]

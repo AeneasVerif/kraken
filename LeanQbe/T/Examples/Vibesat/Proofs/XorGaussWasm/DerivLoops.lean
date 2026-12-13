@@ -744,7 +744,7 @@ private theorem vg_deriv_toggle_body_wp {Γ : Env}
   have hv64_lt : (v32.setWidth 64).toNat < mrkCur.length := by rw [hmrkLenC]; wnf_omega
   have hmMrk : loadVal m' i8 (h.mark + v32.setWidth 64) = some (mrkCur[v32.toNat]'(by omega)) :=
     searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs) (mrkCur := mrkCur)
-      (R := wasmMemBytes memBase wmemCur ⋆ R) hv64_lt (by framecalc using hm)
+      (R := wasmMemBytes memBase wmemCur ⋆ R) hv64_lt (by fperm hm)
   have hmDomV : mrkCur[v32.toNat]'(by omega) = 0#8 ∨ mrkCur[v32.toNat]'(by omega) = 1#8 := by
     have hd := hmrkDomC v32.toNat hv_lt_cv
     rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hd
@@ -782,14 +782,14 @@ private theorem vg_deriv_toggle_body_wp {Γ : Env}
     obtain ⟨hst8_ok, hm1⟩ := searchPrepMem_store_mrk
       (hp := hp) (h := h) (ext := ext) (vs := vs) (mrkCur := mrkCur)
       (m := m') (v := v32.setWidth 64) (R := wasmMemBytes memBase wmemCur ⋆ R)
-      newB hv64_lt (by framecalc using hm)
+      newB hv64_lt (by fperm hm)
     refine ⟨hst8_ok, ?_⟩
     let m1 := storeMem m' i8 (h.mark + v32.setWidth 64) newB
     let mrkNext := mrkCur.set v32.toNat newB
     have hm1' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
         wasmMemBytes memBase wmemCur ⋆ R) m1 := by
       rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide))] at hm1
-      dsimp only [m1]; framecalc
+      dsimp only [m1]; fperm hm1
     let tqEntryOff := tqOff + 4 * tcntVal
     have haddr_tq : (memBase + BitVec.ofNat 64 tqOff) + BitVec.ofNat 64 tcntVal * 4#64 =
         memBase + BitVec.ofNat 64 tqEntryOff := by dsimp only [tqEntryOff]; wnf_omega
@@ -797,7 +797,7 @@ private theorem vg_deriv_toggle_body_wp {Γ : Env}
       have := Nat.mul_le_mul_left 4 (by omega : tcntVal + 1 ≤ tqCap); omega
     obtain ⟨hst32_ok, hm2, _, _, _, _⟩ := store_bytes_u32_deriv (base := memBase) (bs := wmemCur)
       (off := tqEntryOff) v32 (R := SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆ R)
-      hoff4 (by omega) (m := m1) (by framecalc)
+      hoff4 (by omega) (m := m1) (by fperm hm1')
     rw [← haddr_tq] at hst32_ok hm2
     refine ⟨hst32_ok, ?_⟩
     let m2 :=
@@ -813,22 +813,27 @@ private theorem vg_deriv_toggle_body_wp {Γ : Env}
         (apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq; wnf_omega)
     have hm2' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
         wasmMemBytes memBase (wrU32Bytes wmemCur tqEntryOff v32) ⋆ R) m2 := by
-      rw [← hwmemNext_eq]; dsimp only [m2, wmemNext]; framecalc
+      rw [← hwmemNext_eq]; dsimp only [m2, wmemNext, wasmMemBytes] at hm2 ⊢; fperm hm2
     have htcnt_succ : BitVec.ofNat 64 tcntVal + 1#64 = BitVec.ofNat 64 (tcntVal + 1) := by
       wnf_omega
     have hCont' := hCont newB m2 htcntLtCap hmDomV hnewB_eq hm2'
-    cases use64Inc <;> t_wp_unfold
-    · rw [htcnt_succ, show t32 + 1#32 = BitVec.ofNat 32 (t32.toNat + 1) from by wnf_omega]
-      exact hCont'
-    · rw [htcnt_succ, show BitVec.setWidth 32 (t32.setWidth 64 + 1#64) =
-        BitVec.ofNat 32 (t32.toNat + 1) from by wnf_omega]
-      exact hCont'
-  · have hUge : (BitVec.ofNat 64 tqCap).ule (BitVec.ofNat 64 tcntVal) = true := by
-      simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt htqCap_lt64,
-        Nat.mod_eq_of_lt htcntLt64, decide_eq_true_eq]
-      omega
-    t_wp_unfold
-    exact ⟨fun _ => hFailJ m' hm, fun hbad => absurd (hUge ▸ hbad) (by decide)⟩
+    cases use64Inc
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rw [htcnt_succ, show t32 + 1#32 = BitVec.ofNat 32 (t32.toNat + 1) from by wnf_omega]
+          exact hCont'
+    · simp only [↓reduceIte]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rw [htcnt_succ, show BitVec.setWidth 32 (t32.setWidth 64 + 1#64) =
+            BitVec.ofNat 32 (t32.toNat + 1) from by wnf_omega]
+          exact hCont'
+  · sym =>
+      fsteps_nogrp
+      ftactic => exact hFailJ m' hm
 
 public theorem vg_deriv_toggle_loop_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -917,7 +922,7 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
       fsteps_nogrp
       fjump (st := st0)
       · ftactic => trivial
-      · ftactic => framecalc
+      · ftactic => fperm hm
   · rename St => st
     rename Mem 64 => m'
     rcases st with ⟨⟨t, wmemCur, mrkCur⟩, htLe, htqBd, hwlenC, hpresTq0, hpresC, htqLtC,
@@ -926,7 +931,7 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
     dsimp only at htLe htqBd hwlenC hpresTq0 hpresC htqLtC hmrkFold hmrkLenC hmrkDomC
     dsimp only at hmrkZeroC hmrkTailC
     have hm'_fold : (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
-        wasmMemBytes memBase wmemCur ⋆ R) m' := by framecalc
+        wasmMemBytes memBase wmemCur ⋆ R) m' := by fperm
     have ht_lt32 : t < 2 ^ 32 := Nat.lt_of_le_of_lt htLe srcK.isLt
     have ht_lt64 : t < 2 ^ 64 := Nat.lt_trans ht_lt32 (by decide)
     have htcnt_lt64 : tcntInit + t < 2 ^ 64 := by omega
@@ -936,9 +941,7 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
     sym =>
         fsteps_nogrp
         · ftactic =>
-            have ht_lt : t < srcK.toNat := by
-              rw [Nat.mod_eq_of_lt ht_lt32] at hc
-              exact hc
+            have ht_lt : t < srcK.toNat := hc
             have haddr_src : BitVec.ofNat 64 srcVarsOff + (BitVec.ofNat 32 t).setWidth 64 * 4#64 =
                 BitVec.ofNat 64 (srcVarsOff + 4 * t) := by wnf_omega
             refine prep_vg_rd32 hRd32
@@ -976,11 +979,9 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
                 have hm2'' : (SearchPrepMem hp h ext (vs.set .mark st'.1.2.2) ⋆
                     wasmMemBytes memBase st'.1.2.1 ⋆ R) m2 := by
                   simpa [st', v32, Nat.add_assoc] using hm2'
-                exact ih st' m2 (by simpa using hlt_meas) trivial (by framecalc using hm2'')
+                exact ih st' m2 (by simpa using hlt_meas) trivial (by fperm hm2'')
         · ftactic =>
-            have hge : srcK.toNat ≤ t := by
-              rw [Nat.mod_eq_of_lt ht_lt32] at hc
-              exact Nat.le_of_not_lt hc
+            have hge : srcK.toNat ≤ t := hc
             have ht_eq : t = srcK.toNat := Nat.le_antisymm htLe hge
             subst ht_eq
             have htake : srcVars.take srcK.toNat = srcVars :=
@@ -1187,16 +1188,14 @@ public theorem vg_deriv_check_zero_loop_wp {Γ : Env}
     sym =>
         fsteps_nogrp
         · ftactic =>
-            have hlt : ti < tcnt := by
-              rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
-              exact hc
+            have hlt : ti < tcnt := hc
             have haddr : (memBase + BitVec.ofNat 64 tqOff) + BitVec.ofNat 64 ti * 4#64 =
                 memBase + BitVec.ofNat 64 (tqOff + 4 * ti) := by wnf_omega
             have hld32 : loadVal m i32 ((memBase + BitVec.ofNat 64 tqOff) +
                   BitVec.ofNat 64 ti * 4#64) =
                 some (rdU32At wmem (tqOff + 4 * ti)) :=
               load_wmem_u32_at (R := SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)
-                (by omega) (by omega) haddr (m := m) (by framecalc)
+                (by omega) (by omega) haddr (m := m) (by fperm hm)
             let v32 := rdU32At wmem (tqOff + 4 * ti)
             have hv_lt_cv : v32.toNat < h.cur_vars.toNat := htqLt ti hlt
             have hv_lt_mv : v32.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hv_lt_cv hcm
@@ -1206,7 +1205,7 @@ public theorem vg_deriv_check_zero_loop_wp {Γ : Env}
                 some (mrkCur[v32.toNat]'(by omega)) :=
               searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs)
                 (mrkCur := mrkCur) (R := wasmMemBytes memBase wmem ⋆ R) hv64_lt (m := m)
-                (by framecalc)
+                (by fperm hm)
             rw [wp_load]
             refine ⟨v32, hld32, ?_⟩
             sym =>
@@ -1238,9 +1237,7 @@ public theorem vg_deriv_check_zero_loop_wp {Γ : Env}
                       dsimp only; rw [hti_succ]
                       exact ih ⟨ti + 1, hlt, htiZero'⟩ (by dsimp; omega) trivial
         · ftactic =>
-            have hge : tcnt ≤ ti := by
-              rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
-              exact Nat.le_of_not_lt hc
+            have hge : tcnt ≤ ti := hc
             have hti_eq : ti = tcnt := Nat.le_antisymm htiLe hge
             subst ti
             have hzero_all : ∀ v < h.cur_vars.toNat, mrkCur[v]?.getD 0#8 = 0#8 := by

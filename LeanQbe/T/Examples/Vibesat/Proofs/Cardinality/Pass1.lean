@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Basic
-public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.StageExprs
+import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
@@ -22,6 +22,7 @@ Factored into three stage theorems matching `StageExprs`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 
@@ -54,8 +55,7 @@ private theorem cardDegUInv_to_sound {F_cur : List (List Nat)} {cv : Nat}
     CardDegSound F_cur cv par deg u := by
   rcases h with ⟨S, hnd, hlen, hmem⟩
   exact ⟨S, hnd, hlen, fun x hx =>
-    let ⟨h1, h2, h3, h4, _⟩ := hmem x hx
-    ⟨h1, h2, h3, h4⟩⟩
+    ⟨(hmem x hx).1, (hmem x hx).2.1, (hmem x hx).2.2.1, (hmem x hx).2.2.2.1⟩⟩
 
 /-! ## 1. `card_pass1_edge_wp` -/
 
@@ -63,9 +63,17 @@ private structure SwapSt where
   ra : BitVec 32
   rb : BitVec 32
 
+private structure Pass1StepSt where
+  anyE : Bool
+  par : List (BitVec 32)
+  csz : List (BitVec 32)
+  deg : List (BitVec 32)
+  seen : List (BitVec 32)
+
 private theorem cardSameRoot_symm {cv : Nat} {par : List (BitVec 32)} {a b : Nat}
-    (h : CardSameRoot cv par a b) : CardSameRoot cv par b a :=
-  let ⟨r, ha, hb⟩ := h; ⟨r, hb, ha⟩
+    (h : CardSameRoot cv par a b) : CardSameRoot cv par b a := by
+  rcases h with ⟨r, ha, hb⟩
+  exact ⟨r, hb, ha⟩
 
 private theorem cardSameRoot_trans {cv : Nat} (hcv : cv < 2 ^ 31) {par : List (BitVec 32)}
     {a b c : Nat} (h1 : CardSameRoot cv par a b) (h2 : CardSameRoot cv par b c) :
@@ -79,7 +87,7 @@ private theorem cardSameRoot_trans {cv : Nat} (hcv : cv < 2 ^ 31) {par : List (B
 /-- FrameCalc WP proof for `cardPass1EdgeExpr`: deduplicates `(u, v)` via `seen[v]`, increments
 `deg[u]`, activates `u` and `v`, finds and unions their UF roots, and jumps to
 `J_edge (true, ())`. -/
-public theorem card_pass1_edge_wp {Γ : Env}
+private theorem card_pass1_edge_wp {Γ : Env}
     (hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec)
     {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par0 csz0 deg0 seen0 pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
@@ -98,11 +106,7 @@ public theorem card_pass1_edge_wp {Γ : Env}
     (hSeen0 : CardSeenBound h.cur_vars.toNat seen0 (u.toNat + 1))
     (hDegOther0 : ∀ w < h.cur_vars.toNat, w ≠ u.toNat →
       CardDegSound F_cur h.cur_vars.toNat par0 deg0 w)
-    (hDegU0 : ∃ S : List Nat, S.Nodup ∧ S.length = (deg0[u.toNat]?.getD 0#32).toNat ∧
-      ∀ x ∈ S, x < h.cur_vars.toNat ∧ x ≠ u.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [2 * u.toNat + 1, 2 * x + 1]) ∧
-        CardSameRoot h.cur_vars.toNat par0 u.toNat x ∧
-        seen0[x]? = some (BitVec.ofNat 32 u.toNat))
+    (hDegU0 : CardDegUInv F_cur h.cur_vars.toNat par0 deg0 seen0 u.toNat)
     (hm0 : (CardMem hp h vs par0 csz0 deg0 seen0 pused ⋆ Frm) m0)
     (hJ_edge : ∀ parN cszN degN seenN mN,
       parN.length = 2 * h.max_vars.toNat →
@@ -115,11 +119,7 @@ public theorem card_pass1_edge_wp {Γ : Env}
       (∀ w, w ≠ u.toNat → degN[w]? = deg0[w]?) →
       (∀ w < h.cur_vars.toNat, w ≠ u.toNat →
         CardDegSound F_cur h.cur_vars.toNat parN degN w) →
-      (∃ S : List Nat, S.Nodup ∧ S.length = (degN[u.toNat]?.getD 0#32).toNat ∧
-        ∀ x ∈ S, x < h.cur_vars.toNat ∧ x ≠ u.toNat ∧
-          (cnfOfClauses F_cur).EntailsClause (cnfClause [2 * u.toNat + 1, 2 * x + 1]) ∧
-          CardSameRoot h.cur_vars.toNat parN u.toNat x ∧
-          seenN[x]? = some (BitVec.ofNat 32 u.toNat)) →
+      CardDegUInv F_cur h.cur_vars.toNat parN degN seenN u.toNat →
       (CardMem hp h vs parN cszN degN seenN pused ⋆ Frm) mN →
       J_edge (true, ()) mN) :
     wp Γ Q X
@@ -148,7 +148,8 @@ public theorem card_pass1_edge_wp {Γ : Env}
         seen1[x]? = some (BitVec.ofNat 32 u.toNat)) ∧
       (CardMem hp h vs par0 csz0 deg1 seen1 pused ⋆ Frm) m1) ?_ ?_
   · -- Continuation after Join 1: Join 2 (activate u) -> Join 3 (activate v) -> uf_find -> union
-    intro _ m1
+    intro _ m1 hJ1_p
+    rcases hJ1_p with
       ⟨deg1, seen1, S1, hdeg1L, hseen1L, hSeen1, hDegEq1, hDegO1, hS1nd, hS1len, hS1mem, hm1⟩
     -- Join 2: if (par[u] == 0xFFFFFFFF) { par[u] = u; csz[u] = 1; }
     refine wp_join0 (fun m2 => ∃ par1 csz1,
@@ -160,7 +161,8 @@ public theorem card_pass1_edge_wp {Γ : Env}
         (∃ ru, CardHasRoot h.cur_vars.toNat par1 u.toNat ru) ∧
         (CardMem hp h vs par1 csz1 deg1 seen1 pused ⋆ Frm) m2) ?_ ?_
     · -- Continuation after Join 2: Join 3 (activate v) -> uf_find -> union
-      intro _ m2 ⟨par1, csz1, hpar1L, hcsz1L, hFor1, hCsz1, hMono1, hRu1, hm2⟩
+      intro _ m2 hJ2_p
+      rcases hJ2_p with ⟨par1, csz1, hpar1L, hcsz1L, hFor1, hCsz1, hMono1, hRu1, hm2⟩
       -- Join 3: if (par[v] == 0xFFFFFFFF) { par[v] = v; csz[v] = 1; }
       refine wp_join0 (fun m3 => ∃ par2 csz2,
           par2.length = 2 * h.max_vars.toNat ∧
@@ -172,7 +174,9 @@ public theorem card_pass1_edge_wp {Γ : Env}
           (∃ rv, CardHasRoot h.cur_vars.toNat par2 v.toNat rv) ∧
           (CardMem hp h vs par2 csz2 deg1 seen1 pused ⋆ Frm) m3) ?_ ?_
       · -- Continuation after Join 3: ra = uf_find(par, u); rb = uf_find(par, v); union
-        intro _ m3 ⟨par2, csz2, hpar2L, hcsz2L, hFor2, hCsz2, hMono2, ⟨ru2, hRu2⟩, ⟨rv2, hRv2⟩, hm3⟩
+        intro _ m3 hJ3_p
+        rcases hJ3_p with
+          ⟨par2, csz2, hpar2L, hcsz2L, hFor2, hCsz2, hMono2, ⟨ru2, hRu2⟩, ⟨rv2, hRv2⟩, hm3⟩
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -209,7 +213,8 @@ public theorem card_pass1_edge_wp {Γ : Env}
                   CardSameRoot h.cur_vars.toNat par5 a b) ∧
                 CardSameRoot h.cur_vars.toNat par5 u.toNat v.toNat ∧
                 (CardMem hp h vs par5 csz5 deg1 seen1 pused ⋆ Frm) m6) ?_ ?_
-            · intro _ _ m6 ⟨par5, csz5, hpar5L, hcsz5L, hFor5, hCsz5, hMono5, hSameUV, hm6⟩
+            · intro _ _ m6 hJ4_p
+              rcases hJ4_p with ⟨par5, csz5, hpar5L, hcsz5L, hFor5, hCsz5, hMono5, hSameUV, hm6⟩
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -240,7 +245,9 @@ public theorem card_pass1_edge_wp {Γ : Env}
                         par4[st.rb.toNat]? = some (BitVec.ofNat 32 st.rb.toNat) ∧
                         ((st.ra.toNat = ru2 ∧ st.rb.toNat = rv2) ∨
                          (st.ra.toNat = rv2 ∧ st.rb.toNat = ru2))) ?_ ?_
-                    · intro _ ⟨ra', rb'⟩ m6
+                    · intro _ stSw m6 hSw_p
+                      rcases stSw with ⟨ra', rb'⟩
+                      rcases hSw_p with
                         ⟨hm6, hra'_lt, hrb'_lt, hne', hra'_self, hrb'_self, hcase⟩
                       dsimp only at hra'_lt hrb'_lt hne' hra'_self hrb'_self hcase
                       rw [hm6]
@@ -441,9 +448,9 @@ public theorem card_pass1_edge_wp {Γ : Env}
       · ftactic =>
           -- seen0[v] == (u32)u
           refine ⟨deg0, seen0, S0, hdegL0, hseenL0, hSeen0, fun _ _ => rfl, hDegOther0,
-            hS0nd, hS0len,
-            fun x hx => let ⟨h1, h2, h3, h4, h5⟩ := hS0mem x hx; ⟨h1, h2, h3, .inr h4, h5⟩,
-            hm0⟩
+            hS0nd, hS0len, fun x hx => by
+              rcases hS0mem x hx with ⟨h1, h2, h3, h4, h5⟩
+              exact ⟨h1, h2, h3, .inr h4, h5⟩, hm0⟩
 
 /-! ## 2. `card_pass1_watch_wp` -/
 
@@ -455,9 +462,24 @@ private structure Pass1WatchSt where
   deg : List (BitVec 32)
   seen : List (BitVec 32)
 
+private def Pass1WatchStepInv (F_cur : List (List Nat)) (hp : BitVec 64) (h : FullHdr)
+    (vs : ArrVals) (deg0 pused : List (BitVec 32)) (Frm : Mem 64 → Prop) (u : Nat)
+    (st : Pass1StepSt) (m' : Mem 64) : Prop :=
+  st.par.length = 2 * h.max_vars.toNat ∧
+  st.csz.length = 2 * h.max_vars.toNat ∧
+  st.deg.length = 2 * h.max_vars.toNat ∧
+  st.seen.length = h.cur_vars.toNat ∧
+  CardUfForest h.cur_vars.toNat st.par ∧
+  CardCszInv h.cur_vars.toNat st.par st.csz ∧
+  CardSeenBound h.cur_vars.toNat st.seen (u + 1) ∧
+  (∀ w, w ≠ u → st.deg[w]? = deg0[w]?) ∧
+  (∀ w < h.cur_vars.toNat, w ≠ u → CardDegSound F_cur h.cur_vars.toNat st.par st.deg w) ∧
+  CardDegUInv F_cur h.cur_vars.toNat st.par st.deg st.seen u ∧
+  (CardMem hp h vs st.par st.csz st.deg st.seen pused ⋆ Frm) m'
+
 /-- FrameCalc WP proof for `cardPass1WatchExpr`: scans the 2WL watch slice `wstk[off ..< end)`
 of literal `2 * u + 1`. -/
-public theorem card_pass1_watch_wp {Γ : Env}
+private theorem card_pass1_watch_wp {Γ : Env}
     (hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec)
     {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par0 csz0 deg0 seen0 pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
@@ -480,11 +502,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
     (hSeen0 : CardSeenBound h.cur_vars.toNat seen0 (u.toNat + 1))
     (hDegOther0 : ∀ w < h.cur_vars.toNat, w ≠ u.toNat →
       CardDegSound F_cur h.cur_vars.toNat par0 deg0 w)
-    (hDegU0 : ∃ S : List Nat, S.Nodup ∧ S.length = (deg0[u.toNat]?.getD 0#32).toNat ∧
-      ∀ x ∈ S, x < h.cur_vars.toNat ∧ x ≠ u.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [2 * u.toNat + 1, 2 * x + 1]) ∧
-        CardSameRoot h.cur_vars.toNat par0 u.toNat x ∧
-        seen0[x]? = some (BitVec.ofNat 32 u.toNat))
+    (hDegU0 : CardDegUInv F_cur h.cur_vars.toNat par0 deg0 seen0 u.toNat)
     (hm0 : (CardMem hp h vs par0 csz0 deg0 seen0 pused ⋆ Frm) m0)
     (hJ_watch : ∀ anyEN parN cszN degN seenN mN,
       parN.length = 2 * h.max_vars.toNat →
@@ -531,9 +549,10 @@ public theorem card_pass1_watch_wp {Γ : Env}
       hJw ⟨anyE0, offBv, par0, csz0, deg0, seen0⟩ m0
         ⟨hoff_le, hSlice0, hparL0, hcszL0, hdegL0, hseenL0, hFor0, hCsz0, hSeen0,
           fun _ _ => rfl, hDegOther0, hDegU0, hm0⟩)
-    (fun _ ⟨anyC, pC, parC, cszC, degC, seenC⟩ ml
-      ⟨hp_le, hSliceC, hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC,
-        hDegEqC, hDegOC, hDegUC, hmC⟩ ih => ?_)
+    (fun _ stC ml hInvC ih => ?_)
+  rcases stC with ⟨anyC, pC, parC, cszC, degC, seenC⟩
+  rcases hInvC with ⟨hp_le, hSliceC, hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC,
+    hDegEqC, hDegOC, hDegUC, hmC⟩
   dsimp only [Blocks.get] at hp_le hSliceC hparL hcszL hdegL hseenL hForC hCszC hSeenC
   dsimp only [Blocks.get] at hDegEqC hDegOC hDegUC hmC ⊢
   sym =>
@@ -565,7 +584,8 @@ public theorem card_pass1_watch_wp {Γ : Env}
               CardDegSound F_cur h.cur_vars.toNat st.par st.deg w) ∧
             CardDegUInv F_cur h.cur_vars.toNat st.par st.deg st.seen u.toNat ∧
             (CardMem hp h vs st.par st.csz st.deg st.seen pused ⋆ Frm) m') ?_ ?_
-        · intro _ stN m'
+        · intro _ stN m' hStN
+          rcases hStN with
             ⟨hp_inc, hpN_le, hSlN, hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDEqN, hDON, hDUN, hmN⟩
           exact ih stN m' (by dsimp only; omega)
             ⟨hpN_le, hSlN, hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDEqN, hDON, hDUN, hmN⟩
@@ -590,23 +610,11 @@ public theorem card_pass1_watch_wp {Γ : Env}
                     simpa [show endBv.toNat - pC.toNat - 1 = endBv.toNat - (pC.toNat + 1) by omega]
                       using hRest
                   -- Inner join inside binary watch: carries (anyN, parN, cszN, degN, seenN)
-                  refine wp_join_state (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
-                      List (BitVec 32) × List (BitVec 32) => (st.1, ()))
-                    (fun st m' =>
-                      st.2.1.length = 2 * h.max_vars.toNat ∧
-                      st.2.2.1.length = 2 * h.max_vars.toNat ∧
-                      st.2.2.2.1.length = 2 * h.max_vars.toNat ∧
-                      st.2.2.2.2.length = h.cur_vars.toNat ∧
-                      CardUfForest h.cur_vars.toNat st.2.1 ∧
-                      CardCszInv h.cur_vars.toNat st.2.1 st.2.2.1 ∧
-                      CardSeenBound h.cur_vars.toNat st.2.2.2.2 (u.toNat + 1) ∧
-                      (∀ w, w ≠ u.toNat → st.2.2.2.1[w]? = deg0[w]?) ∧
-                      (∀ w < h.cur_vars.toNat, w ≠ u.toNat →
-                        CardDegSound F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1 w) ∧
-                      CardDegUInv F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1 st.2.2.2.2 u.toNat ∧
-                      (CardMem hp h vs st.2.1 st.2.2.1 st.2.2.2.1 st.2.2.2.2 pused ⋆ Frm) m') ?_ ?_
-                  · intro _ ⟨anyN, parN, cszN, degN, seenN⟩ m'
-                      ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDEqN, hDON, hDUN, hmN⟩
+                  refine wp_join_state (fun st : Pass1StepSt => (st.anyE, ()))
+                    (Pass1WatchStepInv F_cur hp h vs deg0 pused Frm u.toNat) ?_ ?_
+                  · intro _ stN m' hStN
+                    rcases stN with ⟨anyN, parN, cszN, degN, seenN⟩
+                    rcases hStN with ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDEqN, hDON, hDUN, hmN⟩
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -632,24 +640,8 @@ public theorem card_pass1_watch_wp {Γ : Env}
                           have hl1_odd : (w0 &&& 0x7FFFFFFF#32).toNat % 2 = 1 := by
                             rw [← hl1_toNat]; wnf_omega at hl1_odd_bv ⊢
                           -- Innermost join around v != u
-                          refine wp_join_state
-                            (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
-                              List (BitVec 32) × List (BitVec 32) => (st.1, ()))
-                            (fun st m' =>
-                              st.2.1.length = 2 * h.max_vars.toNat ∧
-                              st.2.2.1.length = 2 * h.max_vars.toNat ∧
-                              st.2.2.2.1.length = 2 * h.max_vars.toNat ∧
-                              st.2.2.2.2.length = h.cur_vars.toNat ∧
-                              CardUfForest h.cur_vars.toNat st.2.1 ∧
-                              CardCszInv h.cur_vars.toNat st.2.1 st.2.2.1 ∧
-                              CardSeenBound h.cur_vars.toNat st.2.2.2.2 (u.toNat + 1) ∧
-                              (∀ w, w ≠ u.toNat → st.2.2.2.1[w]? = deg0[w]?) ∧
-                              (∀ w < h.cur_vars.toNat, w ≠ u.toNat →
-                                CardDegSound F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1 w) ∧
-                              CardDegUInv F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1
-                                st.2.2.2.2 u.toNat ∧
-                              (CardMem hp h vs st.2.1 st.2.2.1 st.2.2.2.1 st.2.2.2.2
-                                pused ⋆ Frm) m') ?_ ?_
+                          refine wp_join_state (fun st : Pass1StepSt => (st.anyE, ()))
+                            (Pass1WatchStepInv F_cur hp h vs deg0 pused Frm u.toNat) ?_ ?_
                           · intro _ stN m' hst
                             exact hJ_bin stN m' hst
                           · intro J_vu hJ_vu
@@ -682,23 +674,23 @@ public theorem card_pass1_watch_wp {Γ : Env}
                                     hparL hcszL hdegL hseenL hForC hCszC hSeenC hDegOC hDegUC hmC
                                     fun parN cszN degN seenN mN hpNL hcNL hdNL hsNL hFN hCN hSN
                                       hDEq1 hDON hDUN hmN =>
-                                      hJ_vu (true, parN, cszN, degN, seenN) mN
+                                      hJ_vu ⟨true, parN, cszN, degN, seenN⟩ mN
                                         ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN,
                                           fun w hne => (hDEq1 w hne).trans (hDegEqC w hne),
                                           hDON, hDUN, hmN⟩
                               · ftactic =>
                                   -- v == u
-                                  exact hJ_vu (anyC, parC, cszC, degC, seenC) ml
+                                  exact hJ_vu ⟨anyC, parC, cszC, degC, seenC⟩ ml
                                     ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC,
                                       hDegEqC, hDegOC, hDegUC, hmC⟩
                       · ftactic =>
                           -- vals[l1] != 0
-                          exact hJ_bin (anyC, parC, cszC, degC, seenC) ml
+                          exact hJ_bin ⟨anyC, parC, cszC, degC, seenC⟩ ml
                             ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC,
                               hDegEqC, hDegOC, hDegUC, hmC⟩
                       · ftactic =>
                           -- l1 & 1 == 0
-                          exact hJ_bin (anyC, parC, cszC, degC, seenC) ml
+                          exact hJ_bin ⟨anyC, parC, cszC, degC, seenC⟩ ml
                             ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC,
                               hDegEqC, hDegOC, hDegUC, hmC⟩
                 · exact absurd hlg hbin
@@ -743,6 +735,20 @@ private structure Pass1OuterSt where
   csz : List (BitVec 32)
   deg : List (BitVec 32)
   seen : List (BitVec 32)
+
+private def Pass1OuterStepInv (F_cur : List (List Nat)) (hp : BitVec 64) (h : FullHdr)
+    (vs : ArrVals) (pused : List (BitVec 32)) (Frm : Mem 64 → Prop) (u : Nat)
+    (st : Pass1StepSt) (m' : Mem 64) : Prop :=
+  st.par.length = 2 * h.max_vars.toNat ∧
+  st.csz.length = 2 * h.max_vars.toNat ∧
+  st.deg.length = 2 * h.max_vars.toNat ∧
+  st.seen.length = h.cur_vars.toNat ∧
+  CardUfForest h.cur_vars.toNat st.par ∧
+  CardCszInv h.cur_vars.toNat st.par st.csz ∧
+  CardSeenBound h.cur_vars.toNat st.seen (u + 1) ∧
+  (∀ w < h.cur_vars.toNat, CardDegSound F_cur h.cur_vars.toNat st.par st.deg w) ∧
+  (∀ w, u + 1 ≤ w → w < h.cur_vars.toNat → st.deg[w]? = some 0#32) ∧
+  (CardMem hp h vs st.par st.csz st.deg st.seen pused ⋆ Frm) m'
 
 /-- FrameCalc WP proof for `cardPass1OuterExpr`: builds the negative-binary AMO graph and
 union-find forest over `0 ..< cv`, returning `1ULL` if no edge was found, else running
@@ -815,8 +821,10 @@ public theorem card_pass1_outer_wp {Γ : Env}
       hJw ⟨false, 0#64, par0, csz0, deg0, seen0⟩ m0
         ⟨Nat.zero_le _, hparL0, hcszL0, hdegL0, hseenL0, hFor0, hCsz0, hSeen0,
           fun w hw => cardDegSound_zero (hDeg0 w hw), fun w _ hw => hDeg0 w hw, hm0⟩)
-    (fun _ ⟨anyC, u, parC, cszC, degC, seenC⟩ ml
-      ⟨hu_le, hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC, hDegC, hDegZeroC, hmC⟩ ih => ?_)
+    (fun _ stC ml hInvC ih => ?_)
+  rcases stC with ⟨anyC, u, parC, cszC, degC, seenC⟩
+  rcases hInvC with ⟨hu_le, hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenC, hDegC, hDegZeroC,
+    hmC⟩
   dsimp only [Blocks.get] at hu_le hparL hcszL hdegL hseenL hForC hCszC hSeenC hDegC hDegZeroC hmC ⊢
   sym =>
     fsteps_nogrp
@@ -827,21 +835,11 @@ public theorem card_pass1_outer_wp {Γ : Env}
         have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
         have hnegu : ((u <<< (1 : Nat)) ||| 1#64).toNat = 2 * u.toNat + 1 := by wnf_omega
         -- Outer per-u join: carries (anyN, parN, cszN, degN, seenN)
-        refine wp_join_state (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
-            List (BitVec 32) × List (BitVec 32) => (st.1, ()))
-          (fun st m' =>
-            st.2.1.length = 2 * h.max_vars.toNat ∧
-            st.2.2.1.length = 2 * h.max_vars.toNat ∧
-            st.2.2.2.1.length = 2 * h.max_vars.toNat ∧
-            st.2.2.2.2.length = h.cur_vars.toNat ∧
-            CardUfForest h.cur_vars.toNat st.2.1 ∧
-            CardCszInv h.cur_vars.toNat st.2.1 st.2.2.1 ∧
-            CardSeenBound h.cur_vars.toNat st.2.2.2.2 (u.toNat + 1) ∧
-            (∀ w < h.cur_vars.toNat, CardDegSound F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1 w) ∧
-            (∀ w, u.toNat + 1 ≤ w → w < h.cur_vars.toNat → st.2.2.2.1[w]? = some 0#32) ∧
-            (CardMem hp h vs st.2.1 st.2.2.1 st.2.2.2.1 st.2.2.2.2 pused ⋆ Frm) m') ?_ ?_
-        · intro _ ⟨anyN, parN, cszN, degN, seenN⟩ m'
-            ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDN, hDZN, hmN⟩
+        refine wp_join_state (fun st : Pass1StepSt => (st.anyE, ()))
+          (Pass1OuterStepInv F_cur hp h vs pused Frm u.toNat) ?_ ?_
+        · intro _ stN m' hStN
+          rcases stN with ⟨anyN, parN, cszN, degN, seenN⟩
+          rcases hStN with ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDN, hDZN, hmN⟩
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -885,20 +883,8 @@ public theorem card_pass1_outer_wp {Γ : Env}
             fsteps_nogrp
             · ftactic =>
                 -- vals[neg_u] == 0: now load wvec[2*neg_u], wvec[2*neg_u+1], check bounds
-                refine wp_join_state (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
-                    List (BitVec 32) × List (BitVec 32) => (st.1, ()))
-                  (fun st m' =>
-                    st.2.1.length = 2 * h.max_vars.toNat ∧
-                    st.2.2.1.length = 2 * h.max_vars.toNat ∧
-                    st.2.2.2.1.length = 2 * h.max_vars.toNat ∧
-                    st.2.2.2.2.length = h.cur_vars.toNat ∧
-                    CardUfForest h.cur_vars.toNat st.2.1 ∧
-                    CardCszInv h.cur_vars.toNat st.2.1 st.2.2.1 ∧
-                    CardSeenBound h.cur_vars.toNat st.2.2.2.2 (u.toNat + 1) ∧
-                    (∀ w < h.cur_vars.toNat,
-                      CardDegSound F_cur h.cur_vars.toNat st.2.1 st.2.2.2.1 w) ∧
-                    (∀ w, u.toNat + 1 ≤ w → w < h.cur_vars.toNat → st.2.2.2.1[w]? = some 0#32) ∧
-                    (CardMem hp h vs st.2.1 st.2.2.1 st.2.2.2.1 st.2.2.2.2 pused ⋆ Frm) m') ?_ ?_
+                refine wp_join_state (fun st : Pass1StepSt => (st.anyE, ()))
+                  (Pass1OuterStepInv F_cur hp h vs pused Frm u.toNat) ?_ ?_
                 · intro _ stN m' hst
                   exact hJ_u stN m' hst
                 · intro J_w hJ_w
@@ -939,8 +925,8 @@ public theorem card_pass1_outer_wp {Γ : Env}
                               vs.watch_vec[2 * (2 * u.toNat + 1)].toNat % 2 ^ 64 ≤
                                 h.wlen.toNat := by
                             simpa only [hidx0'] using h'
-                          rw [hoff_eq, watchOff, List.getElem?_eq_getElem (by omega),
-                            Option.getD_some]
+                          rw [hoff_eq]; dsimp only [watchOff]
+                          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                           have hlt32 := (vs.watch_vec[2 * (2 * u.toNat + 1)]'(by omega)).isLt
                           omega
                         have hwsz_le : wszBv.toNat ≤ h.wlen.toNat - offBv.toNat := by
@@ -957,10 +943,11 @@ public theorem card_pass1_outer_wp {Γ : Env}
                               (2 ^ 64 - vs.watch_vec[2 * (2 * u.toNat + 1)].toNat % 2 ^ 64 +
                                 h.wlen.toNat) % 2 ^ 64 := by
                             simpa only [hidx0', hidx1'] using h'
-                          rw [hoff_eq, watchOff, List.getElem?_eq_getElem (by omega),
+                          rw [hoff_eq] at hoff_le_wlen ⊢; dsimp only [watchOff] at hoff_le_wlen ⊢
+                          rw [List.getElem?_eq_getElem (by omega),
                             Option.getD_some] at hoff_le_wlen ⊢
-                          rw [hwsz_eq, watchSize, List.getElem?_eq_getElem (by omega),
-                            Option.getD_some]
+                          rw [hwsz_eq]; dsimp only [watchSize]
+                          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                           have hlt0 := (vs.watch_vec[2 * (2 * u.toNat + 1)]'(by omega)).isLt
                           have hlt1 := (vs.watch_vec[2 * (2 * u.toNat + 1) + 1]'(by omega)).isLt
                           unfold dimacsBound at hWcapLt
@@ -980,22 +967,22 @@ public theorem card_pass1_outer_wp {Γ : Env}
                           (fun w hw _ => hDegC w hw) hDegU0 hmC
                           fun anyEN parN cszN degN seenN mN hpNL hcNL hdNL hsNL hFN hCN hSN
                             hDEqN hDN hmN =>
-                            hJ_w (anyEN, parN, cszN, degN, seenN) mN
+                            hJ_w ⟨anyEN, parN, cszN, degN, seenN⟩ mN
                               ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDN,
                                 fun w hw1 hw2 =>
                                   (hDEqN w (by dsimp only at *; omega)).trans
                                     (hDegZeroC w (by dsimp only at *; omega) hw2),
                                 hmN⟩
                     · ftactic =>
-                        exact hJ_w (anyC, parC, cszC, degC, seenC) ml
+                        exact hJ_w ⟨anyC, parC, cszC, degC, seenC⟩ ml
                           ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenMono, hDegC,
                             fun w hw1 hw2 => hDegZeroC w (by omega) hw2, hmC⟩
                     · ftactic =>
-                        exact hJ_w (anyC, parC, cszC, degC, seenC) ml
+                        exact hJ_w ⟨anyC, parC, cszC, degC, seenC⟩ ml
                           ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenMono, hDegC,
                             fun w hw1 hw2 => hDegZeroC w (by omega) hw2, hmC⟩
             · ftactic =>
-                exact hJ_u (anyC, parC, cszC, degC, seenC) ml
+                exact hJ_u ⟨anyC, parC, cszC, degC, seenC⟩ ml
                   ⟨hparL, hcszL, hdegL, hseenL, hForC, hCszC, hSeenMono, hDegC,
                     fun w hw1 hw2 => hDegZeroC w (by omega) hw2, hmC⟩
     · ftactic =>

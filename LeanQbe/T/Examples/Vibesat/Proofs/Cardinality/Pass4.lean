@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Basic
-public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.StageExprs
+import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
@@ -52,7 +52,7 @@ private theorem arenaClauseGarb_false_of_mask {ar : List (BitVec 32)} {cref : Na
   simp [bv32_and_garb_red_eq_zero hmask]
 
 /-- Clause check predicate established by `card_pass4_check_wp` on `0 ..< k`. -/
-@[expose] public def Pass4ClauseChecked (cv cref : Nat) (ar : List (BitVec 32))
+private def Pass4ClauseChecked (cv cref : Nat) (ar : List (BitVec 32))
     (vals : List (BitVec 8)) (par csz pused : List (BitVec 32)) (bound : Nat) : Prop :=
   ∀ k < bound,
     let lit := (ar[cref + 3 + k]?.getD 0#32).toNat
@@ -70,7 +70,7 @@ private structure Pass4CheckSt where
 
 /-- FrameCalc WP proof for `cardPass4CheckExpr`: checks every literal `0 ..< sz` of arena clause
 `cref`, jumping to `J_chk (ok, pos_cnt, j, ())` with `ok = true → Pass4ClauseChecked ... sz`. -/
-public theorem card_pass4_check_wp {Γ : Env}
+private theorem card_pass4_check_wp {Γ : Env}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par csz deg seen pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
     {cref : BitVec 64} {sz : BitVec 32}
@@ -301,7 +301,7 @@ private structure Pass4MarkSt where
 /-- FrameCalc WP proof for `cardPass4MarkExpr`: marks `pused[v] := 1` for all unassigned positive
 literals of verified clause `cref`, increments `pigeons`, and refutes (`h.inconsistent := 1`,
 returns `20ULL`) once `pigeons + 1 > holes`. -/
-public theorem card_pass4_mark_wp {Γ : Env}
+private theorem card_pass4_mark_wp {Γ : Env}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par csz deg seen pused0 : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
     {cref pigeons holes : BitVec 64} {sz : BitVec 32} {pigList : List (List Nat)}

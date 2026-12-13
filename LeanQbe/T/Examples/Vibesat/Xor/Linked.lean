@@ -11,6 +11,7 @@ public import LeanQbe.T.Wasm.GuestLinkKit
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `Vibesat.Xor.Linked`: Closed Wasm+C0 `ModuleOk` & `FastInterp` Soundness for `VXG2`
@@ -27,6 +28,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.GuestLinkKit LeanQbe.T.LinkScc
+open LeanQbe.T.FC LeanQbe.T.Examples.Vibesat.Common
 
 /-! ## 1. Topological Wasm Guest Module & Closed `VXG2` Link -/
 
@@ -113,12 +115,6 @@ public theorem hostileVxg2LinkedMod_ok {wm : WModule} {qm : Module}
 
 /-! ## 3. `FastInterp` Base-0 `Spec6At`, `Verified6`, and End-to-End Soundness -/
 
-public theorem loadBytes_of_bytes_sep_x {base : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    m.loadBytes base bs.length = some bs :=
-  GuestLinkKit.loadBytes_of_bytes_sep hlen hm
-
 /-- Relational base-0 postcondition for `vxg2_gauss_bytes` at `FastInterp.po`. -/
 public def Vxg2Base0Post (bs1 bs2 : List UInt8) (n : Nat) (r : BitVec 64) (m' : Mem 64) : Prop :=
   (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) ∧
@@ -178,9 +174,9 @@ public theorem vxg2GaussSpec6At {bs : ByteArray} {wm : WModule} {qm : Module}
       rw [hnN] at hnGe hmOut
       have houtBL : (bytesOf (t := i32) outWs).length = 65536 := by
         rw [bytesOf_length (t := i32), houtL]; rfl
-      rw [array32_eq_bytes_x po' outWs (by rw [houtL]; decide), sep_emp] at hmOut
-      have hld := loadBytes_of_bytes_sep_x (by rw [houtBL]; decide)
-        (sep_cast hmOut (by dsimp only [po']; ac_rfl) :
+      rw [array32_eq_bytes po' outWs (by rw [houtL]; decide), sep_emp] at hmOut
+      have hld := loadBytes_of_bytes_sep (by rw [houtBL]; decide)
+        (by dsimp only [po']; fperm hmOut :
           (bytes po' (bytesOf (t := i32) outWs) ⋆
             (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
               region (po' + 65536#64) (n - 65536))) m')

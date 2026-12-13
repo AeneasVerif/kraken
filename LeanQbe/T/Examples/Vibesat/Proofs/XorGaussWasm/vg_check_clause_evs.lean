@@ -43,35 +43,6 @@ open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 
-private theorem cev2_load_arena_step {hp memBase p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : BitVec 32 → Prop} (i : Nat)
-    (hi : i < vs.arena.length) (hm : CevMemInv hp h ext vs memBase R w m)
-    (heq : p = h.arena + BitVec.ofNat 64 (4 * i)) (hk : Q vs.arena[i]) :
-    ∃ x, loadVal m i32 p = some x ∧ Q x := by
-  have hm1 : (array (t := i32) h.arena vs.arena ⋆
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ [.values, .arena])) vs ⋆
-        swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    dsimp only [CevMemInv, CevCarvedMem] at hm; exact sep_cast hm (by ac_rfl)
-  exact load_array_step (t := i32) h.arena i (by decide) hi hm1 (by rw [heq]; rfl) hk
-
-private theorem cev2_lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
-
-private theorem cev2_lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
-
-private theorem cev2_le_of_ule_true {w : Nat} {a b : BitVec w} (h : BitVec.ule a b = true) :
-    a.toNat ≤ b.toNat := by
-  simpa only [BitVec.ule, decide_eq_true_eq] using h
-
-private theorem cev2_le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := by
-  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
-
 c0_subexpr! vgCevPopMaskSub from Part1.vg_check_clause_evs_body at [
   letSkip 1, callSkip 1, letSkip 2, callSkip 1, letSkip 2, jnzF,
   letSkip 4, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
@@ -144,7 +115,7 @@ private theorem cev_check_pop_and_mask_wp {Γ : Env}
   t_wp_unfold
   refine ⟨fun _ => hFail0, fun hmask_le => ?_⟩
   have hMaskLt : mask32.toNat < 2 ^ baseRecK wmem baseOff bidx32.toNat := by
-    have hlt := cev2_lt_of_ule_false hmask_le
+    have hlt := lt_of_ule_false hmask_le
     have hkLt32 : k32.toNat < 32 := by omega
     have hpow : 2 ^ k32.toNat < 2 ^ 32 := Nat.pow_lt_pow_right (by decide) hkLt32
     rw [Nat.mod_eq_of_lt hkLt32] at hlt
@@ -246,7 +217,7 @@ private theorem cev_check_base_rec_wp {Γ : Env}
   t_wp_unfold
   refine ⟨fun _ => hFail0, fun hb_lt => ?_⟩
   have hbLt : bidx32.toNat < nBase := by
-    have hlt := cev2_lt_of_ule_false hb_lt
+    have hlt := lt_of_ule_false hb_lt
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans bidx32.isLt (by decide)),
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : nBase < 2 ^ 64)] at hlt
     exact hlt
@@ -368,8 +339,8 @@ private theorem cev_verify_rec_wp {Γ : Env}
       Nat.mod_eq_of_lt (by omega : cref64.toNat + 2 < 2 ^ 64), Nat.mul_comm 4]
   dsimp only [vgCevVerifyRecExpr]
   t_wp_unfold
-  refine cev2_load_arena_step cref64.toNat (by omega) hm_c hCref4Eq ?_
-  refine cev2_load_arena_step (cref64.toNat + 2) (by omega) hm_c hCref2Eq ?_
+  refine cev_load_arena_step cref64.toNat (by omega) hm_c hCref4Eq ?_
+  refine cev_load_arena_step (cref64.toNat + 2) (by omega) hm_c hCref2Eq ?_
   refine ⟨fun _ => hFail0, fun hAnd0 => ?_⟩
   have hNotGarb : arenaClauseGarb vs.arena cref64.toNat = false := by
     have h524 := bv32_and_524288_eq_zero hAnd0
@@ -384,7 +355,7 @@ private theorem cev_verify_rec_wp {Γ : Env}
   refine ⟨fun _ => hFail0, fun _ => ?_⟩
   refine ⟨fun _ => hFail0, fun hsz_bnd => ?_⟩
   have hCrefSzBound : cref64.toNat + 3 + sz32.toNat ≤ h.arena_len.toNat := by
-    have hle := cev2_le_of_ult_false hsz_bnd
+    have hle := le_of_ult_false hsz_bnd
     have hadd : (cref64 + 3 + BitVec.setWidth 64 vs.arena[cref64.toNat + 2]).toNat =
         cref64.toNat + 3 + sz32.toNat := by
       dsimp only [sz32]; wnf_omega
@@ -450,51 +421,19 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
   refine ⟨fun _ => hPost true wmem m rfl (fun _ _ => rfl) (fun _ _ _ => rfl)
       (fun _ => hSound0) (cevMemInv_restore hm_init),
     fun _ => ?_⟩
-  have hl_cv : loadVal (h.At hp) i64 (hp + 776#64) = some h.cur_vars := by
-    have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.cur_vars) (fun _ _ _ _ => False)
-        (.load i64 (.imm (hp + 776#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-      have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-      sym => fsteps; ftactic => rfl
-    rw [wp_load, Arg.val_imm] at hwp
-    obtain ⟨v, hv, hret⟩ := hwp; rw [wp_ret] at hret
-    dsimp only [vals, Arg.val] at hret; exact hret ▸ hv
-  have hl_vals : loadVal (h.At hp) i64 (hp + 64#64) = some h.values := by
-    have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.values) (fun _ _ _ _ => False)
-        (.load i64 (.imm (hp + 64#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-      have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-      sym => fsteps; ftactic => rfl
-    rw [wp_load, Arg.val_imm] at hwp
-    obtain ⟨v, hv, hret⟩ := hwp; rw [wp_ret] at hret
-    dsimp only [vals, Arg.val] at hret; exact hret ▸ hv
-  have hl_arena : loadVal (h.At hp) i64 (hp + 112#64) = some h.arena := by
-    have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena) (fun _ _ _ _ => False)
-        (.load i64 (.imm (hp + 112#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-      have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-      sym => fsteps; ftactic => rfl
-    rw [wp_load, Arg.val_imm] at hwp
-    obtain ⟨v, hv, hret⟩ := hwp; rw [wp_ret] at hret
-    dsimp only [vals, Arg.val] at hret; exact hret ▸ hv
-  have hl_alen : loadVal (h.At hp) i64 (hp + 48#64) = some h.arena_len := by
-    have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena_len) (fun _ _ _ _ => False)
-        (.load i64 (.imm (hp + 48#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-      have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-      sym => fsteps; ftactic => rfl
-    rw [wp_load, Arg.val_imm] at hwp
-    obtain ⟨v, hv, hret⟩ := hwp; rw [wp_ret] at hret
-    dsimp only [vals, Arg.val] at hret; exact hret ▸ hv
   have hm0_c : (Eq (h.At hp) ⋆ (array (t := i8) h.values vs.values ⋆
       array (t := i32) h.arena vs.arena ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ [.values, .arena])) vs ⋆
       swpSchedRegion h ⋆ bytes memBase wmem ⋆ R)) m := by
-    dsimp only [CevMemInv, CevCarvedMem] at hm_init; exact sep_cast hm_init (by ac_rfl)
+    dsimp only [CevMemInv, CevCarvedMem] at hm_init; fperm hm_init
   rw [wp_let_add_eq, wp_let_mul_eq, wp_let_add_eq, wp_let_add_eq, wp_load]
-  refine ⟨h.cur_vars, by dsimp only; exact loadVal_frame hm0_c hl_cv, ?_⟩
+  refine ⟨h.cur_vars, by dsimp only; exact loadVal_frame hm0_c (hdr_load_cv h hp), ?_⟩
   rw [wp_let_add_eq, wp_load]
-  refine ⟨h.values, by dsimp only; exact loadVal_frame hm0_c hl_vals, ?_⟩
+  refine ⟨h.values, by dsimp only; exact loadVal_frame hm0_c (hdr_load_vals h hp), ?_⟩
   rw [wp_let_add_eq, wp_load]
-  refine ⟨h.arena, by dsimp only; exact loadVal_frame hm0_c hl_arena, ?_⟩
+  refine ⟨h.arena, by dsimp only; exact loadVal_frame hm0_c (hdr_load_arena h hp), ?_⟩
   rw [wp_let_add_eq, wp_load]
-  refine ⟨h.arena_len, by dsimp only; exact loadVal_frame hm0_c hl_alen, ?_⟩
+  refine ⟨h.arena_len, by dsimp only; exact loadVal_frame hm0_c (hdr_load_alen h hp), ?_⟩
   dsimp (config := { zeta := false }) only [Arg.val_var, Arg.val_imm, lift2, cast_eq,
     Prod.fst, Prod.snd]
   have hnBaseEq : BitVec.setWidth 64 (rdU32At wmem (outOff + 8#64).toNat) =
@@ -553,10 +492,10 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
       refine ⟨fun hev_lt => ?_, fun _ => hJs10⟩
       refine ⟨fun hcb_le => ?_, fun _ => hJs10⟩
       have hevLt : ev_i.toNat < nCev := by
-        have h1 := cev2_lt_of_ult_true hev_lt
+        have h1 := lt_of_ult_true hev_lt
         wnf_omega
       have hCrefBnd : cref64.toNat + 3 ≤ h.arena_len.toNat := by
-        have hle := cev2_le_of_ule_true hcb_le
+        have hle := le_of_ule_true hcb_le
         have := bv64_add_c cref64 3 3 (h := by omega)
         omega
       have hCrefInRefs := hCrefRefs hCrefBnd

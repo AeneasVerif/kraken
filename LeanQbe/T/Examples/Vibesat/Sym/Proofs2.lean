@@ -24,25 +24,12 @@ namespace LeanQbe.T.Examples.Vibesat.Sym
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Vibesat.Common
 open LeanQbe.T.Examples.Vibesat.Xor
 
 fc_unfold Vsb1WorkSlices
 
 /-! ## 1. Pure Helpers for `vsb1_check_gen_clauses` -/
-
-private theorem evalPerm_eq_self_of_fix {permFn : Nat → Nat} {l : Nat}
-    (hfix : permFn (l / 2) = 2 * (l / 2)) :
-    evalPerm permFn l = l := by
-  unfold evalPerm
-  rw [hfix]
-  have h01 : l % 2 = 0 ∨ l % 2 = 1 := by wnf_omega
-  rcases h01 with h0 | h1
-  · rw [h0, Nat.xor_zero]; wnf_omega
-  · have hodd : (2 * (l / 2)) ^^^ 1 = 2 * (l / 2) + 1 := by
-      have hdiv := nat_xor1_div2 (2 * (l / 2))
-      have hmod := nat_xor1_mod2 (2 * (l / 2))
-      wnf_omega
-    rw [h1, hodd]; wnf_omega
 
 private theorem untouched_clause_subsumes_self {permFn : Nat → Nat} {suppWs : List (BitVec 32)}
     {nv : Nat} {c : List Nat}
@@ -53,7 +40,7 @@ private theorem untouched_clause_subsumes_self {permFn : Nat → Nat} {suppWs : 
   intro q hq
   have hqLt := hlits q hq
   have hfix : permFn (q / 2) = 2 * (q / 2) := hid (q / 2) (by wnf_omega) (hzero q hq)
-  have heq : evalPerm permFn q = q := evalPerm_eq_self_of_fix hfix
+  have heq : evalPerm permFn q = q := evalPerm_id_of_fixed hfix
   rw [← heq]
   exact List.mem_map_of_mem hq
 

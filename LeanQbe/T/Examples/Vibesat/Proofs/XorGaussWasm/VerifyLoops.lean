@@ -280,7 +280,7 @@ private theorem vg_verify_zero_gm_loop_wp {Γ : Env}
       have haddr : memBase + BitVec.ofNat 64 gmOff + BitVec.ofNat 64 j * 4#64 =
           memBase + BitVec.ofNat 64 (gmOff + 4 * j) := by wnf_omega
       have hmCurF : (wasmMemBytes memBase wmemCur ⋆
-          (SearchPrepMem hp h ext vs ⋆ R)) m' := sep_cast hm'_fold (by ac_rfl)
+          (SearchPrepMem hp h ext vs ⋆ R)) m' := by fperm hm'_fold
       obtain ⟨hsok, hmSt, hwNextLen, hwNextPre, hwNextPost, hrd0⟩ :=
         store_bytes_u32_deriv (off := gmOff + 4 * j) (m := m') 0#32 hfit (by omega) hmCurF
       let wmemNext := wmemCur.take (gmOff + 4 * j) ++
@@ -310,7 +310,7 @@ private theorem vg_verify_zero_gm_loop_wp {Γ : Env}
       let mNext := storeMem m' i32 (memBase + BitVec.ofNat 64 (gmOff + 4 * j)) 0#32
       have hmNext : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmemNext ⋆ R) mNext := by
         dsimp only [wmemNext, mNext, wasmMemBytes] at hmSt ⊢
-        exact sep_cast hmSt (by ac_rfl)
+        fperm hmSt
       rw [bv64_add_nat_eq, show (1#64 : BitVec 64).toNat = 1 from rfl]
       exact ih (BitVec.ofNat 64 (j + 1), ()) mNext
         (by dsimp only; simp only [BitVec.toNat_ofNat,
@@ -456,7 +456,7 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
               memBase + BitVec.ofNat 64 (gmOff + 4 * b) := by wnf_omega
           have hgmFit : gmOff + 4 * b + 4 ≤ wmemCur.length := by rw [hwCurLen]; omega
           have hld := load_wmem_u32_at hgmFit hwCur64 rfl (m := m')
-            (sep_cast hm'_fold (by dsimp only [wasmMemBytes]; ac_rfl) :
+            (by dsimp only [wasmMemBytes]; fperm hm'_fold :
               (wasmMemBytes memBase wmemCur ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m')
           rw [wp_let_mul_eq, wp_let_add_eq, wp_load]
           dsimp only [Arg.val_var, Arg.val_imm, lift2, cast_eq, Prod.fst, Prod.snd]
@@ -489,7 +489,7 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
             rw [hoff_toNat, hwCurLen]; omega
           obtain ⟨hsok, hmSt⟩ := store_bytes_u8_bv (base := memBase)
             (off := BitVec.ofNat 64 (roOff + b)) (bs := wmemCur) (m := m') 1#8 hroFit (by omega)
-            (sep_cast hm'_fold (by dsimp only [wasmMemBytes] at hm'_fold ⊢; ac_rfl) :
+            (by dsimp only [wasmMemBytes] at hm'_fold; fperm hm'_fold :
               (bytes memBase wmemCur ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m')
           rw [hroAddr]
           refine ⟨hsok, ?_⟩
@@ -515,7 +515,7 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
                 (storeMem m' i8 (memBase + BitVec.ofNat 64 (roOff + b)) 1#8) := by
             dsimp only [wasmMemBytes, wmemNext] at hmSt ⊢
             rw [hoff_toNat] at hmSt
-            exact sep_cast hmSt (by ac_rfl)
+            fperm hmSt
           have hRowB : BaseRowOk wmemNext baseOff roOff h.cur_vars.toNat F_cur b := by
             intro _
             rcases (hRecs b hbLt).1 with ⟨hrhs, hwfRest⟩
