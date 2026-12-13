@@ -32,35 +32,6 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Common
 
-private theorem chk_sep_acc_in {C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) : (C ⋆ W ⋆ F ⋆ A ⋆ T ⋆ (B ⋆ R)) m := by fperm h
-private theorem chk_sep_ceil_in {C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) : (C ⋆ W ⋆ F ⋆ T ⋆ (B ⋆ A ⋆ R)) m := by fperm h
-private theorem chk_sep_br_in {C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) : (C ⋆ W ⋆ F ⋆ B ⋆ T ⋆ (A ⋆ R)) m := by fperm h
-private theorem chk_sep_br_out {C W F B T A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ W ⋆ F ⋆ B ⋆ T ⋆ (A ⋆ R)) m) : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := by fperm h
-private theorem chk_sep_load_in {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
-    (P ⋆ W ⋆ F ⋆ T ⋆ (C ⋆ B ⋆ A ⋆ R)) m := by fperm h
-private theorem chk_sep_after_load {P W F T C B A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
-    (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ (P ⋆ R)) m := by fperm h
-private theorem chk_sep_join_in {P C W F B A T TL R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ TL ⋆ R) m) :
-    ((W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ TL) ⋆ (P ⋆ C ⋆ R)) m := by fperm h
-private theorem chk_sep_split_in {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := by fperm h
-private theorem chk_sep_work_in {P C W F B A T TL R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ TL ⋆ R) m) :
-    (W ⋆ (P ⋆ C ⋆ F ⋆ B ⋆ A ⋆ T ⋆ TL ⋆ R)) m := by fperm h
-private theorem chk_sep_work_in2 {W P C F B A T TL R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ F ⋆ B ⋆ A ⋆ T ⋆ TL ⋆ R)) m) :
-    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ (TL ⋆ R)) m := by fperm h
-private theorem chk_sep_bytes_w0 {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := by fperm h
-private theorem chk_sep_bytes_arr {W WT P C R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((W ⋆ WT) ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ (WT ⋆ R)) m := by fperm h
 private theorem chk_sep_bytes_back {P C W WT R : Mem 64 → Prop} {m : Mem 64}
     (h : (P ⋆ C ⋆ W ⋆ (WT ⋆ R)) m) : ((W ⋆ WT) ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 open scoped LeanQbe.T.FC
@@ -259,7 +230,7 @@ private theorem lia_check_bn_acc_call {Γ : Env} {Q : Post [i64]} {X : XPost}
     hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by omega,
     by rw [hfl, hm2, hm7], by rw [hal, hm0, hm9], by rw [htl, hm8],
     fun i hi => by rw [hm0, hm5, hm6, hm7]; exact hFwf i hi,
-    chk_sep_acc_in hm1, ?_⟩
+    (by fperm hm1), ?_⟩
   intro ret ms' fs' as' ts' m' hret hml' hfl' hal' htl' hm' hok
   refine hJ (ret, ()) m' ⟨ms', fs', bsW, as', ts', hret, hml',
     by omega, hbl, by omega, by omega, (by fperm hm'), fun hr1 => ?_⟩
@@ -404,7 +375,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by omega,
                 by rw [hfl, hm2, hm7], by rw [htl, hm8],
                 fun i hi => by rw [hm0, hm5, hm6, hm7]; exact hFwf i hi,
-                chk_sep_ceil_in hm1, ?_⟩
+                (by fperm hm1), ?_⟩
               intro ret ms' fs' ts' m' hret hml' hfl' htl' hm' hok
               refine hJ2 (ret, ()) m' ⟨ms', fs', bsW, asW, ts', hret, hml',
                 by omega, hbl, hal, by omega, (by fperm hm'), fun hr1 => ?_⟩
@@ -448,10 +419,10 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   by rw [htl, hm8],
                                   fun i hi => by rw [hm0, hm5, hm6, hm7]; exact hFwf i hi,
                                   fun j hj => by rw [hm0, hm5, hm6, hm7]; exact hBwf j hj,
-                                  chk_sep_br_in hm1, ?_⟩
+                                  (by fperm hm1), ?_⟩
                                 intro ret ms' fs' bs' ts' m' hret hml' hfl' hbl' htl' hm' hok
                                 refine hJ5 (ret, ()) m' ⟨ms', fs', bs', asW, ts', hret, hml',
-                                  by omega, by omega, hal, by omega, chk_sep_br_out hm',
+                                  by omega, by omega, hal, by omega, (by fperm hm'),
                                   fun hr1 => ?_⟩
                                 have ⟨hsame', hnf', hmax', hsp', hmd', hoff1, hoff2,
                                   hfwf', hbwf', hBs', hInv'⟩ := hok hr1
@@ -482,13 +453,13 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   fun i hi => by rw [hm0, hm5, hm6, hm7]; exact hFwf i hi,
                                   fun j hj => by rw [hm0, hm5, hm6, hm7]; exact hBwf j hj,
                                   by rw [hm7]; exact hBs,
-                                  chk_sep_br_in hm1, ?_⟩
+                                  (by fperm hm1), ?_⟩
                                 intro ret ms' fs' ts' m' hret hml' hfl' htl' hm' hpop hroot
                                 sym =>
                                   fsteps
                                   · tactic =>
                                       have hr2 : ret = 2#64 := by assumption
-                                      exact hWin ms' fs' ts' m' hml' hfl' htl' (chk_sep_br_out hm')
+                                      exact hWin ms' fs' ts' m' hml' hfl' htl' (by fperm hm')
                                         (fun ctx hh => hroot hr2 ctx (hInv ctx hh))
                                   · tactic =>
                                       have hne2 : ret ≠ 2#64 := by assumption
@@ -499,7 +470,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         · exact absurd rfl hne2
                                       refine hJ5 (ret, ()) m' ⟨ms', fs', bsW, asW, ts',
                                         hret01, hml', by omega, hbl, hal, by omega,
-                                        chk_sep_br_out hm', fun hr1 => ?_⟩
+                                        (by fperm hm'), fun hr1 => ?_⟩
                                       have ⟨hsame', hnf', hsp', hoff1, hoff2, hfwf', hBs', hInv'⟩ :=
                                         hpop hr1
                                       refine ⟨cfg.matches_of_same hmat' hsame',
@@ -825,7 +796,7 @@ private theorem lia_check_bn_after_init {Γ : Env} {Q : Post [i64]} {X : XPost}
     hmp12Cfg, by rw [hmp12_1, hmat.2.2.1]; exact hnhMf,
     by rw [hfl0, hmat.2.2.1, hmat.2.2.2.2.2.2.1],
     by rw [htl0, hmat.2.2.2.2.2.2.2.1],
-    chk_sep_load_in hm12, ?_⟩
+    (by fperm hm12), ?_⟩
   intro okLoad fsL tsL mL hokLoad hfsLLen htsLLen hmL hLoaded
   have hmL' : (array64 prob ps ⋆ array64 cert cs ⋆ array64 work mp12 ⋆
       array64 factsP fsL ⋆ array64 bstackP bs0 ⋆ array64 accP as0 ⋆
@@ -868,7 +839,7 @@ private theorem lia_check_bn_after_init {Γ : Env} {Q : Post [i64]} {X : XPost}
               nHypsBv.toNat hnhMf hInitWf' fun i hi => by
                 have h1 := hInitHolds ctx hHyps i (by rw [hmp12_1]; exact hi)
                 rwa [hmat.2.1, hmat.2.2.2.2.2.1, hmat.2.2.2.2.2.2.1] at h1)
-          (chk_sep_after_load hmL')
+          (by fperm hmL')
           (fun ms' fs' bs' as' ts' m' hml' hfl' hbl' hal' htl' hm' =>
             hFail ms' fs' bs' as' ts' m' hml' (by omega) hbl' hal' (by omega)
               ((by fperm hm')))
@@ -1053,7 +1024,7 @@ public theorem lia_check_bn_wp (Γ : Env)
             by simp [tailL, hml, hfl, hbl, hal, htl]; omega, ?_⟩
           have h1 : ((array64 work ms' ⋆ array64 factsP fs' ⋆ array64 bstackP bs' ⋆
               array64 accP as' ⋆ array64 tmpP ts' ⋆ array64 tailP tailL) ⋆
-              (array64 prob ps ⋆ array64 cert cs ⋆ R)) m' := chk_sep_join_in hm'
+              (array64 prob ps ⋆ array64 cert cs ⋆ R)) m' := by fperm hm'
           rw [array64_join6 work ms' fs' bs' as' ts' tailL hml hfl hbl hal htl] at h1
           clear hm'; fperm h1
         have hFail6 : ∀ (ms' fs' bs' as' ts' : List (BitVec 64)) (m' : Mem 64),
@@ -1072,7 +1043,7 @@ public theorem lia_check_bn_wp (Γ : Env)
             array64 tmpP ((ws.drop (16 + fWords + bWords + aWords)).take tWords) ⋆
             array64 tailP tailL ⋆ R) m := by
           have h1 : (array64 work ws ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m :=
-            chk_sep_split_in hm
+            (by fperm hm)
           rw [array64_split6 work ws 16 fWords bWords aWords tWords htotLe] at h1
           clear hm; fperm h1
         have hm0Len : (ws.take 16).length = 16 := List.length_take_of_le (by omega)
@@ -1096,7 +1067,7 @@ public theorem lia_check_bn_wp (Γ : Env)
               array64 bstackP ((ws.drop (16 + fWords)).take bWords) ⋆
               array64 accP ((ws.drop (16 + fWords + bWords)).take aWords) ⋆
               array64 tmpP ((ws.drop (16 + fWords + bWords + aWords)).take tWords) ⋆
-              array64 tailP tailL ⋆ R)) m := by clear hm0Len; exact chk_sep_work_in hm6
+              array64 tailP tailL ⋆ R)) m := by clear hm0Len; fperm hm6
         clear hm6
         -- Step the pointer calculations before `meta[0..11]` writes
         have hfpCall : work + (16 : BitVec 64) * (8 : BitVec 64) = factsP := hfpEq
@@ -1171,7 +1142,7 @@ public theorem lia_check_bn_wp (Γ : Env)
           (by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega),
             Option.getD_some])
           hnhMf hval hmp12Mat hmp12_1 hmp12_3 hmp12_10 hf0Len hb0Len ha0Len ht0Len
-          (chk_sep_work_in2 hm12)
+          (by fperm hm12)
           (fun ms' fs' bs' as' ts' m' hml' hfl' hbl' hal' htl' hm' =>
             hFail6 ms' fs' bs' as' ts' m' hml' (hfl'.trans hf0Len) (hbl'.trans hb0Len)
               (hal'.trans ha0Len) (htl'.trans ht0Len) ((by fperm hm')))
@@ -1222,14 +1193,14 @@ public theorem lia_check_bytes_wp (Γ : Env)
     obtain ⟨ps, hpsLen, hpsB⟩ := exists_words64 (pb.length / 8) pb (by omega)
     obtain ⟨cs, hcsLen, hcsB⟩ := exists_words64 (cb.length / 8) cb (by omega)
     have hmw0 : (region work wlen.toNat ⋆ (bytes prob pb ⋆ bytes cert cb ⋆ R)) m :=
-      chk_sep_bytes_w0 hm
+      (by fperm hm)
     obtain ⟨ws, wtail, hwsLen, hwtLen, hmw1⟩ :=
       region_to_array64_tail work wlen.toNat hwlLt hmw0
     have hmArr : (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws ⋆
         (bytes (work + BitVec.ofNat 64 (8 * (wlen.toNat / 8))) wtail ⋆ R)) m := by
       have h1 : (bytes prob (bytes64 ps) ⋆ bytes cert (bytes64 cs) ⋆ array64 work ws ⋆
           (bytes (work + BitVec.ofNat 64 (8 * (wlen.toNat / 8))) wtail ⋆ R)) m := by
-        rw [hpsB, hcsB]; exact chk_sep_bytes_arr hmw1
+        rw [hpsB, hcsB]; fperm hmw1
       rw [← array64_eq_bytes_lia prob ps (by omega),
         ← array64_eq_bytes_lia cert cs (by omega)] at h1
       clear hm hmw0 hmw1; exact h1

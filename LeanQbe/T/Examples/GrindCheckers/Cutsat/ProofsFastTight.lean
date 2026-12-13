@@ -29,53 +29,6 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-private theorem dtf_sep_sp {A C T R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (C ⋆ T) ⋆ R) m) :
-    (A ⋆ C ⋆ (T ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_far_afr {F A R : Mem 64 → Prop} {m : Mem 64} (h : (F ⋆ A ⋆ R) m) :
-    (A ⋆ (F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_afr_far {F A R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (F ⋆ R)) m) :
-    (F ⋆ A ⋆ R) m := by fperm h
-
-private theorem dtf_sep_a4dfr_r {A4 Ad F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ Ad ⋆ (F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_a4dfr_l {A4 Ad F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_mfa_amfr {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (M ⋆ F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_amfr_mfa {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (M ⋆ F ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ R) m := by fperm h
-
-private theorem dtf_sep_a4dmfr_r {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m) : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_a4dmfr_l {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : (A4 ⋆ Ad ⋆ (M ⋆ F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_a4dmfr_jn {A4 Ad M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ M ⋆ F ⋆ R)) m) : ((A4 ⋆ Ad) ⋆ (M ⋆ F ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_fin_sp {A4 Ad M C Ft Fd R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ (Ad ⋆ M ⋆ (C ⋆ (Ft ⋆ Fd)) ⋆ R)) m) :
-    (A4 ⋆ C ⋆ (Ft ⋆ Fd ⋆ Ad ⋆ M ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_fin_jn {A4 Ad M C Ft Fd R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A4 ⋆ C ⋆ (Ft ⋆ Fd ⋆ Ad ⋆ M ⋆ R)) m) :
-    ((C ⋆ (Ft ⋆ Fd)) ⋆ (A4 ⋆ Ad) ⋆ (M ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_m_f_ar {M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ (F ⋆ (A ⋆ R))) m) : (M ⋆ F ⋆ (A ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_cmfa_facm {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := by fperm h
-
-private theorem dtf_sep_facm_mfac {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (M ⋆ F ⋆ A ⋆ (C ⋆ R)) m := by fperm h
-
 /-! ## 1. Pure Helpers & Shared `acc128` WP Combinators -/
 
 private theorem acc0_zero_val_drop (as : List (BitVec 64)) (hlen : 4 ≤ as.length) :
@@ -199,7 +152,7 @@ private theorem wp_acc_fin_mod_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     change (array64 acc sl2 ⋆ array64 (acc + 32#64) (v4 :: tail) ⋆ R) m6 at hm6
     rw [array64] at hm6
     have h32 : (4#64 : BitVec 64) * 8#64 = 32#64 := rfl
-    rw [h32]; clear hm6Re; exact dtf_sep_sp hm6
+    rw [h32]; clear hm6Re; fperm hm6
   clear hm6 hm6Re
   sym =>
     fsteps_nogrp
@@ -311,7 +264,7 @@ private theorem lia_dvdtight_fast_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hdv : ((bDvdBv + 3#64 + v) * 8#64).toNat / 8 = idDvd * stride + 3 + v.toNat := by
     have h1 := bv64_add3_mul8_div8 bDvdBv 3#64 v (by rw [hbdEq, h3]; omega)
     rw [hbdEq, h3] at h1; exact h1
-  refine wp_acc_zero4 (as := asV) (R := array64 facts fs ⋆ R) (by omega) (dtf_sep_far_afr hmV) ?_
+  refine wp_acc_zero4 (as := asV) (R := array64 facts fs ⋆ R) (by omega) (by fperm hmV) ?_
   intro sl0 m4 hsl0 hzero hm4
   dsimp only [opAdd, opMul]
   sym =>
@@ -319,7 +272,7 @@ private theorem lia_dvdtight_fast_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     · tactic =>
         refine wp_acc_mul_add_call hMulAdd (arg_val_imm _) (arg_val_var _) hsl0
           (R := array64 (acc + BitVec.ofNat 64 (8 * 4)) (asV.drop 4) ⋆ array64 facts fs ⋆ R)
-          (dtf_sep_a4dfr_r hm4) ?_
+          (by fperm hm4) ?_
         intro ok1 sl1 m5 hok1 hsl1 hm5 hval1
         sym =>
           fsteps_nogrp
@@ -329,12 +282,12 @@ private theorem lia_dvdtight_fast_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 hm5 ?_
               intro ok2 sl2 m6 hok2 hsl2 hm6 hval2
               refine wp_acc_fin_mod_tail hFinMod (asRest := asV.drop 4) (R := array64 facts fs ⋆ R)
-                hsl2 (by simp; omega) hok1 hok2 (dtf_sep_a4dfr_l hm6)
+                hsl2 (by simp; omega) hok1 hok2 (by fperm hm6)
                 (fun as' m' hal hm' =>
-                  hFail as' m' (by simp at hal; omega) (dtf_sep_afr_far hm')) ?_
+                  hFail as' m' (by simp at hal; omega) (by fperm hm')) ?_
               intro rVal as7 m7 hok1E hok2E has7Len hm7 ⟨_, _, hmodEq, _⟩
               refine wp_ne_imm_jnz
-                (fun _ => hFail as7 m7 (by simp at has7Len; omega) (dtf_sep_afr_far hm7))
+                (fun _ => hFail as7 m7 (by simp at has7Len; omega) (by fperm hm7))
                 fun hr0 => ?_
               have hsum : acc128Val sl2 0 =
                   (fs.getD (idLe * stride + 3 + v.toNat) 0#64).toInt -
@@ -354,7 +307,7 @@ private theorem lia_dvdtight_fast_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hdvdV := dvd_of_emod_zero hmodEq.symm
               have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
               refine hVRec (v + 1#64, ()) m7 (by dsimp only; omega)
-                ⟨as7, by simp at has7Len; omega, dtf_sep_afr_far hm7, by omega, fun u hu => ?_⟩
+                ⟨as7, by simp at has7Len; omega, (by fperm hm7), by omega, fun u hu => ?_⟩
               by_cases heq : u = v.toNat
               · rw [heq]; exact hdvdV
               · exact hVDvd u (by omega)
@@ -567,7 +520,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
   have hlc : ((bLeBv + 2#64) * 8#64).toNat / 8 = idLe * stride + 2 :=
     (bv_mul8_div8 hblEq (by omega)).2.2.2
   refine wp_acc_zero4 (as := as7) (R := array64 mPtr ms ⋆ array64 facts fs ⋆ R)
-    (by omega) (dtf_sep_mfa_amfr hm7) ?_
+    (by omega) (by fperm hm7) ?_
   intro sl0 m4 hsl0 hzero2 hm4
   dsimp only [opAdd, opMul, opCmp, eDivRet0]
   sym =>
@@ -575,7 +528,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
     · tactic =>
         refine wp_acc_mul_add_call hMulAdd (arg_val_imm _) (arg_val_var _) hsl0
           (R := array64 (acc + BitVec.ofNat 64 (8 * 4)) (as7.drop 4) ⋆
-            array64 mPtr ms ⋆ array64 facts fs ⋆ R) (dtf_sep_a4dmfr_r hm4) ?_
+            array64 mPtr ms ⋆ array64 facts fs ⋆ R) (by fperm hm4) ?_
         intro oks1 sll1 m8 hoks1 hsll1 hm8 hvals1
         refine wp_acc_mul_add_call hMulAdd (arg_val_imm _) (arg_val_var _) hsll1
           (R := array64 (acc + BitVec.ofNat 64 (8 * 4)) (as7.drop 4) ⋆
@@ -584,9 +537,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
         let as9 := sll2 ++ as7.drop 4
         have has9Len : as9.length = as7.length := by simp [as9, hsll2]; omega
         have hm9Re : (array64 mPtr ms ⋆ array64 facts fs ⋆ array64 acc as9 ⋆ R) m9 := by
-          have h1 : (array64 acc as9 ⋆ (array64 mPtr ms ⋆ array64 facts fs ⋆ R)) m9 := by
-            dsimp only [as9]; rw [array64_append, hsll2]; exact dtf_sep_a4dmfr_jn hm9
-          clear hm9; exact dtf_sep_amfr_mfa h1
+          dsimp only [as9]; rw [array64_append, hsll2]; fperm hm9
         refine wp_eq_imm_jnz (fun _ => hFail fs as9 m9 rfl has9Len hm9Re) fun hne1 => ?_
         refine wp_eq_imm_jnz (fun _ => hFail fs as9 m9 rfl has9Len hm9Re) fun hne2 => ?_
         have hoks1E := bv64_eq1 hoks1 hne1; have hoks2E := bv64_eq1 hoks2 hne2
@@ -607,7 +558,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
               array64 (acc + BitVec.ofNat 64 (8 * 4)) (as7.drop 4) ⋆
               array64 mPtr ms ⋆ R)) m9 := by
           rw [array64_cell_out facts fs (nFacts * stride + 2) (by omega)] at hm9
-          clear hm9Re; exact dtf_sep_fin_sp hm9
+          clear hm9Re; fperm hm9
         clear hm9 hm9Re
         sym =>
           fsteps_nogrp
@@ -620,14 +571,10 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
               let fs10 := fs.set (nFacts * stride + 2) newC
               have hfs10Len : fs10.length = fs.length := by simp [fs10]
               have hm10Re : (array64 mPtr ms ⋆ array64 facts fs10 ⋆ array64 acc as9 ⋆ R) m10 := by
-                have h1 : ((cell64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2))) newC ⋆
-                    (array64 facts (fs.take (nFacts * stride + 2)) ⋆
-                      array64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + 1)))
-                        (fs.drop (nFacts * stride + 2 + 1)))) ⋆
-                    array64 acc as9 ⋆ (array64 mPtr ms ⋆ R)) m10 := by
-                  dsimp only [as9]; rw [array64_append, hsll2]; exact dtf_sep_fin_jn hm10
-                rw [array64_cell_in facts fs (nFacts * stride + 2) newC (by omega)] at h1
-                clear hm10; fperm h1
+                dsimp only [fs10, as9]
+                rw [← array64_cell_in facts fs (nFacts * stride + 2) newC (by omega),
+                  array64_append, hsll2]
+                fperm hm10
               clear hm10
               refine wp_eq_imm_jnz (fun _ => hFail fs10 as9 m10 hfs10Len has9Len hm10Re)
                 fun hne3 => ?_
@@ -675,7 +622,7 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                       (ff2 := ff2) (dstBv := nfBv * strBv) (newC := newC)
                       hmsLen hnvEq hnvLe hmfLe hstrEq hnfLt hidLeLt (by omega) hfsLen
                       hnfBv hblEq hdstEq hff2Pre hff2Hdr.1 hff2Hdr.2.1 hff2Hdr.2.2
-                      (dtf_sep_m_f_ar hmf2) ?_
+                      (by fperm hmf2) ?_
                     intro ms' fs' m' hms'Len hfs'Len hm' hms'Eq h2Pre h2k h2d h2c h2cp
                     refine hOk ms' fs' as9 m' hms'Len hfs'Len has9Len
                       ((by fperm hm')) hms'Eq h2Pre (fun ctx hAll => ?_)
@@ -772,7 +719,7 @@ private theorem lia_dvdtight_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XP
   have hdc : ((bDvdBv + 2#64) * 8#64).toNat / 8 = idDvd * stride + 2 :=
     (bv_mul8_div8 hbdEq (by omega)).2.2.2
   refine wp_acc_zero4 (as := asV) (R := array64 mPtr ms ⋆ array64 facts fs ⋆ R)
-    (by omega) (dtf_sep_mfa_amfr hmV) ?_
+    (by omega) (by fperm hmV) ?_
   intro sl0 m4 hsl0 hzero hm4
   dsimp only [opAdd, opMul]
   sym =>
@@ -780,7 +727,7 @@ private theorem lia_dvdtight_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XP
     · tactic =>
         refine wp_acc_mul_add_call hMulAdd (arg_val_imm _) (arg_val_var _) hsl0
           (R := array64 (acc + BitVec.ofNat 64 (8 * 4)) (asV.drop 4) ⋆
-            array64 mPtr ms ⋆ array64 facts fs ⋆ R) (dtf_sep_a4dmfr_r hm4) ?_
+            array64 mPtr ms ⋆ array64 facts fs ⋆ R) (by fperm hm4) ?_
         intro okc1 sl1 m5 hokc1 hsl1 hm5 hval1
         sym =>
           fsteps_nogrp
@@ -791,9 +738,9 @@ private theorem lia_dvdtight_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XP
               intro okc2 sl2 m6 hokc2 hsl2 hm6 hval2
               refine wp_acc_fin_mod_tail hFinMod (asRest := asV.drop 4)
                 (R := array64 mPtr ms ⋆ array64 facts fs ⋆ R)
-                hsl2 (by simp; omega) hokc1 hokc2 (dtf_sep_a4dmfr_l hm6)
+                hsl2 (by simp; omega) hokc1 hokc2 (by fperm hm6)
                 (fun as' m' hal hm' => hFail fs as' m' rfl (by simp at hal; omega)
-                  (dtf_sep_amfr_mfa hm'))
+                  (by fperm hm'))
                 ?_
               intro rVal as7 m7 hokc1E hokc2E has7Len hm7 ⟨_, _, hrModEq, hrLtG⟩
               have hcSum : acc128Val sl2 0 =
@@ -818,7 +765,7 @@ private theorem lia_dvdtight_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XP
                 exact lia_dvdtight_fast_fin_tail hMulAdd hFin (as7 := as7) hmsLen hnvEq hnvLe hmfLe
                   hstrEq hstrBv hnfLt hidDvdLt hidLeLt hfsLen (by omega) hnfBv hnfVal
                   hblEq hgPos hgLt63 hrLtG hdlt hrModEq hDvdKind hLeKind hgd hVDvd
-                  (by clear hmV; exact dtf_sep_amfr_mfa hm7)
+                  (by clear hmV; fperm hm7)
                   (fun fs' as' m' hfl hal hm' => hFail fs' as' m' hfl (by omega) hm')
                   (fun ms' fs' as' m' hml hfl hal hm' hmE hp hh =>
                     hOk ms' fs' as' m' hml hfl (by omega) hm' hmE hp hh)
@@ -950,7 +897,7 @@ public theorem lia_dvdtight_fast_wp (Γ : Env)
                 (nVarsBv := ms[0]'(by omega)) (tVal := tVal) (gVal := gVal)
                 (by rw [hms0]) hnvLe hstrEq has5 hbdEq hblEq hbdBnd hblBnd
                 hbdLt58 hblLt58 htNeMin
-                (dtf_sep_cmfa_facm hm)
+                (by fperm hm)
                 (fun as' m' hal hm' => hFail0 fs as' m' rfl hal ((by fperm hm'))) ?_
               intro asV mV hasVLen hmV hVDvd
               refine lia_dvdtight_fast_const_tail hMulAdd hFin hFinMod
@@ -961,7 +908,7 @@ public theorem lia_dvdtight_fast_wp (Γ : Env)
                 hmsLen (by rw [hms0]) hnvLe hmfLe hstrEq (by rw [hms5])
                 hnfLt hidDvdLt hidLeLt hfsLen (by omega) hms1 (by rw [hms1])
                 hbdEq hblEq htNeMin hgPos hgLt63 hDvdKind hLeKind hgd hVDvd
-                (dtf_sep_facm_mfac hmV)
+                (by fperm hmV)
                 (fun fs' as' m' hfl hal hm' => hFail0 fs' as' m' hfl (by omega)
                   ((by fperm hm'))) ?_
               intro ms' fs' as' m' hms'Len hfs'Len has'Len hm' hms'Eq hFPres hFHolds

@@ -240,32 +240,6 @@ private theorem frat_eval_i64_cmp_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     hDone 1#64 (Or.inr (Or.inl rfl)) fun _ => i64Slot_both_zero_eq hL hR hln0 hrn0,
     fun _ => hElse⟩, fun _ => hElse⟩
 
-/-- Load `arr[i]` via `(i * 8) + base` in one lemma (avoids per-step proof term duplication). -/
-private theorem wp_load_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {base : Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (i : Nat) (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m)
-    {k : Val i64 → Expr Val Cont rs} (hk : wp Γ Q X (k (xs[i]'hi)) m) :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun p1 =>
-       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
-       Expr.load i64 (Arg.var p2.fst) fun v => k v) m := by
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_load_array64 (i := i) ?_ hi hm hk
-  dsimp only [Arg.val]; congr 1; rw [BitVec.mul_comm, BitVec.ofNat_mul]
-
-/-- Store `v` to `arr[i]` via `(i * 8) + base` in one lemma. -/
-private theorem wp_store_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {base v : Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (i : Nat) (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m) {k : Expr Val Cont rs}
-    (hk : ∀ m', (array64 base (xs.set i v) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun p1 =>
-       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
-       Expr.store (Arg.var v) (Arg.var p2.fst) k) m := by
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := i) ?_ hi hm hk
-  dsimp only [Arg.val]; congr 1; rw [BitVec.mul_comm, BitVec.ofNat_mul]
-
 private theorem ge3_of_div3_ge1 {n : Nat} (h : 1 ≤ n / 3) : 3 ≤ n :=
   Nat.le_trans (Nat.mul_le_mul_left 3 h) (Nat.mul_div_le n 3)
 

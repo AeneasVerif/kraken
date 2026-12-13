@@ -137,7 +137,7 @@ theorem decodeTerms_length (ws : List (BitVec 64)) :
   | off, nt + 1 => by
     simp only [decodeTerms, List.length_cons, decodeTerms_length ws (off + 2) nt]
 
-theorem decodeTerms_getElem (ws : List (BitVec 64)) :
+private theorem decodeTerms_getElem (ws : List (BitVec 64)) :
     ∀ (off nt i : Nat) (hi : i < nt),
       (decodeTerms ws off nt)[i]'(by rw [decodeTerms_length]; exact hi) =
         ⟨(ws.getD (off + 2 * i) 0#64).toNat, (ws.getD (off + 2 * i + 1) 0#64).toInt⟩
@@ -172,19 +172,19 @@ theorem decodeTerms_take (ws : List (BitVec 64)) (m : Nat) :
       List.getElem?_take_of_lt h0, List.getElem?_take_of_lt h1]
     rw [decodeTerms_take ws m (off + 2) nt hle']
 
-theorem termsCoeff_append (ts1 ts2 : List LinTerm) (v : Nat) :
+private theorem termsCoeff_append (ts1 ts2 : List LinTerm) (v : Nat) :
     termsCoeff (ts1 ++ ts2) v = termsCoeff ts1 v + termsCoeff ts2 v := by
   induction ts1 with
   | nil => simp only [List.nil_append, termsCoeff, Int.zero_add]
   | cons t rest ih => simp only [List.cons_append, termsCoeff, ih, Int.add_assoc]
 
-theorem termsCoeff_take_succ (ts : List LinTerm) {i : Nat} (hi : i < ts.length) (v : Nat) :
+private theorem termsCoeff_take_succ (ts : List LinTerm) {i : Nat} (hi : i < ts.length) (v : Nat) :
     termsCoeff (ts.take (i + 1)) v =
       termsCoeff (ts.take i) v + (if (ts[i]'hi).var = v then (ts[i]'hi).coeff else 0) := by
   rw [List.take_succ_eq_append_getElem hi, termsCoeff_append]
   simp only [termsCoeff, Int.add_zero]
 
-theorem weightedCoeff_append (hs1 hs2 : List LinHyp) (ws1 ws2 : List Int)
+private theorem weightedCoeff_append (hs1 hs2 : List LinHyp) (ws1 ws2 : List Int)
     (hlen : hs1.length = ws1.length) (v : Nat) :
     weightedCoeff (hs1 ++ hs2) (ws1 ++ ws2) v =
       weightedCoeff hs1 ws1 v + weightedCoeff hs2 ws2 v := by

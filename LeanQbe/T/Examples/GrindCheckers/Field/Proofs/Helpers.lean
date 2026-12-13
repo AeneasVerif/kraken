@@ -41,6 +41,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
+open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Pure `Rat` & `ratOfSigned` Bridge Lemmas -/
 
@@ -281,47 +282,6 @@ public theorem ratOfSigned_mul {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 : Nat}
   cases isNeg1 <;> cases isNeg2 <;>
     simp [Int.natCast_mul, Int.neg_mul, Int.mul_neg, Int.neg_neg]
 
-private theorem ratOfSigned_mul_cross_gcd {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 : Nat}
-    (hd1 : 0 < d1) (hd2 : 0 < d2) :
-    let g1 := Nat.gcd n1 d2
-    let g2 := Nat.gcd n2 d1
-    ratOfSigned isNeg1 n1 d1 * ratOfSigned isNeg2 n2 d2 =
-      ratOfSigned (isNeg1 != isNeg2) ((n1 / g1) * (n2 / g2)) ((d1 / g2) * (d2 / g1)) := by
-  dsimp only
-  rw [ratOfSigned_mul hd1 hd2]
-  have hg1_pos : 0 < Nat.gcd n1 d2 := Nat.gcd_pos_of_pos_right n1 hd2
-  have hg2_pos : 0 < Nat.gcd n2 d1 := Nat.gcd_pos_of_pos_right n2 hd1
-  have h1n : Nat.gcd n1 d2 ∣ n1 := Nat.gcd_dvd_left n1 d2
-  have h1d : Nat.gcd n1 d2 ∣ d2 := Nat.gcd_dvd_right n1 d2
-  have h2n : Nat.gcd n2 d1 ∣ n2 := Nat.gcd_dvd_left n2 d1
-  have h2d : Nat.gcd n2 d1 ∣ d1 := Nat.gcd_dvd_right n2 d1
-  have hd1' : 0 < d1 / Nat.gcd n2 d1 := Nat.div_pos (Nat.le_of_dvd hd1 h2d) hg2_pos
-  have hd2' : 0 < d2 / Nat.gcd n1 d2 := Nat.div_pos (Nat.le_of_dvd hd2 h1d) hg1_pos
-  symm
-  rw [ratOfSigned_eq_iff_cross (Nat.mul_pos hd1' hd2') (Nat.mul_pos hd1 hd2)]
-  by_cases hn12 : n1 * n2 = 0
-  · obtain rfl | rfl := Nat.mul_eq_zero.mp hn12
-    · exact Or.inl ⟨by simp [Nat.zero_div], by simp⟩
-    · exact Or.inl ⟨by simp [Nat.zero_div], by simp⟩
-  · have hn1 : 0 < n1 := Nat.pos_of_ne_zero (fun h => hn12 (by simp [h]))
-    have hn2 : 0 < n2 := Nat.pos_of_ne_zero (fun h => hn12 (by simp [h]))
-    have hn1' : 0 < n1 / Nat.gcd n1 d2 := Nat.div_pos (Nat.le_of_dvd hn1 h1n) hg1_pos
-    have hn2' : 0 < n2 / Nat.gcd n2 d1 := Nat.div_pos (Nat.le_of_dvd hn2 h2n) hg2_pos
-    refine Or.inr ⟨Nat.mul_pos hn1' hn2', Nat.mul_pos hn1 hn2, rfl, ?_⟩
-    have hn1_eq : Nat.gcd n1 d2 * (n1 / Nat.gcd n1 d2) = n1 := Nat.mul_div_cancel' h1n
-    have hn2_eq : Nat.gcd n2 d1 * (n2 / Nat.gcd n2 d1) = n2 := Nat.mul_div_cancel' h2n
-    have hd1_eq : Nat.gcd n2 d1 * (d1 / Nat.gcd n2 d1) = d1 := Nat.mul_div_cancel' h2d
-    have hd2_eq : Nat.gcd n1 d2 * (d2 / Nat.gcd n1 d2) = d2 := Nat.mul_div_cancel' h1d
-    calc
-      (n1 / Nat.gcd n1 d2 * (n2 / Nat.gcd n2 d1)) * (d1 * d2)
-        = (n1 / Nat.gcd n1 d2 * (n2 / Nat.gcd n2 d1)) *
-            ((Nat.gcd n2 d1 * (d1 / Nat.gcd n2 d1)) * (Nat.gcd n1 d2 * (d2 / Nat.gcd n1 d2))) := by
-          rw [hd1_eq, hd2_eq]
-      _ = ((Nat.gcd n1 d2 * (n1 / Nat.gcd n1 d2)) * (Nat.gcd n2 d1 * (n2 / Nat.gcd n2 d1))) *
-            (d1 / Nat.gcd n2 d1 * (d2 / Nat.gcd n1 d2)) := by ac_rfl
-      _ = n1 * n2 * (d1 / Nat.gcd n2 d1 * (d2 / Nat.gcd n1 d2)) := by
-          rw [hn1_eq, hn2_eq]
-
 public theorem ratOfSigned_pow (isNeg : Bool) {n d : Nat} (hd : 0 < d) : ∀ k : Nat,
     (ratOfSigned isNeg n d) ^ k =
       if k = 0 then 1
@@ -364,22 +324,6 @@ public theorem bytes_to_array64_field {a : BitVec 64} {bs : List UInt8} {k : Nat
   rw [← littleEndian_eq_bytesToNatLE] at h
   exact ⟨_, h.1, h.2.2.1, h.2.2.2⟩
 
-private theorem region_to_array64_pad {a : BitVec 64} {len : Nat}
-    (hlen : len < 2 ^ 64) {m : Mem 64} (hm : region a len m) :
-    ∃ (xs : List (BitVec 64)) (tailLen : Nat),
-      xs.length = len / 8 ∧ len = 8 * (len / 8) + tailLen ∧
-      (array64 a xs ⋆ region (a + BitVec.ofNat 64 (8 * (len / 8))) tailLen) m := by
-  let k := len / 8
-  let rem := len % 8
-  have hsum : len = 8 * k + rem := by omega
-  have hsplit : region a len = (region a (8 * k) ⋆ region (a + BitVec.ofNat 64 (8 * k)) rem) := by
-    conv => lhs; rw [hsum]
-    exact region_split (by omega)
-  rw [hsplit] at hm
-  obtain ⟨xs, hres⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_array64 k (by omega)) hm)
-  obtain ⟨hxl, ha⟩ := sep_pure_l.mp hres
-  exact ⟨xs, rem, hxl, hsum, ha⟩
-
 public theorem array64_extract_range (a : BitVec 64) (xs : List (BitVec 64)) (off len : Nat)
     (hoff : off + len ≤ xs.length) :
     array64 a xs =
@@ -421,85 +365,42 @@ public theorem bnScrMem_intro_any {scrBase : BitVec 64}
     bnScrAny scrBase m :=
   ⟨p1, p2, t1, t2, ga, gb, q, r, g, hwf, hm⟩
 
-private theorem array64_split2' (a : BitVec 64) (xs : List (BitVec 64)) (k : Nat)
-    (hk : k ≤ xs.length) :
-    array64 a xs =
-      (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k)) (xs.drop k)) :=
-  array64_split2 a xs k hk
+public theorem bnScr_to_any {scrBase : BitVec 64}
+    {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
+    (hm : (bnScrMem scrBase p1 p2 t1 t2 ga gb q r g ⋆ R) m) :
+    (bnScrAny scrBase ⋆ R) m :=
+  sep_mono (fun _ => bnScrMem_intro_any hwf) hm
 
-private theorem bn_work_split {workPtr : BitVec 64} {wXs : List (BitVec 64)}
-    (hlen : 7335 ≤ wXs.length) {m : Mem 64} (hm : array64 workPtr wXs m) :
-    ∃ (lhsSave p1 p2 t1 t2 ga gb q r g stkXs tail : List (BitVec 64)),
-      lhsSave.length = 99 ∧ BnScrWf p1 p2 t1 t2 ga gb q r g ∧
-      stkXs.length = 6336 ∧ tail.length = wXs.length - 7335 ∧
-      wXs = lhsSave ++ p1 ++ p2 ++ t1 ++ t2 ++ ga ++ gb ++ q ++ r ++ g ++ stkXs ++ tail ∧
-      (array64 workPtr lhsSave ⋆
-        bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆
-        array64 (workPtr + 7992#64) stkXs ⋆
-        array64 (workPtr + 58680#64) tail) m := by
-  have h1 : 99 ≤ wXs.length := by omega
-  let lhsSave := wXs.take 99
-  let r1 := wXs.drop 99
-  have hr1 : r1.length = wXs.length - 99 := List.length_drop
-  let p1 := r1.take 100; let r2 := r1.drop 100
-  let p2 := r2.take 100; let r3 := r2.drop 100
-  let t1 := r3.take 100; let r4 := r3.drop 100
-  let t2 := r4.take 100; let r5 := r4.drop 100
-  let ga := r5.take 100; let r6 := r5.drop 100
-  let gb := r6.take 100; let r7 := r6.drop 100
-  let q := r7.take 100; let r8 := r7.drop 100
-  let r := r8.take 100; let r9 := r8.drop 100
-  let g := r9.take 100; let r10 := r9.drop 100
-  let stkXs := r10.take 6336; let tail := r10.drop 6336
-  have hr2 : r2.length = wXs.length - 199 := by simp [r2, hr1]; omega
-  have hr3 : r3.length = wXs.length - 299 := by simp [r3, hr2]; omega
-  have hr4 : r4.length = wXs.length - 399 := by simp [r4, hr3]; omega
-  have hr5 : r5.length = wXs.length - 499 := by simp [r5, hr4]; omega
-  have hr6 : r6.length = wXs.length - 599 := by simp [r6, hr5]; omega
-  have hr7 : r7.length = wXs.length - 699 := by simp [r7, hr6]; omega
-  have hr8 : r8.length = wXs.length - 799 := by simp [r8, hr7]; omega
-  have hr9 : r9.length = wXs.length - 899 := by simp [r9, hr8]; omega
-  have hr10 : r10.length = wXs.length - 999 := by simp [r10, hr9]; omega
-  rw [array64_split2' workPtr wXs 99 h1] at hm
-  rw [array64_split2' _ r1 100 (by omega)] at hm
-  rw [array64_split2' _ r2 100 (by omega)] at hm
-  rw [array64_split2' _ r3 100 (by omega)] at hm
-  rw [array64_split2' _ r4 100 (by omega)] at hm
-  rw [array64_split2' _ r5 100 (by omega)] at hm
-  rw [array64_split2' _ r6 100 (by omega)] at hm
-  rw [array64_split2' _ r7 100 (by omega)] at hm
-  rw [array64_split2' _ r8 100 (by omega)] at hm
-  rw [array64_split2' _ r9 100 (by omega)] at hm
-  rw [array64_split2' _ r10 6336 (by omega)] at hm
-  refine ⟨lhsSave, p1, p2, t1, t2, ga, gb, q, r, g, stkXs, tail,
-    List.length_take_of_le (by omega),
-    ⟨List.length_take_of_le (by omega), List.length_take_of_le (by omega),
-     List.length_take_of_le (by omega), List.length_take_of_le (by omega),
-     List.length_take_of_le (by omega), List.length_take_of_le (by omega),
-     List.length_take_of_le (by omega), List.length_take_of_le (by omega),
-     List.length_take_of_le (by omega)⟩,
-    List.length_take_of_le (by omega), by simp [tail, hr10]; omega, ?_, ?_⟩
-  · simp only [List.append_assoc, stkXs, tail, g, r, q, gb, ga, t2, t1, p2, p1, lhsSave,
-      List.take_append_drop, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1]
-  · unfold bnScrMem
-    simpa only [ptr_add_nat_bn, sep_assoc] using hm
-
-private theorem bn_work_join {workPtr : BitVec 64} {n : Nat}
-    {lhsSave p1 p2 t1 t2 ga gb q r g stkXs tail : List (BitVec 64)} {m : Mem 64}
-    (hl : lhsSave.length = 99) (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
-    (hs : stkXs.length = 6336) (ht : tail.length = n - 7335) (hn : 7335 ≤ n)
-    (hm : (array64 workPtr lhsSave ⋆
-      bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆
-      array64 (workPtr + 7992#64) stkXs ⋆
-      array64 (workPtr + 58680#64) tail) m) :
-    ∃ wXs' : List (BitVec 64), wXs'.length = n ∧ array64 workPtr wXs' m := by
-  rcases hwf with ⟨hp1, hp2, ht1, ht2, hga, hgb, hq, hr, hg⟩
-  refine ⟨lhsSave ++ p1 ++ p2 ++ t1 ++ t2 ++ ga ++ gb ++ q ++ r ++ g ++ stkXs ++ tail,
-    by simp [hl, hp1, hp2, ht1, ht2, hga, hgb, hq, hr, hg, hs, ht]; omega, ?_⟩
-  unfold bnScrMem at hm
-  simp only [List.append_assoc, array64_append, hl, hp1, hp2, ht1, ht2, hga, hgb, hq, hr, hg, hs,
-    ptr_add_nat_bn]
-  simpa only [ptr_add_nat_bn, sep_assoc] using hm
+public theorem wp_store_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : Val i64} {v0 v1 v2 : Arg Val i64} {hdr : List (BitVec 64)}
+    {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
+    (hhL : hdr.length = 3) (hm : (array64 base hdr ⋆ R) m)
+    (hk : ∀ m', (array64 base [v0.val, v1.val, v2.val] ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun m0 =>
+       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m0.fst)) fun a0 =>
+       Expr.store v0 (Arg.var a0.fst)
+         (Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun m1 =>
+          Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m1.fst)) fun a1 =>
+          Expr.store v1 (Arg.var a1.fst)
+            (Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun m2 =>
+             Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m2.fst)) fun a2 =>
+             Expr.store v2 (Arg.var a2.fst) k))) m := by
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_store_array64 (i := 0) rfl (hhL ▸ (by decide : 0 < 3)) hm ?_
+  intro m1 hm1
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_store_array64 (i := 1) rfl (by rw [List.length_set, hhL]; decide) hm1 ?_
+  intro m2 hm2
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_store_array64 (i := 2) rfl
+    (by rw [List.length_set, List.length_set, hhL]; decide) hm2 ?_
+  intro m3 hm3
+  have hset3 : ((hdr.set 0 v0.val).set 1 v1.val).set 2 v2.val = [v0.val, v1.val, v2.val] := by
+    match hdr, hhL with | [_, _, _], _ => rfl
+  rw [hset3] at hm3
+  exact hk m3 hm3
 
 /-! ## 3. Stream, Stack, and PolyQ Helpers -/
 
@@ -550,12 +451,6 @@ public theorem limbsVal_elem_toNat {xs : List (BitVec 64)} {i : Nat} (hi : i < x
 public theorem limbsVal_slice_eq_getElem {xs : List (BitVec 64)} {i : Nat} (hi : i < xs.length) :
     (limbsVal xs >>> (64 * i)) &&& mask64 = xs[i]!.toNat :=
   (limbsVal_elem_toNat hi).symm
-
-private theorem limbsVal_bytes_of_mul8 {a : BitVec 64} {bs : List UInt8} {k : Nat}
-    (hlen : bs.length = 8 * k) (hfit : 8 * k ≤ 2 ^ 64) :
-    ∃ wXs : List (BitVec 64),
-      wXs.length = k ∧ limbsVal wXs = littleEndian bs ∧ bytes a bs = array64 a wXs :=
-  bytes_to_array64_field hlen hfit
 
 public theorem i64StackInv_get {xs : List (BitVec 64)} {sp : Nat} {rstk : List Rat}
     (hinv : I64StackInv xs sp rstk) {idx : Nat} (hi : idx < sp) :
@@ -695,16 +590,6 @@ public theorem bnStackInv_get {xs : List (BitVec 64)} {sp : Nat} {rstk : List Ra
     (hinv : BnStackInv xs sp rstk) {idx : Nat} (hi : idx < sp) :
     BnSlotInv (xs.extract (99 * idx) (99 * idx + 99)) rstk[sp - 1 - idx]! :=
   hinv.2.2.2 idx hi
-
-private theorem signed128Val_neg (s lo hi : BitVec 64)
-    (hs : s = 0#64 ∨ s = 1#64) :
-    signed128Val (if lo = 0#64 && hi = 0#64 then 0#64 else 1#64 - s) lo hi =
-      -signed128Val s lo hi := by
-  unfold signed128Val
-  by_cases hz : (lo = 0#64 && hi = 0#64) = true
-  · simp [hz]
-  · simp only [hz, ↓reduceIte, Bool.false_eq_true]
-    rcases hs with rfl | rfl <;> simp
 
 public theorem pqTermsOfWords_take_eq {N : Nat} {xs : List (BitVec 64)}
     (hN : 4 * N ≤ xs.length) :

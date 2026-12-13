@@ -33,25 +33,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Byte-Buffer & Parser Composition Helpers -/
 
-private theorem bytesOf64_length (ws : List (BitVec 64)) :
-    (bytesOf (t := i64) ws).length = 8 * ws.length := by
-  induction ws with
-  | nil => rfl
-  | cons w rest ih =>
-    change (Int.toBytes 8 ((toBits i64 w).setWidth 64).toInt ++
-      bytesOf (t := i64) rest).length = 8 * (rest.length + 1)
-    rw [List.length_append, Int.toBytes_length, ih, Nat.mul_add, Nat.mul_one, Nat.add_comm 8]
-
-private theorem exists_words64 (k : Nat) (bs : List UInt8) (hlen : bs.length = 8 * k) :
-    ∃ ws : List (BitVec 64), ws.length = k ∧ bytesOf (t := i64) ws = bs := by
-  obtain ⟨ws, hwsl, hbw⟩ := Common.exists_words64 k bs hlen
-  exact ⟨ws, hwsl, (Common.bytesOf_i64_eq_bytes64 ws).trans hbw⟩
-
-private theorem array64_eq_bytes (p : BitVec 64) (ws : List (BitVec 64))
-    (h : 8 * ws.length ≤ 2 ^ 64) :
-    array (t := i64) p ws = bytes p (bytesOf (t := i64) ws) := by
-  rw [← array64_eq_array, Common.bytesOf_i64_eq_bytes64]; exact Common.array64_eq_bytes p ws h
-
 private theorem parseProbWords_of_parts {ps : List (BitVec 64)} {w mode nLhs nRhs nHyps : Nat}
     {lhs rhs : List (List BvTerm × List BvTerm)} {hyps : List (List BvTerm)}
     {p1 p2 : Nat}
@@ -81,10 +62,6 @@ private theorem parseProbWords_of_parts {ps : List (BitVec 64)} {w mode nLhs nRh
     hnl, hnr, hnh, hm1Bool, Bool.false_eq_true, ↓reduceIte,
     Option.bind_eq_bind, hlhs, hrhs, hhyps, Option.bind_some, beq_self_eq_true]
 
-private theorem toNat_shr3 (x : BitVec 64) : (x >>> (3 : BitVec 64)).toNat = x.toNat / 8 := by
-  change x.toNat >>> 3 = x.toNat / 8
-  rw [Nat.shiftRight_eq_div_pow]
-
 private theorem toNat_shr6 (x : BitVec 64) : (x >>> (6 : BitVec 64)).toNat = x.toNat / 64 := by
   change x.toNat >>> 6 = x.toNat / 64
   rw [Nat.shiftRight_eq_div_pow]
@@ -92,7 +69,7 @@ private theorem toNat_shr6 (x : BitVec 64) : (x >>> (6 : BitVec 64)).toNat = x.t
 /-! ## 2. Top-Level Word & Byte Checker WP Proofs -/
 
 /-- `bvpoly_check_words` satisfies `checkWordsSpec`. -/
-public theorem bvpoly_check_words_wp (Γ : Env)
+private theorem bvpoly_check_words_wp (Γ : Env)
     (hWM : Γ.Has "bvpoly_width_mask" widthMaskSpec)
     (hMO : Γ.Has "bvpoly_mode_ok" modeOkSpec)
     (hIA : Γ.Has "bvpoly_init_acc" initAccSpec)
@@ -349,8 +326,12 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
           (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hpMod8)).symm
         have hc8 : cb.length = 8 * (cb.length / 8) :=
           (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hcMod8)).symm
-        obtain ⟨ps, hpsLen, hpsBytes⟩ := exists_words64 (pb.length / 8) pb hp8
-        obtain ⟨cs, hcsLen, hcsBytes⟩ := exists_words64 (cb.length / 8) cb hc8
+        obtain ⟨ps, hpsLen, hpsB64⟩ := Common.exists_words64 (pb.length / 8) pb hp8
+        have hpsBytes : bytesOf (t := i64) ps = pb :=
+          (Common.bytesOf_i64_eq_bytes64 ps).trans hpsB64
+        obtain ⟨cs, hcsLen, hcsB64⟩ := Common.exists_words64 (cb.length / 8) cb hc8
+        have hcsBytes : bytesOf (t := i64) cs = cb :=
+          (Common.bytesOf_i64_eq_bytes64 cs).trans hcsB64
         let capNat := wb.length / 64
         have hcapEq : (wlen >>> (6 : BitVec 64)).toNat = capNat := by
           rw [toNat_shr6, hwl]
@@ -362,9 +343,11 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
             (Nat.mul_div_le wb.length 64))
         have hpreEq : 8 * (6 * capNat + 2) = 48 * capNat + 16 := by
           rw [Nat.mul_add, ← Nat.mul_assoc]
-        obtain ⟨ws, hwsLen, hwsBytes⟩ :=
-          exists_words64 (6 * capNat + 2) (wb.take (48 * capNat + 16))
+        obtain ⟨ws, hwsLen, hwsB64⟩ :=
+          Common.exists_words64 (6 * capNat + 2) (wb.take (48 * capNat + 16))
             (by rw [List.length_take_of_le h48Le, hpreEq])
+        have hwsBytes : bytesOf (t := i64) ws = wb.take (48 * capNat + 16) :=
+          (Common.bytesOf_i64_eq_bytes64 ws).trans hwsB64
         have hwbFit : wb.length ≤ 2 ^ 64 :=
           Nat.le_of_lt (Nat.lt_trans hwlLt (by decide))
         have hpsFit : 8 * ps.length ≤ 2 ^ 64 := by
@@ -385,14 +368,15 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
             array (t := i64) work ws ⋆
             (bytes (work + BitVec.ofNat 64 (48 * capNat + 16))
               (wb.drop (48 * capNat + 16)) ⋆ R)) mem := by
-          rw [array64_eq_bytes prob ps hpsFit, array64_eq_bytes cert cs hcsFit,
-              array64_eq_bytes work ws hwsFit, hpsBytes, hcsBytes, hwsBytes]
+          simp only [← array64_eq_array]
+          rw [Common.array64_eq_bytes prob ps hpsFit, Common.array64_eq_bytes cert cs hcsFit,
+              Common.array64_eq_bytes work ws hwsFit, hpsB64, hcsB64, hwsB64]
           rw [hwbSplit] at hm
           framecalc using hm
         have hpw : (plen >>> (3 : BitVec 64)).toNat = ps.length := by
-          rw [toNat_shr3, hpl, hpsLen]
+          rw [Common.toNat_shr3, hpl, hpsLen]
         have hcw : (clen >>> (3 : BitVec 64)).toNat = cs.length := by
-          rw [toNat_shr3, hcl, hcsLen]
+          rw [Common.toNat_shr3, hcl, hcsLen]
         sym =>
           fcall hCW using hmArr
           rename_i r ws' ml' hws'l hr01 hvalid
@@ -400,7 +384,7 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
           tactic =>
             let wb' := bytesOf (t := i64) ws' ++ wb.drop (48 * capNat + 16)
             have hlenPre : (bytesOf (t := i64) ws').length = 48 * capNat + 16 := by
-              rw [bytesOf64_length, hws'l, hwsLen, hpreEq]
+              rw [Common.bytesOf_i64_eq_bytes64, bytes64_length, hws'l, hwsLen, hpreEq]
             have hwb'Len : wb'.length = wb.length := by
               rw [List.length_append, hlenPre, List.length_drop, Nat.add_sub_of_le h48Le]
             have hmOut : (bytes prob pb ⋆ bytes cert cb ⋆ bytes work wb' ⋆ R) ml' := by
@@ -411,10 +395,12 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
                   (array (t := i64) work ws' ⋆
                     bytes (work + BitVec.ofNat 64 (48 * capNat + 16))
                       (wb.drop (48 * capNat + 16))) := by
-                rw [array64_eq_bytes work ws' (hws'l ▸ hwsFit)]
+                rw [← array64_eq_array, Common.array64_eq_bytes work ws' (hws'l ▸ hwsFit),
+                  ← Common.bytesOf_i64_eq_bytes64]
                 exact hbw'
-              rw [hwb'Eq, ← hpsBytes, ← array64_eq_bytes prob ps hpsFit,
-                  ← hcsBytes, ← array64_eq_bytes cert cs hcsFit]
+              rw [hwb'Eq, ← hpsB64, ← Common.array64_eq_bytes prob ps hpsFit,
+                  ← hcsB64, ← Common.array64_eq_bytes cert cs hcsFit]
+              simp only [array64_eq_array]
               framecalc
             refine hQ r wb' ml' hwb'Len hr01 hmOut (fun hr1 => ?_)
             obtain ⟨p, hp, hv⟩ := hvalid hr1

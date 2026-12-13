@@ -130,13 +130,6 @@ private theorem bnScrMem_eq_t12 (scrBase : BitVec 64)
         bnScrRestT12 scrBase p1 p2 ga gb q r g := by
   unfold bnScrMem bnScrRestT12; sep_perm
 
-private theorem bnScr_to_any {scrBase : BitVec 64}
-    {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)} {R' : Mem 64 → Prop} {m : Mem 64}
-    (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
-    (hm : (bnScrMem scrBase p1 p2 t1 t2 ga gb q r g ⋆ R') m) :
-    (bnScrAny scrBase ⋆ R') m :=
-  sep_mono (fun _ => bnScrMem_intro_any hwf) hm
-
 /-! ## 1. Loop Memory Predicate, Join Combinators, and Stream Slice Copy -/
 
 @[expose] public def BnEvalMem (wordsPtr stkPtr workPtr : BitVec 64)

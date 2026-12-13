@@ -347,62 +347,6 @@ private theorem lt_len_of_eq100 {xs : List (BitVec 64)} (h : xs.length = 100) : 
 private theorem lt_len_of_eq48 {xs : List (BitVec 64)} (h : xs.length = 48) : 0 < xs.length :=
   h ▸ (by decide)
 
-private theorem wp_load_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {base : BitVec 64} {i : Nat} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {k : Val i64 → Expr Val Cont rs} {m : Mem 64}
-    (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (haddr : base + BitVec.ofNat 64 i * 8#64 = base + BitVec.ofNat 64 (8 * i))
-    (hk : wp Γ Q X (k (xs[i]'hi)) m) :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun pm =>
-       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var pm.fst)) fun pa =>
-       Expr.load i64 (Arg.var pa.fst) k) m := by
-  refine wp_step_mul_i64 ?_
-  refine wp_step_add_i64 ?_
-  exact wp_load_array64 (i := i) haddr hi hm hk
-
-private theorem wp_store_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {base val : Val i64} {i : Nat} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {k : Expr Val Cont rs} {m : Mem 64}
-    (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (haddr : base + BitVec.ofNat 64 i * 8#64 = base + BitVec.ofNat 64 (8 * i))
-    (hk : ∀ m', (array64 base (xs.set i val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun pm =>
-       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var pm.fst)) fun pa =>
-       Expr.store (Arg.var val) (Arg.var pa.fst) k) m := by
-  refine wp_step_mul_i64 ?_
-  refine wp_step_add_i64 ?_
-  exact wp_store_array64 (i := i) haddr hi hm hk
-
-private theorem wp_store_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {dstSlot : BitVec 64} {v0 v1 v2 : Arg Val i64} {hdr : List (BitVec 64)}
-    {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hhL : hdr.length = 3) (hm : (array64 dstSlot hdr ⋆ R) m)
-    (hk : ∀ m', (array64 dstSlot [v0.val, v1.val, v2.val] ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun m0 =>
-       Expr.let_ (op2 (.add i64) (Arg.var dstSlot) (Arg.var m0.fst)) fun a0 =>
-       Expr.store v0 (Arg.var a0.fst)
-         (Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun m1 =>
-          Expr.let_ (op2 (.add i64) (Arg.var dstSlot) (Arg.var m1.fst)) fun a1 =>
-          Expr.store v1 (Arg.var a1.fst)
-            (Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun m2 =>
-             Expr.let_ (op2 (.add i64) (Arg.var dstSlot) (Arg.var m2.fst)) fun a2 =>
-             Expr.store v2 (Arg.var a2.fst) k))) m := by
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 0) rfl (hhL ▸ (by decide : 0 < 3)) hm ?_
-  intro m1 hm1
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 1) rfl (by rw [List.length_set, hhL]; decide) hm1 ?_
-  intro m2 hm2
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 2) rfl
-    (by rw [List.length_set, List.length_set, hhL]; decide) hm2 ?_
-  intro m3 hm3
-  rw [list_len3_set3 hhL] at hm3
-  exact hk m3 hm3
-
 private theorem wp_store_hdr3_after0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {dstSlot : BitVec 64} {v0 v1 v2 : Arg Val i64} {hdr : List (BitVec 64)}
     {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
@@ -604,8 +548,8 @@ public theorem frat_bn_swap_num_den_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCo
   have hhdr1 : hdr[1]'h1lt = slotXs[1]! := by rw [← getElem!_pos hdr 1 h1lt]; exact hg1
   have hhdr2 : hdr[2]'h2lt = slotXs[2]! := by rw [← getElem!_pos hdr 2 h2lt]; exact hg2
   dsimp only [Func.wp, frat_bn_swap_num_den, frat_bn_swap_num_den_body]
-  refine wp_load_imm h1lt hmHdr rfl ?_
-  refine wp_load_imm h2lt hmHdr rfl ?_
+  refine wp_load_imm 1 h1lt hmHdr ?_
+  refine wp_load_imm 2 h2lt hmHdr ?_
   refine wp_step_add_i64 ?_
   apply frat_bn_copy_call_wp hCopy tmpXs num
     (R := array64 slotPtr hdr ⋆ array64 (slotPtr + 408#64) den ⋆ R)
@@ -668,9 +612,9 @@ public theorem frat_bn_swap_num_den_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCo
   have hm3Hdr : (array64 slotPtr hdr ⋆
       (array64 (slotPtr + 24#64) num1 ⋆ array64 (slotPtr + 408#64) den1 ⋆
         array64 tmpPtr tmp1 ⋆ R)) m3 := (by fperm hm3)
-  refine wp_store_imm h1lt hm3Hdr rfl ?_
+  refine wp_store_imm 1 h1lt hm3Hdr ?_
   intro m4 hm4
-  refine wp_store_imm (by rw [List.length_set]; exact h2lt) hm4 rfl ?_
+  refine wp_store_imm 2 (by rw [List.length_set]; exact h2lt) hm4 ?_
   intro m5 hm5
   rw [wp_ret]
   rw [hhdr1, hhdr2, list_len3_set12 hhL, hg0] at hm5
@@ -739,10 +683,10 @@ private theorem frat_bn_gcd_u64_fast_wp {Γ : Env}
        Expr.let_ (op2 (.add i64) (Arg.var pG) (Arg.var pm3.fst)) fun pa3 =>
        Expr.store (Arg.var pg.fst) (Arg.var pa3.fst)
          (Expr.ret (Arg.imm 1#64, ()))) m := by
-  refine wp_load_imm haLen1 hmA rfl ?_
-  refine wp_load_imm hbLen1 hmB rfl ?_
+  refine wp_load_imm 0 haLen1 hmA ?_
+  refine wp_load_imm 0 hbLen1 hmB ?_
   apply frat_u64_gcd_call_wp hU64
-  refine wp_store_imm (lt_len_of_eq100 hgL) hmG rfl ?_
+  refine wp_store_imm 0 (lt_len_of_eq100 hgL) hmG ?_
   intro mOut hmOut
   rw [wp_ret]
   have ha0V : (xsA[0]'haLen1).toNat = aVal := take1_limbsVal_eq_get0 haLen1 haTake
@@ -1768,7 +1712,7 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
               Rdst0 ⋆ Rp12)) m1 := by
           unfold bnGcdScrMem at hm1; fperm hm1
         rw [hscr99, ← hscrBase, hscr800]
-        refine wp_load_imm (lt_len_of_eq100 hg1L) hm1G rfl ?_
+        refine wp_load_imm 0 (lt_len_of_eq100 hg1L) hm1G ?_
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro _
           have hBad1 : Q (0#64, ()) m1 := by

@@ -83,7 +83,7 @@ private theorem renameCallsBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List
 end
 
 /-- `renameCallsFunc` preserves PHOAS well-formedness `Func.Wf`. -/
-public theorem renameCallsFunc_wf {as rs : List Ty} (ren : Sym → Sym) {f : Func as rs}
+private theorem renameCallsFunc_wf {as rs : List Ty} (ren : Sym → Sym) {f : Func as rs}
     (hwf : f.Wf) : (renameCallsFunc ren f).Wf :=
   fun V₁ V₂ L₁ L₂ x₁ x₂ => renameCallsExpr_wf ren (hwf V₁ V₂ L₁ L₂ x₁ x₂)
 
@@ -126,7 +126,7 @@ private theorem renameCallsBlocks_callsOk {allowed : List SigEntry} {exits : Lis
 end
 
 /-- `renameCallsFunc` maps `callsOk` signatures pointwise via `ren`. -/
-public theorem renameCallsFunc_callsOk {as rs : List Ty} {allowed : List SigEntry}
+private theorem renameCallsFunc_callsOk {as rs : List Ty} {allowed : List SigEntry}
     {exits : List Sym} (ren : Sym → Sym) {f : Func as rs}
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     (renameCallsFunc ren f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
@@ -173,7 +173,7 @@ private theorem renameCallsBlocks_closed {Γ : Env} {rs : List Ty} {Q : Post rs}
 end
 
 /-- `renameCallsFunc` pulls back any `Func.wp` along `Γ ∘ ren`. -/
-public theorem renameCallsFunc_wp {as rs : List Ty} {Γ : Env} (ren : Sym → Sym)
+private theorem renameCallsFunc_wp {as rs : List Ty} {Γ : Env} (ren : Sym → Sym)
     {f : Func as rs} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.wp (fun g as' bs' => Γ (ren g) as' bs') f xs m Q X) :
     Func.wp Γ (renameCallsFunc ren f) xs m Q X :=
@@ -236,7 +236,7 @@ private theorem reassemble_work_bytes {workPtr memBase : BitVec 64}
      (workPtr + 32#64, wasmCap),
      (workPtr + 32#64 + BitVec.ofNat 64 wasmCap, avail - wasmCap)]
   have hcon : SliceCarve.Contig workPtr rs := by
-    refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, trivial⟩ <;> bv_omega
+    refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, trivial⟩ <;> wnf_omega
   have hsum : (rs.map Prod.snd).sum = workLen := by simp [rs]; omega
   have hmSeq : (SliceCarve.regionSeq rs ⋆ R) m := by
     have h1 := cell64_to_region (by framecalc using hm : (cell64 workPtr v0 ⋆ _) m)
@@ -573,7 +573,7 @@ private theorem grind_wasm_host_copy_loop
           rename_i bs hbs _ _ _ hpk hmPost
           have hmReg := bytes_to_region_sep hmPost
           rw [hpk, hbs.1] at hmReg
-          exact ih (iBv + 1#64) _ (by bv_omega) (by framecalc using hmReg)
+          exact ih (iBv + 1#64) _ (by wnf_omega) (by framecalc using hmReg)
 
 private theorem grind_wasm_host_carve_work
     (workPtr wasmCapBv : BitVec 64) (wb : List UInt8) (R_pab : Mem 64 → Prop) (m : Mem 64)
@@ -809,7 +809,7 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
   refine ⟨fun _ => hRet0, fun hpl_le => ?_⟩
   have hwl131 : 131104 ≤ wb.length := by
     simp only [BitVec.ult, decide_eq_false_iff_not] at hpl_le
-    bv_omega
+    wnf_omega
   let availBv : BitVec 64 := workLen - 32#64
   have h32 : (32#64 : BitVec 64).toNat = 32 := rfl
   have havail : availBv.toNat = wb.length - 32 := by
@@ -825,10 +825,10 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
       ⟨fun _ => hRet0, fun hc_co => ⟨fun _ => hRet0, fun _ => ?_⟩⟩⟩⟩
     have hwc131 : 131072 ≤ wasmCapBv.toNat := by
       simp only [BitVec.ult, decide_eq_false_iff_not] at hco_lt
-      bv_omega
+      wnf_omega
     have hplCap : pb.length ≤ wasmCapBv.toNat - 16512 := by
       simp only [BitVec.ult, decide_eq_false_iff_not] at hmc_ge
-      bv_omega
+      wnf_omega
     let probEndBv : BitVec 64 := 16392#64 + probLen
     have hprobEnd : probEndBv.toNat = 16392 + pb.length := by
       dsimp only [probEndBv]
@@ -842,7 +842,7 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
     have hcoLt : certOffBv.toNat < wasmCapBv.toNat := by
       simp only [BitVec.ule, decide_eq_false_iff_not] at hc_co
       dsimp only [certOffBv, probEndBv]
-      bv_omega
+      wnf_omega
     let remWasmBv : BitVec 64 := wasmCapBv - certOffBv
     have hremWasm : remWasmBv.toNat = wasmCapBv.toNat - certOffBv.toNat := by
       dsimp only [remWasmBv]; rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
@@ -859,7 +859,7 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
   · have hraw_eq : rawCapBv.toNat =
         workLen.toNat - 32 - (workLen.toNat - 32) / 4 &&& 18446744073709486080 := by
       dsimp only [rawCapBv, availBv]
-      have hw32 : (workLen - 32#64).toNat = workLen.toNat - 32 := by bv_omega
+      have hw32 : (workLen - 32#64).toNat = workLen.toNat - 32 := by wnf_omega
       have hsh : ((workLen - 32#64) >>> 2#64).toNat = (workLen.toNat - 32) / 4 := by
         rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
           show (2#64 : BitVec 64).toNat = 2 from rfl, hw32]

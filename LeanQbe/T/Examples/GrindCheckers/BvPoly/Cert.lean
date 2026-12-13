@@ -112,7 +112,7 @@ public theorem bvPoly_callSpec (workLen : Nat := 65536) :
 @[expose] public def bvPolyProc512K : NativeProc := bvPolyProc 524288
 
 /-- Sufficient arithmetic condition for `bvPolyDom workLen #[a, b] = true`. -/
-public theorem bvPolyDom_of_len_le {workLen : Nat} {a b : List UInt8}
+private theorem bvPolyDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
     bvPolyDom workLen #[a, b] = true :=
   nativeArenaDom_buf2Work_of_le h

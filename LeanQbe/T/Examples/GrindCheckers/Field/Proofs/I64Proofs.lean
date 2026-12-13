@@ -1038,9 +1038,6 @@ private theorem pow_step_even_rat {rn rd bn bd : Nat} {k : Nat} :
       ((rn : Rat) / rd) * ((bn : Rat) / bd) ^ (2 * k) := by
   rw [← rat_div_mul_nat bn bd bn bd, rat_pow_sq_pow]
 
-private theorem bv64_and1_mod2 (e : BitVec 64) : (e &&& 1#64).toNat = e.toNat % 2 := by
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
-
 private theorem frat_i64_pow_core_wp {Γ : Env}
     (hGcd : Γ.Has "frat_u64_gcd" fratU64GcdSpec)
     {Q : Post [i64]} {X : XPost}

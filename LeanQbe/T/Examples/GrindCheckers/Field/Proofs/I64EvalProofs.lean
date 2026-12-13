@@ -429,57 +429,6 @@ public theorem stepRpnRat_tag4 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem :
   change (if (a == 0) = true then none else some (rem - 1, s >>> 64, a⁻¹ :: rest)) = _
   rw [beq_false_of_ne ha, ite_eq_right (by decide)]
 
-private theorem stepRpnRat_tag0 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 0) :
-    stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a + b) :: rest) := by
-  unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
-
-private theorem stepRpnRat_tag1 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 1) :
-    stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a - b) :: rest) := by
-  unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
-
-private theorem stepRpnRat_tag2 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 2) :
-    stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a * b) :: rest) := by
-  unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]; rfl
-
-private theorem stepRpnRat_tag3 {rem s : Nat} {b a : Rat} {rest : List Rat} (hrem : 1 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 3) (hb : b ≠ 0) :
-    stepRpnRat rem s (b :: a :: rest) = some (rem - 1, s >>> 64, (a / b) :: rest) := by
-  unfold stepRpnRat; rw [ite_eq_right (Nat.not_lt.mpr hrem)]; dsimp only; rw [htag]
-  change (if (b == 0) = true then none else some (rem - 1, s >>> 64, a / b :: rest)) = _
-  rw [beq_false_of_ne hb, ite_eq_right (by decide)]
-
-private theorem stepRpnRat_tag6 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 6) :
-    stepRpnRat rem s (a :: rest) =
-      some (rem - 2, (s >>> 64) >>> 64, (a ^ ((s >>> 64) &&& mask64)) :: rest) := by
-  unfold stepRpnRat
-  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_trans (by decide) hrem))]; dsimp only; rw [htag]
-  change (if rem - 1 < 1 then none
-    else some (rem - 1 - 1, s >>> 64 >>> 64, a ^ (s >>> 64 &&& mask64) :: rest)) = _
-  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_sub_of_add_le hrem)), Nat.sub_sub]
-
-private theorem stepRpnRat_tag7 {rem s : Nat} {a : Rat} {rest : List Rat} (hrem : 2 ≤ rem)
-    (htag : (s &&& mask64) &&& 255 = 7)
-    (hdiv0 : ¬ ((BitVec.ofNat 64 ((s >>> 64) &&& mask64)).toInt < 0 ∧ a = 0)) :
-    stepRpnRat rem s (a :: rest) =
-      some (rem - 2, (s >>> 64) >>> 64,
-        (a ^ (BitVec.ofNat 64 ((s >>> 64) &&& mask64)).toInt) :: rest) := by
-  unfold stepRpnRat
-  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_trans (by decide) hrem))]; dsimp only; rw [htag]
-  change (if rem - 1 < 1 then none else
-    if (decide ((BitVec.ofNat 64 (s >>> 64 &&& mask64)).toInt < 0) && (a == 0)) = true then none
-    else some (rem - 1 - 1, s >>> 64 >>> 64,
-      a ^ (BitVec.ofNat 64 (s >>> 64 &&& mask64)).toInt :: rest)) = _
-  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_sub_of_add_le hrem))]
-  have hc : (decide ((BitVec.ofNat 64 (s >>> 64 &&& mask64)).toInt < 0) && (a == 0)) = false := by
-    by_cases h1 : (BitVec.ofNat 64 (s >>> 64 &&& mask64)).toInt < 0
-    · rw [decide_eq_true h1, Bool.true_and, beq_false_of_ne (fun h => hdiv0 ⟨h1, h⟩)]
-    · rw [decide_eq_false h1, Bool.false_and]
-  rw [hc, ite_eq_right (by decide), Nat.sub_sub]
-
 /-! ## 2. Parametric Step Combinators & Tag Dispatch Helpers -/
 
 public theorem wp_step_cmp_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -948,11 +897,6 @@ public theorem bv64_words_addr (base idx : BitVec 64) :
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64), Nat.mul_comm]
-
-private theorem bv64_add_two_small {a b : BitVec 64} (ha : a.toNat < 2 ^ 63)
-    (hb : b.toNat < 2 ^ 63) : (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add,
-    Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add ha hb) (by decide))]
 
 public theorem eval_tag9_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {wXs stk : List (BitVec 64)} {wordsPtr nWords stkPtr maxStk pos pos1 sp ld tag : Val i64}
