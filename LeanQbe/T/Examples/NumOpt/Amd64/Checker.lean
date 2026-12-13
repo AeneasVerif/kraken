@@ -190,6 +190,54 @@ public theorem bwenCheckerX64_primal_dist_sq_le {R : Type u} [ArchimedeanField R
     bwenCheckerX64_duality_sound hdom hret hrc hi hpBytes hdecP hcBytes hdecC
   exact P.primal_dist_sq_le_of_rat_opt hβ hsβ hgap hStar hsStar hmin hρPos hρ
 
+/-- **Closed x86-64 `byteSem` → `[ArchimedeanField R]` Gap-Safe `screen[p]` Soundness
+(`<= std3`):** -/
+public theorem bwenCheckerX64_screen_archimedean {R : Type u} [ArchimedeanField R]
+    {workLen : Nat} {ins : NativeInputs} {obs : NativeObs}
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {ci : CertInput}
+    (hdom : bwenCheckerDom workLen ins = true)
+    (hret : bwenCheckerImg.Returns byteSem "bwen_check_bytes" (bwenCheckerAbi workLen) ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1]) (hdecC : decodeCertWords P.n P.p cws = some ci)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ θ : RVec P.n,
+      ∀ (rad : Rat) (scrBs : List (BitVec 8)),
+        0 ≤ rad → 2 * ci.tol ≤ ratSq rad → ScreenFlagCert P θ rad scrBs →
+        ∀ (βstar : Fin P.p → R) (sStar : Fin P.effNg → R),
+          P.BoxFeasR βstar → P.NormBoundsR βstar sStar →
+          (∀ γ sγ, P.BoxFeasR γ → P.NormBoundsR γ sγ → P.objR βstar sStar ≤ P.objR γ sγ) →
+          ∀ j : Fin P.p,
+            (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+            (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = ofRat l) ∧
+            (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = ofRat h) :=
+  bwen_checker_screen_archimedean
+    (bwenCheckerReal.returns (P := bwenCheckerProc workLen) List.mem_cons_self hdom hret)
+    hrc hi hpBytes hdecP hcBytes hdecC hbwen
+
+/-- **Closed x86-64 `byteSem` Rational Gap-Safe `screen[p]` Soundness (`<= std3`):** -/
+public theorem bwenCheckerX64_screen_sound {workLen : Nat} {ins : NativeInputs} {obs : NativeObs}
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {ci : CertInput}
+    (hdom : bwenCheckerDom workLen ins = true)
+    (hret : bwenCheckerImg.Returns byteSem "bwen_check_bytes" (bwenCheckerAbi workLen) ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1]) (hdecC : decodeCertWords P.n P.p cws = some ci)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ θ : RVec P.n,
+      ∀ (rad : Rat) (scrBs : List (BitVec 8)),
+        0 ≤ rad → 2 * ci.tol ≤ ratSq rad → ScreenFlagCert P θ rad scrBs →
+        ∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+          P.BoxFeas βstar → P.NormBounds βstar sStar →
+          (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+          ∀ j : Fin P.p,
+            (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+            (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = l) ∧
+            (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = h) :=
+  bwen_checker_screen_sound
+    (bwenCheckerReal.returns (P := bwenCheckerProc workLen) List.mem_cons_self hdom hret)
+    hrc hi hpBytes hdecP hcBytes hdecC hbwen
+
 #assert_std3 bwenCheckerReal
 #assert_std3 bwenCheckerX64_spec
 #assert_std3 bwenCheckerOutX64_spec
@@ -199,5 +247,7 @@ public theorem bwenCheckerX64_primal_dist_sq_le {R : Type u} [ArchimedeanField R
 #assert_std3 bwenCheckerX64_unified_dual_sphere
 #assert_std3 bwenCheckerX64_archimedean_opt
 #assert_std3 bwenCheckerX64_primal_dist_sq_le
+#assert_std3 bwenCheckerX64_screen_archimedean
+#assert_std3 bwenCheckerX64_screen_sound
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Checker

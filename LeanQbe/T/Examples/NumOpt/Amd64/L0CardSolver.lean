@@ -44,6 +44,7 @@ open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 public theorem bwenL0CardSolverImg_ok :
@@ -539,5 +540,185 @@ public theorem bwenL0CardSolverX64_archimedean_global_opt {R : Type u} [Archimed
 #assert_std3 bwenL0CardPathX64_sound
 #assert_std3 bwenL0CardSolverX64_archimedean_topm_rashomon
 #assert_std3 bwenL0CardSolverX64_archimedean_global_opt
+
+/-! ## Closed Host-Free x86-64 `byteSem` Completeness & Total Termination (`M = 1`, Zero `hRun`) -/
+
+/-- Closed host-free x86-64 `byteSem` completeness realization of `bwenL0CardCompleteUnit`,
+reusing the exact linked 55-function machine-code image `bwenL0CardSolverImg` and
+`bwenL0CardSolverCert` verbatim (`<= std3`). -/
+@[expose] public noncomputable def bwenL0CardCompleteReal :
+    Realization byteSem bwenL0CardCompleteUnit :=
+  realizeLinked_inlinePlan bwenL0CardCompleteUnit Convex.numOptInlPlan
+    bwenL0CardSolverCert (by decide)
+    bwenL0CardSolverImg
+    ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes",
+     "bwen_l0_card_solve_arena", "bwen_l0_card_path_arena"]
+    bwenL0CardSolverImg_ok
+    bwenL0CardSolverImg.hostOf bwenL0CardSolverImg.loaded
+    bwenL0CardSolver_abiClean bwenL0CardSolver_noBareRelLabel
+
+/-- Closed host-free **`hRun`-free** x86-64 completeness `CodeImage.Spec` (`byteSem`) for
+`bwen_l0_card_solve_arena` on `bwenL0CardSolverImg` (`<= std3`). -/
+public theorem bwenL0CardSolverX64_complete_arena_spec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0CardSolverImg.Spec byteSem (bwenL0CardSolverDom workLen outLen)
+      "bwen_l0_card_solve_arena"
+      (bwenL0CardSolverAbi workLen outLen) (bwenL0CardCompleteArenaPost workLen outLen) :=
+  bwenL0CardCompleteReal.lift
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    (bwenL0CardCompleteArena_callSpec workLen outLen hout)
+
+/-- **Closed x86-64 `byteSem` `hRun`-Free Completeness + Cardinality-Constrained Global
+Optimality (`bwenL0CardSolverX64_global_opt_complete_arena`, `M = 1`, `<= std3`):** -/
+public theorem bwenL0CardSolverX64_global_opt_complete_arena (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) {ins : Array (List UInt8)} {obs : NativeObs}
+    (hi : 1 < ins.size) {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hdom : bwenL0CardSolverDom workLen outLen ins = true)
+    (hret : bwenL0CardSolverImg.Returns byteSem "bwen_l0_card_solve_arena"
+      (bwenL0CardSolverAbi workLen outLen) ins obs)
+    (hPre : BwenL0CardCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit maxNodesBit flagsBit kBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+      L0CardValidProb P lam0 ∧
+      cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+      cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (flagsBit &&& 8#64) = 0#64 ∧
+      ((flagsBit >>> 8) &&& 255#64).toNat = 1 ∧
+      kBit.toNat ≤ P.p ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+      f64IsFinite (ows.getD 1 0#64) = true ∧
+      f64IsFinite (ows.getD 2 0#64) = true ∧
+      f64IsFinite (ows.getD 3 0#64) = true ∧
+      ows.getD 6 0#64 = 1#64 ∧ ows.getD 7 0#64 = 1#64 ∧
+      pHiWs.length = 1 ∧ pBetaWs.length = P.p ∧ PoolWordsFinite P.p 1 pHiWs pBetaWs ∧
+      let mode := decodeCardMode flagsBit kBit.toNat
+      let pool := decodePool P.p pHiWs pBetaWs 1
+      P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
+      unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
+      ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
+        pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
+        unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit :=
+  l0_card_global_opt_complete_arena workLen outLen hout hi hpBytes hdecP houtFit
+    (bwenL0CardCompleteReal.returns (P := bwenL0CardCompleteArenaProc workLen outLen hout)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdom hret) hPre
+
+/-- **Closed x86-64 Total Termination + Guaranteed `obs.rc = 1#64` + Cardinality-Constrained
+Global Optimality (`bwenL0CardSolverX64_total_global_opt`, ZERO `hRun`, `M = 1`, `<= std3`):**
+On every admitted instance under `BwenL0CardCompletePre` (BOTH `.atMost K` & `.exact K`),
+`bwenL0CardSolverImg` is **guaranteed to halt** under closed host-free x86-64 `byteSem`,
+**guaranteed to return `obs.rc = 1#64`**, and produces a box- and cardinality-feasible globally
+`tol`-optimal solution! -/
+public theorem bwenL0CardSolverX64_total_global_opt (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hdom : bwenL0CardSolverDom workLen outLen ins = true)
+    (hPre : BwenL0CardCompletePre ins[0] ins[1] workLen) :
+    ∃ obs : NativeObs,
+      bwenL0CardSolverImg.Returns byteSem "bwen_l0_card_solve_arena"
+        (bwenL0CardSolverAbi workLen outLen) ins obs ∧
+      obs.rc = 1#64 ∧
+      ∃ (outBs : List UInt8) (cws ows pHiWs pBetaWs : List (BitVec 64))
+        (lam0 : RVec P.p) (tolBit maxNodesBit flagsBit kBit : BitVec 64),
+        obs.outs = #[outBs] ∧
+        bytes64 cws = ins[1] ∧
+        bytes64 ows = outBs.take bwenOutHdrBytes ∧
+        bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+        bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+        L0CardValidProb P lam0 ∧
+        cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+        cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+        f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+        (flagsBit &&& 8#64) = 0#64 ∧
+        ((flagsBit >>> 8) &&& 255#64).toNat = 1 ∧
+        kBit.toNat ≤ P.p ∧
+        (∀ j : Fin P.p,
+          f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+          f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+        ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+        f64IsFinite (ows.getD 1 0#64) = true ∧
+        f64IsFinite (ows.getD 2 0#64) = true ∧
+        f64IsFinite (ows.getD 3 0#64) = true ∧
+        ows.getD 6 0#64 = 1#64 ∧ ows.getD 7 0#64 = 1#64 ∧
+        pHiWs.length = 1 ∧ pBetaWs.length = P.p ∧ PoolWordsFinite P.p 1 pHiWs pBetaWs ∧
+        let mode := decodeCardMode flagsBit kBit.toNat
+        let pool := decodePool P.p pHiWs pBetaWs 1
+        P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
+        unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
+        ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
+          pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
+          unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit := by
+  obtain ⟨obs, hret, _, hpost⟩ := bwenL0CardCompleteReal.exists_returns
+    (P := bwenL0CardCompleteArenaProc workLen outLen hout)
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdom
+  exact ⟨obs, hret, l0_card_global_opt_complete_of_arena_post workLen outLen hi hpBytes hdecP
+    houtFit hpost hPre⟩
+
+/-- **Closed x86-64 Total Termination + `[ArchimedeanField R]` Cardinality-Constrained Global
+Optimality (`bwenL0CardSolverX64_total_archimedean_global_opt`, ZERO `hRun`, `M = 1`, `<= std3`):**
+On every admitted instance under `BwenL0CardCompletePre` (BOTH `.atMost K` & `.exact K`),
+`bwenL0CardSolverImg` halts unconditionally under closed x86-64 `byteSem`, returns `obs.rc = 1#64`,
+and certifies exact global cardinality-constrained `tol`-optimality over **any**
+`[ArchimedeanField R]` (Mathlib `ℝ`, constructive `CReal`, or `ℚ`)! -/
+public theorem bwenL0CardSolverX64_total_archimedean_global_opt
+    {R : Type u} [ArchimedeanField R]
+    (workLen outLen : Nat) (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hdom : bwenL0CardSolverDom workLen outLen ins = true)
+    (hPre : BwenL0CardCompletePre ins[0] ins[1] workLen) :
+    ∃ obs : NativeObs,
+      bwenL0CardSolverImg.Returns byteSem "bwen_l0_card_solve_arena"
+        (bwenL0CardSolverAbi workLen outLen) ins obs ∧
+      obs.rc = 1#64 ∧
+      ∃ (outBs : List UInt8) (cws ows pHiWs pBetaWs : List (BitVec 64))
+        (lam0 : RVec P.p) (hl0 : L0CardValidProb P lam0)
+        (tolBit flagsBit kBit : BitVec 64),
+        obs.outs = #[outBs] ∧
+        bytes64 cws = ins[1] ∧
+        bytes64 ows = outBs.take bwenOutHdrBytes ∧
+        bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+        bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+        cws.getD 0 0#64 = tolBit ∧ cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+        let L := cardToL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        let mode := decodeCardMode flagsBit kBit.toNat
+        let pool := decodePool P.p pHiWs pBetaWs 1
+        let β0R : Fin P.p → R := fun j => ofRat (pool.beta 0 j)
+        L.toBwenProblem.BoxFeasR β0R ∧ CardFeasR mode β0R ∧
+        L.objR β0R ≤ ofRat (pool.pHi 0) ∧
+        ∀ γ : Fin P.p → R, L.toBwenProblem.BoxFeasR γ → CardFeasR mode γ →
+          L.objR β0R - L.objR γ ≤ ofRat (f64ValRat tolBit) := by
+  obtain ⟨obs, hret, hrc, _, cws, _, _, _, _, _, _, flagsBit, _, _, hcBytes, _, _, _, _,
+    _, _, hc2, _, _, _, _, hM1, _⟩ :=
+    bwenL0CardSolverX64_total_global_opt workLen outLen hout hi hpBytes hdecP houtFit hdom hPre
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, lam0, hl0, tolBit, flagsBit', kBit,
+    houts, hows, hpHi, hpBeta, hc0, hc2', hc3, hbox, hcard, hobj, hopt⟩ :=
+    bwenL0CardSolverX64_archimedean_global_opt (R := R) workLen outLen hout hi hpBytes hdecP
+      hlo hhi hcurv hcBytes (by rw [hc2]; exact hM1) houtFit hdom hret hrc
+  exact ⟨obs, hret, hrc, outBs, cws, ows, pHiWs, pBetaWs, lam0, hl0, tolBit, flagsBit', kBit,
+    houts, hcBytes, hows, hpHi, hpBeta, hc0, hc2', hc3, hbox, hcard, hobj, hopt⟩
+
+#assert_std3 bwenL0CardCompleteReal
+#assert_std3 bwenL0CardSolverX64_complete_arena_spec
+#assert_std3 bwenL0CardSolverX64_global_opt_complete_arena
+#assert_std3 bwenL0CardSolverX64_total_global_opt
+#assert_std3 bwenL0CardSolverX64_total_archimedean_global_opt
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver

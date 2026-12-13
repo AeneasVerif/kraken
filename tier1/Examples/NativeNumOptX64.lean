@@ -195,7 +195,8 @@ run_meta do
      ``NumOptDemo.bwen_checker_out_empty_out_impossible,
      ``NumOptDemo.bwen_checker_corrupt_magic_impossible,
      ``NumOptDemo.bwen_checker_nan_tol_impossible,
-     ``NumOptDemo.bwen_checker_infeasible_box_beta_impossible]
+     ``NumOptDemo.bwen_checker_infeasible_box_beta_impossible,
+     ``NumOptDemo.bwen_checker_suboptimal_gap_impossible]
     (expectNativeOnX64 := true)
 
 #print axioms bwen_lasso_certified

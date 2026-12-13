@@ -1220,15 +1220,47 @@ private theorem coordConj_half_to_conjCoord_neg {n p : Nat} {B : BwenProblem n p
     · simp only [hz, show -y ≤ 0 by grind, ↓reduceIte, hsq]; grind
   rw [hyEq]; rw [hpen] at hf; grind
 
-private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    {v vBound lam a b : Rat} {vBit lamBit : BitVec 64}
-    (hvAbs : v.abs ≤ R.M_dual_v)
-    (hvGe : v ≤ f64ValRat vBit) (hvLe : f64ValRat vBit ≤ v + 2 * R.δ_dual_v)
+@[expose] public def coordConjDeltaGen (M_β M_lam M_ρ M_v δ_v : Rat) : Rat :=
+  4 * M_β * δ_v +
+  128 * u64 * (M_β * (M_v + M_lam) + M_ρ * ratSq M_β) +
+  128 * (M_β + M_ρ + 1) * eta64 + 128 * pow2Z (-870)
+
+@[expose] public def bwenCoordConjHiPGenCompSpec : Spec [i64, i64, f64, f64] [f64] :=
+  fun (probPtr, j, vLo, vHi, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+      (loVal hiVal : RVec P.p)
+      (hlo : ∀ c, P.lo c = some (loVal c)) (hhi : ∀ c, P.hi c = some (hiVal c))
+      (hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c)
+      (Reg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
+      (hj : j.toNat < P.p) (v M_v δ_v : Rat) (Rm : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ Rm) m ∧
+      ValidatedProb ps pb P ∧ Reg.RhoWellSeparated ∧
+      0 ≤ M_v ∧ M_v ≤ pow2Z 644 ∧ 0 ≤ δ_v ∧ δ_v ≤ pow2Z 616 ∧
+      f64IsFinite vLo = true ∧ f64IsFinite vHi = true ∧
+      v.abs ≤ M_v ∧
+      f64ValRat vLo ≤ v ∧ v ≤ f64ValRat vHi ∧
+      f64ValRat vHi - f64ValRat vLo ≤ 2 * δ_v ∧
+      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+      ∀ r : BitVec 64,
+        f64IsFinite r = true →
+        (∀ v' z : Rat, f64ValRat vLo ≤ v' → v' ≤ f64ValRat vHi →
+          loSat (P.lo ⟨j.toNat, hj⟩) z → hiSat (P.hi ⟨j.toNat, hj⟩) z →
+          v' * z ≤ P.penCoord ⟨j.toNat, hj⟩ z + f64ValRat r) →
+        B.conjCoord ⟨j.toNat, hj⟩ v ≤ f64ValRat r →
+        f64ValRat r ≤ B.conjCoord ⟨j.toNat, hj⟩ v +
+          coordConjDeltaGen Reg.M_β Reg.M_lam Reg.M_ρ M_v δ_v →
+        Q (r, ()) m
+
+private theorem coordConj_sub_to_δ_conj_gen {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    {v vBound lam a b M_v δ_v : Rat} {vBit lamBit : BitVec 64}
+    (hMv0 : 0 ≤ M_v) (hδv0 : 0 ≤ δ_v)
+    (hvAbs : v.abs ≤ M_v)
+    (hvGe : v ≤ f64ValRat vBit) (hvLe : f64ValRat vBit ≤ v + 2 * δ_v)
     (hlam0 : 0 ≤ f64ValRat lamBit) (hlamM : f64ValRat lamBit ≤ R.M_lam)
     (hlamEq : f64ValRat lamBit = lam)
-    (hMdv644 : R.M_dual_v ≤ pow2Z 644) (hδdv616 : R.δ_dual_v ≤ pow2Z 616)
+    (hMv644 : M_v ≤ pow2Z 644) (hδv616 : δ_v ≤ pow2Z 616)
     (ha0 : 0 ≤ a) (hab : a ≤ b) (hbM : b ≤ R.M_β) (hρ0 : 0 ≤ vBound) :
-    let M_c := (5 / 4) * (R.M_dual_v + R.M_lam) + 3 * R.δ_dual_v + 4 * eta64
+    let M_c := (5 / 4) * (M_v + R.M_lam) + 3 * δ_v + 4 * eta64
     (f64ValRat vBit - f64ValRat lamBit).abs ≤ pow2Z 950 ∧
     0 ≤ M_c ∧ M_c ≤ pow2Z 650 ∧
     ∀ barC : BitVec 64,
@@ -1240,19 +1272,19 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
         f64ValRat r ≤ halfConjExact (f64ValRat barC) vBound a b +
           64 * u64 * (R.M_β * M_c + R.M_ρ * ratSq R.M_β) +
           64 * (R.M_β + R.M_ρ + 1) * eta64 + 64 * pow2Z (-870) →
-        f64ValRat r ≤ halfConjExact (v - lam) vBound a b + R.δ_conj := by
+        f64ValRat r ≤ halfConjExact (v - lam) vBound a b +
+          coordConjDeltaGen R.M_β R.M_lam R.M_ρ M_v δ_v := by
   intro M_c
   have hu4 := u64_4_le_one_div_8
-  have hMdv0 := R.M_dual_v_nonneg; have hδdv0 := R.δ_dual_v_nonneg
   have hMlam0 := R.hMlam; have hMβ0 := R.hMβ; have hMρ0 := R.hMρ
   have hvlAbs : (f64ValRat vBit - f64ValRat lamBit).abs ≤
-    R.M_dual_v + 2 * R.δ_dual_v + R.M_lam := by
+    M_v + 2 * δ_v + R.M_lam := by
     rw [rat_abs_le_iff] at hvAbs ⊢; grind
   have hMcNN : 0 ≤ M_c := by dsimp only [M_c]; have := eta64_pos; grind
   have hMc650 : M_c ≤ pow2Z 650 := by
     have hlam644 : R.M_lam ≤ pow2Z 644 :=
       Rat.le_trans R.hNoOverflow.2.2.2.1 (pow2Z_le_of_le (by omega))
-    have hδ644 : R.δ_dual_v ≤ pow2Z 644 := Rat.le_trans hδdv616 (pow2Z_le_of_le (by omega))
+    have hδ644 : δ_v ≤ pow2Z 644 := Rat.le_trans hδv616 (pow2Z_le_of_le (by omega))
     have he644 : 4 * eta64 ≤ pow2Z 644 := by
       have h1 : 4 * eta64 = pow2Z (-1073) := by
         unfold eta64; rw [show (-1073 : Int) = (-1074) + 1 by omega, pow2Z_add_one,
@@ -1265,7 +1297,7 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
     have hle := pow2Z_le_of_le (show (647 : Int) ≤ 650 by omega)
     have := pow2Z_pos 644; dsimp only [M_c]; grind
   have h950 : (f64ValRat vBit - f64ValRat lamBit).abs ≤ pow2Z 950 := by
-    have hle : R.M_dual_v + 2 * R.δ_dual_v + R.M_lam ≤ M_c := by
+    have hle : M_v + 2 * δ_v + R.M_lam ≤ M_c := by
       dsimp only [M_c]; have := eta64_pos; grind
     exact Rat.le_trans (Rat.le_trans hvlAbs hle) (Rat.le_trans hMc650 (pow2Z_le_of_le (by omega)))
   refine ⟨h950, hMcNN, hMc650, fun barC hbarGe hbarLe => ?_⟩
@@ -1284,7 +1316,7 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
   have hLip := halfConjExact_lipschitz hρ0 ha0 hab hbM (c1 := v - lam) (c2 := f64ValRat barC)
     (by rw [← hlamEq]; grind)
   have hbarDiff : f64ValRat barC - (v - lam) ≤
-      2 * R.δ_dual_v + 4 * u64 * (R.M_dual_v + 2 * R.δ_dual_v + R.M_lam) + 4 * eta64 := by
+      2 * δ_v + 4 * u64 * (M_v + 2 * δ_v + R.M_lam) + 4 * eta64 := by
     have hm := Rat.mul_le_mul_of_nonneg_left hvlAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
     rw [← hlamEq]; grind
   have hmLip := Rat.mul_le_mul_of_nonneg_left hbarDiff hMβ0
@@ -1294,27 +1326,25 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
         pow2Z_add, pow2Z_ofNat_eq 8]; grind
     rw [h45, ← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
   have hmUδ := Rat.mul_le_mul_of_nonneg_right (by grind : 200 * u64 ≤ 1)
-    (Rat.mul_nonneg hMβ0 hδdv0)
+    (Rat.mul_nonneg hMβ0 hδv0)
   have hmUe := Rat.mul_le_mul_of_nonneg_right h256u (Rat.mul_nonneg hMβ0 (Rat.le_of_lt eta64_pos))
-  have h1NN := Rat.mul_nonneg hMβ0 hδdv0
+  have h1NN := Rat.mul_nonneg hMβ0 hδv0
   have h2NN :=
-    Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 (by grind : 0 ≤
-    R.M_dual_v + R.M_lam))
+    Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 (by grind : 0 ≤ M_v + R.M_lam))
   have h3NN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg R.M_β))
   have h4NN := Rat.mul_nonneg (by grind : 0 ≤ R.M_β + R.M_ρ + 1) (Rat.le_of_lt eta64_pos)
   have h5NN := pow2Z_pos (-870)
-  have hDist : R.M_β * (2 * R.δ_dual_v + 4 * u64 * (R.M_dual_v + 2 * R.δ_dual_v + R.M_lam) +
-    4 * eta64) =
-      2 * R.M_β * R.δ_dual_v + 4 * u64 * (R.M_β * (R.M_dual_v + R.M_lam)) +
-      (8 * u64) * (R.M_β * R.δ_dual_v) + 4 * R.M_β * eta64 := by grind
+  have hDist : R.M_β * (2 * δ_v + 4 * u64 * (M_v + 2 * δ_v + R.M_lam) + 4 * eta64) =
+      2 * R.M_β * δ_v + 4 * u64 * (R.M_β * (M_v + R.M_lam)) +
+      (8 * u64) * (R.M_β * δ_v) + 4 * R.M_β * eta64 := by grind
   have hDist2 : 64 * u64 * (R.M_β * M_c) =
-      80 * u64 * (R.M_β * (R.M_dual_v + R.M_lam)) +
-      (192 * u64) * (R.M_β * R.δ_dual_v) + (256 * u64) * (R.M_β * eta64) := by
+      80 * u64 * (R.M_β * (M_v + R.M_lam)) +
+      (192 * u64) * (R.M_β * δ_v) + (256 * u64) * (R.M_β * eta64) := by
     dsimp only [M_c]; grind
   have hmβE := Rat.mul_nonneg hMβ0 (Rat.le_of_lt eta64_pos)
   have hmρE := Rat.mul_nonneg hMρ0 (Rat.le_of_lt eta64_pos)
   have := eta64_pos
-  unfold BwenBoxRegime.δ_conj; grind
+  unfold coordConjDeltaGen; grind
 
 private theorem decodeLoBound_some_fin {w : BitVec 64} {r : Rat}
     (h : decodeLoBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
@@ -1339,24 +1369,26 @@ private theorem decodeHiBound_some_fin {w : BitVec 64} {r : Rat}
     · cases h
 
 set_option maxHeartbeats 500000 in
-/-- `bwen_coord_conj_hi_p` satisfies `bwenCoordConjHiPCompSpec` (`<= std3`, zero `sorry`). -/
-public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
+/-- `bwen_coord_conj_hi_p` satisfies `bwenCoordConjHiPGenCompSpec` for arbitrary shifted `w` bounds
+`M_v ≤ 2^644`, `δ_v ≤ 2^616` (`<= std3`, zero `sorry`). -/
+public theorem bwen_coord_conj_hi_p_gen_comp_wp (Γ : Env)
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
     (hHalf : Γ.Has "bwen_half_conj_hi" bwenHalfConjHiCompSpec) :
-    ∀ xs m Q X, bwenCoordConjHiPCompSpec xs m Q X →
+    ∀ xs m Q X, bwenCoordConjHiPGenCompSpec xs m Q X →
       Func.wp Γ bwen_coord_conj_hi_p_body xs m Q X := by
   rintro ⟨probPtr, j, vLo, vHi, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, hj, v, R, hm, hVal, hRhoSep,
-      hvloF, hvhiF, hvAbs, hvLoLe, hvHiGe, hvWidth, hQ⟩
+    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, hj, v, M_v, δ_v, R, hm, hVal, hRhoSep,
+      hMv0, hMdv644, hδv0, hδdv616, hvloF, hvhiF, hvAbs, hvLoLe, hvHiGe, hvWidth, hQ⟩
   unfold Func.wp bwen_coord_conj_hi_p_body
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
   let jF : Fin P.p := ⟨j.toNat, hj⟩
+  let δC := coordConjDeltaGen Reg.M_β Reg.M_lam Reg.M_ρ M_v δ_v
   have hQp : ∀ r : BitVec 64,
       (f64IsFinite r = true ∧
        (∀ v' z : Rat, f64ValRat vLo ≤ v' → v' ≤ f64ValRat vHi →
          loSat (P.lo jF) z → hiSat (P.hi jF) z → v' * z ≤ P.penCoord jF z + f64ValRat r) ∧
        B.conjCoord jF v ≤ f64ValRat r ∧
-       f64ValRat r ≤ B.conjCoord jF v + Reg.δ_conj) →
+       f64ValRat r ≤ B.conjCoord jF v + δC) →
       Q (r, ()) mem := fun r ⟨h1, h2, h3, h4⟩ => hQ r h1 h2 h3 h4
   clear hQ
   have hPp : ps.p.toNat = P.p := hVal.2.1
@@ -1370,12 +1402,11 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
   obtain ⟨hloF, hloV⟩ := decodeLoBound_some_fin hloDec
   obtain ⟨hhiF, hhiV⟩ := decodeHiBound_some_fin hhiDec
   have hloLeHi : loVal jF ≤ hiVal jF := B.hbox jF
-  obtain ⟨hMdv644, hδdv616⟩ := regime_M_dual_v_le_644 Reg
   have hFinish : BoxP (∀ r : BitVec 64,
       f64IsFinite r = true →
       (∀ v' z : Rat, f64ValRat vLo ≤ v' → v' ≤ f64ValRat vHi →
         loSat (P.lo jF) z → hiSat (P.hi jF) z → v' * z ≤ P.penCoord jF z + f64ValRat r) →
-      f64ValRat r ≤ B.conjCoord jF v + Reg.δ_conj →
+      f64ValRat r ≤ B.conjCoord jF v + δC →
       Q (r, ()) mem) := ⟨by
     intro r hrF hSnd hrUb
     obtain ⟨zStar, hzBox, hzEq⟩ := B.conjCoord_attained jF v
@@ -1420,7 +1451,7 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
             have hJpos : ∀ psiPos : BitVec 64,
                 (fcmpLeaf .ge .d hjW 0#64 = true →
                   f64IsFinite psiPos = true ∧
-                  f64ValRat psiPos ≤ B.conjCoord jF v + Reg.δ_conj ∧
+                  f64ValRat psiPos ≤ B.conjCoord jF v + δC ∧
                   ∀ v' z : Rat, f64ValRat vLo ≤ v' → v' ≤ f64ValRat vHi →
                     0 ≤ z → loSat (P.lo jF) z → hiSat (P.hi jF) z →
                     (v' - P.lamPos jF) * z - (P.rho jF / 2) * ratSq z ≤ f64ValRat psiPos) →
@@ -1433,7 +1464,7 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                   have hJneg : ∀ psiNeg : BitVec 64,
                       (fcmpLeaf .le .d lj 0#64 = true →
                         f64IsFinite psiNeg = true ∧
-                        f64ValRat psiNeg ≤ B.conjCoord jF v + Reg.δ_conj ∧
+                        f64ValRat psiNeg ≤ B.conjCoord jF v + δC ∧
                         ∀ v' y : Rat, f64ValRat vLo ≤ v' → v' ≤ f64ValRat vHi →
                           0 ≤ y → loSat (P.lo jF) (-y) → hiSat (P.hi jF) (-y) →
                           (-v' - P.lamNeg jF) * y - (P.rho jF / 2) * ratSq y ≤ f64ValRat psiNeg) →
@@ -1557,11 +1588,12 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                             -f64ValRat vLo :=
                             f64ValRat_neg vLo
                           have hSubPrep :=
-                            coordConj_sub_to_δ_conj Reg (v := -v) (vBound := B.rho jF)
+                            coordConj_sub_to_δ_conj_gen Reg (v := -v) (vBound := B.rho jF)
                             (lam := B.lamNeg jF) (a := f64ValRat aNeg) (b := -loVal jF)
+                            (M_v := M_v) (δ_v := δ_v)
                             (vBit := vLo ^^^ 0x8000000000000000#64) (lamBit :=
                               pb.lnWs.getD j.toNat 0#64)
-                            (by rw [rat_abs_neg]; exact hvAbs) (by rw [hnvloV]; grind)
+                            hMv0 hδv0 (by rw [rat_abs_neg]; exact hvAbs) (by rw [hnvloV]; grind)
                             (by rw [hnvloV]; grind) (by rw [hlnV]; exact (Reg.hlamNN jF).2)
                             (by rw [hlnV]; exact (Reg.hlam jF).2) hlnV hMdv644 hδdv616 hNegP.1
                               hNegP.2.1
@@ -1594,8 +1626,7 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                     (hHalf (barCn, pb.rhoWs[j.toNat]'(by omega),
                                     aNeg, (pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64,
                                       ()) mem _ X
-                                      ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v +
-                                        4 * eta64,
+                                      ⟨(5 / 4) * (M_v + Reg.M_lam) + 3 * δ_v + 4 * eta64,
                                         Reg.M_β, Reg.M_ρ, hbcF, hrhoEq.symm ▸ hrhoF,
                                       haNegF, hbNegF, hSubPrep.2.1, hSubPrep.2.2.1, hbcAbs,
                                       Reg.hMβ, Reg.hNoOverflow.2.2.1, hNegP.1,
@@ -1681,10 +1712,11 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                     apply hJ (aPos, ()) mem
                     have hPosP := coordConj_half_to_conjCoord_pos (B := B) jF v (f64ValRat aPos)
                       haPosEq hhiNN
-                    have hSubPrep := coordConj_sub_to_δ_conj Reg (v := v) (vBound := B.rho jF)
+                    have hSubPrep := coordConj_sub_to_δ_conj_gen Reg (v := v) (vBound := B.rho jF)
                       (lam := B.lamPos jF) (a := f64ValRat aPos) (b := hiVal jF)
+                      (M_v := M_v) (δ_v := δ_v)
                       (vBit := vHi) (lamBit := pb.lpWs.getD j.toNat 0#64)
-                      hvAbs hvHiGe (by grind) (by rw [hlpV]; exact (Reg.hlamNN jF).1)
+                      hMv0 hδv0 hvAbs hvHiGe (by grind) (by rw [hlpV]; exact (Reg.hlamNN jF).1)
                       (by rw [hlpV]; exact (Reg.hlam jF).1) hlpV hMdv644 hδdv616 hPosP.1 hPosP.2.1
                       (by have h1 : (hiVal jF).abs ≤ Reg.M_β := (Reg.hbox jF).2
                           rw [rat_abs_le_iff] at h1; grind) (B.hrho jF)
@@ -1703,8 +1735,7 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                               aPos, pb.hiWs[j.toNat]'(by omega), ())) rfl
                               (hHalf (barCp, pb.rhoWs[j.toNat]'(by omega),
                               aPos, pb.hiWs[j.toNat]'(by omega), ()) mem _ X
-                                ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v +
-                                  4 * eta64,
+                                ⟨(5 / 4) * (M_v + Reg.M_lam) + 3 * δ_v + 4 * eta64,
                                   Reg.M_β, Reg.M_ρ, hbcF, hrhoEq.symm ▸ hrhoF,
                                 haPosF, hhiEq.symm ▸ hhiF, hSubPrep.2.1, hSubPrep.2.2.1, hbcAbs,
                                 Reg.hMβ, Reg.hNoOverflow.2.2.1, hPosP.1,
@@ -1766,6 +1797,23 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
         · tactic => exact False.elim (not_iv_is_finite_false hvloF (by assumption))
 
 #assert_std3 bwen_half_conj_hi_comp_wp
+#assert_std3 bwen_coord_conj_hi_p_gen_comp_wp
+
+/-- `bwen_coord_conj_hi_p` satisfies `bwenCoordConjHiPCompSpec` (`<= std3`, zero `sorry`). -/
+public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
+    (hSubHi : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
+    (hHalf : Γ.Has "bwen_half_conj_hi" bwenHalfConjHiCompSpec) :
+    ∀ xs m Q X, bwenCoordConjHiPCompSpec xs m Q X →
+      Func.wp Γ bwen_coord_conj_hi_p_body xs m Q X := by
+  rintro ⟨probPtr, j, vLo, vHi, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, hj, v, R, hm, hVal, hRhoSep,
+      hvloF, hvhiF, hvAbs, hvLoLe, hvHiGe, hvWidth, hQ⟩
+  obtain ⟨hMdv644, hδdv616⟩ := regime_M_dual_v_le_644 Reg
+  exact bwen_coord_conj_hi_p_gen_comp_wp Γ hSubHi hHalf (probPtr, j, vLo, vHi, ()) mem Q X
+    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, hj, v, Reg.M_dual_v, Reg.δ_dual_v, R,
+      hm, hVal, hRhoSep, Reg.M_dual_v_nonneg, hMdv644, Reg.δ_dual_v_nonneg, hδdv616,
+      hvloF, hvhiF, hvAbs, hvLoLe, hvHiGe, hvWidth, hQ⟩
+
 #assert_std3 bwen_coord_conj_hi_p_comp_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualHalfCoordComp

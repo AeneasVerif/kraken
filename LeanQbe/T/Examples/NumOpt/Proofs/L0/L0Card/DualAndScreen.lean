@@ -785,6 +785,146 @@ private c0_subexpr! cardNdlLoopSub from bwen_l0_card_node_dual_lower_body at
    to_jnz 1, jnzT, to_call "iv_norm2_sq_f64", callSkip 1, to_jnz 1, jnzT,
    to_call "f64_mul_hi", callSkip 1, to_call "f64_sub_lo", callSkip 1, to_jnz 1, jnzT]
 
+private c0_subexpr! cardNdlExitSub from cardNdlLoopSub at
+  [to_group 1, body 0, to_jnz 1, jnzF, to_jnz 1, jnzF]
+
+private theorem card_ndl_exit_wp (Γ : Env)
+    (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    {probPtr lam0Ptr stPtr kBV muBit dualFitLo flBV cjBV k1BV : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {lam0Ws thetaWs cjWs : List (BitVec 64)} {curBs : List (BitVec 8)}
+    {st0 : BwenL0CardStateStruct} {cert2 : BwenCertOutStruct}
+    {R : Mem 64 → Prop} {mL : Mem 64} {Q : Post [.bool]} {X : XPost}
+    (hL0Val : L0CardValidProb P lam0)
+    (hkLe : kBV.toNat ≤ P.p) (hk1LeK : k1BV.toNat ≤ kBV.toNat)
+    (hk1EqFull : k1BV.toNat = nodeFixed1Count (decodeAssign P.p curBs))
+    (hConj : ConjBounds P (decodeAssign P.p curBs)
+      (fun i => f64ValRat (thetaWs.getD i.val 0#64)) cjWs)
+    (hMuF : f64IsFinite muBit = true) (hMuNN : 0 ≤ f64ValRat muBit)
+    (hDualFitLe : f64ValRat dualFitLo ≤
+      dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
+      (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
+    (hFlLe : f64ValRat flBV ≤
+      rangeSum 0 P.p (fun k : Fin P.p => if decodeAssign P.p curBs k = .fixed1 then lam0 k else 0))
+    (hCjGe : rangeSum 0 P.p (fun k : Fin P.p =>
+      match decodeAssign P.p curBs k with
+      | .fixed0 => 0
+      | .fixed1 => f64ValRat (cjWs.getD k.val 0#64)
+      | .undec => max 0 (f64ValRat (cjWs.getD k.val 0#64) - lam0 k - f64ValRat muBit)) ≤
+      f64ValRat cjBV)
+    (hmL : (array64 stPtr [cert2.D_lo, cert2.P_hi, cert2.gap_hi, cert2.rad_hi,
+        cert2.tmp_lo, cert2.tmp_hi, cert2.certified, cert2.screenedCount, cert2.errCode,
+        st0.pPoolPHi, st0.pPoolBeta, st0.pBetaCand, st0.pThetaCand, st0.pRCand, st0.pWork2n,
+        st0.pCjBuf, st0.pGBuf, st0.pCurAssign, st0.pStackBuf, st0.cardK, st0.poolM,
+        st0.poolLen, st0.minDLo, st0.nodesExplored] ⋆
+      array64 lam0Ptr lam0Ws ⋆ array64 st0.pCjBuf cjWs ⋆
+      array (t := i8) st0.pCurAssign curBs ⋆
+      (ProbMem probPtr ps pb ⋆ array64 st0.pThetaCand thetaWs ⋆ R)) mL)
+    (hRetErr : ∀ (e d : BitVec 64) (mE : Mem 64),
+      (array64 stPtr [d, cert2.P_hi, cert2.gap_hi, cert2.rad_hi,
+          cert2.tmp_lo, cert2.tmp_hi, cert2.certified, cert2.screenedCount, e,
+          st0.pPoolPHi, st0.pPoolBeta, st0.pBetaCand, st0.pThetaCand, st0.pRCand, st0.pWork2n,
+          st0.pCjBuf, st0.pGBuf, st0.pCurAssign, st0.pStackBuf, st0.cardK, st0.poolM,
+          st0.poolLen, st0.minDLo, st0.nodesExplored] ⋆
+        array64 lam0Ptr lam0Ws ⋆ array64 st0.pCjBuf cjWs ⋆
+        array (t := i8) st0.pCurAssign curBs ⋆
+        (ProbMem probPtr ps pb ⋆ array64 st0.pThetaCand thetaWs ⋆ R)) mE →
+      Q (false, ()) mE)
+    (hQ : ∀ (ok : Bool) (cert' : BwenCertOutStruct) (m' : Mem 64),
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        BwenL0CardStateMem stPtr { st0 with cert := cert' } ⋆
+        array64 st0.pThetaCand thetaWs ⋆ array64 st0.pCjBuf cjWs ⋆
+        array (t := i8) st0.pCurAssign curBs ⋆ R) m' →
+      (ok = true →
+        f64IsFinite cert'.D_lo = true ∧
+        f64IsFinite muBit = true ∧ 0 ≤ f64ValRat muBit ∧
+        L0CardNodeDualCert P lam0 (decodeAssign P.p curBs) kBV.toNat
+          (fun i => f64ValRat (thetaWs.getD i.val 0#64))
+          (f64ValRat muBit) (f64ValRat cert'.D_lo)
+          (fun j => f64ValRat (cjWs.getD j.val 0#64))) →
+      Q (ok, ()) m') :
+    wp Γ Q X (cardNdlExitSub stPtr kBV muBit dualFitLo flBV cjBV k1BV) mL := by
+  let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+  let C : Fin P.p → Rat := fun j => f64ValRat (cjWs.getD j.val 0#64)
+  let assign := decodeAssign P.p curBs
+  let μ : Rat := f64ValRat muBit
+  have hPpMax : P.p ≤ l0CardMaxP := hL0Val.2.2.1
+  unfold cardNdlExitSub
+  sym =>
+    fsteps_nogrp
+    fcall hMulHi; rename_i rMuHi hMul
+    fsteps_nogrp
+    · -- finite `rMuHi`
+      ftactic =>
+        have hrMuF : f64IsFinite rMuHi = true :=
+          (f64IsFinite_iff_expMask _).mpr (by assumption)
+        sym =>
+          fcall hAddHi; rename_i subHi hAddSub
+          fcall hAddLo; rename_i baseLo hAddBase
+          fcall hSubLo; rename_i dLoBit hSubD
+          fsteps_nogrp
+          · -- finite `D_lo` -> certified!
+            tactic =>
+              have hrLt53 : kBV.toNat - k1BV.toNat < 2 ^ 53 := by
+                unfold l0CardMaxP at hPpMax; omega
+              have hrExact := uitofp64_exact_lt_2_53 (kBV.toNat - k1BV.toNat) hrLt53
+              have hdLoF : f64IsFinite dLoBit = true :=
+                (f64IsFinite_iff_expMask _).mpr (by assumption)
+              obtain ⟨hBaseF, hSubF, hSubDLe⟩ := hSubD hdLoF
+              obtain ⟨_, _, hBaseLe⟩ := hAddBase hBaseF
+              obtain ⟨_, _, hSubGe⟩ := hAddSub hSubF
+              obtain ⟨_, _, hMulGe⟩ := hMul hrMuF
+              have hrEq : f64ValRat (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64
+                  (kBV.toNat - k1BV.toNat : Nat))) = ((kBV.toNat - nodeFixed1Count assign : Nat) :
+                    Rat) := by
+                rw [← hk1EqFull]; exact hrExact.2
+              rw [hrEq] at hMulGe
+              have hFlFull : finSum (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) =
+                  rangeSum 0 P.p (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) := by
+                unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
+              have hCjFull : finSum (fun k : Fin P.p =>
+                  match assign k with | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0
+                    k - μ)) =
+                  rangeSum 0 P.p (fun k : Fin P.p =>
+                    match assign k with | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k -
+                      lam0 k - μ)) := by
+                unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
+              have hDLe : f64ValRat dLoBit ≤ dot P.y θ - (1 / 2) * normSq θ -
+                  ((kBV.toNat - nodeFixed1Count assign : Nat) : Rat) * μ +
+                  finSum (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) -
+                  finSum (fun k : Fin P.p => match assign k with
+                    | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0 k - μ)) := by
+                rw [hFlFull, hCjFull]
+                dsimp only [θ, μ] at hDualFitLe hMulGe ⊢
+                generalize dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
+                    (1 / 2 : Rat) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64))
+                      = fitR at hDualFitLe ⊢
+                generalize rangeSum 0 P.p (fun k : Fin P.p => if assign k = .fixed1 then lam0 k
+                  else 0) = flR at hFlLe ⊢
+                generalize rangeSum 0 P.p (fun k : Fin P.p => match assign k with
+                    | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0 k - f64ValRat
+                      muBit)) = cjR at hCjGe ⊢
+                generalize ((kBV.toNat - nodeFixed1Count assign : Nat) : Rat) * f64ValRat muBit =
+                  rmuR at hMulGe ⊢
+                grind
+              refine hQ true { cert2 with D_lo := dLoBit } _ ?_ fun _ =>
+                ⟨hdLoF, hMuF, hMuNN, fun k hk => (hConj k hk).2, hMuNN,
+                  by rw [← hk1EqFull]; exact hk1LeK, hDLe⟩
+              unfold BwenL0CardStateMem BwenL0CardStateStruct.toWords BwenCertOutStruct.toWords
+              simp only [List.cons_append, List.nil_append]
+              framecalc
+          · -- non-finite `D_lo`
+            tactic =>
+              exact hRetErr bwenErrDualNonfin ivNInfBits _
+                (by dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc)
+    · -- non-finite `rMuHi`
+      tactic =>
+        exact hRetErr bwenErrDualNonfin ivNInfBits _
+          (by dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc)
+
 private theorem card_ndl_loop_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
@@ -807,7 +947,7 @@ private theorem card_ndl_loop_wp (Γ : Env)
     (hConj : ConjBounds P (decodeAssign P.p curBs)
       (fun i => f64ValRat (thetaWs.getD i.val 0#64)) cjWs)
     (hMuF : f64IsFinite muBit = true) (hMuNN : 0 ≤ f64ValRat muBit)
-    (hDualFitF : f64IsFinite dualFitLo = true)
+    (_hDualFitF : f64IsFinite dualFitLo = true)
     (hDualFitLe : f64ValRat dualFitLo ≤
       dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
       (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
@@ -1121,80 +1261,16 @@ private theorem card_ndl_loop_wp (Γ : Env)
           exact hRetErr bwenErrDualInfeas ivNInfBits _
             (by dsimp only [bwenErrDualInfeas, ivNInfBits]; framecalc)
       · -- exit loop (`j = p`, `k1 <= K`)
-        fcall hMulHi; rename_i rMuHi hMul
-        fsteps_nogrp
-        · -- finite `rMuHi`
-          fcall hAddHi; rename_i subHi hAddSub
-          fcall hAddLo; rename_i baseLo hAddBase
-          fcall hSubLo; rename_i dLoBit hSubD
-          fsteps_nogrp
-          · -- finite `D_lo` -> certified!
-            tactic =>
-              have hjEq : j.toNat = P.p := by omega
-              have hk1EqFull : k1BV.toNat = nodeFixed1Count assign := by
-                rw [hk1Eq, hjEq, finCount_range_full]; rfl
-              have hk1LeK : k1BV.toNat ≤ kBV.toNat := by
-                have hng : ¬(kBV.toNat < k1BV.toNat) := by assumption
-                omega
-              have hrLt53 : kBV.toNat - k1BV.toNat < 2 ^ 53 := by
-                unfold l0CardMaxP at hPpMax; omega
-              have hrExact := uitofp64_exact_lt_2_53 (kBV.toNat - k1BV.toNat) hrLt53
-              have hdLoF : f64IsFinite dLoBit = true :=
-                (f64IsFinite_iff_expMask _).mpr (by assumption)
-              have hrMuF : f64IsFinite rMuHi = true :=
-                (f64IsFinite_iff_expMask _).mpr (by assumption)
-              obtain ⟨hBaseF, hSubF, hSubDLe⟩ := hSubD hdLoF
-              obtain ⟨_, _, hBaseLe⟩ := hAddBase hBaseF
-              obtain ⟨_, _, hSubGe⟩ := hAddSub hSubF
-              obtain ⟨_, _, hMulGe⟩ := hMul hrMuF
-              have hrEq : f64ValRat (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64
-                  (kBV.toNat - k1BV.toNat : Nat))) = ((kBV.toNat - nodeFixed1Count assign : Nat) :
-                    Rat) := by
-                rw [← hk1EqFull]; exact hrExact.2
-              rw [hrEq] at hMulGe
-              have hFlFull : finSum (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) =
-                  rangeSum 0 P.p (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) := by
-                unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
-              have hCjFull : finSum (fun k : Fin P.p =>
-                  match assign k with | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0
-                    k - μ)) =
-                  rangeSum 0 P.p (fun k : Fin P.p =>
-                    match assign k with | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k -
-                      lam0 k - μ)) := by
-                unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
-              rw [hjEq] at hFlLe hCjGe
-              have hDLe : f64ValRat dLoBit ≤ dot P.y θ - (1 / 2) * normSq θ -
-                  ((kBV.toNat - nodeFixed1Count assign : Nat) : Rat) * μ +
-                  finSum (fun k : Fin P.p => if assign k = .fixed1 then lam0 k else 0) -
-                  finSum (fun k : Fin P.p => match assign k with
-                    | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0 k - μ)) := by
-                rw [hFlFull, hCjFull]
-                dsimp only [θ, μ] at hDualFitLe hMulGe ⊢
-                generalize dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-                    (1 / 2 : Rat) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64))
-                      = fitR at hDualFitLe ⊢
-                generalize rangeSum 0 P.p (fun k : Fin P.p => if assign k = .fixed1 then lam0 k
-                  else 0) = flR at hFlLe ⊢
-                generalize rangeSum 0 P.p (fun k : Fin P.p => match assign k with
-                    | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0 k - f64ValRat
-                      muBit)) = cjR at hCjGe ⊢
-                generalize ((kBV.toNat - nodeFixed1Count assign : Nat) : Rat) * f64ValRat muBit =
-                  rmuR at hMulGe ⊢
-                grind
-              refine hQ true { cert2 with D_lo := dLoBit } _ ?_ fun _ =>
-                ⟨hdLoF, hMuF, hMuNN, fun k hk => (hConj k hk).2, hMuNN,
-                  by rw [← hk1EqFull]; exact hk1LeK, hDLe⟩
-              unfold BwenL0CardStateMem BwenL0CardStateStruct.toWords BwenCertOutStruct.toWords
-              simp only [List.cons_append, List.nil_append]
-              framecalc
-          · -- non-finite `D_lo`
-            tactic =>
-              exact hRetErr bwenErrDualNonfin ivNInfBits _
-                (by dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc)
-        · -- non-finite `rMuHi`
-          tactic =>
-            exact hRetErr bwenErrDualNonfin ivNInfBits _
-              (by dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc)
+        ftactic =>
+          have hjEq : j.toNat = P.p := by omega
+          have hk1EqFull : k1BV.toNat = nodeFixed1Count assign := by
+            rw [hk1Eq, hjEq, finCount_range_full]; rfl
+          have hk1LeK : k1BV.toNat ≤ kBV.toNat := by
+            have hng : ¬(kBV.toNat < k1BV.toNat) := by assumption
+            omega
+          rw [hjEq] at hFlLe hCjGe
+          exact card_ndl_exit_wp Γ hAddLo hAddHi hSubLo hMulHi hL0Val hkLe hk1LeK hk1EqFull
+            hConj hMuF hMuNN hDualFitLe hFlLe hCjGe hm2Exp hRetErr hQ
 
 public theorem bwen_l0_card_node_dual_lower_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)

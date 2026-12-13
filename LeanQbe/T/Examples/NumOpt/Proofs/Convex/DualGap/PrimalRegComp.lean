@@ -45,6 +45,7 @@ open Float.Model
 private structure BoxP (P : Prop) : Prop where
   unbox : P
 
+public section
 c0_subexpr! puResSub from bwen_primal_upper_body at
   [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
 
@@ -56,6 +57,7 @@ c0_subexpr! puRegSub from puFitSub at
    to_group, entry, to_jnz, jnzT, to_jnz, jnzT,
    to_group, entry, to_jnz, jnzT, to_jnz, jnzT,
    to_jnz, jnzT, to_group, body 0]
+end
 
 private c0_subexpr! puGrpInnerSub from puRegSub at
   [to_group, body 0, to_group, body 0, to_jnz, jnzT,

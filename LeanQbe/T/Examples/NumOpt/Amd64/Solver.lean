@@ -275,13 +275,109 @@ public theorem bwenVerifiedSolverX64_primal_dist_sq_le {R : Type u} [Archimedean
     hStar hsStar hmin hρPos hρ
   exact ⟨outBs, betaWs, houts, hbl, hbb, hfin, hdist⟩
 
+/-- Closed host-free x86-64 `byteSem` realization of `bwenVerifiedSolverScreenUnit` (`58` fns,
+reusing `bwenVerifiedSolverCert` & `bwenVerifiedSolverImg` verbatim with zero re-linking!). -/
+@[expose] public noncomputable def bwenVerifiedSolverScreenReal :
+    Realization byteSem bwenVerifiedSolverScreenUnit :=
+  realizeLinked_inlinePlan bwenVerifiedSolverScreenUnit numOptInlPlan bwenVerifiedSolverCert
+    (by decide) bwenVerifiedSolverImg
+    ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes", "bwen_verified_solve_arena"]
+    bwenVerifiedSolverImg_ok
+    bwenVerifiedSolverImg.hostOf bwenVerifiedSolverImg.loaded
+    bwenVerifiedSolver_abiClean bwenVerifiedSolver_noBareRelLabel
+
+/-- Closed host-free x86-64 `CodeImage.Spec` (`byteSem`) for `bwen_verified_solve_arena` carrying
+certified Gap-Safe `screen[0..p)` soundness! -/
+public theorem bwenVerifiedSolverX64_screen_arena_spec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenVerifiedSolverImg.Spec byteSem (bwenVerifiedSolverDom workLen outLen)
+      "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) (bwenVerifiedSolverScreenArenaPost outLen) :=
+  bwenVerifiedSolverScreenReal.lift
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    (bwenVerifiedSolverScreenArena_callSpec workLen outLen hout)
+
+/-- **Closed x86-64 `byteSem` → `[ArchimedeanField R]` Gap-Safe `screen[0..p)` Soundness
+(`<= std3`):** whenever `bwenVerifiedSolverImg` returns `obs.rc = 1#64` at
+`"bwen_verified_solve_arena"`, the output bytes `screen[0..p)` at
+`outBs[64 + 8*p + 8*n .. +p)` are provably exact for EVERY global minimizer `(β*, s*)` over
+**any** `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)! -/
+public theorem bwenVerifiedSolverX64_screen_archimedean {R : Type u} [ArchimedeanField R]
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs} {obs : NativeObs} {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (hdom : bwenVerifiedSolverDom workLen outLen ins = true)
+    (hret : bwenVerifiedSolverImg.Returns byteSem "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p + 8 * P.n + P.p ≤ outLen)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ (outBs : List UInt8) (ows betaWs : List (BitVec 64)) (scrBs : List (BitVec 8)) (hdr : OutHdr),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧ decodeOutHdr ows = some hdr ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      scrBs.length = P.p ∧
+      scrBs.map UInt8.ofBitVec =
+        (outBs.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p ∧
+      ∀ (βstar : Fin P.p → R) (sStar : Fin P.effNg → R),
+        P.BoxFeasR βstar → P.NormBoundsR βstar sStar →
+        (∀ γ sγ, P.BoxFeasR γ → P.NormBoundsR γ sγ → P.objR βstar sStar ≤ P.objR γ sγ) →
+        ∀ j : Fin P.p,
+          (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+          (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = ofRat l) ∧
+          (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = ofRat h) :=
+  bwen_vsolv_screen_archimedean_arena
+    (bwenVerifiedSolverScreenReal.returns
+      (P := bwenVerifiedSolverScreenArenaProc workLen outLen hout)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdom hret)
+    hrc hi hpBytes hdecP haBytes houtFit hbwen
+
+/-- **Closed x86-64 `byteSem` Rational Gap-Safe `screen[0..p)` Soundness (`<= std3`):** -/
+public theorem bwenVerifiedSolverX64_screen_sound
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs} {obs : NativeObs} {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (hdom : bwenVerifiedSolverDom workLen outLen ins = true)
+    (hret : bwenVerifiedSolverImg.Returns byteSem "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p + 8 * P.n + P.p ≤ outLen)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ (outBs : List UInt8) (ows betaWs : List (BitVec 64)) (scrBs : List (BitVec 8)) (hdr : OutHdr),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧ decodeOutHdr ows = some hdr ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      scrBs.length = P.p ∧
+      scrBs.map UInt8.ofBitVec =
+        (outBs.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p ∧
+      ∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+        P.BoxFeas βstar → P.NormBounds βstar sStar →
+        (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+        ∀ j : Fin P.p,
+          (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+          (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = l) ∧
+          (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = h) :=
+  bwen_vsolv_screen_sound_arena
+    (bwenVerifiedSolverScreenReal.returns
+      (P := bwenVerifiedSolverScreenArenaProc workLen outLen hout)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdom hret)
+    hrc hi hpBytes hdecP haBytes houtFit hbwen
+
 #assert_std3 bwenVerifiedSolverReal
+#assert_std3 bwenVerifiedSolverScreenReal
 #assert_std3 bwenVerifiedSolverX64_spec
 #assert_std3 bwenVerifiedSolverX64_arena_spec
+#assert_std3 bwenVerifiedSolverX64_screen_arena_spec
 #assert_std3 bwenVerifiedSolverX64_total_returns
 #assert_std3 bwenVerifiedSolverX64_code_convergence_arena
 #assert_std3 bwenVerifiedSolverX64_rho0_convergence_arena
 #assert_std3 bwenVerifiedSolverX64_archimedean_opt
 #assert_std3 bwenVerifiedSolverX64_primal_dist_sq_le
+#assert_std3 bwenVerifiedSolverX64_screen_archimedean
+#assert_std3 bwenVerifiedSolverX64_screen_sound
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Solver

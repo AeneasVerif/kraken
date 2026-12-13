@@ -614,6 +614,21 @@ def demoHostileNanTolCertBA : ByteArray :=
 def demoHostileCorruptMagicProbBA : ByteArray :=
   demoLassoProbBA.set! 0 0x00
 
+/-- Minimal `1×1` OLS problem (`X = [[1]]`, `y = [1]`, `λ⁺ = λ⁻ = ρ = 0`, `[-∞, +∞]`) whose exact
+global optimum is `β* = [1]` (`obj = 0`), while `β = [0]` has `obj = 1/2`. -/
+def demoBadGapProbBA : ByteArray :=
+  Cases.encodeBwenProbBytes {
+    n := 1, p := 1, nGroups := 0
+    X := #[1.0], y := #[1.0]
+    lamPos := #[0.0], lamNeg := #[0.0], rho := #[0.0]
+    lo := #[Cases.f64NegInf], hi := #[Cases.f64PosInf]
+  }
+
+/-- Box-feasible suboptimal certificate on `demoBadGapProbBA`: `β = [0]` with `tol = 0.25`
+(`obj(0) - obj(1) = 1/2 > 1/4`), provably unsatisfiable under `BwenCheckerCertified`. -/
+def demoBadGapCertBA : ByteArray :=
+  Cases.encodeBwenCertBytes 0.25 #[0.0] none
+
 def natLitOfExpr? (e : Expr) : Option Nat :=
   match e.consumeMData with
   | .lit (.natVal n) => some n
@@ -993,6 +1008,10 @@ elab "demo_hostile_nan_tol_cert_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoHostileNanTolCertBA
 elab "demo_hostile_corrupt_magic_prob_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoHostileCorruptMagicProbBA
+elab "demo_bad_gap_prob_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBadGapProbBA
+elab "demo_bad_gap_cert_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBadGapCertBA
 
 @[expose] public section
 
@@ -1008,6 +1027,8 @@ def demoHostileBoxBetaCertSb : SizedBytes := demo_hostile_box_beta_cert_sb%
 def demoHostileBadGapCertSb : SizedBytes := demo_hostile_bad_gap_cert_sb%
 def demoHostileNanTolCertSb : SizedBytes := demo_hostile_nan_tol_cert_sb%
 def demoHostileCorruptMagicProbSb : SizedBytes := demo_hostile_corrupt_magic_prob_sb%
+def demoBadGapProbSb : SizedBytes := demo_bad_gap_prob_sb%
+def demoBadGapCertSb : SizedBytes := demo_bad_gap_cert_sb%
 
 end
 
@@ -1145,7 +1166,8 @@ private theorem decodeCertWords_fields {n p : Nat} {cws : List (BitVec 64)} {ci 
     (hdecC : decodeCertWords n p cws = some ci) :
     2 ≤ cws.length ∧
     ci.tolBits = cws.getD 0 0#64 ∧
-    ci.betaBits = (cws.drop 2).take p := by
+    ci.betaBits = (cws.drop 2).take p ∧
+    ci.tol = f64ValRat (cws.getD 0 0#64) := by
   simp +zetaHave only [decodeCertWords] at hdecC
   by_cases h1 : cws.length < 2
   · rw [ite_eq_left h1] at hdecC; cases hdecC
@@ -1155,7 +1177,7 @@ private theorem decodeCertWords_fields {n p : Nat} {cws : List (BitVec 64)} {ci 
     · rw [ite_eq_left h2] at hdecC; cases hdecC
     · rw [ite_eq_right h2] at hdecC
       by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
-      · rw [dite_eq_left h3] at hdecC; cases hdecC; exact ⟨by omega, rfl, rfl⟩
+      · rw [dite_eq_left h3] at hdecC; cases hdecC; exact ⟨by omega, rfl, rfl, rfl⟩
       · rw [dite_eq_right h3] at hdecC; cases hdecC
 
 /-- Non-vacuity (`0` obs axioms, `<= std3`): `NaN` tolerance (`demoHostileNanTolCertSb`) is
@@ -1218,7 +1240,7 @@ theorem bwen_checker_infeasible_box_beta_impossible :
         simp only [hoff]
       · cases hdecP
     · cases hdecP
-  obtain ⟨_, _, hbetaEq⟩ := decodeCertWords_fields hdecC
+  obtain ⟨_, _, hbetaEq, _⟩ := decodeCertWords_fields hdecC
   have hci0 : ci.betaBits.getD 0 0#64 = cws.getD 2 0#64 := by
     rw [hbetaEq]
     have hpos : 0 < P.p := by omega
@@ -1255,6 +1277,182 @@ theorem bwen_checker_infeasible_box_beta_impossible :
     rw [hsucc]; grind
   exact (Rat.not_le.mpr hgt) hhiSat
 
+/-- Non-vacuity (`0` obs axioms, `<= std3`): box-feasible suboptimal certificate (`β = [0]`,
+`tol = 1/4` on `1×1` OLS `½(1 - β)²`, where feasible `β' = [1]` achieves `obj(1) = 0`, so
+`obj(0) - obj(1) = 1/2 > 1/4`) is provably unsatisfiable under `BwenCheckerCertified`! -/
+theorem bwen_checker_suboptimal_gap_impossible :
+    ¬ BwenCheckerCertified demoBadGapProbSb demoBadGapCertSb := by
+  intro h
+  obtain ⟨pws, cws, P, ci, hp, hdecP, hc, hdecC, ⟨sβ, _, _, hgap⟩, _⟩ := h
+  have hpLen : pws.length = 15 := by
+    have h1 := congrArg List.length hp
+    rw [bytes64_length_eq, SizedBytes.toList_length] at h1
+    have h120 : demoBadGapProbSb.len = 120 := rfl; omega
+  have hcLen : cws.length = 3 := by
+    have h1 := congrArg List.length hc
+    rw [bytes64_length_eq, SizedBytes.toList_length] at h1
+    have h24 : demoBadGapCertSb.len = 24 := rfl; omega
+  have hwn : (pws.getD 2 0#64).toNat = 1 := by
+    rw [bytes64_word_toNat_eq_land hp (k := 2) (by omega)]; rfl
+  have hwp : (pws.getD 3 0#64).toNat = 1 := by
+    rw [bytes64_word_toNat_eq_land hp (k := 3) (by omega)]; rfl
+  have hwng : (pws.getD 4 0#64).toNat = 0 := by
+    rw [bytes64_word_toNat_eq_land hp (k := 4) (by omega)]; rfl
+  have hwX : pws.getD 8 0#64 = 0x3ff0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 8) (by omega)]; rfl)
+  have hwY : pws.getD 9 0#64 = 0x3ff0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 9) (by omega)]; rfl)
+  have hwLp : pws.getD 10 0#64 = 0#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 10) (by omega)]; rfl)
+  have hwLn : pws.getD 11 0#64 = 0#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 11) (by omega)]; rfl)
+  have hwRho : pws.getD 12 0#64 = 0#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 12) (by omega)]; rfl)
+  have hwLo : pws.getD 13 0#64 = 0xfff0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 13) (by omega)]; rfl)
+  have hwHi : pws.getD 14 0#64 = 0x7ff0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 14) (by omega)]; rfl)
+  have hwtol : cws.getD 0 0#64 = 0x3fd0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hc (k := 0) (by omega)]; rfl)
+  have hwb0 : cws.getD 2 0#64 = 0#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hc (k := 2) (by omega)]; rfl)
+  have hf0 : f64ValRat 0#64 = 0 := f64ValRat_zero
+  have hf1 : f64ValRat 0x3ff0000000000000#64 = 1 := by
+    unfold f64ValRat f64MagRat
+    have hs : f64Sign 0x3ff0000000000000#64 = false := rfl
+    have he : f64Exp 0x3ff0000000000000#64 = 1023 := rfl
+    have hm : f64Mant 0x3ff0000000000000#64 = 0 := rfl
+    rw [hs, he, hm]
+    change ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) = 1
+    rw [← pow2Nat_eq_natCast 52]
+    have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52
+    have h52 : pow2Z (-52) = 1 / pow2Nat 52 := rfl
+    rw [h52]; grind
+  have hfQuarter : f64ValRat 0x3fd0000000000000#64 = 1 / 4 := by
+    unfold f64ValRat f64MagRat
+    have hs : f64Sign 0x3fd0000000000000#64 = false := rfl
+    have he : f64Exp 0x3fd0000000000000#64 = 1021 := rfl
+    have hm : f64Mant 0x3fd0000000000000#64 = 0 := rfl
+    rw [hs, he, hm]
+    change ((2 ^ 52 : Nat) : Rat) * pow2Z (-54) = 1 / 4
+    have h52 : pow2Z (-52) = 4 * pow2Z (-54) := by
+      have h1 : pow2Z (-52) = 2 * pow2Z (-53) := by
+        rw [show (-52 : Int) = -53 + 1 by decide]; exact pow2Z_add_one (-53)
+      have h2 : pow2Z (-53) = 2 * pow2Z (-54) := by
+        rw [show (-53 : Int) = -54 + 1 by decide]; exact pow2Z_add_one (-54)
+      rw [h1, h2]; grind
+    have h1 : ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) = 1 := by
+      rw [← pow2Nat_eq_natCast 52]
+      have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52
+      have h52' : pow2Z (-52) = 1 / pow2Nat 52 := rfl
+      rw [h52']; grind
+    rw [h52] at h1; grind
+  have htolEq : ci.tol = 1 / 4 ∧ ci.betaBits.getD 0 0#64 = 0#64 := by
+    obtain ⟨_, _, hbetaW, htolV⟩ := decodeCertWords_fields hdecC
+    have hpos : 0 < P.p := P.hp.1
+    have hlt2 : 2 < cws.length := by omega
+    refine ⟨?_, ?_⟩
+    · rw [htolV, hwtol, hfQuarter]
+    · have hci0 : ci.betaBits.getD 0 0#64 = cws.getD 2 0#64 := by
+        rw [hbetaW]; simp [List.getD_eq_getElem?_getD, hpos, hlt2]
+      rw [hci0, hwb0]
+  have hP : P.n = 1 ∧ P.p = 1 ∧ P.ng = 0 ∧
+      (∀ i j, P.X i j = 1) ∧ (∀ i, P.y i = 1) ∧
+      (∀ j, P.lamPos j = 0) ∧ (∀ j, P.lamNeg j = 0) ∧ (∀ j, P.rho j = 0) ∧
+      (∀ j, P.lo j = none) ∧ (∀ j, P.hi j = none) ∧
+      (∀ g, P.gKind g = .bwen) := by
+    unfold decodeProbWords at hdecP
+    have hnot8 : ¬pws.length < 8 := by omega
+    rw [ite_eq_right hnot8] at hdecP
+    dsimp only at hdecP
+    split at hdecP
+    · unfold buildUnifiedProbFromValidated at hdecP
+      dsimp only at hdecP
+      split at hdecP
+      · cases hdecP
+        refine ⟨hwn, hwp, hwng, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · intro i j
+          have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hmul : j.val * (pws.getD 2 0#64).toNat = 0 := by rw [hj0]; exact Nat.zero_mul _
+          have hoff : 8 + j.val * (pws.getD 2 0#64).toNat + i.val = 8 := by omega
+          dsimp only; rw [hoff, hwX, hf1]
+        · intro i
+          have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat + i.val = 9 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwY, hf1]
+        · intro j
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+              (pws.getD 2 0#64).toNat + j.val = 10 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwLp, hf0]
+        · intro j
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 11 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwLn, hf0]
+        · intro j
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+              j.val = 12 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwRho, hf0]
+        · intro j
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+              (pws.getD 3 0#64).toNat + j.val = 13 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwLo]; rfl
+        · intro j
+          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+              (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 14 := by
+            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
+            omega
+          dsimp only; rw [hoff, hwHi]; rfl
+        · intro g; unfold probGKindOpt; simp only [hwng, beq_self_eq_true, ↓reduceIte]; rfl
+      · cases hdecP
+    · cases hdecP
+  rcases hP with ⟨hPn, hPp, hPng, hPX, hPy, hPlp, hPln, hPrho, hPlo, hPhi, hPgk⟩
+  have hfin1 : ∀ (n : Nat) (_hn : n = 1) (f : Fin n → Rat), finSum f = f ⟨0, by omega⟩ := by
+    intro n hn f; subst hn; unfold finSum
+    have hfr : List.finRange 1 = [⟨0, Nat.zero_lt_one⟩] := rfl
+    rw [hfr]; exact Rat.zero_add _
+  have heff1 : P.effNg = 1 := by unfold UnifiedProb.effNg; rw [hPng]; rfl
+  have hsub := hgap (fun _ => (1 : Rat)) (fun _ => (1 : Rat))
+    (fun j => ⟨by dsimp only [loSat]; rw [hPlo j]; trivial,
+               by dsimp only [hiSat]; rw [hPhi j]; trivial⟩)
+    (fun g => ⟨by dsimp only; grind, by
+      unfold rangeSum; rw [hfin1 _ hPp]
+      split
+      · exact Rat.le_refl
+      · exact ratSq_nonneg 1⟩)
+  have hpen0 : ∀ (g : Fin P.effNg) (β : RVec P.p) (sv : Rat), P.blockPen g β sv = 0 :=
+    fun g β sv => by
+      unfold UnifiedProb.blockPen UnifiedProb.penCoord rangeSum
+      rw [hPgk g]; dsimp only
+      rw [hfin1 _ hPp, hPlp, hPln, hPrho]
+      split <;> simp [ratSq] <;> grind
+  unfold UnifiedProb.unifiedObj normSq UnifiedProb.res vecSub UnifiedProb.matVec at hsub
+  rw [hfin1 _ hPn, hfin1 _ hPn, hfin1 _ heff1, hfin1 _ heff1, hpen0, hpen0,
+    hfin1 _ hPp, hfin1 _ hPp] at hsub
+  rw [hPy, hPX, htolEq.1] at hsub
+  dsimp only at hsub
+  rw [htolEq.2, hf0] at hsub
+  unfold ratSq at hsub
+  grind
+
 end
 
 set_option maxHeartbeats 3000000 in
@@ -1271,7 +1469,8 @@ run_meta do
      ``bwen_checker_out_empty_out_impossible,
      ``bwen_checker_corrupt_magic_impossible,
      ``bwen_checker_nan_tol_impossible,
-     ``bwen_checker_infeasible_box_beta_impossible]
+     ``bwen_checker_infeasible_box_beta_impossible,
+     ``bwen_checker_suboptimal_gap_impossible]
 
 #print axioms bwen_lasso_certified
 #print axioms bwen_box_asym_enet_certified

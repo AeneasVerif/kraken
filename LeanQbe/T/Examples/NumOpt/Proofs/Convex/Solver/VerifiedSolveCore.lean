@@ -73,7 +73,8 @@ private def CertifiedExitOk (P : UnifiedProb) (cfg : BwenVsolvCfgStruct)
    ∃ C : Fin P.effNg → Rat,
      f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
      ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
-  UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi
+  UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi ∧
+  sb'.scrBs = List.replicate P.p 0#8
 
 /-- Parameterized contract for `bwen_vsolv_monotone_block_cycle` specialized to a fixed `P` and
 step relation `CycleRel cn2Ws betaWs betaWs'`. -/
@@ -305,6 +306,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
     (hm1 : FullMem probPtr ps pb cfgPtr cfg stPtr st1 sb1 R m1)
     (hCnh1 : ColNormHiOk P sb1.cnhWs)
     (hCn21 : ColNorm2AllOk P sb1.cn2Ws)
+    (hScr1 : sb1.scrBs = List.replicate P.p 0#8)
     (hColdB : cfg.warmStart = 0#32 →
       ∀ j : Fin P.p, sb1.betaWs.getD j.val 0#64 =
         ivClamp0 (pb.loWs.getD j.val 0#64) (pb.hiWs.getD j.val 0#64))
@@ -347,12 +349,12 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
     (fun mS =>
       ∃ (stS : BwenVsolvStateStruct) (sbS : VsolvBufs),
         VsolvPtrsEq stS st ∧ stS.iters = 0#64 ∧
-        sbS.cn2Ws = sb1.cn2Ws ∧ sbS.cnhWs = sb1.cnhWs ∧
+        sbS.cn2Ws = sb1.cn2Ws ∧ sbS.cnhWs = sb1.cnhWs ∧ sbS.scrBs = List.replicate P.p 0#8 ∧
         VsolvBufsWf P.n P.p P.ng stS sbS ∧
         FullMem probPtr ps pb cfgPtr cfg stPtr stS sbS R mS ∧
         StartInfo P cfg sbS.betaWs)
     (fun _ mS
-      ⟨stS, sbS, hPtrsS, hItS, hCn2S, hCnhS, hWfS, hmS, hStartS⟩ => ?_)
+      ⟨stS, sbS, hPtrsS, hItS, hCn2S, hCnhS, hScrS, hWfS, hmS, hStartS⟩ => ?_)
     (fun Jmain hJmain => ?_)
   rotate_left 1
   · -- Entry to `if (cfg->warm_start != 0u) ... else ...`
@@ -363,14 +365,14 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
           have hwsNe : cfg.warmStart ≠ 0#32 := by assumption
           refine head_wp_call (vs := (probPtr, cfgPtr, stPtr, ())) rfl
             (hSafeStart _ _ _ X (mk_safeStart_spec hVal hWf2 hml1
-              fun okS stS sbS mS hPtrsS hItS _ hCn2S hCnhS _ _ _
+              fun okS stS sbS mS hPtrsS hItS hScrS0 hCn2S hCnhS _ _ _
                   hWfS hmS hT hF => ?_))
           cases okS
           · sym =>
               fsteps_nogrp
               tactic =>
                 exact ⟨stS, sbS, vsolvPtrsEq_trans hPtrsS hPtrs1,
-                  hItS.trans hIt1Z, hCn2S, hCnhS, hWfS, hmS,
+                  hItS.trans hIt1Z, hCn2S, hCnhS, hScrS0.trans hScr1, hWfS, hmS,
                   ⟨hWfS.1, hF rfl, fun h0 => absurd h0 hwsNe⟩⟩
           · sym =>
               fsteps_nogrp
@@ -379,7 +381,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                 exact hQP true stS sbS mS
                   (vsolvPtrsEq_trans hPtrsS hPtrs1) hWfS hmS
                   (fun _ => ⟨h1, h2, fun _ => hCnhS ▸ hCnh1, h3, h4, h5,
-                    hw⟩)
+                    hw, hScrS0.trans hScr1⟩)
                   (fun _ => hCert P _ _ _ _ hVal hw)
       · -- `cfg.warmStart == 0#32`: cold-start cert check
         ftactic =>
@@ -413,7 +415,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
               · sym =>
                   fsteps_nogrp
                   tactic =>
-                    exact ⟨st4, sb4, hPtrs1, hIt1Z, rfl, rfl,
+                    exact ⟨st4, sb4, hPtrs1, hIt1Z, rfl, rfl, hScr1,
                       hWf4, hm4, hStartCold⟩
               have hm4V := fullMem_view.mp hm4
               sym =>
@@ -431,7 +433,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                   · sym =>
                       fsteps_nogrp
                       tactic =>
-                        exact ⟨st5, sb5, hPtrs1, hIt1Z, rfl, rfl,
+                        exact ⟨st5, sb5, hPtrs1, hIt1Z, rfl, rfl, hScr1,
                           hWf5, hm5, hStartCold⟩
                   · sym =>
                       fsteps_nogrp
@@ -439,7 +441,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                         obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC rfl
                         exact hQP true st5 sb5 m5 hPtrs1 hWf5 hm5
                           (fun _ => ⟨h1, h2, fun _ => hCnh1, h3, h4, h5,
-                            hw⟩)
+                            hw, hScr1⟩)
                           (fun _ => hCert P _ _ _ _ hVal hw)
   -- Main `while (st->iters < max_iters)` loop + post-loop!
   let betaWs0 := sbS.betaWs
@@ -455,11 +457,12 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
             stL.iters.toNat ≤ bwenVsolvMaxItersEff cfg ∧
             n = bwenVsolvMaxItersEff cfg - stL.iters.toNat ∧
             sbL.cn2Ws = sb1.cn2Ws ∧ sbL.cnhWs = sb1.cnhWs ∧
+            sbL.scrBs = List.replicate P.p 0#8 ∧
             VsolvBufsWf P.n P.p P.ng stL sbL ∧
             FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL R ml ∧
             LoopInv P sb1.cn2Ws betaWs0 stL.iters.toNat sbL.betaWs)
         (fun Jw n (sc, ()) ml ihW
-          ⟨stL, sbL, hPtrsL, hItLe, hnEq, hCn2L, hCnhL, hWfL, hmL,
+          ⟨stL, sbL, hPtrsL, hItLe, hnEq, hCn2L, hCnhL, hScrL, hWfL, hmL,
             hInvL⟩ => ?_)
         (fun Jw hJw => ?_)
       rotate_left 1
@@ -470,7 +473,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
             have h0 : stS.iters.toNat = 0 := by rw [hItS]; rfl
             exact hJw (bwenVsolvMaxItersEff cfg) (0#64, ()) mS
               ⟨stS, sbS, hPtrsS, by omega, by omega,
-                hCn2S, hCnhS, hWfS, hmS, h0.symm ▸ hLoop0⟩
+                hCn2S, hCnhS, hScrS, hWfS, hmS, h0.symm ▸ hLoop0⟩
       -- Body of `while (st->iters < max_iters)`
       have hmLV := fullMem_view.mp hmL
       sym =>
@@ -482,7 +485,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
               omega
             refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
               (hMonoBlkP _ _ _ X (mk_monoBlk_spec hVal hWfL hmL
-                fun md sbL1 mL1 _ _ hCn2_1 hCnh_1 _ _ _ _
+                fun md sbL1 mL1 _ hScr_1 hCn2_1 hCnh_1 _ _ _ _
                     hWfL1 hmL1 hRel1 => ?_))
             have hInv1 : LoopInv P sb1.cn2Ws betaWs0 (stL.iters.toNat + 1)
                 sbL1.betaWs :=
@@ -510,10 +513,11 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                       VsolvPtrsEq stN st ∧ stN.iters = stL1.iters ∧
                       sbN.betaWs = sbL1.betaWs ∧
                       sbN.cn2Ws = sb1.cn2Ws ∧ sbN.cnhWs = sb1.cnhWs ∧
+                      sbN.scrBs = List.replicate P.p 0#8 ∧
                       VsolvBufsWf P.n P.p P.ng stN sbN ∧
                       FullMem probPtr ps pb cfgPtr cfg stPtr stN sbN R mN)
                   (fun _ (scN, ()) mN
-                    ⟨stN, sbN, hPtrsN, hItN, hBN, hCn2N, hCnhN, hWfN,
+                    ⟨stN, sbN, hPtrsN, hItN, hBN, hCn2N, hCnhN, hScrN, hWfN,
                       hmN⟩ => ?_)
                   (fun Jnx hJnx => ?_)
                 · -- Jump back to `Jw` with decreased measure!
@@ -524,7 +528,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                         (bwenVsolvMaxItersEff cfg - stN.iters.toNat)
                         (scN, ()) mN (by rw [hItN, hItAdd]; omega)
                         ⟨stN, sbN, hPtrsN, by rw [hItN, hItAdd]; omega,
-                          rfl, hCn2N, hCnhN, hWfN, hmN,
+                          rfl, hCn2N, hCnhN, hScrN, hWfN, hmN,
                           hItN ▸ hBN ▸ (hItAdd.symm ▸ hInv1)⟩
                 -- Inner join for mid-loop cert check
                 refine wp_join0_same_unit (fun _ => ?_)
@@ -538,7 +542,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                       | exact hJck
                       | exact ⟨stL1, sbL1, hPtrsL, rfl, rfl,
                           hCn2_1.trans hCn2L, hCnh_1.trans hCnhL,
-                          hWfL1', hmL1'⟩
+                          hScr_1.trans hScrL, hWfL1', hmL1'⟩
                 -- Mid-loop cert check body (`mL1'`, clean `hmL1'V`!)
                 have hmL1'V := fullMem_view.mp hmL1'
                 sym =>
@@ -568,7 +572,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                             tactic =>
                               exact ⟨stC2, sbC2, hPtrsL, rfl, rfl,
                                 hCn2_1.trans hCn2L, hCnh_1.trans hCnhL,
-                                hWfC2, hmC2⟩
+                                hScr_1.trans hScrL, hWfC2, hmC2⟩
                         have hmC2V := fullMem_view.mp hmC2
                         sym =>
                           fsteps_nogrp
@@ -590,7 +594,8 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                                 tactic =>
                                   exact ⟨stC3, sbC3, hPtrsL, rfl, rfl,
                                     hCn2_1.trans hCn2L,
-                                    hCnh_1.trans hCnhL, hWfC3, hmC3⟩
+                                    hCnh_1.trans hCnhL, hScr_1.trans hScrL,
+                                    hWfC3, hmC3⟩
                             · sym =>
                                 fsteps_nogrp
                                 tactic =>
@@ -601,7 +606,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                                     (fun _ => ⟨h1, h2,
                                       fun _ =>
                                         (hCnh_1.trans hCnhL) ▸ hCnh1,
-                                      h3, h4, h5, hw⟩)
+                                      h3, h4, h5, hw, hScr_1.trans hScrL⟩)
                                     (fun _ => hCert P _ _ _ _ hVal hw)
         · -- Loop exit (`¬(st->iters < max_iters)`)!
           ftactic =>
@@ -654,7 +659,7 @@ private theorem solve_core_post_prenorm_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                           (fun hT => ?_) (fun _ => hGoal)
                         obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC hT
                         exact ⟨h1, h2, fun _ => hCnhL ▸ hCnh1, h3, h4,
-                          h5, hw⟩
+                          h5, hw, hScrL⟩
     }
 
 set_option maxHeartbeats 400000 in
@@ -828,6 +833,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                     (fun (j, ()) ml => j.toNat ≤ P.p ∧
                       ∃ (scrBs' : List (BitVec 8)) (betaWs' : List (BitVec 64)),
                         scrBs'.length = P.p ∧ betaWs'.length = P.p ∧
+                        (∀ k : Fin P.p, k.val < j.toNat → scrBs'.getD k.val 0#8 = 0#8) ∧
                         (cfg.warmStart = 0#32 →
                           ∀ k : Fin P.p, k.val < j.toNat →
                             betaWs'.getD k.val 0#64 =
@@ -837,12 +843,12 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                     (fun (j, ()) => P.p - j.toNat)
                     (fun Ji hJi => ?_)
                     (fun Ji (j, ()) ml
-                      ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hbetaEq, hml⟩ ihI => ?_)
+                      ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hscrEq, hbetaEq, hml⟩ ihI => ?_)
                   · sym =>
                       fsteps
                       tactic =>
                         exact ⟨Nat.zero_le _, sb.scrBs, sb.betaWs, hWf0.2.2.1, hWf0.1,
-                          fun _ _ h => by simp at h, hm0⟩
+                          fun _ h => by simp at h, fun _ _ h => by simp at h, hm0⟩
                   have hmlV := fullMem_view.mp hml
                   sym =>
                     fsteps_nogrp
@@ -871,9 +877,14 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                             · tactic =>
                                 have hj1 := bv64_add1_toNat j
                                   (by unfold bwenMaxDim at hPpMax; omega)
-                                exact ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
-                                  by simp [hscrL], hbL'',
+                                refine ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
+                                  by simp [hscrL], hbL'', fun k hk => ?_,
                                   fun h0 k hk => hbEq'' h0 k (by rw [hj1] at hk; exact hk), hmA⟩
+                                rw [hj1] at hk
+                                by_cases hkj : k.val = j.toNat
+                                · rw [hkj, getD_set_self scrBs' j.toNat 0#8 0#8 (by omega)]
+                                · rw [getD_set_ne scrBs' j.toNat k.val 0#8 0#8 (by omega)]
+                                  exact hscrEq k (by omega)
                         -- Entry of `if (cfg->warm_start == 0u)`
                         sym =>
                           fsteps_nogrp
@@ -949,6 +960,12 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                     · -- Exit init loop (`j = p`): fast 0-cycle exit on `warm_start == 2u`,
                       -- then `precompute_norms`.
                       ftactic =>
+                        have hScrRep : scrBs' = List.replicate P.p 0#8 := by
+                          refine List.ext_getElem (by rw [hscrL, List.length_replicate])
+                            fun idx hi1 hi2 => ?_
+                          have h1 := hscrEq ⟨idx, by omega⟩ (by omega)
+                          rw [getD_eq_getElem scrBs' idx 0#8 hi1] at h1
+                          rw [List.getElem_replicate]; exact h1
                         let sbInit : VsolvBufs := { sb with scrBs := scrBs', betaWs := betaWs' }
                         have hWfInit : VsolvBufsWf P.n P.p P.ng st0 sbInit :=
                           ⟨hbetaL, hWf0.2.1, hscrL, hWf0.2.2.2⟩
@@ -992,7 +1009,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                         (fun _ => ⟨h1, h2, fun hne => by
                                           rcases hne with hne | hne
                                           · exact absurd hws2 hne
-                                          · exact absurd rfl hne, h3, h4, h5, hw⟩)
+                                          · exact absurd rfl hne, h3, h4, h5, hw, hScrRep⟩)
                                         (fun _ => hCert P _ _ _ _ hVal hw)
                             · -- `cfg.warmStart ≠ 2#32`
                               tactic =>
@@ -1003,7 +1020,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                           ftactic =>
                             refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
                               (hPreNorm _ _ _ X (mk_preNorm_spec hVal hWfP2 hmP
-                                fun okPre st1 sb1 m1 hPtrs1' hIt1 hB1 _ _ _ _ _ _ _ hWf1 hm1
+                                fun okPre st1 sb1 m1 hPtrs1' hIt1 hB1 _ hScrPre _ _ _ _ _ hWf1 hm1
                                     hCompPre hSoundPre => ?_))
                             have hPtrs1 : VsolvPtrsEq st1 st := vsolvPtrsEq_trans hPtrs1' hPtrsP
                             cases okPre
@@ -1033,6 +1050,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                             fsplit_wp (solve_core_post_prenorm_wp hRescale hCheckVal hRefr
                               hSafeStart (hMonoBlk P hVal) hVal htolF htolNN hMaxEq
                               (bwenVsolvMaxItersEff_pos cfg) hPtrs1 hIt1Z hWf1 hm1 hCnh1 hCn21
+                              (hScrPre.trans (hScrP.trans hScrRep))
                               hCold1 hCert hInit hStep hExit hQP)
           · -- `!(cfg->tol >= 0.0)` -> `Jbad2`
             tactic =>
@@ -1092,7 +1110,84 @@ public theorem bwen_vsolv_solve_core_wp (Γ : Env)
   · intro P _ _ betaWs _ _ _ _ _ hInv
     exact tier1LoopInv_exit hInv
   · intro ok st' sb' m' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hWf' hm' hCertOk hConv
-    exact hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hWf' hm' hCertOk hConv
+    exact hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hWf' hm'
+      (fun hT => let ⟨P, hV, c1, c2, c3, c4, c5, c6, c7, _⟩ := hCertOk hT
+        ⟨P, hV, c1, c2, c3, c4, c5, c6, c7⟩) hConv
+
+/-- Strengthened `bwen_vsolv_solve_core` contract additionally exposing
+`sb'.scrBs = replicate P.p 0`
+on certified exit (`ok = true`), enabling end-to-end Gap-Safe `screen[0..p)` soundness across both
+screened and unscreened arena paths. -/
+@[expose] public def bwenVsolvSolveCoreScreenSpec : Spec [i64, i64, i64] [.bool] :=
+  fun (probPtr, cfgPtr, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs)
+      (cfg : BwenVsolvCfgStruct) (st : BwenVsolvStateStruct) (sb : VsolvBufs) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateMem stPtr st sb ⋆ R) m ∧
+      probPtr ≠ 0#64 ∧ stPtr ≠ 0#64 ∧
+      (ps.n.toNat ≤ bwenMaxDim → ps.p.toNat ≤ bwenMaxDim →
+        pb.xWs.length = ps.n.toNat * ps.p.toNat ∧ pb.yWs.length = ps.n.toNat ∧
+        pb.lpWs.length = ps.p.toNat ∧ pb.lnWs.length = ps.p.toNat ∧
+        pb.rhoWs.length = ps.p.toNat ∧ pb.loWs.length = ps.p.toNat ∧
+        pb.hiWs.length = ps.p.toNat ∧
+        (ps.nGroups.toNat > 0 → ps.nGroups.toNat ≤ ps.p.toNat →
+          pb.gPtrWs.length = ps.nGroups.toNat + 1 ∧
+          pb.gKindWs.length = ps.nGroups.toNat ∧
+          pb.gWws.length = ps.nGroups.toNat)) ∧
+      VsolvBufsWf ps.n.toNat ps.p.toNat ps.nGroups.toNat st sb ∧
+      ∀ (ok : Bool) (st' : BwenVsolvStateStruct) (sb' : VsolvBufs) (m' : Mem 64),
+        st'.pBeta = st.pBeta → st'.pTheta = st.pTheta → st'.pScreen = st.pScreen →
+        st'.pColNorm2 = st.pColNorm2 → st'.pColNormHi = st.pColNormHi →
+        st'.pGrpFrob = st.pGrpFrob → st'.pR = st.pR → st'.pWork2n = st.pWork2n →
+        st'.pBetaPrev = st.pBetaPrev → st'.pBetaTmp = st.pBetaTmp →
+        st'.pRTmp = st.pRTmp →
+        VsolvBufsWf ps.n.toNat ps.p.toNat ps.nGroups.toNat st' sb' →
+        (ProbMem probPtr ps pb ⋆ BwenVsolvCfgMem cfgPtr cfg ⋆
+          VsolvStateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          ∃ P : UnifiedProb, ValidatedProb ps pb P ∧
+            st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
+            ((cfg.warmStart ≠ 2#32 ∨ st'.iters ≠ 0#64) → ColNormHiOk P sb'.cnhWs) ∧
+            (f64IsFinite st'.cert.rad_hi = true →
+              0 ≤ f64ValRat st'.cert.rad_hi ∧
+              2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
+            (∀ i : Fin P.n, f64IsFinite (sb'.thetaWs.getD i.val 0#64) = true) ∧
+            (let θ : RVec P.n := fun i => f64ValRat (sb'.thetaWs.getD i.val 0#64)
+             ∃ C : Fin P.effNg → Rat,
+               f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+               ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
+            UnifiedCertWitness P sb'.betaWs cfg.tol
+              st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi ∧
+            sb'.scrBs = List.replicate P.p 0#8) →
+        Q (ok, ()) m'
+
+/-- `bwen_vsolv_solve_core` satisfies `bwenVsolvSolveCoreScreenSpec` (`<= std3`), certifying
+`sb'.scrBs = List.replicate P.p 0#8` together with all dual-sphere and `ColNormHiOk` invariants. -/
+public theorem bwen_vsolv_solve_core_screen_wp (Γ : Env)
+    (hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec)
+    (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
+    (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
+    (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
+    (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
+    (hMonoBlk : Γ.Has "bwen_vsolv_monotone_block_cycle" bwenVsolvMonotoneBlockCycleSpec)
+    (hSafeStart : Γ.Has "bwen_vsolv_safeguarded_start" bwenVsolvSafeguardedStartSpec) :
+    ∀ xs m Q X, bwenVsolvSolveCoreScreenSpec xs m Q X →
+      Func.wp Γ bwen_vsolv_solve_core_body xs m Q X := by
+  rintro ⟨probPtr, cfgPtr, stPtr, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, cfg, st, sb, R, hm, hpNe, hsNe, hLens, hWf, hQ⟩
+  refine bwen_vsolv_solve_core_wp_gen Γ hValidate hRescale hCheckVal hRefr hPreNorm hSafeStart
+    (CycleRel := fun _ _ _ _ => True)
+    (GoalPost := fun _ _ => True)
+    (LoopInv := fun _ _ _ _ _ => True)
+    (fun P _ xs m Q' X' ⟨ps', pb', st', sb', R', hm', hV', hW', hk'⟩ =>
+      hMonoBlk xs m Q' X' ⟨ps', pb', P, st', sb', R', hm', hV', hW',
+        fun md sb' m' h1 h2 h3 h4 h5 h6 h7 h8 hwf' hm'' _ =>
+          hk' md sb' m' h1 h2 h3 h4 h5 h6 h7 h8 hwf' hm'' trivial⟩)
+    hm hpNe hsNe hLens hWf
+    (fun _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ _ _ _ => trivial)
+    fun ok st' sb' m' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hWf' hm' hCertOk _ =>
+      hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hWf' hm' hCertOk
 
 /-- Devolder–Glineur–Nesterov `(δ, L)`-oracle contract for `bwen_vsolv_monotone_block_cycle` on an
 arbitrary Tier-2 convex composite objective `F : RVec P.p → Rat`. -/
@@ -1268,12 +1363,14 @@ public theorem bwen_vsolv_solve_core_tier2_dgn_wp (Γ : Env)
     exact hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
       (hPn ▸ hPp ▸ hPng ▸ hWf') hm'
       (fun hT => by
-        obtain ⟨P', hVal', hC⟩ := hCertOk hT
-        exact (validatedProb_unique hVal0 hVal') ▸ hC)
+        obtain ⟨P', hVal', c1, c2, c3, c4, c5, c6, c7, _⟩ := hCertOk hT
+        have hEq := validatedProb_unique hVal0 hVal'; subst hEq
+        exact ⟨c1, c2, c3, c4, c5, c6, c7⟩)
       (fun hne => hConv hne P hVal0 rfl)
 
 #assert_std3 bwen_vsolv_safeguarded_start_wp
 #assert_std3 bwen_vsolv_solve_core_wp
+#assert_std3 bwen_vsolv_solve_core_screen_wp
 #assert_std3 bwen_vsolv_solve_core_tier2_dgn_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore

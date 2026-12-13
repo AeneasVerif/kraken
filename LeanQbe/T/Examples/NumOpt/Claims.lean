@@ -381,11 +381,21 @@ public abbrev checker_duality_sound := @bwen_checker_duality_sound
 /-- Arch-free dense `BWN1` checker unconditional `UnifiedProb` dual sphere. -/
 public abbrev checker_unified_dual_sphere := @bwen_checker_unified_dual_sphere
 
+/-- Arch-free dense `BWN1` checker certified Gap-Safe `screen[p]` soundness
+(`ℚ` & `[ArchimedeanField R]`). -/
+public abbrev checker_screen_sound := @bwen_checker_screen_sound
+public abbrev checker_screen_archimedean := @bwen_checker_screen_archimedean
+
 /-- Arch-free sparse `BWN2` CSC checker optimality & dual-sphere soundness. -/
 public abbrev csc_checker_duality_sound := @bwen_csc_checker_duality_sound
 
 /-- Arch-free `hRun`-free arena solver duality & unconditional `UnifiedProb` dual sphere. -/
 public abbrev solver_duality_sound_arena := @bwen_vsolv_duality_sound_arena
+
+/-- Arch-free `hRun`-free arena solver certified Gap-Safe `screen[0..p)` soundness
+(`ℚ` & `[ArchimedeanField R]`). -/
+public abbrev solver_screen_sound_arena := @bwen_vsolv_screen_sound_arena
+public abbrev solver_screen_archimedean_arena := @bwen_vsolv_screen_archimedean_arena
 
 /-- Arch-free `hRun`-free arena strongly-convex (`ρMin > 0`) convergence. -/
 public abbrev solver_code_convergence_arena := @bwen_vsolv_code_convergence_arena
@@ -396,9 +406,12 @@ public abbrev solver_rho0_convergence_arena := @bwen_vsolv_rho0_convergence_aren
 /-- Arch-free `hRun`-free arena guaranteed dual-gap certification (`obs.rc = 1#64`). -/
 public abbrev solver_dual_gap_termination_arena := @bwen_vsolv_dual_gap_termination_arena
 
-/-- Arch-free `hRun`-free arena Tier-2 disjoint-block convergence (Group / SGL / Elitist). -/
+/-- Arch-free `hRun`-free arena Tier-2 disjoint-block convergence & guaranteed dual-gap
+certification (`obs.rc = 1#64`) for Group / SGL / Elitist. -/
 public abbrev solver_tier2_block_convergence_arena :=
   @bwen_vsolv_tier2_block_convergence_arena
+public abbrev solver_tier2_dual_gap_termination_arena :=
+  @bwen_vsolv_tier2_dual_gap_termination_arena
 
 /-- Arch-free `hRun`-free arena coercive Elastic Net & Pure LASSO convergence. -/
 public abbrev solver_coercive_enet_arena := @bwen_vsolv_coercive_enet_convergence_arena
@@ -407,9 +420,11 @@ public abbrev solver_coercive_lasso_arena := @bwen_vsolv_coercive_lasso_converge
 /-- Arch-free `hRun`-free exact `ℓ₀` BnB global MIP completeness (`obs.rc = 1#64`). -/
 public abbrev l0_global_opt_complete_arena := @l0_vsolv_global_opt_complete_arena
 
-/-- Arch-free `hRun`-free `ℓ₀`-Card / Path / Best-`M` Rashomon soundness. -/
+/-- Arch-free `hRun`-free `ℓ₀`-Card / Path / Best-`M` Rashomon soundness & completeness. -/
 public abbrev l0_card_topm_rashomon_arena := @l0_card_topm_rashomon_sound_arena
 public abbrev l0_card_global_opt_arena := @l0_card_global_opt_sound_arena
+public abbrev l0_card_global_opt_complete_arena :=
+  @LeanQbe.T.Examples.NumOpt.l0_card_global_opt_complete_arena
 public abbrev l0_card_path_arena := @l0_card_path_sound_arena
 
 /-! ## 3. `#assert_std3` Kernel Axiom Guards -/
@@ -418,17 +433,23 @@ public abbrev l0_card_path_arena := @l0_card_path_sound_arena
 #assert_std3 UnifiedProb.residual_and_primal_dist_sq_le
 #assert_std3 checker_duality_sound
 #assert_std3 checker_unified_dual_sphere
+#assert_std3 checker_screen_sound
+#assert_std3 checker_screen_archimedean
 #assert_std3 csc_checker_duality_sound
 #assert_std3 solver_duality_sound_arena
+#assert_std3 solver_screen_sound_arena
+#assert_std3 solver_screen_archimedean_arena
 #assert_std3 solver_code_convergence_arena
 #assert_std3 solver_rho0_convergence_arena
 #assert_std3 solver_dual_gap_termination_arena
 #assert_std3 solver_tier2_block_convergence_arena
+#assert_std3 solver_tier2_dual_gap_termination_arena
 #assert_std3 solver_coercive_enet_arena
 #assert_std3 solver_coercive_lasso_arena
 #assert_std3 l0_global_opt_complete_arena
 #assert_std3 l0_card_topm_rashomon_arena
 #assert_std3 l0_card_global_opt_arena
+#assert_std3 l0_card_global_opt_complete_arena
 #assert_std3 l0_card_path_arena
 
 end LeanQbe.T.Examples.NumOpt.Claims
