@@ -622,6 +622,10 @@ def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   | `(x64_avx_op| movdqu)      => pure (mkConst ``AvxOperation.movdqu)
   | `(x64_avx_op| movdqa)      => pure (mkConst ``AvxOperation.movdqa)
   | `(x64_avx_op| pshufb)      => pure (mkConst ``AvxOperation.pshufb)
+  | `(x64_avx_op| pand)        => pure (mkConst ``AvxOperation.pand)
+  | `(x64_avx_op| pandn)       => pure (mkConst ``AvxOperation.pandn)
+  | `(x64_avx_op| por)         => pure (mkConst ``AvxOperation.por)
+  | `(x64_avx_op| pxor)        => pure (mkConst ``AvxOperation.pxor)
   | `(x64_avx_op| sha256msg1)  => mkXmmOp ``AvxOperation.sha256msg1
   | `(x64_avx_op| sha256msg2)  => mkXmmOp ``AvxOperation.sha256msg2
   | _ =>
@@ -680,6 +684,12 @@ def elabAvx3LaneOp : String → TermElabM Expr
 def elabAvxLaneImmOp : String → TermElabM Expr
   | "vpror" => pure (mkConst ``AvxOperation.vpror)
   | stem    => throwError "invalid packed immediate mnemonic '{stem}'"
+
+/-- The `AvxOperation` constructor for the stem of an `x64_sse_shift_op`. -/
+def elabSseShiftOp : String → TermElabM Expr
+  | "psll" => pure (mkConst ``AvxOperation.psll)
+  | "psrl" => pure (mkConst ``AvxOperation.psrl)
+  | stem   => throwError "invalid packed shift mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_shift_op`. -/
 def elabAvxShiftOp : String → TermElabM Expr
@@ -906,6 +916,13 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[toExpr n, dst, src, imm]
+  | `(x64_instr| $op:x64_sse_shift_op $count:x64_avx_shift_count, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabSseShiftOp stem
+      let count ← elabAvxShiftCount count
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth mk #[toExpr n, dst, count]
   | `(x64_instr| $op:x64_avx_shift_op $count:x64_avx_shift_count, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do
