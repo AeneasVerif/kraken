@@ -389,6 +389,34 @@ private theorem init_nowrap_of_not_add_lt {b c : Nat} (hb : b < 2 ^ 64) (hc : c 
     (hge : ¬ ((b + c) % 2 ^ 64 < b)) : b + c < 2 ^ 64 := by
   omega
 
+private theorem focus_nil_head_cell (h off : BitVec 64) {arr : List (BitVec 32)} (i : BitVec 32)
+    {F : Mem 64 → Prop} {m : Mem 64} (hi : i.toNat < arr.length)
+    (hm : (array (t := i32) (h + off) arr ⋆ F) m) :
+    BitVec.setWidth 64 i * 4#64 = BitVec.ofNat 64 (4 * i.toNat) ∧
+    (cell (t := i32) (h + off + BitVec.ofNat 64 (4 * i.toNat)) arr[i.toNat] ⋆
+     (array (t := i32) (h + off) (arr.take i.toNat) ⋆
+      (array (t := i32) (h + off + BitVec.ofNat 64 (4 * i.toNat) + 4#64)
+        (arr.drop (i.toNat + 1)) ⋆ F))) m := by
+  rw [array_focus (t := i32) (h + off) arr hi, show i32.bytes = 4 from rfl] at hm
+  exact ⟨bv32_sw64_mul4_i i, by framecalc using hm⟩
+
+private theorem finish_nil_head_step (h off : BitVec 64) {arr : List (BitVec 32)} {i : BitVec 32}
+    {n : Nat} (F : Mem 64 → Prop) {m' : Mem 64}
+    (hilt : i.toNat < n) (hn : n < 2 ^ 32) (hlen : arr.length = n)
+    (hp : ∀ k, k < i.toNat → arr.getD k nilPage = nilPage)
+    (hm' : (cell (t := i32) (h + off + BitVec.ofNat 64 (4 * i.toNat)) 0xFFFFFFFF#32 ⋆
+      (array (t := i32) (h + off) (arr.take i.toNat) ⋆
+       (array (t := i32) (h + off + BitVec.ofNat 64 (4 * i.toNat) + 4#64)
+         (arr.drop (i.toNat + 1)) ⋆ F))) m') :
+    n - (i + 1).toNat < n - i.toNat ∧
+    ((i + 1).toNat ≤ n ∧ (arr.set i.toNat nilPage).length = n ∧
+      ∀ k, k < (i + 1).toNat → (arr.set i.toNat nilPage).getD k nilPage = nilPage) ∧
+    (array (t := i32) (h + off) (arr.set i.toNat nilPage) ⋆ F) m' := by
+  have ⟨hi1, hl1, hp1⟩ := list_getD_set_nil_step hilt hlen hn hp
+  have hi_arr : i.toNat < arr.length := by omega
+  refine ⟨by omega, ⟨by omega, hl1, hp1⟩, ?_⟩
+  rw [array_set (t := i32) (h + off) arr hi_arr nilPage, show i32.bytes = 4 from rfl]
+  unfold nilPage; framecalc using hm'
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_heap_init`. -/
 public theorem c0_heap_init_wp (Γ : Env)
     (hFreeRange : Γ.Has "c0_buddy_free_range" c0BuddyFreeRangeSpec) :
@@ -488,30 +516,15 @@ public theorem c0_heap_init_wp (Γ : Env)
                       · rintro _L1 ⟨i, bh⟩ m1 ⟨hi_le, hbh_l, hbh_p⟩ hm1 ih1
                         dsimp only [Blocks.get] at hm1 ⊢
                         by_cases hilt : i.toNat < 24
-                        · have hi_bh : i.toNat < bh.length := by omega
-                          have hmul4 := bv32_sw64_mul4_i i
-                          rw [array_focus (t := i32) (h + 80#64) bh hi_bh,
-                            show i32.bytes = 4 from rfl] at hm1
-                          have hm1' : (cell (t := i32)
-                              (h + 80#64 + BitVec.ofNat 64 (4 * i.toNat)) bh[i.toNat] ⋆
-                              (array (t := i32) (h + 80#64) (bh.take i.toNat) ⋆
-                               array (t := i32)
-                                 (h + 80#64 + BitVec.ofNat 64 (4 * i.toNat) + 4#64)
-                                 (bh.drop (i.toNat + 1)) ⋆ F1)) m1 := by
-                            framecalc using hm1
+                        · obtain ⟨hmul4, hm1'⟩ := focus_nil_head_cell h 80#64 i (by omega) hm1
                           clear hm1
                           sym =>
                             fsteps
                             tactic =>
-                              rename_i m1' hm1'
-                              have ⟨hi1, hl1, hp1⟩ :=
-                                list_getD_set_nil_step hilt hbh_l (by decide) hbh_p
-                              refine ih1 (i + 1, bh.set i.toNat nilPage) m1'
-                                (by dsimp only; omega) ⟨by omega, hl1, hp1⟩ ?_
-                              dsimp only
-                              rw [array_set (t := i32) (h + 80#64) bh hi_bh nilPage,
-                                show i32.bytes = 4 from rfl]
-                              unfold nilPage; framecalc using hm1'
+                              rename_i m1' hm1''
+                              obtain ⟨hdec, hinv', harr'⟩ :=
+                                finish_nil_head_step h 80#64 F1 hilt (by decide) hbh_l hbh_p hm1''
+                              exact ih1 (i + 1, bh.set i.toNat nilPage) m1' hdec hinv' harr'
                         · have hi24 : i.toNat = 24 := by omega
                           sym =>
                             fsteps_nogrp
@@ -550,30 +563,16 @@ public theorem c0_heap_init_wp (Γ : Env)
                               · rintro _L2 ⟨j, sh⟩ m2 ⟨hj_le, hsh_l, hsh_p⟩ hm2 ih2
                                 dsimp only [Blocks.get] at hm2 ⊢
                                 by_cases hjlt : j.toNat < 23
-                                · have hj_sh : j.toNat < sh.length := by omega
-                                  have hmul4 := bv32_sw64_mul4_i j
-                                  rw [array_focus (t := i32) (h + 176#64) sh hj_sh,
-                                    show i32.bytes = 4 from rfl] at hm2
-                                  have hm2' : (cell (t := i32)
-                                      (h + 176#64 + BitVec.ofNat 64 (4 * j.toNat)) sh[j.toNat] ⋆
-                                      (array (t := i32) (h + 176#64) (sh.take j.toNat) ⋆
-                                       array (t := i32)
-                                         (h + 176#64 + BitVec.ofNat 64 (4 * j.toNat) + 4#64)
-                                         (sh.drop (j.toNat + 1)) ⋆ F2)) m2 := by
-                                    framecalc using hm2
+                                · obtain ⟨hmul4, hm2'⟩ :=
+                                    focus_nil_head_cell h 176#64 j (by omega) hm2
                                   clear hm2
                                   sym =>
                                     fsteps
                                     tactic =>
-                                      rename_i m2' hm2'
-                                      have ⟨hj1, hl2, hp2⟩ :=
-                                        list_getD_set_nil_step hjlt hsh_l (by decide) hsh_p
-                                      refine ih2 (j + 1, sh.set j.toNat nilPage) m2'
-                                        (by dsimp only; omega) ⟨by omega, hl2, hp2⟩ ?_
-                                      dsimp only
-                                      rw [array_set (t := i32) (h + 176#64) sh hj_sh nilPage,
-                                        show i32.bytes = 4 from rfl]
-                                      unfold nilPage; framecalc using hm2'
+                                      rename_i m2' hm2''
+                                      obtain ⟨hdec, hinv', harr'⟩ := finish_nil_head_step h 176#64
+                                        F2 hjlt (by decide) hsh_l hsh_p hm2''
+                                      exact ih2 (j + 1, sh.set j.toNat nilPage) m2' hdec hinv' harr'
                                 · have hj23 : j.toNat = 23 := by omega
                                   rw [← hF2_eq] at hm2
                                   have hm2_fl : (cell (t := i32) (h + 268#64) fl0 ⋆

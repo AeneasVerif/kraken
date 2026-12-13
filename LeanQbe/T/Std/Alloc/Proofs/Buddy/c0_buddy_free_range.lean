@@ -163,7 +163,7 @@ private theorem free_range_call_prep {h poolBase : BitVec 64} {poolCap cur rem :
     have hnp_max : st.numPages ≤ maxPages := by
       rw [← hnpC]; exact hinv.lay.2.2.2.2.2.2.2.2.2.1
     have hfit : rem * pageSize ≤ 2 ^ 64 := by
-      have := hinv.bound; unfold pageSize maxPages at *; omega
+      have hb := hinv.bound; unfold maxPages at hnp_max; unfold pageSize; omega
     have hsum : (1 <<< ord.toNat) * pageSize + (rem - (1 <<< ord.toNat)) * pageSize =
         rem * pageSize := by
       rw [← Nat.add_mul, Nat.add_sub_of_le hstep_le]

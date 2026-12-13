@@ -10,6 +10,7 @@ public import LeanQbe.T.Std.Alloc.Spec.Slab
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -188,25 +189,16 @@ public theorem c0_try_free_wp (Γ : Env)
                 have ⟨_, hclr⟩ := PagesBlockWf.clear_block hbm.1 hp_lt pmInt rfl
                 have hunc0 : RangeUnclaimed pages0 pidxBv.toNat (1 <<< ord) :=
                   hclr (1 <<< ord) (Or.inr ⟨hlg, hrun_eq.symm⟩)
+                have hsp : blockSpan (st.pages.getD pidxBv.toNat default) = 1 <<< ord := by
+                  unfold blockSpan
+                  rw [ite_eq_right (by rw [hlg]; decide), ite_eq_left hlg, hrun_eq]
                 have hcov0 : CoveredOutside pages0
-                    (fun j => False ∨ (pidxBv.toNat ≤ j ∧ j < pidxBv.toNat + (1 <<< ord))) := by
-                  intro j hj; rw [List.length_set] at hj
-                  by_cases hj_in : pidxBv.toNat ≤ j ∧ j < pidxBv.toNat + (1 <<< ord)
-                  · exact Or.inl (Or.inr hj_in)
-                  · right
-                    obtain ⟨i, hile, hilt, hine, hispan⟩ := (hwf.2.2.1 j hj).elim False.elim id
-                    have hne : i ≠ pidxBv.toNat := fun heq => by
-                      subst heq; unfold blockSpan at hispan
-                      rw [ite_eq_right (by rw [hlg]; decide), ite_eq_left hlg, hrun_eq] at hispan
-                      exact hj_in ⟨hile, hispan⟩
-                    refine ⟨i, hile, by simp [pages0, hilt], ?_, ?_⟩
-                    · rw [getD_set_ne_pm st.pages hne pmInt]; exact hine
-                    · rw [getD_set_ne_pm st.pages hne pmInt]; exact hispan
+                    (fun j => False ∨ (pidxBv.toNat ≤ j ∧ j < pidxBv.toNat + (1 <<< ord))) :=
+                  CoveredOutside.of_unclaim_block_or_false hwf.2.2.1 List.length_set hsp
+                    (fun i _ hne => by
+                      rw [getD_set_ne_pm st.pages hne pmInt]; exact ⟨rfl, rfl, rfl⟩)
                 have hfp_le : st.hdr.free_pages.toNat + (1 <<< ord) ≤ st.numPages := by
                   have hle := free_plus_nonfree_le_length hbm.1 hp_lt (Or.inl hlg)
-                  have hsp : blockSpan (st.pages.getD pidxBv.toNat default) = 1 <<< ord := by
-                    unfold blockSpan
-                    rw [ite_eq_right (by rw [hlg]; decide), ite_eq_left hlg, hrun_eq]
                   rw [hsp, hplen] at hle; rw [hwf.2.2.2.2]; exact hle
                 have hm1_st :
                     (heapMem st1 ⋆

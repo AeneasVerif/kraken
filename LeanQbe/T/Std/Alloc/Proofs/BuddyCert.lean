@@ -8,8 +8,8 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_push
-import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_unlink
 import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
 import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free
 import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free_range
@@ -206,22 +206,10 @@ public theorem c0_buddy_free_large_sound {h poolBase : BitVec 64} {poolCap : Nat
   have hunc0 : RangeUnclaimed pages0 pidx.toNat (1 <<< ord.toNat) :=
     hclr (1 <<< ord.toNat) (Or.inr ⟨hlg, hrp.symm⟩)
   have hcov0 : CoveredOutside pages0
-      (fun j => False ∨ (pidx.toNat ≤ j ∧ j < pidx.toNat + (1 <<< ord.toNat))) := by
-    intro j hj
-    rw [List.length_set] at hj
-    by_cases hin : pidx.toNat ≤ j ∧ j < pidx.toNat + (1 <<< ord.toNat)
-    · exact Or.inl (Or.inr hin)
-    · right
-      obtain ⟨i, hile, hilt, hine, hispan⟩ := (hcov j hj).elim False.elim id
-      have hne : i ≠ pidx.toNat := by
-        intro heq; subst heq
-        unfold blockSpan at hispan
-        have hnf : (st.pages.getD pidx.toNat default).state ≠ pageFree := by rw [hlg]; decide
-        rw [ite_eq_right hnf, ite_eq_left hlg, hrp] at hispan
-        exact hin ⟨hile, hispan⟩
-      refine ⟨i, hile, by rw [List.length_set]; exact hilt, ?_, ?_⟩
-      · rw [getD_set_ne_pm st.pages hne pmInt]; exact hine
-      · rw [getD_set_ne_pm st.pages hne pmInt]; exact hispan
+      (fun j => False ∨ (pidx.toNat ≤ j ∧ j < pidx.toNat + (1 <<< ord.toNat))) :=
+    CoveredOutside.of_unclaim_block_or_false hcov List.length_set
+      (by unfold blockSpan; rw [ite_eq_right (by rw [hlg]; decide), ite_eq_left hlg, hrp])
+      (fun i _ hne => by rw [getD_set_ne_pm st.pages hne pmInt]; exact ⟨rfl, rfl, rfl⟩)
   have hfp_le : st.hdr.free_pages.toNat + (1 <<< ord.toNat) ≤ st.numPages := by
     have hle := free_plus_nonfree_le_length hbw hp_len (Or.inl hlg)
     have hsp : blockSpan (st.pages.getD pidx.toNat default) =
@@ -348,7 +336,8 @@ private theorem exists_ord2_after_one_page {st : HeapState} {h poolBase : BitVec
         have hcap := hlay.2.2.1
         dsimp only [p]
         rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-        unfold heapBytes metaBytes pageSize pageStride at *
+        unfold heapBytes pageStride at htot
+        unfold heapBytes metaBytes at hdb
         rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
       have hval : st.liveAt p = some stride := by
         unfold HeapState.liveAt
@@ -402,8 +391,7 @@ private theorem exists_ord2_after_one_page {st : HeapState} {h poolBase : BitVec
         rw [ite_eq_right hnf, ite_eq_left hlg, hrp] at hispan
         omega
       · have ⟨hnl, hns⟩ := hnonlive_ne i hilt hip1
-        have hle := (hbw i (by omega)).1
-        unfold pageInterior pageFree pageLarge pageSlab at *; bv_omega
+        exact pageState_eq_free (hbw i (by omega)).1 hine hnl hns
     unfold blockSpan at hispan; rw [ite_eq_left hif] at hispan
     exact ⟨i, hile, hilt, hif, hispan⟩
   -- Suppose for contradiction that NO buddy list `k ≥ 2` is non-empty!

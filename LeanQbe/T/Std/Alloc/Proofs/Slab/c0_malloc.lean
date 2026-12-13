@@ -95,7 +95,8 @@ public theorem c0_malloc_wp (Γ : Env)
           (sz.toNat + 4095) / 4096 := by
         have hadd : (sz + (4095 : BitVec 64)).toNat = sz.toNat + 4095 := by
           rw [BitVec.toNat_add, show ((4095 : BitVec 64) : BitVec 64).toNat = 4095 from rfl,
-            Nat.mod_eq_of_lt (by unfold Spec.pageSize maxPages at *; omega)]
+            Nat.mod_eq_of_lt (by
+              unfold Spec.pageSize at hle_max; unfold maxPages at hnp_max; omega)]
         rw [BitVec.toNat_ushiftRight, hadd, Nat.shiftRight_eq_div_pow]
       have hpg_ge1 : 1 ≤ (sz.toNat + 4095) / 4096 := by omega
       have hpg_le_np : (sz.toNat + 4095) / 4096 ≤ st.numPages := by
@@ -165,7 +166,9 @@ public theorem c0_malloc_wp (Γ : Env)
                 have hhdr := layoutWf_hdrAddr_toNat hlay
                 have hdb := layoutWf_dataBase_toNat hlay
                 have hcap := hlay.2.2.1
-                unfold heapBytes metaBytes Spec.pageSize pageStride at *; omega
+                unfold heapBytes pageStride at htot
+                unfold heapBytes metaBytes at hdb
+                unfold Spec.pageSize at hde; omega
               have hmul_le : (pidx.toNat + (1 <<< ord.toNat)) * Spec.pageSize ≤
                   Spec.pageSize * st.numPages := by
                 rw [Nat.mul_comm Spec.pageSize st.numPages]

@@ -15,11 +15,11 @@ import LeanQbe.T.Logic.FrameCalc.Std.Join
 import Kraken.Separation
 
 /-!
-# Shared Doubly-Linked List Unlink Pure & WP Helpers (`Proofs/Lib/Unlink.lean`)
+# Shared Doubly-Linked List Push/Unlink & Freelist Helpers (`Proofs/Lib/Unlink.lean`)
 
-Factors the common pure `C0PageMeta` / `PageDll` / `BuddyMetaWf` preservation proofs and WP
-separation-logic stepping shared between `c0_buddy_unlink` (Phase 1a) and `c0_slab_unlink`
-(Phase 1b).
+Factors the common pure `C0PageMeta` / `PageDll` / `BuddyMetaWf` / `NoFreeBuddies` /
+`CoveredOutside` preservation proofs and WP separation-logic stepping shared across
+`Proofs/Buddy/*`, `Proofs/Slab/*`, `BuddyCert`, and `AllocCert`.
 -/
 
 set_option autoImplicit false
@@ -67,6 +67,21 @@ public section
       hdr.set_buddy_nonempty (hdr.buddy_nonempty &&& ~~~(1#64 <<< BitVec.ofNat 64 idx))
   else hdr
 
+/-- Step of C0 DLL push: set `pages[pidx] := pmNew`, then link `pages1[oldHead].prev_page`. -/
+@[expose] noncomputable def pushPages2 (pages : List C0PageMeta) (pidx oldHead : BitVec 32)
+    (pmNew : C0PageMeta) : List C0PageMeta :=
+  let pages1 := pages.set pidx.toNat pmNew
+  if oldHead ≠ nilPage then
+    pages1.set oldHead.toNat { pages1.getD oldHead.toNat default with prev_page := pidx }
+  else pages1
+
+/-- Updated heap header after DLL push (`buddy_nonempty` vs `slab_nonempty`). -/
+@[expose] noncomputable def pushHdr (isSlab : Bool) (hdr : C0HeapHdr) (idx : Nat) : C0HeapHdr :=
+  if isSlab then
+    hdr.set_slab_nonempty (hdr.slab_nonempty ||| (1#64 <<< BitVec.ofNat 64 idx))
+  else
+    hdr.set_buddy_nonempty (hdr.buddy_nonempty ||| (1#64 <<< BitVec.ofNat 64 idx))
+
 private theorem unlinkPages1_len (pages : List C0PageMeta) (prev next : BitVec 32) :
     (unlinkPages1 pages prev next).length = pages.length := by
   dsimp only [unlinkPages1]; split <;> simp
@@ -74,6 +89,10 @@ private theorem unlinkPages1_len (pages : List C0PageMeta) (prev next : BitVec 3
 theorem unlinkPages2_len (pages : List C0PageMeta) (prev next : BitVec 32) :
     (unlinkPages2 pages prev next).length = pages.length := by
   dsimp only [unlinkPages2]; split <;> simp [unlinkPages1_len]
+
+theorem pushPages2_len (pages : List C0PageMeta) (pidx oldHead : BitVec 32) (pmNew : C0PageMeta) :
+    (pushPages2 pages pidx oldHead pmNew).length = pages.length := by
+  dsimp only [pushPages2]; split <;> simp
 
 private theorem set_link_props (dataBase : BitVec 64) (len : Nat) {pages : List C0PageMeta}
     (hbw : PagesBlockWf pages) (idx : Nat) (pm : C0PageMeta)
@@ -333,8 +352,108 @@ theorem dllFamily_push_pair {N M : Nat} {pages pagesF : List C0PageMeta} {ne1 ne
         have hine : i ≠ pidx.toNat := fun heq => by subst heq; exact hp_notQ c hiQ
         exact ((hfam2.1 c).2.2.2 i).mpr ⟨hilt, (hQ_meta _ _ c.val (hmetaF i hilt hine)).mp hiQ⟩⟩
 
+/-- Combined pure `pushPages2` + `DllFamilyWf` transition across both empty and non-empty lists. -/
+theorem dllFamily_push_full {N M : Nat} (dataBase : BitVec 64) {pages : List C0PageMeta}
+    {ne1 ne2 : BitVec 64} {heads1 heads2 : List (BitVec 32)}
+    {lists1 : Fin N → List Nat} {lists2 : Fin M → List Nat}
+    {P Q : C0PageMeta → Nat → Prop} (hfam1 : DllFamilyWf pages ne1 heads1 lists1 P)
+    (hfam2 : DllFamilyWf pages ne2 heads2 lists2 Q)
+    (hN64 : N ≤ 64) (hlen_max : pages.length ≤ maxPages)
+    {pidx : BitVec 32} (hp_lt : pidx.toNat < pages.length) (idxFin : Fin N)
+    (hidx_heads : idxFin.val < heads1.length)
+    (hp_not1 : ∀ k : Fin N, pidx.toNat ∉ lists1 k) (hp_not2 : ∀ c : Fin M, pidx.toNat ∉ lists2 c)
+    (hP_disj : ∀ pm k1 k2, P pm k1 → P pm k2 → k1 = k2)
+    (hPQ_disj : ∀ pm k1 k2, P pm k1 → Q pm k2 → False)
+    (hP_meta : ∀ pm1 pm2 k, Meta5Eq pm1 pm2 → (P pm1 k ↔ P pm2 k))
+    (hQ_meta : ∀ pm1 pm2 c, Meta5Eq pm1 pm2 → (Q pm1 c ↔ Q pm2 c))
+    (pmNew : C0PageMeta) (hprev : pmNew.prev_page = nilPage)
+    (hnext : pmNew.next_page = heads1[idxFin.val]'hidx_heads)
+    (hbw1 : PagesBlockWf (pages.set pidx.toNat pmNew))
+    (hp_P : P pmNew idxFin.val) (hp_notQ : ∀ c : Fin M, ¬Q pmNew c.val) :
+    let oldHead := heads1[idxFin.val]'hidx_heads
+    let pages2 := pushPages2 pages pidx oldHead pmNew
+    let heads1' := heads1.set idxFin.val pidx
+    let ne1' := ne1 ||| (1#64 <<< BitVec.ofNat 64 idxFin.val)
+    pages2.length = pages.length ∧
+    PagesBlockWf pages2 ∧
+    freePagesCount pages2 = freePagesCount (pages.set pidx.toNat pmNew) ∧
+    dataPagesMem dataBase pages2 pages.length =
+      dataPagesMem dataBase (pages.set pidx.toNat pmNew) pages.length ∧
+    (∀ j, j < pages.length → j ≠ pidx.toNat →
+      Meta5Eq (pages2.getD j default) (pages.getD j default)) ∧
+    pages2.getD pidx.toNat default = pmNew ∧
+    DllFamilyWf pages2 ne1' heads1'
+      (fun k => if k = idxFin then pidx.toNat :: lists1 k else lists1 k) P ∧
+    DllFamilyWf pages2 ne2 heads2 lists2 Q := by
+  dsimp only
+  let oldHead := heads1[idxFin.val]'hidx_heads
+  let pages1 := pages.set pidx.toNat pmNew
+  let pages2 := pushPages2 pages pidx oldHead pmNew
+  have helem : oldHead = heads1.getD idxFin.val nilPage := by
+    simp [oldHead, List.getD_eq_getElem?_getD, hidx_heads]
+  have hpidx_ofNat : BitVec.ofNat 32 pidx.toNat = pidx := by
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hcore :
+      pages2.length = pages.length ∧ PagesBlockWf pages2 ∧
+      PageDll pages2 nilPage pidx (pidx.toNat :: lists1 idxFin) ∧
+      (∀ k : Fin N, k ≠ idxFin → PageDll pages2 nilPage (heads1.getD k.val nilPage) (lists1 k)) ∧
+      (∀ c : Fin M, PageDll pages2 nilPage (heads2.getD c.val nilPage) (lists2 c)) ∧
+      freePagesCount pages2 = freePagesCount pages1 ∧
+      dataPagesMem dataBase pages2 pages.length = dataPagesMem dataBase pages1 pages.length ∧
+      (∀ j, j < pages.length → j ≠ pidx.toNat →
+        Meta5Eq (pages2.getD j default) (pages.getD j default)) ∧
+      pages2.getD pidx.toNat default = pmNew := by
+    by_cases hnil : oldHead = nilPage
+    · have hp2_eq : pages2 = pages1 := by simp [pages2, pages1, pushPages2, hnil]
+      have hl0 : lists1 idxFin = [] :=
+        (PageDll.hd_eq_nil_iff hlen_max (hfam1.1 idxFin).1).mp (helem.symm.trans hnil)
+      rw [hp2_eq]
+      refine ⟨by simp [pages1], hbw1, ?_,
+        fun k _ => PageDll.set_of_not_mem (hfam1.1 k).1 (hp_not1 k) pmNew,
+        fun c => PageDll.set_of_not_mem (hfam2.1 c).1 (hp_not2 c) pmNew,
+        rfl, rfl, fun j _ hne => by
+          rw [getD_set_ne_pm pages hne pmNew]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩,
+        getD_set_self_pm pages hp_lt pmNew⟩
+      have hp_nil := PageDll.push_nil hp_lt pmNew hprev (hnext.trans hnil)
+      rw [hpidx_ofNat] at hp_nil; rwa [hl0]
+    · obtain ⟨old, rest, hold_lt0, hl_eq, hhdeq, _, _⟩ :=
+        PageDll.hd_ne_nil (hfam1.1 idxFin).1 (helem ▸ hnil)
+      have hto : oldHead.toNat = old := by
+        rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
+      have hold_lt1 : old < pages1.length := by simp [pages1, hold_lt0]
+      have hold_ne : old ≠ pidx.toNat := fun h => by subst h; exact hp_not1 idxFin (hl_eq ▸ .head _)
+      let pmOld' : C0PageMeta := { pages1.getD old default with prev_page := pidx }
+      have hp2_eq : pages2 = pages1.set old pmOld' := by
+        dsimp only [pages2, pushPages2]; rw [ite_eq_left hnil, hto]
+      have hold_not1 : ∀ k : Fin N, k ≠ idxFin → old ∉ lists1 k := fun k hne hm =>
+        hne <| Fin.ext <| hP_disj _ k.val idxFin.val (((hfam1.1 k).2.2.2 old).mp hm).2
+          (((hfam1.1 idxFin).2.2.2 old).mp (hl_eq ▸ .head _)).2
+      have hold_not2 : ∀ c : Fin M, old ∉ lists2 c := fun c hm =>
+        hPQ_disj _ idxFin.val c.val (((hfam1.1 idxFin).2.2.2 old).mp (hl_eq ▸ .head _)).2
+          (((hfam2.1 c).2.2.2 old).mp hm).2
+      have ⟨m2, hbw2, hfp2, hd2⟩ := set_link_props dataBase pages.length hbw1 old pmOld'
+        ⟨rfl, rfl, rfl, rfl, rfl⟩ (by unfold pageMem; rfl)
+      rw [hp2_eq]
+      refine ⟨by simp [pages1], hbw2, ?_,
+        fun k hkne => PageDll.set_of_not_mem
+          (PageDll.set_of_not_mem (hfam1.1 k).1 (hp_not1 k) pmNew) (hold_not1 k hkne) pmOld',
+        fun c => PageDll.set_of_not_mem
+          (PageDll.set_of_not_mem (hfam2.1 c).1 (hp_not2 c) pmNew) (hold_not2 c) pmOld',
+        hfp2, hd2,
+        fun j _ hj => by have := m2 j; rwa [getD_set_ne_pm pages hj pmNew] at this,
+        by rw [getD_set_ne_pm pages1 (Ne.symm hold_ne) pmOld',
+             getD_set_self_pm pages hp_lt pmNew]⟩
+      simpa [pages1, pmOld', hl_eq, hpidx_ofNat] using
+        PageDll.push_cons (hl_eq ▸ (hfam1.1 idxFin).1) (hl_eq ▸ (hfam1.1 idxFin).2.1) hp_lt
+          (hl_eq ▸ hp_not1 idxFin) pmNew hprev (hnext.trans helem)
+  rcases hcore with ⟨hlen2, hbw2, hdll2, hother2, hfam2_dll, hfp2, hdata2, hmeta2, hp2_self⟩
+  have ⟨hf1', hf2'⟩ := dllFamily_push_pair hfam1 hfam2 hN64 hp_lt idxFin hidx_heads hlen2
+    hdll2 hother2 hfam2_dll hp_not1 hp_not2 hP_disj hP_meta hQ_meta hmeta2
+    (hp2_self ▸ hp_P) (fun c => hp2_self ▸ hp_notQ c)
+  exact ⟨hlen2, hbw2, hfp2, hdata2, hmeta2, hp2_self, hf1', hf2'⟩
 
-/-! ## 2. Shared QBE Unlink AST Shapes & WP Branch Proofs -/
+
+/-! ## 2. Shared QBE Unlink & Push AST Shapes & WP Branch Proofs -/
 
 /-- Shared QBE AST fragment setting `meta[cellIdx].{next_page|prev_page} = val`. -/
 @[expose] def setMetaLinkExpr (metaPtr : BitVec 64) (cellIdx val : BitVec 32) (off : BitVec 64)
@@ -376,6 +495,28 @@ theorem dllFamily_push_pair {N M : Nat} {pages pagesF : List C0PageMeta} {ne1 ne
                                     .store (t := i64) (Arg.var p.fst) (Arg.var p_3.fst)
                                       (.jump Js.fst ()))
                       (.jump Js.fst ())))
+
+/-- Shared QBE AST tail of `c0_{buddy,slab}_push` starting at `if (old_head != C0_NIL_PAGE)`. -/
+@[expose] def pushTailExpr (h : BitVec 64) (pidx idx : BitVec 32) (metaPtr : BitVec 64)
+    (oldHead : BitVec 32) (headOff neOff : BitVec 64) : Expr Val Cont [] :=
+  .group
+    (fun _ =>
+      Blocks.cons
+        (fun _ =>
+          .let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm headOff, ())⟩ fun p =>
+            .let_ ⟨OpCode.zext 32 64, (Arg.var idx, ())⟩ fun p_1 =>
+              .let_ ⟨OpCode.mul i64, (Arg.var p_1.fst, Arg.imm 4, ())⟩ fun p_2 =>
+                .let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.var p_2.fst, ())⟩ fun p =>
+                  .store (t := i32) (Arg.var pidx) (Arg.var p.fst)
+                    (.let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm neOff, ())⟩ fun p =>
+                      .load i64 (Arg.var p.fst) fun ld =>
+                        .let_ ⟨OpCode.zext 32 64, (Arg.var idx, ())⟩ fun p =>
+                          .let_ ⟨OpCode.shl i64, (Arg.imm 1, Arg.var p.fst, ())⟩ fun p =>
+                            .let_ ⟨OpCode.or i64, (Arg.var ld, Arg.var p.fst, ())⟩ fun p =>
+                              .let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm neOff, ())⟩ fun p_3 =>
+                                .store (t := i64) (Arg.var p.fst) (Arg.var p_3.fst) (.ret ())))
+        Blocks.nil)
+    fun Js => unlinkNextExpr metaPtr pidx oldHead Js.fst
 
 private theorem wp_setMetaLink (Γ : Env) (Q : Post []) (X : XPost) (J : Cont [])
     (isPrevField : Bool) {metaAddr : BitVec 64} {cellIdx val : BitVec 32}
@@ -623,87 +764,298 @@ theorem heapMem_finish_unlink {st st' : HeapState} {h : BitVec 64} {pidx : BitVe
   unfold pageMetaCell
   framecalc using hm3
 
-/-- Unpack a non-nil list head before `meta[old].prev_page := pidx` in `c0_{buddy,slab}_push`. -/
-theorem push_hd_ne_focus {pages : List C0PageMeta} {heads : List (BitVec 32)} {idx : Nat}
-    {list : List Nat} {pidx : BitVec 32} (hlen_max : pages.length ≤ maxPages)
-    (hidx : idx < heads.length)
-    (hdll : PageDll pages nilPage (heads.getD idx nilPage) list)
-    (hp_not : pidx.toNat ∉ list) (pmNew : C0PageMeta)
-    (hne : heads[idx]'hidx ≠ nilPage) :
-    ∃ old rest, old < (pages.set pidx.toNat pmNew).length ∧ old ≠ pidx.toNat ∧
-      list = old :: rest ∧ (heads[idx]'hidx).toNat = old ∧
-      BitVec.setWidth 64 (heads[idx]'hidx) * 48#64 = BitVec.ofNat 64 (48 * old) := by
-  have helem : heads[idx]'hidx = heads.getD idx nilPage := by
-    simp [List.getD_eq_getElem?_getD, hidx]
-  obtain ⟨old, rest, hold_lt, hleq, hhdeq, _, _⟩ := PageDll.hd_ne_nil hdll (by rwa [← helem])
-  have hto : (heads[idx]'hidx).toNat = old := by
-    rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
-  exact ⟨old, rest, by simp [hold_lt], fun h => by subst h; exact hp_not (hleq ▸ .head _),
-    hleq, hto, by rw [bv32_sw64_mul48, hto]⟩
+/-- Split `(heapMem st ⋆ P) m` for `c0_{buddy,slab}_push` entry (`hdr`, `heads`, `meta[pidx]`). -/
+theorem heapMem_split_push (isSlab : Bool) {st : HeapState} {h : BitVec 64} {pidx : BitVec 32}
+    {P : Mem 64 → Prop} {m : Mem 64}
+    (hha : h = st.hdrAddr) (hp_lt : pidx.toNat < st.pages.length)
+    (hm : (heapMem st ⋆ P) m) :
+    (bytes h st.hdr.toBytes ⋆
+     array (t := i32) (h + if isSlab then 176#64 else 80#64)
+       (if isSlab then st.slabHeads else st.buddyHeads) ⋆
+     bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+       (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
+     (region st.poolBase st.prefixPad ⋆
+      array (t := i32) (h + if isSlab then 80#64 else 176#64)
+        (if isSlab then st.buddyHeads else st.slabHeads) ⋆
+      cell (t := i32) (h + 268#64) st.flags ⋆
+      pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+      pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+        (st.pages.drop (pidx.toNat + 1)) ⋆
+      dataPagesMem st.dataBase st.pages st.pages.length ⋆
+      region st.dataEnd st.tailSlack ⋆ P)) m := by
+  have h0 := heapMem_split_pageMeta hha hp_lt hm
+  rw [bv32_sw64_mul48 pidx] at h0
+  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> framecalc using h0
 
-/-- Shared `pages2` invariants after updating `meta[old].prev_page := pidx` on non-nil push. -/
-theorem push_cons_pages2 {pages : List C0PageMeta} (dataBase : BitVec 64) {N1 N2 : Nat}
-    {ne1 ne2 : BitVec 64} {heads1 heads2 : List (BitVec 32)}
-    {fam1 : Fin N1 → List Nat} {fam2 : Fin N2 → List Nat}
-    {P1 P2 : C0PageMeta → Nat → Prop} (i1 : Fin N1) (hi1 : i1.val < heads1.length)
-    (hfam1 : ∀ k : Fin N1,
-      PageDll pages nilPage (heads1.getD k.val nilPage) (fam1 k) ∧ (fam1 k).Nodup ∧
-        ne1.getLsbD k.val = decide (fam1 k ≠ []) ∧
-        ∀ j, j ∈ fam1 k ↔ j < pages.length ∧ P1 (pages.getD j default) k.val)
-    (hfam2 : ∀ k : Fin N2,
-      PageDll pages nilPage (heads2.getD k.val nilPage) (fam2 k) ∧ (fam2 k).Nodup ∧
-        ne2.getLsbD k.val = decide (fam2 k ≠ []) ∧
-        ∀ j, j ∈ fam2 k ↔ j < pages.length ∧ P2 (pages.getD j default) k.val)
-    (hP1_inj : ∀ j k1 k2, P1 (pages.getD j default) k1 → P1 (pages.getD j default) k2 → k1 = k2)
-    (hP12_disj : ∀ j k1 k2, P1 (pages.getD j default) k1 → P2 (pages.getD j default) k2 → False)
-    {pidx : BitVec 32} (hp_lt : pidx.toNat < pages.length)
-    (hp_not1 : ∀ k, pidx.toNat ∉ fam1 k) (hp_not2 : ∀ k, pidx.toNat ∉ fam2 k)
-    (pmNew : C0PageMeta) (hprev : pmNew.prev_page = nilPage)
-    (hnext : pmNew.next_page = heads1[i1.val]'hi1)
-    {old : Nat} {rest : List Nat} (hold_lt : old < (pages.set pidx.toNat pmNew).length)
-    (hold_ne : old ≠ pidx.toNat) (hl_eq : fam1 i1 = old :: rest)
-    (hbw1 : PagesBlockWf (pages.set pidx.toNat pmNew)) :
-    let pages1 := pages.set pidx.toNat pmNew
-    let pmOld' : C0PageMeta := { pages1[old]'hold_lt with prev_page := pidx }
-    let pages2 := pages1.set old pmOld'
-    pages2.length = pages.length ∧ PagesBlockWf pages2 ∧
-    PageDll pages2 nilPage pidx (pidx.toNat :: fam1 i1) ∧
-    (∀ k : Fin N1, k ≠ i1 → PageDll pages2 nilPage (heads1.getD k.val nilPage) (fam1 k)) ∧
-    (∀ k : Fin N2, PageDll pages2 nilPage (heads2.getD k.val nilPage) (fam2 k)) ∧
-    freePagesCount pages2 = freePagesCount pages1 ∧
-    dataPagesMem dataBase pages2 pages.length = dataPagesMem dataBase pages1 pages.length ∧
-    (∀ j, j ≠ pidx.toNat → Meta5Eq (pages2.getD j default) (pages.getD j default)) ∧
-    pages2.getD pidx.toNat default = pmNew := by
-  intro pages1 pmOld' pages2
-  have hgd : pages1.getD old default = pages1[old]'hold_lt := getD_eq_getElem_pm pages1 hold_lt
-  have hpidx_ofNat : BitVec.ofNat 32 pidx.toNat = pidx := by
-    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have helem : heads1[i1.val]'hi1 = heads1.getD i1.val nilPage := by
-    simp [List.getD_eq_getElem?_getD, hi1]
-  have hold_not1 : ∀ k : Fin N1, k ≠ i1 → old ∉ fam1 k := fun k hne hm => hne <| Fin.ext <|
-    hP1_inj old k.val i1.val (((hfam1 k).2.2.2 old).mp hm).2
-      (((hfam1 i1).2.2.2 old).mp (hl_eq ▸ .head _)).2
-  have hold_not2 : ∀ k : Fin N2, old ∉ fam2 k := fun k hm => hP12_disj old i1.val k.val
-    (((hfam1 i1).2.2.2 old).mp (hl_eq ▸ .head _)).2 (((hfam2 k).2.2.2 old).mp hm).2
-  have hpm_eq : pmOld' =
-      { pages1.getD old default with prev_page := BitVec.ofNat 32 pidx.toNat } := by
-    dsimp only [pmOld']; rw [hgd, hpidx_ofNat]
-  have hm5 := fun j => meta5_set_same (pages := pages1) (idx := old) pmOld'
-    (by rw [hgd]) (by rw [hgd]) (by rw [hgd]) (by rw [hgd]) (by rw [hgd]) j
-  exact ⟨by simp [pages2, pages1],
-    PagesBlockWf.set_same_meta hbw1 pmOld' (by rw [hgd]) (by rw [hgd]) (by rw [hgd])
-      (by rw [hgd]) (by rw [hgd]),
-    by simpa [pages2, pages1, hl_eq, hpm_eq, hpidx_ofNat] using
-      PageDll.push_cons (hl_eq ▸ (hfam1 i1).1) (hl_eq ▸ (hfam1 i1).2.1) hp_lt
-        (hl_eq ▸ hp_not1 i1) pmNew hprev (hnext.trans helem),
-    fun k hkne => PageDll.set_of_not_mem
-      (PageDll.set_of_not_mem (hfam1 k).1 (hp_not1 k) pmNew) (hold_not1 k hkne) pmOld',
-    fun k => PageDll.set_of_not_mem
-      (PageDll.set_of_not_mem (hfam2 k).1 (hp_not2 k) pmNew) (hold_not2 k) pmOld',
-    freePagesCount_set_same_state pmOld' (by rw [hgd]) (by rw [hgd]),
-    dataPagesMem_set_same_pageMem dataBase pages1 pmOld' (by rw [hgd]; unfold pageMem; rfl) _,
-    fun j hj => by have := hm5 j; rwa [getD_set_ne_pm pages hj pmNew] at this,
-    by rw [getD_set_ne_pm pages1 (Ne.symm hold_ne) pmOld', getD_set_self_pm pages hp_lt pmNew]⟩
+/-- Combined WP driver for `pushTailExpr` (`if (old_head != NIL)` + head/bitmask store + pack). -/
+theorem heapMem_push_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bool)
+    {st : HeapState} {h : BitVec 64} {pidx idx : BitVec 32} {list : List Nat}
+    {pmNew : C0PageMeta} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (hlen_max : st.pages.length ≤ maxPages)
+    (hidx_heads : idx.toNat < (if isSlab then st.slabHeads else st.buddyHeads).length)
+    (hidx_lt : idx.toNat < (if isSlab then 23 else 24))
+    (hdll : PageDll st.pages nilPage
+      ((if isSlab then st.slabHeads else st.buddyHeads).getD idx.toNat nilPage) list)
+    (hm_p1 : (bytes h st.hdr.toBytes ⋆
+      array (t := i32) (h + if isSlab then 176#64 else 80#64)
+        (if isSlab then st.slabHeads else st.buddyHeads) ⋆
+      pageMetaArray st.hdr.meta_ptr (st.pages.set pidx.toNat pmNew) ⋆
+      (region st.poolBase st.prefixPad ⋆
+       array (t := i32) (h + if isSlab then 80#64 else 176#64)
+         (if isSlab then st.buddyHeads else st.slabHeads) ⋆
+       cell (t := i32) (h + 268#64) st.flags ⋆
+       dataPagesMem st.dataBase (st.pages.set pidx.toNat pmNew) st.pages.length ⋆
+       region st.dataEnd st.tailSlack ⋆ R)) m1)
+    (hQ : ∀ m3,
+      let heads := if isSlab then st.slabHeads else st.buddyHeads
+      let oldHead := heads[idx.toNat]'hidx_heads
+      let pages2 := pushPages2 st.pages pidx oldHead pmNew
+      (bytes h (pushHdr isSlab st.hdr idx.toNat).toBytes ⋆
+       array (t := i32) (h + if isSlab then 176#64 else 80#64) (heads.set idx.toNat pidx) ⋆
+       pageMetaArray st.hdr.meta_ptr pages2 ⋆
+       (region st.poolBase st.prefixPad ⋆
+        array (t := i32) (h + if isSlab then 80#64 else 176#64)
+          (if isSlab then st.buddyHeads else st.slabHeads) ⋆
+        cell (t := i32) (h + 268#64) st.flags ⋆
+        dataPagesMem st.dataBase pages2 st.pages.length ⋆
+        region st.dataEnd st.tailSlack ⋆ R)) m3 →
+      Q () m3) :
+    wp Γ Q X
+      (pushTailExpr h pidx idx st.hdr.meta_ptr
+        ((if isSlab then st.slabHeads else st.buddyHeads)[idx.toNat]'hidx_heads)
+        (if isSlab then 176#64 else 80#64) (if isSlab then 48#64 else 40#64)) m1 := by
+  let heads := if isSlab then st.slabHeads else st.buddyHeads
+  let otherHeads := if isSlab then st.buddyHeads else st.slabHeads
+  let headOff : BitVec 64 := if isSlab then 176#64 else 80#64
+  let otherOff : BitVec 64 := if isSlab then 80#64 else 176#64
+  let oldHead := heads[idx.toNat]'hidx_heads
+  let pages1 := st.pages.set pidx.toNat pmNew
+  let pages2 := pushPages2 st.pages pidx oldHead pmNew
+  have hold_lt : oldHead ≠ nilPage → oldHead.toNat < pages1.length := fun hne => by
+    have helem : oldHead = heads.getD idx.toNat nilPage := by
+      simp [oldHead, heads, List.getD_eq_getElem?_getD, hidx_heads]
+    obtain ⟨old, _, hlt0, _, hhdeq, _, _⟩ := PageDll.hd_ne_nil hdll (helem ▸ hne)
+    have hto : oldHead.toNat = old := by
+      rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
+    simp [pages1, hto, hlt0]
+  have hdata2 : dataPagesMem st.dataBase pages2 st.pages.length =
+      dataPagesMem st.dataBase pages1 st.pages.length := by
+    dsimp only [pages2, pushPages2]; split
+    · exact dataPagesMem_set_same_pageMem st.dataBase pages1 _ (by unfold pageMem; rfl) _
+    · rfl
+  let Rtail : Mem 64 → Prop :=
+    region st.poolBase st.prefixPad ⋆ array (t := i32) (h + otherOff) otherHeads ⋆
+    cell (t := i32) (h + 268#64) st.flags ⋆ dataPagesMem st.dataBase pages1 st.pages.length ⋆
+    region st.dataEnd st.tailSlack ⋆ R
+  dsimp only [pushTailExpr]
+  refine wp_join_state0 (α := Unit)
+    (fun () m2 =>
+      (bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆
+       pageMetaArray st.hdr.meta_ptr pages2 ⋆ Rtail) m2) ?_ ?_
+  · intro _J () m2 hm2
+    dsimp only [Rtail] at hm2
+    rw [← hdata2] at hm2
+    cases isSlab <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, heads, otherHeads, headOff, otherOff]
+        at hidx_heads hidx_lt hm2 hQ ⊢
+    all_goals
+      sym => fsteps; tactic =>
+        rename_i _ pk pk_h _ _ _ hm3
+        dsimp only [pushHdr]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [pk_h, bv64_shl_small_eq (by omega)] at hm3
+        framecalc using hm3
+  · intro J hJ
+    refine wp_unlink_next_branch Γ Q X J (prev := pidx) (next := oldHead) (pages1 := pages1)
+      (Rfix := bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆ Rtail)
+      hold_lt (by dsimp only [heads, otherHeads, headOff, otherOff, pages1, Rtail]; fperm hm_p1)
+      fun () m2 hm2 => hJ () m2 ?_
+    change (bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆
+      pageMetaArray st.hdr.meta_ptr pages2 ⋆ Rtail) m2
+    dsimp only [pages2, pushPages2]
+    fperm hm2
+
+/-- Pack `heapMem_push_wp_core` post-memory directly into `(heapMem st' ⋆ R) m3`. -/
+theorem heapMem_finish_push (isSlab : Bool) {st st' : HeapState} {h : BitVec 64}
+    {pidx idx : BitVec 32} {pages2 : List C0PageMeta} {R : Mem 64 → Prop} {m3 : Mem 64}
+    (hha' : st'.hdrAddr = h) (hma' : st'.metaAddr = st.hdr.meta_ptr)
+    (hdb' : st'.dataBase = st.dataBase) (hde' : st'.dataEnd = st.dataEnd)
+    (hpp' : st'.prefixPad = st.prefixPad) (hts' : st'.tailSlack = st.tailSlack)
+    (hpb' : st'.poolBase = st.poolBase) (hfl' : st'.flags = st.flags)
+    (hhdr' : st'.hdr = pushHdr isSlab st.hdr idx.toNat)
+    (hbh' : st'.buddyHeads =
+      if isSlab then st.buddyHeads else st.buddyHeads.set idx.toNat pidx)
+    (hsh' : st'.slabHeads =
+      if isSlab then st.slabHeads.set idx.toNat pidx else st.slabHeads)
+    (hp' : st'.pages = pages2) (hlen2 : pages2.length = st.pages.length)
+    (hm3 : (bytes h (pushHdr isSlab st.hdr idx.toNat).toBytes ⋆
+      array (t := i32) (h + if isSlab then 176#64 else 80#64)
+        ((if isSlab then st.slabHeads else st.buddyHeads).set idx.toNat pidx) ⋆
+      pageMetaArray st.hdr.meta_ptr pages2 ⋆
+      (region st.poolBase st.prefixPad ⋆
+       array (t := i32) (h + if isSlab then 80#64 else 176#64)
+         (if isSlab then st.buddyHeads else st.slabHeads) ⋆
+       cell (t := i32) (h + 268#64) st.flags ⋆
+       dataPagesMem st.dataBase pages2 st.pages.length ⋆
+       region st.dataEnd st.tailSlack ⋆ R)) m3) :
+    (heapMem st' ⋆ R) m3 := by
+  unfold heapMem
+  rw [hha', hma', hdb', hde', hpp', hts', hpb', hfl', hhdr', hbh', hsh', hp', hlen2]
+  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm3 ⊢ <;> framecalc using hm3
+
+
+/-! ## 3. Shared `BuddyMetaWf`, `NoFreeBuddies`, `CoveredOutside`, & State Helpers -/
+
+/-- `BuddyMetaWf` preservation when updating an unlinked page (`state ≠ pageFree`, not active slab)
+to another unlinked descriptor (`state ≠ pageFree`, not active slab). -/
+theorem BuddyMetaWf.set_unlinked {st : HeapState} {hdr' : C0HeapHdr} {pidx : Nat}
+    {pm : C0PageMeta} (hbm : st.BuddyMetaWf) (hp_lt : pidx < st.pages.length)
+    (hbw' : PagesBlockWf (st.pages.set pidx pm))
+    (hbn : hdr'.buddy_nonempty = st.hdr.buddy_nonempty)
+    (hsn : hdr'.slab_nonempty = st.hdr.slab_nonempty)
+    (hold_nf : (st.pages.getD pidx default).state ≠ pageFree)
+    (hold_ns : (st.pages.getD pidx default).state ≠ pageSlab ∨
+      (st.pages.getD pidx default).free_cnt = 0#16)
+    (hnew_nf : pm.state ≠ pageFree)
+    (hnew_ns : pm.state ≠ pageSlab ∨ pm.free_cnt = 0#16) :
+    ({ st with hdr := hdr', pages := st.pages.set pidx pm } : HeapState).BuddyMetaWf := by
+  have hp_not_bl : ∀ k : Fin 24, pidx ∉ st.buddyLists k := fun k hm =>
+    hold_nf (((hbm.2.1 k).2.2.2 pidx).mp hm).2.1
+  have hp_not_sl : ∀ c : Fin 23, pidx ∉ st.slabLists c := fun c hm => by
+    have ⟨_, hsl, _, hfc⟩ := ((hbm.2.2.2.1 c).2.2.2 pidx).mp hm
+    rcases hold_ns with hns | hfc0
+    · exact hns hsl
+    · rw [hfc0] at hfc; simp at hfc
+  refine ⟨hbw', fun k => ⟨PageDll.set_of_not_mem (hbm.2.1 k).1 (hp_not_bl k) pm,
+      (hbm.2.1 k).2.1, by dsimp only; rw [hbn]; exact (hbm.2.1 k).2.2.1,
+      buddyMem_preserved_of_meta List.length_set (hp_not_bl k)
+        (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm]; exact ⟨rfl, rfl⟩)
+        (fun hfr => by rw [getD_set_self_pm st.pages hp_lt pm] at hfr; exact absurd hfr hnew_nf)
+        (hbm.2.1 k).2.2.2⟩,
+    fun k hk1 hk2 => by dsimp only; rw [hbn]; exact hbm.2.2.1 k hk1 hk2,
+    fun c => ⟨PageDll.set_of_not_mem (hbm.2.2.2.1 c).1 (hp_not_sl c) pm,
+      (hbm.2.2.2.1 c).2.1, by dsimp only; rw [hsn]; exact (hbm.2.2.2.1 c).2.2.1,
+      slabMem_preserved_of_meta List.length_set (hp_not_sl c)
+        (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm]; exact ⟨rfl, rfl, rfl⟩)
+        (fun hsl _ hfc => by
+          rw [getD_set_self_pm st.pages hp_lt pm] at hsl hfc
+          rcases hnew_ns with hns | hfc0
+          · exact hns hsl
+          · rw [hfc0] at hfc; simp at hfc)
+        (hbm.2.2.2.1 c).2.2.2⟩,
+    fun k hk1 hk2 => by dsimp only; rw [hsn]; exact hbm.2.2.2.2 k hk1 hk2⟩
+
+/-- `BuddyMetaWf` preservation when updating only `bm` on `st.pages[pidx]`. -/
+theorem BuddyMetaWf.set_bm {st : HeapState} {pidx : Nat} {bmNew : C0Arr (BitVec 64) 4}
+    (hbm : st.BuddyMetaWf) (hp_lt : pidx < st.pages.length)
+    (hbw' : PagesBlockWf (st.pages.set pidx { st.pages[pidx]'hp_lt with bm := bmNew })) :
+    ({ st with pages := st.pages.set pidx { st.pages[pidx]'hp_lt with bm := bmNew } } :
+      HeapState).BuddyMetaWf := by
+  let pm1 : C0PageMeta := { st.pages[pidx]'hp_lt with bm := bmNew }
+  have hgd := getD_eq_getElem_pm st.pages hp_lt
+  refine ⟨hbw',
+    fun k => ⟨PageDll.set_nonlink (hbm.2.1 k).1 (by rw [hgd]) (by rw [hgd]),
+      (hbm.2.1 k).2.1, (hbm.2.1 k).2.2.1, fun i => ?_⟩,
+    hbm.2.2.1,
+    fun c => ⟨PageDll.set_nonlink (hbm.2.2.2.1 c).1 (by rw [hgd]) (by rw [hgd]),
+      (hbm.2.2.2.1 c).2.1, (hbm.2.2.2.1 c).2.2.1, fun i => ?_⟩,
+    hbm.2.2.2.2⟩
+  · simp only [List.length_set]
+    by_cases hi : i = pidx
+    · subst hi; rw [getD_set_self_pm st.pages hp_lt pm1]
+      have h1 := (hbm.2.1 k).2.2.2 i; rw [hgd] at h1; exact h1
+    · rw [getD_set_ne_pm st.pages hi pm1]; exact (hbm.2.1 k).2.2.2 i
+  · simp only [List.length_set]
+    by_cases hi : i = pidx
+    · subst hi; rw [getD_set_self_pm st.pages hp_lt pm1]
+      have h1 := (hbm.2.2.2.1 c).2.2.2 i; rw [hgd] at h1; exact h1
+    · rw [getD_set_ne_pm st.pages hi pm1]; exact (hbm.2.2.2.1 c).2.2.2 i
+
+/-- `NoFreeBuddies` is preserved whenever only page `pidx` changes and `pages'[pidx]` is not
+`pageFree`. -/
+theorem NoFreeBuddies.of_nonfree_change {pages pages' : List C0PageMeta} {pidx : Nat}
+    (hnob : NoFreeBuddies pages) (hlen : pages'.length = pages.length)
+    (hnew_nf : (pages'.getD pidx default).state ≠ pageFree)
+    (hother : ∀ j, j < pages.length → j ≠ pidx →
+      (pages'.getD j default).state = (pages.getD j default).state ∧
+      (pages'.getD j default).sc_or_ord = (pages.getD j default).sc_or_ord) :
+    NoFreeBuddies pages' := by
+  dsimp only [NoFreeBuddies]
+  intro i hi hfr ho hb ⟨hbf, hbo⟩
+  rw [hlen] at hi hb
+  have hine : i ≠ pidx := fun heq => hnew_nf (heq ▸ hfr)
+  have ⟨ms, mo⟩ := hother i hi hine
+  rw [ms] at hfr; rw [mo] at ho hb hbf hbo
+  have hbne : (i ^^^ (1 <<< (pages.getD i default).sc_or_ord.toNat)) ≠ pidx := fun heq =>
+    hnew_nf (heq ▸ hbf)
+  have hb_lt : i ^^^ (1 <<< (pages.getD i default).sc_or_ord.toNat) < pages.length := by
+    have : 0 < 1 <<< (pages.getD i default).sc_or_ord.toNat := by
+      rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
+    omega
+  have ⟨bs, bo⟩ := hother _ hb_lt hbne
+  rw [bs] at hbf; rw [bo] at hbo
+  exact hnob i hi hfr ho hb ⟨hbf, hbo⟩
+
+/-- Unclaiming a block `[pidx, pidx + span)` from `AllPagesCovered` yields `CoveredOutside`
+for that exact span. -/
+theorem CoveredOutside.of_unclaim_block {pages pages' : List C0PageMeta} {pidx span : Nat}
+    (hcov : AllPagesCovered pages) (hlen : pages'.length = pages.length)
+    (hspan : blockSpan (pages.getD pidx default) = span)
+    (hother : ∀ j, j < pages.length → j ≠ pidx →
+      (pages'.getD j default).state = (pages.getD j default).state ∧
+      (pages'.getD j default).sc_or_ord = (pages.getD j default).sc_or_ord ∧
+      (pages'.getD j default).run_pages = (pages.getD j default).run_pages) :
+    CoveredOutside pages' (fun j => pidx ≤ j ∧ j < pidx + span) := by
+  intro j hj
+  rw [hlen] at hj
+  by_cases hin : pidx ≤ j ∧ j < pidx + span
+  · exact Or.inl hin
+  · right
+    obtain ⟨i, hile, hilt, hine, hispan⟩ := (hcov j hj).elim False.elim id
+    have hne : i ≠ pidx := fun heq => by subst heq; rw [hspan] at hispan; exact hin ⟨hile, hispan⟩
+    have ⟨ms, mo, mr⟩ := hother i hilt hne
+    refine ⟨i, hile, by rw [hlen]; exact hilt, by rw [ms]; exact hine, ?_⟩
+    unfold blockSpan at hispan ⊢; rw [ms, mo, mr]; exact hispan
+
+/-- `False ∨ ...` variant of `CoveredOutside.of_unclaim_block` matching `c0BuddyFreeSpec`. -/
+theorem CoveredOutside.of_unclaim_block_or_false {pages pages' : List C0PageMeta} {pidx span : Nat}
+    (hcov : AllPagesCovered pages) (hlen : pages'.length = pages.length)
+    (hspan : blockSpan (pages.getD pidx default) = span)
+    (hother : ∀ j, j < pages.length → j ≠ pidx →
+      (pages'.getD j default).state = (pages.getD j default).state ∧
+      (pages'.getD j default).sc_or_ord = (pages.getD j default).sc_or_ord ∧
+      (pages'.getD j default).run_pages = (pages.getD j default).run_pages) :
+    CoveredOutside pages' (fun j => False ∨ (pidx ≤ j ∧ j < pidx + span)) := fun j hj =>
+  (CoveredOutside.of_unclaim_block hcov hlen hspan hother j hj).imp Or.inr id
+
+/-- Updating a non-`pageFree` descriptor to another non-`pageFree` descriptor preserves
+`freePagesCount`. -/
+theorem freePagesCount_set_nonfree {pages : List C0PageMeta} {pidx : Nat}
+    (hp_lt : pidx < pages.length) (pm : C0PageMeta)
+    (hold_nf : (pages.getD pidx default).state ≠ pageFree) (hnew_nf : pm.state ≠ pageFree) :
+    freePagesCount (pages.set pidx pm) = freePagesCount pages := by
+  have h := freePagesCount_set pages hp_lt pm
+  simp only [ite_eq_right hold_nf, ite_eq_right hnew_nf, Nat.add_zero] at h
+  exact h
+
+/-- Exhaustive 4-state `C0PageMeta.state` classification (`≤ 3`) without `bv_omega`. -/
+theorem pageState_cases {s : BitVec 8} (hle : s.toNat ≤ 3) :
+    s = pageInterior ∨ s = pageFree ∨ s = pageLarge ∨ s = pageSlab := by
+  rcases (by omega : s.toNat = 0 ∨ s.toNat = 1 ∨ s.toNat = 2 ∨ s.toNat = 3) with h | h | h | h
+  · exact Or.inl (BitVec.eq_of_toNat_eq h)
+  · exact Or.inr (Or.inl (BitVec.eq_of_toNat_eq h))
+  · exact Or.inr (Or.inr (Or.inl (BitVec.eq_of_toNat_eq h)))
+  · exact Or.inr (Or.inr (Or.inr (BitVec.eq_of_toNat_eq h)))
+
+/-- Any valid page descriptor state `≤ 3` excluding `pageInterior`, `pageLarge`, and `pageSlab`
+is `pageFree`. -/
+theorem pageState_eq_free {s : BitVec 8} (hle : s.toNat ≤ 3)
+    (hne0 : s ≠ pageInterior) (hne2 : s ≠ pageLarge) (hne3 : s ≠ pageSlab) : s = pageFree := by
+  rcases pageState_cases hle with h | h | h | h
+  · exact absurd h hne0
+  · exact h
+  · exact absurd h hne2
+  · exact absurd h hne3
 
 end
 
