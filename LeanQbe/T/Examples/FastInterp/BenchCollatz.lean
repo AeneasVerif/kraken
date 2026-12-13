@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Notation
 
 /-!
@@ -75,8 +76,7 @@ private theorem collatzFi_wp (Γ : Env)
       Γ "collatz_check" [i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, collatzFiSpec xs m Q X → Func.wp Γ collatzFiFn.body xs m Q X := by
   rintro ⟨p1, len1, _p2, _len2, _po, _n, ⟨⟩⟩ m Q X ⟨bs1, R, rfl, rfl, hbs_lt, hm, hQ⟩
-  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
+  have hlen1 := bv64_toNat_ofNat_lt hbs_lt
   unfold Func.wp collatzFiFn
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals]
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
@@ -114,11 +114,12 @@ public theorem collatzFi_spec6At :
   have hmem : collatzFiFn ∈ collatzFiMod.fns :=
     entry_mem_linkEntry collatzMod collatzFiFn collatzFiExtern
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
+  dsimp only [fiInitBytes] at hm
   exact collatzFiMod_ok.ofModule.wp_mem hmem
     ⟨List.mem_append_left _ (List.mem_map_of_mem hmem),
       linkEntryEnv_entry ⟨bs1, bytes (fiPtr2 bs1.length) bs2 ⋆
         region (fiPtrOut bs1.length bs2.length) n, rfl, rfl, by omega,
-        sep_cast hm (by ac_rfl), fun _ h => h⟩⟩
+        by fperm hm, fun _ h => h⟩⟩
 
 @[expose] public def collatzFi_verified6 {P : Prog}
     (hc : FastInterp.compile collatzFiMod = .ok P) : Verified6 :=

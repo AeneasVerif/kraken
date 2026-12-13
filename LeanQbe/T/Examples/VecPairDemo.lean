@@ -15,6 +15,10 @@ import LeanQbe.T.LegalWfOpsLemmas
 import LeanQbe.T.LegalMemLemmas
 import LeanQbe.T.MainLinkReuseLegalCalls
 import LeanQbe.T.FastInterp.IrPrepassLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Idiomatic `.pair`-Vector SIMD Demo (`VecPairDemo`)
@@ -174,76 +178,38 @@ private theorem ofBits_bvOfLanes16_v4i32 (f : Nat → BitVec 16) :
     ofBits v4i32 (bvOfLanes v4i32.size 16 f) =
       mkRow (f 1 ++ f 0) (f 3 ++ f 2) (f 5 ++ f 4) (f 7 ++ f 6) := by
   dsimp only [ofBits, v4i32, Ty.vec, mkRow]
-  have h0lt : 0 < 16 := by decide
-  refine Prod.ext (Prod.ext ?_ ?_) (Prod.ext ?_ ?_)
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Ty.size, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-    rw [getLsbD_bvOfLanes]
-    · by_cases h16 : i < 16
-      · have hd : i / 16 = 0 := by omega
-        have hm : i % 16 = i := by omega
-        simp [hi, h16, hd, hm, show i < 64 by omega]
-      · have hd : i / 16 = 1 := by omega
-        have hm : i % 16 = i - 16 := by omega
-        simp [hi, h16, hd, hm, show i < 64 by omega]
-    · exact h0lt
-    · omega
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Ty.size, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-    rw [getLsbD_bvOfLanes]
-    · by_cases h16 : i < 16
-      · have hd : (32 + i) / 16 = 2 := by omega
-        have hm : (32 + i) % 16 = i := by omega
-        simp [hi, h16, hd, hm, show 32 + i < 64 by omega]
-      · have hd : (32 + i) / 16 = 3 := by omega
-        have hm : (32 + i) % 16 = i - 16 := by omega
-        simp [hi, h16, hd, hm, show 32 + i < 64 by omega]
-    · exact h0lt
-    · omega
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Ty.size, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-    rw [getLsbD_bvOfLanes]
-    · by_cases h16 : i < 16
-      · have hd : (64 + i) / 16 = 4 := by omega
-        have hm : (64 + i) % 16 = i := by omega
-        simp [hi, h16, hd, hm, show i < 64 by omega]
-      · have hd : (64 + i) / 16 = 5 := by omega
-        have hm : (64 + i) % 16 = i - 16 := by omega
-        simp [hi, h16, hd, hm, show i < 64 by omega]
-    · exact h0lt
-    · omega
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Ty.size, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-    rw [getLsbD_bvOfLanes]
-    · by_cases h16 : i < 16
-      · have hd : (64 + (32 + i)) / 16 = 6 := by omega
-        have hm : (64 + (32 + i)) % 16 = i := by omega
-        simp [hi, h16, hd, hm, show 32 + i < 64 by omega]
-      · have hd : (64 + (32 + i)) / 16 = 7 := by omega
-        have hm : (64 + (32 + i)) % 16 = i - 16 := by omega
-        simp [hi, h16, hd, hm, show 32 + i < 64 by omega]
-    · exact h0lt
-    · omega
+  refine Prod.ext (Prod.ext ?_ ?_) (Prod.ext ?_ ?_) <;>
+    (apply BitVec.eq_of_getLsbD_eq; intro i hi
+     simp only [Ty.size, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+     rw [getLsbD_bvOfLanes]
+     · by_cases h16 : i < 16 <;>
+         simp [hi, h16, show i / 16 = if i < 16 then 0 else 1 by split <;> omega,
+           show (32 + i) / 16 = if i < 16 then 2 else 3 by split <;> omega,
+           show (64 + i) / 16 = if i < 16 then 4 else 5 by split <;> omega,
+           show (64 + (32 + i)) / 16 = if i < 16 then 6 else 7 by split <;> omega,
+           show i % 16 = if i < 16 then i else i - 16 by split <;> omega,
+           show (32 + i) % 16 = if i < 16 then i else i - 16 by split <;> omega,
+           show (64 + i) % 16 = if i < 16 then i else i - 16 by split <;> omega,
+           show (64 + (32 + i)) % 16 = if i < 16 then i else i - 16 by split <;> omega,
+           show i < 64 by omega, show 32 + i < 64 by omega]
+     · decide
+     · omega)
 
 private theorem mask16_lo_bit {i : Nat} (hi : i < 32) :
     (0x0000FFFF#32 : BitVec 32).getLsbD i = decide (i < 16) := by
-  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
-      i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨
-      i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨
-      i = 24 ∨ i = 25 ∨ i = 26 ∨ i = 27 ∨ i = 28 ∨ i = 29 ∨ i = 30 ∨ i = 31 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  match i, hi with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
+  | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _
+  | 23, _ | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _ => decide
+  | _ + 32, hi => omega
 
 private theorem mask16_hi_bit {i : Nat} (hi : i < 32) :
     (0xFFFF0000#32 : BitVec 32).getLsbD i = decide (16 ≤ i) := by
-  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
-      i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨
-      i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨
-      i = 24 ∨ i = 25 ∨ i = 26 ∨ i = 27 ∨ i = 28 ∨ i = 29 ∨ i = 30 ∨ i = 31 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  match i, hi with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _
+  | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _
+  | 23, _ | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _ => decide
+  | _ + 32, hi => omega
 
 private theorem bv32_blend16 (lo hi : BitVec 16) (a b : BitVec 32)
     (hlo : ∀ j < 16, lo.getLsbD j = a.getLsbD j)
@@ -414,7 +380,7 @@ private theorem bv_append_toNat_eq {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w
     (hi ++ lo).toNat = hi.toNat * 2 ^ w2 + lo.toNat := by
   rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
 
-theorem bytesOf_v4i32_eq_bytesOfRows (rs : List Row) :
+private theorem bytesOf_v4i32_eq_bytesOfRows (rs : List Row) :
     bytesOf (t := v4i32) rs = bytesOfRows rs := by
   induction rs with
   | nil => simp [bytesOf, bytesOfRows]
@@ -465,7 +431,7 @@ theorem bytesOf_v4i32_eq_bytesOfRows (rs : List Row) :
     · apply congrArg leOfU32
         (BitVec.eq_of_toNat_eq (by have := w3.isLt; rw [BitVec.toNat_ofNat]; omega))
 
-theorem bytesOfRows_rowsOfBytes {bs : List UInt8} (h16 : bs.length % 16 = 0) :
+private theorem bytesOfRows_rowsOfBytes {bs : List UInt8} (h16 : bs.length % 16 = 0) :
     bytesOfRows (rowsOfBytes bs) = bs := by
   match bs with
   | [] => rfl
@@ -496,7 +462,7 @@ theorem bytesOfRows_rowsOfBytes {bs : List UInt8} (h16 : bs.length % 16 = 0) :
   | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: [] =>
     simp at h16
 
-theorem rowsOfBytes_length {bs : List UInt8} :
+private theorem rowsOfBytes_length {bs : List UInt8} :
     (rowsOfBytes bs).length = bs.length / 16 := by
   match bs with
   | [] => rfl
@@ -717,56 +683,66 @@ private theorem region_split_prefix16 {a : BitVec 64} {k n : Nat}
     exact hma
   have hreg : region (a + BitVec.ofNat 64 k) (n - k) mb := ⟨out0.drop k, hdrop, hmb.symm⟩
   refine ⟨rowsOfBytes (out0.take k), by rw [rowsOfBytes_length, htake], ?_⟩
-  exact sep_cast (sep_iff.mpr ⟨_, m2, hsep, hdisj,
-    sep_iff.mpr ⟨ma, mb, hsep', hdisj', harr, hreg⟩, hm2⟩) (by ac_rfl)
+  have hcomb := sep_iff.mpr ⟨_, m2, hsep, hdisj,
+    sep_iff.mpr ⟨ma, mb, hsep', hdisj', harr, hreg⟩, hm2⟩
+  fperm hcomb
 
 /-- Contract for `vecMixStream`: valid lengths write transformed 128-bit blocks and return `1`;
 invalid lengths return `0` with all buffers unchanged. -/
 def vecMixContract :
-    Tup Val [i64, i64, i64, i64, i64, i64] → Mem 64 → Post [i64] → XPost → Prop
-| (p1, l1, p2, l2, po, n, ()), m, Q, _ =>
-  ∃ (bs1 bs2 : List UInt8) (outLen : Nat) (R : Mem 64 → Prop),
-    l1 = BitVec.ofNat 64 bs1.length ∧ l2 = BitVec.ofNat 64 bs2.length ∧
-    n = BitVec.ofNat 64 outLen ∧
-    bs1.length < 2 ^ 64 ∧ bs2.length < 2 ^ 64 ∧ outLen < 2 ^ 64 ∧
-    (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m ∧
-    (∀ (rc : BitVec 64) (m' : Mem 64),
-      (if 16 ≤ bs2.length ∧ bs1.length % 16 = 0 ∧ bs1.length ≤ outLen then
-        rc = 1#64 ∧
-          (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2) ⋆
-            region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R) m'
-       else
-        rc = 0#64 ∧ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m') →
-      Q (rc, ()) m')
+    Tup Val [i64, i64, i64, i64, i64, i64] → Mem 64 → Post [i64] → XPost → Prop :=
+  fun (p1, l1, p2, l2, po, n, ()) m Q _ =>
+    ∃ (bs1 bs2 : List UInt8) (outLen : Nat) (R : Mem 64 → Prop),
+      l1 = BitVec.ofNat 64 bs1.length ∧ l2 = BitVec.ofNat 64 bs2.length ∧
+      n = BitVec.ofNat 64 outLen ∧
+      bs1.length < 2 ^ 64 ∧ bs2.length < 2 ^ 64 ∧ outLen < 2 ^ 64 ∧
+      (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m ∧
+      (∀ (rc : BitVec 64) (m' : Mem 64),
+        (if 16 ≤ bs2.length ∧ bs1.length % 16 = 0 ∧ bs1.length ≤ outLen then
+          rc = 1#64 ∧
+            (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2) ⋆
+              region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R) m'
+         else
+          rc = 0#64 ∧ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m') →
+        Q (rc, ()) m')
 
 /-- Contract for `vecArxBridge`: when `16 ≤ l1, l2, n`, writes the 16-byte ARX+bridge output
 to `po` and returns `1`; else returns `0` with all buffers unchanged. -/
 def vecArxContract :
-    Tup Val [i64, i64, i64, i64, i64, i64] → Mem 64 → Post [i64] → XPost → Prop
-| (p1, l1, p2, l2, po, n, ()), m, Q, _ =>
-  ∃ (bs1 bs2 : List UInt8) (outLen : Nat) (R : Mem 64 → Prop),
-    l1 = BitVec.ofNat 64 bs1.length ∧ l2 = BitVec.ofNat 64 bs2.length ∧
-    n = BitVec.ofNat 64 outLen ∧
-    bs1.length < 2 ^ 64 ∧ bs2.length < 2 ^ 64 ∧ outLen < 2 ^ 64 ∧
-    (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m ∧
-    (∀ (rc : BitVec 64) (m' : Mem 64),
-      (if 16 ≤ bs1.length ∧ 16 ≤ bs2.length ∧ 16 ≤ outLen then
-        rc = 1#64 ∧
-          (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecArxBridgeBytes bs1 bs2) ⋆
-            region (po + 16#64) (outLen - 16) ⋆ R) m'
-       else
-        rc = 0#64 ∧ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m') →
-      Q (rc, ()) m')
+    Tup Val [i64, i64, i64, i64, i64, i64] → Mem 64 → Post [i64] → XPost → Prop :=
+  fun (p1, l1, p2, l2, po, n, ()) m Q _ =>
+    ∃ (bs1 bs2 : List UInt8) (outLen : Nat) (R : Mem 64 → Prop),
+      l1 = BitVec.ofNat 64 bs1.length ∧ l2 = BitVec.ofNat 64 bs2.length ∧
+      n = BitVec.ofNat 64 outLen ∧
+      bs1.length < 2 ^ 64 ∧ bs2.length < 2 ^ 64 ∧ outLen < 2 ^ 64 ∧
+      (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m ∧
+      (∀ (rc : BitVec 64) (m' : Mem 64),
+        (if 16 ≤ bs1.length ∧ 16 ≤ bs2.length ∧ 16 ≤ outLen then
+          rc = 1#64 ∧
+            (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecArxBridgeBytes bs1 bs2) ⋆
+              region (po + 16#64) (outLen - 16) ⋆ R) m'
+         else
+          rc = 0#64 ∧ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m') →
+        Q (rc, ()) m')
 
 /-- Verification environment assigning `vecMixContract` and `vecArxContract`. -/
-def vecPairDemoEnv : Env
-  | "vecMixStream", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      vecMixContract
-  | "vecArxBridge", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      vecArxContract
-  | _, _, _ => fun _ _ _ _ => False
+def vecPairDemoEnv : Env := fun name as rs xs m Q _ =>
+  match as, rs with
+  | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      if name == "vecMixStream" then vecMixContract xs m Q (fun _ _ _ _ => False)
+      else if name == "vecArxBridge" then vecArxContract xs m Q (fun _ _ _ _ => False)
+      else False
+  | _, _ => False
 
-theorem vecMixStream_wp (Γ : Env)
+end
+
+public section
+
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.ProofUtil
+
+private theorem vecMixStream_wp (Γ : Env)
     (args : Tup Val [i64, i64, i64, i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hspec : vecMixContract args m Q X) :
     Func.wp Γ vecMixStreamFn.body args m Q X := by
@@ -774,13 +750,11 @@ theorem vecMixStream_wp (Γ : Env)
   rcases hspec with ⟨bs1, bs2, outLen, R, hl1, hl2, hn, hb1, hb2, hbo, hm, hPost⟩
   subst hl1; subst hl2; subst hn
   dsimp only [Func.wp, vecMixStreamFn]
-  t_wp_unfold
   by_cases hlen2 : 16 ≤ bs2.length
   · have hcult2 : BitVec.ult (BitVec.ofNat 64 bs2.length) 16#64 = false := by
       rw [BitVec.ult_eq_decide]
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb2]
       omega
-    refine ⟨fun hc => absurd hc (by simp [hcult2]), fun _ => ?_⟩
     by_cases hlen1 : bs1.length % 16 = 0
     · have hmod16 : (BitVec.ofNat 64 bs1.length &&& 15#64 = 0#64) := by
         apply BitVec.eq_of_toNat_eq
@@ -790,185 +764,175 @@ theorem vecMixStream_wp (Γ : Env)
           Nat.mod_eq_of_lt hb1, show (15 : Nat) = 2 ^ 4 - 1 from rfl,
           Nat.and_two_pow_sub_one_eq_mod, show 2 ^ 4 = 16 from rfl]
         omega
-      refine ⟨fun hc => absurd hc (by simp [hmod16]), fun _ => ?_⟩
       by_cases hleout : bs1.length ≤ outLen
-      · have hcult3 : BitVec.ult (BitVec.ofNat 64 outLen) (BitVec.ofNat 64 bs1.length) = false := by
+      · have hcult3 :
+            BitVec.ult (BitVec.ofNat 64 outLen) (BitVec.ofNat 64 bs1.length) = false := by
           rw [BitVec.ult_eq_decide]
           simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb1, Nat.mod_eq_of_lt hbo]
           omega
-        refine ⟨fun hc => absurd hc (by simp [hcult3]), fun _ => ?_⟩
-        have hmKey : (array (t := v4i32) p2 [rowOf16Bytes bs2] ⋆
-            (bytes (p2 + 16#64) (bs2.drop 16) ⋆ bytes p1 bs1 ⋆ region po outLen ⋆ R)) m := by
-          rw [bytes_split_take16 hlen2 (by omega)] at hm
-          exact sep_cast hm (by ac_rfl)
-        have hlKey := loadVal_array (t := v4i32) (a := p2) (xs := [rowOf16Bytes bs2]) (i := 0)
-          (by decide) (by simp) hmKey
-        simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hlKey
-        refine ⟨rowOf16Bytes bs2, hlKey, ?_⟩
-        have hmRestore : (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R) m := hm
-        have hreg : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m :=
-          sep_cast hmRestore (by ac_rfl)
-        obtain ⟨oldRows, holdLen, hmSplit⟩ :=
-          region_split_prefix16 (k := bs1.length) hlen1 hleout (by omega) hreg
-        let inRows := rowsOfBytes bs1
-        have hinLen : inRows.length = bs1.length / 16 := rowsOfBytes_length
-        have hin16 : 16 * inRows.length = bs1.length := by rw [hinLen]; omega
-        have hmIn : (array (t := v4i32) p1 inRows ⋆ array (t := v4i32) po oldRows ⋆
-            (bytes p2 bs2 ⋆
-              region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R)) m := by
-          have hba : bytes p1 bs1 = array (t := v4i32) p1 inRows :=
-            (array_v4i32_eq_bytes_rowsOfBytes hlen1 (by omega)).symm
-          have hs := sep_cast hmSplit (by ac_rfl :
-            (array (t := v4i32) po oldRows ⋆
-              region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆
-              (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) =
-            (bytes p1 bs1 ⋆ array (t := v4i32) po oldRows ⋆
-              (bytes p2 bs2 ⋆
-                region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R)))
-          rw [← hba]
-          exact hs
-        let keyRow := rowOf16Bytes bs2
-        let RestR : Mem 64 → Prop :=
-          bytes p2 bs2 ⋆ region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R
-        let Inv : Nat → Tup Val [i64, i64, i64, v4i32] → Mem 64 → Prop :=
-          fun remCount (rem, src, dst, acc, _) mem =>
-            ∃ idx curOut,
-              idx + remCount = inRows.length ∧
-              rem = BitVec.ofNat 64 (16 * remCount) ∧
-              src = p1 + BitVec.ofNat 64 (16 * idx) ∧
-              dst = po + BitVec.ofNat 64 (16 * idx) ∧
-              acc = vecMixAcc keyRow (inRows.take idx) ∧
-              curOut.length = inRows.length ∧
-              curOut.take idx = vecMixRows keyRow (inRows.take idx) ∧
-              (array (t := v4i32) p1 inRows ⋆ array (t := v4i32) po curOut ⋆ RestR) mem
-        refine wp_loop_group Inv ?_ ?_
-        · intro J remCount ⟨rem, src, dst, acc, ⟨⟩⟩ mL hJ ⟨idx, curOut, hsum, hrem, hsrc, hdst,
-            hacc, hclen, hctake, hmL⟩
-          dsimp only [Blocks.get_here]
-          t_wp_unfold
-          cases remCount with
-          | zero =>
-            have hrem0 : rem = 0#64 := by rw [hrem]
-            refine ⟨fun hc => absurd hc (by simp [hrem0]), fun _ => ?_⟩
-            have hidx : idx = inRows.length := by omega
-            have htakeAll : inRows.take idx = inRows := List.take_of_length_le (by omega)
-            have hcurAll : curOut = curOut.take idx := (List.take_of_length_le (by omega)).symm
-            have hcurEq : curOut = vecMixRows keyRow inRows := by
-              rw [hcurAll, hctake, htakeAll]
-            rw [hcurEq] at hmL
-            have hpoBytes : array (t := v4i32) po (vecMixRows keyRow inRows) =
-                bytes po (vecMixBytes bs1 bs2) := by
-              have hbl : v4i32.bytes * (vecMixRows keyRow inRows).length ≤ 2 ^ 64 := by
-                rw [v4i32_bytes, vecMixRows_length, hinLen]; omega
-              rw [array_v4i32_eq_bytes hbl]
-              rfl
-            have hinBytes : array (t := v4i32) p1 inRows = bytes p1 bs1 :=
-              array_v4i32_eq_bytes_rowsOfBytes hlen1 (by omega)
-            have hmFinal : (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2) ⋆
-                region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R) mL := by
-              rw [hinBytes, hpoBytes] at hmL
-              dsimp only [RestR] at hmL
-              exact sep_cast hmL (by ac_rfl)
-            exact hPost 1#64 mL (by simp [hlen2, hlen1, hleout, hmFinal])
-          | succ remCount' =>
-            have hidxLt : idx < inRows.length := by omega
-            have hremPos : 16 * (remCount' + 1) ≤ bs1.length := by omega
-            have hremNe0 : rem ≠ 0#64 := by
-              rw [hrem]
-              intro heq
-              have htn := congrArg BitVec.toNat heq
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                (show (0#64 : BitVec 64).toNat = 0 from rfl)] at htn
-              omega
-            refine ⟨fun _ => ?_, fun hc => absurd hc (by simp [hremNe0])⟩
-            have hmL_assoc : (array (t := v4i32) p1 inRows ⋆
-                (array (t := v4i32) po curOut ⋆ RestR)) mL :=
-              sep_cast hmL (by rw [sep_assoc])
-            have hlSrc := loadVal_array (t := v4i32) (a := p1) (xs := inRows) (i := idx)
-              (by decide) hidxLt hmL_assoc
-            rw [v4i32_bytes] at hlSrc
-            rw [← hsrc] at hlSrc
-            refine ⟨inRows[idx], hlSrc, ?_⟩
-            simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
-            rw [shufd_v4i32_39, ofBits_v4i32_blendWords_AA]
-            have hmDst :
-                (array (t := v4i32) po curOut ⋆ (array (t := v4i32) p1 inRows ⋆ RestR)) mL :=
-              sep_cast hmL (by ac_rfl)
-            obtain ⟨hstOk, hmL'⟩ := store_array (t := v4i32) (a := po) (xs := curOut) (i := idx)
-              (vecMixStep inRows[idx] acc).1 (by decide) (by omega) hmDst
-            rw [v4i32_bytes] at hstOk hmL'
-            rw [← hdst] at hstOk hmL'
-            refine ⟨hstOk, ?_⟩
-            have hmL'' : (array (t := v4i32) p1 inRows ⋆
-                array (t := v4i32) po (curOut.set idx (vecMixStep inRows[idx] acc).1) ⋆
-                RestR) (storeMem mL v4i32 dst (vecMixStep inRows[idx] acc).1) :=
-              sep_cast hmL' (by ac_rfl)
-            apply hJ remCount' _ _ (by omega)
-            have hstep := vecMixRows_take_succ keyRow inRows hidxLt
-            refine ⟨idx + 1, curOut.set idx (vecMixStep inRows[idx] acc).1,
-              by omega, ?_, ?_, ?_, ?_, by simp [hclen], ?_, hmL''⟩
-            · rw [hrem]
-              apply BitVec.eq_of_toNat_eq
-              have hsub :
-                  (BitVec.ofNat 64 (16 * (remCount' + 1))).toNat = 16 * (remCount' + 1) := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              rw [BitVec.toNat_sub, hsub, show (16 : BitVec 64).toNat = 16 from rfl,
-                BitVec.toNat_ofNat]
-              omega
-            · rw [hsrc, BitVec.add_assoc, show (16 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
-                ← BitVec.ofNat_add, show 16 * idx + 16 = 16 * (idx + 1) by omega]
-            · rw [hdst, BitVec.add_assoc, show (16 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
-                ← BitVec.ofNat_add, show 16 * idx + 16 = 16 * (idx + 1) by omega]
-            · rw [hacc, hstep.2]
-              simp [vecMixStep, rowAdd, rowShufd39, rowLshr, rowBlendwAA, mkRow]
-            · have hcurSplit :
-                  curOut = curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1) := by
-                conv => lhs; rw [← List.take_append_drop idx curOut]
-                congr 1
-                exact (List.getElem_cons_drop (by omega)).symm
-              have htakeLen : (curOut.take idx).length = idx := by simp; omega
-              have hsetArg : (curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1)).set idx
-                  (vecMixStep inRows[idx] acc).1 =
-                  (curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1)).set
-                    (curOut.take idx).length (vecMixStep inRows[idx] acc).1 := by
-                congr 1; exact htakeLen.symm
-              have hsetSplit : curOut.set idx (vecMixStep inRows[idx] acc).1 =
-                  curOut.take idx ++ (vecMixStep inRows[idx] acc).1 :: curOut.drop (idx + 1) := by
-                conv => lhs; rw [hcurSplit]
-                rw [hsetArg, list_set_append_head]
-              rw [hsetSplit, List.take_append, htakeLen,
-                show idx + 1 - idx = 1 by omega, List.take_of_length_le (by omega)]
-              dsimp only [List.take]
-              rw [hctake, hacc, hstep.1]
-        · intro J hJ
-          apply hJ inRows.length _ m
-          have hremInit : BitVec.ofNat 64 bs1.length = BitVec.ofNat 64 (16 * inRows.length) := by
-            rw [← hin16]
-          have hlenInit : oldRows.length = inRows.length := holdLen.trans hinLen.symm
-          exact ⟨0, oldRows, by omega, hremInit, by simp, by simp, rfl, hlenInit, rfl, hmIn⟩
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            have hmKey : (array (t := v4i32) p2 [rowOf16Bytes bs2] ⋆
+                (bytes (p2 + 16#64) (bs2.drop 16) ⋆ bytes p1 bs1 ⋆ region po outLen ⋆ R)) m := by
+              have hm' := hm
+              rw [bytes_split_take16 hlen2 (by omega)] at hm'
+              fperm hm'
+            have hlKey := loadVal_array (t := v4i32) (a := p2) (xs := [rowOf16Bytes bs2]) (i := 0)
+              (by decide) (by simp) hmKey
+            simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hlKey
+            refine ⟨rowOf16Bytes bs2, hlKey, ?_⟩
+            obtain ⟨oldRows, holdLen, hmSplit⟩ :=
+              region_split_prefix16 (k := bs1.length) hlen1 hleout (by omega)
+                (by fperm hm : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m)
+            let inRows := rowsOfBytes bs1
+            have hinLen : inRows.length = bs1.length / 16 := rowsOfBytes_length
+            have hin16 : 16 * inRows.length = bs1.length := by rw [hinLen]; omega
+            have hmIn : (array (t := v4i32) p1 inRows ⋆ array (t := v4i32) po oldRows ⋆
+                (bytes p2 bs2 ⋆
+                  region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R)) m := by
+              rw [← array_v4i32_eq_bytes_rowsOfBytes hlen1 (by omega)] at hmSplit
+              fperm hmSplit
+            let keyRow := rowOf16Bytes bs2
+            let RestR : Mem 64 → Prop :=
+              bytes p2 bs2 ⋆ region (po + BitVec.ofNat 64 bs1.length) (outLen - bs1.length) ⋆ R
+            let Inv : Nat → Tup Val [i64, i64, i64, v4i32] → Mem 64 → Prop :=
+              fun remCount (rem, src, dst, acc, _) mem =>
+                ∃ idx curOut,
+                  idx + remCount = inRows.length ∧
+                  rem = BitVec.ofNat 64 (16 * remCount) ∧
+                  src = p1 + BitVec.ofNat 64 (16 * idx) ∧
+                  dst = po + BitVec.ofNat 64 (16 * idx) ∧
+                  acc = vecMixAcc keyRow (inRows.take idx) ∧
+                  curOut.length = inRows.length ∧
+                  curOut.take idx = vecMixRows keyRow (inRows.take idx) ∧
+                  (array (t := v4i32) p1 inRows ⋆ array (t := v4i32) po curOut ⋆ RestR) mem
+            refine wp_loop_group Inv ?_ ?_
+            · intro J remCount ⟨rem, src, dst, acc, ⟨⟩⟩ mL hJ ⟨idx, curOut, hsum, hrem, hsrc, hdst,
+                hacc, hclen, hctake, hmL⟩
+              dsimp only [Blocks.get_here]
+              cases remCount with
+              | zero =>
+                have hrem0 : rem = 0#64 := by rw [hrem]
+                sym =>
+                  fsteps
+                  tactic =>
+                    have hidx : idx = inRows.length := by omega
+                    have htakeAll : inRows.take idx = inRows := List.take_of_length_le (by omega)
+                    have hcurAll : curOut = curOut.take idx :=
+                      (List.take_of_length_le (by omega)).symm
+                    have hcurEq : curOut = vecMixRows keyRow inRows := by
+                      rw [hcurAll, hctake, htakeAll]
+                    rw [hcurEq] at hmL
+                    have hpoBytes : array (t := v4i32) po (vecMixRows keyRow inRows) =
+                        bytes po (vecMixBytes bs1 bs2) := by
+                      have hbl : v4i32.bytes * (vecMixRows keyRow inRows).length ≤ 2 ^ 64 := by
+                        rw [v4i32_bytes, vecMixRows_length, hinLen]; omega
+                      rw [array_v4i32_eq_bytes hbl]
+                      rfl
+                    have hinBytes : array (t := v4i32) p1 inRows = bytes p1 bs1 :=
+                      array_v4i32_eq_bytes_rowsOfBytes hlen1 (by omega)
+                    have hmFinal :
+                        (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2) ⋆
+                          region (po + BitVec.ofNat 64 bs1.length)
+                            (outLen - bs1.length) ⋆ R) mL := by
+                      rw [hinBytes, hpoBytes] at hmL
+                      fperm [RestR] hmL
+                    exact by simp [hlen2, hlen1, hleout, hmFinal]
+              | succ remCount' =>
+                have hidxLt : idx < inRows.length := by omega
+                have hremPos : 16 * (remCount' + 1) ≤ bs1.length := by omega
+                have hremNe0 : (rem != 0#64) = true := by
+                  rw [bne_iff_ne, hrem]
+                  intro heq
+                  have htn := congrArg BitVec.toNat heq
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                    (show (0#64 : BitVec 64).toNat = 0 from rfl)] at htn
+                  omega
+                sym =>
+                  fsteps
+                  ftactic =>
+                    have hlSrc := loadVal_array (t := v4i32) (a := p1) (xs := inRows) (i := idx)
+                      (by decide) hidxLt (by fperm hmL :
+                        (array (t := v4i32) p1 inRows ⋆
+                          (array (t := v4i32) po curOut ⋆ RestR)) mL)
+                    rw [v4i32_bytes, ← hsrc] at hlSrc
+                    refine ⟨inRows[idx], hlSrc, ?_⟩
+                    simp only [wp_let_add_eq, wp_let_lshr_eq, wp_let_shufd_eq, wp_let_blendw_eq,
+                      wp_store, Arg.val_var, Arg.val_imm, lift2, BitVec.reduceToNat, Nat.reduceMod,
+                      ↓reduceIte, show simd128Ok v4i32 = true from by decide]
+                    rw [shufd_v4i32_39, ofBits_v4i32_blendWords_AA]
+                    obtain ⟨hstOk, hmL'⟩ := store_array (t := v4i32) (a := po) (xs := curOut)
+                      (i := idx) (vecMixStep inRows[idx] acc).1 (by decide) (by omega)
+                      (by fperm hmL :
+                        (array (t := v4i32) po curOut ⋆
+                          (array (t := v4i32) p1 inRows ⋆ RestR)) mL)
+                    rw [v4i32_bytes, ← hdst] at hstOk hmL'
+                    refine ⟨hstOk, ?_⟩
+                    change wp (rs := [i64]) Γ Q X _
+                      (storeMem mL v4i32 dst (vecMixStep inRows[idx] acc).1)
+                    sym =>
+                      fsteps
+                      tactic =>
+                        apply hJ remCount' _ _ (by omega)
+                        have hstep := vecMixRows_take_succ keyRow inRows hidxLt
+                        refine ⟨idx + 1, curOut.set idx (vecMixStep inRows[idx] acc).1,
+                          by omega, ?_, ?_, ?_, ?_, by simp [hclen], ?_, by fperm hmL'⟩
+                        · rw [hrem]; open _root_.FC.Wnf in wnf_omega
+                        · rw [hsrc]; open _root_.FC.Wnf in wnf_omega
+                        · rw [hdst]; open _root_.FC.Wnf in wnf_omega
+                        · rw [hacc, hstep.2]
+                          simp [vecMixStep, rowAdd, rowShufd39, rowLshr, rowBlendwAA, mkRow]
+                        · have hcurSplit : curOut =
+                              curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1) := by
+                            conv => lhs; rw [← List.take_append_drop idx curOut]
+                            congr 1
+                            exact (List.getElem_cons_drop (by omega)).symm
+                          have htakeLen : (curOut.take idx).length = idx := by simp; omega
+                          have hsetArg :
+                              (curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1)).set idx
+                                (vecMixStep inRows[idx] acc).1 =
+                              (curOut.take idx ++ curOut[idx] :: curOut.drop (idx + 1)).set
+                                (curOut.take idx).length (vecMixStep inRows[idx] acc).1 := by
+                            congr 1; exact htakeLen.symm
+                          have hsetSplit : curOut.set idx (vecMixStep inRows[idx] acc).1 =
+                              curOut.take idx ++
+                                (vecMixStep inRows[idx] acc).1 :: curOut.drop (idx + 1) := by
+                            conv => lhs; rw [hcurSplit]
+                            rw [hsetArg, list_set_append_head]
+                          rw [hsetSplit, List.take_append, htakeLen,
+                            show idx + 1 - idx = 1 by omega,
+                            List.take_of_length_le (by omega)]
+                          dsimp only [List.take]
+                          rw [hctake, hacc, hstep.1]
+            · intro J hJ
+              apply hJ inRows.length _ m
+              have hremInit :
+                  BitVec.ofNat 64 bs1.length = BitVec.ofNat 64 (16 * inRows.length) := by
+                rw [← hin16]
+              have hlenInit : oldRows.length = inRows.length := holdLen.trans hinLen.symm
+              exact ⟨0, oldRows, by omega, hremInit, by simp, by simp, rfl, hlenInit, rfl, hmIn⟩
       · have hc3 : BitVec.ult (BitVec.ofNat 64 outLen) (BitVec.ofNat 64 bs1.length) = true := by
           rw [BitVec.ult_eq_decide]
           simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb1, Nat.mod_eq_of_lt hbo]
           omega
-        refine ⟨fun _ => hPost 0#64 m (by simp [hlen2, hlen1, hleout, hm]),
-          fun hc => Bool.noConfusion (hc3.symm.trans hc)⟩
-    · have hne : BitVec.ofNat 64 bs1.length &&& 15#64 ≠ 0#64 := by
+        sym => fsteps; tactic => simp [hlen2, hlen1, hleout, hm]
+    · have hne : (BitVec.ofNat 64 bs1.length &&& 15#64 != 0#64) = true := by
+        rw [bne_iff_ne]
         intro heq
         have htn := congrArg BitVec.toNat heq
         rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (15#64 : BitVec 64).toNat = 15 from rfl,
           Nat.mod_eq_of_lt hb1, show (15 : Nat) = 2 ^ 4 - 1 from rfl,
           Nat.and_two_pow_sub_one_eq_mod, show 2 ^ 4 = 16 from rfl] at htn
         exact hlen1 (by simpa using htn)
-      refine ⟨fun _ => hPost 0#64 m (by simp [hlen2, hlen1, hm]),
-        fun hc => absurd hc (by simp [hne])⟩
+      sym => fsteps; tactic => simp [hlen2, hlen1, hm]
   · have hult : BitVec.ult (BitVec.ofNat 64 bs2.length) 16#64 = true := by
       rw [BitVec.ult_eq_decide]
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb2]
       omega
-    refine ⟨fun _ => hPost 0#64 m (by simp [hlen2, hm]),
-      fun hc => Bool.noConfusion (hult.symm.trans hc)⟩
+    sym => fsteps; tactic => simp [hlen2, hm]
 
-theorem vecArxBridge_wp (Γ : Env)
+private theorem vecArxBridge_wp (Γ : Env)
     (args : Tup Val [i64, i64, i64, i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hspec : vecArxContract args m Q X) :
     Func.wp Γ vecArxBridgeFn.body args m Q X := by
@@ -976,79 +940,85 @@ theorem vecArxBridge_wp (Γ : Env)
   rcases hspec with ⟨bs1, bs2, outLen, R, hl1, hl2, hn, hb1, hb2, hbo, hm, hPost⟩
   subst hl1; subst hl2; subst hn
   dsimp only [Func.wp, vecArxBridgeFn]
-  t_wp_unfold
   by_cases hlen1 : 16 ≤ bs1.length
   · have hc1 : BitVec.ult (BitVec.ofNat 64 bs1.length) 16#64 = false := by
       rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb1]; omega
-    refine ⟨fun hc => absurd hc (by simp [hc1]), fun _ => ?_⟩
     by_cases hlen2 : 16 ≤ bs2.length
     · have hc2 : BitVec.ult (BitVec.ofNat 64 bs2.length) 16#64 = false := by
         rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb2]; omega
-      refine ⟨fun hc => absurd hc (by simp [hc2]), fun _ => ?_⟩
       by_cases hleo : 16 ≤ outLen
       · have hc3 : BitVec.ult (BitVec.ofNat 64 outLen) 16#64 = false := by
           rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbo]; omega
-        refine ⟨fun hc => absurd hc (by simp [hc3]), fun _ => ?_⟩
-        have hm1 : (array (t := v4i32) p1 [rowOf16Bytes bs1] ⋆
-            (bytes (p1 + 16#64) (bs1.drop 16) ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R)) m := by
-          rw [bytes_split_take16 hlen1 (by omega)] at hm
-          exact sep_cast hm (by ac_rfl)
-        have hl1' := loadVal_array (t := v4i32) (a := p1) (xs := [rowOf16Bytes bs1]) (i := 0)
-          (by decide) (by simp) hm1
-        simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl1'
-        have hm2 : (array (t := v4i32) p2 [rowOf16Bytes bs2] ⋆
-            (bytes (p2 + 16#64) (bs2.drop 16) ⋆ bytes p1 bs1 ⋆ region po outLen ⋆ R)) m := by
-          rw [bytes_split_take16 hlen2 (by omega)] at hm
-          exact sep_cast hm (by ac_rfl)
-        have hl2' := loadVal_array (t := v4i32) (a := p2) (xs := [rowOf16Bytes bs2]) (i := 0)
-          (by decide) (by simp) hm2
-        simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl2'
-        refine ⟨rowOf16Bytes bs1, hl1', rowOf16Bytes bs2, hl2', ?_⟩
-        simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
-        rw [shufd_v4i32_39]
-        have hreg : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m :=
-          sep_cast hm (by ac_rfl)
-        obtain ⟨oldRows, holdLen, hmOut⟩ :=
-          region_split_prefix16 (k := 16) (by decide) hleo (by omega) hreg
-        have holdLen1 : oldRows.length = 1 := by simpa using holdLen
-        rw [sep_assoc] at hmOut
-        obtain ⟨hstOk, hm'⟩ := store_array (t := v4i32) (a := po) (xs := oldRows) (i := 0)
-          (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) (by decide) (by omega) hmOut
-        simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero] at hstOk hm'
-        refine ⟨hstOk, ?_⟩
-        have hset : oldRows.set 0 (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) =
-            [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] := by
-          rcases oldRows with _ | ⟨_, _ | _⟩ <;> simp at holdLen1 ⊢
-        rw [hset] at hm'
-        have hpoBytes :
-            array (t := v4i32) po [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] =
-            bytes po (vecArxBridgeBytes bs1 bs2) := by
-          rw [array_v4i32_eq_bytes (by rw [v4i32_bytes]; simp)]
-          rfl
-        rw [hpoBytes] at hm'
-        exact hPost 1#64 _ (by
-          simp only [hlen1, hlen2, hleo, and_self, ↓reduceIte, true_and]
-          exact sep_cast hm' (by ac_rfl))
+        sym =>
+          fsteps
+          ftactic =>
+            have hm1 : (array (t := v4i32) p1 [rowOf16Bytes bs1] ⋆
+                (bytes (p1 + 16#64) (bs1.drop 16) ⋆ bytes p2 bs2 ⋆ region po outLen ⋆ R)) m := by
+              have hm' := hm
+              rw [bytes_split_take16 hlen1 (by omega)] at hm'
+              fperm hm'
+            have hl1' := loadVal_array (t := v4i32) (a := p1) (xs := [rowOf16Bytes bs1]) (i := 0)
+              (by decide) (by simp) hm1
+            simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl1'
+            have hm2 : (array (t := v4i32) p2 [rowOf16Bytes bs2] ⋆
+                (bytes (p2 + 16#64) (bs2.drop 16) ⋆ bytes p1 bs1 ⋆ region po outLen ⋆ R)) m := by
+              have hm' := hm
+              rw [bytes_split_take16 hlen2 (by omega)] at hm'
+              fperm hm'
+            have hl2' := loadVal_array (t := v4i32) (a := p2) (xs := [rowOf16Bytes bs2]) (i := 0)
+              (by decide) (by simp) hm2
+            simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl2'
+            refine ⟨rowOf16Bytes bs1, hl1', rowOf16Bytes bs2, hl2', ?_⟩
+            simp only [wp_let_add_eq, wp_let_xor_eq, wp_let_rotl_eq, wp_let_shufd_eq,
+              wp_let_unpair_eq, wp_let_mkpair_eq, wp_store, Arg.val_var, Arg.val_imm,
+              lift2, BitVec.reduceToNat, Nat.reduceMod, ↓reduceIte,
+              show simd128Ok v4i32 = true from by decide]
+            rw [shufd_v4i32_39]
+            obtain ⟨oldRows, holdLen, hmOut⟩ :=
+              region_split_prefix16 (k := 16) (by decide) hleo (by omega)
+                (by fperm hm : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m)
+            have holdLen1 : oldRows.length = 1 := by simpa using holdLen
+            rw [sep_assoc] at hmOut
+            obtain ⟨hstOk, hm'⟩ := store_array (t := v4i32) (a := po) (xs := oldRows) (i := 0)
+              (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2))
+              (by decide) (by omega) hmOut
+            simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero] at hstOk hm'
+            refine ⟨hstOk, ?_⟩
+            change wp (rs := [i64]) Γ Q X _
+              (storeMem m v4i32 po (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)))
+            sym =>
+              fsteps
+              tactic =>
+                have hset :
+                    oldRows.set 0 (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) =
+                    [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] := by
+                  rcases oldRows with _ | ⟨_, _ | _⟩ <;> simp at holdLen1 ⊢
+                rw [hset] at hm'
+                have hpoBytes : array (t := v4i32) po
+                    [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] =
+                    bytes po (vecArxBridgeBytes bs1 bs2) := by
+                  rw [array_v4i32_eq_bytes (by rw [v4i32_bytes]; simp)]
+                  rfl
+                rw [hpoBytes] at hm'
+                simp only [hlen1, hlen2, hleo, and_self, ↓reduceIte]
+                exact ⟨rfl, by fperm hm'⟩
       · have hc3 : BitVec.ult (BitVec.ofNat 64 outLen) 16#64 = true := by
           rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbo]; omega
-        refine ⟨fun _ => hPost 0#64 m (by simp [hlen1, hlen2, hleo, hm]),
-          fun hc => Bool.noConfusion (hc3.symm.trans hc)⟩
+        sym => fsteps; tactic => simp [hlen1, hlen2, hleo, hm]
     · have hc2 : BitVec.ult (BitVec.ofNat 64 bs2.length) 16#64 = true := by
         rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb2]; omega
-      refine ⟨fun _ => hPost 0#64 m (by simp [hlen1, hlen2, hm]),
-        fun hc => Bool.noConfusion (hc2.symm.trans hc)⟩
+      sym => fsteps; tactic => simp [hlen1, hlen2, hm]
   · have hc1 : BitVec.ult (BitVec.ofNat 64 bs1.length) 16#64 = true := by
       rw [BitVec.ult_eq_decide]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb1]; omega
-    refine ⟨fun _ => hPost 0#64 m (by simp [hlen1, hm]),
-      fun hc => Bool.noConfusion (hc1.symm.trans hc)⟩
+    sym => fsteps; tactic => simp [hlen1, hm]
 
 /-! ## 5. Module Soundness & Verified `FastInterp` Scalarization Bridge -/
 
 theorem vecPairDemoMod_checkAcyclic : vecPairDemoMod.checkAcyclic = true := rfl
 
-theorem vecMixStreamFn_wf : vecMixStreamFn.Wf := by t_wf_reify
+private theorem vecMixStreamFn_wf : vecMixStreamFn.Wf := by t_wf_reify
 
-theorem vecArxBridgeFn_wf : vecArxBridgeFn.Wf := by t_wf_reify
+private theorem vecArxBridgeFn_wf : vecArxBridgeFn.Wf := by t_wf_reify
 
 theorem vecPairDemoMod_wf : ∀ fn ∈ vecPairDemoMod.fns, fn.Wf := by
   intro fn hmem
@@ -1071,7 +1041,7 @@ theorem vecPairDemoMod_ok : ModuleOk vecPairDemoEnv vecPairDemoMod :=
   Module.moduleOk_of_checkAcyclic vecPairDemoMod_checkAcyclic vecPairDemoMod_wf vecPairDemoEnv_sound
 
 /-- `FastInterp` postcondition for `vecMixStream`: validates sizes and transforms input blocks. -/
-def vecMixPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) : Prop :=
+@[expose] def vecMixPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) : Prop :=
   if 16 ≤ bs2.length ∧ bs1.length % 16 = 0 ∧ bs1.length ≤ n then
     rc = 1#64 ∧
       (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
@@ -1084,7 +1054,7 @@ def vecMixPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) :
         region (FastInterp.po bs1.length bs2.length) n) m'
 
 /-- `FastInterp` postcondition for `vecArxBridge`. -/
-def vecArxPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) : Prop :=
+@[expose] def vecArxPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) : Prop :=
   if 16 ≤ bs1.length ∧ 16 ≤ bs2.length ∧ 16 ≤ n then
     rc = 1#64 ∧
       (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
@@ -1095,10 +1065,10 @@ def vecArxPost (bs1 bs2 : List UInt8) (n : Nat) (rc : BitVec 64) (m' : Mem 64) :
       (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
         region (FastInterp.po bs1.length bs2.length) n) m'
 
-theorem vecMixStreamFn_supports_scalar64 :
+private theorem vecMixStreamFn_supports_scalar64 :
     vecMixStreamFn.body.supportsSource LegalTarget.scalar64 = true := rfl
 
-theorem vecArxBridgeFn_supports_scalar64 :
+private theorem vecArxBridgeFn_supports_scalar64 :
     vecArxBridgeFn.body.supportsSource LegalTarget.scalar64 = true := rfl
 
 mutual
@@ -1135,9 +1105,8 @@ end
 private theorem vecPairDemoEnv_x_irrel {name : Sym} {as rs : List Ty}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X X' : XPost}
     (h : vecPairDemoEnv name as rs xs m Q X) :
-    vecPairDemoEnv name as rs xs m Q X' := by
-  unfold vecPairDemoEnv at h ⊢
-  split at h <;> simp only [vecMixContract, vecArxContract] at h ⊢ <;> exact h
+    vecPairDemoEnv name as rs xs m Q X' :=
+  h
 
 private theorem scalar64_func_wp_transport {fn : Fn}
     (has : fn.as = [i64, i64, i64, i64, i64, i64]) (hrs : fn.rs = [i64])
@@ -1294,11 +1263,11 @@ theorem vecMixPost_loadBytes {bs1 bs2 : List UInt8}
   rcases hpost with ⟨rfl, hm'⟩
   have hload : m'.loadBytes (FastInterp.po bs1.length bs2.length) bs1.length =
       some (vecMixBytes bs1 bs2) := by
-    have hm1 : (bytes (FastInterp.po bs1.length bs2.length) (vecMixBytes bs1 bs2) ⋆
+    refine Mem.loadBytes_sep _ _ _ _ m' (by fperm hm' :
+      (bytes (FastInterp.po bs1.length bs2.length) (vecMixBytes bs1 bs2) ⋆
         (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
-          region (FastInterp.po bs1.length bs2.length + BitVec.ofNat 64 bs1.length) 0)) m' :=
-      sep_cast hm' (by ac_rfl)
-    refine Mem.loadBytes_sep _ _ _ _ m' hm1 ?_ (by omega)
+          region (FastInterp.po bs1.length bs2.length + BitVec.ofNat 64 bs1.length) 0)) m')
+      ?_ (by omega)
     show (bytesOfRows (vecMixRows (rowOf16Bytes bs2) (rowsOfBytes bs1))).length = bs1.length
     rw [← bytesOf_v4i32_eq_bytesOfRows, bytesOf_length, v4i32_bytes, vecMixRows_length,
       rowsOfBytes_length]
@@ -1318,11 +1287,10 @@ theorem vecArxPost_loadBytes {bs1 bs2 : List UInt8}
   rcases hpost with ⟨rfl, hm'⟩
   have hload : m'.loadBytes (FastInterp.po bs1.length bs2.length) 16 =
       some (vecArxBridgeBytes bs1 bs2) := by
-    have hm1 : (bytes (FastInterp.po bs1.length bs2.length) (vecArxBridgeBytes bs1 bs2) ⋆
+    refine Mem.loadBytes_sep _ _ _ _ m' (by fperm hm' :
+      (bytes (FastInterp.po bs1.length bs2.length) (vecArxBridgeBytes bs1 bs2) ⋆
         (bytes FastInterp.p1 bs1 ⋆ bytes (FastInterp.p2 bs1.length) bs2 ⋆
-          region (FastInterp.po bs1.length bs2.length + 16#64) 0)) m' :=
-      sep_cast hm' (by ac_rfl)
-    refine Mem.loadBytes_sep _ _ _ _ m' hm1 ?_ (by omega)
+          region (FastInterp.po bs1.length bs2.length + 16#64) 0)) m') ?_ (by omega)
     show (bytesOfRows [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)]).length = 16
     rw [← bytesOf_v4i32_eq_bytesOfRows, bytesOf_length, v4i32_bytes]
     rfl
@@ -1330,7 +1298,7 @@ theorem vecArxPost_loadBytes {bs1 bs2 : List UInt8}
 
 /-- Scalarized IR after `FastInterp.fiPrepassNoInl`
 (the exact verified `FastInterp` lowering of `vecPairDemoMod`). -/
-def vecPairDemoFiMod : Module :=
+@[expose] def vecPairDemoFiMod : Module :=
   FastInterp.fiPrepassNoInl vecPairDemoScalarMod
 
 theorem vecPairDemoFiMod_ok : ModuleOk vecPairDemoEnv vecPairDemoFiMod :=
@@ -1362,14 +1330,14 @@ theorem vecArxFi_spec6At :
     (List.mem_cons_of_mem _ List.mem_cons_self) vecArxBridge_scalar64_spec6At
 
 /-- Verified `FastInterp` bundle for `vecMixStream` (scalarized + `fiPrepassNoInl`). -/
-def vecMixVerified6? : Option FastInterp.Verified6 :=
+@[expose] def vecMixVerified6? : Option FastInterp.Verified6 :=
   match hc : FastInterp.compile vecPairDemoFiMod with
   | .ok _ =>
       some (FastInterp.Verified6.ofSpec vecPairDemoFiMod_ok rfl vecMixFi_mem vecMixFi_spec6At hc)
   | .error _ => none
 
 /-- Verified `FastInterp` bundle for `vecArxBridge` (scalarized + `fiPrepassNoInl`). -/
-def vecArxVerified6? : Option FastInterp.Verified6 :=
+@[expose] def vecArxVerified6? : Option FastInterp.Verified6 :=
   match hc : FastInterp.compile vecPairDemoFiMod with
   | .ok _ =>
       some (FastInterp.Verified6.ofSpec vecPairDemoFiMod_ok rfl vecArxFi_mem vecArxFi_spec6At hc)

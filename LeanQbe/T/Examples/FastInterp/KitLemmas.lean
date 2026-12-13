@@ -17,6 +17,7 @@ import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -46,11 +47,6 @@ open Kraken.Bedrock2.Test
 public theorem fiEncodeU64LE_length (v : UInt64) : (fiEncodeU64LE v).length = 8 := rfl
 public theorem FiHdr.encode_length (h : FiHdr) : h.encode.length = 16 := by
   simp [FiHdr.encode, fiEncodeU64LE_length]
-public theorem mkFiInput1List_length (p0 p1 : UInt64) (xs : List UInt8) :
-    (mkFiInput1List p0 p1 xs).length = 16 + xs.length := by
-  simp [mkFiInput1List, FiHdr.encode_length]
-public theorem fiDecodeU64LE_toBitVec (bs : List UInt8) (off : Nat) :
-    (fiDecodeU64LE bs off).toBitVec = readU64LE bs off := rfl
 
 private theorem getLsbD_byteLane64 (v : BitVec 64) (k i : Nat) (hi : i < 64) :
     (BitVec.ofNat 64 (UInt8.ofBitVec ((v >>> (8 * k)).setWidth 8)).toNat <<< (8 * k)).getLsbD i =
@@ -92,7 +88,7 @@ private theorem readU64LE_eq_bv_or (bs : List UInt8) (off : Nat) :
   simp only [readU64LE, BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, BitVec.getLsbD_or,
     Nat.testBit_or, Nat.testBit_shiftLeft, Nat.add_zero, hsh]
 
-public theorem readU64LE_fiEncodeU64LE_append (v : UInt64) (pfx sfx : List UInt8) :
+private theorem readU64LE_fiEncodeU64LE_append (v : UInt64) (pfx sfx : List UInt8) :
     readU64LE (pfx ++ fiEncodeU64LE v ++ sfx) pfx.length = v.toBitVec := by
   have hw := fiEncodeU64LE_length v
   have hget : ∀ k (hk : k < 8),
@@ -145,8 +141,6 @@ public theorem FiHdr.payload_encode (h : FiHdr) (xs : List UInt8) :
     FiHdr.payload (h.encode ++ xs) = xs := by simp [FiHdr.payload, fiHdrSize, FiHdr.encode_length]
 public theorem FiHdr.decode?_mkFiInput1List (p0 p1 : UInt64) (xs : List UInt8) :
     FiHdr.decode? (mkFiInput1List p0 p1 xs) = some ⟨p0, p1⟩ := FiHdr.decode?_encode ⟨p0, p1⟩ xs
-public theorem FiHdr.payload_mkFiInput1List (p0 p1 : UInt64) (xs : List UInt8) :
-    FiHdr.payload (mkFiInput1List p0 p1 xs) = xs := FiHdr.payload_encode ⟨p0, p1⟩ xs
 
 /-- Unaligned little-endian `u64` load from `bytes base bs` returns `readU64LE bs off`. -/
 public theorem loadVal_bytes_u64_readU64LE {base : BitVec 64} {bs : List UInt8} {off : Nat}
@@ -194,18 +188,17 @@ public theorem loadVal_fiHdr_p1 {base : BitVec 64} {h : FiHdr} {xs : List UInt8}
 
 /-! ## 2. 64-Byte Alignment & No-Wrap Arithmetic -/
 
-public theorem fiAlign64Nat_ge (n : Nat) : n ≤ fiAlign64Nat n := by unfold fiAlign64Nat; omega
-public theorem fiAlign64Nat_le (n : Nat) : fiAlign64Nat n ≤ n + 63 := by unfold fiAlign64Nat; omega
-public theorem fiAlign64Nat_mod64 (n : Nat) : fiAlign64Nat n % 64 = 0 := by
+private theorem fiAlign64Nat_ge (n : Nat) : n ≤ fiAlign64Nat n := by unfold fiAlign64Nat; omega
+private theorem fiAlign64Nat_mod64 (n : Nat) : fiAlign64Nat n % 64 = 0 := by
   unfold fiAlign64Nat; omega
-public theorem fiAlign64PadNat_lt64 (n : Nat) : fiAlign64PadNat n < 64 := by
+private theorem fiAlign64PadNat_lt64 (n : Nat) : fiAlign64PadNat n < 64 := by
   unfold fiAlign64PadNat fiAlign64Nat; omega
 public theorem fiAlign64Nat_eq_add_pad (n : Nat) : fiAlign64Nat n = n + fiAlign64PadNat n := by
   unfold fiAlign64PadNat; have := fiAlign64Nat_ge n; omega
-public theorem fiAlign64Nat_ge64_of_pos {n : Nat} (h : 0 < n) : 64 ≤ fiAlign64Nat n := by
+private theorem fiAlign64Nat_ge64_of_pos {n : Nat} (h : 0 < n) : 64 ≤ fiAlign64Nat n := by
   unfold fiAlign64Nat; omega
 
-public theorem bv64_and_not63_shift (a : BitVec 64) :
+private theorem bv64_and_not63_shift (a : BitVec 64) :
     a &&& ~~~63#64 = (a >>> (6 : Nat)) <<< (6 : Nat) := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
@@ -223,7 +216,7 @@ public theorem bv64_and_not63_shift (a : BitVec 64) :
     simp only [hnot, h6, decide_true, Bool.not_false, Bool.and_true, Bool.true_and, decide_false]
     congr 1; omega
 
-public theorem bv64_and_not63_eq (a : BitVec 64) :
+private theorem bv64_and_not63_eq (a : BitVec 64) :
     (a &&& ~~~63#64).toNat = (a.toNat / 64) * 64 := by
   rw [bv64_and_not63_shift, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
     Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 6 = 64 from rfl,
@@ -237,18 +230,6 @@ public theorem fiAlign64Bv_toNat (x : BitVec 64) (hx : x.toNat + 63 < 2 ^ 64) :
   unfold fiAlign64Bv fiAlign64Nat
   rw [bv64_and_not63_eq, BitVec.toNat_add, show (63#64 : BitVec 64).toNat = 63 from rfl,
     Nat.mod_eq_of_lt hx]
-
-public theorem fiAlign64Bv_ofNat {n : Nat} (hn : n + 63 < 2 ^ 64) :
-    fiAlign64Bv (BitVec.ofNat 64 n) = BitVec.ofNat 64 (fiAlign64Nat n) := by
-  apply BitVec.eq_of_toNat_eq
-  have htonat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have ha : fiAlign64Nat n < 2 ^ 64 := by unfold fiAlign64Nat; omega
-  rw [fiAlign64Bv_toNat _ (by rw [htonat]; exact hn), htonat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt ha]
-
-public theorem fiAlign64_toBitVec (po : UInt64) :
-    (fiAlign64 po).toBitVec = fiAlign64Bv po.toBitVec := rfl
 
 /-- Whenever `po + n < 2^64`, passing `(fiAlign64Bv po - po) ≤ n` rules out `po + 63` wrap. -/
 public theorem fiAlign64Bv_no_wrap_of_sub_le {po n : BitVec 64}
@@ -284,7 +265,7 @@ public theorem fiAlign64Bv_sub_le_iff {po n : BitVec 64} (hfit : po.toNat + n.to
     have hle_bv : po ≤ fiAlign64Bv po := BitVec.le_def.mpr (by rw [hw]; exact fiAlign64Nat_ge _)
     rw [BitVec.toNat_sub_of_le hle_bv, hw]; exact hpad
 
-public theorem fiAlign64Bv_sub_toNat_of_le {po n : BitVec 64}
+private theorem fiAlign64Bv_sub_toNat_of_le {po n : BitVec 64}
     (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
     (fiAlign64Bv po - po).toNat = fiAlign64PadNat po.toNat := by
   have hw := fiAlign64Bv_toNat po (fiAlign64Bv_no_wrap_of_sub_le hfit hle)
@@ -307,14 +288,6 @@ public theorem fiAlign64Bv_work_fit_of_le {po n : BitVec 64}
   have hnw := fiAlign64Bv_no_wrap_of_sub_le hfit hle
   have hpad := (fiAlign64Bv_sub_le_iff hfit).mp hle
   rw [fiAlign64Bv_toNat po hnw, fiAlign64Nat_eq_add_pad po.toNat]; omega
-
-public theorem fiAlign64Bv_ne_zero_of_pos_le {po n : BitVec 64}
-    (hpos : 0 < po.toNat) (hfit : po.toNat + n.toNat < 2 ^ 64)
-    (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) : fiAlign64Bv po ≠ 0#64 := by
-  have hnw := fiAlign64Bv_no_wrap_of_sub_le hfit hle
-  have hge64 := fiAlign64Nat_ge64_of_pos hpos
-  intro h0; have := congrArg BitVec.toNat h0; rw [fiAlign64Bv_toNat po hnw] at this
-  change fiAlign64Nat po.toNat = 0 at this; omega
 
 /-! ## 3. Base-0 Memory & Alignment-Gap Splitting -/
 
@@ -392,17 +365,14 @@ public theorem fiInitMem_to_regions {bs1 bs2 : List UInt8} {n : Nat}
   have hm : (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
       bytes (fiPtrOut bs1.length bs2.length) (List.replicate n 0))
       ((fiInitBytes bs1 bs2 n).At 0#64) := by rw [← fiInitMem_split hfit]
-  exact sep_mono_r (fun _ hb => by
-    have hr := bytes_to_region hb; simpa [List.length_replicate] using hr) hm
+  sep_frame hm
+  intro _ hb
+  simpa [List.length_replicate] using bytes_to_region hb
 
 /-! ## 4. `ModuleOk.link` Specialization for `linkEntry` -/
 
-public theorem linkEntry_fns (M : Module) (entry : Fn) (ext : Extern) :
-    (linkEntry M entry ext).fns = M.fns ++ [entry] := rfl
 public theorem linkEntry_externs (M : Module) (entry : Fn) (ext : Extern) :
     (linkEntry M entry ext).externs = M.externs := rfl
-public theorem linkEntry_exits (M : Module) (entry : Fn) (ext : Extern) :
-    (linkEntry M entry ext).exits = [] := rfl
 public theorem entry_mem_linkEntry (M : Module) (entry : Fn) (ext : Extern) :
     entry ∈ (linkEntry M entry ext).fns := List.mem_append_right _ List.mem_cons_self
 
@@ -464,6 +434,21 @@ public theorem fiEntryWrapEnv_has_ext (entry : Fn) (ext : Extern)
       fiEntryWrapEnv entry ext entrySpec extSpec ext.name ext.as ext.rs xs m Q X :=
   fun _ _ _ _ h => Or.inr ⟨rfl, rfl, rfl, h⟩
 
+/-- Generic exit-insensitivity for `linkEntryEnv M Γ entry ext entrySpec`. -/
+public theorem linkEntryEnv_noExit {M : Module} {Γ : Env} {entry : Fn} {ext : Extern}
+    {entrySpec : Spec entry.as entry.rs} (hne : entry.name ≠ ext.name)
+    (hEntryNoEx : ∀ xs m Q X X', entrySpec xs m Q X → entrySpec xs m Q X')
+    (hNoExit : ∀ f as bs xs m Q X X', (f, as, bs) ∈ M.sigs →
+      Γ f as bs xs m Q X → Γ f as bs xs m Q X') :
+    ∀ f as bs xs m Q X X',
+      linkEntryEnv M Γ entry ext entrySpec f as bs xs m Q X →
+      linkEntryEnv M Γ entry ext entrySpec f as bs xs m Q X' := by
+  refine Env.linkUnion_noExit hNoExit fun f as bs xs m Q X X' hsig hG => ?_
+  simp only [fiEntryWrapMod, List.map_cons, List.map_nil, List.mem_singleton] at hsig
+  rcases hG with ⟨has, hrs, hnm, hsp⟩ | ⟨_, _, hnm, _⟩
+  · exact Or.inl ⟨has, hrs, hnm, hEntryNoEx _ m _ X X' hsp⟩
+  · exact absurd (by simpa [Fn.sig] using (congrArg Prod.fst hsig).symm.trans hnm) hne
+
 /-! ## 5. Parametric `DetPlacementOk` Validity of Inner Base-0 Placement -/
 
 /-- Under `len1 + len2 + outlen < 2^56`, the wrapper's inner placement
@@ -503,13 +488,6 @@ public theorem fiInnerPlacement_disjoint {len1 len2 outlen : Nat}
   have hin16 : fiInnerInPtr.toNat = 16 := rfl
   rw [hin16, hw_nat]; omega
 
-/-- `DetDisjointPair` corollary for `(fiInnerInPtr, fiInnerWorkPtr len1 len2)`. -/
-public theorem fiInnerPlacement_detDisjointPair {len1 len2 outlen : Nat}
-    (h16 : 16 ≤ len1) (h56 : len1 + len2 + outlen < 2 ^ 56) :
-    DetDisjointPair (fiInnerInPtr, len1 - 16)
-      (fiInnerWorkPtr len1 len2, fiInnerWorkCap len1 len2 outlen) :=
-  .inr (.inr (.inl (fiInnerPlacement_disjoint h16 h56)))
-
 /-- Canonical base-0 memory `(bs1 ++ bs2 ++ zeros n).At 0` decomposes into the inner two-buffer
 heap `((FiHdr.payload bs1).At 16).union ((zeros cap).At w)` separated from the outer
 `FiHdr` + `bs2` + alignment-gap frame (solver-agnostic). -/
@@ -539,9 +517,11 @@ public theorem fiInnerPlacement_twoBuf_frame_split {bs1 bs2 : List UInt8} {n : N
   have hm1 : ((bytes fiInnerInPtr payload ⋆ bytes w (List.replicate cap 0)) ⋆ F_outer)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
     rw [bytes_zero_split16 h16 (by omega), hbz] at hm0
-    exact sep_cast hm0 (by dsimp only [F_outer, payload, pad, w, cap, fiInnerInPtr,
-      fiInnerWorkPtr, fiInnerWorkPad, fiInnerWorkCap]; ac_rfl)
-  refine sep_mono (fun x hx => ?_) hm1
+    dsimp only [F_outer, payload, pad, w, cap, fiInnerInPtr, fiInnerWorkPtr, fiInnerWorkPad,
+      fiInnerWorkCap]
+    fperm hm0
+  sep_frame hm1
+  intro x hx
   obtain ⟨a, b, rfl, _, ha, hb⟩ := sep_iff.mp hx
   rw [ha.symm, hb.symm]
 
@@ -558,6 +538,11 @@ public theorem fiInnerWorkPtr_twice_cap_fit {len1 len2 n : Nat}
   rw [hw_nat]; unfold fiInnerWorkCap; omega
 
 /-! ## 6. Shared Wrapper-Proof & Determinism-Bridge Helpers -/
+
+/-- `(BitVec.ofNat 64 x).toNat = x` whenever `x < 2^64`. -/
+public theorem bv64_toNat_ofNat_lt {x : Nat} (hx : x < 2 ^ 64) :
+    (BitVec.ofNat 64 x).toNat = x :=
+  Nat.mod_eq_of_lt hx
 
 /-- `BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16)` whenever `16 ≤ n < 2^64`. -/
 public theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
@@ -721,7 +706,7 @@ public theorem bytes_join_sep {p : BitVec 64} {xs ys : List UInt8}
     Mem.At_append_sep xs ys p hlen
   unfold bytes at hm ⊢
   rw [happ]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 /-! ## 7. Parametric `wrap5Fuel` & `wrap6` WP, `ModuleOk`, and `Spec6At` Combinators -/
 
@@ -741,24 +726,10 @@ public theorem fiWrap5FuelBody_wf (callee : Sym) : (fiWrap5FuelBody callee).Wf :
   funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩
   rfl
 
-public theorem fiWrap5FuelFn_wf (entry callee : Sym) : (fiWrap5FuelFn entry callee).Wf :=
-  fiWrap5FuelBody_wf callee
-
-public theorem fiWrap5FuelFn_callsOk (entry callee : Sym) :
-    (fiWrap5FuelFn entry callee).callsOk [(fiWrap5FuelExtern callee).sig] [] := by
-  simp [Fn.callsOk, fiWrap5FuelFn, fiWrap5FuelBody, Expr.callsOk, fiWrap5FuelExtern, Extern.sig]
-
-public theorem fiWrap6Body_wf (callee : Sym) : (fiWrap6Body callee).Wf := by
+private theorem fiWrap6Body_wf (callee : Sym) : (fiWrap6Body callee).Wf := by
   apply Func.wf_of_reify
   funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩
   rfl
-
-public theorem fiWrap6Fn_wf (entry callee : Sym) : (fiWrap6Fn entry callee).Wf :=
-  fiWrap6Body_wf callee
-
-public theorem fiWrap6Fn_callsOk (entry callee : Sym) :
-    (fiWrap6Fn entry callee).callsOk [(fiWrap6Extern callee).sig] [] := by
-  simp [Fn.callsOk, fiWrap6Fn, fiWrap6Body, Expr.callsOk, fiWrap6Extern, Extern.sig]
 
 /-- Generic pass-through WP for `fiWrap5FuelBody callee`: steps through `len1 < 16`, 64-byte
 alignment `w = (po + 63) & ~63`, `w - po > n`, and `fuel = *(u64 *)p1`, forwarding directly to
@@ -795,7 +766,7 @@ public theorem fiWrap5FuelBody_wp_pass {callee : Sym} (Γ : Env)
   intro hle_raw
   have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
   have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
   have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
   refine ⟨readU64LE bs1 0, hld, ?_⟩
   c0_hstraight
@@ -853,7 +824,7 @@ public theorem wrap5Fuel_wp_of_reify {callee : Sym}
       (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
         region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
     rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    dsimp only [Rframe, fiInnerInPtr]; ac_rfl
+    sep_perm [Rframe, fiInnerInPtr]
   exact hCall bs1 po n Rframe m Q X h16 hbs_lt hpo_fit hpad (hmem_eq ▸ hm)
     (fun r m' hpost hm' => hQ r m' hpost (hmem_eq.symm ▸ hm'))
 
@@ -922,15 +893,15 @@ public theorem wrap5Fuel_spec6At_of_wp {Γ : Env} {M : Module}
   refine hOk.ofModule.wp_mem hMem ⟨List.mem_append_left _ (List.mem_map_of_mem hMem),
     linkEntryEnv_entry ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
       fiPtrOut_n_fit hfit, ?_, ?_⟩⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
+  · rw [hn]; dsimp only [fiInitBytes] at hm; fperm hm
   · intro r m' hpost hm'
     rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    exact ⟨hpost, by fperm hm'⟩
 
 /-- Generic pass-through WP for `fiWrap6Body callee`: steps through `len1 < 16`, 64-byte alignment
 `w = (po + 63) & ~63`, and `w - po > n`, forwarding `(16, len1 - 16, p2, len2, w, n - (w - po))`
 to `Γ callee [i64×6] [i64]`. -/
-public theorem fiWrap6Body_wp_pass {callee : Sym} (Γ : Env)
+private theorem fiWrap6Body_wp_pass {callee : Sym} (Γ : Env)
     (bs1 : List UInt8) (p2 len2 po n : BitVec 64)
     (hbs_lt : bs1.length < 2 ^ 64) (hpo_fit : po.toNat + n.toNat < 2 ^ 64)
     (m : Mem 64) (Q : Post [i64]) (X : XPost)
@@ -1017,7 +988,7 @@ public theorem wrap6_wp_of_reify {callee : Sym}
       (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
         region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
     rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    dsimp only [Rframe, fiInnerInPtr]; ac_rfl
+    sep_perm [Rframe, fiInnerInPtr]
   exact hCall bs1 bs2 p2 po n Rframe m Q X h16 hbs1_lt hbs2_lt hpo_fit hpad (hmem_eq ▸ hm)
     (fun r m' hpost hm' => hQ r m' hpost (hmem_eq.symm ▸ hm'))
 

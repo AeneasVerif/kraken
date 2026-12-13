@@ -6,6 +6,7 @@ public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Examples.BignumProg
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Curve25519 4×4-limb Bignum Multiply and Modular Add/Sub mod `2^255 - 19`
@@ -69,7 +70,7 @@ theorem limbsVal4_lt_pow256 (x0 x1 x2 x3 : BitVec 64) : limbsVal [x0, x1, x2, x3
 
 theorem limbsVal4_eq (x0 x1 x2 x3 : BitVec 64) : limbsVal [x0, x1, x2, x3] =
     x0.toNat + 2 ^ 64 * (x1.toNat + 2 ^ 64 * (x2.toNat + 2 ^ 64 * x3.toNat)) := by simp [limbsVal]
-theorem limbsVal5_eq (x0 x1 x2 x3 x4 : BitVec 64) : limbsVal [x0, x1, x2, x3, x4] =
+private theorem limbsVal5_eq (x0 x1 x2 x3 x4 : BitVec 64) : limbsVal [x0, x1, x2, x3, x4] =
     x0.toNat + 2 ^ 64 * (x1.toNat + 2 ^ 64 * (x2.toNat +
       2 ^ 64 * (x3.toNat + 2 ^ 64 * x4.toNat))) := by simp [limbsVal]
 private theorem pow64_tel {k m : Nat} (hk : k ≤ 2 ^ 64) (hm : 1 ≤ 2 ^ m) :
@@ -194,11 +195,11 @@ theorem store8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
   unfold store8K
   rw [← List.take_append_drop 4 old, array64_append, List.length_take_of_le (by omega)] at hm
   refine store4K_spec (old := old.take 4) (R := array64 (p + 32) (old.drop 4) ⋆ R)
-    (by simp [hlen]) (sep_ac hm) fun _ hm1 => ?_; wp_unfold
+    (by simp [hlen]) (by fperm hm) fun _ hm1 => ?_; wp_unfold
   refine store4K_spec (old := old.drop 4) (R := array64 p [r0, r1, r2, r3] ⋆ R)
-    (by simp [hlen]) (sep_ac hm1) fun m2 hm2 => hk m2 ?_
+    (by simp [hlen]) (by fperm hm1) fun m2 hm2 => hk m2 ?_
   rw [show [r0, r1, r2, r3, r4, r5, r6, r7] = [r0, r1, r2, r3] ++ [r4, r5, r6, r7] from rfl,
-    array64_append]; exact sep_ac hm2
+    array64_append]; fperm hm2
 theorem mulRow0K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 b0 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
@@ -268,8 +269,8 @@ private theorem load2x4_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp Γ Q X (k a0 a1 a2 a3 b0 b1 b2 b3) m) : wp Γ Q X
       (load4K pa fun a0 a1 a2 a3 => load4K pb fun b0 b1 b2 b3 => k a0 a1 a2 a3 b0 b1 b2 b3) m := by
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_eq has; obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_eq hbs
-  refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_spec b0 b1 b2 b3 (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm)
+  refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (by fperm hm) ?_
+  refine load4K_spec b0 b1 b2 b3 (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (by fperm hm)
     (hk a0 a1 a2 a3 b0 b1 b2 b3 rfl rfl)
 private theorem mod25519_finish {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -282,10 +283,10 @@ private theorem mod25519_finish {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
     wp Γ Q X (select4K w3 s0 s1 s2 s3 d0 d1 d2 d3 fun r0 r1 r2 r3 =>
       store4K out r0 r1 r2 r3 (.ret ())) m := by
   refine select4K_spec w3 s0 s1 s2 s3 d0 d1 d2 d3 _ ?_
-  cases w3 <;> refine store4K_spec hout (R := array64 pa as ⋆ array64 pb bs ⋆ R) (sep_ac hm)
+  cases w3 <;> refine store4K_spec hout (R := array64 pa as ⋆ array64 pb bs ⋆ R) (by fperm hm)
     fun m' hm' => ?_ <;> (wp_unfold; first
-      | exact hQ _ m' rfl (hres.1 rfl).1 (hres.1 rfl).2 (sep_ac hm')
-      | exact hQ _ m' rfl (hres.2 rfl).1 (hres.2 rfl).2 (sep_ac hm'))
+      | exact hQ _ m' rfl (hres.1 rfl).1 (hres.1 rfl).2 (by fperm hm')
+      | exact hQ _ m' rfl (hres.2 rfl).1 (hres.2 rfl).2 (by fperm hm'))
 private theorem addMod_arith {A B S D P M : Nat} {c w : Bool}
     (hA : A < P) (hB : B < P) (h2P : 2 * P < M) (hD : D < M)
     (hadd : c.toNat * M + S = A + B) (hsub : D + P = S + w.toNat * M) :
@@ -316,7 +317,7 @@ theorem mul4x4_correct (Γ : Env) :
   refine mulRowAccK_spec a0 a1 a2 a3 b2 u2 u3 u4 u5 _ fun r2 v3 v4 v5 v6 hr2 => ?_
   refine mulRowAccK_spec a0 a1 a2 a3 b3 v3 v4 v5 v6 _ fun r3 r4 r5 r6 r7 hr3 => ?_
   refine store8K_spec hout (R := array64 pa [a0, a1, a2, a3] ⋆ array64 pb [b0, b1, b2, b3] ⋆ R)
-    (sep_ac hm) fun m' hm' => ?_; wp_unfold; refine hQ _ m' rfl ?_ (sep_ac hm')
+    (by fperm hm) fun m' hm' => ?_; wp_unfold; refine hQ _ m' rfl ?_ (by fperm hm')
   simpa [limbsVal4_eq, limbsVal] using mul4x4_combine (B := 2 ^ 64) (A := limbsVal [a0, a1, a2, a3])
     (by simpa [limbsVal] using hr0) (by simpa [limbsVal] using hr1)
     (by simpa [limbsVal] using hr2) hr3

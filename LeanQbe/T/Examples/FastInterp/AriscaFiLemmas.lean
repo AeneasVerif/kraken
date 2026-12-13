@@ -64,8 +64,6 @@ public theorem ariscaFiWrapMod_checkAcyclic : ariscaFiWrapMod.checkAcyclic = tru
 
 public theorem ariscaFiMod_externs : ariscaFiMod.externs = [] := rfl
 
-public theorem ariscaFiMod_exits : ariscaFiMod.exits = [] := rfl
-
 public theorem ariscaFiMod_entry_mem : arisca_check_fi ∈ ariscaFiMod.fns :=
   entry_mem_linkEntry ariscaModule arisca_check_fi ariscaCheckBytesExtern
 
@@ -137,72 +135,21 @@ public theorem arisca_check_fi_wp (Γ : Env)
     ∀ xs m Q X, ariscaFiSpec xs m Q X → Func.wp Γ arisca_check_fi.body xs m Q X := by
   rintro ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩ m Q X
     ⟨bs1, bs2, R, rfl, rfl, rfl, hbs1_lt, hbs2_lt, hpo_fit, hm, hQ⟩
-  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs1_lt]
-  have hlen2 : (BitVec.ofNat 64 bs2.length).toNat = bs2.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs2_lt]
-  have hzero : AriscaFiPost bs1 bs2 0#64 := ⟨Or.inl rfl, fun h => absurd h (by decide)⟩
-  change Func.wp Γ arisca_check_fi_body _ m Q X
-  unfold Func.wp arisca_check_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
-  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  have hmem_eq :
-      (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) =
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) := by
-    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    unfold fiInnerInPtr
-    ac_rfl
-  have hm_in :
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) m := by
-    rwa [← hmem_eq]
-  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
-  have harg_len1 : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-    bv64_sub16_ofNat h16 hbs1_lt
-  have harg_cap : n - (fiAlign64Bv po - po) =
-      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
-    bv64_sub_pad_of_le hpo_fit hle
-  have hpay_len : (BitVec.ofNat 64 (bs1.length - 16)).toNat = (FiHdr.payload bs1).length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    simp [FiHdr.payload, fiHdrSize]
-  have hcap_nat : (BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat)).toNat =
-      n.toNat - fiAlign64PadNat po.toNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-  refine ⟨fun rs m' => AriscaFiPost bs1 bs2 rs.1 ∧
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) m',
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · dsimp only [Arg.val]
-    change Γ "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
-      ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
-        p2, BitVec.ofNat 64 bs2.length, fiAlign64Bv po, n - (fiAlign64Bv po - po), ()) m _ X
-    rw [harg_in, harg_len1, harg_cap]
-    refine hExt _ m _ X ⟨FiHdr.payload bs1, bs2,
-      bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R,
-      hpay_len, hlen2, ?_, ?_⟩
-    · rw [hcap_nat]; exact hm_in
-    · intro ret m' hdom h20 hm'
-      rw [hcap_nat] at hm'
-      exact ⟨⟨hdom, h20⟩, hm'⟩
-  · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
-    c0_hstraight
-    rw [← hmem_eq] at hm'
-    exact hQ r m' hpost hm'
+  refine wrap6_wp_of_reify (callee := "arisca_check_bytes")
+    (by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl) rfl Γ
+    (fun bs1 bs2 _ _ _ r => AriscaFiPost bs1 bs2 r)
+    (fun _ _ _ _ _ _ => ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+    ?_ bs1 bs2 p2 po n R m Q X hbs1_lt hbs2_lt hpo_fit hm hQ
+  intro bs1' bs2' p2' po' n' R' m' Q' X' h16 hbs1' hbs2' _ _ hm' hQ'
+  have hpay_len : (BitVec.ofNat 64 (bs1'.length - 16)).toNat = (FiHdr.payload bs1').length := by
+    rw [bv64_toNat_ofNat_lt (by omega)]; simp [FiHdr.payload, fiHdrSize]
+  have hlen2 := bv64_toNat_ofNat_lt hbs2'
+  have hcap_nat := bv64_toNat_ofNat_lt (by have := n'.isLt; omega :
+    n'.toNat - fiAlign64PadNat po'.toNat < 2 ^ 64)
+  refine hExt _ m' Q' X' ⟨FiHdr.payload bs1', bs2', R', hpay_len, hlen2, hcap_nat.symm ▸ hm', ?_⟩
+  intro ret m'' hdom h20 hm''
+  rw [hcap_nat] at hm''
+  exact hQ' ret m'' ⟨hdom, h20⟩ hm''
 
 private theorem arisca_check_fi_fresh_bool :
     !ariscaModule.names.elem "arisca_check_fi" = true := by
@@ -231,15 +178,9 @@ public theorem ariscaFiMod_moduleOk :
 public theorem ariscaFiEnv_noExit :
     ∀ f as bs xs m Q X X',
       ariscaFiEnvOf ariscaModule ariscaEnv f as bs xs m Q X →
-      ariscaFiEnvOf ariscaModule ariscaEnv f as bs xs m Q X' := by
-  have hne : arisca_check_fi.name ≠ ariscaCheckBytesExtern.name := by decide
-  refine Env.linkUnion_noExit
-    (fun f as bs xs m Q X X' _ h => ariscaRcEnv_noExit f as bs xs m Q X X' h) ?_
-  intro f as bs xs m Q X X' hsig hG
-  simp only [fiEntryWrapMod, List.map_cons, List.map_nil, List.mem_singleton] at hsig
-  rcases hG with ⟨has, hrs, hnm, hsp⟩ | ⟨_, _, hnm, _⟩
-  · exact Or.inl ⟨has, hrs, hnm, hsp⟩
-  · exact absurd (by simpa [Fn.sig] using (congrArg Prod.fst hsig).symm.trans hnm) hne
+      ariscaFiEnvOf ariscaModule ariscaEnv f as bs xs m Q X' :=
+  linkEntryEnv_noExit (by decide) (fun _ _ _ _ _ h => h)
+    (fun f as bs xs m Q X X' _ h => ariscaRcEnv_noExit f as bs xs m Q X X' h)
 
 /-! ## 4. Canonical `FI6`-Ready Base-0 `Func.wp` & Level-A `detOutcome` Corollaries -/
 

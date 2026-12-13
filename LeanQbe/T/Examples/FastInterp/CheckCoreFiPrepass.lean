@@ -232,9 +232,6 @@ private theorem wp_to_ofModule {Γ : Env} {M : Module} {fn : Fn} (hM : ModuleOk 
   · exact List.mem_append_left _ (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
   · exact List.mem_append_right _ he
 
-private theorem toNat_ofNat_64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem spec6At_of_cpcEntry {nm : Sym} {body : Func [i64, i64, i64, i64, i64, i64] [i64]}
     {PostP : List UInt8 → List UInt8 → Prop}
     (hmem : Fn.mk nm [i64, i64, i64, i64, i64, i64] [i64] body ∈ checkCoreExtMod.fns)
@@ -254,9 +251,9 @@ private theorem spec6At_of_cpcEntry {nm : Sym} {body : Func [i64, i64, i64, i64,
   refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m _ _ _ _ _ hm
-  have h1 := toNat_ofNat_64 (by omega : bs1.length < 2 ^ 64)
-  have h2 := toNat_ofNat_64 (by omega : bs2.length < 2 ^ 64)
-  have h3 := toNat_ofNat_64 (by omega : n < 2 ^ 64)
+  have h1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := Nat.mod_eq_of_lt (by omega)
+  have h2 : (BitVec.ofNat 64 bs2.length).toNat = bs2.length := Nat.mod_eq_of_lt (by omega)
+  have h3 : (BitVec.ofNat 64 n).toNat = n := Nat.mod_eq_of_lt (by omega)
   have hm0 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' (BitVec.ofNat 64 n).toNat ⋆ emp) m := by
     rw [h3, sep_emp]; exact hm
   apply wp_to_ofModule Sub.checkCoreExtModule_ok hmem

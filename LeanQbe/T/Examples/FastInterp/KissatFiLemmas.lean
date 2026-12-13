@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Kissat FastInterp Base-0 Wrapper Proofs (`FastInterp.KissatFiLemmas`)
@@ -48,13 +49,7 @@ public theorem fiInnerPlacement_detBuffersOk {len1 len2 outlen : Nat}
       (len1 - 16) (fiInnerWorkCap len1 len2 outlen) :=
   DetBuffersOk.of_twoBuf64 (fiInnerPlacement_twoBuf64_ok (mask := kissatScalarMask) h16 hpad h56)
 
-/-! ## 1. Well-Formedness, Signature & `callsOk` -/
-
-public theorem kissat_solve_fi_sig :
-    kissat_solve_fi.name = "kissat_solve_fi" ∧
-    kissat_solve_fi.as = [i64, i64, i64, i64, i64, i64] ∧
-    kissat_solve_fi.rs = [i64] :=
-  ⟨rfl, rfl, rfl⟩
+/-! ## 1. Well-Formedness & `callsOk` -/
 
 public theorem kissat_solve_fi_wf : kissat_solve_fi.Wf := by
   change Func.Wf kissat_solve_fi_body
@@ -209,26 +204,14 @@ private theorem pkg_sigs_noExit (P : KissatUnsatPkg) (hExt : P.mod.externs = [])
 /-- Exit-insensitivity of `kissatFiEnvOf P` for any closed `P : KissatUnsatPkg`. -/
 public theorem kissatFiEnvOf_noExit (P : KissatUnsatPkg) (hExt : P.mod.externs = []) :
     ∀ f as bs xs m Q X X',
-      kissatFiEnvOf P f as bs xs m Q X → kissatFiEnvOf P f as bs xs m Q X' := by
-  have hne : kissat_solve_fi.name ≠ kissatSolveBytesExtern.name := by decide
-  refine Env.linkUnion_noExit (pkg_sigs_noExit P hExt) ?_
-  intro f as bs xs m Q X X' hsig hG
-  simp only [fiEntryWrapMod, List.map_cons, List.map_nil, List.mem_singleton] at hsig
-  rcases hG with ⟨has, hrs, hnm, hsp⟩ | ⟨_, _, hnm, _⟩
-  · exact Or.inl ⟨has, hrs, hnm, hsp⟩
-  · exact absurd (by simpa [Fn.sig] using (congrArg Prod.fst hsig).symm.trans hnm) hne
+      kissatFiEnvOf P f as bs xs m Q X → kissatFiEnvOf P f as bs xs m Q X' :=
+  linkEntryEnv_noExit (by decide) (fun _ _ _ _ _ h => h) (pkg_sigs_noExit P hExt)
 
 /-- Exit-insensitivity of `kissatFiDualEnvOf P` for any closed `P : KissatDualPkg`. -/
 public theorem kissatFiDualEnvOf_noExit (P : KissatDualPkg) (hExt : P.mod.externs = []) :
     ∀ f as bs xs m Q X X',
-      kissatFiDualEnvOf P f as bs xs m Q X → kissatFiDualEnvOf P f as bs xs m Q X' := by
-  have hne : kissat_solve_fi.name ≠ kissatSolveBytesExtern.name := by decide
-  refine Env.linkUnion_noExit (pkg_sigs_noExit P.toKissatUnsatPkg hExt) ?_
-  intro f as bs xs m Q X X' hsig hG
-  simp only [fiEntryWrapMod, List.map_cons, List.map_nil, List.mem_singleton] at hsig
-  rcases hG with ⟨has, hrs, hnm, hsp⟩ | ⟨_, _, hnm, _⟩
-  · exact Or.inl ⟨has, hrs, hnm, hsp⟩
-  · exact absurd (by simpa [Fn.sig] using (congrArg Prod.fst hsig).symm.trans hnm) hne
+      kissatFiDualEnvOf P f as bs xs m Q X → kissatFiDualEnvOf P f as bs xs m Q X' :=
+  linkEntryEnv_noExit (by decide) (fun _ _ _ _ _ h => h) (pkg_sigs_noExit P.toKissatUnsatPkg hExt)
 
 /-! ## 4. Canonical `FI6`-Ready Base-0 `Func.wp` & Level-A `detOutcome` Corollaries -/
 
@@ -236,29 +219,21 @@ private theorem kissatFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     kissatFiSpec (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
       (fun r m' => KissatFiBase0Post bs1 bs2 n r.1 m') (fun _ _ _ _ => False) := by
-  have hn : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hn := bv64_toNat_ofNat_lt (by omega : n < 2 ^ 64)
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiPtrOut_n_fit hfit, ?_, ?_⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
-  · intro r m' hpost hm'
-    rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    fiPtrOut_n_fit hfit, by rw [hn]; fperm hm, fun _ _ hpost hm' => ?_⟩
+  rw [hn] at hm'; exact ⟨hpost, by fperm hm'⟩
 
 private theorem kissatFiDualSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     kissatFiDualSpec (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
       (fun r m' => KissatFiBase0DualPost bs1 bs2 n r.1 m') (fun _ _ _ _ => False) := by
-  have hn : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hn := bv64_toNat_ofNat_lt (by omega : n < 2 ^ 64)
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiPtrOut_n_fit hfit, ?_, ?_⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
-  · intro r m' hpost hm'
-    rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    fiPtrOut_n_fit hfit, by rw [hn]; fperm hm, fun _ _ hpost hm' => ?_⟩
+  rw [hn] at hm'; exact ⟨hpost, by fperm hm'⟩
 
 /-- Canonical `FI6`-ready base-0 `Func.wp` for `kissat_solve_fi` over ANY `P : KissatUnsatPkg`:
 proves `rc ∈ {0, 10, 20}`, `rc = 20 → Unsat`, `UnitUnsatForced → rc = 20`, and restored memory

@@ -12,6 +12,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Full
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Notation
 
@@ -127,9 +128,6 @@ private theorem bv64_and7_eq_zero_iff (x : BitVec 64) : (x &&& 7 = 0) ↔ x.toNa
   rw [← BitVec.toNat_inj, BitVec.toNat_and]
   change (x.toNat &&& (2 ^ 3 - 1)) = 0 ↔ x.toNat % 8 = 0
   rw [Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv64_toNat_ofNat_lt {x : Nat} (hx : x < 2 ^ 64) :
-    (BitVec.ofNat 64 x).toNat = x := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
 
 private theorem bv64_ult_ofNat_add_iff {a b c : Nat} (ha : a < 2 ^ 64) (hbc : b + c < 2 ^ 64) :
     BitVec.ult (BitVec.ofNat 64 a) (BitVec.ofNat 64 b + BitVec.ofNat 64 c) = true ↔ a < b + c := by
@@ -283,7 +281,7 @@ private theorem bv64_shl3 {k : Nat} (hk : 8 * k < 2 ^ 64) :
   else rc = 0#64
 
 /-- Separation-logic specification of `$bignum_fi` at base-0 addresses. -/
-@[expose] public def bignumFiSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+private def bignumFiSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (p1, len1, p2, len2, po, n, ()) m Q _ =>
     ∃ (bs1 bs2 : List UInt8) (R : Mem 64 → Prop),
       p1 = 0#64 ∧
@@ -297,7 +295,7 @@ private theorem bv64_shl3 {k : Nat} (hk : 8 * k < 2 ^ 64) :
       ∀ rc : BitVec 64, ∀ m' : Mem 64, BignumFiPost bs1 bs2 n.toNat rc m' → Q (rc, ()) m'
 
 /-- Verified environment extending `rtC0CoreEnv` with `$bignum_fi`. -/
-@[expose] public def bignumFiEnv : Env :=
+public def bignumFiEnv : Env :=
   fun f as bs xs m Q X =>
     if f = "bignum_fi" then
       ∃ h : as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i64],
@@ -323,7 +321,7 @@ private theorem bignum_fi_fresh : "bignum_fi" ∉ rtC0CoreMod.fns.map Fn.name :=
   obtain ⟨e, he, hnm⟩ := List.mem_map.mp hm
   have : rtC0CoreSpecEntries.any (fun e => e.name == "bignum_fi") = true :=
     List.any_eq_true.mpr ⟨e, he, beq_iff_eq.mpr hnm⟩
-  simp_all
+  exact Bool.noConfusion (hno.symm.trans this)
 
 private theorem split_snoc_elem {α : Type _} {xs pre post : List α} {a fn : α}
     (h : xs ++ [a] = pre ++ fn :: post) :
@@ -467,12 +465,13 @@ private theorem bignumFi_mem_split {R : Mem 64 → Prop} (pm : FiBnMeta bs1 bs2 
         (hpay_len ▸ Nat.le_trans (Nat.sub_le _ 16) (Nat.le_of_lt pm.hbs1_lt)),
       bytes_eq_array64_decode (a := fiPtr2 bs1.length) pm.hb.2.2.1 (Nat.le_of_lt pm.hbs2_lt),
       hreg_split] at hm
-    exact sep_cast hm (by dsimp only [R_tail]; ac_rfl)
+    fperm [R_tail] hm
   obtain ⟨bsOut, hOutLen, hm_sepOut⟩ := region_sep_elim hm_reg
   obtain ⟨outXs, hout_len, hout_arr⟩ :=
     region_to_array64 cap (Nat.le_trans (Nat.mul_div_le avail 8) hav_le) ⟨bsOut, hOutLen, rfl⟩
-  refine ⟨outXs, R_tail, hout_len, ?_⟩; dsimp only [fiBnArrs]
-  exact sep_cast (sep_mono (fun _ hf => by subst hf; exact hout_arr) hm_sepOut) (by ac_rfl)
+  refine ⟨outXs, R_tail, hout_len, ?_⟩
+  sep_frame [fiBnArrs] hm_sepOut
+  rintro _ rfl; exact hout_arr
 
 section
 variable {outXs : List (BitVec 64)} {R_tail : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
@@ -513,7 +512,7 @@ private theorem bignumFi_mul_branch (Γ : Env)
   exact ⟨by rw [pm.ha_take, pm.hb_take], outXs',
     array64 16#64 (decodeU64LEList (FiHdr.payload bs1)) ⋆
       array64 (fiPtr2 bs1.length) (decodeU64LEList bs2) ⋆ R_tail,
-    hlen'.trans hout_len, sep_cast hm' (by ac_rfl), hval⟩
+    hlen'.trans hout_len, by fperm hm', hval⟩
 
 private theorem bignumFi_add_branch (Γ : Env)
     (hAdd : ∀ xs m Q X, bnAddSpec xs m Q X →
@@ -566,7 +565,7 @@ private theorem bignumFi_add_branch (Γ : Env)
   exact ⟨by rw [pm.ha_take, pm.hb_take], outXs',
     array64 16#64 (decodeU64LEList (FiHdr.payload bs1)) ⋆
       array64 (fiPtr2 bs1.length) (decodeU64LEList bs2) ⋆ R_tail,
-    hlen'.trans hout_len, sep_cast hm' (by ac_rfl), hval⟩
+    hlen'.trans hout_len, by fperm hm', hval⟩
 
 private theorem bignumFi_div_branch (Γ : Env)
     (hDiv : ∀ xs m Q X, bnDivModSpec xs m Q X →
@@ -618,7 +617,7 @@ private theorem bignumFi_div_branch (Γ : Env)
       bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt (Nat.sub_le nb 1) pm.hnb_lt)])
   have hnb1_mem : nb - 1 < bLimbs.length := pm.hb_len.symm ▸ Nat.sub_lt hnb_pos Nat.one_pos
   have hld_top := loadVal_array64 (i := nb - 1) hnb1_mem
-    (by dsimp only [fiBnArrs] at hm_arrs; exact sep_cast hm_arrs (by ac_rfl) :
+    (by fperm [fiBnArrs] hm_arrs :
       (array64 (fiPtr2 bs1.length) bLimbs ⋆ (array64 16#64 aLimbs ⋆ array64 w outXs ⋆ R_tail)) m)
   rw [← (by rw [hnb1]; exact bv64_shl3 (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 8 (Nat.sub_le _ 1))
     (Nat.lt_of_le_of_lt (Nat.mul_div_le _ 8) pm.hbs2_lt)) :
@@ -635,7 +634,7 @@ private theorem bignumFi_div_branch (Γ : Env)
       array64 w qXs ⋆ array64 (w + BitVec.ofNat 64 (8 * na)) rXs ⋆ R_tail) m := by
     dsimp only [fiBnArrs] at hm_arrs
     rw [(List.take_append_drop na outXs).symm, array64_append w qXs rXs, hq_len] at hm_arrs
-    exact sep_cast hm_arrs (by ac_rfl)
+    fperm hm_arrs
   rw [bv64_shl3 (Nat.lt_of_le_of_lt (Nat.mul_div_le (bs1.length - 16) 8)
     (Nat.lt_of_le_of_lt (Nat.sub_le _ 16) pm.hbs1_lt))]
   refine ⟨fun _ m' => BignumFiPost bs1 bs2 n.toNat 1#64 m', X, ?_,
@@ -652,8 +651,8 @@ private theorem bignumFi_div_branch (Γ : Env)
     ite_eq_left ⟨hop, pm.ha_len ▸ hna_pos, pm.hb_len ▸ hnb_pos,
       by rw [pm.ha_len, pm.hb_len]; exact hleOut, pm.hb_len ▸ htop_nz⟩]
   have hsep : (array64 w qXs' ⋆ array64 (w + BitVec.ofNat 64 (8 * ((bs1.length - 16) / 8))) rXs' ⋆
-      (array64 16#64 aLimbs ⋆ array64 (fiPtr2 bs1.length) bLimbs ⋆ R_tail)) m' :=
-    sep_cast hm' (by ac_rfl)
+      (array64 16#64 aLimbs ⋆ array64 (fiPtr2 bs1.length) bLimbs ⋆ R_tail)) m' := by
+    fperm hm'
   rw [← pm.ha_len] at hsep
   exact ⟨rfl, qXs', rXs', _, pm.ha_len ▸ hql'.trans hq_len,
     pm.ha_len ▸ hrl'.trans (by rw [List.length_drop, hout_len]), hsep, hqv, pm.hb_len ▸ hrv⟩
@@ -708,7 +707,7 @@ private theorem bignumFi_wp (Γ : Env)
     rw [← hpo_nat]
     exact bv64_sub_pad_of_le hpo_fit ((fiAlign64Bv_sub_le_iff hpo_fit).mpr (hpo_nat ▸ hpad))
   have hm_top : (bytes 0#64 bs1 ⋆ (bytes (fiPtr2 bs1.length) bs2 ⋆
-      region (fiPtrOut bs1.length bs2.length) n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
+      region (fiPtrOut bs1.length bs2.length) n.toNat ⋆ R)) m := by fperm hm
   have hld_op := loadVal_bytes_u64_zero_readU64LE (base := 0#64) (bs := bs1)
     (Nat.le_trans (by decide) h16) (Nat.le_of_lt hbs1_lt) hm_top
   obtain ⟨outXs, R_tail, hout_len, hm_arrs⟩ := bignumFi_mem_split pm hm
