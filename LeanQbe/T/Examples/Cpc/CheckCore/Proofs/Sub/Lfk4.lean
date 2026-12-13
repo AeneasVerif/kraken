@@ -55,40 +55,6 @@ open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 7. `cpc_check_sub_lfk_wp` (`LFK1` & `ORD1`) -/
 
-private theorem wp_call_aux_rd32_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
-    {m : Mem 64} (hAux : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseByte offN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 baseByte) (hoff : a1.val.toNat = offN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : baseByte + offN + 4 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m) (hk : wp Γ Q X (k (auxRd32 bs (baseByte + offN), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32" (a0, a1, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; apply hAux
-  refine ⟨base, bs, baseByte, R, hsub, hfit, by rw [hoff]; exact hlen, hm, ?_⟩; rwa [hoff]
-
-private theorem wp_call_aux_rd64_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
-    {m : Mem 64} (hAux : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseByte offN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 baseByte) (hoff : a1.val.toNat = offN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : baseByte + offN + 8 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m) (hk : wp Γ Q X (k (auxRd64 bs (baseByte + offN), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd64" (a0, a1, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; apply hAux
-  refine ⟨base, bs, baseByte, R, hsub, hfit, by rw [hoff]; exact hlen, hm, ?_⟩; rwa [hoff]
-
-private theorem wp_call_rd_u32_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
-    {m : Mem 64} (hRd : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseWord wN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 (4 * baseWord)) (hoff : a1.val.toNat = wN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : 4 * (baseWord + wN) + 4 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32AtBytes bs (baseWord + wN)), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32" (a0, a1, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; apply hRd
-  refine ⟨base, bs, baseWord, R, hsub, hfit, by rw [hoff]; exact hlen, hm, ?_⟩; rwa [hoff]
-
 private theorem bytes64_inj_eq {w1 w2 : List (BitVec 64)} (h : bytes64 w1 = bytes64 w2) :
     w1 = w2 := by
   have hlen : w1.length = w2.length := by
@@ -124,48 +90,9 @@ private theorem sub_lfk_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
           bytes (certPtr + BitVec.ofNat 64 (auxOff + lcOff)) cb ⋆
           bytes scrBase wb' ⋆ Flfk) m' →
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl scrLen ws ⋆ F) m' := by
-  dsimp only
-  let scrBase := workPtr + BitVec.ofNat 64 wl.scratchOff
-  rcases cpc_bytes_split_two_disjoint certPtr cert (auxOff + lpOff) lpLen (auxOff + lcOff) lcLen
-    hlpEnd hlcEnd (by omega) (by omega) with ⟨Fc0, hcert2⟩
-  have hregSp := region_split_eq (a := scrBase) (n1 := subWlen) (n2 := scrLen - subWlen)
-    (n := scrLen) (by omega) (by omega)
-  have hm1 : (region scrBase subWlen ⋆
-      (region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
-    rw [cpcWork_at_eq] at hm; dsimp only [scrBase] at hregSp ⊢
-    rw [hregSp] at hm; fperm hm
-  obtain ⟨wb, hwbLen, hmWb⟩ := region_sep_elim hm1; change (bytes scrBase wb ⋆ _) m at hmWb
-  have hpbL : ((cert.drop (auxOff + lpOff)).take lpLen).length = lpLen :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
-  have hcbL : ((cert.drop (auxOff + lcOff)).take lcLen).length = lcLen :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
-  let Flfk : Mem 64 → Prop :=
-    Fc0 ⋆ region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-    bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F
-  refine ⟨wb, Flfk, hpbL, hcbL, hwbLen, ?_, fun wb' m' hwb'L hm' => ?_⟩
-  · rw [hcert2] at hmWb; dsimp only [Flfk]; framecalc using hmWb
-  · have hmM : ((region scrBase subWlen ⋆
-         region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen)) ⋆
-        ((bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
-            ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
-          bytes (certPtr + BitVec.ofNat 64 (auxOff + lcOff))
-            ((cert.drop (auxOff + lcOff)).take lcLen) ⋆ Fc0) ⋆
-         bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
-      have hreg : ∀ m'', bytes scrBase wb' m'' → region scrBase subWlen m'' :=
-        fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb
-      sep_frame hm' using [hreg]
-    rw [← hregSp, ← hcert2] at hmM
-    rw [cpcWork_at_eq]; fperm hmM
+  obtain ⟨hpbL, hcbL, wb, Flfk, hwbL, hmWb, hUnf⟩ :=
+    cpc_sub_aux_two_spans_ok rfl rfl hlpEnd hlcEnd (Or.inr hdisj) hcertFit hscrFit hwLe hm
+  exact ⟨wb, Flfk, hpbL, hcbL, hwbL, hmWb, fun wb' m' hL => hUnf wb' m' (hL.trans hwbL)⟩
 
 private theorem sub_ord_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {ws : CpcWork}
@@ -185,51 +112,11 @@ private theorem sub_ord_mem_pack {in0Ptr certPtr workPtr : BitVec 64}
         (bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff)) pb ⋆
           bytes 0#64 [] ⋆ bytes scrBase wb' ⋆ Ford) m' →
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl scrLen ws ⋆ F) m' := by
-  dsimp only
-  let scrBase := workPtr + BitVec.ofNat 64 wl.scratchOff
-  have hcert1 := bytes_slice certPtr cert (auxOff + lpOff) lpLen hlpEnd (by omega)
-  have hregSp := region_split_eq (a := scrBase) (n1 := subWlen) (n2 := scrLen - subWlen)
-    (n := scrLen) (by omega) (by omega)
-  have hm1 : (region scrBase subWlen ⋆
-      (region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
-    rw [cpcWork_at_eq] at hm; dsimp only [scrBase] at hregSp ⊢
-    rw [hregSp] at hm; fperm hm
-  obtain ⟨wb, hwbLen, hmWb⟩ := region_sep_elim hm1; change (bytes scrBase wb ⋆ _) m at hmWb
-  have hpbL : ((cert.drop (auxOff + lpOff)).take lpLen).length = lpLen :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
-  let Fc0 : Mem 64 → Prop :=
-    bytes certPtr (cert.take (auxOff + lpOff)) ⋆
-    bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff + lpLen)) (cert.drop (auxOff + lpOff + lpLen))
-  let Ford : Mem 64 → Prop :=
-    Fc0 ⋆ region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen) ⋆
-    bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-    array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F
-  refine ⟨wb, Ford, hpbL, hwbLen, ?_, fun wb' m' hwb'L hm' => ?_⟩
-  · rw [hcert1] at hmWb; rw [bytes_nil 0#64]
-    dsimp only [Ford, Fc0]; framecalc using hmWb
-  · rw [bytes_nil 0#64] at hm'
-    have hmM : ((region scrBase subWlen ⋆
-         region (scrBase + BitVec.ofNat 64 subWlen) (scrLen - subWlen)) ⋆
-        ((bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
-            ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
-          (bytes certPtr (cert.take (auxOff + lpOff)) ⋆
-           bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff + lpLen))
-            (cert.drop (auxOff + lpOff + lpLen)))) ⋆
-         bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m' := by
-      have hreg : ∀ m'', bytes scrBase wb' m'' → region scrBase subWlen m'' :=
-        fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb
-      sep_frame hm' using [hreg]
-    rw [← hregSp, ← hcert1] at hmM
-    rw [cpcWork_at_eq]; fperm hmM
+  obtain ⟨hpbL, _, wb, Ford, hwbL, hmWb, hUnf⟩ := cpc_sub_aux_two_spans_ok (o2 := 0) (l2 := 0)
+    rfl rfl hlpEnd (by omega) (Or.inl rfl) hcertFit hscrFit hwLe hm
+  simp only [sliceBytes, List.take_zero, bytes_nil] at hmWb hUnf
+  exact ⟨wb, Ford, hpbL, hwbL, by simpa only [bytes_nil] using hmWb,
+    fun wb' m' hL hm' => hUnf wb' m' (hL.trans hwbL) (by simpa only [bytes_nil] using hm')⟩
 
 private theorem sub_work_st_mem {p0 pC pW : BitVec 64} {in0 cert : List UInt8}
     {wl : WorkLayout} {scrLen : Nat} {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
