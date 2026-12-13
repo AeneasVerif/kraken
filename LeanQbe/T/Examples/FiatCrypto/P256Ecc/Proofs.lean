@@ -1612,7 +1612,10 @@ theorem p256ScalarmultBytes_correct (Γ : Env)
                        array64 (ppt + 32#64) [y0, y1, y2, y3]) ⋆
                        (affAny pout ⋆ array64 pscalar (decodeLimbs64 4 sBs) ⋆
                          wsMem 22 (pout + 64#64) ⋆ R)) m := by fperm hmOutSplit
-                   exact (by fperm (sep_mono_left (fun _ => Std.ExtHashMap.sep_mono
+                   exact (by fperm (sep_mono_left
+                     (P' := affMem ppt (littleEndian (ptBs.take 32))
+                       (littleEndian (ptBs.drop 32)))
+                     (fun _ => Std.ExtHashMap.sep_mono
                      (P' := feMem ppt (littleEndian (ptBs.take 32)))
                      (Q' := feMem (ppt + 32#64) (littleEndian (ptBs.drop 32)))
                      (fun _ h1 => ⟨[x0, x1, x2, x3], rfl, hxVal, hxLt, h1⟩)

@@ -12,6 +12,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Top-Level Constant-Time AEAD Proofs & Closed `ModuleOkG` (`AesGcm.Proofs`)
@@ -51,7 +52,7 @@ private theorem region80_split (ws80 : BitVec 64) :
     s3, ← sep_assoc, ← sep_assoc]
 
 /-- 16a. CT soundness of `$gcm_tag_core`. -/
-theorem gcmTagCore_ct_sound :
+private theorem gcmTagCore_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "gcm_tag_core" [i64, i64, i64, i64, i64, i64] []
       args m tr Q X → Func.wpGen ObsSem.ct aesGcmCtEnv gcmTagCoreFn.body args m tr Q X := by
   rintro ⟨tag_out16, ws80, aad, aad_len, ct, ct_len, ⟨⟩⟩ m tr₀ Q X
@@ -62,7 +63,7 @@ theorem gcmTagCore_ct_sound :
   have h8ct : 8 * ctLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hctMax; omega
   have hmS : (region (ws80 + 32) 16 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
       region (ws80 + 16) 16 ⋆ region (ws80 + 48) 32 ⋆ region aad aadLen ⋆
-      region ct ctLen ⋆ R)) m := by rw [region80_split] at hm; framecalc using hm
+      region ct ctLen ⋆ R)) m := by rw [region80_split] at hm; fperm hm
   obtain ⟨s0, s1, hm2⟩ := store2x64_reg 0#64 0#64 (by decide) (by decide) hmS
   dsimp only [Func.wpGen, gcmTagCoreFn, gcmTagCoreBody]; t_ct_unfold
   refine ⟨s0, s1, ?_⟩
@@ -72,21 +73,21 @@ theorem gcmTagCore_ct_sound :
       region tmp32 32 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R) m'
   refine ct_call_inv TagInv (gcmGhashFeedLeak acc16 ws80 aad aadLen tmp32)
     ⟨aadLen, _, haadLt, rfl,
-      by dsimp only [vals, Arg.val]; framecalc using hm2,
+      by dsimp only [vals, Arg.val]; fperm hm2,
       fun m3 hm3 => ⟨by
-        dsimp only [vals, Arg.val] at hm3; dsimp only [TagInv]; framecalc using hm3, rfl⟩⟩
+        dsimp only [vals, Arg.val] at hm3; dsimp only [TagInv]; fperm hm3, rfl⟩⟩
     fun () m3 hm3 => ?_
   refine ct_call_inv TagInv (gcmGhashFeedLeak acc16 ws80 ct ctLen tmp32)
     ⟨ctLen, _, hctLt, rfl,
-      by dsimp only [vals, Arg.val, TagInv] at hm3 ⊢; framecalc using hm3,
+      by dsimp only [vals, Arg.val, TagInv] at hm3 ⊢; fperm hm3,
       fun m4 hm4 => ⟨by
-        dsimp only [vals, Arg.val] at hm4; dsimp only [TagInv]; framecalc using hm4, rfl⟩⟩
+        dsimp only [vals, Arg.val] at hm4; dsimp only [TagInv]; fperm hm4, rfl⟩⟩
     fun () m4 hm4 => ?_
   t_ct_unfold; rw [show ((3#64).toNat % 64 : Nat) = 3 from rfl, bv64_shl3 h8aad, bv64_shl3 h8ct]
   dsimp only [TagInv] at hm4
   obtain ⟨st0, st1, hm6⟩ := store2x64_reg (bswapBits (BitVec.ofNat 64 (8 * aadLen)))
     (bswapBits (BitVec.ofNat 64 (8 * ctLen))) (by decide) (by decide) (by
-      framecalc using hm4 : (region tmp32 32 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
+      fperm hm4 : (region tmp32 32 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
         region s0_16 16 ⋆ region acc16 16 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m4)
   refine ⟨st0, st1, ?_⟩
   have hspT := region_split (a := tmp32) (n1 := 16) (n2 := 16) (by decide)
@@ -98,27 +99,27 @@ theorem gcmTagCore_ct_sound :
       (region tag_out16 16 ⋆ region s0_16 16 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m6 := by
     have hm6' : (region tmp32 32 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆ region s0_16 16 ⋆
         region acc16 16 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m6 := hm6
-    rw [show (32 : Nat) = 16 + 16 from rfl, hspT] at hm6'; framecalc using hm6'
+    rw [show (32 : Nat) = 16 + 16 from rfl, hspT] at hm6'; fperm hm6'
   refine ct_call_inv TagInv (gcmGhashStepLeak acc16 ws80 tmp32 (tmp32 + 16))
     ⟨_, by dsimp only [vals, Arg.val]; exact hmSt, fun m7 hm7 => ⟨by
       have hm7' : ((region tmp32 16 ⋆ region (tmp32 + 16) 16) ⋆ (region tag_out16 16 ⋆
           region ws80 16 ⋆ region s0_16 16 ⋆ region acc16 16 ⋆ region aad aadLen ⋆
-          region ct ctLen ⋆ R)) m7 := by dsimp only [vals, Arg.val] at hm7; framecalc using hm7
-      rw [← hspT] at hm7'; dsimp only [TagInv]; framecalc using hm7', rfl⟩⟩
+          region ct ctLen ⋆ R)) m7 := by dsimp only [vals, Arg.val] at hm7; fperm hm7
+      rw [← hspT] at hm7'; dsimp only [TagInv]; fperm hm7', rfl⟩⟩
     fun () m7 hm7 => ?_
   dsimp only [TagInv] at hm7
   obtain ⟨y0, y1, hy0, hy1⟩ := load2x64_reg (by decide) (by decide) (by
-    framecalc using hm7 : (region acc16 16 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
+    fperm hm7 : (region acc16 16 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
       region s0_16 16 ⋆ region tmp32 32 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m7)
   obtain ⟨s0v, s1v, hs0, hs1⟩ := load2x64_reg (by decide) (by decide) (by
-    framecalc using hm7 : (region s0_16 16 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
+    fperm hm7 : (region s0_16 16 ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
       region acc16 16 ⋆ region tmp32 32 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m7)
   obtain ⟨so0, so1, hm9⟩ := store2x64_reg (y0 ^^^ s0v) (y1 ^^^ s1v) (by decide) (by decide) (by
-    framecalc using hm7 : (region tag_out16 16 ⋆ (region ws80 16 ⋆ region s0_16 16 ⋆
+    fperm hm7 : (region tag_out16 16 ⋆ (region ws80 16 ⋆ region s0_16 16 ⋆
       region acc16 16 ⋆ region tmp32 32 ⋆ region aad aadLen ⋆ region ct ctLen ⋆ R)) m7)
   t_ct_unfold; refine ⟨y0, hy0, y1, hy1, s0v, hs0, s1v, hs1, so0, so1, ?_⟩
   simpa [gcmTagCoreLeak, acc16, tmp32, s0_16, List.append_assoc] using
-    hQ _ (by rw [region80_split]; framecalc using hm9)
+    hQ _ (by rw [region80_split]; fperm hm9)
 
 /-- 16b. SmoothCT `Func.IsCT` for `$gcm_tag_core`. -/
 theorem gcmTagCore_isCT :
@@ -182,16 +183,16 @@ theorem gcmTagCore_wp_and_ct (tag_out16 ws80 aad ct : BitVec 64)
       rw [show (16 + 64 : Nat) = 80 from rfl] at s
       rw [s, show (16#64 : BitVec 64) = 16 from rfl, s2, ← sep_assoc]
     have hm1 := eq_At_to_region4 hold (ghashBlock_toBytes_length _) hs0 hscr (by
-      framecalc using hm : (Eq (oldTag.At tag_out16) ⋆ Eq (h.toBytes.At ws80) ⋆
+      fperm hm : (Eq (oldTag.At tag_out16) ⋆ Eq (h.toBytes.At ws80) ⋆
         Eq (s0Bs.At (ws80 + 16)) ⋆ Eq (scr48.At (ws80 + 32)) ⋆
         (Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct) ⋆ R)) m)
     have hm2 := eq_At_to_region_sep rfl (by
-      framecalc using hm1 : (Eq (aadBs.At aad) ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
+      fperm hm1 : (Eq (aadBs.At aad) ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
         region (ws80 + 16) 16 ⋆ region (ws80 + 32) 48 ⋆ Eq (ctBs.At ct) ⋆ R)) m)
     have hm3 := eq_At_to_region_sep rfl (by
-      framecalc using hm2 : (Eq (ctBs.At ct) ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
+      fperm hm2 : (Eq (ctBs.At ct) ⋆ (region tag_out16 16 ⋆ region ws80 16 ⋆
         region (ws80 + 16) 16 ⋆ region (ws80 + 32) 48 ⋆ region aad aadBs.length ⋆ R)) m)
-    rw [h80]; framecalc using hm3
+    rw [h80]; fperm hm3
   exact wp_and_ct_of gcmTagCoreFn_wf
     (gcmTagCoreFn_wp aesGcmEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _
       (fun _ _ _ _ => False) ⟨oldTag, h, s0Bs, scr48, aadBs, ctBs, R, hold, hs0, hscr,
@@ -206,7 +207,8 @@ private theorem bv64_ugt_const_iff (a : BitVec 64) {k : Nat} (hk : k < 2 ^ 64) :
   rw [CmpOp.evalBits, Bool.eq_iff_iff, decide_eq_true_eq, BitVec.ult_iff_toNat_lt,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
 
-private theorem callExpandKeyK_ct {rs : List Ty} (is256 : Bool) (rk_buf key_ptr : BitVec 64)
+theorem callExpandKeyK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    (href : aesGcmCtEnv.Refines Γ) (is256 : Bool) (rk_buf key_ptr : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace} {Q : PostG LeakTrace rs}
     {X : XPostG LeakTrace}
     (hm : (region rk_buf (if is256 then aes256GcmRkBytes else aes128GcmRkBytes) ⋆
@@ -214,23 +216,24 @@ private theorem callExpandKeyK_ct {rs : List Ty} (is256 : Bool) (rk_buf key_ptr 
     (k : Expr Val (ContG LeakTrace) rs)
     (hk : ∀ m', (region rk_buf (if is256 then aes256GcmRkBytes else aes128GcmRkBytes) ⋆
         region key_ptr (if is256 then 32 else 16) ⋆ R) m' →
-      wpGen ObsSem.ct aesGcmCtEnv Q X k m' (tr ++
+      wpGen ObsSem.ct Γ Q X k m' (tr ++
         if is256 then [.call "aes256_expand_key"] ++ aes256ExpandKeyLeak rk_buf key_ptr
         else [.call "aes128_expand_key"] ++ aes128ExpandKeyLeak rk_buf key_ptr)) :
-    wpGen ObsSem.ct aesGcmCtEnv Q X (callExpandKeyK is256 rk_buf key_ptr k) m tr := by
+    wpGen ObsSem.ct Γ Q X (callExpandKeyK is256 rk_buf key_ptr k) m tr := by
   cases is256
   · exact wpGen_ct_call_has (fun _ m' tr' =>
         (region rk_buf aes128GcmRkBytes ⋆ region key_ptr 16 ⋆ R) m' ∧
         tr' = (tr ++ [.call "aes128_expand_key"]) ++ aes128ExpandKeyLeak rk_buf key_ptr)
-      ⟨R, hm, fun m' hm' => ⟨hm', rfl⟩⟩
+      (href _ _ _ _ _ _ _ _ ⟨R, hm, fun m' hm' => ⟨hm', rfl⟩⟩)
       fun () m' _ ⟨hm', htr'⟩ => by simpa [htr', List.append_assoc] using hk m' hm'
   · exact wpGen_ct_call_has (fun _ m' tr' =>
         (region rk_buf aes256GcmRkBytes ⋆ region key_ptr 32 ⋆ R) m' ∧
         tr' = (tr ++ [.call "aes256_expand_key"]) ++ aes256ExpandKeyLeak rk_buf key_ptr)
-      ⟨R, hm, fun m' hm' => ⟨hm', rfl⟩⟩
+      (href _ _ _ _ _ _ _ _ ⟨R, hm, fun m' hm' => ⟨hm', rfl⟩⟩)
       fun () m' _ ⟨hm', htr'⟩ => by simpa [htr', List.append_assoc] using hk m' hm'
 
-private theorem gcmInitWsK_ct {rs : List Ty} (iv12 rk_buf j0_ws tag_ws : BitVec 64)
+theorem gcmInitWsK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    (href : aesGcmCtEnv.Refines Γ) (iv12 rk_buf j0_ws tag_ws : BitVec 64)
     (midN : Nat) (hge1 : 1 ≤ midN) (hle32 : midN ≤ 32) {R : Mem 64 → Prop} {m : Mem 64}
     {tr : LeakTrace} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     (hm : (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆ region j0_ws 144 ⋆
@@ -238,12 +241,12 @@ private theorem gcmInitWsK_ct {rs : List Ty} (iv12 rk_buf j0_ws tag_ws : BitVec 
     (k : Expr Val (ContG LeakTrace) rs)
     (hk : ∀ m', (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆ region j0_ws 144 ⋆
         region tag_ws 80 ⋆ R) m' →
-      wpGen ObsSem.ct aesGcmCtEnv Q X k m' (tr ++ gcmInitWsLeak iv12 rk_buf j0_ws tag_ws midN)) :
-    wpGen ObsSem.ct aesGcmCtEnv Q X
+      wpGen ObsSem.ct Γ Q X k m' (tr ++ gcmInitWsLeak iv12 rk_buf j0_ws tag_ws midN)) :
+    wpGen ObsSem.ct Γ Q X
       (gcmInitWsK iv12 rk_buf j0_ws tag_ws (BitVec.ofNat 64 midN) k) m tr := by
   let in64 := j0_ws + 16; let out64 := j0_ws + 80
   have hmIv : (region iv12 12 ⋆ (region rk_buf (64 * (midN + 2)) ⋆ region j0_ws 144 ⋆
-      region tag_ws 80 ⋆ R)) m := by framecalc using hm
+      region tag_ws 80 ⋆ R)) m := by fperm hm
   obtain ⟨iv0, hiv0⟩ := load_region_bits (b := 8) (by decide) (off := 0) (by decide) (by decide)
     hmIv
   obtain ⟨iv8, hiv8⟩ := load_region_bits (b := 4) (by decide) (off := 8) (by decide) (by decide)
@@ -255,7 +258,7 @@ private theorem gcmInitWsK_ct {rs : List Ty} (iv12 rk_buf j0_ws tag_ws : BitVec 
         region tag_ws 80 ⋆ R)) m') :=
     store_region_bits (b := b) v hb (off := 16 + off) (by omega) (by decide) h'
   have hmJ : (region j0_ws 144 ⋆ (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆
-      region tag_ws 80 ⋆ R)) m := by framecalc using hm
+      region tag_ws 80 ⋆ R)) m := by fperm hm
   obtain ⟨s0, hm1⟩ := stI 8 (v := 0#64) (off := 0) (by decide) (by decide) hmJ
   obtain ⟨s1, hm2⟩ := stI 8 (v := 0#64) (off := 8) (by decide) (by decide) hm1
   obtain ⟨s2, hm3⟩ := stI 8 (v := iv0) (off := 16) (by decide) (by decide) hm2
@@ -265,30 +268,28 @@ private theorem gcmInitWsK_ct {rs : List Ty} (iv12 rk_buf j0_ws tag_ws : BitVec 
   obtain ⟨s6, hm7⟩ := stI 8 (v := 0#64) (off := 40) (by decide) (by decide) hm6
   obtain ⟨s7, hm8⟩ := stI 8 (v := 0#64) (off := 48) (by decide) (by decide) hm7
   obtain ⟨s8, hm9⟩ := stI 8 (v := 0#64) (off := 56) (by decide) (by decide) hm8
-  simp only [Nat.add_zero] at s0 s1 s2 s3 s4 s5 s6 s7 s8
-  simp only [Nat.add_zero] at hm1 hm2 hm3 hm4 hm5 hm6 hm7 hm8 hm9
-  simp only [← bv64_add_assoc_ofNat] at s1 s2 s3 s4 s5 s6 s7 s8
-  simp only [← bv64_add_assoc_ofNat] at hm2 hm3 hm4 hm5 hm6 hm7 hm8 hm9
+  simp only [Nat.add_zero] at s0 s1 s2 s3 s4 s5 s6 s7 s8 hm1 hm2 hm3 hm4 hm5 hm6 hm7 hm8 hm9
+  simp only [← bv64_add_assoc_ofNat] at s1 s2 s3 s4 s5 s6 s7 s8 hm2 hm3 hm4 hm5 hm6 hm7 hm8 hm9
   dsimp only [gcmInitWsK]; t_ct_unfold
   refine ⟨iv0, hiv0, iv8, hiv8, s0, s1, s2, s3, s4, s5, s6, s7, s8, ?_⟩
   refine ct_call_inv (fun m2 => (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆
       region j0_ws 144 ⋆ region tag_ws 80 ⋆ R) m2) (aesEncrypt4RoundsLeak out64 rk_buf in64 midN)
-    ⟨midN, _, hge1, hle32, rfl,
-      by dsimp only [vals, Arg.val]; rw [region144_split j0_ws] at hm9; framecalc using hm9,
+    (href _ _ _ _ _ _ _ _ ⟨midN, _, hge1, hle32, rfl,
+      by dsimp only [vals, Arg.val]; rw [region144_split j0_ws] at hm9; fperm hm9,
       fun m2 hm2 => ⟨by
         dsimp only [vals, Arg.val] at hm2
-        rw [region144_split j0_ws]; framecalc using hm2, rfl⟩⟩
+        rw [region144_split j0_ws]; fperm hm2, rfl⟩⟩)
     fun () m2 hm2 => ?_
   have hmOut : (region out64 64 ⋆ (region j0_ws 16 ⋆ region in64 64 ⋆ region iv12 12 ⋆
       region rk_buf (64 * (midN + 2)) ⋆ region tag_ws 80 ⋆ R)) m2 := by
-    rw [region144_split j0_ws] at hm2; framecalc using hm2
+    rw [region144_split j0_ws] at hm2; fperm hm2
   have ldO := fun off (h : off + 8 ≤ 64) =>
     load_region_bits (b := 8) (by decide) (off := off) h (by decide) hmOut
   obtain ⟨l0, hl0⟩ := ldO 0 (by decide); obtain ⟨l1, hl1⟩ := ldO 8 (by decide)
   obtain ⟨l2, hl2⟩ := ldO 16 (by decide); obtain ⟨l3, hl3⟩ := ldO 24 (by decide)
   simp only [BitVec.add_zero] at hl0
   obtain ⟨t0, t1, hm4⟩ := store2x64_reg l0 l1 (by decide) (by decide) (by
-    framecalc using hm2 : (region tag_ws 80 ⋆ (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆
+    fperm hm2 : (region tag_ws 80 ⋆ (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆
       region j0_ws 144 ⋆ R)) m2)
   have stT := fun off v {m'} (h : off + 8 ≤ 80) (hm' : (region tag_ws 80 ⋆
       (region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆ region j0_ws 144 ⋆ R)) m') =>
@@ -297,17 +298,12 @@ private theorem gcmInitWsK_ct {rs : List Ty} (iv12 rk_buf j0_ws tag_ws : BitVec 
   have stJ := fun b off v {m'} hb (h : off + b ≤ 144) (hm' : (region j0_ws 144 ⋆
       (region tag_ws 80 ⋆ region iv12 12 ⋆ region rk_buf (64 * (midN + 2)) ⋆ R)) m') =>
     store_region_bits (b := b) v hb (off := off) h (by decide) hm'
-  have hm6Perm := (fun {m'} (hm' : (region tag_ws 80 ⋆ (region iv12 12 ⋆
-      region rk_buf (64 * (midN + 2)) ⋆ region j0_ws 144 ⋆ R)) m') => by
-    change (region j0_ws 144 ⋆ (region tag_ws 80 ⋆ region iv12 12 ⋆
-      region rk_buf (64 * (midN + 2)) ⋆ R)) m'
-    framecalc using hm') hm6
-  obtain ⟨j0, hm7⟩ := stJ 8 0 iv0 (by decide) (by decide) hm6Perm
+  obtain ⟨j0, hm7⟩ := stJ 8 0 iv0 (by decide) (by decide) (by fperm hm6)
   simp only [BitVec.add_zero] at j0 hm7
   obtain ⟨j1, hm8⟩ := stJ 4 8 iv8 (by decide) (by decide) hm7
   obtain ⟨j2, hm9⟩ := stJ 4 12 0x02000000#32 (by decide) (by decide) hm8
   t_ct_unfold; refine ⟨l0, hl0, l1, hl1, l2, hl2, l3, hl3, t0, t1, t2, t3, j0, j1, j2, ?_⟩
-  simpa [gcmInitWsLeak, in64, out64, List.append_assoc] using hk _ (by framecalc using hm9)
+  simpa [gcmInitWsLeak, in64, out64, List.append_assoc] using hk _ (by fperm hm9)
 
 private theorem aesGcmSeal_split_out (is256 : Bool) (out_ws : BitVec 64) (ptLen : Nat)
     (hfit : ptLen + 16 + (if is256 then aes256GcmWorkBytes else aes128GcmWorkBytes) ≤ 2 ^ 64) :
@@ -331,7 +327,7 @@ private theorem aesGcmSeal_split_out (is256 : Bool) (out_ws : BitVec 64) (ptLen 
         (by decide),
       show (16#64 : BitVec 64) = 16 from rfl, show (704#64 : BitVec 64) = 704 from rfl,
       show (144#64 : BitVec 64) = 144 from rfl]
-    ac_rfl
+    sep_perm
   · simp only [ite_true, aes256GcmRkBytes, aes256GcmWorkBytes] at hfit ⊢
     rw [show ptLen + 16 + 1184 = ptLen + (16 + 1184) by omega,
       region_split (a := out_ws) (n1 := ptLen) (n2 := 16 + 1184) (by omega),
@@ -343,7 +339,7 @@ private theorem aesGcmSeal_split_out (is256 : Bool) (out_ws : BitVec 64) (ptLen 
         (by decide),
       show (16#64 : BitVec 64) = 16 from rfl, show (960#64 : BitVec 64) = 960 from rfl,
       show (144#64 : BitVec 64) = 144 from rfl]
-    ac_rfl
+    sep_perm
 
 private theorem aesGcmSeal_ws_merge (is256 : Bool) (ws : BitVec 64) :
     let rkBytes := if is256 then aes256GcmRkBytes else aes128GcmRkBytes
@@ -356,13 +352,13 @@ private theorem aesGcmSeal_ws_merge (is256 : Bool) (ws : BitVec 64) :
       region_split (a := ws) (n1 := 704) (n2 := 144 + 80) (by decide),
       region_split (a := ws + 704#64) (n1 := 144) (n2 := 80) (by decide),
       show (704#64 : BitVec 64) = 704 from rfl, show (144#64 : BitVec 64) = 144 from rfl]
-    ac_rfl
+    sep_perm
   · simp only [ite_true, aes256GcmRkBytes, aes256GcmWorkBytes]
     rw [show (1184 : Nat) = 960 + (144 + 80) from rfl,
       region_split (a := ws) (n1 := 960) (n2 := 144 + 80) (by decide),
       region_split (a := ws + 960#64) (n1 := 144) (n2 := 80) (by decide),
       show (960#64 : BitVec 64) = 960 from rfl, show (144#64 : BitVec 64) = 144 from rfl]
-    ac_rfl
+    sep_perm
 
 private theorem aesGcmSeal_ct_sound_aux (is256 : Bool) :
     ∀ args m tr Q X, aesGcmSealCtSpec is256 args m tr Q X →
@@ -411,13 +407,15 @@ private theorem aesGcmSeal_ct_sound_aux (is256 : Bool) :
         region tag_ws 80 ⋆ region key_iv keyBytes ⋆ region iv12 12 ⋆ region aad aadLen ⋆
         region pt ptLen ⋆ R) m := by
       rw [aesGcmSeal_split_out is256 out_ws ptLen hfit, hiv12Eq] at hm
-      cases is256 <;> framecalc using hm
-    refine callExpandKeyK_ct is256 ws key_iv (by framecalc using hm1) _ fun m2 hm2 => ?_
+      cases is256 <;> fperm hm
+    refine callExpandKeyK_ct (fun _ _ _ _ _ _ _ _ h => h) is256 ws key_iv (by fperm hm1) _
+      fun m2 hm2 => ?_
     have hmidEq : (if is256 then (13#64 : BitVec 64) else 9#64) = BitVec.ofNat 64 midN := by
       cases is256 <;> rfl
     rw [hmidEq, show (16#64 : BitVec 64) = 16 from rfl, show (144#64 : BitVec 64) = 144 from rfl]
-    refine gcmInitWsK_ct iv12 ws j0_ws tag_ws midN (by cases is256 <;> decide)
-      (by cases is256 <;> decide) (by rw [hrkEq]; framecalc using hm2) _ fun m3 hm3 => ?_
+    refine gcmInitWsK_ct (fun _ _ _ _ _ _ _ _ h => h) iv12 ws j0_ws tag_ws midN
+      (by cases is256 <;> decide) (by cases is256 <;> decide) (by rw [hrkEq]; fperm hm2) _
+      fun m3 hm3 => ?_
     t_ct_unfold
     let trPre := tr₀ ++ [.branch false, .branch false] ++
       (if is256 then [.call "aes256_expand_key"] ++ aes256ExpandKeyLeak ws key_iv
@@ -429,23 +427,23 @@ private theorem aesGcmSeal_ct_sound_aux (is256 : Bool) :
         region pt ptLen ⋆ R) m'
     refine ct_call_inv SealInv (gcmGctrCoreLeak out_ws pt ptLen ws j0_ws midN)
       ⟨ptLen, midN, _, hptLt, by cases is256 <;> decide, by cases is256 <;> decide, rfl, rfl,
-        by dsimp only [vals, Arg.val]; rw [hrkEq]; framecalc using hm3,
+        by dsimp only [vals, Arg.val]; fperm hm3,
         fun m4 hm4 => ⟨by
           dsimp only [vals, Arg.val] at hm4; rw [hrkEq] at hm4
-          dsimp only [SealInv]; framecalc using hm4, rfl⟩⟩
+          dsimp only [SealInv]; fperm hm4, rfl⟩⟩
       fun () m4 hm4 => ?_
     refine ct_call_inv SealInv (gcmTagCoreLeak tag_p tag_ws aad aadLen out_ws ptLen)
       ⟨aadLen, ptLen, _, haadMax, hptMax, rfl, rfl,
-        by dsimp only [vals, Arg.val, SealInv] at hm4 ⊢; framecalc using hm4,
+        by dsimp only [vals, Arg.val, SealInv] at hm4 ⊢; fperm hm4,
         fun m5 hm5 => ⟨by
-          dsimp only [vals, Arg.val] at hm5; dsimp only [SealInv]; framecalc using hm5, rfl⟩⟩
+          dsimp only [vals, Arg.val] at hm5; dsimp only [SealInv]; fperm hm5, rfl⟩⟩
       fun () m5 hm5 => ?_
     have hwbEq : BitVec.ofNat 64 (if is256 then aes256GcmWorkBytes else aes128GcmWorkBytes) =
         BitVec.ofNat 64 workBytes := by cases is256 <;> rfl
     rw [hwbEq]
     have hmZ5 : (region ws workBytes ⋆ (region out_ws ptLen ⋆ region tag_p 16 ⋆
         region key_iv keyBytes ⋆ region iv12 12 ⋆ region aad aadLen ⋆ region pt ptLen ⋆ R)) m5 := by
-      dsimp only [SealInv] at hm5; rw [← aesGcmSeal_ws_merge is256 ws]; framecalc using hm5
+      dsimp only [SealInv] at hm5; rw [← aesGcmSeal_ws_merge is256 ws]; fperm hm5
     refine ct_call_inv (fun m6 => (region out_ws (ptLen + 16 + workBytes) ⋆
         region key_iv (keyBytes + 12) ⋆ region aad aadLen ⋆ region pt ptLen ⋆ R) m6)
       (gcmMemzeroLeak ws workBytes)
@@ -455,7 +453,7 @@ private theorem aesGcmSeal_ct_sound_aux (is256 : Bool) :
           rw [show (out_ws + BitVec.ofNat 64 ptLen + 16#64) = ws from rfl,
             ← aesGcmSeal_ws_merge is256 ws] at hm6
           rw [aesGcmSeal_split_out is256 out_ws ptLen hfit, hiv12Eq]
-          cases is256 <;> framecalc using hm6, rfl⟩⟩
+          cases is256 <;> fperm hm6, rfl⟩⟩
       fun () m6 hm6 => by
         cases is256 <;>
           (have h1 := hQ 1#64 m6 (by simpa [workBytes, keyBytes] using hm6)
@@ -464,7 +462,7 @@ private theorem aesGcmSeal_ct_sound_aux (is256 : Bool) :
            exact h1)
 
 /-- 17a. CT soundness of `$aes128_gcm_seal`. -/
-theorem aes128GcmSeal_ct_sound :
+private theorem aes128GcmSeal_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "aes128_gcm_seal" [i64, i64, i64, i64, i64, i64] [i64]
       args m tr Q X → Func.wpGen ObsSem.ct aesGcmCtEnv aes128GcmSealFn.body args m tr Q X :=
   aesGcmSeal_ct_sound_aux false
@@ -500,7 +498,7 @@ theorem aes128GcmSeal_noninterference (p : AesGcmSealPub) {m₁ m₂ : Mem 64}
   Func.ct_noninterference (pub := p) aes128GcmSeal_isCT hv₁ hv₂
 
 /-- 19a. CT soundness of `$aes256_gcm_seal`. -/
-theorem aes256GcmSeal_ct_sound :
+private theorem aes256GcmSeal_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "aes256_gcm_seal" [i64, i64, i64, i64, i64, i64] [i64]
       args m tr Q X → Func.wpGen ObsSem.ct aesGcmCtEnv aes256GcmSealFn.body args m tr Q X :=
   aesGcmSeal_ct_sound_aux true
@@ -564,14 +562,14 @@ private theorem aesGcmOpen_ws_merge (is256 : Bool) (ws : BitVec 64) :
     rw [show (944 : Nat) = 16 + 928 from rfl,
       region_split (a := ws) (n1 := 16) (n2 := 928) (by decide),
       show (16#64 : BitVec 64) = 16 from rfl, ← hm]
-    ac_rfl
+    sep_perm
   · simp only [ite_true, aes256GcmRkBytes, aes256GcmOpenWorkBytes]
     have hm := aesGcmSeal_ws_merge true (ws + 16)
     simp only [ite_true, aes256GcmRkBytes, aes256GcmWorkBytes] at hm
     rw [show (1200 : Nat) = 16 + 1184 from rfl,
       region_split (a := ws) (n1 := 16) (n2 := 1184) (by decide),
       show (16#64 : BitVec 64) = 16 from rfl, ← hm]
-    ac_rfl
+    sep_perm
 
 private theorem aesGcmOpen_ct_sound_aux (is256 : Bool) :
     ∀ args m tr Q X, aesGcmOpenCtSpec is256 args m tr Q X →
@@ -637,13 +635,16 @@ private theorem aesGcmOpen_ct_sound_aux (is256 : Bool) :
         region tag_ws 80 ⋆ region key_iv keyBytes ⋆ region iv12 12 ⋆ region aad aadLen ⋆
         region ct_tag ctLen ⋆ region tag_in 16 ⋆ R) m := by
       rw [aesGcmOpen_split_out is256 out_ws ctLen hfit, hiv12Eq, hct16Eq] at hm
-      cases is256 <;> framecalc using hm
-    refine callExpandKeyK_ct is256 rk_buf key_iv (by framecalc using hm1) _ fun m2 hm2 => ?_
+      cases is256 <;> fperm hm
+    refine callExpandKeyK_ct (fun _ _ _ _ _ _ _ _ h => h) is256 rk_buf key_iv (by fperm hm1) _
+      fun m2 hm2 => ?_
     have hmidEq : (if is256 then (13#64 : BitVec 64) else 9#64) = BitVec.ofNat 64 midN := by
       cases is256 <;> rfl
     rw [hmidEq, show (144#64 : BitVec 64) = 144 from rfl]
-    refine gcmInitWsK_ct iv12 rk_buf j0_ws tag_ws midN (by cases is256 <;> decide)
-      (by cases is256 <;> decide) (by rw [hrkEq]; framecalc using hm2) _ fun m3 hm3 => ?_
+    refine gcmInitWsK_ct (fun _ _ _ _ _ _ _ _ h => h) iv12 rk_buf j0_ws tag_ws midN
+      (by cases is256 <;> decide) (by cases is256 <;> decide) (by rw [hrkEq]; fperm hm2) _
+      fun m3 hm3 => ?_
+    rw [hrkEq] at hm3
     let trPre := tr₀ ++ [.branch false, .branch false, .branch false] ++
       (if is256 then [.call "aes256_expand_key"] ++ aes256ExpandKeyLeak rk_buf key_iv
        else [.call "aes128_expand_key"] ++ aes128ExpandKeyLeak rk_buf key_iv) ++
@@ -654,36 +655,36 @@ private theorem aesGcmOpen_ct_sound_aux (is256 : Bool) :
         region ct_tag ctLen ⋆ region tag_in 16 ⋆ R) m'
     refine ct_call_inv OpenInv (gcmTagCoreLeak ws tag_ws aad aadLen ct_tag ctLen)
       ⟨aadLen, ctLen, _, haadMax, hctMax, rfl, rfl,
-        by dsimp only [vals, Arg.val]; framecalc using hm3,
+        by dsimp only [vals, Arg.val]; fperm hm3,
         fun m4 hm4 => ⟨by
-          dsimp only [vals, Arg.val] at hm4; dsimp only [OpenInv]; framecalc using hm4, rfl⟩⟩
+          dsimp only [vals, Arg.val] at hm4; dsimp only [OpenInv]; fperm hm4, rfl⟩⟩
       fun () m4 hm4 => ?_
     refine ct_call_inv OpenInv (gcmCtEq16Leak tag_in ws)
-      ⟨_, by dsimp only [vals, Arg.val, OpenInv] at hm4 ⊢; framecalc using hm4,
+      ⟨_, by dsimp only [vals, Arg.val, OpenInv] at hm4 ⊢; fperm hm4,
         fun _ m5 hm5 => ⟨by
-          dsimp only [vals, Arg.val] at hm5; dsimp only [OpenInv]; framecalc using hm5, rfl⟩⟩
+          dsimp only [vals, Arg.val] at hm5; dsimp only [OpenInv]; fperm hm5, rfl⟩⟩
       fun ⟨ok, ⟨⟩⟩ m5 hm5 => ?_
     t_ct_unfold
     refine ct_call_inv OpenInv (gcmGctrCoreLeak out_ws ct_tag ctLen rk_buf j0_ws midN)
       ⟨ctLen, midN, _, by omega, by cases is256 <;> decide, by cases is256 <;> decide, rfl, rfl,
-        by dsimp only [vals, Arg.val, OpenInv] at hm5 ⊢; rw [hrkEq]; framecalc using hm5,
+        by dsimp only [vals, Arg.val, OpenInv] at hm5 ⊢; rw [hrkEq]; fperm hm5,
         fun m6 hm6 => ⟨by
           dsimp only [vals, Arg.val] at hm6; rw [hrkEq] at hm6
-          dsimp only [OpenInv]; framecalc using hm6, rfl⟩⟩
+          dsimp only [OpenInv]; fperm hm6, rfl⟩⟩
       fun () m6 hm6 => ?_
     t_ct_unfold
     refine ct_call_inv OpenInv (gcmCtMaskBytesLeak out_ws ctLen)
       ⟨ctLen, _, by omega, rfl,
-        by dsimp only [vals, Arg.val, OpenInv] at hm6 ⊢; framecalc using hm6,
+        by dsimp only [vals, Arg.val, OpenInv] at hm6 ⊢; fperm hm6,
         fun m7 hm7 => ⟨by
-          dsimp only [vals, Arg.val] at hm7; dsimp only [OpenInv]; framecalc using hm7, rfl⟩⟩
+          dsimp only [vals, Arg.val] at hm7; dsimp only [OpenInv]; fperm hm7, rfl⟩⟩
       fun () m7 hm7 => ?_
     have howbEq : BitVec.ofNat 64 (if is256 then aes256GcmOpenWorkBytes
         else aes128GcmOpenWorkBytes) = BitVec.ofNat 64 openWorkBytes := by cases is256 <;> rfl
     rw [howbEq]
     have hmZ7 : (region ws openWorkBytes ⋆ (region out_ws ctLen ⋆ region key_iv keyBytes ⋆
         region iv12 12 ⋆ region aad aadLen ⋆ region ct_tag ctLen ⋆ region tag_in 16 ⋆ R)) m7 := by
-      dsimp only [OpenInv] at hm7; rw [← aesGcmOpen_ws_merge is256 ws]; framecalc using hm7
+      dsimp only [OpenInv] at hm7; rw [← aesGcmOpen_ws_merge is256 ws]; fperm hm7
     refine ct_call_inv (fun m8 => (region out_ws (ctLen + openWorkBytes) ⋆
         region key_iv (keyBytes + 12) ⋆ region aad aadLen ⋆ region ct_tag (ctLen + 16) ⋆ R) m8)
       (gcmMemzeroLeak ws openWorkBytes)
@@ -693,7 +694,7 @@ private theorem aesGcmOpen_ct_sound_aux (is256 : Bool) :
           dsimp only [vals, Arg.val] at hm8
           rw [← aesGcmOpen_ws_merge is256 ws] at hm8
           rw [aesGcmOpen_split_out is256 out_ws ctLen hfit, hiv12Eq, hct16Eq]
-          cases is256 <;> framecalc using hm8, rfl⟩⟩
+          cases is256 <;> fperm hm8, rfl⟩⟩
       fun () m8 hm8 => ?_
     have hnot16 : ¬ ctLen + 16 < 16 := by omega
     have haadN : ¬ gcmMaxAadBytes < aadLen := by omega
@@ -706,7 +707,7 @@ private theorem aesGcmOpen_ct_sound_aux (is256 : Bool) :
        exact h1)
 
 /-- 18a. CT soundness of `$aes128_gcm_open`. -/
-theorem aes128GcmOpen_ct_sound :
+private theorem aes128GcmOpen_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "aes128_gcm_open" [i64, i64, i64, i64, i64, i64] [i64]
       args m tr Q X → Func.wpGen ObsSem.ct aesGcmCtEnv aes128GcmOpenFn.body args m tr Q X :=
   aesGcmOpen_ct_sound_aux false
@@ -743,7 +744,7 @@ theorem aes128GcmOpen_noninterference (p : AesGcmOpenPub) {m₁ m₂ : Mem 64}
   Func.ct_noninterference (pub := p) aes128GcmOpen_isCT hv₁ hv₂
 
 /-- 20a. CT soundness of `$aes256_gcm_open`. -/
-theorem aes256GcmOpen_ct_sound :
+private theorem aes256GcmOpen_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "aes256_gcm_open" [i64, i64, i64, i64, i64, i64] [i64]
       args m tr Q X → Func.wpGen ObsSem.ct aesGcmCtEnv aes256GcmOpenFn.body args m tr Q X :=
   aesGcmOpen_ct_sound_aux true

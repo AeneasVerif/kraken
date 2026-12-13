@@ -7,6 +7,11 @@ import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadOpRules
+import LeanQbe.T.Logic.C0StepRules
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # BoringSSL-Fidelity X25519 Functional + DOIT Constant-Time Proofs (`BoringSslProofs`)
@@ -40,6 +45,7 @@ open LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Examples.Crypto.Curve25519 (CtPureStep load4K_ct callPure4_ct callPure5_ct
   callFeBinPtK_ct callFeInv_ct clampScalar4K_ct decodeU4K_ct extractBit4K_ct ct_countdown_jnz)
 open LeanQbe.T.Examples.FiatCrypto.Kit (store4K_ct)
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Functional Specifications & Extended Environment (`x25519BsslEnv`) -/
 
@@ -164,15 +170,6 @@ private theorem limbsVal4_eq_zero_iff (o0 o1 o2 o3 : BitVec 64) :
   · rintro ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
     rfl
 
-private theorem bv64_ofNat_eq_32_iff {n : Nat} (hn : n ≤ maxNativeArenaBytes) :
-    BitVec.ofNat 64 n = (32 : BitVec 64) ↔ n = 32 := by
-  have hlt : n < 2 ^ 64 := by unfold maxNativeArenaBytes at hn; omega
-  constructor
-  · intro h
-    have := congrArg BitVec.toNat h
-    simpa [Nat.mod_eq_of_lt hlt] using this
-  · intro h; subst h; rfl
-
 private theorem limbsVal_base9 : limbsVal [9#64, 0#64, 0#64, 0#64] = 9 := by decide
 
 private theorem littleEndian_rfc7748_base9 : littleEndian rfc7748_base9 = 9 := by decide
@@ -184,24 +181,16 @@ private theorem sep_bytes_to_array64_32 {p : BitVec 64} {bs : List UInt8}
   obtain ⟨base0, hlen, _, hAt⟩ :=
     Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hbs (p := p)
   have hbytes : bytes p bs = array64 p base0 := by
-    funext m'
-    change (bs.At p = m') = array64 p base0 m'
-    rw [← hAt]
+    funext m'; change (bs.At p = m') = array64 p base0 m'; rw [← hAt]
   rw [hbytes] at hm_all
-  have hm1 : (P ⋆ array64 p base0) m_all :=
-    sep_mono (fun _ heq => heq ▸ hP) hm_all
-  exact ⟨base0, hlen, sep_ac hm1⟩
-
-private theorem list4_eq {α : Type} {xs : List α} (h : xs.length = 4) :
-    ∃ a b c d, xs = [a, b, c, d] := by
-  rcases xs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨a, b, c, d, rfl⟩
+  have hm1 : (P ⋆ array64 p base0) m_all := sep_mono (fun _ heq => heq ▸ hP) hm_all
+  exact ⟨base0, hlen, by fperm hm1⟩
 
 private theorem array64_reclaim_region32 {p : BitVec 64} {xs : List (BitVec 64)}
     {P : Mem 64 → Prop} {m_out : Mem 64}
     (hxs : xs.length = 4) (hm : (array64 p xs ⋆ P) m_out) :
     ∃ m', (Eq m' ⋆ region p 32) m_out ∧ P m' := by
-  have hm' : (P ⋆ array64 p xs) m_out := sep_ac hm
+  have hm' : (P ⋆ array64 p xs) m_out := by fperm hm
   rw [sep_iff] at hm'
   obtain ⟨m1, m2, hu, hd, hP, hA⟩ := hm'
   have hreg : region p 32 m2 := by
@@ -212,7 +201,7 @@ private theorem array64_reclaim_region32 {p : BitVec 64} {xs : List (BitVec 64)}
 /-! ## 3. Functional WP Proofs & Closed `ModuleOk` (`x25519BsslMod_ok`) -/
 
 /-- Functional correctness of BoringSSL `X25519(out, pscalar, pu) -> rc`. -/
-public theorem x25519Ecdh_correct (Γ : Env)
+private theorem x25519Ecdh_correct (Γ : Env)
     (hSc : ∀ args m Q X, x25519ScalarmultSpec args m Q X →
       Γ "x25519_scalarmult" [i64, i64, i64] [] args m Q X) :
     ∀ args m Q X, x25519EcdhSpec_wp args m Q X →
@@ -231,28 +220,28 @@ public theorem x25519Ecdh_correct (Γ : Env)
         fun rs m' hrs hval hlt hm' => ⟨rs, hrs, hval, hlt, hm'⟩⟩,
     fun _ m' ⟨rs, hrs, hval, hlt, hm'⟩ => ?_,
     fun _ _ _ _ hx => nomatch hx⟩
-  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_eq hrs
+  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hrs
   refine load4K_spec o0 o1 o2 o3
-    (sep_ac hm' : (array64 out [o0, o1, o2, o3] ⋆ (array64 pscalar ss ⋆ array64 pu us ⋆ R)) m') ?_
-  t_wp_unfold
+    (by fperm hm' : (array64 out [o0, o1, o2, o3] ⋆ (array64 pscalar ss ⋆ array64 pu us ⋆ R)) m') ?_
   let all : BitVec 64 := (o0 ||| o1) ||| (o2 ||| o3)
   have hzeroIff : limbsVal [o0, o1, o2, o3] = 0 ↔ all = 0#64 :=
     limbsVal4_eq_zero_iff o0 o1 o2 o3
-  by_cases hall : all = 0#64
-  · rw [show (if ¬(o0 ||| o1 ||| (o2 ||| o3)) = 0 then (1 : BitVec 64) else 0) = 0#64 by
-      change (if ¬all = 0#64 then (1 : BitVec 64) else 0) = 0#64; simp [hall]]
-    exact hQ 0#64 [o0, o1, o2, o3] m' rfl hval hlt (Or.inl rfl)
-      ⟨fun h => absurd h (by decide), fun hne0 => absurd (hzeroIff.mpr hall) hne0⟩
-      ⟨fun _ => hzeroIff.mpr hall, fun _ => rfl⟩ hm'
-  · rw [show (if ¬(o0 ||| o1 ||| (o2 ||| o3)) = 0 then (1 : BitVec 64) else 0) = 1#64 by
-      change (if ¬all = 0#64 then (1 : BitVec 64) else 0) = 1#64; simp [hall]]
-    have hnz : limbsVal [o0, o1, o2, o3] ≠ 0 := fun h0 => hall (hzeroIff.mp h0)
-    exact hQ 1#64 [o0, o1, o2, o3] m' rfl hval hlt (Or.inr rfl)
-      ⟨fun _ => hnz, fun _ => rfl⟩
-      ⟨fun h => absurd h (by decide), fun h0 => absurd h0 hnz⟩ hm'
+  sym => fsteps_nogrp; tactic =>
+    by_cases hall : all = 0#64
+    · rw [show (if ((o0 ||| o1 ||| (o2 ||| o3)) != 0) = true then (1 : BitVec 64) else 0) = 0#64 by
+        change (if (all != 0#64) = true then (1 : BitVec 64) else 0) = 0#64; simp [hall]]
+      exact hQ 0#64 [o0, o1, o2, o3] m' rfl hval hlt (Or.inl rfl)
+        ⟨fun h => absurd h (by decide), fun hne0 => absurd (hzeroIff.mpr hall) hne0⟩
+        ⟨fun _ => hzeroIff.mpr hall, fun _ => rfl⟩ hm'
+    · rw [show (if ((o0 ||| o1 ||| (o2 ||| o3)) != 0) = true then (1 : BitVec 64) else 0) = 1#64 by
+        change (if (all != 0#64) = true then (1 : BitVec 64) else 0) = 1#64; simp [hall]]
+      have hnz : limbsVal [o0, o1, o2, o3] ≠ 0 := fun h0 => hall (hzeroIff.mp h0)
+      exact hQ 1#64 [o0, o1, o2, o3] m' rfl hval hlt (Or.inr rfl)
+        ⟨fun _ => hnz, fun _ => rfl⟩
+        ⟨fun h => absurd h (by decide), fun h0 => absurd h0 hnz⟩ hm'
 
 /-- Functional correctness of 6-arg `x25519_ecdh_bytes(pscalar, slen, pu, ulen, pout, olen)`. -/
-public theorem x25519EcdhBytes_correct (Γ : Env)
+private theorem x25519EcdhBytes_correct (Γ : Env)
     (hEcdh : ∀ args m Q X, x25519EcdhSpec_wp args m Q X →
       Γ "X25519" [i64, i64, i64] [i64] args m Q X) :
     ∀ args m Q X, x25519EcdhBytesSpec_wp args m Q X →
@@ -260,13 +249,12 @@ public theorem x25519EcdhBytes_correct (Γ : Env)
   rintro ⟨pscalar, slen, pu, ulen, pout, olen, ⟨⟩⟩ m Q X
     ⟨sBs, uBs, out0Bs, R, hleS, hleU, hleO, hm, rfl, rfl, rfl, hQ⟩
   dsimp only [Func.spec, Func.wp, x25519EcdhBytesBody]
-  t_wp_unfold
-  refine ⟨fun hoks => ?_, fun hoks => ?_⟩
-  · have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp hoks
-    refine ⟨fun hoku => ?_, fun hoku => ?_⟩
-    · have hlenU : uBs.length = 32 := (bv64_ofNat_eq_32_iff hleU).mp hoku
-      refine ⟨fun hoko => ?_, fun hoko => ?_⟩
-      · have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp hoko
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp (by assumption)
+        have hlenU : uBs.length = 32 := (bv64_ofNat_eq_32_iff hleU).mp (by assumption)
+        have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp (by assumption)
         obtain ⟨ss, hss, hvalS, hAtS⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenS (p := pscalar)
         obtain ⟨us, hus, hvalU, hAtU⟩ :=
@@ -274,8 +262,7 @@ public theorem x25519EcdhBytes_correct (Γ : Env)
         obtain ⟨out0, hout0, _, hAtO⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
         have hm' : (array64 pout out0 ⋆ array64 pscalar ss ⋆ array64 pu us ⋆ R) m := by
-          rw [← hAtS, ← hAtU, ← hAtO]; exact sep_ac hm
-        dsimp only [wp, vals, Arg.val]
+          rw [← hAtS, ← hAtU, ← hAtO]; fperm hm
         let P : Post [i64] := fun (rc, ()) m' =>
           ∃ rs : List (BitVec 64),
             rs.length = 4 ∧
@@ -292,14 +279,14 @@ public theorem x25519EcdhBytes_correct (Γ : Env)
                 ⟨rs, hrs, hval, hlt, h01, h1, h0, hm''⟩⟩,
           fun ⟨rc, ⟨⟩⟩ m' ⟨rs, hrs, hval, _, h01, h1, h0, hm''⟩ => ?_,
           fun _ _ _ _ hx => nomatch hx⟩
+        rw [wp_ret]
         have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
           Curve25519.array64_eq_bytes_pred pout rs (by omega)
         have hmOut :
             (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (uBs.At pu) ⋆ R) m' := by
-          rw [← hAtRs, hAtS, hAtU]; exact sep_ac hm''
+          rw [← hAtRs, hAtS, hAtU]; fperm hm''
         have hbytesEq : bytes64 rs = x25519Spec sBs uBs := by
-          apply encodeBytes_injective
-          unfold encodeBytes
+          apply encodeBytes_injective; unfold encodeBytes
           rw [bytes64_length, hrs, x25519Spec_length, littleEndian_bytes64, hval, hvalS, hvalU]
           unfold x25519Spec
           rw [littleEndian_encodeUCoordinate, Nat.mod_eq_of_lt (x25519Nat_lt _ _)]
@@ -317,22 +304,25 @@ public theorem x25519EcdhBytes_correct (Γ : Env)
         exact hQ rc (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) h01 h1_some
           (fun _ => ⟨hbytesEq, h1_isSome, h0_none⟩)
           (fun hbad => absurd ⟨hlenS, hlenU, hlenO⟩ hbad) hmOut
-      · have hneO : out0Bs.length ≠ 32 := fun h => hoko ((bv64_ofNat_eq_32_iff hleO).mpr h)
+    · tactic =>
+        have hneO : out0Bs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleO).mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
           ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => absurd h hneO⟩
-          (fun ⟨_, _, h⟩ => absurd h hneO) (fun _ => ⟨rfl, rfl⟩) (sep_ac hm)
-    · have hneU : uBs.length ≠ 32 := fun h => hoku ((bv64_ofNat_eq_32_iff hleU).mpr h)
-      exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h, _, _⟩ => absurd h hneU⟩
-        (fun ⟨_, h, _⟩ => absurd h hneU) (fun _ => ⟨rfl, rfl⟩) (sep_ac hm)
-  · have hneS : sBs.length ≠ 32 := fun h => hoks ((bv64_ofNat_eq_32_iff hleS).mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _, _, _⟩ => absurd h hneS⟩
-      (fun ⟨h, _, _⟩ => absurd h hneS) (fun _ => ⟨rfl, rfl⟩) (sep_ac hm)
+          (fun ⟨_, _, h⟩ => absurd h hneO) (fun _ => ⟨rfl, rfl⟩) (by fperm hm)
+    · tactic =>
+        have hneU : uBs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleU).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨_, h, _, _⟩ => absurd h hneU⟩
+          (fun ⟨_, h, _⟩ => absurd h hneU) (fun _ => ⟨rfl, rfl⟩) (by fperm hm)
+    · tactic =>
+        have hneS : sBs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleS).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨h, _, _, _⟩ => absurd h hneS⟩
+          (fun ⟨h, _, _⟩ => absurd h hneS) (fun _ => ⟨rfl, rfl⟩) (by fperm hm)
 
 /-- Functional correctness of BoringSSL `X25519_public_from_private(out, ppriv)` using
 `Expr.stackalloc 32 8`. -/
-public theorem x25519PubFromPriv_correct (Γ : Env)
+private theorem x25519PubFromPriv_correct (Γ : Env)
     (hSc : ∀ args m Q X, x25519ScalarmultSpec args m Q X →
       Γ "x25519_scalarmult" [i64, i64, i64] [] args m Q X) :
     ∀ args m Q X, x25519PubFromPrivSpec_wp args m Q X →
@@ -341,29 +331,29 @@ public theorem x25519PubFromPriv_correct (Γ : Env)
   dsimp only [Func.spec, Func.wp, x25519PubFromPrivBody]
   refine ⟨⟨by decide, by decide, by decide⟩, fun pbase bs _ hbs m_all hm_all done hdone => ?_⟩
   obtain ⟨base0, hbase0, hmAll⟩ := sep_bytes_to_array64_32 hbs hm hm_all
-  t_wp_unfold
-  refine store4K_spec (old := base0) hbase0 hmAll fun m1 hm1 => ?_
-  dsimp only [wp, vals, Arg.val]
-  let baseLimbs : List (BitVec 64) := [9#64, 0#64, 0#64, 0#64]
-  let P : Post [] := fun _ m_out =>
-    ∃ rs : List (BitVec 64),
-      rs.length = 4 ∧
-      limbsVal rs = x25519Nat (limbsVal ss) 9 ∧
-      limbsVal rs < p25519 ∧
-      (array64 out rs ⋆ array64 ppriv ss ⋆ array64 pbase baseLimbs ⋆ R) m_out
-  refine ⟨P, fun _ _ _ _ => False,
-    hSc (out, ppriv, pbase, ()) m1 P _
-      ⟨ss, baseLimbs, out0, R, hss, rfl, hout0, sep_ac hm1,
-        fun rs m_out hrs hval hlt hm_out =>
-          ⟨rs, hrs, by rwa [limbsVal_base9] at hval, hlt, hm_out⟩⟩,
-    fun _ m_out ⟨rs, hrs, hval, hlt, hm_out⟩ => ?_,
-    fun _ _ _ _ hx => nomatch hx⟩
-  obtain ⟨m', hsep, hm'⟩ := array64_reclaim_region32 (p := pbase) (xs := baseLimbs) rfl
-    (sep_ac hm_out : (array64 pbase baseLimbs ⋆ (array64 out rs ⋆ array64 ppriv ss ⋆ R)) m_out)
-  exact hdone () m_out ⟨m', hsep, hQ rs m' hrs hval hlt hm'⟩
+  sym => fsteps_nogrp; tactic =>
+    refine store4K_spec (old := base0) hbase0 hmAll fun m1 hm1 => ?_
+    dsimp only [wp, vals, Arg.val]
+    let baseLimbs : List (BitVec 64) := [9#64, 0#64, 0#64, 0#64]
+    let P : Post [] := fun _ m_out =>
+      ∃ rs : List (BitVec 64),
+        rs.length = 4 ∧
+        limbsVal rs = x25519Nat (limbsVal ss) 9 ∧
+        limbsVal rs < p25519 ∧
+        (array64 out rs ⋆ array64 ppriv ss ⋆ array64 pbase baseLimbs ⋆ R) m_out
+    refine ⟨P, fun _ _ _ _ => False,
+      hSc (out, ppriv, pbase, ()) m1 P _
+        ⟨ss, baseLimbs, out0, R, hss, rfl, hout0, by fperm hm1,
+          fun rs m_out hrs hval hlt hm_out =>
+            ⟨rs, hrs, by rwa [limbsVal_base9] at hval, hlt, hm_out⟩⟩,
+      fun _ m_out ⟨rs, hrs, hval, hlt, hm_out⟩ => ?_,
+      fun _ _ _ _ hx => nomatch hx⟩
+    obtain ⟨m', hsep, hm'⟩ := array64_reclaim_region32 (p := pbase) (xs := baseLimbs) rfl
+      (by fperm hm_out : (array64 pbase baseLimbs ⋆ (array64 out rs ⋆ array64 ppriv ss ⋆ R)) m_out)
+    exact hdone () m_out ⟨m', hsep, hQ rs m' hrs hval hlt hm'⟩
 
 /-- Functional correctness of 4-arg `x25519_public_from_private_bytes(ppriv, slen, pout, olen)`. -/
-public theorem x25519PubFromPrivBytes_correct (Γ : Env)
+private theorem x25519PubFromPrivBytes_correct (Γ : Env)
     (hPub : ∀ args m Q X, x25519PubFromPrivSpec_wp args m Q X →
       Γ "X25519_public_from_private" [i64, i64] [] args m Q X) :
     ∀ args m Q X, x25519PubFromPrivBytesSpec_wp args m Q X →
@@ -371,53 +361,54 @@ public theorem x25519PubFromPrivBytes_correct (Γ : Env)
   rintro ⟨ppriv, slen, pout, olen, ⟨⟩⟩ m Q X
     ⟨sBs, out0Bs, R, hleS, hleO, hm, rfl, rfl, hQ⟩
   dsimp only [Func.spec, Func.wp, x25519PubFromPrivBytesBody]
-  t_wp_unfold
-  refine ⟨fun hoks => ?_, fun hoks => ?_⟩
-  · have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp hoks
-    refine ⟨fun hoko => ?_, fun hoko => ?_⟩
-    · have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp hoko
-      obtain ⟨ss, hss, hvalS, hAtS⟩ :=
-        Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenS (p := ppriv)
-      obtain ⟨out0, hout0, _, hAtO⟩ :=
-        Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
-      have hm' : (array64 pout out0 ⋆ array64 ppriv ss ⋆ R) m := by
-        rw [← hAtS, ← hAtO]; exact sep_ac hm
-      dsimp only [wp, vals, Arg.val]
-      let P : Post [] := fun _ m' =>
-        ∃ rs : List (BitVec 64),
-          rs.length = 4 ∧
-          limbsVal rs = x25519Nat (limbsVal ss) 9 ∧
-          limbsVal rs < p25519 ∧
-          (array64 pout rs ⋆ array64 ppriv ss ⋆ R) m'
-      refine ⟨P, fun _ _ _ _ => False,
-        hPub (pout, ppriv, ()) m P _
-          ⟨ss, out0, R, hss, hout0, hm',
-            fun rs m' hrs hval hlt hm'' => ⟨rs, hrs, hval, hlt, hm''⟩⟩,
-        fun _ m' ⟨rs, hrs, hval, _, hm''⟩ => ?_,
-        fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
-        Curve25519.array64_eq_bytes_pred pout rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At ppriv) ⋆ R) m' := by
-        rw [← hAtRs, hAtS]; exact sep_ac hm''
-      have hbytesEq : bytes64 rs = x25519PublicFromPrivateSpec sBs := by
-        apply encodeBytes_injective
-        unfold encodeBytes
-        rw [bytes64_length, hrs, x25519PublicFromPrivateSpec, x25519Spec_length,
-          littleEndian_bytes64, hval, hvalS]
-        unfold x25519Spec
-        rw [littleEndian_encodeUCoordinate, littleEndian_rfc7748_base9,
-          Nat.mod_eq_of_lt (x25519Nat_lt _ _)]
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) (Or.inr rfl)
-        ⟨fun _ => ⟨hlenS, hlenO⟩, fun _ => rfl⟩
-        (fun _ => hbytesEq) (fun h => absurd h (by decide)) hmOut
-    · have hneO : out0Bs.length ≠ 32 := fun h => hoko ((bv64_ofNat_eq_32_iff hleO).mpr h)
-      exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hneO⟩
-        (fun h => absurd h (by decide)) (fun _ => rfl) (sep_ac hm)
-  · have hneS : sBs.length ≠ 32 := fun h => hoks ((bv64_ofNat_eq_32_iff hleS).mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hneS⟩
-      (fun h => absurd h (by decide)) (fun _ => rfl) (sep_ac hm)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp (by assumption)
+        have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp (by assumption)
+        obtain ⟨ss, hss, hvalS, hAtS⟩ :=
+          Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenS (p := ppriv)
+        obtain ⟨out0, hout0, _, hAtO⟩ :=
+          Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
+        have hm' : (array64 pout out0 ⋆ array64 ppriv ss ⋆ R) m := by
+          rw [← hAtS, ← hAtO]; fperm hm
+        let P : Post [] := fun _ m' =>
+          ∃ rs : List (BitVec 64),
+            rs.length = 4 ∧
+            limbsVal rs = x25519Nat (limbsVal ss) 9 ∧
+            limbsVal rs < p25519 ∧
+            (array64 pout rs ⋆ array64 ppriv ss ⋆ R) m'
+        refine ⟨P, fun _ _ _ _ => False,
+          hPub (pout, ppriv, ()) m P _
+            ⟨ss, out0, R, hss, hout0, hm',
+              fun rs m' hrs hval hlt hm'' => ⟨rs, hrs, hval, hlt, hm''⟩⟩,
+          fun _ m' ⟨rs, hrs, hval, _, hm''⟩ => ?_,
+          fun _ _ _ _ hx => nomatch hx⟩
+        rw [wp_ret]
+        have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
+          Curve25519.array64_eq_bytes_pred pout rs (by omega)
+        have hmOut : (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At ppriv) ⋆ R) m' := by
+          rw [← hAtRs, hAtS]; fperm hm''
+        have hbytesEq : bytes64 rs = x25519PublicFromPrivateSpec sBs := by
+          apply encodeBytes_injective; unfold encodeBytes
+          rw [bytes64_length, hrs, x25519PublicFromPrivateSpec, x25519Spec_length,
+            littleEndian_bytes64, hval, hvalS]
+          unfold x25519Spec
+          rw [littleEndian_encodeUCoordinate, littleEndian_rfc7748_base9,
+            Nat.mod_eq_of_lt (x25519Nat_lt _ _)]
+        exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) (Or.inr rfl)
+          ⟨fun _ => ⟨hlenS, hlenO⟩, fun _ => rfl⟩
+          (fun _ => hbytesEq) (fun h => absurd h (by decide)) hmOut
+    · tactic =>
+        have hneO : out0Bs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleO).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hneO⟩
+          (fun h => absurd h (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hneS : sBs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleS).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hneS⟩
+          (fun h => absurd h (by decide)) (fun _ => rfl) (by fperm hm)
 
 /-- Closed `ModuleOk` certificate across all 15 functions in `x25519BsslMod` (`<= std3`). -/
 public theorem x25519BsslMod_ok : ModuleOk x25519BsslEnv x25519BsslMod :=
@@ -773,15 +764,15 @@ attribute [local irreducible] ladderLoopLeak ladderArithLeak feSqrCallLeak feMul
 
 /-- Compositional `ObsSem.ct` proof for `x25519_scalarmult` in `x25519BsslCtEnv` (preserving
 output/input memory framing). -/
-public theorem x25519Scalarmult_ct :
+private theorem x25519Scalarmult_ct :
     ∀ args m tr Q X, x25519ScalarmultCtSpec args m tr Q X →
       x25519Scalarmult.wpGen ObsSem.ct x25519BsslCtEnv args m tr Q X := by
   rintro ⟨out, pscalar, pu, ⟨⟩⟩ m tr₀ Q X ⟨ss, us, out0, R, hss, hus, hout0, hm, hQ⟩
   let R_rest : Mem 64 → Prop := array64 pscalar ss ⋆ array64 pu us ⋆ R
   dsimp only [Func.wpGen, x25519Scalarmult]
-  refine load4K_ct hss (R := array64 out out0 ⋆ array64 pu us ⋆ R) (sep_ac hm)
+  refine load4K_ct hss (R := array64 out out0 ⋆ array64 pu us ⋆ R) (by fperm hm)
     fun s0 s1 s2 s3 => ?_
-  refine load4K_ct hus (R := array64 out out0 ⋆ array64 pscalar ss ⋆ R) (sep_ac hm)
+  refine load4K_ct hus (R := array64 out out0 ⋆ array64 pscalar ss ⋆ R) (by fperm hm)
     fun u0 u1 u2 u3 => ?_
   refine clampScalar4K_ct s0 s1 s2 s3 fun k0 k1 k2 k3 => ?_
   refine decodeU4K_ct u0 u1 u2 u3 fun x1_0 x1_1 x1_2 x1_3 => ?_
@@ -820,7 +811,7 @@ public theorem x25519Scalarmult_ct :
       dsimp only [x25519PubLeak, callFeMulLeak]
       simp only [List.append_assoc]
     rw [htrEq]
-    exact hQ [o0, o1, o2, o3] m4 rfl (by dsimp only [R_rest] at hm4; exact sep_ac hm4)
+    exact hQ [o0, o1, o2, o3] m4 rfl (by dsimp only [R_rest] at hm4; fperm hm4)
   · intro B L n ⟨x2_0, x2_1, x2_2, x2_3, z2_0, z2_1, z2_2, z2_3,
                  x3_0, x3_1, x3_2, x3_3, z3_0, z3_1, z3_2, z3_3, swap, rem, ⟨⟩⟩ m1 tr1 hB hL
       ⟨hn1, hn255, hrem, ⟨tmp1, htmp1, hm1⟩, htr1⟩
@@ -856,7 +847,7 @@ public theorem x25519Scalarmult_ct :
   · intro _ L _ hL
     dsimp only [wpGen, vals, Arg.val]
     exact hL 255 _ m trInit
-      ⟨by decide, by decide, rfl, ⟨out0, hout0, by dsimp only [R_rest]; exact sep_ac hm⟩, rfl⟩
+      ⟨by decide, by decide, rfl, ⟨out0, hout0, by dsimp only [R_rest]; fperm hm⟩, rfl⟩
 
 private theorem cmpEq_bv64_32_eq {n : Nat} (hn : n ≤ maxNativeArenaBytes) :
     CmpOp.eq.evalBits (BitVec.ofNat 64 n) 32#64 = decide (n = 32) := by
@@ -866,7 +857,7 @@ private theorem cmpEq_bv64_32_eq {n : Nat} (hn : n ≤ maxNativeArenaBytes) :
   exact decide_eq_decide.mpr (bv64_ofNat_eq_32_iff hn)
 
 /-- Compositional `ObsSem.ct` proof for `x25519_bytes` in `x25519BsslCtEnv`. -/
-public theorem x25519Bytes_ct :
+private theorem x25519Bytes_ct :
     ∀ args m tr Q X, x25519BytesCtSpec args m tr Q X →
       x25519BytesBody.wpGen ObsSem.ct x25519BsslCtEnv args m tr Q X := by
   rintro ⟨pscalar, slen, pu, ulen, pout, olen, ⟨⟩⟩ m tr₀ Q X
@@ -890,7 +881,7 @@ public theorem x25519Bytes_ct :
         obtain ⟨out0, hout0, _, hAtO⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
         have hm' : (array64 pout out0 ⋆ array64 pscalar ss ⋆ array64 pu us ⋆ R) m := by
-          rw [← hAtS, ← hAtU, ← hAtO]; exact sep_ac hm
+          rw [← hAtS, ← hAtU, ← hAtO]; fperm hm
         let P : PostG LeakTrace [] := fun _ m' tr' =>
           ∃ rs : List (BitVec 64),
             rs.length = 4 ∧
@@ -907,7 +898,7 @@ public theorem x25519Bytes_ct :
             Curve25519.array64_eq_bytes_pred pout rs (by omega)
           have hmOut :
               (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (uBs.At pu) ⋆ R) m' := by
-            rw [← hAtRs, hAtS, hAtU]; exact sep_ac hm''
+            rw [← hAtRs, hAtS, hAtU]; fperm hm''
           exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) hmOut
       · have hneO : out0Bs.length ≠ 32 := of_decide_eq_false hoko
         rw [hoko]
@@ -915,24 +906,24 @@ public theorem x25519Bytes_ct :
             ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
             [.branch true, .branch true, .branch false] := by
           simp [x25519BytesPubLeak, hlenS, hlenU, hneO]
-        simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+        simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
     · have hneU : uBs.length ≠ 32 := of_decide_eq_false hoku
       rw [hoku]
       have hleak : x25519BytesPubLeak
           ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
           [.branch true, .branch false] := by
         simp [x25519BytesPubLeak, hlenS, hneU]
-      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
   · have hneS : sBs.length ≠ 32 := of_decide_eq_false hoks
     rw [hoks]
     have hleak : x25519BytesPubLeak
         ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
         [.branch false] := by
       simp [x25519BytesPubLeak, hneS]
-    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
 
 /-- Compositional `ObsSem.ct` proof for BoringSSL `X25519` (0 branches on secret shared key!). -/
-public theorem x25519Ecdh_ct :
+private theorem x25519Ecdh_ct :
     ∀ args m tr Q X, x25519EcdhCtSpec args m tr Q X →
       x25519EcdhBody.wpGen ObsSem.ct x25519BsslCtEnv args m tr Q X := by
   rintro ⟨out, pscalar, pu, ⟨⟩⟩ m tr₀ Q X ⟨ss, us, out0, R, hss, hus, hout0, hm, hQ⟩
@@ -945,7 +936,7 @@ public theorem x25519Ecdh_ct :
   refine CtKit.wpGen_ct_call_has P ?_ ?_
   · exact ⟨ss, us, out0, R, hss, hus, hout0, hm, fun rs m' hrs hm' => ⟨rs, hrs, hm', rfl⟩⟩
   · rintro _ m' tr' ⟨rs, hrs, hm', rfl⟩
-    refine load4K_ct hrs (R := array64 pscalar ss ⋆ array64 pu us ⋆ R) (sep_ac hm')
+    refine load4K_ct hrs (R := array64 pscalar ss ⋆ array64 pu us ⋆ R) (by fperm hm')
       fun o0 o1 o2 o3 => ?_
     t_ct_unfold
     have htrEq :
@@ -957,7 +948,7 @@ public theorem x25519Ecdh_ct :
     exact hQ _ rs m' hrs hm'
 
 /-- Compositional `ObsSem.ct` proof for 6-arg `x25519_ecdh_bytes`. -/
-public theorem x25519EcdhBytes_ct :
+private theorem x25519EcdhBytes_ct :
     ∀ args m tr Q X, x25519EcdhBytesCtSpec args m tr Q X →
       x25519EcdhBytesBody.wpGen ObsSem.ct x25519BsslCtEnv args m tr Q X := by
   rintro ⟨pscalar, slen, pu, ulen, pout, olen, ⟨⟩⟩ m tr₀ Q X
@@ -981,7 +972,7 @@ public theorem x25519EcdhBytes_ct :
         obtain ⟨out0, hout0, _, hAtO⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
         have hm' : (array64 pout out0 ⋆ array64 pscalar ss ⋆ array64 pu us ⋆ R) m := by
-          rw [← hAtS, ← hAtU, ← hAtO]; exact sep_ac hm
+          rw [← hAtS, ← hAtU, ← hAtO]; fperm hm
         let P : PostG LeakTrace [i64] := fun (rc, ()) m' tr' =>
           ∃ rs : List (BitVec 64),
             rs.length = 4 ∧
@@ -998,7 +989,7 @@ public theorem x25519EcdhBytes_ct :
             Curve25519.array64_eq_bytes_pred pout rs (by omega)
           have hmOut :
               (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (uBs.At pu) ⋆ R) m' := by
-            rw [← hAtRs, hAtS, hAtU]; exact sep_ac hm''
+            rw [← hAtRs, hAtS, hAtU]; fperm hm''
           exact hQ rc (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) hmOut
       · have hneO : out0Bs.length ≠ 32 := of_decide_eq_false hoko
         rw [hoko]
@@ -1006,21 +997,21 @@ public theorem x25519EcdhBytes_ct :
             ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
             [.branch true, .branch true, .branch false] := by
           simp [x25519EcdhBytesPubLeak, hlenS, hlenU, hneO]
-        simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+        simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
     · have hneU : uBs.length ≠ 32 := of_decide_eq_false hoku
       rw [hoku]
       have hleak : x25519EcdhBytesPubLeak
           ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
           [.branch true, .branch false] := by
         simp [x25519EcdhBytesPubLeak, hlenS, hneU]
-      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
   · have hneS : sBs.length ≠ 32 := of_decide_eq_false hoks
     rw [hoks]
     have hleak : x25519EcdhBytesPubLeak
         ⟨pscalar, sBs.length, pu, uBs.length, pout, out0Bs.length⟩ =
         [.branch false] := by
       simp [x25519EcdhBytesPubLeak, hneS]
-    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (sep_ac hm)
+    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m rfl (by fperm hm)
 
 /-- Stack-parametric `ObsSem.ct` proof for `X25519_public_from_private` (`Expr.stackalloc 32 8`):
 for any allocated stack address `pbase`, the trace is `tr₀ ++ x25519PubFromPrivLeak pub pbase`,
@@ -1041,17 +1032,17 @@ public theorem x25519PubFromPriv_ct :
       (array64 out rs ⋆ array64 ppriv ss ⋆ array64 pbase baseLimbs ⋆ R) m_out ∧
       tr' = tr₀ ++ x25519PubFromPrivLeak ⟨out, ppriv⟩ pbase
   refine CtKit.wpGen_ct_call_has P ?_ ?_
-  · refine ⟨ss, baseLimbs, out0, R, hss, rfl, hout0, sep_ac hm1, fun rs m_out hrs hm_out => ?_⟩
+  · refine ⟨ss, baseLimbs, out0, R, hss, rfl, hout0, by fperm hm1, fun rs m_out hrs hm_out => ?_⟩
     refine ⟨rs, hrs, hm_out, ?_⟩
     simp only [x25519PubFromPrivLeak, Arg.val, List.append_assoc]
   · rintro _ m_out tr' ⟨rs, hrs, hm_out, rfl⟩
     dsimp only [wpGen, ObsSem.ct, vals]
     obtain ⟨m', hsep, hm'⟩ := array64_reclaim_region32 (p := pbase) (xs := baseLimbs) rfl
-      (sep_ac hm_out : (array64 pbase baseLimbs ⋆ (array64 out rs ⋆ array64 ppriv ss ⋆ R)) m_out)
+      (by fperm hm_out : (array64 pbase baseLimbs ⋆ (array64 out rs ⋆ array64 ppriv ss ⋆ R)) m_out)
     exact hdone () m_out _ ⟨m', hsep, hQ rs m' pbase hrs hm'⟩
 
 /-- Stack-parametric `ObsSem.ct` proof for `x25519_public_from_private_bytes`. -/
-public theorem x25519PubFromPrivBytes_ct :
+private theorem x25519PubFromPrivBytes_ct :
     ∀ args m tr Q X, x25519PubFromPrivBytesCtSpec args m tr Q X →
       x25519PubFromPrivBytesBody.wpGen ObsSem.ct x25519BsslCtEnv args m tr Q X := by
   rintro ⟨ppriv, slen, pout, olen, ⟨⟩⟩ m tr₀ Q X
@@ -1070,7 +1061,7 @@ public theorem x25519PubFromPrivBytes_ct :
       obtain ⟨out0, hout0, _, hAtO⟩ :=
         Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
       have hm' : (array64 pout out0 ⋆ array64 ppriv ss ⋆ R) m := by
-        rw [← hAtS, ← hAtO]; exact sep_ac hm
+        rw [← hAtS, ← hAtO]; fperm hm
       let P : PostG LeakTrace [] := fun _ m' tr' =>
         ∃ (rs : List (BitVec 64)) (pbase : BitVec 64),
           rs.length = 4 ∧
@@ -1085,20 +1076,20 @@ public theorem x25519PubFromPrivBytes_ct :
         have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
           Curve25519.array64_eq_bytes_pred pout rs (by omega)
         have hmOut : (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At ppriv) ⋆ R) m' := by
-          rw [← hAtRs, hAtS]; exact sep_ac hm''
+          rw [← hAtRs, hAtS]; fperm hm''
         exact hQ 1#64 (bytes64 rs) m' pbase (by rw [bytes64_length, hrs, hlenO]) hmOut
     · have hneO : out0Bs.length ≠ 32 := of_decide_eq_false hoko
       rw [hoko]
       have hleak : x25519PubFromPrivBytesLeak ⟨ppriv, sBs.length, pout, out0Bs.length⟩ 0#64 =
           [.branch true, .branch false] := by
         simp [x25519PubFromPrivBytesLeak, hlenS, hneO]
-      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m 0#64 rfl (sep_ac hm)
+      simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m 0#64 rfl (by fperm hm)
   · have hneS : sBs.length ≠ 32 := of_decide_eq_false hoks
     rw [hoks]
     have hleak : x25519PubFromPrivBytesLeak ⟨ppriv, sBs.length, pout, out0Bs.length⟩ 0#64 =
         [.branch false] := by
       simp [x25519PubFromPrivBytesLeak, hneS]
-    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m 0#64 rfl (sep_ac hm)
+    simpa [hleak, List.append_assoc] using hQ 0#64 out0Bs m 0#64 rfl (by fperm hm)
 
 /-- Closed per-function `ObsSem.ct` soundness across all 15 functions in `x25519BsslMod`. -/
 public theorem x25519BsslMod_ct_ok :
@@ -1212,15 +1203,11 @@ public theorem x25519Ecdh_wp_and_ct
   rcases hv with ⟨hss, hus, hout0, hm⟩
   have hwp := x25519Ecdh_correct x25519BsslEnv (fun _ _ _ _ h => h)
     (pub.out, pub.pscalar, pub.pu, ()) sec.m
-    (fun (rc, ()) m' =>
-      ∃ rs : List (BitVec 64),
-        rs.length = 4 ∧
-        limbsVal rs = x25519Nat (limbsVal sec.ss) (limbsVal sec.us) ∧
-        limbsVal rs < p25519 ∧
-        (rc = 0#64 ∨ rc = 1#64) ∧
-        (rc = 1#64 ↔ limbsVal rs ≠ 0) ∧
-        (rc = 0#64 ↔ limbsVal rs = 0) ∧
-        (array64 pub.out rs ⋆ array64 pub.pscalar sec.ss ⋆ array64 pub.pu sec.us ⋆ sec.R) m')
+    (fun (rc, ()) m' => ∃ rs : List (BitVec 64),
+      rs.length = 4 ∧ limbsVal rs = x25519Nat (limbsVal sec.ss) (limbsVal sec.us) ∧
+      limbsVal rs < p25519 ∧ (rc = 0#64 ∨ rc = 1#64) ∧ (rc = 1#64 ↔ limbsVal rs ≠ 0) ∧
+      (rc = 0#64 ↔ limbsVal rs = 0) ∧
+      (array64 pub.out rs ⋆ array64 pub.pscalar sec.ss ⋆ array64 pub.pu sec.us ⋆ sec.R) m')
     (fun _ _ _ _ => False)
     ⟨sec.ss, sec.us, sec.out0, sec.R, hss, hus, hout0, hm,
       fun rc rs m' hrs hval hlt h01 h1 h0 hm' => ⟨rs, hrs, hval, hlt, h01, h1, h0, hm'⟩⟩
@@ -1293,21 +1280,17 @@ public theorem x25519EcdhBytes_wp_and_ct
     (pub.pscalar, BitVec.ofNat 64 pub.slen,
      pub.pu, BitVec.ofNat 64 pub.ulen, pub.pout, BitVec.ofNat 64 pub.olen, ())
     sec.m
-    (fun (rc, ()) m' =>
-      ∃ outBs : List UInt8,
-        outBs.length = sec.out0Bs.length ∧
-        (rc = 0#64 ∨ rc = 1#64) ∧
-        (rc = 1#64 ↔
-          sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32 ∧
-          x25519EcdhSpec sec.sBs sec.uBs = some outBs) ∧
-        (sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32 →
-          outBs = x25519Spec sec.sBs sec.uBs ∧
-          (rc = 1#64 ↔ (x25519EcdhSpec sec.sBs sec.uBs).isSome = true) ∧
-          (rc = 0#64 ↔ x25519EcdhSpec sec.sBs sec.uBs = none)) ∧
-        (¬(sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32) →
-          rc = 0#64 ∧ outBs = sec.out0Bs) ∧
-        (Eq (outBs.At pub.pout) ⋆ Eq (sec.sBs.At pub.pscalar) ⋆
-          Eq (sec.uBs.At pub.pu) ⋆ sec.R) m')
+    (fun (rc, ()) m' => ∃ outBs : List UInt8,
+      outBs.length = sec.out0Bs.length ∧ (rc = 0#64 ∨ rc = 1#64) ∧
+      (rc = 1#64 ↔ sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32 ∧
+        x25519EcdhSpec sec.sBs sec.uBs = some outBs) ∧
+      (sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32 →
+        outBs = x25519Spec sec.sBs sec.uBs ∧
+        (rc = 1#64 ↔ (x25519EcdhSpec sec.sBs sec.uBs).isSome = true) ∧
+        (rc = 0#64 ↔ x25519EcdhSpec sec.sBs sec.uBs = none)) ∧
+      (¬(sec.sBs.length = 32 ∧ sec.uBs.length = 32 ∧ sec.out0Bs.length = 32) →
+        rc = 0#64 ∧ outBs = sec.out0Bs) ∧
+      (Eq (outBs.At pub.pout) ⋆ Eq (sec.sBs.At pub.pscalar) ⋆ Eq (sec.uBs.At pub.pu) ⋆ sec.R) m')
     (fun _ _ _ _ => False)
     ⟨sec.sBs, sec.uBs, sec.out0Bs, sec.R, hs.symm ▸ hleS, hu.symm ▸ hleU, ho.symm ▸ hleO, hm,
       congrArg (BitVec.ofNat 64) hs.symm, congrArg (BitVec.ofNat 64) hu.symm,

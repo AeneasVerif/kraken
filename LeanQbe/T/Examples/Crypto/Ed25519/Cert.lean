@@ -17,6 +17,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Crypto.Ed25519.ProofsCT
 meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Parametric `Realization` & Verified `FastInterp` Certificates for Ed25519
@@ -337,8 +338,8 @@ private theorem edAbi_readsOuts {reqOut : Nat}
     (hm' : (Eq (outBs.At pout) ⋆ Eq (in0.At p0) ⋆ Eq (in1.At p1) ⋆ emp) m') :
     ArenaReadsOuts m' [(pout, List.replicate reqOut 0)] (edBytesAbi reqOut).outs #[outBs] := by
   have hle : outBs.length ≤ 2 ^ 64 := by omega
-  have hm'' : (Eq (outBs.At pout) ⋆ (Eq (in0.At p0) ⋆ Eq (in1.At p1) ⋆ emp)) m' :=
-    sep_ac (by ac_rfl) hm'
+  have hm'' : (Eq (outBs.At pout) ⋆ (Eq (in0.At p0) ⋆ Eq (in1.At p1) ⋆ emp)) m' := by
+    fperm hm'
   have hload := loadBytes_sep_At hle hm''
   rw [houtLen] at hload
   exact ArenaReadsOuts.singleton (j := 0) (len := reqOut) (by simpa using hload)
@@ -742,7 +743,7 @@ private theorem fiMem_split3 (bs1 bs2 : List UInt8) (n : Nat)
         Eq ((List.replicate n 0).At (FastInterp.po bs1.length bs2.length))) := by
     rw [h1, h2]
     simp only [FastInterp.p1, FastInterp.p2, FastInterp.po, BitVec.zero_add, List.length_append]
-    ac_rfl
+    sep_perm
   rw [← heq]
 
 /-- Shared `FastInterp.Spec6At` builder for all 8 `bytes6EnvSpec`-based entry points. -/
@@ -840,8 +841,8 @@ theorem edBytesFi_runFastInterp_eq
     exact Nat.le_of_lt (Nat.lt_of_lt_of_le hlt USize.size_le)
   have hm'' : (Eq (outBs.At (FastInterp.po bs1.data.toList.length bs2.data.toList.length)) ⋆
       (Eq (bs1.data.toList.At 0#64) ⋆
-        Eq (bs2.data.toList.At (FastInterp.p2 bs1.data.toList.length)) ⋆ emp)) m' :=
-    sep_ac (by ac_rfl) hm'
+        Eq (bs2.data.toList.At (FastInterp.p2 bs1.data.toList.length)) ⋆ emp)) m' := by
+    fperm hm'
   have hload := loadBytes_sep_At hle hm''
   rw [houtLen] at hload
   exact ⟨outBs, by simpa [Array.length_toList] using hload, hexp⟩
@@ -865,8 +866,8 @@ theorem edPointDecodeFi_runFastInterp_eq
     exact Nat.le_of_lt (Nat.lt_of_lt_of_le hlt USize.size_le)
   have hm'' : (Eq (outBs.At (FastInterp.po bs1.data.toList.length bs2.data.toList.length)) ⋆
       (Eq (bs1.data.toList.At 0#64) ⋆
-        Eq (bs2.data.toList.At (FastInterp.p2 bs1.data.toList.length)) ⋆ emp)) m' :=
-    sep_ac (by ac_rfl) hm'
+        Eq (bs2.data.toList.At (FastInterp.p2 bs1.data.toList.length)) ⋆ emp)) m' := by
+    fperm hm'
   have hload := loadBytes_sep_At hle hm''
   rw [houtLen] at hload
   exact ⟨outBs, by simpa [Array.length_toList] using hload, hexp⟩

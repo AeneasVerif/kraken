@@ -5,6 +5,11 @@ public import LeanQbe.T.Examples.Crypto.X25519.Proofs1
 public import LeanQbe.T.Examples.Crypto.Curve25519.FieldSpec
 import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadOpRules
+import LeanQbe.T.Logic.C0StepRules
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # RFC 7748 X25519 Top-Level Functional Correctness & `ModuleOk` (`Proofs2`)
@@ -25,29 +30,11 @@ namespace LeanQbe.T.Examples.Crypto.X25519
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Native.Curve25519Limbs
+open scoped LeanQbe.T.FC
 
 public section
 
 /-! ## 1. Montgomery Ladder Step & `x25519_scalarmult` Functional Proof -/
-
-private theorem callFeSqr_step2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hSqr : ∀ args m Q X, feSqrSpec args m Q X →
-      Γ "fe_sqr" [i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X)
-    (a0 a1 a2 a3 : BitVec 64)
-    (k : (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × Unit) → Expr Val Cont rs)
-    (hk : ∀ y0 y1 y2 y3 : BitVec 64,
-      limbsVal [y0, y1, y2, y3] = feSqr (limbsVal [a0, a1, a2, a3]) →
-      limbsVal [y0, y1, y2, y3] < p25519 →
-      wp Γ Q X (k (y0, y1, y2, y3, ())) m) :
-    wp Γ Q X (.call "fe_sqr" (as := [i64, i64, i64, i64]) (bs := [i64, i64, i64, i64])
-      (Arg.var a0, Arg.var a1, Arg.var a2, Arg.var a3, ()) k) m := by
-  let P : Post [i64, i64, i64, i64] := fun (y0, y1, y2, y3, ()) m' =>
-    m' = m ∧ limbsVal [y0, y1, y2, y3] = feSqr (limbsVal [a0, a1, a2, a3]) ∧
-    limbsVal [y0, y1, y2, y3] < p25519
-  exact ⟨P, fun _ _ _ _ => False,
-    hSqr (a0, a1, a2, a3, ()) m P _ (fun y0 y1 y2 y3 h1 h2 => ⟨rfl, h1, h2⟩),
-    fun ⟨y0, y1, y2, y3, ⟨⟩⟩ _ hP => hP.1 ▸ hk y0 y1 y2 y3 hP.2.1 hP.2.2,
-    fun _ _ _ _ hx => nomatch hx⟩
 
 private theorem callFeMulA24_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hA24 : ∀ args m Q X, feMulA24Spec args m Q X →
@@ -95,7 +82,7 @@ private theorem callFeInv_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     fun ⟨r0, r1, r2, r3, ⟨⟩⟩ m' ⟨tmp1, hl, hv, hlt, hm'⟩ => hk r0 r1 r2 r3 tmp1 m' hl hv hlt hm',
     fun _ _ _ _ hx => nomatch hx⟩
 
-theorem ladderArithK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem ladderArithK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hSqr : ∀ args m Q X, feSqrSpec args m Q X →
       Γ "fe_sqr" [i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X)
     (hMul : ∀ args m Q X, feMulPtSpec args m Q X →
@@ -144,10 +131,10 @@ theorem ladderArithK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   unfold ladderArithK
   refine callFeAddK_spec hAdd htmp0 hm0 x2_0 x2_1 x2_2 x2_3 z2_0 z2_1 z2_2 z2_3 hx2 hz2 _
     fun a0 a1 a2 a3 m1 hA hAlt hm1 => ?_
-  refine callFeSqr_step2 hSqr a0 a1 a2 a3 _ fun aa0 aa1 aa2 aa3 hAA hAAlt => ?_
+  refine callFeSqr_step hSqr a0 a1 a2 a3 _ fun aa0 aa1 aa2 aa3 hAA hAAlt => ?_
   refine callFeSubK_spec hSub rfl hm1 x2_0 x2_1 x2_2 x2_3 z2_0 z2_1 z2_2 z2_3 hx2 hz2 _
     fun b0 b1 b2 b3 m2 hB hBlt hm2 => ?_
-  refine callFeSqr_step2 hSqr b0 b1 b2 b3 _ fun bb0 bb1 bb2 bb3 hBB hBBlt => ?_
+  refine callFeSqr_step hSqr b0 b1 b2 b3 _ fun bb0 bb1 bb2 bb3 hBB hBBlt => ?_
   refine callFeSubK_spec hSub rfl hm2 aa0 aa1 aa2 aa3 bb0 bb1 bb2 bb3 hAAlt hBBlt _
     fun e0 e1 e2 e3 m3 hE _ hm3 => ?_
   refine callFeAddK_spec hAdd rfl hm3 x3_0 x3_1 x3_2 x3_3 z3_0 z3_1 z3_2 z3_3 hx3 hz3 _
@@ -160,10 +147,10 @@ theorem ladderArithK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     fun cb0 cb1 cb2 cb3 m7 hCB hCBlt hm7 => ?_
   refine callFeAddK_spec hAdd rfl hm7 da0 da1 da2 da3 cb0 cb1 cb2 cb3 hDAlt hCBlt _
     fun s0 s1 s2 s3 m8 hS _ hm8 => ?_
-  refine callFeSqr_step2 hSqr s0 s1 s2 s3 _ fun nx3_0 nx3_1 nx3_2 nx3_3 hnx3 hnx3_lt => ?_
+  refine callFeSqr_step hSqr s0 s1 s2 s3 _ fun nx3_0 nx3_1 nx3_2 nx3_3 hnx3 hnx3_lt => ?_
   refine callFeSubK_spec hSub rfl hm8 da0 da1 da2 da3 cb0 cb1 cb2 cb3 hDAlt hCBlt _
     fun df0 df1 df2 df3 m9 hDF _ hm9 => ?_
-  refine callFeSqr_step2 hSqr df0 df1 df2 df3 _ fun sq0 sq1 sq2 sq3 hSQ _ => ?_
+  refine callFeSqr_step hSqr df0 df1 df2 df3 _ fun sq0 sq1 sq2 sq3 hSQ _ => ?_
   refine callFeMulK_spec hMul rfl hm9 x1_0 x1_1 x1_2 x1_3 sq0 sq1 sq2 sq3 _
     fun nz3_0 nz3_1 nz3_2 nz3_3 m10 hnz3 hnz3_lt hm10 => ?_
   refine callFeMulK_spec hMul rfl hm10 aa0 aa1 aa2 aa3 bb0 bb1 bb2 bb3 _
@@ -214,8 +201,8 @@ theorem x25519Scalarmult_correct (Γ : Env)
   let usL := [u0, u1, u2, u3]
   let R_rest : Mem 64 → Prop := array64 pscalar ssL ⋆ array64 pu usL ⋆ R
   dsimp only [Func.spec, Func.wp, x25519Scalarmult]
-  refine load4K_spec s0 s1 s2 s3 (R := array64 out out0 ⋆ array64 pu usL ⋆ R) (sep_ac hm) ?_
-  refine load4K_spec u0 u1 u2 u3 (R := array64 out out0 ⋆ array64 pscalar ssL ⋆ R) (sep_ac hm) ?_
+  refine load4K_spec s0 s1 s2 s3 (R := array64 out out0 ⋆ array64 pu usL ⋆ R) (by fperm hm) ?_
+  refine load4K_spec u0 u1 u2 u3 (R := array64 out out0 ⋆ array64 pscalar ssL ⋆ R) (by fperm hm) ?_
   refine clampScalar4K_spec s0 s1 s2 s3 _ fun k0 k1 k2 k3 hkNat => ?_
   refine decodeU4K_spec u0 u1 u2 u3 _ fun x1_0 x1_1 x1_2 x1_3 hx1Nat hx1Lt => ?_
   let kNat := limbsVal [k0, k1, k2, k3]
@@ -260,8 +247,8 @@ theorem x25519Scalarmult_correct (Γ : Env)
     refine callFeMulK_spec hMul htmp2 hm2 rx2_0 rx2_1 rx2_2 rx2_3 zi0 zi1 zi2 zi3 _
       fun o0 o1 o2 o3 m3 ho holt hm3 => ?_
     refine store4K_spec (old := [rx2_0, rx2_1, rx2_2, rx2_3]) rfl hm3 fun m4 hm4 => ?_
-    t_wp_unfold
-    refine hQ [o0, o1, o2, o3] m4 rfl ?_ holt (by dsimp only [R_rest] at hm4; exact sep_ac hm4)
+    rw [wp_ret]
+    refine hQ [o0, o1, o2, o3] m4 rfl ?_ holt (by dsimp only [R_rest] at hm4; fperm hm4)
     have hrx2_fst : limbsVal [rx2_0, rx2_1, rx2_2, rx2_3] =
         (cswapNat fswap.toNat (limbsVal [fx2_0, fx2_1, fx2_2, fx2_3])
           (limbsVal [fx3_0, fx3_1, fx3_2, fx3_3])).1 := congrArg Prod.fst hrx2
@@ -279,23 +266,19 @@ theorem x25519Scalarmult_correct (Γ : Env)
   · intro B L n ⟨x2_0, x2_1, x2_2, x2_3, z2_0, z2_1, z2_2, z2_3,
                  x3_0, x3_1, x3_2, x3_3, z3_0, z3_1, z3_2, z3_3, swap, rem, ⟨⟩⟩ m1 hB hL
       ⟨hn1, hn255, hrem, hsw, hx2, hz2, hx3, hz3, ⟨tmp1, htmp1, hm1⟩, hloop⟩
-    subst hrem
-    dsimp only [Blocks.get_here]
-    t_wp_unfold
-    have hsub : BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
+    subst hrem; dsimp only [Blocks.get_here]
+    have hsub : BitVec.ofNat 64 n - 1 = BitVec.ofNat 64 (n - 1) := by
       cases n with
       | zero => omega
-      | succ n' =>
-        rw [Nat.succ_sub_one, BitVec.ofNat_add]
-        exact BitVec.add_sub_cancel _ _
-    rw [hsub]
+      | succ n' => rw [Nat.succ_sub_one, BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
+    rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]; rw [hsub]
     have ht_toNat : (BitVec.ofNat 64 (n - 1)).toNat = n - 1 := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have ht_lt256 : (BitVec.ofNat 64 (n - 1)).toNat < 256 := by omega
     refine extractBit4K_spec k0 k1 k2 k3 (BitVec.ofNat 64 (n - 1)) ht_lt256 _
       fun kt ⟨hkt_val, hkt_lt⟩ => ?_
     rw [ht_toNat] at hkt_val
-    t_wp_unfold
+    rw [wp_let_xor_eq]; dsimp only [Arg.val, lift2]
     have ⟨hsw1_val, hsw1_lt⟩ := xor_bit_toNat hsw hkt_lt
     refine callCswap4K_spec hCsw (swap ^^^ kt) x2_0 x2_1 x2_2 x2_3 x3_0 x3_1 x3_2 x3_3 hsw1_lt _
       fun cx2_0 cx2_1 cx2_2 cx2_3 cx3_0 cx3_1 cx3_2 cx3_3 hcx hcx_lt => ?_
@@ -310,7 +293,6 @@ theorem x25519Scalarmult_correct (Γ : Env)
       fun nx2_0 nx2_1 nx2_2 nx2_3 nz2_0 nz2_1 nz2_2 nz2_3
           nx3_0 nx3_1 nx3_2 nx3_3 nz3_0 nz3_1 nz3_2 nz3_3 tmp2 m2 htmp2
           harith hnx2 hnz2 hnx3 hnz3 hm2 => ?_
-    t_wp_unfold
     have hstep_eq :
         LadderState.mk
           (limbsVal [nx2_0, nx2_1, nx2_2, nx2_3])
@@ -324,16 +306,14 @@ theorem x25519Scalarmult_correct (Γ : Env)
            limbsVal [x3_0, x3_1, x3_2, x3_3],
            limbsVal [z3_0, z3_1, z3_2, z3_3],
            swap.toNat⟩ := by
-      unfold ladderBitStep
-      dsimp only []
+      unfold ladderBitStep; dsimp only []
       rw [← hkt_val, ← hsw1_val, ← hcx, ← hcz]
       change LadderState.mk _ _ _ _ kt.toNat =
         let p := ladderArith x1Nat (limbsVal [cx2_0, cx2_1, cx2_2, cx2_3])
           (limbsVal [cz2_0, cz2_1, cz2_2, cz2_3]) (limbsVal [cx3_0, cx3_1, cx3_2, cx3_3])
           (limbsVal [cz3_0, cz3_1, cz3_2, cz3_3])
         LadderState.mk p.1 p.2.1 p.2.2.1 p.2.2.2 kt.toNat
-      dsimp only [x1Nat]
-      rw [← harith]
+      dsimp only [x1Nat]; rw [← harith]
     have hloop' :
         ladderLoop kNat x1Nat (n - 1)
           ⟨limbsVal [nx2_0, nx2_1, nx2_2, nx2_3],
@@ -345,34 +325,34 @@ theorem x25519Scalarmult_correct (Γ : Env)
       cases n with
       | zero => omega
       | succ n' => simpa [ladderLoop] using hloop
-    refine ⟨fun hne => ?_, fun heq => ?_⟩
-    · have hne0 : n - 1 ≠ 0 := fun h0 => hne (by rw [h0]; rfl)
-      exact hL (n - 1) _ m2 (by omega)
-        ⟨by omega, by omega, rfl, hkt_lt, hnx2, hnz2, hnx3, hnz3, ⟨tmp2, htmp2, hm2⟩, hloop'⟩
-    · have hn0 : n - 1 = 0 := by
-        have h := congrArg BitVec.toNat heq
-        simpa [Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)] using h
-      rw [hn0, ladderLoop] at hloop'
-      exact hB _ m2 ⟨hkt_lt, ⟨tmp2, htmp2, hm2⟩, hloop'⟩
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have hne0 : n - 1 ≠ 0 := fun h0 => hc (by rw [h0]; rfl)
+          exact hL (n - 1) _ m2 (by omega)
+            ⟨by omega, by omega, rfl, hkt_lt, hnx2, hnz2, hnx3, hnz3, ⟨tmp2, htmp2, hm2⟩, hloop'⟩
+      · tactic =>
+          have hn0 : n - 1 = 0 := by
+            simpa [Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)] using congrArg BitVec.toNat hc
+          rw [hn0, ladderLoop] at hloop'
+          exact ⟨hkt_lt, ⟨tmp2, htmp2, hm2⟩, hloop'⟩
   · intro _ L _ hL
-    t_wp_unfold
-    refine hL 255 _ m ⟨by decide, by decide, rfl, by decide,
-      by show limbsVal [1#64, 0#64, 0#64, 0#64] < p25519; decide,
-      by show limbsVal [0#64, 0#64, 0#64, 0#64] < p25519; decide,
-      hx1Lt,
-      by show limbsVal [1#64, 0#64, 0#64, 0#64] < p25519; decide,
-      ⟨out0, hout0, by dsimp only [R_rest]; exact sep_ac hm⟩,
-      ?_⟩
-    change ladderLoop kNat x1Nat 255
-      ⟨limbsVal [1#64, 0#64, 0#64, 0#64], limbsVal [0#64, 0#64, 0#64, 0#64],
-       x1Nat, limbsVal [1#64, 0#64, 0#64, 0#64], 0⟩ = finalSt
-    have h1 : limbsVal [1#64, 0#64, 0#64, 0#64] = 1 := by decide
-    have h0 : limbsVal [0#64, 0#64, 0#64, 0#64] = 0 := by decide
-    rw [h1, h0]
+    sym => fsteps_nogrp; tactic =>
+      refine hL 255 _ m ⟨by decide, by decide, rfl, by decide,
+        by show limbsVal [1#64, 0#64, 0#64, 0#64] < p25519; decide,
+        by show limbsVal [0#64, 0#64, 0#64, 0#64] < p25519; decide,
+        hx1Lt,
+        by show limbsVal [1#64, 0#64, 0#64, 0#64] < p25519; decide,
+        ⟨out0, hout0, by dsimp only [R_rest]; fperm hm⟩, ?_⟩
+      change ladderLoop kNat x1Nat 255
+        ⟨limbsVal [1#64, 0#64, 0#64, 0#64], limbsVal [0#64, 0#64, 0#64, 0#64],
+         x1Nat, limbsVal [1#64, 0#64, 0#64, 0#64], 0⟩ = finalSt
+      rw [show limbsVal [1#64, 0#64, 0#64, 0#64] = 1 by decide,
+        show limbsVal [0#64, 0#64, 0#64, 0#64] = 0 by decide]
 
 /-! ## 2. Byte-Buffer Wrapper `x25519_bytes` Functional Proof -/
 
-private theorem bv64_ofNat_eq_32_iff {n : Nat} (hn : n ≤ maxNativeArenaBytes) :
+theorem bv64_ofNat_eq_32_iff {n : Nat} (hn : n ≤ maxNativeArenaBytes) :
     BitVec.ofNat 64 n = (32 : BitVec 64) ↔ n = 32 := by
   have hlt : n < 2 ^ 64 := by unfold maxNativeArenaBytes at hn; omega
   constructor
@@ -389,13 +369,12 @@ theorem x25519Bytes_correct (Γ : Env)
   rintro ⟨pscalar, slen, pu, ulen, pout, olen, ⟨⟩⟩ m Q X
     ⟨sBs, uBs, out0Bs, R, hleS, hleU, hleO, hm, rfl, rfl, rfl, hQ⟩
   dsimp only [Func.spec, Func.wp, x25519BytesBody]
-  t_wp_unfold
-  refine ⟨fun hoks => ?_, fun hoks => ?_⟩
-  · have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp hoks
-    refine ⟨fun hoku => ?_, fun hoku => ?_⟩
-    · have hlenU : uBs.length = 32 := (bv64_ofNat_eq_32_iff hleU).mp hoku
-      refine ⟨fun hoko => ?_, fun hoko => ?_⟩
-      · have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp hoko
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hlenS : sBs.length = 32 := (bv64_ofNat_eq_32_iff hleS).mp (by assumption)
+        have hlenU : uBs.length = 32 := (bv64_ofNat_eq_32_iff hleU).mp (by assumption)
+        have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp (by assumption)
         obtain ⟨ss, hss, hvalS, hAtS⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenS (p := pscalar)
         obtain ⟨us, hus, hvalU, hAtU⟩ :=
@@ -403,8 +382,7 @@ theorem x25519Bytes_correct (Γ : Env)
         obtain ⟨out0, hout0, _, hAtO⟩ :=
           Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
         have hm' : (array64 pout out0 ⋆ array64 pscalar ss ⋆ array64 pu us ⋆ R) m := by
-          rw [← hAtS, ← hAtU, ← hAtO]; exact sep_ac hm
-        dsimp only [wp, vals, Arg.val]
+          rw [← hAtS, ← hAtU, ← hAtO]; fperm hm
         let P : Post [] := fun _ m' =>
           ∃ rs : List (BitVec 64),
             rs.length = 4 ∧
@@ -417,31 +395,34 @@ theorem x25519Bytes_correct (Γ : Env)
               fun rs m' hrs hval hlt hm'' => ⟨rs, hrs, hval, hlt, hm''⟩⟩,
           fun _ m' ⟨rs, hrs, hval, _, hm''⟩ => ?_,
           fun _ _ _ _ hx => nomatch hx⟩
+        rw [wp_ret]
         have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
           Curve25519.array64_eq_bytes_pred pout rs (by omega)
         have hmOut : (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (uBs.At pu) ⋆ R) m' := by
-          rw [← hAtRs, hAtS, hAtU]; exact sep_ac hm''
+          rw [← hAtRs, hAtS, hAtU]; fperm hm''
         have hbytesEq : bytes64 rs = x25519Spec sBs uBs := by
-          apply encodeBytes_injective
-          unfold encodeBytes
+          apply encodeBytes_injective; unfold encodeBytes
           rw [bytes64_length, hrs, x25519Spec_length, littleEndian_bytes64, hval, hvalS, hvalU]
           unfold x25519Spec
           rw [littleEndian_encodeUCoordinate, Nat.mod_eq_of_lt (x25519Nat_lt _ _)]
         exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs, hlenO]) (Or.inr rfl)
           ⟨fun _ => ⟨hlenS, hlenU, hlenO⟩, fun _ => rfl⟩
           (fun _ => hbytesEq) (fun h => absurd h (by decide)) hmOut
-      · have hneO : out0Bs.length ≠ 32 := fun h => hoko ((bv64_ofNat_eq_32_iff hleO).mpr h)
+    · tactic =>
+        have hneO : out0Bs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleO).mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
           ⟨fun h => absurd h (by decide), fun ⟨_, _, h⟩ => absurd h hneO⟩
-          (fun h => absurd h (by decide)) (fun _ => rfl) (sep_ac hm)
-    · have hneU : uBs.length ≠ 32 := fun h => hoku ((bv64_ofNat_eq_32_iff hleU).mpr h)
-      exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h, _⟩ => absurd h hneU⟩
-        (fun h => absurd h (by decide)) (fun _ => rfl) (sep_ac hm)
-  · have hneS : sBs.length ≠ 32 := fun h => hoks ((bv64_ofNat_eq_32_iff hleS).mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hneS⟩
-      (fun h => absurd h (by decide)) (fun _ => rfl) (sep_ac hm)
+          (fun h => absurd h (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hneU : uBs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleU).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨_, h, _⟩ => absurd h hneU⟩
+          (fun h => absurd h (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hneS : sBs.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_32_iff hleS).mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hneS⟩
+          (fun h => absurd h (by decide)) (fun _ => rfl) (by fperm hm)
 
 /-! ## 3. Well-Formedness (`Func.Wf`), Acyclicity, and Closed `ModuleOk` -/
 
@@ -457,7 +438,7 @@ theorem feInv_wf : Func.Wf feInvProg := by t_wf_reify
 theorem x25519Scalarmult_wf : Func.Wf x25519Scalarmult := by t_wf_reify
 theorem x25519Bytes_wf : Func.Wf x25519BytesBody := by t_wf_reify
 
-theorem x25519Mod_checkAcyclic : x25519Mod.checkAcyclic = true := by t_kernel_rfl
+private theorem x25519Mod_checkAcyclic : x25519Mod.checkAcyclic = true := by t_kernel_rfl
 
 /-- Closed `ModuleOk` certificate for the complete 11-function `x25519Mod` module (`<= std3`). -/
 theorem x25519Mod_ok : ModuleOk x25519Env x25519Mod :=

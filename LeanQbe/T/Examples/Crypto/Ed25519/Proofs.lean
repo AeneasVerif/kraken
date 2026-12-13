@@ -16,7 +16,11 @@ import LeanQbe.T.Logic.LimbGrind
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc.Lemmas
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadOpRules
+import LeanQbe.T.Logic.C0StepRules
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
 
 /-!
@@ -46,6 +50,7 @@ open LeanQbe.T.Examples.Bignum (p0 p1 p2 p3 load4K_spec store4K_spec add4K_spec
   limbsVal4_eq)
 open LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.FiatCrypto.Kit
+open scoped LeanQbe.T.FC
 
 public section
 
@@ -157,16 +162,15 @@ private theorem decodeOkK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         then (1 : BitVec 64) else 0) →
       wp Γ Q X (k okAll) m) →
     wp Γ Q X (decodeOkK w3 eqP eqN x0Z signBv k) m := by
-  intro hk
-  unfold decodeOkK
-  t_wp_unfold
-  refine hk _ ?_
-  have hsign01 : signBv = 0 ∨ signBv = 1 := by
-    rcases (by omega : signBv.toNat = 0 ∨ signBv.toNat = 1) with h0 | h1
-    · exact Or.inl (BitVec.eq_of_toNat_eq h0)
-    · exact Or.inr (BitVec.eq_of_toNat_eq h1)
-  rcases hsign01 with h | h <;> simp only [h] <;>
-    cases w3 <;> cases eqP <;> cases eqN <;> cases x0Z <;> rfl
+  intro hk; unfold decodeOkK
+  sym => fsteps_nogrp; tactic =>
+    refine hk _ ?_
+    have hsign01 : signBv = 0 ∨ signBv = 1 := by
+      rcases (by omega : signBv.toNat = 0 ∨ signBv.toNat = 1) with h0 | h1
+      · exact Or.inl (BitVec.eq_of_toNat_eq h0)
+      · exact Or.inr (BitVec.eq_of_toNat_eq h1)
+    rcases hsign01 with h | h <;> simp only [h] <;>
+      cases w3 <;> cases eqP <;> cases eqN <;> cases x0Z <;> rfl
 
 private theorem decodeModNe_iff (x0_0 x0_1 x0_2 x0_3 signBv : BitVec 64) (modNe : Bool)
     (hmodDef : modNe = (x0_0 &&& 1 != signBv)) :
@@ -361,14 +365,13 @@ theorem ed25519PointDecode_correct (Γ : Env)
   let R' := array64 (out128 + 32#64) b ⋆ array64 (out128 + 64#64) c ⋆
     array64 (out128 + 96#64) d ⋆ R
   have htmp : tmpMem4 out128 R' m := ⟨a, ha, by fperm houtM⟩
-  t_wp_unfold
+  rw [wp_let_lshr_eq, wp_let_and_eq]; dsimp only [Arg.val, lift2]
   refine wp_subb _ _ _ _ fun d0 w0 hd0 => ?_
   refine wp_subb _ _ _ _ fun d1 w1 hd1 => ?_
   refine wp_subb _ _ _ _ fun d2 w2 hd2 => ?_
   refine wp_subb _ _ _ _ fun d3 w3 hd3 => ?_
-  t_wp_unfold
   dsimp only [Arg.val] at hd0 hd1 hd2 hd3 ⊢
-  obtain ⟨signBv, hsignDef⟩ : ∃ v : BitVec 64, v = r3 >>> 63 := ⟨_, rfl⟩
+  obtain ⟨signBv, hsignDef⟩ : ∃ v : BitVec 64, v = r3 >>> ((63 : BitVec 64).toNat % 64) := ⟨_, rfl⟩
   obtain ⟨y3Bv, hy3Def⟩ : ∃ v : BitVec 64, v = r3 &&& 9223372036854775807 := ⟨_, rfl⟩
   rw [← hsignDef] at ⊢
   rw [← hy3Def] at hd3 ⊢
@@ -378,6 +381,7 @@ theorem ed25519PointDecode_correct (Γ : Env)
     rw [hy3Def, hm, bv_toNat_and_two_pow_sub_one (w := 64) (a := r3) (k := 63)]
   have hsignNat : signBv.toNat = leBytesToNat inBs / 2 ^ 255 := by
     rw [hinBytes, leBytesToNat_bytes64, limbsVal4_eq, hsignDef,
+      show BitVec.toNat (63 : BitVec 64) % 64 = 63 by decide,
       BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     c0_grind
   have hyNat : limbsVal [r0, r1, r2, y3Bv] = leBytesToNat inBs % 2 ^ 255 := by
@@ -412,8 +416,11 @@ theorem ed25519PointDecode_correct (Γ : Env)
   refine feEq4K_spec x0_0 x0_1 x0_2 x0_3 0#64 0#64 0#64 0#64 _ fun x0Z hx0Z => ?_
   refine stepFeSub hSub hm12 0#64 0#64 0#64 0#64 x0_0 x0_1 x0_2 x0_3
     (zero_limbs4 ▸ zero_lt_p25519) hx0lt _ fun nx0 nx1 nx2 nx3 m13 hnx hltnx hm13 => ?_
-  t_wp_unfold
-  obtain ⟨modNe, hmodDef⟩ : ∃ b : Bool, b = (x0_0 &&& 1 != signBv) := ⟨_, rfl⟩
+  rw [wp_let_and_eq, wp_let_cmp_eq]
+  dsimp only [Arg.val, lift2, liftCmp, CmpOp.evalBits, cast_eq]
+  obtain ⟨modNe, hmodDef⟩ : ∃ b : Bool, b = decide (¬(x0_0 &&& 1) = signBv) := ⟨_, rfl⟩
+  have hmodDef' : modNe = (x0_0 &&& 1 != signBv) := by
+    rw [hmodDef, Bool.eq_iff_iff, decide_eq_true_eq, bne_iff_ne]
   rw [← hmodDef]
   refine select4K_vars modNe nx0 nx1 nx2 nx3 x0_0 x0_1 x0_2 x0_3 _
     fun x0 x1 x2 x3 hx0e hx1e hx2e hx3e => ?_
@@ -430,14 +437,16 @@ theorem ed25519PointDecode_correct (Γ : Env)
     have hp : (2 : Nat) ^ (8 * 32) = 2 * 2 ^ 255 := by decide
     omega
   refine decodeOkK_spec w3 eqP eqN x0Z signBv hsignLt _ fun rcBv hrcDef => ?_
-  t_wp_unfold
+  rw [wp_let_cmp_eq]; dsimp only [Arg.val, liftCmp, CmpOp.evalBits, cast_eq]
+  rw [show decide (¬rcBv = 0) = (rcBv != 0) by
+    rw [Bool.eq_iff_iff, decide_eq_true_eq, bne_iff_ne]]
   refine select4K_vars (rcBv != 0) x0 x1 x2 x3 0#64 0#64 0#64 0#64 _
     fun fx0 fx1 fx2 fx3 hfx0 hfx1 hfx2 hfx3 => ?_
   refine select4K_vars (rcBv != 0) ys0 ys1 ys2 ys3 1#64 0#64 0#64 0#64 _
     fun fy0 fy1 fy2 fy3 hfy0 hfy1 hfy2 hfy3 => ?_
   refine select4K_vars (rcBv != 0) t0 t1 t2 t3 0#64 0#64 0#64 0#64 _
     fun ft0 ft1 ft2 ft3 hft0 hft1 hft2 hft3 => ?_
-  have hmodNeIff := decodeModNe_iff x0_0 x0_1 x0_2 x0_3 signBv modNe hmodDef
+  have hmodNeIff := decodeModNe_iff x0_0 x0_1 x0_2 x0_3 signBv modNe hmodDef'
   have hxDef : limbsVal [x0, x1, x2, x3] =
       if modNe = true then limbsVal [nx0, nx1, nx2, nx3]
       else limbsVal [x0_0, x0_1, x0_2, x0_3] := by
@@ -577,7 +586,9 @@ private theorem edScalarmultSelectStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs
   let kv := limbsVal [k0, k1, k2, k3]
   refine rem_sub_one_eq h1 h256 ▸ X25519.extractBit4K_spec k0 k1 k2 k3
     (BitVec.ofNat 64 (rem - 1)) (rem_sub_one_lt h1 h256) _ fun bit ⟨hbit, _⟩ => ?_
-  t_wp_unfold
+  dsimp only [op2]; rw [wp_let_cmp_eq]; dsimp only [Arg.val, liftCmp, CmpOp.evalBits, cast_eq]
+  rw [show decide (¬bit = 0) = (bit != 0) by
+    rw [Bool.eq_iff_iff, decide_eq_true_eq, bne_iff_ne]]
   refine select4K_vars _ qpx0 qpx1 qpx2 qpx3 q2x0 q2x1 q2x2 q2x3 _
     fun nx0 nx1 nx2 nx3 hnx0 hnx1 hnx2 hnx3 => ?_
   refine select4K_vars _ qpy0 qpy1 qpy2 qpy3 q2y0 q2y1 q2y2 q2y3 _
@@ -611,17 +622,17 @@ private theorem edScalarmultSelectStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs
     have hne' : nextQ = if kv / 2 ^ r' % 2 = 1 then edPointAdd (edPointDouble curQ) Pbase
         else edPointDouble curQ := by simpa [hr'] using hnextEq
     rw [← haux, hr', edScalarmultAux]; dsimp only [kv]; rw [Nat.succ_sub_one, ← hne']
-  t_wp_unfold
-  refine ⟨fun hne => ?_, fun heq => ?_⟩
-  · have hpos : rem - 1 ≠ 0 := fun h0 => hne (by simp [h0])
-    exact hCont nextQ nx0 nx1 nx2 nx3 ny0 ny1 ny2 ny3 nz0 nz1 nz2 nz3 nt0 nt1 nt2 nt3
-      hpos hnextB hptNext hauxStep
-  · have h0 : rem - 1 = 0 := by
-      have ht := congrArg BitVec.toNat heq
-      simpa [Nat.mod_eq_of_lt (by omega : rem - 1 < 2 ^ 64)] using ht
-    rw [h0, edScalarmultAux] at hauxStep
-    exact hBrk nx0 nx1 nx2 nx3 ny0 ny1 ny2 ny3 nz0 nz1 nz2 nz3 nt0 nt1 nt2 nt3
-      (hauxStep ▸ hptNext)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hpos : rem - 1 ≠ 0 := fun h0 => hc (by simp [h0])
+        exact hCont nextQ nx0 nx1 nx2 nx3 ny0 ny1 ny2 ny3 nz0 nz1 nz2 nz3 nt0 nt1 nt2 nt3
+          hpos hnextB hptNext hauxStep
+    · tactic =>
+        have h0 : rem - 1 = 0 := by
+          simpa [Nat.mod_eq_of_lt (by omega : rem - 1 < 2 ^ 64)] using congrArg BitVec.toNat hc
+        rw [h0, edScalarmultAux] at hauxStep
+        exact hauxStep ▸ hptNext
 
 /-- Correctness of `ed25519_scalarmult(out128, scalar32, pt128)`. -/
 theorem ed25519Scalarmult_correct (Γ : Env)
@@ -656,7 +667,7 @@ theorem ed25519Scalarmult_correct (Γ : Env)
     ?_ ?_ ?_
   · rintro B ⟨fx0, fx1, fx2, fx3, fy0, fy1, fy2, fy3, fz0, fz1, fz2, fz3, ft0, ft1, ft2, ft3, ⟨⟩⟩
       mf ⟨outC, houtC, hpt, hmf⟩
-    t_wp_unfold
+    dsimp only [Blocks.get_here]
     obtain ⟨a, b, c, d, ha, hb, hc, hd, _, hsplit⟩ := array64_split_16 out128 outC houtC
     rw [hsplit] at hmf
     refine store128K_of_chunks (R := pointMemAt pt P ⋆ R) ha hb hc hd (by fperm hmf) hpt _
@@ -664,7 +675,7 @@ theorem ed25519Scalarmult_correct (Γ : Env)
   · rintro B L rem ⟨qx0, qx1, qx2, qx3, qy0, qy1, qy2, qy3,
                     qz0, qz1, qz2, qz3, qt0, qt1, qt2, qt3, remBv, ⟨⟩⟩
       mi hB hL ⟨curQ, outC, rfl, h1, h256, houtC, hqb, hptQ, haux, hmi⟩
-    t_wp_unfold
+    dsimp only [Blocks.get_here]
     obtain ⟨a, b, c, d, ha, hb, hc, hd, _, hsplit⟩ := array64_split_16 out128 outC houtC
     rw [hsplit] at hmi
     refine store128K_of_chunks (R := pointMemAt pt P ⋆ R) ha hb hc hd (by fperm hmi) hptQ _
@@ -695,12 +706,13 @@ theorem ed25519Scalarmult_correct (Γ : Env)
           ⟨nextQ, outC3, rfl, by omega, by omega, houtC3, hnextB, hptNext, hauxStep, hm3'⟩)
       (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hptFin =>
         hB _ m3 ⟨outC3, houtC3, hptFin, hm3'⟩)
-  · intro B L hB hL; t_wp_unfold
-    refine hL 256 _ m ⟨edPointNeutral, out0, rfl, by decide, by decide, houtLen,
-      edPointNeutral_bounds, ptLimbsOk_neutral, rfl, hinM⟩
+  · intro B L hB hL
+    sym => fsteps_nogrp; tactic =>
+      refine hL 256 _ m ⟨edPointNeutral, out0, rfl, by decide, by decide, houtLen,
+        edPointNeutral_bounds, ptLimbsOk_neutral, rfl, hinM⟩
 
 /-- Correctness of `ed25519_scalarmult_base_raw(out32, k0..k3)`. -/
-theorem ed25519ScalarmultBaseRaw_correct (Γ : Env)
+private theorem ed25519ScalarmultBaseRaw_correct (Γ : Env)
     (hSqr : ∀ args m Q X, X25519.feSqrSpec args m Q X →
       Γ "fe_sqr" [i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X)
     (hMul : ∀ args m Q X, X25519.feMulPtSpec args m Q X →
@@ -734,14 +746,14 @@ theorem ed25519ScalarmultBaseRaw_correct (Γ : Env)
     ?_ ?_ ?_
   · rintro B ⟨fx0, fx1, fx2, fx3, fy0, fy1, fy2, fy3, fz0, fz1, fz2, fz3,
       _ft0, _ft1, _ft2, _ft3, ⟨⟩⟩ mf ⟨hx, _, hy, _, hz, _, htmp⟩
-    t_wp_unfold; rcases htmp with ⟨outF, houtF, hmf⟩
+    dsimp only [Blocks.get_here]; rcases htmp with ⟨outF, houtF, hmf⟩
     refine edEncodePointK_wp hInv hMul houtF hmf fx0 fx1 fx2 fx3 fy0 fy1 fy2 fy3
       fz0 fz1 fz2 fz3 hx hy hz _ fun ws mf' hws hbytes hmf' => ?_
     exact wp_ret _ ▸ hQ ws mf' hws hbytes hmf'
   · rintro B L rem ⟨qx0, qx1, qx2, qx3, qy0, qy1, qy2, qy3,
                     qz0, qz1, qz2, qz3, qt0, qt1, qt2, qt3, remBv, ⟨⟩⟩
       mi hB hL ⟨curQ, rfl, h1, h256, hqb, hptQ, haux, htmp⟩
-    t_wp_unfold
+    dsimp only [Blocks.get_here]
     refine edPointDoubleK_wp hSqr hMul hAdd hSub htmp qx0 qx1 qx2 qx3 qy0 qy1 qy2 qy3
       qz0 qz1 qz2 qz3 hptQ.1 hptQ.2.1 hptQ.2.2.1 hptQ.2.2.2.1 hptQ.2.2.2.2.1 hptQ.2.2.2.2.2.1 _
       fun q2x0 q2x1 q2x2 q2x3 q2y0 q2y1 q2y2 q2y3 q2z0 q2z1 q2z2 q2z3 q2t0 q2t1 q2t2 q2t3
@@ -764,9 +776,10 @@ theorem ed25519ScalarmultBaseRaw_correct (Γ : Env)
       (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hptFin =>
         hB _ m2 ⟨hptFin.1, hptFin.2.1, hptFin.2.2.1, hptFin.2.2.2.1,
           hptFin.2.2.2.2.1, hptFin.2.2.2.2.2.1, htmp2⟩)
-  · intro _ L _ hL; t_wp_unfold
-    refine hL 256 _ m ⟨edPointNeutral, rfl, by decide, by decide, edPointNeutral_bounds,
-      ptLimbsOk_neutral, rfl, ⟨out0, houtLen, hm⟩⟩
+  · intro _ L _ hL
+    sym => fsteps_nogrp; tactic =>
+      refine hL 256 _ m ⟨edPointNeutral, rfl, by decide, by decide, edPointNeutral_bounds,
+        ptLimbsOk_neutral, rfl, ⟨out0, houtLen, hm⟩⟩
 
 /-- Correctness of `ed25519_scalarmult_base(out32, scalar32)`. -/
 theorem ed25519ScalarmultBase_correct (Γ : Env)
@@ -883,7 +896,7 @@ private theorem barrett_w6_lt {a b c d e f g : BitVec 64} {q : Nat}
   have hM384 : (2 : Nat) ^ 256 * 2 ^ 128 = 2 ^ 384 := pow2_add_eq 256 128 384 rfl
   have h1 := Nat.mul_lt_mul_of_le_of_lt (Nat.le_of_lt ha188) hmu256
     (Nat.mul_pos (Nat.two_pow_pos 128) (Nat.two_pow_pos 60))
-  rw [show (2 : Nat) ^ 128 * 2 ^ 60 * 2 ^ 256 = (2 ^ 256 * 2 ^ 128) * 2 ^ 60 by ac_rfl,
+  rw [show (2 : Nat) ^ 128 * 2 ^ 60 * 2 ^ 256 = (2 ^ 256 * 2 ^ 128) * 2 ^ 60 by decide,
     hM384] at h1
   have hle : 2 ^ 384 * g.toNat ≤ limbsVal [a, b, c, d, e, f, g] := by simp only [limbsVal]; omega
   exact Nat.lt_of_mul_lt_mul_left (Nat.lt_of_le_of_lt (by rwa [hprod] at hle) h1)
@@ -903,7 +916,7 @@ private theorem edScalarReduce8K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   refine add4K_spec x0 x1 x2 x3 p0 q1 q2 q3 _ fun r1_0 r1_1 r1_2 r1_3 c3 hc3 => ?_
   refine wp_addc _ _ _ _ fun r1_4 c4 hc4 => ?_
   refine wp_addc _ _ _ _ fun r1_5 c5 hc5 => ?_
-  t_wp_unfold; dsimp only [Arg.val] at hp hq hc3 hc4 hc5 ⊢
+  rw [wp_let_select_eq]; dsimp only [Arg.val] at hp hq hc3 hc4 hc5 ⊢
   rw [edR_limbs] at hp hq
   let Xv := limbsVal [x0, x1, x2, x3, x4, x5, x6, x7]
   let r1 := Xv % 2 ^ 384 + (Xv / 2 ^ 384) * edR384
@@ -1011,7 +1024,7 @@ theorem ed25519ScalarReduce_correct (Γ : Env) :
   subst hxlo; subst hxhi
   refine load4K_spec x0 x1 x2 x3 (R := array64 (pin64 + 32#64) [x4, x5, x6, x7] ⋆ R2)
     (by fperm hm2) ?_
-  t_wp_unfold
+  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
   refine load4K_spec x4 x5 x6 x7 (R := array64 pin64 [x0, x1, x2, x3] ⋆ R2) (by fperm hm2) ?_
   refine edScalarReduce8K_wp x0 x1 x2 x3 x4 x5 x6 x7 _ fun r0 r1 r2 r3 hr => ?_
   refine store4K_spec hout hm fun mf hmf => ?_
@@ -1149,28 +1162,32 @@ private theorem wrap2BufCheckK_correct {Γ : Env} (req0 reqOut : Nat) (callee : 
   rintro ⟨p0, l0, p1, l1, pout, lout, ⟨⟩⟩ m Q X
     ⟨in0Bs, in1Bs, out0Bs, R, hn0, hn1, hnout, hextra, hm, hl0, hl1, hlout, hQ⟩
   subst hl0; subst hl1; subst hlout
-  unfold Func.spec wrap2BufCheckK; dsimp only [Func.wp]; t_wp_unfold
+  unfold Func.spec wrap2BufCheckK; dsimp only [Func.wp]
   have hc0 : BitVec.ofNat 64 in0Bs.length = BitVec.ofNat 64 req0 ↔ in0Bs.length = req0 :=
     bv64_ofNat_eq_iff hn0 hreq0
   have hcOut : BitVec.ofNat 64 out0Bs.length = BitVec.ofNat 64 reqOut ↔
       out0Bs.length = reqOut :=
     bv64_ofNat_eq_iff hnout hreqOut
-  refine ⟨fun h0t => ⟨fun hOt => ?_, fun hOf => ?_⟩, fun h0f => ?_⟩
-  · have hlen0 : in0Bs.length = req0 := hc0.mp h0t
-    have hlenOut : out0Bs.length = reqOut := hcOut.mp hOt
-    refine wp_call_of_spec _ _ (hcall p0 p1 pout in0Bs in1Bs out0Bs R m _ X hlen0 hlenOut
-      hextra hm fun m' hm' hlenEq => ?_)
-    rw [wp_ret]
-    exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
-      (by simp [hlen0, hlenOut]) (fun _ => rfl) (by simp) hm'
-  · have hlenOut : out0Bs.length ≠ reqOut := fun h => hOf (hcOut.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun ⟨_, h2, _⟩ => False.elim (hlenOut h2)⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
-  · have hlen0 : in0Bs.length ≠ req0 := fun h => h0f (hc0.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun ⟨h1, _, _⟩ => False.elim (hlen0 h1)⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hlen0 : in0Bs.length = req0 := hc0.mp (by assumption)
+        have hlenOut : out0Bs.length = reqOut := hcOut.mp (by assumption)
+        refine wp_call_of_spec _ _ (hcall p0 p1 pout in0Bs in1Bs out0Bs R m _ X hlen0 hlenOut
+          hextra hm fun m' hm' hlenEq => ?_)
+        rw [wp_ret]
+        exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
+          (by simp [hlen0, hlenOut]) (fun _ => rfl) (by simp) hm'
+    · tactic =>
+        have hlenOut : out0Bs.length ≠ reqOut := fun h => hc (hcOut.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun ⟨_, h2, _⟩ => False.elim (hlenOut h2)⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hlen0 : in0Bs.length ≠ req0 := fun h => hc (hc0.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun ⟨h1, _, _⟩ => False.elim (hlen0 h1)⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 private theorem wrap3BufCheckK_correct {Γ : Env} (req0 req1 reqOut : Nat) (callee : Sym)
     (hreq0 : req0 < 2 ^ 64) (hreq1 : req1 < 2 ^ 64) (hreqOut : reqOut < 2 ^ 64)
@@ -1188,7 +1205,7 @@ private theorem wrap3BufCheckK_correct {Γ : Env} (req0 req1 reqOut : Nat) (call
   rintro ⟨p0, l0, p1, l1, pout, lout, ⟨⟩⟩ m Q X
     ⟨in0Bs, in1Bs, out0Bs, R, hn0, hn1, hnout, hextra, hm, hl0, hl1, hlout, hQ⟩
   subst hl0; subst hl1; subst hlout
-  unfold Func.spec wrap3BufCheckK; dsimp only [Func.wp]; t_wp_unfold
+  unfold Func.spec wrap3BufCheckK; dsimp only [Func.wp]
   have hc0 : BitVec.ofNat 64 in0Bs.length = BitVec.ofNat 64 req0 ↔ in0Bs.length = req0 :=
     bv64_ofNat_eq_iff hn0 hreq0
   have hc1 : BitVec.ofNat 64 in1Bs.length = BitVec.ofNat 64 req1 ↔ in1Bs.length = req1 :=
@@ -1196,26 +1213,33 @@ private theorem wrap3BufCheckK_correct {Γ : Env} (req0 req1 reqOut : Nat) (call
   have hcOut : BitVec.ofNat 64 out0Bs.length = BitVec.ofNat 64 reqOut ↔
       out0Bs.length = reqOut :=
     bv64_ofNat_eq_iff hnout hreqOut
-  refine ⟨fun h0t => ⟨fun h1t => ⟨fun hOt => ?_, fun hOf => ?_⟩, fun h1f => ?_⟩, fun h0f => ?_⟩
-  · have hlen0 := hc0.mp h0t; have hlen1 := hc1.mp h1t; have hlenOut := hcOut.mp hOt
-    refine wp_call_of_spec _ _
-      (hcall p0 p1 pout in0Bs in1Bs out0Bs R m _ X hlen0 hlen1 hlenOut hextra hm
-        fun m' hm' hlenEq => ?_)
-    rw [wp_ret]
-    exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
-      (by simp [hlen0, hlen1, hlenOut]) (fun _ => rfl) (by simp) hm'
-  · have hne : out0Bs.length ≠ reqOut := fun h => hOf (hcOut.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
-  · have hne : in1Bs.length ≠ req1 := fun h => h1f (hc1.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
-  · have hne : in0Bs.length ≠ req0 := fun h => h0f (hc0.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hlen0 := hc0.mp (by assumption)
+        have hlen1 := hc1.mp (by assumption)
+        have hlenOut := hcOut.mp (by assumption)
+        refine wp_call_of_spec _ _
+          (hcall p0 p1 pout in0Bs in1Bs out0Bs R m _ X hlen0 hlen1 hlenOut hextra hm
+            fun m' hm' hlenEq => ?_)
+        rw [wp_ret]
+        exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
+          (by simp [hlen0, hlen1, hlenOut]) (fun _ => rfl) (by simp) hm'
+    · tactic =>
+        have hne : out0Bs.length ≠ reqOut := fun h => hc (hcOut.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hne : in1Bs.length ≠ req1 := fun h => hc (hc1.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hne : in0Bs.length ≠ req0 := fun h => hc (hc0.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 theorem bytes32_4words_of_At {p : BitVec 64} {bs : List UInt8} (h : bs.length = 32) :
     ∃ ws : List (BitVec 64), ws.length = 4 ∧ limbsVal ws = leBytesToNat bs ∧
@@ -1397,40 +1421,44 @@ theorem ed25519PointDecodeBytes_correct (Γ : Env)
   rintro ⟨pin, l0, p1, l1, pout, lout, ⟨⟩⟩ m Q X
     ⟨in0Bs, in1Bs, out0Bs, R, hn0, hn1, hnout, hm, hl0, hl1, hlout, hQ⟩
   subst hl0; subst hl1; subst hlout
-  unfold Func.spec ed25519PointDecodeBytesProg; dsimp only [Func.wp]; t_wp_unfold
+  unfold Func.spec ed25519PointDecodeBytesProg; dsimp only [Func.wp]
   have hc0 : BitVec.ofNat 64 in0Bs.length = 32#64 ↔ in0Bs.length = 32 :=
     bv64_ofNat_eq_iff hn0 (by decide)
   have hcOut : BitVec.ofNat 64 out0Bs.length = 128#64 ↔ out0Bs.length = 128 :=
     bv64_ofNat_eq_iff hnout (by decide)
-  refine ⟨fun h0t => ⟨fun hOt => ?_, fun hOf => ?_⟩, fun h0f => ?_⟩
-  · have h0 := hc0.mp h0t; have hOut := hcOut.mp hOt
-    obtain ⟨inWs, hinLen, _, hinB, hinAt⟩ := bytes32_4words_of_At (p := pin) h0
-    obtain ⟨out0, houtLen, _, houtAt⟩ := eq_At_to_array64_16 (p := pout) hOut
-    rw [houtAt] at hm
-    refine wp_call_of_spec _ _ ?_
-    dsimp only [vals, Arg.val]
-    refine hCallee _ m _ X ⟨in0Bs, inWs, out0,
-      Eq (in0Bs.At pin) ⋆ Eq (in1Bs.At p1) ⋆ R, hinLen, hinB.symm, houtLen,
-      by fperm hm, ⟨array64 pout out0 ⋆ Eq (in1Bs.At p1) ⋆ R, by rw [← hinAt]; fperm hm⟩,
-      fun rc m' hmatch => ?_⟩
-    dsimp only; rw [wp_ret]
-    cases hd : edPointDecode in0Bs with
-    | none =>
-      rw [hd] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
-      exact hQ 0#64 (extPointBytes edPointNeutral) m' (by simp [extPointBytes_length, hOut])
-        (Or.inl rfl) (fun _ => by rw [hd]; exact ⟨rfl, rfl⟩)
-        (fun hneg => absurd ⟨h0, hOut⟩ hneg) (by fperm (pointMemAt_to_extPointBytes_sep hm'))
-    | some P =>
-      rw [hd] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
-      exact hQ 1#64 (extPointBytes P) m' (by simp [extPointBytes_length, hOut])
-        (Or.inr rfl) (fun _ => by rw [hd]; exact ⟨rfl, rfl⟩)
-        (fun hneg => absurd ⟨h0, hOut⟩ hneg) (by fperm (pointMemAt_to_extPointBytes_sep hm'))
-  · have hne : out0Bs.length ≠ 128 := fun h => hOf (hcOut.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl) (fun h => absurd h.2 hne) (fun _ => ⟨rfl, rfl⟩)
-      (by fperm hm)
-  · have hne : in0Bs.length ≠ 32 := fun h => h0f (hc0.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl) (fun h => absurd h.1 hne) (fun _ => ⟨rfl, rfl⟩)
-      (by fperm hm)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have h0 := hc0.mp (by assumption); have hOut := hcOut.mp (by assumption)
+        obtain ⟨inWs, hinLen, _, hinB, hinAt⟩ := bytes32_4words_of_At (p := pin) h0
+        obtain ⟨out0, houtLen, _, houtAt⟩ := eq_At_to_array64_16 (p := pout) hOut
+        rw [houtAt] at hm
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        refine hCallee _ m _ X ⟨in0Bs, inWs, out0,
+          Eq (in0Bs.At pin) ⋆ Eq (in1Bs.At p1) ⋆ R, hinLen, hinB.symm, houtLen,
+          by fperm hm, ⟨array64 pout out0 ⋆ Eq (in1Bs.At p1) ⋆ R, by rw [← hinAt]; fperm hm⟩,
+          fun rc m' hmatch => ?_⟩
+        dsimp only; rw [wp_ret]
+        cases hd : edPointDecode in0Bs with
+        | none =>
+          rw [hd] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
+          exact hQ 0#64 (extPointBytes edPointNeutral) m' (by simp [extPointBytes_length, hOut])
+            (Or.inl rfl) (fun _ => by rw [hd]; exact ⟨rfl, rfl⟩)
+            (fun hneg => absurd ⟨h0, hOut⟩ hneg) (by fperm (pointMemAt_to_extPointBytes_sep hm'))
+        | some P =>
+          rw [hd] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
+          exact hQ 1#64 (extPointBytes P) m' (by simp [extPointBytes_length, hOut])
+            (Or.inr rfl) (fun _ => by rw [hd]; exact ⟨rfl, rfl⟩)
+            (fun hneg => absurd ⟨h0, hOut⟩ hneg) (by fperm (pointMemAt_to_extPointBytes_sep hm'))
+    · tactic =>
+        have hne : out0Bs.length ≠ 128 := fun h => hc (hcOut.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl) (fun h => absurd h.2 hne) (fun _ => ⟨rfl, rfl⟩)
+          (by fperm hm)
+    · tactic =>
+        have hne : in0Bs.length ≠ 32 := fun h => hc (hc0.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl) (fun h => absurd h.1 hne) (fun _ => ⟨rfl, rfl⟩)
+          (by fperm hm)
 
 /-- Correctness of `ed25519_scalar_muladd_bytes`. -/
 theorem ed25519ScalarMuladdBytes_correct (Γ : Env)
@@ -1441,56 +1469,65 @@ theorem ed25519ScalarMuladdBytes_correct (Γ : Env)
   rintro ⟨p0, l0, p1, l1, pout, lout, ⟨⟩⟩ m Q X
     ⟨in0Bs, in1Bs, out0Bs, R, hn0, hn1, hnout, _, hm, hl0, hl1, hlout, hQ⟩
   subst hl0; subst hl1; subst hlout
-  unfold Func.spec ed25519ScalarMuladdBytesProg; dsimp only [Func.wp]; t_wp_unfold
+  unfold Func.spec ed25519ScalarMuladdBytesProg; dsimp only [Func.wp]
   have hc0 : BitVec.ofNat 64 in0Bs.length = 32#64 ↔ in0Bs.length = 32 :=
     bv64_ofNat_eq_iff hn0 (by decide)
   have hc1 : BitVec.ofNat 64 in1Bs.length = 64#64 ↔ in1Bs.length = 64 :=
     bv64_ofNat_eq_iff hn1 (by decide)
   have hcOut : BitVec.ofNat 64 out0Bs.length = 32#64 ↔ out0Bs.length = 32 :=
     bv64_ofNat_eq_iff hnout (by decide)
-  refine ⟨fun h0t => ⟨fun h1t => ⟨fun hOt => ?_, fun hOf => ?_⟩, fun h1f => ?_⟩, fun h0f => ?_⟩
-  · have h0 := hc0.mp h0t; have h1 := hc1.mp h1t; have hOut := hcOut.mp hOt
-    let bBs := in1Bs.take 32; let cBs := in1Bs.drop 32
-    have hbLen : bBs.length = 32 := by simp [bBs, List.length_take, h1]
-    have hcLen : cBs.length = 32 := by simp [cBs, List.length_drop, h1]
-    have hsplitIn1 : Eq (in1Bs.At p1) = Eq (bBs.At p1) ⋆ Eq (cBs.At (p1 + 32#64)) := by
-      have hcat : in1Bs = bBs ++ cBs := (List.take_append_drop 32 in1Bs).symm
-      have heq := eq_append_At p1 bBs cBs (by rw [hbLen, hcLen]; decide)
-      rw [← hcat, hbLen] at heq; exact heq
-    obtain ⟨as, hasLen, _, hasB, hasAt⟩ := bytes32_4words_of_At (p := p0) h0
-    obtain ⟨bs, hbsLen, _, hbsB, hbsAt⟩ := bytes32_4words_of_At (p := p1) hbLen
-    obtain ⟨cs, hcsLen, _, hcsB, hcsAt⟩ := bytes32_4words_of_At (p := p1 + 32#64) hcLen
-    obtain ⟨out0, houtLen, _, _, houtAt⟩ := bytes32_4words_of_At (p := pout) hOut
-    have hm1 : (array64 p0 as ⋆ array64 p1 bs ⋆ array64 (p1 + 32#64) cs ⋆
-        array64 pout out0 ⋆ R) m := by
-      have hm0 := hm; rw [hsplitIn1, hasAt, hbsAt, hcsAt, houtAt] at hm0; fperm hm0
-    refine wp_call_of_spec _ _ ?_
-    dsimp only [vals, Arg.val]
-    refine hCallee _ m _ X ⟨as, bs, cs, out0,
-      Eq (in0Bs.At p0) ⋆ Eq (in1Bs.At p1) ⋆ R, hasLen, hbsLen, hcsLen, houtLen,
-      by rw [← houtAt]; fperm hm,
-      ⟨hasLen, ⟨array64 p1 bs ⋆ array64 (p1 + 32#64) cs ⋆ array64 pout out0 ⋆ R, by fperm hm1⟩⟩,
-      ⟨hbsLen, ⟨array64 p0 as ⋆ array64 (p1 + 32#64) cs ⋆ array64 pout out0 ⋆ R, by fperm hm1⟩⟩,
-      ⟨hcsLen, ⟨array64 p0 as ⋆ array64 p1 bs ⋆ array64 pout out0 ⋆ R, by fperm hm1⟩⟩,
-      fun rs m' hrs hres hm' => ?_⟩
-    dsimp only; rw [wp_ret]
-    have hfit : 8 * rs.length ≤ 2 ^ 64 := by rw [hrs]; decide
-    rw [array64_eq_bytes_pred pout rs hfit, hres, hasB, hbsB, hcsB] at hm'
-    exact hQ 1#64 (edScalarMulAddBytes in0Bs bBs cBs) m'
-      (by simp [edScalarMulAddBytes, natToLEBytes_length, hOut]) (Or.inr rfl)
-      (by simp [h0, h1, hOut]) (fun _ => rfl) (by simp) (by fperm hm')
-  · have hne : out0Bs.length ≠ 32 := fun h => hOf (hcOut.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
-  · have hne : in1Bs.length ≠ 64 := fun h => h1f (hc1.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
-  · have hne : in0Bs.length ≠ 32 := fun h => h0f (hc0.mpr h)
-    exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-      ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
-      (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have h0 := hc0.mp (by assumption)
+        have h1 := hc1.mp (by assumption)
+        have hOut := hcOut.mp (by assumption)
+        let bBs := in1Bs.take 32; let cBs := in1Bs.drop 32
+        have hbLen : bBs.length = 32 := by simp [bBs, List.length_take, h1]
+        have hcLen : cBs.length = 32 := by simp [cBs, List.length_drop, h1]
+        have hsplitIn1 : Eq (in1Bs.At p1) = Eq (bBs.At p1) ⋆ Eq (cBs.At (p1 + 32#64)) := by
+          have hcat : in1Bs = bBs ++ cBs := (List.take_append_drop 32 in1Bs).symm
+          have heq := eq_append_At p1 bBs cBs (by rw [hbLen, hcLen]; decide)
+          rw [← hcat, hbLen] at heq; exact heq
+        obtain ⟨as, hasLen, _, hasB, hasAt⟩ := bytes32_4words_of_At (p := p0) h0
+        obtain ⟨bs, hbsLen, _, hbsB, hbsAt⟩ := bytes32_4words_of_At (p := p1) hbLen
+        obtain ⟨cs, hcsLen, _, hcsB, hcsAt⟩ := bytes32_4words_of_At (p := p1 + 32#64) hcLen
+        obtain ⟨out0, houtLen, _, _, houtAt⟩ := bytes32_4words_of_At (p := pout) hOut
+        have hm1 : (array64 p0 as ⋆ array64 p1 bs ⋆ array64 (p1 + 32#64) cs ⋆
+            array64 pout out0 ⋆ R) m := by
+          have hm0 := hm; rw [hsplitIn1, hasAt, hbsAt, hcsAt, houtAt] at hm0; fperm hm0
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        refine hCallee _ m _ X ⟨as, bs, cs, out0,
+          Eq (in0Bs.At p0) ⋆ Eq (in1Bs.At p1) ⋆ R, hasLen, hbsLen, hcsLen, houtLen,
+          by rw [← houtAt]; fperm hm,
+          ⟨hasLen, ⟨array64 p1 bs ⋆ array64 (p1 + 32#64) cs ⋆ array64 pout out0 ⋆ R,
+            by fperm hm1⟩⟩,
+          ⟨hbsLen, ⟨array64 p0 as ⋆ array64 (p1 + 32#64) cs ⋆ array64 pout out0 ⋆ R,
+            by fperm hm1⟩⟩,
+          ⟨hcsLen, ⟨array64 p0 as ⋆ array64 p1 bs ⋆ array64 pout out0 ⋆ R, by fperm hm1⟩⟩,
+          fun rs m' hrs hres hm' => ?_⟩
+        dsimp only; rw [wp_ret]
+        have hfit : 8 * rs.length ≤ 2 ^ 64 := by rw [hrs]; decide
+        rw [array64_eq_bytes_pred pout rs hfit, hres, hasB, hbsB, hcsB] at hm'
+        exact hQ 1#64 (edScalarMulAddBytes in0Bs bBs cBs) m'
+          (by simp [edScalarMulAddBytes, natToLEBytes_length, hOut]) (Or.inr rfl)
+          (by simp [h0, h1, hOut]) (fun _ => rfl) (by simp) (by fperm hm')
+    · tactic =>
+        have hne : out0Bs.length ≠ 32 := fun h => hc (hcOut.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hne : in1Bs.length ≠ 64 := fun h => hc (hc1.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
+    · tactic =>
+        have hne : in0Bs.length ≠ 32 := fun h => hc (hc0.mpr h)
+        exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
+          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
+          (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 private theorem ed25519Mod_checkAcyclic : ed25519Mod.checkAcyclic = true := by decide
 
