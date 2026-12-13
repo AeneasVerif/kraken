@@ -1,0 +1,49 @@
+License Notice for LeanQbe/T/Examples/BRep/adapters/solvespace/
+================================================================
+
+This directory contains two distinct categories of files with different
+licensing obligations:
+
+1. Clean-Room LeanQbe Integration Files — Apache-2.0 (see repository root LICENSE)
+---------------------------------------------------------------------------------
+The following files are original clean-room works authored for the LeanQbe
+Verified Exact B-Rep kernel and are licensed under the Apache License, Version
+2.0 (consistent with the repository root LICENSE and per-file headers):
+
+  - cag_bridge.h
+  - cag_bridge.cpp
+  - cag_sketch_builders.h
+  - cag_sketch_builders.cpp
+  - cag_sketch_internal.h
+  - cag_sketch_extrude.inc
+  - cag_sketch_lathe.inc
+  - cag_sketch_transforms.inc
+  - verified_interactive_test.cpp
+  - include/
+  - studio/slvs_studio_worker.cpp
+  - studio/slvs_web_studio.py
+  - build_solvespace.sh
+  - Makefile
+  - README.md
+
+2. Upstream SolveSpace Patch & Linked Binaries — GPL-3.0-or-later
+-----------------------------------------------------------------
+The following file is a derivative unified diff against upstream SolveSpace
+(https://github.com/solvespace/solvespace, pinned commit
+01c8e8832613d4ab7574dd0628e64bd4512e4d55), which is licensed under the GNU
+General Public License, Version 3 or later (GPL-3.0-or-later):
+
+  - solvespace_verified_brep.patch
+
+Accordingly:
+  - `solvespace_verified_brep.patch` is distributed under GPL-3.0-or-later.
+  - Any compiled binary or library resulting from applying this patch and
+    linking the Apache-2.0 clean-room files or `runtime/` against upstream
+    SolveSpace (such as `solvespace`, `solvespace-cli`,
+    `verified_interactive_test`, `slvs_studio_worker`, or `srf_ab_benchmark`)
+    is governed as a whole by the GPL-3.0-or-later license. Apache-2.0 is
+    one-way compatible with GPLv3 (see https://www.gnu.org/licenses/license-list.html#apache2).
+
+No upstream SolveSpace GPLv3 source files or compiled binaries are checked into
+this repository; `build_solvespace.sh` fetches or reads upstream SolveSpace
+externally at build time.

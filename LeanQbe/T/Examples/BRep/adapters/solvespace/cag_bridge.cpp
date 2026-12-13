@@ -1,8 +1,185 @@
 #include "cag_bridge.h"
+#include "cag_sketch_builders.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace SolveSpace {
+
+BrepCtx &CagThreadLocalCtx() {
+    thread_local struct CtxHolder {
+        BrepCtx ctx;
+        CtxHolder() { brep_ctx_init(&ctx, 0ULL); }
+    } holder;
+    return holder.ctx;
+}
+
+static void apply_face_meta_to_shell(BrepShell *sh, Group *g, Sketch *sketch,
+                                     const std::vector<CagFaceMeta> &metas) {
+    u32 packed_col = g ? g->color.ToARGB32() : RGBi(180, 180, 180).ToARGB32();
+    u32 gtag = g ? g->h.v : 0u;
+    for (u32 i = 0; i < sh->n_faces; i++) {
+        sh->faces[i].user_color = packed_col;
+        sh->faces[i].user_tag   = gtag;
+    }
+    if (!g) return;
+    for (const CagFaceMeta &m : metas) {
+        if (m.face_idx >= sh->n_faces) continue;
+        hEntity face = Entity::NO_ENTITY;
+        switch (m.role) {
+            case CagFaceRole::EXTRUDE_BOTTOM:
+                face = g->Remap(Entity::NO_ENTITY, Group::REMAP_BOTTOM);
+                break;
+            case CagFaceRole::EXTRUDE_TOP:
+                face = g->Remap(Entity::NO_ENTITY, Group::REMAP_TOP);
+                break;
+            case CagFaceRole::EXTRUDE_SIDE:
+            case CagFaceRole::LATHE_SIDE:
+                if (m.src_entity != 0u) {
+                    face = g->Remap(hEntity{m.src_entity}, Group::REMAP_LINE_TO_FACE);
+                }
+                break;
+            case CagFaceRole::REVOLVE_START:
+                face = g->Remap(Entity::NO_ENTITY, Group::REMAP_LATHE_START);
+                break;
+            case CagFaceRole::REVOLVE_END:
+                face = g->Remap(Entity::NO_ENTITY, Group::REMAP_LATHE_END);
+                break;
+            case CagFaceRole::UNKNOWN:
+                break;
+        }
+        if (face != Entity::NO_ENTITY && (!sketch || sketch->entity.FindByIdNoOops(face) != nullptr)) {
+            sh->faces[m.face_idx].user_face_entity = (u64)face.v;
+        }
+    }
+}
+
+static std::shared_ptr<CagShell> default_extrude_arc_hook(
+    const SBezierLoopSet &sbls, Vector tbot, Vector ttop, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason)
+{
+    CagSnapConfig cfg;
+    if (!snap_rational) cfg.coord_tol = 0.0;
+    auto out = std::make_shared<CagShell>();
+    std::vector<CagFaceMeta> metas;
+    if (!CagMakeExtrudeFromLoopSetEx(&sbls, tbot, ttop, out.get(), cfg, &metas)) {
+        if (reason) *reason = "arc_of_circle_extrude_failed";
+        return nullptr;
+    }
+    for (u32 h = 0; h < out->sh.n_hes; h++) {
+        if (out->sh.hes[h].twin_he == UINT32_MAX) {
+            if (reason) *reason = "arc_extrude_non_watertight";
+            return nullptr;
+        }
+    }
+    apply_face_meta_to_shell(&out->sh, g, sketch, metas);
+    return out;
+}
+
+static std::shared_ptr<CagShell> default_lathe_revolve_hook(
+    const SBezierLoopSet &sbls, Vector pt, Vector axis,
+    double angles, double anglef, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason)
+{
+    CagSnapConfig cfg;
+    if (!snap_rational) cfg.coord_tol = 0.0;
+    auto out = std::make_shared<CagShell>();
+    std::vector<CagFaceMeta> metas;
+    if (!CagMakeLatheFromLoopSet(&sbls, pt, axis, out.get(), angles, anglef, cfg, &metas)) {
+        if (reason) *reason = "lathe_revolve_unsupported";
+        return nullptr;
+    }
+    for (u32 h = 0; h < out->sh.n_hes; h++) {
+        if (out->sh.hes[h].twin_he == UINT32_MAX) {
+            if (reason) *reason = "lathe_revolve_non_watertight";
+            return nullptr;
+        }
+    }
+    apply_face_meta_to_shell(&out->sh, g, sketch, metas);
+    return out;
+}
+
+static std::shared_ptr<CagShell> default_step_repeat_hook(
+    const CagShell &src, Group *g, Sketch *sketch, std::string *reason)
+{
+    if (!g || !sketch || !src.initialized) {
+        if (reason) *reason = "step_repeat_invalid_input";
+        return nullptr;
+    }
+    int n = (int)g->valA;
+    if (n < 1) {
+        if (reason) *reason = "step_repeat_empty";
+        return nullptr;
+    }
+    CagStepRepeatSpec spec;
+    spec.is_rotate  = (g->type == Group::Type::ROTATE);
+    spec.count      = n;
+    spec.one_sided  = (g->subtype == Group::Subtype::ONE_SIDED);
+    spec.skip_first = (spec.one_sided && g->skipFirst);
+    if (!spec.is_rotate) {
+        spec.delta = sketch->VectorFrom(g->h.param(0), g->h.param(1), g->h.param(2)).ScaledBy(2.0);
+    } else {
+        spec.center         = sketch->VectorFrom(g->h.param(0), g->h.param(1), g->h.param(2));
+        spec.step_angle_rad = sketch->GetParam(g->h.param(3))->val * 2.0;
+        spec.axis           = sketch->VectorFrom(g->h.param(4), g->h.param(5), g->h.param(6));
+    }
+
+    std::vector<CagShell> insts;
+    if (!CagBuildStepAndRepeatInstances(src, spec, &insts) || insts.empty()) {
+        if (reason) *reason = "step_repeat_build_failed";
+        return nullptr;
+    }
+    // Remap face hEntities on each transformed copy matching Group::GenerateForStepAndRepeat
+    int a0 = (spec.one_sided && spec.skip_first) ? 1 : 0;
+    int total_n = n + a0;
+    for (size_t idx = 0; idx < insts.size(); idx++) {
+        int a = a0 + (int)idx;
+        int remap = (a == total_n - 1) ? Group::REMAP_LAST : a;
+        for (u32 fi = 0; fi < insts[idx].sh.n_faces; fi++) {
+            u64 fe = insts[idx].sh.faces[fi].user_face_entity;
+            if (fe != 0ULL) {
+                hEntity mapped = g->Remap(hEntity{(uint32_t)fe}, remap);
+                if (sketch->entity.FindByIdNoOops(mapped) != nullptr) {
+                    insts[idx].sh.faces[fi].user_face_entity = (u64)mapped.v;
+                }
+            }
+        }
+    }
+
+    Group *srcg = sketch->GetGroup(g->opA);
+    auto out = std::make_shared<CagShell>();
+    if (srcg && srcg->meshCombine == Group::CombineAs::ASSEMBLE) {
+        *out = std::move(insts[0]);
+        for (size_t i = 1; i < insts.size(); i++) {
+            CagShell next;
+            if (brep_shell_assemble(&next.sh, &out->sh, &insts[i].sh) != BREP_OK) {
+                if (reason) *reason = "step_repeat_assemble_failed";
+                return nullptr;
+            }
+            next.initialized = true;
+            *out = std::move(next);
+        }
+        return out;
+    }
+
+    BrepCtx &ctx = CagThreadLocalCtx();
+    CagStepRepeatStats stats;
+    if (!CagStepAndRepeatUnion(&ctx, nullptr, insts, out.get(), &stats) || !stats.all_certs_ok) {
+        if (reason) *reason = "step_repeat_union_cert_failed";
+        return nullptr;
+    }
+    return out;
+}
+
+CagExtensionHooks &CagGetExtensionHooks() {
+    static CagExtensionHooks hooks = {
+        &default_extrude_arc_hook,
+        &default_lathe_revolve_hook,
+        &default_step_repeat_hook
+    };
+    return hooks;
+}
 
 u64 CagOpFromSolveSpace(SSurface::CombineAs op) {
     switch (op) {
@@ -11,6 +188,640 @@ u64 CagOpFromSolveSpace(SSurface::CombineAs op) {
         case SSurface::CombineAs::DIFFERENCE:   return BREP_OP_DIFFERENCE;
     }
     return BREP_OP_UNION;
+}
+
+u64 CagOpFromGroupCombine(Group::CombineAs op) {
+    switch (op) {
+        case Group::CombineAs::UNION:        return BREP_OP_UNION;
+        case Group::CombineAs::DIFFERENCE:   return BREP_OP_DIFFERENCE;
+        case Group::CombineAs::INTERSECTION: return BREP_OP_INTERSECTION;
+        case Group::CombineAs::ASSEMBLE:     return BREP_OP_UNION;
+    }
+    return BREP_OP_UNION;
+}
+
+static inline RgbaColor unpack_argb32(u32 c) {
+    if (c == 0u) return RGBi(180, 180, 180);
+    return RgbaColor::From(
+        (int)((c >> 16) & 0xFFu),
+        (int)((c >> 8) & 0xFFu),
+        (int)(c & 0xFFu),
+        (int)((c >> 24) & 0xFFu));
+}
+
+static inline void snap_rat_val(BrepBigRat *out, double v, bool snap_rational) {
+    if (snap_rational) {
+        br_snap_from_double(out, v, 10000000LL, 1e-9);
+    } else {
+        br_set_double_exact(out, v);
+    }
+}
+
+namespace {
+
+struct RatScoped {
+    BrepBigRat r;
+    RatScoped() { br_init(&r); }
+    ~RatScoped() { br_clear(&r); }
+    RatScoped(const RatScoped &o) { br_init(&r); br_copy(&r, &o.r); }
+    RatScoped &operator=(const RatScoped &o) {
+        if (this != &o) br_copy(&r, &o.r);
+        return *this;
+    }
+    RatScoped(RatScoped &&o) noexcept {
+        br_init(&r);
+        br_copy(&r, &o.r);
+    }
+};
+
+struct RatVec3 {
+    BrepBigRat c[3];
+    RatVec3() { for (int i = 0; i < 3; i++) br_init(&c[i]); }
+    ~RatVec3() { for (int i = 0; i < 3; i++) br_clear(&c[i]); }
+    void set_i64(i64 x, i64 y, i64 z) {
+        br_set_i64(&c[0], x, 1);
+        br_set_i64(&c[1], y, 1);
+        br_set_i64(&c[2], z, 1);
+    }
+    Vector to_vec() const {
+        return Vector::From(br_to_double(&c[0]), br_to_double(&c[1]), br_to_double(&c[2]));
+    }
+};
+
+struct ParsedLoop {
+    bool is_circle = false;
+    bool is_hole   = false;
+    // Polygon
+    std::vector<Vector> pts;
+    std::vector<u64> edge_face_ent;
+    // Circle
+    Vector center = {};
+    double radius = 0.0;
+    Vector u_hint = {};
+    u64 circle_face_ent = 0ULL;
+};
+
+static u64 resolve_line_face_entity(const SBezier &sb, Group *g, Sketch *sketch, Vector ttop) {
+    if (!g) return 0ULL;
+    if (sb.entity != 0u) {
+        hEntity src_e = { sb.entity };
+        hEntity face = g->Remap(src_e, Group::REMAP_LINE_TO_FACE);
+        if (!sketch || sketch->entity.FindByIdNoOops(face) != nullptr) {
+            return (u64)face.v;
+        }
+    }
+    if (sketch) {
+        Vector sa = sb.Start().Plus(ttop);
+        Vector sb_end = sb.Finish().Plus(ttop);
+        for (Entity &e : sketch->entity) {
+            if (e.group != g->opA) continue;
+            if (e.type != Entity::Type::LINE_SEGMENT) continue;
+#ifdef ENABLE_VERIFIED_BREP
+            Vector a = sketch->GetEntity(e.point[0])->PointGetNum().Plus(ttop);
+            Vector b = sketch->GetEntity(e.point[1])->PointGetNum().Plus(ttop);
+#else
+            Vector a = sketch->GetEntity(e.point[0])->actPoint.Plus(ttop);
+            Vector b = sketch->GetEntity(e.point[1])->actPoint.Plus(ttop);
+#endif
+            if ((a.Equals(sa) && b.Equals(sb_end)) || (b.Equals(sa) && a.Equals(sb_end))) {
+                hEntity face = g->Remap(e.h, Group::REMAP_LINE_TO_FACE);
+                if (sketch->entity.FindByIdNoOops(face) != nullptr) {
+                    return (u64)face.v;
+                }
+            }
+        }
+    }
+    return 0ULL;
+}
+
+static bool try_parse_full_circle(const SBezierLoop &sbl, Vector n_plane,
+                                  Vector *center_out, double *radius_out, Vector *u_hint_out) {
+    if (sbl.l.n < 2) return false;
+    Vector c0 = {};
+    double r0 = 0.0;
+    double sweep = 0.0;
+    for (int i = 0; i < sbl.l.n; i++) {
+        const SBezier &sb = sbl.l[i];
+        if (sb.deg != 2) return false;
+        Vector ci = {};
+        double ri = 0.0;
+        if (!sb.IsCircle(n_plane, &ci, &ri)) return false;
+        if (ri < LENGTH_EPS) return false;
+        if (i == 0) {
+            c0 = ci;
+            r0 = ri;
+        } else {
+            double tol = 1e-4 * std::max(1.0, r0);
+            if (ci.Minus(c0).Magnitude() > tol || std::fabs(ri - r0) > tol) return false;
+        }
+        Vector p0 = sb.Start().Minus(c0);
+        Vector pm = sb.PointAt(0.5).Minus(c0);
+        Vector p1 = sb.Finish().Minus(c0);
+        double a0 = std::atan2(n_plane.Dot(p0.Cross(pm)), p0.Dot(pm));
+        double a1 = std::atan2(n_plane.Dot(pm.Cross(p1)), pm.Dot(p1));
+        sweep += (a0 + a1);
+    }
+    if (std::fabs(std::fabs(sweep) - 2.0 * PI) > 1e-2) return false;
+    *center_out = c0;
+    *radius_out = r0;
+    Vector uh = sbl.l[0].Start().Minus(c0);
+    uh = uh.Minus(n_plane.ScaledBy(uh.Dot(n_plane)));
+    if (uh.Magnitude() > LENGTH_EPS) *u_hint_out = uh.WithMagnitude(1.0);
+    else *u_hint_out = n_plane.Normal(0);
+    return true;
+}
+
+static void build_so3_q_frame(Vector u_f, Vector v_f, bool snap_rational,
+                              RatVec3 &U_rat, RatVec3 &V_rat, RatVec3 &N_rat) {
+    Quaternion q = Quaternion::From(u_f, v_f);
+    BrepBigRat w, x, y, z, w2, x2, y2, z2, s, two, t1, t2;
+    br_init(&w); br_init(&x); br_init(&y); br_init(&z);
+    br_init(&w2); br_init(&x2); br_init(&y2); br_init(&z2);
+    br_init(&s); br_init(&two); br_init(&t1); br_init(&t2);
+    br_set_i64(&two, 2, 1);
+
+    if (snap_rational) {
+        br_snap_from_double(&w, q.w,  100000LL, 1e-9);
+        br_snap_from_double(&x, q.vx, 100000LL, 1e-9);
+        br_snap_from_double(&y, q.vy, 100000LL, 1e-9);
+        br_snap_from_double(&z, q.vz, 100000LL, 1e-9);
+    } else {
+        br_set_double_exact(&w, q.w);
+        br_set_double_exact(&x, q.vx);
+        br_set_double_exact(&y, q.vy);
+        br_set_double_exact(&z, q.vz);
+    }
+    br_mul(&w2, &w, &w); br_mul(&x2, &x, &x);
+    br_mul(&y2, &y, &y); br_mul(&z2, &z, &z);
+    br_add(&s, &w2, &x2); br_add(&s, &s, &y2); br_add(&s, &s, &z2);
+    if (br_is_zero(&s)) {
+        U_rat.set_i64(1, 0, 0);
+        V_rat.set_i64(0, 1, 0);
+        N_rat.set_i64(0, 0, 1);
+    } else {
+        // Matches SolveSpace Quaternion::RotationU/V/N divided by |q|^2 -> EXACT SO(3, Q)!
+        // U = (w2+x2-y2-z2, 2*(w*z+x*y), 2*(x*z-w*y)) / s
+        br_add(&t1, &w2, &x2); br_sub(&t1, &t1, &y2); br_sub(&t1, &t1, &z2); br_div(&U_rat.c[0], &t1, &s);
+        br_mul(&t1, &w, &z); br_mul(&t2, &x, &y); br_add(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&U_rat.c[1], &t1, &s);
+        br_mul(&t1, &x, &z); br_mul(&t2, &w, &y); br_sub(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&U_rat.c[2], &t1, &s);
+
+        // V = (2*(x*y-w*z), w2-x2+y2-z2, 2*(w*x+y*z)) / s
+        br_mul(&t1, &x, &y); br_mul(&t2, &w, &z); br_sub(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&V_rat.c[0], &t1, &s);
+        br_sub(&t1, &w2, &x2); br_add(&t1, &t1, &y2); br_sub(&t1, &t1, &z2); br_div(&V_rat.c[1], &t1, &s);
+        br_mul(&t1, &w, &x); br_mul(&t2, &y, &z); br_add(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&V_rat.c[2], &t1, &s);
+
+        // N = (2*(w*y+x*z), 2*(y*z-w*x), w2-x2-y2+z2) / s
+        br_mul(&t1, &w, &y); br_mul(&t2, &x, &z); br_add(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&N_rat.c[0], &t1, &s);
+        br_mul(&t1, &y, &z); br_mul(&t2, &w, &x); br_sub(&t1, &t1, &t2); br_mul(&t1, &two, &t1); br_div(&N_rat.c[1], &t1, &s);
+        br_sub(&t1, &w2, &x2); br_sub(&t1, &t1, &y2); br_add(&t1, &t1, &z2); br_div(&N_rat.c[2], &t1, &s);
+    }
+    br_clear(&w); br_clear(&x); br_clear(&y); br_clear(&z);
+    br_clear(&w2); br_clear(&x2); br_clear(&y2); br_clear(&z2);
+    br_clear(&s); br_clear(&two); br_clear(&t1); br_clear(&t2);
+}
+
+static bool try_reuse_coplanar_plane(const BrepShell *prev_shell, Vector pt, Vector n_plane,
+                                     RatVec3 &O_rat, RatVec3 &U_rat, RatVec3 &V_rat, RatVec3 &N_rat) {
+    if (!prev_shell || prev_shell->nf.kind != BREP_NF_Q) return false;
+    for (u32 i = 0; i < prev_shell->n_surfs; i++) {
+        const BrepSurf &s = prev_shell->surfs[i];
+        if (s.kind != BREP_SURF_PLANE) continue;
+        Vector so = Vector::From(br_to_double(&s.origin.x.c[0]),
+                                 br_to_double(&s.origin.y.c[0]),
+                                 br_to_double(&s.origin.z.c[0]));
+        Vector sn = Vector::From(br_to_double(&s.axis.x.c[0]),
+                                 br_to_double(&s.axis.y.c[0]),
+                                 br_to_double(&s.axis.z.c[0]));
+        double nlen = sn.Magnitude();
+        if (nlen < 1e-12) continue;
+        Vector snu = sn.ScaledBy(1.0 / nlen);
+        double dot = snu.Dot(n_plane);
+        if (std::fabs(dot) < 1.0 - 1e-7) continue;
+        double dist = std::fabs(pt.Minus(so).Dot(snu));
+        if (dist > 1e-6) continue;
+
+        br_copy(&O_rat.c[0], &s.origin.x.c[0]);
+        br_copy(&O_rat.c[1], &s.origin.y.c[0]);
+        br_copy(&O_rat.c[2], &s.origin.z.c[0]);
+        br_copy(&U_rat.c[0], &s.e1.x.c[0]);
+        br_copy(&U_rat.c[1], &s.e1.y.c[0]);
+        br_copy(&U_rat.c[2], &s.e1.z.c[0]);
+        br_copy(&V_rat.c[0], &s.e2.x.c[0]);
+        br_copy(&V_rat.c[1], &s.e2.y.c[0]);
+        br_copy(&V_rat.c[2], &s.e2.z.c[0]);
+        br_copy(&N_rat.c[0], &s.axis.x.c[0]);
+        br_copy(&N_rat.c[1], &s.axis.y.c[0]);
+        br_copy(&N_rat.c[2], &s.axis.z.c[0]);
+        if (dot < 0.0) {
+            for (int c = 0; c < 3; c++) {
+                BrepBigRat tmp; br_init(&tmp);
+                br_sub(&tmp, &tmp, &V_rat.c[c]);
+                br_copy(&V_rat.c[c], &tmp);
+                br_set_i64(&tmp, 0, 1);
+                br_sub(&tmp, &tmp, &N_rat.c[c]);
+                br_copy(&N_rat.c[c], &tmp);
+                br_clear(&tmp);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+} // anonymous namespace
+
+std::shared_ptr<CagShell> CagMakeExtrudeFromLoopSet(
+    const SBezierLoopSet &sbls, Vector tbot, Vector ttop, Group *g,
+    bool snap_rational, Sketch *sketch,
+    const BrepShell *prev_shell, std::string *fallback_reason)
+{
+    auto fail = [&](const char *why) -> std::shared_ptr<CagShell> {
+        if (fallback_reason) *fallback_reason = why;
+        return nullptr;
+    };
+
+    if (sbls.l.n < 1) return fail("empty_loop_set");
+    double nmag = sbls.normal.Magnitude();
+    if (nmag < LENGTH_EPS) return fail("degenerate_sketch_normal");
+    Vector n_plane = sbls.normal.ScaledBy(1.0 / nmag);
+
+    Vector d_ext_f = ttop.Minus(tbot);
+    if (d_ext_f.Magnitude() < LENGTH_EPS) return fail("zero_extrude_vector");
+    double dn = d_ext_f.Dot(n_plane);
+    if (std::fabs(dn) < LENGTH_EPS) return fail("in_plane_extrude");
+    if (dn < 0.0) {
+        n_plane = n_plane.Negated();
+        dn = -dn;
+    }
+
+    // 1. Classify every loop in sbls (lines + full circles + inner holes)
+    std::vector<ParsedLoop> parsed;
+    parsed.reserve((size_t)sbls.l.n);
+    bool has_circle = false;
+    bool has_circle_hint = false;
+    Vector circle_u_hint = {};
+
+    for (int li = 0; li < sbls.l.n; li++) {
+        const SBezierLoop &sbl = sbls.l[li];
+        if (sbl.l.n < 1) return fail("empty_loop");
+
+        bool all_deg1 = true;
+        bool all_deg2 = true;
+        bool has_deg3 = false;
+        for (int si = 0; si < sbl.l.n; si++) {
+            int deg = sbl.l[si].deg;
+            if (deg != 1) all_deg1 = false;
+            if (deg != 2) all_deg2 = false;
+            if (deg >= 3) has_deg3 = true;
+        }
+        if (has_deg3) return fail("cubic_spline_extrude");
+
+        ParsedLoop pl;
+        pl.is_hole = (li > 0);
+        if (all_deg1) {
+            pl.is_circle = false;
+            for (int si = 0; si < sbl.l.n; si++) {
+                const SBezier &sb = sbl.l[si];
+                Vector p0 = sb.Start();
+                if (!pl.pts.empty() && pl.pts.back().Minus(p0).Magnitude() < LENGTH_EPS * 0.1) {
+                    continue;
+                }
+                pl.pts.push_back(p0);
+                pl.edge_face_ent.push_back(resolve_line_face_entity(sb, g, sketch, ttop));
+            }
+            while (pl.pts.size() > 2 && pl.pts.back().Minus(pl.pts.front()).Magnitude() < LENGTH_EPS * 0.1) {
+                pl.pts.pop_back();
+                pl.edge_face_ent.pop_back();
+            }
+            if (pl.pts.size() < 3) return fail("degenerate_polygon_loop");
+            parsed.push_back(std::move(pl));
+        } else if (all_deg2 && try_parse_full_circle(sbl, n_plane, &pl.center, &pl.radius, &pl.u_hint)) {
+            pl.is_circle = true;
+            has_circle = true;
+            if (!has_circle_hint) {
+                circle_u_hint = pl.u_hint;
+                has_circle_hint = true;
+            }
+            pl.circle_face_ent = 0ULL;
+            parsed.push_back(std::move(pl));
+        } else {
+            // Partial circular arc or mixed line+arc loop -> delegate to Track 2 hook if registered!
+            if (CagGetExtensionHooks().extrude_arc != nullptr) {
+                return CagGetExtensionHooks().extrude_arc(
+                    sbls, tbot, ttop, g, snap_rational, sketch, fallback_reason);
+            }
+            return fail("arc_of_circle_extrude");
+        }
+    }
+
+    // 2. Construct exact rational plane frame (O_rat, U_rat, V_rat, N_rat) in Q^3
+    RatVec3 O_rat, U_rat, V_rat, N_rat;
+    bool frame_orthonormal = false;
+    bool reused_plane = false;
+
+    const double AXIS_TOL = 1e-9;
+    bool is_axis_aligned = (std::fabs(n_plane.z) > 1.0 - AXIS_TOL) ||
+                           (std::fabs(n_plane.y) > 1.0 - AXIS_TOL) ||
+                           (std::fabs(n_plane.x) > 1.0 - AXIS_TOL);
+
+    if (is_axis_aligned) {
+        RatVec3 U_base, V_base;
+        if (std::fabs(n_plane.z) > 1.0 - AXIS_TOL) {
+            i64 sgn = (n_plane.z >= 0.0) ? 1 : -1;
+            U_base.set_i64(1, 0, 0);
+            V_base.set_i64(0, sgn, 0);
+            N_rat.set_i64(0, 0, sgn);
+            O_rat.set_i64(0, 0, 0);
+            snap_rat_val(&O_rat.c[2], sbls.point.z, snap_rational);
+        } else if (std::fabs(n_plane.y) > 1.0 - AXIS_TOL) {
+            i64 sgn = (n_plane.y >= 0.0) ? 1 : -1;
+            if (sgn > 0) { U_base.set_i64(0, 0, 1); V_base.set_i64(1, 0, 0); }
+            else         { U_base.set_i64(1, 0, 0); V_base.set_i64(0, 0, 1); }
+            N_rat.set_i64(0, sgn, 0);
+            O_rat.set_i64(0, 0, 0);
+            snap_rat_val(&O_rat.c[1], sbls.point.y, snap_rational);
+        } else {
+            i64 sgn = (n_plane.x >= 0.0) ? 1 : -1;
+            if (sgn > 0) { U_base.set_i64(0, 1, 0); V_base.set_i64(0, 0, 1); }
+            else         { U_base.set_i64(0, 0, 1); V_base.set_i64(0, 1, 0); }
+            N_rat.set_i64(sgn, 0, 0);
+            O_rat.set_i64(0, 0, 0);
+            snap_rat_val(&O_rat.c[0], sbls.point.x, snap_rational);
+        }
+
+        // Preserve exact Cayley in-plane seam phase for rotated circles (e.g. near-tangent cylinders!)
+        bool applied_phase = false;
+        if (has_circle && has_circle_hint) {
+            Vector ub = U_base.to_vec(), vb = V_base.to_vec();
+            double ca = circle_u_hint.Dot(ub), sa = circle_u_hint.Dot(vb);
+            double phi = std::atan2(sa, ca);
+            if (std::fabs(std::sin(phi)) > 1e-7 && std::fabs(std::cos(phi)) > 1e-7) {
+                // Map phi to (-pi/2, pi/2) mod pi/2 so |tan(half)| <= 1 for small exact Cayley rationals!
+                while (phi >  PI * 0.25) phi -= PI * 0.5;
+                while (phi < -PI * 0.25) phi += PI * 0.5;
+                if (std::fabs(phi) > 1e-7) {
+                    BrepBigRat t, t2, one, two, denom, c_rat, s_rat, a1, a2;
+                    br_init(&t); br_init(&t2); br_init(&one); br_init(&two);
+                    br_init(&denom); br_init(&c_rat); br_init(&s_rat); br_init(&a1); br_init(&a2);
+                    br_set_i64(&one, 1, 1); br_set_i64(&two, 2, 1);
+                    if (snap_rational) br_snap_from_double(&t, std::tan(0.5 * phi), 100000LL, 1e-9);
+                    else               br_set_double_exact(&t, std::tan(0.5 * phi));
+                    br_mul(&t2, &t, &t);
+                    br_add(&denom, &one, &t2);
+                    br_sub(&a1, &one, &t2); br_div(&c_rat, &a1, &denom);
+                    br_mul(&a1, &two, &t);  br_div(&s_rat, &a1, &denom);
+                    for (int c = 0; c < 3; c++) {
+                        br_mul(&a1, &c_rat, &U_base.c[c]); br_mul(&a2, &s_rat, &V_base.c[c]);
+                        br_add(&U_rat.c[c], &a1, &a2);
+                        br_mul(&a1, &c_rat, &V_base.c[c]); br_mul(&a2, &s_rat, &U_base.c[c]);
+                        br_sub(&V_rat.c[c], &a1, &a2);
+                    }
+                    br_clear(&t); br_clear(&t2); br_clear(&one); br_clear(&two);
+                    br_clear(&denom); br_clear(&c_rat); br_clear(&s_rat); br_clear(&a1); br_clear(&a2);
+                    applied_phase = true;
+                }
+            }
+        }
+        if (!applied_phase) {
+            for (int c = 0; c < 3; c++) {
+                br_copy(&U_rat.c[c], &U_base.c[c]);
+                br_copy(&V_rat.c[c], &V_base.c[c]);
+            }
+        }
+        frame_orthonormal = true;
+    } else {
+        if (!has_circle && try_reuse_coplanar_plane(prev_shell, sbls.point, n_plane,
+                                                    O_rat, U_rat, V_rat, N_rat)) {
+            reused_plane = true;
+            frame_orthonormal = false;
+        } else {
+            Vector u_f = has_circle_hint ? circle_u_hint : n_plane.Normal(0);
+            u_f = u_f.Minus(n_plane.ScaledBy(u_f.Dot(n_plane))).WithMagnitude(1.0);
+            Vector v_f = n_plane.Cross(u_f).WithMagnitude(1.0);
+            build_so3_q_frame(u_f, v_f, snap_rational, U_rat, V_rat, N_rat);
+            snap_rat_val(&O_rat.c[0], sbls.point.x, snap_rational);
+            snap_rat_val(&O_rat.c[1], sbls.point.y, snap_rational);
+            snap_rat_val(&O_rat.c[2], sbls.point.z, snap_rational);
+            frame_orthonormal = true;
+        }
+    }
+
+    // 3. Exact extrusion shift vectors tbot_rat, ttop_rat
+    RatVec3 tbot_rat, ttop_rat;
+    Vector O_d = O_rat.to_vec();
+    Vector U_d = U_rat.to_vec();
+    Vector V_d = V_rat.to_vec();
+    Vector N_d = N_rat.to_vec();
+    Vector n_unit = N_d.WithMagnitude(1.0);
+
+    bool tbot_along_n = tbot.Minus(n_unit.ScaledBy(tbot.Dot(n_unit))).Magnitude() <= 1e-6 * std::max(1.0, tbot.Magnitude());
+    bool ttop_along_n = ttop.Minus(n_unit.ScaledBy(ttop.Dot(n_unit))).Magnitude() <= 1e-6 * std::max(1.0, ttop.Magnitude());
+
+    if (frame_orthonormal && tbot_along_n && ttop_along_n) {
+        BrepBigRat hb, ht;
+        br_init(&hb); br_init(&ht);
+        snap_rat_val(&hb, tbot.Dot(n_unit), snap_rational);
+        snap_rat_val(&ht, ttop.Dot(n_unit), snap_rational);
+        for (int c = 0; c < 3; c++) {
+            br_mul(&tbot_rat.c[c], &hb, &N_rat.c[c]);
+            br_mul(&ttop_rat.c[c], &ht, &N_rat.c[c]);
+        }
+        br_clear(&hb); br_clear(&ht);
+    } else if (has_circle) {
+        return fail("oblique_cylinder_extrude");
+    } else {
+        snap_rat_val(&tbot_rat.c[0], tbot.x, snap_rational);
+        snap_rat_val(&tbot_rat.c[1], tbot.y, snap_rational);
+        snap_rat_val(&tbot_rat.c[2], tbot.z, snap_rational);
+        snap_rat_val(&ttop_rat.c[0], ttop.x, snap_rational);
+        snap_rat_val(&ttop_rat.c[1], ttop.y, snap_rational);
+        snap_rat_val(&ttop_rat.c[2], ttop.z, snap_rational);
+    }
+    (void)reused_plane;
+
+    // 4. Project every loop into exact 2D plane coordinates (u, v) using Gram inverse
+    double g00 = U_d.Dot(U_d), g01 = U_d.Dot(V_d), g11 = V_d.Dot(V_d);
+    double gdet = g00 * g11 - g01 * g01;
+    if (std::fabs(gdet) < 1e-24) return fail("degenerate_plane_basis");
+    auto project_2d = [&](Vector p, double &uo, double &vo) {
+        Vector d = p.Minus(O_d);
+        double rhs0 = d.Dot(U_d), rhs1 = d.Dot(V_d);
+        uo = ( g11 * rhs0 - g01 * rhs1) / gdet;
+        vo = (-g01 * rhs0 + g00 * rhs1) / gdet;
+    };
+
+    std::vector<std::vector<RatScoped>> poly_us(parsed.size());
+    std::vector<std::vector<RatScoped>> poly_vs(parsed.size());
+    std::vector<std::vector<BrepBigRat>> poly_u_raw(parsed.size());
+    std::vector<std::vector<BrepBigRat>> poly_v_raw(parsed.size());
+    std::vector<std::vector<u64>> poly_ents(parsed.size());
+    std::vector<BrepExtrudeLoop2D> cl(parsed.size());
+    for (size_t li = 0; li < parsed.size(); li++) {
+        memset(&cl[li], 0, sizeof(BrepExtrudeLoop2D));
+        br_init(&cl[li].cu); br_init(&cl[li].cv); br_init(&cl[li].radius);
+    }
+
+    auto cleanup_cl = [&]() {
+        for (size_t li = 0; li < cl.size(); li++) {
+            br_clear(&cl[li].cu); br_clear(&cl[li].cv); br_clear(&cl[li].radius);
+            for (size_t k = 0; k < poly_u_raw[li].size(); k++) {
+                br_clear(&poly_u_raw[li][k]);
+                br_clear(&poly_v_raw[li][k]);
+            }
+        }
+    };
+
+    for (size_t li = 0; li < parsed.size(); li++) {
+        const ParsedLoop &pl = parsed[li];
+        cl[li].is_hole = pl.is_hole;
+        if (!pl.is_circle) {
+            cl[li].kind = BREP_EXTRUDE_LOOP_POLY;
+            std::vector<RatScoped> us_tmp, vs_tmp;
+            std::vector<u64> ents_tmp;
+            for (size_t k = 0; k < pl.pts.size(); k++) {
+                double u_f = 0.0, v_f = 0.0;
+                project_2d(pl.pts[k], u_f, v_f);
+                RatScoped ru, rv;
+                snap_rat_val(&ru.r, u_f, snap_rational);
+                snap_rat_val(&rv.r, v_f, snap_rational);
+                if (!us_tmp.empty() &&
+                    br_cmp(&us_tmp.back().r, &ru.r) == 0 &&
+                    br_cmp(&vs_tmp.back().r, &rv.r) == 0) {
+                    continue;
+                }
+                us_tmp.push_back(ru);
+                vs_tmp.push_back(rv);
+                ents_tmp.push_back(pl.edge_face_ent[k]);
+            }
+            while (us_tmp.size() > 2 &&
+                   br_cmp(&us_tmp.back().r, &us_tmp.front().r) == 0 &&
+                   br_cmp(&vs_tmp.back().r, &vs_tmp.front().r) == 0) {
+                us_tmp.pop_back();
+                vs_tmp.pop_back();
+                ents_tmp.pop_back();
+            }
+            if (us_tmp.size() < 3) {
+                cleanup_cl();
+                return fail("degenerate_snapped_polygon");
+            }
+            poly_u_raw[li].resize(us_tmp.size());
+            poly_v_raw[li].resize(vs_tmp.size());
+            poly_ents[li] = std::move(ents_tmp);
+            for (size_t k = 0; k < us_tmp.size(); k++) {
+                br_init(&poly_u_raw[li][k]); br_copy(&poly_u_raw[li][k], &us_tmp[k].r);
+                br_init(&poly_v_raw[li][k]); br_copy(&poly_v_raw[li][k], &vs_tmp[k].r);
+            }
+            cl[li].n_verts = (u32)poly_u_raw[li].size();
+            cl[li].u = poly_u_raw[li].data();
+            cl[li].v = poly_v_raw[li].data();
+            cl[li].edge_face_entity = poly_ents[li].data();
+        } else {
+            cl[li].kind = BREP_EXTRUDE_LOOP_CIRCLE;
+            double cu_f = 0.0, cv_f = 0.0;
+            project_2d(pl.center, cu_f, cv_f);
+            snap_rat_val(&cl[li].cu, cu_f, snap_rational);
+            snap_rat_val(&cl[li].cv, cv_f, snap_rational);
+            snap_rat_val(&cl[li].radius, pl.radius, snap_rational);
+            cl[li].circle_face_entity = pl.circle_face_ent;
+        }
+    }
+
+    // 5. Face provenance metadata (top/bottom face hEntities + group color + group handle tag)
+    u64 bot_face_ent = 0ULL;
+    u64 top_face_ent = 0ULL;
+    u32 packed_color = RGBi(180, 180, 180).ToARGB32();
+    u32 group_tag = 0u;
+    if (g) {
+        hEntity hf_bot = g->Remap(Entity::NO_ENTITY, Group::REMAP_BOTTOM);
+        hEntity hf_top = g->Remap(Entity::NO_ENTITY, Group::REMAP_TOP);
+        if (!sketch || sketch->entity.FindByIdNoOops(hf_bot) != nullptr) bot_face_ent = (u64)hf_bot.v;
+        if (!sketch || sketch->entity.FindByIdNoOops(hf_top) != nullptr) top_face_ent = (u64)hf_top.v;
+        packed_color = g->color.ToARGB32();
+        group_tag = g->h.v;
+    }
+
+    auto res = std::make_shared<CagShell>();
+    u64 rc = brep_make_extrude_general_rat(
+        &res->sh,
+        O_rat.c, U_rat.c, V_rat.c, N_rat.c,
+        tbot_rat.c, ttop_rat.c,
+        cl.data(), (u32)cl.size(),
+        bot_face_ent, top_face_ent,
+        packed_color, group_tag);
+    cleanup_cl();
+
+    if (rc != BREP_OK) {
+        return fail("extrude_general_failed");
+    }
+    res->initialized = true;
+    // Sanity check: every half-edge must be paired (manifold closed extrusion!)
+    if (res->sh.n_faces == 0u || res->sh.n_sheets == 0u) {
+        return fail("extrude_empty_shell");
+    }
+    for (u32 h = 0; h < res->sh.n_hes; h++) {
+        if (res->sh.hes[h].twin_he == UINT32_MAX) {
+            return fail("extrude_non_watertight");
+        }
+    }
+    return res;
+}
+
+std::shared_ptr<CagShell> CagBooleanExecAndCertify(
+    const BrepShell *shA, const BrepShell *shB, Group::CombineAs how,
+    std::string *status_out, BrepCertReport *report_out)
+{
+    if (!shA || !shB) {
+        if (status_out) *status_out = "FALLBACK (null_input_shell)";
+        return nullptr;
+    }
+    BrepCtx &ctx = CagThreadLocalCtx();
+    brep_ctx_reset_stats(&ctx);
+
+    auto out = std::make_shared<CagShell>();
+    BrepBoolWitness wit;
+    brep_witness_init(&wit);
+
+    if (how == Group::CombineAs::ASSEMBLE) {
+        u64 rc = brep_shell_assemble(&out->sh, shA, shB);
+        brep_witness_free(&wit);
+        if (rc != BREP_OK) {
+            if (status_out) *status_out = "FALLBACK (assemble_failed)";
+            return nullptr;
+        }
+        out->initialized = true;
+        if (status_out) *status_out = "VERIFIED (ASSEMBLE OK)";
+        return out;
+    }
+
+    u64 op = CagOpFromGroupCombine(how);
+    u64 rc = brep_boolean_exec(&ctx, &out->sh, &wit, shA, shB, op);
+    if (rc != BREP_OK) {
+        brep_witness_free(&wit);
+        if (status_out) *status_out = "FALLBACK (boolean_exec_failed)";
+        return nullptr;
+    }
+    out->initialized = true;
+
+    BrepCertReport rep;
+    memset(&rep, 0, sizeof(rep));
+    u64 crc = brep_cert_check(&ctx, &rep, &wit, &out->sh, shA, shB);
+    brep_witness_free(&wit);
+    if (report_out) *report_out = rep;
+
+    if (crc != BREP_OK || rep.status != BREP_OK) {
+        if (status_out) {
+            *status_out = std::string("FALLBACK (cert_fail: ") +
+                          (rep.fail_reason[0] ? rep.fail_reason : "unknown") + ")";
+        }
+        return nullptr;
+    }
+    u32 nx64 = brep_x64_stats_distinct(&rep.x64_stats);
+    if (status_out) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "VERIFIED (CERT OK · %u x64)", nx64);
+        *status_out = buf;
+    }
+    return out;
 }
 
 CagShell CagMakeBox(i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1) {
@@ -183,13 +994,13 @@ CagShell CagTransformAxisAngle(const CagShell &in, BrepNfKind dst_nf,
     nfe_init(&ca, d); nfe_init(&sa, d); nfe_init(&nsa, d);
     brep_exact_angle_trig(dst_nf, deg_mul_15, &ca, &sa);
     nfe_neg(&nsa, &sa);
-    if (axis_idx == 0) { /* X axis */
+    if (axis_idx == 0) {
         nfe_copy(&rot[1][1], &ca);  nfe_copy(&rot[1][2], &nsa);
         nfe_copy(&rot[2][1], &sa);  nfe_copy(&rot[2][2], &ca);
-    } else if (axis_idx == 1) { /* Y axis */
+    } else if (axis_idx == 1) {
         nfe_copy(&rot[0][0], &ca);  nfe_copy(&rot[0][2], &sa);
         nfe_copy(&rot[2][0], &nsa); nfe_copy(&rot[2][2], &ca);
-    } else { /* Z axis */
+    } else {
         nfe_copy(&rot[0][0], &ca);  nfe_copy(&rot[0][1], &nsa);
         nfe_copy(&rot[1][0], &sa);  nfe_copy(&rot[1][1], &ca);
     }
@@ -293,8 +1104,6 @@ static inline u64 f64_bits_cpp(double d) {
     return u;
 }
 
-// Mode B: Live SolveSpace SShell ingestion + Kernel-Verified x86-64 2-ULP Fingerprint Guard
-// Recognizes & certifies Plane/Box, Cylinder, Sphere, AND Torus live SolveSpace SShells!
 bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics, BrepCtx *ctx) {
     if (!ss || !out || ss->surface.n == 0) return false;
     if (n_recognized_quadrics) *n_recognized_quadrics = 0;
@@ -320,7 +1129,6 @@ bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics, 
         return brep_x64_f64_ulp_within_2(ctx, f64_bits_cpp(a), f64_bits_cpp(b)) == 1ULL;
     };
 
-    /* 1. Axis-Aligned Plane / Box (6 degree-(1,1) planes) */
     if (all_planes && ss->surface.n == 6) {
         for (int i = 0; i < ss->surface.n; i++) {
             const SSurface *s = &ss->surface[i];
@@ -338,7 +1146,6 @@ bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics, 
         return true;
     }
 
-    /* 2. Z-Cylinder (4 degree-(2,1)/(1,2) cylindrical quadrics + 2 planar caps) */
     if (cyl_srfs == 4 && ss->surface.n == 6) {
         double cx = 0.5 * (bmin.x + bmax.x), cy = 0.5 * (bmin.y + bmax.y);
         double r = 0.5 * (bmax.x - bmin.x);
@@ -365,7 +1172,6 @@ bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics, 
         return true;
     }
 
-    /* 3. Sphere (8 degree-(2,2) octant patches from MakeFromRevolutionOf) */
     if (deg22_srfs == 8 && ss->surface.n == 8) {
         double cx = 0.5 * (bmin.x + bmax.x), cy = 0.5 * (bmin.y + bmax.y), cz = 0.5 * (bmin.z + bmax.z);
         double r = 0.5 * (bmax.x - bmin.x);
@@ -387,7 +1193,6 @@ bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics, 
         return true;
     }
 
-    /* 4. Torus (16 degree-(2,2) biquadratic patches from MakeFromRevolutionOf) */
     if (deg22_srfs == 16 && ss->surface.n == 16) {
         double cx = 0.5 * (bmin.x + bmax.x), cy = 0.5 * (bmin.y + bmax.y), cz = 0.5 * (bmin.z + bmax.z);
         double r_min = 0.5 * (bmax.z - bmin.z);
@@ -432,11 +1237,17 @@ u64 CagExportToSMesh(BrepCtx *ctx, const BrepShell *sh, SMesh *sm,
     u64 wt_rc = (bm.n_tris > 0u) ? brep_x64_verify_mesh_out_watertight(ctx, &bm) : BREP_OK;
     if (x64_watertight_out) *x64_watertight_out = (wt_rc == BREP_OK);
     if (signed_vol_out) *signed_vol_out = brep_mesh_signed_volume(&bm);
-    STriMeta meta = {};
-    meta.color = RGBi(180, 180, 180);
     for (u32 i = 0; i < bm.n_tris; i++) {
         const BrepTri &t = bm.tris[i];
-        meta.face = t.face_id + 1u;
+        STriMeta meta = {};
+        if (t.face_id < sh->n_faces) {
+            const BrepFace &bf = sh->faces[t.face_id];
+            meta.face = (uint32_t)bf.user_face_entity;
+            meta.color = unpack_argb32(bf.user_color);
+        } else {
+            meta.face = 0u;
+            meta.color = RGBi(180, 180, 180);
+        }
         STriangle st = {};
         st.meta = meta;
         st.a = Vector::From(t.a[0], t.a[1], t.a[2]);
@@ -451,61 +1262,18 @@ u64 CagExportToSMesh(BrepCtx *ctx, const BrepShell *sh, SMesh *sm,
     return BREP_OK;
 }
 
-// Export BrepShell back into SolveSpace SShell enforcing the >= 2-arc closed-loop split rule
-// AND certifying every exported trimming loop LIVE via kernel-verified x86-64 check_export_loops!
 bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_split, BrepCtx *ctx) {
     out->Clear();
     if (n_closed_loops_split) *n_closed_loops_split = 0;
     if (sh->n_faces == 0) return true;
     std::vector<BrepX64ExportLoop> x64_loops;
 
-    // 1. Export every canonical GeomCurve into out->curve (splitting any single-curve closed loop into >= 2!)
-    std::vector<std::vector<hSCurve>> gc_to_hsc(sh->n_gcurves);
-    for (u32 i = 0; i < sh->n_gcurves; i++) {
-        const BrepGeomCurve &gc = sh->gcurves[i];
-        if (gc.is_pole || gc.n_pts < 2) continue;
-        bool is_closed_single = (gc.v_start == gc.v_end && gc.n_pts >= 3);
-        if (is_closed_single) {
-            if (n_closed_loops_split) (*n_closed_loops_split)++;
-            u32 mid = gc.n_pts / 2u;
-            for (int half = 0; half < 2; half++) {
-                u32 s0 = (half == 0) ? 0u : mid;
-                u32 s1 = (half == 0) ? mid : (gc.n_pts - 1u);
-                SCurve sc = {};
-                sc.isExact = false;
-                for (u32 k = s0; k <= s1; k++) {
-                    SCurvePt pt = {};
-                    pt.p = Vector::From(gc.pts_xyz[k*3+0], gc.pts_xyz[k*3+1], gc.pts_xyz[k*3+2]);
-                    pt.vertex = (k == s0 || k == s1);
-                    sc.pts.Add(&pt);
-                }
-                gc_to_hsc[i].push_back(out->curve.AddAndAssignId(&sc));
-            }
-        } else {
-            SCurve sc = {};
-            sc.isExact = (gc.n_pts == 2);
-            if (sc.isExact) {
-                sc.exact = SBezier::From(
-                    Vector::From(gc.pts_xyz[0], gc.pts_xyz[1], gc.pts_xyz[2]),
-                    Vector::From(gc.pts_xyz[3], gc.pts_xyz[4], gc.pts_xyz[5]));
-            }
-            for (u32 k = 0; k < gc.n_pts; k++) {
-                SCurvePt pt = {};
-                pt.p = Vector::From(gc.pts_xyz[k*3+0], gc.pts_xyz[k*3+1], gc.pts_xyz[k*3+2]);
-                pt.vertex = (k == 0 || k == gc.n_pts - 1u);
-                sc.pts.Add(&pt);
-            }
-            gc_to_hsc[i].push_back(out->curve.AddAndAssignId(&sc));
-        }
-    }
-
-    // 2. Export every BrepFace as an exact positive-weight rational Bezier SSurface + STrimBys!
+    // 1. Add all SSurfaces first so every SCurve receives valid incident (surfA, surfB) handles!
+    std::vector<hSSurface> face_to_hss(sh->n_faces);
     for (u32 fi = 0; fi < sh->n_faces; fi++) {
         const BrepFace &f = sh->faces[fi];
         const BrepSurf &s = sh->surfs[f.surf_id];
         SSurface ss = {};
-        ss.color = RGBi(180, 180, 180);
-        ss.face = fi + 1u;
 
         Vector O = Vector::From(nfe_to_double(&sh->nf, &s.origin.x),
                                 nfe_to_double(&sh->nf, &s.origin.y),
@@ -521,13 +1289,15 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
                                  nfe_to_double(&sh->nf, &s.axis.z));
 
         if (s.kind == BREP_SURF_PLANE) {
-            ss = SSurface::FromPlane(O, E1, E2);
+            // SolveSpace SSurface::FromPlane(pt, u, v) puts ctrl[1][0]=pt+v, ctrl[0][1]=pt+u,
+            // so NormalAt() = tu x tv = v x u; pass (E2, E1) so NormalAt() == E1 x E2 (outward)!
+            ss = SSurface::FromPlane(O, E2, E1);
         } else if (s.kind == BREP_SURF_CYLINDER) {
             double R = nfe_to_double(&sh->nf, &s.r_major);
             double z0 = nfe_to_double(&sh->nf, &s.z0), z1 = nfe_to_double(&sh->nf, &s.z1);
             ss.degm = 2; ss.degn = 1;
             Vector cu[3] = { O.Plus(E1.ScaledBy(R)), O.Plus(E1.Plus(E2).ScaledBy(R)), O.Plus(E2.ScaledBy(R)) };
-            double w[3] = { 1.0, 1.0, 2.0 }; // Pure-Q stereographic positive integer weights (1, 1, 2)!
+            double w[3] = { 1.0, 1.0, 2.0 };
             for (int i = 0; i < 3; i++) {
                 ss.ctrl[i][0] = cu[i].Plus(Ax.ScaledBy(z0)); ss.weight[i][0] = w[i];
                 ss.ctrl[i][1] = cu[i].Plus(Ax.ScaledBy(z1)); ss.weight[i][1] = w[i];
@@ -594,17 +1364,90 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
                 }
             }
         }
+        // Set face provenance metadata AFTER SSurface::FromPlane so it is never overwritten!
+        ss.color = unpack_argb32(f.user_color);
+        ss.face  = (uint32_t)f.user_face_entity;
         if (f.orient < 0) ss.Reverse();
+        face_to_hss[fi] = out->surface.AddAndAssignId(&ss);
+    }
 
-        // Attach STrimBys (guaranteeing every trim has start != finish -> MakeTrimEdgesInto never drops!)
+    // Map each GeomCurve -> its two incident SSurface handles (required by upstream SShell::MakeFromBoolean!)
+    std::vector<u32> gc_faceA(sh->n_gcurves, UINT32_MAX);
+    std::vector<u32> gc_faceB(sh->n_gcurves, UINT32_MAX);
+    for (u32 h = 0; h < sh->n_hes; h++) {
+        u32 gcid = sh->hes[h].geom_curve_id;
+        u32 fid = sh->hes[h].face_id;
+        if (gcid >= sh->n_gcurves || fid >= sh->n_faces) continue;
+        if (gc_faceA[gcid] == UINT32_MAX) {
+            gc_faceA[gcid] = fid;
+        } else if (gc_faceB[gcid] == UINT32_MAX && fid != gc_faceA[gcid]) {
+            gc_faceB[gcid] = fid;
+        }
+    }
+
+    // 2. Export every canonical GeomCurve into out->curve with valid surfA/surfB!
+    std::vector<std::vector<hSCurve>> gc_to_hsc(sh->n_gcurves);
+    for (u32 i = 0; i < sh->n_gcurves; i++) {
+        const BrepGeomCurve &gc = sh->gcurves[i];
+        if (gc.is_pole || gc.n_pts < 2) continue;
+        hSSurface hsA = (gc_faceA[i] < sh->n_faces) ? face_to_hss[gc_faceA[i]] : face_to_hss[0];
+        hSSurface hsB = (gc_faceB[i] < sh->n_faces) ? face_to_hss[gc_faceB[i]] : hsA;
+        bool is_closed_single = (gc.v_start == gc.v_end && gc.n_pts >= 3);
+        if (is_closed_single) {
+            if (n_closed_loops_split) (*n_closed_loops_split)++;
+            u32 mid = gc.n_pts / 2u;
+            for (int half = 0; half < 2; half++) {
+                u32 s0 = (half == 0) ? 0u : mid;
+                u32 s1 = (half == 0) ? mid : (gc.n_pts - 1u);
+                SCurve sc = {};
+                sc.isExact = false;
+                sc.surfA = hsA;
+                sc.surfB = hsB;
+                for (u32 k = s0; k <= s1; k++) {
+                    SCurvePt pt = {};
+                    pt.p = Vector::From(gc.pts_xyz[k*3+0], gc.pts_xyz[k*3+1], gc.pts_xyz[k*3+2]);
+                    pt.vertex = (k == s0 || k == s1);
+                    sc.pts.Add(&pt);
+                }
+                gc_to_hsc[i].push_back(out->curve.AddAndAssignId(&sc));
+            }
+        } else {
+            SCurve sc = {};
+            sc.surfA = hsA;
+            sc.surfB = hsB;
+            sc.isExact = (gc.n_pts == 2);
+            if (sc.isExact) {
+                sc.exact = SBezier::From(
+                    Vector::From(gc.pts_xyz[0], gc.pts_xyz[1], gc.pts_xyz[2]),
+                    Vector::From(gc.pts_xyz[3], gc.pts_xyz[4], gc.pts_xyz[5]));
+            }
+            for (u32 k = 0; k < gc.n_pts; k++) {
+                SCurvePt pt = {};
+                pt.p = Vector::From(gc.pts_xyz[k*3+0], gc.pts_xyz[k*3+1], gc.pts_xyz[k*3+2]);
+                pt.vertex = (k == 0 || k == gc.n_pts - 1u);
+                sc.pts.Add(&pt);
+            }
+            gc_to_hsc[i].push_back(out->curve.AddAndAssignId(&sc));
+        }
+    }
+
+    // 3. Attach STrimBys to each SSurface & certify all trimming loops live via verified x86-64!
+    // NOTE: SolveSpace SSurface::EdgeNormalsWithinSurface defines enout = (a - b) x surfn = surfn x T,
+    // enin = T x surfn -> outer trim loops must run CW (and holes CCW) when viewed from outward surfn!
+    // BrepShell UV loops are CCW outer / CW hole (after f.orient), so we reverse traversal here.
+    for (u32 fi = 0; fi < sh->n_faces; fi++) {
+        const BrepFace &f = sh->faces[fi];
+        const BrepSurf &s = sh->surfs[f.surf_id];
+        SSurface *ss = out->surface.FindById(face_to_hss[fi]);
         bool rev_face = (f.orient < 0);
+        bool ss_rev = !rev_face; // flip BrepShell CCW-outer -> SolveSpace CW-outer
         for (u32 li = 0; li < f.n_loops; li++) {
             const BrepUvLoop &lp = f.loops[li];
             u32 loop_trims = 0u;
             u32 loop_flags = 0u;
             bool loop_has_curved = false;
             for (u32 step = 0; step < lp.n_segs; step++) {
-                u32 si = rev_face ? (lp.n_segs - 1u - step) : step;
+                u32 si = ss_rev ? (lp.n_segs - 1u - step) : step;
                 const BrepUvSeg &seg = lp.segs[si];
                 if (seg.kind == BREP_UV_SEG_ALG) loop_has_curved = true;
                 if (seg.kind == BREP_UV_SEG_POLE || seg.geom_curve_id == UINT32_MAX) {
@@ -612,30 +1455,27 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
                     continue;
                 }
                 const auto &hlist = gc_to_hsc[seg.geom_curve_id];
-                bool back = seg.curve_reversed ^ rev_face;
+                bool back = seg.curve_reversed ^ ss_rev;
                 if (!back) {
                     for (size_t k = 0; k < hlist.size(); k++) {
                         STrimBy stb = STrimBy::EntireCurve(out, hlist[k], false);
-                        if (stb.start.EqualsExactly(stb.finish)) return false; // Invariant check!
-                        ss.trim.Add(&stb);
+                        if (stb.start.EqualsExactly(stb.finish)) return false;
+                        ss->trim.Add(&stb);
                         loop_trims++;
                     }
                 } else {
                     for (size_t k = hlist.size(); k > 0; k--) {
                         STrimBy stb = STrimBy::EntireCurve(out, hlist[k - 1], true);
                         if (stb.start.EqualsExactly(stb.finish)) return false;
-                        ss.trim.Add(&stb);
+                        ss->trim.Add(&stb);
                         loop_trims++;
                     }
                 }
             }
-            /* Planar loops bounded by curved arcs (e.g., T30a 2-arc circular lens) need >=2 arcs,
-             * whereas straight-line planar polygons require >=3 segments (matches ShellExport.lean). */
             u32 x64_sk = (s.kind == BREP_SURF_PLANE && loop_has_curved) ? 2u : (u32)s.kind;
             BrepX64ExportLoop xl = { x64_sk, loop_trims, (li == 0u) ? 1u : 0u, loop_flags };
             x64_loops.push_back(xl);
         }
-        out->surface.AddAndAssignId(&ss);
     }
     if (!x64_loops.empty()) {
         if (brep_x64_check_export_loops(ctx, x64_loops.data(), (u64)x64_loops.size()) != BREP_OK) {

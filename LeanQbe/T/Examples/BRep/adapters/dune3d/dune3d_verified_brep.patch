@@ -1,0 +1,662 @@
+diff --git a/meson.build b/meson.build
+index b4c16e5..d07a4a6 100644
+--- a/meson.build
++++ b/meson.build
+@@ -114,6 +114,7 @@ src_common = files(
+   'src/document/solid_model/solid_model_sketch.cpp',
+   'src/document/solid_model/solid_model_solid_model_operation.cpp',
+   'src/document/solid_model/solid_model_pipe.cpp',
++  'src/document/solid_model/verified_brep/solid_model_verified.cpp',
+   'src/document/group/group.cpp',
+   'src/document/group/igroup_solid_model.cpp',
+   'src/document/group/group_sketch.cpp',
+@@ -397,7 +398,20 @@ resources = gnome.compile_resources(
+   source_dir: 'src'
+ )
+
+-cpp_args = ['-DLIBRARY', '-DUSINGZ', '-D_USE_MATH_DEFINES', '-DGLM_ENABLE_EXPERIMENTAL']
++cpp_args = ['-DLIBRARY', '-DUSINGZ', '-D_USE_MATH_DEFINES', '-DGLM_ENABLE_EXPERIMENTAL', '-DBREP_LINK_VERIFIED_X64']
++
++verified_brep_dir = meson.current_source_dir() / 'src/document/solid_model/verified_brep'
++verified_x64_objs = [
++  verified_brep_dir / 'verified_brep_pure_gpr_full_x64.o',
++  verified_brep_dir / 'verified_brep_exact_rat_x64.o',
++]
++
++brep_exact_core_lib = static_library('brep_exact_core',
++  'src/document/solid_model/verified_brep/brep_exact_core.c',
++  c_args: ['-std=c11', '-O3', '-DBREP_LINK_VERIFIED_X64'],
++  include_directories: include_directories('src/document/solid_model/verified_brep'),
++  pic: true,
++)
+
+ if spnav.found()
+     cpp_args += '-DHAVE_SPNAV'
+@@ -435,6 +449,7 @@ build_dependencies_py = build_dependencies + [libpython, pybind11]
+
+ include_directories = [
+   include_directories('src'),
++  include_directories('src/document/solid_model/verified_brep'),
+   include_directories('3rd_party'),
+   include_directories('3rd_party/Clipper2Lib/include'),
+   include_directories('3rd_party/wayland-proxy'),
+@@ -481,17 +496,28 @@ install_data('src/icons/scalable/apps/dune3d.svg', install_dir: icondir /  'scal
+ dune3d = executable('dune3d',
+     [src_common, src_gui, resources,icon_texture, color_presets, rc_compiled],
+     dependencies: [build_dependencies],
+-    link_with: [solvespace_nopic, clipper_nopic, dxflib_nopic] + extra_libraries,
++    link_with: [solvespace_nopic, clipper_nopic, dxflib_nopic, brep_exact_core_lib] + extra_libraries,
++    link_args: verified_x64_objs,
+     cpp_args: cpp_args,
+     include_directories: include_directories,
+     win_subsystem: 'windows',
+     install: true
+ )
+
++dune3d_verified_doc_test = executable('dune3d_verified_doc_test',
++    [src_common, 'src/document/solid_model/verified_brep/dune3d_verified_doc_test.cpp'],
++    dependencies: [build_dependencies],
++    link_with: [solvespace_nopic, clipper_nopic, dxflib_nopic, brep_exact_core_lib],
++    link_args: verified_x64_objs,
++    cpp_args: cpp_args,
++    include_directories: include_directories,
++)
++
+ dune3d_py = shared_module('dune3d_py',
+     [src_common, src_python],
+     dependencies: build_dependencies_py,
+-    link_with: [solvespace_pic, clipper_pic, dxflib_pic],
++    link_with: [solvespace_pic, clipper_pic, dxflib_pic, brep_exact_core_lib],
++    link_args: verified_x64_objs,
+     cpp_args: cpp_args,
+     include_directories: include_directories,
+     build_by_default: false,
+diff --git a/src/document/solid_model/solid_model.cpp b/src/document/solid_model/solid_model.cpp
+index 21ca5d5..07d3e73 100644
+--- a/src/document/solid_model/solid_model.cpp
++++ b/src/document/solid_model/solid_model.cpp
+@@ -3,11 +3,29 @@
+ #include "document/document.hpp"
+ #include "document/group/group.hpp"
+ #include "document/group/igroup_solid_model.hpp"
++#include "util/step_exporter.hpp"
++#include <cstdlib>
++#include <cstring>
+
+ namespace dune3d {
+
+ SolidModel::~SolidModel() = default;
+
++bool SolidModel::verified_brep_enabled()
++{
++    const char *env = std::getenv("DUNE3D_VERIFIED_BREP");
++    if (!env || env[0] == '\0')
++        return true;
++    return !(std::strcmp(env, "0") == 0 || std::strcmp(env, "false") == 0 || std::strcmp(env, "FALSE") == 0);
++}
++
++void SolidModel::export_step(const std::filesystem::path &path) const
++{
++    STEPExporter exporter("Body");
++    add_to_step_exporter(exporter, "Body");
++    exporter.write(path);
++}
++
+ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &doc, const Group &group,
+                                                                IncludeGroup include_group)
+ {
+@@ -19,11 +37,11 @@ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &d
+         if (include_group == IncludeGroup::NO && gr->m_uuid == group.m_uuid)
+             break;
+         if (auto gr_solid = dynamic_cast<const IGroupSolidModel *>(gr)) {
+-            if (auto solid_model = dynamic_cast<const SolidModelOcc *>(gr_solid->get_solid_model())) {
++            if (auto solid_model = gr_solid->get_solid_model()) {
+                 auto body = &gr->find_body(doc).body;
+                 if (body != this_body)
+                     continue;
+-                if (!solid_model->m_shape_acc.IsNull())
++                if (solid_model->has_valid_solid())
+                     last_solid_model_group = gr_solid;
+             }
+         }
+diff --git a/src/document/solid_model/solid_model.hpp b/src/document/solid_model/solid_model.hpp
+index 631c13c..b255dd2 100644
+--- a/src/document/solid_model/solid_model.hpp
++++ b/src/document/solid_model/solid_model.hpp
+@@ -2,11 +2,14 @@
+ #include "canvas/face.hpp"
+ #include <memory>
+ #include <filesystem>
++#include <string>
+ #include <vector>
+ #include <map>
+ #include <glm/glm.hpp>
+ #include "document/group/all_groups_fwd.hpp"
+
++class TopoDS_Shape;
++
+ namespace dune3d {
+
+ class Document;
+@@ -33,8 +36,23 @@ public:
+     static std::shared_ptr<const SolidModel> create(const Document &doc, GroupSolidModelOperation &group);
+     static std::shared_ptr<const SolidModel> create(const Document &doc, GroupPipe &group);
+     virtual void export_stl(const std::filesystem::path &path) const = 0;
++    virtual void export_step(const std::filesystem::path &path) const;
+     virtual void add_to_step_exporter(STEPExporter &exporter, const char *name) const = 0;
+
++    virtual bool has_valid_solid() const = 0;
++    virtual bool is_verified_brep() const
++    {
++        return false;
++    }
++    virtual std::string verified_status_string() const
++    {
++        return "OCC";
++    }
++    virtual const TopoDS_Shape &get_occ_shape() const = 0;
++    virtual const TopoDS_Shape &get_occ_shape_acc() const = 0;
++
++    static bool verified_brep_enabled();
++
+     static void export_projections(const std::filesystem::path &path, std::vector<const SolidModel *> models,
+                                    const glm::dvec3 &origin, const glm::dquat &normal);
+
+diff --git a/src/document/solid_model/solid_model_circular_sweep.cpp b/src/document/solid_model/solid_model_circular_sweep.cpp
+index c6a5211..b4e1d55 100644
+--- a/src/document/solid_model/solid_model_circular_sweep.cpp
++++ b/src/document/solid_model/solid_model_circular_sweep.cpp
+@@ -1,10 +1,12 @@
+ #include "solid_model.hpp"
+ #include "solid_model_util.hpp"
+ #include "solid_model_occ.hpp"
++#include "verified_brep/solid_model_verified.hpp"
+ #include "document/document.hpp"
+ #include "document/entity/entity.hpp"
+ #include "document/group/group_lathe.hpp"
+ #include "document/group/group_revolve.hpp"
++#include "logger/logger.hpp"
+ #include <BRepPrimAPI_MakeRevol.hxx>
+
+ namespace dune3d {
+@@ -77,8 +79,32 @@ static std::shared_ptr<const SolidModel> create_circular_sweep(const Document &d
+
+ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLathe &group)
+ {
+-    return create_circular_sweep(
++    std::string fallback_reason;
++    if (SolidModel::verified_brep_enabled()) {
++        group.m_sweep_messages.clear();
++        try {
++            if (auto verified = SolidModelVerified::try_create_lathe(doc, group, fallback_reason)) {
++                return verified;
++            }
++        }
++        catch (const std::exception &e) {
++            fallback_reason = std::string{"exception: "} + e.what();
++        }
++        catch (...) {
++            fallback_reason = "unknown exception";
++        }
++        if (!fallback_reason.empty()) {
++            Logger::log_info(group.m_name + ": OCC_FALLBACK (" + fallback_reason + ")", Logger::Domain::DOCUMENT);
++        }
++    }
++
++    auto res = create_circular_sweep(
+             doc, group, 2 * M_PI, [](const auto &p) { return p; }, [](const auto &p) { return p; });
++    if (res && !fallback_reason.empty()) {
++        if (auto occ = std::const_pointer_cast<SolidModelOcc>(std::dynamic_pointer_cast<const SolidModelOcc>(res)))
++            occ->m_status_string = "OCC_FALLBACK (" + fallback_reason + ")";
++    }
++    return res;
+ }
+
+ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupRevolve &group)
+diff --git a/src/document/solid_model/solid_model_export.cpp b/src/document/solid_model/solid_model_export.cpp
+index f25c889..69c6cf8 100644
+--- a/src/document/solid_model/solid_model_export.cpp
++++ b/src/document/solid_model/solid_model_export.cpp
+@@ -81,7 +81,9 @@ void SolidModel::export_projections(const std::filesystem::path &path, std::vect
+         {
+             Handle(HLRBRep_Algo) brep_hlr = new HLRBRep_Algo;
+             for (auto model : models) {
+-                brep_hlr->Add(dynamic_cast<const SolidModelOcc &>(*model).m_shape_acc);
++                const auto &occ_shape = model->get_occ_shape_acc();
++                if (!occ_shape.IsNull())
++                    brep_hlr->Add(occ_shape);
+             }
+
+             const auto vo = origin;
+diff --git a/src/document/solid_model/solid_model_extrude.cpp b/src/document/solid_model/solid_model_extrude.cpp
+index 7c0708c..84d0ecc 100644
+--- a/src/document/solid_model/solid_model_extrude.cpp
++++ b/src/document/solid_model/solid_model_extrude.cpp
+@@ -1,7 +1,9 @@
+ #include "solid_model.hpp"
+ #include "solid_model_util.hpp"
+ #include "solid_model_occ.hpp"
++#include "verified_brep/solid_model_verified.hpp"
+ #include "document/group/group_extrude.hpp"
++#include "logger/logger.hpp"
+
+ #include <BRepPrimAPI_MakePrism.hxx>
+
+@@ -10,8 +12,6 @@ namespace dune3d {
+ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupExtrude &group)
+ {
+     group.m_sweep_messages.clear();
+-    auto mod = std::make_shared<SolidModelOcc>();
+-
+
+     glm::dvec3 offset = {0, 0, 0};
+     glm::dvec3 dvec = group.m_dvec;
+@@ -29,6 +29,29 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
+         break;
+     }
+
++    std::string fallback_reason;
++    if (SolidModel::verified_brep_enabled()) {
++        try {
++            if (auto verified = SolidModelVerified::try_create_extrude(doc, group, offset, dvec, fallback_reason)) {
++                return verified;
++            }
++        }
++        catch (const std::exception &e) {
++            fallback_reason = std::string{"exception: "} + e.what();
++        }
++        catch (...) {
++            fallback_reason = "unknown exception";
++        }
++        if (!fallback_reason.empty()) {
++            Logger::log_info(group.m_name + ": OCC_FALLBACK (" + fallback_reason + ")", Logger::Domain::DOCUMENT);
++        }
++    }
++
++    auto mod = std::make_shared<SolidModelOcc>();
++    if (!fallback_reason.empty()) {
++        mod->m_status_string = "OCC_FALLBACK (" + fallback_reason + ")";
++    }
++
+     try {
+         auto face_builder = FaceBuilder::from_document(doc, group.m_wrkpl, group.m_source_group, offset);
+
+diff --git a/src/document/solid_model/solid_model_local_operation.cpp b/src/document/solid_model/solid_model_local_operation.cpp
+index 122136a..e9681a8 100644
+--- a/src/document/solid_model/solid_model_local_operation.cpp
++++ b/src/document/solid_model/solid_model_local_operation.cpp
+@@ -4,14 +4,51 @@
+ #include "document/group/group_fillet.hpp"
+ #include "document/group/group_chamfer.hpp"
+
++#include <BRepAdaptor_Curve.hxx>
+ #include <BRepFilletAPI_MakeFillet.hxx>
+ #include <BRepFilletAPI_MakeChamfer.hxx>
+
+ #include <TopExp_Explorer.hxx>
+ #include <TopExp.hxx>
++#include <vector>
+
+ namespace dune3d {
+
++static bool occ_edge_matches_polyline(const TopoDS_Edge &edge, const std::vector<glm::dvec3> &poly)
++{
++    if (poly.size() < 2)
++        return false;
++    BRepAdaptor_Curve curve(edge);
++    const double u0 = curve.FirstParameter();
++    const double u1 = curve.LastParameter();
++    const gp_Pnt p0 = curve.Value(u0);
++    const gp_Pnt p1 = curve.Value(u1);
++    const gp_Pnt pm = curve.Value(0.5 * (u0 + u1));
++
++    auto dist = [](const gp_Pnt &a, const glm::dvec3 &b) {
++        return glm::length(glm::dvec3(a.X() - b.x, a.Y() - b.y, a.Z() - b.z));
++    };
++
++    const auto &q0 = poly.front();
++    const auto &q1 = poly.back();
++
++    const double eps_end = 1e-3;
++    const bool fwd = dist(p0, q0) < eps_end && dist(p1, q1) < eps_end;
++    const bool rev = dist(p0, q1) < eps_end && dist(p1, q0) < eps_end;
++    if (!fwd && !rev)
++        return false;
++    /* Straight 2-point segment: compare midpoint directly against 0.5*(q0 + q1) */
++    if (poly.size() == 2) {
++        return dist(pm, 0.5 * (q0 + q1)) < 1e-2;
++    }
++    /* Curved polyline: verify curve midpoint lies near the sampled polyline */
++    const auto &qm = poly[poly.size() / 2];
++    double min_mid = std::numeric_limits<double>::infinity();
++    for (const auto &q : poly)
++        min_mid = std::min(min_mid, dist(pm, q));
++    return min_mid < 1e-2 || dist(pm, qm) < 1e-2;
++}
++
+ template <typename TGroup> struct MakeOperation {};
+ template <> struct MakeOperation<GroupChamfer> {
+     using Make = BRepFilletAPI_MakeChamfer;
+@@ -36,41 +73,87 @@ template <typename TGroup> std::shared_ptr<const SolidModel> create_local_operat
+         return nullptr;
+     }
+     group.m_operation = last_solid_model_group->get_operation();
+-    const auto last_solid_model = dynamic_cast<const SolidModelOcc *>(last_solid_model_group->get_solid_model());
++    const auto *last_solid_model = last_solid_model_group->get_solid_model();
+     if (!last_solid_model) {
+         group.m_local_operation_messages.emplace_back(GroupStatusMessage::Status::ERR, "no solid model");
+         return nullptr;
+     }
++    const TopoDS_Shape &last_shape_acc = last_solid_model->get_occ_shape_acc();
++    if (last_shape_acc.IsNull()) {
++        group.m_local_operation_messages.emplace_back(GroupStatusMessage::Status::ERR, "no solid model shape");
++        return nullptr;
++    }
+
+     try {
+-        typename MakeOperation<TGroup>::Make mf(last_solid_model->m_shape_acc);
++        typename MakeOperation<TGroup>::Make mf(last_shape_acc);
+
+         NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> mapEdgeFace;
+         if constexpr (std::is_same_v<TGroup, GroupChamfer>)
+-            TopExp::MapShapesAndAncestors(last_solid_model->m_shape_acc, TopAbs_EDGE, TopAbs_FACE, mapEdgeFace);
++            TopExp::MapShapesAndAncestors(last_shape_acc, TopAbs_EDGE, TopAbs_FACE, mapEdgeFace);
+
+-        {
+-            TopExp_Explorer topex(last_solid_model->m_shape_acc, TopAbs_EDGE);
+-            std::list<TopoDS_Shape> edges;
++        auto add_occ_edge = [&](const TopoDS_Edge &edge, std::vector<TopoDS_Shape> &added) {
++            for (const auto &prev : added) {
++                if (prev.IsSame(edge))
++                    return;
++            }
++            added.push_back(edge);
++            if constexpr (std::is_same_v<TGroup, GroupChamfer>) {
++                if (group.m_radius2.has_value()) {
++                    const TopoDS_Face &face = TopoDS::Face(mapEdgeFace.FindFromKey(edge).First());
++                    mf.Add(group.m_radius, *group.m_radius2, edge, face);
++                }
++                else {
++                    mf.Add(group.m_radius, edge);
++                }
++            }
++            else {
++                mf.Add(group.m_radius, edge);
++            }
++        };
++
++        std::vector<TopoDS_Shape> added_edges;
++        if (last_solid_model->is_verified_brep()) {
++            /* Match selected Verified B-Rep `m_edges` polylines geometrically against bridged OCCT edges */
++            std::set<unsigned int> unmatched;
++            for (unsigned int eid : group.m_edges) {
++                auto it = last_solid_model->m_edges.find(eid);
++                if (it == last_solid_model->m_edges.end()) {
++                    unmatched.insert(eid);
++                    continue;
++                }
++                bool matched = false;
++                TopExp_Explorer topex(last_shape_acc, TopAbs_EDGE);
++                while (topex.More()) {
++                    auto edge = TopoDS::Edge(topex.Current());
++                    if (occ_edge_matches_polyline(edge, it->second)) {
++                        add_occ_edge(edge, added_edges);
++                        matched = true;
++                        break;
++                    }
++                    topex.Next();
++                }
++                if (!matched)
++                    unmatched.insert(eid);
++            }
++            if (!unmatched.empty()) {
++                TopExp_Explorer topex(last_shape_acc, TopAbs_EDGE);
++                unsigned int edge_idx = 0;
++                while (topex.More()) {
++                    if (unmatched.contains(edge_idx)) {
++                        add_occ_edge(TopoDS::Edge(topex.Current()), added_edges);
++                    }
++                    topex.Next();
++                    edge_idx++;
++                }
++            }
++        }
++        else {
++            TopExp_Explorer topex(last_shape_acc, TopAbs_EDGE);
+             unsigned int edge_idx = 0;
+             while (topex.More()) {
+-                auto edge = TopoDS::Edge(topex.Current());
+-
+                 if (group.m_edges.contains(edge_idx)) {
+-                    if constexpr (std::is_same_v<TGroup, GroupChamfer>) {
+-                        if (group.m_radius2.has_value()) {
+-                            const TopoDS_Face &face = TopoDS::Face(mapEdgeFace.FindFromKey(edge).First());
+-                            mf.Add(group.m_radius, *group.m_radius2, edge, face);
+-                        }
+-                        else {
+-                            mf.Add(group.m_radius, edge);
+-                        }
+-                    }
+-                    else {
+-                        mf.Add(group.m_radius, edge);
+-                    }
++                    add_occ_edge(TopoDS::Edge(topex.Current()), added_edges);
+                 }
+-
+                 topex.Next();
+                 edge_idx++;
+             }
+diff --git a/src/document/solid_model/solid_model_occ.cpp b/src/document/solid_model/solid_model_occ.cpp
+index f42742f..bbcb9af 100644
+--- a/src/document/solid_model/solid_model_occ.cpp
++++ b/src/document/solid_model/solid_model_occ.cpp
+@@ -416,8 +416,17 @@ void SolidModelOcc::update_acc(IGroupSolidModel::Operation op, const SolidModelO
+ bool SolidModelOcc::update_acc_finish(const Document &doc, const Group &group)
+ {
+     auto operation = dynamic_cast<const IGroupSolidModel &>(group).get_operation();
+-    const auto last_solid_model = dynamic_cast<const SolidModelOcc *>(get_last_solid_model(doc, group));
+-    update_acc(operation, last_solid_model);
++    const auto last_solid_model = get_last_solid_model(doc, group);
++    if (last_solid_model) {
++        const auto &last_shape = last_solid_model->get_occ_shape_acc();
++        if (!last_shape.IsNull())
++            update_acc(operation, last_shape);
++        else
++            m_shape_acc = m_shape;
++    }
++    else {
++        m_shape_acc = m_shape;
++    }
+
+     if (m_shape_acc.IsNull()) {
+         return false;
+diff --git a/src/document/solid_model/solid_model_occ.hpp b/src/document/solid_model/solid_model_occ.hpp
+index ef5dba2..c732a41 100644
+--- a/src/document/solid_model/solid_model_occ.hpp
++++ b/src/document/solid_model/solid_model_occ.hpp
+@@ -1,7 +1,9 @@
++#pragma once
+ #include "solid_model.hpp"
+ #include "document/group/igroup_solid_model.hpp"
+ #include "util/color.hpp"
+ #include <TopoDS.hxx>
++#include <string>
+
+ namespace dune3d {
+
+@@ -10,11 +12,33 @@ public:
+     TopoDS_Shape m_shape;
+     TopoDS_Shape m_shape_acc;
+     Color m_color;
++    std::string m_status_string = "OCC";
+
+
+     void export_stl(const std::filesystem::path &path) const override;
+     void add_to_step_exporter(STEPExporter &exporter, const char *name) const override;
+
++    bool has_valid_solid() const override
++    {
++        return !m_shape_acc.IsNull();
++    }
++    bool is_verified_brep() const override
++    {
++        return false;
++    }
++    std::string verified_status_string() const override
++    {
++        return m_status_string;
++    }
++    const TopoDS_Shape &get_occ_shape() const override
++    {
++        return m_shape;
++    }
++    const TopoDS_Shape &get_occ_shape_acc() const override
++    {
++        return m_shape_acc;
++    }
++
+     bool update_acc_finish(const Document &doc, const Group &group);
+     void finish(const Document &doc, const Group &group);
+
+diff --git a/src/document/solid_model/solid_model_replicate.cpp b/src/document/solid_model/solid_model_replicate.cpp
+index 6e798b9..42cc643 100644
+--- a/src/document/solid_model/solid_model_replicate.cpp
++++ b/src/document/solid_model/solid_model_replicate.cpp
+@@ -33,15 +33,15 @@ static std::shared_ptr<const SolidModel> create_replicate(const Document &doc, G
+         if (group.m_sources == GroupReplicate::Sources::SINGLE)
+             group.m_operation = source_group->get_operation();
+
+-        const auto source_solid_model = dynamic_cast<const SolidModelOcc *>(source_group->get_solid_model());
++        const auto *source_solid_model = source_group->get_solid_model();
+         if (!source_solid_model) {
+             return nullptr;
+         }
+
+         if (group.m_sources == GroupReplicate::Sources::SINGLE)
+-            shape = source_solid_model->m_shape;
++            shape = source_solid_model->get_occ_shape();
+         else
+-            shape = source_solid_model->m_shape_acc;
++            shape = source_solid_model->get_occ_shape_acc();
+
+         if (shape.IsNull()) {
+             group.m_array_messages.emplace_back(GroupStatusMessage::Status::ERR, "no shape");
+@@ -53,15 +53,16 @@ static std::shared_ptr<const SolidModel> create_replicate(const Document &doc, G
+             auto sgs = dynamic_cast<const IGroupSolidModel *>(sg);
+             if (!sgs)
+                 continue;
+-            auto solid_model = dynamic_cast<const SolidModelOcc *>(sgs->get_solid_model());
++            const auto *solid_model = sgs->get_solid_model();
+             if (!solid_model)
+                 continue;
+-            if (solid_model->m_shape.IsNull())
++            const auto &src_shape = solid_model->get_occ_shape();
++            if (src_shape.IsNull())
+                 continue;
+             if (shape.IsNull())
+-                shape = solid_model->m_shape;
++                shape = src_shape;
+             else
+-                shape = SolidModelOcc::calc(sgs->get_operation(), shape, solid_model->m_shape);
++                shape = SolidModelOcc::calc(sgs->get_operation(), shape, src_shape);
+         }
+     }
+
+diff --git a/src/document/solid_model/solid_model_solid_model_operation.cpp b/src/document/solid_model/solid_model_solid_model_operation.cpp
+index bb1b8b5..cb1bafe 100644
+--- a/src/document/solid_model/solid_model_solid_model_operation.cpp
++++ b/src/document/solid_model/solid_model_solid_model_operation.cpp
+@@ -1,7 +1,9 @@
+ #include "solid_model.hpp"
+ #include "solid_model_occ.hpp"
++#include "verified_brep/solid_model_verified.hpp"
+ #include "document/document.hpp"
+ #include "document/group/group_solid_model_operation.hpp"
++#include "logger/logger.hpp"
+
+ #include <TopExp_Explorer.hxx>
+
+@@ -35,22 +37,62 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
+         return nullptr;
+     }
+
+-    auto &solid_model_argument = dynamic_cast<const SolidModelOcc &>(*source_group_argument->get_solid_model());
+-    auto &solid_model_tool = dynamic_cast<const SolidModelOcc &>(*source_group_tool->get_solid_model());
+-    if (solid_model_argument.m_shape_acc.IsNull()) {
++    const SolidModel *arg_model = source_group_argument->get_solid_model();
++    const SolidModel *tool_model = source_group_tool->get_solid_model();
++    if (!arg_model->has_valid_solid()) {
+         group.m_solid_model_messages.emplace_back(GroupStatusMessage::Status::ERR,
+                                                   "argument source group has no shape");
+         return nullptr;
+     }
+-    if (solid_model_tool.m_shape_acc.IsNull()) {
++    if (!tool_model->has_valid_solid()) {
++        group.m_solid_model_messages.emplace_back(GroupStatusMessage::Status::ERR, "tool source group has no shape");
++        return nullptr;
++    }
++
++    std::string fallback_reason;
++    if (SolidModel::verified_brep_enabled()) {
++        const auto *arg_v = dynamic_cast<const SolidModelVerified *>(arg_model);
++        const auto *tool_v = dynamic_cast<const SolidModelVerified *>(tool_model);
++        if (arg_v && tool_v) {
++            try {
++                if (auto verified =
++                            SolidModelVerified::try_create_boolean(doc, group, *arg_v, *tool_v, fallback_reason)) {
++                    return verified;
++                }
++            }
++            catch (const std::exception &e) {
++                fallback_reason = std::string{"exception: "} + e.what();
++            }
++            catch (...) {
++                fallback_reason = "unknown exception";
++            }
++        }
++        else {
++            fallback_reason = "input solid is SolidModelOcc";
++        }
++        if (!fallback_reason.empty()) {
++            Logger::log_info(group.m_name + ": OCC_FALLBACK (" + fallback_reason + ")", Logger::Domain::DOCUMENT);
++        }
++    }
++
++    const TopoDS_Shape &arg_shape = arg_model->get_occ_shape_acc();
++    const TopoDS_Shape &tool_shape = tool_model->get_occ_shape_acc();
++    if (arg_shape.IsNull()) {
++        group.m_solid_model_messages.emplace_back(GroupStatusMessage::Status::ERR,
++                                                  "argument source group has no shape");
++        return nullptr;
++    }
++    if (tool_shape.IsNull()) {
+         group.m_solid_model_messages.emplace_back(GroupStatusMessage::Status::ERR, "tool source group has no shape");
+         return nullptr;
+     }
+
+     auto mod = std::make_shared<SolidModelOcc>();
++    if (!fallback_reason.empty()) {
++        mod->m_status_string = "OCC_FALLBACK (" + fallback_reason + ")";
++    }
+
+-    mod->m_shape_acc =
+-            SolidModelOcc::calc(group.m_operation, solid_model_argument.m_shape_acc, solid_model_tool.m_shape_acc);
++    mod->m_shape_acc = SolidModelOcc::calc(group.m_operation, arg_shape, tool_shape);
+
+     if (mod->m_shape_acc.IsNull()) {
+         group.m_solid_model_messages.emplace_back(GroupStatusMessage::Status::ERR, "didn't generate a shape");
+diff --git a/src/editor/editor_export.cpp b/src/editor/editor_export.cpp
+index c920c1d..9dc54a8 100644
+--- a/src/editor/editor_export.cpp
++++ b/src/editor/editor_export.cpp
+@@ -90,6 +90,10 @@ static void set_export_initial_filename(Dune3DApplication::UserConfig &cfg, cons
+ static void export_step(const IDocumentInfo &doc_info, const Group &group, const SolidModel *model,
+                         const std::filesystem::path &path)
+ {
++    if (model->is_verified_brep()) {
++        model->export_step(path);
++        return;
++    }
+     STEPExporter exporter(doc_info.get_stem().c_str());
+     const char *name = group.find_body(doc_info.get_document()).body.m_name.c_str();
+     model->add_to_step_exporter(exporter, name);

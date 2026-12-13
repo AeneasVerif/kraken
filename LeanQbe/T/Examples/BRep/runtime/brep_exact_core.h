@@ -225,6 +225,11 @@ typedef struct {
 
     /* Cached trimmed face 3D AABB (Tier 0) */
     BrepIvBox3 bbox;
+
+    /* Lightweight host CAD face provenance metadata (for live face-picking & styling) */
+    u64        user_face_entity; /* e.g. SolveSpace hEntity.v (0 = none) */
+    u32        user_color;       /* packed ARGB32 (0 = default) */
+    u32        user_tag;         /* optional host tag / group id */
 } BrepFace;
 
 /* Canonical 3D Geometric Layer */
@@ -759,6 +764,37 @@ u64  brep_make_extruded_poly_z_rat(BrepShell *sh, const BrepBigRat *xs, const Br
 u64  brep_make_extruded_poly_z_i64(BrepShell *sh, const i64 *xs, const i64 *ys,
                                    u32 n_verts, i64 z0, i64 z1);
 
+/* Exact General 3D Planar Extrusion (arbitrary Q^3 frame + outer/hole polygons & full circles!) */
+typedef enum {
+    BREP_EXTRUDE_LOOP_POLY   = 1,
+    BREP_EXTRUDE_LOOP_CIRCLE = 2
+} BrepExtrudeLoopKind;
+
+typedef struct {
+    BrepExtrudeLoopKind kind;
+    bool                is_hole;          /* false: outer CCW; true: inner CW */
+    u32                 n_verts;          /* for BREP_EXTRUDE_LOOP_POLY */
+    const BrepBigRat   *u;                /* length n_verts */
+    const BrepBigRat   *v;                /* length n_verts */
+    const u64          *edge_face_entity; /* optional (NULL or length n_verts) */
+    BrepBigRat          cu, cv, radius;   /* for BREP_EXTRUDE_LOOP_CIRCLE */
+    u64                 circle_face_entity;
+} BrepExtrudeLoop2D;
+
+u64  brep_make_extrude_general_rat(BrepShell *sh,
+                                   const BrepBigRat origin[3],
+                                   const BrepBigRat u_vec[3],
+                                   const BrepBigRat v_vec[3],
+                                   const BrepBigRat normal[3],
+                                   const BrepBigRat tbot[3],
+                                   const BrepBigRat ttop[3],
+                                   const BrepExtrudeLoop2D *loops,
+                                   u32 n_loops,
+                                   u64 bot_face_entity,
+                                   u64 top_face_entity,
+                                   u32 user_color,
+                                   u32 user_tag);
+
 /* Runtime capability probe: returns 1 iff linked x64 disjoint_sheet_map (or C11 fallback) supports R3-NEW-P1-1 any_outside==0 */
 u64  brep_x64_disjoint_sheet_map_supports_r3_p1_1(void);
 
@@ -842,6 +878,7 @@ void       br_init(BrepBigRat *r);
 void       br_clear(BrepBigRat *r);
 void       br_set_i64(BrepBigRat *r, i64 num, i64 den);
 void       br_set_double_exact(BrepBigRat *r, double d);
+void       br_snap_from_double(BrepBigRat *r, double d, i64 max_den, double tol);
 void       br_copy(BrepBigRat *dst, const BrepBigRat *src);
 double     br_to_double(const BrepBigRat *r);
 i32        br_cmp(const BrepBigRat *a, const BrepBigRat *b);

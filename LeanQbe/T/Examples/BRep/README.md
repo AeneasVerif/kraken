@@ -80,24 +80,125 @@ geometric producer/driver**:
 
 ---
 
-## 2. Directory Layout
+## 2. Directory Layout & Per-Subdirectory Licensing Model
 
 - `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`78/78` fns).
 - `Build/`, `Amd64/`, `Arm64/`: Strategy-A co-located dual-arch `Realization byteSem` targets & lifted soundness.
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
-- `runtime/`: Single-file C11 engine (`brep_exact_core.{h,c}`) + `Makefile`.
-- `adapters/solvespace/`: Clean-room Apache-2.0 SolveSpace bridge (`cag_bridge.{h,cpp}`, `Makefile` taking `SOLVESPACE_DIR=`).
-- `adapters/dune3d/`: Clean-room Apache-2.0 Dune 3D `SolidModelVerified` bridge (`solid_model_verified.{hpp,cpp}`, `Makefile` taking `DUNE3D_DIR=`).
-- `adapters/freecad/`: Clean-room Apache-2.0 FreeCAD `TopoShape`/`ElementMap` adapter (`freecad_verified_brep.{hpp,cpp}`, `Makefile`).
-- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`),
-  `t25_mt_stress.c`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`,
-  and standalone `run_tests.sh`.
+- `runtime/`: Single-file C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`) + `Makefile`.
+- `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio integration (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
+- `adapters/dune3d/`: Dune 3D GTK4 + OCCT 7.9.2 `SolidModelVerified` integration (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile`).
+- `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
+- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`), `t25_mt_stress.c`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
 
-No `.S`, `.o`, binaries, or GPLv3 upstream CAD source files are checked into git.
+### Licensing Boundaries (Zero GPLv3 Upstream Source Vendored)
+
+| Scope | License | Notes |
+| :--- | :--- | :--- |
+| Verified LeanQbe kernel, `runtime/`, `test/`, & clean-room bridges | **Apache-2.0** | Zero SolveSpace, Dune 3D, FreeCAD, or OCCT source vendored. |
+| `adapters/solvespace/solvespace_verified_brep.patch` | **GPL-3.0-or-later** | Minimal diff against pinned upstream SolveSpace commit `01c8e8832613d4ab7574dd0628e64bd4512e4d55`; fetched or pointed at locally via `SOLVESPACE_DIR` at build time. |
+| `adapters/dune3d/dune3d_verified_brep.patch` | **GPL-3.0-or-later** | Minimal 12-file diff against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`; fetched or pointed at locally via `DUNE3D_DIR` at build time. |
+| `adapters/freecad/` (entire directory) | **Apache-2.0** | Compatible with LGPL-2.1+ used by FreeCAD and OpenCASCADE (`libTKBO` linked dynamically at build/run time). |
+
+No `.S`, `.o`, `.so`, `.FCStd`, PNGs, binaries, or GPLv3 upstream CAD source files are checked into git.
 
 ---
 
-## 3. Building & Running Tests
+## 3. Prerequisites on Linux (Debian / Ubuntu / `rodete`)
+
+All three interactive desktop CAD integrations target Linux `x86_64` and link live against the two
+kernel-verified SysV x86-64 objects emitted on demand by `scripts/EmitBRepAsm.lean`
+(`verified_brep_pure_gpr_full_x64.o` + `verified_brep_exact_rat_x64.o` = **90** verified functions /
+**64** exported `leanqbe_*` symbols).
+
+### System Packages (`apt`)
+```bash
+sudo apt-get install -y \
+  gcc g++ make cmake ninja-build pkg-config git python3 \
+  libgtkmm-3.0-dev libgtkmm-4.0-dev libepoxy-dev libcairo2-dev \
+  libfreetype-dev libfontconfig-dev libharfbuzz-dev libpng-dev zlib1g-dev \
+  libgl-dev libglu1-mesa-dev libspnav-dev \
+  libeigen3-dev libglm-dev uuid-dev \
+  freecad libocct-foundation-dev libocct-modeling-data-dev \
+  libocct-modeling-algorithms-dev libocct-data-exchange-dev \
+  libocct-visualization-dev libocct-ocaf-dev \
+  python3-numpy python3-cairo xvfb
+```
+
+- `python3-numpy` + `python3-cairo` are needed only for headless visual-inspection rendering (`--render`).
+- `xvfb` is needed only for headless GUI smoke tests (`xvfb-run -a`).
+
+### Meson (`>= 1.3.0`) for Dune 3D (Debian `rodete` / Older Distros)
+Install Meson in one line via either an isolated `venv` (auto-detected by `build_dune3d.sh`) or a
+zero-`pip` pure-Python checkout:
+```bash
+# Option A: isolated Python venv
+python3 -m venv ~/.local/share/meson-venv && ~/.local/share/meson-venv/bin/pip install 'meson>=1.3.0'
+
+# Option B: pure-Python clone (zero pip needed; pass MESON_CMD="python3 /tmp/meson_tool/meson.py")
+git clone --depth 1 --branch 1.7.2 https://github.com/mesonbuild/meson.git /tmp/meson_tool
+```
+
+---
+
+## 4. Interactive CAD Build & Usage Guide (All 3 Desktop CAD Apps)
+
+Every build script emits both verified x86-64 `.o` files on demand via `scripts/EmitBRepAsm.lean`
+(or reuses pre-emitted objects when `X64_OBJ_DIR=/path/to/objs` is set) and builds strictly outside
+the git tree under `/tmp/`.
+
+### 4.1 SolveSpace (GTK3 GUI + `solvespace-cli` + Localhost WebGL `.slvs` Studio)
+See `adapters/solvespace/README.md` for full options.
+```bash
+# Clone pinned upstream SolveSpace (or reuse SOLVESPACE_DIR=...), patch, and build via CMake + Ninja
+bash LeanQbe/T/Examples/BRep/adapters/solvespace/build_solvespace.sh
+
+# Launch interactive GTK3 SolveSpace GUI with verified exact B-Rep enabled (toggle to 0 for upstream)
+SOLVESPACE_VERIFIED_BREP=1 /tmp/leanqbe_solvespace_build/solvespace_src/build/bin/solvespace
+
+# Headless CLI regeneration & watertight STL/STEP export
+SOLVESPACE_VERIFIED_BREP=1 /tmp/leanqbe_solvespace_build/solvespace_src/build/bin/solvespace-cli \
+  export-mesh --output /tmp/out.stl /path/to/model.slvs
+
+# Launch interactive localhost WebGL .slvs Studio (http://127.0.0.1:8765)
+python3 LeanQbe/T/Examples/BRep/adapters/solvespace/studio/slvs_web_studio.py \
+  --port 8765 --build-dir /tmp/leanqbe_solvespace_build
+```
+
+### 4.2 Dune 3D (GTK4 + OpenCASCADE 7.9.2 Desktop Binary)
+See `adapters/dune3d/README.md` for full options and the 6 `SolidModelOcc` bridge sites.
+```bash
+# Clone pinned upstream Dune 3D (or reuse DUNE3D_DIR=...), patch, and build via Meson + Ninja
+bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
+
+# Launch interactive GTK4 Dune 3D GUI with SolidModelVerified enabled (0 for pure upstream OCCT)
+DUNE3D_VERIFIED_BREP=1 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
+
+# Run real .d3ddoc round-trip + OCCT GroupFillet/GroupChamfer/GroupLinearArray/HLR-SVG interop suite
+/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/dune3d_verified_test_out
+```
+
+### 4.3 FreeCAD 1.1.3 Workbench & Real OpenCASCADE 7.9.2 (`libTKBO`) Head-to-Head A/B
+See `adapters/freecad/README.md` for full workbench commands and OCCT failure analysis.
+```bash
+# Build libverified_brep_fc.so + occt_ab_visual_bench and run freecadcmd + 16-case OCCT A/B suite
+bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh --test
+
+# Launch FreeCAD 1.1.3 GUI with VerifiedBRepWorkbench loaded (isolated, zero ~/.local edits)
+VERIFIED_BREP_FC_LIB=/tmp/leanqbe_brep_freecad_build/libverified_brep_fc.so \
+  /usr/bin/freecad -M LeanQbe/T/Examples/BRep/adapters/freecad/Mod
+
+# Or install permanently into ~/.local/share/FreeCAD/Mod/VerifiedBRep
+bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh --install-user
+
+# Render side-by-side OCCT 7.9.2 vs. Verified Exact B-Rep visual gallery (16 PNGs + index.html)
+bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh \
+  --render /tmp/leanqbe_brep_freecad_build/visual_report
+```
+
+---
+
+## 5. Verified Standalone Benchmarks & Visual Suite
 
 ### Emit Verified x86-64 Assembly on Demand (from Repo Root)
 ```bash
@@ -105,12 +206,12 @@ lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out /tmp/v
 lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out /tmp/verified_brep_exact_rat_x64.S
 ```
 
-### Run Standalone Verified Silicon + FreeCAD + `T25` Suite
+### Run Standalone Verified Silicon + FreeCAD Adapter + `T25` 8-Thread Stress Suite
 ```bash
 bash LeanQbe/T/Examples/BRep/test/run_tests.sh
 ```
 
-### Run with Optional Local SolveSpace & Dune 3D Checkouts (and Optional Visual Report)
+### Run Full Multi-CAD Suite + Headless Visual Report (`73` Cases)
 ```bash
 SOLVESPACE_DIR=/path/to/solvespace DUNE3D_DIR=/path/to/dune3d \
   bash LeanQbe/T/Examples/BRep/test/run_tests.sh --render /tmp/brep_visual_report
@@ -120,3 +221,12 @@ the head-to-head SolveSpace (`srf_ab_benchmark`) and Dune 3D (`dune3d_verified_b
 live against the kernel-verified x86-64 object files. Passing `--render [out_dir]` emits headless
 Z-buffered Phong visual-inspection PNGs, contact sheets, and `index.html` across all 73 CAD tests
 (`0` overhead when omitted).
+
+### Headline Benchmark & Live Integration Summary
+
+| CAD System / Suite | Pass Rate | Speed & Highlights (Live Verified x86-64) |
+| :--- | :--- | :--- |
+| **SolveSpace** (Torture A/B + Upstream `.slvs`) | **`51 / 51`** vs upstream `33 / 51`; **`12 / 12`** upstream `boolean_*.slvs` watertight | `7/12` upstream `.slvs` execute `VERIFIED (CERT OK)` **`3.3x–45.8x` faster** (`5/12` clean cubic fallback); live constraint drag median **`30.8 ms`**; `6/6` `T22` adversarial certs rejected; `0` collapsed STEP vertices (`T31`). |
+| **Dune 3D** (`SolidModelVerified` + `.d3ddoc`) | **`12 / 12`** standalone + real `.d3ddoc` & OCCT interop PASS | **`3.0x–3.7x` faster** than OCCT 7.9.2 on 2-body Union/Diff/Inter; lazy exact `BrepShell -> TopoDS_Shape` bridges all 6 `SolidModelOcc` sites for downstream `GroupFillet`, `GroupChamfer`, `GroupLinearArray`, and HLR SVG. |
+| **FreeCAD 1.1.3 & OCCT 7.9.2** (`libTKBO` A/B) | **`10 / 10`** adapter + live `freecadcmd`/GUI/TNP/`.FCStd` PASS; **`16 / 16`** vs OCCT `7.9.2` **`13 / 16`** | **`2.00x` faster overall** (`858 ms` vs `1,718 ms`; up to `57.9x` on `T33a`, `17.3x` on `T43`); catches real OCCT 7.9.2 topological failures on `T12+`, `T13`, and `T40b`; live x86-64 `toponame_bsearch` survives upstream Boss edit (`1312 -> 1328` raw faces). |
+| **Verified Silicon & Concurrency** (`T25`) | **`12 / 12`** `PureGprFull` + **`6 / 6`** `ExactRat` + **`8`-thread `T25`** PASS | `41/43` distinct `NativeBRepPureGprFull` + `NativeBRepExactRat` symbols exercised live; `0` ASan/UBSan/TSan/LSan findings across 8 threads. |
