@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Mem
 import Kraken.Separation
 
@@ -66,37 +67,31 @@ public section
 
 /-! ## 1. Concrete `FullHdr` / `ArrVals` Fixtures & `NvKit.SolverByteLayout` (`<= std3`) -/
 
-@[expose] def nvOutDescPtr : BitVec 64 := 0x4000#64
-@[expose] def nvOutBufPtr : BitVec 64 := 0x4018#64
-@[expose] def nvM6CnfPtr : BitVec 64 := 0x1000#64
-@[expose] def nvM6WorkLen : Nat := 8192
+def nvOutDescPtr : BitVec 64 := 0x4000#64
+def nvOutBufPtr : BitVec 64 := 0x4018#64
+def nvM6CnfPtr : BitVec 64 := 0x1000#64
+def nvM6WorkLen : Nat := 8192
 
 /-- Concrete SAT DIMACS `"p cnf 2 1\n1 2 0\n"` (`(x1 ∨ x2)`, `16` bytes). -/
-@[expose] def nvM6SatBytes : List UInt8 :=
+def nvM6SatBytes : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 50, 32, 49, 10, 49, 32, 50, 32, 48, 10]
 
 /-- Parsed `CNF Nat` for `nvM6SatBytes`. -/
-@[expose] def nvM6SatCnf : CNF Nat :=
+def nvM6SatCnf : CNF Nat :=
   CNF.empty.add (CNF.Clause.ofLiterals [(1, true), (2, true)])
 
 /-- `16`-byte UNSAT empty-clause DIMACS CNF `"p cnf 2 1\n  0  \n"` for `BUG-CROSS-01` NV. -/
-@[expose] def nvM6EmptyClBytes : List UInt8 :=
+def nvM6EmptyClBytes : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 50, 32, 49, 10, 32, 32, 48, 32, 32, 10]
 
 /-- Parsed `CNF Nat` for `nvM6EmptyClBytes`. -/
-@[expose] def nvM6EmptyClCnf : CNF Nat := CNF.empty.add CNF.Clause.empty
+def nvM6EmptyClCnf : CNF Nat := CNF.empty.add CNF.Clause.empty
 
-@[expose] def nvM6SatWorkPtr : BitVec 64 := nvM6CnfPtr + BitVec.ofNat 64 nvM6SatBytes.length
-@[expose] def nvM6SatHp : BitVec 64 := 6416#64
-@[expose] def nvM6ExtInitWords : List (BitVec 64) := m6Magic :: List.replicate 287 0#64
+def nvM6SatWorkPtr : BitVec 64 := nvM6CnfPtr + BitVec.ofNat 64 nvM6SatBytes.length
+def nvM6SatHp : BitVec 64 := 6416#64
+def nvM6ExtInitWords : List (BitVec 64) := m6Magic :: List.replicate 287 0#64
 
-theorem parseDimacs_nvM6EmptyClBytes :
-    parseDimacs nvM6EmptyClBytes = some nvM6EmptyClCnf := by
-  have h : (CNF.Clause.ofLiterals ([] : List (Std.Sat.Literal Nat))) = CNF.Clause.empty :=
-    CNF.Clause.ext (by simp [CNF.Clause.literals_ofLiterals])
-  rw [nvM6EmptyClCnf, ← h]; rfl
-
-theorem nvM6EmptyClCnf_unsat : nvM6EmptyClCnf.Unsat := by
+private theorem nvM6EmptyClCnf_unsat : nvM6EmptyClCnf.Unsat := by
   intro α; rw [nvM6EmptyClCnf, CNF.eval_add, CNF.eval_empty, CNF.Clause.eval_empty]; rfl
 
 private theorem nvM6SatCnf_not_unsat : ¬ nvM6SatCnf.Unsat := by
@@ -111,7 +106,7 @@ private theorem nvM6SatCnf_not_unsat : ¬ nvM6SatCnf.Unsat := by
 private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
   rw [nvM6ExtInitWords, List.length_cons, List.length_replicate]
 
-@[expose] def nvEmptyHdr : FullHdr :=
+private def nvEmptyHdr : FullHdr :=
   ⟨⟨0#64, 0#64, 0#64, 0#64⟩,
    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -122,7 +117,7 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-- Concrete `FullHdr` for `nvM6SatBytes` (`mv = 2, nc = 1`) at `nvM6SatHp = 6416#64`. -/
-@[expose] def nvM6SatHdr : FullHdr :=
+def nvM6SatHdr : FullHdr :=
   let h0 : FullHdr := Spec.Internal.initPtrsUpd
     { nvEmptyHdr with d := ⟨2#64, 1#64, 0#64, 0#64⟩ } nvM6SatHp 2
   let pWstk := h0.arena
@@ -136,7 +131,7 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
     delayed_cap := 0#64, red_cap := 0#64, extend_cap := 0#64, scratch_cap := 0#64 }
 
 /-- Concrete solved `ArrVals` for `(x1 ∨ x2)` with `values = [1#8, 0xFF#8, 1#8, 0xFF#8]`. -/
-@[expose] def nvM6SatVs : ArrVals where
+def nvM6SatVs : ArrVals where
   values := [1#8, 0xFF#8, 1#8, 0xFF#8]
   lit_mark := List.replicate 4 0#8
   mark := List.replicate 2 0#8
@@ -180,21 +175,21 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
   scratch_buf := []
 
 /-- Deterministic `1`-unit-clause `(FullHdr, ArrVals)` (`"p cnf 2 1\n1 0\n"`). -/
-@[expose] def nvM6UnitHdr : FullHdr :=
+def nvM6UnitHdr : FullHdr :=
   { nvM6SatHdr with trail_end := 1#64, unassigned := 1#64 }
 
-@[expose] def nvM6UnitVs : ArrVals :=
+def nvM6UnitVs : ArrVals :=
   { nvM6SatVs with values := [1#8, 0xFF#8, 0#8, 0#8] }
 
 /-- `inconsistent = 1#64` `(FullHdr, ArrVals)` witnessing `BUG-CROSS-01` fix. -/
-@[expose] def nvM6InconsHdr : FullHdr :=
+def nvM6InconsHdr : FullHdr :=
   { nvM6SatHdr with trail_end := 0#64, unassigned := 2#64, inconsistent := 1#64 }
 
-@[expose] def nvM6InconsVs : ArrVals :=
+def nvM6InconsVs : ArrVals :=
   { nvM6SatVs with values := [0#8, 0#8, 0#8, 0#8] }
 
 /-- Shared tail slots after `values` in `mkExportLayout`. -/
-@[expose] def nvExportTailSlots : List SolverSlot :=
+private def nvExportTailSlots : List SolverSlot :=
   [ .work 8
   , .imm (bytesOf (t := i8) nvM6SatVs.lit_mark) 4
   , .imm (bytesOf (t := i8) nvM6SatVs.mark) 6
@@ -243,7 +238,7 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
 
 /-- Parameterized `NvKit.SolverByteLayout` constructing the contiguous `Mem 64` slab for any
 16-byte CNF buffer, `FullHdr` (`CfgEq nvM6SatHdr`), and `4`-byte `values` array. -/
-@[expose] def mkExportLayout (cnfBs : List UInt8) (h : FullHdr) (vals : List (Val i8)) :
+private def mkExportLayout (cnfBs : List UInt8) (h : FullHdr) (vals : List (Val i8)) :
     SolverByteLayout where
   base := nvM6CnfPtr
   depth := 4
@@ -255,7 +250,7 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
     , .imm (bytesOf (t := i8) vals) 4 ] ++ nvExportTailSlots
 
 /-- Unused-array + alignment padding region inside `mkExportLayout`. -/
-@[expose] def nvSatPad : Mem 64 → Prop :=
+noncomputable def nvSatPad : Mem 64 → Prop :=
   SolverByteLayout.slotsPadsPred nvM6CnfPtr
       (mkExportLayout nvM6SatBytes nvM6SatHdr nvM6SatVs.values).slots
     ⋆ region nvM6SatHdr.walk_vals 8
@@ -263,20 +258,20 @@ private theorem nvM6ExtInitWords_len : nvM6ExtInitWords.length = 288 := by
     ⋆ region nvM6SatHdr.scratch_buf 3908
 
 /-- Functional sequential byte overwrite into `Mem 64` (used by `ExportCnfEntryTest`). -/
-@[expose] def storeBytes (m : Mem 64) (p : BitVec 64) : List UInt8 → Mem 64
+def storeBytes (m : Mem 64) (p : BitVec 64) : List UInt8 → Mem 64
   | [] => m
   | b :: bs => storeBytes (storeMem m i8 p (BitVec.ofNat 8 b.toNat)) (p + 1#64) bs
 
 /-- Concrete `Mem 64` for `(nvM6UnitHdr, nvM6UnitVs)` via `NvKit.Layout`. -/
-@[expose] def nvExportUnitMem : Mem 64 :=
+def nvExportUnitMem : Mem 64 :=
   (mkExportLayout nvM6SatBytes nvM6UnitHdr nvM6UnitVs.values).toMem
 
 /-- Concrete `Mem 64` for `(nvM6InconsHdr, nvM6InconsVs)` (`BUG-CROSS-01` regression). -/
-@[expose] def nvExportInconsMem : Mem 64 :=
+def nvExportInconsMem : Mem 64 :=
   (mkExportLayout nvM6EmptyClBytes nvM6InconsHdr nvM6InconsVs.values).toMem
 
 /-- Concrete `Mem 64` for `(nvM6SatHdr, nvM6SatVs)` (`export_entry_sat_nv` with `pp = 10`). -/
-@[expose] def nvExportSatLoadedMem : Mem 64 :=
+def nvExportSatLoadedMem : Mem 64 :=
   (mkExportLayout nvM6SatBytes nvM6SatHdr nvM6SatVs.values).toMem
 
 private def nvOrderTailArrs : List ArrayFieldTag :=
@@ -295,27 +290,26 @@ private theorem arrSet_preprocess_eq_order (h : FullHdr) (vs : ArrVals) :
   rw [show preprocessArrs.filter (· ∉ (.values :: nvOrderTailArrs)) = [] from by decide,
     ArrSet.nil, sep_emp]
 
-private theorem bytes_to_array {t : Ty} (a : BitVec 64) (xs : List (Val t))
-    (h : t.bytes * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : bytes a (bytesOf xs) m) :
-    array a xs m := by
-  change (bytesOf xs).At a = m at hm; subst hm; exact array_bytes a xs h
+private theorem array_eq_bytes {t : Ty} (a : BitVec 64) (xs : List (Val t))
+    (h : t.bytes * xs.length ≤ 2 ^ 64) : array a xs = bytes a (bytesOf xs) := by
+  funext m
+  exact propext ⟨fun hm => (array_eq_bytesOf a xs h hm).symm,
+    fun hm => by rw [bytes] at hm; subst hm; exact array_bytes a xs h⟩
 
-private theorem bytes_to_array64 (a : BitVec 64) (xs : List (BitVec 64))
-    (h : 8 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : bytes a (bytes64 xs) m) :
-    array64 a xs m := by
-  change (bytes64 xs).At a = m at hm; subst hm; exact array64_bytes a xs h
+private theorem array64_eq_bytes64 (a : BitVec 64) (xs : List (BitVec 64))
+    (h : 8 * xs.length ≤ 2 ^ 64) : array64 a xs = bytes a (bytes64 xs) := by
+  rw [array64_eq_array, array_eq_bytes (t := i64) a xs (by simpa [i64, Ty.bytes, Ty.size] using h)]
+  rfl
 
-private theorem bytes_to_exportOut (outPtr outCap oldLen : BitVec 64) {m : Mem 64}
-    (hm : bytes nvOutDescPtr (bytes64 [outPtr, outCap, oldLen]) m) :
-    exportOutMem nvOutDescPtr outPtr outCap oldLen m := by
-  have hlen : 8 * ([outPtr, outCap, oldLen] : List (BitVec 64)).length ≤ 2 ^ 64 := by
-    simp [List.length_cons, List.length_nil]
-  have ha := bytes_to_array64 nvOutDescPtr [outPtr, outCap, oldLen] hlen hm
+private theorem exportOutMem_eq_bytes64 (outPtr outCap oldLen : BitVec 64) :
+    exportOutMem nvOutDescPtr outPtr outCap oldLen =
+      bytes nvOutDescPtr (bytes64 [outPtr, outCap, oldLen]) := by
+  rw [← array64_eq_bytes64 _ _ (by simp)]
   unfold exportOutMem
-  simp only [array64_eq_array, array, show nvOutDescPtr + 8#64 + 8#64 = nvOutDescPtr + 16#64
-    by decide, show BitVec.ofNat 64 i64.bytes = 8#64 by decide] at ha
-  rw [_root_.Std.ExtHashMap.sep_emp] at ha
-  exact sep_ac ha
+  rw [array64_cons, array64_cons, array64_cons, array64_nil, sep_emp,
+    show nvOutDescPtr + 8 + 8 = nvOutDescPtr + 16#64 by decide,
+    show nvOutDescPtr + 8 = nvOutDescPtr + 8#64 from rfl]
+  sep_perm
 
 private theorem nvExportTailSlots_wf : ∀ s ∈ nvExportTailSlots, s.Wf := by
   intro s hs
@@ -332,103 +326,78 @@ private theorem nvExportTailSlots_len : slotsTotalLen nvExportTailSlots = 8896 :
     bytes64_length, bytesOf_length, nvM6SatVs, List.length_cons, List.length_nil,
     List.length_replicate, Ty.bytes, Ty.size]
 
-private theorem lift_arr_l {t : Ty} {a : BitVec 64} (b : BitVec 64) {xs : List (Val t)}
-    {Acc Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Acc ⋆ (bytes a (bytesOf xs) ⋆ Rest)) m)
-    (hab : a = b) (h : t.bytes * xs.length ≤ 2 ^ 64) :
-    ((Acc ⋆ array b xs) ⋆ Rest) m := by
-  rw [sep_assoc]
-  exact sep_mono_r (fun _ h1 => sep_mono (fun _ hx => hab ▸ bytes_to_array a xs h hx) h1) hm
+private noncomputable def slotsAddrs : BitVec 64 → List SolverSlot → List (BitVec 64)
+  | _, [] => []
+  | p, s :: rest => p :: slotsAddrs (p + BitVec.ofNat 64 s.span) rest
 
-private theorem lift_arr64_l {a : BitVec 64} (b : BitVec 64) {xs : List (BitVec 64)}
-    {Acc Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Acc ⋆ (bytes a (bytes64 xs) ⋆ Rest)) m)
-    (hab : a = b) (h : 8 * xs.length ≤ 2 ^ 64) :
-    ((Acc ⋆ array64 b xs) ⋆ Rest) m := by
-  rw [sep_assoc]
-  exact sep_mono_r (fun _ h1 => sep_mono (fun _ hx => hab ▸ bytes_to_array64 a xs h hx) h1) hm
+private noncomputable def zipSlotsPred : List (BitVec 64) → List SolverSlot → Mem 64 → Prop
+  | p :: ps, s :: ss => s.pred p ⋆ zipSlotsPred ps ss
+  | _, _ => emp
 
-private theorem lift_reg_l {a : BitVec 64} (b : BitVec 64) {n : Nat}
-    {Acc Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Acc ⋆ (region a n ⋆ Rest)) m) (hab : a = b) :
-    ((Acc ⋆ region b n) ⋆ Rest) m := by
-  rw [sep_assoc]
-  exact sep_mono_r (fun _ h1 => sep_mono (fun _ hx => hab ▸ hx) h1) hm
+private theorem slotsPred_eq_zip : ∀ (p : BitVec 64) (ss : List SolverSlot),
+    SolverByteLayout.slotsPred p ss = zipSlotsPred (slotsAddrs p ss) ss
+  | _, [] => rfl
+  | p, s :: rest => by
+    dsimp only [SolverByteLayout.slotsPred, slotsAddrs, zipSlotsPred]
+    rw [slotsPred_eq_zip]
 
-private theorem lift_bytes_l {a : BitVec 64} {bs : List UInt8} {P Acc Rest : Mem 64 → Prop}
-    {m : Mem 64} (hm : (Acc ⋆ (bytes a bs ⋆ Rest)) m) (hP : bytes a bs = P) :
-    ((Acc ⋆ P) ⋆ Rest) m := by
-  rw [sep_assoc]
-  exact sep_mono_r (fun _ h1 => sep_mono (fun _ hx => hP ▸ hx) h1) hm
+private theorem arrAtom_sat_eq_bytes (a : ArrayFieldTag)
+    (hle : a.elemTy.bytes * (nvM6SatVs.get a).length ≤ 2 ^ 64) :
+    arrAtom nvM6SatHdr a nvM6SatVs =
+      bytes (a.ptr nvM6SatHdr) (bytesOf (t := a.elemTy) (nvM6SatVs.get a)) := by
+  cases a <;> first
+    | (dsimp only [arrAtom, ArrayFieldTag.elemTy, ArrVals.get] at hle ⊢
+       exact array64_eq_bytes64 _ _ (by simpa [i64, Ty.bytes, Ty.size] using hle))
+    | exact array_eq_bytes _ _ hle
 
-private theorem lift_out_buf_l {a1 a2 : BitVec 64} {outPtr outCap oldLen : BitVec 64}
-    {bs : List UInt8} {Acc : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Acc ⋆ (bytes a1 (bytes64 [outPtr, outCap, oldLen]) ⋆ bytes a2 bs)) m)
-    (h1 : a1 = nvOutDescPtr) (h2 : a2 = nvOutBufPtr) :
-    (Acc ⋆ (exportOutMem nvOutDescPtr outPtr outCap oldLen ⋆ bytes nvOutBufPtr bs)) m :=
-  sep_mono_r (fun _ h =>
-    sep_mono (fun _ hx => bytes_to_exportOut outPtr outCap oldLen (h1 ▸ hx))
-      (sep_mono_r (fun _ hx => h2 ▸ hx) h)) hm
+private noncomputable def tagsBytesPred : List ArrayFieldTag → Mem 64 → Prop
+  | [] => emp
+  | a :: rest => bytes (a.ptr nvM6SatHdr) (bytesOf (t := a.elemTy) (nvM6SatVs.get a)) ⋆
+      tagsBytesPred rest
 
-private theorem tailSlots_conv {m : Mem 64}
-    (hm : SolverByteLayout.slotsPred nvM6SatHdr.walk_vals nvExportTailSlots m) :
-    (ArrSet nvM6SatHdr nvOrderTailArrs nvM6SatVs ⋆
-      region nvM6SatHdr.walk_vals 8 ⋆
-      region nvM6SatHdr.min_stk 24 ⋆
-      region (nvM6SatHdr.arena - 16#64) 16 ⋆
-      region nvM6SatHdr.scratch_buf 3908 ⋆
-      region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080 ⋆
-      exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-      bytes nvOutBufPtr (List.replicate 64 0)) m := by
-  simp only [nvExportTailSlots, SolverByteLayout.slotsPred, SolverSlot.pred, SolverSlot.span,
-    SolverSlot.imm, SolverSlot.work, bytes64_length, bytesOf_length,
-    List.length_cons, List.length_nil, List.length_replicate,
-    nvM6SatVs, Ty.bytes, Ty.size, Bool.false_eq_true, ↓reduceIte, sep_emp] at hm
-  have hm := lift_arr_l nvM6SatHdr.lit_mark hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.mark hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.phases hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.phases_target hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.phases_best hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.walk_best hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.flags hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.level hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.reason hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.trail hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.trail_pos hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.tmp_lits hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.heap hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.pos hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.min_clr hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.shrink_stk hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.q_prev hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.q_next hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.q_stamp hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.frame_trail hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.frame_dec hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.watch_vec hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.repr hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.wsort hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.work_stk1 hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.work_stk2 hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.tarjan_mark hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.tarjan_reach hm (by decide) (by decide)
-  have hm := lift_arr64_l nvM6SatHdr.score hm (by decide) (by decide)
-  have hm := lift_arr64_l nvM6SatHdr.sim_sig hm (by decide) (by decide)
-  have hm := lift_reg_l nvM6SatHdr.min_stk hm (by decide)
-  have hm := lift_arr_l nvM6SatHdr.glue_used hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.last_learned hm (by decide) (by decide)
-  have hm := lift_reg_l (nvM6SatHdr.arena - 16#64) hm (by decide)
-  have hm := lift_arr_l nvM6SatHdr.arena hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.watch_stk hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.delayed hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.red_refs hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.extend_stk hm (by decide) (by decide)
-  have hm := lift_arr_l nvM6SatHdr.scratch_buf hm (by decide) (by decide)
-  have hm := lift_reg_l nvM6SatHdr.scratch_buf hm (by decide)
-  have hm := lift_reg_l (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) hm (by decide)
-  have hm := lift_out_buf_l hm (by decide) (by decide)
-  simp only [nvOrderTailArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, nvM6SatVs]
-  exact sep_ac hm
+private theorem arrSet_sat_eq_tagsBytes : ∀ (as : List ArrayFieldTag),
+    (∀ a ∈ as, a.elemTy.bytes * (nvM6SatVs.get a).length ≤ 2 ^ 64) →
+    ArrSet nvM6SatHdr as nvM6SatVs = tagsBytesPred as
+  | [], _ => rfl
+  | a :: rest, hall => by
+    rw [ArrSet.cons, tagsBytesPred, arrAtom_sat_eq_bytes a (hall a List.mem_cons_self),
+      arrSet_sat_eq_tagsBytes rest (fun x hx => hall x (List.mem_cons_of_mem _ hx))]
+
+private theorem tailSlots_eq :
+    SolverByteLayout.slotsPred nvM6SatHdr.walk_vals nvExportTailSlots =
+      (ArrSet nvM6SatHdr nvOrderTailArrs nvM6SatVs ⋆
+        region nvM6SatHdr.walk_vals 8 ⋆
+        region nvM6SatHdr.min_stk 24 ⋆
+        region (nvM6SatHdr.arena - 16#64) 16 ⋆
+        region nvM6SatHdr.scratch_buf 3908 ⋆
+        region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080 ⋆
+        exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
+        bytes nvOutBufPtr (List.replicate 64 0)) := by
+  have haddrs : slotsAddrs nvM6SatHdr.walk_vals nvExportTailSlots =
+      [nvM6SatHdr.walk_vals, nvM6SatHdr.lit_mark, nvM6SatHdr.mark, nvM6SatHdr.phases,
+       nvM6SatHdr.phases_target, nvM6SatHdr.phases_best, nvM6SatHdr.walk_best,
+       nvM6SatHdr.flags, nvM6SatHdr.level, nvM6SatHdr.reason, nvM6SatHdr.trail,
+       nvM6SatHdr.trail_pos, nvM6SatHdr.tmp_lits, nvM6SatHdr.heap, nvM6SatHdr.pos,
+       nvM6SatHdr.min_clr, nvM6SatHdr.shrink_stk, nvM6SatHdr.q_prev, nvM6SatHdr.q_next,
+       nvM6SatHdr.q_stamp, nvM6SatHdr.frame_trail, nvM6SatHdr.frame_dec,
+       nvM6SatHdr.watch_vec, nvM6SatHdr.repr, nvM6SatHdr.wsort, nvM6SatHdr.work_stk1,
+       nvM6SatHdr.work_stk2, nvM6SatHdr.tarjan_mark, nvM6SatHdr.tarjan_reach,
+       nvM6SatHdr.score, nvM6SatHdr.sim_sig, nvM6SatHdr.min_stk, nvM6SatHdr.glue_used,
+       nvM6SatHdr.last_learned, nvM6SatHdr.arena - 16#64, nvM6SatHdr.arena,
+       nvM6SatHdr.watch_stk, nvM6SatHdr.delayed, nvM6SatHdr.red_refs,
+       nvM6SatHdr.extend_stk, nvM6SatHdr.scratch_buf, nvM6SatHdr.scratch_buf,
+       nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen, nvOutDescPtr, nvOutBufPtr] := by
+    set_option maxRecDepth 2048 in rfl
+  have hall : ∀ a ∈ nvOrderTailArrs,
+      a.elemTy.bytes * (nvM6SatVs.get a).length ≤ 2 ^ 64 := by
+    intro a ha; cases a <;> first | exact absurd ha (by decide) |
+      (dsimp only [ArrayFieldTag.elemTy, ArrVals.get, nvM6SatVs, Ty.bytes, Ty.size]; decide)
+  rw [slotsPred_eq_zip, haddrs, arrSet_sat_eq_tagsBytes _ hall, exportOutMem_eq_bytes64]
+  dsimp only [zipSlotsPred, nvExportTailSlots, SolverSlot.pred, SolverSlot.imm, SolverSlot.work,
+    nvOrderTailArrs, tagsBytesPred, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [sep_emp, Bool.false_eq_true, ↓reduceIte]
+  have h64 : ∀ xs : List (BitVec 64), bytes64 xs = bytesOf (t := i64) xs := fun _ => rfl
+  rw [h64 nvM6SatVs.score, h64 nvM6SatVs.sim_sig]; sep_perm
 
 private theorem mkExportLayout_sep {cnfBs : List UInt8} {h : FullHdr} {vals : List (Val i8)}
     (hcnf : cnfBs.length = 16)
@@ -470,7 +439,7 @@ private theorem mkExportLayout_sep {cnfBs : List UInt8} {h : FullHdr} {vals : Li
       nvM6ExtInitWords_len, Proofs.Internal.hdrWords140_len, hvals_len,
       show nvM6SatBytes.length = 16 from rfl, show nvM6SatVs.values.length = 4 from rfl,
       List.length_cons, List.length_nil, Ty.bytes, Ty.size]
-  have hhd_d : bytes nvM6SatHp (bytes64 [2#64, 1#64, 0#64, 0#64]) = Eq (h.d.At nvM6SatHp) := by
+  have hhd_d : Eq (h.d.At nvM6SatHp) = bytes nvM6SatHp (bytes64 [2#64, 1#64, 0#64, 0#64]) := by
     have hb : ({ mv := 2#64, nc := 1#64, cur := 0#64, val := 0#64 : KissatDimacs }).toBytes =
         bytes64 [2#64, 1#64, 0#64, 0#64] := by delta KissatDimacs.toBytes; simp [bytes64]
     rw [hd]; change bytes nvM6SatHp _ = bytes nvM6SatHp _; rw [hb]
@@ -486,46 +455,31 @@ private theorem mkExportLayout_sep {cnfBs : List UInt8} {h : FullHdr} {vals : Li
   change (SolverByteLayout.slotsPred nvM6CnfPtr (mkExportLayout cnfBs h vals).slots ⋆
     SolverByteLayout.slotsPadsPred nvM6CnfPtr (mkExportLayout cnfBs h vals).slots) _ at hms
   rw [hpads_eq] at hms
-  dsimp only [SearchPrepMem]
-  unfold nvSatPad
-  rw [Proofs.Internal.hdrAt_eq_dimacs_array64 nvM6SatHp h, harr_eq, hswp,
-    show nvM6SatHp - 2304#64 = nvM6SatWorkPtr from rfl]
-  have hconv : ∀ m, (SolverByteLayout.slotsPred nvM6CnfPtr (mkExportLayout cnfBs h vals).slots) m →
-      (bytes nvM6CnfPtr cnfBs ⋆
-        array64 nvM6SatWorkPtr nvM6ExtInitWords ⋆
-        Eq (h.d.At nvM6SatHp) ⋆
-        array64 (nvM6SatHp + 32#64) (Proofs.Internal.hdrWords140 h) ⋆
-        array (t := i8) nvM6SatHdr.values vals ⋆
-        (ArrSet nvM6SatHdr nvOrderTailArrs nvM6SatVs ⋆
-          region nvM6SatHdr.walk_vals 8 ⋆
-          region nvM6SatHdr.min_stk 24 ⋆
-          region (nvM6SatHdr.arena - 16#64) 16 ⋆
-          region nvM6SatHdr.scratch_buf 3908 ⋆
-          region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080 ⋆
-          exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-          bytes nvOutBufPtr (List.replicate 64 0))) m := by
-    intro m hm
-    simp only [mkExportLayout, List.cons_append, List.nil_append, SolverByteLayout.slotsPred,
-      SolverSlot.pred, SolverSlot.span, SolverSlot.imm, hcnf, bytes64_length, bytesOf_length,
-      nvM6ExtInitWords_len, Proofs.Internal.hdrWords140_len, hvals_len,
-      List.length_cons, List.length_nil, Ty.bytes, Ty.size, Bool.false_eq_true, ↓reduceIte] at hm
-    have hm := lift_arr64_l nvM6SatWorkPtr hm (by decide) (by rw [nvM6ExtInitWords_len]; decide)
-    have hm := lift_bytes_l (P := Eq (h.d.At nvM6SatHp)) hm (by
-      rw [show nvM6CnfPtr + BitVec.ofNat 64 (16 + 0) +
-        BitVec.ofNat 64 (8 * 288 + 0) = nvM6SatHp by decide]
-      exact hhd_d)
-    have hm := lift_arr64_l (nvM6SatHp + 32#64) hm (by decide)
-      (by rw [Proofs.Internal.hdrWords140_len]; decide)
-    have hm := lift_arr_l nvM6SatHdr.values hm (by decide) (by rw [hvals_len]; decide)
-    have ha : nvM6CnfPtr + BitVec.ofNat 64 (16 + 0) + BitVec.ofNat 64 (8 * 288 + 0) +
-        BitVec.ofNat 64 (8 * (0 + 1 + 1 + 1 + 1) + 0) +
-        BitVec.ofNat 64 (8 * 140 + 0) + BitVec.ofNat 64 (1 * 4 + 4) =
-        nvM6SatHdr.walk_vals := by decide
-    rw [ha] at hm
-    exact sep_mono_r (@tailSlots_conv) hm
-  exact sep_ac (sep_mono hconv hms)
+  generalize hmem : (mkExportLayout cnfBs h vals).toMem = m0 at hms ⊢
+  generalize hpads_var :
+    SolverByteLayout.slotsPadsPred nvM6CnfPtr
+      (mkExportLayout nvM6SatBytes nvM6SatHdr nvM6SatVs.values).slots = PadsPred at hms ⊢
+  simp only [mkExportLayout, List.cons_append, List.nil_append,
+    SolverByteLayout.slotsPred, SolverSlot.pred, SolverSlot.span, SolverSlot.imm,
+    hcnf, bytes64_length, bytesOf_length, nvM6ExtInitWords_len, Proofs.Internal.hdrWords140_len,
+    hvals_len, List.length_cons, List.length_nil, Ty.bytes, Ty.size,
+    Bool.false_eq_true, ↓reduceIte] at hms
+  rw [show nvM6CnfPtr + BitVec.ofNat 64 (16 + 0) = nvM6SatWorkPtr by decide,
+    show nvM6SatWorkPtr + BitVec.ofNat 64 (8 * 288 + 0) = nvM6SatHp by decide,
+    show nvM6SatHp + BitVec.ofNat 64 (8 * (0 + 1 + 1 + 1 + 1) + 0) = nvM6SatHp + 32#64 by decide,
+    show nvM6SatHp + 32#64 + BitVec.ofNat 64 (8 * 140 + 0) = nvM6SatHdr.values by decide,
+    show nvM6SatHdr.values + BitVec.ofNat 64 (1 * 4 + 4) = nvM6SatHdr.walk_vals by decide,
+    tailSlots_eq] at hms
+  dsimp only [SearchPrepMem, nvSatPad]
+  rw [hpads_var, Proofs.Internal.hdrAt_eq_dimacs_array64 nvM6SatHp h, hhd_d, harr_eq, hswp,
+    show nvM6SatHp - 2304#64 = nvM6SatWorkPtr by decide,
+    array64_eq_bytes64 _ nvM6ExtInitWords (by rw [nvM6ExtInitWords_len]; decide),
+    array64_eq_bytes64 _ (Proofs.Internal.hdrWords140 h)
+      (by rw [Proofs.Internal.hdrWords140_len]; decide),
+    array_eq_bytes _ vals (by rw [hvals_len, Ty.bytes, Ty.size]; decide)]
+  fperm hms
 
-theorem nvExportUnitMem_sep :
+private theorem nvExportUnitMem_sep :
     (bytes nvM6CnfPtr nvM6SatBytes ⋆
       SearchPrepMem nvM6SatHp nvM6UnitHdr nvM6ExtInitWords nvM6UnitVs ⋆
       exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
@@ -534,7 +488,7 @@ theorem nvExportUnitMem_sep :
       region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) nvExportUnitMem :=
   mkExportLayout_sep rfl rfl rfl rfl
 
-theorem nvExportInconsMem_sep :
+private theorem nvExportInconsMem_sep :
     (bytes nvM6CnfPtr nvM6EmptyClBytes ⋆
       SearchPrepMem nvM6SatHp nvM6InconsHdr nvM6ExtInitWords nvM6InconsVs ⋆
       exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
@@ -838,7 +792,7 @@ private theorem nv2_exportStateBytes_bounds {F0 : CNF Nat} {F_cur : List (List N
 
 /-! ## 3. Deterministic Witness Environments & `FrameCalc` Non-Vacuity Proofs (`<= std3`) -/
 
-@[expose] def mkWitnessPreEnv (code : BitVec 64) (h : FullHdr) (vs : ArrVals) : Env :=
+private noncomputable def mkWitnessPreEnv (code : BitVec 64) (h : FullHdr) (vs : ArrVals) : Env :=
   fun f as rs xs m Q X =>
     if heq : f = "kissat_preprocess" ∧ as = [i64] ∧ rs = [i64] then
       specCast heq.2.1 heq.2.2 (fun (h_arg, ()) m0 Q0 _ =>
@@ -847,7 +801,7 @@ private theorem nv2_exportStateBytes_bounds {F0 : CNF Nat} {F_cur : List (List N
           Q0 (code, ()) m0) xs m Q X
     else exportCnfEntryEnv f as rs xs m Q X
 
-@[expose] def mkWitnessEnv (code : BitVec 64) (cnfBs : List UInt8)
+noncomputable def mkWitnessEnv (code : BitVec 64) (cnfBs : List UInt8)
     (h : FullHdr) (vs : ArrVals) : Env :=
   fun f as rs xs m Q X =>
     if heq : f = "kissat_parse_dimacs_body_impl" ∧ as = [i64, i64] ∧ rs = [i64] then
@@ -902,8 +856,98 @@ private theorem nvM6SatCnf_varsPos : CnfVarsPos nvM6SatCnf := by
   · decide
   · rcases List.mem_singleton.mp h2 with rfl; decide
 
-/-- Shared `FrameCalc` `C0Stepper` driver for `kissat_simplify_export_loaded_body` (`code = 1#64`
-export branch; `0` copied HOAS ASTs, `0` `C0HeadStep` imports). -/
+/-- Shared `FrameCalc` `C0Stepper` prefix driver for `kissat_simplify_export_loaded_body`
+through `kissat_parse_dimacs_body_impl`, `outDesc` loads, and `kissat_preprocess` (`code`). -/
+private theorem nv_loaded_after_pre {code : BitVec 64} {cnfBs : List UInt8}
+    {h : FullHdr} {vs : ArrVals} {m0 : Mem 64} {Q : Post [i64]}
+    (hm0 : (bytes nvM6CnfPtr cnfBs ⋆ SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
+      exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆ bytes nvOutBufPtr (List.replicate 64 0) ⋆
+      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m0)
+    (hstep :
+      (code = 10#64 →
+        ∀ Q' : Post [i64],
+          (∀ p m3, Q p m3 → Q' p m3) →
+          exportCnfEntryEnv "kissat_emit_trivial_cnf_bytes" [i64, i64, i64, i64] [i64]
+            (nvOutBufPtr, 64#64, nvOutDescPtr + 16#64, 0#64, ()) m0 Q'
+            (fun _ _ _ _ => False)) ∧
+      (code = 1#64 →
+        ∀ Q' : Post [i64],
+          (∀ p m3,
+            p.1 ≠ 0#64 →
+            ∀ (h3 : FullHdr) (R3 : Mem 64 → Prop),
+              (Eq (h3.At nvM6SatHp) ⋆ R3) m3 →
+              (if h3.inconsistent != 0#64 then Q (20#64, ()) m3 else Q (1#64, ()) m3) →
+              Q' p m3) →
+          exportCnfEntryEnv "kissat_export_cnf_bytes" [i64, i64, i64, i64] [i64]
+            (nvM6SatHp, nvOutBufPtr, 64#64, nvOutDescPtr + 16#64, ()) m0 Q'
+            (fun _ _ _ _ => False)))
+    (hcode : code = 1#64 ∨ code = 10#64) :
+    Func.wp (mkWitnessEnv code cnfBs h vs) kissat_simplify_export_loaded_body
+      (nvM6SatHp, nvM6CnfPtr + BitVec.ofNat 64 cnfBs.length, nvOutDescPtr, ()) m0
+      Q (fun _ _ _ _ => False) := by
+  unfold Func.wp kissat_simplify_export_loaded_body; dsimp only
+  have hm0' : (bytes nvM6CnfPtr cnfBs ⋆ Eq (h.At nvM6SatHp) ⋆ ArrSet h preprocessArrs vs ⋆
+      (swpSchedRegion h ⋆ array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
+        exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
+        bytes nvOutBufPtr (List.replicate 64 0) ⋆
+        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m0 := by
+    fperm [SearchPrepMem] hm0
+  refine wp_call_of_spec _ _ ?_
+  rw [mkWitnessEnv_parse]
+  refine ⟨_, rfl, rfl, hm0', ?_⟩
+  have hld_ptr : loadVal m0 i64 nvOutDescPtr = some nvOutBufPtr :=
+    loadVal_cell64 (R := bytes nvM6CnfPtr cnfBs ⋆
+      SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
+      cell64 (nvOutDescPtr + 8#64) 64#64 ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
+      bytes nvOutBufPtr (List.replicate 64 0) ⋆
+      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
+      (by fperm [exportOutMem] hm0)
+  have hld_cap : loadVal m0 i64 (nvOutDescPtr + 8#64) = some 64#64 :=
+    loadVal_cell64 (R := bytes nvM6CnfPtr cnfBs ⋆
+      SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
+      cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
+      bytes nvOutBufPtr (List.replicate 64 0) ⋆
+      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
+      (by fperm [exportOutMem] hm0)
+  sym =>
+    fsteps_nogrp
+    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_ptr ?_
+    fsteps_nogrp
+    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_cap ?_
+    fsteps_nogrp
+    ftactic =>
+      refine wp_call_of_spec _ _ ?_
+      rw [mkWitnessEnv_pre]
+      refine ⟨bytes nvM6CnfPtr cnfBs ⋆ exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
+          bytes nvOutBufPtr (List.replicate 64 0) ⋆
+          nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080,
+        rfl, by fperm hm0, ?_⟩
+      rcases hcode with rfl | rfl
+      · sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_of_spec _ _ ?_
+            rw [mkWitnessEnv_cnf_bytes]
+            refine hstep.2 rfl _ (fun p m3 hp_ne h3 R3 hm3_f hq3 => ?_)
+          fsteps_nogrp
+          · tactic =>
+              simp only [show (h3.inconsistent != 0#64) = true from
+                bne_iff_ne.mpr (by assumption), ↓reduceIte] at hq3
+              exact hq3
+          · tactic =>
+              simp only [show (h3.inconsistent != 0#64) = false from by
+                rw [show h3.inconsistent = 0#64 from by assumption]; rfl,
+                Bool.false_eq_true, ↓reduceIte] at hq3
+              exact hq3
+      · sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_of_spec _ _ ?_
+            rw [mkWitnessEnv_triv]
+            refine hstep.1 rfl _ (fun p m3 hq3 => ?_)
+          fsteps_nogrp
+          tactic => exact hq3
+
 private theorem nv_loaded_export_branch {cnfBs : List UInt8}
     {h : FullHdr} {vs : ArrVals} {m0 : Mem 64} {Q : Post [i64]}
     (hm0 : (bytes nvM6CnfPtr cnfBs ⋆ SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
@@ -921,59 +965,8 @@ private theorem nv_loaded_export_branch {cnfBs : List UInt8}
         (fun _ _ _ _ => False)) :
     Func.wp (mkWitnessEnv 1#64 cnfBs h vs) kissat_simplify_export_loaded_body
       (nvM6SatHp, nvM6CnfPtr + BitVec.ofNat 64 cnfBs.length, nvOutDescPtr, ()) m0
-      Q (fun _ _ _ _ => False) := by
-  unfold Func.wp kissat_simplify_export_loaded_body; dsimp only
-  have hm0' : (bytes nvM6CnfPtr cnfBs ⋆ Eq (h.At nvM6SatHp) ⋆ ArrSet h preprocessArrs vs ⋆
-      (swpSchedRegion h ⋆ array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
-        exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-        bytes nvOutBufPtr (List.replicate 64 0) ⋆
-        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m0 := by
-    dsimp only [SearchPrepMem] at hm0; exact sep_ac hm0
-  refine wp_call_of_spec _ _ ?_
-  rw [mkWitnessEnv_parse]
-  refine ⟨_, rfl, rfl, hm0', ?_⟩
-  have hld_ptr : loadVal m0 i64 nvOutDescPtr = some nvOutBufPtr :=
-    loadVal_cell64 (R := bytes nvM6CnfPtr cnfBs ⋆
-      SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
-      cell64 (nvOutDescPtr + 8#64) 64#64 ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
-      bytes nvOutBufPtr (List.replicate 64 0) ⋆
-      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
-      (by unfold exportOutMem at hm0; exact sep_ac hm0)
-  have hld_cap : loadVal m0 i64 (nvOutDescPtr + 8#64) = some 64#64 :=
-    loadVal_cell64 (R := bytes nvM6CnfPtr cnfBs ⋆
-      SearchPrepMem nvM6SatHp h nvM6ExtInitWords vs ⋆
-      cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
-      bytes nvOutBufPtr (List.replicate 64 0) ⋆
-      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
-      (by unfold exportOutMem at hm0; exact sep_ac hm0)
-  sym =>
-    fsteps_nogrp
-    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_ptr ?_
-    fsteps_nogrp
-    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_cap ?_
-    fsteps_nogrp
-    ftactic =>
-      refine wp_call_of_spec _ _ ?_
-      rw [mkWitnessEnv_pre]
-      refine ⟨bytes nvM6CnfPtr cnfBs ⋆ exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-          bytes nvOutBufPtr (List.replicate 64 0) ⋆
-          nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080,
-        rfl, by dsimp only [SearchPrepMem]; exact sep_ac hm0, ?_⟩
-    fsteps_nogrp
-    ftactic =>
-      refine wp_call_of_spec _ _ ?_
-      rw [mkWitnessEnv_cnf_bytes]
-      refine hexp _ (fun p m3 hp_ne h3 R3 hm3_f hq3 => ?_)
-    fsteps_nogrp
-    · tactic =>
-        simp only [show (h3.inconsistent != 0#64) = true from
-          bne_iff_ne.mpr (by assumption), ↓reduceIte] at hq3
-        exact hq3
-    · tactic =>
-        simp only [show (h3.inconsistent != 0#64) = false from by
-          rw [show h3.inconsistent = 0#64 from by assumption]; rfl,
-          Bool.false_eq_true, ↓reduceIte] at hq3
-        exact hq3
+      Q (fun _ _ _ _ => False) :=
+  nv_loaded_after_pre hm0 (hstep := ⟨(fun h => by cases h), fun _ => hexp⟩) (Or.inl rfl)
 
 /-- Concrete Witness 3 (`XPost := False`, `<= std3`): `kissat_simplify_export_loaded` on
 `nvExportUnitMem` (`nvM6UnitHdr`/`nvM6UnitVs` on `"p cnf 2 1\n1 2 0\n"`) deterministically runs REAL
@@ -1006,8 +999,7 @@ theorem export_entry_unit_unknown_nv :
         cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
         nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080))
       nvExportUnitMem := by
-    have h0 := nvExportUnitMem_sep
-    dsimp only [SearchPrepMem] at h0; unfold exportOutMem at h0; exact sep_ac h0
+    fperm [SearchPrepMem, exportOutMem] nvExportUnitMem_sep
   refine ⟨nvM6SatHp, shiftDownCnf nvM6SatCnf, [[0]], nvM6UnitHdr, nvM6UnitVs, nvOutBufPtr,
     nvOutDescPtr + 16#64, 99#64, List.replicate 64 0, _, rfl, by decide,
     nvM6Unit_denseBounds, nvM6Unit_arrLens, nvM6Unit_witnessInv, hm2,
@@ -1037,10 +1029,9 @@ theorem export_entry_unit_unknown_nv :
       exportOutMem nvOutDescPtr nvOutBufPtr 64#64 (BitVec.ofNat 64 written) ⋆
       bytes nvOutBufPtr (outBytes ++ List.replicate (64 - written) 0) ⋆
       nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m3 := by
-    dsimp only [SearchPrepMem]; unfold exportOutMem
-    rw [swpSchedRegion_cfgEq hcfg3]
     rw [List.drop_replicate] at hm3
-    exact sep_ac hm3
+    dsimp only [SearchPrepMem]; rw [swpSchedRegion_cfgEq hcfg3]
+    fperm [exportOutMem] hm3
   have hm3_hdr : (Eq (h3.At nvM6SatHp) ⋆
       (ArrSet h3 preprocessArrs vs3 ⋆
         bytes nvOutBufPtr (outBytes ++ (List.replicate 64 (0 : UInt8)).drop written) ⋆
@@ -1048,7 +1039,8 @@ theorem export_entry_unit_unknown_nv :
         swpSchedRegion nvM6UnitHdr ⋆ bytes nvM6CnfPtr nvM6SatBytes ⋆
         array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
         cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
-        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m3 := sep_ac hm3
+        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m3 := by
+    fperm hm3
   refine hQ' (ok, ()) m3 hok_ne h3 _ hm3_hdr ?_
   rw [hinc0]; dsimp only
   exact ⟨h3, vs3, outBytes, written, cnfOut, rfl, hwr_pos, hwr_le64, hwr_eq.symm, hpOut,
@@ -1082,8 +1074,7 @@ theorem export_entry_inconsistent_nv :
         cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
         nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080))
       nvExportInconsMem := by
-    have h0 := nvExportInconsMem_sep
-    dsimp only [SearchPrepMem] at h0; unfold exportOutMem at h0; exact sep_ac h0
+    fperm [SearchPrepMem, exportOutMem] nvExportInconsMem_sep
   refine ⟨nvM6SatHp, shiftDownCnf nvM6EmptyClCnf, [[]], nvM6InconsHdr, nvM6InconsVs, nvOutBufPtr,
     nvOutDescPtr + 16#64, 99#64, List.replicate 64 0, _, rfl, by decide,
     nvM6Incons_denseBounds, nvM6Incons_arrLens, nvM6Incons_witnessInv, hm2,
@@ -1108,10 +1099,9 @@ theorem export_entry_inconsistent_nv :
       exportOutMem nvOutDescPtr nvOutBufPtr 64#64 12#64 ⋆
       bytes nvOutBufPtr (unsatDimacsBytes ++ List.replicate 52 0) ⋆
       nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m3 := by
-    dsimp only [SearchPrepMem]; unfold exportOutMem
-    rw [swpSchedRegion_cfgEq hcfg3]
     rw [h12, hout_eq, hbs, List.drop_replicate] at hm3
-    exact sep_ac hm3
+    dsimp only [SearchPrepMem]; rw [swpSchedRegion_cfgEq hcfg3]
+    fperm [exportOutMem] hm3
   have hm3_hdr : (Eq (h3.At nvM6SatHp) ⋆
       (ArrSet h3 preprocessArrs vs3 ⋆
         bytes nvOutBufPtr (outBytes ++ (List.replicate 64 (0 : UInt8)).drop written) ⋆
@@ -1119,7 +1109,8 @@ theorem export_entry_inconsistent_nv :
         swpSchedRegion nvM6InconsHdr ⋆ bytes nvM6CnfPtr nvM6EmptyClBytes ⋆
         array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
         cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
-        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m3 := sep_ac hm3
+        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)) m3 := by
+    fperm hm3
   refine hQ' (ok, ()) m3 hok_ne h3 _ hm3_hdr ?_
   rw [hinc1]; dsimp only
   exact ⟨h3, vs3, rfl, nvM6EmptyClCnf_unsat, hm3_m6⟩
@@ -1144,80 +1135,32 @@ theorem export_entry_sat_nv :
           nvSatPad ⋆
           region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m')
       (fun _ _ _ _ => False) := by
-  unfold Func.wp kissat_simplify_export_loaded_body; dsimp only
-  have hm0 := nvExportSatMem_sep
-  have hm0' : (bytes nvM6CnfPtr nvM6SatBytes ⋆ Eq (nvM6SatHdr.At nvM6SatHp) ⋆
-      ArrSet nvM6SatHdr preprocessArrs nvM6SatVs ⋆
-      (swpSchedRegion nvM6SatHdr ⋆ array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
-        exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-        bytes nvOutBufPtr (List.replicate 64 0) ⋆
-        nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080))
-      nvExportSatLoadedMem := by
-    dsimp only [SearchPrepMem] at hm0; exact sep_ac hm0
-  refine wp_call_of_spec _ _ ?_
-  rw [mkWitnessEnv_parse]
-  refine ⟨_, rfl, rfl, hm0', ?_⟩
-  have hld_ptr : loadVal nvExportSatLoadedMem i64 nvOutDescPtr = some nvOutBufPtr :=
-    loadVal_cell64 (R := bytes nvM6CnfPtr nvM6SatBytes ⋆
-      SearchPrepMem nvM6SatHp nvM6SatHdr nvM6ExtInitWords nvM6SatVs ⋆
-      cell64 (nvOutDescPtr + 8#64) 64#64 ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
-      bytes nvOutBufPtr (List.replicate 64 0) ⋆
-      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
-      (by unfold exportOutMem at hm0; exact sep_ac hm0)
-  have hld_cap : loadVal nvExportSatLoadedMem i64 (nvOutDescPtr + 8#64) = some 64#64 :=
-    loadVal_cell64 (R := bytes nvM6CnfPtr nvM6SatBytes ⋆
-      SearchPrepMem nvM6SatHp nvM6SatHdr nvM6ExtInitWords nvM6SatVs ⋆
-      cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
-      bytes nvOutBufPtr (List.replicate 64 0) ⋆
-      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080)
-      (by unfold exportOutMem at hm0; exact sep_ac hm0)
-  sym =>
-    fsteps_nogrp
-    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_ptr ?_
-    fsteps_nogrp
-    ftactic => refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld_cap ?_
-    fsteps_nogrp
-    ftactic =>
-      refine wp_call_of_spec _ _ ?_
-      rw [mkWitnessEnv_pre]
-      refine ⟨bytes nvM6CnfPtr nvM6SatBytes ⋆ exportOutMem nvOutDescPtr nvOutBufPtr 64#64 99#64 ⋆
-          bytes nvOutBufPtr (List.replicate 64 0) ⋆
-          nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080,
-        rfl, by dsimp only [SearchPrepMem]; exact sep_ac hm0, ?_⟩
-    fsteps_nogrp
-    ftactic =>
-      refine wp_call_of_spec _ _ ?_
-      rw [mkWitnessEnv_triv]
-      refine exportCnfEntryEnv_triv _ _ _ _ ?_
-      have hm2_tr :
-          (bytes nvOutBufPtr (List.replicate 64 0) ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
-            (Eq (nvM6SatHdr.At nvM6SatHp) ⋆ ArrSet nvM6SatHdr preprocessArrs nvM6SatVs ⋆
-              swpSchedRegion nvM6SatHdr ⋆
-              bytes nvM6CnfPtr nvM6SatBytes ⋆
-              array64 (nvM6SatHp - 2304#64) nvM6ExtInitWords ⋆
-              cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
-              nvSatPad ⋆
-              region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080))
-            nvExportSatLoadedMem := by
-        unfold exportOutMem at hm0; exact sep_ac hm0
-      refine ⟨nvOutBufPtr, nvOutDescPtr + 16#64, 99#64, 0#64, List.replicate 64 0, _,
-        rfl, by decide, hm2_tr, fun r m3 _ hpos => ?_⟩
-      have ⟨hr10, hm3⟩ := hpos (by decide)
-      have hr10' : r = 10#64 := by simpa using hr10
-      have hm3_m6 : (bytes nvM6CnfPtr nvM6SatBytes ⋆
+  refine nv_loaded_after_pre nvExportSatMem_sep
+    (hstep := ⟨(fun _ Q' hQ' => ?_), fun h => by cases h⟩) (Or.inr rfl)
+  refine exportCnfEntryEnv_triv _ _ _ _ ?_
+  have hm2_tr :
+      (bytes nvOutBufPtr (List.replicate 64 0) ⋆ cell64 (nvOutDescPtr + 16#64) 99#64 ⋆
+        (bytes nvM6CnfPtr nvM6SatBytes ⋆
           SearchPrepMem nvM6SatHp nvM6SatHdr nvM6ExtInitWords nvM6SatVs ⋆
-          exportOutMem nvOutDescPtr nvOutBufPtr 64#64 10#64 ⋆
-          bytes nvOutBufPtr (satEmptyDimacsBytes ++ List.replicate 54 0) ⋆
-          nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m3 := by
-        dsimp only [SearchPrepMem]; unfold exportOutMem
-        simp only [ne_eq, not_true_eq_false, ↓reduceIte, List.drop_replicate,
-          show satEmptyDimacsBytes.length = 10 from rfl] at hm3
-        exact sep_ac hm3
-    fsteps_nogrp
-    tactic =>
-      exact ⟨hr10', nvM6SatCnf_not_unsat, ⟨kissatCnfToDimacs [],
-        parseDimacs_satEmptyDimacsBytes, fun hunsat => False.elim <| Bool.false_ne_true
-          ((hunsat (fun _ => true)).symm.trans (CNF.eval_empty _))⟩, hm3_m6⟩
+          cell64 nvOutDescPtr nvOutBufPtr ⋆ cell64 (nvOutDescPtr + 8#64) 64#64 ⋆
+          nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080))
+        nvExportSatLoadedMem := by
+    fperm [exportOutMem] nvExportSatMem_sep
+  refine ⟨nvOutBufPtr, nvOutDescPtr + 16#64, 99#64, 0#64, List.replicate 64 0, _,
+    rfl, by decide, hm2_tr, fun r m3 _ hpos => ?_⟩
+  have ⟨hr10, hm3⟩ := hpos (by decide)
+  have hr10' : r = 10#64 := by simpa using hr10
+  have hm3_m6 : (bytes nvM6CnfPtr nvM6SatBytes ⋆
+      SearchPrepMem nvM6SatHp nvM6SatHdr nvM6ExtInitWords nvM6SatVs ⋆
+      exportOutMem nvOutDescPtr nvOutBufPtr 64#64 10#64 ⋆
+      bytes nvOutBufPtr (satEmptyDimacsBytes ++ List.replicate 54 0) ⋆
+      nvSatPad ⋆ region (nvM6SatWorkPtr + BitVec.ofNat 64 nvM6WorkLen) 4080) m3 := by
+    simp only [ne_eq, not_true_eq_false, ↓reduceIte, List.drop_replicate,
+      show satEmptyDimacsBytes.length = 10 from rfl] at hm3
+    fperm [exportOutMem] hm3
+  exact hQ' (r, ()) m3 ⟨hr10', nvM6SatCnf_not_unsat, ⟨kissatCnfToDimacs [],
+    parseDimacs_satEmptyDimacsBytes, fun hunsat => False.elim <| Bool.false_ne_true
+      ((hunsat (fun _ => true)).symm.trans (CNF.eval_empty _))⟩, hm3_m6⟩
 
 end
 
