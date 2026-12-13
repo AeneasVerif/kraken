@@ -15,6 +15,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proofs for Mode 1 `PolyQ` and Top-Level Entry `field_rat_eq_bytes`
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC
 /-! ## 0. Private Arithmetic, Address, List, and WP Helpers -/
 
 private theorem pq_mul4_div (a c : Nat) (hc : c < 4) : (4 * a + c) / 4 = a := by
@@ -195,7 +197,7 @@ private theorem pq_set4_get_ge4 {xs : List (BitVec 64)} {k : Nat} {v0 v1 v2 v3 :
 
 /-! ## 1. `pqRawSlots`, `pqTermsOfWords`, and `signed128Val` Algebraic Lemmas -/
 
-public theorem pqTermsOfWords_eq_map_raw :
+private theorem pqTermsOfWords_eq_map_raw :
     ∀ (N : Nat) (xs : List (BitVec 64)),
       pqTermsOfWords N xs =
         (pqRawSlots N xs).map fun (m, s, lo, hi) => (m.toNat, signed128Val s lo hi)
@@ -216,7 +218,7 @@ private theorem pqTermsOfWords_perm_of_raw {N : Nat} {xs ys : List (BitVec 64)}
 private theorem pq_not_mul4_succ_le_lt4 {n k : Nat} (hk : k < 4) (h : 4 * (n + 1) ≤ k) : False :=
   Nat.not_le_of_lt hk (Nat.le_trans (Nat.le_add_left 4 (4 * n)) h)
 
-public theorem pqRawSlots_length :
+private theorem pqRawSlots_length :
     ∀ {N : Nat} {xs : List (BitVec 64)}, 4 * N ≤ xs.length → (pqRawSlots N xs).length = N
   | 0, _, _ => rfl
   | n + 1, _ :: _ :: _ :: _ :: rest, hN =>
@@ -478,7 +480,7 @@ public theorem frat_pq_swap4_wp (Γ : Env) :
   rintro ⟨(basePtr : BitVec 64), (i : BitVec 64), (j : BitVec 64), ⟨⟩⟩
     m Q X ⟨xs, N, R, hN, hi, hj, hm, hQ⟩
   dsimp only [Func.wp, frat_pq_swap4, frat_pq_swap4_body]
-  t_wp_unfold
+  c0_hstraight
   let Inv : Nat → Tup Val [i64] → Mem 64 → Prop :=
     fun rem ⟨k, ⟨⟩⟩ mL =>
       rem = 4 - k.toNat ∧ k.toNat ≤ 4 ∧
@@ -533,41 +535,22 @@ private theorem addc2_symbolic {B a0 a1 b0 b1 s0 s1 : Nat} {c1 : Bool}
     (h1 : c1.toNat * B + s0 = a0 + b0 + 0) (h2 : 0 * B + s1 = a1 + b1 + c1.toNat) :
     s0 + B * s1 = (a0 + B * a1) + (b0 + B * b1) := by
   rw [Nat.zero_mul, Nat.zero_add] at h2; rw [h2, Nat.mul_add, Nat.mul_add]
-  cases c1
-  · rw [Bool.toNat_false, Nat.zero_mul, Nat.zero_add, Nat.add_zero] at h1
-    rw [Bool.toNat_false, Nat.mul_zero, Nat.add_zero, h1]; ac_rfl
-  · rw [Bool.toNat_true, Nat.one_mul, Nat.add_zero] at h1
-    rw [Bool.toNat_true, Nat.mul_one,
-      show s0 + (B * a1 + B * b1 + B) = (B + s0) + (B * a1 + B * b1) by ac_rfl, h1]; ac_rfl
+  cases c1 <;>
+    simp only [Bool.toNat_false, Bool.toNat_true, Nat.zero_mul, Nat.one_mul] at h1 ⊢ <;> wnf_omega
 
 private theorem subb2_symbolic {B a0 a1 b0 b1 d0 d1 : Nat} {w0 w1 : Bool}
     (hd0 : d0 < B) (hd1 : d1 < B) (hle : b0 + B * b1 ≤ a0 + B * a1)
     (h1 : d0 + b0 + 0 = a0 + w0.toNat * B) (h2 : d1 + b1 + w0.toNat = a1 + w1.toNat * B) :
     d0 + B * d1 = (a0 + B * a1) - (b0 + B * b1) := by
-  rw [Nat.add_zero] at h1
   have hD : d0 + B * d1 < B * B :=
     Nat.lt_of_lt_of_le (Nat.add_lt_add_right hd0 _)
       (by rw [show B + B * d1 = B * (d1 + 1) by rw [Nat.mul_add, Nat.mul_one, Nat.add_comm]]
           exact Nat.mul_le_mul_left B hd1)
-  have hcomb : (d0 + B * d1) + (b0 + B * b1) + w0.toNat * B =
-      (a0 + B * a1) + w1.toNat * (B * B) + w0.toNat * B := by
-    have h2B := congrArg (B * ·) h2
-    rw [Nat.mul_add, Nat.mul_add, Nat.mul_add] at h2B
-    have hsum := congr (congrArg (· + ·) h1) h2B
-    have hL : (d0 + b0) + (B * d1 + B * b1 + B * w0.toNat) =
-        (d0 + B * d1) + (b0 + B * b1) + w0.toNat * B := by rw [Nat.mul_comm B w0.toNat]; ac_rfl
-    have hR : (a0 + w0.toNat * B) + (B * a1 + B * (w1.toNat * B)) =
-        (a0 + B * a1) + w1.toNat * (B * B) + w0.toNat * B := by
-      rw [← Nat.mul_assoc, Nat.mul_comm B w1.toNat, Nat.mul_assoc]; ac_rfl
-    rwa [hL, hR] at hsum
-  have hmain := Nat.add_right_cancel hcomb
-  cases w1
-  · rw [Bool.toNat_false, Nat.zero_mul, Nat.add_zero] at hmain
-    exact Nat.eq_sub_of_add_eq hmain
-  · rw [Bool.toNat_true, Nat.one_mul] at hmain
-    have hlt := Nat.add_lt_add_of_lt_of_le hD hle
-    rw [Nat.add_comm (B * B)] at hlt
-    exact False.elim (Nat.ne_of_lt hlt hmain)
+  have h2B := congrArg (B * ·) h2
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_add] at h2B
+  cases w0 <;> cases w1 <;>
+    simp only [Bool.toNat_false, Bool.toNat_true, Nat.zero_mul, Nat.one_mul, Nat.mul_zero,
+      Nat.mul_one] at h1 h2B ⊢ <;> wnf_omega
 
 private theorem pq_u128_lt_of_hi_lt {lo1 hi1 lo2 hi2 : BitVec 64} (hlt : hi1.toNat < hi2.toNat) :
     lo1.toNat + 2 ^ 64 * hi1.toNat < lo2.toNat + 2 ^ 64 * hi2.toNat := by
@@ -2051,13 +2034,10 @@ private theorem region_to_array64_pad_sep {a : BitVec 64} {len : Nat}
         region (a + BitVec.ofNat 64 (8 * (len / 8))) (len % 8)) := by
     conv => lhs; rw [hsum]
     exact region_split (Nat.le_of_lt (hsum ▸ hlen))
-  rw [hsplit] at hm
-  have hm1 : (region a (8 * (len / 8)) ⋆
-      (region (a + BitVec.ofNat 64 (8 * (len / 8))) (len % 8) ⋆ R)) m := (by fperm hm)
-  obtain ⟨xs, hres⟩ :=
-    sep_ex_l.mp (sep_mono (fun _ => region_to_array64 (len / 8) (Nat.le_of_lt h8lt)) hm1)
-  obtain ⟨hxl, ha⟩ := sep_pure_l.mp hres
-  exact ⟨xs, hxl, (by fperm ha)⟩
+  rw [hsplit, sep_assoc] at hm
+  obtain ⟨m1, m2, hdisj, hunion, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨xs, hxl, ha⟩ := region_to_array64 (len / 8) (Nat.le_of_lt h8lt) h1
+  exact ⟨xs, hxl, by rw [sep_assoc]; exact sep_iff.mpr ⟨m1, m2, hdisj, hunion, ha, h2⟩⟩
 
 public theorem field_rat_eq_bytes_wp (Γ : Env)
     (hPolyQ : Γ.Has "frat_polyq_check" fratPolyQCheckSpec)
@@ -2108,14 +2088,12 @@ public theorem field_rat_eq_bytes_wp (Γ : Env)
           (rc = 1#64 → validFratEq probBs) →
           (bytes probPtr probBs ⋆ array64 workPtr wXs' ⋆ Rpad) m' → Q (rc, ()) m' := by
         intro rc wXs' m' hw'L hrc hok hm'
-        have hmReg' : (array64 workPtr wXs' ⋆ (bytes probPtr probBs ⋆ Rpad)) m' :=
-          (by fperm hm')
         have h8lt : 8 * wXs'.length < 2 ^ 64 := by
           rw [hw'L, hwXsL]; exact Nat.lt_of_le_of_lt (Nat.mul_div_le _ 8) hworkLt
         have hmToReg : (region workPtr (8 * (workLen.toNat / 8)) ⋆
             (bytes probPtr probBs ⋆ Rpad)) m' := by
-          have h0 := sep_mono (@array64_to_region_len workPtr wXs' (Nat.le_of_lt h8lt)) hmReg'
-          rwa [hw'L, hwXsL] at h0
+          sep_frame hm'
+          exact fun _ h => hwXsL ▸ hw'L ▸ array64_to_region_len wXs' (Nat.le_of_lt h8lt) h
         have hsum : workLen.toNat = 8 * (workLen.toNat / 8) + workLen.toNat % 8 :=
           (Nat.div_add_mod workLen.toNat 8).symm
         have hjoinReg : region workPtr workLen.toNat =

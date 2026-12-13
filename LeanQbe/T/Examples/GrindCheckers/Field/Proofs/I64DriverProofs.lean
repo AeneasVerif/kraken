@@ -15,6 +15,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `frat_eval_i64` (`GrindCheckers.Field.Proofs.I64DriverProofs`)
@@ -218,26 +219,18 @@ private theorem frat_eval_i64_cmp_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost
             Expr.jnz (Arg.var pz2.fst) (Expr.ret (Arg.imm 1#64, ())) (Expr.jump Jz.fst ()))
           (Expr.jump Jz.fst ())) m := by
   intro ⟨Jz, ⟨⟩⟩ ⟨hJz, _⟩
-  dsimp only
+  have hRej0 : Q (0#64, ()) m := hDone 0#64 (Or.inl rfl) (by simp)
   have hElse : Jz () m := by
     apply hJz () m
-    have hRej0 : Q (0#64, ()) m := hDone 0#64 (Or.inl rfl) (by simp)
-    t_wp_unfold_all
-    refine ⟨fun _ => hRej0, fun hlnNz => ⟨fun _ => hRej0, fun hrnNz =>
-      ⟨fun _ => hRej0, fun hsEq => ?_⟩⟩⟩
+    c0_hsteps_nogrp <;> try exact hRej0
     intro ⟨Jret, ⟨⟩⟩ ⟨hJret, _⟩
-    dsimp only
-    have hRet0 : Jret (0#64, ()) m := hJret (0#64, ()) m (by rw [wp_ret]; exact hRej0)
-    t_wp_unfold_all
-    refine ⟨fun hloEq => ⟨fun hhiEq => ?_, fun _ => hRet0⟩, fun _ => hRet0⟩
-    apply hJret (1#64, ()) m
-    rw [wp_ret]
+    have hRet0 : Jret (0#64, ()) m := hJret (0#64, ()) m (by c0_hsteps; exact hRej0)
+    c0_hsteps_nogrp <;> try exact hRet0
+    apply hJret (1#64, ()) m; c0_hsteps
     exact hDone 1#64 (Or.inr (Or.inl rfl)) fun _ =>
-      i64Slot_cross_eq hL hR hlnNz hrnNz hsEq hloEq hhiEq
-  t_wp_unfold_all
-  exact ⟨fun hln0 => ⟨fun hrn0 =>
-    hDone 1#64 (Or.inr (Or.inl rfl)) fun _ => i64Slot_both_zero_eq hL hR hln0 hrn0,
-    fun _ => hElse⟩, fun _ => hElse⟩
+      i64Slot_cross_eq hL hR ‹_› ‹_› ‹_› ‹_› ‹_›
+  c0_hsteps_nogrp <;> try exact hElse
+  exact hDone 1#64 (Or.inr (Or.inl rfl)) fun _ => i64Slot_both_zero_eq hL hR ‹_› ‹_›
 
 private theorem ge3_of_div3_ge1 {n : Nat} (h : 1 ≤ n / 3) : 3 ≤ n :=
   Nat.le_trans (Nat.mul_le_mul_left 3 h) (Nat.mul_div_le n 3)
@@ -303,8 +296,7 @@ public theorem frat_eval_i64_wp (Γ : Env)
     have hmHdr : (array64 probPtr hdr ⋆
         (array64 (probPtr + 32#64) lhsWXs ⋆ array64 pRhs rhsWXs ⋆
           array64 workPtr save0 ⋆ array64 (workPtr + 24#64) stk0 ⋆ R)) m := by
-      rw [← hRejoinProb, hwSplit] at hm
-      exact sep_cast hm (by dsimp only [save0, stk0]; sep_perm)
+      rw [← hRejoinProb, hwSplit] at hm; fperm [save0, stk0] hm
     clear hm
     have hRejoin : ∀ (sv st : List (BitVec 64)) (m' : Mem 64),
         sv.length = 3 → st.length = stk0.length →
@@ -367,12 +359,7 @@ public theorem frat_eval_i64_wp (Γ : Env)
         (by dsimp only [Arg.val]; rw [hhlhs, hlhsL])
         (by dsimp only [Arg.val]; exact hmsCap)
         hlhsFit
-        (by
-          dsimp only [Arg.val]
-          exact sep_cast hmHdr (by
-            change _ = (array64 (probPtr + 32#64) lhsWXs ⋆ array64 (workPtr + 24#64) stk0 ⋆
-              (array64 probPtr hdr ⋆ array64 pRhs rhsWXs ⋆ array64 workPtr save0 ⋆ R))
-            sep_perm))
+        (by dsimp only [Arg.val]; fperm hmHdr)
       intro rc1 stk1 m1 hstk1L hrc1 hrc1Ok hm1
       dsimp only [Arg.val] at hm1 ⊢
       change (array64 (probPtr + 32#64) lhsWXs ⋆ array64 (workPtr + 24#64) stk1 ⋆ _) m1 at hm1
@@ -390,8 +377,8 @@ public theorem frat_eval_i64_wp (Γ : Env)
         have hstk1_ge3 : 3 ≤ stk1.length := ge3_of_div3_ge1 hstk1_div
         let R1 : Mem 64 → Prop := array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
           array64 pRhs rhsWXs ⋆ R
-        have hm1Stk : (array64 (workPtr + 24#64) stk1 ⋆ (array64 workPtr save0 ⋆ R1)) m1 :=
-          sep_cast hm1 (by dsimp only [R1]; sep_perm)
+        have hm1Stk : (array64 (workPtr + 24#64) stk1 ⋆ (array64 workPtr save0 ⋆ R1)) m1 := by
+          fperm [R1] hm1
         refine wp_load_imm 0 (lt3_of_ge3 (by decide) hstk1_ge3) hm1Stk ?_
         refine wp_load_imm 1 (lt3_of_ge3 (by decide) hstk1_ge3) hm1Stk ?_
         refine wp_load_imm 2 (lt3_of_ge3 (by decide) hstk1_ge3) hm1Stk ?_
@@ -410,14 +397,7 @@ public theorem frat_eval_i64_wp (Γ : Env)
           (by dsimp only [Arg.val]; rw [hhlhs]; exact hrhsW_toNat)
           (by dsimp only [Arg.val]; rw [hstk1L]; exact hmsCap)
           hrhsFit
-          (by
-            dsimp only [Arg.val]; rw [hhlhs, hptrR']
-            exact sep_cast hm4 (by
-              dsimp only [R1]
-              change _ = (array64 pRhs rhsWXs ⋆ array64 (workPtr + 24#64) stk1 ⋆
-                (array64 workPtr save1 ⋆ array64 probPtr hdr ⋆
-                  array64 (probPtr + 32#64) lhsWXs ⋆ R))
-              sep_perm))
+          (by dsimp only [Arg.val]; rw [hhlhs, hptrR']; fperm [R1, save1] hm4)
         intro rc2 stk2 m5 hstk2L hrc2 hrc2Ok hm5
         dsimp only [Arg.val] at hm5 ⊢
         rw [hhlhs, hptrR'] at hm5
@@ -435,8 +415,8 @@ public theorem frat_eval_i64_wp (Γ : Env)
           have hrc2_eq : rc2 = 1#64 := Classical.not_not.mp (of_decide_eq_false heq2B)
           obtain ⟨qR, hrunR, hstk2_div, hslotR⟩ := hrc2Ok hrc2_eq
           have hstk2_ge3 : 3 ≤ stk2.length := ge3_of_div3_ge1 hstk2_div
-          have hm5Stk : (array64 (workPtr + 24#64) stk2 ⋆ (array64 workPtr save1 ⋆ R1)) m5 :=
-            sep_cast hm5 (by dsimp only [R1]; sep_perm)
+          have hm5Stk : (array64 (workPtr + 24#64) stk2 ⋆ (array64 workPtr save1 ⋆ R1)) m5 := by
+            fperm [R1] hm5
           have hm5Save : (array64 workPtr save1 ⋆ (array64 (workPtr + 24#64) stk2 ⋆ R1)) m5 :=
             (by fperm hm5Stk)
           refine wp_load_imm 0 (lt3_of_ge3 (by decide) hstk2_ge3) hm5Stk ?_

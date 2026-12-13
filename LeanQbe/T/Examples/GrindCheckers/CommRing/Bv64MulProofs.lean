@@ -549,10 +549,9 @@ public theorem crp_bv64_mul_slices_wp (Γ : Env)
   have huLt64 : unit.toNat < 2 ^ 64 := by omega
   unfold Func.wp crp_bv64_mul_slices_body; dsimp only [op1, op2]
   refine wp_mul_add (wp_load_array64 (i := 1) (addr_mul8_imm work 1) hh1 hsepH ?_)
-  refine wp_join_group (ts := [])
-    (fun () ml => ml = mem ∧ (alen = 0#64 ∨ blen = 0#64))
-    (fun _ () ml ⟨hml, h0⟩ => ?_) (fun J0 hJ0 => ?_)
-  · subst hml; dsimp only [Blocks.get_here]
+  fjoin_tup (fun (_ : Tup Val []) ml => ml = mem ∧ (alen = 0#64 ∨ blen = 0#64))
+  · rintro ⟨⟩ ml ⟨hml, h0⟩
+    subst hml
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 5) (hhL ▸ by decide)
       hsepH fun m1 hm1 => ?_)
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 6)
@@ -569,7 +568,8 @@ public theorem crp_bv64_mul_slices_wp (Γ : Env)
       ⟨hp.1, (bv64RpnKit_ideal_iff _ _).mp hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2.1,
        hp.2.2.2.2.2.1, hp.2.2.2.2.2.2.1, hp.2.2.2.2.2.2.2.1,
        fun ctx => hp.2.2.2.2.2.2.2.2 ⟨⟩ ctx⟩
-  · refine wp_jnz_eq
+  · intro ⟨J0, ⟨⟩⟩ hJ0
+    refine wp_jnz_eq
       (fun ha0 => by rw [wp_jump]; exact hJ0 () mem ⟨rfl, Or.inl ha0⟩) fun _ => ?_
     refine wp_jnz_eq
       (fun hb0 => by rw [wp_jump]; exact hJ0 () mem ⟨rfl, Or.inr hb0⟩) fun _ => ?_

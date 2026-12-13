@@ -218,9 +218,8 @@ private theorem bv64WorkMem_split_hdr {work unit : BitVec 64}
     array64 (bv64PtrTcoef work unit) tcoef ⋆ array64 (bv64PtrTmpMon work unit) tmpMon ⋆
     array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆ array64 (bv64PtrIx work unit) ix ⋆
     array64 (bv64PtrIx2 work unit) ix2 ⋆ R
-  refine ⟨h1, h2, h3, h4, h10, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
-    fun _ _ hh' hm' => bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+  refine ⟨h1, h2, h3, h4, h10, Rrest, by fperm [Rrest] hsep,
+    fun _ _ hh' hm' => bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10 (by fperm [Rrest] hm')⟩
 
 private theorem bv64WorkMem_split_tmc {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -236,9 +235,9 @@ private theorem bv64WorkMem_split_tmc {work unit : BitVec 64}
     array64 work hdr ⋆ array64 (bv64PtrPool work) pool ⋆
     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
     array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆ R
-  refine ⟨h3, h4, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
+  refine ⟨h3, h4, Rrest, by fperm [Rrest] hsep,
     fun _ _ _ htm' htc' hm' => bv64WorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+      (by fperm [Rrest] hm')⟩
 
 private theorem bv64WorkMem_split_scan {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -258,9 +257,8 @@ private theorem bv64WorkMem_split_scan {work unit : BitVec 64}
   let Rrest : Mem 64 → Prop :=
     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
     array64 (bv64PtrIx2 work unit) ix2 ⋆ R
-  refine ⟨h1, h2, h3, h4, h7, h10, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
-    fun _ _ hh' hm' => bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+  refine ⟨h1, h2, h3, h4, h7, h10, Rrest, by fperm [Rrest] hsep,
+    fun _ _ hh' hm' => bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10 (by fperm [Rrest] hm')⟩
 
 private theorem bv64WorkMem_split_sort {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -278,9 +276,9 @@ private theorem bv64WorkMem_split_sort {work unit : BitVec 64}
   let Rrest : Mem 64 → Prop :=
     array64 work hdr ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆
     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆ R
-  refine ⟨h2, h3, h4, h7, h8, h10, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
+  refine ⟨h2, h3, h4, h7, h8, h10, Rrest, by fperm [Rrest] hsep,
     fun _ _ _ hi' hi2' hm' => bv64WorkMem_of_sep h1 h2 h3 h4 h5 h6 hi' hi2' h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+      (by fperm [Rrest] hm')⟩
 
 private theorem bv64WorkMem_split_hdr_tmp {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -298,9 +296,9 @@ private theorem bv64WorkMem_split_hdr_tmp {work unit : BitVec 64}
     array64 (bv64PtrPool work) pool ⋆ array64 (bv64PtrTmon work unit) tmon ⋆
     array64 (bv64PtrTcoef work unit) tcoef ⋆ array64 (bv64PtrIx work unit) ix ⋆
     array64 (bv64PtrIx2 work unit) ix2 ⋆ R
-  refine ⟨h1, h5, h6, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
+  refine ⟨h1, h5, h6, Rrest, by fperm [Rrest] hsep,
     fun _ _ _ htm' htc' hm' => bv64WorkMem_of_sep h1 h2 h3 h4 htm' htc' h7 h8 h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+      (by fperm [Rrest] hm')⟩
 
 private theorem bv64WorkMem_split_copy {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -320,9 +318,9 @@ private theorem bv64WorkMem_split_copy {work unit : BitVec 64}
   let Rrest : Mem 64 → Prop :=
     array64 work hdr ⋆ array64 (bv64PtrPool work) pool ⋆
     array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆ R
-  refine ⟨h3, h4, h5, h6, Rrest, sep_cast hsep (by dsimp only [Rrest]; sep_perm),
+  refine ⟨h3, h4, h5, h6, Rrest, by fperm [Rrest] hsep,
     fun _ _ _ htm' htc' hm' => bv64WorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10
-      (sep_cast hm' (by dsimp only [Rrest]; sep_perm))⟩
+      (by fperm [Rrest] hm')⟩
 
 /-! ## 2. `Bv64Extends` Preservation Lemmas -/
 
@@ -627,22 +625,18 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
   generalize hm0G : tmon[base.toNat + (ix[i.toNat]'hiu_ix).toNat]'hbi0_tm = m0 at hm0V hgrp0 ⊢
   generalize hs0G : tcoef[base.toNat + (ix[i.toNat]'hiu_ix).toNat]'hbi0_tc = sum0 at hgrp0 ⊢
   clear hm0G hs0G
-  refine wp_join_group (ts := [i64, i64])
-    (fun (sum, j, ()) mlj =>
-      mlj = mem ∧ i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
-      CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)
-    (fun _ ((sum : BitVec 64), (j : BitVec 64), ()) mlj hj_exit => ?_)
-    (fun Jexit hJexit => ?_)
-  · rcases hj_exit with ⟨hmlj, hij, hjn, hgrp⟩; subst mlj
-    dsimp only [Blocks.get_here]
+  fjoin_tup (fun (sj : Tup Val [i64, i64]) mlj =>
+      mlj = mem ∧ i.toNat < sj.2.1.toNat ∧ sj.2.1.toNat ≤ n.toNat ∧
+      CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat sj.2.1.toNat m0 sj.1)
+  · rintro ⟨sum, j, ⟨⟩⟩ mlj ⟨hmlj, hij, hjn, hgrp⟩; subst mlj
     have hh14 : 14 < hdr.length := hhL ▸ by decide
     have hh15 : 15 < hdr.length := hhL ▸ by decide
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 14) hh14
-      (sep5_1 hsep) fun m1 hm1 => ?_)
+      (by fperm hsep) fun m1 hm1 => ?_)
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 15) (set_lt hh15)
       hm1 fun m2 hm2 => ?_)
     rw [wp_ret]; dsimp only [Arg.val] at hm2
-    have hwm' := hre _ m2 (len_set (len_set hhL)) (sep5_1_back hm2)
+    have hwm' := hre _ m2 (len_set (len_set hhL)) (by fperm hm2)
     refine hQ j ((hdr.set 14 m0).set 15 sum) m2 hwm'
       (fun u hu14 hu15 => by
         rw [bv64_getD_set_ne _ _ _ _ hu15.symm, bv64_getD_set_ne _ _ _ _ hu14.symm])
@@ -652,7 +646,8 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
         rw [bv64_getD_set_self _ _ _ (set_lt hh15),
           bv64_getD_set_ne _ _ _ _ (by decide), bv64_getD_set_self _ _ _ hh14]
         exact hgrp ctx)
-  · refine wp_loop_inv (ts := [i64, i64])
+  · intro ⟨Jexit, ⟨⟩⟩ hJexit
+    refine wp_loop_inv (ts := [i64, i64])
       (fun (sum, j, ()) mlj =>
         mlj = mem ∧ i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
         CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)

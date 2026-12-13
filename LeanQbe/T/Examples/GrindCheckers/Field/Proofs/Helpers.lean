@@ -359,8 +359,8 @@ public theorem array64_join_range (a : BitVec 64) (xs pre mid post : List (BitVe
   rw [array64_append, array64_append, List.length_append, hpreL, hmidL, Nat.mul_add]
 
 public theorem bnScrMem_intro_any {scrBase : BitVec 64}
-    {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)} {m : Mem 64}
-    (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
+    {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)}
+    (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g) (m : Mem 64)
     (hm : bnScrMem scrBase p1 p2 t1 t2 ga gb q r g m) :
     bnScrAny scrBase m :=
   ⟨p1, p2, t1, t2, ga, gb, q, r, g, hwf, hm⟩
@@ -369,8 +369,8 @@ public theorem bnScr_to_any {scrBase : BitVec 64}
     {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
     (hm : (bnScrMem scrBase p1 p2 t1 t2 ga gb q r g ⋆ R) m) :
-    (bnScrAny scrBase ⋆ R) m :=
-  sep_mono (fun _ => bnScrMem_intro_any hwf) hm
+    (bnScrAny scrBase ⋆ R) m := by
+  sep_frame hm using [bnScrMem_intro_any hwf]
 
 public theorem wp_store_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : Val i64} {v0 v1 v2 : Arg Val i64} {hdr : List (BitVec 64)}

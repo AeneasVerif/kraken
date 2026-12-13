@@ -434,7 +434,8 @@ private theorem hdr_split_cell89 {work : BitVec 64} {hdr : List (BitVec 64)}
     funext m'; simp [array64, sep_emp]
   let Rhdr : Mem 64 → Prop := array64 work (hdr.take 8) ⋆ array64 (work + 80#64) (hdr.drop 10)
   refine ⟨Rhdr, ?_, fun s8 s9 => ?_⟩
-  · rw [h0, h1, h2, ha10, ha9, ha8, ht8, ht9, hd10, hcell, hcell]; sep_perm
+  · rw [h0, h1, h2, ha10, ha9, ha8, ht8, ht9, hd10, hcell, hcell]
+    funext m'; exact propext ⟨fun h => by fperm [Rhdr] h, fun h => by fperm [Rhdr] h⟩
   · let hdr' := (hdr.set 8 s8).set 9 s9
     have hh'L : hdr'.length = 2048 := by simp [hdr', hhL]
     have h0' := array64_split work hdr' 8 (by omega) (by omega)
@@ -468,7 +469,7 @@ private theorem hdr_split_cell89 {work : BitVec 64} {hdr : List (BitVec 64)}
       rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
     show (cell64 (work + 64#64) s8 ⋆ cell64 (work + 72#64) s9 ⋆ Rhdr) = array64 work hdr'
     rw [h0', h1', h2', ha10, ha9, ha8, htk, h8', h9', hdp, hcell, hcell]
-    sep_perm
+    funext m'; exact propext ⟨fun h => by fperm [Rhdr] h, fun h => by fperm [Rhdr] h⟩
 
 /-! ## 3. Pure BitVec / Tagged-`i63` / BigNum Arithmetic Lemmas -/
 
@@ -826,9 +827,9 @@ public theorem crp_bn_pack_wp (Γ : Env)
       cases htn : trimLenLoop bnOut nlimbs.toNat with
       | zero => exact absurd (BitVec.eq_of_toNat_eq (by rw [htnNat, htn]; rfl)) hc
       | succ _ => omega
-    refine wp_join_group (ts := []) (fun _ mJ => mJ = mem) ?_ ?_
+    fjoin_tup (fun (_ : Tup Val []) mJ => mJ = mem)
     · -- Join body: allocate in `bn_pool`
-      intro _ _ mJ hmJ; cases hmJ; dsimp only [Blocks.get_here]
+      intro _ mJ hmJ; cases hmJ
       have hh7 : 7 < hdr.length := hhL ▸ by decide
       refine wp_mul_add (wp_load_array64 (i := 7) (addr_mul8_imm work 7) hh7
         (Common.sep3_1 hsep) ?_)
@@ -986,7 +987,7 @@ public theorem crp_bn_pack_wp (Γ : Env)
               ⟨by rw [hh'7]; omega, by rw [hh'7]; omega, hpost.2.1⟩
               fun _ => ⟨by rw [hh'7']; exact hpost.2.2.2.1, hpost.2.2.2.2⟩
     · -- `if (n == 1) { ... }` body
-      intro J hJ
+      intro ⟨J, ⟨⟩⟩ hJ
       refine wp_jnz_eq (fun hc1 => ?_) fun _ => by rw [wp_jump]; exact hJ () mem rfl
       dsimp only [Arg.val] at hc1
       have htn1 : trimLenLoop bnOut nlimbs.toNat = 1 := by
@@ -997,9 +998,9 @@ public theorem crp_bn_pack_wp (Γ : Env)
           limbsVal_take_succ hbo0]; simp
       refine wp_mul_add (wp_load_array64 (i := 0) (addr_mul8_imm _ 0) hbo0
         (Common.sep3_3 hsep) ?_)
-      refine wp_join_group (ts := []) (fun _ mS => mS = mem) ?_ ?_
-      · intro _ _ mS hmS; cases hmS; dsimp only [Blocks.get_here]; rw [wp_jump]; exact hJ () mem rfl
-      · intro S hS
+      fjoin_tup (fun (_ : Tup Val []) mS => mS = mem)
+      · intro _ mS hmS; cases hmS; rw [wp_jump]; exact hJ () mem rfl
+      · intro ⟨S, ⟨⟩⟩ hS
         refine wp_jnz_eq (fun hsign0 => ?_) fun hsignNe0 => ?_
         · -- sign == 0
           dsimp only [Arg.val] at hsign0
@@ -1347,9 +1348,9 @@ public theorem crp_int_add_wp (Γ : Env)
   rcases hspec with ⟨hdr, pool, tm, tc, tmpM, tmpC, ix, ix2, bnPool, bnA, bnB, bnOut, R, hs⟩
   rcases hs with ⟨hm, hbtop1, hbtopLe, hva, hvb, hQ⟩
   unfold Func.wp crp_int_add_body; dsimp only [op1, op2]
-  refine wp_join_group (ts := []) (fun _ mJ => mJ = mem) ?_ ?_
+  fjoin_tup (fun (_ : Tup Val []) mJ => mJ = mem)
   · -- Slow BigNum path (after fast-path `if`)
-    intro _ _ mJ hmJ; cases hmJ; dsimp only [Blocks.get_here]
+    intro _ mJ hmJ; cases hmJ
     have hspO := intWorkMem_split_bnOps hm; clear hm
     have hhL := hspO.1; have hbpL := hspO.2.1; have hbaL := hspO.2.2.1
     have hbbL := hspO.2.2.2.1; have hboL := hspO.2.2.2.2.1
@@ -1429,9 +1430,9 @@ public theorem crp_int_add_wp (Γ : Env)
         refine wp_jnz_eq (fun hsame => ?_) fun hdiff => ?_
         · -- Same sign: `sa == sb`
           dsimp only [Arg.val] at hsame
-          refine wp_join_group (ts := [i64]) (fun p mM => mM = m2 ∧
-              p.1.toNat = max na.toNat nb.toNat) ?_ ?_
-          · intro _ ⟨mx, ⟨⟩⟩ mM ⟨hmM, hmxEq⟩; cases hmM; dsimp only [Blocks.get_here]
+          fjoin_tup (fun (p : Tup Val [i64]) mM => mM = m2 ∧
+              p.1.toNat = max na.toNat nb.toNat)
+          · intro ⟨mx, ⟨⟩⟩ mM ⟨hmM, hmxEq⟩; cases hmM
             refine wp_step_add_i64 (wp_jnz_ugt (fun _ => ?_) fun hle => ?_)
             · rw [wp_ret]
               exact hQ 0#64 _ bnPool bnA1 bnB1 bnOut m2
@@ -1479,7 +1480,7 @@ public theorem crp_int_add_wp (Γ : Env)
               · rw [h0]; simp only [show (0#64 : BitVec 64) ≠ 1#64 from by decide, ↓reduceIte,
                   Int.natCast_add]
               · rw [h1]; simp only [↓reduceIte, Int.natCast_add, Int.neg_add]
-          · intro M hM
+          · intro ⟨M, ⟨⟩⟩ hM
             refine wp_jnz_ugt (fun h => ?_) fun h => ?_
             · rw [wp_jump]; refine hM _ m2 ⟨rfl, ?_⟩
               dsimp only [vals, Arg.val] at h ⊢; omega
@@ -1594,7 +1595,7 @@ public theorem crp_int_add_wp (Γ : Env)
                   ↓reduceIte]; omega
               · exact absurd (h1.trans h3.symm) hdiff
   · -- Fast path `if ((a & 1) != 0 && (b & 1) != 0) { ... }`
-    intro J hJ
+    intro ⟨J, ⟨⟩⟩ hJ
     have hjmp : wp Γ Q X (.jump J ()) mem := by rw [wp_jump]; exact hJ () mem rfl
     refine wp_step_and1_i64 (wp_jnz_ne (fun haOdd => ?_) fun _ => hjmp)
     refine wp_step_and1_i64 (wp_jnz_ne (fun hbOdd => ?_) fun _ => hjmp)
@@ -1642,9 +1643,9 @@ public theorem crp_int_mul_wp (Γ : Env)
       (Nat.le_refl _) hbtopLe rfl fun _ => ⟨Or.inl rfl, ?_⟩
     rw [hb1, coefVal_one, Int.mul_zero]
   · -- After `if (a == 1 || b == 1)`: join for small `i32` fast path
-    refine wp_join_group (ts := []) (fun _ mJ => mJ = mem) ?_ ?_
+    fjoin_tup (fun (_ : Tup Val []) mJ => mJ = mem)
     · -- Slow BigNum path
-      intro _ _ mJ hmJ; cases hmJ; dsimp only [Blocks.get_here]
+      intro _ mJ hmJ; cases hmJ
       have hspO := intWorkMem_split_bnOps hm; clear hm
       have hhL := hspO.1; have hbpL := hspO.2.1; have hbaL := hspO.2.2.1
       have hbbL := hspO.2.2.2.1; have hboL := hspO.2.2.2.2.1
@@ -1789,7 +1790,7 @@ public theorem crp_int_mul_wp (Γ : Env)
           · rw [h1, h3, show (1#64 ^^^ 1#64 : BitVec 64) = 0#64 from rfl]
             simp [Int.natCast_mul, Int.neg_mul, Int.mul_neg]
     · -- Fast `i32 × i32` path
-      intro J hJ
+      intro ⟨J, ⟨⟩⟩ hJ
       have hjmp : wp Γ Q X (.jump J ()) mem := by rw [wp_jump]; exact hJ () mem rfl
       refine wp_step_and1_i64 (wp_jnz_ne (fun haOdd => ?_) fun _ => hjmp)
       refine wp_step_and1_i64 (wp_jnz_ne (fun hbOdd => ?_) fun _ => hjmp)

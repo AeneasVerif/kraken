@@ -314,8 +314,8 @@ public theorem crp_int_scan_group_wp (Γ : Env)
   generalize hsum0G : tcoef[base.toNat + (ix[i.toNat]'hiIx).toNat]'(htcL ▸ hb0U) = sum0
     at hsum0Eq hsum0V ⊢
   clear hm0G hsum0G
-  refine wp_join_group (ts := [i64, i64])
-    (fun (sum, j, ()) mJ =>
+  fjoin_tup
+    (fun ((sum, j, ()) : Tup Val [i64, i64]) mJ =>
       ∃ (hdrJ bnPoolJ bnAJ bnBJ bnOutJ : List (BitVec 64)),
         (IntWorkMem work unit.toNat hdrJ pool tmon tcoef tmpMon tmpCoef ix ix2
           bnPoolJ bnAJ bnBJ bnOutJ ⋆ R) mJ ∧
@@ -331,11 +331,9 @@ public theorem crp_int_scan_group_wp (Γ : Env)
               (gatherTerms tmon tcoef base.toNat ((ix.take n.toNat).drop j.toNat)) =
           polyDenB ctx pool bnPool0
             (gatherTerms tmon tcoef base.toNat ((ix.take n.toNat).drop i.toNat))))
-    ?_ ?_
   · -- After loop exit: store `work[14] = m0`, `work[15] = sum`, return `j`
-    intro _ ⟨(sum : BitVec 64), (j : BitVec 64), ⟨⟩⟩ mJ ⟨hdrJ, bnPoolJ, bnAJ, bnBJ, bnOutJ,
+    intro ⟨(sum : BitVec 64), (j : BitVec 64), ⟨⟩⟩ mJ ⟨hdrJ, bnPoolJ, bnAJ, bnBJ, bnOutJ,
       hwmJ, hhdrOth, hb1, hb2, hbPref, hij, hjn, hsumV, hdenJ⟩
-    dsimp only [Blocks.get_here]
     obtain ⟨hhJL, _, _, _, _, _, _, Rj, hsepJ, hreJ⟩ := intWorkMem_split_hdr hwmJ
     clear hwmJ
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 14) (hhJL ▸ by decide)
@@ -360,7 +358,7 @@ public theorem crp_int_scan_group_wp (Γ : Env)
       fun _ => ⟨hij, hjn, by rw [hh214]; exact hm0V, by rw [hh27, hh215]; exact hsumV,
         fun ctx => by rw [hh214, hh215]; exact hdenJ ctx⟩
   · -- Loop invariant
-    intro J hJ
+    intro ⟨J, ⟨⟩⟩ hJ
     refine wp_loop_inv (ts := [i64, i64])
       (fun (sum, j, ()) ml =>
         ∃ (hdrL bnPoolL bnAL bnBL bnOutL : List (BitVec 64)),
