@@ -356,13 +356,12 @@ def pushStep (st : Step) : GrindContextM Unit :=
   modify fun s => { s with cur? := s.cur?.map fun c => { c with steps := c.steps.push st } }
 
 /-- Replace source atom `i` by `rhs` using `eq : src[i] = rhs`, recording a repack step
-via `ruleFold`. -/
+via `positionalEqReplay` (in-place `atomsCongr` when `k == 1`, `positionalReplay` otherwise). -/
 def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : MessageData)
     (expr? : Option Expr := none) : GrindContextM Nat := do
   let sc ← getSC
   let (p, k) ← rewriteSrcAt i eq rhs
-  let fold := ruleFold sc declName true expr?
-  pushStep { describe, replay := some (positionalReplay sc p k fold) }
+  pushStep { describe, replay := some (positionalEqReplay sc p k declName expr?) }
   return k
 
 /-! ## Pass 0: `norm` rewrites on atoms -/

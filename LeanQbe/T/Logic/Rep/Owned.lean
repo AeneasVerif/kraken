@@ -905,7 +905,8 @@ private theorem arrayBy_u64_6_eq (p w0 w1 w2 w3 w4 w5 : BitVec 64) :
     arrayBy Rep.u64 p [w0, w1, w2, w3, w4, w5] =
       (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
         cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) := by
-  dsimp only [arrayBy, BytesRep.u64, BytesRep.scalar, Ty.bytes]
+  rw [arrayBy_u64_eq_array64]
+  dsimp only [array64]
   simp only [BitVec.add_assoc, sep_emp]
   sep_perm
 

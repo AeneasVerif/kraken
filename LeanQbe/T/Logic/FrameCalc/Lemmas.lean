@@ -34,6 +34,10 @@ def contains (m : ExtHashMap key value) (P : ExtHashMap key value → Prop) : Pr
 
 scoped notation:70 m " =*> " P => LeanQbe.T.FC.contains m P
 
+/-- Lightweight predicate transport `P = Q → P x → Q x` (avoids `Eq.mp (congrFun h x)` bloat). -/
+theorem pred_cast {α : Type} {P Q : α → Prop} {x : α} (h : P = Q) (hp : P x) : Q x :=
+  h ▸ hp
+
 /-- Frame-preserving forward implication on the first atom. -/
 theorem sep_imp_l {H Q R : ExtHashMap key value → Prop} {m : ExtHashMap key value}
     (hf : ∀ m', H m' → Q m') (h : (H ⋆ R) m) : (Q ⋆ R) m := by

@@ -125,7 +125,8 @@ def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs 
   let hback ← sc.permute L1 back
   let L2 := back.map (L1[·]!)
   let pf ← castHeap pf1 hback rs.mem
-  let pf ← mkExpectedTypeHint pf (mkApp (sc.canon L2) rs.mem)
+  let expTy := mkApp (sc.canon L2) rs.mem
+  let pf ← if (← inferType pf) == expTy then pure pf else mkExpectedTypeHint pf expTy
   return some ({ rs with atoms := L2, pf }, hyps)
 
 /-- Fold for a rule used in reverse: an equation `lhs = rhs` (`isEqn := true`) or a `repack := thm`
@@ -173,6 +174,41 @@ def ruleFold (sc : SepCtx) (declName : Name) (isEqn : Bool) (expr? : Option Expr
         mkLambdaFVars #[m, hh] (mkApp2 pf m hQ)
   return some (atom, imp, hyps)
 
+/-- In-place replay for a 1-atom equation rule (`k == 1`, e.g. `cell64_eq_bytes`,
+`cell_i32_eq_bytes`, `eq_At_eq_bytes`): folds `rs.atoms[p]` directly via `atomsCongr` +
+`castHeap` with zero permutations and zero `sep_imp_l`. Falls back to `positionalReplay` for
+multi-atom RHS (`k ≠ 1`). -/
+def positionalEqReplay (sc : SepCtx) (p k : Nat) (declName : Name)
+    (expr? : Option Expr := none) : Replay :=
+  if k != 1 then
+    positionalReplay sc p k (ruleFold sc declName true expr?)
+  else fun rs => do
+    if p + 1 > rs.atoms.size then return none
+    let out := rs.atoms[p]!
+    let (pf0, xs, body) ← match expr? with
+      | some e => instRuleExprMeta e 0
+      | none => instRuleMeta declName 0
+    let some (_, lhs, rhs) := body.eq? | return none
+    let (pat, hPat) ← sc.toCanon rhs
+    unless pat.size == 1 do return none
+    unless ← withReducible (isDefEq pat[0]! out) do return none
+    let mut hyps := #[]
+    for x in xs do
+      let id := x.mvarId!
+      unless ← id.isAssigned do
+        let xty ← instantiateMVars (← id.getType)
+        unless ← isProp xty.consumeTypeAnnotations do return none
+        hyps := hyps.push x
+    let pf ← instantiateMVars pf0
+    let atom ← instantiateMVars lhs
+    let hEq ← pTrans (← pSymm hPat) (some (← mkEqSymm pf))
+    let L := rs.atoms
+    let L2 := L.set! p atom
+    let hs := (Array.replicate L.size (none : Pf)).set! p hEq
+    let hCongr ← sc.atomsCongr L L2 hs
+    let pf' ← castHeap rs.pf hCongr rs.mem
+    return some ({ rs with atoms := L2, pf := pf' }, hyps)
+
 /-- Replay of the final match: post-heap atoms in target order back to source order, undoing the
 address bridges of atoms whose bridged arguments are unchanged. -/
 def finalReplay (sc : SepCtx) (order : Array Nat) (bridges : Array (Nat × Array ArgBridge)) :
@@ -207,7 +243,8 @@ def finalReplay (sc : SepCtx) (order : Array Nat) (bridges : Array (Nat × Array
   let h ← sc.permute L inv
   let L' := inv.map (L[·]!)
   let pf ← castHeap pf h rs.mem
-  let pf ← mkExpectedTypeHint pf (mkApp (sc.canon L') rs.mem)
+  let expTy := mkApp (sc.canon L') rs.mem
+  let pf ← if (← inferType pf) == expTy then pure pf else mkExpectedTypeHint pf expTy
   return some ({ rs with atoms := L', pf }, #[])
 
 end FC

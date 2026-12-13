@@ -29,7 +29,7 @@ def replayTrace (sc : SepCtx) (trace : Array Step) (h : Expr) :
   withTraceNode `framecalc.repack (fun _ => return m!"repack: {trace.size} steps") do
     let normRules := (← allRules).filter (·.kind == .norm)
     let mut rs : RState ← do
-      let ty ← withCtx (instantiateMVars (← inferType h))
+      let ty ← withCtx do instantiateMVars (← inferType h)
       let mem := ty.appArg!
       let (atoms0, eq) ← withCtx (sc.toCanon ty.appFn!)
       -- the trace speaks the normalised spelling (Pass 0); normalise the changed heap the same way

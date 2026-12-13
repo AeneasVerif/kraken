@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc
@@ -53,7 +54,7 @@ open LeanQbe.T.FC.Ext
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Native.Std3Guard
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.BytesWord
 
 /-! ## 1. Deliverable 1: Reflective `O(N)` `sep_perm`, `fperm`, & Proof-Size Guard -/
 
@@ -418,19 +419,117 @@ private theorem d4_anchors_check (arg : BitVec 64) :
     d4PhoasSlowByParam arg = Expr.ret (Arg.var arg, ()) :=
   ⟨rfl, rfl⟩
 
-/-! ## 5. `#assert_std3` Kernel Purity Audit -/
+/-! ## 5. Track 3: `compactSteps` Regression Gate, `OpCode.bswap`/`rotr`, & `BytesWord` Codecs -/
+
+meta section
+open Lean Meta Elab Command in
+#eval show CommandElabM Unit from do
+  let env ← getEnv
+  let onNm := mkPrivateName env ``d2_compact_steps_on_test ++ `_proof_1_1
+  let offNm := mkPrivateName env ``d2_compact_steps_off_test ++ `_proof_1_1
+  let some ciOn := env.find? onNm | throwError "missing {onNm}"
+  let some ciOff := env.find? offNm | throwError "missing {offNm}"
+  let some vOn := ciOn.value? (allowOpaque := true) | throwError "no value on"
+  let some vOff := ciOff.value? (allowOpaque := true) | throwError "no value off"
+  let objsOn ← (ShareCommon.shareCommon vOn).numObjs
+  let objsOff ← (ShareCommon.shareCommon vOff).numObjs
+  unless objsOn < objsOff && objsOn < 2200 do
+    throwError "compactSteps regression: on={objsOn} objs vs off={objsOff} objs"
+end
+
+private def bswapRotrStoreProg : Func [i64, i64, i32] [i32] := fun _V _L (pSrc, pDst, v, ()) =>
+  Expr.load i32 (Arg.var pSrc) fun x =>
+  Expr.let_ (op1 (.bswap i32) (Arg.var x)) fun xSw =>
+  Expr.let_ (op2 (.rotr i32) (Arg.var xSw.fst) (Arg.imm 8#32)) fun xRot =>
+  Expr.let_ (op1 (.bswap i32) (Arg.var v)) fun vSw =>
+  Expr.store (Arg.var (t := i32) vSw.fst) (Arg.var pDst) <|
+  Expr.ret (Arg.var xRot.fst, ())
+
+set_option framecalc.bytesWord true in
+private theorem d5_bytesword_be_bswap_rotr_test (Γ : Env) (X : XPost)
+    (pSrc pDst : BitVec 64) (w v : BitVec 32) (dstBs : List UInt8) (R : Mem 64 → Prop)
+    (m : Mem 64) (hdst : 4 ≤ dstBs.length) (hfit : dstBs.length ≤ 2 ^ 64)
+    (hm : (bytes pSrc (BytesWord.u32ToBytesBE w) ⋆ bytes pDst dstBs ⋆ R) m) :
+    Func.wp Γ bswapRotrStoreProg (pSrc, pDst, v, ()) m
+      (fun r m' => r.1 = w.rotateRight 8 ∧
+        (bytes pSrc (BytesWord.u32ToBytesBE w) ⋆
+          bytes pDst (BytesWord.writeU32BE dstBs 0 v) ⋆ R) m') X := by
+  unfold Func.wp bswapRotrStoreProg
+  sym =>
+    fsteps
+    ftactic =>
+      refine ⟨?_, ?_⟩
+      · rw [BytesWord.bswapBits32_eq_bswap32, BytesWord.bswap32_bswap32]
+      · fperm
+
+private def bytesWordSliceProg : Func [i64, i64] [i32] := fun _V _L (pRaw, pWords, ()) =>
+  Expr.let_ (op2 (.add i64) (Arg.var pRaw) (Arg.imm 4#64)) fun pRaw4 =>
+  Expr.load i32 (Arg.var pRaw4.fst) fun x =>
+  Expr.let_ (op2 (.add i64) (Arg.var pWords) (Arg.imm 8#64)) fun pW2 =>
+  Expr.load i32 (Arg.var pW2.fst) fun y =>
+  Expr.let_ (op2 (.xor i32) (Arg.var x) (Arg.var y)) fun z =>
+  Expr.store (Arg.var (t := i32) z.fst) (Arg.var pW2.fst) <|
+  Expr.store (Arg.var (t := i32) z.fst) (Arg.var pRaw4.fst) <|
+  Expr.ret (Arg.var z.fst, ())
+
+set_option framecalc.bytesWord true in
+private theorem d5_bytesword_slice_and_wordsToBytes_test (Γ : Env) (X : XPost)
+    (pRaw pWords : BitVec 64) (rawBs : List UInt8) (ws : List (BitVec 32)) (R : Mem 64 → Prop)
+    (m : Mem 64) (hraw : rawBs.length = 16) (hws : ws.length = 4)
+    (hm : (bytes pRaw rawBs ⋆ bytes pWords (BytesWord.wordsToBytes32 ws) ⋆ R) m) :
+    let z := BytesWord.readU32LE rawBs 4 ^^^ ws.getD 2 0#32
+    Func.wp Γ bytesWordSliceProg (pRaw, pWords, ()) m
+      (fun r m' => r.1 = z ∧
+        (bytes pRaw (BytesWord.writeU32LE rawBs 4 z) ⋆
+          bytes pWords (BytesWord.wordsToBytes32 (ws.set 2 z)) ⋆ R) m') X := by
+  dsimp only
+  unfold Func.wp bytesWordSliceProg
+  sym =>
+    fsteps
+    ftactic => refine ⟨rfl, ?_⟩
+    fframe
+
+private def byteSetProg : Func [i64, i64] [i8] := fun _V _L (buf, i, ()) =>
+  Expr.let_ (op2 (.add i64) (Arg.var buf) (Arg.var i)) fun p =>
+  Expr.load i8 (Arg.var p.fst) fun b =>
+  Expr.let_ (op2 (.xor i8) (Arg.var b) (Arg.imm 0x5A#8)) fun b' =>
+  Expr.store (Arg.var (t := i8) b'.fst) (Arg.var p.fst) <|
+  Expr.ret (Arg.var b'.fst, ())
+
+set_option framecalc.bytesWord true in
+private theorem d5_bytesword_u8_get_set_test (Γ : Env) (X : XPost)
+    (buf i : BitVec 64) (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i.toNat < bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) :
+    let v := (bs.getD i.toNat 0).toBitVec ^^^ 0x5A#8
+    Func.wp Γ byteSetProg (buf, i, ()) m
+      (fun r m' => r.1 = v ∧ (bytes buf (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m') X := by
+  dsimp only
+  unfold Func.wp byteSetProg
+  sym =>
+    fsteps
+    ftactic =>
+      refine ⟨rfl, ?_⟩
+      rename_i _m' pk hpk _hlen hm'
+      rw [hpk] at hm'
+      exact hm'
+
+/-! ## 6. `#assert_std3` Kernel Purity Audit -/
 
 #assert_std3 LeanQbe.T.FC.sepPick_eq_of_perm
 #assert_std3 LeanQbe.T.FC.sepTreePick_eq_of_perm
 #assert_std3 LeanQbe.T.FC.sepExpr_to_treePick
 #assert_std3 LeanQbe.T.FC.sepExpr_eq_of_perm
+#assert_std3 LeanQbe.T.FC.pred_cast
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``d1_sepPick_refl_test, ``d1_sep_perm_forms_test, ``d1_fperm_ctx_and_term_test,
   ``d1b_kernel_height_and_let_guard_test, ``d1b_let_bundle_and_explicit_unfold_test,
   ``d1b_partial_frame_and_contains_test, ``d1b_sep_frame_mono_test,
   ``d2_in_grind_jnz_prune_test, ``d2_compact_steps_on_test, ``d2_compact_steps_off_test,
-  ``d3_statelens_autofocus_fcall_test, ``d3_loop_ws_perm_test, ``d4_anchors_check
+  ``d3_statelens_autofocus_fcall_test, ``d3_loop_ws_perm_test, ``d4_anchors_check,
+  ``d5_bytesword_be_bswap_rotr_test, ``d5_bytesword_slice_and_wordsToBytes_test,
+  ``d5_bytesword_u8_get_set_test
 ]
 
 end LeanQbeTest.T.FrameCalc.V2EngineUpgradeTest

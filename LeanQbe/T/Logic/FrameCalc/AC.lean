@@ -353,15 +353,15 @@ private partial def SepCtx.toCanonSmall (sc : SepCtx) (e : Expr) : MetaM (Array 
   return (#[e], none)
 
 /-- Flatten a `⋆`-tree: atoms and a proof `e = canon atoms` (zero-allocation small-tree path below
-`22` atoms; `O(N)` kernel-safe lambda-abstracted reflective proof for `≥ 22` non-canonical). -/
+`8` atoms; `O(N)` kernel-safe lambda-abstracted reflective proof for `≥ 8` non-canonical). -/
 partial def SepCtx.toCanon (sc : SepCtx) (e : Expr) : MetaM (Array Expr × Pf) := do
   let e ← instantiateMVars e
-  if countSepAtomsCap sc 22 e < 22 then
+  if countSepAtomsCap sc 8 e < 8 then
     return ← sc.toCanonSmall e
   let (atoms, rt, isCanon) ← reflectSepTree sc e #[]
   if isCanon then
     return (atoms, none)
-  if atoms.size < 22 then
+  if atoms.size < 8 then
     return ← sc.toCanonSmall e
   let pf0 := mkReflToCanonPf (← getLCtx) sc atoms rt
   let lhsTree := rt.toPredExpr sc atoms
@@ -384,8 +384,20 @@ partial def SepCtx.bringFront (sc : SepCtx) (L : Array Expr) (i : Nat) : MetaM P
     else mkApp3 sc.commLPre a x (sc.canon rest1)
   pTrans h1' (some h2)
 
-/-- `canon L = canon (order.map (L[·]))` for a permutation `order`. Uses `comm`/`commL` below `22`
-atoms and kernel-safe lambda-abstracted reflective `O(N)` `sepTreePick_eq_of_perm` for `≥ 22`. -/
+/-- Count inversions of `order` up to `cap` in `O(N^2)` for small `order.size`. -/
+private def countInversionsCap (order : Array Nat) (cap : Nat) : Nat := Id.run do
+  let mut inv := 0
+  for i in [:order.size] do
+    let oi := order[i]!
+    for j in [i + 1 : order.size] do
+      if oi > order[j]! then
+        inv := inv + 1
+        if inv ≥ cap then return inv
+  return inv
+
+/-- `canon L = canon (order.map (L[·]))` for a permutation `order`. Uses `comm`/`commL` for
+few-inversion small permutations and kernel-safe lambda-abstracted reflective `O(N)`
+`sepTreePick_eq_of_perm` once `L.size ≥ 12` or `L.size ≥ 5` with `≥ 5` inversions. -/
 partial def SepCtx.permute (sc : SepCtx) (L : Array Expr) (order : Array Nat) : MetaM Pf := do
   if L.size ≤ 1 then return none
   if order.size == L.size && (Id.run do
@@ -393,7 +405,8 @@ partial def SepCtx.permute (sc : SepCtx) (L : Array Expr) (order : Array Nat) : 
         if order[i]! != i then return false
       return true) then
     return none
-  if L.size < 22 then
+  let useReflective := L.size ≥ 12 || (L.size ≥ 5 && countInversionsCap order 5 ≥ 5)
+  if !useReflective then
     let j := order[0]!
     let h1 ← sc.bringFront L j
     let x := L[j]!
@@ -922,11 +935,18 @@ def SepCtx.provePermEq? (sc : SepCtx) (lhs rhs : Expr) (allowReducible : Bool :=
   | .ok pf => return some pf
   | .error _ => return none
 
-/-- Transport a heap fact `P m` along `P = Q`. -/
+/-- Transport a heap fact `P m` along `P = Q` via `LeanQbe.T.FC.pred_cast`. -/
 def castHeap (h : Expr) (eq : Pf) (mem : Expr) : MetaM Expr := do
   match eq with
   | none => return h
-  | some eq => mkEqMP (← mkCongrFun eq mem) h
+  | some eq =>
+    let eqTy ← inferType eq
+    if let some (predTy, lhs, rhs) := eqTy.eq? then
+      if let .forallE _ memTy body _ := predTy then
+        if !body.hasLooseBVars && body.isProp then
+          if (← getLevel memTy) == Level.one then
+            return mkApp6 (mkConst ``LeanQbe.T.FC.pred_cast) memTy lhs rhs mem eq h
+    mkEqMP (← mkCongrFun eq mem) h
 
 
 end FC

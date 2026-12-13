@@ -84,7 +84,13 @@ register_option framecalc.rankHyps : Bool := {
 register_option framecalc.compactSteps : Bool := {
   defValue := true
   descr :=
-    "framecalc: let-hoist intermediate frame/heap predicates across consecutive load/store steps"
+    "framecalc: use compact fused store lemmas and single-hoist postconditions in C0Stepper"
+}
+
+register_option framecalc.bytesWord : Bool := {
+  defValue := false
+  descr :=
+    "framecalc: decode/fold multi-byte LE/BE BytesWord loads and stores over raw bytes buffers"
 }
 
 end FC
