@@ -149,6 +149,85 @@ structure EnvEntry : Type where
 
 abbrev LocalEnv := List EnvEntry
 
+/-- Parameter-relative access path (`paramIdx` followed by `.`-separated field segments across
+dereferences) tracked by `RoWritePass` and stored in `RoFnSummary`. -/
+structure RoParamPath : Type where
+  paramIdx : Nat
+  segs : List (List String)
+  pendingAddr : Bool := false
+  overflow : Bool := false
+  deriving Repr, BEq, Hashable, Inhabited
+
+def roMaxDerefDepth : Nat := 4
+
+def roCapFlds (fs : List String) : List String := fs.take 4
+
+def roAppendFldsNoCycle (a b : List String) : List String := (a ++ b).take 4
+
+def roDedup (xs : List String) : List String :=
+  (xs.foldl (fun (acc : Std.HashSet String × List String) s =>
+    if acc.1.contains s then acc else (acc.1.insert s, s :: acc.2)) ({}, [])).2.reverse
+
+def roUnionPSet {α : Type} [BEq α] [Hashable α]
+    (a b : Std.HashSet α) : Std.HashSet α :=
+  b.fold (fun acc x => acc.insert x) a
+
+def roStripPrefix? (pfx xs : List String) : Option (List String) :=
+  if pfx.length ≤ xs.length && xs.take pfx.length == pfx then
+    some (xs.drop pfx.length)
+  else none
+
+def roPathAppendField (segs : List (List String)) (fld : String) : List (List String) :=
+  match segs.reverse with
+  | [] => [[fld]]
+  | last :: initRev => (initRev.reverse) ++ [roAppendFldsNoCycle last [fld]]
+
+def roPathAppendFields (p : List (List String) × Bool × Bool) (flds : List String)
+    (skip : Bool := false) : List (List String) × Bool × Bool :=
+  if skip || flds.isEmpty then p
+  else (flds.foldl roPathAppendField p.1, p.2.1, p.2.2)
+
+def roPathDeref (p : List (List String) × Bool × Bool) : List (List String) × Bool × Bool :=
+  if p.2.1 then (p.1, false, p.2.2)
+  else if p.1.length ≥ roMaxDerefDepth then (p.1, false, true)
+  else (p.1 ++ [[]], false, p.2.2)
+
+def roPathDerefFields (p : RoParamPath) (flds : List String := []) :
+    List (List String) × Bool × Bool :=
+  roPathAppendFields (roPathDeref (p.segs, p.pendingAddr, p.overflow)) (roCapFlds flds)
+
+def roMapFieldPaths (s : Std.HashSet RoParamPath) (fld : String)
+    (skip : Bool := false) : Std.HashSet RoParamPath :=
+  if skip then s
+  else s.fold (fun acc p => acc.insert { p with segs := roPathAppendField p.segs fld }) {}
+
+def roMapAppendFields (s : Std.HashSet RoParamPath)
+    (flds : List String) (skip : Bool := false) : Std.HashSet RoParamPath :=
+  if skip || flds.isEmpty then s
+  else s.fold (fun acc p =>
+    let (segs', pend', ovf') := roPathAppendFields (p.segs, p.pendingAddr, p.overflow) flds
+    acc.insert { p with segs := segs', pendingAddr := pend', overflow := ovf' }) {}
+
+def roMapDerefPaths (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p =>
+    let (segs', pend', ovf') := roPathDeref (p.segs, p.pendingAddr, p.overflow)
+    acc.insert { p with segs := segs', pendingAddr := pend', overflow := ovf' }) {}
+
+def roMapArrowPaths (s : Std.HashSet RoParamPath) (fld : String)
+    (skip : Bool := false) : Std.HashSet RoParamPath :=
+  roMapFieldPaths (roMapDerefPaths s) fld skip
+
+def roMarkPendingAddr (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p => acc.insert { p with pendingAddr := true }) {}
+
+def roIdxPathDeref (p : RoParamPath) : RoParamPath :=
+  let (s, pend, ovf) := roPathDeref (p.segs, p.pendingAddr, p.overflow)
+  { p with segs := s, pendingAddr := pend, overflow := ovf }
+
+def roIdxPathAppendFields (p : RoParamPath) (flds : List String) : RoParamPath :=
+  let (s, pend, ovf) := roPathAppendFields (p.segs, p.pendingAddr, p.overflow) flds
+  { p with segs := s, pendingAddr := pend, overflow := ovf }
+
 /-- Per-function `.rodata` write-protection summary computed by `RoWritePass`. -/
 structure RoFnSummary : Type where
   mutFlags : List Bool := []
@@ -159,10 +238,14 @@ structure RoFnSummary : Type where
   retRoFields : List (List String) := []
   retParamFields : List (Nat × List String) := []
   retFieldParamFields : List (List String × Nat × List String) := []
+  retParamPaths : List RoParamPath := []
+  retFieldParamPaths : List (List String × RoParamPath) := []
   outRoFields : List (Nat × List String) := []
   outParamFields : List (Nat × List String × Nat × List String) := []
   derefOutRoFields : List (Nat × List (List String)) := []
   derefOutParamFields : List (Nat × List (List String) × Nat × List (List String)) := []
+  mutAnySubfieldParams : List Nat := []
+  retAnySubfieldParams : List (List String × Nat) := []
   deriving Repr, Inhabited
 
 /-- Whole-TU `.rodata` write-protection summary returned by `checkRoWritesInUnit`. -/
@@ -476,7 +559,7 @@ def propagateRoOnly (src dst : LArg) : LowerM Unit := do
   if isRoLArg st src then
     markLArgRo dst
 
-private def mergeMemPtrTargets (did : Nat) (tgts : List (RoMemBase × Option Nat)) :
+def mergeMemPtrTargets (did : Nat) (tgts : List (RoMemBase × Option Nat)) :
     LowerM Unit := do
   if tgts.isEmpty then return ()
   modify fun s =>
@@ -587,7 +670,7 @@ def markMemRangeRo (addr : LArg) (sz : Nat) (whole : Bool := false) : LowerM Uni
         if !prev.contains (off, sz) then
           modify fun s => { s with roMemRanges := s.roMemRanges.insert base ((off, sz) :: prev) }
 
-def isMemRangeRo (st : LowerState) (addr : LArg) (sz : Nat) : Bool :=
+def isMemRangeRo (st : LowerState) (addr : LArg) (sz : Nat) (whole : Bool := false) : Bool :=
   match addr with
   | .var aid _ =>
     match st.memPtrInfo.get? aid with
@@ -595,9 +678,10 @@ def isMemRangeRo (st : LowerState) (addr : LArg) (sz : Nat) : Bool :=
       if st.roWholeMem.contains base then true
       else
         let ranges := st.roMemRanges.getD base []
-        match off? with
-        | none => !ranges.isEmpty
-        | some off => ranges.any fun (rOff, rSz) => off < rOff + rSz && rOff < off + sz
+        if whole || off?.isNone then !ranges.isEmpty
+        else match off? with
+          | none => !ranges.isEmpty
+          | some off => ranges.any fun (rOff, rSz) => off < rOff + rSz && rOff < off + sz
     | none => false
   | _ => false
 
@@ -864,14 +948,17 @@ def extractBitsFromWord (env : LayoutEnv) (wordVal : LArg) (wordBits bitOff widt
           "bfb" (k .bool)
       else
         let outTy ← MonadExcept.ofExcept (bitfieldValueType env rdecl width)
+        let kProp := fun out => do
+          propagateRoOnly wordVal out
+          k outTy out
         if isSignedInt rdecl && width < wordBits then
           let sh := wordBits - width
           emitOp1 unitTy [unitTy, unitTy] (.shl unitTy)
             [masked, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs1" fun s1 =>
             emitOp1 unitTy [unitTy, unitTy] (.ashr unitTy)
               [s1, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs2" fun sx =>
-              convertVal env (.int true wordBits) outTy sx (k outTy)
-        else convertVal env (.int false wordBits) outTy masked (k outTy)
+              convertVal env (.int true wordBits) outTy sx kProp
+        else convertVal env (.int false wordBits) outTy masked kProp
     if width == wordBits then afterMask shifted
     else
       let mask : BitVec wordBits := BitVec.ofNat wordBits ((1 <<< width) - 1)
@@ -934,7 +1021,8 @@ def loadFieldFromAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
   | .bitfield unitOff unitBytes localBitOff width declTy =>
     let unitBits := unitBytes * 8
     addOffset baseAddr (byteOff + unitOff) fun addr =>
-      emitLoad (.bits unitBits) addr "ldbf" fun raw =>
+      emitLoad (.bits unitBits) addr "ldbf" fun raw => do
+        propagateRoMemLoad unitBytes addr raw
         extractBitsFromWord env raw unitBits localBitOff width declTy k
 
 def storeFieldToAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
@@ -1142,15 +1230,189 @@ def roMatchingAddrTakenTargets (ctx : LowerCtx) (_retTy : C0Type) (paramTys : Li
       out := tgt :: out
   pure out
 
-def roMergedMutInfo (ctx : LowerCtx) (tgts : List String) (arity : Nat) :
+private def roParamAbiRanges (env : LayoutEnv) (paramTys : List C0Type) :
+    Option (List (C0Type × Nat × Nat)) := Id.run do
+  let mut off := 0
+  let mut out : List (C0Type × Nat × Nat) := []
+  for pt in paramTys do
+    let .ok rpt := resolveType env pt | return none
+    let .ok abi := lowerParamTys env rpt | return none
+    let len := abi.length
+    out := out ++ [(rpt, off, off + len)]
+    off := off + len
+  some out
+
+def roAbiOverlappingCalleeParams (env : LayoutEnv) (cParams tParams : List C0Type)
+    (cIdx : Nat) : List Nat :=
+  match roParamAbiRanges env cParams, roParamAbiRanges env tParams with
+  | some cRs, some tRs =>
+    match cRs[cIdx]? with
+    | some (_, cw0, cw1) =>
+      tRs.zipIdx.filterMap fun ((_, tw0, tw1), j) =>
+        if cw0 < tw1 && tw0 < cw1 then some j else none
+    | none => []
+  | _, _ => List.range tParams.length
+
+def roFnSig? (ctx : LowerCtx) (fn : String) : Option (C0Type × List C0Type) :=
+  if let some fd := ctx.fns.get? fn then some (fd.retTy, fd.params.map Prod.fst)
+  else if let some sg := ctx.externs.get? fn then some (sg.retTy, sg.params.map Prod.fst)
+  else none
+
+def roAdaptSummaryForCaller (env : LayoutEnv)
+    (callerSig? tgtSig? : Option (C0Type × List C0Type)) (sum : RoFnSummary) :
+    RoFnSummary := Id.run do
+  let (some (cRetRaw, cParams), some (tRetRaw, tParams)) := (callerSig?, tgtSig?)
+    | return sum
+  let cRet? := (resolveType env cRetRaw).toOption
+  let tRet? := (resolveType env tRetRaw).toOption
+  let retExact := match cRet?, tRet? with
+    | some cr, some tr => cr == tr
+    | _, _ => false
+  let cRanges? := roParamAbiRanges env cParams
+  let tRanges? := roParamAbiRanges env tParams
+  if retExact && cRanges?.isSome && cRanges? == tRanges? then
+    return sum
+  let exactMatch? (j : Nat) : Option Nat :=
+    match cRanges?, tRanges? with
+    | some cRs, some tRs =>
+      match tRs[j]? with
+      | some (tTy, tw0, tw1) =>
+        cRs.zipIdx.findSome? fun ((cTy, cw0, cw1), i) =>
+          if cw0 == tw0 && cw1 == tw1 && cTy == tTy then some i else none
+      | none => none
+    | _, _ => none
+  let overlaps (j : Nat) : List Nat :=
+    match cRanges?, tRanges? with
+    | some cRs, some tRs =>
+      match tRs[j]? with
+      | some (_, tw0, tw1) =>
+        cRs.zipIdx.filterMap fun ((_, cw0, cw1), i) =>
+          if cw0 < tw1 && tw0 < cw1 then some i else none
+      | none => List.range cParams.length
+    | _, _ => List.range cParams.length
+  let mapParam (j : Nat) (flds : List String) : List (Nat × List String) :=
+    match exactMatch? j with
+    | some i => [(i, flds)]
+    | none => (overlaps j).map (·, [])
+  let mapSegs (j : Nat) (segs : List (List String)) : List (Nat × List (List String)) :=
+    match exactMatch? j with
+    | some i => [(i, segs)]
+    | none => (overlaps j).map (·, List.replicate (max 2 segs.length) [])
+  let mut mFlags := Array.replicate cParams.length false
+  let mut mutAny : List Nat := []
+  let mut retAny : List (List String × Nat) := []
+  let pushMutAny (xs : List Nat) (i : Nat) := if xs.contains i then xs else i :: xs
+  let pushRetAny (xs : List (List String × Nat)) (rf : List String) (i : Nat) :=
+    if xs.contains (rf, i) then xs else (rf, i) :: xs
+  for (isMut, j) in sum.mutFlags.zipIdx do
+    if isMut then
+      for (i, _) in mapParam j [] do
+        if i < mFlags.size then mFlags := mFlags.set! i true
+      if (exactMatch? j).isNone then
+        for i in overlaps j do mutAny := pushMutAny mutAny i
+  let mut mFields : List (Nat × List String) := []
+  for (j, flds) in sum.mutFields do
+    for p in mapParam j flds do mFields := p :: mFields
+    if (exactMatch? j).isNone then
+      for i in overlaps j do
+        if i < mFlags.size then mFlags := mFlags.set! i true
+        mutAny := pushMutAny mutAny i
+  let mut dMutFields : List (Nat × List String) := []
+  for (j, flds) in sum.derefMutFields do
+    for p in mapParam j flds do dMutFields := p :: dMutFields
+    if (exactMatch? j).isNone then
+      for i in overlaps j do
+        if i < mFlags.size then mFlags := mFlags.set! i true
+        mutAny := pushMutAny mutAny i
+  let mut dMutSegs : List (Nat × List (List String)) := []
+  for (j, segs) in sum.derefMutSegs do
+    for p in mapSegs j segs do dMutSegs := p :: dMutSegs
+    if (exactMatch? j).isNone then
+      for i in overlaps j do
+        if i < mFlags.size then mFlags := mFlags.set! i true
+        dMutFields := (i, []) :: dMutFields
+        mutAny := pushMutAny mutAny i
+  let retRo := sum.retRo || (!retExact && !sum.retRoFields.isEmpty)
+  let retRoFields := if retExact then sum.retRoFields else []
+  let mut retPFs : List (Nat × List String) := []
+  for (j, flds) in sum.retParamFields do
+    match exactMatch? j with
+    | some i => retPFs := (i, flds) :: retPFs
+    | none =>
+      for i in overlaps j do
+        retPFs := (i, []) :: retPFs
+        retAny := pushRetAny retAny [] i
+  let mut retFPFs : List (List String × Nat × List String) := []
+  for (rf, j, sf) in sum.retFieldParamFields do
+    let rf' := if retExact then rf else []
+    match exactMatch? j with
+    | some i => retFPFs := (rf', i, sf) :: retFPFs
+    | none =>
+      for i in overlaps j do
+        retFPFs := (rf', i, []) :: retFPFs
+        retAny := pushRetAny retAny rf' i
+  let mut retPPs : List RoParamPath := []
+  for rp in sum.retParamPaths do
+    match exactMatch? rp.paramIdx with
+    | some i => retPPs := { rp with paramIdx := i } :: retPPs
+    | none =>
+      for i in overlaps rp.paramIdx do
+        let segs' := List.replicate (max 2 rp.segs.length) []
+        retPPs := { paramIdx := i, segs := segs', overflow := rp.overflow } :: retPPs
+        retAny := pushRetAny retAny [] i
+  let mut retFPPs : List (List String × RoParamPath) := []
+  for (rf, rp) in sum.retFieldParamPaths do
+    let rf' := if retExact then rf else []
+    match exactMatch? rp.paramIdx with
+    | some i => retFPPs := (rf', { rp with paramIdx := i }) :: retFPPs
+    | none =>
+      for i in overlaps rp.paramIdx do
+        let segs' := List.replicate (max 2 rp.segs.length) []
+        retFPPs := (rf', { paramIdx := i, segs := segs', overflow := rp.overflow }) :: retFPPs
+        retAny := pushRetAny retAny rf' i
+  let mut outRoF := sum.outRoFields.flatMap fun (j, flds) => mapParam j flds
+  let outPF := sum.outParamFields.flatMap fun (dj, df, sj, sf) =>
+    (mapParam dj df).flatMap fun (di, df') =>
+      (mapParam sj sf).map fun (si, sf') => (di, df', si, sf')
+  let dOutRo := sum.derefOutRoFields.flatMap fun (j, segs) => mapSegs j segs
+  for (j, _) in sum.derefOutRoFields do
+    if (exactMatch? j).isNone then
+      for i in overlaps j do outRoF := (i, []) :: outRoF
+  let dOutPF := sum.derefOutParamFields.flatMap fun (dj, ds, sj, ss) =>
+    (mapSegs dj ds).flatMap fun (di, ds') =>
+      (mapSegs sj ss).map fun (si, ss') => (di, ds', si, ss')
+  { mutFlags := mFlags.toList
+    mutFields := mFields.reverse
+    derefMutFields := dMutFields.reverse
+    derefMutSegs := dMutSegs.reverse
+    retRo
+    retRoFields
+    retParamFields := retPFs.reverse
+    retFieldParamFields := retFPFs.reverse
+    retParamPaths := retPPs.reverse
+    retFieldParamPaths := retFPPs.reverse
+    outRoFields := outRoF
+    outParamFields := outPF
+    derefOutRoFields := dOutRo
+    derefOutParamFields := dOutPF
+    mutAnySubfieldParams := mutAny.reverse
+    retAnySubfieldParams := retAny.reverse }
+
+def roMergedMutInfo (ctx : LowerCtx) (tgts : List String) (arity : Nat)
+    (callerSig? : Option (C0Type × List C0Type) := none) :
     Option (List Bool) × List (Nat × List String) := Id.run do
   let mut mFlags := List.replicate arity false
   let mut mFields : List (Nat × List String) := []
   for tgt in tgts do
-    let fs := ctx.fnMutatedParams.getD tgt []
+    let rawSum := ctx.roSummary.fnSummaries.getD tgt {}
+    let sum := match callerSig? with
+      | some _ => roAdaptSummaryForCaller ctx.layout callerSig? (roFnSig? ctx tgt) rawSum
+      | none => rawSum
+    let fs := match callerSig? with
+      | some _ => sum.mutFlags
+      | none => ctx.fnMutatedParams.getD tgt []
     mFlags := (List.range arity).map fun i =>
       (mFlags[i]?.getD false) || (fs[i]?.getD false)
-    let sum := ctx.roSummary.fnSummaries.getD tgt {}
     for mf in sum.mutFields do
       if !mFields.contains mf then mFields := mf :: mFields
   (some mFlags, mFields)
@@ -1299,7 +1561,8 @@ private def roCopyBaseRangeTaint (st0 : LowerState) (srcLoc : RoMemBase × Optio
 
 def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
     (paramGroups : List (C0Type × List (C0Type × LArg))) (binders : List LVar)
-    (retTy : C0Type := .void) : LowerM Unit := do
+    (retTy : C0Type := .void)
+    (callerSig? : Option (C0Type × List C0Type) := none) : LowerM Unit := do
   let st0 ← get
   if tgts.any ctx.roRetFns.contains then
     for b in binders do
@@ -1311,7 +1574,10 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           if isRo then markLArgRo (.var b.id b.ty)
       else if wFlags.any id then
         for b in binders do markLArgRo (.var b.id b.ty)
-    let sum := ctx.roSummary.fnSummaries.getD tgt {}
+    let rawSum := ctx.roSummary.fnSummaries.getD tgt {}
+    let sum := match callerSig? with
+      | some _ => roAdaptSummaryForCaller ctx.layout callerSig? (roFnSig? ctx tgt) rawSum
+      | none => rawSum
     for (i, flds) in sum.derefMutFields do
       if let some (pty, ws) := paramGroups[i]? then
         let curSt ← get
@@ -1319,16 +1585,23 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           | [(_, a)] =>
             match resolvePtrFieldRange? ctx.layout pty flds with
             | some (off, sz) => isMemRangeRoAt curSt a off sz
-            | none => isMemRangeRo curSt a 8
+            | none => isMemRangeRo curSt a 8 (whole := true)
           | _ =>
-            (roPickFieldWordArgs ctx.layout pty ws flds).any (isMemRangeRo curSt · 8)
+            (roPickFieldWordArgs ctx.layout pty ws flds).any
+              (isMemRangeRo curSt · 8 (whole := true))
         if isRo then
           throw "cannot pass read-only '.rodata' pointer contents to mutating parameter"
     for (i, segs) in sum.derefMutSegs do
       if let some (pty, ws) := paramGroups[i]? then
         let curSt ← get
         let (locs, intermRo) := roResolveMemLocsWithInterm ctx.layout curSt pty ws segs
-        let isRo := intermRo || locs.any fun (b, o?, sz) => isBaseRangeRo curSt b o? sz
+        let allWild := segs.all (·.isEmpty)
+        let isRo := intermRo ||
+          (if allWild then
+            ws.any (fun (_, a) => isRoLArg curSt a || isMemRangeRo curSt a 8 (whole := true)) ||
+            locs.any fun (b, _, _) => isBaseRangeRo curSt b none 8
+          else
+            locs.any fun (b, o?, sz) => isBaseRangeRo curSt b o? sz)
         if isRo then
           throw "cannot pass read-only '.rodata' pointer contents to mutating parameter"
     for (i, flds) in sum.outRoFields do
@@ -1394,6 +1667,8 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           let srcPtrTgts := srcLocs.map fun (b, o?, _) => (b, o?)
           for (base, off?, _) in dstLocs do
             recordSlotPtrTargets (base, off?) srcPtrTgts
+    if sum.retRo then
+      for b in binders do markLArgRo (.var b.id b.ty)
     for retFlds in sum.retRoFields do
       markRetFieldRo ctx.layout retTy binders retFlds
     for (i, flds) in sum.retParamFields do
@@ -1401,6 +1676,8 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
         if flds.isEmpty && ws.length == 2 && binders.length == 2 then
           propagateRo ws[0]!.2 (.var binders[0]!.id binders[0]!.ty)
           propagateRo ws[1]!.2 (.var binders[1]!.id binders[1]!.ty)
+        else if flds.isEmpty && ws.length == 1 && binders.length == 1 then
+          propagateRo ws[0]!.2 (.var binders[0]!.id binders[0]!.ty)
         else if isParamArgFieldRo ctx.layout st0 pty ws flds then
           for b in binders do
             markLArgRo (.var b.id b.ty)
@@ -1410,6 +1687,29 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           propagateRo ws[0]!.2 (.var binders[0]!.id binders[0]!.ty)
           propagateRo ws[1]!.2 (.var binders[1]!.id binders[1]!.ty)
         else if isParamArgFieldRo ctx.layout st0 pty ws srcFlds then
+          markRetFieldRo ctx.layout retTy binders retFlds
+    for rp in sum.retParamPaths do
+      if let some (pty, ws) := paramGroups[rp.paramIdx]? then
+        let (locs, intermRo) := roResolveMemLocsWithInterm ctx.layout st0 pty ws rp.segs
+        let hitRo :=
+          if rp.pendingAddr then intermRo
+          else intermRo || locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
+        if hitRo then
+          for b in binders do markLArgRo (.var b.id b.ty)
+        for (base, off?, _) in locs do
+          let ts := if rp.pendingAddr then [(base, off?)] else lookupSlotPtrTargets st0 (base, off?)
+          for b in binders do mergeMemPtrTargets b.id ts
+    for (retFlds, rp) in sum.retFieldParamPaths do
+      if let some (pty, ws) := paramGroups[rp.paramIdx]? then
+        let (locs, intermRo) := roResolveMemLocsWithInterm ctx.layout st0 pty ws rp.segs
+        let hitRo :=
+          if rp.pendingAddr then intermRo
+          else intermRo || locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
+        if hitRo then
+          markRetFieldRo ctx.layout retTy binders retFlds
+    for (retFlds, i) in sum.retAnySubfieldParams do
+      if let some (_, ws) := paramGroups[i]? then
+        if ws.any (fun (_, a) => isRoLArg st0 a || isMemRangeRo st0 a 8 (whole := true)) then
           markRetFieldRo ctx.layout retTy binders retFlds
 
 /-! ## Exit-Call Promotion -/
