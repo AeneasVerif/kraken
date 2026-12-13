@@ -39,7 +39,7 @@ Zero-`sorry`, `0`-`Accel/`-import, `XPost := False`, `<= std3` segment certifica
 - `lkEnvRuntimeSegCert` (`34` Runtime/Core prerequisites over `multiHeapSpecs`),
 - `lkEnvDeclFullSegCert` (`119/119 = 100%` of `Env/Decl.lean`),
 - `lkEnvUpstreamSegCert` (`15/15 = 100%` of read-only `Env/UpstreamEnv.lean`),
-- `lkEnvTableFullSegCert` (`21/21 = 100%` of `Env/Environment.lean`).
+- `lkEnvTableFullSegCert` (`22/22 = 100%` of `Env/Environment.lean`).
 -/
 
 set_option autoImplicit false
@@ -54,6 +54,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 open LeanQbe.T.Examples.LeanKernel.Core.Name

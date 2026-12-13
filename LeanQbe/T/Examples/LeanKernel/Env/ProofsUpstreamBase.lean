@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 public import LeanQbe.T.Examples.LeanKernel.Core.Name
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
@@ -15,13 +16,9 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -48,6 +45,7 @@ open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Examples.LeanKernel.Core.Name
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
@@ -1171,36 +1169,6 @@ theorem lk_up_env_trust_level_wp (Γ : Env)
               apply wp_call_of_spec; apply hGetU32; dsimp only [vals, Arg.val, lkCtorGetU32Spec]
               exact ⟨tl, R2,
                 by simpa [bv_add_assoc_eq' hdr 8#64 64#64 72#64 (by decide)] using hm2, hQ⟩
-
-@[expose] def lkCtorNumObjsSpec : Spec [i64] [i32] :=
-  fun (o, ()) m Q _ =>
-    ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
-      (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧ Q (hdr.other.setWidth 32, ()) m
-
-@[expose] def lkArraySizeSpec : Spec [i64] [i64] :=
-  fun (o, ()) m Q _ =>
-    ∃ (sz : BitVec 64) (R : Mem 64 → Prop),
-      (cell64 (o + 8#64) sz ⋆ R) m ∧ Q (sz, ()) m
-
-theorem lk_ctor_num_objs_wp (Γ : Env) :
-    ∀ xs m Q X, lkCtorNumObjsSpec xs m Q X → Func.wp Γ lk_ctor_num_objs.body xs m Q X := by
-  dsimp [lk_ctor_num_objs]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨hdr, R, hm, hQ⟩
-  unfold Func.wp lk_ctor_num_objs_body
-  have hoth : ((hdr.toWord >>> 48#64) &&& 255#64).setWidth 32 = hdr.other.setWidth 32 := by
-    have h1 : (hdr.toWord >>> 48#64) &&& 255#64 = hdr.other.setWidth 64 := by
-      simpa [BitVec.ushiftRight_eq'] using leanObjHdr_toWord_other hdr
-    rw [h1]
-    apply BitVec.eq_of_toNat_eq
-    have := hdr.other.isLt
-    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : hdr.other.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : hdr.other.toNat < 2 ^ 32)]
-  change (cell64 o hdr.toWord ⋆ R) m at hm
-  sym => fsteps; tactic => exact hoth ▸ hQ
-
-theorem lk_array_size_wp (Γ : Env) :
-    ∀ xs m Q X, lkArraySizeSpec xs m Q X → Func.wp Γ lk_array_size.body xs m Q X := by
-  dsimp [lk_array_size]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨sz, R, hm, hQ⟩
-  unfold Func.wp lk_array_size_body; sym => fsteps
 
 @[expose] def lkUpNodeHasChildrenSpec : Spec [i64] [i32] :=
   fun (o, ()) m Q _ =>

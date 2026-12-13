@@ -50,10 +50,10 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
 # WHNF Header, Literal Conversion, `Nat.*` Bounds, & Delta Unfolding (`Env/WhnfLit`)
 
 Provides `c0_header! "lk_whnf.h"` (`LkWhnfCacheEntry`, `LkWhnfCache`, `LkWhnfCtx`, error codes,
-and `4.37.0` `Nat` size bounds) together with `lkWhnfLitUnfold` (`16` C0 functions):
+and `4.37.0` `Nat` size bounds) together with `lkWhnfLitUnfold` (`15` C0 functions):
 - UTF-8 validated `lk_str_lit_to_ctor` (overlong, surrogate, continuation, and `<= 0x10FFFF`
   checks matching `utf8.cpp:74-118`) and `lk_nat_lit_to_ctor`.
-- Upstream `4.37.0` `lk_nat_size_in_bytes` + `lk_nat_op_size_ok` (`UINT_MAX`, `128 MB`,
+- Upstream `4.37.0` `lk_nat_op_size_ok` (`UINT_MAX`, `128 MB`, via `MpzBridge.lk_nat_size_in_bytes`,
   `0 <<< huge = 0`, `0^e` / `1^e` for `e <= UINT_MAX`), `lk_is_str_oflist_app`, and all `15`
   kernel `Nat.*` reductions.
 - `lk_unfold_definition` (`defnInfo` and `thmInfo`, matching `declaration.h:447`,
@@ -195,6 +195,7 @@ extern u64 lk_ctor_get(u64 o, u32 i);
 extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
 extern u64 lk_string_size(u64 o);
 extern u32 lk_string_byte_at(u64 o, u64 i);
+extern u64 lk_nat_size_in_bytes(u64 a);
 extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
 extern u64 lk_nat_succ(LkRuntime *rt, BiPool *pool, u64 a);
@@ -554,15 +555,7 @@ u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr) {
   return lk_expr_mk_app(rt, oflist, acc);
 }
 
-/* Upstream 4.37.0 `nat_size_in_bytes` + `type_checker.cpp:287-306,614-649` pow/shl bounds. */
-u64 lk_nat_size_in_bytes(u64 o) {
-  if ((o & LK_SCALAR_MASK) != 0ULL) {
-    return 8ULL;
-  }
-  LkMpz *z = (LkMpz *)o;
-  return ((u64)(u32)z->mp_size) << 3ULL;
-}
-
+/* Upstream 4.37.0 `type_checker.cpp:287-306,614-649` pow/shl bounds via `lk_nat_size_in_bytes`. */
 u32 lk_nat_op_size_ok(u32 op, u64 na, u64 nb) {
   if (op == LK_NAT_OP_SHL) {
     if (na == 1ULL) { return 1u; }
@@ -729,7 +722,7 @@ u64 lk_known_proof_type(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e) {
 
 end
 
-#guard lkWhnfLitUnfold_fns.length == 16
+#guard lkWhnfLitUnfold_fns.length == 15
 #guard lkWhnfLitUnfold_fns.all (fun f => f.as.length <= 6)
 
 public section
@@ -738,7 +731,7 @@ theorem lkWhnfLitUnfold_fns_wf : ∀ f ∈ lkWhnfLitUnfold_fns, f.Wf := by
   intro f hf
   simp only [lkWhnfLitUnfold_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_str_eq_u64_le_wf
   · exact lk_name_is_str1_wf
   · exact lk_name_is_nat_op_wf
@@ -748,7 +741,6 @@ theorem lkWhnfLitUnfold_fns_wf : ∀ f ∈ lkWhnfLitUnfold_fns, f.Wf := by
   · exact lk_expr_to_nat_val_wf
   · exact lk_nat_lit_to_ctor_wf
   · exact lk_str_lit_to_ctor_wf
-  · exact lk_nat_size_in_bytes_wf
   · exact lk_nat_op_size_ok_wf
   · exact lk_is_str_oflist_app_wf
   · exact lk_reduce_nat_binop_wf

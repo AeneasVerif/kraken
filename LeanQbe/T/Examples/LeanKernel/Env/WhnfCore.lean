@@ -1806,10 +1806,10 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
 end
 
 #guard lkWhnfCacheCore_fns.length == 13
-#guard lkWhnfLitUnfold_fns.length == 16
+#guard lkWhnfLitUnfold_fns.length == 15
 #guard lkWhnfCoreEngine_fns.length == 3
 #guard lkIsDefEqEngine_fns.length == 3
-#guard lkWhnfCore_fns.length == 35
+#guard lkWhnfCore_fns.length == 34
 #guard (lkEnvFullMod.fns.map Fn.name).eraseDups.length == lkEnvFullMod.fns.length
 #guard lkEnvFullMod.checkAcyclicTrie == true
 #guard lkWhnfCore_fns.all (fun f => f.as.length <= 6)
