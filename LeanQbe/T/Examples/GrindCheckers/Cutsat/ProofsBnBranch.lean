@@ -10,9 +10,13 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # Mode 1 WP Proofs: `lia_branch_bn` & `lia_unsat_bn` (`GrindCheckers.Cutsat.ProofsBnBranch`)
@@ -27,12 +31,14 @@ for Mode 1 (`LcnfC0BigNum`) branch-and-bound split and refutation/pop rules:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
+set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
 open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
@@ -57,12 +63,59 @@ private abbrev stIdx (arr idx val : Arg Val i64) (k : Expr Val Cont [i64]) : Exp
 private abbrev failIf (o : CmpOp) (a b : Arg Val i64) (k : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   cmp2 o a b fun c => Expr.jnz (Arg.var c.fst) (Expr.ret (Arg.imm (t := i64) 0, ())) k
-private abbrev slotPtr (arr base off1 idx ss : Arg Val i64)
-    (k : BitVec 64 × PUnit → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  idxPtr arr base fun p1 => idxPtr (Arg.var p1.fst) off1 fun p2 =>
-  op2 (OpCode.add i64) (Arg.imm 2) idx fun p3 =>
-  op2 (OpCode.mul i64) (Arg.var p3.fst) ss fun p4 =>
-  idxPtr (Arg.var p2.fst) (Arg.var p4.fst) k
+private abbrev bnCertMetaSchema (cert mPtr : BitVec 64) : Ws.Schema Bool :=
+  ⟨[false, true], by decide, fun _ => List (BitVec 64),
+   fun b => Bool.casesOn b (array64 cert) (array64 mPtr)⟩
+
+private theorem bnCertMetaWs_sbnRead_wp {Γ : Env} (hRead : Γ.Has "sbn_read" sbnReadSpec)
+    {Q : Post [i64]} {X : XPost} {cert cwords mPtr out maxLimbs : BitVec 64}
+    {s : Ws.Store (bnCertMetaSchema cert mPtr)} {os : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} {k : BitVec 64 × PUnit → Expr Val Cont [i64]}
+    (hcw : cwords.toNat = (s.get false).length) (hcsLt : (s.get false).length < 2 ^ 58)
+    (hms : (s.get true).length = 16)
+    (hoff : ((s.get true).getD 10 0#64).toNat ≤ (s.get false).length)
+    (hml1 : 1 ≤ maxLimbs.toNat) (hml64 : maxLimbs.toNat ≤ 64)
+    (hos1 : maxLimbs.toNat + 2 ≤ os.length) (hos2 : os.length < 2 ^ 58)
+    (hm : ((bnCertMetaSchema cert mPtr).At s ⋆ array64 out os ⋆ R) m)
+    (hK : ∀ ret ms' os' m', (ret = 0#64 ∨ ret = 1#64) → ms'.length = 16 → os'.length = os.length →
+      ((bnCertMetaSchema cert mPtr).At (s.set true ms') ⋆ array64 out os' ⋆ R) m' →
+      (ret = 1#64 → (∀ j < 16, j ≠ 10 → ms'.getD j 0#64 = (s.get true).getD j 0#64) ∧
+        ((s.get true).getD 10 0#64).toNat < (ms'.getD 10 0#64).toNat ∧
+        (ms'.getD 10 0#64).toNat ≤ (s.get false).length ∧ sbnSlotWf os' 0 maxLimbs.toNat) →
+      wp Γ Q X (k (ret, ())) m') :
+    wp Γ Q X (Expr.call "sbn_read" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
+      (Arg.var cert, Arg.var cwords, Arg.var mPtr, Arg.var out, Arg.var maxLimbs, ()) k) m := by
+  sym =>
+    fcall! hRead
+    tactic =>
+      exact hK _ _ _ _ (by assumption) (by assumption) (by assumption) (by fperm) (by assumption)
+
+private theorem wp_let_tail {α : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [i64]} {a : α} (h : ∀ k, a = k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m :=
+  h a rfl
+
+private c0_subexpr_slice! brPrologueSlice from lia_branch_bn_body at []
+  cut [kZero at [to_loop]]
+private c0_subexpr_slice! brZeroLoopSlice from lia_branch_bn_body at [to_loop]
+  cut [exitExpr at [body 0, to_jnz, jnzF]]
+private c0_subexpr_slice! brTermLoopSlice from lia_branch_bn_body at [to_loop 2]
+  cut [exitExpr at [body 0, to_jnz, jnzF]]
+private c0_subexpr! brPushAndFinishSub from lia_branch_bn_body
+  at [to_loop 2, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! brPushHdrSlice from brPushAndFinishSub at []
+  cut [exitExpr at [to_loop]]
+private c0_subexpr_slice! brNegLoopSlice from brPushAndFinishSub at [to_loop]
+  cut [exitExpr at [body 0, to_jnz, jnzF]]
+
+private c0_subexpr_slice! unPrologueSlice from lia_unsat_bn_body at []
+  cut [kZero at [to_loop]]
+private c0_subexpr_slice! unZeroLoopSlice from lia_unsat_bn_body at [to_loop]
+  cut [exitExpr at [body 0, to_jnz, jnzF]]
+private c0_subexpr! unAfterZeroSub from lia_unsat_bn_body at [to_loop, body 0, to_jnz, jnzF]
+private c0_subexpr! unContraSub from unAfterZeroSub at [to_group, entry]
+private c0_subexpr! unPopLoadSub from unAfterZeroSub at [to_group, body 0, to_jnz, jnzF, to_load]
+
 
 private theorem mul_2add_ss_toNat (v ssBv : BitVec 64) (ss : Nat)
     (hv : v.toNat ≤ 4096) (hss : ss ≤ 66) (hssBv : ssBv.toNat = ss) :
@@ -125,13 +178,13 @@ private theorem sep_slice_out {a : BitVec 64} {xs : List (BitVec 64)} {off len :
     (array64 (a + BitVec.ofNat 64 (8 * off)) ((xs.drop off).take len) ⋆
       (array64 a (xs.take off) ⋆
         array64 (a + BitVec.ofNat 64 (8 * (off + len))) (xs.drop (off + len)) ⋆ R)) m := by
-  rw [array64_slice_out a xs off len hb] at hm; exact sep_cast_ac hm (by ac_rfl)
+  rw [array64_slice_out a xs off len hb] at hm; fperm hm
 private theorem sep_slice_in {a : BitVec 64} {xs ys : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length) (hy : ys.length = len)
     (hm : (array64 (a + BitVec.ofNat 64 (8 * off)) ys ⋆ (array64 a (xs.take off) ⋆
       array64 (a + BitVec.ofNat 64 (8 * (off + len))) (xs.drop (off + len)) ⋆ R)) m) :
     (array64 a (xs.take off ++ ys ++ xs.drop (off + len)) ⋆ R) m := by
-  rw [← array64_slice_in a xs ys off len hb hy]; exact sep_cast_ac hm (by ac_rfl)
+  rw [← array64_slice_in a xs ys off len hb hy]; fperm hm
 private def sliceRest (a : BitVec 64) (xs : List (BitVec 64)) (off len : Nat) :
     Mem 64 → Prop :=
   array64 a (xs.take off) ⋆ array64 (a + BitVec.ofNat 64 (8 * (off + len))) (xs.drop (off + len))
@@ -140,19 +193,19 @@ private theorem sep_slice_back {a : BitVec 64} {xs : List (BitVec 64)} {off len 
     (hm : (array64 (a + BitVec.ofNat 64 (8 * off)) ((xs.drop off).take len) ⋆ (array64 a
       (xs.take off) ⋆ array64 (a + BitVec.ofNat 64 (8 * (off + len))) (xs.drop (off + len)) ⋆
       R)) m) : (array64 a xs ⋆ R) m := by
-  rw [array64_slice_out a xs off len hb]; exact sep_cast_ac hm (by ac_rfl)
+  rw [array64_slice_out a xs off len hb]; fperm hm
 private theorem sep_slice_out_at {a p : BitVec 64} {xs sl : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length)
     (hp : p = a + BitVec.ofNat 64 (8 * off)) (hm : (array64 a xs ⋆ R) m)
     (hsl : sl = (xs.drop off).take len := by rfl) :
     (array64 p sl ⋆ (sliceRest a xs off len ⋆ R)) m := by
-  unfold sliceRest; rw [hp, hsl]; exact sep_cast_ac (sep_slice_out hb hm) (by ac_rfl)
+  unfold sliceRest; rw [hp, hsl]; fperm (sep_slice_out hb hm)
 private theorem sep_slice_in_at {a p : BitVec 64} {xs ys : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length) (hy : ys.length = len)
     (hp : p = a + BitVec.ofNat 64 (8 * off))
     (hm : (array64 p ys ⋆ (sliceRest a xs off len ⋆ R)) m) :
     (array64 a (xs.take off ++ ys ++ xs.drop (off + len)) ⋆ R) m := by
-  unfold sliceRest at hm; rw [hp] at hm; exact sep_slice_in hb hy (sep_cast_ac hm (by ac_rfl))
+  unfold sliceRest at hm; rw [hp] at hm; exact sep_slice_in hb hy (by fperm hm)
 private theorem sep_slice_back_at {a p : BitVec 64} {xs sl : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length)
     (hp : p = a + BitVec.ofNat 64 (8 * off))
@@ -160,7 +213,7 @@ private theorem sep_slice_back_at {a p : BitVec 64} {xs sl : List (BitVec 64)} {
     (hsl : sl = (xs.drop off).take len := by rfl) :
     (array64 a xs ⋆ R) m := by
   unfold sliceRest at hm; rw [hp, hsl] at hm
-  exact sep_slice_back hb (sep_cast_ac hm (by ac_rfl))
+  exact sep_slice_back hb (by fperm hm)
 private theorem bn_tmp_split6_sep {tmp : BitVec 64} {ts : List (BitVec 64)} {tstr : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : ts.length = 6 * tstr) (hm : (array64 tmp ts ⋆ R) m) :
     ∃ t0 t1 t2 t3 t4 t5 : List (BitVec 64), t0.length = tstr ∧ t1.length = tstr ∧ t2.length = tstr ∧
@@ -174,7 +227,7 @@ private theorem bn_tmp_split6_sep {tmp : BitVec 64} {ts : List (BitVec 64)} {tst
     (ts.drop (3 * tstr)).take tstr, (ts.drop (4 * tstr)).take tstr, ts.drop (5 * tstr),
     by simp [List.length_take_of_le (show tstr ≤ ts.length by omega)],
     take_drop_len (by omega), take_drop_len (by omega), take_drop_len (by omega),
-    take_drop_len (by omega), by simp [hlen]; omega, sep_cast_ac hm (by ac_rfl)⟩
+    take_drop_len (by omega), by simp [hlen]; omega, (by fperm hm)⟩
 private theorem bn_tmp_rejoin6_sep {tmp : BitVec 64} {t0 t1 t2 t3 t4 t5 : List (BitVec 64)}
     {tstr : Nat} {R : Mem 64 → Prop} {m : Mem 64} (h0 : t0.length = tstr) (h1 : t1.length = tstr)
     (h2 : t2.length = tstr) (h3 : t3.length = tstr) (h4 : t4.length = tstr) (h5 : t5.length = tstr)
@@ -183,305 +236,7 @@ private theorem bn_tmp_rejoin6_sep {tmp : BitVec 64} {t0 t1 t2 t3 t4 t5 : List (
       (8 * (3 * tstr))) t3 ⋆ array64 (tmp + BitVec.ofNat 64 (8 * (4 * tstr))) t4 ⋆
       array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5 ⋆ R) m) :
     (array64 tmp (t0 ++ t1 ++ t2 ++ t3 ++ t4 ++ t5) ⋆ R) m := by
-  rw [← bn_tmp_join6 tmp t0 t1 t2 t3 t4 t5 tstr h0 h1 h2 h3 h4 h5]; exact sep_cast_ac hm (by ac_rfl)
-
-private theorem br_sep_2to1 {A1 A2 B1 B2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ R) m) : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_2to1_sw {S1 S2 D1 D2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (S1 ⋆ S2 ⋆ (D1 ⋆ D2 ⋆ R)) m) : (D2 ⋆ S2 ⋆ (D1 ⋆ S1 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_2from1 {S1 S2 D1 D2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D2 ⋆ S2 ⋆ (D1 ⋆ S1 ⋆ R)) m) : (((S1 ⋆ S2) ⋆ (D1 ⋆ D2)) ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_fail {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (T0 ⋆ (T1 ⋆ (T3 ⋆ R)))))) m) :
-    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_read {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (T0 ⋆ (T1 ⋆ (T3 ⋆ R)))))) m) :
-    (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_fail2 {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_out_prep {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m) :
-    (F ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_out {V S C M T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m) :
-    (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_add_fail {V T1 T3 T0 S C M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m) :
-    (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_fail_fin {F C M T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_hdr {V T1 T3 T0 S C M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m) :
-    (V ⋆ T3 ⋆ (S ⋆ C ⋆ M ⋆ T0 ⋆ T1 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_copy_re {V2 T32 V1 T31 FR : Mem 64 → Prop} {m : Mem 64}
-    (h : (V2 ⋆ T32 ⋆ (V1 ⋆ T31 ⋆ FR)) m) :
-    ((V1 ⋆ V2) ⋆ (T31 ⋆ T32) ⋆ FR) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_term_back {V T3 S C M T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T3 ⋆ (S ⋆ C ⋆ M ⋆ T0 ⋆ T1 ⋆ R)) m) :
-    (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_c_prep {B F T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (B ⋆ (T0 ⋆ (T1 ⋆ (T2 ⋆ R))))) m) :
-    (F ⋆ (B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_c_out {C S B T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (S ⋆ (B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R))) m) :
-    (C ⋆ T1 ⋆ (T2 ⋆ T0 ⋆ B ⋆ S ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_c_back {C T1 T2 T0 B S R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ T1 ⋆ (T2 ⋆ T0 ⋆ B ⋆ S ⋆ R)) m) :
-    (C ⋆ (S ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ B ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_rc_prep {T2 F T1 T0 B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (T1 ⋆ (T2 ⋆ (T0 ⋆ (B ⋆ R))))) m) :
-    (B ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ F ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_rc_out {RC S T1 T2 T0 F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (RC ⋆ (S ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ F ⋆ R))) m) :
-    (T1 ⋆ T2 ⋆ RC ⋆ T0 ⋆ (S ⋆ F ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_rc_in {T1 T2 RC T0 S F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T1 ⋆ T2 ⋆ RC ⋆ T0 ⋆ (S ⋆ F ⋆ R)) m) :
-    (RC ⋆ (S ⋆ (F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_push_done {B F T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m) :
-    (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_neg_prep {L SF B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (L ⋆ (SF ⋆ (B ⋆ R))) m) : (B ⋆ (L ⋆ SF ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_neg_sl {RV SB L SF R : Mem 64 → Prop} {m : Mem 64}
-    (h : (RV ⋆ (SB ⋆ (L ⋆ SF ⋆ R))) m) : (L ⋆ RV ⋆ (SF ⋆ SB ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_neg_back1 {L RV SF SB R : Mem 64 → Prop} {m : Mem 64}
-    (h : (L ⋆ RV ⋆ (SF ⋆ SB ⋆ R)) m) : (L ⋆ (SF ⋆ (RV ⋆ SB ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_neg_back2 {F RV SB R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (RV ⋆ SB ⋆ R)) m) : (RV ⋆ (SB ⋆ (F ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_neg_done {B F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (F ⋆ R)) m) : (F ⋆ B ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_after_in {C M F B T0 T1 T2 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m) :
-    (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_tmp_split {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ (T4 ⋆ T5) ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_tmp_re {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T4 ⋆ T5) ⋆ R) m) :
-    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_done_fin {T C M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_done_re {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T4 ⋆ T5 ⋆ R)) m) :
-    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_after_fail {F B T0 T1 T2 C M T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_after_neg {F B T0 T1 T2 C M T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m) :
-    (F ⋆ B ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_after_done {M F B C T0 T1 T2 T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (B ⋆ (C ⋆ (M ⋆ (T0 ⋆ (T1 ⋆ (T2 ⋆ (T3 ⋆ R)))))))) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_c_prep {F C M B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_c_out {CS SF C M B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (CS ⋆ (SF ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R))) m) :
-    (C ⋆ M ⋆ CS ⋆ (SF ⋆ B ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_c_in {C M CS SF B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ CS ⋆ (SF ⋆ B ⋆ T ⋆ R)) m) :
-    (CS ⋆ (SF ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_c_done {F C M B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_m_fail {C M F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_zloop {M C F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_tmp_in {F C M B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m) :
-    (T ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_tloop_fail {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ T45 ⋆ B ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T45 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_push_in {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ T45 ⋆ B ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T45 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_wp_push_fail {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T45 ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T45 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_split {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ C ⋆ FSf ⋆ T ⋆ R) m) : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_back {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m) : ((D ⋆ C ⋆ FSf) ⋆ (T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_tmp_in {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m) : (T ⋆ (D ⋆ C ⋆ FSf ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_div {T0 T1 T2 T3 T4 T5 D1 D2 C1 C2 FSf R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ ((D1 ⋆ D2) ⋆ (C1 ⋆ C2) ⋆ FSf ⋆ R)) m) :
-    (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ (T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ FSf ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_trim {D1 T1 C2 D2 T0 T25 C1 FSf R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ T25 ⋆ FSf ⋆ R)) m) :
-    (T1 ⋆ (D1 ⋆ C2 ⋆ D2 ⋆ T0 ⋆ C1 ⋆ T25 ⋆ FSf ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_rejoin_in {C2 D2 T0 T1 C1 D1 T2 T3 T4 T5 FSf R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ (T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ FSf ⋆ R)) m) :
-    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ ((D1 ⋆ D2) ⋆ (C1 ⋆ C2) ⋆ FSf ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_dc_rejoin_out {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T ⋆ (D ⋆ C ⋆ FSf ⋆ R)) m) : ((D ⋆ C ⋆ FSf) ⋆ (T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_in1 {M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ B ⋆ R) m) : (F ⋆ (M ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_in2 {D SF M B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ (SF ⋆ (M ⋆ B ⋆ R))) m) : (B ⋆ (D ⋆ SF ⋆ M ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_out {S SB D SF M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (S ⋆ (SB ⋆ (D ⋆ SF ⋆ M ⋆ R))) m) : (D ⋆ S ⋆ (SF ⋆ SB ⋆ M ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_re1 {D S SF SB M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ S ⋆ (SF ⋆ SB ⋆ M ⋆ R)) m) : (D ⋆ (SF ⋆ (S ⋆ SB ⋆ M ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_re2 {F S SB M R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (S ⋆ SB ⋆ M ⋆ R)) m) : (S ⋆ (SB ⋆ (M ⋆ F ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_back {B M F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (M ⋆ F ⋆ R)) m) : (M ⋆ F ⋆ B ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_pop_done {M F B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ (F ⋆ (B ⋆ R))) m) : (M ⋆ F ⋆ B ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_fail1 {C M F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_zloop {M C F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_contra {C M F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
-    (F ⋆ T ⋆ (C ⋆ M ⋆ B ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_done {F T C M B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ T ⋆ (C ⋆ M ⋆ B ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_pop_in {C M F B T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m) :
-    (M ⋆ F ⋆ B ⋆ (C ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem br_sep_unsat_pop_done {M F B C T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ B ⋆ (C ⋆ T ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+  rw [← bn_tmp_join6 tmp t0 t1 t2 t3 t4 t5 tstr h0 h1 h2 h3 h4 h5]; fperm hm
 
 private theorem sbnSlotWf_hdr_copy (h0 : BitVec 64) (src dst : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf src 0 maxLimbs) (hdst : 2 + maxLimbs ≤ dst.length)
@@ -773,9 +528,6 @@ private abbrev sbnNegCopyGroupExpr (srcPtr dstPtr d0 : BitVec 64)
       (ldIdx (Arg.var srcPtr) (Arg.imm 0) fun ld0 => op2 (OpCode.xor i64) (Arg.var ld0)
         (Arg.imm 1) fun xr => Expr.jump Jt.fst (Arg.var xr.fst, ()))
 
-private abbrev sbnNegCopyExpr (srcPtr dstPtr : BitVec 64)
-    (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  idxPtr (Arg.var dstPtr) (Arg.imm 0) fun d0 => sbnNegCopyGroupExpr srcPtr dstPtr d0.fst k
 
 private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -811,7 +563,7 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [hd2Eq] at hm2
             have h1 := hm2
             rw [← sbnSlot_join2 dstPtr _ _ (dstXs.drop 2), sbnSlot_split2 srcPtr srcXs (by omega)]
-              at h1; rw [h16]; exact br_sep_2to1_sw h1
+              at h1; rw [h16]; fperm h1
           clear hm2 hm1 hm; apply wp_call_of_spec; apply hCopy
           dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨dstXs.drop 2, srcXs.drop 2, array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆
@@ -826,9 +578,11 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             simp [dstNew, hng]
           have hm3Re : (array64 srcPtr srcXs ⋆ array64 dstPtr dstNew ⋆ R) m3 := by
             rw [h16, hs1] at hm3
-            have h1 := br_sep_2from1 hm3
+            have h1 : (((array64 srcPtr (srcXs.take 2) ⋆ array64 (srcPtr + 16#64) (srcXs.drop 2)) ⋆
+                (array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆ array64 (dstPtr + 16#64) body')) ⋆
+                R) m3 := by fperm hm3
             rw [← sbnSlot_split2 srcPtr srcXs (by omega), sbnSlot_join2 dstPtr _ _ body'] at h1
-            exact h1
+            fperm h1
           exact hCont dstNew m3 (by rw [hEq]; exact hLen) hm3Re (by rw [hEq]; exact hWf)
             (by rw [hEq]; exact hDec)
   · intro Jt hJt
@@ -856,6 +610,58 @@ private theorem lia_branch_bn_zero_slot {Γ : Env} {Q : Post [i64]} {X : XPost}
         rename_i m1 sl1 sl1Eq hsl1 hm1 m2 sl2 sl2Eq hsl2 hm2
         simp only [show (0 : Nat) / 8 = 0 from rfl, show (8 : Nat) / 8 = 1 from rfl] at sl1Eq sl2Eq
         rw [sl2Eq, sl1Eq] at hm2; exact hm2
+
+private theorem lia_bn_store3_one {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {p : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Expr Val Cont [i64]} (hxs : 3 ≤ xs.length) (hm : (array64 p xs ⋆ R) m)
+    (hK : ∀ xs' m', xs' = ((xs.set 0 0#64).set 1 1#64).set 2 1#64 → xs'.length = xs.length →
+      (array64 p xs' ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (stIdx (Arg.var p) (Arg.imm 0) (Arg.imm 0)
+      (stIdx (Arg.var p) (Arg.imm 1) (Arg.imm 1)
+      (stIdx (Arg.var p) (Arg.imm 2) (Arg.imm 1) k))) m := by
+  sym =>
+    fsteps
+    · tactic =>
+        rename_i m1 x1 x1Eq hx1 hm1 m2 x2 x2Eq hx2 hm2 m3 x3 x3Eq hx3 hm3
+        exact hK x3 m3 (by rw [x3Eq, x2Eq, x1Eq]) (by omega) hm3
+
+private theorem lia_bn_pop_cert_word {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {cert cwords mPtr : BitVec 64} {cs ms0 ms : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : BitVec 64 → Expr Val Cont [i64]}
+    (hcw : cwords.toNat = cs.length) (hcsLt : cs.length < 2 ^ 58) (hmsLen : ms.length = 16)
+    (hmsSame : ∀ j, j < 16 → j ≠ 10 → ms.getD j 0#64 = ms0.getD j 0#64)
+    (hm : (array64 cert cs ⋆ array64 mPtr ms ⋆ R) m) (hFail : Q (0#64, ()) m)
+    (hCont : ∀ (hoffLt : (ms.getD 10 0#64).toNat < cs.length) (ms1 : List (BitVec 64))
+      (m1 : Mem 64), ms1 = ms.set 10 (ms.getD 10 0#64 + 1#64) → ms1.length = 16 →
+      (∀ j, j < 16 → j ≠ 10 → ms1.getD j 0#64 = ms0.getD j 0#64) →
+      (ms1.getD 10 0#64).toNat = (ms.getD 10 0#64).toNat + 1 →
+      (array64 cert cs ⋆ array64 mPtr ms1 ⋆ R) m1 →
+      wp Γ Q X (k (cs[(ms.getD 10 0#64).toNat]'hoffLt)) m1) :
+    wp Γ Q X (ldIdx (Arg.var mPtr) (Arg.imm 10) fun curOff =>
+      failIf CmpOp.uge (Arg.var curOff) (Arg.var cwords)
+        (ldIdx (Arg.var cert) (Arg.var curOff) fun w =>
+          idxPtr (Arg.var mPtr) (Arg.imm 10) fun m10p =>
+            op2 (OpCode.add i64) (Arg.var curOff) (Arg.imm 1) fun offN =>
+              Expr.store (t := i64) (Arg.var offN.fst) (Arg.var m10p.fst) (k w))) m := by
+  have hms10 : ms[80 / 8]'(by omega) = ms.getD 10 0#64 := by
+    simp [List.getD_eq_getElem?_getD, hmsLen]
+  sym =>
+    fsteps_nogrp
+    tactic =>
+      rename_i m1 ms1 ms1Eq hms1 hm1
+      have hcOff : ¬ cwords.toNat ≤ (ms[80 / 8]'(by omega)).toNat := by assumption
+      have hoffLt : (ms.getD 10 0#64).toNat < cs.length := by rw [hms10, hcw] at hcOff; omega
+      have ⟨hIdx1, hIdx2⟩ := bn_cert_idx8 ms hmsLen (Nat.lt_trans hoffLt hcsLt)
+      have hms1Eq : ms1 = ms.set 10 (ms.getD 10 0#64 + 1#64) := by rw [ms1Eq, hms10]
+      have hms1Same : ∀ j, j < 16 → j ≠ 10 → ms1.getD j 0#64 = ms0.getD j 0#64 :=
+        fun j hj hne => by
+          rw [hms1Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]; exact hmsSame j hj hne
+      have hms1Off : (ms1.getD 10 0#64).toNat = (ms.getD 10 0#64).toNat + 1 := by
+        rw [hms1Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
+      simp only [show cs[(ms[80 / 8]'(by omega) * 8#64).toNat / 8]'(by
+        rw [hIdx2]; exact hoffLt) = cs[(ms.getD 10 0#64).toNat]'hoffLt from by
+        simp only [hIdx2]]
+      exact hCont hoffLt ms1 m1 hms1Eq (by omega) hms1Same hms1Off (by fperm hm1)
 
 private theorem lia_branch_bn_copy_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
     {vsP tmp3Ptr v0 : BitVec 64} {vsSl t3' : List (BitVec 64)} {R : Mem 64 → Prop} {m3 : Mem 64}
@@ -905,13 +711,8 @@ private theorem lia_branch_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (∀ i, i < nFacts → decodeBnFact fsV nVars ss fstr i = decodeBnFact fs0 nVars ss fstr i) →
       fsV.getD (nFacts * fstr) 0#64 = 0#64 → bnFactSlotsWf fsV nVars maxLimbs ss fstr nFacts →
       wp Γ Q X exitExpr mV) :
-    wp Γ Q X (Expr.group (sig := [[i64]]) (fun Jv => Blocks.cons (fun pv =>
-      cmp2 CmpOp.ult (Arg.var pv.fst) (Arg.var nVarsBv) fun pc => Expr.jnz (Arg.var pc.fst)
-        (slotPtr (Arg.var facts) (Arg.var dstBv) (Arg.imm 1) (Arg.var pv.fst) (Arg.var ssBv)
-          fun vs => stIdx (Arg.var vs.fst) (Arg.imm 0) (Arg.imm 0)
-        (stIdx (Arg.var vs.fst) (Arg.imm 1) (Arg.imm 0) (op2 (OpCode.add i64) (Arg.var pv.fst)
-          (Arg.imm 1) fun pvN => Expr.jump Jv.fst (Arg.var pvN.fst, ())))) exitExpr) Blocks.nil)
-      fun Jv => Expr.jump Jv.fst (Arg.imm 0, ())) m4 := by
+    wp Γ Q X (brZeroLoopSlice facts nVarsBv ssBv dstBv exitExpr) m4 := by
+  unfold brZeroLoopSlice
   have ⟨hssHi, _, hmaxBnd, _, _⟩ := bn_idx_bounds nVars maxFacts 1 maxLimbs ss fstr hnvLe hmfLe
     (by omega) hml64 hssEq hfstrEq
   have hdstBnd : nFacts * fstr + fstr ≤ fs0.length := by
@@ -1024,31 +825,9 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (∀ i, i < nFacts → decodeBnFact fsJ nVars ss fstr i = decodeBnFact fs0 nVars ss fstr i) →
       fsJ.getD (nFacts * fstr) 0#64 = 0#64 →
       bnFactSlotsWf fsJ nVars maxLimbs ss fstr nFacts → wp Γ Q X exitExpr mJ) :
-    wp Γ Q X (Expr.group (sig := [[i64]]) (fun Jj => Blocks.cons (fun pj =>
-      cmp2 CmpOp.ult (Arg.var pj.fst) (Arg.var kVal) fun pc => Expr.jnz (Arg.var pc.fst)
-        (ldIdx (Arg.var mPtr) (Arg.imm 10) fun curOff =>
-        failIf CmpOp.uge (Arg.var curOff) (Arg.var cwords) (ldIdx (Arg.var cert) (Arg.var curOff)
-          fun vr => idxPtr (Arg.var mPtr) (Arg.imm 10) fun m10p =>
-        op2 (OpCode.add i64) (Arg.var curOff) (Arg.imm 1) fun offN => Expr.store (t := i64)
-          (Arg.var offN.fst) (Arg.var m10p.fst) (failIf CmpOp.uge (Arg.var vr) (Arg.var nVarsBv)
-        (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_read"
-          (Arg.var cert, Arg.var cwords, Arg.var mPtr, Arg.var tmp1Ptr, Arg.var maxLimbsBv, ())
-          fun r1 => failIf CmpOp.eq (Arg.var r1.fst) (Arg.imm 0)
-        (slotPtr (Arg.var facts) (Arg.var dstBv) (Arg.imm 1) (Arg.var vr) (Arg.var ssBv) fun vs =>
-        Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
-          (Arg.var vs.fst, Arg.var tmp1Ptr, Arg.var tmp3Ptr, Arg.var tmp0Ptr,
-            Arg.var maxLimbsBv, ()) fun r2 => failIf CmpOp.eq (Arg.var r2.fst) (Arg.imm 0)
-        (idxPtr (Arg.var vs.fst) (Arg.imm 0) fun vs0 => ldIdx (Arg.var tmp3Ptr) (Arg.imm 0)
-          fun ld30 => Expr.store (t := i64) (Arg.var ld30) (Arg.var vs0.fst)
-        (idxPtr (Arg.var vs.fst) (Arg.imm 1) fun vs1 => ldIdx (Arg.var tmp3Ptr) (Arg.imm 1)
-          fun ld31 => Expr.store (t := i64) (Arg.var ld31) (Arg.var vs1.fst)
-        (idxPtr (Arg.var vs.fst) (Arg.imm 2) fun vs2 => idxPtr (Arg.var tmp3Ptr) (Arg.imm 2)
-          fun t32 => ldIdx (Arg.var tmp3Ptr) (Arg.imm 1) fun ld31b =>
-        Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-          (Arg.var vs2.fst, Arg.var t32.fst, Arg.var ld31b, ()) fun _ =>
-        op2 (OpCode.add i64) (Arg.var pj.fst) (Arg.imm 1) fun jN =>
-        Expr.jump Jj.fst (Arg.var jN.fst, ()))))))))) exitExpr) Blocks.nil)
-      fun Jj => Expr.jump Jj.fst (Arg.imm 0, ())) mV := by
+    wp Γ Q X (brTermLoopSlice cert cwords mPtr facts tmp0Ptr nVarsBv maxLimbsBv ssBv
+      tmp1Ptr tmp3Ptr dstBv kVal exitExpr) mV := by
+  unfold brTermLoopSlice
   have ⟨hssHi, _, hmaxBnd, _, _⟩ := bn_idx_bounds nVars maxFacts 1 maxLimbs ss fstr hnvLe hmfLe
     (by omega) hml64 hssEq hfstrEq
   have hdstBnd : nFacts * fstr + fstr ≤ fs0.length := by
@@ -1075,45 +854,30 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
   constructor
   · intro hjCond
     have hjLt : j.toNat < kVal.toNat := ult_true_lt hjCond
-    have hmsJ10 : msJ[80 / 8]'(by omega) = msJ.getD 10 0#64 := by
-      simp [List.getD_eq_getElem?_getD, hmsJLen]
+    refine lia_bn_pop_cert_word (ms0 := ms0)
+      (R := array64 facts fsJ ⋆ array64 tmp0Ptr t0J ⋆ array64 tmp1Ptr t1J ⋆ array64 tmp3Ptr t3J ⋆ R)
+      hcw hcsLt hmsJLen hmsJSame (by fperm hmJ)
+      (hFail msJ fsJ t0J t1J t3J mJ hmsJLen hfsJLen ht0JLen ht1JLen ht3JLen hmJ) ?_
+    intro hoffLt ms1 m1 hms1Eq hms1 hms1Same hms1Off hm1
+    let vr := cs[(msJ.getD 10 0#64).toNat]'hoffLt
+    change wp Γ Q X (failIf CmpOp.uge (Arg.var vr) (Arg.var nVarsBv) _) m1
     sym =>
       fsteps_nogrp
-      · tactic => exact hFail msJ fsJ t0J t1J t3J mJ hmsJLen hfsJLen ht0JLen ht1JLen ht3JLen hmJ
       · tactic =>
-          rename_i m1 ms1 ms1Eq hms1 hm1
-          exact hFail ms1 fsJ t0J t1J t3J m1 (by omega) hfsJLen ht0JLen ht1JLen ht3JLen
-            (br_sep_term_fail hm1)
+          exact hFail ms1 fsJ t0J t1J t3J m1 hms1 hfsJLen ht0JLen ht1JLen ht3JLen (by fperm hm1)
       · tactic =>
-          rename_i hcOff m1 ms1 ms1Eq hms1 hm1
-          have hoffLt : (msJ.getD 10 0#64).toNat < cs.length := by rw [hmsJ10, hcw] at hcOff; omega
-          have hoffLt58 : (msJ.getD 10 0#64).toNat < 2 ^ 58 := Nat.lt_trans hoffLt hcsLt
-          have hms1Eq : ms1 = msJ.set 10 (msJ.getD 10 0#64 + 1#64) := by rw [ms1Eq, hmsJ10]
-          have hms1Same : ∀ k, k < 16 → k ≠ 10 → ms1.getD k 0#64 = ms0.getD k 0#64 :=
-            fun k hk hne => by
-              rw [hms1Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]; exact hmsJSame k hk hne
-          have hms1Off : (ms1.getD 10 0#64).toNat = (msJ.getD 10 0#64).toNat + 1 := by
-            rw [hms1Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
-          have ⟨hvrIdx, hvrIdx2⟩ := bn_cert_idx8 msJ hmsJLen hoffLt58
-          let vr := cs[(msJ.getD 10 0#64).toNat]'hoffLt
-          have hvrLt : vr.toNat < nVars := by
-            have hcVr : ¬ nVarsBv.toNat ≤ (cs[(msJ[80 / 8]'(by omega)).toNat * (8 % 2 ^ 64) %
-                2 ^ 64 / 8]'(by rw [hvrIdx]; exact hoffLt)).toNat := by assumption
-            simp only [hvrIdx, hnvEq] at hcVr; dsimp only [vr]; omega
-          simp only [show cs[(msJ[80 / 8]'(by omega) * 8#64).toNat / 8]'(by
-                rw [hvrIdx2]; exact hoffLt) = vr from by simp only [hvrIdx2]; rfl]
-          clear hvrIdx hvrIdx2
+          have hvrLt : vr.toNat < nVars := by omega
           apply wp_call_of_spec; apply hRead
           dsimp only [sbnReadSpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨cs, ms1, t1J, array64 facts fsJ ⋆ array64 tmp0Ptr t0J ⋆ array64 tmp3Ptr t3J ⋆ R,
             hcw, hcsLt, by omega, by omega, by rw [hmlBv]; exact hml1, by rw [hmlBv]; exact hml64,
-            by rw [hmlBv, ht1JLen]; omega, by omega, br_sep_term_read hm1, ?_⟩
+            by rw [hmlBv, ht1JLen]; omega, by omega, (by fperm hm1), ?_⟩
           intro r1 ms2' t1' m2 hr1 hms2'Len ht1'Len hm2 hok1
           sym =>
             fsteps_nogrp
             · tactic =>
                 exact hFail ms2' fsJ t0J t1' t3J m2 hms2'Len hfsJLen ht0JLen
-                  (by omega) ht3JLen (br_sep_term_fail2 hm2)
+                  (by omega) ht3JLen (by fperm hm2)
             · tactic =>
                 have ⟨hms2'Same, hms2'OffGt, hms2'OffLe, ht1'Wf⟩ :=
                   hok1 (hr1.resolve_left (by assumption))
@@ -1136,8 +900,8 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array64 mPtr ms2' ⋆ R)) m2 := by
                   have h1 := sep_slice_out_at (m := m2) (sl := vsSl) hslotBnd hvsAddr
                     (R := array64 cert cs ⋆ array64 mPtr ms2' ⋆ array64 tmp0Ptr t0J ⋆
-                      array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3J ⋆ R) (br_sep_term_out_prep hm2)
-                  exact br_sep_term_out h1
+                      array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3J ⋆ R) (by fperm hm2)
+                  fperm h1
                 clear hm2; apply wp_call_of_spec; apply hAddS
                 dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
                 refine ⟨vsSl, t1', t3J, t0J, sliceRest facts fsJ slotOff ss ⋆ array64 cert cs ⋆
@@ -1151,9 +915,9 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                   · tactic =>
                       have h1 := sep_slice_back_at (m := m3) (sl := vsSl) (R := array64 cert cs ⋆
                         array64 mPtr ms2' ⋆ array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1' ⋆
-                        array64 tmp3Ptr t3' ⋆ R) hslotBnd hvsAddr (br_sep_term_add_fail hm3)
+                        array64 tmp3Ptr t3' ⋆ R) hslotBnd hvsAddr (by fperm hm3)
                       clear hm3; exact hFail ms2' fsJ t0' t1' t3' m3 hms2'Len hfsJLen
-                        (by omega) (by omega) (by omega) (br_sep_term_fail_fin h1)
+                        (by omega) (by omega) (by omega) (by fperm h1)
                   · tactic =>
                       have hr2Ne : r2 ≠ 0#64 := by assumption
                       have ⟨ht3'Wf, _⟩ := hok2 (hr2.resolve_left hr2Ne); rw [hmlBv] at ht3'Wf
@@ -1162,7 +926,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                       refine lia_branch_bn_copy_hdr (vsP := vsPtr) (tmp3Ptr := tmp3Ptr)
                         (vsSl := vsSl) (t3' := t3') (m3 := m3) (R := FR) (by omega) (by omega)
                         (by simp [List.getD_eq_getElem?_getD, show 0 < t3'.length by omega])
-                        (by dsimp only [FR]; exact br_sep_term_hdr hm3) fun m5 hm5 => ?_
+                        (by dsimp only [FR]; fperm hm3) fun m5 hm5 => ?_
                       have hm5Sp : (array64 (vsPtr + (2 : BitVec 64) * (8 : BitVec 64))
                           (vsSl.drop 2) ⋆ array64 (tmp3Ptr + (2 : BitVec 64) * (8 : BitVec 64))
                           (t3'.drop 2) ⋆ (array64 vsPtr [t3'.getD 0 0#64, t3'.getD 1 0#64] ⋆
@@ -1171,7 +935,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                         rw [← sbnSlot_join2 vsPtr _ _ (vsSl.drop 2),
                           sbnSlot_split2 tmp3Ptr t3' (by omega)] at h1
                         rw [show (2 : BitVec 64) * 8 = 16#64 from rfl]
-                        exact br_sep_2to1 h1
+                        fperm h1
                       clear hm5 hm3; have ht3'LenLe := ht3'Wf.2.2.1
                       simp only [Nat.zero_add] at ht3'LenLe
                       apply wp_call_of_spec; apply hCopy
@@ -1193,15 +957,17 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                           array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3' ⋆ R)
                           m6 := by
                         rw [show (2 : BitVec 64) * 8 = 16#64 from rfl] at hm6
-                        have h1 := br_sep_term_copy_re hm6
+                        have h1 : ((array64 vsPtr [t3'.getD 0 0#64, t3'.getD 1 0#64] ⋆
+                            array64 (vsPtr + 16#64) body') ⋆ (array64 tmp3Ptr (t3'.take 2) ⋆
+                            array64 (tmp3Ptr + 16#64) (t3'.drop 2)) ⋆ FR) m6 := by fperm hm6
                         rw [sbnSlot_join2 vsPtr _ _ body',
                           ← sbnSlot_split2 tmp3Ptr t3' (by omega)] at h1
                         dsimp only [FR] at h1
                         have h2 := sep_slice_in_at (m := m6) hslotBnd hvsNewLen hvsAddr
                           (R := array64 cert cs ⋆ array64 mPtr ms2' ⋆ array64 tmp0Ptr t0' ⋆
                             array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3' ⋆ R)
-                          (br_sep_term_back h1)
-                        exact br_sep_term_fail_fin h2
+                          (by fperm h1)
+                        fperm h2
                       have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
                       clear hm6
                       sym =>
@@ -1236,7 +1002,7 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
     {facts bstack tmp0Ptr tmp1Ptr oneSlotPtr cSlotPtr : BitVec 64}
     {fsJ bs t0 t1 t2 : List (BitVec 64)} {R : Mem 64 → Prop} {mJ : Mem 64}
     {nVars nFacts maxFacts sp maxDepth maxLimbs ss fstr tstr : Nat}
-    {nfBv spBv maxLimbsBv ssBv fstrBv : BitVec 64} {exitExpr : Tup Val [i64] → Expr Val Cont [i64]}
+    {nfBv spBv maxLimbsBv ssBv fstrBv : BitVec 64} {exitExpr : BitVec 64 → Expr Val Cont [i64]}
     (hnvLe : nVars ≤ 4096) (hml1 : 1 ≤ maxLimbs) (hml64 : maxLimbs ≤ 64)
     (hmlBv : maxLimbsBv.toNat = maxLimbs) (hssEq : ss = maxLimbs + 2) (hssBv : ssBv.toNat = ss)
     (hfstrEq : fstr = 1 + (nVars + 2) * ss) (hfstrBv : fstrBv.toNat = fstr)
@@ -1263,24 +1029,10 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
       sbnSlotWf bs5 (sp * (fstr + 1) + 2) maxLimbs →
       sbnSlotWf bs5 (sp * (fstr + 1) + 2 + ss) maxLimbs →
       decodeSbnAt bs5 (sp * (fstr + 1) + 2 + ss) = -decodeSbnAt fsJ (nFacts * fstr + 1 + ss) + 1 →
-      wp Γ Q X (exitExpr (bbaseBv, ())) m8) :
-    wp Γ Q X (op2 (OpCode.add i64) (Arg.var fstrBv) (Arg.imm 1) fun bstr =>
-      op2 (OpCode.mul i64) (Arg.var spBv) (Arg.var bstr.fst) fun bbase =>
-      stIdx (Arg.var bstack) (Arg.var bbase.fst) (Arg.var nfBv)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 1) fun b1a =>
-      stIdx (Arg.var bstack) (Arg.var b1a.fst) (Arg.imm 0)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 2) fun b2a =>
-      stIdx (Arg.var bstack) (Arg.var b2a.fst) (Arg.imm 0)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 3) fun b3a =>
-      stIdx (Arg.var bstack) (Arg.var b3a.fst) (Arg.imm 0)
-      (idxPtr (Arg.var bstack) (Arg.var bbase.fst) fun rc2 => idxPtr (Arg.var rc2.fst) (Arg.imm 2)
-        fun rc4 => idxPtr (Arg.var rc4.fst) (Arg.var ssBv) fun rc =>
-      sbnNegCopyExpr cSlotPtr tmp1Ptr (stIdx (Arg.var oneSlotPtr) (Arg.imm 0) (Arg.imm 0)
-      (stIdx (Arg.var oneSlotPtr) (Arg.imm 1) (Arg.imm 1) (stIdx (Arg.var oneSlotPtr) (Arg.imm 2)
-        (Arg.imm 1) (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
-          (Arg.var tmp1Ptr, Arg.var oneSlotPtr, Arg.var rc.fst, Arg.var tmp0Ptr,
-            Arg.var maxLimbsBv, ()) fun rAdd =>
-        failIf CmpOp.eq (Arg.var rAdd.fst) (Arg.imm 0) (exitExpr bbase)))))))))) mJ := by
+      wp Γ Q X (exitExpr bbaseBv) m8) :
+    wp Γ Q X (brPushHdrSlice bstack tmp0Ptr nfBv spBv maxLimbsBv ssBv fstrBv
+      tmp1Ptr oneSlotPtr cSlotPtr exitExpr) mJ := by
+  unfold brPushHdrSlice
   have ⟨_, _, hmaxFBnd, hmaxBBnd, h2ssLe⟩ := bn_idx_bounds nVars maxFacts maxDepth maxLimbs ss
     fstr hnvLe hmfLe hmdLe hml64 hssEq hfstrEq
   have hdstBnd : nFacts * fstr + fstr ≤ fsJ.length := by
@@ -1298,9 +1050,18 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
     (bv64_add_k_mul8_div8 _ 3 (by
       have := Nat.mul_le_mul (show sp ≤ maxDepth by omega) (Nat.le_refl (fstr + 1)); omega)).trans
       (by rw [hbbaseEq])
+  have hbbLt3 : sp * (fstr + 1) + 3 < bs.length := by omega
+  fbox_ctx hPhBox := [hCopy, hAddS, hnvLe, hml1, hml64, hmlBv, hssEq, hssBv, hfstrEq, hfstrBv,
+    hnfLt, hmfLe, hspLt, hmdLe, hspBv, hcSlotEq, hfsLen, hbsLen, htstrLo, htstrHi, ht0Len, ht1Len,
+    ht2Len, hJNewWf, hBsPreWf, hFail, hExit, hmaxFBnd, hmaxBBnd, h2ssLe, hdstBnd, hbbBnd, hbstrEq,
+    hbbaseEq]
   sym =>
     fsteps_nogrp
     · tactic =>
+        funbox_ctx hPhBox => [hCopy, hAddS, hnvLe, hml1, hml64, hmlBv, hssEq, hssBv, hfstrEq,
+          hfstrBv, hnfLt, hmfLe, hspLt, hmdLe, hspBv, hcSlotEq, hfsLen, hbsLen, htstrLo, htstrHi,
+          ht0Len, ht1Len, ht2Len, hJNewWf, hBsPreWf, hFail, hExit, hmaxFBnd, hmaxBBnd, h2ssLe,
+          hdstBnd, hbbBnd, hbstrEq, hbbaseEq]
         rename_i mb1 bs1 bs1Eq hbs1 hmb1 mb2 bs2 bs2Eq hbs2 hmb2
           mb3 bs3 bs3Eq hbs3 hmb3 mb4 bs4 bs4Eq hbs4 hmb4
         have hbs4Eq : bs4 = (((bs.set (sp * (fstr + 1)) nfBv).set (sp * (fstr + 1) + 1) 0#64).set
@@ -1341,20 +1102,20 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
             array64 tmp0Ptr t0 ⋆ array64 bstack bs4 ⋆ sliceRest facts fsJ cOff ss ⋆ R)) mb4 := by
           have h1 := sep_slice_out_at (m := mb4) (sl := cSl) hcBnd hcSlotEq
             (R := array64 bstack bs4 ⋆ array64 tmp0Ptr t0 ⋆ array64 tmp1Ptr t1 ⋆
-              array64 oneSlotPtr t2 ⋆ R) (br_sep_push_c_prep hmb4)
-          exact br_sep_push_c_out h1
+              array64 oneSlotPtr t2 ⋆ R) (by fperm hmb4)
+          fperm h1
         clear hmb4 hmb3 hmb2 hmb1 hmJ
         refine sbn_neg_copy_group_wp hCopy hcSlWf (by omega) hmb4Sl ?_
         intro t1New m7 ht1NewLen hm7 ht1NewWf ht1NewDec
         have hm7Re := sep_slice_back_at (m := m7) (sl := cSl) (R := array64 tmp1Ptr t1New ⋆
           array64 oneSlotPtr t2 ⋆ array64 tmp0Ptr t0 ⋆ array64 bstack bs4 ⋆ R) hcBnd hcSlotEq
-          (br_sep_push_c_back hm7)
+          (by fperm hm7)
         clear hm7
-        sym =>
-          fsteps
-          · tactic =>
-              rename_i mo1 o1 o1Eq ho1 hmo1 mo2 o2 o2Eq ho2 hmo2 mo3 o3 o3Eq ho3 hmo3
-              have ho3Eq : o3 = ((t2.set 0 0#64).set 1 1#64).set 2 1#64 := by rw [o3Eq, o2Eq, o1Eq]
+        refine lia_bn_store3_one (p := oneSlotPtr) (xs := t2)
+          (R := array64 tmp1Ptr t1New ⋆ array64 tmp0Ptr t0 ⋆ array64 bstack bs4 ⋆
+            array64 facts fsJ ⋆ R) (by omega) (by fperm hm7Re)
+          fun o3 mo3 ho3Eq ho3 hm_o3 => by
+              clear hm7Re
               have ⟨ho3Wf, ho3Dec⟩ := sbnSlotWf_u64_pos t2 1#64 maxLimbs hml1 (by omega) (by decide)
               let rcOff := sp * (fstr + 1) + 2 + ss
               have hrcBnd : rcOff + ss ≤ bs4.length := by omega
@@ -1370,9 +1131,9 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
                   mo3 := by
                 have h1 := sep_slice_out_at (m := mo3) (sl := rcSl) hrcBnd hrcAddr
                   (R := array64 tmp1Ptr t1New ⋆ array64 oneSlotPtr o3 ⋆ array64 tmp0Ptr t0 ⋆
-                    array64 facts fsJ ⋆ R) (br_sep_push_rc_prep hmo3)
-                exact br_sep_push_rc_out h1
-              clear hmo3 hmo2 hmo1 hm7Re; apply wp_call_of_spec; apply hAddS
+                    array64 facts fsJ ⋆ R) (by fperm hm_o3)
+                fperm h1
+              clear hm_o3; apply wp_call_of_spec; apply hAddS
               dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨t1New, o3, rcSl, t0,
                 sliceRest bstack bs4 rcOff ss ⋆ array64 facts fsJ ⋆ R,
@@ -1388,8 +1149,8 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 tmp1Ptr t1New ⋆ array64 oneSlotPtr o3 ⋆ R) m8 := by
                 have h1 := sep_slice_in_at (m := m8) (ys := rc') hrcBnd (by omega) hrcAddr
                   (R := array64 facts fsJ ⋆ array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1New ⋆
-                    array64 oneSlotPtr o3 ⋆ R) (br_sep_push_rc_in hm8)
-                exact br_sep_push_done h1
+                    array64 oneSlotPtr o3 ⋆ R) (by fperm hm8)
+                fperm h1
               clear hm8
               sym =>
                 fsteps
@@ -1441,14 +1202,8 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         (nFacts * fstr + 1 + ss) + 1 → (∀ u, u < nVars → decodeSbnAt bsF (sp * (fstr + 1) + 2 +
         (2 + u) * ss) = -decodeSbnAt fsJ (nFacts * fstr + 1 + (2 + u) * ss)) → wp Γ Q X exitExpr
         mF) :
-    wp Γ Q X (Expr.group (sig := [[i64]]) (fun J2 => Blocks.cons (fun pv2 =>
-      cmp2 CmpOp.ult (Arg.var pv2.fst) (Arg.var nVarsBv) fun pc => Expr.jnz (Arg.var pc.fst)
-        (slotPtr (Arg.var facts) (Arg.var dstBv) (Arg.imm 1) (Arg.var pv2.fst) (Arg.var ssBv)
-          fun lv => slotPtr (Arg.var bstack) (Arg.var bbaseBv) (Arg.imm 2) (Arg.var pv2.fst)
-          (Arg.var ssBv) fun rv => sbnNegCopyExpr lv.fst rv.fst
-        (op2 (OpCode.add i64) (Arg.var pv2.fst) (Arg.imm 1) fun pvN =>
-        Expr.jump J2.fst (Arg.var pvN.fst, ()))) exitExpr) Blocks.nil)
-      fun J2 => Expr.jump J2.fst (Arg.imm 0, ())) m5 := by
+    wp Γ Q X (brNegLoopSlice facts bstack nVarsBv ssBv dstBv bbaseBv exitExpr) m5 := by
+  unfold brNegLoopSlice
   have ⟨hssHi, _, hmaxFBnd, hmaxBBnd, _⟩ := bn_idx_bounds nVars maxFacts maxDepth maxLimbs ss
     fstr hnvLe hmfLe hmdLe hml64 hssEq hfstrEq
   have hdstBnd : nFacts * fstr + fstr ≤ fsJ.length := by
@@ -1503,8 +1258,8 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       have h1 := sep_slice_out_at (m := m2) (sl := lvSl) hlBnd hlvAddr
         (R := array64 bstack bs2 ⋆ R) (sep_assoc_r3 hm2)
       have h2 := sep_slice_out_at (m := m2) (sl := rvSl) hrBnd hrvAddr
-        (R := array64 lvPtr lvSl ⋆ sliceRest facts fsJ lOff ss ⋆ R) (br_sep_neg_prep h1)
-      exact br_sep_neg_sl h2
+        (R := array64 lvPtr lvSl ⋆ sliceRest facts fsJ lOff ss ⋆ R) (by fperm h1)
+      fperm h2
     clear hm2
     sym =>
       fsteps_nogrp
@@ -1514,10 +1269,10 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           let bs' := bs2.take rOff ++ rvNew ++ bs2.drop (rOff + ss)
           have hm6Re : (array64 facts fsJ ⋆ array64 bstack bs' ⋆ R) m6 := by
             have h1 := sep_slice_back_at (m := m6) (sl := lvSl) (R := array64 rvPtr rvNew ⋆
-              sliceRest bstack bs2 rOff ss ⋆ R) hlBnd hlvAddr (br_sep_neg_back1 hm6)
+              sliceRest bstack bs2 rOff ss ⋆ R) hlBnd hlvAddr (by fperm hm6)
             have h2 := sep_slice_in_at (m := m6) (ys := rvNew) hrBnd (by omega) hrvAddr
-              (R := array64 facts fsJ ⋆ R) (br_sep_neg_back2 h1)
-            exact br_sep_neg_done h2
+              (R := array64 facts fsJ ⋆ R) (by fperm h1)
+            fperm h2
           clear hm6
           have hv21 : (v2 + 1#64).toNat = v2.toNat + 1 := bv64_add1_toNat v2 (by omega)
           sym =>
@@ -1597,42 +1352,17 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
       ss) = 1 - decodeSbnAt fsJ (nFacts * fstr + 1 + ss) → (∀ u, u < nVars → decodeSbnAt bsF
       (sp * (fstr + 1) + 2 + (2 + u) * ss) = -decodeSbnAt fsJ (nFacts * fstr + 1 + (2 + u) * ss)) →
       Q (1#64, ()) mm2) :
-    wp Γ Q X (op2 (OpCode.add i64) (Arg.var fstrBv) (Arg.imm 1) fun fstr1 =>
-      op2 (OpCode.mul i64) (Arg.var spBv) (Arg.var fstr1.fst) fun bbase =>
-      stIdx (Arg.var bstack) (Arg.var bbase.fst) (Arg.var nfBv)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 1) fun b1 =>
-      stIdx (Arg.var bstack) (Arg.var b1.fst) (Arg.imm 0)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 2) fun b2 =>
-      stIdx (Arg.var bstack) (Arg.var b2.fst) (Arg.imm 0)
-      (op2 (OpCode.add i64) (Arg.var bbase.fst) (Arg.imm 3) fun b3 =>
-      stIdx (Arg.var bstack) (Arg.var b3.fst) (Arg.imm 0)
-      (idxPtr (Arg.var bstack) (Arg.var bbase.fst) fun p1 => idxPtr (Arg.var p1.fst) (Arg.imm 2)
-        fun p2 => idxPtr (Arg.var p2.fst) (Arg.var ssBv) fun rc =>
-      sbnNegCopyExpr cSlotPtr tmp1Ptr (stIdx (Arg.var oneSlotPtr) (Arg.imm 0) (Arg.imm 0)
-      (stIdx (Arg.var oneSlotPtr) (Arg.imm 1) (Arg.imm 1) (stIdx (Arg.var oneSlotPtr) (Arg.imm 2)
-        (Arg.imm 1) (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
-          (Arg.var tmp1Ptr, Arg.var oneSlotPtr, Arg.var rc.fst, Arg.var tmp0Ptr,
-            Arg.var maxLimbsBv, ()) fun rAdd => failIf CmpOp.eq (Arg.var rAdd.fst) (Arg.imm 0)
-        (Expr.group (sig := [[i64]]) (fun Jv2 => Blocks.cons (fun pv2 => cmp2 CmpOp.ult
-          (Arg.var pv2.fst) (Arg.var nVarsBv) fun pc => Expr.jnz (Arg.var pc.fst) (slotPtr
-            (Arg.var facts) (Arg.var dstBv) (Arg.imm 1) (Arg.var pv2.fst) (Arg.var ssBv) fun lv =>
-          slotPtr (Arg.var bstack) (Arg.var bbase.fst) (Arg.imm 2) (Arg.var pv2.fst) (Arg.var ssBv)
-            fun rv => sbnNegCopyExpr lv.fst rv.fst (op2 (OpCode.add i64) (Arg.var pv2.fst)
-            (Arg.imm 1) fun pv2N => Expr.jump Jv2.fst (Arg.var pv2N.fst, ())))
-          (idxPtr (Arg.var mPtr) (Arg.imm 1) fun m1p => op2 (OpCode.add i64) (Arg.var nfBv)
-            (Arg.imm 1) fun nf1 => Expr.store (t := i64) (Arg.var nf1.fst) (Arg.var m1p.fst)
-          (idxPtr (Arg.var mPtr) (Arg.imm 3) fun m3p => op2 (OpCode.add i64) (Arg.var spBv)
-            (Arg.imm 1) fun sp1 => Expr.store (t := i64) (Arg.var sp1.fst) (Arg.var m3p.fst)
-          (Expr.ret (Arg.imm (t := i64) 1, ()))))) Blocks.nil)
-        fun Jv2 => Expr.jump Jv2.fst (Arg.imm 0, ()))))))))))) mJ := by
+    wp Γ Q X (brPushAndFinishSub mPtr facts bstack tmp0Ptr nVarsBv nfBv spBv
+      maxLimbsBv ssBv fstrBv tmp1Ptr oneSlotPtr dstBv cSlotPtr) mJ := by
+  fsplit_wp brPushHdrSlice_eq
   refine lia_branch_bn_push_hdr hCopy hAddS (tmp0Ptr := tmp0Ptr) (tmp1Ptr := tmp1Ptr)
     (oneSlotPtr := oneSlotPtr) (R := array64 cert cs ⋆ array64 mPtr msJ ⋆ array64 tmp3Ptr t3J ⋆ R)
     (fsJ := fsJ) (bs := bs) (t0 := t0J) (t1 := t1J) (t2 := t2) (mJ := mJ) (nfBv := nfBv)
     (spBv := spBv) (maxLimbsBv := maxLimbsBv) (ssBv := ssBv) (fstrBv := fstrBv)
     (cSlotPtr := cSlotPtr) hnvLe hml1 hml64 hmlBv hssEq hssBv hfstrEq hfstrBv hnfLt hmfLe hspLt
     hmdLe hspBv hcSlotEq (by rw [hfsJLen, hfsLen]) hbsLen htstrLo htstrHi ht0JL ht1JL ht2L hJNewWf
-    hBsWf (br_sep_after_in hmJ) (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
-      hFail bs' t0' t1' t2' m' hbl h0 h1 h2 (br_sep_after_fail hm')) ?_
+    hBsWf (by fperm hmJ) (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
+      hFail bs' t0' t1' t2' m' hbl h0 h1 h2 (by fperm hm')) ?_
   intro bbaseBv bs5 t0' t1' t2' m8 hbbaseEq hbs5Len ht0'L ht1'L ht2'L hm8
     hbs5PreWf hbs5PreDec hbs5N hbs5K hbs5DivWf hbs5CWf hbs5CDec
   refine lia_branch_bn_neg_loop hCopy (R := array64 cert cs ⋆ array64 mPtr msJ ⋆
@@ -1640,7 +1370,7 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
     (bs0 := bs) (bs5 := bs5) (nVarsBv := nVarsBv) (nfBv := nfBv) (dstBv := dstBv) (ssBv := ssBv)
     (bbaseBv := bbaseBv) hnvEq hnvLe hml1 hml64 hssEq hssBv hfstrEq hnfLt hmfLe hspLt hmdLe hdstEq
     hbbaseEq (by rw [hfsJLen, hfsLen]) hbsLen hbs5Len hJNewWf hbs5PreWf hbs5PreDec hbs5N hbs5K
-    hbs5DivWf hbs5CWf hbs5CDec (br_sep_after_neg hm8) ?_
+    hbs5DivWf hbs5CWf hbs5CDec (by fperm hm8) ?_
   intro bsF mF hbsFLen hmF hBFPreWf hBFPreDec hBFN hBFK hBFSpWf hBFCDec hBFNeg
   sym =>
     fsteps
@@ -1650,7 +1380,7 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
           show (24 : Nat) / 8 = 3 from rfl] at mp1Eq mp2Eq
         have hmp2Eq : mp2 = (msJ.set 1 (nfBv + 1#64)).set 3 (spBv + 1#64) := by rw [mp2Eq, mp1Eq]
         exact hDone mp2 bsF t0' t1' t2' mm2 (by omega) hbsFLen ht0'L ht1'L ht2'L
-          (br_sep_after_done hmm2) hmp2Eq hBFPreWf hBFPreDec
+          (by fperm hmm2) hmp2Eq hBFPreWf hBFPreDec
           (by rw [hBFN]; exact hnfBv) hBFK hBFSpWf (by omega) hBFNeg
 
 /-- WP soundness of `lia_branch_bn`. -/
@@ -1682,12 +1412,20 @@ public theorem lia_branch_bn_wp (Γ : Env)
         array64 mPtr ms' ⋆ array64 facts fs' ⋆ array64 bstack bs' ⋆ array64 tmp ts' ⋆ R) m' →
       Q (0#64, ()) m' := fun ms' fs' bs' ts' m' hml hfl hbl htl hm' =>
     hQ 0#64 ms' fs' bs' ts' m' (Or.inl rfl) hml hfl hbl htl hm' (fun h => absurd h (by decide))
-  unfold Func.wp lia_branch_bn_body
+  fsplit_wp brPrologueSlice_eq
+  refine wp_let_tail fun kZero hkZero => ?_
+  unfold brPrologueSlice
+  fbox_ctx hBrBox := [hCopy, hRead, hAddS, hcwords, hcsLt, hnfLe, hspLe, hoffLe, hfsLen, hbsLen,
+    htsLen, hFsWf, hBsWf, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1, hssEq, hfstrEq, hcapEq,
+    hastrEq, hssHi, hmaxFBnd, hmaxBBnd, h2ssLe]
   sym =>
     fsteps
     · tactic => exact hFail0 ms fs bs ts m hmsLen rfl rfl rfl hm
     · tactic => exact hFail0 ms fs bs ts m hmsLen rfl rfl rfl hm
     · tactic =>
+        funbox_ctx hBrBox => [hCopy, hRead, hAddS, hcwords, hcsLt, hnfLe, hspLe, hoffLe, hfsLen,
+          hbsLen, htsLen, hFsWf, hBsWf, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1, hssEq,
+          hfstrEq, hcapEq, hastrEq, hssHi, hmaxFBnd, hmaxBBnd, h2ssLe]
         have hcNf : ¬ (ms[16 / 8]'(by omega)).toNat ≤ (ms[8 / 8]'(by omega)).toNat := by assumption
         have hcSp : ¬ (ms[32 / 8]'(by omega)).toNat ≤ (ms[24 / 8]'(by omega)).toNat := by assumption
         have hnfLt : nFacts < maxFacts := by
@@ -1703,9 +1441,19 @@ public theorem lia_branch_bn_wp (Γ : Env)
         generalize hdstV : ms.getD 1 0#64 * ms.getD 7 0#64 = dstBv at hdstEq ⊢
         obtain ⟨hd0, _, hd1, hd2⟩ := bv_mul8_div8 hdstEq (by
           have := Nat.mul_le_mul (show nFacts ≤ maxFacts by omega) (Nat.le_refl fstr); omega)
+        have hfstrGe : 1 + 2 * ss ≤ fstr := by dsimp only [nVars, ss, fstr] at h2ssLe ⊢; omega
+        have hdstLt2 : nFacts * fstr + 2 < fs.length := by omega
+        fbox_ctx hBrBox2 := [hCopy, hRead, hAddS, hcwords, hcsLt, hnfLe, hspLe, hoffLe, hfsLen,
+          hbsLen, htsLen, hFsWf, hBsWf, hQ, hFail0, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1,
+          hssEq, hfstrEq, hcapEq, hastrEq, hssHi, hmaxFBnd, hmaxBBnd, h2ssLe, hcNf, hcSp, hnfLt,
+          hspLt, hdstLt32, hdstEq, hdstBnd, hdstV, hfstrGe]
         sym =>
           fsteps_nogrp
           · tactic =>
+              funbox_ctx hBrBox2 => [hCopy, hRead, hAddS, hcwords, hcsLt, hnfLe, hspLe, hoffLe,
+                hfsLen, hbsLen, htsLen, hFsWf, hBsWf, hQ, hFail0, hml1, hml64, hnvLe, hmfLe, hmdLe,
+                hmf1, hmd1, hssEq, hfstrEq, hcapEq, hastrEq, hssHi, hmaxFBnd, hmaxBBnd, h2ssLe,
+                hcNf, hcSp, hnfLt, hspLt, hdstLt32, hdstEq, hdstBnd, hdstV, hfstrGe]
               rename_i m1 fs1 fs1Eq hfs1 hm1 m2 fs2 fs2Eq hfs2 hm2 m3 fs3 fs3Eq hfs3 hm3
               have hfs3Len : fs3.length = fs.length := by omega
               have hfs3Eq : fs3 = ((fs.set (nFacts * fstr) 0#64).set (nFacts * fstr + 1) 0#64).set
@@ -1730,7 +1478,6 @@ public theorem lia_branch_bn_wp (Γ : Env)
                     (by rw [hfs3Len, hfsLen]; exact hleM0) heq (hFsWf i hi),
                     decodeBnFact_of_eq_region fs fs3 nVars maxLimbs ss fstr i hssEq hfstrEq
                     (by rw [hfs3Len, hfsLen]; exact hleM0) heq (hFsWf i hi)⟩
-              have hfstrGe : 1 + 2 * ss ≤ fstr := by dsimp only [nVars, ss, fstr] at h2ssLe ⊢; omega
               have hfs3K : fs3.getD (nFacts * fstr) 0#64 = 0#64 := by
                 rw [hfs3Eq, getD_set_ne_lt (by simp; omega) (by omega),
                   getD_set_ne_lt (by simp; omega) (by omega), getD_set_self_lt (by omega)]
@@ -1751,8 +1498,8 @@ public theorem lia_branch_bn_wp (Γ : Env)
                   (sliceRest facts fs3 cOff ss ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)) m3 := by
                 have h1 := sep_slice_out_at (m := m3) (sl := cSl) hcBnd hcSlotEq
                   (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)
-                  (br_sep_wp_c_prep hm3)
-                exact br_sep_wp_c_out h1
+                  (by fperm hm3)
+                fperm h1
               clear hm3 hm2 hm1 hm; apply wp_call_of_spec; apply hRead
               dsimp only [vals, Tup.map]
               rw [arg_val_var, arg_val_var, arg_val_var, arg_val_var, arg_val_var]
@@ -1767,45 +1514,51 @@ public theorem lia_branch_bn_wp (Γ : Env)
               have hm4Re : (array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 facts fs4 ⋆
                   array64 bstack bs ⋆ array64 tmp ts ⋆ R) m4 := by
                 have h1 := sep_slice_in_at (m := m4) (ys := cSl') hcBnd (by omega) hcSlotEq
-                  (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆
-                    R) (br_sep_wp_c_in hm4)
-                exact br_sep_wp_c_done h1
-              clear hm4; have hms1_10 : ms1[80 / 8]'(by omega) = ms1.getD 10 0#64 := by
-                simp [List.getD_eq_getElem?_getD, hms1Len]
+                  (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)
+                  (by fperm hm4)
+                fperm h1
+              clear hm4
               sym =>
-                fsteps_nogrp
-                · tactic => exact hFail0 ms1 fs4 bs ts m4 hms1Len hfs4Len rfl rfl hm4Re
-                · tactic => exact hFail0 ms1 fs4 bs ts m4 hms1Len hfs4Len rfl rfl hm4Re
+                fstep
+                fstep
+                · fstep
+                  tactic => exact hFail0 ms1 fs4 bs ts m4 hms1Len hfs4Len rfl rfl hm4Re
                 · tactic =>
-                    rename_i m5 ms2 ms2Eq hms2Len hm5
-                    exact hFail0 ms2 fs4 bs ts m5 (by omega) hfs4Len rfl rfl
-                      (br_sep_wp_m_fail hm5)
-                · tactic =>
-                    rename_i hr1Ne hcOff m5 ms2 ms2Eq hms2Len hm5
-                    have ⟨hms1Same, hms1OffGt, hms1OffLe, hcSl'Wf⟩ := hok1 (hr1.resolve_left hr1Ne)
-                    have hoff1Lt : (ms1.getD 10 0#64).toNat < cs.length := by
-                      rw [hms1_10, hcwords] at hcOff; omega
-                    have hoff1Lt58 : (ms1.getD 10 0#64).toNat < 2 ^ 58 := Nat.lt_trans hoff1Lt hcsLt
-                    have hms2Eq : ms2 = ms1.set 10 (ms1.getD 10 0#64 + 1#64) := by
-                      rw [ms2Eq, hms1_10]
-                    have hms2Same : ∀ k, k < 16 → k ≠ 10 → ms2.getD k 0#64 = ms.getD k 0#64 :=
-                      fun k hk hne => by
-                        rw [hms2Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]
-                        exact hms1Same k hk hne
-                    have hms2Off : (ms2.getD 10 0#64).toNat = (ms1.getD 10 0#64).toNat + 1 := by
-                      rw [hms2Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
+                    have ⟨hms1Same, hms1OffGt, hms1OffLe, hcSl'Wf⟩ :=
+                      hok1 (hr1.resolve_left (by assumption))
+                    refine lia_bn_pop_cert_word (cert := cert) (cwords := cwords) (mPtr := mPtr)
+                      (ms0 := ms)
+                      (R := array64 facts fs4 ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)
+                      hcwords hcsLt hms1Len hms1Same (by fperm hm4Re)
+                      (hFail0 ms1 fs4 bs ts m4 hms1Len hfs4Len rfl rfl hm4Re) ?_
+                    intro hoff1Lt ms2 m5 hms2Eq hms2Len hms2Same hms2Off hm5
+                    suffices wp Γ Q X (kZero (ms.getD 0 0#64) (ms.getD 1 0#64) (ms.getD 3 0#64)
+                        (ms.getD 5 0#64) (ms.getD 6 0#64) (ms.getD 7 0#64)
+                        (tmp + (ms.getD 8 0#64 + 2#64) * 8#64)
+                        (tmp + 2#64 * (ms.getD 8 0#64 + 2#64) * 8#64)
+                        (tmp + 3#64 * (ms.getD 8 0#64 + 2#64) * 8#64) dstBv
+                        (facts + dstBv * 8#64 + 1#64 * 8#64 + ms.getD 6 0#64 * 8#64)
+                        cs[(ms1.getD 10 0#64).toNat]) m5 by
+                      sym =>
+                        fsteps_nogrp
+                        · tactic =>
+                            exact hFail0 ms2 fs4 bs ts m5 hms2Len hfs4Len rfl rfl (by fperm hm5)
+                        · tactic => exact this
                     have hKeep := bnFact_splice_keep fs fs3 cSl' nVars maxLimbs ss fstr nFacts
                       cOff ss hssEq hfstrEq hcBnd (by omega) (by omega)
                       (fun i hi => (hfs3Pre i hi).1) (fun i hi => (hfs3Pre i hi).2)
+                    rw [← hkZero]; clear hkZero
                     refine lia_branch_bn_zero_loop (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆
                         array64 bstack bs ⋆ array64 tmp ts ⋆ R) (fs0 := fs) (fs4 := fs4)
-                      (nVarsBv := ms.getD 0 0#64) (dstBv := dstBv) (ssBv := ms.getD 6 0#64) rfl
-                      hnvLe hml1 hml64 hssEq rfl hfstrEq hnfLt hmfLe hdstEq hfsLen hfs4Len hKeep.1
-                      hKeep.2 (by rw [list_splice_getD_lt fs3 cSl' cOff ss (nFacts * fstr) hcBnd
-                        (by omega)]; exact hfs3K) (sbnSlotWf_splice_disjoint fs3 cSl' cOff ss
-                        (nFacts * fstr + 1) maxLimbs hcBnd (by omega) (Or.inl (by omega)) hfs3DivWf)
+                      (nVarsBv := ms.getD 0 0#64) (dstBv := dstBv) (ssBv := ms.getD 6 0#64)
+                      rfl hnvLe hml1 hml64 hssEq rfl hfstrEq hnfLt hmfLe hdstEq hfsLen
+                      hfs4Len hKeep.1 hKeep.2
+                      (by rw [list_splice_getD_lt fs3 cSl' cOff ss (nFacts * fstr) hcBnd
+                        (by omega)]; exact hfs3K)
+                      (sbnSlotWf_splice_disjoint fs3 cSl' cOff ss (nFacts * fstr + 1)
+                        maxLimbs hcBnd (by omega) (Or.inl (by omega)) hfs3DivWf)
                       (sbnSlotWf_splice_self fs3 cSl' cOff maxLimbs ss hssEq hcBnd (by omega)
-                        hcSl'Wf) (br_sep_wp_zloop hm5) ?_
+                        hcSl'Wf) (by fperm hm5) ?_
                     intro fsV mV hfsVLen hmV hVPreWf hVPreDec hVk hVNewWf
                     let tsBv := ms.getD 8 0#64 + (2 : BitVec 64)
                     have htsBv : tsBv.toNat = tstr := bv64_add_k_toNat _ 2 (by omega)
@@ -1825,15 +1578,16 @@ public theorem lia_branch_bn_wp (Γ : Env)
                     have htmp3Eq := ptr_off_add1 tmp ((3 : BitVec 64) * tsBv) (3 * tstr)
                       (hkts 3 (by omega)) (by omega)
                     obtain ⟨t0, t1, t2, t3, t4, t5, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, hmV6⟩ :=
-                      bn_tmp_split6_sep (m := mV) htsLen (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆
-                        array64 facts fsV ⋆ array64 bstack bs ⋆ R) (br_sep_wp_tmp_in hmV)
+                      bn_tmp_split6_sep (tmp := tmp) (m := mV) htsLen (R := array64 cert cs ⋆
+                        array64 mPtr ms2 ⋆ array64 facts fsV ⋆ array64 bstack bs ⋆ R)
+                        (by fperm hmV)
                     clear hmV; let T45 := array64 (tmp + BitVec.ofNat 64 (8 * (4 * tstr))) t4 ⋆
                       array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5
                     have hmVSp : (array64 cert cs ⋆ array64 mPtr ms2 ⋆ array64 facts fsV ⋆
                         array64 tmp t0 ⋆ array64 tmp1Ptr t1 ⋆ array64 tmp3Ptr t3 ⋆
                         (array64 oneSlotPtr t2 ⋆ T45 ⋆ array64 bstack bs ⋆ R)) mV := by
                       dsimp only [tmp1Ptr, oneSlotPtr, tmp3Ptr, T45]
-                      rw [htmp1Eq, honeEq, htmp3Eq]; exact br_sep_wp_tmp_split hmV6
+                      rw [htmp1Eq, honeEq, htmp3Eq]; fperm hmV6
                     clear hmV6; have hJoinFail : ∀ ms' fs' bs' t0' t1' t2' t3' m',
                         ms'.length = 16 → fs'.length = fs.length → bs'.length = bs.length →
                         t0'.length = tstr → t1'.length = tstr → t2'.length = tstr → t3'.length =
@@ -1846,10 +1600,10 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       rw [htmp1Eq, honeEq, htmp3Eq] at hm'
                       have hsub := bn_tmp_rejoin6_sep (tmp := tmp) (m := m') h0 h1 h2 h3 ht4L ht5L
                         (R := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆
-                          array64 bstack bs' ⋆ R) (br_sep_wp_tmp_re hm')
+                          array64 bstack bs' ⋆ R) (by fperm hm')
                       exact hFail0 ms' fs' bs' (t0' ++ t1' ++ t2' ++ t3' ++ t4 ++ t5) m' hml hfl hbl
                         (by simp only [List.length_append, h0, h1, h2, h3, ht4L, ht5L, htsLen]
-                            omega) (br_sep_wp_done_fin hsub)
+                            omega) (by fperm hsub)
                     refine lia_branch_bn_term_loop hCopy hRead hAddS (ms0 := ms) (ms2 := ms2)
                       (fs0 := fs) (fsV := fsV) (t0 := t0) (t1 := t1) (t3 := t3) (mV := mV)
                       (nVarsBv := ms.getD 0 0#64) (maxLimbsBv := ms.getD 5 0#64) (dstBv := dstBv)
@@ -1858,10 +1612,11 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       hfsLen hfsVLen (by omega) (by omega) ht0L ht1L ht3L hVPreWf hVPreDec hVk
                       hVNewWf hmVSp (fun ms' fs' t0' t1' t3' m' hml hfl h0 h1 h3 hm' =>
                         hJoinFail ms' fs' bs t0' t1' t2 t3' m' hml hfl rfl h0 h1 ht2L h3
-                          (br_sep_wp_tloop_fail hm')) ?_
+                          (by fperm hm')) ?_
                     intro msJ fsJ t0J t1J t3J mJ hmsJLen hfsJLen ht0JL ht1JL ht3JL hmJ
                       hmsJSame hoff0J hoffJLe hJPreWf hJPreDec hJk hJNewWf
                     clear hmVSp hm4Re hm3Sl; refine lia_branch_bn_push_and_finish hCopy hAddS
+                      (cert := cert) (cs := cs)
                       (tmp0Ptr := tmp) (tmp1Ptr := tmp1Ptr) (oneSlotPtr := oneSlotPtr)
                       (tmp3Ptr := tmp3Ptr) (cSlotPtr := cSlotPtr) (R := T45 ⋆ R) (msJ := msJ)
                       (fs := fs) (fsJ := fsJ) (bs := bs) (t0J := t0J) (t1J := t1J) (t2 := t2)
@@ -1870,21 +1625,21 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       (ssBv := ms.getD 6 0#64) (fstrBv := ms.getD 7 0#64) (dstBv := dstBv) hmsJLen
                       rfl hnvLe hml1 hml64 rfl hssEq rfl hfstrEq rfl hnfLt hmfLe hspLt hmdLe rfl rfl
                       hdstEq hcSlotEq hfsLen hfsJLen hbsLen (by omega) htstrLe ht0JL ht1JL ht2L
-                      hJNewWf hBsWf (br_sep_wp_push_in hmJ)
+                      hJNewWf hBsWf (by fperm hmJ)
                       (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
                         hJoinFail msJ fsJ bs' t0' t1' t2' t3J m' hmsJLen hfsJLen hbl h0 h1 h2 ht3JL
-                          (br_sep_wp_push_fail hm')) ?_
+                          (by fperm hm')) ?_
                     intro mp2 bsF t0' t1' t2' mm2 hmp2Len hbsFLen ht0'L ht1'L ht2'L hmm2 hmp2Eq
                       hBFPreWf hBFPreDec hBFN hBFK hBFSpWf hBFCDec hBFNeg
                     dsimp only [tmp1Ptr, oneSlotPtr, tmp3Ptr, T45] at hmm2
                     rw [htmp1Eq, honeEq, htmp3Eq] at hmm2
                     have hmm2Re := bn_tmp_rejoin6_sep (tmp := tmp) (m := mm2) ht0'L ht1'L ht2'L
                       ht3JL ht4L ht5L (R := array64 cert cs ⋆ array64 mPtr mp2 ⋆ array64 facts fsJ ⋆
-                      array64 bstack bsF ⋆ R) (br_sep_wp_done_re hmm2)
+                      array64 bstack bsF ⋆ R) (by fperm hmm2)
                     refine hQ 1#64 mp2 fsJ bsF (t0' ++ t1' ++ t2' ++ t3J ++ t4 ++ t5) mm2
                       (Or.inr rfl) hmp2Len hfsJLen hbsFLen (by simp only [List.length_append, ht0'L,
                         ht1'L, ht2'L, ht3JL, ht4L, ht5L, htsLen]; omega)
-                      (br_sep_wp_done_fin hmm2Re) (fun _ => ?_)
+                      (by fperm hmm2Re) (fun _ => ?_)
                     have ⟨_, hCfg, hmp1, hmp3, hmp10⟩ := bn_meta_branch_set13 ms msJ hmsLen hmsJLen
                       (by omega) (by omega) hmsJSame
                     rw [← hmp2Eq] at hCfg hmp1 hmp3 hmp10
@@ -1933,13 +1688,8 @@ private theorem lia_unsat_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hfsLen : fs.length = maxFacts * fstr) (hm1 : (array64 facts fs ⋆ R) m1)
     (hFail : Q (0#64, ()) m1) (hExit : (∀ u, u < nVars → fs.getD (idN * fstr + 1 + (2 + u) * ss +
       1) 0#64 = 0#64) → wp Γ Q X exitExpr m1) :
-    wp Γ Q X (Expr.group (sig := [[i64]]) (fun Jv => Blocks.cons (fun pv =>
-      cmp2 CmpOp.ult (Arg.var pv.fst) (Arg.var nVarsBv) fun pc => Expr.jnz (Arg.var pc.fst)
-        (slotPtr (Arg.var facts) (Arg.var baseBv) (Arg.imm 1) (Arg.var pv.fst) (Arg.var ssBv)
-          fun vs => ldIdx (Arg.var vs.fst) (Arg.imm 1) fun ld1 => failIf CmpOp.ne (Arg.var ld1)
-          (Arg.imm 0) (op2 (OpCode.add i64) (Arg.var pv.fst) (Arg.imm 1) fun pvN =>
-          Expr.jump Jv.fst (Arg.var pvN.fst, ()))) exitExpr) Blocks.nil)
-      fun Jv => Expr.jump Jv.fst (Arg.imm 0, ())) m1 := by
+    wp Γ Q X (unZeroLoopSlice facts nVarsBv ssBv baseBv exitExpr) m1 := by
+  unfold unZeroLoopSlice
   have ⟨hssHi, _, hmaxBnd, _, _⟩ := bn_idx_bounds nVars maxFacts 1 maxLimbs ss fstr hnvLe hmfLe
     (by omega) hml64 hssEq hfstrEq
   have hbaseBnd : idN * fstr + fstr ≤ fs.length := by
@@ -2016,27 +1766,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
       Q (0#64, ()) m')
     (hJend : ∀ ts' mJ, ts'.length = ts.length → (array64 facts fs ⋆ array64 tmp ts' ⋆ R) mJ →
       (∀ ctx, ¬ (decodeBnFact fs nVars ss fstr idN).holds ctx) → Jend () mJ) :
-    wp Γ Q X (cmp2 CmpOp.eq (Arg.var kind) (Arg.imm 0) fun k0 => Expr.jnz (Arg.var k0.fst)
-      (ldIdx (Arg.var cPtr) (Arg.imm 0) fun c0v => failIf CmpOp.ne (Arg.var c0v) (Arg.imm 0)
-      (ldIdx (Arg.var cPtr) (Arg.imm 1) fun c1v => failIf CmpOp.eq (Arg.var c1v) (Arg.imm 0)
-        (Expr.jump Jend ())))
-      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jend ()) Blocks.nil)
-        fun Jend1 => cmp2 CmpOp.eq (Arg.var kind) (Arg.imm 1) fun k1 =>
-        Expr.jnz (Arg.var k1.fst) (ldIdx (Arg.var cPtr) (Arg.imm 1) fun c1v =>
-          failIf CmpOp.eq (Arg.var c1v) (Arg.imm 0) (Expr.jump Jend1.fst ()))
-          (cmp2 CmpOp.eq (Arg.var kind) (Arg.imm 2) fun k2 => Expr.jnz (Arg.var k2.fst)
-            (ldIdx (Arg.var dPtr) (Arg.imm 0) fun d0v => failIf CmpOp.ne (Arg.var d0v) (Arg.imm 0)
-            (ldIdx (Arg.var dPtr) (Arg.imm 1) fun d1v => failIf CmpOp.eq (Arg.var d1v) (Arg.imm 0)
-            (ldIdx (Arg.var cPtr) (Arg.imm 1) fun c1v => failIf CmpOp.eq (Arg.var c1v) (Arg.imm 0)
-            (idxPtr (Arg.var cPtr) (Arg.imm 2) fun c2p => ldIdx (Arg.var cPtr) (Arg.imm 1)
-              fun c1w => idxPtr (Arg.var dPtr) (Arg.imm 2) fun d2p =>
-            ldIdx (Arg.var dPtr) (Arg.imm 1) fun d1w => Expr.call (as := [i64, i64, i64, i64,
-              i64, i64]) (bs := []) "bn_divmod" (Arg.var c2p.fst, Arg.var c1w, Arg.var d2p.fst,
-              Arg.var d1w, Arg.var tmp, Arg.var tmp1Ptr, ()) fun _ =>
-            ldIdx (Arg.var dPtr) (Arg.imm 1) fun d1x => Expr.call (as := [i64, i64]) (bs := [i64])
-              "bn_trim" (Arg.var tmp1Ptr, Arg.var d1x, ()) fun tr => failIf CmpOp.eq (Arg.var
-              tr.fst) (Arg.imm 0) (Expr.jump Jend1.fst ()))))) (Expr.ret (Arg.imm (t := i64) 0,
-              ()))))) m1 := by
+    wp Γ Q X (unContraSub tmp kind dPtr cPtr tmp1Ptr (Jend, ())) m1 := by
+  unfold unContraSub
   let dOff := idN * fstr + 1; let cOff := idN * fstr + 1 + ss; let tstr := cap + 2
   have h2ssLe : 2 * ss ≤ (nVars + 2) * ss := Nat.mul_le_mul_right ss (by omega)
   have hbaseBnd : idN * fstr + fstr ≤ fs.length := by
@@ -2065,7 +1796,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hReM1 : ∀ (hC : ∀ ctx, ¬ (decodeBnFact fs nVars ss fstr idN).holds ctx), Jend () m1 :=
     fun hC => hJend ts m1 rfl hm1 hC
   have hmDC : (array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ (FSf ⋆ array64 tmp ts ⋆ R)) m1 := by
-    have h1 := hm1; rw [hdcSplit] at h1; clear hm1; exact br_sep_dc_split h1
+    have h1 := hm1; rw [hdcSplit] at h1; clear hm1; fperm h1
   have hdG (k n : Nat) (heq : n = k) (hk : n < ss) (h : k < dSl.length := by omega) :
       dSl[k]'h = fs.getD (dOff + n) 0#64 := by
     subst heq; simp [hdSlEq, List.getD_eq_getElem?_getD, show dOff + n < fs.length by omega]
@@ -2083,11 +1814,17 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
       exact hCoeffsZero u (hl.symm ▸ hu)
   let C : GrindScalarCoeff := .bigNum nVars maxFacts 0 maxLimbs ss fstr cap 0
   clear hm1
+  fbox_ctx hCBox := [hTrim, hDivMod, hnvLe, hml64, hcapEq, hidLt, _hmfLe, hfsLen, htsLen,
+    hdAddr, hcAddr, htmp1Eq, hDWf, hCWf, hFactKind, hCoeffsZero, h2ssLe, hbaseBnd, hdcBnd,
+    hdSlEq, hcSlEq, hdcSplit, hZeroD]
   sym =>
     fsteps_nogrp
     · tactic => exact hFail1
     · tactic => exact hFail1
     · tactic =>
+        funbox_ctx hCBox => [hTrim, hDivMod, hnvLe, hml64, hcapEq, hidLt, _hmfLe, hfsLen, htsLen,
+          hdAddr, hcAddr, htmp1Eq, hDWf, hCWf, hFactKind, hCoeffsZero, h2ssLe, hbaseBnd, hdcBnd,
+          hdSlEq, hcSlEq, hdcSplit, hZeroD]
         have hk0 : kind = 0#64 := by assumption
         have hc0z : fs.getD cOff 0#64 = 0#64 := by rw [← hc0]; assumption
         have hc1ne : fs.getD (cOff + 1) 0#64 ≠ 0#64 := by rw [← hc1]; assumption
@@ -2104,11 +1841,14 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           · tactic => exact hFail1
           · tactic =>
+              funbox_ctx hCBox => [hTrim, hDivMod, hnvLe, hml64, hcapEq, hidLt, _hmfLe, hfsLen,
+                htsLen, hdAddr, hcAddr, htmp1Eq, hDWf, hCWf, hFactKind, hCoeffsZero, h2ssLe,
+                hbaseBnd, hdcBnd, hdSlEq, hcSlEq, hdcSplit, hZeroD]
               have hk1 : kind = 1#64 := by assumption
               have hc1ne : fs.getD (cOff + 1) 0#64 ≠ 0#64 := by rw [← hc1]; assumption
               have hm1Back : (array64 facts fs ⋆ array64 tmp ts ⋆ R) m1 := by
                 have h1 : ((array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ FSf) ⋆ (array64 tmp ts ⋆ R))
-                    m1 := br_sep_dc_back hmDC
+                    m1 := (by fperm hmDC)
                 rw [← hdcSplit] at h1; clear hmDC; exact sep_assoc_l3 h1
               exact hJend1 () m1 ⟨ts, rfl, hm1Back, C.unsat_fact_contra fs idN hZeroD
                 (Or.inr (Or.inl ⟨by dsimp only [C, GrindScalarCoeff.bigNum]; rw [hFactKind, hk1]
@@ -2118,6 +1858,9 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
           · tactic => exact hFail1
           · tactic => exact hFail1
           · tactic =>
+              funbox_ctx hCBox => [hTrim, hDivMod, hnvLe, hml64, hcapEq, hidLt, _hmfLe, hfsLen,
+                htsLen, hdAddr, hcAddr, htmp1Eq, hDWf, hCWf, hFactKind, hCoeffsZero, h2ssLe,
+                hbaseBnd, hdcBnd, hdSlEq, hcSlEq, hdcSplit, hZeroD]
               have hk2 : kind = 2#64 := by assumption
               have hd0z : fs.getD dOff 0#64 = 0#64 := by rw [← hd0]; assumption
               have hd1ne : fs.getD (dOff + 1) 0#64 ≠ 0#64 := by rw [← hd1]; assumption
@@ -2128,8 +1871,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hcLenLe : (fs.getD (cOff + 1) 0#64).toNat ≤ maxLimbs := hCWf.2.2.1
               have hd1Pos := bv64_toNat_pos_of_ne hd1ne; have hc1Pos := bv64_toNat_pos_of_ne hc1ne
               obtain ⟨t0, t1, t2, t3, t4, t5, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, hm6⟩ :=
-                bn_tmp_split6_sep (m := m1) htsLen (R := array64 dPtr dSl ⋆ array64 cPtr cSl ⋆
-                  FSf ⋆ R) (br_sep_dc_tmp_in hmDC)
+                bn_tmp_split6_sep (tmp := tmp) (m := m1) htsLen (R := array64 dPtr dSl ⋆
+                  array64 cPtr cSl ⋆ FSf ⋆ R) (by fperm hmDC)
               clear hmDC; let T25 := array64 (tmp + BitVec.ofNat 64 (8 * (2 * tstr))) t2 ⋆
                 array64 (tmp + BitVec.ofNat 64 (8 * (3 * tstr))) t3 ⋆ array64 (tmp + BitVec.ofNat 64
                 (8 * (4 * tstr))) t4 ⋆ array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5
@@ -2140,7 +1883,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                   T25 ⋆ FSf ⋆ R)) m1 := by
                 rw [htmp1Eq, h16]; have h1 := hm6; rw [sbnSlot_split2 dPtr dSl (by omega),
                   sbnSlot_split2 cPtr cSl (by omega)] at h1
-                clear hm6; dsimp only [T25]; exact br_sep_dc_div h1
+                clear hm6; dsimp only [T25]; fperm h1
               clear hm6; have hdMsb : (dSl.drop 2)[(fs.getD (dOff + 1) 0#64).toNat - 1]! ≠
                   0#64 := by
                 have h1 : dSl.getD 1 0#64 = fs.getD (dOff + 1) 0#64 := by
@@ -2165,8 +1908,11 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · tactic =>
                     apply wp_call_of_spec; apply hTrim
                     dsimp only [bnTrimSpec, vals, Tup.map]; simp only [arg_val_var]
-                    refine ⟨t1', _, by rw [hd1t, ht1'L, ht1L]; omega,
-                      br_sep_dc_trim hm2, ?_⟩
+                    refine ⟨t1', array64 (cPtr + (2 : BitVec 64) * (8 : BitVec 64)) (cSl.drop 2) ⋆
+                        array64 (dPtr + (2 : BitVec 64) * (8 : BitVec 64)) (dSl.drop 2) ⋆
+                        array64 tmp t0' ⋆ array64 cPtr (cSl.take 2) ⋆ array64 dPtr (dSl.take 2) ⋆
+                        T25 ⋆ FSf ⋆ R,
+                      by rw [hd1t, ht1'L, ht1L]; omega, (by fperm hm2), ?_⟩
                     let ts' := t0' ++ t1' ++ t2 ++ t3 ++ t4 ++ t5
                     have hts'Len : ts'.length = ts.length := by
                       simp [ts', ht0'L, ht1'L, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, htsLen]; omega
@@ -2177,11 +1923,11 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (by omega) ht2L ht3L ht4L ht5L (R := (array64 dPtr (dSl.take 2) ⋆
                           array64 (dPtr + 16#64) (dSl.drop 2)) ⋆ (array64 cPtr (cSl.take 2) ⋆
                           array64 (cPtr + 16#64) (cSl.drop 2)) ⋆ FSf ⋆ R)
-                        (br_sep_dc_rejoin_in hm2)
+                        (by fperm hm2)
                       rw [← sbnSlot_split2 dPtr dSl (by omega),
                         ← sbnSlot_split2 cPtr cSl (by omega)] at h1
                       have h2 : ((array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ FSf) ⋆
-                          (array64 tmp ts' ⋆ R)) m2 := br_sep_dc_rejoin_out h1
+                          (array64 tmp ts' ⋆ R)) m2 := (by fperm h1)
                       rw [← hdcSplit] at h2; exact sep_assoc_l3 h2
                     clear hm2
                     sym =>
@@ -2227,15 +1973,10 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (decodeBnBStack bs nVars ss fstr maxDepth) sp → BStackWf (savedNBv.toNat + 1) (decodeBnBStack
       bs nVars ss fstr maxDepth) (sp - 1) ∧ StackInv ctx (decodeBnFacts fs' nVars ss fstr maxFacts)
       (savedNBv.toNat + 1) (decodeBnBStack bs nVars ss fstr maxDepth) (sp - 1)) → Q (1#64, ()) m3) :
-    wp Γ Q X (Expr.load i64 (Arg.var (bstack + (spBv - 1#64) * (fstrBv + 1#64) * 8#64))
-      fun savedN => op2 (OpCode.mul i64) (Arg.var savedN) (Arg.var fstrBv) fun dst =>
-      idxPtr (Arg.var facts) (Arg.var dst.fst) fun dp => idxPtr (Arg.var bstack) (Arg.var ((spBv -
-        1#64) * (fstrBv + 1#64))) fun s2 => idxPtr (Arg.var s2.fst) (Arg.imm 1) fun sp1 =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy" (Arg.var dp.fst, Arg.var sp1.fst,
-        Arg.var fstrBv, ()) fun _ => idxPtr (Arg.var mPtr) (Arg.imm 1) fun m1p =>
-      op2 (OpCode.add i64) (Arg.var savedN) (Arg.imm 1) fun sn1 => Expr.store (t := i64)
-        (Arg.var sn1.fst) (Arg.var m1p.fst) (stIdx (Arg.var mPtr) (Arg.imm 3)
-        (Arg.var (spBv - 1#64)) (Expr.ret (Arg.imm (t := i64) 1, ())))) mJ := by
+    wp Γ Q X (unPopLoadSub mPtr facts bstack fstrBv (spBv - 1#64)
+      ((spBv - 1#64) * (fstrBv + 1#64))
+      (bstack + ((spBv - 1#64) * (fstrBv + 1#64)) * 8#64)) mJ := by
+  unfold unPopLoadSub
   have ⟨_, _, hmaxFBnd, hmaxBBnd, _⟩ := bn_idx_bounds nVars maxFacts maxDepth maxLimbs ss fstr
     hnvLe hmfLe hmdLe hml64 hssEq hfstrEq
   have hnspEq : (spBv - 1#64).toNat = sp - 1 := by
@@ -2278,12 +2019,12 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
               (1 : BitVec 64) * (8 : BitVec 64)) srcSl ⋆ (sliceRest facts fs dstOff fstr ⋆
               sliceRest bstack bs srcOff fstr ⋆ array64 mPtr ms1 ⋆ R)) mJ := by
           have h1 := sep_slice_out_at (m := mJ) (sl := dstSl) hdstBnd hdstAddr
-            (R := array64 mPtr ms1 ⋆ array64 bstack bs ⋆ R) (hm := br_sep_pop_in1 hmJ)
+            (R := array64 mPtr ms1 ⋆ array64 bstack bs ⋆ R) (hm := (by fperm hmJ))
           rw [hdstAddr] at h1
           have h2 := sep_slice_out_at (m := mJ) (sl := srcSl) hsrcBnd hsrcAddr (R := array64
             (facts + BitVec.ofNat 64 (8 * dstOff)) dstSl ⋆ sliceRest facts fs dstOff fstr ⋆
-            array64 mPtr ms1 ⋆ R) (hm := br_sep_pop_in2 h1)
-          rw [← hdstAddr] at h2; exact br_sep_pop_out h2
+            array64 mPtr ms1 ⋆ R) (hm := (by fperm h1))
+          rw [← hdstAddr] at h2; fperm h2
         clear hmJ; apply wp_call_of_spec; apply hCopy
         dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
         refine ⟨dstSl, srcSl, sliceRest facts fs dstOff fstr ⋆ sliceRest bstack bs srcOff fstr ⋆
@@ -2300,11 +2041,11 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h1 := sep_slice_in_at (m := m2) (ys := srcSl) hdstBnd hsrcSlLen hdstAddr
             (R := array64 (bstack + ((spBv - 1#64) * (fstrBv + 1#64)) * (8 : BitVec 64) +
               (1 : BitVec 64) * (8 : BitVec 64)) srcSl ⋆ sliceRest bstack bs srcOff fstr ⋆
-              array64 mPtr ms1 ⋆ R) (br_sep_pop_re1 hm2)
+              array64 mPtr ms1 ⋆ R) (by fperm hm2)
           have h2 := sep_slice_back_at (m := m2) (sl := srcSl)
             (R := array64 mPtr ms1 ⋆ array64 facts fs' ⋆ R) hsrcBnd hsrcAddr
-            (hm := br_sep_pop_re2 h1)
-          exact br_sep_pop_back h2
+            (hm := (by fperm h1))
+          fperm h2
         clear hm2
         sym =>
           fsteps
@@ -2325,7 +2066,7 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (fun i hi => hFsWf i (by omega)) (fun _ _ => rfl)
               refine hDone savedNBv mp3 fs' mm3 (by simp only [savedNBv, List.getD_eq_getElem?_getD,
                   List.getElem?_eq_getElem (show (sp - 1) * (fstr + 1) < bs.length by omega),
-                  Option.getD_some]) hsnLt (by omega) hfs'Len (br_sep_pop_done (by assumption))
+                  Option.getD_some]) hsnLt (by omega) hfs'Len (by fperm)
                 (by rw [mp3Eq, mp2Eq]) (fun i hi => if hlt : i < savedNBv.toNat then hKeep.1 i hlt
                   else by rw [show i = savedNBv.toNat by omega]; exact hNewWf) fun ctx ⟨hwf0,
                     hinv0⟩ => by
@@ -2367,14 +2108,22 @@ public theorem lia_unsat_bn_wp (Γ : Env)
         ⋆ R) m' → Q (0#64, ()) m' := fun ms' fs' ts' m' hml hfl htl hm' =>
     hQ 0#64 ms' fs' ts' m' (Or.inl rfl) hml hfl htl hm'
       (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-  unfold Func.wp lia_unsat_bn_body
+  fsplit_wp unPrologueSlice_eq
+  refine wp_let_tail fun kZero hkZero => ?_
+  unfold unPrologueSlice
+  fbox_ctx hUnBox := [hTrim, hCopy, hDivMod, hnfLe, hspLe, hoffLe, hfsLen, hbsLen, htsLen,
+    hFsWf, hBsWf, hBsBnd, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1, hssEq, hfstrEq,
+    hcapEq, hastrEq, hmaxFBnd]
   sym =>
     fsteps
     · tactic => exact hFail0 ms fs ts m hmsLen rfl rfl hm
     · tactic =>
         rename_i m1 ms1 ms1Eq hms1Len hm1
-        exact hFail0 ms1 fs ts m1 (by omega) rfl rfl (br_sep_unsat_fail1 hm1)
+        exact hFail0 ms1 fs ts m1 (by omega) rfl rfl (by fperm hm1)
     · tactic =>
+        funbox_ctx hUnBox => [hTrim, hCopy, hDivMod, hnfLe, hspLe, hoffLe, hfsLen, hbsLen, htsLen,
+          hFsWf, hBsWf, hBsBnd, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1, hssEq, hfstrEq,
+          hcapEq, hastrEq, hmaxFBnd]
         rename_i hcOff m1 ms1 ms1Eq hms1Len hm1
         have hoffLt : (ms.getD 10 0#64).toNat < cs.length := by rw [hms10, hcwords] at hcOff; omega
         have hoffLt58 : (ms.getD 10 0#64).toNat < 2 ^ 58 := Nat.lt_trans hoffLt hcsLt
@@ -2396,9 +2145,17 @@ public theorem lia_unsat_bn_wp (Γ : Env)
         generalize hbaseV : idBv * ms.getD 7 0#64 = baseBv at hbaseEq ⊢
         have hb0 : (baseBv * 8#64).toNat / 8 = idBv.toNat * fstr :=
           (bv64_mul8_div8 baseBv (by omega)).trans hbaseEq
+        have hb0Lt : idBv.toNat * fstr < fs.length := by omega
+        fbox_ctx hUnBox2 := [hTrim, hCopy, hDivMod, hnfLe, hspLe, hoffLe, hfsLen, hbsLen, htsLen,
+          hFsWf, hBsWf, hBsBnd, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1, hssEq, hfstrEq,
+          hcapEq, hastrEq, hmaxFBnd, hFail0, hms1Eq, hbaseLt32, hbaseEq, hbaseBnd]
         sym =>
           fsteps_nogrp
           · tactic =>
+              funbox_ctx hUnBox2 => [hTrim, hCopy, hDivMod, hnfLe, hspLe, hoffLe, hfsLen, hbsLen,
+                htsLen, hFsWf, hBsWf, hBsBnd, hQ, hml1, hml64, hnvLe, hmfLe, hmdLe, hmf1, hmd1,
+                hssEq, hfstrEq, hcapEq, hastrEq, hmaxFBnd, hFail0, hms1Eq, hbaseLt32, hbaseEq,
+                hbaseBnd]
               let kind := fs[idBv.toNat * fstr]'(by omega)
               simp only [show fs[(baseBv * 8#64).toNat / 8]'(by rw [hb0]; omega) = kind from by
                 simp only [hb0]; rfl]
@@ -2407,11 +2164,12 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                 simpa only [Nat.zero_mul, Nat.add_zero] using hIdWf 0 (by omega)
               have hCWf : sbnSlotWf fs (idBv.toNat * fstr + 1 + ss) maxLimbs := by
                 simpa only [Nat.one_mul] using hIdWf 1 (by omega)
+              rw [← hkZero]; clear hkZero
               refine lia_unsat_bn_zero_loop (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆
                   array64 bstack bs ⋆ array64 tmp ts ⋆ R) (nVarsBv := ms.getD 0 0#64)
                 (baseBv := baseBv) (ssBv := ms.getD 6 0#64) rfl hnvLe hml1 hml64 hssEq rfl
-                hfstrEq (by omega) hmfLe hbaseEq hfsLen (br_sep_unsat_zloop hm1)
-                (hFail0 ms1 fs ts m1 (by omega) rfl rfl (br_sep_unsat_fail1 hm1)) ?_
+                hfstrEq (by omega) hmfLe hbaseEq hfsLen (by fperm hm1)
+                (hFail0 ms1 fs ts m1 (by omega) rfl rfl (by fperm hm1)) ?_
               intro hVZero
               have hCoeffsZero : ∀ u (hu : u < (decodeBnFact fs nVars ss fstr
                     idBv.toNat).coeffs.length),
@@ -2451,14 +2209,14 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                                 R) (ms := ms) (ms1 := ms1) (mJ := mJ) (spBv := ms.getD 3 0#64)
                               (fstrBv := ms.getD 7 0#64) (by omega) hnvLe hml1 hml64 hssEq hfstrEq
                               hspPos hspLe hmdLe hidLt hnfLe hmfLe rfl rfl rfl hfsLen hbsLen hFsWf
-                              hBsWf hBsBnd.1 hContra (br_sep_unsat_pop_in hmJ)
+                              hBsWf hBsBnd.1 hContra (by fperm hmJ)
                               fun savedNBv mp3 fs' m3 hsnEq hsnLt hmp3Len hfs'Len hm3 hmp3Eq hFsWf'
                               hPopSem => ?_
                             have hmp3Eq' : mp3 = ((ms.set 10 (ms.getD 10 0#64 + 1#64)).set 1
                                 (savedNBv + 1#64)).set 3 (ms.getD 3 0#64 - 1#64) := by
                               rw [hmp3Eq, hms1Eq]
                             refine hQ 1#64 mp3 fs' ts' m3 (Or.inr (Or.inl rfl)) hmp3Len hfs'Len
-                              hts'Len (br_sep_unsat_pop_done hm3) (fun _ => ?_)
+                              hts'Len (by fperm hm3) (fun _ => ?_)
                               (fun h => absurd h (by decide))
                             have ⟨_, hCfg, hmp1, hmp3s', hmp10'⟩ := bn_meta_pop_set13 ms ms1
                               savedNBv hmsLen (by omega) (by omega) hspPos
@@ -2487,10 +2245,10 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                         (ptr_off_add3 facts baseBv (1 : BitVec 64) (ms.getD 6 0#64)
                           (idBv.toNat * fstr) 1 ss hbaseEq rfl rfl (by omega)) (ptr_off_add1 tmp
                           tsBv tstr htsBv (by omega)) hDWf hCWf hFactKind hCoeffsZero
-                          (br_sep_unsat_contra hm1)
+                          (by fperm hm1)
                         (fun ts' m' hl hm' => hFail0 ms1 fs ts' m' (by omega) rfl hl
-                          (br_sep_unsat_done hm'))
+                          (by fperm hm'))
                         (fun ts' mJ hl hmJ hC => hJend () mJ ⟨ts', hl,
-                          br_sep_unsat_done hmJ, hC⟩)
+                          (by fperm hmJ), hC⟩)
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

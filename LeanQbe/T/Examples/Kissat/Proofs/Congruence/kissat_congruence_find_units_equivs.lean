@@ -20,6 +20,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_find_units_equivs`
@@ -34,13 +36,15 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
+set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -55,154 +59,19 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 
-private noncomputable def fueUnLet64 (v : BitVec 64) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .let_ (ts := [Ty.bits 64]) _ k => k (v, ())
-  | e => e
+private theorem wp_let_tail {α : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [i64]} {a : α} (h : ∀ k, a = k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m :=
+  h a rfl
 
-private noncomputable def fueUnLet32 (v : BitVec 32) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .let_ (ts := [Ty.bits 32]) _ k => k (v, ())
-  | e => e
-
-private noncomputable def fueUnLet8 (v : BitVec 8) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .let_ (ts := [Ty.bits 8]) _ k => k (v, ())
-  | e => e
-
-private noncomputable def fueUnLetBool (v : Bool) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .let_ (ts := [.bool]) _ k => k (v, ())
-  | e => e
-
-private noncomputable def fueUnLoad64 (v : BitVec 64) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .load (Ty.bits 64) _ k => k v
-  | e => e
-
-private noncomputable def fueUnLoad32 (v : BitVec 32) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .load (Ty.bits 32) _ k => k v
-  | e => e
-
-private noncomputable def fueUnLoad8 (v : BitVec 8) :
-    Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .load (Ty.bits 8) _ k => k v
-  | e => e
-
-private noncomputable def fueJnzT : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .jnz _ t _ => t
-  | e => e
-
-private noncomputable def fueJnzF : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
-  | .jnz _ _ f => f
-  | e => e
-
-private noncomputable def fueAfterPrologue
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
-    Expr Val Cont [Ty.bits 64] :=
-  fueUnLoad64 pFlags <| fueUnLet64 0#64 <|
-  fueUnLoad64 pTmp <| fueUnLet64 0#64 <|
-  fueUnLoad64 pVals <| fueUnLet64 0#64 <|
-  fueUnLoad64 pLm <| fueUnLet64 0#64 <|
-  fueUnLoad64 pWstk <| fueUnLet64 0#64 <|
-  fueUnLoad64 pWvec <| fueUnLet64 0#64 <|
-  fueUnLet64 nl <| fueUnLet64 1#64 <|
-  fueUnLoad64 cv <| fueUnLet64 0#64 <|
-  kissat_congruence_find_units_equivs_body Val Cont (hp, (ctrl_off, ()))
-
-private noncomputable def fuePass2Expr
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
-    Expr Val Cont [Ty.bits 64] :=
-  match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
-  | .group (sig := [[Ty.bits 64]]) blks _ =>
-    match blks ((fun _ _ => True), ()) with
-    | .cons b1 .nil =>
-      match b1 (0#64, ()) with
-      | .group (sig := [[]]) blks2 _ =>
-        match blks2 ((fun _ _ => True), ()) with
-        | .cons b2 .nil => b2 ()
-      | _ => .ret (.imm 0#64, ())
-  | _ => .ret (.imm 0#64, ())
-
-private noncomputable def fuePass2MarkExpr
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
-    (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32) (off0 end0 : BitVec 64) :
-    Expr Val Cont [Ty.bits 64] :=
-  let e_v := match fuePass2Expr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
-    | .group (sig := [[Ty.bits 64]]) blks _ =>
-      match blks (Jp2_l, ()) with
-      | .cons b1 .nil => b1 (v2, ())
-    | _ => .ret (.imm 0#64, ())
-  let e_chk := match e_v with
-    | .group (sig := [[]]) _ k => k ((fun _ _ => True), ())
-    | _ => .ret (.imm 0#64, ())
-  let e_act := fueJnzT <| fueUnLetBool true <| fueUnLoad64 0#64 <| fueUnLet64 0#64 <|
-    fueJnzT <| fueUnLetBool true e_chk
-  let e_fv := match e_act with
-    | .group (sig := [[]]) _ k => k ((fun _ _ => True), ())
-    | _ => .ret (.imm 0#64, ())
-  let e_fl := fueJnzF <| fueUnLetBool false <| fueUnLet32 0#32 <| fueUnLoad32 0#32 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 e_fv
-  let e_vl := fueJnzF <| fueUnLetBool false <| fueUnLet32 0#32 <| fueUnLet32 0#32 <|
-    fueUnLet8 0#8 <| fueUnLoad8 0#8 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 e_fl
-  let e_lit := fueUnLet32 lit2 <| fueUnLet64 0#64 <| fueUnLet64 0#64 e_vl
-  let e_off := fueUnLet64 off0 <| fueUnLoad32 0#32 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 e_lit
-  fueUnLet64 end0 <| fueUnLet64 0#64 <| fueUnLoad32 0#32 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 e_off
-
-private noncomputable def fuePass2SceProj
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
-    (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32)
-    (off0 end0 off1 nend : BitVec 64) (Jc_p2 : Cont [Ty.bits 64, Ty.bits 64]) :
-    Expr Val Cont [Ty.bits 64] :=
-  let e_m := match fuePass2MarkExpr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags
-      Jp2_l v2 lit2 off0 end0 with
-    | .group (sig := [[Ty.bits 64, .bool]]) blks _ =>
-      match blks ((fun _ _ => True), ()) with
-      | .cons bm .nil => bm (0#64, (true, ()))
-    | _ => .ret (.imm 0#64, ())
-  let e_mex := fueJnzF <| fueUnLetBool false e_m
-  let e_jnz := match e_mex with
-    | .group (sig := [[Ty.bits 64, Ty.bits 64]]) _ k => k (Jc_p2, ())
-    | _ => .ret (.imm 0#64, ())
-  let e_nlit := fueUnLet32 0#32 <| fueJnzT e_jnz
-  let e_off1 := fueUnLet64 off1 <| fueUnLoad32 0#32 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 e_nlit
-  fueUnLet64 nend <| fueUnLet64 0#64 <| fueUnLoad32 0#32 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 e_off1
-
-private noncomputable def fuePass1BodyExpr
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
-    (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) : Expr Val Cont [Ty.bits 64] :=
-  match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
-  | .group (sig := [[Ty.bits 64]]) blks _ =>
-    match blks (Jp1, ()) with
-    | .cons b1 .nil =>
-      match b1 (v1, ()) with
-      | .group (sig := [[]]) _ body => body (Jp2, ())
-      | _ => .ret (.imm 0#64, ())
-  | _ => .ret (.imm 0#64, ())
-
-private noncomputable def fuePass1SgnExpr
-    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
-    (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) (Jc1 : Cont []) :
-    Expr Val Cont [Ty.bits 64] :=
-  let e_v := fueJnzT <| fueUnLetBool true <|
-    fuePass1BodyExpr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags Jp1 Jp2 v1
-  let e_inc := fueJnzT <| fueUnLetBool true <| fueUnLoad64 0#64 <| fueUnLet64 0#64 e_v
-  let e_fv := match e_inc with
-    | .group (sig := [[]]) _ k => k (Jc1, ())
-    | _ => .ret (.imm 0#64, ())
-  let e_fl := fueJnzF <| fueUnLetBool false <| fueUnLet32 0#32 <| fueUnLoad32 0#32 <|
-    fueUnLet64 0#64 <| fueUnLet64 0#64 e_fv
-  fueJnzF <| fueUnLetBool false <| fueUnLet32 0#32 <| fueUnLet32 0#32 <|
-    fueUnLet8 0#8 <| fueUnLoad8 0#8 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
-    fueUnLet64 0#64 e_fl
+private c0_subexpr_slice! fuePrologueSlice from kissat_congruence_find_units_equivs_body at []
+  cut [kAfter at [to_loop]]
+private c0_subexpr! fueAfterPrologue from kissat_congruence_find_units_equivs_body at [to_loop]
+private c0_subexpr! fuePass2Expr from fueAfterPrologue at [body 0, body 0]
+private c0_subexpr! fuePass2MarkExpr from fuePass2Expr at [to_loop 2]
+private c0_subexpr! fuePass2SceProj from fuePass2MarkExpr at [to_loop 2]
+private c0_subexpr! fuePass1BodyExpr from fueAfterPrologue at [body 0, entry]
+private c0_subexpr! fuePass1SgnExpr from fuePass1BodyExpr at [to_loop]
 
 private theorem fue_sort_u32_tmp_ok {F_cur : List (List Nat)} {cv v2 n : Nat}
     {tmp tmp' : List (BitVec 32)} (hn_le : n ≤ tmp.length)
@@ -238,7 +107,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
     {off0 sz0 off1 sz1 : Nat}
     {off1_bv nend_bv nlits_bv off0_bv end0_bv : BitVec 64} {lit2_bv : BitVec 32}
     {lm' : List (BitVec 8)} {R : Mem 64 → Prop} {mm : Mem 64}
-    {Q : Post [i64]} {X : XPost} {Jp2_l : Cont [i64]} {Jc_p2 : Cont [i64, i64]}
+    {Q : Post [i64]} {X : XPost} {Jc_p2 : Cont [i64, i64]}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
@@ -262,9 +131,9 @@ private theorem fue_p2_sce_wp (Γ : Env)
     (hpref : FueMarkPrefix vp2p.watch_stk off0 (off0 + sz0) hp2p.max_vars.toNat
       hp2p.cur_vars.toNat (2 * v2.toNat) (fun l => v2.toNat < l / 2) F_cur lm')
     (hmm : (Eq (hp2p.At hp) ⋆ fue_watch_mem h vp2p lm' vp2p.tmp_lits ⋆ R) mm) :
-    wp Γ Q X (fuePass2SceProj hp ctrl_off h.cur_vars nlits_bv h.watch_vec h.watch_stk
-      h.lit_mark h.values h.tmp_lits h.flags Jp2_l v2 lit2_bv off0_bv end0_bv
-      off1_bv nend_bv Jc_p2) mm := by
+    wp Γ Q X (fuePass2SceProj hp ctrl_off h.cur_vars nlits_bv h.watch_stk
+      h.lit_mark h.tmp_lits v2 lit2_bv off0_bv end0_bv (Jc_p2, ())
+      off1_bv nend_bv) mm := by
   have hmx2 := hst2p.coreSt.core.bounds.max_vars_lt
   have hwc2 := hst2p.coreSt.core.bounds.wcap_lt
   unfold dimacsBound at hmx2 hwc2
@@ -273,8 +142,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
     hst2p.coreSt.arr_lens .watch_stk (by decide)
   have htmp2_len : vp2p.tmp_lits.length = hp2p.max_vars.toNat :=
     hst2p.coreSt.arr_lens .tmp_lits (by decide)
-  unfold fuePass2SceProj fuePass2MarkExpr fuePass2Expr fueAfterPrologue
-    fueUnLoad64 fueUnLoad32 fueUnLoad8 fueUnLet64 fueUnLet32 fueUnLet8 fueUnLetBool fueJnzT fueJnzF
+  unfold fuePass2SceProj
   refine wp_loop_inv (FueS2Inv hp F_cur h hp2p vp2p v2 off0 sz0 off1 sz1 R)
     (fun xs _ => off1 + sz1 - xs.1.toNat) ?_ ?_
   · intro Js2 hJs2
@@ -388,20 +256,9 @@ private theorem fue_p2_sce_wp (Γ : Env)
                               refine ⟨tmp_s.set mcnt.toNat ot, by rw [List.length_set, htmps],
                                 by rw [hmc1]; omega,
                                 fun k hk => fue_s2_tmp_set hmc_lt hot_lt hle_eq htmp_eq k
-                                  (by rwa [hmc1] at hk),
-                                ?_⟩
-                              rw [show ot ^^^ 1#32 =
-                                    1#32 ^^^ 2147483647#32 &&& vp2p.watch_stk[is2.toNat] by
-                                  simp [ot, BitVec.xor_comm, BitVec.and_comm],
-                                show ot = 2147483647#32 &&& vp2p.watch_stk[is2.toNat] by
-                                  simp [ot, BitVec.and_comm]]
-                              exact sep_cast hm2 (by ac_rfl)
+                                  (by rwa [hmc1] at hk), by fperm hm2⟩
                       · ftactic =>
-                          refine ⟨tmp_s, htmps, hmc_le, htmp_eq, ?_⟩
-                          rw [show ot ^^^ 1#32 =
-                                1#32 ^^^ 2147483647#32 &&& vp2p.watch_stk[is2.toNat] by
-                              simp [ot, BitVec.xor_comm, BitVec.and_comm]]
-                          exact sep_cast hpk_mem (by ac_rfl)
+                          exact ⟨tmp_s, htmps, hmc_le, htmp_eq, by fperm hpk_mem⟩
               · ftactic => exact ⟨lm_s, tmp_s, hlms, htmps, hmc_le, hpref_s, htmp_eq, hms⟩
               · ftactic => exact ⟨lm_s, tmp_s, hlms, htmps, hmc_le, hpref_s, htmp_eq, hms⟩
       · ftactic =>
@@ -470,7 +327,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
                             fueClear_step_bin_set0 hpref_c (List.getElem?_eq_getElem hic_len),
                             ?_⟩
                           rw [hand_mod]
-                          exact sep_cast hpk_mem (by ac_rfl)
+                          fperm hpk_mem
                       · ftactic =>
                           exact ⟨lm_c, hlmc, fueClear_step_bin_skip hpref_c
                             (List.getElem?_eq_getElem hic_len) (by
@@ -556,41 +413,18 @@ private theorem fue_p2_sce_wp (Γ : Env)
                             rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
                             exact ⟨heq, veq, hste, hmeq⟩
                   · intro Jsort hJsort
-                    unfold fue_watch_mem at hmc2_base
-                    let R_sort : Mem 64 → Prop :=
-                      Eq (hp2p.At hp) ⋆
-                        ArrSet h (List.filter (fun x => decide ¬x ∈ fueWatchTags)
-                          congFindUnitsArrs) vp2p ⋆
-                        array (t := i8) h.lit_mark lm_c ⋆
-                        array (t := i32) h.watch_stk vp2p.watch_stk ⋆
-                        array (t := i32) h.watch_vec vp2p.watch_vec ⋆ R
                     sym =>
                       fsteps_nogrp
+                      · fcall! hSort
+                        fsteps_nogrp
+                        tactic =>
+                          rename_i _ _ tmp_s' _ hlen' hperm' _
+                          exact ⟨tmp_s', by rw [hlen', htmps],
+                            fue_sort_u32_tmp_ok (by omega) hperm' htmp_eq, by fperm⟩
                       · ftactic =>
-                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
-                          have hmc_tr : (mcnt.setWidth 32).toNat = mcnt.toNat :=
-                            Proofs.Common.bv64_setWidth32_toNat (by omega)
-                          refine ⟨tmp_s, R_sort, by rw [hmc_tr, htmps]; omega, ?_, ?_⟩
-                          · dsimp only [R_sort]
-                            exact sep_cast hmc2_base (by
-                              simp only [sep_assoc]
-                              rw [← sep_assoc (array (t := i8) h.lit_mark lm_c)
-                                (array (t := i32) h.tmp_lits tmp_s),
-                                sep_comm (array (t := i8) h.lit_mark lm_c)]
-                              ac_rfl)
-                          · intro tmp_s' m' hlen' hperm' _ hm'
-                            rw [hmc_tr] at hperm'
-                            dsimp only [R_sort] at hm'
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                exact ⟨tmp_s', by rw [hlen', htmps],
-                                  fue_sort_u32_tmp_ok (by omega) hperm' htmp_eq,
-                                  sep_cast hm' (by ac_rfl)⟩
+                          exact ⟨tmp_s, htmps, htmp_eq, by fperm hmc2_base⟩
                       · ftactic =>
-                          exact ⟨tmp_s, htmps, htmp_eq, sep_cast hmc2_base (by ac_rfl)⟩
-                      · ftactic =>
-                          exact ⟨tmp_s, htmps, htmp_eq, sep_cast hmc2_base (by ac_rfl)⟩
+                          exact ⟨tmp_s, htmps, htmp_eq, by fperm hmc2_base⟩
 
 private theorem fue_p2_mark_wp (Γ : Env)
     (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
@@ -632,7 +466,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
       vp2p.arena vp2p.watch_stk (2 * v2.toNat + 1) off1 sz1)
     (hmp2p_w : (Eq (hp2p.At hp) ⋆ fue_watch_mem h vp2p vp2p.lit_mark vp2p.tmp_lits ⋆ R) mp2) :
     wp Γ Q X (fuePass2MarkExpr hp ctrl_off h.cur_vars nlits_bv h.watch_vec h.watch_stk h.lit_mark
-      h.values h.tmp_lits h.flags Jp2_l v2 lit2_bv off0_bv end0_bv) mp2 := by
+      h.tmp_lits (Jp2_l, ()) v2 lit2_bv off0_bv end0_bv) mp2 := by
   have hmx2 := hst2p.coreSt.core.bounds.max_vars_lt
   have hwc2 := hst2p.coreSt.core.bounds.wcap_lt
   unfold dimacsBound at hmx2 hwc2
@@ -655,8 +489,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
     ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
-  unfold fuePass2MarkExpr fuePass2Expr fueAfterPrologue
-    fueUnLoad64 fueUnLoad32 fueUnLoad8 fueUnLet64 fueUnLet32 fueUnLet8 fueUnLetBool fueJnzT fueJnzF
+  unfold fuePass2MarkExpr
   refine wp_loop_inv (FueM2Inv hp F_cur h hp2p vp2p v2 off0 sz0 R)
     (fun (im2, _, _) _ => off0 + sz0 - im2.toNat) ?_ ?_
   · intro Jm2 hJm2
@@ -724,7 +557,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
                   subst hpk_eq
                   refine ⟨lm'.set (vp2p.watch_stk[im2.toNat].toNat % 2 ^ 31) 1#8,
                     by rw [List.length_set, hlml], ?_, fun hf => Bool.noConfusion hf,
-                    sep_cast hpk_mem (by ac_rfl)⟩
+                    by fperm hpk_mem⟩
                   rw [← hand_mod]
                   exact fueMarkPrefix_set hpref him_lo (List.getElem?_eq_getElem hi_len)
                     ‹_› hot_lt hcv2_le hot_div hent_b 1#8
@@ -763,7 +596,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact fue_p2_sce_wp (Jp2_l := Jp2_l) (lit2_bv := lit2_bv) Γ hSort hEval hQ
+                  exact fue_p2_sce_wp (lit2_bv := lit2_bv) Γ hSort hEval hQ
                     (fun xs m ⟨hst, vst, hst_s, hm_s⟩ =>
                       hJc_p2 xs m ⟨hst, vst, hst_s, hm_s⟩)
                     hst2p hcfg2 hlit2_nat (by omega)
@@ -794,7 +627,7 @@ private theorem fue_p2_wp (Γ : Env)
     (hmp2 : (Eq (hp2.At hp) ⋆ ArrSet hp2 congFindUnitsArrs vp2 ⋆ R) mp2_0) :
     wp Γ Q X (fuePass2Expr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
       h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags) mp2_0 := by
-  unfold fuePass2Expr fueAfterPrologue fueUnLoad64 fueUnLet64
+  unfold fuePass2Expr
   let I_p2 : Tup Val [i64] → Mem 64 → Prop := fun xs mp2 =>
     ∃ hp2p vp2p,
       FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2p vs0 vp2p ∧
@@ -997,7 +830,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp1 : FullHdr} {vs0 vp1 : ArrVals} {v1 : BitVec 64}
     {R : Mem 64 → Prop} {mp1 : Mem 64}
-    {Q : Post [i64]} {X : XPost} {Jp1 : Cont [i64]} {Jp2 : Cont []} {Jc1 : Cont []}
+    {Q : Post [i64]} {X : XPost} {Jp1 : Cont [i64]}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
@@ -1012,8 +845,8 @@ private theorem fue_p1_sgn_wp (Γ : Env)
     (hst1 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1 vs0 vp1)
     (hv1_lt_h : v1.toNat < h.cur_vars.toNat)
     (hmp1 : (Eq (hp1.At hp) ⋆ ArrSet hp1 congFindUnitsArrs vp1 ⋆ R) mp1) :
-    wp Γ Q X (fuePass1SgnExpr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
-      h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags Jp1 Jp2 v1 Jc1) mp1 := by
+    wp Γ Q X (fuePass1SgnExpr hp (h.cur_vars <<< (1 : Nat))
+      h.watch_vec h.watch_stk h.lit_mark h.values (Jp1, ()) v1) mp1 := by
   let I_sgn : Tup Val [i64] → Mem 64 → Prop := fun xs ms =>
     ∃ hs vs_s, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hs vs0 vs_s ∧
       xs.1.toNat ≤ 2 ∧
@@ -1021,8 +854,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
     ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
-  unfold fuePass1SgnExpr fuePass1BodyExpr fueAfterPrologue
-    fueUnLoad64 fueUnLoad32 fueUnLoad8 fueUnLet64 fueUnLet32 fueUnLet8 fueUnLetBool fueJnzT fueJnzF
+  unfold fuePass1SgnExpr
   refine wp_loop_inv I_sgn (fun xs _ => 2 - xs.1.toNat) ?_ ?_
   · intro Jsgn hJsgn
     sym =>
@@ -1212,7 +1044,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                                       (List.getElem?_eq_getElem hic_len),
                                     ?_⟩
                                   rw [hand_mod]
-                                  exact sep_cast hpk_mem (by ac_rfl)
+                                  fperm hpk_mem
                               · ftactic =>
                                   exfalso
                                   have hcv_h := congrArg BitVec.toNat hss.coreSt.hdr.cur_vars
@@ -1380,7 +1212,7 @@ private theorem fue_p1_sgn_wp (Γ : Env)
                                     exact fueMarkPrefix_set hpref him_lo
                                       (List.getElem?_eq_getElem hi_len) ‹_› hot_lt hcvs_le trivial
                                       hent_b 1#8
-                                  · exact sep_cast hpk_mem (by ac_rfl)
+                                  · fperm hpk_mem
                               · ftactic =>
                                   exfalso
                                   have hcv_h := congrArg BitVec.toNat hss.coreSt.hdr.cur_vars
@@ -1432,8 +1264,8 @@ private theorem fue_p1_wp (Γ : Env)
     (hst1 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1 vs0 vp1)
     (_hv1_le : v1.toNat ≤ hp1.cur_vars.toNat)
     (hmp1 : (Eq (hp1.At hp) ⋆ ArrSet hp1 congFindUnitsArrs vp1 ⋆ R) mp1) :
-    wp Γ Q X (fuePass1BodyExpr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
-      h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags Jp1 Jp2 v1) mp1 := by
+    wp Γ Q X (fuePass1BodyExpr hp h.cur_vars (h.cur_vars <<< (1 : Nat))
+      h.watch_vec h.watch_stk h.lit_mark h.values h.flags (Jp1, ()) v1 (Jp2, ())) mp1 := by
   have hmxs := hst1.coreSt.core.bounds.max_vars_lt
   unfold dimacsBound at hmxs
   have hcv_le := hst1.coreSt.core.bounds.cur_vars_le
@@ -1445,7 +1277,7 @@ private theorem fue_p1_wp (Γ : Env)
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
     ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
-  unfold fuePass1BodyExpr fueAfterPrologue fueUnLoad64 fueUnLet64
+  unfold fuePass1BodyExpr
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -1478,7 +1310,7 @@ private theorem fue_p1_wp (Γ : Env)
                 exact ⟨hp1, vp1, hst1, hmp1⟩
             · ftactic =>
                 rw [← fue_carve_fv, ArrSet.congr_hdr hcfg1] at hmp1
-                exact fue_p1_sgn_wp (Jp2 := Jp2) (Jc1 := Jc1) Γ hAddUnit hUnit hQ
+                exact fue_p1_sgn_wp Γ hAddUnit hUnit hQ
                   (fun ys m' hdec hy => ihp1 ys m' hdec hy)
                   hst1 ‹BitVec.toNat v1 < h.cur_vars.toNat› hmp1
     · ftactic => exact ⟨hp1, vp1, hst1, hmp1⟩
@@ -1503,10 +1335,13 @@ public theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
     ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
-  unfold Func.wp kissat_congruence_find_units_equivs_body
+  fsplit_wp fuePrologueSlice_eq
+  refine wp_let_tail fun kAfter hkAfter => ?_
+  unfold fuePrologueSlice
   sym =>
     fsteps_nogrp
     ftactic =>
+      rw [← hkAfter]; clear hkAfter
       refine wp_loop_inv I_p1 (fun xs _ => h.cur_vars.toNat - xs.1.toNat) ?_ ?_
       · intro Jp1 hJp1
         sym =>
