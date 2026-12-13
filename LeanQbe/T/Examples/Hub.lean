@@ -1748,6 +1748,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesRel
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesStream
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemWaitHelpers

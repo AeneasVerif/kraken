@@ -24,14 +24,25 @@ scheduling assumption satisfied by the independently clock-gated RTL (`bio_bdma.
 - `BioEvent.host act`: host APB actions (`SFR_CTRL` enable/restart, imem load/write when
   disabled, FIFO push/pop/clear, event set/clear, FIFO-event/filter/GPIO/IRQ config).
 
-Why arbitrary interleaving is the weakest sound scheduling assumption:
+Why arbitrary interleaving is the natural scheduling abstraction (and its exact scope):
 Each of the four BIO cores runs behind its own ICG clock gate (`core_clk[j]` gated by
 `~stall[j]`, `bio_bdma.sv:1867`), has its own fractional quantum divider (`QDIV0..3`) or
 external pin clock, takes variable `aclk` counts per instruction (3–5+ cycles, longer for
 `MUL*` and BDMA transactions arbitrated across cores), and can stall indefinitely on FIFOs,
 events, or quantums. Therefore no fixed round-robin or lockstep ratio holds between
-instruction retirements of distinct cores; any safety property proved under arbitrary
-`BioEvent` interleaving transfers directly to all hardware schedules.
+instruction retirements of distinct cores.
+
+**Transfer scope (`ERRATA.md` E9, E10, E15, E16; `BioMachine.lean` §4):**
+Safety properties proved under arbitrary `BioEvent` interleaving apply to hardware schedules
+satisfying the `BioMachine.lean` §4 preconditions:
+1. Executed instructions satisfy Tier-1 `bioRefinableInstr` (and `DeviceSafeIllegal` on traps,
+   E16).
+2. Single-writer contention freedom per `aclk` edge: no two simultaneous writers to the same
+   FIFO (E9.1), no simultaneous multi-core/host read contention on the same FIFO (E9.5), at
+   most one `event_set` writer and one `event_clr` writer across `{host_p, core 0..3}` (E10),
+   and no simultaneous set/clear tie on the same GPIO or event bit (E10).
+3. `HostAction.setCoreCtrl` restarts (`restart[j] = 1`) apply to enabled cores that receive at
+   least one un-stalled `core_clk[j]` edge during the `a_restart[j]` pulse (E15).
 -/
 
 set_option autoImplicit false
@@ -69,7 +80,9 @@ all cores disabled (`en_sync = 0`), `pc = 0`, `x2 = 0xFFF`, `gpioMask = 0xFFFF_F
 /-- Specification-level host-side APB actions on the BIO subsystem. -/
 inductive HostAction where
   /-- Write `SFR_CTRL` (`0x00`): update enable bits `en[3:0]` and pulse `restart[3:0]`.
-  Per `bio_bdma.sv:1969` (E8), `restart[j] = 1` resets BOTH core `j` AND FIFO `j`. -/
+  Per `bio_bdma.sv:1969` (E8), `restart[j] = 1` resets BOTH core `j` AND FIFO `j`.
+  Note (`ERRATA.md` E15): in silicon `picorv32` reset is synchronous on ICG-gated `core_clk[j]`,
+  so full `c.reset` requires `en[j] = 1` and an un-stalled edge during `a_restart[j]`. -/
   | setCoreCtrl (en : BitVec 4) (restart : BitVec 4)
   /-- Write one 32-bit word to core `cid`'s 4 KiB RAM (`apbs_imem[cid]`).
   Ignored when `coreEnabled cid = true` (`bio_bdma.sv:1738`, imem exclusion). -/
