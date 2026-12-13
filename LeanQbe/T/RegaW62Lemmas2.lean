@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.RegaW62Lemmas
 import LeanQbe.T.RegaProofKit
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Wave 6.2-A Checked Lowering Proofs Part 2 (`T.RegaW62Lemmas2`)
@@ -627,7 +629,7 @@ private theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w}
     simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl⟩
     obtain ⟨vb, vi, hmb, hmi, rfl⟩ := hOk.1 vy hmy
     exact ⟨vb, .var vi, hmb, .var hmi, by dsimp only [RmwOp.eval, Arg.val]; simp⟩
-  | binVarVar w' op' a b =>
+  | binVarVar w' op' a b | andVarVar w' a b =>
     dsimp only [rmwFact] at hf
     by_cases hw : w' = w
     · subst hw; rw [ite_eq_left (Nat.beq_eq.mpr rfl)] at hf
@@ -635,23 +637,7 @@ private theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w}
       obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
       exact ⟨va, .var vb, hma, .var hmb, rfl⟩
     · rw [ite_eq_right (fun h => hw (Nat.beq_eq.mp h))] at hf; cases hf
-  | binVarImm w' op' a c =>
-    dsimp only [rmwFact] at hf
-    by_cases hw : w' = w
-    · subst hw; rw [ite_eq_left (Nat.beq_eq.mpr rfl)] at hf
-      simp only [Option.some.injEq, Prod.mk.injEq] at hf; rcases hf with ⟨rfl, rfl, rfl⟩
-      obtain ⟨va, hma, rfl⟩ := hOk.2 vy hmy
-      exact ⟨va, .imm (c.setWidth w'), hma, .imm _, rfl⟩
-    · rw [ite_eq_right (fun h => hw (Nat.beq_eq.mp h))] at hf; cases hf
-  | andVarVar w' a b =>
-    dsimp only [rmwFact] at hf
-    by_cases hw : w' = w
-    · subst hw; rw [ite_eq_left (Nat.beq_eq.mpr rfl)] at hf
-      simp only [Option.some.injEq, Prod.mk.injEq] at hf; rcases hf with ⟨rfl, rfl, rfl⟩
-      obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
-      exact ⟨va, .var vb, hma, .var hmb, rfl⟩
-    · rw [ite_eq_right (fun h => hw (Nat.beq_eq.mp h))] at hf; cases hf
-  | andVarImm w' a c =>
+  | binVarImm w' op' a c | andVarImm w' a c =>
     dsimp only [rmwFact] at hf
     by_cases hw : w' = w
     · subst hw; rw [ite_eq_left (Nat.beq_eq.mpr rfl)] at hf
@@ -808,16 +794,13 @@ private theorem mulLea1Scale32_ok {c : BitVec 32} {sc : AddrScale}
     vx + (vx <<< sc.shift) = vx * c := by
   dsimp only [mulLea1Scale32?] at h
   by_cases hc3 : c = 3#32
-  · subst hc3; cases h
-    dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+  · subst hc3; cases h; dsimp only [AddrScale.shift]; wnf_omega
   · rw [ite_eq_right (fun e => hc3 (beq_iff_eq.mp e))] at h
     by_cases hc5 : c = 5#32
-    · subst hc5; cases h
-      dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+    · subst hc5; cases h; dsimp only [AddrScale.shift]; wnf_omega
     · rw [ite_eq_right (fun e => hc5 (beq_iff_eq.mp e))] at h
       obtain ⟨hc9, rfl⟩ := ite_some_none_eq_some h
-      obtain rfl := beq_iff_eq.mp hc9
-      dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+      obtain rfl := beq_iff_eq.mp hc9; dsimp only [AddrScale.shift]; wnf_omega
 
 private theorem mulLea2Scales_ok {w : Nat} {c64 : BitVec 64} {sc1 sc2 : AddrScale}
     (h : mulLea2Scales? w c64 = some (sc1, sc2)) (vx : BitVec w) :
@@ -827,30 +810,28 @@ private theorem mulLea2Scales_ok {w : Nat} {c64 : BitVec 64} {sc1 sc2 : AddrScal
   · subst hw32; rw [ite_eq_left (Nat.beq_eq.mpr rfl)] at h
     by_cases hc6 : c64.setWidth 32 = 6#32
     · rw [ite_eq_left (beq_iff_eq.mpr hc6)] at h; cases h; rw [hc6]
-      dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+      dsimp only [AddrScale.shift]; wnf_omega
     · rw [ite_eq_right (fun e => hc6 (beq_iff_eq.mp e))] at h
       by_cases hc10 : c64.setWidth 32 = 10#32
       · rw [ite_eq_left (beq_iff_eq.mpr hc10)] at h; cases h; rw [hc10]
-        dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+        dsimp only [AddrScale.shift]; wnf_omega
       · rw [ite_eq_right (fun e => hc10 (beq_iff_eq.mp e))] at h
         obtain ⟨hc12, he⟩ := ite_some_none_eq_some h
         rcases Prod.mk.inj he with ⟨rfl, rfl⟩; rw [beq_iff_eq.mp hc12]
-        dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+        dsimp only [AddrScale.shift]; wnf_omega
   · rw [ite_eq_right (fun e => hw32 (Nat.beq_eq.mp e))] at h
     obtain ⟨hw64, h⟩ := ite_opt_eq_some h
     obtain rfl := Nat.beq_eq.mp hw64
     simp only [BitVec.setWidth_eq] at *
     by_cases hc6 : c64 = 6#64
-    · subst hc6; cases h
-      dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+    · subst hc6; cases h; dsimp only [AddrScale.shift]; wnf_omega
     · rw [ite_eq_right (fun e => hc6 (beq_iff_eq.mp e))] at h
       by_cases hc10 : c64 = 10#64
-      · subst hc10; cases h
-        dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+      · subst hc10; cases h; dsimp only [AddrScale.shift]; wnf_omega
       · rw [ite_eq_right (fun e => hc10 (beq_iff_eq.mp e))] at h
         obtain ⟨hc12, he⟩ := ite_some_none_eq_some h
         rcases Prod.mk.inj he with ⟨rfl, rfl⟩; obtain rfl := beq_iff_eq.mp hc12
-        dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+        dsimp only [AddrScale.shift]; wnf_omega
 
 private theorem setWidth_signExtend_64_self {w : Nat} (hw : w = 32 ∨ w = 64) (v : BitVec w) :
     (v.signExtend 64).setWidth w = v := by
@@ -1046,8 +1027,7 @@ private theorem emitLea2Mul_ok {w k : Nat} {rx : T.Reg} {sc1 sc2 : AddrScale}
       subst hsc2
       simp only [beq_self_eq_true, ↓reduceIte] at hl2
       have h2 : vt + (vt <<< AddrScale.s1.shift) = vt <<< AddrScale.s2.shift := by
-        rcases hw with rfl | rfl <;>
-          (dsimp only [AddrScale.shift]; simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega)
+        rcases hw with rfl | rfl <;> (dsimp only [AddrScale.shift]; wnf_omega)
       have hrv' : (if (some rd).isSome then vt else 0#w) + (vt <<< AddrScale.s1.shift) +
           disp.toBitVec.setWidth w = rv := by
         simp only [Option.isSome_some, ↓reduceIte, h2]
@@ -1330,7 +1310,7 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
       | _ => cases hgo
   cases code using OpCode.cases_addSub with
   | other _ hne => rw [tryMulAdd_tag h] at hne; cases hne
-  | add t =>
+  | add t | sub t =>
     dsimp only [tryMulAdd] at h
     cases t with
     | bits w =>
@@ -1354,43 +1334,15 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
           cases ha with | var hmaG => cases hb with | var hmbG =>
           rename_i va vb
-          dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_add] at hwp; dsimp only [lift2] at hwp
-          rcases orElse_eq_some hreg with h1 | h2
-          · exact runMulAddArm false rfl rfl hma hrdNS a b va vb hmaG hmbG
-              (by rw [BitVec.add_comm]; exact hwp) h1
-          · exact runMulAddArm false rfl rfl hma hrdNS b a vb va hmbG hmaG hwp h2
-      · refine tryMulLea_ok hw hA hargs hrdNS hwp hinf hlea
-          (fun hz s' h1 hm hfr => fin hz s' h1 hm
-            (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr))
-          (fun hz ht s' rvw hP hget hm hfr => by
-            subst ht; exact fin32 hz rfl rfl s' rvw hP hget hm hfr)
-    | _ => dsimp only at h; cases h
-  | sub t =>
-    dsimp only [tryMulAdd] at h
-    cases t with
-    | bits w =>
-      rcases dsts with ⟨d0, ⟨⟩⟩
-      cases d0 with | vec _ => dsimp only at h; cases h | gpr rd =>
-      dsimp only at h; obtain ⟨hnw, h⟩ := ite_none_eq_some h
-      have hw : w = 32 ∨ w = 64 := by
-        cases hb32 : Nat.beq w 32
-        · refine .inr ?_; simp [hb32, Nat.beq_eq] at hnw; exact hnw
-        · exact .inl (Nat.beq_eq.mp hb32)
-      have hrdNS : rd ∉ T.frame.scratch :=
-        hdg rd (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simp)
-      rcases orElse_eq_some h with hreg | hlea
-      · cases hma : T.gpr.mulAdd? with
-        | none => rw [hma] at hreg; cases hreg
-        | some mulAddFn =>
-          rw [hma] at hreg
-          rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
-          cases aa with | imm _ => dsimp only at hreg; cases hreg | var a =>
-          cases ba with | imm _ => dsimp only at hreg; cases hreg | var b =>
-          rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-          cases ha with | var hmaG => cases hb with | var hmbG =>
-          rename_i va vb
-          dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_sub] at hwp; dsimp only [lift2] at hwp
-          exact runMulAddArm true rfl rfl hma hrdNS b a vb va hmbG hmaG hwp hreg
+          dsimp only [vals, Arg.val] at hwp
+          first
+          | (rw [OpCode.wp_add] at hwp; dsimp only [lift2] at hwp
+             rcases orElse_eq_some hreg with h1 | h2
+             · exact runMulAddArm false rfl rfl hma hrdNS a b va vb hmaG hmbG
+                 (by rw [BitVec.add_comm]; exact hwp) h1
+             · exact runMulAddArm false rfl rfl hma hrdNS b a vb va hmbG hmaG hwp h2)
+          | (rw [OpCode.wp_sub] at hwp; dsimp only [lift2] at hwp
+             exact runMulAddArm true rfl rfl hma hrdNS b a vb va hmbG hmaG hwp hreg)
       · refine tryMulLea_ok hw hA hargs hrdNS hwp hinf hlea
           (fun hz s' h1 hm hfr => fin hz s' h1 hm
             (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr))

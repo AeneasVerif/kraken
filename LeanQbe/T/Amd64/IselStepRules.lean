@@ -591,10 +591,10 @@ macro "isel_x64_frame" : tactic =>
       repeat' first
         | done
         | rfl
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_xmm_of_ne _ (by intro e; simp_all)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_setLegacy_xmm_of_ne _ (by intro e; simp_all)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_avx_of_ne _ _ (by intro e; simp_all)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set512_of_ne _ (by intro e; simp_all)])
+        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_xmm_of_ne _ (by rintro rfl; simp at hvr)])
+        | (rw [LeanQbe.T.Amd64.RegZmms.get512_setLegacy_xmm_of_ne _ (by rintro rfl; simp at hvr)])
+        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_avx_of_ne _ _ (by rintro rfl; simp at hvr)])
+        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set512_of_ne _ (by rintro rfl; simp at hvr)])
         | grind
     · first
       | exact LeanQbe.T.Amd64.updFlags_maskAll _ _

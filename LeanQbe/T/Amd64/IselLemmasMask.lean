@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.Amd64.IselLemmas2
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # x64 Bitmask Select Proofs (`IselLemmasMask`)
@@ -24,7 +26,7 @@ abbrev SelectPost (z32 : Bool) (w : Width) (rd : Reg64) (want : BitVec w.bits)
   X64RegFrame s s' (rd :: x64Scratch) ∧
   s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ x64Mach.UpdFlags x64CondReads s s' clob
 
-theorem fallsTo_sbb_self_z (cw : Width) (hcw : cw = .W32 ∨ cw = .W64)
+private theorem fallsTo_sbb_self_z (cw : Width) (hcw : cw = .W32 ∨ cw = .W64)
     (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (insW cw (.sbb (.reg (regW cw rd)) (.reg (regW cw rd)))) s (fun s' =>
       let want : BitVec cw.bits := if s.status.cf then ~~~0#cw.bits else 0#cw.bits
@@ -35,11 +37,11 @@ theorem fallsTo_sbb_self_z (cw : Width) (hcw : cw = .W32 ∨ cw = .W64)
   rcases hcw with rfl | rfl
   · simp only [insW, regW, t_step_simp, Reg64s.set, Width.bits]
     refine hk _ ⟨_, _, ?_, ?_, rfl⟩
-    · cases s.status.cf <;> simp <;> bv_omega
-    · intro _; cases s.status.cf <;> simp <;> bv_omega
+    · cases s.status.cf <;> simp <;> wnf_omega
+    · intro _; cases s.status.cf <;> simp <;> wnf_omega
   · simp only [insW, regW, t_step_simp, Reg64s.set, Width.bits]
     refine hk _ ⟨_, _, ?_, (fun h => by cases h), rfl⟩
-    cases s.status.cf <;> simp <;> bv_omega
+    cases s.status.cf <;> simp <;> wnf_omega
 
 theorem wp_selectFlagMask_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
     (w : Width) (cc : CondCode) {ca cb : BitVec w.bits} {rd : Reg64} {c : List Instr}
