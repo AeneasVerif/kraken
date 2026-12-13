@@ -425,6 +425,8 @@ def lvalToDirectExpr? : CppLVal → Option CppExpr
 
 private def directFieldChainExpr? : CppExpr → Option (String × List String)
   | .var nm => some (nm, [])
+  | .unary .deref .thisExpr => some ("__this__", [])
+  | .arrow .thisExpr fld => some ("__this__", [fld])
   | .field b fld => (directFieldChainExpr? b).map fun (r, fs) => (r, fs ++ [fld])
   | _ => none
 
@@ -478,6 +480,8 @@ private partial def directElemChainExpr? (sym? : Option SymbolTable := none)
     (localTys : Std.HashMap String QualType := {}) (am? : Option MoveAliasMap := none) :
     CppExpr → Option (String × List String × Bool)
   | .var nm => some (nm, [], false)
+  | .unary .deref .thisExpr => some ("__this__", [], false)
+  | .arrow .thisExpr fld => some ("__this__", [fld], false)
   | .field b fld =>
     (directElemChainExpr? sym? encl? thisIsConst localTys am? b).map fun (r, fs, w) =>
       (r, fs ++ [fld], w)
@@ -565,6 +569,8 @@ private def unknownWildPrefixMatch (am : MoveAliasMap) (fk : String) : Bool :=
 partial def unwrapPtrArithRoot? (localTys : Std.HashMap String QualType := {}) :
     CppExpr → Option (String × Option Int)
   | .var nm => some (nm, some 0)
+  | .thisExpr => some ("__this__", some 0)
+  | .arrow .thisExpr fld => some (synthFieldKey "__this__" [fld], some 0)
   | .field b fld =>
     (directFieldChainExpr? (.field b fld)).map fun (r, fs) => (synthFieldKey r fs, some 0)
   | .binary .add l r =>
@@ -630,7 +636,8 @@ private def toDotRootKey : MoveConflictKey → MoveConflictKey
 /-- Expand a `MoveConflictKey` transitively through `refAliases`, `ptrAliases`, and `capAliases`
 using visited-set BFS that widens cyclic/deep roots soundly and reports `wasWidened = true`
 whenever field paths or offsets were truncated/widened. -/
-def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8)
+def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey)
+    (fuel : Nat := (am.refAliases.size + am.ptrAliases.size + am.capAliases.size + 4) * 6)
     (includeCap : Bool := true) : List MoveConflictKey × Bool := Id.run do
   let step (cur : MoveConflictKey) : List MoveConflictKey × Bool :=
     match cur with
@@ -825,7 +832,8 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
     widened := true
   return (seenList.toList, widened)
 
-private def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8)
+private def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey)
+    (fuel : Nat := (am.refAliases.size + am.ptrAliases.size + am.capAliases.size + 4) * 6)
     (includeCap : Bool := true) : List MoveConflictKey :=
   (expandConflictKeyWithWidened am k fuel includeCap).1
 
@@ -878,6 +886,7 @@ private partial def derefRootUnknownCore (env? : Option MoveEnv) (defaultUnk : B
   else if am.mayAliasUnknown.contains root ||
       (!defaultUnk && am.mayAliasUnknown.contains s!"{root}.*") ||
       unknownWildPrefixMatch am root then true
+  else if root == "__this__" then false
   else if hasTrackedPtrAlias am root then false
   else
     let checkRefs (base : String) (pathFlds : List String) : Bool :=
@@ -895,12 +904,15 @@ private partial def derefRootUnknownCore (env? : Option MoveEnv) (defaultUnk : B
 
 /-- True iff `root` (a pointer variable or synthetic `pb.p` / `r.p` field key) was explicitly
 marked unknown in `am.mayAliasUnknown` (or its owning struct was mutated via `"base.*"`). -/
-def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String) (fuel : Nat := 8) : Bool :=
+def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String)
+    (fuel : Nat := (am.refAliases.size + am.ptrAliases.size + am.capAliases.size + 4) * 6) :
+    Bool :=
   derefRootUnknownCore none false am root fuel
 
 /-- True iff `root` may alias an unknown address-taken local when consuming `std::move(*root)`. -/
 def derefRootMayBeUnknown (env : MoveEnv) (am : MoveAliasMap) (root : String)
-    (fuel : Nat := 8) : Bool :=
+    (fuel : Nat := (am.refAliases.size + am.ptrAliases.size + am.capAliases.size + 4) * 6) :
+    Bool :=
   derefRootUnknownCore (some env) true am root fuel
 
 partial def exprAccessKey? (localTys : Std.HashMap String QualType := {})
@@ -917,6 +929,7 @@ partial def exprAccessKey? (localTys : Std.HashMap String QualType := {})
   match e with
   | .var nm => some (.wholeVar nm)
   | .thisExpr => some (.wholeVar "__this__")
+  | .unary .deref .thisExpr => some (.wholeVar "__this__")
   | .unary .deref sub =>
     (unwrapPtrArithRoot? localTys sub).map fun (nm, off?) => .derefElem nm off? []
   | .arrow .thisExpr fld => some (.fieldPath "__this__" [fld])
@@ -1003,6 +1016,7 @@ mutual
     | .qualVar _ _ | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ => []
     | .var nm => expandConflictKey am (.wholeVar nm)
     | .thisExpr => [.wholeVar "__this__"]
+    | .unary .deref .thisExpr => expandConflictKey am (.wholeVar "__this__")
     | .unary .deref sub => derefReadKeys sub []
     | .unary _ s | .cast _ s | .staticCast _ s | .reinterpretCast _ s
     | .stdMove s | .optSome _ s | .expErr _ _ s => go s
@@ -1573,6 +1587,7 @@ mutual
         fks.any fun fk => derefRootExplicitlyUnknown am fk || !hasTrackedPtrAlias am fk
       (ks, unk, w)
     match e with
+    | .thisExpr => ([.wholeVar "__this__"], am.mayAliasUnknown.contains "__this__", false)
     | .unary .addrOf sub =>
       match directElemChainExpr? sym? encl? thisIsConst localTys (some am) sub with
       | some (r, segs, w) =>
@@ -1639,7 +1654,7 @@ mutual
             else .derefElem baseR baseOff? []
           | other => other)
         let hasUnk := widened || am.mayAliasUnknown.contains srcPtr ||
-          (!am.ptrAliases.contains srcPtr && !am.refAliases.contains srcPtr)
+          (srcPtr != "__this__" && !am.ptrAliases.contains srcPtr && !am.refAliases.contains srcPtr)
         (ks, hasUnk, widened)
       | none =>
         match e with
@@ -1697,7 +1712,7 @@ private def isBoringPtrAccessorMeth (meth : String) : Bool :=
   meth.endsWith "__back_ptr" || meth.endsWith "__cback_ptr"
 
 partial def qualTyNeedsMoveTrack (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 8) : Bool :=
+    (fuel : Nat := 12) : Bool :=
   if fuel == 0 then false
   else if stdTyIsMoveOnlyRaii sym qt then true
   else match qt.stripRef.ty with
