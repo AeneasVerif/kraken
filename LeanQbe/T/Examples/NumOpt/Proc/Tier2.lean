@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proc.Convex
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2SolveEntry
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Tier2DualGapComp
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
@@ -42,6 +43,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SolveCore
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SolveEntry
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2DualGapComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified Tier-2 `QbeUnit`, Postcondition & `QbeCallSpec` -/
@@ -524,7 +527,257 @@ public theorem bwen_vsolv_tier2_block_convergence_arena
     haBytes houtFit hWorkFit hngPos htolFin htolNN hMaxLt R hs0 hstar hsStar hH0 hH0nn hHead
     hFloor hBudget
 
-/-! ## 3. `#assert_std3` Kernel Axiom Audits -/
+/-! ## 3. Guaranteed Tier-2 Dual-Gap Certification (`obs.rc = 1#64`, Zero `hRun`, `<= std3`) -/
+
+/-- Closed verified 55-function QBE unit on `Src.VerifiedSolver.bwenVerifiedSolverMod` equipped
+with the Tier-2 dual-gap completeness proof (`bwenTier2DualGapModule_ok`, zero C0 changes!). -/
+@[expose] public def bwenTier2DualGapUnit : QbeUnit :=
+  ⟨Src.VerifiedSolver.bwenVerifiedSolverMod, bwenTier2DualGapEnv, bwenTier2DualGapModule_ok⟩
+
+/-- Certified interpreter realization of `bwenTier2DualGapUnit`. -/
+@[expose] public def bwenTier2DualGapInterpReal : InterpRealization bwenTier2DualGapUnit :=
+  InterpRealization.ofUnit bwenTier2DualGapUnit rfl
+
+/-- `hRun`-free arena Tier-2 dual-gap postcondition for `bwen_verified_solve_arena`: guarantees
+`obs.rc = 1#64` + `BwenVsolvBytesWitness` whenever `T2.BudgetOk` holds! -/
+@[expose] public def bwenTier2DualGapArenaPost (workLen outLen : Nat) : NativePost :=
+  fun ins obs =>
+    (h : 1 < ins.size) →
+    ∀ (pws aws : List (BitVec 64)) (P : UnifiedProb) (T2 : Tier2DualGapRegime P)
+      (s0 : Fin P.effNg → Rat) (H0 : Rat),
+      bytes64 pws = ins[0] → decodeProbWords pws = some P → bytes64 aws = ins[1] →
+      bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen → workLen % 8 = 0 →
+      T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws) →
+      obs.rc = 1#64 ∧
+      ∃ (outBs wb' : List UInt8),
+        obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧ BwenVsolvBytesWitness ins[0] ins[1] wb'
+
+private theorem bwenTier2DualGapEnv_wp_verified_solve_arena_t2_dg :
+    ∀ xs m Q X, bwenVerifiedSolveArenaT2DualGapSpec xs m Q X →
+      Func.wp bwenTier2DualGapEnv Src.VerifiedSolver.bwen_verified_solve_arena_body xs m Q X := by
+  have hmem : Src.VerifiedSolver.bwen_verified_solve_arena ∈
+      Src.VerifiedSolver.bwenVerifiedSolverMod.fns := bwen_verified_solve_arena_mem_t2
+  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hmem
+  have hfn := (bwenTier2DualGapModule_ok.fnsOk pre
+    Src.VerifiedSolver.bwen_verified_solve_arena post hsp).2.2
+  exact fun xs m Q X hs =>
+    hfn xs m Q X (bwenTier2DualGapEnv_has_verified_solve_arena_t2_dg xs m Q X hs)
+
+private theorem bwenTier2DualGapEnv_wp_verified_solve_arena_t2 :
+    ∀ xs m Q X, bwenVerifiedSolveArenaTier2Spec xs m Q X →
+      Func.wp bwenTier2DualGapEnv Src.VerifiedSolver.bwen_verified_solve_arena_body xs m Q X := by
+  have hmem : Src.VerifiedSolver.bwen_verified_solve_arena ∈
+      Src.VerifiedSolver.bwenVerifiedSolverMod.fns := bwen_verified_solve_arena_mem_t2
+  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hmem
+  have hfn := (bwenTier2DualGapModule_ok.fnsOk pre
+    Src.VerifiedSolver.bwen_verified_solve_arena post hsp).2.2
+  exact fun xs m Q X hs =>
+    hfn xs m Q X (bwenTier2DualGapEnv_has_verified_solve_arena_t2 xs m Q X hs)
+
+/-- Arch-free **`hRun`-free** `QbeCallSpec` for `bwen_verified_solve_arena` guaranteeing
+`obs.rc = 1#64` certification across Tier-2 `ELITIST_L12`, `GROUP_SGL`, `BWEN`, and heterogeneous
+block mixes under `T2.BudgetOk`! -/
+public theorem bwenTier2DualGapArena_callSpec (workLen outLen : Nat) (hout : outLen ≤ workLen) :
+    QbeCallSpec bwenTier2DualGapUnit "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) (bwenVerifiedSolverDom workLen outLen)
+      (bwenTier2DualGapArenaPost workLen outLen) := by
+  have hwfScr : (bwenVerifiedSolverAbi workLen outLen).scratchWellFormed = true := by
+    dsimp only [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed]
+    simp [hout]
+  refine ⟨Src.VerifiedSolver.bwen_verified_solve_arena_body,
+    bwen_verified_solve_arena_mem_t2, hwfScr, fun _ h => h, ?_⟩
+  intro ins hdom inBufs scrBufs hIn hScr hNwIn hNwScr m hm
+  have hdom' := hdom
+  unfold bwenVerifiedSolverDom nativeArenaDom at hdom'
+  have hwf := (Bool.and_eq_true _ _).mp hdom' |>.1
+  have hsum : (ins.toList.map List.length).sum + workLen ≤ maxNativeArenaBytes := by
+    have hs := of_decide_eq_true ((Bool.and_eq_true _ _).mp hdom' |>.2)
+    simpa [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs] using hs
+  have hins2 : 2 ≤ ins.size := by
+    simp [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.wellFormed] at hwf
+    omega
+  obtain ⟨p0, b0, p1, b1, inRest, ps, bs, rfl, rfl, hlen0, hlen1, hscrLe, ⟨hi, hb0, hb1⟩,
+    hbs, hm'⟩ := arenaUnpack_2_1 hins2 hsum hIn (by
+      simpa [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+        pushScratchSpec, NativeAbi.ofArgs] using hScr) hm
+  subst hb0; subst hb1
+  have hnw0 : p0.toNat + ins[0].length < 2 ^ 64 := by simpa using hNwIn (p0, ins[0]) (by simp)
+  have hnws : ps.toNat + (List.replicate workLen (0 : UInt8)).length < 2 ^ 64 := by
+    have := hNwScr (ps, bs) (by simp); simpa [hbs] using this
+  unfold maxNativeArenaBytes at hlen0 hlen1 hscrLe
+  have hbsLen : bs.length = workLen := by rw [hbs, List.length_replicate]
+  let Qpost : Post [i64] := fun rets m' =>
+    ∃ outs : NativeOutputs,
+      ArenaReadsOuts m' [(ps, bs)] (bwenVerifiedSolverAbi workLen outLen).outs outs ∧
+      bwenTier2DualGapArenaPost workLen outLen ins ⟨rets.1, outs⟩
+  have hargs : nativeArgs ((p0, ins[0]) :: (p1, ins[1]) :: inRest) [(ps, bs)]
+      (bwenVerifiedSolverAbi workLen outLen).args.toList =
+      (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+        ps, BitVec.ofNat 64 workLen, ()) := by
+    simp [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, nativeArgs, evalNativeArg, hbsLen]
+    rfl
+  change Func.wp bwenTier2DualGapEnv _ _ _ Qpost _
+  rw [hargs]
+  by_cases hHas : ∃ (pws aws : List (BitVec 64)) (P : UnifiedProb) (T2 : Tier2DualGapRegime P)
+      (s0 : Fin P.effNg → Rat) (H0 : Rat),
+      bytes64 pws = ins[0] ∧ decodeProbWords pws = some P ∧ bytes64 aws = ins[1] ∧
+      bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0 ∧
+      T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws)
+  · rcases hHas with ⟨pws, aws, P, T2, s0, H0, hpB, hdecP, haB, hNeed, hw8, hBud⟩
+    exact bwenTier2DualGapEnv_wp_verified_solve_arena_t2_dg
+      (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+        ps, BitVec.ofNat 64 workLen, ()) m Qpost (fun _ _ _ _ => False)
+      ⟨ins[0], ins[1], List.replicate workLen 0, arenaMem inRest, hm',
+        toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+        by rw [List.length_replicate]; exact toNat_ofNat_lt64 (by omega),
+        by omega, by omega, by rw [List.length_replicate]; omega,
+        pws, aws, P, T2, s0, H0, hpB, hdecP, haB,
+        by rw [List.length_replicate]; exact hNeed, by rw [List.length_replicate]; exact hw8,
+        hnws, hnw0, hBud, fun wb' m' hwbL hmOut hBw => by
+          have hlenW : wb'.length = workLen := by rwa [List.length_replicate] at hwbL
+          have houtLen : (wb'.take outLen).length = outLen := by
+            rw [List.length_take, hlenW, Nat.min_eq_left hout]
+          have hmSplit : (Eq ((wb'.take outLen).At ps) ⋆
+              (bytes (ps + BitVec.ofNat 64 outLen) (wb'.drop outLen) ⋆
+                bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ arenaMem inRest)) m' := by
+            have hsp := eq_append_At ps (wb'.take outLen) (wb'.drop outLen) (by simp; omega)
+            rw [List.take_append_drop, List.length_take_of_le (by omega)] at hsp
+            dsimp only [bytes] at hmOut ⊢; rw [hsp] at hmOut
+            exact (sep_rearr5_t2 (Eq (ins[0].At p0)) (Eq (ins[1].At p1))
+              (Eq ((wb'.take outLen).At ps))
+              (Eq ((wb'.drop outLen).At (ps + BitVec.ofNat 64 outLen))) (arenaMem inRest)) ▸ hmOut
+          have hro : ArenaReadsOuts m' [(ps, bs)] (bwenVerifiedSolverAbi workLen outLen).outs
+              #[wb'.take outLen] := by
+            have hro0 := arenaReadsOuts_at (bs := bs) (by rw [houtLen]; omega) hmSplit
+            simpa [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+              pushScratchSpec, NativeAbi.ofArgs, houtLen] using hro0
+          exact ⟨#[wb'.take outLen], hro,
+            fun _ _ _ _ _ _ _ _ _ _ _ _ _ => ⟨rfl, wb'.take outLen, wb', rfl, rfl, hBw⟩⟩⟩
+  · exact bwenTier2DualGapEnv_wp_verified_solve_arena_t2
+      (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+        ps, BitVec.ofNat 64 workLen, ()) m Qpost (fun _ _ _ _ => False)
+      ⟨ins[0], ins[1], List.replicate workLen 0, arenaMem inRest, hm',
+        toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+        by rw [List.length_replicate]; exact toNat_ofNat_lt64 (by omega),
+        by omega, by omega, by rw [List.length_replicate]; omega,
+        fun rc wb' m' hwbL _ hmOut _ _ _ => by
+          have hlenW : wb'.length = workLen := by rwa [List.length_replicate] at hwbL
+          have houtLen : (wb'.take outLen).length = outLen := by
+            rw [List.length_take, hlenW, Nat.min_eq_left hout]
+          have hmSplit : (Eq ((wb'.take outLen).At ps) ⋆
+              (bytes (ps + BitVec.ofNat 64 outLen) (wb'.drop outLen) ⋆
+                bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ arenaMem inRest)) m' := by
+            have hsp := eq_append_At ps (wb'.take outLen) (wb'.drop outLen) (by simp; omega)
+            rw [List.take_append_drop, List.length_take_of_le (by omega)] at hsp
+            dsimp only [bytes] at hmOut ⊢; rw [hsp] at hmOut
+            exact (sep_rearr5_t2 (Eq (ins[0].At p0)) (Eq (ins[1].At p1))
+              (Eq ((wb'.take outLen).At ps))
+              (Eq ((wb'.drop outLen).At (ps + BitVec.ofNat 64 outLen))) (arenaMem inRest)) ▸ hmOut
+          have hro : ArenaReadsOuts m' [(ps, bs)] (bwenVerifiedSolverAbi workLen outLen).outs
+              #[wb'.take outLen] := by
+            have hro0 := arenaReadsOuts_at (bs := bs) (by rw [houtLen]; omega) hmSplit
+            simpa [bwenVerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+              pushScratchSpec, NativeAbi.ofArgs, houtLen] using hro0
+          exact ⟨#[wb'.take outLen], hro, fun _ pws aws P T2 s0 H0 hpB hdecP haB hNeed hw8 hBud =>
+            False.elim (hHas ⟨pws, aws, P, T2, s0, H0, hpB, hdecP, haB, hNeed, hw8, hBud⟩)⟩⟩
+
+/-- Verified `hRun`-free arena `NativeProc` for `bwen_verified_solve_arena` carrying guaranteed
+Tier-2 dual-gap certification (`obs.rc = 1#64`) under `T2.BudgetOk`! -/
+@[expose] public def bwenTier2DualGapArenaProc (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) : NativeProc where
+  unit := bwenTier2DualGapUnit
+  fn := "bwen_verified_solve_arena"
+  abi := bwenVerifiedSolverAbi workLen outLen
+  dom := bwenVerifiedSolverDom workLen outLen
+  post := bwenTier2DualGapArenaPost workLen outLen
+  spec := bwenTier2DualGapArena_callSpec workLen outLen hout
+
+private theorem bytes64_inj_t2dg {xs ys : List (BitVec 64)} (h : bytes64 xs = bytes64 ys) :
+    xs = ys :=
+  bytesOf64_inj ((bytesOf_i64_eq_bytes64 xs).trans (h.trans (bytesOf_i64_eq_bytes64 ys).symm))
+
+/-- Pure `hRun`-free extraction of guaranteed `obs.rc = 1#64` certification + optimality + universal
+dual sphere from `bwenTier2DualGapArenaPost`. -/
+public theorem tier2_dual_gap_of_arena_post {workLen outLen : Nat}
+    {ins : NativeInputs} {obs : NativeObs} {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (T2 : Tier2DualGapRegime P) {s0 : Fin P.effNg → Rat} {H0 : Rat}
+    (hpost : bwenTier2DualGapArenaPost workLen outLen ins obs)
+    (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hWorkFit : bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0)
+    (hBudget : T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws)) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
+      obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
+      let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+      ∃ (sOut : Fin P.effNg → Rat) (θ : RVec P.n),
+        P.BoxFeas βOut ∧ P.NormBounds βOut sOut ∧
+        (∀ (β' : RVec P.p) (s' : Fin P.effNg → Rat), P.BoxFeas β' → P.NormBounds β' s' →
+          P.unifiedObj βOut sOut - P.unifiedObj β' s' ≤ f64ValRat (vsolvEffTolBits aws)) ∧
+        (∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+          P.BoxFeas βstar → P.NormBounds βstar sStar →
+          (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+          normSq (vecSub (P.res βstar) θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) := by
+  obtain ⟨hrc1, outBs, wb', houts, houtEq, hBw⟩ :=
+    hpost hi pws aws P T2 s0 H0 hpBytes hdecP haBytes hWorkFit.1 hWorkFit.2 hBudget
+  rcases hBw with
+    ⟨pws', aws', ows', betaWs, P', hdr, hp', hdecP', ha', _, _, _, _, _, _, hbetaB, hw⟩
+  have hpEq : pws' = pws := bytes64_inj_t2dg (hp'.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdecP'; subst hdecP'
+  have haEq : aws' = aws := bytes64_inj_t2dg (ha'.trans haBytes.symm)
+  rcases haEq with rfl
+  have htakeBeta : (outBs.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  obtain ⟨sOut, θ, hβ, hsOut, hgap, hsph⟩ := unified_dual_sphere_of_witness hw
+  have htolLe : f64ValRat hdr.gap_hi ≤ f64ValRat (vsolvEffTolBits aws') := hw.2.2.2.2.2.2.2.1
+  refine ⟨hrc1, outBs, betaWs, houts, hw.1, htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1,
+    sOut, θ, hβ, hsOut, fun β' s' hβ' hs' => ?_, fun βstar sStar hstar hsStar hmin => ?_⟩
+  · have := (hgap β' s' hβ' hs').1; grind
+  · have := hsph βstar sStar hstar hsStar hmin; grind
+
+/-- **`hRun`-Free End-to-End Tier-2 Guaranteed Dual-Gap Certification
+(`bwen_vsolv_tier2_dual_gap_termination_arena`, `<= std3`):** -/
+public theorem bwen_vsolv_tier2_dual_gap_termination_arena
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs} {obs : NativeObs}
+    {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (T2 : Tier2DualGapRegime P) {s0 : Fin P.effNg → Rat} {H0 : Rat}
+    (hret : (bwenTier2DualGapArenaProc workLen outLen hout).Returns ins obs)
+    (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hWorkFit : bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0)
+    (hBudget : T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws)) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
+      obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
+      let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+      ∃ (sOut : Fin P.effNg → Rat) (θ : RVec P.n),
+        P.BoxFeas βOut ∧ P.NormBounds βOut sOut ∧
+        (∀ (β' : RVec P.p) (s' : Fin P.effNg → Rat), P.BoxFeas β' → P.NormBounds β' s' →
+          P.unifiedObj βOut sOut - P.unifiedObj β' s' ≤ f64ValRat (vsolvEffTolBits aws)) ∧
+        (∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+          P.BoxFeas βstar → P.NormBounds βstar sStar →
+          (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+          normSq (vecSub (P.res βstar) θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) :=
+  tier2_dual_gap_of_arena_post T2 (NativeProc.post_of_returns hret) hi hpBytes hdecP haBytes
+    houtFit hWorkFit hBudget
+
+/-! ## 4. `#assert_std3` Kernel Axiom Audits -/
 
 #assert_std3 bwenVerifiedSolverTier2Module_ok
 #assert_std3 bwenVerifiedSolverTier2InterpReal
@@ -532,5 +785,9 @@ public theorem bwen_vsolv_tier2_block_convergence_arena
 #assert_std3 bwenVerifiedSolverTier2Arena_callSpec
 #assert_std3 bwen_vsolv_tier2_block_convergence_sound
 #assert_std3 bwen_vsolv_tier2_block_convergence_arena
+#assert_std3 bwenTier2DualGapModule_ok
+#assert_std3 bwenTier2DualGapInterpReal
+#assert_std3 bwenTier2DualGapArena_callSpec
+#assert_std3 bwen_vsolv_tier2_dual_gap_termination_arena
 
 end LeanQbe.T.Examples.NumOpt

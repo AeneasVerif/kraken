@@ -5,10 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Specs
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalRegComp
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64ScalarComp
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotComp
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalCompMath
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalRegComp
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalFitComp
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
@@ -49,6 +49,26 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalFitComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+
+private def PuRegWp (Γ : Env) (Q : Post [.bool]) (X : XPost)
+    (probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64)
+    (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+    (loVal hiVal : RVec P.p)
+    (hlo : ∀ c, P.lo c = some (loVal c)) (hhi : ∀ c, P.hi c = some (hiVal c))
+    (hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c)
+    (Reg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
+    (betaWs : List (BitVec 64)) (R : Mem 64 → Prop) : Prop :=
+  ∀ (j3 r2_hi : BitVec 64) (rWs3 aWs3 : List (BitVec 64))
+    (outJ : BwenCertOutStruct) (mJoin : Mem 64),
+    rWs3.length = P.n → aWs3.length = P.n → f64IsFinite r2_hi = true →
+    let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+    let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+    normSq (B.res β) ≤ f64ValRat r2_hi →
+    f64ValRat r2_hi ≤ normSq (B.res β) +
+      (P.n : Rat) * (16 * (P.n : Rat) + 64 * ((P.p : Rat) + 1)) * u64 * ratSq Reg.M_r +
+      (P.n : Rat) * 96 * ((P.p : Rat) + 1) * (Reg.M_r + 1) * eta64 →
+    PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs3 aWs3 outJ R mJoin →
+    wp Γ Q X (puRegSub probPtr betaPtr outPtr j3 r2_hi) mJoin
 
 private c0_subexpr! puColTier1Sub from puResSub at
   [to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzT,
@@ -367,7 +387,7 @@ private theorem decodeHiBound_eq_some_some {w : BitVec 64} {r : Rat}
     · cases Option.some.inj h
     · cases h
 
-private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem pu_res_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
     {loVal hiVal : RVec P.p}
@@ -382,25 +402,29 @@ private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hDivHi : Γ.Has "f64_div_hi" f64DivHiCompSpec)
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiCompSpec)
     (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64CompSpec)
-    (hVal : ValidatedProb ps pb P) (hNg0 : P.ng = 0) (hbetaL : betaWs.length = P.p)
+    (hVal : ValidatedProb ps pb P) (hbetaL : betaWs.length = P.p)
     (hBetaFin : ∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true)
     (hBoxFeas : (P.toBwenProblem loVal hiVal hlo hhi hcurv).BoxFeas
       (fun c => f64ValRat (betaWs.getD c.val 0#64)))
     (hInitAll : PrimalResOuterComp P (fun c => f64ValRat (betaWs.getD c.val 0#64))
       Reg.M_y Reg.M_X Reg.M_β 0 0 rWs aWs)
     (hml : PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs aWs out0 R ml)
-    (hRetTrue : ∀ (rWs aWs : List (BitVec 64)) (outS : BwenCertOutStruct)
-      (pHi : BitVec 64) (m' : Mem 64),
-      rWs.length = P.n → aWs.length = P.n →
-      PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs aWs
-        { outS with P_hi := pHi } R m' →
+    (hRegK : ∀ (j3 r2_hi : BitVec 64) (rWs3 aWs3 : List (BitVec 64))
+      (outJ : BwenCertOutStruct) (mJoin : Mem 64),
+      rWs3.length = P.n → aWs3.length = P.n → f64IsFinite r2_hi = true →
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
-      (f64IsFinite pHi = true ∧ B.obj β ≤ f64ValRat pHi ∧
-        f64ValRat pHi ≤ B.obj β + Reg.E_primal_hi) →
-      Q (true, ()) m') :
+      normSq (B.res β) ≤ f64ValRat r2_hi →
+      f64ValRat r2_hi ≤ normSq (B.res β) +
+        (P.n : Rat) * (16 * (P.n : Rat) + 64 * ((P.p : Rat) + 1)) * u64 * ratSq Reg.M_r +
+        (P.n : Rat) * 96 * ((P.p : Rat) + 1) * (Reg.M_r + 1) * eta64 →
+      PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs3 aWs3 outJ R mJoin →
+      wp Γ Q X (puRegSub probPtr betaPtr outPtr j3 r2_hi) mJoin) :
     wp Γ Q X (puResSub probPtr betaPtr work2nPtr outPtr ps.n ps.p aPtr) ml := by
   unfold puResSub
+  have hRegH : PuRegWp Γ Q X probPtr betaPtr work2nPtr aPtr outPtr ps pb P loVal hiVal hlo hhi
+      hcurv Reg betaWs R := hRegK
+  clear hRegK
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
   let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
   have hVal0 := hVal
@@ -442,6 +466,7 @@ private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fsteps_nogrp
     · fstep
       ftactic =>
+        clear hRegH
         have hjLt3 : j3.toNat < P.p := by omega
         have hJcolOk : ∀ (nnz' : BitVec 64) (rWs' aWs' : List (BitVec 64)) (m' : Mem 64),
             PrimalResOuterComp P β Reg.M_y Reg.M_X Reg.M_β (j3.toNat + 1) nnz'.toNat rWs' aWs' →
@@ -633,28 +658,53 @@ private theorem pu_res_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rw [hRl3Def] at hm3; dsimp only [PuMem]
           exact sep_cast hm3 (by dsimp only [grpMem]; ac_rfl)
         dsimp only
-        fsplit_wp (pu_fit_comp_wp (Reg := Reg) hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
-          hVal0 hNg0 hbetaL hBetaFin hBoxFeas hOutFull hm4 hRetTrue)
+        fsplit_wp (pu_fit_comp_wp_cont (Reg := Reg) hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
+          hVal0 hBoxFeas hOutFull hm4 fun r2_hi outJ mJoin hr2F hr2Lo hr2Ub hmJ =>
+            hRegH j3 r2_hi rWs3 aWs3 outJ mJoin hrL3 haL3 hr2F hr2Lo hr2Ub hmJ)
 
-/-- `bwen_primal_upper` satisfies `bwenPrimalUpperCompSpec` on Tier-1 finite-box problems
-(`<= std3`, zero `sorry`). -/
-public theorem bwen_primal_upper_comp_wp (Γ : Env)
+/-- Shared residual + fit completeness WP for `bwen_primal_upper` parameterized by the regularizer
+continuation `puRegSub` (reused verbatim by BOTH Tier-1 `P.ng = 0` and Tier-2 `P.ng > 0`!). -/
+public theorem bwen_primal_upper_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiCompSpec)
     (hDivHi : Γ.Has "f64_div_hi" f64DivHiCompSpec)
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiCompSpec)
-    (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64CompSpec) :
-    ∀ xs m Q X, bwenPrimalUpperCompSpec xs m Q X →
-      Func.wp Γ bwen_primal_upper_body xs m Q X := by
-  rintro ⟨probPtr, betaPtr, work2nPtr, outPtr, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, w2nWs, out0, R,
-      hm, hVal, hNg0, hbetaL, hw2nL, hBetaFin, hBoxFeas, hQ⟩
+    (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64CompSpec)
+    {probPtr betaPtr work2nPtr outPtr : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {loVal hiVal : RVec P.p}
+    {hlo : ∀ c, P.lo c = some (loVal c)} {hhi : ∀ c, P.hi c = some (hiVal c)}
+    {hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c}
+    {Reg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)}
+    {betaWs w2nWs : List (BitVec 64)} {out0 : BwenCertOutStruct}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆
+      array64 work2nPtr w2nWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) mem)
+    (hVal : ValidatedProb ps pb P)
+    (hbetaL : betaWs.length = P.p) (hw2nL : w2nWs.length = 2 * P.n)
+    (hBetaFin : ∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true)
+    (hBoxFeas : (P.toBwenProblem loVal hiVal hlo hhi hcurv).BoxFeas
+      (fun c => f64ValRat (betaWs.getD c.val 0#64)))
+    (hRegK : ∀ (j3 r2_hi : BitVec 64) (rWs3 aWs3 : List (BitVec 64))
+      (outJ : BwenCertOutStruct) (mJoin : Mem 64),
+      rWs3.length = P.n → aWs3.length = P.n → f64IsFinite r2_hi = true →
+      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+      let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+      normSq (B.res β) ≤ f64ValRat r2_hi →
+      f64ValRat r2_hi ≤ normSq (B.res β) +
+        (P.n : Rat) * (16 * (P.n : Rat) + 64 * ((P.p : Rat) + 1)) * u64 * ratSq Reg.M_r +
+        (P.n : Rat) * 96 * ((P.p : Rat) + 1) * (Reg.M_r + 1) * eta64 →
+      PuMem probPtr betaPtr work2nPtr (work2nPtr + BitVec.ofNat 64 (8 * P.n)) outPtr ps pb
+        betaWs rWs3 aWs3 outJ R mJoin →
+      wp Γ Q X (puRegSub probPtr betaPtr outPtr j3 r2_hi) mJoin) :
+    Func.wp Γ bwen_primal_upper_body (probPtr, betaPtr, work2nPtr, outPtr, ()) mem Q X := by
   unfold Func.wp bwen_primal_upper_body
+  have hRegH : PuRegWp Γ Q X probPtr betaPtr work2nPtr (work2nPtr + BitVec.ofNat 64 (8 * P.n))
+      outPtr ps pb P loVal hiVal hlo hhi hcurv Reg betaWs R := hRegK
+  clear hRegK
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
   let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
-  have hPBoxFeas : P.BoxFeas β :=
-    (P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv β).mp hBoxFeas
   have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _, _, hyL, _, _, _, hloL, hhiL, _, _, hY, hC,
     _, _⟩
@@ -683,36 +733,6 @@ public theorem bwen_primal_upper_comp_wp (Γ : Env)
       have haPtrEq : work2nPtr + BitVec.ofNat 64 (8 * P.n) = aPtr :=
         (addr_mul8 work2nPtr ps.n P.n hPn).symm.trans haPtrDef
       have hmUnf := hmUnf0; clear hmUnf0
-      have hRetTrue : ∀ (rWs aWs : List (BitVec 64)) (outS : BwenCertOutStruct)
-          (pHi : BitVec 64) (m' : Mem 64),
-          rWs.length = P.n → aWs.length = P.n →
-          PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs aWs
-            { outS with P_hi := pHi } R m' →
-          (f64IsFinite pHi = true ∧ B.obj β ≤ f64ValRat pHi ∧
-            f64ValRat pHi ≤ B.obj β + Reg.E_primal_hi) →
-          Q (true, ()) m' := by
-        intro rWs aWs outS pHi m' hrL haL hm' ⟨hpF, hLo, hUb⟩
-        have hNorm : ∃ sβ : Fin P.effNg →
-          Rat, P.NormBounds β sβ ∧ P.unifiedObj β sβ ≤ f64ValRat pHi := by
-          let sβ : Fin P.effNg → Rat :=
-            fun g => rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j)) + 1
-          have hNB : P.NormBounds β sβ := fun g => by
-            have hnn := rangeSum_nonneg (p := P.p) (g0 := P.g0 g) (g1 := P.g1 g)
-              (f := fun j => ratSq (β j)) (fun j _ _ => ratSq_nonneg (β j))
-            dsimp only [sβ]
-            let a := rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j))
-            have ha2 : 0 ≤ a * a := Rat.mul_nonneg hnn hnn
-            exact ⟨by grind, by change a ≤ ratSq (a + 1); unfold ratSq; grind⟩
-          have hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0 := fun g =>
-            Or.inl ((hVal0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hNg0).2.2 g).1
-          have hEq := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen β sβ
-          exact ⟨sβ, hNB, hEq ▸ hLo⟩
-        refine hQ (rWs ++ aWs) { outS with P_hi := pHi } m' (by simp [hrL, haL]; omega) ?_
-          hpF hPBoxFeas hNorm hLo hUb
-        unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
-        dsimp only [PuMem] at hm'
-        rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
       -- Loop 1: finiteness + box feasibility (always passes under `hBetaFin` + `hBoxFeas`)
       refine wp_loop_inv_same (ts := [i64]) (fun (j, ()) => j.toNat ≤ P.p)
         (fun (j, ()) => P.p - j.toNat)
@@ -806,8 +826,58 @@ public theorem bwen_primal_upper_comp_wp (Γ : Env)
                   rw [hRl2Def] at hml; dsimp only [PuMem]
                   exact sep_cast hml (by dsimp only [grpMem]; ac_rfl)
                 dsimp only
-                fsplit_wp (pu_res_comp_wp (Reg := Reg) hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
-                  hVal0 hNg0 hbetaL hBetaFin hBoxFeas hInitAll hmlP hRetTrue)
+                fsplit_wp (pu_res_comp_wp_cont (Reg := Reg) hAddHi hSubLo hMulHi hDivHi hSqrtHi
+                  hDotNorm hVal0 hbetaL hBetaFin hBoxFeas hInitAll hmlP
+                  fun j3 r2_hi rWs3 aWs3 outJ mJoin hr3 ha3 hr2F hr2Lo hr2Ub hmJ =>
+                    hRegH j3 r2_hi rWs3 aWs3 outJ mJoin hr3 ha3 hr2F hr2Lo hr2Ub
+                      (haPtrEq.symm ▸ hmJ))
+
+#assert_std3 bwen_primal_upper_comp_wp_cont
+
+/-- `bwen_primal_upper` satisfies `bwenPrimalUpperCompSpec` on Tier-1 finite-box problems
+(`<= std3`, zero `sorry`). -/
+public theorem bwen_primal_upper_comp_wp (Γ : Env)
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiCompSpec)
+    (hDivHi : Γ.Has "f64_div_hi" f64DivHiCompSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiCompSpec)
+    (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64CompSpec) :
+    ∀ xs m Q X, bwenPrimalUpperCompSpec xs m Q X →
+      Func.wp Γ bwen_primal_upper_body xs m Q X := by
+  rintro ⟨probPtr, betaPtr, work2nPtr, outPtr, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, w2nWs, out0, R,
+      hm, hVal, hNg0, hbetaL, hw2nL, hBetaFin, hBoxFeas, hQ⟩
+  let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+  let β : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+  have hPBoxFeas : P.BoxFeas β :=
+    (P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv β).mp hBoxFeas
+  exact bwen_primal_upper_comp_wp_cont (Reg := Reg) hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
+    hm hVal hbetaL hw2nL hBetaFin hBoxFeas fun j3 r2_hi rWs3 aWs3 outJ mJoin hr3 ha3 hr2F hr2Lo
+      hr2Ub hmJ =>
+    pu_reg_comp_wp (Reg := Reg) hAddHi hMulHi hVal hNg0 hbetaL hr3 ha3 hBetaFin hBoxFeas hr2F
+      hr2Lo hr2Ub hmJ fun rWs aWs pHi m' hrL haL hm' ⟨hpF, hLo, hUb⟩ => by
+        have hNorm : ∃ sβ : Fin P.effNg →
+            Rat, P.NormBounds β sβ ∧ P.unifiedObj β sβ ≤ f64ValRat pHi := by
+          let sβ : Fin P.effNg → Rat :=
+            fun g => rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j)) + 1
+          have hNB : P.NormBounds β sβ := fun g => by
+            have hnn := rangeSum_nonneg (p := P.p) (g0 := P.g0 g) (g1 := P.g1 g)
+              (f := fun j => ratSq (β j)) (fun j _ _ => ratSq_nonneg (β j))
+            dsimp only [sβ]
+            let a := rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j))
+            have ha2 : 0 ≤ a * a := Rat.mul_nonneg hnn hnn
+            exact ⟨by grind, by change a ≤ ratSq (a + 1); unfold ratSq; grind⟩
+          have hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0 := fun g =>
+            Or.inl ((hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hNg0).2.2 g).1
+          have hEq := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen β sβ
+          exact ⟨sβ, hNB, hEq ▸ hLo⟩
+        refine hQ (rWs ++ aWs) { outJ with P_hi := pHi } m' (by simp [hrL, haL]; omega) ?_
+          hpF hPBoxFeas hNorm hLo hUb
+        unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
+        dsimp only [PuMem] at hm'
+        rw [array64_append work2nPtr rWs aWs, hrL]
+        exact sep_cast hm' (by sep_perm)
 
 #assert_std3 bwen_primal_upper_comp_wp
 

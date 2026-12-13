@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.ScreenSound
+public import LeanQbe.T.Examples.NumOpt.Spec.Convex.GapSafeScreen
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
@@ -39,15 +41,19 @@ Packages BOTH verified NumOpt C0 modules as arch-free `QbeUnit`s, `@[interp_real
 
 set_option autoImplicit false
 
+universe u
+
 namespace LeanQbe.T.Examples.NumOpt
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.NumOpt.Spec
+open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.Checker
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.ScreenSound
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit`s & `@[interp_realization]`s -/
@@ -951,21 +957,286 @@ public theorem bwen_vsolv_duality_sound_arena {workLen outLen : Nat} {hout : out
     hw.1, htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1, hw.2.2.2.2.2.2.2.1,
     sβ, θ, hβ, hsβ, fun β' s' hβ' hs' => (hgap β' s' hβ' hs').1, hsph⟩
 
+/-! ## 4b. Certified Gap-Safe `screen[p]` Soundness (`Proc` & `[ArchimedeanField R]`) -/
+
+/-- Closed verified 58-function QBE unit for `bwenVerifiedSolverMod` strengthened with end-to-end
+Gap-Safe `screen[0..p)` certification (`bwenVerifiedSolverScreenModule_ok`). -/
+@[expose] public def bwenVerifiedSolverScreenUnit : QbeUnit :=
+  ⟨Src.VerifiedSolver.bwenVerifiedSolverMod, bwenVerifiedSolverScreenEnv,
+    bwenVerifiedSolverScreenModule_ok⟩
+
+/-- Certified interpreter realization of `bwenVerifiedSolverScreenUnit`. -/
+@[expose] public def bwenVerifiedSolverScreenInterpReal :
+    InterpRealization bwenVerifiedSolverScreenUnit :=
+  InterpRealization.ofUnit bwenVerifiedSolverScreenUnit rfl
+
+/-- Byte-level postcondition for `bwen_verified_solve_arena` carrying BOTH certified optimality
+AND certified Gap-Safe `screen[0..p)` soundness at `work[64 + 8*p + 8*n .. +p)`. -/
+@[expose] public def bwenVerifiedSolverScreenArenaPost (outLen : Nat) : NativePost :=
+  fun ins obs =>
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    ∃ (outBs wb' : List UInt8),
+      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
+      (obs.rc = 1#64 → (h : 1 < ins.size) → BwenVsolvScreenBytesWitness ins[0] ins[1] wb')
+
+private theorem bwenVerifiedSolverScreenEnv_wp_verified_solve_arena :
+    ∀ xs m Q X, bwenVerifiedSolveArenaScreenSpec xs m Q X →
+      Func.wp bwenVerifiedSolverScreenEnv Src.VerifiedSolver.bwen_verified_solve_arena_body
+        xs m Q X := by
+  have hmem : Src.VerifiedSolver.bwen_verified_solve_arena ∈
+      Src.VerifiedSolver.bwenVerifiedSolverMod.fns := bwen_verified_solve_arena_mem
+  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hmem
+  have hfn := (bwenVerifiedSolverScreenModule_ok.fnsOk pre
+    Src.VerifiedSolver.bwen_verified_solve_arena post hsp).2.2
+  exact fun xs m Q X hs =>
+    hfn xs m Q X (bwenVerifiedSolverScreenEnv_has_verified_solve_arena xs m Q X hs)
+
+/-- Arch-free `QbeCallSpec` for `bwen_verified_solve_arena` carrying certified Gap-Safe
+`screen[0..p)` soundness! -/
+public theorem bwenVerifiedSolverScreenArena_callSpec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen) :
+    QbeCallSpec bwenVerifiedSolverScreenUnit "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) (bwenVerifiedSolverDom workLen outLen)
+      (bwenVerifiedSolverScreenArenaPost outLen) := by
+  refine QbeCallSpec.ofBuf2Out (body := Src.VerifiedSolver.bwen_verified_solve_arena_body) hout
+    bwen_verified_solve_arena_mem (fun _ h => h) ?_
+  intro ins _ hi p0 p1 ps R m h0 h1 hw hm
+  unfold maxNativeArenaBytes at h0 h1 hw
+  exact bwenVerifiedSolverScreenEnv_wp_verified_solve_arena _ _ _ _
+    ⟨ins[0], ins[1], List.replicate workLen 0, R, hm,
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      by rw [List.length_replicate]; exact toNat_ofNat_lt64 (by omega),
+      by omega, by omega, by rw [List.length_replicate]; omega,
+      fun rc wb' m' hwbL h01 hmOut hScr =>
+        ⟨wb'.take outLen,
+          bytes (ps + BitVec.ofNat 64 outLen) (wb'.drop outLen) ⋆
+            bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R,
+          by rw [List.length_take, hwbL, List.length_replicate]; exact Nat.min_eq_left hout,
+          by
+            have hlenW : wb'.length = workLen := by rwa [List.length_replicate] at hwbL
+            have hsp := eq_append_At ps (wb'.take outLen) (wb'.drop outLen) (by simp; omega)
+            rw [List.take_append_drop, List.length_take_of_le (by omega)] at hsp
+            dsimp only [bytes] at hmOut ⊢
+            rw [hsp] at hmOut
+            exact (sep_rearr5 (Eq (ins[0].At p0)) (Eq (ins[1].At p1))
+              (Eq ((wb'.take outLen).At ps))
+              (Eq ((wb'.drop outLen).At (ps + BitVec.ofNat 64 outLen))) R) ▸ hmOut,
+          ⟨h01, wb'.take outLen, wb', rfl, rfl, fun h1 _ => hScr h1⟩⟩⟩
+
+/-- Packaged arch-free `NativeProc` for `bwen_verified_solve_arena` carrying certified Gap-Safe
+`screen[0..p)` soundness (`<= std3`). -/
+@[expose] public def bwenVerifiedSolverScreenArenaProc (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) : NativeProc where
+  unit := bwenVerifiedSolverScreenUnit
+  fn := "bwen_verified_solve_arena"
+  abi := bwenVerifiedSolverAbi workLen outLen
+  dom := bwenVerifiedSolverDom workLen outLen
+  post := bwenVerifiedSolverScreenArenaPost outLen
+  spec := bwenVerifiedSolverScreenArena_callSpec workLen outLen hout
+
+/-- **Top-Level Checker Certified Gap-Safe Screening Soundness over ANY `[ArchimedeanField R]`
+(`<= std3`):** whenever `bwen_check_bytes` accepts (`rc = 1#64`) on a Tier-1 problem `P`, there
+exists a certified dual center `θ` whose dual sphere (`2 * ci.tol ≤ rad²`) makes EVERY
+`ScreenFlagCert P θ rad scrBs` sound over EVERY `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)! -/
+public theorem bwen_checker_screen_archimedean {R : Type u} [ArchimedeanField R]
+    {workLen : Nat} {ins : NativeInputs} {obs : NativeObs}
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {ci : CertInput}
+    (hret : (bwenCheckerProc workLen).Returns ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1]) (hdecC : decodeCertWords P.n P.p cws = some ci)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ θ : RVec P.n,
+      ∀ (rad : Rat) (scrBs : List (BitVec 8)),
+        0 ≤ rad → 2 * ci.tol ≤ ratSq rad → ScreenFlagCert P θ rad scrBs →
+        ∀ (βstar : Fin P.p → R) (sStar : Fin P.effNg → R),
+          P.BoxFeasR βstar → P.NormBoundsR βstar sStar →
+          (∀ γ sγ, P.BoxFeasR γ → P.NormBoundsR γ sγ → P.objR βstar sStar ≤ P.objR γ sγ) →
+          ∀ j : Fin P.p,
+            (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+            (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = ofRat l) ∧
+            (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = ofRat h) := by
+  have hpost := NativeProc.post_of_returns hret
+  obtain ⟨wb', pws', cws', ows, P', ci', hdr, hp', hdecP', hc', hdecC', _, _, _, _, _, _, hw⟩ :=
+    hpost.2 hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hp'.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdecP'; subst hdecP'
+  have hcEq : cws' = cws := bytes64_inj (hc'.trans hcBytes.symm)
+  rw [hcEq, hdecC, Option.some.injEq] at hdecC'; subst hdecC'
+  have htolEq : f64ValRat ci.tolBits = ci.tol := by
+    simp +zetaHave only [decodeCertWords] at hdecC
+    by_cases h1 : cws.length < 2
+    · rw [ite_eq_left h1] at hdecC; cases hdecC
+    · rw [ite_eq_right h1] at hdecC
+      by_cases h2 : cws.length ≠
+          2 + P.p + if ((cws.getD 1 0#64 &&& 1#64) != 0#64) = true then P.n else 0
+      · rw [ite_eq_left h2] at hdecC; cases hdecC
+      · rw [ite_eq_right h2] at hdecC
+        by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
+        · rw [dite_eq_left h3] at hdecC; cases hdecC; rfl
+        · rw [dite_eq_right h3] at hdecC; cases hdecC
+  rcases hw with ⟨_, _, _, _, _, _, _, hgt, hsub, _, sβ, θ, C, hβ, hsβ, hPhi, hDlo, hC⟩
+  refine ⟨θ, fun rad scrBs hradNN hradSq hcert βstar sStar hstar hsStar hmin => ?_⟩
+  have hgap : P.unifiedObj (fun j => f64ValRat (ci.betaBits.getD j.val 0#64)) sβ -
+      (dot P.y θ - (1 / 2) * normSq θ - finSum C) ≤ ci.tol := by rw [← htolEq]; grind
+  have hsph0 := P.dual_gap_sphere_R (R := R) hβ hsβ hC hgap hstar hsStar hmin
+  have hsph : normSqR (fun i => P.resR βstar i - ofRat (θ i)) ≤ ofRat (ratSq rad) :=
+    le_trans hsph0 (ofRat_le hradSq)
+  exact P.screenFlagCert_archimedean hbwen hradNN hcert hstar hsStar hmin hsph
+
+/-- **Top-Level Checker Certified Gap-Safe Screening Soundness over `ℚ` (`<= std3`):** -/
+public theorem bwen_checker_screen_sound {workLen : Nat} {ins : NativeInputs} {obs : NativeObs}
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {ci : CertInput}
+    (hret : (bwenCheckerProc workLen).Returns ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1]) (hdecC : decodeCertWords P.n P.p cws = some ci)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ θ : RVec P.n,
+      ∀ (rad : Rat) (scrBs : List (BitVec 8)),
+        0 ≤ rad → 2 * ci.tol ≤ ratSq rad → ScreenFlagCert P θ rad scrBs →
+        ∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+          P.BoxFeas βstar → P.NormBounds βstar sStar →
+          (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+          ∀ j : Fin P.p,
+            (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+            (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = l) ∧
+            (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = h) := by
+  obtain ⟨θ, hArch⟩ := bwen_checker_screen_archimedean (R := Rat) hret hrc hi hpBytes hdecP
+    hcBytes hdecC hbwen
+  refine ⟨θ, fun rad scrBs hradNN hradSq hcert βstar sStar hstar hsStar hmin => ?_⟩
+  exact hArch rad scrBs hradNN hradSq hcert βstar sStar
+    ((P.boxFeasR_ofRat_iff (R := Rat) βstar).mpr hstar)
+    ((P.normBoundsR_ofRat_iff (R := Rat) βstar sStar).mpr hsStar)
+    (fun z sz hz hsz => by
+      have h1 := hmin z sz ((P.boxFeasR_ofRat_iff (R := Rat) z).mp hz)
+        ((P.normBoundsR_ofRat_iff (R := Rat) z sz).mp hsz)
+      have h2 := P.objR_ofRat (R := Rat) βstar sStar
+      have h3 := P.objR_ofRat (R := Rat) z sz
+      change P.objR (R := Rat) βstar sStar ≤ P.objR (R := Rat) z sz
+      change P.objR (R := Rat) βstar sStar = P.unifiedObj βstar sStar at h2
+      change P.objR (R := Rat) z sz = P.unifiedObj z sz at h3
+      rw [h2, h3]; exact h1)
+
+/-- **Top-Level Arena VerifiedSolver Certified Gap-Safe `screen[0..p)` Soundness over ANY
+`[ArchimedeanField R]` (`<= std3`):** whenever `bwen_verified_solve_arena` returns `rc = 1#64`,
+the actual output bytes `screen[0..p)` written at `outBs[64 + 8*p + 8*n .. +p)` are certified
+exact for EVERY global minimizer `(β*, s*)` over ANY `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)! -/
+public theorem bwen_vsolv_screen_archimedean_arena {R : Type u} [ArchimedeanField R]
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs} {obs : NativeObs} {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (hret : (bwenVerifiedSolverScreenArenaProc workLen outLen hout).Returns ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p + 8 * P.n + P.p ≤ outLen)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ (outBs : List UInt8) (ows betaWs : List (BitVec 64)) (scrBs : List (BitVec 8)) (hdr : OutHdr),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧ decodeOutHdr ows = some hdr ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      scrBs.length = P.p ∧
+      scrBs.map UInt8.ofBitVec =
+        (outBs.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p ∧
+      ∀ (βstar : Fin P.p → R) (sStar : Fin P.effNg → R),
+        P.BoxFeasR βstar → P.NormBoundsR βstar sStar →
+        (∀ γ sγ, P.BoxFeasR γ → P.NormBoundsR γ sγ → P.objR βstar sStar ≤ P.objR γ sγ) →
+        ∀ j : Fin P.p,
+          (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+          (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = ofRat l) ∧
+          (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = ofRat h) := by
+  have hpost := NativeProc.post_of_returns hret
+  obtain ⟨_, outBs, wb', houts, houtEq, hCert⟩ := hpost
+  obtain ⟨pws', aws', ows, betaWs, scrBs, P', hdr, hp', hdecP', ha', hows, hdecO,
+    _, _, _, hbl, hbetaB, hscrL, hscrB, _, hScrCert⟩ := hCert hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hp'.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdecP'; subst hdecP'
+  have haEq : aws' = aws := bytes64_inj (ha'.trans haBytes.symm)
+  subst haEq
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [houtEq, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeBeta : (outBs.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeScr : (outBs.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p =
+      (wb'.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p := by
+    rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  obtain ⟨θ, rad, βScr, sScr, C, hradNN, hβScr, hsScr, hC, hgap2, hcert⟩ := hScrCert hbwen
+  refine ⟨outBs, ows, betaWs, scrBs, hdr, houts, htakeHdr ▸ hows, hdecO, hbl,
+    htakeBeta ▸ hbetaB, hscrL, htakeScr ▸ hscrB, fun βstar sStar hstar hsStar hmin => ?_⟩
+  have hgap : P.unifiedObj βScr sScr - (dot P.y θ - (1 / 2) * normSq θ - finSum C) ≤
+      ratSq rad / 2 := by grind
+  have hsph0 := P.dual_gap_sphere_R (R := R) hβScr hsScr hC hgap hstar hsStar hmin
+  have h2half : (2 : Rat) * (ratSq rad / 2) = ratSq rad := by grind
+  rw [h2half] at hsph0
+  exact P.screenFlagCert_archimedean hbwen hradNN hcert hstar hsStar hmin hsph0
+
+/-- **Top-Level Arena VerifiedSolver Certified Gap-Safe `screen[0..p)` Soundness over `ℚ`
+(`<= std3`):** -/
+public theorem bwen_vsolv_screen_sound_arena
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs} {obs : NativeObs} {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (hret : (bwenVerifiedSolverScreenArenaProc workLen outLen hout).Returns ins obs)
+    (hrc : obs.rc = 1#64) (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p + 8 * P.n + P.p ≤ outLen)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) :
+    ∃ (outBs : List UInt8) (ows betaWs : List (BitVec 64)) (scrBs : List (BitVec 8)) (hdr : OutHdr),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧ decodeOutHdr ows = some hdr ∧
+      betaWs.length = P.p ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      scrBs.length = P.p ∧
+      scrBs.map UInt8.ofBitVec =
+        (outBs.drop (bwenOutHdrBytes + 8 * P.p + 8 * P.n)).take P.p ∧
+      ∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+        P.BoxFeas βstar → P.NormBounds βstar sStar →
+        (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ → P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+        ∀ j : Fin P.p,
+          (scrBs.getD j.val 0#8 = 1#8 → βstar j = 0) ∧
+          (scrBs.getD j.val 0#8 = 2#8 → ∃ l : Rat, P.lo j = some l ∧ βstar j = l) ∧
+          (scrBs.getD j.val 0#8 = 3#8 → ∃ h : Rat, P.hi j = some h ∧ βstar j = h) := by
+  obtain ⟨outBs, ows, betaWs, scrBs, hdr, h1, h2, h3, h4, h5, h6, h7, hArch⟩ :=
+    bwen_vsolv_screen_archimedean_arena (R := Rat) hret hrc hi hpBytes hdecP haBytes houtFit hbwen
+  refine ⟨outBs, ows, betaWs, scrBs, hdr, h1, h2, h3, h4, h5, h6, h7,
+    fun βstar sStar hstar hsStar hmin => ?_⟩
+  exact hArch βstar sStar
+    ((P.boxFeasR_ofRat_iff (R := Rat) βstar).mpr hstar)
+    ((P.normBoundsR_ofRat_iff (R := Rat) βstar sStar).mpr hsStar)
+    (fun z sz hz hsz => by
+      have ha := hmin z sz ((P.boxFeasR_ofRat_iff (R := Rat) z).mp hz)
+        ((P.normBoundsR_ofRat_iff (R := Rat) z sz).mp hsz)
+      have hb := P.objR_ofRat (R := Rat) βstar sStar
+      have hc := P.objR_ofRat (R := Rat) z sz
+      change P.objR (R := Rat) βstar sStar ≤ P.objR (R := Rat) z sz
+      change P.objR (R := Rat) βstar sStar = P.unifiedObj βstar sStar at hb
+      change P.objR (R := Rat) z sz = P.unifiedObj z sz at hc
+      rw [hb, hc]; exact ha)
+
 /-! ## 5. `#assert_std3` Kernel Axiom Audits -/
 
 #assert_std3 bwenCheckerModule_ok
 #assert_std3 bwenVerifiedSolverModule_ok
+#assert_std3 bwenVerifiedSolverScreenModule_ok
 #assert_std3 bwenCheckerInterpReal
 #assert_std3 bwenVerifiedSolverInterpReal
+#assert_std3 bwenVerifiedSolverScreenInterpReal
 #assert_std3 bwenChecker_callSpec
 #assert_std3 bwenCheckerOut_callSpec
 #assert_std3 bwenVerifiedSolver_callSpec
 #assert_std3 bwenVerifiedSolverArena_callSpec
+#assert_std3 bwenVerifiedSolverScreenArena_callSpec
 #assert_std3 unified_dual_sphere_of_witness
 #assert_std3 bwen_checker_duality_sound
 #assert_std3 bwen_checker_unified_dual_sphere
+#assert_std3 bwen_checker_screen_archimedean
+#assert_std3 bwen_checker_screen_sound
 #assert_std3 bwen_vsolv_duality_sound
 #assert_std3 bwen_vsolv_duality_sound_arena
+#assert_std3 bwen_vsolv_screen_archimedean_arena
+#assert_std3 bwen_vsolv_screen_sound_arena
 #assert_std3 bwen_vsolv_code_convergence_sound
 #assert_std3 bwen_vsolv_rho0_convergence_sound
 #assert_std3 bwen_vsolv_code_convergence_arena

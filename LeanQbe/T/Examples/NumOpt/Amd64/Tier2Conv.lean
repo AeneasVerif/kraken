@@ -46,6 +46,7 @@ open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2Specs
 
 /-- Closed host-free x86-64 `byteSem` realization of `bwenVerifiedSolverTier2Unit` (`58` fns,
 reusing `bwenVerifiedSolverCert` & `bwenVerifiedSolverImg` verbatim with zero re-linking!). -/
@@ -269,6 +270,126 @@ public theorem bwenVerifiedSolverX64_tier2_total_primal_dist_sq_le
     fun βStarR sStarR hSR hsSR hminR =>
       P.primal_dist_sq_le_of_rat_opt hbox hsOut hrat hSR hsSR hminR Reg.hρMinPos Reg.hrhoLo⟩
 
+/-! ## 2. Closed Host-Free x86-64 Tier-2 Guaranteed Dual-Gap Certification (`obs.rc = 1#64`) -/
+
+/-- Closed host-free x86-64 `byteSem` realization of `bwenTier2DualGapUnit` reusing
+`bwenVerifiedSolverCert` & `bwenVerifiedSolverImg` verbatim (zero re-linking!). -/
+@[expose] public noncomputable def bwenTier2DualGapX64Real :
+    Realization byteSem bwenTier2DualGapUnit :=
+  realizeLinked_inlinePlan bwenTier2DualGapUnit numOptInlPlan bwenVerifiedSolverCert (by decide)
+    bwenVerifiedSolverImg
+    ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes", "bwen_verified_solve_arena"]
+    bwenVerifiedSolverImg_ok
+    bwenVerifiedSolverImg.hostOf bwenVerifiedSolverImg.loaded
+    bwenVerifiedSolver_abiClean bwenVerifiedSolver_noBareRelLabel
+
+/-- Closed host-free **`hRun`-free** x86-64 `CodeImage.Spec` (`byteSem`) for
+`bwen_verified_solve_arena` carrying guaranteed Tier-2 `obs.rc = 1#64` certification! -/
+public theorem bwenVerifiedSolverX64_tier2_dual_gap_arena_spec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenVerifiedSolverImg.Spec byteSem (bwenVerifiedSolverDom workLen outLen)
+      "bwen_verified_solve_arena"
+      (bwenVerifiedSolverAbi workLen outLen) (bwenTier2DualGapArenaPost workLen outLen) :=
+  bwenTier2DualGapX64Real.lift (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    (bwenTier2DualGapArena_callSpec workLen outLen hout)
+
+/-- **Closed x86-64 Total Termination + Tier-2 Guaranteed Certified Optimality
+(`bwenVerifiedSolverX64_tier2_total_certified_termination`, ZERO `hRun`, `<= std3`):**
+For ANY admitted Tier-2 problem (`ELITIST_L12`, `GROUP_SGL`, `BWEN`, or heterogeneous block mix)
+under `T2.BudgetOk`, there **EXISTS** a terminating x86-64 `byteSem` execution `obs` of
+`bwenVerifiedSolverImg` at `"bwen_verified_solve_arena"` that halts with **`obs.rc = 1#64`**,
+exact `UnifiedProb` primal-dual optimality, AND universal dual-sphere certification! -/
+public theorem bwenVerifiedSolverX64_tier2_total_certified_termination
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs}
+    {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (T2 : Tier2DualGapRegime P) {s0 : Fin P.effNg → Rat} {H0 : Rat}
+    (hdom : bwenVerifiedSolverDom workLen outLen ins = true)
+    (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hWorkFit : bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0)
+    (hBudget : T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws)) :
+    ∃ obs : NativeObs,
+      bwenVerifiedSolverImg.Returns byteSem "bwen_verified_solve_arena"
+        (bwenVerifiedSolverAbi workLen outLen) ins obs ∧
+      obs.rc = 1#64 ∧
+      ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
+        obs.outs = #[outBs] ∧
+        betaWs.length = P.p ∧
+        bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+        (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
+        let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+        ∃ (sOut : Fin P.effNg → Rat) (θ : RVec P.n),
+          P.BoxFeas βOut ∧ P.NormBounds βOut sOut ∧
+          (∀ (β' : RVec P.p) (s' : Fin P.effNg → Rat), P.BoxFeas β' → P.NormBounds β' s' →
+            P.unifiedObj βOut sOut - P.unifiedObj β' s' ≤ f64ValRat (vsolvEffTolBits aws)) ∧
+          (∀ (βstar : RVec P.p) (sStar : Fin P.effNg → Rat),
+            P.BoxFeas βstar → P.NormBounds βstar sStar →
+            (∀ γ sγ, P.BoxFeas γ → P.NormBounds γ sγ →
+              P.unifiedObj βstar sStar ≤ P.unifiedObj γ sγ) →
+            normSq (vecSub (P.res βstar) θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) := by
+  obtain ⟨obs, hret, _, hpost⟩ := bwenTier2DualGapX64Real.exists_returns
+    (P := bwenTier2DualGapArenaProc workLen outLen hout)
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdom
+  exact ⟨obs, hret, tier2_dual_gap_of_arena_post T2 hpost hi hpBytes hdecP haBytes
+    houtFit hWorkFit hBudget⟩
+
+/-- **Closed x86-64 Total Termination + Tier-2 `[ArchimedeanField R]` Certified Optimality &
+Sharp Primal Distance (`bwenVerifiedSolverX64_tier2_total_certified_archimedean`, `<= std3`):** -/
+public theorem bwenVerifiedSolverX64_tier2_total_certified_archimedean
+    {R : Type u} [ArchimedeanField R]
+    {workLen outLen : Nat} {hout : outLen ≤ workLen}
+    {ins : NativeInputs}
+    {pws aws : List (BitVec 64)} {P : UnifiedProb}
+    (T2 : Tier2DualGapRegime P) {s0 : Fin P.effNg → Rat} {H0 : Rat}
+    (hdom : bwenVerifiedSolverDom workLen outLen ins = true)
+    (hi : 1 < ins.size)
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (haBytes : bytes64 aws = ins[1])
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hWorkFit : bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0)
+    (hBudget : T2.BudgetOk s0 H0 (vsolvEffTolBits aws) (vsolvEffMaxIters aws)) :
+    ∃ obs : NativeObs,
+      bwenVerifiedSolverImg.Returns byteSem "bwen_verified_solve_arena"
+        (bwenVerifiedSolverAbi workLen outLen) ins obs ∧
+      obs.rc = 1#64 ∧
+      ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
+        obs.outs = #[outBs] ∧
+        betaWs.length = P.p ∧
+        bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+        (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
+        let βR : Fin P.p → R := fun c => ofRat (f64ValRat (betaWs.getD c.val 0#64))
+        let tol := f64ValRat (vsolvEffTolBits aws)
+        ∃ sR : Fin P.effNg → R,
+          P.BoxFeasR βR ∧ P.NormBoundsR βR sR ∧
+          (∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R), P.BoxFeasR β' → P.NormBoundsR β' s' →
+            P.objR βR sR - P.objR β' s' ≤ ofRat tol) ∧
+          (∀ (βStarR : Fin P.p → R) (sStarR : Fin P.effNg → R),
+            P.BoxFeasR βStarR → P.NormBoundsR βStarR sStarR →
+            (∀ z sz, P.BoxFeasR z → P.NormBoundsR z sz → P.objR βStarR sStarR ≤ P.objR z sz) →
+            ofRat (R := R) T2.R.ρMin * normSqR (fun j => βR j - βStarR j) ≤ ofRat (2 * tol) ∧
+            normSqR (fun j => βR j - βStarR j) ≤ ofRat (2 * tol / T2.R.ρMin)) := by
+  obtain ⟨obs, hret, hrc, outBs, betaWs, houts, hbl, hbb, hfin, sOut, _, hbox, hsOut, hgap, _⟩ :=
+    bwenVerifiedSolverX64_tier2_total_certified_termination (hout := hout) T2
+      hdom hi hpBytes hdecP haBytes houtFit hWorkFit hBudget
+  let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
+  refine ⟨obs, hret, hrc, outBs, betaWs, houts, hbl, hbb, hfin,
+    fun g => ofRat (sOut g), (P.boxFeasR_ofRat_iff βOut).mpr hbox,
+    (P.normBoundsR_ofRat_iff βOut sOut).mpr hsOut, fun β' s' hβ' hs' => ?_,
+    fun βStarR sStarR hSR hsSR hminR =>
+      P.primal_dist_sq_le_of_rat_opt hbox hsOut hgap hSR hsSR hminR T2.R.hρMinPos T2.R.hrhoLo⟩
+  have hlift := P.lift_rat_opt_to_archimedean (R := R)
+    (bound := P.unifiedObj βOut sOut - f64ValRat (vsolvEffTolBits aws))
+    (fun γ sγ hγ hsγ => by have := hgap γ sγ hγ hsγ; grind) β' s' hβ' hs'
+  rw [ofRat_sub, ← P.objR_ofRat] at hlift
+  have h1 := add_le_add_right hlift (ofRat (R := R) (f64ValRat (vsolvEffTolBits aws)))
+  rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero] at h1
+  have h2 := add_le_add_right h1 (-P.objR β' s')
+  rw [← sub_eq_add_neg, add_comm (P.objR β' s'), add_assoc, add_neg_cancel, add_zero] at h2
+  exact h2
+
 #assert_std3 bwenVerifiedSolverTier2Real
 #assert_std3 bwenVerifiedSolverX64_tier2_spec
 #assert_std3 bwenVerifiedSolverX64_tier2_arena_spec
@@ -276,5 +397,9 @@ public theorem bwenVerifiedSolverX64_tier2_total_primal_dist_sq_le
 #assert_std3 bwenVerifiedSolverX64_tier2_block_convergence_arena
 #assert_std3 bwenVerifiedSolverX64_tier2_total_convergence
 #assert_std3 bwenVerifiedSolverX64_tier2_total_primal_dist_sq_le
+#assert_std3 bwenTier2DualGapX64Real
+#assert_std3 bwenVerifiedSolverX64_tier2_dual_gap_arena_spec
+#assert_std3 bwenVerifiedSolverX64_tier2_total_certified_termination
+#assert_std3 bwenVerifiedSolverX64_tier2_total_certified_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Tier2Conv

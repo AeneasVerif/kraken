@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSolver
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.Completeness
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
@@ -46,6 +47,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSolver
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.Completeness
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
@@ -806,5 +809,237 @@ public theorem l0_card_path_sound_arena (workLen outLen : Nat) (hout : outLen �
 #assert_std3 l0_card_global_opt_sound_arena
 #assert_std3 l0_card_path_sound
 #assert_std3 l0_card_path_sound_arena
+
+/-! ## 5. Code-Level Arena Completeness (`M = 1`, `.atMost K` & `.exact K`, Zero `hRun`) -/
+
+/-- Closed verified 55-function QBE unit for `iv64.h` + `bwen_checker.h` +
+`bwen_l0_card_solver.h` under the additive `specOr` completeness environment
+`bwenL0CardCompleteEnv`. -/
+@[expose] public def bwenL0CardCompleteUnit : QbeUnit :=
+  ⟨Src.L0CardSolver.bwenL0CardSolverMod, bwenL0CardCompleteEnv, bwenL0CardCompleteModule_ok⟩
+
+/-- Byte-level `hRun`-free soundness + completeness postcondition for `bwen_l0_card_solve_arena`
+(`M = 1`, BOTH `.atMost K` and `.exact K`). -/
+@[expose] public def bwenL0CardCompleteArenaPost (workLen outLen : Nat) : NativePost :=
+  fun ins obs =>
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    ∃ (outBs wb' : List UInt8),
+      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
+      (obs.rc = 1#64 → (h : 1 < ins.size) → BwenL0CardBytesWitness ins[0] ins[1] wb') ∧
+      ((h : 1 < ins.size) → BwenL0CardCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
+
+private theorem bwen_l0_card_complete_solve_arena_mem :
+    Src.L0CardSolver.bwen_l0_card_solve_arena ∈ bwenL0CardCompleteUnit.mod.fns :=
+  bwen_l0_card_solve_arena_mem
+
+/-- Arch-free **`hRun`-free** completeness `QbeCallSpec` for `bwen_l0_card_solve_arena`
+(`<= std3`). -/
+public theorem bwenL0CardCompleteArena_callSpec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen) :
+    QbeCallSpec bwenL0CardCompleteUnit "bwen_l0_card_solve_arena"
+      (bwenL0CardSolverAbi workLen outLen) (bwenL0CardSolverDom workLen outLen)
+      (bwenL0CardCompleteArenaPost workLen outLen) := by
+  have hwfScr : (bwenL0CardSolverAbi workLen outLen).scratchWellFormed = true := by
+    dsimp only [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed]
+    simp [hout]
+  refine ⟨Src.L0CardSolver.bwen_l0_card_solve_arena_body,
+    bwen_l0_card_complete_solve_arena_mem, hwfScr, fun _ h => h, ?_⟩
+  intro ins hdom inBufs scrBufs hIn hScr hNwIn hNwScr m hm
+  have hdom' := hdom
+  unfold bwenL0CardSolverDom nativeArenaDom at hdom'
+  have hwf := (Bool.and_eq_true _ _).mp hdom' |>.1
+  have hsum : (ins.toList.map List.length).sum + workLen ≤ maxNativeArenaBytes := by
+    have hs := of_decide_eq_true ((Bool.and_eq_true _ _).mp hdom' |>.2)
+    simpa [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs] using hs
+  have hins2 : 2 ≤ ins.size := by
+    simp [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.wellFormed] at hwf
+    omega
+  obtain ⟨p0, b0, p1, b1, inRest, ps, bs, rfl, rfl, hlen0, hlen1, hscrLe, ⟨hi, hb0, hb1⟩,
+    hbs, hm'⟩ := arenaUnpack_2_1 hins2 hsum hIn (by
+      simpa [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+        pushScratchSpec, NativeAbi.ofArgs] using hScr) hm
+  subst hb0; subst hb1
+  have hnw0 : p0.toNat + ins[0].length < 2 ^ 64 := by
+    simpa using hNwIn (p0, ins[0]) (by simp)
+  have hnw1 : p1.toNat + ins[1].length < 2 ^ 64 := by
+    simpa using hNwIn (p1, ins[1]) (by simp)
+  have hnws : ps.toNat + (List.replicate workLen (0 : UInt8)).length < 2 ^ 64 := by
+    have := hNwScr (ps, bs) (by simp)
+    simpa [hbs] using this
+  unfold maxNativeArenaBytes at hlen0 hlen1 hscrLe
+  have hbsLen : bs.length = workLen := by rw [hbs, List.length_replicate]
+  let Qpost : Post [i64] := fun rets m' =>
+    ∃ outs : NativeOutputs,
+      ArenaReadsOuts m' [(ps, bs)] (bwenL0CardSolverAbi workLen outLen).outs outs ∧
+      bwenL0CardCompleteArenaPost workLen outLen ins ⟨rets.1, outs⟩
+  have hwp := bwenL0CardCompleteEnv_wp_solve_arena
+    (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+      ps, BitVec.ofNat 64 workLen, ()) m Qpost (fun _ _ _ _ => False)
+    ⟨ins[0], ins[1], List.replicate workLen 0, arenaMem inRest, hm',
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      by rw [List.length_replicate]; exact toNat_ofNat_lt64 (by omega),
+      by omega, by omega, by rw [List.length_replicate]; omega, hnw0, hnw1, hnws,
+      fun rc wb' m' hwbL h01 hmOut hok hComp => by
+        have hlenW : wb'.length = workLen := by rwa [List.length_replicate] at hwbL
+        have houtLen : (wb'.take outLen).length = outLen := by
+          rw [List.length_take, hlenW, Nat.min_eq_left hout]
+        have hmSplit : (Eq ((wb'.take outLen).At ps) ⋆
+            (bytes (ps + BitVec.ofNat 64 outLen) (wb'.drop outLen) ⋆
+              bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ arenaMem inRest)) m' := by
+          have hsp := eq_append_At ps (wb'.take outLen) (wb'.drop outLen) (by simp; omega)
+          rw [List.take_append_drop, List.length_take_of_le (by omega)] at hsp
+          dsimp only [bytes] at hmOut ⊢
+          rw [hsp, sep_rearr5_l0card] at hmOut
+          exact hmOut
+        have hro : ArenaReadsOuts m' [(ps, bs)] (bwenL0CardSolverAbi workLen outLen).outs
+            #[wb'.take outLen] := by
+          have hro0 := arenaReadsOuts_at (bs := bs) (by rw [houtLen]; omega) hmSplit
+          simpa [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+            pushScratchSpec, NativeAbi.ofArgs, houtLen] using hro0
+        exact ⟨#[wb'.take outLen], hro, h01, wb'.take outLen, wb', rfl, rfl,
+          fun hrc _ => hok hrc,
+          fun _ hpre => hComp (by rwa [List.length_replicate])⟩⟩
+  have hargs : nativeArgs ((p0, ins[0]) :: (p1, ins[1]) :: inRest) [(ps, bs)]
+      (bwenL0CardSolverAbi workLen outLen).args.toList =
+      (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+        ps, BitVec.ofNat 64 workLen, ()) := by
+    simp [bwenL0CardSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, nativeArgs, evalNativeArg, hbsLen]
+    rfl
+  change Func.wp bwenL0CardCompleteEnv _ _ _ Qpost _
+  rw [hargs]
+  exact hwp
+
+/-- Packaged `hRun`-free arena completeness `NativeProc` for `bwen_l0_card_solve_arena`. -/
+@[expose] public def bwenL0CardCompleteArenaProc (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) : NativeProc where
+  unit := bwenL0CardCompleteUnit
+  fn := "bwen_l0_card_solve_arena"
+  abi := bwenL0CardSolverAbi workLen outLen
+  dom := bwenL0CardSolverDom workLen outLen
+  post := bwenL0CardCompleteArenaPost workLen outLen
+  spec := bwenL0CardCompleteArena_callSpec workLen outLen hout
+
+/-- Pure `hRun`-free extraction of guaranteed `obs.rc = 1#64` + global cardinality-constrained
+`tol`-optimality (`M = 1`, BOTH `.atMost K` & `.exact K`) from `bwenL0CardCompleteArenaPost`
+(`<= std3`). -/
+public theorem l0_card_global_opt_complete_of_arena_post (workLen outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hpost : bwenL0CardCompleteArenaPost workLen outLen ins obs)
+    (hPre : BwenL0CardCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit maxNodesBit flagsBit kBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+      L0CardValidProb P lam0 ∧
+      cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+      cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (flagsBit &&& 8#64) = 0#64 ∧
+      ((flagsBit >>> 8) &&& 255#64).toNat = 1 ∧
+      kBit.toNat ≤ P.p ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+      f64IsFinite (ows.getD 1 0#64) = true ∧
+      f64IsFinite (ows.getD 2 0#64) = true ∧
+      f64IsFinite (ows.getD 3 0#64) = true ∧
+      ows.getD 6 0#64 = 1#64 ∧ ows.getD 7 0#64 = 1#64 ∧
+      pHiWs.length = 1 ∧ pBetaWs.length = P.p ∧ PoolWordsFinite P.p 1 pHiWs pBetaWs ∧
+      let mode := decodeCardMode flagsBit kBit.toNat
+      let pool := decodePool P.p pHiWs pBetaWs 1
+      P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
+      unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
+      ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
+        pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
+        unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit := by
+  obtain ⟨_, outBs, wb', houts, htake, hwit, hComp⟩ := hpost
+  have hrc : obs.rc = 1#64 := hComp hi hPre
+  obtain ⟨pws', cws, ows, pHiWs, pBetaWs, P', lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, poolM, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf8, hMdef, hM1, _, hKLe, _, hlam, howsL, hows0, hows1F, hows2F, hows3F,
+    hows6, hows7, hpHiL, hpBetaL, hlen1, hlenLe, hFin, hInv⟩ := hwit hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have hMEq1 : poolM = 1 := by
+    rcases hPre with ⟨_, cwsP, _, _, _, _, _, _, _, _, _, _, _, hcwsP, _, _, _, _, _, _, hM1P, _⟩
+    have hcEq : cws = cwsP := bytes64_inj (hcws.trans hcwsP.symm)
+    rw [hMdef, ← hc2, hcEq]; exact hM1P
+  subst hMEq1
+  have hLen1 : poolLen = 1 := by omega
+  subst hLen1
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePHi : (outBs.drop bwenOutHdrBytes).take 8 = (wb'.drop bwenOutHdrBytes).take 8 := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePBeta : (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) =
+      (wb'.drop (bwenOutHdrBytes + 8)).take (8 * P.p) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  refine ⟨hrc, outBs, cws, ows, pHiWs, pBetaWs, lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    houts, hcws, htakeHdr ▸ hows, htakePHi ▸ (by simpa using hpHi),
+    htakePBeta ▸ (by simpa using hpBeta), hl0val, hc0, hc1, hc2, hc3, htolF, htolNN, hf8,
+    hMdef.symm, hKLe, hlam, howsL, hows0, hows1F, hows2F, hows3F, hows6, hows7, hpHiL,
+    by simpa using hpBetaL, hFin,
+    unifiedL0_topm_m1_global_opt hInv (by rw [decodePool_len])⟩
+
+/-- **Master `hRun`-Free Arena Completeness Theorem — Guaranteed `obs.rc = 1#64` + Global
+Cardinality-Capped & Exact `tol`-Optimality (`l0_card_global_opt_complete_arena`, `M = 1`,
+`<= std3`):** -/
+public theorem l0_card_global_opt_complete_arena (workLen outLen : Nat) (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hret : (bwenL0CardCompleteArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0CardCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit maxNodesBit flagsBit kBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+      L0CardValidProb P lam0 ∧
+      cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+      cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (flagsBit &&& 8#64) = 0#64 ∧
+      ((flagsBit >>> 8) &&& 255#64).toNat = 1 ∧
+      kBit.toNat ≤ P.p ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+      f64IsFinite (ows.getD 1 0#64) = true ∧
+      f64IsFinite (ows.getD 2 0#64) = true ∧
+      f64IsFinite (ows.getD 3 0#64) = true ∧
+      ows.getD 6 0#64 = 1#64 ∧ ows.getD 7 0#64 = 1#64 ∧
+      pHiWs.length = 1 ∧ pBetaWs.length = P.p ∧ PoolWordsFinite P.p 1 pHiWs pBetaWs ∧
+      let mode := decodeCardMode flagsBit kBit.toNat
+      let pool := decodePool P.p pHiWs pBetaWs 1
+      P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
+      unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
+      ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
+        pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
+        unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit :=
+  l0_card_global_opt_complete_of_arena_post workLen outLen hi hpBytes hdecP houtFit
+    (NativeProc.post_of_returns hret) hPre
+
+#assert_std3 bwenL0CardCompleteArena_callSpec
+#assert_std3 l0_card_global_opt_complete_of_arena_post
+#assert_std3 l0_card_global_opt_complete_arena
 
 end LeanQbe.T.Examples.NumOpt

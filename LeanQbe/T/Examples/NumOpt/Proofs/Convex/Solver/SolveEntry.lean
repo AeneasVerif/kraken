@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverSpecs
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverHelpers
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SolveEntryHelpers
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SolveEntryPost
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SolveEntryHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SolveEntryPost
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -90,7 +90,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hm : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) mem)
     (hpl : plen.toNat = pb.length) (hal : alen.toNat = ab.length) (hwl : wlen.toNat = wb.length)
     (hpb60 : pb.length < 2 ^ 60) (hab60 : ab.length < 2 ^ 60) (hwb60 : wb.length < 2 ^ 60)
-    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hQ : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
     (hK : ∀ (pws0 aws wws : List (BitVec 64)) (nW pW ngW : BitVec 64) (m0 : Mem 64),
       (wlen &&& 7#64) = 0#64 →
       wws.length = wb.length / 8 → wb.length % 8 = 0 → 8 ≤ wws.length →
@@ -114,7 +114,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · sym =>
       fsteps
       tactic =>
-        refine rejoin_unzeroed_ret0 hQ hm fun _ _ _ _ _ pws P _ hdec hwb => ?_
+        refine rejoin_unzeroed_ret0_gen hQ hm fun _ _ _ _ _ pws P _ hdec hwb => ?_
         have hd := decodeProbWords_some_dims hdec
         have hwbEq := bwenVsolvWorkBytes_eq_of_valid hd.2.2.2.2.1 hd.2.2.2.2.2.1
           hd.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.2.1
@@ -123,7 +123,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · sym =>
       fsteps
       tactic =>
-        refine rejoin_unzeroed_ret0 hQ hm fun _ _ hAl _ _ _ _ _ _ _ => hwAl hAl
+        refine rejoin_unzeroed_ret0_gen hQ hm fun _ _ hAl _ _ _ _ _ _ _ => hwAl hAl
   replace hwAl : (wlen &&& 7#64) = 0#64 := Classical.not_not.mp hwAl
   have hw8 : wb.length % 8 = 0 := by have := toNat_mod8_of_and7 wlen hwAl; omega
   obtain ⟨wws, hwwsL, hwwsB⟩ :=
@@ -154,7 +154,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 array64 (workPtr + 64#64) (wws.drop 8) ⋆ R)) m' →
             NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m' := by
           intro m' hm' hno
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 ?_ hno
+          refine rejoin_w8_ret0_gen hQ hwwsL hw8 hwb60 hwwsGe8 ?_ hno
           unfold OpaqueFrame at hm'; dsimp only [zeroOutHdr]; exact sep_cast hm' (by ac_rfl)
         by_cases hAuxBad : alen ≠ 0#64 ∧ (alen &&& 7#64) ≠ 0#64
         · rcases hAuxBad with ⟨haNe, hAuxAl⟩
@@ -239,7 +239,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 unfold OpaqueFrame at hmP8O; exact sep_cast hmP8O (by ac_rfl)
               clear hmP8O
               have hRet0P8 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m0 :=
-                rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8
+                rejoin_w8_ret0_gen hQ hwwsL hw8 hwb60 hwwsGe8
                   (by rw [hSpP0]; exact sep_cast hmP8 (by ac_rfl))
               refine head_wp_call (vs := (nW, pW, ngW, ())) rfl
                 (hProbSz (nW, pW, ngW, ()) _ _ X ?_)
@@ -327,7 +327,7 @@ private theorem entry_parse_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         pws0.getD 5 0#64, pws0.getD 6 0#64, pws0.getD 7 0#64] ⋆
       array64 (probPtr + 64#64) (pws0.drop 8) ⋆ bytes auxPtr ab ⋆
       array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ R) m0)
-    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hQ : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
     (hK : ∀ (pws aws wwsZ : List (BitVec 64)) (psP : BwenProbStruct) (pbP : ProbBufs)
       (cfg0 : BwenVsolvCfgStruct) (st0 : BwenVsolvStateStruct) (sb0 : VsolvBufs)
       (RprobTail Rtail : Mem 64 → Prop) (probPtrWork cfgPtrWork stPtrWork : BitVec 64)
@@ -409,7 +409,7 @@ private theorem entry_parse_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · sym =>
           fsteps
           tactic =>
-            refine rejoin_slab_ret0 hQ hwwsZ8 (hwf0 st0) hSlabRevRaw
+            refine rejoin_slab_ret0_gen hQ hwwsZ8 (hwf0 st0) hSlabRevRaw
               (by rw [hPDef, hCDef, hSDef] at hm1; exact sep_cast hm1 (by ac_rfl))
               fun hwNW _ _ hpAl' _ pws' P hbp' hdec' _ => ?_
             have hPneW : probPtrWork ≠ 0#64 :=
@@ -447,6 +447,65 @@ private theorem entry_slices_eq (probPtr plen auxPtr alen workPtr wlen : Val i64
         entryParseSlice probPtr plen workPtr nW pW (fun pP cP sP =>
           postParseSub auxPtr alen workPtr wlen nW pW pP cP sP)) := rfl
 
+/-- Shared entry-to-`solve_core` harness for `bwen_verified_solve_arena_body` (`<= std3`):
+executes header zeroing, sizing, arena parsing, aux-cfg decoding, `init_state_arena`, and optional
+warm-start loading, handing off directly at the `bwen_vsolv_solve_core` call! -/
+public theorem bwen_verified_solve_arena_entry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec)
+    (hParse : Γ.Has "bwen_vsolv_parse_prob_arena" bwenVsolvParseProbArenaSpec)
+    (hWorkBytes : Γ.Has "bwen_vsolv_work_bytes" bwenVsolvWorkBytesSpec)
+    (hInit : Γ.Has "bwen_vsolv_init_state_arena" bwenVsolvInitStateArenaSpec)
+    {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+    {pb ab wb : List UInt8} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) mem)
+    (hpl : plen.toNat = pb.length) (hal : alen.toNat = ab.length) (hwl : wlen.toNat = wb.length)
+    (hpb60 : pb.length < 2 ^ 60) (hab60 : ab.length < 2 ^ 60) (hwb60 : wb.length < 2 ^ 60)
+    (hRet0 : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hCoreK : ∀ (pws aws wwsZ : List (BitVec 64)) (psP : BwenProbStruct) (pbP : ProbBufs)
+      (cfgW : BwenVsolvCfgStruct) (st1 : BwenVsolvStateStruct) (sbW : VsolvBufs)
+      (RprobTail Rtail : Mem 64 → Prop) (probPtrWork cfgPtrWork stPtrWork : BitVec 64)
+      (mWS : Mem 64),
+      (wlen &&& 7#64) = 0#64 → wwsZ.length * 8 = wb.length →
+      bytes64 pws = pb → bytes64 aws = ab → ParsedProbLayout probPtr pws psP pbP →
+      1 ≤ psP.n.toNat → psP.n.toNat ≤ bwenMaxDim →
+      1 ≤ psP.p.toNat → psP.p.toNat ≤ bwenMaxDim → psP.nGroups.toNat ≤ psP.p.toNat →
+      bwenVsolvWorkBytes psP.n.toNat psP.p.toNat psP.nGroups.toNat ≤ wb.length →
+      EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat →
+      probPtrWork ≠ 0#64 → stPtrWork ≠ 0#64 →
+      CfgAfterAuxFull aws psP.p.toNat cfgW →
+      VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 →
+      VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 sbW →
+      FromProbHyp probPtr workPtr pb psP pbP RprobTail →
+      SlabRevStateHyp workPtr wwsZ psP.n.toNat psP.p.toNat psP.nGroups.toNat Rtail →
+      (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
+        VsolvStateMem stPtrWork st1 sbW ⋆
+        (RprobTail ⋆ array64 workPtr zeroOutHdr ⋆ Rtail ⋆ bytes auxPtr ab ⋆ R)) mWS →
+      Γ "bwen_vsolv_solve_core" [i64, i64, i64] [.bool]
+        (probPtrWork, cfgPtrWork, stPtrWork, ()) mWS
+        (fun rets m3 => wp Γ Q X
+          (postSolveSub workPtr psP.n psP.p probPtrWork cfgPtrWork stPtrWork rets.1) m3) X) :
+    Func.wp Γ bwen_verified_solve_arena_body
+      (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) mem Q X := by
+  refine func_wp_eq (entry_slices_eq probPtr plen auxPtr alen workPtr wlen) ?_
+  refine entry_slice1_wp hProbSz hWorkBytes hm hpl hal hwl hpb60 hab60 hwb60 hRet0 ?_
+  intro pws0 aws wws nW pW ngW m0 hwAl hwwsL hw8 hwwsGe8 hpws0B hawsB hAlenAws hAuxArrEq
+    hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8
+  refine entry_parse_slice_wp hParse hpl hwl hpb60 hwb60 hwAl hwwsL hw8 hwwsGe8
+    hpws0B hawsB hAlenAws hAuxArrEq hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8 hRet0 ?_
+  intro pws aws' wwsZ psP pbP cfg0 st0 sb0 RprobTail Rtail probPtrWork cfgPtrWork stPtrWork m1
+    hwAl' hwwsZ8 hpwsB hawsB' hLayout hn1' hnM' hp1' hpM' hngP' hneedP hAlenAws' hAuxArrEq'
+    hPtrs hprobWorkNe hwf0 hToProb hFromProbP hSlabRevRawP hRevStateP hm1
+  have hpwsEq : pws = pws0 := bytes64_inj (hpwsB.trans hpws0B.symm)
+  have hpsN : psP.n = nW := (hpwsEq ▸ hLayout.2.2.2.2.1).trans hnW.symm
+  have hpsP : psP.p = pW := (hpwsEq ▸ hLayout.2.2.2.2.2.1).trans hpW.symm
+  rw [← hpsN, ← hpsP]
+  exact post_parse_wp_cont hInit hRet0 hwl hwAl' hwwsZ8 hpwsB hn1' hnM' hp1' hpM' hngP' hneedP
+    hAlenAws' hAuxArrEq' hPtrs hprobWorkNe hwf0 hToProb hSlabRevRawP hm1
+    fun cfgW st1 sbW mWS hst0 hCfgW hptrs1 hwfW hmCore =>
+      hCoreK pws aws' wwsZ psP pbP cfgW st1 sbW RprobTail Rtail probPtrWork cfgPtrWork stPtrWork mWS
+        hwAl' hwwsZ8 hpwsB hawsB' hLayout hn1' hnM' hp1' hpM' hngP' hneedP hPtrs hprobWorkNe hst0
+        hCfgW hptrs1 hwfW hFromProbP hRevStateP hmCore
+
 /-- Master arena `bwen_verified_solve_arena` WP theorem (`<= std3`): zero pointer `NULL`/alignment
 checks, full certified Fenchel duality, unconditional Tier-1 code-level convergence, and
 unconditional `hRun`-free completeness (`ows.getD 6 0#64 = BitVec.ofNat 64 P.n`). -/
@@ -467,11 +526,13 @@ public theorem bwen_verified_solve_arena_wp (Γ : Env)
   rintro ⟨probPtr, plen, auxPtr, alen, workPtr, wlen, ⟨⟩⟩ mem Q X
     ⟨pb, ab, wb, R, hm, hpl, hal, hwl, hpb60, hab60, hwb60, hQ⟩
   refine func_wp_eq (entry_slices_eq probPtr plen auxPtr alen workPtr wlen) ?_
-  refine entry_slice1_wp hProbSz hWorkBytes hm hpl hal hwl hpb60 hab60 hwb60 hQ ?_
+  refine entry_slice1_wp hProbSz hWorkBytes hm hpl hal hwl hpb60 hab60 hwb60
+    (ret0PostQ_of_solvePostQ hQ) ?_
   intro pws0 aws wws nW pW ngW m0 hwAl hwwsL hw8 hwwsGe8 hpws0B hawsB hAlenAws hAuxArrEq
     hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8
   refine entry_parse_slice_wp hParse hpl hwl hpb60 hwb60 hwAl hwwsL hw8 hwwsGe8
-    hpws0B hawsB hAlenAws hAuxArrEq hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8 hQ ?_
+    hpws0B hawsB hAlenAws hAuxArrEq hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8
+    (ret0PostQ_of_solvePostQ hQ) ?_
   intro pws aws' wwsZ psP pbP cfg0 st0 sb0 RprobTail Rtail probPtrWork cfgPtrWork stPtrWork m1
     hwAl' hwwsZ8 hpwsB hawsB' hLayout hn1' hnM' hp1' hpM' hngP' hneedP hAlenAws' hAuxArrEq'
     hPtrs hprobWorkNe hwf0 hToProb hFromProbP hSlabRevRawP hRevStateP hm1

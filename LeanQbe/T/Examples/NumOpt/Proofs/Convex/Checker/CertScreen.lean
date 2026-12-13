@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
+public import LeanQbe.T.Examples.NumOpt.Spec.Convex.GapSafeScreen
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -45,222 +46,154 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
-/-! ## 1. Pure Tier-1 KKT & Dual-Sphere Screening Lemmas -/
+/-! ## 1. Pure Bound-Decoding & `ScreenFlagCertRel` Helpers -/
 
-private theorem bwen_minimizer_coord_fix {n p : Nat} (B : BwenProblem n p) {βstar : RVec p}
-    (hstar : B.BoxFeas βstar) (hmin : ∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) (j : Fin p) :
-    B.coordTarget βstar j = βstar j := by
-  have hgain0 : B.coordGain βstar j = 0 := by
-    have h1 := B.coordGain_nonneg hstar j
-    have h2 : B.obj βstar ≤ B.obj (setCoord βstar j (B.coordTarget βstar j)) :=
-      hmin _ (B.setCoord_boxFeas hstar j (B.coordTarget_boxFeas βstar j))
-    unfold BwenProblem.coordGain at h1 ⊢; grind
-  have hq := B.coordGain_ge_half_quad hstar j
-  rw [hgain0] at hq
-  have hsq0 : ratSq (B.coordTarget βstar j - βstar j) = 0 := by
-    have hnn := ratSq_nonneg (B.coordTarget βstar j - βstar j)
-    by_cases hz : ratSq (B.coordTarget βstar j - βstar j) = 0
-    · exact hz
-    · have hmul := rat_mul_pos (rat_div_pos (B.curv_pos j) (by decide : (0 : Rat) < 2))
-        (by grind : 0 < ratSq (B.coordTarget βstar j - βstar j))
-      grind
-  have := (ratSq_eq_zero_iff _).mp hsq0; grind
+/-- Per-coordinate `ScreenFlagCert` property at a single coordinate `j` and code `c`. -/
+@[expose] public def ScreenFlagCertAt (P : UnifiedProb) (θ : RVec P.n) (rad : Rat)
+    (c : BitVec 8) (j : Fin P.p) : Prop :=
+  (c = 1#8 → (P.lo j = some 0 ∧ P.hi j = some 0) ∨
+    (loSat (P.lo j) 0 ∧ hiSat (P.hi j) 0 ∧ ∃ tmpLo tmpHi cn delta vlo vhi : Rat,
+      0 ≤ cn ∧ finSum (fun i : Fin P.n => ratSq (P.X i j)) ≤ ratSq cn ∧
+      tmpLo ≤ P.xtVec θ j ∧ P.xtVec θ j ≤ tmpHi ∧ cn * rad ≤ delta ∧
+      vlo ≤ tmpLo - delta ∧ tmpHi + delta ≤ vhi ∧
+      (vhi < P.lamPos j ∨ ∃ h, P.hi j = some h ∧ h ≤ 0) ∧
+      (-P.lamNeg j < vlo ∨ ∃ l, P.lo j = some l ∧ 0 ≤ l))) ∧
+  (c = 2#8 → ∃ lj : Rat, P.lo j = some lj ∧ (P.hi j = some lj ∨
+    ∃ tmpLo tmpHi cn delta vlo vhi : Rat,
+      0 ≤ cn ∧ finSum (fun i : Fin P.n => ratSq (P.X i j)) ≤ ratSq cn ∧
+      tmpLo ≤ P.xtVec θ j ∧ P.xtVec θ j ≤ tmpHi ∧ cn * rad ≤ delta ∧
+      vlo ≤ tmpLo - delta ∧ tmpHi + delta ≤ vhi ∧
+      vhi < (if 0 ≤ lj then P.lamPos j else -P.lamNeg j) + P.rho j * lj)) ∧
+  (c = 3#8 → ∃ hj : Rat, P.hi j = some hj ∧ (P.lo j = some hj ∨
+    ∃ tmpLo tmpHi cn delta vlo vhi : Rat,
+      0 ≤ cn ∧ finSum (fun i : Fin P.n => ratSq (P.X i j)) ≤ ratSq cn ∧
+      tmpLo ≤ P.xtVec θ j ∧ P.xtVec θ j ≤ tmpHi ∧ cn * rad ≤ delta ∧
+      vlo ≤ tmpLo - delta ∧ tmpHi + delta ≤ vhi ∧
+      (if hj ≤ 0 then -P.lamNeg j else P.lamPos j) + P.rho j * hj < vlo))
 
-/-- Rule 1 (Zero screening): `0 ∈ [lo_j, hi_j]`, `(corr < lamPos ∨ hi ≤ 0)`,
-`(-lamNeg < corr ∨ 0 ≤ lo)` implies `βstar j = 0`. -/
-private theorem tier1_screen_zero {n p : Nat} (B : BwenProblem n p) {βstar : RVec p}
-    (hstar : B.BoxFeas βstar) (hmin : ∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) (j : Fin p)
-    (hlo0 : B.lo j ≤ 0) (hhi0 : 0 ≤ B.hi j)
-    (hpos : B.corr βstar j < B.lamPos j ∨ B.hi j ≤ 0)
-    (hneg : -B.lamNeg j < B.corr βstar j ∨ 0 ≤ B.lo j) :
-    βstar j = 0 := by
-  have hfix := bwen_minimizer_coord_fix B hstar hmin j
-  have hcurv := B.curv_pos j
-  let g := B.colSq j * βstar j + B.corr βstar j
-  let s := ratSoftAsym (B.lamPos j) (B.lamNeg j) g
-  have hcl : βstar j = ratClamp (B.lo j) (B.hi j) (s / B.curv j) := hfix.symm
-  by_cases hgt : 0 < βstar j
-  · have hcorr_lt : B.corr βstar j < B.lamPos j := by
-      rcases hpos with h | h
-      · exact h
-      · have := (hstar j).2; grind
-    have hle_u : βstar j ≤ s / B.curv j := by
-      unfold ratClamp at hcl; split at hcl
-      · grind
-      · split at hcl <;> grind
-    have hs_pos : 0 < s := by
-      have hmul := rat_mul_pos (by grind : 0 < s / B.curv j) hcurv
-      have hne : B.curv j ≠ 0 := by grind
-      grind
-    have hg_gt : B.lamPos j < g := by
-      dsimp only [s] at hs_pos; unfold ratSoftAsym at hs_pos
-      split at hs_pos
-      · assumption
-      · split at hs_pos <;> grind
-    have hsoft : s = g - B.lamPos j := by dsimp only [s]; unfold ratSoftAsym; simp [hg_gt]
-    rw [hsoft, rat_le_div_iff hcurv] at hle_u
-    have hrho_b : 0 ≤ B.rho j * βstar j := Rat.mul_nonneg (B.hrho j) (Rat.le_of_lt hgt)
-    dsimp only [g] at hle_u; unfold BwenProblem.curv at hle_u; grind
-  · by_cases hlt : βstar j < 0
-    · have hcorr_gt : -B.lamNeg j < B.corr βstar j := by
-        rcases hneg with h | h
-        · exact h
-        · have := (hstar j).1; grind
-      have hge_u : s / B.curv j ≤ βstar j := by
-        unfold ratClamp at hcl; split at hcl
-        · grind
-        · split at hcl <;> grind
-      have hs_neg : s < 0 := by
-        have hmul := rat_mul_pos (by grind : 0 < -(s / B.curv j)) hcurv
-        have hne : B.curv j ≠ 0 := by grind
-        have heq : (-(s / B.curv j)) * B.curv j = -s := by grind
-        grind
-      have hg_lt : g < -B.lamNeg j := by
-        dsimp only [s] at hs_neg; unfold ratSoftAsym at hs_neg
-        split at hs_neg
-        · grind
-        · split at hs_neg <;> grind
-      have hsoft : s = g + B.lamNeg j := by
-        dsimp only [s]; unfold ratSoftAsym
-        have hnot : ¬(B.lamPos j < g) := by have := B.hlam j; grind
-        simp [hnot, hg_lt]
-      rw [hsoft, rat_div_le_iff hcurv] at hge_u
-      have hrho_b : 0 ≤ B.rho j * (-βstar j) := Rat.mul_nonneg (B.hrho j) (by grind)
-      dsimp only [g] at hge_u; unfold BwenProblem.curv at hge_u; grind
-    · grind
+/-- Relational screening certificate: every coordinate either kept its initial flag or acquired a
+verified `ScreenFlagCertAt` certificate (valid for arbitrary `Option Rat` boxes). -/
+@[expose] public def ScreenFlagCertRel (P : UnifiedProb) (θ : RVec P.n) (rad : Rat)
+    (scrBs0 scrBs : List (BitVec 8)) : Prop :=
+  ∀ j : Fin P.p, scrBs.getD j.val 0#8 = scrBs0.getD j.val 0#8 ∨
+    ScreenFlagCertAt P θ rad (scrBs.getD j.val 0#8) j
 
-/-- Rule 2 (Lower box saturation): `corr < (if 0 ≤ lo_j then lamPos else -lamNeg) + rho_j * lo_j`
-implies `βstar j = B.lo j`. -/
-private theorem tier1_screen_lo {n p : Nat} (B : BwenProblem n p) {βstar : RVec p}
-    (hstar : B.BoxFeas βstar) (hmin : ∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) (j : Fin p)
-    (hlt : B.corr βstar j < (if 0 ≤ B.lo j then B.lamPos j else -B.lamNeg j) + B.rho j * B.lo j) :
-    βstar j = B.lo j := by
-  have hfix := bwen_minimizer_coord_fix B hstar hmin j
-  have hcurv := B.curv_pos j
-  let g := B.colSq j * βstar j + B.corr βstar j
-  let s := ratSoftAsym (B.lamPos j) (B.lamNeg j) g
-  have hcl : βstar j = ratClamp (B.lo j) (B.hi j) (s / B.curv j) := hfix.symm
-  by_cases hgt : B.lo j < βstar j
-  · exfalso
-    have hle_u : βstar j ≤ s / B.curv j := by
-      unfold ratClamp at hcl; split at hcl
-      · grind
-      · split at hcl <;> grind
-    rw [rat_le_div_iff hcurv] at hle_u
-    have hrho_le : B.rho j * B.lo j ≤ B.rho j * βstar j :=
-      Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hgt) (B.hrho j)
-    by_cases hlo0 : 0 ≤ B.lo j
-    · simp only [hlo0, ↓reduceIte] at hlt
-      have hb_pos : 0 < βstar j := by grind
-      have hs_pos : 0 < s := by
-        have := rat_mul_pos hb_pos hcurv; grind
-      have hg_gt : B.lamPos j < g := by
-        dsimp only [s] at hs_pos; unfold ratSoftAsym at hs_pos
-        split at hs_pos
-        · assumption
-        · split at hs_pos <;> grind
-      have hsoft : s = g - B.lamPos j := by dsimp only [s]; unfold ratSoftAsym; simp [hg_gt]
-      rw [hsoft] at hle_u
-      dsimp only [g] at hle_u; unfold BwenProblem.curv at hle_u; grind
-    · simp only [hlo0, ↓reduceIte] at hlt
-      have hsoft_le : s ≤ g + B.lamNeg j := by
-        dsimp only [s]; unfold ratSoftAsym; have := B.hlam j
-        split
-        · grind
-        · split <;> grind
-      dsimp only [g] at hsoft_le; unfold BwenProblem.curv at hle_u; grind
-  · have := (hstar j).1; grind
+/-- Upgraded `bwen_cert_screen` contract delivering `ScreenFlagCert` under arbitrary `Option Rat`
+box bounds and `ColNormHiOk`. -/
+@[expose] public def bwenCertScreenFlagCertSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (probPtr, thetaPtr, colNormPtr, screenPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+      (thetaWs colNormWs : List (BitVec 64)) (scrBs : List (BitVec 8))
+      (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ array64 colNormPtr colNormWs ⋆
+        array (t := i8) screenPtr scrBs ⋆ BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ thetaWs.length = P.n ∧ colNormWs.length = P.p ∧ scrBs.length = P.p ∧
+      ∀ (cnt : BitVec 64) (scrBs' : List (BitVec 8)) (out' : BwenCertOutStruct) (m' : Mem 64),
+        scrBs'.length = P.p → out'.D_lo = out0.D_lo → out'.P_hi = out0.P_hi →
+        out'.gap_hi = out0.gap_hi → out'.rad_hi = out0.rad_hi → out'.certified = out0.certified →
+        out'.errCode = out0.errCode → out'.screenedCount = cnt →
+        (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ array64 colNormPtr colNormWs ⋆
+          array (t := i8) screenPtr scrBs' ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
+        ((∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) →
+          (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) →
+          f64IsFinite out0.rad_hi = true → 0 ≤ f64ValRat out0.rad_hi →
+          (∀ j : Fin P.p, f64IsFinite (colNormWs.getD j.val 0#64) = true →
+            0 ≤ f64ValRat (colNormWs.getD j.val 0#64) ∧
+            finSum (fun i : Fin P.n => ratSq (P.X i j)) ≤
+              ratSq (f64ValRat (colNormWs.getD j.val 0#64))) →
+          let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+          ScreenFlagCert P θ (f64ValRat out0.rad_hi) scrBs →
+          ScreenFlagCert P θ (f64ValRat out0.rad_hi) scrBs') → Q (cnt, ()) m'
 
-/-- Rule 3 (Upper box saturation): `(if hi_j ≤ 0 then -lamNeg else lamPos) + rho_j * hi_j < corr`
-implies `βstar j = B.hi j`. -/
-private theorem tier1_screen_hi {n p : Nat} (B : BwenProblem n p) {βstar : RVec p}
-    (hstar : B.BoxFeas βstar) (hmin : ∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) (j : Fin p)
-    (hgt : (if B.hi j ≤ 0 then -B.lamNeg j else B.lamPos j) + B.rho j * B.hi j < B.corr βstar j) :
-    βstar j = B.hi j := by
-  have hfix := bwen_minimizer_coord_fix B hstar hmin j
-  have hcurv := B.curv_pos j
-  let g := B.colSq j * βstar j + B.corr βstar j
-  let s := ratSoftAsym (B.lamPos j) (B.lamNeg j) g
-  have hcl : βstar j = ratClamp (B.lo j) (B.hi j) (s / B.curv j) := hfix.symm
-  by_cases hlt : βstar j < B.hi j
-  · exfalso
-    have hge_u : s / B.curv j ≤ βstar j := by
-      unfold ratClamp at hcl; split at hcl
-      · grind
-      · split at hcl <;> grind
-    rw [rat_div_le_iff hcurv] at hge_u
-    have hrho_le : B.rho j * βstar j ≤ B.rho j * B.hi j :=
-      Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hlt) (B.hrho j)
-    by_cases hhi0 : B.hi j ≤ 0
-    · simp only [hhi0, ↓reduceIte] at hgt
-      have hb_neg : βstar j < 0 := by grind
-      have hs_neg : s < 0 := by
-        have := rat_mul_pos (by grind : 0 < -βstar j) hcurv; grind
-      have hg_lt : g < -B.lamNeg j := by
-        dsimp only [s] at hs_neg; unfold ratSoftAsym at hs_neg
-        split at hs_neg
-        · grind
-        · split at hs_neg <;> grind
-      have hsoft : s = g + B.lamNeg j := by
-        dsimp only [s]; unfold ratSoftAsym
-        have hnot : ¬(B.lamPos j < g) := by have := B.hlam j; grind
-        simp [hnot, hg_lt]
-      rw [hsoft] at hge_u
-      dsimp only [g] at hge_u; unfold BwenProblem.curv at hge_u; grind
-    · simp only [hhi0, ↓reduceIte] at hgt
-      have hsoft_ge : g - B.lamPos j ≤ s := by
-        dsimp only [s]; unfold ratSoftAsym; have := B.hlam j
-        split
-        · exact Rat.le_refl
-        · split <;> grind
-      dsimp only [g] at hsoft_ge; unfold BwenProblem.curv at hge_u; grind
-  · have := (hstar j).2; grind
+private theorem decodeLoBound_eq_some_of_fin {w : BitVec 64} {lo : Option Rat}
+    (h : decodeLoBound w = some lo) (hf : f64IsFinite w = true) : lo = some (f64ValRat w) := by
+  unfold decodeLoBound at h; simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact h.symm
 
-/-- Dual-sphere correlation bracket: from `tmpLo ≤ X_jᵀ θ ≤ tmpHi`, `‖res(β*) - θ‖₂² ≤ rad²`,
-`‖X_j‖₂² ≤ cn²`, `cn * rad ≤ delta`, `vlo ≤ tmpLo - delta`, `tmpHi + delta ≤ vhi`, deduce
-`vlo ≤ B.corr βstar j ≤ vhi`. -/
-private theorem corr_bracket_of_sphere {n p : Nat} (B : BwenProblem n p)
-    {βstar : RVec p} {θ : RVec n} (j : Fin p)
-    {tmpLo tmpHi cn rad delta vlo vhi : Rat}
-    (hcn0 : 0 ≤ cn) (hcnSq : B.colSq j ≤ ratSq cn)
-    (hrad0 : 0 ≤ rad) (hsph : normSq (vecSub (B.res βstar) θ) ≤ ratSq rad)
-    (hdotLo : tmpLo ≤ B.xtVec θ j) (hdotHi : B.xtVec θ j ≤ tmpHi)
-    (hdel : cn * rad ≤ delta)
-    (hvlo : vlo ≤ tmpLo - delta) (hvhi : tmpHi + delta ≤ vhi) :
-    vlo ≤ B.corr βstar j ∧ B.corr βstar j ≤ vhi := by
-  have hcs := cauchy_schwarz_sq (B.col j) (vecSub (B.res βstar) θ)
-  have hdiff_eq : dot (B.col j) (vecSub (B.res βstar) θ) = B.corr βstar j - B.xtVec θ j := by
-    unfold BwenProblem.corr BwenProblem.xtVec dot vecSub
-    rw [← finSum_sub]
-    exact finSum_congr fun i => by grind
-  rw [hdiff_eq] at hcs
-  have hsq_le : ratSq (B.corr βstar j - B.xtVec θ j).abs ≤ ratSq (cn * rad) := by
-    rw [rat_abs_sq]
-    have h1 := Rat.mul_le_mul_of_nonneg_right hcnSq (normSq_nonneg (vecSub (B.res βstar) θ))
-    have h2 := Rat.mul_le_mul_of_nonneg_left hsph (ratSq_nonneg cn)
-    have h3 : ratSq cn * ratSq rad = ratSq (cn * rad) := by unfold ratSq; grind
-    unfold BwenProblem.colSq at h1; grind
-  have habs : (B.corr βstar j - B.xtVec θ j).abs ≤ cn * rad :=
-    rat_le_of_ratSq_le_of_nonneg (rat_abs_nonneg _) (Rat.mul_nonneg hcn0 hrad0) hsq_le
-  have hle1 := rat_le_abs (B.corr βstar j - B.xtVec θ j)
-  have hle2 := rat_neg_le_abs (B.corr βstar j - B.xtVec θ j)
-  grind
+private theorem decodeHiBound_eq_some_of_fin {w : BitVec 64} {hi : Option Rat}
+    (h : decodeHiBound w = some hi) (hf : f64IsFinite w = true) : hi = some (f64ValRat w) := by
+  unfold decodeHiBound at h; simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact h.symm
 
-private theorem decodeLoBound_some_some {w : BitVec 64} {v : Rat}
-    (h : decodeLoBound w = some (some v)) : f64IsFinite w = true ∧ f64ValRat w = v := by
+private theorem decodeLoBound_cases {w : BitVec 64} {lo : Option Rat}
+    (h : decodeLoBound w = some lo) :
+    (f64IsFinite w = true ∧ lo = some (f64ValRat w)) ∨ (w = ivNInfBits ∧ lo = none) := by
   unfold decodeLoBound at h
   by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
+  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact Or.inl ⟨hf, h.symm⟩
   · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> cases h
+    by_cases hni : (w == 0xFFF0000000000000#64) = true
+    · simp only [hni, ↓reduceIte, Option.some.injEq] at h
+      exact Or.inr ⟨beq_iff_eq.mp hni, h.symm⟩
+    · simp only [Bool.eq_false_iff.mpr hni, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
-private theorem decodeHiBound_some_some {w : BitVec 64} {v : Rat}
-    (h : decodeHiBound w = some (some v)) : f64IsFinite w = true ∧ f64ValRat w = v := by
+private theorem decodeHiBound_cases {w : BitVec 64} {hi : Option Rat}
+    (h : decodeHiBound w = some hi) :
+    (f64IsFinite w = true ∧ hi = some (f64ValRat w)) ∨ (w = ivPInfBits ∧ hi = none) := by
   unfold decodeHiBound at h
   by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
+  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact Or.inl ⟨hf, h.symm⟩
   · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> cases h
+    by_cases hpi : (w == 0x7FF0000000000000#64) = true
+    · simp only [hpi, ↓reduceIte, Option.some.injEq] at h
+      exact Or.inr ⟨beq_iff_eq.mp hpi, h.symm⟩
+    · simp only [Bool.eq_false_iff.mpr hpi, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+private theorem f64IsFinite_pinf_false : f64IsFinite 0x7FF0000000000000#64 = false := by decide
+
+private theorem fcmpLeaf_eq_ninf_left_false {hj : BitVec 64} (hhF : f64IsFinite hj = true) :
+    fcmpLeaf .eq .d ivNInfBits hj = false := by
+  have hu : (unpackFloat .d hj).isFinite = true := (f64IsFinite_iff_isFinite hj).symm.trans hhF
+  have hn : (match unpackFloat .d ivNInfBits with | .infinity _ => true | _ => false) = true := by
+    decide
+  unfold fcmpLeaf
+  cases hni : unpackFloat .d ivNInfBits <;> rw [hni] at hn <;> try cases hn
+  rename_i s; cases s <;> cases h : unpackFloat .d hj <;> rw [h] at hu <;> try cases hu
+  all_goals rfl
+
+private theorem decodeLoHi_eq_of_fcmp_eq {lj hj : BitVec 64} {lo hi : Option Rat}
+    (hlo : decodeLoBound lj = some lo) (hhi : decodeHiBound hj = some hi)
+    (heq : fcmpLeaf .eq .d lj hj = true) :
+    f64IsFinite lj = true ∧ f64IsFinite hj = true ∧
+    lo = some (f64ValRat lj) ∧ hi = some (f64ValRat lj) := by
+  rcases decodeLoBound_cases hlo with ⟨hlF, rfl⟩ | ⟨rfl, rfl⟩
+  · rcases decodeHiBound_cases hhi with ⟨hhF, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨hlF, hhF, rfl, congrArg some ((fcmpLeaf_eq_rat_eq hlF hhF).mp heq).symm⟩
+    · exfalso; have hinf := (fcmpLeaf_eq_pinf_iff lj).mp heq
+      rw [hinf, f64IsFinite_pinf_false] at hlF; cases hlF
+  · rcases decodeHiBound_cases hhi with ⟨hhF, rfl⟩ | ⟨rfl, rfl⟩
+    · exfalso; rw [fcmpLeaf_eq_ninf_left_false hhF] at heq; cases heq
+    · exfalso
+      exact Bool.false_ne_true
+        ((show fcmpLeaf .eq .d ivNInfBits ivPInfBits = false by decide).symm.trans heq)
+
+private theorem loSat_zero_of_le_zero {lj : BitVec 64} {lo : Option Rat}
+    (hlo : decodeLoBound lj = some lo) (hle : fcmpLeaf .le .d lj 0#64 = true) : loSat lo 0 := by
+  rcases decodeLoBound_cases hlo with ⟨hlF, rfl⟩ | ⟨_, rfl⟩
+  · exact (fcmpLeaf_le_zero_iff hlF).mp hle
+  · trivial
+
+private theorem hiSat_zero_of_ge_zero {hj : BitVec 64} {hi : Option Rat}
+    (hhi : decodeHiBound hj = some hi) (hge : fcmpLeaf .le .d 0#64 hj = true) : hiSat hi 0 := by
+  rcases decodeHiBound_cases hhi with ⟨hhF, rfl⟩ | ⟨_, rfl⟩
+  · have hle := (fcmpLeaf_eq_rat_le f64IsFinite_zero hhF).mp hge; rwa [f64ValRat_zero] at hle
+  · trivial
+
+private theorem lo_ge_zero_of_fcmp_ge {lj : BitVec 64} {lo : Option Rat}
+    (hlo : decodeLoBound lj = some lo) (hge : fcmpLeaf .ge .d lj 0#64 = true) :
+    ∃ l : Rat, lo = some l ∧ 0 ≤ l := by
+  rcases decodeLoBound_cases hlo with ⟨hlF, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨f64ValRat lj, rfl, (fcmpLeaf_ge_zero_iff hlF).mp hge⟩
+  · exfalso
+    exact Bool.false_ne_true
+      ((show fcmpLeaf .ge .d ivNInfBits 0#64 = false by decide).symm.trans hge)
+
+private theorem hi_le_zero_of_fcmp_le {hj : BitVec 64} {hi : Option Rat}
+    (hhi : decodeHiBound hj = some hi) (hle : fcmpLeaf .le .d hj 0#64 = true) :
+    ∃ h : Rat, hi = some h ∧ h ≤ 0 := by
+  rcases decodeHiBound_cases hhi with ⟨hhF, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨f64ValRat hj, rfl, (fcmpLeaf_le_zero_iff hhF).mp hle⟩
+  · exfalso
+    exact Bool.false_ne_true
+      ((show fcmpLeaf .le .d ivPInfBits 0#64 = false by decide).symm.trans hle)
 
 private theorem not_tier1_of_non_bwen {P : UnifiedProb} (gF : Fin P.effNg)
     {kd : BitVec 32} {gw : BitVec 64}
@@ -276,103 +209,73 @@ private theorem not_tier1_of_non_bwen {P : UnifiedProb} (gF : Fin P.effNg)
   have hdec := hkd.2 hPpos
   have hkdNat : kd.toNat ≠ 0 := fun h => hkdNe (BitVec.eq_of_toNat_eq h)
   rcases hbwen gF with hk | hw
-  · rw [hk] at hdec
-    unfold decodeBlockKind at hdec
+  · rw [hk] at hdec; unfold decodeBlockKind at hdec
     match h : kd.toNat with
     | 0 => exact hkdNat h
-    | 1 => rw [h] at hdec; cases hdec
-    | 2 => rw [h] at hdec; cases hdec
-    | _ + 3 => rw [h] at hdec; cases hdec
-  · have heq := (fcmpLeaf_eq_zero_iff hgw.1).mpr (hgw.2.trans hw)
-    rw [heq] at hgwNe; cases hgwNe
+    | 1 | 2 | _ + 3 => rw [h] at hdec; cases hdec
+  · have heq := (fcmpLeaf_eq_zero_iff hgw.1).mpr (hgw.2.trans hw); rw [heq] at hgwNe; cases hgwNe
 
 /-! ## 2. Spatial Invariants, `ScreenInv`, & Reusable Call/Framing Helpers -/
 
 private abbrev ScreenMem (probPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
-    (thetaPtr : BitVec 64) (thetaWs : List (BitVec 64))
-    (colNormPtr : BitVec 64) (colNormWs : List (BitVec 64))
-    (screenPtr : BitVec 64) (scrBs : List (BitVec 8))
+    (thetaPtr : BitVec 64) (thetaWs : List (BitVec 64)) (colNormPtr : BitVec 64)
+    (colNormWs : List (BitVec 64)) (screenPtr : BitVec 64) (scrBs : List (BitVec 8))
     (outPtr : BitVec 64) (out : BwenCertOutStruct) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ array64 colNormPtr colNormWs ⋆
     array (t := i8) screenPtr scrBs ⋆ BwenCertOutMem outPtr out ⋆ R
 
 private def OutPreserved (out0 out : BwenCertOutStruct) : Prop :=
   out.D_lo = out0.D_lo ∧ out.P_hi = out0.P_hi ∧ out.gap_hi = out0.gap_hi ∧
-  out.rad_hi = out0.rad_hi ∧ out.certified = out0.certified ∧
-  out.errCode = out0.errCode
+  out.rad_hi = out0.rad_hi ∧ out.certified = out0.certified ∧ out.errCode = out0.errCode
 
-private def Tier1Ctx (P : UnifiedProb) (thetaWs colNormWs : List (BitVec 64))
-    (radHi : BitVec 64) (scrBs0 : List (BitVec 8))
-    (loVal hiVal : RVec P.p)
-    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-    (βstar : RVec P.p) : Prop :=
-  let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-  let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+private def ScreenCertCtx (P : UnifiedProb) (thetaWs colNormWs : List (BitVec 64))
+    (radHi : BitVec 64) : Prop :=
   (∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0) ∧
-  B.BoxFeas βstar ∧ (∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) ∧
   (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
   f64IsFinite radHi = true ∧ 0 ≤ f64ValRat radHi ∧
-  normSq (vecSub (B.res βstar) θ) ≤ ratSq (f64ValRat radHi) ∧
-  (∀ j : Fin P.p,
-    f64IsFinite (colNormWs.getD j.val 0#64) = true ∧
+  (∀ j : Fin P.p, f64IsFinite (colNormWs.getD j.val 0#64) = true →
     0 ≤ f64ValRat (colNormWs.getD j.val 0#64) ∧
-    B.colSq j ≤ ratSq (f64ValRat (colNormWs.getD j.val 0#64))) ∧
-  ScreenFlagsSound B βstar scrBs0
+    finSum (fun i : Fin P.n => ratSq (P.X i j)) ≤ ratSq (f64ValRat (colNormWs.getD j.val 0#64)))
 
 private def ScreenInv (P : UnifiedProb) (thetaWs colNormWs : List (BitVec 64))
     (radHi : BitVec 64) (scrBs0 scrBs : List (BitVec 8)) : Prop :=
-  scrBs.length = P.p ∧
-  ∀ loVal hiVal hlo hhi hcurv βstar,
-    Tier1Ctx P thetaWs colNormWs radHi scrBs0 loVal hiVal hlo hhi hcurv βstar →
-    ScreenFlagsSound (P.toBwenProblem loVal hiVal hlo hhi hcurv) βstar scrBs
+  scrBs.length = P.p ∧ (ScreenCertCtx P thetaWs colNormWs radHi →
+    ScreenFlagCertRel P (fun i => f64ValRat (thetaWs.getD i.val 0#64))
+      (f64ValRat radHi) scrBs0 scrBs)
 
 private def ScreenState (probPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
     (P : UnifiedProb) (thetaPtr : BitVec 64) (thetaWs : List (BitVec 64))
-    (colNormPtr : BitVec 64) (colNormWs : List (BitVec 64))
-    (screenPtr : BitVec 64) (scrBs0 : List (BitVec 8))
-    (outPtr : BitVec 64) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop)
-    (ml : Mem 64) : Prop :=
+    (colNormPtr : BitVec 64) (colNormWs : List (BitVec 64)) (screenPtr : BitVec 64)
+    (scrBs0 : List (BitVec 8)) (outPtr : BitVec 64) (out0 : BwenCertOutStruct)
+    (R : Mem 64 → Prop) (ml : Mem 64) : Prop :=
   ∃ (scrBs : List (BitVec 8)) (out : BwenCertOutStruct),
-    ScreenInv P thetaWs colNormWs out0.rad_hi scrBs0 scrBs ∧
-    OutPreserved out0 out ∧
+    ScreenInv P thetaWs colNormWs out0.rad_hi scrBs0 scrBs ∧ OutPreserved out0 out ∧
     ScreenMem probPtr ps pb thetaPtr thetaWs colNormPtr colNormWs screenPtr scrBs outPtr out R ml
 
 private def MemSafeState (probPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
     (P : UnifiedProb) (thetaPtr : BitVec 64) (thetaWs : List (BitVec 64))
-    (colNormPtr : BitVec 64) (colNormWs : List (BitVec 64))
-    (screenPtr : BitVec 64) (outPtr : BitVec 64) (out0 : BwenCertOutStruct)
-    (R : Mem 64 → Prop) (ml : Mem 64) : Prop :=
+    (colNormPtr : BitVec 64) (colNormWs : List (BitVec 64)) (screenPtr outPtr : BitVec 64)
+    (out0 : BwenCertOutStruct) (R : Mem 64 → Prop) (ml : Mem 64) : Prop :=
   ∃ (scrBs : List (BitVec 8)) (out : BwenCertOutStruct),
-    scrBs.length = P.p ∧
-    OutPreserved out0 out ∧
+    scrBs.length = P.p ∧ OutPreserved out0 out ∧
     ScreenMem probPtr ps pb thetaPtr thetaWs colNormPtr colNormWs screenPtr scrBs outPtr out R ml
 
 private theorem screenInv_refl (P : UnifiedProb) (thetaWs colNormWs : List (BitVec 64))
     (radHi : BitVec 64) (scrBs : List (BitVec 8)) (hL : scrBs.length = P.p) :
-    ScreenInv P thetaWs colNormWs radHi scrBs scrBs :=
-  ⟨hL, fun _ _ _ _ _ _ h => h.2.2.2.2.2.2.2.2⟩
+    ScreenInv P thetaWs colNormWs radHi scrBs scrBs := ⟨hL, fun _ _ => Or.inl rfl⟩
 
 private theorem screenInv_set {P : UnifiedProb} {thetaWs colNormWs : List (BitVec 64)}
     {radHi : BitVec 64} {scrBs0 scrBs : List (BitVec 8)}
-    (hInv : ScreenInv P thetaWs colNormWs radHi scrBs0 scrBs)
-    (j : Fin P.p) (code : BitVec 8)
-    (hcode : ∀ loVal hiVal hlo hhi hcurv βstar,
-      Tier1Ctx P thetaWs colNormWs radHi scrBs0 loVal hiVal hlo hhi hcurv βstar →
-      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-      (code = bwenScreenZero → βstar j = 0) ∧
-      (code = bwenScreenLo → βstar j = B.lo j) ∧
-      (code = bwenScreenHi → βstar j = B.hi j)) :
+    (hInv : ScreenInv P thetaWs colNormWs radHi scrBs0 scrBs) (j : Fin P.p) (code : BitVec 8)
+    (hcode : ScreenCertCtx P thetaWs colNormWs radHi →
+      ScreenFlagCertAt P (fun i => f64ValRat (thetaWs.getD i.val 0#64)) (f64ValRat radHi) code j) :
     ScreenInv P thetaWs colNormWs radHi scrBs0 (scrBs.set j.val code) := by
-  refine ⟨by rw [List.length_set]; exact hInv.1, fun loVal hiVal hlo hhi hcurv βstar hctx => ?_⟩
-  intro k
+  refine ⟨by rw [List.length_set]; exact hInv.1, fun hctx k => ?_⟩
   by_cases hkj : k.val = j.val
-  · have hkeq : k = j := Fin.ext hkj
-    subst hkeq
+  · have hkeq : k = j := Fin.ext hkj; subst hkeq
     rw [getD_set_self scrBs k.val code 0#8 (by rw [hInv.1]; exact k.isLt)]
-    exact hcode loVal hiVal hlo hhi hcurv βstar hctx
-  · rw [getD_set_ne scrBs j.val k.val code 0#8 hkj]
-    exact hInv.2 loVal hiVal hlo hhi hcurv βstar hctx k
+    exact Or.inr (hcode hctx)
+  · rw [getD_set_ne scrBs j.val k.val code 0#8 hkj]; exact hInv.2 hctx k
 
 private theorem screenState_of_memSafe_not_tier1 {probPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {P : UnifiedProb} {thetaPtr : BitVec 64} {thetaWs : List (BitVec 64)}
@@ -385,7 +288,7 @@ private theorem screenState_of_memSafe_not_tier1 {probPtr : BitVec 64} {ps : Bwe
     ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
       screenPtr scrBs0 outPtr out0 R ml := by
   obtain ⟨scrBs, out, hL, hOut, hm⟩ := hms
-  exact ⟨scrBs, out, ⟨hL, fun _ _ _ _ _ _ hctx => absurd hctx.1 hNot⟩, hOut, hm⟩
+  exact ⟨scrBs, out, ⟨hL, fun hctx => absurd hctx.1 hNot⟩, hOut, hm⟩
 
 private theorem memSafeState_of_screenState {probPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {P : UnifiedProb} {thetaPtr : BitVec 64} {thetaWs : List (BitVec 64)}
@@ -1045,9 +948,13 @@ private theorem bwen_branch_rule3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hln : ln = pb.lnWs.getD j.toNat 0#64)
     (hrho : rho = pb.rhoWs.getD j.toNat 0#64)
     (hvloF : f64IsFinite vlo = true)
-    (hCorrLo : ∀ loVal hiVal hlo hhi hcurv βstar,
-      Tier1Ctx P thetaWs colNormWs out0.rad_hi scrBs0 loVal hiVal hlo hhi hcurv βstar →
-      f64ValRat vlo ≤ (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar ⟨j.toNat, hjLt⟩)
+    (hBracket : ScreenCertCtx P thetaWs colNormWs out0.rad_hi →
+      ∃ tmpLo tmpHi cn delta vhi' : Rat,
+        0 ≤ cn ∧ finSum (fun i : Fin P.n => ratSq (P.X i ⟨j.toNat, hjLt⟩)) ≤ ratSq cn ∧
+        tmpLo ≤ P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjLt⟩ ∧
+        P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjLt⟩ ≤ tmpHi ∧
+        cn * f64ValRat out0.rad_hi ≤ delta ∧
+        f64ValRat vlo ≤ tmpLo - delta ∧ tmpHi + delta ≤ vhi')
     (hSt4 : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
       screenPtr scrBs0 outPtr out0 R m4)
     (hJ : ∀ m', ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
@@ -1103,22 +1010,16 @@ private theorem bwen_branch_rule3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         have hgtV : f64ValRat thrHi < f64ValRat vlo :=
                           (fcmpLeaf_eq_rat_gt hvloF hthrF).mp (by assumption)
                         refine ⟨scr4.set j.toNat 3#8, out4, ?_, hOut4, ?_⟩
-                        · refine screenInv_set hInv4 jF 3#8 fun loVal hiVal
-                              hlo hhi hcurv βstar hctx => ?_
-                          have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) =
-                              some (some (hiVal jF)) := by
-                            rw [← hhi jF]; exact hCj.2.2.2.2.2.2.2
-                          obtain ⟨_, hhjV⟩ := decodeHiBound_some_some hhiD
-                          have hcb := hCorrLo loVal hiVal hlo hhi hcurv βstar hctx
-                          have hsat : βstar jF =
-                              (P.toBwenProblem loVal hiVal hlo hhi hcurv).hi jF := by
-                            refine tier1_screen_hi _ hctx.2.1 hctx.2.2.1 jF ?_
-                            change (if hiVal jF ≤ 0 then -P.lamNeg jF else P.lamPos jF) +
-                              P.rho jF * hiVal jF < _
-                            rw [← hhjV, ← hbh, ← hCj.2.2.2.2.2.1]
-                            grind
-                          exact ⟨fun h => absurd h (by decide),
-                            fun h => absurd h (by decide), fun _ => hsat⟩
+                        · refine screenInv_set hInv4 jF 3#8 fun hctx => ?_
+                          have hhiEq := decodeHiBound_eq_some_of_fin hCj.2.2.2.2.2.2.2 hhjF
+                          obtain ⟨tmpLo, tmpHi, cn, delta, vhi', hcn0, hcnSq, hdl, hdh, hdel,
+                            hvl, hvh⟩ := hBracket hctx
+                          refine ⟨fun h => absurd h (by decide),
+                            fun h => absurd h (by decide), fun _ => ?_⟩
+                          refine ⟨f64ValRat (pb.hiWs.getD j.toNat 0#64), hhiEq, Or.inr
+                            ⟨tmpLo, tmpHi, cn, delta, f64ValRat vlo, vhi', hcn0, hcnSq,
+                              hdl, hdh, hdel, hvl, hvh, ?_⟩⟩
+                          rw [← hbh, ← hCj.2.2.2.2.2.1]; grind
                         · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
                             BwenCertOutMem, BwenCertOutStruct.toWords]
                           framecalc
@@ -1158,11 +1059,13 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hln : ln = pb.lnWs.getD j.toNat 0#64)
     (hrho : rho = pb.rhoWs.getD j.toNat 0#64)
     (hvloF : f64IsFinite vlo = true) (hvhiF : f64IsFinite vhi = true)
-    (hCorr : ∀ loVal hiVal hlo hhi hcurv βstar,
-      Tier1Ctx P thetaWs colNormWs out0.rad_hi scrBs0 loVal hiVal hlo hhi hcurv βstar →
-      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-      f64ValRat vlo ≤ B.corr βstar ⟨j.toNat, hjLt⟩ ∧
-      B.corr βstar ⟨j.toNat, hjLt⟩ ≤ f64ValRat vhi)
+    (hBracket : ScreenCertCtx P thetaWs colNormWs out0.rad_hi →
+      ∃ tmpLo tmpHi cn delta : Rat,
+        0 ≤ cn ∧ finSum (fun i : Fin P.n => ratSq (P.X i ⟨j.toNat, hjLt⟩)) ≤ ratSq cn ∧
+        tmpLo ≤ P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjLt⟩ ∧
+        P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjLt⟩ ≤ tmpHi ∧
+        cn * f64ValRat out0.rad_hi ≤ delta ∧
+        f64ValRat vlo ≤ tmpLo - delta ∧ tmpHi + delta ≤ f64ValRat vhi)
     (hSt3 : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
       screenPtr scrBs0 outPtr out0 R m3)
     (hJ : ∀ m', ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
@@ -1223,23 +1126,16 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           have hltV : f64ValRat vhi < f64ValRat thrLo :=
                             (fcmpLeaf_eq_rat_lt hvhiF hthrF).mp (by assumption)
                           refine ⟨scr4.set j.toNat 2#8, out4, ?_, hOut4, ?_⟩
-                          · refine screenInv_set hInv4 jF 2#8 fun loVal hiVal
-                                hlo hhi hcurv βstar hctx => ?_
-                            have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) =
-                                some (some (loVal jF)) := by
-                              rw [← hlo jF]; exact hCj.2.2.2.2.2.2.1
-                            obtain ⟨_, hljV⟩ := decodeLoBound_some_some hloD
-                            have hcb := hCorr loVal hiVal hlo hhi hcurv βstar hctx
-                            have hsat : βstar jF =
-                                (P.toBwenProblem loVal hiVal hlo hhi hcurv).lo jF := by
-                              refine tier1_screen_lo _ hctx.2.1 hctx.2.2.1 jF ?_
-                              change _ <
-                                (if 0 ≤ loVal jF then P.lamPos jF else -P.lamNeg jF) +
-                                P.rho jF * loVal jF
-                              rw [← hljV, ← hbl, ← hCj.2.2.2.2.2.1]
-                              grind
-                            exact ⟨fun h => absurd h (by decide),
-                              fun _ => hsat, fun h => absurd h (by decide)⟩
+                          · refine screenInv_set hInv4 jF 2#8 fun hctx => ?_
+                            have hloEq := decodeLoBound_eq_some_of_fin hCj.2.2.2.2.2.2.1 hljF
+                            obtain ⟨tmpLo, tmpHi, cn, delta, hcn0, hcnSq, hdl, hdh, hdel,
+                              hvl, hvh⟩ := hBracket hctx
+                            refine ⟨fun h => absurd h (by decide), fun _ => ?_,
+                              fun h => absurd h (by decide)⟩
+                            refine ⟨f64ValRat (pb.loWs.getD j.toNat 0#64), hloEq, Or.inr
+                              ⟨tmpLo, tmpHi, cn, delta, f64ValRat vlo, f64ValRat vhi, hcn0, hcnSq,
+                                hdl, hdh, hdel, hvl, hvh, ?_⟩⟩
+                            rw [← hbl, ← hCj.2.2.2.2.2.1]; grind
                           · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
                               BwenCertOutMem, BwenCertOutStruct.toWords]
                             framecalc
@@ -1278,48 +1174,24 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hljLe0 : fcmpLeaf .le .d (pb.loWs.getD j.toNat 0#64) 0#64 = true := by assumption
           have hhjGe0 : fcmpLeaf .le .d 0#64 (pb.hiWs.getD j.toNat 0#64) = true := by assumption
           -- Join R1_cond1: `vhi < lp || hj <= 0`
-          fjoin0_same (f64IsFinite (pb.hiWs.getD j.toNat 0#64) = true →
-            f64ValRat vhi < P.lamPos jF ∨ f64ValRat (pb.hiWs.getD j.toNat 0#64) ≤ 0)
+          fjoin0_same (f64ValRat vhi < P.lamPos jF ∨ ∃ h : Rat, P.hi jF = some h ∧ h ≤ 0)
           · rename_i hCond1
             -- Join R1_cond2: `vlo > -ln || lj >= 0`
-            fjoin0_same (f64IsFinite (pb.loWs.getD j.toNat 0#64) = true →
-              -P.lamNeg jF < f64ValRat vlo ∨ 0 ≤ f64ValRat (pb.loWs.getD j.toNat 0#64))
+            fjoin0_same (-P.lamNeg jF < f64ValRat vlo ∨ ∃ l : Rat, P.lo jF = some l ∧ 0 ≤ l)
             · rename_i hCond2
               -- Rule 1 fires: store ZERO (1)
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   refine ⟨scr2.set j.toNat 1#8, out3, ?_, hOut3, ?_⟩
-                  · refine screenInv_set hInv2 jF 1#8 fun loVal hiVal hlo hhi hcurv βstar hctx => ?_
-                    have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) =
-                        some (some (loVal jF)) := by
-                      rw [← hlo jF]; exact hCj.2.2.2.2.2.2.1
-                    have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) =
-                        some (some (hiVal jF)) := by
-                      rw [← hhi jF]; exact hCj.2.2.2.2.2.2.2
-                    obtain ⟨hljF, hljV⟩ := decodeLoBound_some_some hloD
-                    obtain ⟨hhjF, hhjV⟩ := decodeHiBound_some_some hhiD
-                    have hcb := hCorr loVal hiVal hlo hhi hcurv βstar hctx
-                    have hlo0 : loVal jF ≤ 0 := by
-                      rw [← hljV]; exact (fcmpLeaf_le_zero_iff hljF).mp hljLe0
-                    have hhi0 : 0 ≤ hiVal jF := by
-                      rw [← hhjV]
-                      simpa [f64ValRat_zero] using
-                        (fcmpLeaf_eq_rat_le f64IsFinite_zero hhjF).mp hhjGe0
-                    have hpos : (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar jF <
-                        P.lamPos jF ∨ hiVal jF ≤ 0 := by
-                      rcases hCond1 hhjF with h | h
-                      · left; grind
-                      · right; rw [← hhjV]; exact h
-                    have hneg : -P.lamNeg jF <
-                        (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar jF ∨
-                        0 ≤ loVal jF := by
-                      rcases hCond2 hljF with h | h
-                      · left; grind
-                      · right; rw [← hljV]; exact h
-                    have hzero : βstar jF = 0 :=
-                      tier1_screen_zero _ hctx.2.1 hctx.2.2.1 jF hlo0 hhi0 hpos hneg
-                    exact ⟨fun _ => hzero,
+                  · refine screenInv_set hInv2 jF 1#8 fun hctx => ?_
+                    have hlo0 := loSat_zero_of_le_zero hCj.2.2.2.2.2.2.1 hljLe0
+                    have hhi0 := hiSat_zero_of_ge_zero hCj.2.2.2.2.2.2.2 hhjGe0
+                    obtain ⟨tmpLo, tmpHi, cn, delta, hcn0, hcnSq, hdl, hdh, hdel,
+                      hvl, hvh⟩ := hBracket hctx
+                    refine ⟨fun _ => Or.inr ⟨hlo0, hhi0, tmpLo, tmpHi, cn, delta,
+                        f64ValRat vlo, f64ValRat vhi, hcn0, hcnSq, hdl, hdh, hdel, hvl, hvh,
+                        hCond1, hCond2⟩,
                       fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
                   · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
                       BwenCertOutMem, BwenCertOutStruct.toWords]
@@ -1328,7 +1200,6 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    intro _
                     left
                     have hnf : f64IsFinite
                         (pb.lnWs.getD j.toNat 0#64 ^^^ 0x8000000000000000#64) = true := by
@@ -1337,15 +1208,13 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rw [f64ValRat_neg, hCj.2.2.2.1] at hgt
                     exact hgt
                 · ftactic =>
-                    intro hljF
                     right
-                    exact (fcmpLeaf_ge_zero_iff hljF).mp (by assumption)
+                    exact lo_ge_zero_of_fcmp_ge hCj.2.2.2.2.2.2.1 (by assumption)
                 · ftactic => exact hSt3'
           · -- Entry of R1_cond1
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  intro _
                   left
                   have hlt :=
                     (fcmpLeaf_eq_rat_lt hvhiF (b := pb.lpWs.getD j.toNat 0#64) hCj.1).mp
@@ -1353,9 +1222,8 @@ private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [hCj.2.1] at hlt
                   exact hlt
               · ftactic =>
-                  intro hhjF
                   right
-                  exact (fcmpLeaf_le_zero_iff hhjF).mp (by assumption)
+                  exact hi_le_zero_of_fcmp_le hCj.2.2.2.2.2.2.2 (by assumption)
               · ftactic => exact hSt3'
       · ftactic => exact hSt3'
       · ftactic => exact hSt3'
@@ -1448,29 +1316,20 @@ private theorem bwen_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               ftactic =>
                                 refine ⟨scr2.set j.toNat (BitVec.truncate 8 code), out2, ?_,
                                   hOut2, ?_⟩
-                                · refine screenInv_set hInv2 jF _
-                                    fun loVal hiVal hlo hhi hcurv βstar hctx => ?_
-                                  have hloD : decodeLoBound lj = some (some (loVal jF)) := by
-                                    rw [← hlo jF]; exact hCj.2.2.2.2.2.2.1
-                                  have hhiD : decodeHiBound hj = some (some (hiVal jF)) := by
-                                    rw [← hhi jF]; exact hCj.2.2.2.2.2.2.2
-                                  obtain ⟨hljF, hljV⟩ := decodeLoBound_some_some hloD
-                                  obtain ⟨hhjF, hhjV⟩ := decodeHiBound_some_some hhiD
-                                  have hlvEq : loVal jF = hiVal jF := by
-                                    rw [← hljV, ← hhjV]
-                                    exact (fcmpLeaf_eq_rat_eq hljF hhjF).mp hEqLH
-                                  have hboxJ := hctx.2.1 jF
-                                  have hβEq : βstar jF = loVal jF := by
-                                    change loVal jF ≤ βstar jF ∧ βstar jF ≤ hiVal jF at hboxJ
-                                    grind
+                                · refine screenInv_set hInv2 jF _ fun _ => ?_
+                                  obtain ⟨hljF, _, hloEq, hhiEq⟩ :=
+                                    decodeLoHi_eq_of_fcmp_eq hCj.2.2.2.2.2.2.1 hCj.2.2.2.2.2.2.2
+                                      hEqLH
                                   rcases hcode with ⟨rfl, hlj0⟩ | ⟨rfl, _⟩
-                                  · have h0 : loVal jF = 0 := by
-                                      rw [← hljV]; exact (fcmpLeaf_eq_zero_iff hljF).mp hlj0
-                                    refine ⟨fun _ => hβEq.trans h0,
+                                  · have h0 : f64ValRat lj = 0 :=
+                                      (fcmpLeaf_eq_zero_iff hljF).mp hlj0
+                                    rw [h0] at hloEq hhiEq
+                                    exact ⟨fun _ => Or.inl ⟨hloEq, hhiEq⟩,
                                       fun h => absurd h (by decide),
                                       fun h => absurd h (by decide)⟩
-                                  · refine ⟨fun h => absurd h (by decide),
-                                      fun _ => hβEq, fun h => absurd h (by decide)⟩
+                                  · exact ⟨fun h => absurd h (by decide),
+                                      fun _ => ⟨f64ValRat lj, hloEq, Or.inl hhiEq⟩,
+                                      fun h => absurd h (by decide)⟩
                                 · dsimp only [ScreenMem, ProbMem, BwenProbMem,
                                     BwenProbStruct.toWords, BwenCertOutMem,
                                     BwenCertOutStruct.toWords]
@@ -1538,37 +1397,62 @@ private theorem bwen_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 (f64IsFinite_iff_expMask vhi).mpr (by assumption)
                                               obtain ⟨_, hdelF, hvloLe⟩ := hvlo hvloF
                                               obtain ⟨_, _, hvhiGe⟩ := hvhi hvhiF
-                                              obtain ⟨_, _, hdelGe⟩ := hdel hdelF
-                                              rw [hcnElem] at hdelGe
-                                              -- Shared dual-sphere correlation bracket for `jF`:
-                                              have hCorr : ∀ loVal hiVal hlo hhi hcurv βstar,
-                                                  Tier1Ctx P thetaWs colNormWs out0.rad_hi scrBs0
-                                                    loVal hiVal hlo hhi hcurv βstar →
-                                                  let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-                                                  f64ValRat vlo ≤ B.corr βstar jF ∧
-                                                  B.corr βstar jF ≤ f64ValRat vhi :=
-                                                fun loVal hiVal hlo hhi hcurv βstar hctx => by
-                                                  have hCNj := hctx.2.2.2.2.2.2.2.1 jF
-                                                  exact corr_bracket_of_sphere
-                                                    (P.toBwenProblem loVal hiVal hlo hhi hcurv) jF
-                                                    hCNj.2.1 hCNj.2.2
-                                                    hctx.2.2.2.2.2.1 hctx.2.2.2.2.2.2.1
-                                                    hdotLo hdotHi hdelGe hvloLe hvhiGe
+                                              obtain ⟨hcnF, _, hdelGe⟩ := hdel hdelF
+                                              rw [hcnElem] at hcnF hdelGe
+                                              have hBracket :
+                                                  ScreenCertCtx P thetaWs colNormWs out0.rad_hi →
+                                                  ∃ tmpLo tmpHi cn delta : Rat,
+                                                    0 ≤ cn ∧
+                                                    finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
+                                                      ratSq cn ∧
+                                                    tmpLo ≤ P.xtVec
+                                                      (fun i => f64ValRat (thetaWs.getD i.val 0#64))
+                                                      jF ∧
+                                                    P.xtVec
+                                                      (fun i => f64ValRat (thetaWs.getD i.val 0#64))
+                                                      jF ≤ tmpHi ∧
+                                                    cn * f64ValRat out0.rad_hi ≤ delta ∧
+                                                    f64ValRat vlo ≤ tmpLo - delta ∧
+                                                    tmpHi + delta ≤ f64ValRat vhi :=
+                                                fun hctx => by
+                                                  obtain ⟨hcn0, hcnSq⟩ := hctx.2.2.2.2 jF hcnF
+                                                  exact ⟨f64ValRat lo', f64ValRat hi',
+                                                    f64ValRat (colNormWs.getD j.toNat 0#64),
+                                                    f64ValRat delta, hcn0, hcnSq, hdotLo, hdotHi,
+                                                    hdelGe, hvloLe, hvhiGe⟩
                                               -- Join R12_after: merges Rules 1 & 2 before Rule 3
+                                              have hBracket3 :
+                                                  ScreenCertCtx P thetaWs colNormWs out0.rad_hi →
+                                                    ∃ tmpLo tmpHi cn delta vhi' : Rat,
+                                                      0 ≤ cn ∧
+                                                      finSum (fun i : Fin P.n =>
+                                                        ratSq (P.X i ⟨j.toNat, hjLt⟩)) ≤
+                                                        ratSq cn ∧
+                                                      tmpLo ≤ P.xtVec (fun i =>
+                                                        f64ValRat (thetaWs.getD i.val 0#64))
+                                                        ⟨j.toNat, hjLt⟩ ∧
+                                                      P.xtVec (fun i =>
+                                                        f64ValRat (thetaWs.getD i.val 0#64))
+                                                        ⟨j.toNat, hjLt⟩ ≤ tmpHi ∧
+                                                      cn * f64ValRat out0.rad_hi ≤ delta ∧
+                                                      f64ValRat vlo ≤ tmpLo - delta ∧
+                                                      tmpHi + delta ≤ vhi' := fun hctx => by
+                                                obtain ⟨a, b, c, d, h1, h2, h3, h4, h5, h6, h7⟩ :=
+                                                  hBracket hctx
+                                                exact ⟨a, b, c, d, f64ValRat vhi,
+                                                  h1, h2, h3, h4, h5, h6, h7⟩
                                               fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs
                                                 colNormPtr colNormWs screenPtr scrBs0 outPtr out0 R)
                                               · -- Rule 3 (`if (screen_out[j] == 0 && fin(hj))`)
                                                 rename_i m4 hSt4
                                                 fsplit_wp (bwen_branch_rule3_wp hAddHi hMulHi hVal
                                                   hjLt hhiElem hlpElem hlnElem hrhElem hvloF
-                                                  (fun loVal hiVal hlo hhi hcurv βstar hctx =>
-                                                    (hCorr loVal hiVal hlo hhi hcurv βstar hctx).1)
-                                                  hSt4)
+                                                  hBracket3 hSt4)
                                                 assumption
                                               · -- Entry of R12_after: Rule 1 + Rule 2
                                                 fsplit_wp (bwen_branch_rules12_wp hAddLo hMulLo
                                                   hVal hjLt hloElem hhiElem hlpElem hlnElem hrhElem
-                                                  hvloF hvhiF hCorr hSt3)
+                                                  hvloF hvhiF hBracket hSt3)
                                                 assumption
                                           · ftactic => exact hSt3
                                           · ftactic => exact hSt3
@@ -1649,10 +1533,7 @@ private theorem dispatch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           (fun m' hm' => hJel m' (screenState_of_memSafe_not_tier1 hNotTier1 hm')))
                     · ftactic => exact hSt
 
-/-- `bwen_cert_screen` satisfies `bwenCertScreenSpec`: preserves `out.{D_lo, P_hi, gap_hi, rad_hi,
-certified, errCode}`, writes `out.screenedCount = cnt`, and proves full Tier-1 Gap-Safe screening
-soundness (`ScreenFlagsSound`). -/
-public theorem bwen_cert_screen_wp (Γ : Env)
+private theorem bwen_cert_screen_core_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
@@ -1661,10 +1542,29 @@ public theorem bwen_cert_screen_wp (Γ : Env)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
-    (hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec) :
-    ∀ xs m Q X, bwenCertScreenSpec xs m Q X → Func.wp Γ bwen_cert_screen_body xs m Q X := by
-  rintro ⟨probPtr, thetaPtr, colNormPtr, screenPtr, outPtr, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, thetaWs, colNormWs, scrBs, out0, R, hm, hVal, hthetaL, hcnL, hscrL, hQ⟩
+    (hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec)
+    {probPtr thetaPtr colNormPtr screenPtr outPtr : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {thetaWs colNormWs : List (BitVec 64)} {scrBs : List (BitVec 8)}
+    {out0 : BwenCertOutStruct} {R : Mem 64 → Prop} {mem : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hm : ScreenMem probPtr ps pb thetaPtr thetaWs colNormPtr colNormWs screenPtr scrBs outPtr out0
+      R mem)
+    (hVal : ValidatedProb ps pb P)
+    (hthetaL : thetaWs.length = P.n) (hcnL : colNormWs.length = P.p) (hscrL : scrBs.length = P.p)
+    (hQ : ∀ (cnt : BitVec 64) (scrBs' : List (BitVec 8)) (out' : BwenCertOutStruct) (m' : Mem 64),
+      scrBs'.length = P.p →
+      out'.D_lo = out0.D_lo → out'.P_hi = out0.P_hi → out'.gap_hi = out0.gap_hi →
+      out'.rad_hi = out0.rad_hi → out'.certified = out0.certified →
+      out'.errCode = out0.errCode → out'.screenedCount = cnt →
+      ScreenMem probPtr ps pb thetaPtr thetaWs colNormPtr colNormWs screenPtr scrBs' outPtr out'
+        R m' →
+      (ScreenCertCtx P thetaWs colNormWs out0.rad_hi →
+        ScreenFlagCertRel P (fun i => f64ValRat (thetaWs.getD i.val 0#64))
+          (f64ValRat out0.rad_hi) scrBs scrBs') →
+      Q (cnt, ()) m') :
+    Func.wp Γ bwen_cert_screen_body
+      (probPtr, thetaPtr, colNormPtr, screenPtr, outPtr, ()) mem Q X := by
   unfold Func.wp bwen_cert_screen_body
   dsimp only
   have hPn := hVal.1
@@ -1674,7 +1574,7 @@ public theorem bwen_cert_screen_wp (Γ : Env)
   have hGzero := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have hGrpLens := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hnM := P.hn.2; have hpM := P.hp.2; unfold bwenMaxDim at hnM hpM
-  dsimp only [ProbMem, BwenProbMem, BwenProbStruct.toWords,
+  dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
     BwenCertOutMem, BwenCertOutStruct.toWords] at hm
   sym =>
     fsteps_nogrp
@@ -1703,8 +1603,7 @@ public theorem bwen_cert_screen_wp (Γ : Env)
                   fsteps_nogrp
                   tactic =>
                     refine hQ cnt scrBs { out0 with screenedCount := cnt } _ hscrL
-                      rfl rfl rfl rfl rfl rfl rfl ?_
-                      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hS => hS)
+                      rfl rfl rfl rfl rfl rfl rfl ?_ (fun _ _ => Or.inl rfl)
                     dsimp only [ProbMem, BwenProbMem, BwenProbStruct.toWords,
                       BwenCertOutMem, BwenCertOutStruct.toWords]
                     framecalc
@@ -1888,11 +1787,7 @@ public theorem bwen_cert_screen_wp (Γ : Env)
                                   · dsimp only [ProbMem, BwenProbMem, BwenProbStruct.toWords,
                                       BwenCertOutMem, BwenCertOutStruct.toWords]
                                     framecalc
-                                  · intro loVal hiVal hlo hhi hcurv hbwen βstar
-                                    dsimp only
-                                    intro hBox hMin hThF hRadF hRadNN hSph hCN hScr0
-                                    exact hInvL.2 loVal hiVal hlo hhi hcurv βstar
-                                      ⟨hbwen, hBox, hMin, hThF, hRadF, hRadNN, hSph, hCN, hScr0⟩
+                                  · exact hInvL.2
             · sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -1903,6 +1798,96 @@ public theorem bwen_cert_screen_wp (Γ : Env)
                       intro h; exact hc (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl)))
                     simp [hne, hPng]
 
+/-- `bwen_cert_screen` satisfies `bwenCertScreenFlagCertSpec`: delivers universe-0
+`ScreenFlagCert` under arbitrary `Option Rat` box bounds and `ColNormHiOk`. -/
+public theorem bwen_cert_screen_flag_cert_wp (Γ : Env)
+    (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec) (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec) (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
+    (hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec) (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec) (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
+    (hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec) :
+    ∀ xs m Q X, bwenCertScreenFlagCertSpec xs m Q X → Func.wp Γ bwen_cert_screen_body xs m Q X := by
+  rintro ⟨probPtr, thetaPtr, colNormPtr, screenPtr, outPtr, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, thetaWs, colNormWs, scrBs, out0, R, hm, hVal, hthetaL, hcnL, hscrL, hQ⟩
+  refine bwen_cert_screen_core_wp Γ hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi hSqrtHi hDot hPure
+    hm hVal hthetaL hcnL hscrL fun cnt scrBs' out' m' hL h1 h2 h3 h4 h5 h6 h7 hm' hRel =>
+    hQ cnt scrBs' out' m' hL h1 h2 h3 h4 h5 h6 h7 hm'
+      fun hbwen hThF hRadF hRadNN hCN hCert0 j =>
+        (hRel ⟨hbwen, hThF, hRadF, hRadNN, hCN⟩ j).elim (fun hEq => hEq ▸ hCert0 j) id
+
+/-- `bwen_cert_screen` satisfies `bwenCertScreenSpec` (backward-compatible Tier-1
+`ScreenFlagsSound` corollary via `UnifiedProb.screenFlagCert_rat`). -/
+public theorem bwen_cert_screen_wp (Γ : Env)
+    (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec) (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec) (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
+    (hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec) (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec) (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
+    (hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec) :
+    ∀ xs m Q X, bwenCertScreenSpec xs m Q X → Func.wp Γ bwen_cert_screen_body xs m Q X := by
+  rintro ⟨probPtr, thetaPtr, colNormPtr, screenPtr, outPtr, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, thetaWs, colNormWs, scrBs, out0, R, hm, hVal, hthetaL, hcnL, hscrL, hQ⟩
+  refine bwen_cert_screen_core_wp Γ hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi hSqrtHi hDot hPure
+    hm hVal hthetaL hcnL hscrL fun cnt scrBs' out' m' hL h1 h2 h3 h4 h5 h6 h7 hm' hRel =>
+    hQ cnt scrBs' out' m' hL h1 h2 h3 h4 h5 h6 h7 hm'
+      fun loVal hiVal hlo hhi hcurv hbwen βstar hBox hMin hThF hRadF hRadNN hSph hCN hScr0 j => by
+        let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+        rcases hRel ⟨hbwen, hThF, hRadF, hRadNN, fun k _ => (hCN k).2⟩ j with hEq | hAt
+        · rw [hEq]; exact hScr0 j
+        · let scr1 : List (BitVec 8) := (List.replicate P.p 0#8).set j.val (scrBs'.getD j.val 0#8)
+          have hCert1 : ScreenFlagCert P θ (f64ValRat out0.rad_hi) scr1 := fun k => by
+            by_cases hkj : k.val = j.val
+            · have hkeq : k = j := Fin.ext hkj; subst hkeq
+              rw [getD_set_self _ k.val _ 0#8 (by simp [k.isLt])]; exact hAt
+            · rw [getD_set_ne _ j.val k.val _ 0#8 hkj]
+              exact P.screenFlagCert_replicate_zero θ (f64ValRat out0.rad_hi) k
+          let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+          have hBoxU : P.BoxFeas βstar := fun k => by
+            have ⟨a, b⟩ := hBox k; rw [hlo k, hhi k]; exact ⟨a, b⟩
+          obtain ⟨sStar, hsStar⟩ : ∃ sStar : Fin P.effNg → Rat, P.NormBounds βstar sStar := by
+            let M := 1 + finSum (fun k : Fin P.p => (βstar k).abs)
+            refine ⟨fun _ => M, fun g => ⟨?_, ?_⟩⟩
+            · have := finSum_nonneg (n := P.p) (f := fun k => (βstar k).abs)
+                (fun k => rat_abs_nonneg _); dsimp only [M]; grind
+            · have h1 : rangeSum (P.g0 g) (P.g1 g) (fun k => ratSq (βstar k)) ≤ normSq βstar := by
+                unfold rangeSum normSq; refine finSum_le fun k => ?_
+                split
+                · exact Rat.le_refl
+                · exact ratSq_nonneg _
+              have hl1nn : 0 ≤ l1Norm βstar := finSum_nonneg fun k => rat_abs_nonneg _
+              have hleM : l1Norm βstar ≤ M := by dsimp only [M, l1Norm]; grind
+              exact Rat.le_trans h1 (Rat.le_trans (normSq_le_l1Norm_sq βstar)
+                (Rat.le_trans (Rat.mul_le_mul_of_nonneg_left hleM hl1nn)
+                  (Rat.mul_le_mul_of_nonneg_right hleM (Rat.le_trans hl1nn hleM))))
+          have hObjEq : ∀ (z : RVec P.p) (sz : Fin P.effNg → Rat), P.unifiedObj z sz = B.obj z :=
+            fun z sz => by
+              dsimp only [B]
+              unfold UnifiedProb.unifiedObj BwenProblem.obj UnifiedProb.toBwenProblem
+              have hcongr : finSum (fun g : Fin P.effNg => P.blockPen g z (sz g)) =
+                  finSum (fun g : Fin P.effNg =>
+                    rangeSum (P.gPtr g.castSucc) (P.gPtr g.succ)
+                      (fun j => P.penCoord j (z j))) := by
+                refine finSum_congr fun g => ?_
+                unfold UnifiedProb.blockPen UnifiedProb.g0 UnifiedProb.g1
+                rcases hbwen g with hk | hw
+                · simp [hk]
+                · cases P.gKind g <;> simp [hw] <;> grind
+              rw [hcongr, finSum_rangeSum_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono]; rfl
+          have hMinU : ∀ (z : RVec P.p) (sz : Fin P.effNg → Rat),
+              P.BoxFeas z → P.NormBounds z sz → P.unifiedObj βstar sStar ≤ P.unifiedObj z sz :=
+            fun z sz hz _ => by
+              rw [hObjEq βstar sStar, hObjEq z sz]
+              exact hMin z fun k => by
+                have ⟨a, b⟩ := hz k; rw [hlo k] at a; rw [hhi k] at b; exact ⟨a, b⟩
+          have hSound := P.screenFlagCert_rat hbwen hRadNN hCert1 hBoxU hsStar hMinU hSph j
+          rw [getD_set_self _ j.val _ 0#8 (by simp [j.isLt])] at hSound
+          exact ⟨hSound.1, fun hl => by
+              obtain ⟨l, hloEq, hEq⟩ := hSound.2.1 hl
+              rw [hlo j, Option.some.injEq] at hloEq; exact hEq.trans hloEq.symm,
+            fun hh => by
+              obtain ⟨h', hhiEq, hEq⟩ := hSound.2.2 hh
+              rw [hhi j, Option.some.injEq] at hhiEq; exact hEq.trans hhiEq.symm⟩
+
+#assert_std3 bwen_cert_screen_flag_cert_wp
 #assert_std3 bwen_cert_screen_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen

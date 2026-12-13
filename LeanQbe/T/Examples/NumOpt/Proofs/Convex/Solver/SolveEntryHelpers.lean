@@ -573,21 +573,41 @@ public abbrev SolvePostQ (probPtr plen auxPtr alen workPtr wlen : BitVec 64)
 @[expose] public def zeroOutHdr : List (BitVec 64) :=
   [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 0#64, 0#64, 0#64, 0#64]
 
-public theorem rejoin_unzeroed_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+public abbrev Ret0PostQ (probPtr plen auxPtr alen workPtr wlen : BitVec 64)
+    (pb ab wb : List UInt8) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
+  ∀ (wb' : List UInt8) (m' : Mem 64),
+    wb'.length = wb.length →
+    (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' →
+    (wb' = wb ∨ wb'.take bwenOutHdrBytes = bytes64 zeroOutHdr) →
+    NoC3 probPtr plen auxPtr alen workPtr wlen pb wb →
+    Q (0#64, ()) m'
+
+public theorem ret0PostQ_of_solvePostQ {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+    {pb ab wb : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q) :
+    Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q := by
+  intro wb' m' hwbL hm' hEq hNoC3
+  refine hQ 0#64 wb' m' hwbL (Or.inl rfl) hm' (fun h => nomatch h)
+    (fun ⟨ows, hows, hne⟩ hrep _ _ => ?_)
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
+  rcases hEq with rfl | htake
+  · exact absurd (zero_hdr_word6_of_replicate hrep hows) hne
+  · rw [htake] at hows; have heq : ows = zeroOutHdr := bytes64_inj hows
+    rw [heq] at hne; exact absurd rfl hne
+
+public theorem rejoin_unzeroed_ret0_gen {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64}
-    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hQ : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
     (hm : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) m)
     (hNoC3 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb) :
     Q (0#64, ()) m :=
-  hQ 0#64 wb m rfl (Or.inl rfl) hm (fun h => nomatch h)
-    (fun ⟨_, hows, hne⟩ hrep _ _ => absurd (zero_hdr_word6_of_replicate hrep hows) hne)
-    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
+  hQ wb m rfl hm (Or.inl rfl) hNoC3
 
-public theorem rejoin_w8_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+public theorem rejoin_w8_ret0_gen {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {wws : List (BitVec 64)}
     {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
-    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hQ : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
     (hwwsL : wws.length = wb.length / 8) (hw8 : wb.length % 8 = 0)
     (hwb60 : wb.length < 2 ^ 60) (h8 : 8 ≤ wws.length)
     (hm' : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
@@ -598,17 +618,31 @@ public theorem rejoin_w8_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64
   have hcomb : (array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) =
       bytes workPtr (bytes64 (zeroOutHdr ++ wws.drop 8)) := by
     rw [← array64_eq_bytes workPtr _ (by omega), array64_append]; rfl
-  refine hQ 0#64 (bytes64 (zeroOutHdr ++ wws.drop 8)) m'
-    (by rw [bytes64_length_eq, hlen]; omega) (Or.inl rfl) ?_ (fun h => nomatch h)
-    (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
-  · have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
-        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by ac_rfl)
-    rw [hcomb] at hm1; exact sep_cast hm1 (by ac_rfl)
-  · rw [bytes64_take_hdr zeroOutHdr (wws.drop 8) rfl] at hows
-    have heq : ows = zeroOutHdr := bytes64_inj hows
-    rw [heq] at hne; exact absurd rfl hne
+  refine hQ (bytes64 (zeroOutHdr ++ wws.drop 8)) m' (by rw [bytes64_length_eq, hlen]; omega) ?_
+    (Or.inr (bytes64_take_hdr zeroOutHdr (wws.drop 8) rfl)) hNoC3
+  have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by sep_perm)
+  rw [hcomb] at hm1; exact sep_cast hm1 (by sep_perm)
+
+public theorem rejoin_unzeroed_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+    {pb ab wb : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64}
+    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hm : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) m)
+    (hNoC3 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb) :
+    Q (0#64, ()) m :=
+  rejoin_unzeroed_ret0_gen (ret0PostQ_of_solvePostQ hQ) hm hNoC3
+
+public theorem rejoin_w8_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+    {pb ab wb : List UInt8} {wws : List (BitVec 64)}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hwwsL : wws.length = wb.length / 8) (hw8 : wb.length % 8 = 0)
+    (hwb60 : wb.length < 2 ^ 60) (h8 : 8 ≤ wws.length)
+    (hm' : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
+      array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ R) m')
+    (hNoC3 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb) :
+    Q (0#64, ()) m' :=
+  rejoin_w8_ret0_gen (ret0PostQ_of_solvePostQ hQ) hwwsL hw8 hwb60 h8 hm' hNoC3
 
 public abbrev EntryPtrs (workPtr probPtrW cfgPtrW stPtrW : BitVec 64) (n p : Nat) : Prop :=
   let off := bwenOutHdrBytes + p * 8 + n * 8 + bwenAlign8 p
@@ -649,12 +683,12 @@ public abbrev SlabRevStateHyp (workPtr : BitVec 64) (wwsZ : List (BitVec 64))
       wb'.take bwenOutHdrBytes = bytes64 hdrWs' ∧
       (wb'.drop bwenOutHdrBytes).take (8 * p) = bytes64 sb'.betaWs
 
-public theorem rejoin_slab_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+public theorem rejoin_slab_ret0_gen {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {wwsZ : List (BitVec 64)} {n p ng : Nat}
     {ps' : BwenProbStruct} {cfg' : BwenVsolvCfgStruct}
     {st' : BwenVsolvStateStruct} {sb' : VsolvBufs}
     {R Rtail : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
-    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hQ : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
     (hwwsZL : wwsZ.length * 8 = wb.length) (hwf : VsolvBufsWf n p ng st' sb')
     (hRevRaw : SlabRevRawHyp workPtr wwsZ n p ng Rtail)
     (hm' :
@@ -672,7 +706,7 @@ public theorem rejoin_slab_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 
       BwenVsolvStateMem (workPtr + BitVec.ofNat 64 (off + 104 + 32)) st' ⋆
       VsolvWorkArraysMem workPtr n p ng sb' ⋆ Rtail) ⋆
       (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := by
-    dsimp only [off] at hm' ⊢; exact sep_cast hm' (by ac_rfl)
+    dsimp only [off] at hm' ⊢; exact sep_cast hm' (by sep_perm)
   obtain ⟨⟨wb', hwbL, htake⟩, hmWb⟩ := sep_map_exists
     (P' := fun (s : { wb' : List UInt8 // wb'.length = wwsZ.length * 8 ∧
         wb'.take bwenOutHdrBytes = bytes64 zeroOutHdr }) => bytes workPtr s.val)
@@ -680,12 +714,26 @@ public theorem rejoin_slab_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 
       let ⟨wb', hwbL, hmWb', htake, _⟩ := hRevRaw zeroOutHdr ps' cfg' st' sb' mW rfl hwf hmW
       ⟨⟨wb', hwbL, htake⟩, hmWb'⟩)
     hm1
-  refine hQ 0#64 wb' m' (by omega) (Or.inl rfl) (sep_cast hmWb (by ac_rfl)) (fun h => nomatch h)
-    (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
-  rw [htake] at hows; have heq : ows = zeroOutHdr := bytes64_inj hows
-  rw [heq] at hne; exact absurd rfl hne
+  exact hQ wb' m' (by omega) (sep_cast hmWb (by sep_perm)) (Or.inr htake) hNoC3
+
+public theorem rejoin_slab_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
+    {pb ab wb : List UInt8} {wwsZ : List (BitVec 64)} {n p ng : Nat}
+    {ps' : BwenProbStruct} {cfg' : BwenVsolvCfgStruct}
+    {st' : BwenVsolvStateStruct} {sb' : VsolvBufs}
+    {R Rtail : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hQ : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
+    (hwwsZL : wwsZ.length * 8 = wb.length) (hwf : VsolvBufsWf n p ng st' sb')
+    (hRevRaw : SlabRevRawHyp workPtr wwsZ n p ng Rtail)
+    (hm' :
+      let off := bwenOutHdrBytes + p * 8 + n * 8 + bwenAlign8 p
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ array64 workPtr zeroOutHdr ⋆
+        BwenProbMem (workPtr + BitVec.ofNat 64 off) ps' ⋆
+        BwenVsolvCfgMem (workPtr + BitVec.ofNat 64 (off + 104)) cfg' ⋆
+        BwenVsolvStateMem (workPtr + BitVec.ofNat 64 (off + 104 + 32)) st' ⋆
+        VsolvWorkArraysMem workPtr n p ng sb' ⋆ Rtail ⋆ R) m')
+    (hNoC3 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb) :
+    Q (0#64, ()) m' :=
+  rejoin_slab_ret0_gen (ret0PostQ_of_solvePostQ hQ) hwwsZL hwf hRevRaw hm' hNoC3
 
 public theorem finish_solve_and_check {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {pws aws wwsZ : List (BitVec 64)}
@@ -791,6 +839,12 @@ public theorem finish_solve_and_check {probPtr plen auxPtr alen workPtr wlen : B
 
 @[expose] public def CfgAfterAux (aws : List (BitVec 64)) (cfg : BwenVsolvCfgStruct) : Prop :=
   cfg.tol = vsolvEffTolBits aws ∧ bwenVsolvMaxItersEff cfg = vsolvEffMaxIters aws
+
+@[expose] public def CfgAfterAuxFull (aws : List (BitVec 64)) (p : Nat)
+    (cfg : BwenVsolvCfgStruct) : Prop :=
+  cfg.tol = vsolvEffTolBits aws ∧ bwenVsolvMaxItersEff cfg = vsolvEffMaxIters aws ∧
+  (3 ≤ aws.length → (aws.getD 2 0#64 &&& 256#64) ≠ 0#64 → cfg.enableScreen = 0#32) ∧
+  (aws.length < 3 + p → cfg.warmStart = 0#32)
 
 public theorem vsolvPtrsAt_of_eq {workPtr : BitVec 64} {n p ng : Nat}
     {st st' : BwenVsolvStateStruct} (h : VsolvPtrsAt workPtr n p ng st)
