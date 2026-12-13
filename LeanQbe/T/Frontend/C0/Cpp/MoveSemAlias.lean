@@ -79,67 +79,162 @@ def dedupStrings (xs : List String) : List String := Id.run do
       out := out.push s
   return out.toList
 
-def mergeKeyLists (xs ys : List MoveConflictKey) : List MoveConflictKey :=
-  ys.foldl (fun acc k =>
-    if acc.contains k then acc
-    else match k with
-      | .derefElem r none fs =>
-        let acc' := acc.filter fun
-          | .derefElem r2 _ fs2 => !(r2 == r && fs2 == fs)
-          | _ => true
-        acc' ++ [k]
-      | .derefElem r (some o2) fs =>
-        if acc.contains (.derefElem r none fs) then acc
-        else
-          let conflictsPrev := acc.any fun
-            | .derefElem r1 (some o1) fs1 => r1 == r && fs1 == fs && o1 != o2
-            | .wholeVar r1 => r1 == r && fs.isEmpty && o2 != 0
-            | _ => false
-          if conflictsPrev then
-            let acc' := acc.filter fun
-              | .derefElem r1 _ fs1 => !(r1 == r && fs1 == fs)
-              | _ => true
-            acc' ++ [.derefElem r none fs]
-          else acc ++ [k]
-      | .wholeVar r =>
-        let hasNonZeroDeref := acc.any fun
+def mergeKeyListsWithChanged (xs ys : List MoveConflictKey) :
+    List MoveConflictKey × Bool := Id.run do
+  if ys.isEmpty then return (xs, false)
+  if xs.isEmpty && ys.length <= 1 then return (ys, true)
+  if xs.length <= 8 && ys.length <= 8 && !xs.isEmpty then
+    let allPresent := ys.all fun k =>
+      xs.contains k ||
+      match k with
+      | .derefElem r (some _) fs => xs.contains (.derefElem r none fs)
+      | _ => false
+    if allPresent then return (xs, false)
+  let mut seen : Std.HashSet MoveConflictKey := {}
+  let mut arr : Array MoveConflictKey := #[]
+  for k in xs do
+    if !seen.contains k then
+      seen := seen.insert k
+      arr := arr.push k
+  if !xs.isEmpty then
+    let mut allPresent := true
+    for k in ys do
+      if !seen.contains k then
+        match k with
+        | .derefElem r (some _) fs =>
+          if !seen.contains (.derefElem r none fs) then
+            allPresent := false
+            break
+        | _ =>
+          allPresent := false
+          break
+    if allPresent then return (xs, false)
+  let mut derefOffs : Std.HashMap (String × List String) (Option Int) := {}
+  let mut wholeVars : Std.HashSet String := {}
+  for k in arr do
+    match k with
+    | .derefElem r off? fs =>
+      match derefOffs.get? (r, fs) with
+      | none => derefOffs := derefOffs.insert (r, fs) off?
+      | some prev? =>
+        if prev?.isSome && prev? != off? then
+          derefOffs := derefOffs.insert (r, fs) none
+    | .wholeVar r => wholeVars := wholeVars.insert r
+    | _ => pure ()
+  for k in ys do
+    if seen.contains k then continue
+    match k with
+    | .derefElem r none fs =>
+      let mut nextArr := Array.mkEmpty arr.size
+      for x in arr do
+        match x with
+        | .derefElem r2 _ fs2 =>
+          if r2 == r && fs2 == fs then seen := seen.erase x
+          else nextArr := nextArr.push x
+        | _ => nextArr := nextArr.push x
+      arr := nextArr.push k
+      seen := seen.insert k
+      derefOffs := derefOffs.insert (r, fs) none
+    | .derefElem r (some o2) fs =>
+      if seen.contains (.derefElem r none fs) then continue
+      let conflictsPrev :=
+        (match derefOffs.get? (r, fs) with
+         | some (some o1) => o1 != o2
+         | some none => true
+         | none => false) ||
+        (fs.isEmpty && o2 != 0 && wholeVars.contains r)
+      if conflictsPrev then
+        let mut nextArr := Array.mkEmpty arr.size
+        for x in arr do
+          match x with
+          | .derefElem r1 _ fs1 =>
+            if r1 == r && fs1 == fs then seen := seen.erase x
+            else nextArr := nextArr.push x
+          | _ => nextArr := nextArr.push x
+        let wide := MoveConflictKey.derefElem r none fs
+        arr := nextArr.push wide
+        seen := seen.insert wide
+        derefOffs := derefOffs.insert (r, fs) none
+      else
+        seen := seen.insert k
+        arr := arr.push k
+        if !derefOffs.contains (r, fs) then
+          derefOffs := derefOffs.insert (r, fs) (some o2)
+    | .wholeVar r =>
+      let hasNonZero :=
+        (match derefOffs.get? (r, []) with
+         | some (some o1) => o1 != 0
+         | _ => false) ||
+        arr.any fun
           | .derefElem r1 (some o1) [] => r1 == r && o1 != 0
           | _ => false
-        if hasNonZeroDeref then
-          let acc' := acc.filter fun
-            | .derefElem r1 (some _) [] => r1 != r
-            | _ => true
-          let acc'' :=
-            if acc'.contains (.derefElem r none []) then acc' else acc' ++ [.derefElem r none []]
-          acc'' ++ [k]
-        else acc ++ [k]
-      | _ => acc ++ [k]) xs
+      if hasNonZero then
+        let mut nextArr := Array.mkEmpty arr.size
+        for x in arr do
+          match x with
+          | .derefElem r1 (some _) [] =>
+            if r1 == r then seen := seen.erase x
+            else nextArr := nextArr.push x
+          | _ => nextArr := nextArr.push x
+        let wide := MoveConflictKey.derefElem r none []
+        if !seen.contains wide then
+          seen := seen.insert wide
+          nextArr := nextArr.push wide
+        derefOffs := derefOffs.insert (r, []) none
+        seen := seen.insert k
+        arr := nextArr.push k
+        wholeVars := wholeVars.insert r
+      else
+        seen := seen.insert k
+        arr := arr.push k
+        wholeVars := wholeVars.insert r
+    | _ =>
+      seen := seen.insert k
+      arr := arr.push k
+  return (arr.toList, true)
+
+def mergeKeyLists (xs ys : List MoveConflictKey) : List MoveConflictKey :=
+  (mergeKeyListsWithChanged xs ys).1
 
 private def mergeAliasMapField (a b : Std.HashMap String (List MoveConflictKey)) :
     Std.HashMap String (List MoveConflictKey) := Id.run do
+  if b.isEmpty then return a
+  if a.isEmpty then return b
   let mut out := a
-  for (k, vb) in b.toList do
+  for (k, vb) in b do
     match out.get? k with
-    | some va => out := out.insert k (mergeKeyLists va vb)
+    | some va =>
+      let (merged, changed) := mergeKeyListsWithChanged va vb
+      if changed then
+        out := out.insert k merged
     | none => out := out.insert k vb
   return out
 
-private def unionStrSet (a b : Std.HashSet String) : Std.HashSet String :=
-  b.toList.foldl Std.HashSet.insert a
+private def unionStrSet (a b : Std.HashSet String) : Std.HashSet String := Id.run do
+  if b.isEmpty then return a
+  if a.isEmpty then return b
+  let mut out := a
+  for s in b do out := out.insert s
+  return out
 
-private def strSetEq (a b : Std.HashSet String) : Bool :=
-  a.size == b.size && a.toList.all b.contains
+private def strSetEq (a b : Std.HashSet String) : Bool := Id.run do
+  if a.size != b.size then return false
+  for s in a do
+    if !b.contains s then return false
+  return true
 
 def mergeMoveAliasMaps (a b : MoveAliasMap) : MoveAliasMap := Id.run do
   let mut unk := unionStrSet a.mayAliasUnknown b.mayAliasUnknown
-  for (k, _) in a.ptrAliases.toList do
-    if !b.ptrAliases.contains k then unk := unk.insert k
-  for (k, _) in b.ptrAliases.toList do
-    if !a.ptrAliases.contains k then unk := unk.insert k
-  for (k, _) in a.refAliases.toList do
-    if !b.refAliases.contains k then unk := unk.insert k
-  for (k, _) in b.refAliases.toList do
-    if !a.refAliases.contains k then unk := unk.insert k
+  if !a.ptrAliases.isEmpty || !b.ptrAliases.isEmpty then
+    for (k, _) in a.ptrAliases do
+      if !b.ptrAliases.contains k then unk := unk.insert k
+    for (k, _) in b.ptrAliases do
+      if !a.ptrAliases.contains k then unk := unk.insert k
+  if !a.refAliases.isEmpty || !b.refAliases.isEmpty then
+    for (k, _) in a.refAliases do
+      if !b.refAliases.contains k then unk := unk.insert k
+    for (k, _) in b.refAliases do
+      if !a.refAliases.contains k then unk := unk.insert k
   return {
     refAliases := mergeAliasMapField a.refAliases b.refAliases
     ptrAliases := mergeAliasMapField a.ptrAliases b.ptrAliases
@@ -147,11 +242,33 @@ def mergeMoveAliasMaps (a b : MoveAliasMap) : MoveAliasMap := Id.run do
     mayAliasUnknown := unk
   }
 
-private def aliasMapFieldEq (a b : Std.HashMap String (List MoveConflictKey)) : Bool :=
-  a.size == b.size && a.toList.all fun (k, va) =>
+def mergeOptMoveAliasMap : Option MoveAliasMap → Option MoveAliasMap → Option MoveAliasMap
+  | none, b => b
+  | a, none => a
+  | some a, some b => some (mergeMoveAliasMaps a b)
+
+private def keyListSetEq (va vb : List MoveConflictKey) : Bool := Id.run do
+  if va == vb then return true
+  if va.length <= 8 && vb.length <= 8 then
+    return va.all (vb.contains ·) && vb.all (va.contains ·)
+  let mut sa : Std.HashSet MoveConflictKey := {}
+  for k in va do sa := sa.insert k
+  let mut sb : Std.HashSet MoveConflictKey := {}
+  for k in vb do
+    if !sa.contains k then return false
+    sb := sb.insert k
+  for k in va do
+    if !sb.contains k then return false
+  return true
+
+private def aliasMapFieldEq (a b : Std.HashMap String (List MoveConflictKey)) : Bool := Id.run do
+  if a.size != b.size then return false
+  for (k, va) in a do
     match b.get? k with
-    | some vb => va.all (vb.contains ·) && vb.all (va.contains ·)
-    | none => false
+    | some vb =>
+      if !keyListSetEq va vb then return false
+    | none => return false
+  return true
 
 def moveAliasMapEq (a b : MoveAliasMap) : Bool :=
   aliasMapFieldEq a.refAliases b.refAliases &&
@@ -165,16 +282,22 @@ def mergeOptMoveEnv : Option MoveEnv → Option MoveEnv → Option MoveEnv
   | some a, some b => some (mergeMoveEnvs a b)
 
 private def eraseKeyAndSynthFields {α : Type} (m : Std.HashMap String α) (nm : String) :
-    Std.HashMap String α :=
+    Std.HashMap String α := Id.run do
+  if m.isEmpty then return m
   let pfx := s!"{nm}."
-  m.toList.foldl (fun acc (k, _) =>
-    if k == nm || k.startsWith pfx then acc.erase k else acc) m
+  let mut acc := m
+  for (k, _) in m do
+    if k == nm || k.startsWith pfx then acc := acc.erase k
+  return acc
 
 private def eraseSetAndSynthFields (s : Std.HashSet String) (nm : String) :
-    Std.HashSet String :=
+    Std.HashSet String := Id.run do
+  if s.isEmpty then return s
   let pfx := s!"{nm}."
-  s.toList.foldl (fun acc k =>
-    if k == nm || k.startsWith pfx then acc.erase k else acc) s
+  let mut acc := s
+  for k in s do
+    if k == nm || k.startsWith pfx then acc := acc.erase k
+  return acc
 
 private def synthKeyMatchesRoot (root k : String) : Bool :=
   let pfx := s!"{root}."
@@ -185,19 +308,23 @@ private def synthKeyMatchesRoot (root k : String) : Bool :=
     kParts.length > rParts.length &&
     (List.zip rParts kParts).all (fun (a, b) => segMatchesWild a b)
 
-def syntheticFieldKeysOf (am : MoveAliasMap) (root : String) : List String :=
-  let fromPtr := am.ptrAliases.toList.filterMap fun (k, _) =>
-    if synthKeyMatchesRoot root k then some k else none
-  let fromCap := am.capAliases.toList.filterMap fun (k, _) =>
-    if synthKeyMatchesRoot root k then some k else none
-  let fromUnk := am.mayAliasUnknown.toList.filter (synthKeyMatchesRoot root)
-  dedupStrings (fromPtr ++ fromCap ++ fromUnk)
+def syntheticFieldKeysOf (am : MoveAliasMap) (root : String) : List String := Id.run do
+  let mut out : Array String := #[]
+  for (k, _) in am.ptrAliases do
+    if synthKeyMatchesRoot root k then out := out.push k
+  for (k, _) in am.capAliases do
+    if synthKeyMatchesRoot root k then out := out.push k
+  for k in am.mayAliasUnknown do
+    if synthKeyMatchesRoot root k then out := out.push k
+  return dedupStrings out.toList
 
-def syntheticCapFieldKeysOf (am : MoveAliasMap) (root : String) : List String :=
-  let fromCap := am.capAliases.toList.filterMap fun (k, _) =>
-    if synthKeyMatchesRoot root k then some k else none
-  let fromUnk := am.mayAliasUnknown.toList.filter (synthKeyMatchesRoot root)
-  dedupStrings (fromCap ++ fromUnk)
+def syntheticCapFieldKeysOf (am : MoveAliasMap) (root : String) : List String := Id.run do
+  let mut out : Array String := #[]
+  for (k, _) in am.capAliases do
+    if synthKeyMatchesRoot root k then out := out.push k
+  for k in am.mayAliasUnknown do
+    if synthKeyMatchesRoot root k then out := out.push k
+  return dedupStrings out.toList
 
 def MoveAliasMap.eraseVar (am : MoveAliasMap) (nm : String) : MoveAliasMap := {
   refAliases := eraseKeyAndSynthFields am.refAliases nm
@@ -208,23 +335,24 @@ def MoveAliasMap.eraseVar (am : MoveAliasMap) (nm : String) : MoveAliasMap := {
 
 def restoreShadowedAliasMap (outer cur : MoveAliasMap) (shadowed : MoveEnv) : MoveAliasMap :=
   Id.run do
+    if shadowed.isEmpty then return cur
     let mut refA := cur.refAliases
     let mut ptrA := cur.ptrAliases
     let mut capA := cur.capAliases
     let mut unk := cur.mayAliasUnknown
-    for (nm, _) in shadowed.toList do
+    for (nm, _) in shadowed do
       refA := eraseKeyAndSynthFields refA nm
       ptrA := eraseKeyAndSynthFields ptrA nm
       capA := eraseKeyAndSynthFields capA nm
       unk := eraseSetAndSynthFields unk nm
       let pfx := s!"{nm}."
-      for (k, v) in outer.refAliases.toList do
+      for (k, v) in outer.refAliases do
         if k == nm || k.startsWith pfx then refA := refA.insert k v
-      for (k, v) in outer.ptrAliases.toList do
+      for (k, v) in outer.ptrAliases do
         if k == nm || k.startsWith pfx then ptrA := ptrA.insert k v
-      for (k, v) in outer.capAliases.toList do
+      for (k, v) in outer.capAliases do
         if k == nm || k.startsWith pfx then capA := capA.insert k v
-      for k in outer.mayAliasUnknown.toList do
+      for k in outer.mayAliasUnknown do
         if k == nm || k.startsWith pfx then unk := unk.insert k
     return { refAliases := refA, ptrAliases := ptrA, capAliases := capA, mayAliasUnknown := unk }
 
@@ -564,6 +692,18 @@ def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8
     match k with
     | .derefElem r off? fs => ({} : Std.HashMap _ _).insert (r, fs) off?
     | _ => {}
+  let mut seenDerefRoots : Std.HashMap String Nat :=
+    match k with
+    | .derefElem r _ _ => ({} : Std.HashMap _ _).insert r 1
+    | _ => {}
+  let mut seenFieldRoots : Std.HashMap String Nat :=
+    match k with
+    | .fieldPath r _ => ({} : Std.HashMap _ _).insert r 1
+    | _ => {}
+  let mut seenWholeVars : Std.HashSet String :=
+    match k with
+    | .wholeVar r => ({} : Std.HashSet _).insert r
+    | _ => {}
   let mut frontier : List MoveConflictKey := [k]
   for _ in [:fuel] do
     if frontier.isEmpty then break
@@ -572,13 +712,26 @@ def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8
       for nxt in step cur do
         match nxt with
         | .derefElem r off? fs =>
+          if seenDeref.get? (r, []) == some none then
+            continue
           match seenDeref.get? (r, fs) with
           | none =>
-            seenDeref := seenDeref.insert (r, fs) off?
-            if !seenSet.contains nxt then
-              seenSet := seenSet.insert nxt
-              seenList := seenList.push nxt
-              nextF := nxt :: nextF
+            let cnt := seenDerefRoots.getD r 0
+            let isNonLeaf := am.ptrAliases.contains r || am.refAliases.contains r
+            if (cnt >= 2 && isNonLeaf) || fs.length > 6 then
+              let wide := MoveConflictKey.derefElem r none []
+              seenDeref := seenDeref.insert (r, []) none
+              if !seenSet.contains wide then
+                seenSet := seenSet.insert wide
+                seenList := seenList.push wide
+                nextF := wide :: nextF
+            else
+              seenDerefRoots := seenDerefRoots.insert r (cnt + 1)
+              seenDeref := seenDeref.insert (r, fs) off?
+              if !seenSet.contains nxt then
+                seenSet := seenSet.insert nxt
+                seenList := seenList.push nxt
+                nextF := nxt :: nextF
           | some prevOff? =>
             if prevOff? != off? && prevOff?.isSome then
               seenDeref := seenDeref.insert (r, fs) none
@@ -587,6 +740,30 @@ def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8
                 seenSet := seenSet.insert wide
                 seenList := seenList.push wide
                 nextF := wide :: nextF
+        | .fieldPath r _ =>
+          if seenWholeVars.contains r then
+            continue
+          if !seenSet.contains nxt then
+            let cnt := seenFieldRoots.getD r 0
+            let isNonLeaf := am.refAliases.contains r || (includeCap && am.capAliases.contains r)
+            if cnt >= 2 && isNonLeaf then
+              let wide := MoveConflictKey.wholeVar r
+              seenWholeVars := seenWholeVars.insert r
+              if !seenSet.contains wide then
+                seenSet := seenSet.insert wide
+                seenList := seenList.push wide
+                nextF := wide :: nextF
+            else
+              seenFieldRoots := seenFieldRoots.insert r (cnt + 1)
+              seenSet := seenSet.insert nxt
+              seenList := seenList.push nxt
+              nextF := nxt :: nextF
+        | .wholeVar r =>
+          seenWholeVars := seenWholeVars.insert r
+          if !seenSet.contains nxt then
+            seenSet := seenSet.insert nxt
+            seenList := seenList.push nxt
+            nextF := nxt :: nextF
         | _ =>
           if !seenSet.contains nxt then
             seenSet := seenSet.insert nxt
@@ -1705,50 +1882,52 @@ def copyStructAliasMap (am0 am : MoveAliasMap) (dstRoot : String) (dstSegs : Lis
         capA := am'.capAliases
         unkA := am'.mayAliasUnknown
       else
-        for (k, _) in ptrA.toList do
+        for (k, _) in ptrA do
           if k == dstPfx || k.startsWith dstDot then ptrA := ptrA.erase k
-        for (k, _) in capA.toList do
+        for (k, _) in capA do
           if k == dstPfx || k.startsWith dstDot then capA := capA.erase k
-        for k in unkA.toList do
+        for k in unkA do
           if k == dstPfx || k.startsWith dstDot then unkA := unkA.erase k
     let multi := srcs.length > 1
     let mut copiedAny := false
-    for (srcR, srcSegs) in srcs do
-      let srcPfx := synthFieldKey srcR srcSegs
-      let srcDot := s!"{srcPfx}."
-      for fk in syntheticFieldKeysOf am0 srcR do
-        let relOpt : Option (String × Bool) :=
-          if srcSegs.isEmpty then
-            if fk.startsWith srcDot then some ((fk.drop srcDot.length).toString, false)
-            else none
-          else matchWildPrefixRel? srcPfx fk
-        if let some (rel, viaWild) := relOpt then
-          if !rel.isEmpty then
-            let dstFk := s!"{dstPfx}.{rel}"
-            let dstKs := stripSelfAliasKeys dstFk (am0.ptrAliases.getD fk [])
-            if !dstKs.isEmpty then
-              copiedAny := true
-              ptrA := if eraseDst && !multi && !viaWild then ptrA.insert dstFk dstKs
-                else ptrA.insert dstFk (mergeKeyLists (ptrA.getD dstFk []) dstKs)
-            let dstCapKs := stripSelfAliasKeys dstFk (am0.capAliases.getD fk [])
-            if !dstCapKs.isEmpty then
-              copiedAny := true
-              capA := if eraseDst && !multi && !viaWild then capA.insert dstFk dstCapKs
-                else capA.insert dstFk (mergeKeyLists (capA.getD dstFk []) dstCapKs)
-            if viaWild || am0.mayAliasUnknown.contains fk || multi then
-              copiedAny := true
-              unkA := unkA.insert dstFk
-      for u in am0.mayAliasUnknown.toList do
-        if srcSegs.isEmpty then
-          if u.startsWith srcDot then
-            let rel := (u.drop srcDot.length).toString
+    if !am0.ptrAliases.isEmpty || !am0.capAliases.isEmpty || !am0.mayAliasUnknown.isEmpty then
+      for (srcR, srcSegs) in srcs do
+        let srcPfx := synthFieldKey srcR srcSegs
+        let srcDot := s!"{srcPfx}."
+        for fk in syntheticFieldKeysOf am0 srcR do
+          let relOpt : Option (String × Bool) :=
+            if srcSegs.isEmpty then
+              if fk.startsWith srcDot then some ((fk.drop srcDot.length).toString, false)
+              else none
+            else matchWildPrefixRel? srcPfx fk
+          if let some (rel, viaWild) := relOpt then
             if !rel.isEmpty then
-              unkA := unkA.insert s!"{dstPfx}.{rel}"
-        else if sameWildKeyShape srcPfx u then
-          unkA := unkA.insert s!"{dstPfx}.*"
-        else if let some (rel, _) := matchWildPrefixRel? srcPfx u then
-          if !rel.isEmpty then
-            unkA := unkA.insert s!"{dstPfx}.{rel}"
+              let dstFk := s!"{dstPfx}.{rel}"
+              let dstKs := stripSelfAliasKeys dstFk (am0.ptrAliases.getD fk [])
+              if !dstKs.isEmpty then
+                copiedAny := true
+                ptrA := if eraseDst && !multi && !viaWild then ptrA.insert dstFk dstKs
+                  else ptrA.insert dstFk (mergeKeyLists (ptrA.getD dstFk []) dstKs)
+              let dstCapKs := stripSelfAliasKeys dstFk (am0.capAliases.getD fk [])
+              if !dstCapKs.isEmpty then
+                copiedAny := true
+                capA := if eraseDst && !multi && !viaWild then capA.insert dstFk dstCapKs
+                  else capA.insert dstFk (mergeKeyLists (capA.getD dstFk []) dstCapKs)
+              if viaWild || am0.mayAliasUnknown.contains fk || multi then
+                copiedAny := true
+                unkA := unkA.insert dstFk
+        if !am0.mayAliasUnknown.isEmpty then
+          for u in am0.mayAliasUnknown do
+            if srcSegs.isEmpty then
+              if u.startsWith srcDot then
+                let rel := (u.drop srcDot.length).toString
+                if !rel.isEmpty then
+                  unkA := unkA.insert s!"{dstPfx}.{rel}"
+            else if sameWildKeyShape srcPfx u then
+              unkA := unkA.insert s!"{dstPfx}.*"
+            else if let some (rel, _) := matchWildPrefixRel? srcPfx u then
+              if !rel.isEmpty then
+                unkA := unkA.insert s!"{dstPfx}.{rel}"
     if srcUnk || (multi && !copiedAny) then
       unkA := unkA.insert s!"{dstPfx}.*"
     return { am with ptrAliases := ptrA, capAliases := capA, mayAliasUnknown := unkA }
