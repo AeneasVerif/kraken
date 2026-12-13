@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_cpop_layer
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_add_into
-public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsDivCpopExterns
+public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers

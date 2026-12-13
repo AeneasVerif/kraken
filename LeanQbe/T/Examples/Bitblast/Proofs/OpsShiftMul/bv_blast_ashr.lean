@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_ashr
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_shift_var
+public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ShiftHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude

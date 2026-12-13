@@ -170,25 +170,14 @@ Examples/Arisca/Spec/Parse: Base ar_parse_aig ar_parse_art_header_and_tables ar_
 Examples/Arisca/Spec/Poly: Base ar_add_q ar_apply ar_build_R ar_build_sp0 ar_compact ar_gallop
   ar_load_rule ar_mcmp ar_merge_products ar_mhas_from ar_msig ar_munion ar_mvanish ar_sigbit
   ar_sort_combine ar_store_rule
-Examples/Bitblast/Spec: Aig=25 ArtSolver=11 Driver=17 Hdr=3 OpsCore=29 OpsDivCpop=21
-  OpsShiftMul=27 Tseitin=19 Validate=11
-Examples/Bitblast/Spec/Aig: Base bv_aig_beq bv_aig_init bv_aig_ite bv_aig_not bv_aig_or bv_aig_xor
-  bv_hash_pair bv_lits_alloc bv_lits_mark bv_lits_release bv_mk_and
+Examples/Bitblast/Spec: Aig=36 ArtSolver=11 Driver=17 Hdr=3 OpsCore=42 OpsDivCpop=30
+  OpsShiftMul=39 Tseitin=19 Validate=11
 Examples/Bitblast/Spec/ArtSolver: bv_check_miter_root bv_eval_miter_with_retry bv_fill_miter_olit
   bv_solve_bytes_arisca bv_solve_bytes_arisca_native
 Examples/Bitblast/Spec/Driver: Base=2 bv_eval_node=3 bv_eval_ops_core bv_eval_ops_div_cpop
   bv_eval_ops_shift_mul bv_eval_program=3 bv_init_workspace bv_solve_bytes
-Examples/Bitblast/Spec/Lib: AigTemplates=2 AtSpecs=3 DriverTemplates=5 OpsCoreTemplates
-  OpsDivCpopExterns=2 OpsShiftMulExterns=2
-Examples/Bitblast/Spec/OpsCore: Base bv_blast_add bv_blast_and bv_blast_append
-  bv_blast_bin_bitwise bv_blast_eq bv_blast_extract bv_blast_get_lsb_d bv_blast_not bv_blast_or
-  bv_blast_ult bv_blast_xor bv_full_adder_carry bv_slice_ok
-Examples/Bitblast/Spec/OpsDivCpop: Base bv_blast_add_into bv_blast_cpop bv_blast_cpop_layer
-  bv_blast_ite_into bv_blast_ite_slice bv_blast_sub_with_borrow bv_blast_udiv bv_blast_udiv_umod
-  bv_blast_umod
-Examples/Bitblast/Spec/OpsShiftMul: Base bv_blast_ashr bv_blast_ashrc bv_blast_clz bv_blast_mul
-  bv_blast_replicate bv_blast_reverse bv_blast_rotl bv_blast_rotr bv_blast_shift_var bv_blast_shl
-  bv_blast_ushr bv_copy_lits
+Examples/Bitblast/Spec/Lib: AigTemplates=2 AtSpecs=3 DriverTemplates=5 OpsCoreTemplates=2
+  OpsDivCpopExterns=3 OpsShiftMulExterns=3
 Examples/Bitblast/Spec/Tseitin: Base bv_coi_mark bv_dec_len bv_dimacs_write bv_lit_bytes
   bv_write_clause_end bv_write_dec bv_write_dimacs_hdr bv_write_lit
 Examples/Bitblast/Spec/Validate: Base bv_count_atoms bv_read_u32 bv_validate bv_validate_node

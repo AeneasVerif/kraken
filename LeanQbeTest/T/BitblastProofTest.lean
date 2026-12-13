@@ -6,7 +6,7 @@ module
 
 import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_validate
-import LeanQbe.T.Examples.Bitblast.Proofs.Aig.bv_mk_and
+import LeanQbe.T.Examples.Bitblast.Proofs.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_coi_mark
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
@@ -60,6 +60,7 @@ theorem kissatSolveBytesUnsatSpec_refines_solveBytesSpec :
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
   ``kissatSolveBytesUnsatSpec_refines_solveBytesSpec, ``bitblast_moduleOk,
   ``bv_solve_bytes_unsat_wp, ``nv_bv_solve_bytes_unsat, ``nvProgBytes_valid,
-  ``nvProgBytes_trivialUnsat, ``nvMem_ok, ``bv_validate_wp, ``bv_mk_and_wp, ``bv_coi_mark_wp,
+  ``nvProgBytes_trivialUnsat, ``nvMem_ok, ``bv_validate_wp,
+  ``LeanQbe.T.Examples.Bitblast.Proofs.Aig.cert, ``bv_coi_mark_wp,
   ``bv_dimacs_write_wp, ``bv_solve_bytes_wp]
 end LeanQbeTest.T.BitblastProofTest
