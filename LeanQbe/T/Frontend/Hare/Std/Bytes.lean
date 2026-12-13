@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.Hare.Std.Kit
-public import LeanQbe.T.Frontend.Hare.CompileSound
-public import LeanQbe.T.Frontend.Hare.Notation
-public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Verified Hare Standard Library: `bytes` & Shared `[]u8` Slice Separation Logic (`Hare.Std.Bytes`)
@@ -34,11 +32,17 @@ set_option genSizeOf false
 namespace LeanQbe.T.Frontend.Hare.Std.Bytes
 
 open LeanQbe.T (Member Tup TRel ModuleOk bytes loadVal storeOk storeMem i8)
-open LeanQbe.Bedrock2.Test (byte1)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
+open LeanQbe.T.Frontend.Hare.Std
 open scoped LeanQbe.T.Frontend.Hare.Notation
 open Std.ExtHashMap
+
+public section
+export LeanQbe.T.Frontend.Hare.Std
+  (vt_get_here vt_get_there vs_get_here vs_get_there trel_fnSpec_refl
+   bool_eq_false_of_imp ifOr_wp ifAnd_wp u8_bne_bv u8_beq_bv u8_ule_bv u8_ult_bv u8_lt_bv)
+end
 
 @[expose] public section
 
@@ -347,14 +351,12 @@ end
 
 public section
 
-theorem bitVec_ofNat_u8_toNat (b : UInt8) :
+private theorem bitVec_ofNat_u8_toNat (b : UInt8) :
     BitVec.ofNat 8 b.toNat = b.toBitVec := by
   apply BitVec.eq_of_toNat_eq
   simp
 
 theorem ui8_ofBitVec_toBitVec (b : UInt8) : UInt8.ofBitVec b.toBitVec = b := rfl
-
-theorem bitVec_ofBitVec_u8 (x : BitVec 8) : (UInt8.ofBitVec x).toBitVec = x := rfl
 
 theorem subBytes_length {bs : List UInt8} {lo hi : Nat}
     (hlo : lo ≤ hi) (hhi : hi ≤ bs.length) :
@@ -368,10 +370,7 @@ theorem subBytes_getElem {bs : List UInt8} {lo hi i : Nat}
       rw [subBytes_length hlo hhi] at hi'; omega) := by
   simp only [subBytes, List.getElem_take, List.getElem_drop]
 
-theorem subBytes_full (bs : List UInt8) : subBytes bs 0 bs.length = bs := by
-  simp [subBytes]
-
-theorem subBytes_empty {bs : List UInt8} {lo : Nat} : subBytes bs lo lo = [] := by
+private theorem subBytes_empty {bs : List UInt8} {lo : Nat} : subBytes bs lo lo = [] := by
   simp [subBytes]
 
 theorem sliceBytes_len_lt {s : SliceVal} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -476,7 +475,7 @@ theorem sliceBytes_subslice {s : SliceVal} {bs : List UInt8} {R : Mem 64 → Pro
           (bytes p.addr (bs.take lo.toNat) ⋆
             bytes (p'.addr + BitVec.ofNat 64 (hi.toNat - lo.toNat)) (bs.drop hi.toNat) ⋆ R)) m := by
         rw [heqBytes] at hm
-        exact LeanQbe.T.sep_cast hm (by ac_rfl)
+        fperm hm
       refine ⟨bytes p.addr (bs.take lo.toNat) ⋆
           bytes (p'.addr + BitVec.ofNat 64 (hi.toNat - lo.toNat)) (bs.drop hi.toNat) ⋆ R, ?_⟩
       dsimp only [sliceBytes]
@@ -485,23 +484,6 @@ theorem sliceBytes_subslice {s : SliceVal} {bs : List UInt8} {R : Mem 64 → Pro
       rw [hmul, nullablePtrOfAddr]
       simp only [hne0, ↓reduceDIte]
       exact ⟨hsubLen, by rw [haddrNat, hlenSub]; omega, hm'⟩
-
-private theorem list_set_split {α : Type} :
-    ∀ (bs : List α) (k : Nat) (v : α), k < bs.length →
-      bs.set k v = bs.take k ++ ([v] ++ bs.drop (k + 1))
-  | [], _, _, h => by simp at h
-  | _ :: tl, 0, v, _ => rfl
-  | hd :: tl, k + 1, v, h => by
-      simp only [List.set_cons_succ, List.take_succ_cons, List.drop_succ_cons, List.cons_append]
-      exact congrArg (hd :: ·) (list_set_split tl k v (by simpa using h))
-
-private theorem byte1_eq_bytes_u8 (a : BitVec 64) (u : UInt8) :
-    byte1 a (u.toBitVec.setWidth 64) = bytes a [u] := by
-  unfold byte1 bytes
-  have hsw : (u.toBitVec.setWidth 64).toNat = u.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := u.toNat_lt; omega)]
-    rfl
-  rw [hsw, LeanQbe.T.toBytes_u8]
 
 /-- Bounds-checked `[]u8` byte store updates `sliceBytes` at index `i`. -/
 theorem sliceBytes_store {s : SliceVal} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -521,51 +503,15 @@ theorem sliceBytes_store {s : SliceVal} {bs : List UInt8} {R : Mem 64 → Prop} 
       simp at hlt
   | some p =>
       rcases hdata with ⟨hbound, hm⟩
-      let a := p.addr + BitVec.ofNat 64 i.toNat
-      have hsplit1 : bs = bs.take i.toNat ++ ([bs[i.toNat]] ++ bs.drop (i.toNat + 1)) := by
-        rw [List.singleton_append, ← List.drop_eq_getElem_cons hlt, List.take_append_drop]
-      have hsplit2 : bs.set i.toNat (UInt8.ofBitVec b) =
-          bs.take i.toNat ++ ([UInt8.ofBitVec b] ++ bs.drop (i.toNat + 1)) :=
-        list_set_split bs i.toNat (UInt8.ofBitVec b) hlt
-      have hlenTake : (bs.take i.toNat).length = i.toNat := List.length_take_of_le (by omega)
-      have hdecomp : ∀ (u : UInt8) (xs : List UInt8),
-          xs = bs.take i.toNat ++ ([u] ++ bs.drop (i.toNat + 1)) →
-          bytes p.addr xs =
-            (byte1 a (u.toBitVec.setWidth 64) ⋆
-              (bytes p.addr (bs.take i.toNat) ⋆
-                bytes (a + 1#64) (bs.drop (i.toNat + 1)))) := by
-        intro u xs hxs
-        change Eq (xs.At p.addr) = _
-        rw [hxs,
-          LeanQbe.T.eq_append_At p.addr (bs.take i.toNat) ([u] ++ bs.drop (i.toNat + 1))
-            (by simp [hlenTake]; omega),
-          hlenTake,
-          LeanQbe.T.eq_append_At a [u] (bs.drop (i.toNat + 1)) (by simp; omega),
-          List.length_singleton]
-        change (bytes p.addr (bs.take i.toNat) ⋆
-            (bytes a [u] ⋆ bytes (a + 1#64) (bs.drop (i.toNat + 1)))) = _
-        rw [← byte1_eq_bytes_u8 a u]
-        ac_rfl
-      have hmCell : (byte1 a (bs[i.toNat].toBitVec.setWidth 64) ⋆
-          ((bytes p.addr (bs.take i.toNat) ⋆ bytes (a + 1#64) (bs.drop (i.toNat + 1))) ⋆ R)) m := by
-        rw [hdecomp bs[i.toNat] bs hsplit1] at hm
-        exact LeanQbe.T.sep_cast hm (by ac_rfl)
-      obtain ⟨hok, hmAfter⟩ := LeanQbe.T.store_byte1 b hmCell
-      have hmNew : (bytes p.addr (bs.set i.toNat (UInt8.ofBitVec b)) ⋆ R)
-          (storeMem m i8 a b) := by
-        rw [hdecomp (UInt8.ofBitVec b) (bs.set i.toNat (UInt8.ofBitVec b)) hsplit2]
-        rw [bitVec_ofBitVec_u8]
-        exact LeanQbe.T.sep_cast hmAfter (by ac_rfl)
+      obtain ⟨hok, hmNew⟩ := store_bytes_at b hlt (by omega) hm
       have hmul : i.toNat * HareTy.u8.stride = i.toNat := Nat.mul_one _
-      refine ⟨p, rfl, ?_, ?_⟩
+      refine ⟨p, rfl, ?_, ⟨by rw [List.length_set]; exact hlen,
+        by rw [List.length_set]; exact hbound, ?_⟩⟩
       · change storeOk m i8 (p.addr + BitVec.ofNat 64 (i.toNat * HareTy.u8.stride))
-        rw [hmul]; exact hok
-      · refine ⟨by rw [List.length_set]; exact hlen, ?_⟩
-        dsimp only
-        refine ⟨by rw [List.length_set]; exact hbound, ?_⟩
-        change (bytes p.addr (bs.set i.toNat (UInt8.ofBitVec b)) ⋆ R)
+        rwa [hmul]
+      · change (bytes p.addr (bs.set i.toNat (UInt8.ofBitVec b)) ⋆ R)
           (storeMem m i8 (p.addr + BitVec.ofNat 64 (i.toNat * HareTy.u8.stride)) b)
-        rw [hmul]; exact hmNew
+        rwa [hmul]
 
 /-! ## 5. Pure Specification Equivalence Helpers -/
 
@@ -708,31 +654,20 @@ private theorem isAsciiWs_ofBitVec (b : BitVec 8) :
 theorem isAsciiWsExpr_wp {retTy : HareTy} {Q : Post .bool} {R : Post retTy} {A : AbortPost}
     (b : BitVec 8) (m : Mem 64) (hq : Q (isAsciiWs (UInt8.ofBitVec b)) m) :
     Expr.Wp [] Q R A (isAsciiWsExpr (V := Val) (L := Label) (F := FnSpec) b) m := by
-  unfold isAsciiWsExpr Expr.or_
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  rw [isAsciiWs_ofBitVec] at hq
-  cases hb1 : (b == 0x20#8) <;> cases hb2 : (b == 0x09#8) <;>
-    cases hb3 : (b == 0x0D#8) <;> cases hb4 : (b == 0x0A#8) <;>
-    simp_all
+  unfold isAsciiWsExpr
+  refine wp_or_bool (fun _ => wp_cmp_eq8 b 0x20#8 m)
+    (fun _ => wp_or_bool (fun _ => wp_cmp_eq8 b 0x09#8 m)
+      (fun _ => wp_or_bool (fun _ => wp_cmp_eq8 b 0x0D#8 m)
+        (fun _ => wp_cmp_eq8 b 0x0A#8 m))) ?_
+  simpa only [← Bool.or_assoc, ← isAsciiWs_ofBitVec] using hq
 
 /-! ## 6. Per-Function Well-Formedness & WP Proofs (`<= std3`) -/
-
-theorem vt_get_here {t : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts) :
-    ValTuple.get (ts := t :: ts) p .here = p.1 := rfl
-
-theorem vt_get_there {t u : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts)
-    (m : Member u ts) :
-    ValTuple.get (ts := t :: ts) p (.there m) = ValTuple.get p.2 m := rfl
 
 theorem isAsciiWsExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
     {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (isAsciiWsExpr b₁) (isAsciiWsExpr b₂) := by
-  unfold isAsciiWsExpr Expr.or_
-  refine Expr.Wf.if_ (Expr.Wf.binop _ (.var hb) (.const _)) (.const _)
-    (Expr.Wf.if_ (Expr.Wf.binop _ (.var hb) (.const _)) (.const _)
-      (Expr.Wf.if_ (Expr.Wf.binop _ (.var hb) (.const _)) (.const _)
-        (Expr.Wf.binop _ (.var hb) (.const _))))
+  unfold isAsciiWsExpr; hare_std_wf
 
 theorem bytesEqualBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -740,7 +675,7 @@ theorem bytesEqualBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesEqualBody xs₁) (bytesEqualBody xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, ⟨⟩⟩
-  unfold bytesEqualBody; hare_wf
+  unfold bytesEqualBody; hare_std_wf
 
 private theorem bytesHasPrefixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -750,15 +685,7 @@ private theorem bytesHasPrefixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesHasPrefixBody f₁ xs₁) (bytesHasPrefixBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, p₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, p₂, ⟨⟩⟩
-  unfold bytesHasPrefixBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_ctx_mem))) (fun _ _ =>
-    Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_ctx_mem))) (fun _ _ =>
-      Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem)))
-        (.const _)
-        (Expr.Wf.let_ (Expr.Wf.subslice (.var (by hare_ctx_mem)) (.const _)
-            (.var (by hare_ctx_mem))) (fun _ _ =>
-          Expr.Wf.call hf (.cons (.var (by hare_ctx_mem))
-            (.cons (.var (by hare_ctx_mem)) .nil))))))
+  unfold bytesHasPrefixBody; hare_std_wf
 
 private theorem bytesHasSuffixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -768,17 +695,7 @@ private theorem bytesHasSuffixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesHasSuffixBody f₁ xs₁) (bytesHasSuffixBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, x₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, x₂, ⟨⟩⟩
-  unfold bytesHasSuffixBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_ctx_mem))) (fun _ _ =>
-    Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_ctx_mem))) (fun _ _ =>
-      Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem)))
-        (.const _)
-        (Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem)))
-          (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.subslice (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem))
-              (.var (by hare_ctx_mem))) (fun _ _ =>
-            Expr.Wf.call hf (.cons (.var (by hare_ctx_mem))
-              (.cons (.var (by hare_ctx_mem)) .nil)))))))
+  unfold bytesHasSuffixBody; hare_std_wf
 
 private theorem bytesIndexByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -786,7 +703,7 @@ private theorem bytesIndexByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesIndexByteBody xs₁) (bytesIndexByteBody xs₂) := by
   rcases xs₁ with ⟨s₁, b₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, b₂, ⟨⟩⟩
-  unfold bytesIndexByteBody; hare_wf
+  unfold bytesIndexByteBody; hare_std_wf
 
 private theorem bytesTrimWsBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -794,25 +711,7 @@ private theorem bytesTrimWsBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesTrimWsBody xs₁) (bytesTrimWsBody xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold bytesTrimWsBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (Expr.Wf.var (by hare_ctx_mem))) (fun n₁ n₂ => ?_)
-  refine Expr.Wf.let_ (Expr.Wf.loop (.const _) (fun _ _ lB₁ lB₂ i₁ i₂ => ?_)) (fun lo₁ lo₂ => ?_)
-  · refine Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem))) ?_
-      (Expr.Wf.jump (by simp) (.var (by hare_ctx_mem)))
-    refine Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem)))
-      (fun c₁ c₂ => Expr.Wf.if_ (isAsciiWsExpr_wf (by hare_ctx_mem))
-        (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.const _))
-        (Expr.Wf.jump (by simp) (.var (by hare_ctx_mem))))
-  · refine Expr.Wf.let_ (Expr.Wf.loop (.var (by hare_ctx_mem)) (fun _ _ lB₁ lB₂ j₁ j₂ => ?_))
-      (fun hi₁ hi₂ => Expr.Wf.subslice (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem))
-        (.var (by hare_ctx_mem)))
-    refine Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem))) ?_
-      (Expr.Wf.jump (by simp) (.var (by hare_ctx_mem)))
-    refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.const _)) (fun jm₁ jm₂ =>
-      Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem)))
-        (fun c₁ c₂ => Expr.Wf.if_ (isAsciiWsExpr_wf (by hare_ctx_mem))
-          (.var (by hare_ctx_mem))
-          (Expr.Wf.jump (by simp) (.var (by hare_ctx_mem)))))
+  unfold bytesTrimWsBody isAsciiWsExpr; hare_std_wf
 
 private theorem bytesTokenizeNextBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -822,39 +721,18 @@ private theorem bytesTokenizeNextBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (bytesTokenizeNextBody f₁ xs₁) (bytesTokenizeNextBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, d₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, d₂, ⟨⟩⟩
-  unfold bytesTokenizeNextBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_ctx_mem))) (fun _ _ =>
-    Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.const _))
-      (Expr.Wf.cast _ (.const _))
-      (Expr.Wf.match_
-        (Expr.Wf.call hf (.cons (.var (by hare_ctx_mem)) (.cons (.var (by hare_ctx_mem)) .nil)))
-        (.cons (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.subslice (.var (by hare_ctx_mem)) (.const _)
-              (.var (by hare_ctx_mem))) (fun _ _ =>
-            Expr.Wf.let_ (Expr.Wf.subslice (.var (by hare_ctx_mem))
-                (Expr.Wf.binop _ (.var (by hare_ctx_mem)) (.const _))
-                (.var (by hare_ctx_mem))) (fun _ _ =>
-              Expr.Wf.cast _ (Expr.Wf.mkStruct _ _
-                (.cons (.var (by hare_ctx_mem)) (.cons (.var (by hare_ctx_mem)) .nil))))))
-          (.cons (fun _ _ =>
-            Expr.Wf.let_ (Expr.Wf.subslice (.var (by hare_ctx_mem))
-                (.var (by hare_ctx_mem)) (.var (by hare_ctx_mem))) (fun _ _ =>
-              Expr.Wf.cast _ (Expr.Wf.mkStruct _ _
-                (.cons (.var (by hare_ctx_mem)) (.cons (.var (by hare_ctx_mem)) .nil)))))
-            .nil))))
+  unfold bytesTokenizeNextBody; hare_std_wf
 
 theorem bytesMod_wf : bytesMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold bytesMod
-  refine Module.Wf.letFn _ bytesEqualBody_wf fun fEq₁ fEq₂ => ?_
-  refine Module.Wf.letFn _ (bytesHasPrefixBody_wf (by simp)) fun fPfx₁ fPfx₂ => ?_
-  refine Module.Wf.letFn _ (bytesHasSuffixBody_wf (by simp)) fun fSfx₁ fSfx₂ => ?_
-  refine Module.Wf.letFn _ bytesIndexByteBody_wf fun fIdx₁ fIdx₂ => ?_
-  refine Module.Wf.letFn _ bytesTrimWsBody_wf fun fTrim₁ fTrim₂ => ?_
-  refine Module.Wf.letFn _ (bytesTokenizeNextBody_wf (by simp)) fun fTok₁ fTok₂ => ?_
-  refine Module.Wf.export_ ?_
-  exact TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp)
-    (TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp) .nil)))))
+  refine .letFn _ bytesEqualBody_wf fun _ _ =>
+    .letFn _ (bytesHasPrefixBody_wf (.head _)) fun _ _ =>
+    .letFn _ (bytesHasSuffixBody_wf (.tail _ (.head _))) fun _ _ =>
+    .letFn _ bytesIndexByteBody_wf fun _ _ =>
+    .letFn _ bytesTrimWsBody_wf fun _ _ =>
+    .letFn _ (bytesTokenizeNextBody_wf (.tail _ (.head _))) fun _ _ => ?_
+  hare_export_wf
 
 theorem bytesEqualBody_wp :
     ∀ args m Q A, bytesEqualSpecFn args m Q A → Func.wpBody bytesEqualBody args m Q A := by
@@ -1077,7 +955,7 @@ private theorem bytesIndexByteBody_wp :
             have hbv : (bs[i.toNat]'(by omega)).toBitVec ≠ b := by simpa using hne
             cases h : (bs[i.toNat]'(by omega) == UInt8.ofBitVec b)
             · rfl
-            · exact absurd (by rw [eq_of_beq h, bitVec_ofBitVec_u8]) hbv
+            · exact absurd (by rw [eq_of_beq h]) hbv
           have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
           have hi' : (i + 1#64).toNat = i.toNat + 1 := by
             rw [BitVec.toNat_add]; simp; omega
@@ -1313,13 +1191,6 @@ private theorem bytesTokenizeNextBody_wp :
               obtain ⟨R', hsb⟩ := hsub
               exact hQ s _ ⟨R, hs⟩ ⟨R', by simpa [subBytes_empty] using hsb⟩
 
-/-- Reflexivity helper for `Module.Wp` export refinement across multi-function stdlib modules. -/
-theorem trel_fnSpec_refl :
-    ∀ {es : List FnSig} (fs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) es),
-      TRel (fun _ spec f => ∀ args m Q A, spec args m Q A → f args m Q A) fs fs
-  | [], () => .nil
-  | _ :: _, (_, rest) => .cons (fun _ _ _ _ h => h) (trel_fnSpec_refl rest)
-
 theorem bytesMod_wp : bytesMod.Wp bytesSpecs := by
   unfold ClosedModule.Wp bytesMod bytesSpecs
   exact ⟨bytesEqualSpecFn, bytesEqualBody_wp,
@@ -1339,9 +1210,6 @@ theorem bytesMod_toT_ok :
   bytesMod.toT_ok bytesMod_wf bytesMod_wp
 
 /-! ## 7. Shared Parser WP Combinators (Reused by `Hare.Std.Pem` and `Hare.Std.Asn1`) -/
-
-theorem bool_eq_false_of_imp (b : Bool) (h : b = true → False) : b = false := by
-  match b with | false => rfl | true => exact (h rfl).elim
 
 theorem isPrefixOf_eq_subBytes (pat bs : List UInt8) (hle : pat.length ≤ bs.length) :
     pat.isPrefixOf bs = (subBytes bs 0 pat.length == pat) := by
@@ -1480,32 +1348,6 @@ theorem subslice_add_wp_elim {t r : HareTy} {s : Val (.slice .u8)} {bs : List UI
   dsimp only [Expr.Wp, BinOp.wp] at hsub ⊢
   exact hsub
 
-theorem ifOr_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
-    {et ef : Expr Val Label FnSpec r t} {Inv : Post t} {Q : Post r} {A : AbortPost} {m : Mem 64}
-    {b1 b2 : Bool}
-    (he1 : ∀ P : Post .bool, P b1 m → Expr.Wp [] P Q A e1 m)
-    (he2 : ∀ P : Post .bool, P b2 m → Expr.Wp [] P Q A e2 m)
-    (ht : (b1 || b2) = true → Expr.Wp [] Inv Q A et m)
-    (hf : (b1 || b2) = false → Expr.Wp [] Inv Q A ef m) :
-    Expr.Wp [] Inv Q A (ifₕ (e1 ||ₕ e2) thenₕ et elseₕ ef) m := by
-  unfold Expr.or_; dsimp only [Expr.Wp]
-  refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
-  · exact ⟨fun _ => ht (by simp [h1]), fun h => absurd h (by decide)⟩
-  · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
-
-theorem ifAnd_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
-    {et ef : Expr Val Label FnSpec r t} {Inv : Post t} {Q : Post r} {A : AbortPost} {m : Mem 64}
-    {b1 b2 : Bool}
-    (he1 : ∀ P : Post .bool, P b1 m → Expr.Wp [] P Q A e1 m)
-    (he2 : ∀ P : Post .bool, P b2 m → Expr.Wp [] P Q A e2 m)
-    (ht : (b1 && b2) = true → Expr.Wp [] Inv Q A et m)
-    (hf : (b1 && b2) = false → Expr.Wp [] Inv Q A ef m) :
-    Expr.Wp [] Inv Q A (ifₕ (e1 &&ₕ e2) thenₕ et elseₕ ef) m := by
-  unfold Expr.and_; dsimp only [Expr.Wp]
-  refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
-  · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
-  · exact ⟨fun h => absurd h (by decide), fun _ => hf (by simp [h1])⟩
-
 /-- Exact constant-byte-sequence slice equality check (`s.len == pat.length && s[0..] == pat`). -/
 def sliceEqConstExpr {V L F} {r : HareTy} (s : V (.slice .u8)) (pat : List UInt8) :
     Expr V L F r .bool :=
@@ -1548,41 +1390,6 @@ theorem sliceEqConstExpr_wp {r : HareTy} {s : Val (.slice .u8)} {bs : List UInt8
     have hF : (bs == pat) = false := bool_eq_false_of_imp _ fun h =>
       hneLen (congrArg List.length (eq_of_beq h))
     rwa [hF] at hQ
-
-theorem vs_get_here {nm : String} {t : HareTy} {fs : StructFields}
-    (p : Val t × ValStruct fs) :
-    ValStruct.get (fs := (nm, t) :: fs) p .here = p.1 := rfl
-
-theorem vs_get_there {nm nm' : String} {t t' : HareTy} {fs : StructFields}
-    (m : Member (nm', t') fs) (p : Val t × ValStruct fs) :
-    ValStruct.get (fs := (nm, t) :: fs) p (.there m) = ValStruct.get p.2 m := rfl
-
-theorem u8_bne_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
-    (a.toBitVec != bv) = (a != b) := by
-  subst h; exact Bool.eq_iff_iff.mpr <| by
-    simp only [bne_iff_ne, ne_eq]
-    exact ⟨fun h he => h (congrArg UInt8.toBitVec he), fun h he => h (UInt8.toBitVec_inj.mp he)⟩
-
-theorem u8_beq_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
-    (a.toBitVec == bv) = (a == b) := by
-  subst h; exact Bool.eq_iff_iff.mpr <| by
-    simp only [beq_iff_eq]
-    exact ⟨UInt8.toBitVec_inj.mp, congrArg UInt8.toBitVec⟩
-
-theorem u8_ule_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
-    bv.ule a.toBitVec = decide (a ≥ b) := by
-  subst h
-  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ule, UInt8.le_iff_toBitVec_le, BitVec.le_def]
-
-theorem u8_ult_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
-    bv.ult a.toBitVec = decide (a > b) := by
-  subst h
-  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ult, UInt8.lt_iff_toBitVec_lt, BitVec.lt_def]
-
-theorem u8_lt_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
-    a.toBitVec.ult bv = decide (a < b) := by
-  subst h
-  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ult, UInt8.lt_iff_toBitVec_lt, BitVec.lt_def]
 
 theorem u8_shl1_bv (u : UInt8) (hu : u.toBitVec.toNat < 8) :
     (1#8 <<< u.toBitVec.toNat) = ((1 : UInt8) <<< u).toBitVec := by

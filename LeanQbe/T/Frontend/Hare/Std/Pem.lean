@@ -38,6 +38,7 @@ namespace LeanQbe.T.Frontend.Hare.Std.Pem
 open LeanQbe.T (Member Tup TRel ModuleOk)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
+open LeanQbe.T.Frontend.Hare.Std
 open LeanQbe.T.Frontend.Hare.Std.Bytes
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
@@ -396,43 +397,13 @@ private def pemNextNonWsSpecFn : FnSpec [.slice .u8, .size] .size :=
       sliceBytes s bs R m ∧ off.toNat ≤ bs.length ∧
       Q (BitVec.ofNat 64 (nextNonWsSpec bs off.toNat)) m
 
-local macro "hare_wf_pem" : tactic =>
-  `(tactic| (
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.mkTagged, Expr.break_, Expr.doneLit,
-      pemBrkInv, b64BrkInv, b64BrkSmall])
-    repeat
-      first
-      | exact isAsciiWsExpr_wf (by hare_mem)
-      | exact checkBytesAtExpr_wf (by hare_mem) (by hare_mem) _ _
-      | exact ExprList.Wf.nil
-      | refine ExprList.Wf.cons ?_ ?_
-      | exact ExprFields.Wf.nil
-      | refine ExprFields.Wf.cons ?_ ?_
-      | exact Expr.Wf.const _
-      | refine Expr.Wf.unop _ ?_
-      | refine Expr.Wf.binop _ ?_ ?_
-      | refine Expr.Wf.cast _ ?_
-      | refine Expr.Wf.mkTuple ?_
-      | refine Expr.Wf.projTuple _ ?_
-      | refine Expr.Wf.mkStruct _ _ ?_
-      | refine Expr.Wf.sliceLen ?_
-      | refine Expr.Wf.sliceIndex ?_ ?_
-      | refine Expr.Wf.sliceStore ?_ ?_ ?_
-      | refine Expr.Wf.subslice ?_ ?_ ?_
-      | refine Expr.Wf.let_ ?_ (fun _ _ => ?_)
-      | refine Expr.Wf.if_ ?_ ?_ ?_
-      | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
-      | refine Expr.Wf.jump (by hare_mem) ?_
-      | refine Expr.Wf.call (by hare_mem) ?_
-      | refine Expr.Wf.var (by hare_mem)))
-
 private theorem pemIsLabelCharBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
     (xs₁ : Tup V₁ [.u8]) (xs₂ : Tup V₂ [.u8]) :
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemIsLabelCharBody xs₁) (pemIsLabelCharBody xs₂) := by
   rcases xs₁ with ⟨b₁, ⟨⟩⟩; rcases xs₂ with ⟨b₂, ⟨⟩⟩
-  unfold pemIsLabelCharBody; hare_wf_pem
+  unfold pemIsLabelCharBody; hare_std_wf
 
 private theorem pemValidLabelBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -441,7 +412,7 @@ private theorem pemValidLabelBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemValidLabelBody f₁ xs₁) (pemValidLabelBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold pemValidLabelBody; hare_wf_pem
+  unfold pemValidLabelBody; hare_std_wf
 
 private theorem pemFindEolBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -449,7 +420,7 @@ private theorem pemFindEolBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemFindEolBody xs₁) (pemFindEolBody xs₂) := by
   rcases xs₁ with ⟨s₁, o₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, o₂, ⟨⟩⟩
-  unfold pemFindEolBody; hare_wf_pem
+  unfold pemFindEolBody; hare_std_wf
 
 private theorem pemStripCrBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -457,7 +428,7 @@ private theorem pemStripCrBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemStripCrBody xs₁) (pemStripCrBody xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold pemStripCrBody; hare_wf_pem
+  unfold pemStripCrBody; hare_std_wf
 
 private theorem pemHasDashes5Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -465,7 +436,9 @@ private theorem pemHasDashes5Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemHasDashes5Body xs₁) (pemHasDashes5Body xs₂) := by
   rcases xs₁ with ⟨s₁, o₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, o₂, ⟨⟩⟩
-  unfold pemHasDashes5Body; hare_wf_pem
+  unfold pemHasDashes5Body
+  refine .let_ (by hare_std_wf) fun _ _ => .if_ (by hare_std_wf) (.const _)
+    (.if_ (by hare_std_wf) (.const _) (checkBytesAtExpr_wf (by hare_mem) (by hare_mem) _ _))
 
 private theorem pemHasPrefixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂} (pat : List UInt8)
@@ -473,7 +446,9 @@ private theorem pemHasPrefixBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemHasPrefixBody pat xs₁) (pemHasPrefixBody pat xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold pemHasPrefixBody; hare_wf_pem
+  unfold pemHasPrefixBody
+  refine .if_ (by hare_std_wf) (.const _)
+    (.let_ (.const _) fun _ _ => checkBytesAtExpr_wf (by hare_mem) (by hare_mem) _ _)
 
 private theorem pemScanEndBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -493,7 +468,7 @@ private theorem pemScanEndBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (pemScanEndBody fEq₁ fEol₁ fStrip₁ fDash₁ fPfx₁ xs₁)
       (pemScanEndBody fEq₂ fEol₂ fStrip₂ fDash₂ fPfx₂ xs₂) := by
   rcases xs₁ with ⟨s₁, lo₁, ll₁, bo₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, lo₂, ll₂, bo₂, ⟨⟩⟩
-  unfold pemScanEndBody; hare_wf_pem
+  unfold pemScanEndBody pemBrkInv; hare_std_wf
 
 private theorem pemNextSpanBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -515,7 +490,7 @@ private theorem pemNextSpanBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (pemNextSpanBody fValid₁ fEol₁ fStrip₁ fDash₁ fPfx₁ fScan₁ xs₁)
       (pemNextSpanBody fValid₂ fEol₂ fStrip₂ fDash₂ fPfx₂ fScan₂ xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold pemNextSpanBody; hare_wf_pem
+  unfold pemNextSpanBody pemBrkInv; hare_std_wf
 
 private theorem pemB64ValBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -523,7 +498,7 @@ private theorem pemB64ValBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemB64ValBody xs₁) (pemB64ValBody xs₂) := by
   rcases xs₁ with ⟨b₁, ⟨⟩⟩; rcases xs₂ with ⟨b₂, ⟨⟩⟩
-  unfold pemB64ValBody; hare_wf_pem
+  unfold pemB64ValBody isAsciiWsExpr; hare_std_wf
 
 private theorem pemNextNonWsBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -531,7 +506,7 @@ private theorem pemNextNonWsBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemNextNonWsBody xs₁) (pemNextNonWsBody xs₂) := by
   rcases xs₁ with ⟨s₁, o₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, o₂, ⟨⟩⟩
-  unfold pemNextNonWsBody; hare_wf_pem
+  unfold pemNextNonWsBody isAsciiWsExpr; hare_std_wf
 
 private theorem pemB64DecodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -543,27 +518,26 @@ private theorem pemB64DecodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (pemB64DecodeBody fVal₁ fNonWs₁ xs₁) (pemB64DecodeBody fVal₂ fNonWs₂ xs₂) := by
   rcases xs₁ with ⟨b₁, d₁, ⟨⟩⟩; rcases xs₂ with ⟨b₂, d₂, ⟨⟩⟩
-  unfold pemB64DecodeBody; hare_wf_pem
+  unfold pemB64DecodeBody b64BrkInv b64BrkSmall; hare_std_wf
 
 public theorem pemMod_wf : pemMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂; unfold pemMod
-  refine Module.Wf.letFn _ bytesEqualBody_wf fun _ _ =>
-    Module.Wf.letFn _ pemIsLabelCharBody_wf fun _ _ =>
-    Module.Wf.letFn _ (pemValidLabelBody_wf (by hare_mem)) fun _ _ =>
-    Module.Wf.letFn _ pemFindEolBody_wf fun _ _ =>
-    Module.Wf.letFn _ pemStripCrBody_wf fun _ _ =>
-    Module.Wf.letFn _ pemHasDashes5Body_wf fun _ _ =>
-    Module.Wf.letFn _ (pemHasPrefixBody_wf _) fun _ _ =>
-    Module.Wf.letFn _ (pemHasPrefixBody_wf _) fun _ _ =>
-    Module.Wf.letFn _ (pemScanEndBody_wf (by hare_mem) (by hare_mem) (by hare_mem)
+  refine .letFn _ bytesEqualBody_wf fun _ _ =>
+    .letFn _ pemIsLabelCharBody_wf fun _ _ =>
+    .letFn _ (pemValidLabelBody_wf (by hare_mem)) fun _ _ =>
+    .letFn _ pemFindEolBody_wf fun _ _ =>
+    .letFn _ pemStripCrBody_wf fun _ _ =>
+    .letFn _ pemHasDashes5Body_wf fun _ _ =>
+    .letFn _ (pemHasPrefixBody_wf _) fun _ _ =>
+    .letFn _ (pemHasPrefixBody_wf _) fun _ _ =>
+    .letFn _ (pemScanEndBody_wf (by hare_mem) (by hare_mem) (by hare_mem)
       (by hare_mem) (by hare_mem)) fun _ _ =>
-    Module.Wf.letFn _ (pemNextSpanBody_wf (by hare_mem) (by hare_mem) (by hare_mem)
+    .letFn _ (pemNextSpanBody_wf (by hare_mem) (by hare_mem) (by hare_mem)
       (by hare_mem) (by hare_mem) (by hare_mem)) fun _ _ =>
-    Module.Wf.letFn _ pemB64ValBody_wf fun _ _ =>
-    Module.Wf.letFn _ pemNextNonWsBody_wf fun _ _ =>
-    Module.Wf.letFn _ (pemB64DecodeBody_wf (by hare_mem) (by hare_mem)) fun _ _ =>
-    Module.Wf.export_ (TRel.cons (by hare_mem) (TRel.cons (by hare_mem)
-      (TRel.cons (by hare_mem) .nil)))
+    .letFn _ pemB64ValBody_wf fun _ _ =>
+    .letFn _ pemNextNonWsBody_wf fun _ _ =>
+    .letFn _ (pemB64DecodeBody_wf (by hare_mem) (by hare_mem)) fun _ _ => ?_
+  hare_export_wf
 
 /-! ## 4. Per-Function WP Proofs (`A := False`) & `ClosedModule.toT_ok` (`<= std3`) -/
 
@@ -571,10 +545,14 @@ private theorem pemIsLabelCharBody_wp :
     ∀ args m Q A, pemIsLabelCharSpecFn args m Q A → Func.wpBody pemIsLabelCharBody args m Q A := by
   rintro ⟨b, ⟨⟩⟩ m Q A hQ
   dsimp only [pemIsLabelCharSpecFn] at hQ; rw [isPemLabelChar_ofBitVec] at hQ
-  unfold Func.wpBody pemIsLabelCharBody Expr.or_ Expr.and_
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  cases h1 : (0x21#8).ule b <;> cases h2 : b.ule 0x2C#8 <;>
-    cases h3 : (0x2E#8).ule b <;> cases h4 : b.ule 0x7E#8 <;> simp_all
+  unfold Func.wpBody pemIsLabelCharBody
+  exact wp_or_bool
+    (fun _ => wp_and_bool (b1 := (0x21#8).ule b) (b2 := b.ule 0x2C#8)
+      (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+      (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h))
+    (fun _ => wp_and_bool (b1 := (0x2E#8).ule b) (b2 := b.ule 0x7E#8)
+      (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+      (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)) hQ
 
 private theorem pemValidLabelBody_wp :
     ∀ args m Q A, pemValidLabelSpecFn args m Q A →
@@ -593,7 +571,10 @@ private theorem pemValidLabelBody_wp :
     have hlenPos : 0 < bs.length :=
       Nat.pos_of_ne_zero fun h0 => (by simpa using hnz : s.len ≠ 0#64)
         (BitVec.eq_of_toNat_eq (by rw [hlenS]; simpa using h0))
-    have hneEmpty : bs.isEmpty = false := by cases bs <;> simp_all
+    have hneEmpty : bs.isEmpty = false := by
+      cases bs with
+      | nil => cases hlenPos
+      | cons _ _ => rfl
     intro Inv hclosed
     have hinv : ∀ d (i : BitVec 64) (prevSep : Bool) (hid : i.toNat + d = bs.length),
         Q (pemValidLabelAux bs prevSep d) m → Inv (i, prevSep, ()) m := by
@@ -609,7 +590,8 @@ private theorem pemValidLabelBody_wp :
       | succ d ih =>
           intro i prevSep hid hqd; apply hclosed
           dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits, Expr.and_, Expr.or_,
-            Expr.Wp, BinOp.wp, UnOp.wp, UnOp.eval, List.length_nil, Nat.sub_zero, unwind]
+            Expr.Wp, ExprList.Wp, BinOp.wp, UnOp.wp, UnOp.eval, List.length_nil, Nat.sub_zero,
+            unwind]
           have hlt : i.toNat < s.len.toNat := by omega
           have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
           refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -623,9 +605,7 @@ private theorem pemValidLabelBody_wp :
             rw [h1, List.getElem?_eq_getElem (by omega), Option.getD_some]
           have hi' : (i + 1#64).toNat = i.toNat + 1 := by
             rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
-          refine ⟨fun v m' => v = isPemLabelChar b ∧ m' = m, fun _ _ => False,
-            ⟨rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-          rintro _ m1 ⟨rfl, hm1⟩; rw [hm1]
+          refine wp_call_pure (vOut := isPemLabelChar b) ⟨rfl, rfl⟩ ?_
           constructor
           · intro hlc
             rw [pemValidLabelAux_succ] at hqd; dsimp only at hqd
@@ -1116,17 +1096,23 @@ private theorem pemB64ValBody_wp :
     ∀ args m Q A, pemB64ValSpecFn args m Q A → Func.wpBody pemB64ValBody args m Q A := by
   rintro ⟨b, ⟨⟩⟩ m Q A hQ
   dsimp only [pemB64ValSpecFn] at hQ; rw [b64Val_ofBitVec_eq] at hQ
-  unfold Func.wpBody pemB64ValBody Expr.and_; dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  have bA : ∀ (c1 c2 : Bool) (P1 P2 : Prop), ((c1 && c2) = true → P1) → ((c1 && c2) = false → P2) →
-      (c1 = true → (c2 = true → P1) ∧ (c2 = false → P2)) ∧
-      (c1 = false → (false = true → P1) ∧ (false = false → P2)) := by
-    intro c1 c2 _ _ _ _; cases c1 <;> cases c2 <;> simp_all
-  refine bA _ _ _ _ (fun h => by simpa [h] using hQ) (fun h => ?_)
+  unfold Func.wpBody pemB64ValBody
+  refine ifAnd_wp (b1 := (0x41#8).ule b) (b2 := b.ule 0x5A#8)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun h => by dsimp only [Expr.Wp, BinOp.wp]; simpa [h] using hQ) (fun h => ?_)
   simp only [h, Bool.false_eq_true, ↓reduceIte] at hQ
-  refine bA _ _ _ _ (fun h => by simpa [h] using hQ) (fun h => ?_)
+  refine ifAnd_wp (b1 := (0x61#8).ule b) (b2 := b.ule 0x7A#8)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun h => by dsimp only [Expr.Wp, BinOp.wp]; simpa [h] using hQ) (fun h => ?_)
   simp only [h, Bool.false_eq_true, ↓reduceIte] at hQ
-  refine bA _ _ _ _ (fun h => by simpa [h] using hQ) (fun h => ?_)
+  refine ifAnd_wp (b1 := (0x30#8).ule b) (b2 := b.ule 0x39#8)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun _ h => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact h)
+    (fun h => by dsimp only [Expr.Wp, BinOp.wp]; simpa [h] using hQ) (fun h => ?_)
   simp only [h, Bool.false_eq_true, ↓reduceIte] at hQ
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   refine ⟨fun h => by simpa [h] using hQ, fun h => ?_⟩
   simp only [h, Bool.false_eq_true, ↓reduceIte] at hQ
   refine ⟨fun h => by simpa [h] using hQ, fun h => ?_⟩
@@ -1183,10 +1169,8 @@ private theorem pemB64_n3_64 : 3 < 2 ^ 64 := by decide
 
 private theorem pemB64_bv64_add_nat {out : Val .size} {a c : Nat}
     (hx : out.toNat = a) (hb : a + c < 2 ^ 64) :
-    (out + BitVec.ofNat 64 c).toNat = a + c := by
-  dsimp only [IntTy.width] at *
-  rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    (out + BitVec.ofNat 64 c).toNat = a + c :=
+  hx ▸ bv64_add_const_toNat out (hx.symm ▸ hb)
 
 private theorem pemB64_ge_of_not_ult {dstLen out : Val .size} {rem need : Nat}
     (hrem : (dstLen - out).toNat = rem)

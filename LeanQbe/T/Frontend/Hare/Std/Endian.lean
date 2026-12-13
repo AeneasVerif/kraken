@@ -5,9 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.Hare.Std.Kit
-public import LeanQbe.T.Frontend.Hare.CompileSound
-public import LeanQbe.T.Frontend.Hare.Notation
-public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 
@@ -306,7 +303,7 @@ theorem sliceBytes_empty_of_nil {s : SliceVal} (hwf : s.Wf) (hlen : s.len = 0#64
   | some p =>
       exact ⟨Nat.le_of_lt (by simpa using p.addr.isLt), LeanQbe.T.list_At_nil_eq_empty p.addr⟩
 
-theorem sliceBytes_sep_elim {s : SliceVal} {bs : List UInt8} {R : _root_.Mem 64 → Prop}
+private theorem sliceBytes_sep_elim {s : SliceVal} {bs : List UInt8} {R : _root_.Mem 64 → Prop}
     {m : _root_.Mem 64} (hm : (sliceBytes s bs ⋆ R) m) :
     s.Wf ∧ s.len.toNat = bs.length ∧
       match s.data with
@@ -354,68 +351,6 @@ theorem loadHare_sliceBytes {s : SliceVal} {bs : List UInt8} {i : Nat}
       rw [Nat.mul_one]
       simpa [UInt8.toBitVec] using hld
 
-private theorem store_bytes_at_aux {base : BitVec 64} {bs : List UInt8} {i : Nat}
-    (v : BitVec 8) {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (hi : i < bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    storeOk m i8 (base + BitVec.ofNat 64 i) ∧
-      (bytes base (bs.set i (UInt8.ofBitVec v)) ⋆ R)
-        (storeMem m i8 (base + BitVec.ofNat 64 i) v) := by
-  let bNew : UInt8 := UInt8.ofBitVec v
-  have hsplit : bs = bs.take i ++ ([bs[i]] ++ bs.drop (i + 1)) := by
-    rw [List.singleton_append, ← List.drop_eq_getElem_cons hi, List.take_append_drop]
-  have hlenTake : (bs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
-  have hre :
-      bytes base bs =
-        (Eq ((Int.toBytes (Ty.bits 8).bytes (bs[i].toNat : Int)).At
-          (base + BitVec.ofNat 64 i)) ⋆
-          (Eq ((bs.take i).At base) ⋆
-            Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1)))) := by
-    change Eq (bs.At base) = _
-    conv => lhs; rw [hsplit]
-    rw [LeanQbe.T.eq_append_At base (bs.take i) ([bs[i]] ++ bs.drop (i + 1)) (by simp; omega),
-      hlenTake,
-      LeanQbe.T.eq_append_At (base + BitVec.ofNat 64 i) [bs[i]] (bs.drop (i + 1))
-        (by simp; omega),
-      show (Ty.bits 8).bytes = 1 by rfl, LeanQbe.T.toBytes_u8]
-    simp only [List.length_singleton]
-    ac_rfl
-  have hm' :
-      (Eq ((Int.toBytes (Ty.bits 8).bytes (bs[i].toNat : Int)).At
-        (base + BitVec.ofNat 64 i)) ⋆
-        ((Eq ((bs.take i).At base) ⋆
-          Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
-    rw [hre] at hm
-    exact LeanQbe.T.sep_cast hm (by ac_rfl)
-  obtain ⟨hok, hm1⟩ := LeanQbe.T.store_toBytes_bits (n := 8) v rfl (by decide) hm'
-  refine ⟨hok, ?_⟩
-  have hset : bs.set i bNew = bs.take i ++ ([bNew] ++ bs.drop (i + 1)) := by
-    have hi' : i < (bs.set i bNew).length := by simpa using hi
-    have helem : (bs.set i bNew)[i] = bNew := List.getElem_set_self (by simpa using hi)
-    conv => lhs; rw [← List.take_append_drop i (bs.set i bNew), List.drop_eq_getElem_cons hi',
-      helem, List.take_set_of_le (Nat.le_refl i),
-      List.drop_set_of_lt (Nat.lt_succ_self i)]
-    rfl
-  have hbNew : Int.toBytes (Ty.bits 8).bytes (v.toNat : Int) = [bNew] := by
-    change Int.toBytes 1 (v.toNat : Int) = [bNew]
-    have hvEq : (v.toNat : Int) = (bNew.toNat : Int) := rfl
-    rw [hvEq, LeanQbe.T.toBytes_u8]
-  have hreSet :
-      bytes base (bs.set i bNew) =
-        (Eq ((Int.toBytes (Ty.bits 8).bytes (v.toNat : Int)).At
-          (base + BitVec.ofNat 64 i)) ⋆
-          (Eq ((bs.take i).At base) ⋆
-            Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1)))) := by
-    change Eq ((bs.set i bNew).At base) = _
-    conv => lhs; rw [hset]
-    rw [LeanQbe.T.eq_append_At base (bs.take i) ([bNew] ++ bs.drop (i + 1)) (by simp; omega),
-      hlenTake,
-      LeanQbe.T.eq_append_At (base + BitVec.ofNat 64 i) [bNew] (bs.drop (i + 1)) (by simp; omega),
-      hbNew]
-    simp only [List.length_singleton]
-    ac_rfl
-  rw [hreSet]
-  exact LeanQbe.T.sep_cast hm1 (by ac_rfl)
-
 theorem store_sliceBytes {s : SliceVal} {bs : List UInt8} {i : Nat} (v : BitVec 8)
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} (hi : i < bs.length)
     (hm : (sliceBytes s bs ⋆ R) m) :
@@ -432,7 +367,7 @@ theorem store_sliceBytes {s : SliceVal} {bs : List UInt8} {i : Nat} (v : BitVec 
   | some p =>
       rw [hdata] at hsep
       have hfit : bs.length ≤ 2 ^ 64 := Nat.le_of_lt (hsep.2.1 ▸ s.len.isLt)
-      obtain ⟨hok, hm1⟩ := store_bytes_at_aux v hi hfit hsep.2.2.2
+      obtain ⟨hok, hm1⟩ := store_bytes_at v hi hfit hsep.2.2.2
       refine ⟨p, rfl, ?_, ?_⟩
       · change storeOk m i8 (p.addr + BitVec.ofNat 64 (i * 1))
         simpa [Nat.mul_one] using hok
@@ -542,20 +477,6 @@ theorem wp_sliceStoreByte_const {retTy : HareTy} {ρ : _} {s : SliceVal}
   simp only [hlt, ↓reduceIte]
   obtain ⟨p, hp, hok, hm1⟩ := store_sliceBytes v hi hm
   exact ⟨p, hp, hok, hCont _ hm1⟩
-
-theorem wp_sliceStore_var {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
-    {A : AbortPost} (idx : BitVec 64) (v : BitVec 8)
-    (hIdx : idx.toNat = pref.length) (hy : 1 ≤ ys.length)
-    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
-    (hCont : ∀ m',
-      (sliceBytes dst ((pref ++ [UInt8.ofBitVec v]) ++ ys.drop 1) ⋆ R) m' → Q () m') :
-    Expr.Wp [] Q Qret A
-      (.sliceStore (.var (V := Val) dst) (.var (V := Val) idx)
-        (.var (t := .u8) (V := Val) v)) m := by
-  have hLen : pref.length < (pref ++ ys).length := by rw [List.length_append]; omega
-  refine wp_sliceStoreByte idx v (hIdx ▸ hLen) hm fun m' hm' => hCont m' ?_
-  simpa only [hIdx, list_set_single_append pref ys hy (UInt8.ofBitVec v)] using hm'
 
 theorem wp_sliceStore_off {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
@@ -888,7 +809,7 @@ private theorem getStepSpec_getLsbD (isBig : Bool) (nBytes : Nat) (bs : List UIn
             · have hlt2 : ¬ (if isBig then nBytes - 1 - m / 8 else m / 8) < k' + 2 := by omega
               simp [hlt, hlt2, heq]
 
-theorem getStepSpec_eq_decodeEndianBV (isBig : Bool) (nBytes : Nat) (bs : List UInt8)
+private theorem getStepSpec_eq_decodeEndianBV (isBig : Bool) (nBytes : Nat) (bs : List UInt8)
     (hlen : nBytes ≤ bs.length) :
     decodeEndianBV nBytes isBig bs = some (getStepSpec isBig nBytes bs nBytes) := by
   unfold decodeEndianBV decodeEndianNat
@@ -1334,64 +1255,50 @@ theorem endianMod_wf : endianMod.Wf := by
   refine .letFn _ (fun _ _ => endianPutBody_wf true .u64 8 (.head _) (.tail _ (.head _)))
     fun _ _ => ?_
   refine .letFn _ (fun _ _ => endianPutBody_wf false .u64 8 (.head _) (.tail _ (.head _)))
-    fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .export_ ?_
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact .head _
-    | apply List.Mem.tail)
+    fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
+  hare_export_wf
 
 /-- Total abort-free WP correctness of `endianMod` (`<= std3`). -/
 theorem endianMod_wp : endianMod.Wp endianSpecs := by
   unfold ClosedModule.Wp endianMod
   dsimp only [Module.Wp]
   refine ⟨endianGetSpec true .u16 2 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp true .u16 2 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec false .u16 2 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp false .u16 2 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec true .u32 4 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp true .u32 4 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec false .u32 4 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp false .u32 4 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec true .u64 8 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp true .u64 8 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec false .u64 8 rfl, fun ⟨s, ()⟩ m Q A h =>
-      endianGetBody_wp false .u64 8 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec true .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp true .u16 2 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec false .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp false .u16 2 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec true .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp true .u32 4 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec false .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp false .u32 4 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec true .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp true .u64 8 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianPutSpec false .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      endianPutBody_wp false .u64 8 rfl rfl (by decide) h, ?_⟩
-  refine ⟨endianGetSpec false .u16 2 rfl, fun ⟨s, ()⟩ m Q A h =>
-      wp_call_fwd1 _ s m Q A h, ?_⟩
-  refine ⟨endianGetSpec false .u32 4 rfl, fun ⟨s, ()⟩ m Q A h =>
-      wp_call_fwd1 _ s m Q A h, ?_⟩
-  refine ⟨endianGetSpec false .u64 8 rfl, fun ⟨s, ()⟩ m Q A h =>
-      wp_call_fwd1 _ s m Q A h, ?_⟩
-  refine ⟨endianPutSpec false .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      wp_call_fwd2 _ s v m Q A h, ?_⟩
-  refine ⟨endianPutSpec false .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      wp_call_fwd2 _ s v m Q A h, ?_⟩
-  refine ⟨endianPutSpec false .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h =>
-      wp_call_fwd2 _ s v m Q A h, ?_⟩
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact (fun _ _ _ _ h => h))
+      endianGetBody_wp true .u16 2 rfl rfl (by decide) h,
+    endianGetSpec false .u16 2 rfl, fun ⟨s, ()⟩ m Q A h =>
+      endianGetBody_wp false .u16 2 rfl rfl (by decide) h,
+    endianGetSpec true .u32 4 rfl, fun ⟨s, ()⟩ m Q A h =>
+      endianGetBody_wp true .u32 4 rfl rfl (by decide) h,
+    endianGetSpec false .u32 4 rfl, fun ⟨s, ()⟩ m Q A h =>
+      endianGetBody_wp false .u32 4 rfl rfl (by decide) h,
+    endianGetSpec true .u64 8 rfl, fun ⟨s, ()⟩ m Q A h =>
+      endianGetBody_wp true .u64 8 rfl rfl (by decide) h,
+    endianGetSpec false .u64 8 rfl, fun ⟨s, ()⟩ m Q A h =>
+      endianGetBody_wp false .u64 8 rfl rfl (by decide) h,
+    endianPutSpec true .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp true .u16 2 rfl rfl (by decide) h,
+    endianPutSpec false .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp false .u16 2 rfl rfl (by decide) h,
+    endianPutSpec true .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp true .u32 4 rfl rfl (by decide) h,
+    endianPutSpec false .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp false .u32 4 rfl rfl (by decide) h,
+    endianPutSpec true .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp true .u64 8 rfl rfl (by decide) h,
+    endianPutSpec false .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h =>
+      endianPutBody_wp false .u64 8 rfl rfl (by decide) h,
+    endianGetSpec false .u16 2 rfl, fun ⟨s, ()⟩ m Q A h => wp_call_fwd1 _ s m Q A h,
+    endianGetSpec false .u32 4 rfl, fun ⟨s, ()⟩ m Q A h => wp_call_fwd1 _ s m Q A h,
+    endianGetSpec false .u64 8 rfl, fun ⟨s, ()⟩ m Q A h => wp_call_fwd1 _ s m Q A h,
+    endianPutSpec false .u16 2 rfl, fun ⟨s, v, ()⟩ m Q A h => wp_call_fwd2 _ s v m Q A h,
+    endianPutSpec false .u32 4 rfl, fun ⟨s, v, ()⟩ m Q A h => wp_call_fwd2 _ s v m Q A h,
+    endianPutSpec false .u64 8 rfl, fun ⟨s, v, ()⟩ m Q A h => wp_call_fwd2 _ s v m Q A h,
+    trel_fnSpec_refl _⟩
 
 /-- End-to-end compiler correctness for `endianMod` via `ClosedModule.toT_ok` (`<= std3`). -/
 theorem endianMod_toT_ok :
