@@ -134,213 +134,11 @@ end BasicHelpers
 
 /-! ## 1. Pure-`Nat` `SizedBytes` Codec & `LeanQbe.T.Native.NatBytes` Bridge -/
 
-public section
-
-private theorem sizedBytesLenAux_lt (n acc k : Nat) :
-    sizedBytesLenAux n acc k < acc + 2 ^ k := by
-  induction k generalizing acc with
-  | zero => simp [sizedBytesLenAux]
-  | succ k ih =>
-    cases n with
-    | zero =>
-      simp only [sizedBytesLenAux]
-      have hpos : 0 < 2 ^ (k + 1) := Nat.two_pow_pos _
-      omega
-    | succ m =>
-      simp only [sizedBytesLenAux]
-      have hstep : Nat.shiftLeft 1 k = 2 ^ k := by rw [natShiftLeft_eq, Nat.one_mul]
-      rw [hstep]
-      cases hc : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) with
-      | true =>
-        simp only [↓reduceIte]
-        have h := ih (acc + 2 ^ k)
-        rw [Nat.pow_succ, Nat.mul_two]
-        omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        have h := ih acc
-        rw [Nat.pow_succ, Nat.mul_two]
-        omega
-
-private theorem shiftRight_ge_one_iff {n L : Nat} (hval : Nat.shiftRight n (8 * L) = 1) (m : Nat) :
-    1 ≤ Nat.shiftRight n (8 * m) ↔ m ≤ L := by
-  rw [natShiftRight_eq] at hval ⊢
-  have hpowL : 0 < 2 ^ (8 * L) := Nat.two_pow_pos _
-  have hpowM : 0 < 2 ^ (8 * m) := Nat.two_pow_pos _
-  have hlo : 2 ^ (8 * L) ≤ n := by
-    have := (Nat.le_div_iff_mul_le hpowL).mp (Nat.le_of_eq hval.symm)
-    omega
-  have hhi : n < 2 ^ (8 * L + 1) := by
-    have hlt2 : n / 2 ^ (8 * L) < 2 := by omega
-    have := (Nat.div_lt_iff_lt_mul hpowL).mp hlt2
-    rw [Nat.pow_succ]
-    omega
-  constructor
-  · intro hge
-    by_cases hle : m ≤ L
-    · exact hle
-    · have hlt : L < m := Nat.lt_of_not_ge hle
-      have hexp : 8 * L + 1 ≤ 8 * m := by omega
-      have hpowLe : 2 ^ (8 * L + 1) ≤ 2 ^ (8 * m) := Nat.pow_le_pow_right (by decide) hexp
-      have hzero : n / 2 ^ (8 * m) = 0 := Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hhi hpowLe)
-      omega
-  · intro hle
-    have hpowLe : 2 ^ (8 * m) ≤ 2 ^ (8 * L) := Nat.pow_le_pow_right (by decide) (by omega)
-    have hgeN : 1 * 2 ^ (8 * m) ≤ n := by omega
-    exact (Nat.le_div_iff_mul_le hpowM).mpr hgeN
-
-private theorem sizedBytesLenAux_eq (n L k acc : Nat)
-    (hval : Nat.shiftRight n (8 * L) = 1) (hlo : acc ≤ L) (hhi : L < acc + 2 ^ k) :
-    sizedBytesLenAux n acc k = L := by
-  have hnpos : 0 < n := by
-    rw [natShiftRight_eq] at hval
-    cases n with
-    | zero => simp at hval
-    | succ _ => exact Nat.zero_lt_succ _
-  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hnpos)
-  induction k generalizing acc with
-  | zero =>
-    simp only [sizedBytesLenAux]
-    omega
-  | succ k ih =>
-    simp only [sizedBytesLenAux]
-    have hstep : Nat.shiftLeft 1 k = 2 ^ k := by rw [natShiftLeft_eq, Nat.one_mul]
-    rw [hstep]
-    rw [Nat.pow_succ, Nat.mul_two] at hhi
-    by_cases hcmp : acc + 2 ^ k ≤ L
-    · have hble : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) = true :=
-        (ble_iff _ _).mpr ((shiftRight_ge_one_iff hval _).mpr hcmp)
-      rw [hble]
-      exact ih (acc + 2 ^ k) hcmp (by omega)
-    · have hble : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) = false := by
-        cases hc : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) with
-        | false => rfl
-        | true =>
-          exact absurd ((shiftRight_ge_one_iff hval _).mp ((ble_iff _ _).mp hc)) hcmp
-      rw [hble]
-      exact ih acc hlo (by omega)
-
-/-- Exact characterization of `sizedBytesLen?`: length `L < 2^28` with sentinel at bit `8 * L`. -/
-theorem sizedBytesLen?_eq_some_iff {n L : Nat} :
-    sizedBytesLen? n = some L ↔ L < 2 ^ 28 ∧ Nat.shiftRight n (8 * L) = 1 := by
-  unfold sizedBytesLen?
-  dsimp only
-  constructor
-  · intro h
-    cases hc : Nat.beq (Nat.shiftRight n (8 * sizedBytesLenAux n 0 28)) 1 with
-    | false => rw [hc] at h; cases h
-    | true =>
-      rw [hc] at h
-      cases h
-      have hlt := sizedBytesLenAux_lt n 0 28
-      rw [Nat.zero_add] at hlt
-      exact ⟨hlt, (beq_iff _ _).mp hc⟩
-  · rintro ⟨hlt, hval⟩
-    have haux : sizedBytesLenAux n 0 28 = L :=
-      sizedBytesLenAux_eq n L 28 0 hval (Nat.zero_le L) (by omega)
-    rw [haux, hval]
-    rfl
-
-/-- Exact bridge between pure-`Nat` `sizedBytesLen?` and `LeanQbe.T.Native.NatBytes`. -/
-theorem sizedBytesLen?_iff_native {n L : Nat} :
-    sizedBytesLen? n = some L ↔
-      L < 2 ^ 28 ∧ LeanQbe.T.Native.IsEncodedBytes n ∧ LeanQbe.T.Native.byteLen n = L := by
-  rw [sizedBytesLen?_eq_some_iff, LeanQbe.T.Native.isEncodedBytes_and_byteLen_iff_shiftRight]
-  rfl
-
-private theorem littleEndianNat_lt (bs : List Nat) :
-    littleEndianNat bs < 2 ^ (8 * bs.length) := by
-  induction bs with
-  | nil => simp [littleEndianNat]
-  | cons b rest ih =>
-    simp only [littleEndianNat, List.length_cons]
-    have hpow : 2 ^ (8 * (rest.length + 1)) = 256 * 2 ^ (8 * rest.length) := by
-      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-    have hb : b % 256 < 256 := Nat.mod_lt b (by decide)
-    omega
-
-theorem sizedBytesLen?_encodeBytesNat {bs : List Nat} (hlen : bs.length < 2 ^ 28) :
-    sizedBytesLen? (encodeBytesNat bs) = some bs.length := by
-  rw [sizedBytesLen?_eq_some_iff]
-  refine ⟨hlen, ?_⟩
-  unfold encodeBytesNat
-  rw [natShiftLeft_eq, Nat.one_mul, natShiftRight_eq]
-  have hlt := littleEndianNat_lt bs
-  rw [Nat.add_div_right _ (Nat.two_pow_pos _), Nat.div_eq_of_lt hlt]
-
-private theorem decodeBytesNatAux_add_pow (m c k : Nat) :
-    decodeBytesNatAux (m + 2 ^ (8 * k) * c) k = decodeBytesNatAux m k := by
-  induction k generalizing m with
-  | zero => rfl
-  | succ k ih =>
-    simp only [decodeBytesNatAux]
-    have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
-      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-    rw [hpow, Nat.mul_assoc]
-    rw [Nat.add_mul_mod_self_left, Nat.add_mul_div_left _ _ (by decide)]
-    rw [ih]
-
-private theorem decodeBytesNatAux_littleEndianNat (bs : List Nat)
-    (hbytes : ∀ b ∈ bs, b < 256) :
-    decodeBytesNatAux (littleEndianNat bs) bs.length = bs := by
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    have hb : b < 256 := hbytes b List.mem_cons_self
-    have hrest : ∀ x ∈ rest, x < 256 := fun x hx => hbytes x (List.mem_cons_of_mem _ hx)
-    simp only [littleEndianNat, List.length_cons, decodeBytesNatAux, Nat.mod_eq_of_lt hb]
-    rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
-    rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hb, Nat.zero_add]
-    rw [ih hrest]
-
-theorem decodeBytesNat?_encodeBytesNat {bs : List Nat}
-    (hbytes : ∀ b ∈ bs, b < 256) (hlen : bs.length < 2 ^ 28) :
-    decodeBytesNat? (encodeBytesNat bs) = some bs := by
-  unfold decodeBytesNat?
-  rw [sizedBytesLen?_encodeBytesNat hlen]
-  dsimp only
-  congr 1
-  unfold encodeBytesNat
-  rw [natShiftLeft_eq, Nat.one_mul]
-  have h1 : littleEndianNat bs + 2 ^ (8 * bs.length) =
-      littleEndianNat bs + 2 ^ (8 * bs.length) * 1 := by omega
-  rw [h1, decodeBytesNatAux_add_pow, decodeBytesNatAux_littleEndianNat bs hbytes]
-
-private theorem littleEndianNat_map_u8 (bs : List UInt8) :
-    littleEndianNat (bs.map UInt8.toNat) = LeanQbe.T.Native.littleEndian bs := by
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [List.map_cons, littleEndianNat, LeanQbe.T.Native.littleEndian, ih]
-    have hb : b.toNat < 256 := b.toFin.isLt
-    rw [Nat.mod_eq_of_lt hb]
-
-/-- Exact bit-for-bit equality between `encodeBytesNat` and `LeanQbe.T.Native.encodeBytes`. -/
-theorem encodeBytesNat_eq_native (bs : List UInt8) :
-    encodeBytesNat (bs.map UInt8.toNat) = LeanQbe.T.Native.encodeBytes bs := by
-  unfold encodeBytesNat LeanQbe.T.Native.encodeBytes
-  rw [littleEndianNat_map_u8, List.length_map, natShiftLeft_eq, Nat.one_mul]
-
-private theorem decodeBytesNatAux_eq_map_native (n k : Nat) :
-    decodeBytesNatAux n k = (LeanQbe.T.Native.decodeBytesAux n k).map UInt8.toNat := by
-  induction k generalizing n with
-  | zero => rfl
-  | succ k ih =>
-    simp only [decodeBytesNatAux, LeanQbe.T.Native.decodeBytesAux, List.map_cons, ih]
-    congr 1
-    change n % 256 = (n % 256) % 256
-    exact (Nat.mod_mod n 256).symm
-
-/-- Exact bit-for-bit equality between `decodeBytesNat?` and `LeanQbe.T.Native.decodeBytes`. -/
-theorem decodeBytesNat?_eq_native {n L : Nat} (h : sizedBytesLen? n = some L) :
-    decodeBytesNat? n = some ((LeanQbe.T.Native.decodeBytes n).map UInt8.toNat) := by
-  have hnat := (sizedBytesLen?_iff_native.mp h).2.2
-  unfold decodeBytesNat? LeanQbe.T.Native.decodeBytes
-  rw [h, hnat]
-  dsimp only
-  rw [decodeBytesNatAux_eq_map_native]
-
-end
+export LeanQbe.T.Native (
+  sizedBytesLen?_eq_some_iff sizedBytesLen?_iff_native
+  sizedBytesLen?_encodeBytesNat decodeBytesNat?_encodeBytesNat
+  encodeBytesNat_eq_native decodeBytesNat?_eq_native
+)
 
 /-! ## 2. `LQB0` Binary Wire Codec Roundtrip (`decodeMod0_encodeMod0`) -/
 
@@ -756,16 +554,9 @@ private theorem wrapFn_numArgs (fns : List FlatFn0) (fn : FlatFn0) :
     (wrapFn fns fn).numArgs = fn.numArgs := rfl
 
 private theorem opKind_opSfiCheckMem : opKind opSfiCheckMem = .checkMem := rfl
-
-private theorem opKind_opSfiCheckDepth : opKind opSfiCheckDepth = .checkDepth := rfl
-
 private theorem opKind_opTrap : opKind opTrap = .trap := rfl
-
-private theorem opKind_mkSfiCheckDepth :
-    opKind mkSfiCheckDepth.op = .checkDepth := rfl
-
-private theorem opKind_mkTrap :
-    opKind mkTrap.op = .trap := rfl
+private theorem opKind_mkSfiCheckDepth : opKind mkSfiCheckDepth.op = .checkDepth := rfl
+private theorem opKind_mkTrap : opKind mkTrap.op = .trap := rfl
 
 private theorem codeOkAux_wrapCodeAux (p : FlatMod0) (fn : FlatFn0) :
     ∀ (pre suf : List Instr0),
@@ -786,49 +577,27 @@ private theorem codeOkAux_wrapCodeAux (p : FlatMod0) (fn : FlatFn0) :
     | false =>
       simp only [emitInstr, hv, Bool.not_false, ↓reduceIte, List.cons_append, List.nil_append]
         at hnext hih ⊢
-      have hlen1 : (pre ++ [mkTrap]).length = pre.length + 1 := by simp
-      rw [hlen1] at hih
+      rw [show (pre ++ [mkTrap]).length = pre.length + 1 by simp] at hih
       simpa [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, mkTrap, mkInstr0,
         opKind_opTrap] using hih
     | true =>
       cases hk : opKind ins.op with
-      | load =>
+      | load | store =>
         simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen2 : (pre ++ [mkSfiCheckMem ins.src1 (memOpWidth ins.op), ins]).length =
-            pre.length + 2 := by simp
-        rw [hlen2] at hih
+        simp only [List.length_append, List.length_cons, List.length_nil] at hih
         have hprev : getInstr? (wrapFn p.fns fn).code pre.length =
             some (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) := by
           rw [hnext, List.append_assoc, ← Nat.add_zero pre.length, getInstr?_append_right]; rfl
-        have ⟨hd, hs1⟩ : Nat.ble (ins.dst + 1) fn.numRegs = true ∧
-            Nat.ble (ins.src1 + 1) fn.numRegs = true := by
-          simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
+        simp only [instrValidRaw, hk, Bool.and_eq_true] at hv
         simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, opKind_opSfiCheckMem,
-          mkSfiCheckMem, mkInstr0, hk, wrapFn_numRegs, hd, hs1, hprev, hih]
-      | store =>
-        simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen2 : (pre ++ [mkSfiCheckMem ins.src1 (memOpWidth ins.op), ins]).length =
-            pre.length + 2 := by simp
-        rw [hlen2] at hih
-        have hprev : getInstr? (wrapFn p.fns fn).code pre.length =
-            some (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) := by
-          rw [hnext, List.append_assoc, ← Nat.add_zero pre.length, getInstr?_append_right]; rfl
-        have ⟨hs1, hs2⟩ : Nat.ble (ins.src1 + 1) fn.numRegs = true ∧
-            Nat.ble (ins.src2 + 1) fn.numRegs = true := by
-          simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
-        simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, opKind_opSfiCheckMem,
-          mkSfiCheckMem, mkInstr0, hk, wrapFn_numRegs, hs1, hs2, hprev, hih]
+          mkSfiCheckMem, mkInstr0, hk, wrapFn_numRegs, hv.1, hv.2, hprev, hih]
       | call =>
         simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen2 : (pre ++ [mkSfiCheckDepth, ins]).length = pre.length + 2 := by simp
-        rw [hlen2] at hih
+        simp only [List.length_append, List.length_cons, List.length_nil] at hih
         have hprev : getInstr? (wrapFn p.fns fn).code pre.length = some mkSfiCheckDepth := by
           rw [hnext, List.append_assoc, ← Nat.add_zero pre.length, getInstr?_append_right]; rfl
-        have hvalidG : instrValidRaw (p.fns.map (wrapFn p.fns)) (wrapFn p.fns fn)
-            mkSfiCheckDepth = true := rfl
         have hvalidW : instrValidRaw (p.fns.map (wrapFn p.fns)) (wrapFn p.fns fn) ins = true := by
           unfold instrValidRaw at hv ⊢
           simp only [hk, wrapFn_numRegs, getFn?_map] at hv ⊢
@@ -839,40 +608,30 @@ private theorem codeOkAux_wrapCodeAux (p : FlatMod0) (fn : FlatFn0) :
             cases hc : getFn? p.fns ins.imm with
             | none => simp [hc] at hv
             | some c => simpa [hc, Option.map, wrapFn_numArgs] using hv
-        simp [codeOkAux, guardAtOk, jumpTargetOk, opKind_mkSfiCheckDepth, hk, hvalidG, hvalidW,
-          hprev, hih]
+        simp [codeOkAux, guardAtOk, jumpTargetOk, opKind_mkSfiCheckDepth, hk,
+          show instrValidRaw (p.fns.map (wrapFn p.fns)) (wrapFn p.fns fn) mkSfiCheckDepth = true
+            from rfl, hvalidW, hprev, hih]
       | jmp =>
         simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen1 : (pre ++ [{ ins with imm := nthNat (pcMap p.fns fn) ins.imm }]).length =
-            pre.length + 1 := by simp
-        rw [hlen1] at hih
-        have himmLt : ins.imm < fn.code.length :=
-          (ble_iff _ _).mp (by simpa [instrValidRaw, hk] using hv)
-        obtain ⟨tgt, htgt, hng⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn himmLt
-        have hwLt : Nat.ble (nthNat (pcMap p.fns fn) ins.imm + 1) (wrapFn p.fns fn).code.length =
-            true := (ble_iff _ _).mpr (getInstr?_some_lt htgt)
-        simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, hk, hwLt, htgt, hng, hih]
+        simp only [List.length_append, List.length_cons, List.length_nil] at hih
+        obtain ⟨tgt, htgt, hng⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn
+          ((ble_iff _ _).mp (by simpa [instrValidRaw, hk] using hv))
+        simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, hk,
+          (ble_iff _ _).mpr (getInstr?_some_lt htgt), htgt, hng, hih]
       | jnz =>
         simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen1 : (pre ++ [{ ins with imm := nthNat (pcMap p.fns fn) ins.imm }]).length =
-            pre.length + 1 := by simp
-        rw [hlen1] at hih
-        have ⟨hs1, himmB⟩ : Nat.ble (ins.src1 + 1) fn.numRegs = true ∧
-            Nat.ble (ins.imm + 1) fn.code.length = true := by
-          simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
+        simp only [List.length_append, List.length_cons, List.length_nil] at hih
+        simp only [instrValidRaw, hk, Bool.and_eq_true] at hv
         obtain ⟨tgt, htgt, hng⟩ :=
-          getInstr?_wrapFn_pcMap_not_guarded p.fns fn ((ble_iff _ _).mp himmB)
-        have hwLt : Nat.ble (nthNat (pcMap p.fns fn) ins.imm + 1) (wrapFn p.fns fn).code.length =
-            true := (ble_iff _ _).mpr (getInstr?_some_lt htgt)
-        simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, hk, wrapFn_numRegs, hs1, hwLt,
-          htgt, hng, hih]
+          getInstr?_wrapFn_pcMap_not_guarded p.fns fn ((ble_iff _ _).mp hv.2)
+        simp [codeOkAux, instrValidRaw, guardAtOk, jumpTargetOk, hk, wrapFn_numRegs, hv.1,
+          (ble_iff _ _).mpr (getInstr?_some_lt htgt), htgt, hng, hih]
       | constLo | constHi | mov | binOp | ret | checkMem | checkDepth | trap =>
         simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           List.cons_append, List.nil_append] at hnext hih ⊢
-        have hlen1 : (pre ++ [ins]).length = pre.length + 1 := by simp
-        rw [hlen1] at hih
+        simp only [List.length_append, List.length_cons, List.length_nil] at hih
         have hvalidW : instrValidRaw (p.fns.map (wrapFn p.fns)) (wrapFn p.fns fn) ins = true := by
           simp only [instrValidRaw, hk, wrapFn_numRegs] at hv ⊢ <;> exact hv
         simp [codeOkAux, guardAtOk, jumpTargetOk, hk, hvalidW, hih]
@@ -973,6 +732,22 @@ private theorem stepInstr_stuck_of_invalid (m : FlatMod0) (fn : FlatFn0) (st : E
   | checkDepth | trap => simp only [hk] at h; cases h
   | bad => rfl
 
+private theorem wrapFn_emit0 (fns : List FlatFn0) {fn : FlatFn0} {pc : Nat} {ins : Instr0}
+    (hins : getInstr? fn.code pc = some ins) :
+    getInstr? (wrapFn fns fn).code (nthNat (pcMap fns fn) pc) =
+      getInstr? (emitInstr fns fn (pcMap fns fn) ins) 0 := by
+  have hpos : 0 < (emitInstr fns fn (pcMap fns fn) ins).length := by
+    rw [emitInstr_length]; unfold emitLen; split <;> omega
+  simpa [wrapFn, pcMap] using getInstr?_wrapCodeAux_at_pcMap fns fn (pcMap fns fn) fn.code hins 0
+    hpos
+
+private theorem wrapFn_emit1 (fns : List FlatFn0) {fn : FlatFn0} {pc : Nat} {ins : Instr0}
+    (hins : getInstr? fn.code pc = some ins)
+    (h1 : 1 < (emitInstr fns fn (pcMap fns fn) ins).length) :
+    getInstr? (wrapFn fns fn).code (nthNat (pcMap fns fn) pc + 1) =
+      getInstr? (emitInstr fns fn (pcMap fns fn) ins) 1 :=
+  getInstr?_wrapCodeAux_at_pcMap fns fn (pcMap fns fn) fn.code hins 1 h1
+
 private theorem step_wrapMod0_sim (p : FlatMod0) (st : ExecState) (hb : StatePcBound p st) :
     match stepMod0 p st with
     | .halt rc mem' => stepMod0 (wrapMod0 p) (mapState p st) = .halt rc mem'
@@ -1014,123 +789,77 @@ private theorem step_wrapMod0_sim (p : FlatMod0) (st : ExecState) (hb : StatePcB
       have hnextStep : nthNat (pcMap p.fns fn) (st.pc + 1) =
           nthNat (pcMap p.fns fn) st.pc + emitLen p.fns fn ins :=
         pcMap_step p.fns fn 0 fn.code hins
-      have hchunk := getInstr?_wrapCodeAux_at_pcMap p.fns fn (pcMap p.fns fn) fn.code hins
-      have hpcB1 : StatePcBound p { st with pc := st.pc + 1 } :=
-        ⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; omega, hb.2⟩
+      have hpcOf : ∀ {pc' rs ms}, pc' ≤ fn.code.length →
+          StatePcBound p { st with pc := pc', regs := rs, mem := ms } :=
+        fun hle => ⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; exact hle, hb.2⟩
+      have hw0 := wrapFn_emit0 p.fns hins
       cases hv : instrValidRaw p.fns fn ins with
       | false =>
-        have hst := stepInstr_stuck_of_invalid p fn st ins hv
-        have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-            some mkTrap := by
-          have := hchunk 0 (by simp [emitInstr, hv])
-          simpa [wrapFn, pcMap, emitInstr, hv, getInstr?] using this
-        rw [hst]
+        simp only [emitInstr, hv, Bool.not_false, ↓reduceIte, getInstr?] at hw0
+        rw [stepInstr_stuck_of_invalid p fn st ins hv]
         simp [hmapFn, hfnW, hmapPc, hw0, stepInstr, opKind_mkTrap]
       | true =>
+        simp only [emitInstr, hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw0
         cases hk : opKind ins.op with
         | constLo | constHi | mov | binOp =>
           have hcond : instrValidRaw p.fns fn ins = true := hv
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some ins := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
+          simp only [hk, getInstr?] at hw0
           have hel : emitLen p.fns fn ins = 1 := by simp [emitLen, hv, isGuardedOp, hk]
           simp only [instrValidRaw, hk] at hcond
           simp only [stepInstr, hk, hcond, ↓reduceIte]
-          refine ⟨⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inl ?_⟩
-          simp [hfnW, hw0, hk, hcond, mapState, mapPc, hfn, hnextStep, hel, wrapFn_numRegs]
-        | load =>
-          have ⟨hd, hs1⟩ : Nat.ble (ins.dst + 1) fn.numRegs = true ∧
-              Nat.ble (ins.src1 + 1) fn.numRegs = true := by
-            simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
-          have hw1 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc + 1) =
-              some ins := by
-            have := hchunk 1 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
+          exact ⟨hpcOf (by omega), Or.inl
+            (by simp [hfnW, hw0, hk, hcond, mapState, mapPc, hfn, hnextStep, hel, wrapFn_numRegs])⟩
+        | load | store =>
+          simp only [hk, getInstr?] at hw0
+          have hw1 := wrapFn_emit1 p.fns hins (by simp [emitInstr, hv, hk])
+          simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+            getInstr?] at hw1
           have hel : emitLen p.fns fn ins = 2 := by simp [emitLen, hv, isGuardedOp, hk]
-          simp only [stepInstr, hk, hd, hs1, Bool.and_self, ↓reduceIte]
+          simp only [instrValidRaw, hk, Bool.and_eq_true] at hv
+          have hs1 : Nat.ble (ins.src1 + 1) fn.numRegs = true := by first | exact hv.1 | exact hv.2
+          simp only [stepInstr, hk, hv.1, hv.2, Bool.and_self, ↓reduceIte]
           cases hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod)
               (memOpWidth ins.op) with
           | false =>
             simp [hmapFn, hfnW, hmapPc, hmapRegs, hmapMem, hw0, opKind_opSfiCheckMem,
               mkSfiCheckMem, mkInstr0, wrapFn_numRegs, hs1, hib]
           | true =>
-            refine ⟨⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inr ?_⟩
-            refine ⟨{ mapState p st with pc := nthNat (pcMap p.fns fn) st.pc + 1 }, ?_, ?_⟩
+            refine ⟨hpcOf (by omega),
+              Or.inr ⟨{ mapState p st with pc := nthNat (pcMap p.fns fn) st.pc + 1 }, ?_, ?_⟩⟩
             · simp [hmapFn, hfnW, hmapPc, hmapRegs, hmapMem, hw0, opKind_opSfiCheckMem,
                 mkSfiCheckMem, mkInstr0, wrapFn_numRegs, hs1, hib]
-            · simp [hfnW, hw1, hk, hd, hs1, hib, mapState, mapPc, hfn,
-                hnextStep, hel, wrapFn_numRegs, Nat.add_assoc]
-        | store =>
-          have ⟨hs1, hs2⟩ : Nat.ble (ins.src1 + 1) fn.numRegs = true ∧
-              Nat.ble (ins.src2 + 1) fn.numRegs = true := by
-            simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
-          have hw1 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc + 1) =
-              some ins := by
-            have := hchunk 1 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
-          have hel : emitLen p.fns fn ins = 2 := by simp [emitLen, hv, isGuardedOp, hk]
-          simp only [stepInstr, hk, hs1, hs2, Bool.and_self, ↓reduceIte]
-          cases hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod)
-              (memOpWidth ins.op) with
-          | false =>
-            simp [hmapFn, hfnW, hmapPc, hmapRegs, hmapMem, hw0, opKind_opSfiCheckMem,
-              mkSfiCheckMem, mkInstr0, wrapFn_numRegs, hs1, hib]
-          | true =>
-            refine ⟨⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inr ?_⟩
-            refine ⟨{ mapState p st with pc := nthNat (pcMap p.fns fn) st.pc + 1 }, ?_, ?_⟩
-            · simp [hmapFn, hfnW, hmapPc, hmapRegs, hmapMem, hw0, opKind_opSfiCheckMem,
-                mkSfiCheckMem, mkInstr0, wrapFn_numRegs, hs1, hib]
-            · simp [hfnW, hw1, hk, hs1, hs2, hib, mapState, mapPc, hfn,
+            · simp [hfnW, hw1, hk, hv.1, hv.2, hib, mapState, mapPc, hfn,
                 hnextStep, hel, wrapFn_numRegs, Nat.add_assoc]
         | jmp =>
+          simp only [hk, getInstr?] at hw0
           have himm : Nat.ble (ins.imm + 1) fn.code.length = true := by
             simpa [instrValidRaw, hk] using hv
-          obtain ⟨_, htgt, _⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn ((ble_iff _ _).mp himm)
-          have hwimm : Nat.ble (nthNat (pcMap p.fns fn) ins.imm + 1) (wrapFn p.fns fn).code.length =
-              true := (ble_iff _ _).mpr (getInstr?_some_lt htgt)
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some { ins with imm := nthNat (pcMap p.fns fn) ins.imm } := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
           have himmLt : ins.imm < fn.code.length := (ble_iff _ _).mp himm
+          obtain ⟨_, htgt, _⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn himmLt
           simp only [stepInstr, hk, himm, ↓reduceIte]
-          refine ⟨⟨fun f hf => by dsimp only; rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inl ?_⟩
-          simp [hfnW, hw0, hk, hwimm, mapState, mapPc, hfn]
+          exact ⟨hpcOf (by omega), Or.inl
+            (by simp [hfnW, hw0, hk, (ble_iff _ _).mpr (getInstr?_some_lt htgt),
+              mapState, mapPc, hfn])⟩
         | jnz =>
-          have ⟨hs1, himm⟩ : Nat.ble (ins.src1 + 1) fn.numRegs = true ∧
-              Nat.ble (ins.imm + 1) fn.code.length = true := by
-            simpa [instrValidRaw, hk, Bool.and_eq_true] using hv
-          obtain ⟨_, htgt, _⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn ((ble_iff _ _).mp himm)
-          have hwimm : Nat.ble (nthNat (pcMap p.fns fn) ins.imm + 1) (wrapFn p.fns fn).code.length =
-              true := (ble_iff _ _).mpr (getInstr?_some_lt htgt)
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some { ins with imm := nthNat (pcMap p.fns fn) ins.imm } := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
+          simp only [hk, getInstr?] at hw0
           have hel : emitLen p.fns fn ins = 1 := by simp [emitLen, hv, isGuardedOp, hk]
-          have himmLt : ins.imm < fn.code.length := (ble_iff _ _).mp himm
-          simp only [stepInstr, hk, hs1, himm, Bool.and_self, ↓reduceIte]
+          simp only [instrValidRaw, hk, Bool.and_eq_true] at hv
+          have himmLt : ins.imm < fn.code.length := (ble_iff _ _).mp hv.2
+          obtain ⟨_, htgt, _⟩ := getInstr?_wrapFn_pcMap_not_guarded p.fns fn himmLt
+          have hwimm := (ble_iff _ _).mpr (getInstr?_some_lt htgt)
+          simp only [stepInstr, hk, hv.1, hv.2, Bool.and_self, ↓reduceIte]
           cases hcz : Nat.beq (nthNat st.regs ins.src1 % u64Mod) 0 with
           | true =>
-            refine ⟨⟨fun f hf => by
-              simp only [↓reduceIte]; rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inl ?_⟩
-            simp [hfnW, hw0, hk, hs1, hwimm, hcz, mapState, mapPc, hfn,
-              hnextStep, hel, wrapFn_numRegs]
+            exact ⟨hpcOf (by simp; omega), Or.inl (by simp [hfnW, hw0, hk, hv.1, hwimm, hcz,
+              mapState, mapPc, hfn, hnextStep, hel, wrapFn_numRegs])⟩
           | false =>
-            refine ⟨⟨fun f hf => by
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [hfn] at hf; cases hf; omega, hb.2⟩, Or.inl ?_⟩
-            simp [hfnW, hw0, hk, hs1, hwimm, hcz, mapState, mapPc, hfn, wrapFn_numRegs]
+            exact ⟨hpcOf (by simp; omega), Or.inl (by simp [hfnW, hw0, hk, hv.1, hwimm, hcz,
+              mapState, mapPc, hfn, wrapFn_numRegs])⟩
         | call =>
+          simp only [hk, getInstr?] at hw0
+          have hw1 := wrapFn_emit1 p.fns hins (by simp [emitInstr, hv, hk])
+          simp only [emitInstr, hv, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+            getInstr?] at hw1
           have hdst : Nat.ble (ins.dst + 1) fn.numRegs = true := by
             simp only [instrValidRaw, hk] at hv
             cases hd : Nat.ble (ins.dst + 1) fn.numRegs <;> simp [hd] at hv; rfl
@@ -1143,75 +872,53 @@ private theorem step_wrapMod0_sim (p : FlatMod0) (st : ExecState) (hb : StatePcB
             | some c => rw [hc] at hv; exact ⟨c, rfl, hv⟩
           have hcalW : getFn? (wrapMod0 p).fns ins.imm = some (wrapFn p.fns callee) := by
             simp [wrapMod0, getFn?_map, hcal]
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some mkSfiCheckDepth := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
-          have hw1 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc + 1) =
-              some ins := by
-            have := hchunk 1 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
           have hel : emitLen p.fns fn ins = 2 := by simp [emitLen, hv, isGuardedOp, hk]
           simp only [stepInstr, hk, hdst, hcal, hcalArgs, ↓reduceIte]
           cases hdep : Nat.ble 1 st.remDepth with
-          | false =>
-            simp [hmapFn, hfnW, hmapPc, hmapDepth, hw0, opKind_mkSfiCheckDepth, hdep]
+          | false => simp [hmapFn, hfnW, hmapPc, hmapDepth, hw0, opKind_mkSfiCheckDepth, hdep]
           | true =>
-            refine ⟨⟨fun f hf => Nat.zero_le _, ?_⟩, Or.inr ?_⟩
-            · intro fr hfr
-              rcases List.mem_cons.mp hfr with rfl | hmem
+            refine ⟨⟨fun _ _ => Nat.zero_le _, fun fr hfr => ?_⟩,
+              Or.inr ⟨{ mapState p st with pc := nthNat (pcMap p.fns fn) st.pc + 1 }, ?_, ?_⟩⟩
+            · rcases List.mem_cons.mp hfr with rfl | hmem
               · intro f hf; dsimp only; rw [hfn] at hf; cases hf; omega
               · exact hb.2 fr hmem
-            · refine ⟨{ mapState p st with pc := nthNat (pcMap p.fns fn) st.pc + 1 }, ?_, ?_⟩
-              · simp [hmapFn, hfnW, hmapPc, hmapDepth, hw0, opKind_mkSfiCheckDepth, hdep]
-              · simp [hfnW, hw1, hk, hdst, hcalW, hcalArgs, hdep, mapState,
-                  mapPc, hfn, hcal, hnextStep, hel, wrapFn_numRegs, wrapFn_numArgs, mapFrame,
-                  pcMap_zero, Nat.add_assoc]
+            · simp [hmapFn, hfnW, hmapPc, hmapDepth, hw0, opKind_mkSfiCheckDepth, hdep]
+            · simp [hfnW, hw1, hk, hdst, hcalW, hcalArgs, hdep, mapState, mapPc, hfn, hcal,
+                hnextStep, hel, wrapFn_numRegs, wrapFn_numArgs, mapFrame, pcMap_zero, Nat.add_assoc]
         | ret =>
+          simp only [hk, getInstr?] at hw0
           have hs1 : Nat.ble (ins.src1 + 1) fn.numRegs = true := by
             simpa [instrValidRaw, hk] using hv
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some ins := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
           simp only [stepInstr, hk, hs1, ↓reduceIte]
           cases hfl : st.frames with
           | nil => simp [hfnW, hw0, hk, hs1, mapState, mapPc, hfn, hfl, wrapFn_numRegs]
           | cons fr rest =>
-            refine ⟨⟨hb.2 fr (by simp [hfl]), fun f hf => hb.2 f (by simp [hfl, hf])⟩, Or.inl ?_⟩
-            simp [hfnW, hw0, hk, hs1, mapState, mapPc, hfn, hfl, mapFrame, wrapFn_numRegs]
+            exact ⟨⟨hb.2 fr (by simp [hfl]), fun f hf => hb.2 f (by simp [hfl, hf])⟩,
+              Or.inl (by simp [hfnW, hw0, hk, hs1, mapState, mapPc, hfn, hfl, mapFrame,
+                wrapFn_numRegs])⟩
         | checkMem =>
+          simp only [hk, getInstr?] at hw0
           have hs1 : Nat.ble (ins.src1 + 1) fn.numRegs = true := by
             simpa [instrValidRaw, hk] using hv
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some ins := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
           have hel : emitLen p.fns fn ins = 1 := by simp [emitLen, hv, isGuardedOp, hk]
           simp only [stepInstr, hk, hs1, Bool.true_and]
           cases hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) ins.imm with
           | false => simp [hmapFn, hfnW, hmapPc, hmapRegs, hmapMem, hw0, hk, hs1, hib,
               wrapFn_numRegs]
           | true =>
-            refine ⟨hpcB1, Or.inl ?_⟩
-            simp [hfnW, hw0, hk, hs1, hib, mapState, mapPc, hfn, hnextStep, hel, wrapFn_numRegs]
+            exact ⟨hpcOf (by omega), Or.inl (by simp [hfnW, hw0, hk, hs1, hib, mapState, mapPc,
+              hfn, hnextStep, hel, wrapFn_numRegs])⟩
         | checkDepth =>
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some ins := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
+          simp only [hk, getInstr?] at hw0
           have hel : emitLen p.fns fn ins = 1 := by simp [emitLen, hv, isGuardedOp, hk]
           simp only [stepInstr, hk]
           cases hdep : Nat.ble 1 st.remDepth with
           | false => simp [hmapFn, hfnW, hmapPc, hmapDepth, hw0, hk, hdep]
           | true =>
-            refine ⟨hpcB1, Or.inl ?_⟩
-            simp [hfnW, hw0, hk, hdep, mapState, mapPc, hfn, hnextStep, hel]
+            exact ⟨hpcOf (by omega),
+              Or.inl (by simp [hfnW, hw0, hk, hdep, mapState, mapPc, hfn, hnextStep, hel])⟩
         | trap =>
-          have hw0 : getInstr? (wrapFn p.fns fn).code (nthNat (pcMap p.fns fn) st.pc) =
-              some ins := by
-            have := hchunk 0 (by simp [emitInstr, hv, hk])
-            simpa [wrapFn, pcMap, emitInstr, hv, hk, getInstr?] using this
+          simp only [hk, getInstr?] at hw0
           simp [hmapFn, hfnW, hmapPc, hw0, stepInstr, hk]
         | bad => simp [instrValidRaw, hk] at hv
 
@@ -1519,38 +1226,26 @@ private theorem emitInstr_encodable {fns : List FlatFn0} {fn : FlatFn0} {ins x :
   · simp only [List.mem_singleton] at hx; subst hx
     exact ⟨by decide, by decide, by decide, by decide, by decide⟩
   · rcases hins with ⟨hop, hdst, hs1, hs2, himm⟩
-    cases hkind : opKind ins.op <;> rw [hkind] at hx <;> dsimp only at hx
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    cases hkind : opKind ins.op with
+    | constLo | constHi | mov | binOp | ret | checkMem | checkDepth | trap | bad =>
+      rw [hkind] at hx; simp only [List.mem_singleton] at hx; subst hx
+      exact ⟨hop, hdst, hs1, hs2, himm⟩
+    | load | store =>
+      rw [hkind] at hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl
       · refine ⟨by simp [mkSfiCheckMem, mkInstr0, opSfiCheckMem],
           by simp [mkSfiCheckMem, mkInstr0], hs1, by simp [mkSfiCheckMem, mkInstr0], ?_⟩
         simp only [mkSfiCheckMem, mkInstr0, memOpWidth, u32Mod]; split <;> omega
       · exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl
-      · refine ⟨by simp [mkSfiCheckMem, mkInstr0, opSfiCheckMem],
-          by simp [mkSfiCheckMem, mkInstr0], hs1, by simp [mkSfiCheckMem, mkInstr0], ?_⟩
-        simp only [mkSfiCheckMem, mkInstr0, memOpWidth, u32Mod]; split <;> omega
-      · exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx
+    | jmp | jnz =>
+      rw [hkind] at hx; simp only [List.mem_singleton] at hx; subst hx
       have hpc := buildPcMapAux_nthNat_le fns fn fn.code 0 ins.imm
       exact ⟨hop, hdst, hs1, hs2, by dsimp only [pcMap]; omega⟩
-    · simp only [List.mem_singleton] at hx; subst hx
-      have hpc := buildPcMapAux_nthNat_le fns fn fn.code 0 ins.imm
-      exact ⟨hop, hdst, hs1, hs2, by dsimp only [pcMap]; omega⟩
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    | call =>
+      rw [hkind] at hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl
       · exact ⟨by decide, by decide, by decide, by decide, by decide⟩
       · exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
-    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
 
 private theorem wrapCodeAux_encodable {fns : List FlatFn0} {fn : FlatFn0}
     (hcodeLt : 2 * fn.code.length < u32Mod) :
@@ -1769,74 +1464,58 @@ theorem guardInv_step_safe {m : FlatMod0} (hm : ModuleOk m) {st : ExecState}
   obtain ⟨fn, ins, hfn, hins, hregsLen, hfrs, hmemOk, hdepOk⟩ := hinv
   obtain ⟨hfnOk, _, _⟩ := moduleOk_getFn hm hfn
   obtain ⟨hvalid, hguard, hjmp⟩ := fnOk_at hfnOk hins
+  have hnextNg : isTerminatorOp ins.op = false →
+      opKind ins.op ≠ .checkMem → opKind ins.op ≠ .checkDepth →
+      ∃ ins', getInstr? fn.code (st.pc + 1) = some ins' ∧ isGuardedOp ins'.op = false :=
+    fun hnt hnm hnd => by
+      obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins hnt
+      exact ⟨ins', hins', guardAtOk_next_not_guarded hins (fnOk_at hfnOk hins').2.1 hnm hnd⟩
   refine ⟨⟨fn, ins, hfn, hins, fun hmo => (inBounds_iff _ _ _).mp (hmemOk hmo), hdepOk⟩, ?_⟩
   unfold stepUnchecked stepMod0
   simp only [hfn, hins]
   cases hk : opKind ins.op with
   | constLo | constHi | mov | binOp =>
-    obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
-    have hng := guardAtOk_next_not_guarded hins hg' (by simp [hk]) (by simp [hk])
+    obtain ⟨ins', hins', hng⟩ := hnextNg (by simp [isTerminatorOp, hk]) (by simp [hk])
+      (by simp [hk])
     simp only [instrValidRaw, hk] at hvalid
     simp only [stepUncheckedInstr, stepInstr, hk, hvalid, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
-    cases hst'
-    exact guardInv_of_not_guarded hfn hins' hng (by simp [setNat_length, hregsLen]) hfrs
-  | load =>
-    have hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) =
-        true := hmemOk (by simp [isMemOp, hk])
-    obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
-    have hng := guardAtOk_next_not_guarded hins hg' (by simp [hk]) (by simp [hk])
+    exact ⟨trivial, fun _ hst' => by
+      cases hst'; exact guardInv_of_not_guarded hfn hins' hng (by simp [setNat_length, hregsLen])
+        hfrs⟩
+  | load | store =>
+    have hib := hmemOk (by simp [isMemOp, hk])
+    obtain ⟨ins', hins', hng⟩ := hnextNg (by simp [isTerminatorOp, hk]) (by simp [hk])
+      (by simp [hk])
     simp only [instrValidRaw, hk] at hvalid
     simp only [stepUncheckedInstr, stepInstr, hk, hvalid, hib, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
-    cases hst'
-    exact guardInv_of_not_guarded hfn hins' hng (by simp [setNat_length, hregsLen]) hfrs
-  | store =>
-    have hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) =
-        true := hmemOk (by simp [isMemOp, hk])
-    obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
-    have hng := guardAtOk_next_not_guarded hins hg' (by simp [hk]) (by simp [hk])
-    simp only [instrValidRaw, hk] at hvalid
-    simp only [stepUncheckedInstr, stepInstr, hk, hvalid, hib, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
-    cases hst'
-    exact guardInv_of_not_guarded hfn hins' hng hregsLen hfrs
+    exact ⟨trivial, fun _ hst' => by
+      cases hst'; exact guardInv_of_not_guarded hfn hins' hng (by simp [setNat_length, hregsLen])
+        hfrs⟩
   | jmp =>
-    simp only [instrValidRaw, hk] at hvalid
-    obtain ⟨tgt, htgt, hng⟩ : ∃ tgt, getInstr? fn.code ins.imm = some tgt ∧
-        isGuardedOp tgt.op = false := by
-      simp only [jumpTargetOk, hk] at hjmp
-      cases hg : getInstr? fn.code ins.imm with
-      | none => rw [hg] at hjmp; cases hjmp
-      | some t => rw [hg] at hjmp; exact ⟨t, rfl, Bool.not_eq_true' _ |>.mp hjmp⟩
-    simp only [stepUncheckedInstr, stepInstr, hk, hvalid, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
-    cases hst'
-    exact guardInv_of_not_guarded hfn htgt hng hregsLen hfrs
+    simp only [instrValidRaw, jumpTargetOk, hk] at hvalid hjmp
+    cases hg : getInstr? fn.code ins.imm with
+    | none => rw [hg] at hjmp; cases hjmp
+    | some tgt =>
+      rw [hg] at hjmp
+      simp only [stepUncheckedInstr, stepInstr, hk, hvalid, ↓reduceIte]
+      exact ⟨trivial, fun _ hst' => by
+        cases hst'; exact guardInv_of_not_guarded hfn hg (Bool.not_eq_true' _ |>.mp hjmp) hregsLen
+          hfrs⟩
   | jnz =>
-    simp only [instrValidRaw, hk] at hvalid
-    obtain ⟨tgt, htgt, hngT⟩ : ∃ tgt, getInstr? fn.code ins.imm = some tgt ∧
-        isGuardedOp tgt.op = false := by
-      simp only [jumpTargetOk, hk] at hjmp
-      cases hg : getInstr? fn.code ins.imm with
-      | none => rw [hg] at hjmp; cases hjmp
-      | some t => rw [hg] at hjmp; exact ⟨t, rfl, Bool.not_eq_true' _ |>.mp hjmp⟩
-    obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
-    have hngF := guardAtOk_next_not_guarded hins hg' (by simp [hk]) (by simp [hk])
-    simp only [stepUncheckedInstr, stepInstr, hk, hvalid, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
-    cases hst'
-    cases hcz : Nat.beq (nthNat st.regs ins.src1 % u64Mod) 0 with
-    | true =>
-      simp only [↓reduceIte]
-      exact guardInv_of_not_guarded hfn hins' hngF hregsLen hfrs
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      exact guardInv_of_not_guarded hfn htgt hngT hregsLen hfrs
+    simp only [instrValidRaw, jumpTargetOk, hk] at hvalid hjmp
+    obtain ⟨ins', hins', hngF⟩ := hnextNg (by simp [isTerminatorOp, hk]) (by simp [hk])
+      (by simp [hk])
+    cases hg : getInstr? fn.code ins.imm with
+    | none => rw [hg] at hjmp; cases hjmp
+    | some tgt =>
+      rw [hg] at hjmp
+      simp only [stepUncheckedInstr, stepInstr, hk, hvalid, ↓reduceIte]
+      refine ⟨trivial, fun _ hst' => ?_⟩
+      cases hst'
+      cases Nat.beq (nthNat st.regs ins.src1 % u64Mod) 0 <;> simp only [Bool.false_eq_true,
+        ↓reduceIte]
+      · exact guardInv_of_not_guarded hfn hg (Bool.not_eq_true' _ |>.mp hjmp) hregsLen hfrs
+      · exact guardInv_of_not_guarded hfn hins' hngF hregsLen hfrs
   | call =>
     have hdst : Nat.ble (ins.dst + 1) fn.numRegs = true := by
       simp only [instrValidRaw, hk] at hvalid
@@ -1849,19 +1528,17 @@ theorem guardInv_step_safe {m : FlatMod0} (hm : ModuleOk m) {st : ExecState}
       | some c => rw [hc] at hvalid; exact ⟨c, rfl, hvalid⟩
     have hdep : Nat.ble 1 st.remDepth = true := (ble_iff _ _).mpr (hdepOk hk)
     obtain ⟨hcalOk, hcalArLe, _⟩ := moduleOk_getFn hm hcal
-    have hcalLen : 0 < callee.code.length := by
-      unfold fnOkBool at hcalOk; simp only [Bool.and_eq_true, ble_iff] at hcalOk; exact hcalOk.1.1
-    obtain ⟨cIns, hcIns⟩ := getInstr?_lt_some hcalLen
-    obtain ⟨_, hcg, _⟩ := fnOk_at hcalOk hcIns
-    obtain ⟨retIns, hretIns⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hrg, _⟩ := fnOk_at hfnOk hretIns
-    have hrng := guardAtOk_next_not_guarded hins hrg (by simp [hk]) (by simp [hk])
+    obtain ⟨cIns, hcIns⟩ := getInstr?_lt_some (by
+      unfold fnOkBool at hcalOk; simp only [Bool.and_eq_true, ble_iff] at hcalOk; exact hcalOk.1.1)
+    obtain ⟨retIns, hretIns, hrng⟩ := hnextNg (by simp [isTerminatorOp, hk]) (by simp [hk])
+      (by simp [hk])
     simp only [stepUncheckedInstr, stepInstr, hk, hdst, hcal, hcalArgs, hdep, ↓reduceIte]
-    refine ⟨trivial, fun st' hst' => ?_⟩
+    refine ⟨trivial, fun _ hst' => ?_⟩
     cases hst'
     have hsrc2Eq : ins.src2 = callee.numArgs :=
       (beq_iff _ _).mp (Bool.and_eq_true _ _ |>.mp hcalArgs).1
-    refine guardInv_of_not_guarded hcal hcIns (guardAtOk_zero_not_guarded hcg) ?_ ?_
+    refine guardInv_of_not_guarded hcal hcIns
+      (guardAtOk_zero_not_guarded (fnOk_at hcalOk hcIns).2.1) ?_ ?_
     · simp only [List.length_append, sliceRegs_length, List.length_replicate]; omega
     · intro fr hfr
       rcases List.mem_cons.mp hfr with rfl | hmem
@@ -1873,59 +1550,40 @@ theorem guardInv_step_safe {m : FlatMod0} (hm : ModuleOk m) {st : ExecState}
     cases hfl : st.frames with
     | nil => exact ⟨rfl, fun _ h => by cases h⟩
     | cons fr rest =>
-      refine ⟨rfl, fun st' hst' => ?_⟩
-      cases hst'
-      obtain ⟨ffn, fins, hffn, hfins, hfng, _, hfrLen⟩ := hfrs fr (by simp [hfl])
-      exact guardInv_of_not_guarded hffn hfins hfng (by simp [setNat_length, hfrLen])
-        (fun f hf => hfrs f (by simp [hfl, hf]))
+      exact ⟨rfl, fun _ hst' => by
+        cases hst'
+        obtain ⟨ffn, fins, hffn, hfins, hfng, _, hfrLen⟩ := hfrs fr (by simp [hfl])
+        exact guardInv_of_not_guarded hffn hfins hfng (by simp [setNat_length, hfrLen])
+          (fun f hf => hfrs f (by simp [hfl, hf]))⟩
   | checkMem =>
     simp only [instrValidRaw, hk] at hvalid
     obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
+    have hg' := (fnOk_at hfnOk hins').2.1
     simp only [stepUncheckedInstr, stepInstr, hk, hvalid, Bool.true_and]
     cases hib : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) ins.imm with
     | false => exact ⟨trivial, fun _ h => by cases h⟩
     | true =>
-      refine ⟨trivial, fun st' hst' => ?_⟩
+      refine ⟨trivial, fun _ hst' => ?_⟩
       cases hst'
-      refine ⟨fn, ins', hfn, hins', hregsLen, hfrs, ?_, ?_⟩
-      · intro hmo
-        unfold isMemOp at hmo
-        unfold guardAtOk at hg'
-        cases hk' : opKind ins'.op with
-        | load | store =>
-          simp only [hk', hins, decide_eq_true_eq] at hg'
-          have hsEq : ins.src1 = ins'.src1 := by rw [hg']; rfl
-          have hiEq : ins.imm = memOpWidth ins'.op := by rw [hg']; rfl
-          rwa [← hsEq, ← hiEq]
-        | _ => simp [hk'] at hmo
-      · intro hcall'
-        unfold guardAtOk at hg'
-        simp only [hcall', hins, decide_eq_true_eq] at hg'
-        have := congrArg (fun x => opKind x.op) hg'
-        rw [hk] at this
-        cases this
+      refine ⟨fn, ins', hfn, hins', hregsLen, hfrs, fun hmo => ?_, fun hcall' => ?_⟩
+      · unfold isMemOp at hmo; unfold guardAtOk at hg'
+        cases hk' : opKind ins'.op <;> simp [hk', hins] at hmo hg'
+        all_goals (subst hg'; exact hib)
+      · unfold guardAtOk at hg'; simp only [hcall', hins, decide_eq_true_eq] at hg'
+        cases hk.symm.trans (congrArg (fun x => opKind x.op) hg')
   | checkDepth =>
     obtain ⟨ins', hins'⟩ := fnOk_next_exists hfnOk hins (by simp [isTerminatorOp, hk])
-    obtain ⟨_, hg', _⟩ := fnOk_at hfnOk hins'
+    have hg' := (fnOk_at hfnOk hins').2.1
     simp only [stepUncheckedInstr, stepInstr, hk]
     cases hdep : Nat.ble 1 st.remDepth with
     | false => exact ⟨trivial, fun _ h => by cases h⟩
     | true =>
-      refine ⟨trivial, fun st' hst' => ?_⟩
+      refine ⟨trivial, fun _ hst' => ?_⟩
       cases hst'
-      refine ⟨fn, ins', hfn, hins', hregsLen, hfrs, ?_, ?_⟩
-      · intro hmo
-        unfold isMemOp at hmo
-        unfold guardAtOk at hg'
-        cases hk' : opKind ins'.op with
-        | load | store =>
-          simp only [hk', hins, decide_eq_true_eq] at hg'
-          have := congrArg (fun x => opKind x.op) hg'
-          rw [hk] at this
-          cases this
-        | _ => simp [hk'] at hmo
-      · intro _; exact (ble_iff _ _).mp hdep
+      refine ⟨fn, ins', hfn, hins', hregsLen, hfrs, fun hmo => ?_, fun _ => (ble_iff _ _).mp hdep⟩
+      unfold isMemOp at hmo; unfold guardAtOk at hg'
+      cases hk' : opKind ins'.op <;> simp [hk', hins] at hmo hg'
+      all_goals cases hk.symm.trans (congrArg (fun x => opKind x.op) hg')
   | trap => exact ⟨by simp [stepUncheckedInstr, stepInstr, hk], fun _ h => by
       simp [stepInstr, hk] at h⟩
   | bad => simp [instrValidRaw, hk] at hvalid
