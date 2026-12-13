@@ -23,6 +23,14 @@ LeanQbe.T.Examples.Flint.Proofs.QqbarModule LeanQbe.T.Examples.Flint.Proofs.flin
 LeanQbe.T.Examples.Flint.Proofs.QqbarUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarUnit
 LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarRootsMod_ok
 LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarRootsUnit
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCertMod_ok
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCertUnit
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_is_real_sound
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_equal_sound
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_cmp_re_sound
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_cmp_im_sound
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_cmp_root_order_sound
+LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarCert_roots_fmpz_poly_real_sound
 LeanQbe.T.Examples.Flint.Proofs.CaModule LeanQbe.T.Examples.Flint.Proofs.flintCalciumModule_checkAcyclicTrie
 LeanQbe.T.Examples.Flint.Proofs.CaModule LeanQbe.T.Examples.Flint.Proofs.flintCaSegCert_closed
 LeanQbe.T.Examples.Flint.Proofs.CalciumUnit LeanQbe.T.Examples.Flint.Proofs.flintCalciumMod_ok
@@ -39,6 +47,11 @@ LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.f
 LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.flintGroebner_divrem_ideal_q_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.flintGroebner_buchberger_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_ideal_mem_disjoint_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_disjoint_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_surface_inclusion_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_divrem_ideal_q_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_buchberger_incidence_R3_sound
 
 # Closed dual-arch Amd64 + Arm64 byteSem native realizations (NativeFlint{Nmod,CaCert,Arf,Qqbar})
 LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod.flintNmod_x64_spec
