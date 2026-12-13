@@ -972,6 +972,252 @@ private def r128PosSiblingSrc : String := "
       (uint64_t)(*(out.p)) + (uint64_t)(*(sa.w)) + (uint64_t)(*(b.p));
   }"
 
+private def r129NegCases : List (String × Bool) := [
+  ("R129 P0-1a ABI-vs-C0 arity mismatch forward (Pair16 vs u64, u32*)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Pair16 { uint64_t ok; uint32_t * p; };
+    static void write_two(uint64_t ok, uint32_t * p) { (void)ok; *p = 99u; }
+    union FnPun { void (*fp1)(struct Pair16); void (*fp2)(uint64_t, uint32_t *); };
+    uint32_t bad(void) {
+      union FnPun u = { 0 };
+      u.fp2 = write_two;
+      struct Pair16 s = { 0 };
+      s.p = (uint32_t *)kArr;
+      u.fp1(s);
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-1a ABI-vs-C0 arity mismatch reverse (u64, u32* vs Pair16)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Pair16 { uint64_t ok; uint32_t * p; };
+    static void write_pair(struct Pair16 s) { *(s.p) = 99u; }
+    union FnPun { void (*fp1)(struct Pair16); void (*fp2)(uint64_t, uint32_t *); };
+    uint32_t bad(void) {
+      union FnPun u = { 0 };
+      u.fp1 = write_pair;
+      u.fp2(0ULL, (uint32_t *)kArr);
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-1b struct pointer layout mismatch (struct A* vs struct B*)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct A { uint64_t ok; uint32_t * p; };
+    struct B { uint32_t * p; uint32_t * q; };
+    static void write_a(struct A * s) { *(s->p) = 99u; }
+    union FnPunPtr { void (*f1)(struct A *); void (*f2)(struct B *); };
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      struct B b = { 0 };
+      b.p = &loc;
+      b.q = (uint32_t *)kArr;
+      union FnPunPtr u = { 0 };
+      u.f1 = write_a;
+      u.f2(&b);
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-1b 16B struct return layout mismatch (Pair1 vs Pair2)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Pair1 { uint32_t * p; uint64_t ok; };
+    struct Pair2 { uint64_t ok; uint32_t * p; };
+    static struct Pair2 make_p2(void) {
+      struct Pair2 r = { 0 };
+      r.p = (uint32_t *)kArr;
+      return r;
+    }
+    union FnPunRet { struct Pair1 (*f1)(void); struct Pair2 (*f2)(void); };
+    uint32_t bad(void) {
+      union FnPunRet u = { 0 };
+      u.f2 = make_p2;
+      struct Pair1 r = u.f1();
+      *(uint32_t *)(r.ok) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-2a return *pp summary (load_ptr)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t * load_ptr(uint32_t ** pp) { return *pp; }
+    uint32_t bad(void) {
+      uint32_t * p = (uint32_t *)kArr;
+      uint32_t * q = load_ptr(&p);
+      *q = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-2a return (*pp)->p summary (get_pp_p)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * ok; uint32_t * p; };
+    static uint32_t * get_pp_p(struct Box ** pp) { return (*pp)->p; }
+    uint32_t bad(void) {
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      struct Box * pb = &b;
+      uint32_t * q = get_pp_p(&pb);
+      *q = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-2b struct return s.p = *pp (make_sub)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Sub { uint32_t * ok; uint32_t * p; };
+    static struct Sub make_sub(uint32_t ** pp) {
+      struct Sub s = { 0 };
+      s.p = *pp;
+      return s;
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      struct Sub b = make_sub(&ro);
+      *(b.p) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-2b outParamFields struct-by-value s.p = *pp (store_sub)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Sub { uint32_t * ok; uint32_t * p; };
+    static void store_sub(struct Sub * dst, struct Sub s) { *dst = s; }
+    static void wrap_store(struct Sub * dst, uint32_t ** pp) {
+      struct Sub s = { 0 };
+      s.p = *pp;
+      store_sub(dst, s);
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      struct Sub out = { 0 };
+      wrap_store(&out, &ro);
+      *(out.p) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-2c return o.pp->q preserves deref seg", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * q; };
+    struct Outer { struct Inner * pp; };
+    static uint32_t * get_inner_q(struct Outer o) { return o.pp->q; }
+    uint32_t bad(void) {
+      struct Inner in = { 0 };
+      in.q = (uint32_t *)kArr;
+      struct Outer o = { 0 };
+      o.pp = &in;
+      uint32_t * w = get_inner_q(o);
+      *w = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-3a pointer type-punning void* cast", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * p; };
+    struct Outer { struct Inner in; uint64_t pad; };
+    static void write_inner(void * vp) { struct Inner * ip = (struct Inner *)vp; *(ip->p) = 99u; }
+    uint32_t bad(void) {
+      struct Outer o = { 0 };
+      o.in.p = (uint32_t *)kArr;
+      write_inner((void *)&o);
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P0-3b typed struct-prefix cast in while loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * p; };
+    struct Outer { struct Inner in; uint64_t pad; };
+    static void write_inner(struct Inner * ip) { *(ip->p) = 99u; }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      struct Outer o = { 0 };
+      o.in.ok = &loc; o.in.p = &loc;
+      struct Inner * ip = (struct Inner *)&o;
+      uint32_t i = 0u;
+      while (i < 2u) {
+        if (i == 1u) { write_inner(ip); }
+        o.in.p = (uint32_t *)kArr;
+        i = i + 1u;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P1 <64-bit split/reassemble via struct uint32_t fields", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Split { uint32_t lo; uint32_t hi; };
+    uint32_t bad(void) {
+      struct Split s = { 0 };
+      uint64_t addr = (uint64_t)kArr;
+      s.lo = (uint32_t)(addr & 0xFFFFFFFFULL);
+      s.hi = (uint32_t)(addr >> 32);
+      uint64_t re = (uint64_t)s.lo | ((uint64_t)s.hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P1 <64-bit pointer deref in loop & register bitfield", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t lo = 0u;
+      uint32_t * plo = &lo;
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        if (i == 1u) {
+          uint32_t lo2 = *plo;
+          *(uint32_t *)(uint64_t)lo2 = 99u;
+        }
+        lo = (uint32_t)(uint64_t)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R129 P2 derefMutFields none fallback whole-object check", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct S { uint32_t * ok; uint32_t * p; };
+    static void write_s_void(void * vp) { struct S * sp = (struct S *)vp; *(sp->p) = 99u; }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      struct S s = { 0 };
+      s.ok = &loc;
+      s.p = (uint32_t *)kArr;
+      write_s_void((void *)&s);
+      return kArr[0];
+    }" "read-only")
+]
+
+private def r129PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct Sub { uint32_t * ok; uint32_t * p; };
+  struct Inner { uint32_t * ok; uint32_t * q; };
+  struct Outer { struct Inner * pp; };
+  static uint32_t * load_ptr(uint32_t ** pp) { return *pp; }
+  static struct Sub make_sub(uint32_t ** pp, uint32_t * ok) {
+    struct Sub s = { 0 };
+    s.ok = ok;
+    s.p = *pp;
+    return s;
+  }
+  static uint32_t * get_inner_ok(struct Outer o) { return o.pp->ok; }
+  static void write_sub_ok(struct Sub * s) { *(s->ok) = 44u; }
+  uint64_t test_r129_pos_sibling(uint64_t x) {
+    uint32_t loc1 = (uint32_t)x;
+    uint32_t * p1 = &loc1;
+    uint32_t * q1 = load_ptr(&p1);
+    *q1 = 11u;
+    uint32_t loc2 = 0u;
+    uint32_t * ro = (uint32_t *)kArr;
+    struct Sub b = make_sub(&ro, &loc2);
+    *(b.ok) = 22u;
+    uint32_t loc3 = 0u;
+    struct Inner in = { 0 };
+    in.ok = &loc3;
+    in.q = (uint32_t *)kArr;
+    struct Outer o = { 0 };
+    o.pp = &in;
+    uint32_t * w3 = get_inner_ok(o);
+    *w3 = 33u;
+    struct Sub s2 = { 0 };
+    s2.ok = &loc2;
+    s2.p = (uint32_t *)kArr;
+    write_sub_ok(&s2);
+    return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3 + (uint64_t)(*(b.p)) +
+      (uint64_t)(*(in.q));
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -982,6 +1228,9 @@ private def r128PosSiblingSrc : String := "
   for (lbl, ok) in r128NegCases do
     if !ok then
       throw <| IO.userError s!"R128 expected rejection failed: {lbl}"
+  for (lbl, ok) in r129NegCases do
+    if !ok then
+      throw <| IO.userError s!"R129 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -1010,6 +1259,13 @@ private def r128PosSiblingSrc : String := "
       throw <| IO.userError s!"R128 positive sibling mismatch: got {r}, expected 96"
   | .error e =>
     throw <| IO.userError s!"R128 positive sibling failed: {e}"
+  match runC0Flat1 r129PosSiblingSrc "test_r129_pos_sibling" 7#64 with
+  | .ok r =>
+    -- loc1 = 11, loc2 = 44, loc3 = 33, *(b.p) = 10, *(in.q) = 10 => 108
+    if r != 108#64 then
+      throw <| IO.userError s!"R129 positive sibling mismatch: got {r}, expected 108"
+  | .error e =>
+    throw <| IO.userError s!"R129 positive sibling failed: {e}"
 
 end
 

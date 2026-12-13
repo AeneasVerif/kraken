@@ -1147,7 +1147,8 @@ mutual
         | t => throw s!"cannot call non-function-pointer value of type {repr t}"
       MonadExcept.ofExcept (checkMultiRetAbi ctx.layout "<indirect>" paramTys retTy)
       let tgts ← MonadExcept.ofExcept (roMatchingAddrTakenTargets ctx retTy paramTys)
-      let (mFlags?, mFields) := roMergedMutInfo ctx tgts paramTys.length
+      let callerSig? := some (retTy, paramTys)
+      let (mFlags?, mFields) := roMergedMutInfo ctx tgts paramTys.length callerSig?
       lowerCallArgs ctx env paramTys args (mutFlags? := mFlags?) (mutFields := mFields)
           fun argVals => do
         let pGroups ← MonadExcept.ofExcept (roGroupCallArgs ctx.layout paramTys argVals)
@@ -1157,7 +1158,7 @@ mutual
         let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
         let bsTys ← MonadExcept.ofExcept (lowerRetTys ctx.layout retTy)
         let binders ← bsTys.mapM (freshLVar "call_ind")
-        roPostCallPropagate ctx tgts pGroups binders rRet
+        roPostCallPropagate ctx tgts pGroups binders rRet callerSig?
         let outs := (retC0Tys.zip binders).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
         pure (.callInd asTys bsTys fpArg callArgs binders (← k outs))
 
@@ -1177,7 +1178,8 @@ mutual
       unless idxOk do
         throw (s!"call_table '{tblNm}' index must have ≤32-bit integer or bool type " ++
           s!"(cast with '(u32)' if needed), got {repr rIdx}")
-      let (mFlags?, mFields) := roMergedMutInfo ctx ct.tbl.targets ct.paramTys.length
+      let tblSig? := some (ct.retTy, ct.paramTys)
+      let (mFlags?, mFields) := roMergedMutInfo ctx ct.tbl.targets ct.paramTys.length tblSig?
       convertVal ctx.layout rIdx .u32 idxRaw fun idxArg =>
         lowerCallArgs ctx env ct.paramTys args (mutFlags? := mFlags?) (mutFields := mFields)
             fun argVals => do
@@ -1186,7 +1188,7 @@ mutual
           let rRet ← MonadExcept.ofExcept (resolveType ctx.layout ct.retTy)
           let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
           let binders ← ct.bsTys.mapM (freshLVar "call_tbl")
-          roPostCallPropagate ctx ct.tbl.targets pGroups binders rRet
+          roPostCallPropagate ctx ct.tbl.targets pGroups binders rRet tblSig?
           let outs := (retC0Tys.zip binders).map fun (cty, lv) => (cty, LArg.var lv.id lv.ty)
           pure (.callTable ct.tbl ct.asTys ct.bsTys idxArg callArgs binders (← k outs))
 
