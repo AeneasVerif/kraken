@@ -156,6 +156,8 @@ structure RoParamPath : Type where
   segs : List (List String)
   pendingAddr : Bool := false
   overflow : Bool := false
+  widenSibling : Bool := false
+  typePun : Bool := false
   deriving Repr, BEq, Hashable, Inhabited
 
 def roMaxDerefDepth : Nat := 4
@@ -220,6 +222,14 @@ def roMapArrowPaths (s : Std.HashSet RoParamPath) (fld : String)
 def roMarkPendingAddr (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
   s.fold (fun acc p => acc.insert { p with pendingAddr := true }) {}
 
+def roMarkWidenSibling (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p =>
+    if p.segs.length == 1 || p.pendingAddr then acc.insert { p with widenSibling := true }
+    else acc.insert p) {}
+
+def roMarkTypePun (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p => acc.insert { p with typePun := true }) {}
+
 def roIdxPathDeref (p : RoParamPath) : RoParamPath :=
   let (s, pend, ovf) := roPathDeref (p.segs, p.pendingAddr, p.overflow)
   { p with segs := s, pendingAddr := pend, overflow := ovf }
@@ -243,9 +253,12 @@ structure RoFnSummary : Type where
   outRoFields : List (Nat × List String) := []
   outParamFields : List (Nat × List String × Nat × List String) := []
   derefOutRoFields : List (Nat × List (List String)) := []
-  derefOutParamFields : List (Nat × List (List String) × Nat × List (List String)) := []
+  derefOutParamFields : List (Nat × List (List String) × Nat × List (List String) × Bool) := []
   mutAnySubfieldParams : List Nat := []
   retAnySubfieldParams : List (List String × Nat) := []
+  derefMutSiblingParams : List Nat := []
+  outRoSiblingParams : List Nat := []
+  outParamSiblingParams : List (Nat × Nat × List String) := []
   deriving Repr, Inhabited
 
 /-- Whole-TU `.rodata` write-protection summary returned by `checkRoWritesInUnit`. -/
@@ -259,12 +272,14 @@ structure RoUnitSummary : Type where
 inductive RoMemBase : Type
   | stack (declId : Nat)
   | param (paramIdx : Nat)
+  | roSym (sym : String)
   deriving Repr, BEq, Inhabited
 
 instance : Hashable RoMemBase where
   hash
     | .stack d => mixHash 1 (hash d)
     | .param p => mixHash 2 (hash p)
+    | .roSym s => mixHash 3 (hash s)
 
 structure LowerState : Type where
   nextVar : Nat := 0
@@ -698,7 +713,14 @@ def tyByteSize : Ty → Nat
 
 def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm i64
-  modify fun st => { st with roLVarIds := st.roLVarIds.insert b.id }
+  modify fun st =>
+    let info := (RoMemBase.roSym sym, some 0)
+    let prev := st.memPtrTargets.getD b.id []
+    let tgts := if prev.contains info then prev else info :: prev
+    { st with
+      roLVarIds := st.roLVarIds.insert b.id
+      memPtrInfo := st.memPtrInfo.insert b.id info
+      memPtrTargets := st.memPtrTargets.insert b.id tgts }
   let rest ← k (.var b.id i64)
   pure (.roAddr sym b rest)
 
@@ -1165,6 +1187,26 @@ partial def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
 
 /-! ## `.rodata` Call-Summary & Memory-Range Helpers -/
 
+def initRoSymMemRanges (ctx : LowerCtx) (st0 : LowerState) : LowerState := Id.run do
+  let mut st := st0
+  for (sym, cs) in ctx.constStructs.toList do
+    let mut off : Nat := 0
+    let mut ranges : List (Nat × Nat) := []
+    for it in cs.rodata.items do
+      let sz := it.byteSize
+      if let .roPtr targetSym addend := it then
+        ranges := (off, 8) :: ranges
+        let tgtOff? := if addend >= 0 then some addend.toInt.toNat else none
+        let slot := (RoMemBase.roSym sym, some off)
+        let prev := st.slotPtrTargets.getD slot []
+        let tgt := (RoMemBase.roSym targetSym, tgtOff?)
+        if !prev.contains tgt then
+          st := { st with slotPtrTargets := st.slotPtrTargets.insert slot (tgt :: prev) }
+      off := off + sz
+    if !ranges.isEmpty then
+      st := { st with roMemRanges := st.roMemRanges.insert (.roSym sym) ranges }
+  st
+
 def markMemRangeRoAt (addr : LArg) (relOff sz : Nat) : LowerM Unit := do
   let st ← get
   for (base, off?) in getPtrTargets st addr do
@@ -1358,9 +1400,9 @@ def roAdaptSummaryForCaller (env : LayoutEnv)
   for (j, _) in sum.derefOutRoFields do
     if (exactMatch? j).isNone then
       for i in overlaps j do outRoF := (i, []) :: outRoF
-  let dOutPF := sum.derefOutParamFields.flatMap fun (dj, ds, sj, ss) =>
+  let dOutPF := sum.derefOutParamFields.flatMap fun (dj, ds, sj, ss, isLt64) =>
     (mapSegs dj ds).flatMap fun (di, ds') =>
-      (mapSegs sj ss).map fun (si, ss') => (di, ds', si, ss')
+      (mapSegs sj ss).map fun (si, ss') => (di, ds', si, ss', isLt64)
   { mutFlags := mFlags.toList
     mutFields := mFields.reverse
     derefMutFields := dMutFields.reverse
@@ -1376,7 +1418,14 @@ def roAdaptSummaryForCaller (env : LayoutEnv)
     derefOutRoFields := dOutRo
     derefOutParamFields := dOutPF
     mutAnySubfieldParams := mutAny.reverse
-    retAnySubfieldParams := retAny.reverse }
+    retAnySubfieldParams := retAny.reverse
+    derefMutSiblingParams := sum.derefMutSiblingParams.flatMap fun j =>
+      match exactMatch? j with | some i => [i] | none => overlaps j
+    outRoSiblingParams := sum.outRoSiblingParams.flatMap fun j =>
+      match exactMatch? j with | some i => [i] | none => overlaps j
+    outParamSiblingParams := sum.outParamSiblingParams.flatMap fun (dj, sj, sf) =>
+      (match exactMatch? dj with | some i => [i] | none => overlaps dj).flatMap fun di =>
+        (mapParam sj sf).map fun (si, sf') => (di, si, sf') }
 
 def roMergedMutInfo (ctx : LowerCtx) (tgts : List String) (arity : Nat)
     (callerSig? : Option (C0Type × List C0Type) := none) :
@@ -1456,6 +1505,16 @@ private def resolveValFieldType? (env : LayoutEnv) (ty? : Option C0Type)
     | .ok (_, .regular _ fty _) => (resolveType env fty).toOption
     | .ok (_, .bitfield _ _ _ _ dty) => (resolveType env dty).toOption
     | .error _ => none
+
+private def roSegsTargetType? (env : LayoutEnv) (pty : C0Type)
+    (segs : List (List String)) : Option C0Type :=
+  match segs with
+  | [] => (resolveType env pty).toOption
+  | seg0 :: rest =>
+    let ty0? := resolveValFieldType? env (some pty) seg0
+    rest.foldl (fun cur? seg =>
+      let elem? := peelPtrElemType? env cur?
+      resolveValFieldType? env elem? seg) ty0?
 
 private def roPickFieldWordArgs (env : LayoutEnv) (pty : C0Type)
     (ws : List (C0Type × LArg)) (flds : List String) : List LArg :=
@@ -1627,7 +1686,7 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
       if let some (pty, ws) := paramGroups[i]? then
         for (base, off?, sz) in roResolveMemLocs ctx.layout st0 pty ws segs do
           markBaseRangeRo base off? sz
-    for (dstIdx, dstSegs, srcIdx, srcSegs) in sum.derefOutParamFields do
+    for (dstIdx, dstSegs, srcIdx, srcSegs, isLt64) in sum.derefOutParamFields do
       if let (some (dstPty, dstWs), some (srcPty, srcWs)) :=
           (paramGroups[dstIdx]?, paramGroups[srcIdx]?) then
         let dstLocs := roResolveMemLocs ctx.layout st0 dstPty dstWs dstSegs
@@ -1635,24 +1694,28 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           if isParamArgFieldRo ctx.layout st0 srcPty srcWs (srcSegs.headD []) then
             for (base, off?, sz) in dstLocs do
               markBaseRangeRo base off? sz
-          let srcPtrTgts :=
-            (roPickFieldWordArgs ctx.layout srcPty srcWs (srcSegs.headD [])).flatMap
-              (getPtrTargets st0)
-          for (base, off?, _) in dstLocs do
-            recordSlotPtrTargets (base, off?) srcPtrTgts
+          if !isLt64 then
+            let srcPtrTgts :=
+              (roPickFieldWordArgs ctx.layout srcPty srcWs (srcSegs.headD [])).flatMap
+                (getPtrTargets st0)
+            for (base, off?, _) in dstLocs do
+              recordSlotPtrTargets (base, off?) srcPtrTgts
         else
           let (srcLocs, srcIntermRo) :=
             roResolveMemLocsWithInterm ctx.layout st0 srcPty srcWs srcSegs
-          if srcIntermRo then
+          let skipSeg0RoSym := isLt64 && srcSegs.length == 2 &&
+            !srcLocs.isEmpty && srcLocs.all fun (b, _, _) => b matches .roSym _
+          if !skipSeg0RoSym && srcIntermRo then
             for (base, off?, sz) in dstLocs do
               markBaseRangeRo base off? sz
           else
             for sLoc in srcLocs do
               for dLoc in dstLocs do
                 roCopyBaseRangeTaint st0 sLoc dLoc
-          let srcPtrTgts := srcLocs.map fun (b, o?, _) => (b, o?)
-          for (base, off?, _) in dstLocs do
-            recordSlotPtrTargets (base, off?) srcPtrTgts
+          if !isLt64 then
+            let srcPtrTgts := srcLocs.flatMap fun (b, o?, _) => lookupSlotPtrTargets st0 (b, o?)
+            for (base, off?, _) in dstLocs do
+              recordSlotPtrTargets (base, off?) srcPtrTgts
     if sum.retRo then
       for b in binders do markLArgRo (.var b.id b.ty)
     for retFlds in sum.retRoFields do
@@ -1674,12 +1737,20 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
           propagateRo ws[1]!.2 (.var binders[1]!.id binders[1]!.ty)
         else if isParamArgFieldRo ctx.layout st0 pty ws srcFlds then
           markRetFieldRo ctx.layout retTy binders retFlds
+    let rRet? := (resolveType ctx.layout retTy).toOption
+    let retIsLt64 := match rRet? with | some (.int _ w) => w < 64 | _ => false
     for rp in sum.retParamPaths do
       if let some (pty, ws) := paramGroups[rp.paramIdx]? then
         let (locs, intermRo) := roResolveMemLocsWithInterm ctx.layout st0 pty ws rp.segs
+        let segIsLt64 := match roSegsTargetType? ctx.layout pty rp.segs with
+          | some (.int _ w) => w < 64
+          | _ => false
+        let skipSeg0RoSym := (retIsLt64 || segIsLt64) && !rp.pendingAddr && rp.segs.length == 2 &&
+          !locs.isEmpty && locs.all fun (b, _, _) => b matches .roSym _
         let hitRo :=
           if rp.pendingAddr then intermRo
-          else intermRo || locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
+          else (!skipSeg0RoSym && intermRo) ||
+               locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
         if hitRo then
           for b in binders do markLArgRo (.var b.id b.ty)
         for (base, off?, _) in locs do
@@ -1688,9 +1759,18 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
     for (retFlds, rp) in sum.retFieldParamPaths do
       if let some (pty, ws) := paramGroups[rp.paramIdx]? then
         let (locs, intermRo) := roResolveMemLocsWithInterm ctx.layout st0 pty ws rp.segs
+        let fldIsLt64 := match resolveValFieldType? ctx.layout rRet? retFlds with
+          | some (.int _ w) => w < 64
+          | _ => false
+        let segIsLt64 := match roSegsTargetType? ctx.layout pty rp.segs with
+          | some (.int _ w) => w < 64
+          | _ => false
+        let skipSeg0RoSym := (fldIsLt64 || segIsLt64) && !rp.pendingAddr && rp.segs.length == 2 &&
+          !locs.isEmpty && locs.all fun (b, _, _) => b matches .roSym _
         let hitRo :=
           if rp.pendingAddr then intermRo
-          else intermRo || locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
+          else (!skipSeg0RoSym && intermRo) ||
+               locs.any fun (b, o?, sz) => isBaseRangeRo st0 b o? sz
         if hitRo then
           markRetFieldRo ctx.layout retTy binders retFlds
     for (retFlds, i) in sum.retAnySubfieldParams do
