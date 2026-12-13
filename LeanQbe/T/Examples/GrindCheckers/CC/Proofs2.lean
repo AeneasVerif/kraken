@@ -15,12 +15,14 @@ Verifies (`<= std3`) `cc_sig_probe` and `cc_drain_wl`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 /-! ## 1. Pure Helpers for `CcEq`, `CongrRel`, `SoundUFRel`, & Bitwise Mask -/
 
 public theorem ccEq_equiv (ps : List (BitVec 32)) (n nEqs eqsOff : Nat) :
@@ -102,28 +104,11 @@ public theorem addr_6_4_mul4_0 (base k : BitVec 64) (hk : k.toNat < 2 ^ 32) :
     base + (6 + 4 * k) * 4 = base + BitVec.ofNat 64 (4 * (6 + 4 * k.toNat)) := by
   simpa using addr_6_4_mul4 base k hk 0 (Nat.zero_le 3)
 
-private theorem lt_6_4_add_of_le {n k : Nat} {ps : List (BitVec 32)}
-    (hk : k < n) (h4n : 6 + 4 * n ≤ ps.length) (j : Nat) (hj : j ≤ 3) :
-    6 + 4 * k + j < ps.length := by
-  have h1 : 4 * k + 4 ≤ 4 * n := by
-    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 4 hk
-  have h2 : 6 + 4 * k + j < 6 + 4 * n :=
-    Nat.lt_of_le_of_lt (Nat.add_le_add_left hj _)
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 3 < 4) _)
-        (Nat.add_le_add_left (by simpa only [Nat.add_assoc] using h1) 6))
-  exact Nat.lt_of_lt_of_le h2 h4n
-
 private theorem soundUF_set_ge_and {R : Nat → Nat → Prop} {n mask h : BitVec 64}
     {ws : List (BitVec 32)} {v : BitVec 32} (huf : SoundUFRel R n.toNat ws) :
     SoundUFRel R n.toNat (ws.set (10 * n.toNat + (h &&& mask).toNat) v) :=
   soundUF_set_ge huf (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 10))
     (Nat.le_add_right _ _))
-
-private theorem lt_of_ult32_true {a b : BitVec 32} (h : a.ult b = true) : a.toNat < b.toNat :=
-  decide_eq_true_eq.mp h
-
-private theorem le_of_ult32_false {a b : BitVec 32} (h : a.ult b = false) : b.toNat ≤ a.toNat :=
-  Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
 
 private theorem sigProbe_congr1 {ps : List (BitVec 32)} {n : Nat} {R : Nat → Nat → Prop}
     (hR : EquivRel R) (hCg : CongrRel ps n R) {u cur : BitVec 64} {r0 fca0 : BitVec 64}

@@ -217,154 +217,42 @@ def NodeOp.toUInt16 (op : NodeOp) : UInt16 :=
     0x00CE 0x00CF 0x00D0 0x00D1 0x00D2 0x00D3 0x00D4 0x00D5
 
 /-- Decode a wire `u16` code into `NodeOp`, failing closed on unassigned codes. -/
-def NodeOp.ofUInt16? : UInt16 → Option NodeOp
-  | 0x0000 => some .symRef
-  | 0x0001 => some .symApp
-  | 0x0002 => some .boolTrue
-  | 0x0003 => some .boolFalse
-  | 0x0004 => some .intPos
-  | 0x0005 => some .intNeg
-  | 0x0006 => some .bvLit
-  | 0x0007 => some .strLit
-  | 0x0008 => some .not
-  | 0x0009 => some .and
-  | 0x000A => some .or
-  | 0x000B => some .xor
-  | 0x000C => some .implies
-  | 0x000D => some .eq
-  | 0x000E => some .distinct
-  | 0x000F => some .ite
-  | 0x0020 => some .intNegOp
-  | 0x0021 => some .intAbs
-  | 0x0022 => some .intAdd
-  | 0x0023 => some .intSub
-  | 0x0024 => some .intMul
-  | 0x0025 => some .intDiv
-  | 0x0026 => some .intMod
-  | 0x0027 => some .intDivTotal
-  | 0x0028 => some .intModTotal
-  | 0x0029 => some .intLe
-  | 0x002A => some .intLt
-  | 0x002B => some .intGe
-  | 0x002C => some .intGt
-  | 0x002D => some .intPow2
-  | 0x002E => some .intLog2
-  | 0x002F => some .intIsPow2
-  | 0x0030 => some .toReal
-  | 0x0031 => some .toInt
-  | 0x0032 => some .isInt
-  | 0x0033 => some .realNegOp
-  | 0x0034 => some .realAbs
-  | 0x0035 => some .realAdd
-  | 0x0036 => some .realSub
-  | 0x0037 => some .realMul
-  | 0x0038 => some .realDiv
-  | 0x0039 => some .realDivTotal
-  | 0x003A => some .realLe
-  | 0x003B => some .realLt
-  | 0x003C => some .realGe
-  | 0x003D => some .realGt
-  | 0x003E => some .realLit
-  | 0x0040 => some .bvnot
-  | 0x0041 => some .bvneg
-  | 0x0042 => some .bvnego
-  | 0x0043 => some .bvand
-  | 0x0044 => some .bvor
-  | 0x0045 => some .bvxor
-  | 0x0046 => some .bvnand
-  | 0x0047 => some .bvnor
-  | 0x0048 => some .bvxnor
-  | 0x0049 => some .bvadd
-  | 0x004A => some .bvsub
-  | 0x004B => some .bvmul
-  | 0x004C => some .bvudiv
-  | 0x004D => some .bvurem
-  | 0x004E => some .bvsdiv
-  | 0x004F => some .bvsrem
-  | 0x0050 => some .bvsmod
-  | 0x0051 => some .bvshl
-  | 0x0052 => some .bvlshr
-  | 0x0053 => some .bvashr
-  | 0x0054 => some .bvcomp
-  | 0x0055 => some .bvconcat
-  | 0x0056 => some .bvextract
-  | 0x0057 => some .bvZeroExtend
-  | 0x0058 => some .bvSignExtend
-  | 0x0059 => some .bvRepeat
-  | 0x005A => some .bvRotateLeft
-  | 0x005B => some .bvRotateRight
-  | 0x005C => some .bvult
-  | 0x005D => some .bvule
-  | 0x005E => some .bvugt
-  | 0x005F => some .bvuge
-  | 0x0060 => some .bvslt
-  | 0x0061 => some .bvsle
-  | 0x0062 => some .bvsgt
-  | 0x0063 => some .bvsge
-  | 0x0064 => some .bvuaddo
-  | 0x0065 => some .bvsaddo
-  | 0x0066 => some .bvumulo
-  | 0x0067 => some .bvsmulo
-  | 0x0068 => some .bvusubo
-  | 0x0069 => some .bvssubo
-  | 0x006A => some .bvsdivo
-  | 0x006B => some .intToBv
-  | 0x006C => some .ubvToInt
-  | 0x006D => some .sbvToInt
-  | 0x006E => some .bvSize
-  | 0x0080 => some .arraySelect
-  | 0x0081 => some .arrayStore
-  | 0x0082 => some .arrayConst
-  | 0x0090 => some .purify
-  | 0x0091 => some .intDivByZero
-  | 0x0092 => some .modByZero
-  | 0x0093 => some .realDivByZero
-  | 0x0094 => some .arrayDeqDiff
-  | 0x0095 => some .quantSkolemize
-  | 0x00A0 => some .forallOp
-  | 0x00A1 => some .existsOp
-  | 0x00A2 => some .lambdaOp
-  | 0x00A3 => some .dtTester
-  | 0x00A4 => some .dtUpdater
-  | 0x00B0 => some .seqEmpty
-  | 0x00B1 => some .seqUnit
-  | 0x00B2 => some .seqConcat
-  | 0x00B3 => some .seqLen
-  | 0x00B4 => some .seqExtract
-  | 0x00B5 => some .seqIndexOf
-  | 0x00B6 => some .seqAt
-  | 0x00B7 => some .seqNth
-  | 0x00B8 => some .seqContains
-  | 0x00B9 => some .seqPrefixOf
-  | 0x00BA => some .seqSuffixOf
-  | 0x00BB => some .seqReplace
-  | 0x00BC => some .seqReplaceAll
-  | 0x00BD => some .seqUpdate
-  | 0x00BE => some .seqRev
-  | 0x00BF => some .strLt
-  | 0x00C0 => some .strLe
-  | 0x00C1 => some .strToCode
-  | 0x00C2 => some .strFromCode
-  | 0x00C3 => some .strToInt
-  | 0x00C4 => some .strFromInt
-  | 0x00C5 => some .strToUpper
-  | 0x00C6 => some .strToLower
-  | 0x00C7 => some .strIsDigit
-  | 0x00C8 => some .strInRe
-  | 0x00C9 => some .strToRe
-  | 0x00CA => some .reNone
-  | 0x00CB => some .reAll
-  | 0x00CC => some .reAllChar
-  | 0x00CD => some .reConcat
-  | 0x00CE => some .reUnion
-  | 0x00CF => some .reInter
-  | 0x00D0 => some .reStar
-  | 0x00D1 => some .rePlus
-  | 0x00D2 => some .reOpt
-  | 0x00D3 => some .reComp
-  | 0x00D4 => some .reRange
-  | 0x00D5 => some .reDiff
-  | _      => none
+def NodeOp.ofUInt16? (u : UInt16) : Option NodeOp :=
+  ((Array.mk
+    [Array.mk [some .symRef, some .symApp, some .boolTrue, some .boolFalse, some .intPos,
+       some .intNeg, some .bvLit, some .strLit, some .not, some .and, some .or, some .xor,
+       some .implies, some .eq, some .distinct, some .ite],
+     Array.mk [],
+     Array.mk [some .intNegOp, some .intAbs, some .intAdd, some .intSub, some .intMul,
+       some .intDiv, some .intMod, some .intDivTotal, some .intModTotal, some .intLe,
+       some .intLt, some .intGe, some .intGt, some .intPow2, some .intLog2, some .intIsPow2],
+     Array.mk [some .toReal, some .toInt, some .isInt, some .realNegOp, some .realAbs,
+       some .realAdd, some .realSub, some .realMul, some .realDiv, some .realDivTotal,
+       some .realLe, some .realLt, some .realGe, some .realGt, some .realLit],
+     Array.mk [some .bvnot, some .bvneg, some .bvnego, some .bvand, some .bvor, some .bvxor,
+       some .bvnand, some .bvnor, some .bvxnor, some .bvadd, some .bvsub, some .bvmul,
+       some .bvudiv, some .bvurem, some .bvsdiv, some .bvsrem],
+     Array.mk [some .bvsmod, some .bvshl, some .bvlshr, some .bvashr, some .bvcomp,
+       some .bvconcat, some .bvextract, some .bvZeroExtend, some .bvSignExtend, some .bvRepeat,
+       some .bvRotateLeft, some .bvRotateRight, some .bvult, some .bvule, some .bvugt,
+       some .bvuge],
+     Array.mk [some .bvslt, some .bvsle, some .bvsgt, some .bvsge, some .bvuaddo, some .bvsaddo,
+       some .bvumulo, some .bvsmulo, some .bvusubo, some .bvssubo, some .bvsdivo, some .intToBv,
+       some .ubvToInt, some .sbvToInt, some .bvSize],
+     Array.mk [],
+     Array.mk [some .arraySelect, some .arrayStore, some .arrayConst],
+     Array.mk [some .purify, some .intDivByZero, some .modByZero, some .realDivByZero,
+       some .arrayDeqDiff, some .quantSkolemize],
+     Array.mk [some .forallOp, some .existsOp, some .lambdaOp, some .dtTester, some .dtUpdater],
+     Array.mk [some .seqEmpty, some .seqUnit, some .seqConcat, some .seqLen, some .seqExtract,
+       some .seqIndexOf, some .seqAt, some .seqNth, some .seqContains, some .seqPrefixOf,
+       some .seqSuffixOf, some .seqReplace, some .seqReplaceAll, some .seqUpdate, some .seqRev,
+       some .strLt],
+     Array.mk [some .strLe, some .strToCode, some .strFromCode, some .strToInt, some .strFromInt,
+       some .strToUpper, some .strToLower, some .strIsDigit, some .strInRe, some .strToRe,
+       some .reNone, some .reAll, some .reAllChar, some .reConcat, some .reUnion, some .reInter],
+     Array.mk [some .reStar, some .rePlus, some .reOpt, some .reComp, some .reRange,
+       some .reDiff]]).getD (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
 
 end
 
@@ -605,153 +493,49 @@ def StepOp.toUInt16 (op : StepOp) : UInt16 :=
     0x00E0 0x00E1 0x00E2 0x00E3 0x00E4 0x00E5 0x00E6 0x00E7 0x00E8 0x00E9
 
 /-- Decode a wire `u16` opcode into `StepOp`, failing closed on `0x0000` and unassigned codes. -/
-def StepOp.ofUInt16? : UInt16 → Option StepOp
-  | 0x0001 => some .assume
-  | 0x0002 => some .lemma
-  | 0x0003 => some .push
-  | 0x0004 => some .pop
-  | 0x0010 => some .refl
-  | 0x0011 => some .symm
-  | 0x0012 => some .trans
-  | 0x0013 => some .cong
-  | 0x0014 => some .naryCong
-  | 0x0015 => some .eqResolve
-  | 0x0016 => some .trueIntro
-  | 0x0017 => some .trueElim
-  | 0x0018 => some .falseIntro
-  | 0x0019 => some .falseElim
-  | 0x001A => some .eqRefl
-  | 0x0020 => some .andIntro
-  | 0x0021 => some .andElim
-  | 0x0022 => some .impliesElim
-  | 0x0023 => some .modusPonens
-  | 0x0024 => some .contra
-  | 0x0025 => some .split
-  | 0x0026 => some .notNotElim
-  | 0x0027 => some .notAnd
-  | 0x0028 => some .notOrElim
-  | 0x0029 => some .notImpliesElim1
-  | 0x002A => some .notImpliesElim2
-  | 0x002B => some .equivElim1
-  | 0x002C => some .equivElim2
-  | 0x002D => some .notEquivElim1
-  | 0x002E => some .notEquivElim2
-  | 0x002F => some .xorElim1
-  | 0x0030 => some .xorElim2
-  | 0x0031 => some .notXorElim1
-  | 0x0032 => some .notXorElim2
-  | 0x0033 => some .iteElim1
-  | 0x0034 => some .iteElim2
-  | 0x0035 => some .notIteElim1
-  | 0x0036 => some .notIteElim2
-  | 0x0037 => some .processScope
-  | 0x0038 => some .iteEq
-  | 0x0039 => some .boolDoubleNotElim
-  | 0x003A => some .boolImplFalse1
-  | 0x003B => some .boolImplTrue2
-  | 0x003C => some .iteElseFalse
-  | 0x0040 => some .cnfAndPos
-  | 0x0041 => some .cnfAndNeg
-  | 0x0042 => some .cnfOrPos
-  | 0x0043 => some .cnfOrNeg
-  | 0x0044 => some .cnfImpliesPos
-  | 0x0045 => some .cnfImpliesNeg1
-  | 0x0046 => some .cnfImpliesNeg2
-  | 0x0047 => some .cnfEquivPos1
-  | 0x0048 => some .cnfEquivPos2
-  | 0x0049 => some .cnfEquivNeg1
-  | 0x004A => some .cnfEquivNeg2
-  | 0x004B => some .cnfXorPos1
-  | 0x004C => some .cnfXorPos2
-  | 0x004D => some .cnfXorNeg1
-  | 0x004E => some .cnfXorNeg2
-  | 0x004F => some .cnfItePos1
-  | 0x0050 => some .cnfItePos2
-  | 0x0051 => some .cnfItePos3
-  | 0x0052 => some .cnfIteNeg1
-  | 0x0053 => some .cnfIteNeg2
-  | 0x0054 => some .cnfIteNeg3
-  | 0x0060 => some .resolution
-  | 0x0061 => some .chainResolution
-  | 0x0062 => some .chainMResolution
-  | 0x0063 => some .factoring
-  | 0x0064 => some .reordering
-  | 0x0070 => some .eval1
-  | 0x0071 => some .distinctValues
-  | 0x0072 => some .distinctCardConflict
-  | 0x0073 => some .absorb
-  | 0x0080 => some .rare
-  | 0x0081 => some .subAc
-  | 0x0082 => some .subCc
-  | 0x0083 => some .subLrat
-  | 0x0084 => some .subLfk
-  | 0x0085 => some .subBvp
-  | 0x0086 => some .subCrp
-  | 0x0087 => some .subLia
-  | 0x0088 => some .subArt
-  | 0x0090 => some .arithSumUb
-  | 0x0091 => some .arithMultPos
-  | 0x0092 => some .arithMultNeg
-  | 0x0093 => some .intTightUb
-  | 0x0094 => some .intTightLb
-  | 0x0095 => some .arithTrichotomy
-  | 0x0096 => some .arithMultSign
-  | 0x0097 => some .arithMultTangent
-  | 0x0098 => some .arithMultAbsComparison
-  | 0x0099 => some .arithIntEqConflict
-  | 0x00A0 => some .bvRepeatElim
-  | 0x00A1 => some .bvBitwiseSlicing
-  | 0x00A2 => some .bvUmuloElim
-  | 0x00A3 => some .bvSmuloElim
-  | 0x00A4 => some .bvConcatMergeConst
-  | 0x00A5 => some .ubvToIntElim
-  | 0x00A6 => some .intToBvElim
-  | 0x00A7 => some .ufInt2BvBv2Nat
-  | 0x00A8 => some .ufBv2NatGeqElim
-  | 0x00A9 => some .ufSbvToIntElim
-  | 0x00AA => some .bvMultSltMult1
-  | 0x00AB => some .bvMultSltMult2
-  | 0x00AC => some .bvExtractMultLeadingBit
-  | 0x00B0 => some .arraysReadOverWrite
-  | 0x00B1 => some .arraysReadOverWriteContra
-  | 0x00B2 => some .arraysReadOverWrite1
-  | 0x00B3 => some .arraysExt
-  | 0x00C0 => some .instantiate
-  | 0x00C1 => some .skolemize
-  | 0x00C2 => some .skolemIntro
-  | 0x00C3 => some .alphaEquiv
-  | 0x00C4 => some .betaReduce
-  | 0x00C5 => some .existsElim
-  | 0x00C6 => some .gen
-  | 0x00C7 => some .quantVarReordering
-  | 0x00C8 => some .quantUnusedVars
-  | 0x00C9 => some .quantMergePrenex
-  | 0x00CA => some .quantMiniscopeAnd
-  | 0x00CB => some .quantMiniscopeOr
-  | 0x00CC => some .quantMiniscopeIte
-  | 0x00CD => some .quantVarElimEq
-  | 0x00CE => some .quantDtSplit
-  | 0x00D0 => some .dtSplit
-  | 0x00D1 => some .dtInjective
-  | 0x00D2 => some .dtClash
-  | 0x00D3 => some .dtCollapseSelector
-  | 0x00D4 => some .dtCollapseTester
-  | 0x00D5 => some .dtCollapseUpdater
-  | 0x00D6 => some .dtCycle
-  | 0x00D7 => some .dtTesterSplit
-  | 0x00D8 => some .dtConsEq
-  | 0x00D9 => some .dtUpdaterElim
-  | 0x00E0 => some .stringLengthPos
-  | 0x00E1 => some .stringLengthNonEmpty
-  | 0x00E2 => some .stringCodeInj
-  | 0x00E3 => some .stringSeqUnitInj
-  | 0x00E4 => some .stringDecompose
-  | 0x00E5 => some .stringExt
-  | 0x00E6 => some .stringConcatEq
-  | 0x00E7 => some .stringReduction
-  | 0x00E8 => some .reUnfoldPos
-  | 0x00E9 => some .reUnfoldNeg
-  | _      => none
+def StepOp.ofUInt16? (u : UInt16) : Option StepOp :=
+  ((Array.mk
+    [Array.mk [none, some .assume, some .lemma, some .push, some .pop],
+     Array.mk [some .refl, some .symm, some .trans, some .cong, some .naryCong, some .eqResolve,
+       some .trueIntro, some .trueElim, some .falseIntro, some .falseElim, some .eqRefl],
+     Array.mk [some .andIntro, some .andElim, some .impliesElim, some .modusPonens, some .contra,
+       some .split, some .notNotElim, some .notAnd, some .notOrElim, some .notImpliesElim1,
+       some .notImpliesElim2, some .equivElim1, some .equivElim2, some .notEquivElim1,
+       some .notEquivElim2, some .xorElim1],
+     Array.mk [some .xorElim2, some .notXorElim1, some .notXorElim2, some .iteElim1,
+       some .iteElim2, some .notIteElim1, some .notIteElim2, some .processScope, some .iteEq,
+       some .boolDoubleNotElim, some .boolImplFalse1, some .boolImplTrue2, some .iteElseFalse],
+     Array.mk [some .cnfAndPos, some .cnfAndNeg, some .cnfOrPos, some .cnfOrNeg,
+       some .cnfImpliesPos, some .cnfImpliesNeg1, some .cnfImpliesNeg2, some .cnfEquivPos1,
+       some .cnfEquivPos2, some .cnfEquivNeg1, some .cnfEquivNeg2, some .cnfXorPos1,
+       some .cnfXorPos2, some .cnfXorNeg1, some .cnfXorNeg2, some .cnfItePos1],
+     Array.mk [some .cnfItePos2, some .cnfItePos3, some .cnfIteNeg1, some .cnfIteNeg2,
+       some .cnfIteNeg3],
+     Array.mk [some .resolution, some .chainResolution, some .chainMResolution, some .factoring,
+       some .reordering],
+     Array.mk [some .eval1, some .distinctValues, some .distinctCardConflict, some .absorb],
+     Array.mk [some .rare, some .subAc, some .subCc, some .subLrat, some .subLfk, some .subBvp,
+       some .subCrp, some .subLia, some .subArt],
+     Array.mk [some .arithSumUb, some .arithMultPos, some .arithMultNeg, some .intTightUb,
+       some .intTightLb, some .arithTrichotomy, some .arithMultSign, some .arithMultTangent,
+       some .arithMultAbsComparison, some .arithIntEqConflict],
+     Array.mk [some .bvRepeatElim, some .bvBitwiseSlicing, some .bvUmuloElim, some .bvSmuloElim,
+       some .bvConcatMergeConst, some .ubvToIntElim, some .intToBvElim, some .ufInt2BvBv2Nat,
+       some .ufBv2NatGeqElim, some .ufSbvToIntElim, some .bvMultSltMult1, some .bvMultSltMult2,
+       some .bvExtractMultLeadingBit],
+     Array.mk [some .arraysReadOverWrite, some .arraysReadOverWriteContra,
+       some .arraysReadOverWrite1, some .arraysExt],
+     Array.mk [some .instantiate, some .skolemize, some .skolemIntro, some .alphaEquiv,
+       some .betaReduce, some .existsElim, some .gen, some .quantVarReordering,
+       some .quantUnusedVars, some .quantMergePrenex, some .quantMiniscopeAnd,
+       some .quantMiniscopeOr, some .quantMiniscopeIte, some .quantVarElimEq, some .quantDtSplit],
+     Array.mk [some .dtSplit, some .dtInjective, some .dtClash, some .dtCollapseSelector,
+       some .dtCollapseTester, some .dtCollapseUpdater, some .dtCycle, some .dtTesterSplit,
+       some .dtConsEq, some .dtUpdaterElim],
+     Array.mk [some .stringLengthPos, some .stringLengthNonEmpty, some .stringCodeInj,
+       some .stringSeqUnitInj, some .stringDecompose, some .stringExt, some .stringConcatEq,
+       some .stringReduction, some .reUnfoldPos, some .reUnfoldNeg]]).getD
+    (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
 
 end
 

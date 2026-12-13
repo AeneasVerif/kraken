@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # ARiSCA `ar_apply` Loop 4 Helpers & Exit Handler (`Arisca.Proofs.Poly.ApplySubst`)
@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. Pure Helpers & Array Focus Wrappers -/
 
-public theorem polyEval_range_congr (nOut : Nat) (σ : Nat → Bool)
+private theorem polyEval_range_congr (nOut : Nat) (σ : Nat → Bool)
     (p1 p2 m1 m2 : List (BitVec 32)) (l1 l2 h1 h2 : List (BitVec 64)) (lo n : Nat)
     (h : ∀ k < n, termEval nOut σ p1 m1 l1 h1 (lo + k) = termEval nOut σ p2 m2 l2 h2 (lo + k)) :
     polyEvalRange nOut σ p1 m1 l1 h1 lo n = polyEvalRange nOut σ p2 m2 l2 h2 lo n := by

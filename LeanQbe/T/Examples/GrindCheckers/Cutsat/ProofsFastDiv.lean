@@ -30,19 +30,13 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
 private theorem fdv_sep_r3 {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := by fperm h
 
 private theorem fdv_sep_cmf_fcm {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fdv_sep_fcm_cmf {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := by fperm h
 
 private theorem fdv_sep_cmf_mfc {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ C ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fdv_sep_mfc_cmf {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ C ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ C ⋆ (A ⋆ R)) m := by fperm h
 
 /-! ## 1. Pure Signed-Division & Shared Neg-Join Combinator -/
 
@@ -703,7 +697,7 @@ public theorem lia_ceildiv_fast_wp (Γ : Env) :
                 have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
                 refine hVRec (v + 1#64, ()) m' (by dsimp only; omega)
                   ⟨fsV.set (nFacts * stride + 3 + v.toNat) qVal,
-                    by simp [hfsVLen], fdv_sep_fcm_cmf hm', by omega, ?_, ?_, ?_⟩
+                    by simp [hfsVLen], (by fperm hm'), by omega, ?_, ?_, ?_⟩
                 · intro idx hidx
                   rw [decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq
                     (by rw [Nat.add_assoc]; exact Nat.le_add_right _ _) idx hidx]
@@ -729,7 +723,7 @@ public theorem lia_ceildiv_fast_wp (Γ : Env) :
                   hVPres (fun u hu => hVdiv u (by omega))
                   (fdv_sep_cmf_mfc hmV) (hFail0 fsV mV hfsVLen hmV) ?_
                 intro ms' fs' m' hms'Len hfs'Len hm' hms'Eq hFPres hFholds
-                refine hQ 1#64 ms' fs' m' (Or.inr rfl) hms'Len (by omega) (fdv_sep_mfc_cmf hm')
+                refine hQ 1#64 ms' fs' m' (Or.inr rfl) hms'Len (by omega) ((by fperm hm'))
                   fun _ => ?_
                 have hoffN : (ms[48 / 8]'(by omega) + 2#64).toNat = off0 + 2 := by
                   rw [hms6]; exact bv64_add_k_toNat _ 2 (by omega)

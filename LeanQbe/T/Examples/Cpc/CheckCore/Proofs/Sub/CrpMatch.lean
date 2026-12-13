@@ -211,15 +211,6 @@ private theorem lawfulBEqNodeOp : LawfulBEq NodeOp where
       ((congrArg NodeOp.ofNat hidx).trans (NodeOp.ofNat_ctorIdx b))
   rfl {a} := by change decide (a.ctorIdx = a.ctorIdx) = true; simp
 
-private theorem isBinderNodeOp_eq_true_iff (op : NodeOp) :
-    isBinderNodeOp op = true ↔ op = .forallOp ∨ op = .existsOp ∨ op = .lambdaOp := by
-  unfold isBinderNodeOp
-  split
-  · exact ⟨fun _ => Or.inl rfl, fun _ => rfl⟩
-  · exact ⟨fun _ => Or.inr (Or.inl rfl), fun _ => rfl⟩
-  · exact ⟨fun _ => Or.inr (Or.inr rfl), fun _ => rfl⟩
-  · exact ⟨fun h => Bool.noConfusion h, fun h => by rcases h with h | h | h <;> contradiction⟩
-
 private abbrev NodeOpTypingProps (d : DagView) (nid : Nat) (nr : NodeRec) (guardT : Bool) : Prop :=
   (nr.ar = .inline1 → ∃ op, NodeOp.ofUInt16? nr.op = some op ∧
     ∃ pref, pref.size = nid ∧ (∀ j (hj : j < pref.size), (pref[j]'hj).sort = d.nodeSortExt j) ∧
@@ -337,7 +328,7 @@ private theorem node_opTyping_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
                exact ⟨op, hop, pref, hpsz, hprefSort, hchk⟩))
         · simp only [har] at hv0
           have hnb : isBinderNodeOp op = false := Bool.eq_false_iff.mpr fun h => by
-            rcases (isBinderNodeOp_eq_true_iff op).mp h with rfl | rfl | rfl
+            rcases (Wire.isBinderNodeOp_eq_true_iff op).mp h with rfl | rfl | rfl
             · exact hnf hopCode.symm
             · exact hne hopCode.symm
             · exact hnl hopCode.symm
@@ -501,34 +492,6 @@ private def crpOpNeg (prof : Nat) : BitVec 32 :=
 private def crpOpMul (prof : Nat) : BitVec 32 :=
   if prof = 0 then 0x4B#32 else if prof = 1 then 0x24#32 else 0x37#32
 
-private theorem stackVals_pop {α : Type} (f : BitVec 32 → α) (stk : List (BitVec 32))
-    {sp : Nat} (hsp : sp < stk.length) :
-    ((stk.take (sp + 1)).map f).reverse = f (stk[sp]'hsp) :: ((stk.take sp).map f).reverse := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hsp, Option.toList_some,
-    List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
-    List.singleton_append]
-
-private theorem take_set_self_loc {α : Type} (stk : List α) {sp : Nat} (a : α)
-    (hsp : sp < stk.length) : (stk.set sp a).take (sp + 1) = stk.take sp ++ [a] := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_set]; omega
-  · intro i hi1 hi2
-    simp only [List.length_take, List.length_set] at hi1; rw [List.getElem_take]
-    by_cases hlt : i < sp
-    · rw [List.getElem_set_ne (by omega),
-        List.getElem_append_left (by simp [List.length_take]; omega), List.getElem_take]
-    · have heq : i = sp := by omega
-      subst heq
-      rw [List.getElem_set_self, List.getElem_append_right (by simp [List.length_take]; omega)]
-      simp [List.length_take, Nat.min_eq_left (Nat.le_of_lt hsp)]
-
-private theorem take_set_pair_loc {α : Type} (stk : List α) {sp : Nat} (a b : α)
-    (hsp : sp + 1 < stk.length) :
-    ((stk.set sp a).set (sp + 1) b).take (sp + 2) = stk.take sp ++ [a, b] := by
-  have h1 := take_set_self_loc (stk.set sp a) (sp := sp + 1) b (by rw [List.length_set]; exact hsp)
-  have h2 := take_set_self_loc stk (sp := sp) a (by omega)
-  rw [h1, h2, List.append_assoc]; rfl
-
 private noncomputable def CrpEvalEq {α : Type} [Ring α] (val : Nat → α)
     (ctx : CommRing.Context α) (insts : List (BitVec 64)) (t1 : Nat) (t2? : Option Nat)
     (sp rpos : Nat) (stkWs : List (BitVec 32)) : Prop :=
@@ -673,45 +636,77 @@ by
       rcases (by omega : prof = 0 ∨ prof = 1 ∨ prof = 2) with rfl | rfl | rfl <;>
         rcases hopC with rfl | rfl | rfl
       all_goals
-        have hopWEq : opW = _ := Option.some.inj hopW.symm; subst hopWEq
         simp only [↓reduceIte, Nat.one_ne_zero, show ¬ (2 = 0) by decide,
           show ¬ (2 = 1) by decide, show ¬ (3 = 2) by decide, show ¬ (5 = 2) by decide,
           show ¬ (5 = 3) by decide] at hsort hwnrOp ⊢
+      · obtain rfl : opW = .bvadd := Option.some.inj (hopW.symm.trans (by decide))
         unfold checkOpTypingB at hchk
         simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
           hprefS _ ha0P, hprefS _ ha1P, hsort] at hchk
-      · cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
+        cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
         simp only [allEqSort, Bool.and_true, beq_iff_eq] at hchk; rcases hchk with ⟨hs1, rfl⟩
         exact ⟨rfl, hs1, fun _ v h => (h.2 _ htid wnr hwnr hsort).2.1 hAr hwnrOp,
           (fun h => nomatch h), (fun h => nomatch h)⟩
-      · cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
+      · obtain rfl : opW = .bvsub := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort] at hchk
+        cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
         cases hs1 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a1.toNat <;> simp [hs1] at hchk
         rcases hchk with ⟨rfl, ⟨⟩⟩
         exact ⟨rfl, rfl, fun _ v h => (h.2 _ htid wnr hwnr hsort).2.2.1 hAr hwnrOp,
           (fun h => nomatch h), (fun h => nomatch h)⟩
-      · cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
+      · obtain rfl : opW = .bvmul := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort] at hchk
+        cases hs0 : (⟨p, c⟩ : DagView).nodeSortExt wnr.a0.toNat <;> simp [hs0] at hchk
         simp only [allEqSort, Bool.and_true, beq_iff_eq] at hchk; rcases hchk with ⟨hs1, rfl⟩
         exact ⟨rfl, hs1, fun _ v h => (h.2 _ htid wnr hwnr hsort).2.2.2.1 hAr hwnrOp,
           (fun h => nomatch h), (fun h => nomatch h)⟩
-      · simp only [List.length_cons, List.length_nil, allEqSort, Bool.and_true,
+      · obtain rfl : opW = .intAdd := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          List.length_cons, List.length_nil, allEqSort, Bool.and_true,
           Bool.and_eq_true, beq_iff_eq] at hchk
         exact ⟨hchk.1.2.1, hchk.1.2.2, (fun h => nomatch h),
           fun _ v h => (h.2 _ htid wnr hwnr).2.1 hAr hwnrOp, (fun h => nomatch h)⟩
-      · simp only [Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hchk
+      · obtain rfl : opW = .intSub := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hchk
         exact ⟨hchk.1, hchk.2, (fun h => nomatch h),
           fun _ v h => (h.2 _ htid wnr hwnr).2.2.1 hAr hwnrOp, (fun h => nomatch h)⟩
-      · simp only [List.length_cons, List.length_nil, allEqSort, Bool.and_true,
+      · obtain rfl : opW = .intMul := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          List.length_cons, List.length_nil, allEqSort, Bool.and_true,
           Bool.and_eq_true, beq_iff_eq] at hchk
         exact ⟨hchk.1.2.1, hchk.1.2.2, (fun h => nomatch h),
           fun _ v h => (h.2 _ htid wnr hwnr).2.2.2.1 hAr hwnrOp, (fun h => nomatch h)⟩
-      · simp only [List.length_cons, List.length_nil, allEqSort, Bool.and_true,
+      · obtain rfl : opW = .realAdd := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          List.length_cons, List.length_nil, allEqSort, Bool.and_true,
           Bool.and_eq_true, beq_iff_eq] at hchk
         exact ⟨hchk.1.2.1, hchk.1.2.2, (fun h => nomatch h), (fun h => nomatch h),
           fun _ _ _ _ rv h => (h.2.2 _ htid wnr hwnr).2.2.1 hAr hwnrOp⟩
-      · simp only [Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hchk
+      · obtain rfl : opW = .realSub := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hchk
         exact ⟨hchk.1, hchk.2, (fun h => nomatch h), (fun h => nomatch h),
           fun _ _ _ _ rv h => (h.2.2 _ htid wnr hwnr).2.2.2.1 hAr hwnrOp⟩
-      · simp only [List.length_cons, List.length_nil, allEqSort, Bool.and_true,
+      · obtain rfl : opW = .realMul := Option.some.inj (hopW.symm.trans (by decide))
+        unfold checkOpTypingB at hchk
+        simp only [List.map_cons, List.map_nil, ha0P, ha1P, ↓reduceDIte,
+          hprefS _ ha0P, hprefS _ ha1P, hsort,
+          List.length_cons, List.length_nil, allEqSort, Bool.and_true,
           Bool.and_eq_true, beq_iff_eq] at hchk
         exact ⟨hchk.1.2.1, hchk.1.2.2, (fun h => nomatch h), (fun h => nomatch h),
           fun _ _ _ _ rv h => (h.2.2 _ htid wnr hwnr).2.2.2.2.1 hAr hwnrOp⟩
@@ -762,7 +757,7 @@ private theorem crpStackSem_init_single (d : DagView) (prof : Nat) (vmapTids : L
   crpStackSem_of_ring fun _ _ _ => by
     unfold CrpEvalEq
     rw [show (stkWs.set 0 t1).take 1 = [t1] by
-          simpa using take_set_self_loc stkWs (sp := 0) t1 (by omega),
+          simpa using cpc_list_take_set_self stkWs (sp := 0) t1 (by omega),
       List.drop_length]; rfl
 
 private theorem crpStackSem_init_sub (d : DagView) (prof : Nat) (vmapTids : List UInt32)
@@ -774,7 +769,7 @@ private theorem crpStackSem_init_sub (d : DagView) (prof : Nat) (vmapTids : List
   crpStackSem_of_ring fun _ _ _ => by
     unfold CrpEvalEq
     rw [show ((stkWs.set 0 t1).set 1 t2).take 2 = [t1, t2] by
-          simpa using take_set_pair_loc stkWs (sp := 0) t1 t2 (by omega),
+          simpa using cpc_list_take_set_pair stkWs (sp := 0) t1 t2 (by omega),
       List.drop_eq_getElem_cons (by omega), hlast,
       show insts.length - 1 + 1 = insts.length by omega, List.drop_length]; rfl
 
@@ -813,7 +808,7 @@ private theorem crpStackSem_step_var {d : DagView} {prof : Nat} {cert : List UIn
           (((stkWs.take sp).map fun w => val w.toNat).reverse) := by
       unfold CommRing.rpnStepK; dsimp only; rw [hland, hshr]; rfl
     rw [hstep, hctxV _ (by simpa [auxVmapTids] using hargLt), hvmapAt,
-      ← stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
+      ← cpc_stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
   exact crpStackSem_map hprof (fun _ v c _ => hgen v c) (fun _ v c _ => hgen v c)
     (fun _ _ _ _ rv c _ => hgen rv c) hsem
 
@@ -855,7 +850,7 @@ private theorem crpStackSem_step_const {d : DagView} {prof : Nat} {vmapTids : Li
       rw [← hv, Nat.mul_one, hd]; unfold CommRing.rpnStepK; dsimp only; rw [hland, hshr]
       exact congrArg (· :: rest) (CommRing.denoteInt56K_eq_intCast arg.toNat harg56)
     rw [List.drop_eq_getElem_cons hrpos, crpEvalList, hst,
-      ← stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
+      ← cpc_stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
   refine crpStackSem_map hprof (fun hp0 val ctx hhom _ => ?_) (fun hp1 val ctx hhom _ => ?_)
     (fun _ R _ iv rv ctx hhom _ => ?_) hsem
   · rw [ite_eq_left hp0] at hcBody
@@ -892,11 +887,11 @@ private theorem crpStackSem_step_neg {d : DagView} {prof : Nat} {vmapTids : List
       CrpEvalEq val ctx insts t1 t2? (sp + 1) (rpos + 1) stkWs →
       CrpEvalEq val ctx insts t1 t2? (sp + 1) rpos (stkWs.set sp c0) := by
     intro α _ val ctx hneg hE; unfold CrpEvalEq at hE ⊢
-    rw [List.drop_eq_getElem_cons hrpos, crpEvalList, hw4, take_set_self_loc stkWs c0 hsp,
+    rw [List.drop_eq_getElem_cons hrpos, crpEvalList, hw4, cpc_list_take_set_self stkWs c0 hsp,
       List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
       List.singleton_append, show CommRing.rpnStepK ctx 4 (val c0.toNat :: _) =
         (- val c0.toNat) :: _ from rfl, ← hneg,
-      ← stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
+      ← cpc_stackVals_pop (fun u => val u.toNat) stkWs hsp]; exact hE
   exact crpStackSem_map hprof (fun hp0 v c hh _ => hgen v c (hneg0 hp0 v hh))
     (fun hp1 v c hh _ => hgen v c (hneg1 hp1 v hh))
     (fun hp2 R _ iv rv c hh _ => hgen rv c (hneg2 hp2 R iv rv hh)) hsem
@@ -930,10 +925,10 @@ private theorem crpStackSem_step_bin {d : DagView} {prof opCode : Nat} {vmapTids
         (if opCode = 2 then a + b else if opCode = 3 then a - b else a * b) :: rest := by
       intro a b rest; rcases hopC with rfl | rfl | rfl <;> rfl
     rw [List.drop_eq_getElem_cons hrpos, crpEvalList, hwOp,
-      take_set_pair_loc stkWs c0.toBitVec c1.toBitVec hsp2, List.map_append]
+      cpc_list_take_set_pair stkWs c0.toBitVec c1.toBitVec hsp2, List.map_append]
     simp only [List.map_cons, List.map_nil, List.reverse_append, List.reverse_cons,
       List.reverse_nil, List.nil_append, List.cons_append, UInt32.toNat_toBitVec]
-    rw [hstep, ← hbin, ← stackVals_pop (fun u => val u.toNat) stkWs (by omega)]; exact hE
+    rw [hstep, ← hbin, ← cpc_stackVals_pop (fun u => val u.toNat) stkWs (by omega)]; exact hE
   exact crpStackSem_map hprof (fun hp0 v c hh _ => hgen v c (hbin0 hp0 v hh))
     (fun hp1 v c hh _ => hgen v c (hbin1 hp1 v hh))
     (fun hp2 R _ iv rv c hh _ => hgen rv c (hbin2 hp2 R iv rv hh)) hsem

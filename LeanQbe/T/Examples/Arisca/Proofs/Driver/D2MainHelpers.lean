@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainBase
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 
 /-!
 # Apply & Flip Helpers for `n_main` Loop (`Arisca.Proofs.Driver.D2MainHelpers`)
@@ -197,7 +197,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
         tMem sR dR.tm0 dR.tm1 dR.ts0 dR.tl0 dR.th0 dR.ts1 dR.tl1 dR.th1 dR.pool0 dR.pool1 ⋆
         qMem sR dR.qm dR.qs dR.ql dR.qh dR.ix dR.ix2 dR.bx dR.vqOff dR.vq dR.vqSkip ⋆
         Rapply ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mR := by
-      rw [arena_unpack_apply, d2_rsMem_unpack, d2_rs_split_at hoff_m hoff_l hoff_h] at hmR_ar
+      rw [arena_unpack_apply, rsMem_unpack, rs_split_at hoff_m hoff_l hoff_h] at hmR_ar
       rw [hcm, hcl, hch, hcp,
         show s1'.rs_m = sR.rs_m by rw [hsR], show s1'.rs_l = sR.rs_l by rw [hsR],
         show s1'.rs_h = sR.rs_h by rw [hsR], show s1'.rs_pool = sR.rs_pool by rw [hsR]]
@@ -219,7 +219,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
       (fun ρ => by
         rw [hsym_val, hcnr, hrsm_eq, hrsl_eq, hrsh_eq, hrsp_eq]
         simp only [hfl0, ne_eq, not_true_eq_false, ↓reduceIte]
-        exact d2_curRRep_of_rulesRep_drop (hRep ρ).2 hv_lt2 hv_ne)
+        exact curRRep_of_rulesRep_drop (hRep ρ).2 hv_lt2 hv_ne)
       (fun r hr => by
         rw [hcnr] at hr
         have hdrop : (dR.rsM.drop off).getD r 0#32 = dR.rsM.getD (off + r) 0#32 := by
@@ -234,7 +234,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
         exact hOkRs (off + r) (by rw [← hrsn_eq]; omega))
       (by
         rw [hcnr, hrsm_eq, hrsp_eq]
-        have h1 := d2_monoTotalWords_drop_le (pool := d0.rsPool) (rsM := d0.rsM)
+        have h1 := monoTotalWords_drop_le (pool := d0.rsPool) (rsM := d0.rsM)
           (off := off) (cnt := (t.ruleN.getD v.toNat 0#32).toNat) (n := s2.rs_n.toNat)
           (by rw [← hrsn_eq]; omega)
         omega)
@@ -339,7 +339,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
           (cmArena_apply_r2_repack hsR hsB hcm hcl hch hcp
             hrsM hrsL hrsH hrsP hrm hrl hrh hrm2 hrl2 hrh2 hrp hmB))
 
-public theorem flip_cur_bundle {nOut : Nat} {g : Aig} {bindArr : List (BitVec 32)}
+private theorem flip_cur_bundle {nOut : Nat} {g : Aig} {bindArr : List (BitVec 32)}
     {v : BitVec 32} {mlo mhi nl nh : BitVec 64}
     {rpool rm : List (BitVec 32)} {rl rh : List (BitVec 64)}
     (hm : MasksOk nOut mlo mhi)

@@ -318,9 +318,10 @@ private theorem concreteOptMod_PModuleOk : PModuleOk concreteSpec concreteOptMod
   have hadd : splitDot "Nat.add" = ["Nat", "add"] := by decide
   have heq : splitDot "Nat.decEq" = ["Nat", "decEq"] := by decide
   have hev1 : primP "Nat.add" [.nat n, .nat 0] = some (.nat n) := by
-    dsimp only [primP]; rw [hadd]; change some (PVal.nat (n + 0)) = _; rw [Nat.add_zero]
+    dsimp only [primP, classifyPrim]; rw [hadd]; change some (PVal.nat (n + 0)) = _
+    rw [Nat.add_zero]
   have hev2 : primP "Nat.decEq" [.nat n, .nat n] = some (.bits 8 1#8) := by
-    dsimp only [primP]; rw [heq]; change some (PVal.bool (n == n)) = _
+    dsimp only [primP, classifyPrim]; rw [heq]; change some (PVal.bool (n == n)) = _
     rw [beq_self_eq_true]; rfl
   rw [PWp.eq_1, PVal.wp.eq_10, show ρ4.evalArgs [.var 3, .var 4] = some [.nat n, .nat 0] from rfl]
   dsimp only

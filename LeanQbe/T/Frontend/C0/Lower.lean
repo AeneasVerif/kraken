@@ -356,7 +356,9 @@ mutual
     | .unary .pos sub =>
       lowerExpr ctx env sub fun ty a =>
         let pty := intPromote ty
-        convertVal ctx.layout ty pty a (k pty)
+        convertVal ctx.layout ty pty a fun pa => do
+          propagateRo a pa
+          k pty pa
     | .unary .neg sub =>
       lowerExpr ctx env sub fun ty a => do
         let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
@@ -364,14 +366,20 @@ mutual
         else
           let pty := intPromote rty
           convertVal ctx.layout rty pty a fun pa => do
+            propagateRoOnly a pa
             let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout pty)
-            emitOp1 lt [lt] (.neg lt) [pa] "neg" (k pty)
+            emitOp1 lt [lt] (.neg lt) [pa] "neg" fun res => do
+              propagateRoOnly pa res
+              k pty res
     | .unary .bitnot sub =>
       lowerExpr ctx env sub fun ty a =>
         let pty := intPromote ty
         convertVal ctx.layout ty pty a fun pa => do
+          propagateRoOnly a pa
           let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout pty)
-          emitOp1 lt [lt] (.not lt) [pa] "bnot" (k pty)
+          emitOp1 lt [lt] (.not lt) [pa] "bnot" fun res => do
+            propagateRoOnly pa res
+            k pty res
     | .unary .lognot sub =>
       lowerExpr ctx env sub fun ty a =>
         convertVal ctx.layout ty .bool a fun ba =>
@@ -481,10 +489,12 @@ mutual
       recordGroup "ternary_join" s!"tern_{jLbl}" [jVar]
       let thnCode ← lowerExpr ctx env thn fun t1 a1 =>
         convertVal ctx.layout t1 resTy a1 (isNullConst := isNullPtrConst thn) fun ca => do
+          propagateRo a1 ca
           propagateRo ca (.var jVar.id lt)
           pure (.jump jLbl [lt] [ca])
       let elsCode ← lowerExpr ctx env els fun t2 a2 =>
         convertVal ctx.layout t2 resTy a2 (isNullConst := isNullPtrConst els) fun ca => do
+          propagateRo a2 ca
           propagateRo ca (.var jVar.id lt)
           pure (.jump jLbl [lt] [ca])
       let joinBody ← k resTy (.var jVar.id lt)
@@ -562,10 +572,17 @@ mutual
           convertVal ctx.layout rt1 p1 a1 fun ca1 =>
             convertVal ctx.layout rt2 p2 a2 fun ca2 =>
               convertVal ctx.layout p2 p1 ca2 fun shiftAmt => do
+                propagateRoOnly a1 ca1
+                propagateRoOnly a2 ca2
+                propagateRoOnly ca2 shiftAmt
                 let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout p1)
                 let code := if op == .shl then OpCode.shl lt
                             else if isSignedInt p1 then OpCode.ashr lt else OpCode.lshr lt
-                emitOp1 lt [lt, lt] code [ca1, shiftAmt] "sh" (k p1)
+                emitOp1 lt [lt, lt] code [ca1, shiftAmt] "sh" fun res => do
+                  if roPreservingBinOp op then
+                    propagateRoOnly ca1 res
+                    propagateRoOnly shiftAmt res
+                  k p1 res
         | _, _, _ =>
           let cty ← MonadExcept.ofExcept (usualArithType rt1 rt2)
           convertVal ctx.layout rt1 cty a1 fun ca1 =>
@@ -588,20 +605,25 @@ mutual
                 let n := intBitWidth cty
                 let lt := Ty.bits n
                 let propIntRo (res : LArg) : LowerM LExpr := do
-                  propagateRoOnly ca1 res
-                  propagateRoOnly ca2 res
+                  if roPreservingBinOp op then
+                    propagateRoOnly a1 res
+                    propagateRoOnly a2 res
+                    propagateRoOnly ca1 res
+                    propagateRoOnly ca2 res
                   k cty res
                 match op with
                 | .add => emitOp1 lt [lt, lt] (.add lt) [ca1, ca2] "add" propIntRo
                 | .sub => emitOp1 lt [lt, lt] (.sub lt) [ca1, ca2] "sub" propIntRo
-                | .mul => emitOp1 lt [lt, lt] (.mul lt) [ca1, ca2] "mul" (k cty)
+                | .mul => emitOp1 lt [lt, lt] (.mul lt) [ca1, ca2] "mul" propIntRo
                 | .bitand => emitOp1 lt [lt, lt] (.and lt) [ca1, ca2] "and" propIntRo
                 | .bitor => emitOp1 lt [lt, lt] (.or lt) [ca1, ca2] "or" propIntRo
                 | .bitxor => emitOp1 lt [lt, lt] (.xor lt) [ca1, ca2] "xor" propIntRo
                 | .div =>
-                  emitOp1 lt [lt, lt] (if signed then .sdiv n else .udiv n) [ca1, ca2] "div" (k cty)
+                  emitOp1 lt [lt, lt] (if signed then .sdiv n else .udiv n) [ca1, ca2]
+                    "div" propIntRo
                 | .mod =>
-                  emitOp1 lt [lt, lt] (if signed then .srem n else .urem n) [ca1, ca2] "rem" (k cty)
+                  emitOp1 lt [lt, lt] (if signed then .srem n else .urem n) [ca1, ca2]
+                    "rem" propIntRo
                 | _ =>
                   let cmpOp ← MonadExcept.ofExcept (cmpOpOf op signed)
                   emitOp1 .bool [lt, lt] (.cmp cmpOp lt) [ca1, ca2] "cmp" (k .bool)
@@ -738,17 +760,32 @@ mutual
   private partial def lowerCallExpr (ctx : LowerCtx) (env : LocalEnv)
       (fn : String) (args : List Expr)
       (k : List (C0Type × LArg) → LowerM LExpr) : LowerM LExpr := do
+    let propRo (srcs dsts : List LArg) : LowerM Unit := do
+      for s in srcs do
+        for d in dsts do
+          propagateRoOnly s d
+    let checkStorePtr (vp : LArg) : LowerM Unit := do
+      let st ← get
+      if isRoLArg st vp then
+        throw "cannot modify read-only '.rodata' / 'const' target"
+      if let .var id _ := vp then
+        if let some pIdx := st.paramLVarToIdx.get? id then
+          modify fun s => { s with mutatedParamIdxs := s.mutatedParamIdxs.insert pIdx }
     let unaryBit (w : Nat) (mkOp : OpCode [.bits w] [.bits w]) (nm : String) (x : Expr) :=
       let cty := C0Type.int false w
       let ty := Ty.bits w
       lowerCallArgs ctx env [cty] [x] fun
-        | [(_, vx)] => emitOp1 ty [ty] mkOp [vx] nm fun r => k [(cty, r)]
+        | [(_, vx)] => emitOp1 ty [ty] mkOp [vx] nm fun r => do
+          propagateRoOnly vx r
+          k [(cty, r)]
         | _ => pure .hlt
     let binBit (w : Nat) (mkOp : OpCode [.bits w, .bits w] [.bits w]) (nm : String) (x y : Expr) :=
       let cty := C0Type.int false w
       let ty := Ty.bits w
       lowerCallArgs ctx env [cty, cty] [x, y] fun
-        | [(_, vx), (_, vy)] => emitOp1 ty [ty, ty] mkOp [vx, vy] nm fun r => k [(cty, r)]
+        | [(_, vx), (_, vy)] => emitOp1 ty [ty, ty] mkOp [vx, vy] nm fun r => do
+          propRo [vx, vy] [r]
+          k [(cty, r)]
         | _ => pure .hlt
     match fn, args with
     | "c0_rotl32", [x, s] => binBit 32 (.rotl i32) "rotl" x s
@@ -765,56 +802,86 @@ mutual
       lowerCallArgs ctx env [.u64, .u64, .bool] [a, b, cin] fun
         | [(_, va), (_, vb), (_, vc)] =>
           emitOp [i64, .bool] [i64, i64, .bool] (.addc 64) [va, vb, vc] "addc" fun
-            | [s, c] => k [(.u64, s), (.bool, c)] | _ => pure .hlt
+            | [s, c] => do
+              propRo [va, vb, vc] [s, c]
+              k [(.u64, s), (.bool, c)]
+            | _ => pure .hlt
         | _ => pure .hlt
     | "c0_subb64", [a, b, bin] =>
       lowerCallArgs ctx env [.u64, .u64, .bool] [a, b, bin] fun
         | [(_, va), (_, vb), (_, vb0)] =>
           emitOp [i64, .bool] [i64, i64, .bool] (.subb 64) [va, vb, vb0] "subb" fun
-            | [d, bOut] => k [(.u64, d), (.bool, bOut)] | _ => pure .hlt
+            | [d, bOut] => do
+              propRo [va, vb, vb0] [d, bOut]
+              k [(.u64, d), (.bool, bOut)]
+            | _ => pure .hlt
         | _ => pure .hlt
     | "c0_umul128", [a, b] =>
       lowerCallArgs ctx env [.u64, .u64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp [i64, i64] [i64, i64] (.umulw 64) [va, vb] "umul" fun
-            | [lo, hi] => k [(.u64, lo), (.u64, hi)] | _ => pure .hlt
+            | [lo, hi] => do
+              propRo [va, vb] [lo, hi]
+              k [(.u64, lo), (.u64, hi)]
+            | _ => pure .hlt
         | _ => pure .hlt
     | "c0_f64_to_bits", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
-        | [(_, vd)] => emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [vd] "f2b" fun r => k [(.u64, r)]
+        | [(_, vd)] =>
+          emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [vd] "f2b" fun r => do
+            propagateRoOnly vd r
+            k [(.u64, r)]
         | _ => pure .hlt
     | "c0_bits_to_f64", [u] =>
       lowerCallArgs ctx env [.u64] [u] fun
-        | [(_, vu)] => emitOp1 f64 [i64] (.bitcast i64 f64 rfl) [vu] "b2f" fun r => k [(.f64, r)]
+        | [(_, vu)] =>
+          emitOp1 f64 [i64] (.bitcast i64 f64 rfl) [vu] "b2f" fun r => do
+            propagateRoOnly vu r
+            k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_abs", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
-        | [(_, vd)] => emitOp1 f64 [f64] (.fabs f64) [vd] "fabs" fun r => k [(.f64, r)]
+        | [(_, vd)] =>
+          emitOp1 f64 [f64] (.fabs f64) [vd] "fabs" fun r => do
+            propagateRoOnly vd r
+            k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_sqrt", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
-        | [(_, vd)] => emitOp1 f64 [f64] (.fsqrt f64) [vd] "fsqrt" fun r => k [(.f64, r)]
+        | [(_, vd)] =>
+          emitOp1 f64 [f64] (.fsqrt f64) [vd] "fsqrt" fun r => do
+            propagateRoOnly vd r
+            k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_fma", [a, b, c] =>
       lowerCallArgs ctx env [.f64, .f64, .f64] [a, b, c] fun
         | [(_, va), (_, vb), (_, vc)] =>
-          emitOp1 f64 [f64, f64, f64] (.ffma f64) [va, vb, vc] "ffma" fun r => k [(.f64, r)]
+          emitOp1 f64 [f64, f64, f64] (.ffma f64) [va, vb, vc] "ffma" fun r => do
+            propRo [va, vb, vc] [r]
+            k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_min", [a, b] =>
       lowerCallArgs ctx env [.f64, .f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 .bool [f64, f64] (.fcmp .lt f64) [va, vb] "flt" fun c =>
-            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmin" fun r => k [(.f64, r)]
+            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmin" fun r => do
+              propRo [va, vb] [r]
+              k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_max", [a, b] =>
       lowerCallArgs ctx env [.f64, .f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 .bool [f64, f64] (.fcmp .gt f64) [va, vb] "fgt" fun c =>
-            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmax" fun r => k [(.f64, r)]
+            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmax" fun r => do
+              propRo [va, vb] [r]
+              k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_to_u64_sat", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
-        | [(_, vd)] => emitF64ToU64Sat vd fun r => k [(.u64, r)] | _ => pure .hlt
+        | [(_, vd)] => emitF64ToU64Sat vd fun r => do
+          propagateRoOnly vd r
+          k [(.u64, r)]
+        | _ => pure .hlt
     | "c0_prefetch0", [p] =>
       lowerCallArgs ctx env [.ptr .void] [p] fun
         | [(_, vp)] => emitOp [] [i64] (.prefetch .t0) [vp] "pf0" fun _ => k []
@@ -830,46 +897,61 @@ mutual
         | [(_, vx)] =>
           emitOp1 (Ty.vec 1 f64) [f64, f64] (.mkpair f64 f64) [vx, vx] "v2splat" fun v2 =>
             emitOp1 (Ty.vec 2 f64) [Ty.vec 1 f64, Ty.vec 1 f64]
-              (.mkpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [v2, v2] "v4splat" fun r =>
+              (.mkpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [v2, v2] "v4splat" fun r => do
+                propagateRoOnly vx r
                 k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_loadu", [p] =>
       lowerCallArgs ctx env [.ptr .f64] [p] fun
-        | [(_, vp)] => emitLoad (Ty.vec 2 f64) vp "v4ld" fun r => k [(.v4f64, r)]
+        | [(_, vp)] => emitLoad (Ty.vec 2 f64) vp "v4ld" fun r => do
+          propagateRoOnly vp r
+          k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_storeu", [p, v] =>
       lowerCallArgs ctx env [.ptr .f64, .v4f64] [p, v] fun
-        | [(_, vp), (_, vv)] => emitStore (Ty.vec 2 f64) vv vp (k [])
+        | [(_, vp), (_, vv)] => do
+          checkStorePtr vp
+          emitStore (Ty.vec 2 f64) vv vp (k [])
         | _ => pure .hlt
     | "c0_v4f64_add", [a, b] =>
       lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fadd (Ty.vec 2 f64))
-            [va, vb] "v4add" fun r => k [(.v4f64, r)]
+            [va, vb] "v4add" fun r => do
+              propRo [va, vb] [r]
+              k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_sub", [a, b] =>
       lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fsub (Ty.vec 2 f64))
-            [va, vb] "v4sub" fun r => k [(.v4f64, r)]
+            [va, vb] "v4sub" fun r => do
+              propRo [va, vb] [r]
+              k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_mul", [a, b] =>
       lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fmul (Ty.vec 2 f64))
-            [va, vb] "v4mul" fun r => k [(.v4f64, r)]
+            [va, vb] "v4mul" fun r => do
+              propRo [va, vb] [r]
+              k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_fma", [a, b, c] =>
       lowerCallArgs ctx env [.v4f64, .v4f64, .v4f64] [a, b, c] fun
         | [(_, va), (_, vb), (_, vc)] =>
           emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64]
-            (.ffma (Ty.vec 2 f64)) [va, vb, vc] "v4fma" fun r => k [(.v4f64, r)]
+            (.ffma (Ty.vec 2 f64)) [va, vb, vc] "v4fma" fun r => do
+              propRo [va, vb, vc] [r]
+              k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_abs", [a] =>
       lowerCallArgs ctx env [.v4f64] [a] fun
         | [(_, va)] =>
           emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64] (.fabs (Ty.vec 2 f64))
-            [va] "v4abs" fun r => k [(.v4f64, r)]
+            [va] "v4abs" fun r => do
+              propagateRoOnly va r
+              k [(.v4f64, r)]
         | _ => pure .hlt
     | "c0_v4f64_hsum", [v] =>
       lowerCallArgs ctx env [.v4f64] [v] fun
@@ -883,7 +965,8 @@ mutual
                       | [s2, s3] =>
                         emitOp1 f64 [f64, f64] (.fadd f64) [s0, s1] "hs01" fun a01 =>
                           emitOp1 f64 [f64, f64] (.fadd f64) [s2, s3] "hs23" fun a23 =>
-                            emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum" fun r =>
+                            emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum" fun r => do
+                              propagateRoOnly vv r
                               k [(.f64, r)]
                       | _ => pure .hlt
                   | _ => pure .hlt
@@ -898,46 +981,61 @@ mutual
             emitOp1 (Ty.vec 2 f64) [Ty.vec 1 f64, Ty.vec 1 f64]
               (.mkpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [v2, v2] "v4splat" fun v4 =>
                 emitOp1 (Ty.vec 3 f64) [Ty.vec 2 f64, Ty.vec 2 f64]
-                  (.mkpair (Ty.vec 2 f64) (Ty.vec 2 f64)) [v4, v4] "v8splat" fun r =>
+                  (.mkpair (Ty.vec 2 f64) (Ty.vec 2 f64)) [v4, v4] "v8splat" fun r => do
+                    propagateRoOnly vx r
                     k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_loadu", [p] =>
       lowerCallArgs ctx env [.ptr .f64] [p] fun
-        | [(_, vp)] => emitLoad (Ty.vec 3 f64) vp "v8ld" fun r => k [(.v8f64, r)]
+        | [(_, vp)] => emitLoad (Ty.vec 3 f64) vp "v8ld" fun r => do
+          propagateRoOnly vp r
+          k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_storeu", [p, v] =>
       lowerCallArgs ctx env [.ptr .f64, .v8f64] [p, v] fun
-        | [(_, vp), (_, vv)] => emitStore (Ty.vec 3 f64) vv vp (k [])
+        | [(_, vp), (_, vv)] => do
+          checkStorePtr vp
+          emitStore (Ty.vec 3 f64) vv vp (k [])
         | _ => pure .hlt
     | "c0_v8f64_add", [a, b] =>
       lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fadd (Ty.vec 3 f64))
-            [va, vb] "v8add" fun r => k [(.v8f64, r)]
+            [va, vb] "v8add" fun r => do
+              propRo [va, vb] [r]
+              k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_sub", [a, b] =>
       lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fsub (Ty.vec 3 f64))
-            [va, vb] "v8sub" fun r => k [(.v8f64, r)]
+            [va, vb] "v8sub" fun r => do
+              propRo [va, vb] [r]
+              k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_mul", [a, b] =>
       lowerCallArgs ctx env [.v8f64, .v8f64] [a, b] fun
         | [(_, va), (_, vb)] =>
           emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64] (.fmul (Ty.vec 3 f64))
-            [va, vb] "v8mul" fun r => k [(.v8f64, r)]
+            [va, vb] "v8mul" fun r => do
+              propRo [va, vb] [r]
+              k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_fma", [a, b, c] =>
       lowerCallArgs ctx env [.v8f64, .v8f64, .v8f64] [a, b, c] fun
         | [(_, va), (_, vb), (_, vc)] =>
           emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64]
-            (.ffma (Ty.vec 3 f64)) [va, vb, vc] "v8fma" fun r => k [(.v8f64, r)]
+            (.ffma (Ty.vec 3 f64)) [va, vb, vc] "v8fma" fun r => do
+              propRo [va, vb, vc] [r]
+              k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_abs", [a] =>
       lowerCallArgs ctx env [.v8f64] [a] fun
         | [(_, va)] =>
           emitOp1 (Ty.vec 3 f64) [Ty.vec 3 f64] (.fabs (Ty.vec 3 f64))
-            [va] "v8abs" fun r => k [(.v8f64, r)]
+            [va] "v8abs" fun r => do
+              propagateRoOnly va r
+              k [(.v8f64, r)]
         | _ => pure .hlt
     | "c0_v8f64_hsum", [v] =>
       lowerCallArgs ctx env [.v8f64] [v] fun
@@ -956,7 +1054,9 @@ mutual
                                 | [s2, s3] =>
                                   emitOp1 f64 [f64, f64] (.fadd f64) [s0, s1] "hs01" fun a01 =>
                                     emitOp1 f64 [f64, f64] (.fadd f64) [s2, s3] "hs23" fun a23 =>
-                                      emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum" fun r =>
+                                      emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum"
+                                        fun r => do
+                                        propagateRoOnly vv r
                                         k [(.f64, r)]
                                 | _ => pure .hlt
                             | _ => pure .hlt

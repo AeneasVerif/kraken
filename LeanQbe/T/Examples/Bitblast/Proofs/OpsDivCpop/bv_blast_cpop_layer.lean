@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsDivCpopExterns
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_cpop_layer` (`Proofs.OpsDivCpop.bv_blast_cpop_layer`)

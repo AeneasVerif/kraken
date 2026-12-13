@@ -39,7 +39,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -617,5 +617,31 @@ public theorem parsed_node_ult {bs : List UInt8} {vars : BinTree VarEntry} {cwor
       hga, hgb, ↓reduceDIte] at hdec
     injection hdec with heq; subst heq; subst ha_eq hb_eq hewa_eq
     exact ⟨hw1, hor.1, hor.2, hewb_eq, ea, eb, hga, hgb, hget⟩
+
+public theorem drv_child_bv_ok {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
+    {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
+    {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
+    {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}
+    {nodeIdx : BitVec 32} {a aw_n : Nat} {ea : BVExpr aw_n}
+    (ha_lt : a < 4294967296) (ha_lt_ni : a < nodeIdx.toNat) (hoom0 : hdr.oom = 0#32)
+    (hinv : BlastEvalInvGen pin cfg progPtr progBytes vars cwords nodes prog hdr g
+      ab so aw ht lp nodeIdx.toNat)
+    (hni_lt : nodeIdx.toNat < cfg.n_nodes) (hga : nodes.get? a = some (.bv aw_n ea)) :
+    ∃ ha_so : a < so.length,
+      let off := so[a]'ha_so
+      off.toNat + aw_n ≤ hdr.lits_len.toNat ∧
+      SliceAigWf hdr.aig_len.toNat lp off.toNat aw_n ∧
+      SliceLitsWf g lp off.toNat aw_n ∧
+      Spec.OpsDivCpop.SliceLitsWf hdr lp off.toNat aw_n ∧
+      ∀ assign : BVExpr.Assignment,
+        SliceDenotes g (atomAssign progBytes assign) (litsSlice lp off.toNat aw_n)
+          (ea.eval assign) := by
+  obtain ⟨h0, _, h2, h3, h4, h5, h6⟩ :=
+    drv_child_bv_prep ha_lt ha_lt_ni hoom0 hinv hni_lt hga
+  have ha32 : (BitVec.ofNat 32 a).toNat = a := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt]
+  have ha_so : a < so.length := by rwa [bv32_setWidth64_toNat, ha32] at h0
+  have heq : so[a]'ha_so = so[(BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat]'h0 := by
+    rw [list_getElem_eq_getD _ 0#32, list_getElem_eq_getD _ 0#32, bv32_setWidth64_toNat, ha32]
+  exact ⟨ha_so, heq ▸ h2, heq ▸ h3, heq ▸ h4, heq ▸ h5, heq ▸ h6⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib

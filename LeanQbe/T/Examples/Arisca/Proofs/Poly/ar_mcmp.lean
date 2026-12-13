@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mcmp
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import Kraken.Separation
 
 /-!

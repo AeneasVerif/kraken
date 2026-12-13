@@ -21,8 +21,6 @@ with zero circular imports.
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -30,7 +28,7 @@ open LeanQbe.T.Frontend.C0
 /-! ## Mutually Recursive Type, Expression, Statement, and Parameter Parsers -/
 
 mutual
-  partial def parseArrayDims (baseTy : QualType) : ParserM QualType := do
+  public partial def parseArrayDims (baseTy : QualType) : ParserM QualType := do
     let mut dims : List (Option (Sum Nat CppExpr)) := []
     while ← matchSym "[" do
       if ← matchSym "]" then dims := dims ++ [none]
@@ -48,7 +46,7 @@ mutual
       | some (.inr e) => cur := QualType.plain (.arrayExpr cur e)
     pure cur
 
-  partial def parseBitWidthOpt : ParserM (Option Nat × Option CppExpr) := do
+  public partial def parseBitWidthOpt : ParserM (Option Nat × Option CppExpr) := do
     if ← matchSym ":" then
       let we ← parseExpr
       match ← tryEvalParserConstNat we with
@@ -56,7 +54,7 @@ mutual
       | none => pure (none, some we)
     else pure (none, none)
 
-  partial def parseTemplateParamList : ParserM (List TemplateParam) := do
+  public partial def parseTemplateParamList : ParserM (List TemplateParam) := do
     expectSym "<"
     if (← peekTok).kind == .sym ">" || (← peekTok).kind == .sym ">>" then
       expectTemplateClose
@@ -100,7 +98,7 @@ mutual
     expectTemplateClose
     pure params
 
-  partial def parseTemplateArgList : ParserM (List TemplateArg) := do
+  public partial def parseTemplateArgList : ParserM (List TemplateArg) := do
     expectSym "<"
     withInTemplateArgExpr true do
       if (← peekTok).kind == .sym ">" || (← peekTok).kind == .sym ">>" then
@@ -161,7 +159,7 @@ mutual
     set saved
     pure isDecl
 
-  partial def parseAnonFields (isUnion : Bool) : ParserM (List CppFieldDecl) := do
+  public partial def parseAnonFields (isUnion : Bool) : ParserM (List CppFieldDecl) := do
     expectSym "{"
     let mut fields : List CppFieldDecl := []
     while !(← matchSym "}") do
@@ -206,7 +204,7 @@ mutual
     let _ := isUnion
     pure fields
 
-  partial def parseBaseQualType : ParserM QualType := do
+  public partial def parseBaseQualType : ParserM QualType := do
     let westConst ← parseCvQuals
     let tok ← peekTok
     checkForbiddenKw tok
@@ -343,7 +341,7 @@ mutual
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
   /-- Parse function-pointer parameter types `()` / `(void)` / `(T1 [x1], T2 [x2], ...)`. -/
-  partial def parseFnPtrParamTys : ParserM (List QualType) := do
+  public partial def parseFnPtrParamTys : ParserM (List QualType) := do
     expectSym "("
     if ← matchSym ")" then return []
     if (← peekTok).kind == .kw "void" && (← peekTok 1).kind == .sym ")" then
@@ -374,7 +372,7 @@ mutual
     pure tys
 
   /-- Parse optional abstract function-pointer declarator suffix `(* [const])(Params...)`. -/
-  partial def parseTypeSuffix (start : QualType) : ParserM QualType := do
+  public partial def parseTypeSuffix (start : QualType) : ParserM QualType := do
     let mut cur := start
     while (← peekTok).kind == .sym "(" && (← peekTok 1).kind == .sym "*" do
       let absOpt ← tryBacktrack do
@@ -390,7 +388,7 @@ mutual
     pure cur
 
   /-- Try to parse a named C/C++ function-pointer declarator `(* [const] nm [[N]...])(Params)`. -/
-  partial def tryParseNamedFnPtrDecl (retTy : QualType) :
+  public partial def tryParseNamedFnPtrDecl (retTy : QualType) :
       ParserM (Option (QualType × String)) := do
     if (← peekTok).kind != .sym "(" || (← peekTok 1).kind != .sym "*" then
       return none
@@ -420,7 +418,7 @@ mutual
         | some (.inr e) => fullTy := QualType.plain (.arrayExpr fullTy e)
       pure (fullTy, nm)
 
-  partial def parseType : ParserM QualType := do
+  public partial def parseType : ParserM QualType := do
     let base ← parseBaseQualType
     let ptrTy ← parsePtrRefChain base
     parseTypeSuffix ptrTy
@@ -909,7 +907,7 @@ mutual
       e := .binary .logor e (← parseLogAnd)
     pure e
 
-  partial def parseExpr : ParserM CppExpr := do
+  public partial def parseExpr : ParserM CppExpr := do
     let c ← parseLogOr
     if ← matchSym "?" then
       let t ← parseExpr
@@ -919,7 +917,7 @@ mutual
     else
       pure c
 
-  partial def parseStaticAssertArgs : ParserM (CppExpr × String) := do
+  public partial def parseStaticAssertArgs : ParserM (CppExpr × String) := do
     expectSym "("
     let cond ← parseExpr
     let mut msg := "static assertion failed"
@@ -932,7 +930,7 @@ mutual
     expectSym ";"
     pure (cond, msg)
 
-  partial def parseUsingDecl : ParserM UsingDecl := do
+  public partial def parseUsingDecl : ParserM UsingDecl := do
     expectCppKw "using"
     if ← matchCppKw "namespace" then
       let (isG, path) ← parseQualName
@@ -1089,7 +1087,7 @@ mutual
     if needSemi then expectSym ";"
     pure stmts
 
-  partial def parseBlockStmts : ParserM (List CppStmt) := do
+  public partial def parseBlockStmts : ParserM (List CppStmt) := do
     expectSym "{"
     let mut out : List CppStmt := []
     while !(← matchSym "}") do
@@ -1415,7 +1413,7 @@ mutual
 
   -- Parameters, Classes, Enums & Top-Level Declarations
 
-  partial def parseParams : ParserM (List ParamDecl) := do
+  public partial def parseParams : ParserM (List ParamDecl) := do
     expectSym "("
     if ← matchSym ")" then return []
     if (← peekTok).kind == .kw "void" && (← peekTok 1).kind == .sym ")" then
@@ -1446,7 +1444,7 @@ mutual
     expectSym ")"
     pure ps
 
-  partial def parseMemberInitList : ParserM (List MemberInit) := do
+  public partial def parseMemberInitList : ParserM (List MemberInit) := do
     if !(← matchSym ":") then return []
     let mut inits : List MemberInit := []
     let mut more := true

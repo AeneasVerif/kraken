@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_aig
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_bytes
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import Kraken.Separation
 
 /-!
@@ -253,7 +253,7 @@ private theorem ariscaWfSpecTable_noExit : ∀ e ∈ ariscaWfSpecTable, e.noExit
   · rfl
 
 /-- Every function in `ariscaModule` ignores exit continuations in `ariscaWfEnv`. -/
-public theorem ariscaWfEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaWfEnv g :=
+private theorem ariscaWfEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaWfEnv g :=
   fun g _ => T.Env.ofTable_noExit ariscaWfSpecTable_noExit g.name g.as g.rs
 
 private theorem ariscaWfEnv_sat_self : ariscaWfEnv.Sat ariscaWfSpecTable :=
@@ -300,7 +300,7 @@ private theorem ariscaWfEnv_sat_driver_weak : ariscaWfEnv.Sat Spec.Driver.specs 
         hQ ret m' (fun h => let ⟨g, hp, hwf⟩ := h20 h; ⟨g, hp, hwf.1⟩) hm'⟩
 
 /-- Closed `ModuleOk` for `ariscaModule` against the strengthened `ariscaWfEnv`. -/
-public theorem ariscaWfEnv_moduleOk : ModuleOk ariscaWfEnv ariscaModule := by
+private theorem ariscaWfEnv_moduleOk : ModuleOk ariscaWfEnv ariscaModule := by
   have h012 := Env.Sat.left ariscaWfEnv_sat_self
   have h01 := Env.Sat.left h012
   have hHdr := Env.Sat.left h01
@@ -366,7 +366,7 @@ variable (A : BenchAbi) [PostPairOk A.T]
 
 /-- Strengthened end-to-end `BenchAbi` theorem carrying `ariscaAigWfProp` (`AigRep.outs_wf` +
 multiplier dimension bounds). -/
-public theorem arisca_check_bytes_wf_abi
+private theorem arisca_check_bytes_wf_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)

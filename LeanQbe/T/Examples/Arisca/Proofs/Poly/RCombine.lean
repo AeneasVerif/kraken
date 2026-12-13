@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cadd
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2Loop
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -70,7 +70,7 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-public theorem wp_load_arr32_idx0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_load_arr32_idx0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 32)} {i : BitVec 32} {R : Mem 64 → Prop}
     (ha : a.val = base + BitVec.setWidth 64 i * 4)

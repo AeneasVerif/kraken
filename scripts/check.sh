@@ -49,7 +49,7 @@
 #     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, `LeanQbeRv32` / `LeanQbeXed`
 #     arch-free, reachability of `LeanQbe/T/` from `LeanQbe`, `LeanQbe{Amd64,Arm64,Rv32,Xed}`,
 #     and `LeanQbeBootstrap0`; no retired untyped files).
-#  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
+#  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --purity-spec --modsys`)
 #      and barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms --strict-std3`
 #     over `importModules (loadExts := true) (trustLevel := 0)`) for active `scripts/headlines.d/*.txt`,
@@ -272,24 +272,30 @@ gate_conflicts() {
 gate_olean_bloat() {
   local scope_mode="${1:-full}"
   local ratchet_mb="${LEANQBE_PRIV_RATCHET_MB:-0.0}"
+  local eq_def_ratchet="${LEANQBE_PUB_EQ_DEF_RATCHET:-0}"
   local base_ref="${CHECK_BASE:-HEAD~1}"
   if [ "$scope_mode" = "class0" ] || [ -z "${CHECK_BASE:-}" ]; then
     timeout 30 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
-      --root "$ROOT" --exclude-kraken --top 0 --no-census \
+      --root "$ROOT" --top 0 --no-census \
       --check-simp-bombs --fail-on-simp-bombs || return $?
     if [ "$scope_mode" != "class0" ] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
       timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
         --root "$ROOT" --base "$base_ref" --top 0 --no-census \
-        --fail-on-priv-regression "$ratchet_mb" || return $?
+        --fail-on-priv-regression "$ratchet_mb" \
+        --fail-on-pub-eq-def-regression "$eq_def_ratchet" || return $?
     fi
     return 0
   fi
   local -a args=(
-    --root "$ROOT" --exclude-kraken --top 0 --no-census
+    --root "$ROOT" --top 0 --no-census
     --check-simp-bombs --fail-on-simp-bombs
   )
   if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
-    args+=(--base "$base_ref" --fail-on-priv-regression "$ratchet_mb")
+    args+=(
+      --base "$base_ref"
+      --fail-on-priv-regression "$ratchet_mb"
+      --fail-on-pub-eq-def-regression "$eq_def_ratchet"
+    )
   fi
   timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
 }
@@ -367,7 +373,7 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   launch_gate "" "run_py_tests.sh failed" "$TMP/run_py_tests.log" 60 \
     env CHECK_NO_LAKE_TESTS=1 bash "$ROOT/scripts/run_py_tests.sh"
   launch_gate "" "incrementality firewall check failed (check_firewall.py)" "$TMP/c0_gate_$((gidx++)).log" 0 \
-    timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
+    timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
   launch_gate "" "barrel/hub check failed (sync_hubs.py --check --strict)" "$TMP/c0_gate_$((gidx++)).log" 0 \
     timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict
   if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
@@ -547,7 +553,7 @@ launch_gate "" "LeanQbeBootstrap0Test module imports untyped E1 module (G5 viola
 if [ -f "$ROOT/scripts/check_firewall.py" ]; then
   launch_gate "== 3b. incrementality firewall & barrel hub lint" \
     "incrementality firewall check failed (check_firewall.py)" "$TMP/gate_$((gidx++)).log" 0 \
-    timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
+    timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
 else
   echo "== 3b. incrementality firewall & barrel hub lint"
   err "missing $ROOT/scripts/check_firewall.py"

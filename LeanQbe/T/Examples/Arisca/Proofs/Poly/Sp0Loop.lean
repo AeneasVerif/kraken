@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 
 /-!
@@ -60,7 +60,7 @@ private theorem miter_add_B {w j : Nat} {g : Aig} {ρ : Nat → Bool} {prev next
   rw [hStep, hPrev, sp0_outSlice_succ w g ρ w j, BitVec.neg_mul]
   simp only [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.add_assoc]
 
-@[expose] public def sp0FindTrue : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public noncomputable def sp0FindTrue : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, .jnz _ eTrue _ => eTrue
   | n + 1, e => sp0FindTrue n (sp0StepStraight e)

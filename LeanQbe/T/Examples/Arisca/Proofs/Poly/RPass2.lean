@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cneg
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2Loop
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

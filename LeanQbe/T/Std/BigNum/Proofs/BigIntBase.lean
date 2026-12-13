@@ -15,9 +15,11 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.Rep.FrameCalcTactics
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.LimbGrind
 import Kraken.Separation
+meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 
 /-!
 # WP Soundness Proofs for Base `BigInt` Operations (`Proofs/BigIntBase.lean`)
@@ -47,6 +49,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigInt
 open LeanQbe.T.FC.Ext
+open LeanQbe.T.Rep
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
 
 /-! ## Shared BitVec / Pool Helper Lemmas -/
@@ -192,24 +195,6 @@ theorem bi_pool_init_wp (Γ : Env) :
         rw [← hscrBv]
         framecalc using hm1
 
-private theorem sep_swap12_base (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem unpack_copy_iff {C0 L0 L1 L2 Dst R : Mem 64 → Prop} {m : Mem 64} :
-    (C0 ⋆ (L0 ⋆ L1 ⋆ L2) ⋆ Dst ⋆ R) m ↔ (Dst ⋆ L1 ⋆ (C0 ⋆ L0 ⋆ L2 ⋆ R)) m := by
-  simp only [sep_assoc]
-  rw [sep_swap12_base L2 Dst, sep_swap12_base L1 Dst, sep_swap12_base L0 Dst,
-    sep_swap12_base C0 Dst, sep_swap12_base L0 L1, sep_swap12_base C0 L1]
-
-private theorem pack_copy_iff {C0 C1 C2 L0 L1 L2 Src Rsc : Mem 64 → Prop} {m : Mem 64} :
-    (C0 ⋆ C1 ⋆ C2 ⋆ (L0 ⋆ L1 ⋆ L2) ⋆ Src ⋆ Rsc) m ↔
-    (L1 ⋆ Src ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ L0 ⋆ L2 ⋆ Rsc)) m := by
-  simp only [sep_assoc]
-  rw [sep_swap12_base L0 L1, sep_swap12_base C2 L1, sep_swap12_base C1 L1, sep_swap12_base C0 L1,
-    sep_swap12_base L2 Src, sep_swap12_base L0 Src,
-    sep_swap12_base C2 Src, sep_swap12_base C1 Src, sep_swap12_base C0 Src]
-
 private theorem unpack_inline_set0 {dstXs pk : List (BitVec 64)} {z : Int}
     (hi : isInlineInt z) (hne0 : z ≠ 0) (hdst0 : 0 < dstXs.length)
     (hpk : pk = dstXs.set 0 (BitVec.ofNat 64 z.natAbs)) :
@@ -286,18 +271,7 @@ theorem bi_is_neg_wp (Γ : Env) :
              cell64 (pool + 24#64) st.scratchPtr ⋆
              cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
              array64 st.scratchPtr st.scratch ⋆ R)) m := by
-          have h0 : (cell64 pool st.limbsPtr ⋆ (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-              (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-               (cell64 (pool + 24#64) st.scratchPtr ⋆
-                (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-                 (array64 st.limbsPtr st.limbs ⋆
-                  (array64 st.scratchPtr st.scratch ⋆ R))))))) m := by
-            unfold BiPool.At BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-          rw [sep_swap12_base (cell64 (pool + 32#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 24#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 16#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 8#64) _) (array64 st.limbsPtr st.limbs)] at h0
-          simpa only [sep_assoc] using h0
+          unfold BiPool.At BiPool.LimbsAt at hm; sep_perm_rep hm
         clear hm
         generalize hRb : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -342,18 +316,7 @@ theorem bi_limb_len_wp (Γ : Env) :
              cell64 (pool + 24#64) st.scratchPtr ⋆
              cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
              array64 st.scratchPtr st.scratch ⋆ R)) m := by
-          have h0 : (cell64 pool st.limbsPtr ⋆ (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-              (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-               (cell64 (pool + 24#64) st.scratchPtr ⋆
-                (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-                 (array64 st.limbsPtr st.limbs ⋆
-                  (array64 st.scratchPtr st.scratch ⋆ R))))))) m := by
-            unfold BiPool.At BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-          rw [sep_swap12_base (cell64 (pool + 32#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 24#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 16#64) _) (array64 st.limbsPtr st.limbs),
-            sep_swap12_base (cell64 (pool + 8#64) _) (array64 st.limbsPtr st.limbs)] at h0
-          simpa only [sep_assoc] using h0
+          unfold BiPool.At BiPool.LimbsAt at hm; sep_perm_rep hm
         clear hm
         generalize hRb : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -389,7 +352,7 @@ private theorem bi_unpack_inline_ret {pool dst : BitVec 64} {st : PoolState} {z 
   have ⟨htake, hnz⟩ :=
     unpack_inline_set0 hi hne0 (by rw [hbl] at hdstLen; omega) hmagEq
   have hret := hQ pk m1 hpk_len (by rw [hbl]; exact htake)
-    (fun _ => by rw [hbl]; exact hnz) (by simpa only [sep_assoc] using hm1)
+    (fun _ => by rw [hbl]; exact hnz) (by sep_perm_rep hm1)
   rwa [hres]
 
 theorem bi_unpack_mag_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec) :
@@ -493,7 +456,7 @@ theorem bi_unpack_mag_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec) :
                 array64 (st.limbsPtr + (((a >>> (1 : Nat)) - 1#64) * 8#64) + 1#64 * 8#64)
                   srcSlice ⋆ _) m
               rw [hptrSrc]; rw [hsp] at hm
-              exact unpack_copy_iff.mp hm
+              sep_perm_rep hm
             · intro m' hm'
               dsimp only [vals, Arg.val] at hm'
               have hnbv : (st.limbs[a.toNat / 2 - 1]'hbound >>> (1 : Nat)).toNat = n := by
@@ -533,7 +496,7 @@ theorem bi_unpack_mag_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCopySpec) :
                   array64 (st.limbsPtr + (((a >>> (1 : Nat)) - 1#64) * 8#64) + 1#64 * 8#64)
                     srcSlice ⋆ _) m' at hm'
                 rw [hptrSrc, hnbv, ← hdst'Def] at hm'
-                exact unpack_copy_iff.mpr hm'
+                sep_perm_rep hm'
               dsimp only [wp]
               change Q (st.limbs[a.toNat / 2 - 1]'hbound, ()) m'
               rw [hget]
@@ -609,16 +572,7 @@ private theorem bi_from_mag1_alloc_step {pool neg mag : BitVec 64} {st : PoolSta
     rfl hresNe hden'
   unfold BiPool.LimbsAt; dsimp only
   rw [hlen']; rw [hlen2Bv] at hm1
-  have h0 : (cell64 pool st.limbsPtr ⋆
-      (cell64 (pool + 8#64) (BitVec.ofNat 64 (st.len + 2)) ⋆
-       (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-        (array64 st.limbsPtr pk1 ⋆
-         (cell64 (pool + 24#64) st.scratchPtr ⋆
-          (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆ R)))))) m1 := by
-    simpa only [sep_assoc] using hm1
-  rw [sep_swap12_base (array64 st.limbsPtr pk1) (cell64 (pool + 24#64) _),
-    sep_swap12_base (array64 st.limbsPtr pk1) (cell64 (pool + 32#64) _)] at h0
-  simpa only [sep_assoc] using h0
+  sep_perm_rep hm1
 
 theorem bi_from_mag1_wp (Γ : Env) :
     ∀ xs m Q X, biFromMag1Spec xs m Q X → Func.wp Γ bi_from_mag1.body xs m Q X := by
@@ -642,16 +596,7 @@ theorem bi_from_mag1_wp (Γ : Env) :
       array64 st.limbsPtr st.limbs ⋆
       (cell64 (pool + 24#64) st.scratchPtr ⋆
        cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆ R)) m := by
-    have h0 : (cell64 pool st.limbsPtr ⋆
-        (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-         (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-          (cell64 (pool + 24#64) st.scratchPtr ⋆
-           (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-            (array64 st.limbsPtr st.limbs ⋆ R)))))) m := by
-      unfold BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-    rw [sep_swap12_base (cell64 (pool + 32#64) _) (array64 st.limbsPtr st.limbs),
-      sep_swap12_base (cell64 (pool + 24#64) _) (array64 st.limbsPtr st.limbs)] at h0
-    simpa only [sep_assoc] using h0
+    unfold BiPool.LimbsAt at hm; sep_perm_rep hm
   clear hm
   generalize hRm1 : (cell64 (pool + 24#64) st.scratchPtr ⋆
     cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆ R) = Rm1 at hm0
@@ -690,7 +635,7 @@ theorem bi_from_mag1_wp (Γ : Env) :
           unfold isInlineInt; simp only [hneg0, ↓reduceIte]; omega
         rw [← hRm1] at hm2
         exact bi_from_mag1_alloc_step hwf hneg hfree hmag_ne hni hpk0 hpk1
-          (by simpa only [sep_assoc] using hm2) hQ
+          (by sep_perm_rep hm2) hQ
     · ftactic =>
         have hmag_ne : mag ≠ 0#64 := by assumption
         have hneg1 : neg = 1#64 := by
@@ -727,7 +672,7 @@ theorem bi_from_mag1_wp (Γ : Env) :
           omega
         rw [← hRm1] at hm2
         exact bi_from_mag1_alloc_step hwf hneg hfree hmag_ne hni hpk0 hpk1
-          (by simpa only [sep_assoc] using hm2) hQ
+          (by sep_perm_rep hm2) hQ
 
 /-! ## 6. `bi_pack_limbs_wp` -/
 
@@ -883,16 +828,7 @@ private theorem bi_pack_limbs_multi_finish {pool neg : BitVec 64} {st : PoolStat
     (by dsimp only; rw [← htnDef]; omega) rfl hresNe hden'
   unfold BiPool.LimbsAt; dsimp only
   rw [hlimbs'Len]; rw [hlenBv] at hm3
-  have h0 : (cell64 pool st.limbsPtr ⋆
-      (cell64 (pool + 8#64) (BitVec.ofNat 64 (st.len + 1 + tn)) ⋆
-       (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-        (array64 st.limbsPtr limbs' ⋆
-         (cell64 (pool + 24#64) st.scratchPtr ⋆
-          (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-           (array64 srcPtr srcXs ⋆ R))))))) m3 := by simpa only [sep_assoc] using hm3
-  rw [sep_swap12_base (array64 st.limbsPtr limbs') (cell64 (pool + 24#64) _),
-    sep_swap12_base (array64 st.limbsPtr limbs') (cell64 (pool + 32#64) _)] at h0
-  simpa only [sep_assoc] using h0
+  sep_perm_rep hm3
 
 private c0_subexpr! bi_pack_limbs_multi_sub from bi_pack_limbs_body at
   [callSkip, to_jnz, jnzF, to_jnz, jnzF]
@@ -928,18 +864,7 @@ private theorem bi_pack_limbs_multi_wp {Γ : Env}
       array64 src srcXs ⋆
       (cell64 (pool + 24#64) st.scratchPtr ⋆
        cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆ R)) m := by
-    have h0 : (cell64 pool st.limbsPtr ⋆
-        (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-         (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-          (cell64 (pool + 24#64) st.scratchPtr ⋆
-           (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-            (array64 st.limbsPtr st.limbs ⋆ (array64 src srcXs ⋆ R))))))) m := by
-      unfold BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-    rw [sep_swap12_base (cell64 (pool + 32#64) _) (array64 st.limbsPtr st.limbs),
-      sep_swap12_base (cell64 (pool + 24#64) _) (array64 st.limbsPtr st.limbs),
-      sep_swap12_base (cell64 (pool + 32#64) _) (array64 src srcXs),
-      sep_swap12_base (cell64 (pool + 24#64) _) (array64 src srcXs)] at h0
-    simpa only [sep_assoc] using h0
+    unfold BiPool.LimbsAt at hm; sep_perm_rep hm
   clear hm
   generalize hRsc : (cell64 (pool + 24#64) st.scratchPtr ⋆
     cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆ R) = Rsc at hm0
@@ -974,7 +899,7 @@ private theorem bi_pack_limbs_multi_wp {Γ : Env}
         · change (array64 (st.limbsPtr + BitVec.ofNat 64 st.len * 8#64 + 1#64 * 8#64)
             dstSlice ⋆ array64 src srcXs ⋆ _) m1
           rw [hptrDst]; rw [hsp] at hm1
-          exact pack_copy_iff.mp (by simpa only [sep_assoc] using hm1)
+          sep_perm_rep hm1
         · intro m2 hm2
           clear hm1
           obtain ⟨limbs', hlimbs'Def⟩ :
@@ -996,8 +921,7 @@ private theorem bi_pack_limbs_multi_wp {Γ : Env}
               (srcXs.take tn) (pk0.drop (st.len + 1 + tn)) (st.len + 1) tn
               (by simp only [List.length_take, hpk0Len]; omega)
               (by simp only [List.length_take]; omega)
-            have h0 := pack_copy_iff.mpr hm2
-            rwa [hjn, ← hlimbs'Def] at h0
+            rw [hlimbs'Def, ← hjn]; sep_perm_rep hm2
           clear hm2
           sym =>
             fsteps
@@ -1012,18 +936,7 @@ private theorem bi_pack_limbs_multi_wp {Γ : Env}
                   (cell64 (pool + 24#64) st.scratchPtr ⋆
                    cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
                    array64 src srcXs ⋆ R)) m3 := by
-                have h0 : (cell64 pool st.limbsPtr ⋆
-                    (cell64 (pool + 8#64)
-                      (BitVec.ofNat 64 st.len + 1#64 + BitVec.ofNat 64 tn) ⋆
-                     (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-                      (array64 st.limbsPtr limbs' ⋆
-                       (array64 src srcXs ⋆
-                        (cell64 (pool + 24#64) st.scratchPtr ⋆
-                         (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-                          R))))))) m3 := by simpa only [sep_assoc] using hm3
-                rw [sep_swap12_base (array64 src srcXs) (cell64 (pool + 24#64) _),
-                  sep_swap12_base (array64 src srcXs) (cell64 (pool + 32#64) _)] at h0
-                simpa only [sep_assoc] using h0
+                sep_perm_rep hm3
               exact bi_pack_limbs_multi_finish hwf hneg htnLeSrc htv hnz hzDef htnDef
                 hmax hfree hge2 hpk0 hlimbs'Def hm3' hQ
 
@@ -1063,11 +976,7 @@ theorem bi_pack_limbs_wp (Γ : Env)
     ftactic =>
       refine wp_call_spec hTrim ?_
       dsimp only [vals, Arg.val]
-      refine ⟨srcXs, BiPool.LimbsAt pool st ⋆ R, hnLe,
-        by
-          have h0 : (BiPool.LimbsAt pool st ⋆ (array64 src srcXs ⋆ R)) m := by
-            simpa only [sep_assoc] using hm
-          rwa [sep_swap12_base (BiPool.LimbsAt pool st) (array64 src srcXs)] at h0, ?_⟩
+      refine ⟨srcXs, BiPool.LimbsAt pool st ⋆ R, hnLe, by sep_perm_rep hm, ?_⟩
       rw [htnEq]
       have hsrc0 : 0 < tn → 0 < srcXs.length := by
         intro hpos; have := trimLenLoop_le srcXs n.toNat; omega
@@ -1098,24 +1007,21 @@ theorem bi_pack_limbs_wp (Γ : Env)
               · simp only [List.take_succ_cons, List.take_zero, limbsVal_singleton] at htv
                 exact htv.symm
             have hmSrc : (array64 src srcXs ⋆ (BiPool.LimbsAt pool st ⋆ R)) m := by
-              have h0 : (BiPool.LimbsAt pool st ⋆ (array64 src srcXs ⋆ R)) m := by
-                simpa only [sep_assoc] using hm
-              rwa [sep_swap12_base (BiPool.LimbsAt pool st) (array64 src srcXs)] at h0
+              sep_perm_rep hm
             sym =>
               fsteps
               ftactic =>
                 refine wp_call_spec hMag1 ?_
                 dsimp only [vals, Arg.val]
                 refine ⟨st, array64 src srcXs ⋆ R, hwf, hneg,
-                  by unfold PoolState.freeLimbs; omega,
-                  by simpa only [sep_assoc] using hm, ?_⟩
+                  by unfold PoolState.freeLimbs; omega, by sep_perm_rep hm, ?_⟩
                 dsimp only
                 intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
                 have hget0 : srcXs[0 / 8]'(by omega) = srcXs[0]'hsrcPos := rfl
                 rw [hget0, ← hvEq, ← hzDef] at hden'
                 dsimp only [wp]
                 exact hQ res st' m' hwf' hExt (by rw [← htnDef]; omega) hscr' hne' hden'
-                  (by simpa only [sep_assoc] using hm')
+                  (by sep_perm_rep hm')
         · ftactic =>
             have hne0 : BitVec.ofNat 64 tn ≠ 0#64 := by assumption
             have hne1 : BitVec.ofNat 64 tn ≠ 1#64 := by assumption
@@ -1163,7 +1069,7 @@ theorem bi_from_i64_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
       dsimp only [vals, Arg.val]
       unfold BiPool.At at hm
       refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, hneg, hfree,
-        by simpa only [sep_assoc] using hm, ?_⟩
+        by sep_perm_rep hm, ?_⟩
       dsimp only
       intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
       have hzEq : (if x >>> 63#64 = 0#64 then (mv.toNat : Int) else -(mv.toNat : Int)) =
@@ -1178,7 +1084,7 @@ theorem bi_from_i64_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
         rwa [hzEq] at this
       dsimp only [wp]
       refine hQ res st' m' hwf' hExt hlen' hne' hden'' ?_
-      unfold BiPool.At; rw [hExt.2.1, hscr']; simpa only [sep_assoc] using hm'
+      unfold BiPool.At; rw [hExt.2.1, hscr']; sep_perm_rep hm'
     · intro J hJ
       wp_unfold
       have ⟨hshr, hmag⟩ := bv64_sign_mag x

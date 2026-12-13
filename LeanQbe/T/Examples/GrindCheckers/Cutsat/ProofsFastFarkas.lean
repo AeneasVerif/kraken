@@ -28,51 +28,36 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
 private theorem fk_sep_far_fr {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
-    (A ⋆ (B ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fk_sep_fr_far {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ R)) m) :
-    (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+    (A ⋆ (B ⋆ R)) m := by fperm h
 
 private theorem fk_sep_far_af {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
-    (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fk_sep_af_far {A B R : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆ (A ⋆ R)) m) :
-    (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+    (B ⋆ (A ⋆ R)) m := by fperm h
 
 private theorem fk_sep_ma_split {S T D F R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m) : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m) : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m := by fperm h
 
 private theorem fk_sep_ma_join {S T D F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m) : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m) : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m := by fperm h
 
 private theorem fk_sep_fin_split {Asl At Ad Ccell Ft Fd R : Mem 64 → Prop} {m : Mem 64}
     (h : (((Ccell ⋆ (Ft ⋆ Fd)) ⋆ (Asl ⋆ (At ⋆ Ad))) ⋆ R) m) :
-    (Asl ⋆ Ccell ⋆ (At ⋆ Ad ⋆ Ft ⋆ Fd ⋆ R)) m := sep_cast h (by ac_rfl)
+    (Asl ⋆ Ccell ⋆ (At ⋆ Ad ⋆ Ft ⋆ Fd ⋆ R)) m := by fperm h
 
 private theorem fk_sep_fin_join {Asl At Ad Ccell Ft Fd R : Mem 64 → Prop} {m : Mem 64}
     (h : (Asl ⋆ Ccell ⋆ (At ⋆ Ad ⋆ Ft ⋆ Fd ⋆ R)) m) :
-    ((Ccell ⋆ (Ft ⋆ Fd)) ⋆ ((Asl ⋆ (At ⋆ Ad)) ⋆ R)) m := sep_cast h (by ac_rfl)
+    ((Ccell ⋆ (Ft ⋆ Fd)) ⋆ ((Asl ⋆ (At ⋆ Ad)) ⋆ R)) m := by fperm h
 
 private theorem fk_sep_cmfa_f {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ (C ⋆ M ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fk_sep_f_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (C ⋆ M ⋆ A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem fk_sep_r5_mfmc {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (A ⋆ R)))) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ (C ⋆ M ⋆ A ⋆ R)) m := by fperm h
 
 private theorem fk_sep_cmfa_fa_cm {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := by fperm h
 
 private theorem fk_sep_facm_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := by fperm h
 
 private theorem fk_sep_cmfa_a {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fk_sep_a_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := by fperm h
 
 /-! ## 1. `acc128` Array Evaluation & Slice Lemmas -/
 
@@ -265,7 +250,7 @@ private theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h1 := fk_sep_ma_join hm'
           rw [array64_slice_in acc asS slot' (4 * s.toNat) 4 (by omega) hslotLen] at h1
           clear hm'
-          exact fk_sep_af_far h1
+          fperm h1
         change (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 ret 0#64 = true → _) ∧
                (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 ret 0#64 = false → _)
         constructor
@@ -501,7 +486,7 @@ public theorem acc128_finish_slot_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h1 := fk_sep_fin_join hm'
           rw [array64_cell_in facts fsS (nFacts * stride + 2 + s.toNat) v' hidxLt,
             ← hslice] at h1
-          clear hm'; exact fk_sep_fr_far h1
+          clear hm'; fperm h1
         change J (ret, ()) m'
         exact hNext ret v' m' hret hmRe fun h1 => by
           have hv := hok h1; rwa [acc128Val_slice_take as s.toNat (by omega)] at hv
@@ -620,7 +605,7 @@ public theorem acc128_finish_mod_slot_step {Γ : Env} {Q : Post [i64]} {X : XPos
           rw [array64_cell_in facts fsS (nFacts * stride + 2 + s.toNat) v' hidxLt,
             ← hslice] at h1
           clear hm'
-          exact fk_sep_fr_far h1
+          fperm h1
         change J (ret, ()) m'
         exact hNext ret v' m' hret hmRe (fun h1 => by
           have ⟨hdp, hdl, hv, _⟩ := hok h1
@@ -759,7 +744,7 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsF.getD (nFacts * stride + 1) 0#64 = divVal ∧
       ∀ u, u < s.toNat → slotPred u (fsF.getD (nFacts * stride + 2 + u) 0#64)
   have hm2' : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts pk2 ⋆
-      array64 acc asJ ⋆ R) m2 := by dsimp only [pk2]; exact fk_sep_f_cmfa hm2
+      array64 acc asJ ⋆ R) m2 := by dsimp only [pk2]; fperm hm2
   clear hmJ hm1 hm2 hdst0 hdst1 hkindArg hdivArg
   refine wp_while_record_mem id (fun p => (nVars + 1) - p.1.toNat) I_fin
     (fun Jf hJf => hJf (0#64, ()) m2
@@ -793,7 +778,7 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hm2Eq : pkm2 = (ms.set 1 (ms.getD 1 0#64 + 1#64)).set 6 offJ := by
             rw [pkm2Eq, pkm1Eq, hnfBv]
           exact hOk pkm2 fsF mm2 (hpkm2.trans (hpkm1.trans hmsLen)) hfsFLen
-            (fk_sep_r5_mfmc hmm2) hm2Eq hFPres hFk hFd (hsEq ▸ hFvals)
+            ((by fperm hmm2)) hm2Eq hFPres hFk hFd (hsEq ▸ hFvals)
 
 private theorem lia_farkas_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hFin : Γ.Has "lia_acc128_finish" liaAcc128FinishSpec)
@@ -1142,7 +1127,7 @@ public theorem lia_farkas_fast_wp (Γ : Env)
           hnvLe hasLen hnslots (fk_sep_cmfa_a hm) ?_
         intro asZ mZ hasZLen hmZ0 hz0
         have hmZ : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆
-            array64 acc asZ ⋆ R) mZ := fk_sep_a_cmfa hmZ0
+            array64 acc asZ ⋆ R) mZ := (by fperm hmZ0)
         have hEval0 : ∀ ctx, acc128Eval ctx asZ nVars = 0 :=
           fun ctx => acc128Eval_zero ctx asZ nVars hz0
         let I_j : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨offJ, j, ()⟩ mJ =>
@@ -1195,6 +1180,5 @@ public theorem lia_farkas_fast_wp (Γ : Env)
           have ⟨hCfg, hSp, hNf1, hOffGe, hOffLe⟩ := fast_meta_set16_post ms ms' offJ nFacts
             maxFacts cs.length hmsLen rfl hnfLt hmfLe (by omega) (by omega) (by rw [hms'Eq, hms1])
           exact ⟨⟨hms'Len, hCfg⟩, hSp, hNf1, by omega, hOffGe, hOffLe, hFPres, hFholds⟩
-
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

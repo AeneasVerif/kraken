@@ -594,19 +594,27 @@ private theorem hBaExt_other_false {op : String} {ws : List Word}
     (h6a : op ≠ "set!") (h6b : op ≠ "set") (h6c : op ≠ "uset")
     (h8a : op ≠ "beq") (h8b : op ≠ "decEq") (h8c : op ≠ "decidableLT") (h8d : op ≠ "compare")
     (hwp : HByteArrayPrimExtWp op ws K X σ) : False := by
-  unfold HByteArrayPrimExtWp HByteArrayPrimExtWp.match_1 at hwp
-  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-  revert hwp
-  repeat first
-    | exact False.elim
-    | (refine dite_true_false
-        (fun hc h => by
-          first
-            | exact h1 hc | exact h2 hc | exact h3 hc | exact h4 hc | exact h5 hc
-            | exact h6a hc | exact h6b hc | exact h6c hc
-            | exact h8a hc | exact h8b hc | exact h8c hc | exact h8d hc
-            | (subst hc; cases h))
-        (fun _ => ?_))
+  unfold HByteArrayPrimExtWp at hwp
+  cases ht : parseByteArrayOp? op with
+  | none => rw [ht] at hwp; exact hwp
+  | some tag =>
+    rw [ht] at hwp; dsimp only at hwp
+    have htag : tag = .empty ∨ tag = .emptyWithCapacity ∨ tag = .mk ∨ tag = .data ∨
+        tag = .uget ∨ tag = .setBang ∨ tag = .set ∨ tag = .uset ∨
+        tag = .decEq ∨ tag = .decidableLT ∨ tag = .compare := by
+      cases tag <;> (first
+        | (simp; done)
+        | (rcases ws with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> exact False.elim hwp))
+    clear hwp
+    unfold parseByteArrayOp? at ht
+    simp only [beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3, beq_false_of_ne h4,
+      beq_false_of_ne h5, beq_false_of_ne h6a, beq_false_of_ne h6b, beq_false_of_ne h6c,
+      beq_false_of_ne h8a, beq_false_of_ne h8b, beq_false_of_ne h8c, beq_false_of_ne h8d,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte] at ht
+    rcases htag with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      revert ht
+      repeat apply ite_bool_opt_ne
+      all_goals (intro h; cases h))
 
 public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}

@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -51,7 +51,7 @@ public theorem bvBlastMemAt_hdr_left (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hd
           (cfg.lits_bytes - 4 * cfg.lits_cap))) := by
   unfold bvBlastMemAt; ac_rfl
 
-public theorem bvBlastMem_hdr_left (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
+private theorem bvBlastMem_hdr_left (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
     (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
     (htSlots litsPool : List (BitVec 32)) :
     bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool =
@@ -69,7 +69,7 @@ public theorem bvBlastMem_hdr_left (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
           (cfg.lits_bytes - 4 * cfg.lits_cap))) :=
   bvBlastMemAt_hdr_left cfg.work_base cfg hdr atomBases sliceOffs aigWords htSlots litsPool
 
-public theorem bvBlastMemAt_so_focus (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
+private theorem bvBlastMemAt_so_focus (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
     (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
     (htSlots litsPool : List (BitVec 32)) :
     bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool =
@@ -126,8 +126,8 @@ public theorem blast_so_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : B
 
 /-! ## 2. Pure AIG, BitVec & `BlastEvalInv` Helpers -/
 
-public theorem bv32_lsr1_toNat (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+public theorem bv32_lsr1_toNat (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 :=
+  bv32_ushr1_eq_div2 x
 
 public theorem bv32_shl1_atom_lsr1 {x : Nat} (hx : x < 2 ^ 31) :
     ((BitVec.ofNat 32 x <<< (1 : Nat)) >>> 1).toNat = x := by
@@ -319,13 +319,13 @@ public theorem aigInv_set_litsLen {hdr : BVHdrState} {g : Aig} {aigWords : List 
     {htSlots : List (BitVec 32)} (nlen : BitVec 32)
     (hinv : AigInv hdr g aigWords htSlots) :
     AigInv { hdr with lits_len := nlen } g aigWords htSlots :=
-  { hinv with }
+  aigInv_with_lits_len hinv nlen
 
 public theorem aigInv_set_oom {hdr : BVHdrState} {g : Aig} {aigWords : List (BitVec 64)}
     {htSlots : List (BitVec 32)} (noom : BitVec 32)
     (hinv : AigInv hdr g aigWords htSlots) :
     AigInv { hdr with oom := noom } g aigWords htSlots :=
-  { hinv with }
+  aigInv_with_oom hinv noom
 
 public theorem aigInv_aigFrame {hdr hdr' : BVHdrState} {g : Aig} {aigWords : List (BitVec 64)}
     {htSlots : List (BitVec 32)} (hinv : AigInv hdr g aigWords htSlots)
@@ -333,7 +333,7 @@ public theorem aigInv_aigFrame {hdr hdr' : BVHdrState} {g : Aig} {aigWords : Lis
     AigInv hdr' g aigWords htSlots :=
   hinv.of_modifies hfr hal
 
-public theorem nodes_words_fit {cfg : BVWorkspaceCfg} {progBytes : List UInt8}
+private theorem nodes_words_fit {cfg : BVWorkspaceCfg} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {hdr : BVHdrState}
     (hp : ParsedBVP1 progBytes vars cwords nodes prog)
@@ -346,7 +346,7 @@ public theorem nodes_words_fit {cfg : BVWorkspaceCfg} {progBytes : List UInt8}
   unfold nodesOff
   omega
 
-public theorem nodesOff_c0_eq {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+private theorem nodesOff_c0_eq {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     (hnv : hdr.n_vars = BitVec.ofNat 32 cfg.n_vars) (hnv_lt : cfg.n_vars < 2 ^ 32) :
     ((8 : BitVec 64) + (hdr.n_vars.setWidth 64 <<< (1 : Nat)) + hdr.n_cwords.setWidth 64).toNat =
       nodesOff cfg.n_vars hdr.n_cwords.toNat := by
@@ -394,12 +394,6 @@ public theorem drv_node_word0_ok {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   simpa [BitVec.add_zero] using h0
 
 /-! ## 4. Pure Node-Decoding Helpers for Evaluator -/
-
-public theorem nat_blt_eq_decide (a b : Nat) : Nat.blt a b = decide (a < b) := by
-  cases h : Nat.blt a b
-  · have hnot : ¬ a < b := fun hlt => by rw [Nat.blt_eq.mpr hlt] at h; cases h
-    simp [hnot]
-  · simp [Nat.blt_eq.mp h]
 
 public theorem nat_beq_eq_decide (a b : Nat) : Nat.beq a b = decide (a = b) := by
   cases h : Nat.beq a b
@@ -620,46 +614,16 @@ public theorem bvWorkspaceOk_of_aigFrame {pin : Bool} {cfg : BVWorkspaceCfg} {hd
   hok.of_modifies_aigInv hfr haig' rfl
 
 public theorem bv32_xor1_lsr1 (l : BitVec 32) :
-    ((l ^^^ 1#32) >>> (1 : Nat)).toNat = (l >>> (1 : Nat)).toNat := by
-  congr 1
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor]
+    ((l ^^^ 1#32) >>> (1 : Nat)).toNat = (l >>> (1 : Nat)).toNat :=
+  congrArg BitVec.toNat (by c0_bv_bit_grind : (l ^^^ 1#32) >>> (1 : Nat) = l >>> (1 : Nat))
 
 public theorem evalLit_xor1 (g : Aig) (ρ : Nat → Bool) (l : BitVec 32) :
-    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) := by
-  have hbit0 : ∀ x : BitVec 32, ((x &&& 1#32) != 0#32) = x.getLsbD 0 := by
-    intro x
-    cases hx : x.getLsbD 0
-    · have hzero : x &&& 1#32 = 0#32 := by
-        apply BitVec.eq_of_getLsbD_eq
-        intro i hi
-        by_cases hi0 : i = 0
-        · subst hi0; simpa [BitVec.getLsbD_eq_getElem] using hx
-        · simp [hi0]
-      simp [hzero]
-    · have hne : x &&& 1#32 ≠ 0#32 := by
-        intro h0
-        have := congrArg (fun b : BitVec 32 => b.getLsbD 0) h0
-        simp at this
-        simp [BitVec.getLsbD_eq_getElem, this] at hx
-      simp [hne]
-  conv => lhs; unfold Aig.evalLit
-  conv => rhs; unfold Aig.evalLit
-  have h1 : (((UInt32.ofBitVec (l ^^^ 1#32))) >>> 1).toNat =
-      ((UInt32.ofBitVec l) >>> 1).toNat := bv32_xor1_lsr1 l
-  have h2 : (((UInt32.ofBitVec (l ^^^ 1#32)) &&& 1) != 0) =
-      !(((UInt32.ofBitVec l) &&& 1) != 0) := by
-    change (((l ^^^ 1#32) &&& 1#32) != 0#32) = !((l &&& 1#32) != 0#32)
-    rw [hbit0, hbit0, BitVec.getLsbD_xor]
-    simp
-  rw [h1, h2]
-  cases g.evalNode ρ ((UInt32.ofBitVec l) >>> 1).toNat <;>
-    cases (((UInt32.ofBitVec l) &&& 1) != 0) <;> rfl
+    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) :=
+  evalLit_ofBv_xor1 g ρ l
 
 public theorem list_getD_eq_getElem {α : Type _} (xs : List α) (d : α) {i : Nat}
-    (hi : i < xs.length) : xs[i]'hi = xs.getD i d := by
-  simp [List.getD_eq_getElem?_getD, hi]
+    (hi : i < xs.length) : xs[i]'hi = xs.getD i d :=
+  list_getElem_eq_getD xs d hi
 
 public theorem bytes_to_array32 {a : BitVec 64} {bs : List UInt8} (k : Nat)
     (hlen : bs.length = 4 * k) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64} (hm : bytes a bs m) :
@@ -980,5 +944,18 @@ public theorem blast_hdr_so_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
   · rw [hso]; unfold bvBlastMemAt at hm; exact sep_ac hm
   · rw [hso] at hm'; unfold bvBlastMemAt; exact sep_ac hm'
+
+public theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hRead : Γ.Has "bv_read_u32" Spec.Validate.bvReadU32Spec) {p : BitVec 64}
+    {progBytes : List UInt8} {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]}
+    {k : Tup Val [i32] → Expr Val Cont rs}
+    (hfit : p.toNat + progBytes.length < 2 ^ 64)
+    (hidx : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
+    (hm : m =*> bytes p progBytes)
+    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
+    (hp : (vals args).1 = p := by rfl) :
+    wp Γ Q X (.call "bv_read_u32" args k) m := by
+  subst hp; obtain ⟨R', hm'⟩ := hm; rw [← hidx.1] at hk
+  exact wp_call_of_spec args k (hRead _ _ _ _ ⟨progBytes, R', hfit, hidx.2, hm', hk⟩)
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib

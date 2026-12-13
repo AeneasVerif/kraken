@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.bv_blast_umod
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.bv_blast_add_into
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.bv_blast_cpop_layer
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.bv_blast_cpop
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Segment Certificate Hub for `Bitblast.Src.OpsDivCpop` (`Proofs.OpsDivCpop`)
@@ -34,6 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 /-- Extern dependencies of `Src.OpsDivCpop` (`8` AIG + `2` `OpsCore` rows). -/
@@ -42,11 +44,6 @@ public abbrev deps : List SpecEntry := opsDivCpopDeps
 /-- Signature list of `Spec.OpsDivCpop.specs` matches `Src.OpsDivCpop.fns` 1-to-1. -/
 public theorem specs_sigs :
     Spec.OpsDivCpop.specs.map SpecEntry.sig = Src.OpsDivCpop.fns.map Fn.sig := rfl
-
-private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
-    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
-    Γ.Has nm sp ∧ Γ.Sat es :=
-  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
 
 /-- Canonical segment certificate for `Bitblast.Src.OpsDivCpop` (`9` functions, `10` externs). -/
 public theorem cert :

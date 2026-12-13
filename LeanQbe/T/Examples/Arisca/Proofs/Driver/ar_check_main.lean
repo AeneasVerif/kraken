@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_parse_aig
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_aig
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_check_main
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_check_main` (`Arisca.Proofs.Driver.ar_check_main`)

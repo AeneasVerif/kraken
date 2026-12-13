@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Invariants and Step Lemmas for `bv_blast_clz` (`ClzHelpers`)
@@ -29,33 +29,26 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 /-! ## 1. Pure `BitVec`, `clzAux`, & `BVHdrState` Helpers -/
 
-public theorem mul2_aig_le_self (g : Aig) : g ≤ g :=
-  Aig.extends_rfl g
-
+public theorem mul2_aig_le_self (g : Aig) : g ≤ g := aig_le_self g
 public theorem mul2_aigInv_with_oom {hdr : BVHdrState} {g : Aig} {aw : List (BitVec 64)}
     {ht : List (BitVec 32)} (haig : AigInv hdr g aw ht) (v : BitVec 32) :
-    AigInv { hdr with oom := v } g aw ht :=
-  { haig with }
-
+    AigInv { hdr with oom := v } g aw ht := aigInv_with_oom haig v
 public theorem mul2_aigInv_with_lits_len {hdr : BVHdrState} {g : Aig} {aw : List (BitVec 64)}
     {ht : List (BitVec 32)} (haig : AigInv hdr g aw ht) (v : BitVec 32) :
-    AigInv { hdr with lits_len := v } g aw ht :=
-  { haig with }
+    AigInv { hdr with lits_len := v } g aw ht := aigInv_with_lits_len haig v
 
 public theorem mul2_opsFrame_with_lits_len {h0 h1 : BVHdrState} (hfr : h0.OpsFrame h1)
     (v : BitVec 32) : h0.OpsFrame { h1 with lits_len := v } :=
   hfr.with_lits_len v
 
 public theorem mul2_bv32_succ_add {j : Nat} (hj : j + 1 < 2 ^ 32) :
-    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj]
+    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := bv32_ofNat_add1 hj
 
 public theorem mul2_sub_eq_toNat {a b : BitVec 32} (hle : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)
 
-public theorem mul2_clz_bitSelect_shr1_zero (val j : BitVec 32) :
+private theorem mul2_clz_bitSelect_shr1_zero (val j : BitVec 32) :
     ((val >>> j &&& 1#32) >>> 1).toNat = 0 := by
   have h1 : (val >>> j &&& 1#32).toNat ≤ 1 := by
     simp [BitVec.toNat_and, Nat.and_one_is_mod]
@@ -71,7 +64,7 @@ public theorem mul2_clz_bitSelect_wf (g : Aig) (val j : BitVec 32) :
 public theorem clzAux_zero {w : Nat} (va : BitVec w) :
     clzAux va 0 = BitVec.ofNat w w := rfl
 
-public theorem clzAux_succ {w k : Nat} (va : BitVec w) :
+private theorem clzAux_succ {w k : Nat} (va : BitVec w) :
     clzAux va (k + 1) = if va.getLsbD k = true then BitVec.ofNat w (w - 1 - k) else clzAux va k :=
   rfl
 

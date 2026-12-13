@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCombineProofs
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntCheckLemmas`: Profile B Top-Level Checker Pure & Memory Helpers
@@ -50,7 +51,7 @@ private theorem carve_drop_step {w : BitVec 64} {xs : List (BitVec 64)} {a k b :
   have hsp := Common.array64_split_add w (xs.drop a) a k hk
   rw [List.drop_drop, hab] at hsp
   rw [hsp] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem u_off_le {a b n u : Nat} (hab : a ≤ b) (hfit : 2048 + b * u ≤ n) :
     2048 + a * u ≤ n :=
@@ -85,7 +86,7 @@ private theorem array64_carve12 {work : BitVec 64} (xs : List (BitVec 64)) {u : 
   rw [array64_split work xs 2048 h2048 h8] at hm
   have s0 : (array64 work (xs.take 2048) ⋆
       (array64 (work + BitVec.ofNat 64 (8 * 2048)) (xs.drop 2048) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have s1 := carve_drop_step rfl (u_off_le (by decide : 3 ≤ 16) hfit) s0
   have s2 := carve_drop_step (u_step1 3 4 u rfl) (u_off_le (by decide : 4 ≤ 16) hfit) s1
   have s3 := carve_drop_step (u_step1 4 5 u rfl) (u_off_le (by decide : 5 ≤ 16) hfit) s2
@@ -225,7 +226,7 @@ private theorem uncarve_ex {w : BitVec 64} {xs : List (BitVec 64)} {a k b sL : N
       (Pre ⋆ (array64 (w + BitVec.ofNat 64 (8 * a)) s' ⋆ R)) m := by
   rcases hex with ⟨s, hsL, hm⟩
   have h1 : (Pre ⋆ ((array64 (w + BitVec.ofNat 64 (8 * a)) xs ⋆
-      array64 (w + BitVec.ofNat 64 (8 * b)) s) ⋆ R)) m := sep_cast hm (by ac_rfl)
+      array64 (w + BitVec.ofNat 64 (8 * b)) s) ⋆ R)) m := (by fperm hm)
   have hap := Common.array64_split_add w (xs ++ s) a k
     (by rw [List.length_append, hx]; exact Nat.le_add_right _ _)
   rw [List.take_append_of_le_length (hx ▸ Nat.le_refl _),
@@ -243,7 +244,7 @@ private theorem uncarve_top {w : BitVec 64} {hdr : List (BitVec 64)} {sL : Nat}
     ∃ ws' : List (BitVec 64), ws'.length = 2048 + sL ∧ (array64 w ws' ⋆ R) m := by
   rcases hex with ⟨s, hsL, hm⟩
   have h1 : ((array64 w hdr ⋆ array64 (w + BitVec.ofNat 64 (8 * 2048)) s) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hlen : (hdr ++ s).length = 2048 + sL := by rw [List.length_append, hhL, hsL]
   have hap := array64_split w (hdr ++ s) 2048 (hlen ▸ Nat.le_add_right 2048 sL)
     (hlen ▸ Nat.le_of_lt h8)
@@ -285,14 +286,7 @@ public theorem int_work_rejoin {work : BitVec 64} {unit wlen : Nat}
 private theorem sep13_to_hptc {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
     {m : Mem 64}
     (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep13_of_hptc {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
 
 public theorem intWorkMem_split_hptc_ro {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -316,7 +310,7 @@ public theorem intWorkMem_split_hptc_ro {work unit : BitVec 64}
     fun _ hm' => intWorkMem_of_sep hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1
       hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
       hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-      hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_hptc hm')⟩
+      hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
 
 /-! ## 2. Characteristic-0 Refutation Contradiction -/
 

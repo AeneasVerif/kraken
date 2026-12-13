@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.Base
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
 import Kraken.Separation
@@ -124,7 +124,7 @@ public theorem aigArraysPre_collapse {w top aigPtr olitPtr : BitVec 64}
   simpa only [sep_assoc] using hm
 
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem` back to `region (s.w + 776)`. -/
-public theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
+private theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
     {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
@@ -207,15 +207,15 @@ public theorem sep_mono_r {A P Q : Mem 64 → Prop} (h : ∀ m, P m → Q m) {m 
   rw [sep_comm] at hm ⊢
   exact sep_mono h hm
 
-public theorem sep_swap2r {P Q R : Mem 64 → Prop} {m : Mem 64} (h : (P ⋆ (Q ⋆ R)) m) :
+private theorem sep_swap2r {P Q R : Mem 64 → Prop} {m : Mem 64} (h : (P ⋆ (Q ⋆ R)) m) :
     (Q ⋆ (P ⋆ R)) m := by
   rw [← sep_assoc, sep_comm P Q, sep_assoc] at h; exact h
 
-public theorem sep_pull3r {A B C D : Mem 64 → Prop} {m : Mem 64}
+private theorem sep_pull3r {A B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m :=
   sep_swap2r (sep_mono_r (fun _ => sep_swap2r) h)
 
-public theorem sep_pull4r {A B C D E : Mem 64 → Prop} {m : Mem 64}
+private theorem sep_pull4r {A B C D E : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ (B ⋆ (C ⋆ E)))) m :=
   sep_swap2r (sep_mono_r (fun _ => sep_pull3r) h)
 

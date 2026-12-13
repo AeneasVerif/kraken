@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cmul
 public import LeanQbe.T.Examples.Arisca.Spec.Header.u64_mul128
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_cmul` (`Arisca.Proofs.Header.ar_cmul`)

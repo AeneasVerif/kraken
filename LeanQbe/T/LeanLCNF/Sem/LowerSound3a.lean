@@ -511,21 +511,14 @@ public theorem natBinSlowInfo?_retTy {op : String} {arity : Nat} {retTy : LcTy}
     (hp : isPhase1NatPrim op arity retTy = true)
     (hi : natBinSlowInfo? op = some (code, resW, isBits)) :
     resW = retTy.width := by
-  unfold natBinSlowInfo? at hi
-  ns_unfold_lhs hi
-  ns_reduce_nat at hi
-  revert hi
-  repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
-  · intro h; cases h
-  all_goals
-    subst heq
-    cases h
-    rcases arity with _ | _ | _ | _ <;> (
-      unfold isPhase1NatPrim at hp
-      ns_reduce_nat at hp
-      repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
-      ns_reduce_nat at hp
-      first | cases hp | exact (beq_iff_eq.mp hp).symm)
+  unfold isPhase1NatPrim at hp; unfold natBinSlowInfo? at hi
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at hi; cases hi
+  | some tag =>
+    rw [ht] at hp hi; dsimp only [Option.bind] at hi
+    rcases arity with _ | _ | _ | _ <;>
+      (cases tag <;>
+        first | (cases hi; done) | (cases hp; done) | (cases hi; exact (beq_iff_eq.mp hp).symm))
 
 private theorem ite_opt_some_fst {c : Prop} [Decidable c] {x w : Word}
     (h : (if c then some x else none) = some w) : w.1 = x.1 := by
@@ -538,62 +531,38 @@ public theorem natBinFast?_retTy {op : String} {a b : BitVec 64} {w : Word}
     (hi : natBinSlowInfo? op = some (code, resW, isBits))
     (hf : natBinFast? op a b = some w) :
     w.1 = .bits resW := by
-  unfold natBinSlowInfo? at hi
-  ns_unfold_lhs hi
-  ns_reduce_nat at hi
-  revert hi
-  repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
-  · intro h; cases h
-  all_goals
-    subst heq
-    cases h
-    unfold natBinFast? at hf
-    by_cases hsc : ((a &&& b &&& 1#64) == 0#64) = true
-    · rw [ite_eq_left hsc] at hf; cases hf
-    · rw [ite_eq_right hsc] at hf
-      dsimp only at hf
-      ns_unfold_lhs hf
-      ns_reduce_nat at hf
-      repeat (first | rw [dite_eq_left rfl] at hf | rw [dite_eq_right (by decide)] at hf)
-      ns_reduce_nat at hf
-      first | (cases hf; rfl) | exact ite_opt_some_fst hf
+  unfold natBinSlowInfo? at hi; unfold natBinFast? at hf
+  by_cases hsc : (((a &&& b) &&& 1#64) == 0#64) = true
+  · rw [ite_eq_left hsc] at hf; cases hf
+  · rw [ite_eq_right hsc] at hf
+    cases ht : parseNatOp? op with
+    | none => rw [ht] at hi; cases hi
+    | some tag =>
+      rw [ht] at hi hf; dsimp only [Option.bind, NatPrimOp.slowInfo?, natBinFastTag?] at hi hf
+      cases tag <;> cases hi <;> first | (cases hf; rfl) | exact ite_opt_some_fst hf
 
 public theorem uintPure?_retTy {w : Nat} {op : String} {ws : List Word} {r : Word}
     {retTy : LcTy}
     (hp : isPhase1UintPrim w op ws.length retTy = true)
     (hu : uintPure? w op ws = some r) :
     r.1 = retTy.toTTy := by
-  rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (
-    unfold uintPure? uintPure?.match_7 at hu
-    ns_reduce_nat at hu
-    revert hu
-    repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
-    · intro h; cases h
-    all_goals
-      subst heq
-      ns_reduce_nat at h
-      first
-      | cases h
-      | (cases h1 : Word.toBits? w a with
-         | none => rw [h1] at h; ns_reduce_nat at h; cases h
-         | some av =>
-           rw [h1] at h; ns_reduce_nat at h
-           first
-           | (cases h
-              unfold isPhase1UintPrim at hp
-              dsimp only [List.length] at hp; ns_reduce_nat at hp
-              repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
-              ns_reduce_nat at hp
-              exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)
-           | (cases h2 : Word.toBits? w b with
-              | none => rw [h2] at h; ns_reduce_nat at h; cases h
-              | some bv =>
-                rw [h2] at h; ns_reduce_nat at h; cases h
-                unfold isPhase1UintPrim at hp
-                dsimp only [List.length] at hp; ns_reduce_nat at hp
-                repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
-                ns_reduce_nat at hp
-                exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)))
+  unfold isPhase1UintPrim at hp; unfold uintPure? at hu
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at hu; cases hu
+  | some tag =>
+    rw [ht] at hp hu; dsimp only [Option.bind] at hp hu
+    rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩
+    · cases tag <;> cases hu
+    · cases tag <;> dsimp only [uintPureOp?] at hu <;> try (cases hu; done)
+      all_goals
+        cases h1 : a.toBits? w with
+        | none => rw [h1] at hu; cases hu
+        | some _ => rw [h1] at hu; cases hu; exact congrArg Ty.bits (beq_iff_eq.mp hp).symm
+    · cases tag <;> dsimp only [uintPureOp?] at hu <;> try (cases hu; done)
+      all_goals
+        cases h1 : a.toBits? w <;> cases h2 : b.toBits? w <;> rw [h1, h2] at hu <;>
+          first | (cases hu; done) | (cases hu; exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)
+    · cases tag <;> cases hu
 
 public theorem word_toWidth_fst {w : Nat} {a b : Word}
     (h : a.toWidth w = some b) : b.1 = .bits w := by
@@ -605,19 +574,13 @@ public theorem word_toWidth_fst {w : Nat} {a b : Word}
 
 public theorem isPhase1ArrayPrim_ret64 {op : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1ArrayPrim op arity retTy = true) : retTy.width = 64 := by
-  unfold isPhase1ArrayPrim isPhase1ArrayPrim.match_1 at h
-  ns_reduce_nat at h
-  revert h
-  repeat (refine dite_bool_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
-  · intro h; cases h
-  all_goals
-    subst heq
-    ns_reduce_nat at h
-    first
-    | exact beq_iff_eq.mp h
-    | (revert h
-       refine dite_bool_imp (fun h2 h => ?_) (fun _ h => by cases h)
-       subst h2; ns_reduce_nat at h; exact beq_iff_eq.mp h)
+  unfold isPhase1ArrayPrim at h
+  cases ht : parseArrayOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h
+    rcases arity with _ | _ | _ | _ | _ | _ | _ | _ <;>
+      (cases tag <;> first | (cases h; done) | exact beq_iff_eq.mp h)
 
 public theorem bits_eq_of_width_eq {w₁ w₂ : Nat} (h : w₁ = w₂) : Ty.bits w₁ = Ty.bits w₂ :=
   congrArg Ty.bits h
@@ -651,7 +614,59 @@ public theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
     (hp : isPhase1NatPrim op ws.length retTy = true)
     (hwp : HNatPrimWp rt op ws K X σ) :
     HNatPrimWp rt op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  ns_ret_ty
+  unfold isPhase1NatPrim at hp; unfold HNatPrimWp at hwp ⊢
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at hwp; exact False.elim hwp
+  | some tag =>
+    rw [ht] at hp hwp; try dsimp only at hp hwp ⊢
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩
+    · cases tag <;> exact False.elim hwp
+    · cases tag <;> try exact False.elim hwp
+      · have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+        unfold HNatPrimOpWp at hwp ⊢; dsimp only [NatPrimOp.slowInfo?] at hwp ⊢
+        ns_ret_ty
+      · have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+        unfold HNatPrimOpWp at hwp ⊢; dsimp only [NatPrimOp.slowInfo?] at hwp ⊢
+        ns_ret_ty
+      · have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+        unfold HNatPrimOpWp at hwp ⊢; dsimp only [NatPrimOp.slowInfo?] at hwp ⊢
+        cases hn : w0.toBV64? with
+        | none => rw [hn] at hwp; exact False.elim hwp
+        | some _ => rw [hn] at hwp; exact hNatReprFastWp_retTy hw64 hwp
+    · cases hs : tag.slowInfo? with
+      | none =>
+        cases tag <;> (try (cases hs; done)) <;> try exact False.elim hwp
+        all_goals
+          have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+          unfold HNatPrimOpWp at hwp ⊢; dsimp only [HNatPrimOpWp, NatPrimOp.slowInfo?] at hwp ⊢
+          ns_ret_ty
+      | some info =>
+        rcases info with ⟨code, resW, isBits⟩
+        have hinfo : natBinSlowInfo? op = some (code, resW, isBits) := by
+          unfold natBinSlowInfo?; rw [ht]; exact hs
+        have hresW : resW = retTy.width := by
+          have hp0 : isPhase1NatPrim op 2 retTy = true := by
+            unfold isPhase1NatPrim; rw [ht]; exact hp
+          exact natBinSlowInfo?_retTy hp0 hinfo
+        unfold HNatPrimOpWp at hwp ⊢; rw [hs] at hwp ⊢; dsimp only [HNatPrimOpWp] at hwp ⊢
+        cases ha : w0.toBV64? <;> cases hb : w1.toBV64? <;> rw [ha, hb] at hwp <;>
+          try exact False.elim hwp
+        rename_i va vb
+        dsimp only [HNatPrimOpWp] at hwp ⊢
+        cases hf : (if (((va &&& vb) &&& 1#64) == 0#64) then none
+            else natBinFastTag? tag va vb) with
+        | some r =>
+          rw [hf] at hwp
+          have hfast : natBinFast? op va vb = some r := by
+            unfold natBinFast?; rw [ht]; dsimp only [Option.bind]
+            split at hf
+            · next h0 => rw [ite_eq_left h0]; exact hf
+            · next h0 => rw [ite_eq_right h0]; exact hf
+          exact ⟨(natBinFast?_retTy hinfo hfast).trans (congrArg Ty.bits hresW), hwp⟩
+        | none =>
+          rw [hf] at hwp; dsimp only [HNatPrimOpWp] at hwp ⊢
+          cases isBits <;> ns_ret_ty
+    · cases tag <;> exact False.elim hwp
 
 public theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {retTy : LcTy} (hw : retTy.width = w) {K : HPost} {σ : HState}
@@ -693,14 +708,42 @@ public theorem hStringPrimWp_retTy {parts : List String} {ws : List Word}
     (hp : isPhase1StringPrim parts ws.length retTy = true)
     (hwp : HStringPrimWp parts ws K X σ) :
     HStringPrimWp parts ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  ns_ret_ty
+  unfold isPhase1StringPrim at hp; unfold HStringPrimWp at hwp ⊢
+  cases ht : parseStringOp? parts with
+  | none => rw [ht] at hwp; exact False.elim hwp
+  | some tag =>
+    rw [ht] at hp hwp; try dsimp only at hp hwp ⊢
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> (cases tag <;> try exact False.elim hwp)
+    · have hw : retTy.width = 64 := beq_iff_eq.mp hp
+      unfold HStringPrimOpWp at hwp ⊢; dsimp only at hwp ⊢; ns_ret_ty
+    · have hw : retTy.width = 64 := beq_iff_eq.mp hp
+      unfold HStringPrimOpWp at hwp ⊢; dsimp only at hwp ⊢; ns_ret_ty
+    · have hw : retTy.width = 64 := beq_iff_eq.mp hp
+      exact ⟨hwp.1, ⟨hwp.1.trans (congrArg Ty.bits hw.symm), hwp.2⟩⟩
+    · have hw : retTy.width = 64 := beq_iff_eq.mp hp
+      unfold HStringPrimOpWp at hwp ⊢; dsimp only at hwp ⊢
+      cases h1 : w0.toBV64? <;> cases h2 : w1.toBV64? <;> rw [h1, h2] at hwp <;>
+        first | exact False.elim hwp | exact hStrAppendWp_retTy hw hwp
+    · have hw : retTy.width = 8 := beq_iff_eq.mp hp
+      unfold HStringPrimOpWp at hwp ⊢; dsimp only at hwp ⊢; ns_ret_ty
+    · have hw : retTy.width = 8 := beq_iff_eq.mp hp
+      unfold HStringPrimOpWp at hwp ⊢; dsimp only at hwp ⊢; ns_ret_ty
 
 public theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1ByteArrayPrim op ws.length retTy = true)
     (hwp : HByteArrayPrimWp op ws K X σ) :
     HByteArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  ns_ret_ty
+  unfold isPhase1ByteArrayPrim at hp; unfold HByteArrayPrimWp at hwp ⊢
+  cases ht : parseByteArrayOp? op with
+  | none => rw [ht] at hwp; exact False.elim hwp
+  | some tag =>
+    rw [ht] at hp hwp
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;>
+      (cases tag <;> try exact False.elim hwp)
+    all_goals
+      have hw := beq_iff_eq.mp hp
+      unfold HByteArrayPrimOpWp at hwp ⊢; dsimp only at hwp ⊢; ns_ret_ty
 
 public theorem hArraySetWp_retTy {arr idx v : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {σ : HState} (hwp : HArraySetWp arr idx v K σ) :
@@ -712,17 +755,25 @@ public theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
     (hp : isPhase1ArrayPrim op ws.length retTy = true)
     (hwp : HArrayPrimWp op ws K X σ) :
     HArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  ns_ret_ty
+  have hw64 : retTy.width = 64 := isPhase1ArrayPrim_ret64 hp
+  unfold HArrayPrimWp at hwp ⊢
+  cases ht : parseArrayOp? op with
+  | none => rw [ht] at hwp; exact False.elim hwp
+  | some tag =>
+    rw [ht] at hwp
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩ <;>
+      (cases tag <;> try exact False.elim hwp)
+    all_goals
+      unfold HArrayPrimOpWp at hwp ⊢; dsimp only at hwp ⊢
+      first
+        | (cases h1 : w1.toBV64? <;> cases h2 : w2.toBV64? <;> cases h3 : w3.toBV64? <;>
+             rw [h1, h2, h3] at hwp <;>
+               first | exact False.elim hwp | exact hArraySetWp_retTy hw64 hwp)
+        | ns_ret_ty
 
 public theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     ty = "UInt8" ∨ ty = "UInt16" ∨ ty = "UInt32" ∨ ty = "UInt64" ∨ ty = "USize" := by
-  unfold uintWidth? uintWidth?.match_1 at h
-  try dsimp only at h
-  revert h
-  exact dite_opt_imp (fun h _ => Or.inl h) (fun _ =>
-    dite_opt_imp (fun h _ => Or.inr (Or.inl h)) (fun _ =>
-    dite_opt_imp (fun h _ => Or.inr (Or.inr (Or.inl h))) (fun _ =>
-    dite_opt_imp (fun h _ => Or.inr (Or.inr (Or.inr (Or.inl h)))) (fun _ =>
-    dite_opt_imp (fun h _ => Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun _ h => by cases h)))))
+  rcases uintWidth?_eq_some_iff.mp h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+    simp
 
 end LeanQbe.T.LeanLCNF.Sem

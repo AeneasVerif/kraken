@@ -782,11 +782,17 @@ class GenBuildSegsTest(unittest.TestCase):
             0,
         )
         manifests = sorted((REPO_ROOT / "scripts" / "manifests").glob("*.json"))
-        self.assertEqual([m.name for m in manifests], [
+        twin_names = [
+            m.name
+            for m in manifests
+            if json.loads(m.read_text(encoding="utf-8")).get("kind") == "dual_arch_twins"
+        ]
+        self.assertEqual(twin_names, [
             "arisca_certs.json",
             "cec_build.json",
             "lcnf_c0_full_certs.json",
         ])
+        self.assertGreater(len(manifests), len(twin_names))
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "out"
             rc_missing = gbs.main([

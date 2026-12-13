@@ -153,9 +153,6 @@ private theorem encodeAlignedChunks_slice_loc {α : Type} (k : Nat) (enc : α �
   rw [List.append_assoc, encodeChunks_eq_spec]
   exact encodeChunksSpec_slice_loc k enc xs _ i hi h
 
-private theorem drop_add_left_loc {α : Type} {a b : List α} {k m : Nat} (ha : a.length = k) :
-    (a ++ b).drop (k + m) = b.drop m := by
-  rw [← List.drop_drop, List.drop_left' ha]
 
 private theorem u32ToBytesLE_len_loc (x : UInt32) : (u32ToBytesLE x).length = 4 := rfl
 private theorem u64ToBytesLE_len_loc (x : UInt64) : (u64ToBytesLE x).length = 8 := rfl
@@ -268,7 +265,7 @@ public theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List 
     rw [← hcat, hsymOff]
     unfold Prob.toBytes
     simp only [List.append_assoc]
-    rw [drop_add_left_loc hhdrLen, List.drop_left' hsLen]
+    rw [cpc_list_drop_add_left hhdrLen, List.drop_left' hsLen]
   have hpoolDrop : in0.drop p.header.layout.poolOff =
       encodeAlignedChunks 4 u32ToBytesLE p.pool.toList ++
       (encodeAlignedChunks 8 u64ToBytesLE p.lits.toList ++
@@ -282,7 +279,7 @@ public theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List 
       rw [hpoolOff, hnodeOff]; omega
     rw [hoff, ← List.drop_drop, hsymDrop]
     simp only [List.append_assoc]
-    rw [drop_add_left_loc hyLen, List.drop_left' hnLen]
+    rw [cpc_list_drop_add_left hyLen, List.drop_left' hnLen]
   have hlitDrop : in0.drop p.header.layout.litOff =
       encodeAlignedChunks 8 u64ToBytesLE p.lits.toList ++
       (encodeAlignedChunks 4 u32ToBytesLE p.asserts.toList ++
@@ -300,7 +297,7 @@ public theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List 
       rw [hdtOff, hlemOff, hassOff]; omega
     rw [hoff, ← List.drop_drop, hlitDrop]
     simp only [List.append_assoc]
-    rw [drop_add_left_loc hlLen, drop_add_left_loc haLen, List.drop_left' hlmLen]
+    rw [cpc_list_drop_add_left hlLen, cpc_list_drop_add_left haLen, List.drop_left' hlmLen]
   exact ⟨hwf, hsymDrop, hpoolDrop, hlitDrop, hdtDrop⟩
 
 /-- Full section-drop equations for `CERT` from `decodeCert cert = some c`. -/
@@ -385,7 +382,7 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
     rw [← hcat, hsymOff]
     unfold Cert.toBytes
     simp only [List.append_assoc]
-    rw [drop_add_left_loc hhdrLen, List.drop_left' hsLen]
+    rw [cpc_list_drop_add_left hhdrLen, List.drop_left' hsLen]
   have hpoolDrop : cert.drop c.header.layout.poolXOff =
       encodeAlignedChunks 4 u32ToBytesLE c.poolX.toList ++
       (encodeAlignedChunks 8 u64ToBytesLE c.litsX.toList ++
@@ -398,7 +395,7 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
       rw [hpoolOff, hnodeOff]; omega
     rw [hoff, ← List.drop_drop, hsymDrop]
     simp only [List.append_assoc]
-    rw [drop_add_left_loc hyLen, List.drop_left' hnLen]
+    rw [cpc_list_drop_add_left hyLen, List.drop_left' hnLen]
   have hlitDrop : cert.drop c.header.layout.litXOff =
       encodeAlignedChunks 8 u64ToBytesLE c.litsX.toList ++
       (encodeAlignedChunks 4 u32ToBytesLE (encodeSteps c.steps.toList) ++
@@ -411,7 +408,7 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
           (Wire.align8 (c.header.nLitX.toNat * 8) +
            Wire.align8 (c.header.stepWords.toNat * 4)) := by
       rw [hauxOff, hstepOff]; omega
-    rw [hoff, ← List.drop_drop, hlitDrop, drop_add_left_loc hlLen, List.drop_left' hstLen]
+    rw [hoff, ← List.drop_drop, hlitDrop, cpc_list_drop_add_left hlLen, List.drop_left' hstLen]
   exact ⟨hwf, hsymDrop, hpoolDrop, hlitDrop, hauxDrop⟩
 
 public theorem rawSymRec_toWire?_of_decode {in0 cert : List UInt8}
@@ -1269,18 +1266,6 @@ public theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
     rw [← CpcSortRec.ofBytesLE?_toBytes, sortRecAt_toBytes hbnd, hslice,
       SortRec.ofBytesLE?_toBytesLE]
 
-private theorem ite_none_opt_eq {c : Prop} [Decidable c] {α : Type} {x : Option α} {y : α}
-    (h : (if c then none else x) = some y) : ¬c ∧ x = some y := by
-  by_cases hc : c
-  · rw [ite_eq_left hc] at h; cases h
-  · rw [ite_eq_right hc] at h; exact ⟨hc, h⟩
-
-private theorem ite_some_none_eq {c : Prop} [Decidable c] {α : Type} {x y : α}
-    (h : (if c then some x else none) = some y) : c ∧ x = y := by
-  by_cases hc : c
-  · rw [ite_eq_left hc] at h; exact ⟨hc, Option.some.inj h⟩
-  · rw [ite_eq_right hc] at h; cases h
-
 private theorem dite_opt_none_eq {c : Prop} [Decidable c] {α : Type} {f : c → Option α} {y : α}
     (h : (if hc : c then f hc else none) = some y) : ∃ hc : c, f hc = some y := by
   by_cases hc : c
@@ -1309,8 +1294,8 @@ private theorem vnr_inline0 {pool : Array UInt32} {lits : Array UInt64} {sorts :
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
-  rcases ite_some_none_eq hv with ⟨_, rfl⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
+  rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
   simp only [Bool.or_eq_true, bne_iff_ne, not_or, Classical.not_not] at hc
   exact ⟨hc.1.2, hc.2, rfl⟩
 
@@ -1325,8 +1310,8 @@ private theorem vnr_inline1 {pool : Array UInt32} {lits : Array UInt64} {sorts :
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
-  rcases ite_some_none_eq hv with ⟨_, rfl⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
+  rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
   simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or, Classical.not_not] at hc
   exact ⟨by omega, hc.2, rfl⟩
 
@@ -1342,8 +1327,8 @@ private theorem vnr_inline2 {pool : Array UInt32} {lits : Array UInt64} {sorts :
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
-  rcases ite_some_none_eq hv with ⟨hchk, rfl⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
+  rcases Wire.ite_some_elim hv with ⟨hchk, rfl⟩
   simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
   have hnotDtT : r.op ≠ NodeOp.dtTester.toUInt16 := by
     intro hdtT
@@ -1369,14 +1354,14 @@ private theorem vnr_pooled {pool : Array UInt32} {lits : Array UInt64} {sorts : 
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   change Option.bind (extractPoolChildren? pool pref.size r.a0.toNat r.a1.toNat) _ =
     some info at hv
   cases hex : extractPoolChildren? pool pref.size r.a0.toNat r.a1.toNat with
   | none => rw [hex, Option.bind_none] at hv; cases hv
   | some cs =>
     rw [hex, Option.bind_some] at hv
-    rcases ite_some_none_eq hv with ⟨hchk, rfl⟩
+    rcases Wire.ite_some_elim hv with ⟨hchk, rfl⟩
     simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_or] at hc
     have hcntOk := hc.1.2
     have hge2 : 2 ≤ r.a1.toNat := by
@@ -1417,20 +1402,20 @@ private theorem vnr_literal {pool : Array UInt32} {lits : Array UInt64} {sorts :
       have hbad : ∀ (h : (none : Option ValidNodeInfo) = some info), False := fun h => by cases h
       cases op with
       | intPos =>
-        rcases ite_some_none_eq hv with ⟨hc, rfl⟩
+        rcases Wire.ite_some_elim hv with ⟨hc, rfl⟩
         exact (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hc).1).symm
       | intNeg =>
-        rcases ite_some_none_eq hv with ⟨hc, rfl⟩
+        rcases Wire.ite_some_elim hv with ⟨hc, rfl⟩
         exact (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hc).1).1).symm
       | realLit =>
-        rcases ite_some_none_eq hv with ⟨hc, rfl⟩
+        rcases Wire.ite_some_elim hv with ⟨hc, rfl⟩
         exact (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hc).1).symm
       | bvLit =>
         cases hsr : sorts[r.sortId.toNat] <;> rw [hsr] at hv
         all_goals
-          first | exact False.elim (hbad hv) | (rcases ite_some_none_eq hv with ⟨_, rfl⟩; rfl)
+          first | exact False.elim (hbad hv) | (rcases Wire.ite_some_elim hv with ⟨_, rfl⟩; rfl)
       | strLit =>
-        rcases ite_some_none_eq hv with ⟨hc, rfl⟩
+        rcases Wire.ite_some_elim hv with ⟨hc, rfl⟩
         exact (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hc).1).symm
       | _ => exact False.elim (hbad hv)
 
@@ -1445,9 +1430,9 @@ private theorem vnr_symRef {pool : Array UInt32} {lits : Array UInt64} {sorts : 
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   rcases dite_opt_none_eq hv with ⟨hsym, hv⟩
-  rcases ite_some_none_eq hv with ⟨_, rfl⟩
+  rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
   simp only [Bool.or_eq_true, bne_iff_ne, not_or, Classical.not_not] at hc
   have hopS : op = .symRef := by cases op <;> first | rfl | exact False.elim (hc.1 rfl)
   exact ⟨hopS, hc.2, hsym, rfl⟩
@@ -1466,17 +1451,17 @@ private theorem vnr_symApp {pool : Array UInt32} {lits : Array UInt64} {sorts : 
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   rcases dite_opt_none_eq hv with ⟨hOff, hv⟩
   rcases dite_opt_none_eq hv with ⟨hSym, hv⟩
-  rcases ite_none_opt_eq hv with ⟨_, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨_, hv⟩
   change Option.bind (extractPoolChildren? pool pref.size (r.a0.toNat + 1) (r.a1.toNat - 1)) _ =
     some info at hv
   cases hex : extractPoolChildren? pool pref.size (r.a0.toNat + 1) (r.a1.toNat - 1) with
   | none => rw [hex, Option.bind_none] at hv; cases hv
   | some cs =>
     rw [hex, Option.bind_some] at hv
-    rcases ite_some_none_eq hv with ⟨_, rfl⟩
+    rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
     have hopA : op = .symApp := by cases op <;> first | rfl | exact False.elim (hc.1.1 rfl)
     exact ⟨hopA, by omega, by omega, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
@@ -1504,9 +1489,9 @@ private theorem vnrm_symRef {pool : Array UInt32} {lits : Array UInt64} {sorts :
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   rcases dite_opt_none_eq hv with ⟨hsym, hv⟩
-  rcases ite_some_none_eq hv with ⟨_, rfl⟩
+  rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
   simp only [Bool.or_eq_true, bne_iff_ne, not_or, Classical.not_not] at hc
   have hopS : op = .symRef := by cases op <;> first | rfl | exact False.elim (hc.1 rfl)
   exact ⟨hopS, hc.2, hsym, rfl⟩
@@ -1525,17 +1510,17 @@ private theorem vnrm_symApp {pool : Array UInt32} {lits : Array UInt64} {sorts :
   change Option.bind (NodeOp.ofUInt16? r.op) _ = some info at hv
   rw [hop, Option.bind_some, har] at hv
   change (if _ = true then none else _) = some info at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   rcases dite_opt_none_eq hv with ⟨hOff, hv⟩
   rcases dite_opt_none_eq hv with ⟨hSym, hv⟩
-  rcases ite_none_opt_eq hv with ⟨_, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨_, hv⟩
   change Option.bind (extractPoolChildren? pool pref.size (r.a0.toNat + 1) (r.a1.toNat - 1)) _ =
     some info at hv
   cases hex : extractPoolChildren? pool pref.size (r.a0.toNat + 1) (r.a1.toNat - 1) with
   | none => rw [hex, Option.bind_none] at hv; cases hv
   | some cs =>
     rw [hex, Option.bind_some] at hv
-    rcases ite_some_none_eq hv with ⟨_, rfl⟩
+    rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
     have hopA : op = .symApp := by cases op <;> first | rfl | exact False.elim (hc.1.1 rfl)
     exact ⟨hopA, by omega, by omega, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
@@ -1568,7 +1553,7 @@ private theorem vnrm_dtTester {pool : Array UInt32} {lits : Array UInt64} {sorts
     all_goals
       try (rw [hsy, hsS] at hv; exact False.elim (hbad hv))
     rw [hsy, hsS] at hv
-    rcases ite_some_none_eq hv with ⟨hc, rfl⟩
+    rcases Wire.ite_some_elim hv with ⟨hc, rfl⟩
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     exact ⟨ha0Lt, hScrut, hc.2.symm⟩
 
@@ -1591,7 +1576,7 @@ private theorem vnrm_dtUpdater {pool : Array UInt32} {lits : Array UInt64} {sort
   change (if (NodeOp.dtUpdater == NodeOp.dtUpdater) = true then _ else _) = some info at hv
   have ht : (NodeOp.dtUpdater == NodeOp.dtUpdater) = true := rfl
   rw [ite_eq_left ht] at hv
-  rcases ite_none_opt_eq hv with ⟨hc, hv⟩
+  rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or, Classical.not_not] at hc
   rcases dite_opt_none_eq hv with ⟨h0, hv⟩
   rcases dite_opt_none_eq hv with ⟨hS, hv⟩
@@ -1611,7 +1596,7 @@ private theorem vnrm_dtUpdater {pool : Array UInt32} {lits : Array UInt64} {sort
     all_goals
       try (rw [hsy, hsS] at hv; exact False.elim (hbad hv))
     rw [hsy, hsS] at hv
-    rcases ite_some_none_eq hv with ⟨_, rfl⟩
+    rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     exact ⟨hc.1, by omega, ⟨by omega, by omega, h0, hselLt, hS, hV⟩, rfl⟩
 
 public theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}

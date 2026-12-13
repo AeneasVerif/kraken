@@ -57,12 +57,6 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
-private theorem idx_shl4_nat_eq (idx : BitVec 32) :
-    BitVec.setWidth 64 idx <<< (4 : Nat) = BitVec.ofNat 64 (16 * idx.toNat) := by
-  rw [← show BitVec.setWidth 64 idx <<< 4#64 = BitVec.setWidth 64 idx <<< (4 : Nat) from
-    BitVec.shiftLeft_eq']
-  exact bv32_sw64_shl4_eq idx
-
 public theorem cpc_check_one_sort_wp (Γ : Env) :
     ∀ xs m Q X, cpcCheckOneSortSpec xs m Q X → Func.wp Γ cpc_check_one_sort_body xs m Q X := by
   rintro ⟨sortBase, idx, baseId, ⟨⟩⟩ m Q X
@@ -78,7 +72,7 @@ public theorem cpc_check_one_sort_wp (Γ : Env) :
   sym =>
     fstep; fstep; fstep
     ftactic =>
-      simp only [idx_shl4_nat_eq, ptr_add_ofNat_assoc]
+      simp only [cpc_bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
       sym =>
         fsteps
         all_goals ftactic => try exact herr0
@@ -241,7 +235,7 @@ public theorem cpc_check_one_sym_wp (Γ : Env)
   sym =>
     fstep; fstep; fstep
     ftactic =>
-      simp only [idx_shl4_nat_eq, ptr_add_ofNat_assoc]
+      simp only [cpc_bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
       sym =>
         fsteps_nogrp
         all_goals ftactic => try exact herr0

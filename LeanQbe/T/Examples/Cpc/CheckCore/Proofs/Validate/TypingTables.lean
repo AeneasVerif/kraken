@@ -595,6 +595,108 @@ public theorem extractPoolChildren?_of_rawPoolLt {bs : List UInt8}
 
 /-! ## 5. Operator Typing Bridges (`RawOp{Core,Int,BvSimple,BvIdx}Ok` → `checkOpTypingB`) -/
 
+public theorem nonArr4_of_eq {sp v : BitVec 64} (h : sp = v) (hv : (v >>> 32) ≠ 4#64) :
+    (sp >>> 32) ≠ 4#64 := h ▸ hv
+
+private theorem mkBv_tag3_ne4_loc (w : Nat) (hwM : w < maxBvWidth) :
+    ((((3#64 <<< 32) ||| BitVec.ofNat 64 w) : BitVec 64) >>> 32) ≠ 4#64 := by
+  by_cases hw0 : w = 0
+  · subst hw0; decide
+  · rcases phase1SortPack_tag_lo (phase1SortPack_mkBv (w := w) (by omega) hwM) with
+      ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, _, _, _, ht, _⟩ |
+      ⟨_, _, h, _, _, _⟩ | ⟨_, _, h, _, _, _⟩ <;>
+      first | cases h | (rw [ht]; decide)
+
+public theorem checkOpTypingB_of_rawOpCore_gen {in0 cert : List UInt8}
+    {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
+    {declSp : BitVec 64} {declSort : SmtSort}
+    (hdecl : (declSp >>> 32) ≠ 4#64 → phase1SortPack declSort = some declSp)
+    (hchLt : ∀ c ∈ children, c < acc.size)
+    (hchSp : ∀ c (hc : c < acc.size), (rawNodeSpack in0 cert c >>> 32) ≠ 4#64 →
+      phase1SortPack acc[c].sort = some (rawNodeSpack in0 cert c))
+    (heqEq : (op = 0x000D#32 ∨ op = 0x000E#32) → ∀ c0 rs, children = c0 :: rs →
+      ∀ c ∈ rs, rawNodeSpack in0 cert c = rawNodeSpack in0 cert c0 →
+      ∀ (hc : c < acc.size) (hc0 : c0 < acc.size), acc[c].sort = acc[c0].sort)
+    (hiteEq : op = 0x000F#32 → ∀ c0 c1 c2, children = [c0, c1, c2] →
+      rawNodeSpack in0 cert c2 = declSp → declSp = rawNodeSpack in0 cert c1 →
+      ∀ (hc1 : c1 < acc.size) (hc2 : c2 < acc.size),
+        declSort = acc[c1].sort ∧ acc[c1].sort = acc[c2].sort)
+    (hpurEq : op = 0x0090#32 → ∀ c0, children = [c0] →
+      rawNodeSpack in0 cert c0 = declSp → ∀ (hc0 : c0 < acc.size), declSort = acc[c0].sort)
+    (hok : RawOpCoreOk in0 cert children op declSp) :
+    ∃ nodeOp : NodeOp,
+      NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
+      isNonOpNodeTag nodeOp = false ∧
+      isBinderNodeOp nodeOp = false ∧
+      checkOpTypingB acc nodeOp children declSort = true := by
+  have hdBool (hdB : declSp = 0#64) : declSort = .bool :=
+    (phase1SortPack_eq_bool_iff (hdecl (nonArr4_of_eq hdB (by decide)))).mp hdB
+  have hcBool {c : Nat} (hc : c < acc.size) (hspB : rawNodeSpack in0 cert c = 0#64) :
+      acc[c].sort = .bool :=
+    (phase1SortPack_eq_bool_iff (hchSp c hc (nonArr4_of_eq hspB (by decide)))).mp hspB
+  dsimp only [RawOpCoreOk] at hok
+  rcases hok with
+    ⟨hTF, rfl, hdB⟩ | ⟨rfl, c0, rfl, hdB, hsp0⟩ | ⟨hAOX, hlen2, hdB, hall⟩ |
+    ⟨rfl, c0, c1, rfl, hdB, hsp0, hsp1⟩ | ⟨hED, hlen2, hdB, c0, rest, hcons, hall⟩ |
+    ⟨rfl, c0, c1, c2, rfl, hsp0, hsp2, hd1⟩ | ⟨rfl, c0, rfl, hd0⟩
+  · obtain rfl := hdBool hdB
+    have hP : checkOpTypingB acc .boolTrue [] .bool = true := by dsimp only [checkOpTypingB]; simp
+    rcases hTF with rfl | rfl
+    · exact ⟨.boolTrue, rfl, rfl, rfl, hP⟩
+    · exact ⟨.boolFalse, rfl, rfl, rfl, hP⟩
+  · obtain rfl := hdBool hdB
+    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+    have hs0 := hcBool hc0Lt hsp0
+    exact ⟨.not, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]⟩
+  · obtain rfl := hdBool hdB
+    have hallB : allEqSort .bool
+        (children.map fun c => if h : c < acc.size then acc[c].sort else .bool) = true := by
+      rw [allEqSort_eq_true_iff]; intro s hs; rw [List.mem_map] at hs
+      rcases hs with ⟨c, hcMem, rfl⟩; have hcLt := hchLt c hcMem; simp only [hcLt, ↓reduceDIte]
+      exact hcBool hcLt (hall c hcMem)
+    have hP : checkOpTypingB acc .and children .bool = true := by
+      dsimp only [checkOpTypingB]; simp [hlen2, decide_true, hallB]
+    rcases hAOX with rfl | rfl | rfl
+    · exact ⟨.and, rfl, rfl, rfl, hP⟩
+    · exact ⟨.or, rfl, rfl, rfl, hP⟩
+    · exact ⟨.xor, rfl, rfl, rfl, hP⟩
+  · obtain rfl := hdBool hdB
+    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+    have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hs0 := hcBool hc0Lt hsp0; have hs1 := hcBool hc1Lt hsp1
+    exact ⟨.implies, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]⟩
+  · obtain rfl := hdBool hdB; subst hcons
+    rcases rest with _ | ⟨c1, rs⟩
+    · simp only [List.length_cons, List.length_nil] at hlen2; omega
+    · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+      have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+      have hallS : allEqSort acc[c0].sort
+          (acc[c1].sort :: (rs.map fun c =>
+            if h : c < acc.size then acc[c].sort else .bool)) = true := by
+        rw [allEqSort_eq_true_iff]; intro s hs
+        rcases List.mem_cons.mp hs with rfl | hrs
+        · exact heqEq hED c0 (c1 :: rs) rfl c1 (List.mem_cons_self ..)
+            (hall c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))) hc1Lt hc0Lt
+        · rw [List.mem_map] at hrs; rcases hrs with ⟨c, hcRs, rfl⟩
+          have hcMem : c ∈ c0 :: c1 :: rs := by simp only [List.mem_cons, hcRs, or_true]
+          have hcLt := hchLt c hcMem; simp only [hcLt, ↓reduceDIte]
+          exact heqEq hED c0 (c1 :: rs) rfl c (List.mem_cons_of_mem _ hcRs)
+            (hall c hcMem) hcLt hc0Lt
+      have hP : checkOpTypingB acc .eq (c0 :: c1 :: rs) .bool = true := by
+        dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hallS]
+      rcases hED with rfl | rfl
+      · exact ⟨.eq, rfl, rfl, rfl, hP⟩
+      · exact ⟨.distinct, rfl, rfl, rfl, hP⟩
+  · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+    have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hc2Lt := hchLt c2 (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+    have hs0 := hcBool hc0Lt hsp0
+    rcases hiteEq rfl c0 c1 c2 rfl (hsp2.trans hd1.symm) hd1 hc1Lt hc2Lt with ⟨hd1S, hs21⟩
+    exact ⟨.ite, rfl, rfl, rfl,
+      by dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hc2Lt, hs0, hs21, hd1S]⟩
+  · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+    have hd0S := hpurEq rfl c0 rfl hd0 hc0Lt
+    exact ⟨.purify, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hd0S]⟩
 
 public theorem checkOpTypingB_of_rawOpCoreOk {in0 cert : List UInt8}
     {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
@@ -608,93 +710,92 @@ public theorem checkOpTypingB_of_rawOpCoreOk {in0 cert : List UInt8}
       NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
       isNonOpNodeTag nodeOp = false ∧
       isBinderNodeOp nodeOp = false ∧
+      checkOpTypingB acc nodeOp children declSort = true :=
+  checkOpTypingB_of_rawOpCore_gen (fun _ => hdecl) hchLt (fun c hc _ => hchSp c hc)
+    (fun _ _ _ _ c _ heq hc hc0 =>
+      phase1SortPack_inj (by have h := hchSp c hc; rwa [heq] at h) (hchSp _ hc0))
+    (fun _ _ c1 c2 _ hsp2 hd1 hc1 hc2 =>
+      ⟨phase1SortPack_inj (by rwa [hd1] at hdecl) (hchSp c1 hc1),
+       phase1SortPack_inj (hchSp c1 hc1)
+         (by have h := hchSp c2 hc2; rwa [hsp2, hd1] at h)⟩)
+    (fun _ c0 _ hd0 hc0 =>
+      phase1SortPack_inj hdecl (by have h := hchSp c0 hc0; rwa [hd0] at h))
+    hok
+
+public theorem checkOpTypingB_of_rawOpInt_gen {in0 cert : List UInt8}
+    {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
+    {declSp : BitVec 64} {declSort : SmtSort}
+    (hdecl : (declSp >>> 32) ≠ 4#64 → phase1SortPack declSort = some declSp)
+    (hchLt : ∀ c ∈ children, c < acc.size)
+    (hchSp : ∀ c (hc : c < acc.size), (rawNodeSpack in0 cert c >>> 32) ≠ 4#64 →
+      phase1SortPack acc[c].sort = some (rawNodeSpack in0 cert c))
+    (hok : RawOpIntOk in0 cert children op declSp) :
+    ∃ nodeOp : NodeOp,
+      NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
+      isNonOpNodeTag nodeOp = false ∧
+      isBinderNodeOp nodeOp = false ∧
       checkOpTypingB acc nodeOp children declSort = true := by
-  dsimp only [RawOpCoreOk] at hok
+  have hcInt {c : Nat} (hc : c < acc.size) (hs : rawNodeSpack in0 cert c = 0x0000000100000000#64) :
+      acc[c].sort = .int :=
+    (phase1SortPack_eq_int_iff (hchSp c hc (nonArr4_of_eq hs (by decide)))).mp hs
+  dsimp only [RawOpIntOk] at hok
   rcases hok with
-    ⟨hTF, rfl, hdB⟩ |
-    ⟨rfl, c0, rfl, hdB, hsp0⟩ |
-    ⟨hAOX, hlen2, hdB, hall⟩ |
-    ⟨rfl, c0, c1, rfl, hdB, hsp0, hsp1⟩ |
-    ⟨hED, hlen2, hdB, c0, rest, hcons, hall⟩ |
-    ⟨rfl, c0, c1, c2, rfl, hsp0, hsp2, hd1⟩ |
-    ⟨rfl, c0, rfl, hd0⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    subst hd
-    rcases hTF with rfl | rfl
-    · exact ⟨.boolTrue, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp)⟩
-    · exact ⟨.boolFalse, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp)⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hs0 : acc[c0].sort = .bool := (phase1SortPack_eq_bool_iff (hchSp c0 hc0Lt)).mp hsp0
-    subst hd
-    exact ⟨.not, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    subst hd
-    have hallB : allEqSort .bool
+    ⟨hU1, c0, rfl, hdI, hsp0⟩ | ⟨rfl, c0, rfl, hdB, hsp0⟩ | ⟨hAM, hlen2, hdI, hall⟩ |
+    ⟨hlo, hhi, c0, c1, rfl, hdI, hsp0, hsp1⟩ | ⟨hlo, hhi, c0, c1, rfl, hdB, hsp0, hsp1⟩
+  · obtain rfl := (phase1SortPack_eq_int_iff (hdecl (nonArr4_of_eq hdI (by decide)))).mp hdI
+    have hc0Lt := hchLt c0 (List.mem_cons_self ..); have hs0 := hcInt hc0Lt hsp0
+    have hP : checkOpTypingB acc .intNegOp [c0] .int = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]
+    rcases hU1 with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact ⟨.intNegOp, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intAbs, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intPow2, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intLog2, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intDivByZero, rfl, rfl, rfl, hP⟩
+    · exact ⟨.modByZero, rfl, rfl, rfl, hP⟩
+  · obtain rfl := (phase1SortPack_eq_bool_iff (hdecl (nonArr4_of_eq hdB (by decide)))).mp hdB
+    have hc0Lt := hchLt c0 (List.mem_cons_self ..); have hs0 := hcInt hc0Lt hsp0
+    exact ⟨.intIsPow2, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]⟩
+  · obtain rfl := (phase1SortPack_eq_int_iff (hdecl (nonArr4_of_eq hdI (by decide)))).mp hdI
+    have hallI : allEqSort .int
         (children.map fun c => if h : c < acc.size then acc[c].sort else .bool) = true := by
-      rw [allEqSort_eq_true_iff]
-      intro s hs
-      rw [List.mem_map] at hs
-      rcases hs with ⟨c, hcMem, rfl⟩
-      have hcLt := hchLt c hcMem
-      simp only [hcLt, ↓reduceDIte]
-      exact (phase1SortPack_eq_bool_iff (hchSp c hcLt)).mp (hall c hcMem)
-    rcases hAOX with rfl | rfl | rfl
-    · exact ⟨.and, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hlen2, decide_true,
-        hallB])⟩
-    · exact ⟨.or, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hlen2, decide_true, hallB])⟩
-    · exact ⟨.xor, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hlen2, decide_true,
-        hallB])⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
+      rw [allEqSort_eq_true_iff]; intro s hs; rw [List.mem_map] at hs
+      rcases hs with ⟨c, hcMem, rfl⟩; have hcLt := hchLt c hcMem; simp only [hcLt, ↓reduceDIte]
+      exact hcInt hcLt (hall c hcMem)
+    have hP : checkOpTypingB acc .intAdd children .int = true := by
+      dsimp only [checkOpTypingB]; simp [hlen2, decide_true, hallI]
+    rcases hAM with rfl | rfl
+    · exact ⟨.intAdd, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intMul, rfl, rfl, rfl, hP⟩
+  · obtain rfl := (phase1SortPack_eq_int_iff (hdecl (nonArr4_of_eq hdI (by decide)))).mp hdI
     have hc0Lt := hchLt c0 (List.mem_cons_self ..)
     have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hs0 : acc[c0].sort = .bool := (phase1SortPack_eq_bool_iff (hchSp c0 hc0Lt)).mp hsp0
-    have hs1 : acc[c1].sort = .bool := (phase1SortPack_eq_bool_iff (hchSp c1 hc1Lt)).mp hsp1
-    subst hd
-    exact ⟨.implies, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1])⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    subst hd
-    subst hcons
-    rcases rest with _ | ⟨c1, rs⟩
-    · simp only [List.length_cons, List.length_nil] at hlen2; omega
-    · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-      have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-      have hallS : allEqSort acc[c0].sort
-          (acc[c1].sort :: (rs.map fun c =>
-            if h : c < acc.size then acc[c].sort else .bool)) = true := by
-        rw [allEqSort_eq_true_iff]
-        intro s hs
-        rcases List.mem_cons.mp hs with rfl | hrs
-        · exact phase1SortPack_inj
-            (by have h1 := hchSp c1 hc1Lt
-                rw [hall c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))] at h1; exact h1)
-            (hchSp c0 hc0Lt)
-        · rw [List.mem_map] at hrs
-          rcases hrs with ⟨c, hcRs, rfl⟩
-          have hcMem : c ∈ c0 :: c1 :: rs := by simp only [List.mem_cons, hcRs, or_true]
-          have hcLt := hchLt c hcMem
-          simp only [hcLt, ↓reduceDIte]
-          exact phase1SortPack_inj
-            (by have h1 := hchSp c hcLt; rw [hall c hcMem] at h1; exact h1)
-            (hchSp c0 hc0Lt)
-      rcases hED with rfl | rfl
-      · exact ⟨.eq, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hallS])⟩
-      · exact ⟨.distinct, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-          hallS])⟩
-  · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
+    have hs0 := hcInt hc0Lt hsp0; have hs1 := hcInt hc1Lt hsp1
+    have hP : checkOpTypingB acc .intSub [c0, c1] .int = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]
+    rcases (show op.toNat = 0x23 ∨ op.toNat = 0x24 ∨ op.toNat = 0x25 ∨
+        op.toNat = 0x26 ∨ op.toNat = 0x27 ∨ op.toNat = 0x28 by omega) with
+      h1 | h1 | h1 | h1 | h1 | h1
+    · rw [h1]; exact ⟨.intSub, rfl, rfl, rfl, hP⟩
+    · rw [h1]; exact ⟨.intMul, rfl, rfl, rfl, by
+        dsimp only [checkOpTypingB]
+        simp [allEqSort, List.length_cons, List.length_nil, decide_true, hc0Lt, hc1Lt, hs0, hs1]⟩
+    · rw [h1]; exact ⟨.intDiv, rfl, rfl, rfl, hP⟩
+    · rw [h1]; exact ⟨.intMod, rfl, rfl, rfl, hP⟩
+    · rw [h1]; exact ⟨.intDivTotal, rfl, rfl, rfl, hP⟩
+    · rw [h1]; exact ⟨.intModTotal, rfl, rfl, rfl, hP⟩
+  · obtain rfl := (phase1SortPack_eq_bool_iff (hdecl (nonArr4_of_eq hdB (by decide)))).mp hdB
+    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
     have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hc2Lt := hchLt c2 (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
-    have hs0 : acc[c0].sort = .bool := (phase1SortPack_eq_bool_iff (hchSp c0 hc0Lt)).mp hsp0
-    have hs21 : acc[c1].sort = acc[c2].sort :=
-      phase1SortPack_inj (hchSp c1 hc1Lt) (by have h := hchSp c2 hc2Lt; rwa [hsp2] at h)
-    have hd1S' : declSort = acc[c1].sort :=
-      phase1SortPack_inj (by rw [hd1] at hdecl; exact hdecl) (hchSp c1 hc1Lt)
-    exact ⟨.ite, rfl, rfl, rfl,
-      by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hc2Lt, hs0, hs21, hd1S'])⟩
-  · have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hd0S : declSort = acc[c0].sort :=
-      phase1SortPack_inj hdecl (by have h := hchSp c0 hc0Lt; rwa [hd0] at h)
-    exact ⟨.purify, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hd0S])⟩
+    have hs0 := hcInt hc0Lt hsp0; have hs1 := hcInt hc1Lt hsp1
+    have hP : checkOpTypingB acc .intLe [c0, c1] .bool = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]
+    rcases (show op.toNat = 0x29 ∨ op.toNat = 0x2A ∨ op.toNat = 0x2B ∨ op.toNat = 0x2C
+        by omega) with h1 | h1 | h1 | h1 <;> rw [h1]
+    · exact ⟨.intLe, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intLt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intGe, rfl, rfl, rfl, hP⟩
+    · exact ⟨.intGt, rfl, rfl, rfl, hP⟩
 
 public theorem checkOpTypingB_of_rawOpIntOk {in0 cert : List UInt8}
     {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
@@ -708,91 +809,15 @@ public theorem checkOpTypingB_of_rawOpIntOk {in0 cert : List UInt8}
       NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
       isNonOpNodeTag nodeOp = false ∧
       isBinderNodeOp nodeOp = false ∧
-      checkOpTypingB acc nodeOp children declSort = true := by
-  dsimp only [RawOpIntOk] at hok
-  rcases hok with
-    ⟨hU1, c0, rfl, hdI, hsp0⟩ |
-    ⟨rfl, c0, rfl, hdB, hsp0⟩ |
-    ⟨hAM, hlen2, hdI, hall⟩ |
-    ⟨hlo, hhi, c0, c1, rfl, hdI, hsp0, hsp1⟩ |
-    ⟨hlo, hhi, c0, c1, rfl, hdB, hsp0, hsp1⟩
-  · have hd : declSort = .int := (phase1SortPack_eq_int_iff hdecl).mp hdI
-    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hs0 : acc[c0].sort = .int := (phase1SortPack_eq_int_iff (hchSp c0 hc0Lt)).mp hsp0
-    subst hd
-    rcases hU1 with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨.intNegOp, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.intAbs, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.intPow2, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.intLog2, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.intDivByZero, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.modByZero, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hs0 : acc[c0].sort = .int := (phase1SortPack_eq_int_iff (hchSp c0 hc0Lt)).mp hsp0
-    subst hd
-    exact ⟨.intIsPow2, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-  · have hd : declSort = .int := (phase1SortPack_eq_int_iff hdecl).mp hdI
-    subst hd
-    have hallI : allEqSort .int
-        (children.map fun c => if h : c < acc.size then acc[c].sort else .bool) = true := by
-      rw [allEqSort_eq_true_iff]
-      intro s hs
-      rw [List.mem_map] at hs
-      rcases hs with ⟨c, hcMem, rfl⟩
-      have hcLt := hchLt c hcMem
-      simp only [hcLt, ↓reduceDIte]
-      exact (phase1SortPack_eq_int_iff (hchSp c hcLt)).mp (hall c hcMem)
-    rcases hAM with rfl | rfl
-    · exact ⟨.intAdd, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hlen2, decide_true,
-        hallI])⟩
-    · exact ⟨.intMul, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hlen2, decide_true,
-        hallI])⟩
-  · have hd : declSort = .int := (phase1SortPack_eq_int_iff hdecl).mp hdI
-    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hs0 : acc[c0].sort = .int := (phase1SortPack_eq_int_iff (hchSp c0 hc0Lt)).mp hsp0
-    have hs1 : acc[c1].sort = .int := (phase1SortPack_eq_int_iff (hchSp c1 hc1Lt)).mp hsp1
-    subst hd
-    rcases (show op.toNat = 0x23 ∨ op.toNat = 0x24 ∨ op.toNat = 0x25 ∨
-        op.toNat = 0x26 ∨ op.toNat = 0x27 ∨ op.toNat = 0x28 by omega) with
-      h1 | h1 | h1 | h1 | h1 | h1
-    · rw [h1]; exact ⟨.intSub, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intMul, rfl, rfl, rfl,
-        by (dsimp only [checkOpTypingB]; simp [allEqSort, List.length_cons, List.length_nil,
-          decide_true, hc0Lt, hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intDiv, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intMod, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intDivTotal, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intModTotal, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-  · have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    have hc0Lt := hchLt c0 (List.mem_cons_self ..)
-    have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hs0 : acc[c0].sort = .int := (phase1SortPack_eq_int_iff (hchSp c0 hc0Lt)).mp hsp0
-    have hs1 : acc[c1].sort = .int := (phase1SortPack_eq_int_iff (hchSp c1 hc1Lt)).mp hsp1
-    subst hd
-    rcases (show op.toNat = 0x29 ∨ op.toNat = 0x2A ∨ op.toNat = 0x2B ∨ op.toNat = 0x2C
-        by omega) with h1 | h1 | h1 | h1
-    · rw [h1]; exact ⟨.intLe, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intLt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intGe, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.intGt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
+      checkOpTypingB acc nodeOp children declSort = true :=
+  checkOpTypingB_of_rawOpInt_gen (fun _ => hdecl) hchLt (fun c hc _ => hchSp c hc) hok
 
-public theorem checkOpTypingB_of_rawOpBvSimpleOk {in0 cert : List UInt8}
+public theorem checkOpTypingB_of_rawOpBvSimple_gen {in0 cert : List UInt8}
     {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
     {declSp : BitVec 64} {declSort : SmtSort}
-    (hdecl : phase1SortPack declSort = some declSp)
+    (hdecl : (declSp >>> 32) ≠ 4#64 → phase1SortPack declSort = some declSp)
     (hchLt : ∀ c ∈ children, c < acc.size)
-    (hchSp : ∀ c (hc : c < acc.size),
+    (hchSp : ∀ c (hc : c < acc.size), (rawNodeSpack in0 cert c >>> 32) ≠ 4#64 →
       phase1SortPack acc[c].sort = some (rawNodeSpack in0 cert c))
     (hok : RawOpBvSimpleOk in0 cert children op declSp) :
     ∃ nodeOp : NodeOp,
@@ -802,39 +827,38 @@ public theorem checkOpTypingB_of_rawOpBvSimpleOk {in0 cert : List UInt8}
       checkOpTypingB acc nodeOp children declSort = true := by
   dsimp only [RawOpBvSimpleOk] at hok
   rcases hok with ⟨c0, rest, hcons, hbv0, hcases⟩
-  have hc0Mem : c0 ∈ children := by rw [hcons]; exact List.mem_cons_self ..
-  have hc0Lt := hchLt c0 hc0Mem
-  rcases (phase1SortPack_bv_tag_iff (hchSp c0 hc0Lt)).mp hbv0 with
-    ⟨w0, hw0_1, hw0_M, hs0, _, hsp0Eq⟩
+  have hc0Lt := hchLt c0 (by rw [hcons]; exact List.mem_cons_self ..)
+  have hc0Ne4 : (rawNodeSpack in0 cert c0 >>> 32) ≠ 4#64 := by rw [hbv0]; decide
+  have hc0Pk := hchSp c0 hc0Lt hc0Ne4
+  rcases (phase1SortPack_bv_tag_iff hc0Pk).mp hbv0 with ⟨w0, hw0_1, hw0_M, hs0, _, _⟩
   rcases hcases with
-    ⟨hG1, rfl, hdEq⟩ |
-    ⟨rfl, rfl, hdB⟩ |
-    ⟨hG3, rfl, hdI⟩ |
-    ⟨hG4, hrNe, hdEq, hall⟩ |
-    ⟨hG5, c1, rfl, hdEq, hsp1⟩ |
-    ⟨rfl, c1, rfl, hd1, hsp1⟩ |
-    ⟨rfl, hrNe, hbvAll, htw1, htwM, hdTw⟩ |
-    ⟨hlo, hhi, c1, rfl, hdB, hsp1⟩
+    ⟨hG1, rfl, hdEq⟩ | ⟨rfl, rfl, hdB⟩ | ⟨hG3, rfl, hdI⟩ | ⟨hG4, hrNe, hdEq, hall⟩ |
+    ⟨hG5, c1, rfl, hdEq, hsp1⟩ | ⟨rfl, c1, rfl, hd1, hsp1⟩ |
+    ⟨rfl, hrNe, hbvAll, htw1, htwM, hdTw⟩ | ⟨hlo, hhi, c1, rfl, hdB, hsp1⟩
   · subst hcons
     have hd : declSort = .bv w0 :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl) (by rw [← hs0]; exact hchSp c0 hc0Lt)
+      phase1SortPack_inj (by have h := hdecl (nonArr4_of_eq hdEq hc0Ne4); rwa [hdEq] at h)
+        (by rwa [← hs0])
     subst hd
+    have hP : checkOpTypingB acc .bvnot [c0] (.bv w0) = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]
     rcases hG1 with rfl | rfl
-    · exact ⟨.bvnot, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.bvneg, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
+    · exact ⟨.bvnot, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvneg, rfl, rfl, rfl, hP⟩
   · subst hcons
-    have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
-    subst hd
-    exact ⟨.bvnego, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
+    obtain rfl := (phase1SortPack_eq_bool_iff (hdecl (nonArr4_of_eq hdB (by decide)))).mp hdB
+    exact ⟨.bvnego, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]⟩
   · subst hcons
-    have hd : declSort = .int := (phase1SortPack_eq_int_iff hdecl).mp hdI
-    subst hd
+    obtain rfl := (phase1SortPack_eq_int_iff (hdecl (nonArr4_of_eq hdI (by decide)))).mp hdI
+    have hP : checkOpTypingB acc .ubvToInt [c0] .int = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hs0]
     rcases hG3 with rfl | rfl | rfl
-    · exact ⟨.ubvToInt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.sbvToInt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
-    · exact ⟨.bvSize, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hs0])⟩
+    · exact ⟨.ubvToInt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.sbvToInt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvSize, rfl, rfl, rfl, hP⟩
   · have hd : declSort = .bv w0 :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl) (by rw [← hs0]; exact hchSp c0 hc0Lt)
+      phase1SortPack_inj (by have h := hdecl (nonArr4_of_eq hdEq hc0Ne4); rwa [hdEq] at h)
+        (by rwa [← hs0])
     subst hd
     rcases rest with _ | ⟨c1, rs⟩
     · exact absurd rfl hrNe
@@ -843,96 +867,82 @@ public theorem checkOpTypingB_of_rawOpBvSimpleOk {in0 cert : List UInt8}
       have hallS : allEqSort (.bv w0)
           (acc[c1].sort :: (rs.map fun c =>
             if h : c < acc.size then acc[c].sort else .bool)) = true := by
-        rw [allEqSort_eq_true_iff]
-        intro s hs
+        rw [allEqSort_eq_true_iff]; intro s hs
         rcases List.mem_cons.mp hs with rfl | hrs
-        · exact phase1SortPack_inj
-            (by have h := hchSp c1 hc1Lt
-                rw [hall c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))] at h; exact h)
-            (by rw [← hs0]; exact hchSp c0 hc0Lt)
-        · rw [List.mem_map] at hrs
-          rcases hrs with ⟨c, hcRs, rfl⟩
-          have hcMem : c ∈ c0 :: c1 :: rs := by simp only [List.mem_cons, hcRs, or_true]
-          have hcLt := hchLt c hcMem
-          simp only [hcLt, ↓reduceDIte]
+        · have he1 := hall c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
           exact phase1SortPack_inj
-            (by have h := hchSp c hcLt; rw [hall c hcMem] at h; exact h)
-            (by rw [← hs0]; exact hchSp c0 hc0Lt)
+            (by have h := hchSp c1 hc1Lt (by rw [he1]; exact hc0Ne4); rwa [he1] at h)
+            (by rwa [← hs0])
+        · rw [List.mem_map] at hrs; rcases hrs with ⟨c, hcRs, rfl⟩
+          have hcMem : c ∈ c0 :: c1 :: rs := by simp only [List.mem_cons, hcRs, or_true]
+          have hcLt := hchLt c hcMem; simp only [hcLt, ↓reduceDIte]
+          have hec := hall c hcMem
+          exact phase1SortPack_inj
+            (by have h := hchSp c hcLt (by rw [hec]; exact hc0Ne4); rwa [hec] at h)
+            (by rwa [← hs0])
+      have hP : checkOpTypingB acc .bvand (c0 :: c1 :: rs) (.bv w0) = true := by
+        dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hallS]
       rcases hG4 with rfl | rfl | rfl | rfl | rfl
-      · exact ⟨.bvand, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0,
-          hallS])⟩
-      · exact ⟨.bvor, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0,
-          hallS])⟩
-      · exact ⟨.bvxor, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0,
-          hallS])⟩
-      · exact ⟨.bvadd, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0,
-          hallS])⟩
-      · exact ⟨.bvmul, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0,
-          hallS])⟩
+      · exact ⟨.bvand, rfl, rfl, rfl, hP⟩
+      · exact ⟨.bvor, rfl, rfl, rfl, hP⟩
+      · exact ⟨.bvxor, rfl, rfl, rfl, hP⟩
+      · exact ⟨.bvadd, rfl, rfl, rfl, hP⟩
+      · exact ⟨.bvmul, rfl, rfl, rfl, hP⟩
   · subst hcons
     have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have hd : declSort = .bv w0 :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl) (by rw [← hs0]; exact hchSp c0 hc0Lt)
+      phase1SortPack_inj (by have h := hdecl (nonArr4_of_eq hdEq hc0Ne4); rwa [hdEq] at h)
+        (by rwa [← hs0])
     have hs1 : acc[c1].sort = .bv w0 :=
-      phase1SortPack_inj (by have h := hchSp c1 hc1Lt; rw [hsp1] at h; exact h)
-        (by rw [← hs0]; exact hchSp c0 hc0Lt)
+      phase1SortPack_inj
+        (by have h := hchSp c1 hc1Lt (by rw [hsp1]; exact hc0Ne4); rwa [hsp1] at h)
+        (by rwa [← hs0])
     subst hd
+    have hP : checkOpTypingB acc .bvnand [c0, c1] (.bv w0) = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]
     rcases (show op.toNat = 0x46 ∨ op.toNat = 0x47 ∨ op.toNat = 0x48 ∨ op.toNat = 0x4A ∨
         op.toNat = 0x4C ∨ op.toNat = 0x4D ∨ op.toNat = 0x4E ∨ op.toNat = 0x4F ∨
         op.toNat = 0x50 ∨ op.toNat = 0x51 ∨ op.toNat = 0x52 ∨ op.toNat = 0x53 by
-          rcases hG5 with ⟨h1, h2⟩ | rfl | ⟨h1, h2⟩
+          rcases hG5 with ⟨_, _⟩ | rfl | ⟨_, _⟩
           · omega
-          · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+          · exact .inr (.inr (.inr (.inl rfl)))
           · omega) with
-      h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1
-    · rw [h1]; exact ⟨.bvnand, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvnor, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvxnor, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsub, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvudiv, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvurem, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsdiv, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsrem, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsmod, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvshl, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvlshr, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvashr, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
+      h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 <;> rw [h1]
+    · exact ⟨.bvnand, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvnor, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvxnor, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsub, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvudiv, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvurem, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsdiv, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsrem, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsmod, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvshl, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvlshr, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvashr, rfl, rfl, rfl, hP⟩
   · subst hcons
     have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have hd : declSort = .bv 1 :=
-      phase1SortPack_inj (by rw [hd1] at hdecl; exact hdecl)
+      phase1SortPack_inj (by have h := hdecl (nonArr4_of_eq hd1 (by decide)); rwa [hd1] at h)
         (phase1SortPack_mkBv (by decide) (by decide))
     have hs1 : acc[c1].sort = .bv w0 :=
-      phase1SortPack_inj (by have h := hchSp c1 hc1Lt; rw [hsp1] at h; exact h)
-        (by rw [← hs0]; exact hchSp c0 hc0Lt)
+      phase1SortPack_inj
+        (by have h := hchSp c1 hc1Lt (by rw [hsp1]; exact hc0Ne4); rwa [hsp1] at h)
+        (by rwa [← hs0])
     subst hd
-    exact ⟨.bvcomp, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1])⟩
+    exact ⟨.bvcomp, rfl, rfl, rfl, by dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]⟩
   · let wOf (c : Nat) : Nat := (BitVec.setWidth 32 (rawNodeSpack in0 cert c)).toNat
     have hmapBv : (children.map fun c => if h : c < acc.size then acc[c].sort else .bool) =
         (children.map wOf).map SmtSort.bv := by
-      rw [List.map_map]
-      apply List.map_congr_left
-      intro c hcMem
-      have hcLt := hchLt c hcMem
-      dsimp only [Function.comp, wOf]
-      simp only [hcLt, ↓reduceDIte]
-      rcases (phase1SortPack_bv_tag_iff (hchSp c hcLt)).mp (hbvAll c hcMem) with
-        ⟨wc, _, _, hsc, hloc, _⟩
+      rw [List.map_map]; apply List.map_congr_left; intro c hcMem
+      have hcLt := hchLt c hcMem; dsimp only [Function.comp, wOf]; simp only [hcLt, ↓reduceDIte]
+      have hbc := hbvAll c hcMem
+      rcases (phase1SortPack_bv_tag_iff (hchSp c hcLt (by rw [hbc]; decide))).mp hbc with
+        ⟨_, _, _, hsc, hloc, _⟩
       rw [hsc, hloc]
     have hd : declSort = .bv (children.map wOf).sum :=
-      phase1SortPack_inj (by rw [hdTw] at hdecl; exact hdecl)
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdTw (mkBv_tag3_ne4_loc _ htwM)); rwa [hdTw] at h)
         (phase1SortPack_mkBv htw1 htwM)
     subst hd
     rcases rest with _ | ⟨c1, rs⟩
@@ -951,46 +961,161 @@ public theorem checkOpTypingB_of_rawOpBvSimpleOk {in0 cert : List UInt8}
       exact ⟨htw1, htwM⟩
   · subst hcons
     have hc1Lt := hchLt c1 (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
+    obtain rfl := (phase1SortPack_eq_bool_iff (hdecl (nonArr4_of_eq hdB (by decide)))).mp hdB
     have hs1 : acc[c1].sort = .bv w0 :=
-      phase1SortPack_inj (by have h := hchSp c1 hc1Lt; rw [hsp1] at h; exact h)
-        (by rw [← hs0]; exact hchSp c0 hc0Lt)
-    subst hd
+      phase1SortPack_inj
+        (by have h := hchSp c1 hc1Lt (by rw [hsp1]; exact hc0Ne4); rwa [hsp1] at h)
+        (by rwa [← hs0])
+    have hP : checkOpTypingB acc .bvult [c0, c1] .bool = true := by
+      dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt, hs0, hs1]
     rcases (show op.toNat = 0x5C ∨ op.toNat = 0x5D ∨ op.toNat = 0x5E ∨ op.toNat = 0x5F ∨
         op.toNat = 0x60 ∨ op.toNat = 0x61 ∨ op.toNat = 0x62 ∨ op.toNat = 0x63 ∨
         op.toNat = 0x64 ∨ op.toNat = 0x65 ∨ op.toNat = 0x66 ∨ op.toNat = 0x67 ∨
         op.toNat = 0x68 ∨ op.toNat = 0x69 ∨ op.toNat = 0x6A by omega) with
-      h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1
-    · rw [h1]; exact ⟨.bvult, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvule, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvugt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvuge, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvslt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsle, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsgt, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsge, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt, hc1Lt,
-        hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvuaddo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsaddo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvumulo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsmulo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvusubo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvssubo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
-    · rw [h1]; exact ⟨.bvsdivo, rfl, rfl, rfl, by (dsimp only [checkOpTypingB]; simp [hc0Lt,
-        hc1Lt, hs0, hs1])⟩
+      h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 <;> rw [h1]
+    · exact ⟨.bvult, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvule, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvugt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvuge, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvslt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsle, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsgt, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsge, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvuaddo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsaddo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvumulo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsmulo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvusubo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvssubo, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvsdivo, rfl, rfl, rfl, hP⟩
+
+public theorem checkOpTypingB_of_rawOpBvSimpleOk {in0 cert : List UInt8}
+    {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
+    {declSp : BitVec 64} {declSort : SmtSort}
+    (hdecl : phase1SortPack declSort = some declSp)
+    (hchLt : ∀ c ∈ children, c < acc.size)
+    (hchSp : ∀ c (hc : c < acc.size),
+      phase1SortPack acc[c].sort = some (rawNodeSpack in0 cert c))
+    (hok : RawOpBvSimpleOk in0 cert children op declSp) :
+    ∃ nodeOp : NodeOp,
+      NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
+      isNonOpNodeTag nodeOp = false ∧
+      isBinderNodeOp nodeOp = false ∧
+      checkOpTypingB acc nodeOp children declSort = true :=
+  checkOpTypingB_of_rawOpBvSimple_gen (fun _ => hdecl) hchLt (fun c hc _ => hchSp c hc) hok
+
+public theorem checkOpTypingB_of_rawOpBvIdx_gen {in0 cert : List UInt8}
+    {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
+    {declSp : BitVec 64} {declSort : SmtSort}
+    (hdecl : (declSp >>> 32) ≠ 4#64 → phase1SortPack declSort = some declSp)
+    (hchLt : ∀ c ∈ children, c < acc.size)
+    (hchSp : ∀ c (hc : c < acc.size), (rawNodeSpack in0 cert c >>> 32) ≠ 4#64 →
+      phase1SortPack acc[c].sort = some (rawNodeSpack in0 cert c))
+    (hchNatSome : ∀ c (hc : c < acc.size),
+      rawNodeNatLitCode in0 cert c ≠ 0xFFFFFFFFFFFFFFFF#64 →
+      (acc[c].natLit?).isSome = true)
+    (hchNatVal : ∀ c (hc : c < acc.size),
+      (rawNodeNatLitCode in0 cert c).toNat < 0xFFFFFFFFFFFFFFFE →
+      acc[c].natLit? = some (rawNodeNatLitCode in0 cert c).toNat)
+    (hok : RawOpBvIdxOk in0 cert children op declSp) :
+    ∃ nodeOp : NodeOp,
+      NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
+      isNonOpNodeTag nodeOp = false ∧
+      isBinderNodeOp nodeOp = false ∧
+      checkOpTypingB acc nodeOp children declSort = true := by
+  have hcInt {c : Nat} (hc : c < acc.size) (hs : rawNodeSpack in0 cert c = 0x0000000100000000#64) :
+      acc[c].sort = .int :=
+    (phase1SortPack_eq_int_iff (hchSp c hc (nonArr4_of_eq hs (by decide)))).mp hs
+  dsimp only [RawOpBvIdxOk] at hok
+  rcases hok with
+    ⟨rfl, cHi, cLo, cBv, rfl, hspHi, hspLo, hbv, hloLeHi, hhiLtW, hdEq⟩ |
+    ⟨rfl, cW, cInt, rfl, hspW, hspI, hw1, hwM, hdEq⟩ |
+    ⟨hZS, cK, cBv, rfl, hspK, hbv, hkM, hwkM, hdEq⟩ |
+    ⟨rfl, cK, cBv, rfl, hspK, hbv, hk1, hkM, hwkM, hdEq⟩ |
+    ⟨hRot, cK, cBv, rfl, hspK, hbv, hkNeBad, hdEq⟩
+  · have hHiLt := hchLt cHi (List.mem_cons_self ..)
+    have hLoLt := hchLt cLo (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hBvLt := hchLt cBv
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+    have hsHi := hcInt hHiLt hspHi; have hsLo := hcInt hLoLt hspLo
+    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt (by rw [hbv]; decide))).mp hbv with
+      ⟨w, _, hwM, hsBv, hloBv, _⟩
+    rw [hloBv] at hhiLtW
+    have hhiSmall : (rawNodeNatLitCode in0 cert cHi).toNat < 0xFFFFFFFFFFFFFFFE := by
+      change w < 268435456 at hwM; omega
+    have hnHi := hchNatVal cHi hHiLt hhiSmall
+    have hnLo := hchNatVal cLo hLoLt (by omega)
+    have houtM : (rawNodeNatLitCode in0 cert cHi).toNat -
+        (rawNodeNatLitCode in0 cert cLo).toNat + 1 < maxBvWidth := by
+      change _ < 268435456; change w < 268435456 at hwM; omega
+    have hd : declSort = .bv ((rawNodeNatLitCode in0 cert cHi).toNat -
+        (rawNodeNatLitCode in0 cert cLo).toNat + 1) :=
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdEq (mkBv_tag3_ne4_loc _ houtM)); rwa [hdEq] at h)
+        (phase1SortPack_mkBv (by omega) houtM)
+    subst hd
+    exact ⟨.bvextract, rfl, rfl, rfl, by
+      dsimp only [checkOpTypingB]
+      simp [hHiLt, hLoLt, hBvLt, hsHi, hsLo, hsBv, hnHi, hnLo, hloLeHi, hhiLtW, decide_true]⟩
+  · have hWLt := hchLt cW (List.mem_cons_self ..)
+    have hILt := hchLt cInt (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hsW := hcInt hWLt hspW; have hsI := hcInt hILt hspI
+    have hnW := hchNatVal cW hWLt (by change _ < 268435456 at hwM; omega)
+    have hd : declSort = .bv (rawNodeNatLitCode in0 cert cW).toNat :=
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdEq (mkBv_tag3_ne4_loc _ hwM)); rwa [hdEq] at h)
+        (phase1SortPack_mkBv hw1 hwM)
+    subst hd
+    exact ⟨.intToBv, rfl, rfl, rfl, by
+      dsimp only [checkOpTypingB]; simp [hWLt, hILt, hsW, hsI, hnW, hw1, hwM, decide_true]⟩
+  · have hKLt := hchLt cK (List.mem_cons_self ..)
+    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hsK := hcInt hKLt hspK
+    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt (by rw [hbv]; decide))).mp hbv with
+      ⟨w, hw1, _, hsBv, hloBv, _⟩
+    rw [hloBv] at hwkM hdEq
+    have hnK := hchNatVal cK hKLt (by change _ < 268435456 at hkM; omega)
+    have hd : declSort = .bv (w + (rawNodeNatLitCode in0 cert cK).toNat) :=
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdEq (mkBv_tag3_ne4_loc _ hwkM)); rwa [hdEq] at h)
+        (phase1SortPack_mkBv (by omega) hwkM)
+    subst hd
+    have hP : checkOpTypingB acc .bvZeroExtend [cK, cBv]
+        (.bv (w + (rawNodeNatLitCode in0 cert cK).toNat)) = true := by
+      dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnK, hwkM, decide_true]
+    rcases hZS with rfl | rfl
+    · exact ⟨.bvZeroExtend, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvSignExtend, rfl, rfl, rfl, hP⟩
+  · have hKLt := hchLt cK (List.mem_cons_self ..)
+    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hsK := hcInt hKLt hspK
+    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt (by rw [hbv]; decide))).mp hbv with
+      ⟨w, hw1, _, hsBv, hloBv, _⟩
+    rw [hloBv] at hwkM hdEq
+    have hnK := hchNatVal cK hKLt (by change _ < 268435456 at hkM; omega)
+    have hd : declSort = .bv (w * (rawNodeNatLitCode in0 cert cK).toNat) :=
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdEq (mkBv_tag3_ne4_loc _ hwkM)); rwa [hdEq] at h)
+        (phase1SortPack_mkBv (Nat.mul_pos hw1 hk1) hwkM)
+    subst hd
+    exact ⟨.bvRepeat, rfl, rfl, rfl, by
+      dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnK, hk1, hwkM, decide_true]⟩
+  · have hKLt := hchLt cK (List.mem_cons_self ..)
+    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have hsK := hcInt hKLt hspK
+    have hbvPk := hchSp cBv hBvLt (by rw [hbv]; decide)
+    rcases (phase1SortPack_bv_tag_iff hbvPk).mp hbv with ⟨w, _, _, hsBv, _, _⟩
+    have hnSome := hchNatSome cK hKLt hkNeBad
+    have hd : declSort = .bv w :=
+      phase1SortPack_inj
+        (by have h := hdecl (nonArr4_of_eq hdEq (by rw [hbv]; decide)); rwa [hdEq] at h)
+        (by rwa [← hsBv])
+    subst hd
+    have hP : checkOpTypingB acc .bvRotateLeft [cK, cBv] (.bv w) = true := by
+      dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnSome]
+    rcases hRot with rfl | rfl
+    · exact ⟨.bvRotateLeft, rfl, rfl, rfl, hP⟩
+    · exact ⟨.bvRotateRight, rfl, rfl, rfl, hP⟩
 
 public theorem checkOpTypingB_of_rawOpBvIdxOk {in0 cert : List UInt8}
     {acc : Array ValidNodeInfo} {children : List Nat} {op : BitVec 32}
@@ -1010,104 +1135,8 @@ public theorem checkOpTypingB_of_rawOpBvIdxOk {in0 cert : List UInt8}
       NodeOp.ofUInt16? (UInt16.ofNat op.toNat) = some nodeOp ∧
       isNonOpNodeTag nodeOp = false ∧
       isBinderNodeOp nodeOp = false ∧
-      checkOpTypingB acc nodeOp children declSort = true := by
-  dsimp only [RawOpBvIdxOk] at hok
-  rcases hok with
-    ⟨rfl, cHi, cLo, cBv, rfl, hspHi, hspLo, hbv, hloLeHi, hhiLtW, hdEq⟩ |
-    ⟨rfl, cW, cInt, rfl, hspW, hspI, hw1, hwM, hdEq⟩ |
-    ⟨hZS, cK, cBv, rfl, hspK, hbv, hkM, hwkM, hdEq⟩ |
-    ⟨rfl, cK, cBv, rfl, hspK, hbv, hk1, hkM, hwkM, hdEq⟩ |
-    ⟨hRot, cK, cBv, rfl, hspK, hbv, hkNeBad, hdEq⟩
-  · have hHiLt := hchLt cHi (List.mem_cons_self ..)
-    have hLoLt := hchLt cLo (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hBvLt := hchLt cBv
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
-    have hsHi : acc[cHi].sort = .int := (phase1SortPack_eq_int_iff (hchSp cHi hHiLt)).mp hspHi
-    have hsLo : acc[cLo].sort = .int := (phase1SortPack_eq_int_iff (hchSp cLo hLoLt)).mp hspLo
-    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt)).mp hbv with
-      ⟨w, _, hwM, hsBv, hloBv, _⟩
-    rw [hloBv] at hhiLtW
-    have hhiSmall : (rawNodeNatLitCode in0 cert cHi).toNat < 0xFFFFFFFFFFFFFFFE := by
-      change w < 268435456 at hwM; omega
-    have hloSmall : (rawNodeNatLitCode in0 cert cLo).toNat < 0xFFFFFFFFFFFFFFFE := by omega
-    have hnHi := hchNatVal cHi hHiLt hhiSmall
-    have hnLo := hchNatVal cLo hLoLt hloSmall
-    have hout1 : 1 ≤ (rawNodeNatLitCode in0 cert cHi).toNat -
-        (rawNodeNatLitCode in0 cert cLo).toNat + 1 := by omega
-    have houtM : (rawNodeNatLitCode in0 cert cHi).toNat -
-        (rawNodeNatLitCode in0 cert cLo).toNat + 1 < maxBvWidth := by
-      change _ < 268435456; change w < 268435456 at hwM; omega
-    have hd : declSort = .bv ((rawNodeNatLitCode in0 cert cHi).toNat -
-        (rawNodeNatLitCode in0 cert cLo).toNat + 1) :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl)
-        (phase1SortPack_mkBv hout1 houtM)
-    subst hd
-    exact ⟨.bvextract, rfl, rfl, rfl,
-      by (dsimp only [checkOpTypingB]; simp [hHiLt, hLoLt, hBvLt, hsHi, hsLo, hsBv, hnHi, hnLo,
-        hloLeHi, hhiLtW,
-        decide_true])⟩
-  · have hWLt := hchLt cW (List.mem_cons_self ..)
-    have hILt := hchLt cInt (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hsW : acc[cW].sort = .int := (phase1SortPack_eq_int_iff (hchSp cW hWLt)).mp hspW
-    have hsI : acc[cInt].sort = .int := (phase1SortPack_eq_int_iff (hchSp cInt hILt)).mp hspI
-    have hwSmall : (rawNodeNatLitCode in0 cert cW).toNat < 0xFFFFFFFFFFFFFFFE := by
-      change _ < 268435456 at hwM; omega
-    have hnW := hchNatVal cW hWLt hwSmall
-    have hd : declSort = .bv (rawNodeNatLitCode in0 cert cW).toNat :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl)
-        (phase1SortPack_mkBv hw1 hwM)
-    subst hd
-    exact ⟨.intToBv, rfl, rfl, rfl,
-      by (dsimp only [checkOpTypingB]; simp [hWLt, hILt, hsW, hsI, hnW, hw1, hwM, decide_true])⟩
-  · have hKLt := hchLt cK (List.mem_cons_self ..)
-    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hsK : acc[cK].sort = .int := (phase1SortPack_eq_int_iff (hchSp cK hKLt)).mp hspK
-    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt)).mp hbv with
-      ⟨w, hw1, _, hsBv, hloBv, _⟩
-    rw [hloBv] at hwkM hdEq
-    have hkSmall : (rawNodeNatLitCode in0 cert cK).toNat < 0xFFFFFFFFFFFFFFFE := by
-      change _ < 268435456 at hkM; omega
-    have hnK := hchNatVal cK hKLt hkSmall
-    have hd : declSort = .bv (w + (rawNodeNatLitCode in0 cert cK).toNat) :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl)
-        (phase1SortPack_mkBv (by omega) hwkM)
-    subst hd
-    rcases hZS with rfl | rfl
-    · exact ⟨.bvZeroExtend, rfl, rfl, rfl,
-        by (dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnK, hwkM, decide_true])⟩
-    · exact ⟨.bvSignExtend, rfl, rfl, rfl,
-        by (dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnK, hwkM, decide_true])⟩
-  · have hKLt := hchLt cK (List.mem_cons_self ..)
-    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hsK : acc[cK].sort = .int := (phase1SortPack_eq_int_iff (hchSp cK hKLt)).mp hspK
-    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt)).mp hbv with
-      ⟨w, hw1, _, hsBv, hloBv, _⟩
-    rw [hloBv] at hwkM hdEq
-    have hkSmall : (rawNodeNatLitCode in0 cert cK).toNat < 0xFFFFFFFFFFFFFFFE := by
-      change _ < 268435456 at hkM; omega
-    have hnK := hchNatVal cK hKLt hkSmall
-    have hwk1 : 1 ≤ w * (rawNodeNatLitCode in0 cert cK).toNat :=
-      Nat.mul_pos hw1 hk1
-    have hd : declSort = .bv (w * (rawNodeNatLitCode in0 cert cK).toNat) :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl)
-        (phase1SortPack_mkBv hwk1 hwkM)
-    subst hd
-    exact ⟨.bvRepeat, rfl, rfl, rfl,
-      by (dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnK, hk1, hwkM, decide_true])⟩
-  · have hKLt := hchLt cK (List.mem_cons_self ..)
-    have hBvLt := hchLt cBv (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have hsK : acc[cK].sort = .int := (phase1SortPack_eq_int_iff (hchSp cK hKLt)).mp hspK
-    rcases (phase1SortPack_bv_tag_iff (hchSp cBv hBvLt)).mp hbv with
-      ⟨w, _, _, hsBv, _, _⟩
-    have hnSome := hchNatSome cK hKLt hkNeBad
-    have hd : declSort = .bv w :=
-      phase1SortPack_inj (by rw [hdEq] at hdecl; exact hdecl)
-        (by rw [← hsBv]; exact hchSp cBv hBvLt)
-    subst hd
-    rcases hRot with rfl | rfl
-    · exact ⟨.bvRotateLeft, rfl, rfl, rfl,
-        by (dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnSome])⟩
-    · exact ⟨.bvRotateRight, rfl, rfl, rfl,
-        by (dsimp only [checkOpTypingB]; simp [hKLt, hBvLt, hsK, hsBv, hnSome])⟩
+      checkOpTypingB acc nodeOp children declSort = true :=
+  checkOpTypingB_of_rawOpBvIdx_gen (fun _ => hdecl) hchLt (fun c hc _ => hchSp c hc)
+    hchNatSome hchNatVal hok
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_install_rule
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_install_rule` (`Arisca.Proofs.Driver.ar_install_rule`)

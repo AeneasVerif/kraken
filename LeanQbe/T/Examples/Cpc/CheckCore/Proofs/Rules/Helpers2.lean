@@ -1739,7 +1739,7 @@ private theorem cpc_check_dt_core_cons_eq (hopc : opc = 0x00D8#32) :
     have hrA1Sz : wrnr.a1.toNat = cw.selSyms.size + 1 := by
       have h1 := congrArg BitVec.toNat
         (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hrA1B; exact hrA1B))
-      rw [bv32_setWidth64_toNat, hra1Eq, UInt32.toNat_toBitVec, bv64_add1_toNat (by
+      rw [bv32_setWidth64_toNat, hra1Eq, UInt32.toNat_toBitVec, Index64.bv64_add1_toNat (by
         rw [bv32_setWidth64_toNat, hnsVal]; omega), bv32_setWidth64_toNat, hnsVal] at h1
       exact h1
     rcases hrAppB hrApp.1 with ⟨_, _, hrpLe, hrChildren⟩

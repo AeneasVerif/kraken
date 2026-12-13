@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_umod
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_udiv_umod
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_umod` (`Proofs.OpsDivCpop.bv_blast_umod`)
@@ -21,8 +20,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
-open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 

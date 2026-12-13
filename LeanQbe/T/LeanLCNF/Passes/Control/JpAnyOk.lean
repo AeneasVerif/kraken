@@ -28,26 +28,6 @@ private theorem Ok.rt {rt₁ rt₂ : LArg} {fn₁ fn₂ : String} {as₁ as₂ :
     {w₁ w₂ : Nat} {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     Ok (rtCall1 rt₁ fn₁ as₁ w₁ k₁) (rtCall1 rt₂ fn₂ as₂ w₂ k₂) :=
   Ok.mk (CAT1.toAnyOk (rtCall1_cat rt₁ fn₁ as₁ w₁) (rtCall1_cat rt₂ fn₂ as₂ w₂) hk)
-private theorem eqOk {α : Type} [DecidableEq α] (f₁ f₂ : α → LM LExpr) (x s : α)
-    (ht : Ok (f₁ s) (f₂ s)) (he : x ≠ s → Ok (f₁ x) (f₂ x)) : Ok (f₁ x) (f₂ x) :=
-  if h : x = s then h ▸ ht else he h
-private theorem dite_hd {α : Type} {f : List String → α} {x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (y :: tl)) h else f (x :: tl)) =
-      f (x :: tl) := if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_hd2 {α : Type} {f : List String → α} {a x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (a :: y :: tl)) h
-     else f (a :: x :: tl)) = f (a :: x :: tl) :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_hd3 {α : Type} {f : List String → α} {a b x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (a :: b :: y :: tl)) h
-     else f (a :: b :: x :: tl)) = f (a :: b :: x :: tl) :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_f2 {α : Type} {f : String → String → α} {x y b : String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f y b) h else f x b) = f x b :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_f2r {α : Type} {f : String → String → α} {a x y : String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f a y) h else f a x) = f a x :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
 
 section LenDispatch
 variable {f₁ f₂ : List LArg → LM LExpr} {as₁ as₂ : List LArg}
@@ -122,46 +102,46 @@ private theorem uintToNat_cat (rt : LArg) (w : Nat) (a : LArg) : CAT1 (uintToNat
           op1_total i64 _ _ fun _ => op1_total .bool _ _ fun ok =>
             LMTotal.pure (.jnz ok ef es)
 
-private theorem natBin_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} {op : String} {resW : Nat}
+private theorem natBin_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} {code resW : Nat}
     {f₁ f₂ : LM LExpr → (LArg → LExpr) → LM LExpr}
     {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂))
     (h₁ : ∀ lbl slow, LMTotal slow → LMTotal (f₁ slow fun r => .jump lbl [.bits resW] [r]))
     (h₂ : ∀ lbl slow, LMTotal slow → LMTotal (f₂ slow fun r => .jump lbl [.bits resW] [r])) :
-    Ok (natBin rt₁ op resW a₁ b₁ f₁ k₁) (natBin rt₂ op resW a₂ b₂ f₂ k₂) :=
-  Ok.mk (CAT1.toAnyOk (tagBin_cat rt₁ "lcnf_nat_slow" (natOpCode op) resW a₁ b₁ h₁)
-    (tagBin_cat rt₂ "lcnf_nat_slow" (natOpCode op) resW a₂ b₂ h₂) hk)
+    Ok (tagBin rt₁ "lcnf_nat_slow" code resW a₁ b₁ f₁ k₁)
+       (tagBin rt₂ "lcnf_nat_slow" code resW a₂ b₂ f₂ k₂) :=
+  Ok.mk (CAT1.toAnyOk (tagBin_cat rt₁ "lcnf_nat_slow" code resW a₁ b₁ h₁)
+    (tagBin_cat rt₂ "lcnf_nat_slow" code resW a₂ b₂ h₂) hk)
 
-private theorem natDivMod_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ z₁ z₂ : LArg} {op : String}
-    (code : OpCode [i64, i64] [i64]) {k₁ k₂ : LArg → LM LExpr}
+private theorem natDivMod_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ z₁ z₂ : LArg} {code : Nat}
+    (opCode : OpCode [i64, i64] [i64]) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
-    Ok (natBin rt₁ op 64 a₁ b₁ (fun _ j => lshr64 b₁ (imm64 1) fun y =>
+    Ok (tagBin rt₁ "lcnf_nat_slow" code 64 a₁ b₁ (fun _ j => lshr64 b₁ (imm64 1) fun y =>
       cmpOp .eq 64 y (imm64 0) fun c => do
         let e ← lshr64 a₁ (imm64 1) fun x =>
-          LeanLCNF.op1 i64 code [x, y] fun q => boxSmall q fun r => pure (j r)
+          LeanLCNF.op1 i64 opCode [x, y] fun q => boxSmall q fun r => pure (j r)
         pure (.jnz c (j z₁) e)) k₁)
-      (natBin rt₂ op 64 a₂ b₂ (fun _ j => lshr64 b₂ (imm64 1) fun y =>
+      (tagBin rt₂ "lcnf_nat_slow" code 64 a₂ b₂ (fun _ j => lshr64 b₂ (imm64 1) fun y =>
         cmpOp .eq 64 y (imm64 0) fun c => do
           let e ← lshr64 a₂ (imm64 1) fun x =>
-            LeanLCNF.op1 i64 code [x, y] fun q => boxSmall q fun r => pure (j r)
+            LeanLCNF.op1 i64 opCode [x, y] fun q => boxSmall q fun r => pure (j r)
           pure (.jnz c (j z₂) e)) k₂) := by
   refine natBin_ok hk ?_ ?_ <;>
     exact fun _ _ _ => op1_total i64 _ _ fun _ => op1_total .bool _ _ fun _ =>
       LMTotal.bind_expr (op1_total i64 _ _ fun _ => op1_total i64 _ _ fun q =>
         boxSmall_total q fun _ => LMTotal.pure _) fun _ => LMTotal.pure _
 
-private theorem natCmp_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} {op : String} (o : CmpOp)
+private theorem natCmp_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} {code : Nat} (o : CmpOp)
     {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
-    Ok (natBin rt₁ op 8 a₁ b₁
+    Ok (tagBin rt₁ "lcnf_nat_slow" code 8 a₁ b₁
         (fun _ j => cmpOp o 64 a₁ b₁ fun c => boolToU8 c fun r => pure (j r)) k₁)
-      (natBin rt₂ op 8 a₂ b₂
+      (tagBin rt₂ "lcnf_nat_slow" code 8 a₂ b₂
         (fun _ j => cmpOp o 64 a₂ b₂ fun c => boolToU8 c fun r => pure (j r)) k₂) := by
   refine natBin_ok hk ?_ ?_ <;>
     exact fun _ _ _ => op1_total .bool _ _ fun c => boolToU8_total c fun _ => LMTotal.pure _
 
 private theorem natPred_cat (rt a : LArg) :
     CAT1 (fun k => isScalarObj a fun s => withJoin1 i64 k fun j => do
-      let slow ← rtCall1 rt "lcnf_nat_slow" [imm64 (natOpCode "pred"), a, imm64 1] 64 fun r =>
-        pure (j r)
+      let slow ← rtCall1 rt "lcnf_nat_slow" [imm64 17, a, imm64 1] 64 fun r => pure (j r)
       let fast ← cmpOp .eq 64 a (imm64 1) fun z => do
         let e ← sub64 a (imm64 2) fun r => pure (j r); pure (.jnz z (j (imm64 1)) e)
       pure (.jnz s fast slow)) :=
@@ -176,68 +156,64 @@ public theorem natPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : L
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (natPrim rt₁ op as₁ k₁) (natPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (natPrim rt₁ · as₁ k₁) (natPrim rt₂ · as₂ k₂) op
-  refine g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "div" ?_ fun _ =>
-    g "mod" ?_ fun _ => g "decEq" ?_ fun _ => g "beq" ?_ fun _ => g "decLt" ?_ fun _ =>
-    g "blt" ?_ fun _ => g "decLe" ?_ fun _ => g "ble" ?_ fun _ => g "shiftRight" ?_ fun _ =>
-    g "land" ?_ fun _ => g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "shiftLeft" ?_ fun _ =>
-    g "pred" ?_ fun _ => g "pow" ?_ fun _ => g "gcd" ?_ fun _ => g "log2" ?_ fun _ =>
-    g "reprFast" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
-        natPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
-      unfold natPrim.match_1; simp only [*, dite_false]
-    unfold natPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ hsl => op1_total i64 (.sub i64) _ fun _ =>
-        op1_total i64 (.add i64) _ fun _ => op1_total .bool (.cmp .ult i64) _ fun _ =>
-        LMTotal.bind_expr hsl fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ _ => op1_total .bool (.cmp .ult i64) _ fun _ =>
-        LMTotal.bind_expr (op1_total i64 (.sub i64) _ fun _ =>
-          op1_total i64 (.add i64) _ fun _ => LMTotal.pure _) fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ hsl => op1_total i64 (.lshr i64) _ fun _ =>
-        op1_total i64 (.lshr i64) _ fun _ => op2_total i64 i64 (.umulw 64) _ fun lo _ =>
-        op1_total i64 (.lshr i64) _ fun _ => op1_total i64 (.or i64) _ fun _ =>
-        op1_total .bool (.cmp .ne i64) _ fun _ =>
-        LMTotal.bind_expr (boxSmall_total lo fun _ => LMTotal.pure _) fun _ =>
-        LMTotal.bind_expr hsl fun _ => LMTotal.pure _
-  · exact natDivMod_ok (.udiv 64) hk
-  · exact natDivMod_ok (.urem 64) hk
-  rotate_left 6
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ _ => op1_total i64 (.lshr i64) _ fun _ =>
-        op1_total .bool (.cmp .ult i64) _ fun _ =>
-        LMTotal.bind_expr (op1_total i64 (.add i64) _ fun _ =>
-          op1_total i64 (.lshr i64) _ fun x =>
-          boxSmall_total x fun _ => LMTotal.pure _) fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ _ => op1_total i64 (.and i64) _ fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ _ => op1_total i64 (.or i64) _ fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ _ => op1_total i64 (.xor i64) _ fun _ =>
-        op1_total i64 (.or i64) _ fun _ => LMTotal.pure _
-  · refine natBin_ok hk ?_ ?_ <;>
-      exact fun _ _ hsl => op1_total i64 (.lshr i64) _ fun _ =>
-        op1_total .bool (.cmp .ult i64) _ fun _ =>
-        LMTotal.bind_expr
-          (op1_total i64 (.lshr i64) _ fun _ => op1_total i64 (.shl i64) _ fun z =>
-           op1_total i64 (.lshr i64) _ fun _ => op1_total .bool (.cmp .eq i64) _ fun _ =>
-           op1_total i64 (.lshr i64) _ fun _ => op1_total .bool (.cmp .eq i64) _ fun _ =>
-           LMTotal.bind_expr (boxSmall_total z fun _ => LMTotal.pure _) fun _ =>
-           LMTotal.bind_expr hsl fun _ => LMTotal.bind_expr hsl fun _ => LMTotal.pure _)
-          fun _ => LMTotal.bind_expr hsl fun _ => LMTotal.pure _
-  · rename_i a₁ _ a₂ _; exact Ok.mk (CAT1.toAnyOk (natPred_cat rt₁ a₁) (natPred_cat rt₂ a₂) hk)
-  iterate 4 exact Ok.rt hk
-  all_goals exact natCmp_ok _ hk
+  apply Ok.out; unfold natPrim
+  cases parseNatOp? op with
+  | none => exact Ok.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag
+    all_goals revert hlen
+    all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
+    all_goals dsimp only [natPrimOp?]
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ hsl => op1_total i64 (.sub i64) _ fun _ =>
+          op1_total i64 (.add i64) _ fun _ => op1_total .bool (.cmp .ult i64) _ fun _ =>
+          LMTotal.bind_expr hsl fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ _ => op1_total .bool (.cmp .ult i64) _ fun _ =>
+          LMTotal.bind_expr (op1_total i64 (.sub i64) _ fun _ =>
+            op1_total i64 (.add i64) _ fun _ => LMTotal.pure _) fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ hsl => op1_total i64 (.lshr i64) _ fun _ =>
+          op1_total i64 (.lshr i64) _ fun _ => op2_total i64 i64 (.umulw 64) _ fun lo _ =>
+          op1_total i64 (.lshr i64) _ fun _ => op1_total i64 (.or i64) _ fun _ =>
+          op1_total .bool (.cmp .ne i64) _ fun _ =>
+          LMTotal.bind_expr (boxSmall_total lo fun _ => LMTotal.pure _) fun _ =>
+          LMTotal.bind_expr hsl fun _ => LMTotal.pure _
+    · exact natDivMod_ok (.udiv 64) hk
+    · exact natDivMod_ok (.urem 64) hk
+    · exact natCmp_ok _ hk
+    · exact natCmp_ok _ hk
+    · exact natCmp_ok _ hk
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ _ => op1_total i64 (.lshr i64) _ fun _ =>
+          op1_total .bool (.cmp .ult i64) _ fun _ =>
+          LMTotal.bind_expr (op1_total i64 (.add i64) _ fun _ =>
+            op1_total i64 (.lshr i64) _ fun x =>
+            boxSmall_total x fun _ => LMTotal.pure _) fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ hsl => op1_total i64 (.lshr i64) _ fun _ =>
+          op1_total .bool (.cmp .ult i64) _ fun _ =>
+          LMTotal.bind_expr
+            (op1_total i64 (.lshr i64) _ fun _ => op1_total i64 (.shl i64) _ fun z =>
+             op1_total i64 (.lshr i64) _ fun _ => op1_total .bool (.cmp .eq i64) _ fun _ =>
+             op1_total i64 (.lshr i64) _ fun _ => op1_total .bool (.cmp .eq i64) _ fun _ =>
+             LMTotal.bind_expr (boxSmall_total z fun _ => LMTotal.pure _) fun _ =>
+             LMTotal.bind_expr hsl fun _ => LMTotal.bind_expr hsl fun _ => LMTotal.pure _)
+            fun _ => LMTotal.bind_expr hsl fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ _ => op1_total i64 (.and i64) _ fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ _ => op1_total i64 (.or i64) _ fun _ => LMTotal.pure _
+    · refine natBin_ok hk ?_ ?_ <;>
+        exact fun _ _ _ => op1_total i64 (.xor i64) _ fun _ =>
+          op1_total i64 (.or i64) _ fun _ => LMTotal.pure _
+    · exact Ok.rt hk
+    · exact Ok.rt hk
+    · rename_i a₁ _ a₂ _; exact Ok.mk (CAT1.toAnyOk (natPred_cat rt₁ a₁) (natPred_cat rt₂ a₂) hk)
+    · exact Ok.rt hk
+    · exact Ok.rt hk
 
 private theorem uintDivMod_cat (w : Nat) (code : OpCode [.bits w, .bits w] [.bits w])
     (a b zVal : LArg) :
@@ -260,89 +236,111 @@ private theorem uintShift_cat (w : Nat) (code : OpCode [.bits w, .bits w] [.bits
   CAT1.bind (op1_cat (.bits w) (.and (.bits w)) [b, imm w (w - 1)]) fun s =>
     op1_cat (.bits w) code [a, s]
 
+private theorem uintPrimOp_anyOk (rt₁ rt₂ : LArg) (w : Nat) (tag : UintPrimOp)
+    {msg₁ msg₂ : String} {as₁ as₂ : List LArg} (hlen : as₁.length = as₂.length)
+    {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
+    LMAnyOk
+      (match uintPrimOp? rt₁ w tag as₁ k₁ with | some m => m | none => lfail msg₁)
+      (match uintPrimOp? rt₂ w tag as₂ k₂ with | some m => m | none => lfail msg₂) := by
+  apply Ok.out
+  cases tag with
+  | ofNatLT =>
+    revert hlen; apply by_len_step; exact fun _ => Ok.lf
+    intro a₁ t₁ a₂ t₂ ht
+    rcases t₁ with _ | ⟨_, _ | _⟩ <;> rcases t₂ with _ | ⟨_, _ | _⟩ <;>
+      first | exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ w a₁) (uintOfNat_cat rt₂ w a₂) hk)
+            | exact Ok.lf | cases ht
+  | add | sub | mul | land | lor | xor =>
+    revert hlen
+    iterate 2 (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (op1_cat (.bits w) _ [_, _]) (op1_cat (.bits w) _ [_, _]) hk)
+  | shiftLeft | shiftRight =>
+    revert hlen
+    iterate 2 (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (uintShift_cat w _ _ _) (uintShift_cat w _ _ _) hk)
+  | div | mod =>
+    revert hlen
+    iterate 2 (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (uintDivMod_cat w _ _ _ _) (uintDivMod_cat w _ _ _ _) hk)
+  | decEq | decLt | decLe =>
+    revert hlen
+    iterate 2 (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (uintCmp_cat _ w _ _) (uintCmp_cat _ w _ _) hk)
+  | complement | neg =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (op1_cat (.bits w) _ [_]) (op1_cat (.bits w) _ [_]) hk)
+  | fromNat =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ w _) (uintOfNat_cat rt₂ w _) hk)
+  | ofBitVec =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk
+      (CAT1.bind0 (uintOfNat_cat rt₁ w _) fun _ => emitDec1_cat rt₁ _ .tobject true)
+      (CAT1.bind0 (uintOfNat_cat rt₂ w _) fun _ => emitDec1_cat rt₂ _ .tobject true) hk)
+  | toNat =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (uintToNat_cat rt₁ w _) (uintToNat_cat rt₂ w _) hk)
+  | repr =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk
+      (CAT1.bind (uintToNat_cat rt₁ w _) fun n => rtCall1_cat rt₁ _ [n] 64)
+      (CAT1.bind (uintToNat_cat rt₂ w _) fun n => rtCall1_cat rt₂ _ [n] 64) hk)
+  | toUInt8 | toUInt16 | toUInt32 | toUInt64 =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk (convW_cat w _ _) (convW_cat w _ _) hk)
+  | toFloat =>
+    revert hlen
+    apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+    apply by_len_nil; exact fun _ _ _ => Ok.lf
+    exact Ok.mk (CAT1.toAnyOk
+      (CAT1.bind (convW_cat w 64 _) fun x => rtCall1_cat rt₁ _ [imm64 15, x] 64)
+      (CAT1.bind (convW_cat w 64 _) fun x => rtCall1_cat rt₂ _ [imm64 15, x] 64) hk)
+
 public theorem uintPrim_anyOk (rt₁ rt₂ : LArg) (w : Nat) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (uintPrim rt₁ w op as₁ k₁) (uintPrim rt₂ w op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (uintPrim rt₁ w · as₁ k₁) (uintPrim rt₂ w · as₂ k₂) op
-  refine g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "land" ?_ fun _ =>
-    g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "shiftLeft" ?_ fun _ => g "shiftRight" ?_ fun _ =>
-    g "complement" ?_ fun _ => g "neg" ?_ fun _ => g "div" ?_ fun _ => g "mod" ?_ fun _ =>
-    g "decEq" ?_ fun _ => g "beq" ?_ fun _ => g "decLt" ?_ fun _ => g "blt" ?_ fun _ =>
-    g "decLe" ?_ fun _ => g "ble" ?_ fun _ => g "ofNat" ?_ fun _ => g "ofNatLT" ?_ fun _ =>
-    g "ofBitVec" ?_ fun _ => g "toNat" ?_ fun _ => g "toBitVec" ?_ fun _ => g "repr" ?_ fun _ =>
-    g "toUInt8" ?_ fun _ => g "toUInt16" ?_ fun _ => g "toUInt32" ?_ fun _ =>
-    g "toUInt64" ?_ fun _ => g "toUSize" ?_ fun _ => g "toFloat" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23
-         h24 h25 h26 h27 h28 h29 h30 h31 h32} :
-        uintPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32 = h32 op as₁ := by
-      unfold uintPrim.match_1; simp only [*, dite_false]
-    unfold uintPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals try (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  all_goals first
-    | exact Ok.mk (CAT1.toAnyOk (op1_cat (.bits w) _ [_, _]) (op1_cat (.bits w) _ [_, _]) hk)
-    | exact Ok.mk (CAT1.toAnyOk (op1_cat (.bits w) _ [_]) (op1_cat (.bits w) _ [_]) hk)
-    | exact Ok.mk (CAT1.toAnyOk (convW_cat w _ _) (convW_cat w _ _) hk)
-    | exact Ok.mk (CAT1.toAnyOk (uintToNat_cat rt₁ w _) (uintToNat_cat rt₂ w _) hk)
-    | skip
-  · exact Ok.mk (CAT1.toAnyOk (uintShift_cat w (.shl _) _ _) (uintShift_cat w (.shl _) _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (uintShift_cat w (.lshr _) _ _) (uintShift_cat w (.lshr _) _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (uintDivMod_cat w (.udiv w) _ _ _)
-      (uintDivMod_cat w (.udiv w) _ _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (uintDivMod_cat w (.urem w) _ _ _)
-      (uintDivMod_cat w (.urem w) _ _ _) hk)
-  rotate_left 6
-  · exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ w _) (uintOfNat_cat rt₂ w _) hk)
-  · intro ht; rename_i t₁ _ t₂
-    rcases t₁ with _ | ⟨_, _ | _⟩ <;> rcases t₂ with _ | ⟨_, _ | _⟩ <;>
-      first | exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ w _) (uintOfNat_cat rt₂ w _) hk)
-            | exact Ok.lf | cases ht
-  · exact Ok.mk (CAT1.toAnyOk
-      (CAT1.bind0 (uintOfNat_cat rt₁ w _) fun _ => emitDec1_cat rt₁ _ .tobject true)
-      (CAT1.bind0 (uintOfNat_cat rt₂ w _) fun _ => emitDec1_cat rt₂ _ .tobject true) hk)
-  · exact Ok.mk (CAT1.toAnyOk
-      (CAT1.bind (uintToNat_cat rt₁ w _) fun n => rtCall1_cat rt₁ _ [n] 64)
-      (CAT1.bind (uintToNat_cat rt₂ w _) fun n => rtCall1_cat rt₂ _ [n] 64) hk)
-  · exact Ok.mk (CAT1.toAnyOk
-      (CAT1.bind (convW_cat w 64 _) fun x => rtCall1_cat rt₁ _ [imm64 15, x] 64)
-      (CAT1.bind (convW_cat w 64 _) fun x => rtCall1_cat rt₂ _ [imm64 15, x] 64) hk)
-  all_goals exact Ok.mk (CAT1.toAnyOk (uintCmp_cat _ w _ _) (uintCmp_cat _ w _ _) hk)
+  unfold uintPrim
+  cases parseUintOp? op with
+  | none => exact LMAnyOk.lfail _ _
+  | some tag => exact uintPrimOp_anyOk rt₁ rt₂ w tag hlen hk
 
 public theorem arrayPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (arrayPrim rt₁ op as₁ k₁) (arrayPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (arrayPrim rt₁ · as₁ k₁) (arrayPrim rt₂ · as₂ k₂) op
-  refine g "empty" ?_ fun _ => g "mkEmpty" ?_ fun _ => g "emptyWithCapacity" ?_ fun _ =>
-    g "mk" ?_ fun _ => g "toList" ?_ fun _ => g "push" ?_ fun _ => g "replicate" ?_ fun _ =>
-    g "size" ?_ fun _ => g "usize" ?_ fun _ => g "get!Internal" ?_ fun _ =>
-    g "get!InternalBorrowed" ?_ fun _ => g "getInternal" ?_ fun _ =>
-    g "getInternalBorrowed" ?_ fun _ => g "uget" ?_ fun _ => g "ugetBorrowed" ?_ fun _ =>
-    g "set!" ?_ fun _ => g "set" ?_ fun _ => g "uset" ?_ fun _ => g "pop" ?_ fun _ =>
-    g "swap" ?_ fun _ => g "swapIfInBounds" ?_ fun _ => g "propagateMark" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23} :
-        arrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 h23 = h23 op as₁ := by
-      unfold arrayPrim.match_1; simp only [*, dite_false]
-    unfold arrayPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  all_goals first
-    | exact Ok.rt hk
-    | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat)
-        (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat) hk)
-    | exact Ok.mk (CAT1.toAnyOk (loadAt_cat i64 _ 8) (loadAt_cat i64 _ 8) hk)
-    | exact Ok.mk (hk _ _)
+  apply Ok.out; unfold arrayPrim
+  cases parseArrayOp? op with
+  | none => exact Ok.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag
+    all_goals revert hlen
+    all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+    all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
+    all_goals dsimp only [arrayPrimOp?]
+    all_goals first
+      | exact Ok.rt hk
+      | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat)
+          (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat) hk)
+      | exact Ok.mk (CAT1.toAnyOk (loadAt_cat i64 _ 8) (loadAt_cat i64 _ 8) hk)
+      | exact Ok.mk (hk _ _)
 
 private theorem runExtPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
@@ -377,206 +375,128 @@ public theorem stringPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as�
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (stringPrim rt₁ parts as₁ k₁) (stringPrim rt₂ parts as₂ k₂) := by
-  apply Ok.out
+  apply Ok.out; unfold stringPrim
   have hx {bs₁ bs₂ : List LArg} (h : bs₁.length = bs₂.length) :
       Ok (runExtPrim rt₁ ("String" :: parts) bs₁ k₁) (runExtPrim rt₂ ("String" :: parts) bs₂ k₂) :=
     Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ h hk)
-  rcases as₁ with _ | ⟨s₁, _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩⟩
-  · rcases as₂ with _ | _ <;> try cases hlen
-    exact hx rfl
-  · rcases as₂ with _ | ⟨s₂, _ | _⟩ <;> try cases hlen
-    let g := eqOk (stringPrim rt₁ · [s₁] k₁) (stringPrim rt₂ · [s₂] k₂) parts
-    refine g ["length"] ?_ fun h1 => g ["Internal", "length"] ?_ fun h2 =>
-      g ["utf8ByteSize"] ?_ fun h3 => g ["toListImpl"] ?_ fun h4 => g ["data"] ?_ fun h5 =>
-      g ["ofList"] ?_ fun h6 => g ["mk"] ?_ fun h7 => ?_
-    rotate_right 1
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8} :
-          stringPrim.match_1 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 = f8 parts := by
-        unfold stringPrim.match_1
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h3 h4 h5 h6 h7
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h2
-          by_cases hp0 : p0 = "Internal"
-          · subst hp0; simp only [true_and] at h2
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd]
-        · simp only [dite_hd, dite_hd2]
-      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
-    all_goals first
-      | exact Ok.rt hk
-      | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 s₁ 24) boxSmall_cat)
-          (CAT1.bind (loadAt_cat i64 s₂ 24) boxSmall_cat) hk)
-      | exact Ok.mk (CAT1.toAnyOk
-          (CAT1.bind (loadAt_cat i64 s₁ 8) fun n =>
-            CAT1.bind (op1_cat i64 (.sub i64) [n, imm64 1]) boxSmall_cat)
-          (CAT1.bind (loadAt_cat i64 s₂ 8) fun n =>
-            CAT1.bind (op1_cat i64 (.sub i64) [n, imm64 1]) boxSmall_cat) hk)
-  · rcases as₂ with _ | ⟨s₂, _ | ⟨a₂, _ | _⟩⟩ <;> try cases hlen
-    let g := eqOk (stringPrim rt₁ · [s₁, a₁] k₁) (stringPrim rt₂ · [s₂, a₂] k₂) parts
-    refine g ["push"] ?_ fun h1 => g ["propagateMark"] ?_ fun h2 => g ["append"] ?_ fun h3 =>
-      g ["Internal", "append"] ?_ fun h4 => g ["decEq"] ?_ fun h5 =>
-      g ["decidableLT"] ?_ fun h6 => g ["compare"] ?_ fun h7 =>
-      g ["Pos", "Raw", "get"] ?_ fun h8 => g ["Pos", "Raw", "get!"] ?_ fun h9 =>
-      g ["get"] ?_ fun h10 => g ["get!"] ?_ fun h11 => g ["Internal", "get"] ?_ fun h12 =>
-      g ["Pos", "Raw", "next"] ?_ fun h13 => g ["next"] ?_ fun h14 =>
-      g ["Internal", "next"] ?_ fun h15 => g ["Pos", "Raw", "atEnd"] ?_ fun h16 =>
-      g ["atEnd"] ?_ fun h17 => g ["Internal", "atEnd"] ?_ fun h18 =>
-      g ["Pos", "Raw", "isValid"] ?_ fun h19 => ?_
-    rotate_right 1
-    · have hm {α : Type}
-          {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20} :
-          stringPrim.match_3 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15
-            f16 f17 f18 f19 f20 = f20 parts := by
-        unfold stringPrim.match_3
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h2 h3 h5 h6 h7 h10 h11 h14 h17
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h4 h12 h15 h18
-          by_cases hp0 : p0 = "Internal"
-          · subst hp0; simp only [true_and] at h4 h12 h15 h18
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h8 h9 h13 h16 h19
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h8 h9 h13 h16 h19
-            by_cases hp1 : p1 = "Raw"
-            · subst hp1; simp only [true_and] at h8 h9 h13 h16 h19
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
-    all_goals first | exact Ok.rt hk | exact Ok.mk (hk a₁ a₂)
-  · rcases as₂ with _ | ⟨s₂, _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩⟩ <;> try cases hlen
-    let g := eqOk (stringPrim rt₁ · [s₁, a₁, b₁] k₁) (stringPrim rt₂ · [s₂, a₂, b₂] k₂) parts
-    refine g ["Pos", "Raw", "get'"] ?_ fun h1 => g ["get'"] ?_ fun h2 =>
-      g ["decodeChar"] ?_ fun h3 => g ["Pos", "Raw", "next'"] ?_ fun h4 =>
-      g ["Pos", "next"] ?_ fun h5 => g ["Pos", "Raw", "extract"] ?_ fun h6 =>
-      g ["extract"] ?_ fun h7 => g ["Internal", "extract"] ?_ fun h8 =>
-      g ["getUTF8Byte"] ?_ fun h9 => g ["getUtf8Byte"] ?_ fun h10 =>
-      g ["Internal", "getUTF8Byte"] ?_ fun h11 => ?_
-    rotate_right 1
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12} :
-          stringPrim.match_5 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 =
-            f12 parts := by
-        unfold stringPrim.match_5
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h2 h3 h7 h9 h10
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h5 h8 h11
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h5
-            simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
-          · by_cases hp0' : p0 = "Internal"
-            · subst hp0'; simp only [true_and] at h8 h11
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h4 h6
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h1 h4 h6
-            by_cases hp1 : p1 = "Raw"
-            · subst hp1; simp only [true_and] at h1 h4 h6
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
-    all_goals exact Ok.rt hk
-  · rcases as₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;> try cases hlen
-    exact hx hlen
+  cases parseStringOp? parts with
+  | none => exact hx hlen
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | length =>
+      revert hlen
+      apply by_len_step'; exact hx rfl; intro _ _ _ _
+      apply by_len_nil'; (intro _ _ _ _ h; exact hx (by simp only [List.length_cons, h]))
+      exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 24) boxSmall_cat)
+        (CAT1.bind (loadAt_cat i64 _ 24) boxSmall_cat) hk)
+    | utf8ByteSize =>
+      revert hlen
+      apply by_len_step'; exact hx rfl; intro _ _ _ _
+      apply by_len_nil'; (intro _ _ _ _ h; exact hx (by simp only [List.length_cons, h]))
+      exact Ok.mk (CAT1.toAnyOk
+        (CAT1.bind (loadAt_cat i64 _ 8) fun n =>
+          CAT1.bind (op1_cat i64 (.sub i64) [n, imm64 1]) boxSmall_cat)
+        (CAT1.bind (loadAt_cat i64 _ 8) fun n =>
+          CAT1.bind (op1_cat i64 (.sub i64) [n, imm64 1]) boxSmall_cat) hk)
+    | propagateMark =>
+      revert hlen
+      iterate 2 (apply by_len_step'; exact hx rfl; intro _ _ _ _)
+      apply by_len_nil'; (intro _ _ _ _ h; exact hx (by simp only [List.length_cons, h]))
+      exact Ok.mk (hk _ _)
+    | _ =>
+      revert hlen
+      repeat (apply by_len_step'; exact hx rfl; intro _ _ _ _)
+      apply by_len_nil'; (intro _ _ _ _ h; exact hx (by simp only [List.length_cons, h]))
+      dsimp only [stringPrimOp?]; exact Ok.rt hk
 
 public theorem byteArrayPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (byteArrayPrim rt₁ op as₁ k₁) (byteArrayPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (byteArrayPrim rt₁ · as₁ k₁) (byteArrayPrim rt₂ · as₂ k₂) op
-  refine g "empty" ?_ fun _ => g "emptyWithCapacity" ?_ fun _ => g "mk" ?_ fun _ =>
-    g "data" ?_ fun _ => g "push" ?_ fun _ => g "size" ?_ fun _ => g "usize" ?_ fun _ =>
-    g "get!" ?_ fun _ => g "get" ?_ fun _ => g "uget" ?_ fun _ => g "set!" ?_ fun _ =>
-    g "set" ?_ fun _ => g "uset" ?_ fun _ => g "beq" ?_ fun _ => g "decEq" ?_ fun _ =>
-    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ =>
-    g "hash" ?_ fun _ => g "validateUTF8" ?_ fun _ => g "copySlice" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
-        byteArrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-          h15 h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
-      unfold byteArrayPrim.match_1; simp only [*, dite_false]
-    unfold byteArrayPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  all_goals first
-    | exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by rfl) hk)
-    | exact Ok.rt hk
-    | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat)
-        (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat) hk)
-    | exact Ok.mk (CAT1.toAnyOk (loadAt_cat i64 _ 8) (loadAt_cat i64 _ 8) hk)
-    | exact Ok.mk (hk _ _)
+  apply Ok.out; unfold byteArrayPrim
+  let cond (n : Nat) :=
+    ((op == "hash" || op == "validateUTF8") && n == 1) || (op == "copySlice" && n == 6)
+  let msg (n : Nat) := s!"LeanLCNF: unsupported ByteArray primitive ByteArray.{op}/{n}"
+  have hfb {bs₁ bs₂ : List LArg} (h : bs₁.length = bs₂.length) :
+      Ok (if cond bs₁.length then runExtPrim rt₁ ["ByteArray", op] bs₁ k₁
+          else lfail (msg bs₁.length))
+         (if cond bs₂.length then runExtPrim rt₂ ["ByteArray", op] bs₂ k₂
+          else lfail (msg bs₂.length)) := by
+    rw [h]
+    by_cases hc : cond bs₂.length = true
+    · rw [ite_eq_left hc, ite_eq_left hc]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ h hk)
+    · rw [ite_eq_right hc, ite_eq_right hc]; exact Ok.lf
+  cases parseByteArrayOp? op with
+  | none => exact hfb hlen
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag
+    all_goals revert hlen
+    all_goals repeat (apply by_len_step'; exact hfb rfl; intro _ _ _ _)
+    all_goals (apply by_len_nil'; (intro _ _ _ _ h; exact hfb (by simp only [List.length_cons, h])))
+    all_goals dsimp only [byteArrayPrimOp?]
+    all_goals first
+      | exact Ok.rt hk
+      | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat)
+          (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat) hk)
+      | exact Ok.mk (CAT1.toAnyOk (loadAt_cat i64 _ 8) (loadAt_cat i64 _ 8) hk)
+      | exact Ok.mk (hk _ _)
 
 public theorem floatPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (floatPrim rt₁ op as₁ k₁) (floatPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (floatPrim rt₁ · as₁ k₁) (floatPrim rt₂ · as₂ k₂) op
-  refine g "toBits" ?_ fun _ => g "ofBits" ?_ fun _ => g "toModel" ?_ fun _ =>
-    g "ofModel" ?_ fun _ => g "ofScientific" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8} :
-        floatPrim.match_3 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 =
-          match as with | [a, b] => h6 op a b | [a] => h7 op a | x => h8 op x := by
-      unfold floatPrim.match_3; simp only [*, dite_false]
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> rfl
-    unfold floatPrim; rw [hm, hm]
-    rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
-    · exact Ok.lf
-    · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try cases hlen
-      cases floatUnCode op with | none => exact Ok.lf | some _ => exact Ok.rt hk
-    · rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩ <;> try cases hlen
-      cases floatBinCode op with | none => exact Ok.lf | some _ => exact Ok.rt hk
-    · exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals first
-    | (apply by_len_nil; exact fun _ _ _ => Ok.lf; exact Ok.rt hk)
-    | (apply by_len_nil; (intro _ t _; cases t <;> exact Ok.lf); exact Ok.mk (hk _ _))
+  apply Ok.out; unfold floatPrim
+  cases parseFloatOp? op with
+  | none => exact Ok.lf
+  | some tag =>
+    rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | ⟨c₁, _ | _⟩⟩⟩
+    · cases tag <;> exact Ok.lf
+    · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try (cases hlen; done)
+      cases tag <;> dsimp only [FloatPrimOp.unCode?] <;>
+        first | exact Ok.lf | exact Ok.mk (hk a₁ a₂) | exact Ok.rt hk
+    · rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩ <;> try (cases hlen; done)
+      cases tag <;> dsimp only [FloatPrimOp.binCode?] <;> first | exact Ok.lf | exact Ok.rt hk
+    · rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | ⟨c₂, _ | _⟩⟩⟩ <;> try (cases hlen; done)
+      cases tag <;> first | exact Ok.lf | exact Ok.rt hk
+    · cases tag <;> exact Ok.lf
 
 public theorem charPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (charPrim rt₁ op as₁ k₁) (charPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (charPrim rt₁ · as₁ k₁) (charPrim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "ofNatAux" ?_ fun _ => g "utf8Size" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4} :
-        charPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 = h4 op as₁ := by
-      unfold charPrim.match_1; simp only [*, dite_false]
-    unfold charPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  · exact Ok.rt hk
-  · rename_i a₁ _ a₂ _ _ _ _ _
-    exact Ok.mk (uintPrim_anyOk rt₁ rt₂ 64 "ofNat" (as₁ := [a₁]) (as₂ := [a₂]) rfl fun r₁ r₂ =>
-      CAT1.toAnyOk (convW_cat 64 32 r₁) (convW_cat 64 32 r₂) hk)
-  · exact Ok.rt hk
+  apply Ok.out; unfold charPrim
+  cases parseCharOp? op with
+  | none => exact Ok.lf
+  | some tag =>
+    cases tag with
+    | ofNatAux =>
+      revert hlen
+      apply by_len_step; exact fun _ => Ok.lf; intro a₁ _ a₂ _
+      apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      exact Ok.mk (CAT1.toAnyOk
+        (CAT1.bind (uintOfNat_cat rt₁ 64 a₁) (convW_cat 64 32))
+        (CAT1.bind (uintOfNat_cat rt₂ 64 a₂) (convW_cat 64 32)) hk)
+    | fromNat | utf8Size =>
+      revert hlen
+      apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      exact Ok.rt hk
 
-private theorem intNatLike_cat (rt : LArg) (op : String) (a : LArg) :
+private theorem intNatLike_cat (rt : LArg) (code : Nat) (a : LArg) :
     CAT1 (fun k => isScalarObj a fun s => withJoin1 i64 k fun j => do
-      let slow : LM LExpr := intCall rt op a (imm64 1) 64 fun r => pure (j r)
+      let slow : LM LExpr :=
+        rtCall1 rt "lcnf_int_op" [imm64 code, a, imm64 1] 64 fun r => pure (j r)
       let fast ← lshr64 a (imm64 63) fun top => cmpOp .eq 64 top (imm64 0) fun ok => do
         pure (.jnz ok (j a) (← slow))
       pure (.jnz s fast (← slow))) :=
   CAT1.bind (isScalarObj_cat a) fun s =>
     withJoin1_cat i64 fun lbl =>
-      have hsl : LMTotal (intCall rt op a (imm64 1) 64 fun r => pure (.jump lbl [i64] [r])) :=
+      have hsl : LMTotal
+          (rtCall1 rt "lcnf_int_op" [imm64 code, a, imm64 1] 64
+            fun r => pure (.jump lbl [i64] [r])) :=
         rtCall1_total _ _ _ _ fun r => LMTotal.pure (.jump lbl [i64] [r])
       LMTotal.bind_expr
         (op1_total i64 _ _ fun _ => op1_total .bool _ _ fun ok =>
@@ -584,59 +504,62 @@ private theorem intNatLike_cat (rt : LArg) (op : String) (a : LArg) :
             LMTotal.pure (.jnz ok (.jump lbl [i64] [a]) es2)) fun ef =>
         LMTotal.bind_expr hsl fun es => LMTotal.pure (.jnz s ef es)
 
-private theorem intAddSub_cat (rt : LArg) (op : String) (code : OpCode [i64, i64] [i64])
+private theorem intAddSub_cat (rt : LArg) (code : Nat) (opCode : OpCode [i64, i64] [i64])
     (a b : LArg) :
-    CAT1 (tagBin rt "lcnf_int_op" (intOpCode op) 64 a b (fun slow j =>
+    CAT1 (tagBin rt "lcnf_int_op" code 64 a b (fun slow j =>
       LeanLCNF.op1 i64 (.ashr i64) [a, imm64 1] fun x =>
       LeanLCNF.op1 i64 (.ashr i64) [b, imm64 1] fun y =>
-      LeanLCNF.op1 i64 code [x, y] fun s => intFitsSmall s fun ok => do
+      LeanLCNF.op1 i64 opCode [x, y] fun s => intFitsSmall s fun ok => do
         let e ← boxSmall s fun r => pure (j r)
         pure (.jnz ok e (← slow)))) :=
-  tagBin_cat rt "lcnf_int_op" (intOpCode op) 64 a b fun lbl _ hsl =>
-    op1_total i64 _ _ fun _ => op1_total i64 _ _ fun _ => op1_total i64 code _ fun s =>
+  tagBin_cat rt "lcnf_int_op" code 64 a b fun lbl _ hsl =>
+    op1_total i64 _ _ fun _ => op1_total i64 _ _ fun _ => op1_total i64 opCode _ fun s =>
       intFitsSmall_total s fun ok =>
         LMTotal.bind_expr (boxSmall_total s fun r => LMTotal.pure (.jump lbl [i64] [r])) fun ee =>
           LMTotal.bind_expr hsl fun es => LMTotal.pure (.jnz ok ee es)
 
-private theorem intCmp_cat (rt : LArg) (op : String) (o : CmpOp) (a b : LArg) :
-    CAT1 (tagBin rt "lcnf_int_op" (intOpCode op) 8 a b
+private theorem intCmp_cat (rt : LArg) (code : Nat) (o : CmpOp) (a b : LArg) :
+    CAT1 (tagBin rt "lcnf_int_op" code 8 a b
       (fun _ j => cmpOp o 64 a b fun c => boolToU8 c fun r => pure (j r))) :=
-  tagBin_cat rt "lcnf_int_op" (intOpCode op) 8 a b fun lbl _ _ =>
+  tagBin_cat rt "lcnf_int_op" code 8 a b fun lbl _ _ =>
     op1_total .bool _ _ fun c => boolToU8_total c fun r => LMTotal.pure (.jump lbl [i8] [r])
 
 public theorem intPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (intPrim rt₁ op as₁ k₁) (intPrim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (intPrim rt₁ · as₁ k₁) (intPrim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "natAbs" ?_ fun _ => g "add" ?_ fun _ => g "sub" ?_ fun _ =>
-    g "decEq" ?_ fun _ => g "decLt" ?_ fun _ => g "decLe" ?_ fun _ => g "negSucc" ?_ fun _ =>
-    g "neg" ?_ fun _ => g "decNonneg" ?_ fun _ => g "mul" ?_ fun _ => g "ediv" ?_ fun _ =>
-    g "emod" ?_ fun _ => g "tdiv" ?_ fun _ => g "tmod" ?_ fun _ => g "divExact" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17} :
-        intPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 = h17 op as₁ := by
-      unfold intPrim.match_1; simp only [*, dite_false]
-    unfold intPrim; rw [hm]; exact Ok.lf
-  all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
-  · exact Ok.mk (CAT1.toAnyOk (intNatLike_cat rt₁ _ _) (intNatLike_cat rt₂ _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intNatLike_cat rt₁ _ _) (intNatLike_cat rt₂ _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intAddSub_cat rt₁ _ (.add i64) _ _)
-      (intAddSub_cat rt₂ _ (.add i64) _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intAddSub_cat rt₁ _ (.sub i64) _ _)
-      (intAddSub_cat rt₂ _ (.sub i64) _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intCmp_cat rt₁ _ .eq _ _) (intCmp_cat rt₂ _ .eq _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intCmp_cat rt₁ _ .slt _ _) (intCmp_cat rt₂ _ .slt _ _) hk)
-  · exact Ok.mk (CAT1.toAnyOk (intCmp_cat rt₁ _ .sle _ _) (intCmp_cat rt₂ _ .sle _ _) hk)
-  all_goals exact Ok.rt hk
+  apply Ok.out; unfold intPrim
+  cases parseIntOp? op with
+  | none => exact Ok.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | fromNat | natAbs =>
+      revert hlen
+      apply by_len_step; exact fun _ => Ok.lf; intro a₁ _ a₂ _
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      exact Ok.mk (CAT1.toAnyOk (intNatLike_cat rt₁ _ a₁) (intNatLike_cat rt₂ _ a₂) hk)
+    | add | sub =>
+      revert hlen
+      apply by_len_step; exact fun _ => Ok.lf; intro a₁ _ a₂ _
+      apply by_len_step; exact fun _ => Ok.lf; intro b₁ _ b₂ _
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      exact Ok.mk (CAT1.toAnyOk (intAddSub_cat rt₁ _ _ a₁ b₁) (intAddSub_cat rt₂ _ _ a₂ b₂) hk)
+    | decEq | decLt | decLe =>
+      revert hlen
+      apply by_len_step; exact fun _ => Ok.lf; intro a₁ _ a₂ _
+      apply by_len_step; exact fun _ => Ok.lf; intro b₁ _ b₂ _
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      exact Ok.mk (CAT1.toAnyOk (intCmp_cat rt₁ _ _ a₁ b₁) (intCmp_cat rt₂ _ _ a₂ b₂) hk)
+    | _ =>
+      revert hlen
+      repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
+      apply by_len_nil; exact fun _ _ _ => Ok.lf
+      dsimp only [intPrimOp?]; exact Ok.rt hk
 
 private theorem int64ToInt_cat (rt a : LArg) :
     CAT1 (fun k => convW (argBitsWidth a) 64 a fun x => withJoin1 i64 k fun j => do
-      let slow ← intCall rt "ofInt64" x (imm64 1) 64 fun r => pure (j r)
+      let slow ← rtCall1 rt "lcnf_int_op" [imm64 13, x, imm64 1] 64 fun r => pure (j r)
       let fast ← boxSmall x fun r => pure (j r)
       intFitsSmall x fun ok => pure (.jnz ok fast slow)) :=
   CAT1.bind (convW_cat (argBitsWidth a) 64 a) fun x =>
@@ -650,29 +573,32 @@ public theorem int64Prim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ :
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (int64Prim rt₁ op as₁ k₁) (int64Prim rt₂ op as₂ k₂) := by
-  apply Ok.out
-  let g := eqOk (int64Prim rt₁ · as₁ k₁) (int64Prim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "decEq" ?_ fun _ => g "decLt" ?_ fun _ => g "decLe" ?_ fun _ =>
-    g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "land" ?_ fun _ =>
-    g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "neg" ?_ fun _ => g "complement" ?_ fun _ =>
-    g "toInt" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
-        int64Prim.match_1 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
-          h14 op as := by
-      unfold int64Prim.match_1; simp only [*, dite_false]
-    unfold int64Prim; rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
-  all_goals try exact Ok.mk (uintPrim_anyOk rt₁ rt₂ 64 _ hlen hk)
-  all_goals revert hlen
-  all_goals repeat
-    (apply by_len_step'; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by rfl) hk); intro _ _ _ _)
-  all_goals
-    apply by_len_nil'
-    exact fun h => Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by simp only [List.length_cons, h]) hk)
-  all_goals first
-    | exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ 64 _) (uintOfNat_cat rt₂ 64 _) hk)
-    | exact Ok.mk (CAT1.toAnyOk (int64ToInt_cat rt₁ _) (int64ToInt_cat rt₂ _) hk)
-    | exact Ok.mk (CAT1.toAnyOk (uintCmp_cat _ 64 _ _) (uintCmp_cat _ 64 _ _) hk)
+  apply Ok.out; unfold int64Prim
+  cases parseInt64Op? op with
+  | none => exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+  | some tag =>
+    cases tag with
+    | add | sub | mul | land | lor | xor | neg | complement =>
+      dsimp only [Int64PrimOp.toUintOp?]
+      exact Ok.mk (uintPrimOp_anyOk rt₁ rt₂ 64 _ hlen hk)
+    | fromNat =>
+      rcases as₁ with _ | ⟨a₁, _ | _⟩ <;>
+        rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try (cases hlen; done)
+      · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+      · exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ 64 a₁) (uintOfNat_cat rt₂ 64 a₂) hk)
+      · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+    | toInt =>
+      rcases as₁ with _ | ⟨a₁, _ | _⟩ <;>
+        rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try (cases hlen; done)
+      · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+      · exact Ok.mk (CAT1.toAnyOk (int64ToInt_cat rt₁ a₁) (int64ToInt_cat rt₂ a₂) hk)
+      · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+    | decEq | decLt | decLe =>
+      rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩ <;>
+        rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩ <;> try (cases hlen; done)
+      all_goals first
+        | exact Ok.mk (CAT1.toAnyOk (uintCmp_cat _ 64 a₁ b₁) (uintCmp_cat _ 64 a₂ b₂) hk)
+        | (dsimp only; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk))
 
 private theorem objTagNat_cat (x : LArg) : CAT1 (objTagNat x) := by
   conv => arg 1; ext k; unfold objTagNat
@@ -687,71 +613,32 @@ public theorem externPrim_anyOk (rt₁ rt₂ : LArg) (name : String) {as₁ as�
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (externPrim rt₁ name as₁ k₁) (externPrim rt₂ name as₂ k₂) := by
-  apply Ok.out; unfold externPrim
-  generalize splitDot name = sp
-  rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩
-  · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [] hlen hk)
-    by_cases h1 : p0 = "getObjTagNat"
-    · subst h1; rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
+  apply Ok.out; unfold externPrim; dsimp only
+  cases classifyPrimParts (splitDot name) with
+  | none => exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
+  | some fam =>
+    cases fam with
+    | nat op => exact Ok.mk (natPrim_anyOk rt₁ rt₂ op hlen hk)
+    | array op => exact Ok.mk (arrayPrim_anyOk rt₁ rt₂ op hlen hk)
+    | string rest => exact Ok.mk (stringPrim_anyOk rt₁ rt₂ rest hlen hk)
+    | byteArray op => exact Ok.mk (byteArrayPrim_anyOk rt₁ rt₂ op hlen hk)
+    | float op => exact Ok.mk (floatPrim_anyOk rt₁ rt₂ op hlen hk)
+    | char op => exact Ok.mk (charPrim_anyOk rt₁ rt₂ op hlen hk)
+    | int op => exact Ok.mk (intPrim_anyOk rt₁ rt₂ op hlen hk)
+    | int64 op => exact Ok.mk (int64Prim_anyOk rt₁ rt₂ op hlen hk)
+    | uint w op => exact Ok.mk (uintPrim_anyOk rt₁ rt₂ w op hlen hk)
+    | getObjTagNat =>
+      rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
       · exact Ok.lf
       · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try cases hlen
         exact Ok.mk (CAT1.toAnyOk (objTagNat_cat a₁) (objTagNat_cat a₂) hk)
       · rcases as₂ with _ | ⟨_, _ | ⟨b₂, _ | _⟩⟩ <;> try cases hlen
         exact Ok.mk (CAT1.toAnyOk (objTagNat_cat b₁) (objTagNat_cat b₂) hk)
       · exact Ok.lf
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f13 [p0] := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        simp only [*, dite_false, dite_hd]
-      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
-  · by_cases h0 : p0 = "Nat"; · subst h0; exact Ok.mk (natPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h1 : p0 = "Array"; · subst h1; exact Ok.mk (arrayPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h2 : p0 = "String"; · subst h2; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [p1] hlen hk)
-    by_cases h3 : p0 = "ByteArray"; · subst h3; exact Ok.mk (byteArrayPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h4 : p0 = "Float"; · subst h4; exact Ok.mk (floatPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h5 : p0 = "Char"; · subst h5; exact Ok.mk (charPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h6 : p0 = "Int"; · subst h6; exact Ok.mk (intPrim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases h7 : p0 = "Int64"; · subst h7; exact Ok.mk (int64Prim_anyOk rt₁ rt₂ p1 hlen hk)
-    by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
-    · rcases hoob with ⟨rfl, rfl⟩
+    | getNumBits => exact Ok.mk (hk (imm64 (2 * 64 + 1)) (imm64 (2 * 64 + 1)))
+    | outOfBounds =>
       revert hlen; apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _
       apply by_len_nil; exact fun _ _ _ => Ok.lf; exact Ok.rt hk
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0, p1] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f12 p0 p1 := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        by_cases h8 : p0 = "outOfBounds"
-        · subst h8; simp only [true_and] at hoob
-          simp only [*, dite_false, dite_true, String.reduceEq]
-        · simp only [*, dite_false, dite_f2, dite_f2r]
-      rw [hm, hm]
-      cases uintWidth? p0 with
-      | none => exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
-      | some w => exact Ok.mk (uintPrim_anyOk rt₁ rt₂ w p1 hlen hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [p1, p2] hlen hk)
-    by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
-    · rcases hsys with ⟨rfl, rfl, rfl⟩; exact Ok.mk (hk (imm64 (2 * 64 + 1)) (imm64 (2 * 64 + 1)))
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0, p1, p2] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f13 [p0, p1, p2] := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        by_cases h1 : p0 = "System"
-        · subst h1; simp only [true_and] at hsys
-          by_cases h2 : p1 = "Platform"
-          · subst h2; simp only [true_and] at hsys
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_true, String.reduceEq]
-        · simp only [*, dite_false, dite_hd, dite_hd2]
-      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ _ hlen hk)
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) (p0 :: p1 :: p2 :: p3 :: ps) f1 f2 f3 f4 f5 f6 f7 f8 f9
-            f10 f11 f12 f13 = f13 (p0 :: p1 :: p2 :: p3 :: ps) := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        simp only [*, dite_false, dite_hd, dite_hd2, dite_hd3]
-      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
 
 /-! ## `LCtxSameTypes`, `lowerVal_anyOk`, `lowerCases_anyOk`, and `lowerCode_sameTypes_ok` -/
 

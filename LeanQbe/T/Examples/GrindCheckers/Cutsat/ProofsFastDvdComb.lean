@@ -29,16 +29,13 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
 private theorem fdc_sep_cmfa_fa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := by fperm h
 
 private theorem fdc_sep_fa_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := by fperm h
 
 private theorem fdc_sep_cmfa_a {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem fdc_sep_a_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := by fperm h
 
 /-! ## 4. `lia_dvdcomb_fast_wp` -/
 
@@ -530,7 +527,7 @@ public theorem lia_dvdcomb_fast_wp (Γ : Env)
           hnvLe hasLen hnslots (fdc_sep_cmfa_a hm) ?_
         intro asZ mZ hasZLen hmZ0 hz0
         have hmZ : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆
-            array64 acc asZ ⋆ R) mZ := fdc_sep_a_cmfa hmZ0
+            array64 acc asZ ⋆ R) mZ := (by fperm hmZ0)
         have hEval0 : ∀ ctx, acc128Eval ctx asZ nVars = 0 :=
           fun ctx => acc128Eval_zero ctx asZ nVars hz0
         let I_j : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨offJ, j, ()⟩ mJ =>

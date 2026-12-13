@@ -1928,23 +1928,6 @@ public theorem wp_match_lfk_scale {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       c0_hfast_nogrp_nobound; apply hJls
       rw [ite_eq_right_of_eq_false _ _ (eq_false fun h => h hfm0)] at hLcmScr; exact hLcmScr
 
-private theorem lc_unp_sc {x : BitVec 64} (hx : x.toNat < 0x20000000000000) :
-    ((1#64 ||| (x <<< 1#64)) >>> 1#64).toNat = x.toNat := by
-  change ((1#64 ||| (x <<< (1 : Nat))) >>> (1 : Nat)).toNat = x.toNat
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-    Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (by omega : x.toNat * 2 < 2 ^ 64)]
-  have hor : 1 ||| x.toNat * 2 = x.toNat * 2 + 1 := by
-    apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ j =>
-      have h1 : (1 : Nat).testBit (j + 1) = false := by
-        rw [Nat.testBit_lt_two_pow]; exact Nat.one_lt_two_pow (by omega)
-      rw [h1, Bool.false_or, show x.toNat * 2 + 1 = 2 * x.toNat + 1 by omega,
-        show x.toNat * 2 = 2 * x.toNat by omega]
-      simp [Nat.testBit_succ, show (2 * x.toNat + 1) / 2 = x.toNat by omega]
-  change (1 ||| x.toNat * 2) / 2 = x.toNat; rw [hor]; omega
-
 private theorem lp_pos_sc {mag : UInt64} (hLt : mag.toNat < 0x10000000000000) :
     let r := 1#64 ||| ((mag.toBitVec + 0x10000000000000#64) <<< 1#64)
     (r >>> 1#64).toNat < 0x20000000000000 ∧
@@ -1953,7 +1936,7 @@ private theorem lp_pos_sc {mag : UInt64} (hLt : mag.toNat < 0x10000000000000) :
   dsimp only
   have hadd : (mag.toBitVec + 0x10000000000000#64).toNat = mag.toNat + 0x10000000000000 := by
     rw [BitVec.toNat_add]; change (mag.toNat + 0x10000000000000) % 2 ^ 64 = _; omega
-  rw [lc_unp_sc (by omega), hadd]; omega
+  rw [cpc_lin_const_unpack (by omega), hadd]; omega
 
 private theorem lp_neg_sc {mag : UInt64} (hPos : 0 < mag.toNat)
     (hLt : mag.toNat < 0x10000000000000) :
@@ -1964,7 +1947,7 @@ private theorem lp_neg_sc {mag : UInt64} (hPos : 0 < mag.toNat)
   dsimp only
   have hsub : (0x10000000000000#64 - mag.toBitVec).toNat = 0x10000000000000 - mag.toNat := by
     rw [BitVec.toNat_sub]; change (2 ^ 64 - mag.toNat + 0x10000000000000) % 2 ^ 64 = _; omega
-  rw [lc_unp_sc (by omega), hsub]; omega
+  rw [cpc_lin_const_unpack (by omega), hsub]; omega
 
 private theorem extractLitLimbs?_one_sc {lits : Array UInt64} {a0 : Nat} (h : a0 < lits.size) :
     extractLitLimbs? lits a0 1 = some [lits.getD a0 0] := by simp [extractLitLimbs?, h, Array.getD]

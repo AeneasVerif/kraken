@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_lits_alloc` (`Proofs.Aig.bv_lits_alloc`)
@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig

@@ -48,76 +48,9 @@ private theorem uintWidth_cases' {s : String} {w : Nat} (hw : uintWidth? s = som
 
 public theorem isPrimName_of_isPhase1Prim {name : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1Prim name arity retTy = true) : isPrimName name = true := by
-  unfold isPhase1Prim isPhase1Prim.match_3 isPhase1StringPrim._sparseCasesOn_1
-    isPhase1StringPrim._sparseCasesOn_2 at h
-  unfold isPrimName
-  generalize splitDot name = parts at h ⊢
-  rcases parts with _ | ⟨p0, rest⟩
-  · cases h
-  · dsimp only at h
-    by_cases h1 : p0 = "Nat"; · subst h1; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h1] at h
-    by_cases h2 : p0 = "Array"
-    · subst h2; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h2] at h
-    by_cases h3 : p0 = "String"; · subst h3; rfl
-    rw [dite_eq_right h3] at h
-    by_cases h4 : p0 = "ByteArray"
-    · subst h4; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h4] at h
-    by_cases h5 : p0 = "Char"; · subst h5; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h5] at h
-    by_cases h6 : p0 = "Int"; · subst h6; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h6] at h
-    by_cases h7 : p0 = "Int64"
-    · subst h7; rcases rest with _ | ⟨_, _ | _⟩ <;> first | rfl | cases h
-    rw [dite_eq_right h7] at h
-    by_cases h8 : p0 = "System"
-    · subst h8; rw [dite_eq_left rfl] at h
-      have hwu : uintWidth? "System" = none := rfl
-      rcases rest with _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩ <;> try dsimp only at h
-      · cases h
-      · by_cases hp1 : p1 = "Platform" <;> first
-          | (subst hp1; rw [dite_eq_left rfl, hwu] at h; cases h)
-          | (rw [dite_eq_right hp1, hwu] at h; cases h)
-      · by_cases hp1 : p1 = "Platform"
-        · subst hp1; rw [dite_eq_left rfl] at h; try dsimp only at h
-          by_cases hp2 : p2 = "getNumBits"
-          · subst hp2; rfl
-          · rw [dite_eq_right hp2] at h; cases h
-        · rw [dite_eq_right hp1] at h; cases h
-      · by_cases hp1 : p1 = "Platform"
-        · subst hp1; rw [dite_eq_left rfl] at h; try dsimp only at h
-          by_cases hp2 : p2 = "getNumBits" <;> first
-            | (subst hp2; rw [dite_eq_left rfl] at h; try dsimp only at h; cases h)
-            | (rw [dite_eq_right hp2] at h; cases h)
-        · rw [dite_eq_right hp1] at h; cases h
-    rw [dite_eq_right h8] at h
-    by_cases h9 : p0 = "getObjTagNat"
-    · subst h9; rw [dite_eq_left rfl] at h
-      have hwu : uintWidth? "getObjTagNat" = none := rfl
-      rcases rest with _ | ⟨p1, _ | _⟩ <;> try dsimp only at h
-      · rfl
-      · rw [hwu] at h; cases h
-      · cases h
-    rw [dite_eq_right h9] at h
-    by_cases h10 : p0 = "outOfBounds"
-    · subst h10; rw [dite_eq_left rfl] at h
-      have hwu : uintWidth? "outOfBounds" = none := rfl
-      rcases rest with _ | ⟨p1, _ | _⟩ <;> try dsimp only at h
-      · cases h
-      · by_cases hp1 : p1 = "_redArg" <;> first
-          | (subst hp1; rfl) | (rw [dite_eq_right hp1, hwu] at h; cases h)
-      · by_cases hp1 : p1 = "_redArg" <;> first
-          | (subst hp1; rw [dite_eq_left rfl] at h; try dsimp only at h; cases h)
-          | (rw [dite_eq_right hp1] at h; cases h)
-    rw [dite_eq_right h10] at h
-    rcases rest with _ | ⟨p1, _ | _⟩ <;> try dsimp only at h
-    · cases h
-    · cases hu : uintWidth? p0 with
-      | none => rw [hu] at h; cases h
-      | some w => rcases uintWidth_cases' hu with rfl | rfl | rfl | rfl | rfl <;> rfl
-    · cases h
+  unfold isPhase1Prim classifyPrim at h; unfold isPrimName
+  cases hfam : classifyPrimParts (splitDot name) with
+  | none => rw [hfam] at h; cases h | some _ => rfl
 
 public theorem nodup_of_symsNodup : ∀ {xs : List String}, symsNodup xs = true → xs.Nodup
   | [], _ => List.nodup_nil

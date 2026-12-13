@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cmul
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyLoop
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 
 /-!

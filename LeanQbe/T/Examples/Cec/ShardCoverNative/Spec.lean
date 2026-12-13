@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Examples.Cec.ShardCover
+import LeanQbe.T.Logic.BytesWord
 
 /-!
 # Pure Wire Specification & Soundness for Native `ShardCover` (`Cec.ShardCoverNative.Spec`)
@@ -75,30 +76,19 @@ theorem rdU32At_append_left {a b : List UInt8} {off : Nat} (h : off + 4 ≤ a.le
 
 theorem rdU32At_append_right {a b : List UInt8} {off : Nat} (h : off + 4 ≤ b.length) :
     rdU32At (a ++ b) (a.length + off) = rdU32At b off := by
-  have h1 : a.length + off + 4 ≤ (a ++ b).length := by simp; omega
+  have h1 : a.length + off + 4 ≤ (a ++ b).length := by rw [List.length_append]; omega
   simp only [rdU32At, h, h1, ↓reduceDIte]
-  have e0 : (a ++ b)[a.length + off]'(by simp; omega) = b[off]'(by omega) := by
+  have step (k : Nat) (hk : off + k < b.length) :
+      (a ++ b)[a.length + off + k]'(by rw [List.length_append]; omega) = b[off + k]'hk := by
     rw [List.getElem_append_right (by omega)]; congr 1; omega
-  have e1 : (a ++ b)[a.length + off + 1]'(by simp; omega) = b[off + 1]'(by omega) := by
-    rw [List.getElem_append_right (by omega)]; congr 1; omega
-  have e2 : (a ++ b)[a.length + off + 2]'(by simp; omega) = b[off + 2]'(by omega) := by
-    rw [List.getElem_append_right (by omega)]; congr 1; omega
-  have e3 : (a ++ b)[a.length + off + 3]'(by simp; omega) = b[off + 3]'(by omega) := by
-    rw [List.getElem_append_right (by omega)]; congr 1; omega
-  rw [e0, e1, e2, e3]
+  have s0 := step 0 (by omega); simp only [Nat.add_zero] at s0
+  rw [s0, step 1 (by omega), step 2 (by omega), step 3 (by omega)]
 
 theorem rdU32At_drop {bs : List UInt8} {d off : Nat} (h : d + off + 4 ≤ bs.length) :
     rdU32At (bs.drop d) off = rdU32At bs (d + off) := by
-  have h1 : off + 4 ≤ (bs.drop d).length := by simp; omega
-  simp only [rdU32At, h, h1, ↓reduceDIte]
-  have e0 : (bs.drop d)[off]'(by simp; omega) = bs[d + off]'(by omega) := List.getElem_drop
-  have e1 : (bs.drop d)[off + 1]'(by simp; omega) = bs[d + off + 1]'(by omega) := by
-    simp [Nat.add_assoc]
-  have e2 : (bs.drop d)[off + 2]'(by simp; omega) = bs[d + off + 2]'(by omega) := by
-    simp [Nat.add_assoc]
-  have e3 : (bs.drop d)[off + 3]'(by simp; omega) = bs[d + off + 3]'(by omega) := by
-    simp [Nat.add_assoc]
-  rw [e0, e1, e2, e3]
+  have h1 : off + 4 ≤ (bs.drop d).length := by rw [List.length_drop]; omega
+  simp only [rdU32At, h, h1, ↓reduceDIte, List.getElem_drop]
+  simp only [Nat.add_assoc]
 
 /-- Decode `count` consecutive little-endian `u32` values starting at `off`. -/
 @[expose] def parseU32ListAux (bs : List UInt8) : Nat → Nat → List Nat
@@ -176,51 +166,23 @@ theorem parseU32List_flatten : ∀ (bss : List (List UInt8)),
   u32ToLEBytes (UInt32.ofNat nOut) ++ u32ToLEBytes (UInt32.ofNat nEntries)
 
 theorem rdU32At_u32ToLEBytes (w : UInt32) : rdU32At (u32ToLEBytes w) 0 = w := by
-  unfold rdU32At u32ToLEBytes
+  have heq : u32ToLEBytes w = BytesWord.u32ToBytesLE w.toBitVec := by
+    have hb (k : Nat) : UInt8.ofNat ((w.toNat >>> (8 * k)) &&& 255) =
+        BytesWord.byteOf w.toBitVec k := by
+      rw [BytesWord.byteOf_eq_ofNat, UInt32.toNat_toBitVec,
+          show (255 : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+    have h0 := hb 0; simp only [Nat.mul_zero, Nat.shiftRight_zero] at h0
+    dsimp only [u32ToLEBytes, BytesWord.u32ToBytesLE]
+    rw [h0, ← hb 1, ← hb 2, ← hb 3]
+  rw [heq]
+  unfold rdU32At BytesWord.u32ToBytesLE
   simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.le_refl, ↓reduceDIte,
     List.getElem_cons_zero, List.getElem_cons_succ]
   apply UInt32.toBitVec_inj.mp
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hbyte (k : Nat) :
-      ((UInt8.ofNat (w.toNat >>> k &&& 255)).toUInt32).toBitVec =
-        BitVec.ofNat 32 ((w.toNat >>> k) % 256) := by
-    apply BitVec.eq_of_toNat_eq
-    have hlt : (w.toNat >>> k) % 2 ^ 8 < 2 ^ 8 := Nat.mod_lt _ (by decide)
-    rw [UInt32.toNat_toBitVec, UInt8.toNat_toUInt32, BitVec.toNat_ofNat]
-    change ((w.toNat >>> k &&& 255) % 2 ^ 8) = ((w.toNat >>> k) % 256) % 2 ^ 32
-    rw [show (255 : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
-  have h0 : ((UInt8.ofNat (w.toNat &&& 255)).toUInt32).toBitVec =
-      BitVec.ofNat 32 (w.toNat % 256) := by simpa using hbyte 0
-  have hs8 (x : BitVec 32) : x <<< (UInt32.toBitVec 8 % 32) = x <<< 8 := rfl
-  have hs16 (x : BitVec 32) : x <<< (UInt32.toBitVec 16 % 32) = x <<< 16 := rfl
-  have hs24 (x : BitVec 32) : x <<< (UInt32.toBitVec 24 % 32) = x <<< 24 := rfl
-  simp only [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, h0, hbyte 8, hbyte 16, hbyte 24,
-    hs8, hs16, hs24, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and,
-    show i - 8 < 32 by omega, show i - 16 < 32 by omega, show i - 24 < 32 by omega]
-  rw [show w.toBitVec.getLsbD i = w.toNat.testBit i by
-        simp [BitVec.getLsbD, UInt32.toNat_toBitVec]]
-  rw [show (256 : Nat) = 2 ^ 8 from rfl,
-    Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow,
-    Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow,
-    Nat.testBit_shiftRight, Nat.testBit_shiftRight, Nat.testBit_shiftRight]
-  by_cases h8 : i < 8
-  · have b : i < 16 := by omega
-    have c : i < 24 := by omega
-    simp [h8, b, c]
-  · by_cases h16 : i < 16
-    · have a2 : i - 8 < 8 := by omega
-      have c : i < 24 := by omega
-      simp [h8, h16, a2, c, show 8 + (i - 8) = i by omega]
-    · by_cases h24 : i < 24
-      · have a2 : ¬ i - 8 < 8 := by omega
-        have b2 : i - 16 < 8 := by omega
-        simp [h8, h16, h24, a2, b2, show 16 + (i - 16) = i by omega]
-      · have a2 : ¬ i - 8 < 8 := by omega
-        have b2 : ¬ i - 16 < 8 := by omega
-        have c2 : i - 24 < 8 := by omega
-        simp [h8, h16, h24, a2, b2, c2, show 24 + (i - 24) = i by omega]
+  have hu (b : UInt8) : b.toUInt32.toBitVec = BytesWord.u8Bv 32 b := by
+    apply BitVec.eq_of_toNat_eq; simp [BytesWord.u8Bv, BitVec.toNat_setWidth]
+  simp only [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, hu]
+  exact BytesWord.packU32LE_byteOf w.toBitVec
 
 theorem encodeCoverHdr_length (nOut nEntries : Nat) :
     (encodeCoverHdr nOut nEntries).length = 8 := rfl

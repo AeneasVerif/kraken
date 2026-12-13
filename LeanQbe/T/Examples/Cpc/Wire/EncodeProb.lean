@@ -143,10 +143,13 @@ noncomputable def evalIndexedOp {sig : Sig} (M : Model sig) (iop : IndexedOp)
   opt.getD ⟨out, M.defaultVal out⟩
 
 /-- True iff `op` is one of the 7 indexed `NodeOp`s evaluated via `Prob.natLitAt?`. -/
-def isIndexedNodeOp : NodeOp → Bool
-  | .bvextract | .bvZeroExtend | .bvSignExtend | .bvRepeat
-  | .bvRotateLeft | .bvRotateRight | .intToBv => true
-  | _ => false
+def isIndexedNodeOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f true true true true true true f f f f f f f f f f
+    f f f f f true f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f
 
 /-- Check that `p.syms[0 ..< spSig.funs.length]` are `.funSym` records matching `spSig.funs`. -/
 def checkDeclaredFunSymsB (spSig : Sig) (p : Prob) : Bool :=
@@ -1698,7 +1701,7 @@ private theorem evalPureOp?_of_not_indexed {sig : Sig} (p : Prob) (M : Model sig
     (vals : List (DynVal M.R M.U M.D)) (hni : isIndexedNodeOp op = false) :
     evalPureOp? p M op declSort children vals =
       evalTheoryOp? (toTheoryModel M) op declSort vals := by
-  cases op <;> first | rfl | simp [isIndexedNodeOp] at hni
+  cases op <;> first | rfl | cases hni
 
 private theorem liftModel_sym_apply_eq {spSig : Sig} {p : Prob}
     (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)

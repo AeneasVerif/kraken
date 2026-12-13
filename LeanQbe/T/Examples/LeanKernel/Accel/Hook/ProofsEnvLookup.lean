@@ -302,7 +302,7 @@ theorem lk_ro_phashmap_find_wp (Γ : Env)
                 ftactic =>
                   apply wp_call_ro_is_scalar hIsScalar
                   rcases hEnt j.toNat hjLt with ⟨hnull, hnone⟩ |
-                    ⟨ehdr, kPtr, vPtr, eknm, ci, hene, heev, hetag, hech, heck, hecv, heknm, hekD,
+                    ⟨ehdr, kPtr, vPtr, eknm, ci, hene, heev, hetag, hech, heck, hecv, heknm,
                       heci, hvalMp⟩ |
                     ⟨ehdr, child, hene, heev, hetag, hech, hecs, hsubPhm⟩
                   · rcases hnull with h0 | hodd
@@ -327,10 +327,10 @@ theorem lk_ro_phashmap_find_wp (Γ : Env)
                       ftactic =>
                         refine wp_call_ro_name_eq hNameEq heknm hkey hm ?_
                         intro r hrSound hrIff hr01
-                        have hiff := hrIff hekD hkeyD
                         have hval := hvalMp knm hjEq.symm
                         rcases hr01 with rfl | rfl
-                        · have hneNm : knm ≠ eknm := fun h => by have := hiff.mpr h.symm; cases this
+                        · have hneNm : knm ≠ eknm :=
+                            fun h => by have := (hrIff (h ▸ hkeyD) hkeyD).mpr h.symm; cases this
                           have hnone : mpCur knm = none := by
                             simpa [beq_false_of_ne hneNm] using hval
                           sym => fsteps_nogrp; tactic => exact hQNone (hmpEq.symm.trans hnone)
@@ -429,7 +429,7 @@ theorem lk_ro_phashmap_find_wp (Γ : Env)
             have hvCell : RoCell64 m_ro (vsPtr + 24#64 + i * 8#64) (vs[i.toNat]'(by omega)) := by
               rw [bv64_mul8_ofNat (by omega), Nat.mul_comm 8 i.toNat]
               exact roArray64_cell64 vhcells (by omega)
-            obtain ⟨hkiNm, hkiD, hviCi⟩ := hentries i.toNat (ks[i.toNat]'hiLt)
+            obtain ⟨hkiNm, hviCi⟩ := hentries i.toNat (ks[i.toNat]'hiLt)
               (vs[i.toNat]'(by omega)) (knms[i.toNat]'(by omega)) (cis[i.toNat]'(by omega))
               (List.getElem?_eq_getElem hiLt) (List.getElem?_eq_getElem (by omega))
               (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega))
@@ -442,10 +442,9 @@ theorem lk_ro_phashmap_find_wp (Γ : Env)
               ftactic =>
                 refine wp_call_ro_name_eq hNameEq hkiNm hkey hm ?_
                 intro r hrSound hrIff hr01
-                have hiff := hrIff hkiD hkeyD
                 rcases hr01 with rfl | rfl
                 · have hneI : knms[i.toNat]'(by omega) ≠ knm :=
-                    fun h => by have := hiff.mpr h; cases this
+                    fun h => by have := (hrIff (h ▸ hkeyD) hkeyD).mpr h; cases this
                   have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
                   sym =>
                     fsteps_nogrp

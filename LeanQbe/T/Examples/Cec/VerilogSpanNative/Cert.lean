@@ -72,6 +72,7 @@ public theorem verilogSpan_callSpec :
     (by simp [verilogSpanUnit, verilogSpanMod, verilogSpanCheckFn])
     fun ins p0 p1 p2 b0 b1 b2 inRest m Q _ hb0 hb1 hb2 hb0Le hnw0 hnw1 hnw2 hLen0 hLen1 hLen2 hm'
         hQ => by
+      dsimp only [verilogSpanUnit]; rw [verilogSpanEnv_check]
       have hb0Len2 : b0.length + 2 < 2 ^ 64 := by
         have hMax : maxNativeArenaBytes + 2 < 2 ^ 64 := by decide
         omega

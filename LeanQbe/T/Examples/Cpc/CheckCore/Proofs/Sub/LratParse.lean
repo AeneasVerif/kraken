@@ -145,25 +145,13 @@ private theorem decodeLratClCode_encode {v : Nat} {isNeg : BitVec 64} (hv : v < 
         apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_and, hor]; change (2 * v + 1) &&& 1 = 1
         rw [show (1 : Nat) = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
       simpa using congrArg (· == 0#64) hand1
-private theorem list_take_set_snoc {α : Type} (xs : List α) (n : Nat) (x : α) (hn : n < xs.length)
-    : (xs.set n x).take (n + 1) = xs.take n ++ [x] := by
-  apply List.ext_getElem
-  · simp [List.length_take]; omega
-  · intro k hk1 _; simp only [List.getElem_take, List.getElem_set]; by_cases hkn : k = n
-    · subst hkn; simp only [↓reduceIte]
-      rw [List.getElem_append_right
-        (by rw [List.length_take_of_le (by omega)]; exact Nat.le_refl _)]
-      simp [List.length_take_of_le (by omega : k ≤ xs.length)]
-    · have hklt : k < n := by simp [List.length_take] at hk1; omega
-      simp [Ne.symm hkn, List.getElem_append_left,
-        List.length_take_of_le (by omega : n ≤ xs.length), hklt]
 private theorem parseNat_cons_digit {b : UInt8} {bs : List UInt8} (hd : isDimacsDigit b = true) :
     parseNat (b :: bs) = parseDigitsAux (b.toNat - 48) bs := by
   simp [parseNat, hd]
 private theorem parseDigitsAux_cons_digit {acc : Nat} {b : UInt8} {bs : List UInt8} (hd :
     isDimacsDigit b = true) (hbnd : acc * 10 + (b.toNat - 48) < dimacsBound) : parseDigitsAux acc
     (b :: bs) = parseDigitsAux (acc * 10 + (b.toNat - 48)) bs := by
-  dsimp only [parseDigitsAux]; rw [Dimacs.parseDigitsAux.eq_2]
+  dsimp only [parseDigitsAux]
   have hd' : Dimacs.isDimacsDigit b = true := hd
   have hbnd' : acc * 10 + (b.toNat - 48) < Dimacs.dimacsBound := hbnd; simp [hd', hbnd']
 private theorem parseDigitsAux_cons_ws {acc : Nat} {b : UInt8} {bs : List UInt8} (hws : isDimacsWs
@@ -626,7 +614,7 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
                     first | (left; rfl) | (right; rfl))
           have htake : ((clWsN.take (nBv + 1#64).toNat).map decodeLratClCode).reverse = (vNat,
               isNeg == 0#64) :: ((clWsC.take nBv.toNat).map decodeLratClCode).reverse := by
-            rw [hn1, list_take_set_snoc clWsC nBv.toNat code hnLtCl, List.map_append,
+            rw [hn1, cpc_list_take_set_self clWsC code hnLtCl, List.map_append,
               List.map_singleton, hdec, List.reverse_append, List.reverse_singleton,
               List.singleton_append]
           rw [htake] at hres
@@ -1470,14 +1458,6 @@ public theorem lrat_subUnwrapNot?_of_rec {wfMode : WfMode} {in0Ptr certPtr : Bit
     else ∃ e ∈ litMap.toList, e.varId.toNat = v ∧
         e.termId.toBitVec = v2tWs.getD v noneId.toBitVec ∧ e.termId.toNat < d.nNodes)
 
-private theorem lrat_getD_set_self {α : Type} (xs : List α) {i : Nat} (v d : α)
-    (hi : i < xs.length) : (xs.set i v).getD i d = v := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
-
-private theorem lrat_getD_set_ne {α : Type} (xs : List α) {i j : Nat} (v d : α)
-    (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-
 public theorem lrat_varToTidMap_init {d : DagView} {mv : Nat} {v2tWs : List (BitVec 32)}
     (hlen : mv + 1 ≤ v2tWs.length)
     (hall : ∀ u : Nat, u ≤ mv → v2tWs.getD u noneId.toBitVec = noneId.toBitVec) :
@@ -1515,9 +1495,9 @@ public theorem lrat_varToTidMap_step {d : DagView} {mv : Nat} {litMap : Array Li
     rcases he with he | rfl; exact hleMv e he; exact hvMv
   · by_cases huv : u = v.toNat
     · subst huv
-      rw [lrat_getD_set_self _ _ _ (by omega : v.toNat < v2tWs.length)]
+      rw [cpc_list_getD_set_self _ _ _ (by omega : v.toNat < v2tWs.length)]
       simp only [hneNone, ↓reduceIte]; exact ⟨⟨v, tid⟩, by simp, rfl, rfl, htid⟩
-    · rw [lrat_getD_set_ne _ _ _ (Ne.symm huv)]
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm huv)]
       have huPrev := hmap u hu
       by_cases huEq : v2tWs.getD u noneId.toBitVec = noneId.toBitVec
       · simp only [huEq, ↓reduceIte] at huPrev ⊢
@@ -1575,11 +1555,11 @@ private theorem lrat_markStamp_set_aux {d : DagView} {litMap : Array LitMapEntry
   have hmlen : markWs.length = d.nNodes := hok.1.1
   refine ⟨⟨by simp [hmlen], fun tid ht => ?_⟩, fun tid ht => ?_⟩
   · by_cases htid : tid = k
-    · subst htid; rw [lrat_getD_set_self _ _ _ (by omega)]; exact hbndNew
-    · rw [lrat_getD_set_ne _ _ _ (Ne.symm htid)]; exact hok.1.2 tid ht
+    · subst htid; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact hbndNew
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm htid)]; exact hok.1.2 tid ht
   · by_cases htid : tid = k
-    · subst htid; rw [lrat_getD_set_self _ _ _ (by omega)]; exact ⟨hposNew, hnegNew⟩
-    · rw [lrat_getD_set_ne _ _ _ (Ne.symm htid)]
+    · subst htid; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact ⟨hposNew, hnegNew⟩
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm htid)]
       refine ⟨fun h => ?_, fun h => ?_⟩
       · rcases (hok.2 tid ht).1 h with ⟨e, he, hl, hid⟩; exact ⟨e, he, by simp [hl], hid⟩
       · rcases (hok.2 tid ht).2 h with ⟨e, he, hl, hid⟩; exact ⟨e, he, by simp [hl], hid⟩
@@ -1865,11 +1845,11 @@ public theorem cnf_add_clauses_toList (cnf : CNF Nat) (cl : CNF.Clause Nat) : (c
 public theorem parseClauses_succ_of_parseClause {mv k : Nat} {cnf : CNF Nat} {bs bs' : List UInt8}
     {cl : CNF.Clause Nat} (hcl : parseClause mv bs = some (cl, bs')) : parseClauses mv (k + 1) cnf
     bs = parseClauses mv k (cnf.add cl) bs' := by
-  dsimp only [parseClauses]; rw [Dimacs.parseClauses]
+  dsimp only [parseClauses]
   have hcl' : Dimacs.parseClause mv bs = some (cl, bs') := hcl; simp [hcl']
 private theorem parseClauses_zero_of_empty {mv : Nat} {cnf : CNF Nat} {bs : List UInt8} (h :
     skipWsComments bs = []) : parseClauses mv 0 cnf bs = some cnf := by
-  dsimp only [parseClauses]; rw [Dimacs.parseClauses]
+  dsimp only [parseClauses]
   have h' : (Dimacs.skipWsComments bs).isEmpty = true := by
     change (skipWsComments bs).isEmpty = true; simp [h]
   simp [h']

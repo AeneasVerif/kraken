@@ -12,8 +12,9 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
 
@@ -175,22 +176,25 @@ public structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
   dgeom : DynGeom s0 top0 s0.qcap.toNat
   masks : MasksOk s0.modW s0.mlo s0.mhi
 
-@[expose] public def cmStep64 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+noncomputable section
+
+@[expose] public noncomputable def cmStep64 (e : Expr Val Cont [.bool]) :
+    Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ()) | e => e
 
-@[expose] public def cmStep32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def cmStep32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ()) | e => e
 
-@[expose] public def cmStepB (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def cmStepB (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bool] _ k => k (false, ()) | e => e
 
-@[expose] public def cmLoad32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def cmLoad32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.load _ _ _ (.bits 32) _ k => k 0#32 | e => e
 
-@[expose] public def cmJnzF (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def cmJnzF (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | .jnz _ _ f => f | e => e
 
-@[expose] public def cmGrpHere (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def cmGrpHere (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with
   | .group (sig := [[.bits 32]]) b _ =>
     Blocks.get (b ((fun _ _ => False), ())) .here (0#32, ())
@@ -240,94 +244,9 @@ public structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-/-! ## 2. Unpacking Helpers, Zeroed `776 B` Conversion & Arena Collapse -/
+end
 
-public theorem d2_netTablesMem_unpack (s : ArCtxState)
-    (bindArr ruleOff ruleN partnerArr : List (BitVec 32))
-    (flippedArr : List (BitVec 8)) (inNetArr outRefArr : List (BitVec 32)) :
-    netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr =
-      (array (t := i32) s.bind bindArr ⋆ array (t := i32) s.rule_off ruleOff ⋆
-       array (t := i32) s.rule_n ruleN ⋆ array (t := i32) s.partner partnerArr ⋆
-       u32PadTail s.bind bindArr.length ⋆ u32PadTail s.rule_off ruleOff.length ⋆
-       u32PadTail s.rule_n ruleN.length ⋆ u32PadTail s.partner partnerArr.length ⋆
-       arrayPad i8 s.flipped flippedArr ⋆ arrayPad i32 s.in_net inNetArr ⋆
-       arrayPad i32 s.out_ref outRefArr) := by
-  simp only [netTablesMem, arrayPad_u32_unfold]; ac_rfl
-
-public theorem d2_rsMem_unpack (s : ArCtxState) (rsM : List (BitVec 32))
-    (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) :
-    rsMem s rsM rsL rsH rsPool =
-      (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
-       array (t := i32) s.rs_pool rsPool ⋆
-       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
-
-private theorem bytesOf_i8_replicate_zero :
-    ∀ n, bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate n (0 : UInt8)
-  | 0 => rfl
-  | n + 1 => by
-    simp only [List.replicate_succ, bytesOf, List.flatMap_cons]
-    exact congrArg ((0 : UInt8) :: ·) (bytesOf_i8_replicate_zero n)
-
-private theorem rep_u8_add (a b : Nat) :
-    List.replicate a (0 : UInt8) ++ List.replicate b (0 : UInt8) = List.replicate (a + b) 0 := by
-  induction a with
-  | zero => simp
-  | succ a ih => simp [List.replicate_succ, Nat.succ_add, ih]
-
-private theorem c0Arr64_zero_toBytes :
-    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64)
-      (mkC0Arr n 0#64 (List.replicate n (0#64 : BitVec 64))) = List.replicate (8 * n) (0 : UInt8)
-  | 0 => rfl
-  | n + 1 => by
-    unfold FC.c0ArrToBytes
-    rw [mkC0Arr_toList (n + 1) 0#64 _ List.length_replicate]
-    simp only [List.replicate_succ, List.flatMap_cons]
-    have h0 : FC.c0ScalarToBytes 8 64 0#64 = List.replicate 8 (0 : UInt8) := rfl
-    have ih := c0Arr64_zero_toBytes n
-    unfold FC.c0ArrToBytes at ih
-    rw [mkC0Arr_toList n 0#64 _ List.length_replicate] at ih
-    rw [h0, ih, rep_u8_add]; congr 1; omega
-
-private theorem c0Arr32_zero_toBytes :
-    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32)
-      (mkC0Arr n 0#32 (List.replicate n (0#32 : BitVec 32))) = List.replicate (4 * n) (0 : UInt8)
-  | 0 => rfl
-  | n + 1 => by
-    unfold FC.c0ArrToBytes
-    rw [mkC0Arr_toList (n + 1) 0#32 _ List.length_replicate]
-    simp only [List.replicate_succ, List.flatMap_cons]
-    have h0 : FC.c0ScalarToBytes 4 32 0#32 = List.replicate 4 (0 : UInt8) := rfl
-    have ih := c0Arr32_zero_toBytes n
-    unfold FC.c0ArrToBytes at ih
-    rw [mkC0Arr_toList n 0#32 _ List.length_replicate] at ih
-    rw [h0, ih, rep_u8_add]; congr 1; omega
-
-public theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) ⋆ R) m) :
-    (arCtxMem cx zeroArCtxState ⋆ R) m := by
-  refine sep_mono (fun m0 hm0 => ?_) hm
-  have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
-    (by rw [List.length_replicate]; decide) hm0
-  have hbytes : bytesOf (t := i8) (List.replicate 776 (0#8 : Val i8)) =
-      zeroArCtxState.toArCtx.toBytes := by
-    rw [bytesOf_i8_replicate_zero]
-    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := rfl
-    have h4 : Int.toBytes 4 (0#32 : BitVec 32).toInt = List.replicate 4 (0 : UInt8) := rfl
-    simp only [ArCtx.toBytes, ArCtxState.toArCtx, zeroArCtxState,
-      h8, h4, c0Arr64_zero_toBytes, c0Arr32_zero_toBytes, rep_u8_add]
-  rw [hbytes] at hm_eq
-  exact arCtxMem_of_bytes_rule cx zeroArCtxState (by ar_ctx_lengths) m0 hm_eq.symm
-
-public theorem region776_to_array_u8 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a 776 ⋆ R) m) :
-    ∃ xs : List (BitVec 8), xs.length = 776 ∧ (array (t := i8) a xs ⋆ R) m := by
-  have hm0 : (region (a + BitVec.ofNat 64 0) 776 ⋆ R) m := by
-    simpa only [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using hm
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u8 776 (by decide) (by decide) hm0
-  simp only [align8, Nat.zero_add, Nat.sub_self,
-    show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, region_zero, emp_sep, sep_emp] at hm1
-  exact ⟨xs, hlen, hm1⟩
+/-! ## 2. Arena Collapse -/
 
 public theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxState} {top0 : Nat}
     {g : Aig} {aigBytes artBytes : List UInt8} {t : CmTabArrs} {d : CmDynArrs}
@@ -395,9 +314,7 @@ public theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxStat
   exact sep_cast h4 (by ac_rfl)
 
 public theorem bv32_add1_lt {i n : BitVec 32} (h : i.toNat < n.toNat) :
-    (i + 1#32).toNat = i.toNat + 1 := by
-  have : i.toNat + 1 < 2 ^ 32 := by have := n.isLt; omega
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt this]
+    (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt_toNat h
 
 public theorem tgeom_rw {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
     (ht : TablesGeom s0 aigLen O nNets nIn nOut top0)

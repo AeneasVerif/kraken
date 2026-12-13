@@ -82,26 +82,19 @@ def rareNodeConst (d : Dag.DagView) (nid : Nat) : Option Int :=
 /-- Empty/nil-element predicate for variadic RARE operators over `Dag.DagView`. -/
 def rareNodeIsNil (d : Dag.DagView) (op : UInt16) (nid : Nat) : Bool :=
   match NodeOp.ofUInt16? op, d.nodeRec? nid with
-  | some .and, some r =>
-    r.ar == .inline0 && r.op == NodeOp.boolTrue.toUInt16
-  | some .or, some r | some .xor, some r =>
-    r.ar == .inline0 && r.op == NodeOp.boolFalse.toUInt16
-  | some .intAdd, some _ =>
-    d.intLitAt? nid == some 0
-  | some .intMul, some _ =>
-    d.intLitAt? nid == some 1
-  | some .bvand, some _ =>
-    match rareBvLitConst? d nid with
-    | some (w, n) => 0 < w && n == 2 ^ w - 1
-    | none => false
-  | some .bvor, some _ | some .bvxor, some _ | some .bvadd, some _ =>
-    match rareBvLitConst? d nid with
-    | some (w, n) => 0 < w && n == 0
-    | none => false
-  | some .bvmul, some _ =>
-    match rareBvLitConst? d nid with
-    | some (w, n) => 0 < w && n == 1
-    | none => false
+  | some sop, some r =>
+    let f := false
+    let bvC (p : Nat → Nat → Bool) : Bool :=
+      match rareBvLitConst? d nid with | some (w, n) => 0 < w && p w n | none => false
+    let bv0 := bvC fun _ n => n == 0
+    let fls := r.ar == .inline0 && r.op == NodeOp.boolFalse.toUInt16
+    NodeOp.casesOn sop
+      f f f f f f f f f (r.ar == .inline0 && r.op == NodeOp.boolTrue.toUInt16) fls fls f f f f f f
+      (d.intLitAt? nid == some 0) f (d.intLitAt? nid == some 1) f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f (bvC fun w n => n == 2 ^ w - 1) bv0 bv0 f f f bv0 f
+      (bvC fun _ n => n == 1) f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f
   | _, _ => false
 
 /-- Present a combined `PROB ‖ CERT` `Dag.DagView` as a `Rare.DagView` for the RARE VM. -/
@@ -132,94 +125,84 @@ noncomputable def Subst.toSemInst (d : Dag.DagView) (M : Model d.sig)
     nums  := σ.nums }
 
 /-- Nullary pure constants allowed in `Pat.const`. -/
-def isRareConstOp : NodeOp → Bool
-  | .boolTrue | .boolFalse => true
-  | _ => false
+def isRareConstOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f true true f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f
 
 /-- Variadic associative operators allowed in `Pat.appv` and `rareNodeIsNil`. -/
-def isVariadicOp : NodeOp → Bool
-  | .and | .or | .xor | .intAdd | .intMul | .bvand | .bvor | .bvxor | .bvadd | .bvmul => true
-  | _ => false
+def isVariadicOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f true true true f f f f f f true f true f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f true true true f f f true f true f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f
 
 /-- Indexed bit-vector operators whose numeral parameters are `Int.ofNat` children. -/
-def isIndexedBvOp : NodeOp → Bool
-  | .bvextract | .bvZeroExtend | .bvSignExtend | .bvRepeat
-  | .bvRotateLeft | .bvRotateRight | .intToBv => true
-  | _ => false
+def isIndexedBvOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f true true true true true true f f f f f f f f f f
+    f f f f f true f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f
 
 /-- Non-binder, sort-unambiguous theory operators permitted inside `Pat.app`. -/
-def isRarePureOp : NodeOp → Bool
-  | .boolTrue | .boolFalse | .not | .and | .or | .xor | .implies | .eq | .distinct | .ite
-  | .intNegOp | .intAbs | .intPow2 | .intLog2 | .intDivByZero | .modByZero | .intIsPow2
-  | .intAdd | .intMul | .intSub | .intDiv | .intMod | .intDivTotal | .intModTotal
-  | .intLe | .intLt | .intGe | .intGt
-  | .toReal | .toInt | .isInt | .realNegOp | .realAbs | .realDivByZero
-  | .realAdd | .realMul | .realSub | .realDiv | .realDivTotal
-  | .realLe | .realLt | .realGe | .realGt
-  | .bvnot | .bvneg | .bvnego | .ubvToInt | .sbvToInt | .bvSize
-  | .bvand | .bvor | .bvxor | .bvadd | .bvmul | .bvnand | .bvnor | .bvxnor
-  | .bvsub | .bvudiv | .bvurem | .bvsdiv | .bvsrem | .bvsmod | .bvshl | .bvlshr | .bvashr
-  | .bvcomp | .bvconcat | .bvult | .bvule | .bvugt | .bvuge | .bvslt | .bvsle | .bvsgt | .bvsge
-  | .bvuaddo | .bvsaddo | .bvumulo | .bvsmulo | .bvusubo | .bvssubo | .bvsdivo
-  | .bvextract | .bvZeroExtend | .bvSignExtend | .bvRepeat
-  | .bvRotateLeft | .bvRotateRight | .intToBv
-  | .arraySelect | .arrayStore | .purify | .arrayDeqDiff
-  | .seqUnit | .seqConcat | .seqLen => true
-  | _ => false
+def isRarePureOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f true true f f f f true true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true true true
+    true true true true true f true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true f true
+    true true true true f f f f f f f true true true f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f
 
 /-- Pure theory-model evaluator for `Pat.app` and non-empty `Pat.appv` nodes. -/
 noncomputable def evalPatPureOp? (tm : TheoryModel) (op : NodeOp)
     (vals : List (DynVal tm.R tm.U tm.D)) : Option (DynVal tm.R tm.U tm.D) :=
-  match op with
-  | .bvextract =>
+  let t := evalTheoryOp? tm op .bool vals
+  let idx1 (mk : Nat → ∀ (w : Nat), BitVec w → DynVal tm.R tm.U tm.D) :
+      Option (DynVal tm.R tm.U tm.D) :=
     match vals with
-    | [⟨.int, .ofNat hi⟩, ⟨.int, .ofNat lo⟩, ⟨.bv _, x⟩] =>
-      some ⟨.bv (hi - lo + 1), Ops.Bv.bvextract hi lo x⟩
+    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] => some (mk k w x)
     | _ => none
-  | .bvZeroExtend =>
-    match vals with
-    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
-      some ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩
-    | _ => none
-  | .bvSignExtend =>
-    match vals with
-    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
-      some ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩
-    | _ => none
-  | .bvRepeat =>
-    match vals with
-    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
-      some ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩
-    | _ => none
-  | .bvRotateLeft =>
-    match vals with
-    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
-      some ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩
-    | _ => none
-  | .bvRotateRight =>
-    match vals with
-    | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
-      some ⟨.bv w, Ops.Bv.bvrotateRight k x⟩
-    | _ => none
-  | .intToBv =>
-    match vals with
-    | [⟨.int, .ofNat w⟩, ⟨.int, n⟩] =>
-      some ⟨.bv w, Ops.Bv.intToBv w n⟩
-    | _ => none
-  | _ => evalTheoryOp? tm op .bool vals
+  NodeOp.casesOn op
+    t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t
+    t t t t t t t t t t t t t t t t t t t t t t
+    (match vals with
+     | [⟨.int, .ofNat hi⟩, ⟨.int, .ofNat lo⟩, ⟨.bv _, x⟩] =>
+       some ⟨.bv (hi - lo + 1), Ops.Bv.bvextract hi lo x⟩
+     | _ => none)
+    (idx1 fun k w x => ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩)
+    (idx1 fun k w x => ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩)
+    (idx1 fun k w x => ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩)
+    (idx1 fun k w x => ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩)
+    (idx1 fun k w x => ⟨.bv w, Ops.Bv.bvrotateRight k x⟩) t t t t t t t t t t t t t t t
+    (match vals with
+     | [⟨.int, .ofNat w⟩, ⟨.int, n⟩] => some ⟨.bv w, Ops.Bv.intToBv w n⟩
+     | _ => none)
+    t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t
+    t t t t t t t t
 
 /-- Semantic nil identity value for a variadic RARE operator `sop`. -/
 def IsVariadicNil (tm : TheoryModel) (sop : NodeOp)
     (v : DynVal tm.R tm.U tm.D) : Prop :=
-  match sop with
-  | .and => v = ⟨.bool, True⟩
-  | .or | .xor => v = ⟨.bool, False⟩
-  | .intAdd => v = ⟨.int, 0⟩
-  | .intMul => v = ⟨.int, 1⟩
-  | .bvand => ∃ w, 0 < w ∧ v = ⟨.bv w, BitVec.allOnes w⟩
-  | .bvor | .bvxor | .bvadd => ∃ w, 0 < w ∧ v = ⟨.bv w, 0#w⟩
-  | .bvmul => ∃ w, 0 < w ∧ v = ⟨.bv w, BitVec.ofNat w 1⟩
-  | _ => False
+  let F := False
+  let bvZ := ∃ w, 0 < w ∧ v = ⟨.bv w, 0#w⟩
+  let bF := v = ⟨.bool, False⟩
+  NodeOp.casesOn sop
+    F F F F F F F F F (v = ⟨.bool, True⟩) bF bF F F F F F F (v = ⟨.int, 0⟩) F (v = ⟨.int, 1⟩) F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    (∃ w, 0 < w ∧ v = ⟨.bv w, BitVec.allOnes w⟩) bvZ bvZ F F F bvZ F
+    (∃ w, 0 < w ∧ v = ⟨.bv w, BitVec.ofNat w 1⟩) F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F
 
 /-- Denotation relation between variadic item values `dvs` and parent value `v`. -/
 def AppvSemOp (tm : TheoryModel) (sop : NodeOp) (se : Bool)
@@ -373,146 +356,165 @@ def SemRomSound (rom : ByteArray) : Prop :=
 
 /-- Fold helper for variadic Core Boolean operators matching `evalTheoryOp?`. -/
 noncomputable def boolVariadicFold (sop : NodeOp) (ps : List Prop) : Prop :=
-  match sop with
-  | .and => foldLeft1 Ops.Core.smtAnd True ps
-  | .or => foldLeft1 Ops.Core.smtOr False ps
-  | .xor => foldLeft1 Ops.Core.smtXor False ps
-  | _ => False
+  let F := False
+  NodeOp.casesOn sop
+    F F F F F F F F F (foldLeft1 Ops.Core.smtAnd True ps) (foldLeft1 Ops.Core.smtOr False ps)
+    (foldLeft1 Ops.Core.smtXor False ps) F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F
 
 /-- Fixed-width bit-vector binary arithmetic/shift ops handled uniformly. -/
-def isBvBinOp : NodeOp → Bool
-  | .bvnand | .bvnor | .bvxnor | .bvsub | .bvudiv | .bvurem
-  | .bvsdiv | .bvsrem | .bvsmod | .bvshl | .bvlshr | .bvashr => true
-  | _ => false
+def isBvBinOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f true true true f true f true true true true true true true true f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f
 
 /-- Semantics lookup for fixed-width binary BV ops. -/
 def bvBinSem (op : NodeOp) {w : Nat} (x y : BitVec w) : BitVec w :=
-  match op with
-  | .bvnand => Ops.Bv.bvnand x y
-  | .bvnor => Ops.Bv.bvnor x y
-  | .bvxnor => Ops.Bv.bvxnor x y
-  | .bvsub => Ops.Bv.bvsub x y
-  | .bvudiv => Ops.Bv.bvudiv x y
-  | .bvurem => Ops.Bv.bvurem x y
-  | .bvsdiv => Ops.Bv.bvsdiv x y
-  | .bvsrem => Ops.Bv.bvsrem x y
-  | .bvsmod => Ops.Bv.bvsmod x y
-  | .bvshl => Ops.Bv.bvshl x y
-  | .bvlshr => Ops.Bv.bvlshr x y
-  | .bvashr => Ops.Bv.bvashr x y
-  | _ => 0#w
+  let z := 0#w
+  NodeOp.casesOn op
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z (Ops.Bv.bvnand x y) (Ops.Bv.bvnor x y) (Ops.Bv.bvxnor x y) z (Ops.Bv.bvsub x y) z
+    (Ops.Bv.bvudiv x y) (Ops.Bv.bvurem x y) (Ops.Bv.bvsdiv x y) (Ops.Bv.bvsrem x y)
+    (Ops.Bv.bvsmod x y) (Ops.Bv.bvshl x y) (Ops.Bv.bvlshr x y) (Ops.Bv.bvashr x y) z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z
 
 /-- Bit-vector comparison and overflow predicates returning `Bool` (`Prop`). -/
-def isBvCmpOp : NodeOp → Bool
-  | .bvult | .bvule | .bvugt | .bvuge | .bvslt | .bvsle | .bvsgt | .bvsge
-  | .bvuaddo | .bvsaddo | .bvumulo | .bvsmulo | .bvusubo | .bvssubo | .bvsdivo => true
-  | _ => false
+def isBvCmpOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f true true true true true true true
+    true true true true true true true true f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
 
 /-- Semantics lookup for BV comparison/overflow predicates. -/
 def bvCmpSem (op : NodeOp) {w : Nat} (x y : BitVec w) : Prop :=
-  match op with
-  | .bvult => Ops.Bv.bvult x y
-  | .bvule => Ops.Bv.bvule x y
-  | .bvugt => Ops.Bv.bvugt x y
-  | .bvuge => Ops.Bv.bvuge x y
-  | .bvslt => Ops.Bv.bvslt x y
-  | .bvsle => Ops.Bv.bvsle x y
-  | .bvsgt => Ops.Bv.bvsgt x y
-  | .bvsge => Ops.Bv.bvsge x y
-  | .bvuaddo => Ops.Bv.bvuaddo x y
-  | .bvsaddo => Ops.Bv.bvsaddo x y
-  | .bvumulo => Ops.Bv.bvumulo x y
-  | .bvsmulo => Ops.Bv.bvsmulo x y
-  | .bvusubo => Ops.Bv.bvusubo x y
-  | .bvssubo => Ops.Bv.bvssubo x y
-  | .bvsdivo => Ops.Bv.bvsdivo x y
-  | _ => False
+  let F := False
+  NodeOp.casesOn op
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F (Ops.Bv.bvult x y) (Ops.Bv.bvule x y)
+    (Ops.Bv.bvugt x y) (Ops.Bv.bvuge x y) (Ops.Bv.bvslt x y) (Ops.Bv.bvsle x y) (Ops.Bv.bvsgt x y)
+    (Ops.Bv.bvsge x y) (Ops.Bv.bvuaddo x y) (Ops.Bv.bvsaddo x y) (Ops.Bv.bvumulo x y)
+    (Ops.Bv.bvsmulo x y) (Ops.Bv.bvusubo x y) (Ops.Bv.bvssubo x y) (Ops.Bv.bvsdivo x y) F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F
 
 /-- Variadic bit-vector operators (`bvand`, `bvor`, `bvxor`, `bvadd`, `bvmul`). -/
-def isBvVariadicOp : NodeOp → Bool
-  | .bvand | .bvor | .bvxor | .bvadd | .bvmul => true
-  | _ => false
+def isBvVariadicOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f true true true f f f true f true f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f
 
 /-- Fold helper for variadic bit-vector operators matching `evalTheoryOp?`. -/
 def bvVariadicFold {w : Nat} (sop : NodeOp) (xs : List (BitVec w)) : BitVec w :=
-  match sop with
-  | .bvand => foldLeft1 Ops.Bv.bvand (BitVec.allOnes w) xs
-  | .bvor => foldLeft1 Ops.Bv.bvor (0#w) xs
-  | .bvxor => foldLeft1 Ops.Bv.bvxor (0#w) xs
-  | .bvadd => foldLeft1 Ops.Bv.bvadd (0#w) xs
-  | .bvmul => foldLeft1 Ops.Bv.bvmul (BitVec.ofNat w 1) xs
-  | _ => 0#w
+  let z := 0#w
+  NodeOp.casesOn sop
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z (foldLeft1 Ops.Bv.bvand (BitVec.allOnes w) xs) (foldLeft1 Ops.Bv.bvor (0#w) xs)
+    (foldLeft1 Ops.Bv.bvxor (0#w) xs) z z z (foldLeft1 Ops.Bv.bvadd (0#w) xs) z
+    (foldLeft1 Ops.Bv.bvmul (BitVec.ofNat w 1) xs) z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z
 
 /-- Result bit-width of single-parameter indexed BV operators. -/
 def bvIndexed1Width (op : NodeOp) (k w : Nat) : Nat :=
-  match op with
-  | .bvZeroExtend | .bvSignExtend => w + k
-  | .bvRepeat => w * k
-  | _ => w
+  NodeOp.casesOn op
+    w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w
+    w w w w w w w w w w w w w w w w w w w w w w w (w + k) (w + k) (w * k) w w w w w w w w w w w w
+    w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w
+    w w w w w w w w w w w w w w
 
 /-- Semantics lookup for single-parameter indexed BV operators. -/
 def bvIndexed1Sem (op : NodeOp) (k : Nat) {w : Nat} (x : BitVec w) :
     BitVec (bvIndexed1Width op k w) :=
-  match op with
-  | .bvZeroExtend => Ops.Bv.bvzeroExtend k x
-  | .bvSignExtend => Ops.Bv.bvsignExtend k x
-  | .bvRepeat => Ops.Bv.bvrepeat k x
-  | .bvRotateLeft => Ops.Bv.bvrotateLeft k x
-  | .bvRotateRight => Ops.Bv.bvrotateRight k x
-  | _ => 0#_
+  let z : BitVec w := 0#w
+  NodeOp.casesOn (motive := fun op => BitVec (bvIndexed1Width op k w)) op
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z (Ops.Bv.bvzeroExtend k x)
+    (Ops.Bv.bvsignExtend k x) (Ops.Bv.bvrepeat k x) (Ops.Bv.bvrotateLeft k x)
+    (Ops.Bv.bvrotateRight k x) z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
 
 /-- Total unary integer operators returning `Int`. -/
-def isIntUnOp : NodeOp → Bool
-  | .intNegOp | .intAbs | .intPow2 | .intLog2 => true
-  | _ => false
+def isIntUnOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f true true f f f f f f f f f f f true true f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f
 
 /-- Semantics lookup for unary integer operators. -/
 def intUnSem (op : NodeOp) (a : Int) : Int :=
-  match op with
-  | .intNegOp => Ops.Ints.intNeg a
-  | .intAbs => Ops.Ints.intAbs a
-  | .intPow2 => Ops.Ints.intPow2 a
-  | .intLog2 => Ops.Ints.intLog2 a
-  | _ => 0
+  let z : Int := 0
+  NodeOp.casesOn op
+    z z z z z z z z z z z z z z z z (Ops.Ints.intNeg a) (Ops.Ints.intAbs a) z z z z z z z z z z z
+    (Ops.Ints.intPow2 a) (Ops.Ints.intLog2 a) z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
 
 /-- Total binary integer operators returning `Int`. -/
-def isIntBinTotalOp : NodeOp → Bool
-  | .intSub | .intDivTotal | .intModTotal => true
-  | _ => false
+def isIntBinTotalOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f true f f f true true f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f
 
 /-- Semantics lookup for total binary integer operators. -/
 def intBinTotalSem (op : NodeOp) (a b : Int) : Int :=
-  match op with
-  | .intSub => Ops.Ints.intSub a b
-  | .intDivTotal => Ops.Ints.intDivTotal a b
-  | .intModTotal => Ops.Ints.intModTotal a b
-  | _ => 0
+  let z : Int := 0
+  NodeOp.casesOn op
+    z z z z z z z z z z z z z z z z z z z (Ops.Ints.intSub a b) z z z (Ops.Ints.intDivTotal a b)
+    (Ops.Ints.intModTotal a b) z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
 
 /-- Integer comparison predicates returning `Prop`. -/
-def isIntCmpOp : NodeOp → Bool
-  | .intLe | .intLt | .intGe | .intGt => true
-  | _ => false
+def isIntCmpOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f f f f f f f f true true true true f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f
 
 /-- Semantics lookup for integer comparison predicates. -/
 def intCmpSem (op : NodeOp) (a b : Int) : Prop :=
-  match op with
-  | .intLe => Ops.Ints.intLe a b
-  | .intLt => Ops.Ints.intLt a b
-  | .intGe => Ops.Ints.intGe a b
-  | .intGt => Ops.Ints.intGt a b
-  | _ => False
+  let F := False
+  NodeOp.casesOn op
+    F F F F F F F F F F F F F F F F F F F F F F F F F (Ops.Ints.intLe a b) (Ops.Ints.intLt a b)
+    (Ops.Ints.intGe a b) (Ops.Ints.intGt a b) F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
+    F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F
 
 /-- Variadic integer arithmetic operators (`intAdd`, `intMul`). -/
-def isIntVariadicOp : NodeOp → Bool
-  | .intAdd | .intMul => true
-  | _ => false
+def isIntVariadicOp (op : NodeOp) : Bool :=
+  let f := false
+  NodeOp.casesOn op
+    f f f f f f f f f f f f f f f f f f true f true f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+    f f f f f f f f
 
 /-- Fold helper for variadic integer arithmetic matching `evalTheoryOp?`. -/
 def intVariadicFold (sop : NodeOp) (ns : List Int) : Int :=
-  match sop with
-  | .intAdd => foldLeft1 Ops.Ints.intAdd 0 ns
-  | .intMul => foldLeft1 Ops.Ints.intMul 1 ns
-  | _ => 0
+  let z : Int := 0
+  NodeOp.casesOn sop
+    z z z z z z z z z z z z z z z z z z (foldLeft1 Ops.Ints.intAdd 0 ns) z
+    (foldLeft1 Ops.Ints.intMul 1 ns) z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
 
 end
 

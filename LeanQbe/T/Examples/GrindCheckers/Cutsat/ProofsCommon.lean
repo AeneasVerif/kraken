@@ -47,7 +47,7 @@ public theorem decodeFastFact_coeffs_length (fs : List (BitVec 64)) (nVars strid
     (decodeFastFact fs nVars stride idx).coeffs.length = nVars := by
   simp [decodeFastFact]
 
-public theorem decodeFastFact_eq_of_region (fs fs' : List (BitVec 64)) (nVars stride idx : Nat)
+private theorem decodeFastFact_eq_of_region (fs fs' : List (BitVec 64)) (nVars stride idx : Nat)
     (h : ∀ k, k < stride → fs'.getD (idx * stride + k) 0#64 = fs.getD (idx * stride + k) 0#64)
     (hs : stride = nVars + 3) :
     decodeFastFact fs' nVars stride idx = decodeFastFact fs nVars stride idx := by
@@ -65,7 +65,7 @@ public theorem decodeFastFact_eq_of_region (fs fs' : List (BitVec 64)) (nVars st
   have hk := h (3 + v) (by omega)
   exact congrArg BitVec.toInt (by simpa [Nat.add_assoc] using hk)
 
-public theorem decodeFastFacts_getD (fs : List (BitVec 64)) (nVars stride maxFacts i : Nat)
+private theorem decodeFastFacts_getD (fs : List (BitVec 64)) (nVars stride maxFacts i : Nat)
     (hi : i < maxFacts) :
     (decodeFastFacts fs nVars stride maxFacts).getD i ⟨99, 0, 0, []⟩ =
       decodeFastFact fs nVars stride i := by
@@ -73,7 +73,7 @@ public theorem decodeFastFacts_getD (fs : List (BitVec 64)) (nVars stride maxFac
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
   rfl
 
-public theorem decodeFastBStack_getD (bs : List (BitVec 64)) (nVars stride maxDepth j : Nat)
+private theorem decodeFastBStack_getD (bs : List (BitVec 64)) (nVars stride maxDepth j : Nat)
     (hj : j < maxDepth) :
     (decodeFastBStack bs nVars stride maxDepth).getD j ⟨0, ⟨99, 0, 0, []⟩⟩ =
       decodeFastFrame bs nVars stride j := by
@@ -81,15 +81,15 @@ public theorem decodeFastBStack_getD (bs : List (BitVec 64)) (nVars stride maxDe
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj]
   rfl
 
-public theorem decodeFastBStack_length (bs : List (BitVec 64)) (nVars stride maxDepth : Nat) :
+private theorem decodeFastBStack_length (bs : List (BitVec 64)) (nVars stride maxDepth : Nat) :
     (decodeFastBStack bs nVars stride maxDepth).length = maxDepth := by
   simp [decodeFastBStack]
 
-public theorem decodeBnFact_coeffs_length (fs : List (BitVec 64)) (nVars ss fstr idx : Nat) :
+private theorem decodeBnFact_coeffs_length (fs : List (BitVec 64)) (nVars ss fstr idx : Nat) :
     (decodeBnFact fs nVars ss fstr idx).coeffs.length = nVars := by
   simp [decodeBnFact]
 
-public theorem decodeBnFacts_getD (fs : List (BitVec 64)) (nVars ss fstr maxFacts i : Nat)
+private theorem decodeBnFacts_getD (fs : List (BitVec 64)) (nVars ss fstr maxFacts i : Nat)
     (hi : i < maxFacts) :
     (decodeBnFacts fs nVars ss fstr maxFacts).getD i ⟨99, 0, 0, []⟩ =
       decodeBnFact fs nVars ss fstr i := by
@@ -97,7 +97,7 @@ public theorem decodeBnFacts_getD (fs : List (BitVec 64)) (nVars ss fstr maxFact
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
   rfl
 
-public theorem decodeBnBStack_getD (bs : List (BitVec 64)) (nVars ss fstr maxDepth j : Nat)
+private theorem decodeBnBStack_getD (bs : List (BitVec 64)) (nVars ss fstr maxDepth j : Nat)
     (hj : j < maxDepth) :
     (decodeBnBStack bs nVars ss fstr maxDepth).getD j ⟨0, ⟨99, 0, 0, []⟩⟩ =
       decodeBnFrame bs nVars ss fstr j := by
@@ -105,7 +105,7 @@ public theorem decodeBnBStack_getD (bs : List (BitVec 64)) (nVars ss fstr maxDep
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj]
   rfl
 
-public theorem decodeBnBStack_length (bs : List (BitVec 64)) (nVars ss fstr maxDepth : Nat) :
+private theorem decodeBnBStack_length (bs : List (BitVec 64)) (nVars ss fstr maxDepth : Nat) :
     (decodeBnBStack bs nVars ss fstr maxDepth).length = maxDepth := by
   simp [decodeBnBStack]
 

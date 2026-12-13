@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_fill_miter_olit
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_fill_miter_olit` (`Proofs.ArtSolver.bv_fill_miter_olit`)
@@ -17,6 +17,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_fill_miter_olit` against
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver

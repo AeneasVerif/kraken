@@ -364,106 +364,80 @@ public theorem dite_opt_some {α : Type} {c : Prop} [Decidable c]
   · rw [dite_eq_left hc] at h; exact ht hc h
   · rw [dite_eq_right hc] at h; exact he hc h
 
+private def natOpStr (op : String) : NatPrimOp → Prop
+  | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
+  | .div => op = "div" | .mod => op = "mod"
+  | .decEq => op = "decEq" ∨ op = "beq"
+  | .decLt => op = "decLt" ∨ op = "blt"
+  | .decLe => op = "decLe" ∨ op = "ble"
+  | .shiftRight => op = "shiftRight" | .shiftLeft => op = "shiftLeft"
+  | .land => op = "land" | .lor => op = "lor" | .xor => op = "xor"
+  | .pow => op = "pow" | .gcd => op = "gcd" | .pred => op = "pred"
+  | .log2 => op = "log2" | .reprFast => op = "reprFast"
+
+private theorem parseNatOp?_str {op : String} {tag : NatPrimOp}
+    (h : parseNatOp? op = some tag) : natOpStr op tag := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : NatPrimOp} {r : Option NatPrimOp},
+      (r = some tag → natOpStr op tag) → (c = true → natOpStr op v) →
+      @ite _ (c = true) inst (some v) r = some tag → natOpStr op tag := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold parseNatOp? at h; revert h
+  repeat apply step
+  · intro h; cases h
+  all_goals intro hc; simp only [Bool.or_eq_true, beq_iff_eq] at hc; exact hc
+
 public theorem natBinSlowInfo?_cases {op : String} {info : Nat × Nat × Bool}
     (h : natBinSlowInfo? op = some info) :
     op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "div" ∨ op = "mod" ∨
     op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨ op = "decLe" ∨
     op = "ble" ∨ op = "shiftRight" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨
     op = "shiftLeft" := by
-  unfold natBinSlowInfo? natBinFast?.match_1 at h
-  revert h
-  exact dite_opt_some (fun h _ => Or.inl h) (fun _ =>
-    dite_opt_some (fun h _ => Or.inr (Or.inl h)) (fun _ =>
-    dite_opt_some (fun h _ => Or.inr (Or.inr (Or.inl h))) (fun _ =>
-    dite_opt_some (fun h _ => Or.inr (Or.inr (Or.inr (Or.inl h)))) (fun _ =>
-    dite_opt_some (fun h _ => Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))) (fun _ =>
-    dite_opt_some (fun h _ => Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl h)))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl h))))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl h)))))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inl h))))))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inl h)))))))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inl h))))))))))))))) (fun _ =>
-    dite_opt_some (fun h _ =>
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr h))))))))))))))) (fun _ h => by cases h))))))))))))))))
-
-private theorem sparse_nat2_eq_some {f : Nat → Nat → PVal} {pa pb pv : PVal}
-    (h : PVal.beq._sparseCasesOn_3 (motive_1 := fun _ => Option PVal) pa
-          (fun a => PVal.beq._sparseCasesOn_3 (motive_1 := fun _ => Option PVal) pb
-            (fun b => some (f a b)) (fun _ => none))
-          (fun _ => none) = some pv) :
-    ∃ av bv, pa = PVal.nat av ∧ pb = PVal.nat bv := by
-  cases pa with
-  | nat av =>
-    cases pb with
-    | nat bv => exact ⟨av, bv, rfl, rfl⟩
-    | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ => cases h
-  | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ => cases h
+  unfold natBinSlowInfo? at h
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at h; cases h
+  | some tag =>
+    rw [ht] at h; dsimp only [Option.bind] at h
+    have hs := parseNatOp?_str ht
+    cases tag <;> (first
+      | (cases h; done)
+      | (dsimp only [natOpStr] at hs; repeat (rcases hs with hs | hs);
+         all_goals ((try subst hs); simp)))
 
 public theorem primNatP_bin_nat {op : String} {pa pb pv_res : PVal}
     (hp : primNatP op [pa, pb] = some pv_res) :
     ∃ av bv, pa = PVal.nat av ∧ pb = PVal.nat bv := by
-  have h1 : ∀ {h : PVal.beq._sparseCasesOn_3 (motive_1 := fun _ => Option PVal) pa
-      (fun _ => none) (fun _ => none) = some pv_res}, False := by
-    intro h; cases pa <;> cases h
-  unfold primNatP primNatP.match_1 at hp
-  revert hp
-  exact
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact sparse_nat2_eq_some h') (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact False.elim (h1 (h := h'))) (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact False.elim (h1 (h := h'))) (fun _ =>
-    dite_opt_some (fun h h' => by subst h; exact False.elim (h1 (h := h')))
-      (fun _ h => by cases h)))))))))))))))))))))
+  unfold primNatP at hp
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at hp; cases hp
+  | some tag =>
+    rw [ht] at hp; dsimp only [Option.bind] at hp
+    cases pa with
+    | nat av =>
+      cases pb with
+      | nat bv => exact ⟨av, bv, rfl, rfl⟩
+      | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
+        cases tag <;> cases hp
+    | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
+      cases tag <;> cases hp
 
 private theorem hNatPrimWp_of_fast {rt : BitVec 64} {op : String} {a b : BitVec 64}
     {w : Word} {code resW : Nat} {isBits : Bool} {K : HPost} {X : HXPost} {σ : HState}
     (hi : natBinSlowInfo? op = some (code, resW, isBits))
     (hf : natBinFast? op a b = some w) (hk : K w σ) :
     HNatPrimWp rt op [Word.i64 a, Word.i64 b] K X σ := by
-  unfold HNatPrimWp
-  rw [hi]
-  change (match natBinFast? op a b with
-    | some w => K w σ
-    | none => if isBits then HNatBitsSlowWp rt code a b resW K σ
-              else HNatArithSlowWp rt code a b resW K σ)
-  rw [hf]
-  exact hk
+  unfold natBinSlowInfo? at hi; unfold natBinFast? at hf; unfold HNatPrimWp
+  cases ht : parseNatOp? op with
+  | none => rw [ht] at hi; cases hi
+  | some tag =>
+    rw [ht] at hi hf; dsimp only [Option.bind] at hi hf ⊢
+    unfold HNatPrimOpWp; rw [hi]; dsimp only
+    rw [show (Word.i64 a).toBV64? = some a from rfl, show (Word.i64 b).toBV64? = some b from rfl]
+    dsimp only
+    by_cases h0 : (((a &&& b) &&& 1#64) == 0#64) = true
+    · rw [ite_eq_left h0] at hf; cases hf
+    · rw [ite_eq_right h0] at hf ⊢; rw [hf]; exact hk
 
 private theorem natBinFast?_of_body {op : String} {a b : BitVec 64}
     (body : Option Word) {w : Word}
@@ -525,12 +499,18 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   cases hinfo : natBinSlowInfo? op with
   | none =>
     have hpred : op = "pred" ∧ as.length = 1 := by
-      have h := hwf; unfold perceusPrimWf at h; rw [hsplit] at h
-      change (match natBinSlowInfo? op, as.length with
-        | some _, 2 => true | none, _ => op == "pred" && as.length == 1
-        | _, _ => false) = true at h
-      rw [hinfo] at h; simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact h
+      have h := hwf; unfold perceusPrimWf classifyPrim at h; rw [hsplit] at h
+      change (match parseNatOp? op with
+        | some .pred => as.length == 1
+        | some tag => tag.slowInfo?.isSome && as.length == 2
+        | none => false) = true at h
+      unfold natBinSlowInfo? at hinfo
+      cases ht : parseNatOp? op with
+      | none => rw [ht] at h; cases h
+      | some tag =>
+        rw [ht] at h hinfo; dsimp only [Option.bind] at hinfo
+        have hs := parseNatOp?_str ht
+        cases tag <;> (first | (cases hinfo; done) | (cases h; done) | exact ⟨hs, beq_iff_eq.mp h⟩)
     rcases hpred with ⟨rfl, hlen⟩
     have hname : name = "Nat.pred" := splitDot_inj hsplit
     subst hname
@@ -568,11 +548,19 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   | some info =>
     rcases info with ⟨code, resW, isBits⟩
     have hlen : as.length = 2 := by
-      have h := hwf; unfold perceusPrimWf at h; rw [hsplit] at h
-      change (match natBinSlowInfo? op, as.length with
-        | some _, 2 => true | none, _ => op == "pred" && as.length == 1
-        | _, _ => false) = true at h
-      rw [hinfo] at h; rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at h ⊢
+      have h := hwf; unfold perceusPrimWf classifyPrim at h; rw [hsplit] at h
+      change (match parseNatOp? op with
+        | some .pred => as.length == 1
+        | some tag => tag.slowInfo?.isSome && as.length == 2
+        | none => false) = true at h
+      have hi0 := hinfo; unfold natBinSlowInfo? at hi0
+      cases ht : parseNatOp? op with
+      | none => rw [ht] at hi0; cases hi0
+      | some tag =>
+        rw [ht] at h hi0; dsimp only [Option.bind] at hi0
+        cases tag <;> (first
+          | (cases hi0; done)
+          | exact beq_iff_eq.mp ((Bool.and_eq_true ..).mp h).2)
     rcases as with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨pa, pb, wa, wb, rfl, rfl, h1p, h2p, h1h, h2h⟩ := evalArgs_len_two hpvs hws
     have hop := natBinSlowInfo?_cases hinfo
@@ -763,18 +751,8 @@ private theorem scalar_toBits_eq {ty : LcTy} {w : Nat} {pv : PVal} {wa : Word}
 public theorem perceusUintWidth?_cases {ty : String} {w : Nat} (hw : uintWidth? ty = some w) :
     (ty = "UInt8" ∧ w = 8) ∨ (ty = "UInt16" ∧ w = 16) ∨
     (ty = "UInt32" ∧ w = 32) ∨ (ty = "UInt64" ∧ w = 64) ∨
-    (ty = "USize" ∧ w = 64) := by
-  unfold uintWidth? uintWidth?.match_1 at hw
-  revert hw
-  exact dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inl ⟨rfl, rfl⟩) (fun _ =>
-    dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inr (Or.inl ⟨rfl, rfl⟩)) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))))
-      (fun _ hw => by cases hw)))))
+    (ty = "USize" ∧ w = 64) :=
+  uintWidth?_eq_some_iff.mp hw
 
 public theorem uintWidth?_le64 {ty : String} {w : Nat} (hw : uintWidth? ty = some w) :
     w ≤ 64 := by
@@ -885,106 +863,214 @@ public inductive UIntOpGroup (op : String) (n : Nat) : Prop
       op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨
       op = "decLe" ∨ op = "ble") → n = 2 → UIntOpGroup op n
 
-private def uintMatch11Bool (op : String) (n : Nat) : Bool :=
-  perceusPrimWf.match_11 (fun _ _ => Bool) op n
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-    (fun _ _ => false)
+private def uintOpStr (op : String) : UintPrimOp → Prop
+  | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
+  | .land => op = "land" | .lor => op = "lor" | .xor => op = "xor"
+  | .shiftLeft => op = "shiftLeft" | .shiftRight => op = "shiftRight"
+  | .div => op = "div" | .mod => op = "mod"
+  | .complement => op = "complement" | .neg => op = "neg"
+  | .decEq => op = "decEq" ∨ op = "beq"
+  | .decLt => op = "decLt" ∨ op = "blt"
+  | .decLe => op = "decLe" ∨ op = "ble"
+  | .fromNat => op = "ofNat" | .ofNatLT => op = "ofNatLT" | .ofBitVec => op = "ofBitVec"
+  | .toNat => op = "toNat" ∨ op = "toBitVec" | .repr => op = "repr"
+  | .toUInt8 => op = "toUInt8" | .toUInt16 => op = "toUInt16" | .toUInt32 => op = "toUInt32"
+  | .toUInt64 => op = "toUInt64" ∨ op = "toUSize" | .toFloat => op = "toFloat"
 
-private theorem uintOpGroup_of_match11 {op : String} {n : Nat}
-    (h11 : uintMatch11Bool op n = true) : UIntOpGroup op n := by
-  unfold uintMatch11Bool perceusPrimWf.match_11 at h11
-  revert h11
-  exact
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inl rfl) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inl rfl)) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inl rfl))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl rfl)))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inl rfl))))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inl rfl)))))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inl rfl) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inl rfl)) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inl rfl))))))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))))))))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))))))))) (dite_eq_nat h'))
-      (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))))))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .binary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))))))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inr (Or.inl rfl))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))
-        (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .ofNat rfl (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .ofNatLT rfl (dite_eq_nat12 h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .ofBitVec rfl (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .toConv (Or.inl rfl) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun h h' => by
-      subst h; exact .toConv (Or.inr rfl) (dite_eq_nat h'))
-      (fun _ h => by cases h))))))))))))))))))))))))))))
+private theorem parseUintOp?_str {op : String} {tag : UintPrimOp}
+    (h : parseUintOp? op = some tag) : uintOpStr op tag := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : UintPrimOp} {r : Option UintPrimOp},
+      (r = some tag → uintOpStr op tag) → (c = true → uintOpStr op v) →
+      @ite _ (c = true) inst (some v) r = some tag → uintOpStr op tag := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold parseUintOp? at h; revert h
+  repeat apply step
+  · intro h; cases h
+  all_goals intro hc; simp only [Bool.or_eq_true, beq_iff_eq] at hc; exact hc
+
+@[expose] public def arrayOpStr (op : String) : ArrayPrimOp → Prop
+  | .empty => op = "empty"
+  | .mkEmpty => op = "mkEmpty" ∨ op = "emptyWithCapacity"
+  | .mk => op = "mk" | .toList => op = "toList"
+  | .push => op = "push" | .replicate => op = "replicate"
+  | .size => op = "size" | .usize => op = "usize"
+  | .getBang => op = "get!Internal"
+  | .getBangBorrowed => op = "get!InternalBorrowed"
+  | .get => op = "getInternal"
+  | .getBorrowed => op = "getInternalBorrowed"
+  | .uget => op = "uget" | .ugetBorrowed => op = "ugetBorrowed"
+  | .setBang => op = "set!" | .set => op = "set" | .uset => op = "uset"
+  | .pop => op = "pop" | .swap => op = "swap"
+  | .swapIfInBounds => op = "swapIfInBounds"
+  | .propagateMark => op = "propagateMark"
+
+public theorem parseArrayOp?_str {op : String} {tag : ArrayPrimOp}
+    (h : parseArrayOp? op = some tag) : arrayOpStr op tag := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : ArrayPrimOp} {r : Option ArrayPrimOp},
+      (r = some tag → arrayOpStr op tag) → (c = true → arrayOpStr op v) →
+      @ite _ (c = true) inst (some v) r = some tag → arrayOpStr op tag := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold parseArrayOp? at h; revert h
+  repeat apply step
+  · intro h; cases h
+  all_goals intro hc; simp only [Bool.or_eq_true, beq_iff_eq] at hc; exact hc
+
+@[expose] public def byteArrayOpStr (op : String) : ByteArrayPrimOp → Prop
+  | .empty => op = "empty" | .emptyWithCapacity => op = "emptyWithCapacity"
+  | .mk => op = "mk" | .data => op = "data" | .push => op = "push"
+  | .size => op = "size" | .usize => op = "usize"
+  | .getBang => op = "get!" | .get => op = "get" | .uget => op = "uget"
+  | .setBang => op = "set!" | .set => op = "set" | .uset => op = "uset"
+  | .decEq => op = "beq" ∨ op = "decEq"
+  | .decidableLT => op = "decidableLT" | .compare => op = "compare"
+  | .propagateMark => op = "propagateMark"
+
+public theorem parseByteArrayOp?_str {op : String} {tag : ByteArrayPrimOp}
+    (h : parseByteArrayOp? op = some tag) : byteArrayOpStr op tag := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : ByteArrayPrimOp}
+      {r : Option ByteArrayPrimOp},
+      (r = some tag → byteArrayOpStr op tag) → (c = true → byteArrayOpStr op v) →
+      @ite _ (c = true) inst (some v) r = some tag → byteArrayOpStr op tag := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold parseByteArrayOp? at h; revert h
+  repeat apply step
+  · intro h; cases h
+  all_goals intro hc; simp only [Bool.or_eq_true, beq_iff_eq] at hc; exact hc
+
+private def stringOpPhase1Str (rest : List String) : StringPrimOp → Prop
+  | .length => rest = ["length"] ∨ rest = ["Internal", "length"]
+  | .utf8ByteSize => rest = ["utf8ByteSize"]
+  | .propagateMark => rest = ["propagateMark"]
+  | _ => True
+
+private theorem parseStringOp?_phase1_str {rest : List String} {tag : StringPrimOp}
+    (h : parseStringOp? rest = some tag) : stringOpPhase1Str rest tag := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : StringPrimOp}
+      {r : Option StringPrimOp},
+      (r = some tag → stringOpPhase1Str rest tag) → (c = true → stringOpPhase1Str rest v) →
+      @ite _ (c = true) inst (some v) r = some tag → stringOpPhase1Str rest tag := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold parseStringOp? at h; revert h
+  repeat apply step
+  · intro h; cases h
+  all_goals intro hc; simp only [Bool.or_eq_true, beq_iff_eq] at hc; first | exact hc | trivial
+
+@[expose] public def primFamilySpec (name : String) : PrimFamily → Prop
+  | .string rest => splitDot name = "String" :: rest
+  | .getNumBits => name = "System.Platform.getNumBits"
+  | .getObjTagNat => name = "getObjTagNat"
+  | .nat op => splitDot name = ["Nat", op]
+  | .array op => splitDot name = ["Array", op]
+  | .byteArray op => splitDot name = ["ByteArray", op]
+  | .float op => splitDot name = ["Float", op]
+  | .char op => splitDot name = ["Char", op]
+  | .int op => splitDot name = ["Int", op]
+  | .int64 op => splitDot name = ["Int64", op]
+  | .outOfBounds => name = "outOfBounds._redArg"
+  | .uint w op => ∃ ty, splitDot name = [ty, op] ∧ uintWidth? ty = some w
+
+public theorem classifyPrim_spec {name : String} {fam : PrimFamily}
+    (h : classifyPrim name = some fam) : primFamilySpec name fam := by
+  have step : ∀ {c : Bool} {inst : Decidable (c = true)} {v : PrimFamily} {r : Option PrimFamily},
+      (r = some fam → primFamilySpec name fam) → (c = true → primFamilySpec name v) →
+      @ite _ (c = true) inst (some v) r = some fam → primFamilySpec name fam := by
+    intro _ inst _ _ hr hv h; cases inst with
+    | isFalse _ => exact hr h
+    | isTrue hc => injection h with e; subst e; exact hv hc
+  unfold classifyPrim at h
+  rcases hsp : splitDot name with _ | ⟨p0, rest⟩ <;> rw [hsp] at h
+  · cases h
+  · dsimp only [classifyPrimParts] at h
+    by_cases hs : (p0 == "String") = true
+    · rw [ite_eq_left hs] at h; cases h; rw [beq_iff_eq.mp hs] at hsp; exact hsp
+    · rw [ite_eq_right hs] at h
+      by_cases hsys : (p0 == "System") = true
+      · rw [ite_eq_left hsys] at h
+        by_cases hr : (rest == ["Platform", "getNumBits"]) = true
+        · rw [ite_eq_left hr] at h; cases h
+          rw [beq_iff_eq.mp hsys, beq_iff_eq.mp hr] at hsp
+          exact splitDot_inj (hsp.trans rfl)
+        · rw [ite_eq_right hr] at h; cases h
+      · rw [ite_eq_right hsys] at h
+        rcases rest with _ | ⟨op, _ | _⟩
+        · by_cases hg : (p0 == "getObjTagNat") = true
+          · rw [ite_eq_left hg] at h; cases h
+            rw [beq_iff_eq.mp hg] at hsp
+            exact splitDot_inj (hsp.trans rfl)
+          · rw [ite_eq_right hg] at h; cases h
+        · dsimp only at h; revert h
+          repeat apply step
+          · intro h
+            cases huw : uintWidth? p0 with
+            | none => rw [huw] at h; cases h
+            | some w => rw [huw] at h; cases h; exact ⟨p0, hsp, huw⟩
+          all_goals
+            intro hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+            first
+              | (rw [hc] at hsp; exact hsp)
+              | (rw [hc.1, hc.2] at hsp; exact splitDot_inj (hsp.trans rfl))
+        · cases h
+
+private theorem uintOpGroup_of_wf {op : String} {n : Nat}
+    (hw : (match parseUintOp? op, n with
+      | some .add, 2 | some .sub, 2 | some .mul, 2 | some .land, 2 | some .lor, 2 | some .xor, 2
+      | some .shiftLeft, 2 | some .shiftRight, 2 | some .div, 2 | some .mod, 2
+      | some .complement, 1 | some .neg, 1
+      | some .decEq, 2 | some .decLt, 2 | some .decLe, 2
+      | some .toUInt8, 1 | some .toUInt16, 1 | some .toUInt32, 1 | some .toUInt64, 1
+      | some .fromNat, 1 | some .ofNatLT, 1 | some .ofNatLT, 2 | some .ofBitVec, 1
+      | some .toNat, 1 => true
+      | _, _ => false) = true) : UIntOpGroup op n := by
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at hw; cases hw
+  | some tag =>
+    rw [ht] at hw
+    have hs := parseUintOp?_str ht
+    rcases n with _ | _ | _ | _
+    · cases tag <;> cases hw
+    · cases tag <;> try (cases hw; done)
+      · exact .unary (Or.inl hs) rfl
+      · exact .unary (Or.inr (Or.inl hs)) rfl
+      · exact .ofNat hs rfl
+      · exact .ofNatLT hs (Or.inl rfl)
+      · exact .ofBitVec hs rfl
+      · exact .toConv hs rfl
+      · exact .unary (Or.inr (Or.inr (Or.inl hs))) rfl
+      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inl hs)))) rfl
+      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hs))))) rfl
+      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hs))))) rfl
+    · cases tag <;> try (cases hw; done)
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
+      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
+      · exact .ofNatLT hs (Or.inr rfl)
+    · cases tag <;> cases hw
 
 private theorem primWf_uint_cases {name ty op : String} {w n : Nat}
     (hsplit : splitDot name = [ty, op]) (hw : uintWidth? ty = some w)
     (hwf : perceusPrimWf name n = true) : UIntOpGroup op n := by
-  have h11 : uintMatch11Bool op n = true := by
-    have h := hwf; unfold perceusPrimWf at h; rw [hsplit] at h
-    rcases perceusUintWidth?_cases hw with
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    all_goals exact h
-  exact uintOpGroup_of_match11 h11
+  have h := hwf; unfold perceusPrimWf classifyPrim at h; rw [hsplit] at h
+  rcases perceusUintWidth?_cases hw with
+    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  all_goals exact uintOpGroup_of_wf h
 
 public inductive PrimWfCase (name : String) (n : Nat) : Prop
   | natBin (op : String) (info : Nat × Nat × Bool) :
@@ -1009,163 +1095,93 @@ public inductive PrimWfCase (name : String) (n : Nat) : Prop
   | tagNat : name = "getObjTagNat" → (n = 1 ∨ n = 2) → PrimWfCase name n
   | oob : name = "outOfBounds._redArg" → n = 1 → PrimWfCase name n
 
-private theorem primWf_arr_cases {name op : String} {n : Nat}
-    (hsp : splitDot name = ["Array", op])
-    (hw : perceusPrimWf.match_3 (fun _ _ => Bool) op n
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ _ => false) = true) : PrimWfCase name n := by
-  unfold perceusPrimWf.match_3 at hw; revert hw
-  exact dite_bool_true (fun ho h' => by
-    subst ho; exact .arrSize (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .arrUsize (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .arrGetB (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .arrPm (splitDot_inj hsp) (dite_eq_nat h'))
-      (fun _ hf => by cases hf))))
-
-private theorem primWf_ba_cases {name op : String} {n : Nat}
-    (hsp : splitDot name = ["ByteArray", op])
-    (hw : perceusPrimWf.match_5 (fun _ _ => Bool) op n
-      (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
-      (fun _ _ => false) = true) : PrimWfCase name n := by
-  unfold perceusPrimWf.match_5 at hw; revert hw
-  exact dite_bool_true (fun ho h' => by
-    subst ho; exact .baSize (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .baUsize (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .baGetBang (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .baGet (splitDot_inj hsp) (dite_eq_nat h')) (fun _ =>
-    dite_bool_true (fun ho h' => by
-      subst ho; exact .baPm (splitDot_inj hsp) (dite_eq_nat h'))
-      (fun _ hf => by cases hf)))))
-
 public theorem perceusPrimWf_all_cases {name : String} {n : Nat}
     (hwf : perceusPrimWf name n = true) : PrimWfCase name n := by
-  have hw := hwf; unfold perceusPrimWf perceusPrimWf.match_15 at hw
-  cases hsp : splitDot name with
-  | nil => rw [hsp] at hw; cases hw
-  | cons s0 rs0 =>
-    rw [hsp] at hw
-    revert hw
-    exact dite_bool_true (fun h => by
-      subst h
-      cases rs0 with
-      | nil => intro hw; cases hw
-      | cons op tl =>
-        cases tl with
-        | nil =>
-          intro _
-          have hw := hwf; unfold perceusPrimWf at hw; rw [hsp] at hw
-          change (match (generalizing := false) natBinSlowInfo? op, n with
-            | some _, 2 => true | none, _ => op == "pred" && n == 1 | _, _ => false) = true at hw
-          cases hbin : natBinSlowInfo? op with
-          | some info =>
-            rw [hbin] at hw
-            exact .natBin op info hsp hbin (by cases n with
-              | zero => cases hw
-              | succ n1 => cases n1 with
-                | zero => cases hw
-                | succ n2 => cases n2 with | zero => rfl | succ _ => cases hw)
-          | none =>
-            rw [hbin] at hw; simp only [Bool.and_eq_true, beq_iff_eq] at hw
-            rcases hw with ⟨rfl, rfl⟩
-            exact .natPred (splitDot_inj (hsp.trans rfl)) rfl
-        | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true (fun h => by
-        subst h; cases rs0 with
-        | nil => intro hw; cases hw
-        | cons op tl =>
-          cases tl with
-          | nil => intro hw; exact primWf_arr_cases hsp hw
-          | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true (fun h => by
-        subst h; cases rs0 with
-        | nil => intro hw; cases hw
-        | cons op tl =>
-          cases tl with
-          | nil => intro hw; exact primWf_ba_cases hsp hw
-          | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true (fun h => by
-        subst h; intro hw; unfold perceusPrimWf.match_7 at hw
-        cases rs0 with
-        | nil => cases hw
-        | cons r0 rs1 =>
-          revert hw
-          exact dite_bool_true (fun hr hw => by
-            subst hr; cases rs1 with
-            | nil => exact .strLen (splitDot_inj hsp) (dite_eq_nat hw)
-            | cons _ _ => cases hw) (fun _ =>
-            dite_bool_true (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil => cases hw
-              | cons r1 rs2 =>
-                revert hw
-                exact dite_bool_true (fun hr1 hw => by
-                  subst hr1; cases rs2 with
-                  | nil => exact .strIntLen (splitDot_inj hsp) (dite_eq_nat hw)
-                  | cons _ _ => cases hw) (fun _ hf => by cases hf)) (fun _ =>
-            dite_bool_true (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil => exact .strUtf8 (splitDot_inj hsp) (dite_eq_nat hw)
-              | cons _ _ => cases hw) (fun _ =>
-            dite_bool_true (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil => exact .strPm (splitDot_inj hsp) (dite_eq_nat hw)
-              | cons _ _ => cases hw) (fun _ hf => by cases hf))))) (fun _ =>
-      dite_bool_true (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons r1 rs1 =>
-          intro hw; revert hw
-          exact dite_bool_true (fun hr1 hw => by
-            subst hr1; cases rs1 with
-            | nil => cases hw
-            | cons r2 rs2 =>
-              revert hw
-              exact dite_bool_true (fun hr2 hw => by
-                subst hr2; cases rs2 with
-                | nil => exact .numBits (splitDot_inj hsp) (beq_iff_eq.mp hw)
-                | cons _ _ => cases hw) (fun _ hf => by cases hf))
-            (fun _ hw => by cases rs1 with | nil => cases hw | cons _ _ => cases hw)) (fun _ =>
-      dite_bool_true (fun h => by
-        subst h
-        cases rs0 with
-        | nil =>
-          intro hw; simp only [Bool.or_eq_true, beq_iff_eq] at hw
-          exact .tagNat (splitDot_inj hsp) hw
-        | cons _ rs1 => cases rs1 with | nil => intro hw; cases hw | cons _ _ => intro hw; cases hw)
-        (fun _ =>
-      dite_bool_true (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons r1 rs1 =>
-          intro hw; revert hw
-          exact dite_bool_true (fun hr1 hw => by
-            subst hr1; cases rs1 with
-            | nil => exact .oob (splitDot_inj hsp) (beq_iff_eq.mp hw)
-            | cons _ _ => cases hw)
-            (fun _ hw => by cases rs1 with | nil => cases hw | cons _ _ => cases hw))
-        (fun _ hw => by
-          cases rs0 with
-          | nil => cases hw
-          | cons r1 rs1 =>
-            cases rs1 with
-            | nil =>
-              change (match uintWidth? s0 with
-                | some _ => uintMatch11Bool r1 n
-                | none => false) = true at hw
-              cases huw : uintWidth? s0 with
-              | none => rw [huw] at hw; cases hw
-              | some w =>
-                rw [huw] at hw
-                exact .uint s0 r1 w hsp huw (uintOpGroup_of_match11 hw)
-            | cons _ _ => cases hw)))))))
+  unfold perceusPrimWf at hwf
+  cases hfam : classifyPrim name with
+  | none => rw [hfam] at hwf; cases hwf
+  | some fam =>
+    rw [hfam] at hwf
+    have hfs := classifyPrim_spec hfam
+    cases fam with
+    | float _ | char _ | int _ | int64 _ => cases hwf
+    | getNumBits => exact .numBits hfs (beq_iff_eq.mp hwf)
+    | getObjTagNat =>
+      dsimp only at hwf
+      simp only [Bool.or_eq_true, beq_iff_eq] at hwf
+      exact .tagNat hfs hwf
+    | outOfBounds => exact .oob hfs (beq_iff_eq.mp hwf)
+    | uint w op =>
+      rcases hfs with ⟨ty, hsp, huw⟩
+      exact .uint ty op w hsp huw (uintOpGroup_of_wf hwf)
+    | nat op =>
+      dsimp only [primFamilySpec] at hfs
+      dsimp only at hwf
+      cases ht : parseNatOp? op with
+      | none => rw [ht] at hwf; cases hwf
+      | some tag =>
+        rw [ht] at hwf
+        have hs := parseNatOp?_str ht
+        cases hsi : tag.slowInfo? with
+        | some info =>
+          have hbin : natBinSlowInfo? op = some info := by
+            unfold natBinSlowInfo?; rw [ht]; exact hsi
+          cases tag <;> first
+            | (cases hsi; done)
+            | exact .natBin op info hfs hbin (beq_iff_eq.mp ((Bool.and_eq_true ..).mp hwf).2)
+        | none =>
+          cases tag <;> try (cases hsi; done)
+          all_goals
+            first | (cases hwf; done) |
+              (dsimp only [natOpStr] at hs; rw [hs] at hfs
+               exact .natPred (splitDot_inj (hfs.trans rfl)) (beq_iff_eq.mp hwf))
+    | array op =>
+      dsimp only [primFamilySpec] at hfs; dsimp only at hwf
+      cases ht : parseArrayOp? op with
+      | none => rw [ht] at hwf; cases hwf
+      | some tag =>
+        rw [ht] at hwf; have hs := parseArrayOp?_str ht
+        rcases n with _ | _ | _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
+        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          exact .arrSize (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          exact .arrUsize (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          exact .arrGetB (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          exact .arrPm (splitDot_inj (hfs.trans rfl)) rfl
+    | byteArray op =>
+      dsimp only [primFamilySpec] at hfs; dsimp only at hwf
+      cases ht : parseByteArrayOp? op with
+      | none => rw [ht] at hwf; cases hwf
+      | some tag =>
+        rw [ht] at hwf; have hs := parseByteArrayOp?_str ht
+        rcases n with _ | _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
+        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          exact .baSize (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          exact .baUsize (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          exact .baGetBang (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          exact .baPm (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          exact .baGet (splitDot_inj (hfs.trans rfl)) rfl
+    | string rest =>
+      dsimp only [primFamilySpec] at hfs; dsimp only at hwf
+      cases ht : parseStringOp? rest with
+      | none => rw [ht] at hwf; cases hwf
+      | some tag =>
+        rw [ht] at hwf; have hs := parseStringOp?_phase1_str ht
+        rcases n with _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
+        · dsimp only [stringOpPhase1Str] at hs
+          rcases hs with rfl | rfl
+          · exact .strLen (splitDot_inj (hfs.trans rfl)) rfl
+          · exact .strIntLen (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
+          exact .strUtf8 (splitDot_inj (hfs.trans rfl)) rfl
+        · dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
+          exact .strPm (splitDot_inj (hfs.trans rfl)) rfl
 
 private theorem primArgsWf_uint1 {ctx : RcCtx} {name ty op : String} {w : Nat} {a : LcArg}
     (hsplit : splitDot name = [ty, op]) (hw : uintWidth? ty = some w)

@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_load_rule
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_store_rule` (`Arisca.Proofs.Poly.ar_store_rule`)

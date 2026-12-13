@@ -26,7 +26,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_cpop_layer
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_cpop
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # `OpsDivCpop` Spec Tables & Division/Popcount Helpers (`Proofs.Lib.OpsDivCpopHelpers`)
@@ -164,7 +164,7 @@ public theorem bv_add_sum_getLsbD {w : Nat} (x y : BitVec w) {j : Nat} (hj : j <
   rw [h1, BitVec.getLsbD_add_add_bool hj]
   cases x.getLsbD j <;> cases y.getLsbD j <;> cases BitVec.carry j x y false <;> rfl
 
-public theorem divRec_succ_right {w : Nat} (k : Nat) (qr : BitVec.DivModArgs w)
+private theorem divRec_succ_right {w : Nat} (k : Nat) (qr : BitVec.DivModArgs w)
     (st : BitVec.DivModState w) :
     BitVec.divRec (k + 1) qr st =
       BitVec.divSubtractShift qr (BitVec.divRec k qr st) := by
@@ -173,7 +173,7 @@ public theorem divRec_succ_right {w : Nat} (k : Nat) (qr : BitVec.DivModArgs w)
   | succ k ih =>
     rw [BitVec.divRec_succ', ih, ← BitVec.divRec_succ']
 
-public theorem divRec_wn {w : Nat} (k : Nat) (hk : k ≤ w) (qr : BitVec.DivModArgs w) :
+private theorem divRec_wn {w : Nat} (k : Nat) (hk : k ≤ w) (qr : BitVec.DivModArgs w) :
     (BitVec.divRec k qr (BitVec.DivModState.init w)).wn = w - k := by
   induction k with
   | zero => simp [BitVec.divRec, BitVec.DivModState.init]
@@ -237,10 +237,10 @@ public theorem umod_eq_of_divRec {w : Nat} (n d : BitVec w) :
     rw [BitVec.getLsbD_umod]
     simp [hi, hd]
 
-public theorem sliceSum_zero (g : Aig) (ρ : Nat → Bool) (lp : List (BitVec 32)) (off w : Nat) :
+private theorem sliceSum_zero (g : Aig) (ρ : Nat → Bool) (lp : List (BitVec 32)) (off w : Nat) :
     sliceSum g ρ lp off 0 w = 0#w := rfl
 
-public theorem sliceSum_succ (g : Aig) (ρ : Nat → Bool) (lp : List (BitVec 32)) (off len w : Nat) :
+private theorem sliceSum_succ (g : Aig) (ρ : Nat → Bool) (lp : List (BitVec 32)) (off len w : Nat) :
     sliceSum g ρ lp off (len + 1) w =
       sliceSum g ρ lp off len w + sliceVal g ρ lp (off + len * w) w := by
   unfold sliceSum

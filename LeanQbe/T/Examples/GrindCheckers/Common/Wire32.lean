@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Native.NatBytes
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `GrindCheckers.Common.Wire32`: Shared 32-Bit Word Streams, `SizedBytes` & `array (t := i32)`
@@ -265,7 +267,7 @@ theorem array32_split4 (w : BitVec 64) (ws : List (BitVec 32)) (cap : Nat)
   have ha3 : w + BitVec.ofNat 64 (8 * cap) + BitVec.ofNat 64 (4 * cap) =
       w + BitVec.ofNat 64 (12 * cap) := by
     apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  rw [ha2] at hsp2; rw [ha3] at hsp3; rw [hsp1, hsp2, hsp3]; ac_rfl
+  rw [ha2] at hsp2; rw [ha3] at hsp3; rw [hsp1, hsp2, hsp3]; sep_perm
 
 /-- Recombine 4 adjacent `array (t := i32)` slices of length `cap` into `bytes w wb'`. -/
 theorem array32_join4_to_bytes (w : BitVec 64)
@@ -296,7 +298,7 @@ theorem array32_join4_to_bytes (w : BitVec 64)
         array (t := i32) (w + BitVec.ofNat 64 (4 * cap)) s1 ⋆
         array (t := i32) (w + BitVec.ofNat 64 (8 * cap)) s2 ⋆
         array (t := i32) (w + BitVec.ofNat 64 (12 * cap)) s3) := by
-    dsimp only [ws']; rw [hsp1, hsp2, hsp3]; ac_rfl
+    dsimp only [ws']; rw [hsp1, hsp2, hsp3]; sep_perm
   have hwsLen : ws'.length = 4 * cap := by simp [ws', hs0, hs1, hs2, hs3]; omega
   have hmArr : (array (t := i32) w ws' ⋆ R) m := sep_cast hm (by rw [heq])
   rw [array32_eq_bytes w ws' (by omega)] at hmArr

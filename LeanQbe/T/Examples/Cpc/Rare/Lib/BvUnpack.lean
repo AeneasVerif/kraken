@@ -362,13 +362,13 @@ theorem den_bv_bin {op : NodeOp} (hop : isBvBinOp op = true) {p1 p2 : Pat}
 
 /-- Binary semantics of a variadic BitVec operator (`bvand`, `bvor`, `bvxor`, `bvadd`, `bvmul`). -/
 @[expose] def bvNary2Sem (op : NodeOp) {w : Nat} (x y : BitVec w) : BitVec w :=
-  match op with
-  | .bvand => Ops.Bv.bvand x y
-  | .bvor => Ops.Bv.bvor x y
-  | .bvxor => Ops.Bv.bvxor x y
-  | .bvadd => Ops.Bv.bvadd x y
-  | .bvmul => Ops.Bv.bvmul x y
-  | _ => 0#w
+  let z := 0#w
+  NodeOp.casesOn op
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z (Ops.Bv.bvand x y) (Ops.Bv.bvor x y) (Ops.Bv.bvxor x y) z z z (Ops.Bv.bvadd x y) z
+    (Ops.Bv.bvmul x y) z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z
 
 theorem den_bv_nary2 {op : NodeOp} (hop : isBvVariadicOp op = true) {p1 p2 : Pat}
     {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (papp op [p1, p2]) v) :
@@ -389,8 +389,10 @@ theorem den_bv_nary2 {op : NodeOp} (hop : isBvVariadicOp op = true) {p1 p2 : Pat
       simp only [List.map_cons, List.map_nil, List.cons.injEq] at hd
       rcases hd with ⟨rfl, rfl, _⟩
       refine ⟨w, x0, y, hp1, hp2, ?_⟩
-      cases op <;> try (simp [isBvVariadicOp] at hop; done)
-      all_goals simpa [bvVariadicFold, foldLeft1, bvNary2Sem] using hv
+      cases op <;> first
+        | (cases hop; done)
+        | (dsimp only [bvVariadicFold, bvNary2Sem] at hv ⊢
+           rw [foldLeft1_cons_cons, foldLeft1_singleton] at hv; exact hv)
 
 theorem den_bv_cmp {op : NodeOp} (hop : isBvCmpOp op = true) {p1 p2 : Pat}
     {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (papp op [p1, p2]) v) :
@@ -616,15 +618,15 @@ theorem den_appv_bv_any {op : NodeOp} (hop : isBvVariadicOp op = true) {se : Boo
   rcases hse with rfl | ⟨w, hw⟩
   · rcases v with ⟨σv, valV⟩
     rcases hsem with ⟨rfl, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
-    · cases op <;> try (simp [isBvVariadicOp] at hop; done)
+    · cases op <;> try (cases hop; done)
       all_goals
         (rcases hnil with ⟨w, hwPos, hv⟩
          cases (Sigma.mk.inj hv).1
          refine ⟨w, [], [], hitems, rfl, fun _ => hwPos, ?_⟩
-         rw [hv]; simp [bvVariadicFold, foldLeft1])
+         rw [hv]; dsimp only [bvVariadicFold]; rw [foldLeft1_nil])
     · cases hf
     · have hvar : isVariadicOp op = true := by
-        cases op <;> first | exact rfl | simp [isBvVariadicOp] at hop
+        cases op <;> first | exact rfl | cases hop
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_bv_nary_iff hop] at hev
       rcases hev with ⟨w, x0, xs, hmap, hv⟩
@@ -674,36 +676,25 @@ theorem map_bv_inj {w : Nat} {as bs : List (BitVec w)}
 theorem bvFold_append {w : Nat} {op : NodeOp} (hop : isBvVariadicOp op = true)
     (xs ys : List (BitVec w)) :
     bvVariadicFold op (xs ++ ys) =
-      match op with
-      | .bvand => Ops.Bv.bvand (bvVariadicFold .bvand xs) (bvVariadicFold .bvand ys)
-      | .bvor => Ops.Bv.bvor (bvVariadicFold .bvor xs) (bvVariadicFold .bvor ys)
-      | .bvxor => Ops.Bv.bvxor (bvVariadicFold .bvxor xs) (bvVariadicFold .bvxor ys)
-      | .bvadd => Ops.Bv.bvadd (bvVariadicFold .bvadd xs) (bvVariadicFold .bvadd ys)
-      | .bvmul => Ops.Bv.bvmul (bvVariadicFold .bvmul xs) (bvVariadicFold .bvmul ys)
-      | _ => 0#w := by
-  cases op <;> try (simp [isBvVariadicOp] at hop; done)
-  · exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
-  · exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
-  · exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
-  · exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
-  · exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
+      bvNary2Sem op (bvVariadicFold op xs) (bvVariadicFold op ys) := by
+  cases op <;> first
+    | (cases hop; done)
+    | exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
+    | exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
+    | exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
+    | exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
+    | exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
 
 theorem bvFold_cons {w : Nat} {op : NodeOp} (hop : isBvVariadicOp op = true)
     (a : BitVec w) (xs : List (BitVec w)) :
-    bvVariadicFold op (a :: xs) =
-      match op with
-      | .bvand => Ops.Bv.bvand a (bvVariadicFold .bvand xs)
-      | .bvor => Ops.Bv.bvor a (bvVariadicFold .bvor xs)
-      | .bvxor => Ops.Bv.bvxor a (bvVariadicFold .bvxor xs)
-      | .bvadd => Ops.Bv.bvadd a (bvVariadicFold .bvadd xs)
-      | .bvmul => Ops.Bv.bvmul a (bvVariadicFold .bvmul xs)
-      | _ => 0#w := by
-  cases op <;> try (simp [isBvVariadicOp] at hop; done)
-  · exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
-  · exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
+    bvVariadicFold op (a :: xs) = bvNary2Sem op a (bvVariadicFold op xs) := by
+  cases op <;> first
+    | (cases hop; done)
+    | exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
+    | exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
+    | exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
+    | exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
+    | exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
 
 end Destructors
 
@@ -823,7 +814,7 @@ theorem sound_bv_bin_zero_left_zero {op : NodeOp} (hop : isBvBinOp op = true)
   have hxVal : x = BitVec.ofNat w z.toNat := dynVal_bv_inj hxEq; subst hxVal
   rcases hgz with ⟨dv1, w2, z2, ht1', hlit, hpred⟩
   have hdv : dv1 = ⟨.bv w, BitVec.ofNat w z.toNat⟩ := den_var_eq ht1' ht1
-  have hz0 : z2 = 0 := by simpa [evalLitPred] using hpred
+  have hz0 : z2 = 0 := by dsimp only [evalLitPred] at hpred; simpa using hpred
   subst hz0
   rcases hlit with ⟨_, h0⟩ | ⟨_, _, _, hbv⟩
   · rw [hdv] at h0; cases (Sigma.mk.inj h0).1

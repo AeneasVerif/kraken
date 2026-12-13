@@ -298,93 +298,61 @@ inductive Pat where
 instance : Inhabited Pat := ⟨.var 0⟩
 
 mutual
-  /-- Kernel-reducible structural decidable equality on `Pat`. -/
-  def Pat.decEq : (a b : Pat) → Decidable (a = b)
-    | .var r1, .var r2 =>
-      if h : r1 = r2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .wild w1, .wild w2 =>
-      if h : w1 = w2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .app op1 as1, .app op2 as2 =>
-      if hop : op1 = op2 then
-        match Pat.listDecEq as1 as2 with
-        | .isTrue has => .isTrue (by rw [hop, has])
-        | .isFalse has => .isFalse (by intro heq; cases heq; exact has rfl)
-      else .isFalse (by intro heq; cases heq; exact hop rfl)
-    | .appv op1 se1 is1, .appv op2 se2 is2 =>
-      if hop : op1 = op2 then
-        if hse : se1 = se2 then
-          match Pat.listDecEq is1 is2 with
-          | .isTrue his => .isTrue (by rw [hop, hse, his])
-          | .isFalse his => .isFalse (by intro heq; cases heq; exact his rfl)
-        else .isFalse (by intro heq; cases heq; exact hse rfl)
-      else .isFalse (by intro heq; cases heq; exact hop rfl)
-    | .list l1, .list l2 =>
-      if h : l1 = l2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .const c1, .const c2 =>
-      if h : c1 = c2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .num r1, .num r2 =>
-      if h : r1 = r2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .numx e1, .numx e2 =>
-      if h : e1 = e2 then .isTrue (by rw [h]) else .isFalse (by intro heq; cases heq; exact h rfl)
-    | .bvlit rv1 rw1, .bvlit rv2 rw2 =>
-      if h : rv1 = rv2 ∧ rw1 = rw2 then .isTrue (by rw [h.1, h.2])
-      else .isFalse (by intro heq; cases heq; exact h ⟨rfl, rfl⟩)
-    | .bvx k1 a1 b1, .bvx k2 a2 b2 =>
-      if h : k1 = k2 ∧ a1 = a2 ∧ b1 = b2 then .isTrue (by rw [h.1, h.2.1, h.2.2])
-      else .isFalse (by intro heq; cases heq; exact h ⟨rfl, rfl, rfl⟩)
-    | .withGuard g1 p1, .withGuard g2 p2 =>
-      if hg : g1 = g2 then
-        match Pat.decEq p1 p2 with
-        | .isTrue hp => .isTrue (by rw [hg, hp])
-        | .isFalse hp => .isFalse (by intro heq; cases heq; exact hp rfl)
-      else .isFalse (by intro heq; cases heq; exact hg rfl)
-    | .var _, .wild _ | .var _, .app _ _ | .var _, .appv _ _ _ | .var _, .list _
-    | .var _, .const _ | .var _, .num _ | .var _, .numx _ | .var _, .bvlit _ _
-    | .var _, .bvx _ _ _ | .var _, .withGuard _ _
-    | .wild _, .var _ | .wild _, .app _ _ | .wild _, .appv _ _ _ | .wild _, .list _
-    | .wild _, .const _ | .wild _, .num _ | .wild _, .numx _ | .wild _, .bvlit _ _
-    | .wild _, .bvx _ _ _ | .wild _, .withGuard _ _
-    | .app _ _, .var _ | .app _ _, .wild _ | .app _ _, .appv _ _ _ | .app _ _, .list _
-    | .app _ _, .const _ | .app _ _, .num _ | .app _ _, .numx _ | .app _ _, .bvlit _ _
-    | .app _ _, .bvx _ _ _ | .app _ _, .withGuard _ _
-    | .appv _ _ _, .var _ | .appv _ _ _, .wild _ | .appv _ _ _, .app _ _ | .appv _ _ _, .list _
-    | .appv _ _ _, .const _ | .appv _ _ _, .num _ | .appv _ _ _, .numx _ | .appv _ _ _, .bvlit _ _
-    | .appv _ _ _, .bvx _ _ _ | .appv _ _ _, .withGuard _ _
-    | .list _, .var _ | .list _, .wild _ | .list _, .app _ _ | .list _, .appv _ _ _
-    | .list _, .const _ | .list _, .num _ | .list _, .numx _ | .list _, .bvlit _ _
-    | .list _, .bvx _ _ _ | .list _, .withGuard _ _
-    | .const _, .var _ | .const _, .wild _ | .const _, .app _ _ | .const _, .appv _ _ _
-    | .const _, .list _ | .const _, .num _ | .const _, .numx _ | .const _, .bvlit _ _
-    | .const _, .bvx _ _ _ | .const _, .withGuard _ _
-    | .num _, .var _ | .num _, .wild _ | .num _, .app _ _ | .num _, .appv _ _ _
-    | .num _, .list _ | .num _, .const _ | .num _, .numx _ | .num _, .bvlit _ _
-    | .num _, .bvx _ _ _ | .num _, .withGuard _ _
-    | .numx _, .var _ | .numx _, .wild _ | .numx _, .app _ _ | .numx _, .appv _ _ _
-    | .numx _, .list _ | .numx _, .const _ | .numx _, .num _ | .numx _, .bvlit _ _
-    | .numx _, .bvx _ _ _ | .numx _, .withGuard _ _
-    | .bvlit _ _, .var _ | .bvlit _ _, .wild _ | .bvlit _ _, .app _ _ | .bvlit _ _, .appv _ _ _
-    | .bvlit _ _, .list _ | .bvlit _ _, .const _ | .bvlit _ _, .num _ | .bvlit _ _, .numx _
-    | .bvlit _ _, .bvx _ _ _ | .bvlit _ _, .withGuard _ _
-    | .bvx _ _ _, .var _ | .bvx _ _ _, .wild _ | .bvx _ _ _, .app _ _ | .bvx _ _ _, .appv _ _ _
-    | .bvx _ _ _, .list _ | .bvx _ _ _, .const _ | .bvx _ _ _, .num _ | .bvx _ _ _, .numx _
-    | .bvx _ _ _, .bvlit _ _ | .bvx _ _ _, .withGuard _ _
-    | .withGuard _ _, .var _ | .withGuard _ _, .wild _ | .withGuard _ _, .app _ _
-    | .withGuard _ _, .appv _ _ _ | .withGuard _ _, .list _ | .withGuard _ _, .const _
-    | .withGuard _ _, .num _ | .withGuard _ _, .numx _ | .withGuard _ _, .bvlit _ _
-    | .withGuard _ _, .bvx _ _ _ =>
-      .isFalse (by intro heq; cases heq)
+  /-- Structural Boolean equality on `Pat` (`0` `_sparseCasesOn` / `_proof_N`). -/
+  def Pat.beq (a b : Pat) : Bool :=
+    let fN (_ : Nat) := false
+    let fU (_ : UInt16) := false
+    let fA (_ : UInt16) (_ : List Pat) := false
+    let fV (_ : UInt16) (_ : Bool) (_ : List Pat) := false
+    let fE (_ : List ExprOp) := false
+    let fL (_ _ : Nat) := false
+    let fX (_ : BvxKind) (_ _ : List ExprOp) := false
+    let fG (_ : Guard) (_ : Pat) := false
+    match a with
+    | .var r1 => Pat.casesOn b (r1 == ·) fN fA fV fN fU fN fE fL fX fG
+    | .wild w1 => Pat.casesOn b fN (w1 == ·) fA fV fN fU fN fE fL fX fG
+    | .app o1 a1 =>
+      Pat.casesOn b fN fN (fun o2 a2 => o1 == o2 && Pat.listBeq a1 a2) fV fN fU fN fE fL fX fG
+    | .appv o1 s1 i1 =>
+      Pat.casesOn b fN fN fA (fun o2 s2 i2 => o1 == o2 && s1 == s2 && Pat.listBeq i1 i2)
+        fN fU fN fE fL fX fG
+    | .list l1 => Pat.casesOn b fN fN fA fV (l1 == ·) fU fN fE fL fX fG
+    | .const c1 => Pat.casesOn b fN fN fA fV fN (c1 == ·) fN fE fL fX fG
+    | .num r1 => Pat.casesOn b fN fN fA fV fN fU (r1 == ·) fE fL fX fG
+    | .numx e1 => Pat.casesOn b fN fN fA fV fN fU fN (e1 == ·) fL fX fG
+    | .bvlit v1 w1 =>
+      Pat.casesOn b fN fN fA fV fN fU fN fE (fun v2 w2 => v1 == v2 && w1 == w2) fX fG
+    | .bvx k1 a1 c1 =>
+      Pat.casesOn b fN fN fA fV fN fU fN fE fL
+        (fun k2 a2 c2 => k1 == k2 && a1 == a2 && c1 == c2) fG
+    | .withGuard g1 p1 =>
+      Pat.casesOn b fN fN fA fV fN fU fN fE fL fX (fun g2 p2 => g1 == g2 && Pat.beq p1 p2)
 
-  /-- Structural decidable equality on `List Pat`. -/
-  def Pat.listDecEq : (xs ys : List Pat) → Decidable (xs = ys)
-    | [], [] => .isTrue rfl
-    | [], _ :: _ => .isFalse (by intro h; cases h)
-    | _ :: _, [] => .isFalse (by intro h; cases h)
-    | x :: xs, y :: ys =>
-      match Pat.decEq x y, Pat.listDecEq xs ys with
-      | .isTrue hx, .isTrue hxs => .isTrue (by rw [hx, hxs])
-      | .isFalse hx, _ => .isFalse (by intro h; cases h; exact hx rfl)
-      | _, .isFalse hxs => .isFalse (by intro h; cases h; exact hxs rfl)
+  /-- Structural Boolean equality on `List Pat`. -/
+  def Pat.listBeq : List Pat → List Pat → Bool
+    | [], ys => List.casesOn ys true (fun _ _ => false)
+    | x :: xs, ys => List.casesOn ys false (fun y ys' => Pat.beq x y && Pat.listBeq xs ys')
 end
+
+mutual
+  theorem Pat.beq_iff : ∀ (a b : Pat), Pat.beq a b = true ↔ a = b
+    | .var _, b | .wild _, b | .list _, b | .const _, b | .num _, b | .numx _, b
+    | .bvlit _ _, b | .bvx _ _ _, b => by cases b <;> dsimp only [Pat.beq] <;> simp [and_assoc]
+    | .app _ a1, b => by cases b <;> dsimp only [Pat.beq] <;> simp [Pat.listBeq_iff a1]
+    | .appv _ _ i1, b => by
+      cases b <;> dsimp only [Pat.beq] <;> simp [and_assoc, Pat.listBeq_iff i1]
+    | .withGuard _ p1, b => by cases b <;> dsimp only [Pat.beq] <;> simp [Pat.beq_iff p1]
+
+  theorem Pat.listBeq_iff : ∀ (xs ys : List Pat), Pat.listBeq xs ys = true ↔ xs = ys
+    | [], ys => by cases ys <;> dsimp only [Pat.listBeq] <;> simp
+    | x :: xs, ys => by
+      cases ys <;> dsimp only [Pat.listBeq] <;> simp [Pat.beq_iff x, Pat.listBeq_iff xs]
+end
+
+/-- Kernel-reducible structural decidable equality on `Pat`. -/
+def Pat.decEq (a b : Pat) : Decidable (a = b) :=
+  if h : Pat.beq a b = true then .isTrue ((Pat.beq_iff a b).mp h)
+  else .isFalse fun heq => h ((Pat.beq_iff a b).mpr heq)
 
 instance : DecidableEq Pat := Pat.decEq
 
@@ -735,38 +703,43 @@ inductive RareTerm where
 instance : Inhabited RareTerm := ⟨.atom 0⟩
 
 mutual
-  /-- Structural decidable equality on `RareTerm`. -/
-  def RareTerm.decEq : (a b : RareTerm) → Decidable (a = b)
-    | .atom i1, .atom i2 =>
-      if h : i1 = i2 then .isTrue (by rw [h]) else .isFalse (by intro he; cases he; exact h rfl)
-    | .intLit z1, .intLit z2 =>
-      if h : z1 = z2 then .isTrue (by rw [h]) else .isFalse (by intro he; cases he; exact h rfl)
-    | .bvLit w1 z1, .bvLit w2 z2 =>
-      if h : w1 = w2 ∧ z1 = z2 then .isTrue (by rw [h.1, h.2])
-      else .isFalse (by intro he; cases he; exact h ⟨rfl, rfl⟩)
-    | .app op1 as1, .app op2 as2 =>
-      if hop : op1 = op2 then
-        match RareTerm.listDecEq as1 as2 with
-        | .isTrue has => .isTrue (by rw [hop, has])
-        | .isFalse has => .isFalse (by intro he; cases he; exact has rfl)
-      else .isFalse (by intro he; cases he; exact hop rfl)
-    | .atom _, .intLit _ | .atom _, .bvLit _ _ | .atom _, .app _ _
-    | .intLit _, .atom _ | .intLit _, .bvLit _ _ | .intLit _, .app _ _
-    | .bvLit _ _, .atom _ | .bvLit _ _, .intLit _ | .bvLit _ _, .app _ _
-    | .app _ _, .atom _ | .app _ _, .intLit _ | .app _ _, .bvLit _ _ =>
-      .isFalse (by intro he; cases he)
+  /-- Structural Boolean equality on `RareTerm`. -/
+  def RareTerm.beq : RareTerm → RareTerm → Bool
+    | .atom i1, b => RareTerm.casesOn b (i1 == ·) (fun _ => false) (fun _ _ => false)
+        (fun _ _ => false)
+    | .intLit z1, b => RareTerm.casesOn b (fun _ => false) (z1 == ·) (fun _ _ => false)
+        (fun _ _ => false)
+    | .bvLit w1 z1, b => RareTerm.casesOn b (fun _ => false) (fun _ => false)
+        (fun w2 z2 => w1 == w2 && z1 == z2) (fun _ _ => false)
+    | .app o1 a1, b => RareTerm.casesOn b (fun _ => false) (fun _ => false) (fun _ _ => false)
+        (fun o2 a2 => o1 == o2 && RareTerm.listBeq a1 a2)
 
-  /-- Structural decidable equality on `List RareTerm`. -/
-  def RareTerm.listDecEq : (xs ys : List RareTerm) → Decidable (xs = ys)
-    | [], [] => .isTrue rfl
-    | [], _ :: _ => .isFalse (by intro h; cases h)
-    | _ :: _, [] => .isFalse (by intro h; cases h)
-    | x :: xs, y :: ys =>
-      match RareTerm.decEq x y, RareTerm.listDecEq xs ys with
-      | .isTrue hx, .isTrue hxs => .isTrue (by rw [hx, hxs])
-      | .isFalse hx, _ => .isFalse (by intro h; cases h; exact hx rfl)
-      | _, .isFalse hxs => .isFalse (by intro h; cases h; exact hxs rfl)
+  /-- Structural Boolean equality on `List RareTerm`. -/
+  def RareTerm.listBeq : List RareTerm → List RareTerm → Bool
+    | [], ys => List.casesOn ys true (fun _ _ => false)
+    | x :: xs, ys => List.casesOn ys false
+        (fun y ys' => RareTerm.beq x y && RareTerm.listBeq xs ys')
 end
+
+mutual
+  theorem RareTerm.beq_iff : ∀ (a b : RareTerm), RareTerm.beq a b = true ↔ a = b
+    | .atom _, b | .intLit _, b | .bvLit _ _, b => by
+      cases b <;> dsimp only [RareTerm.beq] <;> simp
+    | .app _ a1, b => by
+      cases b <;> dsimp only [RareTerm.beq] <;> simp [RareTerm.listBeq_iff a1]
+
+  theorem RareTerm.listBeq_iff :
+      ∀ (xs ys : List RareTerm), RareTerm.listBeq xs ys = true ↔ xs = ys
+    | [], ys => by cases ys <;> dsimp only [RareTerm.listBeq] <;> simp
+    | x :: xs, ys => by
+      cases ys <;> dsimp only [RareTerm.listBeq] <;>
+        simp [RareTerm.beq_iff x, RareTerm.listBeq_iff xs]
+end
+
+/-- Structural decidable equality on `RareTerm`. -/
+def RareTerm.decEq (a b : RareTerm) : Decidable (a = b) :=
+  if h : RareTerm.beq a b = true then .isTrue ((RareTerm.beq_iff a b).mp h)
+  else .isFalse fun heq => h ((RareTerm.beq_iff a b).mpr heq)
 
 instance : DecidableEq RareTerm := RareTerm.decEq
 

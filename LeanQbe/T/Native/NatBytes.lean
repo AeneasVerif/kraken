@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.NatBytesCore
 
 /-!
 # Length-Sentineled `Nat` Byte Encoding (`LeanQbe.T.Native.NatBytes`)
@@ -123,34 +124,30 @@ public theorem byteLen_encodeBytes (bs : List UInt8) :
   rw [log2_encodeBytes]
   exact Nat.mul_div_right bs.length (by decide)
 
+private theorem shiftRight_eq_one_bounds {n L : Nat} :
+    n >>> (8 * L) = 1 ↔ 2 ^ (8 * L) ≤ n ∧ n < 2 ^ (8 * L + 1) := by
+  rw [Nat.shiftRight_eq_div_pow, Nat.pow_succ, Nat.mul_two]
+  have hp := Nat.two_pow_pos (8 * L)
+  constructor
+  · intro h
+    have hlo := (Nat.le_div_iff_mul_le hp).mp (Nat.le_of_eq h.symm)
+    have hhi := (Nat.div_lt_iff_lt_mul hp).mp (show n / 2 ^ (8 * L) < 2 by omega)
+    omega
+  · rintro ⟨hlo, hhi⟩; exact Nat.div_eq_of_lt_le (by omega) (by omega)
+
 /-- Kernel-fast equivalence: verifying `(n >>> (8 * L)) = 1` proves BOTH `IsEncodedBytes n`
 and `byteLen n = L` in a single native `Nat.shiftRight` without unfolding `Nat.log2`. -/
 public theorem isEncodedBytes_and_byteLen_iff_shiftRight {n L : Nat} :
     (IsEncodedBytes n ∧ byteLen n = L) ↔ n >>> (8 * L) = 1 := by
-  rw [Nat.shiftRight_eq_div_pow]
-  have hpow : 0 < 2 ^ (8 * L) := Nat.two_pow_pos _
+  rw [shiftRight_eq_one_bounds]
   constructor
   · rintro ⟨⟨hpos, hmod⟩, hlen⟩
-    have hlog : n.log2 = 8 * L := by
-      unfold byteLen at hlen
-      omega
-    have ⟨hlo, hhi⟩ := (Nat.log2_eq_iff (Nat.ne_of_gt hpos)).mp hlog
-    rw [Nat.pow_succ, Nat.mul_two] at hhi
-    exact Nat.div_eq_of_lt_le (by omega) (by omega)
-  · intro hdiv
-    have hlo : 2 ^ (8 * L) ≤ n := by
-      have := (Nat.le_div_iff_mul_le hpow).mp (Nat.le_of_eq hdiv.symm)
-      omega
-    have hhi : n < 2 ^ (8 * L + 1) := by
-      have hlt2 : n / 2 ^ (8 * L) < 2 := by omega
-      have := (Nat.div_lt_iff_lt_mul hpow).mp hlt2
-      rw [Nat.pow_succ]
-      omega
-    have hpos : 0 < n := Nat.lt_of_lt_of_le hpow hlo
+    exact (Nat.log2_eq_iff (Nat.ne_of_gt hpos)).mp (by unfold byteLen at hlen; omega)
+  · rintro ⟨hlo, hhi⟩
+    have hpos : 0 < n := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) hlo
     have hlog : n.log2 = 8 * L := (Nat.log2_eq_iff (Nat.ne_of_gt hpos)).mpr ⟨hlo, hhi⟩
-    refine ⟨⟨hpos, ?_⟩, ?_⟩
-    · rw [hlog]; exact Nat.mul_mod_right 8 L
-    · unfold byteLen; rw [hlog]; exact Nat.mul_div_right L (by decide)
+    exact ⟨⟨hpos, by rw [hlog]; exact Nat.mul_mod_right 8 L⟩,
+      by unfold byteLen; rw [hlog]; exact Nat.mul_div_right L (by decide)⟩
 
 public theorem isEncodedBytes_of_shiftRight_eq_one {n L : Nat}
     (h : n >>> (8 * L) = 1) : IsEncodedBytes n :=
@@ -226,20 +223,14 @@ private theorem littleEndian_decodeBytesAux (n k : Nat) :
 
 public theorem encodeBytes_decodeBytes {n : Nat} (hn : IsEncodedBytes n) :
     encodeBytes (decodeBytes n) = n := by
-  rcases hn with ⟨hpos, hmod⟩
+  have ⟨hlo, hhi⟩ := shiftRight_eq_one_bounds.mp
+    (isEncodedBytes_and_byteLen_iff_shiftRight.mp ⟨hn, rfl⟩)
+  rw [Nat.pow_succ, Nat.mul_two] at hhi
   unfold encodeBytes decodeBytes
   rw [decodeBytesAux_length, littleEndian_decodeBytesAux]
-  have hlog : n.log2 = 8 * byteLen n := by
-    unfold byteLen; omega
-  have ⟨hlo, hhi⟩ := (Nat.log2_eq_iff (Nat.ne_of_gt hpos)).mp hlog
-  rw [Nat.pow_succ, Nat.mul_two] at hhi
-  have hrem : n % 2 ^ (8 * byteLen n) = n - 2 ^ (8 * byteLen n) := by
-    have hsub : n = (n - 2 ^ (8 * byteLen n)) + 2 ^ (8 * byteLen n) := by omega
-    calc n % 2 ^ (8 * byteLen n)
-        = ((n - 2 ^ (8 * byteLen n)) + 2 ^ (8 * byteLen n)) % 2 ^ (8 * byteLen n) := by
-          rw [← hsub]
-      _ = (n - 2 ^ (8 * byteLen n)) % 2 ^ (8 * byteLen n) := Nat.add_mod_right _ _
-      _ = n - 2 ^ (8 * byteLen n) := Nat.mod_eq_of_lt (by omega)
+  have hdm := Nat.div_add_mod n (2 ^ (8 * byteLen n))
+  have hq : n / 2 ^ (8 * byteLen n) = 1 := Nat.div_eq_of_lt_le (by omega) (by omega)
+  rw [hq, Nat.mul_one] at hdm
   omega
 
 public theorem encodeBytes_injective {a b : List UInt8}
@@ -720,3 +711,204 @@ public theorem SizedBytes.toNat_ofNat (len x : Nat) :
   simp only [SizedBytes.toNat, SizedBytes.ofNat, Nat.add_mod_right, Nat.mod_mod]
 
 end LeanQbe.T.Native
+
+/-! ## 5. Canonical Byte/Word Helpers & `NatBytesCore` Bridge Theorems -/
+
+namespace LeanQbe.T.Native.NatBytes
+
+export LeanQbe.T.NatBytesCore (
+  u64Mod u32Mod sizedBytesLenAux sizedBytesLen? decodeBytesNatAux decodeBytesNat?
+  littleEndianNat encodeBytesNat readWord64 littleEndianWords
+)
+
+/-- Convert a `List UInt8` byte buffer to its pure `List Nat` representation (`0..255`). -/
+@[expose] public def bytesToNats (bs : List UInt8) : List Nat :=
+  bs.map UInt8.toNat
+
+/-- Encode a `List UInt8` byte buffer as a length-sentineled `SizedBytes` `Nat`. -/
+@[expose] public def encodeBytesU8 (bs : List UInt8) : Nat :=
+  encodeBytesNat (bytesToNats bs)
+
+/-- Encode a natural number modulo `2^64` as 8 little-endian bytes. -/
+@[expose] public def encodeU64LE (v : Nat) : List UInt8 :=
+  (List.range 8).map fun i => UInt8.ofNat ((v >>> (8 * i)) &&& 0xFF)
+
+/-- Decode a little-endian unsigned `Nat` from a byte list. -/
+@[expose] public def decodeU64LE (bs : List UInt8) : Nat :=
+  littleEndianNat (bs.map UInt8.toNat)
+
+/-- Canonical byte projection of a `List Nat` linear memory (`x mod 256`). -/
+@[expose] public def memToBytes (mem : List Nat) : List UInt8 :=
+  mem.map fun x => UInt8.ofNat (x % 256)
+
+end LeanQbe.T.Native.NatBytes
+
+namespace LeanQbe.T.Native
+
+open LeanQbe.T.NatBytesCore
+
+public protected abbrev bytesToNats := NatBytes.bytesToNats
+public protected abbrev encodeBytesU8 := NatBytes.encodeBytesU8
+public protected abbrev encodeU64LE := NatBytes.encodeU64LE
+public protected abbrev decodeU64LE := NatBytes.decodeU64LE
+public protected abbrev memToBytes := NatBytes.memToBytes
+
+private theorem natShiftRight_eq (a b : Nat) : Nat.shiftRight a b = a / 2 ^ b :=
+  Nat.shiftRight_eq_div_pow a b
+
+private theorem natShiftLeft_eq (a b : Nat) : Nat.shiftLeft a b = a * 2 ^ b :=
+  Nat.shiftLeft_eq a b
+
+private theorem sizedBytesLenAux_lt (n acc k : Nat) :
+    sizedBytesLenAux n acc k < acc + 2 ^ k := by
+  induction k generalizing acc with
+  | zero => simp [sizedBytesLenAux]
+  | succ k ih =>
+    cases n with
+    | zero =>
+      simp only [sizedBytesLenAux]
+      have hpos : 0 < 2 ^ (k + 1) := Nat.two_pow_pos _
+      omega
+    | succ m =>
+      simp only [sizedBytesLenAux]
+      have hstep : Nat.shiftLeft 1 k = 2 ^ k := by rw [natShiftLeft_eq, Nat.one_mul]
+      rw [hstep, Nat.pow_succ, Nat.mul_two]
+      cases Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) with
+      | true => simp only [↓reduceIte]; have := ih (acc + 2 ^ k); omega
+      | false => simp only [Bool.false_eq_true, ↓reduceIte]; have := ih acc; omega
+
+private theorem shiftRight_ge_one_iff {n L : Nat}
+    (hval : Nat.shiftRight n (8 * L) = 1) (m : Nat) :
+    1 ≤ Nat.shiftRight n (8 * m) ↔ m ≤ L := by
+  have ⟨hlo, hhi⟩ := shiftRight_eq_one_bounds.mp hval
+  rw [natShiftRight_eq, Nat.le_div_iff_mul_le (Nat.two_pow_pos _), Nat.one_mul]
+  constructor
+  · intro hge
+    by_cases hle : m ≤ L
+    · exact hle
+    · have := Nat.pow_le_pow_right (by decide : 0 < 2) (show 8 * L + 1 ≤ 8 * m by omega)
+      omega
+  · intro hle
+    exact Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega)) hlo
+
+private theorem sizedBytesLenAux_eq (n L k acc : Nat)
+    (hval : Nat.shiftRight n (8 * L) = 1) (hlo : acc ≤ L) (hhi : L < acc + 2 ^ k) :
+    sizedBytesLenAux n acc k = L := by
+  have hnpos : 0 < n := by
+    rw [natShiftRight_eq] at hval
+    cases n with
+    | zero => simp at hval
+    | succ _ => exact Nat.zero_lt_succ _
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hnpos)
+  induction k generalizing acc with
+  | zero => simp only [sizedBytesLenAux]; omega
+  | succ k ih =>
+    simp only [sizedBytesLenAux]
+    have hstep : Nat.shiftLeft 1 k = 2 ^ k := by rw [natShiftLeft_eq, Nat.one_mul]
+    rw [hstep]
+    rw [Nat.pow_succ, Nat.mul_two] at hhi
+    by_cases hcmp : acc + 2 ^ k ≤ L
+    · have hble : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) = true :=
+        Nat.ble_eq.mpr ((shiftRight_ge_one_iff hval _).mpr hcmp)
+      rw [hble]; exact ih (acc + 2 ^ k) hcmp (by omega)
+    · have hble : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) = false := by
+        cases hc : Nat.ble 1 (Nat.shiftRight (m + 1) (8 * (acc + 2 ^ k))) with
+        | false => rfl
+        | true => exact absurd ((shiftRight_ge_one_iff hval _).mp (Nat.ble_eq.mp hc)) hcmp
+      rw [hble]; exact ih acc hlo (by omega)
+
+/-- Exact characterization of `sizedBytesLen?`: length `L < 2^28` with sentinel at bit `8 * L`. -/
+public theorem sizedBytesLen?_eq_some_iff {n L : Nat} :
+    sizedBytesLen? n = some L ↔ L < 2 ^ 28 ∧ Nat.shiftRight n (8 * L) = 1 := by
+  unfold sizedBytesLen?
+  dsimp only
+  constructor
+  · intro h
+    cases hc : Nat.beq (Nat.shiftRight n (8 * sizedBytesLenAux n 0 28)) 1 with
+    | false => rw [hc] at h; cases h
+    | true =>
+      rw [hc] at h; cases h
+      have hlt := sizedBytesLenAux_lt n 0 28
+      rw [Nat.zero_add] at hlt
+      exact ⟨hlt, Nat.beq_eq.mp hc⟩
+  · rintro ⟨hlt, hval⟩
+    rw [sizedBytesLenAux_eq n L 28 0 hval (Nat.zero_le L) (by omega), hval]; rfl
+
+/-- Exact bridge between pure-`Nat` `sizedBytesLen?` and `LeanQbe.T.Native.NatBytes`. -/
+public theorem sizedBytesLen?_iff_native {n L : Nat} :
+    sizedBytesLen? n = some L ↔
+      L < 2 ^ 28 ∧ IsEncodedBytes n ∧ byteLen n = L := by
+  rw [sizedBytesLen?_eq_some_iff, isEncodedBytes_and_byteLen_iff_shiftRight]; rfl
+
+private theorem littleEndian_memToBytes (bs : List Nat) :
+    littleEndian (NatBytes.memToBytes bs) = littleEndianNat bs := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    change (UInt8.ofNat (b % 256)).toNat + 256 * littleEndian (NatBytes.memToBytes rest) =
+      (b % 256) + 256 * littleEndianNat rest
+    rw [u8_ofNat_mod256_toNat, ih]
+
+private theorem encodeBytesNat_eq_encodeBytes_memToBytes (bs : List Nat) :
+    encodeBytesNat bs = encodeBytes (NatBytes.memToBytes bs) := by
+  unfold encodeBytesNat encodeBytes
+  rw [littleEndian_memToBytes, NatBytes.memToBytes, List.length_map, natShiftLeft_eq, Nat.one_mul]
+
+private theorem memToBytes_map_toNat (bs : List UInt8) :
+    NatBytes.memToBytes (bs.map UInt8.toNat) = bs := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    change UInt8.ofNat (b.toNat % 256) :: NatBytes.memToBytes (rest.map UInt8.toNat) = b :: rest
+    rw [Nat.mod_eq_of_lt b.toNat_lt, UInt8.ofNat_toNat, ih]
+
+/-- Exact bit-for-bit equality between `encodeBytesNat` and `LeanQbe.T.Native.encodeBytes`. -/
+public theorem encodeBytesNat_eq_native (bs : List UInt8) :
+    encodeBytesNat (bs.map UInt8.toNat) = encodeBytes bs := by
+  rw [encodeBytesNat_eq_encodeBytes_memToBytes, memToBytes_map_toNat]
+
+public theorem sizedBytesLen?_encodeBytesNat {bs : List Nat} (hlen : bs.length < 2 ^ 28) :
+    sizedBytesLen? (encodeBytesNat bs) = some bs.length := by
+  rw [encodeBytesNat_eq_encodeBytes_memToBytes, sizedBytesLen?_iff_native]
+  exact ⟨hlen, isEncodedBytes_encodeBytes _, by simp [byteLen_encodeBytes, NatBytes.memToBytes]⟩
+
+private theorem decodeBytesNatAux_eq_map_native (n k : Nat) :
+    decodeBytesNatAux n k = (decodeBytesAux n k).map UInt8.toNat := by
+  induction k generalizing n with
+  | zero => rfl
+  | succ k ih =>
+    simp only [decodeBytesNatAux, decodeBytesAux, List.map_cons, u8_ofNat_mod256_toNat, ih]
+
+/-- Exact bit-for-bit equality between `decodeBytesNat?` and `LeanQbe.T.Native.decodeBytes`. -/
+public theorem decodeBytesNat?_eq_native {n L : Nat} (h : sizedBytesLen? n = some L) :
+    decodeBytesNat? n = some ((decodeBytes n).map UInt8.toNat) := by
+  have hnat := (sizedBytesLen?_iff_native.mp h).2.2
+  simp [decodeBytesNat?, decodeBytes, h, hnat, decodeBytesNatAux_eq_map_native]
+
+private theorem map_toNat_memToBytes {bs : List Nat} (h : ∀ b ∈ bs, b < 256) :
+    (NatBytes.memToBytes bs).map UInt8.toNat = bs := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    change (UInt8.ofNat (b % 256)).toNat :: (NatBytes.memToBytes rest).map UInt8.toNat = b :: rest
+    rw [u8_ofNat_mod256_toNat, Nat.mod_eq_of_lt (h b List.mem_cons_self),
+      ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+public theorem decodeBytesNat?_encodeBytesNat {bs : List Nat}
+    (hbytes : ∀ b ∈ bs, b < 256) (hlen : bs.length < 2 ^ 28) :
+    decodeBytesNat? (encodeBytesNat bs) = some bs := by
+  rw [decodeBytesNat?_eq_native (sizedBytesLen?_encodeBytesNat hlen),
+    encodeBytesNat_eq_encodeBytes_memToBytes, decodeBytes_encodeBytes,
+    map_toNat_memToBytes hbytes]
+
+end LeanQbe.T.Native
+
+namespace LeanQbe.T.Native.NatBytes
+
+export LeanQbe.T.Native (
+  sizedBytesLen?_eq_some_iff sizedBytesLen?_iff_native
+  sizedBytesLen?_encodeBytesNat decodeBytesNat?_encodeBytesNat
+  encodeBytesNat_eq_native decodeBytesNat?_eq_native
+)
+
+end LeanQbe.T.Native.NatBytes

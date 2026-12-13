@@ -13,45 +13,38 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings LeanQbe.T.LeanLCNF.Runtime.Proofs.L
 public section
 /-- Supported Tier-H primitives whose `HPrim.wp` semantics is exact and `Nodup`-preserving. -/
 @[expose] def perceusPrimWf (name : String) (arity : Nat) : Bool :=
-  match splitDot name with
-  | ["Nat", op] =>
-    match natBinSlowInfo? op, arity with
-    | some _, 2 => true
-    | none, _ => op == "pred" && arity == 1
-    | _, _ => false
-  | ["Array", op] =>
-    match op, arity with
-    | "size", 2 => true
-    | "usize", 2 => true
-    | "get!InternalBorrowed", 4 => true
-    | "propagateMark", 4 => true
-    | _, _ => false
-  | ["ByteArray", op] =>
-    match op, arity with
-    | "size", 1 | "usize", 1 | "get!", 2 | "get", 3 | "propagateMark", 2 => true
-    | _, _ => false
-  | "String" :: rest =>
-    match rest, arity with
-    | ["length"], 1 | ["Internal", "length"], 1
-    | ["utf8ByteSize"], 1 | ["propagateMark"], 2 => true
-    | _, _ => false
-  | ["System", "Platform", "getNumBits"] => arity == 0
-  | ["getObjTagNat"] => arity == 1 || arity == 2
-  | ["outOfBounds", "_redArg"] => arity == 1
-  | [ty, op] =>
-    match uintWidth? ty with
-    | some _ =>
-      match op, arity with
-      | "add", 2 => true | "sub", 2 => true | "mul", 2 => true | "land", 2 => true
-      | "lor", 2 => true | "xor", 2 => true | "shiftLeft", 2 => true | "shiftRight", 2 => true
-      | "div", 2 => true | "mod", 2 => true | "complement", 1 => true | "neg", 1 => true
-      | "decEq", 2 => true | "beq", 2 => true | "decLt", 2 => true | "blt", 2 => true
-      | "decLe", 2 => true | "ble", 2 => true | "toUInt8", 1 => true | "toUInt16", 1 => true
-      | "toUInt32", 1 => true | "toUInt64", 1 => true | "toUSize", 1 => true
-      | "ofNat", 1 => true | "ofNatLT", 1 => true | "ofNatLT", 2 => true
-      | "ofBitVec", 1 => true | "toNat", 1 => true | "toBitVec", 1 => true
-      | _, _ => false
+  match classifyPrim name with
+  | some (.nat op) =>
+    match parseNatOp? op with
+    | some .pred => arity == 1
+    | some tag => tag.slowInfo?.isSome && arity == 2
     | none => false
+  | some (.array op) =>
+    match parseArrayOp? op, arity with
+    | some .size, 2 | some .usize, 2 | some .getBangBorrowed, 4 | some .propagateMark, 4 => true
+    | _, _ => false
+  | some (.byteArray op) =>
+    match parseByteArrayOp? op, arity with
+    | some .size, 1 | some .usize, 1 | some .getBang, 2 | some .get, 3
+    | some .propagateMark, 2 => true
+    | _, _ => false
+  | some (.string rest) =>
+    match parseStringOp? rest, arity with
+    | some .length, 1 | some .utf8ByteSize, 1 | some .propagateMark, 2 => true
+    | _, _ => false
+  | some .getNumBits => arity == 0
+  | some .getObjTagNat => arity == 1 || arity == 2
+  | some .outOfBounds => arity == 1
+  | some (.uint _ op) =>
+    match parseUintOp? op, arity with
+    | some .add, 2 | some .sub, 2 | some .mul, 2 | some .land, 2 | some .lor, 2 | some .xor, 2
+    | some .shiftLeft, 2 | some .shiftRight, 2 | some .div, 2 | some .mod, 2
+    | some .complement, 1 | some .neg, 1
+    | some .decEq, 2 | some .decLt, 2 | some .decLe, 2
+    | some .toUInt8, 1 | some .toUInt16, 1 | some .toUInt32, 1 | some .toUInt64, 1
+    | some .fromNat, 1 | some .ofNatLT, 1 | some .ofNatLT, 2 | some .ofBitVec, 1
+    | some .toNat, 1 => true
+    | _, _ => false
   | _ => false
 @[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
   cases t1 <;> cases t2 <;> decide
@@ -630,36 +623,53 @@ end
   | _ => false
 /-- Check `primP` arguments & results stay inside the small-`Nat` / in-bounds Tier-H envelope. -/
 @[expose] def primResSafe (name : String) (as : List PVal) : Prop :=
-  match splitDot name, as with
-  | ["Nat", "add"], [.nat a, .nat b] => a + b < 2 ^ 63
-  | ["Nat", "mul"], [.nat a, .nat b] => a < 2 ^ 63 ∧ b < 2 ^ 63 ∧ a * b < 2 ^ 63
-  | ["Nat", "shiftLeft"], [.nat a, .nat b] =>
-    a < 2 ^ 63 ∧ b < 63 ∧ a <<< b < 2 ^ 63
-  | ["Nat", "pred"], [.nat a] => a < 2 ^ 63
-  | ["Nat", _], [.nat a, .nat b] => a < 2 ^ 63 ∧ b < 2 ^ 63
-  | ["String", "length"], [.str s] => s.length < 2 ^ 63
-  | ["String", "Internal", "length"], [.str s] => s.length < 2 ^ 63
-  | ["String", "utf8ByteSize"], [.str s] => s.utf8ByteSize < 2 ^ 63
-  | ["Array", "get!InternalBorrowed"], [_, _, .arr xs, .nat i] =>
-    i < 2 ^ 63 ∧ i < xs.length
-  | ["ByteArray", "get!"], [.barr _, .nat i] => i < 2 ^ 63
-  | ["ByteArray", "get"], [.barr _, .nat i, _] => i < 2 ^ 63
-  | ["getObjTagNat"], [_, v] =>
-    match v with
+  let tagValSafe : PVal → Prop
     | .nat n => n < 2 ^ 63 | .bits w _ => w < 64
     | .ctor c _ _ => c < 2 ^ 63 | .erased => True | _ => False
-  | ["getObjTagNat"], [v] =>
-    match v with
-    | .nat n => n < 2 ^ 63 | .bits w _ => w < 64
-    | .ctor c _ _ => c < 2 ^ 63 | .erased => True | _ => False
-  | [ty, op], [.nat n] =>
-    match uintWidth? ty with
-    | some _ => (op == "ofNat" ∨ op == "ofNatLT" ∨ op == "ofBitVec") ∧ n < 2 ^ 63
-    | none => False
-  | [ty, "ofNatLT"], [.nat n, _] => (uintWidth? ty).isSome ∧ n < 2 ^ 63
-  | [ty, "toNat"], [.bits w bv] => (uintWidth? ty).isSome ∧ (w < 64 ∨ bv.toNat < 2 ^ 63)
-  | [ty, "toBitVec"], [.bits w bv] => (uintWidth? ty).isSome ∧ (w < 64 ∨ bv.toNat < 2 ^ 63)
-  | _, _ => True
+  match classifyPrim name with
+  | some (.nat op) =>
+    match as with
+    | [.nat a, .nat b] =>
+      if op == "add" then a + b < 2 ^ 63
+      else if op == "mul" then a < 2 ^ 63 ∧ b < 2 ^ 63 ∧ a * b < 2 ^ 63
+      else if op == "shiftLeft" then a < 2 ^ 63 ∧ b < 63 ∧ a <<< b < 2 ^ 63
+      else a < 2 ^ 63 ∧ b < 2 ^ 63
+    | [.nat a] => if op == "pred" then a < 2 ^ 63 else True
+    | _ => True
+  | some (.string rest) =>
+    match parseStringOp? rest, as with
+    | some .length, [.str s] => s.length < 2 ^ 63
+    | some .utf8ByteSize, [.str s] => s.utf8ByteSize < 2 ^ 63
+    | _, _ => True
+  | some (.array op) =>
+    match parseArrayOp? op, as with
+    | some .getBangBorrowed, [_, _, .arr xs, .nat i] => i < 2 ^ 63 ∧ i < xs.length
+    | _, _ => True
+  | some (.byteArray op) =>
+    match parseByteArrayOp? op, as with
+    | some .getBang, [.barr _, .nat i] | some .get, [.barr _, .nat i, _] => i < 2 ^ 63
+    | _, _ => True
+  | some .getObjTagNat =>
+    match as with
+    | [_, v] | [v] => tagValSafe v
+    | _ => True
+  | some (.uint _ op) =>
+    match as with
+    | [.nat n] =>
+      (op == "ofNat" ∨ op == "ofNatLT" ∨ op == "ofBitVec") ∧ n < 2 ^ 63
+    | [.nat n, _] => if op == "ofNatLT" then True ∧ n < 2 ^ 63 else True
+    | [.bits w bv] =>
+      match parseUintOp? op with
+      | some .toNat => True ∧ (w < 64 ∨ bv.toNat < 2 ^ 63)
+      | _ => True
+    | _ => True
+  | some (.float _) | some (.char _) | some (.int _) | some (.int64 _) =>
+    match as with | [.nat _] => False | _ => True
+  | some .getNumBits | some .outOfBounds => True
+  | none =>
+    match splitDot name, as with
+    | [_, _], [.nat _] => False
+    | _, _ => True
 abbrev PResPost := PVal → Nat → Nat → Nat → Prop
 abbrev PResXPost := Nat → Nat → Nat → Nat → Prop
 abbrev PResSpec := List PVal → Nat → Nat → Nat → PResPost → PResXPost → Prop
@@ -1018,15 +1028,16 @@ and caller external handles `extH` + `ghostH`. -/
       (∀ c rem' wr' rcr' σ', Xp c → Er c rem' wr' rcr' → X (BitVec.ofNat 64 c) σ')
 theorem hOfPIdx_le {m : LcModule} {Δp : Nat → PEnv}
     (hp : ∀ k, PEnv.le (Δp k) (Δp (k + 1))) (k : Nat) :
-    HEnv.le (hOfPIdx m Δp k) (hOfPIdx m Δp (k + 1)) := by
-  intro fn as σ Q X h
-  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
-  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
-  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-    hp k _ _ _ _ h.2.2.2.2.2.2.2.1, h.2.2.1.1 k _ _ _ _ _ _ _ h.2.2.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2⟩
+    HEnv.le (hOfPIdx m Δp k) (hOfPIdx m Δp (k + 1)) :=
+  fun _ _ _ _ _ h =>
+    h.elim fun rt h => h.elim fun d h => h.elim fun Δr h => h.elim fun pvs h =>
+    h.elim fun extH h => h.elim fun ghostH h => h.elim fun rem₀ h => h.elim fun wr₀ h =>
+    h.elim fun rcr₀ h => h.elim fun Qp h => h.elim fun Xp h => h.elim fun Pr h =>
+    h.elim fun Er h =>
+      ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+        h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+        hp k _ _ _ _ h.2.2.2.2.2.2.2.1, h.2.2.1.1 k _ _ _ _ _ _ _ h.2.2.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2⟩
 private theorem nonPersistRefs_zero_of_not_in_closed {objs : List LcnfObj}
     (hcl : lcnfHeapClosed objs) {a : BitVec 64} (ha0 : (a &&& 1#64) = 0#64)
     (hnot : ∀ o ∈ objs, o.addr ≠ a) : nonPersistRefs objs a = 0 := by
@@ -2059,30 +2070,31 @@ decreasing_by
   simp only [List.length_drop]
   omega
 theorem hApplyResSpec_mono (m : LcModule) (ct : CloTab) (Δr : PResEnv) (n : Nat) :
-    (hApplyResSpec m ct Δr n).Mono := by
-  intro allWs σ Q₁ Q₂ X₁ X₂ hQ hX h
-  let ⟨rt, h⟩ := h; let ⟨fn, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨fbv, h⟩ := h
-  let ⟨bvs, h⟩ := h; let ⟨extH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
-  let ⟨rcr₀, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  exact ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.2.2.2.2.1,
-    fun r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6 =>
-      hQ _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6),
-    fun c rem' wr' rcr' σ' he => hX _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.2 c rem' wr' rcr' σ' he)⟩
+    (hApplyResSpec m ct Δr n).Mono :=
+  fun _ _ _ _ _ _ hQ hX h =>
+    h.elim fun rt h => h.elim fun fn h => h.elim fun pvs h => h.elim fun fbv h =>
+    h.elim fun bvs h => h.elim fun extH h => h.elim fun rem₀ h => h.elim fun wr₀ h =>
+    h.elim fun rcr₀ h => h.elim fun Pr h => h.elim fun Er h =>
+      ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
+        h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2.2.2.2.2.1,
+        fun r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6 =>
+          hQ _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6),
+        fun c rem' wr' rcr' σ' he => hX _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.2 c rem' wr' rcr' σ' he)⟩
 theorem hApplyResSpec_le {m : LcModule} {ct : CloTab} {Δ₁ Δ₂ : PResEnv}
     (hΔ : PResEnv.le Δ₁ Δ₂) (n : Nat) :
-    HSpec.le (hApplyResSpec m ct Δ₁ n) (hApplyResSpec m ct Δ₂ n) := by
-  intro allWs σ Q X h
-  let ⟨rt, h⟩ := h; let ⟨fn, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨fbv, h⟩ := h
-  let ⟨bvs, h⟩ := h; let ⟨extH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
-  let ⟨rcr₀, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  exact ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-    PRApply_conseq hΔ fn pvs (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) h.2.2.2.2.2.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    HSpec.le (hApplyResSpec m ct Δ₁ n) (hApplyResSpec m ct Δ₂ n) :=
+  fun _ _ _ _ h =>
+    h.elim fun rt h => h.elim fun fn h => h.elim fun pvs h => h.elim fun fbv h =>
+    h.elim fun bvs h => h.elim fun extH h => h.elim fun rem₀ h => h.elim fun wr₀ h =>
+    h.elim fun rcr₀ h => h.elim fun Pr h => h.elim fun Er h =>
+      ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
+        h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+        PRApply_conseq hΔ fn pvs (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          h.2.2.2.2.2.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 /-- Erase closures in `rf.envP` while preserving `ctx`, `envH`, `extH`, and `ghostH`. -/
 @[expose] def eraseCloFrame (rf : RcFrame) : RcFrame := { rf with envP := eraseCloEnvP rf.envP }
 theorem isTaggedPVal_eraseCloPVal (pv : PVal) :
@@ -2376,14 +2388,14 @@ theorem evalObjArgs_sim_ho {ct : CloTab} {rf : RcFrame} {objs : List LcnfObj}
 /-- Monotonicity of `hOfPRIdx` along a monotone `PResEnv` family. -/
 theorem hOfPRIdx_le {m : LcModule} {Δr : Nat → PResEnv}
     (hmono : ∀ k, (Δr k).le (Δr (k + 1))) :
-    ∀ k, (hOfPRIdx m Δr k).le (hOfPRIdx m Δr (k + 1)) := by
-  intro k fn as σ Q X h
-  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨extH, h⟩ := h
-  let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h; let ⟨rcr₀, h⟩ := h
-  let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  exact ⟨rt, d, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Pr, Er,
-    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-    hmono k _ _ _ _ _ _ _ h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
+    ∀ k, (hOfPRIdx m Δr k).le (hOfPRIdx m Δr (k + 1)) :=
+  fun k _ _ _ _ _ h =>
+    h.elim fun rt h => h.elim fun d h => h.elim fun pvs h => h.elim fun extH h =>
+    h.elim fun ghostH h => h.elim fun rem₀ h => h.elim fun wr₀ h => h.elim fun rcr₀ h =>
+    h.elim fun Pr h => h.elim fun Er h =>
+      ⟨rt, d, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Pr, Er,
+        h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+        hmono k _ _ _ _ _ _ _ h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
 /-- Conjunction of pure Tier-P contract `Δp` and resource contract `Δr`. -/
 @[expose] def combinedPRes (Δp : PEnv) (Δr : PResEnv) : PResEnv :=
   fun fn as rem wr rcr Q X =>

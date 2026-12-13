@@ -611,18 +611,6 @@ private theorem wp_pool_u32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
          rw [show 4 * (c.header.layout.poolXOff / 4) = c.header.layout.poolXOff by omega],
       (rawDagCtx_bounds hctx).2.1, by omega, l1_sep_swap12 hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hpEq] at hk
-private theorem gd_eq {α : Type} (l : List α) (i : Nat) (x d : α) (hi : i < l.length) :
-    (l.set i x).getD i d = x := by simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
-private theorem gd_ne {α : Type} (l : List α) (i j : Nat) (x d : α) (hne : i ≠ j) : (l.set i
-    x).getD j d = l.getD j d := by simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-private theorem map_set {α β : Type} (f : α → β) (l : List α) (i : Nat) (x : α) : (l.set i x).map f
-    = (l.map f).set i (f x) := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons _ _ ih => cases i with | zero => rfl | succ _ => simp [ih]
-private theorem gd_map {α β : Type} (f : α → β) (l : List α) (i : Nat) (d : α) : (l.map f).getD i
-    (f d) = f (l.getD i d) := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map]; cases l[i]? <;> rfl
 private theorem foldl_add_init {R α : Type} [RealField R] (f : α → R) :
     ∀ (xs : List α) (init d : R), xs.foldl (fun s x => s + f x) (init + d) = xs.foldl (fun s x => s
       + f x) init + d
@@ -641,8 +629,8 @@ private theorem foldl_cgr {R : Type} [RealField R] {f g : Nat → R} :
 private theorem laer_z {R : Type} [RealField R] (varVal : Nat → R) {acc : List Int} {d : Int} (h0 :
     0 < acc.length) : linAccEvalReal varVal (acc.set 0 (acc.getD 0 0 + d)) = linAccEvalReal varVal
     acc + RealField.ofInt d := by
-  unfold linAccEvalReal; rw [List.length_set, gd_eq _ 0 _ 0 h0, RealField.ofInt_add]
-  rw [foldl_cgr _ (fun k _ => by rw [gd_ne _ 0 (k + 1) _ 0 (by omega)]), foldl_add_init]
+  unfold linAccEvalReal; rw [List.length_set, cpc_list_getD_set_self _ _ 0 h0, RealField.ofInt_add]
+  rw [foldl_cgr _ (fun k _ => by rw [cpc_list_getD_set_ne _ _ 0 (by omega)]), foldl_add_init]
 private theorem foldl_add_at {R : Type} [RealField R] (g : Nat → R) :
     ∀ (n k0 : Nat) (init δ : R), k0 < n → (List.range n).foldl (fun s k => s + if k = k0 then g k +
       δ else g k) init = (List.range n).foldl (fun s k => s + g k) init + δ
@@ -659,14 +647,14 @@ private theorem foldl_add_at {R : Type} [RealField R] (g : Nat → R) :
 private theorem laer_v {R : Type} [RealField R] (varVal : Nat → R) {acc : List Int} {v : Nat} {d :
     Int} (hv1 : 1 ≤ v) (hvLt : v < acc.length) : linAccEvalReal varVal (acc.set v (acc.getD v 0 +
     d)) = linAccEvalReal varVal acc + RealField.ofInt d * varVal v := by
-  unfold linAccEvalReal; rw [List.length_set, gd_ne _ v 0 _ 0 (by omega)]
+  unfold linAccEvalReal; rw [List.length_set, cpc_list_getD_set_ne _ _ 0 (by omega)]
   let g : Nat → R := fun k => RealField.ofInt (acc.getD (k + 1) 0) * varVal (k + 1)
   rw [foldl_cgr (g := fun k => if k = v - 1 then g k + RealField.ofInt d * varVal v else g k)
     _ (fun m _ => by
       by_cases hmv : m = v - 1 <;> simp only [hmv, ↓reduceIte] <;> dsimp only [g]
-      · rw [show v - 1 + 1 = v by omega, gd_eq _ v _ 0 hvLt, RealField.ofInt_add,
+      · rw [show v - 1 + 1 = v by omega, cpc_list_getD_set_self _ _ 0 hvLt, RealField.ofInt_add,
           Lean.Grind.Semiring.right_distrib]
-      · rw [gd_ne _ v (m + 1) _ 0 (by omega)]),
+      · rw [cpc_list_getD_set_ne _ _ 0 (by omega)]),
     foldl_add_at g (acc.length - 1) (v - 1) _ (RealField.ofInt d * varVal v) (by omega)]
 private theorem ofI_sum {R : Type} [RealField R] (g : Nat → Int) :
     ∀ n : Nat, RealField.ofInt (((List.range n).map g).sum) = (List.range n).foldl (fun s j => s +
@@ -731,8 +719,9 @@ private theorem sp_p1 {sW : List (BitVec 64)} {sp sCp : Nat} {t0 s0 : BitVec 64}
   rw [sp_succ]
   have hpre : stkPairs ((sW.set (2 * sp) t0).set (2 * sp + 1) s0) sp = stkPairs sW sp :=
     sp_cgr fun i hi => by
-      rw [gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega)]
-  rw [hpre, gd_ne _ _ _ _ _ (by omega), gd_eq _ _ _ _ (by omega), gd_eq _ _ _ _
+      rw [cpc_list_getD_set_ne _ _ _ (by omega), cpc_list_getD_set_ne _ _ _ (by omega)]
+  rw [hpre, cpc_list_getD_set_ne _ _ _ (by omega), cpc_list_getD_set_self _ _ _ (by omega),
+    cpc_list_getD_set_self _ _ _
     (by simp [hlen]; omega)]
 private theorem sp_p2 {sW : List (BitVec 64)} {sp sCp : Nat} {t0 s0 t1 s1 : BitVec 64} (hsp : sp +
     2 ≤ sCp) (hlen : sW.length = 2 * sCp) : stkPairs ((((sW.set (2 * sp) t0).set (2 * sp + 1)
@@ -1040,11 +1029,12 @@ private theorem lstate_var {v : Nat} {sc nv : BitVec 64} (hsp1Le : sp1 ≤ rB / 
   refine ⟨hsp1Le, aW.set v nv, sW, by rw [List.length_set, haL], hsL, hm', ?_,
     hstkK, ?_⟩
   · intro j hj; by_cases hjv : j = v
-    · subst hjv; rw [gd_eq _ _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
-    · rw [gd_ne _ _ _ _ _ (Ne.symm hjv)]; exact haccB j hj
+    · subst hjv; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hjv)]; exact haccB j hj
   · have hms : (aW.set v nv).map BitVec.toInt = (aW.map BitVec.toInt).set v ((aW.map
       BitVec.toInt).getD v 0 + sc.toInt) := by
-      rw [map_set, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map, hnvEq]
+      rw [cpc_list_map_set, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, cpc_list_getD_map,
+        hnvEq]
     unfold LCons; unfold LPop at hpop
     by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop ⊢
     · intro ival hih
@@ -1080,11 +1070,12 @@ private theorem lstate_zero {sc pv : Int} {nv : BitVec 64} (hnvPos : 0 < nVars) 
   refine ⟨hsp1Le, aW.set 0 nv, sW, by rw [List.length_set, haL], hsL, hm'', ?_,
     hstkK, ?_⟩
   · intro j hj; by_cases hj0 : j = 0
-    · subst hj0; rw [gd_eq _ _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
-    · rw [gd_ne _ _ _ _ _ (Ne.symm hj0)]; exact haccB j hj
+    · subst hj0; rw [cpc_list_getD_set_self _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
+    · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hj0)]; exact haccB j hj
   · have hms : (aW.set 0 nv).map BitVec.toInt = (aW.map BitVec.toInt).set 0 ((aW.map
       BitVec.toInt).getD 0 0 + pv) := by
-      rw [map_set, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map, hnvEq]
+      rw [cpc_list_map_set, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, cpc_list_getD_map,
+        hnvEq]
     unfold LCons; unfold LPop at hpop
     by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop hpv ⊢
     · intro ival hih
@@ -1107,9 +1098,11 @@ private theorem lstate_push1 {sc : Int} {t0 s0 : BitVec 64} (hsp1Lt : sp1 < rB /
   refine ⟨by omega, aW, _, haL, by rw [List.length_set, List.length_set, hsL], hm',
     haccB, ?_, ?_⟩
   · intro i hi; by_cases hisp : i < sp1
-    · rw [gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega)]; exact hstkK i hisp
+    · rw [cpc_list_getD_set_ne _ _ _ (by omega),
+      cpc_list_getD_set_ne _ _ _ (by omega)]; exact hstkK i hisp
     · have hiEq : i = sp1 := by omega
-      subst hiEq; rw [gd_ne _ _ _ _ _ (by omega), gd_eq _ _ _ _ (by omega)]; exact ht0K
+      subst hiEq; rw [cpc_list_getD_set_ne _ _ _ (by omega),
+        cpc_list_getD_set_self _ _ _ (by omega)]; exact ht0K
   · unfold LCons; unfold LPop at hpop; rw [sp_p1 hsp1Lt hsL]
     by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop hrel ⊢
     · intro ival hih; rw [sei_app]; simp only [stkEvalInt, Int.add_zero]
@@ -1132,15 +1125,17 @@ private theorem lstate_push2 {sc : Int} {t0 s0 t1 s1 : BitVec 64} (hsp2Le : sp1 
   refine ⟨hsp2Le, aW, _, haL, by simp only [List.length_set]; exact hsL, hm',
     haccB, ?_, ?_⟩
   · intro i hi; by_cases hisp : i < sp1
-    · rw [gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega), gd_ne
-        _ _ _ _ _ (by omega)]
+    · rw [cpc_list_getD_set_ne _ _ _ (by omega), cpc_list_getD_set_ne _ _ _ (by omega),
+      cpc_list_getD_set_ne _ _ _ (by omega),
+      cpc_list_getD_set_ne _ _ _ (by omega)]
       exact hstkK i hisp
     · by_cases hiEq : i = sp1
       · subst hiEq
-        rw [gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega),
-          gd_eq _ _ _ _ (by omega)]; exact ht0K
+        rw [cpc_list_getD_set_ne _ _ _ (by omega), cpc_list_getD_set_ne _ _ _ (by omega),
+          cpc_list_getD_set_ne _ _ _ (by omega),
+          cpc_list_getD_set_self _ _ _ (by omega)]; exact ht0K
       · have hi1 : i = sp1 + 1 := by omega
-        subst hi1; rw [gd_ne _ _ _ _ _ (by omega), gd_eq _ _ _ _
+        subst hi1; rw [cpc_list_getD_set_ne _ _ _ (by omega), cpc_list_getD_set_self _ _ _
           (by simp only [List.length_set]; omega)]; exact ht1K
   · unfold LCons; unfold LPop at hpop; rw [sp_p2 hsp2Le hsL]
     by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop hrel ⊢
@@ -1218,7 +1213,8 @@ public theorem lstate_init {rootBv : BitVec 32} {scBv : BitVec 64} (hcap4 : 4 �
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
       exact List.getElem_mem _), fun i hi => ?_, ?_⟩
   · have hi0 : i = 0 := by omega
-    subst hi0; rw [Nat.mul_zero, gd_ne _ 1 0 _ _ (by decide), gd_eq _ 0 _ _ (by omega), hrt]
+    subst hi0; rw [Nat.mul_zero, cpc_list_getD_set_ne _ _ _ (by decide),
+      cpc_list_getD_set_self _ _ _ (by omega), hrt]
     exact hrootK
   · unfold LCons; rw [hsp0]
     by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte]
@@ -2100,9 +2096,11 @@ public theorem wp_ploop {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64} (h
         by rw [List.length_set, List.length_set, hsCL], rot_stk_mem hmK2, ?_, ?_⟩
     · intro i hi; rw [hspCN] at hi
       by_cases his : i < spC.toNat
-      · rw [gd_ne _ _ _ _ _ (by omega), gd_ne _ _ _ _ _ (by omega)]; exact hstkCK i his
+      · rw [cpc_list_getD_set_ne _ _ _ (by omega),
+        cpc_list_getD_set_ne _ _ _ (by omega)]; exact hstkCK i his
       · have hiE : i = spC.toNat := by omega
-        subst hiE; unfold LSort; rw [gd_ne _ _ _ _ _ (by omega), gd_eq _ _ _ _ (by omega)]
+        subst hiE; unfold LSort; rw [cpc_list_getD_set_ne _ _ _ (by omega),
+          cpc_list_getD_set_self _ _ _ (by omega)]
         let ck := (d.poolForNode tid).getD (nr.a0.toNat + kC.toNat) 0
         rw [zext32_toNat, UInt32.toNat_toBitVec]
         have hltP : nr.a0.toNat + kC.toNat < (d.poolForNode tid).size := by

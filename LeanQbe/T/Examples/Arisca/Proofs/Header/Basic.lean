@@ -29,7 +29,7 @@ public theorem bv_eq_neg_of_add_eq_zero {w : Nat} {a b : BitVec w} (h : a + b = 
     a = -b := by
   rw [bv_eq_sub_of_add_eq h, BitVec.zero_sub]
 
-public theorem mod_pow128_mul64 (a b : Nat) :
+private theorem mod_pow128_mul64 (a b : Nat) :
     (a + 2 ^ 64 * (b % 2 ^ 64)) % 2 ^ 128 = (a + 2 ^ 64 * b) % 2 ^ 128 := by
   have hpow : (2 ^ 128 : Nat) = 2 ^ 64 * 2 ^ 64 := by decide
   rw [hpow, Nat.add_mod, Nat.mul_mod_mul_left, Nat.mod_mod, ← Nat.mul_mod_mul_left, ← Nat.add_mod]

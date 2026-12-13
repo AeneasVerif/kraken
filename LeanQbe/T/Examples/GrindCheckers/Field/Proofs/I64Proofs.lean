@@ -35,41 +35,12 @@ open LeanQbe.T.Examples.GrindCheckers.Field
 open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
+open LeanQbe.T.Examples.GrindCheckers.Common
 private theorem wp_step_cmp_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (o : CmpOp) {a b : Arg Val i64} {k : Tup Val [Ty.bool] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (o.evalBits a.val b.val, ())) m) :
     wp Γ Q X (Expr.let_ (op2 (.cmp o i64 Ty.bool) a b) k) m := by
   rw [wp_let_op2]; dsimp only [OpCode.wp, liftCmp, i64, Ty.hasFloat]; simpa using hk
-
-private theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.mul i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]; simpa using hk
-
-private theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.add i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]; simpa using hk
-
-private theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.sub i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]; simpa using hk
-
-private theorem wp_step_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.and i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]; exact hk
-
-private theorem wp_step_xor_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val ^^^ b.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op2 (.xor i64) a b) k) m := by
-  rw [wp_let_op2]; dsimp only [OpCode.wp, lift2, i64, Ty.hasFloat]; exact hk
 
 private theorem wp_step_udiv64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -82,12 +53,6 @@ private theorem wp_step_urem64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (hb : b.val ≠ 0#64) (hk : wp Γ Q X (k (a.val.umod b.val, ())) m) :
     wp Γ Q X (Expr.let_ (op2 (.urem 64) a b) k) m := by
   rw [wp_let_op2]; dsimp only [OpCode.wp]; exact ⟨hb, hk⟩
-
-private theorem wp_step_sext32_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a : Arg Val (.bits 32)} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (BitVec.signExtend 64 a.val, ())) m) :
-    wp Γ Q X (Expr.let_ (op1 (.sext 32 64) a) k) m := by
-  rw [wp_let_op1]; dsimp only [OpCode.wp]; exact hk
 
 private theorem wp_step_umulw64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : Arg Val i64} {k : Tup Val [i64, i64] → Expr Val Cont rs}
@@ -1076,19 +1041,6 @@ private theorem pow_step_even_rat {rn rd bn bd : Nat} {k : Nat} :
 private theorem bv64_and1_mod2 (e : BitVec 64) : (e &&& 1#64).toNat = e.toNat % 2 := by
   rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
 
-private theorem bv64_mod2_eq1_of_and_ne0 {e : BitVec 64} (h : e &&& 1#64 ≠ 0#64) :
-    e.toNat % 2 = 1 := by
-  have hne : (e &&& 1#64).toNat ≠ 0 := fun h0 =>
-    h (BitVec.eq_of_toNat_eq (h0.trans BitVec.toNat_zero.symm))
-  rw [bv64_and1_mod2] at hne
-  rcases Nat.mod_two_eq_zero_or_one e.toNat with h0 | h1
-  · exact absurd h0 hne
-  · exact h1
-
-private theorem bv64_mod2_eq0_of_and_eq0 {e : BitVec 64} (h : e &&& 1#64 = 0#64) :
-    e.toNat % 2 = 0 := by
-  rw [← bv64_and1_mod2, h, BitVec.toNat_zero]
-
 private theorem frat_i64_pow_core_wp {Γ : Env}
     (hGcd : Γ.Has "frat_u64_gcd" fratU64GcdSpec)
     {Q : Post [i64]} {X : XPost}
@@ -1283,7 +1235,7 @@ private theorem frat_i64_pow_core_wp {Γ : Env}
         refine wp_step_and_i64 ?_; refine wp_step_cmp_i64 .ne ?_; rw [wp_jnz]; constructor
         · intro hoddB
           dsimp only [Arg.val, CmpOp.evalBits] at hoddB
-          have hodd : e.toNat % 2 = 1 := bv64_mod2_eq1_of_and_ne0 (of_decide_eq_true hoddB)
+          have hodd : e.toNat % 2 = 1 := bv64_mod2_eq1 (of_decide_eq_true hoddB)
           rw [wp_let_op2]; dsimp only [OpCode.wp, Arg.val]
           refine wp_step_cmp_i64 .ne ?_; rw [wp_jnz]; constructor
           · intro _; rw [wp_ret]; exact hQ 2#64 xs m rfl (Or.inr rfl) (fun h => by cases h) hm
@@ -1313,7 +1265,7 @@ private theorem frat_i64_pow_core_wp {Γ : Env}
         · intro hevenB
           dsimp only [Arg.val, CmpOp.evalBits] at hevenB
           have heven : e.toNat % 2 = 0 :=
-            bv64_mod2_eq0_of_and_eq0 (Classical.not_not.mp (of_decide_eq_false hevenB))
+            bv64_mod2_eq0 (Classical.not_not.mp (of_decide_eq_false hevenB))
           rw [wp_jump]; apply hJ1Ok rn rd hrn hrd
           have h2 : 2 * (e.toNat / 2) = e.toNat := by
             have := Nat.div_add_mod e.toNat 2; rw [heven, Nat.add_zero] at this; exact this
@@ -1362,11 +1314,11 @@ private theorem frat_i64_pow_core_wp {Γ : Env}
   constructor
   · intro hoddB
     dsimp only [Arg.val, CmpOp.evalBits] at hoddB
-    have hodd := bv64_mod2_eq1_of_and_ne0 (of_decide_eq_true hoddB)
+    have hodd := bv64_mod2_eq1 (of_decide_eq_true hoddB)
     rw [wp_jump]; exact hSignOk s0 hs0_01 (by simp [hodd])
   · intro hevenB
     dsimp only [Arg.val, CmpOp.evalBits] at hevenB
-    have heven := bv64_mod2_eq0_of_and_eq0 (Classical.not_not.mp (of_decide_eq_false hevenB))
+    have heven := bv64_mod2_eq0 (Classical.not_not.mp (of_decide_eq_false hevenB))
     rw [wp_jump]; exact hSignOk 0#64 (Or.inl rfl) (by simp [heven])
 
 public theorem frat_i64_pow_wp (Γ : Env) (hGcd : Γ.Has "frat_u64_gcd" fratU64GcdSpec) :

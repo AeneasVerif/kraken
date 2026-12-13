@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_bin_bitwise
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsCoreTemplates
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Bitwise & Arithmetic Helpers (`Proofs.OpsCore.Basic`)

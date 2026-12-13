@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_gate
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateBase
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.GatePhases
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 
 /-!
@@ -34,17 +34,6 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-private theorem arCtxMem_iff_gate_upd {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')
-    (hm : (array64 cx s.blk0 ⋆ array (t := i32) (cx + 616#64) s.u32Blk ⋆
-      arCtxGateMem cx s' ⋆ arCtxNonGateEval cx s ⋆ R) m)
-    (hblk0 : s'.blk0 = s.blk0 := by rfl)
-    (hu32 : s'.u32Blk = s.u32Blk := by rfl)
-    (hnon : arCtxNonGateEval cx s' = arCtxNonGateEval cx s := by rfl) :
-    (arCtxMem cx s' ⋆ R) m := by
-  rw [← hblk0, ← hu32, ← hnon] at hm
-  exact arCtxMem_iff_gate.mpr ⟨hl, hm⟩
-
 private theorem arCtxMem_gouts_upd {cx : BitVec 64} (s : ArCtxState) {j outj : BitVec 32}
     {pk : List (BitVec 32)} {A B C : Mem 64 → Prop} {m : Mem 64}
     (hl : ArCtxLengthsOk { s with g_outs := s.g_outs.set j.toNat outj })
@@ -64,12 +53,12 @@ private theorem arCtxMem_gouts_upd {cx : BitVec 64} (s : ArCtxState) {j outj : B
   simp only [Std.ExtHashMap.sep_assoc] at hm ⊢
   exact hm
 
-private def gateOutExpr (cx : Val i64) (kraw nout nin : Val i32) :
+private noncomputable def gateOutExpr (cx : Val i64) (kraw nout nin : Val i32) :
     Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin] (gateAfterKind cx kraw)
 
-private def gateOutUniqExpr (cx : Val i64) (okO : Val .bool) (kraw nout nin j : Val i32) :
-    Expr Val Cont [.bool] :=
+private noncomputable def gateOutUniqExpr (cx : Val i64) (okO : Val .bool)
+    (kraw nout nin j : Val i32) : Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin, .grpB32 okO j, .jnzF]
     (gateAfterKind cx kraw)
 

@@ -166,21 +166,6 @@ private theorem cpc_lin_accum_unify {pW : Val i64} {rT : Val i32} {scale vmP nvS
       refine hQ r nd' ovf' dirty' aW' m1 hr01 hnd' hovf' hd'L ha'L hcov' ?_ hrOk
       unfold LfkFastScrAt; dsimp only; rw [hregP]; framecalc using hm1'
 
-private theorem lfk_bv64_succ_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem lfk_bv64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := cpc_bv64_sub1_toNat hx
-
-private theorem lfk_bv64_ofNat_lt {x : Nat} (hx : x < 2 ^ 64) :
-    (BitVec.ofNat 64 x).toNat = x := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
-
-private theorem lfk_bv64_ult_true {x y : BitVec 64}
-    (h : (Arg.var (t := .bool) (x.ult y, ()).fst).val = true) : x.toNat < y.toNat := by
-  dsimp only [Arg.val] at h; rw [BitVec.ult, decide_eq_true_eq] at h; exact h
-
 private theorem lfk_bv64_ult_false {x y : BitVec 64}
     (h : (Arg.var (t := .bool) (x.ult y, ()).fst).val = false) : y.toNat ≤ x.toNat := by
   dsimp only [Arg.val] at h; rw [BitVec.ult, decide_eq_false_iff_not] at h; omega
@@ -344,8 +329,8 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
         rcases rot_views hmL with ⟨hmStkL, hmAccL, _, hmDL⟩
         let budget1 : Val i64 := budget - 1; let sp1 : Val i64 := sp - 1
         have hspSub1 : (sp - 1).toNat = sp1.toNat := rfl; have hstkCapDef : sCp = rB / 16 := rfl
-        have hbud1 : budget1.toNat = budget.toNat - 1 := lfk_bv64_sub1_toNat hbudPos
-        have hsp1 : sp1.toNat = sp.toNat - 1 := lfk_bv64_sub1_toNat hspPos
+        have hbud1 : budget1.toNat = budget.toNat - 1 := cpc_bv64_sub1_toNat hbudPos
+        have hsp1 : sp1.toNat = sp.toNat - 1 := cpc_bv64_sub1_toNat hspPos
         have hsp1OffOk : 16 * (sp - 1).toNat + 8 < 2 ^ 64 := by
           change 16 * sp1.toNat + 8 < 2 ^ 64; omega
         c0_hstraight; refine wp_ld_u64 sB (2 * sp1.toNat) (by omega) hmStkL (stk_addr_even hsPE
@@ -687,14 +672,14 @@ local macro "step_match_lfk_zero_init" in0Ptr:ident "," certPtr:ident "," workPt
       (fun _ ⟨v, ⟨⟩⟩ $mlZ ⟨hvLe, $accZ, $haZL, $hmZ, $hzZ⟩ ihZ => ?_)
     (try dsimp only [Blocks.get]); c0_hstraight
     refine wp_jnz_split' (fun hvLtB => ?_) (fun hvGeB => ?_)
-    · have hvLt : v.toNat < $nVars := lfk_bv64_ult_true hvLtB
+    · have hvLt : v.toNat < $nVars := cpc_arg_ult_true hvLtB
       c0_hstraight
       refine wp_store_acc64 $scratchPtr v.toNat (by omega) (match_mem_focus_arr.mp $hmZ)
         (by dsimp only [Arg.val]; rw [bv64_mul8_idx (by omega)]) fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
       change (array (t := i64) $scratchPtr (($accZ).set v.toNat 0#64) ⋆ _) m1 at hm1
       c0_hfast_nogrp_nobound
-      have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := lfk_bv64_succ_toNat (by omega)
+      have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
       refine ihZ (v + (1 : Val i64), ()) m1 (by dsimp only; rw [hv1]; omega)
         ⟨by rw [hv1]; omega, ($accZ).set v.toNat 0#64, by rw [List.length_set]; exact $haZL,
          match_mem_focus_arr.mpr hm1, fun i hi => ?_⟩
@@ -980,7 +965,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
     array (t := i64) fscr hdr0 ⋆ array (t := i32) (fscr + 32#64) dirty ⋆
     array (t := i32) (fscr + 1056#64) htWs ⋆
     region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆ R_fr
-  have hndNat : (BitVec.ofNat 64 nd).toNat = nd := lfk_bv64_ofNat_lt (by omega)
+  have hndNat : (BitVec.ofNat 64 nd).toNat = nd := cpc_bv64_ofNat_lt (by omega)
   have hmFh0 : (array (t := i64) fscr hdr0 ⋆
       (array (t := i32) (fscr + 32#64) dirty ⋆ array (t := i32) (fscr + 1056#64) htWs ⋆
        array (t := i64) accB accIn ⋆ region (accB + BitVec.ofNat 64 (8 * nvBv.toNat)) remB ⋆
@@ -1060,7 +1045,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
         (try dsimp only [Blocks.get]); c0_hstraight
         refine wp_jnz_split' (fun hdiLtB => ?_) (fun hdiGeB => ?_)
         · have hdiLt : di.toNat < nd := by
-            have h1 := lfk_bv64_ult_true hdiLtB
+            have h1 := cpc_arg_ult_true hdiLtB
             change di.toNat < (BitVec.ofNat 64 nd).toNat at h1; rwa [hndNat] at h1
           have hmDirtyL : (array (t := i32) (fscr + 32#64) dirty ⋆
               (array (t := i64) accB accL ⋆ array (t := i64) fscr hdr0 ⋆
@@ -1076,7 +1061,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
             dsimp only [dvBv]; rw [BitVec.toNat_setWidth]
             exact Nat.mod_eq_of_lt (Nat.lt_trans (dirty.getD di.toNat 0#32).isLt (by decide))
           have hdi1 : (di + (1 : Val i64)).toNat = di.toNat + 1 :=
-            lfk_bv64_succ_toNat (by omega)
+            cpc_bv64_succ_toNat (by omega)
           refine wp_join_grp_m2 (ts := [i64])
             (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
               accN.length = nvBv.toNat ∧ (array (t := i64) accB accN ⋆ Frest) mN ∧
@@ -1093,7 +1078,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
             (fun _ hJdi => ?_)
           c0_hstraight; refine wp_jnz_split' (fun hdvLtB => ?_) (fun hdvGeB => ?_)
           · have hdvLt : (dirty.getD di.toNat 0#32).toNat < nvBv.toNat := by
-              have h1 := lfk_bv64_ult_true hdvLtB; rwa [← hdvNat]
+              have h1 := cpc_arg_ult_true hdvLtB; rwa [← hdvNat]
             c0_hstraight
             refine wp_load_acc64 accB (dirty.getD di.toNat 0#32).toNat (by omega) hmL
               (by dsimp only [Arg.val]; rw [bv64_mul8_idx (by rw [hdvNat]; omega), hdvNat]) ?_
@@ -1168,8 +1153,8 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
             ?_)
         (try dsimp only [Blocks.get]); c0_hstraight
         refine wp_jnz_split' (fun hvLtB => ?_) (fun hvGeB => ?_)
-        · have hvLt : v.toNat < nvBv.toNat := lfk_bv64_ult_true hvLtB
-          have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := lfk_bv64_succ_toNat (by omega)
+        · have hvLt : v.toNat < nvBv.toNat := cpc_arg_ult_true hvLtB
+          have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
           refine wp_join_grp_m2 (ts := [i64])
             (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
               accN.length = nvBv.toNat ∧ (array (t := i64) accB accN ⋆ Frest) mN ∧
@@ -1416,7 +1401,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         let tvBv := auxRd64 hypBs (((1 : Val i64) + (j <<< OfNat.ofNat 1)) <<< OfNat.ofNat 3).toNat
         let tcBv := auxRd64 hypBs (((2 : Val i64) + (j <<< OfNat.ofNat 1)) <<< OfNat.ofNat 3).toNat
         have hj1 : (j + (1 : Val i64)).toNat = j.toNat + 1 :=
-          lfk_bv64_succ_toNat (by have := ntBv.isLt; omega)
+          cpc_bv64_succ_toNat (by have := ntBv.isLt; omega)
         have htermJ : h.terms[j.toNat]'hjLt = ⟨tvBv.toNat, tcBv.toInt⟩ := by
           have hget := congrArg (·[j.toNat]?) htermsEq
           rw [List.getElem?_eq_getElem hjLt, List.getElem?_map, List.getElem?_range hjLt] at hget
@@ -1535,7 +1520,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             c0_hstraight
             refine wp_load_acc64 fscr 0 (by simp [hdr0]) hmFh0
               (by dsimp only [Arg.val]; simp) ?_
-            have hndNat : (BitVec.ofNat 64 nd).toNat = nd := lfk_bv64_ofNat_lt (by omega)
+            have hndNat : (BitVec.ofNat 64 nd).toNat = nd := cpc_bv64_ofNat_lt (by omega)
             refine wp_join_grp_m2 (ts := [])
               (fun _ mlJ2 => (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accJ1 ⋆
                 MatchFastF (some (fscr, htCap, htWs)) accJ1 F_rest) mlJ2)

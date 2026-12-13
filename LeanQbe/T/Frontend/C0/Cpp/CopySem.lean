@@ -12,6 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -38,8 +39,6 @@ and destructor `~T()`):
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -47,23 +46,23 @@ open LeanQbe.T.Frontend.C0
 /-! ## 1. Predicates, Metadata & Self-Comparison Detection -/
 
 /-- True iff `ci` is a copyable `.regHandle` RAII class (`needsDtor && hasCopyCtor`). -/
-def isCopyableRaiiRegHandle (ci : ClassInfo) : Bool :=
+public def isCopyableRaiiRegHandle (ci : ClassInfo) : Bool :=
   (ci.kind matches .regHandle _) && ci.needsDtor && ci.hasCopyCtor
 
 /-- True iff `ci` is a copy-assignable `.regHandle` RAII class (`needsDtor && hasCopyAssign`). -/
-def isCopyAssignableRaiiRegHandle (ci : ClassInfo) : Bool :=
+public def isCopyAssignableRaiiRegHandle (ci : ClassInfo) : Bool :=
   (ci.kind matches .regHandle _) && ci.needsDtor && ci.hasCopyAssign
 
 /-- True iff `c` is a user-defined (non-deleted, non-defaulted) copy constructor for `clsCanon`. -/
-def isUserCopyCtorDecl (clsCanon : String) (c : CtorDecl) : Bool :=
+public def isUserCopyCtorDecl (clsCanon : String) (c : CtorDecl) : Bool :=
   !c.isDeleted && !c.isDefaulted && isCopyCtorSig clsCanon c.params
 
 /-- True iff `a` is a user-defined (non-deleted, non-defaulted) copy assignment for `clsCanon`. -/
-def isUserCopyAssignDecl (sym : SymbolTable) (clsCanon : String) (a : AssignOpDecl) : Bool :=
+public def isUserCopyAssignDecl (sym : SymbolTable) (clsCanon : String) (a : AssignOpDecl) : Bool :=
   !a.isDeleted && !a.isDefaulted && a.param.ty.isRef && isCopyAssignParam sym clsCanon a.param
 
 /-- Copy constructor and copy assignment metadata for a copyable `.regHandle` RAII class. -/
-structure ClassCopySpec : Type where
+public structure ClassCopySpec : Type where
   clsCanon : String
   origCopyCtorMangled : Option String := none
   copyCtorValName : String
@@ -78,51 +77,16 @@ structure ClassCopySpec : Type where
   deriving Inhabited
 
 /-- Per-TU table of copyable `.regHandle` RAII classes and their field defaults. -/
-structure CopyTable : Type where
+public structure CopyTable : Type where
   specs : Std.HashMap String ClassCopySpec := {}
   fieldDefaults : Std.HashMap String (List (String × CppExpr)) := {}
   deriving Inhabited
 
-mutual
-  private partial def exprHasSelfNe : CppExpr → Bool
-    | .stdCall "__cpp_self_ne" [] [] => true
-    | .stdCall _ _ as | .call _ _ as | .ctorCall _ as | .tupleLit as => as.any exprHasSelfNe
-    | .callExpr c as | .methodCall c _ as | .arrowMethodCall c _ as =>
-      exprHasSelfNe c || as.any exprHasSelfNe
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .field s _ | .arrow s _ | .stdMove s | .optSome _ s | .expErr _ _ s =>
-      exprHasSelfNe s
-    | .expOk _ _ (some s) => exprHasSelfNe s
-    | .binary _ l r | .index l r | .spanMake _ l r => exprHasSelfNe l || exprHasSelfNe r
-    | .ternary c t f => exprHasSelfNe c || exprHasSelfNe t || exprHasSelfNe f
-    | _ => false
+private partial def exprHasSelfNe (e : CppExpr) : Bool :=
+  e == .stdCall "__cpp_self_ne" [] [] || AstMap.anyExprChildren exprHasSelfNe e
 
-  private partial def lvalHasSelfNe : CppLVal → Bool
-    | .var _ => false
-    | .deref p | .arrow p _ | .exprDot p _ => exprHasSelfNe p
-    | .index a i => exprHasSelfNe a || exprHasSelfNe i
-    | .dot b _ => lvalHasSelfNe b
-
-  private partial def stmtHasSelfNe : CppStmt → Bool
-    | .block ss => ss.any stmtHasSelfNe
-    | .decl _ _ (.expr e) | .autoDecl _ _ e | .structBindDecl _ _ _ e
-    | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _ => exprHasSelfNe e
-    | .decl _ _ (.ctorArgs as) | .ctorDecl _ _ as | .retStmt as => as.any exprHasSelfNe
-    | .assign lv _ rhs => lvalHasSelfNe lv || exprHasSelfNe rhs
-    | .incDec lv _ => lvalHasSelfNe lv
-    | .callStmt tgts _ _ as =>
-      tgts.any (fun | .lval lv => lvalHasSelfNe lv | _ => false) || as.any exprHasSelfNe
-    | .ifStmt c t e? => exprHasSelfNe c || stmtHasSelfNe t || (e?.any stmtHasSelfNe)
-    | .whileStmt c b | .doWhileStmt b c => exprHasSelfNe c || stmtHasSelfNe b
-    | .forStmt i? c? st? b =>
-      (i?.any stmtHasSelfNe) || (c?.any exprHasSelfNe) ||
-      (st?.any stmtHasSelfNe) || stmtHasSelfNe b
-    | .switchStmt sc arms =>
-      exprHasSelfNe sc || arms.any fun a =>
-        a.vals.any exprHasSelfNe || a.body.any stmtHasSelfNe
-    | .labelStmt _ inner => stmtHasSelfNe inner
-    | _ => false
-end
+private partial def stmtHasSelfNe (s : CppStmt) : Bool :=
+  AstMap.anyStmtChildren exprHasSelfNe (AstMap.anyLValExprs exprHasSelfNe) stmtHasSelfNe s
 
 /-! ## 2. Copy Spec Collection (`collectCopySpecs`) -/
 
@@ -135,7 +99,7 @@ private def transparentRegHandleBase? (sym : SymbolTable) (ci : ClassInfo) : Opt
 
 /-- Collect copy constructor and copy assignment specs for all copyable `.regHandle` RAII
 classes in `classes`. -/
-def collectCopySpecs (sym : SymbolTable) (classes : List ClassDecl) :
+public def collectCopySpecs (sym : SymbolTable) (classes : List ClassDecl) :
     Except String CopyTable := do
   let sortedClasses := (classes.toArray.qsort fun a b =>
     let da := ((sym.classes.get? a.name).map (·.ancestors.length)).getD 0
@@ -190,7 +154,7 @@ def collectCopySpecs (sym : SymbolTable) (classes : List ClassDecl) :
 
 /-- Refresh Pass-3 typechecked copy constructors and field defaults, and typecheck all user
 `operator=(const T &)` bodies with self-comparison shielding. -/
-def checkCopyAssignBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
+public def checkCopyAssignBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
     (ct : CopyTable) : Except String CopyTable := do
   let mut specs := ct.specs
   let mut fieldDefs := ct.fieldDefaults
@@ -270,45 +234,17 @@ mutual
       throw (s!"bare 'this' pointer is unsupported inside copy constructor/assignment " ++
         s!"of register-handle class '{cfg.clsCanon}' " ++
         "(use 'this->field', '*this', or 'this != &other')")
-    | .cast t s => pure (.cast t (← go s))
-    | .staticCast t s => pure (.staticCast t (← go s))
-    | .reinterpretCast t s => pure (.reinterpretCast t (← go s))
-    | .sizeofExpr s => pure (.sizeofExpr (← go s))
-    | .unary op s => pure (.unary op (← go s))
-    | .binary op l r => pure (.binary op (← go l) (← go r))
-    | .ternary c t f => pure (.ternary (← go c) (← go t) (← go f))
-    | .field b fld => pure (.field (← go b) fld)
-    | .arrow p fld => pure (.arrow (← go p) fld)
-    | .index a i => pure (.index (← go a) (← go i))
-    | .call fn isG as => pure (.call fn isG (← as.mapM go))
-    | .callExpr c as => pure (.callExpr (← go c) (← as.mapM go))
-    | .methodCall o m as => pure (.methodCall (← go o) m (← as.mapM go))
-    | .arrowMethodCall p m as => pure (.arrowMethodCall (← go p) m (← as.mapM go))
-    | .ctorCall ty as => pure (.ctorCall ty (← as.mapM go))
-    | .stdMove s => pure (.stdMove (← go s))
-    | .stdCall fn ts as => pure (.stdCall fn ts (← as.mapM go))
-    | .optSome t? v => pure (.optSome t? (← go v))
-    | .expOk o? e? v? => pure (.expOk o? e? (← v?.mapM go))
-    | .expErr o? e? v => pure (.expErr o? e? (← go v))
-    | .spanMake t? p n => pure (.spanMake t? (← go p) (← go n))
-    | .tupleLit es => pure (.tupleLit (← es.mapM go))
-    | other => pure other
+    | other => AstMap.mapExprChildrenM go other
 
   private partial def rewriteCopyHelperLVal (cfg : CopyRewriteCfg)
       (shadowed : Std.HashSet String) (lv : CppLVal) : Except String CppLVal := do
-    let ge := rewriteCopyHelperExpr cfg shadowed
-    let gl := rewriteCopyHelperLVal cfg shadowed
     match lv with
     | .var nm =>
-      if nm == cfg.otherOrig && !shadowed.contains nm then pure (.var cfg.otherNew)
-      else pure (.var nm)
+      pure (.var (if nm == cfg.otherOrig && !shadowed.contains nm then cfg.otherNew else nm))
     | .deref .thisExpr => pure (.var cfg.thisVar)
     | .arrow .thisExpr fld => pure (.dot (.var cfg.thisVar) fld)
-    | .deref p => pure (.deref (← ge p))
-    | .arrow p fld => pure (.arrow (← ge p) fld)
-    | .index a i => pure (.index (← ge a) (← ge i))
-    | .dot b fld => pure (.dot (← gl b) fld)
-    | .exprDot b fld => pure (.exprDot (← ge b) fld)
+    | .dot b fld => pure (.dot (← rewriteCopyHelperLVal cfg shadowed b) fld)
+    | other => AstMap.mapLValExprsM (rewriteCopyHelperExpr cfg shadowed) other
 
   private partial def rewriteCopyHelperStmtList (cfg : CopyRewriteCfg)
       (shadowed0 : Std.HashSet String) (ss : List CppStmt) : Except String (List CppStmt) := do
@@ -615,19 +551,9 @@ private def isOwnedTransferTempVar (nm : String) : Bool :=
   nm.startsWith "__cpp_mv_sub_" || nm.startsWith "__cpp_mv_arhs_" ||
   nm.startsWith "__cp_tern_" || nm.startsWith "__cp_vo_"
 
-private partial def exprRootVar? : CppExpr → Option String
-  | .var nm => some nm
-  | .field b _ => exprRootVar? b
-  | _ => none
-
-private partial def lvalRootVar? : CppLVal → Option String
-  | .var nm => some nm
-  | .dot b _ => lvalRootVar? b
-  | _ => none
-
 private def sharesRootVar (lv : CppLVal) (e : CppExpr) : Bool :=
-  match lvalRootVar? lv, exprRootVar? e with
-  | some a, some b => a == b
+  match (collectCppLValChain lv []).1, (collectCppFieldChain e []).1 with
+  | .var a, .var b => a == b
   | _, _ => false
 
 private def isCopyableValExprLVal (st : CopyLowerState) (e : CppExpr) : Bool :=
@@ -1014,14 +940,8 @@ mutual
     | .tupleLit es => pure (.tupleLit (← es.mapM (lowerCopyExpr false)))
     | other => pure other
 
-  private partial def lowerCopyLVal (lv : CppLVal) : CopyLowerM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← lowerCopyExpr false p))
-    | .arrow p fld => pure (.arrow (← lowerCopyExpr false p) fld)
-    | .index a i => pure (.index (← lowerCopyExpr false a) (← lowerCopyExpr false i))
-    | .dot b fld => pure (.dot (← lowerCopyLVal b) fld)
-    | .exprDot b fld => pure (.exprDot (← lowerCopyExpr false b) fld)
+  private partial def lowerCopyLVal (lv : CppLVal) : CopyLowerM CppLVal :=
+    AstMap.mapLValExprsM (lowerCopyExpr false) lv
 
   private partial def lowerCopyStmtList (stmts : List CppStmt) : CopyLowerM (List CppStmt) := do
     modify fun st => { st with lastMarkDead? := none }
@@ -1430,7 +1350,7 @@ private def lowerCopyBody (sym : SymbolTable) (ct : CopyTable)
 /-- Synthesize `<cls>__copy_ctor__val`, `<cls>__copy_assign__val`, and `<cls>__copy_assign__mem`
 helpers and lower all copy sites across `unit0`. Runs after `MoveSem` and before Pass 4
 (`insertRaiiDtors`). No-op when `ct.specs` is empty. -/
-def synthesizeAndLowerCopies (sym0 : SymbolTable) (ct : CopyTable) (unit0 : CppUnit) :
+public def synthesizeAndLowerCopies (sym0 : SymbolTable) (ct : CopyTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   if ct.specs.isEmpty then
     return (unit0, sym0)

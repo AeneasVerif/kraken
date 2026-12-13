@@ -22,6 +22,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ushr
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ashr
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_mul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_clz
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Segment Certificate & Module Soundness Hub for `OpsShiftMul` (`Proofs.OpsShiftMul`)
@@ -54,11 +55,6 @@ public abbrev deps : List SpecEntry := opsShiftMulExternSpecTable
 /-- Signature list of `Spec.OpsShiftMul.specs` matches `Src.OpsShiftMul.fns` 1-to-1. -/
 public theorem specs_sigs :
     Spec.OpsShiftMul.specs.map SpecEntry.sig = Src.OpsShiftMul.fns.map Fn.sig := rfl
-
-private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
-    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
-    Γ.Has nm sp ∧ Γ.Sat es :=
-  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
 
 /-- Canonical segment certificate for `Bitblast.Src.OpsShiftMul` (`12` functions, `8` externs). -/
 public theorem cert :
@@ -134,7 +130,7 @@ private theorem opsShiftMulFns_nodup : (opsShiftMulModule.fns.map Fn.name).Nodup
   exact (List.nodup_append.mp (Module.namesNodup_of_checkNamesNodup hchk.1)).1
 
 /-- Row-lookup helper into the closed `20`-row `opsShiftMulEnv`. -/
-public theorem opsShiftMulEnv_row_at (i : Nat) (e : SpecEntry)
+private theorem opsShiftMulEnv_row_at (i : Nat) (e : SpecEntry)
     (hi : opsShiftMulSpecTable[i]? = some e := by rfl)
     (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
       intro _ _ _ _ h; exact h) :
@@ -143,7 +139,7 @@ public theorem opsShiftMulEnv_row_at (i : Nat) (e : SpecEntry)
     Env.ofTable_of_mem (List.mem_of_getElem? hi) opsShiftMulSpecTable_nodup (hno xs m Q X h)
 
 /-- All `12` C0 functions of `opsShiftMulModule` implement `opsShiftMulSpecTable`. -/
-public theorem opsShiftMul_tableImpl :
+private theorem opsShiftMul_tableImpl :
     TableImpl opsShiftMulEnv opsShiftMulModule.fns opsShiftMulSpecTable := by
   have hSatExt : opsShiftMulEnv.Sat deps := Env.Sat.right opsShiftMulEnv_sat
   have hSatOwn : opsShiftMulEnv.Sat Spec.OpsShiftMul.specs := by

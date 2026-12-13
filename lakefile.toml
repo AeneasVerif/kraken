@@ -566,6 +566,7 @@ globs = [
   "LeanQbe.T.Native.InterpCodecBytes",
   "LeanQbe.T.Native.InterpVM",
   "LeanQbe.T.Native.NatBytes",
+  "LeanQbe.T.Native.NatBytesCore",
   "LeanQbe.T.Native.Portable",
   "LeanQbe.T.Native.Spec",
   "LeanQbe.T.NvKit.InterpPin",

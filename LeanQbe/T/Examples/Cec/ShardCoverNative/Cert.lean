@@ -61,8 +61,12 @@ public theorem trimWitness_callSpec :
   qbeCallSpec_ro3 (body := checkTrimWitnessBody)
     (by simp [shardCoverUnit, shardCoverMod, shardCoverFns, checkTrimWitnessFn])
     fun ins p0 p1 p2 b0 b1 b2 inRest m Q _ hb0 hb1 hb2 _ hnw0 hnw1 hnw2 hLen0 hLen1 hLen2 hm' hQ =>
-      ⟨b0, b1, b2, arenaMem inRest, hLen0, hLen1, hLen2, by omega, by omega, by omega, hm',
-        fun r hr hok => hQ r m ⟨hr, fun hr1 _ => by rw [← hb0, ← hb1, ← hb2]; exact hok hr1⟩⟩
+      by
+        change shardCoverEnv "check_trim_witness" _ _ _ _ _ _
+        rw [shardCoverEnv_trim]
+        exact ⟨b0, b1, b2, arenaMem inRest, hLen0, hLen1, hLen2,
+          by omega, by omega, by omega, hm',
+          fun r hr hok => hQ r m ⟨hr, fun hr1 _ => by rw [← hb0, ← hb1, ← hb2]; exact hok hr1⟩⟩
 
 /-- Arch-free `NativeProc` for `check_trim_witness`. -/
 @[expose] def trimWitnessProc : NativeProc where
@@ -102,8 +106,10 @@ public theorem maskCover_callSpec (covCap : Nat := cecMaxOut) :
       (maskCoverAbi covCap) (maskCoverDom covCap) maskCoverPost :=
   qbeCallSpec_ro1_scr1 (body := checkMaskCoverBody)
     (by simp [shardCoverUnit, shardCoverMod, shardCoverFns, checkMaskCoverFn])
-    fun ins p0 p1 b0 b1 inRest m Q _ hb0 hnw0 hnw1 hLen0 hLen1 hm' hQ =>
-      ⟨b0, arenaMem inRest, hLen0, by omega, by omega, hm',
+    fun ins p0 p1 b0 b1 inRest m Q _ hb0 hnw0 hnw1 hLen0 hLen1 hm' hQ => by
+      change shardCoverEnv "check_mask_cover" _ _ _ _ _ _
+      rw [shardCoverEnv_cover]
+      exact ⟨b0, arenaMem inRest, hLen0, by omega, by omega, hm',
         fun r m' hr hok _ => hQ r m' ⟨hr, fun hr1 _ => by rw [← hb0]; exact hok hr1⟩⟩
 
 /-- Arch-free `NativeProc` for `check_mask_cover` with scratch capacity `covCap`. -/

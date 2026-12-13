@@ -673,7 +673,8 @@ u64 lk_c0_marshal_prod_nat_nat(C0MultiHeap *mh, u64 rc, u8 *out_buf, u64 out_len
   return prod;
 }
 
-/* Kernel Expr.lit (Literal.natVal nat_obj) builder with ground Expr.Data (bits 40..63 = 0). */
+/* Kernel Expr.lit (Literal.natVal nat_obj) builder with exact Lean 4.37.0 Expr.Data
+ * (approxDepth = 0, bits 40..63 = 0 ground, low 32 bits = mixHash(3, UInt64.ofNat n)). */
 u64 lk_c0_marshal_expr_nat_lit(C0MultiHeap *mh, u64 nat_obj) {
   u64 lit = c0_mheap_malloc(mh, 16ULL);
   if (lit == 0ULL) {
@@ -684,11 +685,25 @@ u64 lk_c0_marshal_expr_nat_lit(C0MultiHeap *mh, u64 nat_obj) {
     c0_mheap_free(mh, lit);
     return 0ULL;
   }
+  u64 low64 = 0ULL;
+  if ((nat_obj & LK_H_SCALAR_MASK) != 0ULL) {
+    low64 = nat_obj >> 1ULL;
+  } else if (nat_obj != 0ULL) {
+    LkHookMpz *mp = (LkHookMpz *)nat_obj;
+    if (mp->m_header.m_tag == LK_H_TAG_MPZ && mp->mp_size > 0 && (u64)mp->mp_d != 0ULL) {
+      low64 = mp->mp_d[0];
+    }
+  }
+  u64 m = 0xC6A4A7935BD1E995ULL;
+  u64 k = low64 * m;
+  k = k ^ (k >> 47ULL);
+  k = k ^ m;
+  u64 h = (3ULL ^ k) * m;
   *(u64 *)lit = 1ULL | (16ULL << 32ULL) | (1ULL << 48ULL) | (((u64)LK_H_LIT_NAT) << 56ULL);
   *(u64 *)(lit + 8ULL) = nat_obj;
   *(u64 *)ex = 1ULL | (24ULL << 32ULL) | (1ULL << 48ULL) | (((u64)LK_H_EXPR_LIT) << 56ULL);
   *(u64 *)(ex + 8ULL) = lit;
-  *(u64 *)(ex + 16ULL) = 0x0000000100000001ULL;
+  *(u64 *)(ex + 16ULL) = h & 0xFFFFFFFFULL;
   return ex;
 }
 "

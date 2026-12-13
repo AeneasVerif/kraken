@@ -1014,36 +1014,36 @@ public theorem natBin_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
       (natBin rt₁ op resW a₁ b₁ fast₁) (natBin rt₂ op resW a₂ b₂ fast₂) :=
   tagBin_sim "lcnf_nat_slow" (natOpCode op) resW hrt ha hb hfast
 private theorem natCmpFast_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
-    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (op : String) (o : CmpOp)
+    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (code : Nat) (o : CmpOp)
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂) (hb : ArgSim P n₁ n₂ b₁ b₂) :
     CPS1Sim noPanic P n₁ n₂
-      (natBin rt₁ op 8 a₁ b₁
+      (tagBin rt₁ "lcnf_nat_slow" code 8 a₁ b₁
         (fun _ j => cmpOp o 64 a₁ b₁ fun c => boolToU8 c fun r => pure (j r)))
-      (natBin rt₂ op 8 a₂ b₂
+      (tagBin rt₂ "lcnf_nat_slow" code 8 a₂ b₂
         (fun _ j => cmpOp o 64 a₂ b₂ fun c => boolToU8 c fun r => pure (j r))) :=
-  natBin_sim op 8 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA _ hl _ =>
+  tagBin_sim "lcnf_nat_slow" code 8 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA _ hl _ =>
     toJump (CPS1Sim.bind (cmpOp_sim o 64 (hA ha) (hA hb)) fun _ _ _ _ _ _ _ _ _ hc =>
       boolToU8_sim hc) hl
 private theorem natDivModFast_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
-    {rt₁ rt₂ a₁ a₂ b₁ b₂ z₁ z₂ : LArg} (op : String) (code : OpCode [i64, i64] [i64])
+    {rt₁ rt₂ a₁ a₂ b₁ b₂ z₁ z₂ : LArg} (code : Nat) (opCode : OpCode [i64, i64] [i64])
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂)
     (hb : ArgSim P n₁ n₂ b₁ b₂) (hz : ArgSim P n₁ n₂ z₁ z₂) : CPS1Sim noPanic P n₁ n₂
-      (natBin rt₁ op 64 a₁ b₁ (fun _ j =>
+      (tagBin rt₁ "lcnf_nat_slow" code 64 a₁ b₁ (fun _ j =>
         lshr64 b₁ (imm64 1) fun y => cmpOp .eq 64 y (imm64 0) fun z => do
           let e ← lshr64 a₁ (imm64 1) fun x =>
-            LeanLCNF.op1 i64 code [x, y] fun q => boxSmall q fun r => pure (j r)
+            LeanLCNF.op1 i64 opCode [x, y] fun q => boxSmall q fun r => pure (j r)
           pure (.jnz z (j z₁) e)))
-      (natBin rt₂ op 64 a₂ b₂ (fun _ j =>
+      (tagBin rt₂ "lcnf_nat_slow" code 64 a₂ b₂ (fun _ j =>
         lshr64 b₂ (imm64 1) fun y => cmpOp .eq 64 y (imm64 0) fun z => do
           let e ← lshr64 a₂ (imm64 1) fun x =>
-            LeanLCNF.op1 i64 code [x, y] fun q => boxSmall q fun r => pure (j r)
+            LeanLCNF.op1 i64 opCode [x, y] fun q => boxSmall q fun r => pure (j r)
           pure (.jnz z (j z₂) e))) := by
-  refine natBin_sim op 64 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_
+  refine tagBin_sim "lcnf_nat_slow" code 64 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_
   apply lshr64_sim (hA₁ hb) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hy
   apply cmpOp_sim .eq 64 hy (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hcz
   refine LMSim.bind_jnz_right hcz (jump_wp (hL₃ (hL₂ hl)) (ArgsSim.one (hA₃ (hA₂ (hA₁ hz))))) ?_
   exact toJump (CPS1Sim.bind (lshr64_sim (hA₃ (hA₂ (hA₁ ha))) (imm64_sim ..)) fun _ _ _ _ _ _ _ hA₄
-    _ hx => CPS1Sim.bind (op1_sim i64 code (ArgsSim.two hx (hA₄ (hA₃ hy)))) fun _ _ _ _ _ _ _ _ _
+    _ hx => CPS1Sim.bind (op1_sim i64 opCode (ArgsSim.two hx (hA₄ (hA₃ hy)))) fun _ _ _ _ _ _ _ _ _
       hqv => boxSmall_sim hqv) (hL₃ (hL₂ hl))
 public theorem lm_dite {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {Q : Prop} [Decidable Q]
     {t₁ t₂ : Q → LM LExpr} {e₁ e₂ : ¬ Q → LM LExpr}
@@ -1053,24 +1053,6 @@ public theorem lm_dite {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {Q : Pro
   by_cases h : Q
   · simp only [h, ↓reduceDIte]; exact ht h
   · simp only [h, ↓reduceDIte]; exact he h
-
-private theorem dite_hd {α : Type} {f : List String → α} {x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (y :: tl)) h else f (x :: tl)) =
-      f (x :: tl) := if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_hd2 {α : Type} {f : List String → α} {a x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (a :: y :: tl)) h
-     else f (a :: x :: tl)) = f (a :: x :: tl) :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_hd3 {α : Type} {f : List String → α} {a b x y : String} {tl : List String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f (a :: b :: y :: tl)) h
-     else f (a :: b :: x :: tl)) = f (a :: b :: x :: tl) :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_f2 {α : Type} {f : String → String → α} {x y b : String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f y b) h else f x b) = f x b :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
-private theorem dite_f2r {α : Type} {f : String → String → α} {a x y : String} :
-    (if h : x = y then Eq.ndrec_symm (motive := fun _ => α) (f a y) h else f a x) = f a x :=
-  if h : x = y then by subst h; exact dite_eq_left rfl else dite_eq_right h
 
 section ArgsDispatch
 variable {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
@@ -1082,9 +1064,6 @@ private theorem Sim.out {m₁ m₂ : LM LExpr} (h : Sim noPanic P n₁ n₂ m₁
     LMSim noPanic P n₁ n₂ m₁ m₂ := h trivial
 private theorem Sim.lf {msg : String} {y : LM LExpr} :
     Sim noPanic P n₁ n₂ (LeanLCNF.lfail msg) y := fun _ => LMSim.lfail msg y
-private theorem eqSim {α : Type} [DecidableEq α] (f₁ f₂ : α → LM LExpr) (x s : α)
-    (ht : Sim noPanic P n₁ n₂ (f₁ s) (f₂ s)) (he : x ≠ s → Sim noPanic P n₁ n₂ (f₁ x) (f₂ x)) :
-    Sim noPanic P n₁ n₂ (f₁ x) (f₂ x) := if h : x = s then h ▸ ht else he h
 section
 variable {f₁ f₂ : List LArg → LM LExpr} {as₁ as₂ : List LArg}
 private theorem by_args_nil (hc : ∀ a t y, Sim noPanic P n₁ n₂ (f₁ (a :: t)) y)
@@ -1179,117 +1158,117 @@ public theorem natPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {rt₁ rt₂ : LArg} (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (natPrim rt₁ op as₁) (natPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (natPrim rt₁ · as₁ k₁) (natPrim rt₂ · as₂ k₂) op
-  refine g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "div" ?_ fun _ =>
-    g "mod" ?_ fun _ => g "decEq" ?_ fun _ => g "beq" ?_ fun _ => g "decLt" ?_ fun _ =>
-    g "blt" ?_ fun _ => g "decLe" ?_ fun _ => g "ble" ?_ fun _ => g "shiftRight" ?_ fun _ =>
-    g "land" ?_ fun _ => g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "shiftLeft" ?_ fun _ =>
-    g "pred" ?_ fun _ => g "pow" ?_ fun _ => g "gcd" ?_ fun _ => g "log2" ?_ fun _ =>
-    g "reprFast" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
-        natPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
-      unfold natPrim.match_1; simp only [*, dite_false]
-    unfold natPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
-    refine natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
-    apply sub64_sim (hA₁ ha) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hs
-    apply add64_sim hs (hA₂ (hA₁ hb)); intro _ _ _ _ _ _ _ hA₃ hL₃ hr
-    apply cmpOp_sim .ult 64 hr (hA₃ (hA₂ (hA₁ hb))); intro P₄ w₁ w₂ _ _ _ _ hA₄ hL₄ hovf
-    exact LMSim.bind_jnz_left hovf
-      (hSlow P₄ w₁ w₂ (by omega) (by omega)
-        (fun h => hA₄ (hA₃ (hA₂ h))) (fun h => hL₄ (hL₃ (hL₂ h))))
-      (jump_wp (hL₄ (hL₃ (hL₂ hl))) (ArgsSim.one (hA₄ hr)))
-  · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
-    refine natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_) hk
-    apply cmpOp_sim .ult 64 (hA₁ ha) (hA₁ hb); intro _ _ _ _ _ _ _ hA₂ hL₂ hlt
-    exact LMSim.bind_jnz_right hlt (jump_wp (hL₂ hl) (ArgsSim.one (imm64_sim ..)))
-      (toJump (CPS1Sim.bind (sub64_sim (hA₂ (hA₁ ha)) (hA₂ (hA₁ hb))) fun _ _ _ _ _ _ _ _ _ hd =>
-        add64_sim hd (imm64_sim ..)) (hL₂ hl))
-  · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
-    refine natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
-    apply lshr64_sim (hA₁ ha) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hx
-    apply lshr64_sim (hA₂ (hA₁ hb)) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hy
-    refine op2_sim i64 i64 (.umulw 64) (ArgsSim.two (hA₃ hx) hy)
-      fun _ _ _ _ _ _ _ _ _ hA₄ hL₄ hlo hhi => ?_
-    apply lshr64_sim hlo (imm64_sim ..); intro _ _ _ _ _ _ _ hA₅ hL₅ htop
-    apply or64_sim (hA₅ hhi) htop; intro _ _ _ _ _ _ _ hA₆ hL₆ hbad
-    apply cmpOp_sim .ne 64 hbad (imm64_sim ..); intro P₇ _ _ _ _ _ _ hA₇ hL₇ hovf
-    exact LMSim.bind_jnz_swap hovf
-      (toJump (boxSmall_sim (hA₇ (hA₆ (hA₅ hlo)))) (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ hl)))))))
-      fun k₁' k₂' hk₁' hk₂' => hSlow P₇ k₁' k₂' (by omega) (by omega)
-        (fun h => (hA₇ (hA₆ (hA₅ (hA₄ (hA₃ (hA₂ h)))))).le hk₁' hk₂')
-        (fun h => (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ h)))))).le hk₁' hk₂')
-  · exact Sim.mk (natDivModFast_sim _ (.udiv 64) hrt ‹_› ‹_› (imm64_sim ..) hk)
-  · rename_i ha _ _ _ _ hb; exact Sim.mk (natDivModFast_sim _ (.urem 64) hrt ha hb ha hk)
-  rotate_left 6
-  · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
-    refine natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_) hk
-    apply lshr64_sim (hA₁ hb) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hy
-    apply cmpOp_sim .ult 64 hy (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hok
-    exact LMSim.bind_jnz_left hok
-      (toJump (CPS1Sim.bind (add64_sim (hA₃ hy) (imm64_sim ..)) fun _ _ _ _ _ _ _ hA₄ _ hy1 =>
-        CPS1Sim.bind (lshr64_sim (hA₄ (hA₃ (hA₂ (hA₁ ha)))) hy1) fun _ _ _ _ _ _ _ _ _ hx =>
-          boxSmall_sim hx) (hL₃ (hL₂ hl)))
-      (jump_wp (hL₃ (hL₂ hl)) (ArgsSim.one (imm64_sim ..)))
-  · rename_i ha _ _ _ _ hb
-    exact Sim.mk (natBin_sim _ 64 hrt ha hb
-      (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => toJump (and64_sim (hA₁ ha) (hA₁ hb)) hl) hk)
-  · rename_i ha _ _ _ _ hb
-    exact Sim.mk (natBin_sim _ 64 hrt ha hb
-      (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => toJump (or64_sim (hA₁ ha) (hA₁ hb)) hl) hk)
-  · rename_i ha _ _ _ _ hb
-    exact Sim.mk (natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ =>
-      toJump (CPS1Sim.bind (op1_sim i64 (.xor i64) (ArgsSim.two (hA₁ ha) (hA₁ hb)))
-        fun _ _ _ _ _ _ _ _ _ hx => or64_sim hx (imm64_sim ..)) hl) hk)
-  · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
-    refine natBin_sim _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
-    apply lshr64_sim (hA₁ hb) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hy
-    apply cmpOp_sim .ult 64 hy (imm64_sim ..); intro P₃ _ _ _ _ _ _ hA₃ hL₃ hok
-    apply LMSim.bind_jnz hok
-    · apply lshr64_sim (hA₃ (hA₂ (hA₁ ha))) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₄ hL₄ hx
-      apply shl64_sim hx (hA₄ (hA₃ hy)); intro _ _ _ _ _ _ _ hA₅ hL₅ hz
-      apply lshr64_sim hz (hA₅ (hA₄ (hA₃ hy))); intro _ _ _ _ _ _ _ hA₆ hL₆ hx'
-      apply cmpOp_sim .eq 64 hx' (hA₆ (hA₅ hx)); intro _ _ _ _ _ _ _ hA₇ hL₇ hok1
-      apply lshr64_sim (hA₇ (hA₆ hz)) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₈ hL₈ htop
-      apply cmpOp_sim .eq 64 htop (imm64_sim ..); intro P₉ c₁' c₂' _ _ _ _ hA₉ hL₉ hok2
-      intro _ _ hrun; rw [lm_bind_run] at hrun; rcases hrun with ⟨bx₁, d₁', hbx₁, hr1⟩
-      obtain ⟨hd₁', bx₂, d₂', hbx₂, hd₂', hwpbx⟩ :=
-        toJump (boxSmall_sim (hA₉ (hA₈ (hA₇ (hA₆ hz)))))
-          (hL₉ (hL₈ (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ hl)))))))) hbx₁
-      have hSl (u₁ u₂ : Nat) (hu₁ : c₁' ≤ u₁) (hu₂ : c₂' ≤ u₂) : LMSim noPanic P₉ u₁ u₂ _ _ :=
-        hSlow P₉ u₁ u₂ (by omega) (by omega)
-          (fun h => (hA₉ (hA₈ (hA₇ (hA₆ (hA₅ (hA₄ (hA₃ (hA₂ h)))))))).le hu₁ hu₂)
-          (fun h => (hL₉ (hL₈ (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ h)))))))).le hu₁ hu₂)
-      obtain ⟨hg₁', e₂, g₂', he₂, hg₂', hwp⟩ :=
-        lm_bind2_sim hd₁' hd₂' (hSl d₁' d₂' hd₁' hd₂')
-          (fun f₁' f₂' hf₁' hf₂' => hSl f₁' f₂' (Nat.le_trans hd₁' hf₁') (Nat.le_trans hd₂' hf₂'))
-          (fun _ _ _ _ hwps1 hwps2 => jnz_wp (hA₉ (hA₈ hok1)) (jnz_wp hok2 hwpbx hwps1) hwps2) hr1
-      exact ⟨hg₁', e₂, g₂', by rw [lm_bind_run]; exact ⟨bx₂, d₂', hbx₂, he₂⟩, hg₂', hwp⟩
-    · exact fun m₁ m₂ hm₁ hm₂ => hSlow P₃ m₁ m₂ (by omega) (by omega)
-        (fun h => (hA₃ (hA₂ h)).le hm₁ hm₂) (fun h => (hL₃ (hL₂ h)).le hm₁ hm₂)
-  · rename_i ha; refine Sim.mk ?_
-    refine CPS1Sim.bind (isScalarObj_sim ha) (fun _ _ _ _ _ _ _ hA₁ _ hs =>
-      withJoin1_sim i64 fun _ _ _ _ _ _ _ hA₂ _ hl => ?_) hk
-    refine LMSim.bind_jnz_swap (hA₂ hs)
-      (toJump (rtCall1_sim "lcnf_nat_slow" 64 (hA₂ (hA₁ hrt))
-        (ArgsSim.three (imm64_sim ..) (hA₂ (hA₁ ha)) (imm64_sim ..))) hl)
-      fun u₁ u₂ hu₁ hu₂ => ?_
-    have ha' := (hA₂ (hA₁ ha)).le hu₁ hu₂; have hl' := hl.le hu₁ hu₂
-    apply cmpOp_sim .eq 64 ha' (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hz
-    exact LMSim.bind_jnz_right hz (jump_wp (hL₃ hl') (ArgsSim.one (imm64_sim ..)))
-      (toJump (sub64_sim (hA₃ ha') (imm64_sim ..)) (hL₃ hl'))
-  all_goals first
-    | exact Sim.mk (natCmpFast_sim _ _ hrt ‹_› ‹_› hk)
-    | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-       repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
+  intro k₁ k₂ hk; apply Sim.out; unfold natPrim
+  cases parseNatOp? op with
+  | none => exact Sim.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag
+    all_goals revert has
+    all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+    all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
+    all_goals dsimp only [natPrimOp?]
+    · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
+      refine tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb
+        (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
+      apply sub64_sim (hA₁ ha) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hs
+      apply add64_sim hs (hA₂ (hA₁ hb)); intro _ _ _ _ _ _ _ hA₃ hL₃ hr
+      apply cmpOp_sim .ult 64 hr (hA₃ (hA₂ (hA₁ hb))); intro P₄ w₁ w₂ _ _ _ _ hA₄ hL₄ hovf
+      exact LMSim.bind_jnz_left hovf
+        (hSlow P₄ w₁ w₂ (by omega) (by omega)
+          (fun h => hA₄ (hA₃ (hA₂ h))) (fun h => hL₄ (hL₃ (hL₂ h))))
+        (jump_wp (hL₄ (hL₃ (hL₂ hl))) (ArgsSim.one (hA₄ hr)))
+    · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
+      refine tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_) hk
+      apply cmpOp_sim .ult 64 (hA₁ ha) (hA₁ hb); intro _ _ _ _ _ _ _ hA₂ hL₂ hlt
+      exact LMSim.bind_jnz_right hlt (jump_wp (hL₂ hl) (ArgsSim.one (imm64_sim ..)))
+        (toJump (CPS1Sim.bind (sub64_sim (hA₂ (hA₁ ha)) (hA₂ (hA₁ hb))) fun _ _ _ _ _ _ _ _ _ hd =>
+          add64_sim hd (imm64_sim ..)) (hL₂ hl))
+    · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
+      refine tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb
+        (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
+      apply lshr64_sim (hA₁ ha) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hx
+      apply lshr64_sim (hA₂ (hA₁ hb)) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hy
+      refine op2_sim i64 i64 (.umulw 64) (ArgsSim.two (hA₃ hx) hy)
+        fun _ _ _ _ _ _ _ _ _ hA₄ hL₄ hlo hhi => ?_
+      apply lshr64_sim hlo (imm64_sim ..); intro _ _ _ _ _ _ _ hA₅ hL₅ htop
+      apply or64_sim (hA₅ hhi) htop; intro _ _ _ _ _ _ _ hA₆ hL₆ hbad
+      apply cmpOp_sim .ne 64 hbad (imm64_sim ..); intro P₇ _ _ _ _ _ _ hA₇ hL₇ hovf
+      exact LMSim.bind_jnz_swap hovf
+        (toJump (boxSmall_sim (hA₇ (hA₆ (hA₅ hlo)))) (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ hl)))))))
+        fun k₁' k₂' hk₁' hk₂' => hSlow P₇ k₁' k₂' (by omega) (by omega)
+          (fun h => (hA₇ (hA₆ (hA₅ (hA₄ (hA₃ (hA₂ h)))))).le hk₁' hk₂')
+          (fun h => (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ h)))))).le hk₁' hk₂')
+    · exact Sim.mk (natDivModFast_sim _ (.udiv 64) hrt ‹_› ‹_› (imm64_sim ..) hk)
+    · rename_i ha _ _ _ _ hb; exact Sim.mk (natDivModFast_sim _ (.urem 64) hrt ha hb ha hk)
+    · exact Sim.mk (natCmpFast_sim _ .eq hrt ‹_› ‹_› hk)
+    · exact Sim.mk (natCmpFast_sim _ .ult hrt ‹_› ‹_› hk)
+    · exact Sim.mk (natCmpFast_sim _ .ule hrt ‹_› ‹_› hk)
+    · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
+      refine tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => ?_) hk
+      apply lshr64_sim (hA₁ hb) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hy
+      apply cmpOp_sim .ult 64 hy (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hok
+      exact LMSim.bind_jnz_left hok
+        (toJump (CPS1Sim.bind (add64_sim (hA₃ hy) (imm64_sim ..)) fun _ _ _ _ _ _ _ hA₄ _ hy1 =>
+          CPS1Sim.bind (lshr64_sim (hA₄ (hA₃ (hA₂ (hA₁ ha)))) hy1) fun _ _ _ _ _ _ _ _ _ hx =>
+            boxSmall_sim hx) (hL₃ (hL₂ hl)))
+        (jump_wp (hL₃ (hL₂ hl)) (ArgsSim.one (imm64_sim ..)))
+    · rename_i ha _ _ _ _ hb; refine Sim.mk ?_
+      refine tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb
+        (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl hSlow => ?_) hk
+      apply lshr64_sim (hA₁ hb) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₂ hL₂ hy
+      apply cmpOp_sim .ult 64 hy (imm64_sim ..); intro P₃ _ _ _ _ _ _ hA₃ hL₃ hok
+      apply LMSim.bind_jnz hok
+      · apply lshr64_sim (hA₃ (hA₂ (hA₁ ha))) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₄ hL₄ hx
+        apply shl64_sim hx (hA₄ (hA₃ hy)); intro _ _ _ _ _ _ _ hA₅ hL₅ hz
+        apply lshr64_sim hz (hA₅ (hA₄ (hA₃ hy))); intro _ _ _ _ _ _ _ hA₆ hL₆ hx'
+        apply cmpOp_sim .eq 64 hx' (hA₆ (hA₅ hx)); intro _ _ _ _ _ _ _ hA₇ hL₇ hok1
+        apply lshr64_sim (hA₇ (hA₆ hz)) (imm64_sim ..); intro _ _ _ _ _ _ _ hA₈ hL₈ htop
+        apply cmpOp_sim .eq 64 htop (imm64_sim ..); intro P₉ c₁' c₂' _ _ _ _ hA₉ hL₉ hok2
+        intro _ _ hrun; rw [lm_bind_run] at hrun; rcases hrun with ⟨bx₁, d₁', hbx₁, hr1⟩
+        obtain ⟨hd₁', bx₂, d₂', hbx₂, hd₂', hwpbx⟩ :=
+          toJump (boxSmall_sim (hA₉ (hA₈ (hA₇ (hA₆ hz)))))
+            (hL₉ (hL₈ (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ hl)))))))) hbx₁
+        have hSl (u₁ u₂ : Nat) (hu₁ : c₁' ≤ u₁) (hu₂ : c₂' ≤ u₂) : LMSim noPanic P₉ u₁ u₂ _ _ :=
+          hSlow P₉ u₁ u₂ (by omega) (by omega)
+            (fun h => (hA₉ (hA₈ (hA₇ (hA₆ (hA₅ (hA₄ (hA₃ (hA₂ h)))))))).le hu₁ hu₂)
+            (fun h => (hL₉ (hL₈ (hL₇ (hL₆ (hL₅ (hL₄ (hL₃ (hL₂ h)))))))).le hu₁ hu₂)
+        obtain ⟨hg₁', e₂, g₂', he₂, hg₂', hwp⟩ :=
+          lm_bind2_sim hd₁' hd₂' (hSl d₁' d₂' hd₁' hd₂')
+            (fun f₁' f₂' hf₁' hf₂' => hSl f₁' f₂' (Nat.le_trans hd₁' hf₁') (Nat.le_trans hd₂' hf₂'))
+            (fun _ _ _ _ hwps1 hwps2 => jnz_wp (hA₉ (hA₈ hok1)) (jnz_wp hok2 hwpbx hwps1) hwps2) hr1
+        exact ⟨hg₁', e₂, g₂', by rw [lm_bind_run]; exact ⟨bx₂, d₂', hbx₂, he₂⟩, hg₂', hwp⟩
+      · exact fun m₁ m₂ hm₁ hm₂ => hSlow P₃ m₁ m₂ (by omega) (by omega)
+          (fun h => (hA₃ (hA₂ h)).le hm₁ hm₂) (fun h => (hL₃ (hL₂ h)).le hm₁ hm₂)
+    · rename_i ha _ _ _ _ hb
+      exact Sim.mk (tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb
+        (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => toJump (and64_sim (hA₁ ha) (hA₁ hb)) hl) hk)
+    · rename_i ha _ _ _ _ hb
+      exact Sim.mk (tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb
+        (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ => toJump (or64_sim (hA₁ ha) (hA₁ hb)) hl) hk)
+    · rename_i ha _ _ _ _ hb
+      exact Sim.mk (tagBin_sim "lcnf_nat_slow" _ 64 hrt ha hb (fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ =>
+        toJump (CPS1Sim.bind (op1_sim i64 (.xor i64) (ArgsSim.two (hA₁ ha) (hA₁ hb)))
+          fun _ _ _ _ _ _ _ _ _ hx => or64_sim hx (imm64_sim ..)) hl) hk)
+    · refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
+      repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
+    · refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
+      repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
+    · rename_i ha; refine Sim.mk ?_
+      refine CPS1Sim.bind (isScalarObj_sim ha) (fun _ _ _ _ _ _ _ hA₁ _ hs =>
+        withJoin1_sim i64 fun _ _ _ _ _ _ _ hA₂ _ hl => ?_) hk
+      refine LMSim.bind_jnz_swap (hA₂ hs)
+        (toJump (rtCall1_sim "lcnf_nat_slow" 64 (hA₂ (hA₁ hrt))
+          (ArgsSim.three (imm64_sim ..) (hA₂ (hA₁ ha)) (imm64_sim ..))) hl)
+        fun u₁ u₂ hu₁ hu₂ => ?_
+      have ha' := (hA₂ (hA₁ ha)).le hu₁ hu₂; have hl' := hl.le hu₁ hu₂
+      apply cmpOp_sim .eq 64 ha' (imm64_sim ..); intro _ _ _ _ _ _ _ hA₃ hL₃ hz
+      exact LMSim.bind_jnz_right hz (jump_wp (hL₃ hl') (ArgsSim.one (imm64_sim ..)))
+        (toJump (sub64_sim (hA₃ ha') (imm64_sim ..)) (hL₃ hl'))
+    · refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
+      repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
+    · refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
+      repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
 
 public theorem uintOfNat_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {rt₁ rt₂ a₁ a₂ : LArg} (w : Nat)
@@ -1440,331 +1419,293 @@ private theorem uintDivMod_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
       (fun _ hAE hLE =>
         toJump (op1_sim (.bits w) code (ArgsSim.two (hAE (hA₁ ha)) (hAE (hA₁ hb)))) (hLE hl))
       (fun _ _ _ _ _ hAT hLT => jump_wp (hLT hl) (ArgsSim.one (hAT (hA₁ hz))))
+local macro "rt_call_sim " hrt:ident hk:ident : tactic =>
+  `(tactic| (refine Sim.mk (rtCall1_sim _ _ $hrt ?_ $hk)
+             repeat' first | exact trivial
+                           | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)))
+private theorem uintPrimOp_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
+    (w : Nat) (tag : UintPrimOp) {msg₁ msg₂ : String} {as₁ as₂ : List LArg}
+    (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
+    CPS1Sim noPanic P n₁ n₂
+      (fun k => match uintPrimOp? rt₁ w tag as₁ k with
+        | some m => m | none => LeanLCNF.lfail msg₁)
+      (fun k => match uintPrimOp? rt₂ w tag as₂ k with
+        | some m => m | none => LeanLCNF.lfail msg₂) := by
+  intro k₁ k₂ hk; apply Sim.out
+  cases tag with
+  | ofNatLT =>
+    revert has; apply by_args_step; exact fun _ => Sim.lf
+    intro a₁ t₁ a₂ t₂ ha ht
+    rcases t₁ with _ | ⟨_, _ | _⟩ <;> rcases t₂ with _ | ⟨_, _ | _⟩ <;>
+      first | exact Sim.mk (uintOfNat_sim w hrt ha hk) | exact Sim.lf
+            | exact False.elim ht | exact False.elim ht.2
+  | add | sub | mul | land | lor | xor =>
+    revert has
+    iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (op1_sim (.bits w) _ (ArgsSim.two ‹_› ‹_›) hk)
+  | shiftLeft | shiftRight =>
+    revert has
+    iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintShift_sim w _ ‹_› ‹_› hk)
+  | div =>
+    revert has
+    iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintDivMod_sim w (.udiv w) ‹_› ‹_› (imm_sim ..) hk)
+  | mod =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ ha
+    apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ hb
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintDivMod_sim w (.urem w) ha hb ha hk)
+  | complement | neg =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (op1_sim (.bits w) _ (ArgsSim.one ‹_›) hk)
+  | decEq | decLt | decLe =>
+    revert has
+    iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintCmp_sim _ w ‹_› ‹_› hk)
+  | fromNat =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintOfNat_sim w hrt ‹_› hk)
+  | ofBitVec =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ ha
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (CPS1Sim.bind0 (uintOfNat_sim w hrt ha)
+      (fun _ _ _ _ _ _ _ hA _ _ => emitDec1_sim .tobject true (hA hrt) (hA ha)) hk)
+  | toNat =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (uintToNat_sim w hrt ‹_› hk)
+  | repr =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (CPS1Sim.bind (uintToNat_sim w hrt ‹_›)
+      (fun _ _ _ _ _ _ _ hA _ hr => rtCall1_sim "lcnf_nat_to_str" 64 (hA hrt) (ArgsSim.one hr)) hk)
+  | toUInt8 | toUInt16 | toUInt32 | toUInt64 =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (convW_sim w _ ‹_› hk)
+  | toFloat =>
+    revert has
+    apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_
+    apply by_args_nil; exact fun _ _ _ => Sim.lf
+    exact Sim.mk (CPS1Sim.bind (convW_sim w 64 ‹_›)
+      (fun _ _ _ _ _ _ _ hA _ hx =>
+        rtCall1_sim "lcnf_float_un" 64 (hA hrt) (ArgsSim.two (imm64_sim ..) hx)) hk)
 public theorem uintPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (w : Nat) (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (uintPrim rt₁ w op as₁) (uintPrim rt₂ w op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (uintPrim rt₁ w · as₁ k₁) (uintPrim rt₂ w · as₂ k₂) op
-  refine g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "land" ?_ fun _ =>
-    g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "shiftLeft" ?_ fun _ => g "shiftRight" ?_ fun _ =>
-    g "complement" ?_ fun _ => g "neg" ?_ fun _ => g "div" ?_ fun _ => g "mod" ?_ fun _ =>
-    g "decEq" ?_ fun _ => g "beq" ?_ fun _ => g "decLt" ?_ fun _ => g "blt" ?_ fun _ =>
-    g "decLe" ?_ fun _ => g "ble" ?_ fun _ => g "ofNat" ?_ fun _ => g "ofNatLT" ?_ fun _ =>
-    g "ofBitVec" ?_ fun _ => g "toNat" ?_ fun _ => g "toBitVec" ?_ fun _ => g "repr" ?_ fun _ =>
-    g "toUInt8" ?_ fun _ => g "toUInt16" ?_ fun _ => g "toUInt32" ?_ fun _ =>
-    g "toUInt64" ?_ fun _ => g "toUSize" ?_ fun _ => g "toFloat" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23
-         h24 h25 h26 h27 h28 h29 h30 h31 h32} :
-        uintPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32 = h32 op as₁ := by
-      unfold uintPrim.match_1; simp only [*, dite_false]
-    unfold uintPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals try (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  all_goals first
-    | exact Sim.mk (op1_sim (.bits w) _ (ArgsSim.two ‹_› ‹_›) hk)
-    | exact Sim.mk (op1_sim (.bits w) _ (ArgsSim.one ‹_›) hk)
-    | exact Sim.mk (convW_sim w _ ‹_› hk)
-    | exact Sim.mk (uintToNat_sim w hrt ‹_› hk)
-    | skip
-  · exact Sim.mk (uintShift_sim w (.shl _) ‹_› ‹_› hk)
-  · exact Sim.mk (uintShift_sim w (.lshr _) ‹_› ‹_› hk)
-  · exact Sim.mk (uintDivMod_sim w (.udiv w) ‹_› ‹_› (imm_sim ..) hk)
-  · rename_i ha _ _ _ _ hb; exact Sim.mk (uintDivMod_sim w (.urem w) ha hb ha hk)
-  rotate_left 6
-  · exact Sim.mk (uintOfNat_sim w hrt ‹_› hk)
-  · intro ht; rename_i t₁ _ t₂ ha
-    rcases t₁ with _ | ⟨_, _ | _⟩ <;> rcases t₂ with _ | ⟨_, _ | _⟩ <;>
-      first | exact Sim.mk (uintOfNat_sim w hrt ha hk) | exact Sim.lf
-            | exact False.elim ht | exact False.elim ht.2
-  · rename_i ha; exact Sim.mk (CPS1Sim.bind0 (uintOfNat_sim w hrt ha)
-      (fun _ _ _ _ _ _ _ hA _ _ => emitDec1_sim .tobject true (hA hrt) (hA ha)) hk)
-  · exact Sim.mk (CPS1Sim.bind (uintToNat_sim w hrt ‹_›)
-      (fun _ _ _ _ _ _ _ hA _ hr => rtCall1_sim "lcnf_nat_to_str" 64 (hA hrt) (ArgsSim.one hr)) hk)
-  · exact Sim.mk (CPS1Sim.bind (convW_sim w 64 ‹_›)
-      (fun _ _ _ _ _ _ _ hA _ hx =>
-        rtCall1_sim "lcnf_float_un" 64 (hA hrt) (ArgsSim.two (imm64_sim ..) hx)) hk)
-  all_goals exact Sim.mk (uintCmp_sim _ w ‹_› ‹_› hk)
+  intro k₁ k₂ hk; unfold uintPrim
+  cases parseUintOp? op with
+  | none => exact LMSim.lfail _ _
+  | some tag => exact uintPrimOp_sim w tag hrt has hk
 public theorem arrayPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (arrayPrim rt₁ op as₁) (arrayPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (arrayPrim rt₁ · as₁ k₁) (arrayPrim rt₂ · as₂ k₂) op
-  refine g "empty" ?_ fun _ => g "mkEmpty" ?_ fun _ => g "emptyWithCapacity" ?_ fun _ =>
-    g "mk" ?_ fun _ => g "toList" ?_ fun _ => g "push" ?_ fun _ => g "replicate" ?_ fun _ =>
-    g "size" ?_ fun _ => g "usize" ?_ fun _ => g "get!Internal" ?_ fun _ =>
-    g "get!InternalBorrowed" ?_ fun _ => g "getInternal" ?_ fun _ =>
-    g "getInternalBorrowed" ?_ fun _ => g "uget" ?_ fun _ => g "ugetBorrowed" ?_ fun _ =>
-    g "set!" ?_ fun _ => g "set" ?_ fun _ => g "uset" ?_ fun _ => g "pop" ?_ fun _ =>
-    g "swap" ?_ fun _ => g "swapIfInBounds" ?_ fun _ => g "propagateMark" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23} :
-        arrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 h18 h19 h20 h21 h22 h23 = h23 op as₁ := by
-      unfold arrayPrim.match_1; simp only [*, dite_false]
-    unfold arrayPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  all_goals first
-    | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-       repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
-    | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 ‹_›)
+  intro k₁ k₂ hk; apply Sim.out; unfold arrayPrim
+  cases parseArrayOp? op with
+  | none => exact Sim.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | size =>
+      revert has
+      iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 ‹_›)
         (fun _ _ _ _ _ _ _ _ _ hsz => boxSmall_sim hsz) hk)
-    | exact Sim.mk (loadAt_sim i64 8 ‹_› hk)
-    | exact Sim.mk (CPS1Sim.pure ‹_› hk)
+    | usize =>
+      revert has
+      iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (loadAt_sim i64 8 ‹_› hk)
+    | propagateMark =>
+      revert has
+      iterate 4 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (CPS1Sim.pure ‹_› hk)
+    | _ =>
+      revert has
+      repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      dsimp only [arrayPrimOp?]; rt_call_sim hrt hk
 public theorem stringPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (parts : List String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (stringPrim rt₁ parts as₁) (stringPrim rt₂ parts as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  rcases as₁ with _ | ⟨s₁, _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩⟩
-  · rcases as₂ with _ | _ <;> try exact False.elim has
-    exact Sim.mk (runExtPrim_sim _ hrt has hk)
-  · rcases as₂ with _ | ⟨s₂, _ | _⟩ <;> try first | exact False.elim has | exact False.elim has.2
-    rcases has with ⟨hs, _⟩
-    let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-      (stringPrim rt₁ · [s₁] k₁) (stringPrim rt₂ · [s₂] k₂) parts
-    refine g ["length"] ?_ fun h1 => g ["Internal", "length"] ?_ fun h2 =>
-      g ["utf8ByteSize"] ?_ fun h3 => g ["toListImpl"] ?_ fun h4 => g ["data"] ?_ fun h5 =>
-      g ["ofList"] ?_ fun h6 => g ["mk"] ?_ fun h7 => ?_
-    rotate_right 1
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8} :
-          stringPrim.match_1 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 = f8 parts := by
-        unfold stringPrim.match_1
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h3 h4 h5 h6 h7
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h2
-          by_cases hp0 : p0 = "Internal"
-          · subst hp0; simp only [true_and] at h2
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd]
-        · simp only [dite_hd, dite_hd2]
-      unfold stringPrim; dsimp only; rw [hm, hm]
-      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.one hs) hk)
-    all_goals first
-      | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 24 hs)
-          (fun _ _ _ _ _ _ _ _ _ hr => boxSmall_sim hr) hk)
-      | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 hs) (fun _ _ _ _ _ _ _ _ _ hr =>
-          CPS1Sim.bind (sub64_sim hr (imm64_sim ..))
-            fun _ _ _ _ _ _ _ _ _ hu => boxSmall_sim hu) hk)
-      | (refine Sim.mk (rtCall1_sim _ 64 hrt ?_ hk)
-         repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
-  · rcases as₂ with _ | ⟨s₂, _ | ⟨a₂, _ | _⟩⟩ <;>
-      try first | exact False.elim has | exact False.elim has.2 | exact False.elim has.2.2
-    rcases has with ⟨hs, ha, _⟩
-    let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-      (stringPrim rt₁ · [s₁, a₁] k₁) (stringPrim rt₂ · [s₂, a₂] k₂) parts
-    refine g ["push"] ?_ fun h1 => g ["propagateMark"] ?_ fun h2 => g ["append"] ?_ fun h3 =>
-      g ["Internal", "append"] ?_ fun h4 => g ["decEq"] ?_ fun h5 =>
-      g ["decidableLT"] ?_ fun h6 => g ["compare"] ?_ fun h7 =>
-      g ["Pos", "Raw", "get"] ?_ fun h8 => g ["Pos", "Raw", "get!"] ?_ fun h9 =>
-      g ["get"] ?_ fun h10 => g ["get!"] ?_ fun h11 => g ["Internal", "get"] ?_ fun h12 =>
-      g ["Pos", "Raw", "next"] ?_ fun h13 => g ["next"] ?_ fun h14 =>
-      g ["Internal", "next"] ?_ fun h15 => g ["Pos", "Raw", "atEnd"] ?_ fun h16 =>
-      g ["atEnd"] ?_ fun h17 => g ["Internal", "atEnd"] ?_ fun h18 =>
-      g ["Pos", "Raw", "isValid"] ?_ fun h19 => ?_
-    rotate_right 1
-    · have hm {α : Type}
-          {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20} :
-          stringPrim.match_3 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15
-            f16 f17 f18 f19 f20 = f20 parts := by
-        unfold stringPrim.match_3
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h2 h3 h5 h6 h7 h10 h11 h14 h17
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h4 h12 h15 h18
-          by_cases hp0 : p0 = "Internal"
-          · subst hp0; simp only [true_and] at h4 h12 h15 h18
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h8 h9 h13 h16 h19
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h8 h9 h13 h16 h19
-            by_cases hp1 : p1 = "Raw"
-            · subst hp1; simp only [true_and] at h8 h9 h13 h16 h19
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm, hm]
-      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.two hs ha) hk)
-    all_goals first
-      | exact Sim.mk (CPS1Sim.pure ha hk)
-      | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-         repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
-  · rcases as₂ with _ | ⟨s₂, _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩⟩ <;>
-      try first | exact False.elim has | exact False.elim has.2
-                | exact False.elim has.2.2 | exact False.elim has.2.2.2
-    rcases has with ⟨hs, ha, hb, _⟩
-    let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-      (stringPrim rt₁ · [s₁, a₁, b₁] k₁) (stringPrim rt₂ · [s₂, a₂, b₂] k₂) parts
-    refine g ["Pos", "Raw", "get'"] ?_ fun h1 => g ["get'"] ?_ fun h2 =>
-      g ["decodeChar"] ?_ fun h3 => g ["Pos", "Raw", "next'"] ?_ fun h4 =>
-      g ["Pos", "next"] ?_ fun h5 => g ["Pos", "Raw", "extract"] ?_ fun h6 =>
-      g ["extract"] ?_ fun h7 => g ["Internal", "extract"] ?_ fun h8 =>
-      g ["getUTF8Byte"] ?_ fun h9 => g ["getUtf8Byte"] ?_ fun h10 =>
-      g ["Internal", "getUTF8Byte"] ?_ fun h11 => ?_
-    rotate_right 1
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12} :
-          stringPrim.match_5 (fun _ => α) parts f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 =
-            f12 parts := by
-        unfold stringPrim.match_5
-        rcases parts with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
-          dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h2 h3 h7 h9 h10
-          simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h5 h8 h11
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h5
-            simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
-          · by_cases hp0' : p0 = "Internal"
-            · subst hp0'; simp only [true_and] at h8 h11
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_hd]
-        · simp only [ne_eq, List.cons.injEq, and_true] at h1 h4 h6
-          by_cases hp0 : p0 = "Pos"
-          · subst hp0; simp only [true_and] at h1 h4 h6
-            by_cases hp1 : p1 = "Raw"
-            · subst hp1; simp only [true_and] at h1 h4 h6
-              simp only [*, dite_false, dite_true, String.reduceEq]
-            · simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
-          · simp only [*, dite_false, dite_hd, dite_hd2]
-        · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm, hm]
-      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.three hs ha hb) hk)
-    all_goals
-      refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-      repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
-  · rcases as₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;>
-      try first | exact False.elim has | exact False.elim has.2
-                | exact False.elim has.2.2 | exact False.elim has.2.2.2
-    exact Sim.mk (runExtPrim_sim _ hrt has hk)
+  intro k₁ k₂ hk; apply Sim.out; unfold stringPrim
+  cases parseStringOp? parts with
+  | none => exact Sim.mk (runExtPrim_sim _ hrt has hk)
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | length =>
+      revert has
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ hs
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 24 hs)
+        (fun _ _ _ _ _ _ _ _ _ hr => boxSmall_sim hr) hk)
+    | utf8ByteSize =>
+      revert has
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ hs
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 hs) (fun _ _ _ _ _ _ _ _ _ hr =>
+        CPS1Sim.bind (sub64_sim hr (imm64_sim ..))
+          fun _ _ _ _ _ _ _ _ _ hu => boxSmall_sim hu) hk)
+    | propagateMark =>
+      revert has
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ _
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ ha
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (CPS1Sim.pure ha hk)
+    | _ =>
+      revert has
+      repeat
+        (apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+         refine fun _ => ?_)
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      dsimp only [stringPrimOp?]; rt_call_sim hrt hk
 public theorem byteArrayPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (byteArrayPrim rt₁ op as₁) (byteArrayPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (byteArrayPrim rt₁ · as₁ k₁) (byteArrayPrim rt₂ · as₂ k₂) op
-  refine g "empty" ?_ fun _ => g "emptyWithCapacity" ?_ fun _ => g "mk" ?_ fun _ =>
-    g "data" ?_ fun _ => g "push" ?_ fun _ => g "size" ?_ fun _ => g "usize" ?_ fun _ =>
-    g "get!" ?_ fun _ => g "get" ?_ fun _ => g "uget" ?_ fun _ => g "set!" ?_ fun _ =>
-    g "set" ?_ fun _ => g "uset" ?_ fun _ => g "beq" ?_ fun _ => g "decEq" ?_ fun _ =>
-    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ =>
-    g "hash" ?_ fun _ => g "validateUTF8" ?_ fun _ => g "copySlice" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
-        byteArrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-          h15 h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
-      unfold byteArrayPrim.match_1; simp only [*, dite_false]
-    unfold byteArrayPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  all_goals first
-    | exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
-    | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-       repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
-    | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 ‹_›)
+  intro k₁ k₂ hk; apply Sim.out; unfold byteArrayPrim
+  let cond (n : Nat) :=
+    ((op == "hash" || op == "validateUTF8") && n == 1) || (op == "copySlice" && n == 6)
+  let msg (n : Nat) := s!"LeanLCNF: unsupported ByteArray primitive ByteArray.{op}/{n}"
+  have hfb {bs₁ bs₂ : List LArg} (hbs : ArgsSim P n₁ n₂ bs₁ bs₂) :
+      Sim noPanic P n₁ n₂
+        (if cond bs₁.length then runExtPrim rt₁ ["ByteArray", op] bs₁ k₁
+         else LeanLCNF.lfail (msg bs₁.length))
+        (if cond bs₂.length then runExtPrim rt₂ ["ByteArray", op] bs₂ k₂
+         else LeanLCNF.lfail (msg bs₂.length)) := by
+    rw [ArgsSim.length_eq hbs]
+    by_cases hc : cond bs₂.length = true
+    · rw [ite_eq_left hc, ite_eq_left hc]; exact Sim.mk (runExtPrim_sim _ hrt hbs hk)
+    · rw [ite_eq_right hc, ite_eq_right hc]; exact Sim.lf
+  cases parseByteArrayOp? op with
+  | none => exact hfb has
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | size =>
+      revert has
+      apply by_args_step'; exact hfb (by args_sim); intro _ _ _ _ hba
+      apply by_args_nil'; exact fun _ _ => hfb (by args_sim)
+      exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 hba)
         (fun _ _ _ _ _ _ _ _ _ hsz => boxSmall_sim hsz) hk)
-    | exact Sim.mk (loadAt_sim i64 8 ‹_› hk)
-    | exact Sim.mk (CPS1Sim.pure ‹_› hk)
+    | usize =>
+      revert has
+      apply by_args_step'; exact hfb (by args_sim); intro _ _ _ _ hba
+      apply by_args_nil'; exact fun _ _ => hfb (by args_sim)
+      exact Sim.mk (loadAt_sim i64 8 hba hk)
+    | propagateMark =>
+      revert has
+      apply by_args_step'; exact hfb (by args_sim); intro _ _ _ _ _
+      apply by_args_step'; exact hfb (by args_sim); intro _ _ _ _ hb
+      apply by_args_nil'; exact fun _ _ => hfb (by args_sim)
+      exact Sim.mk (CPS1Sim.pure hb hk)
+    | _ =>
+      revert has
+      repeat (apply by_args_step'; exact hfb (by args_sim); refine fun _ => ?_)
+      apply by_args_nil'; exact fun _ _ => hfb (by args_sim)
+      dsimp only [byteArrayPrimOp?]; rt_call_sim hrt hk
 public theorem floatPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (floatPrim rt₁ op as₁) (floatPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (floatPrim rt₁ · as₁ k₁) (floatPrim rt₂ · as₂ k₂) op
-  refine g "toBits" ?_ fun _ => g "ofBits" ?_ fun _ => g "toModel" ?_ fun _ =>
-    g "ofModel" ?_ fun _ => g "ofScientific" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8} :
-        floatPrim.match_3 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 =
-          match as with | [a, b] => h6 op a b | [a] => h7 op a | x => h8 op x := by
-      unfold floatPrim.match_3; simp only [*, dite_false]
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> rfl
-    unfold floatPrim; rw [hm, hm]
-    rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
-    · exact Sim.lf
-    · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;> try first | exact False.elim has | exact False.elim has.2
-      cases floatUnCode op with
-      | none => exact Sim.lf
-      | some p => exact Sim.mk (rtCall1_sim "lcnf_float_un" p.2 hrt
-          (ArgsSim.two (imm64_sim ..) has.1) hk)
+  intro k₁ k₂ hk; apply Sim.out; unfold floatPrim
+  cases parseFloatOp? op with
+  | none => exact Sim.lf
+  | some tag =>
+    rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | ⟨c₁, _ | _⟩⟩⟩
+    · cases tag <;> exact Sim.lf
+    · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;>
+        try first | exact False.elim has | exact False.elim has.2
+      cases tag <;> dsimp only [FloatPrimOp.unCode?] <;>
+        first
+          | exact Sim.lf
+          | exact Sim.mk (CPS1Sim.pure has.1 hk)
+          | exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.two (imm64_sim ..) has.1) hk)
     · rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩ <;>
         try first | exact False.elim has | exact False.elim has.2 | exact False.elim has.2.2
-      cases floatBinCode op with
-      | none => exact Sim.lf
-      | some p => exact Sim.mk (rtCall1_sim "lcnf_float_bin" p.2 hrt
-          (ArgsSim.three (imm64_sim ..) has.1 has.2.1) hk)
-    · exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals first
-    | (apply by_args_nil; exact fun _ _ _ => Sim.lf
-       exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.three ‹_› ‹_› ‹_›) hk))
-    | (apply by_args_nil; (intro _ t _; cases t <;> exact Sim.lf)
-       exact Sim.mk (CPS1Sim.pure ‹_› hk))
+      cases tag <;> dsimp only [FloatPrimOp.binCode?] <;>
+        first
+          | exact Sim.lf
+          | exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.three (imm64_sim ..) has.1 has.2.1) hk)
+    · rcases as₂ with _ | ⟨a₂, _ | ⟨b₂, _ | ⟨c₂, _ | _⟩⟩⟩ <;>
+        try first | exact False.elim has | exact False.elim has.2
+                  | exact False.elim has.2.2 | exact False.elim has.2.2.2
+      cases tag <;>
+        first
+          | exact Sim.lf
+          | exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.three has.1 has.2.1 has.2.2.1) hk)
+    · cases tag <;> exact Sim.lf
 public theorem charPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (charPrim rt₁ op as₁) (charPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (charPrim rt₁ · as₁ k₁) (charPrim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "ofNatAux" ?_ fun _ => g "utf8Size" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4} :
-        charPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 = h4 op as₁ := by
-      unfold charPrim.match_1; simp only [*, dite_false]
-    unfold charPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  all_goals first
-    | exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.two (imm64_sim ..) ‹_›) hk)
-    | exact Sim.mk (CPS1Sim.bind (uintPrim_sim 64 "ofNat" hrt (ArgsSim.one ‹_›))
+  intro k₁ k₂ hk; apply Sim.out; unfold charPrim
+  cases parseCharOp? op with
+  | none => exact Sim.lf
+  | some tag =>
+    cases tag with
+    | ofNatAux =>
+      revert has
+      apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ ha
+      apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ _
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (CPS1Sim.bind (uintOfNat_sim 64 hrt ha)
         (fun _ _ _ _ _ _ _ _ _ hr => convW_sim 64 32 hr) hk)
+    | fromNat | utf8Size =>
+      revert has
+      apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ ha
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.two (imm64_sim ..) ha) hk)
 public theorem intFitsSmall_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {x₁ x₂ : LArg}
     (hx : ArgSim P n₁ n₂ x₁ x₂) :
     CPS1Sim noPanic P n₁ n₂ (intFitsSmall x₁) (intFitsSmall x₂) :=
   CPS1Sim.bind (add64_sim hx (imm64_sim ..)) fun _ _ _ _ _ _ _ _ _ ht =>
     cmpOp_sim .ult 64 ht (imm64_sim ..)
 private theorem intAddSub_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
-    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (op : String) (code : OpCode [i64, i64] [i64])
+    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (code : Nat) (opCode : OpCode [i64, i64] [i64])
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂) (hb : ArgSim P n₁ n₂ b₁ b₂) :
     CPS1Sim noPanic P n₁ n₂
-      (tagBin rt₁ "lcnf_int_op" (intOpCode op) 64 a₁ b₁ (fun slow j =>
+      (tagBin rt₁ "lcnf_int_op" code 64 a₁ b₁ (fun slow j =>
         LeanLCNF.op1 i64 (.ashr i64) [a₁, imm64 1] fun x =>
         LeanLCNF.op1 i64 (.ashr i64) [b₁, imm64 1] fun y =>
-        LeanLCNF.op1 i64 code [x, y] fun s => intFitsSmall s fun ok => do
+        LeanLCNF.op1 i64 opCode [x, y] fun s => intFitsSmall s fun ok => do
           let e ← boxSmall s fun r => pure (j r); pure (.jnz ok e (← slow))))
-      (tagBin rt₂ "lcnf_int_op" (intOpCode op) 64 a₂ b₂ (fun slow j =>
+      (tagBin rt₂ "lcnf_int_op" code 64 a₂ b₂ (fun slow j =>
         LeanLCNF.op1 i64 (.ashr i64) [a₂, imm64 1] fun x =>
         LeanLCNF.op1 i64 (.ashr i64) [b₂, imm64 1] fun y =>
-        LeanLCNF.op1 i64 code [x, y] fun s => intFitsSmall s fun ok => do
+        LeanLCNF.op1 i64 opCode [x, y] fun s => intFitsSmall s fun ok => do
           let e ← boxSmall s fun r => pure (j r); pure (.jnz ok e (← slow)))) := by
-  refine tagBin_sim "lcnf_int_op" (intOpCode op) 64 hrt ha hb
+  refine tagBin_sim "lcnf_int_op" code 64 hrt ha hb
     fun P₁ q₁ q₂ l₁ l₂ _ _ _ _ hA₁ _ hl hSlow => ?_
   apply op1_sim i64 (.ashr i64) (ArgsSim.two (hA₁ ha) (imm64_sim ..))
   intro P₂ _ _ x₁ x₂ _ _ hA₂ hL₂ hx
   apply op1_sim i64 (.ashr i64) (ArgsSim.two (hA₂ (hA₁ hb)) (imm64_sim ..))
   intro P₃ _ _ y₁ y₂ _ _ hA₃ hL₃ hy
-  apply op1_sim i64 code (ArgsSim.two (hA₃ hx) hy); intro P₄ _ _ s₁ s₂ _ _ hA₄ hL₄ hs
+  apply op1_sim i64 opCode (ArgsSim.two (hA₃ hx) hy); intro P₄ _ _ s₁ s₂ _ _ hA₄ hL₄ hs
   apply intFitsSmall_sim hs; intro P₅ _ _ _ _ _ _ hA₅ hL₅ hok
   exact LMSim.bind_jnz hok
     (toJump (boxSmall_sim (hA₅ hs)) (hL₅ (hL₄ (hL₃ (hL₂ hl)))))
@@ -1772,25 +1713,27 @@ private theorem intAddSub_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
       (fun h => (hA₅ (hA₄ (hA₃ (hA₂ h)))).le hm₁ hm₂)
       (fun h => (hL₅ (hL₄ (hL₃ (hL₂ h)))).le hm₁ hm₂)
 private theorem intCmp_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
-    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (op : String) (o : CmpOp)
+    {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} (code : Nat) (o : CmpOp)
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂) (hb : ArgSim P n₁ n₂ b₁ b₂) :
     CPS1Sim noPanic P n₁ n₂
-      (tagBin rt₁ "lcnf_int_op" (intOpCode op) 8 a₁ b₁
+      (tagBin rt₁ "lcnf_int_op" code 8 a₁ b₁
         (fun _ j => cmpOp o 64 a₁ b₁ fun c => boolToU8 c fun r => pure (j r)))
-      (tagBin rt₂ "lcnf_int_op" (intOpCode op) 8 a₂ b₂
+      (tagBin rt₂ "lcnf_int_op" code 8 a₂ b₂
         (fun _ j => cmpOp o 64 a₂ b₂ fun c => boolToU8 c fun r => pure (j r))) :=
-  tagBin_sim "lcnf_int_op" (intOpCode op) 8 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ =>
+  tagBin_sim "lcnf_int_op" code 8 hrt ha hb fun _ _ _ _ _ _ _ _ _ hA₁ _ hl _ =>
     toJump (uintCmp_sim o 64 (hA₁ ha) (hA₁ hb)) hl
 private theorem intNatLike_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
-    {rt₁ rt₂ a₁ a₂ : LArg} (op : String)
+    {rt₁ rt₂ a₁ a₂ : LArg} (code : Nat)
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂) : CPS1Sim noPanic P n₁ n₂
       (fun k => isScalarObj a₁ fun s => withJoin1 i64 k fun j => do
-        let slow : LM LExpr := intCall rt₁ op a₁ (imm64 1) 64 fun r => pure (j r)
+        let slow : LM LExpr :=
+          rtCall1 rt₁ "lcnf_int_op" [imm64 code, a₁, imm64 1] 64 fun r => pure (j r)
         let fast ← lshr64 a₁ (imm64 63) fun top => cmpOp .eq 64 top (imm64 0) fun ok => do
           pure (.jnz ok (j a₁) (← slow))
         pure (.jnz s fast (← slow)))
       (fun k => isScalarObj a₂ fun s => withJoin1 i64 k fun j => do
-        let slow : LM LExpr := intCall rt₂ op a₂ (imm64 1) 64 fun r => pure (j r)
+        let slow : LM LExpr :=
+          rtCall1 rt₂ "lcnf_int_op" [imm64 code, a₂, imm64 1] 64 fun r => pure (j r)
         let fast ← lshr64 a₂ (imm64 63) fun top => cmpOp .eq 64 top (imm64 0) fun ok => do
           pure (.jnz ok (j a₂) (← slow))
         pure (.jnz s fast (← slow))) := by
@@ -1800,8 +1743,9 @@ private theorem intNatLike_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
       (hAS : ∀ {x y}, ArgSim P₂ q₁ q₂ x y → ArgSim P' u₁ u₂ x y)
       (hLS : ∀ {ts x y}, LblSim P₂ q₁ q₂ ts x y → LblSim P' u₁ u₂ ts x y) :
       LMSim noPanic P' u₁ u₂
-        (intCall rt₁ op a₁ (imm64 1) 64 fun r => pure (.jump l₁ [i64] [r]))
-        (intCall rt₂ op a₂ (imm64 1) 64 fun r => pure (.jump l₂ [i64] [r])) :=
+        (rtCall1 rt₁ "lcnf_int_op" [imm64 code, a₁, imm64 1] 64 fun r => pure (.jump l₁ [i64] [r]))
+        (rtCall1 rt₂ "lcnf_int_op" [imm64 code, a₂, imm64 1] 64
+          fun r => pure (.jump l₂ [i64] [r])) :=
     toJump (rtCall1_sim "lcnf_int_op" 64 (hAS (hA₂ (hA₁ hrt)))
       (ArgsSim.three (imm64_sim ..) (hAS (hA₂ (hA₁ ha))) (imm64_sim ..))) (hLS hl)
   apply LMSim.bind_jnz (hA₂ hs)
@@ -1815,41 +1759,41 @@ public theorem intPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt�
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (intPrim rt₁ op as₁) (intPrim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (intPrim rt₁ · as₁ k₁) (intPrim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "natAbs" ?_ fun _ => g "add" ?_ fun _ => g "sub" ?_ fun _ =>
-    g "decEq" ?_ fun _ => g "decLt" ?_ fun _ => g "decLe" ?_ fun _ => g "negSucc" ?_ fun _ =>
-    g "neg" ?_ fun _ => g "decNonneg" ?_ fun _ => g "mul" ?_ fun _ => g "ediv" ?_ fun _ =>
-    g "emod" ?_ fun _ => g "tdiv" ?_ fun _ => g "tmod" ?_ fun _ => g "divExact" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17} :
-        intPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-          h16 h17 = h17 op as₁ := by
-      unfold intPrim.match_1; simp only [*, dite_false]
-    unfold intPrim; rw [hm]; exact Sim.lf
-  all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
-  · exact Sim.mk (intNatLike_sim _ hrt ‹_› hk)
-  · exact Sim.mk (intNatLike_sim _ hrt ‹_› hk)
-  · exact Sim.mk (intAddSub_sim _ (.add i64) hrt ‹_› ‹_› hk)
-  · exact Sim.mk (intAddSub_sim _ (.sub i64) hrt ‹_› ‹_› hk)
-  · exact Sim.mk (intCmp_sim _ .eq hrt ‹_› ‹_› hk)
-  · exact Sim.mk (intCmp_sim _ .slt hrt ‹_› ‹_› hk)
-  · exact Sim.mk (intCmp_sim _ .sle hrt ‹_› ‹_› hk)
-  all_goals
-    refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
-    repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
+  intro k₁ k₂ hk; apply Sim.out; unfold intPrim
+  cases parseIntOp? op with
+  | none => exact Sim.lf
+  | some tag =>
+    dsimp only [Option.bind]
+    cases tag with
+    | fromNat | natAbs =>
+      revert has
+      apply by_args_step; exact fun _ => Sim.lf; intro _ _ _ _ ha
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (intNatLike_sim _ hrt ha hk)
+    | add | sub =>
+      revert has
+      iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (intAddSub_sim _ _ hrt ‹_› ‹_› hk)
+    | decEq | decLt | decLe =>
+      revert has
+      iterate 2 (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      exact Sim.mk (intCmp_sim _ _ hrt ‹_› ‹_› hk)
+    | _ =>
+      revert has
+      repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
+      apply by_args_nil; exact fun _ _ _ => Sim.lf
+      dsimp only [intPrimOp?]; rt_call_sim hrt hk
 private theorem int64ToInt_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {rt₁ rt₂ a₁ a₂ : LArg} (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (ha : ArgSim P n₁ n₂ a₁ a₂) :
     CPS1Sim noPanic P n₁ n₂
       (fun k => convW (argBitsWidth a₁) 64 a₁ fun x => withJoin1 i64 k fun j => do
-        let slow ← intCall rt₁ "ofInt64" x (imm64 1) 64 fun r => pure (j r)
+        let slow ← rtCall1 rt₁ "lcnf_int_op" [imm64 13, x, imm64 1] 64 fun r => pure (j r)
         let fast ← boxSmall x fun r => pure (j r)
         intFitsSmall x fun ok => pure (.jnz ok fast slow))
       (fun k => convW (argBitsWidth a₂) 64 a₂ fun x => withJoin1 i64 k fun j => do
-        let slow ← intCall rt₂ "ofInt64" x (imm64 1) 64 fun r => pure (j r)
+        let slow ← rtCall1 rt₂ "lcnf_int_op" [imm64 13, x, imm64 1] 64 fun r => pure (j r)
         let fast ← boxSmall x fun r => pure (j r)
         intFitsSmall x fun ok => pure (.jnz ok fast slow)) := by
   intro k₁ k₂ hk; rw [ha.2.2.1]
@@ -1864,30 +1808,33 @@ public theorem int64Prim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {r
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (int64Prim rt₁ op as₁) (int64Prim rt₂ op as₂) := by
-  intro k₁ k₂ hk; apply Sim.out
-  let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
-    (int64Prim rt₁ · as₁ k₁) (int64Prim rt₂ · as₂ k₂) op
-  refine g "ofNat" ?_ fun _ => g "decEq" ?_ fun _ => g "decLt" ?_ fun _ => g "decLe" ?_ fun _ =>
-    g "add" ?_ fun _ => g "sub" ?_ fun _ => g "mul" ?_ fun _ => g "land" ?_ fun _ =>
-    g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "neg" ?_ fun _ => g "complement" ?_ fun _ =>
-    g "toInt" ?_ fun _ => ?_
-  rotate_right 1
-  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
-        int64Prim.match_1 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
-          h14 op as := by
-      unfold int64Prim.match_1; simp only [*, dite_false]
-    unfold int64Prim; rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
-  all_goals try exact Sim.mk (uintPrim_sim 64 _ hrt has hk)
-  all_goals revert has
-  all_goals repeat
-    (apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
-     refine fun _ => ?_)
-  all_goals
-    (apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk))
-  all_goals first
-    | exact Sim.mk (uintOfNat_sim 64 hrt ‹_› hk)
-    | exact Sim.mk (int64ToInt_sim hrt ‹_› hk)
-    | exact Sim.mk (uintCmp_sim _ 64 ‹_› ‹_› hk)
+  intro k₁ k₂ hk; apply Sim.out; unfold int64Prim
+  cases parseInt64Op? op with
+  | none => exact Sim.mk (runExtPrim_sim _ hrt has hk)
+  | some tag =>
+    cases tag with
+    | fromNat =>
+      revert has
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ ha
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (uintOfNat_sim 64 hrt ha hk)
+    | toInt =>
+      revert has
+      apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      intro _ _ _ _ ha
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (int64ToInt_sim hrt ha hk)
+    | decEq | decLt | decLe =>
+      revert has
+      iterate 2
+        (apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+         refine fun _ => ?_)
+      apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+      exact Sim.mk (uintCmp_sim _ 64 ‹_› ‹_› hk)
+    | add | sub | mul | land | lor | xor | neg | complement =>
+      dsimp only [Int64PrimOp.toUintOp?]
+      exact Sim.mk (uintPrimOp_sim 64 _ hrt has hk)
 public theorem objTagNat_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {x₁ x₂ : LArg}
     (hx : ArgSim P n₁ n₂ x₁ x₂) : CPS1Sim noPanic P n₁ n₂ (objTagNat x₁) (objTagNat x₂) :=
   CPS1Sim.bind (isScalarObj_sim hx) fun _ _ _ _ _ _ _ hA₁ _ hs =>
@@ -1900,13 +1847,22 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {rt₁ rt₂ : LArg} (name : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
     CPS1Sim noPanic P n₁ n₂ (externPrim rt₁ name as₁) (externPrim rt₂ name as₂) := by
-  intro k₁ k₂ hk; apply Sim.out; unfold externPrim
-  generalize splitDot name = sp
-  rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩
-  · exact Sim.mk (runExtPrim_sim _ hrt has hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim [] hrt has hk)
-    by_cases h1 : p0 = "getObjTagNat"
-    · subst h1; rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
+  intro k₁ k₂ hk; apply Sim.out; unfold externPrim; dsimp only
+  cases classifyPrimParts (splitDot name) with
+  | none => exact Sim.mk (runExtPrim_sim _ hrt has hk)
+  | some fam =>
+    cases fam with
+    | nat op => exact Sim.mk (natPrim_sim op hrt has hk)
+    | array op => exact Sim.mk (arrayPrim_sim op hrt has hk)
+    | string rest => exact Sim.mk (stringPrim_sim rest hrt has hk)
+    | byteArray op => exact Sim.mk (byteArrayPrim_sim op hrt has hk)
+    | float op => exact Sim.mk (floatPrim_sim op hrt has hk)
+    | char op => exact Sim.mk (charPrim_sim op hrt has hk)
+    | int op => exact Sim.mk (intPrim_sim op hrt has hk)
+    | int64 op => exact Sim.mk (int64Prim_sim op hrt has hk)
+    | uint w op => exact Sim.mk (uintPrim_sim w op hrt has hk)
+    | getObjTagNat =>
+      rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
       · exact Sim.lf
       · rcases as₂ with _ | ⟨a₂, _ | _⟩ <;>
           try first | exact False.elim has | exact False.elim has.2
@@ -1915,58 +1871,10 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
           try first | exact False.elim has | exact False.elim has.2 | exact False.elim has.2.2
         exact Sim.mk (objTagNat_sim has.2.1 hk)
       · exact Sim.lf
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f13 [p0] := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        simp only [*, dite_false, dite_hd]
-      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
-  · by_cases h0 : p0 = "Nat"; · subst h0; exact Sim.mk (natPrim_sim p1 hrt has hk)
-    by_cases h1 : p0 = "Array"; · subst h1; exact Sim.mk (arrayPrim_sim p1 hrt has hk)
-    by_cases h2 : p0 = "String"; · subst h2; exact Sim.mk (stringPrim_sim [p1] hrt has hk)
-    by_cases h3 : p0 = "ByteArray"; · subst h3; exact Sim.mk (byteArrayPrim_sim p1 hrt has hk)
-    by_cases h4 : p0 = "Float"; · subst h4; exact Sim.mk (floatPrim_sim p1 hrt has hk)
-    by_cases h5 : p0 = "Char"; · subst h5; exact Sim.mk (charPrim_sim p1 hrt has hk)
-    by_cases h6 : p0 = "Int"; · subst h6; exact Sim.mk (intPrim_sim p1 hrt has hk)
-    by_cases h7 : p0 = "Int64"; · subst h7; exact Sim.mk (int64Prim_sim p1 hrt has hk)
-    by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
-    · rcases hoob with ⟨rfl, rfl⟩
+    | getNumBits => exact Sim.mk (CPS1Sim.pure (imm64_sim ..) hk)
+    | outOfBounds =>
       revert has; apply by_args_step; exact fun _ => Sim.lf; refine fun ha => ?_
       apply by_args_nil; exact fun _ _ _ => Sim.lf
       exact Sim.mk (rtCall1_sim _ _ hrt (ArgsSim.one ha) hk)
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0, p1] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f12 p0 p1 := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        by_cases h8 : p0 = "outOfBounds"
-        · subst h8; simp only [true_and] at hoob
-          simp only [*, dite_false, dite_true, String.reduceEq]
-        · simp only [*, dite_false, dite_f2, dite_f2r]
-      rw [hm, hm]
-      cases uintWidth? p0 with
-      | none => exact Sim.mk (runExtPrim_sim _ hrt has hk)
-      | some w => exact Sim.mk (uintPrim_sim w p1 hrt has hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim [p1, p2] hrt has hk)
-    by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
-    · rcases hsys with ⟨rfl, rfl, rfl⟩; exact Sim.mk (CPS1Sim.pure (imm64_sim ..) hk)
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) [p0, p1, p2] f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 =
-            f13 [p0, p1, p2] := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        by_cases h1 : p0 = "System"
-        · subst h1; simp only [true_and] at hsys
-          by_cases h2 : p1 = "Platform"
-          · subst h2; simp only [true_and] at hsys
-            simp only [*, dite_false, dite_true, String.reduceEq]
-          · simp only [*, dite_false, dite_true, String.reduceEq]
-        · simp only [*, dite_false, dite_hd, dite_hd2]
-      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
-  · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim _ hrt has hk)
-    · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
-          externPrim.match_5 (fun _ => α) (p0 :: p1 :: p2 :: p3 :: ps) f1 f2 f3 f4 f5 f6 f7 f8 f9
-            f10 f11 f12 f13 = f13 (p0 :: p1 :: p2 :: p3 :: ps) := by
-        unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-        simp only [*, dite_false, dite_hd, dite_hd2, dite_hd3]
-      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
 
 end LeanQbe.T.LeanLCNF.Passes.Control

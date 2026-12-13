@@ -76,7 +76,7 @@ public theorem nvAbsorpBytes_parse : BVProg.parse nvAbsorpBytes = some nvAbsorpE
   rfl
 
 /-- Direct semantic check that `nvAbsorpExpr.Unsat` holds. -/
-public theorem nvAbsorpExpr_unsat : nvAbsorpExpr.Unsat := by
+private theorem nvAbsorpExpr_unsat : nvAbsorpExpr.Unsat := by
   intro assign
   simp only [nvAbsorpExpr, BVLogicalExpr.eval, BVPred.eval, BVExpr.eval,
     BVBinPred.eval, BVBinOp.eval]
@@ -121,11 +121,11 @@ private theorem wordsToBytesLE_length (ws : List Nat) :
   | nil => rfl
   | cons _ ws ih => simp only [BVProg.wordsToBytesLE, List.length_cons, ih]; omega
 
-public theorem nvAbsorpBytes_length : nvAbsorpBytes.length = nvAbsorpProgLen.toNat := by
+private theorem nvAbsorpBytes_length : nvAbsorpBytes.length = nvAbsorpProgLen.toNat := by
   rw [nvAbsorpBytes, wordsToBytesLE_length]
   decide
 
-public theorem nvAbsorpWorkBs_length : nvAbsorpWorkBs.length = nvAbsorpWorkCap.toNat := by
+private theorem nvAbsorpWorkBs_length : nvAbsorpWorkBs.length = nvAbsorpWorkCap.toNat := by
   rw [nvAbsorpWorkBs, List.length_replicate]; rfl
 
 public theorem nvAbsorpSlabBytes_length : nvAbsorpSlabBytes.length = 8360 := by
@@ -134,7 +134,7 @@ public theorem nvAbsorpSlabBytes_length : nvAbsorpSlabBytes.length = 8360 := by
   rfl
 
 /-- `nvAbsorpMem` satisfies the two-buffer separation-logic footprint of `bvSolveBytesSpec`. -/
-public theorem nvAbsorpMem_sep :
+private theorem nvAbsorpMem_sep :
     (bytes nvAbsorpProgPtr nvAbsorpBytes ⋆ region nvAbsorpWorkPtr nvAbsorpWorkCap.toNat ⋆
       (ExtHashMap.emp : Mem 64 → Prop)) nvAbsorpMem := by
   have hl_p : nvAbsorpBytes.length = 168 := nvAbsorpBytes_length.trans (by decide)
@@ -163,7 +163,7 @@ public theorem nvAbsorpMem_sep :
 
 /-- Exact `nvAbsorpSlab.Rel nvAbsorpMem` bridge connecting the depth-`14` `BTree` slab to
 `nvAbsorpMem`. -/
-public theorem nvAbsorpSlab_rel : nvAbsorpSlab.Rel nvAbsorpMem := by
+private theorem nvAbsorpSlab_rel : nvAbsorpSlab.Rel nvAbsorpMem := by
   dsimp only [nvAbsorpSlab, SlabMem.Rel]
   refine ⟨by decide, by decide, ?_, fun p => ?_⟩
   · exact BTree.setBytesAux_wf (BTree.zero_wf 14) 0 nvAbsorpBytes
@@ -201,7 +201,7 @@ segment fns from `InlSeg.allFlatFns allSegs`). -/
 @[expose] public noncomputable def kbFlatTbl : List TFlatFn :=
   reifyFns bitblastModule.fns ++ InlSeg.allFlatFns allSegs
 
-public theorem kbFlatTbl_in_mod (pkg : KissatUnsatPkg) (hmod : pkg.mod = kissatModule) :
+private theorem kbFlatTbl_in_mod (pkg : KissatUnsatPkg) (hmod : pkg.mod = kissatModule) :
     ∀ e ∈ kbFlatTbl, e.toFn ∈ (kbPlanLinkedMod pkg).fns := by
   intro e he
   rcases List.mem_append.mp he with hBB | hK
@@ -247,7 +247,7 @@ private theorem runSlabAbsorp_eq :
 
 /-- `bv1Absorp` genuinely invokes `kissat_solve_bytes` (the `root_lit == 0` AIG short-circuit is
 NOT taken): removing `kissat_solve_bytes` from `kbFlatTbl` causes `runCall` to fail (`= none`). -/
-public theorem bv_solve_bytes_absorp_requires_kissat :
+private theorem bv_solve_bytes_absorp_requires_kissat :
     runCall (as := [i64, i64, i64, i64, i64]) (bs := [i64])
       (kbFlatTbl.filter (fun fn => fn.name != "kissat_solve_bytes"))
       3858 "bv_solve_bytes"
@@ -258,7 +258,7 @@ public theorem bv_solve_bytes_absorp_requires_kissat :
 /-- Non-trivial Kissat-invoking `Func.wp` non-vacuity witness on `kbPlanLinkedMod pkg`: every
 postcondition `Q` valid for `bv_solve_bytes` in `Env.ofModule (kbPlanLinkedMod pkg) ...` on
 `nvAbsorpMem` MUST hold at `(20#64, m')` (`<= std3`). -/
-public theorem bv_solve_bytes_absorp_nv (pkg : KissatUnsatPkg)
+private theorem bv_solve_bytes_absorp_nv (pkg : KissatUnsatPkg)
     (hEntry : pkg.entryFn = "kissat_solve_bytes") (hmod : pkg.mod = kissatModule) :
     ∀ (Q : Post [i64]),
       Func.wp (Env.ofModule (kbPlanLinkedMod pkg) (kbPlanLinkedEnv pkg))

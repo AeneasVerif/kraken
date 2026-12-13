@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.Bytes
 
 /-!
@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
@@ -24,6 +25,7 @@ open LeanQbe.T LeanQbe.T.FC Std.ExtHashMap
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.Validate
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
@@ -55,16 +57,6 @@ private theorem u32At_eq_of_lt (bs : List UInt8) (idx : Nat) (h : 4 * (idx + 1) 
     List.getElem?_eq_getElem (by c0_grind : 4 * idx + 2 < bs.length),
     List.getElem?_eq_getElem (by c0_grind : 4 * idx + 3 < bs.length),
     Option.getD_some]
-
-private theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
-    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
-      BitVec.ofNat 8 (bs[k]'hk).toNat := by
-  have hdrop : List.take 1 (List.drop k bs) = [bs[k]'hk] := by
-    induction bs generalizing k with
-    | nil => contradiction
-    | cons _ _ ih => cases k with | zero => simp | succ _ => exact ih (by simpa using hk)
-  rw [hdrop]; apply BitVec.eq_of_toNat_eq
-  have := (bs[k]'hk).toNat_lt; simp [Int.ofBytes]
 
 /-- WP soundness proof for `bv_read_u32` against `bvReadU32Spec`. -/
 public theorem bv_read_u32_wp (Γ : Env) :

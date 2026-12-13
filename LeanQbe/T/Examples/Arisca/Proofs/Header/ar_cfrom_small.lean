@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cfrom_small
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_cfrom_small` (`Arisca.Proofs.Header.ar_cfrom_small`)

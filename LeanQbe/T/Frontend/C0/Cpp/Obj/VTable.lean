@@ -38,15 +38,13 @@ Pure (non-`meta`) vtable planner and thunk synthesizer for Tier-2 C++0 polymorph
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Unlowered `CallTable` specification emitted by `registerVirtualTables` or `resolveFnRefTables`
 and lowered to `C0.CallTableDecl` after `StdTypes` + `ConstRef` signature flattening. -/
-structure PendingVTable : Type where
+public structure PendingVTable : Type where
   name : String
   thisParam? : Option ParamDecl := none
   params : List ParamDecl
@@ -112,7 +110,7 @@ private def mkNamedSlotParams (ps : List ParamDecl) : List ParamDecl :=
 /-- Pass 1b virtual-table registration: validates 6-GPR ABI arity limits on all virtual methods,
 builds `PendingVTable` descriptors, and registers `mkCallTableCallee` entries in `sym.fnByMangled`
 so `StdTypes` and `ConstRef` lower indirect virtual calls identically to direct calls. -/
-def registerVirtualTables (plan : HierarchyPlan) (sym0 : SymbolTable) :
+public def registerVirtualTables (plan : HierarchyPlan) (sym0 : SymbolTable) :
     Except String (SymbolTable × List PendingVTable) := do
   let mut sym := sym0
   let mut vtables : List PendingVTable := []
@@ -164,7 +162,7 @@ def registerVirtualTables (plan : HierarchyPlan) (sym0 : SymbolTable) :
 /-- Pass 5a post-pass: synthesize non-`static inline` forwarding vthunks
 `<Sub>__<k>__<slot>__vthunk` and virtual destructor entries `<Sub>__vdtor` into `unit` and
 `sym.fnByMangled`. -/
-def emitVThunks (plan : HierarchyPlan) (sym0 : SymbolTable) (unit : CppUnit) :
+public def emitVThunks (plan : HierarchyPlan) (sym0 : SymbolTable) (unit : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let mut sym := sym0
   let mut thunks : List CppDecl := []

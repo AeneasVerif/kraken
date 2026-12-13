@@ -42,8 +42,6 @@ Pure (non-`meta`), deterministic, cycle-safe AST monomorphizer executing right a
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -79,7 +77,7 @@ mutual
     let sc := pScope.toConstEvalScope st curNs usings
     MonadExcept.ofExcept (evalConstTypedWithScopeTypedLocals sc curNs pScope.constLocs 2048 e')
 
-  partial def evalMonoConstInt (curNs : List String) (usings : ScopeUsings)
+  public partial def evalMonoConstInt (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (e : CppExpr) : MonoM Int := do
     pure (← evalMonoConstTyped curNs usings pScope e).val
 
@@ -99,7 +97,7 @@ mutual
     MonadExcept.ofExcept (checkNttpRangeCore scTmpl.resolveAlias scTmpl.lookupEnumBase pty
       rawC.val (some (scTmpl.lookupEnumBaseAt none)))
 
-  partial def prepareConstExpr (curNs : List String) (usings : ScopeUsings)
+  public partial def prepareConstExpr (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope := {}) (e : CppExpr) : MonoM CppExpr := do
     let cMini := pScope.toMiniEnv
     match e with
@@ -155,7 +153,7 @@ mutual
         (prepareConstExpr curNs usings pScope) other
 
   /-- Resolve a class or alias template application `path<targs>` to `(path, isG)`. -/
-  partial def resolveTemplateClassApp (curNs : List String) (usings : ScopeUsings)
+  public partial def resolveTemplateClassApp (curNs : List String) (usings : ScopeUsings)
       (path : List String) (isG : Bool) (targs : List TemplateArg) :
       MonoM (List String × Bool) := do
     let qt ← normalizeQualType curNs usings
@@ -319,7 +317,7 @@ mutual
 
   /-- Normalize a `QualType`: erases all `.templateApp`, `.arrayExpr`, `.inplaceVectorExpr`,
   and when `expandAliases := true` resolves `using`/`typedef` aliases to canonical form. -/
-  partial def normalizeQualType (curNs : List String) (usings : ScopeUsings)
+  public partial def normalizeQualType (curNs : List String) (usings : ScopeUsings)
       (qt : QualType) (expandAliases : Bool := false) (aliasFuel : Nat := maxAliasDepth)
       (pScope : PruneScope := {}) : MonoM QualType := do
     if aliasFuel == 0 then
@@ -474,7 +472,7 @@ mutual
   /-- Immediate instantiation-time `if constexpr` dead-branch pruning & `static_assert` checking
   BEFORE scanning instantiated bodies for nested instantiations (also handles lambdas,
   shadowing via `PruneScope`, and block-scoped `using` aliases). -/
-  partial def pruneIfConstexprExpr (curNs : List String) (usings : ScopeUsings)
+  public partial def pruneIfConstexprExpr (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (e : CppExpr) : MonoM CppExpr := do
     match e with
     | .lambda defCap caps ps rt? isMut body =>
@@ -505,7 +503,7 @@ mutual
     | other =>
       AstMap.mapExprChildrenM (pruneIfConstexprExpr curNs usings pScope) other
 
-  partial def pruneIfConstexprStmtList (curNs : List String) (usings : ScopeUsings)
+  public partial def pruneIfConstexprStmtList (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (stmts : List CppStmt) :
       MonoM (List CppStmt × PruneScope × ScopeUsings) := do
     let mut curScope := pScope
@@ -802,14 +800,14 @@ mutual
         ensureLazyClassMethod bc methName
 
   /-- Force instantiation of all lazy methods on `clsCanon` (for `template struct Foo<...>;`). -/
-  partial def forceAllLazyClassMethods (clsCanon : String) : MonoM Unit := do
+  public partial def forceAllLazyClassMethods (clsCanon : String) : MonoM Unit := do
     let st ← get
     let entries := st.lazyClassMethods.getD clsCanon []
     for ent in entries do
       ensureLazyClassMethod clsCanon ent.md.name
 
   /-- Normalize class type aliases sequentially, recording canonical targets in `clsUsings`. -/
-  partial def normalizeClassAliasesInMono (curNs : List String) (usings : ScopeUsings)
+  public partial def normalizeClassAliasesInMono (curNs : List String) (usings : ScopeUsings)
       (aliases : List (String × QualType)) : MonoM (List (String × QualType) × ScopeUsings) := do
     let mut curU := usings
     let mut out : List (String × QualType) := []
@@ -822,7 +820,7 @@ mutual
 
   /-- Resolve a class's base specifier (template base or aliased base) and update `bases`
   and `inheritBaseCtors` consistently. -/
-  partial def resolveClassBaseInMono (curNs : List String) (usings : ScopeUsings)
+  public partial def resolveClassBaseInMono (curNs : List String) (usings : ScopeUsings)
       (cd : ClassDecl) :
       MonoM (Option (Bool × List String) × List BaseSpec × List (Bool × List String) ×
         Option String) := do
@@ -847,7 +845,7 @@ mutual
     pure (baseCls', bases', inheritBaseCtors', baseOldShort?)
 
   /-- Normalize class fields (resolving deferred `arrayExpr`/`inplaceVectorExpr`/`bitWidthExpr`). -/
-  partial def normalizeClassFieldsInMono (curNs : List String) (usings : ScopeUsings)
+  public partial def normalizeClassFieldsInMono (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (label : String)
       (fields : List CppFieldDecl) : MonoM (List CppFieldDecl) :=
     fields.mapM fun f => do
@@ -862,7 +860,7 @@ mutual
       pure { f with ty := fty, bitWidth := bw'?, bitWidthExpr := none }
 
   /-- Shared 2-pass class `static constexpr` + `nestedDecls` normalization (`P0-10`, `P1-11`). -/
-  partial def monoClassConstsAndNested (curNs outerNs : List String)
+  public partial def monoClassConstsAndNested (curNs outerNs : List String)
       (localName canonName : String) (initUsings : ScopeUsings) (initScope : PruneScope)
       (consts : List ConstexprDecl) (nestedDecls : List CppDecl)
       (allowPass2Fallback : Bool := false) :
@@ -928,7 +926,7 @@ mutual
 
   /-- Normalize a parameter list sequentially, updating `PruneScope` after each named parameter
   (`P0-10`, `P2-6`, `P2-7`). -/
-  partial def normalizeParamsInMono (curNs : List String) (usings : ScopeUsings)
+  public partial def normalizeParamsInMono (curNs : List String) (usings : ScopeUsings)
       (initScope : PruneScope) (defMini : MiniTypeEnv) (params : List ParamDecl) :
       MonoM (List ParamDecl × PruneScope) := do
     let mut pScope := initScope
@@ -1542,7 +1540,7 @@ mutual
       (·.canonPath) (·.defNs) (·.defUsings) (·.params) (·.fd.params)
 
   /-- Deduce and select the unique best function template candidate from `cands`. -/
-  partial def selectAndInstantiateFnTemplate (curNs : List String) (usings : ScopeUsings)
+  public partial def selectAndInstantiateFnTemplate (curNs : List String) (usings : ScopeUsings)
       (cands : List FnTemplateDef) (rawExplicitArgs : List TemplateArg)
       (argTys : List (Option QualType))
       (argIsLVals : List Bool := []) : MonoM (List String × String) := do
@@ -1579,7 +1577,7 @@ mutual
     | .pickConcrete => pure none
     | .fail err => throw err
 
-  partial def monoMethodDecl (curNs : List String) (usings : ScopeUsings)
+  public partial def monoMethodDecl (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (mkMini : List ParamDecl → MiniTypeEnv)
       (md : MethodDecl) : MonoM MethodDecl := do
     let retTy' ← normalizeQualType curNs usings md.retTy false maxAliasDepth pScope
@@ -1591,7 +1589,7 @@ mutual
       pure ssM
     pure { md with retTy := retTy', params := params', body := body'? }
 
-  partial def monoCtorDecl (curNs : List String) (usings : ScopeUsings)
+  public partial def monoCtorDecl (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (mkMini : List ParamDecl → MiniTypeEnv)
       (c : CtorDecl) : MonoM CtorDecl := do
     let defMini : MiniTypeEnv := { enclosingClass? := (mkMini []).enclosingClass? }
@@ -1606,7 +1604,7 @@ mutual
       pure ssM
     pure { c with params := params', inits := inits', body := body'? }
 
-  partial def monoDtorDecl (curNs : List String) (usings : ScopeUsings)
+  public partial def monoDtorDecl (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (mEnv : MiniTypeEnv) (dt : DtorDecl) :
       MonoM DtorDecl := do
     let body'? ← dt.body.mapM fun ss => do
@@ -1615,7 +1613,7 @@ mutual
       pure ssM
     pure { dt with body := body'? }
 
-  partial def monoAssignOpDecl (curNs : List String) (usings : ScopeUsings)
+  public partial def monoAssignOpDecl (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (mkMini : List ParamDecl → MiniTypeEnv)
       (a : AssignOpDecl) : MonoM AssignOpDecl := do
     let retTy' ← normalizeQualType curNs usings a.retTy false maxAliasDepth pScope
@@ -1628,7 +1626,7 @@ mutual
       pure ssM
     pure { a with retTy := retTy', param := p', body := body'? }
 
-  partial def monoOperatorDecl (curNs : List String) (usings : ScopeUsings)
+  public partial def monoOperatorDecl (curNs : List String) (usings : ScopeUsings)
       (pScope : PruneScope) (mkMini : List ParamDecl → MiniTypeEnv)
       (od : OperatorDecl) : MonoM OperatorDecl := do
     let retTy' ← normalizeQualType curNs usings od.retTy false maxAliasDepth pScope
@@ -1799,7 +1797,7 @@ mutual
     | other => pure (other, usings, pScope)
 
   /-- Monomorphize an expression in concrete/instantiated scope `(curNs, usings, mEnv)`. -/
-  partial def monoExpr (curNs : List String) (usings : ScopeUsings)
+  public partial def monoExpr (curNs : List String) (usings : ScopeUsings)
       (mEnv : MiniTypeEnv) (e : CppExpr) : MonoM CppExpr := do
     match e with
     | .sizeofPack nm =>
@@ -2056,7 +2054,7 @@ mutual
       (lv : CppLVal) : MonoM CppLVal :=
     AstMap.mapLValExprsM (monoExpr curNs usings mEnv) lv
 
-  partial def monoStmtList (curNs : List String) (usings : ScopeUsings)
+  public partial def monoStmtList (curNs : List String) (usings : ScopeUsings)
       (mEnv : MiniTypeEnv) (stmts : List CppStmt) :
       MonoM (List CppStmt × MiniTypeEnv × ScopeUsings) := do
     let mut cur := mEnv

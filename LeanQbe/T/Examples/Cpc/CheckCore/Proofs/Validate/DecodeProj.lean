@@ -110,10 +110,6 @@ private theorem encodeAlignedChunks_item_slice {α : Type} (k : Nat) (enc : α �
 private theorem u32ToBytesLE_len (x : UInt32) : (u32ToBytesLE x).length = 4 := rfl
 private theorem u64ToBytesLE_len (x : UInt64) : (u64ToBytesLE x).length = 8 := rfl
 
-private theorem drop_add_left' {α : Type} {a b : List α} {k m : Nat} (ha : a.length = k) :
-    (a ++ b).drop (k + m) = b.drop m := by
-  rw [← List.drop_drop, List.drop_left' ha]
-
 /-! ## 2. Header & `PROB` / `CERT` Table Projections -/
 
 public theorem probHeader_of_splitIn0 {in0 : List UInt8} {p : Prob} {rom : List UInt8}
@@ -297,7 +293,7 @@ private theorem prob_drop_sections {in0 : List UInt8} {p : Prob} {rom : List UIn
     rw [← hcat, hnodeOff, hsymOff, Nat.add_assoc]
     unfold Prob.toBytes
     simp only [List.append_assoc]
-    rw [drop_add_left' hhdrLen, drop_add_left' hsLen, List.drop_left' hyLen]
+    rw [cpc_list_drop_add_left hhdrLen, cpc_list_drop_add_left hsLen, List.drop_left' hyLen]
   have hassertDrop : in0.drop p.header.layout.assertOff =
       encodeAlignedChunks 4 u32ToBytesLE p.asserts.toList ++
       (encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList ++
@@ -310,7 +306,7 @@ private theorem prob_drop_sections {in0 : List UInt8} {p : Prob} {rom : List UIn
       rw [hassertOff, hlitOff, hpoolOff]; omega
     rw [hoff, ← List.drop_drop, hnodeDrop]
     simp only [List.append_assoc]
-    rw [drop_add_left' hnLen, drop_add_left' hpLen, List.drop_left' hlLen]
+    rw [cpc_list_drop_add_left hnLen, cpc_list_drop_add_left hpLen, List.drop_left' hlLen]
   have hlemmaDrop : in0.drop p.header.layout.lemmaOff =
       encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList ++
       (encodeAlignedChunks 4 u32ToBytesLE p.dt.toList ++ rom) := by
@@ -444,7 +440,7 @@ public theorem rawNodeRec_toWire?_of_decode {in0 cert : List UInt8}
       rw [← hcCat, hadd]
       unfold Cert.toBytes
       simp only [List.append_assoc]
-      rw [drop_add_left' hhdrLen, drop_add_left' hsXLen, List.drop_left' hyXLen]
+      rw [cpc_list_drop_add_left hhdrLen, cpc_list_drop_add_left hsXLen, List.drop_left' hyXLen]
     have hoffEq : 64 + 16 * (c.header.nSortsX.toNat + c.header.nSymsX.toNat + idx) =
         (64 + 16 * (c.header.nSortsX.toNat + c.header.nSymsX.toNat)) + idx * 16 := by omega
     change (nodeRecAt cert
@@ -596,8 +592,9 @@ public theorem cert_step_at_pos_of_decodeCert {cert : List UInt8} {c : Cert}
     rw [← hcCat, hstepOffAssoc]
     unfold Cert.toBytes
     simp only [List.append_assoc]
-    rw [drop_add_left' hhdrLen, drop_add_left' hsXLen, drop_add_left' hyXLen,
-      drop_add_left' hnXLen, drop_add_left' hpXLen, List.drop_left' hlXLen]
+    rw [cpc_list_drop_add_left hhdrLen, cpc_list_drop_add_left hsXLen,
+      cpc_list_drop_add_left hyXLen, cpc_list_drop_add_left hnXLen,
+      cpc_list_drop_add_left hpXLen, List.drop_left' hlXLen]
   have hstep8 : c.header.layout.stepOff % 8 = 0 := Wire.align8_mod _
   have hstep4 : c.header.layout.stepOff % 4 = 0 := by omega
   have hstepBnd : c.header.layout.stepOff + 4 * c.header.stepWords.toNat ≤ cert.length := by

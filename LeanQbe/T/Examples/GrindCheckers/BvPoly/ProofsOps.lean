@@ -38,29 +38,14 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 private theorem bv64_i64_bytes : i64.bytes ≤ 2 ^ 64 := by decide
 
-private theorem lt_of_ult64_true {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  unfold BitVec.ult at h; exact decide_eq_true_eq.mp h
-
-private theorem le_of_ult64_false {a b : BitVec 64} (h : a.ult b = false) :
-    b.toNat ≤ a.toNat := by
-  unfold BitVec.ult at h; exact Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-private theorem le_of_ule64_true {a b : BitVec 64} (h : a.ule b = true) :
-    a.toNat ≤ b.toNat := by
-  unfold BitVec.ule at h; exact decide_eq_true_eq.mp h
-
-private theorem lt_of_ule64_false {a b : BitVec 64} (h : a.ule b = false) :
-    b.toNat < a.toNat := by
-  unfold BitVec.ule at h; exact Nat.not_le.mp (decide_eq_false_iff_not.mp h)
-
 private theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
 
 private theorem sep_swap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by fperm h
 
 private theorem sep_unswap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := sep_cast h (by ac_rfl)
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by fperm h
 
 private theorem load64_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {P : BitVec 64 → Prop}
@@ -202,7 +187,7 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
     have h3ds : 3 * cap.toNat ≤ ds'.length := hd'l ▸ Nat.le_of_eq hdl.symm
     wp_unfold
     refine ⟨fun hremPos => ?_, fun hremZ => ?_⟩
-    · have hremGt0 : 0 < rem.toNat := lt_of_ult64_true hremPos
+    · have hremGt0 : 0 < rem.toNat := lt_of_ult_true hremPos
       have hsLt : s.toNat < srcEnd.toNat := Nat.lt_of_sub_pos (hremEq ▸ hremGt0)
       have hsCap : s.toNat < cap.toNat := Nat.lt_of_lt_of_le hsLt hsendc
       have hdCap : d.toNat < cap.toNat := copy_d_lt_cap hs1 hsLt hdcap hdEq
@@ -258,7 +243,7 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
         ⟨pk, (List.length_set ..).trans ((List.length_set ..).trans
           ((List.length_set ..).trans hd'l)),
           hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2.1, hr.2.2.2.2.2, hm3'⟩
-    · have hrem0 : rem.toNat = 0 := Nat.eq_zero_of_le_zero (le_of_ult64_false hremZ)
+    · have hrem0 : rem.toNat = 0 := Nat.eq_zero_of_le_zero (le_of_ult_false hremZ)
       have hsEq : s.toNat = srcEnd.toNat :=
         Nat.le_antisymm hs2 (Nat.le_of_sub_eq_zero (hrem0 ▸ hremEq.symm))
       have hdRet : d = dstI + (srcEnd - srcI) := by
@@ -372,8 +357,8 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
     wp_unfold
     refine ⟨fun hpm' => ?_, fun _ => hJd () ml rfl⟩
     refine ⟨fun hqh' => ?_, fun _ => hJd () ml rfl⟩
-    have hpmLt : p.toNat < mid.toNat := lt_of_ult64_true hpm'
-    have hqhLt : q.toNat < hi.toNat := lt_of_ult64_true hqh'
+    have hpmLt : p.toNat < mid.toNat := lt_of_ult_true hpm'
+    have hqhLt : q.toNat < hi.toNat := lt_of_ult_true hqh'
     have hpCap : p.toNat < cap.toNat :=
       Nat.lt_of_lt_of_le hpmLt (Nat.le_trans hmq (Nat.le_trans hqh hhic))
     have hqCap : q.toNat < cap.toNat := Nat.lt_of_lt_of_le hqhLt hhic
@@ -570,7 +555,7 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
   · rcases hinv with ⟨ds', hd'l, hlon, hperm, hml⟩
     wp_unfold
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hltNat : lo.toNat < n.toNat := lt_of_ult64_true hlt
+    · have hltNat : lo.toNat < n.toNat := lt_of_ult_true hlt
       have hremEq : (n - lo).toNat = n.toNat - lo.toNat := BitVec.toNat_sub_of_le hlon
       have hw2Eq : (width + width).toNat = 2 * width.toNat := by
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega), Nat.two_mul]
@@ -594,7 +579,7 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
               refine ⟨fun h2 => hJh (n, ()) m1 ⟨rfl, hmn, Nat.le_refl _, hltNat⟩,
                 fun h2 => ?_⟩
               have hw2 : 2 * width.toNat ≤ n.toNat - lo.toNat := by
-                have := le_of_ult64_false h2; rwa [hremEq, hw2Eq] at this
+                have := le_of_ult_false h2; rwa [hremEq, hw2Eq] at this
               exact hJh (lo + (width + width), ()) m1
                 ⟨rfl, by rw [hlow2Eq]; omega, by rw [hlow2Eq]; omega,
                   by rw [hlow2Eq]; omega⟩))
@@ -602,21 +587,21 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
           wp_unfold
           refine ⟨fun h1 => by
               have hltW : n.toNat - lo.toNat < width.toNat := by
-                have := lt_of_ult64_true h1; rwa [hremEq] at this
+                have := lt_of_ult_true h1; rwa [hremEq] at this
               exact hJm (n, ()) ml ⟨rfl, hlon, Nat.le_refl _, by omega⟩,
             fun h1 => ?_⟩
           have hw1 : width.toNat ≤ n.toNat - lo.toNat := by
-            have := le_of_ult64_false h1; rwa [hremEq] at this
+            have := le_of_ult_false h1; rwa [hremEq] at this
           exact hJm (lo + width, ()) ml
             ⟨rfl, by rw [hlowEq]; omega, by rw [hlowEq]; omega, by rw [hlowEq]; omega⟩)
-    · have hloEq : lo.toNat = n.toNat := Nat.le_antisymm hlon (le_of_ult64_false hge)
+    · have hloEq : lo.toNat = n.toNat := Nat.le_antisymm hlon (le_of_ult_false hge)
       exact hQ ds' ml hd'l (hloEq ▸ hperm) hml
 
 private theorem ptr_tmp_sort_eq (work cap : BitVec 64) :
     work + (3 : BitVec 64) * cap * 8 = work + 3#64 * cap * 8#64 := rfl
 
 private theorem sep_sort_swap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ A ⋆ R) m := (by fperm h)
 
 /-- `bvpoly_sort` satisfies `sortSpec`. -/
 public theorem bvpoly_sort_wp (Γ : Env)
@@ -643,7 +628,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
   · rcases hinv with ⟨a, b, hal, hbl, hwPos, hwLt, hperm, hml⟩
     wp_unfold
     refine ⟨fun hwn => ?_, fun _ => ?_⟩
-    · have hwnNat : width.toNat < n.toNat := lt_of_ult64_true hwn
+    · have hwnNat : width.toNat < n.toNat := lt_of_ult_true hwn
       have hwLt30 : width.toNat < 2 ^ 30 :=
         Nat.lt_of_lt_of_le hwnNat (Nat.le_trans hncap (Nat.le_of_lt hcapLt))
       refine ⟨fun _ ml1 => ∃ b1 : List (BitVec 64), b1.length = b.length ∧
@@ -660,7 +645,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega), Nat.two_mul]
       refine ⟨fun hw2n => ?_, fun _ => ?_⟩
       · have hw2nNat : 2 * width.toNat < n.toNat := by
-          have := lt_of_ult64_true hw2n; rwa [hw2Eq] at this
+          have := lt_of_ult_true hw2n; rwa [hw2Eq] at this
         have hw2Lt30 : (width + width).toNat < 2 ^ 30 := by omega
         have hw4Eq : (width + width + (width + width)).toNat = 4 * width.toNat := by
           rw [BitVec.toNat_add, hw2Eq, Nat.mod_eq_of_lt (by omega)]; omega

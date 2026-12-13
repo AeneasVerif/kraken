@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCertProofs
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntCheckProofs`: Profile B Top-Level Checker WP Proofs
@@ -16,86 +16,12 @@ Proves (`<= std3`, `0` sorry):
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.Examples.GrindCheckers.Common
-
-private theorem wp_step_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) k) m := by
-  rw [wp_let_add_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sub i64) (a, b, ())) k) m := by
-  rw [wp_let_sub_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) k) m := by
-  rw [wp_let_mul_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_mul_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b c : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (c.val + a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) fun p =>
-      .let_ (Op.mk (.add i64) (c, .var p.1, ())) k) m :=
-  wp_step_mul_i64 (wp_step_add_i64 hk)
-
-private theorem wp_step_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.and i64) (a, b, ())) k) m := by
-  rw [wp_let_and_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_step_lshr_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : wp Γ Q X (k (a.val >>> (b.val.toNat % 64), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.lshr i64) (a, b, ())) k) m := by
-  rw [wp_let_lshr_eq]; dsimp only [lift2, i64]; exact hk
-
-private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val = b.val → wp Γ Q X t m) (he : a.val ≠ b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_eq_beq]
-  exact ⟨fun h => ht (beq_iff_eq.mp h), fun h => he (beq_eq_false_iff_ne.mp h)⟩
-
-private theorem wp_jnz_ne {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val ≠ b.val → wp Γ Q X t m) (he : a.val = b.val → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ne_bne]
-  exact ⟨fun h => ht (bne_iff_ne.mp h), fun h => he (bne_eq_false_iff_eq.mp h)⟩
-
-private theorem wp_jnz_ult {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : a.val.toNat < b.val.toNat → wp Γ Q X t m)
-    (he : b.val.toNat ≤ a.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ult_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
-
-private theorem wp_jnz_ugt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a b : Arg Val i64} {t e : Expr Val Cont rs}
-    (ht : b.val.toNat < a.val.toNat → wp Γ Q X t m)
-    (he : a.val.toNat ≤ b.val.toNat → wp Γ Q X e m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (.var p.1) t e) m := by
-  rw [wp_let_cmp_eq]; dsimp only [cast_eq, liftCmp, i64, Ty.hasFloat]
-  rw [wp_jnz]; dsimp only [Arg.val]; rw [evalBits_ugt_eq]; unfold BitVec.ult
-  exact ⟨fun h => ht (of_decide_eq_true h), fun h => he (Nat.not_lt.mp (of_decide_eq_false h))⟩
 
 private theorem int_has_loadHyps {Γ : Env} (h : Γ.Has "crp_int_load_hyps" intLoadHypsSpec) :
     Γ.Has "crp_int_load_hyps" intRpnKit.loadHypsSpec := by
@@ -155,26 +81,6 @@ private theorem int_has_checkCertUnsat {Γ : Env}
     fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hp =>
       hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm' hp⟩
 
-private theorem addr_mul8_imm (p : BitVec 64) (i : Nat) :
-    p + BitVec.ofNat 64 i * 8 = p + BitVec.ofNat 64 (8 * i) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_mul_mod, Nat.mul_comm]
-
-private theorem sep_prob_front {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (P ⋆ (C ⋆ W ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep_work_front {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
-
-private theorem sep_work_back {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m := sep_cast h (by ac_rfl)
-
-private theorem set_len {l : List (BitVec 64)} {i : Nat} {v : BitVec 64} {k : Nat}
-    (h : k < l.length) : k < (l.set i v).length := by
-  rw [List.length_set]; exact h
-
-/-- `crp_int_check_words` satisfies `intCheckWordsSpec`. -/
 public theorem crp_int_check_words_wp (Γ : Env)
     (hHyps : Γ.Has "crp_int_load_hyps" intLoadHypsSpec)
     (hDiff : Γ.Has "crp_int_eval_diff" intEvalDiffSpec)
@@ -195,10 +101,10 @@ public theorem crp_int_check_words_wp (Γ : Env)
   have hp0lt : 0 < ps.length := Nat.lt_of_lt_of_le (by decide) hp2
   have hp1lt : 1 < ps.length := Nat.lt_of_lt_of_le (by decide) hp2
   refine wp_step_sub_i64 (wp_step_lshr_i64 (wp_mul_add
-    (wp_load_array64 (i := 0) (addr_mul8_imm prob 0) hp0lt (sep_prob_front hm) ?_)))
+    (wp_load_array64 (i := 0) (addr_mul8_imm prob 0) hp0lt (sep3_1 hm) ?_)))
   refine wp_step_and_i64 (wp_jnz_ne (fun _ => hfail0) fun _ => ?_)
   refine wp_step_lshr_i64 (wp_mul_add
-    (wp_load_array64 (i := 1) (addr_mul8_imm prob 1) hp1lt (sep_prob_front hm) ?_))
+    (wp_load_array64 (i := 1) (addr_mul8_imm prob 1) hp1lt (sep3_1 hm) ?_))
   refine wp_step_and_i64 ?_
   have h2048lt : 2048 < ws.length :=
     Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right
@@ -224,23 +130,23 @@ public theorem crp_int_check_words_wp (Γ : Env)
     exact Common.addr_mul8 work _ _ hadd
   have hlt : ∀ {k}, k < 2048 → k < ws.length := fun hk => Nat.lt_trans hk h2048lt
   refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 0) (hlt (by decide))
-    (sep_work_front hm) fun m1 hm1 => ?_)
-  refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 1) (set_len (hlt (by decide)))
+    (sep3_3 hm) fun m1 hm1 => ?_)
+  refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 1) (set_lt (hlt (by decide)))
     hm1 fun m2 hm2 => ?_)
-  refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 2) (set_len (set_len (hlt (by decide))))
+  refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 2) (set_lt (set_lt (hlt (by decide))))
     hm2 fun m3 hm3 => ?_)
   refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 3)
-    (set_len (set_len (set_len (hlt (by decide))))) hm3 fun m4 hm4 => ?_)
+    (set_lt (set_lt (set_lt (hlt (by decide))))) hm3 fun m4 hm4 => ?_)
   refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 4)
-    (set_len (set_len (set_len (set_len (hlt (by decide)))))) hm4 fun m5 hm5 => ?_)
+    (set_lt (set_lt (set_lt (set_lt (hlt (by decide)))))) hm4 fun m5 hm5 => ?_)
   refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 7)
-    (set_len (set_len (set_len (set_len (set_len (hlt (by decide)))))))
+    (set_lt (set_lt (set_lt (set_lt (set_lt (hlt (by decide)))))))
     hm5 fun m6 hm6 => ?_)
   refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 2048)
-    (set_len (set_len (set_len (set_len (set_len (set_len h2048lt))))))
+    (set_lt (set_lt (set_lt (set_lt (set_lt (set_lt h2048lt))))))
     hm6 fun m7 hm7 => ?_)
   refine wp_step_mul_i64 (wp_step_add_i64 (wp_mul_add (wp_store_array64 ha9
-    (set_len (set_len (set_len (set_len (set_len (set_len (set_len h9lt)))))))
+    (set_lt (set_lt (set_lt (set_lt (set_lt (set_lt (set_lt h9lt)))))))
     hm7 fun m8 hm8 => ?_)))
   dsimp only [Arg.val] at hm8
   have hpk8L : ((((((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
@@ -248,7 +154,7 @@ public theorem crp_int_check_words_wp (Γ : Env)
       (2048 + 9 * ((wwords - 2048#64) >>> (4 : Nat)).toNat) 0#64).length = ws.length := by
     repeat rw [List.length_set]
   have hfail1 : Q (0#64, ()) m8 :=
-    hQ 0#64 _ m8 hpk8L (sep_work_back hm8) (fun h => absurd h (by decide))
+    hQ 0#64 _ m8 hpk8L (sep3_3_back hm8) (fun h => absurd h (by decide))
   obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0, tail,
     htailL, hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
     int_work_init_split hu64 hfitW hws58 rfl hm8
@@ -256,7 +162,7 @@ public theorem crp_int_check_words_wp (Γ : Env)
       ⟨pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0⟩ ⋆ array64 prob ps ⋆
       (array64 (work + BitVec.ofNat 64
         (8 * (2048 + 16 * ((wwords - 2048#64) >>> (4 : Nat)).toNat)))
-        tail ⋆ array64 cert cs ⋆ R)) m8 := sep_cast hwm0 (by ac_rfl)
+        tail ⋆ array64 cert cs ⋆ R)) m8 := (by fperm hwm0)
   have hideal0' : intRpnKit.IdealSound hdr0
       ⟨pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0⟩ :=
     (intRpnKit_ideal_iff _ _).mpr hideal0

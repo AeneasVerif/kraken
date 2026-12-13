@@ -1569,6 +1569,16 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Watch
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Bridge
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Program
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsBase
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsDriver
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsEmit
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsRun
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0X64Real
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0X64SegCert
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.Lower
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.ProofsEnc
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.ProofsMem

@@ -8,7 +8,14 @@ import re
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
-from lean_imports import ANY_ATTR_RE, DECL_RE, ImportStmt, module_to_path, strip_lean_code
+from lean_imports import (
+    ANY_ATTR_RE,
+    DECL_RE,
+    ImportStmt,
+    _map_fork_or_inline,
+    module_to_path,
+    strip_lean_code,
+)
 
 from .allowlists import (
     DATA_PROOF_ALLOWED_LEMMAS,
@@ -22,6 +29,7 @@ from .allowlists import (
     PURITY_SPEC_DEPS_RE,
     PURITY_SPEC_FIELD_START_RE,
     PURITY_SPEC_FORBIDDEN_EXACT,
+    PURITY_SPEC_GF_MAX_VIOLS,
     PURITY_SPEC_LEGACY_RE,
     PURITY_SPEC_NEXT_FIELD_RE,
     PURITY_SPEC_PATH_RE,
@@ -29,7 +37,7 @@ from .allowlists import (
     PURITY_SPEC_SHARED_LEAVES,
     PURITY_SPEC_TOP_END_RE,
 )
-from .models import Violation, load_imports
+from .models import Violation, load_imports, prewarm_import_cache, root_prefix
 
 
 def discover_data_proof_files(root: Path) -> list[str]:
@@ -398,116 +406,124 @@ def _count_pre_post_conjuncts(cleaned: str) -> list[tuple[int, str, int]]:
     return hits
 
 
+_SPEC_CTX: tuple[str, dict[str, list[ImportStmt]], Mapping[str, int]] = ("", {}, {})
+
+
+def _check_one_purity_spec_file(
+    rel: str,
+    full_path: str,
+    imps: list[ImportStmt],
+    cap: int,
+) -> list[Violation]:
+    f_viols: list[Violation] = []
+    for imp in imps:
+        if imp.is_meta:
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, imp.line, imp.module, "spec-meta-import",
+                    f"forbidden `meta import {imp.module}` in pure `Spec/` module",
+                )
+            )
+        if imp.is_all:
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, imp.line, imp.module, "spec-import-all",
+                    f"forbidden `import all {imp.module}` in pure `Spec/` module",
+                )
+            )
+        bad = _is_forbidden_spec_import(imp.module)
+        if bad is not None:
+            f_viols.append(Violation("P-Spec", rel, imp.line, imp.module, bad[0], bad[1]))
+
+    cleaned = strip_lean_code(Path(full_path).read_text(encoding="utf-8"))
+    for lineno, raw_line in enumerate(cleaned.splitlines(), start=1):
+        code = ANY_ATTR_RE.sub("", raw_line).strip()
+        if not code:
+            continue
+        m_decl = PURITY_FORBIDDEN_DECL_RE.match(code)
+        if m_decl:
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, lineno, "", "spec-forbidden-decl",
+                    f"forbidden `{m_decl.group(1)}` declaration in pure `Spec/` module",
+                )
+            )
+        if PURITY_SPEC_DEPS_RE.match(code):
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, lineno, "", "spec-deps-decl",
+                    "forbidden `deps` declaration in `Spec/` (move to `Proof/<Sub>/Cert.lean`)",
+                )
+            )
+        m_d = DECL_RE.match(code)
+        if m_d and m_d.group(2) and PURITY_SPEC_LEGACY_RE.search(m_d.group(2)):
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, lineno, "", "spec-legacy-ident",
+                    f"legacy identifier in declaration `{m_d.group(2)}`",
+                )
+            )
+        m_idx = PURITY_SPEC_RAW_IDX_RE.search(code)
+        if m_idx:
+            f_viols.append(
+                Violation(
+                    "P-Spec", rel, lineno, "", "spec-raw-index",
+                    f"raw positional header/array index `{m_idx.group(0)}` (use `HdrView`/`HdrWordField`)",
+                )
+            )
+    for lineno, fname, cnt in _count_pre_post_conjuncts(cleaned):
+        f_viols.append(
+            Violation(
+                "P-Spec", rel, lineno, "", "spec-conjunct-cap",
+                f"`{fname}` body has {cnt} > 12 conjuncts (factor into `<Fn>Pre`/`<Fn>Post`)",
+            )
+        )
+    if cap <= 0:
+        return f_viols
+    if len(f_viols) <= cap:
+        return []
+    tag = f" [P-Spec ratchet: {len(f_viols)} > {cap} grandfathered]"
+    return [
+        Violation(v.leak_id, v.file, v.line, v.module, v.kind, v.detail + tag)
+        for v in f_viols
+    ]
+
+
+def _spec_worker(rel: str) -> list[Violation]:
+    pfx, cache, eff_gf = _SPEC_CTX
+    full = pfx + rel
+    imps = cache.get(full)
+    if imps is None:
+        imps = load_imports(full, {})
+    return _check_one_purity_spec_file(rel, full, imps, eff_gf.get(rel, 0))
+
+
 def check_purity_spec_files(
     root: Path,
     rel_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[Path, list[ImportStmt]] | dict[str, list[ImportStmt]],
+    gf_max_viols: Mapping[str, int] | None = None,
 ) -> list[Violation]:
     """Enforce Rule `P-Spec` on C0 scope `Spec/*` and legacy `Proof/*/Spec*` modules."""
-    viols: list[Violation] = []
-    for rel in rel_files:
-        path = root / rel
-        if not path.is_file():
-            continue
-        imps = load_imports(path, cache)
-        for imp in imps:
-            if imp.is_meta:
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=imp.line,
-                        module=imp.module,
-                        kind="spec-meta-import",
-                        detail=f"forbidden `meta import {imp.module}` in pure `Spec/` module",
-                    )
-                )
-            if imp.is_all:
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=imp.line,
-                        module=imp.module,
-                        kind="spec-import-all",
-                        detail=f"forbidden `import all {imp.module}` in pure `Spec/` module",
-                    )
-                )
-            bad = _is_forbidden_spec_import(imp.module)
-            if bad is not None:
-                kind, detail = bad
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=imp.line,
-                        module=imp.module,
-                        kind=kind,
-                        detail=detail,
-                    )
-                )
-
-        cleaned = strip_lean_code(path.read_text(encoding="utf-8"))
-        for lineno, raw_line in enumerate(cleaned.splitlines(), start=1):
-            code = ANY_ATTR_RE.sub("", raw_line).strip()
-            if not code:
-                continue
-            m_decl = PURITY_FORBIDDEN_DECL_RE.match(code)
-            if m_decl:
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=lineno,
-                        module="",
-                        kind="spec-forbidden-decl",
-                        detail=f"forbidden `{m_decl.group(1)}` declaration in pure `Spec/` module",
-                    )
-                )
-            if PURITY_SPEC_DEPS_RE.match(code):
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=lineno,
-                        module="",
-                        kind="spec-deps-decl",
-                        detail="forbidden `deps` declaration in `Spec/` (move to `Proof/<Sub>/Cert.lean`)",
-                    )
-                )
-            m_d = DECL_RE.match(code)
-            if m_d and m_d.group(2) and PURITY_SPEC_LEGACY_RE.search(m_d.group(2)):
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=lineno,
-                        module="",
-                        kind="spec-legacy-ident",
-                        detail=f"legacy identifier in declaration `{m_d.group(2)}`",
-                    )
-                )
-            m_idx = PURITY_SPEC_RAW_IDX_RE.search(code)
-            if m_idx:
-                viols.append(
-                    Violation(
-                        leak_id="P-Spec",
-                        file=rel,
-                        line=lineno,
-                        module="",
-                        kind="spec-raw-index",
-                        detail=f"raw positional header/array index `{m_idx.group(0)}` (use `HdrView`/`HdrWordField`)",
-                    )
-                )
-        for lineno, fname, cnt in _count_pre_post_conjuncts(cleaned):
-            viols.append(
-                Violation(
-                    leak_id="P-Spec",
-                    file=rel,
-                    line=lineno,
-                    module="",
-                    kind="spec-conjunct-cap",
-                    detail=f"`{fname}` body has {cnt} > 12 conjuncts (factor into `<Fn>Pre`/`<Fn>Post`)",
-                )
-            )
-    return viols
+    global _SPEC_CTX
+    eff_gf = PURITY_SPEC_GF_MAX_VIOLS if gf_max_viols is None else gf_max_viols
+    pfx = root_prefix(root)
+    existing = [rel for rel in rel_files if os.path.isfile(pfx + rel)]
+    if not existing:
+        return []
+    str_cache: dict[str, list[ImportStmt]] = cache  # type: ignore[assignment]
+    if len(existing) < 64:
+        viols: list[Violation] = []
+        for rel in existing:
+            full = pfx + rel
+            imps = load_imports(full if (not cache or full in cache) else (root / rel), cache)  # type: ignore[arg-type]
+            viols.extend(_check_one_purity_spec_file(rel, full, imps, eff_gf.get(rel, 0)))
+        return viols
+    prewarm_import_cache(pfx, existing, str_cache, threshold=256)
+    prev_ctx = _SPEC_CTX
+    _SPEC_CTX = (pfx, str_cache, eff_gf)
+    try:
+        chunks = _map_fork_or_inline(_spec_worker, existing, threshold=64, chunksize=64)
+    finally:
+        _SPEC_CTX = prev_ctx
+    return [v for chunk in chunks for v in chunk]

@@ -22,6 +22,7 @@ Arch-free, `<= std3`, zero `public import` of tactic modules.
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
@@ -42,15 +43,6 @@ theorem bv64_shr_toNat (x y : BitVec 64) :
     (x >>> y).toNat = x.toNat / 2 ^ y.toNat := by
   change (x >>> y.toNat).toNat = x.toNat / 2 ^ y.toNat
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-theorem lt_of_ult_true {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  unfold BitVec.ult at h; exact decide_eq_true_eq.mp h
-
-theorem le_of_ult_false {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat := by
-  unfold BitVec.ult at h; exact Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-theorem lt_of_ule_false {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat := by
-  unfold BitVec.ule at h; exact Nat.not_le.mp (decide_eq_false_iff_not.mp h)
 
 theorem bv64_sub_toNat (a b : BitVec 64) (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
@@ -311,7 +303,7 @@ theorem lfk_term_hdr_loads {termsPtr nt t : BitVec 64} {ts : List (BitVec 64)}
     (htsl : ts.length = 2 * nt.toNat) (htfit : ts.length < 2 ^ 58)
     (hlt : t.ult nt = true)
     (hml_t : (array64 termsPtr ts ⋆ RF) ml) :
-    let ht_lt_nt := lt_of_ult_true hlt
+    let ht_lt_nt : t.toNat < nt.toNat := of_decide_eq_true hlt
     have h2tle : 2 * t.toNat + 2 ≤ ts.length := by
       rw [htsl]
       have h := Nat.mul_le_mul_left 2 ht_lt_nt

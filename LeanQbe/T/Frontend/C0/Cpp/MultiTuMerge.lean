@@ -31,8 +31,6 @@ Utilities for linking multiple separately-lowered C++0 → C0 translation units:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T (FnInlineAttrs)
@@ -665,16 +663,16 @@ private def isolateConflictingStaticConstTablesStep (tus : List TranslationUnit)
         changed := true
   (curTus.toList, anyRenamed)
 
-def isolateConflictingStaticConstTables (tus : List TranslationUnit)
+public def isolateConflictingStaticConstTables (tus : List TranslationUnit)
     (staticConstSets : List (Std.HashSet String)) : List TranslationUnit :=
   (isolateConflictingStaticConstTablesStep tus staticConstSets).1
 
 /-- Cross-TU transitive isolation of (1) conflicting TU-private `static const` tables and (2)
 TU-private non-inline `static` functions plus conflicting `static inline` functions and inline
-class methods across all TUs. Re-running isolation to a fixpoint guarantees `static inline`
+public class methods across all TUs. Re-running isolation to a fixpoint guarantees `static inline`
 helpers and class methods transitively referencing isolated tables or private helpers are
 consistently isolated and agree with Pass 3.5 global `call_table` targets. -/
-def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
+public def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
     (staticConstSets : List (Std.HashSet String))
     (origInlineSets : List (Std.HashSet String))
     (preConflictStaticInlines : List (Std.HashSet String)) :
@@ -901,7 +899,7 @@ private def findCtorMangledPre? (sym : SymbolTable) (clsNm : String) (c : CtorDe
 /-- Augment `basePriv` with transitive TU-private/conflicting `static inline` functions and
 inline `.classDecl` methods, constructors, destructors, and `function_ref` callable bindings so
 Pass 3.5 `buildGlobalFnRefPlan` agrees 100% with Pass 6 `isolateMultiTuStatics`. -/
-def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
+public def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
     (basePriv : Array (Std.HashSet String)) : Array (Std.HashSet String) := Id.run do
   let mut constByName : Std.HashMap String (List (Nat × CppConstTableDecl)) := {}
   let mut fnsByName : Std.HashMap String (List (Nat × FnDecl)) := {}
@@ -1098,7 +1096,7 @@ private def fnParamsEq (a b : List ParamDecl) : Bool :=
 /-- Union all non-`extern "C"` `FnInfo` entries across per-TU `fnOverloads` maps by stem
 (deduplicating signatures modulo top-level parameter `const`), returning the set of stems
 whose cross-TU union contains more than one distinct parameter signature. -/
-def collectMultiTuOverloadedStems
+public def collectMultiTuOverloadedStems
     (fnOverloadMaps : List (Std.HashMap String (List FnInfo))) : Std.HashSet String := Id.run do
   let mut byStem : Std.HashMap String (List (List ParamDecl)) := {}
   for m in fnOverloadMaps do
@@ -1227,7 +1225,7 @@ private def topoSortBodyDecls (callTables : Std.HashMap String CallTableDecl)
 * Deduplicates alpha-equivalent `static inline` / `inline` helper definitions and `__vthunk` /
   `__vdtor` helpers while failing closed on duplicate non-inline definitions or conflicting
   function bodies. -/
-def mergeC0TranslationUnits (tus : List TranslationUnit)
+public def mergeC0TranslationUnits (tus : List TranslationUnit)
     (origInlineSets : List (Std.HashSet String) := []) : Except String TranslationUnit := do
   let mut definedFns : Std.HashMap String (FnDef × Bool) := {}
   for (tu, tuIdx) in tus.zipIdx do
@@ -1367,7 +1365,8 @@ private def mkSroaUnpackExprs (flat : List (String × QualType)) : List CppExpr 
   flat.map fun (sf, _) => sroaKeyToFieldExpr (.var "__cpp0_extwrap_sp") sf
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.ctorVal`. -/
-def mkExtCtorValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl) : FnDecl :=
+public def mkExtCtorValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl) : FnDecl
+    :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let (ps, args) := ensureNamedWrapParams flatParams
   let body : List CppStmt := [
@@ -1379,7 +1378,7 @@ def mkExtCtorValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDe
     body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.ctorSroa`. -/
-def mkExtCtorSroaWrap (fnName clsCanon memFn : String) (flat : List (String × QualType))
+public def mkExtCtorSroaWrap (fnName clsCanon memFn : String) (flat : List (String × QualType))
     (flatParams : List ParamDecl) : FnDecl :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let (ps, args) := ensureNamedWrapParams flatParams
@@ -1394,7 +1393,7 @@ def mkExtCtorSroaWrap (fnName clsCanon memFn : String) (flat : List (String × Q
   { name := fnName, isStatic := true, isInline := true, retTy, params := ps, body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.dtorVal`. -/
-def mkExtDtorValWrap (fnName clsCanon memFn : String) : FnDecl :=
+public def mkExtDtorValWrap (fnName clsCanon memFn : String) : FnDecl :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let thisP : ParamDecl := { ty := clsTy, name := some "c0_this" }
   let body : List CppStmt := [
@@ -1406,7 +1405,7 @@ def mkExtDtorValWrap (fnName clsCanon memFn : String) : FnDecl :=
     params := [thisP], body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.dtorSroa`. -/
-def mkExtDtorSroaWrap (fnName clsCanon memFn : String)
+public def mkExtDtorSroaWrap (fnName clsCanon memFn : String)
     (flat : List (String × QualType)) : FnDecl :=
   let thisPs := flat.map fun (sf, t) =>
     { ty := t, name := some s!"c0_this__f_{sf}" : ParamDecl }
@@ -1419,7 +1418,7 @@ def mkExtDtorSroaWrap (fnName clsCanon memFn : String)
     params := thisPs, body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.methodVal`. -/
-def mkExtMethodValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl)
+public def mkExtMethodValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl)
     (retElems : List QualType) (retTy : QualType) : FnDecl :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let thisP : ParamDecl := { ty := clsTy, name := some "c0_this" }
@@ -1449,7 +1448,7 @@ def mkExtMethodValWrap (fnName clsCanon memFn : String) (flatParams : List Param
     body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.methodCVal`. -/
-def mkExtMethodCValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl)
+public def mkExtMethodCValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl)
     (flatRet : QualType) : FnDecl :=
   let clsTy : QualType := { ty := .structTag [clsCanon] false, isConst := true }
   let clsValTy := QualType.plain (.structTag [clsCanon] false)
@@ -1479,7 +1478,7 @@ def mkExtMethodCValWrap (fnName clsCanon memFn : String) (flatParams : List Para
     body := some body }
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.methodSroa`. -/
-def mkExtMethodSroaWrap (fnName clsCanon memFn : String) (flat : List (String × QualType))
+public def mkExtMethodSroaWrap (fnName clsCanon memFn : String) (flat : List (String × QualType))
     (flatParams : List ParamDecl) (isConst : Bool) (retElems : List QualType)
     (retTy : QualType) : FnDecl :=
   let thisPs := flat.map fun (sf, t) =>
@@ -1522,7 +1521,7 @@ private def extDtorPlaceholderStmt : CppStmt :=
 
 /-- In multi-TU mode, temporarily shield bodyless out-of-line destructors so
 `Obj.Hierarchy.buildClassHierarchies` does not reject cross-TU destructors declared in headers. -/
-def shieldExternDtorsForHierarchy (unit : CppUnit) : CppUnit :=
+public def shieldExternDtorsForHierarchy (unit : CppUnit) : CppUnit :=
   let oolSet : Std.HashSet String := unit.decls.foldl (fun acc d =>
     match d with
     | .outOfLineDtor [cls] _ => acc.insert cls
@@ -1541,7 +1540,7 @@ def shieldExternDtorsForHierarchy (unit : CppUnit) : CppUnit :=
   { decls := decls' }
 
 /-- Restore `body := none` on cross-TU destructors shielded by `shieldExternDtorsForHierarchy`. -/
-def unshieldExternDtorsAfterHierarchy (unit : CppUnit) : CppUnit :=
+public def unshieldExternDtorsAfterHierarchy (unit : CppUnit) : CppUnit :=
   let decls' := unit.decls.map fun d =>
     match d with
     | .classDecl cd =>

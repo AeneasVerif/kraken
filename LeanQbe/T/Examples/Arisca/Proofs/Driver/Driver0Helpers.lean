@@ -82,22 +82,22 @@ public theorem bv64_and_testBit (a b : BitVec 64) {t : Nat} (ht : t < 64) :
     (BitVec.getElem_eq_testBit_toNat x t ht).symm
   rw [hb (a &&& b), BitVec.getElem_and, ← hb a, ← hb b]
 
-public theorem arCtxLengths_of_mem {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop}
+private theorem arCtxLengths_of_mem {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s := by
   have hm' : (arCtxMem cx s ⋆ R) m := hm; unfold arCtxMem at hm'
   exact (sep_pure_l (φ := ArCtxLengthsOk s) (P := fun m => (arCtxTree cx s).eval m)
     (R := R) |>.mp hm').1
 
-public theorem denseMono_iff (σ4 : Nat → Bool) (mask : Nat) :
+private theorem denseMono_iff (σ4 : Nat → Bool) (mask : Nat) :
     denseMono σ4 mask = true ↔ ∀ j < 4, mask.testBit j = true → σ4 j = true := by
   simp only [denseMono, List.all_eq_true, List.mem_range]
   exact ⟨fun h j hj hb => by simpa [hb] using h j hj,
     fun h j hj => by cases hb : mask.testBit j <;> simp [h j hj, hb]⟩
 
-public theorem denseMono_zero (σ4 : Nat → Bool) : denseMono σ4 0 = true := by
+private theorem denseMono_zero (σ4 : Nat → Bool) : denseMono σ4 0 = true := by
   rw [denseMono_iff]; intro j _ h; simp at h
 
-public theorem denseMono_two_pow (σ4 : Nat → Bool) {j : Nat} (hj : j < 4) :
+private theorem denseMono_two_pow (σ4 : Nat → Bool) {j : Nat} (hj : j < 4) :
     denseMono σ4 (2 ^ j) = σ4 j := by
   cases h : σ4 j
   · rw [Bool.eq_false_iff]; intro ht
@@ -106,7 +106,7 @@ public theorem denseMono_two_pow (σ4 : Nat → Bool) {j : Nat} (hj : j < 4) :
     obtain rfl : j = k := by simpa [Nat.testBit_two_pow] using hb
     exact h
 
-public theorem denseMono_or {σ4 : Nat → Bool} {a b : Nat} :
+private theorem denseMono_or {σ4 : Nat → Bool} {a b : Nat} :
     denseMono σ4 (a ||| b) = (denseMono σ4 a && denseMono σ4 b) := by
   refine Bool.eq_iff_iff.mpr ?_
   simp only [Bool.and_eq_true, denseMono_iff, Nat.testBit_or, Bool.or_eq_true]
@@ -123,7 +123,7 @@ public theorem range_foldl_add_succ {w : Nat} (f : Nat → BitVec w) (n : Nat) :
     (List.range (n + 1)).foldl (fun acc k => acc + f k) 0#w =
       (List.range n).foldl (fun acc k => acc + f k) 0#w + f n := by simp [List.range_succ]
 
-public theorem range_foldl_add_congr {w : Nat} {f g : Nat → BitVec w} (n : Nat)
+private theorem range_foldl_add_congr {w : Nat} {f g : Nat → BitVec w} (n : Nat)
     (h : ∀ k < n, f k = g k) :
     (List.range n).foldl (fun acc k => acc + f k) 0#w =
       (List.range n).foldl (fun acc k => acc + g k) 0#w := by
@@ -133,7 +133,7 @@ public theorem range_foldl_add_congr {w : Nat} {f g : Nat → BitVec w} (n : Nat
     rw [range_foldl_add_succ, range_foldl_add_succ,
       ih (fun k hk => h k (Nat.lt_succ_of_lt hk)), h n (Nat.lt_succ_self n)]
 
-public theorem range_foldl_add_eq_zero {w : Nat} (f : Nat → BitVec w) (n : Nat)
+private theorem range_foldl_add_eq_zero {w : Nat} (f : Nat → BitVec w) (n : Nat)
     (h : ∀ k < n, f k = 0#w) :
     (List.range n).foldl (fun acc k => acc + f k) 0#w = 0#w := by
   induction n with
@@ -142,7 +142,7 @@ public theorem range_foldl_add_eq_zero {w : Nat} (f : Nat → BitVec w) (n : Nat
     rw [range_foldl_add_succ, ih (fun k hk => h k (Nat.lt_succ_of_lt hk)),
       h n (Nat.lt_succ_self n), BitVec.add_zero]
 
-public theorem range_foldl_set_add {w : Nat} (f g : Nat → BitVec w) (n idx : Nat) (v : BitVec w)
+private theorem range_foldl_set_add {w : Nat} (f g : Nat → BitVec w) (n idx : Nat) (v : BitVec w)
     (hidx : idx < n) (heq : ∀ k < n, g k = if k = idx then f k + v else f k) :
     (List.range n).foldl (fun acc k => acc + g k) 0#w =
       (List.range n).foldl (fun acc k => acc + f k) 0#w + v := by
@@ -456,13 +456,13 @@ public theorem phase1JInv_dup {s : ArCtxState} {gsy0 gsy1 gsy : List (BitVec 32)
       rw [show 5 * n + 1 + (q - 1) = 5 * n + q by omega, heq, hbz]
     · exact (hmem z).mpr ⟨b, hblt, hbt, hbz⟩
 
-public theorem bv64_sw_mul5_add_eq {x k : BitVec 32} (hx : x.toNat < 16) (hk : k.toNat < 5) :
+private theorem bv64_sw_mul5_add_eq {x k : BitVec 32} (hx : x.toNat < 16) (hk : k.toNat < 5) :
     (BitVec.setWidth 64 (5 * x + k)).toNat = 5 * x.toNat + k.toNat := by
   rw [bv64_sw_toNat, BitVec.toNat_add, BitVec.toNat_mul, show (5 : BitVec 32).toNat = 5 from rfl,
     Nat.mod_eq_of_lt (by omega : 5 * x.toNat < 2 ^ 32),
     Nat.mod_eq_of_lt (by omega : 5 * x.toNat + k.toNat < 2 ^ 32)]
 
-public theorem bv64_sw_mul5_add_lt {x k : BitVec 32} {len : Nat}
+private theorem bv64_sw_mul5_add_lt {x k : BitVec 32} {len : Nat}
     (hx : x.toNat < 16) (hk : k.toNat < 5) (hlen : 85 ≤ len) :
     (BitVec.setWidth 64 (5 * x + k)).toNat < len := by rw [bv64_sw_mul5_add_eq hx hk]; omega
 

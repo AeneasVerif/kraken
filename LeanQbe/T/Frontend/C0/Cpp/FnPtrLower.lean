@@ -34,8 +34,6 @@ function pointers (`Ret (*)(Args...)`) and decaying stateless lambdas (`[] (Args
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -65,7 +63,7 @@ private def resolveStdFnPtrCall (ctx : CheckCtx) (calleeExpr : CppExpr)
 
 /-- Pass 3 hooks for unary `+` stateless-lambda decay, `&fn`/`*cb`/`!cb`, `fnPtr` `==`/`!=` and
 boolean context conversion, and std-aware indirect function-pointer calls. -/
-def fnPtrHooks : ResolveHooks := {
+public def fnPtrHooks : ResolveHooks := {
   resolveUnqualIdent := fun ctx nm => do
     -- Inside a class, allow referencing an unqualified static method as a function pointer
     let some clsCanon := ctx.enclosingClass | return none
@@ -191,14 +189,13 @@ def fnPtrHooks : ResolveHooks := {
 
 /-! ## Pass 3.5: Closed-World Per-Signature Tag & Dispatch Synthesis (`resolveFnPtrTables`) -/
 
-private partial def stripRValRefInFnPtr (qt : QualType) : QualType :=
+private partial def stripCppRValRef (qt : QualType) : QualType :=
   match qt.ty with
-  | .rvalRef inner => { stripRValRefInFnPtr inner with isConst := false }
-  | .ptr inner => { qt with ty := .ptr (stripRValRefInFnPtr inner) }
-  | .ref inner => { qt with ty := .ref (stripRValRefInFnPtr inner) }
-  | .tuple ts => { qt with ty := .tuple (ts.map stripRValRefInFnPtr) }
-  | .fnPtr ret ps =>
-    { qt with ty := .fnPtr (stripRValRefInFnPtr ret) (ps.map stripRValRefInFnPtr) }
+  | .rvalRef inner => { stripCppRValRef inner with isConst := false }
+  | .ptr inner => { qt with ty := .ptr (stripCppRValRef inner) }
+  | .ref inner => { qt with ty := .ref (stripCppRValRef inner) }
+  | .tuple ts => { qt with ty := .tuple (ts.map stripCppRValRef) }
+  | .fnPtr ret ps => { qt with ty := .fnPtr (stripCppRValRef ret) (ps.map stripCppRValRef) }
   | _ => qt
 
 private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType × List QualType))
@@ -206,8 +203,8 @@ private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType ×
   if (isFnRefType? qt).isSome then acc
   else match qt.ty with
   | .fnPtr ret ps =>
-    let nRet := normFnPtrRetTy (stripRValRefInFnPtr ret)
-    let nPs := ps.map fun p => normFnPtrParamTy (stripRValRefInFnPtr p)
+    let nRet := normFnPtrRetTy (stripCppRValRef ret)
+    let nPs := ps.map fun p => normFnPtrParamTy (stripCppRValRef p)
     let acc1 := acc.insert (fnPtrSigKey nRet nPs) (nRet, nPs)
     let rawRet := normFnPtrRetTy ret
     let rawPs := ps.map normFnPtrParamTy
@@ -431,8 +428,8 @@ private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
     if !sigMap.contains sigKey then
       if let some firstTgt := (scan.targetsBySig.getD sigKey []).head? then
         if let some fi := sym0.fnByMangled.get? firstTgt then
-          let nRet := normFnPtrRetTy (stripRValRefInFnPtr fi.retTy)
-          let nPs := fi.params.map fun p => normFnPtrParamTy (stripRValRefInFnPtr p.ty)
+          let nRet := normFnPtrRetTy (stripCppRValRef fi.retTy)
+          let nPs := fi.params.map fun p => normFnPtrParamTy (stripCppRValRef p.ty)
           sigMap := sigMap.insert sigKey (nRet, nPs)
   (scan, sigMap)
 
@@ -440,7 +437,7 @@ private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
 references, `nullptr` function pointers, and indirect function-pointer calls into real 8-byte
 address-of (`&fn`), `.nullptr`, and `Expr.callInd` / `Stmt.callIndStmt` indirect calls, and
 retains address-taken `static inline` target functions across `prune_inline := true`. -/
-def resolveFnPtrTables (sym0 : SymbolTable) (unit0 : CppUnit) :
+public def resolveFnPtrTables (sym0 : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable × Std.HashSet String) := do
   if !sym0.realFnPtr then
     throw "realFnPtr := false (closed-world u32 function-pointer lowering) is retired in Phase FN-4"

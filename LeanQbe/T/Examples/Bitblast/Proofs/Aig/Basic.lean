@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared AIG Bitvector & Step Helpers (`Proofs.Aig.Basic`)
@@ -21,20 +21,19 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
 
-public theorem u32_ofBv_xor1 (l : BitVec 32) :
-    UInt32.ofBitVec (l ^^^ 1#32) = UInt32.ofBitVec l ^^^ 1 :=
-  UInt32.toBitVec_inj.mp rfl
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 public theorem evalLit_ofBv_xor1 (g : Aig) (ρ : Nat → Bool) (l : BitVec 32) :
-    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) := by
-  rw [u32_ofBv_xor1, Aig.evalLit_xor_one]
+    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) :=
+  Lib.evalLit_ofBv_xor1 g ρ l
+
+public theorem u32_ofBv_shr1_toNat (l : BitVec 32) :
+    ((UInt32.ofBitVec l) >>> 1).toNat = (l >>> 1).toNat :=
+  Lib.u32_ofBv_shr1_toNat l
 
 public theorem bv32_xor1_shr1_toNat (l : BitVec 32) :
     ((l ^^^ 1#32) >>> 1).toNat = (l >>> 1).toNat :=
   congrArg BitVec.toNat (by c0_bv_bit_grind : (l ^^^ 1#32) >>> 1 = l >>> 1)
-
-public theorem u32_ofBv_shr1_toNat (l : BitVec 32) :
-    ((UInt32.ofBitVec l) >>> 1).toNat = (l >>> 1).toNat := rfl
 
 public theorem bv_mk_and_step {Γ : Env} (hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost} {h : Val i64} (lhs rhs : Val i32)

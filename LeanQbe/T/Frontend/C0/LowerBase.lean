@@ -785,6 +785,31 @@ def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
   | .ge => pure (if signed then .sge else .uge)
   | _ => throw s!"not a comparison op: {repr op}"
 
+/-- Binary operators that propagate `.rodata` pointer taint across integer arithmetic,
+bitwise, and shift operations. -/
+@[expose] def roPreservingBinOp : BinOp → Bool
+  | .add | .sub | .mul | .div | .mod
+  | .bitand | .bitor | .bitxor | .shl | .shr => true
+  | _ => false
+
+/-- Value-returning C0 built-in intrinsics whose outputs propagate `.rodata` taint from any
+argument. -/
+@[expose] def roPreservingIntrinsic : String → Bool
+  | "c0_rotl32" | "c0_rotr32" | "c0_rotl64" | "c0_rotr64"
+  | "c0_clz32" | "c0_clz64" | "c0_ctz32" | "c0_ctz64"
+  | "c0_popcnt32" | "c0_popcnt64"
+  | "c0_addc64" | "c0_subb64" | "c0_umul128"
+  | "c0_f64_to_bits" | "c0_bits_to_f64"
+  | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
+  | "c0_f64_min" | "c0_f64_max" | "c0_f64_to_u64_sat"
+  | "c0_v4f64_splat" | "c0_v4f64_loadu"
+  | "c0_v4f64_add" | "c0_v4f64_sub" | "c0_v4f64_mul" | "c0_v4f64_fma"
+  | "c0_v4f64_abs" | "c0_v4f64_hsum"
+  | "c0_v8f64_splat" | "c0_v8f64_loadu"
+  | "c0_v8f64_add" | "c0_v8f64_sub" | "c0_v8f64_mul" | "c0_v8f64_fma"
+  | "c0_v8f64_abs" | "c0_v8f64_hsum" => true
+  | _ => false
+
 /-- True if statement `s` contains any `goto` statement. -/
 partial def stmtHasAnyGoto : Stmt → Bool
   | .gotoStmt _ => true

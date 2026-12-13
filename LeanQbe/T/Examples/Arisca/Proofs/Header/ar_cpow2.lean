@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cpow2
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_cpow2` (`Arisca.Proofs.Header.ar_cpow2`)

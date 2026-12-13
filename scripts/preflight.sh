@@ -669,7 +669,6 @@ PY
 step_3h_olean_bloat() {
   local -a args=(
     --root "$ROOT"
-    --exclude-kraken
     --top 0
     --no-census
     --check-simp-bombs
@@ -678,7 +677,10 @@ step_3h_olean_bloat() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
     args+=(--base "$BASE")
     if [ -d "$ROOT/.lake/build/lib/lean" ]; then
-      args+=(--fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}")
+      args+=(
+        --fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}"
+        --fail-on-pub-eq-def-regression "${LEANQBE_PUB_EQ_DEF_RATCHET:-0}"
+      )
     fi
   fi
   timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
@@ -697,7 +699,7 @@ if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
   fi
 fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
-  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
+  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
 launch_step "2b" "" \
   timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \

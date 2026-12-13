@@ -18,17 +18,18 @@ Shared constants, type predicates, and whole-TU fixpoint interprocedural escape 
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-def fnRefClsPrefix : String := "__cpp0_fnref_"
+public def fnRefClsPrefix : String := "__cpp0_fnref_"
 
 /-- Collect all field names visible on `clsCanon` and its ancestors. -/
-def classFieldNamesInHierarchy (sym : SymbolTable) (clsCanon : String) : Std.HashSet String :=
+public def classFieldNamesInHierarchy (sym : SymbolTable) (clsCanon : String) : Std.HashSet String
+    :=
   match sym.classes.get? clsCanon with
   | none => {}
   | some ci =>
@@ -39,13 +40,13 @@ def classFieldNamesInHierarchy (sym : SymbolTable) (clsCanon : String) : Std.Has
       | none => acc) {}
 
 /-- Return the root local variable name if `e` is `nm` or a field chain `nm.f1.f2`. -/
-partial def rootVarOfFieldChain? : CppExpr → Option String
+public partial def rootVarOfFieldChain? : CppExpr → Option String
   | .var nm => some nm
   | .field b _ => rootVarOfFieldChain? b
   | _ => none
 
 /-- Return all root local variable names across field chains and ternary `c ? a : b` branches. -/
-partial def rootVarsOfFieldChain : CppExpr → List String
+public partial def rootVarsOfFieldChain : CppExpr → List String
   | .var nm => [nm]
   | .field b _ => rootVarsOfFieldChain b
   | .ternary _ t f => rootVarsOfFieldChain t ++ rootVarsOfFieldChain f
@@ -53,7 +54,7 @@ partial def rootVarsOfFieldChain : CppExpr → List String
 
 /-- Interprocedural stack-pointer escape summary for a single function or method.
 Parameter index `0` is `this` for non-static methods, constructors, and destructors. -/
-structure FnEscapeSummary : Type where
+public structure FnEscapeSummary : Type where
   paramToParam : List (Nat × Nat) := []
   paramDerefToParam : List (Nat × Nat) := []
   paramDeepStore : List (Nat × Nat) := []
@@ -65,28 +66,25 @@ structure FnEscapeSummary : Type where
   deriving Repr, BEq, Inhabited
 
 /-- Whole-TU interprocedural escape summary table indexed by function and method keys. -/
-structure FnEscapeEffects : Type where
+public structure FnEscapeEffects : Type where
   byFn : Std.HashMap String FnEscapeSummary := {}
   byMethod : Std.HashMap String FnEscapeSummary := {}
   deriving Inhabited
 
-def maxOpt (a b : Option Nat) : Option Nat :=
+public def maxOpt (a b : Option Nat) : Option Nat :=
   match a, b with
   | some x, some y => some (Nat.max x y)
   | some x, none => some x | none, some y => some y | none, none => none
 
-def foldMaxOpt (xs : List (Option Nat)) : Option Nat := xs.foldl maxOpt none
+public def foldMaxOpt (xs : List (Option Nat)) : Option Nat := xs.foldl maxOpt none
 
-def dedupNat (xs : List Nat) : List Nat :=
-  xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
+public abbrev dedupNat (xs : List Nat) : List Nat := dedupHashable xs
 
-def dedupStr (xs : List String) : List String :=
-  xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
+public abbrev dedupStr (xs : List String) : List String := dedupStrList xs
 
-def dedupPair (xs : List (Nat × Nat)) : List (Nat × Nat) :=
-  xs.foldl (fun acc p => if acc.contains p then acc else acc ++ [p]) []
+abbrev dedupPair (xs : List (Nat × Nat)) : List (Nat × Nat) := dedupHashable xs
 
-def unionSet (a b : Std.HashSet String) : Std.HashSet String :=
+public def unionSet (a b : Std.HashSet String) : Std.HashSet String :=
   b.toList.foldl Std.HashSet.insert a
 
 def mergeSummary (a b : FnEscapeSummary) : FnEscapeSummary := {
@@ -100,7 +98,7 @@ def mergeSummary (a b : FnEscapeSummary) : FnEscapeSummary := {
   retMayBeNonParam := a.retMayBeNonParam || b.retMayBeNonParam
 }
 
-partial def tyCanContainStackRef (sym : SymbolTable) (qt : QualType)
+public partial def tyCanContainStackRef (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 12) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
@@ -128,7 +126,7 @@ partial def tyCanContainStackRef (sym : SymbolTable) (qt : QualType)
 
 /-- Recursive check for whether `qt` can carry a pointer, reference, `function_ref`, or 64-bit
 integer address (including inside structs/unions/arrays/tuples/containers). -/
-partial def tyCanCarryPtrOrAddr (sym : SymbolTable) (qt : QualType)
+public partial def tyCanCarryPtrOrAddr (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 12) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
@@ -155,22 +153,22 @@ partial def tyCanCarryPtrOrAddr (sym : SymbolTable) (qt : QualType)
           | none => !sym.enums.contains nm
     | _ => (isFnRefType? qt).isSome
 
-def isInplaceVecQual (qt : QualType) : Bool :=
+public def isInplaceVecQual (qt : QualType) : Bool :=
   match qt.stripRef.ty with
   | .inplaceVector _ _ => true
   | .structTag [nm] _ | .named [nm] _ => nm.startsWith "bssl_InplaceVector_"
   | _ => false
 
-def fldIsCArrayInSym (sym : SymbolTable) (fld : String) : Bool :=
+public def fldIsCArrayInSym (sym : SymbolTable) (fld : String) : Bool :=
   sym.classes.toList.any fun (_, ci) =>
     ci.fields.any fun f => f.name == fld && (f.ty.ty matches .array _ _)
 
-def fldIsInlineArrInSym (sym : SymbolTable) (fld : String) : Bool :=
+public def fldIsInlineArrInSym (sym : SymbolTable) (fld : String) : Bool :=
   sym.classes.toList.any fun (_, ci) =>
     ci.fields.any fun f => f.name == fld &&
       ((f.ty.ty matches .array _ _) || isInplaceVecQual f.ty)
 
-def isPureNonPtrStdCall (fn : String) : Bool :=
+public def isPureNonPtrStdCall (fn : String) : Bool :=
   fn == "__cpp_sroa_flag" || fn == "__cpp_span_size" || fn == "__cpp_span_empty" ||
   fn == "__cpp_opt_eq" || fn == "__cpp_exp_eq" || fn == "__cpp_self_ne" ||
   fn == "__cpp_find" || fn == "cpp0::is_a" || fn == "__cpp_mv_dead" ||
@@ -178,7 +176,7 @@ def isPureNonPtrStdCall (fn : String) : Bool :=
   fn == "__cpp_ext_dtor_placeholder" || fn == "cpp0::destroy" ||
   fn == "__cpp_placement_move"
 
-def isPassThrough1StdCall (fn : String) : Bool :=
+public def isPassThrough1StdCall (fn : String) : Bool :=
   fn == "__cpp_span_data" || fn == "__cpp_span_sub" ||
   fn == "__cpp_opt_val" || fn == "__cpp_opt_unchk" ||
   fn == "__cpp_opt_take" || fn == "__cpp_opt_take_chk" ||
@@ -189,12 +187,12 @@ def isPassThrough1StdCall (fn : String) : Bool :=
   fn == "__cpp_try_chk" || fn == "__cpp_try_take" ||
   fn == "__cpp_try_err" || fn == "__cpp_try_err_void"
 
-def isMultiArgValueStdCall (fn : String) : Bool :=
+public def isMultiArgValueStdCall (fn : String) : Bool :=
   fn == "__cpp_opt_valor" || fn == "__cpp_exp_valor" ||
   fn == "__cpp_min" || fn == "__cpp_max" || fn == "min" || fn == "max" ||
   fn == "__cpp_clamp" || fn == "clamp"
 
-def stdCallValueArgs (fn : String) (args : List CppExpr) : List CppExpr :=
+public def stdCallValueArgs (fn : String) (args : List CppExpr) : List CppExpr :=
   if fn == "__cpp_opt_valor" || fn == "__cpp_exp_valor" ||
       fn == "__cpp_min" || fn == "__cpp_max" || fn == "min" || fn == "max" then
     args.take 2
@@ -204,10 +202,10 @@ def stdCallValueArgs (fn : String) (args : List CppExpr) : List CppExpr :=
     args.take 1
   else args
 
-def isByValAggQual (qt : QualType) : Bool :=
+public def isByValAggQual (qt : QualType) : Bool :=
   !(qt.ty matches .ptr _ | .ref _ | .rvalRef _ | .span _)
 
-def isKnownSafeExternalCall (nm : String) : Bool :=
+public def isKnownSafeExternalCall (nm : String) : Bool :=
   nm == "c0_abort" || nm.startsWith "c0_slab_" || nm.startsWith "c0_page_" ||
   nm.startsWith "c0_buddy_" || nm.startsWith "c0_f64_" ||
   nm == "c0_malloc" || nm == "c0_calloc" || nm == "c0_realloc" || nm == "c0_free" ||
@@ -231,13 +229,15 @@ private def unwrapScalarAlias (sym : SymbolTable) : Nat → CppType → CppType
         | none => t
     | _ => t
 
+private def isCharOrVoidAlias (sym : SymbolTable) (t : CppType) : Bool :=
+  match unwrapScalarAlias sym 8 t with
+  | .void | .int false 8 | .int true 8 => true
+  | _ => false
+
 private def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
   let a := unwrapScalarAlias sym 8 a
   let b := unwrapScalarAlias sym 8 b
-  if a == .void || b == .void then true
-  else if a == .int false 8 || a == .int true 8 || b == .int false 8 || b == .int true 8 then
-    true
-  else if a == b then true
+  if a == b then true
   else match a, b with
     | .int _ w1, .int _ w2 => w1 == w2
     | .ptr _, .ptr _ => true
@@ -245,37 +245,39 @@ private def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
 
 /-- Symmetric strict-aliasing and aggregate-subobject containment check: returns `true`
 if writing to an lvalue of type `writeTy` may alias an object of type `readTy`. -/
-def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
-  let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
-    match depth with
-    | 0 => true
-    | d + 1 =>
-      if sameScalarAlias sym haystack needle then true
-      else match haystack with
-        | .array elem _ | .span elem | .optional elem
-        | .boringArray elem | .inplaceVector elem _ =>
-          contain d elem.ty needle
-        | .tuple ts => ts.any (fun t => contain d t.ty needle)
-        | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
-        | .expected ok err => contain d ok.ty needle || contain d err.ty needle
-        | .structTag p _ | .unionTag p _ | .named p _ =>
-          let nm := manglePath p
-          match sym.classes.get? nm with
-          | some ci =>
-            ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
-            (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
-              subCi.ancestors.contains nm &&
-              subCi.fields.any (fun fi => contain d fi.ty.ty needle))
-          | none =>
-            match sym.typedefs.get? nm with
-            | some tgt => contain d tgt.ty needle
-            | none => false
-        | _ => false
-  contain 12 readTy writeTy || contain 12 writeTy readTy
+public def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
+  if isCharOrVoidAlias sym readTy || isCharOrVoidAlias sym writeTy then true
+  else
+    let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
+      match depth with
+      | 0 => true
+      | d + 1 =>
+        if sameScalarAlias sym haystack needle then true
+        else match haystack with
+          | .array elem _ | .span elem | .optional elem
+          | .boringArray elem | .inplaceVector elem _ =>
+            contain d elem.ty needle
+          | .tuple ts => ts.any (fun t => contain d t.ty needle)
+          | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
+          | .expected ok err => contain d ok.ty needle || contain d err.ty needle
+          | .structTag p _ | .unionTag p _ | .named p _ =>
+            let nm := manglePath p
+            match sym.classes.get? nm with
+            | some ci =>
+              ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
+              (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
+                subCi.ancestors.contains nm &&
+                subCi.fields.any (fun fi => contain d fi.ty.ty needle))
+            | none =>
+              match sym.typedefs.get? nm with
+              | some tgt => contain d tgt.ty needle
+              | none => false
+          | _ => false
+    contain 12 readTy writeTy || contain 12 writeTy readTy
 
 /-- Collect all types writable through pointers/references reachable from parameter type `qt`
 (treating `mutable` fields as writable even through `const` aggregates). -/
-def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
+public def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
   let rec go (depth : Nat) (seen : List String) (t : QualType) : List CppType :=
     match depth with
     | 0 => [CppType.void]
@@ -336,7 +338,7 @@ def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
 
 /-- True iff any lowered variant (`bare`, `__mem`, `__val`, `__sroa`) of constructor `ctorMangled`
 is marked `hasMutableReinterpret` in `sym.fnByMangled`. -/
-def ctorHasMutableReinterpret (sym : SymbolTable) (ctorMangled : String) : Bool :=
+public def ctorHasMutableReinterpret (sym : SymbolTable) (ctorMangled : String) : Bool :=
   (sym.fnByMangled.get? ctorMangled).any (·.hasMutableReinterpret) ||
   (sym.fnByMangled.get? s!"{ctorMangled}__mem").any (·.hasMutableReinterpret) ||
   (sym.fnByMangled.get? s!"{ctorMangled}__val").any (·.hasMutableReinterpret) ||
@@ -406,7 +408,7 @@ private partial def byValAggCanDeepReceive (sym : SymbolTable) (qt : QualType)
 /-- True iff parameter type `qt` can receive a shallow store of a pointer/address (including
 writable `void*`, a `const` struct with a `mutable` pointer-carrying field, or a by-value
 aggregate containing a writable pointer/reference to a pointer-carrying type). -/
-def canReceiveStackStore (sym : SymbolTable) (qt : QualType) : Bool :=
+public def canReceiveStackStore (sym : SymbolTable) (qt : QualType) : Bool :=
   match qt.ty with
   | .ptr inn | .ref inn | .rvalRef inn | .span inn =>
     (!inn.isConst && (inn.ty == .void || tyCanCarryPtrOrAddr sym inn)) ||
@@ -416,7 +418,7 @@ def canReceiveStackStore (sym : SymbolTable) (qt : QualType) : Bool :=
       t == .void || tyCanCarryPtrOrAddr sym (QualType.plain t)
 
 /-- True iff parameter type `qt` can receive a deep (`>= 2` deref) store of a pointer/address. -/
-def canDeepReceiveStackStore (sym : SymbolTable) (qt : QualType) : Bool :=
+public def canDeepReceiveStackStore (sym : SymbolTable) (qt : QualType) : Bool :=
   match qt.ty with
   | .ptr inn | .ref inn | .rvalRef inn | .span inn =>
     inn.ty == .void ||
@@ -437,12 +439,12 @@ def parseVDispTag? (nm : String) : Option (String × String) :=
     if rCls.isEmpty then none else some (rCls, s!"{rCls}__dtor")
   else none
 
-def stripVDispTag (nm : String) : String :=
+public def stripVDispTag (nm : String) : String :=
   match parseVDispTag? nm with
   | some (_, mMang) => mMang
   | none => nm
 
-def lookupSummaryForMethod? (sym : SymbolTable) (effs : FnEscapeEffects)
+public def lookupSummaryForMethod? (sym : SymbolTable) (effs : FnEscapeEffects)
     (cls? : Option String) (meth : String) : Option FnEscapeSummary :=
   match parseVDispTag? meth with
   | some (recvCls, baseMangled) =>
@@ -495,7 +497,7 @@ private def shiftSummaryParams (s : FnEscapeSummary) (delta : Nat) : FnEscapeSum
   retMayBeNonParam := s.retMayBeNonParam
 }
 
-def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : List String) :
+public def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : List String) :
     Option FnEscapeSummary :=
   let stem := manglePath fn
   if (parseVDispTag? stem).isSome then
@@ -678,7 +680,7 @@ private def markCallArgsImplicitAddr (acc0 : Std.HashSet String)
   | none =>
     args.foldl (fun acc a => (sumRootVarsOfLValExpr a).foldl Std.HashSet.insert acc) acc0
 
-def lookupCtorParamsPrep? (sym : SymbolTable) (fnNm : String) :
+public def lookupCtorParamsPrep? (sym : SymbolTable) (fnNm : String) :
     Option (List ParamDecl) :=
   match sym.fnByMangled.get? fnNm with
   | some fi => some fi.params
@@ -816,7 +818,7 @@ private partial def collectImplicitAddrTakenStmt (sym : SymbolTable)
 (via ref binding, non-static method `this`, ref/fnRef call arguments, array decay, `spanMake`,
 `__cpp_placement_move`, or ref return). Shared by `StackAllocPrepSummary`, `StackAllocPrep`, and
 `MoveSemCheck`. -/
-def collectBodyImplicitAddrTaken (sym : SymbolTable) (retIsRef : Bool)
+public def collectBodyImplicitAddrTaken (sym : SymbolTable) (retIsRef : Bool)
     (inits : List MemberInit) (body : List CppStmt) (skipPureScalarMethods : Bool := false) :
     Std.HashSet String :=
   let arrLocals := body.foldl collectBodyArrayLocalsStmt {}
@@ -908,14 +910,6 @@ private def isInlineArrayExprSum (c : SumCtx) (e : CppExpr) : Bool :=
         (!c.localVars.contains nm && c.classFields.contains nm && fldIsInlineArrInSym c.sym nm)
     | .field _ fld | .arrow _ fld => fldIsInlineArrInSym c.sym fld
     | _ => false
-
-private partial def lvalToExprSum : CppLVal → CppExpr
-  | .var nm => .var nm
-  | .deref p => .unary .deref p
-  | .arrow p fld => .arrow p fld
-  | .index a i => .index a i
-  | .dot b fld => .field (lvalToExprSum b) fld
-  | .exprDot b fld => .field b fld
 
 private partial def thisMemberFieldChain? (localVars classFields : Std.HashSet String) :
     CppExpr → Option (List String)
@@ -1621,7 +1615,7 @@ private def applyLValAssignToCtx (c0 : SumCtx) (lv : CppLVal)
   let lvCanCarry := match sumInferLValTy? c0 lv with
     | some lvTy => tyCanCarryPtrOrAddr c0.sym lvTy
     | none => true
-  applyDstExprAssignToCtx c0 (lvalToExprSum lv) lvCanCarry rd rdr rhsLocTgts rhsLocUnk rhsNonParam
+  applyDstExprAssignToCtx c0 (cppLValToExpr lv) lvCanCarry rd rdr rhsLocTgts rhsLocUnk rhsNonParam
 
 private partial def countSumStmts (s : CppStmt) : Nat :=
   AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) (fun a sub => a + countSumStmts sub) 1 s
@@ -1867,7 +1861,7 @@ private partial def sumStmtMayInjectNonParamThisPtr (paramNms flds : Std.HashSet
       (sumStmtMayInjectNonParamThisPtr paramNms flds) s
 
 /-- Compute whole-TU interprocedural stack-pointer escape summaries via fixpoint iteration. -/
-def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
+public def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
     Except String FnEscapeEffects := do
   -- Pre-seed all defined callables with bottom (`{}`) so intra-TU calls don't trigger the
   -- conservative unknown-callee fallback on iteration 0 before their summaries are computed.
@@ -2037,17 +2031,17 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
 /-! ## Namespace-Conservative Mutable-Cast Detection (Pass 2.5 Alias Safety) -/
 
 /-- Check whether canonical symbol key `k` can be named by unresolved Pass-2.5 path `(p, isG)`. -/
-def keyMatchesPathPrep (p : List String) (isG : Bool) (k : String) : Bool :=
+public def keyMatchesPathPrep (p : List String) (isG : Bool) (k : String) : Bool :=
   let full := manglePath p
   if full.isEmpty then false
   else if isG then k == full
   else k == full || k.endsWith s!"__{full}"
 
-def matchingClassesPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+public def matchingClassesPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
     List (String × ClassInfo) :=
   sym.classes.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
 
-def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+public def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
     List (String × QualType) :=
   let top := sym.typedefs.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
   let clsAliases := match p with
@@ -2066,7 +2060,7 @@ def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
       else []
   top ++ clsAliases
 
-def hasMatchingEnumPrep (sym : SymbolTable) (p : List String) (isG : Bool) : Bool :=
+public def hasMatchingEnumPrep (sym : SymbolTable) (p : List String) (isG : Bool) : Bool :=
   sym.enums.toList.any fun (k, _) => keyMatchesPathPrep p isG k
 
 mutual
@@ -2090,7 +2084,8 @@ mutual
   /-- True iff a `const` object of type `qt` can still reach a writable location via a `mutable`
   field, nested non-const pointer/ref/span/unique_ptr, or nested aggregate (fail-closed on fuel
   exhaustion or unknown Pass-2.5 names). -/
-  partial def qualTypeHasWritableCapPrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
+  public partial def qualTypeHasWritableCapPrep (sym : SymbolTable) (fuel : Nat) (seen
+      : List String)
       (qt : QualType) : Bool :=
     if fuel == 0 then true
     else match qt.ty with
@@ -2122,7 +2117,7 @@ mutual
 
   /-- True iff dereferencing a pointer/ref/span/unique_ptr to `qt` permits writing directly
   (`!qt.isConst`) or transitively through nested `mutable` fields / pointer capabilities. -/
-  partial def pointeeMayWritePrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
+  public partial def pointeeMayWritePrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
       (qt : QualType) : Bool :=
     if fuel == 0 then true
     else match qt.ty with
@@ -2145,7 +2140,7 @@ mutual
   /-- True iff casting to target type `tgt` yields a pointer/reference/view capable of writing
   memory (conservatively checking all namespace/typedef candidates and failing closed on fuel
   exhaustion or unresolved names). -/
-  partial def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType)
+  public partial def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType)
       (fuel : Nat := 16) (seen : List String := []) : Bool :=
     if fuel == 0 then true
     else match tgt.ty with
@@ -2167,7 +2162,7 @@ end
 /-- True iff `e` contains a `reinterpret_cast`, `static_cast`, or C-style cast to a pointer or
 reference type that can write memory directly, through nested pointers, or via `mutable`/pointer
 aggregate fields. -/
-partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
+public partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
   | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
     isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
   | .stdCall "cpp0::dyn_cast" tyArgs args =>
@@ -2180,7 +2175,7 @@ private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=
 
 /-- True iff `s` contains any cast to a writable/mutable-bearing pointer/reference type (or a
 local `using` type alias introducing one). -/
-partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
+public partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
   match s with
   | .usingStmt (.typeAlias _ tgt) =>
     isMutablePtrCastTarget sym tgt || qualTypeHasWritableCapPrep sym 16 [] tgt

@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_init_workspace
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_program
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_eval_miter_with_retry` (`Proofs.ArtSolver.bv_eval_miter_with_retry`)
@@ -20,6 +20,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_eval_miter_with_retry` agains
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
@@ -63,9 +65,7 @@ private theorem bv64_add1_of_lt128 {zi : BitVec 64} (hc : zi.toNat < (128 : BitV
   rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right hc 1) (by decide))]
 
-private theorem init_branches {P A B : Prop} (hA : A) (hB : ¬ P → B) :
-    (P → A) ∧ (¬ P → A ∧ B) :=
-  ⟨fun _ => hA, fun hnp => ⟨hA, hB hnp⟩⟩
+private abbrev init_branches := @split_init_branches
 
 private theorem retry_collapse_blast_clean {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {workBase maxBbAvail progPtr : BitVec 64} {progBytes : List UInt8}

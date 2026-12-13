@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 import LeanQbe.T.Examples.CircuitLib.RadixTree
+import LeanQbe.T.Logic.BytesWord
 
 public section
 
@@ -78,30 +79,20 @@ open LeanQbe.T.Examples.Cec.Ref
 
 theorem word32At_u32ToBytesLE_append (w : UInt32) (rest : List UInt8) :
     word32At (u32ToBytesLE w ++ rest) 0 = w := by
+  have hb : ∀ (b : UInt8), BitVec.ofNat 32 b.toNat = BytesWord.u8Bv 32 b := fun b =>
+    BitVec.eq_of_toNat_eq (by simp [BytesWord.u8Bv])
+  have hk : ∀ (k : Nat), UInt8.ofNat ((w.toNat / 2 ^ (8 * k)) % 256) =
+      BytesWord.byteOf w.toBitVec k := fun k => by
+    apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+    simp [BytesWord.byteOf, BitVec.toNat_setWidth, BitVec.toNat_ushiftRight,
+      Nat.shiftRight_eq_div_pow]
   unfold word32At word32AtBv u32ToBytesLE
   simp only [Nat.mul_zero, Nat.zero_add, List.cons_append, List.nil_append,
-    List.getD_cons_zero, List.getD_cons_succ]
-  apply congrArg UInt32.ofBitVec
-  apply BitVec.eq_of_getLsbD_eq
-  intro k hk
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat,
-    UInt8.toNat_ofNat', hk, decide_true, Bool.true_and,
-    show (256 : Nat) = 2 ^ 8 from rfl, show (65536 : Nat) = 2 ^ 16 from rfl,
-    show (16777216 : Nat) = 2 ^ 24 from rfl, Nat.testBit_mod_two_pow,
-    Nat.testBit_div_two_pow]
-  have hTb : ∀ j, w.toNat.testBit j = w.toBitVec.getLsbD j := fun _ => rfl
-  by_cases h8 : k < 8
-  · simp [h8, show k < 16 by omega, show k < 24 by omega, hTb]
-  · by_cases h16 : k < 16
-    · simp [h8, h16, show 8 ≤ k by omega, show k - 8 < 8 by omega,
-        show k - 8 < 32 by omega, show k < 24 by omega, hTb]
-    · by_cases h24 : k < 24
-      · simp [h8, h16, h24, show 8 ≤ k by omega, show 16 ≤ k by omega,
-          show ¬ (k - 8 < 8) by omega, show k - 16 < 8 by omega,
-          show k - 16 < 32 by omega, hTb]
-      · simp [h8, h16, h24, show 8 ≤ k by omega, show 16 ≤ k by omega, show 24 ≤ k by omega,
-          show ¬ (k - 8 < 8) by omega, show ¬ (k - 16 < 8) by omega,
-          show k - 24 < 8 by omega, show k - 24 < 32 by omega, hTb]
+    List.getD_cons_zero, List.getD_cons_succ, hb]
+  have h0 := hk 0; have h1 := hk 1; have h2 := hk 2; have h3 := hk 3
+  simp only [Nat.mul_zero, Nat.pow_zero, Nat.div_one] at h0
+  change UInt32.ofBitVec (BytesWord.packU32LE _ _ _ _) = w
+  rw [h0, h1, h2, h3, BytesWord.packU32LE_byteOf]
 
 theorem word32At_drop_mul4 (bs : List UInt8) (k i : Nat) :
     word32At (bs.drop (4 * k)) i = word32At bs (k + i) := by
@@ -738,60 +729,25 @@ private theorem bytesToWordsLE_eq_word32At :
     · unfold BVProgInit.u32OfBytesLE word32At word32AtBv
       simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
         UInt32.toNat_ofBitVec]
-      have h0 : b0.toNat < 256 := b0.toNat_lt
-      have h1 : b1.toNat < 256 := b1.toNat_lt
-      have h2 : b2.toNat < 256 := b2.toNat_lt
-      have h3 : b3.toNat < 256 := b3.toNat_lt
-      have hNat :
-          (BitVec.ofNat 32 b0.toNat ||| (BitVec.ofNat 32 b1.toNat <<< 8) |||
-            (BitVec.ofNat 32 b2.toNat <<< 16) ||| (BitVec.ofNat 32 b3.toNat <<< 24)) =
-          BitVec.ofNat 32 (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) := by
-        have hAddOr : ∀ (k a c : Nat), a < 2 ^ k → a + c * 2 ^ k = a ||| (c <<< k) := by
-          intro k
-          induction k with
-          | zero =>
-            intro a c ha
-            have : a = 0 := by omega
-            subst this; simp
-          | succ k ih =>
-            intro a c ha
-            have hpow : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ]; omega
-            have hmul : c * 2 ^ (k + 1) = 2 * (c * 2 ^ k) := by
-              rw [hpow, Nat.mul_left_comm]
-            apply Nat.eq_of_testBit_eq
-            intro j
-            cases j with
-            | zero =>
-              rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero,
-                  Nat.shiftLeft_eq]
-              have hmod : (a + c * 2 ^ (k + 1)) % 2 = a % 2 := by rw [hmul]; omega
-              have hmod2 : (c * 2 ^ (k + 1)) % 2 = 0 := by rw [hmul]; omega
-              rw [hmod, hmod2]; simp
-            | succ j =>
-              rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
-                  Nat.shiftLeft_eq]
-              have hdiv1 : (a + c * 2 ^ (k + 1)) / 2 = a / 2 + c * 2 ^ k := by rw [hmul]; omega
-              have hdiv2 : (c * 2 ^ (k + 1)) / 2 = c * 2 ^ k := by rw [hmul]; omega
-              rw [hdiv1, hdiv2]
-              have hih := ih (a / 2) c (by omega)
-              rw [Nat.shiftLeft_eq] at hih
-              rw [hih, Nat.testBit_or]
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b1.toNat < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b2.toNat < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b3.toNat < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b1.toNat <<< 8 < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b2.toNat <<< 16 < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b3.toNat <<< 24 < 2 ^ 32),
-          Nat.mod_eq_of_lt
-            (by omega : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32)]
-        have hOr1 := hAddOr 8 b0.toNat b1.toNat (by omega)
-        have hOr2 := hAddOr 16 (b0.toNat + b1.toNat * 2 ^ 8) b2.toNat (by omega)
-        have hOr3 := hAddOr 24 (b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16) b3.toNat (by omega)
-        rw [← hOr1, ← hOr2, ← hOr3]; omega
-      rw [hNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      have h0 : b0.toNat < 2 ^ 8 := b0.toNat_lt; have h1 : b1.toNat < 2 ^ 8 := b1.toNat_lt
+      have h2 : b2.toNat < 2 ^ 8 := b2.toNat_lt; have h3 : b3.toNat < 2 ^ 8 := b3.toNat_lt
+      simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
+        Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b1.toNat < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b2.toNat < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b3.toNat < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b1.toNat * 2 ^ 8 < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b2.toNat * 2 ^ 16 < 2 ^ 32),
+        Nat.mod_eq_of_lt (by omega : b3.toNat * 2 ^ 24 < 2 ^ 32)]
+      have p1 := Nat.shiftLeft_add_eq_or_of_lt (a := b1.toNat) h0
+      have p2 := Nat.shiftLeft_add_eq_or_of_lt (a := b2.toNat)
+        (by omega : b1.toNat * 2 ^ 8 + b0.toNat < 2 ^ 16)
+      have p3 := Nat.shiftLeft_add_eq_or_of_lt (a := b3.toNat)
+        (by omega : b2.toNat * 2 ^ 16 + (b1.toNat * 2 ^ 8 + b0.toNat) < 2 ^ 24)
+      simp only [Nat.shiftLeft_eq] at p1 p2 p3
+      rw [Nat.or_comm b0.toNat, ← p1, Nat.or_comm _ (b2.toNat * 2 ^ 16), ← p2,
+          Nat.or_comm _ (b3.toNat * 2 ^ 24), ← p3]
+      omega
     · apply List.map_congr_left
       intro i _
       simp only [Function.comp_def]

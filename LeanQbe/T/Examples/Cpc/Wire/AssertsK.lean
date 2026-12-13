@@ -68,16 +68,17 @@ noncomputable def lemmasK (M : KModel) (prob : Nat) : Prop :=
 /-- Canonical empty ROM (`SizedBytes.ofList []`) for zero-ROM / Phase-1 problems. -/
 def emptyRom : SizedBytes := SizedBytes.ofList []
 
-private def isHiNodeOp : NodeOp → Bool
-  | .symRef | .symApp | .boolTrue | .boolFalse | .intPos | .intNeg | .bvLit | .strLit
-  | .not | .and | .or | .xor | .implies | .eq | .distinct | .ite
-  | .intNegOp | .intAbs | .intAdd | .intSub | .intMul | .intDiv | .intMod
-  | .intDivTotal | .intModTotal | .intLe | .intLt | .intGe | .intGt | .intPow2 | .intLog2
-  | .intIsPow2 | .toReal | .toInt | .isInt | .realNegOp | .realAbs | .realAdd | .realSub | .realMul
-  | .realDiv | .realDivTotal | .realLe | .realLt | .realGe | .realGt | .realLit
-  | .bvnot | .bvneg | .bvnego | .bvand | .bvor | .bvxor | .bvnand | .bvnor | .bvxnor
-  | .bvadd | .bvsub | .bvmul | .bvudiv | .bvurem | .bvsdiv | .bvsrem => false
-  | _ => true
+private def isHiNodeOp (op : NodeOp) : Bool :=
+  NodeOp.casesOn op
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false true true true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true true true
+    true true true true true true true true true true true true true true true true true true true
+    true true true true true true true true true true true
 
 end
 end LeanQbe.T.Examples.Cpc.Wire
@@ -104,13 +105,6 @@ namespace LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Native LeanQbe.T.Examples.Cpc.SmtLib2
 
 /-! ### `buildU32TrieK`, `buildU64TrieK`, and Boolean Fold Specifications -/
-
-private theorem ite_none_eq_some {P : Prop} [Decidable P] {α : Type} {x : Option α} {y : α}
-    (h : (if P then none else x) = some y) : ¬ P ∧ x = some y := by
-  by_cases hP : P <;> simp [hP] at h; exact ⟨hP, h⟩
-private theorem ite_some_eq_some {P : Prop} [Decidable P] {α : Type} {a y : α}
-    (h : (if P then some a else none) = some y) : P ∧ a = y := by
-  by_cases hP : P <;> simp [hP] at h; exact ⟨hP, h⟩
 
 private theorem encodeChunks_cons_step {α : Type} (enc : α → List UInt8) (elemBytes : Nat)
     (hLen : ∀ x, (enc x).length = elemBytes) (x : α) (xs : List α) (tail : List UInt8) :
@@ -276,7 +270,7 @@ private theorem resolveSymTable?_spec (p : Prob) (symsOut : Array (SymKind × Fu
           ((p.pool[r.argPoolOff.toNat + j]?).getD 0).toNat < p.resolvedSorts.size) ∧
         e = (r.kind, p.symFunSig r) := by
       unfold resolveSymRec? at hr
-      rcases ite_none_eq_some hr with ⟨c1, hr1⟩; rcases ite_none_eq_some hr1 with ⟨_, hr2⟩
+      rcases Wire.ite_none_elim hr with ⟨c1, hr1⟩; rcases Wire.ite_none_elim hr1 with ⟨_, hr2⟩
       simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true', not_or,
         Bool.not_eq_false] at c1
       peel1 hr2 => _ hretB
@@ -319,7 +313,7 @@ private theorem validateProbTables?_of_wf {p : Prob} (hwf : p.Wf) :
   | none => simp [hv] at hwf
   | some triple =>
     unfold validateProbTables? at hv
-    rcases ite_none_eq_some hv with ⟨hbad, hv⟩; dsimp only [bind, Option.bind] at hv
+    rcases Wire.ite_none_elim hv with ⟨hbad, hv⟩; dsimp only [bind, Option.bind] at hv
     simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or,
       Bool.not_eq_false] at hbad
     have hnDt : p.header.nDt = 0 := Classical.not_not.mp hbad.2
@@ -329,7 +323,7 @@ private theorem validateProbTables?_of_wf {p : Prob} (hwf : p.Wf) :
       simpa [Prob.resolvedSorts] using (resolveSortsTotal_step p.sorts.toList #[]).2
     peel1 hv => syms' hsym
     peel1 hv => nodes' hnod
-    rcases ite_some_eq_some hv with ⟨hb, _⟩
+    rcases Wire.ite_some_elim hv with ⟨hb, _⟩
     simp only [Bool.and_eq_true] at hb
     rcases resolveSymTable?_spec p syms' p.syms.toList #[] hsym with ⟨_, hsymSz, hsymEach⟩
     simp only [Array.size_empty, Nat.zero_add, Array.length_toList] at hsymSz hsymEach
@@ -686,12 +680,12 @@ private theorem limbsToNatK_and_extract_eq (litTrie : BinTrie Nat) (lits : Array
 
 /-! ### Operator Equivalence (`evalPureOpK` = `evalPureOp?`) & Typing Soundness -/
 
-private theorem nat_shr_eq  (a b : Nat) : Nat.shiftRight a b = a >>> b := rfl
-private theorem nat_land_eq (a b : Nat) : Nat.land a b = a &&& b := rfl
 private theorem nat_add_eq  (a b : Nat) : Nat.add a b = a + b := rfl
 private theorem nat_beq_sz  (n : Nat)   : Nat.beq (n + 1) 0 = false := rfl
 private theorem nat_beq_zs  (n : Nat)   : Nat.beq 0 (n + 1) = false := rfl
 private theorem nat_beq_ss  (a b : Nat) : Nat.beq (a + 1) (b + 1) = Nat.beq a b := rfl
+private theorem nat_shr_eq  (a b : Nat) : Nat.shiftRight a b = a >>> b := rfl
+private theorem nat_land_eq (a b : Nat) : Nat.land a b = a &&& b := rfl
 section
 variable {α : Sort _} (a b c d e f g h i j k l m n o q : α)
 private theorem mux16K_0  : mux16K 0  a b c d e f g h i j k l m n o q = a := rfl
@@ -712,12 +706,28 @@ private theorem mux16K_14 : mux16K 14 a b c d e f g h i j k l m n o q = o := rfl
 private theorem mux16K_15 : mux16K 15 a b c d e f g h i j k l m n o q = q := rfl
 end
 
+local macro "rwMux16K" : tactic =>
+  `(tactic| first
+    | rw [mux16K_0]  | rw [mux16K_1]  | rw [mux16K_2]  | rw [mux16K_3]
+    | rw [mux16K_4]  | rw [mux16K_5]  | rw [mux16K_6]  | rw [mux16K_7]
+    | rw [mux16K_8]  | rw [mux16K_9]  | rw [mux16K_10] | rw [mux16K_11]
+    | rw [mux16K_12] | rw [mux16K_13] | rw [mux16K_14] | rw [mux16K_15])
+
 local macro "normPureK" : tactic =>
   `(tactic|
-    (dsimp only [evalPureOp?, evalPureOpWith?, evalTheoryOp?, evalUnaryOp?, evalBinaryOp?,
-       toTheoryModel, NodeOp.toUInt16]
-     simp only [evalPureOpK_eq_mux16K, UInt16.reduceToNat,
-       nat_shr_eq, nat_land_eq, Nat.reduceShiftRight, Nat.reduceAnd, Nat.beq_refl, condK_true]))
+    (dsimp only [evalPureOp?, evalPureOpWith?, evalTheoryOp?, toTheoryModel]
+     (conv => lhs; arg 3; simp only [NodeOp.toUInt16, UInt16.reduceToNat])
+     rw [evalPureOpK_eq_mux16K]
+     (conv => lhs; arg 1; simp only [nat_shr_eq, Nat.reduceShiftRight, Nat.beq_refl])
+     rw [condK_true]
+     (conv => lhs; arg 20; simp only [nat_land_eq, Nat.reduceAnd])
+     (conv => lhs; arg 1; simp only [nat_shr_eq, Nat.reduceShiftRight])
+     rwMux16K; (try dsimp only)
+     (try rw [evalBlock0K_eq_mux16K])
+     (try dsimp only [evalBlock2K, evalBlock3K, evalBlock4K, evalBlock5K, evalBlock6K,
+       evalBlock89BK, mux4K, condK, Nat.beq])
+     (try rwMux16K)
+     (try dsimp only)))
 
 private theorem evalPureOpK_lo {sig : Sig} (p : Prob) (M₀ : Model sig)
     (natTrie : BinTrie (Option Nat)) (op : NodeOp) (declSort : SmtSort) (children : List Nat)
@@ -731,47 +741,42 @@ private theorem evalPureOpK_lo {sig : Sig} (p : Prob) (M₀ : Model sig)
   | intLe | intLt | intGe | intGt | intPow2 | intLog2 | intIsPow2
   | realAdd | realMul | toReal | toInt | isInt | realNegOp | realAbs | realSub
   | realDiv | realDivTotal | realLe | realLt | realGe | realGt | bvnot | bvneg | bvnego =>
-    normPureK; simp only [mux16K_0, mux16K_2, mux16K_3, mux16K_4]
-    try dsimp only [evalBlock2K, evalBlock3K, evalBlock4K]
-    simp only [evalBlock0K_eq_mux16K, mux16K_0, mux16K_1,
-      mux16K_2, mux16K_3, mux16K_4, mux16K_5, mux16K_6, mux16K_7, mux16K_8, mux16K_9, mux16K_10,
-      mux16K_11, mux16K_12, mux16K_13, mux16K_14, mux16K_15, castDynListFast?_eq_castDynList?,
-      foldLeft1K_eq_foldLeft1]
-    try (rcases castDynList? .bool vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl)
-    try (rcases castDynList? .int vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl)
-    try (rcases castDynList? .real vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl)
+    normPureK
+    (try rw [castDynListFast?_eq_castDynList?])
+    try (rcases castDynList? .bool vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+      dsimp only [bind, Option.bind] <;> (try rw [foldLeft1K_eq_foldLeft1]) <;> rfl)
+    try (rcases castDynList? .int vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+      dsimp only [bind, Option.bind] <;> (try rw [foldLeft1K_eq_foldLeft1]) <;> rfl)
+    try (rcases castDynList? .real vals with _ | ⟨_ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+      dsimp only [bind, Option.bind] <;> (try rw [foldLeft1K_eq_foldLeft1]) <;> rfl)
+    try rfl
   | eq =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, tail⟩ <;> try rfl
-    normPureK
-    simp only [evalBlock0K_eq_mux16K, mux16K_0, mux16K_13, castDynListFast?_eq_castDynList?]
+    normPureK; rw [castDynListFast?_eq_castDynList?]
     cases castDynList? σ0 (⟨σ0, v0⟩ :: tail) with
     | none => rfl | some xs => rcases xs with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> rfl
   | distinct =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, tail⟩ <;> try rfl
-    normPureK
-    simp only [evalBlock0K_eq_mux16K, mux16K_0, mux16K_14, castDynListFast?_eq_castDynList?]
+    normPureK; rw [castDynListFast?_eq_castDynList?]
     cases castDynList? σ0 (⟨σ0, v0⟩ :: tail) <;> rfl
   | ite =>
     rcases vals with _ | ⟨dvC, _ | ⟨⟨σ, t⟩, _ | ⟨dvE, _ | _⟩⟩⟩ <;> try rfl
-    normPureK; simp only [evalBlock0K_eq_mux16K, mux16K_0, mux16K_15, castDynToSort?_eq_castDynVal?]
+    normPureK; rw [castDynToSort?_eq_castDynVal?, castDynToSort?_eq_castDynVal?]
     cases castDynVal? .bool dvC <;> cases castDynVal? σ dvE <;> rfl
   | bvand | bvor | bvxor | bvadd | bvmul =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, tail⟩ <;> try rfl
     cases σ0 with
     | bv w =>
-      normPureK; simp only [mux16K_4]; unfold evalBlock4K
-      simp only [mux16K_3, mux16K_4, mux16K_5, mux16K_9, mux16K_11,
-        castDynListFast?_eq_castDynList?, foldLeft1K_eq_foldLeft1]
-      cases castDynList? (.bv w) (⟨.bv w, v0⟩ :: tail) <;> rfl
+      normPureK; rw [castDynListFast?_eq_castDynList?]
+      cases castDynList? (.bv w) (⟨.bv w, v0⟩ :: tail) <;>
+        dsimp only [bind, Option.bind] <;> (try rw [foldLeft1K_eq_foldLeft1]) <;> rfl
     | _ => rfl
   | bvnand | bvnor | bvxnor | bvsub | bvudiv | bvurem | bvsdiv | bvsrem =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, _ | ⟨dv2, _ | _⟩⟩ <;>
       try (first | rfl | (cases σ0 <;> rfl); done)
     cases σ0 with
     | bv w =>
-      normPureK; simp only [mux16K_4]; unfold evalBlock4K
-      simp only [mux16K_6, mux16K_7, mux16K_8, mux16K_10, mux16K_12,
-        mux16K_13, mux16K_14, mux16K_15, castDynToSort?_eq_castDynVal?]
+      normPureK; rw [castDynToSort?_eq_castDynVal?]
       cases castDynVal? (.bv w) dv2 <;> rfl
     | _ => rfl
   | _ => cases hlo
@@ -798,24 +803,19 @@ private theorem evalPureOpK_hi {sig : Sig} (p : Prob) (M₀ : Model sig)
       try (first | rfl | (cases σ0 <;> rfl); done)
     cases σ0 with
     | bv w =>
-      normPureK; simp only [mux16K_5, mux16K_6]
-      try dsimp only [evalBlock5K, evalBlock6K]
-      simp only [mux16K_0, mux16K_1, mux16K_2, mux16K_3, mux16K_4,
-        mux16K_5, mux16K_6, mux16K_7, mux16K_8, mux16K_9, mux16K_10, mux16K_12, mux16K_13,
-        mux16K_14, mux16K_15, castDynToSort?_eq_castDynVal?]
+      normPureK; rw [castDynToSort?_eq_castDynVal?]
       cases castDynVal? (.bv w) dv2 <;> rfl
     | _ => rfl
   | bvconcat =>
-    normPureK; simp only [mux16K_5]; unfold evalBlock5K; simp only [mux16K_5]
-    cases evalBvConcat? vals <;> rfl
+    normPureK; cases evalBvConcat? vals <;> rfl
   | bvextract =>
     rcases children with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨_, _ | _⟩⟩⟩ <;>
     rcases vals with _ | ⟨_, _ | ⟨_, _ | ⟨⟨σx, _⟩, _ | _⟩⟩⟩ <;>
       try (first | rfl | (cases σx <;> rfl); done)
     cases σx with
     | bv w =>
-      normPureK; simp only [mux16K_5]; unfold evalBlock5K
-      simp only [mux16K_6, hnatCh cHi (List.mem_cons_self ..),
+      normPureK
+      rw [hnatCh cHi (List.mem_cons_self ..),
         hnatCh cLo (List.mem_cons_of_mem _ (List.mem_cons_self ..))]
       cases p.natLitAt? cHi <;> cases p.natLitAt? cLo <;> rfl
     | _ => rfl
@@ -825,9 +825,7 @@ private theorem evalPureOpK_hi {sig : Sig} (p : Prob) (M₀ : Model sig)
       try (first | rfl | (cases σx <;> rfl); done)
     cases σx with
     | bv w =>
-      normPureK; simp only [mux16K_5]; unfold evalBlock5K
-      simp only [mux16K_7, mux16K_8, mux16K_9, mux16K_10,
-        mux16K_11, hnatCh cK (List.mem_cons_self ..)]
+      normPureK; rw [hnatCh cK (List.mem_cons_self ..)]
       cases p.natLitAt? cK <;> rfl
     | _ => rfl
   | intToBv =>
@@ -836,28 +834,25 @@ private theorem evalPureOpK_hi {sig : Sig} (p : Prob) (M₀ : Model sig)
       try (first | rfl | (cases σx <;> rfl); done)
     cases σx with
     | int =>
-      normPureK; simp only [mux16K_6]; unfold evalBlock6K
-      simp only [mux16K_11, hnatCh cW (List.mem_cons_self ..)]
+      normPureK; rw [hnatCh cW (List.mem_cons_self ..)]
       cases p.natLitAt? cW <;> rfl
     | _ => rfl
   | ubvToInt | sbvToInt | bvSize =>
-    normPureK; simp only [mux16K_6]; unfold evalBlock6K
-    simp only [mux16K_12, mux16K_13, mux16K_14]; rfl
+    normPureK; rfl
   | purify | intDivByZero | modByZero | realDivByZero =>
-    normPureK; simp only [mux16K_9]; unfold evalBlock89BK
-    simp only [Nat.beq_refl, nat_beq_sz, nat_beq_zs, nat_beq_ss, condK_true, condK_false,
-      castDynListFast?_eq_castDynList?]
+    normPureK
+    try rw [castDynListFast?_eq_castDynList?]
     try (rcases castDynList? .int vals with _ | ⟨_ | ⟨_, _ | _⟩⟩ <;> rfl)
     try (rcases castDynList? .real vals with _ | ⟨_ | ⟨_, _ | _⟩⟩ <;> rfl)
     try rfl
-  | seqEmpty | seqUnit | seqLen => normPureK; simp only [mux16K_11]; unfold evalBlock89BK; rfl
+  | seqEmpty | seqUnit | seqLen =>
+    normPureK; rfl
   | arraySelect | arrayDeqDiff =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, _ | ⟨dv2, _ | _⟩⟩ <;>
       try (first | rfl | (cases σ0 <;> rfl); done)
     cases σ0 with
     | array idx elem =>
-      normPureK; simp only [mux16K_8, mux16K_9]; unfold evalBlock89BK
-      simp only [castDynToSort?_eq_castDynVal?]
+      normPureK; rw [castDynToSort?_eq_castDynVal?]
       cases castDynVal? idx dv2 <;> cases castDynVal? (.array idx elem) dv2 <;> rfl
     | _ => rfl
   | arrayStore =>
@@ -865,24 +860,21 @@ private theorem evalPureOpK_hi {sig : Sig} (p : Prob) (M₀ : Model sig)
       try (first | rfl | (cases σ0 <;> rfl); done)
     cases σ0 with
     | array idx elem =>
-      normPureK; simp only [mux16K_8]; unfold evalBlock89BK
-      simp only [castDynToSort?_eq_castDynVal?]
+      normPureK; rw [castDynToSort?_eq_castDynVal?, castDynToSort?_eq_castDynVal?]
       cases castDynVal? idx dvI <;> cases castDynVal? elem dvE <;> rfl
     | _ => rfl
   | arrayConst =>
     cases declSort with
     | array idx elem =>
       rcases vals with _ | ⟨dvE, _ | _⟩ <;> try rfl
-      normPureK; simp only [mux16K_8]; unfold evalBlock89BK
-      simp only [castDynToSort?_eq_castDynVal?]
+      normPureK; rw [castDynToSort?_eq_castDynVal?]
       cases castDynVal? elem dvE <;> rfl
     | _ => rfl
   | seqConcat =>
     rcases vals with _ | ⟨⟨σ0, v0⟩, tail⟩ <;> try rfl
     cases σ0 with
     | seq elem =>
-      normPureK; simp only [mux16K_11]; unfold evalBlock89BK
-      simp only [castDynListFast?_eq_castDynList?]
+      normPureK; rw [castDynListFast?_eq_castDynList?]
       cases castDynList? (.seq elem) (⟨.seq elem, v0⟩ :: tail) <;> rfl
     | _ => rfl
   | _ => rfl
@@ -1011,30 +1003,30 @@ private theorem validateNodeRec?_noVar {pool : Array UInt32} {lits : Array UInt6
   by_cases hlit : r.ar = .literal
   · rcases Wire.validateNodeRec?_lit_inv hv hlit with ⟨hs, _, _, _, _, _, _, hnv, _⟩
     exact ⟨hs, hnv⟩
-  · unfold validateNodeRec? at hv
+  · dsimp only [validateNodeRec?, bind, Option.bind] at hv
     peel1 hv => _ hs; refine ⟨hs, ?_⟩
     peel1 hv => op hop
     cases har : r.ar <;> (rw [har] at hv; dsimp only at hv)
-    case inline0 | inline1 | inline2 => rw [← (ite_some_eq_some (ite_none_eq_some hv).2).2]
+    case inline0 | inline1 | inline2 => rw [← (Wire.ite_some_elim (Wire.ite_none_elim hv).2).2]
     case pooled =>
-      have hv1 := (ite_none_eq_some hv).2
-      peel1 hv1 => _ hc; rw [← (ite_some_eq_some hv1).2]
+      have hv1 := (Wire.ite_none_elim hv).2
+      peel1 hv1 => _ hc; rw [← (Wire.ite_some_elim hv1).2]
     case literal => exact (hlit har).elim
     case symRef =>
-      have hv1 := (ite_none_eq_some hv).2
+      have hv1 := (Wire.ite_none_elim hv).2
       peel1 hv1 => _ hSym
       have hfk := hAllFun r.a0.toNat; rw [Array.getElem?_eq_getElem hSym] at hfk
       simp only [Option.map_some, Option.some.injEq] at hfk
       rcases hse : syms[r.a0.toNat]'hSym with ⟨sk, fs⟩
       rw [hse] at hfk hv1; rcases Prod.mk.inj hfk with ⟨rfl, _⟩; dsimp only at hv1
-      rw [← (ite_some_eq_some hv1).2]; rfl
+      rw [← (Wire.ite_some_elim hv1).2]; rfl
     case symApp =>
-      have hv1 := (ite_none_eq_some hv).2
+      have hv1 := (Wire.ite_none_elim hv).2
       peel1 hv1 => _ hOff
       peel1 hv1 => _ hSym
       rcases hse : syms[(pool[r.a0.toNat]'hOff).toNat]'hSym with ⟨sk, fs⟩
-      rw [hse] at hv1; dsimp only at hv1; have hv2 := (ite_none_eq_some hv1).2
-      peel1 hv2 => _ hc; rw [← (ite_some_eq_some hv2).2]
+      rw [hse] at hv1; dsimp only at hv1; have hv2 := (Wire.ite_none_elim hv1).2
+      peel1 hv2 => _ hc; rw [← (Wire.ite_some_elim hv2).2]
 
 private theorem validateNodeTable?_size {pool : Array UInt32} {lits : Array UInt64}
     {sorts : Array SmtSort} {syms : Array (SymKind × FunSig)} {nodesOut : Array ValidNodeInfo}
@@ -1390,8 +1382,10 @@ private theorem buildNatLitTrieK_get (M : KModel) (p : Prob) (tail : List UInt8)
 
 local macro "stepNodeK" m:ident hpk:ident hopt:ident harId:ident : tactic =>
   `(tactic| (dsimp only [$m:ident, KModel.toModel, KModel.toTheoryModel]; rw [Prob.evalNode_eq]
-             unfold evalNodeStep
-             simp only [$hpk:ident, bind, Option.bind, $hopt:ident, $harId:ident]))
+             dsimp only [evalNodeStep, bind, Option.bind]
+             rw [$hpk:ident]; dsimp only
+             rw [$hopt:ident]; dsimp only
+             rw [$harId:ident]; dsimp only))
 
 private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {rom : List UInt8}
     (hd : splitIn0 b.toList = some (p, rom)) (hfit : fitsK M b.n = true)
@@ -1450,7 +1444,8 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
   have hsidLt : r.sortId.toNat < p.sorts.size := hNodeSortLt k hkLt
   have hsidLtRes : r.sortId.toNat < p.resolvedSorts.size := by omega
   have hvK := hvalidK
-  unfold validateNodeRec? at hvK; simp only [hsidLtRes, ↓reduceDIte, bind, Option.bind] at hvK
+  dsimp only [validateNodeRec?, bind, Option.bind] at hvK
+  rw [dite_eq_left hsidLtRes] at hvK
   peel1 hvK => op hopOpt
   have hopCode : r.op.toNat = op.toUInt16.toNat :=
     (congrArg UInt16.toNat (toUInt16_of_nodeOpOfUInt16? hopOpt)).symm
@@ -1483,7 +1478,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
   cases har : r.ar <;> (try rw [har] at hvK; dsimp only at hvK)
   · rw [show ArityCode.inline0.toUInt16.toNat = 0 from rfl, mux8K_0]
     stepNodeK M₀ hpNodeK hopOpt har; rw [hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad0, hvK⟩; rcases ite_some_eq_some hvK with ⟨htyp, hvK⟩
+    rcases Wire.ite_none_elim hvK with ⟨hbad0, hvK⟩; rcases Wire.ite_some_elim hvK with ⟨htyp, hvK⟩
     simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or] at hbad0
     rcases hpure [] (fun _ h => by simp at h) [] rfl htyp with ⟨vK, hpack, hevalEqK⟩
     dsimp only [KModel.toTheoryModel] at hpack
@@ -1494,7 +1489,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     exact ⟨vK, rfl, by rw [← hvK, hnodeSortK], hevalEqK⟩
   · rw [show ArityCode.inline1.toUInt16.toNat = 1 from rfl, mux8K_1]
     stepNodeK M₀ hpNodeK hopOpt har; rw [haccKSz, hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad1, hvK⟩; rcases ite_some_eq_some hvK with ⟨htyp, hvK⟩
+    rcases Wire.ite_none_elim hvK with ⟨hbad1, hvK⟩; rcases Wire.ite_some_elim hvK with ⟨htyp, hvK⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, not_or] at hbad1
     have hc0 : r.a0.toNat < k := Nat.lt_of_not_le hbad1.1.2
     rcases (hbelow r.a0.toNat hc0).2 with ⟨v0, htbl0, hval0⟩
@@ -1509,7 +1504,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     exact ⟨vK, rfl, by rw [← hvK, hnodeSortK], by rw [hevalEqK, ← hval0]⟩
   · rw [show ArityCode.inline2.toUInt16.toNat = 2 from rfl, mux8K_2]
     stepNodeK M₀ hpNodeK hopOpt har; rw [haccKSz, hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad2, hvK⟩; rcases ite_some_eq_some hvK with ⟨htyp, hvK⟩
+    rcases Wire.ite_none_elim hvK with ⟨hbad2, hvK⟩; rcases Wire.ite_some_elim hvK with ⟨htyp, hvK⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad2
     have hc0 : r.a0.toNat < k := Nat.lt_of_not_le hbad2.1.2
     have hc1 : r.a1.toNat < k := Nat.lt_of_not_le hbad2.2
@@ -1527,11 +1522,11 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     exact ⟨vK, rfl, by rw [← hvK, hnodeSortK], by rw [hevalEqK, ← hval0, ← hval1]⟩
   · rw [show ArityCode.pooled.toUInt16.toNat = 3 from rfl, mux8K_3]
     stepNodeK M₀ hpNodeK hopOpt har; rw [haccKSz, hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad3, hvK⟩
+    rcases Wire.ite_none_elim hvK with ⟨hbad3, hvK⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad3
     have hpoolLe : r.a0.toNat + r.a1.toNat ≤ p.pool.size := Nat.le_of_not_lt hbad3.2
     peel1 hvK => children hextr
-    rcases ite_some_eq_some hvK with ⟨htyp, hvK⟩
+    rcases Wire.ite_some_elim hvK with ⟨htyp, hvK⟩
     have hnotBinder (hB : op = .forallOp ∨ op = .existsOp) : False := by
       rcases hB with rfl | rfl <;> (
         unfold checkOpTypingB at htyp; peel1 htyp => _ h2; peel1 htyp => sp hsp
@@ -1624,7 +1619,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
       exact ⟨_, rfl, mkInfoEq (hnatI.trans (hnotNatLit (Or.inr (by decide))).symm), hdEq⟩
   · rw [show ArityCode.symRef.toUInt16.toNat = 5 from rfl, mux8K_5]
     stepNodeK M₀ hpNodeK hopOpt har; rw [hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad5, hvK1⟩; simp only [Bool.or_eq_true, not_or] at hbad5
+    rcases Wire.ite_none_elim hvK with ⟨hbad5, hvK1⟩; simp only [Bool.or_eq_true, not_or] at hbad5
     have hopSym : op = .symRef := nodeOp_eq_of_not_bne (Or.inr (Or.inr (Or.inl rfl))) hbad5.1
     have ha1Zero : r.a1 = 0 := Classical.not_not.mp (mt bne_iff_ne.mpr hbad5.2); subst hopSym
     peel1 hvK1 => _ hSymV
@@ -1633,7 +1628,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     have hse : symsV[r.a0.toNat]'hSymV = (.funSym, p.symFunSig p.syms[r.a0.toNat]) := by
       have h1 := hsymEntry r.a0.toNat hSymP
       rw [Array.getElem?_eq_getElem hSymV, hkindFun, Option.some.injEq] at h1; exact h1
-    rw [hse] at hvK1; dsimp only at hvK1; rcases ite_some_eq_some hvK1 with ⟨hfsOk, hvK2⟩
+    rw [hse] at hvK1; dsimp only at hvK1; rcases Wire.ite_some_elim hvK1 with ⟨hfsOk, hvK2⟩
     simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hfsOk
     have har0 : (p.syms[r.a0.toNat]'hSymP).arity = 0 := UInt32.toNat_inj.mp (by
       have hlen0 := congrArg List.length hfsOk.1
@@ -1658,7 +1653,7 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     exact ⟨_, rfl, by rw [← hvK2, hnodeSortK]; rfl, hdEq⟩
   · rw [show ArityCode.symApp.toUInt16.toNat = 6 from rfl, mux8K_6]
     stepNodeK M₀ hpNodeK hopOpt har; rw [haccKSz, hresSort] at hvK
-    rcases ite_none_eq_some hvK with ⟨hbad6, hvK1⟩
+    rcases Wire.ite_none_elim hvK with ⟨hbad6, hvK1⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad6
     have hopApp : op = .symApp :=
       nodeOp_eq_of_not_bne (Or.inr (Or.inr (Or.inr rfl))) hbad6.1.1
@@ -1673,9 +1668,9 @@ private theorem evalNodeStepK_wf_spec (M : KModel) {b : SizedBytes} {p : Prob} {
     have hse : symsV[symId]'hSymV = (.funSym, p.symFunSig (p.syms[symId]'hSymP)) := by
       have h1 := hsymEntry symId hSymP
       rw [Array.getElem?_eq_getElem hSymV, hkindFun, Option.some.injEq] at h1; exact h1
-    rw [hse] at hvK1; dsimp only at hvK1; rcases ite_none_eq_some hvK1 with ⟨hfsBad, hvK2⟩
+    rw [hse] at hvK1; dsimp only at hvK1; rcases Wire.ite_none_elim hvK1 with ⟨hfsBad, hvK2⟩
     peel1 hvK2 => argIds hextr
-    rcases ite_some_eq_some hvK2 with ⟨hmatch, hvK3⟩
+    rcases Wire.ite_some_elim hvK2 with ⟨hmatch, hvK3⟩
     rcases collectPoolChildrenK_eq M hd hfit poolTrie hPoolTrie st k
       (Nat.le_of_lt hkLt) (fun c hc => (hbelow c hc).2)
       (r.a1.toNat - 1) (r.a0.toNat + 1) argIds (by omega) hextr with

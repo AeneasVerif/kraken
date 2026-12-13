@@ -15,8 +15,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cneg
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Loop
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainBase
@@ -118,7 +118,7 @@ private theorem arena_unpack_sp0 {s0 s : ArCtxState} {top0 : Nat}
   have h4 : rMem s d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool =
       rMem s0 d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool := by
     (conv => lhs; rw [hs]); rfl
-  rw [h2, h3, h4, d2_netTablesMem_unpack]
+  rw [h2, h3, h4, netTablesMem_unpack]
   simp only [arrayPad_u32_unfold,
     show s.aig = s0.aig by rw [hs], show s.olit = s0.olit by rw [hs],
     show s.bind = s0.bind by rw [hs], show s.rule_off = s0.rule_off by rw [hs],

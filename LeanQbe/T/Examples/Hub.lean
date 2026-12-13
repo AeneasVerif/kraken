@@ -103,6 +103,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_check_aig
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_check_bytes
@@ -308,6 +309,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
+public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
@@ -1396,7 +1398,6 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64
 public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64Base
 public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64CoreSim
 public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64Lemmas
-public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64OptSim
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch

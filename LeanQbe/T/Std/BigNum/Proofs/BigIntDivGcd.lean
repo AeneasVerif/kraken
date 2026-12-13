@@ -9,8 +9,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.Rep.FrameCalcTactics
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.LimbGrind
+meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 
 /-!
 # WP Soundness Proofs for `BigInt` DivMod & GCD (`Proofs/BigIntDivGcd.lean`)
@@ -36,6 +39,8 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigInt
+open LeanQbe.T.FC.Ext
+open LeanQbe.T.Rep
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## Private Pointer, Slice, Arithmetic & Scratch-Join Helpers -/
@@ -176,10 +181,6 @@ private abbrev scratch5 (p : BitVec 64) (maxn : Nat)
   array64 (p + BitVec.ofNat 64 (8 * (3 * maxn))) s4 ⋆
   array64 (p + BitVec.ofNat 64 (8 * (4 * maxn))) s5
 
-private theorem sep_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
 private theorem bipool_at_repack_opt {pool : BitVec 64} {st : PoolState}
     {scr' : List (BitVec 64)} {Opt R : Mem 64 → Prop} {m : Mem 64}
     (hlen : scr'.length = st.scratch.length)
@@ -187,96 +188,7 @@ private theorem bipool_at_repack_opt {pool : BitVec 64} {st : PoolState}
     (BiPool.At pool { st with scratch := scr' } ⋆ Opt ⋆ R) m := by
   have hL : BiPool.LimbsAt pool { st with scratch := scr' } = BiPool.LimbsAt pool st := by
     unfold BiPool.LimbsAt; dsimp only; rw [hlen]
-  unfold BiPool.At; rw [hL]
-  have h0 : (BiPool.LimbsAt pool st ⋆ (Opt ⋆ (array64 st.scratchPtr scr' ⋆ R))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12 Opt (array64 st.scratchPtr scr')] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem scr7_focus3 {L Opt S1 S2 S3 S4 S5 S6 S7 R : Mem 64 → Prop} :
-    (L ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ S6 ⋆ S7) ⋆ R) =
-    (L ⋆ S3 ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S4 ⋆ S5 ⋆ S6 ⋆ S7 ⋆ R)) := by
-  simp only [sep_assoc]
-  rw [sep_swap12 S2 S3, sep_swap12 S1 S3, sep_swap12 Opt S3]
-
-private theorem scr7_focus4 {L Opt S1 S2 S3 S4 S5 S6 S7 R : Mem 64 → Prop} :
-    (L ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ S6 ⋆ S7) ⋆ R) =
-    (L ⋆ S4 ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S5 ⋆ S6 ⋆ S7 ⋆ R)) := by
-  simp only [sep_assoc]
-  rw [sep_swap12 S3 S4, sep_swap12 S2 S4, sep_swap12 S1 S4, sep_swap12 Opt S4]
-
-private theorem scr7_focus5 {L Opt S1 S2 S3 S4 S5 S6 S7 R : Mem 64 → Prop} :
-    (L ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ S6 ⋆ S7) ⋆ R) =
-    (L ⋆ S5 ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S6 ⋆ S7 ⋆ R)) := by
-  simp only [sep_assoc]
-  rw [sep_swap12 S4 S5, sep_swap12 S3 S5, sep_swap12 S2 S5, sep_swap12 S1 S5, sep_swap12 Opt S5]
-
-private theorem scr7_focus6 {L Opt S1 S2 S3 S4 S5 S6 S7 R : Mem 64 → Prop} :
-    (L ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ S6 ⋆ S7) ⋆ R) =
-    (L ⋆ S6 ⋆ Opt ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ S7 ⋆ R)) := by
-  simp only [sep_assoc]
-  rw [sep_swap12 S5 S6, sep_swap12 S4 S6, sep_swap12 S3 S6, sep_swap12 S2 S6, sep_swap12 S1 S6,
-    sep_swap12 Opt S6]
-
-private theorem unpack_f1 {C0 C1 C2 C3 C4 Limbs S1 Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs ⋆ S1 ⋆ Rest)) m) :
-    (C0 ⋆ Limbs ⋆ S1 ⋆ ((C1 ⋆ C2 ⋆ C3 ⋆ C4) ⋆ Rest)) m := by
-  have h0 : (C0 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Limbs ⋆ (S1 ⋆ Rest))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12 C4 Limbs, sep_swap12 C3 Limbs, sep_swap12 C2 Limbs, sep_swap12 C1 Limbs,
-    sep_swap12 C4 S1, sep_swap12 C3 S1, sep_swap12 C2 S1, sep_swap12 C1 S1] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem unpack_f2 {C0 Limbs A PM Opt S2 Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ A ⋆ (PM ⋆ Opt ⋆ S2 ⋆ Rest)) m) :
-    (C0 ⋆ Limbs ⋆ S2 ⋆ (PM ⋆ Opt ⋆ A ⋆ Rest)) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (A ⋆ (PM ⋆ (Opt ⋆ (S2 ⋆ Rest)))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12 Opt S2, sep_swap12 PM S2, sep_swap12 A S2, sep_swap12 A PM, sep_swap12 A Opt] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem unpack_f3_div {C0 Limbs B C1 C2 C3 C4 Opt A S3 S4 Tail : Mem 64 → Prop}
-    {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ B ⋆ ((C1 ⋆ C2 ⋆ C3 ⋆ C4) ⋆ Opt ⋆ A ⋆ S3 ⋆ S4 ⋆ Tail)) m) :
-    (A ⋆ B ⋆ S3 ⋆ S4 ⋆ ((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ Opt ⋆ Tail)) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (B ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Opt ⋆ (A ⋆ (S3 ⋆ (S4 ⋆ Tail))))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12 Opt A, sep_swap12 C4 A, sep_swap12 C3 A, sep_swap12 C2 A, sep_swap12 C1 A,
-    sep_swap12 B A, sep_swap12 Limbs A, sep_swap12 C0 A,
-    sep_swap12 Limbs B, sep_swap12 C0 B,
-    sep_swap12 Opt S3, sep_swap12 C4 S3, sep_swap12 C3 S3, sep_swap12 C2 S3, sep_swap12 C1 S3,
-    sep_swap12 Limbs S3, sep_swap12 C0 S3,
-    sep_swap12 Opt S4, sep_swap12 C4 S4, sep_swap12 C3 S4, sep_swap12 C2 S4, sep_swap12 C1 S4,
-    sep_swap12 Limbs S4, sep_swap12 C0 S4,
-    sep_swap12 Limbs C1, sep_swap12 Limbs C2, sep_swap12 Limbs C3, sep_swap12 Limbs C4] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem div_after_f {A B Q R_ L Opt Tail : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ Q ⋆ R_ ⋆ (L ⋆ Opt ⋆ Tail)) m) :
-    (Q ⋆ (L ⋆ Opt ⋆ A ⋆ B ⋆ R_ ⋆ Tail)) m ∧
-    (R_ ⋆ (L ⋆ Opt ⋆ A ⋆ B ⋆ Q ⋆ Tail)) m ∧
-    (L ⋆ Opt ⋆ (A ⋆ B ⋆ Q ⋆ R_ ⋆ Tail)) m := by
-  have h0 : (A ⋆ (B ⋆ (Q ⋆ (R_ ⋆ (L ⋆ (Opt ⋆ Tail)))))) m := by simpa only [sep_assoc] using hm
-  have hclean := h0
-  rw [sep_swap12 R_ L, sep_swap12 Q L, sep_swap12 B L, sep_swap12 A L,
-    sep_swap12 R_ Opt, sep_swap12 Q Opt, sep_swap12 B Opt, sep_swap12 A Opt] at hclean
-  have hq := hclean
-  rw [sep_swap12 B Q, sep_swap12 A Q, sep_swap12 Opt Q, sep_swap12 L Q] at hq
-  have hr := hclean
-  rw [sep_swap12 Q R_, sep_swap12 B R_, sep_swap12 A R_, sep_swap12 Opt R_, sep_swap12 L R_] at hr
-  exact ⟨by simpa only [sep_assoc] using hq,
-    by simpa only [sep_assoc] using hr,
-    by simpa only [sep_assoc] using hclean⟩
-
-private theorem unpack_f3_gcd {C0 Limbs B C1 C2 C3 C4 A Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ B ⋆ ((C1 ⋆ C2 ⋆ C3 ⋆ C4) ⋆ A ⋆ Rest)) m) :
-    ((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ (A ⋆ B ⋆ Rest)) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (B ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (A ⋆ Rest)))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12 B C1, sep_swap12 B C2, sep_swap12 B C3, sep_swap12 B C4,
-    sep_swap12 Limbs C1, sep_swap12 Limbs C2, sep_swap12 Limbs C3, sep_swap12 Limbs C4,
-    sep_swap12 B A] at h0
-  simpa only [sep_assoc] using h0
+  unfold BiPool.At; rw [hL]; sep_perm_rep hm
 
 private noncomputable abbrev divmodPackRetExpr (pool remOut qNeg qPtr qLen rPtr rLen :
     Arg Val i64) : Expr Val Cont [i64] :=
@@ -300,25 +212,26 @@ private noncomputable abbrev divmodPackRetExpr (pool remOut qNeg qPtr qLen rPtr 
           (Expr.jump Js.fst (Arg.var pr.fst, PUnit.unit))))
       (Expr.jump Js.fst (Arg.imm 1, PUnit.unit)))
 
-private noncomputable abbrev gcdLoopExpr (pool pU pV pQ pR u0 v0 : Arg Val i64) :
-    Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i64]]) (fun Js => Blocks.cons (fun puv =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-      (Arg.var puv.snd.fst, Arg.imm 0, PUnit.unit)) fun p_17 =>
-    Expr.jnz (Arg.var p_17.fst)
-      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-        (pU, Arg.var puv.fst, pV, Arg.var puv.snd.fst, pQ, pR, PUnit.unit) fun _ =>
-      Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-        (pR, Arg.var puv.snd.fst, PUnit.unit) fun p_18 =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-        (pU, pV, Arg.var puv.snd.fst, PUnit.unit) fun _ =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-        (pV, pR, Arg.var p_18.fst, PUnit.unit) fun _ =>
-      Expr.jump Js.fst (Arg.var puv.snd.fst, Arg.var p_18.fst, PUnit.unit))
-      (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bi_pack_limbs"
-        (pool, Arg.imm 0, pU, Arg.var puv.fst, PUnit.unit) fun pr =>
-      Expr.ret (Arg.var pr.fst, PUnit.unit)))
-    Blocks.nil) fun Js => Expr.jump Js.fst (u0, v0, PUnit.unit)
+private c0_subexpr! bi_divmod_general_sub from bi_divmod_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF]
+
+private c0_subexpr! bi_divmod_general_work_sub from bi_divmod_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+   to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_call "bi_unpack_mag"]
+
+private c0_subexpr! bi_divmod_neg_adjust_sub from bi_divmod_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+   to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_jnz, jnzT]
+
+private c0_subexpr! bi_divmod_inline_sub from bi_divmod_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT, to_group, body 0, to_group, body 0, letSkip 2]
+
+private c0_subexpr! bi_gcd_general_sub from bi_gcd_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF]
+
+private c0_subexpr! bi_gcd_loop_sub from bi_gcd_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, body 0,
+   to_jnz, jnzF, to_jnz, jnzF, to_group]
 
 private theorem inline_mag_join_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {z : Int}
@@ -436,7 +349,7 @@ private theorem wp_divmod_pack_ret {Γ : Env}
   refine ⟨st, qXs, optCell64 remOut oldRem ⋆ Rq, hwf, hqNeg, by rw [hqToNat]; exact hqLenLe,
     by rw [hqToNat, hqVal]; exact hqMax,
     by rw [hqToNat, hqVal]; unfold PoolState.freeLimbs; omega,
-    by simpa only [sep_assoc] using hmQ, ?_⟩
+    by sep_perm_rep hmQ, ?_⟩
   dsimp only
   intro qh st1 m1 hwf1 hExt1 hlen1 hscr1 hqNe hqDen hm1
   rw [hqToNat, hqVal] at hlen1 hqDen
@@ -450,7 +363,7 @@ private theorem wp_divmod_pack_ret {Γ : Env}
         · ftactic =>
             have hremNe : remOut ≠ 0#64 := hc
             have h00 : ((0 : BitVec 64) = 0#64) = True := by decide
-            have hm1R := hSplitR st1 m1 oldRem (by simpa only [sep_assoc] using hm1)
+            have hm1R := hSplitR st1 m1 oldRem (by sep_perm_rep hm1)
             refine wp_call_spec hPack ?_
             dsimp only [vals, Arg.val]
             refine ⟨st1, rXs, optCell64 remOut oldRem ⋆ Rr, hwf1, Or.inl rfl,
@@ -459,7 +372,7 @@ private theorem wp_divmod_pack_ret {Γ : Env}
               by simp only [hrToNat, hrVal, h00, ↓reduceIte]
                  unfold PoolState.freeLimbs
                  have h1 := hExt1.2.2.1; have h2 := hwf.1; omega,
-              by simpa only [sep_assoc] using hm1R, ?_⟩
+              by sep_perm_rep hm1R, ?_⟩
             dsimp only
             intro rh st2 m2 hwf2 hExt2 hlen2 hscr2 hrNe hrDen hm2
             simp only [hrToNat, hrVal, h00, ↓reduceIte] at hlen2 hrDen
@@ -471,8 +384,7 @@ private theorem wp_divmod_pack_ret {Γ : Env}
                 rename_i m3 hm3
                 have hm3Opt : (BiPool.LimbsAt pool st2 ⋆ array64 rPtr rXs ⋆
                     optCell64 remOut rh ⋆ Rr) m3 := by
-                  unfold optCell64; simp only [hremNe, ↓reduceIte]
-                  simpa only [sep_assoc] using hm3
+                  unfold optCell64; simp only [hremNe, ↓reduceIte]; sep_perm_rep hm3
                 have hm3Full := hRejoinR st2 m3 rh hm3Opt
                 let st'' : PoolState := { st2 with scratch := scr' }
                 have hExt12 : st.Extends st2 := PoolState.Extends.trans hExt1 hExt2
@@ -496,7 +408,7 @@ private theorem wp_divmod_pack_ret {Γ : Env}
                 exact bipool_at_repack_opt (hscr'Len.trans hExt12.2.2.2.1.symm) hm3Full
         · ftactic =>
             have hrem0 : remOut = 0#64 := hc
-            have hm1Full := hRejoinQ st1 m1 oldRem (by simpa only [sep_assoc] using hm1)
+            have hm1Full := hRejoinQ st1 m1 oldRem (by sep_perm_rep hm1)
             let st'' : PoolState := { st1 with scratch := scr' }
             have hwf'' : st''.Wf :=
               ⟨hwf1.1, hwf1.2.1, by dsimp only [st'']; rw [hscr'Len]; exact hwf3⟩
@@ -513,100 +425,6 @@ private theorem wp_divmod_pack_ret {Γ : Env}
               (fun h => absurd hrem0 h) ?_
             rw [hjn', ← hExt1.2.1] at hm1Full
             exact bipool_at_repack_opt (hscr'Len.trans hExt1.2.2.2.1.symm) hm1Full
-
-private noncomputable def biDivModGeneralWorkExpr
-    (pool a b remOut naBv nbBv pA pB pQ pR pTq pTr : Arg Val i64) : Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_unpack_mag"
-    (pool, a, pA, PUnit.unit) fun p_22 =>
-  Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_unpack_mag"
-    (pool, b, pB, PUnit.unit) fun p_23 =>
-  Expr.let_ (Op.mk (OpCode.and (Ty.bits 64))
-    (Arg.var p_22.fst, Arg.imm 1, PUnit.unit)) fun p_24 =>
-  Expr.let_ (Op.mk (OpCode.and (Ty.bits 64))
-    (Arg.var p_23.fst, Arg.imm 1, PUnit.unit)) fun p_25 =>
-  Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-    (pA, naBv, pB, nbBv, pQ, pR, PUnit.unit) fun _ =>
-  Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-    (pQ, naBv, PUnit.unit) fun p_26 =>
-  Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-    (pR, nbBv, PUnit.unit) fun p_27 =>
-  Expr.let_ (Op.mk (OpCode.xor (Ty.bits 64))
-    (Arg.var p_24.fst, Arg.var p_25.fst, PUnit.unit)) fun p_28 =>
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    divmodPackRetExpr pool remOut (.var p_28.fst) pQ
-      (.var p_26.fst) pR (.var p_27.fst)) Blocks.nil) fun JsOuter =>
-  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne (Ty.bits 64) Ty.bool rfl)
-    (Arg.var p_24.fst, Arg.imm 0, PUnit.unit)) fun p_29 =>
-  Expr.jnz (Arg.var p_29.fst)
-    (Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne (Ty.bits 64) Ty.bool rfl)
-      (Arg.var p_27.fst, Arg.imm 0, PUnit.unit)) fun p_30 =>
-    Expr.jnz (Arg.var p_30.fst)
-      (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
-        (pQ, Arg.var p_26.fst, pTq, PUnit.unit) fun p_31 =>
-      Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_sub"
-        (pB, nbBv, pR, Arg.var p_27.fst, pTr, PUnit.unit) fun p_32 =>
-      divmodPackRetExpr pool remOut (.var p_28.fst) pTq
-        (.var p_31.fst) pTr (.var p_32.fst))
-      (Expr.jump JsOuter.fst PUnit.unit))
-    (Expr.jump JsOuter.fst PUnit.unit)
-
-/-- Residual expression for the general multi-limb path of `bi_divmod`. -/
-private noncomputable abbrev biDivModGeneralExpr (pool a b remOut : BitVec 64) :
-    Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i64]) (bs := [i64]) "bi_limb_len"
-    (Arg.var pool, Arg.var a, PUnit.unit) fun p =>
-    Expr.call (as := [i64, i64]) (bs := [i64]) "bi_limb_len"
-      (Arg.var pool, Arg.var b, PUnit.unit) fun p_1 =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-      (Arg.var p.fst, Arg.imm 268435455, PUnit.unit)) fun p_2 =>
-    Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 0, PUnit.unit))
-      (Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-        (Arg.var p_1.fst, Arg.imm 268435455, PUnit.unit)) fun p_3 =>
-      Expr.jnz (Arg.var p_3.fst) (Expr.ret (Arg.imm 0, PUnit.unit))
-        (Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-          (Arg.imm 3, Arg.var p.fst, PUnit.unit)) fun p_4 =>
-        Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-          (Arg.imm 3, Arg.var p_1.fst, PUnit.unit)) fun p_5 =>
-        Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-          (Arg.var p_4.fst, Arg.var p_5.fst, PUnit.unit)) fun p_6 =>
-        Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-          (Arg.var p_6.fst, Arg.imm 1, PUnit.unit)) fun p_7 =>
-        Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-          (Arg.var pool, Arg.imm 32, PUnit.unit)) fun p_8 =>
-        Expr.load (Ty.bits 64) (Arg.var p_8.fst) fun ld =>
-        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-          (Arg.var p_7.fst, Arg.var ld, PUnit.unit)) fun p_9 =>
-        Expr.jnz (Arg.var p_9.fst) (Expr.ret (Arg.imm 0, PUnit.unit))
-          (Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var pool, Arg.imm 24, PUnit.unit)) fun p_10 =>
-          Expr.load (Ty.bits 64) (Arg.var p_10.fst) fun ld =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.var p.fst, Arg.imm 8, PUnit.unit)) fun p_11 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var ld, Arg.var p_11.fst, PUnit.unit)) fun p_12 =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.var p_1.fst, Arg.imm 8, PUnit.unit)) fun p_13 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var p_12.fst, Arg.var p_13.fst, PUnit.unit)) fun p_14 =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.var p.fst, Arg.imm 8, PUnit.unit)) fun p_15 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var p_14.fst, Arg.var p_15.fst, PUnit.unit)) fun p_16 =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.var p_1.fst, Arg.imm 8, PUnit.unit)) fun p_17 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var p_16.fst, Arg.var p_17.fst, PUnit.unit)) fun p_18 =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.var p.fst, Arg.imm 8, PUnit.unit)) fun p_19 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var p_18.fst, Arg.var p_19.fst, PUnit.unit)) fun p_20 =>
-          Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.imm 1, Arg.imm 8, PUnit.unit)) fun p_21a =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var p_20.fst, Arg.var p_21a.fst, PUnit.unit)) fun p_21 =>
-          biDivModGeneralWorkExpr (.var pool) (.var a) (.var b) (.var remOut)
-            (.var p.fst) (.var p_1.fst) (.var ld) (.var p_12.fst) (.var p_14.fst)
-            (.var p_16.fst) (.var p_18.fst) (.var p_21.fst))))
 
 private theorem bi_divmod_nonneg_pack_wp {Γ : Env}
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec)
@@ -667,12 +485,10 @@ private theorem bi_divmod_nonneg_pack_wp {Γ : Env}
     (lt_pow64_of_le_limit hrLenLe hnbLim)
     (by rw [hqLenVal, hqSignEq]; simpa only [hnot, ↓reduceIte] using hediv.symm)
     (by rw [hrLenVal]; simpa only [hnot, ↓reduceIte] using hemod.symm)
-    (fun _ hm' => by dsimp only [Rq0]; unfold scratch7 at hm'; rwa [scr7_focus3] at hm')
-    (fun _ _ _ hm' => by dsimp only [Rq0] at hm'; unfold scratch7; rwa [scr7_focus3])
-    (fun _ _ _ hm' => by
-      dsimp only [Rq0] at hm'; dsimp only [Rr0]
-      rwa [← scr7_focus3, scr7_focus4] at hm')
-    (fun _ _ _ hm' => by dsimp only [Rr0] at hm'; unfold scratch7; rwa [scr7_focus4])
+    (fun _ hm' => by dsimp only [Rq0]; unfold scratch7 at hm'; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rq0] at hm'; unfold scratch7; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rq0] at hm'; dsimp only [Rr0]; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rr0] at hm'; unfold scratch7; sep_perm_rep hm')
     hm4Clean hOk
 
 private theorem bi_divmod_neg_adjust_wp {Γ : Env}
@@ -710,15 +526,9 @@ private theorem bi_divmod_neg_adjust_wp {Γ : Env}
     let pTq := st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))
     let pTr := st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))
     let qNegBv : BitVec 64 := 1#64 ^^^ (if zb < 0 then 1#64 else 0#64)
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
-        (Arg.var pQ, Arg.var (BitVec.ofNat 64 qLen), Arg.var pTq, PUnit.unit) fun p_31 =>
-      Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_sub"
-        (Arg.var pB, Arg.var (BitVec.ofNat 64 nb), Arg.var pR,
-         Arg.var (BitVec.ofNat 64 rLen), Arg.var pTr, PUnit.unit) fun p_32 =>
-      divmodPackRetExpr (.var pool) (.var remOut) (.var qNegBv)
-        (.var pTq) (.var p_31.fst) (.var pTr) (.var p_32.fst)) m4 := by
-  dsimp only
+    wp Γ Q X (bi_divmod_neg_adjust_sub pool remOut (BitVec.ofNat 64 nb)
+      pB pQ pR pTq pTr (BitVec.ofNat 64 qLen) (BitVec.ofNat 64 rLen) qNegBv) m4 := by
+  dsimp only [bi_divmod_neg_adjust_sub]
   let na := biLimbs za; let nb := biLimbs zb
   let ⟨hqBit, hqSignEq⟩ := bi_qneg_bit za zb
   let ⟨hediv, hemod⟩ := int_ediv_emod_of_mag za zb hbNe0
@@ -744,25 +554,7 @@ private theorem bi_divmod_neg_adjust_wp {Γ : Env}
     by rw [hqLenToNat]; exact le_of_le_eq hqLenLe hqLen,
     by rw [hqLenToNat, hs5]; omega,
     by rw [hqLenToNat]; unfold biOpLimbLimit at hnaLim; omega,
-    by
-      unfold scratch7 at hm4Clean
-      have h0 := hm4Clean; rw [scr7_focus3] at h0
-      have h1 : (BiPool.LimbsAt pool st ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) qBuf ⋆
-           (optCell64 remOut oldRem ⋆ (array64 st.scratchPtr aBuf ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
-             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) rBuf ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))) s5 ⋆
-               (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))) s6 ⋆
-                (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7 ⋆
-                 R))))))))) m4 := by simpa only [sep_assoc] using h0
-      rw [sep_swap12 (array64 _ rBuf) (array64 _ s5),
-        sep_swap12 (array64 _ bBuf) (array64 _ s5),
-        sep_swap12 (array64 _ aBuf) (array64 _ s5),
-        sep_swap12 (optCell64 remOut oldRem) (array64 _ s5),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ qBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ s5)] at h1
-      simpa only [sep_assoc] using h1, ?_⟩
+    by unfold scratch7 at hm4Clean; sep_perm_rep hm4Clean, ?_⟩
   dsimp only
   intro tqBuf m5 htqLen htqTn htqVal hm5
   clear hm4Clean
@@ -780,37 +572,7 @@ private theorem bi_divmod_neg_adjust_wp {Γ : Env}
     by rw [hnbToNat, hs6]; exact Nat.le_refl _,
     by rw [hnbToNat, hrLenToNat, hbVal, hrLenVal]
        exact Nat.le_of_lt (Nat.mod_lt _ (Int.natAbs_pos.mpr hbNe0)),
-    by
-      have h0 : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) qBuf ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))) tqBuf ⋆
-           (BiPool.LimbsAt pool st ⋆ (optCell64 remOut oldRem ⋆ (array64 st.scratchPtr aBuf ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
-             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) rBuf ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))) s6 ⋆
-               (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7 ⋆
-                R))))))))) m5 := by simpa only [sep_assoc] using hm5
-      rw [sep_swap12 (array64 _ aBuf) (array64 _ bBuf),
-        sep_swap12 (optCell64 remOut oldRem) (array64 _ bBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ bBuf),
-        sep_swap12 (array64 _ tqBuf) (array64 _ bBuf),
-        sep_swap12 (array64 _ qBuf) (array64 _ bBuf),
-        sep_swap12 (array64 _ aBuf) (array64 _ rBuf),
-        sep_swap12 (optCell64 remOut oldRem) (array64 _ rBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ rBuf),
-        sep_swap12 (array64 _ tqBuf) (array64 _ rBuf),
-        sep_swap12 (array64 _ qBuf) (array64 _ rBuf),
-        sep_swap12 (array64 _ aBuf) (array64 _ s6),
-        sep_swap12 (optCell64 remOut oldRem) (array64 _ s6),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ s6),
-        sep_swap12 (array64 _ tqBuf) (array64 _ s6),
-        sep_swap12 (array64 _ qBuf) (array64 _ s6),
-        sep_swap12 (array64 _ tqBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ qBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ tqBuf) (optCell64 remOut oldRem),
-        sep_swap12 (array64 _ qBuf) (optCell64 remOut oldRem),
-        sep_swap12 (array64 _ tqBuf) (array64 _ aBuf),
-        sep_swap12 (array64 _ qBuf) (array64 _ aBuf)] at h0
-      simpa only [sep_assoc] using h0, ?_⟩
+    by sep_perm_rep hm5, ?_⟩
   dsimp only
   intro trBuf m6 htrLen htrTn htrVal hm6
   clear hm5
@@ -848,35 +610,11 @@ private theorem bi_divmod_neg_adjust_wp {Γ : Env}
         rw [ite_eq_left_of_eq_true (a := zb.natAbs - za.natAbs % zb.natAbs)
           (b := za.natAbs % zb.natAbs) (eq_true hcond)] at h1
         exact h1.symm)
-    (fun _ hm' => by dsimp only [Rq1]; unfold scratch7 at hm'; rwa [scr7_focus5] at hm')
-    (fun _ _ _ hm' => by dsimp only [Rq1] at hm'; unfold scratch7; rwa [scr7_focus5])
-    (fun _ _ _ hm' => by
-      dsimp only [Rq1] at hm'; dsimp only [Rr1]
-      rwa [← scr7_focus5, scr7_focus6] at hm')
-    (fun _ _ _ hm' => by dsimp only [Rr1] at hm'; unfold scratch7; rwa [scr7_focus6])
-    (by
-      have h0 : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) rBuf ⋆
-           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))) trBuf ⋆
-            (BiPool.LimbsAt pool st ⋆ (optCell64 remOut oldRem ⋆
-             (array64 st.scratchPtr aBuf ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) qBuf ⋆
-               (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))) tqBuf ⋆
-                (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7 ⋆
-                 R))))))))) m6 := by simpa only [sep_assoc] using hm6
-      rw [sep_swap12 (array64 _ trBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ rBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ bBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ trBuf) (optCell64 remOut oldRem),
-        sep_swap12 (array64 _ rBuf) (optCell64 remOut oldRem),
-        sep_swap12 (array64 _ bBuf) (optCell64 remOut oldRem),
-        sep_swap12 (array64 _ trBuf) (array64 _ aBuf),
-        sep_swap12 (array64 _ rBuf) (array64 _ aBuf),
-        sep_swap12 (array64 _ bBuf) (array64 _ aBuf),
-        sep_swap12 (array64 _ trBuf) (array64 _ qBuf),
-        sep_swap12 (array64 _ rBuf) (array64 _ qBuf),
-        sep_swap12 (array64 _ trBuf) (array64 _ tqBuf)] at h0
-      unfold scratch7; simpa only [sep_assoc] using h0) hOk
+    (fun _ hm' => by dsimp only [Rq1]; unfold scratch7 at hm'; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rq1] at hm'; unfold scratch7; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rq1] at hm'; dsimp only [Rr1]; sep_perm_rep hm')
+    (fun _ _ _ hm' => by dsimp only [Rr1] at hm'; unfold scratch7; sep_perm_rep hm')
+    (by unfold scratch7; sep_perm_rep hm6) hOk
 
 private theorem bi_divmod_general_work_wp {Γ : Env}
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
@@ -920,9 +658,8 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
       qh ≠ 0#64 → BigInt.Denotes st' qh (za.ediv zb) →
       (remOut ≠ 0#64 → rh ≠ 0#64 ∧ BigInt.Denotes st' rh (za.emod zb)) →
       (BiPool.At pool st' ⋆ optCell64 remOut rh ⋆ R) m' → Q (qh, ()) m') :
-    wp Γ Q X (biDivModGeneralWorkExpr (.var pool) (.var a) (.var b) (.var remOut)
-      (.var naBv) (.var nbBv) (.var st.scratchPtr) (.var pB) (.var pQ) (.var pR)
-      (.var pTq) (.var pTr)) m := by
+    wp Γ Q X (bi_divmod_general_work_sub pool a b remOut
+      naBv nbBv st.scratchPtr pB pQ pR pTq pTr) m := by
   let na := biLimbs za; let nb := biLimbs zb
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   have hnaPos : 0 < na := biLimbs_pos_of_ne_zero haNe0
@@ -1004,7 +741,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))) s5 ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))) s6 ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7 ⋆ R
-  dsimp only [biDivModGeneralWorkExpr]
+  dsimp only [bi_divmod_general_work_sub]
   refine wp_call_spec hUnpack ?_
   dsimp only [vals, Arg.val]
   refine ⟨st, za, s1,
@@ -1013,41 +750,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) s4 ⋆ scrTail,
     hwf, hda, by omega,
-    by
-      rw [hsp7] at hm; unfold scratch7 at hm
-      dsimp only [poolMeta, scrTail]
-      have h0 : (cell64 pool st.limbsPtr ⋆
-          (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-           cell64 (pool + 24#64) st.scratchPtr ⋆
-           cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-           array64 st.limbsPtr st.limbs ⋆ array64 st.scratchPtr s1 ⋆
-           (optCell64 remOut oldRem ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) s2 ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) s4 ⋆ scrTail))) m := by
-        dsimp only [scrTail]
-        have hm0 : (cell64 pool st.limbsPtr ⋆
-            (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-             (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-              (cell64 (pool + 24#64) st.scratchPtr ⋆
-               (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-                (array64 st.limbsPtr st.limbs ⋆
-                 (array64 st.scratchPtr s1 ⋆
-                  ((array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) s2 ⋆
-                    array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-                    array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) s4 ⋆
-                    array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb))) s5 ⋆
-                    array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1))) s6 ⋆
-                    array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7) ⋆
-                   (optCell64 remOut oldRem ⋆ R))))))))) m := by
-          simpa only [sep_assoc] using hm
-        rw [sep_swap12
-          (_ ⋆ array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 3 * nb + 1))) s7)
-          (optCell64 remOut oldRem)] at hm0
-        simpa only [sep_assoc] using hm0
-      dsimp only [scrTail] at h0
-      simpa only [sep_assoc] using unpack_f1 h0, ?_⟩
+    by rw [hsp7] at hm; unfold scratch7 at hm; dsimp only [poolMeta, scrTail]; sep_perm_rep hm, ?_⟩
   intro aBuf m2 haLen haVal _ hm2
   refine wp_call_spec hUnpack ?_
   dsimp only [vals, Arg.val]
@@ -1056,9 +759,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     array64 st.scratchPtr aBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) s4 ⋆ scrTail,
-    hwf, hdb, by omega,
-    by rw [hpB']; simpa only [sep_assoc] using unpack_f2 (PM := poolMeta)
-         (Opt := optCell64 remOut oldRem) (by simpa only [sep_assoc] using hm2), ?_⟩
+    hwf, hdb, by omega, by rw [hpB']; sep_perm_rep hm2, ?_⟩
   intro bBuf m3 hbLen hbVal hbTop hm3
   dsimp only; clear hm hm2; rw [hpB'] at hm3
   refine wp_call_spec hDiv ?_
@@ -1070,25 +771,11 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
     by rw [hnbToNat]; exact hbTop hnbPos,
     by rw [hpB', hpQ', hpR']; unfold BiPool.LimbsAt; dsimp only [poolMeta] at hm3
-       simpa only [sep_assoc] using unpack_f3_div (C1 := cell64 (pool + 8#64) _)
-         (C2 := cell64 (pool + 16#64) _) (C3 := cell64 (pool + 24#64) _)
-         (C4 := cell64 (pool + 32#64) _) (Opt := optCell64 remOut oldRem)
-         (A := array64 st.scratchPtr aBuf)
-         (S3 := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3)
-         (S4 := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) s4)
-         (Tail := scrTail) (by simpa only [sep_assoc] using hm3), ?_⟩
+       sep_perm_rep hm3, ?_⟩
   dsimp only
   intro qBuf rBuf m4 hqBufLen hrBufLen hqBufVal hrBufVal hm4
   clear hm3; rw [hpB', hpQ', hpR'] at hm4
   rw [hnaToNat, hnbToNat, haVal, hbVal] at hqBufVal hrBufVal
-  have ⟨hm4Q, hm4R, hm4C⟩ := div_after_f (m := m4)
-    (A := array64 st.scratchPtr aBuf)
-    (B := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf)
-    (Q := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) qBuf)
-    (R_ := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) rBuf)
-    (L := BiPool.LimbsAt pool st) (Opt := optCell64 remOut oldRem) (Tail := scrTail)
-    (by simpa only [sep_assoc] using hm4)
-  clear hm4
   refine wp_call_spec hTrim ?_
   dsimp only [vals, Arg.val]
   refine ⟨qBuf,
@@ -1096,7 +783,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     array64 st.scratchPtr aBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb))) rBuf ⋆ scrTail,
-    by rw [hnaToNat]; omega, by rw [hpQ']; simpa only [sep_assoc] using hm4Q, ?_⟩
+    by rw [hnaToNat]; omega, by rw [hpQ']; sep_perm_rep hm4, ?_⟩
   refine wp_call_spec hTrim ?_
   dsimp only [vals, Arg.val]
   refine ⟨rBuf,
@@ -1104,7 +791,7 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
     array64 st.scratchPtr aBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) qBuf ⋆ scrTail,
-    by rw [hnbToNat]; omega, by rw [hpR']; simpa only [sep_assoc] using hm4R, ?_⟩
+    by rw [hnbToNat]; omega, by rw [hpR']; sep_perm_rep hm4, ?_⟩
   rw [hnaToNat, hnbToNat]
   let qLen := trimLenLoop qBuf na; let rLen := trimLenLoop rBuf nb
   have hqLenLe : qLen ≤ na := trimLenLoop_le qBuf na
@@ -1121,8 +808,8 @@ private theorem bi_divmod_general_work_wp {Γ : Env}
   have hbnegEq := bv64_hdr_sign_bit (z := zb) hnbMax
   have hm4Clean : (BiPool.LimbsAt pool st ⋆ optCell64 remOut oldRem ⋆
       scratch7 st.scratchPtr na nb aBuf bBuf qBuf rBuf s5 s6 s7 ⋆ R) m4 := by
-    unfold scratch7; dsimp only [scrTail] at hm4C; simpa only [sep_assoc] using hm4C
-  clear hm4Q hm4R hm4C
+    unfold scratch7; dsimp only [scrTail] at hm4; sep_perm_rep hm4
+  clear hm4
   wp_unfold
   refine wp_join_group (ts := [])
     (fun _ m' => m' = m4 ∧ ¬ (za < 0 ∧ za.natAbs % zb.natAbs ≠ 0)) ?_ ?_
@@ -1183,14 +870,15 @@ private theorem bi_divmod_general_wp {Γ : Env}
       qh ≠ 0#64 → BigInt.Denotes st' qh (za.ediv zb) →
       (remOut ≠ 0#64 → rh ≠ 0#64 ∧ BigInt.Denotes st' rh (za.emod zb)) →
       (BiPool.At pool st' ⋆ optCell64 remOut rh ⋆ R) m' → Q (qh, ()) m') :
-    wp Γ Q X (biDivModGeneralExpr pool a b remOut) m := by
+    wp Γ Q X (bi_divmod_general_sub pool a b remOut) m := by
+  dsimp only [bi_divmod_general_sub]
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   refine wp_call_spec hLen ?_
   dsimp only [vals, Arg.val]
-  refine ⟨st, za, optCell64 remOut oldRem ⋆ R, hwf, hda, by simpa only [sep_assoc] using hm, ?_⟩
+  refine ⟨st, za, optCell64 remOut oldRem ⋆ R, hwf, hda, by sep_perm_rep hm, ?_⟩
   refine wp_call_spec hLen ?_
   dsimp only [vals, Arg.val]
-  refine ⟨st, zb, optCell64 remOut oldRem ⋆ R, hwf, hdb, by simpa only [sep_assoc] using hm, ?_⟩
+  refine ⟨st, zb, optCell64 remOut oldRem ⋆ R, hwf, hdb, by sep_perm_rep hm, ?_⟩
   sym =>
     fsteps
     · ftactic => exfalso; unfold biOpLimbLimit at hnaLim; c0_grind
@@ -1202,20 +890,7 @@ private theorem bi_divmod_general_wp {Γ : Env}
              cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
              array64 st.limbsPtr st.limbs ⋆ array64 st.scratchPtr st.scratch ⋆
              optCell64 remOut oldRem ⋆ R)) m := by
-          have h0 : (cell64 pool st.limbsPtr ⋆ (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-              (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-               (cell64 (pool + 24#64) st.scratchPtr ⋆
-                (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-                 (array64 st.limbsPtr st.limbs ⋆ (array64 st.scratchPtr st.scratch ⋆
-                  (optCell64 remOut oldRem ⋆ R)))))))) m := by
-            unfold BiPool.At BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-          rw [sep_swap12 (cell64 (pool + 16#64) _) (cell64 (pool + 24#64) _),
-            sep_swap12 (cell64 (pool + 8#64) _) (cell64 (pool + 24#64) _),
-            sep_swap12 (cell64 pool _) (cell64 (pool + 24#64) _),
-            sep_swap12 (cell64 (pool + 16#64) _) (cell64 (pool + 32#64) _),
-            sep_swap12 (cell64 (pool + 8#64) _) (cell64 (pool + 32#64) _),
-            sep_swap12 (cell64 pool _) (cell64 (pool + 32#64) _)] at h0
-          simpa only [sep_assoc] using h0
+          unfold BiPool.At BiPool.LimbsAt at hm; sep_perm_rep hm
         generalize hRdv : (cell64 pool st.limbsPtr ⋆
           cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -1229,7 +904,7 @@ private theorem bi_divmod_general_wp {Γ : Env}
             unfold BiPool.At BiPool.LimbsAt at hm
             exact bi_divmod_general_work_wp hUnpack hDiv hTrim hAdd1 hSub hPack hwf
               hda hdb haNe0 hbNe0 hnaLim hnbLim hfree hscr rfl rfl rfl rfl rfl rfl rfl
-              (by simpa only [sep_assoc] using hm) hOk
+              (by sep_perm_rep hm) hOk
 
 private theorem bi_divmod_inline_wp {Γ : Env}
     (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
@@ -1261,42 +936,9 @@ private theorem bi_divmod_inline_wp {Γ : Env}
       qh ≠ 0#64 → BigInt.Denotes st' qh (za.ediv zb) →
       (remOut ≠ 0#64 → rh ≠ 0#64 ∧ BigInt.Denotes st' rh (za.emod zb)) →
       (BiPool.At pool st' ⋆ optCell64 remOut rh ⋆ R) m' → Q (qh, ()) m') :
-    wp Γ Q X
-      (Expr.let_ (Op.mk (OpCode.xor i64) (Arg.var aNeg, Arg.var bNeg, ())) fun p =>
-      Expr.group (sig := [[i64, i64]])
-        (fun _ => Blocks.cons (fun p_1 =>
-          Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_from_mag1"
-            (Arg.var pool, Arg.var p.fst, Arg.var p_1.fst, ()) fun p =>
-          Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
-            (Arg.var p.fst, Arg.imm 0, ())) fun p_2 =>
-          Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 0, ()))
-            (Expr.group (sig := [[]])
-              (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.var p.fst, ())) Blocks.nil)
-              fun Js =>
-              Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i64 Ty.bool rfl)
-                (Arg.var remOut, Arg.imm 0, ())) fun p =>
-              Expr.jnz (Arg.var p.fst)
-                (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_from_mag1"
-                  (Arg.var pool, Arg.imm 0, Arg.var p_1.snd.fst, ()) fun p =>
-                Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
-                  (Arg.var p.fst, Arg.imm 0, ())) fun p_3 =>
-                Expr.jnz (Arg.var p_3.fst) (Expr.ret (Arg.imm 0, ()))
-                  (Expr.store (t := i64) (Arg.var p.fst) (Arg.var remOut)
-                    (Expr.jump Js.fst ())))
-                (Expr.jump Js.fst ())))
-          Blocks.nil)
-        fun Js =>
-        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i64 Ty.bool rfl)
-          (Arg.var aNeg, Arg.imm 0, ())) fun p =>
-        Expr.jnz (Arg.var p.fst)
-          (Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i64 Ty.bool rfl)
-            (Arg.var (amag % bmag), Arg.imm 0, ())) fun p =>
-          Expr.jnz (Arg.var p.fst)
-            (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var (amag / bmag), Arg.imm 1, ())) fun p =>
-            Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var bmag, Arg.var (amag % bmag), ())) fun p_1 =>
-            Expr.jump Js.fst (Arg.var p.fst, Arg.var p_1.fst, ()))
-            (Expr.jump Js.fst (Arg.var (amag / bmag), Arg.var (amag % bmag), ())))
-          (Expr.jump Js.fst (Arg.var (amag / bmag), Arg.var (amag % bmag), ()))) m := by
+    wp Γ Q X (bi_divmod_inline_sub pool remOut aNeg bNeg bmag
+      (amag / bmag) (amag % bmag)) m := by
+  dsimp only [bi_divmod_inline_sub]
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   have hbmagNe0 : bmag ≠ 0#64 := by
     intro h0; have := congrArg BitVec.toNat h0
@@ -1324,7 +966,7 @@ private theorem bi_divmod_inline_wp {Γ : Env}
         unfold BiPool.At at hm
         refine ⟨st, array64 st.scratchPtr st.scratch ⋆ optCell64 remOut oldRem ⋆ R,
           hwf, by change (aNeg ^^^ bNeg) = 0#64 ∨ (aNeg ^^^ bNeg) = 1#64; rw [hqnEq]; exact hqBit,
-          by unfold PoolState.freeLimbs; omega, by simpa only [sep_assoc] using hm, ?_⟩
+          by unfold PoolState.freeLimbs; omega, by sep_perm_rep hm, ?_⟩
         dsimp only
         intro qh st1 m4 hwf1' hExt1 hlen1 hscr1 hqNe hqDen hm4
         have hqZ : (if (aNeg ^^^ bNeg) = 0#64 then (qMag.toNat : Int) else -(qMag.toNat : Int)) =
@@ -1349,7 +991,7 @@ private theorem bi_divmod_inline_wp {Γ : Env}
                   refine ⟨st1, array64 st.scratchPtr st.scratch ⋆ optCell64 remOut oldRem ⋆ R,
                     hwf1', Or.inl rfl,
                     by unfold PoolState.freeLimbs; have := hExt1.2.2.1; omega,
-                    by simpa only [sep_assoc] using hm4, ?_⟩
+                    by sep_perm_rep hm4, ?_⟩
                   dsimp only
                   intro rh st2 m5 hwf2' hExt2 hlen2 hscr2 hrNe hrDen hm5
                   simp only [hrValEq, ← hemod] at hrDen
@@ -1365,13 +1007,13 @@ private theorem bi_divmod_inline_wp {Γ : Env}
                         hqNe hqDen2 (fun _ => ⟨hrNe, hrDen⟩) ?_
                       unfold BiPool.At optCell64
                       simp only [hremNe, ↓reduceIte]
-                      rw [hExt12.2.1, hscr2, hscr1]; simpa only [sep_assoc] using hm6
+                      rw [hExt12.2.1, hscr2, hscr1]; sep_perm_rep hm6
               · ftactic =>
                   have hrem0 : remOut = 0#64 := hc
                   refine hOk qh oldRem st1 m4 hwf1' hExt1
                     (by simp only [hrem0, ↓reduceIte]; omega)
                     hqNe hqDen' (fun h => absurd hrem0 h) ?_
-                  unfold BiPool.At; rw [hExt1.2.1, hscr1]; simpa only [sep_assoc] using hm4
+                  unfold BiPool.At; rw [hExt1.2.1, hscr1]; sep_perm_rep hm4
       · intro J hJ
         sym =>
           fsteps
@@ -1467,8 +1109,7 @@ theorem bi_divmod_wp (Γ : Env)
                   ftactic =>
                     rename_i m1 hm1
                     refine ⟨1#64, fun _ => ⟨by decide, hrem0⟩, ?_⟩
-                    unfold optCell64; simp only [hne, ↓reduceIte]
-                    simpa only [sep_assoc] using hm1
+                    unfold optCell64; simp only [hne, ↓reduceIte]; sep_perm_rep hm1
             · ftactic => exact ⟨oldRem, fun h => absurd hc h, hm⟩
     · ftactic =>
         have hbNe0 : zb ≠ 0 := fun h => by
@@ -1576,19 +1217,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
     hnuPos, hnvPos, le_of_le_eq hnuLe huL, le_of_le_eq hnvLe hvL,
     le_of_le_eq hnuLe hqL, le_of_le_eq hnvLe hrL, hvTop,
-    by
-      unfold scratch5 at hml
-      have h0 : (BiPool.LimbsAt pool st ⋆ (array64 st.scratchPtr uBuf ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
-           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf ⋆
-             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)))))) ml := by
-        simpa only [sep_assoc] using hml
-      rw [sep_swap12 (BiPool.LimbsAt pool st) (array64 _ uBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ vBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ qBuf),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ rBuf)] at h0
-      simpa only [sep_assoc] using h0, ?_⟩
+    by unfold scratch5 at hml; sep_perm_rep hml, ?_⟩
   dsimp only
   intro qBuf' rBuf' m4 hqL' hrL' _ hrVal hm4
   clear hml
@@ -1599,22 +1228,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
-    le_of_le_eq hnvLe (hrL'.trans hrL),
-    by
-      have h0 : (array64 st.scratchPtr uBuf ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
-           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
-             (BiPool.LimbsAt pool st ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)))))) m4 := by
-        simpa only [sep_assoc] using hm4
-      rw [sep_swap12 (array64 _ qBuf') (array64 _ rBuf'),
-        sep_swap12 (array64 _ vBuf) (array64 _ rBuf'),
-        sep_swap12 (array64 _ uBuf) (array64 _ rBuf'),
-        sep_swap12 (array64 _ qBuf') (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ vBuf) (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ uBuf) (BiPool.LimbsAt pool st)] at h0
-      simpa only [sep_assoc] using h0, ?_⟩
+    le_of_le_eq hnvLe (hrL'.trans hrL), by sep_perm_rep hm4, ?_⟩
   obtain ⟨nr, hnrDef⟩ : ∃ k, k = trimLenLoop rBuf' nv.toNat := ⟨_, rfl⟩
   rw [← hnrDef]
   have hnrLe : nr ≤ nv.toNat := hnrDef ▸ trimLenLoop_le rBuf' nv.toNat
@@ -1628,18 +1242,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
-    le_of_le_eq hnvLe huL, le_of_le_eq hnvLe hvL,
-    by
-      have h0 : (array64 st.scratchPtr uBuf ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
-           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
-             (BiPool.LimbsAt pool st ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)))))) m4 := by
-        simpa only [sep_assoc] using hm4
-      rw [sep_swap12 (array64 _ rBuf') (BiPool.LimbsAt pool st),
-        sep_swap12 (array64 _ qBuf') (BiPool.LimbsAt pool st)] at h0
-      simpa only [sep_assoc] using h0, ?_⟩
+    le_of_le_eq hnvLe huL, le_of_le_eq hnvLe hvL, by sep_perm_rep hm4, ?_⟩
   intro m5 hm5
   clear hm4
   obtain ⟨uBuf', hu'Def⟩ : ∃ l, l = vBuf.take nv.toNat ++ uBuf.drop nv.toNat := ⟨_, rfl⟩
@@ -1654,20 +1257,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
     by rw [hnrToNat]; exact Nat.le_trans hnrLe (le_of_le_eq hnvLe hvL),
     by rw [hnrToNat]; exact Nat.le_trans hnrLe (le_of_le_eq hnvLe (hrL'.trans hrL)),
-    by
-      have h0 : (array64 st.scratchPtr uBuf' ⋆
-          (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
-           (BiPool.LimbsAt pool st ⋆
-            (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
-             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)))))) m5 := by
-        simpa only [sep_assoc] using hm5
-      rw [sep_swap12 (array64 _ uBuf') (array64 _ vBuf),
-        sep_swap12 (array64 _ qBuf') (array64 _ rBuf'),
-        sep_swap12 (BiPool.LimbsAt pool st) (array64 _ rBuf'),
-        sep_swap12 (array64 _ uBuf') (array64 _ rBuf'),
-        sep_swap12 (array64 _ uBuf') (BiPool.LimbsAt pool st)] at h0
-      simpa only [sep_assoc] using h0, ?_⟩
+    by sep_perm_rep hm5, ?_⟩
   intro m6 hm6
   clear hm5
   rw [hnrToNat] at hm6
@@ -1706,20 +1296,7 @@ private theorem bi_gcd_loop_step_wp {Γ : Env}
      hnvPos, hnvLe, by rw [hnrToNat]; exact Nat.le_trans hnrLe hnvLe,
      by rw [hnrToNat]; exact hv'Top, by rw [hnrToNat],
      by rw [hnrToNat, hu'Tk, hv'Val, nat_gcd_step, hgcd],
-     by
-       unfold scratch5
-       have h0 : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf' ⋆
-           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
-            (BiPool.LimbsAt pool st ⋆ (array64 st.scratchPtr uBuf' ⋆
-             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
-              (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)))))) m6 := by
-         simpa only [sep_assoc] using hm6
-       rw [sep_swap12 (array64 _ rBuf') (BiPool.LimbsAt pool st),
-         sep_swap12 (array64 _ vBuf') (BiPool.LimbsAt pool st),
-         sep_swap12 (array64 _ rBuf') (array64 _ uBuf'),
-         sep_swap12 (array64 _ vBuf') (array64 _ uBuf'),
-         sep_swap12 (array64 _ rBuf') (array64 _ qBuf')] at h0
-       simpa only [sep_assoc] using h0⟩
+     by unfold scratch5; sep_perm_rep hm6⟩
 
 private theorem bi_gcd_loop_exit_wp {Γ : Env}
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec)
@@ -1764,7 +1341,7 @@ private theorem bi_gcd_loop_exit_wp {Γ : Env}
     hwf, Or.inl rfl, le_of_le_eq hnuLe huL,
     by simp only [huVal, h00, ↓reduceIte]; exact hgcdMax,
     by simp only [huVal, h00, ↓reduceIte]; unfold PoolState.freeLimbs; omega,
-    by unfold scratch5 at hml; simpa only [sep_assoc] using hml, ?_⟩
+    by unfold scratch5 at hml; sep_perm_rep hml, ?_⟩
   dsimp only
   intro res st' m' hwf' hExt hlen' hscrEq hne' hden' hm'
   simp only [huVal, h00, ↓reduceIte] at hlen' hden'
@@ -1787,7 +1364,7 @@ private theorem bi_gcd_loop_exit_wp {Γ : Env}
     show 2 * maxn + maxn = 3 * maxn by omega,
     show 3 * maxn + maxn = 4 * maxn by omega, ← hscr'Def] at hjn
   have hm'' : (BiPool.LimbsAt pool st' ⋆ array64 st'.scratchPtr scr' ⋆ R) m' := by
-    rw [hExt.2.1, ← hjn]; simpa only [sep_assoc] using hm'
+    rw [hExt.2.1, ← hjn]; sep_perm_rep hm'
   have hL : BiPool.LimbsAt pool { st' with scratch := scr' } = BiPool.LimbsAt pool st' := by
     unfold BiPool.LimbsAt; dsimp only; rw [hscr'Len, ← hExt.2.2.2.1]
   unfold BiPool.At; rwa [hL]
@@ -1821,9 +1398,9 @@ private theorem bi_gcd_loop_wp {Γ : Env}
     let pV := st.scratchPtr + BitVec.ofNat 64 (8 * maxn)
     let pQ := st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))
     let pR := st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))
-    wp Γ Q X (gcdLoopExpr (.var pool) (.var st.scratchPtr) (.var pV) (.var pQ) (.var pR)
-      (.var (BitVec.ofNat 64 na)) (.var (BitVec.ofNat 64 nb))) m3 := by
-  dsimp only
+    wp Γ Q X (bi_gcd_loop_sub pool st.scratchPtr pV pQ pR
+      (BitVec.ofNat 64 na) (BitVec.ofNat 64 nb)) m3 := by
+  dsimp only [bi_gcd_loop_sub]
   let na := biLimbs za; let nb := biLimbs zb
   have hmaxLim : maxn ≤ biOpLimbLimit := hmaxEq ▸ Nat.max_le.mpr ⟨hnaLim, hnbLim⟩
   have hfree' : maxn + 1 ≤ st.limbs.length - st.len := hfree
@@ -1888,52 +1465,8 @@ private theorem bi_gcd_general_wp {Γ : Env}
       st'.Wf → st.Extends st' → st'.len ≤ st.len + max (biLimbs za) (biLimbs zb) + 1 →
       res ≠ 0#64 → BigInt.Denotes st' res (Nat.gcd za.natAbs zb.natAbs : Int) →
       (BiPool.At pool st' ⋆ R) m' → Q (res, ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "bi_limb_len"
-      (Arg.var pool, Arg.var a, PUnit.unit) fun p =>
-      Expr.call (as := [i64, i64]) (bs := [i64]) "bi_limb_len"
-      (Arg.var pool, Arg.var b, PUnit.unit) fun p_1 =>
-      Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pm =>
-        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-          (Arg.var pm.fst, Arg.imm 268435455, PUnit.unit)) fun p_2 =>
-        Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 0, PUnit.unit))
-          (Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-            (Arg.imm 4, Arg.var pm.fst, PUnit.unit)) fun p_3 =>
-          Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-            (Arg.var pool, Arg.imm 32, PUnit.unit)) fun p_4 =>
-          Expr.load (Ty.bits 64) (Arg.var p_4.fst) fun ld =>
-          Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-            (Arg.var p_3.fst, Arg.var ld, PUnit.unit)) fun p_5 =>
-          Expr.jnz (Arg.var p_5.fst) (Expr.ret (Arg.imm 0, PUnit.unit))
-            (Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-              (Arg.var pool, Arg.imm 24, PUnit.unit)) fun p_6 =>
-            Expr.load (Ty.bits 64) (Arg.var p_6.fst) fun ld =>
-            Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-              (Arg.var pm.fst, Arg.imm 8, PUnit.unit)) fun p_7 =>
-            Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-              (Arg.var ld, Arg.var p_7.fst, PUnit.unit)) fun p_8 =>
-            Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-              (Arg.var pm.fst, Arg.imm 8, PUnit.unit)) fun p_9 =>
-            Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-              (Arg.var p_8.fst, Arg.var p_9.fst, PUnit.unit)) fun p_10 =>
-            Expr.let_ (Op.mk (OpCode.mul (Ty.bits 64))
-              (Arg.var pm.fst, Arg.imm 8, PUnit.unit)) fun p_11 =>
-            Expr.let_ (Op.mk (OpCode.add (Ty.bits 64))
-              (Arg.var p_10.fst, Arg.var p_11.fst, PUnit.unit)) fun p_12 =>
-            Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_unpack_mag"
-              (Arg.var pool, Arg.var a, Arg.var ld, PUnit.unit) fun p_13 =>
-            Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bi_unpack_mag"
-              (Arg.var pool, Arg.var b, Arg.var p_8.fst, PUnit.unit) fun p_14 =>
-            Expr.let_ (Op.mk (OpCode.lshr (Ty.bits 64))
-              (Arg.var p_13.fst, Arg.imm 1, PUnit.unit)) fun p_15 =>
-            Expr.let_ (Op.mk (OpCode.lshr (Ty.bits 64))
-              (Arg.var p_14.fst, Arg.imm 1, PUnit.unit)) fun p_16 =>
-            gcdLoopExpr (.var pool) (.var ld) (.var p_8.fst) (.var p_10.fst) (.var p_12.fst)
-              (.var p_15.fst) (.var p_16.fst))))
-        Blocks.nil) fun Js =>
-        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt (Ty.bits 64) Ty.bool rfl)
-          (Arg.var p.fst, Arg.var p_1.fst, PUnit.unit)) fun p_2 =>
-        Expr.jnz (Arg.var p_2.fst) (Expr.jump Js.fst (Arg.var p.fst, PUnit.unit))
-          (Expr.jump Js.fst (Arg.var p_1.fst, PUnit.unit))) m := by
+    wp Γ Q X (bi_gcd_general_sub pool a b) m := by
+  dsimp only [bi_gcd_general_sub]
   let na := biLimbs za; let nb := biLimbs zb; let maxn := max na nb
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   have hfree' : maxn + 1 ≤ st.limbs.length - st.len := hfree
@@ -1962,19 +1495,7 @@ private theorem bi_gcd_general_wp {Γ : Env}
         (cell64 pool st.limbsPtr ⋆ cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
          cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
          array64 st.limbsPtr st.limbs ⋆ array64 st.scratchPtr st.scratch ⋆ R)) m := by
-      have h0 : (cell64 pool st.limbsPtr ⋆ (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-          (cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-           (cell64 (pool + 24#64) st.scratchPtr ⋆
-            (cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-             (array64 st.limbsPtr st.limbs ⋆ (array64 st.scratchPtr st.scratch ⋆ R))))))) m := by
-        unfold BiPool.At BiPool.LimbsAt at hm; simpa only [sep_assoc] using hm
-      rw [sep_swap12 (cell64 (pool + 16#64) _) (cell64 (pool + 24#64) _),
-        sep_swap12 (cell64 (pool + 8#64) _) (cell64 (pool + 24#64) _),
-        sep_swap12 (cell64 pool _) (cell64 (pool + 24#64) _),
-        sep_swap12 (cell64 (pool + 16#64) _) (cell64 (pool + 32#64) _),
-        sep_swap12 (cell64 (pool + 8#64) _) (cell64 (pool + 32#64) _),
-        sep_swap12 (cell64 pool _) (cell64 (pool + 32#64) _)] at h0
-      simpa only [sep_assoc] using h0
+      unfold BiPool.At BiPool.LimbsAt at hm; sep_perm_rep hm
     generalize hRgcd : (cell64 pool st.limbsPtr ⋆ cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
       cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
       array64 st.limbsPtr st.limbs ⋆ array64 st.scratchPtr st.scratch ⋆ R) = Rgcd at hmBox
@@ -2028,9 +1549,7 @@ private theorem bi_gcd_general_wp {Γ : Env}
             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) s4 ⋆
             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
             hwf, hda, by omega,
-            by rw [hsp5] at hm; unfold scratch5 at hm
-               simpa only [sep_assoc] using unpack_f1 (S1 := array64 st.scratchPtr s1)
-                 (by simpa only [sep_assoc] using hm), ?_⟩
+            by rw [hsp5] at hm; unfold scratch5 at hm; sep_perm_rep hm, ?_⟩
           intro u0Buf m2 hu0Len hu0Val _ hm2
           refine wp_call_spec hUnpack ?_
           dsimp only [vals, Arg.val]
@@ -2043,15 +1562,7 @@ private theorem bi_gcd_general_wp {Γ : Env}
             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) s3 ⋆
             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) s4 ⋆
             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
-            hwf, hdb, by omega,
-            by
-              rw [hpV]
-              simpa only [sep_assoc] using unpack_f2
-                (PM := cell64 (pool + 8#64) _ ⋆ cell64 (pool + 16#64) _ ⋆
-                  cell64 (pool + 24#64) _)
-                (Opt := cell64 (pool + 32#64) _)
-                (S2 := array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) s2)
-                (by simpa only [sep_assoc] using hm2), ?_⟩
+            hwf, hdb, by omega, by rw [hpV]; sep_perm_rep hm2, ?_⟩
           intro v0Buf m3 hv0Len hv0Val hv0Top hm3
           dsimp only; clear hm hm2; rw [hpV] at hm3
           have hnu0 := bv64_hdr_limbs (z := za) hnaMax
@@ -2062,12 +1573,7 @@ private theorem bi_gcd_general_wp {Γ : Env}
               rw [hpV, hpQ, hpR, hnu0, hnv0]
               exact bi_gcd_loop_wp hDiv hTrim hCopy hPack hwf haNe0 hbNe0 hnaLim hnbLim rfl hfree
                 (hu0Len.trans hs1) (hv0Len.trans hs2) hs3 hs4 hs5 hu0Val hv0Val hv0Top
-                (by unfold BiPool.LimbsAt scratch5
-                    simpa only [sep_assoc] using unpack_f3_gcd
-                      (C1 := cell64 (pool + 8#64) _) (C2 := cell64 (pool + 16#64) _)
-                      (C3 := cell64 (pool + 24#64) _) (C4 := cell64 (pool + 32#64) _)
-                      (A := array64 st.scratchPtr u0Buf)
-                      (by simpa only [sep_assoc] using hm3)) hQ
+                (by unfold BiPool.LimbsAt scratch5; sep_perm_rep hm3) hQ
   · intro J hJ
     sym =>
       fsteps
@@ -2228,12 +1734,12 @@ theorem bi_gcd_wp (Γ : Env)
                     unfold BiPool.At at hm
                     refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl,
                       by unfold PoolState.freeLimbs; change 2 ≤ _; omega,
-                      by simpa only [sep_assoc] using hm, ?_⟩
+                      by sep_perm_rep hm, ?_⟩
                     dsimp only
                     intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
                     simp only [huEq] at hden'
                     refine hQ res st' m' hwf' hExt (by omega) hne' hden' ?_
-                    unfold BiPool.At; rw [hExt.2.1, hscr']; simpa only [sep_assoc] using hm'
+                    unfold BiPool.At; rw [hExt.2.1, hscr']; sep_perm_rep hm'
               · exact inline_mag_join_wp hbneg hbmag
             · exact inline_mag_join_wp haneg hamag
           · exact absurd hib hni

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Src.Poly
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_sigbit` (`Arisca.Proofs.Poly.ar_sigbit`)

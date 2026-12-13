@@ -25,18 +25,18 @@ lightweight `MiniTypeEnv` type inference shared by `MonoTemplates`.
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-def maxInstDepth : Nat := 64
-def maxTotalInsts : Nat := 4096
-def maxAliasDepth : Nat := 32
+public def maxInstDepth : Nat := 64
+public def maxTotalInsts : Nat := 4096
+public def maxAliasDepth : Nat := 32
 
-structure OutOfLineTmplMethod where
+public structure OutOfLineTmplMethod where
   params : List TemplateParam
   clsArgs : List TemplateArg := []
   fd : FnDecl
@@ -44,7 +44,7 @@ structure OutOfLineTmplMethod where
   defUsings : ScopeUsings
   deriving Inhabited
 
-structure OutOfLineTmplCtor where
+public structure OutOfLineTmplCtor where
   params : List TemplateParam
   clsArgs : List TemplateArg := []
   ctor : CtorDecl
@@ -52,7 +52,7 @@ structure OutOfLineTmplCtor where
   defUsings : ScopeUsings
   deriving Inhabited
 
-structure OutOfLineTmplDtor where
+public structure OutOfLineTmplDtor where
   params : List TemplateParam
   clsArgs : List TemplateArg := []
   dtor : DtorDecl
@@ -60,7 +60,7 @@ structure OutOfLineTmplDtor where
   defUsings : ScopeUsings
   deriving Inhabited
 
-structure OutOfLineTmplAssign where
+public structure OutOfLineTmplAssign where
   params : List TemplateParam
   clsArgs : List TemplateArg := []
   aop : AssignOpDecl
@@ -68,7 +68,7 @@ structure OutOfLineTmplAssign where
   defUsings : ScopeUsings
   deriving Inhabited
 
-structure OutOfLineTmplOp where
+public structure OutOfLineTmplOp where
   params : List TemplateParam
   clsArgs : List TemplateArg := []
   od : OperatorDecl
@@ -77,7 +77,7 @@ structure OutOfLineTmplOp where
   deriving Inhabited
 
 /-- Explicit (`params = []`) or partial (`params ≠ []`) class template specialization. -/
-structure ClassSpecDef where
+public structure ClassSpecDef where
   params : List TemplateParam
   specArgs : List TemplateArg
   defNs : List String
@@ -90,7 +90,7 @@ structure ClassSpecDef where
   oolOps : List OutOfLineTmplOp := []
   deriving Inhabited
 
-structure ClassTemplateDef where
+public structure ClassTemplateDef where
   canonPath : String
   rawName : String
   defNs : List String
@@ -106,7 +106,7 @@ structure ClassTemplateDef where
   partialSpecs : List ClassSpecDef := []
   deriving Inhabited
 
-structure AliasTemplateDef where
+public structure AliasTemplateDef where
   canonPath : String
   rawName : String
   defNs : List String
@@ -115,7 +115,7 @@ structure AliasTemplateDef where
   target : QualType
   deriving Inhabited
 
-structure FnTemplateDef where
+public structure FnTemplateDef where
   canonPath : String
   rawName : String
   defNs : List String
@@ -126,7 +126,7 @@ structure FnTemplateDef where
   deriving Inhabited
 
 /-- Explicit function template specialization (`template<> Ret fn<Args...>(...)`). -/
-structure FnSpecDef where
+public structure FnSpecDef where
   canonPath : String
   rawName : String
   defNs : List String
@@ -135,7 +135,7 @@ structure FnSpecDef where
   fd : FnDecl
   deriving Inhabited
 
-structure MemberTmplEntry where
+public structure MemberTmplEntry where
   clsCanon : String
   clsDefNs : List String
   clsDefUsings : ScopeUsings
@@ -148,7 +148,7 @@ structure MemberTmplEntry where
 
 /-- Deferred regular class-template method instantiated lazily on first call (or on
 `template struct Foo<...>;`). -/
-structure LazyMethodEntry where
+public structure LazyMethodEntry where
   clsCanon : String
   clsDefNs : List String
   clsDefUsings : ScopeUsings
@@ -159,13 +159,13 @@ structure LazyMethodEntry where
   md : MethodDecl
   deriving Inhabited
 
-structure MiniTypeEnv where
+public structure MiniTypeEnv where
   locals : Std.HashMap String QualType := {}
   enclosingClass? : Option String := none
   memBacked : Std.HashSet String := {}
   deriving Inhabited
 
-structure MonoState where
+public structure MonoState where
   classTmpls : Std.HashMap String ClassTemplateDef := {}
   aliasTmpls : Std.HashMap String AliasTemplateDef := {}
   fnTmpls : Std.HashMap String (List FnTemplateDef) := {}
@@ -203,23 +203,23 @@ structure MonoState where
   emittedClassDecls : Std.HashMap String ClassDecl := {}
   deriving Inhabited
 
-abbrev MonoM := StateT MonoState (Except String)
+public abbrev MonoM := StateT MonoState (Except String)
 
 /-! ## Scope & Namespace Lookup Helpers -/
 
-def insertNsMap {α : Type} (m : Std.HashMap String (Std.HashMap String α))
+public def insertNsMap {α : Type} (m : Std.HashMap String (Std.HashMap String α))
     (nsKey k : String) (v : α) : Std.HashMap String (Std.HashMap String α) :=
   let sub := m.getD nsKey {}
   m.insert nsKey (sub.insert k v)
 
-def activeUsingsOf (nsUsings : Std.HashMap String ScopeUsings)
+public def activeUsingsOf (nsUsings : Std.HashMap String ScopeUsings)
     (curNs : List String) : ScopeUsings :=
   (enclosingNsPrefixes curNs).reverse.foldl (fun acc p =>
     match nsUsings.get? (manglePath p) with
     | some u => acc.merge u
     | none => acc) {}
 
-def activeUsingsAt (st : MonoState) (curNs : List String) : ScopeUsings :=
+public def activeUsingsAt (st : MonoState) (curNs : List String) : ScopeUsings :=
   activeUsingsOf st.nsUsings curNs
 
 /-- Unqualified name lookup honoring ISO C++ per-scope precedence (`P1-14`):
@@ -264,7 +264,7 @@ def lookupQualScoped {α : Type} (nsUsings : Std.HashMap String ScopeUsings)
     if let some v := probe (uns ++ (head :: rest)) then return some v
   return none
 
-def lookupInNsTable {α : Type} (tbl : Std.HashMap String (Std.HashMap String α))
+public def lookupInNsTable {α : Type} (tbl : Std.HashMap String (Std.HashMap String α))
     (nsUsings : Std.HashMap String ScopeUsings) (curNs : List String) (usings : ScopeUsings)
     (path : List String) (isG : Bool) : Option α := Id.run do
   let direct (ns : List String) (nm : String) : Option α :=
@@ -283,15 +283,15 @@ def lookupInNsTable {α : Type} (tbl : Std.HashMap String (Std.HashMap String α
       return (enclosingNsPrefixes curNs).findSome? fun pfx => direct (pfx ++ nsRel) last
     return lookupUnqualScoped nsUsings curNs usings last probePath
 
-def wrapInNs (ns : List String) (d : CppDecl) : CppDecl :=
+public def wrapInNs (ns : List String) (d : CppDecl) : CppDecl :=
   if ns.isEmpty then d else .namespaceDecl ns [d]
 
-def instFullPath (defNs : List String) (localName : String) : List String × Bool :=
+public def instFullPath (defNs : List String) (localName : String) : List String × Bool :=
   (defNs ++ [localName], true)
 
 /-- Validate template parameter list: no duplicate names, at most one parameter pack,
 trailing pack requirement for class/alias templates, and trailing-default rule. -/
-def validateTemplateParams (label : String) (params : List TemplateParam)
+public def validateTemplateParams (label : String) (params : List TemplateParam)
     (requireTrailingDefaults : Bool) (allowDefaults : Bool := true)
     (requireTrailingPack : Bool := true) : Except String Unit := do
   let mut seen : Std.HashSet String := {}
@@ -323,7 +323,7 @@ def validateTemplateParams (label : String) (params : List TemplateParam)
 /-! ## Fast-Path Detection -/
 
 mutual
-  partial def typeNeedsMono : CppType → Bool
+  public partial def typeNeedsMono : CppType → Bool
     | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => true
     | .ptr e | .ref e | .rvalRef e | .array e _ | .optional e | .span e
     | .uniquePtr e | .boringArray e | .inplaceVector e _ => typeNeedsMono e.ty
@@ -334,71 +334,20 @@ mutual
       flds.any fun f => typeNeedsMono f.ty.ty || f.bitWidthExpr.isSome
     | _ => false
 
-  partial def exprNeedsMono : CppExpr → Bool
-    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _
-    | .sizeofPack _ | .packExpand _ | .foldExpr _ _ _ _ => true
-    | .cast t s | .staticCast t s | .reinterpretCast t s => typeNeedsMono t.ty || exprNeedsMono s
-    | .sizeofTy t | .alignofTy t | .offsetof t _ => typeNeedsMono t.ty
-    | .sizeofExpr s | .unary _ s | .field s _ | .arrow s _ | .stdMove s => exprNeedsMono s
-    | .binary _ l r | .index l r => exprNeedsMono l || exprNeedsMono r
-    | .ternary c t f => exprNeedsMono c || exprNeedsMono t || exprNeedsMono f
-    | .call _ _ as | .tupleLit as => as.any exprNeedsMono
-    | .callExpr c as | .methodCall c _ as | .arrowMethodCall c _ as =>
-      exprNeedsMono c || as.any exprNeedsMono
-    | .ctorCall t as => typeNeedsMono t.ty || as.any exprNeedsMono
-    | .stdCall _ ts as => ts.any (fun t => typeNeedsMono t.ty) || as.any exprNeedsMono
-    | .optSome t? v => (t?.any fun t => typeNeedsMono t.ty) || exprNeedsMono v
-    | .optNone t? => t?.any fun t => typeNeedsMono t.ty
-    | .expOk o? e? v? =>
-      (o?.any fun t => typeNeedsMono t.ty) || (e?.any fun t => typeNeedsMono t.ty) ||
-      (v?.any exprNeedsMono)
-    | .expErr o? e? v =>
-      (o?.any fun t => typeNeedsMono t.ty) || (e?.any fun t => typeNeedsMono t.ty) ||
-      exprNeedsMono v
-    | .spanMake t? p l =>
-      (t?.any fun t => typeNeedsMono t.ty) || exprNeedsMono p || exprNeedsMono l
-    | .lambda _ caps ps rt? _ body =>
-      caps.any (fun | .initVal _ ie | .initRef _ ie => exprNeedsMono ie | _ => false) ||
-      ps.any (fun p => typeNeedsMono p.ty.ty || p.defaultVal.any exprNeedsMono) ||
-      (rt?.any fun r => typeNeedsMono r.ty) ||
-      body.any stmtNeedsMono
-    | _ => false
+  private partial def exprNeedsMono (e : CppExpr) : Bool :=
+    let base := match e with
+      | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _
+      | .sizeofPack _ | .packExpand _ | .foldExpr _ _ _ _ => true
+      | .lambda _ _ _ _ _ body => body.any stmtNeedsMono
+      | _ => false
+    base || AstMap.foldExprTypes (fun a t => a || typeNeedsMono t.ty)
+      (fun a x => a || exprNeedsMono x) false e
 
-  partial def lvalNeedsMono : CppLVal → Bool
-    | .var _ => false
-    | .deref p | .arrow p _ | .exprDot p _ => exprNeedsMono p
-    | .index a i => exprNeedsMono a || exprNeedsMono i
-    | .dot b _ => lvalNeedsMono b
+  private partial def stmtNeedsMono (s : CppStmt) : Bool :=
+    AstMap.foldStmtTypes (fun a t => a || typeNeedsMono t.ty)
+      (fun a x => a || exprNeedsMono x) (fun a st => a || stmtNeedsMono st) false s
 
-  partial def stmtNeedsMono : CppStmt → Bool
-    | .block ss => ss.any stmtNeedsMono
-    | .decl t _ (.expr e) => typeNeedsMono t.ty || exprNeedsMono e
-    | .decl t _ (.ctorArgs as) | .ctorDecl t _ as => typeNeedsMono t.ty || as.any exprNeedsMono
-    | .decl t _ .zeroInit => typeNeedsMono t.ty
-    | .autoDecl t _ e | .tryStmt t _ e => typeNeedsMono t.ty || exprNeedsMono e
-    | .structBindDecl _ _ _ e | .exprStmt e | .assumeStmt e | .checkStmt e _
-    | .assertStmt e _ | .staticAssertStmt e _ | .tryVoidStmt e => exprNeedsMono e
-    | .assign lv _ r => lvalNeedsMono lv || exprNeedsMono r
-    | .incDec lv _ => lvalNeedsMono lv
-    | .callStmt tgts _ _ as =>
-      as.any exprNeedsMono || tgts.any fun
-        | .decl t _ => typeNeedsMono t.ty
-        | .lval lv => lvalNeedsMono lv
-        | .discard => false
-    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      exprNeedsMono c || stmtNeedsMono t || (e?.any stmtNeedsMono)
-    | .whileStmt c b | .doWhileStmt b c => exprNeedsMono c || stmtNeedsMono b
-    | .forStmt i? c? st? b =>
-      (i?.any stmtNeedsMono) || (c?.any exprNeedsMono) || (st?.any stmtNeedsMono) || stmtNeedsMono b
-    | .rangeFor t _ r b => typeNeedsMono t.ty || exprNeedsMono r || stmtNeedsMono b
-    | .switchStmt sc arms =>
-      exprNeedsMono sc || arms.any fun a => a.vals.any exprNeedsMono || a.body.any stmtNeedsMono
-    | .retStmt vs => vs.any exprNeedsMono
-    | .labelStmt _ s => stmtNeedsMono s
-    | .usingStmt (.typeAlias _ t) => typeNeedsMono t.ty
-    | _ => false
-
-  partial def declNeedsMono : CppDecl → Bool
+  public partial def declNeedsMono : CppDecl → Bool
     | .templateClassDecl _ _ _ | .templateFnDecl _ _ _ | .templateAliasDecl _ _ _
     | .templateOperatorDecl _ _ _ | .templateOutOfLineCtor _ _ _ _
     | .templateOutOfLineDtor _ _ _ _ | .templateOutOfLineAssignOp _ _ _ _
@@ -456,7 +405,7 @@ end
 
 /-- Build a `SubstEnv` from template parameters and flattened canonical arguments
 (supporting a trailing type or NTTP parameter pack). -/
-def buildSubstEnvFromArgs (params : List TemplateParam) (args : List CanonTemplateArg)
+public def buildSubstEnvFromArgs (params : List TemplateParam) (args : List CanonTemplateArg)
     (selfClass? : Option (String × List String × Bool) := none)
     (constEnv : ConstEvalEnv := {}) : SubstEnv := Id.run do
   let mut tmap : Std.HashMap String QualType := {}
@@ -495,7 +444,7 @@ def buildSubstEnvFromArgs (params : List TemplateParam) (args : List CanonTempla
   }
 
 /-- Build a `SubstEnv` directly from `DeduceBindings` (used for class partial specializations). -/
-def buildSubstEnvFromBinds (binds : DeduceBindings)
+public def buildSubstEnvFromBinds (binds : DeduceBindings)
     (selfClass? : Option (String × List String × Bool) := none)
     (constEnv : ConstEvalEnv := {}) : SubstEnv :=
   {
@@ -507,10 +456,11 @@ def buildSubstEnvFromBinds (binds : DeduceBindings)
     selfClass?
   }
 
-def lookupClassDeclAny? (st : MonoState) (clsCanon : String) : Option ClassDecl :=
+public def lookupClassDeclAny? (st : MonoState) (clsCanon : String) : Option ClassDecl :=
   (st.emittedClassDecls.get? clsCanon).orElse fun () => st.concreteClasses.get? clsCanon
 
-partial def resolveClassNameCanon? (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public partial def resolveClassNameCanon? (st : MonoState) (curNs : List String) (usings
+    : ScopeUsings)
     (qt : QualType) (enclosingClass? : Option String := none) (fuel : Nat := 16) :
     Option String :=
   if fuel == 0 then none
@@ -559,7 +509,7 @@ partial def resolveClassNameCanon? (st : MonoState) (curNs : List String) (using
         else none
     | _ => none
 
-def lookupClassBaseCanon? (st : MonoState) (clsCanon : String) : Option String := do
+public def lookupClassBaseCanon? (st : MonoState) (clsCanon : String) : Option String := do
   let cd ← lookupClassDeclAny? st clsCanon
   let (bIsG, bPath) ← cd.baseClass.orElse fun () =>
     cd.bases.head?.map fun b => (b.isGlobal, b.basePath)
@@ -575,7 +525,7 @@ partial def isClassDerivedFrom (st : MonoState) (subCanon baseCanon : String)
     | some bc => bc == baseCanon || isClassDerivedFrom st bc baseCanon (fuel - 1)
     | none => false
 
-def isQualTypeDerivedFrom (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public def isQualTypeDerivedFrom (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (subQt baseQt : QualType) : Bool :=
   match resolveClassNameCanon? st curNs usings subQt,
         resolveClassNameCanon? st curNs usings baseQt with
@@ -600,7 +550,7 @@ def classDeclaresVirtualWith (cd : ClassDecl) (extraMethods : List MethodDecl :=
   (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
     |>.getD false)
 
-def enumFullPath (st : MonoState) (enmCanon : String) : List String × Bool :=
+public def enumFullPath (st : MonoState) (enmCanon : String) : List String × Bool :=
   match st.concreteEnumPath.get? enmCanon with
   | some (eNs, rawNm) => instFullPath eNs rawNm
   | none => ([enmCanon], false)
@@ -737,7 +687,7 @@ where
       | _ => qt
 
 /-- Exported pure scope-aware type resolver for `ConstEvalScope`, ranking, and deduction. -/
-def resolveTypeInMono (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public def resolveTypeInMono (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (qt : QualType) (fuel : Nat := 16) : QualType :=
   resolveMemberTypePure?.resolveTypeInMonoPure st curNs usings qt fuel
 
@@ -812,7 +762,7 @@ private def directFnsExact (ce : ConstEvalEnv) (fp : List String) : List ConstEv
       | none => []
 
 /-- Build a strictly namespace- and `using`-scoped `ConstEvalScope` for `MonoTemplates`. -/
-def MonoState.toConstEvalScope (st : MonoState) (curNs : List String)
+public def MonoState.toConstEvalScope (st : MonoState) (curNs : List String)
     (usings : ScopeUsings) : ConstEvalScope :=
   let effScope (fnNs? : Option (List String)) : List String × ScopeUsings :=
     match fnNs? with
@@ -940,7 +890,7 @@ private partial def collectFlattenedBaseFields (st : MonoState) (clsCanon : Stri
 (field flattening when `!cd.fields.isEmpty && !cd.inheritBaseCtors.isEmpty`) and
 `Obj/Hierarchy.buildClassHierarchies` (`__base` / `u32 __vtag` layout). Refuses to register a bogus
 partial layout if base layout is missing. -/
-def MonoState.registerClassLayoutInMono (st : MonoState) (curNs : List String)
+public def MonoState.registerClassLayoutInMono (st : MonoState) (curNs : List String)
     (usings : ScopeUsings) (canonName : String) (cd : ClassDecl)
     (extraMethods : List MethodDecl := []) : MonoState :=
   if cd.isForwardDecl || cd.bases.length > 1 || cd.baseTemplateArgs.isSome then st
@@ -1010,7 +960,7 @@ partial def lookupClassOperatorRetTy? (st : MonoState) (clsCanon : String)
       (lookupClassBaseCanon? st clsCanon).bind fun bc =>
         lookupClassOperatorRetTy? st bc op (fuel - 1)
 
-partial def lookupClassTmplMethodsInHierarchy (st : MonoState) (clsCanon meth : String)
+public partial def lookupClassTmplMethodsInHierarchy (st : MonoState) (clsCanon meth : String)
     (fuel : Nat := 16) : List MemberTmplEntry :=
   if fuel == 0 then []
   else
@@ -1022,7 +972,7 @@ partial def lookupClassTmplMethodsInHierarchy (st : MonoState) (clsCanon meth : 
 
 /-- Non-dominated Pareto frontier of conversion rank vectors among concrete non-template
 functions `cands` for `argTys`. -/
-def concreteFnRankFrontier (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public def concreteFnRankFrontier (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (cands : List FnDecl) (argTys : List (Option QualType))
     (argLVals : List Bool) : List (List ConvRank) := Id.run do
   let sc := st.toConstEvalScope curNs usings
@@ -1036,7 +986,7 @@ def concreteFnRankFrontier (st : MonoState) (curNs : List String) (usings : Scop
 
 /-- Non-dominated Pareto frontier of conversion rank vectors among concrete/lazy non-template
 methods named `meth` on `clsCanon` (and its base classes) for `argTys`. -/
-partial def concreteMethodRankFrontier (st : MonoState) (curNs : List String)
+public partial def concreteMethodRankFrontier (st : MonoState) (curNs : List String)
     (usings : ScopeUsings) (clsCanon meth : String) (recvIsConst : Option Bool)
     (argTys : List (Option QualType)) (argLVals : List Bool)
     (fuel : Nat := 16) : List (List ConvRank) :=
@@ -1131,7 +1081,7 @@ private partial def resolveMiniArrowInner? (st : MonoState) (curNs : List String
           lookupClassOperatorRetTy? st clsCanon .arrow
         ret?.bind fun rty => resolveMiniArrowInner? st curNs usings encCls? rty (fuel - 1)
 
-partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (mEnv : MiniTypeEnv) : CppExpr → Option QualType
   | .intLit v suf isDec =>
     match intLitType v suf isDec with
@@ -1417,7 +1367,7 @@ partial def inferMiniExprTy (st : MonoState) (curNs : List String) (usings : Sco
             lookupClassOperatorRetTy? st clsCanon .call
   | _ => none
 
-def applyAutoQual (autoPat : QualType) (inferred : QualType) : QualType :=
+public def applyAutoQual (autoPat : QualType) (inferred : QualType) : QualType :=
   match autoPat.ty with
   | .ref inner =>
     let base := { inferred.stripRef with isConst := inner.isConst || inferred.stripRef.isConst }
@@ -1432,7 +1382,7 @@ def applyAutoQual (autoPat : QualType) (inferred : QualType) : QualType :=
     | _ => inferred.stripRef
   | _ => { inferred.stripRef with isConst := autoPat.isConst }
 
-partial def exprIsLValMini (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public partial def exprIsLValMini (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (mEnv : MiniTypeEnv) (e : CppExpr) : Bool :=
   match e with
   | .var nm => mEnv.locals.contains nm ||
@@ -1447,7 +1397,8 @@ partial def exprIsLValMini (st : MonoState) (curNs : List String) (usings : Scop
 
 /-! ## Alias Template Expansion & Lambda Argument Desugaring Helpers -/
 
-partial def qualifyPatternQualType (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+public partial def qualifyPatternQualType (st : MonoState) (curNs : List String) (usings
+    : ScopeUsings)
     (tparamNames : Std.HashSet String := {}) (qt : QualType) (fuel : Nat := 16) : QualType :=
   if fuel == 0 then qt
   else
@@ -1530,7 +1481,7 @@ partial def qualifyPatternQualType (st : MonoState) (curNs : List String) (using
       else { qt with ty := .templateApp p isG args' tail }
     | _ => qt
 
-partial def expandAliasAppInDeduce (st : MonoState) (defNs : List String)
+public partial def expandAliasAppInDeduce (st : MonoState) (defNs : List String)
     (defUsings : ScopeUsings) (tpath : List String) (isG : Bool) (ptargs : List TemplateArg)
     (tail : List String) (fuel : Nat := 16) : Except String (Option QualType) := do
   if fuel == 0 then return none
@@ -1990,7 +1941,7 @@ private def deduceMiniLambdaRetTy (st : MonoState) (curNs : List String)
           acc ← unifyMiniPairTy st curNs usings acc ti
       pure acc
 
-def mkMemBackedSet (params : List ParamDecl) : Std.HashSet String :=
+public def mkMemBackedSet (params : List ParamDecl) : Std.HashSet String :=
   params.foldl (fun acc p =>
     match p.name with
     | some nm => if p.ty.isRef || (p.ty.ty matches .array _ _) then acc.insert nm else acc
@@ -1998,7 +1949,7 @@ def mkMemBackedSet (params : List ParamDecl) : Std.HashSet String :=
 
 /-- Desugar a concrete `.lambda` expression passed as an argument to a template call so
 `inferMiniExprTy` + `deduceFnTemplateBindings` see a concrete closure `ClassDecl`. -/
-def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
+public def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
     (e : CppExpr) : MonoM CppExpr := do
   let .lambda defCap caps ps rt? isMut body := e | return e
   let st0 ← get
@@ -2163,7 +2114,7 @@ def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : 
     s1.registerClassLayoutInMono curNs usings canonClsNm finalCd
   pure (.ctorCall (QualType.plain (.structTag fp fg)) ctorCallArgs)
 
-def desugarLambdaArgs (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
+public def desugarLambdaArgs (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
     (args : List CppExpr) : MonoM (List CppExpr) :=
   args.mapM (desugarLambdaArgInMono curNs usings mEnv)
 

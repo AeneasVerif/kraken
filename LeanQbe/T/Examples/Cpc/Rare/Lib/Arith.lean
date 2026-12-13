@@ -59,69 +59,27 @@ open LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 
 @[expose] public section
 abbrev pIntDiv (a b : Pat) : Pat := papp .intDiv [a, b]
-end
-@[expose] public section
 abbrev pIntMod (a b : Pat) : Pat := papp .intMod [a, b]
-end
-@[expose] public section
 abbrev pIntDivByZero (a : Pat) : Pat := papp .intDivByZero [a]
-end
-@[expose] public section
 abbrev pModByZero (a : Pat) : Pat := papp .modByZero [a]
-end
-@[expose] public section
 abbrev pPurify (a : Pat) : Pat := papp .purify [a]
-
 abbrev pToReal (a : Pat) : Pat := papp .toReal [a]
-end
-@[expose] public section
 abbrev pToInt (x : Pat) : Pat := papp .toInt [x]
-end
-@[expose] public section
 abbrev pIsInt (x : Pat) : Pat := papp .isInt [x]
-end
-@[expose] public section
 abbrev pRealNeg (x : Pat) : Pat := papp .realNegOp [x]
-end
-@[expose] public section
 abbrev pRealAbs (x : Pat) : Pat := papp .realAbs [x]
-end
-@[expose] public section
 abbrev pRealDivByZero (x : Pat) : Pat := papp .realDivByZero [x]
-end
-@[expose] public section
 abbrev pRealAdd2 (x y : Pat) : Pat := papp .realAdd [x, y]
-end
-@[expose] public section
 abbrev pRealSub (x y : Pat) : Pat := papp .realSub [x, y]
-end
-@[expose] public section
 abbrev pRealMul2 (x y : Pat) : Pat := papp .realMul [x, y]
-end
-@[expose] public section
 abbrev pRealDiv (x y : Pat) : Pat := papp .realDiv [x, y]
-end
-@[expose] public section
 abbrev pRealDivTotal (x y : Pat) : Pat := papp .realDivTotal [x, y]
-end
-@[expose] public section
 abbrev pRealLe (x y : Pat) : Pat := papp .realLe [x, y]
-end
-@[expose] public section
 abbrev pRealLt (x y : Pat) : Pat := papp .realLt [x, y]
-end
-@[expose] public section
 abbrev pRealGe (x y : Pat) : Pat := papp .realGe [x, y]
-end
-@[expose] public section
 abbrev pRealGt (x y : Pat) : Pat := papp .realGt [x, y]
-
 abbrev pRealZero : Pat := papp .toReal [pnumx (eLit 0)]
-end
-@[expose] public section
 abbrev pRealOne : Pat := papp .toReal [pnumx (eLit 1)]
-end
-@[expose] public section
 abbrev pIntNegOneOp : Pat := papp .intNegOp [pnumx (eLit 1)]
 end
 

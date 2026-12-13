@@ -179,15 +179,10 @@ private theorem rawStepsOk_append_one {R : RawStepRulePred} {p : Prob} {c : Cert
 
 /-! ## 2. Spec Meta-Theorems (`XFree`, Signatures, `Nodup`, `Has`) -/
 
-private theorem list_mem_of_getElem?_replay {α : Type _} :
-    ∀ {xs : List α} {i : Nat} {x : α}, xs[i]? = some x → x ∈ xs
-  | _ :: _, 0, _, h => (Option.some.inj h) ▸ List.mem_cons_self ..
-  | _ :: _, _ + 1, _, h => List.mem_cons_of_mem _ (list_mem_of_getElem?_replay h)
-
 private theorem sat_has_at_replay {Γ : Env} {tbl : List SpecEntry} (h : Γ.Sat tbl) (i : Nat)
     {e : SpecEntry} (hget : tbl[i]? = some e) (hxf : e.spec.XFree) :
     Γ.Has e.name e.spec :=
-  h.has (list_mem_of_getElem?_replay hget) hxf
+  h.has (cpc_list_mem_of_getElem? hget) hxf
 
 public section
 

@@ -36,14 +36,22 @@ public theorem bv32_eq_of_ult_false {a b : BitVec 32} (h1 : ¬ a.toNat < b.toNat
     (h2 : ¬ b.toNat < a.toNat) : a = b :=
   BitVec.eq_of_toNat_eq (by omega)
 
-public theorem arr32_elem_addr (base : BitVec 64) (off i : Nat) :
+public theorem rsMem_unfold (s : ArCtxState) (rsM : List (BitVec 32))
+    (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) :
+    rsMem s rsM rsL rsH rsPool =
+      (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
+       array (t := i32) s.rs_pool rsPool ⋆
+       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
+  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
+
+private theorem arr32_elem_addr (base : BitVec 64) (off i : Nat) :
     base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i) =
       base + BitVec.ofNat 64 (4 * (off + i)) := by
   rw [BitVec.add_assoc]; congr 1
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mul_add]
 
-public theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
+private theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
     base + BitVec.ofNat 64 (4 * off) + BitVec.setWidth 64 i * 4 =
       base + BitVec.ofNat 64 (4 * (off + i.toNat)) := by
   rw [BitVec.add_assoc]; congr 1
@@ -51,7 +59,7 @@ public theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
   simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
     Nat.mul_add, Nat.mul_comm i.toNat 4]
 
-public theorem loadVal_arr32_at {base : BitVec 64} {xs : List (BitVec 32)} {off i : Nat}
+private theorem loadVal_arr32_at {base : BitVec 64} {xs : List (BitVec 32)} {off i : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hi : off + i < xs.length)
     (h : (array (t := i32) base xs ⋆ R) m) :
     loadVal m i32 (base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i)) =
@@ -59,7 +67,7 @@ public theorem loadVal_arr32_at {base : BitVec 64} {xs : List (BitVec 32)} {off 
   rw [arr32_elem_addr]
   exact loadVal_array (t := i32) (by decide) hi h
 
-public theorem wp_load_arr32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem wp_load_arr32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 32)} {off i : Nat} {R : Mem 64 → Prop}
     (ha : a.val = base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i))
@@ -76,7 +84,7 @@ public theorem wp_load_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
   rw [arr32_idx_addr] at ha
   exact FC.Head.head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
 
-public theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 32)} {i : BitVec 64} {R : Mem 64 → Prop}
     (ha : a.val = base + i * 4) (hi : i.toNat < xs.length)
@@ -87,7 +95,7 @@ public theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm i.toNat 4]
   exact FC.Head.head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
 
-public theorem wp_store_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_store_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
     {k : Expr Val Cont rs} {base : BitVec 64} {xs : List (BitVec 32)} {idx : BitVec 32}
     {R : Mem 64 → Prop}
@@ -113,7 +121,7 @@ public theorem wp_store_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 4]
   exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
-public theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 32)} {off : Nat} {R : Mem 64 → Prop}
     (ha : a.val = base + BitVec.ofNat 64 (4 * off) + 0#64 * 4)
@@ -191,7 +199,7 @@ public theorem and_sigBit_or_left {g r t : BitVec 64} (h : (g &&& t) ≠ 0#64) :
     BitVec.toNat_zero, Nat.zero_testBit] at hzk ⊢
   cases hg : g.toNat.testBit k <;> cases ht : t.toNat.testBit k <;> simp_all
 
-public theorem mhas_not_found_of_lo1 {xs : List (BitVec 32)} {off : Nat} {s : BitVec 32}
+private theorem mhas_not_found_of_lo1 {xs : List (BitVec 32)} {off : Nat} {s : BitVec 32}
     (h : ∀ idx, 1 ≤ idx → idx ≤ (xs.getD off 0#32).toNat → xs.getD (off + idx) 0#32 ≠ s) :
     s.toNat ∉ symListAt xs off := by
   intro hmem

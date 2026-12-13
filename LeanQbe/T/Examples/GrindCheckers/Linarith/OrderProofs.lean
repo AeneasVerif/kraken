@@ -16,6 +16,7 @@ and `orderModule_ok : ModuleOk orderEnv ordC0_module` (`<= std3`, zero `sorry`).
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
@@ -253,13 +254,13 @@ private theorem ord_addr_mul2_add (p e : BitVec 64) (d : Nat)
   exact Common.addr_mul8 p (2 * e + BitVec.ofNat 64 d) (2 * e.toNat + d) hdeq
 
 private theorem ord_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
 
 private theorem ord_sep_swap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := by fperm h
 
 private theorem ord_sep_unswap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := (by fperm h)
 
 /-- `order_zero` satisfies `orderZeroSpec`. -/
 theorem order_zero_wp (Γ : Env) :
@@ -446,9 +447,9 @@ private theorem order_rejoin_mem {probPtr workPtr : BitVec 64}
   rw [hptr2] at hm
   have hm' : ((array64 probPtr (pws.take 2) ⋆
       array64 (probPtr + BitVec.ofNat 64 (8 * 2)) (pws.drop 2)) ⋆
-      (array64 workPtr wws' ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (array64 workPtr wws' ⋆ R)) m := (by fperm hm)
   rw [← hsplit] at hm'
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 private theorem order_check_words_bounds {plenW wlenW nVarsBv nEdgesBv : BitVec 64}
     {pwsLen wwsLen : Nat}
@@ -543,7 +544,7 @@ private theorem order_relax_call {Γ : Env}
   have hed_drop : decodeEdges (pws.drop 2) 0 nEdgesBv.toNat = decodeEdges pws 2 nEdgesBv.toNat :=
     decodeEdges_drop pws 2 0 nEdgesBv.toNat
   have hm_in : (array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws' ⋆
-      (array64 probPtr (pws.take 2) ⋆ R)) ml := sep_cast hm (by ac_rfl)
+      (array64 probPtr (pws.take 2) ⋆ R)) ml := (by fperm hm)
   refine ⟨fun r m1 => ∃ wws1 : List (BitVec 64), wws1.length = wws'.length ∧
       (array64 probPtr (pws.take 2) ⋆
         array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws1 ⋆ R) m1 ∧
@@ -558,7 +559,7 @@ private theorem order_relax_call {Γ : Env}
     X, ?_, fun ⟨st, ⟨⟩⟩ m1 ⟨wws1, hwl1, hm1, hst⟩ => hk st wws1 m1 hwl1 hm1 hst,
     fun _ _ _ _ h => h⟩
   exact hRelax _ ml _ X ⟨pws.drop 2, wws', _, hm_in, hdl, hnv_ge, hdfit, hwfit, hnv32,
-    hed_drop ▸ hall', fun rc wws1 m1 hwl1 hm1 hrc => ⟨wws1, hwl1, sep_cast hm1 (by ac_rfl),
+    hed_drop ▸ hall', fun rc wws1 m1 hwl1 hm1 hrc => ⟨wws1, hwl1, (by fperm hm1),
       fun h1 => hed_drop ▸ hrc h1⟩⟩
 
 /-- `order_check_words` satisfies `orderCheckWordsSpec`. -/
@@ -577,7 +578,7 @@ theorem order_check_words_wp (Γ : Env)
     exact hpl ▸ Nat.le_of_not_lt this
   have h0lt : 0 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
   have h1lt : 1 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
-  have hm_p : (array64 probPtr pws ⋆ (array64 workPtr wws ⋆ R)) mem := sep_cast hm (by ac_rfl)
+  have hm_p : (array64 probPtr pws ⋆ (array64 workPtr wws ⋆ R)) mem := (by fperm hm)
   have hld0 : loadVal mem i64 (probPtr + 0 * 8) = some (pws[0]'h0lt) := by
     rw [Common.addr_mul8 probPtr 0 0 rfl]; exact loadVal_array64 h0lt hm_p
   have hld1 : loadVal mem i64 (probPtr + 1 * 8) = some (pws[1]'h1lt) := by
@@ -605,16 +606,16 @@ theorem order_check_words_wp (Γ : Env)
       (∀ i < nVarsBv.toNat, wws0.getD i 0#64 = 0#64) ∧
       (array64 workPtr wws0 ⋆ (array64 probPtr pws ⋆ R)) m0,
     X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · exact hZero _ mem _ X ⟨wws, _, sep_cast hm (by ac_rfl), hwl_ge,
+  · exact hZero _ mem _ X ⟨wws, _, (by fperm hm), hwl_ge,
       Nat.lt_trans hwfit (by decide), fun wws0 m0 hwl0 hz0 hm0 => ⟨wws0, hwl0, hz0, hm0⟩⟩
   · rintro ⟨⟩ m0 ⟨wws0, hwl0, hzero0, hm0⟩
     have hm0_split : (array64 probPtr (pws.take 2) ⋆
         array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws0 ⋆ R) m0 := by
       have hm0' : (array64 probPtr pws ⋆ (array64 workPtr wws0 ⋆ R)) m0 :=
-        sep_cast hm0 (by ac_rfl)
+        (by fperm hm0)
       rw [hsplit] at hm0'
       rw [hptr2]
-      exact sep_cast hm0' (by ac_rfl)
+      fperm hm0'
     have hall0 : AllWalks edges nVarsBv.toNat wws0 := fun u hu =>
       ⟨u, 0, by rw [distI, hzero0 u hu]; exact ⟨.nil u⟩⟩
     have hbound0 : ∀ u < nVarsBv.toNat, ∀ t len w, len ≤ 0 →
@@ -705,7 +706,7 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
         (bytes auxPtr ab ⋆ bytes (workPtr + BitVec.ofNat 64 (8 * wn))
           (wb.drop (8 * wn)) ⋆ R)) mem := by
       rw [array64_eq_bytes probPtr pws hpws_64, array64_eq_bytes workPtr wws hwws_64, hpbEq, hwbEq]
-      exact sep_cast hm (by ac_rfl)
+      fperm hm
     refine ⟨fun r m' => ∃ wws' : List (BitVec 64), wws'.length = wn ∧
         (array64 probPtr pws ⋆ array64 workPtr wws' ⋆
           (bytes auxPtr ab ⋆ bytes (workPtr + BitVec.ofNat 64 (8 * wn))
@@ -732,7 +733,7 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
         rw [hsp, htk, hdr]
         rw [array64_eq_bytes probPtr pws hpws_64,
           array64_eq_bytes workPtr wws' (hwl' ▸ hwws ▸ hwws_64), hpbEq] at hm_out
-        exact sep_cast hm_out (by ac_rfl)
+        fperm hm_out
       exact hQ rc wb' m' hwb'len hm_out' fun h1 => ⟨pws, hpbEq, hrc h1⟩
 
 /-! ## 3. Verified Module (`orderModule_ok`) -/

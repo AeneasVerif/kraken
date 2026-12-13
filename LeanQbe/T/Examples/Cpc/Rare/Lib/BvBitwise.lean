@@ -156,7 +156,7 @@ kit_rewrite bv_not_xor :
     rw [den_list_eq hslL hslR, hSlRMap] at hSlLMap
     cases map_bv_inj hSlLMap
     apply dynVal_eq_of_bv_eq
-    rw [bvFold_cons (op := .bvxor) rfl, bvFold_cons (op := .bvxor) rfl]
+    rw [bvFold_cons (op := .bvxor) rfl, bvFold_cons (op := .bvxor) rfl]; dsimp only [bvNary2Sem]
     exact bvnot_bvxor_left x (bvVariadicFold .bvxor asL)
 
 kit_rewrite bv_xor_ones :
@@ -184,7 +184,7 @@ kit_rewrite bv_xor_ones :
     cases map_bv_inj hs0Map; cases map_bv_inj hs1Map
     apply dynVal_eq_of_bv_eq
     rw [hAll1, bvFold_append (op := .bvxor) rfl, bvFold_cons (op := .bvxor) rfl,
-      bvFold_append (op := .bvxor) rfl]
+      bvFold_append (op := .bvxor) rfl]; dsimp only [bvNary2Sem]
     apply BitVec.eq_of_getLsbD_eq
     intro i hi; simp [Ops.Bv.bvxor, Ops.Bv.bvnot, hi]
 

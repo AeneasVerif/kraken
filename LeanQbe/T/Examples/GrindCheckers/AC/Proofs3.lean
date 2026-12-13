@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.AC.Program
 import LeanQbe.T.Examples.GrindCheckers.AC.Proofs2
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.AC.Proofs3`: WP proofs for `ac_check_mode1`, `ac_check_bytes`, & `ModuleOk`
@@ -17,6 +17,7 @@ Completes the WP verification (`<= std3`) of `ac_module`:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
@@ -44,29 +45,9 @@ private theorem toNat_mod16_of_and15 (x : BitVec 64) (h : x &&& 15 = 0) : x.toNa
   change x.toNat &&& (2 ^ 4 - 1) = 0 at h1
   rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
 
-private theorem lt_of_ult_true {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
-  unfold BitVec.ult at h; exact decide_eq_true_eq.mp h
-
-private theorem le_of_ult_false {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat := by
-  unfold BitVec.ult at h; exact Nat.not_lt.mp (decide_eq_false_iff_not.mp h)
-
-private theorem lt_of_ule_false {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat := by
-  unfold BitVec.ule at h; exact Nat.not_le.mp (decide_eq_false_iff_not.mp h)
-
 private theorem toNat_ofNat_lt64 {n : Nat} (h : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem ac_i32_bytes : i32.bytes ≤ 2 ^ 64 := by decide
-
-private theorem load32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {P : BitVec 32 → Prop}
-    (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (4 * i)) (hk : P xs[i]) :
-    ∃ v, loadVal m i32 p = some v ∧ P v := by
-  have h := loadVal_array (t := i32) ac_i32_bytes hi hm
-  change loadVal m i32 (a + BitVec.ofNat 64 (4 * i)) = some xs[i] at h
-  exact ⟨xs[i], heq ▸ h, hk⟩
 
 private theorem addr_add_mul4 (base : BitVec 64) (x : BitVec 64) {k : Nat}
     (hx : x.toNat = k) (hk : k < 2 ^ 60) :
@@ -87,76 +68,52 @@ private theorem ptr_offs_eq' (work cap : BitVec 64) (h : cap.toNat < 2 ^ 58) :
     work + 3 * cap * 4 = work + BitVec.ofNat 64 (12 * cap.toNat) := ptr_offs_eq work cap h
 
 private theorem sep_prob_front {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_scan_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ O ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ O ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ R)) m := by fperm h
 
 private theorem sep_scan_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ O ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ O ⋆ (C ⋆ A ⋆ B ⋆ T ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m := by fperm h
 
 private theorem sep_flatA_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ A ⋆ (C ⋆ B ⋆ T ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ A ⋆ (C ⋆ B ⋆ T ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_flatA_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ A ⋆ (C ⋆ B ⋆ T ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ A ⋆ (C ⋆ B ⋆ T ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m := by fperm h
 
 private theorem sep_flatB_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ B ⋆ (C ⋆ A ⋆ T ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ B ⋆ (C ⋆ A ⋆ T ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_flatB_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ B ⋆ (C ⋆ A ⋆ T ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ B ⋆ (C ⋆ A ⋆ T ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m := by fperm h
 
 private theorem sep_normA_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ T ⋆ (P ⋆ C ⋆ B ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ T ⋆ (P ⋆ C ⋆ B ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_normA_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ T ⋆ (P ⋆ C ⋆ B ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (A ⋆ T ⋆ (P ⋆ C ⋆ B ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m := by fperm h
 
 private theorem sep_normB_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (B ⋆ T ⋆ (P ⋆ C ⋆ A ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (B ⋆ T ⋆ (P ⋆ C ⋆ A ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_normB_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ T ⋆ (P ⋆ C ⋆ A ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (B ⋆ T ⋆ (P ⋆ C ⋆ A ⋆ O ⋆ R)) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m := by fperm h
 
 private theorem sep_cert_front {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (C ⋆ (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (C ⋆ (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_seqeq_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ B ⋆ (P ⋆ C ⋆ T ⋆ O ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ B ⋆ (P ⋆ C ⋆ T ⋆ O ⋆ R)) m := by fperm h
 
 private theorem sep_mode0_in {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ (C ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ (C ⋆ R)) m := by fperm h
 
 private theorem sep_mode0_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ (C ⋆ R)) m) : (A ⋆ B ⋆ T ⋆ O ⋆ (P ⋆ C ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ A ⋆ B ⋆ T ⋆ O ⋆ (C ⋆ R)) m) : (A ⋆ B ⋆ T ⋆ O ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 
 private theorem sep_mode1_out {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ B ⋆ T ⋆ O ⋆ (P ⋆ C ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep_bytes_to_arr4 {P C A B T O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ (A ⋆ B ⋆ T ⋆ O) ⋆ R) m) : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem sep_arr_bytes_back {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+    (h : (P ⋆ C ⋆ A ⋆ B ⋆ T ⋆ O ⋆ R) m) : (A ⋆ B ⋆ T ⋆ O ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 
 private theorem mode1_finish_valid {ps : List (BitVec 32)}
     {va vb cur0 curF nb offs1 : List (BitVec 32)} {posEnd : Nat}
@@ -533,7 +490,7 @@ private theorem check_bytes_setup {prob cert work plen clen wlen : BitVec 64}
     ← hcsBytes, ← array32_eq_bytes cert cs (by omega),
     ← hwsBytes, ← array32_eq_bytes work ws (by omega), hsplit] at hm
   exact ⟨ps, cs, s0, s1, s2, s3, hpsLen, hpsBytes, hcsLen, hcsBytes, hs0, hs1, hs2, hs3,
-    sep_bytes_to_arr4 hm⟩
+    (by fperm hm)⟩
 
 private theorem check_bytes_finish {prob cert work : BitVec 64} {capNat : Nat}
     {pb cb wb : List UInt8} {ps cs s0' s1' s2' s3' : List (BitVec 32)}
@@ -569,7 +526,7 @@ private theorem check_bytes_finish {prob cert work : BitVec 64} {capNat : Nat}
   rw [array32_eq_bytes prob ps hp4, hpsBytes, array32_eq_bytes cert cs hc4, hcsBytes] at hmJoin
   obtain ⟨wb', hwb'Len, hmBytes⟩ :=
     array32_join4_to_bytes work s0' s1' s2' s3' capNat hs0' hs1' hs2' hs3' (by omega) hmJoin
-  exact hQ r wb' ml (hwb'Len.trans hw16Eq) hr01 (sep_arr_bytes_back hmBytes) hok
+  exact hQ r wb' ml (hwb'Len.trans hw16Eq) hr01 ((by fperm hmBytes)) hok
 
 /-- `ac_check_bytes` satisfies `checkBytesSpec`. -/
 public theorem ac_check_bytes_wp (Γ : Env)

@@ -23,6 +23,7 @@ Proves:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
@@ -408,34 +409,19 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
         exact (Nat.max_eq_right hge).symm⟩⟩
 
 private theorem sep5_head_swap {A L P Sm RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ L ⋆ P ⋆ Sm ⋆ RF) m) : (L ⋆ (A ⋆ P ⋆ Sm ⋆ RF)) m := sep_cast h (by ac_rfl)
-
-private theorem sep5_head_unswap {A L P Sm RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (L ⋆ (A ⋆ P ⋆ Sm ⋆ RF)) m) : (A ⋆ L ⋆ P ⋆ Sm ⋆ RF) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ L ⋆ P ⋆ Sm ⋆ RF) m) : (L ⋆ (A ⋆ P ⋆ Sm ⋆ RF)) m := by fperm h
 
 private theorem sep10_head {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
     (h : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m) :
-    (C0 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF)) m := sep_cast h (by ac_rfl)
+    (C0 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF)) m := by fperm h
 
 private theorem sep10_cf_in {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
     (h : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m) :
-    (C6 ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C7 ⋆ C8 ⋆ RF)) m := sep_cast h (by ac_rfl)
-
-private theorem sep10_mul_out {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (C1 ⋆ C6 ⋆ C7 ⋆ (C0 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C8 ⋆ RF)) m) :
-    (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m := sep_cast h (by ac_rfl)
-
-private theorem sep10_pos_out {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (C2 ⋆ C4 ⋆ C7 ⋆ C8 ⋆ (C0 ⋆ C1 ⋆ C3 ⋆ C5 ⋆ C6 ⋆ RF)) m) :
-    (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m := sep_cast h (by ac_rfl)
-
-private theorem sep10_neg_out {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (C3 ⋆ C5 ⋆ C7 ⋆ C8 ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C4 ⋆ C6 ⋆ RF)) m) :
-    (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m := sep_cast h (by ac_rfl)
+    (C6 ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C7 ⋆ C8 ⋆ RF)) m := by fperm h
 
 private theorem sep8_chk_in {P1 P2 P3 N1 N2 N3 L1 L2 RF : Mem 64 → Prop} {m : Mem 64}
     (h : (((P1 ⋆ P2) ⋆ P3) ⋆ ((N1 ⋆ N2) ⋆ N3) ⋆ L1 ⋆ L2 ⋆ RF) m) :
-    (P2 ⋆ N2 ⋆ (P1 ⋆ P3 ⋆ N1 ⋆ N3 ⋆ L1 ⋆ L2 ⋆ RF)) m := sep_cast h (by ac_rfl)
+    (P2 ⋆ N2 ⋆ (P1 ⋆ P3 ⋆ N1 ⋆ N3 ⋆ L1 ⋆ L2 ⋆ RF)) m := (by fperm h)
 
 /-- Shared helper for updating either the `pos` or `neg` multi-limb accumulator slot `v` in
 `lfk_accum_hyp_bn` via `lfk_bn_add_acc` followed by storing the updated limb length. -/
@@ -500,7 +486,7 @@ private theorem lfk_bn_update_side {Γ : Env}
        array64 (arrPtr + BitVec.ofNat 64 (8 * (v * accCap + accCap)))
          (arrWs.drop (v * accCap + accCap)) ⋆
        array64 lenPtr lenWs ⋆ RF)) m_mul := by
-    rw [hsl] at hm; exact sep_cast hm (by ac_rfl)
+    rw [hsl] at hm; fperm hm
   have hplen_lt58 : plenBv.toNat < 2 ^ 58 :=
     Nat.lt_of_le_of_lt (Nat.le_trans hplenLe hcapLe) (by decide : 1026 < 2 ^ 58)
   have hcap_lt58 : accCapBv.toNat < 2 ^ 58 := by
@@ -539,7 +525,7 @@ private theorem lfk_bn_update_side {Γ : Env}
         have hgrp : (array64 arrPtr (arrWs.take (v * accCap) ++ slot' ++
               arrWs.drop ((v + 1) * accCap)) ⋆
             array64 lenPtr lenWs ⋆ array64 prodPtr prodWs ⋆ array64 sumPtr sum1 ⋆ RF) m_add := by
-          rw [← ha]; exact sep_cast hm_add' (by ac_rfl)
+          rw [← ha]; fperm hm_add'
         refine ⟨slot', sum1, hsl'', hsm'', hgrp, fun hne => ?_⟩
         obtain ⟨hle, hval⟩ := hrc hne
         rw [hcapEq] at hle
@@ -561,7 +547,7 @@ private theorem lfk_bn_update_side {Γ : Env}
     rw [hlenElemPtr]
     have hset_len : (lenWs.set v nl).length = nVars := by rw [List.length_set, hlenl]
     refine ⟨hst_ok, hK arr1 (lenWs.set v nl) sum1 _ harr1l hset_len hsm'
-      (sep5_head_unswap hst_mem) ⟨?_, ?_, ?_, ?_⟩⟩
+      ((by fperm hst_mem)) ⟨?_, ?_, ?_, ?_⟩⟩
     · rw [getD_set_self lenWs v nl 0#64 hv_len]; exact hnl_le
     · intro u hne_u; exact getD_set_ne lenWs v u nl 0#64 hne_u
     · have hgd := getD_set_self lenWs v nl 0#64 hv_len
@@ -935,7 +921,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                 (array64 wptr wWs ⋆ array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs' ⋆
                  (array64 termsPtr ts ⋆ array64 workPtr posWs' ⋆ array64 negPtr negWs' ⋆
                   array64 plenPtr plenWs' ⋆ array64 nlenPtr nlenWs' ⋆
-                  array64 sumPtr sumWs' ⋆ R)) m_cf := sep_cast hst_mem (by ac_rfl)
+                  array64 sumPtr sumWs' ⋆ R)) m_cf := (by fperm hst_mem)
             change Γ "bn_mul" [i64, i64, i64, i64, i64] [i64]
               (wptr, wdesc >>> (1 : BitVec 64), coeffRaw, 1, coeffRaw + (2 : BitVec 64) * 8, ())
               (storeMem ml i64 (coeffRaw + 0 * 8) cmag) _ X
@@ -958,7 +944,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                     limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) := by
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
                 exact ⟨prodWs1, hprodl' ▸ hpl1, htn_eq.symm ▸ htn_cap, htn_eq.symm ▸ hval,
-                  sep10_mul_out hm_mul⟩⟩
+                  (by fperm hm_mul)⟩⟩
           · rintro ⟨plenBv, ⟨⟩⟩ m_mul ⟨prodWs1, hpr1l, hplen_le, hprod_val, hm_mul⟩
             dsimp only at hplen_le hprod_val
             rw [wp]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals]
@@ -995,15 +981,15 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                 hplen_le hprod_val
                 hptr_v hpl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
                   array64 negPtr negWs' ⋆ array64 nlenPtr nlenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
-                (sep_cast hm_mul (by ac_rfl))
+                ((by fperm hm_mul))
                 (fun pos1 sm1 m1 hp1 hsm1 hm1 =>
                   hQ 0#64 pos1 negWs' plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
-                    hp1 hnegl' hplenl' hnlenl' hcf1_len hpr1l hsm1 (sep10_pos_out hm1)
+                    hp1 hnegl' hplenl' hnlenl' hcf1_len hpr1l hsm1 ((by fperm hm1))
                     (fun h => absurd rfl h))
                 (fun pos1 pl1 sm1 m2 hp1 hpl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
                   hJp () m2 (hJskip () m2 ⟨pos1, negWs', pl1, nlenWs', coeffWs1, prodWs1, sm1,
                     hp1, hnegl', hpl1, hnlenl', hcf1_len, hpr1l, hsm1,
-                    sep10_pos_out hm2,
+                    (by fperm hm2),
                     accValBn_upd_side true pos1 negWs' pl1 nlenWs' posWs' negWs' plenWs' nlenWs'
                       vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
                       (fun u hu => ⟨rfl, rfl,
@@ -1032,15 +1018,15 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                 hplen_le hprod_val
                 hptr_v hnl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
                   array64 workPtr posWs' ⋆ array64 plenPtr plenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
-                (sep_cast hm_mul (by ac_rfl))
+                ((by fperm hm_mul))
                 (fun neg1 sm1 m1 hn1 hsm1 hm1 =>
                   hQ 0#64 posWs' neg1 plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
-                    hposl' hn1 hplenl' hnlenl' hcf1_len hpr1l hsm1 (sep10_neg_out hm1)
+                    hposl' hn1 hplenl' hnlenl' hcf1_len hpr1l hsm1 ((by fperm hm1))
                     (fun h => absurd rfl h))
                 (fun neg1 nl1 sm1 m2 hn1 hnl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
                   hJp () m2 (hJskip () m2 ⟨posWs', neg1, plenWs', nl1, coeffWs1, prodWs1, sm1,
                     hposl', hn1, hplenl', hnl1, hcf1_len, hpr1l, hsm1,
-                    sep10_neg_out hm2,
+                    (by fperm hm2),
                     accValBn_upd_side false posWs' neg1 plenWs' nl1 posWs' negWs' plenWs' nlenWs'
                       vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
                       (fun u hu => ⟨rfl, rfl, (hacc u hu).1,
@@ -1067,10 +1053,10 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
 /-! ## 4. `lfk_check_eq_bn_wp` -/
 
 private theorem sep5_chk_plen {A B C D RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ RF)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ RF)) m := by fperm h
 
 private theorem sep5_chk_nlen {A B C D RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ RF)) m := sep_cast h (by ac_rfl)
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ RF)) m := by fperm h
 
 private theorem limbSlot_length (arr : List (BitVec 64)) (v accCap : Nat)
     (h : (v + 1) * accCap ≤ arr.length) : (limbSlot arr v accCap).length = accCap := by

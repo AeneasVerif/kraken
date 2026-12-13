@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # SP0 Loop Helpers (`Arisca.Proofs.Poly.Sp0Helpers`)
@@ -186,7 +186,7 @@ private theorem sp0_inSum_take_succ (w : Nat) (σ : Nat → Bool) (signed : Bool
     List.length_map, List.length_take, Nat.min_eq_left (Nat.le_of_lt hk), Nat.zero_add,
     ← getD_eq_getElem xs 0#32 hk]
 
-public theorem sp0_inSum_drop_take_succ (w : Nat) (σ : Nat → Bool) (signed : Bool) (n : Nat)
+private theorem sp0_inSum_drop_take_succ (w : Nat) (σ : Nat → Bool) (signed : Bool) (n : Nat)
     (xs : List (BitVec 32)) {k : Nat} (hk : n + k < xs.length) :
     inSum w σ signed n (((xs.drop n).take (k + 1)).map BitVec.toNat) 0 =
       inSum w σ signed n (((xs.drop n).take k).map BitVec.toNat) 0 +
@@ -455,7 +455,7 @@ private theorem sp0_loop2_step_lt {w i k n : Nat} (hik : i + k < w) (hw128 : w �
   rw [hnew, hprev, sp0_prod_term_lt hik hw128 σ signed va vb hlh, BitVec.mul_add]
   simp only [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.add_assoc]
 
-public theorem sp0_loop2_step_ge {w i k n : Nat} (hge : w ≤ i + k)
+private theorem sp0_loop2_step_ge {w i k n : Nat} (hge : w ≤ i + k)
     (σ : Nat → Bool) (signed : Bool) (outP inA inB prevP : BitVec w) (va vb : Nat)
     (hprev : prevP = outP - inA - inTerm w σ signed n va i * inB) :
     prevP = outP - inA - inTerm w σ signed n va i * (inB + inTerm w σ signed n vb k) := by
@@ -758,7 +758,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
           exact hEvρ
         rw [hEvT, hEv3 ρ]⟩)
 
-@[expose] public def sp0StepStraight : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public noncomputable def sp0StepStraight : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
   | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
@@ -767,13 +767,13 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
   | .store _ _ k => k
   | e => e
 
-@[expose] public def sp0FindElse : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public noncomputable def sp0FindElse : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, .jnz _ _ eElse => eElse
   | n + 1, e => sp0FindElse n (sp0StepStraight e)
 
-@[expose] public def sp0KBodyExpr (cx : Val i64) (nV iV kV : Val i32) (JJ : Cont []) :
-    Expr Val Cont [.bool] :=
+@[expose] public noncomputable def sp0KBodyExpr (cx : Val i64) (nV iV kV : Val i32)
+    (JJ : Cont []) : Expr Val Cont [.bool] :=
   match sp0FindElse 20 (ar_build_sp0_body Val Cont (cx, ())) with
   | @Expr.let_ _ _ _ [.bits 64] _ k1 => match k1 (cx + 640#64, ()) with
     | @Expr.load _ _ _ (.bits 32) _ k2 => match k2 nV with

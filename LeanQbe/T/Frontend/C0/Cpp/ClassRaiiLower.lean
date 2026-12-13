@@ -31,8 +31,6 @@ Implements Pass 5 (`lowerClassesAndSroa`) and shared class/SROA metadata helpers
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -946,7 +944,7 @@ where
             let ptrTy := QualType.plain (.ptr (QualType.plain (.structTag [clsCanon] false)))
             let dstPtrE := match lv' with
               | .deref p => p
-              | _ => .unary .addrOf (regDotLValToExpr lv')
+              | _ => .unary .addrOf (cppLValToExpr lv')
             let dstLVals := flat.map fun (sf, _) =>
               match sf.splitOn "__f_" with
               | [] => .deref (.var pTmp)
@@ -957,13 +955,13 @@ where
       let (hr, r') ← lowerSroaExpr ctx rhs
       if let some bop := op? then
         if isRegLocalDotLVal ctx lv' then
-          let rd := regDotLValToExpr lv'
+          let rd := cppLValToExpr lv'
           return (hlv ++ hr ++ [.assign lv' none (.binary bop rd r')], ctx)
       pure (hlv ++ hr ++ [.assign lv' op? r'], ctx)
     | .incDec lv isInc =>
       let (hlv, lv') ← lowerSroaLVal ctx lv
       if isRegLocalDotLVal ctx lv' then
-        let rd := regDotLValToExpr lv'
+        let rd := cppLValToExpr lv'
         let op := if isInc then BinOp.add else BinOp.sub
         return (hlv ++ [.assign lv' none (.binary op rd (.intLit 1 .none true))], ctx)
       pure (hlv ++ [.incDec lv' isInc], ctx)
@@ -1216,7 +1214,7 @@ where
         let mut out : List CppStmt := []
         for i in [:n] do
           let idxE := CppExpr.intLit (Int.ofNat i) .ull true
-          let sub ← copyMemOnlyFields sym (.index (regDotLValToExpr dstLv) idxE)
+          let sub ← copyMemOnlyFields sym (.index (cppLValToExpr dstLv) idxE)
             (.index srcE idxE) elem (fuel - 1)
           out := out ++ sub
         return out
@@ -1730,7 +1728,7 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
 
 /-- Pass 5 entry point returning both lowered `CppUnit` and `SymbolTable` updated with flattened
 `.sroa` parameter/return signatures. -/
-def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
+public def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
     (extraDtorValClasses : List String := []) :
     Except String (CppUnit × SymbolTable) := do
   let mut classDecls : Std.HashMap String ClassDecl := {}
@@ -1872,7 +1870,7 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
 
 /-- Pass 5 entry point: lower all classes, methods, constructors, destructors, `.regHandle`
 values, and `.sroa` locals into a pure C0-ready `CppUnit` (with lazy `static inline` helpers). -/
-def lowerClassesAndSroa (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
+public def lowerClassesAndSroa (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
   let (u, _) ← lowerClassesAndSroaWithSym sym unit
   pure u
 

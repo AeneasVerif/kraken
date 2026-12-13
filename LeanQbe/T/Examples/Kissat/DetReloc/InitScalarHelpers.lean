@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic

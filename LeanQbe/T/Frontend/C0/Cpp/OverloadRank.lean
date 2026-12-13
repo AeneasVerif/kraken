@@ -30,8 +30,6 @@ Shared static overload ranking and pairwise dominance used by both free/operator
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -193,7 +191,7 @@ def minRequiredParamsRank (params : List ParamDecl) : Nat :=
   (params.filter (·.defaultVal.isNone)).length
 
 /-- Three-way comparison of two parameter conversion sequences at a single argument position. -/
-inductive ParamCmp : Type
+public inductive ParamCmp : Type
   | better | worse | equal
   deriving BEq, Inhabited
 
@@ -290,7 +288,7 @@ def compareParamBinding (sym : SymbolTable) (pa pb : QualType) (ra rb : Nat)
     | _, _ => .equal
 
 /-- Return `some ranks` iff candidate parameter list `ps` is viable for `targs`. -/
-def rankCandidateParams {α : Type} (sym : SymbolTable) (cand : α)
+public def rankCandidateParams {α : Type} (sym : SymbolTable) (cand : α)
     (paramsOf : α → List ParamDecl) (abiAt : α → Nat → QualType → Option RefAbi)
     (targs : List TypedExpr) (enclosingCls? : Option String := none) : Option (List Nat) := do
   let ps := paramsOf cand
@@ -319,7 +317,7 @@ def candidateDominates (sym : SymbolTable) (psA psB : List ParamDecl)
 where `winners` strictly dominate every other viable candidate and `undominated` are not dominated
 by any other viable candidate. `extraCmp` compares implicit parameters such as non-static `this`
 constness. -/
-def selectOverloadCandidates {α : Type} (sym : SymbolTable) (cands : List α)
+public def selectOverloadCandidates {α : Type} (sym : SymbolTable) (cands : List α)
     (paramsOf : α → List ParamDecl) (abiAt : α → Nat → QualType → Option RefAbi)
     (targs : List TypedExpr) (enclosingCls? : Option String := none)
     (extraCmp : α → α → ParamCmp := fun _ _ => .equal) :
@@ -337,7 +335,7 @@ def selectOverloadCandidates {α : Type} (sym : SymbolTable) (cands : List α)
   (viable, winners, undom)
 
 /-- Human-readable C++0 type description for overload/operator error messages. -/
-partial def ppQualType (qt : QualType) : String :=
+public partial def ppQualType (qt : QualType) : String :=
   let base : String := match qt.ty with
     | .void => "void"
     | .bool => "bool"
@@ -370,7 +368,7 @@ partial def ppQualType (qt : QualType) : String :=
 
 /-- Check std-aware assignment/initialization compatibility (`target := src`), shared across
 both free/overload hooks (`OverloadStd`) and class ctor/method overloads (`ClassRaii`). -/
-partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
+public partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none) : Except String CppExpr := do
   validateStdTypesInQual sym target
   let srcVal := src.ty.stripRef

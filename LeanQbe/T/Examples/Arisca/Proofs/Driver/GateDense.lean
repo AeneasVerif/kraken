@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateBase
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateEval
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Dense Truth-Table Evaluation Phase WP Proof (`Arisca.Proofs.Driver.GateDense`)
@@ -134,7 +134,7 @@ private theorem dense_inv_last {cx : BitVec 64} {s : ArCtxState} {Rest : Mem 64 
     DenseInv cx s Rest m :=
   ⟨a0, a1, a2, a3, a4, a5, a6, a7, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, hm⟩
 
-private def gateDenseEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32, i32]) :
+private noncomputable def gateDenseEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32, i32]) :
     Expr Val Cont [.bool] :=
   gateEvalExpr p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.2.2.1
 

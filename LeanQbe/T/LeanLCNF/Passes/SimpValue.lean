@@ -346,136 +346,139 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
 /-- Algebraic, identity, and reflexive simplifications for `Nat.*` primitives. -/
 private def simpNatPrim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
-  match args with
-  | [.var y, .var z] =>
-    if op == "add" then
-      if isConstNat cs (.var z) 0 then .copyVar y
-      else if isConstNat cs (.var y) 0 then .copyVar z
-      else .keep
-    else if op == "sub" then
-      if y == z || isConstNat cs (.var y) 0 then .foldLit (.lit (.nat 0)) (.nat 0)
-      else if isConstNat cs (.var z) 0 then .copyVar y
-      else .keep
-    else if op == "mul" then
-      if isConstNat cs (.var z) 1 then .copyVar y
-      else if isConstNat cs (.var y) 1 then .copyVar z
-      else if isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0 then
-        .foldLit (.lit (.nat 0)) (.nat 0)
-      else .keep
-    else if op == "div" then
-      if isConstNat cs (.var z) 1 then .copyVar y else .keep
-    else if op == "mod" then
-      if isConstNat cs (.var z) 1 then .foldLit (.lit (.nat 0)) (.nat 0) else .keep
-    else if op == "shiftLeft" || op == "shiftRight" then
-      if isConstNat cs (.var z) 0 then .copyVar y else .keep
-    else if op == "land" then
-      if y == z then .copyVar y
-      else if isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0 then
-        .foldLit (.lit (.nat 0)) (.nat 0)
-      else .keep
-    else if op == "lor" then
-      if y == z || isConstNat cs (.var z) 0 then .copyVar y
-      else if isConstNat cs (.var y) 0 then .copyVar z
-      else .keep
-    else if op == "xor" then
-      if y == z then .foldLit (.lit (.nat 0)) (.nat 0)
-      else if isConstNat cs (.var z) 0 then .copyVar y
-      else if isConstNat cs (.var y) 0 then .copyVar z
-      else .keep
-    else if op == "pow" then
-      if isConstNat cs (.var z) 0 then .foldLit (.lit (.nat 1)) (.nat 1)
-      else if isConstNat cs (.var z) 1 then .copyVar y
-      else .keep
-    else if op == "gcd" then
-      if isConstNat cs (.var z) 0 then .copyVar y
-      else if isConstNat cs (.var y) 0 then .copyVar z
-      else .keep
-    else if op == "decEq" || op == "beq" || op == "decLe" || op == "ble" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
-    else if op == "decLt" || op == "blt" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
+  match args, parseNatOp? op with
+  | [.var y, .var z], some .add =>
+    if isConstNat cs (.var z) 0 then .copyVar y
+    else if isConstNat cs (.var y) 0 then .copyVar z
     else .keep
-  | _ => .keep
+  | [.var y, .var z], some .sub =>
+    if y == z || isConstNat cs (.var y) 0 then .foldLit (.lit (.nat 0)) (.nat 0)
+    else if isConstNat cs (.var z) 0 then .copyVar y
+    else .keep
+  | [.var y, .var z], some .mul =>
+    if isConstNat cs (.var z) 1 then .copyVar y
+    else if isConstNat cs (.var y) 1 then .copyVar z
+    else if isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0 then
+      .foldLit (.lit (.nat 0)) (.nat 0)
+    else .keep
+  | [.var y, .var z], some .div =>
+    if isConstNat cs (.var z) 1 then .copyVar y else .keep
+  | [.var _y, .var z], some .mod =>
+    if isConstNat cs (.var z) 1 then .foldLit (.lit (.nat 0)) (.nat 0) else .keep
+  | [.var y, .var z], some .shiftLeft | [.var y, .var z], some .shiftRight =>
+    if isConstNat cs (.var z) 0 then .copyVar y else .keep
+  | [.var y, .var z], some .land =>
+    if y == z then .copyVar y
+    else if isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0 then
+      .foldLit (.lit (.nat 0)) (.nat 0)
+    else .keep
+  | [.var y, .var z], some .lor =>
+    if y == z || isConstNat cs (.var z) 0 then .copyVar y
+    else if isConstNat cs (.var y) 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], some .xor =>
+    if y == z then .foldLit (.lit (.nat 0)) (.nat 0)
+    else if isConstNat cs (.var z) 0 then .copyVar y
+    else if isConstNat cs (.var y) 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], some .pow =>
+    if isConstNat cs (.var z) 0 then .foldLit (.lit (.nat 1)) (.nat 1)
+    else if isConstNat cs (.var z) 1 then .copyVar y
+    else .keep
+  | [.var y, .var z], some .gcd =>
+    if isConstNat cs (.var z) 0 then .copyVar y
+    else if isConstNat cs (.var y) 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], some .decEq | [.var y, .var z], some .decLe =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
+  | [.var y, .var z], some .decLt =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
+  | _, _ => .keep
+
+/-- Algebraic, identity, and reflexive simplifications for decoded `UintPrimOp`. -/
+private def simpUintOpPrim (ty : LcTy) (w : Nat) (tag : UintPrimOp) (args : List LcArg)
+    (cs : List (Nat × PVal)) : SimpAction :=
+  match args, tag with
+  | [.var y, .var z], .add =>
+    if isConstBits cs (.var z) w 0 then .copyVar y
+    else if isConstBits cs (.var y) w 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], .sub =>
+    if y == z && ty.width == w then .foldLit (.lit (.scalar 0)) (.bits w 0#w)
+    else if isConstBits cs (.var z) w 0 then .copyVar y
+    else .keep
+  | [.var y, .var z], .mul =>
+    if isConstBits cs (.var z) w 1 then .copyVar y
+    else if isConstBits cs (.var y) w 1 then .copyVar z
+    else if (isConstBits cs (.var z) w 0 || isConstBits cs (.var y) w 0) && ty.width == w then
+      .foldLit (.lit (.scalar 0)) (.bits w 0#w)
+    else .keep
+  | [.var y, .var z], .land =>
+    if y == z then .copyVar y
+    else if (isConstBits cs (.var z) w 0 || isConstBits cs (.var y) w 0) && ty.width == w then
+      .foldLit (.lit (.scalar 0)) (.bits w 0#w)
+    else .keep
+  | [.var y, .var z], .lor =>
+    if y == z || isConstBits cs (.var z) w 0 then .copyVar y
+    else if isConstBits cs (.var y) w 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], .xor =>
+    if y == z && ty.width == w then .foldLit (.lit (.scalar 0)) (.bits w 0#w)
+    else if isConstBits cs (.var z) w 0 then .copyVar y
+    else if isConstBits cs (.var y) w 0 then .copyVar z
+    else .keep
+  | [.var y, .var z], .decEq | [.var y, .var z], .decLe =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
+  | [.var y, .var z], .decLt =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
+  | _, _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `UIntN.*` / `USize.*` primitives. -/
 private def simpUintPrim (ty : LcTy) (w : Nat) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
-  match args with
-  | [.var y, .var z] =>
-    if op == "add" then
-      if isConstBits cs (.var z) w 0 then .copyVar y
-      else if isConstBits cs (.var y) w 0 then .copyVar z
-      else .keep
-    else if op == "sub" then
-      if y == z && ty.width == w then .foldLit (.lit (.scalar 0)) (.bits w 0#w)
-      else if isConstBits cs (.var z) w 0 then .copyVar y
-      else .keep
-    else if op == "mul" then
-      if isConstBits cs (.var z) w 1 then .copyVar y
-      else if isConstBits cs (.var y) w 1 then .copyVar z
-      else if (isConstBits cs (.var z) w 0 || isConstBits cs (.var y) w 0) && ty.width == w then
-        .foldLit (.lit (.scalar 0)) (.bits w 0#w)
-      else .keep
-    else if op == "land" then
-      if y == z then .copyVar y
-      else if (isConstBits cs (.var z) w 0 || isConstBits cs (.var y) w 0) && ty.width == w then
-        .foldLit (.lit (.scalar 0)) (.bits w 0#w)
-      else .keep
-    else if op == "lor" then
-      if y == z || isConstBits cs (.var z) w 0 then .copyVar y
-      else if isConstBits cs (.var y) w 0 then .copyVar z
-      else .keep
-    else if op == "xor" then
-      if y == z && ty.width == w then .foldLit (.lit (.scalar 0)) (.bits w 0#w)
-      else if isConstBits cs (.var z) w 0 then .copyVar y
-      else if isConstBits cs (.var y) w 0 then .copyVar z
-      else .keep
-    else if op == "decEq" || op == "beq" || op == "decLe" || op == "ble" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
-    else if op == "decLt" || op == "blt" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
-    else .keep
-  | _ => .keep
+  match parseUintOp? op with
+  | some tag => simpUintOpPrim ty w tag args cs
+  | none => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `Int.*` primitives. -/
 private def simpIntPrim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
-  match args with
-  | [.var y, .var z] =>
-    if op == "add" then
-      if isConstInt cs (.var z) 0 then .copyVar y
-      else if isConstInt cs (.var y) 0 then .copyVar z
-      else .keep
-    else if op == "sub" then
-      if isConstInt cs (.var z) 0 then .copyVar y else .keep
-    else if op == "mul" then
-      if isConstInt cs (.var z) 1 then .copyVar y
-      else if isConstInt cs (.var y) 1 then .copyVar z
-      else .keep
-    else if op == "decEq" || op == "decLe" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
-    else if op == "decLt" then
-      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
+  match args, parseIntOp? op with
+  | [.var y, .var z], some .add =>
+    if isConstInt cs (.var z) 0 then .copyVar y
+    else if isConstInt cs (.var y) 0 then .copyVar z
     else .keep
-  | _ => .keep
+  | [.var y, .var z], some .sub =>
+    if isConstInt cs (.var z) 0 then .copyVar y else .keep
+  | [.var y, .var z], some .mul =>
+    if isConstInt cs (.var z) 1 then .copyVar y
+    else if isConstInt cs (.var y) 1 then .copyVar z
+    else .keep
+  | [.var y, .var z], some .decEq | [.var y, .var z], some .decLe =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
+  | [.var y, .var z], some .decLt =>
+    if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
+  | _, _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `Int64.*` primitives. -/
 private def simpInt64Prim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
-  if op == "decEq" || op == "decLe" then
+  match parseInt64Op? op with
+  | some .decEq | some .decLe =>
     match args with
     | [.var y, .var z] =>
       if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
     | _ => .keep
-  else if op == "decLt" then
+  | some .decLt =>
     match args with
     | [.var y, .var z] =>
       if y == z && ty.width == 8 then .foldLit (.lit (.scalar 0)) (PVal.bool false) else .keep
     | _ => .keep
-  else if op == "add" || op == "sub" || op == "mul" ||
-      op == "land" || op == "lor" || op == "xor" then
-    simpUintPrim ty 64 op args cs
-  else .keep
+  | some tag =>
+    match tag.toUintOp? with
+    | some utag => simpUintOpPrim ty 64 utag args cs
+    | none => .keep
+  | none => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `String.*` primitives. -/
 private def simpStringPrim (ty : LcTy) (rest : List String) (args : List LcArg)
@@ -502,37 +505,27 @@ private def simpStringPrim (ty : LcTy) (rest : List String) (args : List LcArg)
 /-- Algebraic, identity, and reflexive simplifications for all built-in `primP` primitives. -/
 private def simpPrimAlg (ty : LcTy) (f : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
-  match splitDot f with
-  | p1 :: rest1 =>
-    if p1 == "String" then simpStringPrim ty rest1 args cs
-    else match rest1 with
-      | [op] =>
-        if p1 == "Nat" then simpNatPrim ty op args cs
-        else if p1 == "Int" then simpIntPrim ty op args cs
-        else if p1 == "Int64" then simpInt64Prim ty op args cs
-        else if p1 == "Float" then
-          if op == "toBits" || op == "ofBits" || op == "toModel" || op == "ofModel" then
-            match args with | [.var y] => .copyVar y | _ => .keep
-          else .keep
-        else if p1 == "Array" then
-          if op == "propagateMark" then
-            match args with | [_, _, _, .var y] => .copyVar y | _ => .keep
-          else .keep
-        else if p1 == "ByteArray" then
-          if op == "propagateMark" then
-            match args with | [_, .var y] => .copyVar y | _ => .keep
-          else if op == "beq" || op == "decEq" then
-            match args with
-            | [.var y, .var z] =>
-              if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true)
-              else .keep
-            | _ => .keep
-          else .keep
-        else match uintWidth? p1 with
-          | some w => simpUintPrim ty w op args cs
-          | none => .keep
-      | _ => .keep
-  | [] => .keep
+  match classifyPrim f with
+  | some (.string rest) => simpStringPrim ty rest args cs
+  | some (.nat op) => simpNatPrim ty op args cs
+  | some (.int op) => simpIntPrim ty op args cs
+  | some (.int64 op) => simpInt64Prim ty op args cs
+  | some (.float op) =>
+    match parseFloatOp? op, args with
+    | some .idCast, [.var y] => .copyVar y
+    | _, _ => .keep
+  | some (.array op) =>
+    match parseArrayOp? op, args with
+    | some .propagateMark, [_, _, _, .var y] => .copyVar y
+    | _, _ => .keep
+  | some (.byteArray op) =>
+    match parseByteArrayOp? op, args with
+    | some .propagateMark, [_, .var y] => .copyVar y
+    | some .decEq, [.var y, .var z] =>
+      if y == z && ty.width == 8 then .foldLit (.lit (.scalar 1)) (PVal.bool true) else .keep
+    | _, _ => .keep
+  | some (.uint w op) => simpUintPrim ty w op args cs
+  | _ => .keep
 
 /-- Top-level single-expression value simplifier on an already-substituted `LcVal`. -/
 private def simpVal (ty : LcTy) (v : LcVal) (cs : List (Nat × PVal))
@@ -684,6 +677,47 @@ private theorem isConstBits_eq {cs : List (Nat × PVal)} {ρ : PValEnv} {y w n :
     v = .bits w (BitVec.ofNat w n) := by
   have h0 := isConstBits_sound hc h; dsimp only [PValEnv.evalArg] at h0; simp [hρ] at h0; exact h0
 
+private theorem toBits_eq {w : Nat} {v : PVal} {bv : BitVec w} (h : v.toBits? w = some bv) :
+    v = .bits w bv := by
+  cases v <;> try cases h
+  rename_i m x; dsimp only [PVal.toBits?] at h
+  by_cases hm : m = w
+  · subst hm; rw [dite_eq_left rfl] at h; cases h; rfl
+  · rw [dite_eq_right hm] at h; cases h
+
+private theorem toBits2_inv {w : Nat} {va vb : PVal} {f : BitVec w → BitVec w → PVal} {r : PVal}
+    (h : (match va.toBits? w, vb.toBits? w with
+          | some av, some bv => some (f av bv) | _, _ => none) = some r) :
+    ∃ av bv, va = .bits w av ∧ vb = .bits w bv ∧ f av bv = r := by
+  cases ha : va.toBits? w <;> rw [ha] at h; · cases h
+  cases hb : vb.toBits? w <;> rw [hb] at h; · cases h
+  exact ⟨_, _, toBits_eq ha, toBits_eq hb, Option.some.inj h⟩
+
+private theorem isConstBits_bv {cs : List (Nat × PVal)} {ρ : PValEnv} {y w n : Nat}
+    {av : BitVec w} (hc : ConstOk cs ρ) (h : isConstBits cs (.var y) w n = true)
+    (hρ : ρ y = some (.bits w av)) : av = BitVec.ofNat w n := by
+  have ht := congrArg (·.toBits? w) (isConstBits_eq hc h hρ)
+  simp only [PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht
+
+private theorem same_bits {ρ : PValEnv} {y z w : Nat} {av bv : BitVec w}
+    (ha : ρ y = some (.bits w av)) (hb : ρ z = some (.bits w bv)) (hyz : (y == z) = true) :
+    bv = av := by
+  rcases beq_iff_eq.mp hyz with rfl
+  have ht := congrArg (Option.bind · (·.toBits? w)) (ha.symm.trans hb)
+  simp only [Option.bind_some, PVal.toBits?, ↓reduceDIte, Option.some.injEq] at ht; exact ht.symm
+
+private theorem primNatOpP_two_inv {tag : NatPrimOp} {va vb r : PVal}
+    (hr : primNatOpP tag [va, vb] = some r) : ∃ a b, va = .nat a ∧ vb = .nat b := by
+  rcases va with _ | _ | a | _ <;> try (cases tag <;> cases hr; done)
+  rcases vb with _ | _ | b | _ <;> try (cases tag <;> cases hr; done)
+  exact ⟨a, b, rfl, rfl⟩
+
+private theorem primIntOpP_two_inv {tag : IntPrimOp} {va vb r : PVal}
+    (hr : primIntOpP tag [va, vb] = some r) : ∃ a b, va = .int a ∧ vb = .int b := by
+  rcases va with _ | _ | _ | a | _ <;> try (cases tag <;> cases hr; done)
+  rcases vb with _ | _ | _ | b | _ <;> try (cases tag <;> cases hr; done)
+  exact ⟨a, b, rfl, rfl⟩
+
 private theorem simpNatPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primNatP op vs = some r) :
@@ -692,169 +726,205 @@ private theorem simpNatPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args
   | [.var y, .var z] =>
     obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
     dsimp only [PValEnv.evalArg] at ha hb
-    have same : y = z → vb = va := fun h => by
-      subst h; rw [ha, Option.some.injEq] at hb; exact hb.symm
-    dsimp only [simpNatPrim]
-    by_cases h_add : op = "add"
-    · subst h_add; simp only [beq_self_eq_true, ↓reduceIte]
-      by_cases hz : isConstNat cs (.var z) 0 = true
-      · rw [ite_eq_left hz]; rw [isConstNat_eq hc hz hb] at hr
-        rwa [primNatP_right_id (by simp) hr]
-      · rw [ite_eq_right hz]
-        by_cases hy : isConstNat cs (.var y) 0 = true
-        · rw [ite_eq_left hy]; rw [isConstNat_eq hc hy ha] at hr
-          rwa [primNatP_left_id (by simp) hr]
-        · rw [ite_eq_right hy]; trivial
-    · rw [ite_eq_right (by simp [h_add])]
-      by_cases h_sub : op = "sub"
-      · subst h_sub; simp only [beq_self_eq_true, ↓reduceIte]
-        by_cases hc1 : (y == z || isConstNat cs (.var y) 0) = true
+    unfold primNatP at hr; dsimp only [simpNatPrim]
+    cases ht : parseNatOp? op with
+    | none => rw [ht] at hr; cases hr
+    | some tag =>
+      rw [ht] at hr; dsimp only [Option.bind] at hr
+      obtain ⟨a, b, rfl, rfl⟩ := primNatOpP_two_inv hr
+      have same (hyz : (y == z) = true) : b = a := by
+        rcases beq_iff_eq.mp hyz with rfl; cases ha.symm.trans hb; rfl
+      cases tag <;> dsimp only [primNatOpP] at hr ⊢ <;>
+        first | cases hr | (injection hr with hr; subst hr)
+      · by_cases hz : isConstNat cs (.var z) 0 = true
+        · rw [ite_eq_left hz]; cases isConstNat_eq hc hz hb; rwa [Nat.add_zero]
+        · rw [ite_eq_right hz]
+          by_cases hy : isConstNat cs (.var y) 0 = true
+          · rw [ite_eq_left hy]; cases isConstNat_eq hc hy ha; rwa [Nat.zero_add]
+          · rw [ite_eq_right hy]; trivial
+      · by_cases hc1 : (y == z || isConstNat cs (.var y) 0) = true
         · rw [ite_eq_left hc1]
           rcases Bool.or_eq_true _ _ |>.mp hc1 with hyz | hy0
-          · rw [same (beq_iff_eq.mp hyz)] at hr
-            rw [(primNatP_diag hr).2.1 (Or.inl rfl)]; exact foldLit_nat_ok
-          · rw [primNatP_absorb (Or.inl ⟨isConstNat_eq hc hy0 ha, Or.inl rfl⟩) hr]
-            exact foldLit_nat_ok
+          · rw [same hyz, Nat.sub_self]; exact foldLit_nat_ok
+          · cases isConstNat_eq hc hy0 ha; rw [Nat.zero_sub]; exact foldLit_nat_ok
         · rw [ite_eq_right hc1]
           by_cases hz : isConstNat cs (.var z) 0 = true
-          · rw [ite_eq_left hz]; rw [isConstNat_eq hc hz hb] at hr
-            rwa [primNatP_right_id (by simp) hr]
+          · rw [ite_eq_left hz]; cases isConstNat_eq hc hz hb; rwa [Nat.sub_zero]
           · rw [ite_eq_right hz]; trivial
-      · rw [ite_eq_right (by simp [h_sub])]
-        by_cases h_mul : op = "mul"
-        · subst h_mul; simp only [beq_self_eq_true, ↓reduceIte]
+      · by_cases hz1 : isConstNat cs (.var z) 1 = true
+        · rw [ite_eq_left hz1]; cases isConstNat_eq hc hz1 hb; rwa [Nat.mul_one]
+        · rw [ite_eq_right hz1]
+          by_cases hy1 : isConstNat cs (.var y) 1 = true
+          · rw [ite_eq_left hy1]; cases isConstNat_eq hc hy1 ha; rwa [Nat.one_mul]
+          · rw [ite_eq_right hy1]
+            by_cases h0 : (isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0) = true
+            · rw [ite_eq_left h0]
+              rcases Bool.or_eq_true _ _ |>.mp h0 with hz0 | hy0
+              · cases isConstNat_eq hc hz0 hb; rw [Nat.mul_zero]; exact foldLit_nat_ok
+              · cases isConstNat_eq hc hy0 ha; rw [Nat.zero_mul]; exact foldLit_nat_ok
+            · rw [ite_eq_right h0]; trivial
+      · by_cases hz1 : isConstNat cs (.var z) 1 = true
+        · rw [ite_eq_left hz1]; cases isConstNat_eq hc hz1 hb; rwa [Nat.div_one]
+        · rw [ite_eq_right hz1]; trivial
+      · by_cases hz1 : isConstNat cs (.var z) 1 = true
+        · rw [ite_eq_left hz1]; cases isConstNat_eq hc hz1 hb; rw [Nat.mod_one]
+          exact foldLit_nat_ok
+        · rw [ite_eq_right hz1]; trivial
+      · by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz, beq_self_eq_true]; exact foldLit_bool_ok (beq_iff_eq.mp hw) true
+        · rw [ite_eq_right hcnd]; trivial
+      · by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz]; simp only [Nat.lt_irrefl, decide_false]
+          exact foldLit_bool_ok (beq_iff_eq.mp hw) false
+        · rw [ite_eq_right hcnd]; trivial
+      · by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz]; simp only [Nat.le_refl, decide_true]
+          exact foldLit_bool_ok (beq_iff_eq.mp hw) true
+        · rw [ite_eq_right hcnd]; trivial
+      · by_cases hz0 : isConstNat cs (.var z) 0 = true
+        · rw [ite_eq_left hz0]; cases isConstNat_eq hc hz0 hb; rwa [Nat.shiftRight_zero]
+        · rw [ite_eq_right hz0]; trivial
+      · by_cases hz0 : isConstNat cs (.var z) 0 = true
+        · rw [ite_eq_left hz0]; cases isConstNat_eq hc hz0 hb; rwa [Nat.shiftLeft_zero]
+        · rw [ite_eq_right hz0]; trivial
+      · by_cases hyz : (y == z) = true
+        · rw [ite_eq_left hyz, same hyz, Nat.and_self]; exact ha
+        · rw [ite_eq_right hyz]
+          by_cases h0 : (isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0) = true
+          · rw [ite_eq_left h0]
+            rcases Bool.or_eq_true _ _ |>.mp h0 with hz0 | hy0
+            · cases isConstNat_eq hc hz0 hb; rw [Nat.and_zero]; exact foldLit_nat_ok
+            · cases isConstNat_eq hc hy0 ha; rw [Nat.zero_and]; exact foldLit_nat_ok
+          · rw [ite_eq_right h0]; trivial
+      · by_cases hc1 : (y == z || isConstNat cs (.var z) 0) = true
+        · rw [ite_eq_left hc1]
+          rcases Bool.or_eq_true _ _ |>.mp hc1 with hyz | hz0
+          · rw [same hyz, Nat.or_self]; exact ha
+          · cases isConstNat_eq hc hz0 hb; rwa [Nat.or_zero]
+        · rw [ite_eq_right hc1]
+          by_cases hy0 : isConstNat cs (.var y) 0 = true
+          · rw [ite_eq_left hy0]; cases isConstNat_eq hc hy0 ha; rwa [Nat.zero_or]
+          · rw [ite_eq_right hy0]; trivial
+      · by_cases hyz : (y == z) = true
+        · rw [ite_eq_left hyz, same hyz, Nat.xor_self]; exact foldLit_nat_ok
+        · rw [ite_eq_right hyz]
+          by_cases hz0 : isConstNat cs (.var z) 0 = true
+          · rw [ite_eq_left hz0]; cases isConstNat_eq hc hz0 hb; rwa [Nat.xor_zero]
+          · rw [ite_eq_right hz0]
+            by_cases hy0 : isConstNat cs (.var y) 0 = true
+            · rw [ite_eq_left hy0]; cases isConstNat_eq hc hy0 ha; rwa [Nat.zero_xor]
+            · rw [ite_eq_right hy0]; trivial
+      · by_cases hz0 : isConstNat cs (.var z) 0 = true
+        · rw [ite_eq_left hz0]; cases isConstNat_eq hc hz0 hb; rw [Nat.pow_zero]
+          exact foldLit_nat_ok
+        · rw [ite_eq_right hz0]
           by_cases hz1 : isConstNat cs (.var z) 1 = true
-          · rw [ite_eq_left hz1]; rw [isConstNat_eq hc hz1 hb] at hr
-            rwa [primNatP_right_id (by simp) hr]
-          · rw [ite_eq_right hz1]
-            by_cases hy1 : isConstNat cs (.var y) 1 = true
-            · rw [ite_eq_left hy1]; rw [isConstNat_eq hc hy1 ha] at hr
-              rwa [primNatP_left_id (by simp) hr]
-            · rw [ite_eq_right hy1]
-              by_cases h0 : (isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0) = true
-              · rw [ite_eq_left h0]
-                rcases Bool.or_eq_true _ _ |>.mp h0 with hz0 | hy0
-                · rw [primNatP_absorb (Or.inr (Or.inl ⟨isConstNat_eq hc hz0 hb, Or.inl rfl⟩)) hr]
-                  exact foldLit_nat_ok
-                · rw [primNatP_absorb (Or.inl ⟨isConstNat_eq hc hy0 ha, Or.inr (Or.inl rfl)⟩) hr]
-                  exact foldLit_nat_ok
-              · rw [ite_eq_right h0]; trivial
-        · rw [ite_eq_right (by simp [h_mul])]
-          by_cases h_div : op = "div"
-          · subst h_div; simp only [beq_self_eq_true, ↓reduceIte]
-            by_cases hz1 : isConstNat cs (.var z) 1 = true
-            · rw [ite_eq_left hz1]; rw [isConstNat_eq hc hz1 hb] at hr
-              rwa [primNatP_right_id (by simp) hr]
-            · rw [ite_eq_right hz1]; trivial
-          · rw [ite_eq_right (by simp [h_div])]
-            by_cases h_mod : op = "mod"
-            · subst h_mod; simp only [beq_self_eq_true, ↓reduceIte]
-              by_cases hz1 : isConstNat cs (.var z) 1 = true
-              · rw [ite_eq_left hz1]
-                rw [primNatP_absorb (Or.inr (Or.inr ⟨isConstNat_eq hc hz1 hb, rfl⟩)) hr]
-                exact foldLit_nat_ok
-              · rw [ite_eq_right hz1]; trivial
-            · rw [ite_eq_right (by simp [h_mod])]
-              by_cases h_sh : (op == "shiftLeft" || op == "shiftRight") = true
-              · rw [ite_eq_left h_sh]
-                by_cases hz0 : isConstNat cs (.var z) 0 = true
-                · rw [ite_eq_left hz0]; rw [isConstNat_eq hc hz0 hb] at hr
-                  simp only [Bool.or_eq_true, beq_iff_eq] at h_sh
-                  rwa [primNatP_right_id (Or.inl ⟨rfl, by rcases h_sh with rfl | rfl <;> simp⟩) hr]
-                · rw [ite_eq_right hz0]; trivial
-              · rw [ite_eq_right h_sh]
-                by_cases h_and : op = "land"
-                · subst h_and; simp only [beq_self_eq_true, ↓reduceIte]
-                  by_cases hyz : (y == z) = true
-                  · rw [ite_eq_left hyz]; rw [same (beq_iff_eq.mp hyz)] at hr
-                    rwa [(primNatP_diag hr).1 (Or.inl rfl)]
-                  · rw [ite_eq_right hyz]
-                    by_cases h0 : (isConstNat cs (.var z) 0 || isConstNat cs (.var y) 0) = true
-                    · rw [ite_eq_left h0]
-                      rcases Bool.or_eq_true _ _ |>.mp h0 with hz0 | hy0
-                      · rw [primNatP_absorb
-                          (Or.inr (Or.inl ⟨isConstNat_eq hc hz0 hb, Or.inr rfl⟩)) hr]
-                        exact foldLit_nat_ok
-                      · rw [primNatP_absorb
-                          (Or.inl ⟨isConstNat_eq hc hy0 ha, Or.inr (Or.inr rfl)⟩) hr]
-                        exact foldLit_nat_ok
-                    · rw [ite_eq_right h0]; trivial
-                · rw [ite_eq_right (by simp [h_and])]
-                  by_cases h_or : op = "lor"
-                  · subst h_or; simp only [beq_self_eq_true, ↓reduceIte]
-                    by_cases hc1 : (y == z || isConstNat cs (.var z) 0) = true
-                    · rw [ite_eq_left hc1]
-                      rcases Bool.or_eq_true _ _ |>.mp hc1 with hyz | hz0
-                      · rw [same (beq_iff_eq.mp hyz)] at hr
-                        rwa [(primNatP_diag hr).1 (Or.inr rfl)]
-                      · rw [isConstNat_eq hc hz0 hb] at hr
-                        rwa [primNatP_right_id (by simp) hr]
-                    · rw [ite_eq_right hc1]
-                      by_cases hy0 : isConstNat cs (.var y) 0 = true
-                      · rw [ite_eq_left hy0]; rw [isConstNat_eq hc hy0 ha] at hr
-                        rwa [primNatP_left_id (by simp) hr]
-                      · rw [ite_eq_right hy0]; trivial
-                  · rw [ite_eq_right (by simp [h_or])]
-                    by_cases h_xor : op = "xor"
-                    · subst h_xor; simp only [beq_self_eq_true, ↓reduceIte]
-                      by_cases hyz : (y == z) = true
-                      · rw [ite_eq_left hyz]; rw [same (beq_iff_eq.mp hyz)] at hr
-                        rw [(primNatP_diag hr).2.1 (Or.inr rfl)]; exact foldLit_nat_ok
-                      · rw [ite_eq_right hyz]
-                        by_cases hz0 : isConstNat cs (.var z) 0 = true
-                        · rw [ite_eq_left hz0]; rw [isConstNat_eq hc hz0 hb] at hr
-                          rwa [primNatP_right_id (by simp) hr]
-                        · rw [ite_eq_right hz0]
-                          by_cases hy0 : isConstNat cs (.var y) 0 = true
-                          · rw [ite_eq_left hy0]; rw [isConstNat_eq hc hy0 ha] at hr
-                            rwa [primNatP_left_id (by simp) hr]
-                          · rw [ite_eq_right hy0]; trivial
-                    · rw [ite_eq_right (by simp [h_xor])]
-                      by_cases h_pow : op = "pow"
-                      · subst h_pow; simp only [beq_self_eq_true, ↓reduceIte]
-                        by_cases hz0 : isConstNat cs (.var z) 0 = true
-                        · rw [ite_eq_left hz0]; rw [isConstNat_eq hc hz0 hb] at hr
-                          rw [primNatP_pow_zero hr]; exact foldLit_nat_ok
-                        · rw [ite_eq_right hz0]
-                          by_cases hz1 : isConstNat cs (.var z) 1 = true
-                          · rw [ite_eq_left hz1]; rw [isConstNat_eq hc hz1 hb] at hr
-                            rwa [primNatP_right_id (by simp) hr]
-                          · rw [ite_eq_right hz1]; trivial
-                      · rw [ite_eq_right (by simp [h_pow])]
-                        by_cases h_gcd : op = "gcd"
-                        · subst h_gcd; simp only [beq_self_eq_true, ↓reduceIte]
-                          by_cases hz0 : isConstNat cs (.var z) 0 = true
-                          · rw [ite_eq_left hz0]; rw [isConstNat_eq hc hz0 hb] at hr
-                            rwa [primNatP_right_id (by simp) hr]
-                          · rw [ite_eq_right hz0]
-                            by_cases hy0 : isConstNat cs (.var y) 0 = true
-                            · rw [ite_eq_left hy0]; rw [isConstNat_eq hc hy0 ha] at hr
-                              rwa [primNatP_left_id (by simp) hr]
-                            · rw [ite_eq_right hy0]; trivial
-                        · rw [ite_eq_right (by simp [h_gcd])]
-                          by_cases h_eq : (op == "decEq" || op == "beq" ||
-                              op == "decLe" || op == "ble") = true
-                          · rw [ite_eq_left h_eq]
-                            by_cases hcnd : (y == z && ty.width == 8) = true
-                            · rw [ite_eq_left hcnd]
-                              simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
-                              rw [same hcnd.1] at hr
-                              rw [(primNatP_diag hr).2.2.1
-                                (by rcases h_eq with ((rfl | rfl) | rfl) | rfl <;> simp)]
-                              exact foldLit_bool_ok hcnd.2 true
-                            · rw [ite_eq_right hcnd]; trivial
-                          · rw [ite_eq_right h_eq]
-                            by_cases h_lt : (op == "decLt" || op == "blt") = true
-                            · rw [ite_eq_left h_lt]
-                              by_cases hcnd : (y == z && ty.width == 8) = true
-                              · rw [ite_eq_left hcnd]
-                                simp only [Bool.and_eq_true, Bool.or_eq_true,
-                                  beq_iff_eq] at hcnd h_lt
-                                rw [same hcnd.1] at hr
-                                rw [(primNatP_diag hr).2.2.2 h_lt]
-                                exact foldLit_bool_ok hcnd.2 false
-                              · rw [ite_eq_right hcnd]; trivial
-                            · rw [ite_eq_right h_lt]; trivial
+          · rw [ite_eq_left hz1]; cases isConstNat_eq hc hz1 hb; rwa [Nat.pow_one]
+          · rw [ite_eq_right hz1]; trivial
+      · by_cases hz0 : isConstNat cs (.var z) 0 = true
+        · rw [ite_eq_left hz0]; cases isConstNat_eq hc hz0 hb; rwa [Nat.gcd_zero_right]
+        · rw [ite_eq_right hz0]
+          by_cases hy0 : isConstNat cs (.var y) 0 = true
+          · rw [ite_eq_left hy0]; cases isConstNat_eq hc hy0 ha; rwa [Nat.gcd_zero_left]
+          · rw [ite_eq_right hy0]; trivial
+  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
+  | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
+
+private theorem simpUintOpPrim_sound {ρ : PValEnv} {ty : LcTy} {w : Nat} {tag : UintPrimOp}
+    {args : List LcArg} {cs : List (Nat × PVal)} (hc : ConstOk cs ρ)
+    {vs : List PVal} {r : PVal}
+    (hev : ρ.evalArgs args = some vs) (hr : primUintOpP w tag vs = some r) :
+    SimpActionOk ρ ty r (simpUintOpPrim ty w tag args cs) := by
+  match args with
+  | [.var y, .var z] =>
+    obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+    dsimp only [PValEnv.evalArg] at ha hb
+    cases tag <;> dsimp only [simpUintOpPrim, primUintOpP] at hr ⊢ <;> try trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hz : isConstBits cs (.var z) w 0 = true
+      · rw [ite_eq_left hz, isConstBits_bv hc hz hb]; dsimp only [SimpActionOk]; simpa using ha
+      · rw [ite_eq_right hz]
+        by_cases hy : isConstBits cs (.var y) w 0 = true
+        · rw [ite_eq_left hy, isConstBits_bv hc hy ha]; dsimp only [SimpActionOk]; simpa using hb
+        · rw [ite_eq_right hy]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hcnd : (y == z && ty.width == w) = true
+      · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+        rw [same_bits ha hb hyz, BitVec.sub_self]; exact foldLit_bits0_ok (beq_iff_eq.mp hw)
+      · rw [ite_eq_right hcnd]
+        by_cases hz : isConstBits cs (.var z) w 0 = true
+        · rw [ite_eq_left hz, isConstBits_bv hc hz hb]; dsimp only [SimpActionOk]; simpa using ha
+        · rw [ite_eq_right hz]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hz1 : isConstBits cs (.var z) w 1 = true
+      · rw [ite_eq_left hz1, isConstBits_bv hc hz1 hb]; dsimp only [SimpActionOk]; simpa using ha
+      · rw [ite_eq_right hz1]
+        by_cases hy1 : isConstBits cs (.var y) w 1 = true
+        · rw [ite_eq_left hy1, isConstBits_bv hc hy1 ha]; dsimp only [SimpActionOk]; simpa using hb
+        · rw [ite_eq_right hy1]
+          by_cases hcnd : ((isConstBits cs (.var z) w 0 ||
+              isConstBits cs (.var y) w 0) && ty.width == w) = true
+          · rw [ite_eq_left hcnd]
+            simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd
+            rcases hcnd with ⟨hz0 | hy0, hw⟩
+            · rw [isConstBits_bv hc hz0 hb]; simpa using foldLit_bits0_ok hw
+            · rw [isConstBits_bv hc hy0 ha]; simpa using foldLit_bits0_ok hw
+          · rw [ite_eq_right hcnd]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hyz : (y == z) = true
+      · rw [ite_eq_left hyz, same_bits ha hb hyz, BitVec.and_self]; exact ha
+      · rw [ite_eq_right hyz]
+        by_cases hcnd : ((isConstBits cs (.var z) w 0 ||
+            isConstBits cs (.var y) w 0) && ty.width == w) = true
+        · rw [ite_eq_left hcnd]
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd
+          rcases hcnd with ⟨hz0 | hy0, hw⟩
+          · rw [isConstBits_bv hc hz0 hb]; simpa using foldLit_bits0_ok hw
+          · rw [isConstBits_bv hc hy0 ha]; simpa using foldLit_bits0_ok hw
+        · rw [ite_eq_right hcnd]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hc1 : (y == z || isConstBits cs (.var z) w 0) = true
+      · rw [ite_eq_left hc1]
+        rcases Bool.or_eq_true _ _ |>.mp hc1 with hyz | hz0
+        · rw [same_bits ha hb hyz, BitVec.or_self]; exact ha
+        · rw [isConstBits_bv hc hz0 hb]; dsimp only [SimpActionOk]; simpa using ha
+      · rw [ite_eq_right hc1]
+        by_cases hy0 : isConstBits cs (.var y) w 0 = true
+        · rw [ite_eq_left hy0, isConstBits_bv hc hy0 ha]; dsimp only [SimpActionOk]; simpa using hb
+        · rw [ite_eq_right hy0]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hcnd : (y == z && ty.width == w) = true
+      · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+        rw [same_bits ha hb hyz, BitVec.xor_self]; exact foldLit_bits0_ok (beq_iff_eq.mp hw)
+      · rw [ite_eq_right hcnd]
+        by_cases hz0 : isConstBits cs (.var z) w 0 = true
+        · rw [ite_eq_left hz0, isConstBits_bv hc hz0 hb]; dsimp only [SimpActionOk]; simpa using ha
+        · rw [ite_eq_right hz0]
+          by_cases hy0 : isConstBits cs (.var y) w 0 = true
+          · rw [ite_eq_left hy0, isConstBits_bv hc hy0 ha]; dsimp only [SimpActionOk]
+            simpa using hb
+          · rw [ite_eq_right hy0]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+        rw [same_bits ha hb hyz, beq_self_eq_true]
+        exact foldLit_bool_ok (beq_iff_eq.mp hw) true
+      · rw [ite_eq_right hcnd]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+        rw [same_bits ha hb hyz]
+        simpa [BitVec.lt_def] using foldLit_bool_ok (beq_iff_eq.mp hw) false
+      · rw [ite_eq_right hcnd]; trivial
+    · obtain ⟨av, bv, rfl, rfl, rfl⟩ := toBits2_inv hr
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+        rw [same_bits ha hb hyz]
+        simpa [BitVec.le_def] using foldLit_bool_ok (beq_iff_eq.mp hw) true
+      · rw [ite_eq_right hcnd]; trivial
   | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
   | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
 
@@ -863,127 +933,10 @@ private theorem simpUintPrim_sound {ρ : PValEnv} {ty : LcTy} {w : Nat} {op : St
     {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primUintP w op vs = some r) :
     SimpActionOk ρ ty r (simpUintPrim ty w op args cs) := by
-  match args with
-  | [.var y, .var z] =>
-    obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-    dsimp only [PValEnv.evalArg] at ha hb
-    have same : y = z → vb = va := fun h => by
-      subst h; rw [ha, Option.some.injEq] at hb; exact hb.symm
-    dsimp only [simpUintPrim]
-    by_cases h_add : op = "add"
-    · subst h_add; simp only [beq_self_eq_true, ↓reduceIte]
-      by_cases hz : isConstBits cs (.var z) w 0 = true
-      · rw [ite_eq_left hz]; rw [isConstBits_eq hc hz hb] at hr
-        rwa [primUintP_right_id (by simp) hr]
-      · rw [ite_eq_right hz]
-        by_cases hy : isConstBits cs (.var y) w 0 = true
-        · rw [ite_eq_left hy]; rw [isConstBits_eq hc hy ha] at hr
-          rwa [primUintP_left_id (by simp) hr]
-        · rw [ite_eq_right hy]; trivial
-    · rw [ite_eq_right (by simp [h_add])]
-      by_cases h_sub : op = "sub"
-      · subst h_sub; simp only [beq_self_eq_true, ↓reduceIte]
-        by_cases hcnd : (y == z && ty.width == w) = true
-        · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
-          rw [same hcnd.1] at hr
-          rw [(primUintP_diag hr).2.1 (Or.inl rfl)]; exact foldLit_bits0_ok hcnd.2
-        · rw [ite_eq_right hcnd]
-          by_cases hz : isConstBits cs (.var z) w 0 = true
-          · rw [ite_eq_left hz]; rw [isConstBits_eq hc hz hb] at hr
-            rwa [primUintP_right_id (by simp) hr]
-          · rw [ite_eq_right hz]; trivial
-      · rw [ite_eq_right (by simp [h_sub])]
-        by_cases h_mul : op = "mul"
-        · subst h_mul; simp only [beq_self_eq_true, ↓reduceIte]
-          by_cases hz1 : isConstBits cs (.var z) w 1 = true
-          · rw [ite_eq_left hz1]; rw [isConstBits_eq hc hz1 hb] at hr
-            rwa [primUintP_right_id (by simp) hr]
-          · rw [ite_eq_right hz1]
-            by_cases hy1 : isConstBits cs (.var y) w 1 = true
-            · rw [ite_eq_left hy1]; rw [isConstBits_eq hc hy1 ha] at hr
-              rwa [primUintP_left_id (by simp) hr]
-            · rw [ite_eq_right hy1]
-              by_cases hcnd : ((isConstBits cs (.var z) w 0 ||
-                  isConstBits cs (.var y) w 0) && ty.width == w) = true
-              · rw [ite_eq_left hcnd]
-                simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd
-                rcases hcnd with ⟨hz0 | hy0, hw⟩
-                · rw [primUintP_absorb_zero ⟨Or.inr (isConstBits_eq hc hz0 hb), Or.inl rfl⟩ hr]
-                  exact foldLit_bits0_ok hw
-                · rw [primUintP_absorb_zero ⟨Or.inl (isConstBits_eq hc hy0 ha), Or.inl rfl⟩ hr]
-                  exact foldLit_bits0_ok hw
-              · rw [ite_eq_right hcnd]; trivial
-        · rw [ite_eq_right (by simp [h_mul])]
-          by_cases h_and : op = "land"
-          · subst h_and; simp only [beq_self_eq_true, ↓reduceIte]
-            by_cases hyz : (y == z) = true
-            · rw [ite_eq_left hyz]; rw [same (beq_iff_eq.mp hyz)] at hr
-              rwa [(primUintP_diag hr).1 (Or.inl rfl)]
-            · rw [ite_eq_right hyz]
-              by_cases hcnd : ((isConstBits cs (.var z) w 0 ||
-                  isConstBits cs (.var y) w 0) && ty.width == w) = true
-              · rw [ite_eq_left hcnd]
-                simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd
-                rcases hcnd with ⟨hz0 | hy0, hw⟩
-                · rw [primUintP_absorb_zero ⟨Or.inr (isConstBits_eq hc hz0 hb), Or.inr rfl⟩ hr]
-                  exact foldLit_bits0_ok hw
-                · rw [primUintP_absorb_zero ⟨Or.inl (isConstBits_eq hc hy0 ha), Or.inr rfl⟩ hr]
-                  exact foldLit_bits0_ok hw
-              · rw [ite_eq_right hcnd]; trivial
-          · rw [ite_eq_right (by simp [h_and])]
-            by_cases h_or : op = "lor"
-            · subst h_or; simp only [beq_self_eq_true, ↓reduceIte]
-              by_cases hc1 : (y == z || isConstBits cs (.var z) w 0) = true
-              · rw [ite_eq_left hc1]
-                rcases Bool.or_eq_true _ _ |>.mp hc1 with hyz | hz0
-                · rw [same (beq_iff_eq.mp hyz)] at hr; rwa [(primUintP_diag hr).1 (Or.inr rfl)]
-                · rw [isConstBits_eq hc hz0 hb] at hr; rwa [primUintP_right_id (by simp) hr]
-              · rw [ite_eq_right hc1]
-                by_cases hy0 : isConstBits cs (.var y) w 0 = true
-                · rw [ite_eq_left hy0]; rw [isConstBits_eq hc hy0 ha] at hr
-                  rwa [primUintP_left_id (by simp) hr]
-                · rw [ite_eq_right hy0]; trivial
-            · rw [ite_eq_right (by simp [h_or])]
-              by_cases h_xor : op = "xor"
-              · subst h_xor; simp only [beq_self_eq_true, ↓reduceIte]
-                by_cases hcnd : (y == z && ty.width == w) = true
-                · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
-                  rw [same hcnd.1] at hr
-                  rw [(primUintP_diag hr).2.1 (Or.inr rfl)]; exact foldLit_bits0_ok hcnd.2
-                · rw [ite_eq_right hcnd]
-                  by_cases hz0 : isConstBits cs (.var z) w 0 = true
-                  · rw [ite_eq_left hz0]; rw [isConstBits_eq hc hz0 hb] at hr
-                    rwa [primUintP_right_id (by simp) hr]
-                  · rw [ite_eq_right hz0]
-                    by_cases hy0 : isConstBits cs (.var y) w 0 = true
-                    · rw [ite_eq_left hy0]; rw [isConstBits_eq hc hy0 ha] at hr
-                      rwa [primUintP_left_id (by simp) hr]
-                    · rw [ite_eq_right hy0]; trivial
-              · rw [ite_eq_right (by simp [h_xor])]
-                by_cases h_eq : (op == "decEq" || op == "beq" ||
-                    op == "decLe" || op == "ble") = true
-                · rw [ite_eq_left h_eq]
-                  by_cases hcnd : (y == z && ty.width == 8) = true
-                  · rw [ite_eq_left hcnd]
-                    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
-                    rw [same hcnd.1] at hr
-                    rw [(primUintP_diag hr).2.2.1
-                      (by rcases h_eq with ((rfl | rfl) | rfl) | rfl <;> simp)]
-                    exact foldLit_bool_ok hcnd.2 true
-                  · rw [ite_eq_right hcnd]; trivial
-                · rw [ite_eq_right h_eq]
-                  by_cases h_lt : (op == "decLt" || op == "blt") = true
-                  · rw [ite_eq_left h_lt]
-                    by_cases hcnd : (y == z && ty.width == 8) = true
-                    · rw [ite_eq_left hcnd]
-                      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_lt
-                      rw [same hcnd.1] at hr
-                      rw [(primUintP_diag hr).2.2.2 h_lt]
-                      exact foldLit_bool_ok hcnd.2 false
-                    · rw [ite_eq_right hcnd]; trivial
-                  · rw [ite_eq_right h_lt]; trivial
-  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
-  | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
+  unfold primUintP at hr; dsimp only [simpUintPrim]
+  cases ht : parseUintOp? op with
+  | none => rw [ht] at hr; cases hr
+  | some tag => rw [ht] at hr; exact simpUintOpPrim_sound hc hev hr
 
 private theorem simpIntPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
@@ -993,55 +946,50 @@ private theorem simpIntPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args
   | [.var y, .var z] =>
     obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
     dsimp only [PValEnv.evalArg] at ha hb
-    have same : y = z → vb = va := fun h => by
-      subst h; rw [ha, Option.some.injEq] at hb; exact hb.symm
-    dsimp only [simpIntPrim]
-    by_cases h_add : op = "add"
-    · subst h_add; simp only [beq_self_eq_true, ↓reduceIte]
-      by_cases hz : isConstInt cs (.var z) 0 = true
-      · rw [ite_eq_left hz]; rw [isConstInt_eq hc hz hb] at hr
-        rwa [primIntP_right_id (by simp) hr]
-      · rw [ite_eq_right hz]
-        by_cases hy : isConstInt cs (.var y) 0 = true
-        · rw [ite_eq_left hy]; rw [isConstInt_eq hc hy ha] at hr
-          rwa [primIntP_left_id (by simp) hr]
-        · rw [ite_eq_right hy]; trivial
-    · rw [ite_eq_right (by simp [h_add])]
-      by_cases h_sub : op = "sub"
-      · subst h_sub; simp only [beq_self_eq_true, ↓reduceIte]
+    unfold primIntP at hr; dsimp only [simpIntPrim]
+    cases ht : parseIntOp? op with
+    | none => rw [ht] at hr; cases hr
+    | some tag =>
+      rw [ht] at hr; dsimp only [Option.bind] at hr
+      obtain ⟨a, b, rfl, rfl⟩ := primIntOpP_two_inv hr
+      have same (hyz : (y == z) = true) : b = a := by
+        rcases beq_iff_eq.mp hyz with rfl; cases ha.symm.trans hb; rfl
+      cases tag <;> dsimp only [primIntOpP] at hr ⊢ <;> try trivial
+      · injection hr with hr; subst hr
         by_cases hz : isConstInt cs (.var z) 0 = true
-        · rw [ite_eq_left hz]; rw [isConstInt_eq hc hz hb] at hr
-          rwa [primIntP_right_id (by simp) hr]
+        · rw [ite_eq_left hz]; cases isConstInt_eq hc hz hb; rwa [Int.add_zero]
+        · rw [ite_eq_right hz]
+          by_cases hy : isConstInt cs (.var y) 0 = true
+          · rw [ite_eq_left hy]; cases isConstInt_eq hc hy ha; rwa [Int.zero_add]
+          · rw [ite_eq_right hy]; trivial
+      · injection hr with hr; subst hr
+        by_cases hz : isConstInt cs (.var z) 0 = true
+        · rw [ite_eq_left hz]; cases isConstInt_eq hc hz hb; rwa [Int.sub_zero]
         · rw [ite_eq_right hz]; trivial
-      · rw [ite_eq_right (by simp [h_sub])]
-        by_cases h_mul : op = "mul"
-        · subst h_mul; simp only [beq_self_eq_true, ↓reduceIte]
-          by_cases hz : isConstInt cs (.var z) 1 = true
-          · rw [ite_eq_left hz]; rw [isConstInt_eq hc hz hb] at hr
-            rwa [primIntP_right_id (by simp) hr]
-          · rw [ite_eq_right hz]
-            by_cases hy : isConstInt cs (.var y) 1 = true
-            · rw [ite_eq_left hy]; rw [isConstInt_eq hc hy ha] at hr
-              rwa [primIntP_left_id (by simp) hr]
-            · rw [ite_eq_right hy]; trivial
-        · rw [ite_eq_right (by simp [h_mul])]
-          by_cases h_eq : (op == "decEq" || op == "decLe") = true
-          · rw [ite_eq_left h_eq]
-            by_cases hcnd : (y == z && ty.width == 8) = true
-            · rw [ite_eq_left hcnd]
-              simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
-              rw [same hcnd.1] at hr; rw [(primIntP_diag hr).2.1 h_eq]
-              exact foldLit_bool_ok hcnd.2 true
-            · rw [ite_eq_right hcnd]; trivial
-          · rw [ite_eq_right h_eq]
-            by_cases h_lt : op = "decLt"
-            · subst h_lt; simp only [beq_self_eq_true, ↓reduceIte]
-              by_cases hcnd : (y == z && ty.width == 8) = true
-              · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
-                rw [same hcnd.1] at hr; rw [(primIntP_diag hr).2.2 rfl]
-                exact foldLit_bool_ok hcnd.2 false
-              · rw [ite_eq_right hcnd]; trivial
-            · rw [ite_eq_right (by simp [h_lt])]; trivial
+      · injection hr with hr; subst hr
+        by_cases hz : isConstInt cs (.var z) 1 = true
+        · rw [ite_eq_left hz]; cases isConstInt_eq hc hz hb; rwa [Int.mul_one]
+        · rw [ite_eq_right hz]
+          by_cases hy : isConstInt cs (.var y) 1 = true
+          · rw [ite_eq_left hy]; cases isConstInt_eq hc hy ha; rwa [Int.one_mul]
+          · rw [ite_eq_right hy]; trivial
+      · injection hr with hr; subst hr
+        by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz, beq_self_eq_true]; exact foldLit_bool_ok (beq_iff_eq.mp hw) true
+        · rw [ite_eq_right hcnd]; trivial
+      · injection hr with hr; subst hr
+        by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz]; simp only [Int.lt_irrefl, decide_false]
+          exact foldLit_bool_ok (beq_iff_eq.mp hw) false
+        · rw [ite_eq_right hcnd]; trivial
+      · injection hr with hr; subst hr
+        by_cases hcnd : (y == z && ty.width == 8) = true
+        · rw [ite_eq_left hcnd]; rcases Bool.and_eq_true _ _ |>.mp hcnd with ⟨hyz, hw⟩
+          rw [same hyz]; simp only [Int.le_refl, decide_true]
+          exact foldLit_bool_ok (beq_iff_eq.mp hw) true
+        · rw [ite_eq_right hcnd]; trivial
   | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
   | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
 
@@ -1049,37 +997,42 @@ private theorem simpInt64Prim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {ar
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primInt64P op vs = some r) :
     SimpActionOk ρ ty r (simpInt64Prim ty op args cs) := by
-  dsimp only [simpInt64Prim]
-  by_cases h_eq : (op == "decEq" || op == "decLe") = true
-  · rw [ite_eq_left h_eq]
-    rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
-    dsimp only
-    by_cases hcnd : (y == z && ty.width == 8) = true
-    · rw [ite_eq_left hcnd]
-      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
-      obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-      rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-      rw [(primInt64P_diag hr).1 h_eq]; exact foldLit_bool_ok hw true
-    · rw [ite_eq_right hcnd]; trivial
-  · rw [ite_eq_right h_eq]
-    by_cases h_lt : op = "decLt"
-    · subst h_lt; simp only [beq_self_eq_true, ↓reduceIte]
-      rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+  unfold primInt64P at hr; dsimp only [simpInt64Prim]
+  cases ht : parseInt64Op? op with
+  | none => rw [ht] at hr; cases hr
+  | some tag =>
+    rw [ht] at hr; dsimp only [Option.bind] at hr
+    cases tag
+    · trivial
+    · trivial
+    · rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
       dsimp only
       by_cases hcnd : (y == z && ty.width == 8) = true
       · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
         obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
         rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-        rw [(primInt64P_diag hr).2 rfl]; exact foldLit_bool_ok hw false
+        rw [(primInt64P_diag (op := "decEq") hr).1 (Or.inl rfl)]
+        exact foldLit_bool_ok hw true
       · rw [ite_eq_right hcnd]; trivial
-    · rw [ite_eq_right (by simp [h_lt])]
-      by_cases h_arith : (op == "add" || op == "sub" || op == "mul" ||
-          op == "land" || op == "lor" || op == "xor") = true
-      · rw [ite_eq_left h_arith]
-        simp only [Bool.or_eq_true, beq_iff_eq] at h_arith
-        rcases h_arith with ((((rfl | rfl) | rfl) | rfl) | rfl) | rfl <;>
-          exact simpUintPrim_sound hc hev hr
-      · rw [ite_eq_right h_arith]; trivial
+    · rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+      dsimp only
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
+        obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+        rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+        rw [(primInt64P_diag (op := "decLt") hr).2 rfl]
+        exact foldLit_bool_ok hw false
+      · rw [ite_eq_right hcnd]; trivial
+    · rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+      dsimp only
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
+        obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+        rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+        rw [(primInt64P_diag (op := "decLe") hr).1 (Or.inr rfl)]
+        exact foldLit_bool_ok hw true
+      · rw [ite_eq_right hcnd]; trivial
+    all_goals exact simpUintOpPrim_sound hc hev hr
 
 private theorem simpStringPrim_sound {ρ : PValEnv} {ty : LcTy} {rest : List String}
     {args : List LcArg} {cs : List (Nat × PVal)} (hc : ConstOk cs ρ)
@@ -1122,123 +1075,58 @@ private theorem simpStringPrim_sound {ρ : PValEnv} {ty : LcTy} {rest : List Str
         · rw [ite_eq_right (by simp [heq])]; trivial
   | [] | _ :: _ :: _ => trivial
 
-private theorem dite_opt_some {α : Type} {c : Prop} [Decidable c]
-    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
-    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P)
-    (h : dite c t e = some v) : P := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
-private theorem uintWidth?_cases {ty : String} {w : Nat} (hw : uintWidth? ty = some w) :
-    (ty = "UInt8" ∧ w = 8) ∨ (ty = "UInt16" ∧ w = 16) ∨
-    (ty = "UInt32" ∧ w = 32) ∨ (ty = "UInt64" ∧ w = 64) ∨
-    (ty = "USize" ∧ w = 64) := by
-  unfold uintWidth? uintWidth?.match_1 at hw
-  exact dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inl ⟨rfl, rfl⟩) (fun _ =>
-    dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inr (Or.inl ⟨rfl, rfl⟩)) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))) (fun _ =>
-    dite_opt_some (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))))
-      (fun _ hw => by cases hw))))) hw
-
 private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primP f vs = some r) :
     SimpActionOk ρ ty r (simpPrimAlg ty f args cs) := by
-  dsimp only [simpPrimAlg]
-  cases hsp : splitDot f with
-  | nil =>
-    have hn : primP f vs = none := by unfold primP; rw [hsp]
-    rw [hn] at hr; exact nomatch hr
-  | cons p1 rest1 =>
-    dsimp only
-    by_cases hstr : p1 = "String"
-    · subst hstr; simp only [beq_self_eq_true, ↓reduceIte]
-      have hr' : primStringP rest1 vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
-      exact simpStringPrim_sound hc hev hr'
-    · rw [ite_eq_right (by simp [hstr])]
-      match rest1 with
-      | [op] =>
-        dsimp only
-        by_cases hnat : p1 = "Nat"
-        · subst hnat; simp only [beq_self_eq_true, ↓reduceIte]
-          have hr' : primNatP op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
-          exact simpNatPrim_sound hc hev hr'
-        · rw [ite_eq_right (by simp [hnat])]
-          by_cases hint : p1 = "Int"
-          · subst hint; simp only [beq_self_eq_true, ↓reduceIte]
-            have hr' : primIntP op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
-            exact simpIntPrim_sound hc hev hr'
-          · rw [ite_eq_right (by simp [hint])]
-            by_cases hi64 : p1 = "Int64"
-            · subst hi64; simp only [beq_self_eq_true, ↓reduceIte]
-              have hr' : primInt64P op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
-              exact simpInt64Prim_sound hc hev hr'
-            · rw [ite_eq_right (by simp [hi64])]
-              by_cases hfl : p1 = "Float"
-              · subst hfl; simp only [beq_self_eq_true, ↓reduceIte]
-                by_cases hop : (op == "toBits" || op == "ofBits" ||
-                    op == "toModel" || op == "ofModel") = true
-                · rw [ite_eq_left hop]
-                  rcases args with _ | ⟨_ | y, _ | _⟩ <;> try trivial
-                  obtain ⟨vy, hy, rfl⟩ := evalArgs_one hev
-                  simp only [Bool.or_eq_true, beq_iff_eq] at hop
-                  have hr' : primFloatP op [vy] = some r := by
-                    rw [← hr]; unfold primP; rw [hsp]; rfl
-                  rwa [primFloatP_unary_id
-                    (by rcases hop with ((rfl | rfl) | rfl) | rfl <;> simp) hr']
-                · rw [ite_eq_right hop]; trivial
-              · rw [ite_eq_right (by simp [hfl])]
-                by_cases harr : p1 = "Array"
-                · subst harr; simp only [beq_self_eq_true, ↓reduceIte]
-                  by_cases hop : op = "propagateMark"
-                  · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
-                    rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩⟩⟩ <;> try trivial
-                    obtain ⟨v1, v2, v3, vy, hy, rfl⟩ := evalArgs_four hev
-                    have hpm : some vy = some r := by
-                      rw [← hr]; unfold primP; rw [hsp]; rfl
-                    injection hpm with hpm'; subst hpm'; exact hy
-                  · rw [ite_eq_right (by simp [hop])]; trivial
-                · rw [ite_eq_right (by simp [harr])]
-                  by_cases hba : p1 = "ByteArray"
-                  · subst hba; simp only [beq_self_eq_true, ↓reduceIte]
-                    by_cases hop : op = "propagateMark"
-                    · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
-                      rcases args with _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
-                      obtain ⟨v1, vy, _, hb, rfl⟩ := evalArgs_two hev
-                      have hpm : some vy = some r := by
-                        rw [← hr]; unfold primP; rw [hsp]; rfl
-                      injection hpm with hpm'; subst hpm'; exact hb
-                    · rw [ite_eq_right (by simp [hop])]
-                      by_cases heq : (op == "beq" || op == "decEq") = true
-                      · rw [ite_eq_left heq]
-                        rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
-                        dsimp only
-                        by_cases hcnd : (y == z && ty.width == 8) = true
-                        · rw [ite_eq_left hcnd]
-                          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd heq
-                          obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-                          rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-                          have hr' : primByteArrayP op [va, va] = some r := by
-                            rw [← hr]; unfold primP; rw [hsp]; rfl
-                          rw [primByteArrayP_diag heq hr']; exact foldLit_bool_ok hw true
-                        · rw [ite_eq_right hcnd]; trivial
-                      · rw [ite_eq_right heq]; trivial
-                  · rw [ite_eq_right (by simp [hba])]
-                    cases hu : uintWidth? p1 with
-                    | none => trivial
-                    | some w =>
-                      have hr' : primUintP w op vs = some r := by
-                        rw [← hr]; unfold primP; rw [hsp]
-                        rcases uintWidth?_cases hu with
-                          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-                          rfl
-                      exact simpUintPrim_sound hc hev hr'
-      | [] | _ :: _ :: _ => trivial
+  unfold primP at hr; dsimp only [simpPrimAlg]
+  cases hf : classifyPrim f with
+  | none => rw [hf] at hr; cases hr
+  | some fam =>
+    rw [hf] at hr
+    cases fam with
+    | string => exact simpStringPrim_sound hc hev hr
+    | nat => exact simpNatPrim_sound hc hev hr
+    | int => exact simpIntPrim_sound hc hev hr
+    | int64 => exact simpInt64Prim_sound hc hev hr
+    | uint => exact simpUintPrim_sound hc hev hr
+    | float op =>
+      dsimp only at hr ⊢; unfold primFloatP at hr
+      cases ht : parseFloatOp? op with
+      | none => rw [ht] at hr; cases hr
+      | some tag =>
+        rw [ht] at hr; dsimp only [Option.bind] at hr
+        cases tag <;> try trivial
+        rcases args with _ | ⟨_ | y, _ | _⟩ <;> try trivial
+        obtain ⟨vy, hy, rfl⟩ := evalArgs_one hev; cases hr; exact hy
+    | array op =>
+      dsimp only at hr ⊢; unfold primArrayP at hr
+      cases ht : parseArrayOp? op with
+      | none => rw [ht] at hr; cases hr
+      | some tag =>
+        rw [ht] at hr; dsimp only [Option.bind] at hr
+        cases tag <;> try trivial
+        rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩⟩⟩ <;> try trivial
+        obtain ⟨_, _, _, vy, hy, rfl⟩ := evalArgs_four hev; cases hr; exact hy
+    | byteArray op =>
+      dsimp only at hr ⊢; unfold primByteArrayP at hr
+      cases ht : parseByteArrayOp? op with
+      | none => rw [ht] at hr; cases hr
+      | some tag =>
+        rw [ht] at hr; dsimp only [Option.bind] at hr
+        cases tag <;> try trivial
+        · rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+          dsimp only
+          by_cases hcnd : (y == z && ty.width == 8) = true
+          · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
+            obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+            rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+            rcases va with _ | _ | _ | _ | _ | _ | bs | _ <;> cases hr
+            rw [beq_self_eq_true]; exact foldLit_bool_ok hw true
+          · rw [ite_eq_right hcnd]; trivial
+        · rcases args with _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
+          obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
+    | char _ | getObjTagNat | getNumBits | outOfBounds => trivial
 
 private theorem foldConst_ok {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
     {cs : List (Nat × PVal)} {y : Nat} {f : PVal → Option PVal} {r : PVal}
@@ -1339,8 +1227,7 @@ private theorem simpVal_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcT
       | none => simp [hy] at hwp
       | some vy =>
         simp only [hy, Option.bind_some] at hwp
-        cases t <;> simp [LcTy.isScalar] at hns <;> simp only [PVal.box] at hwp <;>
-          exact ⟨vy, hy, hwp⟩
+        cases t <;> first | (cases hns; done) | exact ⟨vy, hy, hwp⟩
     · rw [ite_eq_right hns]
       cases hco : (lookupConst cs y).bind (PVal.box t) with
       | none => trivial

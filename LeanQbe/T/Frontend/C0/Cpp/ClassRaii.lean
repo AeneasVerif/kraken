@@ -42,8 +42,6 @@ Implements PR-CPP-2 (Passes 1b, 3 class hooks, 4 RAII, and re-exports Pass 5 `lo
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -139,7 +137,7 @@ private def registerCtorDtorFnInfos (sym : SymbolTable) (ci : ClassInfo) : Symbo
 
 /-- Look up `(declCls, declCi, overloads)` for `meth` starting at `clsCanon` and walking
 single-inheritance ancestors `[clsCanon, Parent, GrandParent, ...]`. -/
-def lookupClassMethodsInHierarchy (sym : SymbolTable) (clsCanon meth : String) :
+public def lookupClassMethodsInHierarchy (sym : SymbolTable) (clsCanon meth : String) :
     Option (String × ClassInfo × List MethodInfo) := do
   let ci ← sym.classes.get? clsCanon
   for anc in clsCanon :: ci.ancestors do
@@ -161,7 +159,8 @@ def checkClassNotAbstract (sym : SymbolTable) (clsCanon ctxDesc : String) :
 /-- Pass 1b core: collect class methods, constructors, destructors, visibility, deep
 `.regHandle`/`.sroa`/`.memOnly` classification, virtual slot metadata, and recursive
 `hasSubobjDtor` into `SymbolTable` using a precomputed `HierarchyPlan`. -/
-def collectClassesWithPlan (plan : HierarchyPlan) (mergedUnit : CppUnit) (sym : SymbolTable) :
+public def collectClassesWithPlan (plan : HierarchyPlan) (mergedUnit : CppUnit) (sym : SymbolTable)
+    :
     Except String SymbolTable := do
   let mut classDecls : List ClassDecl := []
   for d in mergedUnit.decls do
@@ -1012,7 +1011,7 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
 
 /-- PR-CPP-2 `ResolveHooks` for classes, static/const/mut methods, visibility, constructors,
 unqualified member lookup, and non-copyable RAII checks. -/
-def classHooks : ResolveHooks := buildClassHooksAux 8
+public def classHooks : ResolveHooks := buildClassHooksAux 8
 
 private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : List ParamDecl)
     (retTy : QualType) : Except String Unit := do
@@ -1078,7 +1077,7 @@ private def mkMethodInitLocals (sym : SymbolTable) (fnDesc : String) (params : L
 
 /-- Check and resolve all class method, constructor (including member-initializer lists and
 in-class field defaults), and destructor bodies using `hooks`. -/
-def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit) :
+public def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit) :
     Except String CppUnit := do
   let decls' ← unit.decls.mapM fun d =>
     match d with
@@ -2220,7 +2219,7 @@ private partial def injectBeforeDtorRets (subDtors : List CppStmt) (s : CppStmt)
 
 /-- Pass 4 entry point: insert deterministic lexical-scope RAII destructors across all functions,
 methods, constructors, and destructors (all 8 control-flow exit paths). -/
-def insertRaiiDtors (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
+public def insertRaiiDtors (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
   let decls' ← unit.decls.mapM fun d =>
     match d with
     | .fnDecl fd => do
@@ -2278,7 +2277,7 @@ def insertRaiiDtors (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit
 
 /-- Compile C++0 source with PR-CPP-1 + PR-CPP-2 passes (Namespaces + Classes + Visibility +
 Constructors + SROA + Deterministic Lexical RAII + Two-Tier Ref ABI) into a `C0.TranslationUnit`. -/
-def compileCpp0ClassRaii (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ClassRaii (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   let unit0 ← parseCpp0 src headers
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
@@ -2293,7 +2292,7 @@ def compileCpp0ClassRaii (src : String) (headers : Std.HashMap String String := 
   lowerRefsAndEmitC0 sym2 unit5
 
 /-- Compile C++0 source with the PR-CPP-2 pipeline and pretty-print the desugared C0 source. -/
-def compileCpp0ClassRaiiToC0Str (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ClassRaiiToC0Str (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {}) : Except String String := do
   let tu ← compileCpp0ClassRaii src headers extraHooks
   pure (emitC0TU tu)

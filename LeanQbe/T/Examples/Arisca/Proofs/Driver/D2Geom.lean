@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
@@ -35,34 +35,25 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
 
-@[local framecalc ←] private theorem reg64_of_region (a : BitVec 64) (n : Nat)
+@[local framecalc ←] private theorem d2_reg64_in (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) :
-    SlabChain.reg64 a n m :=
-  SlabChain.reg64_of_region hfit h
-
-@[local framecalc ←] private theorem regPad32_of_region (a : BitVec 64) (n : Nat)
+    SlabChain.reg64 a n m := SlabChain.reg64_of_region hfit h
+@[local framecalc ←] private theorem d2_regPad32_in (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
     (h : region a (align8 (4 * n)) m) : SlabChain.regPad32 a n m :=
   SlabChain.regPad32_of_region hfit h
-
-@[local framecalc ←] private theorem regPad8_of_region (a : BitVec 64) (n : Nat)
+@[local framecalc ←] private theorem d2_regPad8_in (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 n) m) : SlabChain.regPad8 a n m :=
-  SlabChain.regPad8_of_region hfit h
-
-@[local framecalc →] private theorem reg64_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : region a (align8 n) m) : SlabChain.regPad8 a n m := SlabChain.regPad8_of_region hfit h
+@[local framecalc →] private theorem d2_reg64_out (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : SlabChain.reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m :=
   SlabChain.reg64_elim h
-
-@[local framecalc →] private theorem regPad32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+@[local framecalc →] private theorem d2_regPad32_out (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : SlabChain.regPad32 a n m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m :=
-  SlabChain.regPad32_elim h
-
-@[local framecalc →] private theorem regPad8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m := SlabChain.regPad32_elim h
+@[local framecalc →] private theorem d2_regPad8_out (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : SlabChain.regPad8 a n m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m :=
-  SlabChain.regPad8_elim h
+    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m := SlabChain.regPad8_elim h
 
 private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
     a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
@@ -282,9 +273,9 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
     l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20,
     l21, l22, l23, l24, l25, l26, l27, l28, l29, l30, l31, hm_out⟩
 
-public theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
+private theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
 
-public theorem dyn_slack_le {wlen : Nat} (top0 cap : Nat) (htop : align8 top0 ≤ top0 + 7)
+private theorem dyn_slack_le {wlen : Nat} (top0 cap : Nat) (htop : align8 top0 ≤ top0 + 7)
     (hrem : 401 * cap + 4096 ≤ wlen - top0) :
     dynEndTop top0 cap ≤ wlen := by
   have ha4 := align8_sub_le (4 * cap)
@@ -351,16 +342,6 @@ public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Na
     (arCtxMem cx s' ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) ⋆ R) m' := by
   framecalc
-
-private theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
-    ((l.set 0 a).set 1 b).getD 0 0#64 = a := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by decide),
-    List.getElem?_set_self (by omega)]
-  rfl
-
-private theorem getD_set2_1 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
-    ((l.set 0 a).set 1 b).getD 1 0#64 = b := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by simp [h])]; rfl
 
 private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
     {rsM rsPool tm0 tm1 pool0 pool1 qm ixA ixB bx vqOff vq rm rm2 rpool : List (BitVec 32)}

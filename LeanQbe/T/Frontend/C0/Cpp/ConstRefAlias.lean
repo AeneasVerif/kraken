@@ -23,8 +23,6 @@ Extracted from `ConstRef.lean` to keep module sizes well below limits:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -32,7 +30,7 @@ open LeanQbe.T.Frontend.C0
 /-! ## Two-Tier Reference ABI Classification -/
 
 /-- Lowered C0 ABI for a C++0 reference type (`T &` or `const T &`). -/
-inductive RefAbi : Type
+public inductive RefAbi : Type
   | valueReg
   | memPtr
   deriving Repr, BEq, Inhabited
@@ -41,7 +39,8 @@ inductive RefAbi : Type
 * Mutable `T &` and any reference return ALWAYS use `.memPtr` (`T *`).
 * `const T &` parameters/locals use `.valueReg` (1 register, zero memory loads) for scalars
   and `≤ 8B` structs/classes, and `.memPtr` (`const T *`) for `> 8B` structs/classes. -/
-def refAbiOf (sym : SymbolTable) (isConst : Bool) (isReturn : Bool) (inner : CppType) : RefAbi :=
+public def refAbiOf (sym : SymbolTable) (isConst : Bool) (isReturn : Bool) (inner : CppType)
+    : RefAbi :=
   if isReturn || !isConst then .memPtr
   else
     match inner with
@@ -56,7 +55,7 @@ def refAbiOf (sym : SymbolTable) (isConst : Bool) (isReturn : Bool) (inner : Cpp
     | _ => .memPtr
 
 /-- Return `true` if `e` indexes/references an immutable C0 constant table (`sym.constTables`). -/
-partial def isConstTableExpr (sym : SymbolTable) : CppExpr → Bool
+public partial def isConstTableExpr (sym : SymbolTable) : CppExpr → Bool
   | .var canon => sym.constTables.contains canon
   | .index arr _ => isConstTableExpr sym arr
   | .ternary _ t f => isConstTableExpr sym t || isConstTableExpr sym f
@@ -64,12 +63,12 @@ partial def isConstTableExpr (sym : SymbolTable) : CppExpr → Bool
 
 /-- Determine whether a local `const T &` initialized from `expr` (`isMemBacked`)
 should use `.memPtr` (`true`) or register/frozen alias (`false`). -/
-def localConstRefIsMemBacked (sym : SymbolTable) (e : CppExpr) (isMemBacked : Bool) : Bool :=
+public def localConstRefIsMemBacked (sym : SymbolTable) (e : CppExpr) (isMemBacked : Bool) : Bool :=
   isMemBacked && !isConstTableExpr sym e
 
 /-- Determine whether a `.regHandle` `const` method requires pointer `this` (`.memThis`)
 due to aliasing writable capabilities, returning a reference, or mutable pointer casts. -/
-def methodUsesMemThis (sym : SymbolTable) (ci : ClassInfo) (mi : MethodInfo) : Bool :=
+public def methodUsesMemThis (sym : SymbolTable) (ci : ClassInfo) (mi : MethodInfo) : Bool :=
   if !mi.isConst then true
   else match ci.kind with
     | .regHandle _ =>
@@ -85,7 +84,7 @@ def methodUsesMemThis (sym : SymbolTable) (ci : ClassInfo) (mi : MethodInfo) : B
 
 /-- Alias-aware `RefAbi` calculation for parameter `paramIdx` of a signature
 `(hasMutReinterp, retTy, params)` when `inner` is the referenced type. -/
-def fnParamRefAbiForSig (sym : SymbolTable) (hasMutReinterp : Bool) (retTy : QualType)
+public def fnParamRefAbiForSig (sym : SymbolTable) (hasMutReinterp : Bool) (retTy : QualType)
     (params : List ParamDecl) (paramIdx : Nat) (inner : QualType) : RefAbi :=
   if !inner.isConst then .memPtr
   else if refAbiOf sym true false inner.ty == .memPtr then .memPtr
@@ -98,7 +97,7 @@ def fnParamRefAbiForSig (sym : SymbolTable) (hasMutReinterp : Bool) (retTy : Qua
     if hasWriter then .memPtr else .valueReg
 
 /-- Alias-aware `RefAbi` lookup for parameter `paramIdx` of mangled function `fnName`. -/
-def fnParamRefAbiAt (sym : SymbolTable) (fnName : String) (paramIdx : Nat)
+public def fnParamRefAbiAt (sym : SymbolTable) (fnName : String) (paramIdx : Nat)
     (inner : QualType) : RefAbi :=
   if !inner.isConst then .memPtr
   else if refAbiOf sym true false inner.ty == .memPtr then .memPtr
@@ -1056,7 +1055,8 @@ private def applyAliasResultsToSym (sym : SymbolTable) (dirtyFns dirtyMeths bare
 /-- Pre-Pass 3 whole-unit scan detecting mutable pointer casts (`reinterpret_cast` / C-cast to
 non-const pointer) and bodyless non-const pointer/ref externs, propagating alias-promotion flags
 to `SymbolTable`. -/
-def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTable := Id.run do
+public def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTable
+    := Id.run do
   let allFlds := allClassFieldNames sym
   let defined := collectDefinedCallables unit
   let mut st : AliasScanState := {}
