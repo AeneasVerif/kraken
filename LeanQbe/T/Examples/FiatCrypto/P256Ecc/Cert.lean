@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # NIST P-256 ECC Portable `QbeUnit`, Closed `ModuleOkG ObsSem.ct`, `NativeProc`, & Dual-Arch Cert
@@ -39,6 +40,7 @@ open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.Native
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.P256
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & `InterpRealization` -/
 
@@ -153,7 +155,7 @@ private theorem p256Ecc_arena_unpack {ins : NativeInputs}
       have hlen1 : b1.length ≤ maxNativeArenaBytes := by
         rw [hb1]; change (ins.toList[1]'(by omega)).length ≤ _; omega
       have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1,
         ⟨by omega, hb0, hb1⟩, hb2, hm'⟩
     · simp at hscrLen1
@@ -169,7 +171,7 @@ private theorem arenaReadsOuts_prefix64 {m' : Mem 64} {p2 : BitVec 64} {b2 outBs
     rw [Mem.At_append_sep (outBs.take 64) (outBs.drop 64) p2 (by rw [h1, h2]; decide), h1]
   rw [hsplit] at hm'
   have hmPref : (Eq ((outBs.take 64).At p2) ⋆ (Eq ((outBs.drop 64).At (p2 + 64#64)) ⋆ R)) m' :=
-    sep_ac hm'
+    by fperm hm'
   have hr : ArenaReadsOuts m' [(p2, b2)] #[(0, (outBs.take 64).length)] #[outBs.take 64] :=
     ArenaReadsOuts.singleton (by
       simpa [List.getD] using loadBytes_sep_At (by rw [h1]; decide) hmPref)
@@ -194,7 +196,7 @@ private theorem p256Scalarmult_callSpec_aux :
     simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some] at hmOut
     have hmOut' :
-        (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := sep_ac hmOut
+        (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by fperm hmOut
     exact arenaReadsOuts_prefix64 hout768 hmOut'
   refine ⟨#[outBs.take 64], hro,
     rfl, htake64, h01,
@@ -421,7 +423,7 @@ def p256ScalarmultBytesValid (pub : P256ScalarmultBytesPub)
 
 end
 
-public section
+@[expose] public section
 
 abbrev eccLoad4Leak := Kit.load4Leak
 abbrev eccStore4Leak := Kit.store4Leak
@@ -673,6 +675,13 @@ private noncomputable def p256EccCtEntries : List (Σ as rs, Sym × SpecG LeakTr
 public noncomputable def p256EccCtEnv : WpEnvG LeakTrace :=
   ctEnvOfEntries p256EccCtEntries
 
+public theorem p256EccCtEnv_base4 :
+    p256EccCtEnv.call "p256_fe_sqr_n" [i64, i64] [] = feSqrNCtSpec ∧
+    p256EccCtEnv.call "p256_fe_inv" [i64, i64, i64] [] = feInvCtSpec ∧
+    p256EccCtEnv.call "p256_point_double" [i64, i64, i64] [] = pointDoubleCtSpec ∧
+    p256EccCtEnv.call "p256_point_add" [i64, i64, i64, i64] [] = pointAddCtSpec :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 /-! ## 5. Static DOIT Audit, Closed `ModuleOkG ObsSem.ct`, & `Func.IsCT` Noninterference -/
 
 /-- Construct `ModuleOkG S Γ M` from `M.checkAcyclic = true` plus per-function `Wf` and
@@ -700,14 +709,6 @@ public theorem ModuleOkG.wpGen_mem {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M 
 /-- Static syntactic audit: all 13 functions in `p256EccMod` execute zero variable-latency
 divisions/modulos or floating-point instructions. -/
 public theorem p256EccMod_doitSafe : p256EccMod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem p256FeSqrN_doitSafe : funcIsDoitSafe p256FeSqrN = true := by t_kernel_rfl
-public theorem p256FeInv_doitSafe : funcIsDoitSafe p256FeInv = true := by t_kernel_rfl
-public theorem p256PointNeg_doitSafe : funcIsDoitSafe p256PointNeg = true := by t_kernel_rfl
-public theorem p256PointDouble_doitSafe : funcIsDoitSafe p256PointDouble = true := by t_kernel_rfl
-public theorem p256PointAdd_doitSafe : funcIsDoitSafe p256PointAdd = true := by t_kernel_rfl
-public theorem p256Scalarmult_doitSafe : funcIsDoitSafe p256Scalarmult = true := by t_kernel_rfl
-public theorem p256ScalarmultBytes_doitSafe :
-    funcIsDoitSafe p256ScalarmultBytes = true := by t_kernel_rfl
 
 section CtSteps
 variable {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
@@ -832,9 +833,9 @@ private theorem eccCopy4K_ct {dst src : BitVec 64} {R : Mem 64 → Prop}
       wpGen ObsSem.ct Γ Q X k m' (tr ++ eccCopy4Leak dst src)) :
     wpGen ObsSem.ct Γ Q X (copy4K dst src k) m tr := by
   unfold copy4K
-  refine eccLoad4K_ct (R := feAny dst ⋆ R) (sep_ac hm) fun _ _ _ _ =>
-    eccStore4K_ct (R := feAny src ⋆ R) (sep_ac hm) fun m' hm' => ?_
-  have h := hk m' (sep_ac hm')
+  refine eccLoad4K_ct (R := feAny dst ⋆ R) (by fperm hm) fun _ _ _ _ =>
+    eccStore4K_ct (R := feAny src ⋆ R) (by fperm hm) fun m' hm' => ?_
+  have h := hk m' (by fperm hm')
   dsimp only [eccCopy4Leak] at h
   simpa only [List.append_assoc] using h
 
@@ -898,9 +899,9 @@ private theorem eccIsZero8K_ct {p : BitVec 64} {R : Mem 64 → Prop}
     (hk : ∀ v, wpGen ObsSem.ct Γ Q X (k v) m (tr ++ eccLoad4Leak p ++ eccLoad4Leak (p + 32#64))) :
     wpGen ObsSem.ct Γ Q X (isZero8K p k) m tr := by
   unfold isZero8K
-  refine eccLoad4K_ct (R := feAny (p + 32#64) ⋆ R) (sep_ac hm) fun _ _ _ _ => ?_
+  refine eccLoad4K_ct (R := feAny (p + 32#64) ⋆ R) (by fperm [affAny] hm) fun _ _ _ _ => ?_
   refine ct_offsetK_step p 32#64 _ <|
-    eccLoad4K_ct (R := feAny p ⋆ R) (sep_ac hm) fun _ _ _ _ => ?_
+    eccLoad4K_ct (R := feAny p ⋆ R) (by fperm [affAny] hm) fun _ _ _ _ => ?_
   exact ct_or_step _ _ _ <| ct_or_step _ _ _ <| ct_or_step _ _ _ <|
     ct_or_step _ _ _ <| ct_or_step _ _ _ <| ct_or_step _ _ _ <|
     ct_or_step _ _ _ <| ct_eq_step _ _ _ <| ct_select_step _ _ _ _ (hk _)
@@ -965,66 +966,64 @@ private theorem ct_void_call {as : List Ty} {l : LeakTrace} {f : Sym} {args : Tu
   ⟨fun _ m' tr' => P m' ∧ tr' = tr ++ (.call f :: l), fun _ _ _ _ _ => False, hc,
     fun _ m' _ ⟨hm', htr⟩ => htr ▸ hk m' hm', fun _ _ _ _ _ hx => nomatch hx⟩
 
-private class MemSplit (P H : Mem 64 → Prop) (R : outParam (Mem 64 → Prop)) : Prop where
+public class MemSplit (P H : Mem 64 → Prop) (R : outParam (Mem 64 → Prop)) : Prop where
   fwd : ∀ m, H m → (P ⋆ R) m
   bwd : ∀ m, (P ⋆ R) m → H m
 
-private instance (priority := high) instMemSplitHead (P R : Mem 64 → Prop) :
+public instance (priority := high) instMemSplitHead (P R : Mem 64 → Prop) :
     MemSplit P (P ⋆ R) R where
   fwd _ h := h
   bwd _ h := h
 
-private instance (priority := high) instMemSplitTail (P A : Mem 64 → Prop) :
+public instance (priority := high) instMemSplitTail (P A : Mem 64 → Prop) :
     MemSplit P (A ⋆ P) A where
-  fwd _ h := sep_ac h
-  bwd _ h := sep_ac h
+  fwd _ h := by fperm h
+  bwd _ h := by fperm h
 
-private instance (priority := low) instMemSplitSelf (P : Mem 64 → Prop) :
+public instance (priority := low) instMemSplitSelf (P : Mem 64 → Prop) :
     MemSplit P P emp where
   fwd _ h := by rw [sep_emp]; exact h
   bwd _ h := by rw [sep_emp] at h; exact h
 
-private instance (priority := mid) instMemSplitRight (P A B R : Mem 64 → Prop)
+public instance (priority := mid) instMemSplitRight (P A B R : Mem 64 → Prop)
     [h : MemSplit P B R] : MemSplit P (A ⋆ B) (A ⋆ R) where
-  fwd _ hm := sep_ac (sep_mono_r h.fwd hm)
-  bwd _ hm := sep_mono_r h.bwd (sep_ac hm)
+  fwd _ hm := by fperm (sep_mono_r h.fwd hm)
+  bwd _ hm := sep_mono_r h.bwd (by fperm hm)
 
-private instance (priority := low) instMemSplitLeft (P A B R : Mem 64 → Prop)
+public instance (priority := low) instMemSplitLeft (P A B R : Mem 64 → Prop)
     [h : MemSplit P A R] : MemSplit P (A ⋆ B) (R ⋆ B) where
-  fwd _ hm := sep_ac (sep_mono h.fwd hm)
-  bwd _ hm := sep_mono h.bwd (sep_ac hm)
+  fwd _ hm := by fperm (sep_mono h.fwd hm)
+  bwd _ hm := sep_mono h.bwd (by fperm hm)
 
-private theorem split1_fwd {A H R : Mem 64 → Prop} [s : MemSplit A H R] {m : Mem 64}
+public theorem split1_fwd {A H R : Mem 64 → Prop} [s : MemSplit A H R] {m : Mem 64}
     (hm : H m) : (A ⋆ R) m := s.fwd m hm
 
-private theorem split1_bwd_of {A H R : Mem 64 → Prop} [s : MemSplit A H R] {m m' : Mem 64}
+public theorem split1_bwd_of {A H R : Mem 64 → Prop} [s : MemSplit A H R] {m m' : Mem 64}
     (_ : H m) (hm' : (A ⋆ R) m') : H m' := s.bwd m' hm'
 
-private theorem split2_fwd {A B H R₁ R₂ : Mem 64 → Prop}
+public theorem split2_fwd {A B H R₁ R₂ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂] {m : Mem 64}
     (hm : H m) : (A ⋆ B ⋆ R₂) m := by
-  rw [sep_assoc]
-  exact sep_mono_r s2.fwd (s1.fwd m hm)
+  rw [sep_assoc]; exact sep_mono_r s2.fwd (s1.fwd m hm)
 
-private theorem split2_bwd_of {A B H R₁ R₂ : Mem 64 → Prop}
+public theorem split2_bwd_of {A B H R₁ R₂ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂] {m m' : Mem 64}
     (_ : H m) (hm' : (A ⋆ B ⋆ R₂) m') : H m' := by
-  rw [sep_assoc] at hm'
-  exact s1.bwd m' (sep_mono_r s2.bwd hm')
+  rw [sep_assoc] at hm'; exact s1.bwd m' (sep_mono_r s2.bwd hm')
 
-private theorem split3_fwd {A B C H R₁ R₂ R₃ : Mem 64 → Prop}
+public theorem split3_fwd {A B C H R₁ R₂ R₃ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂] [s3 : MemSplit C R₂ R₃] {m : Mem 64}
     (hm : H m) : (A ⋆ B ⋆ C ⋆ R₃) m := by
   rw [sep_assoc, sep_assoc]
   exact sep_mono_r (fun m' h' => sep_mono_r s3.fwd (s2.fwd m' h')) (s1.fwd m hm)
 
-private theorem split3_bwd_of {A B C H R₁ R₂ R₃ : Mem 64 → Prop}
+public theorem split3_bwd_of {A B C H R₁ R₂ R₃ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂] [s3 : MemSplit C R₂ R₃] {m m' : Mem 64}
     (_ : H m) (hm' : (A ⋆ B ⋆ C ⋆ R₃) m') : H m' := by
   rw [sep_assoc, sep_assoc] at hm'
   exact s1.bwd m' (sep_mono_r (fun m'' h'' => s2.bwd m'' (sep_mono_r s3.bwd h'')) hm')
 
-private theorem split4_fwd {A B C D H R₁ R₂ R₃ R₄ : Mem 64 → Prop}
+public theorem split4_fwd {A B C D H R₁ R₂ R₃ R₄ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂]
     [s3 : MemSplit C R₂ R₃] [s4 : MemSplit D R₃ R₄] {m : Mem 64}
     (hm : H m) : (A ⋆ B ⋆ C ⋆ D ⋆ R₄) m := by
@@ -1032,7 +1031,7 @@ private theorem split4_fwd {A B C D H R₁ R₂ R₃ R₄ : Mem 64 → Prop}
   exact sep_mono_r (fun m₁ h₁ => sep_mono_r (fun m₂ h₂ =>
     sep_mono_r s4.fwd (s3.fwd m₂ h₂)) (s2.fwd m₁ h₁)) (s1.fwd m hm)
 
-private theorem split4_bwd_of {A B C D H R₁ R₂ R₃ R₄ : Mem 64 → Prop}
+public theorem split4_bwd_of {A B C D H R₁ R₂ R₃ R₄ : Mem 64 → Prop}
     [s1 : MemSplit A H R₁] [s2 : MemSplit B R₁ R₂]
     [s3 : MemSplit C R₂ R₃] [s4 : MemSplit D R₃ R₄] {m m' : Mem 64}
     (_ : H m) (hm' : (A ⋆ B ⋆ C ⋆ D ⋆ R₄) m') : H m' := by
@@ -1295,12 +1294,12 @@ public theorem p256FeInv_ct_ok :
   rintro ⟨out, pa, ws, ⟨⟩⟩ m tr Q X h
   dsimp only [feInvCtSpec] at h
   rcases h with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
-  · refine p256FeInv_ct_gen (R := feAny out ⋆ R) (sep_ac hm) fun _ hm => ?_
+  · refine p256FeInv_ct_gen (R := feAny out ⋆ R) (by fperm hm) fun _ hm => ?_
     rw [wsMem_6_eq] at hm
     refine ctBinDisj hm fun _ hm => ?_
     dsimp only [wpGen]
     refine Eq.ndrec (motive := fun t => Q () _ t)
-      (hk _ (by rw [wsMem_6_eq]; exact sep_ac hm)) ?_
+      (hk _ (by rw [wsMem_6_eq]; fperm hm)) ?_
     dsimp only [feInvBodyLeak]; simp only [List.append_assoc]
   · refine p256FeInv_ct_gen hm fun _ hm => ?_
     rw [wsMem_6_eq] at hm
@@ -1353,7 +1352,7 @@ public theorem p256PointNeg_isCT :
   dsimp only [p256PointNegValid] at h
   rcases h with hm | ⟨rfl, hm⟩
   · refine p256PointNeg_ct_ok (out, pp, ()) m tr₀ _ _ ?_
-    dsimp only [pointNegCtSpec]; exact Or.inl ⟨R, sep_ac hm, fun _ _ => rfl⟩
+    dsimp only [pointNegCtSpec]; exact Or.inl ⟨R, by fperm hm, fun _ _ => rfl⟩
   · refine p256PointNeg_ct_ok (out, out, ()) m tr₀ _ _ ?_
     dsimp only [pointNegCtSpec]; exact Or.inr ⟨rfl, R, hm, fun _ _ => rfl⟩
 
@@ -1422,9 +1421,9 @@ public theorem p256PointDouble_ct_ok :
   rintro ⟨out, pp, ws, ⟨⟩⟩ m tr Q X h
   dsimp only [pointDoubleCtSpec] at h
   rcases h with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
-  · exact p256PointDouble_ct_gen (R := jacAny out ⋆ R) (sep_ac hm) fun _ hm =>
-      p256PointDouble_copyOut_ct (R := jacAny pp ⋆ R) (sep_ac hm) fun m' hm' =>
-        hk m' (sep_ac hm')
+  · exact p256PointDouble_ct_gen (R := jacAny out ⋆ R) (by fperm hm) fun _ hm =>
+      p256PointDouble_copyOut_ct (R := jacAny pp ⋆ R) (by fperm hm) fun m' hm' =>
+        hk m' (by fperm hm')
   · exact p256PointDouble_ct_gen hm fun _ hm => p256PointDouble_copyOut_ct hm hk
 
 section CtEccCalls
@@ -1641,7 +1640,7 @@ public theorem p256Scalarmult_ct_ok :
     rw [← affAny_eq out, ← jacAny_eq (ws + 576#64),
       ← jacAny_eq (ws + 480#64), ← wsMem_12_split6] at hm
     refine Eq.ndrec (motive := fun t => Q () _ t) (hk _ (by
-      rw [wsMem_22_eq]; exact sep_ac hm)) ?_
+      rw [wsMem_22_eq]; fperm hm)) ?_
     dsimp only [p256ScalarmultPubLeak, trPre]; simp only [List.append_assoc]
   · rintro B L _ ⟨rem, ⟨⟩⟩ mCur trCur hB hL ⟨rfl, hrem1, hrem256, hmCur, htr⟩
     dsimp only [Blocks.get]
@@ -1681,7 +1680,7 @@ public theorem p256Scalarmult_ct_ok :
       ← wsMem_6_eq, ← wsMem_12_eq, ← wsMem_22_eq] at hm
     refine hL 256 (256#64, ()) _ _ ⟨rfl, by decide, by decide, ?_,
       by dsimp only [trPre]; simp [List.append_assoc]⟩
-    dsimp only [FrameCt]; rw [wsMem_22_eq] at hm; exact sep_ac hm
+    dsimp only [FrameCt]; rw [wsMem_22_eq] at hm; fperm hm
 
 /-- Full DOIT constant-time contract (`Func.IsCT`) for `p256_scalarmult(out, pscalar, ppt, ws)`:
 proves the entire 256-iteration scalar multiplication + Fermat inversion trace depends **only**
@@ -1699,10 +1698,10 @@ public theorem p256Scalarmult_isCT :
       p256ScalarmultPubLeak := by
   rintro ⟨out, pscalar, ppt, ws⟩ ⟨ks, R, m⟩ tr₀ ⟨hks, hm⟩
   have hm1 : (feAny pscalar ⋆ (affAny out ⋆ affAny ppt ⋆ wsMem 22 ws ⋆ R)) m :=
-    feAny_intro hks (sep_ac hm)
+    feAny_intro hks (by fperm hm)
   refine p256Scalarmult_ct_ok (out, pscalar, ppt, ws, ()) m tr₀ _ _ ?_
   dsimp only [scalarmultCtSpec]
-  exact ⟨R, sep_ac hm1, fun _ _ => rfl⟩
+  exact ⟨R, by fperm hm1, fun _ _ => rfl⟩
 
 /-- Two-run DOIT constant-time noninterference (`Func.ct_noninterference`) for `p256_scalarmult`:
 any two runs with identical public buffer pointers `(out, pscalar, ppt, ws)` and arbitrary secret
@@ -1737,11 +1736,11 @@ public theorem p256ScalarmultBytes_ct_ok :
   dsimp only [Func.wpGen, p256ScalarmultBytes]
   refine ct_ceql_self_jnz 32#64 _ _ <| ct_ceql_self_jnz 64#64 _ _ <| ct_ceql_self_jnz 768#64 _ _ ?_
   have hmX : (feMem ppt x ⋆ (feMem (ppt + 32#64) y ⋆ feAny pscalar ⋆ wsMem 24 pout ⋆ R)) m := by
-    rw [affMem_eq ppt] at hm; exact sep_ac hm
+    rw [affMem_eq ppt] at hm; fperm hm
   refine eccLoad4K_feMem_ct hmX fun x0 x1 x2 x3 hvx hltx => ?_
   refine eccLtP256K_true_ct (hvx.symm ▸ hltx) <| ct_jnz_true _ _ <| ct_add_step ppt 32#64 _ ?_
-  have hmY : (feMem (ppt + 32#64) y ⋆ (feMem ppt x ⋆ feAny pscalar ⋆ wsMem 24 pout ⋆ R)) m :=
-    sep_ac hmX
+  have hmY : (feMem (ppt + 32#64) y ⋆ (feMem ppt x ⋆ feAny pscalar ⋆ wsMem 24 pout ⋆ R)) m := by
+    fperm hmX
   refine eccLoad4K_feMem_ct hmY fun y0 y1 y2 y3 hvy hlty => ?_
   refine eccLtP256K_true_ct (hvy.symm ▸ hlty) <| ct_jnz_true _ _ <| ct_add_step pout 64#64 _ ?_
   have hmSM : ((affAny pout ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 (pout + 64#64)) ⋆ R) m := by
@@ -1751,11 +1750,11 @@ public theorem p256ScalarmultBytes_ct_ok :
       (split1_fwd (A := feMem ppt x) hm)
     have h2 := sep_mono (P' := feAny (ppt + 32#64)) (fun _ h => feMem_to_feAny h)
       (split1_fwd (A := feMem (ppt + 32#64) y) h1)
-    exact sep_ac h2
+    fperm h2
   refine callCtScalarmult hmSM fun m' hm' => ?_
   dsimp only [wpGen, vals, Arg.val]
   have hmPost : (feAny pscalar ⋆ affAny ppt ⋆ wsMem 24 pout ⋆ R) m' := by
-    rw [wsMem_24_split22]; exact sep_ac hm'
+    rw [wsMem_24_split22]; fperm hm'
   refine Eq.ndrec (motive := fun t => Q (1#64, ()) m' t) (hk m' hmPost) ?_
   dsimp only [p256ScalarmultBytesBodyLeak]
   simp only [List.append_assoc, List.cons_append, List.nil_append]
@@ -1768,11 +1767,11 @@ private theorem scalarmultBytesValid_to_ctMem {pub : P256ScalarmultBytesPub}
   rcases hv with ⟨hs32, hp64, ho768, hxLt, hyLt, hm⟩
   have h1 : (feAny pub.pscalar ⋆ (Eq (sec.ptBs.At pub.ppt) ⋆
       Eq (sec.out0.At pub.pout) ⋆ sec.R)) sec.m :=
-    sep_mono_left (fun _ => eq_At_to_feAny hs32) (sep_ac hm)
+    sep_mono_left (fun _ => eq_At_to_feAny hs32) (by fperm hm)
   have h2 : (wsMem 24 pub.pout ⋆ (feAny pub.pscalar ⋆
       Eq (sec.ptBs.At pub.ppt) ⋆ sec.R)) sec.m :=
     sep_mono_left (P := Eq (sec.out0.At pub.pout))
-      (fun _ => eq_At_to_wsMem 24 pub.pout sec.out0 (by omega) (by decide)) (sep_ac h1)
+      (fun _ => eq_At_to_wsMem 24 pub.pout sec.out0 (by omega) (by decide)) (by fperm h1)
   have hptSplit := eq_At_64_split (p := pub.ppt) hp64
   have hxVal := limbsVal_decodeLimbs64_32 (bs := sec.ptBs.take 32)
     (List.length_take_of_le (by omega))
@@ -1781,13 +1780,15 @@ private theorem scalarmultBytesValid_to_ctMem {pub : P256ScalarmultBytesPub}
   have h3 : ((array64 pub.ppt (decodeLimbs64 4 (sec.ptBs.take 32)) ⋆
       array64 (pub.ppt + 32#64) (decodeLimbs64 4 (sec.ptBs.drop 32))) ⋆
       (feAny pub.pscalar ⋆ wsMem 24 pub.pout ⋆ sec.R)) sec.m := by
-    rw [hptSplit] at h2; exact sep_ac h2
-  have h4 := sep_mono_left (fun _ => Std.ExtHashMap.sep_mono
-    (P' := feMem pub.ppt (littleEndian (sec.ptBs.take 32)))
-    (Q' := feMem (pub.ppt + 32#64) (littleEndian (sec.ptBs.drop 32)))
-    (fun _ hx => ⟨_, decodeLimbs64_length 4 _, hxVal, hxLt, hx⟩)
-    (fun _ hy => ⟨_, decodeLimbs64_length 4 _, hyVal, hyLt, hy⟩)) h3
-  exact sep_ac h4
+    rw [hptSplit] at h2; fperm h2
+  have h4 := sep_mono_left
+    (P' := affMem pub.ppt (littleEndian (sec.ptBs.take 32)) (littleEndian (sec.ptBs.drop 32)))
+    (fun _ => Std.ExtHashMap.sep_mono
+      (P' := feMem pub.ppt (littleEndian (sec.ptBs.take 32)))
+      (Q' := feMem (pub.ppt + 32#64) (littleEndian (sec.ptBs.drop 32)))
+      (fun _ hx => ⟨_, decodeLimbs64_length 4 _, hxVal, hxLt, hx⟩)
+      (fun _ hy => ⟨_, decodeLimbs64_length 4 _, hyVal, hyLt, hy⟩)) h3
+  fperm h4
 
 /-- SmoothCT `Func.IsCT` contract for the exported 6-arg wrapper `p256_scalarmult_bytes`:
 on all valid-length (`32, 64, 768`) canonical curve-point (`x, y < p256`) calls, the observable

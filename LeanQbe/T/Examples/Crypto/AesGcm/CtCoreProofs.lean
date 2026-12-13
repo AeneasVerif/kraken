@@ -14,6 +14,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Core Constant-Time Proofs, `ModuleOkG`, & Leakage Traces (`AesGcm.CtCoreProofs`)
@@ -105,14 +106,14 @@ theorem eq_At_to_region4 {p0 p1 p2 p3 : BitVec 64} {n0 n1 n2 n3 : Nat}
     (hm : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ Eq (b3.At p3) ⋆ R) m) :
     (region p0 n0 ⋆ region p1 n1 ⋆ region p2 n2 ⋆ region p3 n3 ⋆ R) m := by
   have r0 := eq_At_to_region_sep h0 (by
-    framecalc using hm : (Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ Eq (b3.At p3) ⋆ R)) m)
+    fperm hm : (Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ Eq (b3.At p3) ⋆ R)) m)
   have r1 := eq_At_to_region_sep h1 (by
-    framecalc using r0 : (Eq (b1.At p1) ⋆ (region p0 n0 ⋆ Eq (b2.At p2) ⋆ Eq (b3.At p3) ⋆ R)) m)
+    fperm r0 : (Eq (b1.At p1) ⋆ (region p0 n0 ⋆ Eq (b2.At p2) ⋆ Eq (b3.At p3) ⋆ R)) m)
   have r2 := eq_At_to_region_sep h2 (by
-    framecalc using r1 : (Eq (b2.At p2) ⋆ (region p0 n0 ⋆ region p1 n1 ⋆ Eq (b3.At p3) ⋆ R)) m)
+    fperm r1 : (Eq (b2.At p2) ⋆ (region p0 n0 ⋆ region p1 n1 ⋆ Eq (b3.At p3) ⋆ R)) m)
   have r3 := eq_At_to_region_sep h3 (by
-    framecalc using r2 : (Eq (b3.At p3) ⋆ (region p0 n0 ⋆ region p1 n1 ⋆ region p2 n2 ⋆ R)) m)
-  framecalc using r3
+    fperm r2 : (Eq (b3.At p3) ⋆ (region p0 n0 ⋆ region p1 n1 ⋆ region p2 n2 ⋆ R)) m)
+  fperm r3
 
 theorem load2x64_reg {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hn : 16 ≤ n) (h64 : n ≤ 2 ^ 64) (hm : (region p n ⋆ R) m) :
@@ -365,7 +366,7 @@ structure AesGcmOpenPub where
         Q () m' (tr ++ [.call "aes_encrypt_4blocks_rounds"] ++
           aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr midConst)
 
-@[expose] def aesGcmSealCtSpec_tr_only (is256 : Bool) :
+@[expose] def aesGcmSealCtSpec (is256 : Bool) :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
   let keyBytes := if is256 then 32 else 16
   let workBytes := if is256 then aes256GcmWorkBytes else aes128GcmWorkBytes
@@ -380,8 +381,6 @@ structure AesGcmOpenPub where
       ∀ (rc : BitVec 64) m', (region out_ws (ptLen + 16 + workBytes) ⋆
         region key_iv (keyBytes + 12) ⋆ region aad aadLen ⋆ region pt ptLen ⋆ R) m' →
         Q (rc, ()) m' (tr ++ aesGcmSealLeakAux is256 out_ws key_iv aad aadLen pt ptLen)
-
-abbrev aesGcmSealCtSpec := aesGcmSealCtSpec_tr_only
 
 @[expose] def aesGcmOpenCtSpec (is256 : Bool) :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -696,11 +695,11 @@ private theorem callStoreRk_region_ct {rs : List Ty}
   have hsp := region_slice rk_buf hoff htot
   have hmS : (region (rk_buf + BitVec.ofNat 64 off) 64 ⋆
       (region rk_buf off ⋆ region (rk_buf + BitVec.ofNat 64 (off + 64)) (total - off - 64) ⋆
-        R)) m := by rw [hsp] at hm; framecalc using hm
+        R)) m := by rw [hsp] at hm; fperm hm
   refine wpGen_ct_call_has (fun _ m' tr' => (region rk_buf total ⋆ R) m' ∧
       tr' = (tr ++ [.call "aes_store_rk_bs"]) ++ store8Leak (rk_buf + BitVec.ofNat 64 off))
     (by dsimp only [vals, Arg.val]
-        exact ⟨_, hmS, fun m' hm' => ⟨by rw [hsp]; framecalc using hm', rfl⟩⟩)
+        exact ⟨_, hmS, fun m' hm' => ⟨by rw [hsp]; fperm hm', rfl⟩⟩)
     fun () m' _ ⟨hm', htr'⟩ => by simpa [htr', List.append_assoc] using hk m' hm'
 
 private theorem callStoreRk0_region_ct {rs : List Ty}
@@ -781,13 +780,13 @@ theorem aes128ExpandKey_ct_sound :
       Func.wpGen ObsSem.ct aesGcmCtEnv aes128ExpandKeyFn.body args m tr Q X := by
   rintro ⟨rk_buf, key_ptr, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   obtain ⟨k0, k1, hk0, hk1⟩ := load2x64_reg (by decide) (by decide)
-    (by framecalc using hm : (region key_ptr 16 ⋆ (region rk_buf 704 ⋆ R)) m)
+    (by fperm hm : (region key_ptr 16 ⋆ (region rk_buf 704 ⋆ R)) m)
   dsimp only [Func.wpGen, aes128ExpandKeyFn]; t_ct_unfold
   refine ⟨k0, hk0, k1, hk1, ?_⟩
   refine callStoreRk0_region_ct (rs := []) (Q := Q) (X := X)
     (tr := (tr ++ [.load i64 key_ptr]) ++ [.load i64 (key_ptr + 8)])
     rk_buf 704 k0 k1 (by decide) (by decide)
-    (by framecalc using hm : (region rk_buf 704 ⋆ (region key_ptr 16 ⋆ R)) m) _ fun _ hm => ?_
+    (by fperm hm : (region rk_buf 704 ⋆ (region key_ptr 16 ⋆ R)) m) _ fun _ hm => ?_
   ct_gcm_kstepA rk_buf 704 1 hm; ct_gcm_kstepA rk_buf 704 2 hm
   ct_gcm_kstepA rk_buf 704 3 hm; ct_gcm_kstepA rk_buf 704 4 hm
   ct_gcm_kstepA rk_buf 704 5 hm; ct_gcm_kstepA rk_buf 704 6 hm
@@ -795,14 +794,14 @@ theorem aes128ExpandKey_ct_sound :
   ct_gcm_kstepA rk_buf 704 9 hm; ct_gcm_kstepA rk_buf 704 10 hm
   t_ct_unfold
   simpa [aes128ExpandKeyLeak, aes128KeyStepsLeak, List.append_assoc] using
-    hQ _ (by framecalc using hm)
+    hQ _ (by fperm hm)
 
 /-- 5. CT soundness of `$aes256_expand_key` under `aesGcmCtEnv`. -/
 theorem aes256ExpandKey_ct_sound :
     ∀ args m tr Q X, aesGcmCtEnv.call "aes256_expand_key" [i64, i64] [] args m tr Q X →
       Func.wpGen ObsSem.ct aesGcmCtEnv aes256ExpandKeyFn.body args m tr Q X := by
   rintro ⟨rk_buf, key_ptr, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
-  have hmKey : (region key_ptr 32 ⋆ (region rk_buf 960 ⋆ R)) m := by framecalc using hm
+  have hmKey : (region key_ptr 32 ⋆ (region rk_buf 960 ⋆ R)) m := by fperm hm
   obtain ⟨k0, k1, hk0, hk1⟩ := load2x64_reg (by decide) (by decide) hmKey
   obtain ⟨k2, hk2⟩ := load_region_bits (b := 8) (by decide) (off := 16)
     (by decide) (by decide) hmKey
@@ -814,7 +813,7 @@ theorem aes256ExpandKey_ct_sound :
     (tr := (((tr ++ [.load i64 key_ptr]) ++ [.load i64 (key_ptr + 8)]) ++
       [.load i64 (key_ptr + 16)]) ++ [.load i64 (key_ptr + 24)])
     rk_buf 960 k0 k1 (by decide) (by decide)
-    (by framecalc using hm : (region rk_buf 960 ⋆ (region key_ptr 32 ⋆ R)) m) _ fun _ hm => ?_
+    (by fperm hm : (region rk_buf 960 ⋆ (region key_ptr 32 ⋆ R)) m) _ fun _ hm => ?_
   t_ct_unfold
   refine callStoreRk_region_ct (rs := []) (Q := Q) (X := X)
     rk_buf 64 960 k2 k3 (by decide) (by decide) hm _ fun _ hm => ?_
@@ -827,7 +826,7 @@ theorem aes256ExpandKey_ct_sound :
   ct_gcm_kstepA rk_buf 960 14 hm
   t_ct_unfold
   simpa [aes256ExpandKeyLeak, aes128KeyStepsLeak, List.append_assoc] using
-    hQ _ (by framecalc using hm)
+    hQ _ (by fperm hm)
 
 private theorem ct_countdown_branch {Ptrue Pfalse : Prop} {n : Nat}
     (hn1 : 1 ≤ n) (hnLt : n < 2 ^ 64)
@@ -859,7 +858,7 @@ theorem aesEncrypt4BlocksRounds_ct_sound (Γ : WpEnvG LeakTrace) :
     ⟨midN, R, hge1, hle32, rfl, hm, hQ⟩
   have hrkTot : 64 * (midN + 2) ≤ 2 ^ 64 := by omega
   have hmPt : (region pt_ptr 64 ⋆ (region out_ptr 64 ⋆ region rk_buf (64 * (midN + 2)) ⋆ R)) m :=
-    by framecalc using hm
+    by fperm hm
   dsimp only [Func.wpGen, aesEncrypt4BlocksRoundsFn]
   refine load8K_region_ct pt_ptr hmPt _ fun p0 p1 p2 p3 p4 p5 p6 p7 => ?_
   refine interleaveInK_ct p0 p1 fun _ _ => interleaveInK_ct p2 p3 fun _ _ =>
@@ -870,7 +869,7 @@ theorem aesEncrypt4BlocksRounds_ct_sound (Γ : WpEnvG LeakTrace) :
     have hm' := hm
     rw [show 64 * (midN + 2) = 64 + 64 * (midN + 1) by omega,
       region_split (a := rk_buf) (n1 := 64) (n2 := 64 * (midN + 1)) (by omega)] at hm'
-    framecalc using hm'
+    fperm hm'
   refine xorRkMemK_region_ct q0 q1 q2 q3 q4 q5 q6 q7 rk_buf hmRk0 _ fun _ _ _ _ _ _ _ _ => ?_
   refine ⟨rfl, ?_⟩
   let trInit := (tr₀ ++ load8Leak pt_ptr) ++ load8Leak rk_buf
@@ -895,18 +894,18 @@ theorem aesEncrypt4BlocksRounds_ct_sound (Γ : WpEnvG LeakTrace) :
               (64 * (midN + 2) - 64 * (midN + 1) - 64) ⋆
             region pt_ptr 64 ⋆ R)) m' := by
         have h1 := hm'; rw [region_slice rk_buf (off := 64 * (midN + 1)) (slice := 64)
-          (len := 64 * (midN + 2)) (by omega) hrkTot] at h1; framecalc using h1
+          (len := 64 * (midN + 2)) (by omega) hrkTot] at h1; fperm h1
       refine xorRkMemK_region_ct r0 r1 r2 r3 r4 r5 r6 r7
         (rk_buf + BitVec.ofNat 64 (64 * (midN + 1))) hmFin _ fun g0 g1 g2 g3 g4 g5 g6 g7 =>
         ortho8K_ct g0 g1 g2 g3 g4 g5 g6 g7 fun u0 u1 u2 u3 u4 u5 u6 u7 =>
         interleaveOutK_ct u0 u4 fun c0l c0h => interleaveOutK_ct u1 u5 fun c1l c1h =>
         interleaveOutK_ct u2 u6 fun c2l c2h => interleaveOutK_ct u3 u7 fun c3l c3h =>
         store8K_region_ct out_ptr c0l c0h c1l c1h c2l c2h c3l c3h
-          (by framecalc using hm' : (region out_ptr 64 ⋆
+          (by fperm hm' : (region out_ptr 64 ⋆
             (region rk_buf (64 * (midN + 2)) ⋆ region pt_ptr 64 ⋆ R)) m') _ fun m'' hm'' => ?_
       dsimp only [wpGen]
       simpa only [trInit, aesEncrypt4RoundsLeak, List.append_assoc] using
-        hQ m'' (by framecalc using hm''))
+        hQ m'' (by fperm hm''))
     ?_ (fun _ L _ hL => by
       t_ct_unfold; exact hL midN _ m trInit ⟨hge1, Nat.le_refl _, rfl, by simp, hm, rfl⟩)
   rintro B L n ⟨r0, r1, r2, r3, r4, r5, r6, r7, rkp, rem, ⟨⟩⟩ m' tr' hB hL
@@ -921,7 +920,7 @@ theorem aesEncrypt4BlocksRounds_ct_sound (Γ : WpEnvG LeakTrace) :
           (64 * (midN + 2) - 64 * (done + 1) - 64) ⋆
         region pt_ptr 64 ⋆ R)) m' := by
     have h1 := hm'; rw [region_slice rk_buf (off := 64 * (done + 1)) (slice := 64)
-      (len := 64 * (midN + 2)) (by omega) hrkTot] at h1; framecalc using h1
+      (len := 64 * (midN + 2)) (by omega) hrkTot] at h1; fperm h1
   refine xorRkMemK_region_ct m0 m1 m2 m3 m4 m5 m6 m7
     (rk_buf + BitVec.ofNat 64 (64 * (done + 1))) hmCur _ fun _ _ _ _ _ _ _ _ => ?_
   dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2, liftCmp, Ty.hasFloat]
@@ -999,7 +998,7 @@ theorem ghashBlocks_ct_sound (Γ : WpEnvG LeakTrace) :
   rintro ⟨out16, h16, data_ptr, n_blocks, ⟨⟩⟩ m tr₀ Q X ⟨nBlk, R, hmax, rfl, hm, hQ⟩
   have h16n : 16 * nBlk ≤ 2 ^ 64 := by unfold maxNativeArenaBytes at hmax; omega
   obtain ⟨h0, h1, hh0, hh1⟩ := load2x64_reg (by decide) (by decide) (by
-    framecalc using hm : (region h16 16 ⋆ (region out16 16 ⋆ region data_ptr (16 * nBlk) ⋆ R)) m)
+    fperm hm : (region h16 16 ⋆ (region out16 16 ⋆ region data_ptr (16 * nBlk) ⋆ R)) m)
   dsimp only [Func.wpGen, ghashBlocksFn]; t_ct_unfold
   refine ⟨h0, hh0, h1, hh1, ?_⟩
   rw [CmpOp.evalBits, show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl,
@@ -1008,9 +1007,9 @@ theorem ghashBlocks_ct_sound (Γ : WpEnvG LeakTrace) :
   rcases Nat.eq_zero_or_pos nBlk with rfl | hpos
   · refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
     obtain ⟨s0, s1, hm2⟩ := store2x64_reg 0#64 0#64 (by decide) (by decide) (by
-      framecalc using hm : (region out16 16 ⋆ (region h16 16 ⋆ region data_ptr (16 * 0) ⋆ R)) m)
+      fperm hm : (region out16 16 ⋆ (region h16 16 ⋆ region data_ptr (16 * 0) ⋆ R)) m)
     refine ⟨s0, s1, ?_⟩
-    simpa [ghashBlocksLeak, trLd, List.append_assoc] using hQ _ (by framecalc using hm2)
+    simpa [ghashBlocksLeak, trLd, List.append_assoc] using hQ _ (by fperm hm2)
   · have hdec0 : decide (nBlk = 0) = false := decide_eq_false (Nat.ne_of_gt hpos)
     rw [hdec0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     let trPre := trLd ++ [.branch false]
@@ -1025,19 +1024,20 @@ theorem ghashBlocks_ct_sound (Γ : WpEnvG LeakTrace) :
         dp = data_ptr + BitVec.ofNat 64 (16 * (nBlk - n)) ∧
         (region out16 16 ⋆ region h16 16 ⋆ region data_ptr (16 * nBlk) ⋆ R) m' ∧
         tr' ++ ghashOuterLeak n dp = trPre ++ ghashOuterLeak nBlk data_ptr)
-      (by rintro _ ⟨_, _, ⟨⟩⟩ m' tr' ⟨hm', rfl⟩; dsimp only [Blocks.get_here]; t_ct_unfold
+      (by rintro _ ⟨fh, fl, ⟨⟩⟩ m' tr' ⟨hm', rfl⟩; dsimp only [Blocks.get_here]; t_ct_unfold
           have hmOut : (region out16 16 ⋆ (region h16 16 ⋆ region data_ptr (16 * nBlk) ⋆ R)) m' :=
-            by framecalc using hm'
-          obtain ⟨s0, s1, hm2⟩ := store2x64_reg _ _ (by decide) (by decide) hmOut
+            by fperm hm'
+          obtain ⟨s0, s1, hm2⟩ := store2x64_reg (bswapBits fh) (bswapBits fl)
+            (by decide) (by decide) hmOut
           refine ⟨s0, s1, ?_⟩
           simpa [trPre, trLd, ghashBlocksLeak, Nat.ne_of_gt hpos, List.append_assoc] using
-            hQ _ (by framecalc using hm2))
+            hQ _ (by fperm hm2))
       ?_ (fun _ L _ hL => by
         dsimp only [wpGen]; exact hL nBlk _ m trPre ⟨hpos, Nat.le_refl _, rfl, by simp, hm, rfl⟩)
     · rintro B L n ⟨yh, yl, dp, rem, ⟨⟩⟩ m' tr' hB hL ⟨hn1, hnLe, rfl, rfl, hm', htrInv⟩
       dsimp only [Blocks.get_here]; let done := nBlk - n
       have hmD : (region data_ptr (16 * nBlk) ⋆ (region out16 16 ⋆ region h16 16 ⋆ R)) m' := by
-        framecalc using hm'
+        fperm hm'
       obtain ⟨d0, hd0⟩ := load_region_bits (b := 8) (by decide) (off := 16 * done) (by omega)
         h16n hmD
       obtain ⟨d1, hd1⟩ := load_region_bits (b := 8) (by decide) (off := 16 * done + 8)
@@ -1095,9 +1095,9 @@ theorem gcmCtEq16_ct_sound (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ gcmCtEq16Fn.body args m tr Q X := by
   rintro ⟨pa, pb, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   obtain ⟨a0, a1, ha0, ha1⟩ := load2x64_reg (by decide) (by decide)
-    (by framecalc using hm : (region pa 16 ⋆ (region pb 16 ⋆ R)) m)
+    (by fperm hm : (region pa 16 ⋆ (region pb 16 ⋆ R)) m)
   obtain ⟨b0, b1, hb0, hb1⟩ := load2x64_reg (by decide) (by decide)
-    (by framecalc using hm : (region pb 16 ⋆ (region pa 16 ⋆ R)) m)
+    (by fperm hm : (region pb 16 ⋆ (region pa 16 ⋆ R)) m)
   dsimp only [Func.wpGen, gcmCtEq16Fn, gcmCtEq16Body]; t_ct_unfold
   refine ⟨a0, ha0, a1, ha1, b0, hb0, b1, hb1, ?_⟩
   simpa [gcmCtEq16Leak, List.append_assoc] using hQ _ m hm
@@ -1134,10 +1134,10 @@ theorem gcmCtEq16_wp_and_ct (Γ_fn : Env) (Γ_ct : WpEnvG LeakTrace)
         (Eq (a16.At pa) ⋆ Eq (b16.At pb) ⋆ R) m' ∧ wt.2 = gcmCtEq16Leak pa pb)
       (fun _ _ _ _ _ => False) := by
   have h1 := eq_At_to_region_sep haL
-    (by framecalc using hm : (Eq (a16.At pa) ⋆ (Eq (b16.At pb) ⋆ R)) m)
+    (by fperm hm : (Eq (a16.At pa) ⋆ (Eq (b16.At pb) ⋆ R)) m)
   have h2 := eq_At_to_region_sep hbL
-    (by framecalc using h1 : (Eq (b16.At pb) ⋆ (region pa 16 ⋆ R)) m)
-  have hmReg : (region pa 16 ⋆ region pb 16 ⋆ R) m := by framecalc using h2
+    (by fperm h1 : (Eq (b16.At pb) ⋆ (region pa 16 ⋆ R)) m)
+  have hmReg : (region pa 16 ⋆ region pb 16 ⋆ R) m := by fperm h2
   refine Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
     (fun _ _ _ _ _ _ _ _ h => h) gcmCtEq16Fn_wf
     (fun ⟨_, ⟨⟩⟩ m' wt ⟨⟨hrc, hm'⟩, htr⟩ => ⟨hrc, hm', htr⟩) (fun _ _ _ _ _ h => h)
@@ -1279,13 +1279,13 @@ theorem gcmGhashStep_ct_sound :
       Func.wpGen ObsSem.ct aesGcmCtEnv gcmGhashStepFn.body args m tr Q X := by
   rintro ⟨acc16, h16, blk16, tmp16, ⟨⟩⟩ m tr₀ Q X ⟨R, hm, hQ⟩
   obtain ⟨a0, a1, ha0, ha1⟩ := load2x64_reg (by decide) (by decide) (by
-    framecalc using hm : (region acc16 16 ⋆
+    fperm hm : (region acc16 16 ⋆
       (region h16 16 ⋆ region blk16 16 ⋆ region tmp16 16 ⋆ R)) m)
   obtain ⟨b0, b1, hb0, hb1⟩ := load2x64_reg (by decide) (by decide) (by
-    framecalc using hm : (region blk16 16 ⋆
+    fperm hm : (region blk16 16 ⋆
       (region acc16 16 ⋆ region h16 16 ⋆ region tmp16 16 ⋆ R)) m)
   obtain ⟨s0, s1, hm2⟩ := store2x64_reg (a0 ^^^ b0) (a1 ^^^ b1) (by decide) (by decide) (by
-    framecalc using hm : (region tmp16 16 ⋆
+    fperm hm : (region tmp16 16 ⋆
       (region acc16 16 ⋆ region h16 16 ⋆ region blk16 16 ⋆ R)) m)
   dsimp only [Func.wpGen, gcmGhashStepFn, gcmGhashStepBody]; t_ct_unfold
   refine ⟨a0, ha0, a1, ha1, b0, hb0, b1, hb1, s0, s1, ?_⟩
@@ -1294,7 +1294,7 @@ theorem gcmGhashStep_ct_sound :
     (ghashBlocksLeak acc16 h16 tmp16 1)
     (by dsimp only [vals, Arg.val]
         exact ⟨1, _, by unfold maxNativeArenaBytes; decide, rfl,
-          by framecalc using hm2, fun m' hm' => ⟨by framecalc using hm', rfl⟩⟩)
+          by fperm hm2, fun m' hm' => ⟨by fperm hm', rfl⟩⟩)
     fun () m' hm' => by
       dsimp only [wpGen]; simpa [gcmGhashStepLeak, List.append_assoc] using hQ m' hm'
 
@@ -1369,7 +1369,7 @@ theorem gcmGhashFeed_ct_sound :
         · exact hp
       obtain ⟨ok0, ok1, hm3⟩ := store2x64_reg 0#64 0#64 (by decide) (by decide) (by
         dsimp only [Inv] at hm1
-        framecalc using hm1 : (region tmp32 32 ⋆
+        fperm hm1 : (region tmp32 32 ⋆
           (region acc16 16 ⋆ region h16 16 ⋆ region data n ⋆ R)) m1)
       refine ⟨ok0, ok1, ?_⟩
       rw [show (4#64).toNat % 64 = 4 from rfl,
@@ -1381,22 +1381,22 @@ theorem gcmGhashFeed_ct_sound :
         [.load i8 (data + BitVec.ofNat 64 (16 * nblk) + BitVec.ofNat 64 k),
          .store i8 (tmp32 + BitVec.ofNat 64 k)]
       refine wpGen_ct_doWhile_u64 Inv (BitVec.ofNat 64 rem) (fun _ => ()) tlpBody hremNe0
-        (by dsimp only [Inv]; framecalc using hm3) ?_ (fun B L hL => by t_ct_unfold; exact hL) ?_
+        (by dsimp only [Inv]; fperm hm3) ?_ (fun B L hL => by t_ct_unfold; exact hL) ?_
       · intro B mEnd hmEnd; dsimp only [Blocks.get_here]; t_ct_unfold
         have hsp := region_split (a := tmp32) (n1 := 16) (n2 := 16) (by decide)
         rw [show (16 + 16 : Nat) = 32 from rfl, show (16#64 : BitVec 64) = 16 from rfl] at hsp
         have hmEnd' : (region acc16 16 ⋆ region h16 16 ⋆ region tmp32 16 ⋆
             region (tmp32 + 16) 16 ⋆ (region data n ⋆ R)) mEnd := by
           have hmT : (region tmp32 32 ⋆ (region acc16 16 ⋆ region h16 16 ⋆
-              region data n ⋆ R)) mEnd := by dsimp only [Inv] at hmEnd; framecalc using hmEnd
-          rw [hsp] at hmT; framecalc using hmT
+              region data n ⋆ R)) mEnd := by dsimp only [Inv] at hmEnd; fperm hmEnd
+          rw [hsp] at hmT; fperm hmT
         refine ct_call_inv Inv (gcmGhashStepLeak acc16 h16 tmp32 (tmp32 + 16))
           (by dsimp only [vals, Arg.val]
               exact ⟨_, hmEnd', fun m' hm' => ⟨by
                 have hmT : ((region tmp32 16 ⋆ region (tmp32 + 16) 16) ⋆
                     (region acc16 16 ⋆ region h16 16 ⋆ region data n ⋆ R)) m' := by
-                  framecalc using hm'
-                rw [← hsp] at hmT; dsimp only [Inv]; framecalc using hmT, rfl⟩⟩)
+                  fperm hm'
+                rw [← hsp] at hmT; dsimp only [Inv]; fperm hmT, rfl⟩⟩)
           fun () m' hm' => by
             have hremNz : n % 16 ≠ 0 := Nat.ne_of_gt hremPos
             have hdecRem : decide (n % 16 ≠ 0) = true := hhasRem
@@ -1407,16 +1407,16 @@ theorem gcmGhashFeed_ct_sound :
       · intro B L i mL trL hi hmL hk
         have hi' : i < rem := by simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hremLt] using hi
         have hmD : (region data n ⋆ (region acc16 16 ⋆ region h16 16 ⋆
-            region tmp32 32 ⋆ R)) mL := by dsimp only [Inv] at hmL; framecalc using hmL
+            region tmp32 32 ⋆ R)) mL := by dsimp only [Inv] at hmL; fperm hmL
         obtain ⟨v, hv⟩ := load_region_bits (b := 1) (by decide) (off := 16 * nblk + i)
           (by omega) (by omega) hmD
         rw [← bv64_add_assoc_ofNat data (16 * nblk) i] at hv
         dsimp only [Blocks.get_here]; t_ct_unfold
         have hmT : (region tmp32 32 ⋆ (region acc16 16 ⋆ region h16 16 ⋆
-            region data n ⋆ R)) mL := by dsimp only [Inv] at hmL; framecalc using hmL
+            region data n ⋆ R)) mL := by dsimp only [Inv] at hmL; fperm hmL
         obtain ⟨hok, hmL'⟩ := store_region_bits (b := 1) v (by decide) (off := i)
           (by omega) (by decide) hmT
-        exact ⟨v, hv, hok, hk _ _ (by dsimp only [Inv]; framecalc using hmL')
+        exact ⟨v, hv, hok, hk _ _ (by dsimp only [Inv]; fperm hmL')
           (by simp [tlpBody, List.append_assoc])⟩
     · have hrem0 : rem = 0 := Classical.not_not.mp (of_decide_eq_false hnoRem)
       have hremMod : n % 16 = 0 := hrem0
@@ -1447,12 +1447,12 @@ theorem gcmGhashFeed_ct_sound :
           region tmp32 16 ⋆ (region (tmp32 + 16) 16 ⋆ region data (16 * k) ⋆
             region (data + BitVec.ofNat 64 (16 * k + 16)) (n - 16 * k - 16) ⋆ R)) m' := by
         dsimp only [Inv] at hm'; rw [hspD, show (32 : Nat) = 16 + 16 from rfl, hspT] at hm'
-        framecalc using hm'
+        fperm hm'
       refine ct_call_inv Inv (gcmGhashStepLeak acc16 h16 (data + BitVec.ofNat 64 (16 * k)) tmp32)
         (by dsimp only [vals, Arg.val]
             exact ⟨_, hmCall, fun m'' hm'' => ⟨by
               dsimp only [Inv]; rw [hspD, show (32 : Nat) = 16 + 16 from rfl, hspT]
-              framecalc using hm'', rfl⟩⟩)
+              fperm hm'', rfl⟩⟩)
         fun () m'' hm'' => ?_
       have htr'' : (tr' ++ [.call "gcm_ghash_step"]) ++
           gcmGhashStepLeak acc16 h16 (data + BitVec.ofNat 64 (16 * k)) tmp32 =
@@ -1595,7 +1595,7 @@ theorem gcmGctrCore_ct_sound :
   · have hdec0 : decide (n = 0) = false := decide_eq_false (Nat.ne_of_gt hpos)
     rw [hdec0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     obtain ⟨v0, v8, v12, hv0, hv8, hv12, ok16, ok24, ok32, ok40, ok48, ok56, ok64, ok72, hm8⟩ :=
-      gcmGctrCore_init_ct (by framecalc using hm : (region j0_ws144 144 ⋆
+      gcmGctrCore_init_ct (by fperm hm : (region j0_ws144 144 ⋆
         (region out n ⋆ region inp n ⋆ region rk_buf (64 * (midN + 2)) ⋆ R)) m)
     refine ⟨v0, hv0, v8, hv8, v12, hv12, ok16, ok24, ok32, ok40, ok48, ok56, ok64, ok72, ?_⟩
     let in64 := j0_ws144 + 16; let out64 := j0_ws144 + 80
@@ -1630,13 +1630,13 @@ theorem gcmGctrCore_ct_sound :
         t_ct_unfold
         refine hL (nChunks - 1) (out, inp, BitVec.ofNat 64 n, bswapBits v12, ()) _ _
           ⟨0, hnChunksPos, by omega, by simp, by simp, by simp, ?_, ?_⟩
-        · dsimp only [Inv]; framecalc using hm8
+        · dsimp only [Inv]; fperm hm8
         · simp [trPre, in64, iterLeak, List.append_assoc])
     rintro B L remN ⟨op, ip, rem, cctr, ⟨⟩⟩ m' tr' hB hL ⟨k, hk, _, rfl, rfl, rfl, hm', htr'⟩
     dsimp only [Blocks.get_here]; t_ct_unfold
     have hremPos : 0 < n - 16 * k := by omega
     obtain ⟨okC, hmC⟩ := store_region_bits (b := 4) (bswapBits cctr) (by decide) (off := 28)
-      (by decide) (by decide) (by dsimp only [Inv] at hm'; framecalc using hm' :
+      (by decide) (by decide) (by dsimp only [Inv] at hm'; fperm hm' :
         (region j0_ws144 144 ⋆ (region out n ⋆ region inp n ⋆
           region rk_buf (64 * (midN + 2)) ⋆ R)) m')
     rw [show (28#64 : BitVec 64) = 16#64 + 12#64 from rfl, ← BitVec.add_assoc] at okC hmC
@@ -1644,11 +1644,11 @@ theorem gcmGctrCore_ct_sound :
     have hmCall : (region out64 64 ⋆ region rk_buf (64 * (midN + 2)) ⋆ region in64 64 ⋆
         (region j0_ws144 16 ⋆ region out n ⋆ region inp n ⋆ R))
         (storeMem m' i32 (in64 + 12#64) (bswapBits cctr)) := by
-      rw [region144_split j0_ws144] at hmC; framecalc using hmC
+      rw [region144_split j0_ws144] at hmC; fperm hmC
     refine ct_call_inv Inv (aesEncrypt4RoundsLeak out64 rk_buf in64 midN)
       (by dsimp only [vals, Arg.val]
           exact ⟨midN, _, hge1, hle32, rfl, hmCall, fun m2 hm2 => ⟨by
-            dsimp only [Inv]; rw [region144_split j0_ws144]; framecalc using hm2, rfl⟩⟩)
+            dsimp only [Inv]; rw [region144_split j0_ws144]; fperm hm2, rfl⟩⟩)
       fun () m2 hm2 => ?_
     let tr2 := (tr' ++ [.store i32 (in64 + 12), .call "aes_encrypt_4blocks_rounds"]) ++
       aesEncrypt4RoundsLeak out64 rk_buf in64 midN
@@ -1710,12 +1710,12 @@ theorem gcmGctrCore_ct_sound :
       have hi' : i < ch := by
         simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ch < 2 ^ 64)] using hi
       have hmInp : (region inp n ⋆ (region out n ⋆ region rk_buf (64 * (midN + 2)) ⋆
-          region j0_ws144 144 ⋆ R)) mL := by dsimp only [Inv] at hmL; framecalc using hmL
+          region j0_ws144 144 ⋆ R)) mL := by dsimp only [Inv] at hmL; fperm hmL
       have hmJ : (region j0_ws144 144 ⋆ (region out n ⋆ region inp n ⋆
           region rk_buf (64 * (midN + 2)) ⋆ R)) mL := by
-        dsimp only [Inv] at hmL; framecalc using hmL
+        dsimp only [Inv] at hmL; fperm hmL
       have hmOut : (region out n ⋆ (region inp n ⋆ region rk_buf (64 * (midN + 2)) ⋆
-          region j0_ws144 144 ⋆ R)) mL := by dsimp only [Inv] at hmL; framecalc using hmL
+          region j0_ws144 144 ⋆ R)) mL := by dsimp only [Inv] at hmL; fperm hmL
       obtain ⟨bi, hbi⟩ := load_region_bits (b := 1) (by decide) (off := 16 * k + i)
         (by omega) (by omega) hmInp
       obtain ⟨ki, hki⟩ := load_region_bits (b := 1) (by decide) (off := 80 + i)
@@ -1725,8 +1725,8 @@ theorem gcmGctrCore_ct_sound :
       dsimp only [Blocks.get_here]; t_ct_unfold
       obtain ⟨hok, hmL'⟩ := store_region_bits (b := 1) (bi ^^^ ki) (by decide) (off := 16 * k + i)
         (by omega) (by omega) hmOut
-      rw [← bv64_add_assoc_ofNat out (16 * k) i] at hok
-      exact ⟨bi, hbi, ki, hki, hok, hkX _ _ (by dsimp only [Inv]; framecalc using hmL')
+      rw [← bv64_add_assoc_ofNat out (16 * k) i] at hok hmL'
+      exact ⟨bi, hbi, ki, hki, hok, hkX _ _ (by dsimp only [Inv]; fperm hmL')
         (by simp [xlpBody, out64, List.append_assoc])⟩
 
 /-- 15b. SmoothCT `Func.IsCT` for `$gcm_gctr_core`. -/
@@ -1789,31 +1789,31 @@ theorem gcmGctrCore_wp_and_ct (out inp rk_buf j0_ws144 : BitVec 64)
   have hmReg : (region out inBs.length ⋆ region inp inBs.length ⋆
       region rk_buf (64 * (mid.length + 2)) ⋆ region j0_ws144 144 ⋆ R) m := by
     have h1 := eq_At_to_region_sep hold (by
-      framecalc using hm : (Eq (oldOut.At out) ⋆ (Eq (inBs.At inp) ⋆
+      fperm hm : (Eq (oldOut.At out) ⋆ (Eq (inBs.At inp) ⋆
         word8Array rk_buf (encodeRks (rk0 :: (mid ++ [rkFin]))) ⋆
         Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
         Eq (ws128.At (j0_ws144 + 16)) ⋆ R)) m)
     have h2 := eq_At_to_region_sep rfl (by
-      framecalc using h1 : (Eq (inBs.At inp) ⋆ (region out inBs.length ⋆
+      fperm h1 : (Eq (inBs.At inp) ⋆ (region out inBs.length ⋆
         word8Array rk_buf (encodeRks (rk0 :: (mid ++ [rkFin]))) ⋆
         Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
         Eq (ws128.At (j0_ws144 + 16)) ⋆ R)) m)
     have h3 := word8Array_to_region_sep hrkFit (by
-      framecalc using h2 : (word8Array rk_buf (encodeRks (rk0 :: (mid ++ [rkFin]))) ⋆
+      fperm h2 : (word8Array rk_buf (encodeRks (rk0 :: (mid ++ [rkFin]))) ⋆
         (region out inBs.length ⋆ region inp inBs.length ⋆
         Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
         Eq (ws128.At (j0_ws144 + 16)) ⋆ R)) m)
     rw [hrkLen, show 8 * (8 * (mid.length + 2)) = 64 * (mid.length + 2) by omega] at h3
     have h4 := eq_At_to_region_sep h16L (by
-      framecalc using h3 : (Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
+      fperm h3 : (Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
         (region out inBs.length ⋆ region inp inBs.length ⋆
         region rk_buf (64 * (mid.length + 2)) ⋆
         Eq (ws128.At (j0_ws144 + 16)) ⋆ R)) m)
     have h5 := eq_At_to_region_sep hwsL (by
-      framecalc using h4 : (Eq (ws128.At (j0_ws144 + 16)) ⋆
+      fperm h4 : (Eq (ws128.At (j0_ws144 + 16)) ⋆
         (region out inBs.length ⋆ region inp inBs.length ⋆
         region rk_buf (64 * (mid.length + 2)) ⋆ region j0_ws144 16 ⋆ R)) m)
-    rw [region_split (a := j0_ws144) (n1 := 16) (n2 := 128) (by decide)]; framecalc using h5
+    rw [region_split (a := j0_ws144) (n1 := 16) (n2 := 128) (by decide)]; fperm h5
   exact wp_and_ct_of gcmGctrCoreFn_wf
     (gcmGctrCoreFn_wp aesGcmEnv (fun _ _ _ _ h => h) _ m _ (fun _ _ _ _ => False)
       ⟨rk0, rkFin, mid, iv12, oldOut, inBs, ws128, ctr0, R, hmid1, hmid32, rfl, hivL, hold,

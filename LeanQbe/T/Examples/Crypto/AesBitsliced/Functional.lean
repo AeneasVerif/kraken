@@ -54,7 +54,7 @@ public theorem BsWords.toList_length (q : BsWords) : q.toList.length = 8 := rfl
 
 public theorem encodeRks_nil : encodeRks [] = [] := rfl
 
-public theorem encodeRks_cons (rk : AesBlock) (rest : List AesBlock) :
+private theorem encodeRks_cons (rk : AesBlock) (rest : List AesBlock) :
     encodeRks (rk :: rest) = (encode4Blocks rk rk rk rk).toList ++ encodeRks rest := rfl
 
 public theorem encodeRks_append (xs ys : List AesBlock) :
@@ -782,7 +782,7 @@ private theorem xorRkMemK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   else fun _ _ _ _ => False
 
 /-- 1. `Func.wp` proof for `$aes_sbox_bs`. -/
-public theorem aesSboxBsFn_wp (Γ : Env) :
+private theorem aesSboxBsFn_wp (Γ : Env) :
     ∀ args m Q X, aesSboxBsSpec args m Q X → Func.wp Γ aesSboxBsFn.body args m Q X := by
   rintro ⟨q_ptr, ⟨⟩⟩ m Q X ⟨q, R, hm, hQ⟩
   dsimp only [Func.wp, aesSboxBsFn]
@@ -821,7 +821,7 @@ public theorem aesSubWordCtFn_wp (Γ : Env) :
   rwa [subWordCtWord_eq_subWord]
 
 /-- 3. `Func.wp` proof for `$aes_store_rk_bs`. -/
-public theorem aesStoreRkBsFn_wp (Γ : Env) :
+private theorem aesStoreRkBsFn_wp (Γ : Env) :
     ∀ args m Q X, aesStoreRkBsSpec args m Q X → Func.wp Γ aesStoreRkBsFn.body args m Q X := by
   rintro ⟨rk_dst, w01, w23, ⟨⟩⟩ m Q X ⟨old, R, hold, hm, hQ⟩
   dsimp only [Func.wp, aesStoreRkBsFn]
@@ -1160,7 +1160,7 @@ private theorem step_ek256B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       exact hk m' (by simp) hm'
 
 /-- 4. `Func.wp` proof for `$aes128_expand_key`. -/
-public theorem aes128ExpandKeyFn_wp (Γ : Env)
+private theorem aes128ExpandKeyFn_wp (Γ : Env)
     (hSub : ∀ args m Q X, aesSubWordCtSpec args m Q X → Γ "aes_sub_word_ct" [i64] [i64] args m Q X)
     (hStore : ∀ args m Q X, aesStoreRkBsSpec args m Q X → Γ "aes_store_rk_bs" [i64, i64, i64] []
       args m Q X) :
@@ -1247,7 +1247,7 @@ public theorem aes128ExpandKeyFn_wp (Γ : Env)
       exact hQ m10 (by fperm hm10)
 
 /-- 5. `Func.wp` proof for `$aes256_expand_key`. -/
-public theorem aes256ExpandKeyFn_wp (Γ : Env)
+private theorem aes256ExpandKeyFn_wp (Γ : Env)
     (hSub : ∀ args m Q X, aesSubWordCtSpec args m Q X → Γ "aes_sub_word_ct" [i64] [i64] args m Q X)
     (hStore : ∀ args m Q X, aesStoreRkBsSpec args m Q X → Γ "aes_store_rk_bs" [i64, i64, i64] []
       args m Q X) :
@@ -1399,7 +1399,7 @@ public theorem word8Array_encodeRks_focus (base : BitVec 64) (rks : List AesBloc
   sep_perm
 
 /-- 6. `Func.wp` proof for `$aes_encrypt_4blocks_rounds`. -/
-public theorem aesEncrypt4BlocksRoundsFn_wp (Γ : Env) :
+private theorem aesEncrypt4BlocksRoundsFn_wp (Γ : Env) :
     ∀ args m Q X, aesEncrypt4BlocksRoundsSpec args m Q X →
       Func.wp Γ aesEncrypt4BlocksRoundsFn.body args m Q X := by
   rintro ⟨out_ptr, rk_buf, pt_ptr, mid_rounds, ⟨⟩⟩ m Q X
@@ -1710,17 +1710,10 @@ public theorem ghashBlocksFn_wp (Γ : Env) :
           have := congrArg BitVec.toNat hc
           simpa [Nat.mod_eq_of_lt hlt64] using this
         subst hnil
-        have hmOut : (word8Array out16 [o0, o1] ⋆
-            (word8Array h16 [h.toWords64LE.1, h.toWords64LE.2] ⋆
-             word8Array data_ptr (ghashBlocksToWords []) ⋆ R)) m := by fperm hm
-        refine wp_store_w8 0 (by simp [Arg.val]) (by simp) hmOut fun _ hm0 => ?_
-        refine wp_store_w8 1 rfl (by simp) hm0 fun _ hm1 => ?_
-        rw [wp_ret]; refine hQ _ ?_
-        dsimp only [List.set, Arg.val] at hm1
+        rename_i hm1
         have hzW : GhashBlock.zero.toWords64LE = (0#64, 0#64) := by t_kernel_rfl
         have hgh0 : ghashBlocks h [] = GhashBlock.zero := rfl
         rw [hgh0, congrArg Prod.fst hzW, congrArg Prod.snd hzW]
-        change (word8Array out16 [0#64, 0#64] ⋆ _) _ at hm1
         fperm hm1
     · tactic =>
         have hpos : 1 ≤ xs.length := by
@@ -1985,7 +1978,7 @@ private theorem aesBs4Entry_aux {Γ : Env} {scr key_ptr pt_ptr : BitVec 64} {m :
       (fun h => absurd h (by decide)) hmReord
 
 /-- 10. `Func.wp` proof for `$aes128_bs4_entry`. -/
-public theorem aes128Bs4EntryFn_wp (Γ : Env)
+private theorem aes128Bs4EntryFn_wp (Γ : Env)
     (hExp : ∀ args m Q X, aes128ExpandKeySpec args m Q X →
       Γ "aes128_expand_key" [i64, i64] [] args m Q X)
     (hEnc : ∀ args m Q X, aes128Encrypt4BlocksSpec args m Q X →
@@ -2025,7 +2018,7 @@ public theorem aes128Bs4EntryFn_wp (Γ : Env)
     · tactic => exact haux.2 (by assumption)
 
 /-- 11. `Func.wp` proof for `$aes256_bs4_entry`. -/
-public theorem aes256Bs4EntryFn_wp (Γ : Env)
+private theorem aes256Bs4EntryFn_wp (Γ : Env)
     (hExp : ∀ args m Q X, aes256ExpandKeySpec args m Q X →
       Γ "aes256_expand_key" [i64, i64] [] args m Q X)
     (hEnc : ∀ args m Q X, aes256Encrypt4BlocksSpec args m Q X →
@@ -2077,7 +2070,7 @@ private theorem bv64_and15_eq_zero_iff {n : Nat} (hn : n ≤ maxNativeArenaBytes
   · intro h; apply BitVec.eq_of_toNat_eq; rw [hand, h]; rfl
 
 /-- 12. `Func.wp` proof for `$ghash_entry`. -/
-public theorem ghashEntryFn_wp (Γ : Env)
+private theorem ghashEntryFn_wp (Γ : Env)
     (hGh : ∀ args m Q X, ghashBlocksSpec args m Q X →
       Γ "ghash_blocks" [i64, i64, i64, i64] [] args m Q X) :
     ∀ args m Q X, ghashEntrySpec args m Q X →

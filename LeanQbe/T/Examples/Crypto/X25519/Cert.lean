@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # RFC 7748 X25519 Portable `QbeUnit`, `NativeProc`, `FastInterp` `Verified6`, & Realization Lifts
@@ -34,6 +35,7 @@ namespace LeanQbe.T.Examples.Crypto.X25519
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Native LeanQbe.T.FastInterp
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & `InterpRealization` -/
 
@@ -123,9 +125,7 @@ private theorem x25519_arena_unpack {ins : NativeInputs}
       have hlen1 : b1.length ≤ maxNativeArenaBytes := by
         rw [hb1]; change (ins.toList[1]'(by omega)).length ≤ _; omega
       have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm
-        rw [sep_emp] at hm
-        exact sep_ac hm
+        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1,
         ⟨by omega, hb0, hb1⟩, hb2, hm'⟩
     · simp at hscrLen1
@@ -159,8 +159,8 @@ public theorem x25519_callSpec :
     simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some] at hmOut
     have hmOut' :
-        (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' :=
-      sep_ac hmOut
+        (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
+      fperm hmOut
     exact arenaReadsOuts_32 hout32 hmOut'
   refine ⟨#[outBs], by simpa [x25519Abi, NativeAbi.ofArgs] using hro,
     rfl, hout32, h01,
@@ -343,7 +343,7 @@ public theorem x25519_fastinterp_eq_spec {P : Prog}
         have hmOut' : (Eq (outBs.At (FastInterp.po sBA.size uBA.size)) ⋆
             (Eq (sBA.data.toList.At FastInterp.p1) ⋆
               Eq (uBA.data.toList.At (FastInterp.p2 sBA.data.toList.length)) ⋆ emp)) m' := by
-          rw [← hl1, ← hl2]; exact sep_ac hmOut
+          rw [← hl1, ← hl2]; fperm hmOut
         have hload := loadBytes_sep_At (by rw [houtLen]; decide) hmOut'
         rw [houtLen] at hload
         exact ⟨outBs, hload, Prod.ext hrc houtEq⟩)
