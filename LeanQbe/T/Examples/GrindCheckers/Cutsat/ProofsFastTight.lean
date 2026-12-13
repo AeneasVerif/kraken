@@ -58,7 +58,8 @@ private theorem bv64_delta_toInt (r g : BitVec 64)
     rw [bv64_toInt_of_lt_pow63 (g - r) (by omega), hsubNat, hrInt]
     exact Int.ofNat_sub (Nat.le_of_lt hrLt)
 
-private abbrev eAccZero4 (acc : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+private noncomputable abbrev eAccZero4
+    (acc : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (opMul (.imm 0) (.imm 8)) fun a0a =>
   Expr.let_ (opAdd (.var acc) (.var a0a.fst)) fun a0 =>
   Expr.store (t := i64) (.imm 0) (.var a0.fst)
@@ -72,7 +73,7 @@ private abbrev eAccZero4 (acc : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val 
   Expr.let_ (opAdd (.var acc) (.var a3a.fst)) fun a3 =>
   Expr.store (t := i64) (.imm 0) (.var a3.fst) k)))
 
-private abbrev eAccFinModTail (acc gVal ok1 ok2 : BitVec 64)
+private noncomputable abbrev eAccFinModTail (acc gVal ok1 ok2 : BitVec 64)
     (cont : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (opCmp .eq (.var ok1) (.imm 0)) fun o1z =>
   Expr.jnz (.var o1z.fst) eDivRet0
@@ -313,7 +314,7 @@ private theorem lia_dvdtight_fast_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 3. Copy-Loop + Constant-Tightening Tail (`lia_dvdtight_fast_const_tail`) -/
 
-private abbrev eFastTightCopyLoop
+private noncomputable abbrev eFastTightCopyLoop
     (mPtr facts nVarsBv nfBv dstBv bLeBv offNext : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun J2 =>
@@ -441,7 +442,7 @@ private theorem lia_dvdtight_fast_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPo
           exact hDone mp2 fs2 mm2 (by omega) hfs2Len ((by fperm hmm2)) (by rw [mp2Eq, mp1Eq, hnfBv])
             h2Pre h2k h2d h2c (fun u hu => h2cp u (by omega))
 
-private abbrev eFastTightFinTail
+private noncomputable abbrev eFastTightFinTail
     (mPtr facts acc nVarsBv nfBv strBv bLeBv dlt offNext : BitVec 64) : Expr Val Cont [i64] :=
   eAccZero4 acc
   (Expr.let_ (opAdd (.var bLeBv) (.imm 2)) fun cl1 =>
@@ -636,14 +637,12 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                       (fun u hu => by
                         have hu' : u < nVars := hu
                         unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
-                        simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-                          List.getElem?_range hu', Option.map_some, Option.getD_some]
+                        fsimp [coeffRangeSimp, hu']
                         exact congrArg BitVec.toInt (h2cp u hu'))
                       (fun u hu => by
                         have hu' : u < nVars := hu
                         unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
-                        simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-                          List.getElem?_range hu', Option.map_some, Option.getD_some]
+                        fsimp [coeffRangeSimp, hu']
                         exact hVDvd u hu')
                       (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
                           rw [h2c]; exact hnewCInt)

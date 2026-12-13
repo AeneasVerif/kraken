@@ -51,7 +51,7 @@ private theorem decodeFastFact_coeffs_set_coeff (fs : List (BitVec 64))
 
 /-! ## 2. Shared Zero + Term-Accumulation Loop WP (`lia_load_prob_fast` & `lia_branch_fast`) -/
 
-c0_subexpr_slice! computable fastZeroAccumSlice from lia_branch_fast_body at
+c0_subexpr_slice! fastZeroAccumSlice from lia_branch_fast_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
    to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1]
   cut [raw exitExpr at [body 0, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzF]]
@@ -91,7 +91,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
       wp Γ Q X (exitExpr (offEnd, tEnd, ())) mT) :
     wp Γ Q X (fastZeroAccumSlice bufPtr facts nvBv nTerms offInit baseBv exitExpr) m3 := by
   have hfsMax : fs0.length ≤ 2 ^ 61 :=
-    hfs3Len ▸ array64_length_le_pow61 (sep_assoc_r3 (sep_rot2 hm3))
+    hfs3Len ▸ array64_length_le_pow61 (by fperm hm3)
   delta fastZeroAccumSlice
   let I_zero : BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨v, ()⟩ mZ =>
     ∃ fsZ : List (BitVec 64),
@@ -120,7 +120,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
       · tactic =>
           rename_i mZ1 fsZ1 fsZ1Eq hfsZ1 hmZ1
           have hEq : fsZ1 = fsZ.set (idx * stride + 3 + v.toNat) 0#64 := by rw [fsZ1Eq, hpos]
-          refine ⟨fsZ1, hfsZ1.trans hfsZLen, sep_assoc_l3 hmZ1, hv1 ▸ hvLt, ?_, ?_, ?_, ?_, ?_⟩
+          refine ⟨fsZ1, hfsZ1.trans hfsZLen, by fperm hmZ1, hv1 ▸ hvLt, ?_, ?_, ?_, ?_, ?_⟩
           · intro j hj
             rw [hEq, decodeFastFact_set_ge _ _ _ idx _ _ hstrEq (by wnf_omega) j hj]
             exact hZPres j hj
@@ -199,7 +199,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
               dsimp only [cur]; rwa [hget] at hne
             have hEq : fsT1 = fsT.set (idx * stride + 3 + vr.toNat) (cur + cf) := by
               rw [fsT1Eq, hget, hdv]
-            refine ⟨fsT1, hfsT1.trans hfsTLen, sep_assoc_l3 hmT1, ht1 ▸ htLt,
+            refine ⟨fsT1, hfsT1.trans hfsTLen, by fperm hmT1, ht1 ▸ htLt,
               by rw [ho2, ht1, hoffT]; wnf_omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
             · intro j hj
               rw [hEq, decodeFastFact_set_ge _ _ _ idx _ _ hstrEq (by wnf_omega) j hj]
@@ -223,9 +223,9 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
                 hsumInt]
               have hgetC : (decodeFastFact fsT nVars stride idx).coeffs.getD vr.toNat 0 =
                   cur.toInt := by
-                unfold decodeFastFact; dsimp only
-                rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hvrLt,
-                  Option.map_some, Option.getD_some, getD0_eq_getElem fsT _ hvrBnd]
+                unfold decodeFastFact; dsimp only [vr]
+                fsimp [coeffRangeSimp, hvrLt]
+                exact congrArg BitVec.toInt (getD0_eq_getElem fsT _ hvrBnd)
               rw [← hgetC]
               exact dotEval_set_add ctx (decodeFastFact fsT nVars stride idx).coeffs
                 vr.toNat cf.toInt (by rw [decodeFastFact_coeffs_length]; exact hvrLt)

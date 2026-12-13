@@ -10,9 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 Signed-BigNum Primitive WP Proofs (`GrindCheckers.Cutsat.ProofsBnPrim`)
@@ -245,7 +242,7 @@ private theorem accBn_split (acc : BitVec 64) (as : List (BitVec 64)) (cap : Nat
   rw [array64_split_at (acc + BitVec.ofNat 64 (8 * (cap + 2))) (as.drop (cap + 2)) cap
     (by simp; omega)]
   rw [List.drop_drop, ha (cap + 2) cap, show cap + 2 + cap = 2 * (cap + 1) by omega]
-  simp only [array64, Std.ExtHashMap.sep_emp, sep_assoc]
+  simp only [array64, Std.ExtHashMap.sep_emp]; sep_perm
 
 private theorem accBn_join (acc : BitVec 64) (pLen nLen : BitVec 64)
     (pBody nBody tail : List (BitVec 64)) (cap : Nat)
@@ -266,7 +263,7 @@ private theorem accBn_join (acc : BitVec 64) (pLen nLen : BitVec 64)
       array64 acc ((pLen :: pBody) ++ ((nLen :: nBody) ++ tail)) := by
     simp [List.append_assoc]
   rw [h1, array64_append, array64_append]
-  simp only [List.length_cons, hp, hn, array64, sep_assoc]
+  simp only [List.length_cons, hp, hn, array64]
   have h2 : acc + (8 : BitVec 64) = acc + 8#64 := rfl
   have h3 : acc + BitVec.ofNat 64 (8 * (cap + 1)) + (8 : BitVec 64) =
       acc + BitVec.ofNat 64 (8 * (cap + 2)) := by
@@ -275,7 +272,7 @@ private theorem accBn_join (acc : BitVec 64) (pLen nLen : BitVec 64)
   have h4 : acc + BitVec.ofNat 64 (8 * (cap + 1)) + BitVec.ofNat 64 (8 * (cap + 1)) =
       acc + BitVec.ofNat 64 (8 * (2 * (cap + 1))) := by
     simpa only [show cap + 1 + (cap + 1) = 2 * (cap + 1) by omega] using ha (cap + 1) (cap + 1)
-  rw [h2, h3, h4]
+  rw [h2, h3, h4]; sep_perm
 
 private theorem accBnVal_of_parts (pLen nLen : BitVec 64) (pBody nBody tail : List (BitVec 64))
     (cap : Nat) (hp : pBody.length = cap) (hn : nBody.length = cap)

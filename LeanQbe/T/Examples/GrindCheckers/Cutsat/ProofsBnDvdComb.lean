@@ -10,9 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 (`LcnfC0BigNum`) WP Proof for `lia_dvdcomb_bn` (`GrindCheckers.Cutsat.ProofsBnDvdComb`)
@@ -197,14 +194,8 @@ private theorem lia_dvdcomb_bn_check_dvd {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hfdSlWf : sbnSlotWf fdSl 0 cfg.maxLimbs :=
     sbnSlotWf_slice_of fs fdOff cfg.maxLimbs cfg.ss hssEq hfdBnd
       (by simpa [fdOff] using hfWf 0 (by omega))
-  have hfdAddr : facts + fbaseBv * 8#64 + 1#64 * 8#64 = facts + BitVec.ofNat 64 (8 * fdOff) := by
-    rw [BitVec.add_assoc]
-    have hb : fbaseBv = BitVec.ofNat 64 (fid * cfg.fstr) :=
-      BitVec.eq_of_toNat_eq (by
-        rw [hfbaseEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hfbaseEq ▸ fbaseBv.isLt)])
-    have h1 : (1#64 : BitVec 64) = BitVec.ofNat 64 1 := rfl
-    have h8 : (8#64 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-    rw [hb, h1, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
+  have hfdAddr : facts + fbaseBv * 8#64 + 1#64 * 8#64 = facts + BitVec.ofNat 64 (8 * fdOff) :=
+    ptr_off_add2_eq facts fbaseBv 1#64 (fid * cfg.fstr) 1 hfbaseEq rfl
   have hsliceFd := array64_slice_out facts fs fdOff cfg.ss hfdBnd
   let Rf : Mem 64 → Prop := array64 facts (fs.take fdOff) ⋆
     array64 (facts + BitVec.ofNat 64 (8 * (fdOff + cfg.ss))) (fs.drop (fdOff + cfg.ss)) ⋆ R
@@ -488,22 +479,19 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                 (by
                   unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
                   by_cases hrf : rflag = 0#64
-                  · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
-                      ↓reduceIte]
+                  · fsimp [rflagFalseSimp, hrf]
                     simpa [valFn, hrf] using hFvals 0 (by omega)
-                  · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+                  · fsimp [rflagTrueSimp, hrf]
                     simpa [valFn, hrf] using hFvals 0 (by omega))
                 (fun v hv => by
                   have hv' : v < cfg.nVars := hv
                   unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-                    List.getElem?_range hv', Option.map_some, Option.getD_some]
+                  fsimp [coeffRangeSimp, hv']
                   by_cases hrf : rflag = 0#64
-                  · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
-                      ↓reduceIte]
+                  · fsimp [rflagFalseSimp, hrf]
                     simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega]
                       using hFvals (v + 1) (by omega)
-                  · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+                  · fsimp [rflagTrueSimp, hrf]
                     simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega]
                       using hFvals (v + 1) (by omega))
                 (hInv ctx hAll)
@@ -1007,8 +995,8 @@ public theorem lia_dvdcomb_bn_wp (Γ : Env)
                 rw [hms'Eq, ← hnfBvC]
                 exact congrArg (fun x => msJ.set 1 (x + 1#64)) (hms 1 (by omega))
               have hmfLe : (ms.getD 2 0#64).toNat ≤ 4096 := by rw [← hmfC]; exact cfg.mfLe
-              have ⟨hsame, hsp, hnf', h10'⟩ :=
-                meta_sameCfg_of_set1 ms msJ hmsLen hmsJLen hmsJPres (by omega)
+              have ⟨_, hsame, hsp, hnf', h10'⟩ :=
+                bn_meta_finish_set1 ms msJ hmsLen hmsJLen (by omega) hmsJPres
               rw [← hms'Eq'] at hsame hsp hnf' h10'
               refine hQ 1#64 ms' fs' asJ ts' m' (Or.inr rfl) hms'Len hfs'Len
                 (hasJLen.trans hasZLen) hts' hm'' fun _ => ⟨hsame, hsp, hnf', by omega,

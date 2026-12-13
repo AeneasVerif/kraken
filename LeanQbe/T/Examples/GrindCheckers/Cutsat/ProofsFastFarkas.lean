@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # FrameCalc WP Proofs for `lia_farkas_fast` (`GrindCheckers.Cutsat.ProofsFastFarkas`)
@@ -31,7 +29,8 @@ open scoped LeanQbe.T.FC
 /-! ## 1. `acc128` Array Evaluation & Slice Lemmas -/
 
 /-- Semantic integer value of an `nVars + 1`-slot 128-bit accumulator array under `ctx`. -/
-@[expose] public def acc128Eval (ctx : Context) (as : List (BitVec 64)) (nVars : Nat) : Int :=
+@[expose] public noncomputable def acc128Eval
+    (ctx : Context) (as : List (BitVec 64)) (nVars : Nat) : Int :=
   (GrindScalarCoeff.i64 nVars 0 0 0).accEval ctx as
 
 private theorem acc128Val_of_zero_slice (as : List (BitVec 64)) (s : Nat)
@@ -289,7 +288,7 @@ public theorem acc128_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       Nat.le_antisymm hzLe (by rwa [h4nslots] at hzGe0)
     exact hDone asZ mZ hasZLen hmZ (hzEq ▸ hz0)
 
-public abbrev eFastAccumLoop
+public noncomputable abbrev eFastAccumLoop
     (acc facts fbaseBv nslotsBv w : BitVec 64) (K : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun Js => Blocks.cons (fun ps =>
@@ -367,7 +366,7 @@ public theorem acc128_mul_add_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       Nat.le_antisymm hsLe (by dsimp only at hsGe0; rwa [hnslots] at hsGe0)
     exact hDone asS mS hasSLen hmS (hsEq ▸ hSdone)
 
-public abbrev eFastFinishSlotAddr
+public noncomputable abbrev eFastFinishSlotAddr
     (acc facts dst s : BitVec 64) (call : BitVec 64 → BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
@@ -818,8 +817,7 @@ private theorem lia_farkas_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPo
         (fun v hv => by
           have hv' : v < nVars := hv
           unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
-          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-            Option.map_some, Option.getD_some]
+          fsimp [coeffRangeSimp, hv']
           simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
             using hFvals (v + 1) (Nat.succ_lt_succ hv'))
         (hInv ctx hAll)

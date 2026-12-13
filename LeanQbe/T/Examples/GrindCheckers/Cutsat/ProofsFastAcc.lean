@@ -7,9 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proofs for Mode 0 `i128` Accumulators (`GrindCheckers.Cutsat.ProofsFastAcc`)
@@ -30,13 +27,55 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-local macro "acc_omega" : tactic =>
-  `(tactic| (
-    dsimp only [Bool.toNat, Nat.add_zero] at *;
-    (try rw [show (9223372036854775808 : BitVec 64) = 0x8000000000000000#64 from rfl] at *);
-    wnf_omega))
+local fc_simp_set! acc128Simp := [
+  Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ, Int.ofNat_eq_natCast
+]
+
+local fc_recipe! acc_omega := "
+  dsimp only [Bool.toNat, Nat.add_zero] at *
+  try rw [show (9223372036854775808 : BitVec 64) = 0x8000000000000000#64 from rfl] at *
+  wnf_omega
+"
+
+local fc_recipe! acc_fail0 (hQ v0 m hm) := "
+  exact $hQ 0#64 $v0 $m (Or.inl rfl) $hm (fun h => absurd h (by decide))
+"
+
+local fc_recipe! acc_fin_ok (hQ fn a0 a1 a2 a3) := "
+  exact $hQ 1#64 _ _ (Or.inr rfl) (by fperm (by assumption)) (fun _ =>
+    $fn $a0 $a1 $a2 $a3 (by have := ($a0).isLt; have := ($a2).isLt; frecipe acc_omega)
+      (by frecipe acc_omega) (by frecipe acc_omega))
+"
+
+local fc_recipe! acc_mod_pos_ok (hQ a0 a1 a2 a3 d) := "
+  exact $hQ 1#64 _ _ (Or.inr rfl) (by fperm (by assumption)) (fun _ =>
+    finish_mod_pos $a0 $a1 $a2 $a3 $d (by frecipe acc_omega) (by frecipe acc_omega)
+      (by have := ($a0).isLt; have := ($a2).isLt; frecipe acc_omega) (by frecipe acc_omega))
+"
+
+local fc_recipe! acc_mod_neg_ok (hQ fn a0 a1 a2 a3 d) := "
+  exact $hQ 1#64 _ _ (Or.inr rfl) (by fperm (by assumption)) (fun _ =>
+    $fn $a0 $a1 $a2 $a3 $d (by frecipe acc_omega) (by frecipe acc_omega)
+      (by have := ($a0).isLt; have := ($a2).isLt; frecipe acc_omega) (by frecipe acc_omega)
+      (by frecipe acc_omega))
+"
 
 /-! ## 1. `lia_acc128_mul_add_wp` -/
+
+private theorem add128_no_ovf_eq (lo hi plo phi : BitVec 64)
+    (hnc2 : decide (2 ^ 64 ≤ hi.toNat + phi.toNat +
+      Bool.toNat (decide (2 ^ 64 ≤ lo.toNat + plo.toNat + 0))) = false) :
+    let c1 := decide (2 ^ 64 ≤ lo.toNat + plo.toNat + 0)
+    let slo := lo + plo + BitVec.ofNat 64 (Bool.toNat false)
+    let shi := hi + phi + BitVec.ofNat 64 (Bool.toNat c1)
+    slo.toNat + 2 ^ 64 * shi.toNat =
+      (lo.toNat + 2 ^ 64 * hi.toNat) + (plo.toNat + 2 ^ 64 * phi.toNat) := by
+  dsimp only
+  have h1 := bv64_addc_eq lo plo false
+  have h2 := bv64_addc_eq hi phi (decide (2 ^ 64 ≤ lo.toNat + plo.toNat + 0))
+  rw [hnc2] at h2
+  fsimp [acc128Simp, Bool.toNat_false, Nat.zero_mul] at h1 h2 ⊢
+  omega
 
 private theorem acc128_add_pos_step (a0 a1 a2 a3 plo phi : BitVec 64)
     (hnc2 : decide (2 ^ 64 ≤ a1.toNat + phi.toNat +
@@ -46,15 +85,10 @@ private theorem acc128_add_pos_step (a0 a1 a2 a3 plo phi : BitVec 64)
     let shi := a1 + phi + BitVec.ofNat 64 (Bool.toNat c1)
     acc128Val [slo, shi, a2, a3] 0 =
       acc128Val [a0, a1, a2, a3] 0 + Int.ofNat (plo.toNat + 2 ^ 64 * phi.toNat) := by
-  dsimp only
-  have h1 := bv64_addc_eq a0 plo false
-  have h2 := bv64_addc_eq a1 phi (decide (2 ^ 64 ≤ a0.toNat + plo.toNat + 0))
-  simp only [Bool.toNat_false] at h1
-  rw [hnc2] at h2
-  simp only [Bool.toNat_false, Nat.zero_mul, Nat.zero_add] at h2
+  have h := add128_no_ovf_eq a0 a1 plo phi hnc2
+  dsimp only at h ⊢
   unfold acc128Val acc128Pos acc128Neg
-  simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-    Int.ofNat_eq_natCast, Bool.toNat_false] at h1 h2 ⊢
+  fsimp [acc128Simp]
   omega
 
 private theorem acc128_add_neg_step (a0 a1 a2 a3 plo phi : BitVec 64)
@@ -65,15 +99,10 @@ private theorem acc128_add_neg_step (a0 a1 a2 a3 plo phi : BitVec 64)
     let shi := a3 + phi + BitVec.ofNat 64 (Bool.toNat c1)
     acc128Val [a0, a1, slo, shi] 0 =
       acc128Val [a0, a1, a2, a3] 0 - Int.ofNat (plo.toNat + 2 ^ 64 * phi.toNat) := by
-  dsimp only
-  have h1 := bv64_addc_eq a2 plo false
-  have h2 := bv64_addc_eq a3 phi (decide (2 ^ 64 ≤ a2.toNat + plo.toNat + 0))
-  simp only [Bool.toNat_false] at h1
-  rw [hnc2] at h2
-  simp only [Bool.toNat_false, Nat.zero_mul, Nat.zero_add] at h2
+  have h := add128_no_ovf_eq a2 a3 plo phi hnc2
+  dsimp only at h ⊢
   unfold acc128Val acc128Pos acc128Neg
-  simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-    Int.ofNat_eq_natCast, Bool.toNat_false] at h1 h2 ⊢
+  fsimp [acc128Simp]
   omega
 
 /-- WP proof for `lia_acc128_mul_add(acc, w, a)`. -/
@@ -130,18 +159,23 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                 have haI : a.toInt = -Int.ofNat amag.toNat := by
                   simp [amag, aneg, h2, h1ne0] at haInt ⊢; exact haInt
                 rw [hwI, haI]; simp [wneg, aneg, h1, h2, Int.neg_mul_neg]
+            have hmulSplit : (wmag * amag).toNat + 2 ^ 64 *
+                (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat =
+                wmag.toNat * amag.toNat := by
+              have hlt : wmag.toNat * amag.toNat / 2 ^ 64 < 2 ^ 64 := by
+                have := Nat.mul_lt_mul'' wmag.isLt amag.isLt; omega
+              rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]; omega
+            have hlift : (a >>> (BitVec.toNat (OfNat.ofNat 63 : BitVec 64) % 64) : BitVec 64) =
+                a >>> (63 : BitVec 64) := by
+              apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight]
             rcases hslot with h0 | h2
             · have hslot' : (w >>> OfNat.ofNat 63 ^^^ a >>> (BitVec.toNat
-              (OfNat.ofNat 63 : BitVec 64) % 64)) * 2 = 0#64 := by
-                have hlift : (a >>> (BitVec.toNat (OfNat.ofNat 63 : BitVec 64) % 64) : BitVec 64) =
-                  a >>> (63 : BitVec 64) := by
-                  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight]
+                  (OfNat.ofNat 63 : BitVec 64) % 64)) * 2 = 0#64 := by
                 simpa [wneg, aneg, hlift] using h0
               sym =>
                 fsteps
                 · tactic =>
-                    dsimp only [lift2, Arg.val]
-                    rw [hslot']
+                    dsimp only [lift2, Arg.val]; rw [hslot']
                     sym =>
                       fsteps
                       · tactic =>
@@ -156,35 +190,19 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                             simp only [decide_eq_false_iff_not, BitVec.toNat_ofNat,
                               BitVec.toNat_mul]
                             simpa [Bool.toNat_false] using hc
-                          have hmulPos : w.toInt * a.toInt = Int.ofNat (wmag.toNat * amag.toNat) :=
-                            by
-                            simpa [h0] using hmul
-                          have hmulSplit : (wmag * amag).toNat + 2 ^ 64 *
-                              (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat =
-                              wmag.toNat * amag.toNat := by
-                            have ha := wmag.isLt; have hb := amag.isLt
-                            have hlt : wmag.toNat * amag.toNat / 2 ^ 64 < 2 ^ 64 := by
-                              have : wmag.toNat * amag.toNat < 2 ^ 64 * 2 ^ 64 :=
-                                Nat.mul_lt_mul'' ha hb
-                              omega
-                            rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-                            omega
                           have hres := acc128_add_pos_step a0 a1 a2 a3 (wmag * amag)
                             (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)) hnc2
                           rw [hmulSplit] at hres
-                          rw [hmulPos]
+                          rw [show w.toInt * a.toInt = Int.ofNat (wmag.toNat * amag.toNat) by
+                            simpa [h0] using hmul]
                           exact hres
             · have hslot' : (w >>> OfNat.ofNat 63 ^^^ a >>> (BitVec.toNat
-              (OfNat.ofNat 63 : BitVec 64) % 64)) * 2 = 2#64 := by
-                have hlift : (a >>> (BitVec.toNat (OfNat.ofNat 63 : BitVec 64) % 64) : BitVec 64) =
-                  a >>> (63 : BitVec 64) := by
-                  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight]
+                  (OfNat.ofNat 63 : BitVec 64) % 64)) * 2 = 2#64 := by
                 simpa [wneg, aneg, hlift] using h2
               sym =>
                 fsteps
                 · tactic =>
-                    dsimp only [lift2, Arg.val]
-                    rw [hslot']
+                    dsimp only [lift2, Arg.val]; rw [hslot']
                     sym =>
                       fsteps
                       · tactic =>
@@ -199,23 +217,11 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                             simp only [decide_eq_false_iff_not, BitVec.toNat_ofNat,
                               BitVec.toNat_mul]
                             simpa [Bool.toNat_false] using hc
-                          have hmulNeg : w.toInt * a.toInt = -Int.ofNat (wmag.toNat * amag.toNat) :=
-                            by
-                            simpa [h2, show (2#64 : BitVec 64) ≠ 0#64 by decide] using hmul
-                          have hmulSplit : (wmag * amag).toNat + 2 ^ 64 *
-                              (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat =
-                              wmag.toNat * amag.toNat := by
-                            have ha := wmag.isLt; have hb := amag.isLt
-                            have hlt : wmag.toNat * amag.toNat / 2 ^ 64 < 2 ^ 64 := by
-                              have : wmag.toNat * amag.toNat < 2 ^ 64 * 2 ^ 64 :=
-                                Nat.mul_lt_mul'' ha hb
-                              omega
-                            rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-                            omega
                           have hres := acc128_add_neg_step a0 a1 a2 a3 (wmag * amag)
                             (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)) hnc2
                           rw [hmulSplit] at hres
-                          rw [hmulNeg]
+                          rw [show w.toInt * a.toInt = -Int.ofNat (wmag.toNat * amag.toNat) by
+                            simpa [h2, show (2#64 : BitVec 64) ≠ 0#64 by decide] using hmul]
                           exact hres
           · intro Ja hJa
             sym =>
@@ -273,21 +279,27 @@ private theorem sub128_ge_eq (plo phi nlo nhi : BitVec 64)
       Nat.add_zero] at h1 h2 ⊢
     omega
 
+private theorem sub128_dlo_eq (plo phi nlo nhi : BitVec 64)
+    (hge : nlo.toNat + 2 ^ 64 * nhi.toNat ≤ plo.toNat + 2 ^ 64 * phi.toNat)
+    (hdhi : phi - nhi - BitVec.ofNat 64 (Bool.toNat (decide (plo.toNat < nlo.toNat + 0))) = 0#64) :
+    (plo - nlo - BitVec.ofNat 64 (Bool.toNat false)).toNat =
+      (plo.toNat + 2 ^ 64 * phi.toNat) - (nlo.toNat + 2 ^ 64 * nhi.toNat) := by
+  have hsub := sub128_ge_eq plo phi nlo nhi hge
+  dsimp only at hsub
+  have hdhi0 :
+      (phi - nhi - BitVec.ofNat 64 (Bool.toNat (decide (plo.toNat < nlo.toNat + 0)))).toNat = 0 :=
+    by rw [hdhi]; rfl
+  rwa [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub
+
 private theorem finish_pos_int (a0 a1 a2 a3 : BitVec 64)
     (hge : a2.toNat + 2 ^ 64 * a3.toNat ≤ a0.toNat + 2 ^ 64 * a1.toNat)
     (hdhi : a1 - a3 - BitVec.ofNat 64 (Bool.toNat (decide (a0.toNat < a2.toNat + 0))) = 0#64)
     (hdlo : (a0 - a2 - BitVec.ofNat 64 (Bool.toNat false)).toNat < 2 ^ 63) :
     (a0 - a2 - BitVec.ofNat 64 (Bool.toNat false)).toInt = acc128Val [a0, a1, a2, a3] 0 := by
-  have hsub := sub128_ge_eq a0 a1 a2 a3 hge
-  have hdhi0 : (a1 - a3 - BitVec.ofNat 64 (Bool.toNat (decide (a0.toNat < a2.toNat + 0)))).toNat =
-    0 := by
-    rw [hdhi]; rfl
+  have hsub := sub128_dlo_eq a0 a1 a2 a3 hge hdhi
   rw [bv64_toInt_of_lt_pow63 _ hdlo]
-  have hsub' := hsub; dsimp only at hsub'
-  rw [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub'
   unfold acc128Val acc128Pos acc128Neg
-  simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-    Int.ofNat_eq_natCast]
+  fsimp [acc128Simp]
   omega
 
 private theorem finish_neg_int (a0 a1 a2 a3 : BitVec 64)
@@ -296,16 +308,10 @@ private theorem finish_neg_int (a0 a1 a2 a3 : BitVec 64)
     (hdlo : (a2 - a0 - BitVec.ofNat 64 (Bool.toNat false)).toNat < 2 ^ 63) :
     (0#64 - (a2 - a0 - BitVec.ofNat 64 (Bool.toNat false))).toInt =
       acc128Val [a0, a1, a2, a3] 0 := by
-  have hsub := sub128_ge_eq a2 a3 a0 a1 hge
-  have hdhi0 : (a3 - a1 - BitVec.ofNat 64 (Bool.toNat (decide (a2.toNat < a0.toNat + 0)))).toNat =
-    0 := by
-    rw [hdhi]; rfl
+  have hsub := sub128_dlo_eq a2 a3 a0 a1 hge hdhi
   rw [bv64_neg_mag_toInt _ hdlo]
-  have hsub' := hsub; dsimp only at hsub'
-  rw [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub'
   unfold acc128Val acc128Pos acc128Neg
-  simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-    Int.ofNat_eq_natCast]
+  fsimp [acc128Simp]
   omega
 
 /-- WP proof for `lia_acc128_finish(acc, out_p)`. -/
@@ -316,30 +322,18 @@ public theorem lia_acc128_finish_wp (Γ : Env) :
   unfold Func.wp lia_acc128_finish_body
   sym =>
     fsteps
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
-            (by acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
-            (by acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
-            (by acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
-            (by acc_omega) (by acc_omega))
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fin_ok hQ finish_pos_int a0 a1 a2 a3
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fin_ok hQ finish_pos_int a0 a1 a2 a3
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fin_ok hQ finish_neg_int a0 a1 a2 a3
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fin_ok hQ finish_neg_int a0 a1 a2 a3
 
 private theorem finish_mod_pos (a0 a1 a2 a3 d : BitVec 64)
     (hdPos : 0 < d.toNat) (hdLt : d.toNat < 2 ^ 63)
@@ -350,30 +344,32 @@ private theorem finish_mod_pos (a0 a1 a2 a3 d : BitVec 64)
     (dlo % d).toInt = (acc128Val [a0, a1, a2, a3] 0).emod (Int.ofNat d.toNat) ∧
     (dlo % d).toNat < d.toNat := by
   dsimp only
-  have hsub := sub128_ge_eq a0 a1 a2 a3 hge
-  have hdhi0 : (a1 - a3 - BitVec.ofNat 64 (Bool.toNat (decide (a0.toNat < a2.toNat + 0)))).toNat =
-    0 := by
-    rw [hdhi]; rfl
   let dlo := a0 - a2 - BitVec.ofNat 64 (Bool.toNat false)
+  have hdloEq : dlo.toNat =
+      (a0.toNat + 2 ^ 64 * a1.toNat) - (a2.toNat + 2 ^ 64 * a3.toNat) :=
+    sub128_dlo_eq a0 a1 a2 a3 hge hdhi
   have hrem : (dlo % d).toNat = dlo.toNat % d.toNat := BitVec.toNat_umod
   have hremLt : (dlo % d).toNat < d.toNat := by rw [hrem]; exact Nat.mod_lt _ hdPos
   refine ⟨hdPos, hdLt, ?_, hremLt⟩
   rw [bv64_toInt_of_lt_pow63 _ (Nat.lt_trans hremLt hdLt), hrem]
   unfold acc128Val acc128Pos acc128Neg
-  simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-    Int.ofNat_eq_natCast]
-  have hdloEq : dlo.toNat =
-      (a0.toNat + 2 ^ 64 * a1.toNat) - (a2.toNat + 2 ^ 64 * a3.toNat) := by
-    have hsub' := hsub
-    dsimp only at hsub'
-    rw [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub'
-    exact hsub'
+  fsimp [acc128Simp]
   change ((dlo.toNat % d.toNat : Nat) : Int) =
     ((a0.toNat + 2 ^ 64 * a1.toNat : Nat) - (a2.toNat + 2 ^ 64 * a3.toNat : Nat) : Int).emod
       (d.toNat : Int)
   rw [show ((a0.toNat + 2 ^ 64 * a1.toNat : Nat) - (a2.toNat + 2 ^ 64 * a3.toNat : Nat) : Int) =
       (dlo.toNat : Int) by omega]
   rfl
+
+private theorem acc128Val_neg_of_sub128 (a0 a1 a2 a3 : BitVec 64)
+    (hge : a0.toNat + 2 ^ 64 * a1.toNat ≤ a2.toNat + 2 ^ 64 * a3.toNat)
+    (hdhi : a3 - a1 - BitVec.ofNat 64 (Bool.toNat (decide (a2.toNat < a0.toNat + 0))) = 0#64) :
+    acc128Val [a0, a1, a2, a3] 0 =
+      -Int.ofNat (a2 - a0 - BitVec.ofNat 64 (Bool.toNat false)).toNat := by
+  have hdloEq := sub128_dlo_eq a2 a3 a0 a1 hge hdhi
+  unfold acc128Val acc128Pos acc128Neg
+  fsimp [acc128Simp]
+  omega
 
 private theorem finish_mod_neg_zero (a0 a1 a2 a3 d : BitVec 64)
     (hdPos : 0 < d.toNat) (hdLt : d.toNat < 2 ^ 63)
@@ -383,23 +379,9 @@ private theorem finish_mod_neg_zero (a0 a1 a2 a3 d : BitVec 64)
     0 < d.toNat ∧ d.toNat < 2 ^ 63 ∧
     (0#64 : BitVec 64).toInt = (acc128Val [a0, a1, a2, a3] 0).emod (Int.ofNat d.toNat) ∧
     (0#64 : BitVec 64).toNat < d.toNat := by
-  have hsub := sub128_ge_eq a2 a3 a0 a1 hge
-  have hdhi0 : (a3 - a1 - BitVec.ofNat 64 (Bool.toNat (decide (a2.toNat < a0.toNat + 0)))).toNat =
-    0 := by
-    rw [hdhi]; rfl
   let dlo := a2 - a0 - BitVec.ofNat 64 (Bool.toNat false)
-  have hrem : (dlo % d).toNat = dlo.toNat % d.toNat := BitVec.toNat_umod
-  have hm0 : dlo.toNat % d.toNat = 0 := by rw [← hrem, hr0]; rfl
-  have hval : acc128Val [a0, a1, a2, a3] 0 = -Int.ofNat dlo.toNat := by
-    have hdloEq : dlo.toNat =
-        (a2.toNat + 2 ^ 64 * a3.toNat) - (a0.toNat + 2 ^ 64 * a1.toNat) := by
-      have hsub' := hsub; dsimp only at hsub'
-      rw [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub'; exact hsub'
-    unfold acc128Val acc128Pos acc128Neg
-    simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-      Int.ofNat_eq_natCast]
-    omega
-  rw [hval, neg_emod_eq dlo.toNat d.toNat hdPos]
+  have hm0 : dlo.toNat % d.toNat = 0 := by rw [← BitVec.toNat_umod, hr0]; rfl
+  rw [acc128Val_neg_of_sub128 a0 a1 a2 a3 hge hdhi, neg_emod_eq dlo.toNat d.toNat hdPos]
   simp only [hm0, ↓reduceIte]
   exact ⟨hdPos, hdLt, rfl, hdPos⟩
 
@@ -413,10 +395,6 @@ private theorem finish_mod_neg_nz (a0 a1 a2 a3 d : BitVec 64)
     (d - dlo % d).toInt = (acc128Val [a0, a1, a2, a3] 0).emod (Int.ofNat d.toNat) ∧
     (d - dlo % d).toNat < d.toNat := by
   dsimp only
-  have hsub := sub128_ge_eq a2 a3 a0 a1 hge
-  have hdhi0 : (a3 - a1 - BitVec.ofNat 64 (Bool.toNat (decide (a2.toNat < a0.toNat + 0)))).toNat =
-    0 := by
-    rw [hdhi]; rfl
   let dlo := a2 - a0 - BitVec.ofNat 64 (Bool.toNat false)
   have hrem : (dlo % d).toNat = dlo.toNat % d.toNat := BitVec.toNat_umod
   have hmNe : dlo.toNat % d.toNat ≠ 0 := fun hc =>
@@ -424,16 +402,7 @@ private theorem finish_mod_neg_nz (a0 a1 a2 a3 d : BitVec 64)
   have hremLt : dlo.toNat % d.toNat < d.toNat := Nat.mod_lt _ hdPos
   have hdiff : (d - dlo % d).toNat = d.toNat - dlo.toNat % d.toNat := by
     rw [BitVec.toNat_sub, hrem]; omega
-  have hval : acc128Val [a0, a1, a2, a3] 0 = -Int.ofNat dlo.toNat := by
-    have hdloEq : dlo.toNat =
-        (a2.toNat + 2 ^ 64 * a3.toNat) - (a0.toNat + 2 ^ 64 * a1.toNat) := by
-      have hsub' := hsub; dsimp only at hsub'
-      rw [hdhi0, Nat.mul_zero, Nat.add_zero] at hsub'; exact hsub'
-    unfold acc128Val acc128Pos acc128Neg
-    simp only [Nat.mul_zero, Nat.zero_add, List.getD_cons_zero, List.getD_cons_succ,
-      Int.ofNat_eq_natCast]
-    omega
-  rw [hval, neg_emod_eq dlo.toNat d.toNat hdPos]
+  rw [acc128Val_neg_of_sub128 a0 a1 a2 a3 hge hdhi, neg_emod_eq dlo.toNat d.toNat hdPos]
   simp only [hmNe, ↓reduceIte]
   refine ⟨hdPos, hdLt, ?_, by rw [hdiff]; omega⟩
   rw [bv64_toInt_of_lt_pow63 _ (by rw [hdiff]; omega), hdiff]
@@ -447,35 +416,17 @@ public theorem lia_acc128_finish_mod_wp (Γ : Env) :
   unfold Func.wp lia_acc128_finish_mod_body
   sym =>
     fsteps
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_pos a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_pos a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_zero a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_nz a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
-    · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_zero a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
-    · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_nz a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
-            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_mod_pos_ok hQ a0 a1 a2 a3 d
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_mod_pos_ok hQ a0 a1 a2 a3 d
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_mod_neg_ok hQ finish_mod_neg_zero a0 a1 a2 a3 d
+    · tactic => frecipe acc_mod_neg_ok hQ finish_mod_neg_nz a0 a1 a2 a3 d
+    · tactic => frecipe acc_fail0 hQ v0 m hm
+    · tactic => frecipe acc_mod_neg_ok hQ finish_mod_neg_zero a0 a1 a2 a3 d
+    · tactic => frecipe acc_mod_neg_ok hQ finish_mod_neg_nz a0 a1 a2 a3 d
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

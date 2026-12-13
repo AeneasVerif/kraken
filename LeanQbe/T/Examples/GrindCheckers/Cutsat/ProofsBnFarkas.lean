@@ -10,9 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 (`LcnfC0BigNum`) WP Proofs for `lia_farkas_bn` & Shared Acc Helpers
@@ -40,7 +37,7 @@ open scoped LeanQbe.T.FC
 /-! ## 1. Pure Semantic, Meta, Address & Slot-Splice Helpers -/
 
 /-- Semantic integer value of an `nVars + 1`-slot Mode 1 BigNum accumulator array under `ctx`. -/
-@[expose] public def accBnEval (ctx : Context) (as : List (BitVec 64))
+@[expose] public noncomputable def accBnEval (ctx : Context) (as : List (BitVec 64))
     (nVars cap astr : Nat) : Int :=
   (GrindScalarCoeff.bigNum nVars 0 0 0 0 0 cap astr).accEval ctx as
 
@@ -72,8 +69,7 @@ public theorem accBnEval_add_mul_fact (ctx : Context) (as as' fs : List (BitVec 
     (fun v hv => by
       have hv' : v < nVars := hv
       unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-        Option.map_some, Option.getD_some]
+      fsimp [coeffRangeSimp, hv']
       have h1 := hSdone (v + 1) (Nat.succ_lt_succ hv')
       rwa [show 1 + (v + 1) = 2 + v by omega] at h1)
 
@@ -167,7 +163,7 @@ public structure BnStepCfg where
   astrBvEq : astrBv.toNat = astr
   nslotsEq : nslotsBv.toNat = nVars + 1
 
-@[expose] public def BnStepCfg.ofMeta (ms : List (BitVec 64)) (hcfg : BnMetaCfg ms)
+private noncomputable def BnStepCfg.ofMeta (ms : List (BitVec 64)) (hcfg : BnMetaCfg ms)
     (hnfLt : (ms.getD 1 0#64).toNat < (ms.getD 2 0#64).toNat) : BnStepCfg := by
   rcases hcfg with ⟨hmsLen, hmlPos, hmlLe, hnvLe, hmfLe, _, _, _, hssEq, hfstrEq, hcapEq, hastrEq⟩
   have hms : ∀ k (hk : k < 16), ms[k]'(by omega) = ms.getD k 0#64 := fun k hk =>
@@ -226,105 +222,27 @@ public theorem meta_pres_set10 (ms : List (BitVec 64)) (v : BitVec 64) (hlen : m
    by simp only [List.getD_eq_getElem?_getD, List.length_set, hlen, show (10 : Nat) < 16 by decide,
      List.getElem?_eq_getElem, Option.getD_some, List.getElem_set_self]⟩
 
-public theorem meta_sameCfg_of_set1 (ms msJ : List (BitVec 64))
-    (hlen : ms.length = 16) (hlenJ : msJ.length = 16)
-    (hpres : ∀ k, k < 16 → k ≠ 10 → msJ.getD k 0#64 = ms.getD k 0#64)
-    (hnfLt : (ms.getD 1 0#64).toNat + 1 < 2 ^ 64) :
-    let ms' := msJ.set 1 (ms.getD 1 0#64 + 1#64)
-    BnMetaSameCfg ms ms' ∧ ms'.getD 3 0#64 = ms.getD 3 0#64 ∧
-    (ms'.getD 1 0#64).toNat = (ms.getD 1 0#64).toNat + 1 ∧
-    ms'.getD 10 0#64 = msJ.getD 10 0#64 := by
-  have hg : ∀ k, k < 16 → k ≠ 1 → k ≠ 10 →
-      (msJ.set 1 (ms.getD 1 0#64 + 1#64)).getD k 0#64 = ms.getD k 0#64 := fun k hk h1 h10 => by
-    have he : (msJ.set 1 (ms.getD 1 0#64 + 1#64)).getD k 0#64 = msJ.getD k 0#64 := by
-      simp only [List.getD_eq_getElem?_getD, List.length_set, hlenJ, hk, List.getElem?_eq_getElem,
-        Option.getD_some, List.getElem_set_ne (Ne.symm h1)]
-    rw [he, hpres k hk h10]
-  refine ⟨⟨by simp only [List.length_set, hlenJ], hg 0 (by omega) (by omega) (by omega),
-    hg 2 (by omega) (by omega) (by omega), hg 4 (by omega) (by omega) (by omega),
-    hg 5 (by omega) (by omega) (by omega), hg 6 (by omega) (by omega) (by omega),
-    hg 7 (by omega) (by omega) (by omega), hg 8 (by omega) (by omega) (by omega),
-    hg 9 (by omega) (by omega) (by omega)⟩, hg 3 (by omega) (by omega) (by omega), ?_,
-    by simp only [List.getD_eq_getElem?_getD, List.length_set, hlenJ,
-      show (10 : Nat) < 16 by decide,
-      List.getElem?_eq_getElem, Option.getD_some, List.getElem_set_ne (show 1 ≠ 10 by decide)]⟩
-  simp only [List.getD_eq_getElem?_getD, List.length_set, hlenJ, show 1 < 16 by decide,
-    List.getElem?_eq_getElem, Option.getD_some, List.getElem_set_self]
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by
-      simpa only [List.getD_eq_getElem?_getD, hlen, show 1 < 16 by decide,
-        List.getElem?_eq_getElem, Option.getD_some] using hnfLt)]
-
-private theorem bn_tmp_ptrs_eq (tmp capBv : BitVec 64) (cap : Nat)
-    (hcap : capBv.toNat = cap) :
-    tmp + (capBv + 2#64) * 8#64 = tmp + BitVec.ofNat 64 (8 * (cap + 2)) ∧
-    tmp + (2#64 * (capBv + 2#64)) * 8#64 = tmp + BitVec.ofNat 64 (8 * (2 * (cap + 2))) ∧
-    tmp + (3#64 * (capBv + 2#64)) * 8#64 = tmp + BitVec.ofNat 64 (8 * (3 * (cap + 2))) ∧
-    tmp + (4#64 * (capBv + 2#64)) * 8#64 = tmp + BitVec.ofNat 64 (8 * (4 * (cap + 2))) := by
-  have hc : capBv = BitVec.ofNat 64 cap :=
-    BitVec.eq_of_toNat_eq (by rw [hcap, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hcap ▸ capBv.isLt)])
-  rw [hc]
-  have h2 : (2#64 : BitVec 64) = BitVec.ofNat 64 2 := rfl
-  have h3 : (3#64 : BitVec 64) = BitVec.ofNat 64 3 := rfl
-  have h4 : (4#64 : BitVec 64) = BitVec.ofNat 64 4 := rfl
-  have h8 : (8#64 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
-    (rw [h2, h8]; try rw [h3]; try rw [h4]
-     simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega)
-
 public theorem bn_acc_ptr_eq (acc s astrBv : BitVec 64) (nVars astr : Nat)
-    (_hnvLe : nVars ≤ 4096) (_hastrLe : astr ≤ 262) (hastrBv : astrBv.toNat = astr)
-    (_hsLt : s.toNat < nVars + 1) :
-    acc + (s * astrBv) * 8#64 = acc + BitVec.ofNat 64 (8 * (s.toNat * astr)) := by
-  have hs : s = BitVec.ofNat 64 s.toNat :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s.isLt])
-  have ha : astrBv = BitVec.ofNat 64 astr :=
-    BitVec.eq_of_toNat_eq (by
-      rw [hastrBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hastrBv ▸ astrBv.isLt)])
-  have h8 : (8#64 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-  rw [hs, ha, h8, ← BitVec.ofNat_mul, ← BitVec.ofNat_mul]; congr 2
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s.isLt]; omega
+    (hnvLe : nVars ≤ 4096) (hastrLe : astr ≤ 262) (hastrBv : astrBv.toNat = astr)
+    (hsLt : s.toNat < nVars + 1) :
+    acc + (s * astrBv) * 8#64 = acc + BitVec.ofNat 64 (8 * (s.toNat * astr)) :=
+  ptr_off_add1_eq acc (s * astrBv) (s.toNat * astr) <| by
+    have := Nat.mul_le_mul (show s.toNat ≤ 4097 by omega) hastrLe
+    rw [BitVec.toNat_mul, hastrBv, Nat.mod_eq_of_lt (by omega)]
 
 public theorem bn_fact_slot_ptr_eq (facts baseBv s ssBv : BitVec 64)
-    (nVars ss baseNat : Nat) (_hnvLe : nVars ≤ 4096) (_hssLe : ss ≤ 66)
+    (nVars ss baseNat : Nat) (hnvLe : nVars ≤ 4096) (hssLe : ss ≤ 66)
     (hssBv : ssBv.toNat = ss) (hbaseEq : baseBv.toNat = baseNat)
-    (_hsLt : s.toNat < nVars + 1) :
+    (hsLt : s.toNat < nVars + 1) :
     facts + baseBv * 8#64 + 1#64 * 8#64 + ((1#64 + s) * ssBv) * 8#64 =
-      facts + BitVec.ofNat 64 (8 * (baseNat + 1 + (1 + s.toNat) * ss)) := by
-  rw [BitVec.add_assoc, BitVec.add_assoc]
-  have hb : baseBv = BitVec.ofNat 64 baseNat :=
-    BitVec.eq_of_toNat_eq (by
-      rw [hbaseEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hbaseEq ▸ baseBv.isLt)])
-  have hs : s = BitVec.ofNat 64 s.toNat :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s.isLt])
-  have hss : ssBv = BitVec.ofNat 64 ss :=
-    BitVec.eq_of_toNat_eq (by
-      rw [hssBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hssBv ▸ ssBv.isLt)])
-  have h1 : (1#64 : BitVec 64) = BitVec.ofNat 64 1 := rfl
-  have h8 : (8#64 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-  rw [hb, hs, hss, h1, h8]
-  simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s.isLt]; omega
-
-public theorem bnFact_splice_preserves_lt (fs ys : List (BitVec 64))
-    (nVars maxLimbs ss fstr nFacts off len : Nat)
-    (hss : ss = maxLimbs + 2) (hfstr : fstr = 1 + (nVars + 2) * ss)
-    (hb : off + len ≤ fs.length) (hy : ys.length = len) (hoffGe : nFacts * fstr ≤ off)
-    (hwfAll : ∀ i, i < nFacts → bnFactSlotsWf fs nVars maxLimbs ss fstr i) :
-    let fs' := fs.take off ++ ys ++ fs.drop (off + len)
-    ∀ i, i < nFacts →
-      decodeBnFact fs' nVars ss fstr i = decodeBnFact fs nVars ss fstr i ∧
-      bnFactSlotsWf fs' nVars maxLimbs ss fstr i := by
-  intro fs' i hi
-  have hlen' : fs'.length = fs.length := list_splice_length fs ys off len hb hy
-  have hiBnd : (i + 1) * fstr ≤ nFacts * fstr := Nat.mul_le_mul_right fstr (by omega)
-  have hiSucc : (i + 1) * fstr = i * fstr + fstr := Nat.succ_mul i fstr
-  have heq : ∀ k, k < fstr → fs'.getD (i * fstr + k) 0#64 = fs.getD (i * fstr + k) 0#64 :=
-    fun k hk => list_splice_getD_lt fs ys off len (i * fstr + k) hb (by omega)
-  exact ⟨decodeBnFact_of_eq_region fs fs' nVars maxLimbs ss fstr i hss hfstr (by omega) heq
-      (hwfAll i hi),
-    bnFactSlotsWf_of_eq_region fs fs' nVars maxLimbs ss fstr i hss hfstr (by omega) heq
-      (hwfAll i hi)⟩
+      facts + BitVec.ofNat 64 (8 * (baseNat + 1 + (1 + s.toNat) * ss)) :=
+  ptr_off_add3_eq facts baseBv 1#64 ((1#64 + s) * ssBv) baseNat 1 ((1 + s.toNat) * ss)
+    hbaseEq rfl <| by
+      have h1s : (1#64 + s).toNat = 1 + s.toNat := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      have := Nat.mul_le_mul (show 1 + s.toNat ≤ 4098 by omega) hssLe
+      rw [BitVec.toNat_mul, h1s, hssBv, Nat.mod_eq_of_lt (by omega)]
 
 private theorem bnFact_set_ge_preserves_lt (fs : List (BitVec 64))
     (nVars maxLimbs ss fstr nFacts idx : Nat) (v : BitVec 64)
@@ -346,41 +264,6 @@ private theorem bnFact_set_ge_preserves_lt (fs : List (BitVec 64))
       (by simp only [List.length_set]; omega) heq (hwfAll i hi),
     bnFactSlotsWf_of_eq_region fs (fs.set idx v) nVars maxLimbs ss fstr i hss hfstr
       (by simp only [List.length_set]; omega) heq (hwfAll i hi)⟩
-
-public theorem sbnSlotWf_splice_cons (fs odiv : List (BitVec 64)) (kW : BitVec 64)
-    (off maxLimbs ss : Nat) (hss : ss = maxLimbs + 2) (hb : off + (1 + ss) ≤ fs.length)
-    (ho : odiv.length = ss) (hwf : sbnSlotWf odiv 0 maxLimbs) :
-    let fs' := fs.take off ++ (kW :: odiv) ++ fs.drop (off + (1 + ss))
-    fs'.length = fs.length ∧ fs'.getD off 0#64 = kW ∧
-    sbnSlotWf fs' (off + 1) maxLimbs ∧ decodeSbnAt fs' (off + 1) = decodeSbnAt odiv 0 := by
-  intro fs'; have hy : (kW :: odiv).length = 1 + ss := by simp only [List.length_cons, ho]; omega
-  let ws := fs.set off kW; have hwsLen : ws.length = fs.length := by simp only [ws, List.length_set]
-  have heq : fs' = ws.take (off + 1) ++ odiv ++ ws.drop (off + 1 + ss) := by
-    have htake : ws.take (off + 1) = fs.take off ++ [kW] := by
-      apply List.ext_getElem
-      · rw [List.length_take_of_le (by simp only [ws, List.length_set]; omega), List.length_append,
-          List.length_take_of_le (by omega), List.length_singleton]
-      · intro k hk1 _
-        have hkl : k < off + 1 := by
-          simp only [ws, List.length_take, List.length_set] at hk1; omega
-        rw [List.getElem_take]; by_cases hlt : k < off
-        · rw [List.getElem_append_left (by simp only [List.length_take]; omega), List.getElem_take,
-            List.getElem_set_ne (by omega)]
-        · have heqK : k = off := by omega
-          subst heqK; rw [List.getElem_append_right (by simp only [List.length_take]; omega)]
-          simp only [ws, List.length_take_of_le (show k ≤ fs.length by omega), Nat.sub_self,
-            List.getElem_cons_zero, List.getElem_set_self]
-    have hdrop : ws.drop (off + 1 + ss) = fs.drop (off + (1 + ss)) := by
-      apply List.ext_getElem; · simp only [ws, List.length_drop, List.length_set]; omega
-      · intro k _ _; simp only [ws, List.getElem_drop,
-          List.getElem_set_ne (show off ≠ off + 1 + ss + k by omega)]; congr 1; omega
-    dsimp only [fs']; rw [htake, hdrop]; simp only [List.append_assoc, List.cons_append,
-      List.nil_append]
-  exact ⟨list_splice_length fs (kW :: odiv) off (1 + ss) hb hy,
-    by have h0 := list_splice_getD_mid fs (kW :: odiv) off (1 + ss) 0 hb hy (by omega)
-       simpa only [fs', Nat.add_zero, List.getD_cons_zero] using h0,
-    by rw [heq]; exact sbnSlotWf_splice_self ws odiv (off + 1) maxLimbs ss hss (by omega) ho hwf,
-    by rw [heq]; exact decodeSbnAt_splice_self ws odiv (off + 1) maxLimbs ss hss (by omega) ho hwf⟩
 
 private theorem bn_finish_slot_upd (fs0 fsF oSl' : List (BitVec 64))
     (nVars maxLimbs ss fstr nFacts s : Nat) (kW : BitVec 64) (valFn : Nat → Int)
@@ -514,7 +397,7 @@ public theorem bn_tmp_split6_ex {tmp : BitVec 64} (cfg : BnStepCfg)
        array64 (tmp + (4#64 * (cfg.capBv + 2#64)) * 8#64) t4 ⋆
        array64 (tmp + BitVec.ofNat 64 (8 * (5 * t))) t5 ⋆ R) m := by
   let t := cfg.cap + 2
-  have ⟨p1, p2, p3, p4⟩ := bn_tmp_ptrs_eq tmp cfg.capBv cfg.cap cfg.capBvEq
+  have ⟨p1, p2, p3, p4, _⟩ := bn_tmp_ptrs5_eq tmp cfg.capBv cfg.cap cfg.capBvEq
   refine ⟨ts.take t, (ts.drop t).take t, (ts.drop (2 * t)).take t, (ts.drop (3 * t)).take t,
     (ts.drop (4 * t)).take t, ts.drop (5 * t), by simp only [t, List.length_take, htsLen]; omega,
     by simp only [t, List.length_take, List.length_drop, htsLen]; omega,
@@ -599,35 +482,35 @@ public theorem bn_tmp_rejoin_of_split6 {tmp : BitVec 64} (cfg : BnStepCfg)
       array64 (tmp + (4#64 * (cfg.capBv + 2#64)) * 8#64) t4 ⋆
       array64 (tmp + BitVec.ofNat 64 (8 * (5 * (cfg.cap + 2)))) t5) ⋆ R) m) :
     ∃ ts' : List (BitVec 64), ts'.length = 6 * (cfg.cap + 2) ∧ (array64 tmp ts' ⋆ R) m := by
-  have ⟨p1, p2, p3, p4⟩ := bn_tmp_ptrs_eq tmp cfg.capBv cfg.cap cfg.capBvEq
+  have ⟨p1, p2, p3, p4, _⟩ := bn_tmp_ptrs5_eq tmp cfg.capBv cfg.cap cfg.capBvEq
   rw [p1, p2, p3, p4, bn_tmp_join6 tmp t0 t1 t2 t3 t4 t5 (cfg.cap + 2) h0 h1 h2 h3 h4 h5] at hm
   exact ⟨t0 ++ t1 ++ t2 ++ t3 ++ t4 ++ t5,
     by simp only [List.length_append, h0, h1, h2, h3, h4, h5]; omega, hm⟩
 
 /-! ## 2. Shared C0 `Expr` Abbreviations & Loop / Call Helpers -/
 
-public abbrev eOp (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
+public noncomputable abbrev eOp (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := c, args := (a, b, ()) } fun p => k p.fst
 
-public abbrev eCmp (o : CmpOp) (a b : Arg Val i64)
+public noncomputable abbrev eCmp (o : CmpOp) (a b : Arg Val i64)
     (k : Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp o i64 Ty.bool rfl, args := (a, b, ()) }
     fun p => k p.fst
 
-public abbrev ePtrAdd (base : BitVec 64) (idx : Arg Val i64)
+public noncomputable abbrev ePtrAdd (base : BitVec 64) (idx : Arg Val i64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   eOp (.mul i64) idx (Arg.imm 8) fun off => eOp (.add i64) (Arg.var base) (Arg.var off) k
 
-public abbrev eLoad (base : BitVec 64) (idx : Arg Val i64)
+public noncomputable abbrev eLoad (base : BitVec 64) (idx : Arg Val i64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   ePtrAdd base idx fun p => Expr.load i64 (Arg.var p) k
 
-public abbrev eStore (base : BitVec 64) (idx val : Arg Val i64)
+public noncomputable abbrev eStore (base : BitVec 64) (idx val : Arg Val i64)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   ePtrAdd base idx fun p => Expr.store (t := i64) val (Arg.var p) k
 
-public abbrev eRet0 : Expr Val Cont [i64] := Expr.ret (Arg.imm (t := i64) 0, ())
+public noncomputable abbrev eRet0 : Expr Val Cont [i64] := Expr.ret (Arg.imm (t := i64) 0, ())
 
 public theorem wp_eq0_jnz {Γ : Env} {Q : Post [i64]} {X : XPost}
     {a : BitVec 64} {t e : Expr Val Cont [i64]} {m : Mem 64} (h01 : a = 0#64 ∨ a = 1#64)
@@ -638,17 +521,18 @@ public theorem wp_eq0_jnz {Γ : Env} {Q : Post [i64]} {X : XPost}
   · rfl
   · simp only [liftCmp, CmpOp.evalBits] at h; exact absurd h (by decide)
 
-public abbrev factSlotAddrE (facts baseBv s ssBv : BitVec 64)
+public noncomputable abbrev factSlotAddrE (facts baseBv s ssBv : BitVec 64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   ePtrAdd facts (Arg.var baseBv) fun p1 => ePtrAdd p1 (Arg.imm 1) fun p2 =>
   eOp (.add i64) (Arg.imm 1) (Arg.var s) fun p3 =>
   eOp (.mul i64) (Arg.var p3) (Arg.var ssBv) fun p4 => ePtrAdd p2 (Arg.var p4) k
 
-public abbrev accSlotAddrE (acc s astrBv : BitVec 64)
+public noncomputable abbrev accSlotAddrE (acc s astrBv : BitVec 64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   eOp (.mul i64) (Arg.var s) (Arg.var astrBv) fun p1 => ePtrAdd acc (Arg.var p1) k
 
-public abbrev sbnMulAccLoopE (facts acc wSlot tmp0 tmp1 fbaseBv : BitVec 64) (cfg : BnStepCfg)
+public noncomputable abbrev sbnMulAccLoopE
+    (facts acc wSlot tmp0 tmp1 fbaseBv : BitVec 64) (cfg : BnStepCfg)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun Js => Blocks.cons (fun ps =>
@@ -665,7 +549,8 @@ public abbrev sbnMulAccLoopE (facts acc wSlot tmp0 tmp1 fbaseBv : BitVec 64) (cf
                 Expr.jump Js.fst (Arg.var s1, ()))) exitExpr) Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-public abbrev readIdAndWE (cert cwords mPtr wSlot : BitVec 64) (cfg : BnStepCfg)
+public noncomputable abbrev readIdAndWE
+    (cert cwords mPtr wSlot : BitVec 64) (cfg : BnStepCfg)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   eLoad mPtr (Arg.imm 10) fun curOff =>
   eCmp .uge (Arg.var curOff) (Arg.var cwords) fun ge =>
@@ -682,12 +567,13 @@ public abbrev readIdAndWE (cert cwords mPtr wSlot : BitVec 64) (cfg : BnStepCfg)
         eCmp .eq (Arg.var pRd.fst) (Arg.imm 0) fun rd0 =>
         Expr.jnz (Arg.var rd0) eRet0 (k fid))))
 
-public abbrev metaWriteNf1Ret1E (mPtr nfBv : BitVec 64) : Expr Val Cont [i64] :=
+public noncomputable abbrev metaWriteNf1Ret1E (mPtr nfBv : BitVec 64) : Expr Val Cont [i64] :=
   ePtrAdd mPtr (Arg.imm 1) fun pm =>
   eOp (.add i64) (Arg.var nfBv) (Arg.imm 1) fun nf1 =>
   Expr.store (t := i64) (Arg.var nf1) (Arg.var pm) (Expr.ret (Arg.imm (t := i64) 1, ()))
 
-@[expose] public def dvdCheckInnerE (pFd tmp0 tmp1 dSlot wSlot qSlot dnBv : BitVec 64)
+@[expose] public noncomputable def dvdCheckInnerE
+    (pFd tmp0 tmp1 dSlot wSlot qSlot dnBv : BitVec 64)
     (Jchk : Cont []) : Expr Val Cont [i64] :=
   eLoad pFd (Arg.imm 0) fun fd0 => eCmp .ne (Arg.var fd0) (Arg.imm 0) fun c0 =>
   Expr.jnz (Arg.var c0) eRet0
@@ -710,7 +596,8 @@ public abbrev metaWriteNf1Ret1E (mPtr nfBv : BitVec 64) : Expr Val Cont [i64] :=
         eCmp .ne (Arg.var pCmp.fst) (Arg.var pZ.fst) fun pNe =>
         Expr.jnz (Arg.var pNe) eRet0 (Expr.jump Jchk ()))))
 
-public abbrev dvdCheckE (facts tmp0 tmp1 dSlot wSlot qSlot fbaseBv dnBv : BitVec 64)
+public noncomputable abbrev dvdCheckE
+    (facts tmp0 tmp1 dSlot wSlot qSlot fbaseBv dnBv : BitVec 64)
     (Jchk : Cont []) : Expr Val Cont [i64] :=
   ePtrAdd facts (Arg.var fbaseBv) fun pf => ePtrAdd pf (Arg.imm 1) fun pFd =>
   dvdCheckInnerE pFd tmp0 tmp1 dSlot wSlot qSlot dnBv Jchk
@@ -1392,8 +1279,7 @@ private theorem lia_farkas_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost
                 (fun v hv => by
                   have hv' : v < cfg.nVars := hv
                   unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-                    List.getElem?_range hv', Option.map_some, Option.getD_some]
+                  fsimp [coeffRangeSimp, hv']
                   have h1 := hFvals (v + 1) (by wnf_omega)
                   rwa [show 1 + (v + 1) = 2 + v by wnf_omega] at h1)
                 (hInvJ ctx hAll)
@@ -1738,8 +1624,8 @@ public theorem lia_farkas_bn_wp (Γ : Env)
                 rw [hms'Eq, ← hnfBvC]
                 exact congrArg (fun x => msJ.set 1 (x + 1#64)) (hms 1 (by wnf_omega))
               have hmfLe : (ms.getD 2 0#64).toNat ≤ 4096 := by rw [← hmfC]; exact cfg.mfLe
-              have ⟨hsame, hsp, hnf', h10'⟩ :=
-                meta_sameCfg_of_set1 ms msJ hmsLen hmsJLen hmsJPres (by wnf_omega)
+              have ⟨_, hsame, hsp, hnf', h10'⟩ :=
+                bn_meta_finish_set1 ms msJ hmsLen hmsJLen (by wnf_omega) hmsJPres
               rw [← hms'Eq'] at hsame hsp hnf' h10'
               refine hQ 1#64 ms' fsF asJ ts' m' (Or.inr rfl) hms'Len hfsFLen
                 (hasJLen.trans hasZLen) hts' hm'' fun _ => ⟨hsame, hsp, hnf', by wnf_omega,

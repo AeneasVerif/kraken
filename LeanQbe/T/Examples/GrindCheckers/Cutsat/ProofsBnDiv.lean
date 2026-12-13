@@ -10,9 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 WP Proofs: `lia_ceildiv_bn` & `lia_dvdtight_bn` (`GrindCheckers.Cutsat.ProofsBnDiv`)
@@ -40,26 +37,32 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Expression Abbreviations, Config Record & Pure / Frame / Call Helpers -/
 
-public abbrev eJnz0 (x : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+public noncomputable abbrev eJnz0
+    (x : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (opCmp .eq (.var x) (.imm 0)) fun c => Expr.jnz (.var c.fst) eDivRet0 k
-public abbrev eJnzNe0 (x : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+public noncomputable abbrev eJnzNe0
+    (x : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (opCmp .ne (.var x) (.imm 0)) fun c => Expr.jnz (.var c.fst) eDivRet0 k
-public abbrev eIdx (p i : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+public noncomputable abbrev eIdx
+    (p i : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (opMul (.imm i) (.imm 8)) fun p1 => Expr.let_ (opAdd (.var p) (.var p1.fst)) fun p2 =>
     k p2.fst
-public abbrev eSlotD (facts baseBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
+public noncomputable abbrev eSlotD
+    (facts baseBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_ (opMul (.var baseBv) (.imm 8)) fun p1 =>
   Expr.let_ (opAdd (.var facts) (.var p1.fst)) fun p2 =>
   Expr.let_ (opMul (.imm 1) (.imm 8)) fun p3 =>
   Expr.let_ (opAdd (.var p2.fst) (.var p3.fst)) fun p4 => k p4.fst
-public abbrev eSlotV (facts baseBv ssBv v : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
+public noncomputable abbrev eSlotV
+    (facts baseBv ssBv v : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   eSlotD facts baseBv fun p4 => Expr.let_ (opAdd (.imm 2) (.var v)) fun p5 =>
   Expr.let_ (opMul (.var p5.fst) (.var ssBv)) fun p6 =>
   Expr.let_ (opMul (.var p6.fst) (.imm 8)) fun p7 =>
   Expr.let_ (opAdd (.var p4) (.var p7.fst)) fun p8 => k p8.fst
-public abbrev eSlotC (facts baseBv ssBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
+public noncomputable abbrev eSlotC
+    (facts baseBv ssBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   eSlotD facts baseBv fun p4 => Expr.let_ (opMul (.var ssBv) (.imm 8)) fun p5 =>
     Expr.let_ (opAdd (.var p4) (.var p5.fst)) fun p6 => k p6.fst
@@ -86,16 +89,16 @@ public theorem wp_eSlotD {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv :
     (h : wp Γ Q X (k (facts + baseBv * 8#64 + 1#64 * 8#64)) m) :
     wp Γ Q X (eSlotD facts baseBv k) m := h
 
-private abbrev eTmp3 (tmp tsBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
+private noncomputable abbrev eTmp3 (tmp tsBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_ (opMul (.imm 3) (.var tsBv)) fun p1 =>
   Expr.let_ (opMul (.var p1.fst) (.imm 8)) fun p2 =>
     Expr.let_ (opAdd (.var tmp) (.var p2.fst)) fun p3 => k p3.fst
-public abbrev eStoreAt (p : BitVec 64) (i v : Arg Val i64) (k : Expr Val Cont [i64]) :
+public noncomputable abbrev eStoreAt (p : BitVec 64) (i v : Arg Val i64) (k : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_ (opMul i (.imm 8)) fun a => Expr.let_ (opAdd (.var p) (.var a.fst)) fun b =>
   Expr.store (t := i64) v (.var b.fst) k
-private abbrev eWriteOcCq (ocPtr tmp0 cq cneg o0 : BitVec 64)
+private noncomputable abbrev eWriteOcCq (ocPtr tmp0 cq cneg o0 : BitVec 64)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun _ => Blocks.cons (fun pNg => Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
@@ -104,7 +107,7 @@ private abbrev eWriteOcCq (ocPtr tmp0 cq cneg o0 : BitVec 64)
         (.var o2, .var tmp0, .var cq, ()) fun _ => exitExpr) Blocks.nil)
     fun Jng => Expr.let_ (opCmp .eq (.var cq) (.imm 0)) fun pCq0 =>
       Expr.jnz (.var pCq0.fst) (Expr.jump Jng.fst (.imm 0, ())) (Expr.jump Jng.fst (.var cneg, ()))
-public abbrev eAccModPair (acc oneP tP gP remP tmp tmp1 capBv s2 s1 : BitVec 64)
+public noncomputable abbrev eAccModPair (acc oneP tP gP remP tmp tmp1 capBv s2 s1 : BitVec 64)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_mul_acc"
     (.var acc, .var oneP, .var s2, .var tmp, .var tmp1, .var capBv, ()) fun ok1 => eJnz0 ok1.fst <|
@@ -172,7 +175,7 @@ public structure DivCfg where
   h2ssLe : 1 + 2 * ss ≤ fstr
   hmfFstr : maxFacts * fstr < 2 ^ 40
 
-private def mkDivCfg (ms : List (BitVec 64)) (hCfg : BnMetaCfg ms) : DivCfg :=
+private noncomputable def mkDivCfg (ms : List (BitVec 64)) (hCfg : BnMetaCfg ms) : DivCfg :=
   let ⟨_, hml1, hml64, hnv, hmf, _, _, _, hss, hfstr, hcap, hastr⟩ := hCfg
   let nVars := (ms.getD 0 0#64).toNat; let maxFacts := (ms.getD 2 0#64).toNat
   let maxLimbs := (ms.getD 5 0#64).toNat; let ss := (ms.getD 6 0#64).toNat
@@ -259,57 +262,26 @@ public theorem meta_set10_props (ms : List (BitVec 64)) (k : Nat) (hk : k ≤ 2)
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some] at hBnd
       rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega), Nat.mod_eq_of_lt (by omega)]⟩
-private theorem addr_tmp_1 (tmp capBv : BitVec 64) (cap : Nat)
-    (hcap : capBv.toNat = cap) (_hcapLe : cap ≤ 130) :
-    tmp + (capBv + 2#64) * 8#64 = tmp + BitVec.ofNat 64 (8 * (cap + 2)) := by
-  exact addr_mul8 tmp (capBv + 2#64) (cap + 2)
-    ((bv64_add_k_toNat capBv 2 (by omega)).trans (by rw [hcap]))
-private theorem addr_tmp_k (tmp capBv : BitVec 64) (k cap : Nat)
-    (hk : k ≤ 5) (hcap : capBv.toNat = cap) (hcapLe : cap ≤ 130) :
-    tmp + (BitVec.ofNat 64 k * (capBv + 2#64)) * 8#64 =
-      tmp + BitVec.ofNat 64 (8 * (k * (cap + 2))) := by
-  have h1 : (BitVec.ofNat 64 k).toNat = k := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have h2 : (capBv + 2#64).toNat = cap + 2 :=
-    (bv64_add_k_toNat capBv 2 (by omega)).trans (by rw [hcap])
-  have hm := Nat.mul_le_mul hk (show cap + 2 ≤ 132 by omega)
-  have h3 : (BitVec.ofNat 64 k * (capBv + 2#64)).toNat = k * (cap + 2) := by
-    rw [BitVec.toNat_mul, h1, h2, Nat.mod_eq_of_lt (by omega)]
-  exact addr_mul8 tmp (BitVec.ofNat 64 k * (capBv + 2#64)) (k * (cap + 2)) h3
 public theorem addr_slot_v (facts baseBv ssBv v : BitVec 64) (base ss : Nat)
     (hb : baseBv.toNat = base) (hss : ssBv.toNat = ss)
     (_hbLt : base < 2 ^ 40) (hssLt : ss ≤ 66) (hvLt : v.toNat ≤ 4096) :
     facts + baseBv * 8#64 + 1#64 * 8#64 + (2#64 + v) * ssBv * 8#64 =
-      facts + BitVec.ofNat 64 (8 * (base + 1 + (2 + v.toNat) * ss)) := by
-  rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  have h2v : (2#64 + v).toNat = 2 + v.toNat := by
-    rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
-  have hm := Nat.mul_le_mul (show 2 + v.toNat ≤ 4098 by omega) hssLt
-  have hmul : ((2#64 + v) * ssBv).toNat = (2 + v.toNat) * ss := by
+      facts + BitVec.ofNat 64 (8 * (base + 1 + (2 + v.toNat) * ss)) :=
+  ptr_off_add3_eq facts baseBv 1#64 ((2#64 + v) * ssBv) base 1 ((2 + v.toNat) * ss) hb rfl <| by
+    have h2v : (2#64 + v).toNat = 2 + v.toNat := by
+      rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    have := Nat.mul_le_mul (show 2 + v.toNat ≤ 4098 by omega) hssLt
     rw [BitVec.toNat_mul, h2v, hss, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_mul, BitVec.toNat_mul,
-    hb, hmul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    show (1#64 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 public theorem addr_slot_c (facts baseBv ssBv : BitVec 64) (base ss : Nat)
     (hb : baseBv.toNat = base) (hss : ssBv.toNat = ss) (_hbLt : base < 2 ^ 40) (_hssLt : ss ≤ 66) :
     facts + baseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64 =
-      facts + BitVec.ofNat 64 (8 * (base + 1 + ss)) := by
-  rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_mul, BitVec.toNat_mul,
-    hb, hss, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    show (1#64 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      facts + BitVec.ofNat 64 (8 * (base + 1 + ss)) :=
+  ptr_off_add3_eq facts baseBv 1#64 ssBv base 1 ss hb rfl hss
 public theorem addr_slot_d (facts baseBv : BitVec 64) (base : Nat)
     (hb : baseBv.toNat = base) (_hbLt : base < 2 ^ 40) :
-    facts + baseBv * 8#64 + 1#64 * 8#64 = facts + BitVec.ofNat 64 (8 * (base + 1)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_mul, hb, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    show (1#64 * 8#64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    facts + baseBv * 8#64 + 1#64 * 8#64 = facts + BitVec.ofNat 64 (8 * (base + 1)) :=
+  ptr_off_add2_eq facts baseBv 1#64 base 1 hb rfl
 public theorem bn_slice2_ex (facts ptr1 ptr2 : BitVec 64) (fs : List (BitVec 64))
     (off1 off2 ss : Nat) (h12 : off1 + ss ≤ off2) (h2 : off2 + ss ≤ fs.length)
     (hp1 : ptr1 = facts + BitVec.ofNat 64 (8 * off1))
@@ -342,9 +314,9 @@ public theorem bn_slice2_ne_ex (facts ptr1 ptr2 : BitVec 64) (fs : List (BitVec 
   · exact let ⟨G, hOut, _⟩ := bn_slice2_ex facts ptr1 ptr2 fs off1 off2 ss h12 h2 hp1 hp2; ⟨G, hOut⟩
   · obtain ⟨G, hOut, _⟩ := bn_slice2_ex facts ptr2 ptr1 fs off2 off1 ss h21 h1 hp2 hp1
     refine ⟨G, ?_⟩; funext m; apply propext; rw [hOut]
-    exact ⟨fun h => sep_rot2 h, fun h => sep_rot2 h⟩
+    exact ⟨fun h => by fperm h, fun h => by fperm h⟩
 public theorem bn_tmp_split6_ptrs (tmp capBv : BitVec 64) (ts : List (BitVec 64)) (cap : Nat)
-    (hcap : capBv.toNat = cap) (hcapLe : cap ≤ 130) (hlen : ts.length = 6 * (cap + 2)) :
+    (hcap : capBv.toNat = cap) (_hcapLe : cap ≤ 130) (hlen : ts.length = 6 * (cap + 2)) :
     ∃ t0 t1 t2 t3 t4 t5 : List (BitVec 64), t0.length = cap + 2 ∧ t1.length = cap + 2 ∧
       t2.length = cap + 2 ∧ t3.length = cap + 2 ∧ t4.length = cap + 2 ∧ t5.length = cap + 2 ∧
       array64 tmp ts = (array64 tmp t0 ⋆ array64 (tmp + (capBv + 2#64) * 8#64) t1 ⋆
@@ -352,7 +324,8 @@ public theorem bn_tmp_split6_ptrs (tmp capBv : BitVec 64) (ts : List (BitVec 64)
         array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3 ⋆
         array64 (tmp + (4#64 * (capBv + 2#64)) * 8#64) t4 ⋆
         array64 (tmp + (5#64 * (capBv + 2#64)) * 8#64) t5) := by
-  let t := cap + 2; have ak := addr_tmp_k tmp capBv
+  let t := cap + 2
+  have ⟨p1, p2, p3, p4, p5⟩ := bn_tmp_ptrs5_eq tmp capBv cap hcap
   refine ⟨ts.take t, (ts.drop t).take t, (ts.drop (2 * t)).take t, (ts.drop (3 * t)).take t,
     (ts.drop (4 * t)).take t, ts.drop (5 * t),
     by simp only [List.length_take]; omega,
@@ -361,12 +334,10 @@ public theorem bn_tmp_split6_ptrs (tmp capBv : BitVec 64) (ts : List (BitVec 64)
     by simp only [List.length_take, List.length_drop]; omega,
     by simp only [List.length_take, List.length_drop]; omega,
     by simp only [List.length_drop]; omega, ?_⟩
-  rw [addr_tmp_1 tmp capBv cap hcap hcapLe, ak 2 cap (by decide) hcap hcapLe,
-    ak 3 cap (by decide) hcap hcapLe, ak 4 cap (by decide) hcap hcapLe,
-    ak 5 cap (by decide) hcap hcapLe]; exact bn_tmp_split6 tmp ts t hlen
+  rw [p1, p2, p3, p4, p5]; exact bn_tmp_split6 tmp ts t hlen
 public theorem bn_tmp_rejoin6_ptrs (tmp capBv : BitVec 64)
     (a0 a1 a2 a3 a4 a5 : List (BitVec 64)) (cap tsLen : Nat) {F : Mem 64 → Prop} {m : Mem 64}
-    (hcap : capBv.toNat = cap) (hcapLe : cap ≤ 130) (htsL : tsLen = 6 * (cap + 2))
+    (hcap : capBv.toNat = cap) (_hcapLe : cap ≤ 130) (htsL : tsLen = 6 * (cap + 2))
     (h0 : a0.length = cap + 2) (h1 : a1.length = cap + 2) (h2 : a2.length = cap + 2)
     (h3 : a3.length = cap + 2) (h4 : a4.length = cap + 2) (h5 : a5.length = cap + 2)
     (hm : (array64 tmp a0 ⋆ array64 (tmp + (capBv + 2#64) * 8#64) a1 ⋆
@@ -375,10 +346,8 @@ public theorem bn_tmp_rejoin6_ptrs (tmp capBv : BitVec 64)
       array64 (tmp + (4#64 * (capBv + 2#64)) * 8#64) a4 ⋆
       array64 (tmp + (5#64 * (capBv + 2#64)) * 8#64) a5 ⋆ F) m) :
     ∃ ts' : List (BitVec 64), ts'.length = tsLen ∧ (array64 tmp ts' ⋆ F) m := by
-  have ak := addr_tmp_k tmp capBv
-  rw [addr_tmp_1 tmp capBv cap hcap hcapLe, ak 2 cap (by decide) hcap hcapLe,
-    ak 3 cap (by decide) hcap hcapLe, ak 4 cap (by decide) hcap hcapLe,
-    ak 5 cap (by decide) hcap hcapLe] at hm
+  have ⟨p1, p2, p3, p4, p5⟩ := bn_tmp_ptrs5_eq tmp capBv cap hcap
+  rw [p1, p2, p3, p4, p5] at hm
   exact ⟨a0 ++ a1 ++ a2 ++ a3 ++ a4 ++ a5,
     by simp only [List.length_append, h0, h1, h2, h3, h4, h5, htsL]; omega,
     by rw [← bn_tmp_join6 tmp a0 a1 a2 a3 a4 a5 (cap + 2) h0 h1 h2 h3 h4 h5]; framecalc⟩
@@ -551,44 +520,6 @@ public theorem bnFact_set_kind_div0 (c : DivCfg) (fsV : List (BitVec 64)) (kBv :
      fun hp => absurd (h2 ▸ hp) (by decide)⟩
   refine ⟨by simp only [List.length_set], fun k hk => hne k (Or.inl hk),
     fun k hk => hne k (Or.inr hk), h0, hdivWf⟩
-private theorem bn_splice_cons_div (fsV odiv : List (BitVec 64)) (kBv : BitVec 64)
-    (off maxLimbs ss : Nat) (hss : ss = maxLimbs + 2) (hb : off + (1 + ss) ≤ fsV.length)
-    (hoL : odiv.length = ss) (hwf : sbnSlotWf odiv 0 maxLimbs) :
-    let fs1 := fsV.take off ++ (kBv :: odiv) ++ fsV.drop (off + (1 + ss))
-    fs1.length = fsV.length ∧ fs1.getD off 0#64 = kBv ∧
-    sbnSlotWf fs1 (off + 1) maxLimbs ∧ decodeSbnAt fs1 (off + 1) = decodeSbnAt odiv 0 := by
-  intro fs1; let ws := fsV.set off kBv
-  have hsp : fs1 = ws.take (off + 1) ++ odiv ++ ws.drop (off + 1 + ss) := by
-    have htk : ws.take (off + 1) = fsV.take off ++ [kBv] := by
-      apply List.ext_getElem
-      · simp only [ws, List.length_take, List.length_set, List.length_append, List.length_cons,
-          List.length_nil]; omega
-      · intro k hk1 _
-        have hkl : k < off + 1 := by simp only [ws, List.length_take, List.length_set] at hk1; omega
-        rw [List.getElem_take]; by_cases hlt : k < off
-        · rw [List.getElem_append_left (by simp only [List.length_take]; omega), List.getElem_take,
-            List.getElem_set_ne (by omega)]
-        · have hkEq : k = off := by omega
-          subst hkEq; rw [List.getElem_append_right (by simp only [List.length_take]; omega)]
-          simp only [ws, List.getElem_set_self,
-            List.length_take_of_le (show k ≤ fsV.length by omega),
-            Nat.sub_self, List.getElem_cons_zero]
-    have hdr : ws.drop (off + 1 + ss) = fsV.drop (off + (1 + ss)) := by
-      apply List.ext_getElem; · simp only [ws, List.length_drop, List.length_set]; omega
-      · intro k _ _; simp only [ws, List.getElem_drop,
-          List.getElem_set_ne (show off ≠ off + 1 + ss + k by omega)]; congr 1; omega
-    dsimp only [fs1]; rw [htk, hdr]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
-  have hget0 : fs1.getD off 0#64 = kBv :=
-    list_splice_getD_mid fsV (kBv :: odiv) off (1 + ss) 0 hb
-      (by simp only [List.length_cons, hoL]; omega) (by omega)
-  exact ⟨list_splice_length fsV (kBv :: odiv) off (1 + ss) hb
-      (by simp only [List.length_cons, hoL]; omega),
-    hget0,
-    (by rw [hsp]; exact sbnSlotWf_splice_self ws odiv _ maxLimbs ss hss
-          (by simp only [ws, List.length_set]; omega) hoL hwf),
-    (by rw [hsp]; exact decodeSbnAt_splice_self ws odiv _ maxLimbs ss hss
-          (by simp only [ws, List.length_set]; omega) hoL hwf)⟩
 private theorem ceildiv_splice_gen (c : DivCfg) (fs0 fs1 ocSl' : List (BitVec 64))
     (kBv : BitVec 64) (srcId dVal : Nat) (hfs1L : fs1.length = fs0.length)
     (hdbBnd : c.nFacts * c.fstr + c.fstr ≤ fs1.length)
@@ -758,7 +689,7 @@ private theorem lia_ceildiv_bn_write_oc_cq {Γ : Env} {Q : Post [i64]} {X : XPos
     rw [ho2Eq] at hm2; clear hm1 hm
     refine bn_copy_into_slot_wp (body := ocSl.drop 2) hCopy
       (by rw [List.length_drop]; wnf_omega) ht0L
-      (sep_assoc_l3 hm2) fun m3 hm3 => ?_
+      (by fperm hm2) fun m3 hm3 => ?_
     have hng01 : ng = 0#64 ∨ ng = 1#64 := by
       by_cases h : cq = 0#64
       · exact Or.inl (by rw [hng]; simp only [h, ↓reduceIte])
@@ -1022,7 +953,7 @@ private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     apply wp_eSlotV; apply wp_eSlotV
     refine lia_ceildiv_bn_v_step hTrim hCopy hDivMod c
       (asP := asPtr) (osP := osPtr) (R := Gf ⋆ R) (v := v) (Jv := Jv.fst)
-      haSlL hoSlL ht0VL ht1VL hdL hdnBv hdnPos hdnLe hdMsb hdVal haSlWf (sep_assoc_r3 hmSl)
+      haSlL hoSlL ht0VL ht1VL hdL hdnBv hdnPos hdnLe hdMsb hdVal haSlWf (by fperm hmSl)
       (fun t0' t1' m' ht0' ht1' hm' => hFail fsV t0' t1' m' hfsVL ht0' ht1'
         (by rw [hOut]; fperm hm'))
       (fun oSl' t0' t1' mJ ho'L ht0' ht1' ho'Wf hdec' hmJ => ?_)
@@ -1214,7 +1145,7 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     c.hml64 (by wnf_omega) (by wnf_omega) (by simp only [List.length_drop]; wnf_omega)
     (Or.inl rfl) (fun _ => rfl) (by rw [hndnTake]; exact hndnTrim)
   rw [hndnTake] at hodivDec; simp only [↓reduceIte] at hodivDec
-  have ⟨hfs1L0, hfs1K, hfs1DivWf, hfs1DivDec⟩ := bn_splice_cons_div fsV odiv' 2#64
+  have ⟨hfs1L0, hfs1K, hfs1DivWf, hfs1DivDec⟩ := sbnSlotWf_splice_cons fsV odiv' 2#64
     (c.nFacts * c.fstr) c.maxLimbs c.ss c.hss (by wnf_omega) hodivL hodivWf
   have hfs1L : fs1.length = fsV.length := hfs1L0
   rw [hodivDec] at hfs1DivDec
@@ -1561,8 +1492,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
         (fun v hv => by
           have hv' : v < c.nVars := hv
           unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-            Option.map_some, Option.getD_some]
+          fsimp [coeffRangeSimp, hv']
           exact hEV v hv')
         (Or.inl ⟨by rw [hskEq] at hsk0; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
                     rw [hsk0]; rfl,
@@ -1668,8 +1598,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       (fun v hv => by
         have hv' : v < c.nVars := hv
         unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-          Option.map_some, Option.getD_some]
+        fsimp [coeffRangeSimp, hv']
         exact hEV v hv')
       (Or.inr (Or.inl ⟨by rw [hskEq] at hsk1; unfold GrindScalarCoeff.bigNum decodeBnFact
                           dsimp only; rw [hsk1]; rfl,
@@ -1701,8 +1630,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (fun v hv => by
                   have hv' : v < c.nVars := hv
                   unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-                    Option.map_some, Option.getD_some]
+                  fsimp [coeffRangeSimp, hv']
                   exact hEV v hv')
                 (Or.inr (Or.inr ⟨by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hsk2,
                   by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only

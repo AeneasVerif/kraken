@@ -7,9 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 Top-Level WP Proofs: `lia_check_bn` & `lia_check_bytes` (`ProofsBnCheck`)
@@ -30,9 +27,6 @@ open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Common
-
-private theorem chk_sep_bytes_back {P C W WT R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ (WT ⋆ R)) m) : ((W ⋆ WT) ⋆ (P ⋆ C ⋆ R)) m := by fperm h
 open scoped LeanQbe.T.FC
 
 /-! ## 1. 6-Segment Workspace Split/Rejoin & Step-Dispatch Helpers -/
@@ -485,7 +479,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 2. Replay Loop (`lia_check_bn_loop`) & `lia_check_bn_wp` -/
 
-private abbrev eBnDispatchLoop
+private noncomputable abbrev eBnDispatchLoop
     (cert cwords work factsP bstackP accP tmpP : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]])
     (fun Jw =>
@@ -1212,7 +1206,7 @@ public theorem lia_check_bytes_wp (Γ : Env)
       rw [array64_eq_bytes_lia prob ps (by omega), hpsB,
         array64_eq_bytes_lia cert cs (by omega), hcsB] at hm'
       have h1 := array64_tail_to_region work wlen.toNat hwlLt ws' wtail (by omega) hwtLen
-        (chk_sep_bytes_back hm')
+        (by fperm hm')
       clear hm'; fperm h1
     apply wp_call_of_spec; apply hFn
     dsimp only [liaCheckWordsSpec, vals, Tup.map]; simp only [arg_val_var]
