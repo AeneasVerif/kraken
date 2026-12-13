@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure DIMACS Body Soundness & Encoder Round-Trip (`LratBytes.Proofs.Lib.DimacsRoundTrip`)
@@ -22,6 +23,7 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
+open scoped LeanQbe.T.FC.Wnf
 
 /-! ## 1. Pure soundness of `parseBodyPure` -/
 
@@ -44,8 +46,8 @@ private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (B
         dsimp only at hp; split at hp; · nomatch hp
         rename_i hnv
         simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnv
-        have hv1 : 1 ≤ v := by omega
-        have hvm : v ≤ mv := by omega
+        have hv1 : 1 ≤ v := by wnf_omega
+        have hvm : v ≤ mv := by wnf_omega
         have hval : IsValidLit mv (-BitVec.ofNat 64 v) :=
           isValidLit_neg (isValidLit_ofNat hv1 hvm hmv)
         obtain ⟨haux, hclits⟩ := ih (fun x hx => by
@@ -65,8 +67,8 @@ private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (B
           rw [parseClauseAux_succ_pos hsw hb45, hpn, ← List.map_reverse]; rfl
         · simp only [beq_eq_false_iff_ne.mpr hv0, Bool.false_eq_true, ↓reduceIte] at hp
           split at hp; · nomatch hp
-          have hv1 : 1 ≤ v := by omega
-          have hvm : v ≤ mv := by omega
+          have hv1 : 1 ≤ v := by wnf_omega
+          have hvm : v ≤ mv := by wnf_omega
           have hval : IsValidLit mv (BitVec.ofNat 64 v) := isValidLit_ofNat hv1 hvm hmv
           obtain ⟨haux, hclits⟩ := ih (fun x hx => by
             rcases List.mem_cons.mp hx with rfl | hx; exact hval; exact hacc x hx) hp
@@ -75,7 +77,7 @@ private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (B
           | zero => exact absurd rfl hv0
           | succ k =>
             simp only [show (1 ≤ k + 1 && k + 1 ≤ mv) = true by simp [hv1, hvm], ↓reduceIte]
-            rw [List.map_cons, toLiteral_ofNat hv1 (by omega)] at haux; exact ⟨haux, hclits⟩
+            rw [List.map_cons, toLiteral_ofNat hv1 (by wnf_omega)] at haux; exact ⟨haux, hclits⟩
 
 private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
     {revClauses clauses : List (List (BitVec 64))} {bs : List UInt8}
@@ -102,7 +104,7 @@ private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
       have hparse_cl : parseClause mv bs = some (toClause clits, bs') := hcl_aux
       obtain ⟨hcnf_eq, hlen, hval_all⟩ := ih (fun cl hmem => by
         rcases List.mem_cons.mp hmem with rfl | hmem; exact hcl_val; exact hrev cl hmem) hbody
-      refine ⟨fun cnf0 => ?_, by simp [hlen]; omega, hval_all⟩
+      refine ⟨fun cnf0 => ?_, by simp only [hlen, List.length_cons]; wnf_omega, hval_all⟩
       rw [Dimacs.parseClauses_succ, hparse_cl]; dsimp only [Option.bind]
       simpa only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil] using
         hcnf_eq cnf0

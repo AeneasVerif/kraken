@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure LRAT Checker Stream Bounds & Soundness (`LratBytes.Proofs.Lib.CheckSound`)
@@ -25,65 +26,9 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
+open scoped LeanQbe.T.FC.Wnf
 
-/-! ## 1. `rfl` step equations & stream-length / fuel-irrelevance lemmas -/
-
-private theorem readAddLitsAux_succ (fuel mv poolRem : Nat) (acc : List (BitVec 64))
-    (bs : List UInt8) :
-    readAddLitsAux (fuel + 1) mv poolRem acc bs =
-      if poolRem == 0 then none
-      else match readLeb128Pure bs with
-      | none => none
-      | some (0, bs') => some (acc.reverse, poolRem - 1, bs')
-      | some (u, bs') =>
-        if u / 2 == 0 || mv < u / 2 then none
-        else readAddLitsAux fuel mv (poolRem - 1) (decodeZigZag u :: acc) bs' := rfl
-
-private theorem delLoopAux_succ (fuel cap : Nat) (table : List (Option (List (BitVec 64))))
-    (bs : List UInt8) :
-    delLoopAux (fuel + 1) cap table bs =
-      match readLeb128Pure bs with
-      | none => none
-      | some (0, bs') => some (table, bs')
-      | some (u, bs') =>
-        if u % 2 != 0 then none
-        else if u / 2 == 0 || !(u / 2 < cap) then none
-        else match table[u / 2]? with
-        | some (some _) => delLoopAux fuel cap (table.set (u / 2) none) bs'
-        | _ => none := rfl
-
-private theorem checkPrfAux_nil (fuel mv nc poolRem : Nat)
-    (table : List (Option (List (BitVec 64)))) :
-    checkPrfAux (fuel + 1) mv nc poolRem table [] = false := rfl
-
-private theorem checkPrfAux_cons (fuel mv nc poolRem : Nat)
-    (table : List (Option (List (BitVec 64)))) (tag : UInt8) (bs1 : List UInt8) :
-    checkPrfAux (fuel + 1) mv nc poolRem table (tag :: bs1) =
-      let cap := table.length
-      if tag == 97 then
-        match readLeb128Pure bs1 with
-        | none => false
-        | some (uid, bs2) =>
-          if uid % 2 != 0 then false
-          else
-            let id := uid / 2
-            if !(nc < id) || !(id < cap) then false
-            else match table[id]? with
-            | some none =>
-              match readAddLitsPure mv poolRem bs2 with
-              | none => false
-              | some (clits, poolRem', bs3) =>
-                match clauseCheckPure mv id clits table bs3 with
-                | none => false
-                | some bs4 =>
-                  if clits.isEmpty then true
-                  else checkPrfAux fuel mv nc poolRem' (table.set id (some clits)) bs4
-            | _ => false
-      else if tag == 100 then
-        match delLoopAux (bs1.length + 1) cap table bs1 with
-        | none => false
-        | some (table', bs2) => checkPrfAux fuel mv nc poolRem table' bs2
-      else false := rfl
+/-! ## 1. Stream-length & fuel-irrelevance lemmas -/
 
 public theorem runLratCheckBytes_lt128 {cnfBytes prfBytes : List UInt8} {work_len : Nat}
     (h : work_len < 128) : runLratCheckBytes cnfBytes prfBytes work_len = false := by
@@ -101,7 +46,7 @@ private theorem readAddLitsAux_lt {fuel mv poolRem : Nat} {acc : List (BitVec 64
   induction fuel generalizing poolRem acc bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rw [readAddLitsAux_succ] at h; split at h; · nomatch h
+    dsimp only [readAddLitsAux] at h; split at h; · nomatch h
     rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;> rw [hleb] at h
     · nomatch h
     · cases h; exact (readLeb128Pure_some hleb).2.1
@@ -125,8 +70,8 @@ private theorem delLoopAux_lt {fuel cap : Nat} {table : List (Option (List (BitV
   induction fuel generalizing table bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;>
-      rw [delLoopAux_succ, hleb] at h
+    dsimp only [delLoopAux] at h
+    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;> rw [hleb] at h
     · nomatch h
     · cases h; exact (readLeb128Pure_some hleb).2.1
     · have hlt1 := (readLeb128Pure_some hleb).2.1
@@ -142,12 +87,12 @@ public theorem delLoopAux_fuel_irrel {f1 f2 cap : Nat} {table : List (Option (Li
     {bs : List UInt8} (hf1 : bs.length < f1) (hf2 : bs.length < f2) :
     delLoopAux f1 cap table bs = delLoopAux f2 cap table bs := by
   induction f1 generalizing f2 table bs with
-  | zero => omega
+  | zero => wnf_omega
   | succ f1 ih =>
     cases f2 with
-    | zero => omega
+    | zero => wnf_omega
     | succ f2 =>
-      rw [delLoopAux_succ, delLoopAux_succ]
+      dsimp only [delLoopAux]
       rcases heq : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩
       · rfl
       · rfl
@@ -162,23 +107,24 @@ public theorem delLoopAux_fuel_irrel {f1 f2 cap : Nat} {table : List (Option (Li
         by_cases hbad : ((u_pred + 1) / 2 == 0 || !decide ((u_pred + 1) / 2 < cap)) = true <;>
           simp only [hbad, Bool.false_eq_true, ↓reduceIte]
         rcases table[(u_pred + 1) / 2]? with _ | _ | _ <;>
-          first | rfl | exact ih (by omega) (by omega)
+          first | rfl | exact ih (by wnf_omega) (by wnf_omega)
 
 public theorem checkPrfAux_fuel_irrel {f1 f2 mv nc poolRem : Nat}
     {table : List (Option (List (BitVec 64)))} {bs : List UInt8}
     (hf1 : bs.length < f1) (hf2 : bs.length < f2) :
     checkPrfAux f1 mv nc poolRem table bs = checkPrfAux f2 mv nc poolRem table bs := by
   induction f1 generalizing f2 poolRem table bs with
-  | zero => omega
+  | zero => wnf_omega
   | succ f1 ih =>
     cases f2 with
-    | zero => omega
+    | zero => wnf_omega
     | succ f2 =>
       cases bs with
-      | nil => rw [checkPrfAux_nil, checkPrfAux_nil]
+      | nil => rfl
       | cons tag bs1 =>
-        have hbs1 : bs1.length < f1 ∧ bs1.length < f2 := by simp at hf1 hf2; omega
-        rw [checkPrfAux_cons, checkPrfAux_cons]
+        have hbs1 : bs1.length < f1 ∧ bs1.length < f2 := by
+          simp only [List.length_cons] at hf1 hf2; wnf_omega
+        dsimp only [checkPrfAux]
         by_cases h97 : (tag == 97) = true <;> simp only [h97, Bool.false_eq_true, ↓reduceIte]
         · rcases heq1 : readLeb128Pure bs1 with _ | ⟨uid, bs2⟩; · rfl
           dsimp only; have hlt1 := (readLeb128Pure_some heq1).2.1
@@ -190,12 +136,12 @@ public theorem checkPrfAux_fuel_irrel {f1 f2 mv nc poolRem : Nat}
           dsimp only; have hlt2 := readAddLitsPure_lt heq2
           rcases heq3 : clauseCheckPure mv (uid / 2) clits table bs3 with _ | bs4; · rfl
           dsimp only; have hlt3 := clauseCheckPure_lt heq3
-          split <;> first | rfl | exact ih (by omega) (by omega)
+          split <;> first | rfl | exact ih (by wnf_omega) (by wnf_omega)
         · by_cases h100 : (tag == 100) = true <;>
             simp only [h100, Bool.false_eq_true, ↓reduceIte]
           rcases heqd : delLoopAux (bs1.length + 1) table.length table bs1 with _ | ⟨table', bs2⟩
           · rfl
-          dsimp only; have hltd := delLoopAux_lt heqd; exact ih (by omega) (by omega)
+          dsimp only; have hltd := delLoopAux_lt heqd; exact ih (by wnf_omega) (by wnf_omega)
 
 private theorem readAddLitsAux_valid {fuel mv poolRem : Nat} {acc : List (BitVec 64)}
     {bs : List UInt8} {clits : List (BitVec 64)} {poolRem' : Nat} {bs' : List UInt8}
@@ -205,9 +151,9 @@ private theorem readAddLitsAux_valid {fuel mv poolRem : Nat} {acc : List (BitVec
   induction fuel generalizing poolRem acc bs with
   | zero => nomatch h
   | succ fuel ih =>
+    dsimp only [readAddLitsAux] at h
     cases hpool : (poolRem == 0)
     · rcases heq : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;>
-        rw [readAddLitsAux_succ] at h <;>
         simp only [hpool, heq, Bool.false_eq_true, ↓reduceIte] at h
       · nomatch h
       · obtain ⟨rfl, _, _⟩ := Option.some.inj h; exact fun x hx => hacc x (List.mem_reverse.mp hx)
@@ -215,11 +161,11 @@ private theorem readAddLitsAux_valid {fuel mv poolRem : Nat} {acc : List (BitVec
         cases hbad : ((u_pred + 1) / 2 == 0 || mv < (u_pred + 1) / 2)
         · rw [hbad] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
           simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not] at hbad
-          have hv_valid := isValidLit_decodeZigZag hu (by omega) (by omega) hmv
+          have hv_valid := isValidLit_decodeZigZag hu (by wnf_omega) (by wnf_omega) hmv
           exact ih (fun x hx => by
             rcases List.mem_cons.mp hx with rfl | hx; exact hv_valid; exact hacc x hx) h
         · rw [hbad] at h; nomatch h
-    · rw [readAddLitsAux_succ, hpool] at h; nomatch h
+    · rw [hpool] at h; nomatch h
 
 private theorem readAddLitsPure_valid {mv poolRem : Nat} {bs : List UInt8}
     {clits : List (BitVec 64)} {poolRem' : Nat} {bs' : List UInt8}
@@ -281,7 +227,7 @@ private theorem delLoopAux_valid_entails {fuel cap mv : Nat}
   induction fuel generalizing table bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rw [delLoopAux_succ] at h; split at h; · contradiction
+    dsimp only [delLoopAux] at h; split at h; · contradiction
     · cases h; exact ⟨ht, CNF.entails_refl _⟩
     · split at h <;> try contradiction
       split at h <;> try contradiction
@@ -309,9 +255,9 @@ private theorem checkPrfAux_sound_of (hclause_sound : ClauseSoundHyp)
   | zero => nomatch hchk
   | succ fuel ih =>
     cases bs with
-    | nil => rw [checkPrfAux_nil] at hchk; cases hchk
+    | nil => cases hchk
     | cons tag bs1 =>
-      rw [checkPrfAux_cons] at hchk
+      dsimp only [checkPrfAux] at hchk
       by_cases h97 : (tag == 97) = true <;> simp only [h97, Bool.false_eq_true, ↓reduceIte] at hchk
       · rcases heq_uid : readLeb128Pure bs1 with _ | ⟨uid, bs2⟩; · rw [heq_uid] at hchk; cases hchk
         rw [heq_uid] at hchk; dsimp only at hchk
@@ -348,7 +294,7 @@ private theorem checkPrfAux_sound_of (hclause_sound : ClauseSoundHyp)
         by_cases hemp : clits.isEmpty = true <;>
           simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hchk
         · exact unsat_of_forall_sat_add_empty (List.isEmpty_iff.mp hemp ▸ hequi_add)
-        · refine ih (fun a ha => ?_) (tableValid_set_some htable (by omega) hclits) hchk
+        · refine ih (fun a ha => ?_) (tableValid_set_some htable (by wnf_omega) hclits) hchk
           obtain ⟨a', ha'⟩ := hequi_add a ha
           exact ⟨a', (CNF.entails_def _ _).mp (tableToCnf_set_some_entails (uid / 2) clits) a' ha'⟩
       · by_cases h100 : (tag == 100) = true <;>
