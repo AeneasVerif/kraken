@@ -1010,13 +1010,10 @@ theorem ca_div_wp (Γ : Env)
           exact hden zx (caComplexInv (CReal.ofRat q, 0))
             (caDen_mono_ctx hwf0 hStep1.2.2.2.2.1 hzx) hyiden
         have hdenDiv : ∀ zx zy, caDen cs.toRef xv = some zx → caDen cs.toRef yv = some zy →
-            zy ≠ (0, 0) → caDen cs2.toRef xr = some (caComplexDiv zx zy) ∨
-              ∃ tag, xr = .special tag := by
-          intro zx zy hzx hzy hzyNe
-          rcases hyisem zy hzy hzyNe with hok | hsp
-          · exact Or.inl (hden zx (caComplexInv zy)
-              (caDen_mono_ctx hwf0 hStep1.2.2.2.2.1 hzx) hok)
-          · exact Or.inr (hspM (Or.inr ⟨3, hsp⟩))
+            zy ≠ (0, 0) → caDen cs2.toRef xr = some (caComplexDiv zx zy) :=
+          fun zx zy hzx hzy hzyNe =>
+            hden zx (caComplexInv zy) (caDen_mono_ctx hwf0 hStep1.2.2.2.2.1 hzx)
+              (hyisem zy hzy hzyNe)
         have hdenZero : ∀ zx, caDen cs.toRef xv = some zx → zx ≠ (0, 0) →
             caDen cs.toRef yv = some (0, 0) → caDen cs2.toRef xr = none :=
           fun zx hzx hzxNe hyz0 =>
@@ -2288,10 +2285,10 @@ theorem ca_pow_si_wp (Γ : Env)
     dsimp only; refine ⟨fun h1 hxrwf hsc hden _ hm1 => ?_, fun h0 hm1 => ?_⟩
     · subst h1; wp_unfold
       exact (hQ 1#64 st1 ar1 cs1 xr m1 (Or.inr rfl) hStep1).1 rfl hxrwf hsc
-        (fun z hz _ => Or.inl (by
+        (fun z hz _ => by
           have hzpow : caZPow z e.toInt = caComplexPow z e.toNat := by
             simp only [caZPow, hGe0, ↓reduceIte, heNatEq]
-          rw [hzpow]; exact hden z hz)) hm1
+          rw [hzpow]; exact hden z hz) hm1
     · subst h0; wp_unfold
       exact (hQ 0#64 st1 ar1 cs1 (.rat 0) m1 (Or.inl rfl) hStep1).2 rfl hm1
   · obtain ⟨FA, hSpA, hReA⟩ := caCtxFullAt_split_arena (m := m)
@@ -2352,12 +2349,9 @@ theorem ca_pow_si_wp (Γ : Env)
               have htvd := htvden z hz
               rw [show (0 - e : BitVec 64) = 0#64 - e from rfl, bv64_neg_toNat_of_neg hLt0] at htvd
               have hneP := caComplexPow_ne_zero hzn (-e.toInt).toNat
-              rcases hsem _ htvd hneP with hok | hsp
-              · left
-                have hzpow : caZPow z e.toInt = caComplexInv (caComplexPow z (-e.toInt).toNat) := by
-                  simp only [caZPow, show ¬(0 ≤ e.toInt) by omega, ↓reduceIte]
-                rw [hzpow]; exact hok
-              · exact Or.inr ⟨hLt0, hsp⟩)
+              have hzpow : caZPow z e.toInt = caComplexInv (caComplexPow z (-e.toInt).toNat) := by
+                simp only [caZPow, show ¬(0 ≤ e.toInt) by omega, ↓reduceIte]
+              rw [hzpow]; exact hsem _ htvd hneP)
             (by framecalc using hm3')
         · subst h0'; wp_unfold
           have hT2 := sep_mono (P' := CaFullAt st2 tmp tv) (fun _ h => CaFullAt.mono hStep2.2.1 h)

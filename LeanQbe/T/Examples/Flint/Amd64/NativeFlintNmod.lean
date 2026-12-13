@@ -43,7 +43,9 @@ public theorem flintNmod_x64_spec (scrLen : Nat := 4096) :
       (flintNmodAbi scrLen) flintNmodPost :=
   flintNmodReal.lift (by decide) (flintNmod_callSpec scrLen)
 
+set_option maxHeartbeats 8000000 in
 #assert_std3 flintNmodReal
+set_option maxHeartbeats 8000000 in
 #assert_std3 flintNmod_x64_spec
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod

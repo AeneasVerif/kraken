@@ -30,35 +30,55 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
   `PolyHeader.lean`, `FmpzPoly.lean`, `FmpqPoly.lean`, `FmpqMat.lean`, `FmpzMpoly.lean` (primitive
   PRS GCD, `cyclotomic`, Cohen subresultant `resultant`, `xgcd`/`invmod`, Hilbert + Faddeev–
   LeVerrier `charpoly`, lex-descending sparse `divrem_ideal_monic` & `fmpz_mpoly_q`).
-- **Exact Algebraic Numbers (`92` fns) — upstream `src/qqbar/`:**
-  `QqbarHeader.lean`, `Qqbar.lean`, `QqbarRoots.lean` (`qqbar_t` 104 B, Krawczyk Newton refinement,
-  Musser squarefree + Kronecker arithmetic, Sturm/IVT real root isolation + Aberth–Ehrlich).
-- **Calcium Exact Real/Complex Engine (`107` fns) — upstream
+- **Exact Algebraic Numbers (`90` fns) — upstream `src/qqbar/`:**
+  `QqbarHeader.lean`, `Qqbar.lean` (`75` fns), `QqbarRoots.lean` (`15` fns) (`qqbar_t` 104 B,
+  Krawczyk Newton refinement, Musser squarefree + Kronecker arithmetic, Sturm/IVT real root
+  isolation + Aberth–Ehrlich).
+- **Calcium Exact Real/Complex Engine (`110` fns) — upstream
   `src/{ca_ext,ca_field,ca,ca_poly,ca_mat}/`:**
-  `CaHeader.lean`, `CaField.lean`, `Ca.lean`, `CaPoly.lean`, `CaMat.lean`, `CalciumModule.lean`
-  (extension/field caches, monic triangular radical & Vieta lex Gröbner ideals, `sqrt` denesting &
-  conjugate reuse, log-product zero certification, balanced product tree, closed `484`-fn
-  `flintCalciumModule` = `44` `Std.BigNum` + `440` FLINT/Arb/Qqbar/Calcium).
+  `CaHeader.lean`, `CaField.lean` (`32` fns), `Ca.lean` (`57` fns), `CaPoly.lean` (`8` fns),
+  `CaMat.lean` (`13` fns), `CalciumModule.lean` (extension/field caches, monic triangular radical
+  & Vieta lex Gröbner ideals with homogeneous Vieta rescaling, `sqrt` denesting & conjugate reuse,
+  certified log-product zero test, balanced product tree, closed `491`-fn `flintCalciumModule` =
+  `40` `Std.BigNum` + `451` FLINT/Arb/Qqbar/Calcium).
+- **Verified Multivariate Gröbner Bases & Hilbert Nullstellensatz (`11` fns / `94` fns closed):**
+  `Groebner.lean` (`flintGroebnerMod` = `40` `Std.BigNum` + `43` `FmpzMpoly` + `11` `Groebner`:
+  proof-carrying ideal-membership & Rabinowitsch Nullstellensatz checkers, non-monic `ℚ`-scaled
+  pseudo-division `fmpz_mpoly_divrem_ideal_q`, and bounded Buchberger `fmpz_mpoly_buchberger`).
 - **Verified Certificate Checker (`49` fns closed):**
   `CaCert.lean` (`flintCaCertModule` = `30` `Std.BigNum` + `19` `CaCert`, 6-arg
   `flint_ca_cert_exec` verifying Ops `0..5`: `BINET`, `MACHIN_PI`, `MACHIN_LOG2`, `HILBERT_IVT`,
   `POLY_DIV`, `BALL_NONZERO`).
 
 ### Verification, Realizations, & Test Suites
-- **Pure Math Models (`Ref/`):** `UlongExtras.lean`, `Real.lean`, `Poly.lean`, `Ca.lean`
-  (zero-Mathlib, zero-C0 pure `Init` models + specs for all 8 Calcium documentation examples).
-- **FrameCalc WP Specs (`Spec/`):** `UlongExtras.lean`, `Nmod.lean`, `Mag.lean`, `Arb.lean`,
-  `Poly.lean`, `Ca.lean`, `CaCert.lean` (byte-for-byte heap predicates & `Spec.XFree` contracts).
-- **Kernel-Checked Proofs (`Proofs/`):** `UlongMath.lean`, `UlongExtras.lean`, `Nmod.lean`,
-  `Module.lean`, `MagMath.lean`, `Mag.lean`, `PolyHeap.lean`, `RealAlgebra.lean`,
-  `CaSoundness.lean`, `CaCertMath.lean`, `CaCertOps.lean`, `CaCertModule.lean` (`<= std3`,
-  `0` `sorry`, `framecalc.check true`).
-- **Dual-Arch Realizations:** `LeanQbe/T/{Amd64,Arm64}/Examples/NativeFlint{Nmod,CaCert}.lean`
+- **Pure Math Models (`Ref/`):** `UlongExtras.lean`, `Real.lean`, `Poly.lean`, `Ca.lean`,
+  `Groebner.lean` (zero-Mathlib, zero-C0 pure `Init` models + specs for all 8 Calcium
+  documentation examples + multivariate ideals, Gröbner bases, and Nullstellensatz).
+- **FrameCalc WP Specs (`Spec/`):** `UlongExtras.lean`, `Nmod.lean`, `Mag.lean`, `Arf.lean`,
+  `ArbFull.lean`, `AcbFull.lean`, `FmpzPolyFull.lean`, `FmpqPolyFull.lean`, `FmpqMatFull.lean`,
+  `FmpzMpolyFull.lean`, `QqbarFull.lean`, `QqbarRootsFull.lean`, `CaDeps.lean`, `CaFull.lean`,
+  `CaCert.lean`, `Groebner.lean` (`Spec.XFree` contracts).
+- **Kernel-Checked Proofs (`Proofs/`):** Full closed `ModuleOk` & `QbeUnit` certificates (`<= std3`,
+  `0` `sorry`, `framecalc.check true`):
+  - `flintNmodUnit` (`30` fns), `flintCaCertUnit` (`49` fns), `flintArfUnit` (`102` fns)
+  - `flintQqbarMod_ok` / `flintQqbarUnit` (`289` fns), `flintQqbarRootsMod_ok` (`326` fns)
+  - `flintCalciumMod_ok` / `flintCalciumUnit` (`491` fns, `0` externs, `0` exits) + unconditional
+    top-level headlines `flintCalcium_ctx_init_sound`, `flintCalcium_ca_check_is_zero_sound`,
+    `flintCalcium_ca_check_equal_sound`, `flintCalcium_ca_sqrt_sound`, `flintCalcium_ca_conj_sound`,
+    `flintCalcium_ca_mat_det_sound` (`Proofs/CaAudit.lean`)
+  - `flintGroebnerMod_ok` / `flintGroebnerUnit` (`94` fns, `0` externs, `0` exits) +
+    `flintGroebner_ideal_mem_sound`, `flintGroebner_nullstellensatz_sound`,
+    `flintGroebner_divrem_ideal_q_sound`, `flintGroebner_buchberger_sound` (with Buchberger's
+    Criterion proving `rc = 1 → IsGroebnerBasis OutGs nv`).
+- **Dual-Arch Realizations (Strategy A co-located):**
+  `LeanQbe/T/Examples/Flint/{Amd64,Arm64}/NativeFlint{Nmod,CaCert,Arf,Qqbar}.lean`
   (`byteSem` x86-64/AArch64 machine code + fuel-free `Pack64VM`).
-- **Tests & Benchmarks:** `LeanQbeTest/T/Flint{Nmod,CaCert}Test.lean`, `6` strict GCC UBSan/ASan
-  fidelity suites in `LeanQbe/T/Examples/Flint/test/test_*.py` (covering all 8 upstream Calcium documentation examples
-  `quickstart`, `elementary`, `binet`, `machin`, `swinnerton_dyer_poly`, `huge_expr`,
-  `hilbert_matrix`, `dft`), and `LeanQbe/T/Examples/Flint/test/bench_calcium_leanqbe.py`.
+- **Tests & Benchmarks:** `LeanQbeTest/T/Flint{Nmod,CaCert}Test.lean`, strict GCC UBSan/ASan/LSan
+  suites in `LeanQbe/T/Examples/Flint/test/` (`test_nmod_fidelity.py`, `test_arb_fidelity.py`,
+  `test_poly_mat_mpoly_fidelity.py`, `test_qqbar_fidelity.py`, `test_cacert_fidelity.py`,
+  `test_calcium_examples.py`, `test_groebner.py`, `test_cas_applications.py`,
+  `curve_intersect/run_curve_intersect_demo.py`), plus LeanQbe x86-64 benchmarks
+  `bench_calcium_leanqbe.py` and `bench_qqbar_leanqbe.py`.
 
 ---
 
@@ -88,10 +108,15 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
      `Proofs/CaCertModule.lean` + `Amd64`/`Arm64` `NativeFlintCaCert.lean`): kernel-checked
      6-arg certificate verifier lifting directly to x86-64, AArch64, and `Pack64VM`.
 
-3. **Full `484`-Function FLINT/Arb/Qqbar/Calcium Engine + Live Certificate Checking:**
-   - `Src/CalciumModule.lean` exports the closed, strictly acyclic `484`-fn QBE module
-     (`0` duplicates, `0` unresolved externs, `0` exits) covering all 8 official Calcium
-     documentation examples.
+3. **Full `491`-Function Verified FLINT/Arb/Qqbar/Calcium Engine + `94`-Function Verified Gröbner/Nullstellensatz:**
+   - `Src/CalciumModule.lean` + `Proofs/CalciumUnit.lean` exports the closed, strictly acyclic
+     `491`-fn QBE module (`0` duplicates, `0` unresolved externs, `0` exits) with unconditional
+     `flintCalciumMod_ok : ModuleOk flintCalciumModEnv flintCalciumModule` (`<= std3`, `0` `sorry`)
+     covering all 8 official Calcium documentation examples plus exact complex conjugation,
+     principal `sqrt`, Vieta fields, and all-`n` complex matrix determinants.
+   - `Src/Groebner.lean` + `Proofs/GroebnerModule.lean` exports the closed `94`-fn verified
+     multivariate Gröbner basis & Hilbert Nullstellensatz module (`flintGroebnerMod_ok`,
+     Buchberger's Criterion `IsGroebnerBasis`).
    - Live outputs computed by Calcium (128-bit balls, `F_50`/`F_100`/`F_200`, Machin/Takano/`log 2`
      relations, Hilbert `H_2..H_6` charpolys & Sturm/IVT intervals, `Phi_12` factors) serialize
      directly into the verified `flint_ca_cert_exec` checker (`16` live PASS, `8` tampered REJECT).

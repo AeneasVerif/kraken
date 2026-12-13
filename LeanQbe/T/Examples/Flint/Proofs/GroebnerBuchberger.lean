@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Flint.Src.Groebner
 public import LeanQbe.T.Examples.Flint.Spec.Groebner
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerMath
+public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchbergerMath
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMath
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyHeap
 public import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
@@ -1344,9 +1345,13 @@ private theorem buchberger_loop2_append_spec
     (hSpCan : mpolyIsCanonical (mpolySPoly (OutJ[i]'(Nat.lt_trans hij hjOut)) (OutJ[j]'hjOut)))
     (hDivSpec : mpolyDivremIdealQSpec dDiv QsD Rem
       (mpolySPoly (OutJ[i]'(Nat.lt_trans hij hjOut)) (OutJ[j]'hjOut)) OutJ)
+    (hLeadQs : ∀ lts,
+      (mpolySPoly (OutJ[i]'(Nat.lt_trans hij hjOut)) (OutJ[j]'hjOut)).terms.head? = some lts →
+        ∀ p ∈ QsD.zip OutJ, mpolyLeadLe lts.exp (mpolyMul p.1 p.2))
     (hInAll : ∀ x ∈ InGs, x.nvars = nv ∧ mpolyIsCanonical x)
     (hOutJInv : ∀ g ∈ OutJ, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g)
     (hEqJ : IdealEquivQ InGs OutJ)
+    (hPairsJ : ∀ i' j', i' < j' → (j' < j ∨ (j' = j ∧ i' < i)) → PairStrictStdRep OutJ nv i' j')
     (hm3 : (FlintArenaAt a2 ar3 ⋆ BiPool.At p2 st2 ⋆
       FmpzMpolySlotCapNv (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) nv 0 ⋆
       FmpzMpolyAt st2 remPtr Rem ⋆ cell64 ctxPtr p2 ⋆ cell64 (ctxPtr + 8#64) a2 ⋆
@@ -1367,6 +1372,8 @@ private theorem buchberger_loop2_append_spec
     (hOn1 : ∀ st3 ar4 P' dR3 m5, st3.Wf → st.Extends st3 → ar4.Wf → ar.Extends ar4 →
       (∀ g ∈ OutJ ++ [P'], g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g) →
       IdealEquivQ InGs (OutJ ++ [P']) →
+      (∀ i' j', i' < j' → (j' < j ∨ (j' = j ∧ i' < i + 1)) →
+        PairStrictStdRep (OutJ ++ [P']) nv i' j') →
       (FlintPolyCtxAt ctxPtr st3 ar4 ⋆ WithDom (FmpzMpolySlot spPtr) dSp2 ⋆
        WithDom (FmpzMpolySlot remPtr) dR3 ⋆ FmpzMpolyArrayAt st3 outPtr (OutJ ++ [P']) ⋆
        FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * (OutJ ++ [P']).length))
@@ -1427,6 +1434,17 @@ private theorem buchberger_loop2_append_spec
             (inIdealQ_rem_of_divremIdealQ OutJ nv hSpNv hSpCan hOutAll
               (inIdealQ_spoly OutJ nv (List.getElem_mem (Nat.lt_trans hij hjOut))
                 (List.getElem_mem hjOut) hOutAll) hDivSpec)))
+        (fun i' j' hi'j' hCond => by
+          rcases hCond with hlt | ⟨hjEq, hle⟩
+          · exact pairStrictStdRep_append OutJ nv i' j' P' hOutAll ⟨hP'Nv, hP'Can⟩
+              (hPairsJ i' j' hi'j' (Or.inl hlt))
+          · subst j'
+            by_cases hiEq : i' = i
+            · subst i'
+              exact divrem_append_pairStrictStdRep OutJ nv i j (Nat.lt_trans hij hjOut) hjOut
+                hOutAll hP'Nv hP'Can hkpEq hDivSpec hLeadQs
+            · exact pairStrictStdRep_append OutJ nv i' j P' hOutAll ⟨hP'Nv, hP'Can⟩
+                (hPairsJ i' j hi'j' (Or.inr ⟨rfl, by omega⟩)))
         (by framecalc using hFC5))
 
 private theorem buchberger_alloc_pair_spec
@@ -1555,6 +1573,8 @@ private theorem buchberger_disjoint_spoly_prep
     (hOutJInv : ∀ g ∈ OutJ, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g)
     (hmJ : (FmpzMpolyArrayAt stJ outPtr OutJ ⋆ R) mJ) :
     ∃ (eI eJ : BitVec 64) (lti ltj : MpolyTerm) (F2 : Mem 64 → Prop),
+      (OutJ[i]'(Nat.lt_trans hij hjOut)).terms.head? = some lti ∧
+      (OutJ[j]'hjOut).terms.head? = some ltj ∧
       (mpolySPoly (OutJ[i]'(Nat.lt_trans hij hjOut)) (OutJ[j]'hjOut)).nvars = nv ∧
       loadVal mJ i64 (outPtr + BitVec.ofNat 64 (40 * i) + 8#64) = some eI ∧
       loadVal mJ i64 (outPtr + BitVec.ofNat 64 (40 * j) + 8#64) = some eJ ∧
@@ -1584,7 +1604,8 @@ private theorem buchberger_disjoint_spoly_prep
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv64]
   have hSpNv : (mpolySPoly Gi Gj).nvars = nv := by
     simp [mpolySPoly, hTi, hTj, gbMulTerm, mpolySub, mpolyCanon, hGiInv.1]
-  refine ⟨eI, eJ, lti, ltj, F2, hSpNv, hldEI, hldEJ, fun Q X hQ => ?_, hF2, hBack2⟩
+  refine ⟨eI, eJ, lti, ltj, F2, by rw [hTi]; rfl, by rw [hTj]; rfl, hSpNv, hldEI, hldEJ,
+    fun Q X hQ => ?_, hF2, hBack2⟩
   refine ⟨lti.exp, ltj.exp, _, by rw [hnvBv, hLtiLen, hGiInv.1],
     by rw [hnvBv, hLtjLen, hGjInv.1], hLtiU32, hLtjU32,
     by rw [hnvBv]; have hOJ := hOptJ; rw [hGiInv.1, hGjInv.1] at hOJ; framecalc using hOJ, hQ⟩
@@ -1635,12 +1656,168 @@ private theorem buchberger_ret0_collapse
     (FmpzMpolySlotsAt outPtr maxN ⋆ _) m')
   exact ⟨dO', by framecalc using hmDO⟩
 
+private theorem buchberger_pairs_step {Out : List FmpzMpoly} {nv i j : Nat}
+    (hPairs : ∀ i' j', i' < j' → (j' < j ∨ (j' = j ∧ i' < i)) → PairStrictStdRep Out nv i' j')
+    (hCur : PairStrictStdRep Out nv i j) :
+    ∀ i' j', i' < j' → (j' < j ∨ (j' = j ∧ i' < i + 1)) → PairStrictStdRep Out nv i' j' := by
+  intro i' j' hi'j' hCond
+  rcases hCond with hlt | ⟨hjEq, hle⟩
+  · exact hPairs i' j' hi'j' (Or.inl hlt)
+  · subst j'
+    by_cases hiEq : i' = i
+    · subst i'; exact hCur
+    · exact hPairs i' j hi'j' (Or.inr ⟨rfl, by omega⟩)
+
+private theorem buchberger_rem_zero_pair {Out : List FmpzMpoly} {nv i j : Nat} {d : Int}
+    {Qs : List FmpzMpoly} {Rem : FmpzMpoly}
+    (hi : i < Out.length) (hj : j < Out.length) (hRemNv : Rem.nvars = nv)
+    (hRemLenLt : Rem.terms.length < 2 ^ 56)
+    (hRemZ : (BitVec.ofNat 64 Rem.terms.length).toNat ≤ BitVec.toNat (0 : BitVec 64))
+    (hOut : ∀ g ∈ Out, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g)
+    (hDiv : mpolyDivremIdealQSpec d Qs Rem (mpolySPoly (Out[i]'hi) (Out[j]'hj)) Out)
+    (hLead : ∀ lts, (mpolySPoly (Out[i]'hi) (Out[j]'hj)).terms.head? = some lts →
+      ∀ p ∈ Qs.zip Out, mpolyLeadLe lts.exp (mpolyMul p.1 p.2)) :
+    PairStrictStdRep Out nv i j := by
+  have hNil : Rem.terms = [] := by
+    have h0 : (BitVec.ofNat 64 Rem.terms.length).toNat = 0 := by
+      have : (0 : BitVec 64).toNat = 0 := rfl; omega
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h0
+    exact List.eq_nil_of_length_eq_zero h0
+  have hZ : Rem = mpolyZero nv := by
+    cases Rem with | mk rn rts => simp only at hRemNv hNil; subst hRemNv; subst hNil; rfl
+  rw [hZ] at hDiv
+  exact divrem_zero_pairStrictStdRep Out nv i j Out.length hi hj (Nat.le_refl _)
+    (fun g hg => ⟨(hOut g hg).1, (hOut g hg).2.2⟩) (by simpa [List.take_length] using hDiv)
+    (by simpa [List.take_length] using hLead)
+
+private theorem buchberger_spoly_zero_pair {Out : List FmpzMpoly} {nv i j : Nat}
+    (hi : i < Out.length) (hj : j < Out.length)
+    (hSpLenLt : (mpolySPoly (Out[i]'hi) (Out[j]'hj)).terms.length < 2 ^ 56)
+    (hSpZ : (BitVec.ofNat 64 (mpolySPoly (Out[i]'hi) (Out[j]'hj)).terms.length).toNat ≤
+      BitVec.toNat (0 : BitVec 64))
+    (hOut : ∀ g ∈ Out, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g) :
+    PairStrictStdRep Out nv i j := by
+  have hSpNil : (mpolySPoly (Out[i]'hi) (Out[j]'hj)).terms = [] := by
+    have h0 : (BitVec.ofNat 64 (mpolySPoly (Out[i]'hi) (Out[j]'hj)).terms.length).toNat = 0 := by
+      have : (0 : BitVec 64).toNat = 0 := rfl; omega
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h0
+    exact List.eq_nil_of_length_eq_zero h0
+  exact pairStrictStdRep_of_spoly_zero Out nv i j hi hj
+    (fun g hg => ⟨(hOut g hg).1, (hOut g hg).2.2⟩) hSpNil
+
+private theorem buchberger_disjoint_pair {Out : List FmpzMpoly} {nv i j : Nat}
+    {lti ltj : MpolyTerm} (hi : i < Out.length) (hj : j < Out.length) (hne : i ≠ j)
+    (htiH : (Out[i]'hi).terms.head? = some lti) (htjH : (Out[j]'hj).terms.head? = some ltj)
+    (hDisjNz : (if mpolyExpDisjoint lti.exp ltj.exp = true then 1#64 else 0#64) ≠ 0)
+    (hOut : ∀ g ∈ Out, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g) :
+    PairStrictStdRep Out nv i j := by
+  have hDisjT : mpolyExpDisjoint lti.exp ltj.exp = true := by
+    cases hd : mpolyExpDisjoint lti.exp ltj.exp
+    · simp [hd] at hDisjNz
+    · rfl
+  exact pairStrictStdRep_of_disjoint Out nv i j hi hj hne
+    (fun g hg => ⟨(hOut g hg).1, (hOut g hg).2.2⟩) htiH htjH hDisjT
+
+private theorem buchberger_inner_exit_pairs {Out : List FmpzMpoly} {nv j i : Nat}
+    (hGe : j ≤ i)
+    (hPairs : ∀ i' j', i' < j' → (j' < j ∨ (j' = j ∧ i' < i)) → PairStrictStdRep Out nv i' j') :
+    ∀ i' j', i' < j' → j' < j + 1 → PairStrictStdRep Out nv i' j' := by
+  intro i' j' hi'j' hj'Lt
+  by_cases heq : j' = j
+  · subst j'; exact hPairs i' j hi'j' (Or.inr ⟨rfl, by omega⟩)
+  · exact hPairs i' j' hi'j' (Or.inl (by omega))
+
+private theorem buchberger_retOk_sr_pack {ctxPtr outPtr outLenPtr inPtr spPtr remPtr : BitVec 64}
+    {st' : PoolState} {ar' : ArenaState} {InGs Out' : List FmpzMpoly} {maxN : Nat}
+    {dS dR : BitVec 64 → Prop} {R : Mem 64 → Prop} {m' : Mem 64} (har' : ar'.Wf)
+    (hm' : (FlintPolyCtxAt ctxPtr st' ar' ⋆ WithDom (FmpzMpolySlot spPtr) dS ⋆
+      WithDom (FmpzMpolySlot remPtr) dR ⋆ FmpzMpolyArrayAt st' outPtr Out' ⋆
+      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length)) (maxN - Out'.length) ⋆
+      cell64 outLenPtr (BitVec.ofNat 64 Out'.length) ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m') :
+    ∃ (arF : ArenaState) (dO' : BitVec 64 → Prop), arF.Wf ∧ ar'.Extends arF ∧
+      (FlintPolyCtxAt ctxPtr st' arF ⋆
+       WithDom (FmpzMpolyArrayAt st' outPtr Out' ⋆
+         FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length))
+           (maxN - Out'.length)) dO' ⋆
+       cell64 outLenPtr (BitVec.ofNat 64 Out'.length) ⋆
+       FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' := by
+  obtain ⟨hwfF, hExtF, hmF⟩ := buchberger_absorb_sp_rem (m' := m') har' (by framecalc using hm')
+  obtain ⟨dO', hmDO⟩ := withDom_intro (by framecalc using hmF :
+    ((FmpzMpolyArrayAt st' outPtr Out' ⋆
+      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length))
+        (maxN - Out'.length)) ⋆ _) m')
+  exact ⟨_, dO', hwfF, hExtF, by framecalc using hmDO⟩
+
+private theorem buchberger_loop2_init_slot {ctxPtr outPtr : BitVec 64}
+    {st2 : PoolState} {ar2 : ArenaState} {nv maxN : Nat} {OutJ : List FmpzMpoly}
+    {R : Mem 64 → Prop} {m2 : Mem 64} (hnv64 : nv < 2 ^ 64) (har2 : ar2.Wf)
+    (hCntJLt : OutJ.length < maxN)
+    (hm2 : (FlintPolyCtxAt ctxPtr st2 ar2 ⋆
+      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) (maxN - OutJ.length) ⋆ R) m2) :
+    ∃ (p2 a2 : BitVec 64) (ar3 : ArenaState) (m3 : Mem 64),
+      ar3.Wf ∧ ar2.Extends ar3 ∧
+      storeOk m2 i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 32#64) ∧
+      storeOk (storeMem m2 i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 32#64)
+        (BitVec.ofNat 64 nv)) i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 24#64) ∧
+      storeOk (storeMem (storeMem m2 i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 32#64)
+        (BitVec.ofNat 64 nv)) i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 24#64) 0#64)
+        i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 16#64) ∧
+      m3 = storeMem (storeMem (storeMem m2 i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 32)
+        (BitVec.ofNat 64 nv)) i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 24) 0)
+        i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 16) 0 ∧
+      loadVal m3 i64 (ctxPtr + 8#64) = some a2 ∧
+      (FlintArenaAt a2 ar3 ⋆ BiPool.At p2 st2 ⋆
+       FmpzMpolySlotCapNv (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) nv 0 ⋆
+       cell64 ctxPtr p2 ⋆ cell64 (ctxPtr + 8#64) a2 ⋆
+       FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 40#64)
+         (maxN - OutJ.length - 1) ⋆ R) m3 := by
+  obtain ⟨p2, a2, hm2U⟩ := flintPolyCtx_unpack
+    (by framecalc using hm2 : (FlintPolyCtxAt ctxPtr st2 ar2 ⋆ _) m2)
+  have hmSl2 := fmpzMpolySlotsAt_split_head (n := maxN - OutJ.length) (by omega)
+    (by framecalc using hm2U :
+      (FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) (maxN - OutJ.length) ⋆ _) m2)
+  obtain ⟨ar3, m3, har3, hExtAr3, hsNv2, hsAl2, hsLn2, hm3Eq, hm3⟩ :=
+    mpolySlot_init_nv0 hnv64 har2 (arPtr := a2) (ar := ar2)
+      (by framecalc using hmSl2 :
+        (FlintArenaAt a2 ar2 ⋆ FmpzMpolySlot (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) ⋆ _) m2)
+  exact ⟨p2, a2, ar3, m3, har3, hExtAr3, hsNv2, hsAl2, hsLn2, hm3Eq,
+    loadVal_cell64 (by framecalc using hm3), by framecalc using hm3⟩
+
+private theorem buchberger_ret0_sr_pack {ctxPtr outPtr outLenPtr inPtr spPtr remPtr : BitVec 64}
+    {st' : PoolState} {ar' : ArenaState} {InGs Out' : List FmpzMpoly} {maxN : Nat}
+    {wLen : BitVec 64} {dS dR : BitVec 64 → Prop} {R : Mem 64 → Prop} {m' : Mem 64}
+    (har' : ar'.Wf) (hle : Out'.length ≤ maxN) (hnvO : ∀ g ∈ Out', g.nvars < 2 ^ 64)
+    (hm' : (FlintPolyCtxAt ctxPtr st' ar' ⋆ WithDom (FmpzMpolySlot spPtr) dS ⋆
+      WithDom (FmpzMpolySlot remPtr) dR ⋆ FmpzMpolyArrayAt st' outPtr Out' ⋆
+      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length)) (maxN - Out'.length) ⋆
+      cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m') :
+    ∃ (arF : ArenaState) (dO' : BitVec 64 → Prop), arF.Wf ∧ ar'.Extends arF ∧
+      (FlintPolyCtxAt ctxPtr st' arF ⋆ WithDom (FmpzMpolySlotsAt outPtr maxN) dO' ⋆
+       cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' := by
+  obtain ⟨hwfF, hExtF, hmF⟩ := buchberger_absorb_sp_rem (m' := m') har' (by framecalc using hm')
+  obtain ⟨dO', hmDO⟩ := buchberger_ret0_collapse (m' := m') hle hnvO (by framecalc using hmF)
+  exact ⟨_, dO', hwfF, hExtF, hmDO⟩
+
+private theorem buchberger_ret0_col_pack
+    {ctxPtr poolPtr arenaPtr outPtr outLenPtr inPtr : BitVec 64}
+    {st' : PoolState} {ar' : ArenaState} {InGs Out' : List FmpzMpoly} {maxN : Nat}
+    {wLen : BitVec 64} {R : Mem 64 → Prop} {m' : Mem 64}
+    (hle : Out'.length ≤ maxN) (hnvO : ∀ g ∈ Out', g.nvars < 2 ^ 64)
+    (hm' : (MpolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ FmpzMpolyArrayAt st' outPtr Out' ⋆
+      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length)) (maxN - Out'.length) ⋆
+      cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m') :
+    ∃ dO', (FlintPolyCtxAt ctxPtr st' ar' ⋆ WithDom (FmpzMpolySlotsAt outPtr maxN) dO' ⋆
+      cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' := by
+  have hC := mpolyCtxPtrs_to_at (by framecalc using hm' :
+    (MpolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ _) m')
+  exact buchberger_ret0_collapse hle hnvO (by framecalc using hC)
+
 private def buchbergerLoop2Inv (ctxPtr outPtr outLenPtr inPtr spPtr remPtr wLen : BitVec 64)
     (st : PoolState) (ar : ArenaState) (nv maxN : Nat) (InGs : List FmpzMpoly) (R : Mem 64 → Prop)
-    (cnt idx : BitVec 64) (cond : Nat → Prop) (m : Mem 64) : Prop :=
+    (cnt idx : BitVec 64) (cond : List FmpzMpoly → Nat → Prop) (m : Mem 64) : Prop :=
   ∃ (stO : PoolState) (arO : ArenaState) (OutO : List FmpzMpoly) (dSpO dRemO : BitVec 64 → Prop),
     stO.Wf ∧ st.Extends stO ∧ arO.Wf ∧ ar.Extends arO ∧
-    OutO.length = cnt.toNat ∧ OutO.length ≤ maxN ∧ cond idx.toNat ∧ idx.toNat ≤ OutO.length ∧
+    OutO.length = cnt.toNat ∧ OutO.length ≤ maxN ∧ cond OutO idx.toNat ∧
     (∀ g ∈ OutO, g.nvars = nv ∧ g.terms ≠ [] ∧ mpolyIsCanonical g) ∧ IdealEquivQ InGs OutO ∧
     (FlintPolyCtxAt ctxPtr stO arO ⋆ WithDom (FmpzMpolySlot spPtr) dSpO ⋆
      WithDom (FmpzMpolySlot remPtr) dRemO ⋆ FmpzMpolyArrayAt stO outPtr OutO ⋆
@@ -1678,25 +1855,15 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
     loadVal_cell64 (by framecalc using hmCtx)
   have hldPl : loadVal m i64 ctxPtr = some poolPtr :=
     loadVal_cell64 (by framecalc using hmCtx)
-  have hRet0FC : ∀ st' ar' OutGs m', st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
-      OutGs.length ≤ maxGens.toNat → (∀ g ∈ OutGs, g.nvars < 2 ^ 64) →
-      (FlintPolyCtxAt ctxPtr st' ar' ⋆ FmpzMpolyArrayAt st' outPtr OutGs ⋆
-       FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutGs.length))
-         (maxGens.toNat - OutGs.length) ⋆
-       cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' →
-      Q (0#64, ()) m' := fun st' ar' OutGs m' hst' hExt' har' hAr' hle hnvG hm' => by
-    obtain ⟨dO', hmDO⟩ := buchberger_ret0_collapse hle hnvG hm'
-    exact (hQ 0#64 st' ar' [] dO' m' (Or.inl rfl) hst' hExt' har' hAr').2 rfl hmDO
   have hRet0Col : ∀ st' ar' OutGs m', st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
       OutGs.length ≤ maxGens.toNat → (∀ g ∈ OutGs, g.nvars < 2 ^ 64) →
       (MpolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ FmpzMpolyArrayAt st' outPtr OutGs ⋆
        FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutGs.length))
          (maxGens.toNat - OutGs.length) ⋆
        cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' →
-      Q (0#64, ()) m' := fun st' ar' OutGs m' hst' hExt' har' hAr' hle hnvG hm' =>
-    hRet0FC st' ar' OutGs m' hst' hExt' har' hAr' hle hnvG
-      (by have hC := mpolyCtxPtrs_to_at (by framecalc using hm' :
-            (MpolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ _) m'); framecalc using hC)
+      Q (0#64, ()) m' := fun st' ar' OutGs m' hst' hExt' har' hAr' hle hnvG hm' => by
+    obtain ⟨dO', hmDO⟩ := buchberger_ret0_col_pack hle hnvG hm'
+    exact (hQ 0#64 st' ar' [] dO' m' (Or.inl rfl) hst' hExt' har' hAr').2 rfl hmDO
   dsimp only [Func.wp, fmpz_mpoly_buchberger, fmpz_mpoly_buchberger_body]
   wp_unfold; refine ⟨arenaPtr, hldAr, poolPtr, hldPl, ?_⟩
   fbranch hInZ hInNz
@@ -1707,7 +1874,10 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
     obtain ⟨dO', hmC⟩ := buchberger_inlen0_pack (mL := mL) (by framecalc using hmL)
     exact (hQ 1#64 st ar [] dO' mL (Or.inr (Or.inl rfl)) hst (PoolState.Extends.refl st) har
       (ArenaState.Extends.refl ar)).1 (Or.inl rfl) (Nat.zero_le _) (fun _ h => nomatch h)
-      ⟨fun _ h => (by rw [hInNil] at h; cases h), fun _ h => nomatch h⟩ (by simpa using hmC)
+      ⟨fun _ h => (by rw [hInNil] at h; cases h), fun _ h => nomatch h⟩
+      (fun _ => buchberger_criterion [] nv (fun _ h => nomatch h)
+        (fun _ _ _ h => absurd h (Nat.not_lt_zero _)))
+      (by simpa using hmC)
   · have hInPos : 0 < InGs.length := by
       rw [hInLen]
       exact Nat.pos_of_ne_zero fun h => hInNz (BitVec.eq_of_toNat_eq (by simpa using h))
@@ -1838,57 +2008,57 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                    (maxGens.toNat - Out'.length) ⋆
                  cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' →
                 Q (0#64, ()) m' := fun st' ar' Out' dS dR m' hst' hExt' har' hAr' hle hnvO hm' => by
-              obtain ⟨hwfF, hExtF, hmF⟩ := buchberger_absorb_sp_rem (m' := m') har'
-                (by framecalc using hm')
-              exact hRet0FC st' _ Out' m' hst' hExt' hwfF (ArenaState.Extends.trans hAr' hExtF)
-                hle hnvO (by framecalc using hmF)
+              obtain ⟨_, dO', hwfF, hExtF, hmDO⟩ := buchberger_ret0_sr_pack har' hle hnvO hm'
+              exact (hQ 0#64 st' _ [] dO' m' (Or.inl rfl) hst' hExt' hwfF
+                (ArenaState.Extends.trans hAr' hExtF)).2 rfl hmDO
             have hRetOkSR : ∀ (rc : BitVec 64) st' ar' Out' dS dR m', (rc = 1#64 ∨ rc = 2#64) →
                 st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → Out'.length ≤ maxGens.toNat →
                 (∀ g ∈ Out', g.nvars = nv ∧ g.terms ≠ []) → IdealEquivQ InGs Out' →
+                (rc = 1#64 → IsGroebnerBasis Out' nv) →
                 (FlintPolyCtxAt ctxPtr st' ar' ⋆ WithDom (FmpzMpolySlot spPtr) dS ⋆
                  WithDom (FmpzMpolySlot remPtr) dR ⋆ FmpzMpolyArrayAt st' outPtr Out' ⋆
                  FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length))
                    (maxGens.toNat - Out'.length) ⋆
                  cell64 outLenPtr (BitVec.ofNat 64 Out'.length) ⋆
-                 FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' →
-                Q (rc, ()) m' :=
-              fun rc st' ar' Out' dS dR m' hrc hst' hExt' har' hAr' hle hInv hEq hm' => by
-                obtain ⟨hwfF, hExtF, hmF⟩ := buchberger_absorb_sp_rem (m' := m') har'
-                  (by framecalc using hm')
-                obtain ⟨dO', hmDO⟩ := withDom_intro (by framecalc using hmF :
-                  ((FmpzMpolyArrayAt st' outPtr Out' ⋆
-                    FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * Out'.length))
-                      (maxGens.toNat - Out'.length)) ⋆ _) m')
+                 FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m' → Q (rc, ()) m' :=
+              fun rc st' ar' Out' dS dR m' hrc hst' hExt' har' hAr' hle hInv hEq hGB hm' => by
+                obtain ⟨_, dO', hwfF, hExtF, hmDO⟩ := buchberger_retOk_sr_pack har' hm'
                 exact (hQ rc st' _ Out' dO' m' (Or.inr hrc) hst' hExt' hwfF
-                  (ArenaState.Extends.trans hAr' hExtF)).1 hrc hle hInv hEq
-                  (by framecalc using hmDO)
-            fwhile_vars (μ := fun _ i => maxGens.toNat - i.toNat)
-              (inv := fun cntO i mO => buchbergerLoop2Inv ctxPtr outPtr outLenPtr inPtr spPtr remPtr
-                wLen st ar nv maxGens.toNat InGs R cntO i (fun _ => True) mO)
+                  (ArenaState.Extends.trans hAr' hExtF)).1 hrc hle hInv hEq hGB hmDO
+            fwhile_vars (μ := fun _ j => maxGens.toNat - j.toNat)
+              (inv := fun cntO j mO => buchbergerLoop2Inv ctxPtr outPtr outLenPtr inPtr spPtr remPtr
+                wLen st ar nv maxGens.toNat InGs R cntO j
+                (fun OutO jN => ∀ i' j', i' < j' → j' < jN → PairStrictStdRep OutO nv i' j') mO)
             · rintro ⟨stO, arO, OutO, dSpO, dRemO, hstO, hExtO, harO, hArO, hCntO, hOutOLe,
-                _, hiLe, hOutOInv, hEqO, hmO⟩
+                hPairsO, hOutOInv, hEqO, hmO⟩
               have hBackOuter := hBack
-              fbranch hiLt hiGe
-              · have hiOut : i.toNat < OutO.length := by omega
-                have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+              fbranch hjLt hjGe
+              · have hjOutO : j.toNat < OutO.length := by omega
+                have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                     Nat.mod_eq_of_lt (by omega)]
                 wp_unfold
-                fwhile_vars (μ := fun _ j => maxGens.toNat - j.toNat)
-                  (inv := fun cntJ j mJ => buchbergerLoop2Inv ctxPtr outPtr outLenPtr inPtr spPtr
-                    remPtr wLen st ar nv maxGens.toNat InGs R cntJ j (fun x => i.toNat < x) mJ)
+                fwhile_vars (μ := fun _ i => j.toNat - i.toNat)
+                  (inv := fun cntJ i mJ => buchbergerLoop2Inv ctxPtr outPtr outLenPtr inPtr spPtr
+                    remPtr wLen st ar nv maxGens.toNat InGs R cntJ i
+                    (fun OutJ iN => j.toNat < OutJ.length ∧ iN ≤ j.toNat ∧
+                      ∀ i' j', i' < j' → (j' < j.toNat ∨ (j' = j.toNat ∧ i' < iN)) →
+                        PairStrictStdRep OutJ nv i' j') mJ)
                 · rintro ⟨stJ, arJ, OutJ, dSpJ, dRemJ, hstJ, hExtJ, harJ, hArJ, hCntJ,
-                    hOutJLe, hijLt, hjLe, hOutJInv, hEqJ, hmJ⟩
-                  fbranch hjLt hjGe
-                  · have hjOut : j.toNat < OutJ.length := by omega
+                    hOutJLe, ⟨hjOut, hiLeJ, hPairsJ⟩, hOutJInv, hEqJ, hmJ⟩
+                  fbranch hiLt hiGe
+                  · have hijLt : i.toNat < j.toNat := hiLt
                     have hiOutJ : i.toNat < OutJ.length := Nat.lt_trans hijLt hjOut
-                    have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
+                    have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
                       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                         Nat.mod_eq_of_lt (by omega)]
                     let Gi := OutJ[i.toNat]'hiOutJ; let Gj := OutJ[j.toNat]'hjOut
                     have hGiInv := hOutJInv Gi (List.getElem_mem hiOutJ)
                     have hGjInv := hOutJInv Gj (List.getElem_mem hjOut)
-                    obtain ⟨eI, eJ, lti, ltj, F2, hSpNv, hldEI, hldEJ, hDisjMk, hmRe2, hBack2⟩ :=
+                    have hOutJCan : ∀ g ∈ OutJ, g.nvars = nv ∧ mpolyIsCanonical g :=
+                      fun g hg => ⟨(hOutJInv g hg).1, (hOutJInv g hg).2.2⟩
+                    obtain ⟨eI, eJ, lti, ltj, F2, htiH, htjH, hSpNv, hldEI, hldEJ, hDisjMk, hmRe2,
+                        hBack2⟩ :=
                       buchberger_disjoint_spoly_prep hijLt hjOut hnv64 hOutJInv
                         (by framecalc using hmJ : (FmpzMpolyArrayAt stJ outPtr OutJ ⋆ _) mJ)
                     have haI : outPtr + i * 40 = outPtr + BitVec.ofNat 64 (40 * i.toNat) := by
@@ -1915,7 +2085,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                         have hSpAt1 : (FmpzMpolyAt st1 spPtr (mpolySPoly Gi Gj) ⋆ _) m1 :=
                           withDom_elim (by framecalc using hm1Out :
                             (WithDom (FmpzMpolyAt st1 spPtr (mpolySPoly Gi Gj)) dSp1 ⋆ _) m1)
-                        obtain ⟨_, hSpCan, _, hldSpLen⟩ := buchberger_load_nvars_len hSpAt1
+                        obtain ⟨hSpLenLt, hSpCan, _, hldSpLen⟩ := buchberger_load_nvars_len hSpAt1
                         intro J3 hJ3
                         wp_unfold; refine ⟨BitVec.ofNat 64 (mpolySPoly Gi Gj).terms.length,
                           hldSpLen, ?_⟩
@@ -1930,7 +2100,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                           intro rcD st2 ar2 dDiv Rem dRem2 m2 hrcD hst2 hExt2 har2 hExtAr2
                           have hExtJ2 := PoolState.Extends.trans hExtJ1 hExt2
                           have hArJ2 := ArenaState.Extends.trans hArJ1 hExtAr2
-                          refine ⟨fun h1D ⟨QsD, hDivSpec⟩ hm2 => ?_, fun h0D hm2 => ?_⟩
+                          refine ⟨fun h1D ⟨QsD, hDivSpec, hLeadQs⟩ hm2 => ?_, fun h0D hm2 => ?_⟩
                           · subst h1D; fbranch hzD hnzD; · exact absurd hzD (by decide)
                             simp only [optScaleOutAt, show (0 : BitVec 64) = 0#64 from rfl,
                               ↓reduceIte, sep_emp] at hm2
@@ -1943,7 +2113,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                 (FmpzMpolyAt st2 spPtr (mpolySPoly Gi Gj) ⋆ _) m2))
                             have hRemAt2 := withDom_elim (by framecalc using hm2SpD :
                               (WithDom (FmpzMpolyAt st2 remPtr Rem) dRem2 ⋆ _) m2)
-                            obtain ⟨_, _, _, hldRemLen⟩ := buchberger_load_nvars_len hRemAt2
+                            obtain ⟨hRemLenLt, _, _, hldRemLen⟩ := buchberger_load_nvars_len hRemAt2
                             have hRemNv : Rem.nvars = nv := hDivSpec.2.2.1.trans hSpNv
                             have hRemCan : mpolyIsCanonical Rem := hDivSpec.2.2.2.1
                             intro J4 hJ4
@@ -1968,7 +2138,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                 exact hRetOkSR 2#64 st2 ar2 OutJ dSp2 dRem2 mL2 (Or.inr rfl)
                                   hst2 hExtJ2 har2 hArJ2 hOutJLe
                                   (fun g hg => ⟨(hOutJInv g hg).1, (hOutJInv g hg).2.1⟩)
-                                  hEqJ (by framecalc using hmL2)
+                                  hEqJ (fun h => absurd h (by decide)) (by framecalc using hmL2)
                               · have hCntJLt : OutJ.length < maxGens.toNat := by omega
                                 have hCntJ1 : (cntJ + 1#64).toNat = OutJ.length + 1 := by
                                   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -1976,34 +2146,21 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                 have hOutAddr2 : outPtr + cntJ * 40 =
                                     outPtr + BitVec.ofNat 64 (40 * OutJ.length) := by
                                   rw [hCntJ]; bv_omega
-                                obtain ⟨p2, a2, hm2U⟩ := flintPolyCtx_unpack
-                                  (by framecalc using hRemAt2 :
-                                    (FlintPolyCtxAt ctxPtr st2 ar2 ⋆ _) m2)
-                                have hmSl2 := fmpzMpolySlotsAt_split_head
-                                  (n := maxGens.toNat - OutJ.length) (by omega)
-                                  (by framecalc using hm2U :
-                                    (FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutJ.length))
-                                      (maxGens.toNat - OutJ.length) ⋆ _) m2)
-                                obtain ⟨ar3, m3, har3, hExtAr3, hsNv2, hsAl2, hsLn2, hm3Eq, hm3⟩ :=
-                                  mpolySlot_init_nv0 hnv64 har2 (arPtr := a2) (ar := ar2)
-                                    (by framecalc using hmSl2 : (FlintArenaAt a2 ar2 ⋆
-                                       FmpzMpolySlot
-                                         (outPtr + BitVec.ofNat 64 (40 * OutJ.length)) ⋆ _) m2)
-                                have hldAr3 : loadVal m3 i64 (ctxPtr + 8#64) = some a2 :=
-                                  loadVal_cell64 (by framecalc using hm3)
+                                obtain ⟨p2, a2, ar3, m3, har3, hExtAr3, hsNv2, hsAl2, hsLn2,
+                                    hm3Eq, hldAr3, hm3⟩ :=
+                                  buchberger_loop2_init_slot hnv64 har2 hCntJLt
+                                    (by framecalc using hRemAt2 :
+                                      (FlintPolyCtxAt ctxPtr st2 ar2 ⋆
+                                       FmpzMpolySlotsAt
+                                         (outPtr + BitVec.ofNat 64 (40 * OutJ.length))
+                                         (maxGens.toNat - OutJ.length) ⋆ _) m2)
                                 rw [hOutAddr2]; refine ⟨hsNv2, hsAl2, hsLn2, ?_⟩
-                                have hm3Eq' : storeMem (storeMem (storeMem m2 i64
-                                    (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 32)
-                                    (BitVec.ofNat 64 nv))
-                                    i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 24) 0)
-                                    i64 (outPtr + BitVec.ofNat 64 (40 * OutJ.length) + 16) 0 =
-                                    m3 := hm3Eq.symm
-                                rw [hm3Eq']; refine ⟨a2, hldAr3, ?_⟩
+                                rw [← hm3Eq]; refine ⟨a2, hldAr3, ?_⟩
                                 refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
                                 refine buchberger_loop2_append_spec hijLt hjOut hst2 hExtJ2 har3
                                   (ArenaState.Extends.trans hArJ2 hExtAr3) hnv64 hCntJLt hRemNv
-                                  hRemNz hRemCan hSpNv hSpCan hDivSpec hInAll hOutJInv hEqJ
-                                  (by framecalc using hm3)
+                                  hRemNz hRemCan hSpNv hSpCan hDivSpec hLeadQs hInAll hOutJInv hEqJ
+                                  hPairsJ (by framecalc using hm3)
                                   (fun m4 hldPl4 hPr => by
                                     fbranch hzS2 hnzS2; · exact absurd hzS2 (by decide)
                                     wp_unfold; rw [hOutAddr2]
@@ -2014,26 +2171,31 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                       (fun g hg => by rw [(hOutJInv g hg).1]; exact hnv64) hm'
                                     ⟨by fbranch h1 h2; exact hQ0; exact absurd rfl h2,
                                      by fbranch h1 h2; exact hQ0; exact absurd rfl h2⟩)
-                                  (fun st3 ar4 P' dR3 m5 hst3 hExt3 har4 hAr4 hInv' hEq' hm5 => by
+                                  (fun st3 ar4 P' dR3 m5 hst3 hExt3 har4 hAr4 hInv' hEq'
+                                      hPr' hm5 => by
                                     fbranch hzP2 hnzP2; · exact absurd hzP2 (by decide)
                                     apply hJ4.1 (cntJ + 1#64, ()) m5
                                     apply hJ3.1 (cntJ + 1#64, ()) m5
                                     apply hJ2.1 (cntJ + 1#64, ()) m5
-                                    refine hBack (cntJ + 1#64) (j + 1#64) m5 (by omega)
+                                    refine hBack (cntJ + 1#64) (i + 1#64) m5 (by omega)
                                       ⟨st3, ar4, OutJ ++ [P'], dSp2, dR3, hst3, hExt3, har4, hAr4,
-                                       by simp [hCntJ1], by simp; omega, by omega, by simp; omega,
+                                       by simp [hCntJ1], by simp; omega,
+                                       ⟨by simp; omega, by omega, by rw [hi1]; exact hPr'⟩,
                                        hInv', hEq', hm5⟩)
                             · have hRemSl := withDom_mono_pred
                                 (fun _ h =>
                                   fmpzMpolyAt_to_slot_local (by rw [hRemNv]; exact hnv64) h)
                                 (by framecalc using hm2SpD :
                                   (WithDom (FmpzMpolyAt st2 remPtr Rem) dRem2 ⋆ _) m2)
+                              have hPairCur := buchberger_rem_zero_pair hiOutJ hjOut hRemNv
+                                hRemLenLt hRemZ hOutJInv hDivSpec hLeadQs
                               apply hJ4.1 (cntJ, ()) m2; apply hJ3.1 (cntJ, ()) m2
                               apply hJ2.1 (cntJ, ()) m2
-                              refine hBack cntJ (j + 1#64) m2 (by omega)
+                              refine hBack cntJ (i + 1#64) m2 (by omega)
                                 ⟨st2, ar2, OutJ, dSp2, dRem2, hst2, hExtJ2, har2, hArJ2, hCntJ,
-                                 hOutJLe, by omega, by omega, hOutJInv, hEqJ,
-                                 by framecalc using hRemSl⟩
+                                 hOutJLe, ⟨hjOut, by omega,
+                                   by rw [hi1]; exact buchberger_pairs_step hPairsJ hPairCur⟩,
+                                 hOutJInv, hEqJ, by framecalc using hRemSl⟩
                           · subst h0D; fbranch hzD hnzD
                             · simp only [Spec.optCell64, show (0 : BitVec 64) = 0#64 from rfl,
                                 ↓reduceIte, sep_emp] at hm2
@@ -2049,15 +2211,18 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                 hOutJLe (fun g hg => by rw [(hOutJInv g hg).1]; exact hnv64)
                                 (by framecalc using hm2SpD)
                             · exact absurd rfl hnzD
-                        · have hSpSl := withDom_mono_pred
+                        · have hPairCur := buchberger_spoly_zero_pair hiOutJ hjOut hSpLenLt hSpZ
+                            hOutJInv
+                          have hSpSl := withDom_mono_pred
                             (fun _ h => fmpzMpolyAt_to_slot_local (by rw [hSpNv]; exact hnv64) h)
                             (by framecalc using hm1Out :
                               (WithDom (FmpzMpolyAt st1 spPtr (mpolySPoly Gi Gj)) dSp1 ⋆ _) m1)
                           apply hJ3.1 (cntJ, ()) m1; apply hJ2.1 (cntJ, ()) m1
-                          refine hBack cntJ (j + 1#64) m1 (by omega)
+                          refine hBack cntJ (i + 1#64) m1 (by omega)
                             ⟨st1, ar1, OutJ, dSp1, dRemJ, hst1, hExtJ1, har1, hArJ1, hCntJ,
-                             hOutJLe, by omega, by omega, hOutJInv, hEqJ,
-                             by framecalc using hSpSl⟩
+                             hOutJLe, ⟨hjOut, by omega,
+                               by rw [hi1]; exact buchberger_pairs_step hPairsJ hPairCur⟩,
+                             hOutJInv, hEqJ, by framecalc using hSpSl⟩
                       · subst h0SP; fbranch hzSP hnzSP
                         · have hm1In := fmpzMpolyArrayAt_mono_sep_local hExt1
                             (by framecalc using hm1 : (FmpzMpolyArrayAt stJ inPtr InGs ⋆ _) m1)
@@ -2066,17 +2231,24 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                             (fun g hg => by rw [(hOutJInv g hg).1]; exact hnv64)
                             (by framecalc using hm1Out)
                         · exact absurd rfl hnzSP
-                    · apply hJ2.1 (cntJ, ()) mJ
-                      refine hBack cntJ (j + 1#64) mJ (by omega)
+                    · have hPairCur := buchberger_disjoint_pair hiOutJ hjOut (by omega) htiH htjH
+                        hDisjNz hOutJInv
+                      apply hJ2.1 (cntJ, ()) mJ
+                      refine hBack cntJ (i + 1#64) mJ (by omega)
                         ⟨stJ, arJ, OutJ, dSpJ, dRemJ, hstJ, hExtJ, harJ, hArJ, hCntJ, hOutJLe,
-                         by omega, by omega, hOutJInv, hEqJ, hmJ⟩
-                  · refine hBackOuter cntJ (i + 1#64) mJ (by omega)
+                         ⟨hjOut, by omega,
+                           by rw [hi1]; exact buchberger_pairs_step hPairsJ hPairCur⟩,
+                         hOutJInv, hEqJ, hmJ⟩
+                  · refine hBackOuter cntJ (j + 1#64) mJ (by omega)
                       ⟨stJ, arJ, OutJ, dSpJ, dRemJ, hstJ, hExtJ, harJ, hArJ, hCntJ, hOutJLe,
-                       trivial, by omega, hOutJInv, hEqJ, hmJ⟩
+                       by rw [hj1]; exact buchberger_inner_exit_pairs hiGe hPairsJ,
+                       hOutJInv, hEqJ, hmJ⟩
                 · wp_unfold
-                  refine hJ cntO (i + 1#64) mO
+                  refine hJ cntO 0#64 mO
                     ⟨stO, arO, OutO, dSpO, dRemO, hstO, hExtO, harO, hArO, hCntO, hOutOLe,
-                     by omega, by omega, hOutOInv, hEqO, hmO⟩
+                     ⟨hjOutO, Nat.zero_le _, fun i' j' hi'j' hC =>
+                       hC.elim (hPairsO i' j' hi'j') (fun h => by simp at h)⟩,
+                     hOutOInv, hEqO, hmO⟩
               · obtain ⟨hstL1, hmL1⟩ := store_cell64 (a := outLenPtr) (m := mO) cntO
                   (by framecalc using hmO)
                 refine ⟨hstL1, ?_⟩; wp_unfold
@@ -2085,11 +2257,15 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                 rw [hCntObv] at hmL1
                 exact hRetOkSR 1#64 stO arO OutO dSpO dRemO mL1 (Or.inl rfl) hstO hExtO harO hArO
                   hOutOLe (fun g hg => ⟨(hOutOInv g hg).1, (hOutOInv g hg).2.1⟩) hEqO
+                  (fun _ => buchberger_criterion OutO nv
+                    (fun g hg => ⟨(hOutOInv g hg).1, (hOutOInv g hg).2.2, (hOutOInv g hg).2.1⟩)
+                    (fun i' j' hi'j' hj' => hPairsO i' j' hi'j' (by omega)))
                   (by framecalc using hmL1)
             · wp_unfold
-              refine hJ cnt 0#64 mInit2
+              refine hJ cnt 1#64 mInit2
                 ⟨stL, arB, OutGs, dSpI, dRemI, hstL, hExtL, harB, hArB, hCntEq, hOutLe,
-                 trivial, Nat.zero_le _, hOutInv, hEq1, hInitFC⟩)
+                 fun i' j' hi'j' hj' => by have h1 : (1#64 : BitVec 64).toNat = 1 := rfl; omega,
+                 hOutInv, hEq1, hInitFC⟩)
     · wp_unfold
       refine hJ 0#64 0#64 m
         ⟨st, ar, [], hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar,

@@ -73,8 +73,7 @@ private theorem caRoot_gen_wp (Γ : Env) (hT : CaTransLaws)
     (hSucc : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' → CaElemWf cs' xr →
       caFieldScale cs' (caElemFieldIdx xr) = 1 →
-      (caDen cs'.toRef xr = some (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi)) ∨
-        ∃ tag, xr = .special tag) →
+      caDen cs'.toRef xr = some (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') :
     wp Γ Q X
       (.call (as := [i64, i64]) (bs := [i64]) "ca_field_arena_alloc"
@@ -173,7 +172,7 @@ private theorem caRoot_gen_wp (Γ : Env) (hT : CaTransLaws)
           fun d hd h => absurd h (hNotCQ.2 d hd)⟩, hLNQ⟩
     dsimp only; refine ⟨fun h1Q hwfR hscR hDenR hm4 => ?_, fun h0Q hm4 => ?_⟩
     · subst h1Q; wp_unfold
-      exact hSucc st2 ar4 cs2 xr _ m4 hStep04 hwfR hscR (Or.inl hDenR) (by framecalc using hm4)
+      exact hSucc st2 ar4 cs2 xr _ m4 hStep04 hwfR hscR hDenR (by framecalc using hm4)
     · subst h0Q; wp_unfold
       exact hFail st2 ar4 cs2 _ m4 hStep04 (by framecalc using hm4)
   · subst h0R; fbranch _hokR hbadR
@@ -294,7 +293,7 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
     (hSetQqbar : Γ.Has "ca_set_qqbar" caSetQqbarFullSpec) :
     ∀ xs m Q X, caRootOfUnityFullSpec xs m Q X →
       Func.wp Γ ca_root_of_unity.body xs m Q X := by
-  rintro ⟨ctx, resPtr, pIn, qIn, ⟨⟩⟩ m Q X ⟨L, st, ar, cs, R, hst, har, hq1, hqLt, hm, hQ⟩
+  rintro ⟨ctx, resPtr, pIn, qIn, ⟨⟩⟩ m Q X ⟨L, st, ar, cs, R, hst, har, hm, hQ⟩
   have hcsWf : cs.Wf L :=
     (caCtxFullAt_unpack (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   have hFail : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
@@ -305,22 +304,32 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
         caCtxFullAt_retire_any (m := m') (P := P) hSt'.2.2.1 (by framecalc using hm')
       exact (hQ 0#64 st' arF cs' (.rat 0) m' (Or.inl rfl)
         (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))).2 rfl (by framecalc using hmF)
+  have hStepRefl : CaStep st st ar ar cs cs :=
+    ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar,
+     CaCtxState.Extends.refl cs, id, id⟩
+  dsimp only [Func.wp, ca_root_of_unity, ca_root_of_unity_body]
+  wp_unfold
+  fbranch hq0 hqNz
+  · exact hFail st ar cs emp m hStepRefl (by framecalc using hm)
+  fbranch hqGe hqLtBv
+  · exact hFail st ar cs emp m hStepRefl (by framecalc using hm)
+  have hq1 : 1 ≤ qIn.toNat := by
+    have : qIn.toNat ≠ 0 := fun h => hqNz (BitVec.eq_of_toNat_eq h)
+    omega
+  have hqLt : qIn.toNat < 2 ^ 62 := by
+    have h4 : (4611686018427387904 : BitVec 64).toNat = 2 ^ 62 := by decide
+    omega
   let zTarget := caComplexExp (0, CReal.ofRat (2 * (pIn.toInt : Rat) / (qIn.toNat : Rat)) * cPi)
   have hSucc : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' → CaElemWf cs' xr →
-      caFieldScale cs' (caElemFieldIdx xr) = 1 →
-      (caDen cs'.toRef xr = some zTarget ∨ ∃ tag, xr = .special tag) →
+      caFieldScale cs' (caElemFieldIdx xr) = 1 → caDen cs'.toRef xr = some zTarget →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m' :=
     fun st' ar' cs' xr P m' hSt' hwfR hscR hDenR hm' => by
       obtain ⟨arF, harF, hExtF, hmF⟩ :=
         caCtxFullAt_retire_any (m := m') (P := P) hSt'.2.2.1 (by framecalc using hm')
       exact (hQ 1#64 st' arF cs' xr m' (Or.inr rfl)
-        (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))).1 rfl hwfR hscR hDenR
+        (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))).1 rfl hq1 hqLt hwfR hscR hDenR
         (by framecalc using hmF)
-  dsimp only [Func.wp, ca_root_of_unity, ca_root_of_unity_body]
-  wp_unfold
-  fbranch hq0 hqNz
-  · subst hq0; exact absurd hq1 (by decide)
   rw [wp_let_srem_eq]
   refine ⟨by
     have hqNeg1 : qIn ≠ 18446744073709551615#64 := fun h => by
@@ -422,7 +431,7 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
     refine ⟨L, st, ar, cs, _, hst, har, by framecalc using hm, fun ar1 m1 har1 hE1 hm1 => ?_⟩
     dsimp only; wp_unfold
     refine hSucc st ar1 cs (.rat 1) emp m1 (CaStep.of_arena hst har1 hE1) trivial
-      (caFieldScale_zero hcsWf) (Or.inl ?_) (by framecalc using hm1)
+      (caFieldScale_zero hcsWf) ?_ (by framecalc using hm1)
     rw [← hzEq]; change some (CReal.ofRat 1, 0) = _
     rw [hp0v, hq1v, CReal.ofRat_one]
     have h0 : CReal.ofRat (2 * ((0 : Nat) : Rat) / ((1 : Nat) : Rat)) * cPi = 0 := by
@@ -444,7 +453,7 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
       have hn1 : (BitVec.signExtend 64 (-1 : BitVec 32)).toInt = -1 := by decide
       rw [hn1] at hm1
       refine hSucc st1 ar1 cs (.rat (-1)) emp m1 (CaStep.of_poly hP1) trivial
-        (caFieldScale_zero hcsWf) (Or.inl ?_) (by framecalc using hm1)
+        (caFieldScale_zero hcsWf) ?_ (by framecalc using hm1)
       rw [← hzEq]; change some (CReal.ofRat (-1), 0) = _
       rw [hp1v, hq2v, show (2 * ((1 : Nat) : Rat) / ((2 : Nat) : Rat)) = 1 by grind,
         CReal.ofRat_one, CReal.one_mul]
@@ -513,7 +522,7 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
         dsimp only; refine ⟨fun h1C hm5 => ?_, fun h0C hm5 => ?_⟩
         · subst h1C; wp_unfold
           refine hJret 1#64 m5
-            (hSucc st1 ar5 cs1 icE _ m5 hStep05 hwfI hscI (Or.inl ?_) (by framecalc using hm5))
+            (hSucc st1 ar5 cs1 icE _ m5 hStep05 hwfI hscI ?_ (by framecalc using hm5))
           rw [hDenI, ← hzEq, hp1v, hq4v, show (2 * ((1 : Nat) : Rat) / ((4 : Nat) : Rat)) = 1 / 2 by
               grind]
           unfold caComplexExp; dsimp only
@@ -535,7 +544,7 @@ theorem ca_root_of_unity_wp (Γ : Env) (hT : CaTransLaws)
         dsimp only; refine ⟨fun h1N hwfN hscN hDenN _ hm5 => ?_, fun h0N hm5 => ?_⟩
         · subst h1N; wp_unfold
           refine hJret 1#64 m5
-            (hSucc st2 ar5 cs2 xr _ m5 hStep05 hwfN (hscN hscI) (Or.inl ?_)
+            (hSucc st2 ar5 cs2 xr _ m5 hStep05 hwfN (hscN hscI) ?_
               (by framecalc using hm5))
           rw [hDenN _ hDenI trivial, ← hzEq, hp3v, hq4v,
             show (2 * ((3 : Nat) : Rat) / ((4 : Nat) : Rat)) = 1 + (1 / 2 : Rat) by grind,

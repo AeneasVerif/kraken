@@ -58,16 +58,16 @@ import LeanQbe.T.Logic.FrameCalc
 /-!
 # Closed Segment & Acyclicity Certificate for FLINT / Calcium (`Proofs/CaModule.lean`)
 
-Assembles all `107` FLINT / Calcium C0 FrameCalc WP proofs (`29` `CaField` + `57` `Ca` + `8`
-`CaPoly` + `13` `CaMat`) together with the `488`-function whole-module well-formedness &
+Assembles all `110` FLINT / Calcium C0 FrameCalc WP proofs (`32` `CaField` + `57` `Ca` + `8`
+`CaPoly` + `13` `CaMat`) together with the `491`-function whole-module well-formedness &
 acyclicity proofs:
 * `caTransLaws_of_ref : RealRefSpec → CaTransLaws` (`#assert_std3`)
 * `flintCa_allFns_wf : AllFns Fn.Wf (flintCaField_fns ++ flintCa_fns ++ flintCaPoly_fns ++
-    flintCaMat_fns)` (`107` fns)
+    flintCaMat_fns)` (`110` fns)
 * `flintCaFullSpecs_sigs : flintCaFullSpecs.map SpecEntry.sig = ...` (`rfl`)
 * `flintCaSegCert : CaTransLaws → SegCert CaDeps.caDepsSpecs ... flintCaFullSpecs` (`#assert_std3`,
-  all `107` Calcium functions in exact declaration order verbatim)
-* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`488` fns)
+  all `110` Calcium functions in exact declaration order verbatim)
+* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`491` fns)
 * `flintCalciumModule_checkAcyclicTrie : flintCalciumModule.checkAcyclicTrie = true`
   (`decide +kernel`).
 -/
@@ -617,6 +617,8 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     has_own_at hCa 3 rfl
   have c_ca_set_fmpz : Γ.Has "ca_set_fmpz" caSetFmpzFullSpec :=
     has_own_at hCa 4 rfl
+  have c_ca_set_fmpq : Γ.Has "ca_set_fmpq" caSetFmpqFullSpec :=
+    has_own_at hCa 5 rfl
   have c_ca_set_ext_gen : Γ.Has "ca_set_ext_gen" caSetExtGenFullSpec :=
     has_own_at hCa 8 rfl
   have c_ca_set_qqbar : Γ.Has "ca_set_qqbar" caSetQqbarFullSpec :=
@@ -742,8 +744,9 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     ⟨⟨rfl, rfl, rfl⟩, ca_pow_ui_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_copy_struct c_ca_mul
       c_ca_sqr⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_pow_si_wp Γ c_ca_field_arena_alloc c_ca_pow_ui c_ca_inv⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_conj_ext_gen_wp Γ c_ca_field_arena_alloc d_bi_cmp d_acb_is_real
-      d_arb_is_zero c_ca_set_ext_gen c_ca_eval_acb c_ca_neg c_ca_inv⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_conj_ext_gen_wp Γ c_ca_field_arena_alloc d_bi_cmp d_bi_neg d_br_normalize
+      d_acb_is_real d_acb_neg d_arb_is_zero d_arb_is_positive c_ca_set_fmpq c_ca_set_ext_gen
+      c_ca_set_qqbar c_ca_eval_acb c_ca_neg c_ca_sub c_ca_inv⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_eval_mpoly_ca_wp Γ c_ca_field_arena_alloc c_ca_zero c_ca_set_fmpz
       c_ca_copy_struct c_ca_add c_ca_mul c_ca_pow_ui⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_conj_wp Γ c_ca_field_arena_alloc c_ca_zero c_ca_copy_struct c_ca_set_fmpz
@@ -767,18 +770,20 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
       d_acb_neg d_acb_overlaps c_ca_neg⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_denest_nf_wp Γ d_bi_cmp d_bi_neg d_bi_is_neg c_ca_field_arena_alloc
       d_br_normalize d_br_from_i64 d_br_add d_br_sub d_br_mul d_br_div c_ca_br_sqrt_exact
-      c_ca_sqrt_rat c_ca_i c_ca_mul c_ca_sub c_ca_add c_ca_certify_sqrt_sign⟩,
+      c_ca_sqrt_rat c_ca_i c_ca_mul c_ca_sub c_ca_add c_ca_certify_sqrt_sign
+      d_arb_is_positive d_acb_neg c_ca_copy_struct⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_wp Γ c_ca_init c_ca_sqrt_rat c_ca_sqrt_denest_nf
       c_ca_field_arena_alloc c_ca_mul c_ca_div c_ca_set_ext_gen c_ca_certify_sqrt_sign
       c_ca_copy_struct c_ca_one d_bi_cmp c_ca_set_fmpz d_fmpz_mpoly_is_one d_fmpz_mpoly_one
-      c_ca_ctx_ext_find_or_add_unary⟩,
+      c_ca_ctx_ext_find_or_add_unary c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_abs_wp Γ c_ca_field_arena_alloc c_ca_abs2 c_ca_sqrt⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_root_of_unity_wp Γ hTrans c_ca_one c_ca_set_si c_ca_field_arena_alloc
       c_ca_i c_ca_copy_struct c_ca_neg c_ca_sqrt c_ca_mul c_ca_mul_si c_ca_add_si c_ca_div_si
       c_ca_div c_ca_add d_qqbar_init d_qqbar_root_of_unity c_ca_set_qqbar⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_exp_single_wp Γ hTrans c_ca_init c_ca_one c_ca_field_arena_alloc c_ca_i
       c_ca_pi c_ca_mul c_ca_div c_ca_root_of_unity c_ca_set_ext_gen d_bi_cmp c_ca_set_si
-      c_ca_pow_si c_ca_ctx_ext_find_or_add_unary⟩,
+      c_ca_pow_si c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field c_ca_copy_struct
+      c_ca_ctx_ext_find_or_add_unary⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_exp_wp Γ hTrans c_ca_init c_ca_one c_ca_field_arena_alloc
       d_fmpz_mpoly_fit_length c_ca_reduce_in_field c_ca_exp_single c_ca_mul c_ca_copy_struct⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_cos_wp Γ hTrans c_ca_field_arena_alloc c_ca_i c_ca_mul c_ca_exp c_ca_inv
@@ -791,20 +796,24 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     ⟨⟨rfl, rfl, rfl⟩, ca_log_wp Γ hTrans c_ca_init c_ca_zero c_ca_field_arena_alloc d_bi_is_neg
       d_bi_neg d_bi_cmp d_fmpz_mpoly_is_one c_ca_log_add_pos_int c_ca_i c_ca_pi c_ca_mul
       c_ca_mul_si c_ca_div_si c_ca_add c_ca_sub c_ca_neg c_ca_set_fmpz c_ca_copy_struct
-      c_ca_eval_acb d_acb_log d_arb_sub d_arb_const_pi d_arb_mul_si d_arb_div
+      c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field c_ca_eval_acb d_acb_contains_zero
+      d_acb_log d_arb_sub d_arb_const_pi d_arb_mul_si d_arb_div
       d_arb_get_unique_fmpz c_ca_ctx_ext_find_or_add_unary c_ca_set_ext_gen⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_atan_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_i c_ca_mul c_ca_add
       c_ca_sub c_ca_div c_ca_log c_ca_mul_si⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_atanh_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_add c_ca_sub c_ca_div
       c_ca_log c_ca_div_si⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_ext_is_i_wp Γ d_bi_cmp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_ext_is_i_wp Γ d_bi_cmp d_arb_is_positive⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_check_log_lincomb_zero_cand_wp Γ hTrans c_ca_field_arena_alloc c_ca_init
       c_ca_one c_ca_set_si c_ca_copy_struct c_ca_pow_si c_ca_mul c_ca_ext_is_i d_bi_cmp
-      d_fmpz_mpoly_one d_arb_one c_ca_eval_acb d_arb_abs d_arb_lt⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_simplify_logs_is_zero_wp Γ c_ca_field_arena_alloc c_ca_i c_ca_mul
+      d_fmpz_mpoly_is_one d_fmpz_mpoly_one d_arb_one c_ca_eval_acb d_acb_contains_zero
+      d_arb_abs d_arb_lt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_simplify_logs_is_zero_wp Γ c_ca_field_arena_alloc c_ca_init
+      d_fmpz_mpoly_is_one d_fmpz_mpoly_one c_ca_eval_acb d_acb_contains_zero c_ca_i c_ca_mul
       c_ca_check_log_lincomb_zero_cand⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_check_is_zero_wp Γ c_ca_field_arena_alloc c_ca_copy_struct
-      c_ca_reduce_in_field c_ca_eval_acb d_acb_contains_zero c_ca_simplify_logs_is_zero⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_check_is_zero_wp Γ c_ca_field_arena_alloc c_ca_init d_fmpz_mpoly_is_one
+      d_fmpz_mpoly_one c_ca_copy_struct c_ca_reduce_in_field c_ca_eval_acb d_acb_contains_zero
+      c_ca_simplify_logs_is_zero⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_check_equal_wp Γ c_ca_field_arena_alloc c_ca_sub c_ca_check_is_zero⟩,
     trivial⟩
 
@@ -964,7 +973,7 @@ private theorem flintCaOnlyFullSpecs_sigs :
 private theorem flintCaPolyFullSpecs_sigs :
     flintCaPolyFullSpecs.map SpecEntry.sig = flintCaPoly_fns.map Fn.sig := rfl
 
-/-- Reusable `Γ`-parametric segment certificate for all `107` FLINT / Calcium C0 functions
+/-- Reusable `Γ`-parametric segment certificate for all `110` FLINT / Calcium C0 functions
 (`CaField ++ Ca ++ CaPoly ++ CaMat`) in exact declaration order verbatim (`<= std3`, `0`
 `sorry`). -/
 theorem flintCaSegCert (hTrans : CaTransLaws) :

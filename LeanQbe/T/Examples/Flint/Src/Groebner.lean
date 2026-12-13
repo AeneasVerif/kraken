@@ -557,10 +557,10 @@ u64 fmpz_mpoly_buchberger(FlintPolyCtx *ctx, fmpz_mpoly_t *out_gens, ulong *out_
   rem->length = 0ULL;
   rem->alloc = 0ULL;
   rem->nvars = nv;
-  ulong i = 0ULL;
-  while (i < count) {
-    ulong j = i + 1ULL;
-    while (j < count) {
+  ulong j = 1ULL;
+  while (j < count) {
+    ulong i = 0ULL;
+    while (i < j) {
       if (mpoly_exp_disjoint(out_gens[i].exps, out_gens[j].exps, nv) == 0ULL) {
         if (fmpz_mpoly_spoly(ctx, sp, &out_gens[i], &out_gens[j]) == 0ULL) {
           return 0ULL;
@@ -587,9 +587,9 @@ u64 fmpz_mpoly_buchberger(FlintPolyCtx *ctx, fmpz_mpoly_t *out_gens, ulong *out_
           }
         }
       }
-      j = j + 1ULL;
+      i = i + 1ULL;
     }
-    i = i + 1ULL;
+    j = j + 1ULL;
   }
   *out_len = count;
   return 1ULL;

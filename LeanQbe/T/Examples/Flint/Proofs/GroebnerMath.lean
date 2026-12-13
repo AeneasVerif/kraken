@@ -344,10 +344,10 @@ theorem evalMpolyC_eq_evalMpolyComplex (p : FmpzMpoly) (v : Nat → CComplex) :
   rw [evalMpolyC_foldl_shift]
   exact zero_cAdd_pair _
 
-theorem evalMpolyC_zero (nv : Nat) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_zero (nv : Nat) (v : Nat → CComplex) :
     evalMpolyC (mpolyZero nv) v = (0, 0) := rfl
 
-theorem evalMpolyC_one (nv : Nat) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_one (nv : Nat) (v : Nat → CComplex) :
     evalMpolyC (mpolyOne nv) v = (1, 0) := by
   rw [evalMpolyC_eq_evalMpolyComplex]
   have hrep : ∀ idx k, evalMonomialComplexAux idx (List.replicate k 0) v = (1, 0) := by
@@ -362,29 +362,29 @@ theorem evalMpolyC_one (nv : Nat) (v : Nat → CComplex) :
     simp [CComplex.ofRat, CReal.ofRat_one]
   rw [h1, cMul_one_pair, CComplex.cAdd_zero]
 
-theorem evalMpolyC_canon (p : FmpzMpoly) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_canon (p : FmpzMpoly) (v : Nat → CComplex) :
     evalMpolyC (mpolyCanon p) v = evalMpolyC p v := by
   rw [evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex]
   exact evalMpolyComplex_canon p v
 
-theorem evalMpolyC_add (a b : FmpzMpoly) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_add (a b : FmpzMpoly) (v : Nat → CComplex) :
     evalMpolyC (mpolyAdd a b) v = CComplex.cAdd (evalMpolyC a v) (evalMpolyC b v) := by
   rw [evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex,
     evalMpolyC_eq_evalMpolyComplex]
   exact evalMpolyComplex_add a b v
 
-theorem evalMpolyC_neg (a : FmpzMpoly) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_neg (a : FmpzMpoly) (v : Nat → CComplex) :
     evalMpolyC (mpolyNeg a) v = CComplex.cNeg (evalMpolyC a v) := by
   rw [evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex]
   exact evalMpolyComplex_neg a v
 
-theorem evalMpolyC_sub (a b : FmpzMpoly) (v : Nat → CComplex) :
+theorem gbEvalMpolyC_sub (a b : FmpzMpoly) (v : Nat → CComplex) :
     evalMpolyC (mpolySub a b) v = CComplex.cSub (evalMpolyC a v) (evalMpolyC b v) := by
   rw [evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex,
     evalMpolyC_eq_evalMpolyComplex]
   exact evalMpolyComplex_sub a b v
 
-theorem evalMpolyC_mul (a b : FmpzMpoly) (v : Nat → CComplex)
+theorem gbEvalMpolyC_mul (a b : FmpzMpoly) (v : Nat → CComplex)
     (ha : mpolyExpLenOk a) (hb : mpolyExpLenOk b) (hnv : a.nvars = b.nvars) :
     evalMpolyC (mpolyMul a b) v = CComplex.cMul (evalMpolyC a v) (evalMpolyC b v) := by
   rw [evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex,
@@ -396,7 +396,7 @@ theorem evalMpolyC_gbScale (c : Int) (p : FmpzMpoly) (v : Nat → CComplex) :
     evalMpolyC (gbScale c p) v =
     CComplex.cMul (CReal.ofRat (c : Rat), 0) (evalMpolyC p v) := by
   unfold gbScale
-  rw [evalMpolyC_canon, evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex]
+  rw [gbEvalMpolyC_canon, evalMpolyC_eq_evalMpolyComplex, evalMpolyC_eq_evalMpolyComplex]
   unfold evalMpolyComplex
   induction p.terms with
   | nil =>
@@ -424,7 +424,7 @@ private theorem evalMpolyC_gbLinearComb_zero_aux (acc : FmpzMpoly)
   | cons hd tl ih =>
     have hhd := hps hd (List.Mem.head _)
     apply ih (mpolyAdd acc (mpolyMul hd.1 hd.2))
-    · rw [evalMpolyC_add, hacc, evalMpolyC_mul hd.1 hd.2 v hhd.1 hhd.2.1 hhd.2.2.1,
+    · rw [gbEvalMpolyC_add, hacc, gbEvalMpolyC_mul hd.1 hd.2 v hhd.1 hhd.2.1 hhd.2.2.1,
         hhd.2.2.2, cMul_zero_pair, zero_cAdd_pair]
     · exact fun p hp => hps p (List.Mem.tail _ hp)
 
@@ -490,7 +490,7 @@ theorem evalMpolyC_of_divremIdealQ (d : Int) (qs : List FmpzMpoly) (r f : FmpzMp
     CComplex.cMul (CReal.ofRat (d : Rat), 0) (evalMpolyC f v) = evalMpolyC r v := by
   obtain ⟨_, _, _, _, hqs, _, heq⟩ := hDiv
   have h1 := congrArg (fun p => evalMpolyC p v) heq
-  rw [evalMpolyC_gbScale, evalMpolyC_add,
+  rw [evalMpolyC_gbScale, gbEvalMpolyC_add,
     evalMpolyC_gbLinearComb_zero f.nvars qs G v hqs hG, zero_cAdd_pair] at h1
   exact h1
 
@@ -1002,7 +1002,7 @@ private theorem evalMpolyC_rabinowitsch (f : FmpzMpoly) (v v' : Nat → CComplex
     evalMpolyC (mpolyRabinowitsch f) v' =
     CComplex.cSub (1, 0) (CComplex.cMul (v' f.nvars) (evalMpolyC f v)) := by
   unfold mpolyRabinowitsch
-  rw [evalMpolyC_sub, evalMpolyC_one]
+  rw [gbEvalMpolyC_sub, gbEvalMpolyC_one]
   congr 1
   have hlift := mpolyLiftVar_isCanonical f hf
   let yExp : MpolyExp := List.replicate f.nvars 0 ++ [1]
@@ -1022,7 +1022,7 @@ private theorem evalMpolyC_rabinowitsch (f : FmpzMpoly) (v v' : Nat → CComplex
     simpa [yExp] using haux 0 f.nvars
   rw [gbMulTerm_eq_mpolyMulTerm,
     mpolyMulTerm_eq_mul 1 (canonLenOk hlift.2) hyLen]
-  rw [evalMpolyC_mul (mpolyLiftVar f) _ v'
+  rw [gbEvalMpolyC_mul (mpolyLiftVar f) _ v'
     (canonLenOk hlift.2) (canonLenOk (mpolyMonomial_isCanonical 1 hyLen)) rfl]
   rw [evalMpolyC_liftVar f v v' (canonLenOk hf) hAgree, CComplex.cMul_comm]
   congr 1
@@ -1078,7 +1078,7 @@ theorem nullstellensatzCert_sound (G : List FmpzMpoly) (f : FmpzMpoly) (c : Null
     rw [hCert.2.2.2.2.2]
     exact evalMpolyC_gbLinearComb_zero (f.nvars + 1) (c.qRab :: c.cofactors)
       (mpolyRabinowitsch f :: G.map mpolyLiftVar) v' hqs hG'
-  rw [evalMpolyC_gbScale, evalMpolyC_one, cMul_one_pair] at hZero
+  rw [evalMpolyC_gbScale, gbEvalMpolyC_one, cMul_one_pair] at hZero
   have h1 : CReal.ofRat (c.scale : Rat) = 0 := congrArg Prod.fst hZero
   have h2 : (c.scale : Rat) = 0 := CReal.ofRat_inj.mp (h1.trans CReal.ofRat_zero.symm)
   have h3 : c.scale = 0 := by exact_mod_cast h2

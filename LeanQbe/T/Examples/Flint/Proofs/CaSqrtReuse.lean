@@ -550,8 +550,10 @@ theorem caSqrt_jrad_body (Γ : Env)
     {st st0 : PoolState} {ar ar0 : ArenaState} {cs cs0 : CaCtxState}
     {x radE scaleE : CaElemRef} {zx dVal : CComplex}
     {R PExtra : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
-    (hStep0 : CaStep st st0 ar ar0 cs cs0) (hcs0Wf : cs0.Wf L) (hCandNeSc : candPtr ≠ scalePtr)
-    (hwfX : CaElemWf cs x) (hwfRad : CaElemWf cs0 radE) (hwfSc : CaElemWf cs0 scaleE)
+    (hStep0 : CaStep st st0 ar ar0 cs cs0) (hcsWf : cs.Wf L) (hcs0Wf : cs0.Wf L)
+    (hCandNeSc : candPtr ≠ scalePtr)
+    (hwfX : CaElemWf cs x) (hDenX : caDen cs.toRef x = some zx)
+    (hwfRad : CaElemWf cs0 radE) (hwfSc : CaElemWf cs0 scaleE)
     (hscRad : caFieldScale cs0 (caElemFieldIdx radE) = 1)
     (hscSc : caFieldScale cs0 (caElemFieldIdx scaleE) = 1)
     (hdNe0 : dVal ≠ (0, 0))
@@ -568,8 +570,7 @@ theorem caSqrt_jrad_body (Γ : Env)
     (hSucc : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' → CaElemWf cs' xr →
       caFieldScale cs' (caElemFieldIdx xr) = 1 →
-      ((∃ w : CComplex, caDen cs'.toRef xr = some w ∧ CComplex.cMul w w = zx) ∨
-        ∃ tag, xr = .special tag) →
+      caDen cs'.toRef xr = some (caComplexSqrt zx) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' resPtr xr ⋆
         CaReadPre L st' cs' xPtr x R) m' → Q (1#64, ()) m') :
     wp Γ Q X
@@ -688,14 +689,13 @@ theorem caSqrt_jrad_body (Γ : Env)
             (CaReadPre L st0 cs0 scalePtr scaleE (CaReadPre L st0 cs0 xPtr x R ⋆ PExtra) ⋆ _) m2)
         framecalc using s1
       -- Join `Jcert`: `ca_certify_sqrt_sign(ctx, cand, x)` -> `ca_copy_struct(ctx, res, cand)`
-      refine wp_join0 (fun mC => ∃ stC arC csC candC P',
+      refine wp_join0 (fun mC => ∃ stC arC csC candC wC P',
           CaStep st stC ar arC cs csC ∧ CaElemWf csC candC ∧
           caFieldScale csC (caElemFieldIdx candC) = 1 ∧
-          ((∃ w, caDen csC.toRef candC = some w ∧ CComplex.cMul w w = zx) ∨ ∃ tag,
-            candC = .special tag) ∧
+          caDen csC.toRef candC = some wC ∧ CComplex.cMul wC wC = zx ∧
           (CaCtxFullAt L ctx stC arC csC ⋆ CaFullAt stC candPtr candC ⋆ CaFullSlot resPtr ⋆
            CaReadPre L stC csC xPtr x R ⋆ P') mC)
-        (fun _ mC ⟨stC, arC, csC, candC, P', hStepC, hwfCC, hscCC, hSqCC, hmC⟩ => by
+        (fun _ mC ⟨stC, arC, csC, candC, wC, P', hStepC, hwfCC, hscCC, hDenCC, hSqCC, hmC⟩ => by
           simp only [Blocks.get]
           have hCertPre : (CaCtxFullAt L ctx stC arC csC ⋆ CaFullAt stC candPtr candC ⋆
               CaReadPre L stC csC xPtr x
@@ -711,7 +711,7 @@ theorem caSqrt_jrad_body (Γ : Env)
           refine ⟨L, stC, arC, csC, candC, x, _, hStepC.1, hStepC.2.2.1, hwfCC,
             caElemWf_mono_ctx hStepC.2.2.2.2.1 hwfX, hCertPre,
             fun rcC stC' arC' csC' candC' mC' hrcC hStepC' => ?_⟩
-          dsimp only; refine ⟨fun h1C hwfCC' hscCC' hPmCC _ hSpCC hmC' => ?_, fun h0C hmC' => ?_⟩
+          dsimp only; refine ⟨fun h1C hwfCC' hscCC' _ hCertSq _ hmC' => ?_, fun h0C hmC' => ?_⟩
           · subst h1C; fbranch hbadC _hokC; · exact absurd hbadC (by decide)
             have hStepCC' := CaStep.trans hStepC hStepC'
             have hmC'1 := sep_mono (P' := CaReadPre L stC' csC' xPtr x R)
@@ -731,17 +731,11 @@ theorem caSqrt_jrad_body (Γ : Env)
               fun rcCp arCp mCp hrcCp harCp hExtCp => ?_⟩
             dsimp only; refine ⟨fun h1Cp hmCp => ?_, fun h0Cp hmCp => ?_⟩
             · subst h1Cp; wp_unfold
-              refine hSucc stC' arCp csC' candC' _ mCp
+              exact hSucc stC' arCp csC' candC' _ mCp
                 (CaStep.trans hStepCC' (CaStep.of_arena hStepCC'.1 harCp hExtCp)) hwfCC'
-                  (hscCC' hscCC) ?_
+                (hscCC' hscCC)
+                (hCertSq zx wC (caDen_mono_ctx hcsWf hStepC.2.2.2.2.1 hDenX) hDenCC hSqCC)
                 (by framecalc using hmCp)
-              rcases hSqCC with ⟨w, hw, hwSq⟩ | hSp
-              · left
-                rcases hPmCC w hw with hPos | hNeg
-                · exact ⟨w, hPos, hwSq⟩
-                · refine ⟨caCNeg w, hNeg, ?_⟩
-                  rw [← hwSq]; apply CComplex.ext <;> dsimp only [caCNeg, CComplex.cMul] <;> grind
-              · exact Or.inr (hSpCC hSp)
             · subst h0Cp; wp_unfold
               exact hFail stC' arCp csC' _ mCp
                 (CaStep.trans hStepCC' (CaStep.of_arena hStepCC'.1 harCp hExtCp))
@@ -787,39 +781,36 @@ theorem caSqrt_jrad_body (Γ : Env)
           have hmD1 := sep_mono (P' := CaReadPre L stD csD xPtr x R)
             (fun _ ⟨hr, hR⟩ => ⟨CaReadable.mono hStepD.2.1 hStepD.2.2.2.2.1 hr, hR⟩)
             (by framecalc using hmD : (CaReadPre L st2 cs2 xPtr x R ⋆ _) mD)
-          refine hJcert mD ⟨stD, arD, csD, candD, _, CaStep.trans hStep02 hStepD, hwfD,
-            hscD hscC hscSc2, ?_, by framecalc using hmD1⟩
-          rcases hDenD _ dVal hDenCand
-            (caDen_mono_ctx hcs0Wf hcs02 hDenSc) hdNe0 with hDivEq | hSp
-          · left; refine
-                    ⟨caComplexDiv (caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal)) dVal,
-                      hDivEq, ?_⟩
-            have h1 := cComplex_cDiv_mul_cancel hdNe0
-              (z := caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal))
-            let q := caComplexDiv (caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal)) dVal
-            have h2 : CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal) =
-                CComplex.cMul zx (CComplex.cMul dVal dVal) := by
-              have ha : CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal) =
-                  CComplex.cMul (CComplex.cMul q dVal) (CComplex.cMul q dVal) := by
-                apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
-              rw [ha, h1, hCandSq]
+          have hDivEq := hDenD _ dVal hDenCand (caDen_mono_ctx hcs0Wf hcs02 hDenSc) hdNe0
+          refine hJcert mD ⟨stD, arD, csD, candD,
+            caComplexDiv (caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal)) dVal, _,
+            CaStep.trans hStep02 hStepD, hwfD, hscD hscC hscSc2, hDivEq, ?_,
+            by framecalc using hmD1⟩
+          have h1 := cComplex_cDiv_mul_cancel hdNe0
+            (z := caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal))
+          let q := caComplexDiv (caComplexSqrt (CComplex.cMul (CComplex.cMul zx dVal) dVal)) dVal
+          have h2 : CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal) =
+              CComplex.cMul zx (CComplex.cMul dVal dVal) := by
+            have ha : CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal) =
+                CComplex.cMul (CComplex.cMul q dVal) (CComplex.cMul q dVal) := by
               apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
-            have hd2Ne : CComplex.cMul dVal dVal ≠ (0, 0) := fun h0 =>
-              (CComplex.cMul_eq_zero_iff.mp h0).elim hdNe0 hdNe0
-            have hsub : CComplex.cMul (CComplex.cSub (CComplex.cMul q q) zx)
-              (CComplex.cMul dVal dVal) = (0, 0) := by
-              have : CComplex.cMul (CComplex.cSub (CComplex.cMul q q) zx)
-                (CComplex.cMul dVal dVal) =
-                  CComplex.cSub (CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal))
-                    (CComplex.cMul zx (CComplex.cMul dVal dVal)) := by
-                apply CComplex.ext <;> dsimp only [CComplex.cMul, CComplex.cSub] <;> grind
-              rw [this, h2]; apply CComplex.ext <;> dsimp only [CComplex.cSub] <;> grind
-            rcases CComplex.cMul_eq_zero_iff.mp hsub with h0 | h0
-            · apply CComplex.ext
-              · have := congrArg Prod.fst h0; dsimp only [CComplex.cSub] at this; grind
-              · have := congrArg Prod.snd h0; dsimp only [CComplex.cSub] at this; grind
-            · exact absurd h0 hd2Ne
-          · exact Or.inr hSp
+            rw [ha, h1, hCandSq]
+            apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
+          have hd2Ne : CComplex.cMul dVal dVal ≠ (0, 0) := fun h0 =>
+            (CComplex.cMul_eq_zero_iff.mp h0).elim hdNe0 hdNe0
+          have hsub : CComplex.cMul (CComplex.cSub (CComplex.cMul q q) zx)
+            (CComplex.cMul dVal dVal) = (0, 0) := by
+            have : CComplex.cMul (CComplex.cSub (CComplex.cMul q q) zx)
+              (CComplex.cMul dVal dVal) =
+                CComplex.cSub (CComplex.cMul (CComplex.cMul q q) (CComplex.cMul dVal dVal))
+                  (CComplex.cMul zx (CComplex.cMul dVal dVal)) := by
+              apply CComplex.ext <;> dsimp only [CComplex.cMul, CComplex.cSub] <;> grind
+            rw [this, h2]; apply CComplex.ext <;> dsimp only [CComplex.cSub] <;> grind
+          rcases CComplex.cMul_eq_zero_iff.mp hsub with h0 | h0
+          · apply CComplex.ext
+            · have := congrArg Prod.fst h0; dsimp only [CComplex.cSub] at this; grind
+            · have := congrArg Prod.snd h0; dsimp only [CComplex.cSub] at this; grind
+          · exact absurd h0 hd2Ne
         · subst h0D; fbranch _hokD hbadD
           · wp_unfold
             have s1 := sep_mono (P' := CaReadPre L stD csD xPtr x R)
@@ -893,7 +884,7 @@ theorem caSqrt_jrad_body (Γ : Env)
                 (by framecalc using hm2Sc : (CaReadPre L st2 cs2 scalePtr scaleE _ ⋆ _) m2)
               framecalc using s1
             refine hJcert m2
-              ⟨st2, ar2, cs2, candE, _, hStep02, hwfC, hscC, Or.inl ⟨_, hDenCand, ?_⟩, hm2Clean⟩
+              ⟨st2, ar2, cs2, candE, _, _, hStep02, hwfC, hscC, hDenCand, ?_, hm2Clean⟩
             rw [hCandSq, hd1]; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
           · exact hJdiv m2 rfl
         · exact hJdiv m2 rfl
@@ -1526,8 +1517,7 @@ theorem caSqrt_ratio_try (Γ : Env)
     (hSucc : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' → CaElemWf cs' xr →
       caFieldScale cs' (caElemFieldIdx xr) = 1 →
-      ((∃ w : CComplex, caDen cs'.toRef xr = some w ∧ CComplex.cMul w w = zx) ∨
-        ∃ tag, xr = .special tag) →
+      caDen cs'.toRef xr = some (caComplexSqrt zx) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' resPtr xr ⋆
         CaReadPre L st' cs' xPtr x R) m' → Q (1#64, ()) m')
     (hJnext : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
@@ -1736,7 +1726,7 @@ theorem caSqrt_ratio_try (Γ : Env)
             caElemWf_mono_ctx hStep04.2.2.2.2.1 hwfX, hCertPre,
             fun rc5 st5 ar5 cs5 cand5 m5 hrc5 hStep5 => ?_⟩
           have hStep05 := CaStep.trans hStep04 hStep5
-          dsimp only; refine ⟨fun h15 hwfC5 hscC5 hPmC5 _ _ hm5 => ?_, fun h05 hm5 => ?_⟩
+          dsimp only; refine ⟨fun h15 hwfC5 hscC5 _ hCertSq5 _ hm5 => ?_, fun h05 hm5 => ?_⟩
           · subst h15; fbranch _hok5 hbad5; rotate_left; · exact absurd hbad5 (by decide)
             have hm5L := sep_mono (P' := CaReadPre L st5 cs5 xPtr x R)
               (fun _ ⟨hr, hR⟩ => ⟨CaReadable.mono hStep5.2.1 hStep5.2.2.2.2.1 hr, hR⟩)
@@ -1784,19 +1774,15 @@ theorem caSqrt_ratio_try (Γ : Env)
                   · exfalso
                     have hNone := hDenR1Z zx hDenX0 hzx0 (hArg0 ▸ hDenRk)
                     simp [caDen] at hNone
-                · rcases hDenR1 zx arg hDenX0 hDenRk hArg0 with hDiv | ⟨_, hSp⟩
-                  · simp only [caDen] at hDiv
-                    have hEq := Option.some.inj hDiv
-                    rw [hEq, cComplex_cDiv_mul_cancel hArg0]
-                  · cases hSp
-              refine hSucc st5 ar6 cs5 cand5 _ m6
+                · have hDiv := hDenR1 zx arg hDenX0 hDenRk hArg0
+                  simp only [caDen] at hDiv
+                  have hEq := Option.some.inj hDiv
+                  rw [hEq, cComplex_cDiv_mul_cancel hArg0]
+              exact hSucc st5 ar6 cs5 cand5 _ m6
                 (CaStep.trans hStep05 (CaStep.of_arena hStep05.1 har6 hExt6)) hwfC5
-                (hscC5 (hscC hscW3 hscG)) ?_ (by framecalc using hm6)
-              left
-              rcases hPmC5 _ hCandDen4 with hPos | hNeg
-              · exact ⟨_, hPos, hCandSq⟩
-              · refine ⟨caCNeg _, hNeg, ?_⟩
-                rw [← hCandSq]; apply CComplex.ext <;> dsimp only [caCNeg, CComplex.cMul] <;> grind
+                (hscC5 (hscC hscW3 hscG))
+                (hCertSq5 zx _ (caDen_mono_ctx hcsWf hStep04.2.2.2.2.1 hDenX) hCandDen4 hCandSq)
+                (by framecalc using hm6)
             · subst h06; wp_unfold
               exact hFail st5 ar6 cs5 _ m6
                 (CaStep.trans hStep05 (CaStep.of_arena hStep05.1 har6 hExt6))
@@ -1866,8 +1852,7 @@ theorem caSqrt_prod_try (Γ : Env)
     (hSucc : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' → CaElemWf cs' xr →
       caFieldScale cs' (caElemFieldIdx xr) = 1 →
-      ((∃ w : CComplex, caDen cs'.toRef xr = some w ∧ CComplex.cMul w w = zx) ∨
-        ∃ tag, xr = .special tag) →
+      caDen cs'.toRef xr = some (caComplexSqrt zx) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' resPtr xr ⋆
         CaReadPre L st' cs' xPtr x R) m' → Q (1#64, ()) m')
     (hJratio : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
@@ -2148,7 +2133,7 @@ theorem caSqrt_prod_try (Γ : Env)
                 fun rc7 st7 ar7 cs7 c4E m7 hrc7 hStep7 => ?_⟩
               have hStep07 := CaStep.trans hStep06 hStep7
               have hcs07 : cs0.Extends cs7 := CaCtxState.Extends.trans hcs06 hStep7.2.2.2.2.1
-              dsimp only; refine ⟨fun h17 hwfC4 hscC4 hPmC4 _ _ hm7 => ?_, fun h07 hm7 => ?_⟩
+              dsimp only; refine ⟨fun h17 hwfC4 hscC4 _ hCertSq4 _ hm7 => ?_, fun h07 hm7 => ?_⟩
               · subst h17; fbranch _hok7 hbad7; rotate_left; · exact absurd hbad7 (by decide)
                 have hm7L := sep_mono (P' := CaReadPre L st7 cs7 xPtr x R)
                   (fun _ ⟨hr, hR⟩ => ⟨CaReadable.mono hStep7.2.1 hStep7.2.2.2.2.1 hr, hR⟩)
@@ -2184,17 +2169,11 @@ theorem caSqrt_prod_try (Γ : Env)
                       (caDen_mono_ctx hcs4Wf hStep5.2.2.2.2.1 hDenC2')
                       (by rw [hDenG e4 (by rw [hExts5, hkToNat]; exact h4E), hKindE4]; rfl)
                   have hCandSq := caSqrt_prod_cand_sq hqNe0 hMulEqQ
-                  refine hSucc st7 ar8 cs7 c4E _ m8
+                  exact hSucc st7 ar8 cs7 c4E _ m8
                     (CaStep.trans hStep07 (CaStep.of_arena hStep07.1 har8 hExt8)) hwfC4
-                    (hscC4 (hscC3 hscC2_5 hscG)) ?_ (by framecalc using hm8)
-                  left
-                  rcases hPmC4 _ hDenC3' with hPos | hNeg
-                  · exact ⟨_, hPos, hCandSq⟩
-                  · refine ⟨caCNeg _, hNeg, ?_⟩
-                    have hNegSq : ∀ w : CComplex,
-                      CComplex.cMul (caCNeg w) (caCNeg w) = CComplex.cMul w w := fun w => by
-                      apply CComplex.ext <;> dsimp only [caCNeg, CComplex.cMul] <;> grind
-                    rw [hNegSq, hCandSq]
+                    (hscC4 (hscC3 hscC2_5 hscG))
+                    (hCertSq4 zx _ (caDen_mono_ctx hcsWf hStep06.2.2.2.2.1 hDenX) hDenC3' hCandSq)
+                    (by framecalc using hm8)
                 · subst h08; wp_unfold
                   exact hFail st7 ar8 cs7 _ m8
                     (CaStep.trans hStep07 (CaStep.of_arena hStep07.1 har8 hExt8))

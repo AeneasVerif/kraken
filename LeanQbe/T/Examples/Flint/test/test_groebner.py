@@ -558,8 +558,40 @@ int main(void) {
   printf("[PASS 7/7] Automated geometry proving: Varignon + Thales Nullstellensatz (%.3f ms)\n",
          now_ms() - t0);
 
+  /* === Test 8: Neon P0-1 Buchberger critical-pair completeness [yz-1, wx-y, w^2-z] === */
+  t0 = now_ms();
+  env_reset(&env);
+  {
+    /* Vars order: (w, x, y, z) -> indices (0, 1, 2, 3), lex w > x > y > z.
+       g0 = yz - 1, g1 = wx - y, g2 = w^2 - z.
+       Note: S(g1, g2) yields x*z - w*y -> w*y - x*z (idx 3), then S(g0, g3) yields w - x*z^2!
+       Old i-outer loop skipped pair (0, 3) when i=1 had already passed 0! */
+    fmpz_mpoly_t in_g[3], out_g[64], target, rem;
+    for (int k = 0; k < 3; k++) mp_init(&in_g[k], 4ULL);
+    mp_init(&target, 4ULL); mp_init(&rem, 4ULL);
+    u32 eyz[4]={0,0,1,1}, e0[4]={0,0,0,0}, ewx[4]={1,1,0,0}, ey[4]={0,0,1,0};
+    u32 ew2[4]={2,0,0,0}, ez[4]={0,0,0,1}, ew[4]={1,0,0,0}, exz2[4]={0,1,0,2};
+    ASSERT_TRUE(mp_add_term(&env, &in_g[0], 1, eyz) && mp_add_term(&env, &in_g[0], -1, e0) &&
+                mp_finish(&env, &in_g[0]));
+    ASSERT_TRUE(mp_add_term(&env, &in_g[1], 1, ewx) && mp_add_term(&env, &in_g[1], -1, ey) &&
+                mp_finish(&env, &in_g[1]));
+    ASSERT_TRUE(mp_add_term(&env, &in_g[2], 1, ew2) && mp_add_term(&env, &in_g[2], -1, ez) &&
+                mp_finish(&env, &in_g[2]));
+    ulong out_len = 0ULL;
+    u64 rc = fmpz_mpoly_buchberger(&env.ctx, out_g, &out_len, in_g, 3ULL, 64ULL);
+    ASSERT_TRUE(rc == 1ULL && out_len >= 4ULL);
+    ASSERT_TRUE(verify_gb_criterion(&env, in_g, 3ULL, out_g, out_len, 4ULL));
+    /* w - x*z^2 MUST reduce to 0 modulo the computed Groebner basis! */
+    ASSERT_TRUE(mp_add_term(&env, &target, 1, ew) && mp_add_term(&env, &target, -1, exz2) &&
+                mp_finish(&env, &target));
+    ASSERT_TRUE(fmpz_mpoly_divrem_ideal_q(&env.ctx, (u64 *)0ULL, &rem, &target, out_g, out_len) == 1ULL);
+    ASSERT_TRUE(rem.length == 0ULL);
+    printf("[PASS 8/8] Neon P0-1 Buchberger [yz-1, wx-y, w^2-z] complete GB (%llu gens, %.3f ms)\n",
+           (unsigned long long)out_len, now_ms() - t0);
+  }
+
   env_free(&env);
-  printf("ALL 7 GROEBNER / NULLSTELLENSATZ TESTS PASSED!\n");
+  printf("ALL 8 GROEBNER / NULLSTELLENSATZ TESTS PASSED!\n");
   return 0;
 }
 """

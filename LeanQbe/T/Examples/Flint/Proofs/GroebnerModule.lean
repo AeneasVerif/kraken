@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Flint.Src.Groebner
 public import LeanQbe.T.Examples.Flint.Spec.Groebner
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyModule
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerMath
+public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchbergerMath
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerExp
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerScale
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerComb
@@ -281,11 +282,124 @@ theorem flintGroebner_nullstellensatz_sound
     nullstellensatzCert_sound Gs F ⟨d, qRab, Qs⟩ hCanF hV v
       (fun g hg => ⟨hGsNv g hg, hCanGs g hg, hv g hg⟩)⟩
 
+/-- End-to-end closed-module soundness of `fmpz_mpoly_divrem_ideal_q` (`94` fns, `0` externs,
+`<= std3`): returning `rc = 1` certifies exact non-monic cofactor pseudo-division
+`d · F = ∑ q_i · g_i + Rem` (`d > 0`), leading-monomial bound `lm(q_i · g_i) ≤ lm(F)` on every
+summand, and complex zero-locus equivalence `F(v) = 0 ↔ Rem(v) = 0` on `V(Gs)`. -/
+theorem flintGroebner_divrem_ideal_q_sound
+    {ctxPtr scPtr rPtr fPtr gensPtr ngens : BitVec 64} {st : PoolState} {ar : ArenaState}
+    {F : FmpzMpoly} {Gs : List FmpzMpoly} {wSc : BitVec 64} {dRem : BitVec 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hst : st.Wf) (har : ar.Wf) (hnv56 : F.nvars < 2 ^ 56)
+    (hGsLen : Gs.length = ngens.toNat) (hGsNv : ∀ g ∈ Gs, g.nvars = F.nvars)
+    (hm : (FlintPolyCtxAt ctxPtr st ar ⋆ Spec.optCell64 scPtr wSc ⋆
+      WithDom (FmpzMpolySlot rPtr) dRem ⋆ FmpzMpolyAt st fPtr F ⋆
+      FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m) :
+    Func.wp flintGroebnerModEnv fmpz_mpoly_divrem_ideal_q.body
+      (ctxPtr, scPtr, rPtr, fPtr, gensPtr, ngens, ()) m
+      (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (d : Int) (Rem : FmpzMpoly)
+        (dRem' : BitVec 64 → Prop),
+        (r.1 = 0#64 ∨ r.1 = 1#64) ∧ st'.Wf ∧ st.Extends st' ∧ ar'.Wf ∧ ar.Extends ar' ∧
+        (r.1 = 1#64 →
+          (∃ Qs : List FmpzMpoly, mpolyDivremIdealQSpec d Qs Rem F Gs ∧
+            (∀ ltf, F.terms.head? = some ltf →
+              ∀ p ∈ Qs.zip Gs, mpolyLeadLe ltf.exp (mpolyMul p.1 p.2))) ∧
+          (∀ v : Nat → CComplex, (∀ g ∈ Gs, evalMpolyC g v = (0, 0)) →
+            (evalMpolyC F v = (0, 0) ↔ evalMpolyC Rem v = (0, 0))) ∧
+          (FlintPolyCtxAt ctxPtr st' ar' ⋆ optScaleOutAt st' scPtr d ⋆
+           WithDom (FmpzMpolyAt st' rPtr Rem) dRem' ⋆ FmpzMpolyAt st' fPtr F ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m') ∧
+        (r.1 = 0#64 →
+          (FlintPolyCtxAt ctxPtr st' ar' ⋆ Spec.optCell64 scPtr wSc ⋆
+           WithDom (FmpzMpolySlot rPtr) dRem' ⋆ FmpzMpolyAt st' fPtr F ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hMem : fmpz_mpoly_divrem_ideal_q ∈ flintGroebnerMod.fns := by
+    simp [flintGroebnerMod, flintGroebner_fns]
+  have hHas : flintGroebnerModEnv.Has "fmpz_mpoly_divrem_ideal_q" fmpzMpolyDivremIdealQSpec :=
+    has_gb_at flintGroebnerModEnv_sat.right 9 rfl
+  refine flintGroebner_wp_of_has hMem hHas _ m _ _
+    ⟨st, ar, F, Gs, wSc, dRem, R, hst, har, hnv56, hGsLen, hGsNv, hm, ?_⟩
+  intro rc st' ar' d Rem dRem' m' hrc hst' hExtSt har' hExtAr
+  refine ⟨fun h1 ⟨Qs, hDiv, hLead⟩ hm' => ?_, fun h0 hm' => ?_⟩
+  · subst h1
+    have hCanGs : ∀ g ∈ Gs, mpolyIsCanonical g := by
+      obtain ⟨_, _, _, _, hGs, _⟩ := sep_iff.mp
+        (by framecalc using hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
+      exact fmpzMpolyArrayAt_canon hGs
+    refine ⟨st', ar', d, Rem, dRem', Or.inr rfl, hst', hExtSt, har', hExtAr,
+      fun _ => ⟨⟨Qs, hDiv, hLead⟩, fun v hv =>
+        evalMpolyC_eq_zero_iff_of_divremIdealQ d Qs Rem F Gs v
+          (fun g hg => ⟨hGsNv g hg, hCanGs g hg, hv g hg⟩) hDiv, hm'⟩,
+      fun h0 => absurd h0 (by decide)⟩
+  · subst h0
+    exact ⟨st', ar', d, Rem, dRem', Or.inl rfl, hst', hExtSt, har', hExtAr,
+      fun h1 => absurd h1 (by decide), fun _ => hm'⟩
+
+/-- End-to-end closed-module soundness of `fmpz_mpoly_buchberger` (`94` fns, `0` externs,
+`<= std3`): returning `rc ∈ {1, 2}` certifies `IdealEquivQ InGs OutGs`, and returning `rc = 1`
+unconditionally certifies `IdealEquivQ InGs OutGs ∧ IsGroebnerBasis OutGs nv` via Buchberger's
+Criterion. -/
+theorem flintGroebner_buchberger_sound
+    {ctxPtr outPtr outLenPtr inPtr inLen maxGens : BitVec 64} {st : PoolState} {ar : ArenaState}
+    {nv : Nat} {InGs : List FmpzMpoly} {wLen : BitVec 64} {dOut : BitVec 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hst : st.Wf) (har : ar.Wf) (hnv56 : nv < 2 ^ 56)
+    (hInLen : InGs.length = inLen.toNat) (hMax56 : maxGens.toNat < 2 ^ 56)
+    (hInNv : ∀ g ∈ InGs, g.nvars = nv)
+    (hm : (FlintPolyCtxAt ctxPtr st ar ⋆
+      WithDom (FmpzMpolySlotsAt outPtr maxGens.toNat) dOut ⋆
+      cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st inPtr InGs ⋆ R) m) :
+    Func.wp flintGroebnerModEnv fmpz_mpoly_buchberger.body
+      (ctxPtr, outPtr, outLenPtr, inPtr, inLen, maxGens, ()) m
+      (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (OutGs : List FmpzMpoly)
+        (dOut' : BitVec 64 → Prop),
+        (r.1 = 0#64 ∨ r.1 = 1#64 ∨ r.1 = 2#64) ∧
+        st'.Wf ∧ st.Extends st' ∧ ar'.Wf ∧ ar.Extends ar' ∧
+        ((r.1 = 1#64 ∨ r.1 = 2#64) →
+          OutGs.length ≤ maxGens.toNat ∧
+          (∀ g ∈ OutGs, g.nvars = nv ∧ g.terms ≠ []) ∧
+          IdealEquivQ InGs OutGs ∧
+          (r.1 = 1#64 → IdealEquivQ InGs OutGs ∧ IsGroebnerBasis OutGs nv) ∧
+          (FlintPolyCtxAt ctxPtr st' ar' ⋆
+           WithDom (FmpzMpolyArrayAt st' outPtr OutGs ⋆
+             FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutGs.length))
+               (maxGens.toNat - OutGs.length)) dOut' ⋆
+           cell64 outLenPtr (BitVec.ofNat 64 OutGs.length) ⋆
+           FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m') ∧
+        (r.1 = 0#64 →
+          (FlintPolyCtxAt ctxPtr st' ar' ⋆
+           WithDom (FmpzMpolySlotsAt outPtr maxGens.toNat) dOut' ⋆
+           cell64 outLenPtr wLen ⋆ FmpzMpolyArrayAt st' inPtr InGs ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hMem : fmpz_mpoly_buchberger ∈ flintGroebnerMod.fns := by
+    simp [flintGroebnerMod, flintGroebner_fns]
+  have hHas : flintGroebnerModEnv.Has "fmpz_mpoly_buchberger" fmpzMpolyBuchbergerSpec :=
+    has_gb_at flintGroebnerModEnv_sat.right 10 rfl
+  refine flintGroebner_wp_of_has hMem hHas _ m _ _
+    ⟨st, ar, nv, InGs, wLen, dOut, R, hst, har, hnv56, hInLen, hMax56, hInNv, hm, ?_⟩
+  intro rc st' ar' OutGs dOut' m' hrc hst' hExtSt har' hExtAr
+  refine ⟨fun h12 hLen hInv hEq hGB hm' => ?_, fun h0 hm' => ?_⟩
+  · refine ⟨st', ar', OutGs, dOut', hrc, hst', hExtSt, har', hExtAr,
+      fun _ => ⟨hLen, hInv, hEq, fun h1 => ⟨hEq, hGB h1⟩, hm'⟩,
+      fun h0 => by
+        rcases h12 with h1 | h2
+        · exact absurd (h0.symm.trans h1) (by decide)
+        · exact absurd (h0.symm.trans h2) (by decide)⟩
+  · subst h0
+    refine ⟨st', ar', OutGs, dOut', Or.inl rfl, hst', hExtSt, har', hExtAr, ?_, fun _ => hm'⟩
+    intro h12
+    rcases h12 with h1 | h2
+    · exact absurd h1 (by decide)
+    · exact absurd h2 (by decide)
+
 #assert_std3 flintGroebnerSegCert
 #assert_std3 flintGroebnerMod_ok
 #assert_std3 flintGroebnerUnit
 #assert_std3 flintGroebner_ideal_mem_sound
 #assert_std3 flintGroebner_nullstellensatz_sound
+#assert_std3 flintGroebner_divrem_ideal_q_sound
+#assert_std3 flintGroebner_buchberger_sound
 
 end
 

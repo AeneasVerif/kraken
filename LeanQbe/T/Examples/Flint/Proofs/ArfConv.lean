@@ -2047,6 +2047,7 @@ private theorem arf_add_sh_bounds {ae be : BitVec 64} {ba bb : Nat} {mxv myv pre
       Nat.mod_eq_of_lt (by unfold arbPrecMax at hprecLe; omega)]
   rw [hgapN, hp4N] at hgapLe; unfold arbPrecMax at hprecLe; omega
 
+set_option maxHeartbeats 400000 in
 theorem arf_add_err_wp (Γ : Env)
     (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hNan : Γ.Has "arf_nan" arfNanSpec)

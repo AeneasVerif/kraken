@@ -838,11 +838,11 @@ theorem caLogCand_scan_step (Γ : Env)
           rw [hPow1]
           refine ⟨fun h => by omega, fun _ _ h => by omega, fun h => by omega, ?_, ?_⟩
           · rintro ⟨hlg, hpi, hi1⟩
-            refine ⟨eV0.kind.denote, hIsI, ?_⟩
+            refine ⟨eV0.kind.denote, Or.inl hIsI, ?_⟩
             rw [hM0 ⟨hlg, hpi, by omega⟩]; apply CComplex.ext <;> dsimp only
                                              [CComplex.cMul] <;> grind
           · rintro ⟨hlg, hpi, hi1⟩
-            refine ⟨eV0.kind.denote, hIsI, ?_⟩
+            refine ⟨eV0.kind.denote, Or.inl hIsI, ?_⟩
             rw [hMPi ⟨hlg, hpi, by omega⟩]; apply CComplex.ext <;> dsimp only
                                               [CComplex.cMul] <;> grind
         · exact hJsC (iC, 1) mlI ⟨rfl, hOth1⟩
@@ -947,6 +947,8 @@ theorem caLogCand_arb_loop (Γ : Env) (hT : CaTransLaws)
     (hwfSN : CaElemWf csI sNumE)
     (hDenSN : caDen csI.toRef sNumE =
       some (evalMpolyC Nx ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env))
+    (hDenNz :
+      evalMpolyC Dx ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env ≠ (0, 0))
     (hExpS1 : cs.LogNonzero →
       caComplexExp (evalMpolyC Nx ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env) =
         (1, 0))
@@ -960,8 +962,7 @@ theorem caLogCand_arb_loop (Γ : Env) (hT : CaTransLaws)
       Q (0#64, ()) m')
     (hRet1S : ∀ (stP : PoolState) (csP : CaCtxState) (P' : Mem 64 → Prop) (m' : Mem 64),
       CaStep st stP ar ar1 cs csP →
-      (cs.LogNonzero →
-        ∀ z : CComplex, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
+      (cs.LogNonzero → caDen cs.toRef (.mpolyQ fi Nx Dx) = some (0, 0)) →
       (CaCtxFullAt L ctx stP ar1 csP ⋆ P' ⋆ SFrame stP csP) m' → Q (1#64, ()) m')
     (hm2 : (CaCtxFullAt L ctx stI ar1 csI ⋆ AcbSlot sb ⋆ ArbSlot arP ⋆ ArbSlot aiP ⋆
             ArbAt stI oneB (.ball (RatBall.point 1)) ⋆
@@ -1199,7 +1200,7 @@ theorem caLogCand_arb_loop (Γ : Env) (hT : CaTransLaws)
               have hStrip := sep_mono (P' := SFrame stL2 csE) (fun _ h => h.2)
                 (by framecalc using hmL2Ctx :
                   (CaReadPre L stL2 csE sNum sNumE (SFrame stL2 csE) ⋆ _) mL2)
-              refine hRet1S stL2 csE _ mL2 hStep0L2 (fun hLN z hz => ?_)
+              refine hRet1S stL2 csE _ mL2 hStep0L2 (fun hLN => ?_)
                 (by framecalc using hStrip)
               have hExpEq := hExpS1 hLN
               have hContS := hContE (evalMpolyC Nx env) (caDen_mono_ctx hcsIWf hcsIE hDenSN)
@@ -1215,11 +1216,10 @@ theorem caLogCand_arb_loop (Γ : Env) (hT : CaTransLaws)
                     ⟨by grind, fun h => CReal.zero_lt_one.2 (by grind)⟩⟩
               have hSZero : evalMpolyC Nx env = (0, 0) :=
                 hT.caCheckLogLincomb_sound hExpEq hImAbs.1 hImAbs.2
-              simp only [caDen, CaCtxState.toRef, List.getElem?_map, hGetF, Option.map_some] at hz
-              split at hz
-              · cases hz
-              · have hzEq := Option.some.inj hz
-                rw [← hzEq, hSZero]; exact cComplex_cDiv_zero_left _
+              simp only [caDen, CaCtxState.toRef, List.getElem?_map, hGetF, Option.map_some]
+              split
+              · exact absurd ‹_› hDenNz
+              · rw [hSZero, cComplex_cDiv_zero_left]
             · have s1 :=
                 sep_mono (P' := ArbSlot arP) (fun _ h => hArbToSlot h)
                   (by framecalc using hmL2Ctx : (ArbAt stL1 arP vR ⋆ _) mL2)
@@ -1269,7 +1269,89 @@ theorem caLogCand_arb_loop (Γ : Env) (hT : CaTransLaws)
       · exact absurd rfl hbadE
   · exact hFailP stP csP _ mlP hStepP (by framecalc using hmlP)
 
-/-! ### Helper 2b: Shallow `s_num` init + `fmpz_mpoly_one` + `arb_one` -> `caLogCand_arb_loop` -/
+/-! ### Helper 2b: Shared `CaCtxNoAr` / `caReads_of_argArray` & `caLogCand_arb_cert` -/
+
+private theorem caReads_of_argArray {L : CaCtxLayout} {st : PoolState} {cs : CaCtxState}
+    {zPtr : BitVec 64} {x : CaElemRef} {R F : Mem 64 → Prop} {m : Mem 64}
+    (hm : ((CaArgArrayAt st L.argsPtr cs.args cs.argSnap 0 ⋆ F) ⋆
+           CaReadPre L st cs zPtr x R) m) :
+    CaReads st m zPtr x := by
+  obtain ⟨mC, mZ, rfl, hdCZ, hC, ⟨hRdZ, _⟩⟩ := sep_iff.mp hm
+  rcases hRdZ with hRd | ⟨aidx, haLt, hPtrEq, hArgGet⟩ | hSh
+  · exact CaReads.mono_mem memSub_union_right hRd
+  · obtain ⟨hSubSnap, hArgFull⟩ := caArgArrayAt_extract_snap haLt hC
+    have hArgEq : cs.args[aidx]'haLt = x :=
+      Option.some.inj ((List.getElem?_eq_getElem haLt).symm.trans hArgGet)
+    rw [hArgEq] at hArgFull
+    have hRdA : CaReads st (cs.argSnap aidx) (L.argsPtr + BitVec.ofNat 64 (144 * aidx)) x :=
+      caFullAt_to_caReads (R := emp) (by framecalc using hArgFull)
+    rw [← hPtrEq] at hRdA
+    exact CaReads.mono_mem (memSub_trans hSubSnap (memSub_union_left hdCZ)) hRdA
+  · obtain ⟨fi, aidx, _, _, P, haLt, _, _, hEqZ, hld0, hld8, hldR, hCanS, hDenS, hNumFn⟩ := hSh
+    subst hEqZ
+    obtain ⟨hSubSnap, _⟩ := caArgArrayAt_extract_snap haLt hC
+    have hdSZ : (cs.argSnap aidx).inter mZ = ∅ := by
+      rw [eq_empty_iff_forall_not_mem]; intro a ha; rw [inter_eq, mem_inter_iff] at ha
+      exact (eq_empty_iff_forall_not_mem.mp hdCZ a)
+        (by rw [inter_eq, mem_inter_iff]; exact ⟨mem_of_memSub hSubSnap ha.1, ha.2⟩)
+    obtain ⟨mS, hS, hAt⟩ := hNumFn hdSZ
+    obtain ⟨mSD, hSD, hAtD⟩ := hDenS
+    exact ⟨loadVal_of_memSub memSub_union_right hld0, loadVal_of_memSub memSub_union_right hld8,
+      by rcases hldR with ⟨qn, qd, h1, h2⟩
+         exact ⟨qn, qd, loadVal_of_memSub memSub_union_right h1,
+           loadVal_of_memSub memSub_union_right h2⟩,
+      hCanS,
+      ⟨mS, memSub_trans hS (memSub_union_both
+        (memSub_trans hSubSnap (memSub_union_left hdCZ)) memSub_union_right), hAt⟩,
+      ⟨mSD, memSub_trans hSD memSub_union_right, by
+        simpa only [BitVec.add_assoc, show (64#64 : BitVec 64) + 40#64 = 104#64 by decide]
+          using hAtD⟩⟩
+
+private def CaCtxNoAr (L : CaCtxLayout) (ctx : BitVec 64) (st : PoolState) (cs : CaCtxState) :
+    Mem 64 → Prop :=
+  cell64 ctx L.polyPtr ⋆ cell64 (ctx + 8#64) L.arbPtr ⋆ cell64 (ctx + 16#64) L.qctxPtr ⋆
+  cell64 (ctx + 24#64) L.extsPtr ⋆ cell64 (ctx + 32#64) (BitVec.ofNat 64 cs.exts.length) ⋆
+  cell64 (ctx + 40#64) (BitVec.ofNat 64 L.extCap) ⋆ cell64 (ctx + 48#64) L.fieldsPtr ⋆
+  cell64 (ctx + 56#64) (BitVec.ofNat 64 cs.fields.length) ⋆
+  cell64 (ctx + 64#64) (BitVec.ofNat 64 L.fieldCap) ⋆
+  cell64 (ctx + 72#64) L.argsPtr ⋆ cell64 (ctx + 80#64) (BitVec.ofNat 64 cs.args.length) ⋆
+  cell64 (ctx + 88#64) (BitVec.ofNat 64 L.argCap) ⋆ cell64 (ctx + 96#64) cs.precLim ⋆
+  cell64 (ctx + 104#64) cs.vietaLim ⋆ cell64 (ctx + 112#64) cs.trigForm ⋆
+  cell64 L.qctxPtr L.polyPtr ⋆ cell64 (L.qctxPtr + 8#64) L.arbPtr ⋆
+  cell64 L.polyPtr L.poolPtr ⋆ cell64 (L.polyPtr + 8#64) L.arenaPtr ⋆
+  cell64 L.arbPtr L.poolPtr ⋆ cell64 (L.arbPtr + 8#64) L.scrPtr ⋆
+  cell64 (L.arbPtr + 16#64) (BitVec.ofNat 64 L.scrCap) ⋆
+  BiPool.At L.poolPtr st ⋆ region L.scrPtr L.scrCap ⋆
+  CaExtArrayAt st L.extsPtr cs.exts ⋆
+  region (L.extsPtr + BitVec.ofNat 64 (224 * cs.exts.length))
+    (224 * (L.extCap - cs.exts.length)) ⋆
+  CaFieldArrayAt st L.fieldsPtr cs.fields ⋆
+  region (L.fieldsPtr + BitVec.ofNat 64 (96 * cs.fields.length))
+    (96 * (L.fieldCap - cs.fields.length)) ⋆
+  CaArgArrayAt st L.argsPtr cs.args cs.argSnap ⋆
+  region (L.argsPtr + BitVec.ofNat 64 (144 * cs.args.length))
+    (144 * (L.argCap - cs.args.length))
+
+private theorem caCtxFullAt_split_noAr {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
+    {ar : ArenaState} {cs : CaCtxState} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (CaCtxFullAt L ctx st ar cs ⋆ R) m) :
+    (FlintArenaAt L.arenaPtr ar ⋆ CaCtxNoAr L ctx st cs ⋆ R) m ∧
+    (∀ (ar' : ArenaState) (R' : Mem 64 → Prop) (m' : Mem 64),
+      (FlintArenaAt L.arenaPtr ar' ⋆ CaCtxNoAr L ctx st cs ⋆ R') m' →
+      (CaCtxFullAt L ctx st ar' cs ⋆ R') m') := by
+  obtain ⟨hwf, hU⟩ := caCtxFullAt_unpack hm
+  obtain ⟨hq1, hq2, hq3, hUQ⟩ := caQqbarCtxPtrs_unpack (by framecalc using hU :
+    (CaQqbarCtxPtrs L.qctxPtr L.polyPtr L.arbPtr L.poolPtr L.arenaPtr L.scrPtr L.scrCap st ar ⋆
+      _) m)
+  refine ⟨by unfold CaCtxNoAr; framecalc using hUQ, fun ar' R' m' hm' => ?_⟩
+  unfold CaCtxNoAr at hm'
+  have hq := caQqbarCtxPtrs_pack hq1 hq2 hq3 (by framecalc using hm' :
+    (cell64 L.qctxPtr L.polyPtr ⋆ cell64 (L.qctxPtr + 8#64) L.arbPtr ⋆
+     cell64 L.polyPtr L.poolPtr ⋆ cell64 (L.polyPtr + 8#64) L.arenaPtr ⋆
+     cell64 L.arbPtr L.poolPtr ⋆ cell64 (L.arbPtr + 8#64) L.scrPtr ⋆
+     cell64 (L.arbPtr + 16#64) (BitVec.ofNat 64 L.scrCap) ⋆
+     BiPool.At L.poolPtr st ⋆ FlintArenaAt L.arenaPtr ar' ⋆ region L.scrPtr L.scrCap ⋆ _) m')
+  exact caCtxFullAt_pack hwf (by framecalc using hq)
 
 set_option maxHeartbeats 400000 in
 abbrev caLogCandArbCertExpr
@@ -1379,6 +1461,8 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
     (hnvN : Nx.nvars = es.length) (hnvLt : Nx.nvars < 2 ^ 24)
     (hCanN : mpolyIsCanonical Nx) (hU32N : mpolyExpsU32 Nx.terms)
     (hesLt : ∀ i ∈ es, i < cs.exts.length)
+    (hDenNz :
+      evalMpolyC Dx ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env ≠ (0, 0))
     (hExpS1 : cs.LogNonzero →
       caComplexExp (evalMpolyC Nx ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env) =
         (1, 0))
@@ -1393,8 +1477,7 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
     (hRet1 : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
       (m' : Mem 64),
       CaStep st st' ar ar' cs cs' →
-      (cs.LogNonzero →
-        ∀ z : CComplex, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
+      (cs.LogNonzero → caDen cs.toRef (.mpolyQ fi Nx Dx) = some (0, 0)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaReadPre L st' cs' zPtr (.mpolyQ fi Nx Dx) R) m' →
       Q (1#64, ()) m') :
     wp Γ Q X (caLogCandArbCertExpr ctx zPtr sNum sb arP aiP oneB L.arenaPtr L.poolPtr
@@ -1431,35 +1514,9 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
             (cell64 (zPtr + 64#64 + 24#64) (BitVec.ofNat 64 allocIn) ⋆ _) mSubIn))
     rwa [show zPtr + 64#64 + 24#64 = zPtr + 88#64 by rw [BitVec.add_assoc]; rfl] at h
   -- Unpack `FlintArenaAt` once so `KeepZ` stays invariant across all 7 stores AND `fmpz_mpoly_one`!
-  obtain ⟨_, hUIn⟩ :=
-    caCtxFullAt_unpack (by framecalc using hmIn : (CaCtxFullAt L ctx stI arE csI ⋆ _) mIn)
-  obtain ⟨hq1, hq2, hq3, hUInQ⟩ := caQqbarCtxPtrs_unpack
-    (by framecalc using hUIn :
-      (CaQqbarCtxPtrs L.qctxPtr L.polyPtr L.arbPtr L.poolPtr L.arenaPtr L.scrPtr L.scrCap stI arE ⋆
-        _) mIn)
-  let CtxNoAr : Mem 64 → Prop :=
-    cell64 ctx L.polyPtr ⋆ cell64 (ctx + 8#64) L.arbPtr ⋆ cell64 (ctx + 16#64) L.qctxPtr ⋆
-    cell64 (ctx + 24#64) L.extsPtr ⋆ cell64 (ctx + 32#64) (BitVec.ofNat 64 csI.exts.length) ⋆
-    cell64 (ctx + 40#64) (BitVec.ofNat 64 L.extCap) ⋆ cell64 (ctx + 48#64) L.fieldsPtr ⋆
-    cell64 (ctx + 56#64) (BitVec.ofNat 64 csI.fields.length) ⋆
-      cell64 (ctx + 64#64) (BitVec.ofNat 64 L.fieldCap) ⋆
-    cell64 (ctx + 72#64) L.argsPtr ⋆ cell64 (ctx + 80#64) (BitVec.ofNat 64 csI.args.length) ⋆
-    cell64 (ctx + 88#64) (BitVec.ofNat 64 L.argCap) ⋆ cell64 (ctx + 96#64) csI.precLim ⋆
-    cell64 (ctx + 104#64) csI.vietaLim ⋆ cell64 (ctx + 112#64) csI.trigForm ⋆
-    cell64 L.qctxPtr L.polyPtr ⋆ cell64 (L.qctxPtr + 8#64) L.arbPtr ⋆
-    cell64 L.polyPtr L.poolPtr ⋆ cell64 (L.polyPtr + 8#64) L.arenaPtr ⋆
-    cell64 L.arbPtr L.poolPtr ⋆ cell64 (L.arbPtr + 8#64) L.scrPtr ⋆
-    cell64 (L.arbPtr + 16#64) (BitVec.ofNat 64 L.scrCap) ⋆
-    BiPool.At L.poolPtr stI ⋆ region L.scrPtr L.scrCap ⋆
-    CaExtArrayAt stI L.extsPtr csI.exts ⋆
-    region (L.extsPtr + BitVec.ofNat 64 (224 * csI.exts.length))
-      (224 * (L.extCap - csI.exts.length)) ⋆
-    CaFieldArrayAt stI L.fieldsPtr csI.fields ⋆
-    region (L.fieldsPtr + BitVec.ofNat 64 (96 * csI.fields.length))
-      (96 * (L.fieldCap - csI.fields.length)) ⋆
-    CaArgArrayAt stI L.argsPtr csI.args csI.argSnap ⋆
-    region (L.argsPtr + BitVec.ofNat 64 (144 * csI.args.length))
-      (144 * (L.argCap - csI.args.length))
+  let CtxNoAr : Mem 64 → Prop := CaCtxNoAr L ctx stI csI
+  obtain ⟨hUInQ, hRepackAr⟩ :=
+    caCtxFullAt_split_noAr (by framecalc using hmIn : (CaCtxFullAt L ctx stI arE csI ⋆ _) mIn)
   have hKeep0 : (FlintArenaAt L.arenaPtr arE ⋆
       CaLogKeepZ
         (CtxNoAr ⋆ CaReadPre L stI csI zPtr (.mpolyQ fi Nx Dx) R) zPtr cPtrIn ePtrIn fi
@@ -1472,45 +1529,8 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
         (FlintArenaAt L.arenaPtr arE ⋆ CaInitAt stI sNum ⋆ region sb 80 ⋆ region arP 40 ⋆
          region aiP 40 ⋆ region oneB 40 ⋆ PExtra)) mIn)
     have hSubKZ : memSub mKZ mIn := by rw [← hu]; exact memSub_union_left hd
-    have hRdKZ : CaReads stI mKZ zPtr (.mpolyQ fi Nx Dx) := by
-      obtain ⟨mC, mZ, rfl, hdCZ, hC, ⟨hRdZ, _⟩⟩ := sep_iff.mp hKZ
-      rcases hRdZ with hRd | ⟨aidx, haLt, hPtrEq, hArgGet⟩ | hSh
-      · exact CaReads.mono_mem memSub_union_right hRd
-      · obtain ⟨hSubSnap, hArgFull⟩ := caArgArrayAt_extract_snap haLt
-          (by dsimp only [CtxNoAr] at hC; framecalc using hC :
-            (CaArgArrayAt stI L.argsPtr csI.args csI.argSnap 0 ⋆ _) mC)
-        have hArgEq : csI.args[aidx]'haLt = .mpolyQ fi Nx Dx :=
-          Option.some.inj ((List.getElem?_eq_getElem haLt).symm.trans hArgGet)
-        rw [hArgEq] at hArgFull
-        have hRdA : CaReads stI (csI.argSnap aidx) (L.argsPtr + BitVec.ofNat 64 (144 * aidx))
-          (.mpolyQ fi Nx Dx) :=
-          caFullAt_to_caReads (R := emp) (by framecalc using hArgFull)
-        rw [← hPtrEq] at hRdA
-        exact CaReads.mono_mem (memSub_trans hSubSnap (memSub_union_left hdCZ)) hRdA
-      · obtain ⟨_, aidx, _, _, _, haLt, _, _, hEqZ, hld0, hld8, hldR, hCanS, hDenS, hNumFn⟩ := hSh
-        cases hEqZ
-        obtain ⟨hSubSnap, _⟩ := caArgArrayAt_extract_snap haLt
-          (by dsimp only [CtxNoAr] at hC; framecalc using hC :
-            (CaArgArrayAt stI L.argsPtr csI.args csI.argSnap 0 ⋆ _) mC)
-        have hdSZ : (csI.argSnap aidx).inter mZ = ∅ := by
-          rw [eq_empty_iff_forall_not_mem]; intro a ha; rw [inter_eq, mem_inter_iff] at ha
-          exact (eq_empty_iff_forall_not_mem.mp hdCZ a)
-            (by rw [inter_eq, mem_inter_iff]; exact ⟨mem_of_memSub hSubSnap ha.1, ha.2⟩)
-        obtain ⟨mS, hS, hAt⟩ := hNumFn hdSZ
-        obtain ⟨mSD, hSD, hAtD⟩ := hDenS
-        exact ⟨loadVal_of_memSub memSub_union_right hld0, loadVal_of_memSub memSub_union_right hld8,
-          by
-            rcases hldR with ⟨qn, qd, h1, h2⟩; exact
-                                                 ⟨qn, qd, loadVal_of_memSub memSub_union_right h1,
-                                                   loadVal_of_memSub memSub_union_right h2⟩,
-          hCanS,
-            ⟨mS,
-              memSub_trans hS
-                (memSub_union_both
-                  (memSub_trans hSubSnap (memSub_union_left hdCZ)) memSub_union_right), hAt⟩,
-          ⟨mSD, memSub_trans hSD memSub_union_right, by
-              simpa only
-                [BitVec.add_assoc, show (64#64 : BitVec 64) + 40#64 = 104#64 by decide] using hAtD⟩⟩
+    have hRdKZ : CaReads stI mKZ zPtr (.mpolyQ fi Nx Dx) :=
+      caReads_of_argArray (by dsimp only [CtxNoAr, CaCtxNoAr] at hKZ; framecalc using hKZ)
     obtain ⟨mS, hS, cP', eP', hs', cT', _, _, _, _, _, _, _, hC'⟩ := hRdKZ.2.2.2.2.1
     have hC_KZ : loadVal mKZ i64 (zPtr + 64#64) = some cPtrIn := by
       have hv :=
@@ -1563,18 +1583,6 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
     exact ⟨loadVal_of_memSub (memSub_union_left hd) h1, loadVal_of_memSub (memSub_union_left hd) h2,
       loadVal_of_memSub (memSub_union_left hd) h3, loadVal_of_memSub (memSub_union_left hd) h4,
       loadVal_of_memSub (memSub_union_left hd) h5⟩
-  have hRepackAr : ∀ (ar' : ArenaState) (R' : Mem 64 → Prop) (m' : Mem 64),
-      (FlintArenaAt L.arenaPtr ar' ⋆ CtxNoAr ⋆ R') m' → (CaCtxFullAt L ctx stI ar' csI ⋆ R') m' :=
-        by
-    intro ar' R' m' hm'
-    dsimp only [CtxNoAr] at hm'
-    have hq := caQqbarCtxPtrs_pack hq1 hq2 hq3 (by framecalc using hm' :
-      (cell64 L.qctxPtr L.polyPtr ⋆ cell64 (L.qctxPtr + 8#64) L.arbPtr ⋆
-       cell64 L.polyPtr L.poolPtr ⋆ cell64 (L.polyPtr + 8#64) L.arenaPtr ⋆
-       cell64 L.arbPtr L.poolPtr ⋆ cell64 (L.arbPtr + 8#64) L.scrPtr ⋆
-       cell64 (L.arbPtr + 16#64) (BitVec.ofNat 64 L.scrCap) ⋆
-       BiPool.At L.poolPtr stI ⋆ FlintArenaAt L.arenaPtr ar' ⋆ region L.scrPtr L.scrCap ⋆ _) m')
-    exact caCtxFullAt_pack hcsIWf (by framecalc using hq)
   unfold CaInitAt at hKeep0
   -- 7 shallow stores into `sNum`
   refine ⟨BitVec.ofNat 64 fi, (hLdK (by framecalc using hKeep0)).1, ?_⟩
@@ -1649,7 +1657,7 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
         (CaLogKeepZ
           (CtxNoAr ⋆ CaReadPre L stI csI zPtr (.mpolyQ fi Nx Dx) R) zPtr cPtrIn ePtrIn fi
             Nx.terms.length allocIn ⋆ _) m1)
-    have hm1Ctx := hRepackAr ar1 _ m1 (by framecalc using hm1U)
+    have hm1Ctx := hRepackAr ar1 _ m1 (by dsimp only [CtxNoAr] at hm1U; framecalc using hm1U)
     have hStep1 := CaStep.trans hStepE (CaStep.of_arena hStepE.1 har1 hExt1)
     have hm1Sl : (CaCtxFullAt L ctx stI ar1 csI ⋆ AcbSlot sb ⋆ ArbSlot arP ⋆ ArbSlot aiP ⋆
         ArbSlot oneB ⋆ cell64 sNum (BitVec.ofNat 64 fi) ⋆ cell64 (sNum + 8#64) 0#64 ⋆
@@ -1741,14 +1749,13 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
       exact hRet0 stP ar1 csP _ m' hStP (by framecalc using h1)
     have hRet1S : ∀ (stP : PoolState) (csP : CaCtxState) (P' : Mem 64 → Prop) (m' : Mem 64),
         CaStep st stP ar ar1 cs csP →
-        (cs.LogNonzero →
-          ∀ z : CComplex, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
+        (cs.LogNonzero → caDen cs.toRef (.mpolyQ fi Nx Dx) = some (0, 0)) →
         (CaCtxFullAt L ctx stP ar1 csP ⋆ P' ⋆ SFrame stP csP) m' → Q (1#64, ()) m' :=
       fun stP csP P' m' hStP hZ hm' => by
         dsimp only [SFrame] at hm'
         exact hRet1 stP ar1 csP _ m' hStP hZ (by framecalc using hm')
     exact caLogCand_arb_loop Γ hT hEvalAcb hArbAbs hArbLt hStep1 har1 hcsIWf hGetF hwfSN hDenSN
-      hExpS1 hRdMono hFailP hRet1S (by dsimp only [SFrame]; framecalc using hm2)
+      hDenNz hExpS1 hRdMono hFailP hRet1S (by dsimp only [SFrame]; framecalc using hm2)
   · subst h01; fbranch _hok1 hbad1
     · wp_unfold
       have hm1U := sep_mono (P' := CtxNoAr ⋆ CaReadPre L stI csI zPtr (.mpolyQ fi Nx Dx) R)
@@ -1756,11 +1763,14 @@ theorem caLogCand_arb_cert (Γ : Env) (hT : CaTransLaws)
           (CaLogKeepZ
             (CtxNoAr ⋆ CaReadPre L stI csI zPtr (.mpolyQ fi Nx Dx) R) zPtr cPtrIn ePtrIn fi
               Nx.terms.length allocIn ⋆ _) m1)
-      have hm1Ctx := hRepackAr ar1 _ m1 (by framecalc using hm1U)
+      have hm1Ctx := hRepackAr ar1 _ m1 (by dsimp only [CtxNoAr] at hm1U; framecalc using hm1U)
       exact hRet0 stI ar1 csI _ m1 (CaStep.trans hStepE (CaStep.of_arena hStepE.1 har1 hExt1))
         (by framecalc using hm1Ctx)
     · exact absurd rfl hbad1
 
+
+#assert_std3 caLogCand_scan_step
+#assert_std3 caLogCand_arb_cert
 
 end
 

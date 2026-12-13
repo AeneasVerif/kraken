@@ -231,6 +231,21 @@ private theorem caCtxCoreAt_load_field_nf_ext0 {L : CaCtxLayout} {ctxPtr : BitVe
   simp only [array64] at hF
   exact loadVal_of_memSub hsub (loadVal_cell64 (by framecalc using hF))
 
+private theorem caCtxCoreAt_load_mpoly_is_vieta {L : CaCtxLayout} {ctxPtr : BitVec 64}
+    {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {fSkip aSkip fi : Nat}
+    {es : List Nat} {id : List FmpzMpoly} {iv : Bool} {sc : Int} {vp : FmpzPoly}
+    {R : Mem 64 → Prop} {m : Mem 64} (hi : fi < cs.fields.length)
+    (hf : cs.fields[fi]'hi = .mpoly es id iv sc vp)
+    (hm : (CaCtxCoreAt L ctxPtr st ar cs fSkip aSkip ⋆ R) m) :
+    loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 (96 * fi) + 80#64) =
+      some (if iv then 1#64 else 0#64) := by
+  obtain ⟨_, _, _, hu⟩ := caCtxCoreAt_unpack hm
+  obtain ⟨_, hs, _, _⟩ := caFieldArrayAt_split_idx hi
+    (by framecalc using hu : (CaFieldArrayAt st L.fieldsPtr cs.fields ⋆ _) m)
+  rw [hf] at hs
+  obtain ⟨mF, _, rfl, hd, ⟨_, _, _, _, _, _, _, hF⟩, _⟩ := sep_iff.mp hs
+  exact loadVal_of_memSub (memSub_union_left hd) (loadVal_cell64 (by framecalc using hF))
+
 private theorem fmpzMpolyHdr_memDom_id {p w0 w1 w2 w3 w4 : BitVec 64} {m : Mem 64}
     (hm : (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
       cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4) m) : MemDom (inRange p 40) m := by
@@ -1586,34 +1601,43 @@ theorem ca_arg_to_integral_mpoly_wp (Γ : Env)
     fbranch hbadQ _hNotQ; · exact absurd hbadQ (by decide)
     rw [wp_load]; dsimp only [Arg.val]; refine ⟨2#64, by simpa using hldKind2, ?_⟩
     fbranch hbadNf _hNotNf; · exact absurd hbadNf (by decide)
-    obtain ⟨_, hIsOnePre⟩ := ca_mpolyq_is_one_pre_id hm1W
-    wp_unfold; refine wp_call_spec hIsOne ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, Dx, _, hst, hIsOnePre, ?_⟩
-    fbranch hNotOne hIsOneDx
+    have hldIv : loadVal m1 i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 80#64) =
+        some (if ivS then 1#64 else 0#64) := by
+      have h0 := caCtxCoreAt_load_mpoly_is_vieta (m := m1) hfiLt hfiEq (by framecalc using hm1W)
+      rw [← bv64_mul_nat_ofNat 96 fi] at h0; exact h0
+    wp_unfold; refine ⟨if ivS then 1#64 else 0#64, by simpa using hldIv, ?_⟩
+    fbranch hIsVieta hNotVieta
     · exact hRet0Early
-    · have hDxOne : Dx.terms = [⟨1, List.replicate Dx.nvars 0⟩] := by
-        by_cases h : Dx.terms = [⟨1, List.replicate Dx.nvars 0⟩]
-        · exact h
-        · simp [h] at hIsOneDx
-      have hRemapPre := ca_mpolyq_remap_pre_id hgetF hm1W
-      refine wp_call_spec hRemap ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, st, ar, cs, 1, Nx, sf, .mpoly es [] false 1 [], dOut,
-        WithDom (CaFieldFullAt st dstF (.mpoly es [] false 1 [])) dF ⋆ R,
-        hst, har, hSfWf.2.1, hesIn, hSfWf.2.2.1, hes24, hSfWf.2.2.2.2.2.2.2, hNxNv,
-        hRemapPre, fun rcR stR arR dOutR outP mR hrcR hStepR hConsR => ?_⟩
-      dsimp only; refine ⟨fun h1r hNvR _ hEvR hmR => ?_, fun h0r hmR => ?_⟩
-      · subst h1r
-        have hDfMono := withDom_mono_pred (P' := CaFieldFullAt stR dstF (.mpoly es [] false 1 []))
-          (fun _ hx => CaFieldFullAt.mono hStepR.2.1 hx)
-          (by framecalc using hmR : (WithDom (CaFieldFullAt st dstF _) dF ⋆ _) mR)
-        exact (hQ 1#64 stR arR dOutR outP mR (Or.inr rfl) hStepR hConsR).1 rfl hNvR
-          (ca_arg_mpoly_remap_eval_id hesIn hgetF hSfWf hSfSc hDxOne hEvR)
-          (by framecalc using hDfMono)
-      · subst h0r
-        have hDfMono := withDom_mono_pred (P' := CaFieldFullAt stR dstF (.mpoly es [] false 1 []))
-          (fun _ hx => CaFieldFullAt.mono hStepR.2.1 hx)
-          (by framecalc using hmR : (WithDom (CaFieldFullAt st dstF _) dF ⋆ _) mR)
-        exact hRet0 stR arR dOutR mR hStepR hConsR (by framecalc using hDfMono)
+    · obtain ⟨_, hIsOnePre⟩ := ca_mpolyq_is_one_pre_id hm1W
+      refine wp_call_spec hIsOne ?_; dsimp only [vals, Arg.val]
+      refine ⟨st, Dx, _, hst, hIsOnePre, ?_⟩
+      fbranch hNotOne hIsOneDx
+      · exact hRet0Early
+      · have hDxOne : Dx.terms = [⟨1, List.replicate Dx.nvars 0⟩] := by
+          by_cases h : Dx.terms = [⟨1, List.replicate Dx.nvars 0⟩]
+          · exact h
+          · simp [h] at hIsOneDx
+        have hRemapPre := ca_mpolyq_remap_pre_id hgetF hm1W
+        refine wp_call_spec hRemap ?_; dsimp only [vals, Arg.val]
+        refine ⟨L, st, ar, cs, 1, Nx, sf, .mpoly es [] false 1 [], dOut,
+          WithDom (CaFieldFullAt st dstF (.mpoly es [] false 1 [])) dF ⋆ R,
+          hst, har, hSfWf.2.1, hesIn, hSfWf.2.2.1, hes24, hSfWf.2.2.2.2.2.2.2, hNxNv,
+          hRemapPre, fun rcR stR arR dOutR outP mR hrcR hStepR hConsR => ?_⟩
+        dsimp only; refine ⟨fun h1r hNvR _ hEvR hmR => ?_, fun h0r hmR => ?_⟩
+        · subst h1r
+          have hDfMono := withDom_mono_pred
+            (P' := CaFieldFullAt stR dstF (.mpoly es [] false 1 []))
+            (fun _ hx => CaFieldFullAt.mono hStepR.2.1 hx)
+            (by framecalc using hmR : (WithDom (CaFieldFullAt st dstF _) dF ⋆ _) mR)
+          exact (hQ 1#64 stR arR dOutR outP mR (Or.inr rfl) hStepR hConsR).1 rfl hNvR
+            (ca_arg_mpoly_remap_eval_id hesIn hgetF hSfWf hSfSc hDxOne hEvR)
+            (by framecalc using hDfMono)
+        · subst h0r
+          have hDfMono := withDom_mono_pred
+            (P' := CaFieldFullAt stR dstF (.mpoly es [] false 1 []))
+            (fun _ hx => CaFieldFullAt.mono hStepR.2.1 hx)
+            (by framecalc using hmR : (WithDom (CaFieldFullAt st dstF _) dF ⋆ _) mR)
+          exact hRet0 stR arR dOutR mR hStepR hConsR (by framecalc using hDfMono)
 
 end
 

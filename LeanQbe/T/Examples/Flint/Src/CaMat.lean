@@ -396,15 +396,23 @@ u64 ca_mat_det(ca_ctx_t *ctx, ca_t *det, const ca_mat_t *mat) {
   ulong col = 0ULL;
   while (col < n) {
     ulong piv = n;
+    ulong has_unk = 0ULL;
     ulong row = col;
     while (row < n) {
-      if (ca_check_is_zero(ctx, &m[row * n + col]) == T_FALSE) {
+      truth_t tz = ca_check_is_zero(ctx, &m[row * n + col]);
+      if (tz == T_FALSE) {
         piv = row;
         break;
+      }
+      if (tz == T_UNKNOWN) {
+        has_unk = 1ULL;
       }
       row = row + 1ULL;
     }
     if (piv == n) {
+      if (has_unk != 0ULL) {
+        return 0ULL;
+      }
       ca_zero(ctx, det);
       return 1ULL;
     }
@@ -426,7 +434,7 @@ u64 ca_mat_det(ca_ctx_t *ctx, ca_t *det, const ca_mat_t *mat) {
     }
     row = col + 1ULL;
     while (row < n) {
-      if (ca_check_is_zero(ctx, &m[row * n + col]) == T_FALSE) {
+      if (ca_check_is_zero(ctx, &m[row * n + col]) != T_TRUE) {
         if (ca_div(ctx, fac, &m[row * n + col], &m[col * n + col]) == 0ULL) {
           return 0ULL;
         }

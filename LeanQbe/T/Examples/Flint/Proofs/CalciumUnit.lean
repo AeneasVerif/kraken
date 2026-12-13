@@ -950,22 +950,21 @@ private theorem caDen_mono_of_extends {L : CaCtxLayout} {cs cs' : CaCtxState} {e
   | special _ => cases hD
 
 /-- End-to-end unconditional closed-module soundness of `ca_check_is_zero` (`491` functions,
-`0` externs, `<= std3`, NO `caFieldScale = 1` side condition): for ANY well-formed Calcium
-element `x` (including Vieta fields of arbitrary scale `D ≥ 1`) with finite complex denotation
-`caDen cs.toRef x = some z`, `rc = 0` (`T_TRUE`) certifies `z = (0, 0)` and `rc = 1` (`T_FALSE`)
-certifies `z ≠ (0, 0)`, while preserving all context invariants (`CaCtxRef.Valid`, `LogNonzero`,
-`CanonQuad`). -/
+`0` externs, `<= std3`, NO `caFieldScale = 1` or `precLim` or finite-denotation side conditions):
+for ANY well-formed Calcium element `x` (including Vieta fields of arbitrary scale `D ≥ 1`,
+`0/0` poles, and `.special` values), `rc = 0` (`T_TRUE`) certifies `caDen cs'.toRef x = some (0, 0)`
+and `rc = 1` (`T_FALSE`) certifies `∃ z, caDen cs'.toRef x = some z ∧ z ≠ (0, 0)`, while preserving
+all context invariants (`CaCtxRef.Valid`, `LogNonzero`, `CanonQuad`). -/
 theorem flintCalcium_ca_check_is_zero_sound
     {ctxPtr xPtr : BitVec 64} {L : CaCtxLayout} {st : PoolState} {ar : ArenaState}
-    {cs : CaCtxState} {x : CaElemRef} {z : CComplex} {R : Mem 64 → Prop} {m : Mem 64}
+    {cs : CaCtxState} {x : CaElemRef} {R : Mem 64 → Prop} {m : Mem 64}
     (hst : st.Wf) (har : ar.Wf) (hxwf : CaElemWf cs x) (hLog : cs.LogNonzero)
-    (hPrec : cs.precLim.toNat < 2 ^ 63) (hDen : caDen cs.toRef x = some z)
     (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaReadPre L st cs xPtr x R) m) :
     Func.wp flintCalciumModEnv ca_check_is_zero.body (ctxPtr, xPtr, ()) m
       (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState),
         (r.1 = 0#64 ∨ r.1 = 1#64 ∨ r.1 = 2#64) ∧ CaStep st st' ar ar' cs cs' ∧
         cs'.toRef.Valid ∧ cs'.LogNonzero ∧ (cs.CanonQuad → cs'.CanonQuad) ∧
-        (r.1 = 0#64 → z = (0, 0)) ∧ (r.1 = 1#64 → z ≠ (0, 0)) ∧
+        CaIsZeroSound cs'.toRef x (CaTruth.fromNat r.1.toNat) ∧
         (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ R) m')
       (fun _ _ _ _ => False) := by
   have hMem : ca_check_is_zero ∈ flintCalciumModule.fns := by
@@ -973,32 +972,23 @@ theorem flintCalcium_ca_check_is_zero_sound
   have hHas : flintCalciumModEnv.Has "ca_check_is_zero" caCheckIsZeroFullSpec :=
     flintCalcium_has_ca (by simp [flintCaFullSpecs, flintCaOnlyFullSpecs, CaDeps.dSE])
   refine flintCalcium_wp_of_has hMem hHas _ m _ _
-    ⟨L, st, ar, cs, x, R, hst, har, hxwf, hLog, hPrec, hm, ?_⟩
-  intro rc st' ar' cs' m' hrc hStep hSnd _ hm'
-  have hWf0 : cs.Wf L := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; exact hC.1
+    ⟨L, st, ar, cs, x, R, hst, har, hxwf, hLog, hm, ?_⟩
+  intro rc st' ar' cs' m' hrc hStep hSnd hm'
   have hWf' : cs'.Wf L := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm'; exact hC.1
   have hInv := caStep_preserves_invariants (L := L) hStep
-  have hSound := hSnd z hDen
-  have hDen' := caDen_mono_of_extends hWf0 hStep.2.2.2.2.1 hxwf hDen
-  refine ⟨st', ar', cs', hrc, hStep, hInv.1 hWf', hInv.2.1 hLog, hInv.2.2.1, ?_, ?_, hm'⟩
-  · intro h0; subst h0
-    have hZ := hSound.1 rfl
-    rw [hDen'] at hZ; exact Option.some.inj hZ
-  · intro h1; subst h1
-    obtain ⟨z', hz', hne⟩ := hSound.2 rfl
-    rw [hDen'] at hz'; cases Option.some.inj hz'; exact hne
+  exact ⟨st', ar', cs', hrc, hStep, hInv.1 hWf', hInv.2.1 hLog, hInv.2.2.1, hSnd, hm'⟩
 
 /-- End-to-end unconditional closed-module soundness of `ca_check_equal` (`491` functions,
-`0` externs, `<= std3`, NO `caFieldScale = 1` side condition): for ANY pair of well-formed
-Calcium elements `x, y` (even across different Vieta scales `s_x ≠ s_y`) with finite complex
-denotations `caDen cs.toRef x = some zx` and `caDen cs.toRef y = some zy`, `rc = 0` (`T_TRUE`)
-certifies `zx = zy` and `rc = 1` (`T_FALSE`) certifies `zx ≠ zy`, while preserving all context
-invariants (`CaCtxRef.Valid`, `LogNonzero`, `CanonQuad`). -/
+`0` externs, `<= std3`, NO `caFieldScale = 1` or `precLim` side conditions): for ANY pair of
+well-formed Calcium elements `x, y` (even across different Vieta scales `s_x ≠ s_y`) with finite
+complex denotations `caDen cs.toRef x = some zx` and `caDen cs.toRef y = some zy`, `rc = 0`
+(`T_TRUE`) certifies `zx = zy` and `rc = 1` (`T_FALSE`) certifies `zx ≠ zy`, while preserving all
+context invariants (`CaCtxRef.Valid`, `LogNonzero`, `CanonQuad`). -/
 theorem flintCalcium_ca_check_equal_sound
     {ctxPtr xPtr yPtr : BitVec 64} {L : CaCtxLayout} {st : PoolState} {ar : ArenaState}
     {cs : CaCtxState} {x y : CaElemRef} {zx zy : CComplex} {R : Mem 64 → Prop} {m : Mem 64}
     (hst : st.Wf) (har : ar.Wf) (hxwf : CaElemWf cs x) (hywf : CaElemWf cs y)
-    (hLog : cs.LogNonzero) (hPrec : cs.precLim.toNat < 2 ^ 63)
+    (hLog : cs.LogNonzero)
     (hDenX : caDen cs.toRef x = some zx) (hDenY : caDen cs.toRef y = some zy)
     (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaReadPairPre L st cs xPtr yPtr x y R) m) :
     Func.wp flintCalciumModEnv ca_check_equal.body (ctxPtr, xPtr, yPtr, ()) m
@@ -1013,7 +1003,7 @@ theorem flintCalcium_ca_check_equal_sound
   have hHas : flintCalciumModEnv.Has "ca_check_equal" caCheckEqualFullSpec :=
     flintCalcium_has_ca (by simp [flintCaFullSpecs, flintCaOnlyFullSpecs, CaDeps.dSE])
   refine flintCalcium_wp_of_has hMem hHas _ m _ _
-    ⟨L, st, ar, cs, x, y, R, hst, har, hxwf, hywf, hLog, hPrec, hm, ?_⟩
+    ⟨L, st, ar, cs, x, y, R, hst, har, hxwf, hywf, hLog, hm, ?_⟩
   intro rc st' ar' cs' m' hrc hStep hSnd hm'
   have hWf0 : cs.Wf L := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; exact hC.1
   have hWf' : cs'.Wf L := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm'; exact hC.1
@@ -1030,6 +1020,101 @@ theorem flintCalcium_ca_check_equal_sound
     obtain ⟨z1, z2, hz1, hz2, hne⟩ := hSound.2 rfl
     rw [hDenX'] at hz1; rw [hDenY'] at hz2
     cases Option.some.inj hz1; cases Option.some.inj hz2; exact hne
+
+/-- End-to-end unconditional closed-module soundness of `ca_sqrt` (`491` functions, `0` externs,
+`<= std3`, NO `CanonQuad` or `caFieldScale = 1` side conditions, aliasing-safe): on `rc = 1`,
+unconditionally certifies the exact principal complex square root `caComplexSqrt z`. -/
+theorem flintCalcium_ca_sqrt_sound
+    {ctxPtr resPtr xPtr : BitVec 64} {L : CaCtxLayout} {st : PoolState} {ar : ArenaState}
+    {cs : CaCtxState} {x : CaElemRef} {z : CComplex} {R : Mem 64 → Prop} {m : Mem 64}
+    (hst : st.Wf) (har : ar.Wf) (hxwf : CaElemWf cs x) (hDen : caDen cs.toRef x = some z)
+    (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs resPtr xPtr x R) m) :
+    Func.wp flintCalciumModEnv ca_sqrt.body (ctxPtr, resPtr, xPtr, ()) m
+      (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState),
+        (r.1 = 0#64 ∨ r.1 = 1#64) ∧ CaStep st st' ar ar' cs cs' ∧
+        (r.1 = 1#64 → ∃ xr : CaElemRef, CaElemWf cs' xr ∧
+          caDen cs'.toRef xr = some (caComplexSqrt z) ∧
+          (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m') ∧
+        (r.1 = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hMem : ca_sqrt ∈ flintCalciumModule.fns := by
+    simp [flintCalciumModule, flintCalciumFns, flintCa_fns]
+  have hHas : flintCalciumModEnv.Has "ca_sqrt" caSqrtFullSpec :=
+    flintCalcium_has_ca (by simp [flintCaFullSpecs, flintCaOnlyFullSpecs, CaDeps.dSE])
+  refine flintCalcium_wp_of_has hMem hHas _ m _ _
+    ⟨L, st, ar, cs, x, R, hst, har, hxwf, Or.inl ⟨z, hDen⟩, hm, ?_⟩
+  intro rc st' ar' cs' xr m' hrc hStep
+  refine ⟨fun h1 hwf' _ _ hEq _ hm' => ?_, fun h0 hm' => ?_⟩
+  · subst h1
+    exact ⟨st', ar', cs', hrc, hStep,
+      fun _ => ⟨xr, hwf', hEq z hDen, hm'⟩, fun h => absurd h (by decide)⟩
+  · subst h0
+    exact ⟨st', ar', cs', hrc, hStep, fun h => absurd h (by decide), fun _ => hm'⟩
+
+/-- End-to-end unconditional closed-module soundness of `ca_conj` (`491` functions, `0` externs,
+`<= std3`, NO `ConjSound` or `caFieldScale = 1` side conditions): on `rc = 1`, unconditionally
+certifies exact complex conjugation `CComplex.cConj z`. -/
+theorem flintCalcium_ca_conj_sound
+    {ctxPtr resPtr xPtr : BitVec 64} {L : CaCtxLayout} {st : PoolState} {ar : ArenaState}
+    {cs : CaCtxState} {x : CaElemRef} {z : CComplex} {R : Mem 64 → Prop} {m : Mem 64}
+    (hst : st.Wf) (har : ar.Wf) (hxwf : CaElemWf cs x) (hDen : caDen cs.toRef x = some z)
+    (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs resPtr xPtr x R) m) :
+    Func.wp flintCalciumModEnv ca_conj.body (ctxPtr, resPtr, xPtr, ()) m
+      (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState),
+        (r.1 = 0#64 ∨ r.1 = 1#64) ∧ CaStep st st' ar ar' cs cs' ∧
+        (r.1 = 1#64 → ∃ xr : CaElemRef, CaElemWf cs' xr ∧
+          caDen cs'.toRef xr = some (CComplex.cConj z) ∧
+          (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m') ∧
+        (r.1 = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hMem : ca_conj ∈ flintCalciumModule.fns := by
+    simp [flintCalciumModule, flintCalciumFns, flintCa_fns]
+  have hHas : flintCalciumModEnv.Has "ca_conj" caConjFullSpec :=
+    flintCalcium_has_ca (by simp [flintCaFullSpecs, flintCaOnlyFullSpecs, CaDeps.dSE])
+  refine flintCalcium_wp_of_has hMem hHas _ m _ _
+    ⟨L, st, ar, cs, x, R, hst, har, hxwf, hm, ?_⟩
+  intro rc st' ar' cs' xr m' hrc hStep
+  refine ⟨fun h1 hwf' _ hEq _ hm' => ?_, fun h0 hm' => ?_⟩
+  · subst h1
+    exact ⟨st', ar', cs', hrc, hStep,
+      fun _ => ⟨xr, hwf', hEq z hDen trivial, hm'⟩, fun h => absurd h (by decide)⟩
+  · subst h0
+    exact ⟨st', ar', cs', hrc, hStep, fun h => absurd h (by decide), fun _ => hm'⟩
+
+/-- End-to-end unconditional closed-module soundness of `ca_mat_det` (`491` functions, `0` externs,
+`<= std3`, ALL `n ≥ 0` and ALL complex/Vieta matrices): on `rc = 1`, unconditionally certifies
+`caDen cs'.toRef xr = some (caMatDetC n ...)`. -/
+theorem flintCalcium_ca_mat_det_sound
+    {ctxPtr detPtr matPtr : BitVec 64} {L : CaCtxLayout} {st : PoolState} {ar : ArenaState}
+    {cs : CaCtxState} {n : Nat} {es : List CaElemRef} {R : Mem 64 → Prop} {m : Mem 64}
+    (hst : st.Wf) (har : ar.Wf) (hLog : cs.LogNonzero)
+    (hwfEs : ∀ e ∈ es, CaElemWf cs e) (hFin : ∀ e ∈ es, ∃ v, caDen cs.toRef e = some v)
+    (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot detPtr ⋆
+      CaMatFullAt st matPtr n n es ⋆ R) m) :
+    Func.wp flintCalciumModEnv ca_mat_det.body (ctxPtr, detPtr, matPtr, ()) m
+      (fun r m' => ∃ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState),
+        (r.1 = 0#64 ∨ r.1 = 1#64) ∧ CaStep st st' ar ar' cs cs' ∧
+        (r.1 = 1#64 → ∃ xr : CaElemRef, CaElemWf cs' xr ∧
+          caDen cs'.toRef xr = some (caMatDetC n (fun i j =>
+            (caDen cs.toRef (es.getD (i * n + j) (.rat 0))).getD (0, 0))) ∧
+          (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' detPtr xr ⋆
+           CaMatFullAt st' matPtr n n es ⋆ R) m') ∧
+        (r.1 = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot detPtr ⋆
+           CaMatFullAt st' matPtr n n es ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hMem : ca_mat_det ∈ flintCalciumModule.fns := by
+    simp [flintCalciumModule, flintCalciumFns, flintCaMat_fns]
+  have hHas : flintCalciumModEnv.Has "ca_mat_det" caMatDetFullSpec :=
+    flintCalcium_has_ca (by simp [flintCaFullSpecs, flintCaMatFullSpecs, CaDeps.dSE])
+  refine flintCalcium_wp_of_has hMem hHas _ m _ _
+    ⟨L, st, ar, cs, n, es, R, hst, har, hLog, hwfEs, hm, ?_⟩
+  intro rc st' ar' cs' xr m' hrc hStep
+  refine ⟨fun h1 hwf' hDet _ _ _ hm' => ?_, fun h0 hm' => ?_⟩
+  · subst h1
+    exact ⟨st', ar', cs', hrc, hStep,
+      fun _ => ⟨xr, hwf', hDet hFin, hm'⟩, fun h => absurd h (by decide)⟩
+  · subst h0
+    exact ⟨st', ar', cs', hrc, hStep, fun h => absurd h (by decide), fun _ => hm'⟩
 
 end
 

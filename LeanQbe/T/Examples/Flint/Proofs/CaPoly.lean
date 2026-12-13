@@ -765,7 +765,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
     ∀ xs m Q X, caPolyEvaluateFullSpec xs m Q X →
       Func.wp Γ ca_poly_evaluate.body xs m Q X := by
   rintro ⟨ctx, resPtr, pPtr, xPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, coeffs, x, R, hst, har, hwfC, hwfX, hscC, hscX, hm, hQ⟩
+    ⟨L, st, ar, cs, coeffs, x, R, hst, har, hwfC, hwfX, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆
       (CaPolyFullAt st pPtr coeffs ⋆ CaUnaryPre L st cs resPtr xPtr x R)) m)).1
@@ -848,7 +848,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
           let Inv : Nat × PoolState × ArenaState × CaCtxState × CaElemRef → Prop :=
             fun ⟨i, sti, ari, csi, accE⟩ =>
               i < coeffs.length ∧ CaStep st sti ar1 ari cs csi ∧
-              CaElemWf csi accE ∧ caFieldScale csi (caElemFieldIdx accE) = 1 ∧
+              CaElemWf csi accE ∧
               (∀ zx : CComplex, caDen cs.toRef x = some zx →
                 (∀ c ∈ coeffs, ∃ v, caDen cs.toRef c = some v) →
                 caDen csi.toRef accE = some
@@ -866,7 +866,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
               wp_unfold
               refine hJ (coeffs.length - 1, st, ar2, cs, coeffs[coeffs.length - 1]'htopIdx) m2
                 ⟨htopIdx, CaStep.of_arena hst har2 hExt2, hwfC _ (List.getElem_mem htopIdx),
-                 hscC _ (List.getElem_mem htopIdx), fun zx _ hAll => ?_⟩
+                 fun zx _ hAll => ?_⟩
                 (by dsimp only [MemL]; framecalc using hm2)
               obtain ⟨v, hv⟩ := hAll _ (List.getElem_mem htopIdx)
               have hdrop : (coeffs.map fun c => (caDen cs.toRef c).getD (0, 0)).drop
@@ -877,7 +877,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
                   List.drop_of_length_le (by simp; omega)]; simp [hv]
               rw [hdrop, hv]; simp only [List.reverse_singleton, List.foldl_cons, List.foldl_nil]
               congr 1; change v = (0 : CComplex) * zx + v; grind)
-            (fun J ⟨i, sti, ari, csi, accE⟩ ml ⟨hiLt, hStepI, hwfAcc, hscAcc, hDenAcc⟩ hml ih => ?_)
+            (fun J ⟨i, sti, ari, csi, accE⟩ ml ⟨hiLt, hStepI, hwfAcc, hDenAcc⟩ hml ih => ?_)
           have hiNat : (BitVec.ofNat 64 i).toNat = i := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
           simp only [Blocks.get]; wp_unfold
@@ -893,15 +893,12 @@ theorem ca_poly_evaluate_wp (Γ : Env)
               obtain ⟨_, mU, rfl, _, _, hU⟩ := sep_iff.mp hR
               exact CaReadable.mono_mem memSub_union_right (caUnaryPre_to_readable hU)
             have hwfX_i := caElemWf_mono_ctx hStepI.2.2.2.2.1 hwfX
-            have hscX_i : caFieldScale csi (caElemFieldIdx x) = 1 := by
-              rw [caFieldScale_elem_mono hcsWf hStepI.2.2.2.2.1 hwfX]; exact hscX
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨L, sti, ari, csi, accE, x, _, hStepI.1, hStepI.2.2.1, hwfAcc, hwfX_i, hMulPre,
               fun rc st2 ar2 cs2 acc2 m2 hrc hStep2 => ?_⟩
-            dsimp only; refine ⟨fun h1 hwfAcc2 hscAcc2 hDen2 _ _ hm2 => ?_, fun h0 hm2 => ?_⟩
+            dsimp only; refine ⟨fun h1 hwfAcc2 _ hDen2 _ _ hm2 => ?_, fun h0 hm2 => ?_⟩
             · subst h1
               fbranch hbad _hok; · exact absurd hbad (by decide)
-              have hscAcc2' := hscAcc2 hscAcc hscX_i
               refine ⟨cPtr, caPolyRaw_load_coeffs sti pPtr cPtr coeffs.length alloc coeffs
                 (by framecalc using hm2), ?_⟩
               dsimp only; wp_unfold
@@ -936,13 +933,10 @@ theorem ca_poly_evaluate_wp (Γ : Env)
                       him1 (R := CaUnaryPre L st2 cs2 resPtr xPtr x R) (by framecalc using hR))⟩
               have hStep02 := CaStep.trans hStepI hStep2
               have hwfCi := caElemWf_mono_ctx hStep02.2.2.2.2.1 (hwfC _ (List.getElem_mem him1))
-              have hscCi : caFieldScale cs2 (caElemFieldIdx (coeffs[i - 1]'him1)) = 1 := by
-                rw [caFieldScale_elem_mono hcsWf hStep02.2.2.2.2.1 (hwfC _ (List.getElem_mem him1))]
-                exact hscC _ (List.getElem_mem him1)
               refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
               refine ⟨L, st2, ar2, cs2, acc2, coeffs[i - 1]'him1, _, hStep2.1, hStep2.2.2.1,
                 hwfAcc2, hwfCi, hAddPre, fun rc3 st3 ar3 cs3 acc3 m3 hrc3 hStep3 => ?_⟩
-              dsimp only; refine ⟨fun h1' hwfAcc3 hscAcc3 hDen3 _ hm3 => ?_, fun h0' hm3 => ?_⟩
+              dsimp only; refine ⟨fun h1' hwfAcc3 _ hDen3 _ hm3 => ?_, fun h0' hm3 => ?_⟩
               · subst h1'
                 fbranch hbad' _hok'; · exact absurd hbad' (by decide)
                 wp_unfold
@@ -959,7 +953,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
                        CaCtxFullAt L ctx st3 ar3 cs3 ⋆ CaFullAt st3 acc acc3)) m3)
                   dsimp only [MemL]; framecalc using h2
                 refine ih (i - 1, st3, ar3, cs3, acc3) m3 (by omega)
-                  ⟨him1, CaStep.trans hStep02 hStep3, hwfAcc3, hscAcc3 hscAcc2' hscCi,
+                  ⟨him1, CaStep.trans hStep02 hStep3, hwfAcc3,
                    fun zx hzx hAll => ?_⟩ hPoly3
                 have hzx_i := caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hzx
                 have hMulVal := hDen2 _ _ (hDenAcc zx hzx hAll) hzx_i

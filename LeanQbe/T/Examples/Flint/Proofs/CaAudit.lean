@@ -12,8 +12,8 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Strict `<= std3` Axiom Audit for FLINT / Calcium (`Flint/Proofs/CaAudit.lean`)
 
-Runs `#assert_std3` downstream of `CaModule` and `CalciumUnit` so `Std3Guard` verifies all `107`
-Calcium WP proofs, `caTransLaws`, `flintCaSegCert_closed`, and the full `488`-function closed
+Runs `#assert_std3` downstream of `CaModule` and `CalciumUnit` so `Std3Guard` verifies all `110`
+Calcium WP proofs, `caTransLaws`, `flintCaSegCert_closed`, and the full `491`-function closed
 whole-module theorem `flintCalciumMod_ok` + `flintCalciumUnit` (`0` externs, `0` exits, acyclic).
 -/
 
@@ -36,5 +36,8 @@ namespace LeanQbe.T.Examples.Flint.Proofs
 #assert_std3 flintCalcium_ctx_init_sound
 #assert_std3 flintCalcium_ca_check_is_zero_sound
 #assert_std3 flintCalcium_ca_check_equal_sound
+#assert_std3 flintCalcium_ca_sqrt_sound
+#assert_std3 flintCalcium_ca_conj_sound
+#assert_std3 flintCalcium_ca_mat_det_sound
 
 end LeanQbe.T.Examples.Flint.Proofs

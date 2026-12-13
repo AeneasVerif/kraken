@@ -760,9 +760,10 @@ theorem ca_ctx_set_option_wp (Γ : Env) :
   obtain ⟨hwf, hu⟩ := caCtxFullAt_unpack hm
   have hwf_upd : ∀ p v t, CaCtxState.Wf L { cs with precLim := p, vietaLim := v, trigForm := t } :=
     fun _ _ _ => hwf
+  let valP : BitVec 64 := if 16777216 < val.toNat then 16777216#64 else val
   let cs' : CaCtxState :=
     if opt = 0#64 then { cs with vietaLim := val }
-    else if opt = 1#64 then { cs with precLim := val }
+    else if opt = 1#64 then { cs with precLim := valP }
     else if opt = 2#64 then { cs with trigForm := val }
     else cs
   let Inv : Cont [] := fun _ m0 => (CaCtxFullAt L ctx st ar cs' ⋆ R) m0
@@ -779,14 +780,24 @@ theorem ca_ctx_set_option_wp (Γ : Env) :
           (cs := { cs with vietaLim := val }) (R := R) (hwf_upd _ _ _) (by framecalc)
   · refine wp_join_group Inv (fun _ _ m0 hm0 => by wp_unfold; exact hJ () m0 hm0) (fun J1 hJ1 => ?_)
     fbranch h1 hn1
-    · sym =>
-        fsteps
-        ftactic =>
-          dsimp only [Inv, cs']
-          have h1' : opt = 1#64 := h1
-          simp only [h1', ↓reduceIte]
-          exact caCtxFullAt_pack (L := L) (ctxPtr := ctx) (st := st) (ar := ar)
-            (cs := { cs with precLim := val }) (R := R) (hwf_upd _ _ _) (by framecalc)
+    · refine wp_join_group (fun (v : Tup Val [i64]) m0 => m0 = m ∧ v = (valP, ()))
+        (fun _ v m0 hvm => ?_) (fun Jp hJp => ?_)
+      · rcases hvm with ⟨rfl, rfl⟩
+        sym =>
+          fsteps
+          ftactic =>
+            dsimp only [Inv, cs']
+            have h1' : opt = 1#64 := h1
+            simp only [h1', ↓reduceIte]
+            exact caCtxFullAt_pack (L := L) (ctxPtr := ctx) (st := st) (ar := ar)
+              (cs := { cs with precLim := valP }) (R := R) (hwf_upd _ _ _) (by framecalc)
+      · fbranch hGt hLe
+        · have hgt : 16777216 < val.toNat := by simpa using hGt
+          exact hJp (16777216#64, ()) m ⟨rfl, by simp [valP, hgt]⟩
+        · have hle : ¬ (16777216 < val.toNat) := by
+            have : val.toNat ≤ 16777216 := by simpa using hLe
+            omega
+          exact hJp (val, ()) m ⟨rfl, by simp [valP, hle]⟩
     · refine wp_join_group Inv
         (fun _ _ m0 hm0 => by wp_unfold; exact hJ1 () m0 hm0) (fun J2 hJ2 => ?_)
       fbranch h2 hn2

@@ -1321,7 +1321,11 @@ abbrev caLogExpBranchExpr (ctx resPtr xPtr poolPtr arenaPtr ic pic fPtr : BitVec
   .load i64 (Arg.var fPtr) fun ld6 =>
   .let_ { code := .cmp .eq i64 .bool rfl, args := (Arg.var ld6, Arg.imm 2, ()) } fun p15 =>
   .jnz (Arg.var p15.1)
-    (.let_ { code := .add i64, args := (Arg.var xPtr, Arg.imm 80, ()) } fun p16 =>
+    (.let_ { code := .add i64, args := (Arg.var fPtr, Arg.imm 80, ()) } fun pV =>
+     .load i64 (Arg.var pV.1) fun ldV =>
+     .let_ { code := .cmp .eq i64 .bool rfl, args := (Arg.var ldV, Arg.imm 0, ()) } fun bV =>
+     .jnz (Arg.var bV.1)
+       (.let_ { code := .add i64, args := (Arg.var xPtr, Arg.imm 80, ()) } fun p16 =>
      .load i64 (Arg.var p16.1) fun ld7 =>
      .let_ { code := .cmp .eq i64 .bool rfl, args := (Arg.var ld7, Arg.imm 1, ()) } fun p17 =>
      .jnz (Arg.var p17.1)
@@ -1520,13 +1524,14 @@ abbrev caLogExpBranchExpr (ctx resPtr xPtr poolPtr arenaPtr ic pic fPtr : BitVec
              (.jump Jfb ()))
           (.jump Jfb ()))
        (.jump Jfb ()))
+      (.jump Jfb ()))
     (.jump Jfb ())
 
 private theorem caLog_exp_den_eq {cs0 : CaCtxState} {fi hit eIdx : Nat} {Nx Dx : FmpzMpoly}
     {es : List Nat} {ideal : List FmpzMpoly} {isVieta : Bool} {sc : Int} {vp : FmpzPoly}
     {nTerm : MpolyTerm} {eEnt : CaExtEntry} {zx zY : CComplex}
     (hGetF : cs0.fields[fi]? = some (.mpoly es ideal isVieta sc vp))
-    (hscX0 : caFieldScale cs0 (caElemFieldIdx (.mpolyQ fi Nx Dx)) = 1)
+    (hNoV : isVieta = false)
     (hDenX0 : caDen cs0.toRef (.mpolyQ fi Nx Dx) = some zx)
     (hnvN : Nx.nvars = es.length) (hnvD : Dx.nvars = es.length)
     (hNxEq : Nx.terms = [nTerm]) (hnCoeff1 : nTerm.coeff = 1)
@@ -1537,11 +1542,7 @@ private theorem caLog_exp_den_eq {cs0 : CaCtxState} {fi hit eIdx : Nat} {Nx Dx :
     (hGetEs : es[hit]? = some eIdx) (hGetEx : cs0.exts[eIdx]? = some eEnt)
     (hExpK : eEnt.kind = .expOf zY) :
     zx = caComplexExp zY := by
-  have hsc1 : isVieta = true → sc = 1 := fun hv => by
-    subst hv
-    simp only [caFieldScale, caElemFieldIdx, hGetF, Option.map_some, Option.getD_some,
-      CaFieldEntry.scale] at hscX0
-    exact hscX0
+  subst hNoV
   simp only [caDen, CaCtxState.toRef, List.getElem?_map, hGetF, Option.map_some] at hDenX0
   have hNxEq' : Nx = ⟨es.length, [⟨1, nTerm.exp⟩]⟩ := by
     cases Nx with
@@ -1558,18 +1559,10 @@ private theorem caLog_exp_den_eq {cs0 : CaCtxState} {fi hit eIdx : Nat} {Nx Dx :
   rw [hNxEq', hDxEq', caLog_evalMpolyC_one,
     caLog_evalMpolyC_single_unit hHitLt hnExpLen (fun j hj => hExpAll j hj (by omega))] at hDenX0
   simp only [h1Nz, ↓reduceIte] at hDenX0
-  have hEnvHit : ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs0.exts).env hit =
+  have hEnvHit : ((CaFieldEntry.mpoly es ideal false sc vp).toRef cs0.exts).env hit =
       caComplexExp zY := by
-    cases isVieta with
-    | false =>
-      simp only [CaFieldEntry.toRef, CaFieldRef.env, Bool.false_eq_true, ↓reduceIte,
-        List.getElem?_map, hGetEs, Option.map_some, hGetEx, hExpK, CaExtKind.denote]
-    | true =>
-      simp only [CaFieldEntry.toRef, CaFieldRef.env, ↓reduceIte, List.getElem?_map,
-        hGetEs, Option.map_some, hGetEx, hExpK, CaExtKind.denote, hsc1 rfl]
-      have h1R : ((1 : Int) : Rat) = 1 := rfl
-      rw [h1R, CReal.ofRat_one]
-      apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
+    simp only [CaFieldEntry.toRef, CaFieldRef.env, Bool.false_eq_true, ↓reduceIte,
+      List.getElem?_map, hGetEs, Option.map_some, hGetEx, hExpK, CaExtKind.denote]
   rw [hEnvHit] at hDenX0
   have hDiv1 : caComplexDiv (caComplexExp zY) (1, 0) = caComplexExp zY := by
     rw [cComplex_cDiv_eq_iff h1Nz]; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
@@ -1599,7 +1592,7 @@ theorem caLog_exp_branch_wp (Γ : Env) (hT : CaTransLaws)
     {x icE : CaElemRef} {zx : CComplex}
     {P0 R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64} {Jfb : Cont []}
     (hStep0 : CaStep st st0 ar ar0 cs cs0)
-    (hwfX0 : CaElemWf cs0 x) (hscX0 : caFieldScale cs0 (caElemFieldIdx x) = 1)
+    (hwfX0 : CaElemWf cs0 x)
     (hDenX0 : caDen cs0.toRef x = some zx)
     (hNotSp : ∀ tag, x ≠ .special tag)
     (hwfIc : CaElemWf cs0 icE) (hscIc : caFieldScale cs0 (caElemFieldIdx icE) = 1)
@@ -1683,6 +1676,13 @@ theorem caLog_exp_branch_wp (Γ : Env) (hT : CaTransLaws)
     rw [hfiMul fi]
     refine ⟨2#64, loadVal_of_memSub hSubF (loadVal_cell64 (by framecalc using hFCells)), ?_⟩
     fbranch _hokK hbadK; rotate_left; · exact absurd rfl hbadK
+    refine ⟨if isVieta then 1#64 else 0#64,
+      loadVal_of_memSub hSubF (loadVal_cell64 (by framecalc using hFCells)), ?_⟩
+    fbranch hV0 _hVNz; rotate_left; · exact hFb0
+    have hNoV : isVieta = false := by
+      cases isVieta
+      · rfl
+      · exact absurd hV0 (by decide)
     have hRdX := caLog_unaryPre_to_caReads_full (by framecalc using hm0 :
       (CaCtxFullAt L ctx st0 ar0 cs0 ⋆ CaUnaryPre L st0 cs0 resPtr xPtr (.mpolyQ fi Nx Dx) R ⋆ _)
         m0)
@@ -1955,7 +1955,7 @@ theorem caLog_exp_branch_wp (Γ : Env) (hT : CaTransLaws)
         · exfalso; have hge : cs0.args.length ≤ aidx := by simp at hlt; omega
           rw [List.getElem?_eq_none hge] at hArgY; cases hArgY
         · simpa using hlt
-      have hzxEq := caLog_exp_den_eq hGetF hscX0 hDenX0 hnvN hnvD hNxEq hnCoeff1 hDxOne
+      have hzxEq := caLog_exp_den_eq hGetF hNoV hDenX0 hnvN hnvD hNxEq hnCoeff1 hDxOne
         hHitLt' hnExpLen hExpAll hGetEs hGetEx hExpK
       have hldArgsP : loadVal m0 i64 (ctx + 72#64) = some L.argsPtr :=
         loadVal_cell64 (by framecalc using hUnp)

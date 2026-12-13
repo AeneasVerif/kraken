@@ -253,7 +253,9 @@ def fmpzMpolyDivremIdealQSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (dRem' : BitVec 64 → Prop) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
         (rc = 1#64 →
-          (∃ Qs : List FmpzMpoly, mpolyDivremIdealQSpec d Qs Rem F Gs) →
+          (∃ Qs : List FmpzMpoly, mpolyDivremIdealQSpec d Qs Rem F Gs ∧
+            (∀ ltf, F.terms.head? = some ltf →
+              ∀ p ∈ Qs.zip Gs, mpolyLeadLe ltf.exp (mpolyMul p.1 p.2))) →
           (FlintPolyCtxAt ctxPtr st' ar' ⋆
            optScaleOutAt st' scPtr d ⋆
            WithDom (FmpzMpolyAt st' rPtr Rem) dRem' ⋆
@@ -288,6 +290,7 @@ def fmpzMpolyBuchbergerSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           OutGs.length ≤ maxGens.toNat →
           (∀ g ∈ OutGs, g.nvars = nv ∧ g.terms ≠ []) →
           IdealEquivQ InGs OutGs →
+          (rc = 1#64 → IsGroebnerBasis OutGs nv) →
           (FlintPolyCtxAt ctxPtr st' ar' ⋆
            WithDom (FmpzMpolyArrayAt st' outPtr OutGs ⋆
              FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutGs.length))

@@ -76,7 +76,8 @@ def caCtxSetOptionFullSpec : Spec [i64, i64, i64] [] := fun (ctxPtr, opt, val, (
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (R : Mem 64 → Prop),
     st.Wf ∧ ar.Wf ∧ (CaCtxFullAt L ctxPtr st ar cs ⋆ R) m ∧ let cs' : CaCtxState :=
       if opt = 0#64 then { cs with vietaLim := val }
-      else if opt = 1#64 then { cs with precLim := val }
+      else if opt = 1#64 then
+        { cs with precLim := if 16777216 < val.toNat then 16777216#64 else val }
       else if opt = 2#64 then { cs with trigForm := val }
       else cs
     ∀ m', (CaCtxFullAt L ctxPtr st ar cs' ⋆ R) m' → Q () m'
@@ -726,7 +727,7 @@ def caInvFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr, ())
         (caElemFieldIdx x = 0 → caElemFieldIdx xr = 0) →
         (∀ q : Rat, x = .rat q → q ≠ 0 → xr = .rat (1 / q)) →
         (∀ z : CComplex, caDen cs.toRef x = some z → z ≠ (0, 0) →
-          caDen cs'.toRef xr = some (caComplexInv z) ∨ xr = .special 3) →
+          caDen cs'.toRef xr = some (caComplexInv z)) →
         (caDen cs.toRef x = some (0, 0) → CaIsPole cs' xr) →
         ((∃ tag, x = .special tag) → ∃ tag, xr = .special tag) →
         (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
@@ -744,8 +745,7 @@ def caDivFullSpec : Spec [i64, i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr
         (∀ zx : CComplex, ∀ q : Rat, caDen cs.toRef x = some zx → y = .rat q → q ≠ 0 →
           caDen cs'.toRef xr = some (caComplexDiv zx (CReal.ofRat q, 0))) →
         (∀ zx zy : CComplex, caDen cs.toRef x = some zx → caDen cs.toRef y = some zy →
-          zy ≠ (0, 0) →
-          caDen cs'.toRef xr = some (caComplexDiv zx zy) ∨ ∃ tag, xr = .special tag) →
+          zy ≠ (0, 0) → caDen cs'.toRef xr = some (caComplexDiv zx zy)) →
         (∀ zx : CComplex, caDen cs.toRef x = some zx → zx ≠ (0, 0) →
           caDen cs.toRef y = some (0, 0) → caDen cs'.toRef xr = none) →
         (((∃ tag, x = .special tag) ∨ (∃ tag, y = .special tag)) → ∃ tag, xr = .special tag) →
@@ -786,7 +786,7 @@ def caPowSiFullSpec : Spec [i64, i64, i64, i64] [i64] :=
         (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' → (rc = 1#64 → CaElemWf cs' xr →
           (caFieldScale cs (caElemFieldIdx x) = 1 → caFieldScale cs' (caElemFieldIdx xr) = 1) →
           (∀ z : CComplex, caDen cs.toRef x = some z → (v.toInt < 0 → z ≠ (0, 0)) →
-            caDen cs'.toRef xr = some (caZPow z v.toInt) ∨ (v.toInt < 0 ∧ xr = .special 3)) →
+            caDen cs'.toRef xr = some (caZPow z v.toInt)) →
           (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' →
           Q (0#64, ()) m')
@@ -799,8 +799,7 @@ def caConjExtGenFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, ex
       (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
       (rc = 1#64 → CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
-        (e.ConjSound → caDen cs'.toRef xr = some (CComplex.cConj e.kind.denote) ∨
-          ∃ tag, xr = .special tag) →
+        caDen cs'.toRef xr = some (CComplex.cConj e.kind.denote) →
         (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')
 def caEvalMpolyCaFullSpec : Spec [i64, i64, i64, i64] [i64] :=
@@ -818,25 +817,16 @@ def caEvalMpolyCaFullSpec : Spec [i64, i64, i64, i64] [i64] :=
         (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
         (rc = 1#64 → CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
           (∀ env : Nat → CComplex,
-            (∀ k, k < vals.length → caDen cs.toRef (vals.getD k (.rat 0)) = some (env k) ∨
-              ∃ tag, vals.getD k (.rat 0) = .special tag) →
-            caDen cs'.toRef xr = some (evalMpolyC P env) ∨ ∃ tag, xr = .special tag) →
+            (∀ k, k < vals.length → caDen cs.toRef (vals.getD k (.rat 0)) = some (env k)) →
+            caDen cs'.toRef xr = some (evalMpolyC P env)) →
           (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆
            CaFullArrayAt st' valsPtr vals ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆
            CaFullArrayAt st' valsPtr vals ⋆ R) m' → Q (0#64, ()) m')
-def caConjFullSpec :=
-  caUnaryOpOptSpec (fun cs x _ => CaElemConjSound cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1)
-    CComplex.cConj
-def caReFullSpec :=
-  caUnaryOpOptSpec (fun cs x _ => CaElemConjSound cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1)
-    (fun z => (z.1, 0))
-def caImFullSpec :=
-  caUnaryOpOptSpec (fun cs x _ => CaElemConjSound cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1)
-    (fun z => (z.2, 0))
-def caAbs2FullSpec :=
-  caUnaryOpOptSpec (fun cs x _ => CaElemConjSound cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1)
-    (fun z => (z.1 * z.1 + z.2 * z.2, 0))
+def caConjFullSpec := caUnaryOpSpec (fun _ _ _ => True) CComplex.cConj
+def caReFullSpec := caUnaryOpSpec (fun _ _ _ => True) (fun z => (z.1, 0))
+def caImFullSpec := caUnaryOpSpec (fun _ _ _ => True) (fun z => (z.2, 0))
+def caAbs2FullSpec := caUnaryOpSpec (fun _ _ _ => True) (fun z => (z.1 * z.1 + z.2 * z.2, 0))
 def caBiIsqrtExactFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, rOut, nH, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (wOld : BitVec 64)
     (n : Int) (R : Mem 64 → Prop),
@@ -898,9 +888,8 @@ def caCertifySqrtSignFullSpec : Spec [i64, i64, i64] [i64] :=
             caFieldScale cs' (caElemFieldIdx cand') = 1) →
           (∀ w : CComplex, caDen cs.toRef cand = some w →
             caDen cs'.toRef cand' = some w ∨ caDen cs'.toRef cand' = some (caCNeg w)) →
-          (∀ z : CComplex, caDen cs.toRef x = some z →
-            caDen cs.toRef cand = some (caComplexSqrt z) →
-            caDen cs'.toRef cand' = some (caComplexSqrt z)) →
+          (∀ z w : CComplex, caDen cs.toRef x = some z → caDen cs.toRef cand = some w →
+            CComplex.cMul w w = z → caDen cs'.toRef cand' = some (caComplexSqrt z)) →
           ((∃ tag, cand = .special tag) → ∃ tag, cand' = .special tag) →
           (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' candPtr cand' ⋆ R) m' →
             Q (1#64, ()) m') ∧
@@ -909,88 +898,80 @@ def caCertifySqrtSignFullSpec : Spec [i64, i64, i64] [i64] :=
 def caSqrtDenestNfFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
     (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1 ∧ resPtr ≠ xPtr ∧
+    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1 ∧
     (∀ tag, x ≠ .special tag) ∧
-    (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot resPtr ⋆ CaReadPre L st cs xPtr x R) m ∧
+    (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs resPtr xPtr x R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
       (rc = 1#64 → CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
-        (∀ z : CComplex, caDen cs.toRef x = some z → cs.CanonQuad →
+        (∀ z : CComplex, caDen cs.toRef x = some z →
           caDen cs'.toRef xr = some (caComplexSqrt z)) →
         (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')
 def caSqrtFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
     (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1 ∧ resPtr ≠ xPtr ∧
+    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧
     ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag) ∧
-    (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot resPtr ⋆
-      (fun mR => CaReads st mR xPtr x ∧ R mR)) m ∧
-    ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
-      (m' : Mem 64),
-      (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-      (rc = 1#64 → CaElemWf cs' xr →
-        (caFieldScale cs (caElemFieldIdx x) = 1 → caFieldScale cs' (caElemFieldIdx xr) = 1) →
-        (∀ q : Rat, x = .rat q → caDen cs'.toRef xr = some (caComplexSqrt (CReal.ofRat q, 0))) →
-        (∀ z : CComplex, caDen cs.toRef x = some z → cs.CanonQuad →
-          caFieldScale cs (caElemFieldIdx x) = 1 →
-          (∃ w : CComplex, caDen cs'.toRef xr = some w ∧ CComplex.cMul w w = z) ∨
-            ∃ tag, xr = .special tag) →
-        ((∃ tag, x = .special tag) → ∃ tag, xr = .special tag) →
-        (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
-      (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')
-def caAbsFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
-  ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
-    (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ caFieldScale cs (caElemFieldIdx x) = 1 ∧
-    CaElemConjSound cs x ∧ ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag) ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs resPtr xPtr x R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
       (rc = 1#64 → CaElemWf cs' xr →
         (caFieldScale cs (caElemFieldIdx x) = 1 → caFieldScale cs' (caElemFieldIdx xr) = 1) →
-        (∀ z : CComplex, caDen cs.toRef x = some z → cs.CanonQuad → CaElemConjSound cs x →
-          caFieldScale cs (caElemFieldIdx x) = 1 →
-          (∃ w : CComplex, caDen cs'.toRef xr = some w ∧
-            CComplex.cMul w w = (z.1 * z.1 + z.2 * z.2, 0)) ∨ ∃ tag, xr = .special tag) →
+        (∀ q : Rat, x = .rat q → caDen cs'.toRef xr = some (caComplexSqrt (CReal.ofRat q, 0))) →
+        (∀ z : CComplex, caDen cs.toRef x = some z →
+          caDen cs'.toRef xr = some (caComplexSqrt z)) →
+        ((∃ tag, x = .special tag) → ∃ tag, xr = .special tag) →
+        (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
+      (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')
+def caAbsFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
+  ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
+    (R : Mem 64 → Prop),
+    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧
+    ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag) ∧
+    (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs resPtr xPtr x R) m ∧
+    ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
+      (m' : Mem 64),
+      (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
+      (rc = 1#64 → CaElemWf cs' xr →
+        (caFieldScale cs (caElemFieldIdx x) = 1 → caFieldScale cs' (caElemFieldIdx xr) = 1) →
+        (∀ z : CComplex, caDen cs.toRef x = some z →
+          caDen cs'.toRef xr = some (cSqrt (z.1 * z.1 + z.2 * z.2), 0)) →
         (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')
 def caRootOfUnityFullSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, pIn, qIn, ()) m Q _ =>
     ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (R : Mem 64 → Prop),
-      st.Wf ∧ ar.Wf ∧ 1 ≤ qIn.toNat ∧ qIn.toNat < 2 ^ 62 ∧
+      st.Wf ∧ ar.Wf ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot resPtr ⋆ R) m ∧
       let z := caComplexExp (0, CReal.ofRat (2 * (pIn.toInt : Rat) / (qIn.toNat : Rat)) * cPi)
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
         (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-        (rc = 1#64 → CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
-          (caDen cs'.toRef xr = some z ∨ ∃ tag, xr = .special tag) →
+        (rc = 1#64 → 1 ≤ qIn.toNat → qIn.toNat < 2 ^ 62 →
+          CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
+          caDen cs'.toRef xr = some z →
           (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullAt st' resPtr xr ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ CaFullSlot resPtr ⋆ R) m' →
           Q (0#64, ()) m')
 def caExpSingleFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag))
-    (fun cs x _ => cs.LogNonzero ∧ caFieldScale cs (caElemFieldIdx x) = 1) caComplexExp
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag)
+    (fun cs _ _ => cs.LogNonzero) caComplexExp
 def caExpFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag))
-    (fun cs x _ => cs.LogNonzero ∧ caFieldScale cs (caElemFieldIdx x) = 1) caComplexExp
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag)
+    (fun cs _ _ => cs.LogNonzero) caComplexExp
 def caCosFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag))
-    (fun cs x _ => cs.LogNonzero ∧ caFieldScale cs (caElemFieldIdx x) = 1) caComplexCos
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag)
+    (fun cs _ _ => cs.LogNonzero) caComplexCos
 def caSinFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag))
-    (fun cs x _ => cs.LogNonzero ∧ caFieldScale cs (caElemFieldIdx x) = 1) caComplexSin
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag)
+    (fun cs _ _ => cs.LogNonzero) caComplexSin
 def caLogAddPosIntFullSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, accPtr, nH, sign, ()) m Q _ =>
     ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState)
@@ -1013,34 +994,27 @@ def caLogAddPosIntFullSpec : Spec [i64, i64, i64, i64] [i64] :=
           Q (0#64, ()) m')
 def caLogFullSpec :=
   caUnaryOpPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z ∧ (cs.LogNonzero → z ≠ (0, 0))) ∨
-        (∃ tag, x = .special tag) ∨ x = .rat 0))
-    (fun cs x z => z ≠ (0, 0) ∧ caFieldScale cs (caElemFieldIdx x) = 1) caComplexLog
+    (fun cs x => (∃ z, caDen cs.toRef x = some z) ∨ ∃ tag, x = .special tag)
+    (fun _ _ z => z ≠ (0, 0)) caComplexLog
 def caAtanFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z ∧
-          CComplex.cSub (1, 0) (CComplex.cMul (0, 1) z) ≠ (0, 0) ∧
-          CComplex.cAdd (1, 0) (CComplex.cMul (0, 1) z) ≠ (0, 0)) ∨
-        ∃ tag, x = .special tag))
-    (fun cs x z => caFieldScale cs (caElemFieldIdx x) = 1 ∧
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z ∧
+      CComplex.cSub (1, 0) (CComplex.cMul (0, 1) z) ≠ (0, 0)) ∨ ∃ tag, x = .special tag)
+    (fun _ _ z =>
       CComplex.cSub (1, 0) (CComplex.cMul (0, 1) z) ≠ (0, 0) ∧
       CComplex.cAdd (1, 0) (CComplex.cMul (0, 1) z) ≠ (0, 0)) caComplexAtan
 def caAtanhFullSpec :=
-  caUnaryOpOptPreSpec
-    (fun cs x => caFieldScale cs (caElemFieldIdx x) = 1 ∧
-      ((∃ z, caDen cs.toRef x = some z ∧
-          CComplex.cSub (1, 0) z ≠ (0, 0) ∧ CComplex.cAdd (1, 0) z ≠ (0, 0)) ∨
-        ∃ tag, x = .special tag))
-    (fun cs x z => caFieldScale cs (caElemFieldIdx x) = 1 ∧
+  caUnaryOpPreSpec
+    (fun cs x => (∃ z, caDen cs.toRef x = some z ∧
+      CComplex.cSub (1, 0) z ≠ (0, 0)) ∨ ∃ tag, x = .special tag)
+    (fun _ _ z =>
       CComplex.cSub (1, 0) z ≠ (0, 0) ∧ CComplex.cAdd (1, 0) z ≠ (0, 0)) caComplexAtanh
 def caExtIsIFullSpec : Spec [i64, i64] [i64] := fun (ctxPtr, extIdx, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (e : CaExtEntry)
     (R : Mem 64 → Prop),
     st.Wf ∧ ar.Wf ∧ cs.exts[extIdx.toNat]? = some e ∧ (CaCtxFullAt L ctxPtr st ar cs ⋆ R) m ∧
     ∀ rc : BitVec 64, (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 1#64 → e.kind.denote = (0, 1) ∨ e.kind.denote = (0, -1)) → Q (rc, ()) m
+      (rc = 1#64 → e.kind.denote = (0, 1)) → Q (rc, ()) m
 def caCheckLogLincombZeroCandFullSpec : Spec [i64, i64] [i64] := fun (ctxPtr, zPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
     (R : Mem 64 → Prop),
@@ -1048,25 +1022,22 @@ def caCheckLogLincombZeroCandFullSpec : Spec [i64, i64] [i64] := fun (ctxPtr, zP
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaReadPre L st cs zPtr x R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-      (rc = 1#64 → cs.LogNonzero →
-        ∀ z : CComplex, caDen cs.toRef x = some z → z = (0, 0)) →
+      (rc = 1#64 → cs.LogNonzero → caDen cs.toRef x = some (0, 0)) →
       (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ R) m' → Q (rc, ()) m'
 def caSimplifyLogsIsZeroFullSpec : Spec [i64, i64] [i64] := caCheckLogLincombZeroCandFullSpec
 def caCheckIsZeroFullSpec : Spec [i64, i64] [i64] := fun (ctxPtr, xPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x : CaElemRef)
     (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ cs.LogNonzero ∧ cs.precLim.toNat < 2 ^ 63 ∧
+    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ cs.LogNonzero ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaReadPre L st cs xPtr x R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64 ∨ rc = 2#64) → CaStep st st' ar ar' cs cs' →
-      (∀ z : CComplex, caDen cs.toRef x = some z →
-        CaIsZeroSound cs'.toRef x (CaTruth.fromNat rc.toNat)) →
-      (caElemFieldIdx x = 0 → CaIsZeroSound cs'.toRef x (CaTruth.fromNat rc.toNat)) →
+      CaIsZeroSound cs'.toRef x (CaTruth.fromNat rc.toNat) →
       (CaCtxFullAt L ctxPtr st' ar' cs' ⋆ R) m' → Q (rc, ()) m'
 def caCheckEqualFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, xPtr, yPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (x y : CaElemRef)
     (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ CaElemWf cs y ∧ cs.LogNonzero ∧ cs.precLim.toNat < 2 ^ 63 ∧
+    st.Wf ∧ ar.Wf ∧ CaElemWf cs x ∧ CaElemWf cs y ∧ cs.LogNonzero ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaReadPairPre L st cs xPtr yPtr x y R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64 ∨ rc = 2#64) → CaStep st st' ar ar' cs cs' →
@@ -1142,8 +1113,6 @@ def caPolyMulFullSpec : Spec [i64, i64, i64, i64] [i64] :=
       (csRes csA csB : List CaElemRef) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
       (∀ c ∈ csRes, CaElemWf cs c) ∧ (∀ c ∈ csA, CaElemWf cs c) ∧ (∀ c ∈ csB, CaElemWf cs c) ∧
-      (∀ c ∈ csA, caFieldScale cs (caElemFieldIdx c) = 1) ∧
-      (∀ d ∈ csB, caFieldScale cs (caElemFieldIdx d) = 1) ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆
        (if resPtr = aPtr then
           if resPtr = bPtr then fun m0 => csRes = csA ∧ csA = csB ∧ CaPolyFullAt st resPtr csA m0
@@ -1162,7 +1131,7 @@ def caPolyMulFullSpec : Spec [i64, i64, i64, i64] [i64] :=
           else if resPtr = bPtr then CaPolyFullAt st' aPtr csA
           else if aPtr = bPtr then CaPolyFullAt st' aPtr csA
           else CaPolyFullAt st' aPtr csA ⋆ CaPolyFullAt st' bPtr csB
-        (rc = 1#64 → (∀ c ∈ csOut, CaElemWf cs' c ∧ caFieldScale cs' (caElemFieldIdx c) = 1) →
+        (rc = 1#64 → (∀ c ∈ csOut, CaElemWf cs' c) →
           ((∀ c ∈ csA, ∃ v, caDen cs.toRef c = some v) →
            (∀ d ∈ csB, ∃ v, caDen cs.toRef d = some v) →
            (∀ c ∈ csOut, ∃ v, caDen cs'.toRef c = some v) ∧
@@ -1178,7 +1147,6 @@ def caPolySetRootsFullSpec : Spec [i64, i64, i64, i64] [i64] :=
       (csRes roots : List CaElemRef) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ roots.length = n.toNat ∧
       (∀ c ∈ csRes, CaElemWf cs c) ∧ (∀ r ∈ roots, CaElemWf cs r) ∧
-      (∀ r ∈ roots, caFieldScale cs (caElemFieldIdx r) = 1) ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st resPtr csRes ⋆
        CaFullArrayAt st rootsPtr roots ⋆ R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState)
@@ -1198,8 +1166,6 @@ def caPolyEvaluateFullSpec : Spec [i64, i64, i64, i64] [i64] :=
     ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState)
       (coeffs : List CaElemRef) (x : CaElemRef) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ (∀ c ∈ coeffs, CaElemWf cs c) ∧ CaElemWf cs x ∧
-      (∀ c ∈ coeffs, caFieldScale cs (caElemFieldIdx c) = 1) ∧
-      caFieldScale cs (caElemFieldIdx x) = 1 ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st pPtr coeffs ⋆
        CaUnaryPre L st cs resPtr xPtr x R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
@@ -1219,6 +1185,12 @@ def caPolyEvaluateFullSpec : Spec [i64, i64, i64, i64] [i64] :=
 def caCSum (f : Nat → CComplex) : Nat → CComplex
   | 0 => (0, 0)
   | n + 1 => CComplex.cAdd (caCSum f n) (f n)
+def caMatDetC : Nat → (Nat → Nat → CComplex) → CComplex
+  | 0, _ => (1, 0)
+  | n + 1, A => caCSum (fun j =>
+      let sgn : CComplex := if j % 2 = 0 then (1, 0) else (-1, 0)
+      CComplex.cMul (CComplex.cMul sgn (A 0 j))
+        (caMatDetC n (fun r c => A (r + 1) (if c < j then c else c + 1)))) (n + 1)
 def caListAllRat (es : List CaElemRef) : Bool :=
   es.all fun x => match x with | .rat _ => true | _ => false
 def caMatAsFmpq (r c : Nat) (es : List CaElemRef) : FmpqMat :=
@@ -1292,8 +1264,6 @@ def caMatMulFullSpec : Spec [i64, i64, i64, i64] [i64] :=
     ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState)
       (r k c : Nat) (esA esB : List CaElemRef) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ (∀ e ∈ esA, CaElemWf cs e) ∧ (∀ e ∈ esB, CaElemWf cs e) ∧
-      (∀ e ∈ esA, caFieldScale cs (caElemFieldIdx e) = 1) ∧
-      (∀ e ∈ esB, caFieldScale cs (caElemFieldIdx e) = 1) ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆
        (if resPtr = aPtr then
           if resPtr = bPtr then
@@ -1315,7 +1285,7 @@ def caMatMulFullSpec : Spec [i64, i64, i64, i64] [i64] :=
           else if aPtr = bPtr then CaMatFullAt st' aPtr r k esA
           else CaMatFullAt st' aPtr r k esA ⋆ CaMatFullAt st' bPtr k c esB
         (rc = 1#64 → esOut.length = r * c →
-          (∀ e ∈ esOut, CaElemWf cs' e ∧ caFieldScale cs' (caElemFieldIdx e) = 1) →
+          (∀ e ∈ esOut, CaElemWf cs' e) →
           ((∀ e ∈ esA, ∃ v, caDen cs.toRef e = some v) →
            (∀ e ∈ esB, ∃ v, caDen cs.toRef e = some v) →
            ∀ i j, i < r → j < c →
@@ -1332,9 +1302,6 @@ def caMatSubFullSpec : Spec [i64, i64, i64, i64] [i64] :=
     ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState)
       (r c : Nat) (esA esB : List CaElemRef) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ (∀ e ∈ esA, CaElemWf cs e) ∧ (∀ e ∈ esB, CaElemWf cs e) ∧
-      (∀ i, i < r * c →
-        CaFieldCompatible cs (caElemFieldIdx (esA.getD i (.rat 0)))
-          (caElemFieldIdx (esB.getD i (.rat 0)))) ∧
       (CaCtxFullAt L ctxPtr st ar cs ⋆
        (if resPtr = aPtr then
           if resPtr = bPtr then fun m0 => esA = esB ∧ CaMatFullAt st resPtr r c esA m0
@@ -1365,12 +1332,11 @@ def caMatTraceFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, resPtr, matP
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState)
     (n : Nat) (es : List CaElemRef) (R : Mem 64 → Prop),
     st.Wf ∧ ar.Wf ∧ (∀ e ∈ es, CaElemWf cs e) ∧
-    (∀ e ∈ es, caFieldScale cs (caElemFieldIdx e) = 1) ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot resPtr ⋆ CaMatFullAt st matPtr n n es ⋆ R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-      (rc = 1#64 → CaElemWf cs' xr → caFieldScale cs' (caElemFieldIdx xr) = 1 →
+      (rc = 1#64 → CaElemWf cs' xr →
         ((∀ e ∈ es, ∃ v, caDen cs.toRef e = some v) →
           caDen cs'.toRef xr = some (caCSum (fun i =>
             (caDen cs.toRef (es.getD (i * n + i) (.rat 0))).getD (0, 0)) n)) →
@@ -1396,12 +1362,15 @@ def caMatToFmpqMatFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, qmPtr, m
 def caMatDetFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, detPtr, matPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (n : Nat)
     (es : List CaElemRef) (R : Mem 64 → Prop), st.Wf ∧ ar.Wf ∧ cs.LogNonzero ∧
-    cs.precLim.toNat < 2 ^ 63 ∧ (∀ e ∈ es, CaElemWf cs e) ∧
-    (∀ e ∈ es, caFieldScale cs (caElemFieldIdx e) = 1) ∧
+    (∀ e ∈ es, CaElemWf cs e) ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot detPtr ⋆ CaMatFullAt st matPtr n n es ⋆ R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (xr : CaElemRef)
       (m' : Mem 64), (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-      (rc = 1#64 → CaElemWf cs' xr → (caListAllRat es = true →
+      (rc = 1#64 → CaElemWf cs' xr →
+        ((∀ e ∈ es, ∃ v, caDen cs.toRef e = some v) →
+          caDen cs'.toRef xr = some (caMatDetC n (fun i j =>
+            (caDen cs.toRef (es.getD (i * n + j) (.rat 0))).getD (0, 0)))) →
+        (caListAllRat es = true →
           caDen cs'.toRef xr = some (CReal.ofRat (qMatDet (caMatAsFmpq n n es)), 0)) →
         (n = 0 → caDen cs'.toRef xr = some (1, 0)) →
         (n = 1 → ∀ z, caDen cs.toRef (es.getD 0 (.rat 0)) = some z → caDen cs'.toRef xr = some z) →
@@ -1412,7 +1381,7 @@ def caMatDetFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, detPtr, matPtr
 def caMatCharpolyFullSpec : Spec [i64, i64, i64] [i64] := fun (ctxPtr, cpPtr, matPtr, ()) m Q _ =>
   ∃ (L : CaCtxLayout) (st : PoolState) (ar : ArenaState) (cs : CaCtxState) (n : Nat)
     (csOld es : List CaElemRef) (R : Mem 64 → Prop), st.Wf ∧ ar.Wf ∧ (∀ c ∈ csOld, CaElemWf cs c) ∧
-    (∀ e ∈ es, CaElemWf cs e) ∧ (∀ e ∈ es, caFieldScale cs (caElemFieldIdx e) = 1) ∧
+    (∀ e ∈ es, CaElemWf cs e) ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st cpPtr csOld ⋆
      CaMatFullAt st matPtr n n es ⋆ R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState)

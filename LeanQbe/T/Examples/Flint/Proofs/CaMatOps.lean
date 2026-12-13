@@ -371,7 +371,7 @@ private theorem caMatMul_copy_tail (Γ : Env) (hSet : Γ.Has "ca_set" caSetFullS
     {m : Mem 64}
     (hr : r < 2 ^ 16) (hc : c < 2 ^ 16) (htLen : tmpEs.length = r * c)
     (hStep0 : CaStep st0 st ar0 ar cs0 cs)
-    (hwfT : ∀ e ∈ tmpEs, CaElemWf cs e ∧ caFieldScale cs (caElemFieldIdx e) = 1)
+    (hwfT : ∀ e ∈ tmpEs, CaElemWf cs e)
     (hDenT : (∀ e ∈ esA, ∃ v, caDen cs0.toRef e = some v) →
       (∀ e ∈ esB, ∃ v, caDen cs0.toRef e = some v) →
       ∀ i j, i < r → j < c →
@@ -386,7 +386,7 @@ private theorem caMatMul_copy_tail (Γ : Env) (hSet : Γ.Has "ca_set" caSetFullS
       (esOut : List CaElemRef) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st0 st' ar0 ar' cs0 cs' →
       (rc = 1#64 → esOut.length = r * c →
-        (∀ e ∈ esOut, CaElemWf cs' e ∧ caFieldScale cs' (caElemFieldIdx e) = 1) →
+        (∀ e ∈ esOut, CaElemWf cs' e) →
         ((∀ e ∈ esA, ∃ v, caDen cs0.toRef e = some v) →
          (∀ e ∈ esB, ∃ v, caDen cs0.toRef e = some v) →
          ∀ i j, i < r → j < c →
@@ -467,7 +467,7 @@ private theorem caMatMul_copy_tail (Γ : Env) (hSet : Γ.Has "ca_set" caSetFullS
             (by framecalc using hR))⟩
     refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
     refine ⟨L, st, ari, cs, tmpEs[i]'(by omega), _, hStep0.1, hari,
-      (hwfT _ (List.getElem_mem (l := tmpEs) (n := i) (by omega))).1, hUp,
+      hwfT _ (List.getElem_mem (l := tmpEs) (n := i) (by omega)), hUp,
       fun rc1 ari1 m1 hrc1 hari1 hExt1 => ?_⟩
     dsimp only; refine ⟨fun h1 hm1 => ?_, fun h0 hm1 => ?_⟩
     · subst h1; fbranch hbad _hok; · exact absurd hbad (by decide)
@@ -649,7 +649,7 @@ theorem ca_mat_mul_wp (Γ : Env)
     (hAdd : Γ.Has "ca_add" caAddFullSpec) :
     ∀ xs m Q X, caMatMulFullSpec xs m Q X → Func.wp Γ ca_mat_mul.body xs m Q X := by
   rintro ⟨ctx, resPtr, aPtr, bPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, r, k, c, esA, esB, R, hst, har, hwfA, hwfB, hscA, hscB, hm, hQ⟩
+    ⟨L, st, ar, cs, r, k, c, esA, esB, R, hst, har, hwfA, hwfB, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   obtain ⟨eR, eA, eB, Pack, hr, hk, hc, hlenA, hlenB, hmPack, hPackMono, hPackToSlot, hPackReads⟩ :=
@@ -735,7 +735,7 @@ theorem ca_mat_mul_wp (Γ : Env)
   let InvO : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
     fun ⟨i, sti, ari, csi, ts⟩ =>
       i ≤ r ∧ ts.length = i * c ∧ CaStep st sti ar ari cs csi ∧
-      (∀ e ∈ ts, CaElemWf csi e ∧ caFieldScale csi (caElemFieldIdx e) = 1) ∧
+      (∀ e ∈ ts, CaElemWf csi e) ∧
       ((∀ e ∈ esA, ∃ v, caDen cs.toRef e = some v) →
        (∀ e ∈ esB, ∃ v, caDen cs.toRef e = some v) →
        ∀ ii jj, ii < i → jj < c →
@@ -763,7 +763,7 @@ theorem ca_mat_mul_wp (Γ : Env)
     let InvJ : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
       fun ⟨j, stj, arj, csj, tsj⟩ =>
         j ≤ c ∧ tsj.length = i * c + j ∧ CaStep st stj ar arj cs csj ∧
-        (∀ e ∈ tsj, CaElemWf csj e ∧ caFieldScale csj (caElemFieldIdx e) = 1) ∧
+        (∀ e ∈ tsj, CaElemWf csj e) ∧
         ((∀ e ∈ esA, ∃ v, caDen cs.toRef e = some v) →
          (∀ e ∈ esB, ∃ v, caDen cs.toRef e = some v) →
          ∀ ii jj, (ii < i ∧ jj < c ∨ ii = i ∧ jj < j) →
@@ -807,7 +807,7 @@ theorem ca_mat_mul_wp (Γ : Env)
       let InvT : Nat × PoolState × ArenaState × CaCtxState × CaElemRef → Prop :=
         fun ⟨t, stt, art, cst, accE⟩ =>
           t ≤ k ∧ CaStep st stt ar art cs cst ∧ csj.Extends cst ∧ stj.Extends stt ∧
-          CaElemWf cst accE ∧ caFieldScale cst (caElemFieldIdx accE) = 1 ∧
+          CaElemWf cst accE ∧
           ((∀ e ∈ esA, ∃ v, caDen cs.toRef e = some v) →
            (∀ e ∈ esB, ∃ v, caDen cs.toRef e = some v) →
            caDen cst.toRef accE = some (dotWant i j t))
@@ -824,11 +824,11 @@ theorem ca_mat_mul_wp (Γ : Env)
           exact hJt (0, stj, arZ, csj, .rat 0) mZ
             ⟨Nat.zero_le _, CaStep.trans hStepJ (CaStep.of_arena hStepJ.1 harZ hExtZ),
              CaCtxState.Extends.refl csj, PoolState.Extends.refl stj,
-             trivial, caFieldScale_zero hcsjWf,
+             trivial,
              fun _ _ => by simp [caDen, CReal.ofRat_zero, dotWant, caCSum]⟩
             (by dsimp only [MemT]; framecalc using hmZ))
         (fun Jt ⟨t, stt, art, cst, accE⟩ mlT
-          ⟨htLe, hStepT, hcsjT, hstjT, hwfAcc, hscAcc, hDenAcc⟩ hmlT ihT => ?_)
+          ⟨htLe, hStepT, hcsjT, hstjT, hwfAcc, hDenAcc⟩ hmlT ihT => ?_)
       have htNat : (BitVec.ofNat 64 t).toNat = t := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       have hcstWf : cst.Wf L := (caCtxFullAt_unpack
@@ -853,14 +853,6 @@ theorem ca_mat_mul_wp (Γ : Env)
           (hwfA _ (List.getElem_mem (l := esA) (n := i * k + t) (by omega)))
         have hwfBe := caElemWf_mono_ctx hStepT.2.2.2.2.1
           (hwfB _ (List.getElem_mem (l := esB) (n := t * c + j) (by omega)))
-        have hscAe : caFieldScale cst (caElemFieldIdx (esA[i * k + t]'(by omega))) = 1 := by
-          rw [caFieldScale_elem_mono hcsWf hStepT.2.2.2.2.1
-            (hwfA _ (List.getElem_mem (l := esA) (n := i * k + t) (by omega)))]
-          exact hscA _ (List.getElem_mem (l := esA) (n := i * k + t) (by omega))
-        have hscBe : caFieldScale cst (caElemFieldIdx (esB[t * c + j]'(by omega))) = 1 := by
-          rw [caFieldScale_elem_mono hcsWf hStepT.2.2.2.2.1
-            (hwfB _ (List.getElem_mem (l := esB) (n := t * c + j) (by omega)))]
-          exact hscB _ (List.getElem_mem (l := esB) (n := t * c + j) (by omega))
         obtain ⟨spA, fiA, qnA, hldSpA, hldFiA, hldQnA, hZeroA⟩ :=
           caReads_zero_check hcstWf hwfAe (hRdA (i * k + t) (by omega))
         obtain ⟨spB, fiB, qnB, hldSpB, hldFiB, hldQnB, hZeroB⟩ :=
@@ -915,7 +907,7 @@ theorem ca_mat_mul_wp (Γ : Env)
           (fun Jskip hJskip => ?_)
         have hSkipZero : (az = 1#64 ∨ bz = 1#64) → Jskip () mlT := fun h0 => by
           refine hJskip mlT ⟨stt, art, cst, accE,
-            ⟨by omega, hStepT, hcsjT, hstjT, hwfAcc, hscAcc, fun hDA hDB => ?_⟩,
+            ⟨by omega, hStepT, hcsjT, hstjT, hwfAcc, fun hDA hDB => ?_⟩,
             by dsimp only [MemT]; framecalc using hmlT⟩
           rw [hDenAcc hDA hDB]; congr 1
           exact caMatMul_skip_zero_eq hcsWf hStepT.2.2.2.2.1 (by omega) (by omega) hDA hDB
@@ -951,9 +943,8 @@ theorem ca_mat_mul_wp (Γ : Env)
             refine ⟨L, stt, art, cst, esA[i * k + t]'(by omega), esB[t * c + j]'(by omega), _,
               hStepT.1, hStepT.2.2.1, hwfAe, hwfBe, hMulPre,
                 fun rcM stM arM csM pe mM hrcM hStepM => ?_⟩
-            dsimp only; refine ⟨fun h1M hwfPe hscPe hDenPe _ _ hmM => ?_, fun h0M hmM => ?_⟩
+            dsimp only; refine ⟨fun h1M hwfPe _ hDenPe _ _ hmM => ?_, fun h0M hmM => ?_⟩
             · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
-              have hscPe' := hscPe hscAe hscBe
               have hmM' := caMatMul_mono_mul (Pack := Pack) (m := mM) hStepM.2.1 hPackMono
                 (by framecalc using hmM)
               have hAddPre := caMatMul_binPre_self (m := mM)
@@ -962,12 +953,10 @@ theorem ca_mat_mul_wp (Γ : Env)
                     (144 * (r * c - (i * c + j))) ⋆ Pack stM ⋆ R)
                 (by framecalc using hmM')
               have hwfAccM := caElemWf_mono_ctx hStepM.2.2.2.2.1 hwfAcc
-              have hscAccM : caFieldScale csM (caElemFieldIdx accE) = 1 := by
-                rw [caFieldScale_elem_mono hcstWf hStepM.2.2.2.2.1 hwfAcc]; exact hscAcc
               refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
               refine ⟨L, stM, arM, csM, accE, pe, _, hStepM.1, hStepM.2.2.1, hwfAccM, hwfPe,
                 hAddPre, fun rcA stA arA csA acc1 mA hrcA hStepA => ?_⟩
-              dsimp only; refine ⟨fun h1A hwfA1 hscA1 hDenA1 _ hmA => ?_, fun h0A hmA => ?_⟩
+              dsimp only; refine ⟨fun h1A hwfA1 _ hDenA1 _ hmA => ?_, fun h0A hmA => ?_⟩
               · subst h1A; fbranch hbadA _hokA; · exact absurd hbadA (by decide)
                 have hStepMA := CaStep.trans hStepM hStepA
                 have hmA' : (MemT (t + 1, stA, arA, csA, acc1) ⋆ emp) mA := by
@@ -977,7 +966,7 @@ theorem ca_mat_mul_wp (Γ : Env)
                 refine hJskip mA ⟨stA, arA, csA, acc1,
                   ⟨by omega, CaStep.trans hStepT hStepMA,
                    CaCtxState.Extends.trans hcsjT hStepMA.2.2.2.2.1,
-                   PoolState.Extends.trans hstjT hStepMA.2.1, hwfA1, hscA1 hscAccM hscPe',
+                   PoolState.Extends.trans hstjT hStepMA.2.1, hwfA1,
                    fun hDA hDB => ?_⟩, hmA'⟩
                 obtain ⟨va, hva⟩ := hDA _ (List.getElem_mem (l := esA) (n := i * k + t) (by omega))
                 obtain ⟨vb, hvb⟩ := hDB _ (List.getElem_mem (l := esB) (n := t * c + j) (by omega))
@@ -1049,10 +1038,8 @@ theorem ca_mat_mul_wp (Γ : Env)
              CaStep.trans hStepT (CaStep.of_arena hStepT.1 harS hExtS),
              fun e he => ?_, fun hDA hDB ii jj hij => ?_⟩ hmS'
           · rcases List.mem_append.mp he with he0 | he1
-            · have h0 := hwfTsj e he0
-              exact ⟨caElemWf_mono_ctx hcsjT h0.1, by
-                rw [caFieldScale_elem_mono hcsjWf hcsjT h0.1]; exact h0.2⟩
-            · simp at he1; subst he1; exact ⟨hwfAcc, hscAcc⟩
+            · exact caElemWf_mono_ctx hcsjT (hwfTsj e he0)
+            · simp at he1; subst he1; exact hwfAcc
           · exact caMatMul_append_den (want := fun ii jj => dotWant ii jj k)
               hcsjWf hcsjT htsjLen (hDenAcc hDA hDB) (hDenTsj hDA hDB) hij
         · subst h0S; fbranch _hokS hbadS

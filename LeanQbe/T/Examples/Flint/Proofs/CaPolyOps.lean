@@ -466,7 +466,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
     (hnPos : 0 < n.toNat) (hnBound : n.toNat ≤ 128102389400760776)
     (hcurLen : curPs.length = n.toNat) (hStep1 : CaStep st sti ar ari cs csi)
     (hwfR : ∀ c ∈ csRes, CaElemWf cs c)
-    (hwf1 : ∀ p ∈ curPs, ∀ c ∈ p, CaElemWf csi c ∧ caFieldScale csi (caElemFieldIdx c) = 1)
+    (hwf1 : ∀ p ∈ curPs, ∀ c ∈ p, CaElemWf csi c)
     (hDen1 : (∀ r ∈ roots, ∃ v, caDen cs.toRef r = some v) →
       (∀ p ∈ curPs, ∀ c ∈ p, ∃ v, caDen csi.toRef c = some v) ∧
       ∀ z, (curPs.take n.toNat).foldl
@@ -505,8 +505,8 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
     fun ⟨_, _, _, cnt, st2, ar2', cs2, cPs, nPs⟩ =>
       1 ≤ cnt ∧ cnt ≤ n.toNat ∧ cPs.length = n.toNat ∧ nPs.length = n.toNat ∧
       CaStep st st2 ar ar2' cs cs2 ∧
-      (∀ p ∈ cPs, ∀ c ∈ p, CaElemWf cs2 c ∧ caFieldScale cs2 (caElemFieldIdx c) = 1) ∧
-      (∀ p ∈ nPs, ∀ c ∈ p, CaElemWf cs2 c ∧ caFieldScale cs2 (caElemFieldIdx c) = 1) ∧
+      (∀ p ∈ cPs, ∀ c ∈ p, CaElemWf cs2 c) ∧
+      (∀ p ∈ nPs, ∀ c ∈ p, CaElemWf cs2 c) ∧
       ((∀ r ∈ roots, ∃ v, caDen cs.toRef r = some v) →
         (∀ p ∈ cPs.take cnt, ∀ c ∈ p, ∃ v, caDen cs2.toRef c = some v) ∧
         ∀ z, (cPs.take cnt).foldl
@@ -545,7 +545,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
       fun ⟨ii, oc, stJ, arJ, csJ, nPsJ⟩ =>
         ii ≤ cnt ∧ ii = 2 * oc ∧ nPsJ.length = n.toNat ∧ CaStep st stJ ar arJ cs csJ ∧
         cs2.Extends csJ ∧ st2.Extends stJ ∧
-        (∀ p ∈ nPsJ, ∀ c ∈ p, CaElemWf csJ c ∧ caFieldScale csJ (caElemFieldIdx c) = 1) ∧
+        (∀ p ∈ nPsJ, ∀ c ∈ p, CaElemWf csJ c) ∧
         ((∀ r ∈ roots, ∃ v, caDen cs.toRef r = some v) →
           (∀ p ∈ nPsJ.take oc, ∀ c ∈ p, ∃ v, caDen csJ.toRef c = some v) ∧
           ∀ z, (nPsJ.take oc ++ (cPs.take cnt).drop ii).foldl
@@ -609,15 +609,9 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
         CaPolyArrayAt stJ (curP + BitVec.ofNat 64 (24 * (ii + 2))) (cPs.drop (ii + 2)) ⋆
         CaPolyFullAt stJ resPtr csRes ⋆ CaFullArrayAt stJ rootsPtr roots ⋆ R,
         hStepJ.1, hStepJ.2.2.1,
-        fun c hc => (hwfNJ _ (List.getElem_mem (by omega)) c hc).1,
-        fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc).1,
-        fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc).1,
-        fun c hc => by
-          have h0 := hwfC2 _ (List.getElem_mem (by omega)) c hc
-          rw [caFieldScale_elem_mono hcs2Wf hcs2J h0.1]; exact h0.2,
-        fun c hc => by
-          have h0 := hwfC2 _ (List.getElem_mem (by omega)) c hc
-          rw [caFieldScale_elem_mono hcs2Wf hcs2J h0.1]; exact h0.2,
+        fun c hc => hwfNJ _ (List.getElem_mem (by omega)) c hc,
+        fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc),
+        fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc),
         by simp only [hne1, hne2, hne3, ↓reduceIte]; framecalc using hmlJ,
         fun rcM stM arM csM csOut mM hrcM hStepM => ?_⟩
       dsimp only; simp only [hne1, hne2, hne3, ↓reduceIte]
@@ -643,9 +637,8 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
           by_cases hkeq : k = oc
           · subst hkeq; rw [List.getElem_set_self] at hc; exact hwfOut c hc
           · rw [List.getElem_set_ne (by omega)] at hc
-            have h0 := hwfNJ _ (List.getElem_mem (by simp at hk; omega)) c hc
-            exact ⟨caElemWf_mono_ctx hStepM.2.2.2.2.1 h0.1, by
-              rw [caFieldScale_elem_mono hcsJWf hStepM.2.2.2.2.1 h0.1]; exact h0.2⟩
+            exact caElemWf_mono_ctx hStepM.2.2.2.2.1
+              (hwfNJ _ (List.getElem_mem (by simp at hk; omega)) c hc)
         · have htkSet : (nPsJ.set oc csOut).take (oc + 1) = nPsJ.take oc ++ [csOut] := by
             rw [List.take_succ_eq_append_getElem (by simp [hnPsJLen]; omega),
               List.getElem_set_self, List.take_set_of_le (Nat.le_refl _)]
@@ -690,7 +683,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
         (proj := fun s => BitVec.ofNat 64 s.1)
         (fun ⟨oc', ar', nPs'⟩ m' =>
           1 ≤ oc' ∧ oc' < cnt ∧ nPs'.length = n.toNat ∧ ar'.Wf ∧ arJ.Extends ar' ∧
-          (∀ p ∈ nPs', ∀ c ∈ p, CaElemWf csJ c ∧ caFieldScale csJ (caElemFieldIdx c) = 1) ∧
+          (∀ p ∈ nPs', ∀ c ∈ p, CaElemWf csJ c) ∧
           ((∀ r ∈ roots, ∃ v, caDen cs.toRef r = some v) →
             (∀ p ∈ nPs'.take oc', ∀ c ∈ p, ∃ v, caDen csJ.toRef c = some v) ∧
             ∀ z, (nPs'.take oc').foldl
@@ -704,10 +697,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
           exact ih2 (nxtP, curP, BitVec.ofNat 64 ii, oc', stJ, ar', csJ, nPs', cPs) m' hocLt
             ⟨hocGe1, by omega, hnPs'Len, hcPsLen,
              CaStep.trans hStepJ (CaStep.of_arena hStepJ.1 har' hExt'), hwfN',
-             fun p hp c hc => by
-               have h0 := hwfC2 p hp c hc
-               exact ⟨caElemWf_mono_ctx hcs2J h0.1, by
-                 rw [caFieldScale_elem_mono hcs2Wf hcs2J h0.1]; exact h0.2⟩,
+             fun p hp c hc => caElemWf_mono_ctx hcs2J (hwfC2 p hp c hc),
              hDen'⟩ (by dsimp only [Mem2]; framecalc using hm'))
         (fun Jtail hJtail => ?_)
       wp_unfold; fbranch hoddLt hoddGe
@@ -728,8 +718,8 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
           CaPolyArrayAt stJ (curP + BitVec.ofNat 64 (24 * (ii + 1))) (cPs.drop (ii + 1)) ⋆
           CaPolyFullAt stJ resPtr csRes ⋆ CaFullArrayAt stJ rootsPtr roots ⋆ R,
           hStepJ.1, hStepJ.2.2.1,
-          fun c hc => (hwfNJ _ (List.getElem_mem (by omega)) c hc).1,
-          fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc).1,
+          fun c hc => hwfNJ _ (List.getElem_mem (by omega)) c hc,
+          fun c hc => caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc),
           by simp only [hneOdd, ↓reduceIte]; framecalc using hmlJ,
           fun rcS arS mS hrcS harS hExtS => ?_⟩
         dsimp only; simp only [hneOdd, ↓reduceIte]
@@ -764,9 +754,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
           · rcases List.mem_iff_getElem.mp hp with ⟨k, hk, rfl⟩
             by_cases hkeq : k = oc
             · subst hkeq; rw [List.getElem_set_self] at hc
-              have h0 := hwfC2 _ (List.getElem_mem (by omega)) c hc
-              exact ⟨caElemWf_mono_ctx hcs2J h0.1, by
-                rw [caFieldScale_elem_mono hcs2Wf hcs2J h0.1]; exact h0.2⟩
+              exact caElemWf_mono_ctx hcs2J (hwfC2 _ (List.getElem_mem (by omega)) c hc)
             · rw [List.getElem_set_ne (by omega)] at hc
               exact hwfNJ _ (List.getElem_mem (by simp at hk; omega)) c hc
           · rw [htkSet] at hp
@@ -822,7 +810,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
       CaPolyArrayAt st2 (curP + 24#64) (cPs.drop 1) ⋆ CaPolyArrayAt st2 nxtP nPs ⋆
       CaFullArrayAt st2 rootsPtr roots ⋆ R,
       hStep2.1, hStep2.2.2.1, fun c hc => caElemWf_mono_ctx hStep2.2.2.2.2.1 (hwfR c hc),
-      fun c hc => (hwfC2 _ (List.getElem_mem (by omega)) c hc).1,
+      fun c hc => hwfC2 _ (List.getElem_mem (by omega)) c hc,
       by simp only [hneRes, ↓reduceIte]; framecalc using hml2,
       fun rcF arF mF hrcF harF hExtF => ?_⟩
     dsimp only; simp only [hneRes, ↓reduceIte]
@@ -833,7 +821,7 @@ private theorem caPolySetRoots_tree_wp (Γ : Env)
       refine (hQ 1#64 st2 arB cs2 (cPs[0]'(by omega)) mF (Or.inr rfl)
         (CaStep.trans hStep2 (CaStep.of_arena hStep2.1 harB
           (ArenaState.Extends.trans hExtF hAB)))).1 rfl
-        (fun c hc => (hwfC2 _ (List.getElem_mem (by omega)) c hc).1) (fun hDR z => ?_)
+        (fun c hc => hwfC2 _ (List.getElem_mem (by omega)) c hc) (fun hDR z => ?_)
         (by framecalc using hmB)
       have hTk1 : cPs.take 1 = [cPs[0]'(by omega)] := by
         rw [List.take_succ_eq_append_getElem (by omega), List.take_zero, List.nil_append]
@@ -875,7 +863,7 @@ theorem ca_poly_set_roots_wp (Γ : Env)
     (hPMul : Γ.Has "ca_poly_mul" caPolyMulFullSpec) :
     ∀ xs m Q X, caPolySetRootsFullSpec xs m Q X → Func.wp Γ ca_poly_set_roots.body xs m Q X := by
   rintro ⟨ctx, resPtr, rootsPtr, n, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, csRes, roots, R, hst, har, hrLen, hwfR, hwfRoots, hscRoots, hm, hQ⟩
+    ⟨L, st, ar, cs, csRes, roots, R, hst, har, hrLen, hwfR, hwfRoots, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   dsimp only [Func.wp, ca_poly_set_roots, ca_poly_set_roots_body]
@@ -976,7 +964,7 @@ theorem ca_poly_set_roots_wp (Γ : Env)
       let Inv1 : Nat × PoolState × ArenaState × CaCtxState × List (List CaElemRef) → Prop :=
         fun ⟨i, sti, ari, csi, curPs⟩ =>
           i ≤ n.toNat ∧ curPs.length = i ∧ CaStep st sti ar ari cs csi ∧
-          (∀ p ∈ curPs, ∀ c ∈ p, CaElemWf csi c ∧ caFieldScale csi (caElemFieldIdx c) = 1) ∧
+          (∀ p ∈ curPs, ∀ c ∈ p, CaElemWf csi c) ∧
           ((∀ r ∈ roots, ∃ v, caDen cs.toRef r = some v) →
             (∀ p ∈ curPs, ∀ c ∈ p, ∃ v, caDen csi.toRef c = some v) ∧
             ∀ k (hk : k < curPs.length) (hkr : k < roots.length) z,
@@ -1092,14 +1080,10 @@ theorem ca_poly_set_roots_wp (Γ : Env)
               CaPolyFullAt sti resPtr csRes ⋆ R) (by framecalc using hSlF)
           have hwfRi := caElemWf_mono_ctx hStep1.2.2.2.2.1
             (hwfRoots _ (List.getElem_mem (l := roots) (n := i) (by omega)))
-          have hscRi : caFieldScale csi (caElemFieldIdx (roots[i]'(by omega))) = 1 := by
-            rw [caFieldScale_elem_mono hcsWf hStep1.2.2.2.2.1
-              (hwfRoots _ (List.getElem_mem (l := roots) (n := i) (by omega)))]
-            exact hscRoots _ (List.getElem_mem (l := roots) (n := i) (by omega))
           refine wp_call_spec hNeg ?_; dsimp only [vals, Arg.val]
           refine ⟨L, sti, arF, csi, roots[i]'(by omega), _, hStep1.1, harF, hwfRi, hNegPre,
             fun rcN stN arN csN negR mNeg hrcN hStepN => ?_⟩
-          dsimp only; refine ⟨fun h1N hwfNeg hscNeg hDenNeg _ hmNeg => ?_, fun h0N hmNeg => ?_⟩
+          dsimp only; refine ⟨fun h1N hwfNeg _ hDenNeg _ hmNeg => ?_, fun h0N hmNeg => ?_⟩
           · subst h1N; fbranch hbadN _hokN; · exact absurd hbadN (by decide)
             wp_unfold
             refine ⟨cI, loadVal_cell64 (by framecalc using hmNeg), ?_⟩
@@ -1136,8 +1120,6 @@ theorem ca_poly_set_roots_wp (Γ : Env)
             have hStep1O : CaStep st stN ar arO cs csN :=
               CaStep.trans hStep1 (CaStep.trans (CaStep.of_arena hStep1.1 harF hExtF)
                 (CaStep.trans hStepN (CaStep.of_arena hStepN.1 harO hExtO)))
-            have hcsNWf : csN.Wf L := (caCtxFullAt_unpack
-              (by framecalc using hmL0 : (CaCtxFullAt L ctx stN arO csN ⋆ _) mL)).1
             have hMem1' : (Mem1 (i + 1, stN, arO, csN, curPs ++ [[negR, .rat 1]]) ⋆ emp) mL := by
               have hM1 := sep_mono (P' := CaPolyArrayAt stN cur curPs)
                 (fun _ h => CaPolyArrayAt.mono hStepN.2.1 h)
@@ -1177,13 +1159,11 @@ theorem ca_poly_set_roots_wp (Γ : Env)
               ⟨by omega, by simp [hcurLen], hStep1O, fun p hp c hc => ?_,
                fun hDR => ⟨fun p hp c hc => ?_, fun k hk hkr z => ?_⟩⟩ hMem1'
             · rcases List.mem_append.mp hp with hp0 | hp1
-              · have h0 := hwf1 p hp0 c hc
-                exact ⟨caElemWf_mono_ctx hStepN.2.2.2.2.1 h0.1, by
-                  rw [caFieldScale_elem_mono hcsiWf hStepN.2.2.2.2.1 h0.1]; exact h0.2⟩
+              · exact caElemWf_mono_ctx hStepN.2.2.2.2.1 (hwf1 p hp0 c hc)
               · simp at hp1; subst hp1; simp at hc
                 rcases hc with rfl | rfl
-                · exact ⟨hwfNeg, hscNeg hscRi⟩
-                · exact ⟨trivial, caFieldScale_zero hcsNWf⟩
+                · exact hwfNeg
+                · trivial
             · rcases List.mem_append.mp hp with hp0 | hp1
               · obtain ⟨v, hv⟩ := (hDen1 hDR).1 p hp0 c hc
                 exact ⟨v, caDen_mono_ctx hcsiWf hStepN.2.2.2.2.1 hv⟩

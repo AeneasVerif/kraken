@@ -259,7 +259,7 @@ void ca_ctx_set_option(ca_ctx_t *ctx, ulong opt, ulong val) {
   if (opt == CA_OPT_VIETA_LIMIT) {
     ctx->vieta_limit = val;
   } else if (opt == CA_OPT_PREC_LIMIT) {
-    ctx->prec_limit = val;
+    ctx->prec_limit = (val > 16777216ULL) ? 16777216ULL : val;
   } else if (opt == CA_OPT_TRIG_FORM) {
     ctx->trig_form = val;
   }
@@ -595,7 +595,7 @@ u64 ca_arg_to_integral_mpoly(ca_ctx_t *ctx, fmpz_mpoly_t *out,
     zp->alloc = arg->nf.alloc;
     return ca_mpoly_from_fmpz_poly_var(ctx, out, zp, pos, nvars);
   }
-  if (fmpz_mpoly_is_one(pool, &arg->mq.den) == 0ULL) {
+  if (sf->is_vieta != 0ULL || fmpz_mpoly_is_one(pool, &arg->mq.den) == 0ULL) {
     return 0ULL;
   }
   return ca_mpoly_remap(ctx, out, &arg->mq.num, sf, dst_f);

@@ -171,6 +171,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyResMath
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyRing
 public import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchberger
+public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchbergerMath
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerCert
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerComb
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerDivremQ

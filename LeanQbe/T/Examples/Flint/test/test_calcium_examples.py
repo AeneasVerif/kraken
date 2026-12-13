@@ -121,6 +121,12 @@ extern u64 fmpz_poly_divexact(FlintPolyCtx *ctx, fmpz_poly_t *q, const fmpz_poly
 extern u64 fmpq_mat_hilbert(BiPool *pool, fmpq_mat_t *mat);
 extern u64 fmpq_mat_charpoly(FlintPolyCtx *ctx, fmpq_poly_t *cp, const fmpq_mat_t *mat);
 extern void qqbar_init(qqbar_t *x);
+extern u64 qqbar_i(QqbarCtx *ctx, qqbar_t *res);
+extern u64 qqbar_sqrt_ui(QqbarCtx *ctx, qqbar_t *res, ulong n);
+extern u64 qqbar_set_si(QqbarCtx *ctx, qqbar_t *res, slong v);
+extern u64 qqbar_neg(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x);
+extern u64 qqbar_add(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x, const qqbar_t *y);
+extern u64 qqbar_mul(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x, const qqbar_t *y);
 extern ulong qqbar_roots_fmpq_poly_real_cert(QqbarCtx *ctx, qqbar_t *roots_out,
                                              QqbarIsoInterval *ivals_out,
                                              const fmpq_poly_t *p);
@@ -137,6 +143,7 @@ extern u64 ca_log2_const(ca_ctx_t *ctx, ca_t *res);
 extern u64 ca_set(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_set_si(ca_ctx_t *ctx, ca_t *res, slong v);
 extern u64 ca_set_fmpq(ca_ctx_t *ctx, ca_t *res, const BigRat *q);
+extern u64 ca_set_qqbar(ca_ctx_t *ctx, ca_t *res, const qqbar_t *q);
 extern u64 ca_get_fmpq(ca_ctx_t *ctx, BigRat *res, const ca_t *x);
 extern u64 ca_get_acb(ca_ctx_t *ctx, acb_t *res, const ca_t *x, ulong prec);
 extern u64 ca_neg(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
@@ -152,14 +159,19 @@ extern u64 ca_mul_si(ca_ctx_t *ctx, ca_t *res, const ca_t *x, slong v);
 extern u64 ca_div_si(ca_ctx_t *ctx, ca_t *res, const ca_t *x, slong v);
 extern u64 ca_pow_ui(ca_ctx_t *ctx, ca_t *res, const ca_t *x, ulong e);
 extern u64 ca_conj(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
+extern u64 ca_re(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
+extern u64 ca_im(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_abs2(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
+extern u64 ca_abs(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_sqrt(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
+extern u64 ca_root_of_unity(ca_ctx_t *ctx, ca_t *res, slong p_in, ulong q_in);
 extern u64 ca_exp(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_sin(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_cos(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_log(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_atan(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
 extern u64 ca_atanh(ca_ctx_t *ctx, ca_t *res, const ca_t *x);
+extern u64 ca_simplify_logs_is_zero(ca_ctx_t *ctx, const ca_t *x);
 extern truth_t ca_check_is_zero(ca_ctx_t *ctx, const ca_t *x);
 extern truth_t ca_check_equal(ca_ctx_t *ctx, const ca_t *x, const ca_t *y);
 
@@ -900,6 +912,147 @@ int main(void) {
   dt = now_ms() - t0;
   times[7] = dt;
   printf("[PASS 7/7] dft.c: N = 4, 6, 8, 12 + CaCert Op4 Phi_12 (%.2f ms)\n", dt);
+
+  /* ===== 5-Model Review P0 Regression Suite ===== */
+  t0 = now_ms();
+  ca_env_reset(&env);
+  {
+    ca_ctx_t *ctx = &env.ctx;
+    /* P0-A: Vieta eigenvalue ca_sqrt / ca_conj / ca_re / ca_im / ca_abs2 / ca_exp / ca_log */
+    ca_t h2_buf[4], eigs2[2];
+    ca_mat_t H2 = { h2_buf, 2ULL, 2ULL };
+    ulong c2 = 0ULL;
+    ASSERT_TRUE(ca_mat_hilbert(ctx, &H2) == 1ULL);
+    ASSERT_TRUE(ca_mat_eigenvalues(ctx, eigs2, &c2, &H2) == 1ULL && c2 == 2ULL);
+    ASSERT_TRUE(ctx->fields[eigs2[0].field_idx].is_vieta == 1ULL);
+    ca_t s0, s0_sq, d12, conj0, im0, zero_c, ex0, lg0;
+    ca_init(&s0); ca_init(&s0_sq); ca_init(&d12); ca_init(&conj0);
+    ca_init(&im0); ca_init(&zero_c); ca_init(&ex0); ca_init(&lg0);
+    ca_zero(ctx, &zero_c);
+    ASSERT_TRUE(ca_sqrt(ctx, &s0, &eigs2[0]) == 1ULL);
+    ASSERT_TRUE(ca_sqr(ctx, &s0_sq, &s0) == 1ULL);
+    ASSERT_TRUE(ca_check_equal(ctx, &s0_sq, &eigs2[0]) == T_TRUE);
+    ASSERT_TRUE(ca_div_si(ctx, &d12, &eigs2[0], 12) == 1ULL);
+    ASSERT_TRUE(ca_check_equal(ctx, &s0_sq, &d12) == T_FALSE);
+    ASSERT_TRUE(ca_conj(ctx, &conj0, &eigs2[0]) == 1ULL);
+    ASSERT_TRUE(ca_check_equal(ctx, &conj0, &eigs2[0]) == T_TRUE);
+    ASSERT_TRUE(ca_im(ctx, &im0, &eigs2[0]) == 1ULL);
+    ASSERT_TRUE(ca_check_is_zero(ctx, &im0) == T_TRUE);
+    ASSERT_TRUE(ca_exp(ctx, &ex0, &eigs2[0]) == 1ULL);
+    ASSERT_TRUE(ca_log(ctx, &lg0, &ex0) == 1ULL);
+    ASSERT_TRUE(ca_check_equal(ctx, &lg0, &eigs2[0]) == T_TRUE);
+
+    /* P0-B: General non-unit-circle qqbar ca_conj / ca_re / ca_im / ca_abs2: z = 1 + i */
+    qqbar_t q1, qi, q1pi, qm_i, q1mi;
+    qqbar_init(&q1); qqbar_init(&qi); qqbar_init(&q1pi); qqbar_init(&qm_i); qqbar_init(&q1mi);
+    ASSERT_TRUE(qqbar_set_si(&env.qctx, &q1, 1) == 1ULL &&
+                qqbar_i(&env.qctx, &qi) == 1ULL &&
+                qqbar_add(&env.qctx, &q1pi, &q1, &qi) == 1ULL &&
+                qqbar_neg(&env.qctx, &qm_i, &qi) == 1ULL &&
+                qqbar_add(&env.qctx, &q1mi, &q1, &qm_i) == 1ULL);
+    ca_t z1pi, cz, a2z, rez, two_mz, one_c, two_c;
+    ca_init(&z1pi); ca_init(&cz); ca_init(&a2z);
+    ca_init(&rez); ca_init(&two_mz); ca_init(&one_c); ca_init(&two_c);
+    ca_one(ctx, &one_c);
+    ASSERT_TRUE(ca_set_si(ctx, &two_c, 2) == 1ULL);
+    ASSERT_TRUE(ca_set_qqbar(ctx, &z1pi, &q1pi) == 1ULL &&
+                ca_sub(ctx, &two_mz, &two_c, &z1pi) == 1ULL);
+    ASSERT_TRUE(ca_conj(ctx, &cz, &z1pi) == 1ULL && ca_check_equal(ctx, &cz, &two_mz) == T_TRUE);
+    ASSERT_TRUE(ca_abs2(ctx, &a2z, &z1pi) == 1ULL && ca_check_equal(ctx, &a2z, &two_c) == T_TRUE);
+    ASSERT_TRUE(ca_re(ctx, &rez, &z1pi) == 1ULL && ca_check_equal(ctx, &rez, &one_c) == T_TRUE);
+    /* Non-real transcendental ca_conj(exp(i*sqrt(2))) MUST fail closed (0ULL), not return self! */
+    ca_t s2_c, ic_c, is2_c, eis2_c, ceis2_c;
+    ca_init(&s2_c); ca_init(&ic_c); ca_init(&is2_c); ca_init(&eis2_c); ca_init(&ceis2_c);
+    ASSERT_TRUE(ca_sqrt(ctx, &s2_c, &two_c) == 1ULL && ca_i(ctx, &ic_c) == 1ULL &&
+                ca_mul(ctx, &is2_c, &ic_c, &s2_c) == 1ULL &&
+                ca_exp(ctx, &eis2_c, &is2_c) == 1ULL);
+    ASSERT_TRUE(ca_conj(ctx, &ceis2_c, &eis2_c) == 0ULL);
+
+    /* P0-C: 0/0 pole check in ca_check_is_zero + special guard in ca_simplify_logs_is_zero.
+       Use two genuine non-rational hidden complex-log zeros (Machin & Euler):
+         num0 = 4*atan(1/2) + 4*atan(1/3) - pi = 0
+         den0 = 16*atan(1/5) - 4*atan(1/239) - pi = 0 */
+    ca_t pi_c, t_a, t_b, t_c, t_d, num0, den0, pole0, mzero, uinf_c;
+    ca_init(&pi_c); ca_init(&t_a); ca_init(&t_b); ca_init(&t_c); ca_init(&t_d);
+    ca_init(&num0); ca_init(&den0); ca_init(&pole0); ca_init(&mzero); ca_init(&uinf_c);
+    ASSERT_TRUE(ca_pi(ctx, &pi_c) == 1ULL);
+    ASSERT_TRUE(ca_set_rat_si(ctx, &t_a, 1, 2) == 1ULL && ca_atan(ctx, &t_a, &t_a) == 1ULL &&
+                ca_mul_si(ctx, &t_a, &t_a, 4) == 1ULL &&
+                ca_set_rat_si(ctx, &t_b, 1, 3) == 1ULL && ca_atan(ctx, &t_b, &t_b) == 1ULL &&
+                ca_mul_si(ctx, &t_b, &t_b, 4) == 1ULL &&
+                ca_add(ctx, &num0, &t_a, &t_b) == 1ULL && ca_sub(ctx, &num0, &num0, &pi_c) == 1ULL);
+    ASSERT_TRUE(ca_set_rat_si(ctx, &t_c, 1, 5) == 1ULL && ca_atan(ctx, &t_c, &t_c) == 1ULL &&
+                ca_mul_si(ctx, &t_c, &t_c, 16) == 1ULL &&
+                ca_set_rat_si(ctx, &t_d, 1, 239) == 1ULL && ca_atan(ctx, &t_d, &t_d) == 1ULL &&
+                ca_mul_si(ctx, &t_d, &t_d, -4) == 1ULL &&
+                ca_add(ctx, &den0, &t_c, &t_d) == 1ULL && ca_sub(ctx, &den0, &den0, &pi_c) == 1ULL);
+    ASSERT_TRUE(num0.field_idx != 0ULL && den0.field_idx != 0ULL);
+    ASSERT_TRUE(ca_check_is_zero(ctx, &num0) == T_TRUE && ca_check_is_zero(ctx, &den0) == T_TRUE);
+    ASSERT_TRUE(ca_div(ctx, &pole0, &num0, &den0) == 1ULL && pole0.field_idx != 0ULL);
+    ASSERT_TRUE(ca_check_is_zero(ctx, &pole0) == T_UNKNOWN);
+    /* ca_log on hidden zero num0 MUST fail closed (0ULL)! */
+    ASSERT_TRUE(ca_log(ctx, &mzero, &num0) == 0ULL);
+    /* ca_simplify_logs_is_zero on CA_SPECIAL_UINF MUST return 0ULL! */
+    ASSERT_TRUE(ca_inv(ctx, &uinf_c, &zero_c) == 1ULL && uinf_c.special == CA_SPECIAL_UINF);
+    ASSERT_TRUE(ca_simplify_logs_is_zero(ctx, &uinf_c) == 0ULL);
+
+    /* P0-D: Non-canonical quadratic generators (-sqrt(2), -i) in ca_sqrt_denest_nf + aliasing */
+    ca_env_reset(&env);
+    ctx = &env.ctx;
+    qqbar_t qs2, qms2, qni;
+    qqbar_init(&qs2); qqbar_init(&qms2); qqbar_init(&qni);
+    ASSERT_TRUE(qqbar_sqrt_ui(&env.qctx, &qs2, 2ULL) == 1ULL &&
+                qqbar_neg(&env.qctx, &qms2, &qs2) == 1ULL &&
+                qqbar_i(&env.qctx, &qi) == 1ULL &&
+                qqbar_neg(&env.qctx, &qni, &qi) == 1ULL);
+    ca_t e_ms2, x_quad, sq_quad, pos_s2, want_q, e_ni, x_gauss, sq_gauss, pos_i, want_g, two_d;
+    ca_init(&e_ms2); ca_init(&x_quad); ca_init(&sq_quad); ca_init(&pos_s2); ca_init(&want_q);
+    ca_init(&e_ni); ca_init(&x_gauss); ca_init(&sq_gauss); ca_init(&pos_i); ca_init(&want_g);
+    ca_init(&two_d);
+    ASSERT_TRUE(ca_set_qqbar(ctx, &e_ms2, &qms2) == 1ULL);
+    /* x_quad = 3 + 2 * (-sqrt(2)) = 3 - 2*sqrt(2) = (sqrt(2) - 1)^2 */
+    ASSERT_TRUE(ca_mul_si(ctx, &x_quad, &e_ms2, 2) == 1ULL &&
+                ca_add_si(ctx, &x_quad, &x_quad, 3) == 1ULL);
+    ASSERT_TRUE(ca_sqrt(ctx, &sq_quad, &x_quad) == 1ULL);
+    ASSERT_TRUE(ca_set_si(ctx, &two_d, 2) == 1ULL && ca_sqrt(ctx, &pos_s2, &two_d) == 1ULL &&
+                ca_sub_si(ctx, &want_q, &pos_s2, 1) == 1ULL);
+    ASSERT_TRUE(ca_check_equal(ctx, &sq_quad, &want_q) == T_TRUE);
+    /* In-place aliasing ca_sqrt(ctx, &x_quad, &x_quad) */
+    ASSERT_TRUE(ca_sqrt(ctx, &x_quad, &x_quad) == 1ULL &&
+                ca_check_equal(ctx, &x_quad, &want_q) == T_TRUE);
+    /* Gaussian with -i: x_gauss = 3 + 4 * (-i) = 3 - 4i => principal sqrt = 2 - i */
+    ASSERT_TRUE(ca_set_qqbar(ctx, &e_ni, &qni) == 1ULL &&
+                ca_mul_si(ctx, &x_gauss, &e_ni, 4) == 1ULL &&
+                ca_add_si(ctx, &x_gauss, &x_gauss, 3) == 1ULL);
+    ASSERT_TRUE(ca_sqrt(ctx, &sq_gauss, &x_gauss) == 1ULL &&
+                ca_i(ctx, &pos_i) == 1ULL && ca_neg(ctx, &want_g, &pos_i) == 1ULL &&
+                ca_add_si(ctx, &want_g, &want_g, 2) == 1ULL &&
+                ca_check_equal(ctx, &sq_gauss, &want_g) == T_TRUE);
+
+    /* P0-E: ca_mat_det on [[exp(e^(-500)) - 1, 0], [0, 1]] with prec_limit = 128 MUST fail closed (0ULL) */
+    ca_ctx_set_option(ctx, CA_OPT_PREC_LIMIT, 128ULL);
+    ca_t em500, tiny_unk, det_res;
+    ca_init(&em500); ca_init(&tiny_unk); ca_init(&det_res);
+    ASSERT_TRUE(ca_set_si(ctx, &em500, -500) == 1ULL && ca_exp(ctx, &em500, &em500) == 1ULL &&
+                ca_exp(ctx, &tiny_unk, &em500) == 1ULL && ca_sub_si(ctx, &tiny_unk, &tiny_unk, 1) == 1ULL);
+    ASSERT_TRUE(ca_check_is_zero(ctx, &tiny_unk) == T_UNKNOWN);
+    ca_t tiny_e[4];
+    ASSERT_TRUE(ca_set(ctx, &tiny_e[0], &tiny_unk) == 1ULL);
+    ca_zero(ctx, &tiny_e[1]);
+    ca_zero(ctx, &tiny_e[2]);
+    ca_one(ctx, &tiny_e[3]);
+    ca_mat_t tiny_m = { tiny_e, 2ULL, 2ULL };
+    ASSERT_TRUE(ca_mat_det(ctx, &det_res, &tiny_m) == 0ULL);
+
+    /* P0-F: ca_root_of_unity overflow guard + CA_OPT_PREC_LIMIT clamping */
+    ca_t rou_bad; ca_init(&rou_bad);
+    ASSERT_TRUE(ca_root_of_unity(ctx, &rou_bad, (-9223372036854775807LL - 1LL),
+                                 0xFFFFFFFFFFFFFFFFULL) == 0ULL);
+    ca_ctx_set_option(ctx, CA_OPT_PREC_LIMIT, 0xFFFFFFFFFFFFFFFFULL);
+    ASSERT_TRUE(ctx->prec_limit == 16777216ULL);
+  }
+  printf("[PASS 8/8] 5-model P0 regression suite (Vieta/conj/pole/denest/det/rou/log) (%.2f ms)\n",
+         now_ms() - t0);
 
   double total = 0.0;
   for (int i = 0; i < 8; i++) total += times[i];

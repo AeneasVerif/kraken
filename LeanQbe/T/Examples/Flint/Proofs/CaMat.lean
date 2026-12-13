@@ -1107,7 +1107,7 @@ private theorem caMatSub_unpack_raw {L : CaCtxLayout} {st : PoolState}
 theorem ca_mat_sub_wp (Γ : Env) (hSub : Γ.Has "ca_sub" caSubFullSpec) :
     ∀ xs m Q X, caMatSubFullSpec xs m Q X → Func.wp Γ ca_mat_sub.body xs m Q X := by
   rintro ⟨ctx, resPtr, aPtr, bPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, r, c, esA, esB, R, hst, har, hwfA, hwfB, _hCompat, hm, hQ⟩
+    ⟨L, st, ar, cs, r, c, esA, esB, R, hst, har, hwfA, hwfB, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   obtain ⟨eR, eA, eB, Pack, hr, hc, hlenA, hlenB, hmPack, hLoads, hStep, hFin⟩ :=
@@ -1238,7 +1238,7 @@ theorem ca_mat_trace_wp (Γ : Env)
     (hAdd : Γ.Has "ca_add" caAddFullSpec) :
     ∀ xs m Q X, caMatTraceFullSpec xs m Q X → Func.wp Γ ca_mat_trace.body xs m Q X := by
   rintro ⟨ctx, resPtr, matPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, n, es, R, hst, har, hwfEs, hscEs, hm, hQ⟩
+    ⟨L, st, ar, cs, n, es, R, hst, har, hwfEs, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   obtain ⟨ePtr, hlen, hn, _, hmRaw⟩ := caMatFullAt_to_raw
@@ -1274,7 +1274,6 @@ theorem ca_mat_trace_wp (Γ : Env)
   let Inv : Nat × PoolState × ArenaState × CaCtxState × CaElemRef → Prop :=
     fun ⟨i, sti, ari, csi, accE⟩ =>
       i ≤ n ∧ CaStep st sti ar ari cs csi ∧ CaElemWf csi accE ∧
-      caFieldScale csi (caElemFieldIdx accE) = 1 ∧
       ((∀ e ∈ es, ∃ v, caDen cs.toRef e = some v) →
         caDen csi.toRef accE = some (caCSum (fun k =>
           (caDen cs.toRef (es.getD (k * n + k) (.rat 0))).getD (0, 0)) i))
@@ -1288,9 +1287,9 @@ theorem ca_mat_trace_wp (Γ : Env)
       wp_unfold
       exact hJ (0, st, ar2, cs, .rat 0) m2
         ⟨Nat.zero_le _, CaStep.of_arena hst har2 (ArenaState.Extends.trans hExt1 hExt2),
-         trivial, caFieldScale_zero hcsWf, fun _ => by simp [caDen, CReal.ofRat_zero, caCSum]⟩
+         trivial, fun _ => by simp [caDen, CReal.ofRat_zero, caCSum]⟩
         (by dsimp only [MemI]; framecalc using hm2))
-    (fun J ⟨i, sti, ari, csi, accE⟩ ml ⟨hiLe, hStepI, hwfAcc, hscAcc, hDenAcc⟩ hml ih => ?_)
+    (fun J ⟨i, sti, ari, csi, accE⟩ ml ⟨hiLe, hStepI, hwfAcc, hDenAcc⟩ hml ih => ?_)
   have hiNat : (BitVec.ofNat 64 i).toNat = i := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   simp only [Blocks.get]; wp_unfold; fbranch hiLt hiGe
@@ -1317,21 +1316,17 @@ theorem ca_mat_trace_wp (Γ : Env)
             (R := CaFullSlot resPtr ⋆ R) (by framecalc using hR))⟩
     have hwfEi := caElemWf_mono_ctx hStepI.2.2.2.2.1
       (hwfEs _ (List.getElem_mem (l := es) (n := i * n + i) (by omega)))
-    have hscEi : caFieldScale csi (caElemFieldIdx (es[i * n + i]'(by omega))) = 1 := by
-      rw [caFieldScale_elem_mono hcsWf hStepI.2.2.2.2.1
-        (hwfEs _ (List.getElem_mem (l := es) (n := i * n + i) (by omega)))]
-      exact hscEs _ (List.getElem_mem (l := es) (n := i * n + i) (by omega))
     refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
     refine ⟨L, sti, ari, csi, accE, es[i * n + i]'(by omega), _, hStepI.1, hStepI.2.2.1,
       hwfAcc, hwfEi, hAddPre, fun rcA stA arA csA acc1 mA hrcA hStepA => ?_⟩
-    dsimp only; refine ⟨fun h1A hwfA1 hscA1 hDenA1 _ hmA => ?_, fun h0A hmA => ?_⟩
+    dsimp only; refine ⟨fun h1A hwfA1 _ hDenA1 _ hmA => ?_, fun h0A hmA => ?_⟩
     · subst h1A; fbranch hbadA _hokA; · exact absurd hbadA (by decide)
       wp_unfold; rw [bv64_ofNat_add_one (by omega)]
       have hM := sep_mono (P' := CaMatRaw stA matPtr ePtr n n es)
         (fun _ h => CaMatRaw.mono hStepA.2.1 h)
         (by framecalc using hmA : (CaMatRaw sti matPtr ePtr n n es ⋆ _) mA)
       refine ih (i + 1, stA, arA, csA, acc1) mA (by omega)
-        ⟨by omega, CaStep.trans hStepI hStepA, hwfA1, hscA1 hscAcc hscEi, fun hDE => ?_⟩
+        ⟨by omega, CaStep.trans hStepI hStepA, hwfA1, fun hDE => ?_⟩
         (by dsimp only [MemI]; framecalc using hM)
       obtain ⟨ve, hve⟩ := hDE _ (List.getElem_mem (l := es) (n := i * n + i) (by omega))
       rw [hDenA1 _ _ (hDenAcc hDE)
@@ -1375,7 +1370,7 @@ theorem ca_mat_trace_wp (Γ : Env)
       exact (hQ 1#64 sti arF csi accE mS (Or.inr rfl)
         (CaStep.trans hStepI
           (CaStep.of_arena hStepI.1 harF (ArenaState.Extends.trans hExtS hExtF)))).1
-        rfl hwfAcc hscAcc hDenAcc (by framecalc using hMF)
+        rfl hwfAcc hDenAcc (by framecalc using hMF)
     · subst h0S; wp_unfold
       obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_fullAt harS
         (by framecalc using hmS : (CaCtxFullAt L ctx sti arS csi ⋆ CaFullAt sti acc accE ⋆ _) mS)

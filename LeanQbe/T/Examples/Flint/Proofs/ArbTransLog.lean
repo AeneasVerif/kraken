@@ -1000,6 +1000,7 @@ public section
 
 /-! ## 1. `arb_atanh_small_wp` (`38`) -/
 
+set_option maxHeartbeats 400000 in
 theorem arb_atanh_small_wp (Γ : Env)
     (hFin : Γ.Has "arb_is_finite" arbIsFiniteFullSpec)
     (hIndet : Γ.Has "arb_indeterminate" arbIndeterminateSpec)
