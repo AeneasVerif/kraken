@@ -47,9 +47,8 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Shared Pure BitVec & Byte-Slice Helpers (`<= std3`) -/
 
-public section
 
-theorem toBytes_1_bv8 (v : BitVec 8) :
+public theorem toBytes_1_bv8 (v : BitVec 8) :
     Int.toBytes 1 v.toInt = [UInt8.ofNat v.toNat] := by
   have hv : (UInt8.ofNat v.toNat).toBitVec = v := by
     apply BitVec.eq_of_toNat_eq
@@ -57,19 +56,15 @@ theorem toBytes_1_bv8 (v : BitVec 8) :
   have h := FC.toBytes_ofInt_ofBytes_eq 1 [UInt8.ofNat v.toNat] rfl
   rwa [show (8 * 1 : Nat) = 8 from rfl, FC.ofInt_ofBytes_singleton, hv] at h
 
-theorem sep_eq_target {A : Mem 64 → Prop} {p : BitVec 64} {bs₁ bs₂ : List UInt8}
+public theorem sep_eq_target {A : Mem 64 → Prop} {p : BitVec 64} {bs₁ bs₂ : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (A ⋆ Eq (bs₁.At p) ⋆ R) m) (heq : bs₁ = bs₂) :
     (A ⋆ Eq (bs₂.At p) ⋆ R) m := heq ▸ hm
 
-theorem sep_eq_target2 {A B : Mem 64 → Prop} {p : BitVec 64} {bs₁ bs₂ : List UInt8}
+private theorem sep_eq_target2 {A B : Mem 64 → Prop} {p : BitVec 64} {bs₁ bs₂ : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (A ⋆ B ⋆ Eq (bs₁.At p) ⋆ R) m) (heq : bs₁ = bs₂) :
     (A ⋆ B ⋆ Eq (bs₂.At p) ⋆ R) m := heq ▸ hm
 
-theorem sep_eq_target_2of4 {A B : Mem 64 → Prop} {p : BitVec 64} {bs₁ bs₂ : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (A ⋆ Eq (bs₁.At p) ⋆ B ⋆ R) m) (heq : bs₁ = bs₂) :
-    (A ⋆ Eq (bs₂.At p) ⋆ B ⋆ R) m := heq ▸ hm
-
-theorem nat_shl_or_lt {a b k : Nat} (hb : b < 2 ^ k) :
+private theorem nat_shl_or_lt {a b k : Nat} (hb : b < 2 ^ k) :
     (a * 2 ^ k) ||| b = a * 2 ^ k + b := by
   rw [← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq]
 
@@ -97,21 +92,21 @@ private theorem bv_or_u8_low {w : Nat} {a : BitVec w} (b : UInt8) (na : Nat)
     (a ||| b.toBitVec.setWidth w).toNat = na * 256 + b.toNat := by
   simpa [BitVec.shiftLeft_zero] using bv_or_u8_shl b 0 na ha (by simpa using hk)
 
-theorem decodeU16BE_bv16 (b0 b1 : UInt8) :
+private theorem decodeU16BE_bv16 (b0 b1 : UInt8) :
     ((b0.toBitVec.setWidth 32 <<< 8) ||| b1.toBitVec.setWidth 32).setWidth 16 =
       BitVec.ofNat 16 (decodeU16BE b0 b1) := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, bv_or_u8_low b1 _ (bv_u8_shl_toNat 32 b0 8 (by decide)) (by decide),
     BitVec.toNat_ofNat]; rfl
 
-theorem decodeU16BE_bv64 (b0 b1 : UInt8) :
+private theorem decodeU16BE_bv64 (b0 b1 : UInt8) :
     (b0.toBitVec.setWidth 64 <<< 8) ||| b1.toBitVec.setWidth 64 =
       BitVec.ofNat 64 (decodeU16BE b0 b1) := by
   have h0 := b0.toNat_lt; have h1 := b1.toNat_lt; apply BitVec.eq_of_toNat_eq
   rw [bv_or_u8_low b1 _ (bv_u8_shl_toNat 64 b0 8 (by decide)) (by decide), BitVec.toNat_ofNat]
   dsimp only [decodeU16BE]; rw [Nat.mod_eq_of_lt (by omega)]
 
-theorem decodeU24BE_bv32 (b0 b1 b2 : UInt8) :
+private theorem decodeU24BE_bv32 (b0 b1 b2 : UInt8) :
     ((b0.toBitVec.setWidth 32 <<< 16) ||| (b1.toBitVec.setWidth 32 <<< 8)) |||
         b2.toBitVec.setWidth 32 = BitVec.ofNat 32 (decodeU24BE b0 b1 b2) := by
   have h0 := b0.toNat_lt; have h1 := b1.toNat_lt; have h2 := b2.toNat_lt
@@ -120,7 +115,7 @@ theorem decodeU24BE_bv32 (b0 b1 b2 : UInt8) :
   rw [bv_or_u8_low b2 _ s1 (by decide), BitVec.toNat_ofNat]
   dsimp only [decodeU24BE]; rw [Nat.mod_eq_of_lt (by omega)]; omega
 
-theorem decodeU24BE_bv64 (b0 b1 b2 : UInt8) :
+private theorem decodeU24BE_bv64 (b0 b1 b2 : UInt8) :
     ((b0.toBitVec.setWidth 64 <<< 16) ||| (b1.toBitVec.setWidth 64 <<< 8)) |||
         b2.toBitVec.setWidth 64 = BitVec.ofNat 64 (decodeU24BE b0 b1 b2) := by
   have h0 := b0.toNat_lt; have h1 := b1.toNat_lt; have h2 := b2.toNat_lt
@@ -129,7 +124,7 @@ theorem decodeU24BE_bv64 (b0 b1 b2 : UInt8) :
   rw [bv_or_u8_low b2 _ s1 (by decide), BitVec.toNat_ofNat]
   dsimp only [decodeU24BE]; rw [Nat.mod_eq_of_lt (by omega)]; omega
 
-theorem decodeU32BE_bv32 (b0 b1 b2 b3 : UInt8) :
+private theorem decodeU32BE_bv32 (b0 b1 b2 b3 : UInt8) :
     (((b0.toBitVec.setWidth 32 <<< 24) ||| (b1.toBitVec.setWidth 32 <<< 16)) |||
         (b2.toBitVec.setWidth 32 <<< 8)) ||| b3.toBitVec.setWidth 32 =
       BitVec.ofNat 32 (decodeU32BE b0 b1 b2 b3) := by
@@ -140,7 +135,7 @@ theorem decodeU32BE_bv32 (b0 b1 b2 b3 : UInt8) :
   rw [bv_or_u8_low b3 _ s2 (by decide), BitVec.toNat_ofNat]
   dsimp only [decodeU32BE]; rw [Nat.mod_eq_of_lt (by omega)]; omega
 
-theorem decodeU64BE_bv64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+private theorem decodeU64BE_bv64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     (((((((b0.toBitVec.setWidth 64 <<< 56) ||| (b1.toBitVec.setWidth 64 <<< 48)) |||
         (b2.toBitVec.setWidth 64 <<< 40)) ||| (b3.toBitVec.setWidth 64 <<< 32)) |||
         (b4.toBitVec.setWidth 64 <<< 24)) ||| (b5.toBitVec.setWidth 64 <<< 16)) |||
@@ -158,7 +153,7 @@ theorem decodeU64BE_bv64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
   rw [bv_or_u8_low b7 _ s6 (by decide), BitVec.toNat_ofNat]
   dsimp only [decodeU64BE]; rw [Nat.mod_eq_of_lt (by omega)]; omega
 
-theorem bv_byte_shr_and {w : Nat} (v : BitVec w) (s : Nat) (hw : 8 ≤ w) :
+public theorem bv_byte_shr_and {w : Nat} (v : BitVec w) (s : Nat) (hw : 8 ≤ w) :
     (((v >>> s) &&& BitVec.ofNat w 0xff).setWidth 8).toNat = (v.toNat / 2 ^ s) % 256 := by
   have hlt : 255 < 2 ^ w :=
     Nat.lt_of_lt_of_le (by decide : 255 < 2 ^ 8) (Nat.pow_le_pow_right (by decide) hw)
@@ -171,26 +166,21 @@ private theorem bv_low_byte {w : Nat} (v : BitVec w) (hw : 8 ≤ w) :
     ((v &&& BitVec.ofNat w 0xff).setWidth 8).toNat = v.toNat % 256 := by
   simpa [BitVec.ushiftRight_zero, Nat.pow_zero, Nat.div_one] using bv_byte_shr_and v 0 hw
 
-theorem encodeU16BE_bv16_bytes (v : BitVec 16) :
+public theorem encodeU16BE_bv16_bytes (v : BitVec 16) :
     [UInt8.ofNat (((v.setWidth 32 >>> 8) &&& 0xff#32).setWidth 8).toNat,
      UInt8.ofNat ((v.setWidth 32 &&& 0xff#32).setWidth 8).toNat] = encodeU16BE v.toNat := by
   have hv : (v.setWidth 32).toNat = v.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide))]
   rw [bv_byte_shr_and _ 8 (by decide), bv_low_byte _ (by decide)]; simp only [hv, encodeU16BE]
 
-theorem encodeU16BE_bv64_bytes (v : BitVec 64) :
-    [UInt8.ofNat (((v >>> 8) &&& 0xff#64).setWidth 8).toNat,
-     UInt8.ofNat ((v &&& 0xff#64).setWidth 8).toNat] = encodeU16BE v.toNat := by
-  rw [bv_byte_shr_and v 8 (by decide), bv_low_byte v (by decide)]; rfl
-
-theorem encodeU24BE_bv32_bytes (v : BitVec 32) :
+public theorem encodeU24BE_bv32_bytes (v : BitVec 32) :
     [UInt8.ofNat (((v >>> 16) &&& 0xff#32).setWidth 8).toNat,
      UInt8.ofNat (((v >>> 8) &&& 0xff#32).setWidth 8).toNat,
      UInt8.ofNat ((v &&& 0xff#32).setWidth 8).toNat] = encodeU24BE v.toNat := by
   rw [bv_byte_shr_and v 16 (by decide), bv_byte_shr_and v 8 (by decide), bv_low_byte v (by decide)]
   rfl
 
-theorem encodeU32BE_bv32_bytes (v : BitVec 32) :
+public theorem encodeU32BE_bv32_bytes (v : BitVec 32) :
     [UInt8.ofNat (((v >>> 24) &&& 0xff#32).setWidth 8).toNat,
      UInt8.ofNat (((v >>> 16) &&& 0xff#32).setWidth 8).toNat,
      UInt8.ofNat (((v >>> 8) &&& 0xff#32).setWidth 8).toNat,
@@ -198,7 +188,7 @@ theorem encodeU32BE_bv32_bytes (v : BitVec 32) :
   rw [bv_byte_shr_and v 24 (by decide), bv_byte_shr_and v 16 (by decide),
     bv_byte_shr_and v 8 (by decide), bv_low_byte v (by decide)]; rfl
 
-theorem encodeU64BE_bv64_bytes (v : BitVec 64) :
+public theorem encodeU64BE_bv64_bytes (v : BitVec 64) :
     [UInt8.ofNat (((v >>> 56) &&& 0xff#64).setWidth 8).toNat,
      UInt8.ofNat (((v >>> 48) &&& 0xff#64).setWidth 8).toNat,
      UInt8.ofNat (((v >>> 40) &&& 0xff#64).setWidth 8).toNat,
@@ -212,7 +202,7 @@ theorem encodeU64BE_bv64_bytes (v : BitVec 64) :
     bv_byte_shr_and v 24 (by decide), bv_byte_shr_and v 16 (by decide),
     bv_byte_shr_and v 8 (by decide), bv_low_byte v (by decide)]; rfl
 
-theorem write_step_append (buf pfx : List UInt8) (pos : Nat) (b : BitVec 8)
+public theorem write_step_append (buf pfx : List UInt8) (pos : Nat) (b : BitVec 8)
     (h : pos + pfx.length + 1 ≤ buf.length) :
     let cur := buf.take pos ++ pfx ++ buf.drop (pos + pfx.length)
     cur.take (pos + pfx.length) ++ Int.toBytes 1 b.toInt ++ cur.drop (pos + pfx.length + 1) =
@@ -232,7 +222,8 @@ private theorem write_next {buf cur pfx : List UInt8} {pos k : Nat} (b : BitVec 
       buf.take pos ++ (pfx ++ [UInt8.ofNat b.toNat]) ++ buf.drop (pos + (k + 1)) := by
   subst hcur hp; exact write_step_append buf pfx pos b hfit
 
-theorem write_2_eq (buf : List UInt8) (pos : Nat) (b0 b1 : BitVec 8) (h : pos + 2 ≤ buf.length) :
+public theorem write_2_eq (buf : List UInt8) (pos : Nat) (b0 b1 : BitVec 8)
+    (h : pos + 2 ≤ buf.length) :
     let pk1 := buf.take pos ++ Int.toBytes 1 b0.toInt ++ buf.drop (pos + 1)
     pk1.take (pos + 1) ++ Int.toBytes 1 b1.toInt ++ pk1.drop (pos + 2) =
       buf.take pos ++ [UInt8.ofNat b0.toNat, UInt8.ofNat b1.toNat] ++ buf.drop (pos + 2) := by
@@ -240,7 +231,7 @@ theorem write_2_eq (buf : List UInt8) (pos : Nat) (b0 b1 : BitVec 8) (h : pos + 
   exact write_next (pfx := [UInt8.ofNat b0.toNat]) b1
     (by change _ ++ Int.toBytes 1 b0.toInt ++ _ = _; rw [toBytes_1_bv8]) rfl h
 
-theorem write_3_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 : BitVec 8)
+public theorem write_3_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 : BitVec 8)
     (h : pos + 3 ≤ buf.length) :
     let pk1 := buf.take pos ++ Int.toBytes 1 b0.toInt ++ buf.drop (pos + 1)
     let pk2 := pk1.take (pos + 1) ++ Int.toBytes 1 b1.toInt ++ pk1.drop (pos + 2)
@@ -249,7 +240,7 @@ theorem write_3_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 : BitVec 8)
         buf.drop (pos + 3) := by
   intro pk1 pk2; exact write_next b2 (write_2_eq buf pos b0 b1 (by omega)) rfl h
 
-theorem write_4_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 : BitVec 8)
+public theorem write_4_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 : BitVec 8)
     (h : pos + 4 ≤ buf.length) :
     let pk1 := buf.take pos ++ Int.toBytes 1 b0.toInt ++ buf.drop (pos + 1)
     let pk2 := pk1.take (pos + 1) ++ Int.toBytes 1 b1.toInt ++ pk1.drop (pos + 2)
@@ -259,7 +250,7 @@ theorem write_4_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 : BitVec 8)
         UInt8.ofNat b2.toNat, UInt8.ofNat b3.toNat] ++ buf.drop (pos + 4) := by
   intro pk1 pk2 pk3; exact write_next b3 (write_3_eq buf pos b0 b1 b2 (by omega)) rfl h
 
-theorem write_8_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8)
+public theorem write_8_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8)
     (h : pos + 8 ≤ buf.length) :
     let pk1 := buf.take pos ++ Int.toBytes 1 b0.toInt ++ buf.drop (pos + 1)
     let pk2 := pk1.take (pos + 1) ++ Int.toBytes 1 b1.toInt ++ pk1.drop (pos + 2)
@@ -277,7 +268,7 @@ theorem write_8_eq (buf : List UInt8) (pos : Nat) (b0 b1 b2 b3 b4 b5 b6 b7 : Bit
     (write_next b4 (write_4_eq buf pos b0 b1 b2 b3 (by omega)) rfl (by omega))
     rfl (by omega)) rfl (by omega)) rfl h
 
-theorem list_write_step (buf pfx data : List UInt8) (pos i : Nat)
+public theorem list_write_step (buf pfx data : List UInt8) (pos i : Nat)
     (hi : i < data.length) (hfit : pos + pfx.length + data.length ≤ buf.length) :
     let cur := buf.take pos ++ (pfx ++ data.take i) ++ buf.drop (pos + pfx.length + i)
     cur.take (pos + pfx.length + i) ++ [data[i]] ++ cur.drop (pos + pfx.length + i + 1) =
@@ -293,17 +284,14 @@ theorem list_write_step (buf pfx data : List UInt8) (pos i : Nat)
     dsimp only [cur]; rw [← List.drop_drop, List.drop_left' hlen, List.drop_drop]; congr 1
   rw [htk, hdp, List.take_succ_eq_append_getElem hi]; simp only [List.append_assoc]
 
-theorem bv8_setWidth_toNat_lt256 (len : BitVec 64) (hlen : len.toNat < 256) :
-    (len.setWidth 8).toNat = len.toNat := by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlen]
-
-theorem getD_eq_getElem {α : Type} (xs : List α) (d : α) (i : Nat) (h : i < xs.length) :
+public theorem getD_eq_getElem {α : Type} (xs : List α) (d : α) (i : Nat) (h : i < xs.length) :
     xs.getD i d = xs[i] := by simp [List.getD, List.getElem?_eq_getElem h]
 
-theorem drop_take_1_getElem {α : Type} (xs : List α) (i : Nat) (hi : i < xs.length) :
+public theorem drop_take_1_getElem {α : Type} (xs : List α) (i : Nat) (hi : i < xs.length) :
     (xs.drop i).take 1 = [xs[i]] := by
   rw [List.drop_eq_getElem_cons hi, List.take_succ_cons, List.take_zero]
 
-theorem split_1_byte_At (p : BitVec 64) (b0 : UInt8) (rest : List UInt8)
+private theorem split_1_byte_At (p : BitVec 64) (b0 : UInt8) (rest : List UInt8)
     (h : 1 + rest.length ≤ 2 ^ 64) :
     Eq ((b0 :: rest).At p) =
       (Eq ((Int.toBytes 1 b0.toBitVec.toInt).At p) ⋆ Eq (rest.At (p + 1#64))) := by
@@ -312,7 +300,7 @@ theorem split_1_byte_At (p : BitVec 64) (b0 : UInt8) (rest : List UInt8)
     simpa using (toBytes_1_bv8 b0.toBitVec).symm
   rwa [List.length_singleton, List.singleton_append, htb] at h1
 
-theorem split_2_bytes_At (p : BitVec 64) (b0 b1 : UInt8) (rest : List UInt8)
+private theorem split_2_bytes_At (p : BitVec 64) (b0 b1 : UInt8) (rest : List UInt8)
     (h : 2 + rest.length ≤ 2 ^ 64) :
     Eq ((b0 :: b1 :: rest).At p) =
       (Eq ((Int.toBytes 1 b0.toBitVec.toInt).At p) ⋆
@@ -321,7 +309,7 @@ theorem split_2_bytes_At (p : BitVec 64) (b0 b1 : UInt8) (rest : List UInt8)
   have h1 := split_1_byte_At (p + 1#64) b1 rest (by omega)
   rwa [h1, ptr_add_ofNat_assoc, ← sep_assoc] at h0
 
-theorem split_3_bytes_At (p : BitVec 64) (b0 b1 b2 : UInt8) (rest : List UInt8)
+private theorem split_3_bytes_At (p : BitVec 64) (b0 b1 b2 : UInt8) (rest : List UInt8)
     (h : 3 + rest.length ≤ 2 ^ 64) :
     Eq ((b0 :: b1 :: b2 :: rest).At p) =
       (Eq ((Int.toBytes 1 b0.toBitVec.toInt).At p) ⋆
@@ -333,22 +321,13 @@ theorem split_3_bytes_At (p : BitVec 64) (b0 b1 b2 : UInt8) (rest : List UInt8)
   simp only [ptr_add_ofNat_assoc, ← sep_assoc] at h0
   exact h0
 
-theorem length_splice_eq {α : Type} (xs mid : List α) (pos : Nat)
+public theorem length_splice_eq {α : Type} (xs mid : List α) (pos : Nat)
     (h : pos + mid.length ≤ xs.length) :
     (xs.take pos ++ mid ++ xs.drop (pos + mid.length)).length = xs.length := by
   rw [List.length_append, List.length_append, List.length_take_of_le (by omega), List.length_drop]
   omega
 
-theorem merge_take_succ_At (p : BitVec 64) (bs : List UInt8) (i : Nat)
-    (hi : i < bs.length) (hfit : bs.length ≤ 2 ^ 64) :
-    (Eq ((bs.take i).At p) ⋆ Eq ([bs[i]].At (p + BitVec.ofNat 64 i))) =
-      Eq ((bs.take (i + 1)).At p) := by
-  have hlen : (bs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
-  rw [show p + BitVec.ofNat 64 i = p + BitVec.ofNat 64 (bs.take i).length by rw [hlen],
-    ← eq_append_At p (bs.take i) [bs[i]] (by rw [hlen, List.length_singleton]; omega),
-    List.take_succ_eq_append_getElem hi]
-
-theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
+private theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
     (diff ||| (a.toBitVec.setWidth 32 ^^^ b.toBitVec.setWidth 32)) = 0#32 ↔
       diff = 0#32 ∧ a = b := by
   constructor
@@ -373,24 +352,25 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
 
 /-! ## 2. FrameCalc Contracts (`Spec`) for All 15 `CBS` Functions -/
 
-@[expose] def cbsInitSpec : Spec [i64, i64, i64] [] := fun (cbsPtr, dataPtr, len, ()) m Q _ =>
+@[expose] public def cbsInitSpec : Spec [i64, i64, i64] [] :=
+  fun (cbsPtr, dataPtr, len, ()) m Q _ =>
   ∃ (cbs0 : CBS) (R : Mem 64 → Prop), (Eq (cbs0.At cbsPtr) ⋆ R) m ∧
     ∀ m', (Eq (({ data := dataPtr, len := len } : CBS).At cbsPtr) ⋆ R) m' → Q () m'
 
-@[expose] def cbsDataSpec : Spec [i64] [i64] := fun (cbsPtr, ()) m Q _ =>
+@[expose] public def cbsDataSpec : Spec [i64] [i64] := fun (cbsPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (R : Mem 64 → Prop), (Eq (cbs.At cbsPtr) ⋆ R) m ∧ Q (cbs.data, ()) m
 
-@[expose] def cbsLenSpec : Spec [i64] [i64] := fun (cbsPtr, ()) m Q _ =>
+@[expose] public def cbsLenSpec : Spec [i64] [i64] := fun (cbsPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (R : Mem 64 → Prop), (Eq (cbs.At cbsPtr) ⋆ R) m ∧ Q (cbs.len, ()) m
 
-@[expose] def cbsSkipSpec : Spec [i64, i64] [i32] := fun (cbsPtr, len, ()) m Q _ =>
+@[expose] public def cbsSkipSpec : Spec [i64, i64] [i32] := fun (cbsPtr, len, ()) m Q _ =>
   ∃ (cbs : CBS) (R : Mem 64 → Prop), (Eq (cbs.At cbsPtr) ⋆ R) m ∧
     if len.toNat ≤ cbs.len.toNat then
       ∀ m', (Eq (({ data := cbs.data + len, len := cbs.len - len } : CBS).At cbsPtr) ⋆ R) m' →
         Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU8Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU8Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 8) (R : Mem 64 → Prop), bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i8) outPtr out0 ⋆ R) m ∧
     if h : 1 ≤ bs.length then
@@ -399,7 +379,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU16Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU16Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 16) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i16) outPtr out0 ⋆ R) m ∧
@@ -409,7 +389,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ cell (t := i16) outPtr (BitVec.ofNat 16 v) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU24Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU24Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr out0 ⋆ R) m ∧
@@ -419,7 +399,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr (BitVec.ofNat 32 v) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU32Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU32Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr out0 ⋆ R) m ∧
@@ -430,7 +410,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr (BitVec.ofNat 32 v) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU64Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU64Spec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 64) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell64 outPtr out0 ⋆ R) m ∧
@@ -442,7 +422,8 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ cell64 outPtr (BitVec.ofNat 64 v) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetBytesSpec : Spec [i64, i64, i64] [i32] := fun (cbsPtr, outPtr, len, ()) m Q _ =>
+@[expose] public def cbsGetBytesSpec : Spec [i64, i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, len, ()) m Q _ =>
   ∃ (cbs out0 : CBS) (bs : List UInt8) (R : Mem 64 → Prop), bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (out0.At outPtr) ⋆ Eq (bs.At cbs.data) ⋆ R) m ∧
     if len.toNat ≤ bs.length then
@@ -451,7 +432,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsCopyBytesSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbsCopyBytesSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, outPtr, len, ()) m Q _ =>
     ∃ (cbs : CBS) (bs outBs : List UInt8) (R : Mem 64 → Prop),
       bs.length = cbs.len.toNat ∧ outBs.length = len.toNat ∧
@@ -462,7 +443,8 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
           Q (1#32, ()) m'
       else Q (0#32, ()) m
 
-@[expose] def cbsGetU8LenPrefixedSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU8LenPrefixedSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs out0 : CBS) (bs : List UInt8) (R : Mem 64 → Prop), bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (out0.At outPtr) ⋆ Eq (bs.At cbs.data) ⋆ R) m ∧
     if 1 ≤ bs.length ∧ 1 + (bs.getD 0 0).toNat ≤ bs.length then
@@ -473,7 +455,8 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU16LenPrefixedSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU16LenPrefixedSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs out0 : CBS) (bs : List UInt8) (R : Mem 64 → Prop), bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (out0.At outPtr) ⋆ Eq (bs.At cbs.data) ⋆ R) m ∧
     if 2 ≤ bs.length ∧ 2 + decodeU16BE (bs.getD 0 0) (bs.getD 1 0) ≤ bs.length then
@@ -484,7 +467,8 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsGetU24LenPrefixedSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+@[expose] public def cbsGetU24LenPrefixedSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs out0 : CBS) (bs : List UInt8) (R : Mem 64 → Prop), bs.length = cbs.len.toNat ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (out0.At outPtr) ⋆ Eq (bs.At cbs.data) ⋆ R) m ∧
     if 3 ≤ bs.length ∧
@@ -496,7 +480,7 @@ theorem bv32_or_xor_eq_zero_iff (diff : BitVec 32) (a b : UInt8) :
         Eq (bs.At cbs.data) ⋆ R) m' → Q (1#32, ()) m'
     else Q (0#32, ()) m
 
-@[expose] def cbsMemEqualSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbsMemEqualSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, dataPtr, len, ()) m Q _ =>
     ∃ (cbs : CBS) (bs dataBs : List UInt8) (R : Mem 64 → Prop),
       bs.length = cbs.len.toNat ∧ dataBs.length = len.toNat ∧
@@ -533,7 +517,7 @@ private theorem cbs_sub_lt {a d : BitVec 64} {k : Nat} (hk : k < 2 ^ 64)
     rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact hka
   rw [BitVec.lt_def, BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; omega
 
-private theorem cbs_step_lt {i lim : BitVec 64} (hlt : i < lim) :
+public theorem cbs_step_lt {i lim : BitVec 64} (hlt : i < lim) :
     i.toNat < lim.toNat ∧ (i + 1).toNat = i.toNat + 1 ∧ (i + 1).toNat ≤ lim.toNat ∧
     lim.toNat - (i + 1).toNat < lim.toNat - i.toNat := by
   have hlim := lim.isLt; rw [BitVec.lt_def] at hlt
@@ -541,29 +525,29 @@ private theorem cbs_step_lt {i lim : BitVec 64} (hlt : i < lim) :
     rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   exact ⟨hlt, hi1, by rw [hi1]; omega, by rw [hi1]; omega⟩
 
-private theorem cbs_eq_of_le_not_lt {i lim : BitVec 64} (hle : i.toNat ≤ lim.toNat)
+public theorem cbs_eq_of_le_not_lt {i lim : BitVec 64} (hle : i.toNat ≤ lim.toNat)
     (hnlt : ¬ (i < lim)) : i.toNat = lim.toNat := by
   rw [BitVec.lt_def] at hnlt; omega
 
-theorem CBS_init_wp (Γ : Env) :
+public theorem CBS_init_wp (Γ : Env) :
     ∀ a m Q X, cbsInitSpec a m Q X → Func.wp Γ CBS_init_body a m Q X := by
   rintro ⟨cbsPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨cbs0, R, hm, hQ⟩
   unfold Func.wp CBS_init_body
   sym => fsteps; framecalc
 
-theorem CBS_data_wp (Γ : Env) :
+public theorem CBS_data_wp (Γ : Env) :
     ∀ a m Q X, cbsDataSpec a m Q X → Func.wp Γ CBS_data_body a m Q X := by
   rintro ⟨cbsPtr, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hQ⟩
   unfold Func.wp CBS_data_body
   sym => fsteps
 
-theorem CBS_len_wp (Γ : Env) :
+public theorem CBS_len_wp (Γ : Env) :
     ∀ a m Q X, cbsLenSpec a m Q X → Func.wp Γ CBS_len_body a m Q X := by
   rintro ⟨cbsPtr, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hQ⟩
   unfold Func.wp CBS_len_body
   sym => fsteps
 
-theorem CBS_skip_wp (Γ : Env) :
+public theorem CBS_skip_wp (Γ : Env) :
     ∀ a m Q X, cbsSkipSpec a m Q X → Func.wp Γ CBS_skip_body a m Q X := by
   rintro ⟨cbsPtr, len, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hpost⟩
   unfold Func.wp CBS_skip_body
@@ -580,7 +564,7 @@ theorem CBS_skip_wp (Γ : Env) :
     have hbv : cbs.len < len := cbs_lt hle
     sym => fsteps
 
-theorem CBS_get_u8_wp (Γ : Env) :
+public theorem CBS_get_u8_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU8Spec a m Q X → Func.wp Γ CBS_get_u8_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_u8_body
@@ -602,7 +586,7 @@ theorem CBS_get_u8_wp (Γ : Env) :
           [List.take_succ_cons, List.take_zero, FC.ofInt_ofBytes_singleton] at *
         framecalc
 
-theorem CBS_get_u16_wp (Γ : Env) :
+public theorem CBS_get_u16_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU16Spec a m Q X → Func.wp Γ CBS_get_u16_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_u16_body
@@ -624,7 +608,7 @@ theorem CBS_get_u16_wp (Γ : Env) :
             List.take_succ_cons, List.take_zero, FC.ofInt_ofBytes_singleton] at *
           rw [← decodeU16BE_bv16]; framecalc
 
-theorem CBS_get_u24_wp (Γ : Env) :
+public theorem CBS_get_u24_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU24Spec a m Q X → Func.wp Γ CBS_get_u24_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_u24_body
@@ -647,7 +631,7 @@ theorem CBS_get_u24_wp (Γ : Env) :
             List.take_succ_cons, List.take_zero, FC.ofInt_ofBytes_singleton] at *
           rw [← decodeU24BE_bv32]; framecalc
 
-theorem CBS_get_u32_wp (Γ : Env) :
+public theorem CBS_get_u32_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU32Spec a m Q X → Func.wp Γ CBS_get_u32_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_u32_body
@@ -671,7 +655,7 @@ theorem CBS_get_u32_wp (Γ : Env) :
             List.take_succ_cons, List.take_zero, FC.ofInt_ofBytes_singleton] at *
           rw [← decodeU32BE_bv32]; framecalc
 
-theorem CBS_get_u64_wp (Γ : Env) :
+public theorem CBS_get_u64_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU64Spec a m Q X → Func.wp Γ CBS_get_u64_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_u64_body
@@ -700,7 +684,7 @@ theorem CBS_get_u64_wp (Γ : Env) :
             List.take_succ_cons, List.take_zero, FC.ofInt_ofBytes_singleton] at *
           rw [← decodeU64BE_bv64]; framecalc
 
-theorem CBS_get_bytes_wp (Γ : Env) :
+public theorem CBS_get_bytes_wp (Γ : Env) :
     ∀ a m Q X, cbsGetBytesSpec a m Q X → Func.wp Γ CBS_get_bytes_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
   unfold Func.wp CBS_get_bytes_body
@@ -717,7 +701,7 @@ theorem CBS_get_bytes_wp (Γ : Env) :
     have hbv : cbs.len < len := cbs_lt (hlen ▸ hle)
     sym => fsteps
 
-theorem CBS_copy_bytes_wp (Γ : Env) :
+public theorem CBS_copy_bytes_wp (Γ : Env) :
     ∀ a m Q X, cbsCopyBytesSpec a m Q X → Func.wp Γ CBS_copy_bytes_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, bs, outBs, R, hlenBs, hlenOut, hm, hpost⟩
   unfold Func.wp CBS_copy_bytes_body
@@ -793,7 +777,7 @@ theorem CBS_copy_bytes_wp (Γ : Env) :
     have hbv : cbs.len < len := cbs_lt (hlenBs ▸ hle)
     sym => fsteps
 
-theorem CBS_get_u8_length_prefixed_wp (Γ : Env) :
+public theorem CBS_get_u8_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU8LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u8_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
@@ -829,7 +813,7 @@ theorem CBS_get_u8_length_prefixed_wp (Γ : Env) :
         cbs_sub_lt (by decide) (by omega) (by omega)
       rw [hsplit] at hm; sym => fsteps
 
-theorem CBS_get_u16_length_prefixed_wp (Γ : Env) :
+public theorem CBS_get_u16_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU16LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u16_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
@@ -871,7 +855,7 @@ theorem CBS_get_u16_length_prefixed_wp (Γ : Env) :
           rw [hdec]; exact cbs_sub_lt (by decide) (by omega) (by omega)
         rw [hsplit] at hm; sym => fsteps
 
-theorem CBS_get_u24_length_prefixed_wp (Γ : Env) :
+public theorem CBS_get_u24_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU24LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u24_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
@@ -916,7 +900,7 @@ theorem CBS_get_u24_length_prefixed_wp (Γ : Env) :
           rw [hdec]; exact cbs_sub_lt (by decide) (by omega) (by omega)
         rw [hsplit] at hm; sym => fsteps
 
-theorem CBS_mem_equal_wp (Γ : Env) :
+public theorem CBS_mem_equal_wp (Γ : Env) :
     ∀ a m Q X, cbsMemEqualSpec a m Q X → Func.wp Γ CBS_mem_equal_body a m Q X := by
   rintro ⟨cbsPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨cbs, bs, dataBs, R, hlenBs, hlenData, hm, hpost⟩
   unfold Func.wp CBS_mem_equal_body
@@ -982,7 +966,5 @@ theorem CBS_mem_equal_wp (Γ : Env) :
       rw [← hlenBs, ← hlenData, heq]
     rw [ite_eq_right hne] at hpost
     sym => fsteps
-
-end
 
 end LeanQbe.T.Examples.Crypto.CbsCbb
