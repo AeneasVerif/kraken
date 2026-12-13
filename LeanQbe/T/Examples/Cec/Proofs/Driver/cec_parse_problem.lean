@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -285,7 +286,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
           bytesMem s.prob_ptr probBs ⋆ R) =
         (cecCtxMem s.work_base { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } ⋆
           bytesMem (s.work_base + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
-          (bytesMem s.prob_ptr probBs ⋆ R)) by ac_rfl] at hm'
+          (bytesMem s.prob_ptr probBs ⋆ R)) by sep_perm] at hm'
     obtain ⟨rawW, hrl, hrm⟩ := cecCtx_tail_collapse hcap hm'
     exact hQ false { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } bDummy m'
       (fun h => by cases h)
@@ -386,7 +387,7 @@ public theorem cec_parse_problem_wp (Γ : Env)
           bytesMem s.prob_ptr probBs ⋆ R) =
         (cecCtxMem s.work_base { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } ⋆
           bytesMem (s.work_base + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
-          (bytesMem s.prob_ptr probBs ⋆ R)) by ac_rfl] at hm'
+          (bytesMem s.prob_ptr probBs ⋆ R)) by sep_perm] at hm'
     obtain ⟨rawW, hrl, hrm⟩ := cecCtx_tail_collapse hcap hm'
     exact hQ false { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } bDummy m'
       (fun h => by cases h)

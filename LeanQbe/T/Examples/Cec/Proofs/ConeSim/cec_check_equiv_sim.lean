@@ -27,6 +27,7 @@ Proves `cec_check_equiv_sim_wp` against `cecCheckEquivSimSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -41,11 +42,6 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Spec.ConeSim
 open LeanQbe.T.Examples.Cec.Src.ConeSim
 open LeanQbe.T.Examples.Cec.Proofs.Common
-
-private theorem bv32_add1_lt_sim {c n : BitVec 32} (h : c.toNat < n.toNat) :
-    (c + 1).toNat = c.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
 
 private theorem bv32_eq_one_of_le1_ne0 {f : BitVec 32} (hle : f.toNat ≤ 1) (hne : ¬ f = 0#32) :
     f = 1#32 := by
@@ -138,9 +134,6 @@ private def simClearRest (s : CecCtxState) (newW : List (BitVec 64))
       (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
     array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R
 
-private theorem cs_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem sim_pack_clear {s s1 : CecCtxState}
     (h : s1 = { s with hints_pos := s1.hints_pos })
     {newW : List (BitVec 64)} {n2l l2n cone lits sub : List (BitVec 32)}
@@ -154,7 +147,7 @@ private theorem sim_pack_clear {s s1 : CecCtxState}
   unfold simClearRest
   rw [show s1.node_to_local = s.node_to_local by rw [h],
     show s1.local_to_node = s.local_to_node by rw [h]]
-  exact cs_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem sim_unpack_clear {s s1 : CecCtxState}
     (h : s1 = { s with hints_pos := s1.hints_pos })
@@ -169,7 +162,7 @@ private theorem sim_unpack_clear {s s1 : CecCtxState}
   unfold simClearRest at hm
   rw [show s1.node_to_local = s.node_to_local by rw [h],
     show s1.local_to_node = s.local_to_node by rw [h]] at hm
-  exact cs_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private def simChunkRest (s : CecCtxState) (l2n lits sub : List (BitVec 32))
     (hintsBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -193,7 +186,7 @@ private theorem sim_pack_chunk {s s1 : CecCtxState}
     show s1.node_to_local = s.node_to_local by rw [h],
     show s1.cone_buf = s.cone_buf by rw [h],
     show s1.dimacs_buf = s.dimacs_buf by rw [h]]
-  exact cs_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem sim_unpack_chunk {s s1 : CecCtxState}
     (h : s1 = { s with hints_pos := s1.hints_pos })
@@ -210,7 +203,7 @@ private theorem sim_unpack_chunk {s s1 : CecCtxState}
     show s1.node_to_local = s.node_to_local by rw [h],
     show s1.cone_buf = s.cone_buf by rw [h],
     show s1.dimacs_buf = s.dimacs_buf by rw [h]] at hm
-  exact cs_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private def simOtherMem (s : CecCtxState) (newW : List (BitVec 64))
     (n2l l2n cone lits : List (BitVec 32)) (dimBs hintsBs : List UInt8)
@@ -433,10 +426,10 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     sym =>
                       fsteps
                       · tactic =>
-                          rw [bv32_add1_lt_sim hcLt]
+                          rw [cec_bv32_add1_lt hcLt]
                           exact Nat.sub_succ_lt_self nChunks.toNat c.toNat hcLt
                       · tactic =>
-                          have hc1 : (c + 1).toNat = c.toNat + 1 := bv32_add1_lt_sim hcLt
+                          have hc1 : (c + 1).toNat = c.toNat + 1 := cec_bv32_add1_lt hcLt
                           refine ⟨dimBs', by rw [hc1]; exact Nat.succ_le_of_lt hcLt, hbufs', ?_,
                             hm'_sat⟩
                           rw [hc1]
@@ -477,7 +470,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (coneSatMem s1 newW n2l' l2n1 cone1 lits dimBsL ⋆
                           bytesMem s.hints_ptr hintsBs ⋆ R)) m' := by
                       have hTmp := sim_unpack_clear hs1Eq hm'
-                      exact cs_sep_of_eq hTmp (by ac_rfl)
+                      fperm hTmp
                     clear hm'
                     sym =>
                       fsteps
@@ -495,7 +488,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         have hm_ret : (coneSatMem s1 newW n2l' l2n1 cone1 lits dimBsL ⋆
                             array (t := i32) s.subst (sub.set target.toNat rwLit) ⋆
                             bytesMem s.hints_ptr hintsBs ⋆ R) m_f :=
-                          cs_sep_of_eq hm_f (by ac_rfl)
+                          sep_cast hm_f (by sep_perm)
                         exact hQ true s1 (sub.set target.toNat rwLit) n2l' l2n1 cone1 dimBsL m_f
                           hs1Eq hs1_subInv' hs1_sok' (by rwa [← hs1_nc]) hbufsL hstr1 hm_ret
                           (fun _ => ⟨htGt, htLt, hcut, hflg, hsim.2.2.2.2.1⟩)))
@@ -526,7 +519,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
   have hm_at : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ array (t := i32) s.subst sub ⋆
       simOtherMem s newW n2l l2n cone lits dimBs hintsBs R) m := by
     unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm; unfold simOtherMem
-    exact cs_sep_of_eq hm (by ac_rfl)
+    fperm hm
   clear hm
   unfold Func.wp cec_check_equiv_sim_body
   sym =>
@@ -554,7 +547,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
         refine wp_load_array (t := i32) (base := s.subst) (xs := sub) (i := target.toNat)
           (R := Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
             simOtherMem s newW n2l l2n cone lits dimBs hintsBs R)
-          (by decide) ?_ htSub (cs_sep_of_eq hm_at (by ac_rfl)) ?_
+          (by decide) ?_ htSub (sep_cast hm_at (by sep_perm)) ?_
         · dsimp only [Arg.val]
           rw [show (4 : BitVec 64) = BitVec.ofNat 64 4 from rfl, c0_u32_mul_ofNat]
           rfl
@@ -577,7 +570,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                       (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
                     array (t := i32) s.subst sub ⋆ R)) m := by
                 rw [cecCtxMem_eq_At]; unfold simOtherMem at hm_at
-                exact cs_sep_of_eq hm_at (by ac_rfl)
+                fperm hm_at
               sym =>
                 fsteps
                 tactic =>
@@ -602,7 +595,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                       array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R) m1 := by
                     rw [coneSatMem_eq_of_hints_pos hs1Eq]
                     dsimp only [i32] at hm1 ⊢
-                    exact cs_sep_of_eq hm1 (by ac_rfl)
+                    fperm hm1
                   sym =>
                     fsteps
                     · tactic =>
@@ -616,7 +609,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                             simN2lRest s newW l2n1 cone1 lits sub dimBs hintsBs R) m1 := by
                           rw [coneSatMem_eq_of_hints_pos hs1Eq, cecCtxMem_eq_At] at hm1_sat
                           rw [show s1.node_to_local = s.node_to_local by rw [hs1Eq]]
-                          unfold simN2lRest; exact cs_sep_of_eq hm1_sat (by ac_rfl)
+                          unfold simN2lRest; fperm hm1_sat
                         clear hm1 hm1_sat
                         sym =>
                           fsteps_nogrp
@@ -639,7 +632,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                                     rw [hs1Eq]] at hm1_at
                                   unfold simN2lRest at hm1_at
                                   dsimp only [i32] at hm1_at ⊢
-                                  exact cs_sep_of_eq hm1_at (by ac_rfl)
+                                  fperm hm1_at
                                 exact ⟨s1, n2l1, l2n1, _, hpm1, sim_pack_clear hs1Eq hm1_back,
                                   fun n2l' m' _ hm' => by
                                     sym =>
@@ -690,7 +683,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                                           at hm1_at
                                         unfold simN2lRest at hm1_at
                                         dsimp only [i32] at hm1_at ⊢
-                                        exact cs_sep_of_eq hm1_at (by ac_rfl)
+                                        fperm hm1_at
                                       exact wp_sim_chunks_tail hChunk hClear target refLit flags
                                         nCut nCone lhs rwLit nv s s1 newW sub n2l1 l2n1 cone1 lits
                                         dimBs hintsBs orig ng R m1 htGt htLt hcut hnvBound hdimNeed
@@ -717,7 +710,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                     refine ⟨sub, w,
                       Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
                         simOtherMem s newW n2l l2n cone lits dimBs hintsBs R,
-                      hrefSub, hw, cs_sep_of_eq hm_at (by ac_rfl), ?_⟩
+                      hrefSub, hw, sep_cast hm_at (by sep_perm), ?_⟩
                     have hrwNat : ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=
                       bv32_xor_and1_ushr1_lt_sim hwBd
                     have hfl1 : flags = 1#32 := ‹flags = 1#32›

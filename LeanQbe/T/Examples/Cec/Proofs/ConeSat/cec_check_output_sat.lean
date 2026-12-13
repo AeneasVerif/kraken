@@ -27,6 +27,7 @@ Proves `cec_check_output_sat_wp` (`Γ`-parametric `Func.wp` soundness for `cec_c
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -43,9 +44,6 @@ open LeanQbe.T.Examples.Cec.Src.ConeSat
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Pure Layout & Equivalence Helpers -/
-
-private theorem cos_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private theorem layout_dimacs_lt {s : CecCtxState} {b : CecBufs} (hlay : CecLayoutInv s b) :
     s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 := by
@@ -258,13 +256,13 @@ private theorem fold_refute_miter_equiv {orig ng ng1 : Aig} {s : CecCtxState}
       ← substLit_eval hsok p.2 hp2_lt h2cur ρ]
   exact hng_eq
 
-c0_subexpr! checkOutputPostFoldExpr from cec_check_output_sat_body at
+private c0_subexpr! checkOutputPostFoldExpr from cec_check_output_sat_body at
   [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
   , callSkip 1 ]
 
-c0_subexpr! checkOutputPostReadConeExpr from cec_check_output_sat_body at
+private c0_subexpr! checkOutputPostReadConeExpr from cec_check_output_sat_body at
   [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
@@ -365,7 +363,7 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s3.hints_ptr by rw [hs3_eq_s]]
       unfold coneSatMem at hm3_s3 ⊢
       dsimp only [b3]
-      exact cos_sep_of_eq hm3_s3 (by ac_rfl)
+      fperm hm3_s3
     simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and, wp_ret]
     exact hQ false s3 b3 ng1 m3 hmod3 hsok3 hstr3 hs3_eq_s hm3_ret
       (fun h => False.elim (Bool.noConfusion h)) (fun _ => by rw [hs3_eq, hs2_outok])
@@ -386,7 +384,7 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       unfold coneSatMem at hm3_s3
       rw [cecCtxMem_eq_At] at hm3_s3
       dsimp only [R3_tail]
-      exact cos_sep_of_eq hm3_s3 (by ac_rfl)
+      fperm hm3_s3
     clear hm3_s3
     simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
     sym =>
@@ -410,7 +408,7 @@ private theorem check_output_post_readCone_wp (Γ : Env)
           rw [show s4.work_base = s0.work_base by rw [hs4_eq_s], cecCtxMem_eq_At]
           rw [show (toCecCtx s4).At s0.work_base = (toCecCtx s4).toBytes.At s0.work_base from rfl]
           dsimp only [s4, b3, R3_tail] at hm4 ⊢
-          exact cos_sep_of_eq hm4 (by ac_rfl)
+          fperm hm4
         have hmeq : MiterEquiv ⟨orig, outs⟩ :=
           fold_refute_miter_equiv hmod0.2.1 hmod0.2.2.2.2.2.1 hsok0 hcur0 hacc_eval (href_ok rfl)
         have hcb4 : ConeBufValid s4.n_pi.toNat s4.new_len.toNat nCone.toNat b3.cone := by
@@ -483,7 +481,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
         have hm1_ret : (cecArenaMem s1 b1 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m1 := by
           rw [show s0.hints_ptr = s1.hints_ptr by rw [hs1_eq]]
           unfold cecArenaMem
-          exact cos_sep_of_eq hm1 (by ac_rfl)
+          fperm hm1
         exact hQ false s1 b1 ng1 m1 hmod1 hsok1 hstr1
           (by rw [hs1_eq]) hm1_ret (fun h => False.elim (Bool.noConfusion h))
           (fun _ => hs1_outok)
@@ -502,7 +500,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
               cecSubWorkMem s1.sub_work (s1.work_end.toNat - s1.sub_work.toNat)
                 (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆ R)) m1 := by
           rw [← hs1_wb]
-          exact cos_sep_of_eq hm1 (by ac_rfl)
+          fperm hm1
         clear hm1
         refine LeanQbe.T.wp_call_of_spec _ _ (hReadCone _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
@@ -534,7 +532,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
             dsimp only [b2]
             rw [hs2_eq'] at hm2 ⊢
             dsimp only at hm2 ⊢
-            exact cos_sep_of_eq hm2 (by ac_rfl)
+            fperm hm2
           simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and,
             wp_ret]
           exact hQ false s2 b2 ng1 m2 hmod2 hsok2 hstr2 hs2_eq_s hm2_ret
@@ -572,7 +570,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
             dsimp only [b2]
             rw [hs2_eq'] at hm2 ⊢
             dsimp only at hm2 ⊢
-            exact cos_sep_of_eq hm2 (by ac_rfl)
+            fperm hm2
           have hcbv2 : ConeBufValid s2.n_pi.toNat s2.new_len.toNat nCone.toNat b2.cone := by
             rw [hs2_eq']; exact hread2.2.2.1
           simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
@@ -608,7 +606,7 @@ public theorem cec_check_output_sat_wp (Γ : Env)
     unfold cecArenaMem at hm'
     rw [cecCtxMem_eq_At] at hm'
     dsimp only [Rctx]
-    exact cos_sep_of_eq hm' (by ac_rfl)
+    fperm hm'
   unfold Func.wp cec_check_output_sat_body
   sym =>
     fsteps
@@ -635,7 +633,7 @@ public theorem cec_check_output_sat_wp (Γ : Env)
                 (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
               (bytesMem s.hints_ptr hintsBs ⋆ R))) m := by
           unfold cecArenaMem at hm
-          exact cos_sep_of_eq hm (by ac_rfl)
+          fperm hm
         clear hm hm_at Rctx
         refine LeanQbe.T.wp_call_of_spec _ _ (hFold _ _ _ _ ?_)
         dsimp only [vals, Arg.val]

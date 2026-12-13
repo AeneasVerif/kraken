@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -68,9 +69,6 @@ private def cecFullNonCtx (s : CecCtxState) (b : CecBufs) (probBs hintsBs : List
       (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
     bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆ E ⋆ R
 
-private theorem ehh_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem cecFullMem_split_ctx {cxPtr : BitVec 64} {s : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {E R : Mem 64 → Prop} {m : Mem 64}
     (hcx : cxPtr = s.work_base) (hm : (cecFullMem s b probBs hintsBs ⋆ E ⋆ R) m) :
@@ -78,7 +76,7 @@ private theorem cecFullMem_split_ctx {cxPtr : BitVec 64} {s : CecCtxState} {b : 
   unfold cecFullMem cecArenaMem at hm
   rw [← hcx, cecCtxMem_eq_At] at hm
   unfold cecFullNonCtx
-  exact ehh_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem cecFullMem_join_ctx_eq {cxPtr : BitVec 64} {s s' : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {E R : Mem 64 → Prop} {m : Mem 64}
@@ -91,7 +89,7 @@ private theorem cecFullMem_join_ctx_eq {cxPtr : BitVec 64} {s s' : CecCtxState} 
   unfold cecFullNonCtx at hm
   rw [hs, ← hcx] at hm ⊢
   rw [cecCtxMem_eq_At]
-  exact ehh_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem hyb_s_eq_s2_upd {s s2 : CecCtxState}
     (hs20 : { s with hints_pos := s2.hints_pos } = s2) :
@@ -147,7 +145,7 @@ private theorem wp_hint_u32_exec_hyb {Γ : Env}
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_initTables, ← hcx] at hm
     unfold cecFullNonHints
-    exact ehh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
         4 ≤ s.hints_end.toNat - s.hints_pos.toNat
     · simp only [hrem]
@@ -162,7 +160,7 @@ private theorem wp_hint_u32_exec_hyb {Γ : Env}
         unfold cecFullNonHints at hm'
         have hw' : s'.work_base = cxPtr := hcx.symm
         rw [hw']
-        exact ehh_sep_of_eq hm' (by ac_rfl)
+        fperm hm'
       exact hOk _ s' m' rfl hex' hmFull'
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
@@ -233,13 +231,13 @@ public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
                           refine ⟨s2, b, probBs, hintsBs, orig, ng, outs,
                             cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R,
                             hcx2, hex2, hne, ?_, ?_⟩
-                          · rw [hvm2] at *; exact ehh_sep_of_eq hm2 (by ac_rfl)
+                          · rw [hvm2] at *; fperm hm2
                           · intro ok s3 b3 ng3 m3 hex3 hs3 hm3
                             sym =>
                               fsteps
                               ftactic =>
                                 exact hQ ok s3 b3 ng3 m3 hex3 (hyb_fields_trans hs20 hs3)
-                                  (ehh_sep_of_eq hm3 (by ac_rfl))
+                                  (sep_cast hm3 (by sep_perm))
                       · ftactic =>
                           apply wp_call_of_spec
                           apply hArtCutAux

@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -47,11 +48,6 @@ private theorem list_take_set_ge {α : Type _} (xs : List α) {n i : Nat} (v : �
       List.getElem?_set_ne (by omega)]
   · simp [List.getElem?_take, hk]
 
-private theorem bv32_add1_lt_ra {x n : BitVec 32} (h : x.toNat < n.toNat) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
 private theorem ra_aig_fit {n : Nat} (h : n < 2 ^ 31) : 8 * n ≤ 2 ^ 64 := by omega
 
 private theorem ra_div2_lt {r nvL : BitVec 32} (h : ¬ nvL.toNat ≤ (r >>> 1).toNat) :
@@ -71,13 +67,7 @@ private theorem ra_nv_add1 {nvL nv i : BitVec 32} (hnvEq : nvL.toNat = nv.toNat 
   rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt hfit]
   omega
 
-private theorem ra_lt_prev {k i : Nat} (h1 : k < i + 1) (h2 : k ≠ i) : k < i := by omega
 private theorem ra_add_ne {nv k i : Nat} (h : k ≠ i) : nv + k ≠ nv + i := by omega
-private theorem ra_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
-
-private theorem ra_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 /-- WP soundness proof for `cec_art_read_aux` against `cecArtReadAuxSpec`. -/
 public theorem cec_art_read_aux_wp (Γ : Env)
     (hHint : Γ.Has "cec_hint_u32" cecHintU32Spec) :
@@ -113,7 +103,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
             tactic =>
               refine ⟨s, aig, by simp, by simp, rfl, hstr, rfl, rfl,
                 fun _ hk => absurd hk (by simp), ?_⟩
-              exact ra_sep_of_eq hm (by ac_rfl))
+              fperm hm)
         (fun J (nvL, i, _ok, _r0, _r1, ()) ml
             ⟨sL, aigL, hiLe, hnvEq, hsEq, hstrL, haLenL, hpre, hdone, hml⟩ ih => by
           sym =>
@@ -126,7 +116,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                 refine ⟨sL, hintsBs, array64 aigPtr aigL ⋆ R,
                   hstrL.1, hstrL.2.2, ?_, ?_⟩
                 · rw [cecCtxMem_eq_At, hptrEq]
-                  exact ra_sep_of_eq hml (by ac_rfl)
+                  fperm hml
                 · by_cases hrem : sL.hints_pos.toNat ≤ sL.hints_end.toNat ∧
                       4 ≤ sL.hints_end.toNat - sL.hints_pos.toNat
                   · simp only [hrem]
@@ -148,7 +138,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                           refine hQ false 0#32 s1 aigL m1 hs1Eq hstr1 haLenL
                             (fun h => by cases h) ?_
                           rw [cecCtxMem_eq_At]
-                          exact ra_sep_of_eq hm1 (by ac_rfl)
+                          fperm hm1
                       · tactic =>
                           have hr0Bd : r0.toNat / 2 < nvL.toNat := ra_div2_lt ‹_›
                           apply wp_call_of_spec; apply hHint
@@ -157,7 +147,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                           refine ⟨s1, hintsBs, array64 aigPtr aigL ⋆ R,
                             hstr1.1, hstr1.2.2, ?_, ?_⟩
                           · rw [cecCtxMem_eq_At, hptr1Eq]
-                            exact ra_sep_of_eq hm1 (by ac_rfl)
+                            fperm hm1
                           · by_cases hrem1 : s1.hints_pos.toNat ≤ s1.hints_end.toNat ∧
                                 4 ≤ s1.hints_end.toNat - s1.hints_pos.toNat
                             · simp only [hrem1]
@@ -178,14 +168,14 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                               have ⟨hnvLt, hnvFit, hi1Le, hdec, hnvGe⟩ :=
                                 ra_step_bounds hiLt hnvEq (Nat.le_of_eq haLen.symm) haLenL
                                   (haLen.symm ▸ haigBd)
-                              have hi1 : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt_ra hiLt
+                              have hi1 : (i + 1#32).toNat = i.toNat + 1 := cec_bv32_add1_lit_lt hiLt
                               sym =>
                                 fsteps
                                 · tactic =>
                                     refine hQ false 0#32 s2 aigL m2 hs2Eq hstr2 haLenL
                                       (fun h => by cases h) ?_
                                     rw [cecCtxMem_eq_At]
-                                    exact ra_sep_of_eq hm2 (by ac_rfl)
+                                    fperm hm2
                                 · tactic =>
                                     rw [show (i + 1).toNat = i.toNat + 1 from hi1]
                                     exact hdec
@@ -215,7 +205,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                                         exact ⟨hr0Bd, hr1Bd⟩
                                       · rw [List.getElem?_set_ne
                                           (hnvEq.symm ▸ ra_add_ne (Ne.symm hki))]
-                                        exact hdone k (ra_lt_prev hk hki)
+                                        exact hdone k (cec_lt_of_lt_succ_ne hk hki)
                                     · clear hr0Def hr1Def
                                       subst_vars
                                       framecalc
@@ -226,7 +216,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                                   refine hQ false 0#32 s1 aigL m1 hs1Eq hstr1 haLenL
                                     (fun h => by cases h) ?_
                                   rw [cecCtxMem_eq_At]
-                                  exact ra_sep_of_eq hm1 (by ac_rfl)
+                                  fperm hm1
                   · simp only [hrem, ↓reduceIte]
                     sym =>
                       fsteps
@@ -234,13 +224,13 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                         refine hQ false 0#32 sL aigL ml hsEq hstrL haLenL
                           (fun h => by cases h) ?_
                         rw [cecCtxMem_eq_At]
-                        exact ra_sep_of_eq hml (by ac_rfl)
+                        fperm hml
             · tactic =>
                 have hiEq : i.toNat = nAux.toNat :=
-                  ra_eq_of_le_not_lt hiLe ‹¬ i.toNat < nAux.toNat›
+                  cec_eq_of_le_not_lt hiLe ‹¬ i.toNat < nAux.toNat›
                 refine hQ true nvL sL aigL ml hsEq hstrL haLenL
                   (fun _ => ⟨hiEq ▸ hnvEq, hpre, fun k hk => hdone k (hiEq.symm ▸ hk)⟩) ?_
                 rw [cecCtxMem_eq_At]
-                exact ra_sep_of_eq hml (by ac_rfl))
+                fperm hml)
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

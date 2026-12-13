@@ -6,10 +6,10 @@ module
 
 public import LeanQbe.T.Std.Containers.Src.BitSet
 public import LeanQbe.T.Std.Containers.Spec.BitSet
-public import LeanQbe.T.Std.Containers.Proofs.BitSetBase
+import LeanQbe.T.Std.Containers.Proofs.BitSetBase
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
+import LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -33,6 +33,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -48,6 +49,7 @@ local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.
 open LeanQbe.T.Std.Containers.Spec.BitSet
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
+
 
 /-! ## 1. `exec` Loop Prefix Invariants & Word-Tail Frame Helpers -/
 
@@ -102,7 +104,7 @@ private theorem bitSet_at_word_tail_elim {pBs w1 : BitVec 64} {bs : List Bool}
     (region pBs 24 ⋆ region w1 32 ⋆ R) m := by
   have hm' : (BitSet.At pBs w1 bs ⋆
       (region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
-        (32 - 8 * numWords bs.length) ⋆ R)) m := sep_cast hm (by ac_rfl)
+        (32 - 8 * numWords bs.length) ⋆ R)) m := sep_cast hm (by sep_perm)
   obtain ⟨_, ws, hmatch, hm0⟩ := bitSet_at_elim hm'
   have hnw : ws.length = numWords bs.length := hmatch.2.1
   have hnw4 := numWords_le4_of_le256 hlen
@@ -134,9 +136,9 @@ private theorem region32_split_init {pBs w1 : BitVec 64} {nb : Nat} (hnb : nb �
       (bytes pBs hdr ⋆ array (t := i64) w1 ws ⋆
         region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆ R) m := by
   have hnw4 := numWords_le4_of_le256 hnb
-  have hm0 : (region pBs 24 ⋆ (region w1 32 ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm0 : (region pBs 24 ⋆ (region w1 32 ⋆ R)) m := sep_cast hm (by sep_perm)
   obtain ⟨hdr, hhdr, hm1⟩ := region_to_bytes_frame hm0
-  have hm2 : (region w1 32 ⋆ (bytes pBs hdr ⋆ R)) m := sep_cast hm1 (by ac_rfl)
+  have hm2 : (region w1 32 ⋆ (bytes pBs hdr ⋆ R)) m := sep_cast hm1 (by sep_perm)
   rw [region_split_eq (a := w1) (n := 32) (n1 := 8 * numWords nb)
     (n2 := 32 - 8 * numWords nb) (by omega) (by decide)] at hm2
   have hm2' : (region w1 (8 * numWords nb) ⋆
@@ -217,7 +219,7 @@ private theorem c0_bitset_exec_step_wp (Γ : Env)
       (32 - 8 * numWords bs1.length) ⋆
     region (w2 + BitVec.ofNat 64 (8 * numWords bs2.length)) (32 - 8 * numWords bs2.length) ⋆ R
   have hm1 : (BitSet.At pBs1 w1 bs1 ⋆ R1) m := by
-    dsimp only [bitsetAtPair] at hm; exact sep_cast hm (by dsimp only [R1]; ac_rfl)
+    dsimp only [bitsetAtPair] at hm; dsimp only [R1] at hm ⊢; fperm hm
   dsimp only [bitsetStepExpr]
   refine wp_opSwitch _ _ ?_ ?_
   · intro c br hmem hcode J' hJ'
@@ -229,42 +231,42 @@ private theorem c0_bitset_exec_step_wp (Γ : Env)
       repeat (first | rw [ite_eq_left (by decide)] at hQ | rw [ite_eq_right (by decide)] at hQ)
     · refine wp_opCall2 hSet ⟨w1, bs1, R1, hm1, fun m' hm' => ?_⟩
       simp only [bsSet_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
     · refine wp_opCall2 hClr ⟨w1, bs1, R1, hm1, fun m' hm' => ?_⟩
       simp only [bsClr_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
     · exact wp_opCall2 hTest ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
     · exact wp_opCall1 hCount ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
     · exact wp_opCall2 hNext ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
     · let R2 := BitSet.At pBs1 w1 bs1 ⋆ region (w1 + BitVec.ofNat 64 (8 * numWords bs1.length))
           (32 - 8 * numWords bs1.length) ⋆
         region (w2 + BitVec.ofNat 64 (8 * numWords bs2.length)) (32 - 8 * numWords bs2.length) ⋆ R
-      refine wp_opCall2 hSet ⟨w2, bs2, R2, sep_cast hm (by dsimp only [R2]; ac_rfl),
+      refine wp_opCall2 hSet ⟨w2, bs2, R2, sep_cast hm (by dsimp only [R2]; sep_perm),
         fun m' hm' => ?_⟩
       simp only [bsSet_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R2]; ac_rfl)))
+      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R2]; sep_perm)))
     · refine wp_opCall2 hUnion ⟨w1, w2, bs1, bs2, R12,
-        sep_cast hm (by dsimp only [R12]; ac_rfl), fun m' hm' => ?_⟩
+        sep_cast hm (by dsimp only [R12]; sep_perm), fun m' hm' => ?_⟩
       by_cases heql : bs1.length = bs2.length
       · simp only [beq_iff_eq.mpr heql, ↓reduceIte, bsUnion_length heql] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; ac_rfl)))
+        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
       · simp only [mt beq_iff_eq.mp heql, Bool.false_eq_true, ↓reduceIte] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; ac_rfl)))
+        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
     · refine wp_opCall2 hInter ⟨w1, w2, bs1, bs2, R12,
-        sep_cast hm (by dsimp only [R12]; ac_rfl), fun m' hm' => ?_⟩
+        sep_cast hm (by dsimp only [R12]; sep_perm), fun m' hm' => ?_⟩
       by_cases heql : bs1.length = bs2.length
       · simp only [beq_iff_eq.mpr heql, ↓reduceIte, bsInter_length heql] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; ac_rfl)))
+        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
       · simp only [mt beq_iff_eq.mp heql, Bool.false_eq_true, ↓reduceIte] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; ac_rfl)))
+        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
     · obtain ⟨_, ws1, hmMatch1, hm_sep⟩ := bitSet_at_elim hm1
       refine wp_opVoidCall1Const hClear ⟨w1, bs1.length, ws1, R1, by omega, hmMatch1.2.1, hm_sep,
         fun m' hm' => ?_⟩
       simp only [List.length_replicate] at hQ hm'
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
   · intro hne J' hJ'
     dsimp only [bitsetExecStep, bitsetAtPair] at hm hQ
     iterate 9
@@ -304,7 +306,7 @@ private theorem c0_bitset_exec_step_wp (Γ : Env)
             framecalc using hm2
 
 /-- WP proof for `c0_bitset_exec`. -/
-public theorem c0_bitset_exec_wp (Γ : Env)
+private theorem c0_bitset_exec_wp (Γ : Env)
     (hInit : Γ.Has "c0_bitset_init" c0BitSetInitSpec)
     (hClear : Γ.Has "c0_bitset_clear" c0BitSetClearSpec)
     (hTest : Γ.Has "c0_bitset_test" c0BitSetTestSpec)
@@ -416,7 +418,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
           framecalc using hm_regB
 
 /-- WP proof for `c0_bitset_fi6`. -/
-public theorem c0_bitset_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_bitset_exec" c0BitSetExecSpec) :
+private theorem c0_bitset_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_bitset_exec" c0BitSetExecSpec) :
     ∀ (xs : Tup Val c0_bitset_fi6.as) (m : Mem 64)
       (Q : Post c0_bitset_fi6.rs) (X : XPost),
     c0BitSetFi6Spec xs m Q X → Func.wp Γ c0_bitset_fi6.body xs m Q X :=

@@ -23,6 +23,7 @@ Proves `cec_clear_local_wp` (`Γ`-parametric `Func.wp` soundness for `cec_clear_
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 

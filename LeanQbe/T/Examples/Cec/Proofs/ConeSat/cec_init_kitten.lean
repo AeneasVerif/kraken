@@ -28,6 +28,7 @@ Proves `cec_init_kitten_wp` (`Γ`-parametric `Func.wp` soundness for `cec_init_k
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -46,7 +47,7 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Sub-expression extraction & helpers -/
 
-c0_subexpr! initKittenPostWsExpr from cec_init_kitten_body at
+private c0_subexpr! initKittenPostWsExpr from cec_init_kitten_body at
   [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF
   , letSkip 1, loadSkip 1
   , letSkip 3, storeSkip 1
@@ -61,9 +62,6 @@ c0_subexpr! initKittenPostWsExpr from cec_init_kitten_body at
   , letSkip 3, storeSkip 1
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, letSkip 1, loadSkip 1
   , callSkip 1 ]
-
-private theorem ik_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private def kInitCnf10 : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 49, 32, 48, 10]
@@ -234,9 +232,9 @@ private theorem wp_init_kitten_postWs (Γ : Env)
           Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
           bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) m := by
       rw [FC.eq_At_eq_bytes] at hm
-      exact ik_sep_of_eq hm (by ac_rfl)
+      fperm hm
     rw [h_hdr_slice] at hm_hdr
-    unfold ikPostWsRest; exact ik_sep_of_eq hm_hdr (by ac_rfl)
+    unfold ikPostWsRest; fperm hm_hdr
   have hm_unslice : ∀ {P : Mem 64 → Prop} {x},
       (bytes ((s.sub_work + 2304#64) + 928#64) (Int.toBytes 8 h.scratch_cap.toInt) ⋆
         P ⋆ ikPostWsRest s dimBs hdrExt h R) x →
@@ -252,7 +250,7 @@ private theorem wp_init_kitten_postWs (Γ : Env)
           ((s.work_end - s.sub_work).toNat - 3456) ⋆
         P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R) x := by
       rw [h_hdr_slice]
-      exact ik_sep_of_eq hx (by ac_rfl)
+      fperm hx
     have hx_hdr' : (Eq (h.At (s.sub_work + 2304#64)) ⋆
         bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
         region ((s.sub_work + 2304#64) + 1152#64)
@@ -263,7 +261,7 @@ private theorem wp_init_kitten_postWs (Γ : Env)
           region ((s.sub_work + 2304#64) + 1152#64)
             ((s.work_end - s.sub_work).toNat - 3456) ⋆
           P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) x :=
-      ik_sep_of_eq hx_hdr' (by ac_rfl)
+      sep_cast hx_hdr' (by sep_perm)
     have hx_a := bytes_to_bytesMem_frame (by decide : kInitCnf10.length ≤ 2 ^ 64) hx_b
     rw [hsub_toNat] at hx_a
     have hx_c : ((bytesMem s.dimacs_buf kInitCnf10 ⋆
@@ -271,11 +269,11 @@ private theorem wp_init_kitten_postWs (Γ : Env)
         ((array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
             region ((s.sub_work + 2304#64) + 1152#64)
               ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆ P ⋆ R)) x :=
-      ik_sep_of_eq hx_a (by ac_rfl)
+      sep_cast hx_a (by sep_perm)
     have hj := bytesMem_join (a := s.dimacs_buf) (p := s.dimacs_buf + 10#64)
       (xs := kInitCnf10) (ys := dimBs.drop 10) rfl
     rw [hj] at hx_c
-    exact ik_sep_of_eq hx_c (by ac_rfl)
+    fperm hx_c
   clear hm
   unfold initKittenPostWsExpr
   sym =>
@@ -291,11 +289,11 @@ private theorem wp_init_kitten_postWs (Γ : Env)
             rename_i m_ret hm_ret
             have hm_sw := hm_unslice
               (P := Eq ((((toCecCtx s).set_kitten_ok 0#32).set_kitten_max_v 0#32).toBytes.At cxPtr))
-              (x := m_ret) (ik_sep_of_eq hm_ret (by ac_rfl))
+              (x := m_ret) (sep_cast hm_ret (by sep_perm))
             have hm_raw := initWorkspace_to_cecSubWorkRaw (ik_min_3456 hmin_le)
               hsub_fit rfl hext hm_sw
             exact finish_init_kitten_fail Q cxPtr s (kInitCnf10 ++ dimBs.drop 10) R m_ret
-              hdim1 (ik_sep_of_eq hm_raw (by ac_rfl)) hQ
+              hdim1 (sep_cast hm_raw (by sep_perm)) hQ
         · tactic =>
             rename_i m_ret hm_ret
             have hmv_pos : 0 < kittenMaxVars h.scratch_cap.toNat := by
@@ -315,7 +313,7 @@ private theorem wp_init_kitten_postWs (Γ : Env)
                 (BitVec.setWidth 32
                   (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)))).set_kitten_ok
                 1#32).toBytes.At cxPtr))
-              (x := m_ret) (ik_sep_of_eq hm_ret (by ac_rfl))
+              (x := m_ret) (sep_cast hm_ret (by sep_perm))
             let mv32 : BitVec 32 := BitVec.ofNat 32 (kittenMaxVars h.scratch_cap.toNat)
             have hmv32_toNat : mv32.toNat = kittenMaxVars h.scratch_cap.toNat :=
               ik_mv32_toNat hmv_bd.2.2
@@ -353,7 +351,7 @@ private theorem wp_init_kitten_postWs (Γ : Env)
               rw [show s'.kitten_max_v.toNat =
                   kittenMaxVars h.scratch_cap.toNat from hmv32_toNat]
               rw [show (toCecCtx s').At cxPtr = (toCecCtx s').toBytes.At cxPtr from rfl]
-              exact ik_sep_of_eq hm_k (by ac_rfl)
+              fperm hm_k
             exact hQ true s' (kInitCnf10 ++ dimBs.drop 10) m_ret hs'_eq hdim1 hm3_ret
               (fun _ => ⟨rfl, by rw [hmv32_toNat]; exact hmv_pos⟩)
               (fun h => False.elim (Bool.noConfusion h))
@@ -369,7 +367,7 @@ public theorem cec_init_kitten_wp (Γ : Env)
     ⟨s, dimBs, R, hdim_lo, hdim_fit, hdim_len, hsubw_le, hkok0, hm, hQ⟩
   have hm_at : (Eq ((toCecCtx s).At cxPtr) ⋆ ikCtxRest s dimBs R) m := by
     rw [cecCtxMem_eq_At] at hm
-    unfold ikCtxRest; exact ik_sep_of_eq hm (by ac_rfl)
+    unfold ikCtxRest; fperm hm
   have ⟨hsub_toNat, hsub_fit, hsub_bound⟩ := ik_sub_facts hsubw_le
   unfold Func.wp cec_init_kitten_body
   sym =>
@@ -390,7 +388,7 @@ public theorem cec_init_kitten_wp (Γ : Env)
           rw [cecCtxMem_eq_At, hsp] at hm
           rw [show bytesMem s.dimacs_buf (dimBs.take 10) =
               array (t := i8) s.dimacs_buf ((dimBs.take 10).map UInt8.toBitVec) from rfl] at hm
-          exact ik_sep_of_eq hm (by ac_rfl)
+          fperm hm
         have htake_len : ((dimBs.take 10).map UInt8.toBitVec).length = 10 := by
           simp [List.length_take, Nat.min_eq_left h10_le]
         clear hm hm_at
@@ -421,7 +419,7 @@ public theorem cec_init_kitten_wp (Γ : Env)
                 (fun _ hr => cecSubWorkRaw_to_region hsub_fit hr) hx)
               apply bytesMem_to_bytes_frame (by decide : kInitCnf10.length ≤ 2 ^ 64)
               unfold ikWsRest
-              exact ik_sep_of_eq hm1 (by ac_rfl)
+              fperm hm1
             · intro m2 hm2 _
               have hm2_raw : (Eq ((toCecCtx s).At cxPtr) ⋆
                   (bytesMem s.dimacs_buf dimBs1 ⋆
@@ -439,13 +437,13 @@ public theorem cec_init_kitten_wp (Γ : Env)
                     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
                       cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m2 := by
                   unfold ikWsRest at h2b
-                  exact ik_sep_of_eq h2b (by ac_rfl)
+                  fperm h2b
                 have hj := bytesMem_join (a := s.dimacs_buf) (p := s.dimacs_buf + 10#64)
                   (xs := kInitCnf10) (ys := dimBs.drop 10) rfl
                 rw [hj] at h2c
                 dsimp only [dimBs1]
                 rw [show (toCecCtx s).At cxPtr = (toCecCtx s).toBytes.At cxPtr from rfl]
-                exact ik_sep_of_eq h2c (by ac_rfl)
+                fperm h2c
               clear hm2
               sym =>
                 fsteps
@@ -461,7 +459,7 @@ public theorem cec_init_kitten_wp (Γ : Env)
                     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
                       bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R))) m2 := by
                 unfold ikWsRest at hm2
-                exact ik_sep_of_eq hm2 (by ac_rfl)
+                fperm hm2
               exact wp_init_kitten_postWs Γ hMaxVars Q X cxPtr s dimBs R hdrExt h j rest m2
                 hmin_le hsub_fit hsub_bound hsub_toNat hdimBs1_len
                 hext hiwhok hm2_post hQ

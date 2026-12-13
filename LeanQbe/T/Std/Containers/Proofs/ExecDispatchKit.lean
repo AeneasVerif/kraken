@@ -32,6 +32,7 @@ precondition lemmas shared across `Proofs/{BitSet,RingBuf,BinaryHeap}`:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 
@@ -45,25 +46,6 @@ local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open scoped LeanQbe.T.FC
 
-private theorem edk_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem edk_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
-  rw [sep_assoc, edk_swap12 A B] at h; exact h
-
-private theorem edk_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rw [edk_swap12 B A, ← sep_assoc] at h; exact h
-
-private theorem edk_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
-  rwa [sep_assoc] at h
-
-private theorem edk_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rwa [← sep_assoc] at h
 
 /-! ## 1. Address, Arithmetic, Branch, & Post-Dispatch Call Combinators -/
 
@@ -257,7 +239,7 @@ public theorem opTmpPost_done {pTmp mult ret okRes tv : BitVec 64} {J J' : Cont 
     (hrc : ret ^^^ (tv * mult) = okRes)
     (hQ : ∀ mx tx, (St ⋆ cell64 pTmp tx ⋆ R) mx → J (okRes, ()) mx)
     (hm2 : (St ⋆ cell64 pTmp tv ⋆ R) m2) : P (ret, ()) m2 :=
-  hP (ret, ()) m2 tv (St ⋆ R) (edk_rot2 hm2) (hJ' _ _ (hrc ▸ hQ m2 tv hm2))
+  hP (ret, ()) m2 tv (St ⋆ R) (by fperm hm2) (hJ' _ _ (hrc ▸ hQ m2 tv hm2))
 
 /-! ## 2. Equality-Chain Opcode Switch Combinator -/
 
@@ -447,7 +429,7 @@ public theorem wp_containerWhile {Γ : Env} {Q : Post [i64]} {X : XPost} {S : Ty
         obtain ⟨h0, h1, hc_eq, ha_eq⟩ := hopPair oi hoi_lt
         have hm_step :
             (array64 opsPtr opWords ⋆ (StatePred (execPrefixGen s0 step ops oi).2 ⋆ Rloop)) ml := by
-          rw [array64_eq_array]; exact edk_rot2 hml
+          rw [array64_eq_array]; fperm hml
         refine wp_cmp_ult_jnz _ (exitE _) (fun _ => ?_) (fun hc => by
           dsimp only [Arg.val_var, Arg.val_imm] at hc; rw [hoi_to, hrem] at hc; omega)
         rw [wp_op_shl64, wp_op_mul64, wp_op_add64]; dsimp only [Arg.val_var, Arg.val_imm]
@@ -477,8 +459,8 @@ public theorem wp_containerWhile {Γ : Env} {Q : Post [i64]} {X : XPost} {S : Ty
                 (xs.fst + BitVec.ofNat 64 oi * 17 + 1) := by rw [hsucc, hres]; rfl
           rw [← hacc]; refine ih (oi + 1) mx (by omega) ⟨by omega, by rw [hsucc]; exact hm'⟩
         · refine hStep _ _ _ (array (t := i64) opsPtr opWords ⋆ Rloop) ml J2 hinv
-            (by rw [array64_eq_array] at hm_step; exact edk_rot2 (edk_assoc_l hm_step))
-            fun ms' hms' => hJ2 (stNext.2, ()) ms' ⟨edk_assoc_l hms', rfl⟩
+            (by rw [array64_eq_array] at hm_step; fperm hm_step)
+            fun ms' hms' => hJ2 (stNext.2, ()) ms' ⟨by fperm hms', rfl⟩
 
 /-- Exit sequence calling `countFn(hPtr)` before storing `[acc, res]` into `workPtr[0, 1]`. -/
 @[expose] public noncomputable def containerExitBeforeExpr {V : Ty → Type} {L : List Ty → Type}
@@ -501,10 +483,10 @@ public theorem wp_containerExitBefore {Γ : Env} {Q : Post [i64]} {X : XPost}
   dsimp only [containerExitBeforeExpr]; apply wp_call_of_spec; apply hCall
   refine hSpec _ fun r m' hr hm' => ?_; subst hr
   refine wp_storeWord64_arr2 (iNat := 0) (by decide) rfl (xs := [ow0, ow1])
-    (R := Rwork ⋆ Rrest) rfl (edk_assoc_r hm') fun m1 hm1 => ?_
+    (R := Rwork ⋆ Rrest) rfl (by fperm hm') fun m1 hm1 => ?_
   refine wp_storeWord64_arr2 (iNat := 1) (by decide) rfl (xs := [acc, ow1])
     (R := Rwork ⋆ Rrest) (by simp) hm1 fun ms hms => ?_
-  rw [wp_ret]; exact hDone ms (by simpa [List.set] using edk_unrot2 hms)
+  rw [wp_ret]; exact hDone ms (by dsimp only [List.set] at hms; fperm hms)
 
 /-- Exit sequence storing `acc` at `workPtr[0]`, calling `lenFn(hPtr)`, and storing the result
 at `workPtr[1]`. -/
@@ -532,14 +514,14 @@ private theorem wp_containerExitAfter {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (containerExitAfterExpr lenFn workPtr hPtr acc) m := by
   dsimp only [containerExitAfterExpr]
   refine wp_storeWord64_arr2 (iNat := 0) (by decide) rfl (xs := [ow0, ow1])
-    (R := RState ⋆ Rrest) rfl (edk_assoc_r hm) fun m1 hm1 => ?_
+    (R := RState ⋆ Rrest) rfl (by fperm hm) fun m1 hm1 => ?_
   dsimp only [Arg.val_var, List.set] at hm1; rw [wp_addrWord64]; apply wp_call_of_spec; apply hCall
-  refine hSpec m1 _ (edk_unrot2 hm1) fun r m2 hr hm2 => ?_; subst hr
+  refine hSpec m1 _ (by fperm hm1) fun r m2 hr hm2 => ?_; subst hr
   rw [← array64_eq_array] at hm2
   refine wp_store_array64 (base := workPtr) (xs := [acc, ow1]) (i := 1) (R := RState ⋆ Rrest)
-    rfl (by simp) (edk_assoc_r hm2) fun ms hms => ?_
+    rfl (by simp) (by fperm hm2) fun ms hms => ?_
   dsimp only [Arg.val_var, List.set] at hms; rw [array64_eq_array] at hms; rw [wp_ret]
-  exact hDone ms (edk_unrot2 hms)
+  exact hDone ms (by fperm hms)
 
 /-- Exact QBE AST of single-container + `u64 tmp` drivers (`c0_ring_exec`, `c0_bheap_exec`). -/
 @[expose] public noncomputable def slot64ExecDriverExpr {V : Ty → Type} {L : List Ty → Type}
@@ -566,8 +548,8 @@ private theorem slot64State_pack {S : Type} {AtPred : BitVec 64 → BitVec 64 �
     {pH pD pTmp : BitVec 64} {s : S} {R : Mem 64 → Prop} {m : Mem 64} (tv : BitVec 64)
     (h : (AtPred pH pD s ⋆ cell64 pTmp tv ⋆ R) m) :
     (slot64State AtPred pH pD pTmp s ⋆ R) m :=
-  sep_cast ((@LeanQbe.T.sep_ex_l (BitVec 64) (fun x => AtPred pH pD s ⋆ cell64 pTmp x) R m).mpr
-    ⟨tv, sep_cast h (by ac_rfl)⟩) (by rfl)
+  ((@LeanQbe.T.sep_ex_l (BitVec 64) (fun x => AtPred pH pD s ⋆ cell64 pTmp x) R m).mpr
+    ⟨tv, by fperm h⟩)
 
 private theorem slot64State_unpack {S : Type} {AtPred : BitVec 64 → BitVec 64 → S → Mem 64 → Prop}
     {pH pD pTmp : BitVec 64} {s : S} {R : Mem 64 → Prop} {m : Mem 64}
@@ -575,7 +557,7 @@ private theorem slot64State_unpack {S : Type} {AtPred : BitVec 64 → BitVec 64 
     ∃ tv, (AtPred pH pD s ⋆ cell64 pTmp tv ⋆ R) m :=
   let ⟨tv, h1⟩ :=
     (@LeanQbe.T.sep_ex_l (BitVec 64) (fun x => AtPred pH pD s ⋆ cell64 pTmp x) R m).mp h
-  ⟨tv, sep_cast h1 (by ac_rfl)⟩
+  ⟨tv, by fperm h1⟩
 
 /-- Unified `c0_*_exec_wp` harness for `slot64` container drivers (`RingBuf` and `BinaryHeap`). -/
 public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : Type}
@@ -635,7 +617,7 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
   rw [hSub] at hm_pre
   obtain ⟨hdr0, tv0, initSlots, hhdr0, hInitLen, hm_init⟩ :=
     exec_slot64_carve (workPtr := workPtr) hFit hTmp hData (Rrest := Rtail)
-      (sep_cast hm_pre (by dsimp only [Rtail, Rbase]; ac_rfl))
+      (sep_cast hm_pre (by dsimp only [Rtail, Rbase]; sep_perm))
   unfold Func.wp
   dsimp only [slot64ExecDriverExpr]
   refine wp_containerExecPreamble _ (by rw [bv64_toNat_of_lt61 hCap61]; exact hMin) ?_
@@ -643,17 +625,17 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
   dsimp only [Arg.val_var, Arg.val_imm]
   refine wp_store_cell64 (v0 := tv0) (R := bytes (workPtr + 16#64) hdr0 ⋆
       array (t := i64) (workPtr + offData) initSlots ⋆ Rtail)
-    (sep_cast hm_init (by ac_rfl)) fun m0 hm0 => ?_
+    (by fperm hm_init) fun m0 hm0 => ?_
   apply wp_call_of_spec; apply hInit
   refine hInitPost _ (workPtr + 16#64) (workPtr + offData) hdr0 initSlots
-    (cell64 (workPtr + offTmp) 0#64 ⋆ Rtail) m0 hhdr0 hInitLen (sep_cast hm0 (by ac_rfl))
+    (cell64 (workPtr + offTmp) 0#64 ⋆ Rtail) m0 hhdr0 hInitLen (by fperm hm0)
     fun m1 hm1 => ?_
   have hm1' : (AtPred (workPtr + 16#64) (workPtr + offData) s0 ⋆ cell64 (workPtr + offTmp) 0#64 ⋆
       (array (t := i64) opsPtr opWords ⋆ (array (t := i64) workPtr [ow0, ow1] ⋆ Rframe))) m1 := by
-    dsimp only [Rtail, Rbase] at hm1; exact sep_cast hm1 (by ac_rfl)
+    dsimp only [Rtail, Rbase] at hm1; fperm hm1
   have hm1_sp : (slot64State AtPred (workPtr + 16#64) (workPtr + offData) (workPtr + offTmp) s0 ⋆
-      array (t := i64) opsPtr opWords ⋆ (array (t := i64) workPtr [ow0, ow1] ⋆ Rframe)) m1 :=
-    sep_cast (slot64State_pack 0#64 hm1') (by ac_rfl)
+      array (t := i64) opsPtr opWords ⋆ (array (t := i64) workPtr [ow0, ow1] ⋆ Rframe)) m1 := by
+    fperm (slot64State_pack 0#64 hm1')
   refine wp_containerWhile s0 step P hP0 hPStep
     (slot64State AtPred (workPtr + 16#64) (workPtr + offData) (workPtr + offTmp))
     hnops_bv hopsLt60 hopPair (Rloop := array (t := i64) workPtr [ow0, ow1] ⋆ Rframe)
@@ -663,35 +645,34 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
     exact hStep _ _ _ tv s code arg Rstep ms J hs hms fun ms' tv' hms' =>
       hJ ms' (slot64State_pack tv' hms')
   · rintro sFinal acc ms hs hpf hms_ex
-    obtain ⟨tv, hms⟩ := slot64State_unpack (m := ms)
-      (R := array (t := i64) opsPtr opWords ⋆ (array (t := i64) workPtr [ow0, ow1] ⋆ Rframe))
-      (sep_cast hms_ex (by ac_rfl))
-    refine wp_containerExitAfter hLen (lenVal := BitVec.ofNat 64 (lenNat sFinal))
-      (sep_cast hms (by ac_rfl))
-      (RState := AtPred (workPtr + 16#64) (workPtr + offData) sFinal ⋆
-        cell64 (workPtr + offTmp) tv)
-      (Rrest := array (t := i64) opsPtr opWords ⋆ Rframe) ?_ ?_
+    rw [sep_assoc] at hms_ex
+    obtain ⟨tv, hms⟩ := slot64State_unpack hms_ex
+    have hm_exit : (array (t := i64) workPtr [ow0, ow1] ⋆
+        (AtPred (workPtr + 16#64) (workPtr + offData) sFinal ⋆ cell64 (workPtr + offTmp) tv) ⋆
+        (array (t := i64) opsPtr opWords ⋆ Rframe)) ms := by fperm hms
+    refine wp_containerExitAfter hLen (lenVal := BitVec.ofNat 64 (lenNat sFinal)) hm_exit ?_ ?_
     · intro m1 P1 hm1' hP1
-      exact hLenPost P1 _ _ sFinal
+      exact hLenPost P1 (workPtr + 16#64) (workPtr + offData) sFinal
         (cell64 (workPtr + offTmp) tv ⋆ array (t := i64) workPtr [acc, ow1] ⋆
           array (t := i64) opsPtr opWords ⋆ Rframe) m1 hs
-        (sep_cast hm1' (by ac_rfl)) fun m2 hm2 =>
-          hP1 (BitVec.ofNat 64 (lenNat sFinal), ()) m2 rfl (sep_cast hm2 (by ac_rfl))
+        (by fperm hm1') fun m2 hm2 =>
+          hP1 (BitVec.ofNat 64 (lenNat sFinal), ()) m2 rfl (by fperm hm2)
     · intro msFin hmsFin
-      obtain ⟨hdrFin, slotsFin, hhdrF, hslotsF, hm_raw⟩ := hDealloc _ _ sFinal
+      obtain ⟨hdrFin, slotsFin, hhdrF, hslotsF, hm_raw⟩ :=
+        hDealloc (workPtr + 16#64) (workPtr + offData) sFinal
         (cell64 (workPtr + offTmp) tv ⋆
           array (t := i64) workPtr [acc, BitVec.ofNat 64 (lenNat sFinal)] ⋆
-          array (t := i64) opsPtr opWords ⋆ Rframe) msFin hs (sep_cast hmsFin (by ac_rfl))
+          array (t := i64) opsPtr opWords ⋆ Rframe) msFin hs (by fperm hmsFin)
       have hm_reg := exec_slot64_epilogue (workPtr := workPtr) hFit hTmp hData hhdrF hslotsF
         (tv := tv)
         (Rrest := array (t := i64) workPtr [acc, BitVec.ofNat 64 (lenNat sFinal)] ⋆
           array (t := i64) opsPtr opWords ⋆ Rframe)
-        (sep_cast hm_raw (by ac_rfl))
+        (sep_cast hm_raw (by sep_perm))
       rw [← hSub] at hm_reg
       have hmod := hModel opsBytes sFinal acc
         (by rw [hpf, execLoopGen_eq_prefix s0 step loopFn hLoopNil hLoopCons])
       have hfin := hFinish msFin
-      rw [hmod] at hfin; exact hfin (sep_cast hm_reg (by ac_rfl))
+      rw [hmod] at hfin; exact hfin (by fperm hm_reg)
 
 /-! ## 4. Shared `c0_*_fi6` AST/WP Combinator & `Spec6At` Helper -/
 
@@ -742,14 +723,14 @@ public theorem wp_containerFi6 (minCap : Nat) (h16Min : 16 ≤ minCap) (execFn :
       apply wp_call_of_spec; apply hExec
       dsimp only [vals, Arg.val, c0ContainerExecSpec]
       refine ⟨hMin, hl2, opsBytes, workRem, region po 16 ⋆ region (po + 16#64) outTail ⋆ R,
-        hl1, hopsLt, hwRem, sep_cast hm (by ac_rfl), fun m1 hm1 => ?_⟩
+        hl1, hopsLt, hwRem, by fperm hm, fun m1 hm1 => ?_⟩
       obtain ⟨ow0, ow1, Rf, hm_go, hOut⟩ := fi6_copy_carve (res := model opsBytes) hm1
       sym =>
         fsteps
         all_goals ftactic =>
           first
           | (exfalso; omega)
-          | (rename_i hm_fin; exact hOut _ (sep_cast hm_fin (by ac_rfl)))
+          | (rename_i hm_fin; exact hOut _ (by fperm hm_fin))
 
 /-- Convenience wrapper for `containerFi6Spec6_of` from a module's spec-table `Nodup` and
 `exec` signature membership. -/

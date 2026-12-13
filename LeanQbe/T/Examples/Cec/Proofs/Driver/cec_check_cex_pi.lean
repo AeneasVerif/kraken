@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -95,9 +96,6 @@ private theorem ccp_nwords_facts {s : CecCtxState} {opLen nWords : BitVec 32}
   rw [List.length_take, List.length_drop, hp4]
   exact hmin
 
-private theorem ccp_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 /-- WP soundness proof for `cec_check_cex_pi`. -/
 public theorem cec_check_cex_pi_wp (Γ : Env)
     (hHint : ∀ xs m Q X, cecHintU32Spec xs m Q X →
@@ -121,7 +119,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
         unfold vals Arg.val; dsimp only
         refine ⟨s, hintsBs, array64 s.orig_aig origW ⋆ array64 s.out_pairs outW ⋆
           array (t := i32) s.local_to_node l2n ⋆ R,
-          hstr0.1, hstr0.2.2, ccp_sep_of_eq hm (by ac_rfl), ?_⟩
+          hstr0.1, hstr0.2.2, sep_cast hm (by sep_perm), ?_⟩
         by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
             4 ≤ s.hints_end.toNat - s.hints_pos.toNat
         · simp only [hrem]
@@ -135,10 +133,10 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 refine hQ false s1 l2n m1 rfl rfl hstr1 ?_ (fun h => by cases h) (fun _ => rfl)
-                rw [cecCtxMem_eq_At]; exact ccp_sep_of_eq hm1 (by ac_rfl)
+                rw [cecCtxMem_eq_At]; fperm hm1
             · ftactic =>
                 refine hQ false s1 l2n m1 rfl rfl hstr1 ?_ (fun h => by cases h) (fun _ => rfl)
-                rw [cecCtxMem_eq_At]; exact ccp_sep_of_eq hm1 (by ac_rfl)
+                rw [cecCtxMem_eq_At]; fperm hm1
             · ftactic =>
                 have hnwEq : nWords = (opLen - 4#32) >>> 2 := by assumption
                 have ⟨hstr2, hoffLen, hpiLen⟩ := ccp_nwords_facts hp4 hstr1 hnwEq (by assumption)
@@ -163,7 +161,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                     (cecCtxMem cxPtr s2 ⋆ array64 s2.orig_aig origW ⋆
                       array64 s2.out_pairs outW ⋆ array (t := i32) s2.local_to_node l2n ⋆
                       bytesMem s1.hints_ptr hintsBs ⋆ R) := by
-                  dsimp only [Rrem, piBs, off, len]; rw [hslice]; ac_rfl
+                  dsimp only [Rrem, piBs, off, len]; rw [hslice]; sep_perm
                 apply wp_call_of_spec
                 apply hEval
                 unfold vals Arg.val; dsimp only
@@ -179,7 +177,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                       bytesMem s1.hints_ptr hintsBs ⋆ R) m3 := by
                     dsimp only [Rrem, piBs, off, len, bitsPtr, s1] at hm3 ⊢
                     rw [hslice]
-                    exact ccp_sep_of_eq hm3 (by dsimp only [piBs, off, len, bitsPtr, s1]; ac_rfl)
+                    exact sep_cast hm3 (by dsimp only [piBs, off, len, bitsPtr, s1]; sep_perm)
                   clear hm3
                   rw [cecCtxMem_eq_At] at hm3'
                   sym =>
@@ -192,7 +190,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                           (fun _ => ⟨hopGe4, rfl, hNonEq (by assumption)⟩)
                           (fun h => by cases h)
                         rw [cecCtxMem_eq_At, ← toCecCtx_set_cex_found]
-                        exact ccp_sep_of_eq ‹_› (by ac_rfl)
+                        fperm
                     · ftactic =>
                         rw [← cecCtxMem_eq_At] at hm3'
                         exact hQ false s2 l2n' m3 hl2n' hs2Eq hstr2 hm3'

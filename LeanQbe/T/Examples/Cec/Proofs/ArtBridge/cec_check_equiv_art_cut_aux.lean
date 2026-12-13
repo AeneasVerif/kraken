@@ -35,6 +35,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
@@ -57,9 +58,6 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.Driver
 
-private theorem aux_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem aux_work_unpack
     {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
       Mem 64 → Prop} {m : Mem 64}
@@ -70,8 +68,8 @@ private theorem aux_work_unpack
         H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := by
   have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
       (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
-    aux_sep_of_eq h (by ac_rfl)
-  exact aux_sep_of_eq h1 (by ac_rfl)
+    sep_cast h (by sep_perm)
+  fperm h1
 
 private theorem aux_work_repack
     {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
@@ -83,8 +81,8 @@ private theorem aux_work_repack
       B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := by
   have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
       (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
-    aux_sep_of_eq h (by ac_rfl)
-  exact aux_sep_of_eq h1 (by ac_rfl)
+    sep_cast h (by sep_perm)
+  fperm h1
 
 private theorem wp_aux_cmp_ne20_jnz {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ret : BitVec 64} {k : Expr Val Cont [.bool]} {m : Mem 64}
@@ -188,7 +186,7 @@ private theorem wp_aux_fill_desc {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                       K))))))) m := by
   sym =>
     fsteps_nogrp
-    ftactic => exact hCont _ (aux_sep_of_eq (by assumption) (by ac_rfl))
+    ftactic => exact hCont _ (sep_cast (by assumption) (by sep_perm))
 
 private theorem aux_add3_lt32 {a b c : Nat} (h : 1 + a + b + c < 2 ^ 31) :
     a + b < 2 ^ 32 ∧ a + b + c < 2 ^ 32 ∧ b + c < 2 ^ 32 ∧ 1 + a + (b + c) = 1 + a + b + c := by
@@ -259,13 +257,13 @@ private theorem wp_aux_read_aux_step {Γ : Env}
     hstr8, ha1L, hbd31, ?_, ?_⟩
   · unfold artGenWorkMem at hm
     rw [hcx, show s8.hints_ptr = s.hints_ptr by rw [hs80], haigArg]
-    exact aux_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okA nvTot s9 aig2 m10 hs9 hstr9 ha2L hokA hm10
     have hs90 : s9 = { s with hints_pos := s9.hints_pos } := by rw [hs9, hs80]
     refine hCont okA nvTot s9 aig2 m10 hs90 hstr9 (ha2L.trans ha1L) hokA ?_
     unfold artGenWorkMem
     rw [hcx, show s8.hints_ptr = s.hints_ptr by rw [hs80], haigArg] at hm10
-    exact aux_sep_of_eq hm10 (by ac_rfl)
+    fperm hm10
 
 private theorem wp_aux_read_aux_olits_step {Γ : Env}
     (hReadOlits : Γ.Has "cec_art_read_aux_olits" cecArtReadAuxOlitsSpec)
@@ -337,14 +335,14 @@ private theorem wp_aux_read_aux_olits_step {Γ : Env}
   · unfold artGenWorkMem at hm
     rw [hcx, show s9.node_to_local = s.node_to_local by rw [hs90],
       show s9.hints_ptr = s.hints_ptr by rw [hs90], hpArg, hoArg]
-    exact aux_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okOl s10 olit1 m11 hs10 hstr10 ho1L hokOl hm11
     have hs100 : s10 = { s with hints_pos := s10.hints_pos } := by rw [hs10, hs90]
     refine hCont okOl s10 olit1 m11 hs100 hstr10 ho1L hokOl ?_
     unfold artGenWorkMem
     rw [hcx, show s9.node_to_local = s.node_to_local by rw [hs90],
       show s9.hints_ptr = s.hints_ptr by rw [hs90], hpArg, hoArg] at hm11
-    exact aux_sep_of_eq hm11 (by ac_rfl)
+    fperm hm11
 
 private theorem aux_unpack_bounds
     {wLo wHi nCut nCone nAux : BitVec 32} {newLen newCap dimCap : Nat}

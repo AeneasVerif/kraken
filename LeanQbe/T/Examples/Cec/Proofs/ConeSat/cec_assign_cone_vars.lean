@@ -27,6 +27,7 @@ Proves `cec_assign_cone_vars_wp` (`Γ`-parametric `Func.wp` soundness for `cec_a
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -39,9 +40,6 @@ open LeanQbe.T.Examples.Cec.Src.ConeSat
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Pure Helpers for `ConePartialMap`, `ConeGatesValid` & Gate Word Decoding -/
-
-private theorem acv_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private theorem acv_ctx_at (p : BitVec 64) (s : CecCtxState) :
     cecCtxMem p s = Eq ((toCecCtx s).toBytes.At p) := cecCtxMem_eq_At p s
@@ -126,14 +124,6 @@ private theorem shl1_ushr1_eq {nd : BitVec 32} (hnd : nd.toNat < 0x80000000) :
   change ((nd <<< (1 : Nat)) >>> (1 : Nat)).toNat = nd.toNat
   rw [h2, h1]; omega
 
-private theorem bv32_add1_lt_acv {x n : BitVec 32} (h : x.toNat < n.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem acv_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
-private theorem acv_lt_prev {j i : Nat} (h1 : j < i + 1) (h2 : j ≠ i) : j < i := by omega
-private theorem acv_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
 private theorem acv_cap_lt_u32max {c : Nat} (h : c ≤ cecMaxNodesNat + 4 * cecMaxOutNat) :
     c < 0xFFFFFFFF := by
   have : cecMaxNodesNat + 4 * cecMaxOutNat < 0xFFFFFFFF := by decide
@@ -143,10 +133,6 @@ private theorem acv_cap_lt_half {nd len cap : Nat} (h1 : nd < len) (h2 : len ≤
   have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
   omega
 private theorem acv_pos_of_lt {v nv : Nat} (h : v < nv) : 0 < nv := by omega
-private theorem acv_lt_of_lt_le_eq {a b c d : Nat} (h1 : a < b) (h2 : b ≤ c) (h3 : d = c) :
-    a < d := by omega
-private theorem acv_lt_of_lt_le_le {a b c d : Nat} (h1 : a < b) (h2 : b < c) (h3 : c ≤ d) :
-    a < d := by omega
 private theorem acv_ge_add1 {a b : Nat} (h : a < b) : a + 1 ≤ b := by omega
 private theorem acv_hi_lt2_false {l0 l1 : UInt32} (hge : 2 ≤ l1.toNat)
     (hc : (encodeGate64 l0 l1 >>> (32 : Nat)).toNat % 2 ^ 32 < BitVec.toNat (2 : BitVec 32)) :
@@ -169,7 +155,7 @@ private theorem acv_loop1_gates_step {newW : List (BitVec 64)} {cone : List (Bit
   intro j hj
   by_cases hji : j = i
   · subst hji; exact ⟨nd, gate.1, gate.2, hci, hwg, hl0_ge, hl1_ge, hl0_lt, hl1_lt⟩
-  · exact hgates1 j (acv_lt_prev hj hji)
+  · exact hgates1 j (cec_lt_of_lt_succ_ne hj hji)
 
 private theorem acv_loop1_map_step {nPi newLen newCap nv nv' i nCone : Nat}
     {cone n2l1 n2l' l2n' : List (BitVec 32)} {nd : BitVec 32}
@@ -187,7 +173,7 @@ private theorem acv_loop1_map_step {nPi newLen newCap nv nv' i nCone : Nat}
   intro j hj
   by_cases hji : j = i
   · subst hji; exact ⟨nd, hci, hmapped⟩
-  · have hj_lt : j < i := acv_lt_prev hj hji
+  · have hj_lt : j < i := cec_lt_of_lt_succ_ne hj hji
     obtain ⟨ndj, hcj, hexj⟩ := hmap1 j hj_lt
     obtain ⟨ndj', hcj_pi, _, hndj_len⟩ := hbuf j (Nat.lt_trans hj_lt hi_lt)
     have hndj_eq : ndj.toNat < newCap := by
@@ -242,8 +228,8 @@ private theorem acv_loop2_in_step {nPi newLen newCap nv2 nv3 nv4 j nCone : Nat}
   · subst hkj
     refine ⟨nd, l0, l1, hcj, hwg, ?_, hm4'⟩
     exact conePartialMap_step_preserves_mapped hpm4 hcap_lt hm4' hn2l4
-      (acv_lt_of_lt_le_le hl0_lt hnd_len hnew_len_le) hm3' hnv3_le
-  · have hk_lt : k < j := acv_lt_prev hk hkj
+      (cec_lt_of_lt_lt_le hl0_lt hnd_len hnew_len_le) hm3' hnv3_le
+  · have hk_lt : k < j := cec_lt_of_lt_succ_ne hk hkj
     have hk_nc : k < nCone := Nat.lt_trans hk_lt hj_lt
     obtain ⟨ndk, l0k, l1k, hck, hwgk, hex0, hex1⟩ := hin2 k hk_lt
     obtain ⟨ndk_b, hck_b, _, hndk_len⟩ := hbuf k hk_nc
@@ -259,8 +245,8 @@ private theorem acv_loop2_in_step {nPi newLen newCap nv2 nv3 nv4 j nCone : Nat}
     rw [← hnd_eq] at hg0 hg1
     rw [hg01.1] at hg0; rw [hg01.2] at hg1
     exact ⟨ndk, l0k, l1k, hck, hwgk,
-      step34 (acv_lt_of_lt_le_le hg0 hndk_len hnew_len_le) hex0,
-      step34 (acv_lt_of_lt_le_le hg1 hndk_len hnew_len_le) hex1⟩
+      step34 (cec_lt_of_lt_lt_le hg0 hndk_len hnew_len_le) hex0,
+      step34 (cec_lt_of_lt_lt_le hg1 hndk_len hnew_len_le) hex1⟩
 
 private theorem acv_final_gates_preserve {nPi newLen newCap nv2 nvF nCone : Nat}
     {newW : List (BitVec 64)} {cone n2l2 n2lF : List (BitVec 32)}
@@ -299,8 +285,8 @@ private theorem acv_final_gates_preserve {nPi newLen newCap nv2 nvF nCone : Nat}
   rw [hg01.1] at hg0; rw [hg01.2] at hg1
   exact ⟨ndk, l0k, l1k, hck, hwgk,
     stepFn (Nat.lt_of_lt_of_le hndk_len hnew_len_le) (hnd_eq ▸ hexn),
-    stepFn (acv_lt_of_lt_le_le hg0 hndk_len hnew_len_le) hex0,
-    stepFn (acv_lt_of_lt_le_le hg1 hndk_len hnew_len_le) hex1⟩
+    stepFn (cec_lt_of_lt_lt_le hg0 hndk_len hnew_len_le) hex0,
+    stepFn (cec_lt_of_lt_lt_le hg1 hndk_len hnew_len_le) hex1⟩
 
 /-! ## `cec_assign_cone_vars_wp` -/
 
@@ -346,7 +332,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
               refine ⟨n2l, l2n, hpm0,
                 fun _ hj => absurd hj (Nat.not_lt_zero _),
                 fun _ hj => absurd hj (Nat.not_lt_zero _),
-                acv_sep_of_eq hm (by ac_rfl)⟩
+                sep_cast hm (by sep_perm)⟩
       · rename_i J1 st ml hi_le hml _ih1
         rcases st with ⟨nv, loc, i, ⟨⟩⟩
         rw [Std.ExtHashMap.sep_emp] at hml
@@ -361,7 +347,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
               have hci_get : cone[i.toNat]'hi_cone = nd :=
                 Option.some.inj (by rw [← List.getElem?_eq_getElem hi_cone, hci])
               have hnd_w' : nd.toNat < newW.length :=
-                acv_lt_of_lt_le_eq hnd_len hnew_len_le hnewW_len
+                cec_lt_of_lt_le_eq hnd_len hnew_len_le hnewW_len
               have hnd_w : (cone[i.toNat]'hi_cone).toNat < newW.length := by
                 rw [hci_get]; exact hnd_w'
               obtain ⟨gate, _, hwg, hl0_ge, hl1_ge, _, hl0_lt, hl1_lt⟩ :=
@@ -411,12 +397,12 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                       (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
                       ?_, hpm1, ?_, fun loc' nv' n2l' l2n' m' hpm' hmapped hl2n' hn2l' hm' => ?_⟩
                     · rw [hci_get, shl1_ushr1_eq hnd_lt_half]; exact hnd_len
-                    · rw [acv_ctx_at]; exact acv_sep_of_eq hml (by ac_rfl)
+                    · rw [acv_ctx_at]; fperm hml
                     · rw [acv_ctx_at] at hm'
-                      have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_acv hi_lt
+                      have hi1 : (i + 1).toNat = i.toNat + 1 := cec_bv32_add1_lt hi_lt
                       sym =>
                         fsteps
-                        · tactic => rw [hi1]; exact acv_sub_succ_lt hi_lt
+                        · tactic => rw [hi1]; exact cec_sub_succ_lt hi_lt
                         · tactic => rw [hi1]; exact Nat.succ_le_of_lt hi_lt
                         · tactic =>
                             have hnd_shr : ((cone[i.toNat]'hi_cone <<< 1) >>> 1).toNat =
@@ -432,10 +418,10 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                               hi1 ▸ acv_loop1_map_step hnew_len_le hcap_lt hnv1_le hi_lt hpm'
                                 hbuf.2.2.1 hci (let ⟨v, hv, hlt, _⟩ := hmapped; ⟨v, hv, hlt⟩)
                                 hn2l' hmap1,
-                              acv_sep_of_eq hm' (by ac_rfl)⟩
+                              sep_cast hm' (by sep_perm)⟩
           · tactic =>
               have hi_eq : i.toNat = nCone.toNat :=
-                acv_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
+                cec_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
               rw [hi_eq] at hgates1 hmap1
               sym =>
                 fsteps_nogrp
@@ -481,7 +467,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                           have hcj_get : cone[j.toNat]'hj_cone = nd :=
                             Option.some.inj (by rw [← List.getElem?_eq_getElem hj_cone, hcj])
                           have hnd_w' : nd.toNat < newW.length :=
-                            acv_lt_of_lt_le_eq hnd_len hnew_len_le hnewW_len
+                            cec_lt_of_lt_le_eq hnd_len hnew_len_le hnewW_len
                           have hnd_w : (cone[j.toNat]'hj_cone).toNat < newW.length := by
                             rw [hcj_get]; exact hnd_w'
                           have hwg_nd : newW[nd.toNat]'hnd_w' = encodeGate64 l0 l1 :=
@@ -513,7 +499,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                               refine ⟨s, n2l2, l2n2,
                                 (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
                                 hl0_len, hpm2,
-                                (by rw [acv_ctx_at]; exact acv_sep_of_eq hml2 (by ac_rfl)),
+                                (by rw [acv_ctx_at]; fperm hml2),
                                 fun loc3 nv3 n2l3 l2n3 m3 hpm3 hmapped3 hl2n3 hn2l3 hm3 => ?_⟩
                               rw [acv_ctx_at] at hm3
                               sym =>
@@ -524,13 +510,13 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                   refine ⟨s, n2l3, l2n3,
                                     (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
                                     hl1_len, hpm3,
-                                    (by rw [acv_ctx_at]; exact acv_sep_of_eq hm3 (by ac_rfl)),
+                                    (by rw [acv_ctx_at]; fperm hm3),
                                     fun loc4 nv4 n2l4 l2n4 m4 hpm4 hmapped4 hl2n4 hn2l4 hm4 => ?_⟩
                                   rw [acv_ctx_at] at hm4
-                                  have hj1 : (j + 1).toNat = j.toNat + 1 := bv32_add1_lt_acv hj_lt
+                                  have hj1 : (j + 1).toNat = j.toNat + 1 := cec_bv32_add1_lt hj_lt
                                   sym =>
                                     fsteps
-                                    · tactic => rw [hj1]; exact acv_sub_succ_lt hj_lt
+                                    · tactic => rw [hj1]; exact cec_sub_succ_lt hj_lt
                                     · tactic => rw [hj1]; exact Nat.succ_le_of_lt hj_lt
                                     · tactic =>
                                         have hnv2_le : nv2.toNat ≤ s.new_cap.toNat :=
@@ -567,17 +553,17 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                           hj1 ▸ acv_loop2_in_step hnew_len_le hcap_lt hnv3_le hj_lt
                                             hpm4 hbuf.2.2.1 hgates1 hcj hwg hnd_len hl0_lt hm3'
                                             hm4' hn2l4 hin2 step34,
-                                          acv_sep_of_eq hm4 (by ac_rfl)⟩
+                                          sep_cast hm4 (by sep_perm)⟩
                       · tactic =>
                           have hj_eq : j.toNat = nCone.toNat :=
-                            acv_eq_of_le_not_lt hj_le ‹¬ j.toNat < nCone.toNat›
+                            cec_eq_of_le_not_lt hj_le ‹¬ j.toNat < nCone.toNat›
                           rw [hj_eq] at hin2
                           refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
                           dsimp only [vals, Arg.val]
                           refine ⟨s, n2l2, l2n2,
                             (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
                             hlhs_lt, hpm2,
-                            (by rw [acv_ctx_at]; exact acv_sep_of_eq hml2 (by ac_rfl)),
+                            (by rw [acv_ctx_at]; fperm hml2),
                             fun locL nvL n2lL l2nL mL hpmL hmappedL hl2nL hn2lL hmL => ?_⟩
                           have hnv2_le : nv2.toNat ≤ s.new_cap.toNat :=
                             Nat.le_trans hpm2.2.2.1 hpm2.2.2.2.1
@@ -595,7 +581,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                 dsimp only [vals, Arg.val]
                                 refine ⟨s, n2lL, l2nL,
                                   (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                                  hrhs_bd, hpmL, acv_sep_of_eq hmL (by ac_rfl),
+                                  hrhs_bd, hpmL, sep_cast hmL (by sep_perm),
                                   fun locR nvR n2lR l2nR mR hpmR hmappedR hl2nR hn2lR hmR => ?_⟩
                                 sym =>
                                   fsteps
@@ -619,7 +605,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                     have hpos : 0 < nvR.toNat :=
                                       let ⟨_, _, hvlt⟩ := hmR'; acv_pos_of_lt hvlt
                                     refine hpost true nvR n2lR l2nR mR (by
-                                      rw [coneMapMem]; exact acv_sep_of_eq hmR (by ac_rfl))
+                                      rw [coneMapMem]; fperm hmR)
                                       (fun _ => ⟨hnew_cap_bd, hncone_le, hlhs_ge, hpmR, hgates1,
                                         acv_final_gates_preserve hnew_len_le hbuf.2.2.1 hgates1
                                           hmap2 hin2 stepLR,
@@ -634,7 +620,7 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                 have hpos : 0 < nvL.toNat :=
                                   let ⟨_, _, hvlt⟩ := hmL'; acv_pos_of_lt hvlt
                                 exact hpost true nvL n2lL l2nL mL
-                                  (by rw [coneMapMem]; exact acv_sep_of_eq hmL (by ac_rfl))
+                                  (by rw [coneMapMem]; fperm hmL)
                                   (fun _ => ⟨hnew_cap_bd, hncone_le, hlhs_ge, hpmL, hgates1,
                                     acv_final_gates_preserve hnew_len_le hbuf.2.2.1 hgates1 hmap2
                                       hin2 (fun hx hex => conePartialMap_step_preserves_mapped hpmL

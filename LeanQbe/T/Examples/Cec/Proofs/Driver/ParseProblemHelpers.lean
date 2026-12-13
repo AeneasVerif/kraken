@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -41,9 +42,6 @@ open LeanQbe.T.Examples.Cec.Spec.Header
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
-
-private theorem pph_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 public theorem wp_next_u32_prob {Γ : Env}
     (hNext : ∀ xs m Q X, cecNextU32Spec xs m Q X →
@@ -86,7 +84,7 @@ public theorem wp_next_u32_prob {Γ : Env}
   apply hNext
   simp only [vals, Arg.val]
   refine ⟨s, probBs, bytesMem (cxPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆ R,
-    hge, hpend, by dsimp only [s]; exact pph_sep_of_eq hm (by ac_rfl), ?_⟩
+    hge, hpend, by dsimp only [s]; fperm hm, ?_⟩
   by_cases hrem : s.pos_ptr.toNat ≤ s.prob_end.toNat ∧ 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat
   · simp only [hrem]
     intro m' hm'
@@ -102,7 +100,7 @@ public theorem wp_next_u32_prob {Γ : Env}
     rw [hoff]
     rw [hadd4] at hm'
     dsimp only [s] at hm'
-    exact hOk m' hk4 (pph_sep_of_eq hm' (by ac_rfl))
+    exact hOk m' hk4 (sep_cast hm' (by sep_perm))
   · simp only [hrem, ↓reduceIte]
     exact hFail hm
 
@@ -316,7 +314,7 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
     by rw [hol8]; exact horigMax, ?_, ?_⟩
   · rw [cecArenaMem_eq_parseGates] at hm8Arena
     rw [← hwb8'', hprob8]
-    exact pph_sep_of_eq hm8Arena (by ac_rfl)
+    fperm hm8Arena
   · intro okG s9 origW9 m9 horigLen9 hs9 hm9 hOkG
     let b9 : CecBufs := { b8 with origW := origW9 }
     have hlay9 : CecLayoutInv s9 b9 := by
@@ -331,7 +329,7 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
       dsimp only [b9]
       rw [← hs9] at hm9 ⊢
       dsimp only at hm9 ⊢
-      exact pph_sep_of_eq hm9 (by ac_rfl)
+      fperm hm9
     by_cases hokG' : okG
     · subst hokG'
       obtain ⟨hstr9, orig, hOrig9, hpGates, hpos9⟩ := hOkG rfl
@@ -361,7 +359,7 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
             ?_, ?_⟩
           · rw [cecArenaMem_eq_parseOuts] at hm9Arena
             rw [← hwb9, hprob9]
-            exact pph_sep_of_eq hm9Arena (by ac_rfl)
+            fperm hm9Arena
           · intro okO s10 outW10 m10 houtLen10 hs10 hm10 hOkO
             let b10 : CecBufs := { b9 with outW := outW10 }
             have hlay10 : CecLayoutInv s10 b10 := by
@@ -377,7 +375,7 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
               dsimp only [b10]
               rw [← hs10] at hm10 ⊢
               dsimp only at hm10 ⊢
-              exact pph_sep_of_eq hm10 (by ac_rfl)
+              fperm hm10
             sym =>
               fsteps
               ftactic =>
@@ -575,7 +573,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
   apply hLay
   simp only [vals, Arg.val]
   refine ⟨s6, tailBs, bytesMem s.prob_ptr probBs ⋆ R, hcx6, hwb8_6, htail6, hk6,
-    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, pph_sep_of_eq hm (by ac_rfl), ?_⟩
+    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, sep_cast hm (by sep_perm), ?_⟩
   intro okLay s7 b7 m7 hLayOut
   by_cases hokL : okLay
   · subst hokL
@@ -612,7 +610,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
           ?_, ?_⟩
         · rw [cecArenaMem_eq_initTables] at hm7
           rw [hc7] at hm7
-          exact pph_sep_of_eq hm7 (by ac_rfl)
+          fperm hm7
         · dsimp only
           intro s8 sub8 ht8 n2l8 m8 hNew8 hHt8 hSub8 hn2l8 hs8 hm8
           let b8 : CecBufs := { b7 with sub := sub8, ht := ht8, n2l := n2l8 }
@@ -632,7 +630,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
             dsimp only [b8]
             rw [hs8] at hm8 ⊢
             dsimp only at hm8 ⊢
-            exact pph_sep_of_eq hm8 (by ac_rfl)
+            fperm hm8
           exact wp_parse_problem_gates_outs hGates hOuts hQ hs6 hcx hcx6 hpend h20 hmHdr
             hnPiEq hnGatesEq hnOutEq horigSum horigMax (by omega) houtBd hs7 hc7 hpi7 hol7 hs8
             hlay8 (by rw [show s8.n_pi = s7.n_pi by rw [hs8]]; exact hNew8) hHt8 hSub8
@@ -655,7 +653,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
         let bDummy : CecBufs := ⟨[], [], [], [], [], [], [], [], [], [], []⟩
         exact hQ false s7 bDummy m7 (fun h => by cases h)
           (fun _ => ⟨h7base, h7end, h7pp, h7pe, h7hp, h7he, rawW, hrl,
-            pph_sep_of_eq hrm (by ac_rfl)⟩)
+            sep_cast hrm (by sep_perm)⟩)
 
 public theorem wp_parse_hdr_store4 {Γ : Env}
     {cxPtr : BitVec 64} {s5 s5d : CecCtxState} {tailBs probBs : List UInt8}
@@ -711,21 +709,5 @@ public theorem wp_parse_hdr_store4 {Γ : Env}
       rw [← toCecCtx_set_n_out s5c nOut, ← toCecCtx_set_orig_len s5b (nPi + 1#32 + nGates),
         ← toCecCtx_set_n_gates s5a nGates, ← toCecCtx_set_n_pi s5 nPi]
       framecalc
-
-/-- Arithmetic helper deriving `nPi + 1 + nGates < cecMaxNodesNat` from the subtraction guard. -/
-public theorem hdr_orig_max_of_not_ge (nPi nGates : BitVec 32)
-    (hnPiLt : nPi.toNat < cecMaxNodesNat - 1)
-    (hnc : ¬ (2 ^ 32 - nPi.toNat + (2 ^ 32 - 1 % 2 ^ 32 + 67108864)) % 2 ^ 32 ≤ nGates.toNat) :
-    nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat := by
-  unfold cecMaxNodesNat at hnPiLt ⊢
-  have hpi : nPi.toNat < 67108863 := hnPiLt
-  have heq : (2 ^ 32 - nPi.toNat + (2 ^ 32 - 1 % 2 ^ 32 + 67108864)) % 2 ^ 32 =
-      67108863 - nPi.toNat := by
-    have hsum : 2 ^ 32 - nPi.toNat + (2 ^ 32 - 1 % 2 ^ 32 + 67108864) =
-        2 ^ 32 * 2 + (67108863 - nPi.toNat) := by omega
-    rw [hsum, Nat.mul_add_mod]
-    exact Nat.mod_eq_of_lt (by omega)
-  rw [heq] at hnc
-  omega
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

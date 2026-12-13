@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
@@ -45,11 +46,6 @@ private theorem ma_ext_push {s : CecCtxState} {ng : Bitblast.Ref.Aig} (a b : Bit
     NgExtends ng { ng with nodes := ng.nodes.push (⟨a⟩, ⟨b⟩) } := by
   have hMax : cecMaxNodesNat + 4 * cecMaxOutNat < 2 ^ 30 := by decide
   exact ngExtends_push a b (by omega)
-
-private theorem ma_sub_succ_lt {p n : Nat} (h : p < n) : n - (p + 1) < n - p := by omega
-private theorem ma_lt_prev {t p : Nat} (h1 : t < p + 1) (h2 : t ≠ p) : t < p := by omega
-private theorem ma_ld_lt {x nl nc len : Nat} (h1 : x < nl) (h2 : nl ≤ nc) (h3 : len = nc) :
-    x < len := by omega
 
 public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHashPairSpec) :
     ∀ xs m Q X, cecMkAndSpec xs m Q X → Func.wp Γ cec_mk_and_body xs m Q X := by
@@ -230,14 +226,14 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                                   ftactic =>
                                     refine ⟨(), ⟨hP2.symm ▸ hP1.symm,
                                       hP2.symm ▸ Nat.succ_le_of_lt hPrLt, ?_, rfl⟩,
-                                      hP2.symm ▸ ma_sub_succ_lt hPrLt⟩
+                                      hP2.symm ▸ cec_sub_succ_lt hPrLt⟩
                                     intro t htLt
                                     rw [hP2] at htLt
                                     by_cases htEq : t = probe.toNat
                                     · subst htEq
                                       rw [hMod, List.getElem?_eq_getElem hSlotLtHt]
                                       exact ⟨ht[slot.toNat], rfl, hOcc⟩
-                                    · exact hChain t (ma_lt_prev htLt htEq)
+                                    · exact hChain t (cec_lt_of_lt_succ_ne htLt htEq)
                             · fsteps
                               · tactic =>
                                   have hNpiLt : s.n_pi.toNat < ht[slot.toNat].toNat :=
@@ -245,7 +241,7 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                                   have hLenLt : ht[slot.toNat].toNat < s.new_len.toNat :=
                                     ‹ht[slot.toNat].toNat < s.new_len.toNat›
                                   have hLdLtNew : ht[slot.toNat].toNat < newW.length :=
-                                    ma_ld_lt hLenLt hInv.1.2.2.2.1 hInv.1.2.2.2.2.2.1
+                                    cec_lt_of_lt_le_eq hLenLt hInv.1.2.2.2.1 hInv.1.2.2.2.2.2.1
                                   sym =>
                                     fsteps_nogrp
                                     · tactic =>

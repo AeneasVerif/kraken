@@ -42,10 +42,6 @@ open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.C0Grind
 
 /-! ## 1. Pure BitVec / Nat / Gate-Encoding Helpers -/
 
-public theorem cecMaxNodes_add_4out_lt :
-    cecMaxNodesNat + 4 * cecMaxOutNat < dimacsBound := by
-  decide
-
 public theorem cecMaxNodes_add_4out_3mul_lt :
     3 * (cecMaxNodesNat + 4 * cecMaxOutNat) + 2 < dimacsBound := by
   decide
@@ -85,7 +81,7 @@ public theorem decodeGate64_encodeGate64 (l0 l1 : UInt32) :
 
 /-! ## 2. `ConePartialMap` Round-Trip & `mapLocalLit` Properties -/
 
-public theorem conePartialMap_roundtrip {newLen newCap nv : Nat} {n2l l2n : List (BitVec 32)}
+private theorem conePartialMap_roundtrip {newLen newCap nv : Nat} {n2l l2n : List (BitVec 32)}
     (hpm : ConePartialMap newLen newCap nv n2l l2n)
     (hcap_lt : newCap < 0xFFFFFFFF)
     {nd : Nat} {v : BitVec 32}
@@ -533,7 +529,7 @@ public theorem litToDimacs_ofNat {loc : Nat} (hloc : loc < 2 ^ 32) :
       rw [beq_false_of_ne hne, beq_false_of_ne h0]
   rw [hsh, hbeq]
 
-public theorem litBytesNat_eq_encodeDimacsLit_length (loc : Nat) :
+private theorem litBytesNat_eq_encodeDimacsLit_length (loc : Nat) :
     litBytesNat loc = (encodeDimacsLit (dimacsLitOf0 loc)).length := by
   unfold litBytesNat encodeDimacsLit dimacsLitOf0
   rw [decLenNat_eq_natToBytes_length (loc / 2 + 1)]
@@ -570,7 +566,7 @@ public theorem targetClauses1_encode (tl rl rhs : Nat) :
   split <;> simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil,
     Dimacs.encodeDimacsClause_ofLiterals, List.append_assoc]
 
-public theorem coneDimacsHdr_length (nv nc : Nat) :
+private theorem coneDimacsHdr_length (nv nc : Nat) :
     (dimacsHeaderPrefix ++ natToBytes nv ++ [asciiSpace] ++
       natToBytes nc ++ [asciiNewline]).length =
       8 + decLenNat nv + decLenNat nc := by

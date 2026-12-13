@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -99,7 +100,7 @@ private theorem cecArenaMem_to_strash (s : CecCtxState) (b : CecBufs) :
           array (t := i32) s.lits_buf b.lits ⋆ bytesMem s.dimacs_buf b.dimBs ⋆
           cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
             (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat)) := by
-  unfold cecArenaMem strashStepMem; ac_rfl
+  unfold cecArenaMem strashStepMem; sep_perm
 
 private theorem cecArenaMem_to_coneSat (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -107,7 +108,7 @@ private theorem cecArenaMem_to_coneSat (s : CecCtxState) (b : CecBufs) :
         (array64 s.orig_aig b.origW ⋆ array (t := i32) s.subst b.sub ⋆
           bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
           array (t := i32) s.ht b.ht ⋆ array64 s.out_pairs b.outW)) := by
-  unfold cecArenaMem coneSatMem; ac_rfl
+  unfold cecArenaMem coneSatMem; sep_perm
 
 private theorem hlay_with_cone {s : CecCtxState} {b : CecBufs} {c' : List (BitVec 32)}
     (h : CecLayoutInv s b) (hc : c'.length = s.new_cap.toNat) :
@@ -122,9 +123,6 @@ private theorem hlay_with_out_ok {s : CecCtxState} {b : CecBufs} {v : BitVec 32}
     (h : CecLayoutInv s b) :
     CecLayoutInv { s with out_ok := v } b := h
 
-private theorem eh_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem eh_cone_step_bounds {i nCone nPi newLen newCap : Nat}
     (hlt : i < nCone) (hnCone : nCone = newLen - (nPi + 1)) (hnlLe : newLen ≤ newCap)
     (hnew32 : newLen < 2 ^ 32) :
@@ -135,8 +133,6 @@ private theorem eh_cone_done_bounds {i nCone nPi newLen newCap : Nat}
     (hle : i ≤ nCone) (hnot : ¬ i < nCone) (hnCone : nCone = newLen - (nPi + 1))
     (hnpi1 : nPi + 1 ≤ newLen) (hnlLe : newLen ≤ newCap) :
     i = nCone ∧ nPi + 1 + nCone ≤ newLen ∧ nCone ≤ newCap := by omega
-
-private theorem eh_lt_prev {j i : Nat} (h1 : j < i + 1) (h2 : j ≠ i) : j < i := by omega
 
 private theorem eh_bv32_add1_lt {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
     (x + 1#32).toNat = x.toNat + 1 := by
@@ -206,7 +202,7 @@ private theorem cec_empty_refute_tail (Γ : Env)
   · rw [cecArenaMem_to_coneSat] at hm3
     dsimp only [coneSatMem] at hm3
     dsimp only [coneSatMem, Rsat, Rbytes]
-    exact eh_sep_of_eq hm3 (by ac_rfl)
+    fperm hm3
   rintro ok3 s3 n2l3 l2n3 lits3 dimBs3 m3 hs3Eq hClr3 hl2n3 hlits3 hdimBs3 hm3' hRefOk
   have kwb : s3.work_base = s2.work_base := by rw [hs3Eq]
   have kwe : s3.work_end = s2.work_end := by rw [hs3Eq]
@@ -238,7 +234,7 @@ private theorem cec_empty_refute_tail (Γ : Env)
     dsimp only [coneSatMem, Rsat, Rbytes, b4] at hm3' ⊢
     rw [hs3Eq] at hm3' ⊢
     dsimp only at hm3' ⊢
-    exact eh_sep_of_eq hm3' (by ac_rfl)
+    fperm hm3'
   have hmFull3At := hmFull3
   rw [cecArenaMem, cecCtxMem_eq_At] at hmFull3At
   dsimp only [Rbytes] at hmFull3At
@@ -274,7 +270,7 @@ private theorem cec_empty_refute_tail (Γ : Env)
           (fun h => by cases h) ?_
         dsimp only [cecFullMem]; dsimp only [Rbytes] at hmFull3
         rw [kpp, hpp0, khp, hhp0]
-        exact eh_sep_of_eq hmFull3 (by ac_rfl)
+        fperm hmFull3
 
 private theorem cec_empty_cone_step (Γ : Env)
     (hRefute : ∀ xs m Q X, cecConeRefuteSpec xs m Q X →
@@ -365,7 +361,7 @@ private theorem cec_empty_cone_step (Γ : Env)
     dsimp only [cecArenaMem] at hmFull2
     rw [cecCtxMem_eq_At, hwb0] at hmFull2
     dsimp only [Rcone, Rbytes]
-    exact eh_sep_of_eq hmFull2 (by ac_rfl)
+    fperm hmFull2
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -410,7 +406,7 @@ private theorem cec_empty_cone_step (Γ : Env)
                     by_cases hje : j = st.i.toNat
                     · subst hje; rw [List.getElem?_set_self hib, hval]
                     · rw [List.getElem?_set_ne (Ne.symm hje)]
-                      exact st.hall j (eh_lt_prev hj hje)
+                      exact st.hall j (cec_lt_of_lt_succ_ne hj hje)
             · ftactic =>
                 have ⟨hdone, _, hncLe⟩ :=
                   eh_cone_done_bounds st.hi_le ‹¬ st.i.toNat < nCone.toNat›
@@ -425,7 +421,7 @@ private theorem cec_empty_cone_step (Γ : Env)
                 have hm3 : (cecArenaMem s2 b3 ⋆ Rbytes) ml := by
                   dsimp only [cecArenaMem]; rw [cecCtxMem_eq_At, hwb0]
                   dsimp only [Rcone] at hmst
-                  exact eh_sep_of_eq hmst (by ac_rfl)
+                  fperm hmst
                 exact cec_empty_refute_tail Γ hRefute s0 s2 b3 probBs hintsBs orig ng1 ng2 outs
                   sub1 R acc nCone ml Q X hwb0 hwe0 hpp0 hhp0 hExec3 hSubOk1 hcurMax houtBnd
                   hAccEval rfl hcbv hm3 hQ
@@ -447,7 +443,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
   rcases hmod with ⟨hlay, hOrigInv, hNewInv, hHtInv, hSubstInv, hOutInv, hLocalClr⟩
   let Rbytes := bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆ R
   have hmArena : (cecArenaMem s b ⋆ Rbytes) m := by
-    dsimp only [cecFullMem] at hm; dsimp only [Rbytes]; exact eh_sep_of_eq hm (by ac_rfl)
+    dsimp only [cecFullMem] at hm; dsimp only [Rbytes]; fperm hm
   rw [cecArenaMem_to_strash] at hmArena
   rw [strashStepMem, cecCtxMem_eq_At] at hmArena
   sym =>
@@ -465,7 +461,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
             hOrigInv, ⟨hNewInv, hHtInv⟩, hSubstInv, hsubok,
             by rw [← cecCtxMem_eq_At] at hmArena
                dsimp only [strashStepMem]
-               exact eh_sep_of_eq hmArena (by ac_rfl),
+               fperm hmArena,
             ?_⟩
         rintro ok1 s1 newW1 sub1 ht1 ng1 m1 hStr1 hSub1 hs1Eq hSubOk1 hExt1 hm1 hOk1
         have fwb : s1.work_base = s.work_base := by rw [← hs1Eq]
@@ -501,7 +497,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
           dsimp only [strashStepMem, Rbytes, b1] at hm1 ⊢
           rw [← hs1Eq] at hm1 ⊢
           dsimp only at hm1 ⊢
-          exact eh_sep_of_eq hm1 (by ac_rfl)
+          fperm hm1
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -519,7 +515,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
                   array64 s1.out_pairs b1.outW ⋆ Rfold) m1 := by
                 rw [cecArenaMem_to_foldMiterXor] at hmFull1
                 dsimp only [Rfold]
-                exact eh_sep_of_eq hmFull1 (by ac_rfl)
+                fperm hmFull1
               dsimp only
               apply wp_call_of_spec
               apply hFold
@@ -569,7 +565,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
                 rw [hs2Eq] at hm2 ⊢
                 rw [← fwb] at hm2
                 dsimp only at hm2 ⊢
-                exact eh_sep_of_eq hm2 (by ac_rfl)
+                fperm hm2
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -577,7 +573,7 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
                       (by rw [gpp, fpp]) (by rw [ghp, fhp]) (fun h => by cases h) ?_
                     dsimp only [cecFullMem]; dsimp only [Rbytes] at hmFull2
                     rw [gpp, fpp, ghp, fhp]
-                    exact eh_sep_of_eq hmFull2 (by ac_rfl)
+                    fperm hmFull2
                 · ftactic =>
                     have hneNone : acc ≠ cecNone32 := by
                       intro heq; apply (by assumption : acc ≠ 4294967295#32); exact heq
@@ -609,6 +605,6 @@ public theorem cec_check_empty_hints_wp (Γ : Env)
               refine hQ false s1 b1 ng1 m1 hExec1 fwb fwe fpp fhp (fun h => by cases h) ?_
               dsimp only [cecFullMem]; dsimp only [Rbytes] at hmFull1
               rw [fpp, fhp]
-              exact eh_sep_of_eq hmFull1 (by ac_rfl)
+              fperm hmFull1
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

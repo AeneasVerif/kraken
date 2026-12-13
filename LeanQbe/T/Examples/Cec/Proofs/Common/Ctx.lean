@@ -109,19 +109,15 @@ public theorem cecCtxMem_eq_At (cx : BitVec 64) (s : CecCtxState) :
   rw [cecCtx_bytesOf_eq_toBytes s]
   rfl
 
-public theorem cecCtxMem_iff_At (cx : BitVec 64) (s : CecCtxState) (m : Mem 64) :
-    cecCtxMem cx s m ↔ (toCecCtx s).At cx = m := by
-  rw [cecCtxMem_eq_At]
-
 public theorem cecCtxMem_eq_bytes (cx : BitVec 64) (s : CecCtxState) :
     cecCtxMem cx s = bytes cx (toCecCtx s).toBytes :=
   cecCtxMem_eq_At cx s
 
-public theorem cecCtxMem_to_bytes {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
+private theorem cecCtxMem_to_bytes {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
     (hm : cecCtxMem cx s m) : bytes cx (toCecCtx s).toBytes m :=
   (congrFun (cecCtxMem_eq_bytes cx s) m).mp hm
 
-public theorem bytes_to_cecCtxMem {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
+private theorem bytes_to_cecCtxMem {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
     (hm : bytes cx (toCecCtx s).toBytes m) : cecCtxMem cx s m :=
   (congrFun (cecCtxMem_eq_bytes cx s) m).mpr hm
 
@@ -129,30 +125,16 @@ public theorem cecCtxMem_to_bytesMem {cx : BitVec 64} {s : CecCtxState} {m : Mem
     (hm : cecCtxMem cx s m) : bytesMem cx (toCecCtx s).toBytes m :=
   bytes_to_bytesMem (by simp [cecCtxBytesNat]) (cecCtxMem_to_bytes hm)
 
-public theorem bytesMem_to_cecCtxMem_of_toBytes {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
-    (hm : bytesMem cx (toCecCtx s).toBytes m) : cecCtxMem cx s m :=
-  bytes_to_cecCtxMem (bytesMem_to_bytes (by simp [cecCtxBytesNat]) hm)
-
-public theorem cecCtxMem_to_region {cx : BitVec 64} {s : CecCtxState} {m : Mem 64}
-    (hm : cecCtxMem cx s m) : region cx cecCtxBytesNat m := by
-  rw [← toCecCtx_toBytes_len s]
-  exact bytes_to_region (cecCtxMem_to_bytes hm)
-
-public theorem region_to_cecCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 240 m) :
+private theorem region_to_cecCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 240 m) :
     ∃ s : CecCtxState, cecCtxMem cx s m :=
   let ⟨r, hr⟩ := CecCtx.of_region hm
   ⟨ofCecCtx r, by rwa [cecCtxMem_eq_bytes, toCecCtx_ofCecCtx]⟩
 
-public theorem region_to_cecCtxMem_frame {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+private theorem region_to_cecCtxMem_frame {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region cx 240 ⋆ R) m) : ∃ s : CecCtxState, (cecCtxMem cx s ⋆ R) m := by
   obtain ⟨r, hr⟩ := CecCtx.of_region_frame hm
   refine ⟨ofCecCtx r, ?_⟩
   rwa [cecCtxMem_eq_bytes, toCecCtx_ofCecCtx]
-
-public theorem bytesMem_to_cecCtxMem {cx : BitVec 64} {bs : List UInt8}
-    (hlen : bs.length = 240) {m : Mem 64} (hm : bytesMem cx bs m) :
-    ∃ s : CecCtxState, cecCtxMem cx s m :=
-  region_to_cecCtxMem (bytesMem_to_region_len hlen (by omega) hm)
 
 public theorem bytesMem_to_cecCtxMem_frame {cx : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} (hlen : bs.length = 240) {m : Mem 64} (hm : (bytesMem cx bs ⋆ R) m) :

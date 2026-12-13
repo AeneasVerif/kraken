@@ -25,6 +25,7 @@ Proves `wc_wit_head_wp`, `wc_parse_bits_wp`, `wc_init_state_wp`, `wc_eval_frame_
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
@@ -79,9 +80,6 @@ private theorem nat_le_u64_of_bv64 {n : Nat} {x : BitVec 64} (h : n = x.toNat) :
 
 private theorem nat_le_u64_of_le_m {n : Nat} (h : n ≤ 0x03FFFFFE + 1) : n ≤ 2 ^ 64 :=
   Nat.le_trans h (by decide)
-
-private theorem nat_lt_of_lt_succ_ne {k j : Nat} (h1 : k < j + 1) (h2 : k ≠ j) : k < j :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h1) h2
 
 private theorem eval_latch_idx_lt {I L A M j : Nat} (hM : M = I + L + A) (hj : j < L) :
     I + 1 + j < M + 1 := by omega
@@ -214,7 +212,7 @@ public theorem bytesMem_split3_val {p : BitVec 64} {xs : List UInt8} {I : Nat}
   rw [hEq1, bytesMem_append, hL1] at hm
   rw [hEq2, hDrop, bytesMem_append, hL2] at hm
   rw [show BitVec.ofNat 64 1 = 1#64 from rfl] at hm
-  exact wc_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 public theorem bytesMem_join3_val {p : BitVec 64} {a b c : List UInt8} {I : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -223,10 +221,10 @@ public theorem bytesMem_join3_val {p : BitVec 64} {a b c : List UInt8} {I : Nat}
       bytesMem (p + 1#64 + BitVec.ofNat 64 I) c ⋆ R) m) :
     (bytesMem p (a ++ b ++ c) ⋆ R) m := by
   have hm1 : (bytesMem p a ⋆ (bytesMem (p + 1#64) b ⋆
-      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := wc_sep_of_eq hm (by ac_rfl)
+      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := sep_cast hm (by sep_perm)
   rw [← hB, ← bytesMem_append] at hm1
   have hm2 : ((bytesMem p a ⋆ bytesMem (p + BitVec.ofNat 64 a.length) (b ++ c)) ⋆ R) m := by
-    rw [hA, show BitVec.ofNat 64 1 = 1#64 from rfl]; exact wc_sep_of_eq hm1 (by ac_rfl)
+    rw [hA, show BitVec.ofNat 64 1 = 1#64 from rfl]; fperm hm1
   rw [← bytesMem_append, ← List.append_assoc] at hm2
   exact hm2
 
@@ -239,7 +237,7 @@ private theorem parse_bits_pref_step {curDst : List UInt8} {acc : Array (Option 
   rw [list_getElem?_set_chk hj]
   by_cases hkEq : k = j
   · subst hkEq; rw [← hAcc, array_getElem?_push_eq]; simp
-  · have hkLt := nat_lt_of_lt_succ_ne hk hkEq
+  · have hkLt := cec_lt_of_lt_succ_ne hk hkEq
     rw [array_getElem?_push_lt (hAcc ▸ hkLt)]
     simp only [hkEq, ↓reduceIte]; exact hPref k hkLt
 
@@ -257,7 +255,7 @@ private theorem init_state_compat_step {lrst : Array LatchReset} {acc : Array (O
   · subst hkEq
     have hGet : (acc.push bit)[k]? = some bit := hAcc ▸ array_getElem?_push_eq acc bit
     rw [hGet]; exact hCBit
-  · have hkLt := nat_lt_of_lt_succ_ne hk hkEq
+  · have hkLt := cec_lt_of_lt_succ_ne hk hkEq
     rw [array_getElem?_push_lt (hAcc ▸ hkLt)]
     exact hCompat k hkLt
 
@@ -275,7 +273,7 @@ private theorem init_state_pref_step {lrst : Array LatchReset} {curSt : List UIn
   · subst hkEq
     have hGet : (acc.push bit)[k]? = some bit := hAcc ▸ array_getElem?_push_eq acc bit
     simp only [↓reduceIte, hGet, Option.getD_some]
-  · have hkLt := nat_lt_of_lt_succ_ne hk hkEq
+  · have hkLt := cec_lt_of_lt_succ_ne hk hkEq
     rw [array_getElem?_push_lt (hAcc ▸ hkLt)]
     simp only [hkEq, ↓reduceIte]; exact hPref k hkLt
 
@@ -348,7 +346,7 @@ private theorem check_cons_all_step {g : Aiger19} {inp : Fin g.base.I → Bool}
   intro k hk
   by_cases hkEq : k = j
   · subst hkEq; simpa [Array.getD, hj] using hTrue
-  · exact hAll k (nat_lt_of_lt_succ_ne hk hkEq)
+  · exact hAll k (cec_lt_of_lt_succ_ne hk hkEq)
 
 private theorem step_state_pref_step {g : AigerSeq} {inp : Fin g.I → Bool} {st : Fin g.L → Bool}
     {curSt : List UInt8} {j : Nat} (hJLt : j < g.L) (hjSt : j < curSt.length)
@@ -364,7 +362,7 @@ private theorem step_state_pref_step {g : AigerSeq} {inp : Fin g.I → Bool} {st
     rw [List.getElem?_eq_getElem (by rw [wcBitsVecBytes_length]; exact hJLt)]
     simp [wcBitsVecBytes]
   · simp only [hkEq, ↓reduceIte]
-    exact hPref k (nat_lt_of_lt_succ_ne hk hkEq)
+    exact hPref k (cec_lt_of_lt_succ_ne hk hkEq)
 
 private theorem drain_frames_vlen {curVal dst1 : List UInt8} {I M : Nat}
     (hVLen : curVal.length = M + 1) (hDst1 : dst1.length = I) (hIM : I ≤ M) :
@@ -401,7 +399,7 @@ public theorem wc_wit_head_wp (Γ : Env)
   have hLenLe : s.wit_len.toNat ≤ witBs.length := Nat.le_of_eq hLen
   simp only [wcCtxMem_eq_At] at hm hQ
   let R' : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ R
-  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := wc_sep_of_eq hm (by dsimp only [R']; ac_rfl)
+  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := sep_cast hm (by dsimp only [R']; sep_perm)
   have hFailM : Q (false, ()) m := hQ false s m (fun h => by cases h) (fun _ => rfl) hm
   sym =>
     fsteps_nogrp
@@ -452,7 +450,7 @@ public theorem wc_wit_head_wp (Γ : Env)
           (fun h => by cases h)
         have hCtx : toWcCtx { s with prop := propV, wit_pos := p5 } =
             ((toWcCtx s).set_prop propV).set_wit_pos p5 := rfl
-        rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
+        rw [hCtx]; fperm
 
 /-! ## 3. `wc_parse_bits_wp` -/
 
@@ -582,7 +580,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
       · ftactic =>
           let RP : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ bytesMem dstPtr curDst ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RP, hLenLe, hNw, wc_sep_of_eq hm (by dsimp only [RP]; ac_rfl),
+          refine ⟨witBs, RP, hLenLe, hNw, sep_cast hm (by dsimp only [RP]; sep_perm),
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
@@ -609,7 +607,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
             (fun _ => ⟨acc, pEnd.toNat, hLine, by simp [BitVec.ofNat_toNat], rfl, hLt, hArr⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with wit_pos := pEnd } = (toWcCtx s).set_wit_pos pEnd := rfl
-          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; fperm
 
 /-! ## 4. `wc_init_state_wp` -/
 
@@ -857,7 +855,7 @@ public theorem wc_init_state_wp (Γ : Env)
             Eq ((toWcCtx s).At cx) ⋆ bytesMem s.lrst (wcRstBytes g.base.latchReset) ⋆
               bytesMem s.state curSt ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RI, hLenLe, hNw, wc_sep_of_eq hm (by dsimp only [RI]; ac_rfl),
+          refine ⟨witBs, RI, hLenLe, hNw, sep_cast hm (by dsimp only [RI]; sep_perm),
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
@@ -886,7 +884,7 @@ public theorem wc_init_state_wp (Γ : Env)
               hCompat', hStEq⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with wit_pos := pEnd } = (toWcCtx s).set_wit_pos pEnd := rfl
-          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; fperm
 
 /-! ## 5. `wc_eval_frame_wp` -/
 
@@ -1057,7 +1055,7 @@ public theorem wc_eval_frame_wp (Γ : Env) :
               rw [hEqVal, ← bytesMem_eq_bytes s.val _
                   (nat_le_u64_of_le_m ((wcEvalVals_length g inp st) ▸ Nat.add_le_add_right hMBd 1)),
                 ← bytesMem_eq_bytes s.state _ hStFit] at hm
-              exact wc_sep_of_eq hm (by ac_rfl)
+              fperm hm
 
 /-! ## 6. `wc_check_cons_wp` -/
 
@@ -1226,7 +1224,7 @@ public theorem wc_step_state_wp (Γ : Env) :
             nat_le_u64_of_bv32 ((wcBitsVecBytes_length _).trans hGL)
           rw [hEqSt, ← bytesMem_eq_bytes s.val _ hValFit,
             ← bytesMem_eq_bytes s.state _ hNextFit] at hm
-          exact wc_sep_of_eq hm (by ac_rfl)
+          fperm hm
 
 /-! ## 8. `wc_drain_frames_wp` -/
 
@@ -1239,11 +1237,11 @@ private theorem wc_drain_join_val {s sNext : WcCtxState} {cx : BitVec 64}
           (wcCtxMem cx sNext ⋆ (bytesMem s.wit_ptr witBs ⋆ R))))) mB) :
     (wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆
       bytesMem s.val (curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)) ⋆ R) mB := by
-  have hmJoin := bytesMem_join3_val (p := s.val) (I := s.I.toNat)
-    (R := wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)
+  have hmJoin := bytesMem_join3_val (p := s.val) (c := curVal.drop (1 + s.I.toNat))
+    (I := s.I.toNat) (R := wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)
     (by rw [List.length_take, hVLen]; exact Nat.min_eq_left (Nat.succ_le_succ (Nat.zero_le _)))
-    hDst1 (wc_sep_of_eq hm (by ac_rfl))
-  exact wc_sep_of_eq hmJoin (by ac_rfl)
+    hDst1 (sep_cast hm (by sep_perm))
+  fperm hmJoin
 
 /-- FrameCalc V2 WP soundness for `wc_drain_frames`. -/
 public theorem wc_drain_frames_wp (Γ : Env)
@@ -1294,7 +1292,7 @@ public theorem wc_drain_frames_wp (Γ : Env)
                           u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteW] using hc)
                         rw [← wcCtxMem_eq_At, ← bytesMem_eq_bytes s.wit_ptr witBs hWitFit] at hm
                         refine hQ true { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                          (fun _ acc hPos => ?_) (wc_sep_of_eq hm (by ac_rfl))
+                          (fun _ acc hPos => ?_) (sep_cast hm (by sep_perm))
                         obtain ⟨acc', hEq, hLe, hPfx⟩ := hStep acc hPos
                         refine ⟨acc', ?_, hLe, hPfx⟩
                         rw [hEq]
@@ -1308,7 +1306,7 @@ public theorem wc_drain_frames_wp (Γ : Env)
                         have h1ILe : 1 + s.I.toNat ≤ curVal.length := by
                           rw [hVLen, Nat.add_comm]; exact Nat.add_le_add_right hIM 1
                         have hmSplit := bytesMem_split3_val (I := s.I.toNat) h1ILe
-                          (wc_sep_of_eq hm (by ac_rfl) :
+                          (sep_cast hm (by sep_perm) :
                             (bytesMem s.val curVal ⋆
                               (wcCtxMem cx { s with wit_pos := pCur } ⋆
                                 bytesMem s.wit_ptr witBs ⋆ R)) mL)
@@ -1343,6 +1341,6 @@ public theorem wc_drain_frames_wp (Γ : Env)
               · ftactic =>
                   rw [← wcCtxMem_eq_At] at hm
                   exact hQ false { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                    (fun h => by cases h) (wc_sep_of_eq hm (by ac_rfl))
+                    (fun h => by cases h) (sep_cast hm (by sep_perm))
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

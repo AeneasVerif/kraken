@@ -9,11 +9,15 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
+
+open LeanQbe.T.Examples.Cec.Proofs.Common
 
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -55,14 +59,9 @@ private theorem ht_lt_2p30_le {x len cap : Nat} (h1 : x < len) (h2 : len ≤ cap
 private theorem ht_2mul_lt_2p32 {x : Nat} (h : x < 2 ^ 30) : 2 * x < 2 ^ 32 := by omega
 private theorem ht_div2_of_shl1 {sh x : Nat} (h : sh = 2 * x) : sh / 2 = x := by omega
 private theorem ht_lt_2mul_of_div2 {a n : Nat} (h : a / 2 < n) : a < 2 * n := by omega
-private theorem ht_add1_lt_2p32 {x cap : BitVec 32} (h : x.toNat < cap.toNat) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) cap.isLt)
 private theorem ht_sub_lt_nodes {ld a sz len : Nat}
     (hpi : a + 1 ≤ ld) (hlt : ld < len) (hlen : len = a + 1 + sz) :
     ld - (a + 1) < sz ∧ ld = a + 1 + (ld - (a + 1)) := by omega
-private theorem ht_lt_prev {i n : Nat} (h1 : i < n + 1) (h2 : i ≠ n) : i < n := by omega
 private theorem ht_sub_eq_sz {len a sz : Nat} (h : len = a + 1 + sz) : len - (a + 1) = sz := by
   omega
 private theorem ht_aig_push_len {len a sz : Nat} (h : len = a + 1 + sz) :
@@ -189,7 +188,7 @@ public theorem probe_slot_step {start slot cap probe : BitVec 32}
   refine ⟨?_, hProbeAdd⟩
   rw [and_pow2_sub_one_toNat _ _ hk (by omega), hSlotAdd, ← hMod, Nat.mod_add_mod, Nat.add_assoc]
 
-public theorem decodeGate64_encode (a b : UInt32) :
+private theorem decodeGate64_encode (a b : UInt32) :
     decodeGate64 (encodeGate64 a b) = (a, b) := by
   have hFst : BitVec.truncate 32 (encodeGate64 a b) = a.toBitVec := by
     apply BitVec.eq_of_getLsbD_eq
@@ -207,7 +206,7 @@ public theorem mul2_eq_shl1 (x : BitVec 32) : x * 2#32 = x <<< 1#32 := by
   rw [show (x <<< 1#32) = (x <<< (1 : Nat)) from rfl, BitVec.toNat_mul, BitVec.toNat_shiftLeft,
     show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.shiftLeft_eq, Nat.pow_one]
 
-public theorem shl1_toNat_eq {x : BitVec 32} (hx : x.toNat < 2 ^ 30) :
+private theorem shl1_toNat_eq {x : BitVec 32} (hx : x.toNat < 2 ^ 30) :
     (x <<< 1#32).toNat = 2 * x.toNat ∧ (x <<< 1#32) ≠ cecNone32 := by
   have hTo : (x <<< 1#32).toNat = 2 * x.toNat := by
     rw [show (x <<< 1#32) = (x <<< (1 : Nat)) from rfl, BitVec.toNat_shiftLeft,
@@ -256,7 +255,7 @@ public theorem mkAndPost_hit {s : CecCtxState} {newW : List (BitVec 64)} {ht : L
   rw [hLitEq, Model.evalNode_ofNat2_eq h2Ld, hSum,
     Bitblast.Ref.Aig.evalNode_gate hWf ρ hiLt, hNode, hA, hB, hEv ρ]
 
-public theorem aig_le_push (ng : Bitblast.Ref.Aig) (e : UInt32 × UInt32) :
+private theorem aig_le_push (ng : Bitblast.Ref.Aig) (e : UInt32 × UInt32) :
     ng ≤ { ng with nodes := ng.nodes.push e } := by
   refine ⟨rfl, by simp, fun i hi => ?_⟩
   rw [Array.getElem?_push_lt hi]
@@ -275,7 +274,7 @@ public theorem newAigInv_push {s : CecCtxState} {newW : List (BitVec 64)} {ng : 
       (newW.set s.new_len.toNat (encodeGate64 ⟨a⟩ ⟨b⟩))
       { ng with nodes := ng.nodes.push (⟨a⟩, ⟨b⟩) } := by
   rcases hNew with ⟨hWf0, hNpiEq, hSz, hLeCap, hCapB, hNewWLen, hGates⟩
-  have hAdd : (s.new_len + 1#32).toNat = s.new_len.toNat + 1 := ht_add1_lt_2p32 hLtCap
+  have hAdd : (s.new_len + 1#32).toNat = s.new_len.toNat + 1 := cec_bv32_add1_lit_lt hLtCap
   have haDiv : a.toNat / 2 < s.new_len.toNat := by
     simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using haLen
   have hbDiv : b.toNat / 2 < s.new_len.toNat := by
@@ -290,7 +289,7 @@ public theorem newAigInv_push {s : CecCtxState} {newW : List (BitVec 64)} {ng : 
         (b.toNat >>> 1) < ng.A + 1 + ng.nodes.size
       simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
       exact ⟨hSz ▸ haDiv, hSz ▸ hbDiv⟩
-    · have hi' : i < ng.nodes.size := ht_lt_prev hi hEq
+    · have hi' : i < ng.nodes.size := cec_lt_of_lt_succ_ne hi hEq
       simp only [Array.getElem_push_lt hi']
       exact hWf0 i hi'
   refine ⟨hWf, hNpiEq, ?_, ?_, hCapB, by simp [hNewWLen], ?_⟩
@@ -304,7 +303,7 @@ public theorem newAigInv_push {s : CecCtxState} {newW : List (BitVec 64)} {ng : 
       rw [ht_sub_eq_sz hSz, Array.getElem?_push_size]
       refine ⟨(⟨a⟩, ⟨b⟩), rfl, List.getElem?_set_self (hNewWLen.symm ▸ hLtCap),
         ha2, hb2, hab, haDiv, hbDiv⟩
-    · have hiLt : i < s.new_len.toNat := ht_lt_prev hi2 hEq
+    · have hiLt : i < s.new_len.toNat := cec_lt_of_lt_succ_ne hi2 hEq
       have hIdx : i - (ng.A + 1) < ng.nodes.size := (ht_sub_lt_nodes hi1 hiLt hSz).1
       have ⟨gate, hG1, hG2, hG3, hG4, hG5, hG6, hG7⟩ := hGates i hi1 hiLt
       rw [Array.getElem?_push_lt hIdx, List.getElem?_set_ne (Ne.symm hEq)]
@@ -347,7 +346,7 @@ public theorem htInv_insert {s : CecCtxState} {newW : List (BitVec 64)} {ht : Li
   rcases hNew with ⟨_, hNpiEq, hLenEq, _, hCapB, hNewWLen, _⟩
   rcases hHt with ⟨hHtLen, hCap16, hCapMax, hCapPow, hDouble, hSlotSpec, hUniq, hSurj, hProbeInv⟩
   have hNoneToNat : cecNone32.toNat = 2 ^ 32 - 1 := by decide
-  have hAdd : (s.new_len + 1#32).toNat = s.new_len.toNat + 1 := ht_add1_lt_2p32 hLtCap
+  have hAdd : (s.new_len + 1#32).toNat = s.new_len.toNat + 1 := cec_bv32_add1_lit_lt hLtCap
   have hNidGt : s.n_pi.toNat < s.new_len.toNat := ht_nid_gt_npi hNpiEq hLenEq
   have hNidNeNone : s.new_len ≠ cecNone32 := fun hEq =>
     ht_ne_none_of_lt hLtCap hCapB ((congrArg BitVec.toNat hEq).trans hNoneToNat)
@@ -402,7 +401,7 @@ public theorem htInv_insert {s : CecCtxState} {newW : List (BitVec 64)} {ht : Li
       refine ⟨slot.toNat, hSlotLt, ?_⟩
       rw [List.getElem?_set_self hSlotHtLen,
         show BitVec.ofNat 32 s.new_len.toNat = s.new_len from BitVec.eq_of_toNat_eq (by simp)]
-    · have hnidLt : nid < s.new_len.toNat := ht_lt_prev hnid2 hEq
+    · have hnidLt : nid < s.new_len.toNat := cec_lt_of_lt_succ_ne hnid2 hEq
       have ⟨sl, hsl, hSlGet⟩ := hSurj nid hnid1 hnidLt
       have hNeSl : slot.toNat ≠ sl := by
         intro hSEq
@@ -482,7 +481,7 @@ public theorem mkAndPost_push {s : CecCtxState} {newW : List (BitVec 64)} {ng : 
         (b.toNat >>> 1) < ng.A + 1 + ng.nodes.size
       simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
       exact ⟨hLen ▸ haDiv0, hLen ▸ hbDiv0⟩
-    · have hi' : i < ng.nodes.size := ht_lt_prev hi hEq
+    · have hi' : i < ng.nodes.size := cec_lt_of_lt_succ_ne hi hEq
       simp only [Array.getElem_push_lt hi']
       exact hWf0 i hi'
   have h2Len : 2 * s.new_len.toNat < 2 ^ 32 := ht_2mul_lt_2p32 hLen30

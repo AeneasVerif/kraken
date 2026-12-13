@@ -27,6 +27,7 @@ Proves `cec_sim_map_cut_cone_wp` against `cecSimMapCutConeSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -44,16 +45,8 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSim
 open LeanQbe.T.Examples.Cec.Src.ConeSim
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
-private theorem sm_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem sm_ctx_at (p : BitVec 64) (s : CecCtxState) :
     cecCtxMem p s = Eq ((toCecCtx s).toBytes.At p) := cecCtxMem_eq_At p s
-
-private theorem bv32_add1_lt_sc {x lim : BitVec 32} (h : x.toNat < lim.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) lim.isLt)
 
 private theorem bv32_ofNat_toNat_self_sc (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
   simp [BitVec.ofNat_toNat]
@@ -152,7 +145,7 @@ private theorem wp_sim_clear_fail {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
       bytesMem s.hints_ptr hintsBs ⋆ R,
     hpmE, ?_, ?_⟩
   · rw [sm_ctx_at, hn2lE, hl2nE]
-    exact sm_sep_of_eq hmE (by ac_rfl)
+    fperm hmE
   · intro n2l' m' hclr' hm'
     sym =>
       fsteps
@@ -161,9 +154,9 @@ private theorem wp_sim_clear_fail {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
           (by rw [← hncE]; exact hpmE.2.1) hconeLen (fun h => by cases h)
           (fun _ => by rwa [← hncE]) ?_
         rw [hn2lE, hl2nE] at hm'
-        exact sm_sep_of_eq hm' (by ac_rfl)
+        fperm hm'
 
-c0_subexpr! simConeLoopExpr from cec_sim_map_cut_cone_body at
+private c0_subexpr! simConeLoopExpr from cec_sim_map_cut_cone_body at
   [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1
   , letSkip 3, storeSkip 1, letSkip 3, storeSkip 1
   , group, body 0, letSkip 1, jnzF ]
@@ -209,7 +202,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
     rw [sm_ctx_at]
     rw [show s1.cone_buf = s.cone_buf by rw [hs1Eq],
       show s1.hints_ptr = s.hints_ptr by rw [hs1Eq]]
-    exact sm_sep_of_eq hm1 (by ac_rfl)
+    fperm hm1
   apply LeanQbe.T.wp_call_of_spec
   apply hReadCone
   simp only [vals, Arg.val]
@@ -243,7 +236,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
             bytesMem s.hints_ptr hintsBs ⋆ R) m2 := by
           rw [sm_ctx_at] at hm2
           rw [hs1_cb, hs1_hp] at hm2
-          exact sm_sep_of_eq hm2 (by ac_rfl)
+          fperm hm2
         sym =>
           fsteps_nogrp
           fwhile (proj := fun st : Tup Val [i32, i32, i32] => st)
@@ -262,7 +255,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
             · tactic =>
                 rw [Std.ExtHashMap.sep_emp]
                 refine ⟨n2l1, l2n1, hcm.2.1, simCutOk_base haig hcm, ?_⟩
-                unfold simConeLoopRest; exact sm_sep_of_eq hm2_at (by ac_rfl)
+                unfold simConeLoopRest; fperm hm2_at
           · tactic =>
               rename_i st ml hmem ih hiLe hnvEq
               rcases st with ⟨nvL, i, _nd, ⟨⟩⟩
@@ -280,7 +273,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                       Expr.ret (Arg.imm (t := .bool) false, Arg.imm (t := i32) 0#32, ())) mE :=
                 fun mE hmE => wp_sim_clear_fail hClear cxPtr s s2 newW n2lL l2nL cone2 hintsBs
                   R nvL mE hs2Eq' hstr2 (by rw [hs2_nl, hs2_nc]; exact hpmL)
-                  (by unfold simConeLoopRest at hmE; exact sm_sep_of_eq hmE (by ac_rfl))
+                  (by unfold simConeLoopRest at hmE; fperm hmE)
                   (fun ok nv' s' n2l' l2n' cone' m' hs' hstr' hl2n' hcone' hOkF hFail =>
                     hQ ok nv' s' n2l' l2n' cone' m' hs' hstr' hl2n' hcone'
                       (fun ht => False.elim (hOkF ht)) hFail) hcone2Len'
@@ -320,7 +313,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                       rw [hnewWGate, Option.getD_some, decodeGate64_encodeGate64]
                     sym =>
                       fsteps
-                      · tactic => exact hclearCone _ (sm_sep_of_eq hml (by ac_rfl))
+                      · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
                       · tactic =>
                           have hndNone : n2lL[nd.toNat]? = some cecNone32 := by
                             have hndConeIdx : (cone2[i.toNat]'hconeLt).toNat < n2lL.length := by
@@ -379,12 +372,12 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                             rw [hl1Val]; exact hl1N2l
                           have hndIdx : (cone2[i.toNat]'hconeLt).toNat < n2lL.length := by
                             simpa only [hconeAt] using hndN2l
-                          have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_sc hiLt
-                          have hnv1 : (nvL + 1).toNat = nvL.toNat + 1 := bv32_add1_lt_sc hnvLt
+                          have hi1 : (i + 1).toNat = i.toNat + 1 := cec_bv32_add1_lt hiLt
+                          have hnv1 : (nvL + 1).toNat = nvL.toNat + 1 := cec_bv32_add1_lt hnvLt
                           sym =>
                             fsteps
-                            · tactic => exact hclearCone _ (sm_sep_of_eq hml (by ac_rfl))
-                            · tactic => exact hclearCone _ (sm_sep_of_eq hml (by ac_rfl))
+                            · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
+                            · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
                             · tactic =>
                                 rw [hi1]; exact Nat.sub_succ_lt_self nCone.toNat i.toNat hiLt
                             · tactic =>
@@ -447,7 +440,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                       (fun h => by cases h)
                       (by rw [sm_ctx_at]
                           unfold simConeLoopRest at hml
-                          exact sm_sep_of_eq hml (by ac_rfl))
+                          fperm hml)
     · tactic =>
         obtain ⟨hs2Eq, hlo, hhi⟩ := hrcFail ‹okRc = false›
         have hs1_cb : s1.cone_buf = s.cone_buf := by rw [hs1Eq]
@@ -462,7 +455,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
             bytesMem s.hints_ptr hintsBs ⋆ R) m2 := by
           rw [sm_ctx_at] at hm2
           rw [hs1_cb, hs1_hp] at hm2
-          exact sm_sep_of_eq hm2 (by ac_rfl)
+          fperm hm2
         exact wp_sim_clear_fail hClear cxPtr s s2 newW n2l1 l2n1 cone2 hintsBs R nv m2
           hs2Eq' hstr2 (by rw [show s2.new_len = s.new_len by rw [hs2Eq'],
             show s2.new_cap = s.new_cap by rw [hs2Eq']]; exact hcm.2.1)
@@ -547,7 +540,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                 array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2lL ⋆
                   array (t := i32) s.local_to_node l2nL ⋆ array (t := i32) s.cone_buf cone ⋆ R,
                 hstrL.1, hstrL.2.2, ?_, ?_⟩
-              · rw [sm_ctx_at, hptrEq]; exact sm_sep_of_eq hml (by ac_rfl)
+              · rw [sm_ctx_at, hptrEq]; fperm hml
               · by_cases hrem : sL.hints_pos.toNat ≤ sL.hints_end.toNat ∧
                     4 ≤ sL.hints_end.toNat - sL.hints_pos.toNat
                 · simp only [hrem]
@@ -564,8 +557,8 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                     hptrEq] at hm1
                   sym =>
                     fsteps
-                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sm_sep_of_eq hm1 (by ac_rfl))
-                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sm_sep_of_eq hm1 (by ac_rfl))
+                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
                     · tactic =>
                         have hndPos : 0 < nd.toNat :=
                           Nat.pos_of_ne_zero fun h => ‹¬ nd = 0› (BitVec.eq_of_toNat_eq h)
@@ -578,12 +571,12 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                           sim_cut_nv_lt hkLt hcmL.1 hnvBound
                         have hnvL2n : nv.toNat < l2nL.length :=
                           hcmL.2.1.2.1.symm ▸ Nat.lt_of_lt_of_le hnvLt hnewLe
-                        have hk1 : (k + 1).toNat = k.toNat + 1 := bv32_add1_lt_sc hkLt
-                        have hnv1 : (nv + 1).toNat = nv.toNat + 1 := bv32_add1_lt_sc hnvLt
+                        have hk1 : (k + 1).toNat = k.toNat + 1 := cec_bv32_add1_lt hkLt
+                        have hnv1 : (nv + 1).toNat = nv.toNat + 1 := cec_bv32_add1_lt hnvLt
                         sym =>
                           fsteps
                           · tactic =>
-                              exact hclearExit s1 m1 hs1Eq hstr1 (sm_sep_of_eq hm1 (by ac_rfl))
+                              exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
                           · tactic => rw [hk1]; exact Nat.sub_succ_lt_self nCut.toNat k.toNat hkLt
                           · tactic => rw [hk1]; exact Nat.succ_le_of_lt hkLt
                           · tactic =>
@@ -604,7 +597,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                 · simp only [hrem, ↓reduceIte]
                   sym =>
                     fsteps
-                    tactic => exact hclearExit sL ml hsEq hstrL (sm_sep_of_eq hml (by ac_rfl))
+                    tactic => exact hclearExit sL ml hsEq hstrL (sep_cast hml (by sep_perm))
           · tactic =>
               have hkEq : k.toNat = nCut.toNat :=
                 Nat.le_antisymm hkLe (Nat.le_of_not_lt ‹¬ k.toNat < nCut.toNat›)

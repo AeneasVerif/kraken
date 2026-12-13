@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Header
@@ -146,10 +147,6 @@ private theorem rc_add1_ne0 {i : BitVec 32} (h : (i + 1 : BitVec 32).toNat = i.t
   have ht := congrArg BitVec.toNat hz
   rw [h, BitVec.toNat_zero] at ht
   omega
-
-private theorem rc_eq_of_le_not_lt {i n : BitVec 32} (h1 : i.toNat ≤ n.toNat)
-    (h2 : ¬ i.toNat < n.toNat) : i = n :=
-  BitVec.eq_of_toNat_eq (by omega)
 
 private theorem rc_pos_bv_eq {pL p0 : BitVec 64} {k : Nat} (h : pL.toNat = p0.toNat + k) :
     pL = p0 + BitVec.ofNat 64 k := by
@@ -285,7 +282,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
               have h2 : sL.hints_end = s.hints_end := by rw [← hS]
               rw [h1, h2]; exact hRdL.2.2
         · ftactic =>
-            have hEqI : i = nCone := rc_eq_of_le_not_lt hI ‹¬ i.toNat < nCone.toNat›
+            have hEqI : i = nCone := cec_bv32_eq_of_le_not_lt hI ‹¬ i.toNat < nCone.toNat›
             subst hEqI
             have hPosB : sL.hints_pos = s.hints_pos + BitVec.ofNat 64 (4 * i.toNat) :=
               rc_pos_bv_eq hPosNat

@@ -31,6 +31,7 @@ Proves `cec_cone_refute_kissat_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -182,9 +183,6 @@ private theorem kissat_add_sub_lt {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     b.toNat + (a.toNat - b.toNat) < 2 ^ 64 := by
   have := a.isLt; omega
 
-private theorem kr_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private def kissatArraysRest (s : CecCtxState) (newW : List (BitVec 64))
     (n2l l2n cone lits : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
@@ -214,7 +212,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
       (array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs ⋆
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) m := by
-    rw [coneSatMem_eq_coneMapMem] at hm; exact kr_sep_of_eq hm (by ac_rfl)
+    rw [coneSatMem_eq_coneMapMem] at hm; fperm hm
   unfold Func.wp cec_cone_refute_kissat_body
   sym =>
     fsteps
@@ -231,14 +229,14 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
             (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
           kissatArraysRest s newW n2l l2n cone lits R) m := by
         unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm
-        unfold kissatArraysRest; exact kr_sep_of_eq hm (by ac_rfl)
+        unfold kissatArraysRest; fperm hm
       clear hm hm_map
       sym =>
         fsteps
         · tactic =>
             have hm_orig : (coneSatMem s newW n2l l2n cone lits dimBs ⋆ R) m := by
               unfold coneSatMem; rw [cecCtxMem_eq_At]
-              unfold kissatArraysRest at hm_ctx; exact kr_sep_of_eq hm_ctx (by ac_rfl)
+              unfold kissatArraysRest at hm_ctx; fperm hm_ctx
             exact hQ false s dimBs m rfl hdim_len hm_orig (fun h => by cases h)
         · tactic =>
             have hneed_le : need ≤ s.dimacs_cap.toNat := kissat_le_of_not_lt hneed_lt64 ‹_›
@@ -248,7 +246,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                   cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
                     (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) m := by
               rw [coneMapMem, cecCtxMem_eq_At]
-              unfold kissatArraysRest at hm_ctx; exact kr_sep_of_eq hm_ctx (by ac_rfl)
+              unfold kissatArraysRest at hm_ctx; fperm hm_ctx
             clear hm_ctx
             refine LeanQbe.T.wp_call_of_spec _ _ (hWriteDimacs _ _ _ _ ?_)
             dsimp only [vals, Arg.val]
@@ -271,7 +269,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                   rw [coneMapMem, cecCtxMem_eq_At,
                     show (toCecCtx s).At s.work_base = (toCecCtx s).toBytes.At s.work_base from rfl]
                     at hm1
-                  unfold kissatArraysRest; exact kr_sep_of_eq hm1 (by dsimp only [i32]; ac_rfl)
+                  unfold kissatArraysRest; exact sep_cast hm1 (by dsimp only [i32]; sep_perm)
                 clear hm1
                 sym =>
                   fsteps
@@ -298,9 +296,9 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
                           (cecCtxMem s0.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
                             kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
-                        kr_sep_of_eq hm1_st (by ac_rfl)
+                        sep_cast hm1_st (by sep_perm)
                       have hreg_front := cecSubWorkMem_to_region_frame hsub_fit hsub_front
-                      exact kr_sep_of_eq hreg_front (by ac_rfl)
+                      fperm hreg_front
                     let cnfBs := dimBs'.take need
                     have hneed_le_dim' : need ≤ dimBs'.length := hdim'_len.symm ▸ hneed_le
                     have hc_len : cnfBs.length = need := by
@@ -318,7 +316,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
                             region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
                             kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
-                        kr_sep_of_eq hm1_raw (by ac_rfl)
+                        sep_cast hm1_raw (by sep_perm)
                       have hm1_bytes : (bytes s.dimacs_buf cnfBs ⋆
                           (cecCtxMem s0.work_base s0 ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
@@ -326,7 +324,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                             kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
                         sep_mono (fun _ => bytesMem_to_bytes hc_fit) hm1_front
                       unfold solveBytesMem
-                      exact kr_sep_of_eq hm1_bytes (by ac_rfl)
+                      fperm hm1_bytes
                     clear hm1' hm1_raw
                     refine LeanQbe.T.wp_call_of_spec _ _ (hSolve _ _ _ _ ?_)
                     dsimp only [vals, Arg.val]
@@ -366,12 +364,12 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                               cecSubWorkRaw s.sub_work (s.work_end.toNat - s0.sub_work.toNat) ⋆
                               (cecCtxMem s0.work_base s0 ⋆
                                 kissatArraysRest s newW n2l l2n cone lits R)) m2 :=
-                            kr_sep_of_eq h1 (by ac_rfl)
+                            sep_cast h1 (by sep_perm)
                           rwa [hback] at h1'
                         change (cecCtxMem s.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
                             cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
                             kissatArraysRest s newW n2l l2n cone lits R) m2
-                        exact kr_sep_of_eq hm2' (by ac_rfl)
+                        fperm hm2'
                       clear hm2 hm1_solve
                       refine LeanQbe.T.wp_call_of_spec _ _ (hInitKitten _ _ _ _ ?_)
                       dsimp only [vals, Arg.val]
@@ -399,7 +397,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                         rw [hsub_w, hbuf_s, hsubp_s] at hm3
                         rw [coneSatMem_eq_initKitten, hwb_s, hna_s, hn2l_s, hl2n_s, hc_s, hl_s]
                         unfold kissatArraysRest at hm3
-                        exact kr_sep_of_eq hm3 (by ac_rfl)
+                        fperm hm3
                       sym =>
                         fsteps
                         tactic =>

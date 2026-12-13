@@ -33,6 +33,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -332,7 +333,7 @@ public theorem bitSet_at_elim {pBs pWords : BitVec 64} {bs : List Bool} {R : Mem
                   , nwords := BitVec.ofNat 64 ws.length } : C0BitSet).toBytes ⋆
         array (t := i64) pWords ws ⋆ R) m := by
   rcases sep_iff.mp hm with ⟨m1, m2, hun, hd, ⟨hlt, ws, hmatch, hm1⟩, hm2⟩
-  exact ⟨hlt, ws, hmatch, sep_cast (sep_iff.mpr ⟨m1, m2, hun, hd, hm1, hm2⟩) (by ac_rfl)⟩
+  exact ⟨hlt, ws, hmatch, sep_cast (sep_iff.mpr ⟨m1, m2, hun, hd, hm1, hm2⟩) (by sep_perm)⟩
 
 private theorem bitSet_at_intro {pBs pWords : BitVec 64} {bs : List Bool}
     {ws : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -347,7 +348,7 @@ private theorem bitSet_at_intro {pBs pWords : BitVec 64} {bs : List Bool}
                    , nbits := BitVec.ofNat 64 bs.length
                    , nwords := BitVec.ofNat 64 ws.length } : C0BitSet).toBytes ⋆
         array (t := i64) pWords ws) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by sep_perm)
   rcases sep_iff.mp hm' with ⟨m1, m2, hun, hd, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hun, hd, ⟨hlt, ws, hmatch, hm1⟩, hm2⟩
 
@@ -367,14 +368,14 @@ private theorem bitSet_at2_elim {pDst wDst pSrc wSrc : BitVec 64}
                     , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
         array (t := i64) wSrc sWs ⋆ R) m := by
   have h1 : (BitSet.At pDst wDst dBs ⋆ (BitSet.At pSrc wSrc sBs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by sep_perm)
   obtain ⟨hd58, dWs, hdMatch, hm1⟩ := bitSet_at_elim h1
   let hdrD : C0BitSet :=
     { words := wDst, nbits := BitVec.ofNat 64 dBs.length, nwords := BitVec.ofNat 64 dWs.length }
   have h2 : (BitSet.At pSrc wSrc sBs ⋆
-      (bytes pDst hdrD.toBytes ⋆ array (t := i64) wDst dWs ⋆ R)) m := sep_cast hm1 (by ac_rfl)
+      (bytes pDst hdrD.toBytes ⋆ array (t := i64) wDst dWs ⋆ R)) m := sep_cast hm1 (by sep_perm)
   obtain ⟨hs58, sWs, hsMatch, hm2⟩ := bitSet_at_elim h2
-  exact ⟨hd58, dWs, hs58, sWs, hdMatch, hsMatch, sep_cast hm2 (by ac_rfl)⟩
+  exact ⟨hd58, dWs, hs58, sWs, hdMatch, hsMatch, sep_cast hm2 (by sep_perm)⟩
 
 private theorem bs_u64_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
     (BitVec.ofNat 64 k * 8#64).toNat / 8 = k :=
@@ -487,7 +488,7 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
                 rename_i pk hpk_eq _ hm_out
                 rw [bv64_ofNat_toNat_of_lt (by omega), show (1 : BitVec 64).toNat = 1 from rfl]
                 rw [hpk_eq, replicate_drop_set 0#64 ws hlt] at hm_out
-                exact sep_cast hm_out (by ac_rfl)
+                fperm hm_out
 
 /-- WP proof for `c0_bitset_init`. -/
 public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c0BitSetClearSpec) :
@@ -500,7 +501,7 @@ public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c
   rcases hSpec with ⟨hlt58, hdr0, initWords, R, hLen0, hInitLen, hm0, hQ⟩
   have hm_reg : (region pBs C0BitSet.sizeof ⋆ (array (t := i64) pWords initWords ⋆ R)) m := by
     have hm1 : (bytes pBs hdr0 ⋆ (array (t := i64) pWords initWords ⋆ R)) m :=
-      sep_cast hm0 (by ac_rfl)
+      sep_cast hm0 (by sep_perm)
     have h2 := sep_mono (fun _ h => bytes_to_region h) hm1
     rwa [hLen0] at h2
   obtain ⟨s0, hm_s0⟩ := C0BitSet.of_region_frame hm_reg
@@ -617,7 +618,7 @@ public theorem c0_bitset_set_wp (Γ : Env) :
         refine hQ _ (bitSet_at_intro (by simpa [bsSet_length] using hlt58)
           (by rw [bsSet_length]; exact hm_new) ?_)
         rw [hpk_eq, ← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_lit_mod64 idx] at hm_out
-        simpa only [bsSet_length, List.length_set, hshEq] using sep_cast hm_out (by ac_rfl)
+        simpa only [bsSet_length, List.length_set, hshEq] using sep_cast hm_out (by sep_perm)
   · have htest_f := bitSet_updBit_oob hlt
     have hset_eq : bsSet bs idx.toNat = bs := by simp [bsSet, hlt]
     sym => fsteps; ftactic => rw [htest_f, hset_eq] at hQ; simpa using hQ m hm_at
@@ -644,7 +645,7 @@ public theorem c0_bitset_clr_wp (Γ : Env) :
         refine hQ _ (bitSet_at_intro (by simpa [bsClr_length] using hlt58)
           (by rw [bsClr_length]; exact hm_new) ?_)
         rw [hpk_eq, ← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_lit_mod64 idx] at hm_out
-        simpa only [bsClr_length, List.length_set, hshEq] using sep_cast hm_out (by ac_rfl)
+        simpa only [bsClr_length, List.length_set, hshEq] using sep_cast hm_out (by sep_perm)
   · have htest_f := bitSet_updBit_oob hlt
     have hclr_eq : bsClr bs idx.toNat = bs := by simp [bsClr, hlt]
     sym => fsteps; ftactic => rw [htest_f, hclr_eq] at hQ; simpa using hQ m hm_at
@@ -920,15 +921,15 @@ private theorem bitSet_zipBitwise_done {pDst wDst pSrc wSrc : BitVec 64}
                      , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
           array (t := i64) wSrc sWs ⋆ R)) ml :=
     sep_cast (by simpa [List.take_length, htake_s, List.drop_length, List.append_nil] using hml)
-      (by ac_rfl)
+      (by sep_perm)
   have hm_d := bitSet_at_intro (bs := outBs) (houtLen ▸ hd58) (houtLen ▸ hzipMatch)
     (by simpa [houtLen, hlenZ] using hml1)
   have hm_s1 : (bytes pSrc ({ words := wSrc, nbits := BitVec.ofNat 64 sBs.length
                             , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
       array (t := i64) wSrc sWs ⋆ (BitSet.At pDst wDst outBs ⋆ R)) ml :=
-    sep_cast hm_d (by ac_rfl)
+    sep_cast hm_d (by sep_perm)
   exact sep_cast (@bitSet_at_intro pSrc wSrc sBs sWs (BitSet.At pDst wDst outBs ⋆ R) ml
-    hs58 hsMatch hm_s1) (by ac_rfl)
+    hs58 hsMatch hm_s1) (by sep_perm)
 
 private theorem bitSet_zipBitwise_step_list
     (f : BitVec 64 → BitVec 64 → BitVec 64)
@@ -1069,7 +1070,7 @@ private theorem c0_bitset_zipBitwise_wp (Γ : Env) (isUnion : Bool)
                     dsimp only [f]
                     try simp only [↓reduceIte, Bool.false_eq_true]
                     rw [hpk_eq] at hm_out
-                    exact sep_cast hm_out (by ac_rfl)
+                    fperm hm_out
   · have hne_nat : dBs.length % 2 ^ 64 ≠ sBs.length % 2 ^ 64 := by
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; exact heqLen
     cases isUnion <;> try simp only [Bool.false_eq_true, ↓reduceIte] at hQ ⊢

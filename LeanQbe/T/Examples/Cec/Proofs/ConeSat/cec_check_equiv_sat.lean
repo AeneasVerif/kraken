@@ -28,6 +28,7 @@ Proves `cec_check_equiv_sat_wp` (`Γ`-parametric `Func.wp` soundness for `cec_ch
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -150,9 +151,6 @@ private def satReadConeRest (s : CecCtxState) (newW : List (BitVec 64))
     (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
   array (t := i32) s.subst sub ⋆ R
 
-private theorem ces_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem sat_unpack_coneSatMem {s s' : CecCtxState} {newW : List (BitVec 64)}
     {sub n2l l2n cone lits : List (BitVec 32)} {dimBs hintsBs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -164,7 +162,7 @@ private theorem sat_unpack_coneSatMem {s s' : CecCtxState} {newW : List (BitVec 
       satOuterRest s (s'.kitten_ok != 0#32) s'.kissat_hdr s'.kitten_max_v.toNat
         newW n2l l2n cone lits dimBs hintsBs R) m := by
   unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm
-  rw [hs] at hm ⊢; unfold satOuterRest; exact ces_sep_of_eq hm (by ac_rfl)
+  rw [hs] at hm ⊢; unfold satOuterRest; fperm hm
 
 private theorem sat_pack_coneSatMem {s s' : CecCtxState} {newW : List (BitVec 64)}
     {sub n2l l2n cone lits : List (BitVec 32)} {dimBs hintsBs : List UInt8}
@@ -177,7 +175,7 @@ private theorem sat_pack_coneSatMem {s s' : CecCtxState} {newW : List (BitVec 64
     (coneSatMem s' newW n2l l2n cone lits dimBs ⋆
       array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R) m := by
   unfold coneSatMem; rw [cecCtxMem_eq_At]
-  unfold satOuterRest at hm; rw [hs] at hm ⊢; exact ces_sep_of_eq hm (by ac_rfl)
+  unfold satOuterRest at hm; rw [hs] at hm ⊢; fperm hm
 
 private theorem sat_unpack_for_readCone {s : CecCtxState} {newW : List (BitVec 64)}
     {sub n2l l2n cone lits : List (BitVec 32)} {dimBs hintsBs : List UInt8}
@@ -186,7 +184,7 @@ private theorem sat_unpack_for_readCone {s : CecCtxState} {newW : List (BitVec 6
       array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R) m) :
     (cecCtxMem s.work_base s ⋆ array (t := i32) s.cone_buf cone ⋆
       bytesMem s.hints_ptr hintsBs ⋆ satReadConeRest s newW sub n2l l2n lits dimBs R) m := by
-  unfold coneSatMem at hm; unfold satReadConeRest; exact ces_sep_of_eq hm (by ac_rfl)
+  unfold coneSatMem at hm; unfold satReadConeRest; fperm hm
 
 private theorem sat_readCone_to_outer {s s1 : CecCtxState} {newW : List (BitVec 64)}
     {sub n2l l2n cone1 lits : List (BitVec 32)} {dimBs hintsBs : List UInt8}
@@ -199,7 +197,7 @@ private theorem sat_readCone_to_outer {s s1 : CecCtxState} {newW : List (BitVec 
         newW n2l l2n cone1 lits dimBs hintsBs R) m := by
   rw [cecCtxMem_eq_At] at hm
   unfold satReadConeRest at hm; unfold satOuterRest; rw [← hs] at hm ⊢
-  exact ces_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem sat_readCone_to_coneSatMem {s s1 : CecCtxState} {newW : List (BitVec 64)}
     {sub n2l l2n cone1 lits : List (BitVec 32)} {dimBs hintsBs : List UInt8}
@@ -210,7 +208,7 @@ private theorem sat_readCone_to_coneSatMem {s s1 : CecCtxState} {newW : List (Bi
     (coneSatMem s1 newW n2l l2n cone1 lits dimBs ⋆
       array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R) m := by
   unfold coneSatMem; unfold satReadConeRest at hm; rw [← hs] at hm ⊢
-  exact ces_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem sat_substInv_of_hints {s s1 : CecCtxState} {sub : List (BitVec 32)}
     (hs : { s with hints_pos := s1.hints_pos } = s1) (h : SubstInv s sub) :
@@ -258,15 +256,6 @@ private theorem sat_streamReadable_after_readCone {s s1 : CecCtxState} {nCone : 
     exact Nat.mod_eq_of_lt (by omega : s.hints_pos.toNat + 4 * nCone.toNat < 2 ^ 64)
   exact ⟨by omega, by omega, h3⟩
 
-private theorem sat_gt_of_not_le {a b : BitVec 32} (h : ¬ b.toNat ≤ a.toNat) :
-    a.toNat < b.toNat := Nat.lt_of_not_le h
-
-private theorem sat_lt_of_not_le {a b : BitVec 32} (h : ¬ b.toNat ≤ a.toNat) :
-    a.toNat < b.toNat := Nat.lt_of_not_le h
-
-private theorem sat_lt_of_lt_le {a b c d : Nat} (h1 : a < b) (h2 : b ≤ c) (h3 : d = c) :
-    a < d := by omega
-
 private theorem sat_ushr1_lt {x n : BitVec 32} (h : ¬ n.toNat ≤ (x >>> 1#32).toNat) :
     (x >>> 1).toNat < n.toNat := by
   rw [BitVec.ushiftRight_eq'] at h
@@ -306,9 +295,9 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
           (fun h => False.elim (Bool.noConfusion h))
     · tactic =>
         have htarget_gt : s.n_pi.toNat < target.toNat :=
-          sat_gt_of_not_le ‹¬ target.toNat ≤ s.n_pi.toNat›
+          Nat.lt_of_not_le ‹¬ target.toNat ≤ s.n_pi.toNat›
         have htarget_lt : target.toNat < s.cur.toNat :=
-          sat_lt_of_not_le ‹¬ s.cur.toNat ≤ target.toNat›
+          Nat.lt_of_not_le ‹¬ s.cur.toNat ≤ target.toNat›
         fjoin (fun (_tickLim, ()) ml0 => ml0 = m)
         · rename_i _tickLim ml0 hml0
           symm at hml0; subst hml0
@@ -350,7 +339,7 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
                           have hs1_bufs : ConeSatBufsOk s1 l2n cone1 lits dimBs :=
                             sat_coneSatBufsOk_of_hints hs1_eq hcone1_len hbufs
                           have ht_sub : target.toNat < sub.length :=
-                            sat_lt_of_lt_le htarget_lt hsub_inv.2.2.1 hsub_inv.1
+                            cec_lt_of_lt_le_eq htarget_lt hsub_inv.2.2.1 hsub_inv.1
                           obtain ⟨tw, htw, htw_bd⟩ :=
                             hsub_inv.2.2.2.2.2 target.toNat htarget_lt
                           have htw_get : sub[target.toNat]'ht_sub = tw :=
@@ -487,7 +476,7 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
                       have href_cur : (refLit >>> 1).toNat < s.cur.toNat :=
                         sat_ushr1_lt ‹¬ s.cur.toNat ≤ (refLit >>> 1#32).toNat›
                       have href_sub : (refLit >>> 1).toNat < sub.length :=
-                        sat_lt_of_lt_le href_cur hsub_inv.2.2.1 hsub_inv.1
+                        cec_lt_of_lt_le_eq href_cur hsub_inv.2.2.1 hsub_inv.1
                       obtain ⟨w, hw, hw_bd⟩ := hsub_inv.2.2.2.2.2 _ href_cur
                       refine LeanQbe.T.wp_call_of_spec _ _ (hSubstLit _ _ _ _ ?_)
                       dsimp only [vals, Arg.val]
@@ -495,7 +484,7 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
                         Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
                           satOuterRest s (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat
                             newW n2l l2n cone lits dimBs hintsBs R,
-                        href_sub, hw, ces_sep_of_eq hm_at (by ac_rfl), ?_⟩
+                        href_sub, hw, sep_cast hm_at (by sep_perm), ?_⟩
                       have hrw_nat :
                           ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=
                         bv32_xor_and1_ushr1_lt hw_bd

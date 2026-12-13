@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
@@ -37,10 +38,6 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.Driver
 
-private theorem bv32_two_mul_le128 {x : BitVec 32} (h : x.toNat ≤ 128) :
-    (2#32 * x).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv32_add1_lt_le256 {j n : Nat} {jb : BitVec 32}
     (hj : jb.toNat = j) (hjn : j < n) (hn : n ≤ 256) :
     (jb + 1#32).toNat = j + 1 := by
@@ -48,9 +45,6 @@ private theorem bv32_add1_lt_le256 {j n : Nat} {jb : BitVec 32}
     Nat.mod_eq_of_lt (by omega)]
 
 private theorem olits_fit_u64 {n cap : Nat} (h1 : n = cap) (h2 : cap < 2 ^ 32) :
-    4 * n ≤ 2 ^ 64 := by omega
-
-private theorem olits_fit_256 {n m : Nat} (h1 : n = 2 * m) (h2 : m ≤ 128) :
     4 * n ≤ 2 ^ 64 := by omega
 
 private theorem olits_dst1_hi {j wLo wHi : BitVec 32} (hw : wLo.toNat + wHi.toNat ≤ 128)
@@ -66,7 +60,7 @@ private theorem olits_dst2_hi {k wLo wHi : BitVec 32} (hw : wLo.toNat + wHi.toNa
     (k.toNat < wHi.toNat → (2#32 * wLo + k).toNat = wLo.toNat + k.toNat) ∧
     (wHi.toNat ≤ k.toNat → (2#32 * wLo + k).toNat = 2 * wLo.toNat + k.toNat) := by
   refine ⟨fun h => absurd h (Nat.not_lt.mpr hge), fun _ => ?_⟩
-  rw [BitVec.toNat_add, bv32_two_mul_le128 (by omega), Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_add, cec_bv32_two_mul_le128 (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem olits_dst2_lo {k wLo wHi : BitVec 32} (hw : wLo.toNat + wHi.toNat ≤ 128)
     (_hk : k.toNat < 2 * wHi.toNat) (hlt : ¬ wHi.toNat ≤ k.toNat) :
@@ -135,9 +129,6 @@ private theorem olits_v_lt_2p31 {v newLen newCap : Nat}
     (h3 : newCap ≤ cecMaxNodesNat + 4 * cecMaxOutNat) : v < 2 ^ 31 := by
   unfold cecMaxNodesNat cecMaxOutNat at h3; omega
 
-private theorem olits_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private def olitsLoop2Rest (cxPtr : BitVec 64) (sL s : CecCtxState)
     (hintsBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq ((toCecCtx sL).toBytes.At cxPtr) ⋆ bytesMem s.hints_ptr hintsBs ⋆ R
@@ -153,12 +144,12 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
   have hwMax : wLo.toNat + wHi.toNat ≤ 128 := hwTot
   have hn2lFit : 4 * n2l.length ≤ 2 ^ 64 := olits_fit_u64 hn2lLen s.new_cap.isLt
   have hpFit : 4 * pairs.length ≤ 2 ^ 64 :=
-    olits_fit_256 hpLen (Nat.le_trans (Nat.le_add_left _ _) hwMax)
-  have hoFit : 4 * olit.length ≤ 2 ^ 64 := olits_fit_256 hoLen hwMax
+    cec_fit4_2w hpLen (Nat.le_trans (Nat.le_add_left _ _) hwMax)
+  have hoFit : 4 * olit.length ≤ 2 ^ 64 := cec_fit4_2w hoLen hwMax
   have hn2wLo : (2#32 * wLo).toNat = 2 * wLo.toNat :=
-    bv32_two_mul_le128 (Nat.le_trans (Nat.le_add_right _ _) hwMax)
+    cec_bv32_two_mul_le128 (Nat.le_trans (Nat.le_add_right _ _) hwMax)
   have hn2wHi : (2#32 * wHi).toNat = 2 * wHi.toNat :=
-    bv32_two_mul_le128 (Nat.le_trans (Nat.le_add_left _ _) hwMax)
+    cec_bv32_two_mul_le128 (Nat.le_trans (Nat.le_add_left _ _) hwMax)
   rw [cecCtxMem_eq_At] at hm
   unfold Func.wp cec_art_read_aux_olits_body
   sym =>
@@ -182,7 +173,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
             fsteps
             tactic =>
               refine ⟨s, olit, Nat.zero_le _, rfl, hstr, hoLen, ?_⟩
-              exact olits_sep_of_eq hm (by ac_rfl))
+              fperm hm)
         (fun J (j, _ok, _r, ()) ml ⟨sL, olitL, hjLe, hsEq, hstrL, hoLenL, hml⟩ ih => by
           sym =>
             fsteps
@@ -197,7 +188,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                     array (t := i32) olitPtr olitL ⋆ R,
                   hstrL.1, hstrL.2.2, ?_, ?_⟩
                 · rw [cecCtxMem_eq_At, hptrEq]
-                  exact olits_sep_of_eq hml (by ac_rfl)
+                  fperm hml
                 · by_cases hrem : sL.hints_pos.toNat ≤ sL.hints_end.toNat ∧
                       4 ≤ sL.hints_end.toNat - sL.hints_pos.toNat
                   · simp only [hrem]
@@ -219,7 +210,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                           refine hQ false s1 olitL m1 hs1Eq hstr1 hoLenL
                             (fun h => by cases h) ?_
                           rw [cecCtxMem_eq_At]
-                          exact olits_sep_of_eq hm1 (by ac_rfl)
+                          fperm hm1
                       · tactic =>
                           have hrBd : r.toNat / 2 < nv.toNat :=
                             bv32_lsr1_toNat r ▸ Nat.lt_of_not_le ‹¬ nv.toNat ≤ (r >>> 1#32).toNat›
@@ -243,7 +234,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                                     hs1Eq, hstr1, by simp [hoLenL], ?_⟩
                                   clear hrDef
                                   subst_vars
-                                  exact olits_sep_of_eq ‹_› (by ac_rfl)
+                                  fperm
                           · intro J2 hJ2
                             sym =>
                               fsteps
@@ -256,12 +247,12 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                         refine hQ false sL olitL ml hsEq hstrL hoLenL
                           (fun h => by cases h) ?_
                         rw [cecCtxMem_eq_At]
-                        exact olits_sep_of_eq hml (by ac_rfl)
+                        fperm hml
             · tactic =>
                 have hml2_0 : (array (t := i32) s.node_to_local n2l ⋆
                     array (t := i32) pairsPtr pairs ⋆ array (t := i32) olitPtr olitL ⋆
                     olitsLoop2Rest cxPtr sL s hintsBs R) ml := by
-                  unfold olitsLoop2Rest; exact olits_sep_of_eq hml (by ac_rfl)
+                  unfold olitsLoop2Rest; fperm hml
                 clear hml
                 sym =>
                   fsteps
@@ -310,7 +301,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                                       (fun h => by cases h) ?_
                                     rw [cecCtxMem_eq_At]
                                     unfold olitsLoop2Rest at hml2
-                                    exact olits_sep_of_eq hml2 (by ac_rfl)
+                                    fperm hml2
                                 · tactic =>
                                     let nd := (lit >>> 1#32).toNat
                                     have hndEq : (pairs[k.toNat]'hkP >>> 1#32).toNat = nd := by
@@ -406,6 +397,6 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                                 rwa [← Nat.add_assoc] at h1
                               · rw [cecCtxMem_eq_At]
                                 unfold olitsLoop2Rest at hml2
-                                exact olits_sep_of_eq hml2 (by ac_rfl)))
+                                fperm hml2))
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

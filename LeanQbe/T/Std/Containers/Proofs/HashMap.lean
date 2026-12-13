@@ -25,6 +25,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.HashMap
 
@@ -32,34 +33,6 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Std.Alloc.Src.Slab LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Containers.Src.HashMap LeanQbe.T.Std.Containers.Spec.HashMap
-
-private theorem hm_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem hm_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
-  rwa [sep_assoc] at h
-
-private theorem hm_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
-  rw [sep_assoc, hm_swap12 A B] at h; exact h
-
-private theorem hm_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rw [hm_swap12 B A, ← sep_assoc] at h; exact h
-
-private theorem hm_hdr_split {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m) : (Hdr ⋆ (Inv ⋆ Body ⋆ R)) m := by
-  have h0 : (Inv ⋆ (Hdr ⋆ (Body ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [hm_swap12 Inv Hdr] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem hm_hdr_unsplit {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Hdr ⋆ (Inv ⋆ Body ⋆ R)) m) : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m := by
-  have h0 : (Hdr ⋆ (Inv ⋆ (Body ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [hm_swap12 Hdr Inv] at h0
-  simpa only [sep_assoc] using h0
 
 private theorem bv64_0 : (0#64 : BitVec 64) = 0 := rfl
 private theorem bv64_1 : (1#64 : BitVec 64) = 1 := rfl
@@ -139,7 +112,6 @@ private theorem probe_step_facts {mPtr tbl : BitVec 64} {len used cap bufCap s :
   dsimp only [mapHdr] at hm_sp ⊢; rw [← hmul] at hm_sp
   exact ⟨bv64_ofNat_toNat_of_lt (by unfold mapMaxCap at hmax; omega), hidx_lt, hmul, hm_sp⟩
 
-public section
 
 /-! ## 1. Function WP Proofs -/
 
@@ -186,7 +158,7 @@ theorem c0_map_insert_fresh_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHas
               mapSlotArray (tbl + BitVec.ofNat 64 (24 * idx + 24))
                 (slots.drop (idx + 1)) ⋆ R)) m := by
           rw [mapSlotArray_split_idx tbl slots idx (by rw [hwf.1]; exact hidx_lt)] at hm
-          unfold slotCell at hm; rw [hmul]; exact sep_cast hm (by ac_rfl)
+          unfold slotCell at hm; dsimp only [idx] at hm ⊢; rw [hmul]; fperm hm
         clear hm
         by_cases hempty : (slots.getD idx default).state = mapEmpty
         · sym =>
@@ -251,7 +223,7 @@ private theorem c0_map_rehash_occ_post {slots nslots' : List C0MapSlot}
       rcap2 (rehashPrefixModel slots (j + 1)) ∧
     (bytes (tbl + BitVec.ofNat 64 j * 24#64) (slots.getD j default).toBytes ⋆
       mapSlotArray p2 nslots' ⋆ R_tail) ml_i := by
-  refine ⟨?_, sep_cast hm_ins (by ac_rfl)⟩
+  refine ⟨?_, sep_cast hm_ins (by sep_perm)⟩
   rw [htk_succ, show rehashPrefixModel slots (j + 1) = mapPutModel (rehashPrefixModel slots j)
     (slots.getD j default).key (slots.getD j default).val from by
       dsimp only [rehashPrefixModel]; rw [ite_eq_left hocc_j]]
@@ -316,14 +288,14 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
   have hhdr_m : (bytes mPtr (mapHdr tbl len used cap).toBytes ⋆
       (AllocHeapInv h poolBase poolCap live ⋆ (if tbl = 0#64 then emp
           else mapSlotArray tbl slots ⋆ mapTail tbl slots bufCap) ⋆ R)) m := by
-    unfold HashMap.At at hm; dsimp only [mapHdr, mapTail] at hm ⊢; exact hm_hdr_split hm
+    unfold HashMap.At at hm; dsimp only [mapHdr, mapTail] at hm ⊢; fperm hm
   clear hm; have hmc : @BitVec.toNat 64 0x0400000000000000 = mapMaxCap := by decide
   by_cases hmax : mapMaxCap < newCap.toNat
   · sym =>
       fsteps
       all_goals ftactic => first | (exfalso; rename_i hc; rw [hmc] at hc; omega) | skip
       ftactic => refine Or.inl ⟨rfl, Or.inl hmax,
-        by unfold HashMap.At; exact hm_hdr_unsplit hhdr_m⟩
+        by unfold HashMap.At; fperm hhdr_m⟩
   · have hnew_le : newCap.toNat ≤ mapMaxCap := Nat.le_of_not_lt hmax
     have h8pow : IsPow2 8 := ⟨3, rfl⟩
     obtain ⟨rcap1, tgt2, rcap2, hr1_eq, htgt2_eq, hr2_eq, hr1_pow, hr1_min, hr1_ub, hr1_ge_new,
@@ -382,7 +354,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                       (if tbl = 0#64 then emp else mapSlotArray tbl slots ⋆
                         mapTail tbl slots bufCap) ⋆ R,
                       (by dsimp only [mapHdr, mapTail] at hhdr_m ⊢
-                          exact sep_cast hhdr_m (by ac_rfl)),
+                          fperm hhdr_m),
                       ?_⟩
                     intro p2 ml hmal
                     rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
@@ -393,7 +365,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                           rw [h24_toNat] at hoom
                           refine Or.inl ⟨rfl, Or.inr (Or.inr
                             ⟨rcap2, hr2_pow, hr2_min, hr2_ub, hld_done, hr2_ub_tgt, hoom⟩),
-                            by unfold HashMap.At; exact sep_cast hm_oom (by ac_rfl)⟩
+                            by unfold HashMap.At; fperm hm_oom⟩
                     · rw [h24_toNat, Nat.mul_comm] at h24le
                       have hm_sp0 :
                           (region (p2 + BitVec.ofNat 64 (24 * 0)) (bufCap2 - 24 * 0) ⋆
@@ -420,7 +392,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                               else mapSlotArray tbl slots ⋆ mapTail tbl slots bufCap) ⋆ R)
                             (fun L hL => hL 0 ml (Nat.zero_le _) (by
                               dsimp only [mapHdr, mapTail] at hm_sp0 ⊢
-                              exact sep_cast hm_sp0 (by ac_rfl)))
+                              fperm hm_sp0))
                             ?_
                           intro L i mli hi_le hm_i ih_i
                           have hi_bv : (BitVec.ofNat 64 i).toNat = i :=
@@ -435,7 +407,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                    else mapSlotArray tbl slots ⋆ mapTail tbl slots bufCap) ⋆ R))
                                 mli := by
                               dsimp only [mapHdr, mapTail] at hm_i ⊢
-                              exact sep_cast hm_i (by ac_rfl)
+                              fperm hm_i
                             have hmul_i := bv64_mul24_ofNat_eq (k := i) (by omega)
                             obtain ⟨w0, w1, w2, hw0, hw1, hw2, hm_c⟩ :=
                               rehash_carve_3cells hi_lt h24le hp2bb (by omega) hm_i'
@@ -525,7 +497,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                               exact SlotsModelWf_replicate_empty⟩
                                             (by dsimp only [mapTail, mapHdr] at hm_i ⊢
                                                 rw [List.length_replicate]
-                                                exact sep_cast hm_i (by ac_rfl))) ?_
+                                                fperm hm_i)) ?_
                                         rintro Lc ⟨j, nslots⟩ mlj ⟨hj_le, hsw_j⟩ hm_j ih_j
                                         dsimp only at hm_j ⊢
                                         have hj_bv : (BitVec.ofNat 64 j).toNat = j :=
@@ -550,7 +522,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                               (by rw [hso.1]; exact hj_lt)] at hm_j
                                             unfold slotCell at hm_j; rw [← hmul_j] at hm_j
                                             exact sep_cast hm_j
-                                              (by dsimp only [R_tail, R_base]; ac_rfl)
+                                              (by dsimp only [R_tail, R_base]; sep_perm)
                                           clear hm_j
                                           have htk_succ := countOcc_take_succ slots
                                             (by rw [hso.1]; exact hj_lt)
@@ -578,7 +550,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                                       (by rw [hso.1]; exact hj_lt)]
                                                     unfold slotCell; rw [← hmul_j]
                                                     exact sep_cast hm_c
-                                                      (by dsimp only [R_tail, R_base]; ac_rfl)
+                                                      (by dsimp only [R_tail, R_base]; sep_perm)
                                               · intro Jc hJc
                                                 by_cases hocc_j :
                                                     (slots.getD j default).state = mapOcc
@@ -603,7 +575,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                                           (slots.getD j default).toBytes ⋆ R_tail,
                                                         rfl, hr2_pow, hr2_min, hr2_ub, hlen_lt,
                                                         hk_none, hsw_j,
-                                                        sep_cast hm_js (by ac_rfl), ?_⟩
+                                                        sep_cast hm_js (by sep_perm), ?_⟩
                                                       intro nslots' ml_i hsw_ns hm_ins
                                                       sym => fsteps; ftactic =>
                                                         exact hJc nslots' ml_i
@@ -630,7 +602,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                                 (mapHdr tbl len used cap).toBytes ⋆ mapSlotArray
                                                 tbl slots ⋆ mapTail tbl slots bufCap ⋆ R) mlj := by
                                             dsimp only [mapHdr, mapTail] at hm_j ⊢
-                                            exact sep_cast hm_j (by ac_rfl)
+                                            fperm hm_j
                                           have ⟨hswf_done, hm_old_reg⟩ :=
                                             c0MapRehash_copy_finish hso h24c hcm htb hsw_j hm_j'
                                           clear hm_j hm_j'
@@ -678,7 +650,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                       | (exfalso; rename_i hc; rw [hl4_bv, hr3_bv, hmc, hr_bv] at hc; omega)
                       | (exfalso; rename_i hc; rw [hmc, hr_bv] at hc; omega) | skip
                     ftactic => refine Or.inl ⟨rfl, Or.inr (Or.inl ⟨hnew_le, habort⟩),
-                      by unfold HashMap.At; exact hm_hdr_unsplit hhdr_m⟩
+                      by unfold HashMap.At; fperm hhdr_m⟩
                 · have hr_lt_max : r < mapMaxCap := Nat.lt_of_not_le hrmax
                   obtain ⟨hr_pos, hr2nat, h2p, h2m, h2ub, h2lp⟩ :=
                     c0_map_rehash_dbl_step hr_pow hr_min htgt_gt hr_lt_max hr_lp
@@ -711,7 +683,7 @@ theorem c0_map_init_wp (Γ : Env) (hRehash : Γ.Has "c0_map_rehash" c0MapRehashS
   dsimp [c0_map_init]
   rintro ⟨h, mPtr, initCap, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, R, hm_reg, hQ⟩
   have hm_reg2 : (region mPtr 32 ⋆ (AllocHeapInv h poolBase poolCap live ⋆ R)) m := by
-    rw [← show region mPtr mapHdrBytes = region mPtr 32 from rfl]; exact hm_rot2 hm_reg
+    rw [← show region mPtr mapHdrBytes = region mPtr 32 from rfl]; fperm hm_reg
   obtain ⟨m0, hm_m0⟩ := C0Map.of_region_frame hm_reg2; clear hm_reg hm_reg2
   unfold Func.wp c0_map_init_body
   by_cases h0 : initCap = 0#64
@@ -724,7 +696,7 @@ theorem c0_map_init_wp (Γ : Env) (hRehash : Γ.Has "c0_map_rehash" c0MapRehashS
           ⟨by unfold HashMap.MemWf; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
            fun hz => absurd rfl hz⟩,
           by rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩, fun _ _ => rfl, ?_⟩
-        unfold HashMap.At; rw [ite_eq_left rfl, sep_emp]; exact hm_unrot2 ‹_›
+        unfold HashMap.At; rw [ite_eq_left rfl, sep_emp]; fperm
   · sym =>
       fsteps
       all_goals ftactic => first
@@ -734,7 +706,7 @@ theorem c0_map_init_wp (Γ : Env) (hRehash : Γ.Has "c0_map_rehash" c0MapRehashS
         refine ⟨poolBase, poolCap, live, 0#64, 0, 0, 0, 0, [], mapEmptyModel, R,
           ⟨by unfold HashMap.MemWf; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
            fun hz => absurd rfl hz⟩, ?_, ?_⟩
-        · unfold HashMap.At; rw [ite_eq_left rfl, sep_emp]; exact hm_unrot2 ‹_›
+        · unfold HashMap.At; rw [ite_eq_left rfl, sep_emp]; fperm
         · intro ok ml hres
           rcases hres with ⟨rfl, hoom, hm_oom⟩ |
               ⟨rfl, tbl', cap', bufCap', slots', live', ht_nz, hcap_ge, _,
@@ -769,26 +741,26 @@ theorem c0_map_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     sym => fsteps; ftactic =>
       apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
       refine ⟨poolBase, poolCap, live, bytes mPtr (mapHdr 0#64 0 0 0).toBytes ⋆ R,
-        by simp only [↓reduceIte]; exact ⟨by dsimp only [mapHdr]; exact sep_cast hm (by ac_rfl),
+        by simp only [↓reduceIte]; exact ⟨by dsimp only [mapHdr]; fperm hm,
           fun m' hm' => by
             sym => fsteps; ftactic =>
               refine ⟨fun _ _ => rfl, ?_⟩; simp only [↓reduceIte]; unfold HashMap.At
               simp only [↓reduceIte, sep_emp]; dsimp only [mapHdr] at *
-              exact sep_cast ‹_› (by ac_rfl)⟩⟩
+              fperm⟩⟩
   · have hm_at : (HashMap.At mPtr tbl len used cap bufCap slots ⋆
-        (AllocHeapInv h poolBase poolCap live ⋆ R)) m := sep_cast hm (by ac_rfl)
+        (AllocHeapInv h poolBase poolCap live ⋆ R)) m := sep_cast hm (by sep_perm)
     have hm_reg := HashMap.At_to_region hwf.1 hb hm_at
     sym => fsteps; ftactic =>
       apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
       refine ⟨poolBase, poolCap, live, bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R, ?_⟩
       rw [ite_eq_right hb]
       refine ⟨bufCap, hwf.2 hb,
-        (by dsimp only [mapHdr]; exact sep_cast hm_reg (by ac_rfl)), ?_⟩
+        (by dsimp only [mapHdr]; fperm hm_reg), ?_⟩
       intro m' hm'
       sym => fsteps; ftactic =>
         rw [ite_eq_right hb]; refine ⟨fun q hq => AllocMap.erase_ne _ hq, ?_⟩
         unfold HashMap.At; simp only [↓reduceIte, sep_emp]; dsimp only [mapHdr] at *
-        exact sep_cast ‹_› (by ac_rfl)
+        fperm
 
 private noncomputable def mapLookupBody {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (retFalse : Expr V L rs) (onHit : V i64 → V i64 → V i64 → Expr V L rs)
@@ -1081,7 +1053,7 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                   (bytes mPtr (mapHdr tbl' len len cap').toBytes ⋆ mapTail tbl' slots' bufCap' ⋆ R),
                   rfl, hpow', hmin', hmax', hlt', hnone_k, hswf', (by
                     dsimp only [mapHdr, mapTail] at hm_ok_hdr ⊢
-                    exact sep_cast hm_ok_hdr (by ac_rfl)), ?_⟩
+                    fperm hm_ok_hdr), ?_⟩
                 intro slots'' ml3 hswf'' hm_ins; clear hm_ok_hdr
                 have hlen1_eq := bv64_add1_lit_ofNat_eq (k := len) (by unfold mapMaxCap at *; omega)
                 sym => fsteps; ftactic =>
@@ -1182,8 +1154,9 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                       HashMap.At mPtr tbl len used cap bufCap slots ⋆ R) ml :=
                     hm_lp
                   obtain ⟨hs_bv, hidx_lt, hmul, hm_sp⟩ :=
-                    probe_step_facts key htbl0 hswf.1 hpos hmax hs_lt
-                      (hm_rot2 hm_lp)
+                    probe_step_facts (mPtr := mPtr) (len := len) (used := used) (bufCap := bufCap)
+                      (R := AllocHeapInv h poolBase poolCap live ⋆ R) key htbl0 hswf.1 hpos hmax
+                      hs_lt (sep_cast hm_lp (by sep_perm))
                   by_cases hempty : (slots.getD idx default).state = mapEmpty
                   · have hnone_k := mdl_none_of_miss hswf hs_lt hempty (fun t ht => (hno t ht).2)
                     by_cases hft : st < s
@@ -1249,7 +1222,7 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                             | (exfalso; rename_i hc; rw [hcap_bv] at hc; omega)
                             | (exfalso; rename_i hc; rw [hu4, hc3] at hc; omega) | skip
                           ftactic =>
-                            exact hB (_, _, _) ml hnone_k (sep_cast hm_lp_at (by ac_rfl))
+                            exact hB (_, _, _) ml hnone_k (sep_cast hm_lp_at (by sep_perm))
                   · sym =>
                       fsteps_nogrp; all_goals ftactic => first
                         | (exfalso; rename_i hc; rw [hs_bv, hcap_bv] at hc; omega)
@@ -1343,10 +1316,10 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                   rw [← bv64_probe_zero hpow hcap_264 key]
                   exact hL (0, 0) m ⟨Nat.zero_le _, Nat.le_refl _,
                     fun _ h => absurd h (Nat.not_lt_zero _), fun h => absurd h (Nat.not_lt_zero _),
-                    fun _ h => absurd h (Nat.not_lt_zero _)⟩ (sep_cast hm (by ac_rfl))
+                    fun _ h => absurd h (Nat.not_lt_zero _)⟩ (sep_cast hm (by sep_perm))
 
 /-- Canonical segment certificate for `c0_map_fns` (`8` functions). -/
-theorem c0MapSegCert : SegCert allocSpecs c0_map_fns specs := by
+public theorem c0MapSegCert : SegCert allocSpecs c0_map_fns specs := by
   intro Γ hAlloc hMap; have hSlab := (Env.Sat.append_iff.mp hAlloc).2
   dsimp only [TableImpl, c0_map_fns, specs]
   exact ⟨⟨⟨rfl, rfl, rfl⟩, c0_map_hash_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, c0_map_insert_fresh_wp Γ
@@ -1356,7 +1329,5 @@ theorem c0MapSegCert : SegCert allocSpecs c0_map_fns specs := by
     ⟨⟨rfl, rfl, rfl⟩, c0_map_get_wp Γ (has_c0_map_hash hMap)⟩, ⟨⟨rfl, rfl, rfl⟩, c0_map_del_wp Γ
     (has_c0_map_hash hMap)⟩, ⟨⟨rfl, rfl, rfl⟩, c0_map_put_wp Γ (has_c0_map_hash hMap)
     (has_c0_map_rehash hMap) (has_c0_map_insert_fresh hMap)⟩, trivial⟩
-
-end
 
 end LeanQbe.T.Std.Containers.Proofs.HashMap

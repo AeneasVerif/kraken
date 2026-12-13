@@ -35,6 +35,7 @@ Proves `cec_cone_refute_kitten_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -53,7 +54,7 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Sub-AST Extraction & Pure Helpers -/
 
-c0_subexpr! refuteKittenLoopExpr from cec_cone_refute_kitten_body at
+private c0_subexpr! refuteKittenLoopExpr from cec_cone_refute_kitten_body at
   [ letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
@@ -64,7 +65,7 @@ c0_subexpr! refuteKittenLoopExpr from cec_cone_refute_kitten_body at
   , callSkip 1
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1 ]
 
-c0_subexpr! refuteKittenTargetExpr from cec_cone_refute_kitten_body at
+private c0_subexpr! refuteKittenTargetExpr from cec_cone_refute_kitten_body at
   [ letSkip 1, loadSkip 1, letSkip 1, jnzF
   , letSkip 1, jnzF
   , letSkip 1, loadSkip 1, letSkip 1, jnzF
@@ -76,29 +77,6 @@ c0_subexpr! refuteKittenTargetExpr from cec_cone_refute_kitten_body at
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1
   , group, body 0, letSkip 1, jnzF ]
 
-
-private theorem kit_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
-private theorem kit_perm_gu {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ (B ⋆ C)) ⋆ (D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I)) m) :
-    (A ⋆ E ⋆ ((B ⋆ C) ⋆ (D ⋆ F ⋆ G ⋆ H) ⋆ I)) m :=
-  kit_sep_of_eq h (by ac_rfl)
-
-private theorem kit_perm_gu_back {A B C D E F G H I1 I2 I3 I4 : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (E ⋆ ((B ⋆ C) ⋆ (D ⋆ F ⋆ G ⋆ H) ⋆ (I1 ⋆ I2 ⋆ I3 ⋆ I4)))) m) :
-    ((A ⋆ (B ⋆ C)) ⋆ (D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ (I1 ⋆ I2 ⋆ I3 ⋆ I4)) m :=
-  kit_sep_of_eq h (by ac_rfl)
-
-private theorem kit_perm_loop_init {A B C D E F G H I J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J) m) :
-    ((A ⋆ B ⋆ C ⋆ D ⋆ E) ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J) m :=
-  kit_sep_of_eq h (by ac_rfl)
-
-private theorem bv32_add1_lt_kit {i n : BitVec 32} (h : i.toNat < n.toNat) :
-    (i + 1).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
 
 private theorem nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
   apply Nat.eq_of_testBit_eq; intro k
@@ -310,7 +288,7 @@ private theorem wp_kittenAddClauseJnz {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
           generalize region (h.scratch_buf + BitVec.ofNat 64 (4 * h.scratch_cap.toNat))
             (kh.toNat + (subAvail - 2304) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat)) =
             P3 at hm ⊢
-          exact kit_sep_of_eq hm (by ac_rfl)
+          fperm hm
         have hm_cec := cecKittenMem_collapse_work hmin hhp hbound hext
           hLive'.hdrOk hLive'.gu_len hLive'.scr_len hm_wk
         have hkok_t : (s.kitten_ok != 0#32) = true := by simp [hs_kok]
@@ -320,7 +298,7 @@ private theorem wp_kittenAddClauseJnz {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
           unfold cecSubWorkMem
           rw [hs_av, hs_sw, hkok_t, hs_kh, hs_mv]
           simp only [↓reduceIte]
-          exact kit_sep_of_eq hm_cec (by ac_rfl)
+          fperm hm_cec
         clear hm hm_wk hm_cec
         sym =>
           fsteps
@@ -336,7 +314,7 @@ private theorem wp_kittenAddClauseJnz {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
           generalize region (h.scratch_buf + BitVec.ofNat 64 (4 * h.scratch_cap.toNat))
             (kh.toNat + (subAvail - 2304) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat)) =
             P3 at hm ⊢
-          exact kit_sep_of_eq hm (by ac_rfl)
+          fperm hm
         clear hm
         sym =>
           fsteps
@@ -384,12 +362,12 @@ private theorem wp_finishSolveRet {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   dsimp only [vals, Arg.val]
   refine ⟨h, subAvail - 2304, maxV, nv, coneKittenPred newW n2l cone lhs rhs nCone,
     gu, scr, coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆
-      array64 subWork ext ⋆ R, hLive, kit_sep_of_eq hm (by ac_rfl), ?_⟩
+      array64 subWork ext ⋆ R, hLive, sep_cast hm (by sep_perm), ?_⟩
   intro r0 fuel' scr' m' h' hkh' hscr' _ _ hno _ hm'
   have hm_wk : (array64 subWork ext ⋆ Eq (h'.At kh) ⋆
       kittenWorkMem h' kh (subAvail - 2304) gu scr' ⋆
       (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf xs ⋆ R)) m' :=
-    kit_sep_of_eq hm' (by ac_rfl)
+    sep_cast hm' (by sep_perm)
   have hm_cec := cecKittenMem_collapse_work hmin hhp hbound hext hkh'
     hLive.gu_len hscr' hm_wk
   have hkok_t : (s.kitten_ok != 0#32) = true := by simp [hs_kok]
@@ -399,7 +377,7 @@ private theorem wp_finishSolveRet {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     unfold cecSubWorkMem
     rw [hs_av, hs_sw, hkok_t, hs_kh, hs_mv]
     simp only [↓reduceIte]
-    exact kit_sep_of_eq hm_cec (by ac_rfl)
+    fperm hm_cec
   clear hm' hm_wk hm_cec
   sym =>
     fsteps
@@ -461,7 +439,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
   have hmlT : (array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.lits_buf lits_l ⋆
       kittenTargetRest cxPtr kh subWork subAvail s newW l2n cone h ext gu_l scr_l R) ml := by
     unfold coneMapMem at hml; unfold kittenTargetRest
-    exact kit_sep_of_eq hml (by ac_rfl)
+    fperm hml
   clear hml
   unfold refuteKittenTargetExpr
   sym =>
@@ -487,7 +465,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
             array64 subWork ext ⋆ Eq (h.At kh) ⋆
             kittenWorkMem h kh (subAvail - 2304) gu_l scr_l ⋆ R) m_u := by
           unfold coneMapMem; unfold kittenTargetRest at hm_u; dsimp only [i32] at hm_u ⊢
-          exact kit_sep_of_eq hm_u (by ac_rfl)
+          fperm hm_u
         clear hm_u hmlT
         have h_ent_u : kittenSemEntails P ((lits_u.take 1).map BitVec.toNat) := by
           apply kittenSemEntails_of_mem_coneCnfClauses1
@@ -559,7 +537,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
               h ext gu_l scr_l P R _ nv 2#32 hmin hhp hbound hext hs_sw hs_av
               hs_kok hs_kh hs_mv hLive_l hlits_r1_len (by decide) hbd_r1 h_ent_r1
               (by unfold coneMapMem; unfold kittenTargetRest at hm_r1
-                  dsimp only [i32] at hm_r1 ⊢; exact kit_sep_of_eq hm_r1 (by ac_rfl)) _ ?_ hQ
+                  dsimp only [i32] at hm_r1 ⊢; fperm hm_r1) _ ?_ hQ
             intro gu_r1 scr_r1 m_r1' hLive_r1 hm_r1'
             let lits_r2 : List (BitVec 32) :=
               [BitVec.ofNat 32 (tlNat ^^^ 1), BitVec.ofNat 32 (rlNat ^^^ 1),
@@ -570,7 +548,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                 kittenTargetRest cxPtr kh subWork subAvail s newW l2n cone h ext gu_r1 scr_r1 R)
                 m_r1' := by
               unfold coneMapMem at hm_r1'; unfold kittenTargetRest
-              exact kit_sep_of_eq hm_r1' (by ac_rfl)
+              fperm hm_r1'
             clear hm_r1'
             sym =>
               fsteps
@@ -605,7 +583,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                   hs_sw hs_av hs_kok hs_kh hs_mv hLive_r1 hlits_r2_len (by decide) hbd_r2
                   h_ent_r2
                   (by unfold coneMapMem; unfold kittenTargetRest at hm_r2
-                      dsimp only [i32] at hm_r2 ⊢; exact kit_sep_of_eq hm_r2 (by ac_rfl))
+                      dsimp only [i32] at hm_r2 ⊢; fperm hm_r2)
                   _ ?_ hQ
                 intro gu_r2 scr_r2 m_r2' hLive_r2 hm_r2'
                 exact wp_finishSolveRet hSolve cxPtr kh subWork subAvail maxV s newW n2l
@@ -674,7 +652,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
           refine ⟨gu1, scr1, lits, hlits_len, hLive1, ?_⟩
           unfold coneMapMem
           rw [cecCtxMem_eq_At]
-          exact kit_perm_loop_init hm1_ptrs
+          fperm hm1_ptrs
   · rename_i J2 st ml hi_le hml_emp ih
     rcases st with ⟨i, ⟨⟩⟩
     rw [Std.ExtHashMap.sep_emp] at hml_emp
@@ -771,7 +749,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                     (by unfold coneMapMem
                         rw [show h1.At kh = h1.toBytes.At kh from rfl]
                         dsimp only [lits_f, oLoc, aLoc, bLoc, l3]
-                        exact kit_sep_of_eq hm (by ac_rfl)) _ ?_ hQ
+                        fperm hm) _ ?_ hQ
                   intro gu1' scr1' m1' hLive1' hm1'
                   let lits_f2 : List (BitVec 32) :=
                     [BitVec.ofNat 32 (oLoc ^^^ 1), BitVec.ofNat 32 bLoc,
@@ -780,7 +758,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                   have hm1'L : (array (t := i32) s.lits_buf lits_f ⋆
                       kittenLitsRest cxPtr kh subWork subAvail s newW n2l l2n cone
                         h1 ext gu1' scr1' R) m1' := by
-                    unfold kittenLitsRest; exact kit_sep_of_eq hm1' (by ac_rfl)
+                    unfold kittenLitsRest; fperm hm1'
                   clear hm1'
                   sym =>
                     fsteps
@@ -807,7 +785,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                         hs_sw hs_av hs_kok hs_kh rfl hLive1' hlits_f2_len (by decide)
                         hbd2 h_ent2
                         (by unfold kittenLitsRest at hm1''; dsimp only [i32] at hm1'' ⊢
-                            exact kit_sep_of_eq hm1'' (by ac_rfl)) _ ?_ hQ
+                            fperm hm1'') _ ?_ hQ
                       intro gu2' scr2' m2' hLive2' hm2'
                       let lits_f3 : List (BitVec 32) :=
                         [BitVec.ofNat 32 oLoc, BitVec.ofNat 32 (aLoc ^^^ 1),
@@ -816,7 +794,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                       have hm2'L : (array (t := i32) s.lits_buf lits_f2 ⋆
                           kittenLitsRest cxPtr kh subWork subAvail s newW n2l l2n cone
                             h1 ext gu2' scr2' R) m2' := by
-                        unfold kittenLitsRest; exact kit_sep_of_eq hm2' (by ac_rfl)
+                        unfold kittenLitsRest; fperm hm2'
                       clear hm2'
                       sym =>
                         fsteps
@@ -854,9 +832,9 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                             hs_sw hs_av hs_kok hs_kh rfl hLive2' hlits_f3_len (by decide)
                             hbd3 h_ent3
                             (by unfold kittenLitsRest at hm2''; dsimp only [i32] at hm2'' ⊢
-                                exact kit_sep_of_eq hm2'' (by ac_rfl)) _ ?_ hQ
+                                fperm hm2'') _ ?_ hQ
                           intro gu3' scr3' m3' hLive3' hm3'
-                          have hi1 := bv32_add1_lt_kit hi_lt
+                          have hi1 := cec_bv32_add1_lt hi_lt
                           sym =>
                             fsteps
                             · tactic =>
@@ -885,7 +863,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
     ⟨s, newW, n2l, l2n, cone, lits, R, hinv, hlits_len, hm, hQ⟩
   have hm_guard : (Eq ((toCecCtx s).At cxPtr) ⋆ kittenGuardRest s newW n2l l2n cone lits R) m := by
     unfold coneMapMem at hm; rw [cecCtxMem_eq_At] at hm; unfold kittenGuardRest
-    exact kit_sep_of_eq hm (by ac_rfl)
+    fperm hm
   unfold Func.wp cec_cone_refute_kitten_body
   sym =>
     fsteps
@@ -909,7 +887,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
           have hm1 : (cecSubWorkMem s.sub_work subAvail (s.kitten_ok != 0#32)
               s.kissat_hdr s.kitten_max_v.toNat ⋆
               (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆ R)) m :=
-            kit_sep_of_eq hm (by ac_rfl)
+            sep_cast hm (by sep_perm)
           unfold cecSubWorkMem at hm1
           rw [hkok_t] at hm1
           simp only [↓reduceIte] at hm1
@@ -920,7 +898,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
         let kh := s.kissat_hdr
         have hm_fuel : (Eq (h.At kh) ⋆ kittenWorkMem h kh (subAvail - 2304) gu scr ⋆
             kittenFuelRest cxPtr s newW n2l l2n cone lits ext R) m := by
-          unfold kittenFuelRest; exact kit_sep_of_eq hm_work (by ac_rfl)
+          unfold kittenFuelRest; fperm hm_work
         clear hm_sub hm_work
         sym =>
           fsteps
@@ -956,7 +934,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
               unfold kittenWorkMem at hmf
               rw [FC.eq_At_eq_bytes, h_hdr_slice] at hmf
               dsimp only [R_kh_tail]
-              exact kit_perm_gu hmf
+              fperm hmf
             clear hm_fuel hmf
             sym =>
               fsteps
@@ -985,7 +963,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                             (h1.scratch_buf.toNat + 4 * h1.scratch_cap.toNat))) ⋆
                       (coneMapMem cxPtr s newW n2l l2n cone ⋆ array (t := i32) s.lits_buf lits ⋆
                         array64 s.sub_work ext ⋆ R)) m0 :=
-                    kit_perm_gu_back hm0
+                    sep_cast hm0 (by sep_perm)
                   rw [← h_hdr_slice, ← FC.eq_At_eq_bytes] at hm1
                   exact hm1
                 clear hm0 hm_gu R_kh_tail
@@ -1011,7 +989,7 @@ public theorem cec_cone_refute_kitten_wp (Γ : Env)
                     kittenWorkMem h1 kh (subAvail - 2304) gu1 scr1 ⋆ R) m1 := by
                   unfold coneMapMem at hm1
                   rw [cecCtxMem_eq_At] at hm1
-                  exact kit_sep_of_eq hm1 (by ac_rfl)
+                  fperm hm1
                 clear hm1 hm0_kit
                 sym =>
                   fsteps_nogrp

@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -51,16 +52,13 @@ private def rcCtxRest (s : CecCtxState) (b : CecBufs) (probBs hintsBs : List UIn
       (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
     bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆ R
 
-private theorem rc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem rc_split_ctx {cxPtr : BitVec 64} {s : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hcx : cxPtr = s.work_base) (hm : (cecFullMem s b probBs hintsBs ⋆ R) m) :
     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ rcCtxRest s b probBs hintsBs R) m := by
   unfold cecFullMem cecArenaMem at hm
   rw [← hcx, cecCtxMem_eq_At] at hm
-  unfold rcCtxRest; exact rc_sep_of_eq hm (by ac_rfl)
+  unfold rcCtxRest; fperm hm
 
 private theorem rc_op_step {opI nOps : BitVec 32} (h : opI.toNat < nOps.toNat) :
     (opI + 1#32).toNat ≤ nOps.toNat ∧
@@ -97,10 +95,10 @@ private theorem cec_run_collapse_exit {s0 s' : CecCtxState} {b' : CecBufs}
         workBs'.length = s'.work_end.toNat - s'.work_base.toNat ∧
         (bytesMem s'.work_base workBs' ⋆
           (bytesMem s'.prob_ptr probBs ⋆ bytesMem s'.hints_ptr hintsBs ⋆ R)) m' :=
-    cecArenaMem_collapse_toNat_frame hex'.1.1 (rc_sep_of_eq hm' (by ac_rfl))
+    cecArenaMem_collapse_toNat_frame hex'.1.1 (sep_cast hm' (by sep_perm))
   rw [hwb, hwe] at hwl
   rw [hwb, hpp, hhp] at hrm
-  exact hQ res workBs' m' hwl hdom hacc hsat (rc_sep_of_eq hrm (by ac_rfl))
+  exact hQ res workBs' m' hwl hdom hacc hsat (sep_cast hrm (by sep_perm))
 
 private theorem cec_run_ctx_loop_wp {Γ : Env}
     (hExec : ∀ xs m Q X, cecExecHintOpSpec xs m Q X →

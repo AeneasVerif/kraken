@@ -54,18 +54,7 @@ public theorem region_to_cecSubWorkRaw {subWork : BitVec 64} {subAvail : Nat}
     cecSubWorkRaw subWork subAvail m :=
   region_to_bytesMem hfit hm
 
-public theorem cecKittenMem_to_raw {subWork : BitVec 64} {subAvail : Nat} {hp : BitVec 64}
-    {maxV : Nat} {m : Mem 64} (hm : cecKittenMem subWork subAvail hp maxV m) :
-    cecSubWorkRaw subWork subAvail m :=
-  hm.1
-
-public theorem cecKittenMem_to_region {subWork : BitVec 64} {subAvail : Nat} {hp : BitVec 64}
-    {maxV : Nat} (hfit : subAvail ≤ 2 ^ 64) {m : Mem 64}
-    (hm : cecKittenMem subWork subAvail hp maxV m) :
-    region subWork subAvail m :=
-  cecSubWorkRaw_to_region hfit hm.1
-
-public theorem cecSubWorkMem_to_raw {subWork : BitVec 64} {subAvail : Nat} {kittenOk : Bool}
+private theorem cecSubWorkMem_to_raw {subWork : BitVec 64} {subAvail : Nat} {kittenOk : Bool}
     {hp : BitVec 64} {maxV : Nat} {m : Mem 64}
     (hm : cecSubWorkMem subWork subAvail kittenOk hp maxV m) :
     cecSubWorkRaw subWork subAvail m := by
@@ -73,13 +62,7 @@ public theorem cecSubWorkMem_to_raw {subWork : BitVec 64} {subAvail : Nat} {kitt
   · exact hm
   · exact hm.1
 
-public theorem cecSubWorkMem_to_raw_frame {subWork : BitVec 64} {subAvail : Nat}
-    {kittenOk : Bool} {hp : BitVec 64} {maxV : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (cecSubWorkMem subWork subAvail kittenOk hp maxV ⋆ R) m) :
-    (cecSubWorkRaw subWork subAvail ⋆ R) m :=
-  sep_mono (fun _ => cecSubWorkMem_to_raw) hm
-
-public theorem cecSubWorkMem_to_region {subWork : BitVec 64} {subAvail : Nat} {kittenOk : Bool}
+private theorem cecSubWorkMem_to_region {subWork : BitVec 64} {subAvail : Nat} {kittenOk : Bool}
     {hp : BitVec 64} {maxV : Nat} (hfit : subAvail ≤ 2 ^ 64) {m : Mem 64}
     (hm : cecSubWorkMem subWork subAvail kittenOk hp maxV m) :
     region subWork subAvail m :=
@@ -91,18 +74,6 @@ public theorem cecSubWorkMem_to_region_frame {subWork : BitVec 64} {subAvail : N
     (hm : (cecSubWorkMem subWork subAvail kittenOk hp maxV ⋆ R) m) :
     (region subWork subAvail ⋆ R) m :=
   sep_mono (fun _ => cecSubWorkMem_to_region hfit) hm
-
-public theorem cecSubWorkRaw_split_kitten {subWork : BitVec 64} {subAvail : Nat}
-    (havail : 2304 ≤ subAvail) (hfit : subAvail ≤ 2 ^ 64) {m : Mem 64}
-    (hm : cecSubWorkRaw subWork subAvail m) :
-    ∃ ext : List (BitVec 64), ext.length = 288 ∧
-      (array64 subWork ext ⋆ region (subWork + 2304#64) (subAvail - 2304)) m := by
-  have hreg : region subWork subAvail m := cecSubWorkRaw_to_region hfit hm
-  have hsum : 2304 + (subAvail - 2304) = subAvail := by omega
-  rw [region_split_eq hsum hfit] at hreg
-  rcases sep_iff.mp hreg with ⟨ml, mr, hun, hdisj, hl, hr⟩
-  obtain ⟨ext, hlen, hext⟩ := region_to_array64 288 (by decide) hl
-  exact ⟨ext, hlen, sep_iff.mpr ⟨ml, mr, hun, hdisj, hext, hr⟩⟩
 
 public theorem cecKittenMem_unfold_kissat {subWork : BitVec 64} {subAvail : Nat}
     {hp : BitVec 64} {maxV : Nat} {m : Mem 64}
@@ -151,7 +122,7 @@ public theorem cecKittenMem_rebuild {subWork : BitVec 64} {subAvail : Nat} {hp :
 
 /-! ## `CecLayoutInv` Bounds & `cecArenaMem_collapse` -/
 
-public theorem cecLayoutInv_work_bounds {s : CecCtxState} {b : CecBufs}
+private theorem cecLayoutInv_work_bounds {s : CecCtxState} {b : CecBufs}
     (hlay : CecLayoutInv s b) :
     s.work_base.toNat < s.work_end.toNat ∧
     (s.work_end - s.work_base).toNat = s.work_end.toNat - s.work_base.toNat ∧
@@ -205,7 +176,7 @@ private theorem join_step_last {a p : BitVec 64} {n1 n2 : Nat}
   exact ⟨bs1 ++ bs2, by simp [hbs1, hbs2],
     bytesMem_sep_join hp' (sep_iff.mpr ⟨m1, m2, hun1, hdisj1, hm1, hbm2⟩)⟩
 
-public theorem cecArenaMem_collapse_toNat {s : CecCtxState} {b : CecBufs}
+private theorem cecArenaMem_collapse_toNat {s : CecCtxState} {b : CecBufs}
     (hlay : CecLayoutInv s b) {m : Mem 64} (hm : cecArenaMem s b m) :
     ∃ bs : List UInt8, bs.length = s.work_end.toNat - s.work_base.toNat ∧
       bytesMem s.work_base bs m := by
@@ -317,28 +288,12 @@ public theorem cecArenaMem_collapse_toNat_frame {s : CecCtxState} {b : CecBufs}
   obtain ⟨bs, hlen, hbl⟩ := cecArenaMem_collapse_toNat hlay hl
   exact ⟨bs, hlen, sep_iff.mpr ⟨ml, mr, hun, hdisj, hbl, hr⟩⟩
 
-public theorem cecArenaMem_collapse {s : CecCtxState} {b : CecBufs}
+private theorem cecArenaMem_collapse {s : CecCtxState} {b : CecBufs}
     (hlay : CecLayoutInv s b) {m : Mem 64} (hm : cecArenaMem s b m) :
     ∃ bs : List UInt8, bs.length = (s.work_end - s.work_base).toNat ∧
       bytesMem s.work_base bs m := by
   obtain ⟨bs, hlen, hbm⟩ := cecArenaMem_collapse_toNat hlay hm
   exact ⟨bs, hlen.trans (cecLayoutInv_work_bounds hlay).2.1.symm, hbm⟩
-
-public theorem cecArenaMem_collapse_frame {s : CecCtxState} {b : CecBufs}
-    {R : Mem 64 → Prop} (hlay : CecLayoutInv s b) {m : Mem 64}
-    (hm : (cecArenaMem s b ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = (s.work_end - s.work_base).toNat ∧
-      (bytesMem s.work_base bs ⋆ R) m := by
-  obtain ⟨bs, hlen, hbm⟩ := cecArenaMem_collapse_toNat_frame hlay hm
-  exact ⟨bs, hlen.trans (cecLayoutInv_work_bounds hlay).2.1.symm, hbm⟩
-
-public theorem cecArenaMem_to_region {s : CecCtxState} {b : CecBufs}
-    (hlay : CecLayoutInv s b) {m : Mem 64} (hm : cecArenaMem s b m) :
-    region s.work_base (s.work_end - s.work_base).toNat m := by
-  obtain ⟨bs, hlen, hbm⟩ := cecArenaMem_collapse hlay hm
-  have hfit := (cecLayoutInv_work_bounds hlay).2.2.2
-  rw [← (cecLayoutInv_work_bounds hlay).2.1] at hfit
-  exact bytesMem_to_region_len hlen hfit hbm
 
 /-! ## Inverse Build / Init Splits (`cec_compute_layout`, `cec_init_ctx`) -/
 
@@ -598,7 +553,7 @@ public theorem cecArenaMem_of_raw_tail {s : CecCtxState} {tailBs : List UInt8}
     hsubw_lt htail_len hl
   exact ⟨b, hlay, sep_iff.mpr ⟨ml, mr, hun, hdisj, hba, hr⟩⟩
 
-public theorem bytesMem_split_ctx_tail {workPtr : BitVec 64} {workBs : List UInt8}
+private theorem bytesMem_split_ctx_tail {workPtr : BitVec 64} {workBs : List UInt8}
     {R : Mem 64 → Prop} (hge : cecCtxBytesNat ≤ workBs.length) {m : Mem 64}
     (hm : (bytesMem workPtr workBs ⋆ R) m) :
     ∃ (s : CecCtxState) (tailBs : List UInt8),
@@ -613,23 +568,6 @@ public theorem bytesMem_split_ctx_tail {workPtr : BitVec 64} {workBs : List UInt
 
 /-! ## Footprint Focus Equalities (`strash*`, `cone*`, `Driver` Helpers) -/
 
-public theorem cecArenaMem_eq_strashStateMem (s : CecCtxState) (b : CecBufs) :
-    cecArenaMem s b =
-      (strashStateMem s.work_base s b.newW b.ht ⋆
-        array64 s.orig_aig b.origW ⋆
-        array (t := i32) s.subst b.sub ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array64 s.out_pairs b.outW ⋆
-        array (t := i32) s.node_to_local b.n2l ⋆
-        array (t := i32) s.local_to_node b.l2n ⋆
-        array (t := i32) s.cone_buf b.cone ⋆
-        array (t := i32) s.lits_buf b.lits ⋆
-        bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
-  unfold cecArenaMem strashStateMem
-  ac_rfl
-
 public theorem cecArenaMem_eq_strashStepMem (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
       (strashStepMem s.work_base s b.origW b.newW b.sub b.ht ⋆
@@ -643,22 +581,7 @@ public theorem cecArenaMem_eq_strashStepMem (s : CecCtxState) (b : CecBufs) :
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
   unfold cecArenaMem strashStepMem
-  ac_rfl
-
-public theorem cecArenaMem_eq_coneMapMem (s : CecCtxState) (b : CecBufs) :
-    cecArenaMem s b =
-      (coneMapMem s.work_base s b.newW b.n2l b.l2n b.cone ⋆
-        array64 s.orig_aig b.origW ⋆
-        array (t := i32) s.subst b.sub ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array (t := i32) s.ht b.ht ⋆
-        array64 s.out_pairs b.outW ⋆
-        array (t := i32) s.lits_buf b.lits ⋆
-        bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
-  unfold cecArenaMem coneMapMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_eq_coneSatMem (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -669,7 +592,7 @@ public theorem cecArenaMem_eq_coneSatMem (s : CecCtxState) (b : CecBufs) :
         array (t := i32) s.ht b.ht ⋆
         array64 s.out_pairs b.outW) := by
   unfold cecArenaMem coneSatMem
-  ac_rfl
+  sep_perm
 
 public theorem coneSatMem_eq_coneMapMem (s : CecCtxState) (newW : List (BitVec 64))
     (n2l l2n cone lits : List (BitVec 32)) (dimBs : List UInt8) :
@@ -695,7 +618,7 @@ public theorem coneSatMem_eq_initKitten (s : CecCtxState) (newW : List (BitVec 6
         array (t := i32) s.cone_buf cone ⋆
         array (t := i32) s.lits_buf lits) := by
   unfold coneSatMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_eq_initTables (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -714,7 +637,7 @@ public theorem cecArenaMem_eq_initTables (s : CecCtxState) (b : CecBufs) :
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
   unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_eq_parseGates (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -733,7 +656,7 @@ public theorem cecArenaMem_eq_parseGates (s : CecCtxState) (b : CecBufs) :
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
   unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_eq_parseOuts (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -752,25 +675,6 @@ public theorem cecArenaMem_eq_parseOuts (s : CecCtxState) (b : CecBufs) :
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
   unfold cecArenaMem
-  ac_rfl
-
-public theorem cecArenaMem_eq_evalOrigCex (s : CecCtxState) (b : CecBufs) :
-    cecArenaMem s b =
-      (cecCtxMem s.work_base s ⋆
-        array64 s.orig_aig b.origW ⋆
-        array64 s.out_pairs b.outW ⋆
-        array (t := i32) s.local_to_node b.l2n ⋆
-        array64 s.new_aig b.newW ⋆
-        array (t := i32) s.subst b.sub ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array (t := i32) s.ht b.ht ⋆
-        array (t := i32) s.node_to_local b.n2l ⋆
-        array (t := i32) s.cone_buf b.cone ⋆
-        array (t := i32) s.lits_buf b.lits ⋆
-        bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat) := by
-  unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 end LeanQbe.T.Examples.Cec.Proofs.Common
