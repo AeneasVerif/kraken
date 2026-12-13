@@ -667,10 +667,12 @@ mutual
       emitLoad i64 pa "p16_lo" fun lo => do
         propagateRoOnly pa lo
         propagateRoMemLoad 8 pa lo
+        propagateSlotPtrLoad pa lo
         addOffset pa 8 fun p8 =>
           emitLoad i64 p8 "p16_hi" fun hi => do
             propagateRoOnly p8 hi
             propagateRoMemLoad 8 p8 hi
+            propagateSlotPtrLoad p8 hi
             k aggTy lo hi
     match e with
     | .var nm =>
@@ -1334,8 +1336,10 @@ mutual
       | none, none => throw "internal error: missing 16-byte struct rhs in lvalue write"
     let storePair16At (pa lo hi : LArg) : LowerM LExpr := do
       if isRoLArg (← get) lo then markMemRangeRo pa 8
+      recordSlotPtrStore pa lo
       emitStore i64 lo pa (addOffset pa 8 fun p8 => do
         if isRoLArg (← get) hi then markMemRangeRo p8 8
+        recordSlotPtrStore p8 hi
         emitStore i64 hi p8 (k env))
     let evalCompOp (bop : BinOp) (curTy : C0Type) (curA : LArg)
         (kw : C0Type → LArg → LowerM LExpr) := do
@@ -1920,8 +1924,10 @@ mutual
         lowerPair16Expr ctx env initE fun _ lo hi =>
           runWithInit fun ptrArg _ kNext => do
             if isRoLArg (← get) lo then markMemRangeRo ptrArg 8
+            recordSlotPtrStore ptrArg lo
             emitStore i64 lo ptrArg (addOffset ptrArg 8 fun p8 => do
               if isRoLArg (← get) hi then markMemRangeRo p8 8
+              recordSlotPtrStore p8 hi
               emitStore i64 hi p8 kNext)
       else if (lowerScalarTy ctx.layout rty).isOk then
         lowerExpr ctx env initE fun ety initArg =>
