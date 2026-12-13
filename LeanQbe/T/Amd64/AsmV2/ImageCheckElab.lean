@@ -101,12 +101,18 @@ private def mkPackedNat32List (ns : List Nat) : Lean.Expr :=
       acc := mkApp3 (mkConst ``unpackNat32Onto) (lit cnt) (lit packed) acc
     return acc
 
-/-- Path-indexed `LabelTree` literal over 16-label `LabelBlock`s `bs` (`k` at index `k + 1`). -/
+/-- Path-indexed `LabelTree` literal over 32-label `LabelBlock`s `bs` (`k` at index `k + 1`). -/
 private partial def mkTree (bs : Array Lean.Expr) (d b : Nat) : Lean.Expr :=
   let idx := b + (1 <<< d)
   if idx > bs.size then mkConst ``LabelTree.leaf
   else mkApp3 (mkConst ``LabelTree.node) (mkTree bs (d + 1) b) bs[idx - 1]!
     (mkTree bs (d + 1) idx)
+
+private def isPureAsciiStr (s : String) : Bool := Id.run do
+  let ba := s.toByteArray
+  for i in [0:ba.size] do
+    if ba[i]!.toNat ≥ 128 then return false
+  return true
 
 private def buildLabelTreeAndEntries (labels : Array (String × Nat))
     (idxOf : Std.HashMap String Nat) (globals : List String) :
@@ -119,26 +125,55 @@ private def buildLabelTreeAndEntries (labels : Array (String × Nat))
   let mut rank : Array Nat := Array.replicate nL 0
   for r in [0:nL] do
     rank := rank.set! order[r]! (r + 1)
-  let nBlocks := (nL + 15) / 16
+  let nBlocks := (nL + 31) / 32
   let emptyStrE := mkStrLit ""
   let mut blockEs : Array Lean.Expr := Array.mkEmpty nBlocks
   for bi in [0:nBlocks] do
-    let mut infos : Nat := 0
-    let mut args : Array Lean.Expr := Array.mkEmpty 17
-    args := args.push (lit 0)
-    for si in [0:16] do
-      let idx := bi * 16 + si
+    let mut allAscii := true
+    let mut allOff32 := true
+    let mut maxBytes : Nat := 0
+    for si in [0:32] do
+      let idx := bi * 32 + si
       if idx < nL then
         let (nm, off) := labels[idx]!
         unless off < (1 <<< 64) do
           throwError "x64_native_image: label '{nm}' offset {off} exceeds 64 bits"
-        let recBits := off ||| (rank[idx]! <<< 64) ||| ((order[idx]! + 1) <<< 96)
-        infos := infos ||| (recBits <<< (128 * si))
-        args := args.push (mkStrLit nm)
-      else
-        args := args.push emptyStrE
-    args := args.set! 0 (lit infos)
-    blockEs := blockEs.push (mkAppN (mkConst ``LabelBlock.mk) args)
+        if !isPureAsciiStr nm then allAscii := false
+        if off ≥ (1 <<< 32) then allOff32 := false
+        let bsz := nm.toByteArray.size
+        if bsz > maxBytes then maxBytes := bsz
+    if allAscii then
+      let offBits := if allOff32 then 32 else 64
+      let keyBits := 8 * (maxBytes + 1)
+      let mut infos : Nat := 0
+      let mut packedKeys : Nat := 0
+      for si in [0:32] do
+        let idx := bi * 32 + si
+        if idx < nL then
+          let (_, off) := labels[idx]!
+          let recBits :=
+            off ||| (rank[idx]! <<< offBits) ||| ((order[idx]! + 1) <<< (offBits + 32))
+          infos := infos ||| (recBits <<< ((offBits + 64) * si))
+          packedKeys := packedKeys ||| (keys[idx]! <<< (keyBits * si))
+      blockEs := blockEs.push <| mkApp5 (mkConst ``LabelBlock.ascii)
+        (lit offBits) (lit maxBytes) (lit keyBits) (lit infos) (lit packedKeys)
+    else
+      let mut infos : Nat := 0
+      let mut loArgs : Array Lean.Expr := Array.mkEmpty 16
+      let mut hiArgs : Array Lean.Expr := Array.mkEmpty 16
+      for si in [0:32] do
+        let idx := bi * 32 + si
+        let strE ← if idx < nL then
+          let (nm, off) := labels[idx]!
+          let recBits := off ||| (rank[idx]! <<< 64) ||| ((order[idx]! + 1) <<< 96)
+          infos := infos ||| (recBits <<< (128 * si))
+          pure (mkStrLit nm)
+        else
+          pure emptyStrE
+        if si < 16 then loArgs := loArgs.push strE else hiArgs := hiArgs.push strE
+      let loE := mkAppN (mkConst ``LabelRaw16.mk) loArgs
+      let hiE := mkAppN (mkConst ``LabelRaw16.mk) hiArgs
+      blockEs := blockEs.push (mkApp3 (mkConst ``LabelBlock.raw32) (lit infos) loE hiE)
   let (entries, entryHints) ← resolveExportEntries "x64_native_image" "missing entry symbol"
     globals.toArray idxOf fun h => labels[h - 1]!.2
   return (mkTree blockEs 0 0, mkStrNatList entries, mkNatList entryHints.toList,
@@ -256,6 +291,20 @@ private def readSketchExpr (e : Lean.Expr) : MetaM (Nat × Nat × Array (String 
     ← natOf "x64_img_meta" "brCount" (w.getArg! 1),
     ← readStrNatList "x64_img_meta" "sketch labels" (w.getArg! 2))
 
+private def decodeAsciiKeyMeta (maxBytes k : Nat) : String := Id.run do
+  let mut ba := ByteArray.emptyWithCapacity maxBytes
+  let mut cur := k
+  for _ in [0:maxBytes] do
+    if cur ≤ 1 then break
+    ba := ba.push (UInt8.ofNat (cur % 128))
+    cur := cur >>> 8
+  return String.fromUTF8! ba
+
+private def natArgFast (what : String) (e : Lean.Expr) : MetaM Nat := do
+  match e.consumeMData with
+  | .lit (.natVal n) => pure n
+  | x => natOf "x64_encode_shard" what x
+
 private partial def collectTreeLabels (e : Lean.Expr) (d b : Nat)
     (out : Array (Nat × String × Nat)) : MetaM (Array (Nat × String × Nat)) := do
   Core.checkSystem "x64_encode_shard"
@@ -269,23 +318,43 @@ private partial def collectTreeLabels (e : Lean.Expr) (d b : Nat)
     return (← collectTreeLabels w d b out)
   let blkIdx := b + (1 <<< d)
   let blk := (cur.getArg! 1).consumeMData
-  unless blk.isAppOfArity ``LabelBlock.mk 17 do
-    throwError "x64_encode_shard: malformed LabelBlock{indentExpr blk}"
-  let args := blk.getAppArgs
-  let infos ← match args[0]!.consumeMData with
-    | .lit (.natVal n) => pure n
-    | x => natOf "x64_encode_shard" "block infos" x
   let mut out ← collectTreeLabels (cur.getArg! 0) (d + 1) b out
-  for si in [0:16] do
-    let w := infos >>> (128 * si)
-    let sorted := (w >>> 96) % (1 <<< 32)
-    if sorted != 0 then
-      let idx := (blkIdx - 1) * 16 + si + 1
-      let off := w % (1 <<< 64)
-      let name ← match args[1 + si]!.consumeMData with
-        | .lit (.strVal s) => pure s
-        | x => strOfExpr "x64_encode_shard" "label name" x
-      out := out.push (idx, name, off)
+  if blk.isAppOfArity ``LabelBlock.ascii 5 then
+    let args := blk.getAppArgs
+    let offBits ← natArgFast "block offBits" args[0]!
+    let maxBytes ← natArgFast "block maxBytes" args[1]!
+    let keyBits ← natArgFast "block keyBits" args[2]!
+    let infos ← natArgFast "block infos" args[3]!
+    let keys ← natArgFast "block keys" args[4]!
+    let keyMask := 1 <<< keyBits
+    for si in [0:32] do
+      let w := infos >>> ((offBits + 64) * si)
+      if (w >>> (offBits + 32)) % (1 <<< 32) != 0 then
+        let idx := (blkIdx - 1) * 32 + si + 1
+        let k := (keys >>> (keyBits * si)) % keyMask
+        out := out.push (idx, decodeAsciiKeyMeta maxBytes k, w % (1 <<< offBits))
+  else if blk.isAppOfArity ``LabelBlock.raw32 3 then
+    let args := blk.getAppArgs
+    let infos ← natArgFast "block infos" args[0]!
+    let lo := args[1]!.consumeMData
+    let hi := args[2]!.consumeMData
+    unless lo.isAppOfArity ``LabelRaw16.mk 16 && hi.isAppOfArity ``LabelRaw16.mk 16 do
+      throwError "x64_encode_shard: malformed LabelRaw16 in{indentExpr blk}"
+    let loArgs := lo.getAppArgs
+    let hiArgs := hi.getAppArgs
+    for si in [0:32] do
+      let w := infos >>> (128 * si)
+      let sorted := (w >>> 96) % (1 <<< 32)
+      if sorted != 0 then
+        let idx := (blkIdx - 1) * 32 + si + 1
+        let off := w % (1 <<< 64)
+        let strArg := if si < 16 then loArgs[si]! else hiArgs[si - 16]!
+        let name ← match strArg.consumeMData with
+          | .lit (.strVal s) => pure s
+          | x => strOfExpr "x64_encode_shard" "label name" x
+        out := out.push (idx, name, off)
+  else
+    throwError "x64_encode_shard: malformed LabelBlock{indentExpr blk}"
   collectTreeLabels (cur.getArg! 2) (d + 1) blkIdx out
 
 private def readLabelTable (metaNm : Name) (nL : Nat) :

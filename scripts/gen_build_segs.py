@@ -1563,7 +1563,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--max-dirs", type=int, default=DEFAULT_MAX_DIRS)
     ap.add_argument("--chunk-size", type=int, default=1)
     ap.add_argument("--tree-groups", type=int, default=0)
-    ap.add_argument("--all-twins", action="store_true", help="Process all scripts/manifests/*.json.")
+    ap.add_argument(
+        "--all-twins",
+        action="store_true",
+        help="Process all kind='dual_arch_twins' manifests under scripts/manifests/*.json.",
+    )
     ap.add_argument("--dry-run", action="store_true", help="Validate without writing files.")
     ap.add_argument(
         "--check",
@@ -1634,21 +1638,22 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.all_twins:
-            manifests = sorted((repo_root / "scripts" / "manifests").glob("*.json"))
-            if not manifests:
-                raise ValueError(f"no manifests found under {repo_root / 'scripts' / 'manifests'}")
+            manifests_dir = repo_root / "scripts" / "manifests"
+            twin_manifests: list[Path] = []
             all_files: list[tuple[str, str]] = []
-            for mp in manifests:
+            for mp in sorted(manifests_dir.glob("*.json")):
                 twin_res = gen_build_twins.load_twin_manifest_if_applicable(
                     mp, arches, ARCH_INFOS, repo_root
                 )
-                if twin_res is None:
-                    raise ValueError(f"{mp}: expected kind='dual_arch_twins'")
-                all_files.extend(twin_res[0])
+                if twin_res is not None:
+                    twin_manifests.append(mp)
+                    all_files.extend(twin_res[0])
+            if not twin_manifests:
+                raise ValueError(f"no dual_arch_twins manifests found under {manifests_dir}")
             validate_files(all_files)
             return _emit_or_check(
                 mode,
-                f"gen_build_segs ({mode}): manifests={len(manifests)} "
+                f"gen_build_segs ({mode}): manifests={len(twin_manifests)} "
                 f"arch={args.arch} files={len(all_files)}",
                 all_files,
                 dry_run=args.dry_run,
