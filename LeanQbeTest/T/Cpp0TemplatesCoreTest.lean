@@ -607,7 +607,7 @@ u32 operator()(S s) { return s.x; }
 struct S {
   static u32 operator()(u32 x) { return x; }
 };
-") "cannot be declared 'static'"
+") "cannot be static"
 
 -- 2.28 Calling non-callable scalar variable rejected
 #guard errHas (compileCpp0ToC0 "

@@ -229,13 +229,15 @@ private def unwrapScalarAlias (sym : SymbolTable) : Nat → CppType → CppType
         | none => t
     | _ => t
 
+private def isCharOrVoidAlias (sym : SymbolTable) (t : CppType) : Bool :=
+  match unwrapScalarAlias sym 8 t with
+  | .void | .int false 8 | .int true 8 => true
+  | _ => false
+
 private def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
   let a := unwrapScalarAlias sym 8 a
   let b := unwrapScalarAlias sym 8 b
-  if a == .void || b == .void then true
-  else if a == .int false 8 || a == .int true 8 || b == .int false 8 || b == .int true 8 then
-    true
-  else if a == b then true
+  if a == b then true
   else match a, b with
     | .int _ w1, .int _ w2 => w1 == w2
     | .ptr _, .ptr _ => true
@@ -244,32 +246,34 @@ private def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
 /-- Symmetric strict-aliasing and aggregate-subobject containment check: returns `true`
 if writing to an lvalue of type `writeTy` may alias an object of type `readTy`. -/
 public def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
-  let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
-    match depth with
-    | 0 => true
-    | d + 1 =>
-      if sameScalarAlias sym haystack needle then true
-      else match haystack with
-        | .array elem _ | .span elem | .optional elem
-        | .boringArray elem | .inplaceVector elem _ =>
-          contain d elem.ty needle
-        | .tuple ts => ts.any (fun t => contain d t.ty needle)
-        | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
-        | .expected ok err => contain d ok.ty needle || contain d err.ty needle
-        | .structTag p _ | .unionTag p _ | .named p _ =>
-          let nm := manglePath p
-          match sym.classes.get? nm with
-          | some ci =>
-            ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
-            (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
-              subCi.ancestors.contains nm &&
-              subCi.fields.any (fun fi => contain d fi.ty.ty needle))
-          | none =>
-            match sym.typedefs.get? nm with
-            | some tgt => contain d tgt.ty needle
-            | none => false
-        | _ => false
-  contain 12 readTy writeTy || contain 12 writeTy readTy
+  if isCharOrVoidAlias sym readTy || isCharOrVoidAlias sym writeTy then true
+  else
+    let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
+      match depth with
+      | 0 => true
+      | d + 1 =>
+        if sameScalarAlias sym haystack needle then true
+        else match haystack with
+          | .array elem _ | .span elem | .optional elem
+          | .boringArray elem | .inplaceVector elem _ =>
+            contain d elem.ty needle
+          | .tuple ts => ts.any (fun t => contain d t.ty needle)
+          | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
+          | .expected ok err => contain d ok.ty needle || contain d err.ty needle
+          | .structTag p _ | .unionTag p _ | .named p _ =>
+            let nm := manglePath p
+            match sym.classes.get? nm with
+            | some ci =>
+              ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
+              (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
+                subCi.ancestors.contains nm &&
+                subCi.fields.any (fun fi => contain d fi.ty.ty needle))
+            | none =>
+              match sym.typedefs.get? nm with
+              | some tgt => contain d tgt.ty needle
+              | none => false
+          | _ => false
+    contain 12 readTy writeTy || contain 12 writeTy readTy
 
 /-- Collect all types writable through pointers/references reachable from parameter type `qt`
 (treating `mutable` fields as writable even through `const` aggregates). -/
