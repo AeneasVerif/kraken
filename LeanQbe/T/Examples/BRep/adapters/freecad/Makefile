@@ -1,0 +1,38 @@
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+
+CC := gcc
+CXX := g++
+BREP_ROOT := ../..
+RUNTIME_DIR := $(BREP_ROOT)/runtime
+TEST_DIR := $(BREP_ROOT)/test
+BUILD_DIR ?= /tmp/leanqbe_brep_build
+X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
+X64_LINK ?= 1
+
+CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR)
+CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -I$(RUNTIME_DIR) -I.
+ifeq ($(X64_LINK),1)
+CFLAGS += -DBREP_LINK_VERIFIED_X64
+CXXFLAGS += -DBREP_LINK_VERIFIED_X64
+LINK_OBJS := $(X64_OBJ)
+else
+LINK_OBJS :=
+endif
+
+all: $(BUILD_DIR)/freecad_adapter_test
+
+$(BUILD_DIR)/brep_exact_core_fc.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/freecad_verified_brep.o: freecad_verified_brep.cpp freecad_verified_brep.hpp $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/freecad_adapter_test: $(TEST_DIR)/freecad_adapter_test.cpp $(BUILD_DIR)/freecad_verified_brep.o $(BUILD_DIR)/brep_exact_core_fc.o $(LINK_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lm
+
+clean:
+	rm -f $(BUILD_DIR)/brep_exact_core_fc.o $(BUILD_DIR)/freecad_verified_brep.o $(BUILD_DIR)/freecad_adapter_test

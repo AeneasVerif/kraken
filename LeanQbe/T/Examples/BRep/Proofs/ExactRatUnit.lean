@@ -148,5 +148,6 @@ Strategy-A dual-arch `Realization byteSem` (`NativeBRepExactRat`). -/
 #assert_std3 brepExactRatLocalSegCert
 #assert_std3 brepExactRatSegCert
 #assert_std3 brepExactRatMod_ok
+#assert_std3 brepExactRatUnit
 
 end LeanQbe.T.Examples.BRep.Proofs

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+#
+# Standalone B-Rep verified silicon + CAD adapter test runner.
+# Runs verified x86-64 silicon unit tests, FreeCAD adapter + TNP tests, and T25 8-thread stress
+# out of the box. Automatically compiles & runs SolveSpace and Dune 3D benchmarks when
+# SOLVESPACE_DIR and/or DUNE3D_DIR are set in the environment.
+set -euo pipefail
+
+if [ "$(uname -m)" != "x86_64" ]; then
+  echo "run_tests.sh links SysV x86-64 machine code from EmitBRepAsm.lean and requires x86_64 (got $(uname -m))." >&2
+  exit 2
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BREP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
+BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_brep_build}"
+RENDER_ENABLED=0
+RENDER_OUT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --render)
+      RENDER_ENABLED=1
+      if [ $# -ge 2 ] && [[ "$2" != --* ]]; then
+        RENDER_OUT="$2"
+        shift 2
+      else
+        shift 1
+      fi
+      ;;
+    *)
+      echo "Unknown option: $1 (supported: --render [out_dir])" >&2
+      exit 2
+      ;;
+  esac
+done
+mkdir -p "$BUILD_DIR"
+if [ "$RENDER_ENABLED" -eq 1 ]; then
+  RENDER_OUT="${RENDER_OUT:-$BUILD_DIR/visual_report}"
+  export BREP_RENDER_DIR="$RENDER_OUT/json"
+  mkdir -p "$BREP_RENDER_DIR"
+fi
+
+echo "=== 1. Emitting kernel-verified SysV x86-64 machine code on demand ==="
+PURE_S="$BUILD_DIR/verified_brep_pure_gpr_full_x64.S"
+PURE_O="$BUILD_DIR/verified_brep_pure_gpr_full_x64.o"
+RAT_S="$BUILD_DIR/verified_brep_exact_rat_x64.S"
+RAT_O="$BUILD_DIR/verified_brep_exact_rat_x64.o"
+
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
+gcc -c "$PURE_S" -o "$PURE_O"
+gcc -c "$RAT_S" -o "$RAT_O"
+
+echo "=== 2. Running kernel-verified x86-64 silicon unit tests (PureGprFull + ExactRat) ==="
+gcc -std=c11 -O3 -Wall -Wextra -Werror "$SCRIPT_DIR/verified_pure_gpr_full_test.c" "$PURE_O" \
+  -o "$BUILD_DIR/verified_pure_gpr_full_test" -lm
+"$BUILD_DIR/verified_pure_gpr_full_test"
+
+gcc -std=c11 -O3 -Wall -Wextra -Werror "$SCRIPT_DIR/verified_exact_rat_test.c" "$RAT_O" \
+  -o "$BUILD_DIR/verified_exact_rat_test" -lm
+"$BUILD_DIR/verified_exact_rat_test"
+
+echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
+make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+"$BUILD_DIR/freecad_adapter_test"
+
+echo "=== 4. Running T25 8-thread deterministic stress test (live verified x86-64) ==="
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" all
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/t25_mt_stress.c" "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/t25_mt_stress" -lpthread -lm
+"$BUILD_DIR/t25_mt_stress"
+
+if [ -n "${SOLVESPACE_DIR:-}" ]; then
+  echo "=== 5. Running SolveSpace head-to-head A/B suite (SOLVESPACE_DIR=$SOLVESPACE_DIR) ==="
+  make -C "$BREP_ROOT/adapters/solvespace" SOLVESPACE_DIR="$SOLVESPACE_DIR" \
+    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+  "$BUILD_DIR/srf_ab_benchmark"
+else
+  echo "=== 5. SolveSpace suite skipped (set SOLVESPACE_DIR=/path/to/solvespace to run) ==="
+fi
+
+if [ -n "${DUNE3D_DIR:-}" ]; then
+  echo "=== 6. Running Dune 3D SolidModelVerified suite (DUNE3D_DIR=$DUNE3D_DIR) ==="
+  make -C "$BREP_ROOT/adapters/dune3d" DUNE3D_DIR="$DUNE3D_DIR" \
+    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+  "$BUILD_DIR/dune3d_verified_bench"
+else
+  echo "=== 6. Dune 3D suite skipped (set DUNE3D_DIR=/path/to/dune3d to run) ==="
+fi
+
+if [ "$RENDER_ENABLED" -eq 1 ]; then
+  echo "=== 7. Rendering visual-inspection report -> $RENDER_OUT ==="
+  python3 "$SCRIPT_DIR/render_visual_report.py" "$BREP_RENDER_DIR" "$RENDER_OUT"
+fi
+
+echo "=== ALL B-REP TESTS PASSED ==="

@@ -1,0 +1,52 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified Exact B-Rep CAD Kernel (78/78 Extended C0 functions across 11 modules,
+# 580-fn brepFullUnit, 47-fn brepExactRatUnit, 43-fn brepPureGprFullUnit, GroebnerSet3Bridge,
+# MasterSoundness, and closed dual-arch Amd64 + Arm64 byteSem native realizations, all <= std3).
+
+# Per-module segment certs & closed QbeUnits (11 modules, 78/78 verified B-Rep functions)
+LeanQbe.T.Examples.BRep.Proofs.Tier0Module LeanQbe.T.Examples.BRep.Proofs.brepTier0Mod_ok
+LeanQbe.T.Examples.BRep.Proofs.Tier0Module LeanQbe.T.Examples.BRep.Proofs.brepTier0Unit
+LeanQbe.T.Examples.BRep.Proofs.PoolTransferMpolyWp LeanQbe.T.Examples.BRep.Proofs.brepPoolTransferSegCert
+LeanQbe.T.Examples.BRep.Proofs.NumFieldWp LeanQbe.T.Examples.BRep.Proofs.brepNumFieldSegCert
+LeanQbe.T.Examples.BRep.Proofs.CertCheckWp LeanQbe.T.Examples.BRep.Proofs.brepCertCheckSegCert
+LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Unit LeanQbe.T.Examples.BRep.Proofs.brepCertCheckV2Mod_ok
+LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Unit LeanQbe.T.Examples.BRep.Proofs.brepCertCheckV2Unit
+LeanQbe.T.Examples.BRep.Proofs.PointInFaceWp LeanQbe.T.Examples.BRep.Proofs.brepPointInFaceSegCert
+LeanQbe.T.Examples.BRep.Proofs.QuadricSurfWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricSurfSegCert
+LeanQbe.T.Examples.BRep.Proofs.BivPolyAlgWp LeanQbe.T.Examples.BRep.Proofs.brepBivPolySegCert
+LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp LeanQbe.T.Examples.BRep.Proofs.brepUvArrangeMod_ok
+LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp LeanQbe.T.Examples.BRep.Proofs.brepUvArrangeUnit
+LeanQbe.T.Examples.BRep.Proofs.ShellExportWp LeanQbe.T.Examples.BRep.Proofs.brepShellExportSegCert
+LeanQbe.T.Examples.BRep.Proofs.TopoNameWp LeanQbe.T.Examples.BRep.Proofs.brepTopoNameMod_ok
+LeanQbe.T.Examples.BRep.Proofs.TopoNameWp LeanQbe.T.Examples.BRep.Proofs.brepTopoNameUnit
+
+# Composed QbeUnits (43-fn PureGprFull, 47-fn ExactRat, 404-fn SubsetA, 580-fn FullUnit)
+LeanQbe.T.Examples.BRep.Proofs.PureGprFullUnit LeanQbe.T.Examples.BRep.Proofs.brepPureGprFullMod_ok
+LeanQbe.T.Examples.BRep.Proofs.PureGprFullUnit LeanQbe.T.Examples.BRep.Proofs.brepPureGprFullUnit
+LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit LeanQbe.T.Examples.BRep.Proofs.brepExactRatMod_ok
+LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit LeanQbe.T.Examples.BRep.Proofs.brepExactRatUnit
+LeanQbe.T.Examples.BRep.Proofs.FullUnit LeanQbe.T.Examples.BRep.Proofs.brepSubsetAMod_ok
+LeanQbe.T.Examples.BRep.Proofs.FullUnit LeanQbe.T.Examples.BRep.Proofs.brepSubsetAUnit
+LeanQbe.T.Examples.BRep.Proofs.FullUnit LeanQbe.T.Examples.BRep.Proofs.brepFullMod_ok
+LeanQbe.T.Examples.BRep.Proofs.FullUnit LeanQbe.T.Examples.BRep.Proofs.brepFullUnit
+
+# Set3 End-to-End Bridges & Master Soundness (GroebnerSet3Bridge + MasterSoundness)
+LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge LeanQbe.T.Examples.BRep.Proofs.groebner_l3_pair_disjoint_set3_of_nullstellensatz
+LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge LeanQbe.T.Examples.BRep.Proofs.groebner_l3_coincident_setEq3_of_nullstellensatz
+LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_disjoint_boolean_cert_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_full_dual_partition_cert_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_export_watertight_and_tnp_immune
+
+# Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.brepPureGprFullReal
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.brepExactRatReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.brepExactRatReal
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness.brep_x64_disjoint_boolean_sound_set3
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness.brep_x64_full_dual_partition_sound_set3
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness.brep_x64_export_watertight_and_tnp_immune
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness.brep_x64_ivbox3_disjoint_set3
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_disjoint_boolean_sound_set3
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_full_dual_partition_sound_set3
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_export_watertight_and_tnp_immune
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_ivbox3_disjoint_set3

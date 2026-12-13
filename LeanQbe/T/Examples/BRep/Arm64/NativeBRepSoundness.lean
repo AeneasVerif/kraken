@@ -30,6 +30,13 @@ Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0` `sorry`, `0` `unsaf
      TNP-immunity (`toponame_bsearch_tnp_immune`).
    * `brep_arm64_ivbox3_disjoint_set3`: Tier-0 AABB disjointness (`SetDisjoint3`) directly from
      AAPCS64 Arm64 machine code!
+
+Scope note: At the flat-buffer `NativeAbi` `byteSem` wrapper layer (`CallSpecs`),
+`brepCheckBvhCoverTreeDom` (#2) and `brepTopoNameCheckLineageDom` (#11) specialize to leaf-only
+cover trees and `n_c = 0` empty-output lineage respectively; full multi-level BVH cover trees and
+arbitrary `n_c > 0` lineage are proved at the QBE-IR `ModuleOk` layer (`brepPureGprFullUnit`),
+and L3 Nullstellensatz algebraic disjointness/coincidence is proved in `GroebnerSet3Bridge` /
+`brepFullUnit`.
 -/
 
 set_option autoImplicit false

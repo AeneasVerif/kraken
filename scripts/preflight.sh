@@ -132,6 +132,11 @@ from lean_imports import run_git as _run_git  # noqa: E402
 
 NON_LEAN_LIMIT = 100 * 1024  # 102,400 B
 LEAN_LIMIT = 256 * 1024      # 262,144 B
+# Self-contained C11 engine & 51-case SolveSpace A/B benchmark kept as single files per alignment.
+LARGE_FILE_ALLOWLIST = {
+    "LeanQbe/T/Examples/BRep/runtime/brep_exact_core.c",
+    "LeanQbe/T/Examples/BRep/test/srf_ab_benchmark.cpp",
+}
 
 
 def run_git(*args: str, text: bool = True):
@@ -175,6 +180,8 @@ if untracked_res.returncode == 0:
 root_str = os.fspath(root)
 oversized: list[tuple[str, int, int]] = []
 for rel in sorted(candidates):
+    if rel in LARGE_FILE_ALLOWLIST:
+        continue
     full_str = os.path.join(root_str, rel)
     if not os.path.isfile(full_str):
         continue

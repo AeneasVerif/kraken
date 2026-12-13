@@ -1,0 +1,19 @@
+#pragma once
+#include <cstddef>
+namespace Eigen {
+template <typename Scalar>
+class SparseMatrix {
+public:
+  SparseMatrix() = default;
+  SparseMatrix(int, int) {}
+  void resize(int, int) {}
+  void setZero() {}
+};
+class VectorXd {
+public:
+  VectorXd() = default;
+  VectorXd(int) {}
+  void resize(int) {}
+  void setZero() {}
+};
+} // namespace Eigen
