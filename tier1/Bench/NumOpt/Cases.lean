@@ -812,6 +812,96 @@ def bwn1Density (bwn1 : ByteArray) : Float := Id.run do
       nnz := nnz + 1
   return nnz.toFloat / total.toFloat
 
+/-! ## 6. Stage-1 `f32`-Storage (`BWF1`, `vcvtps2pd`) Wire Codec & Sizing -/
+
+def bwenF32Magic : UInt64 := 0x31465742
+def bwenF32Ver : UInt64 := 1
+def bwenF32FlagScale : UInt64 := 1
+
+def bwenF32ProbBytesSize (n p ng : Nat) (flags : UInt64 := 0) : Nat :=
+  let nPad := ((n + 3) / 4) * 4
+  let base := 64 + align8 (nPad * p * 4) + n * 8 + 5 * p * 8 +
+    if (flags &&& bwenF32FlagScale) != 0 then p * 8 else 0
+  if ng == 0 then base
+  else base + align8 ((ng + 1) * 4) + align8 (ng * 4) + ng * 8
+
+def bwenF32SolverWorkBytes (n p ng : Nat) : Nat :=
+  let nPad := ((n + 3) / 4) * 4
+  let ngE := if ng == 0 then 1 else ng
+  let gramM := min p 192
+  64 + p * 8 + n * 8 + align8 p +
+    align8 128 + align8 200 +
+    nPad * 8 + nPad * 8 + 5 * p * 8 + 2 * ngE * 8 +
+    6 * nPad * 8 + nPad * 8 + (gramM * gramM + 6 * gramM) * 8 +
+    p * 8 + align8 p
+
+/-- Convert dense `f64` `BWN1` to `f32`-storage `BWF1` (`n_pad` 4-aligned cols + optional
+exact power-of-2 `col_scale` when `max|X_ij|` falls outside `[2^-60, 2^60]`). -/
+def bwn1ToBwf1 (bwn1 : ByteArray) : Except String ByteArray := do
+  if bwn1.size < 64 || readU64LE bwn1 0 != bwenWireMagic then
+    throw "bwn1ToBwf1: invalid BWN1 header"
+  let n := (readU64LE bwn1 16).toNat
+  let p := (readU64LE bwn1 24).toNat
+  let ng := (readU64LE bwn1 32).toNat
+  let nPad := ((n + 3) / 4) * 4
+  if bwn1.size < 64 + n * p * 8 + (n + 5 * p) * 8 then
+    throw "bwn1ToBwf1: truncated BWN1 payload"
+  let mut scales := Array.replicate p 1.0
+  let mut needScale := false
+  for j in [:p] do
+    let mut mx := 0.0
+    for i in [:n] do
+      let x := Float.ofBits (readU64LE bwn1 (64 + (j * n + i) * 8))
+      let ax := Float.abs x
+      if ax > mx then mx := ax
+    if mx > 0.0 && (mx > 1.152921504606847e18 || mx < 8.673617379884035e-19) then
+      let bits := mx.toBits
+      let bexp : Int := Int.ofNat ((bits >>> 52) &&& 0x7FF).toNat
+      let rawE : Int := if bexp == 0 then -1022 else bexp - 1023
+      let e : Int := max (-1022) (min 1022 rawE)
+      let sBits : UInt64 := UInt64.ofNat (e + 1023).toNat <<< 52
+      scales := scales.set! j (Float.ofBits sBits)
+      needScale := true
+  let flags : UInt64 := if needScale then bwenF32FlagScale else 0
+  let total := bwenF32ProbBytesSize n p ng flags
+  let mut out := ByteArray.emptyWithCapacity total
+  out := pushU64LE out bwenF32Magic
+  out := pushU64LE out bwenF32Ver
+  out := pushU64LE out (UInt64.ofNat n)
+  out := pushU64LE out (UInt64.ofNat p)
+  out := pushU64LE out (UInt64.ofNat ng)
+  out := pushU64LE out (UInt64.ofNat nPad)
+  out := pushU64LE out flags
+  out := pushU64LE out (UInt64.ofNat total)
+  for j in [:p] do
+    let inv := 1.0 / scales[j]!
+    for i in [:n] do
+      let x := Float.ofBits (readU64LE bwn1 (64 + (j * n + i) * 8))
+      let xf : Float32 := (x * inv).toFloat32
+      out := pushU32LE out xf.toBits
+    for _ in [n:nPad] do
+      out := pushU32LE out 0
+  let xBytes := nPad * p * 4
+  let xPad := align8 xBytes - xBytes
+  for _ in [:xPad] do
+    out := out.push 0
+  let off64 := 64 + n * p * 8
+  let tailBase := (n + 5 * p) * 8
+  out := out.append (bwn1.extract off64 (off64 + tailBase))
+  if needScale then
+    for j in [:p] do
+      out := pushF64LE out scales[j]!
+  if ng > 0 then
+    let gOff := off64 + tailBase
+    out := out.append (bwn1.extract gOff bwn1.size)
+  return out
+
+/-- Build `warm_buf` (`[tol, max_iters, flags] ++ beta[p]`) for `bwen_f32_polish_f64_bytes`. -/
+def encodeBwenF32WarmBuf (tol : Float) (maxIters : UInt64) (betaBytes : ByteArray) : ByteArray :=
+  let hdr := pushU64LE (pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (24 + betaBytes.size))
+    tol) maxIters) 0
+  hdr ++ betaBytes
+
 end
 
 end Bench.NumOpt.Cases

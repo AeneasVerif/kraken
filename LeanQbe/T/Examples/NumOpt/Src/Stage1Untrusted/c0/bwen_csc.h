@@ -2,40 +2,17 @@
 #define LEANQBE_NUMOPT_BWEN_CSC_H
 
 /*
- * bwen_csc.h - Pure C0++/C++17 dual-compiled Sparse CSC (BWN2) wire parser,
- * validator, zero-abs_s Cauchy-Schwarz/Rump certified checker, and fast
- * Stage-1 sparse CSC solver.
- *
- * Wire format BWN2 (64-byte header, all fields little-endian u64):
- *   [0..8)   : magic       = 0x324E5742ULL ("BWN2")
- *   [8..16)  : ver         = 2ULL
- *   [16..24) : n           (1 <= n <= BWEN_MAX_DIM)
- *   [24..32) : p           (1 <= p <= BWEN_MAX_DIM)
- *   [32..40) : n_groups    (0 <= n_groups <= p)
- *   [40..48) : nnz         (0 <= nnz <= n * p)
- *   [48..56) : flags       (must be 0ULL)
- *   [56..64) : total_bytes (exact payload length including 64-byte header)
- *
- * Payload (starting at byte offset 64, 8-byte aligned):
- *   col_ptr[p + 1]   : u64
- *   row_idx[nnz]     : u32, padded with bwen_align8(nnz * 4)
- *   vals[nnz]        : f64
- *   y[n]             : f64
- *   lam_pos[p]       : f64
- *   lam_neg[p]       : f64
- *   rho[p]           : f64
- *   lo[p]            : f64
- *   hi[p]            : f64
- *   if n_groups > 0:
- *     group_ptr[n_groups + 1] : u32, padded with bwen_align8((n_groups + 1) * 4)
- *     group_kind[n_groups]    : u32, padded with bwen_align8(n_groups * 4)
- *     group_w[n_groups]       : f64
- *
- * Strictly obeys LeanQbe C0 rules: <= 6 args per fn, 0 recursion, 0 malloc,
- * 0 &local, 0 local arrays, 0 comma-separated decls, braced if/while, <= 100 cols.
+ * bwen_csc.h - Dual-compiled C0++/C++17 Sparse CSC (BWN2) wire parser,
+ * validator, Cauchy-Schwarz/Rump checker, and Stage-1 sparse CSC solver.
+ * Strict C0: <= 6 args, 0 recursion/malloc/&local/local arrays, <= 100 cols.
  */
 
 #include "bwen_checker.h"
+
+#if defined(_OPENMP) && !defined(LEANQBE_C0) && !defined(__LEANQBE_C0__)
+#include <omp.h>
+#include <stdlib.h>
+#endif
 
 #define BWEN2_WIRE_MAGIC     0x324E5742ULL /* "BWN2" little-endian */
 #define BWEN2_WIRE_VERSION   2ULL
@@ -296,22 +273,7 @@ BWEN_FN bool bwen2_validate_csc(const Bwen2Prob *prob) {
 /* 2. Zero-abs_s Cauchy-Schwarz + Rump Certified Sparse Dot (iv_dot_csc_f64) */
 /* ========================================================================= */
 
-/*
- * Rigorous certified sparse column dot product:
- *   Computes finite [out->tmp_lo, out->tmp_hi] enclosing
- *     sum_{k=0}^{nnz_j-1} vals[k] * v[row_idx[k]]
- *   given v_norm_hi >= ||v||_2 (with distinct row_idx[k] < n).
- *
- * Zero-abs_s Cauchy-Schwarz + Rump bound (using m = nnz_j <= n):
- *   1. Accumulate RN-even s = fl(sum vals[k] * v[row_idx[k]]) and
- *      non-negative x2 = fl(sum vals[k]^2) in one 4-way unrolled pass.
- *   2. Since vals[k]^2 >= 0, ||X_j||_2^2 <= x2 / (1 - 2*m*u) + m*eta, so
- *      x_norm_hi = f64_sqrt_hi(x2 / denom_lo + m*eta) >= ||X_j||_2.
- *   3. By Cauchy-Schwarz (distinct row_idx[k]),
- *      sum |vals[k] * v[row_idx[k]]| <= x_norm_hi * v_norm_hi.
- *   4. Rump error bound:
- *      |s - exact| <= (m*u / (1 - 2*m*u)) * (x_norm_hi * v_norm_hi) + m*eta.
- */
+/* Certified sparse col dot via Cauchy-Schwarz/Rump (zero abs_s) */
 BWEN_FN bool iv_dot_csc_f64(const u32 *row_idx, const f64 *vals, u64 nnz_j,
                             const f64 *v, f64 v_norm_hi, BwenCertOut *out) {
   if (nnz_j == 0ULL) {
@@ -2206,44 +2168,104 @@ BWEN_FN bool bwen2_pcg_polish_face(const Bwen2Prob *prob, Bwen2SolveState *st,
   f64 rz0 = rz;
 
   u32 max_cg = (st->pad0 > 0u) ? st->pad0 : 28u;
+#if defined(_OPENMP) && !defined(LEANQBE_C0) && !defined(__LEANQBE_C0__)
+  int omp_nt = (m >= 256ULL) ? omp_get_max_threads() : 1;
+  if (omp_nt > 16) { omp_nt = 16; }
+  f64 *omp_u = NULL;
+  if (omp_nt > 1) {
+    omp_u = (f64 *)malloc((size_t)omp_nt * (size_t)n * sizeof(f64));
+    if (omp_u == NULL) { omp_nt = 1; }
+  }
+#endif
   u32 cg = 0u;
   while (cg < max_cg) {
-    u64 i = 0ULL;
-    while (i < n) {
-      u_n[i] = 0.0;
-      i = i + 1ULL;
-    }
-    a = 0ULL;
-    while (a < m) {
-      f64 pa = pp[a];
-      if (pa != 0.0) {
+    f64 pq_dot = 0.0;
+#if defined(_OPENMP) && !defined(LEANQBE_C0) && !defined(__LEANQBE_C0__)
+    if (omp_nt > 1) {
+      #pragma omp parallel num_threads(omp_nt)
+      {
+        int tid = omp_get_thread_num();
+        f64 *lu = omp_u + (u64)tid * n;
+        memset(lu, 0, (size_t)n * sizeof(f64));
+        #pragma omp for schedule(static)
+        for (u64 ka = 0ULL; ka < m; ++ka) {
+          f64 pa = pp[ka];
+          if (pa != 0.0) {
+            u64 ja = st->f_idx[ka];
+            u64 c0 = prob->col_ptr[ja];
+            u64 c1 = prob->col_ptr[ja + 1ULL];
+            bwen2_fast_axpy_csc(lu, prob->row_idx + c0, prob->vals + c0,
+                                pa, c1 - c0);
+          }
+        }
+        #pragma omp for schedule(static)
+        for (u64 ki = 0ULL; ki < n; ++ki) {
+          f64 sum = 0.0;
+          for (int t = 0; t < omp_nt; ++t) {
+            sum = sum + omp_u[(u64)t * n + ki];
+          }
+          u_n[ki] = sum;
+        }
+        #pragma omp for schedule(static) reduction(+:pq_dot)
+        for (u64 ka = 0ULL; ka < m; ++ka) {
+          u64 ja = st->f_idx[ka];
+          u64 c0 = prob->col_ptr[ja];
+          u64 c1 = prob->col_ptr[ja + 1ULL];
+          f64 qa = bwen2_fast_dot_csc(prob->row_idx + c0, prob->vals + c0,
+                                      c1 - c0, u_n);
+          qa = qa + (prob->rho[ja] + reg) * pp[ka];
+          pq[ka] = qa;
+          pq_dot = pq_dot + pp[ka] * qa;
+        }
+      }
+    } else
+#endif
+    {
+      u64 i = 0ULL;
+      while (i < n) {
+        u_n[i] = 0.0;
+        i = i + 1ULL;
+      }
+      a = 0ULL;
+      while (a < m) {
+        f64 pa = pp[a];
+        if (pa != 0.0) {
+          u64 ja = st->f_idx[a];
+          u64 c0 = prob->col_ptr[ja];
+          u64 c1 = prob->col_ptr[ja + 1ULL];
+          bwen2_fast_axpy_csc(u_n, prob->row_idx + c0, prob->vals + c0,
+                              pa, c1 - c0);
+        }
+        a = a + 1ULL;
+      }
+      a = 0ULL;
+      while (a < m) {
         u64 ja = st->f_idx[a];
         u64 c0 = prob->col_ptr[ja];
         u64 c1 = prob->col_ptr[ja + 1ULL];
-        bwen2_fast_axpy_csc(u_n, prob->row_idx + c0, prob->vals + c0,
-                            pa, c1 - c0);
+        f64 qa = bwen2_fast_dot_csc(prob->row_idx + c0, prob->vals + c0,
+                                    c1 - c0, u_n);
+        qa = qa + (prob->rho[ja] + reg) * pp[a];
+        pq[a] = qa;
+        pq_dot = pq_dot + pp[a] * qa;
+        a = a + 1ULL;
       }
-      a = a + 1ULL;
-    }
-    f64 pq_dot = 0.0;
-    a = 0ULL;
-    while (a < m) {
-      u64 ja = st->f_idx[a];
-      u64 c0 = prob->col_ptr[ja];
-      u64 c1 = prob->col_ptr[ja + 1ULL];
-      f64 qa = bwen2_fast_dot_csc(prob->row_idx + c0, prob->vals + c0,
-                                  c1 - c0, u_n);
-      qa = qa + (prob->rho[ja] + reg) * pp[a];
-      pq[a] = qa;
-      pq_dot = pq_dot + pp[a] * qa;
-      a = a + 1ULL;
     }
     if (!iv_is_finite(pq_dot) || !(pq_dot > 1e-30 * rz0)) { break; }
     f64 alpha_cg = rz / pq_dot;
     f64 rz_new = 0.0;
+    f64 step_sq = 0.0;
+    f64 ov_sq = 0.0;
     a = 0ULL;
     while (a < m) {
-      px[a] = px[a] + alpha_cg * pp[a];
+      f64 pa_x = px[a] + alpha_cg * pp[a];
+      px[a] = pa_x;
+      f64 bj = st->beta[st->f_idx[a]];
+      f64 nx = bj + pa_x;
+      step_sq = step_sq + pa_x * pa_x;
+      if ((bj > 0.0 && nx < 0.0) || (bj < 0.0 && nx > 0.0)) {
+        ov_sq = ov_sq + nx * nx;
+      }
       f64 ra = pr[a] - alpha_cg * pq[a];
       pr[a] = ra;
       f64 za = ra * inv_d[a];
@@ -2252,7 +2274,8 @@ BWEN_FN bool bwen2_pcg_polish_face(const Bwen2Prob *prob, Bwen2SolveState *st,
       a = a + 1ULL;
     }
     if (!iv_is_finite(rz_new)) { break; }
-    if (rz_new <= 1e-6 * rz0) { break; }
+    if (rz_new <= 1e-8 * rz0) { break; }
+    if (cg >= 16u && ov_sq > 0.35 * step_sq) { break; }
     f64 beta_cg = rz_new / rz;
     a = 0ULL;
     while (a < m) {
@@ -2262,10 +2285,13 @@ BWEN_FN bool bwen2_pcg_polish_face(const Bwen2Prob *prob, Bwen2SolveState *st,
     rz = rz_new;
     cg = cg + 1u;
   }
+#if defined(_OPENMP) && !defined(LEANQBE_C0) && !defined(__LEANQBE_C0__)
+  if (omp_u != NULL) { free(omp_u); }
+#endif
   return true;
 }
 
-/* Exact monotone safeguarded line search (box + orthant projection) */
+/* Exact monotone safeguarded line search (orthant-first projection) */
 BWEN_FN bool bwen2_polish_line_search(const Bwen2Prob *prob,
                                       Bwen2SolveState *st, u64 m) {
   u64 n = prob->n;
@@ -2277,10 +2303,10 @@ BWEN_FN bool bwen2_polish_line_search(const Bwen2Prob *prob,
   u32 ls = 0u;
   while (ls < 5u) {
     f64 step = 1.0;
-    if (ls == 2u) { step = 0.5; }
-    else if (ls == 3u) { step = 0.25; }
-    else if (ls == 4u) { step = 0.125; }
-    bool orth = (ls >= 1u);
+    if (ls == 1u) { step = 0.5; }
+    else if (ls == 2u) { step = 0.25; }
+    else if (ls == 3u) { step = 0.125; }
+    bool orth = (ls < 4u);
     u64 i = 0ULL;
     while (i < n) {
       u_n[i] = 0.0;
@@ -2522,11 +2548,11 @@ BWEN_FN void bwen2_expand_ws(const Bwen2Prob *prob, Bwen2SolveState *st,
     }
   }
 
-  u64 k_add = (n_act > 64ULL) ? n_act : 64ULL;
+  u64 k_add = (n_act > 64ULL) ? (2ULL * n_act) : 128ULL;
   if (outer == 0ULL) {
     u64 init_k = prob->n / 4ULL;
-    if (init_k < 64ULL) { init_k = 64ULL; }
-    if (init_k > 128ULL) { init_k = 128ULL; }
+    if (init_k < 128ULL) { init_k = 128ULL; }
+    if (init_k > 512ULL) { init_k = 512ULL; }
     k_add = (init_k < p) ? init_k : p;
   }
 
@@ -2855,18 +2881,22 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
         bwen2_monotone_sweep(prob, st);
         st->iters = st->iters + 1ULL;
       } else {
-        f64 ws_frac = 0.3;
-        if (outer >= 8ULL) { ws_frac = 0.005; }
-        else if (outer >= 4ULL) { ws_frac = 0.10; }
-        else if (outer >= 2ULL && st->ws_len <= st->chol_cap) { ws_frac = 0.02; }
+        f64 ws_frac = 0.30;
+        u32 inner_cap = 48u;
+        if (gap_est < 1e-3) { ws_frac = 0.02; inner_cap = 96u; }
+        else if (gap_est < 2e-2) { ws_frac = 0.10; inner_cap = 64u; }
+        else if (outer >= 2ULL && st->ws_len <= st->chol_cap) {
+          ws_frac = 0.02;
+          inner_cap = 80u;
+        }
         f64 target_ws_gap = ws_frac * gap_est;
         if (target_ws_gap < 0.1 * cfg->tol) { target_ws_gap = 0.1 * cfg->tol; }
-        st->pad0 = (gap_est > 5e-3) ? 16u : 28u;
+        st->pad0 = (gap_est > 1e-2) ? 24u : ((gap_est > 1e-4) ? 64u : 96u);
         u64 prev_face = 0ULL;
         u32 face_stable = 0u;
         u32 polish_next = 7u;
         u32 inner = 0u;
-        while (inner < 160u && st->iters < cfg->max_iters) {
+        while (inner < inner_cap && st->iters < cfg->max_iters) {
           f64 md = 0.0;
           u64 idx = 0ULL;
           while (idx < st->ws_len) {
@@ -2889,15 +2919,17 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
               prev_face = fh;
               face_stable = 0u;
             }
+            bool small_face = (fcnt <= st->chol_cap);
+            u32 pol_min = small_face ? 7u : 15u;
             bool did_pol = false;
-            if (fcnt >= 2ULL && inner >= polish_next &&
+            if (fcnt >= 2ULL && inner >= polish_next && inner >= pol_min &&
                 (face_stable >= 1u || inner >= 15u)) {
               if (bwen2_active_face_polish(prob, st)) {
                 did_pol = true;
-                polish_next = inner + ((outer >= 8ULL) ? 8u : 12u);
+                polish_next = inner + (small_face ? 12u : 32u);
                 face_stable = 0u;
               } else {
-                polish_next = inner + 16u;
+                polish_next = inner + (small_face ? 16u : 32u);
               }
             }
             if ((inner & 7u) == 7u || did_pol || inner == 3u) {
@@ -2947,16 +2979,7 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
   return false;
 }
 
-/*
- * Canonical 6-arg canon3BufAbi sparse BWN2 solve + certify entrypoint:
- *   prob_buf : BWN2 wire problem buffer (length plen bytes)
- *   aux_buf  : optional config/warm-start buffer (same layout as bwen_solver.h)
- *   work     : caller-provided 8-byte aligned scratch/output buffer:
- *                [0..64)   : header [status, D_lo, P_hi, gap_hi, iters, screened, n, p]
- *                [64..64+8*p) : certified beta[p]
- *                [64+8*p..64+8*(p+n)) : certified theta[n]
- *                [64+8*(p+n)..+align8(p)) : certified screen[p]
- */
+/* Canonical 6-arg sparse BWN2 solve + certify entrypoint */
 BWEN_FN u64 bwen2_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
                                         const u8 *aux_buf, u64 alen,
                                         u8 *work, u64 wlen) {

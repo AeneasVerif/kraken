@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.NumOpt.Proc.Convex
 public import LeanQbe.T.Examples.NumOpt.Proc.Csc
 public import LeanQbe.T.Examples.NumOpt.Proc.DualGap
 public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public import LeanQbe.T.Examples.NumOpt.Proc.DualShardAvx512
 public import LeanQbe.T.Examples.NumOpt.Proc.L0
 public import LeanQbe.T.Examples.NumOpt.Proc.L0Card
 public import LeanQbe.T.Examples.NumOpt.Proc.Tier2
@@ -75,6 +76,9 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShard.SglGenBr2
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShard.SglPure
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShard.SliceAndElitist
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShard.Specs
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShardAvx512
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShardAvx512.Dot4V8
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualShardAvx512.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.ArenaInit
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.BlasKernels
@@ -163,12 +167,14 @@ public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.CscChecker
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShard
+public import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShardAvx512
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
+public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.MixedPrecF32
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 
 set_option autoImplicit false

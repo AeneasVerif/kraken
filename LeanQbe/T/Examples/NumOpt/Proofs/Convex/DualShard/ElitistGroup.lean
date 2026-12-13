@@ -951,6 +951,8 @@ private theorem ds_elitist_kloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                         rw [f64ValRat_fabs] at hle ⊢
                                         exact ⟨habsF, hle, Rat.le_refl⟩))
                         (fun Juj hJuj => by
+                          clear hMeta hCtx hCacheL hAllCols1 hPureInv hGenInv hDotOk hmeL
+                            hmD hFail hm3U hEnc hPureK hGenK hJbr
                           sym =>
                             fsteps
                             all_goals tactic => exact rfl)

@@ -7,15 +7,22 @@ module
 import LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
 import LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
 import LeanQbe.T.Examples.NumOpt.Amd64.DualShardImg
+import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512Img
 import LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Avx512Img
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1F32Img
 import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
 import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShard
+import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShardAvx512
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.MixedPrecF32
 import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 import LeanQbe.T.InlinePlan
+import LeanQbe.T.Amd64.Isa
+import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 import Bench.NumOpt.Cases
 import Common.ExecJit
 import Common.MetaBench
@@ -45,9 +52,12 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
 open LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
 open LeanQbe.T.Examples.NumOpt.Amd64.DualShardImg
+open LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512Img
 open LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Avx512Img
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1F32Img
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -69,7 +79,10 @@ private structure CliOpts where
   bwn1Tol : Float := 1e-10
   bwn1MaxIters : UInt64 := 10000
   dumpStage1Path? : Option String := none
+  dumpStage1Avx512Path? : Option String := none
   dumpCscPath? : Option String := none
+  dumpF32Path? : Option String := none
+  forceAvx512? : Option Bool := none
   useCscJit : Bool := false
   autoCsc : Bool := true
   dsShardsOverride? : Option Nat := none
@@ -100,9 +113,11 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with refBin? := some p }; rest := tl
     | "--mode" :: m :: tl =>
       unless m == "all" || m == "check" || m == "solve" || m == "vsolv" ||
-          m == "twostage" || m == "csc-twostage" || m == "dualshard" do
+          m == "twostage" || m == "csc-twostage" || m == "dualshard" ||
+          m == "f32-twostage" do
         throw (IO.userError
-          s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage|csc-twostage|dualshard)")
+          (s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage|" ++
+           "csc-twostage|dualshard|f32-twostage)"))
       opts := { opts with mode := m }; rest := tl
     | "--interp-check-max" :: nStr :: tl =>
       let some v := nStr.toNat?
@@ -138,8 +153,16 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with bwn1Filter? := some sub }; rest := tl
     | "--dump-stage1" :: outPath :: tl =>
       opts := { opts with dumpStage1Path? := some outPath }; rest := tl
+    | "--dump-stage1-avx512" :: outPath :: tl =>
+      opts := { opts with dumpStage1Avx512Path? := some outPath }; rest := tl
     | "--dump-csc" :: outPath :: tl =>
       opts := { opts with dumpCscPath? := some outPath }; rest := tl
+    | "--dump-f32" :: outPath :: tl =>
+      opts := { opts with dumpF32Path? := some outPath }; rest := tl
+    | "--force-avx2" :: tl =>
+      opts := { opts with forceAvx512? := some false }; rest := tl
+    | "--force-avx512" :: tl =>
+      opts := { opts with forceAvx512? := some true }; rest := tl
     | "--csc-jit" :: tl =>
       opts := { opts with useCscJit := true }; rest := tl
     | "--no-auto-csc" :: tl =>
@@ -289,24 +312,52 @@ private structure JitEntry where
   entryOff : Nat
   prog : CompiledProgram
 
+private def hasCpuAvx512 : IO Bool := do
+  try
+    let txt ← IO.FS.readFile "/proc/cpuinfo"
+    for line in txt.splitOn "\n" do
+      if line.startsWith "flags" then
+        let toks := line.splitOn " "
+        let ok := toks.contains "avx512f" && toks.contains "avx512dq" && toks.contains "avx512vl"
+        return ok
+    return false
+  catch _ =>
+    return false
+
 private structure DualShardEntries where
   code : LeanQbe.Native.Code
   singleOff : Nat
   workerOff : Nat
   reduceOff : Nat
   loadNs : Nat
+  isAvx512 : Bool
+  imgBytes : Nat
 
-private def loadDualShardEntries : IO DualShardEntries := do
-  let some singleOff := bwenDualShardImg.entry? "bwen_dual_shard_check_single_bytes"
-    | throw (IO.userError "missing 'bwen_dual_shard_check_single_bytes' in bwenDualShardImg")
-  let some workerOff := bwenDualShardImg.entry? "bwen_dual_shard_worker_bytes"
-    | throw (IO.userError "missing 'bwen_dual_shard_worker_bytes' in bwenDualShardImg")
-  let some reduceOff := bwenDualShardImg.entry? "bwen_dual_shard_reduce_bytes"
-    | throw (IO.userError "missing 'bwen_dual_shard_reduce_bytes' in bwenDualShardImg")
+private def loadDualShardEntries (useAvx512 : Bool) : IO DualShardEntries := do
+  let (img, sNm, wNm, rNm) :=
+    if useAvx512 then
+      (bwenDualShardAvx512Img,
+       "bwen_dual_shard_v8_check_single_bytes",
+       "bwen_dual_shard_v8_worker_bytes",
+       "bwen_dual_shard_v8_reduce_bytes")
+    else
+      (bwenDualShardImg,
+       "bwen_dual_shard_check_single_bytes",
+       "bwen_dual_shard_worker_bytes",
+       "bwen_dual_shard_reduce_bytes")
+  let some singleOff := img.entry? sNm
+    | throw (IO.userError s!"missing '{sNm}' in DualShard CodeImage")
+  let some workerOff := img.entry? wNm
+    | throw (IO.userError s!"missing '{wNm}' in DualShard CodeImage")
+  let some reduceOff := img.entry? rNm
+    | throw (IO.userError s!"missing '{rNm}' in DualShard CodeImage")
   let t0 ← IO.monoNanosNow
-  let code ← LeanQbe.Native.Code.load .x86_64 bwenDualShardImg.text
+  let code ← LeanQbe.Native.Code.load .x86_64 img.text
   let t1 ← IO.monoNanosNow
-  return { code, singleOff, workerOff, reduceOff, loadNs := t1 - t0 }
+  return {
+    code, singleOff, workerOff, reduceOff,
+    loadNs := t1 - t0, isAvx512 := useAvx512, imgBytes := img.text.size
+  }
 
 private def effectiveShardCount (opts : CliOpts) (n p ng : Nat) : Nat :=
   let targetN := if ng == 0 then p else ng
@@ -1210,9 +1261,9 @@ private def writeCodeImageLeanFile (outPath nsName defName docTitle cliFlag : St
     let stop := min bs.size (off + 69)
     rows := rows.push (encodeB64Slice bs off stop)
     off := stop
-  let chunkLines := 342
+  let chunkLines := 288
   let numChunks := max 1 ((rows.size + chunkLines - 1) / chunkLines)
-  let splitCount := if rows.size > 2000 then (numChunks + 1) / 2 else 0
+  let splitCount := if rows.size > 1700 then (numChunks + 1) / 2 else 0
   let dataNs := nsName ++ "Data"
   if splitCount > 0 then
     let dataPath :=
@@ -1315,6 +1366,142 @@ private def stage1CscInlPlan : List (Sym × List Sym) :=
   , ("bwen_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
   , ("bwen_coord_conj_hi_p", ["f64_sub_hi"])
   ]
+
+private def pruneUnreachableModMulti (M : LeanQbe.T.Module) (entries : List Sym) :
+    LeanQbe.T.Module :=
+  let calleesOf : List (Sym × List Sym) :=
+    M.fns.map fun fn => (fn.name, (LeanQbe.T.Fn.ext fn).callees.map Prod.fst)
+  let rec go (fuel : Nat) (work : List Sym) (seen : List Sym) : List Sym :=
+    match fuel, work with
+    | 0, _ | _, [] => seen
+    | fuel' + 1, nm :: rest =>
+      let cs := match calleesOf.find? (fun p => p.1 == nm) with
+        | some (_, l) => l
+        | none => []
+      let fresh := cs.filter fun c => !(seen.contains c)
+      go fuel' (fresh ++ rest) (fresh ++ seen)
+  let keep := go (M.fns.length * M.fns.length + 1) entries entries
+  { M with fns := M.fns.filter fun fn => keep.contains fn.name }
+
+private def compileX64ImgForTarget (lt : LeanQbe.T.LegalTarget) (mod : LeanQbe.T.Module)
+    (exports : List Sym) : IO (CodeImage × Float) := do
+  let t0 ← IO.monoNanosNow
+  let hints := mod.fns.map (Fn.computeHints LeanQbe.T.Amd64.x64Isa lt)
+  let res : Except String CodeImage := do
+    let (dirs, _) ← LeanQbe.T.compileModule LeanQbe.T.Amd64.x64Isa lt 8 [] [] 0 mod.fns hints
+    LeanQbe.T.Amd64.AsmV2.NativeBridge.assembleX64CodeImage .allRel32 exports dirs
+  let img ← match res with
+    | .ok i => pure i
+    | .error e => throw (IO.userError s!"compileX64ImgForTarget failed: {e}")
+  let t1 ← IO.monoNanosNow
+  return (img, (t1 - t0).toFloat / 1e6)
+
+private def dumpStage1Avx512ImgFile (outPath : String) : IO Unit := do
+  let s1Mod :=
+    pruneUnreachableMod
+      (LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod.inlinePlan stage1InlPlan)
+      "bwen_solve_and_check_bytes"
+  let (s1Img, ms) ←
+    compileX64ImgForTarget LeanQbe.T.Amd64.x64Avx512LegalTarget s1Mod
+      ["bwen_solve_and_check_bytes"]
+  writeCodeImageLeanFile outPath
+    "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Avx512Img"
+    "bwenStage1Avx512Img"
+    "Pre-Compiled EVEX-512 x86-64 `CodeImage` for Untrusted Stage-1 Solver"
+    "--dump-stage1-avx512"
+    s1Img ms
+
+private def dumpStage1F32ImgFile (outPath : String) : IO Unit := do
+  let entries := ["bwen_f32_solve_bytes", "bwen_f32_polish_f64_bytes"]
+  let f32Mod :=
+    pruneUnreachableModMulti
+      LeanQbe.T.Examples.NumOpt.Src.MixedPrecF32.bwenMixedPrecF32Mod entries
+  let (f32Img, ms) ←
+    compileX64ImgForTarget LeanQbe.T.Amd64.x64LegalTarget f32Mod entries
+  writeCodeImageLeanFile outPath
+    "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1F32Img"
+    "bwenStage1F32Img"
+    "Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 `f32`-Storage Solver"
+    "--dump-f32"
+    f32Img ms
+
+private def runF32TwoStageOne (name : String) (bwn1 : ByteArray) (tol : Float) (maxIters : UInt64)
+    (f32Code : LeanQbe.Native.Code) (solveOff polishOff : Nat)
+    (dsEnts : DualShardEntries) : IO Bool := do
+  let n := (Bench.NumOpt.Cases.readU64LE bwn1 16).toNat
+  let p := (Bench.NumOpt.Cases.readU64LE bwn1 24).toNat
+  let ng := (Bench.NumOpt.Cases.readU64LE bwn1 32).toNat
+  let bwf1 ← match bwn1ToBwf1 bwn1 with
+    | .ok b => pure b
+    | .error e => throw (IO.userError s!"{name}: {e}")
+  let memRatio := bwn1.size.toFloat / (max 1 bwf1.size).toFloat
+  let sw := bwenF32SolverWorkBytes n p ng
+  let auxBA := encodeBwenAuxBytes tol maxIters 0
+  let s1Ent : JitEntry := ⟨f32Code, "bwen_f32_solve_bytes", solveOff,
+    codeToCompiledProgram f32Code "bwen_f32_solve_bytes" solveOff 0⟩
+  let polEnt : JitEntry := ⟨f32Code, "bwen_f32_polish_f64_bytes", polishOff,
+    codeToCompiledProgram f32Code "bwen_f32_polish_f64_bytes" polishOff 0⟩
+  let (rc1, w1BA, hdr1, ms1) ←
+    LeanQbe.Native.RoBuf.withLoaded bwf1 fun bwf1Ro =>
+      LeanQbe.Native.WorkBuf.withLoaded auxBA 0 fun auxW =>
+        LeanQbe.Native.WorkBuf.withAlloc sw fun outW =>
+          runJitWorkOnce s1Ent bwf1Ro auxW auxBA.size outW sw (64 + p * 8)
+  let warmBA := encodeBwenF32WarmBuf tol maxIters (w1BA.extract 64 (64 + p * 8))
+  let (rc2, w2BA, hdr2, ms2, dsRc, dsHdr, dsMs) ←
+    LeanQbe.Native.RoBuf.withLoaded bwn1 fun bwn1Ro => do
+      let (rc2, w2BA, hdr2, ms2) ←
+        LeanQbe.Native.WorkBuf.withLoaded warmBA 0 fun warmW =>
+          LeanQbe.Native.WorkBuf.withAlloc sw fun outW =>
+            runJitWorkOnce polEnt bwn1Ro warmW warmBA.size outW sw (64 + (p + n) * 8)
+      let btBA := w2BA.extract 64 (64 + (p + n) * 8)
+      let certBA := encodeBwenDualShardCert tol false btBA
+      let dsw := bwenDualShardSingleWorkBytes n p 1
+      let dsEnt : JitEntry := ⟨dsEnts.code, "ds_single", dsEnts.singleOff,
+        codeToCompiledProgram dsEnts.code "ds_single" dsEnts.singleOff 0⟩
+      let (dsRc, _, dsHdr, dsMs) ←
+        LeanQbe.Native.WorkBuf.withLoaded certBA 0 fun certW =>
+          LeanQbe.Native.WorkBuf.withAlloc dsw fun outW =>
+            runJitWorkOnce dsEnt bwn1Ro certW certBA.size outW dsw 64
+      return (rc2, w2BA, hdr2, ms2, dsRc, dsHdr, dsMs)
+  let ok := dsRc == 1 && dsHdr.status == 1 && dsHdr.gapHi <= tol
+  let _ := (rc1, rc2, w2BA)
+  IO.println (s!"| {name} | `{n}x{p}` | {fmtRatio2 memRatio} | {fmtMs ms1} | {fmtMs ms2} | " ++
+    s!"{fmtMs dsMs} | {hdr1.itersOrErr}+{hdr2.itersOrErr} | `{fmtSci2 dsHdr.gapHi}` | " ++
+    s!"{if ok then "PASS" else s!"FAIL(ds={dsRc})"} |")
+  return ok
+
+private def runF32TwoStageBench (opts : CliOpts) (paths : Array String)
+    (dsEnts : DualShardEntries) : IO Unit := do
+  let some solveOff := bwenStage1F32Img.entry? "bwen_f32_solve_bytes"
+    | throw (IO.userError "missing 'bwen_f32_solve_bytes' in bwenStage1F32Img")
+  let some polishOff := bwenStage1F32Img.entry? "bwen_f32_polish_f64_bytes"
+    | throw (IO.userError "missing 'bwen_f32_polish_f64_bytes' in bwenStage1F32Img")
+  let f32Code ← LeanQbe.Native.Code.load .x86_64 bwenStage1F32Img.text
+  IO.println ("## Stage-1 `f32` (`vcvtps2pd`, `bwenStage1F32Img`) + " ++
+    s!"Verified `f64` DualShard (`tol = {fmtSci2 opts.bwn1Tol}`)")
+  IO.println ""
+  IO.println ("| Case | `n x p` | Mem↓ | `f32` (ms) | Polish (ms) | Stage-2 (ms) | " ++
+    "Iters | `gap_hi` | Cert |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  let mut pass := 0
+  let mut total := 0
+  if paths.isEmpty then
+    for c in allBenchCases do
+      total := total + 1
+      let probBA := encodeBwenProbBytes c.buildProb
+      if ← runF32TwoStageOne c.id probBA c.tol c.maxIters f32Code solveOff polishOff dsEnts then
+        pass := pass + 1
+  else
+    for path in paths do
+      total := total + 1
+      let probBA ← IO.FS.readBinFile path
+      let nm := (System.FilePath.mk path).fileName.getD path
+      if ← runF32TwoStageOne nm probBA opts.bwn1Tol opts.bwn1MaxIters
+          f32Code solveOff polishOff dsEnts then
+        pass := pass + 1
+  IO.println s!"\nStage-1 `f32` + Verified `f64` DualShard: **{pass}/{total} PASSED**"
+  unless pass == total do
+    throw (IO.userError s!"f32-twostage certification failed: {pass}/{total}")
 
 private def dumpStage1CscImgFile (outPath : String) : IO Unit := do
   let cscMod :=
@@ -1432,20 +1619,33 @@ public def main (args : List String) : IO UInt32 := do
   if let some outPath := opts.dumpStage1Path? then
     dumpStage1ImgFile outPath
     return 0
+  if let some outPath := opts.dumpStage1Avx512Path? then
+    dumpStage1Avx512ImgFile outPath
+    return 0
   if let some outPath := opts.dumpCscPath? then
     dumpStage1CscImgFile outPath
     return 0
+  if let some outPath := opts.dumpF32Path? then
+    dumpStage1F32ImgFile outPath
+    return 0
+  let cpuAvx512 ← hasCpuAvx512
+  let useAvx512 := opts.forceAvx512?.getD cpuAvx512
   let (chkCode, chkEntry, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
-  let dsEnts ← loadDualShardEntries
+  let dsEnts ← loadDualShardEntries useAvx512
   let (vsolvCode, vsolvEntry, vsolvJit) ←
     loadX64CodeImage bwenVerifiedSolverImg "bwen_vsolv_solve_and_check_bytes"
-  let s1Img := bwenStage1Img
+  let s1Img :=
+    if useAvx512 && !bwenStage1Avx512Img.text.isEmpty then bwenStage1Avx512Img
+    else bwenStage1Img
   let (s1Code, s1Entry, s1Jit) ← loadX64CodeImage s1Img "bwen_solve_and_check_bytes"
   let chkEnt : JitEntry := ⟨chkCode, "bwen_check_bytes", chkEntry, chkJit⟩
   let vsolvEnt : JitEntry :=
     ⟨vsolvCode, "bwen_vsolv_solve_and_check_bytes", vsolvEntry, vsolvJit⟩
   let s1Ent : JitEntry := ⟨s1Code, "bwen_solve_and_check_bytes", s1Entry, s1Jit⟩
   let bwn1Paths ← collectBwn1Paths opts
+  if opts.mode == "f32-twostage" then
+    runF32TwoStageBench opts bwn1Paths dsEnts
+    return 0
   let wantChkInterp :=
     opts.enableInterp && bwn1Paths.isEmpty &&
     (opts.mode == "all" || opts.mode == "check" || opts.mode == "dualshard")
@@ -1471,13 +1671,18 @@ public def main (args : List String) : IO UInt32 := do
   IO.println ("# LeanQbe Two-Stage Verified NumOpt Benchmark " ++
     "(`bwenDualShardImg`, `bwenCheckerImg`, `bwenVerifiedSolverImg`, & Stage-1 Celer v2 JIT)")
   IO.println ""
-  IO.println (s!"- Closed Verified 1-Pass AVX2 + Sharded Checker (`bwenDualShardImg`, 44 fns): " ++
-    s!"{bwenDualShardImg.text.size} B, load {fmtMs (dsEnts.loadNs.toFloat / 1e6)} ms")
+  let dsTag := if dsEnts.isAvx512 then "EVEX-512 `bwenDualShardAvx512Img`, 48 fns"
+    else "AVX2 `bwenDualShardImg`, 44 fns"
+  IO.println (s!"- Closed Verified 1-Pass + Sharded Checker ({dsTag}, cpu_avx512={cpuAvx512}): " ++
+    s!"{dsEnts.imgBytes} B, load {fmtMs (dsEnts.loadNs.toFloat / 1e6)} ms")
   IO.println (s!"- Closed Verified Checker (`bwenCheckerImg`, 31 fns): " ++
     s!"{bwenCheckerImg.text.size} B, load {fmtMs (chkJit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- Closed Verified Solver (`bwenVerifiedSolverImg`, 47 fns): " ++
     s!"{bwenVerifiedSolverImg.text.size} B, load {fmtMs (vsolvJit.initNs.toFloat / 1e6)} ms")
-  IO.println (s!"- Stage-1 Celer v2 JIT (`bwenStage1Img`): " ++
+  let s1Tag :=
+    if useAvx512 && !bwenStage1Avx512Img.text.isEmpty then "EVEX-512 `bwenStage1Avx512Img`"
+    else "`bwenStage1Img`"
+  IO.println (s!"- Stage-1 Celer v2 JIT ({s1Tag}): " ++
     s!"{s1Img.text.size} B, load {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, " ++
     s!"dualshard={dsIvMs} ms, vsolv={vsIvMs} ms (FastInterp=UNSUPPORTED(f64))")
