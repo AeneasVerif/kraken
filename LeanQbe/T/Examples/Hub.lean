@@ -2024,6 +2024,7 @@ public import LeanQbe.T.Examples.Quartz.Rv32im.Cpu
 public import LeanQbe.T.Examples.Quartz.Rv32im.Isa
 public import LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
 public import LeanQbe.T.Examples.Quartz.Rv32im.Refinement
+public import LeanQbe.T.Examples.Quartz.Sim.SimIR
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001Icg
