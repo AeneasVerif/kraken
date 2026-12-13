@@ -366,6 +366,13 @@ def _root_.AvxShiftCount.mem? : AvxShiftCount → Option AddrExpr
   | .regOrMem r => r.mem?
   | .imm8 _ => none
 
+/-- The memory operand of `psll`/`psrl dst, count`: the count's, with a register destination (a
+memory destination has no rows). -/
+def psShiftMem? {w} (dst : AvxDst w) (c : AvxShiftCount) : Option AddrExpr :=
+  match dst with
+  | .avx _ => c.mem?
+  | .mem _ => none
+
 /-- The memory operand of `vpsll`/`vpsrl dst, src, count`, the one its rows put in `ModRM.r/m`:
 by an immediate as `avxMem?` (a memory source); by a register or memory count, the count's, with
 registers as `dst` and `src` (no row takes memory elsewhere). -/
@@ -1748,14 +1755,17 @@ def _root_.Instr.legacy : Instr → Bool
 
 /-! Kraken's generalized vector operations take the lane width as an argument. -/
 
-/-- The forms of a packed logical shift at one lane width (`vpsllw` ... `vpsrlq`): VEX by an
-immediate (`VEX.128/256.66.0F 71/72/73 /6 ib` left, `/2 ib` right), by an xmm register or by memory
-(`F1/F2/F3 /r` left, `D1/D2/D3 /r` right), at 128 and 256 bits (an xmm and a ymm form each); and in
-EVEX at every vector length (`byWidth`), where an immediate count may also
+/-- The forms of a packed logical shift at one lane width (`psllw` ... `vpsrlq`): SSE2 by an
+immediate (`66 0F 71/72/73 /6 ib` left, `/2 ib` right), by an xmm register or by memory
+(`66 0F F1/F2/F3 /r` left, `D1/D2/D3 /r` right); the same in VEX at 128 and 256 bits (an xmm and a
+ymm form each); and in EVEX at every vector length (`byWidth`), where an immediate count may also
 shift a memory source (`evexImmMem`). With an immediate the destination is in `VEX.vvvv` and the
 source in `ModRM.r/m`; with a register or memory count the destination is in `ModRM.reg`, the source
 in `VEX.vvvv` and the count (always 128 bits) in `ModRM.r/m`. -/
 structure PShift where
+  sseImm : FormName
+  sseReg : FormName
+  sseMem : FormName
   vexImm : FormName × FormName
   vexReg : FormName × FormName
   vexMem : FormName × FormName
@@ -1765,11 +1775,12 @@ structure PShift where
   evexMem : AvxWidth → FormName
 
 /-- The forms of a packed logical shift left (`left`) or right at lane width `n`: none for bytes,
-which have no VEX or EVEX encoding that GNU as emits (the spec's `VPSLLB`/`VPSRLB` are
+which have no SSE, VEX or EVEX encoding that GNU as emits (the spec's `VPSLLB`/`VPSRLB` are
 AVX10.2's byte shifts, which the toolchain does not assemble). -/
 def pshiftForms : Bool → Width → Option PShift
   | true, .W16 => some
-    { vexImm := (.VPSLLW_XMMdq_XMMdq_IMMb, .VPSLLW_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSLLW_XMMdq_IMMb, sseReg := .PSLLW_XMMdq_XMMdq, sseMem := .PSLLW_XMMdq_MEMdq,
+      vexImm := (.VPSLLW_XMMdq_XMMdq_IMMb, .VPSLLW_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSLLW_XMMdq_XMMdq_XMMdq, .VPSLLW_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSLLW_XMMdq_XMMdq_MEMdq, .VPSLLW_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSLLW_XMMu16_MASKmskw_XMMu16_IMM8_AVX512_MASK .VPSLLW_YMMu16_MASKmskw_YMMu16_IMM8_AVX512_MASK .VPSLLW_ZMMu16_MASKmskw_ZMMu16_IMM8_AVX512_MASK,
@@ -1777,7 +1788,8 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSLLW_XMMu16_MASKmskw_XMMu16_XMMu16_AVX512_MASK .VPSLLW_YMMu16_MASKmskw_YMMu16_XMMu16_AVX512_MASK .VPSLLW_ZMMu16_MASKmskw_ZMMu16_XMMu16_AVX512_MASK,
       evexMem := byWidth .VPSLLW_XMMu16_MASKmskw_XMMu16_MEMu16_AVX512_MASK .VPSLLW_YMMu16_MASKmskw_YMMu16_MEMu16_AVX512_MASK .VPSLLW_ZMMu16_MASKmskw_ZMMu16_MEMu16_AVX512_MASK }
   | true, .W32 => some
-    { vexImm := (.VPSLLD_XMMdq_XMMdq_IMMb, .VPSLLD_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSLLD_XMMdq_IMMb, sseReg := .PSLLD_XMMdq_XMMdq, sseMem := .PSLLD_XMMdq_MEMdq,
+      vexImm := (.VPSLLD_XMMdq_XMMdq_IMMb, .VPSLLD_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSLLD_XMMdq_XMMdq_XMMdq, .VPSLLD_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSLLD_XMMdq_XMMdq_MEMdq, .VPSLLD_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSLLD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512_MASK .VPSLLD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512_MASK .VPSLLD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512_MASK,
@@ -1785,7 +1797,8 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSLLD_XMMu32_MASKmskw_XMMu32_XMMu32_AVX512_MASK .VPSLLD_YMMu32_MASKmskw_YMMu32_XMMu32_AVX512_MASK .VPSLLD_ZMMu32_MASKmskw_ZMMu32_XMMu32_AVX512_MASK,
       evexMem := byWidth .VPSLLD_XMMu32_MASKmskw_XMMu32_MEMu32_AVX512_MASK .VPSLLD_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK .VPSLLD_ZMMu32_MASKmskw_ZMMu32_MEMu32_AVX512_MASK }
   | true, .W64 => some
-    { vexImm := (.VPSLLQ_XMMdq_XMMdq_IMMb, .VPSLLQ_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSLLQ_XMMdq_IMMb, sseReg := .PSLLQ_XMMdq_XMMdq, sseMem := .PSLLQ_XMMdq_MEMdq,
+      vexImm := (.VPSLLQ_XMMdq_XMMdq_IMMb, .VPSLLQ_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSLLQ_XMMdq_XMMdq_XMMdq, .VPSLLQ_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSLLQ_XMMdq_XMMdq_MEMdq, .VPSLLQ_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSLLQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512_MASK .VPSLLQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512_MASK .VPSLLQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512_MASK,
@@ -1793,7 +1806,8 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSLLQ_XMMu64_MASKmskw_XMMu64_XMMu64_AVX512_MASK .VPSLLQ_YMMu64_MASKmskw_YMMu64_XMMu64_AVX512_MASK .VPSLLQ_ZMMu64_MASKmskw_ZMMu64_XMMu64_AVX512_MASK,
       evexMem := byWidth .VPSLLQ_XMMu64_MASKmskw_XMMu64_MEMu64_AVX512_MASK .VPSLLQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK .VPSLLQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_AVX512_MASK }
   | false, .W16 => some
-    { vexImm := (.VPSRLW_XMMdq_XMMdq_IMMb, .VPSRLW_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSRLW_XMMdq_IMMb, sseReg := .PSRLW_XMMdq_XMMdq, sseMem := .PSRLW_XMMdq_MEMdq,
+      vexImm := (.VPSRLW_XMMdq_XMMdq_IMMb, .VPSRLW_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSRLW_XMMdq_XMMdq_XMMdq, .VPSRLW_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSRLW_XMMdq_XMMdq_MEMdq, .VPSRLW_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSRLW_XMMu16_MASKmskw_XMMu16_IMM8_AVX512_MASK .VPSRLW_YMMu16_MASKmskw_YMMu16_IMM8_AVX512_MASK .VPSRLW_ZMMu16_MASKmskw_ZMMu16_IMM8_AVX512_MASK,
@@ -1801,7 +1815,8 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSRLW_XMMu16_MASKmskw_XMMu16_XMMu16_AVX512_MASK .VPSRLW_YMMu16_MASKmskw_YMMu16_XMMu16_AVX512_MASK .VPSRLW_ZMMu16_MASKmskw_ZMMu16_XMMu16_AVX512_MASK,
       evexMem := byWidth .VPSRLW_XMMu16_MASKmskw_XMMu16_MEMu16_AVX512_MASK .VPSRLW_YMMu16_MASKmskw_YMMu16_MEMu16_AVX512_MASK .VPSRLW_ZMMu16_MASKmskw_ZMMu16_MEMu16_AVX512_MASK }
   | false, .W32 => some
-    { vexImm := (.VPSRLD_XMMdq_XMMdq_IMMb, .VPSRLD_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSRLD_XMMdq_IMMb, sseReg := .PSRLD_XMMdq_XMMdq, sseMem := .PSRLD_XMMdq_MEMdq,
+      vexImm := (.VPSRLD_XMMdq_XMMdq_IMMb, .VPSRLD_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSRLD_XMMdq_XMMdq_XMMdq, .VPSRLD_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSRLD_XMMdq_XMMdq_MEMdq, .VPSRLD_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSRLD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512_MASK .VPSRLD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512_MASK .VPSRLD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512_MASK,
@@ -1809,7 +1824,8 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSRLD_XMMu32_MASKmskw_XMMu32_XMMu32_AVX512_MASK .VPSRLD_YMMu32_MASKmskw_YMMu32_XMMu32_AVX512_MASK .VPSRLD_ZMMu32_MASKmskw_ZMMu32_XMMu32_AVX512_MASK,
       evexMem := byWidth .VPSRLD_XMMu32_MASKmskw_XMMu32_MEMu32_AVX512_MASK .VPSRLD_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK .VPSRLD_ZMMu32_MASKmskw_ZMMu32_MEMu32_AVX512_MASK }
   | false, .W64 => some
-    { vexImm := (.VPSRLQ_XMMdq_XMMdq_IMMb, .VPSRLQ_YMMqq_YMMqq_IMMb),
+    { sseImm := .PSRLQ_XMMdq_IMMb, sseReg := .PSRLQ_XMMdq_XMMdq, sseMem := .PSRLQ_XMMdq_MEMdq,
+      vexImm := (.VPSRLQ_XMMdq_XMMdq_IMMb, .VPSRLQ_YMMqq_YMMqq_IMMb),
       vexReg := (.VPSRLQ_XMMdq_XMMdq_XMMdq, .VPSRLQ_YMMqq_YMMqq_XMMq),
       vexMem := (.VPSRLQ_XMMdq_XMMdq_MEMdq, .VPSRLQ_YMMqq_YMMqq_MEMdq),
       evexImm := byWidth .VPSRLQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512_MASK .VPSRLQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512_MASK .VPSRLQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512_MASK,
@@ -1817,6 +1833,19 @@ def pshiftForms : Bool → Width → Option PShift
       evexReg := byWidth .VPSRLQ_XMMu64_MASKmskw_XMMu64_XMMu64_AVX512_MASK .VPSRLQ_YMMu64_MASKmskw_YMMu64_XMMu64_AVX512_MASK .VPSRLQ_ZMMu64_MASKmskw_ZMMu64_XMMu64_AVX512_MASK,
       evexMem := byWidth .VPSRLQ_XMMu64_MASKmskw_XMMu64_MEMu64_AVX512_MASK .VPSRLQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK .VPSRLQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_AVX512_MASK }
   | _, .W8 => none
+
+/-- The legacy SSE2 rows of `psll n`/`psrl n dst, count` (forms `f`): `xmm0`..`xmm15`, the count an
+8-bit immediate, an xmm register or a 128-bit memory operand. -/
+def sseShiftRows (f : PShift) (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxShiftCount → List Row
+  | .W128, .avx (.xmm d), .imm8 c =>
+    match imm8Place val c with
+    | some i => if d.num < 16 then [row0 f.sseImm [.rmReg d.num false false, i]] else []
+    | none => []
+  | .W128, .avx (.xmm d), .regOrMem (.avx (.xmm s)) =>
+    if d.num < 16 ∧ s.num < 16 then [row0 f.sseReg [.reg d.num false false, .rmReg s.num false false]] else []
+  | .W128, .avx (.xmm d), .regOrMem (.mem m) =>
+    if d.num < 16 then [row0 f.sseMem [.reg d.num false false, .rmMem m]] else []
+  | _, _, _ => []
 
 /-- The VEX row of a packed shift with destination register `d` and source register `s` (both 0 to
 15), by count `c`: form `imm` (`d` in `VEX.vvvv`, `s` in `ModRM.r/m`), `reg` or `mem` (`d` in
@@ -1866,6 +1895,13 @@ reaches, the encoding assemblers emit there, and its EVEX row elsewhere (zmm, a 
 def vshiftRows (f : PShift) (val : Val) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw)
     (c : AvxShiftCount) : List Row :=
   if vshiftVexShape aw dst src c then vexShiftRows f val aw dst src c else evexShiftRows f val aw dst src c
+
+/-- The rows of `psll n dst, count` (`left`) or `psrl n dst, count`. -/
+def psShiftRows (left : Bool) (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (c : AvxShiftCount) :
+    List Row :=
+  match pshiftForms left n with
+  | some f => sseShiftRows f val aw dst c
+  | none => []
 
 /-- The rows of `vpsll n dst, src, count`. -/
 def vpsllRows (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) (c : AvxShiftCount) :
@@ -2148,8 +2184,14 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.vmovdqa32 dst src) => rows32 (avxMem? dst src) (EvexMov.rows EvexMov.vmovdqa32 aw dst src)
   | .avx .W32 aw (.vpsrl n dst src c) => rows32 (vshiftMem? dst src c) (vpsrlRows val n aw dst src c)
   | .avx .W32 aw (.vpsll n dst src c) => rows32 (vshiftMem? dst src c) (vpsllRows val n aw dst src c)
+  | .avx .W32 aw (.psll n dst c) => rows32 (psShiftMem? dst c) (psShiftRows true val n aw dst c)
+  | .avx .W32 aw (.psrl n dst c) => rows32 (psShiftMem? dst c) (psShiftRows false val n aw dst c)
   | .avx .W64 aw (.padd n dst src) => paddRows n aw dst src
   -- SSE2 `pand`, `pandn`, `por`, `pxor` (`66 0F DB`/`DF`/`EB`/`EF /r`), and their AVX2 forms.
+  | .avx .W64 aw (.pand dst src) => psRows .PAND_XMMdq_XMMdq .PAND_XMMdq_MEMdq aw dst src
+  | .avx .W64 aw (.pandn dst src) => psRows .PANDN_XMMdq_XMMdq .PANDN_XMMdq_MEMdq aw dst src
+  | .avx .W64 aw (.por dst src) => psRows .POR_XMMdq_XMMdq .POR_XMMdq_MEMdq aw dst src
+  | .avx .W64 aw (.pxor dst src) => psRows .PXOR_XMMdq_XMMdq .PXOR_XMMdq_MEMdq aw dst src
   | .avx .W64 aw (.vpand dst a b) => vex3Rows .vpand aw dst a b
   | .avx .W64 aw (.vpandn dst a b) => vex3Rows .vpandn aw dst a b
   | .avx .W64 aw (.vpor dst a b) => vex3Rows .vpor aw dst a b
@@ -2168,6 +2210,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.vpadd n dst a b) => vpaddRows n aw dst a b
   | .avx .W64 aw (.vpsrl n dst src c) => vpsrlRows val n aw dst src c
   | .avx .W64 aw (.vpsll n dst src c) => vpsllRows val n aw dst src c
+  | .avx .W64 aw (.psll n dst c) => psShiftRows true val n aw dst c
+  | .avx .W64 aw (.psrl n dst c) => psShiftRows false val n aw dst c
   -- `vzeroupper` (`VEX.128.0F.WIG 77`): the same instruction at every vector width Kraken records.
   | .avx .W64 _ .vzeroupper => [vexRow .VZEROUPPER 0 []]
   | .avx .W64 aw (.vmovdqu32 dst src) => EvexMov.rows EvexMov.vmovdqu32 aw dst src
@@ -2195,6 +2239,10 @@ def rows (i : Instr) (val : Val) : List Row :=
     psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA .W128 dst src
   -- Legacy SSE at a 32-bit address size: the rows at 64 bits with a `67` (`rows32`).
   | .avx .W32 aw (.padd n dst src) => rows32 (avxMem? dst src) (paddRows n aw dst src)
+  | .avx .W32 aw (.pand dst src) => rows32 (avxMem? dst src) (psRows .PAND_XMMdq_XMMdq .PAND_XMMdq_MEMdq aw dst src)
+  | .avx .W32 aw (.pandn dst src) => rows32 (avxMem? dst src) (psRows .PANDN_XMMdq_XMMdq .PANDN_XMMdq_MEMdq aw dst src)
+  | .avx .W32 aw (.por dst src) => rows32 (avxMem? dst src) (psRows .POR_XMMdq_XMMdq .POR_XMMdq_MEMdq aw dst src)
+  | .avx .W32 aw (.pxor dst src) => rows32 (avxMem? dst src) (psRows .PXOR_XMMdq_XMMdq .PXOR_XMMdq_MEMdq aw dst src)
   | .avx .W32 aw (.vpand dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpand aw dst a b)
   | .avx .W32 aw (.vpandn dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpandn aw dst a b)
   | .avx .W32 aw (.vpor dst a b) => rows32 (avxMem3? dst a b) (vex3Rows .vpor aw dst a b)

@@ -388,7 +388,7 @@ What the check does not show:
   its number instead, and counts the case.
 - GNU as checks an immediate's range when it parses the instruction only if the value is known
   then. For the count of `shl`, `shr`, `sar`, `rcl` and `rcr` at 16 bits and wider, `shld`,
-  `shrd`, the packed shifts (`vpsll`, `vpsrl`) and `palignr` it then takes 0 to 255 only: it rejects a negative literal
+  `shrd`, the packed shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) and `palignr` it then takes 0 to 255 only: it rejects a negative literal
   (`shrq $-1, %rax`, "operand type mismatch"), and a symbol defined before the instruction with a
   negative value. A symbol defined after it, as for any constant derived from a later label, it
   accepts with any value and truncates to the low byte without a warning (`shrq $C, %rax` with

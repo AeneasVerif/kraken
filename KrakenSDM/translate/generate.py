@@ -49,9 +49,10 @@ INTERIM_FILES = ("NOP.xml", "VZEROUPPER.xml", "VPRORD.xml", "VPRORQ.xml")
 
 # Files whose MMX forms are out of scope (`in_scope`); their VEX and EVEX forms are in scope only if
 # `VEX_FORMS` or `EVEX_FORMS` lists them, as for every file.
-SSE_FILES = ("PADD", "MOVUPS", "MOVDQA", "PALIGNR", "PBLENDW", "MOVAPS", "ADDPS", "SUBPS", "MOVDQU", "PSHUFD", "PSHUFB")
-# Files of which only VEX and EVEX forms are in scope (`VEX_FORMS`, `EVEX_FORMS`).
-VEX_ONLY_FILES = ("MOVD-MOVQ", "SHUFPS", "PSRLW-", "PSLLW-", "PAND", "POR", "PXOR")
+SSE_FILES = ("PADD", "MOVUPS", "MOVDQA", "PALIGNR", "PBLENDW", "MOVAPS", "ADDPS", "SUBPS", "MOVDQU", "PSHUFD", "PSHUFB",
+             "PAND", "POR", "PXOR", "PSRLW-", "PSLLW-")
+# Files of which only VEX forms are in scope (`VEX_FORMS`).
+VEX_ONLY_FILES = ("MOVD-MOVQ", "SHUFPS")
 # The VEX forms in scope: those of Kraken's `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`,
 # `vmovIn`/`vmovOut`/`vmovq`, `vpadd` (`VPADDB`/`W`/`D`/`Q`), `vpsrld` (immediate count),
 # `vzeroupper`, `vpshufb`, `vshufps`, `vpand`, `vpandn`, `vpor`, `vpxor` (VEX only: AVX-512 has

@@ -67,7 +67,7 @@ def _root_.RelRegOrMem.ok (val : Val) : RelRegOrMem → Bool
 def _root_.AvxRegOrMem.inScope {w} : AvxRegOrMem w → Bool | .avx _ => true | .mem m => m.inScope
 def _root_.AvxShiftCount.inScope : AvxShiftCount → Bool | .imm8 _ => true | .regOrMem r => r.inScope
 
-/-- The lane widths of the packed logical shifts (`vpsll`, `vpsrl`): words,
+/-- The lane widths of the packed logical shifts (`psll`, `psrl`, `vpsll`, `vpsrl`): words,
 doublewords and quadwords (`pshiftForms`). -/
 def shiftLane : Width → Bool
   | .W8 => false
@@ -136,6 +136,8 @@ def _root_.Instr.inScope : Instr → Bool
   -- Kraken's generalized vector operations: only the lane widths (and shift counts) the encoder
   -- knows (`vprorRows`, ...); `padd` and `vpadd` at every lane width.
   | .avx .W64 _ (.padd _ dst src) => dst.inScope && src.inScope
+  | .avx .W64 _ (.pand dst src) | .avx .W64 _ (.pandn dst src) | .avx .W64 _ (.por dst src)
+  | .avx .W64 _ (.pxor dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vpand dst a b) | .avx .W64 _ (.vpandn dst a b) | .avx .W64 _ (.vpor dst a b)
   | .avx .W64 _ (.vpxor dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.movdqa dst src) | .avx .W64 _ (.movups dst src) | .avx .W64 _ (.movaps dst src)
@@ -148,6 +150,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.vpadd _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.vpsrl n dst src c) | .avx .W64 _ (.vpsll n dst src c) =>
     shiftLane n && c.inScope && dst.inScope && src.inScope
+  | .avx .W64 _ (.psll n dst c) | .avx .W64 _ (.psrl n dst c) => shiftLane n && c.inScope && dst.inScope
   | .avx .W64 _ .vzeroupper => true
   | .avx .W64 _ (.vmovdqu32 dst src) | .avx .W64 _ (.vmovdqa32 dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vpternlogd dst a b _) => dst.inScope && a.inScope && b.inScope
@@ -191,6 +194,8 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.vmovOut _ dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.shld dst _ _) | .regular .W32 _ (.shrd dst _ _) => memInScope32 dst.mem?
   | .avx .W32 _ (.padd _ dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.pand dst src) | .avx .W32 _ (.pandn dst src) | .avx .W32 _ (.por dst src)
+  | .avx .W32 _ (.pxor dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
   | .avx .W32 _ (.vpxor dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
@@ -219,6 +224,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
   | .avx .W32 _ (.vpsrl n dst src c) | .avx .W32 _ (.vpsll n dst src c) =>
     shiftLane n && memInScope32 (vshiftMem? dst src c)
+  | .avx .W32 _ (.psll n dst c) | .avx .W32 _ (.psrl n dst c) => shiftLane n && memInScope32 (psShiftMem? dst c)
   | _ => false
 
 /-- An assembler accepts an SSE move between `xmm0`..`xmm15`, or between one of them and memory. -/
@@ -284,6 +290,15 @@ def vshiftOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → 
   | _, .avx _, .avx _, .regOrMem (.avx _) => true
   | _, .avx _, .avx _, .regOrMem (.mem m) => m.ok val
   | _, _, _, _ => false
+
+/-- A legacy SSE2 packed shift `psll n`/`psrl n` (`sseShiftRows`): an xmm destination
+`xmm0`..`xmm15`, by an 8-bit immediate, by one of `xmm0`..`xmm15`, or by an encodable 128-bit memory
+operand. -/
+def sseShiftOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxShiftCount → Bool
+  | .W128, .avx (.xmm d), .imm8 c => d.num < 16 && imm8Ok val c
+  | .W128, .avx (.xmm d), .regOrMem (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .avx (.xmm d), .regOrMem (.mem m) => d.num < 16 && m.ok val
+  | _, _, _ => false
 
 /-- An EVEX move (`EvexMov.rows`): between any two of the 32 registers, or between one of them and
 memory, at any vector length. -/
@@ -513,9 +528,12 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 aw (.vpsrl n dst src c) =>
     match n, c with | .W32, .imm8 c => vpsrldOk val aw dst src c | _, c => vshiftOk val aw dst src c
   | .avx .W32 aw (.vpsll _ dst src c) => vshiftOk val aw dst src c
-  -- SSE2 `padd` (`paddb`, `paddw`, `paddd`, `paddq`) has one form per lane width, `xmm, xmm/m128`,
-  -- and reaches `xmm0`..`xmm15` only.
-  | .avx .W64 .W128 (.padd _ (.avx (.xmm d)) src) =>
+  | .avx .W32 aw (.psll _ dst c) | .avx .W32 aw (.psrl _ dst c) => sseShiftOk val aw dst c
+  -- SSE2 `padd` (`paddb`, `paddw`, `paddd`, `paddq`), `pand`, `pandn`, `por` and `pxor` have one
+  -- form each, `xmm, xmm/m128`, and reach `xmm0`..`xmm15` only.
+  | .avx .W64 .W128 (.padd _ (.avx (.xmm d)) src) | .avx .W64 .W128 (.pand (.avx (.xmm d)) src)
+  | .avx .W64 .W128 (.pandn (.avx (.xmm d)) src) | .avx .W64 .W128 (.por (.avx (.xmm d)) src)
+  | .avx .W64 .W128 (.pxor (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   -- SSE moves (`SseMov.rows`): between `xmm0`..`xmm15`, or between one of them and memory.
   | .avx .W64 .W128 (.movdqa dst src) | .avx .W64 .W128 (.movups dst src) | .avx .W64 .W128 (.movaps dst src)
@@ -545,8 +563,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- AVX `vpsrld` (`vpsrldRows`): VEX where it reaches, EVEX elsewhere (zmm, registers 16 to 31, memory).
   | .avx .W64 aw (.vpsrl n dst src c) =>
     match n, c with | .W32, .imm8 c => vpsrldOk val aw dst src c | _, c => vshiftOk val aw dst src c
-  -- `vpsll` (`vshiftRows`).
+  -- `vpsll` (`vshiftRows`), and legacy SSE2 `psll`, `psrl` (`sseShiftRows`).
   | .avx .W64 aw (.vpsll _ dst src c) => vshiftOk val aw dst src c
+  | .avx .W64 aw (.psll _ dst c) | .avx .W64 aw (.psrl _ dst c) => sseShiftOk val aw dst c
   | .avx .W64 _ .vzeroupper => true
   -- AVX-512 (EVEX only): `vmovdqu32`, `vmovdqa32` (`EvexMov.rows`), `vpternlogd`, `vprord`.
   | .avx .W64 aw (.vmovdqu32 dst src) | .avx .W64 aw (.vmovdqa32 dst src) => evexMovOk val aw dst src
@@ -560,7 +579,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W64 .W128 (.sha256msg2 (.avx (.xmm d)) src) | .avx .W64 .W128 (.sha256rnds2 (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   -- Legacy SSE at a 32-bit address size: as at 64 bits.
-  | .avx .W32 .W128 (.padd _ (.avx (.xmm d)) src) =>
+  | .avx .W32 .W128 (.padd _ (.avx (.xmm d)) src) | .avx .W32 .W128 (.pand (.avx (.xmm d)) src)
+  | .avx .W32 .W128 (.pandn (.avx (.xmm d)) src) | .avx .W32 .W128 (.por (.avx (.xmm d)) src)
+  | .avx .W32 .W128 (.pxor (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   | .avx .W32 .W128 (.movdqa dst src) | .avx .W32 .W128 (.movups dst src) | .avx .W32 .W128 (.movaps dst src)
   | .avx .W32 .W128 (.movdqu dst src) => sseMovOk val dst src

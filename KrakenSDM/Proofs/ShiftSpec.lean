@@ -17,7 +17,7 @@ width.
 
 namespace KrakenSDM.Spec
 
-/-- Kraken's lane function of `vpsll` (`left`) or `vpsrl` at lane width `e`, by `c`. -/
+/-- Kraken's lane function of `psll`/`vpsll` (`left`) or `psrl`/`vpsrl` at lane width `e`, by `c`. -/
 def shLane : Bool → (e c : Nat) → BitVec e → BitVec e
   | true, e, c => fun x => if c < e then x <<< c else 0
   | false, e, c => fun x => if c < e then x >>> c else 0
@@ -173,6 +173,10 @@ def unpW : Width → Bool
   | .W64 => true
   | _ => false
 
+/-- `psll n` (`left`) or `psrl n`. -/
+def psOp (left : Bool) (n : Width) {aw : AvxWidth} (d : AvxDst aw) (c : AvxShiftCount) : AvxOperation aw :=
+  if left then .psll n d c else .psrl n d c
+
 /-- `vpsll n` (`left`) or `vpsrl n`. -/
 def vshOp (left : Bool) (n : Width) {aw : AvxWidth} (d : AvxDst aw) (s : AvxRegOrMem aw) (c : AvxShiftCount) :
     AvxOperation aw :=
@@ -216,7 +220,23 @@ theorem rows_vsh32 (left : Bool) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (
       rows32 (vshiftMem? dst src c) (rows (.avx .W64 aw (vshOp left n dst src c)) val) := by
   cases left <;> rfl
 
-/-- Kraken's `vpsll`/`vpsrl` lane function, as `shLane`. -/
+/-- The rows of `psll n`/`psrl n` at a lane width with forms `f`. -/
+theorem rows_psSh (left : Bool) (n : Width) {f : PShift} (hf : pshiftForms left n = some f) (aw : AvxWidth)
+    (dst : AvxDst aw) (c : AvxShiftCount) (val : Val) :
+    rows (.avx .W64 aw (psOp left n dst c)) val = sseShiftRows f val aw dst c := by
+  cases left
+  · show psShiftRows false val n aw dst c = _
+    simp only [psShiftRows, hf]
+  · show psShiftRows true val n aw dst c = _
+    simp only [psShiftRows, hf]
+
+/-- The rows of `psll n`/`psrl n` at a 32-bit address size: those at 64 bits with a `67`. -/
+theorem rows_psSh32 (left : Bool) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (c : AvxShiftCount) (val : Val) :
+    rows (.avx .W32 aw (psOp left n dst c)) val =
+      rows32 (psShiftMem? dst c) (rows (.avx .W64 aw (psOp left n dst c)) val) := by
+  cases left <;> rfl
+
+/-- Kraken's `psll`/`psrl` (`psOp`): the destination's lanes shifted by the count. -/
 theorem psOp_lane (left : Bool) (n : Width) (c : Nat) :
     (if left then (fun x : BitVec n.bits => if c < n.bits then x <<< c else 0)
       else (fun x : BitVec n.bits => if c < n.bits then x >>> c else 0)) = shLane left n.bits c := by

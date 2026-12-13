@@ -45,7 +45,8 @@ Every VEX or EVEX instruction needs AVX-512, VEX ones included: Kraken clears a 
 to 511 on a VEX write, which the spec does only with `XCR0.ZMM_Hi256` and `XCR0.Hi16_ZMM` set. -/
 def _root_.AvxOperation.features {w} : AvxOperation w → Features
   | .movups .. | .movaps .. | .subps .. | .addps .. | .movdqu .. | .movdqa .. | .padd .. | .pshufb ..
-  | .pshufd .. | .palignr .. | .pblendw .. => {}
+  | .pshufd .. | .palignr .. | .pblendw .. | .psll .. | .psrl .. => {}
+  | .pand .. | .pandn .. | .por .. | .pxor .. => {}
   | .sha256rnds2 .. | .sha256msg1 .. | .sha256msg2 .. => { sha := true }
   | .vmovups .. | .vmovaps .. | .vmovdqa .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vpshufb .. | .vshufps ..

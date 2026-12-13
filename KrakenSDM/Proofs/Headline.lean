@@ -48,6 +48,17 @@ theorem vsh_of (n : Width) (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w)
   simp only [Bool.and_eq_true] at h ⊢
   exact ⟨h.1.1.1.1, vshift_of w dst src c val (by simp [h.1.1.1.2, h.1.1.2, h.1.2, h.2])⟩
 
+theorem sseShift_of (w : AvxWidth) (dst : AvxDst w) (c : AvxShiftCount) (val : Val)
+    (h : (c.inScope && dst.inScope && sseShiftOk val w dst c) = true) : sseShiftProved w dst c = true := by
+  rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rcases c with ((s | s | s) | m) | v <;>
+    simp_all [sseShiftOk, sseShiftProved, AvxRegOrMem.inScope, AvxShiftCount.inScope]
+
+theorem psShift_of (n : Width) (w : AvxWidth) (dst : AvxDst w) (c : AvxShiftCount) (val : Val)
+    (h : ((shiftLane n && c.inScope && dst.inScope) && sseShiftOk val w dst c) = true) :
+    (shiftLane n && sseShiftProved w dst c) = true := by
+  simp only [Bool.and_eq_true] at h ⊢
+  exact ⟨h.1.1.1, sseShift_of w dst c val (by simp [h.1.1.2, h.1.2, h.2])⟩
+
 /-- `movsx`, `movzx` into a register: `inScope` is `s`, and `Instr.proved` is `a && s` for an `a`
 that holds. -/
 theorem movx_of {a s e : Bool} (ha : a = true) (h : (s && e) = true) : (a && s) = true := by simp_all
@@ -284,13 +295,14 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case addps | subps | sha256msg1 | sha256msg2 | sha256rnds2 => exact scope_of h
       case vpternlogd => exact scope_of h
       case vpshufb | vshufps => exact scope_of h
-      case padd => exact scope_of h
+      case padd | pand | pandn | por | pxor => exact scope_of h
       case vpadd => exact scope_of h
       case vpand | vpandn | vpor | vpxor => exact scope_of h
       case vpror n _ _ _ =>
         cases n <;> first | exact absurd h Bool.false_ne_true | exact (Bool.false_ne_true hx.symm).elim | exact scope_of h
       case vpermi2 => exact scope_of h
       case vpsrl | vpsll => exact scope_of h
+      case psll | psrl => exact scope_of h
       case vmovIn | vmovOut => exact scope_of h
       case vinserti64x4 => exact scope_of h
       case vmovaps | vmovdqa => exact scope_of h
@@ -298,7 +310,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
     case W64 =>
       cases op
       case vpand dst a b | vpandn dst a b | vpor dst a b | vpxor dst a b => cases w <;> exact vex3_of _ dst a b val h
-      case padd _ dst src =>
+      case padd _ dst src | pand dst src | pandn dst src | por dst src | pxor dst src =>
         have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
         exact ofShape hs w dst src
       case addps dst src | subps dst src | pshufb dst src =>
@@ -324,6 +336,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpror n dst src c =>
         cases n <;> try exact absurd h Bool.false_ne_true
         all_goals first | exact (Bool.false_ne_true hx.symm).elim | (cases w <;> exact prord_of _ dst src c val h)
+      case psll n dst c | psrl n dst c => cases w <;> exact psShift_of n _ dst c val h
       case vpadd _ dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpshufb dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpermi2 n dst a b => cases n <;> cases w <;> exact vpaddd_of _ dst a b val h

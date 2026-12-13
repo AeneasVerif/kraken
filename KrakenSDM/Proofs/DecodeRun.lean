@@ -1547,10 +1547,13 @@ theorem ps_rows_ok (rr rm : FormName)
     · simp [Option.toList] at hr; subst hr; rcases h with h | h <;> cases h <;> rowOk
   · exact absurd hr List.not_mem_nil
 
-/-- The SSE2 rows of `paddb`, `paddw` and `paddq` (`psRows`, with the mandatory `66`). -/
+/-- The SSE2 rows of `paddb`, `paddw`, `paddq`, `pand`, `pandn`, `por` and `pxor` (`psRows`, with
+the mandatory `66`). -/
 theorem sse2_rows_ok (rr rm : FormName)
     (h : (rr, rm) = (.PADDB_XMMdq_XMMdq, .PADDB_XMMdq_MEMdq) ∨ (rr, rm) = (.PADDW_XMMdq_XMMdq, .PADDW_XMMdq_MEMdq) ∨
-      (rr, rm) = (.PADDQ_XMMdq_XMMdq, .PADDQ_XMMdq_MEMdq))
+      (rr, rm) = (.PADDQ_XMMdq_XMMdq, .PADDQ_XMMdq_MEMdq) ∨ (rr, rm) = (.PAND_XMMdq_XMMdq, .PAND_XMMdq_MEMdq) ∨
+      (rr, rm) = (.PANDN_XMMdq_XMMdq, .PANDN_XMMdq_MEMdq) ∨ (rr, rm) = (.POR_XMMdq_XMMdq, .POR_XMMdq_MEMdq) ∨
+      (rr, rm) = (.PXOR_XMMdq_XMMdq, .PXOR_XMMdq_MEMdq))
     (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) : ∀ r ∈ psRows rr rm aw dst src, r.Ok := by
   intro r hr
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | m <;> simp only [psRows] at hr
@@ -1559,8 +1562,8 @@ theorem sse2_rows_ok (rr rm : FormName)
   · rcases src with ⟨s⟩ | m
     · rcases s with ⟨s⟩
       by_cases hs : s.num < 16 <;> simp [hs] at hr
-      subst hr; rcases h with h | h | h <;> cases h <;> rowOk
-    · simp [Option.toList] at hr; subst hr; rcases h with h | h | h <;> cases h <;> rowOk
+      subst hr; rcases h with h | h | h | h | h | h | h <;> cases h <;> rowOk
+    · simp [Option.toList] at hr; subst hr; rcases h with h | h | h | h | h | h | h <;> cases h <;> rowOk
   · exact absurd hr List.not_mem_nil
 
 theorem pshufb_rows_ok (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) :
@@ -1794,6 +1797,26 @@ theorem sseImm_rows_ok (rr mem : FormName) (val : Val) (aw : AvxWidth) (dst : Av
     · simp [Option.toList] at hr; subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
   · exact absurd hr List.not_mem_nil
 
+theorem psShift_rows_ok (l : Bool) (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw)
+    (c : AvxShiftCount) : ∀ r ∈ psShiftRows l val n aw dst c, r.Ok := by
+  intro r hr
+  cases l <;> cases n <;> simp only [psShiftRows, pshiftForms] at hr
+  all_goals try exact absurd hr List.not_mem_nil
+  all_goals
+    rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> simp only [sseShiftRows] at hr
+    all_goals try exact absurd hr List.not_mem_nil
+    rcases c with ((s | s | s) | m) | v
+    · by_cases hd : d.num < 16 <;> by_cases hs : s.num < 16 <;> simp [hd, hs] at hr
+      subst hr; rowOk
+    · by_cases hd : d.num < 16 <;> simp [hd] at hr
+      subst hr; rowOk
+    · cases hp : imm8Place val v with
+      | none => simp [hp] at hr
+      | some ip =>
+        obtain ⟨bs, rfl⟩ : ∃ bs, ip = .imm bs := by
+          simp only [imm8Place] at hp; split at hp <;> (try split at hp) <;> simp at hp; exact ⟨_, hp.symm⟩
+        by_cases hd : d.num < 16 <;> simp [hp, hd] at hr
+        subst hr; rowOk
 
 /-- A legacy-encoded instruction with 64-bit addresses: every one but the `67`-prefixed string
 instructions and the VEX and EVEX ones (`Instr.legacy`). -/
@@ -1897,7 +1920,11 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
     case W8 => exact sse2_rows_ok _ _ (.inl rfl) _ _ _
     case W16 => exact sse2_rows_ok _ _ (.inr (.inl rfl)) _ _ _
     case W32 => exact paddd_rows_ok _ _ _
-    case W64 => exact sse2_rows_ok _ _ (.inr (.inr rfl)) _ _ _
+    case W64 => exact sse2_rows_ok _ _ (.inr (.inr (.inl rfl))) _ _ _
+  case pand => exact sse2_rows_ok _ _ (.inr (.inr (.inr (.inl rfl)))) _ _ _
+  case pandn => exact sse2_rows_ok _ _ (.inr (.inr (.inr (.inr (.inl rfl))))) _ _ _
+  case por => exact sse2_rows_ok _ _ (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))) _ _ _
+  case pxor => exact sse2_rows_ok _ _ (.inr (.inr (.inr (.inr (.inr (.inr rfl)))))) _ _ _
   case movdqa => exact movdqa_rows_ok _ _ _
   case movups => exact movups_rows_ok _ _ _
   case movaps => exact movaps_rows_ok _ _ _
@@ -1911,6 +1938,8 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case sha256rnds2 => cases aw <;> first | exact sha_rows_ok _ _ (.inr (.inr rfl)) _ _ _ | (intro r hr; cases hr)
   case addps => exact ps_rows_ok _ _ (.inl rfl) _ _ _
   case subps => exact ps_rows_ok _ _ (.inr rfl) _ _ _
+  case psll => exact psShift_rows_ok true _ _ _ _ _
+  case psrl => exact psShift_rows_ok false _ _ _ _ _
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -1997,12 +2026,18 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
   case avx.W32 =>
     cases op
     case padd n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.padd n dst src) val rfl)
+    case pand dst src => exact rows32_ok _ _ (rows_ok64_avx w (.pand dst src) val rfl)
+    case pandn dst src => exact rows32_ok _ _ (rows_ok64_avx w (.pandn dst src) val rfl)
+    case por dst src => exact rows32_ok _ _ (rows_ok64_avx w (.por dst src) val rfl)
+    case pxor dst src => exact rows32_ok _ _ (rows_ok64_avx w (.pxor dst src) val rfl)
     case vpand | vpandn | vpor | vpxor => simp [Instr.legacy, AvxOperation.vex] at hl
     case movdqa dst src => exact rows32_ok _ _ (rows_ok64_avx w (.movdqa dst src) val rfl)
     case movups dst src => exact rows32_ok _ _ (rows_ok64_avx w (.movups dst src) val rfl)
     case movaps dst src => exact rows32_ok _ _ (rows_ok64_avx w (.movaps dst src) val rfl)
     case movdqu dst src => exact rows32_ok _ _ (rows_ok64_avx w (.movdqu dst src) val rfl)
     case vmovdqu | vmovups | vmovdqu32 | vmovdqa32 | vpsrl | vpsll => simp [Instr.legacy, AvxOperation.vex] at hl
+    case psll n dst c => exact rows32_ok _ _ (rows_ok64_avx w (.psll n dst c) val rfl)
+    case psrl n dst c => exact rows32_ok _ _ (rows_ok64_avx w (.psrl n dst c) val rfl)
     case vmovaps | vmovdqa => simp [Instr.legacy, AvxOperation.vex] at hl
     case addps dst src => exact rows32_ok _ _ (rows_ok64_avx w (.addps dst src) val rfl)
     case subps dst src => exact rows32_ok _ _ (rows_ok64_avx w (.subps dst src) val rfl)

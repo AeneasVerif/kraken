@@ -4,16 +4,19 @@ public import KrakenSDM.Proofs.Vpaddd
 import all Kraken.Mem
 
 /-!
-# `paddb`, `paddw` and `paddq`
+# `paddb`, `paddw`, `paddq`, `pand`, `pandn`, `por` and `pxor`
 
 Soundness and completeness of Kraken's SSE2 `padd` at byte, word and qword lanes
-(`66 0F FC`/`FD`/`D4 /r`), for `xmm0` to `xmm15` (the registers the legacy encoding reaches), from
+(`66 0F FC`/`FD`/`D4 /r`) and its bitwise operations `pand`, `pandn`, `por`, `pxor`
+(`66 0F DB`/`DF`/`EB`/`EF /r`), for `xmm0` to `xmm15` (the registers the legacy encoding reaches), from
 a register or any memory operand in scope, at both address sizes. (`paddd` is `Proofs/Sse.lean`.)
 
-The forms differ only in the lane width of the spec function computing the result (`SseInt`):
-`Instr_PADD`, which is Kraken's `lanesBinOp` (`Instr_PADD_run_c`). Both sides keep bits 128 and
-up of the destination (`xmm_rel`); from memory both require the operand 16-byte aligned (the spec's
-read is `Explicitly_Aligned`, Kraken's `checkAlign`) and fault on an unmapped one.
+The forms differ only in the spec function computing the result (`SseInt`): `Instr_PADD` with
+the lane width, which is Kraken's `lanesBinOp` (`Instr_PADD_run_c`), or `Instr_PAND`, `Instr_PANDN`,
+`Instr_POR`, `Instr_PXOR`, Kraken's `&&&`, `~~~a &&& b` (the destination is the complemented operand
+on both sides), `|||` and `^^^`. Both sides keep bits 128 and up of the destination (`xmm_rel`); from
+memory both require the operand 16-byte aligned (the spec's read is `Explicitly_Aligned`, Kraken's
+`checkAlign`) and fault on an unmapped one.
 -/
 
 @[expose] public section
@@ -107,6 +110,11 @@ inductive SseInt : (AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128) �
   | paddb : SseInt (.padd .W8) (BitVec.lanesBinOp 8 (· + ·)) (Instr_PADD 8 128) .PADDB_XMMdq_XMMdq .PADDB_XMMdq_MEMdq
   | paddw : SseInt (.padd .W16) (BitVec.lanesBinOp 16 (· + ·)) (Instr_PADD 16 128) .PADDW_XMMdq_XMMdq .PADDW_XMMdq_MEMdq
   | paddq : SseInt (.padd .W64) (BitVec.lanesBinOp 64 (· + ·)) (Instr_PADD 64 128) .PADDQ_XMMdq_XMMdq .PADDQ_XMMdq_MEMdq
+  | pand : SseInt .pand (fun a b => a &&& b) (fun a b => pure (Instr_PAND 128 a b)) .PAND_XMMdq_XMMdq .PAND_XMMdq_MEMdq
+  | pandn : SseInt .pandn (fun a b => ~~~a &&& b) (fun a b => pure (Instr_PANDN 128 a b)) .PANDN_XMMdq_XMMdq
+      .PANDN_XMMdq_MEMdq
+  | por : SseInt .por (fun a b => a ||| b) (fun a b => pure (Instr_POR 128 a b)) .POR_XMMdq_XMMdq .POR_XMMdq_MEMdq
+  | pxor : SseInt .pxor (fun a b => a ^^^ b) (fun a b => pure (Instr_PXOR 128 a b)) .PXOR_XMMdq_XMMdq .PXOR_XMMdq_MEMdq
 
 section
 variable {k : AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128} {f : BitVec 128 → BitVec 128 → BitVec 128}
@@ -122,6 +130,7 @@ theorem SseInt.instr_run (h : SseInt k f instr rr rm) (σ : St) (x y : BitVec 12
   · exact Instr_PADD_run_c σ 8 16 (by decide) x y
   · exact Instr_PADD_run_c σ 16 8 (by decide) x y
   · exact Instr_PADD_run_c σ 64 2 (by decide) x y
+  all_goals rfl
 
 theorem SseInt.vex (h : SseInt k f instr rr rm) (d : AvxDst .W128) (s : AvxRegOrMem .W128) : (k d s).vex = false := by
   cases h <;> rfl
