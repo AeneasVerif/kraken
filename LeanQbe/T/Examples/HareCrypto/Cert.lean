@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.HareCrypto.CryptoBridge
 public import LeanQbe.T.Examples.HareCrypto.Ed25519Bridge
+import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -36,8 +37,9 @@ local notation "MPred" => Mem 64 → Prop
 local macro "EA(" bs:term ", " p:term ")" : term => `(Eq (($bs).At ($p)))
 local macro "co" : tactic => `(tactic| (clearexcept; omega))
 /-! ## 3. HARE-STD-3 Composed Hare + Verified Crypto Bridge & `ModuleOk.linkExits` Suite -/
-open LeanQbe.T.Examples.Crypto.Sha256 (H0 compressBytes padMessage chunkBlocks u64ToBEBytes
-  sha256 sha256Digest wordToLEBytes)
+open LeanQbe.T.Examples.Crypto.Sha256 (H0 State.toLEBytes_length compressBytes padMessage
+  chunkBlocks u64ToBEBytes sha256 sha256Digest wordToLEBytes)
+open LeanQbe.T.Examples.Crypto.HmacHkdf (u64ToBEBytes_length sha256Digest_length)
 open LeanQbe.T.Examples.Crypto.ChaChaPoly (poly1305_mac poly1305_mac_length aeadMaxPtLen
   aeadSealCombined aeadSealCombined_length aeadOpenCT aeadOpenCT_spec)
 open LeanQbe.T.Examples.Crypto.Ed25519 (edDerivePubkeySpec edScalarReduceBytes)
@@ -62,7 +64,6 @@ private theorem retOk_wp {ds Q PR A m} (h : unwind ds.length ds (fun m' => PR re
     HWp ds Q PR A retOk m := h
 private theorem retErr_wp {ds Q PR A m} {c : BitVec 8}
     (h : unwind ds.length ds (fun m' => PR (retErrVal c) m') m) : HWp ds Q PR A (retErr c) m := h
-private theorem u64ToBEBytes_len (n : Nat) : (u64ToBEBytes n).length = 8 := rfl
 @[expose] public def cryptoResPart : ErrPartition [HareTy.void, hareErrTy] [HareTy.void]
     hareCryptoRes :=
   .ok rfl (.err rfl (.union Member.here.there) .nil)
@@ -226,98 +227,36 @@ private theorem vgS {x s t fs} {vs : Frontend.Hare.ValStruct ((s, t) :: fs)}
     (m : Member x fs) : ValStruct.get vs (Member.there m) = ValStruct.get vs.2 m := rfl
 local macro "unslice" : tactic =>
   `(tactic| (dsimp only [sliceMems, List.map, applySlices]; repeat (first | erw [vgS] | erw [vg0])))
-private theorem sha256_pad_1blk (msg : Bytes) (hrem : msg.length % 64 ≤ 55) : padMessage msg =
-    msg.take (64 * (msg.length / 64)) ++ (msg.drop (64 * (msg.length / 64)) ++ [128] ++
-    List.replicate (55 - msg.length % 64) 0 ++ u64ToBEBytes (msg.length * 8)) := by
-  have hlt := Nat.mod_lt msg.length (by decide : 0 < 64); rw [padMessage]; dsimp only
-  simp only [show (msg.length + 1) % 64 = msg.length % 64 + 1 by omega, show msg.length % 64 + 1 ≤
-    56 by omega, ↓reduceIte, show 56 - (msg.length % 64 + 1) = 55 - msg.length % 64 by omega,
-    List.append_assoc]
-  rw [← List.append_assoc (msg.take _), List.take_append_drop]
-private theorem sha256_pad_2blk (msg : Bytes) (hrem : 56 ≤ msg.length % 64) : padMessage msg =
-    msg.take (64 * (msg.length / 64)) ++ ((msg.drop (64 * (msg.length / 64)) ++ [128] ++
-    List.replicate (63 - msg.length % 64) 0) ++ (List.replicate 56 0 ++
-    u64ToBEBytes (msg.length * 8))) := by
-  have hlt := Nat.mod_lt msg.length (by decide : 0 < 64)
-  have hz : (if (msg.length + 1) % 64 ≤ 56 then 56 - (msg.length + 1) % 64 else
-      120 - (msg.length + 1) % 64) = (63 - msg.length % 64) + 56 := by
-    by_cases h63 : msg.length % 64 = 63
-    · simp only [show (msg.length + 1) % 64 = 0 by omega, h63, Nat.zero_le, ↓reduceIte,
-        Nat.sub_zero, Nat.sub_self, Nat.zero_add]
-    · simp only [show (msg.length + 1) % 64 = msg.length % 64 + 1 by omega,
-        show ¬ msg.length % 64 + 1 ≤ 56 by omega, ↓reduceIte]; omega
-  rw [padMessage]; dsimp only; rw [hz, rep_add]; simp only [List.append_assoc]
-  rw [← List.append_assoc (msg.take _), List.take_append_drop]
-private theorem chunkBlocks_append64 : ∀ k (pre tail : Bytes), pre.length = 64 * k → chunkBlocks
-    (k + tail.length / 64) (pre ++ tail) = chunkBlocks k pre ++ chunkBlocks (tail.length / 64) tail
-  | 0, pre, tail, hp => by
-      have hn : pre = [] := List.eq_nil_of_length_eq_zero (by rw [hp, Nat.mul_zero])
-      subst hn
-      simp only [Nat.zero_add, List.nil_append, chunkBlocks]
-  | k + 1, pre, tail, hp => by
-      have hge : 64 ≤ pre.length := (by omega); rw [Nat.add_right_comm, chunkBlocks]
-      simp only [show ¬ (pre ++ tail).length < 64 by rw [List.length_append]; omega, ↓reduceIte]
-      rw [chunkBlocks]; simp only [show ¬ pre.length < 64 by omega, ↓reduceIte,
-        List.take_append_of_le_length hge, List.drop_append_of_le_length hge, List.cons_append,
-        chunkBlocks_append64 k (pre.drop 64) tail (by rw [List.length_drop, hp]; omega)]
-private theorem chunkBlocks_exact1 (b : Bytes) (hb : b.length = 64) : chunkBlocks 1 b = [b] := by
-  rw [chunkBlocks]
-  simp only [hb, show ¬ (64 : Nat) < 64 by omega, ↓reduceIte,
-    List.take_of_length_le (Nat.le_of_eq hb), chunkBlocks]
 private theorem zero64_copy_set128 (tail : Bytes) (ht : tail.length < 64) :
     ((tail ++ List.replicate (64 - tail.length) 0).set tail.length 128) =
       tail ++ [128] ++ List.replicate (63 - tail.length) 0 := by
-  rw [show 64 - tail.length = 1 + (63 - tail.length) by omega, rep_add]
-  rw [List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self, List.replicate_succ,
+  rw [show 64 - tail.length = 1 + (63 - tail.length) by omega, rep_add,
+    List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self, List.replicate_succ,
     List.cons_append, List.set_cons_zero]
   simp only [List.replicate_zero, List.nil_append, List.append_assoc, List.singleton_append]
-private theorem sha256_fold_tail (msg blks : Bytes)
-    (hpad : padMessage msg = msg.take (64 * (msg.length / 64)) ++ blks) :
-    (chunkBlocks (msg.length / 64) (msg.take (64 * (msg.length / 64))) ++
-      chunkBlocks (blks.length / 64) blks).foldl compressBytes H0 = sha256 msg := by
-  let n := msg.length / 64; let pre := msg.take (64 * n)
-  have hpL : pre.length = 64 * n := List.length_take_of_le (Nat.mul_div_le _ _)
-  unfold sha256; rw [hpad]; symm; change (chunkBlocks ((pre ++ blks).length / 64) _).foldl _ _ = _
-  rw [List.length_append, hpL, Nat.mul_add_div (by decide), chunkBlocks_append64 n pre blks hpL]
+private theorem fold_chunkBlocks_eq_chain (msg : Bytes) :
+    (chunkBlocks (msg.length / 64) (msg.take (64 * (msg.length / 64)))).foldl
+      compressBytes H0 = Crypto.HmacHkdf.sha256Chain msg := by
+  have hle := Nat.mul_div_le msg.length 64
+  rw [Crypto.HmacHkdf.chunkBlocks_foldl_eq _ H0 _
+      (by rw [List.length_take_of_le hle]; exact Nat.le_refl _),
+    Crypto.HmacHkdf.compressBlocks_take_prefix _ H0 msg hle]; rfl
 private theorem sha256_1blk_eq (msg : Bytes) (hrem : msg.length % 64 ≤ 55) :
     compressBytes ((chunkBlocks (msg.length / 64) (msg.take (64 * (msg.length / 64)))).foldl
       compressBytes H0) (msg.drop (64 * (msg.length / 64)) ++ [128] ++
       List.replicate (55 - msg.length % 64) 0 ++ u64ToBEBytes (msg.length * 8)) =
       sha256 msg := by
-  have := Nat.div_add_mod msg.length 64; let blk := msg.drop (64 * (msg.length / 64)) ++ [128] ++
-    List.replicate (55 - msg.length % 64) 0 ++ u64ToBEBytes (msg.length * 8)
-  have htL : (msg.drop (64 * (msg.length / 64))).length = msg.length % 64 := by
-    rw [List.length_drop]; omega
-  have hbL : blk.length = 64 := by
-    dsimp only [blk]
-    rw [List.length_append, List.length_append, List.length_append, htL, List.length_singleton,
-      List.length_replicate, u64ToBEBytes_len]; omega
-  have hfold := sha256_fold_tail msg blk (sha256_pad_1blk msg hrem)
-  rw [hbL, show (64 / 64 : Nat) = 1 from rfl, chunkBlocks_exact1 blk hbL, List.foldl_append]
-    at hfold; exact hfold
+  have h := Crypto.HmacHkdf.sha256_eq_stream_final msg; dsimp only at h
+  rw [Crypto.HmacHkdf.sha256Tail_length, ite_eq_left (by omega)] at h
+  rw [fold_chunkBlocks_eq_chain, h]; rfl
 private theorem sha256_2blk_eq (msg : Bytes) (hrem : 56 ≤ msg.length % 64) :
     compressBytes (compressBytes ((chunkBlocks (msg.length / 64)
       (msg.take (64 * (msg.length / 64)))).foldl compressBytes H0)
       (msg.drop (64 * (msg.length / 64)) ++ [128] ++ List.replicate (63 - msg.length % 64) 0))
       (List.replicate 56 0 ++ u64ToBEBytes (msg.length * 8)) = sha256 msg := by
-  have hlt := Nat.mod_lt msg.length (by decide : 0 < 64); have := Nat.div_add_mod msg.length 64
-  let blk1 := msg.drop (64 * (msg.length / 64)) ++ [128] ++ List.replicate (63 - msg.length % 64) 0
-  let blk2 := List.replicate 56 0 ++ u64ToBEBytes (msg.length * 8)
-  have htL : (msg.drop (64 * (msg.length / 64))).length = msg.length % 64 := by
-    rw [List.length_drop]; omega
-  have hb1L : blk1.length = 64 := by
-    dsimp only [blk1]
-    rw [List.length_append, List.length_append, htL, List.length_singleton,
-      List.length_replicate]; omega
-  have hb2L : blk2.length = 64 := by
-    dsimp only [blk2]; rw [List.length_append, List.length_replicate, u64ToBEBytes_len]
-  have hcb2 : chunkBlocks ((blk1 ++ blk2).length / 64) (blk1 ++ blk2) = [blk1, blk2] := by
-    have hca := chunkBlocks_append64 1 blk1 blk2 hb1L
-    rw [List.length_append, hb1L, hb2L, show (64 + 64) / 64 = 1 + 64 / 64 by rfl]
-    rwa [hb2L, show (64 / 64 : Nat) = 1 from rfl, chunkBlocks_exact1 blk1 hb1L,
-      chunkBlocks_exact1 blk2 hb2L, List.singleton_append] at hca
-  have hfold := sha256_fold_tail msg (blk1 ++ blk2) (sha256_pad_2blk msg hrem)
-  rw [hcb2, List.foldl_append] at hfold; exact hfold
+  have h := Crypto.HmacHkdf.sha256_eq_stream_final msg; dsimp only at h
+  rw [Crypto.HmacHkdf.sha256Tail_length, ite_eq_right (by omega)] at h
+  rw [fold_chunkBlocks_eq_chain, h]; rfl
 /-! ### 2B. Verified Hare SHA-256 Core & Wrappers -/
 private theorem subslice_wp {ret ds PR A m} {Q : HPost (.slice .u8)} {s : SliceVal} {eLo eHi}
     {lo hi : B64} {n : Nat} (hloE : ∀ K m', HWp ds K PR A eLo m' = K lo m') (hhiE : ∀ K m', HWp ds
@@ -412,10 +351,6 @@ private theorem hare_wp_let_sliceStore_u8 {ret outTy ds Q PR A m} (s : SliceVal)
     HWp ds Q PR A (.let_ (.sliceStore (.var s) (.var idx) (.const (t := .u8) v)) k) m := by
   change if idx.toNat < s.len.toNat then ∃ p, s.data = some p ∧ _ else A .indexOob m
   simp only [hlt, ↓reduceIte]; exact ⟨p, hp, hs⟩
-private theorem sha256State_le_len (s : Crypto.Sha256.State) : s.toLEBytes.length = 32 := rfl
-private theorem sha256State_be_len (s : Crypto.Sha256.State) : s.toBEBytes.length = 32 := rfl
-private theorem sha256Digest_length (bs : Bytes) : (sha256Digest bs).length = 32 :=
-  sha256State_be_len _
 private theorem subslice_prefix_wp {ret ds PR A m} {Q : HPost (.slice .u8)} {s : SliceVal}
     {eLo eHi} {bs : Bytes} (R : MPred) (k : Nat) (hLo : ∀ K m', HWp ds K PR A eLo m' = K 0#64 m')
     (hHi : ∀ K m', HWp ds K PR A eHi m' = K (b64 k) m') (hv : SliceValid s bs.length)
@@ -526,8 +461,8 @@ private theorem sha256StepBlock_wp {ret ds PR A m} {Q : HPost .void} {stA stB bl
     0#64 0#64 32#64) m := by
   rw [hare_wp_let]; refine sha256CompressBlockExpr_wp (out0 := stBk) (init := curSt)
     (blkBs := blkBs) (wrk0 := wrkK) (R := R) hsbL hblkL hwkL hm fun wrk' m1 hwk' hm1 => ?_
-  have hcurL := sha256State_le_len curSt
-  have hnextL := sha256State_le_len (compressBytes curSt blkBs)
+  have hcurL := State.toLEBytes_length curSt
+  have hnextL := State.toLEBytes_length (compressBytes curSt blkBs)
   refine hareCopy0_wp 0 32 (dstBs := curSt.toLEBytes)
     (srcBs := (compressBytes curSt blkBs).toLEBytes)
     (R := EA(blkBs, blk.dataAddr) ⋆ EA(wrk', wrk.dataAddr) ⋆ R)
@@ -654,14 +589,14 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
     EA(msgBs, msg.dataAddr) ⋆ R
   apply hareZeroExact_wp 64 (bs := w2) (R := EA(baseSt.toLEBytes, stA.dataAddr) ⋆ EA(stB2,
       stB.dataAddr) ⋆ EA(wrk2, wrk.dataAddr) ⋆ Rtail)
-    (sliceValid_congr hblkv hw2L.symm) hw2L (by dsimp only [Rtail]; fperm hm2)
+    (sliceValid_congr hblkv hw2L.symm) hw2L (by fperm [Rtail] hm2)
   intro m3 hm3; rw [hare_wp_let]
   apply hareCopyExpr_wp (dstBs := List.replicate 64 0) (srcBs := msgBs) (R := EA(baseSt.toLEBytes,
       stA.dataAddr) ⋆ EA(stB2, stB.dataAddr) ⋆ EA(wrk2, wrk.dataAddr) ⋆ EA(workBs.drop 192,
       work.dataAddr + 192#64) ⋆ EA(out0, out.dataAddr) ⋆ R)
     (sliceValid_congr hblkv (List.length_replicate ..).symm) hmv
     (by rw [List.length_replicate, show (0#64 : B64).toNat = 0 from rfl]; co)
-    (by rw [hpreNat, hremNat]; co) (by dsimp only [Rtail] at hm3; fperm hm3)
+    (by rw [hpreNat, hremNat]; co) (by fperm [Rtail] hm3)
   intro m4 hm4
   rw [show (0#64 : B64).toNat = 0 from rfl, List.take_zero, List.nil_append, hpreNat, hremNat,
     List.drop_replicate, show 64 - (0 + msgBs.length % 64) = 64 - tail.length by rw [htailL]; co,
@@ -670,7 +605,7 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
       exact List.take_of_length_le (Nat.le_of_eq (by rw [hpreEq, htailL]))] at hm4
   have hm4s : (EA(tail ++ List.replicate (64 - tail.length) 0, blk.dataAddr) ⋆ (EA(baseSt.toLEBytes,
       stA.dataAddr) ⋆ EA(stB2, stB.dataAddr) ⋆ EA(wrk2, wrk.dataAddr) ⋆ Rtail)) m4 := by
-    dsimp only [Rtail]; fperm hm4
+    fperm [Rtail] hm4
   have hblkPadL : (tail ++ List.replicate (64 - tail.length) 0).length = 64 := by
     rw [List.length_append, List.length_replicate]; co
   obtain ⟨pb, hpb, hpbAddr⟩ := slice_dataAddr_of_pos hblkv (by decide); rw [hpbAddr] at hm4s
@@ -679,7 +614,8 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
   refine hare_wp_let_sliceStore_u8 blk (msg.len - b64 nblks * 64#64) 128 _ (by
     rw [hremNat, ← hblkv.1]; co) pb hpb ⟨by rw [hremNat, hstr, Nat.mul_one]; exact hokS, ?_⟩
   rw [hremNat, hstr, Nat.mul_one, ← hpbAddr, ← htailL]
-  rw [← hpbAddr, ← htailL, zero64_copy_set128 tail (by co)] at hm5
+  rw [← hpbAddr, ← htailL, zero64_copy_set128 tail (by co),
+    show (128 : UInt8).toBitVec = 128 from rfl] at hm5
   have finishWp : ∀ (curSt : Crypto.Sha256.State) (padPre stBk wrkK : Bytes) (m6 : Mem 64),
       padPre.length = 56 → stBk.length = 32 → wrkK.length = 64 →
       compressBytes curSt (padPre ++ u64ToBEBytes (msgBs.length * 8)) = sha256 msgBs →
@@ -696,7 +632,7 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
         stA.dataAddr) ⋆ EA(stBk, stB.dataAddr) ⋆ EA(wrkK, wrk.dataAddr) ⋆ Rtail)
       (sliceValid_congr hblkv (by rw [List.length_append, List.length_replicate, hpL]))
       (by rw [show (56#64 : B64).toNat = 56 from rfl, List.length_append, List.length_replicate,
-        hpL]; co) (by dsimp only [Rtail] at hm6 ⊢; fperm hm6) fun m7 hm7 => ?_
+        hpL]; co) (by fperm [Rtail] hm6) fun m7 hm7 => ?_
     rw [show (56#64 : B64).toNat = 56 from rfl, show (msg.len * 8#64).toNat = msgBs.length * 8 by
         rw [BitVec.toNat_mul, hmL, show (8#64 : B64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by co)],
       List.take_append_of_le_length (by co), List.take_of_length_le (by co),
@@ -704,16 +640,16 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
         rw [List.length_append, List.length_replicate, hpL],
       List.drop_of_length_le (Nat.le_refl _), List.append_nil] at hm7
     have hbeL : (padPre ++ u64ToBEBytes (msgBs.length * 8)).length = 64 := by
-      rw [List.length_append, hpL, u64ToBEBytes_len]
+      rw [List.length_append, hpL, u64ToBEBytes_length]
     rw [hare_wp_let]; refine sha256CompressBlockExpr_wp (out0 := stBk) (init := curSt)
       (blkBs := padPre ++ u64ToBEBytes (msgBs.length * 8)) (wrk0 := wrkK) (R := Rtail) hsbL hbeL
-      hwkL (by dsimp only [Rtail] at hm7 ⊢; fperm hm7) fun wrkK' m8 hwk'L hm8 => ?_
+      hwkL (by fperm [Rtail] hm7) fun wrkK' m8 hwk'L hm8 => ?_
     rw [hshaEq] at hm8; rw [hare_wp_let]; refine hareLe32ToBe4Expr_wp (dstBs := out0)
       (srcTail := []) (st := sha256 msgBs) (R := EA(curSt.toLEBytes, stA.dataAddr) ⋆ EA(padPre ++
         u64ToBEBytes (msgBs.length * 8), blk.dataAddr) ⋆ EA(wrkK', wrk.dataAddr) ⋆ EA(workBs.drop
         192, work.dataAddr + 192#64) ⋆ EA(msgBs, msg.dataAddr) ⋆ R) hov hstBv hoGe
-      (by dsimp only [Rtail] at hm8; fperm hm8) fun m9 hm9 => ?_
-    have hcurL := sha256State_le_len curSt; have hshaL := sha256State_le_len (sha256 msgBs)
+      (by rw [List.append_nil]; fperm [Rtail] hm8) fun m9 hm9 => ?_
+    have hcurL := State.toLEBytes_length curSt; have hshaL := State.toLEBytes_length (sha256 msgBs)
     let w192 := curSt.toLEBytes ++ (sha256 msgBs).toLEBytes ++ (padPre ++ u64ToBEBytes
       (msgBs.length * 8)) ++ wrkK'
     have hw192L : w192.length = 192 := by
@@ -723,7 +659,8 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
       have hsp := eq_At_split5 (p := work.dataAddr) (e := workBs.drop 192) hcurL hshaL hbeL hwk'L
         (by have := hwv.2.2.1; rw [List.length_drop]; omega)
       dsimp only [w192]; simp only [List.append_assoc] at hsp ⊢; rw [hsp]
-      rw [hstAA', hstBA', hblkA', hwrkA'] at hm9; fperm hm9
+      rw [List.append_nil, hstAA', hstBA', hblkA', hwrkA'] at hm9
+      dsimp only [sha256Digest]; fperm hm9
     have h192F : (w192 ++ workBs.drop 192).length = workBs.length := by
       rw [List.length_append, hw192L, List.length_drop]; co
     repeat rw [hare_wp_let_pure _ rfl2]; rw [hare_wp_let]
@@ -742,21 +679,21 @@ private theorem sha256_tail_wp {Q : HPost hareCryptoRes} {A : HAbortPost} {stA s
   · rw [show (55#64 : B64).toNat = 55 from rfl, hremNat] at h56
     apply sha256StepBlockLet_wp (k := _) (stA := stA) (stB := stB) (blk := blk) (wrk := wrk)
       (curSt := baseSt) (stBk := stB2) (blkBs := blk1) (wrkK := wrk2) (R := Rtail)
-      hstAv hstBv hstB2L hblk1L hwrk2L (by dsimp only [blk1, Rtail] at hm5 ⊢; fperm hm5)
+      hstAv hstBv hstB2L hblk1L hwrk2L (by fperm [blk1, Rtail] hm5)
     intro wrk3 m7 hwrk3L st0 hm7
     obtain ⟨st3, hst3⟩ : ∃ st3, st3 = compressBytes baseSt blk1 := ⟨_, rfl⟩
     rw [show st0 = st3 from hst3.symm] at hm7
     refine hareZeroExact_wp 64 (bs := blk1) (R := EA(st3.toLEBytes, stA.dataAddr) ⋆
         EA(st3.toLEBytes, stB.dataAddr) ⋆ EA(wrk3, wrk.dataAddr) ⋆ Rtail)
-      (sliceValid_congr hblkv hblk1L.symm) hblk1L (by dsimp only [Rtail] at hm7 ⊢; fperm hm7)
+      (sliceValid_congr hblkv hblk1L.symm) hblk1L (by fperm [Rtail] hm7)
       fun m8 hm8 => ?_
     rw [show List.replicate 64 (0 : UInt8) = List.replicate 56 0 ++ List.replicate 8 0 from
       rep_add 56 8 0] at hm8
     exact finishWp st3 (List.replicate 56 0) st3.toLEBytes wrk3 m8 List.length_replicate
-      (sha256State_le_len _) hwrk3L
+      (State.toLEBytes_length _) hwrk3L
       (by rw [hst3, hbaseEq, hnblks]; dsimp only [blk1, tail]; rw [htailL]
           exact sha256_2blk_eq msgBs (by co))
-      (by dsimp only [Rtail] at hm8 ⊢; fperm hm8)
+      (by fperm [Rtail] hm8)
   · rw [show (55#64 : B64).toNat = 55 from rfl, hremNat] at hle55; rw [hare_wp_const]
     have hsplit : tail ++ [128] ++ List.replicate (63 - tail.length) 0 = (tail ++ [128] ++
         List.replicate (55 - msgBs.length % 64) 0) ++ List.replicate 8 0 := by
@@ -796,7 +733,7 @@ private theorem sha256Core_wp : ∀ args m Q A, sha256CoreSpec args m Q A → HW
       wrk.dataAddr) ⋆ EA(msgBs, msg.dataAddr) ⋆ Rw) m := by
     rw [hsp] at hm; rw [hstAA', hstBA', hblkA', hwrkA']
     dsimp only [Rw, w0, w1, w2, w3, wTail] at hm ⊢; fperm hm
-  have hH0L : H0.toLEBytes.length = 32 := sha256State_le_len H0; rw [hare_wp_let]
+  have hH0L : H0.toLEBytes.length = 32 := State.toLEBytes_length H0; rw [hare_wp_let]
   refine hareStoreConstExpr_wp (dstBs := w0) (ys := H0.toLEBytes) (R := EA(w1, stB.dataAddr) ⋆
       EA(w2, blk.dataAddr) ⋆ EA(w3, wrk.dataAddr) ⋆ EA(msgBs, msg.dataAddr) ⋆ Rw)
     (sliceValid_congr hstAv hw0L.symm) (by rw [hw0L, hH0L]; exact Nat.le_refl _) (by fperm hm1)
@@ -837,19 +774,24 @@ private theorem sha256Core_wp : ∀ args m Q A, sha256CoreSpec args m Q A → HW
       hstAv hstBv hstBkL hmBlkL hwrkKL
       (by rw [hmSplit] at hmK; dsimp only [curSt, mPre] at hmK ⊢; fperm hmK)
       fun wrkK' mK2 hwrkK'L hmK2 => ?_
-    refine hP mK2 ⟨by co, (compressBytes curSt mBlk).toLEBytes, wrkK', sha256State_le_len _,
+    refine hP mK2 ⟨by co, (compressBytes curSt mBlk).toLEBytes, wrkK', State.toLEBytes_length _,
       hwrkK'L, ?_⟩
-    have hcb : chunkBlocks (k + 1) (msgBs.take (64 * (k + 1))) = chunkBlocks k mPre ++ [mBlk] := by
-      rw [show 64 * (k + 1) = 64 * k + 64 by co, List.take_add, show k + 1 = k + mBlk.length / 64 by
-        rw [hmBlkL], chunkBlocks_append64 k mPre mBlk (List.length_take_of_le (by co)),
-        hmBlkL, Nat.div_self (by decide), chunkBlocks_exact1 mBlk hmBlkL]
-    dsimp only; rw [hcb, List.foldl_append]; simp only [List.foldl]
-    rw [hmSplit]; dsimp only [curSt] at hmK2 ⊢; fperm hmK2
+    have hcb : (chunkBlocks (k + 1) (msgBs.take (64 * (k + 1)))).foldl compressBytes H0 =
+        compressBytes curSt mBlk := by
+      rw [Crypto.HmacHkdf.chunkBlocks_foldl_eq _ H0 _
+            (by rw [List.length_take_of_le (by co)]; exact Nat.le_refl _),
+          show 64 * (k + 1) = 64 * k + 64 by co, List.take_add,
+          Crypto.HmacHkdf.compressBlocks_append k 1 H0 mPre mBlk
+            (List.length_take_of_le (by co)),
+          ← Crypto.HmacHkdf.chunkBlocks_foldl_eq k H0 mPre
+            (by rw [List.length_take_of_le (by co)]; exact Nat.le_refl _)]
+      dsimp only [Crypto.HmacHkdf.compressBlocks, curSt]
+      rw [List.take_of_length_le (Nat.le_of_eq hmBlkL)]
+    dsimp only; rw [hcb, hmSplit]; fperm hmK2
   · rw [show msg.len / 64#64 = b64 nblks from BitVec.eq_of_toNat_eq (bv64_ofNat_toNat (msg.len /
       64#64).isLt).symm]
     exact sha256_tail_wp hov hmv hwv hstAv hstBv hblkv hoGe hwGe hmL hmLeMax hstAA' hstBA' hblkA'
-      hwrkA' hw2L hstB2L hwrk2L hnblks rfl
-      (by dsimp only [Rw, wTail] at hm2; dsimp only [wTail]; fperm hm2) hQok
+      hwrkA' hw2L hstB2L hwrk2L hnblks rfl (by dsimp only at hm2; fperm [Rw, wTail] hm2) hQok
 private abbrev shaSA (p : HVal (sha256ReqTy).ptr) (vs : HVal sha256ReqTy) : MPred :=
   sliceStructAt p.addr ["out", "msg", "work"] vs
 public def sha256SliceSpec (exactOut : Bool) : FnSpec [(sha256ReqTy).ptr] hareCryptoRes
@@ -888,7 +830,7 @@ private theorem mkSha256_wp (exactOut : Bool) : ∀ args m Q A, sha256SliceSpec 
     sha256CoreSpec (.cons (.var vs.1) (.cons (.var vs.2.1) (.cons (.var vs.2.2.1) .nil)))) m := by
     intro hEx; dsimp only [Frontend.Hare.Expr.Wp, ExprList.Wp]
     refine ⟨_, A, ⟨out0, msgBs, workBs, shaSA p vs ⋆ R, hov,
-      hmv, hmnw, hwv, hwnw, by dsimp only [shaSA]; fperm hm, fun m' out' work' => ?_⟩,
+      hmv, hmnw, hwv, hwnw, by fperm [shaSA] hm, fun m' out' work' => ?_⟩,
       fun _ _ h => h, fun _ _ h => h⟩
     have hQ' := hQ m' out' work'; dsimp only [errOr] at hQ' ⊢
     rw [show (exactOut && out0.length != 32) = false by
@@ -965,7 +907,7 @@ private theorem mkEdBytes_wp (isPub : Bool) : ∀ args m Q A, edBytesSliceSpec i
     edDerivePubkeySpec in0Bs else edScalarReduceBytes in0Bs) ∧
     (edSA p vs ⋆ EA(out', vs.1.dataAddr) ⋆ EA(in0Bs, vs.2.1.dataAddr) ⋆ R) m'
   refine ⟨Pout, A, ?_, fun _ m' ⟨out', hout, hm'⟩ =>
-    retOk_wp (hQok m' out' hout (by dsimp only [edSA] at hm'; fperm hm')), fun _ _ h => h⟩
+    retOk_wp (hQok m' out' hout (by fperm [edSA] hm')), fun _ _ h => h⟩
   · have hmax : ∀ k, k ≤ 64 → k ≤ maxNativeArenaBytes := fun _ h => by
       dsimp only [maxNativeArenaBytes]; co
     have hpub : (if isPub then 32 else 64) ≤ maxNativeArenaBytes := by
@@ -976,9 +918,9 @@ private theorem mkEdBytes_wp (isPub : Bool) : ∀ args m Q A, edBytesSliceSpec i
       refine ⟨in0Bs, [], out0, edSA p vs ⋆ R, hin.symm ▸ hpub, hmax _ (Nat.zero_le _),
         hmax _ (by co), ?_, sv_len_eq hiv, rfl, sv_len_eq hov,
         fun rc outBs m' ho hrc hiff hok _ hm' => ?_⟩
-      · rw [nptr_data, nptr_data, eq_nil_At] at *; dsimp only [edSA]; fperm hm
+      · rw [nptr_data, nptr_data, eq_nil_At] at *; fperm [edSA] hm
       · have hout := hok (hiff.mpr ⟨hin, hou⟩); rw [nptr_data, nptr_data, eq_nil_At] at hm'
-        refine ⟨outBs, ?_, by dsimp only [edSA] at *; fperm hm'⟩; cases isPub <;> exact hout
+        refine ⟨outBs, ?_, by fperm [edSA] hm'⟩; cases isPub <;> exact hout
     cases isPub <;> exact hspec
 public def poly1305SliceSpec : FnSpec [(polyReqTy).ptr] hareCryptoRes :=
   fun (p, ()) m Q _ => ∃ (vs : HVal (polyReqTy)) (tag0 keyBs msgBs workBs : Bytes) (R : MPred),
@@ -1052,7 +994,7 @@ private theorem harePoly1305_wp : ∀ args m Q A, poly1305SliceSpec args m Q A �
   rw [hare_wp_let]
   refine subslice_prefix_wp (polySA p vs ⋆ EA(tag0, vs.1.dataAddr) ⋆ EA(keyBs, vs.2.1.dataAddr) ⋆
       EA(msgBs, vs.2.2.1.dataAddr) ⋆ R) 56 rfl2 rfl2 hwv hwnw hw (by decide)
-    (by dsimp only [polySA]; fperm hm) fun tw htwv _ htwA' hm0 => ?_
+    (by fperm [polySA] hm) fun tw htwv _ htwA' hm0 => ?_
   repeat rw [hare_wp_let_pure _ rfl2]
   dsimp only [Frontend.Hare.Expr.Wp, ExprList.Wp]
   let Ppoly : B64 → Mem 64 → Prop := fun _ m1 =>
@@ -1062,10 +1004,10 @@ private theorem harePoly1305_wp : ∀ args m Q A, poly1305SliceSpec args m Q A �
   refine ⟨Ppoly, A, ⟨workBs.take 56, keyBs, msgBs, polySA p vs ⋆ EA(tag0, vs.1.dataAddr) ⋆
       EA(workBs.drop 56, vs.2.2.2.1.dataAddr + 56#64) ⋆ R,
     List.length_take_of_le hw, hkv.2.2.1, hmv.2.2.1, sv_len_eq hkv, sv_len_eq hmv, by
-      simp only [nptr_data]; dsimp only [polySA] at hm0 ⊢; fperm hm0,
+      simp only [nptr_data]; fperm [polySA] hm0,
     fun rc tagOut wsTail m1 htagL hwtL hrc hiff hok hm1 => ?_⟩, fun _ m1 hm1 => ?_, fun _ _ h => h⟩
   · simp only [nptr_data] at hm1; obtain ⟨hmac, hwt⟩ := hok (hiff.mpr hk)
-    dsimp only [Ppoly, polySA]; rw [← hmac, ← hwt]; fperm hm1
+    dsimp only [Ppoly]; rw [← hmac, ← hwt]; fperm [polySA] hm1
   · have hpm56 : (poly1305_mac keyBs msgBs ++ List.replicate 40 0).length = 56 := by
       rw [List.length_append, poly1305_mac_length, List.length_replicate]
     refine hareCopy0_wp 0 16 (dstBs := tag0)
@@ -1073,7 +1015,7 @@ private theorem harePoly1305_wp : ∀ args m Q A, poly1305SliceSpec args m Q A �
       (R := polySA p vs ⋆ EA(keyBs, vs.2.1.dataAddr) ⋆ EA(msgBs, vs.2.2.1.dataAddr) ⋆
         EA(workBs.drop 56, vs.2.2.2.1.dataAddr + 56#64) ⋆ R) htv
       (sliceValid_congr htwv hpm56.symm) (by co) (by co)
-      (by dsimp only [Ppoly, polySA] at hm1 ⊢; fperm hm1) fun m2 hm2 => retOk_wp ?_
+      (by dsimp only [Ppoly] at hm1; fperm [polySA] hm1) fun m2 hm2 => retOk_wp ?_
     rw [List.take_zero, List.nil_append, Nat.zero_add, List.drop_of_length_le (by co),
       List.append_nil, List.take_append_of_le_length (Nat.le_of_eq (poly1305_mac_length _ _).symm),
       List.take_of_length_le (Nat.le_of_eq (poly1305_mac_length _ _))] at hm2
@@ -1081,8 +1023,8 @@ private theorem harePoly1305_wp : ∀ args m Q A, poly1305SliceSpec args m Q A �
     exact hare_wipe_prefix0 (zBs := poly1305_mac keyBs msgBs ++ List.replicate 40 0)
       (R := polySA p vs ⋆ EA(poly1305_mac keyBs msgBs, vs.1.dataAddr) ⋆ EA(keyBs, vs.2.1.dataAddr)
         ⋆ EA(msgBs, vs.2.2.1.dataAddr) ⋆ R)
-      hwv htwv hpm56 hw (by decide) (fun _ => htwA') (by dsimp only [polySA] at hm2 ⊢; fperm hm2)
-      fun m3 hm3 => hQok m3 _ _ rfl rfl (by dsimp only [polySA] at hm3 ⊢; fperm hm3)
+      hwv htwv hpm56 hw (by decide) (fun _ => htwA') (by fperm [polySA] hm2)
+      fun m3 hm3 => hQok m3 _ _ rfl rfl (by fperm [polySA] hm3)
 private abbrev aeadOutNeed (isSeal : Bool) (dataLen : Nat) : Nat :=
   if isSeal then dataLen + 16 else dataLen - 16
 private abbrev aeadWorkNeed (isSeal : Bool) (dataLen : Nat) : Nat :=
@@ -1207,7 +1149,7 @@ private theorem aeadCore_fin_wp (isSeal : Bool) {out ows work : HVal (.slice .u8
     exact hare_wipe_prefix0 (zBs := res.2 ++ List.replicate padN 0)
       (R := EA(kn0, knA) ⋆ EA(res.2, out.dataAddr) ⋆ EA(aadBs, aadA) ⋆ EA(dataBs, dataA) ⋆ R)
       hwv howsv howL hwGe hW64 (fun _ => howsA')
-      (by dsimp only [slots, Rw] at hm2; fperm hm2) fun m3 hm3 => by
+      (by fperm [slots, Rw] hm2) fun m3 hm3 => by
         rw [hwNeed'] at hm3
         have hQ2 := hQok m3 res.2 (List.replicate (aeadWorkNeed isSeal dataBs.length) 0 ++
           workBs.drop (aeadWorkNeed isSeal dataBs.length)) rfl rfl (by fperm hm3)
@@ -1220,18 +1162,18 @@ private theorem aeadCore_fin_wp (isSeal : Bool) {out ows work : HVal (.slice .u8
       cases isSeal <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> co
     refine hareCopy0_wp 0 oNeedN (dstBs := out0) (srcBs := res.2 ++ List.replicate padN 0)
       (R := Rw) hov (sliceValid_congr howsv howL.symm) (by co) hoFit
-      (by dsimp only [slots, Rw] at hm1' ⊢; fperm hm1') fun m2 hm2 => ?_
+      (by fperm [Rw] hm1') fun m2 hm2 => ?_
     rw [List.take_zero, List.nil_append, Nat.zero_add, List.drop_of_length_le (by co),
       List.append_nil, List.take_append_of_le_length (Nat.le_of_eq hresL.symm),
       List.take_of_length_le (Nat.le_of_eq hresL)] at hm2
-    exact retOk_wp (hwipe retOkVal m2 (by dsimp only [slots]; fperm hm2) (by rw [hT]; rfl))
+    exact retOk_wp (hwipe retOkVal m2 (by fperm [slots] hm2) (by rw [hT]; rfl))
   · have hF : res.1 = false := by
       cases h : res.1; rfl; exfalso; exact absurd (by rw [hrc, h] at heq; exact heq) (by decide)
     refine hareZeroExact_wp oNeedN (bs := out0) (R := EA(res.2 ++ List.replicate padN 0,
-        ows.dataAddr) ⋆ Rw) hov hoEq (by dsimp only [slots, Rw] at hm1' ⊢; fperm hm1')
+        ows.dataAddr) ⋆ Rw) hov hoEq (by fperm [Rw] hm1')
       (fun m2 hm2 => ?_) (by rw [← hoEq]; exact hov.2.2.1)
     rw [← hres0 hF] at hm2
-    exact retErr_wp (hwipe (retErrVal errAuthFailed) m2 (by dsimp only [slots]; fperm hm2)
+    exact retErr_wp (hwipe (retErrVal errAuthFailed) m2 (by fperm [slots] hm2)
       (by rw [hF]; rfl))
 private theorem aeadCore_tail_wp (isSeal : Bool) {kn out aad data work : HVal (.slice .u8)}
     {Q : HPost hareCryptoRes} {A : HAbortPost} {kn0 out0 aadBs dataBs workBs : Bytes} {R : MPred}
@@ -1592,7 +1534,7 @@ private theorem mkAeadAfterKey_wp (isSeed isSeal : Bool) (vs : HVal cryptoReqTy)
     exact hare_wipeKn_at (Rmid := Fbase ⋆ EA(out', vs.1.dataAddr) ⋆ EA(keyBs, vs.2.1.dataAddr) ⋆
       EA(nonceBs, vs.2.2.1.dataAddr) ⋆ EA(aadBs, vs.2.2.2.1.dataAddr) ⋆
       EA(dataBs, vs.2.2.2.2.1.dataAddr) ⋆ R) hwv hknv hkn44L hsw'L hknA' hswA (by fperm hm2)
-      fun m3 hm3 => hQ3 m3 (by dsimp only [aeadFullSlotsR, aeadPre5R]; fperm hm3)
+      fun m3 hm3 => hQ3 m3 (by fperm [aeadFullSlotsR, aeadPre5R] hm3)
   have hSeedF : (isSeed && decide (2305843009213693951 < keyBs.length)) = false := by
     cases isSeed; rfl; simp only [Bool.true_and, decide_eq_false_iff_not]
     exact Nat.not_lt.mpr (hkBound rfl)
@@ -1655,7 +1597,7 @@ private theorem mkAeadOrSeed_seed_wp (isSeal : Bool) (p : HVal (cryptoReqTy).ptr
   refine subslice_prefix_wp (preR (EA(workBs.drop 44, subWork.dataAddr) ⋆ R)) 32 rfl2 rfl2
     (bs := workBs.take 44) (sliceValid_congr hknv hw44L.symm)
     (sliceNoWrap_congr hknnw (by rw [hw44L]; exact Nat.le_refl _))
-    (by rw [hw44L]; decide) (by decide) (by dsimp only [preR, aeadPre5R] at hmkn ⊢; fperm hmkn)
+    (by rw [hw44L]; decide) (by decide) (by fperm [preR, aeadPre5R] hmkn)
     fun knKey hkkv _ hkkA' hmkn' => ?_
   dsimp only [preR, aeadPre5R] at hmkn'; rw [hare_wp_let, wp_tryProp cryptoResPart]
   dsimp only [Frontend.Hare.Expr.Wp, ExprList.Wp, unwindIfNever]
@@ -1681,12 +1623,12 @@ private theorem mkAeadOrSeed_seed_wp (isSeal : Bool) (p : HVal (cryptoReqTy).ptr
     have hkk32 : ¬ ((workBs.take 44).take 32).length < 32 := by rw [hkk32L]; decide
     by_cases hkBig : 2305843009213693951 < keyBs.length
     · simp only [errOr, hsw192, hkk32, hkBig, ↓reduceIte, Psha]
-      exact ⟨trivial, by dsimp only [preR, aeadPre5R]; fperm hmkn'⟩
+      exact ⟨trivial, by fperm [preR, aeadPre5R] hmkn'⟩
     · simp only [errOr, hsw192, hkk32, hkBig, ↓reduceIte, Psha]
       rintro rfl rfl hm1
       rw [List.drop_of_length_le (by co), List.append_nil, List.drop_drop,
         show 44 + 192 = 236 from rfl] at hm1
-      exact ⟨trivial, by dsimp only [preR, aeadPre5R]; fperm hm1⟩
+      exact ⟨trivial, by fperm [preR, aeadPre5R] hm1⟩
   · dsimp only [Psha] at hrv; by_cases hkBig : 2305843009213693951 < keyBs.length
     · simp only [hkBig, ↓reduceIte] at hrv; rcases hrv with ⟨rfl, hm1⟩
       dsimp only [cryptoResPart, ErrPartition.split, ErrInject.apply, retErrVal, List.length]
@@ -1699,8 +1641,7 @@ private theorem mkAeadOrSeed_seed_wp (isSeal : Bool) (p : HVal (cryptoReqTy).ptr
           knKey.dataAddr) from hkkA' ▸ rfl]; fperm hm1
       · have hQ2 := hQok m3 out0 (List.replicate 44 0 ++ workBs.drop 44)
         simp only [hkBig, ↓reduceIte] at hQ2
-        exact hQ2 trivial trivial (by dsimp only [preR, aeadPre5R, aeadFullSlotsR] at hm3 ⊢
-                                      fperm hm3)
+        exact hQ2 trivial trivial (by fperm [preR, aeadPre5R, aeadFullSlotsR] hm3)
     · simp only [hkBig, ↓reduceIte] at hrv; rcases hrv with ⟨rfl, hm1⟩
       dsimp only [cryptoResPart, ErrPartition.split, ValTagged.unwrap]
       let knMid := sha256Digest keyBs ++ (workBs.take 44).drop 32; rw [hkkA'] at hm1
@@ -1711,7 +1652,7 @@ private theorem mkAeadOrSeed_seed_wp (isSeal : Bool) (p : HVal (cryptoReqTy).ptr
         rw [eq_append_At kn.dataAddr (sha256Digest keyBs) ((workBs.take 44).drop 32) (by
           rw [sha256Digest_length, List.length_drop, hw44L]; decide),
           sha256Digest_length, show b64 32 = 32#64 from rfl]
-        dsimp only [preR, aeadPre5R] at hm1 ⊢; fperm hm1
+        fperm [preR, aeadPre5R] hm1
       dsimp only [preR, aeadPre5R] at hm1'
       exact mkAeadAfterKey_wp true isSeal vs kn subWork out0 keyBs nonceBs aadBs dataBs
         workBs (cryptoSA p vs) R m1 knMid (List.replicate 192 0 ++ workBs.drop 236) Q A hov hkv
@@ -1720,7 +1661,7 @@ private theorem mkAeadOrSeed_seed_wp (isSeal : Bool) (p : HVal (cryptoReqTy).ptr
           dsimp only [knMid]
           rw [List.take_append_of_le_length (Nat.le_of_eq (sha256Digest_length keyBs).symm),
             List.take_of_length_le (Nat.le_of_eq (sha256Digest_length keyBs))]; rfl)
-        rfl (by dsimp only [aeadPre5R]; fperm hm1') hQok
+        rfl (by fperm [aeadPre5R] hm1') hQok
 private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
     aeadOrSeedSliceSpec isSeed isSeal args m Q A →
     HWp(hareCryptoRes) [] Q Q A (mkAeadOrSeedBody (if isSeed then some sha256CoreSpec else none)
@@ -1756,7 +1697,7 @@ private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
     let preR : MPred → MPred := aeadPre5R (cryptoSA p vs) vs out0 keyBs nonceBs aadBs dataBs
     repeat rw [hare_wp_let_pure _ rfl2]
     rw [hare_wp_let]; refine subslice_prefix_wp (preR R) 44 rfl2 rfl2 hwv hwnw hw44 (by decide)
-      (by dsimp only [preR, aeadPre5R, cryptoSA]; fperm hm) fun kn hknv hknnw hknA' hmkn0 => ?_
+      (by fperm [preR, aeadPre5R, cryptoSA] hm) fun kn hknv hknnw hknA' hmkn0 => ?_
     rw [hare_wp_let]; refine subslice_wp rfl2 rfl2 hwv hwnw
       (by rw [bv64_ofNat_toNat (by decide), hwv.1.symm]; exact hw44)
       (by rw [hwv.1.symm]; exact Nat.le_refl _) fun subWork hswv hswnw hswA => ?_
@@ -1776,7 +1717,7 @@ private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
         ⋆ EA(dataBs, vs.2.2.2.2.1.dataAddr) ⋆ EA(workBs.drop 44, subWork.dataAddr) ⋆ R)
         (sliceValid_congr hknv hw44L.symm) hkv (by rw [hw44L]; decide)
         (by rw [hkeyCond rfl]; exact Nat.le_refl _)
-        (by dsimp only [preR, aeadPre5R] at hmkn; fperm hmkn) fun mK hmK => ?_
+        (by fperm [preR, aeadPre5R] hmkn) fun mK hmK => ?_
       rw [List.take_zero, List.nil_append, Nat.zero_add,
         List.take_of_length_le (Nat.le_of_eq (hkeyCond rfl))] at hmK
       have hknMidL : (keyBs ++ (workBs.take 44).drop 32).length = 44 := by
@@ -1787,7 +1728,7 @@ private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
         hknMidL (fun h => absurd h Bool.false_ne_true)
         (by rw [List.take_append_of_le_length (Nat.le_of_eq (hkeyCond rfl).symm),
           List.take_of_length_le (Nat.le_of_eq (hkeyCond rfl))]; rfl)
-        rfl (by dsimp only [aeadPre5R]; fperm hmK) hQok
+        rfl (by fperm [aeadPre5R] hmK) hQok
     · simp only [↓reduceIte]
       exact mkAeadOrSeed_seed_wp isSeal p vs kn subWork out0 keyBs nonceBs aadBs dataBs workBs R m Q
         A hov hkv hknw hnv hav hdv hwv hknv hknnw hswv hswnw hknA' (fun h => hswA (by co)) hnon
