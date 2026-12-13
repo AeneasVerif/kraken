@@ -86,7 +86,7 @@ public theorem countAtoms_mono_ne_zero {bs : List UInt8} {n k : Nat} (hle : k �
 public theorem countAtoms_pos_of_ne_zero {bs : List UInt8} {n : Nat}
     (hn : countAtoms bs n ≠ 0) : 1 ≤ countAtoms bs n := by
   have ⟨_, hle⟩ := countAtoms_mono_ne_zero (Nat.zero_le n) hn
-  simpa [countAtoms] using hle
+  exact hle
 
 private theorem atomAssignAux_eq {bs : List UInt8} {assign : BVExpr.Assignment} {n k j : Nat}
     (hn : countAtoms bs n ≠ 0) (hk : k < n) (hj : j < u32At bs (8 + 2 * k + 1)) :
@@ -96,8 +96,10 @@ private theorem atomAssignAux_eq {bs : List UInt8} {assign : BVExpr.Assignment} 
   | zero => omega
   | succ m ih =>
     have ⟨hm_ne, _, _⟩ := countAtoms_prev_ne_zero hn
-    unfold atomAssignAux
-    dsimp only
+    change (if countAtoms bs m ≤ countAtoms bs k + j &&
+        countAtoms bs k + j < countAtoms bs m + u32At bs (8 + 2 * m + 1) then
+        (assign.get (u32At bs (8 + 2 * m))).bv.getLsbD (countAtoms bs k + j - countAtoms bs m)
+      else atomAssignAux bs assign m (countAtoms bs k + j)) = _
     by_cases hkm : k = m
     · subst hkm
       have h1 : countAtoms bs k ≤ countAtoms bs k + j := Nat.le_add_right _ _

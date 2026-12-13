@@ -79,18 +79,9 @@ private theorem solve_hdr_so_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     ∃ F : Mem 64 → Prop,
       (bvHdrMem workBase hdr ⋆ array (t := i32) hdr.slice_off_ptr so ⋆ F) m ∧
       ∀ hdr1 m', (bvHdrMem workBase hdr1 ⋆ array (t := i32) hdr.slice_off_ptr so ⋆ F) m' →
-        (P ⋆ bvBlastMem cfg hdr1 ab so aw ht lp ⋆ R) m' := by
-  refine ⟨P ⋆ array (t := i32) (cfg.work_base + 128) ab ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-      (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-      (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-    array64 cfg.aig_ptr aw ⋆ array (t := i32) cfg.ht_ptr ht ⋆
-    array (t := i32) cfg.lits_ptr lp ⋆
-    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
-  · rw [hso, ← hwb]; unfold bvBlastMem at hm; fperm hm
-  · rw [hso, ← hwb] at hm'; unfold bvBlastMem; fperm hm'
+        (P ⋆ bvBlastMem cfg hdr1 ab so aw ht lp ⋆ R) m' :=
+  ⟨_, by rw [hso, ← hwb]; fperm [bvBlastMem] hm,
+   fun _ _ hm' => by rw [hso, ← hwb] at hm'; fperm [bvBlastMem] hm'⟩
 
 private theorem drv_storeInt_workBase_reg_fc {workPtr workBase workCap : BitVec 64} {i : Int}
     {avail padNat : Nat} {P R : Mem 64 → Prop} {m : Mem 64}
@@ -132,10 +123,7 @@ private theorem drv_blast_sep_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState
     (hwb : cfg.work_base = workBase) (hav : cfg.avail = avail)
     (hm : (P ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆ R) m) :
     (P ⋆ region workBase avail ⋆ R) m := by
-  subst hwb hav
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := by fperm hm
-  obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h1
-  fperm (sep_iff.mpr ⟨m1, m2, hu, hd, bvBlastMem_to_region hok hm1, hm2⟩)
+  subst hwb hav; sep_frame hm; exact fun _ => bvBlastMem_to_region hok
 
 private theorem drv_blast_to_coi_split_fc {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {marksPtr : BitVec 64} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
@@ -187,16 +175,10 @@ private theorem drv_kissat_post_fc {wb ds workPtr workCap : BitVec 64} {avail pa
   rw [sep_emp, hk] at hm
   have hds : ds = wb + BitVec.ofNat 64 (ds.toNat - wb.toNat) := by
     rw [← hk, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
-  have hm0 : (region ds dbs.length ⋆
-      (region wb (ds.toNat - wb.toNat) ⋆ (P ⋆ (region workPtr padNat ⋆ R)))) m :=
-    sep_mono (P := bytes ds dbs) (fun _ => bytes_to_region) (by fperm hm)
-  have hreg_ds : region ds dbs.length =
-      region (wb + BitVec.ofNat 64 (ds.toNat - wb.toNat)) dbs.length :=
-    congrArg (region · dbs.length) hds
   have hm1 : ((region wb (ds.toNat - wb.toNat) ⋆
       region (wb + BitVec.ofNat 64 (ds.toNat - wb.toNat)) dbs.length) ⋆
       region workPtr padNat ⋆ P ⋆ R) m := by
-    rw [hreg_ds] at hm0; fperm hm0
+    rw [← hds]; sep_frame hm using [@bytes_to_region]
   rw [region_merge_eq (n := avail) (by c0_grind) (by c0_grind)] at hm1
   have hm2 : ((region workPtr padNat ⋆ region (workPtr + BitVec.ofNat 64 padNat) avail) ⋆
       P ⋆ R) m := by rw [hwb] at hm1; fperm hm1
@@ -376,7 +358,7 @@ private theorem bv_solve_coi_dimacs_kissat_wp {Γ : Env} {Q : Post [i64]} {X : X
       have h0' : marksPtr = 0#64 := h0
       have hmp_nat_ := hmptr_toNat; rw [h0', BitVec.toNat_zero] at hmp_nat_; c0_grind,
     by show marksPtr.toNat + marks0.length < 2 ^ 64; c0_grind,
-    by dsimp only at hm_coi ⊢; rw [← hcfg_wb]; fperm hm_coi,
+    by rw [← hcfg_wb]; fperm hm_coi,
     fun marks1 m3 hm1_len _ hm3 => ?_⟩
   have hroot_lt_aig : ((so'.getD hdr'.root_node.toNat 0#32) >>> 1).toNat < hdr'.aig_len.toNat := by
     rw [haig_len_eq]; have hnd_ := hroot_nd; unfold NodeDenotes at hnd_

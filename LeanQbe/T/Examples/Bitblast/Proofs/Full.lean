@@ -79,7 +79,7 @@ all `noExit = true`). -/
 @[expose] public def bitblastEnv : Env := Env.ofTable bitblastSpecTable
 
 /-- Callee prefix before `bv_solve_bytes` inside `bitblastModule.fns` (`63` fns). -/
-public def bitblastPre : List Fn :=
+private def bitblastPre : List Fn :=
   Validate.fns ++ Aig.fns ++ Tseitin.fns ++ OpsCore.fns ++
     OpsShiftMul.fns ++ OpsDivCpop.fns ++ Driver.fns.take 6
 
@@ -401,11 +401,8 @@ public theorem nvMem_ok :
   have hadr : nvProgPtr + BitVec.ofNat 64 nvProgBytes.length = nvWorkPtr := by
     rw [hl_p]; rfl
   rw [hsep, hadr] at hself
-  have h1 : (bytes nvProgPtr nvProgBytes ⋆ region nvWorkPtr nvWorkCap.toNat) nvMem := by
-    rw [sep_comm] at hself ⊢
-    exact sep_mono (P := Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr))
-      (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) hself
-  simpa [Std.ExtHashMap.sep_emp] using h1
+  unfold bytes; simpa only [Std.ExtHashMap.sep_emp] using
+    sep_mono_r (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) hself
 
 /-- Concrete `Mem 64` non-vacuity witness for `bv_solve_bytes_unsat_wp` returning `20#64` on a
 1-node `BCONST false` `BVP1` program (`<= std3`). -/

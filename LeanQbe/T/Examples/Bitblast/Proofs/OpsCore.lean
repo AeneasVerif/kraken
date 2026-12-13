@@ -66,11 +66,11 @@ public abbrev deps : List SpecEntry := opsCoreAigExternSpecs
 public abbrev opsCoreOwnSpecTable : List SpecEntry := Spec.OpsCore.specs
 
 /-- Combined canonical specification table for `OpsCore.opsCoreModule`. -/
-@[expose] public def opsCoreSpecTable : List SpecEntry :=
+private def opsCoreSpecTable : List SpecEntry :=
   opsCoreOwnSpecTable ++ opsCoreAigExternSpecs
 
 /-- Canonical environment built from `opsCoreSpecTable`. -/
-@[expose] public def opsCoreEnv : Env := Env.ofTable opsCoreSpecTable
+public def opsCoreEnv : Env := Env.ofTable opsCoreSpecTable
 
 /-- Signature list of `Spec.OpsCore.specs` matches `Src.OpsCore.fns` 1-to-1. -/
 public theorem specs_sigs :
@@ -181,7 +181,7 @@ public theorem cert :
   have hSliceOk := Spec.OpsCore.has_bv_slice_ok hOwn
   have hBinBitwise := Spec.OpsCore.has_bv_blast_bin_bitwise hOwn
   have hFac := Spec.OpsCore.has_bv_full_adder_carry hOwn
-  simp only [TableImpl, Src.OpsCore.fns, Src.OpsCore.opsCoreFns,
+  dsimp only [TableImpl, Src.OpsCore.fns, Src.OpsCore.opsCoreFns,
     Src.OpsCore.ops_core_fns, Spec.OpsCore.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_slice_ok_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bv_blast_extract_wp Γ hSliceOk hLitsAlloc⟩,
@@ -203,11 +203,12 @@ public abbrev opsCore_segCert :
 private theorem opsCore_tableImpl :
     TableImpl opsCoreEnv opsCoreFns opsCoreSpecTable := by
   have hseg := cert opsCoreEnv opsCoreEnv_sat_extern opsCoreEnv_sat_own
-  simpa [TableImpl, opsCoreFns, ops_core_fns, opsCoreSpecTable, opsCoreOwnSpecTable,
-    Spec.OpsCore.specs] using hseg
+  dsimp only [TableImpl, opsCoreFns, ops_core_fns, opsCoreSpecTable, opsCoreOwnSpecTable,
+    Spec.OpsCore.specs, List.cons_append, List.nil_append] at hseg ⊢
+  exact hseg
 
 private theorem opsCore_allFns_wf : AllFns Fn.Wf opsCoreModule.fns := by
-  simp only [AllFns, opsCoreModule, opsCoreFns, ops_core_fns]
+  dsimp only [AllFns, opsCoreModule, opsCoreFns, ops_core_fns]
   exact ⟨bv_slice_ok_wf, bv_blast_extract_wf, bv_blast_append_wf, bv_blast_not_wf,
     bv_blast_bin_bitwise_wf, bv_blast_and_wf, bv_blast_or_wf, bv_blast_xor_wf,
     bv_full_adder_carry_wf, bv_blast_add_wf, bv_blast_eq_wf, bv_blast_ult_wf,

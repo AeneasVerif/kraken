@@ -77,12 +77,13 @@ private theorem retry_collapse_blast_clean {cfg : BVWorkspaceCfg} {hdr : BVHdrSt
     (hm : (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆
       region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R) m) :
     (bytes progPtr progBytes ⋆ region workBase maxBbAvail.toNat ⋆ R) m := by
-  have h1 : (region workBase bb.toNat ⋆
-      (bytes progPtr progBytes ⋆
-        region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R)) m :=
-    sep_mono (fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx) (by fperm hm)
-  rw [show workBase + bb = workBase + BitVec.ofNat 64 bb.toNat by simp] at h1
-  framecalc using h1
+  rw [show workBase + bb = workBase + BitVec.ofNat 64 bb.toNat by simp] at hm
+  have h1 : ((region workBase bb.toNat ⋆
+      region (workBase + BitVec.ofNat 64 bb.toNat) (maxBbAvail.toNat - bb.toNat)) ⋆
+      bytes progPtr progBytes ⋆ R) m := by
+    sep_frame hm; exact fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx
+  rw [region_merge_eq (n := maxBbAvail.toNat) (by c0_grind) _hmax_64] at h1
+  fperm h1
 
 private theorem retry_split_bb {progPtr workBase maxBbAvail bb : BitVec 64}
     {progBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}

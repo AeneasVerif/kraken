@@ -198,7 +198,7 @@ private theorem litToDimacs_xor1 (l : BitVec 32) :
     · rw [BitVec.eq_of_toNat_eq (by simpa using h : (l &&& 1#32).toNat = (1#32).toNat)]; decide
   rw [h1, heqb (l ^^^ 1#32), heqb l, hd]
 
-@[expose] public def clauseMaxVar (m : Nat) (cl : Std.Sat.CNF.Clause Nat) : Nat :=
+private def clauseMaxVar (m : Nat) (cl : Std.Sat.CNF.Clause Nat) : Nat :=
   List.foldl (fun m' l => max m' l.1) m cl.literals
 
 public theorem foldl_max_init {α : Type} (f : α → Nat) (xs : List α) (m0 : Nat) :
@@ -244,7 +244,7 @@ public theorem encodeDimacs_root0 (g : Aig) (marks : Array Bool) :
   simp [Std.Sat.CNF.add, Std.Sat.CNF.empty, encodeDimacsClause, Std.Sat.CNF.Clause.literals_empty,
     List.append_assoc]
 
-@[expose] public def prefixClauses (g : Aig) (marks : Array Bool) (k : Nat) :
+private def prefixClauses (g : Aig) (marks : Array Bool) (k : Nat) :
     List (Std.Sat.CNF.Clause Nat) :=
   (List.range k).flatMap fun i => if h : i < g.nodes.size then
     if marks.getD (g.A + 1 + i) false = true then
@@ -257,14 +257,14 @@ private theorem prefixClauses_succ (g : Aig) (marks : Array Bool) {k : Nat}
         gateClauses g k hk else [] := by
   unfold prefixClauses; rw [List.range_succ, List.flatMap_append]; simp [hk]
 
-@[expose] public def pass1Mv (g : Aig) (marks : Array Bool) (root : BitVec 32)
+public def pass1Mv (g : Aig) (marks : Array Bool) (root : BitVec 32)
     (k : Nat) : Nat :=
   List.foldl clauseMaxVar ((root >>> 1).toNat + 1) (prefixClauses g marks k)
-@[expose] public def pass1Nc (g : Aig) (marks : Array Bool) (k : Nat) : Nat :=
+public def pass1Nc (g : Aig) (marks : Array Bool) (k : Nat) : Nat :=
   1 + (prefixClauses g marks k).length
-@[expose] public def pass1Bytes (g : Aig) (marks : Array Bool) (k : Nat) : List UInt8 :=
+public def pass1Bytes (g : Aig) (marks : Array Bool) (k : Nat) : List UInt8 :=
   (prefixClauses g marks k).flatMap encodeDimacsClause
-@[expose] public def pass1BodyBytes (g : Aig) (marks : Array Bool) (root : BitVec 32)
+public def pass1BodyBytes (g : Aig) (marks : Array Bool) (root : BitVec 32)
     (k : Nat) : Nat :=
   (encodeDimacsClause (Std.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)])).length +
     (pass1Bytes g marks k).length
