@@ -327,7 +327,7 @@ public theorem vibesat_commit_vxg1_wp (Γ : Env)
               dsimp only [derivStepOutK, derivStepRhs, derivStepOutVars] at hStep
               obtain ⟨hOutK, hRhs, hScBnd, hPw, hVars, hXs⟩ := hStep
               have hmCurW : (wasmMemBytes memBase wmem ⋆
-                  (SearchPrepMem hp hCur ext vsCur ⋆ R)) mCur := sep_cast hmCurF (by ac_rfl)
+                  (SearchPrepMem hp hCur ext vsCur ⋆ R)) mCur := by fperm hmCurF
               have hAddr0 : stepOffAddr + BitVec.setWidth 64 (BitVec.ofNat 32 idx) * 4 =
                   memBase + BitVec.ofNat 64 (off + 4 * idx) := by
                 rw [hOff, BitVec.add_assoc]; congr 1

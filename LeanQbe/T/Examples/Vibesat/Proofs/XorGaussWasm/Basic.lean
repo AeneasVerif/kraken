@@ -408,7 +408,7 @@ private theorem bytes_split3_gen {base : BitVec 64} {bs : List UInt8} {off len :
   rw [eq_append_At base (bs.take off) _ (by simp only [List.length_append, hl1, hl2, hl3]; omega),
     hl1, eq_append_At (base + BitVec.ofNat 64 off) _ _ (by simp only [hl2, hl3]; omega),
     hl2, BitVec.add_assoc, ← BitVec.ofNat_add]
-  ac_rfl
+  sep_perm
 
 private theorem bytes_replace3_gen {base : BitVec 64} {bs ys : List UInt8} {off len : Nat}
     (hoff : off + len ≤ bs.length) (hy : ys.length = len) (hlen : bs.length ≤ 2 ^ 64) :
@@ -423,7 +423,7 @@ private theorem bytes_replace3_gen {base : BitVec 64} {bs ys : List UInt8} {off 
     eq_append_At base (bs.take off) _ (by simp only [List.length_append, hl1, hy, hl3]; omega),
     hl1, eq_append_At (base + BitVec.ofNat 64 off) _ _ (by simp only [hy, hl3]; omega),
     hy, BitVec.add_assoc, ← BitVec.ofNat_add]
-  ac_rfl
+  sep_perm
 
 private theorem ofBytes_one_uint8 (b : UInt8) :
     BitVec.ofInt 8 (Int.ofBytes [b]) = BitVec.ofNat 8 b.toNat := by
@@ -489,7 +489,7 @@ public theorem store_bytes_u8_bv {base off : BitVec 64} {bs : List UInt8}
         Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) =
       (bytes base (bs.take off.toNat ++ [UInt8.ofBitVec v] ++ bs.drop (off.toNat + 1)) ⋆ R) := by
     rw [bytes_replace3_gen (len := 1) hoff (by simp) hlen]
-    ac_rfl
+    sep_perm
   refine ⟨by simpa [BitVec.ofNat_toNat] using hok, ?_⟩
   rw [← hrep]
   simpa [BitVec.ofNat_toNat] using hst
@@ -1282,5 +1282,60 @@ public theorem xorVarsSound_of_mrkZero {F_cur : List (List Nat)} {mv : Nat}
   have hz := xorMrkSum_zero α hzero
   have h1 := hxor α hα
   cases h2 : xorEvalVars α ovs <;> simpa [hz, h2] using h1
+
+public theorem lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
+    a.toNat < b.toNat := by
+  simpa only [BitVec.ult, decide_eq_true_eq] using h
+
+public theorem le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
+    b.toNat ≤ a.toNat := by
+  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
+
+public theorem le_of_ule_true {w : Nat} {a b : BitVec w} (h : BitVec.ule a b = true) :
+    a.toNat ≤ b.toNat := by
+  simpa only [BitVec.ule, decide_eq_true_eq] using h
+
+public theorem lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
+    a.toNat < b.toNat := by
+  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
+
+private theorem hdr_load_of_wp {m : Mem 64} {addr expected : BitVec 64}
+    (hwp : wp (rs := [i64]) (fun _ _ _ _ _ _ _ => False) (fun (v, ()) _ => v = expected)
+      (fun _ _ _ _ => False) (.load i64 (.imm addr) (fun v => .ret (.var v, ()))) m) :
+    loadVal m i64 addr = some expected := by
+  rw [wp_load, Arg.val_imm] at hwp
+  rcases hwp with ⟨v, hv, hret⟩
+  rw [wp_ret] at hret; dsimp only [vals, Arg.val] at hret
+  exact hret ▸ hv
+
+public theorem hdr_load_alen (h : FullHdr) (hp : BitVec 64) :
+    loadVal (h.At hp) i64 (hp + 48#64) = some h.arena_len :=
+  hdr_load_of_wp <| by
+    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+    sym => fsteps; ftactic => rfl
+
+public theorem hdr_load_vals (h : FullHdr) (hp : BitVec 64) :
+    loadVal (h.At hp) i64 (hp + 64#64) = some h.values :=
+  hdr_load_of_wp <| by
+    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+    sym => fsteps; ftactic => rfl
+
+public theorem hdr_load_mark (h : FullHdr) (hp : BitVec 64) :
+    loadVal (h.At hp) i64 (hp + 72#64) = some h.mark :=
+  hdr_load_of_wp <| by
+    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+    sym => fsteps; ftactic => rfl
+
+public theorem hdr_load_arena (h : FullHdr) (hp : BitVec 64) :
+    loadVal (h.At hp) i64 (hp + 112#64) = some h.arena :=
+  hdr_load_of_wp <| by
+    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+    sym => fsteps; ftactic => rfl
+
+public theorem hdr_load_cv (h : FullHdr) (hp : BitVec 64) :
+    loadVal (h.At hp) i64 (hp + 776#64) = some h.cur_vars :=
+  hdr_load_of_wp <| by
+    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+    sym => fsteps; ftactic => rfl
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

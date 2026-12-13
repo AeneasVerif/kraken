@@ -770,32 +770,10 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
                 have hwlen_le : h.wlen.toNat ≤ h.wcap.toNat := hb.dense.wlen_le
                 have hwstk_lt : h.wcap.toNat < 2 ^ 30 := by
                   have := hb.dense.wcap_lt; unfold dimacsBound at this; omega
-                have hl_arena : loadVal (h.At hp) i64 (hp + 112#64) = some h.arena := by
-                  have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena)
-                      (fun _ _ _ _ => False)
-                      (.load i64 (.imm (hp + 112#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-                    have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-                    sym => fsteps; ftactic => rfl
-                  rw [wp_load, Arg.val_imm] at hwp
-                  obtain ⟨v, hv, hret⟩ := hwp
-                  rw [wp_ret] at hret
-                  dsimp only [vals, Arg.val] at hret
-                  exact hret ▸ hv
-                have hl_alen : loadVal (h.At hp) i64 (hp + 48#64) = some h.arena_len := by
-                  have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena_len)
-                      (fun _ _ _ _ => False)
-                      (.load i64 (.imm (hp + 48#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
-                    have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-                    sym => fsteps; ftactic => rfl
-                  rw [wp_load, Arg.val_imm] at hwp
-                  obtain ⟨v, hv, hret⟩ := hwp
-                  rw [wp_ret] at hret
-                  dsimp only [vals, Arg.val] at hret
-                  exact hret ▸ hv
                 have hm1_carved := hw1_m.2; dsimp only [ExportCarvedMem] at hm1_carved
                 simp only [sep_assoc] at hm1_carved
-                refine ⟨h.arena, loadVal_frame hm1_carved hl_arena, ?_⟩
-                refine ⟨h.arena_len, loadVal_frame hm1_carved hl_alen, ?_⟩
+                refine ⟨h.arena, loadVal_frame hm1_carved (hdr_load_arena h hp), ?_⟩
+                refine ⟨h.arena_len, loadVal_frame hm1_carved (hdr_load_alen h hp), ?_⟩
                 refine wp_join_group (ts := [i64, i64, i64])
                   (fun (pos, n_cls, _, ()) ml2 =>
                     ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧

@@ -62,7 +62,7 @@ private theorem src_load_vals_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.load i8 (.var (h.values + v)) k) m := by
   rw [wp_load]
   exact ⟨_, searchPrepMem_load_vals (R := wasmMemBytes memBase wmem ⋆ R) hv
-    (sep_cast hm (by ac_rfl)), hk⟩
+    (sep_cast hm (sep_assoc _ _ _)), hk⟩
 
 private theorem src_load_mrk_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp memBase : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -74,7 +74,7 @@ private theorem src_load_mrk_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (.load i8 (.var (h.mark + v)) k) m := by
   rw [wp_load]
   exact ⟨_, searchPrepMem_load_mrk (R := wasmMemBytes memBase wmem ⋆ R) hv
-    (sep_cast hm (by ac_rfl)), hk⟩
+    (sep_cast hm (sep_assoc _ _ _)), hk⟩
 
 private theorem src_store_mrk_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp memBase : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -87,21 +87,9 @@ private theorem src_store_mrk_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       wp Γ Q X k (storeMem m i8 (h.mark + v) val)) :
     wp Γ Q X (.store (t := i8) (.var val) (.var (h.mark + v)) k) m := by
   obtain ⟨hok, hst⟩ := searchPrepMem_store_mrk (R := wasmMemBytes memBase wmem ⋆ R) val hv
-    (sep_cast hm (by ac_rfl))
+    (sep_cast hm (sep_assoc _ _ _))
   rw [wp_store]
-  exact ⟨hok, hk (sep_cast hst (by ac_rfl))⟩
-
-private theorem src_lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
-
-private theorem src_le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := by
-  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
-
-private theorem src_lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
+  exact ⟨hok, hk (sep_cast hst (sep_assoc _ _ _).symm)⟩
 
 private theorem src_load_u8_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp memBase addr : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -113,7 +101,7 @@ private theorem src_load_u8_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hk : wp Γ Q X (k (BitVec.ofNat 8 (rdU8 wmem off).toNat)) m) :
     wp Γ Q X (.load i8 (.var addr) k) m := by
   have hm' : (wasmMemBytes memBase wmem ⋆
-      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := by fperm hm
   rw [wp_load]
   exact ⟨_, load_wmem_u8_at hoff hw64 haddr hm', hk⟩
 
@@ -127,7 +115,7 @@ private theorem src_load_u16_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : wp Γ Q X (k (BitVec.ofNat 16 (rdU16At wmem off).toNat)) m) :
     wp Γ Q X (.load i16 (.var addr) k) m := by
   have hm' : (wasmMemBytes memBase wmem ⋆
-      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := by fperm hm
   rw [wp_load]
   exact ⟨_, load_wmem_u16_at hoff hw64 haddr hm', hk⟩
 
@@ -141,7 +129,7 @@ private theorem src_load_u32_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : wp Γ Q X (k (rdU32At wmem off)) m) :
     wp Γ Q X (.load i32 (.var addr) k) m := by
   have hm' : (wasmMemBytes memBase wmem ⋆
-      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)) m := by fperm hm
   rw [wp_load]
   exact ⟨_, load_wmem_u32_at hoff hw64 haddr hm', hk⟩
 
@@ -302,7 +290,7 @@ public theorem vg_deriv_out_loop_wp {Γ : Env}
       t_wp_unfold
       refine ⟨fun _ => hJs () m' hm'_fold, fun hv_ult => ?_⟩
       have hv_lt_cv : v32.toNat < h.cur_vars.toNat := by
-        have hlt := src_lt_of_ule_false hv_ult
+        have hlt := lt_of_ule_false hv_ult
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide)),
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt64] at hlt
         exact hlt
@@ -325,16 +313,16 @@ public theorem vg_deriv_out_loop_wp {Γ : Env}
         t_wp_unfold
         rw [haddr_vals]
         have hld_vals := searchPrepMem_load_vals (R := wasmMemBytes memBase wmem ⋆ R) hvals_lt
-          (sep_cast hm'_fold (by ac_rfl))
+          (sep_cast hm'_fold (sep_assoc _ _ _))
         have hld_mrk := searchPrepMem_load_mrk (R := wasmMemBytes memBase wmem ⋆ R) hv64_lt
-          (sep_cast hm'_fold (by ac_rfl))
+          (sep_cast hm'_fold (sep_assoc _ _ _))
         obtain ⟨hst_ok, hst_m⟩ := searchPrepMem_store_mrk
-          (R := wasmMemBytes memBase wmem ⋆ R) 0#8 hv64_lt (sep_cast hm'_fold (by ac_rfl))
+          (R := wasmMemBytes memBase wmem ⋆ R) 0#8 hv64_lt (sep_cast hm'_fold (sep_assoc _ _ _))
         refine ⟨_, hld_vals, fun _ => hJs () m' hm'_fold, fun _ =>
           ⟨_, hld_mrk, fun _ => hJs () m' hm'_fold, fun hmrk_eq => ⟨hst_ok, ?_⟩⟩⟩
         have hmNext : (SearchPrepMem hp h ext (vs.set .mark (mrkCur.set v32.toNat 0#8)) ⋆
             wasmMemBytes memBase wmem ⋆ R) (storeMem m' i8 (h.mark + v32.setWidth 64) 0#8) := by
-          rw [hv64_nat] at hst_m; exact sep_cast hst_m (by ac_rfl)
+          rw [hv64_nat] at hst_m; exact sep_cast hst_m (sep_assoc _ _ _).symm
         have hmrk1 : mrkCur[v32.toNat]'(by omega) = 1#8 := by
           have h1 : (mrkCur[v32.toNat]'(by omega)).setWidth 32 = 1#32 := by
             have h0 : (mrkCur[(v32.setWidth 64).toNat]'hv64_lt).setWidth 32 = 1#32 :=
@@ -420,13 +408,13 @@ public theorem vg_deriv_out_loop_wp {Γ : Env}
             hmrkZero', hmrkTail', hxor', hmNext⟩
       · t_wp_unfold
         refine ⟨fun _ => ?_, fun hoi0 => hJs_3 () m' ⟨fun h => absurd h (by
-          have h0 := src_le_of_ult_false hoi0
+          have h0 := le_of_ult_false hoi0
           rw [hoi_bv, show (0#32 : BitVec 32).toNat = 0 from rfl] at h0; omega), rfl⟩⟩
         refine ⟨fun _ => hJs () m' hm'_fold, fun hgt => ?_⟩
         refine hJs_3 () m' ⟨fun _ => ?_, rfl⟩
-        exact BitVec.lt_def.mpr (src_lt_of_ule_false hgt)
+        exact BitVec.lt_def.mpr (lt_of_ule_false hgt)
     · have hoi_ge' : outK.toNat ≤ oi := by
-        have hge := src_le_of_ult_false hoi_ge
+        have hge := le_of_ult_false hoi_ge
         rw [hoi_bv] at hge; exact hge
       have hoi_eq : oi = outK.toNat := Nat.le_antisymm hoiLe hoi_ge'
       subst hoi_eq
@@ -991,7 +979,7 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
       t_wp_unfold
       refine ⟨fun _ => hJsFail () m' rfl, fun hlt_out => ?_⟩
       have hsrc_lt_out : src < nb + st := by
-        have hlt := src_lt_of_ule_false hlt_out
+        have hlt := lt_of_ule_false hlt_out
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hOutId] at hlt; exact hlt
       refine wp_join_group (fun (_ : Tup Val []) m_ => m_ = m')
         (fun _ _ m_ hmEq => ?_) (fun JsOrd hJsOrd => ?_)
@@ -1004,7 +992,7 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
         have hro_in : roOff + src + 1 ≤ wmemCur.length := by rw [hwCurLen]; omega
         t_wp_unfold
         refine ⟨_, load_wmem_u8_at (R := SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)
-            hro_in hwCur_lt64 hro_addr_eq (sep_cast hm'_fold (by ac_rfl)),
+            hro_in hwCur_lt64 hro_addr_eq (by fperm hm'_fold),
           fun _ => hJsFail () m' rfl, fun hro1 => ?_⟩
         have hro_eq1 : (rdU8 wmemCur (roOff + src)).toNat = 1 := by
           have hnat := congrArg BitVec.toNat hro1
@@ -1071,7 +1059,7 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
             cast_eq]
           refine ⟨fun hlt_nb => ?_, fun hge_nb => ?_⟩
           · have hsrc_lt_nb : src < nb := by
-              have hlt := src_lt_of_ult_true hlt_nb
+              have hlt := lt_of_ult_true hlt_nb
               rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans hsrc_lt32 (by decide)),
                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt
               exact hlt
@@ -1083,7 +1071,7 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
               (hBaseRow src hsrc_lt_nb hro_eq1_0) hpar8 hxorCur hmrkLen
               hmrkDom hmrkZeroOut hmrkTail htqLt hm'_fold hFail hCont'
           · have hnb_le_src : nb ≤ src := by
-              have hge := src_le_of_ult_false hge_nb
+              have hge := le_of_ult_false hge_nb
               rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans hsrc_lt32 (by decide)),
                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hge
               exact hge
@@ -1097,7 +1085,7 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
         refine ⟨fun _ => ?_, fun _ => hJsOrd () m' rfl⟩
         refine ⟨fun _ => hJsFail () m' rfl, fun _ => hJsOrd () m' rfl⟩
     · have hsi_ge' : nSrcs ≤ si := by
-        have hge := src_le_of_ult_false hsi_ge
+        have hge := le_of_ult_false hsi_ge
         rw [hsi_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnSrcs_lt32] at hge; exact hge
       have hsi_eq : si = nSrcs := Nat.le_antisymm hsiLe hsi_ge'
       subst hsi_eq

@@ -486,7 +486,7 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
   · intro _ hJm
     t_wp_unfold
     exact hJm (0#32, ()) m ⟨vs.tmp_lits, 0, rfl, Nat.zero_le _, rfl, fun _ h => by omega,
-      sep_cast hRestInv (by ac_rfl)⟩
+      by fperm hRestInv⟩
   · rintro Jk ⟨k32, ⟨⟩⟩ mCur ⟨tmpCur, k, rfl, hKLe, hTmpLenCur, hValsCur, hmCur⟩ hRec
     peel_blocks
     rw [hOutK32]
@@ -505,8 +505,8 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
       have hmCurW : (wasmMemBytes memBase wmem ⋆ (array (t := i32) h.tmp_lits tmpCur ⋆
           Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur :=
-        sep_cast hmCur (by ac_rfl)
+          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur := by
+        fperm hmCur
       have hkNat : (BitVec.ofNat 32 k).toNat = k := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32]
       have hMod32 : (BitVec.ofNat 32 k).toNat % 32 = k := by
@@ -527,7 +527,7 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         (R := Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
           ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
           swpSchedRegion h ⋆ wasmMemBytes memBase wmem ⋆ R)
-        (by decide) hkTmpLen (sep_cast hmCur (by ac_rfl))
+        (by decide) hkTmpLen (by fperm hmCur)
         (by dsimp only [Ty.bytes]; rfl) fun mNext hmNext => ?_
       let tmpNext := tmpCur.set k vK
       have hValsNext : ∀ j < k + 1,
@@ -549,7 +549,7 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32,
             Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]; omega)
         ⟨tmpNext, k + 1, rfl, by omega, by simp [tmpNext, hTmpLenCur], hValsNext,
-          sep_cast hmNext (by ac_rfl)⟩
+          by fperm hmNext⟩
     · have hOutK32Lt : outK < 2 ^ 32 := by omega
       have hk32 : k < 2 ^ 32 := by omega
       have hkGe : outK ≤ k := by
@@ -743,7 +743,7 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
             refine wp_call_of_spec _ _
               (prep_newClause_call_wp hAddC hxB (len := outK32) (glue := outK32) (red := false)
                 (by omega) hTakeBnd hLitsLt hNodup hEntCl
-                (R := wasmMemBytes memBase wmem ⋆ R) (sep_cast hmB (by ac_rfl)) ?_)
+                (R := wasmMemBytes memBase wmem ⋆ R) (by fperm hmB) ?_)
             intro r h' vs' m' hcfg1' hcv1' hcl1' hfl1' _ hx' hm'
             have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
               framecalc
@@ -792,7 +792,7 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
           refine wp_call_of_spec _ _
             (prep_hasTernary_call_wp hHasTern hxTmp
               (a := vsTmp.tmp_lits[0]) (b := vsTmp.tmp_lits[1]) (cl := vsTmp.tmp_lits[2]) hla
-              (R := wasmMemBytes memBase wmem ⋆ R) (sep_cast hmTmp (by ac_rfl)) ?_)
+              (R := wasmMemBytes memBase wmem ⋆ R) (by fperm hmTmp) ?_)
           intro ok
           t_wp_unfold
           exact hJs2 ok mTmp ⟨hxTmp, hmTmp⟩

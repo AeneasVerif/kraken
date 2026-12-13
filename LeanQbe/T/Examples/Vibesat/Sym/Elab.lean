@@ -19,19 +19,17 @@ namespace LeanQbe.T.Examples.Vibesat.Sym
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-public section
-
 meta section
 open Lean Elab Command
 
 /-- Elaborate a C0 translation unit into exposed `<fn>_body`, `<fn>`, `<pfx>_fns`,
 `<pfx>_module`, and `<fn>_wf` declarations. -/
-def elabVsbC0 (pfx : Name) (src : String) : CommandElabM Unit :=
+private def elabVsbC0 (pfx : Name) (src : String) : CommandElabM Unit :=
   elabC0Module (some pfx) src (forceExpose := true) (emitWf := true)
 
+public section
 elab "vsb_c0! " pfx:ident src:str : command =>
   elabVsbC0 pfx.getId src.getString
-
 end
 
 end

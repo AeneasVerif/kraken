@@ -28,38 +28,27 @@ open LeanQbe.T.Examples.Kissat.Ref
 
 /-! ## 1. Literal & `Std.Sat.CNF Nat` Equivalence Bridges -/
 
-private theorem nat_xor1_eq (l : Nat) :
-    l ^^^ 1 = if l % 2 = 0 then l + 1 else l - 1 := by
+private theorem two_mul_xor1 (k : Nat) : (2 * k) ^^^ 1 = 2 * k + 1 := by
   apply Nat.eq_of_testBit_eq; intro i
-  have h01 : l % 2 = 0 ∨ l % 2 = 1 := by omega
-  rcases h01 with h0 | h1
-  · have hl : l = 2 * (l / 2) := by omega
-    simp only [h0, ↓reduceIte]
-    rw [hl]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ i =>
-      have h1b : (1 : Nat).testBit (i + 1) = false := by
-        rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
-          have := Nat.one_le_two_pow (n := i); rw [Nat.pow_succ]; omega)]
-        rfl
-      rw [Nat.testBit_xor, h1b, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ]
-      simp [show (2 * (l / 2) + 1) / 2 = l / 2 by omega,
-        show (2 * (l / 2)) / 2 = l / 2 by omega]
-  · have hl : l = 2 * (l / 2) + 1 := by omega
-    have hne0 : l % 2 ≠ 0 := by omega
-    simp only [hne0, ↓reduceIte]
-    rw [hl, show 2 * (l / 2) + 1 - 1 = 2 * (l / 2) by omega]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ i =>
-      have h1b : (1 : Nat).testBit (i + 1) = false := by
-        rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
-          have := Nat.one_le_two_pow (n := i); rw [Nat.pow_succ]; omega)]
-        rfl
-      rw [Nat.testBit_xor, h1b, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ]
-      simp [show (2 * (l / 2) + 1) / 2 = l / 2 by omega,
-        show (2 * (l / 2)) / 2 = l / 2 by omega]
+  cases i with
+  | zero => simp [Nat.testBit_zero]
+  | succ i =>
+    have h1b : (1 : Nat).testBit (i + 1) = false := by
+      rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
+        have := Nat.one_le_two_pow (n := i); rw [Nat.pow_succ]; omega)]
+      rfl
+    rw [Nat.testBit_xor, h1b, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ]
+    simp [show (2 * k + 1) / 2 = k by omega, show (2 * k) / 2 = k by omega]
+
+public theorem nat_xor1_eq (l : Nat) :
+    l ^^^ 1 = if l % 2 = 0 then l + 1 else l - 1 := by
+  rcases (by omega : l % 2 = 0 ∨ l % 2 = 1) with h0 | h1
+  · simp only [h0, ↓reduceIte]
+    simpa [show 2 * (l / 2) = l by omega] using two_mul_xor1 (l / 2)
+  · simp only [show l % 2 ≠ 0 by omega, ↓reduceIte]
+    rw [show l = (2 * (l / 2)) ^^^ 1 by rw [two_mul_xor1]; omega,
+      Nat.xor_assoc, Nat.xor_self, Nat.xor_zero, two_mul_xor1]
+    omega
 
 public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
   rw [nat_xor1_eq]; split <;> omega

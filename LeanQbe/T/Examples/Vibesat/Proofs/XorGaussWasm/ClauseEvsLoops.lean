@@ -67,8 +67,7 @@ public theorem cevCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
   unfold SearchPrepMem
   rw [ArrSet.carve hasClauseEvsArrs preprocessArrs_has_cevArrs preprocessArrs_nodup (by decide)]
   simp only [hasClauseEvsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  sep_perm
 
 @[expose] public def CevMemInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (memBase : BitVec 64) (R : Mem 64 → Prop)
@@ -134,9 +133,9 @@ public theorem cev_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     array (t := i8) h.values vs.values ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ [.values, .arena])) vs ⋆
       swpSchedRegion h ⋆ bytes memBase w ⋆ R,
-    haOk, by dsimp only [CevMemInv, CevCarvedMem] at hm; exact sep_cast hm (by ac_rfl), hk⟩)
+    haOk, by dsimp only [CevMemInv, CevCarvedMem] at hm; fperm hm, hk⟩)
 
-private theorem cev_load_arena_step {hp memBase p : BitVec 64} {h : FullHdr}
+public theorem cev_load_arena_step {hp memBase p : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
     {m : Mem 64} {Q : BitVec 32 → Prop} (i : Nat)
     (hi : i < vs.arena.length) (hm : CevMemInv hp h ext vs memBase R w m)
@@ -146,7 +145,7 @@ private theorem cev_load_arena_step {hp memBase p : BitVec 64} {h : FullHdr}
       (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h (preprocessArrs.filter (· ∉ [.values, .arena])) vs ⋆
         swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    dsimp only [CevMemInv, CevCarvedMem] at hm; exact sep_cast hm (by ac_rfl)
+    dsimp only [CevMemInv, CevCarvedMem] at hm; fperm hm
   exact load_array_step (t := i32) h.arena i (by decide) hi hm1 (by rw [heq]; rfl) hk
 
 private theorem cev_load_values_step {hp memBase p : BitVec 64} {h : FullHdr}
@@ -159,7 +158,7 @@ private theorem cev_load_values_step {hp memBase p : BitVec 64} {h : FullHdr}
       (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h (preprocessArrs.filter (· ∉ [.values, .arena])) vs ⋆
         swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    dsimp only [CevMemInv, CevCarvedMem] at hm; exact sep_cast hm (by ac_rfl)
+    dsimp only [CevMemInv, CevCarvedMem] at hm; fperm hm
   exact load_array_step (t := i8) h.values i (by decide) hi hm1
     (by rw [heq, show i8.bytes * i = i from Nat.one_mul i]) hk
 
@@ -171,7 +170,7 @@ private theorem cev_load_wmem_u32_step {hp memBase addr : BitVec 64} {h : FullHd
     (heq : addr = memBase + BitVec.ofNat 64 off) (hk : Q (rdU32At w off)) :
     ∃ x, loadVal m i32 addr = some x ∧ Q x := by
   have hm1 : (wasmMemBytes memBase w ⋆ (CevCarvedMem hp h ext vs ⋆ R)) m := by
-    unfold wasmMemBytes; dsimp only [CevMemInv] at hm; exact sep_cast hm (by ac_rfl)
+    unfold wasmMemBytes; dsimp only [CevMemInv] at hm; fperm hm
   exact ⟨rdU32At w off, load_wmem_u32_at hoff hw64 heq hm1, hk⟩
 
 private theorem cev_store_wmem_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
@@ -183,7 +182,7 @@ private theorem cev_store_wmem_u32_step {hp memBase addr : BitVec 64} {h : FullH
     (hk : ∀ m', CevMemInv hp h ext vs memBase R (wrU32Bytes w off v) m' → Q m') :
     storeOk m i32 addr ∧ Q (storeMem m i32 addr v) := by
   have hm1 : (bytes memBase w ⋆ (CevCarvedMem hp h ext vs ⋆ R)) m := by
-    dsimp only [CevMemInv] at hm; exact sep_cast hm (by ac_rfl)
+    dsimp only [CevMemInv] at hm; fperm hm
   obtain ⟨hok, hm'⟩ := store_bytes_u32 (base := memBase) (bs := w) (off := off) v
     hoff (Nat.le_of_lt hw64) hm1
   have hwr : List.take off w ++
@@ -193,7 +192,7 @@ private theorem cev_store_wmem_u32_step {hp memBase addr : BitVec 64} {h : FullH
       List.drop (off + 4) w = wrU32Bytes w off v := rfl
   rw [hwr] at hm'
   rw [heq]
-  exact ⟨hok, hk _ (by unfold CevMemInv; exact sep_cast hm' (by ac_rfl))⟩
+  exact ⟨hok, hk _ (by unfold CevMemInv; fperm hm')⟩
 
 private theorem cev_add4_addr (a off idx : BitVec 64) :
     a + off + idx * 4#64 = a + BitVec.ofNat 64 (off.toNat + 4 * idx.toNat) := by
