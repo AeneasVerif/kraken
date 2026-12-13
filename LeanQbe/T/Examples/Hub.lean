@@ -1413,9 +1413,17 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsEnvVerify
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.SpecEnv
 public import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Layout
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.MemLemmas
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 public import LeanQbe.T.Examples.LeanKernel.Accel.Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrap
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Program
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Proofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.ProofsBase
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Spec
 public import LeanQbe.T.Examples.LeanKernel.Core.Abstract
 public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.Expr
