@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Driver
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_store_rule
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.FcFieldsExt

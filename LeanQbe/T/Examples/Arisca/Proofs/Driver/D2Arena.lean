@@ -6,9 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 public import LeanQbe.T.Examples.Arisca.Spec.Sem
-public import LeanQbe.T.Examples.Arisca.Spec.Header.Base
-public import LeanQbe.T.Examples.Arisca.Spec.Parse.Base
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Spec.Parse
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Logic.MemLemmas

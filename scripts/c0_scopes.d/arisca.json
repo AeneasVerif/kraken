@@ -27,8 +27,12 @@
   "legacy_label": "Arisca.Proof.*",
   "exempt_spec_top": [
     "Ctx",
+    "Driver",
     "HdrFrame",
     "HdrRecord",
+    "Header",
+    "Parse",
+    "Poly",
     "Ref",
     "Sem"
   ]

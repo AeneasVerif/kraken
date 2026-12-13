@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 
 /-!
 # Shared Polynomial Spec-Lifting & `PermN` Lemmas (`Arisca.Proofs.Lib.Poly`)

@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Driver
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_check_main
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_bytes
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_check_main
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena

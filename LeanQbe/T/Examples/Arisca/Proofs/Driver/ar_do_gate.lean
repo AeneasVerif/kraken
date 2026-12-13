@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_gate
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateBase
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.GatePhases
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude

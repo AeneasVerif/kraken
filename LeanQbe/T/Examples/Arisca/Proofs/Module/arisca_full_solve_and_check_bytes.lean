@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_bytes
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_aig
-public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_parse_aig
+public import LeanQbe.T.Examples.Arisca.Spec.Parse
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
