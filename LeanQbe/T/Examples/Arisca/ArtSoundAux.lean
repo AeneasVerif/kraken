@@ -11,15 +11,14 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca
 
-@[expose] public section
 
 /-- registered HA pairs are never both true -/
-def PairsOk (σ : Nat → Bool) (P : Pairs) : Prop :=
+@[expose] public def PairsOk (σ : Nat → Bool) (P : Pairs) : Prop :=
   ∀ c s, P.pt.get P.d c = some s → ¬ (σ (2 * c) = true ∧ σ (2 * s) = true)
 
 /-- `vanGo` with the `ilog` hint abstracted (keeps `ilog` away from `Nat` literal reduction,
 which is exponential on a symbolic argument). -/
-noncomputable def vanGoI (P : Pairs) (m : Nat) (I : Nat → Nat) (fuel : Nat) : Nat → Bool :=
+private noncomputable def vanGoI (P : Pairs) (m : Nat) (I : Nat → Nat) (fuel : Nat) : Nat → Bool :=
   Nat.rec (motive := fun _ => Nat → Bool) (fun _ => false)
     (fun _ ih T =>
       Bool.rec
@@ -30,7 +29,7 @@ noncomputable def vanGoI (P : Pairs) (m : Nat) (I : Nat → Nat) (fuel : Nat) : 
     fuel
 
 /-- `flipR` with the `ilog` hint abstracted. -/
-noncomputable def flipRI (M : Nat) (I : Nat → Nat) (fuel : Nat) : Nat → Poly → Poly :=
+private noncomputable def flipRI (M : Nat) (I : Nat → Nat) (fuel : Nat) : Nat → Poly → Poly :=
   Nat.rec (motive := fun _ => Nat → Poly → Poly) (fun _ R => R)
     (fun _ ih T R =>
       Bool.rec
@@ -42,7 +41,8 @@ noncomputable def flipRI (M : Nat) (I : Nat → Nat) (fuel : Nat) : Nat → Poly
     fuel
 
 /-- the row loop of `validate` -/
-noncomputable def valRows (M : Nat) (env : List (Nat × Nat)) (Q : Poly) (tab : Nat) (rows : Nat) :
+private noncomputable def valRows (M : Nat) (env : List (Nat × Nat)) (Q : Poly) (tab : Nat)
+    (rows : Nat) :
     Bool :=
   Nat.rec (motive := fun _ => Bool) true
     (fun t ih => Bool.rec false ih
@@ -50,13 +50,13 @@ noncomputable def valRows (M : Nat) (env : List (Nat × Nat)) (Q : Poly) (tab : 
     rows
 
 /-- `Σ_j 2^(j0+j) · (σ(2·net_j) ⊕ neg_j)` for out_ref words `net<<1|neg` -/
-noncomputable def outSum (w : Nat) (σ : Nat → Bool) : List Nat → Nat → BitVec w
+@[expose] public noncomputable def outSum (w : Nat) (σ : Nat → Bool) : List Nat → Nat → BitVec w
   | [], _ => 0
   | r :: rs, j =>
     BitVec.ofNat w (2 ^ j) * bv w (σ (2 * (r / 2)) ^^ (r % 2 == 1)) + outSum w σ rs (j + 1)
 
 /-- `Σ_i c_i · σ(2·x_i)`, `c_i = 2^i` except `-2^i` for the top bit `i = n-1` when signed -/
-noncomputable def inSum (w : Nat) (σ : Nat → Bool) (signed : Bool) (n : Nat) :
+@[expose] public noncomputable def inSum (w : Nat) (σ : Nat → Bool) (signed : Bool) (n : Nat) :
     List Nat → Nat → BitVec w
   | [], _ => 0
   | x :: xs, i =>
@@ -64,7 +64,7 @@ noncomputable def inSum (w : Nat) (σ : Nat → Bool) (signed : Bool) (n : Nat) 
       bv w (σ (2 * x)) + inSum w σ signed n xs (i + 1)
 
 /-- `woTerms` from a given start weight -/
-noncomputable def woFrom (M : Nat) (refs : List Nat) : Nat → List Poly :=
+private noncomputable def woFrom (M : Nat) (refs : List Nat) : Nat → List Poly :=
   List.rec (motive := fun _ => Nat → List Poly) (fun _ => [])
     (fun r _ ih j =>
       scaleP M (Nat.pow 2 j) (litP M (Nat.beq (Nat.land r 1) 1) (Nat.mul 2 (Nat.shiftRight r 1)))
@@ -72,17 +72,19 @@ noncomputable def woFrom (M : Nat) (refs : List Nat) : Nat → List Poly :=
     refs
 
 /-- `Σ c·m` over weighted terms -/
-noncomputable def wSum (w : Nat) (σ : Nat → Bool) (A : List (Nat × Nat)) : BitVec w :=
+@[expose] public noncomputable def wSum (w : Nat) (σ : Nat → Bool) (A : List (Nat × Nat))
+    : BitVec w :=
   A.foldr (fun a acc => BitVec.ofNat w a.1 * monoVal w σ a.2 + acc) 0
 
 /-- one row of `prodTerms` -/
-noncomputable def prodRow (M : Nat) (a : Nat × Nat) (tail : List Poly) (B : List (Nat × Nat)) :
+private noncomputable def prodRow (M : Nat) (a : Nat × Nat) (tail : List Poly) (B : List
+    (Nat × Nat)) :
     List Poly :=
   List.rec (motive := fun _ => List Poly) tail
     (fun b _ ih' => single M (negC M (Nat.mul a.1 b.1)) (Nat.lor a.2 b.2) :: ih') B
 
 /-- `wTerms` from a given start index -/
-noncomputable def wFrom (M : Nat) (signed : Bool) (n : Nat) (nets : List Nat) :
+private noncomputable def wFrom (M : Nat) (signed : Bool) (n : Nat) (nets : List Nat) :
     Nat → List (Nat × Nat) :=
   List.rec (motive := fun _ => Nat → List (Nat × Nat)) (fun _ => [])
     (fun x _ ih i =>
@@ -91,9 +93,8 @@ noncomputable def wFrom (M : Nat) (signed : Bool) (n : Nat) (nets : List Nat) :
         signed, Nat.pow 2 (Nat.mul 2 x)) :: ih (Nat.succ i))
     nets
 
-end
 
-public section
+section
 
 variable {w : Nat} {σ : Nat → Bool}
 
@@ -138,7 +139,7 @@ theorem vanGoI_spec (P : Pairs) (m : Nat) (I : Nat → Nat) (fuel : Nat) :
       · exact ⟨_, hp⟩
     · rw [h0] at h; exact absurd h Bool.false_ne_true
 
-theorem van_ok (P : Pairs) (h : PairsOk σ P) : VanOk w σ (van P) := by
+public theorem van_ok (P : Pairs) (h : PairsOk σ P) : VanOk w σ (van P) := by
   intro m hm
   have hm' : vanGoI P m ilog 64 (Nat.land m P.pc) = true := hm
   obtain ⟨c, hc⟩ := vanGoI_spec P m ilog 64 _ hm'
@@ -149,7 +150,7 @@ theorem van_ok (P : Pairs) (h : PairsOk σ P) : VanOk w σ (van P) := by
 
 /-! ## Flips -/
 
-theorem flipPoly_eval (M : Nat) (hM : M = 2 ^ w) (hflip : ∀ x, σ (2 * x + 1) = !σ (2 * x))
+public theorem flipPoly_eval (M : Nat) (hM : M = 2 ^ w) (hflip : ∀ x, σ (2 * x + 1) = !σ (2 * x))
     (v : Nat) :
     evalP w σ (oneSub M (single M 1 (Nat.pow 2 (Nat.add (Nat.mul 2 v) 1)))) =
       bv w (σ (Nat.mul 2 v)) := by
@@ -178,7 +179,7 @@ theorem flipRI_eval (M : Nat) (hM : M = 2 ^ w) (hflip : ∀ x, σ (2 * x + 1) = 
       rw [ih, substP_eval M hM noVan noVan_ok _ _ _ (flipPoly_eval M hM hflip _).symm]
     · rfl
 
-theorem flipR_eval (M : Nat) (hM : M = 2 ^ w) (hflip : ∀ x, σ (2 * x + 1) = !σ (2 * x))
+public theorem flipR_eval (M : Nat) (hM : M = 2 ^ w) (hflip : ∀ x, σ (2 * x + 1) = !σ (2 * x))
     (fuel T : Nat) (R : Poly) : evalP w σ (flipR M fuel T R) = evalP w σ R :=
   flipRI_eval M hM hflip ilog fuel T R
 
@@ -238,7 +239,8 @@ theorem valRows_spec (M : Nat) (env : List (Nat × Nat)) (Q : Poly) (tab rows : 
       · exact ih h t ht'
       · subst ht'; exact Nat.eq_of_beq_eq_true hb
 
-theorem validate_ok (M : Nat) (hM : M = 2 ^ w) (env : List (Nat × Nat)) (rows : Nat) (Q : Poly)
+public theorem validate_ok (M : Nat) (hM : M = 2 ^ w) (env : List (Nat × Nat)) (rows : Nat) (Q
+    : Poly)
     (tab : Nat) (h : validate M env rows Q tab = true) (t : Nat) (ht : t < rows)
     (henv : ∀ x ∈ env, x.2.testBit t = σ x.1) : evalP w σ Q = bv w (tab.testBit t) := by
   rw [validate_eq] at h
@@ -255,13 +257,14 @@ theorem validate_ok (M : Nat) (hM : M = 2 ^ w) (env : List (Nat × Nat)) (rows :
       rw [Nat.and_one_is_mod]; exact Nat.mod_two_eq_zero_or_one _
     rcases h01 with h0 | h0 <;> rw [h0] <;> rfl
 
-theorem xmask_bit (j t : Nat) (hj : j < 6) (ht : t < 64) : (xmask j).testBit t = t.testBit j := by
+public theorem xmask_bit (j t : Nat) (hj : j < 6) (ht : t < 64) :
+    (xmask j).testBit t = t.testBit j := by
   have H : ∀ j, j < 6 → ∀ t, t < 64 → (xmask j).testBit t = t.testBit j := by decide +kernel
   exact H j hj t ht
 
 /-! ## Initial polynomial -/
 
-@[grind =] theorem evalL_append (l₁ l₂ : List Poly) :
+@[grind =] public theorem evalL_append (l₁ l₂ : List Poly) :
     evalL w σ (l₁ ++ l₂) = evalL w σ l₁ + evalL w σ l₂ := by
   induction l₁ with
   | nil => grind
@@ -292,8 +295,8 @@ theorem woFrom_eval (M : Nat) (hM : M = 2 ^ w) (refs : List Nat) (j : Nat) :
     rcases Nat.mod_two_eq_zero_or_one r with h | h <;> rw [h] <;> cases σ (2 * (r / 2)) <;>
       simp [bv, e0]
 
-@[grind =] theorem wSum_nil : wSum w σ [] = 0 := rfl
-@[grind =] theorem wSum_cons (a : Nat × Nat) (A : List (Nat × Nat)) :
+@[grind =] public theorem wSum_nil : wSum w σ [] = 0 := rfl
+@[grind =] public theorem wSum_cons (a : Nat × Nat) (A : List (Nat × Nat)) :
     wSum w σ (a :: A) = BitVec.ofNat w a.1 * monoVal w σ a.2 + wSum w σ A := rfl
 
 theorem prodRow_cons (M : Nat) (a : Nat × Nat) (tail : List Poly) (b : Nat × Nat)
@@ -353,7 +356,7 @@ theorem wFrom_eval (M : Nat) (hM : M = 2 ^ w) (signed : Bool) (n : Nat) (xs : Li
         rw [negC_ofNat M _ hM]
         simp [heq]
 
-theorem initP_eval (M : Nat) (hM : M = 2 ^ w) (pr : Pairs) (hv : VanOk w σ (van pr))
+public theorem initP_eval (M : Nat) (hM : M = 2 ^ w) (pr : Pairs) (hv : VanOk w σ (van pr))
     (signed : Bool) (n : Nat) (inNet outRef : List Nat) :
     evalP w σ (initP M pr signed n inNet outRef) =
       outSum w σ outRef 0 -

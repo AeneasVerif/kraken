@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_store_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Logic.FcFieldsExt
+meta import LeanQbe.T.Logic.FcFieldsExt
 
 /-!
 # Cone Reducer Shared Invariants, Call Steps & Loop WP (`Arisca.Proofs.Driver.ConePhases`)
@@ -47,12 +49,7 @@ public theorem cone_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post 
 private theorem cone_unpack_cur {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I) m) :
     (A ⋆ C ⋆ D ⋆ (B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I)) m :=
-  sep_cast h (by ac_rfl)
-
-private theorem cone_repack_cur {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ D ⋆ (B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 /-- Bundled term-pool (`tMem`) and queue (`qMem`) backing arrays for `ar_do_cone`. -/
 public structure ConeArrs where
@@ -93,27 +90,12 @@ public abbrev ConeArrs.LenEq (a b : ConeArrs) : Prop :=
   a.bx.length = b.bx.length ∧ a.vqOff.length = b.vqOff.length ∧ a.vq.length = b.vq.length ∧
   a.vqSkip.length = b.vqSkip.length
 
-public theorem coneArrs_lenEq_refl (a : ConeArrs) : ConeArrs.LenEq a a :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+public theorem coneArrs_lenEq_refl (a : ConeArrs) : ConeArrs.LenEq a a := by
+  dsimp only [ConeArrs.LenEq]; fc_same
 
 private theorem coneArrs_lenEq_trans {a b c : ConeArrs}
-    (h1 : ConeArrs.LenEq a b) (h2 : ConeArrs.LenEq b c) : ConeArrs.LenEq a c :=
-  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1,
-   h1.2.2.2.1.trans h2.2.2.2.1, h1.2.2.2.2.1.trans h2.2.2.2.2.1,
-   h1.2.2.2.2.2.1.trans h2.2.2.2.2.2.1, h1.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.1, h1.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.trans h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    (h1 : ConeArrs.LenEq a b) (h2 : ConeArrs.LenEq b c) : ConeArrs.LenEq a c := by
+  dsimp only [ConeArrs.LenEq] at h1 h2 ⊢; fc_same
 
 public abbrev ConeArrs.CapOk (s : ArCtxState) (a : ConeArrs) : Prop :=
   s.tcap.toNat ≤ a.tm0.length ∧ s.tcap.toNat ≤ a.tm1.length ∧
@@ -789,7 +771,7 @@ private theorem cone_apply_v_wp {Γ : LeanQbe.T.Env}
       rw [show sAp.art = sV.art from rfl, show sAp.rule_off = sV.rule_off from rfl,
         show sAp.rule_n = sV.rule_n from rfl, show sAp.partner = sV.partner from rfl,
         hrsAp, hqAp, htAp]
-      exact cone_repack_cur hmAp)
+      fperm hmAp)
     (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
       hSlA hSortedA hSigA hTotA hSyA hPolyA hmA =>
       hkTrue sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
@@ -1091,7 +1073,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
           apply cone_wp_call; dsimp only [vals, Arg.val]
           refine hNW _ _ _ _ ⟨sL, artBytes, RnwL,
             by rw [hsL_art]; exact hart64, by rw [hsL_nw]; exact hnw4,
-            sep_cast hmL (by dsimp only [RnwL]; ac_rfl),
+            sep_cast hmL (by dsimp only [RnwL]; sep_perm),
             fun okV v sV mV hifV hmV => ?_⟩
           cases hokV : okV
           · rw [hokV] at hifV
@@ -1105,7 +1087,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
                 aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
               rw [hsV_eq] at hmV ⊢
-              exact sep_cast hmV (by dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf]; ac_rfl)
+              exact sep_cast hmV (by dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf]; sep_perm)
             exact hQ false sV ruleOff ruleN rsM rsL rsH rsPool aL mV
               (by rw [hsV_eq]; exact hpcL) (by rw [hsV_eq]; exact htcL)
               (by rw [hsV_eq, hsL]; exact hrsn_le) (by rw [hsV_eq, hsL]; exact hrspt_le)
@@ -1139,7 +1121,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
               dsimp only [RnwL] at hmV
               rw [cone_rbase_pos_eq (s := sL) (s' := sV) (by rw [hsV_eq])] at hmV
               rw [show sV.art = sL.art by rw [hsV_eq]]
-              exact sep_cast hmV (by dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf]; ac_rfl)
+              exact sep_cast hmV (by dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf]; sep_perm)
             change wp Γ Q X (coneAfterNwExpr cx root k i v okL J) mV
             exact cone_step_v_wp hApply hV0 hRep0 hro_len hrn_len hrsm_len hrsl_len hrsh_len
               hi_lt hip1 hpcL htcL htnL htcap30 hqcap16 hqcap32 hptL hpcap32 hnnets30 h2nnets32

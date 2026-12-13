@@ -90,26 +90,6 @@ private theorem opsCoreSpecTable_noExit : ∀ e ∈ opsCoreSpecTable, e.noExit =
       rfl
   · rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
-private theorem opsCoreAigExternSpecs_xfree : ∀ e ∈ opsCoreAigExternSpecs, e.spec.XFree := by
-  intro e he
-  simp only [opsCoreAigExternSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bvMkAndSpec_xfree
-  · exact bvAigNotSpec_xfree
-  · exact bvAigOrSpec_xfree
-  · exact bvAigXorSpec_xfree
-  · exact bvAigBeqSpec_xfree
-  · exact bvLitsAllocSpec_xfree
-
-private theorem opsCoreOwnSpecTable_xfree : ∀ e ∈ opsCoreOwnSpecTable, e.spec.XFree :=
-  Spec.OpsCore.specs_xfree
-
-private theorem opsCoreSpecTable_xfree : ∀ e ∈ opsCoreSpecTable, e.spec.XFree := by
-  intro e he
-  rcases List.mem_append.mp he with he | he
-  · exact opsCoreOwnSpecTable_xfree e he
-  · exact opsCoreAigExternSpecs_xfree e he
-
 private theorem opsCoreEnv_sat : opsCoreEnv.Sat opsCoreSpecTable :=
   Env.Sat.ofTable_self opsCoreSpecTable_nodup
 
@@ -181,30 +161,6 @@ private theorem mem_ext_has {Γ : Env} (hSat : Γ.Sat opsCoreAigExternSpecs)
     (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ opsCoreAigExternSpecs) (hx : sp.XFree) :
     Γ.Has nm sp :=
   Env.Sat.has hSat hmem hx
-
-private theorem opsCoreEnv_has_bv_mk_and :
-    opsCoreEnv.Has "bv_mk_and" bvMkAndSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvMkAndSpec_xfree
-
-private theorem opsCoreEnv_has_bv_aig_not :
-    opsCoreEnv.Has "bv_aig_not" bvAigNotSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigNotSpec_xfree
-
-private theorem opsCoreEnv_has_bv_aig_or :
-    opsCoreEnv.Has "bv_aig_or" bvAigOrSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigOrSpec_xfree
-
-private theorem opsCoreEnv_has_bv_aig_xor :
-    opsCoreEnv.Has "bv_aig_xor" bvAigXorSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigXorSpec_xfree
-
-private theorem opsCoreEnv_has_bv_aig_beq :
-    opsCoreEnv.Has "bv_aig_beq" bvAigBeqSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvAigBeqSpec_xfree
-
-private theorem opsCoreEnv_has_bv_lits_alloc :
-    opsCoreEnv.Has "bv_lits_alloc" bvLitsAllocSpec :=
-  mem_ext_has opsCoreEnv_sat_extern (by simp [opsCoreAigExternSpecs]) bvLitsAllocSpec_xfree
 
 /-- Canonical segment certificate for `Bitblast.Src.OpsCore`
 (`13` functions, `deps = opsCoreAigExternSpecs`). -/

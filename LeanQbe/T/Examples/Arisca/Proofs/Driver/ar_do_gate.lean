@@ -172,7 +172,7 @@ private theorem ar_do_gate_out_wp {Γ : LeanQbe.T.Env}
             rw [gate_fnb_pack] at hmO1'
             rw [show sO1.bind = s.bind by rw [hsO1_eq, hsO_eq],
               show sO1.rule_n = s.rule_n by rw [hsO1_eq, hsO_eq]]
-            exact sep_cast hmO1' (by ac_rfl)
+            fperm hmO1'
           have hsO1_ok : ArCtxLengthsOk sO1 := by ar_ctx_lengths
           have hblk0_l : sO1.blk0.length = 26 := rfl
           have hu32_l : sO1.u32Blk.length = 21 := rfl
@@ -196,7 +196,7 @@ private theorem ar_do_gate_out_wp {Γ : LeanQbe.T.Env}
                 (arCtxMem cx { sO1 with g_outs := sO1.g_outs.set j.toNat outj } ⋆
                   array (t := i32) s.bind bindArr ⋆
                   array (t := i32) s.rule_n ruleN ⋆ Fnb) mF := by
-              rw [hbd_eq, hrn_eq] at hmF; exact sep_cast hmF (by ac_rfl)
+              rw [hbd_eq, hrn_eq] at hmF; fperm hmF
             dsimp only [Frest, Fnb]; rw [← gate_fnb_pack] at hmF'; exact hmF'
           have hFailO2 : ∀ mF,
               (arCtxMem cx { sO1 with g_outs := sO1.g_outs.set j.toNat outj } ⋆
@@ -271,11 +271,11 @@ private theorem ar_do_gate_out_wp {Γ : LeanQbe.T.Env}
                     · ftactic => exact arCtxMem_gouts_upd sO1 hsO2_ok ‹_› ‹_›
       · intro hj_nlt
         apply_kernel_wp_change (gateOutUniqExpr cx true kraw nout nin j)
-        refine ar_do_gate_out_uniq_wp (F := bytes s.art artBytes ⋆ Frest)
-          (sep_cast hmO (by ac_rfl))
+        refine ar_do_gate_out_uniq_wp (sO := sO) (F := bytes s.art artBytes ⋆ Frest)
+          (by fperm hmO)
           (fun hmO_r => failPre sO mO (by rw [hsO_eq]; exact hrsn)
             (by rw [hsO_eq]; exact hrspt) hposO (by rw [hsO_eq]; rfl)
-            (by dsimp only [Frest] at hmO_r; exact sep_cast hmO_r (by ac_rfl)))
+            (by dsimp only [Frest] at hmO_r; fperm hmO_r))
           (fun hneU => ?_)
         have houts : ∀ q < nout.toNat,
             (sO.g_outs.getD q 0#32).toNat < s.n_nets.toNat := by
@@ -358,7 +358,7 @@ public theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
         rsM rsL rsH rsPool mC hsnC hsptC hpos hsC rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
         rfl rfl rfl rfl rfl (fun h => by cases h) (by
           dsimp only [gateBodyMem] at hmC
-          rw [gate_mem_same_rw hsC]; exact sep_cast hmC (by ac_rfl))
+          rw [gate_mem_same_rw hsC]; fperm hmC)
   let failScratch : GateFailScratch cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH
       rsPool R Q :=
@@ -367,13 +367,13 @@ public theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
         hsnC hsptC hpos hsC rfl rfl rfl hsN hsP hmN hmV rfl rfl rfl rfl rfl rfl rfl rfl
         (fun h => by cases h) (by
           dsimp only [gateBodyMem] at hmC
-          rw [gate_mem_same_rw hsC]; exact sep_cast hmC (by ac_rfl))
+          rw [gate_mem_same_rw hsC]; fperm hmC)
   unfold Func.wp ar_do_gate_body
   have hm_s : Unit → _ := fun _ => hm; clear hm
   sym => fsteps_nogrp; ftactic =>
     have hm := hm_s (); clear hm_s
     refine gate_nw_step (F := Frest) (cx := cx) hNW rfl hart64 hnw4
-      (by dsimp only [Frest, gateBodyMem]; exact sep_cast hm (by ac_rfl)) ?_ ?_
+      (by dsimp only [Frest, gateBodyMem]; fperm hm) ?_ ?_
     · intro _ m1 hm1
       apply ar_wp_jnz_false rfl
       exact failPre s m1 hrsn hrspt id rfl hm1
@@ -416,7 +416,7 @@ public theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
                             hQ ok sC rO rN pa sN sP mN mV dn gy gl gh rM rL rH rP mC h1 h2 h3
                               h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20
                               (by dsimp only [gateBodyMem] at hmC
-                                  exact sep_cast hmC (by ac_rfl)))))
+                                  fperm hmC))))
               · intro _Jni _hJni
                 clear Frest failPre failScratch hcm hQ hm1 hs1_eq hFail1
                 sym =>

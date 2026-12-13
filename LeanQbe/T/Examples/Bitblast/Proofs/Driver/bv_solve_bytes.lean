@@ -62,13 +62,13 @@ private theorem solve_hdr_only_focus4 {wb : BitVec 64} {hdr : BVHdrState}
     {A B C : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem wb hdr ⋆ A ⋆ B ⋆ C) m) :
     ∃ F : Mem 64 → Prop, (bvHdrMem wb hdr ⋆ F) m ∧
       ((bvHdrMem wb hdr ⋆ F) m → (bvHdrMem wb hdr ⋆ A ⋆ B ⋆ C) m) :=
-  ⟨A ⋆ B ⋆ C, sep_ac hm, fun hm' => sep_ac hm'⟩
+  ⟨A ⋆ B ⋆ C, (by fperm hm), fun hm' => (by fperm hm')⟩
 
 private theorem solve_hdr_only_focus3 {wb : BitVec 64} {hdr : BVHdrState}
     {A B : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem wb hdr ⋆ A ⋆ B) m) :
     ∃ F : Mem 64 → Prop, (bvHdrMem wb hdr ⋆ F) m ∧
       ((bvHdrMem wb hdr ⋆ F) m → (bvHdrMem wb hdr ⋆ A ⋆ B) m) :=
-  ⟨A ⋆ B, sep_ac hm, fun hm' => sep_ac hm'⟩
+  ⟨A ⋆ B, (by fperm hm), fun hm' => (by fperm hm')⟩
 
 private theorem solve_hdr_so_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {workBase : BitVec 64} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
@@ -89,8 +89,8 @@ private theorem solve_hdr_so_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     array (t := i32) cfg.lits_ptr lp ⋆
     region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
-  · rw [hso, ← hwb]; unfold bvBlastMem at hm; exact sep_ac hm
-  · rw [hso, ← hwb] at hm'; unfold bvBlastMem; exact sep_ac hm'
+  · rw [hso, ← hwb]; unfold bvBlastMem at hm; fperm hm
+  · rw [hso, ← hwb] at hm'; unfold bvBlastMem; fperm hm'
 
 private theorem drv_storeInt_workBase_reg_fc {workPtr workBase workCap : BitVec 64} {i : Int}
     {avail padNat : Nat} {P R : Mem 64 → Prop} {m : Mem 64}
@@ -133,9 +133,9 @@ private theorem drv_blast_sep_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState
     (hm : (P ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆ R) m) :
     (P ⋆ region workBase avail ⋆ R) m := by
   subst hwb hav
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := sep_ac hm
+  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := by fperm hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h1
-  exact sep_ac (sep_iff.mpr ⟨m1, m2, hu, hd, bvBlastMem_to_region hok hm1, hm2⟩)
+  fperm (sep_iff.mpr ⟨m1, m2, hu, hd, bvBlastMem_to_region hok hm1, hm2⟩)
 
 private theorem drv_blast_to_coi_split_fc {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {marksPtr : BitVec 64} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
@@ -155,7 +155,7 @@ private theorem drv_blast_to_coi_split_fc {cfg : BVWorkspaceCfg} {hdr : BVHdrSta
         region (marksPtr + BitVec.ofNat 64 hdr.aig_len.toNat)
           (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + hdr.aig_len.toNat)) ⋆
         (P ⋆ R)) m := by
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := sep_ac hm
+  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := by fperm hm
   obtain ⟨m1, m2, hu, hdisj, hm1, hm2⟩ := sep_iff.mp h1
   obtain ⟨marks0, hmlen, hcoi⟩ := bvBlastMem_to_coiMem hok hlen hm_fit hm1
   have h2 : (bvCoiMem cfg.work_base cfg.aig_ptr
@@ -189,19 +189,19 @@ private theorem drv_kissat_post_fc {wb ds workPtr workCap : BitVec 64} {avail pa
     rw [← hk, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
   have hm0 : (region ds dbs.length ⋆
       (region wb (ds.toNat - wb.toNat) ⋆ (P ⋆ (region workPtr padNat ⋆ R)))) m :=
-    sep_mono (P := bytes ds dbs) (fun _ => bytes_to_region) (sep_ac hm)
+    sep_mono (P := bytes ds dbs) (fun _ => bytes_to_region) (by fperm hm)
   have hreg_ds : region ds dbs.length =
       region (wb + BitVec.ofNat 64 (ds.toNat - wb.toNat)) dbs.length :=
     congrArg (region · dbs.length) hds
   have hm1 : ((region wb (ds.toNat - wb.toNat) ⋆
       region (wb + BitVec.ofNat 64 (ds.toNat - wb.toNat)) dbs.length) ⋆
       region workPtr padNat ⋆ P ⋆ R) m := by
-    rw [hreg_ds] at hm0; exact sep_ac hm0
+    rw [hreg_ds] at hm0; fperm hm0
   rw [region_merge_eq (n := avail) (by c0_grind) (by c0_grind)] at hm1
   have hm2 : ((region workPtr padNat ⋆ region (workPtr + BitVec.ofNat 64 padNat) avail) ⋆
-      P ⋆ R) m := by rw [hwb] at hm1; exact sep_ac hm1
+      P ⋆ R) m := by rw [hwb] at hm1; fperm hm1
   rw [region_merge_eq (n := workCap.toNat) (by c0_grind) (by have := workCap.isLt; c0_grind)] at hm2
-  exact sep_ac hm2
+  fperm hm2
 
 private theorem bv64_pad_eq (w : BitVec 64) :
     (((8 : BitVec 64) - (w &&& (7 : BitVec 64))) &&& (7 : BitVec 64)).toNat =
@@ -376,7 +376,7 @@ private theorem bv_solve_coi_dimacs_kissat_wp {Γ : Env} {Q : Post [i64]} {X : X
       have h0' : marksPtr = 0#64 := h0
       have hmp_nat_ := hmptr_toNat; rw [h0', BitVec.toNat_zero] at hmp_nat_; c0_grind,
     by show marksPtr.toNat + marks0.length < 2 ^ 64; c0_grind,
-    by dsimp only at hm_coi ⊢; rw [← hcfg_wb]; exact sep_ac hm_coi,
+    by dsimp only at hm_coi ⊢; rw [← hcfg_wb]; fperm hm_coi,
     fun marks1 m3 hm1_len _ hm3 => ?_⟩
   have hroot_lt_aig : ((so'.getD hdr'.root_node.toNat 0#32) >>> 1).toNat < hdr'.aig_len.toNat := by
     rw [haig_len_eq]; have hnd_ := hroot_nd; unfold NodeDenotes at hnd_
@@ -568,7 +568,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind : avail < 2 ^ 64)]
                     refine ⟨progBytes, vars, cwords, nodes, prog, region workPtr padNat ⋆ R,
                       rfl, hp, hprog_fit, by rw [hav64]; exact hwb_avail_fit,
-                      by rw [hav64]; exact sep_ac hm_pad, drv_split_init ?_ ?_⟩
+                      by rw [hav64]; fperm hm_pad, drv_split_init ?_ ?_⟩
                     · intro cfg hdr ab so aw ht lp m1 hcfg_wb hcfg_av hoom1 hinv1 hm1
                       have hcfg_wb' : cfg.work_base = workBase := hcfg_wb
                       have hcfg_av' : cfg.avail = avail := by
@@ -764,7 +764,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                             | contradiction
                             | exact hQ.val 0#64 _
                                 (drv_storeInt_workBase_reg_fc rfl hav_8 hwb_avail_fit
-                                  (by c0_grind) rfl (sep_ac hm_pad))
+                                  (by c0_grind) rfl (by fperm hm_pad))
                                 (fun h => absurd h (by decide))
                                 fun htu => by
                                   rw [hav64] at hnf; exact absurd htu.2.2.2.2.2.2.2.1 hnf
@@ -772,7 +772,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                     have hr_f : r = false := by cases r <;> first | rfl | contradiction
                     exact hQ.val 0#64 _
                       (drv_storeInt_workBase_reg_fc rfl hav_8 hwb_avail_fit (by c0_grind) rfl
-                        (sep_ac hm_pad))
+                        (by fperm hm_pad))
                       (fun h => absurd h (by decide)) fun htu => by
                         have htrue : false = true :=
                           (hr_f ▸ hr).mpr ⟨hpptr, htu.2.2.2.1, htu.2.2.2.2.2.2.1⟩

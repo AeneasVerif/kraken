@@ -228,7 +228,7 @@ private theorem apply_post_vq_wp (Γ : T.Env)
         have hback := htqBack1 s' pool' qm' qs' ql' qh' bxL vqOff' vq' vqSkip'
           htm' hts' htl' hth' hpool' hqm' hqs' hql' hqh' hix' hix2' hbx' hvqo' hvq'' hvqs'
           lpool lqm lqs lql lqh rfl rfl rfl rfl
-        rw [hback]; ac_rfl }
+        rw [hback]; sep_perm }
   exact apply_outer_loop_wp (iEnd := iEnd) (qEnd := qEnd) Γ hMhas hMun hCmul hMerge hFocTQ1 hCtx
     hmV hOk
 
@@ -549,7 +549,7 @@ public theorem ar_apply_wp (Γ : T.Env)
         array64 (cx + 408#64) s.pool ⋆ array64 (cx + 424#64) [s.ptop, s.pcap, s.qm, s.qs,
           s.ql, s.qh, s.ix, s.ix2, s.bx, s.vq_off, s.vq, s.vq_skip, s.rm, s.rm2, s.rl, s.rh,
           s.rl2, s.rh2, s.rpool, s.rpcap, s.cur_rm, s.cur_rl, s.cur_rh, s.cur_rp] ⋆ R_u) m1 := by
-        dsimp only [R_u]; exact sep_cast hm1_tbl (by ac_rfl)
+        dsimp only [R_u]; fperm hm1_tbl
       clear hm1_tbl
       have htm_len2 := hhtm_len2
       sym =>

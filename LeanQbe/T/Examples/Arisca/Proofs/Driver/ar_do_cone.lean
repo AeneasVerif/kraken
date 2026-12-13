@@ -121,7 +121,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
     rw [cone_rbase_pos_eq (s := s) (s' := sC) hsC] at hmC
     rw [show sC.art = s.art by rw [hsC]]
     dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hmC
-    exact sep_cast hmC (by ac_rfl)
+    fperm hmC
   have hFailPos : ∀ (sC : ArCtxState) (mC : Mem 64),
       sC = { s with pos := sC.pos } →
       (s.pos.toNat ≤ s.nw.toNat → sC.pos.toNat ≤ s.nw.toNat) →
@@ -137,7 +137,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
   dsimp only
   apply cone_wp_call; dsimp only [vals, Arg.val]
   refine hNW _ _ _ _ ⟨s, artBytes, Rbase, hart64, hnw4,
-    by dsimp only [Rbase, ConeArrs.tMemOf, ConeArrs.qMemOf]; exact sep_cast hm (by ac_rfl),
+    by dsimp only [Rbase, ConeArrs.tMemOf, ConeArrs.qMemOf]; fperm hm,
     fun ok1 root s1 m1 hif1 hm1 => ?_⟩
   cases hok1 : ok1
   · rw [hok1] at hif1
@@ -242,7 +242,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
                 cone_qMem_eq (s := s2) (s' := s) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s])
                   (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s])
                   (by rw [hs2_s]) (by rw [hs2_s])]
-              exact sep_cast (hfail2_orig ()) (by ac_rfl)
+              exact sep_cast (hfail2_orig ()) (by sep_perm)
             have hValRep2 : ∀ σ, Valid σ →
                 RulesRep s2.modW σ s2 ruleOff ruleN rsM rsL rsH rsPool := fun σ hV => by
               rw [show s2.modW = s.modW by rw [hs2_s]; rfl]
@@ -281,7 +281,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
               dsimp only [Rload] at hm3
               rw [← show s3.partner = s.partner by rw [hs3_s], ← hq3,
                 ← show s3.art = s.art by rw [hs3_s]] at hm3
-              exact sep_cast hm3 (by ac_rfl)
+              fperm hm3
             cases hokL_b : okL
             · apply ar_wp_jnz_false rfl
               let a3 : ConeArrs := ⟨tm0_3, tm1_3, ts0_3, tl0_3, th0_3, ts1_3, tl1_3, th1_3,

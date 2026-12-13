@@ -129,15 +129,6 @@ private theorem opsShiftMulFns_nodup : (opsShiftMulModule.fns.map Fn.name).Nodup
   simp only [Module.checkAcyclic, Bool.and_eq_true] at hchk
   exact (List.nodup_append.mp (Module.namesNodup_of_checkNamesNodup hchk.1)).1
 
-/-- Row-lookup helper into the closed `20`-row `opsShiftMulEnv`. -/
-private theorem opsShiftMulEnv_row_at (i : Nat) (e : SpecEntry)
-    (hi : opsShiftMulSpecTable[i]? = some e := by rfl)
-    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
-      intro _ _ _ _ h; exact h) :
-    ∀ xs m Q X, e.spec xs m Q X → opsShiftMulEnv e.name e.as e.rs xs m Q X :=
-  fun xs m Q X h =>
-    Env.ofTable_of_mem (List.mem_of_getElem? hi) opsShiftMulSpecTable_nodup (hno xs m Q X h)
-
 /-- All `12` C0 functions of `opsShiftMulModule` implement `opsShiftMulSpecTable`. -/
 private theorem opsShiftMul_tableImpl :
     TableImpl opsShiftMulEnv opsShiftMulModule.fns opsShiftMulSpecTable := by
@@ -235,7 +226,7 @@ public theorem nvSmMem_ok :
     change Eq ((nvSmB0 ++ (nvSmB1 ++ (nvSmB2 ++ (nvSmB3 ++ nvSmB4)))).At nvSmH) nvSmMem
       at hself
     rw [hs0, hs1, hs2, hs3] at hself
-    exact sep_ac hself
+    fperm hself
   have hhdr : ∀ m, (Eq (nvSmB0.At nvSmH) ⋆ Eq (nvSmB1.At (nvSmH + 80))) m →
       bvHdrMem nvSmH nvSmHdr m := fun m h =>
     sep_mono2 (fun _ e => e ▸ array64_bytes nvSmH nvSmHdr.u64s (by decide))
@@ -253,7 +244,7 @@ public theorem nvSmMem_ok :
   have hm' : (bvHdrMem nvSmH nvSmHdr ⋆ array64 nvSmHdr.aig_ptr nvSmAw ⋆
       array (t := i32) nvSmHdr.ht_ptr nvSmHt ⋆ array (t := i32) nvSmHdr.lits_ptr nvSmLp) nvSmMem :=
     sep_mono2 (sep_mono2 (sep_mono2 hhdr haig) hht) hlp nvSmMem hm
-  exact sep_ac ((congrFun (Std.ExtHashMap.sep_emp _).symm nvSmMem).mp hm')
+  fperm hm'
 
 private theorem nvSm_pureOp_witness (i : Nat) (name : String) (as : List Ty) (spec : Spec as [i32])
     (body : Func as [i32])
@@ -279,7 +270,7 @@ private theorem nvSm_pureOp_witness (i : Nat) (name : String) (as : List Ty) (sp
   rw [heq]
   refine ⟨nvSmHdr, nvSmLp, array64 nvSmHdr.aig_ptr nvSmAw ⋆
       array (t := i32) nvSmHdr.ht_ptr nvSmHt ⋆ (emp : Mem 64 → Prop),
-    by simp [nvSmLp, nvSmHdr], sep_ac nvSmMem_ok,
+    by simp [nvSmLp, nvSmHdr], (by fperm nvSmMem_ok),
     fun ret hdr' lp' m' hfr _ hlen _ hgood _ hm' => ?_⟩
   obtain ⟨hoom', hret, hlen', hbits⟩ := hgood hok
   have hl0 : nvSmLp.length = 16 := by simp [nvSmLp]
@@ -302,7 +293,7 @@ public theorem nv_bv_copy_lits :
   have hl0 : nvSmLp.length = 16 := by simp [nvSmLp]
   refine ⟨nvSmHdr, nvSmLp, array64 nvSmHdr.aig_ptr nvSmAw ⋆
       array (t := i32) nvSmHdr.ht_ptr nvSmHt ⋆ (emp : Mem 64 → Prop),
-    by decide, by decide, by decide, Or.inr (by decide), sep_ac nvSmMem_ok,
+    by decide, by decide, by decide, Or.inr (by decide), (by fperm nvSmMem_ok),
     fun lp' m' hlen _ hcopy hm' => ?_⟩
   have h4 := hcopy 0 (by decide)
   have h5 := hcopy 1 (by decide)

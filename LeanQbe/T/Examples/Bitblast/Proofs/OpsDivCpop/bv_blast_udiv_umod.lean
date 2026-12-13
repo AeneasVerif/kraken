@@ -42,7 +42,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! udivLoopsSub from bv_blast_udiv_umod_body at
+private c0_subexpr! udivLoopsSub from bv_blast_udiv_umod_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -51,7 +51,7 @@ c0_subexpr! udivLoopsSub from bv_blast_udiv_umod_body at
    callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, group]
 
-c0_subexpr! udivMainSub from bv_blast_udiv_umod_body at
+private c0_subexpr! udivMainSub from bv_blast_udiv_umod_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -61,7 +61,7 @@ c0_subexpr! udivMainSub from bv_blast_udiv_umod_body at
    letSkip 1, loadSkip 1,
    body 0, letSkip 1, jnzF, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF, group]
 
-c0_subexpr! udivSubIteSub from bv_blast_udiv_umod_body at
+private c0_subexpr! udivSubIteSub from bv_blast_udiv_umod_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -73,7 +73,7 @@ c0_subexpr! udivSubIteSub from bv_blast_udiv_umod_body at
    body 0, letSkip 1, jnzT, letSkip 9, loadSkip 1, storeSkip 1,
    body 0, letSkip 1, jnzF]
 
-c0_subexpr! udivShiftQSub from bv_blast_udiv_umod_body at
+private c0_subexpr! udivShiftQSub from bv_blast_udiv_umod_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -86,7 +86,7 @@ c0_subexpr! udivShiftQSub from bv_blast_udiv_umod_body at
    body 0, letSkip 1, jnzF, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, letSkip 1, group]
 
-c0_subexpr! udivTailSub from bv_blast_udiv_umod_body at
+private c0_subexpr! udivTailSub from bv_blast_udiv_umod_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -315,7 +315,7 @@ private theorem udiv_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               hkz_len hkz_pres hkz_z (by
                 rename_i pk pk_h _ hm_st
                 rw [pk_h] at hm_st
-                exact sep_cast hm_st (by ac_rfl)))
+                fperm hm_st))
       · ftactic =>
           have hkz_eq : kz = w.toNat := by c0_grind
           subst hkz_eq
@@ -406,7 +406,7 @@ private theorem udiv_shift_q_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 have hsubq : q_off.toNat + kq - 1 = q_off.toNat + (kq - 1) := by c0_grind
                 rw [getElem_eq_getD lpq 0#32, hsubq] at pk_h
                 rw [pk_h] at hm_st
-                exact sep_cast hm_st (by ac_rfl)))
+                fperm hm_st))
       · ftactic =>
           simp only [BitVec.reduceToNat] at hc
           have hkq0 : kq = 0 := by c0_grind
@@ -418,7 +418,7 @@ private theorem udiv_shift_q_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           exact hJs_next lpq _ hq0_lt hq_len hq_pres hq_sh (by
             rename_i pk pk_h _ hm_st
             rw [pk_h] at hm_st
-            exact sep_cast hm_st (by ac_rfl))
+            fperm hm_st)
 
 private theorem udiv_sub_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hrel : Γ.Has "bv_lits_release" bvLitsReleaseSpec)
@@ -665,7 +665,7 @@ private theorem udiv_main_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       have hsubr : r_off.toNat + k - 1 = r_off.toNat + (k - 1) := by c0_grind
                       rw [getElem_eq_getD lpr 0#32, hsubr] at pk_h
                       rw [pk_h] at hm_st
-                      exact sep_cast hm_st (by ac_rfl)))
+                      fperm hm_st))
             · ftactic =>
                 have hkw : k = w.toNat := by c0_grind
                 subst hkw
@@ -755,7 +755,7 @@ private theorem udiv_loops_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             hz_len hz_pres hqz hrz (by
               rename_i pk1 pk1_h _ _ _ pk2 pk2_h _ hm_st
               rw [pk2_h, pk1_h] at hm_st
-              exact sep_cast hm_st (by ac_rfl)))
+              fperm hm_st))
     · ftactic =>
         have hz_eq : idx = w.toNat := by c0_grind
         subst hz_eq
@@ -812,7 +812,7 @@ public theorem bv_blast_udiv_umod_wp (Γ : Env)
         exact udiv_oom_ret_q hQ (Modifies.set_oom _ hdr0 1#32) (Aig.extends_rfl g0) (by simp)
           { hinv0 with } rfl (fun _ _ => rfl) (by simp) rfl
           (fun h0 h1 h2 h3 h4 _ _ _ => hbad.elim (fun hne => hne h0)
-            (fun hnot => hnot ⟨h1, h2, h3, h4⟩)) (sep_cast ‹_› (by ac_rfl))) ?_
+            (fun hnot => hnot ⟨h1, h2, h3, h4⟩)) (by fperm)) ?_
   intro J hJ
   sym =>
     fsteps_nogrp

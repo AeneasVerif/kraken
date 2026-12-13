@@ -124,7 +124,7 @@ public theorem ar_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs}
     wp Γ Q X (.jnz c t f) m :=
   ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
 
-public theorem ar_wp_jnz_bool {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem ar_wp_jnz_bool {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {t f : Expr Val Cont rs} {m : Mem 64} (ok : Bool)
     (hF : ok = false → wp Γ Q X f m) (hT : ok = true → wp Γ Q X t m) :
     wp Γ Q X (.jnz (Arg.var ok) t f) m := by
@@ -299,7 +299,7 @@ public theorem arCtxMem_iff_tables {cx : BitVec 64} {s : ArCtxState} {R : Mem 64
   unfold arCtxMem; rw [sep_pure_l]
   refine and_congr_right fun _ => ?_
   dsimp only [arCtxTree, SepTree.eval, arCtxTablesMem, arCtxNonTablesEval]
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => (by fperm hm), fun hm => (by fperm hm)⟩
 
 /-- The `8` embedded gate-validation arrays of `ArCtx` (`g_lmask`, `g_tin`, `g_tto`, `g_outs`,
 `g_innet`, `g_inneg`, `g_lnode`, `g_vs`). -/
@@ -326,7 +326,7 @@ public theorem arCtxMem_iff_gate {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 �
   unfold arCtxMem; rw [sep_pure_l]
   refine and_congr_right fun _ => ?_
   dsimp only [arCtxTree, SepTree.eval, arCtxGateMem, arCtxNonGateEval]
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => (by fperm hm), fun hm => (by fperm hm)⟩
 
 public theorem arCtxMem_iff_gate_upd {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
     {R : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')
@@ -496,7 +496,7 @@ public theorem wp_assert_mem {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {
     (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m :=
   hk hP
 
-public theorem ar_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
+private theorem ar_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
     {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
     (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
     wp Γ Q X (.call f args k) m :=

@@ -65,7 +65,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
   have hm_arr : (arCtxMem cx s ⋆ (array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
       array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstPool0 ⋆
       array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆ restT ⋆ R)) m := by
-    rw [hm_split] at hm; exact sep_cast hm (by ac_rfl)
+    rw [hm_split] at hm; fperm hm
   clear hm
   rw [arCtxMem_iff_tables] at hm_arr
   obtain ⟨hl_s, hm_tbl⟩ := hm_arr

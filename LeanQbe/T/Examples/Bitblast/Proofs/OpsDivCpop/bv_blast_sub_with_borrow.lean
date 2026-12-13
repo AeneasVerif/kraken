@@ -229,7 +229,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
             exfalso; rcases hfail with hne | hbad
             · exact hne h0
             · exact hbad ⟨hlcap0, hlptr, ha, hb, ho⟩)
-          (fun _ => rfl) (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))
+          (fun _ => rfl) (fun h => by simp at h) (by fperm)
   · intro J hJ
     sym =>
       fsteps_nogrp
@@ -359,7 +359,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                                         array (t := i32) hdr3.lits_ptr lp2 ⋆ R) m_st := by
                                       change pk = lp2 at pk_h
                                       rw [pk_h] at hm_st
-                                      exact sep_cast hm_st (by ac_rfl)
+                                      fperm hm_st
                                     clear hm3 hm_st hpk pk_h pk
                                     have haig23 := aigLen_le_of_inv_le hinv2 hinv3 hg23
                                     refine aigBin_step hΓ_and (lp := lp2) (R := R) hinv3 ho3

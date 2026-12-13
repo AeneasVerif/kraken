@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Arisca.Build.CertCommon
 public import LeanQbe.T.Examples.Arisca.Proofs.Full
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.AC
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free End-to-End Composition Bridge for ARiSCA (`Arisca.Proofs.CertBridge`)
@@ -109,13 +111,13 @@ private theorem ariscaNvPayload_sep :
   have h0 : (Eq ((List.replicate 0x1000 (0 : UInt8)).At ariscaNvWorkPtr) ⋆
       (Eq (nvAigBytes.At ariscaNvAigPtr) ⋆ Eq (nvArtBytes.At ariscaNvArtPtr)))
       (ariscaNvPayload.At 0x1000#64) :=
-    sep_cast hself (by ac_rfl)
+    by fperm hself
   have h1 := sep_mono (P := Eq ((List.replicate 0x1000 (0 : UInt8)).At ariscaNvWorkPtr))
     (P' := region ariscaNvWorkPtr ariscaNvWorkCap.toNat)
     (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) h0
   have h2 : (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes ⋆
       region ariscaNvWorkPtr ariscaNvWorkCap.toNat) (ariscaNvPayload.At 0x1000#64) :=
-    sep_cast h1 (by ac_rfl)
+    by fperm h1
   simpa [sep_emp] using h2
 
 /-! ## 3. Arch-Agnostic End-to-End `BenchAbi` Soundness & Non-Vacuity Combinators -/

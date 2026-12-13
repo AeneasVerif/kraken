@@ -57,38 +57,29 @@ open LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 @[expose] public def baNativeEnv : Env :=
   Env.ofTable baNativeSpecTable
 
-private theorem baNativeSpecTable_length : baNativeSpecTable.length = 116 := rfl
+private theorem baHostMod_names_disj :
+    baHostMod.fns.all
+      (fun f => f.name != "bv_solve_bytes_arisca_native" &&
+        f.name != "arisca_wasm_solve_aig") = true := by
+  decide
 
 public theorem baNativeSpecTable_nodup : (baNativeSpecTable.map SpecEntry.name).Nodup := by
-  show ([ "ar_rd32", "ar_next_word", "ar_aalloc", "u64_mul128", "ar_cmul", "ar_cadd", "ar_csub",
-    "ar_cneg", "ar_cfrom_small", "ar_cpow2", "ar_pnum", "ar_pch", "ar_pvarint", "ar_parse_aig",
-    "ar_parse_art_header_and_tables", "ar_mcmp", "ar_mhas_from", "ar_sigbit", "ar_msig",
-    "ar_mvanish", "ar_munion", "ar_compact", "ar_sort_combine", "ar_gallop", "ar_merge_products",
-    "ar_apply", "ar_add_q", "ar_build_sp0", "ar_load_rule", "ar_store_rule", "ar_build_R",
-    "ar_ttsim", "ar_dzero", "ar_dlit", "ar_dmul", "ar_daxpy", "ar_dcanon", "ar_install_rule",
-    "ar_mask6", "ar_do_gate", "ar_do_cone", "ar_setup_dynamic", "arisca_check_aig",
-    "ar_check_main", "arisca_check_bytes", "arisca_full_solve_and_check_aig",
-    "arisca_full_solve_and_check_bytes",
-    "bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate",
-    "bv_hash_pair", "bv_aig_init", "bv_mk_and", "bv_aig_not", "bv_aig_or", "bv_aig_xor",
-    "bv_aig_beq", "bv_aig_ite", "bv_lits_mark", "bv_lits_release", "bv_lits_alloc",
-    "bv_coi_mark", "bv_dec_len", "bv_lit_bytes", "bv_write_dec", "bv_write_lit",
-    "bv_write_dimacs_hdr", "bv_write_clause_end", "bv_dimacs_write",
-    "bv_slice_ok", "bv_blast_extract", "bv_blast_append", "bv_blast_not",
-    "bv_blast_bin_bitwise", "bv_blast_and", "bv_blast_or", "bv_blast_xor",
-    "bv_full_adder_carry", "bv_blast_add", "bv_blast_eq", "bv_blast_ult", "bv_blast_get_lsb_d",
-    "bv_copy_lits", "bv_blast_replicate", "bv_blast_rotl", "bv_blast_rotr",
-    "bv_blast_ashrc", "bv_blast_reverse", "bv_blast_shift_var", "bv_blast_shl",
-    "bv_blast_ushr", "bv_blast_ashr", "bv_blast_mul", "bv_blast_clz",
-    "bv_blast_ite_into", "bv_blast_ite_slice", "bv_blast_sub_with_borrow",
-    "bv_blast_udiv_umod", "bv_blast_udiv", "bv_blast_umod", "bv_blast_add_into",
-    "bv_blast_cpop_layer", "bv_blast_cpop",
-    "bv_eval_ops_core", "bv_eval_ops_shift_mul", "bv_eval_ops_div_cpop",
-    "bv_eval_node", "bv_eval_program", "bv_init_workspace",
-    "bv_check_miter_root", "bv_eval_miter_with_retry", "bv_fill_miter_olit",
-    "bv_solve_bytes_arisca", "bv_solve_bytes_arisca_native",
-    "arisca_wasm_solve_aig" ] : List String).Nodup
-  decide
+  have h115 := baFullSpecTable_nodup
+  have hsp : baFullSpecTable = baFullSpecTable.take 114 ++ [fullSpecTable[47]'(by decide)] := rfl
+  rw [hsp, List.map_append] at h115
+  obtain ⟨hnd114, hnd1, hdisj⟩ := List.nodup_append.mp h115
+  have hfn_names : (baFullSpecTable.take 114).map SpecEntry.name = baHostMod.fns.map Fn.name := by
+    decide
+  have hnot114 : "bv_solve_bytes_arisca_native" ∉
+      (baFullSpecTable.take 114).map SpecEntry.name := by
+    rw [hfn_names, List.mem_map]; rintro ⟨f, hf, hnm⟩
+    have hb := List.all_eq_true.mp baHostMod_names_disj f hf
+    simp [hnm] at hb
+  simp only [baNativeSpecTable, List.map_append, List.map_cons, List.map_nil]
+  refine List.nodup_append.mpr ⟨hnd114, List.nodup_cons.mpr ⟨by decide, hnd1⟩, fun a ha b hb => ?_⟩
+  rcases List.mem_cons.mp hb with rfl | hb47
+  · rintro rfl; exact hnot114 ha
+  · exact hdisj a ha b hb47
 
 private theorem baNativeSpecTable_noExit : ∀ e ∈ baNativeSpecTable, e.noExit = true := by
   intro e he
@@ -118,20 +109,13 @@ private theorem baFullEnv_le_baNativeEnv : baFullEnv.le baNativeEnv :=
 
 public theorem baNativeEnv_row_at (i : Nat) (e : SpecEntry)
     (hi : baNativeSpecTable[i]? = some e := by rfl)
-    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
-      intro _ _ _ _ h; exact h) :
+    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by intro _ _ _ _ h; exact h) :
     ∀ xs m Q X, e.spec xs m Q X → baNativeEnv e.name e.as e.rs xs m Q X :=
   fun xs m Q X h =>
     Env.ofTable_of_mem (List.mem_of_getElem? hi) baNativeSpecTable_nodup (hno xs m Q X h)
 
 private theorem baNativeHostMod_fns_split :
     baNativeHostMod.fns = baHostMod.fns ++ [bvSolveBytesAriscaNativeFn] := rfl
-
-private theorem baHostMod_names_disj :
-    baHostMod.fns.all
-      (fun f => f.name != "bv_solve_bytes_arisca_native" &&
-        f.name != "arisca_wasm_solve_aig") = true := by
-  decide
 
 private theorem baNativeEnv_host_to_full {fn : Fn} (hfn : fn ∈ baHostMod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}

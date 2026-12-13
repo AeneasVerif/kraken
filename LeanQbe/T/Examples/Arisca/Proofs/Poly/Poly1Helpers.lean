@@ -95,25 +95,6 @@ public theorem getD_set_eq {α : Type} (xs : List α) (d v : α) {i j : Nat} (hi
 
 /-! ## 2. `array64` WP Helpers & Pure Permutation / `nonBx` Lemmas -/
 
-private theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 64)} {i : BitVec 32} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.setWidth 64 i * 8)
-    (hi : i.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i64 a k) m := by
-  cases a <;> simp only [Arg.val] at ha <;> subst ha <;>
-    (sym => fstep; ftactic => simpa using hk)
-
-private theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64} {k : Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 64)} {idx : BitVec 32} {R : Mem 64 → Prop}
-    (hv : v.val = val) (ha : a.val = base + BitVec.setWidth 64 idx * 8)
-    (hi : idx.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (hk : ∀ m', (array64 base (xs.set idx.toNat val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m := by
-  cases v <;> cases a <;> simp only [Arg.val] at hv ha <;> subst hv ha <;>
-    (sym => fstep; ftactic => exact hk _ (by framecalc))
-
 private theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     (List.range (a + b)).map f =
       (List.range a).map f ++ (List.range b).map (fun t => f (a + t)) := by
@@ -353,12 +334,12 @@ public theorem tqMem_focus_ix (s : ArCtxState)
       arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          ↓reduceIte, hu]; ac_rfl,
+          ↓reduceIte, hu]; sep_perm,
       fun s' ql' qh' ix' ix2' htm hts htl hth hpool hqm hqs hql hqh hbx hvqo hvq hvqs hix => by
         rcases hix with ⟨hi1, hi2, hl1, hl2⟩ | ⟨hi1, hi2, hl1, hl2⟩ <;>
         · simp only [tMem, qMem, h0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
             ↓reduceIte, hu, htm, hts, htl, hth, hpool, hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs,
-            hi1, hi2, hl1, hl2]; ac_rfl⟩
+            hi1, hi2, hl1, hl2]; sep_perm⟩
   · refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
       array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
       arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
@@ -369,12 +350,12 @@ public theorem tqMem_focus_ix (s : ArCtxState)
       arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+          show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' ql' qh' ix' ix2' htm hts htl hth hpool hqm hqs hql hqh hbx hvqo hvq hvqs hix => by
         rcases hix with ⟨hi1, hi2, hl1, hl2⟩ | ⟨hi1, hi2, hl1, hl2⟩ <;>
         · simp only [tMem, qMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
             show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
-            hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs, hi1, hi2, hl1, hl2]; ac_rfl⟩
+            hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs, hi1, hi2, hl1, hl2]; sep_perm⟩
 
 private theorem merge_chunk_perm {aArr bArr : List (BitVec 32)} {lo p q o mid hi : Nat}
     (_hlo : lo ≤ p) (_hp : p ≤ mid) (_hmid : mid ≤ q) (_hq : q ≤ hi)
@@ -495,7 +476,7 @@ public theorem arCtxMem_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 �
 
 public theorem arCtxMem_lengths4 {cx : BitVec 64} {s : ArCtxState} {A B C : Mem 64 → Prop}
     {m : Mem 64} (hm : (arCtxMem cx s ⋆ A ⋆ B ⋆ C) m) : ArCtxLengthsOk s :=
-  arCtxMem_lengths (sep_cast hm (by ac_rfl) : (arCtxMem cx s ⋆ (A ⋆ B ⋆ C)) m)
+  arCtxMem_lengths ((by fperm hm) : (arCtxMem cx s ⋆ (A ⋆ B ⋆ C)) m)
 
 public theorem qm_pool_ptr_eq (poolBase poolIdx : BitVec 64) (qm : List (BitVec 32))
     {idx : Nat} (hidx : idx < qm.length) (hpb : poolBase = poolIdx) :

@@ -273,34 +273,21 @@ public theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxStat
          t.outRefArr ⋆
        gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
        bytes aigPtr aigBytes ⋆ bytes s0.art artBytes ⋆ R)) m := by
-    dsimp only [cmArenaMem] at hm; rw [← hs_w] at hm; exact sep_cast hm (by ac_rfl)
+    dsimp only [cmArenaMem] at hm; rw [← hs_w] at hm; fperm hm
+  rcases hdLen with ⟨dl1, dl2, dl3, dl4, dl5, dl6, dl7, dl8, dl9, dl10, dl11, dl12, dl13,
+    dl14, dl15, dl16, dl17, dl18, dl19, dl20, dl21, dl22, dl23, dl24, dl25, dl26, dl27,
+    dl28, dl29, dl30, dl31⟩
   have h2 := dyn_collapse_avail hDyn (le_trans (le_refl top0) (align8_ge top0))
     hs_top_le (by rw [hs_w, hs_wlen]; exact hb.w_fit)
-    hdLen.1 hdLen.2.1 hdLen.2.2.1 hdLen.2.2.2.1 hdLen.2.2.2.2.1 hdLen.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 h1
+    dl1 dl2 dl3 dl4 dl5 dl6 dl7 dl8 dl9 dl10 dl11 dl12 dl13 dl14 dl15 dl16
+    dl17 dl18 dl19 dl20 dl21 dl22 dl23 dl24 dl25 dl26 dl27 dl28 dl29 dl30 dl31 h1
   have h3 : (aigArraysMem s t.aig t.olit ⋆
       netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr
         t.outRefArr ⋆
       gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
       region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆
       (arCtxMem cx s ⋆ bytes aigPtr aigBytes ⋆ bytes s0.art artBytes ⋆ R)) m :=
-    sep_cast h2 (by ac_rfl)
+    by fperm h2
   have h4 := tables_collapse_avail hs_tgeom hb.top0_ge
     (le_trans hb.top0_le_top (hs_wlen ▸ hb.top_le_wlen))
     (by rw [hs_w, hs_wlen]; exact hb.w_fit)
@@ -311,7 +298,7 @@ public theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxStat
     htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     h3
   rw [hs_w, hs_wlen] at h4
-  exact sep_cast h4 (by ac_rfl)
+  fperm h4
 
 public theorem bv32_add1_lt {i n : BitVec 32} (h : i.toNat < n.toNat) :
     (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt_toNat h

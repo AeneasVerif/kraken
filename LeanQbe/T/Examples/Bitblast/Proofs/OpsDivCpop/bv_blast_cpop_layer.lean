@@ -292,7 +292,7 @@ public theorem bv_blast_cpop_layer_wp (Γ : Env)
                 (fun ho hl h32a h32b hpa hpb ha hb _ _ =>
                   False.elim (hbad.elim (fun hne => hne ho)
                     (fun hnot => hnot ⟨hl, h32a, h32b, hpa, hpb, ha, hb⟩)))
-                (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))) ?_
+                (fun h => by simp at h) (by fperm)) ?_
       intro J hJ
     fsteps_nogrp
     · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
@@ -503,7 +503,7 @@ public theorem bv_blast_cpop_layer_wp (Γ : Env)
                     rw [hsrc_get, ← hdst_eq] at pk_h
                     change pk = lpc1 at pk_h
                     rw [pk_h] at hm_st
-                    exact sep_cast hm_st (by ac_rfl)
+                    fperm hm_st
               · ftactic =>
                   have hid : idx = w.toNat := by c0_grind
                   subst hid

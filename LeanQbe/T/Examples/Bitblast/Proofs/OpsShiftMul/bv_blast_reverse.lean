@@ -55,7 +55,7 @@ public theorem bv_blast_reverse_wp (Γ : Env)
           fsteps
           ftactic =>
             exact pureOp_oom_close (ok := okFn) (pureOp_bad_decide_false hbad)
-              (sep_cast ‹_› (by ac_rfl)) hQ
+              (by fperm) hQ
       · intro J_bad hJ_bad
         sym =>
           fsteps
@@ -86,7 +86,7 @@ public theorem bv_blast_reverse_wp (Γ : Env)
                             exact hJ (0#32, litsPool) _
                               ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
                                 fun _ hk => absurd hk (Nat.not_lt_zero _),
-                                by dsimp +zetaDelta only [hdr1]; exact sep_cast hm (by ac_rfl)⟩
+                                by dsimp +zetaDelta only [hdr1]; fperm hm⟩
                           · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hpre, hin, hml⟩ ih
                             have hout_nw : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
                               have := hdr.lits_cap.isLt; c0_grind
@@ -125,7 +125,7 @@ public theorem bv_blast_reverse_wp (Γ : Env)
                                         hsrc_c hsrc_eq
                                       refine ih (j + 1#32, pk) _ (by dsimp only; c0_grind)
                                         ⟨by c0_grind, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
-                                          fun k hk => ?_, sep_cast hm_st (by ac_rfl)⟩
+                                          fun k hk => ?_, (by fperm hm_st)⟩
                                       rw [pk_h]; rw [hj1] at hk; exact hstep.2.2 k hk
                               · ftactic =>
                                   have hj_eq : j.toNat = w.toNat := by c0_grind
@@ -141,6 +141,6 @@ public theorem bv_blast_reverse_wp (Γ : Env)
                         fsteps
                         ftactic =>
                           simp only [hoom1] at hm
-                          exact pureOp_oom_close (ok := okFn) hfail (sep_cast hm (by ac_rfl)) hQ
+                          exact pureOp_oom_close (ok := okFn) hfail (by fperm hm) hQ
                 · ftactic =>
                     exact ⟨rfl, Or.inr (by cases hok : sliceOkBool hdr aOff w <;> simp_all)⟩

@@ -59,10 +59,10 @@ public theorem qMem_focus_q (s : ArCtxState) (qm : List (BitVec 32))
   ⟨u32PadTail s.qm qm.length ⋆ arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆
     arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
     arrayPad i8 s.vq_skip vqSkip,
-    by simp only [qMem, arrayPad_u32_unfold]; ac_rfl,
+    by simp only [qMem, arrayPad_u32_unfold]; sep_perm,
     fun s' qm' qs' ql' qh' hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs hlen => by
       simp only [qMem, arrayPad_u32_unfold, hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq,
-        hvqs, hlen]; ac_rfl⟩
+        hvqs, hlen]; sep_perm⟩
 
 private theorem sp0_outSum_append (w : Nat) (σ : Nat → Bool) :
     ∀ (xs : List Nat) (r j0 : Nat),

@@ -315,7 +315,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                    le_trans (hQmOk a.toNat ha_lt).1.2 hptop_le⟩,
                   (hTmOk curC.toNat hcur_lt_tn).2,
                   by rw [hSort_ql, hSort_qh] at hmC
-                     exact sep_cast hmC (by ac_rfl),
+                     fperm hmC,
                   fun cmp hcmp => ?_⟩)
               sym =>
                 fsteps_nogrp
@@ -385,7 +385,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                     hSort_mhi]
                                   exact hMasks),
                               by rw [← hSort_ql, ← hSort_qh]
-                                 exact sep_cast hmC (by ac_rfl),
+                                 fperm hmC,
                               fun nl nh hcadd => ?_⟩
                           have hcadd' : coeff128 s.modW nl nh =
                               coeff128 s.modW
@@ -531,7 +531,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                     exact ⟨by simp only [hzero, ↓reduceIte], by
                                       simp only [hzero, ↓reduceIte, hRro]
                                       rw [hSort_ql, hSort_qh] at hmC
-                                      exact sep_cast hmC (by ac_rfl)⟩
+                                      fperm hmC⟩
                     · intro JK hJK
                       sym =>
                         peel_blocks; fstep; fstep
@@ -970,12 +970,12 @@ public theorem ar_merge_products_wp (Γ : T.Env)
       array (t := i32) sSort.ix ixS ⋆ array (t := i32) s.bx bx ⋆ restM ⋆ R)) mS := by
     have h' : ((tMem sSort tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem sSort qm qs qlS qhS ixS ix2S bx vqOff vq vqSkip) ⋆ (arCtxMem cx sSort ⋆ R)) mS :=
-      sep_cast hmS (by ac_rfl)
+      by fperm hmS
     rw [hmS_eq] at h'
     simp only [hSort_pc, hSort_tc, hSort_pool, hSort_tm, hSort_ts, hSort_tl, hSort_th,
       hSort_qm, hSort_qs, hSort_ql, hSort_qh, hSort_bx] at h'
     exact sep_cast h' (by dsimp only [srcPool, srcTm, srcTs, srcTl, srcTh,
-      dstTm0, dstTs0, dstTl0, dstTh0]; ac_rfl)
+      dstTm0, dstTs0, dstTl0, dstTh0]; sep_perm)
   clear hmS
   have hdstTm_len : s.tcap.toNat ≤ dstTm0.length := by dsimp only [dstTm0]; split <;> assumption
   have hdstTs_len : s.tcap.toNat ≤ dstTs0.length := by dsimp only [dstTs0]; split <;> assumption
@@ -1127,11 +1127,11 @@ public theorem ar_merge_products_wp (Γ : T.Env)
                 (if s.tc.toNat = 0 then th0 else dTh) (if s.tc.toNat = 0 then dTs else ts1)
                 (if s.tc.toNat = 0 then dTl else tl1) (if s.tc.toNat = 0 then dTh else th1)
                 pool0 pool1 ⋆
-              qMem sF qm qs qlS qhS ixS ix2S bx vqOff vq vqSkip) ⋆ R) := by ac_rfl
+              qMem sF qm qs qlS qhS ixS ix2S bx vqOff vq vqSkip) ⋆ R) := by sep_perm
           rw [hsep_eq, hfoc']
           by_cases ht : s.tc.toNat = 0 <;>
             · simp only [ht, ↓reduceIte, sF, srcPool, srcTm, srcTs, srcTl, srcTh] at hmF ⊢
-              exact sep_cast hmF (by ac_rfl)
+              fperm hmF
   · intro JExit hExit
     change s.ptop.toNat ≤ srcPool.length at hptop_le
     change ∀ i < s.tn.toNat, MonoSliceOk srcPool (srcTm.getD i 0#32).toNat s.ptop.toNat ∧
@@ -1234,7 +1234,7 @@ public theorem ar_merge_products_wp (Γ : T.Env)
                               le_trans (hTmOk i hi).1.2 hptop_le⟩, (hTmOk i hi).2⟩),
                             (by dsimp only [Arg.val]
                                 rw [hRro] at hmL
-                                exact sep_cast hmL (by ac_rfl)),
+                                fperm hmL),
                             fun j hcur_j hj_tn => ?_⟩)
                         sym =>
                           fsteps_nogrp

@@ -262,42 +262,35 @@ private theorem ariscaWfEnv_sat_self : ariscaWfEnv.Sat ariscaWfSpecTable :=
 private theorem ariscaWfEnv_sat_driver_weak : ariscaWfEnv.Sat Spec.Driver.specs := by
   intro e he xs m Q X hspec
   have hdrv : ariscaWfEnv.Sat ariscaDriverWfSpecs := Env.Sat.right ariscaWfEnv_sat_self
-  simp only [Spec.Driver.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · exact hdrv _ (by simp [ariscaDriverWfSpecs, Spec.Driver.specs]) xs m Q X hspec
-  · rcases xs with ⟨cx, art, artLen, ⟨⟩⟩
-    rcases hspec with ⟨s, g, aig, olit, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
-      h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, hQ⟩
-    exact hdrv ⟨"arisca_check_aig", [i64, i64, i64], [.bool], ariscaCheckAigWfSpec, true⟩
-      (by simp [ariscaDriverWfSpecs]) _ _ _ _
-      ⟨s, g, aig, olit, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
-        h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, fun ok m' hok hm' =>
-          hQ ok m' (fun h => (hok h).1) hm'⟩
-  · rcases xs with ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩
-    rcases hspec with ⟨s, aigBytes, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
-      h12, h13, h14, h15, h16, h17, h18, hQ⟩
-    exact hdrv ⟨"ar_check_main", [i64, i64, i64, i64, i64], [.bool], arCheckMainWfSpec, true⟩
-      (by simp [ariscaDriverWfSpecs]) _ _ _ _
-      ⟨s, aigBytes, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
-        h15, h16, h17, h18, fun ok m' hok hm' =>
-          hQ ok m' (fun h => let ⟨g, hp, hwf⟩ := hok h; ⟨g, hp, hwf.1⟩) hm'⟩
-  · rcases xs with ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩
-    rcases hspec with ⟨aigBytes, artBytes, R, h1, h2, h3, hQ⟩
-    exact hdrv ⟨"arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
-      ariscaCheckBytesWfSpec, true⟩ (by simp [ariscaDriverWfSpecs]) _ _ _ _
-      ⟨aigBytes, artBytes, R, h1, h2, h3, fun ret m' h20 hm' =>
-        hQ ret m' (fun h => let ⟨g, hp, hwf⟩ := h20 h; ⟨g, hp, hwf.1⟩) hm'⟩
+  have hsp : Spec.Driver.specs = Spec.Driver.specs.take 11 ++ Spec.Driver.specs.drop 11 :=
+    (List.take_append_drop 11 Spec.Driver.specs).symm
+  rw [hsp] at he
+  rcases List.mem_append.mp he with h11 | h3
+  · exact hdrv e (List.mem_append_left _ h11) xs m Q X hspec
+  · simp only [Spec.Driver.specs, List.drop, List.mem_cons, List.not_mem_nil, or_false] at h3
+    rcases h3 with rfl | rfl | rfl
+    · rcases xs with ⟨cx, art, artLen, ⟨⟩⟩
+      rcases hspec with ⟨s, g, aig, olit, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
+        h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, hQ⟩
+      exact hdrv ⟨"arisca_check_aig", [i64, i64, i64], [.bool], ariscaCheckAigWfSpec, true⟩
+        (by simp [ariscaDriverWfSpecs]) _ _ _ _
+        ⟨s, g, aig, olit, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
+          h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, fun ok m' hok hm' =>
+            hQ ok m' (fun h => (hok h).1) hm'⟩
+    · rcases xs with ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩
+      rcases hspec with ⟨s, aigBytes, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
+        h12, h13, h14, h15, h16, h17, h18, hQ⟩
+      exact hdrv ⟨"ar_check_main", [i64, i64, i64, i64, i64], [.bool], arCheckMainWfSpec, true⟩
+        (by simp [ariscaDriverWfSpecs]) _ _ _ _
+        ⟨s, aigBytes, artBytes, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+          h15, h16, h17, h18, fun ok m' hok hm' =>
+            hQ ok m' (fun h => let ⟨g, hp, hwf⟩ := hok h; ⟨g, hp, hwf.1⟩) hm'⟩
+    · rcases xs with ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩
+      rcases hspec with ⟨aigBytes, artBytes, R, h1, h2, h3, hQ⟩
+      exact hdrv ⟨"arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+        ariscaCheckBytesWfSpec, true⟩ (by simp [ariscaDriverWfSpecs]) _ _ _ _
+        ⟨aigBytes, artBytes, R, h1, h2, h3, fun ret m' h20 hm' =>
+          hQ ret m' (fun h => let ⟨g, hp, hwf⟩ := h20 h; ⟨g, hp, hwf.1⟩) hm'⟩
 
 /-- Closed `ModuleOk` for `ariscaModule` against the strengthened `ariscaWfEnv`. -/
 private theorem ariscaWfEnv_moduleOk : ModuleOk ariscaWfEnv ariscaModule := by

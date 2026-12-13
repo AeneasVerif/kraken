@@ -37,7 +37,7 @@ private noncomputable def gateEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32
     Expr Val Cont [.bool] :=
   gateEvalExpr p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.2.2.1
 
-c0_subexpr! gateEvalFlat from gateEvalTup at [letSkip 1]
+private c0_subexpr! gateEvalFlat from gateEvalTup at [letSkip 1]
 
 private theorem wp_gateEvalExpr_to_flat {Γ : LeanQbe.T.Env} {Q : Post [.bool]} {X : XPost}
     {cx pD : Val i64} {kraw nout nin nl j0 : Val i32} {m : Mem 64}
@@ -192,7 +192,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                         subst ‹one = true›
                         have hc_mem : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆
                             array64 sO.gcl gL1 ⋆ array64 sO.gch gH1 ⋆ F)) mC :=
-                          sep_cast hm (by ac_rfl)
+                          by fperm hm
                         clear hm
                         apply gate_wp_call; dsimp only [vals, Arg.val]
                         refine hCadd _ _ _ _ ⟨sO, _,
@@ -283,7 +283,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                                   (fun _Jm _hJm => by
                                     have hmJ_a : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆
                                         array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆ F)) mC :=
-                                      sep_cast hm (by ac_rfl)
+                                      by fperm hm
                                     have ⟨_, hmJ_g⟩ := arCtxMem_iff_gate.mp hmJ_a
                                     dsimp only [arCtxGateMem] at hmJ_g
                                     clear hm hmJ_a
@@ -353,7 +353,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                                   (fun _Jf _hJf => by
                                     have hmJ_a : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆
                                         array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆ F)) mC :=
-                                      sep_cast hm (by ac_rfl)
+                                      by fperm hm
                                     have ⟨_, hmJ_g⟩ := arCtxMem_iff_gate.mp hmJ_a
                                     dsimp only [arCtxGateMem] at hmJ_g
                                     clear hm hmJ_a
@@ -399,7 +399,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
           have hm := hm_s (); clear hm_s
           have hi_eq : i.toNat = n.toNat := by c0_omega
           have hmC_a : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆ array64 s.gcl gL1 ⋆
-              array64 s.gch gH1 ⋆ F)) mC := sep_cast hm (by ac_rfl)
+              array64 s.gch gH1 ⋆ F)) mC := by fperm hm
           have ⟨_, hmC_g⟩ := arCtxMem_iff_gate.mp hmC_a
           dsimp only [arCtxGateMem] at hmC_g
           clear hm hmC_a
@@ -606,7 +606,7 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
                 array (t := i32) s.partner pa' ⋆ rsMem sO rM rL rH rP ⋆ F) =
               (arCtxMem cx sO ⋆ (array (t := i32) s.partner pa' ⋆ Rpart)) by
-              subst hRpart; ac_rfl]
+              subst hRpart; sep_perm]
             refine arCtxMem_iff_gate.mpr ⟨hsO_len, ?_⟩
             rw [show s.partner = sO.partner by rw [hsO_eq]]
             dsimp only [arCtxGateMem, pa', o0, o1]
@@ -893,7 +893,7 @@ private theorem ar_do_gate_after_dcanon_wp {Γ : LeanQbe.T.Env}
               (array64 (s.dense + 768#64) d6 ⋆ array64 (s.dense + 896#64) d7 ⋆
                 array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
                 array (t := i32) s.partner partnerArr ⋆ rsMem sO rM rL rH rP ⋆ F)) mC :=
-            sep_cast hmC' (by ac_rfl)
+            by fperm hmC'
           have hFailRow := failQ sO rO rN gY1 gL1 gH1 rM rL rH rP mC
             hsnO hsptO hsO_eq hrO_l hrN_l hgY1_l hgL1_l hgH1_l hrM_l hrL_l hrH_l hrP_l hmC'
           refine FC.Ext.wp_congr_expr
@@ -931,7 +931,7 @@ private theorem ar_do_gate_after_dcanon_wp {Γ : LeanQbe.T.Env}
               array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆
               array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
               array (t := i32) s.partner partnerArr ⋆
-              rsMem sO rM rL rH rP ⋆ F)) mC := sep_cast hmC' (by ac_rfl)
+              rsMem sO rM rL rH rP ⋆ F)) mC := by fperm hmC'
           generalize hRinst : (array64 (s.dense + 768#64) d6 ⋆
             array64 (s.dense + 896#64) d7 ⋆ arrayPad i32 s.gsy gY1 ⋆
             array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆
@@ -1064,9 +1064,9 @@ public theorem ar_do_gate_eval_wp {Γ : LeanQbe.T.Env}
                   show sO.gch = s.gch by rw [hsO_eq]]
                 by_cases ho0 : o = 0#32
                 · simp only [pD, dD, dOther, pOther, ite_eq_left ho0]
-                  exact sep_cast hmO (by ac_rfl)
+                  fperm hmO
                 · simp only [pD, dD, dOther, pOther, ite_eq_right ho0]
-                  exact sep_cast hmO (by ac_rfl)
+                  fperm hmO
               apply gate_wp_call; dsimp only [vals, Arg.val]
               refine hDcanon _ _ _ _ ⟨sO, dD, gL, gH, gY,
                 (array64 pOther dOther ⋆ array (t := i32) s.rule_off rO ⋆
@@ -1087,9 +1087,9 @@ public theorem ar_do_gate_eval_wp {Γ : LeanQbe.T.Env}
                   show sO.gch = s.gch by rw [hsO_eq]] at hmC
                 by_cases ho0 : o = 0#32
                 · exact sep_cast hmC
-                    (by simp only [pD, dD, dOther, pOther, ite_eq_left ho0]; ac_rfl)
+                    (by simp only [pD, dD, dOther, pOther, ite_eq_left ho0]; sep_perm)
                 · exact sep_cast hmC
-                    (by simp only [pD, dD, dOther, pOther, ite_eq_right ho0]; ac_rfl)
+                    (by simp only [pD, dD, dOther, pOther, ite_eq_right ho0]; sep_perm)
               clear hmD hmC hmO
               have hgY1_l : gY1.length = gsy.length := hgY1.trans hgY_l
               have hgL1_l : gL1.length = gcl.length := hgL1.trans hgL_l

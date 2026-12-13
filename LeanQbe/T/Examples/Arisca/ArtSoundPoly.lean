@@ -14,46 +14,45 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca
 
-@[expose] public section
 
 /-- every symbol of `m` is true under `σ` -/
-def MonoTrue (σ : Nat → Bool) (m : Nat) : Prop := ∀ i, m.testBit i = true → σ i = true
+@[expose] public def MonoTrue (σ : Nat → Bool) (m : Nat) : Prop :=
+  ∀ i, m.testBit i = true → σ i = true
 
 open Classical in
-noncomputable def monoVal (w : Nat) (σ : Nat → Bool) (m : Nat) : BitVec w :=
+@[expose] public noncomputable def monoVal (w : Nat) (σ : Nat → Bool) (m : Nat) : BitVec w :=
   if MonoTrue σ m then 1 else 0
 
 /-- `0/1` value of a Boolean -/
-def bv (w : Nat) (b : Bool) : BitVec w := if b then 1 else 0
+@[expose] public def bv (w : Nat) (b : Bool) : BitVec w := if b then 1 else 0
 
-noncomputable def evalP (w : Nat) (σ : Nat → Bool) : Poly → BitVec w
+@[expose] public noncomputable def evalP (w : Nat) (σ : Nat → Bool) : Poly → BitVec w
   | .nil => 0
   | .cons c m p => BitVec.ofNat w c * monoVal w σ m + evalP w σ p
 
-noncomputable def evalL (w : Nat) (σ : Nat → Bool) (ps : List Poly) : BitVec w :=
+@[expose] public noncomputable def evalL (w : Nat) (σ : Nat → Bool) (ps : List Poly) : BitVec w :=
   ps.foldr (fun p acc => evalP w σ p + acc) 0
 
 /-- `van` only flags monomials that are `0` under `σ` -/
-def VanOk (w : Nat) (σ : Nat → Bool) (van : Nat → Bool) : Prop :=
+@[expose] public def VanOk (w : Nat) (σ : Nat → Bool) (van : Nat → Bool) : Prop :=
   ∀ m, van m = true → monoVal w σ m = 0
 
 /-- value of a pending element -/
-noncomputable def optV (w : Nat) (σ : Nat → Bool) : Option Poly → BitVec w
+@[expose] public noncomputable def optV (w : Nat) (σ : Nat → Bool) : Option Poly → BitVec w
   | none => 0
   | some p => evalP w σ p
 
-end
 
-public section
+section
 
 variable {w : Nat} {σ : Nat → Bool}
 
 /-! ## Helpers: arithmetic -/
 
-@[grind hom] theorem bv_add (x y : Nat) :
+@[grind hom] public theorem bv_add (x y : Nat) :
     BitVec.ofNat w (Nat.add x y) = BitVec.ofNat w x + BitVec.ofNat w y := BitVec.ofNat_add x y
 
-@[grind hom] theorem bv_mul (x y : Nat) :
+@[grind hom] public theorem bv_mul (x y : Nat) :
     BitVec.ofNat w (Nat.mul x y) = BitVec.ofNat w x * BitVec.ofNat w y := BitVec.ofNat_mul x y
 
 theorem bv_mod (M x : Nat) (hM : M = 2 ^ w) : BitVec.ofNat w (Nat.mod x M) = BitVec.ofNat w x := by
@@ -66,7 +65,7 @@ theorem bv_zero_of_mod (M x : Nat) (hM : M = 2 ^ w) (h : Nat.mod x M = 0) :
     BitVec.ofNat w x = 0 := by
   rw [← bv_mod M x hM, h]; rfl
 
-@[grind =] theorem bv_one : BitVec.ofNat w 1 = 1 := rfl
+@[grind =] public theorem bv_one : BitVec.ofNat w 1 = 1 := rfl
 
 theorem bv_pred (M : Nat) (hM : M = 2 ^ w) : BitVec.ofNat w (Nat.sub M 1) = -1 := by
   subst hM
@@ -82,10 +81,10 @@ theorem bv_pred (M : Nat) (hM : M = 2 ^ w) : BitVec.ofNat w (Nat.sub M 1) = -1 :
 theorem monoVal_true (m : Nat) (h : MonoTrue σ m) : monoVal w σ m = 1 := by
   simp [monoVal, h]
 
-theorem monoVal_false (m : Nat) (h : ¬ MonoTrue σ m) : monoVal w σ m = 0 := by
+public theorem monoVal_false (m : Nat) (h : ¬ MonoTrue σ m) : monoVal w σ m = 0 := by
   simp [monoVal, h]
 
-theorem tb_eq (m i : Nat) : tb m i = m.testBit i := by
+public theorem tb_eq (m i : Nat) : tb m i = m.testBit i := by
   show Nat.beq ((m >>> i) &&& 1) 1 = (1 &&& (m >>> i) != 0)
   rw [Nat.and_comm 1, Nat.and_one_is_mod]
   rcases Nat.mod_two_eq_zero_or_one (m >>> i) with h | h <;> rw [h] <;> rfl
@@ -104,7 +103,7 @@ theorem monoTrue_lor (m m' : Nat) :
     · exact h1 i hm
 
 @[grind =]
-theorem monoVal_lor (m m' : Nat) :
+public theorem monoVal_lor (m m' : Nat) :
     monoVal w σ (Nat.lor m m') = monoVal w σ m * monoVal w σ m' := by
   by_cases h1 : MonoTrue σ m
   · by_cases h2 : MonoTrue σ m'
@@ -114,7 +113,7 @@ theorem monoVal_lor (m m' : Nat) :
   · rw [monoVal_false _ (fun h => h1 ((monoTrue_lor m m').1 h).1), monoVal_false m h1]; grind
 
 @[grind =]
-theorem monoVal_zero : monoVal w σ 0 = 1 := by
+public theorem monoVal_zero : monoVal w σ 0 = 1 := by
   apply monoVal_true
   intro i h
   simp at h
@@ -124,7 +123,7 @@ theorem monoTrue_pow (s : Nat) : MonoTrue σ (Nat.pow 2 s) ↔ σ s = true := by
   simp [Nat.testBit_two_pow]
 
 @[grind =]
-theorem monoVal_pow (s : Nat) : monoVal w σ (Nat.pow 2 s) = bv w (σ s) := by
+public theorem monoVal_pow (s : Nat) : monoVal w σ (Nat.pow 2 s) = bv w (σ s) := by
   cases hs : σ s
   · apply monoVal_false; rw [monoTrue_pow, hs]; simp
   · apply monoVal_true; rw [monoTrue_pow, hs]
@@ -157,7 +156,7 @@ theorem monoVal_split (m s : Nat) (h : m.testBit s = true) :
   · rw [monoVal_false m (fun hm => h2 ((monoTrue_split m s h).1 hm).2), monoVal_false _ h2]
     grind
 
-theorem negC_ofNat (M c : Nat) (hM : M = 2 ^ w) :
+public theorem negC_ofNat (M c : Nat) (hM : M = 2 ^ w) :
     BitVec.ofNat w (negC M c) = - BitVec.ofNat w c := by
   subst hM
   show BitVec.ofNat w ((2 ^ w - c % 2 ^ w) % 2 ^ w) = -BitVec.ofNat w c
@@ -166,14 +165,14 @@ theorem negC_ofNat (M c : Nat) (hM : M = 2 ^ w) :
 
 /-! ## Equation lemmas -/
 
-@[grind =] theorem evalP_nil : evalP w σ .nil = 0 := rfl
-@[grind =] theorem evalP_cons (c m : Nat) (p : Poly) :
+@[grind =] public theorem evalP_nil : evalP w σ .nil = 0 := rfl
+@[grind =] public theorem evalP_cons (c m : Nat) (p : Poly) :
     evalP w σ (.cons c m p) = BitVec.ofNat w c * monoVal w σ m + evalP w σ p := rfl
-@[grind =] theorem evalL_nil : evalL w σ [] = 0 := rfl
-@[grind =] theorem evalL_cons (p : Poly) (ps : List Poly) :
+@[grind =] public theorem evalL_nil : evalL w σ [] = 0 := rfl
+@[grind =] public theorem evalL_cons (p : Poly) (ps : List Poly) :
     evalL w σ (p :: ps) = evalP w σ p + evalL w σ ps := rfl
-@[grind =] theorem optV_none : optV w σ none = 0 := rfl
-@[grind =] theorem optV_some (p : Poly) : optV w σ (some p) = evalP w σ p := rfl
+@[grind =] public theorem optV_none : optV w σ none = 0 := rfl
+@[grind =] public theorem optV_some (p : Poly) : optV w σ (some p) = evalP w σ p := rfl
 
 theorem merge_nil (M : Nat) (q : Poly) : merge M .nil q = q := rfl
 theorem merge_cons_nil (M c m : Nat) (p : Poly) : merge M (.cons c m p) .nil = .cons c m p := rfl
@@ -249,7 +248,7 @@ theorem filterS_cons (bs c m : Nat) (p : Poly) :
 
 /-! ## Main lemmas -/
 
-theorem merge_eval (M : Nat) (hM : M = 2 ^ w) (p q : Poly) :
+public theorem merge_eval (M : Nat) (hM : M = 2 ^ w) (p q : Poly) :
     evalP w σ (merge M p q) = evalP w σ p + evalP w σ q := by
   induction p generalizing q with
   | nil => rw [merge_nil]; grind
@@ -270,7 +269,7 @@ theorem merge_eval (M : Nat) (hM : M = 2 ^ w) (p q : Poly) :
           rw [bv_add] at h0
           have := ih₁ q₂; grind
 
-theorem single_eval (M : Nat) (hM : M = 2 ^ w) (c m : Nat) :
+public theorem single_eval (M : Nat) (hM : M = 2 ^ w) (c m : Nat) :
     evalP w σ (single M c m) = BitVec.ofNat w c * monoVal w σ m := by
   show evalP w σ (Bool.rec (motive := fun _ => Poly) (Poly.cons (Nat.mod c M) m Poly.nil) Poly.nil
     (Nat.beq (Nat.mod c M) 0)) = _
@@ -278,7 +277,7 @@ theorem single_eval (M : Nat) (hM : M = 2 ^ w) (c m : Nat) :
   · grind [bv_mod M c hM]
   · grind [bv_zero_of_mod M c hM (Nat.eq_of_beq_eq_true h)]
 
-theorem scaleP_eval (M : Nat) (hM : M = 2 ^ w) (k : Nat) (p : Poly) :
+public theorem scaleP_eval (M : Nat) (hM : M = 2 ^ w) (k : Nat) (p : Poly) :
     evalP w σ (scaleP M k p) = BitVec.ofNat w k * evalP w σ p := by
   induction p with
   | nil => rw [scaleP_nil]; grind
@@ -319,7 +318,7 @@ theorem sumGo_eval (M : Nat) (hM : M = 2 ^ w) (n : Nat) (ps : List Poly) :
     | [a] => rw [sumGo_succ_one, evalL_cons, evalL_nil]; grind
     | a :: b :: t => rw [sumGo_succ_two, ih, pairs_eval M hM]; simp [optV]
 
-theorem sumB_eval (M : Nat) (hM : M = 2 ^ w) (ps : List Poly) :
+public theorem sumB_eval (M : Nat) (hM : M = 2 ^ w) (ps : List Poly) :
     evalP w σ (sumB M ps) = evalL w σ ps := sumGo_eval M hM 64 ps
 
 theorem mulTerm_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
@@ -338,13 +337,13 @@ theorem mulTerm_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk
       rw [bv_mul] at h0
       grind
 
-theorem mulTerms_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
+public theorem mulTerms_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
     (W R : Poly) : evalL w σ (mulTerms M van W R) = evalP w σ W * evalP w σ R := by
   induction W with
   | nil => rw [mulTerms_nil]; grind
   | cons c m W ih => rw [mulTerms_cons, mulTerm_eval M hM van hv, ih]; grind
 
-theorem noVan_ok : VanOk w σ noVan := by
+public theorem noVan_ok : VanOk w σ noVan := by
   intro m h
   exact absurd h Bool.false_ne_true
 
@@ -353,7 +352,7 @@ theorem mulP_eval (M : Nat) (hM : M = 2 ^ w) (p q : Poly) :
   show evalP w σ (sumB M (mulTerms M noVan p q)) = _
   rw [sumB_eval M hM, mulTerms_eval M hM noVan noVan_ok]
 
-theorem normP_eval (van : Nat → Bool) (hv : VanOk w σ van) (p : Poly) :
+public theorem normP_eval (van : Nat → Bool) (hv : VanOk w σ van) (p : Poly) :
     evalP w σ (normP van p) = evalP w σ p := by
   induction p with
   | nil => rfl
@@ -375,7 +374,7 @@ theorem testBit_of_land_ne (m s : Nat) (h : Nat.land m (Nat.pow 2 s) ≠ 0) : m.
     · simp [hi]
   · rfl
 
-theorem split_eval (s : Nat) (P : Poly) :
+public theorem split_eval (s : Nat) (P : Poly) :
     evalP w σ P = evalP w σ (filterS (Nat.pow 2 s) P) +
       bv w (σ s) * evalP w σ (collectS (Nat.pow 2 s) P) := by
   induction P with
@@ -391,7 +390,7 @@ theorem split_eval (s : Nat) (P : Poly) :
       · grind
 
 /-- the SUBST step preserves the value when `σ s = value of R`. -/
-theorem substP_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
+public theorem substP_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
     (s : Nat) (R P : Poly) (hR : bv w (σ s) = evalP w σ R) :
     evalP w σ (substP M van s R P) = evalP w σ P := by
   show evalP w σ (merge M (sumB M (mulTerms M van (collectS (Nat.pow 2 s) P) R))
@@ -400,13 +399,13 @@ theorem substP_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk 
     ← hR]
   grind
 
-theorem oneSub_eval (M : Nat) (hM : M = 2 ^ w) (R : Poly) :
+public theorem oneSub_eval (M : Nat) (hM : M = 2 ^ w) (R : Poly) :
     evalP w σ (oneSub M R) = 1 - evalP w σ R := by
   show evalP w σ (merge M (scaleP M (Nat.sub M 1) R) (single M 1 0)) = _
   rw [merge_eval M hM, scaleP_eval M hM, single_eval M hM, bv_pred M hM, monoVal_zero, bv_one]
   grind
 
-theorem litP_eval (M : Nat) (hM : M = 2 ^ w) (neg : Bool) (s : Nat) :
+public theorem litP_eval (M : Nat) (hM : M = 2 ^ w) (neg : Bool) (s : Nat) :
     evalP w σ (litP M neg s) = if neg then 1 - bv w (σ s) else bv w (σ s) := by
   cases neg
   · show evalP w σ (single M 1 (Nat.pow 2 s)) = _
@@ -414,7 +413,7 @@ theorem litP_eval (M : Nat) (hM : M = 2 ^ w) (neg : Bool) (s : Nat) :
   · show evalP w σ (oneSub M (single M 1 (Nat.pow 2 s))) = _
     rw [oneSub_eval M hM, single_eval M hM, monoVal_pow, bv_one]; simp
 
-theorem isNil_eval (p : Poly) (h : isNil p = true) : evalP w σ p = 0 := by
+public theorem isNil_eval (p : Poly) (h : isNil p = true) : evalP w σ p = 0 := by
   cases p with
   | nil => rfl
   | cons c m q => exact absurd h Bool.false_ne_true
@@ -437,7 +436,7 @@ theorem land_eq_self_iff (m S : Nat) :
 
 /-- kernel evaluation at the bitset assignment `TS` agrees with `evalP` when every monomial is
 inside `S` and `TS` agrees with `σ` on `S`. -/
-theorem evalK_eval (M : Nat) (hM : M = 2 ^ w) (S TS : Nat) (p : Poly)
+public theorem evalK_eval (M : Nat) (hM : M = 2 ^ w) (S TS : Nat) (p : Poly)
     (hsub : subAll S p = true) (hag : ∀ i, S.testBit i = true → TS.testBit i = σ i) :
     BitVec.ofNat w (evalK M TS p) = evalP w σ p := by
   induction p with

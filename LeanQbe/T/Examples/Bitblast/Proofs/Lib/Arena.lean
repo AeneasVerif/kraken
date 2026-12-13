@@ -168,30 +168,6 @@ public theorem store_hdr_marks_ptr (v : BitVec 64) (hm : (bvHdrMem h s ⋆ R) m)
       (bvHdrMem h { s with marks_ptr := v } ⋆ R) (storeMem m i64 (h + 64#64) v) :=
   store_hdr_u64 8 (by decide) 64#64 rfl v hm { s with marks_ptr := v } rfl rfl
 
-private theorem load_hdr_work_end_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i64 (h + 8) = some s.work_end := load_hdr_work_end hm
-
-private theorem load_hdr_aig_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i64 (h + 24) = some s.aig_ptr := load_hdr_aig_ptr hm
-
-private theorem load_hdr_slice_off_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i64 (h + 48) = some s.slice_off_ptr := load_hdr_slice_off_ptr hm
-
-private theorem load_hdr_marks_ptr_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i64 (h + 64) = some s.marks_ptr := load_hdr_marks_ptr hm
-
-private theorem load_hdr_dimacs_start_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i64 (h + 72) = some s.dimacs_start := load_hdr_dimacs_start hm
-
-private theorem load_hdr_root_node_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i32 (h + 92) = some s.root_node := load_hdr_root_node hm
-
-private theorem load_hdr_aig_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i32 (h + 100) = some s.aig_len := load_hdr_aig_len hm
-
-private theorem load_hdr_dimacs_len_ofNat (hm : (bvHdrMem h s ⋆ R) m) :
-    loadVal m i32 (h + 124) = some s.dimacs_len := load_hdr_dimacs_len hm
-
 end HdrLoadStore
 
 /-! ## 3. Workspace Phase Transitions and Kissat Handoff -/
@@ -229,7 +205,7 @@ private theorem blast_pre_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
   have htot := hok.total_eq
   have ha := hok.atom_align; have hs := hok.slice_align
-  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp ((by fperm hm) :
     ((array (t := i32) (cfg.work_base + 128) atomBases ⋆
       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
         (cfg.atom_bytes - 4 * cfg.n_vars)) ⋆
@@ -260,7 +236,7 @@ private theorem blast_tail_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
         (cfg.lits_bytes - 4 * cfg.lits_cap)) m) :
     region a tot m := by
   have hl := hok.lits_fit
-  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp ((by fperm hm) :
     ((array64 a xs ⋆ array (t := i32) cfg.ht_ptr htSlots) ⋆
       (array (t := i32) cfg.lits_ptr litsPool ⋆
        region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
@@ -283,7 +259,7 @@ public theorem bvBlastMem_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
   have htot := hok.total_eq
   unfold bvBlastMem at hm
-  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp ((by fperm hm) :
     ((bvHdrMem cfg.work_base hdr ⋆
       (array (t := i32) (cfg.work_base + 128) atomBases ⋆
        region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
@@ -336,7 +312,7 @@ public theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   unfold bvBlastMem at hm
   rw [← List.take_append_drop aigLen aigWords, array64_append, htake] at hm
   rw [show cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen) = marksPtr from rfl] at hm
-  obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := sep_iff.mp (sep_ac hm :
+  obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := sep_iff.mp ((by fperm hm) :
     (((bvHdrMem cfg.work_base hdr ⋆
       (array (t := i32) (cfg.work_base + 128) atomBases ⋆
        region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
@@ -370,7 +346,7 @@ public theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + marks0.length))) mr := by
     rw [hlen0]; exact sep_iff.mpr ⟨m1, m2, hu1, hd1, hbytes0.symm, hm2⟩
   dsimp only [marksPtr] at hmr'
-  exact sep_ac (sep_iff.mpr ⟨ml, mr, hul, hdl, hml', hmr'⟩)
+  fperm (sep_iff.mpr ⟨ml, mr, hul, hdl, hml', hmr'⟩)
 
 /-! ## 4. Packed AIG Gate Lemmas and Extra Handoff Helpers -/
 

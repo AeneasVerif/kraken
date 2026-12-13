@@ -117,7 +117,7 @@ local macro "dense_ac " h:term : tactic =>
     try rw [doff96]
     try rw [doff112] at h_ac
     try rw [doff112]
-    exact sep_cast h_ac (by ac_rfl)))
+    fperm h_ac))
 
 private abbrev DenseInv (cx : BitVec 64) (s : ArCtxState) (Rest : Mem 64 → Prop)
     (m' : Mem 64) : Prop :=
@@ -138,7 +138,7 @@ private noncomputable def gateDenseEvalTup (p : Tup Val [i64, i64, i32, i32, i32
     Expr Val Cont [.bool] :=
   gateEvalExpr p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.2.2.1
 
-c0_subexpr! gateDenseEvalFlat from gateDenseEvalTup at [letSkip 1]
+private c0_subexpr! gateDenseEvalFlat from gateDenseEvalTup at [letSkip 1]
 
 private theorem head_wp_shl_inv {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {n : Nat} {a b : Arg Val (.bits n)} {k : FC.Head.K1 rs (.bits n)}

@@ -237,7 +237,7 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
       ((region s.rm a4 ⋆ region s.rl a8 ⋆ region s.rh a8 ⋆ region s.rm2 a4 ⋆
         region s.rl2 a8 ⋆ region s.rh2 a8 ⋆ region s.rpool (align8 (4 * (12 * cap)))) ⋆
       (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))))) m :=
-    sep_cast hm_rs (by simp only [sep_emp]; ac_rfl)
+    sep_cast hm_rs (by simp only [sep_emp]; sep_perm)
   obtain ⟨m_ctx, m_a, hu_a, hd_a, h_ctx, h_a⟩ := sep_iff.mp hm_groups
   obtain ⟨m_pre, m_b, hu_b, hd_b, h_pre, h_b⟩ := sep_iff.mp h_a
   obtain ⟨m_rs, m_c, hu_c, hd_c, h_rs, h_c⟩ := sep_iff.mp h_b
@@ -267,7 +267,7 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
         sep_iff.mpr ⟨m_rs, m_c, hu_c, hd_c, hp_rs,
           sep_iff.mpr ⟨m_t, m_d, hu_d, hd_d, hp_t,
             sep_iff.mpr ⟨m_q, m_e, hu_e, hd_e, hp_q,
-              sep_iff.mpr ⟨m_r, m_tail, hu_f, hd_f, hp_r, h_tail⟩⟩⟩⟩⟩⟩) (by ac_rfl)
+              sep_iff.mpr ⟨m_r, m_tail, hu_f, hd_f, hp_r, h_tail⟩⟩⟩⟩⟩⟩) (by sep_perm)
   exact ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
     qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
     l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20,
@@ -502,7 +502,7 @@ public theorem dyn_collapse_avail {s : ArCtxState} {baseTop top0 cap : Nat}
       rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
       (region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    by fperm hm
   have hcol : (region (s.w + BitVec.ofNat 64 (align8 top0)) (s.top.toNat - align8 top0) ⋆
       (region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m := by
@@ -535,7 +535,7 @@ public theorem dyn_collapse_avail {s : ArCtxState} {baseTop top0 cap : Nat}
           (region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
            region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m := by
         simp only [rsMem, qMem, sep_assoc] at hhm
-        exact sep_cast hhm (by ac_rfl)
+        fperm hhm
       have hbx' : s.bx = s.ix + BitVec.ofNat 64 (align8 (4 * cap)) := by
         rw [hg.bx_eq, h1, h2, addr_add_ofNat, addr_add_ofNat, Nat.two_mul]
       exact dyn_collapse_ord hg.top_eq hal htop64_le hg.rs_m_eq hg.rs_l_eq hg.rs_h_eq
@@ -547,11 +547,11 @@ public theorem dyn_collapse_avail {s : ArCtxState} {baseTop top0 cap : Nat}
   have hcol1 : ((region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
       region (s.w + BitVec.ofNat 64 (align8 top0)) (s.top.toNat - align8 top0)) ⋆
       region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m :=
-    sep_cast hcol (by ac_rfl)
+    by fperm hcol
   rw [region_merge_offset s.w hb hal htop64] at hcol1
   have hcol2 : ((region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
       region (s.w + s.top) (s.wlen.toNat - s.top.toNat)) ⋆ R) m :=
-    sep_cast hcol1 (by ac_rfl)
+    by fperm hcol1
   rw [← addr_add_toNat s.w s.top,
     region_merge_offset s.w (Nat.le_trans hb hal) hle hfit] at hcol2
   exact hcol2

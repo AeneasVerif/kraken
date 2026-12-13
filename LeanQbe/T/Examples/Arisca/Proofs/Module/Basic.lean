@@ -377,64 +377,6 @@ private theorem take_set_succ {α : Type} {cur tgt : List α} {i : Nat} {v : α}
       using hq''
   · rw [List.getElem_set_self (by rw [List.length_set, hlen]; exact hi), hv]
 
-private theorem list_replicate_add {α : Type} (a b : Nat) (x : α) :
-    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
-  induction a with
-  | zero => simp
-  | succ a ih =>
-    rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
-
-private theorem arCtxMem_zero_split (cx : BitVec 64) :
-    (arCtxTree cx zeroArCtxState).eval =
-      (array64 cx (List.replicate 77 0#64) ⋆
-       array (t := i32) (cx + 616) (List.replicate 40 0#32)) := by
-  have hrep64 : List.replicate 77 (0#64 : BitVec 64) =
-      List.replicate 26 0#64 ++ List.replicate 6 0#64 ++ List.replicate 3 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 6 0#64 ++ List.replicate 2 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 2 0#64 ++ List.replicate 2 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 24 0#64 := by
-    simp only [← list_replicate_add]
-  have hrep32 : List.replicate 40 (0#32 : BitVec 32) =
-      List.replicate 21 0#32 ++ List.replicate 2 0#32 ++ List.replicate 3 0#32 ++
-      List.replicate 3 0#32 ++ List.replicate 6 0#32 ++ List.replicate 4 0#32 ++ [0#32] := by
-    have : [0#32] = List.replicate 1 (0#32 : BitVec 32) := rfl
-    rw [this]; simp only [← list_replicate_add]
-  have hs64 : array64 cx (List.replicate 77 0#64) =
-      (array64 cx (List.replicate 26 0#64) ⋆ array64 (cx + 208) (List.replicate 6 0#64) ⋆
-       array64 (cx + 256) (List.replicate 3 0#64) ⋆ array64 (cx + 280) (List.replicate 2 0#64) ⋆
-       array64 (cx + 296) (List.replicate 6 0#64) ⋆ array64 (cx + 344) (List.replicate 2 0#64) ⋆
-       array64 (cx + 360) (List.replicate 2 0#64) ⋆ array64 (cx + 376) (List.replicate 2 0#64) ⋆
-       array64 (cx + 392) (List.replicate 2 0#64) ⋆ array64 (cx + 408) (List.replicate 2 0#64) ⋆
-       array64 (cx + 424) (List.replicate 24 0#64)) := by
-    conv => lhs; rw [hrep64]
-    repeat rw [array64_append]
-    simp [Nat.reduceAdd, Nat.reduceMul]
-  have hs32 : array (t := i32) (cx + 616) (List.replicate 40 0#32) =
-      (array (t := i32) (cx + 616) (List.replicate 21 0#32) ⋆
-       array (t := i32) (cx + 700) (List.replicate 2 0#32) ⋆
-       array (t := i32) (cx + 708) (List.replicate 3 0#32) ⋆
-       array (t := i32) (cx + 720) (List.replicate 3 0#32) ⋆
-       array (t := i32) (cx + 732) (List.replicate 6 0#32) ⋆
-       array (t := i32) (cx + 756) (List.replicate 4 0#32) ⋆
-       cell (t := i32) (cx + 772) 0#32) := by
-    conv => lhs; rw [hrep32]
-    repeat rw [array_append]
-    rw [array_cons, array_nil, sep_emp]
-    simp [Ty.bytes, Ty.size, ptr_add_ofNat]
-  rw [hs64, hs32]
-  simp only [arCtxTree, SepTree.eval, zeroArCtxState]
-  ac_rfl
-
-private theorem bytesOf_replicate_u8 (n : Nat) :
-    bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate n (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 1 ((toBits i8 (0#8 : Val i8)).setWidth 8).toInt ++
-      bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate (n + 1) 0
-    have h1 : Int.toBytes 1 ((toBits i8 (0#8 : Val i8)).setWidth 8).toInt = [0] := by decide
-    rw [ih, h1]; rfl
-
 /-- Zero-initialize the 776-byte `ArCtx` header at `workBase` and convert `region workBase 776`
 into `arCtxMem workBase zeroArCtxState`. -/
 public theorem zero_arctx_loop {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}

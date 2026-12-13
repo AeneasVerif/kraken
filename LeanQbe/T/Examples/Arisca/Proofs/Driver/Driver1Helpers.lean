@@ -200,38 +200,6 @@ public theorem rulesRep_install_done {nOut : Nat} {σ : Nat → Bool}
       (fun k hk => (hpreP k hk).symm)
       (fun k hk => hpreM _ (by omega))).symm
 
-private theorem all_mask_testBit {nl : BitVec 32} (hnl1 : 1 ≤ nl.toNat) (hnl6 : nl.toNat ≤ 6)
-    {t : Nat} (ht : t < 2 ^ nl.toNat) :
-    (if nl = 6#32 then ~~~0#64
-      else (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)) - 1#64).toNat.testBit t = true := by
-  by_cases h6 : nl = 6#32
-  · rw [ite_eq_left h6]
-    have ht64 : t < 64 := by
-      have : nl.toNat = 6 := by rw [h6]; decide
-      rw [this] at ht; omega
-    have hval : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    rw [hval, Nat.testBit_two_pow_sub_one]; exact decide_eq_true (by omega)
-  · rw [ite_eq_right h6]
-    have hlt6 : nl.toNat < 6 := by
-      have hne : nl.toNat ≠ 6 := fun h => h6 (BitVec.eq_of_toNat_eq (by simpa using h))
-      omega
-    have hpow_le : 2 ^ nl.toNat ≤ 32 :=
-      Nat.pow_le_pow_right (by decide) (by omega : nl.toNat ≤ 5)
-    have h1sh : (1#32 <<< nl).toNat = 2 ^ nl.toNat := by
-      rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl,
-        Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt (by omega)]
-    have hsw : (BitVec.setWidth 64 (1#32 <<< nl)).toNat = 2 ^ nl.toNat := by
-      rw [bv64_sw_toNat, h1sh]
-    have h2sh : (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)).toNat = 2 ^ (2 ^ nl.toNat) := by
-      rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hsw,
-        show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.one_mul,
-        Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega : 2 ^ nl.toNat < 64))]
-    have hpos : (1#64 : BitVec 64).toNat ≤ (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)).toNat := by
-      rw [show (1#64 : BitVec 64).toNat = 1 from rfl, h2sh]; exact Nat.one_le_pow _ _ (by decide)
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), h2sh,
-      show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.testBit_two_pow_sub_one]
-    exact decide_eq_true ht
-
 public theorem gLmask_row_ok (g : Aig) (ρ : Nat → Bool) {nl : Nat} (hnl : nl ≤ 6)
     (all : BitVec 64) (bs : List (BitVec 32)) (lnode : List (BitVec 32))
     (lmask : List (BitVec 64))
@@ -309,15 +277,6 @@ public theorem rsMem_unpack {s : ArCtxState} {rsM : List (BitVec 32)}
        u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) :=
   Poly.rsMem_unfold s rsM rsL rsH rsPool
 
-private theorem rsMem_repack {s : ArCtxState} {rsM rsM' : List (BitVec 32)}
-    {rsL' rsH' : List (BitVec 64)} {rsPool rsPool' : List (BitVec 32)}
-    (hm : rsM'.length = rsM.length) (hp : rsPool'.length = rsPool.length) :
-    (array (t := i32) s.rs_m rsM' ⋆ array64 s.rs_l rsL' ⋆ array64 s.rs_h rsH' ⋆
-     array (t := i32) s.rs_pool rsPool' ⋆
-     u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) =
-      rsMem s rsM' rsL' rsH' rsPool' := by
-  rw [rsMem_unpack, hm, hp]
-
 public theorem netTablesMem_unpack {s : ArCtxState}
     {bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr : List (BitVec 32)} :
@@ -328,21 +287,7 @@ public theorem netTablesMem_unpack {s : ArCtxState}
        u32PadTail s.rule_n ruleN.length ⋆ u32PadTail s.partner partnerArr.length ⋆
        arrayPad i8 s.flipped flippedArr ⋆ arrayPad i32 s.in_net inNetArr ⋆
        arrayPad i32 s.out_ref outRefArr) := by
-  simp only [netTablesMem, arrayPad_u32_unfold]; ac_rfl
-
-private theorem netTablesMem_repack {s : ArCtxState}
-    {bindArr ruleOff ruleOff' ruleN ruleN' partnerArr partnerArr' : List (BitVec 32)}
-    {flippedArr : List (BitVec 8)} {inNetArr outRefArr : List (BitVec 32)}
-    (h1 : ruleOff'.length = ruleOff.length) (h2 : ruleN'.length = ruleN.length)
-    (h3 : partnerArr'.length = partnerArr.length) :
-    (array (t := i32) s.bind bindArr ⋆ array (t := i32) s.rule_off ruleOff' ⋆
-     array (t := i32) s.rule_n ruleN' ⋆ array (t := i32) s.partner partnerArr' ⋆
-     u32PadTail s.bind bindArr.length ⋆ u32PadTail s.rule_off ruleOff.length ⋆
-     u32PadTail s.rule_n ruleN.length ⋆ u32PadTail s.partner partnerArr.length ⋆
-     arrayPad i8 s.flipped flippedArr ⋆ arrayPad i32 s.in_net inNetArr ⋆
-     arrayPad i32 s.out_ref outRefArr) =
-      netTablesMem s bindArr ruleOff' ruleN' partnerArr' flippedArr inNetArr outRefArr := by
-  rw [netTablesMem_unpack, h1, h2, h3]
+  simp only [netTablesMem, arrayPad_u32_unfold]; sep_perm
 
 public theorem gateScratchMem_unpack {s : ArCtxState} {stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)} :
@@ -350,16 +295,7 @@ public theorem gateScratchMem_unpack {s : ArCtxState} {stkN stkP memoN : List (B
       (arrayPad i32 s.stk_n stkN ⋆ arrayPad i32 s.stk_p stkP ⋆ arrayPad i32 s.memo_n memoN ⋆
        array64 s.memo_v memoV ⋆ array64 s.dense dense ⋆ array (t := i32) s.gsy gsy ⋆
        array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ u32PadTail s.gsy gsy.length) := by
-  simp only [gateScratchMem, arrayPad_u32_unfold]; ac_rfl
-
-private theorem gateScratchMem_repack {s : ArCtxState} {stkN stkP memoN : List (BitVec 32)}
-    {memoV dense : List (BitVec 64)} {gsy gsy' : List (BitVec 32)}
-    {gcl gch : List (BitVec 64)} (hg : gsy'.length = gsy.length) :
-    (arrayPad i32 s.stk_n stkN ⋆ arrayPad i32 s.stk_p stkP ⋆ arrayPad i32 s.memo_n memoN ⋆
-     array64 s.memo_v memoV ⋆ array64 s.dense dense ⋆ array (t := i32) s.gsy gsy' ⋆
-     array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ u32PadTail s.gsy gsy.length) =
-      gateScratchMem s stkN stkP memoN memoV dense gsy' gcl gch := by
-  rw [gateScratchMem_unpack, hg]
+  simp only [gateScratchMem, arrayPad_u32_unfold]; sep_perm
 
 public theorem array64_split_16 {p : BitVec 64} {xs : List (BitVec 64)} (h : 16 ≤ xs.length) :
     array64 p xs = (array64 p (xs.take 16) ⋆ array64 (p + 128#64) (xs.drop 16)) := by
@@ -399,7 +335,7 @@ public theorem dense_split8 (p : BitVec 64) (dense : List (BitVec 64)) (hd : 128
   rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64 + 128#64 + 128#64 + 128#64 + 128#64)
     (xs := dense.drop (16 + 16 + 16 + 16 + 16 + 16 + 16)) (by simp; omega), List.drop_drop]
   simp only [Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
-  ac_rfl
+  sep_perm
 
 public theorem dense_merge8 (p : BitVec 64) (d0 d1 d2 d3 d4 d5 d6 d7 dRest : List (BitVec 64))
     (h0 : d0.length = 16) (h1 : d1.length = 16) (h2 : d2.length = 16) (h3 : d3.length = 16)
@@ -427,7 +363,7 @@ public theorem dense_merge8 (p : BitVec 64) (d0 d1 d2 d3 d4 d5 d6 d7 dRest : Lis
     show (768#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 896#64 from by decide]
   rw [array64_append, h7, BitVec.add_assoc,
     show (896#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 1024#64 from by decide]
-  ac_rfl
+  sep_perm
 
 public theorem monoTotalWords_drop_le {pool rsM : List (BitVec 32)} {off cnt n : Nat}
     (h : off + cnt ≤ n) :
@@ -519,6 +455,6 @@ public theorem rs_split_at {s : ArCtxState} {rsM : List (BitVec 32)} {rsL rsH : 
   rw [array_append, array64_append, array64_append]
   simp only [List.length_take_of_le hm, List.length_take_of_le hl, List.length_take_of_le hh,
     Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd]
-  ac_rfl
+  sep_perm
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

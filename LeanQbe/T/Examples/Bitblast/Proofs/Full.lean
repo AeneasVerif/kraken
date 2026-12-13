@@ -106,8 +106,6 @@ public def nvWorkPtr : BitVec 64 := 0x100034#64
 public def nvMem : Mem 64 :=
   (nvProgBytes ++ List.replicate 0x1000 (0 : UInt8)).At nvProgPtr
 
-private theorem bitblastSpecTable_length : bitblastSpecTable.length = 65 := rfl
-
 public theorem bitblastSpecTable_nodup : (bitblastSpecTable.map SpecEntry.name).Nodup := by
   show ([ "bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate"
     , "bv_hash_pair", "bv_aig_init", "bv_mk_and", "bv_aig_not"
@@ -143,13 +141,48 @@ public theorem bitblastEnv_noExit :
       bitblastEnv f as bs xs m Q X → bitblastEnv f as bs xs m Q X' :=
   Env.ofTable_noExit bitblastSpecTable_noExit
 
+public theorem specTable_noExit_append {a b : List SpecEntry}
+    (ha : ∀ e ∈ a, e.noExit = true) (hb : ∀ e ∈ b, e.noExit = true) :
+    ∀ e ∈ a ++ b, e.noExit = true := by
+  intro e he
+  exact (List.mem_append.mp he).elim (ha e) (hb e)
+
+public theorem env_ofTable_row_at {tbl : List SpecEntry}
+    (hnd : (tbl.map SpecEntry.name).Nodup) (i : Nat) (e : SpecEntry)
+    (hi : tbl[i]? = some e := by rfl)
+    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by intro _ _ _ _ h; exact h) :
+    ∀ xs m Q X, e.spec xs m Q X → Env.ofTable tbl e.name e.as e.rs xs m Q X :=
+  fun xs m Q X h =>
+    Env.ofTable_of_mem (List.mem_of_getElem? hi) hnd (hno xs m Q X h)
+
+public theorem mem_table_of_indices {tbl deps : List SpecEntry} (idxs : List Nat)
+    (heq : idxs.filterMap (fun i => tbl[i]?) = deps := by rfl) :
+    ∀ e ∈ deps, e ∈ tbl := by
+  subst heq
+  intro e he
+  obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp he
+  exact List.mem_of_getElem? hi
+
+public theorem sat_override_old_of_indices {overNames : List Sym} {Γnew : Env}
+    {tbl deps : List SpecEntry} (hnd : (tbl.map SpecEntry.name).Nodup) (idxs : List Nat)
+    (heq : idxs.filterMap (fun i => tbl[i]?) = deps := by rfl)
+    (hdisj : (deps.map SpecEntry.name).all (fun nm => !overNames.contains nm) = true :=
+      by decide) :
+    (Env.override overNames Γnew (Env.ofTable tbl)).Sat deps := by
+  intro e he
+  have hmem : e ∈ tbl := mem_table_of_indices idxs heq e he
+  have hnm : e.name ∈ deps.map SpecEntry.name := List.mem_map_of_mem he
+  have hout : e.name ∉ overNames := by
+    have hb := List.all_eq_true.mp hdisj e.name hnm
+    simpa using hb
+  exact Env.Has.override_old (Γ := Env.ofTable tbl)
+    (fun _ _ _ _ hs => Env.ofTable_of_mem hmem hnd hs) hout
+
 public theorem bitblastEnv_row_at (i : Nat) (e : SpecEntry)
     (hi : bitblastSpecTable[i]? = some e := by rfl)
-    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
-      intro _ _ _ _ h; exact h) :
+    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by intro _ _ _ _ h; exact h) :
     ∀ xs m Q X, e.spec xs m Q X → bitblastEnv e.name e.as e.rs xs m Q X :=
-  fun xs m Q X h =>
-    Env.ofTable_of_mem (List.mem_of_getElem? hi) bitblastSpecTable_nodup (hno xs m Q X h)
+  env_ofTable_row_at bitblastSpecTable_nodup i e hi hno
 
 /-! ## Spec Refinement Bridges (`OpsShiftMul` & `OpsDivCpop` -> `OpsCore`) -/
 
@@ -225,17 +258,8 @@ public theorem dcBvBlastEqSpec_refines_opsCore
 private theorem bitblastEnv_sat_self : bitblastEnv.Sat bitblastSpecTable :=
   Env.Sat.ofTable_self bitblastSpecTable_nodup
 
-private theorem bitblastEnv_sat_opsCoreDeps : bitblastEnv.Sat Proofs.OpsCore.deps := by
-  refine Env.Sat.ofTable bitblastSpecTable_nodup fun e he => ?_
-  simp only [Proofs.OpsCore.deps, Proofs.OpsCore.opsCoreAigExternSpecs,
-    List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact List.mem_of_getElem? (i := 6) rfl
-  · exact List.mem_of_getElem? (i := 7) rfl
-  · exact List.mem_of_getElem? (i := 8) rfl
-  · exact List.mem_of_getElem? (i := 9) rfl
-  · exact List.mem_of_getElem? (i := 10) rfl
-  · exact List.mem_of_getElem? (i := 14) rfl
+private theorem bitblastEnv_sat_opsCoreDeps : bitblastEnv.Sat Proofs.OpsCore.deps :=
+  Env.Sat.ofTable bitblastSpecTable_nodup (mem_table_of_indices [6, 7, 8, 9, 10, 14])
 
 private theorem bitblastEnv_sat_opsShiftMulDeps : bitblastEnv.Sat Proofs.OpsShiftMul.deps := by
   intro e he xs m Q X h
@@ -269,50 +293,10 @@ private theorem bitblastEnv_sat_opsDivCpopDeps : bitblastEnv.Sat Proofs.OpsDivCp
   · exact bitblastEnv_row_at 33 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X
       (dcBvBlastEqSpec_refines_opsCore (X := X) h)
 
-private theorem bitblastEnv_sat_driverDeps : bitblastEnv.Sat Proofs.Driver.deps := by
-  refine Env.Sat.ofTable bitblastSpecTable_nodup fun e he => ?_
-  simp only [Proofs.Driver.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact List.mem_of_getElem? (i := 0) rfl
-  · exact List.mem_of_getElem? (i := 1) rfl
-  · exact List.mem_of_getElem? (i := 3) rfl
-  · exact List.mem_of_getElem? (i := 5) rfl
-  · exact List.mem_of_getElem? (i := 6) rfl
-  · exact List.mem_of_getElem? (i := 7) rfl
-  · exact List.mem_of_getElem? (i := 8) rfl
-  · exact List.mem_of_getElem? (i := 9) rfl
-  · exact List.mem_of_getElem? (i := 10) rfl
-  · exact List.mem_of_getElem? (i := 11) rfl
-  · exact List.mem_of_getElem? (i := 14) rfl
-  · exact List.mem_of_getElem? (i := 15) rfl
-  · exact List.mem_of_getElem? (i := 22) rfl
-  · exact List.mem_of_getElem? (i := 24) rfl
-  · exact List.mem_of_getElem? (i := 25) rfl
-  · exact List.mem_of_getElem? (i := 26) rfl
-  · exact List.mem_of_getElem? (i := 28) rfl
-  · exact List.mem_of_getElem? (i := 29) rfl
-  · exact List.mem_of_getElem? (i := 30) rfl
-  · exact List.mem_of_getElem? (i := 32) rfl
-  · exact List.mem_of_getElem? (i := 33) rfl
-  · exact List.mem_of_getElem? (i := 34) rfl
-  · exact List.mem_of_getElem? (i := 35) rfl
-  · exact List.mem_of_getElem? (i := 37) rfl
-  · exact List.mem_of_getElem? (i := 38) rfl
-  · exact List.mem_of_getElem? (i := 39) rfl
-  · exact List.mem_of_getElem? (i := 40) rfl
-  · exact List.mem_of_getElem? (i := 41) rfl
-  · exact List.mem_of_getElem? (i := 43) rfl
-  · exact List.mem_of_getElem? (i := 44) rfl
-  · exact List.mem_of_getElem? (i := 45) rfl
-  · exact List.mem_of_getElem? (i := 46) rfl
-  · exact List.mem_of_getElem? (i := 47) rfl
-  · exact List.mem_of_getElem? (i := 52) rfl
-  · exact List.mem_of_getElem? (i := 53) rfl
-  · exact List.mem_of_getElem? (i := 56) rfl
-  · exact List.mem_of_getElem? (i := 64) rfl
+private theorem bitblastEnv_sat_driverDeps : bitblastEnv.Sat Proofs.Driver.deps :=
+  Env.Sat.ofTable bitblastSpecTable_nodup
+    (mem_table_of_indices [0, 1, 3, 5, 6, 7, 8, 9, 10, 11, 14, 15, 22, 24, 25, 26, 28, 29,
+      30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 43, 44, 45, 46, 47, 52, 53, 56, 64])
 
 private theorem bitblastModule_fns_nodup : (bitblastModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic bitblastModule_checkAcyclic

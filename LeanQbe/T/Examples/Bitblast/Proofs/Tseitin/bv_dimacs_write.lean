@@ -520,21 +520,21 @@ private theorem num_atoms_add1_eq {num_atoms : BitVec 32} {A : Nat}
     Nat.mod_eq_of_lt (by c0_grind)]
 
 private theorem oomFrame_in {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m := sep_ac hm
+    (hm : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m := by fperm hm
 
 private theorem oomFrame_out {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := sep_ac hm
+    (hm : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := by fperm hm
 
 private def p1RestPred (A B E F : Mem 64 → Prop) : Mem 64 → Prop :=
   A ⋆ B ⋆ E ⋆ F
 
 private theorem p1_load_frame {A B C D E F : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) :
-    (C ⋆ (D ⋆ p1RestPred A B E F)) m := by unfold p1RestPred; exact sep_ac hm
+    (C ⋆ (D ⋆ p1RestPred A B E F)) m := by unfold p1RestPred; fperm hm
 
 private theorem p1_oom_from_load {A B C D E F : Mem 64 → Prop} {m : Mem 64}
     (hm : (C ⋆ (D ⋆ p1RestPred A B E F)) m) :
-    (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m := by unfold p1RestPred at hm; exact sep_ac hm
+    (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F)) m := by unfold p1RestPred at hm; fperm hm
 
 private def p2FramePred (A B C D E F : Mem 64 → Prop) : Mem 64 → Prop :=
   A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F
@@ -548,38 +548,38 @@ private def p2DetectRestPred (W A B E F : Mem 64 → Prop) : Mem 64 → Prop :=
 
 private theorem p2_hdr_frame {H R1 E A B C D F : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ R1 ⋆ E ⋆ A ⋆ B ⋆ C ⋆ D ⋆ F) m) :
-    (H ⋆ (R1 ⋆ p2FramePred A B C D E F)) m := by unfold p2FramePred; exact sep_ac hm
+    (H ⋆ (R1 ⋆ p2FramePred A B C D E F)) m := by unfold p2FramePred; fperm hm
 
 private theorem p2_init_frame {dimacsStart : BitVec 64} {hdrBytes : List UInt8}
     {restLen : Nat} {P : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes dimacsStart hdrBytes ⋆
       (region (dimacsStart + BitVec.ofNat 64 hdrBytes.length) restLen ⋆ P)) m) :
     (p2WritePred dimacsStart hdrBytes restLen ⋆ P) m := by
-  unfold p2WritePred; exact sep_ac hm
+  unfold p2WritePred; fperm hm
 
 private theorem p2_load_frame {W A B C D E F : Mem 64 → Prop} {m : Mem 64}
     (hm : (W ⋆ p2FramePred A B C D E F) m) :
     (C ⋆ (D ⋆ p2DetectRestPred W A B E F)) m := by
-  unfold p2FramePred at hm; unfold p2DetectRestPred; exact sep_ac hm
+  unfold p2FramePred at hm; unfold p2DetectRestPred; fperm hm
 
 private theorem p2_write_open {dimacsStart : BitVec 64} {curBs : List UInt8}
     {remLen remLen' : Nat} {P : Mem 64 → Prop} {m : Mem 64} (h : remLen = remLen')
     (hm : (p2WritePred dimacsStart curBs remLen ⋆ P) m) :
     (bytes dimacsStart curBs ⋆
       region (dimacsStart + BitVec.ofNat 64 curBs.length) remLen' ⋆ P) m := by
-  subst h; unfold p2WritePred at hm; exact sep_ac hm
+  subst h; unfold p2WritePred at hm; fperm hm
 
 private theorem p2_write_close {dimacsStart : BitVec 64} {outBs outBs' : List UInt8}
     {remLen : Nat} {P : Mem 64 → Prop} {m : Mem 64} (h : outBs = outBs')
     (hm : (bytes dimacsStart outBs ⋆
       region (dimacsStart + BitVec.ofNat 64 outBs.length) remLen ⋆ P) m) :
     (p2WritePred dimacsStart outBs' remLen ⋆ P) m := by
-  subst h; unfold p2WritePred; exact sep_ac hm
+  subst h; unfold p2WritePred; fperm hm
 
 private theorem p2_tail_frame {X A B C D E F : Mem 64 → Prop} {endPtr : BitVec 64} {m : Mem 64}
     (hm : (X ⋆ region endPtr 0 ⋆ p2FramePred A B C D E F) m) :
     (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ X ⋆ F)) m := by
-  rw [region_zero] at hm; unfold p2FramePred at hm; exact sep_ac hm
+  rw [region_zero] at hm; unfold p2FramePred at hm; fperm hm
 
 private theorem p2_fin_frame {h dataBase aigPtr marksPtr dimacsStart : BitVec 64}
     {hdr' : BVHdrState} {aigUsed : List (BitVec 64)} {marks preBs tailBs dbs : List UInt8}
@@ -591,9 +591,9 @@ private theorem p2_fin_frame {h dataBase aigPtr marksPtr dimacsStart : BitVec 64
     (bvHdrMem h hdr' ⋆ bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
       bytes (marksPtr + BitVec.ofNat 64 marks.length)
         (tailBs.take (hdr'.dimacs_start.toNat - (marksPtr.toNat + marks.length))) ⋆
-      bytes hdr'.dimacs_start dbs ⋆ R) m := by rw [hs]; exact sep_ac hm
+      bytes hdr'.dimacs_start dbs ⋆ R) m := by rw [hs]; fperm hm
 
-c0_subexpr! dimacsPass1BodySub from Src.Tseitin.bv_dimacs_write_body at
+private c0_subexpr! dimacsPass1BodySub from Src.Tseitin.bv_dimacs_write_body at
   [letSkip 1, jnzF,
    letSkip 1, loadSkip 1,
    letSkip 1, loadSkip 1,
@@ -605,7 +605,7 @@ c0_subexpr! dimacsPass1BodySub from Src.Tseitin.bv_dimacs_write_body at
    callSkip 1, letSkip 2,
    body 0, letSkip 1, jnzT]
 
-c0_subexpr! dimacsPostPass1Sub from Src.Tseitin.bv_dimacs_write_body at
+private c0_subexpr! dimacsPostPass1Sub from Src.Tseitin.bv_dimacs_write_body at
   [letSkip 1, jnzF,
    letSkip 1, loadSkip 1,
    letSkip 1, loadSkip 1,
@@ -617,7 +617,7 @@ c0_subexpr! dimacsPostPass1Sub from Src.Tseitin.bv_dimacs_write_body at
    callSkip 1, letSkip 2,
    body 0, letSkip 1, jnzF]
 
-c0_subexpr! dimacsPass2Sub from Src.Tseitin.bv_dimacs_write_body at
+private c0_subexpr! dimacsPass2Sub from Src.Tseitin.bv_dimacs_write_body at
   [letSkip 1, jnzF,
    letSkip 1, loadSkip 1,
    letSkip 1, loadSkip 1,
@@ -1277,7 +1277,7 @@ public theorem bv_dimacs_write_at_wp (Γ : Env)
         (bvHdrMem h hdr ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
           region (marksPtr + BitVec.ofNat 64 marks.length)
             (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)) ⋆ R)) m :=
-      sep_ac hm
+      by fperm hm
     obtain ⟨preBs, hpre_len, hm1⟩ := region_sep_elim hm_pre
     have hm1_tail : (region (marksPtr + BitVec.ofNat 64 marks.length)
           (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)) ⋆

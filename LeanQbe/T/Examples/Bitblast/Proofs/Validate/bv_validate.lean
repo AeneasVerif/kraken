@@ -34,7 +34,7 @@ open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! valTailSub from bv_validate_body at
+private c0_subexpr! valTailSub from bv_validate_body at
   [letSkip 1, jnzF, letSkip 1, jnzF,
    letSkip 2, jnzF, letSkip 2, jnzF,
    callSkip 2, letSkip 1, jnzF, letSkip 1, jnzF,

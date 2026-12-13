@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! vnMidSub from bv_validate_node_body at
+private c0_subexpr! vnMidSub from bv_validate_node_body at
   [letSkip 3, callSkip 1,
    letSkip 1, callSkip 1,
    letSkip 1, callSkip 1,
@@ -45,7 +45,7 @@ c0_subexpr! vnMidSub from bv_validate_node_body at
    letSkip 1, jnzF,
    letSkip 1, jnzF]
 
-c0_subexpr! vnBoolSub from bv_validate_node_body at
+private c0_subexpr! vnBoolSub from bv_validate_node_body at
   [letSkip 3, callSkip 1,
    letSkip 1, callSkip 1,
    letSkip 1, callSkip 1,

@@ -78,39 +78,39 @@ public theorem tMem_focus_cur (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
       u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
       arrayPad i32 (s.pool.getD 1 0#64) pool1,
-      by simp only [tMem, hpc0, htc0, ↓reduceIte, hu]; ac_rfl,
+      by simp only [tMem, hpc0, htc0, ↓reduceIte, hu]; sep_perm,
       fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
-        simp only [tMem, hpc0, htc0, ↓reduceIte, hu, htm, hts, htl, hth, hpool, h1, h5]; ac_rfl⟩
+        simp only [tMem, hpc0, htc0, ↓reduceIte, hu, htm, hts, htl, hth, hpool, h1, h5]; sep_perm⟩
   · have hpc0 : s.pc.toNat = 0 := by rw [h0]; rfl
     have htc1 : s.tc.toNat = 1 := by rw [ht1]; rfl
     refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
       array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
       u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
       arrayPad i32 (s.pool.getD 1 0#64) pool1,
-      by simp only [tMem, hpc0, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+      by simp only [tMem, hpc0, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
         simp only [tMem, hpc0, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; ac_rfl⟩
+          htl, hth, hpool, h1, h5]; sep_perm⟩
   · have hpc1 : s.pc.toNat = 1 := by rw [h1]; rfl
     have htc0 : s.tc.toNat = 0 := by rw [ht0]; rfl
     refine ⟨arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
       array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
       u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
       arrayPad i32 (s.pool.getD 0 0#64) pool0,
-      by simp only [tMem, hpc1, htc0, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+      by simp only [tMem, hpc1, htc0, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
         simp only [tMem, hpc1, htc0, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; ac_rfl⟩
+          htl, hth, hpool, h1, h5]; sep_perm⟩
   · have hpc1 : s.pc.toNat = 1 := by rw [h1]; rfl
     have htc1 : s.tc.toNat = 1 := by rw [ht1]; rfl
     refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
       array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
       u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
       arrayPad i32 (s.pool.getD 0 0#64) pool0,
-      by simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+      by simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
         simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; ac_rfl⟩
+          htl, hth, hpool, h1, h5]; sep_perm⟩
 
 public theorem polyEvalRange_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}

@@ -78,7 +78,7 @@ public theorem bv_blast_ite_into_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" bv
             exfalso; rcases hfail with hne | hbad
             · exact hne h0
             · exact hbad ⟨hlcap0, hlptr, ht, hf, ho⟩)
-          (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))
+          (fun h => by simp at h) (by fperm)
   · intro J hJ
     sym =>
       fsteps_nogrp
@@ -205,7 +205,7 @@ public theorem bv_blast_ite_into_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" bv
                               · rename_i pk pk_h _ hm_st
                                 change pk = lp2 at pk_h
                                 rw [pk_h] at hm_st
-                                exact sep_cast hm_st (by ac_rfl)
+                                fperm hm_st
                     · ftactic =>
                         have hjge : j = w.toNat := by c0_grind
                         subst hjge

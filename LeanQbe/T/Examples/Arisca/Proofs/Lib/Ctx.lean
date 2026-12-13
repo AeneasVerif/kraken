@@ -65,7 +65,7 @@ private theorem arCtxTree_eval_eq_slab (cx : BitVec 64) (s : ArCtxState) (hl : A
   simp only [arCtxTree, SepTree.eval, SlabChain.eval, arCtxSegs,
     SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofCell, Ty.bytes, Ty.size,
     ptr_add_ofNat, Nat.reduceAdd, Nat.reduceMul, BitVec.ofNat_eq_ofNat, sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem arCtxMem_to_region {cx : BitVec 64} {s : ArCtxState} {m : Mem 64}
     (hm : arCtxMem cx s m) : region cx 776 m := by

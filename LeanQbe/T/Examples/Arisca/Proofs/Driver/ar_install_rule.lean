@@ -366,7 +366,7 @@ private theorem ar_install_rule_copy_frames
         rfl (getElem_eq_getD 0#64 hi_gcl rfl),
       ← set_eq_of_eq (xs := rsHCur) (i := sCur.rs_n.toNat)
         rfl (getElem_eq_getD 0#64 hi_gch rfl)]
-    exact sep_cast hm0 (by ac_rfl)
+    fperm hm0
   · apply ar_install_rule_step_pack hsCur hi_lt hcnt_le hip1 hcnt_p1 hrsn_p1 hpt_eq hmlen_eq
       hmlen32 hrsn_eq hspt_ge hrsn_lt hpt_add_le hpt_lt32 hrsm_len hrsl_len hrsh_len
       hm_l hl_l hh_l hpj_l hpreM hpreP hpj_pre hpj_cp hSl hRsSortedCur hGsySorted hTotCur
@@ -376,7 +376,7 @@ private theorem ar_install_rule_copy_frames
       show s.gch = sCur.gch by rw [hsCur], show s.rs_m = sCur.rs_m by rw [hsCur],
       show s.rs_l = sCur.rs_l by rw [hsCur], show s.rs_h = sCur.rs_h by rw [hsCur],
       show s.rs_pool = sCur.rs_pool by rw [hsCur]]
-    exact sep_cast hmD (by ac_rfl)
+    fperm hmD
 
 private theorem ar_install_rule_exit_post
     {cx : BitVec 64} {s sCur : ArCtxState} {o n cnt : BitVec 32}

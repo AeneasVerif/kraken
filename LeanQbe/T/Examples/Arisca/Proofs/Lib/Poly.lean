@@ -42,7 +42,7 @@ public theorem PermN.nodup {xs : List (BitVec 32)} {n : Nat} (hp : PermN xs n) :
     ((List.range n).map (fun i => (xs.getD i 0#32).toNat)).Nodup :=
   hp.nodup_iff.mpr List.nodup_range
 
-public theorem PermN.set_swap {xs : List (BitVec 32)} {n i j : Nat}
+private theorem PermN.set_swap {xs : List (BitVec 32)} {n i j : Nat}
     (hp : PermN xs n) (hi : i < xs.length) (hj : j < xs.length)
     (hin : i < n) (hjn : j < n) (hij : i ≠ j) :
     PermN ((xs.set i (xs.getD j 0#32)).set j (xs.getD i 0#32)) n := by

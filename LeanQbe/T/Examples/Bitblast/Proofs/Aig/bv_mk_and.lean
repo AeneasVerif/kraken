@@ -213,7 +213,7 @@ private theorem bv_mk_and_oom_post {Q : Post [i32]} {h : Val i64} {lhs rhs : Bit
     have := hinv.aig_len_eq
     exact ⟨by c0_grind, by c0_grind⟩
   · dsimp only
-    exact sep_ac hm
+    fperm hm
 
 private theorem bv_mk_and_hit_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r idx : BitVec 32}
     {hdr : BVHdrState} {g : Aig} {aigWords : List (BitVec 64)} {htSlots : List (BitVec 32)}

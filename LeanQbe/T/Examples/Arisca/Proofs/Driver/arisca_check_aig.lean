@@ -395,7 +395,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     bytes art artBytes ⋆ R) = Rpre
   have hm_assoc :
       (arCtxMem cx s ⋆ (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m := by
-    rw [← hRpre]; exact sep_cast hm (by ac_rfl)
+    rw [← hRpre]; fperm hm
   have hm_open :
       (bytes cx s.toArCtx.toBytes ⋆
         (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m :=

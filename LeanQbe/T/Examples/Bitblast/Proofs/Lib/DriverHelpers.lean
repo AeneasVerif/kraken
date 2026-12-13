@@ -49,7 +49,7 @@ public theorem bvBlastMemAt_hdr_left (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hd
         array (t := i32) cfg.lits_ptr litsPool ⋆
         region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
           (cfg.lits_bytes - 4 * cfg.lits_cap))) := by
-  unfold bvBlastMemAt; ac_rfl
+  unfold bvBlastMemAt; sep_perm
 
 private theorem bvBlastMem_hdr_left (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
     (atomBases sliceOffs : List (BitVec 32)) (aigWords : List (BitVec 64))
@@ -85,7 +85,7 @@ private theorem bvBlastMemAt_so_focus (hp : BitVec 64) (cfg : BVWorkspaceCfg) (h
         array (t := i32) cfg.lits_ptr litsPool ⋆
         region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
           (cfg.lits_bytes - 4 * cfg.lits_cap))) := by
-  unfold bvBlastMemAt; ac_rfl
+  unfold bvBlastMemAt; sep_perm
 
 public abbrev blastSoRestAt (hp : BitVec 64) (cfg : BVWorkspaceCfg) (hdr : BVHdrState)
     (progPtr : BitVec 64) (progBytes : List UInt8) (atomBases : List (BitVec 32))
@@ -111,7 +111,7 @@ public theorem blast_so_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVH
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
     (array (t := i32) hdr.slice_off_ptr sliceOffs ⋆
       blastSoRestAt hp cfg hdr progPtr progBytes atomBases aigWords htSlots litsPool R) m := by
-  rw [hso]; rw [bvBlastMemAt_so_focus] at hm; unfold blastSoRestAt; exact sep_ac hm
+  rw [hso]; rw [bvBlastMemAt_so_focus] at hm; unfold blastSoRestAt; fperm hm
 
 public theorem blast_so_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -122,7 +122,7 @@ public theorem blast_so_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : B
       blastSoRestAt hp cfg hdr progPtr progBytes atomBases aigWords htSlots litsPool R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [bvBlastMemAt_so_focus]; rw [hso] at hm; unfold blastSoRestAt at hm; exact sep_ac hm
+  rw [bvBlastMemAt_so_focus]; rw [hso] at hm; unfold blastSoRestAt at hm; fperm hm
 
 /-! ## 2. Pure AIG, BitVec & `BlastEvalInv` Helpers -/
 
@@ -877,7 +877,7 @@ public theorem drv_init_post_aigInit_core {progPtr workBase avail : BitVec 64}
   have hm_fin : (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr2 ab so0 aw
       (List.replicate ((BitVec.ofNat 32 (s - 1)).toNat + 1) 0#32) lp0 ⋆ R) m' := by
     rw [bvBlastMem_hdr_left, hcfg_nv, hcfg_nn, hcfg_ab_b, hcfg_sb_b, hcfg_lc, hcfg_lb]
-    exact sep_ac hm'
+    fperm hm'
   exact ⟨rfl, hinv_fin, hm_fin⟩
 
 public theorem op_eq_of_bv32 {op k : Nat} (hlt : op < 4294967296)
@@ -890,7 +890,7 @@ public structure ProgRo (m : Mem 64) (p : BitVec 64) (bs : List UInt8) : Prop wh
 public theorem mk_progRo {progPtr : BitVec 64} {progBytes : List UInt8} {hdr : BVHdrState}
     {Mid R : Mem 64 → Prop} {m : Mem 64} (hpp : hdr.prog_ptr = progPtr)
     (hm : (bytes progPtr progBytes ⋆ Mid ⋆ R) m) : ProgRo m hdr.prog_ptr progBytes :=
-  ⟨by rw [hpp]; exact ⟨Mid ⋆ R, sep_ac hm⟩⟩
+  ⟨by rw [hpp]; exact ⟨Mid ⋆ R, (by fperm hm)⟩⟩
 
 public theorem blast_hdr_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -910,8 +910,8 @@ public theorem blast_hdr_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr
     array (t := i32) cfg.lits_ptr lp ⋆
     region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun hm' => ?_⟩
-  · unfold bvBlastMemAt at hm; exact sep_ac hm
-  · unfold bvBlastMemAt; exact sep_ac hm'
+  · unfold bvBlastMemAt at hm; fperm hm
+  · unfold bvBlastMemAt; fperm hm'
 
 public theorem blast_so_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -942,8 +942,8 @@ public theorem blast_hdr_so_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     array (t := i32) cfg.lits_ptr lp ⋆
     region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
-  · rw [hso]; unfold bvBlastMemAt at hm; exact sep_ac hm
-  · rw [hso] at hm'; unfold bvBlastMemAt; exact sep_ac hm'
+  · rw [hso]; unfold bvBlastMemAt at hm; fperm hm
+  · rw [hso] at hm'; unfold bvBlastMemAt; fperm hm'
 
 public theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hRead : Γ.Has "bv_read_u32" Spec.Validate.bvReadU32Spec) {p : BitVec 64}

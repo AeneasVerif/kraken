@@ -376,7 +376,7 @@ private theorem dsm_const_shift_call_wp {pin : Bool} {Γ : Env}
             obtain ⟨hle_idx, hlt_idx⟩ := hidx_sub j hj
             simp only [BVExpr.eval]; rw [hev _ j hj, ← hsd _ hlt_idx,
               Nat.add_sub_cancel' hle_idx])
-          (hunf_p _ _ (sep_ac hm_st)) hQ
+          (hunf_p _ _ (by fperm hm_st)) hQ
 
 private theorem dsm_rotl_sub_wp {pin : Bool} {Γ : Env}
     (hRotl : Γ.Has "bv_blast_rotl" bvBlastRotlSpec)
@@ -597,7 +597,7 @@ private theorem dsm_var_shift_call_wp {pin : Bool} {Γ : Env}
         obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
         have hlcap1 := hlcap_fn (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
         refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
-          hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (sep_ac hm_st)) hQ
+          hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (by fperm hm_st)) hQ
         exact dsm_shift_mul_sd hw_lt hnw_lt ha_sd hb_sd hsd1 hcast
 
 private theorem dsm_mul_sub_wp {pin : Bool} {Γ : Env}
@@ -661,7 +661,7 @@ private theorem dsm_mul_sub_wp {pin : Bool} {Γ : Env}
             obtain ⟨_, _, _, _, hret, hlen1, hwf1, hsd1⟩ := hok_res hoom1
             have hlcap1 := hlcap_fn (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
             refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
-              hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (sep_ac hm_st)) hQ
+              hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (by fperm hm_st)) hQ
             exact dsm_shift_mul_sd hw_lt hw_lt ha_sd hb_sd hsd1 (fun _ => bv_mul_cast hw32.symm ..)
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_ops_shift_mul`. -/
@@ -784,7 +784,7 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
                             (ha_sd assign)
                           simp only [hw32, BVExpr.eval, BVUnOp.eval]
                           rw [dsm_getLsbD_reverse _ j hj]; exact hsd _ (by c0_grind))
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr hpb
             have hop15 : op = opClz := op_eq_of_bv32 hop_lt (by unfold opClz; c0_grind)
@@ -821,7 +821,7 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
                         (by rw [bvWorkspaceOk_litsCap_eq hok]; exact hinv.lits_le_cap)
                       refine dsm_aig_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1
                         hinv hlits_le hlcap1 hret hlen1 hpres1 hwf1 hnd ?_
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       intro assign
                       have h := hsd1 (atomAssign progBytes assign) _
                         (sliceDenotes_cast hw32.symm (ha_sd assign))
@@ -876,7 +876,7 @@ public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
                           subst hmul_eq; simp only [BVExpr.eval]
                           rw [dsm_getLsbD_replicate _ j hj]
                           exact hsd (j % aw_n) (Nat.mod_lt j hpos))
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr
             have hop19 : op = opShl := op_eq_of_bv32 hop_lt (by unfold opShl; c0_grind)

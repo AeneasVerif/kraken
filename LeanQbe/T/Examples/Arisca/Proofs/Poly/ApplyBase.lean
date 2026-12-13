@@ -522,7 +522,7 @@ public theorem tqMem_apply_focus (s : ArCtxState)
       simp only [tMem, qMem, otherTm, otherTs, otherTl, otherTh, otherPool, hp, ht,
         BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.sub_zero, Nat.sub_self,
         show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold, arrayPad_u8_tail] <;>
-      ac_rfl
+      sep_perm
   · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
       h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
     rcases bv32_lt2_cases hpc with hp | hp <;> rcases bv32_lt2_cases htc with ht | ht <;>
@@ -531,6 +531,6 @@ public theorem tqMem_apply_focus (s : ArCtxState)
         show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold, arrayPad_u8_tail,
         h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
         l1, l2, l6, l7, l8, l9] <;>
-      ac_rfl
+      sep_perm
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

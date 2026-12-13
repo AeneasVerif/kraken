@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # Shared Pure, Byte/Region, and `detectIteExpr` Helpers (`Proofs.Tseitin.Basic`)
@@ -156,53 +158,41 @@ public theorem litToDimacs_neg_out {n : Nat} (hn : n < 2 ^ 31) :
     litToDimacs (UInt32.ofBitVec ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32)) =
       (n + 1, false) := by
   unfold litToDimacs
-  have hor_eq : (BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32 =
-      BitVec.ofNat 32 n <<< 1 + 1#32 := by
-    show (BitVec.ofNat 32 n <<< 1) ||| 1#32 = BitVec.ofNat 32 n <<< 1 + 1#32
-    exact (BitVec.add_eq_or_of_and_eq_zero _ _ (by c0_bv_bit_grind)).symm
-  have hor : ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32).toNat = 2 * n + 1 := by
-    rw [hor_eq]; wnf_omega
+  have hto : (BitVec.ofNat 32 n).toNat = n := BvBits.bv_toNat_ofNat_lt (by omega)
   have h1 :
       (UInt32.ofBitVec ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) >>> 1).toNat = n := by
-    change (((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) >>> (1 : Nat)).toNat = n
-    rw [bv32_ushr1_eq_div2, hor]; c0_grind
+    change (((BitVec.ofNat 32 n <<< 1) ||| 1#32) >>> 1).toNat = n
+    rw [BvBits.bv32_shl1_or_one_ushiftRight1 (by omega), hto]
   have h2 :
       (UInt32.ofBitVec ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) &&& 1 == 0) = false := by
     rw [beq_eq_false_iff_ne]; intro hz
-    have hbv := congrArg BitVec.toNat (congrArg UInt32.toBitVec hz)
-    change (((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) &&& 1#32).toNat = 0 at hbv
-    rw [bv32_and1_toNat, hor] at hbv; c0_grind
+    exact BvBits.bv_or_and_self_ne_zero (x := BitVec.ofNat 32 n <<< (1 : BitVec 32))
+      (m := 1#32) (by decide) (congrArg UInt32.toBitVec hz)
   rw [h1, h2]
 
 public theorem litToDimacs_pos_out {n : Nat} (hn : n < 2 ^ 31) :
     litToDimacs (UInt32.ofBitVec (BitVec.ofNat 32 n <<< (1 : BitVec 32))) = (n + 1, true) := by
   unfold litToDimacs
-  have hshl : (BitVec.ofNat 32 n <<< (1 : BitVec 32)).toNat = 2 * n := by wnf_omega
+  have hto : (BitVec.ofNat 32 n).toNat = n := BvBits.bv_toNat_ofNat_lt (by omega)
   have h1 : (UInt32.ofBitVec (BitVec.ofNat 32 n <<< (1 : BitVec 32)) >>> 1).toNat = n := by
-    change ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) >>> (1 : Nat)).toNat = n
-    rw [bv32_ushr1_eq_div2, hshl]; c0_grind
+    change ((BitVec.ofNat 32 n <<< 1) >>> 1).toNat = n
+    rw [BvBits.bv_packed_extract_self (len := 31) (by decide) (by omega), hto]
   have h2 : (UInt32.ofBitVec (BitVec.ofNat 32 n <<< (1 : BitVec 32)) &&& 1 == 0) = true := by
-    rw [beq_iff_eq]; apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-    change ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) &&& 1#32).toNat = 0
-    rw [bv32_and1_toNat, hshl]; c0_grind
+    rw [beq_iff_eq]; apply UInt32.eq_of_toBitVec_eq; c0_bv_bits
   rw [h1, h2]
 
 private theorem litToDimacs_xor1 (l : BitVec 32) :
     litToDimacs (UInt32.ofBitVec (l ^^^ 1#32)) =
       ((litToDimacs (UInt32.ofBitVec l)).1, !(litToDimacs (UInt32.ofBitVec l)).2) := by
   unfold litToDimacs
-  have hsr : (l ^^^ 1#32) >>> (1 : BitVec 32) = l >>> (1 : BitVec 32) := by
-    show (l ^^^ 1#32) >>> 1 = l >>> 1; c0_bv_bit_grind
-  have h1 : (UInt32.ofBitVec (l ^^^ 1#32) >>> 1).toNat = (UInt32.ofBitVec l >>> 1).toNat := by
-    change ((l ^^^ 1#32) >>> (1 : BitVec 32)).toNat = (l >>> (1 : BitVec 32)).toNat; rw [hsr]
-  have heqb : ∀ x : BitVec 32, ((UInt32.ofBitVec x &&& 1) == 0) = ((x &&& 1#32) == 0#32) := by
-    intro x; by_cases hx : x &&& 1#32 = 0#32
-    · have : UInt32.ofBitVec x &&& 1 = 0 := UInt32.eq_of_toBitVec_eq hx; simp [hx, this]
-    · have hne : UInt32.ofBitVec x &&& 1 ≠ 0 := fun h => hx (congrArg UInt32.toBitVec h)
-      rw [beq_eq_false_iff_ne.mpr hne]; exact (beq_eq_false_iff_ne.mpr hx).symm
+  have hsr : (l ^^^ 1#32) >>> (1 : BitVec 32) = l >>> (1 : BitVec 32) := by c0_bv_bits
+  have h1 : (UInt32.ofBitVec (l ^^^ 1#32) >>> 1).toNat = (UInt32.ofBitVec l >>> 1).toNat :=
+    congrArg BitVec.toNat hsr
+  have heqb (x : BitVec 32) : ((UInt32.ofBitVec x &&& 1) == 0) = ((x &&& 1#32) == 0#32) := by
+    apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq]
+    exact ⟨congrArg UInt32.toBitVec, congrArg UInt32.ofBitVec⟩
   have hd : ((l ^^^ 1#32) &&& 1#32 == 0#32) = !((l &&& 1#32) == 0#32) := by
-    have hxor : (l ^^^ 1#32) &&& 1#32 = (l &&& 1#32) ^^^ 1#32 := by c0_bv_bit_grind
-    rw [hxor]
+    rw [show (l ^^^ 1#32) &&& 1#32 = (l &&& 1#32) ^^^ 1#32 by c0_bv_bits]
     rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (bv32_and1_le_one l) with h | h
     · rw [BitVec.eq_of_toNat_eq (by simpa using h : (l &&& 1#32).toNat = (0#32).toNat)]; decide
     · rw [BitVec.eq_of_toNat_eq (by simpa using h : (l &&& 1#32).toNat = (1#32).toNat)]; decide

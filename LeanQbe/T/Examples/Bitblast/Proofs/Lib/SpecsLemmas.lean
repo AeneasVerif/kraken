@@ -116,19 +116,19 @@ public theorem Modifies.dimacs_len {S : List HdrField} {h1 h2 : BVHdrState}
     (h : Modifies S h1 h2) (hf : .dimacs_len ∉ S := by decide) :
     h2.dimacs_len = h1.dimacs_len := h .dimacs_len hf
 
-public theorem BVHdrState.get_with_aig_len (h : BVHdrState) (v : BitVec 32) {f : HdrField}
+private theorem BVHdrState.get_with_aig_len (h : BVHdrState) (v : BitVec 32) {f : HdrField}
     (hf : f ≠ .aig_len) : ({ h with aig_len := v } : BVHdrState).get f = h.get f := by
   cases f <;> first | exact absurd rfl hf | rfl
 
-public theorem BVHdrState.get_with_lits_len (h : BVHdrState) (v : BitVec 32) {f : HdrField}
+private theorem BVHdrState.get_with_lits_len (h : BVHdrState) (v : BitVec 32) {f : HdrField}
     (hf : f ≠ .lits_len) : ({ h with lits_len := v } : BVHdrState).get f = h.get f := by
   cases f <;> first | exact absurd rfl hf | rfl
 
-public theorem BVHdrState.get_with_oom (h : BVHdrState) (v : BitVec 32) {f : HdrField}
+private theorem BVHdrState.get_with_oom (h : BVHdrState) (v : BitVec 32) {f : HdrField}
     (hf : f ≠ .oom) : ({ h with oom := v } : BVHdrState).get f = h.get f := by
   cases f <;> first | exact absurd rfl hf | rfl
 
-public theorem Modifies.with_aig_len {S : List HdrField} {h0 h1 : BVHdrState}
+private theorem Modifies.with_aig_len {S : List HdrField} {h0 h1 : BVHdrState}
     (h : Modifies S h0 h1) (v : BitVec 32) (hf : .aig_len ∈ S := by decide) :
     Modifies S h0 { h1 with aig_len := v } :=
   fun f hfn => (h1.get_with_aig_len v (fun he : f = .aig_len => hfn (he ▸ hf))).trans (h f hfn)
@@ -138,7 +138,7 @@ public theorem Modifies.with_lits_len {S : List HdrField} {h0 h1 : BVHdrState}
     Modifies S h0 { h1 with lits_len := v } :=
   fun f hfn => (h1.get_with_lits_len v (fun he : f = .lits_len => hfn (he ▸ hf))).trans (h f hfn)
 
-public theorem Modifies.with_oom {S : List HdrField} {h0 h1 : BVHdrState}
+private theorem Modifies.with_oom {S : List HdrField} {h0 h1 : BVHdrState}
     (h : Modifies S h0 h1) (v : BitVec 32) (hf : .oom ∈ S := by decide) :
     Modifies S h0 { h1 with oom := v } :=
   fun f hfn => (h1.get_with_oom v (fun he : f = .oom => hfn (he ▸ hf))).trans (h f hfn)
@@ -244,7 +244,7 @@ public theorem BVWorkspaceOk.of_modifies_aigInv {cfg : BVWorkspaceCfg} {hdr hdr'
     BVWorkspaceOk cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
   BVWorkspaceOkGen.of_modifies_aigInv hok hfr haig' hlp hsub
 
-public theorem BVWorkspaceOkGen.of_aigFrame {pin : Bool} {cfg : BVWorkspaceCfg}
+private theorem BVWorkspaceOkGen.of_aigFrame {pin : Bool} {cfg : BVWorkspaceCfg}
     {hdr hdr' : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
     {htSlots htSlots' litsPool : List (BitVec 32)}
@@ -254,7 +254,7 @@ public theorem BVWorkspaceOkGen.of_aigFrame {pin : Bool} {cfg : BVWorkspaceCfg}
     BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool :=
   BVWorkspaceOkGen.of_modifies hok hfr haig' hht' hok.lits_len
 
-public theorem BVWorkspaceOk.of_aigFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
+private theorem BVWorkspaceOk.of_aigFrame {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
     {htSlots htSlots' litsPool : List (BitVec 32)}
     (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)

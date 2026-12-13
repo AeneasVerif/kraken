@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-c0_subexpr! dynAllocsHalf2Expr from ar_setup_dynamic_body at
+private c0_subexpr! dynAllocsHalf2Expr from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
    letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
@@ -91,32 +91,32 @@ c0_subexpr_slice! dynQ2Slice from ar_setup_dynamic_body at
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1]]
 
-c0_subexpr! dynAllocsQ3bExpr from dynAllocsHalf2Expr at
+private c0_subexpr! dynAllocsQ3bExpr from dynAllocsHalf2Expr at
   [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ4Expr from dynAllocsQ3bExpr at
+private c0_subexpr! dynAllocsQ4Expr from dynAllocsQ3bExpr at
   [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ4bExpr from dynAllocsQ4Expr at
+private c0_subexpr! dynAllocsQ4bExpr from dynAllocsQ4Expr at
   [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ5Expr from dynAllocsQ4bExpr at
+private c0_subexpr! dynAllocsQ5Expr from dynAllocsQ4bExpr at
   [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynChecksExpr from dynAllocsQ5Expr at
+private c0_subexpr! dynChecksExpr from dynAllocsQ5Expr at
   [letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
 private noncomputable def dynAllocsQ2Expr (cx cap pcap : Val i64) : Expr Val Cont [.bool] :=
@@ -842,10 +842,6 @@ private theorem dyn_end_top_eq (top0 capn : Nat) :
   dsimp only [dynEndTop, t0, a4, a8, ap, avo, avs]
   omega
 
-private theorem sep4_reassoc {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (A ⋆ B ⋆ C ⋆ D) m := by
-  simpa only [sep_assoc] using h
-
 private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
     {cx cap : BitVec 64} {s0 s1 : ArCtxState} {baseTop : Nat} {R : Mem 64 → Prop}
     {Q : Post [.bool]} {X : XPost}
@@ -954,7 +950,7 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
   rw [hs15_w, hs15_top] at hp15
   rw [hs15_w] at hp16 hp17 hp18 hp19 hp20 hp21 hp22 hp23 hp24 hp25 hp26 hp27 hp28 hp29 hp30 hp31
   clear hs32_eq hs15_w hs15_wl hs15_top s15
-  have hFail32 := dyn_fail_wrap (s0 := s0) hfit hb31 ht31 (sep4_reassoc hm32')
+  have hFail32 := dyn_fail_wrap (s0 := s0) hfit hb31 ht31 (by simpa only [sep_assoc] using hm32')
   refine dyn_checks_sound Γ hlens hm32'
     (hQ false _ (Or.inl (by refine ⟨rfl, _, ?_, ?_, hFail32⟩ <;> rfl)))
     fun ne1 ne2 ne3 ne4 ne5 ne6 ne7 ne8 ne9 ne10 ne11 ne12 ne13 ne14 ne15 ne16
@@ -1009,7 +1005,7 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
      ptr_norm e30, ptr_norm e31⟩
     (t31_eq.trans (dyn_end_top_eq s0.top.toNat cap.toNat))
     ht0_le ht31
-    (sep4_reassoc hm32')⟩)
+    (by simpa only [sep_assoc] using hm32')⟩)
 
 @[irreducible] private def Q2Cont (Γ : T.Env) (cx cap : BitVec 64) (s9 : ArCtxState)
     (baseTop : Nat) (R : Mem 64 → Prop) (Q : Post [.bool]) (X : XPost) : Prop :=

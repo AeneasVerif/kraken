@@ -201,7 +201,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
       rw [hcm, hcl, hch, hcp,
         show s1'.rs_m = sR.rs_m by rw [hsR], show s1'.rs_l = sR.rs_l by rw [hsR],
         show s1'.rs_h = sR.rs_h by rw [hsR], show s1'.rs_pool = sR.rs_pool by rw [hsR]]
-      exact sep_cast hmR_ar (by dsimp only [Rapply]; ac_rfl)
+      exact sep_cast hmR_ar (by dsimp only [Rapply]; sep_perm)
     have hrsn_eq : s1'.rs_n = s2.rs_n := by rw [hs1'_s1]
     refine main_apply_step Γ hApply hb htLen hdLenR
       (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
@@ -286,7 +286,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
       rw [hcm, hcl, hch, hcp,
         show s1'.rm2 = sR.rm2 by rw [hsR], show s1'.rl2 = sR.rl2 by rw [hsR],
         show s1'.rh2 = sR.rh2 by rw [hsR], show s1'.rpool = sR.rpool by rw [hsR]]
-      exact sep_cast hmR_ar (by dsimp only [Rapply]; ac_rfl)
+      exact sep_cast hmR_ar (by dsimp only [Rapply]; sep_perm)
     refine main_apply_step Γ hApply hb htLen hdLenR
       (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
       (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
@@ -576,7 +576,7 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
       qMem sF dF.qm dF.qs dF.ql dF.qh dF.ix dF.ix2 dF.bx dF.vqOff dF.vq dF.vqSkip ⋆
       RcurF ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mF := by
     dsimp only [RcurF, sF, dF, rmF, rlF, rhF, rpF] at hmF ⊢
-    exact sep_cast hmF (by ac_rfl)
+    fperm hmF
   refine main_apply_step Γ hApply hb htLen hdLenF (sA := sF)
     (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
     (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
@@ -611,14 +611,14 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
         rw [hsB, hsF_s1]
       have hmB_ar := cmArena_apply_r1_repack (cx := cx) (aig := aig) (s0 := s0) (top0 := top0)
         (aigBytes := aigBytes) (artBytes := artBytes) (t := t)
-        (flL := flL) (flB := flL) (dF := dF) (dB := dB) (R := R)
+        (flL := flL) (flB := flL) (dF := dF) (dB := dB) (R := R) (mB := mB)
         hsF_1 hsB rfl hrsM hrsL hrsH hrsP hrmB hrlB hrhB hrm2B hrl2B hrh2B hrpB
         (by
           dsimp only [RcurF] at hmB
           rw [hRflip0] at hmB
           dsimp only [dF]
           rw [lrmF, lrpF]
-          exact sep_cast hmB (by ac_rfl))
+          fperm hmB)
       exact main_fail_collapse hb htLen hs1_eq lfl hdB hsB_s1 hixB hmB_ar hFail)
     (fun sB dB mB hdB hsB hixB hrsM hrsL hrsH hrsP hrmB hrlB hrhB
       hrm2B hrl2B hrh2B hrpB hpcB htcB htnB hptB hSlB hSortB hSigB hTotB hEvB hmB => by

@@ -7,7 +7,11 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+import LeanQbe.T.Logic.FrameCalc.AC
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -42,14 +46,7 @@ public theorem rsMem_unfold (s : ArCtxState) (rsM : List (BitVec 32))
       (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
        array (t := i32) s.rs_pool rsPool ⋆
        u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
-
-private theorem arr32_elem_addr (base : BitVec 64) (off i : Nat) :
-    base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i) =
-      base + BitVec.ofNat 64 (4 * (off + i)) := by
-  rw [BitVec.add_assoc]; congr 1
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mul_add]
+  simp only [rsMem, arrayPad_u32_unfold]; sep_perm
 
 private theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
     base + BitVec.ofNat 64 (4 * off) + BitVec.setWidth 64 i * 4 =
@@ -59,22 +56,6 @@ private theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
   simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
     Nat.mul_add, Nat.mul_comm i.toNat 4]
 
-private theorem loadVal_arr32_at {base : BitVec 64} {xs : List (BitVec 32)} {off i : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : off + i < xs.length)
-    (h : (array (t := i32) base xs ⋆ R) m) :
-    loadVal m i32 (base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i)) =
-      some (xs[off + i]) := by
-  rw [arr32_elem_addr]
-  exact loadVal_array (t := i32) (by decide) hi h
-
-private theorem wp_load_arr32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 32)} {off i : Nat} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i))
-    (hi : off + i < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[off + i])) m) : wp Γ Q X (.load i32 a k) m :=
-  FC.Head.head_wp_load ha (loadVal_arr32_at hi hm) hk
-
 public theorem wp_load_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
     {base : BitVec 64} {xs : List (BitVec 32)} {off : Nat} {i : BitVec 32} {R : Mem 64 → Prop}
@@ -83,30 +64,6 @@ public theorem wp_load_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     (hk : wp Γ Q X (k (xs[off + i.toNat])) m) : wp Γ Q X (.load i32 a k) m := by
   rw [arr32_idx_addr] at ha
   exact FC.Head.head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
-
-private theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 32)} {i : BitVec 64} {R : Mem 64 → Prop}
-    (ha : a.val = base + i * 4) (hi : i.toNat < xs.length)
-    (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i32 a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (4 * i.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm i.toNat 4]
-  exact FC.Head.head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
-
-private theorem wp_store_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
-    {k : Expr Val Cont rs} {base : BitVec 64} {xs : List (BitVec 32)} {idx : BitVec 32}
-    {R : Mem 64 → Prop}
-    (hv : v.val = val) (ha : a.val = base + BitVec.setWidth 64 idx * 4)
-    (hi : idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : ∀ m', (array (t := i32) base (xs.set idx.toNat val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 4]
-  exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
 public theorem wp_store_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
@@ -120,16 +77,6 @@ public theorem wp_store_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 4]
   exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
-
-private theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 32)} {off : Nat} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.ofNat 64 (4 * off) + 0#64 * 4)
-    (hi : off < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[off])) m) : wp Γ Q X (.load i32 a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (4 * off) := by
-    rw [ha]; simp [BitVec.add_zero]
-  exact FC.Head.head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
 
 /-! ## 2. `List.getD`, Monomial Words, Signatures & `tMem` Focusing -/
 
@@ -162,50 +109,18 @@ public theorem polyEval_congr_symListAt (n_out : Nat) (σ : Nat → Bool)
     congr 1
     simp only [termEval, h n (Nat.lt_succ_self n)]
 
-private theorem sigBit_testBit (s : BitVec 32) :
-    (sigBit s).toNat.testBit (((s * 0x9E3779B1#32) >>> 26).toNat) = true := by
-  let k := ((s * 0x9E3779B1#32) >>> 26).toNat
-  have hk : k < 64 := by
-    dsimp only [k]
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    have := (s * 0x9E3779B1#32).isLt
-    omega
-  have hlt : 1 <<< k < 2 ^ 64 := by
-    rw [Nat.shiftLeft_eq, Nat.one_mul]
-    exact Nat.pow_lt_pow_right (by decide) hk
-  change (1#64 <<< k).toNat.testBit k = true
-  rw [BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hlt,
-    Nat.shiftLeft_eq, Nat.one_mul, Nat.testBit_two_pow]
-  simp
-
 public theorem or_and_sigBit_ne_zero (g : BitVec 64) (s : BitVec 32) :
     ((g ||| sigBit s) &&& sigBit s) ≠ 0#64 := by
-  intro h
-  have hb := congrArg
-    (fun x : BitVec 64 => x.toNat.testBit (((s * 0x9E3779B1#32) >>> 26).toNat)) h
-  rw [BitVec.toNat_and, BitVec.toNat_or, Nat.testBit_and, Nat.testBit_or,
-    sigBit_testBit, Bool.or_true, Bool.and_true, BitVec.toNat_zero, Nat.zero_testBit] at hb
-  cases hb
+  have hk : (((s * 0x9E3779B1#32) >>> 26).toNat) < 64 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    have := (s * 0x9E3779B1#32).isLt; omega
+  exact BvBits.bv_set_bit_test_self g hk
 
 public theorem and_sigBit_or_left {g r t : BitVec 64} (h : (g &&& t) ≠ 0#64) :
     ((g ||| r) &&& t) ≠ 0#64 := by
   intro hz
-  apply h
-  apply BitVec.eq_of_toNat_eq
-  apply Nat.eq_of_testBit_eq
-  intro k
-  have hzk := congrArg (fun x : BitVec 64 => x.toNat.testBit k) hz
-  simp only [BitVec.toNat_and, BitVec.toNat_or, Nat.testBit_and, Nat.testBit_or,
-    BitVec.toNat_zero, Nat.zero_testBit] at hzk ⊢
-  cases hg : g.toNat.testBit k <;> cases ht : t.toNat.testBit k <;> simp_all
-
-private theorem mhas_not_found_of_lo1 {xs : List (BitVec 32)} {off : Nat} {s : BitVec 32}
-    (h : ∀ idx, 1 ≤ idx → idx ≤ (xs.getD off 0#32).toNat → xs.getD (off + idx) 0#32 ≠ s) :
-    s.toNat ∉ symListAt xs off := by
-  intro hmem
-  rw [mem_symListAt_iff] at hmem
-  obtain ⟨idx, h1, hle, hval⟩ := hmem
-  exact h idx h1 hle (BitVec.eq_of_toNat_eq hval)
+  rw [BitVec.and_or_distrib_right] at hz
+  exact h (by c0_bv_bits)
 
 public theorem tMem_focus_eq (s : ArCtxState)
     (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)
@@ -242,8 +157,8 @@ public theorem tMem_focus_eq (s : ArCtxState)
       array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
       array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
       u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length,
-      by simp only [tMem, arrayPad_u32_unfold]; ac_rfl, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; ac_rfl⟩
+      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
+        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
   · simp only [hpc0, htc1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
       show ¬ (1 : Nat) = 0 by decide, Nat.sub_zero, ↓reduceIte]
     refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
@@ -251,8 +166,8 @@ public theorem tMem_focus_eq (s : ArCtxState)
       array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
       array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
       u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length,
-      by simp only [tMem, arrayPad_u32_unfold]; ac_rfl, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; ac_rfl⟩
+      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
+        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
   · simp only [hpc1, htc0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
       show ¬ (1 : Nat) = 0 by decide, Nat.sub_self, ↓reduceIte]
     refine ⟨array64 (s.ts.getD 0 0#64) ts0 ⋆ array64 (s.tl.getD 0 0#64) tl0 ⋆
@@ -260,8 +175,8 @@ public theorem tMem_focus_eq (s : ArCtxState)
       array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
       array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length,
-      by simp only [tMem, arrayPad_u32_unfold]; ac_rfl, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; ac_rfl⟩
+      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
+        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
   · simp only [hpc1, htc1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
       show ¬ (1 : Nat) = 0 by decide, Nat.sub_self, ↓reduceIte]
     refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
@@ -269,7 +184,7 @@ public theorem tMem_focus_eq (s : ArCtxState)
       array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
       array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length,
-      by simp only [tMem, arrayPad_u32_unfold]; ac_rfl, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; ac_rfl⟩
+      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
+        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

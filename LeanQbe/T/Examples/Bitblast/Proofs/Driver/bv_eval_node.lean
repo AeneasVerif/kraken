@@ -74,7 +74,7 @@ private theorem drv1_aig_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BV
     (hm : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :
     (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aw ⋆ array (t := i32) hdr.ht_ptr ht ⋆
       blastAigRest cfg progPtr progBytes ab so lp R) m := by
-  rw [haig, hht]; unfold bvBlastMemAt at hm; unfold blastAigRest; exact sep_ac hm
+  rw [haig, hht]; unfold bvBlastMemAt at hm; unfold blastAigRest; fperm hm
 
 private theorem drv1_aig_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -84,7 +84,7 @@ private theorem drv1_aig_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : 
     (hm : (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aw ⋆ array (t := i32) hdr.ht_ptr ht ⋆
       blastAigRest cfg progPtr progBytes ab so lp R) m) :
     (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m := by
-  rw [haig, hht] at hm; unfold blastAigRest at hm; unfold bvBlastMemAt; exact sep_ac hm
+  rw [haig, hht] at hm; unfold blastAigRest at hm; unfold bvBlastMemAt; fperm hm
 
 private theorem parsed_node_bconst {bs : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {k : Nat}
@@ -447,7 +447,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                 rename_i m_st pk pk_h _ hm_st
                 rw [pk_h] at hm_st
                 exact drv1_bconst_post hoom0 hni_lt hok haig hinv ha_lt ha_2 ha_eq hnd_bc
-                  (hunf_so _ _ (sep_ac hm_st)) hQ
+                  (hunf_so _ _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr
             have hop26 : op = opBNot := op_eq_of_bv32 hop_lt (by unfold opBNot; c0_grind)
@@ -471,7 +471,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                     refine drv1_gate_ok (res := sliceOffs[a]'ha_so ^^^ 1#32)
                       hoom0 hinv hni_lt hok hok haig (Modifies.refl _ _)
                       (Aig.extends_rfl g) hoom0 (by rw [hop_eq, hop26]; decide) hnd_bn ?_
-                      (fun assign => ?_) (hunf_so _ _ (sep_ac hm_st)) hQ
+                      (fun assign => ?_) (hunf_so _ _ (by fperm hm_st)) hQ
                     · rw [bv32_xor1_lsr1]; exact ha_bd
                     · rw [evalLit_xor1, ha_ev assign]; rfl
         · tactic =>
@@ -510,7 +510,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                       have hres1 := hres hoom1
                       refine drv1_gate_ok (res := res) hoom0 hinv hni_lt hok hok1 haig1 hfr1 hext1
                         hoom1 (by rw [hop_eq, hop27]; decide) hnd_gt hres1.1 (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hraw := hres1.2 (atomAssign progBytes assign); dsimp only at hraw
                       rw [hraw, ha_ev assign, hb_ev assign]; rfl
         · tactic =>
@@ -549,7 +549,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                       have hres1 := hres hoom1
                       refine drv1_gate_ok (res := res) hoom0 hinv hni_lt hok hok1 haig1 hfr1 hext1
                         hoom1 (by rw [hop_eq, hop28]; decide) hnd_gt hres1.1 (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hraw := hres1.2 (atomAssign progBytes assign); dsimp only at hraw
                       rw [hraw, ha_ev assign, hb_ev assign]; rfl
         · tactic =>
@@ -588,7 +588,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                       have hres1 := hres hoom1
                       refine drv1_gate_ok (res := res) hoom0 hinv hni_lt hok hok1 haig1 hfr1 hext1
                         hoom1 (by rw [hop_eq, hop29]; decide) hnd_gt hres1.1 (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hraw := hres1.2 (atomAssign progBytes assign); dsimp only at hraw
                       rw [hraw, ha_ev assign, hb_ev assign]; rfl
         · tactic =>
@@ -627,7 +627,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                       have hres1 := hres hoom1
                       refine drv1_gate_ok (res := res) hoom0 hinv hni_lt hok hok1 haig1 hfr1 hext1
                         hoom1 (by rw [hop_eq, hop30]; decide) hnd_gt hres1.1 (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hraw := hres1.2 (atomAssign progBytes assign); dsimp only at hraw
                       rw [hraw, ha_ev assign, hb_ev assign]; rfl
         · tactic =>
@@ -671,7 +671,7 @@ public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
                       have hres1 := hres hoom1
                       refine drv1_gate_ok (res := res) hoom0 hinv hni_lt hok hok1 haig1 hfr1 hext1
                         hoom1 (by rw [hop_eq, hop31]; decide) hnd_ite hres1.1 (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hraw := hres1.2 (atomAssign progBytes assign)
                       change g1.evalLit (atomAssign progBytes assign) (UInt32.ofBitVec res) =
                         cond (g.evalLit (atomAssign progBytes assign) (UInt32.ofBitVec sa))

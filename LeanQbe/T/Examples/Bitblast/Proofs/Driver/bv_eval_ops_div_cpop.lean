@@ -230,7 +230,7 @@ public theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨hret, _, hlcap1, hwf1, hval1⟩ := hok_res hoom1
                       refine ddc_dc_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
                         hret hlcap1 hpres1 hwf1 hnd (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hv := hval1 (atomAssign progBytes assign)
                       simp only [not_true_eq_false, ↓reduceIte] at hv; rw [hv]
                       have hle_lp : ∀ o, o + w ≤ hdr.lits_len.toNat → o + w ≤ litsPool.length :=
@@ -280,7 +280,7 @@ public theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨hret, _, hlcap1, hwf1, hval1⟩ := hok_res hoom1
                       refine ddc_dc_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
                         hret hlcap1 hpres1 hwf1 hnd (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       have hv := hval1 (atomAssign progBytes assign)
                       simp only [show (1#32 : BitVec 32) ≠ 0#32 by decide, not_false_eq_true,
                         ↓reduceIte] at hv; rw [hv]
@@ -329,7 +329,7 @@ public theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨hret, _, hlcap1, hwf1, hval1⟩ := hok_res hoom1
                       refine ddc_dc_ok_post hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
                         hret hlcap1 hpres1 hwf1 hnd (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       rw [hval1 (atomAssign progBytes assign),
                         ddc_sliceVal_cast hw_lt
                           (by
