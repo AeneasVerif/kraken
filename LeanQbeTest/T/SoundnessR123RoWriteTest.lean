@@ -359,7 +359,102 @@ private def r123NegCases : List (String × Bool) := [
       uint32_t ** pp = &(s.a.b.c.d.p);
       **pp = 99u;
       return kArr[0];
-    }")
+    }"),
+  ("R126 P0-1 write_sub(make_L1(q)) capped prefix strip bypass", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L7 { uint32_t * p; };
+    struct L6 { struct L7 d; };
+    struct L5 { uint64_t pad; struct L6 c; };
+    struct L2 { struct L5 b; };
+    struct L1 { struct L2 a; };
+    static struct L1 make_L1(struct L5 q) {
+      struct L1 s = { 0 };
+      s.a.b = q;
+      return s;
+    }
+    static void write_sub(struct L1 x) {
+      if (x.a.b.c.d.p != 0) {
+        *(x.a.b.c.d.p) = 99u;
+      }
+    }
+    uint32_t bad(void) {
+      struct L5 q = { 0 };
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_sub(make_L1(q));
+        q.c.d.p = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "to mutating call 'write_sub'"),
+  ("R126 P0-2 wrapper(q) -> write_a_p(make_outer(q)) mutFields", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * w; };
+    struct Outer { struct Box a; };
+    static struct Outer make_outer(uint32_t * q) {
+      struct Outer o = { 0 };
+      o.a.p = q;
+      return o;
+    }
+    static void write_a_p(struct Outer x) {
+      *(x.a.p) = 99u;
+    }
+    static void wrapper(uint32_t * q) {
+      write_a_p(make_outer(q));
+    }
+    uint32_t bad(void) {
+      wrapper((uint32_t *)kArr);
+      return kArr[0];
+    }" "to mutating call 'wrapper'"),
+  ("R126 P0-2 derefMutFields via make_box2(pp)", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box2 { uint32_t ** pp; };
+    static struct Box2 make_box2(uint32_t ** pp) {
+      struct Box2 b = { 0 };
+      b.pp = pp;
+      return b;
+    }
+    static void write_deref(struct Box2 b) {
+      **(b.pp) = 99u;
+    }
+    static void wrapper2(uint32_t ** pp) {
+      write_deref(make_box2(pp));
+    }
+    uint32_t bad(void) {
+      uint32_t * ro = (uint32_t *)kArr;
+      wrapper2(&ro);
+      return kArr[0];
+    }" "to mutating call 'wrapper2'"),
+  ("R126 P2-1 direct const struct field write", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct Pair { uint32_t x; uint32_t y; };
+    static const struct Pair kStruct = { 1u, 2u };
+    uint32_t bad(void) {
+      kStruct.x = 99u;
+      return kStruct.x;
+    }" "cannot write to read-only constant .rodata object 'kStruct.x'"),
+  ("R126 P2-2 >=4-deref param inside make_box(****p5) return", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; };
+    static struct Box make_box(uint32_t * p) {
+      struct Box b = { 0 };
+      b.p = p;
+      return b;
+    }
+    static struct Box wrap_ret(uint32_t ***** p5) {
+      return make_box(****p5);
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      struct Box b = wrap_ret(&p4);
+      *(b.p) = 99u;
+      return kArr[0];
+    }" "levels of indirection")
 ]
 
 private def r123PosSrc : String := "
