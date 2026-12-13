@@ -223,7 +223,7 @@ private theorem nvMpzSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvMpz1]) nvMpzSlabMem := by
   have hm := bytesSeq_slab2 nvMpz1Bytes (by decide) (m := nvMpzSlabMem) rfl
   dsimp only [lcnfHeap]
-  rw [r2b_lcnfObjMem_mpz_eq rfl]
+  rw [lcnfObjMem_mpz_eq rfl]
   have hmeta : nvMpz1.mpzMeta = (1#64 ||| (1#64 <<< 32)) := by decide
   have hhdr : nvMpz1.header = mpzHeaderWord := by decide
   rw [hhdr, hmeta, show nvMpz1.addr = nvStr1Addr from rfl, show nvMpz1.limbs = [7#64] from rfl,
@@ -338,8 +338,7 @@ public theorem nv_lcnf_string_push_of {Γ : Env}
           lcnfObjMem nvStr2) m')
       (fun _ _ _ _ => False) := by
   apply hSound
-  refine ⟨nvRtSt, nvStr1, lcnfObjMem nvStr2, rfl, nvStr1_canon,
-    sep_cast nvStrSlabMem_split (by simp only [Std.ExtHashMap.sep_assoc]), ?_⟩
+  refine ⟨nvRtSt, nvStr1, lcnfObjMem nvStr2, rfl, nvStr1_canon, by fperm nvStrSlabMem_split, ?_⟩
   have hcp : BitVec.toNat (67#64 &&& 4294967295#64) = 67 := by decide
   have hbs : strPayload nvStr1 ++ utf8EncodeBytes (BitVec.toNat (67#64 &&& 4294967295#64)) =
       [65, 66, 67] := by decide
@@ -363,7 +362,7 @@ public theorem nv_lcnf_string_push_of {Γ : Env}
   rw [ite_eq_left (show nvStr1.rc = 1#32 ∧
       ([65, 66, 67] : List UInt8).length + 1 ≤ nvStr1.cap from by decide),
     show nvStr1.cap = 8 from rfl, hlen, hkeep, Std.ExtHashMap.sep_emp] at hm'
-  exact ⟨rfl, sep_cast hm' (by simp only [Std.ExtHashMap.sep_assoc])⟩
+  exact ⟨rfl, by fperm hm'⟩
 
 public theorem nv_lcnf_string_append_of {Γ : Env}
     (hSound : ∀ xs m Q X,
@@ -414,9 +413,7 @@ public theorem nv_lcnf_string_cmp_op_of {Γ : Env}
   apply hSound
   rw [lcnfStringCmpOpSpec, ite_eq_left (Or.inr (Or.inl rfl)), ite_eq_right (by decide)]
   refine ⟨nvStr1, nvStr2, rtC0Inv nvRtAddr nvRtSt, rfl, nvStr1_canon, rfl, nvStr2_canon,
-    sep_cast nvStrSlabMem_split (by
-      rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm (rtC0Inv nvRtAddr nvRtSt)]),
-    ⟨by decide, rfl⟩⟩
+    by fperm nvStrSlabMem_split, ⟨by decide, rfl⟩⟩
 
 public theorem nv_lcnf_string_pos_op_of {Γ : Env}
     (hSound : ∀ xs m Q X,
@@ -435,7 +432,7 @@ public theorem nv_lcnf_string_pos_op_of {Γ : Env}
   rw [ite_eq_right (by decide), ite_eq_left (Or.inl rfl)]
   intro m' hm'
   simp only [lcnfHeap, Std.ExtHashMap.sep_emp] at hm'
-  exact ⟨by decide, sep_cast hm' (by simp only [Std.ExtHashMap.sep_assoc])⟩
+  exact ⟨by decide, by fperm hm'⟩
 
 public theorem nv_lcnf_string_to_list_of {Γ : Env}
     (hSound : ∀ xs m Q X,

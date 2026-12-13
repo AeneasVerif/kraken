@@ -42,7 +42,7 @@ public theorem lcnf_ba_cmp_op_wp (Γ : Env)
   by_cases hab : aObj.addr = bObj.addr
   · sym =>
       fsteps
-      all_goals tactic => simp_all [baCmpOpVal]
+      all_goals tactic => simp only [baCmpOpVal, hab, ↓reduceIte] at hPost; grind
   · have hlenA : aObj.scalarData.length = aObj.arrSize := hca.2.2.2.2.2.2.1.symm
     have hlenB : bObj.scalarData.length = bObj.arrSize := hcb.2.2.2.2.2.2.1.symm
     have hsa64 := hca.arrSize_lt_64
@@ -75,27 +75,27 @@ public theorem lcnf_ba_cmp_op_wp (Γ : Env)
                           cell64 (aObj.addr + 8#64) (BitVec.ofNat 64 aObj.arrSize) ⋆
                           cell64 (aObj.addr + 16#64) (BitVec.ofNat 64 aObj.cap) ⋆
                           region (aObj.addr + BitVec.ofNat 64 (24 + aObj.scalarData.length))
-                            (baAllocBytes aObj.cap - (24 + aObj.scalarData.length)) ⋆ RA)) m' :=
-                      sep_cast (lcnfObjMem_sarray_elim hca (R := RA) hma) (by sep_perm)
+                            (baAllocBytes aObj.cap - (24 + aObj.scalarData.length)) ⋆ RA)) m' := by
+                      fperm (lcnfObjMem_sarray_elim hca (R := RA) hma)
                     have hmB' : (bytes (bObj.addr + 24#64) bObj.scalarData ⋆
                         (cell64 bObj.addr bObj.header ⋆
                           cell64 (bObj.addr + 8#64) (BitVec.ofNat 64 bObj.arrSize) ⋆
                           cell64 (bObj.addr + 16#64) (BitVec.ofNat 64 bObj.cap) ⋆
                           region (bObj.addr + BitVec.ofNat 64 (24 + bObj.scalarData.length))
-                            (baAllocBytes bObj.cap - (24 + bObj.scalarData.length)) ⋆ RB)) m' :=
-                      sep_cast (lcnfObjMem_sarray_elim hcb (R := RB) hmb) (by sep_perm)
+                            (baAllocBytes bObj.cap - (24 + bObj.scalarData.length)) ⋆ RB)) m' := by
+                      fperm (lcnfObjMem_sarray_elim hcb (R := RB) hmb)
                     refine ⟨aObj.scalarData, bObj.scalarData, _, _, hlaTo.symm, hlbTo.symm,
                       hmA', hmB', ?_⟩
                     sym =>
                       fsteps
-                      all_goals tactic => simp_all [baCmpOpVal]
+                      all_goals tactic => simp only [baCmpOpVal] at hPost; grind
               · intro J hJ
                 sym =>
                   fsteps
                   · tactic =>
                       have hneNat : aObj.scalarData.length ≠ bObj.scalarData.length := by
                         rw [hlenA, hlenB]; c0_grind
-                      simp_all [baCmpOpVal]
+                      simp only [baCmpOpVal] at hPost; grind
                   · tactic =>
                       exact ⟨rfl, fun _ => by rw [hlenA, hlenB]; c0_grind⟩
                   · tactic => exact ⟨rfl, fun h0 => absurd h0 (by assumption)⟩

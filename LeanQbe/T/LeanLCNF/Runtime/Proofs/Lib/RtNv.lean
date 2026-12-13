@@ -168,7 +168,13 @@ private theorem nvDagBytes_ok :
   have s4 := nv_sep_join s3.1 (by simp [nvObjUBytes, bytes64_length] : nvObjUBytes.length = 16)
     (by decide) s3.2 (array64_ctor_to_objMem (o := nvObjU) (by decide) rfl rfl
       (array64_bytes nvAddrU [nvObjU.header, 13#64] (by decide)))
-  exact ⟨s4.1, by simp only [nvDagObjs, lcnfHeap, sep_emp]; exact sep_cast s4.2 (by sep_perm)⟩
+  have hDagEq :
+      ((((nvObjABytes ++ nvObjBBytes) ++ nvObjCBytes) ++ nvObjPBytes) ++ nvObjUBytes).At
+        nvAddrA = nvDagBytes.At nvDagBase := rfl
+  refine ⟨s4.1, ?_⟩
+  rw [hDagEq] at s4
+  simp only [nvDagObjs, lcnfHeap, sep_emp]
+  fperm s4.2
 
 public theorem nvDagMem_ok : (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap nvDagObjs) nvDagMem := by
   have ⟨hlRt, hRt⟩ := nvRtBytes_ok; have ⟨hlDag, hDag⟩ := nvDagBytes_ok

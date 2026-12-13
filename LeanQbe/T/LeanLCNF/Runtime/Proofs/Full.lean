@@ -277,10 +277,8 @@ public theorem nv_full_nat_to_str_boxed :
       (cell64 (nvBnRtBase + 33672#64) nvBnScr ⋆
         cell64 (nvBnRtBase + 33680#64) (BitVec.ofNat 64 nvBnScrLimbs.length) ⋆
         array64 nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs)) nvBnMem := by
-    have hmem := nvBnMem_ok
-    unfold bigNumRtInv at hmem
     simp only [lcnfHeap]
-    framecalc using hmem
+    fperm [bigNumRtInv] nvBnMem_ok
   refine ⟨nvBnRtState, 42, [], _, by simp [NatInHeap]; decide,
     (fun _ h => nomatch h), hm0, ?_⟩
   · have h42 : natToDecimalBytes 42 = [52, 50] := by
@@ -296,8 +294,7 @@ public theorem nv_full_nat_to_str_boxed :
       fun s st' m' hs0 hs8 _ _ _ hm' => ?_⟩
     refine ⟨hs0, hs8, st', ?_⟩
     simp only [lcnfHeap, sep_emp] at hm'
-    unfold LcnfC0FullInv
-    framecalc using hm'
+    fperm [LcnfC0FullInv] hm'
 
 /-- Cross-module NV 3 (`XPost := False`): `lcnf_str_alloc` followed by `lcnf_array_replicate`
 on `nvBnMem` inside `rtC0CoreEnv`, preserving `LcnfC0FullInv`. -/
@@ -335,7 +332,7 @@ public theorem nv_full_str_alloc_then_array_replicate :
       have hrem : nvBnRtState.rem = 256 := rfl
       have hs : strAllocBytes ((0#64 : BitVec 64).toNat + 1) = 40 := by decide
       omega),
-    by have hmem := nvBnMem_ok; unfold bigNumRtInv at hmem; framecalc using hmem,
+    by fperm [bigNumRtInv] nvBnMem_ok,
     fun s st1 m1 hs0 hs8 _ _ hrem1 hm1 => ?_⟩
   apply hArr
   dsimp only [lcnfArrayReplicateSpec]
@@ -369,15 +366,8 @@ public theorem nv_full_str_alloc_then_array_replicate :
       BitVec.add_zero, BitVec.add_assoc] at hm1
     simp only [lcnfHeap, sep_emp]
     rw [hstrEq]
-    have hm1'' : (rtC0Inv nvBnRtBase st1 ⋆ cell64 s strHeaderWord ⋆ cell64 (s + 8#64) 1#64 ⋆
-        cell64 (s + 16#64) 1#64 ⋆ cell64 (s + 24#64) 0#64 ⋆
-        bytes (s + 32#64) [0] ⋆ region (s + 33#64) (40 - 33) ⋆
-        (cell64 (nvBnRtBase + 33672#64) nvBnScr ⋆
-          cell64 (nvBnRtBase + 33680#64) (BitVec.ofNat 64 nvBnScrLimbs.length) ⋆
-          array64 nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs)) m1 := by
-      rw [show region (s + 32#64) 0 = emp from region_zero] at hm1
-      framecalc using hm1
-    framecalc using hm1''
+    rw [show region (s + 32#64) 0 = emp from region_zero] at hm1
+    fperm hm1
   refine ⟨st1, [sObj], _, Or.inr (by
       have hrem0 : nvBnRtState.rem = 256 := rfl
       have hs : strAllocBytes ((0#64 : BitVec 64).toNat + 1) = 40 := by decide
@@ -403,9 +393,7 @@ public theorem nv_full_str_alloc_then_array_replicate :
     simp [addRcObjList, sObj, mkStrObj, LcnfObj.withRc]
   rw [hadd] at hm2
   simp only [lcnfHeap, sep_emp, List.replicate_succ, List.replicate_zero] at hm2
-  refine ⟨ha0, ha8, st2, ?_⟩
-  unfold LcnfC0FullInv
-  framecalc using hm2
+  refine ⟨ha0, ha8, st2, by fperm [LcnfC0FullInv] hm2⟩
 
 /-- Cross-module NV 4 (`XPost := False`): `lcnf_ba_empty` in `rtC0CoreEnv` on `nvBnMem`. -/
 public theorem nv_full_ba_empty :
@@ -425,13 +413,11 @@ public theorem nv_full_ba_empty :
   refine ⟨nvBnRtState, (cell64 (nvBnRtBase + 33672#64) nvBnScr ⋆
       cell64 (nvBnRtBase + 33680#64) (BitVec.ofNat 64 nvBnScrLimbs.length) ⋆
       array64 nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs),
-    by have hmem := nvBnMem_ok; unfold bigNumRtInv at hmem; framecalc using hmem, ?_⟩
+    by fperm [bigNumRtInv] nvBnMem_ok, ?_⟩
   have h0 : ¬ (nvBnRtState.hdr.s_ba_empty ≠ 0#64) := fun h => h rfl
   rw [ite_eq_right_of_eq_false _ _ (eq_false h0)]
   refine ⟨by decide, Or.inr (by decide), fun p st' m' hp0 hp8 _ _ hba hm' => ?_⟩
-  refine ⟨hp0, hp8, st', hba, ?_⟩
-  unfold LcnfC0FullInv
-  framecalc using hm'
+  exact ⟨hp0, hp8, st', hba, by fperm [LcnfC0FullInv] hm'⟩
 
 /-- Cross-module NV 5 (`XPost := False`): `lcnf_dec_ref_cold` on `nvDagMem` in `rtC0CoreEnv`. -/
 public theorem nv_full_dec_ref_cold :
@@ -546,9 +532,8 @@ public theorem nv_full_nat_to_str_mpz24 :
       (cell64 (nvBnRtBase + 33672#64) nvBnScr ⋆
         cell64 (nvBnRtBase + 33680#64) (BitVec.ofNat 64 nvBnScrLimbs.length) ⋆
         array64 nvBnScr nvBnScrLimbs)) nvMpz24Mem := by
-    unfold bigNumRtInv at hfull
     simp only [lcnfHeap]
-    framecalc using hfull
+    fperm [bigNumRtInv] hfull
   refine ⟨nvBnRtState, 2 ^ 63, nvMpz24Obj :: nvBnObjs, _, ?_, ?_, hm0, ?_⟩
   · rw [NatInHeap, ite_eq_right (by decide)]
     exact ⟨nvMpz24Obj, List.mem_cons_self, rfl, nvMpz24Obj_canon, by decide⟩
@@ -567,9 +552,7 @@ public theorem nv_full_nat_to_str_mpz24 :
             128 := by decide
         omega,
       fun s st' objs' m' hs0 hs8 _ _ _ hrel hm' => ?_⟩
-    refine ⟨hs0, hs8, st', objs', hrel, ?_⟩
-    unfold LcnfC0FullInv
-    framecalc using hm'
+    exact ⟨hs0, hs8, st', objs', hrel, by fperm [LcnfC0FullInv] hm'⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 

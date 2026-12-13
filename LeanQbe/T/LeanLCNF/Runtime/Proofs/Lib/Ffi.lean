@@ -453,17 +453,6 @@ public theorem sentinelByteIdx_mpz_spec {obj : LcnfObj} {n : Nat}
 
 /-! ## 3. Shared Non-WP FFI Framing Helpers (for Wave 2 `L5`/`L6`) -/
 
-private theorem rtC0Inv_hdr_focus1 {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) :
-    (LcnfC0Rt.At rt st.hdr ⋆
-      (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
-        array64 (rt + 33024#64) st.freeList ⋆ array64 st.hdr.s_work st.workBuf ⋆
-        smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
-        largeFreeList st.hdr.s_large_free st.largeNodes ⋆
-        region st.hdr.s_cur st.rem ⋆ R)) m := by
-  unfold rtC0Inv at hm
-  fperm hm
-
 private theorem rtC0Inv_store_s_end {rt : BitVec 64} {st : RtC0State} (newEnd : BitVec 64)
     (hle : st.hdr.s_cur.toNat ≤ newEnd.toNat) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (rtC0Inv rt st ⋆ R) m) :
@@ -476,7 +465,7 @@ private theorem rtC0Inv_store_s_end {rt : BitVec 64} {st : RtC0State} (newEnd : 
         smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
         largeFreeList st.hdr.s_large_free st.largeNodes ⋆
         region st.hdr.s_cur st.rem ⋆ R) (storeMem m i64 (rt + 33560) newEnd) := by
-  have h1 := LcnfC0Rt.store_s_end newEnd (rtC0Inv_hdr_focus1 hm)
+  have h1 := LcnfC0Rt.store_s_end newEnd (RtCommon.rtC0Inv_hdr_focus hm)
   exact ⟨h1.1, by fperm h1.2⟩
 
 public theorem region_to_2cells_rem_ffi {p : BitVec 64} {bytes : Nat} (hge : 16 ≤ bytes)
@@ -485,14 +474,5 @@ public theorem region_to_2cells_rem_ffi {p : BitVec 64} {bytes : Nat} (hge : 16 
     ∃ w0 w1 : BitVec 64,
       (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (bytes - 16) ⋆ R) m := by
   framecalc
-
-public theorem lcnfObjMem_mpz_eq {o : LcnfObj} (h : o.tag = mpzTag) :
-    lcnfObjMem o =
-      (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
-        array64 (o.addr + 16#64) o.limbs) := by
-  unfold lcnfObjMem
-  simp only [h, mpzTag, closureTag, arrayTag, sarrayTag, stringTag,
-    show (250 : Nat) ≠ 245 by decide, show (250 : Nat) ≠ 246 by decide,
-    show (250 : Nat) ≠ 248 by decide, show (250 : Nat) ≠ 249 by decide, ↓reduceIte]
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

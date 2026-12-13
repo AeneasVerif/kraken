@@ -42,8 +42,8 @@ public theorem lcnf_array_swap_wp (Γ : Env)
   have hlen64 := hcanon.len_lt_64
   have hlenMod : arrObj.fields.length % 2 ^ 64 = arrObj.fields.length := Nat.mod_eq_of_lt hlen64
   dsimp only [Func.wp, lcnf_array_swap_body, lcnfArraySwapSpec] at hPost ⊢
-  have hmArr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-    sep_cast hm (by sep_perm)
+  have hmArr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m := by
+    fperm hm
   have hmElim := lcnfObjMem_array_elim hcanon hmArr
   let ui := (i >>> 1).toNat
   let uj := (j >>> 1).toNat

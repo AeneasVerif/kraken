@@ -66,11 +66,11 @@ public theorem sep_mid_exists_pure {α : Type} {φ1 φ2 : α → Prop} {A : Mem 
     {P : α → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (fun mf => ∃ x, φ1 x ∧ φ2 x ∧ P x mf) ⋆ R) m) :
     ∃ x, φ1 x ∧ φ2 x ∧ (A ⋆ P x ⋆ R) m := by
-  have h0 : ((fun mf => ∃ x, φ1 x ∧ φ2 x ∧ P x mf) ⋆ (A ⋆ R)) m := by framecalc using h
+  have h0 : ((fun mf => ∃ x, φ1 x ∧ φ2 x ∧ P x mf) ⋆ (A ⋆ R)) m := by fperm h
   obtain ⟨x, h1⟩ := sep_ex_l.mp h0
   obtain ⟨hx1, h2⟩ := sep_pure_l.mp h1
   obtain ⟨hx2, h3⟩ := sep_pure_l.mp h2
-  exact ⟨x, hx1, hx2, by framecalc using h3⟩
+  exact ⟨x, hx1, hx2, by fperm h3⟩
 
 public theorem bv64_eq_lt_max {a b : Nat} (ha : a < rtMaxObjBytes) (hb : b < rtMaxObjBytes)
     (h : BitVec.ofNat 64 a = BitVec.ofNat 64 b) : a = b := by
@@ -177,8 +177,8 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
   have hhd : oldHd = listHeadPtr (pools cls) := by
     have h' : (smallPoolSlot cls oldHd (pools cls) ⋆
         (smallPoolsExcl cls fl pools rtNumClasses ⋆
-          ((region o 8 ⋆ cell64 (o + 8#64) oldHd) ⋆ region (o + 16#64) (8 * cls - 16)) ⋆ Q)) m :=
-      sep_cast h (by sep_perm)
+          ((region o 8 ⋆ cell64 (o + 8#64) oldHd) ⋆ region (o + 16#64) (8 * cls - 16)) ⋆ Q)) m := by
+      fperm h
     exact (sep_pure_l.mp (sep_mono (P' := fun _ => oldHd = listHeadPtr (pools cls) ∧ True)
       (fun _ hslot => ⟨smallPoolSlot_hd_eq h2 hslot, trivial⟩) h')).1
   rw [hhd] at h
@@ -192,8 +192,8 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
     have h' : ((((region o 8 ⋆ cell64 (o + 8#64) (listHeadPtr (pools cls))) ⋆
         region (o + 16#64) (8 * cls - 16)) ⋆
         smallPoolSlot cls (listHeadPtr (pools cls)) (pools cls) ⋆
-        smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m :=
-      sep_cast h (by sep_perm)
+        smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m := by
+      fperm h
     rw [hslotEq] at h'
     fperm h'
   have hslot' : ((smallPoolSlot cls o (o :: pools cls) ⋆

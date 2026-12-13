@@ -96,12 +96,10 @@ public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 a v ⋆ region (a + 8#64) n ⋆ R) m) :
     (region a (8 + n) ⋆ R) m := by
-  have hm' : (cell64 a v ⋆ (region (a + 8#64) n ⋆ R)) m := sep_cast hm (by sep_perm)
   have hr : (region a 8 ⋆ (region (a + 8#64) n ⋆ R)) m :=
-    sep_mono (fun _ => cell64_to_region) hm'
-  have hr' : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := sep_cast hr (by sep_perm)
-  rw [← @region_split a 8 n hfit] at hr'
-  exact hr'
+    sep_mono (fun _ => cell64_to_region) (by fperm hm)
+  have hr' : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := by fperm hr
+  rwa [← @region_split a 8 n hfit] at hr'
 
 public theorem lcnfHeap_insertIdx {xs : List LcnfObj} {k : Nat} (hk : k ≤ xs.length)
     (x : LcnfObj) :
@@ -123,14 +121,7 @@ public theorem mem_of_mem_eraseIdx_arr {α : Type _} {xs : List α} {i : Nat} {a
   · exact List.mem_of_mem_take ht
   · exact List.mem_of_mem_drop hd
 
-public theorem eraseIdx_set_eq_self {α : Type _} (xs : List α) {j : Nat} (a : α) :
-    (xs.set j a).eraseIdx j = xs.eraseIdx j := by
-  induction xs generalizing j with
-  | nil => simp
-  | cons x xs ih =>
-    cases j with
-    | zero => simp
-    | succ j => simp [List.set, List.eraseIdx_cons_succ, ih]
+export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (eraseIdx_set_eq_self list_set_eq_map_of_nodup)
 
 public theorem mem_eraseIdx_of_addr_ne {objs : List LcnfObj} {k : Nat} (hk : k < objs.length)
     {y : LcnfObj} (hy : y ∈ objs) (hne : y.addr ≠ objs[k].addr) :
@@ -146,21 +137,6 @@ public theorem mem_eraseIdx_of_addr_ne {objs : List LcnfObj} {k : Nat} (hk : k <
         rw [← hjyEq, List.mem_drop_iff_getElem]
         exact ⟨jy - (k + 1), by omega, by congr 1; omega⟩)
   simpa [List.eraseIdx_eq_take_drop_succ] using hmem
-
-public theorem list_set_eq_map_of_nodup {objs : List LcnfObj}
-    (hnodup : (objs.map LcnfObj.addr).Nodup) {j : Nat} (hj : j < objs.length)
-    (fn : LcnfObj → LcnfObj) :
-    objs.set j (fn objs[j]) =
-      objs.map (fun o => if o.addr = objs[j].addr then fn o else o) := by
-  apply List.ext_getElem
-  · simp
-  · intro i hi1 _
-    simp only [List.getElem_set, List.getElem_map]
-    split
-    · next heq => subst heq; simp
-    · next hne =>
-      rw [ite_eq_right
-        (fun h => hne (RtCommon.nodup_addr_idx_eq hnodup (by simpa using hi1) hj h).symm)]
 
 /-! ## 2. Child-RC Increment & COW Heap Closure Helpers -/
 

@@ -49,8 +49,7 @@ public theorem r2_dec_obj_wp (Γ : Env)
         (first | exact hPre | (exfalso; rcases hnull with h0 | h1 <;> contradiction))
   · rw [ite_eq_right hnull] at hPre
     rcases hPre with ⟨st, objs, R, ⟨obj, hmem, ha, h1pre⟩, hwf, hm, hk⟩
-    have hnd := lcnfHeap_nodup_addrs
-      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
+    have hnd := lcnfHeap_nodup_addrs (R := rtC0Inv rt st ⋆ R) (by fperm hm)
     rw [List.mem_iff_getElem] at hmem
     obtain ⟨idx, hidx, rfl⟩ := hmem
     have hobjWf : objs[idx].Wf := hwf _ (List.getElem_mem hidx)
@@ -94,22 +93,12 @@ public theorem r2_dec_obj_wp (Γ : Env)
             exact ⟨objs[idx], List.getElem_mem hidx, ha, by simp [hrcNe1]⟩
           · have hmap : objs.set idx (objs[idx].withRc (objs[idx].rc - 1#32)) =
                 objs.map fun y => if y.addr = o then y.withRc (decNonExclRc y.rc) else y := by
-              apply List.ext_getElem (by simp)
-              intro j hj1 hj2
-              have hjLen : j < objs.length := by simpa using hj2
-              by_cases hji : j = idx
-              · subst hji; simp [ha, decNonExclRc, hgtInt]
-              · have hneA : objs[j].addr ≠ o := fun heq => by
-                  rcases Nat.lt_or_gt_of_ne hji with h1 | h2
-                  · exact lcnfHeap_addr_ne h1 hidx
-                      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
-                      (heq.trans ha.symm)
-                  · exact lcnfHeap_addr_ne h2 hjLen
-                      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
-                      (ha.trans heq.symm)
-                simp [List.getElem_set_ne (Ne.symm hji), hneA]
+              have hm1 := list_set_eq_map_of_nodup
+                (lcnfHeap_nodup_addrs (R := rtC0Inv rt st ⋆ R) (by fperm hm)) hidx
+                (fun y => y.withRc (decNonExclRc y.rc))
+              simpa only [ha, decNonExclRc, hgtInt, ↓reduceIte] using hm1
             rw [← hmap, lcnfHeap_set objs hidx]
-            have hsub := (lcnfObjHeader_sub1 objs[idx] hobjWf hgt1).symm
+            have hsub := (RtCommon.lcnfObjHeader_sub1_wf objs[idx] hobjWf hgt1).symm
             dsimp only [LcnfObj.withRc] at hsub ⊢
             rw [hbodyW (objs[idx].rc - 1#32), hsub, ha]
             framecalc using ‹(cell64 o (objs[idx].header - 1#64) ⋆ _) _›

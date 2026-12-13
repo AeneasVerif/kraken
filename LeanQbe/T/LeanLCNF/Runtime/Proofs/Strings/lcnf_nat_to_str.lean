@@ -465,8 +465,8 @@ private theorem nat_to_str_after_trim_wp (Γ : Env)
             cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
             lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)) ⋆ R)) m1 := by
         clear hm1 hm1'
-        rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hmTmpArr
-        framecalc [-FC.cell64_eq_bytes]
+        rw [hfocusN, lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hmTmpArr
+        fperm hmTmpArr
       have hcnLeLimbs : cnBv.toNat ≤ nObj.limbs.length := by
         have := hcanon.2.2.2.2.2.2.1; have := hcanon.2.2.2.2.2.2.2.1; omega
       refine nat_to_str_copy_loop_wp Γ hcnLeLimbs htmpXs0Len
@@ -475,8 +475,8 @@ private theorem nat_to_str_after_trim_wp (Γ : Env)
       have hmHeap2 : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
           (array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
             cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m2 := by
-        rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr]
-        framecalc [-FC.cell64_eq_bytes]
+        rw [hfocusN, lcnfObjMem_mpz_eq hmpzTag, hnAddr]
+        fperm hm2
       apply wp_call_of_spec
       apply hdec
       dsimp only [r2DecObjSpec, vals, Arg.val_var]
@@ -501,12 +501,12 @@ private theorem nat_to_str_after_trim_wp (Γ : Env)
         rw [hcnEq] at hrem1Lo ⊢; omega
       have hm3' : (rtC0Inv rt st2 ⋆ array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
           cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ (lcnfHeap objs' ⋆ R)) m3 := by
-        framecalc [-FC.cell64_eq_bytes]
+        fperm hm3
       refine nat_to_str_after_dec_wp Γ hstr hsa hfree (R := lcnfHeap objs' ⋆ R) htmp0 htmp8 hcnPos
         hcnLeMax htmpL htmpLast hvalEq hneed2 hm3'
         fun s st' m' hs0 hs8 hpr' hrem' hcan' hm' =>
           hkpost s st' objs' m' hs0 hs8 (hpr1.trans (hpr2.trans hpr')) (by omega) hcan' hdecR
-            (by framecalc using hm')
+            (by fperm hm')
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_nat_to_str` against `lcnfNatToStrSpec`. -/
 public theorem lcnf_nat_to_str_wp (Γ : Env)
@@ -534,8 +534,8 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       omega
     exact nat_to_str_boxed_wp Γ hstr (R := lcnfHeap objs ⋆ R) hlt hbody.1
-      (by framecalc using hm) fun s st' m' hs0 hs8 hpr hrem hcan hm' =>
-        hbody.2 s st' m' hs0 hs8 hpr hrem hcan (by framecalc using hm')
+      (by fperm hm) fun s st' m' hs0 hs8 hpr hrem hcan hm' =>
+        hbody.2 s st' m' hs0 hs8 hpr hrem hcan (by fperm hm')
   · have hzero : (n &&& 1#64) = 0#64 := by
       dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool] at hptr
       exact bne_eq_false_iff_eq.mp hptr
@@ -545,7 +545,7 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
     unfold NatInHeap at hnat
     rw [ite_eq_right hnotBit] at hnat
     rcases hnat with ⟨nObj', hnMem', hnAddr', _, hvalEq⟩
-    have hmHeap : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m := by framecalc using hm
+    have hmHeap : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m := by fperm hm
     have hsame := lcnfHeap_addr_uniq hmHeap hnMem hnAddr hnMem' hnAddr'
     subst hsame
     rw [hvalEq] at hbody
@@ -556,8 +556,8 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
           lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)) ⋆ rtC0Inv rt st ⋆ R)) m := by
       have hm' := hmHeap
       clear hm hmHeap
-      rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
-      framecalc [-FC.cell64_eq_bytes]
+      rw [hfocusN, lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
+      fperm hm'
     nat_lets
     have hldMeta := loadVal_cell64 (a := n + 8#64) hmemLoad
     rw [show (8 : BitVec 64) = 8#64 from rfl]

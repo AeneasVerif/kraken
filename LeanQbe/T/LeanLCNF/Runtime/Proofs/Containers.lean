@@ -75,40 +75,34 @@ public theorem cert :
   have hExclBa := has_r2_ensure_excl_ba hOwn
   have hAllocArr := has_r2_alloc_array hOwn
   have hExclArr := has_r2_ensure_excl_array hOwn
-  dsimp only [TableImpl, rtR2Mod, rtR2_fns, Runtime.Spec.Containers.specs]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, r2_inc_obj_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_dec_obj_wp Γ hDecCold⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_mem_copy_bytes_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_cmp_byte_slices_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_oob_wp Γ hIncObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_alloc_sarray_wp Γ hAlloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_ensure_excl_ba_wp Γ hAllocSarr hMemCpy hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_empty_wp Γ hAllocSarr hMarkPers⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_mk_empty_wp Γ hAllocSarr⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_mk_wp Γ hAllocSarr hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_get_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_set_wp Γ hExclBa⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_push_wp Γ hExclBa⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_cmp_op_wp Γ hCmpSlices⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_alloc_array_wp Γ hAlloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2_ensure_excl_array_wp Γ hAllocArr hIncObj hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_mk_empty_wp Γ hAllocArr⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_get_wp Γ hIncObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_set_wp Γ hExclArr hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_push_wp Γ hExclArr⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_pop_wp Γ hExclArr hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_swap_wp Γ hExclArr⟩, trivial⟩
+  exact segRow (r2_inc_obj_wp Γ) <| segRow (r2_dec_obj_wp Γ hDecCold) <|
+    segRow (r2_mem_copy_bytes_wp Γ) <| segRow (r2_cmp_byte_slices_wp Γ) <|
+    segRow (lcnf_oob_wp Γ hIncObj) <| segRow (r2_alloc_sarray_wp Γ hAlloc) <|
+    segRow (r2_ensure_excl_ba_wp Γ hAllocSarr hMemCpy hFree) <|
+    segRow (lcnf_ba_empty_wp Γ hAllocSarr hMarkPers) <|
+    segRow (lcnf_ba_mk_empty_wp Γ hAllocSarr) <|
+    segRow (lcnf_ba_mk_wp Γ hAllocSarr hDecObj) <|
+    segRow (lcnf_ba_get_wp Γ) <| segRow (lcnf_ba_set_wp Γ hExclBa) <|
+    segRow (lcnf_ba_push_wp Γ hExclBa) <| segRow (lcnf_ba_cmp_op_wp Γ hCmpSlices) <|
+    segRow (r2_alloc_array_wp Γ hAlloc) <|
+    segRow (r2_ensure_excl_array_wp Γ hAllocArr hIncObj hFree) <|
+    segRow (lcnf_array_mk_empty_wp Γ hAllocArr) <|
+    segRow (lcnf_array_get_wp Γ hIncObj) <|
+    segRow (lcnf_array_set_wp Γ hExclArr hDecObj) <|
+    segRow (lcnf_array_push_wp Γ hExclArr) <|
+    segRow (lcnf_array_pop_wp Γ hExclArr hDecObj) <|
+    segRow (lcnf_array_swap_wp Γ hExclArr)
 
 /-- Canonical `26`-row environment for `rtR2Mod` (`specs ++ externSpecs`). -/
 public abbrev rtR2Env : Env := Env.ofTable Runtime.Spec.Containers.allSpecs
 
 /-- `rtR2Env` satisfies all `22` own `Containers` specification rows. -/
 public theorem rtR2Env_sat : rtR2Env.Sat Runtime.Spec.Containers.specs :=
-  Env.Sat.ofTable Runtime.Spec.Containers.allSpecs_nodup (fun _ h => List.mem_append_left _ h)
+  segEnv_sat Runtime.Spec.Containers.allSpecs_nodup
 
 /-- `rtR2Env` satisfies the `4` R0 extern specification rows. -/
 public theorem rtR2Env_sat_extern : rtR2Env.Sat Runtime.Spec.Containers.externSpecs :=
-  Env.Sat.ofTable Runtime.Spec.Containers.allSpecs_nodup (fun _ h => List.mem_append_right _ h)
+  segEnv_sat_extern Runtime.Spec.Containers.allSpecs_nodup
 
 /-- Every function in `rtR2Mod` is well-formed. -/
 public theorem rtR2Mod_allFns_wf : AllFns Fn.Wf rtR2Mod.fns :=
@@ -117,19 +111,18 @@ public theorem rtR2Mod_allFns_wf : AllFns Fn.Wf rtR2Mod.fns :=
 /-- Table implementation witness for `rtR2Mod` under canonical `rtR2Env`. -/
 public theorem rtR2Mod_tableImpl :
     TableImpl rtR2Env rtR2Mod.fns Runtime.Spec.Containers.allSpecs :=
-  cert rtR2Env rtR2Env_sat_extern rtR2Env_sat
+  segMod_tableImpl cert Runtime.Spec.Containers.allSpecs_nodup
 
 /-- Whole-module soundness proof for `rtR2Mod` under canonical `rtR2Env`. -/
 public theorem rtR2Mod_moduleOk : ModuleOk rtR2Env rtR2Mod :=
-  Env.ofTable_moduleOk rtR2_checkAcyclic rtR2Mod_allFns_wf rtR2Mod_tableImpl
+  segMod_moduleOk rtR2_checkAcyclic rtR2Mod_allFns_wf rtR2Mod_tableImpl
 
 /-- Per-function soundness lookup for any function in `rtR2Mod` under `rtR2Env`. -/
 public theorem rtR2Mod_fn_sound {fn : Fn} (hfn : fn ∈ rtR2Mod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hspec : rtR2Env fn.name fn.as fn.rs xs m Q X) :
     Func.wp rtR2Env fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic rtR2_checkAcyclic)
-    rtR2Mod_tableImpl fn hfn xs m Q X hspec
+  segMod_fn_sound rtR2_checkAcyclic rtR2Mod_tableImpl hfn hspec
 
 public theorem r2_inc_obj_sound :
     ∀ xs m Q X, r2IncObjSpec xs m Q X → Func.wp rtR2Env r2_inc_obj_body xs m Q X :=
@@ -314,22 +307,10 @@ end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 namespace LeanQbe.T.LeanLCNF
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
-  ptr_add_nat_r2 bv64_and1_zero_of_mod8 r2_bv64_mul8_eq_ofNat bv64_8mul_eq_ofNat
-  bv64_setWidth8_ofNat uint8_ofNat_setWidth8 bytes_nil_eq bytes_singleton_eq_cell8
-  bytes_append bytes_split2 store_bytes_at_bv region_pop_byte region_pop_store_byte
-  byte_to_region rtC0Inv_hdr_focus rtC0Inv_load_s_ba_empty rtC0Inv_store_s_ba_empty
-  lcnfObjMem_header_body r2_lcnfObjMem_load_header lcnfObjMem_store_rc
-  lcnfObjHeader_add1 lcnfObjHeader_sub1 lcnfObjMem_sarray_eq lcnfObjMem_array_eq
-  cell64_sep_ne lcnfHeap_addr_ne lcnfHeap_nodup_addrs nodup_addr_eq_of_mem
-  nonPersistRefs_foldl_shift nonPersistRefs_cons nonPersistRefs_append
-  nonPersistRefs_focus handlesRcSound_exclusive_no_aliases
-  lcnfObjMem_array_incChildren_map incChildrenObjs_length lcnfObjMem_incChildren_step
-  align8_idemp baAllocBytes_ge baAllocBytes_mod8 ba_sz_mask_toNat mkBaObj_totalBytes
-  mkBaObj_mem_of_parts lcnfObjMem_mkBaObj_eq_of_canon lcnfObjMem_sarray_elim
-  u64ListBytes u64ListBytes_length bytesSeq bytesSeq_of_bytes nvRtAddr nvArenaCap nvHdr nvRtSt
-  nvR2HdrWords nvR2RtBytes nvR2RtBytes_length nvRtSt_inv_mem nvRtSt_inv
-  nvBa1Addr nvBa1 nvBa1Bytes nvBa2Addr nvBa2 nvBa2Bytes nvBaSlabMem
-  nvArr1Addr nvArr1 nvArr1Bytes nvArr2Addr nvArr2 nvArr2Bytes nvArrSlabMem)
+  bv64_and1_zero_of_mod8 bytes_append lcnfObjMem_header_body cell64_sep_ne
+  lcnfHeap_nodup_addrs nodup_addr_eq_of_mem nonPersistRefs_cons nonPersistRefs_focus
+  handlesRcSound_exclusive_no_aliases align8_idemp bytesSeq nvRtAddr nvR2RtBytes
+  nvBa1Addr nvBa2Addr nvBaSlabMem nvArr1Addr nvArr2Addr nvArrSlabMem)
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers (
   r2_c0_load_cell64 r2_c0_store_cell64 r2_c0_load_cell64_add8 r2_c0_store_cell64_add8

@@ -90,7 +90,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
               have hcapEq : arrEnsureCap arrObj.fields.length arrObj.cap (0 : BitVec 64) =
                   arrObj.cap := by simp [arrEnsureCap]
               have hmSplit : (rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ lcnfHeap (objs.eraseIdx k) ⋆
-                  R) m := sep_cast hmArr (by sep_perm)
+                  R) m := by fperm hmArr
               have hwfEr : ∀ y ∈ objs.eraseIdx k, y.Wf :=
                 fun y hy => hwfObjs y (mem_of_mem_eraseIdx_arr hy)
               refine ⟨st, arrObj, objs.eraseIdx k, R, haddr, hcanon, hwfEr, hmSplit, ?_, ?_⟩

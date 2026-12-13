@@ -47,43 +47,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-private theorem push_sep_expose (A B C : Mem 64 → Prop) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem push_sep_rot_emp (A B C : Mem 64 → Prop) {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ A ⋆ emp ⋆ C) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem push_sep_merge_pre (A B C D E F G H I : Mem 64 → Prop) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ (H ⋆ I)) m) :
-    (F ⋆ G ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ H ⋆ I)) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem push_sep_reg1 (B A C1 C2 C3 C4 B0 RT R : Mem 64 → Prop) {m : Mem 64}
-    (hm : (B ⋆ A ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ B0 ⋆ RT ⋆ R)) m) :
-    (A ⋆ (B ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ B0 ⋆ RT ⋆ R)) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem push_sep_nul (N A B C1 C2 C3 C4 B0 RT R : Mem 64 → Prop) {m : Mem 64}
-    (hm : (N ⋆ A ⋆ (B ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ B0 ⋆ RT ⋆ R)) m) :
-    (N ⋆ (A ⋆ B ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ B0 ⋆ RT ⋆ R)) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem push_str_mem_fold {addr : BitVec 64} {cap len : Nat} {pay : List UInt8}
-    {Rest : Mem 64 → Prop} {m : Mem 64}
-    (hcap : pay.length + 1 ≤ cap) (hmax : cap ≤ strMaxCap)
-    (hm : (cell64 addr strHeaderWord ⋆
-      cell64 (addr + 8#64) (BitVec.ofNat 64 (pay.length + 1)) ⋆
-      cell64 (addr + 16#64) (BitVec.ofNat 64 cap) ⋆
-      cell64 (addr + 24#64) (BitVec.ofNat 64 len) ⋆
-      bytes (addr + 32#64) pay ⋆
-      bytes (addr + 32#64 + BitVec.ofNat 64 pay.length) [(0 : UInt8)] ⋆
-      region (addr + 32#64 + BitVec.ofNat 64 pay.length + 1#64)
-        (strAllocBytes cap - (32 + pay.length + 1)) ⋆ Rest) m) :
-    (lcnfObjMem (mkStrObj addr 1#32 cap pay len) ⋆ Rest) m := by
-  framecalc [← fc_mkStrObj, -FC.cell64_eq_bytes, -FC.region_open]
-
 private theorem push_inplace_wp (Γ : Env)
     (hr2b_utf8_write : Γ.Has "r2b_utf8_write" r2bUtf8WriteSpec)
     {rt c : BitVec 64} {st : RtC0State} {sObj : LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
@@ -133,7 +96,7 @@ private theorem push_inplace_wp (Γ : Env)
     rcases hcanon with ⟨_, _, _, hcs, ho, htag, _, _, _, _, _, _⟩
     dsimp only [LcnfObj.header, strHeaderWord]
     rw [hrc1, hcs, ho, htag]; decide
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ R)) m := push_sep_expose _ _ _ hm
+  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ R)) m := by fperm hm
   have hmElim := lcnfObjMem_string_elim hcanon hmS
   have hregFit : 1 + (strAllocBytes sObj.cap - (32 + bs0.length + 1)) ≤ 2 ^ 64 := by
     have := strAllocBytes_le_2pow64 sObj.cap hcanon.2.2.2.2.2.2.2.2.1; omega
@@ -144,7 +107,7 @@ private theorem push_inplace_wp (Γ : Env)
         cell64 (sObj.addr + 16#64) (BitVec.ofNat 64 sObj.cap) ⋆
         cell64 (sObj.addr + 24#64) (BitVec.ofNat 64 sObj.strLen) ⋆
         bytes (sObj.addr + 32#64) bs0 ⋆ rtC0Inv rt st ⋆ R)) m :=
-    bytes1_merge_region hregFit (push_sep_merge_pre _ _ _ _ _ _ _ _ _ hmElim)
+    bytes1_merge_region hregFit (by fperm [bs0] hmElim)
   have hremEq : 1 + (strAllocBytes sObj.cap - (32 + bs0.length + 1)) =
       strAllocBytes sObj.cap - (32 + bs0.length) := by
     have h1 := strAllocBytes_ge sObj.cap
@@ -180,8 +143,7 @@ private theorem push_inplace_wp (Γ : Env)
         cell64 (sObj.addr + 16#64) (BitVec.ofNat 64 sObj.cap) ⋆
         cell64 (sObj.addr + 24#64) (BitVec.ofNat 64 sObj.strLen) ⋆
         bytes (sObj.addr + 32#64) bs0 ⋆ rtC0Inv rt st ⋆ R)) m1 := by
-    dsimp only [encBs, clen, bs0, cp] at hm1 ⊢
-    exact push_sep_reg1 _ _ _ _ _ _ _ _ _ hm1
+    fperm [encBs, clen, bs0, cp] hm1
   obtain ⟨bs1, hbs1Len, hmPop⟩ := region_pop_bytes h1rem hfit1 hmReg1
   rcases bs1 with _ | ⟨bNul, _ | _⟩ <;> simp at hbs1Len
   have hptrNew : sObj.addr + 32#64 + BitVec.ofNat 64 newSz =
@@ -196,7 +158,7 @@ private theorem push_inplace_wp (Γ : Env)
         cell64 (sObj.addr + 16#64) (BitVec.ofNat 64 sObj.cap) ⋆
         cell64 (sObj.addr + 24#64) (BitVec.ofNat 64 sObj.strLen) ⋆
         bytes (sObj.addr + 32#64) bs0 ⋆ rtC0Inv rt st ⋆ R)) m1 := by
-    rw [hptrNew]; exact push_sep_nul _ _ _ _ _ _ _ _ _ _ hmPop
+    rw [hptrNew]; fperm hmPop
   clear hm hmS hmElim hmMerge hm1 hmReg1 hmPop
   sym =>
     fsteps
@@ -229,9 +191,7 @@ private theorem push_inplace_wp (Γ : Env)
             (rtC0Inv rt st ⋆ R)) m4 := by
           rw [hnewLenBs, hApp]
           fperm hm4
-        have hmFold := push_str_mem_fold (by rw [hnewLenBs]; exact hcapOk)
-          hcanon.2.2.2.2.2.2.2.2.1 hm4a
-        exact push_sep_rot_emp _ _ _ hmFold
+        fperm (str_mem_fold (by rw [hnewLenBs]; exact hcapOk) hcanon.2.2.2.2.2.2.2.2.1 hm4a)
       exact hpostK sObj.addr st m4 hcanon.1 hcanon.2.1
         (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) (fun _ => ⟨rfl, rfl⟩) hcanR hmR
 
@@ -312,7 +272,7 @@ private theorem push_slow_wp (Γ : Env)
   have hvalid : newSz < strMaxCap ∧ newSz < newCap ∧ newCap ≤ strMaxCap :=
     ⟨hnewLt, hcapBnd.1, hcapBnd.2⟩
   rw [hnewTo, hnewCapTo, ite_eq_left hvalid]
-  refine ⟨st, lcnfObjMem sObj ⋆ R, hav, sep_cast hm (by sep_perm),
+  refine ⟨st, lcnfObjMem sObj ⋆ R, hav, by fperm hm,
     fun dst st1 m1 hdst0 hdst8 hpr1 hrem1 _ hm1 => ?_⟩
   have hregSp : region (dst + 32#64) newSz =
       region (dst + 32#64) bs0.length ⋆ region (dst + 32#64 + BitVec.ofNat 64 bs0.length) clen :=
@@ -346,7 +306,7 @@ private theorem push_slow_wp (Γ : Env)
             (strAllocBytes newCap - (32 + newSz + 1)) ⋆ R,
         hszTo.symm, Nat.le_of_eq hszTo,
         by dsimp only [bs0]; unfold strMaxCap at hszLt; omega,
-        sep_cast hm1Sp (by dsimp only [bs0]; sep_perm), fun m2 hm2 => ?_⟩
+        by fperm [bs0] hm1Sp, fun m2 hm2 => ?_⟩
       rw [hszTo, Nat.sub_self, region_zero, sep_emp] at hm2
       have hmSClose : (lcnfObjMem sObj ⋆
           (bytes (dst + 32#64) bs0 ⋆
@@ -359,7 +319,7 @@ private theorem push_slow_wp (Γ : Env)
             region (dst + 32#64 + BitVec.ofNat 64 newSz + 1#64)
               (strAllocBytes newCap - (32 + newSz + 1)) ⋆ R)) m2 := by
         rw [strObj_eq_bytes_rest hcanon]
-        exact sep_cast hm2 (by dsimp only [bs0]; sep_perm)
+        fperm [bs0] hm2
       sym =>
         fsteps
         ftactic =>
@@ -375,7 +335,7 @@ private theorem push_slow_wp (Γ : Env)
               region (dst + 32#64 + BitVec.ofNat 64 newSz + 1#64)
                 (strAllocBytes newCap - (32 + newSz + 1)) ⋆ R,
             by rw [hencLen]; exact Nat.le_refl _, by omega,
-            sep_cast hmSClose (by dsimp only [bs0, clen, cp]; sep_perm), fun m3 hm3 => ?_⟩
+            by fperm [bs0, clen, cp] hmSClose, fun m3 hm3 => ?_⟩
           rw [hencLen, Nat.sub_self, region_zero, sep_emp] at hm3
           let newPay := bs0 ++ encBs
           let newLen := (sObj.strLen + 1) % 2 ^ 64
@@ -399,7 +359,7 @@ private theorem push_slow_wp (Γ : Env)
                 (rtC0Inv rt st1 ⋆ lcnfObjMem sObj ⋆ R)) m3 := by
               rw [hnewLenBs, hApp]
               fperm hm3
-            have hmFold := push_str_mem_fold (by rw [hnewLenBs]; exact hcapBnd.1) hcapBnd.2 hm3a
+            have hmFold := str_mem_fold (by rw [hnewLenBs]; exact hcapBnd.1) hcapBnd.2 hm3a
             simp only [lcnfHeap, sep_emp]
             fperm hmFold
           refine LeanQbe.T.wp_call_of_spec _ _ (hr2_dec_obj _ _ _ _ ?_)
@@ -408,7 +368,7 @@ private theorem push_slow_wp (Γ : Env)
             by simp [hcanon.1, bv64_and1_zero_of_mod8 hcanon.2.1]
           rw [ite_eq_right hnotNull]
           refine ⟨st1, [sObj], lcnfObjMem rObj ⋆ R, ⟨sObj, by simp, rfl, fun hrc1 => ?_⟩,
-            fun o ho => by simp at ho; subst ho; exact hwf, sep_cast hmR (by sep_perm),
+            fun o ho => by simp at ho; subst ho; exact hwf, by fperm hmR,
             fun st2 objs' m4 hpr2 hrem2 hdec hm4 => ?_⟩
           · rw [workCap_eq_of_preservesMeta hpr1]
             exact ⟨hrc1Cap hrc1, lcnfHeapClosed_singleton_str hcanon,
@@ -427,7 +387,7 @@ private theorem push_slow_wp (Γ : Env)
                       (bs0 ++ encBs) ((sObj.strLen + 1) % 2 ^ 64)) ⋆
                     (if sObj.rc = 1#32 then emp
                       else lcnfObjMem (sObj.withRc (decNonExclRc sObj.rc))) ⋆ R) m4 := by
-                  simpa only [hnewLenBs] using sep_cast hm4 (by sep_perm)
+                  rw [hnewLenBs]; fperm [rObj, newCap, newPay, newLen] hm4
                 refine hpostK dst st2 m4 hdst0 hdst8 (hpr1.trans hpr2) (by omega)
                   (fun h => absurd h ?_) hcanR' hm4'
                 intro ⟨h1, h2⟩; apply hinp; rw [List.length_append, hencLen] at h2; exact ⟨h1, h2⟩
@@ -461,7 +421,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
   have hnewLenBs : (bs0 ++ encBs).length = newSz := by simp [newSz, hencLen]
   have hwf := hcanon.wf
   have hrcEq := header_and_mask_eq_rc sObj hwf
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ R)) m := push_sep_expose _ _ _ hm
+  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ R)) m := by fperm hm
   change LeanQbe.T.wp _ _ _ _ _
   refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _
       (BitVec.ofNat 64 ((strPayload sObj).length + 1)) ?_ ?_
@@ -555,7 +515,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
                           sObj.cap := by
                       rw [hnewLenBs]; exact hinp
                     exact hpostK r st' m' hr0 hr8 hpr hrem (fun _ => htr True.intro)
-                      hcanR (by rw [ite_eq_left hrc1]; exact sep_cast hmR (by sep_perm)))
+                      hcanR (by rw [ite_eq_left hrc1]; fperm hmR))
             · rw [ite_eq_right hinp] at hPost
               rcases hPost with ⟨hneg, hpostK⟩
               obtain ⟨hav, hrc1Cap⟩ := hneg hinp

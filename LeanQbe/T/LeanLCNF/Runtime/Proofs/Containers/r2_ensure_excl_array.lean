@@ -69,8 +69,8 @@ private theorem arr_ensure_fast_ok {rt a : BitVec 64} {st : RtC0State} {arrObj :
        else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))) ⋆
       lcnfHeap childObjs ⋆ R) m := by
     rw [hcapEq, ite_eq_left_of_eq_true _ _ (eq_true hrc1)]
-    have hm0 : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-      sep_cast hm (by sep_perm)
+    have hm0 : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m := by
+      fperm hm
     have helim := lcnfObjMem_array_elim hcanon hm0
     rw [haddr, ← hhEq] at helim
     have hm1 : (lcnfObjMem (mkArrObj a 1#32 arrObj.cap arrObj.fields) ⋆
@@ -110,51 +110,6 @@ private theorem arr_ensure_loop_init_mem {r rt : BitVec 64} {st1 : RtC0State} {a
       rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R) m1 := by
   simp only [List.take_zero, array64_nil, emp_sep, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
   fperm hm1
-
-private theorem arr_ensure_step_focus_arr {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
-    {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
-    (hmLoop : (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R) mL) :
-    (lcnfObjMem arrObj ⋆ (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmLoop (by sep_perm)
-
-private theorem arr_ensure_step_focus_reg {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
-    {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
-    (hmLoop : (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R) mL) :
-    (region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-      (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmLoop (by sep_perm)
-
-private theorem arr_ensure_step_slot_cast {r rt wSlot : BitVec 64} {st1 : RtC0State}
-    {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
-    {mL : Mem 64}
-    (hmSlot0 : ((cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
-        region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8)) ⋆
-      (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL) :
-    (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
-      (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
-      array64 (r + 24#64) (arrObj.fields.take i) ⋆
-      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmSlot0 (by sep_perm)
 
 private theorem arr_ensure_step_store_finish {r rt : BitVec 64} {st1 : RtC0State}
     {arrObj : LcnfObj} {curChildsNext : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
@@ -247,8 +202,8 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
   have hlenMod : arrObj.fields.length % 2 ^ 64 = arrObj.fields.length := Nat.mod_eq_of_lt hlen64
   dsimp only [Func.wp, r2_ensure_excl_array_body]
   change LeanQbe.T.wp _ _ _ _ _
-  have hmHdr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-    sep_cast hm (by sep_perm)
+  have hmHdr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m := by
+    fperm hm
   have hmElim := lcnfObjMem_array_elim hcanon hmHdr
   sym =>
     fsteps_nogrp
@@ -286,7 +241,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
               (BitVec.ofNat 64 newCap).toNat ≤ arrMaxCap := by
             rw [hszTo, hncTo]; exact ⟨hlenLe, hcapMax⟩
           rw [ite_eq_left_of_eq_true _ _ (eq_true hvalidA)]
-          refine ⟨st, lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R, ?_, sep_cast hm (by sep_perm),
+          refine ⟨st, lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R, ?_, by fperm hm,
             fun r st1 m1 hr0 hr8 hpr1 hrem1 _ hm1 => ?_⟩
           · rw [hncTo]; exact hav hslowRc
           · rw [hncTo] at hm1
@@ -329,16 +284,32 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                 · tactic =>
                     have hcLt : i % 2 ^ 64 < arrObj.fields.length % 2 ^ 64 := by assumption
                     have hlt : i < n := by rwa [Nat.mod_eq_of_lt hi64, hlenMod] at hcLt
-                    have hmArrMid := arr_ensure_step_focus_arr hmLoop
-                    have hloadElem := arr_load_elem_mid hcanon (by rw [hiTo]; exact hlt) hmArrMid
+                    have hloadElem := arr_load_elem_mid hcanon (by rw [hiTo]; exact hlt)
+                      (R := array64 (r + 24#64) (arrObj.fields.take i) ⋆
+                        region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
+                        cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+                        cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                        rtC0Inv rt st1 ⋆ lcnfHeap (curChilds i) ⋆ R) (by fperm hmLoop)
                     simp only [hiTo] at hloadElem
                     let elem := arrObj.fields[i]
-                    have hmReg := arr_ensure_step_focus_reg hmLoop
                     have hn8 : 8 ≤ 8 * (newCap - i) := by omega
                     have hfit8 : 8 * (newCap - i) ≤ 2 ^ 64 := by
                       unfold arrMaxCap at hcapMax; omega
-                    obtain ⟨wSlot, hmSlot0⟩ := region_pop_cell64 hn8 hfit8 hmReg
-                    have hmSlot := arr_ensure_step_slot_cast hmSlot0
+                    obtain ⟨wSlot, hmSlot0⟩ := region_pop_cell64
+                      (a := r + 24#64 + BitVec.ofNat 64 (8 * i)) (rem := 8 * (newCap - i))
+                      (R := array64 (r + 24#64) (arrObj.fields.take i) ⋆
+                        cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+                        cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                        rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap (curChilds i) ⋆ R)
+                      hn8 hfit8 (by fperm hmLoop)
+                    have hmSlot : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+                        (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64)
+                          (8 * (newCap - i) - 8) ⋆
+                        array64 (r + 24#64) (arrObj.fields.take i) ⋆
+                        cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+                        cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                        rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap (curChilds i) ⋆ R)) mL := by
+                      fperm hmSlot0
                     sym =>
                       fsteps_nogrp
                       tactic =>
@@ -411,11 +382,9 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                       exact incChildrenObjs_wf hwfChild hbound i _
                                         (List.getElem_mem hjInc)
                                     have hmInc := arr_ensure_inc_focus hjCur hmSlot
-                                    have hnodup : (childObjs.map LcnfObj.addr).Nodup := by
-                                      have hcf : (lcnfHeap childObjs ⋆
-                                          (rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ R)) _ :=
-                                        sep_cast hm (by sep_perm)
-                                      exact lcnfHeap_nodup_addrs hcf
+                                    have hnodup : (childObjs.map LcnfObj.addr).Nodup :=
+                                      lcnfHeap_nodup_addrs
+                                        (R := rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ R) (by fperm hm)
                                     refine ⟨(curChilds i)[j], _, hcurMem, hcurWf, hmInc,
                                       fun m3 hm3 => ?_⟩
                                     sym =>
@@ -459,7 +428,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                     refine cowTail_wp (st := st1) hfree hwf
                       (F := lcnfObjMem (mkArrObj r 1#32 newCap arrObj.fields) ⋆
                         lcnfHeap (curChilds n) ⋆ R)
-                      (sep_cast hmNew (by sep_perm)) fun st3 m3 hpr3 hrem3 hm3 => ?_
+                      (by fperm hmNew) fun st3 m3 hpr3 hrem3 hm3 => ?_
                     have hcur : curChilds n =
                         if arrObj.rc = 1#32 then childObjs
                         else incChildrenObjs arrObj.fields childObjs := by
@@ -474,6 +443,6 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                         fun h1 h2 => (slow_not_fast hslowRc h1 h2).elim,
                         fun h => ⟨ite_eq_left h, ite_eq_left h⟩,
                         fun h => ⟨ite_eq_right h, ite_eq_right h⟩⟩
-                      (sep_cast hm3 (by sep_perm)))
+                      (by fperm hm3))
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
