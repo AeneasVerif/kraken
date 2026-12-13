@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -25,6 +25,8 @@ open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open scoped LeanQbe.T.FC.Wnf
+
+local fc_simp_set! ratCond := [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, beq_self_eq_true]
 
 /-! ## 1. Active clause table semantics (`tableToCnf`) -/
 
@@ -187,7 +189,7 @@ public theorem hintHasNegPure_head {u : Nat} {bs bs' : List UInt8}
   unfold hintHasNegPure; dsimp only [hintHasNegAux]; rw [h]
   simp only [beq_self_eq_true, ↓reduceIte]
 
-private theorem ratSubRupAux_succ (fuel mv cap : Nat)
+public theorem ratSubRupAux_succ (fuel mv cap : Nat)
     (table : List (Option (List (BitVec 64)))) (vals : List (BitVec 64))
     (tl : Nat) (bs : List UInt8) :
     ratSubRupAux (fuel + 1) mv cap table vals tl bs =
@@ -269,12 +271,12 @@ private theorem ratLoopAux_lt {fuel mv cap : Nat} {pivot : BitVec 64}
     rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;> rw [hleb] at h
     · nomatch h
     · by_cases hexh : ratExhaustivePure cap (-pivot) table bsStart = true <;>
-        simp only [hexh, Bool.false_eq_true, ↓reduceIte] at h
+        fsimp [ratCond, hexh] at h
       · cases h; exact (readLeb128Pure_some hleb).2.1
       · cases h
     · have hlt1 := (readLeb128Pure_some hleb).2.1
       by_cases heven : ((u_pred + 1) % 2 == 0) = true <;>
-        simp only [heven, Bool.false_eq_true, ↓reduceIte] at h
+        fsimp [ratCond, heven] at h
       · by_cases haid : (u_pred + 1) / 2 < cap <;> simp only [haid, ↓reduceIte] at h
         · rcases htbl : table[(u_pred + 1) / 2]? with _ | _ | _ <;>
             rw [htbl] at h <;> first | cases h | exact Nat.lt_trans (ih h) hlt1
@@ -449,10 +451,10 @@ private theorem ratExtendPure_loop_sound {mv : Nat} {pivot : BitVec 64}
         rw [← CNF.Clause.mem_literals_iff, literals_toClause]
         exact List.mem_map_of_mem (List.getElem_mem hlt)
       cases hneg : (evalAssignedLit (assignByte curAssign (toLiteral dlits[i]).1) dlits[i]).slt 0
-      · simp only [Bool.false_eq_true, ↓reduceIte]
+      · fsimp [ratCond]
         let eval := evalAssignedLit (assignByte curAssign (toLiteral dlits[i]).1) dlits[i]
-        cases hpos : (0 : BitVec 64).slt eval <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        · cases hfull : (trailLen == mv + 1) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+        cases hpos : (0 : BitVec 64).slt eval <;> fsimp [ratCond]
+        · cases hfull : (trailLen == mv + 1) <;> fsimp [ratCond]
           · rw [show (bvAbs dlits[i]).toNat = (toLiteral (-dlits[i])).1 by
                   simp [toLiteral, bvAbs_neg hlit],
                 assignBytes_set_insert mv curAssign (isValidLit_neg hlit)]
@@ -549,11 +551,11 @@ private theorem ratLoopAux_sound {mv cap : Nat} {pivot : BitVec 64}
     rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩ <;> rw [hleb] at h
     · nomatch h
     · by_cases hexh : ratExhaustivePure cap (-pivot) table bsStart = true <;>
-        simp only [hexh, Bool.false_eq_true, ↓reduceIte] at h
+        fsimp [ratCond, hexh] at h
       · refine ⟨hexh, fun k _ hh => by rw [hintHasNegPure_of_read_zero hleb] at hh; cases hh⟩
       · cases h
     · by_cases heven : ((u_pred + 1) % 2 == 0) = true <;>
-        simp only [heven, Bool.false_eq_true, ↓reduceIte] at h
+        fsimp [ratCond, heven] at h
       · split at h
         · rcases htbl : table[(u_pred + 1) / 2]? with _ | _ | alits <;>
             rw [htbl] at h <;> first | cases h | dsimp only at h

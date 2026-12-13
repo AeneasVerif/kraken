@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.LratBytesSpec
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
-public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_header
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 
 /-!

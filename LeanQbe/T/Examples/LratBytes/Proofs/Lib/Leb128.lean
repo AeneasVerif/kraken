@@ -5,11 +5,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
+public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 
 /-!
-# Unsigned LEB128 Decoder Specification & Pure Bounds (`LratBytes.Proofs.Lib.Leb128`)
+# Module Well-Formedness & Unsigned LEB128 Decoder Proofs (`LratBytes.Proofs.Lib.Leb128`)
+
+Coalesces `lratBytesModule` well-formedness/acyclicity theorems and `readLeb128` pure bounds +
+WP stepper.
 -/
 
 set_option autoImplicit false
@@ -20,14 +26,49 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes
+
+/-! ## 1. Module Well-Formedness & Acyclicity (`lratBytesModule`) -/
+
+public theorem lbParseDimacsHeader_wf : Func.Wf lbParseDimacsHeader := by t_wf_reify
+public theorem lbParseDimacsBody_wf : Func.Wf lbParseDimacsBody := by t_wf_reify
+public theorem lbReadAddLits_wf : Func.Wf lbReadAddLits := by t_wf_reify
+public theorem lbRatExhaustive_wf : Func.Wf lbRatExhaustive := by t_wf_reify
+public theorem lbRatCheck_wf : Func.Wf lbRatCheck := by t_wf_reify
+public theorem lbRupCheck_wf : Func.Wf lbRupCheck := by t_wf_reify
+public theorem lbCheckPrf_wf : Func.Wf lbCheckPrf := by t_wf_reify
+public theorem lratCheckBytes_wf : Func.Wf lratCheckBytes := by t_wf_reify
+
+public theorem lratBytesFns_allWf : AllFns Fn.Wf lratBytesFns :=
+  ⟨lbParseDimacsHeader_wf, lbParseDimacsBody_wf, lbReadAddLits_wf, lbRatExhaustive_wf,
+    lbRatCheck_wf, lbRupCheck_wf, lbCheckPrf_wf, lratCheckBytes_wf, trivial⟩
+
+public theorem lratBytesFns_wf : ∀ f ∈ lratBytesFns, Fn.Wf f := by
+  intro f hf
+  simp only [lratBytesFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact lbParseDimacsHeader_wf
+  · exact lbParseDimacsBody_wf
+  · exact lbReadAddLits_wf
+  · exact lbRatExhaustive_wf
+  · exact lbRatCheck_wf
+  · exact lbRupCheck_wf
+  · exact lbCheckPrf_wf
+  · exact lratCheckBytes_wf
+
+public theorem lratBytesModule_namesNodup : lratBytesModule.namesNodup := by
+  simp only [Module.namesNodup, Module.names, lratBytesModule, lratBytesFns]; decide
+
+public theorem lratBytesModule_checkAcyclic : lratBytesModule.checkAcyclic = true := rfl
+
+/-! ## 2. Unsigned LEB128 Pure Bounds & WP Stepper (`readLeb128_spec`) -/
 
 private theorem lo7_shift_lt {x sh : Nat} (hsh : sh ≤ 21) :
     (x &&& 127) <<< sh < 2 ^ 28 := by
   rw [Nat.shiftLeft_eq]
   have h1 : x &&& 127 < 2 ^ 7 := Nat.and_lt_two_pow x (n := 7) (by decide)
   have h2 : 2 ^ sh ≤ 2 ^ 21 := Nat.pow_le_pow_right (by decide) hsh
-  have h3 : (x &&& 127) * 2 ^ sh < 2 ^ 7 * 2 ^ 21 :=
+  have _ : (x &&& 127) * 2 ^ sh < 2 ^ 7 * 2 ^ 21 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ h2)
       (Nat.mul_lt_mul_of_pos_right h1 (by decide))
   wnf_omega
@@ -51,9 +92,7 @@ private theorem readLeb128Aux_some {fuel acc sh : Nat} {bs bs' : List UInt8} {u 
           exact ⟨hu, k + 1, by wnf_omega, by simp only [List.length_cons]; wnf_omega,
             by simp only [List.drop_succ_cons]⟩
         · nomatch h
-      · injection h with hp
-        injection hp with hu_eq hbs_eq
-        subst hu_eq hbs_eq
+      · injection h with hp; injection hp with hu_eq hbs_eq; subst hu_eq hbs_eq
         exact ⟨hacc2, 1, by decide, by simp only [List.length_cons]; wnf_omega,
           by simp only [List.drop_succ_cons, List.drop_zero]⟩
 
@@ -75,8 +114,7 @@ public theorem readLeb128Pure_drop {prfBytes : List UInt8} {idx u : Nat} {bs' : 
   obtain ⟨hu, hlt, k, hk0, hkle, hdrop⟩ := readLeb128Pure_some h
   have hlen_eq : bs'.length = (prfBytes.drop idx).length - k := by
     rw [hdrop, List.length_drop]
-  rw [List.length_drop] at hkle hlt hlen_eq
-  rw [List.drop_drop] at hdrop
+  rw [List.length_drop] at hkle hlt hlen_eq; rw [List.drop_drop] at hdrop
   refine ⟨hu, by rw [List.length_drop]; exact hlt, Nat.sub_le _ _, by wnf_omega, ?_⟩
   rwa [show idx + k = prfBytes.length - bs'.length by wnf_omega] at hdrop
 
@@ -98,8 +136,7 @@ public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       wp Γ Q X (done (BitVec.ofNat 64 u)
         (prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))) m) :
     wp Γ Q X (readLeb128 fail cur pend done) m := by
-  subst hcur hpend
-  unfold readLeb128
+  subst hcur hpend; unfold readLeb128
   refine wp_join_group (fun (u_v, cur_v, ()) m' => ∃ u idx',
     u_v = BitVec.ofNat 64 u ∧ cur_v = prf_ptr + BitVec.ofNat 64 idx' ∧
     m' = m ∧ idx' ≤ prfBytes.length ∧
@@ -133,11 +170,11 @@ public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
           BitVec.ofNat 64 (prfBytes[i].toNat &&& 127) := BitVec.eq_of_toNat_eq (by simp)
       have hhi_bv : BitVec.ofNat 64 prfBytes[i].toNat &&& (128 : BitVec 64) =
           BitVec.ofNat 64 (prfBytes[i].toNat &&& 128) := BitVec.eq_of_toNat_eq (by simp)
-      have hsh_lt64 : sh < 64 := by wnf_omega
-      have hsl : BitVec.ofNat 64 (prfBytes[i].toNat &&& 127) <<< ((BitVec.ofNat 64 sh).toNat % 64) =
+      have hsl : BitVec.ofNat 64 (prfBytes[i].toNat &&& 127) <<<
+            ((BitVec.ofNat 64 sh).toNat % 64) =
           BitVec.ofNat 64 ((prfBytes[i].toNat &&& 127) <<< sh) := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), Nat.mod_eq_of_lt (by wnf_omega),
-          bv_shl_ofNat (by wnf_omega) hsh_lt64]
+          bv_shl_ofNat (by wnf_omega) (by wnf_omega)]
       have hacc2_bv : BitVec.ofNat 64 acc ||| BitVec.ofNat 64 ((prfBytes[i].toNat &&& 127) <<< sh) =
           BitVec.ofNat 64 (acc ||| ((prfBytes[i].toNat &&& 127) <<< sh)) :=
         BitVec.eq_of_toNat_eq (by simp)
@@ -146,24 +183,24 @@ public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         (P := ((prfBytes[i].toNat &&& 128) != 0) = false)
         (Q := ((prfBytes[i].toNat &&& 128) != 0) = true)
         (by wnf_omega)
-        (fun h0 => by simp only [h0, bne_self_eq_false])
+        (fun h0 => by fsimp [lbCond, h0])
         (fun hnz => by simp only [bne_iff_ne, ne_eq, hnz, not_false_eq_true])
       sym =>
         fsteps
         · ftactic =>
-            rw [hhi_bv] at *; simp only [readLeb128Aux, hnmore_b ‹_›, ↓reduceIte] at hpure
+            rw [hhi_bv] at *; fsimp [lbCond, readLeb128Aux, hnmore_b ‹_›] at hpure
             have hlt28 : sh + 7 < 28 := by wnf_omega
-            simp only [hlt28, ↓reduceIte] at hpure; rw [ptr_step_1, hlo_bv, hsl, hacc2_bv, hsh7]
+            fsimp [lbCond, hlt28] at hpure; rw [ptr_step_1, hlo_bv, hsl, hacc2_bv, hsh7]
             exact ih fuel' _ _ (by wnf_omega)
               ⟨i + 1, _, sh + 7, by wnf_omega, by wnf_omega, hacc2_lt, hilt,
                 rfl, rfl, rfl, rfl, hpure⟩
         · ftactic =>
-            rw [hhi_bv] at *; simp only [readLeb128Aux, hnmore_b ‹_›, ↓reduceIte] at hpure
+            rw [hhi_bv] at *; fsimp [lbCond, readLeb128Aux, hnmore_b ‹_›] at hpure
             have hnlt28 : ¬ sh + 7 < 28 := by wnf_omega
-            simp only [hnlt28, ↓reduceIte] at hpure; exact hpure
+            fsimp [lbCond, hnlt28] at hpure; exact hpure
         · ftactic =>
             rw [hhi_bv] at *
-            simp only [readLeb128Aux, hmore_b ‹_›, Bool.false_eq_true, ↓reduceIte] at hpure
+            fsimp [lbCond, readLeb128Aux, hmore_b ‹_›] at hpure
             rw [hlo_bv, hsl, hacc2_bv]
             exact ⟨_, i + 1, rfl, ptr_step_1 _ _, rfl, hilt, hpure⟩
     · intro Jleb hJleb; rw [wp_jump]

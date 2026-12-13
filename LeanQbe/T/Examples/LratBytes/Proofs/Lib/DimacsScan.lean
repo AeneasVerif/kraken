@@ -5,13 +5,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 
 /-!
-# DIMACS Byte-Scanner Specifications & Pure Clause-Fuel Helpers (`LratBytes.Proofs.Lib.DimacsScan`)
+# DIMACS Byte-Scanner Specifications & Pure Round-Trip Proofs (`LratBytes.Proofs.Lib.DimacsScan`)
+
+Coalesces DIMACS byte-scanner WP steppers (`isWsByte_spec`, `skipWsCommentsQbe_spec`,
+`skipWs1Qbe_spec`, `readDimacsNat_spec`), pure clause-fuel lemmas, `parseBodyPure_sound`, and
+`parseDimacs_encodeDimacs`.
 -/
 
 set_option autoImplicit false
@@ -24,7 +28,7 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes
 
 /-! ## 1. Shared `Dimacs.RoundTrip` scanner re-exports and word-predicate helpers -/
 
@@ -111,10 +115,10 @@ public theorem skipWsCommentsQbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   · intro heq hnil; subst heq
     rw [hnil, Dimacs.skipWsCommentsAux_false_nil] at hinv
     exact hJdone bs.length ⟨hi1, Nat.le_refl _, by rw [hnil]; exact hinv⟩
-  rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [ptr_step_1]
+  frecipe wpLetB; rw [ptr_step_1]
   refine isWsByte_spec (wp_jnz_decide (isDimacsWs bs[i] = true) rfl
     (fun hws => by
-      rw [wp_jump]; dsimp only [vals, Arg.val]
+      frecipe wpJump
       exact ih (i + 1) (by wnf_omega) ⟨by wnf_omega, hlt,
         by rw [hdrop_i, skipWsCommentsAux_false_cons] at hinv; simpa [hws] using hinv⟩)
     fun hnws => ?_)
@@ -127,28 +131,28 @@ public theorem skipWsCommentsQbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (fun k => bs.length - k) (fun k => i + 1 ≤ k ∧ k ≤ bs.length ∧
         skipWsCommentsAux true (bs.drop k) = skipWsComments (bs.drop i0))
       (fun Jskl hJskl => by
-        rw [wp_jump]; dsimp only [vals, Arg.val]; exact hJskl (i + 1) ⟨Nat.le_refl _, hlt, hinv_c⟩)
+        frecipe wpJump; exact hJskl (i + 1) ⟨Nat.le_refl _, hlt, hinv_c⟩)
       fun Jskl k ⟨hk1, hk2, hinv2⟩ ih_skl => ?_
     dsimp only [Blocks.get_here]
     refine wp_cursor_loadu8 hbase hk2 hm ?_ fun hklt hdrop_k => ?_
     · intro hkeq hnil; subst hkeq
       rw [hnil, Dimacs.skipWsCommentsAux_true_nil] at hinv2
       exact hJdone bs.length ⟨by wnf_omega, Nat.le_refl _, by rw [hnil]; exact hinv2⟩
-    rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [ptr_step_1]
+    frecipe wpLetB; rw [ptr_step_1]
     refine wp_ceql_jnz
       (fun h10 => by
         dsimp only [Arg.val] at h10; have hc10 : bs[k] = 10 := bv64_u8_eq.mp h10
-        rw [wp_jump]; dsimp only [vals, Arg.val]
+        frecipe wpJump
         exact ih (k + 1) (by wnf_omega) ⟨by wnf_omega, hklt, by
           rw [hdrop_k, skipWsCommentsAux_true_cons] at hinv2; simpa [hc10] using hinv2⟩)
       (fun hn10 => by
-        dsimp only [Arg.val] at hn10; rw [wp_jump]; dsimp only [vals, Arg.val]
+        dsimp only [Arg.val] at hn10; frecipe wpJump
         exact ih_skl (k + 1) (by wnf_omega) ⟨by wnf_omega, hklt, by
           rw [hdrop_k, skipWsCommentsAux_true_cons] at hinv2
           simpa [show bs[k] ≠ 10 from fun h => hn10 (bv64_u8_eq.mpr h)] using hinv2⟩)
   · have hb99' : (bs[i] == 99) = false :=
       beq_eq_false_iff_ne.mpr fun h => hn99 (bv64_u8_eq.mpr h)
-    rw [wp_jump]; dsimp only [vals, Arg.val]; exact hJdone i ⟨hi1, hi2, by
+    frecipe wpJump; exact hJdone i ⟨hi1, hi2, by
       rw [hdrop_i, skipWsCommentsAux_false_cons, Bool.eq_false_iff.mpr hnws, hb99'] at hinv
       simpa [← hdrop_i] using hinv⟩
 
@@ -168,20 +172,18 @@ public theorem skipWs1Qbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   refine isWsByte_spec ?_
   refine wp_jnz_decide (isDimacsWs bs[i0] = true) rfl (fun hws0 => ?_)
     (fun hnws0 => by
-      rw [wp_jump]
-      exact hfail (by
-        rw [hdrop0, Dimacs.skipWs1_cons]
-        simp only [Bool.eq_false_iff.mpr hnws0, Bool.false_eq_true, ↓reduceIte]))
+      rw [wp_jump]; exact hfail (by
+        rw [hdrop0, Dimacs.skipWs1_cons]; fsimp [lbCond, Bool.eq_false_iff.mpr hnws0]))
   have hsw1 : skipWs1 (bs.drop i0) = some (skipWs (bs.drop (i0 + 1))) := by
-    rw [hdrop0, Dimacs.skipWs1_cons]; simp only [hws0, ↓reduceIte]
+    rw [hdrop0, Dimacs.skipWs1_cons]; fsimp [lbCond, hws0]
   refine wp_join_state_pure (fun j => (base + BitVec.ofNat 64 j, ()))
     (fun j => i0 < j ∧ j ≤ bs.length ∧ bs.drop j = skipWs (bs.drop (i0 + 1)))
     (fun _ j h => hdone j _ hsw1 h.1 h.2.1 h.2.2) (fun Jdone hJdone => ?_)
   refine wp_while_state_pure (fun i => (base + BitVec.ofNat 64 i, ())) (fun i => bs.length - i)
     (fun i => i0 < i ∧ i ≤ bs.length ∧ skipWs (bs.drop i) = skipWs (bs.drop (i0 + 1)))
     (fun Jsw hJsw => by
-      rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [ptr_step_1, wp_jump]
-      dsimp only [vals, Arg.val]; exact hJsw (i0 + 1) ⟨by wnf_omega, hlt0, rfl⟩)
+      frecipe wpLetB; rw [ptr_step_1]; frecipe wpJump
+      exact hJsw (i0 + 1) ⟨by wnf_omega, hlt0, rfl⟩)
     (fun Jsw i ⟨hi1, hi2, hinv⟩ ih => ?_)
   dsimp only [Blocks.get_here]
   refine wp_cursor_loadu8 hbase hi2 hm ?_ fun hlt hdrop_i => ?_
@@ -189,12 +191,11 @@ public theorem skipWs1Qbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     exact hJdone bs.length ⟨hi1, Nat.le_refl _, by rw [hnil]; exact hinv⟩
   refine isWsByte_spec (wp_jnz_decide (isDimacsWs bs[i] = true) rfl
     (fun hws => by
-      rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [ptr_step_1, wp_jump]
-      dsimp only [vals, Arg.val]
+      frecipe wpLetB; rw [ptr_step_1]; frecipe wpJump
       exact ih (i + 1) (by wnf_omega) ⟨by wnf_omega, hlt, by
         rw [hdrop_i, Dimacs.skipWs_cons] at hinv; simpa only [hws, ↓reduceIte] using hinv⟩)
     (fun hnws => by
-      rw [wp_jump]; dsimp only [vals, Arg.val]; exact hJdone i ⟨hi1, hi2, by
+      frecipe wpJump; exact hJdone i ⟨hi1, hi2, by
         rw [hdrop_i, Dimacs.skipWs_cons] at hinv
         simpa only [Bool.eq_false_iff.mpr hnws, Bool.false_eq_true, ↓reduceIte, ← hdrop_i]
           using hinv⟩))
@@ -220,7 +221,7 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         obtain ⟨_, hd0_lt, hd0_bv⟩ := digit_bounds hd0
         have hp0 : parseNat (bs.drop i0) =
             parseDigitsAux (bs[i0].toNat - 48) (bs.drop (i0 + 1)) := by
-          rw [hdrop0, Dimacs.parseNat_cons]; simp only [hd0, ↓reduceIte]
+          rw [hdrop0, Dimacs.parseNat_cons]; fsimp [lbCond, hd0]
         refine wp_join_state_pure (α := Nat × Nat × List UInt8)
           (fun st => (BitVec.ofNat 64 st.1, base + BitVec.ofNat 64 st.2.1, ()))
           (fun st => parseNat (bs.drop i0) = some (st.1, st.2.2) ∧ st.1 < dimacsBound ∧
@@ -233,8 +234,7 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           (fun st => i0 < st.1 ∧ st.1 ≤ bs.length ∧ st.2 < dimacsBound ∧
             parseDigitsAux st.2 (bs.drop st.1) = parseNat (bs.drop i0))
           (fun Jpdig hJpdig => by
-            rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-            rw [ptr_step_1, wp_jump]; dsimp only [vals, Arg.val]; rw [hd0_bv]
+            frecipe wpLetB; rw [ptr_step_1]; frecipe wpJump; rw [hd0_bv]
             exact hJpdig (i0 + 1, bs[i0].toNat - 48)
               ⟨by wnf_omega, hlt0, by unfold dimacsBound; wnf_omega, hp0.symm⟩)
           fun Jpdig ⟨i, acc⟩ ⟨hi1, hi2, hacc, hinv⟩ ih => ?_
@@ -250,38 +250,32 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
               let acc2 := acc * 10 + (bs[i].toNat - 48)
               have hacc2_bv : BitVec.ofNat 64 acc * 10 + (BitVec.ofNat 64 bs[i].toNat - 48) =
                   BitVec.ofNat 64 acc2 := by rw [hd_bv]; exact Dimacs.bv64_acc10_add_digit _ _
-              rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-              rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-              rw [hacc2_bv]
+              frecipe wpLetB; frecipe wpLetB; rw [hacc2_bv]
               refine wp_cultl_nat_jnz (nb := dimacsBound) rfl rfl
                 (by unfold dimacsBound at hacc; dsimp only [acc2]; wnf_omega) (by decide)
                 (fun hokb => by
-                  rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-                  rw [ptr_step_1, wp_jump]; dsimp only [vals, Arg.val]
+                  frecipe wpLetB; rw [ptr_step_1]; frecipe wpJump
                   refine ih (i + 1, acc2) (by wnf_omega) ⟨by wnf_omega, hlt, hokb, ?_⟩
                   rw [hdrop_i, Dimacs.parseDigitsAux_cons] at hinv
-                  dsimp only [acc2] at hokb ⊢
-                  simpa only [hd, hokb, ↓reduceIte] using hinv)
+                  dsimp only [acc2] at hokb ⊢; simpa only [hd, hokb, ↓reduceIte] using hinv)
                 (fun hnokb => by
-                  rw [wp_jump]; dsimp only [vals, Arg.val]
-                  refine hfail ?_
+                  frecipe wpJump; refine hfail ?_
                   rw [← hinv, hdrop_i, Dimacs.parseDigitsAux_cons]
-                  dsimp only [acc2] at hnokb
-                  simp only [hd, hnokb, ↓reduceIte])
+                  dsimp only [acc2] at hnokb; fsimp [lbCond, hd, hnokb])
           · ftactic =>
               have hnd : isDimacsDigit bs[i] = false :=
                 Bool.eq_false_iff.mpr fun h => ‹¬ _ < _› ((isDimacsDigit_iff bs[i]).mp h)
               refine isWsByte_spec (wp_jnz_decide (isDimacsWs bs[i] = true) rfl
                 (fun hws => hJdone (acc, i, bs.drop i)
                   ⟨by rw [← hinv, hdrop_i, Dimacs.parseDigitsAux_cons]
-                      simp only [hnd, hws, Bool.false_eq_true, ↓reduceIte], hacc, hi1, hi2, rfl⟩)
+                      fsimp [lbCond, hnd, hws], hacc, hi1, hi2, rfl⟩)
                 (fun hnws => hfail (by
                   rw [← hinv, hdrop_i, Dimacs.parseDigitsAux_cons]
-                  simp only [hnd, Bool.eq_false_iff.mpr hnws, Bool.false_eq_true, ↓reduceIte])))
+                  fsimp [lbCond, hnd, Bool.eq_false_iff.mpr hnws])))
     · ftactic =>
         have hnd0 : isDimacsDigit bs[i0] = false :=
           Bool.eq_false_iff.mpr fun h => ‹¬ _ < _› ((isDimacsDigit_iff bs[i0]).mp h)
-        rw [hdrop0, Dimacs.parseNat_cons]; simp only [hnd0, Bool.false_eq_true, ↓reduceIte]
+        rw [hdrop0, Dimacs.parseNat_cons]; fsimp [lbCond, hnd0]
 
 /-! ## 3. Pure length bounds, fuel irrelevance, and `toLiteral` lemmas -/
 
@@ -330,8 +324,7 @@ public theorem parseClausePure_fuel_irrel {f1 f2 mv poolRem : Nat} {acc : List (
         · subst hb; rw [parseClausePure_succ_45 hsw, parseClausePure_succ_45 hsw]
           split; · rfl
           rcases hp : parseNat rest with _ | ⟨v, rest'⟩; · rfl
-          have hlt := parseNat_length_lt hp
-          dsimp only; split
+          have hlt := parseNat_length_lt hp; dsimp only; split
           · rfl
           · exact ih (by wnf_omega) (by wnf_omega)
         · rw [parseClausePure_succ_pos hsw hb, parseClausePure_succ_pos hsw hb]
@@ -356,5 +349,104 @@ public theorem toLiteral_neg_ofNat {mv v : Nat} (hv1 : 1 ≤ v) (hvm : v ≤ mv)
     (hmv : mv < dimacsBound) :
     toLiteral (-BitVec.ofNat 64 v) = (v, false) := by
   rw [toLiteral_neg (isValidLit_ofNat hv1 hvm hmv), toLiteral_ofNat hv1 (by wnf_omega)]; rfl
+
+/-! ## 4. Pure soundness of `parseBodyPure` & DIMACS encoder round-trip -/
+
+private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (BitVec 64)}
+    {bs : List UInt8} {clits : List (BitVec 64)} {poolRem' : Nat} {rest' : List UInt8}
+    (hmv : mv < dimacsBound) (hacc : ∀ x ∈ acc, IsValidLit mv x)
+    (hp : parseClausePure fuel mv poolRem acc bs = some (clits, poolRem', rest')) :
+    parseClauseAux fuel mv (acc.map toLiteral) bs = some (toClause clits, rest') ∧
+      (∀ x ∈ clits, IsValidLit mv x) := by
+  induction fuel generalizing poolRem acc bs with
+  | zero => nomatch hp
+  | succ fuel ih =>
+    cases hsw : skipWsComments bs with
+    | nil => rw [parseClausePure_succ_eq, hsw] at hp; nomatch hp
+    | cons b rest =>
+      by_cases hb45 : b = 45
+      · subst hb45; rw [parseClausePure_succ_45 hsw] at hp
+        split at hp; · nomatch hp
+        rcases hpn : parseNat rest with _ | ⟨v, rest1⟩ <;> rw [hpn] at hp; · nomatch hp
+        dsimp only at hp; split at hp; · nomatch hp
+        rename_i hnv
+        simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnv
+        have hv1 : 1 ≤ v := by wnf_omega
+        have hvm : v ≤ mv := by wnf_omega
+        have hval : IsValidLit mv (-BitVec.ofNat 64 v) :=
+          isValidLit_neg (isValidLit_ofNat hv1 hvm hmv)
+        obtain ⟨haux, hclits⟩ := ih (fun x hx => by
+          rcases List.mem_cons.mp hx with rfl | hx; exact hval; exact hacc x hx) hp
+        rw [parseClauseAux_succ_45 hsw, hpn]
+        simp only [show (1 ≤ v && v ≤ mv) = true by simp [hv1, hvm], ↓reduceIte]
+        rw [List.map_cons, toLiteral_neg_ofNat hv1 hvm hmv] at haux; exact ⟨haux, hclits⟩
+      · rw [parseClausePure_succ_pos hsw hb45] at hp
+        split at hp; · nomatch hp
+        rcases hpn : parseNat (b :: rest) with _ | ⟨v, rest1⟩ <;> rw [hpn] at hp; · nomatch hp
+        dsimp only at hp
+        by_cases hv0 : v = 0
+        · subst hv0; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq,
+            Prod.mk.injEq] at hp
+          obtain ⟨rfl, _, rfl⟩ := hp
+          refine ⟨?_, fun x hx => hacc x (List.mem_reverse.mp hx)⟩
+          rw [parseClauseAux_succ_pos hsw hb45, hpn, ← List.map_reverse]; rfl
+        · fsimp [lbCond, beq_eq_false_iff_ne.mpr hv0] at hp
+          split at hp; · nomatch hp
+          have hv1 : 1 ≤ v := by wnf_omega
+          have hvm : v ≤ mv := by wnf_omega
+          have hval : IsValidLit mv (BitVec.ofNat 64 v) := isValidLit_ofNat hv1 hvm hmv
+          obtain ⟨haux, hclits⟩ := ih (fun x hx => by
+            rcases List.mem_cons.mp hx with rfl | hx; exact hval; exact hacc x hx) hp
+          rw [parseClauseAux_succ_pos hsw hb45, hpn]
+          cases v with
+          | zero => exact absurd rfl hv0
+          | succ k =>
+            simp only [show (1 ≤ k + 1 && k + 1 ≤ mv) = true by simp [hv1, hvm], ↓reduceIte]
+            rw [List.map_cons, toLiteral_ofNat hv1 (by wnf_omega)] at haux; exact ⟨haux, hclits⟩
+
+private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
+    {revClauses clauses : List (List (BitVec 64))} {bs : List UInt8}
+    (hmv : mv < dimacsBound) (hrev : ∀ cl ∈ revClauses, ∀ x ∈ cl, IsValidLit mv x)
+    (hbody : parseBodyPure mv k poolRem revClauses bs = some (clauses, poolRem')) :
+    (∀ cnf0 : CNF Nat,
+      parseClauses mv k (revClauses.reverse.foldl (fun c lits => c.add (toClause lits)) cnf0) bs =
+        some (clauses.foldl (fun c lits => c.add (toClause lits)) cnf0)) ∧
+    clauses.length = revClauses.length + k ∧
+    (∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x) := by
+  induction k generalizing poolRem revClauses bs with
+  | zero =>
+    rw [parseBodyPure] at hbody
+    cases hsw : (skipWsComments bs).isEmpty <;> rw [hsw] at hbody
+    · fsimp [lbCond] at hbody; cases hbody
+    · simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hbody; obtain ⟨rfl, _⟩ := hbody
+      exact ⟨fun cnf0 => by rw [Dimacs.parseClauses_zero, hsw]; rfl,
+        by simp, fun cl hcl => hrev cl (List.mem_reverse.mp hcl)⟩
+  | succ k ih =>
+    rcases hcl : parseClausePure (bs.length + 1) mv poolRem [] bs with _ | ⟨clits, poolRem1, bs'⟩
+    · rw [parseBodyPure, hcl] at hbody; cases hbody
+    · rw [parseBodyPure, hcl] at hbody; dsimp only [bind, Option.bind] at hbody
+      obtain ⟨hcl_aux, hcl_val⟩ := parseClausePure_sound_aux hmv (by simp) hcl
+      have hparse_cl : parseClause mv bs = some (toClause clits, bs') := hcl_aux
+      obtain ⟨hcnf_eq, hlen, hval_all⟩ := ih (fun cl hmem => by
+        rcases List.mem_cons.mp hmem with rfl | hmem; exact hcl_val; exact hrev cl hmem) hbody
+      refine ⟨fun cnf0 => ?_, by simp only [hlen, List.length_cons]; wnf_omega, hval_all⟩
+      rw [Dimacs.parseClauses_succ, hparse_cl]; dsimp only [Option.bind]
+      simpa only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil] using
+        hcnf_eq cnf0
+
+public theorem parseBodyPure_sound {cnfBytes bodyRest : List UInt8} {mv nc poolInts poolRem' : Nat}
+    {clauses : List (List (BitVec 64))} (hhdr : parseHeader cnfBytes = some (mv, nc, bodyRest))
+    (hmv : mv < dimacsBound)
+    (hbody : parseBodyPure mv nc poolInts [] bodyRest = some (clauses, poolRem')) :
+    parseDimacs cnfBytes =
+      some (clauses.foldl (fun c lits => c.add (toClause lits)) CNF.empty) ∧
+    clauses.length = nc ∧ (∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x) := by
+  obtain ⟨hclauses, hlen, hval⟩ := parseBodyPure_sound_aux hmv (by simp) hbody
+  exact ⟨by unfold parseDimacs; rw [hhdr]; exact hclauses CNF.empty, by simpa using hlen, hval⟩
+
+/-- Exact round-trip: `parseDimacs (encodeDimacs cnf) = some cnf` for every `ValidDimacsCnf cnf`. -/
+public theorem parseDimacs_encodeDimacs {cnf : CNF Nat} (h : ValidDimacsCnf cnf) :
+    parseDimacs (encodeDimacs cnf) = some cnf :=
+  Dimacs.parseDimacs_encodeDimacs h
 
 end LeanQbe.T.Examples.LratBytes

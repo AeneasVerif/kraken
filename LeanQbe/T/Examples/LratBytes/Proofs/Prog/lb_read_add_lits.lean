@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_read_add_lits
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
@@ -24,7 +24,7 @@ open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.LratBytes
 
 private theorem zigzag_eq {u : Nat} (hu : u < 2 ^ 28) :
@@ -39,10 +39,7 @@ private theorem zigzag_eq {u : Nat} (hu : u < 2 ^ 28) :
   rw [hmask, negif]
 
 private structure RdLoopSt where
-  fuel : Nat
-  idx : Nat
-  rem : Nat
-  acc : List (BitVec 64)
+  (fuel idx rem : Nat) (acc : List (BitVec 64))
 
 /-- Canonical WP proof for `lb_read_add_lits` against `lbReadAddLitsSpec`. -/
 public theorem lb_read_add_lits_wp (Γ : Env) :
@@ -61,14 +58,14 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
         Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
     unfold wsFixed; dsimp only [c_ptr, cur0]; fperm hm_u
   clear hm hm_u
-  rw [wp_load]; refine ⟨_, loadl_hdr 0 (by decide) hm_hdr (by simp), ?_⟩
+  frecipe wpLoad (loadl_hdr 0 (by decide) hm_hdr (by simp))
   refine wp_ws_hdr_load 7 c.plim (by decide) rfl rfl hm_hdr ?_
   refine wp_ws_hdr_load 8 c_ptr (by decide) rfl rfl hm_hdr ?_
   refine wp_ws_hdr_load 9 cur0 (by decide) rfl rfl hm_hdr ?_
   refine wp_join0 (fun m' => readAddLitsPure c.mv poolRem (prfBytes.drop idx0) = none ∧
     (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
     (fun _ m' ⟨hnone, hreg⟩ => by
-      dsimp only [Blocks.get_here]; rw [wp_ret]; dsimp only [vals, Arg.val]
+      dsimp only [Blocks.get_here]; frecipe wpRet
       exact hQ 0 m' (by rw [hnone]; exact ⟨rfl, hreg⟩)) ?_
   intro Jfail hJfail
   have collapseFail : ∀ (acc : List (BitVec 64)) (rem : Nat) (m' : Mem 64),
@@ -89,13 +86,12 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
         wsFixed c ptrs PoolUsed ⋆ int4Array c_ptr st.acc.reverse ⋆
         region (c_ptr + BitVec.ofNat 64 (4 * st.acc.length)) (4 * st.rem)) ⋆ R) m')
     (fun Jloop hJloop => by
-      rw [wp_jump]; dsimp only [vals, Arg.val]
+      frecipe wpJump
       have hm_init : (Eq (prfBytes.At prf_ptr) ⋆ (word8Array c.hdr (c.hdrWords c_ptr cur0) ⋆
           wsFixed c ptrs PoolUsed ⋆ int4Array c_ptr ([] : List (BitVec 64)).reverse ⋆
           region (c_ptr + BitVec.ofNat 64 (4 * ([] : List (BitVec 64)).length))
             (4 * poolRem)) ⋆ R) m := by
-        simp only [List.reverse_nil, int4Array_nil, List.length_nil, Nat.mul_zero,
-          BitVec.add_zero, sep_emp]; fperm hm_hdr
+        fsimp [lbNil, int4Array_nil]; fperm hm_hdr
       simpa only [List.length_nil, Nat.mul_zero, BitVec.add_zero] using
         hJloop ⟨(prfBytes.drop idx0).length + 1, idx0, poolRem, []⟩ m
           ⟨Nat.lt_succ_self _, hidx0, Nat.zero_add _, (fun _ h => nomatch h), rfl, hm_init⟩)
@@ -108,7 +104,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
       refine wp_ceql_jnz
         (fun hfull => by
           obtain rfl : rem = 0 := (c.pcur_eq_plim_iff (by wnf_omega)).mp (hwcur_eq ▸ hfull)
-          dsimp only [readAddLitsAux] at hpure; simp only [beq_self_eq_true, ↓reduceIte] at hpure
+          dsimp only [readAddLitsAux] at hpure; fsimp [lbCond] at hpure
           rw [wp_jump]; exact collapseFail acc 0 m' hrem_sum hpure hm')
         fun hnfull => ?_
       have hrem_pos : 0 < rem := Nat.pos_of_ne_zero fun h0 => hnfull (by
@@ -119,7 +115,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
       refine readLeb128_spec hprf_fit hidx rfl rfl (by framecalc using hm')
         (fun hleb_none => by
           dsimp only [readAddLitsAux] at hpure; rw [hleb_none] at hpure
-          simp only [hrem_b, Bool.false_eq_true, ↓reduceIte] at hpure
+          fsimp [lbCond, hrem_b] at hpure
           exact collapseFail acc rem m' hrem_sum hpure hm')
         fun u bs' hleb_some hu _ hbs' _ => ?_
       have hu64 : u < 2 ^ 64 := Nat.lt_trans hu (by decide : 2 ^ 28 < 2 ^ 64)
@@ -128,7 +124,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
       refine wp_ceql_jnz (fun huz => ?_) fun hnuz => ?_
       · have hu0 : u = 0 := (bv_eq_zero_iff hu64).mp huz
         subst hu0; dsimp only [readAddLitsAux] at hpure; rw [hleb_some] at hpure
-        simp only [hrem_b, Bool.false_eq_true, ↓reduceIte] at hpure
+        fsimp [lbCond, hrem_b] at hpure
         have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
         obtain ⟨ok_z, hpu', hm1_hdr⟩ := wsFixed_finish_clause hrem_pos (by wnf_omega) hpu hm'
         let cur2 : BitVec 64 := prf_ptr + BitVec.ofNat 64 idx'
@@ -164,16 +160,13 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
           exact ⟨fun heq => by
               have ht := (cursor_eq_iff (base := c_ptr) hal64 (by decide)).mp (heq.trans hc0)
               wnf_omega,
-            fun h0 => by rw [h0]; simp only [Nat.mul_zero, BitVec.add_zero]⟩
-        rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_z, ?_⟩
-        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-        rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_p64, ?_⟩
-        rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok_p72, ?_⟩
+            fun h0 => by rw [h0]; fsimp [lbNil]⟩
+        frecipe wpStore ok_z; frecipe wpLetB; frecipe wpStore ok_p64; frecipe wpStore ok_p72
         refine wp_ceql_jnz
           (fun hemp => by
             have he0 : acc.reverse.isEmpty = true := by
               simp [List.length_eq_zero_iff.mp (hwcur_cptr.mp hemp)]
-            rw [wp_ret]; dsimp only [vals, Arg.val]
+            frecipe wpRet
             exact hQ 2 _ (by rw [hpure]; exact ⟨by simp [he0], hbs', hidx'_le,
               by rw [List.length_reverse]; wnf_omega, hcptr_ne0, hvalid_clits, hm_done⟩))
           (fun hnemp => by
@@ -181,7 +174,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
               cases hb : acc.reverse.isEmpty
               · rfl
               · simp [List.isEmpty_iff] at hb; exact absurd (hwcur_cptr.mpr (by simp [hb])) hnemp
-            rw [wp_ret]; dsimp only [vals, Arg.val]
+            frecipe wpRet
             exact hQ 1 _ (by rw [hpure]; exact ⟨by simp [he0], hbs', hidx'_le,
               by rw [List.length_reverse]; wnf_omega, hcptr_ne0, hvalid_clits, hm_done⟩))
       · have hu_ne0 : u ≠ 0 := fun h => hnuz ((bv_eq_zero_iff hu64).mpr h)
@@ -190,40 +183,33 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
             else readAddLitsAux fuel' c.mv (rem - 1) (decodeZigZag u :: acc) bs' := by
           cases u with
           | zero => exact absurd rfl hu_ne0
-          | succ _ =>
-            dsimp only [readAddLitsAux]; rw [hleb_some]
-            simp only [hrem_b, Bool.false_eq_true, ↓reduceIte]
+          | succ _ => dsimp only [readAddLitsAux]; rw [hleb_some]; fsimp [lbCond, hrem_b]
         rw [hpure_step] at hpure
         have hv64 : u / 2 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hu64
         have hmv_lt64 : c.mv < 2 ^ 64 := Nat.lt_trans c.hmv (by decide : dimacsBound < 2 ^ 64)
-        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
+        frecipe wpLetB
         rw [show BitVec.ofNat 64 u >>> (BitVec.toNat (1 : BitVec 64) % 64) =
           BitVec.ofNat 64 (u / 2) from bv_shr_one hu64]
         refine wp_ceql_jnz
           (fun hvz => by
             have hv0 : u / 2 = 0 := (bv_eq_zero_iff hv64).mp hvz
             rw [wp_jump]; exact collapseFail acc rem m' hrem_sum
-              (by simp only [hv0, beq_self_eq_true, Bool.true_or, ↓reduceIte] at hpure
-                  exact hpure) hm')
+              (by fsimp [lbCond, hv0] at hpure; exact hpure) hm')
           fun hnvz => ?_
         have hv_ne0 : u / 2 ≠ 0 := fun h => hnvz ((bv_eq_zero_iff hv64).mpr h)
         refine wp_cultl_nat_jnz rfl rfl hmv_lt64 hv64
           (fun hlt_mv => by
             rw [wp_jump]; exact collapseFail acc rem m' hrem_sum
-              (by simp only [hlt_mv, decide_true, Bool.or_true, ↓reduceIte] at hpure
-                  exact hpure) hm')
+              (by fsimp [lbCond, hlt_mv] at hpure; exact hpure) hm')
           fun hnlt => ?_
-        simp only [beq_false_of_ne hv_ne0, decide_eq_false hnlt, Bool.false_or,
-          Bool.false_eq_true, ↓reduceIte] at hpure
+        fsimp [lbCond, beq_false_of_ne hv_ne0, decide_eq_false hnlt] at hpure
         have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
         obtain ⟨ok_lit, hm1_next⟩ := wsFixed_push_lit (decodeZigZag u) hrem_pos (by wnf_omega) hm'
         have hlit_valid := isValidLit_decodeZigZag hu (by wnf_omega) (by wnf_omega) c.hmv
         sym =>
           fstep; fstep; fstep; fstep; fstep
           ftactic =>
-            rw [zigzag_eq hu, wp_store]; dsimp only [Arg.val]; refine ⟨ok_lit, ?_⟩
-            rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-            rw [wp_jump]; dsimp only [vals, Arg.val]
+            rw [zigzag_eq hu]; frecipe wpStore ok_lit; frecipe wpLetB; frecipe wpJump
             simpa only [List.length_cons, ptr4] using
               ih ⟨fuel', idx', rem - 1, decodeZigZag u :: acc⟩ _ (by dsimp only; wnf_omega)
                 ⟨by dsimp only [idx']; rw [← hbs']; wnf_omega, hidx'_le,

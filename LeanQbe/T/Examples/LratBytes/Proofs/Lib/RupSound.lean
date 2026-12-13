@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
@@ -21,6 +21,8 @@ open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open scoped LeanQbe.T.FC.Wnf
+
+local fc_simp_set! rupCond := [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false]
 
 public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 64}
     (hlit : IsValidLit mv lit) :
@@ -139,10 +141,10 @@ public theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
     rw [List.drop_eq_getElem_cons hlt, rupPhase1Pure.eq_2]; dsimp only
     rw [assignBytes_getD assign hlit]
     cases hneg : (evalAssignedLit (assignByte assign (toLiteral clits[i]).1) clits[i]).slt 0
-    · simp only [Bool.false_eq_true, ↓reduceIte]
+    · fsimp [rupCond]
       let eval := evalAssignedLit (assignByte assign (toLiteral clits[i]).1) clits[i]
-      cases hpos : (0 : BitVec 64).slt eval <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · cases hfull : (trailLen == mv + 1) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+      cases hpos : (0 : BitVec 64).slt eval <;> fsimp [rupCond]
+      · cases hfull : (trailLen == mv + 1) <;> fsimp [rupCond]
         · rw [show (bvAbs clits[i]).toNat = (toLiteral (-clits[i])).1 by
               simp [toLiteral, bvAbs_neg hlit],
             assignBytes_set_insert mv assign (isValidLit_neg hlit)]

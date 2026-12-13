@@ -20,7 +20,7 @@ functions in callee-first order (`lb_parse_dimacs_header`, `lb_parse_dimacs_body
   and the Binary LRAT stream derives the empty clause. Returns `0` on malformed input, an invalid or
   incomplete hint, or an undersized workspace.
 - **Format and workspace bounds ([`Ref/Format.lean`](Ref/Format.lean),
-  [`Spec/Prog/Base.lean`](Spec/Prog/Base.lean)):** ASCII DIMACS `p cnf <mv> <nc>` with
+  [`Spec/Prog.lean`](Spec/Prog.lean)):** ASCII DIMACS `p cnf <mv> <nc>` with
   `mv, nc < dimacsBound = 2^28`, `'c'` comment lines, and literals `1..mv`. Binary LRAT `'a'`
   (`0x61`) / `'d'` (`0x64`) records use 1–4 byte unsigned LEB128 (`u < 2^28`; 5+ byte encodings
   are rejected). `runLratCheckBytes` requires `work_len ≥ 128` and
@@ -209,7 +209,7 @@ and runs `× 50` with a `2 MiB` work buffer. The baseline is the C mirror
 | Path | Contents |
 | :--- | :--- |
 | [`../LratBytesProg.lean`](../LratBytesProg.lean), [`../LratBytes.lean`](../LratBytes.lean) | The `8`-function IR (`lratBytesFns`) and a re-export shell. `5` other legacy re-export shells: `../LratBytes{Spec,DimacsLemmas,RupLemmas,CheckLemmas,Lemmas}.lean` |
-| This directory (`34` `.lean` files, `8,212` lines) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)); `Spec/` (`12`: `Lib/{Module,TopContracts}`, the `Prog.lean` hub, `Prog/Base.lean`, and `8` per-function specs); `Proofs/` (`20`: `LegacyEnv.lean`, the `Prog.lean` hub, `10` `Lib/` soundness modules, and `8` per-function `Prog/` proofs); `Build/Flat.lean` (materialized `TFlatFn` data) |
+| This directory (`21` `.lean` files) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)); `Spec/` (`3`: `Lib/{Module,TopContracts}` and coalesced [`Prog.lean`](Spec/Prog.lean)); `Proofs/` (`16`: `LegacyEnv.lean`, the `Prog.lean` hub, `8` `Lib/` soundness modules, and `6` `Prog/` WP proof modules); `Build/Flat.lean` (materialized `TFlatFn` data) |
 | [`../Native/LratBytes.lean`](../Native/LratBytes.lean), [`../../Amd64/LratBytes.lean`](../../Amd64/LratBytes.lean), [`../../Arm64/LratBytes.lean`](../../Arm64/LratBytes.lean), [`../../Amd64/Examples/NativeLratBytes.lean`](../../Amd64/Examples/NativeLratBytes.lean), [`../../Arm64/Examples/NativeLratBytes.lean`](../../Arm64/Examples/NativeLratBytes.lean) | `lratUnit`/`lratProc`, the dual-arch `lratCert` certificates, and the `byteSem` `lratReal` realizations |
 | [`test/lrat_bytes_main.c`](../../../../test/lrat_bytes_main.c), [`test/t_lrat/run.sh`](../../../../test/t_lrat/run.sh), [`LeanQbeTest/T/LratBytesTest.lean`](../../../../LeanQbeTest/T/LratBytesTest.lean), [`bench/fastinterp/lrat_bytes_c.c`](../../../../bench/fastinterp/lrat_bytes_c.c) | Guarded-page C harness, `26`-case × `5`-target C++20 differential suite, and the C benchmark baseline |
 

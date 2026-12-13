@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -27,6 +27,10 @@ open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open scoped LeanQbe.T.FC.Wnf
+
+local fc_simp_set! chkCond := [
+  ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_eq_true'
+]
 
 /-! ## 1. Stream-length & fuel-irrelevance lemmas -/
 
@@ -102,10 +106,9 @@ public theorem delLoopAux_fuel_irrel {f1 f2 cap : Nat} {table : List (Option (Li
           else match table[(u_pred + 1) / 2]? with
             | some (some _) => delLoopAux f1 cap (table.set ((u_pred + 1) / 2) none) bs1
             | _ => none) = _
-        by_cases hodd : ((u_pred + 1) % 2 != 0) = true <;>
-          simp only [hodd, Bool.false_eq_true, ↓reduceIte]
+        by_cases hodd : ((u_pred + 1) % 2 != 0) = true <;> fsimp [chkCond, hodd]
         by_cases hbad : ((u_pred + 1) / 2 == 0 || !decide ((u_pred + 1) / 2 < cap)) = true <;>
-          simp only [hbad, Bool.false_eq_true, ↓reduceIte]
+          fsimp [chkCond, hbad]
         rcases table[(u_pred + 1) / 2]? with _ | _ | _ <;>
           first | rfl | exact ih (by wnf_omega) (by wnf_omega)
 
@@ -125,7 +128,7 @@ public theorem checkPrfAux_fuel_irrel {f1 f2 mv nc poolRem : Nat}
         have hbs1 : bs1.length < f1 ∧ bs1.length < f2 := by
           simp only [List.length_cons] at hf1 hf2; wnf_omega
         dsimp only [checkPrfAux]
-        by_cases h97 : (tag == 97) = true <;> simp only [h97, Bool.false_eq_true, ↓reduceIte]
+        by_cases h97 : (tag == 97) = true <;> fsimp [chkCond, h97]
         · rcases heq1 : readLeb128Pure bs1 with _ | ⟨uid, bs2⟩; · rfl
           dsimp only; have hlt1 := (readLeb128Pure_some heq1).2.1
           split; · rfl
@@ -137,8 +140,7 @@ public theorem checkPrfAux_fuel_irrel {f1 f2 mv nc poolRem : Nat}
           rcases heq3 : clauseCheckPure mv (uid / 2) clits table bs3 with _ | bs4; · rfl
           dsimp only; have hlt3 := clauseCheckPure_lt heq3
           split <;> first | rfl | exact ih (by wnf_omega) (by wnf_omega)
-        · by_cases h100 : (tag == 100) = true <;>
-            simp only [h100, Bool.false_eq_true, ↓reduceIte]
+        · by_cases h100 : (tag == 100) = true <;> fsimp [chkCond, h100]
           rcases heqd : delLoopAux (bs1.length + 1) table.length table bs1 with _ | ⟨table', bs2⟩
           · rfl
           dsimp only; have hltd := delLoopAux_lt heqd; exact ih (by wnf_omega) (by wnf_omega)

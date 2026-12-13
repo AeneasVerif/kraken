@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
@@ -147,7 +147,7 @@ public theorem partialBacktrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       rw [List.getElem_append_left (by rw [List.length_append]; wnf_omega),
         List.getElem_append_right (by wnf_omega)] at hld
       simp only [Nat.add_sub_cancel_left] at hld
-      rw [haddr, wp_load]; refine ⟨_, hld, ?_⟩
+      rw [haddr]; frecipe wpLoad hld
       sym =>
         fstep; fstep; fstep; fstep; fstep
         ftactic =>
@@ -162,8 +162,7 @@ public theorem partialBacktrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
           rw [show (0#8).setWidth 64 = (0 : BitVec 64) from rfl,
             clearTrailBytes_take_succ _ extTrail hlt] at hm1
           rw [wp_store]; refine ⟨ok, ?_⟩
-          apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
-          rw [← haddr, ptr4, wp_jump]; dsimp only [vals, Arg.val]
+          frecipe wpLetB; rw [← haddr, ptr4]; frecipe wpJump
           exact ih (i + 1) _ (by wnf_omega) ⟨hlt, hm1⟩
 
 private theorem cleanExt_of_trailCoversAssign {mv : Nat} {assign : Assignment}
@@ -211,7 +210,7 @@ public theorem assignedLit_pstate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     simpa only [getElem_assignBytes mv assign hi', toLiteral] using hld'
   sym =>
     fstep; fstep; fstep; fstep
-    ftactic => simp only [sar63, negif]; rw [wp_load]; refine ⟨_, hld, ?_⟩
+    ftactic => simp only [sar63, negif]; frecipe wpLoad hld
     fsteps
     ftactic => rw [sext8 _ (isInt8_assignByte _ _)]; simp only [negif]; exact hk
 
@@ -278,8 +277,7 @@ public theorem assignLitChecked_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       refine ⟨ok1, ?_⟩
     fstep
     ftactic =>
-      rw [wp_store]; refine ⟨ok2, ?_⟩; apply wp_let_binary
-      dsimp only [OpCode.wp, Arg.val, lift2]; exact hk _ tf' hne_len hm'
+      rw [wp_store]; refine ⟨ok2, ?_⟩; frecipe wpLetB; exact hk _ tf' hne_len hm'
 
 private structure Phase1St where
   (i : Nat) (te : BitVec 64) (assign : Assignment) (trail tf : List (BitVec 64))
@@ -325,35 +323,30 @@ public theorem rupPhase1_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       · have hlit := hvalid clits[i] (List.getElem_mem hlt)
         rw [List.drop_eq_getElem_cons hlt, rupPhase1Pure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure
-        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [sext32 _ hlit.1]
+        frecipe wpLetC; rw [sext32 _ hlit.1]
         refine assignedLit_pstate hlit hm' ?_
-        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [ptr4]
+        frecipe wpLetB; rw [ptr4]
         refine wp_csltl_jnz (fun hneg => ?_) (fun hnneg => ?_)
-        · dsimp only [Arg.val] at hneg; simp only [hneg, ↓reduceIte] at hpure
-          rw [wp_jump]; dsimp only [vals, Arg.val]
+        · dsimp only [Arg.val] at hneg; fsimp [lbCond, hneg] at hpure
+          frecipe wpJump
           exact ih ⟨i + 1, te, assign, trail, tf⟩ m' (by dsimp only; wnf_omega) ⟨hlt, hm', hpure⟩
         · dsimp only [Arg.val] at hnneg
           refine wp_csltl_jnz
             (fun hpos => by
-              dsimp only [Arg.val] at hpos
-              simp only [hnneg, hpos, Bool.false_eq_true, ↓reduceIte] at hpure
-              rw [wp_jump]; dsimp only [vals, Arg.val]
-              exact htaut m' te assign trail tf hpure hm')
+              dsimp only [Arg.val] at hpos; fsimp [lbCond, hnneg, hpos] at hpure
+              frecipe wpJump; exact htaut m' te assign trail tf hpure hm')
             fun hnpos => ?_
           dsimp only [Arg.val] at hnpos
-          rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]
-          rw [show (0 : BitVec 64) - clits[i] = -clits[i] by simp]
+          frecipe wpLetB; rw [show (0 : BitVec 64) - clits[i] = -clits[i] by simp]
           refine assignLitChecked_spec (isValidLit_neg hlit) (bvAbs_neg hlit).symm htlim htfit hm'
             (fun hfull => hfail m' te assign trail tf
-              (by simp only [hnneg, hnpos, beq_iff_eq.mpr hfull, Bool.false_eq_true, ↓reduceIte]
-                    at hpure; exact hpure) hm')
+              (by fsimp [lbCond, hnneg, hnpos, beq_iff_eq.mpr hfull] at hpure; exact hpure) hm')
             fun m'' tf' hne_len hm'' => ?_
-          simp only [hnneg, hnpos, beq_eq_false_iff_ne.mpr hne_len, Bool.false_eq_true,
-            ↓reduceIte] at hpure
+          fsimp [lbCond, hnneg, hnpos, beq_eq_false_iff_ne.mpr hne_len] at hpure
           rw [show (bvAbs clits[i]).toNat = (toLiteral (-clits[i])).1 by
                 simp [toLiteral, bvAbs_neg hlit],
               assignBytes_set_insert mv assign (isValidLit_neg hlit)] at hpure
-          rw [wp_jump]; dsimp only [vals, Arg.val]
+          frecipe wpJump
           exact ih ⟨i + 1, te + 4, _, trail ++ [-clits[i]], tf'⟩ m'' (by dsimp only; wnf_omega)
             ⟨hlt, hm'', by simpa only [List.length_append, List.length_singleton] using hpure⟩
       · subst heq; rw [List.drop_length, rupPhase1Pure] at hpure
@@ -404,27 +397,25 @@ public theorem rupInner_ext_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       · have hlit := hvalid alits[i] (List.getElem_mem hlt)
         rw [List.drop_eq_getElem_cons hlt, rupInnerPure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure
-        rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2]; rw [sext32 _ hlit.1]
+        frecipe wpLetC; rw [sext32 _ hlit.1]
         refine assignedLit_pstate hlit hm' ?_
         let val := evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i]
-        apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]; rw [ptr4]
+        frecipe wpLetB; rw [ptr4]
         refine wp_csltl_jnz (fun hneg => ?_) fun hnneg => ?_
         · dsimp only [Arg.val] at hneg
-          apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
-          rw [show (0 : BitVec 64) - alits[i] = -alits[i] by simp]
+          frecipe wpLetB; rw [show (0 : BitVec 64) - alits[i] = -alits[i] by simp]
           refine wp_ceql_jnz
             (fun heq_neg => by
               dsimp only [Arg.val] at heq_neg
-              simp only [hneg, beq_iff_eq.mpr heq_neg, ↓reduceIte] at hpure
+              fsimp [lbCond, hneg, beq_iff_eq.mpr heq_neg] at hpure
               rw [wp_jump]; exact hfail m' te assign extTrail tf hclean hpure hm')
             (fun hne => by
               dsimp only [Arg.val] at hne
-              simp only [hneg, beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true,
-                ↓reduceIte] at hpure
-              rw [wp_jump]; dsimp only [vals, Arg.val]
+              fsimp [lbCond, hneg, beq_eq_false_iff_ne.mpr hne] at hpure
+              frecipe wpJump
               exact ih ⟨i + 1, unit, te, assign, extTrail, tf⟩ m' (by dsimp only; wnf_omega)
                 ⟨hlt, hclean, hm', hpure⟩)
-        · dsimp only [Arg.val] at hnneg; simp only [hnneg, Bool.false_eq_true, ↓reduceIte] at hpure
+        · dsimp only [Arg.val] at hnneg; fsimp [lbCond, hnneg] at hpure
           let stepUnit : Option (BitVec 64 × List (BitVec 64) × Nat) :=
             if val == 0 then
               if (baseTrail ++ extTrail).length == mv + 1 then none
@@ -644,7 +635,7 @@ public theorem wp_cb_lookup_wsRupRest {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         %act:b = cnel %als, 0
         jnz %act, { ⟨kOk als⟩ }, { ⟨kFail⟩ }
       }, { ⟨kFail⟩ } }) m := by
-  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+  frecipe wpLetB
   refine wp_cultl_nat_jnz (bv_shr_one hu64) rfl (by wnf_omega) hbnd64 ?_
     fun hge => hbad (Or.inl hge)
   intro hlt
@@ -654,16 +645,11 @@ public theorem wp_cb_lookup_wsRupRest {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     List.getElem?_eq_getElem (htlen ▸ hcap)
   rw [show BitVec.ofNat 64 u >>> (BitVec.toNat (1 : BitVec 64) % 64) =
     BitVec.ofNat 64 (u / 2) from bv_shr_one hu64]
-  iterate 2 (apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2])
-  rw [show BitVec.ofNat 64 (u / 2) <<< (BitVec.toNat (3 : BitVec 64) % 64) =
-      BitVec.ofNat 64 (8 * (u / 2)) by
-    change BitVec.ofNat 64 (u / 2) <<< (3 : Nat) = _
-    rw [bv_shl_ofNat (by wnf_omega) (by decide), Nat.shiftLeft_eq, Nat.mul_comm], wp_load]
   have hld : loadVal m i64 (c.cb + BitVec.ofNat 64 (8 * (u / 2))) =
       some (ptrs[u / 2]'(hplen ▸ hcap)) := by
     obtain ⟨_, _, _, _, hm0⟩ := pstate_sep.mp hm; unfold wsRupRest at hm0
     exact load_word8Array (hplen ▸ hcap) (by framecalc using hm0)
-  refine ⟨_, hld, ?_⟩
+  refine wp_idx8_load (by wnf_omega) hld ?_
   cases ht : table[u / 2]'(htlen ▸ hcap) with
   | none =>
     rw [ht] at hspec hget; dsimp only at hspec
@@ -730,15 +716,66 @@ public theorem rupHintStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     fun hnuz => ?_
   have hu_ne0 : u ≠ 0 := fun h => hnuz ((bv_eq_zero_iff hu64).mpr h)
   rcases Nat.exists_eq_succ_of_ne_zero hu_ne0 with ⟨u_pred, rfl⟩
-  have hodd_iff : (BitVec.ofNat 64 (u_pred + 1) &&& (1 : BitVec 64)) = 0 ↔
-      (u_pred + 1) % 2 = 0 := by
-    rw [bv_and_one hu64, bv_eq_zero_iff (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
-  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+  have hodd_iff := bv_and1_eq_zero_iff hu64
+  frecipe wpLetB
   refine wp_cnel_jnz (fun hne => hodd u_pred bs' hleb fun h => hne (hodd_iff.mpr h)) fun heq => ?_
   have heven : (u_pred + 1) % 2 = 0 := hodd_iff.mp heq
   exact wp_cb_lookup_wsRupRest hu64 hid_cap (by wnf_omega) htbl hm'
     (fun hb => by rw [wp_jump]; exact hbad u_pred bs' hleb heven hb)
     (fun alits R_a als haid hget hval hpu_a =>
       hhint u_pred bs' alits R_a hleb hlt hbs' hidx'_le heven haid hget hval als hpu_a)
+
+public theorem wp_call_ratExhaustive_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {Jfail : Cont []} {c : WorkCfg} {idx_exh poolUsed poolRem : Nat}
+    {piv prf_ptr cur0 te p2 : BitVec 64} {prfBytes : List UInt8}
+    {assign : Assignment} {trail tf ptrs : List (BitVec 64)}
+    {table : List (Option (List (BitVec 64)))} {PoolUsed R : Mem 64 → Prop} {m' : Mem 64}
+    (hRatExh : ∀ args m Q X, lbRatExhaustiveSpec args m Q X →
+      Γ "lb_rat_exhaustive" [i64, i64, i64, i64] [i64] args m Q X)
+    (hprf_fit : prf_ptr.toNat + prfBytes.length < 2 ^ 64)
+    (hidx_exh : idx_exh ≤ prfBytes.length) (hpiv_v : IsValidLit c.mv piv)
+    (ht64 : 4 * (c.mv + 1) < 2 ^ 64) (hsum : poolUsed + poolRem = c.poolInts)
+    (htbl : TableRel c.mv c.cap ptrs table PoolUsed)
+    (hpu : ∀ f, PoolUsed f → region c.pbase (4 * poolUsed) f)
+    (hm' : (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆
+      (wsRupRest c (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur0 ptrs poolRem ⋆
+        (Eq (prfBytes.At prf_ptr) ⋆ R)))) m')
+    (hok : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh) = true →
+      ∀ m_out, (Eq (prfBytes.At prf_ptr) ⋆ WorkState c poolUsed poolRem p2 ptrs table PoolUsed ⋆
+        R) m_out → Q (1, ()) m_out)
+    (hfail : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh) = false → Jfail () m') :
+    wp Γ Q X (.call "lb_rat_exhaustive" (as := [i64, i64, i64, i64]) (bs := [i64])
+      (.var c.hdr, .var (-piv), .var (prf_ptr + BitVec.ofNat 64 idx_exh),
+        .var (prf_ptr + BitVec.ofNat 64 prfBytes.length), ()) fun exok =>
+      .let_ (Op.mk (.cmp .ne i64) (.var exok.1, .imm 0, ())) fun exnz =>
+        .jnz (.var exnz.1)
+          (backtrack c.vb c.tb te
+            (.store (t := i64) (.var p2) (.var (c.hdr + 72)) (.ret (.imm 1, ()))))
+          (.jump Jfail ())) m' := by
+  have hnp_nz : (-piv) ≠ 0 := (isValidLit_neg hpiv_v).2.1
+  obtain ⟨R_exh, hm_ex, hback⟩ := pstate_wsRupRest_to_exh hm'
+  refine wp_call_ret1 _ _
+    (fun r m1 => r = (if ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh)
+      then (1 : BitVec 64) else 0) ∧ m1 = m')
+    (hRatExh _ _ _ _ ⟨c, idx_exh, -piv, prf_ptr, _, cur0, prfBytes, ptrs, table,
+      PoolUsed, R_exh, rfl, hprf_fit, hidx_exh, hnp_nz, htbl, hm_ex, fun r hr => ⟨hr, rfl⟩⟩) ?_
+  rintro exok m_ex ⟨rfl, rfl⟩
+  refine wp_cnel_jnz
+    (fun hex_nz => by
+      have hex_t : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh) = true := by
+        cases hb : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh)
+        · simp [hb] at hex_nz
+        · rfl
+      refine backtrack_spec ht64 (hback _ hm_ex) fun m_bt hm_bt => ?_
+      have hstore := store_ws_cur (cur' := p2) (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
+      frecipe wpStore (hstore.1); frecipe wpRet
+      exact hok hex_t _ (by fperm hstore.2))
+    (fun hex_z => by
+      dsimp only [Arg.val] at hex_z
+      have hex_f : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh) = false := by
+        cases hb : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx_exh)
+        · rfl
+        · simp [hb] at hex_z
+      rw [wp_jump]; exact hfail hex_f)
 
 end LeanQbe.T.Examples.LratBytes

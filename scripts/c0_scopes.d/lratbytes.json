@@ -13,5 +13,8 @@
     "LeanQbe/T/Examples/LratBytesSpec.lean"
   ],
   "legacy_import_re": "(?:^|\\.)Examples\\.LratBytes(?:C0Rules|.*Lemmas|Spec)?$",
-  "legacy_label": "Examples.LratBytes*"
+  "legacy_label": "Examples.LratBytes*",
+  "exempt_spec_top": [
+    "Prog"
+  ]
 }
