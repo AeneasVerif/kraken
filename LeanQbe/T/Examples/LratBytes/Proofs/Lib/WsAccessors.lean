@@ -13,13 +13,12 @@ public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.ZeroTerm
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Frontend.C0.RecordBytesElab
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Shared `WsState` `c0_record_bytes!` Layout, `FrameCalc` Prelude & Accessors
@@ -36,7 +35,7 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-! ## 1. `c0_record_bytes!` for 80-Byte Workspace Header (`WsState`) -/
 
@@ -65,9 +64,6 @@ typedef struct {
   ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, BitVec.ofNat 64 c.cap,
    c.vb, c.tb, c.tlim, c.cb, c.plim, pcur, cur⟩
 
-@[simp] public theorem toWsState_toWords (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.toWsState pcur cur).toWords = c.hdrWords pcur cur := rfl
-
 public theorem word8Array_wsState_eq_At (a : BitVec 64) (s : WsState) :
     word8Array a s.toWords = Eq (s.At a) := by
   rw [← array64_eq_word8Array]
@@ -75,17 +71,12 @@ public theorem word8Array_wsState_eq_At (a : BitVec 64) (s : WsState) :
   simp only [array64_cons, array64_nil, sep_emp, cell64]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
-  simp only [List.length_append, Int.toBytes_length, sep_assoc, BitVec.add_assoc]
-  rfl
+  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc]
+  sep_perm
 
 public theorem word8Array_hdrWords_eq_At (c : WorkCfg) (pcur cur : BitVec 64) :
     word8Array c.hdr (c.hdrWords pcur cur) = Eq ((c.toWsState pcur cur).At c.hdr) :=
   word8Array_wsState_eq_At c.hdr (c.toWsState pcur cur)
-
-@[scoped framecalc] public theorem fc_word8Array_eq_array64
-    (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs :=
-  (array64_eq_word8Array a xs).symm
 
 /-! ## 2. Non-Legacy Loop & Branch Combinators (`FrameCalc.Std.Loop` Bridges) -/
 
@@ -148,48 +139,37 @@ public theorem wp_while_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X
 
 /-! ## 3. `WorkState` Separation, Header-Record Unpacking & Clause-Table Helpers -/
 
-public theorem workState_at_sep {c : WorkCfg} {poolUsedInts poolRemInts : Nat} {cur : BitVec 64}
-    {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
-    {PoolUsed F : Mem 64 → Prop} {m : Mem 64} :
-    (WorkState c poolUsedInts poolRemInts cur ptrs table PoolUsed ⋆ F) m ↔
-      poolUsedInts + poolRemInts = c.poolInts ∧
-      TableRel c.mv c.cap ptrs table PoolUsed ∧
-      (∀ f, PoolUsed f → region c.pbase (4 * poolUsedInts) f) ∧
-      ((Eq ((c.toWsState (c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) cur).At c.hdr) ⋆
-        byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
-        region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
-        region c.tb c.tRaw ⋆
-        region c.tlim (c.tBytes - c.tRaw) ⋆
-        array64 c.cb ptrs ⋆
-        PoolUsed ⋆
-        region (c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) (4 * poolRemInts)) ⋆ F) m := by
-  rw [workState_sep, word8Array_hdrWords_eq_At, fc_word8Array_eq_array64]
-
 public theorem workState_collapse {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
     {PoolUsed : Mem 64 → Prop} {m : Mem 64}
     (hm : (B ⋆ WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ R) m) :
-    (B ⋆ region c.hdr c.activeBytes ⋆ R) m :=
-  sep_mono2 (sep_mono2 (fun _ h => h) fun _ => WorkState.to_region) (fun _ h => h) m hm
-
-public theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by framecalc using hm
-
-public theorem sep_l_pull2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by framecalc using hm
-
-public theorem sep_l_push2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by framecalc using hm
-
-public theorem sep_swap_unemp {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ (C ⋆ emp))) m) : (B ⋆ A ⋆ C) m := by framecalc using hm
+    (B ⋆ region c.hdr c.activeBytes ⋆ R) m := by
+  have hcol : ∀ f, WorkState c poolUsed poolRem cur ptrs table PoolUsed f →
+      region c.hdr c.activeBytes f := fun _ => WorkState.to_region
+  sep_frame hm using [hcol]
 
 public theorem workState_tableRel {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
     {PoolUsed : Mem 64 → Prop} {m : Mem 64}
     (hm : (B ⋆ WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ R) m) :
     TableRel c.mv c.cap ptrs table PoolUsed :=
-  (workState_sep.mp (sep_l_pull2 hm)).2.1
+  ((workState_sep (F := B ⋆ R)).mp (by fperm hm)).2.1
+
+public theorem load_ws_pcur {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
+    {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
+    {PoolUsed : Mem 64 → Prop} {m : Mem 64}
+    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
+    loadVal m i64 (c.hdr + 64) = some (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) :=
+  loadl_hdr (pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (cur := cur) 8 (by decide)
+    (by have hwm := (workState_sep.mp hm).2.2.2; framecalc using hwm) rfl
+
+public theorem load_ws_cur {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
+    {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
+    {PoolUsed : Mem 64 → Prop} {m : Mem 64}
+    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
+    loadVal m i64 (c.hdr + 72) = some cur :=
+  loadl_hdr (pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (cur := cur) 9 (by decide)
+    (by have hwm := (workState_sep.mp hm).2.2.2; framecalc using hwm) rfl
 
 public theorem store_ws_cur
     {F c poolUsed poolRem cur cur' ptrs table PoolUsed m}
@@ -198,13 +178,14 @@ public theorem store_ws_cur
       (WorkState c poolUsed poolRem cur' ptrs table PoolUsed ⋆ F)
         (storeMem m i64 (c.hdr + 72) cur') := by
   obtain ⟨hsum, htr, hpu, hwm⟩ := workState_sep.mp hm
-  simp only [sep_assoc] at hwm
   rw [show c.hdr + (72 : BitVec 64) = c.hdr + BitVec.ofNat 64 (8 * 9) from rfl]
-  obtain ⟨hok, hm1⟩ := store_word8Array (i := 9) cur' (by simp [WorkCfg.hdrWords]) hwm
+  obtain ⟨hok, hm1⟩ := store_word8Array (m := m)
+    (xs := c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur)
+    (i := 9) cur' (by rw [hdrWords_length]; decide) (by framecalc using hwm)
   have hset : (c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur).set 9 cur' =
       c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur' := rfl
   rw [hset] at hm1
-  exact ⟨hok, workState_sep.mpr ⟨hsum, htr, hpu, by simp only [sep_assoc]; exact hm1⟩⟩
+  exact ⟨hok, workState_sep.mpr ⟨hsum, htr, hpu, by fperm hm1⟩⟩
 
 public theorem ws_cb_lookup {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
@@ -212,7 +193,7 @@ public theorem ws_cb_lookup {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed pool
     (hm : (B ⋆ WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ R) m) :
     ∃ v, loadVal m i64 (c.cb + BitVec.ofNat 64 (8 * i)) = some v ∧
       ((v ≠ 0 → ∃ lits, table[i]? = some (some lits)) ∧ (v = 0 → table[i]? = some none)) := by
-  obtain ⟨_, ⟨hplen, htlen, hrel⟩, _, hwm⟩ := workState_sep.mp (sep_l_pull2 hm)
+  obtain ⟨_, ⟨hplen, htlen, hrel⟩, _, hwm⟩ := (workState_sep (F := B ⋆ R)).mp (by fperm hm)
   refine ⟨_, load_word8Array (hplen ▸ hi) (R := _) (by framecalc using hwm), ?_⟩
   have hri := hrel i hi
   have hget : table[i]? = some (table[i]'(htlen ▸ hi)) := List.getElem?_eq_getElem _
@@ -228,9 +209,12 @@ public theorem workState_store_cb {B R : Mem 64 → Prop} {c : WorkCfg} {poolUse
     storeOk m i64 (c.cb + BitVec.ofNat 64 (8 * i)) ∧
       (B ⋆ WorkState c poolUsed poolRem cur (ptrs.set i v) table' PoolUsed ⋆ R)
         (storeMem m i64 (c.cb + BitVec.ofNat 64 (8 * i)) v) := by
-  obtain ⟨hsum, ⟨hplen, _, _⟩, hpu, hwm⟩ := workState_sep.mp (sep_l_pull2 hm)
+  obtain ⟨hsum, ⟨hplen, _, _⟩, hpu, hwm⟩ := (workState_sep (F := B ⋆ R)).mp (by fperm hm)
   obtain ⟨hok, hm1⟩ := store_word8Array (m := m) v (hplen ▸ hi) (R := _) (by framecalc using hwm)
-  exact ⟨hok, sep_l_push2 (workState_sep.mpr ⟨hsum, htr', hpu, by framecalc using hm1⟩)⟩
+  have hws' : (WorkState c poolUsed poolRem cur (ptrs.set i v) table' PoolUsed ⋆ (B ⋆ R))
+      (storeMem m i64 (c.cb + BitVec.ofNat 64 (8 * i)) v) :=
+    workState_sep.mpr ⟨hsum, htr', hpu, by fperm hm1⟩
+  exact ⟨hok, by fperm hws'⟩
 
 public theorem tableRel_set_none {mv cap : Nat} {ptrs : List (BitVec 64)}
     {table : List (Option (List (BitVec 64)))} {PoolUsed : Mem 64 → Prop} {did : Nat}
@@ -254,5 +238,155 @@ public theorem tableRel_set_some {mv cap : Nat} {ptrs : List (BitVec 64)}
   by_cases heq : i = id
   · subst heq; simp only [List.getElem_set_self]; exact ⟨hc_ptr, hclits, hpool⟩
   · simp only [List.getElem_set_ne (Ne.symm heq)]; exact hrel i hi
+
+/-! ## 4. Shared O(1)-Term Byte-Cursor & Zero-Terminated Clause WP Steppers -/
+
+public theorem wp_cursor_loadu8 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : BitVec 64} {bs : List UInt8} {i : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {keof : Expr Val Cont rs} {kstep : Tup Val [i64] → Expr Val Cont rs}
+    (hbase : base.toNat + bs.length < 2 ^ 64) (hi : i ≤ bs.length)
+    (hm : (Eq (bs.At base) ⋆ R) m)
+    (heof : i = bs.length → bs.drop i = [] → wp Γ Q X keof m)
+    (hstep : ∀ hlt : i < bs.length, bs.drop i = bs[i] :: bs.drop (i + 1) →
+      wp Γ Q X (kstep (BitVec.ofNat 64 bs[i].toNat, ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.cmp .eq i64)
+          (.var (base + BitVec.ofNat 64 i), .var (base + BitVec.ofNat 64 bs.length), ()))
+        fun p => .jnz (.var p.1) keof
+          (.load i8 (.var (base + BitVec.ofNat 64 i)) fun b8 =>
+            .let_ (Op.mk (.zext 8 64) (.var b8, ())) kstep)) m := by
+  have hbs64 : bs.length < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hbase
+  sym =>
+    fstep
+    fstep
+    · ftactic =>
+        have heq := (cursor_eof_branch (base := base) hi hbs64 (fun h => h) (fun _ => True.intro)).1
+          ‹_›
+        exact heof heq (by simp only [heq, List.drop_length])
+    · ftactic =>
+        have hlt := (cursor_eof_branch (base := base) hi hbs64 (fun _ => True.intro) (fun h => h)).2
+          ‹_›
+        rw [wp_load]; refine ⟨_, loadu8_At hlt (Nat.le_of_lt hbs64) hm, ?_⟩
+        sym =>
+          fstep
+          ftactic => rw [setWidth64_ofNat8]; exact hstep hlt (List.drop_eq_getElem_cons hlt)
+
+public theorem wp_expectByte {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : BitVec 64} {bs : List UInt8} {i : Nat} (k : UInt8) (kv : BitVec 64)
+    {R : Mem 64 → Prop} {m : Mem 64} {kmatch kmis : Expr Val Cont rs}
+    (hkv : kv = BitVec.ofNat 64 k.toNat)
+    (hbase : base.toNat + bs.length < 2 ^ 64) (hi : i ≤ bs.length)
+    (hm : (Eq (bs.At base) ⋆ R) m)
+    (heof : bs.drop i = [] → wp Γ Q X kmis m)
+    (hmis : ∀ b rest, bs.drop i = b :: rest → b ≠ k → wp Γ Q X kmis m)
+    (hmatch : i + 1 ≤ bs.length → bs.drop i = k :: bs.drop (i + 1) → wp Γ Q X kmatch m) :
+    wp Γ Q X (tqbe {
+      %eof:b = ceql ⟨.var (base + BitVec.ofNat 64 i)⟩,
+        ⟨.var (base + BitVec.ofNat 64 bs.length)⟩
+      jnz %eof, { ⟨kmis⟩ }, {
+        %b8:i8 = load ⟨.var (base + BitVec.ofNat 64 i)⟩
+        %b:l = zext %b8
+        %ok:b = ceql %b, ⟨.imm kv⟩
+        jnz %ok, { ⟨kmatch⟩ }, { ⟨kmis⟩ }
+      }
+    }) m := by
+  subst hkv
+  refine wp_cursor_loadu8 hbase hi hm (fun _ hnil => heof hnil) fun hlt hdrop => ?_
+  sym =>
+    fstep
+    fstep
+    · ftactic =>
+        exact hmatch hlt (by rwa [bv64_u8_eq.mp ‹BitVec.ofNat 64 bs[i].toNat = _›] at hdrop)
+    · ftactic => exact hmis bs[i] (bs.drop (i + 1)) hdrop (fun h => ‹_ ≠ _› (bv64_u8_eq.mpr h))
+
+public theorem wp_zeroTerm_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {knz : BitVec 32 → Expr Val Cont rs} {kz : Expr Val Cont rs}
+    (hi : i ≤ xs.length) (h32 : ∀ x ∈ xs, IsInt32 x) (hne0 : ∀ x ∈ xs, x ≠ 0)
+    (hm : (ZeroTermInts p xs ⋆ R) m)
+    (hnz : ∀ hlt : i < xs.length, wp Γ Q X (knz (xs[i].setWidth 32)) m)
+    (hz : i = xs.length → wp Γ Q X kz m) :
+    wp Γ Q X (tqbe {
+      %lit32:w = load ⟨.var (p + BitVec.ofNat 64 (4 * i))⟩
+      %lit_nz:b = cnew %lit32, 0
+      jnz %lit_nz, { ⟨knz lit32⟩ }, { ⟨kz⟩ }
+    }) m := by
+  rw [wp_load]
+  obtain ⟨v, hld, hbr⟩ := zeroTerm_jnz_step
+    (T := fun w => wp Γ Q X (knz w) m) (E := fun _ => wp Γ Q X kz m)
+    hi h32 hne0 hm hnz hz
+  refine ⟨v, hld, ?_⟩
+  sym =>
+    fstep; fstep
+    · ftactic => exact hbr.1 ‹_›
+    · ftactic => exact hbr.2 ‹_›
+
+/-! ## 5. Shared O(1)-Continuation Comparison+Branch & `WorkState` Field Steppers -/
+
+public theorem wp_ceql_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {et ef : Expr Val Cont rs}
+    (ht : a.val = b.val → wp Γ Q X et m) (hf : a.val ≠ b.val → wp Γ Q X ef m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64) (a, b, ())) fun p => .jnz (.var p.1) et ef) m := by
+  sym =>
+    fstep; fstep
+    · ftactic => exact ht ‹_›
+    · ftactic => exact hf ‹_›
+
+public theorem wp_cnel_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {et ef : Expr Val Cont rs}
+    (ht : a.val ≠ b.val → wp Γ Q X et m) (hf : a.val = b.val → wp Γ Q X ef m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ne i64) (a, b, ())) fun p => .jnz (.var p.1) et ef) m := by
+  sym =>
+    fstep; fstep
+    · ftactic => exact ht ‹_›
+    · ftactic => exact hf ‹_›
+
+public theorem wp_cultl_nat_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {na nb : Nat} {et ef : Expr Val Cont rs}
+    (ha : a.val = BitVec.ofNat 64 na) (hb : b.val = BitVec.ofNat 64 nb)
+    (hna : na < 2 ^ 64) (hnb : nb < 2 ^ 64)
+    (ht : na < nb → wp Γ Q X et m) (hf : ¬ na < nb → wp Γ Q X ef m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64) (a, b, ())) fun p => .jnz (.var p.1) et ef) m := by
+  sym =>
+    fstep; fstep
+    · ftactic =>
+        have h := ‹a.val.toNat < b.val.toNat›
+        rw [ha, hb, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h; exact ht (by wnf_omega)
+    · ftactic =>
+        have h := ‹¬ a.val.toNat < b.val.toNat›
+        rw [ha, hb, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h; exact hf (by wnf_omega)
+
+public theorem wp_culel_nat_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {na nb : Nat} {et ef : Expr Val Cont rs}
+    (ha : a.val = BitVec.ofNat 64 na) (hb : b.val = BitVec.ofNat 64 nb)
+    (hna : na < 2 ^ 64) (hnb : nb < 2 ^ 64)
+    (ht : na ≤ nb → wp Γ Q X et m) (hf : ¬ na ≤ nb → wp Γ Q X ef m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ule i64) (a, b, ())) fun p => .jnz (.var p.1) et ef) m := by
+  sym =>
+    fstep; fstep
+    · ftactic =>
+        have h := ‹a.val.toNat ≤ b.val.toNat›
+        rw [ha, hb, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h; exact ht (by wnf_omega)
+    · ftactic =>
+        have h := ‹¬ a.val.toNat ≤ b.val.toNat›
+        rw [ha, hb, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h; exact hf (by wnf_omega)
+
+public theorem wp_csltl_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {et ef : Expr Val Cont rs}
+    (ht : a.val.slt b.val = true → wp Γ Q X et m) (hf : a.val.slt b.val = false → wp Γ Q X ef m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .slt i64) (a, b, ())) fun p => .jnz (.var p.1) et ef) m := by
+  apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]; rw [wp_jnz]; exact ⟨ht, hf⟩
+
+public theorem wp_ws_hdr_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {c : WorkCfg} {pcur cur off : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → BitVec 64 → Expr Val Cont rs}
+    (i : Nat) (v : BitVec 64) (hi : i < 10) (hoff : off = BitVec.ofNat 64 (8 * i))
+    (hv : (c.hdrWords pcur cur)[i]'(by rw [hdrWords_length]; exact hi) = v)
+    (hm : (word8Array c.hdr (c.hdrWords pcur cur) ⋆ R) m)
+    (hk : wp Γ Q X (k (c.hdr + off, ()) v) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (.var c.hdr, .imm off, ()))
+      fun p => .load i64 (.var p.1) fun x => k p x) m := by
+  subst hv; apply wp_let_binary; dsimp only [OpCode.wp, Arg.val, lift2]
+  rw [wp_load]; exact ⟨_, loadl_hdr i hi hm (by rw [hoff]; rfl), hk⟩
 
 end LeanQbe.T.Examples.LratBytes

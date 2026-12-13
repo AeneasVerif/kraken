@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure RAT & Full-LRAT Soundness (`LratBytes.Proofs.Lib.RatSound`)
@@ -23,6 +24,7 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
+open scoped LeanQbe.T.FC.Wnf
 
 /-! ## 1. Active clause table semantics (`tableToCnf`) -/
 
@@ -129,146 +131,28 @@ public theorem initClauseTable_entails (cap : Nat) (clauses : List (List (BitVec
   · exact (mem_foldl_clauses clauses CNF.empty (toClause cl)).mpr (Or.inr ⟨cl, hcl, rfl⟩)
   · cases hnone
 
-/-! ## 2. `rfl` step equations & stream-length helpers (avoiding `.eq_def` bloat) -/
-
-private theorem hintHasNegAux_succ (fuel target : Nat) (bs : List UInt8) :
-    hintHasNegAux (fuel + 1) target bs =
-      match readLeb128Pure bs with
-      | none => false
-      | some (0, _) => false
-      | some (u, bs') => if u == target then true else hintHasNegAux fuel target bs' := rfl
-
-private theorem ratSubRupAux_succ (fuel mv cap : Nat)
-    (table : List (Option (List (BitVec 64)))) (vals : List (BitVec 64))
-    (trailLen : Nat) (bs : List UInt8) :
-    ratSubRupAux (fuel + 1) mv cap table vals trailLen bs =
-      match readLeb128Pure bs with
-      | none => none
-      | some (0, _) => none
-      | some (u, bs') =>
-        if u % 2 != 0 then none
-        else
-          let aid := u / 2
-          if aid < cap then
-            match table[aid]? with
-            | some (some alits) =>
-              match rupInnerPure mv alits 0 vals trailLen with
-              | none => none
-              | some (unit, vals', trailLen') =>
-                if unit != 0 then ratSubRupAux fuel mv cap table vals' trailLen' bs'
-                else some bs'
-            | _ => none
-          else none := rfl
-
-private theorem ratLoopAux_succ (fuel mv cap : Nat) (pivot : BitVec 64)
-    (table : List (Option (List (BitVec 64)))) (baseVals : List (BitVec 64))
-    (btl : Nat) (bsStart bs : List UInt8) :
-    ratLoopAux (fuel + 1) mv cap pivot table baseVals btl bsStart bs =
-      match readLeb128Pure bs with
-      | none => none
-      | some (0, bs') =>
-        if ratExhaustivePure cap (-pivot) table bsStart then some bs' else none
-      | some (u, bs') =>
-        if u % 2 == 0 then
-          if u / 2 < cap then
-            match table[u / 2]? with
-            | some (some _) => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs'
-            | _ => none
-          else none
-        else
-          if u / 2 < cap then
-            match table[u / 2]? with
-            | some (some dlits) =>
-              match ratExtendPure mv (-pivot) dlits baseVals btl with
-              | .fail => none
-              | .taut => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs'
-              | .ok extVals extLen =>
-                match ratSubRupAux (bs'.length + 1) mv cap table extVals extLen bs' with
-                | none => none
-                | some bs'' => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs''
-            | _ => none
-          else none := rfl
-
-private theorem consumeHintsAux_succ (fuel id : Nat)
-    (table : List (Option (List (BitVec 64)))) (bs : List UInt8) :
-    consumeHintsAux (fuel + 1) id table bs =
-      match readLeb128Pure bs with
-      | none => none
-      | some (0, bs') => some bs'
-      | some (u, bs') =>
-        if u % 2 != 0 then none
-        else if u / 2 < id then
-          match table[u / 2]? with
-          | some (some _) => consumeHintsAux fuel id table bs'
-          | _ => none
-        else none := rfl
-
-private theorem clausePhase2Aux_succ (fuel mv id : Nat) (clits : List (BitVec 64))
-    (table : List (Option (List (BitVec 64)))) (vals : List (BitVec 64))
-    (tl : Nat) (allowEmpty : Bool) (bs : List UInt8) :
-    clausePhase2Aux (fuel + 1) mv id clits table vals tl allowEmpty bs =
-      match readLeb128Pure bs with
-      | none => none
-      | some (0, bs') =>
-        if allowEmpty then
-          match clits with
-          | [] => none
-          | pivot :: _ =>
-            if ratExhaustivePure table.length (-pivot) table bs then some bs' else none
-        else none
-      | some (u, bs') =>
-        if u % 2 != 0 then
-          match clits with
-          | [] => none
-          | pivot :: _ => ratCheckPure mv table.length pivot table vals tl bs
-        else if u / 2 < id then
-          match table[u / 2]? with
-          | some (some alits) =>
-            match rupInnerPure mv alits 0 vals tl with
-            | none => none
-            | some (unit, vals', tl') =>
-              if unit != 0 then clausePhase2Aux fuel mv id clits table vals' tl' false bs'
-              else consumeHintsPure id table bs'
-          | _ => none
-        else none := rfl
-
-private theorem ratExtendPure_nil (mv : Nat) (negPivot : BitVec 64)
-    (vals : List (BitVec 64)) (trailLen : Nat) :
-    ratExtendPure mv negPivot [] vals trailLen = .ok vals trailLen := rfl
-
-private theorem ratExtendPure_cons (mv : Nat) (negPivot lit : BitVec 64)
-    (lits vals : List (BitVec 64)) (trailLen : Nat) :
-    ratExtendPure mv negPivot (lit :: lits) vals trailLen =
-      if lit == negPivot then ratExtendPure mv negPivot lits vals trailLen
-      else
-        let idx := (bvAbs lit).toNat
-        let val := evalAssignedLit (vals.getD idx 0) lit
-        if val.slt 0 then ratExtendPure mv negPivot lits vals trailLen
-        else if (0 : BitVec 64).slt val then .taut
-        else if trailLen == mv + 1 then .fail
-        else ratExtendPure mv negPivot lits (vals.set idx (bvSignByte (-lit))) (trailLen + 1) :=
-  rfl
+/-! ## 2. Stream-length & fuel-irrelevance helpers -/
 
 private theorem clauseContainsPure_iff {lit : BitVec 64} {alits : List (BitVec 64)} :
     clauseContainsPure lit alits = true ↔ lit ∈ alits := by
   induction alits with
-  | nil => simp [clauseContainsPure]
+  | nil => dsimp only [clauseContainsPure]; simp only [Bool.false_eq_true, List.not_mem_nil]
   | cons hd tl ih =>
-    simp only [clauseContainsPure, List.mem_cons]
+    dsimp only [clauseContainsPure]; rw [List.mem_cons]
     by_cases heq : hd = lit
-    · subst heq; simp
+    · subst heq; simp only [beq_self_eq_true, ↓reduceIte, true_or]
     · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte, ih, Ne.symm heq, false_or]
 
 private theorem hintHasNegAux_fuel_irrel {f1 f2 target : Nat} {bs : List UInt8}
     (hf1 : bs.length < f1) (hf2 : bs.length < f2) :
     hintHasNegAux f1 target bs = hintHasNegAux f2 target bs := by
   induction f1 generalizing f2 bs with
-  | zero => omega
+  | zero => wnf_omega
   | succ f1 ih =>
     cases f2 with
-    | zero => omega
+    | zero => wnf_omega
     | succ f2 =>
-      rw [hintHasNegAux_succ, hintHasNegAux_succ]
+      dsimp only [hintHasNegAux]
       rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩
       · rfl
       · rfl
@@ -277,26 +161,50 @@ private theorem hintHasNegAux_fuel_irrel {f1 f2 target : Nat} {bs : List UInt8}
           if u_pred + 1 == target then true else hintHasNegAux f2 target bs'
         by_cases hu : (u_pred + 1 == target) = true <;>
           simp only [hu, Bool.false_eq_true, ↓reduceIte]
-        exact ih (by omega) (by omega)
+        exact ih (by wnf_omega) (by wnf_omega)
+
+public theorem hintHasNegPure_of_read_none {target : Nat} {bs : List UInt8}
+    (h : readLeb128Pure bs = none) : hintHasNegPure target bs = false := by
+  unfold hintHasNegPure; dsimp only [hintHasNegAux]; rw [h]
 
 public theorem hintHasNegPure_of_read_zero {target : Nat} {bs bs' : List UInt8}
     (h : readLeb128Pure bs = some (0, bs')) : hintHasNegPure target bs = false := by
-  unfold hintHasNegPure; rw [hintHasNegAux_succ, h]; rfl
+  unfold hintHasNegPure; dsimp only [hintHasNegAux]; rw [h]; rfl
 
 public theorem hintHasNegPure_step {target u : Nat} {bs bs' : List UInt8}
     (h : readLeb128Pure bs = some (u, bs')) (h0 : u ≠ 0) (hne : u ≠ target) :
     hintHasNegPure target bs = hintHasNegPure target bs' := by
   rcases Nat.exists_eq_succ_of_ne_zero h0 with ⟨u_pred, rfl⟩
   have hlt := (readLeb128Pure_some h).2.1
-  rw [hintHasNegPure, hintHasNegPure, hintHasNegAux_succ, h]
-  simp only [beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte]
-  exact hintHasNegAux_fuel_irrel (by omega) (by omega)
+  conv => lhs; unfold hintHasNegPure; dsimp only [hintHasNegAux]
+  rw [h]; simp only [beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte]
+  unfold hintHasNegPure; exact hintHasNegAux_fuel_irrel (by wnf_omega) (by wnf_omega)
 
 public theorem hintHasNegPure_head {u : Nat} {bs bs' : List UInt8}
     (h : readLeb128Pure bs = some (u, bs')) (h0 : u ≠ 0) :
     hintHasNegPure u bs = true := by
   rcases Nat.exists_eq_succ_of_ne_zero h0 with ⟨u_pred, rfl⟩
-  unfold hintHasNegPure; rw [hintHasNegAux_succ, h]; simp only [beq_self_eq_true, ↓reduceIte]
+  unfold hintHasNegPure; dsimp only [hintHasNegAux]; rw [h]
+  simp only [beq_self_eq_true, ↓reduceIte]
+
+private theorem ratSubRupAux_succ (fuel mv cap : Nat)
+    (table : List (Option (List (BitVec 64)))) (vals : List (BitVec 64))
+    (tl : Nat) (bs : List UInt8) :
+    ratSubRupAux (fuel + 1) mv cap table vals tl bs =
+      match readLeb128Pure bs with
+      | none => none
+      | some (0, _) => none
+      | some (u, bs') =>
+        if u % 2 != 0 then none
+        else if u / 2 < cap then
+          match table[u / 2]? with
+          | some (some alits) =>
+            match rupInnerPure mv alits 0 vals tl with
+            | none => none
+            | some (unit, vals', tl') =>
+              if unit != 0 then ratSubRupAux fuel mv cap table vals' tl' bs' else some bs'
+          | _ => none
+        else none := rfl
 
 private theorem ratSubRupAux_lt {fuel mv cap : Nat} {table : List (Option (List (BitVec 64)))}
     {vals : List (BitVec 64)} {tl : Nat} {bs bs' : List UInt8}
@@ -309,7 +217,6 @@ private theorem ratSubRupAux_lt {fuel mv cap : Nat} {table : List (Option (List 
     · nomatch h
     · nomatch h
     · have hlt1 := (readLeb128Pure_some hleb).2.1
-      dsimp only at h
       by_cases hodd : ((u_pred + 1) % 2 != 0) = true <;> simp only [hodd, ↓reduceIte] at h
       · cases h
       · by_cases haid : (u_pred + 1) / 2 < cap <;> simp only [haid, ↓reduceIte] at h
@@ -335,11 +242,10 @@ private theorem ratSubRupAux_preserves_odd_hint {fuel mv cap : Nat}
       rw [ratSubRupAux_succ, hleb] at h
     · nomatch h
     · nomatch h
-    · dsimp only at h
-      by_cases hodd : ((u_pred + 1) % 2 != 0) = true <;> simp only [hodd, ↓reduceIte] at h
+    · by_cases hodd : ((u_pred + 1) % 2 != 0) = true <;> simp only [hodd, ↓reduceIte] at h
       · cases h
       · have heven : u_pred + 1 ≠ 2 * k + 1 := by
-          simp only [bne_iff_ne, ne_eq] at hodd; omega
+          simp only [bne_iff_ne, ne_eq] at hodd; wnf_omega
         have hstep := hintHasNegPure_step hleb (Nat.succ_ne_zero _) heven
         by_cases haid : (u_pred + 1) / 2 < cap <;> simp only [haid, ↓reduceIte] at h
         · rcases htbl : table[(u_pred + 1) / 2]? with _ | _ | alits <;>
@@ -359,8 +265,8 @@ private theorem ratLoopAux_lt {fuel mv cap : Nat} {pivot : BitVec 64}
   induction fuel generalizing bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;>
-      rw [ratLoopAux_succ, hleb] at h
+    dsimp only [ratLoopAux] at h
+    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;> rw [hleb] at h
     · nomatch h
     · by_cases hexh : ratExhaustivePure cap (-pivot) table bsStart = true <;>
         simp only [hexh, Bool.false_eq_true, ↓reduceIte] at h
@@ -391,8 +297,8 @@ private theorem consumeHintsAux_lt_local {fuel id : Nat} {table : List (Option (
   induction fuel generalizing bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rcases hl : readLeb128Pure bs with _ | ⟨_ | up, b1⟩ <;>
-      rw [consumeHintsAux_succ, hl] at h
+    dsimp only [consumeHintsAux] at h
+    rcases hl : readLeb128Pure bs with _ | ⟨_ | up, b1⟩ <;> rw [hl] at h
     · nomatch h
     · cases h; exact (readLeb128Pure_some hl).2.1
     · have hl1 := (readLeb128Pure_some hl).2.1
@@ -411,8 +317,8 @@ private theorem clausePhase2Aux_lt {fuel mv id : Nat} {clits : List (BitVec 64)}
   induction fuel generalizing vals tl allowEmpty bs with
   | zero => nomatch h
   | succ fuel ih =>
-    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;>
-      rw [clausePhase2Aux_succ, hleb] at h
+    dsimp only [clausePhase2Aux] at h
+    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs1⟩ <;> rw [hleb] at h
     · nomatch h
     · have hlt1 := (readLeb128Pure_some hleb).2.1
       cases allowEmpty <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
@@ -456,9 +362,9 @@ private theorem ratExhaustiveAux_sound {cap : Nat} {negPivot : BitVec 64}
       ratExhaustiveAux cap negPivot table bs k = true →
       ∀ j, k ≤ j → j < cap → ∀ alits, table[j]? = some (some alits) →
         negPivot ∈ alits → hintHasNegPure (2 * j + 1) bs = true
-  | 0, k, hrem, _, j, hkj, hjcap, _, _, _ => by omega
+  | 0, k, hrem, _, j, hkj, hjcap, _, _, _ => by wnf_omega
   | rem + 1, k, hrem, hk, j, hkj, hjcap, alits, htbl, hmem => by
-    have hkcap : k < cap := by omega
+    have hkcap : k < cap := by wnf_omega
     rw [ratExhaustiveAux] at hk
     simp only [hkcap, ↓reduceDIte] at hk
     rcases Nat.eq_or_lt_of_le hkj with rfl | hgt
@@ -475,7 +381,7 @@ private theorem ratExhaustiveAux_sound {cap : Nat} {negPivot : BitVec 64}
             · simpa [hh] using hk
             · simp [hh] at hk
           · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hk; exact hk
-      exact ratExhaustiveAux_sound rem (k + 1) (by omega) ih_ok j hgt hjcap alits htbl hmem
+      exact ratExhaustiveAux_sound rem (k + 1) (by wnf_omega) ih_ok j hgt hjcap alits htbl hmem
 
 public theorem ratExhaustivePure_sound {cap : Nat} {negPivot : BitVec 64}
     {table : List (Option (List (BitVec 64)))} {bs : List UInt8}
@@ -520,18 +426,18 @@ private theorem ratExtendPure_loop_sound {mv : Nat} {pivot : BitVec 64}
             ¬ (toClause clits ++ (toClause dlits).erase (toLiteral pivot).negate).Sat a →
             extAssign.toCNF.Sat a)
   | 0, i, curAssign, trailLen, hi, hrem, hinv => by
-    obtain rfl : i = dlits.length := by omega
-    rw [List.drop_length, ratExtendPure_nil]
+    obtain rfl : i = dlits.length := by wnf_omega
+    rw [List.drop_length]; dsimp only [ratExtendPure]
     exact ⟨(fun h => nomatch h), fun vals' len' h => by
       injection h with hv _; subst hv; exact ⟨curAssign, rfl, hinv⟩⟩
   | rem + 1, i, curAssign, trailLen, _, hrem, hinv => by
-    have hlt : i < dlits.length := by omega
+    have hlt : i < dlits.length := by wnf_omega
     have hlit : IsValidLit mv dlits[i] := hdlits dlits[i] (List.getElem_mem hlt)
-    rw [List.drop_eq_getElem_cons hlt, ratExtendPure_cons]; dsimp only
+    rw [List.drop_eq_getElem_cons hlt]; dsimp only [ratExtendPure]
     by_cases hnp : dlits[i] = -pivot
     · simp only [hnp, beq_self_eq_true, ↓reduceIte]
       exact ratExtendPure_loop_sound hpiv hdlits rem (i + 1) curAssign trailLen hlt
-        (by omega) hinv
+        (by wnf_omega) hinv
     · simp only [beq_false_of_ne hnp, Bool.false_eq_true, ↓reduceIte,
         assignBytes_getD curAssign hlit]
       have hcases := evalAssignedLit_cases curAssign hlit
@@ -552,7 +458,7 @@ private theorem ratExtendPure_loop_sound {mv : Nat} {pivot : BitVec 64}
                 assignBytes_set_insert mv curAssign (isValidLit_neg hlit)]
             refine ratExtendPure_loop_sound hpiv hdlits rem (i + 1)
               (curAssign.insert (toLiteral (-dlits[i])).1 (toLiteral (-dlits[i])).2)
-              (trailLen + 1) hlt (by omega) ?_
+              (trailLen + 1) hlt (by wnf_omega) ?_
             intro a hF hnsat
             have hcur := hinv a hF hnsat
             rw [Assignment.sat_toCNF_iff] at hcur ⊢
@@ -564,7 +470,10 @@ private theorem ratExtendPure_loop_sound {mv : Nat} {pivot : BitVec 64}
               rw [toLiteral_neg hlit]
               exact Classical.byContradiction fun heqa =>
                 hnsat (CNF.Clause.sat_of_mem_of_eq hmem_ext (by
-                  cases hb : (toLiteral dlits[i]).2 <;> simp_all))
+                  cases hb : (toLiteral dlits[i]).2 <;>
+                    cases hav : a (toLiteral dlits[i]).1 <;>
+                    simp only [hb, hav, Bool.not_true, Bool.not_false] at heqa ⊢ <;>
+                    contradiction))
             · rw [Assignment.get?_insert_of_ne ha] at hget
               exact hcur atom pol hget
           · exact ⟨(fun h => nomatch h), fun _ _ h => nomatch h⟩
@@ -576,7 +485,7 @@ private theorem ratExtendPure_loop_sound {mv : Nat} {pivot : BitVec 64}
               ((Assignment.sat_toCNF_iff a).mp (hinv a hF hnsat) _ _ hget_pos))
       · simp only [↓reduceIte]
         exact ratExtendPure_loop_sound hpiv hdlits rem (i + 1) curAssign trailLen hlt
-          (by omega) hinv
+          (by wnf_omega) hinv
 
 private theorem ratSubRupAux_sound {mv cap : Nat} {table : List (Option (List (BitVec 64)))}
     {F : CNF Nat} {extAssign : Assignment}
@@ -592,8 +501,7 @@ private theorem ratSubRupAux_sound {mv cap : Nat} {table : List (Option (List (B
       rw [ratSubRupAux_succ, hleb] at h
     · nomatch h
     · nomatch h
-    · dsimp only at h
-      cases hodd : ((u_pred + 1) % 2 != 0) <;> simp only [hodd, Bool.false_eq_true, ↓reduceIte] at h
+    · cases hodd : ((u_pred + 1) % 2 != 0) <;> simp only [hodd, Bool.false_eq_true, ↓reduceIte] at h
       · by_cases haid : (u_pred + 1) / 2 < cap <;> simp only [haid, ↓reduceIte] at h
         · rcases htbl : table[(u_pred + 1) / 2]? with _ | _ | alits <;>
             rw [htbl] at h <;> first | cases h | dsimp only at h
@@ -637,8 +545,8 @@ private theorem ratLoopAux_sound {mv cap : Nat} {pivot : BitVec 64}
           CNF.EntailsClause F (toClause clits ++ (toClause dlits).erase (toLiteral pivot).negate)
   | 0, _, _, _, _, h => nomatch h
   | fuel + 1, btl, bsStart, bs, bs_out, h => by
-    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩ <;>
-      rw [ratLoopAux_succ, hleb] at h
+    dsimp only [ratLoopAux] at h
+    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩ <;> rw [hleb] at h
     · nomatch h
     · by_cases hexh : ratExhaustivePure cap (-pivot) table bsStart = true <;>
         simp only [hexh, Bool.false_eq_true, ↓reduceIte] at h
@@ -653,7 +561,7 @@ private theorem ratLoopAux_sound {mv cap : Nat} {pivot : BitVec 64}
             bs_out h
           refine ⟨hexh, fun k hkcap hmem => ?_⟩
           have hne : u_pred + 1 ≠ 2 * k + 1 := by
-            simp only [beq_iff_eq] at heven; omega
+            simp only [beq_iff_eq] at heven; wnf_omega
           rw [hintHasNegPure_step hleb (Nat.succ_ne_zero _) hne] at hmem
           exact htail k hkcap hmem
         · cases h
@@ -688,7 +596,7 @@ private theorem ratLoopAux_sound {mv cap : Nat} {pivot : BitVec 64}
             ratLoopAux_sound hpiv hinit hbase_ent htable fuel btl bsStart bs_next bs_out hrec
           refine ⟨hexh, fun k hkcap hmem => ?_⟩
           by_cases heq_u : u_pred + 1 = 2 * k + 1
-          · obtain rfl : k = (u_pred + 1) / 2 := by omega
+          · obtain rfl : k = (u_pred + 1) / 2 := by wnf_omega
             exact ⟨dlits, htbl, hcur_ent⟩
           · rw [hintHasNegPure_step hleb (Nat.succ_ne_zero _) heq_u, hpres] at hmem
             exact htail k hkcap hmem
@@ -751,8 +659,8 @@ private theorem clausePhase2Aux_sound {mv id : Nat} {clits : List (BitVec 64)}
       have hsat_cl := CNF.entails_clause_def.mp hent_cl a ha
       exact ⟨a, by simp [CNF.sat_def, CNF.eval_add,
         (CNF.sat_def a F).mp ha, (CNF.Clause.sat_def a (toClause clits)).mp hsat_cl]⟩
-    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩ <;>
-      rw [clausePhase2Aux_succ, hleb] at hp2
+    dsimp only [clausePhase2Aux] at hp2
+    rcases hleb : readLeb128Pure bs with _ | ⟨_ | u_pred, bs'⟩ <;> rw [hleb] at hp2
     · nomatch hp2
     · cases allowEmpty <;> simp only [Bool.false_eq_true, ↓reduceIte] at hp2
       · cases hp2

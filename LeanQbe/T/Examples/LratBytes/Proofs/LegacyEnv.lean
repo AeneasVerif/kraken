@@ -20,6 +20,8 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_rup_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_check_prf
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lrat_check_bytes
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Closed `Env`, Soundness Corollaries & Concrete Non-Vacuity (`LratBytes.Proofs.LegacyEnv`)
@@ -31,11 +33,13 @@ in `namespace LeanQbe.T.Examples.LratBytes` (`0` `public section`, `0` legacy im
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std.ExtHashMap Std.Sat LeanQbe.T
 open LeanQbe.T.Examples.LratBytes.Proofs.Prog
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-! ## 1. Closed per-function correctness and exact module environment -/
 
@@ -188,7 +192,7 @@ public theorem nvBytesCnf_valid : ValidDimacsCnf nvBytesCnf := by
   refine ⟨by simp [nvBytesCnf, cnfMaxVar, dimacsBound, CNF.empty, CNF.add],
     by simp [nvBytesCnf, dimacsBound, CNF.empty, CNF.add], fun cl hcl l hl => ?_⟩
   simp [nvBytesCnf, CNF.empty, CNF.add] at hcl
-  rcases hcl with rfl | rfl <;> simp at hl <;> subst hl <;> omega
+  rcases hcl with rfl | rfl <;> simp at hl <;> subst hl <;> wnf_omega
 
 public theorem nvDimacsBytes_eq : nvDimacsBytes =
     [112, 32, 99, 110, 102, 32, 49, 32, 50, 10, 49, 32, 48, 10, 45, 49, 32, 48, 10] := by
@@ -280,17 +284,20 @@ public theorem lratBytesPayload_sep (cnfBytes prfBytes : List UInt8)
   have hptr : nvCnfPtr.toNat = 4096 := rfl
   have h512 : (List.replicate 512 (0 : UInt8)).length = 512 := List.length_replicate
   have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate 512 0) nvCnfPtr
-    (by simp only [List.length_append, h512]; omega)
+    (by simp only [List.length_append, h512]; wnf_omega)
   have hwp_eq : nvCnfPtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
       nvWorkPtr cnfBytes prfBytes := by
     simp only [nvWorkPtr, nvPrfPtr, List.length_append, BitVec.ofNat_add, BitVec.add_assoc]
   rw [hwp_eq] at h1
-  have h2 := Mem.At_append_sep cnfBytes prfBytes nvCnfPtr (by omega)
+  have h2 := Mem.At_append_sep cnfBytes prfBytes nvCnfPtr (by wnf_omega)
   have h0 : (Eq (((cnfBytes ++ prfBytes) ++ List.replicate 512 0).At nvCnfPtr))
       ((lratBytesPayload cnfBytes prfBytes).At nvCnfPtr) := rfl
-  rw [h1] at h0
-  exact sep_mono (fun fL hfL => by rwa [h2] at hfL)
-    (sep_mono_r (fun fW hfW => ⟨List.replicate 512 0, h512, hfW.symm⟩) h0)
+  rw [h1, h2] at h0
+  have hreg : ∀ fW : Mem 64,
+      Eq ((List.replicate 512 (0 : UInt8)).At (nvWorkPtr cnfBytes prfBytes)) fW →
+      region (nvWorkPtr cnfBytes prfBytes) 512 fW :=
+    fun _ hfW => ⟨List.replicate 512 0, h512, hfW.symm⟩
+  sep_frame h0 using [hreg]
 
 private theorem concreteMem_sep (cnfBytes prfBytes : List UInt8)
     (hcb : cnfBytes.length ≤ 4096) (hpb : prfBytes.length ≤ 4096) :
@@ -301,7 +308,7 @@ private theorem concreteMem_sep (cnfBytes prfBytes : List UInt8)
     ((Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr 512) ⋆ emp) m0 := by
   intro _ _ _ _
   have h := lratBytesPayload_sep cnfBytes prfBytes hcb hpb
-  unfold lratBytesPayload at h; rwa [Std.ExtHashMap.sep_emp]
+  unfold lratBytesPayload at h; fperm h
 
 private theorem lratCheckBytes_accepts_nonvacuous :
     let cnf_ptr : BitVec 64 := 0x1000#64
@@ -380,7 +387,7 @@ public theorem nvRatCnf_valid : ValidDimacsCnf nvRatCnf := by
     by simp [nvRatCnf, dimacsBound, CNF.empty, CNF.add], fun cl hcl l hl => ?_⟩
   simp [nvRatCnf, CNF.empty, CNF.add] at hcl
   rcases hcl with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at hl <;>
-    rcases hl with rfl | rfl | rfl <;> omega
+    rcases hl with rfl | rfl | rfl <;> wnf_omega
 
 public theorem nvRatDimacsBytes_eq : nvRatDimacsBytes =
     [112, 32, 99, 110, 102, 32, 51, 32, 54, 10,

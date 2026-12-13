@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure RUP Soundness (`LratBytes.Proofs.Lib.RupSound`)
@@ -19,11 +20,12 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
+open scoped LeanQbe.T.FC.Wnf
 
 public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 64}
     (hlit : IsValidLit mv lit) :
     (assignBytes mv assign).getD (bvAbs lit).toNat 0 = assignByte assign (toLiteral lit).1 := by
-  have hi : (bvAbs lit).toNat < mv + 1 := by have := hlit.2.2.1; omega
+  have hi : (bvAbs lit).toNat < mv + 1 := by have := hlit.2.2.1; wnf_omega
   have hi' : (bvAbs lit).toNat < (assignBytes mv assign).length := by simpa using hi
   simp [List.getD, List.getElem?_eq_getElem hi', getElem_assignBytes mv assign hi, toLiteral]
 
@@ -60,10 +62,12 @@ private theorem innerSt_step_unassigned {mv : Nat} {clits : List (BitVec 64)}
     unit = 0 ∧ assign = curAssign ∧
       InnerSt mv clits curAssign (i + 1) clits[i]
         (curAssign.insert (toLiteral clits[i]).1 (toLiteral clits[i]).2) := by
-  rcases hst with ⟨rfl, rfl, hinv⟩ | ⟨_, _, hus, _, _⟩
+  rcases hst with ⟨rfl, rfl, hinv⟩ | ⟨hu', _, hus, _, _⟩
   · exact ⟨rfl, rfl, Or.inr ⟨hlit.2.1, hlit, Assignment.get?_insert_of_eq rfl,
       Or.inl ⟨hun, rfl⟩, phase2_inner_new_unit hlt hinv⟩⟩
-  · grind
+  · rcases hu with rfl | rfl
+    · exact absurd rfl hu'
+    · rw [hun] at hus; nomatch hus
 
 private theorem innerSt_step_satisfied {mv : Nat} {clits : List (BitVec 64)}
     {curAssign : Assignment} {i : Nat} {unit : BitVec 64} {assign : Assignment}
@@ -123,13 +127,13 @@ public theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
         ∃ assign', vals' = assignBytes mv assign' ∧
           ∀ x : Literal Nat, x ∈ toClause clits ↔ assign'.get? x.1 = some !x.2)
   | 0, i, assign, trailLen, hi, hrem, hinv => by
-    obtain rfl : i = clits.length := by omega
+    obtain rfl : i = clits.length := by wnf_omega
     rw [List.drop_length, rupPhase1Pure.eq_1]
     refine ⟨fun h => (nomatch h), fun vals' trailLen' h => ?_⟩
     injection h with hvals _; subst hvals; rw [List.take_length] at hinv
     exact ⟨assign, rfl, fun x => by rw [← CNF.Clause.mem_literals_iff, literals_toClause, hinv x]⟩
   | rem + 1, i, assign, trailLen, _, hrem, hinv => by
-    have hlt : i < clits.length := by omega
+    have hlt : i < clits.length := by wnf_omega
     have hlit : IsValidLit mv clits[i] := hvalid clits[i] (List.getElem_mem hlt)
     have hcases := evalAssignedLit_cases assign hlit
     rw [List.drop_eq_getElem_cons hlt, rupPhase1Pure.eq_2]; dsimp only
@@ -144,13 +148,13 @@ public theorem rupPhase1Pure_loop_sound {mv : Nat} {clits : List (BitVec 64)}
             assignBytes_set_insert mv assign (isValidLit_neg hlit)]
           exact rupPhase1Pure_loop_sound hvalid rem (i + 1)
             (assign.insert (toLiteral (-clits[i])).1 (toLiteral (-clits[i])).2)
-            (trailLen + 1) hlt (by omega)
+            (trailLen + 1) hlt (by wnf_omega)
             (phase1_step_insert hlt hlit hinv (hcases.2.2 ⟨hneg, hpos⟩).1)
-        · grind
+        · exact ⟨(fun h => nomatch h), fun _ _ h => nomatch h⟩
       · exact ⟨fun _ => phase1_step_tautology hlt hinv (hcases.2.1 ⟨hneg, hpos⟩),
           fun _ _ h => (nomatch h)⟩
     · simp only [↓reduceIte]
-      exact rupPhase1Pure_loop_sound hvalid rem (i + 1) assign trailLen hlt (by omega)
+      exact rupPhase1Pure_loop_sound hvalid rem (i + 1) assign trailLen hlt (by wnf_omega)
         (phase1_step_already_falsified hlt hinv (hcases.1 hneg))
 
 public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F : CNF Nat}
@@ -166,7 +170,7 @@ public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F 
       ((unit' != 0) = true ∧ ∃ assign', vals' = assignBytes mv assign' ∧
         CNF.Entails (F ++ initAssign.toCNF) (F ++ assign'.toCNF))
   | 0, i, unit, assign, trailLen, unit', vals', trailLen', hi, hrem, hst, hres => by
-    obtain rfl : i = alits.length := by omega
+    obtain rfl : i = alits.length := by wnf_omega
     rw [List.drop_length, rupInnerPure.eq_1] at hres
     cases hres; rw [InnerSt, List.take_length] at hst
     rcases hst with ⟨rfl, rfl, hall⟩ | ⟨hu, _, _, hrel, hinv⟩
@@ -178,7 +182,7 @@ public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F 
           rw [← CNF.Clause.mem_literals_iff, literals_toClause] at hx; exact hinv x hx
       · exact hent
   | rem + 1, i, unit, assign, trailLen, unit', vals', trailLen', _, hrem, hst, hres => by
-    have hlt : i < alits.length := by omega
+    have hlt : i < alits.length := by wnf_omega
     have hlit : IsValidLit mv alits[i] := hvalid alits[i] (List.getElem_mem hlt)
     have hcases := evalAssignedLit_cases assign hlit
     rw [List.drop_eq_getElem_cons hlt, rupInnerPure.eq_2] at hres; dsimp only at hres
@@ -195,15 +199,23 @@ public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F 
       obtain ⟨hu_cases, hres_su⟩ :
           (unit = 0 ∨ unit = alits[i]) ∧ stepUnit = some (unit', vals', trailLen') := by
         rcases hst with ⟨rfl, _⟩ | ⟨hu, _, _⟩
-        · grind
-        · rw [bne_iff_ne.mpr hu] at hres; grind
+        · exact ⟨Or.inl rfl, hres⟩
+        · rw [bne_iff_ne.mpr hu] at hres
+          cases heq : (unit == alits[i]) <;>
+            simp only [heq, Bool.false_eq_true, ↓reduceIte] at hres
+          · nomatch hres
+          · exact ⟨Or.inr (eq_of_beq heq), hres⟩
       dsimp only [stepUnit] at hres_su
       cases hvz : (evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i] == 0) <;>
         simp only [hvz, Bool.false_eq_true, ↓reduceIte] at hres_su
       · have hpos : (0 : BitVec 64).slt
-            (evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i]) = true := by grind
+            (evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i]) = true := by
+          cases hp : (0 : BitVec 64).slt
+            (evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i])
+          · exact absurd (hcases.2.2 ⟨hneg, hp⟩).2 (beq_eq_false_iff_ne.mp hvz)
+          · rfl
         exact rupInnerPure_loop_sound hvalid hcl hent rem (i + 1) alits[i] assign trailLen
-          unit' vals' trailLen' hlt (by omega)
+          unit' vals' trailLen' hlt (by wnf_omega)
           (innerSt_step_satisfied hlt hlit hst hu_cases (hcases.2.1 ⟨hneg, hpos⟩)) hres_su
       · have hv0 : evalAssignedLit (assignByte assign (toLiteral alits[i]).1) alits[i] = 0 :=
           eq_of_beq hvz
@@ -216,12 +228,12 @@ public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F 
           rw [hidx_pos, assignBytes_set_insert mv assign hlit] at hres_su
           exact rupInnerPure_loop_sound hvalid hcl hent rem (i + 1) alits[i]
             (assign.insert (toLiteral alits[i]).1 (toLiteral alits[i]).2)
-            (trailLen + 1) unit' vals' trailLen' hlt (by omega) hst' hres_su
+            (trailLen + 1) unit' vals' trailLen' hlt (by wnf_omega) hst' hres_su
         · simp [hfull] at hres_su
     · cases heq : (unit == -alits[i])
       · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hres
         exact rupInnerPure_loop_sound hvalid hcl hent rem (i + 1) unit assign trailLen
-          unit' vals' trailLen' hlt (by omega)
+          unit' vals' trailLen' hlt (by wnf_omega)
           (innerSt_step_falsified hlt hlit hst (hcases.1 hneg) (beq_eq_false_iff_ne.mp heq)) hres
       · simp [heq] at hres
 

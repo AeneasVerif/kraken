@@ -10,6 +10,7 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Workspace Geometry, `WorkState`, and `wsFixed` Lemmas (`LratBytes.Proofs.Lib.WorkState`)
@@ -25,13 +26,13 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.FC.SliceCarve
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-! ## 1. Bounds of the DIMACS number parser and literal validity -/
 
 export LeanQbe.T.Examples.Dimacs (parseDigitsAux_lt_bound parseNat_lt_bound)
 
-private theorem bv64_ofNat_slt_zero {v : Nat} (hv : v < 2 ^ 28) :
+public theorem bv64_ofNat_slt_zero {v : Nat} (hv : v < 2 ^ 28) :
     (BitVec.ofNat 64 v).slt 0#64 = false := by
   have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 64)
   have h2v64 : 2 * v < 2 ^ 64 :=
@@ -39,7 +40,7 @@ private theorem bv64_ofNat_slt_zero {v : Nat} (hv : v < 2 ^ 28) :
   unfold BitVec.slt BitVec.toInt
   simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64, show (0#64).toNat = 0 from rfl,
     h2v64, ↓reduceIte, decide_eq_false_iff_not]
-  omega
+  exact Int.not_lt.mpr (Int.natCast_nonneg v)
 
 public theorem isValidLit_ofNat {mv v : Nat} (hv1 : 1 ≤ v) (hvm : v ≤ mv) (hmv : mv < dimacsBound) :
     IsValidLit mv (BitVec.ofNat 64 v) := by
@@ -55,7 +56,7 @@ public theorem isValidLit_ofNat {mv v : Nat} (hv1 : 1 ≤ v) (hvm : v ≤ mv) (h
       have ht := congrArg BitVec.toNat h0
       simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64,
         show (0 : BitVec 64).toNat = 0 from rfl] at ht
-      omega,
+      wnf_omega,
     by rw [habs, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; exact hvm,
     Nat.lt_trans hmv (by decide : dimacsBound < 2 ^ 31)⟩
 
@@ -73,33 +74,33 @@ public theorem isValidLit_decodeZigZag {mv u : Nat} (_hu : u < 2 ^ 28)
 namespace WorkCfg
 
 public theorem fit_active (c : WorkCfg) : c.hdr.toNat + c.activeBytes < 2 ^ 64 := by
-  have := c.hfit; unfold activeBytes vBytes tBytes tRaw; omega
+  have := c.hfit; unfold activeBytes vBytes tBytes tRaw; wnf_omega
 
 public theorem toNat_vb (c : WorkCfg) : c.vb.toNat = c.hdr.toNat + 80 := by
   have := c.fit_active; unfold activeBytes at this
-  exact bv_add_ofNat_toNat (n := 80) (by omega)
+  exact bv_add_ofNat_toNat (n := 80) (by wnf_omega)
 
 public theorem toNat_tb (c : WorkCfg) : c.tb.toNat = c.vb.toNat + c.vBytes := by
-  have := c.fit_active; have := c.toNat_vb; unfold activeBytes at *
-  exact bv_add_ofNat_toNat (n := c.vBytes) (by omega)
+  have h1 := c.fit_active; have h2 := c.toNat_vb; unfold activeBytes at h1
+  exact bv_add_ofNat_toNat (n := c.vBytes) (by wnf_omega)
 
-private theorem toNat_tlim (c : WorkCfg) : c.tlim.toNat = c.tb.toNat + c.tRaw := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  have htb : c.tRaw ≤ c.tBytes := by unfold tBytes; omega
-  unfold activeBytes at *; exact bv_add_ofNat_toNat (n := c.tRaw) (by omega)
+public theorem tb_fit (c : WorkCfg) : c.tb.toNat + 4 * (c.mv + 1) < 2 ^ 64 := by
+  have h1 := c.fit_active; have h2 := c.toNat_vb; have h3 := c.toNat_tb
+  have htb : c.tRaw ≤ c.tBytes := by unfold tBytes; wnf_omega
+  unfold activeBytes at h1; unfold tRaw at htb; wnf_omega
 
 private theorem toNat_cb (c : WorkCfg) : c.cb.toNat = c.tb.toNat + c.tBytes := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  unfold activeBytes at *; exact bv_add_ofNat_toNat (n := c.tBytes) (by omega)
+  have h1 := c.fit_active; have h2 := c.toNat_vb; have h3 := c.toNat_tb
+  unfold activeBytes at h1; exact bv_add_ofNat_toNat (n := c.tBytes) (by wnf_omega)
 
 private theorem toNat_pbase (c : WorkCfg) : c.pbase.toNat = c.cb.toNat + 8 * c.cap := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb; have := c.toNat_cb
-  unfold activeBytes at *; exact bv_add_ofNat_toNat (n := 8 * c.cap) (by omega)
+  have h1 := c.fit_active; have h2 := c.toNat_vb; have h3 := c.toNat_tb; have h4 := c.toNat_cb
+  unfold activeBytes at h1; exact bv_add_ofNat_toNat (n := 8 * c.cap) (by wnf_omega)
 
 private theorem toNat_plim (c : WorkCfg) : c.plim.toNat = c.pbase.toNat + 4 * c.poolInts := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  have := c.toNat_cb; have := c.toNat_pbase
-  unfold activeBytes at *; exact bv_add_ofNat_toNat (n := 4 * c.poolInts) (by omega)
+  have h1 := c.fit_active; have h2 := c.toNat_vb; have h3 := c.toNat_tb
+  have h4 := c.toNat_cb; have h5 := c.toNat_pbase
+  unfold activeBytes at h1; exact bv_add_ofNat_toNat (n := 4 * c.poolInts) (by wnf_omega)
 
 public theorem pcur_ne_zero (c : WorkCfg) {off : Nat} (hoff : off ≤ 4 * c.poolInts) :
     c.pbase + BitVec.ofNat 64 off ≠ 0 := by
@@ -107,8 +108,8 @@ public theorem pcur_ne_zero (c : WorkCfg) {off : Nat} (hoff : off ≤ 4 * c.pool
   have hcb := c.toNat_cb; have hpb := c.toNat_pbase; unfold activeBytes at hfa
   intro h0
   have ht := congrArg BitVec.toNat h0
-  rw [bv_add_ofNat_toNat (by omega), show (0 : BitVec 64).toNat = 0 from rfl] at ht
-  omega
+  rw [bv_add_ofNat_toNat (by wnf_omega), show (0 : BitVec 64).toNat = 0 from rfl] at ht
+  wnf_omega
 
 public theorem pcur_eq_plim_iff (c : WorkCfg) {rem : Nat} (hrem : rem ≤ c.poolInts) :
     c.pbase + BitVec.ofNat 64 (4 * (c.poolInts - rem)) = c.plim ↔ rem = 0 := by
@@ -118,8 +119,8 @@ public theorem pcur_eq_plim_iff (c : WorkCfg) {rem : Nat} (hrem : rem ≤ c.pool
   constructor
   · intro heq
     have ht := congrArg BitVec.toNat heq
-    rw [bv_add_ofNat_toNat (by omega), hpl] at ht
-    omega
+    rw [bv_add_ofNat_toNat (by wnf_omega), hpl] at ht
+    wnf_omega
   · rintro rfl; rw [Nat.sub_zero]; rfl
 
 end WorkCfg
@@ -138,7 +139,7 @@ public theorem TableRel.frame_right {mv cap : Nat} {ptrs : List (BitVec 64)}
   | some lits =>
     rw [hti] at hi_spec
     obtain ⟨hne, hv, R_i, hpu⟩ := hi_spec
-    exact ⟨hne, hv, R_i ⋆ P, by rw [hpu, sep_assoc]⟩
+    exact ⟨hne, hv, R_i ⋆ P, by rw [hpu]; sep_perm⟩
 
 public theorem workState_sep {c : WorkCfg} {poolUsedInts poolRemInts : Nat} {cur : BitVec 64}
     {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
@@ -171,13 +172,17 @@ public theorem loadl_hdr {c : WorkCfg} {pcur cur : BitVec 64} {R : Mem 64 → Pr
 attribute [scoped grind hom] length_assignBytes
 attribute [local framecalc] int4Array_nil
 
-@[local framecalc →] private theorem fc_word8Array_to_region (a : BitVec 64)
+@[scoped framecalc →] public theorem fc_word8Array_to_region (a : BitVec 64)
     (xs : List (BitVec 64)) (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64)
     (h : word8Array a xs m) : region a (8 * xs.length) m := word8Array_to_region hfit h
 
-@[local framecalc →] private theorem fc_byte1Array_to_region (a : BitVec 64)
+@[scoped framecalc →] public theorem fc_byte1Array_to_region (a : BitVec 64)
     (xs : List (BitVec 64)) (hfit : xs.length ≤ 2 ^ 64) (m : Mem 64)
     (h : byte1Array a xs m) : region a xs.length m := byte1Array_to_region hfit h
+
+@[scoped framecalc →] public theorem fc_int4Array_to_region (a : BitVec 64)
+    (xs : List (BitVec 64)) (hfit : 4 * xs.length ≤ 2 ^ 64) (m : Mem 64)
+    (h : int4Array a xs m) : region a (4 * xs.length) m := int4Array_to_region hfit h
 
 private theorem bv_add_sub {p : BitVec 64} {k n : Nat} (hk : k ≤ n) :
     p + BitVec.ofNat 64 k + BitVec.ofNat 64 (n - k) = p + BitVec.ofNat 64 n := by
@@ -202,11 +207,11 @@ public theorem workCfg_regions_to_activeBytes (c : WorkCfg) {poolUsedInts poolRe
     (c.pbase + BitVec.ofNat 64 (4 * poolUsedInts), 4 * poolRemInts)]
   have hsum' : (rs.map Prod.snd).sum = c.activeBytes := by
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-    unfold WorkCfg.activeBytes WorkCfg.vBytes WorkCfg.tBytes WorkCfg.tRaw; omega
+    unfold WorkCfg.activeBytes WorkCfg.vBytes WorkCfg.tBytes WorkCfg.tRaw; wnf_omega
   have hcon : Contig c.hdr rs :=
-    ⟨rfl, rfl, rfl, (bv_add_sub (by unfold WorkCfg.vBytes; omega)).symm,
-     rfl, (bv_add_sub (by unfold WorkCfg.tBytes WorkCfg.tRaw; omega)).symm, rfl, rfl, trivial⟩
-  rw [← regionSeq_eq_region hcon hsum' (by omega)]
+    ⟨rfl, rfl, rfl, (bv_add_sub (by unfold WorkCfg.vBytes; wnf_omega)).symm,
+     rfl, (bv_add_sub (by unfold WorkCfg.tBytes WorkCfg.tRaw; wnf_omega)).symm, rfl, rfl, trivial⟩
+  rw [← regionSeq_eq_region hcon hsum' (by wnf_omega)]
   dsimp only [rs, regionSeq]; framecalc [-FC.region_open]
 
 private theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
@@ -222,16 +227,21 @@ private theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
     region c.hdr c.activeBytes m := by
   have hfit := c.fit_active; have hmv := c.hmv; unfold dimacsBound at hmv
   unfold WorkCfg.activeBytes at hfit
-  rw [sep_assoc] at hm
-  have hm0 : ((word8Array c.hdr (c.hdrWords pcur0 cur0) ⋆
-      wsFixed c ptrs (region c.pbase (4 * poolUsed))) ⋆
-      region (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (4 * (accLen + rem))) m := by
-    refine sep_mono2 (fun _ => sep_mono_r (fun _ => sep_mono_r hpu)) (fun _ hf => ?_) m hm
-    rw [Nat.mul_add, ← region_merge_eq rfl (by omega)]
-    exact sep_mono (fun _ g => by simpa [hll] using int4Array_to_region (by rw [hll]; omega) g) hf
-  unfold wsFixed at hm0; clear hm
+  have hlit_reg : ∀ f, int4Array (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) lits f →
+      region (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (4 * accLen) f :=
+    fun _ g => hll ▸ int4Array_to_region (by rw [hll]; wnf_omega) g
+  have hm0 : (word8Array c.hdr (c.hdrWords pcur0 cur0) ⋆
+      byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
+      region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
+      region c.tb c.tRaw ⋆ region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆
+      region c.pbase (4 * poolUsed) ⋆
+      (region (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (4 * accLen) ⋆
+        region (c.pbase + BitVec.ofNat 64 (4 * poolUsed) + BitVec.ofNat 64 (4 * accLen))
+          (4 * rem))) m := by
+    sep_frame [wsFixed] hm using [hpu, hlit_reg]
+  rw [region_merge_eq rfl (by wnf_omega), ← Nat.mul_add] at hm0
   refine workCfg_regions_to_activeBytes c (poolUsedInts := poolUsed) (poolRemInts := accLen + rem)
-    (by omega) ?_
+    (by wnf_omega) ?_
   framecalc [-FC.region_open]
 
 /-- Any `WorkState` collapses back into `region c.hdr c.activeBytes`. -/
@@ -242,7 +252,8 @@ public theorem WorkState.to_region {c : WorkCfg} {poolUsedInts poolRemInts : Nat
     region c.hdr c.activeBytes m := by
   obtain ⟨hsum, ⟨hplen, _⟩, hpu, hm⟩ := h
   refine wsFixed_to_region c (pcur0 := c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) (cur0 := cur)
-    hplen (lits := []) rfl (by simpa using hsum) hpu ?_
+    (accLen := 0) (rem := poolRemInts) hplen (lits := []) rfl
+    (by rw [Nat.add_zero]; exact hsum) hpu ?_
   dsimp only at hm; unfold wsFixed; framecalc [-FC.region_open]
 
 public theorem wsFixed_fail_collapse (c : WorkCfg) {base pcur0 cur0 : BitVec 64} {bs : List UInt8}
@@ -255,9 +266,13 @@ public theorem wsFixed_fail_collapse (c : WorkCfg) {base pcur0 cur0 : BitVec 64}
         int4Array (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) acc.reverse ⋆
         region (c.pbase + BitVec.ofNat 64 (4 * poolUsed) + BitVec.ofNat 64 (4 * acc.length))
           (4 * rem)) ⋆ R) m) :
-    (Eq (bs.At base) ⋆ region c.hdr c.activeBytes ⋆ R) m :=
-  sep_mono_mid (B' := region c.hdr c.activeBytes)
-    (fun _ hws => wsFixed_to_region c hplen (by simp) hsum hpu hws) hm
+    (Eq (bs.At base) ⋆ region c.hdr c.activeBytes ⋆ R) m := by
+  have hcol : ∀ f, (word8Array c.hdr (c.hdrWords pcur0 cur0) ⋆ wsFixed c ptrs PoolUsed ⋆
+      int4Array (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) acc.reverse ⋆
+      region (c.pbase + BitVec.ofNat 64 (4 * poolUsed) + BitVec.ofNat 64 (4 * acc.length))
+        (4 * rem)) f → region c.hdr c.activeBytes f :=
+    fun _ hws => wsFixed_to_region c hplen List.length_reverse hsum hpu hws
+  sep_frame hm using [hcol]
 
 public theorem wsFixed_push_lit {c : WorkCfg} {base pcur0 cur0 : BitVec 64} {bs : List UInt8}
     {poolUsed rem : Nat} {ptrs acc : List (BitVec 64)} {PoolUsed R : Mem 64 → Prop} {m : Mem 64}
@@ -304,12 +319,15 @@ public theorem wsFixed_finish_clause {c : WorkCfg} {base pcur0 cur0 : BitVec 64}
       (storeMem m i32 wcur 0#32) := by
   intro pcur wcur poolUsed'
   have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
-  obtain ⟨ok_z, hm1⟩ := region_pop_store_int4_64 0#64 hrem (by omega) (wcur := wcur) (R := _)
+  obtain ⟨ok_z, hm1⟩ := region_pop_store_int4_64 0#64 hrem (by wnf_omega) (wcur := wcur) (R := _)
     (m := m) (by framecalc [-FC.region_open])
   refine ⟨ok_z, fun f hf => ?_, ?_⟩
   · rw [show 4 * poolUsed' = 4 * poolUsed + 4 * (acc.reverse.length + 1) by
-      simp [poolUsed']; omega, region_split (by simp; omega)]
-    exact sep_mono2 hpu (fun _ hg => zeroTermInts_to_region (by simp; omega) hg) f hf
+      dsimp only [poolUsed']; rw [List.length_reverse]; wnf_omega,
+      region_split (by rw [List.length_reverse]; wnf_omega)]
+    have hz : ∀ g, ZeroTermInts pcur acc.reverse g → region pcur (4 * (acc.reverse.length + 1)) g :=
+      fun _ hg => zeroTermInts_to_region (by rw [List.length_reverse]; wnf_omega) hg
+    sep_frame hf using [hpu, hz]
   · unfold wsFixed at hm1 ⊢
     rw [zeroTermInts_eq_append, List.length_reverse]
     framecalc [-FC.region_open]
