@@ -488,41 +488,12 @@ private theorem outDagInv_add_cwords {cfg : RwCfg} {s : RwState} (hInv : OutDagI
         (opEq ≤ ndW s.outNd (5 * i) → ∃ e, nd = .bool e) := by
     intro i hi; obtain ⟨nd, hnd, hdec, hbv, hbl⟩ := hInv.nodeDec i hi
     refine ⟨nd, hnd, ?_, hbv, hbl⟩
-    by_cases hc : ndW s.outNd (5 * i) = opConst
-    · have hwf := (hInv.nodeWf i hi).2.2.1 hc
-      rw [hc, show opConst = 1 from rfl, decodeNode_1] at hdec ⊢
-      rw [show readConstNatAux cwMap' (ndW s.outNd (5 * i + 2))
-            ((ndW s.outNd (5 * i + 1) + 31) / 32) 0 =
-          readConstNatAux s.cwMap (ndW s.outNd (5 * i + 2))
-            ((ndW s.outNd (5 * i + 1) + 31) / 32) 0 from by
-        apply readConstNatAux_congr; intro k hk
-        have ⟨_, _⟩ := hwf (by omega); exact hmapOld _ (by omega)]; exact hdec
-    · have hop_lt := (hInv.nodeWf i hi).1
-      have hne1 : ndW s.outNd (5 * i) ≠ 1 := hc
-      have hdec_eq : decodeNode cfg.vars cwMap' s.ndMap (ndW s.outNd (5 * i))
-            (ndW s.outNd (5 * i + 1)) (ndW s.outNd (5 * i + 2))
-            (ndW s.outNd (5 * i + 3)) (ndW s.outNd (5 * i + 4)) =
-          decodeNode cfg.vars s.cwMap s.ndMap (ndW s.outNd (5 * i))
-            (ndW s.outNd (5 * i + 1)) (ndW s.outNd (5 * i + 2))
-            (ndW s.outNd (5 * i + 3)) (ndW s.outNd (5 * i + 4)) := by
-        generalize ndW s.outNd (5 * i) = k at hne1 hop_lt ⊢
-        match k with
-        | 0 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => rfl
-        | 1 => exact (hne1 rfl).elim
-        | _ + 32 => omega
-      rw [hdec_eq]; exact hdec
+    rw [decodeNode_congr (hInv.nodeWf i hi) hmapOld (fun _ _ => rfl)]; exact hdec
   have hwf' : ∀ i < s.nn,
       NodeArgsOk cfg.inBs (s.nc + nw) i s.outNd (ndW s.outNd (5 * i))
         (ndW s.outNd (5 * i + 1)) (ndW s.outNd (5 * i + 2))
-        (ndW s.outNd (5 * i + 3)) (ndW s.outNd (5 * i + 4)) := fun i hi => by
-    have h := hInv.nodeWf i hi
-    exact ⟨h.1, h.2.1, fun hc hpos => by have ⟨_, _⟩ := h.2.2.1 hc hpos; omega,
-      h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+        (ndW s.outNd (5 * i + 3)) (ndW s.outNd (5 * i + 4)) := fun i hi =>
+    nodeArgsOk_mono (Nat.le_add_right _ _) (Nat.le_refl _) (fun _ _ _ _ => rfl) (hInv.nodeWf i hi)
   refine ⟨⟨hcap, hInv.nnLe, hlen, hInv.outNdLen, hInv.ok0Len, hInv.ok1Len, hInv.htLen,
     hcw', hwf', hnodeDec'⟩,
     ⟨by dsimp only [s']; omega, Nat.le_refl _, fun j hj => ⟨hkeep j hj, hmapOld j hj⟩,
@@ -615,9 +586,9 @@ private theorem step_var_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
   have hwf := nodeArgsOk_var (inBs := cfg.inBs) (nc := s.nc) (bnd := s.nn)
     (nd := s.outNd) ha_nv hwa
   have hdec := hBox.hdecIn
-  rw [hop0, show opVar = 0 from rfl, decodeNode_0] at hdec
+  rw [hop0, show opVar = 0 from rfl, decodeNode_var] at hdec
   have hdec_v : decodeNode cfg.vars s.cwMap s.ndMap 0 w32.toNat a32.toNat 0 0 = some ndIn := by
-    rw [hw.w_n, hw.a_n, decodeNode_0]; exact hdec
+    rw [hw.w_n, hw.a_n, decodeNode_var]; exact hdec
   refine ⟨cfg, s, ndIn, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
     by rw [hw.w_n, hw.a_n]; exact hwf, hdec_v, fun res s' m' hInv' hExt' hm' hres =>
       hBox.hQ res s' m' hInv' hExt' (by unfold stepFrame at hm'; framecalc using hm') fun hne => by
@@ -705,7 +676,7 @@ private theorem step_const_le64_spec {cfg : RwCfg} {inCw : BinTree Nat}
     have hr := readConstNatAux_le64 hw64 hget
     simpa only [stepNw, ← hv1, ← hv2] using hr
   have hdec := hBox.hdecIn
-  rw [hop1, show opConst = 1 from rfl, decodeNode_1] at hdec
+  rw [hop1, show opConst = 1 from rfl, decodeNode_const] at hdec
   change (match readConstNatAux inCw (stepA cfg.inBs i) (stepNw cfg.inBs i) 0 with
     | some val => some (.bv (stepW cfg.inBs i) (.const (BitVec.ofNat (stepW cfg.inBs i) val)))
     | none => none) = some ndIn at hdec
@@ -852,10 +823,10 @@ private theorem step_const_gt64_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hwf_c := nodeArgsOk_const (inBs := cfg.inBs) (nc := s1.nc) (bnd := s1.nn)
     (nd := s1.outNd) (w := stepW cfg.inBs i) (a := s.nc)
     fun _ => by dsimp only [s1, stepNw] at *; omega
-  have hdec := hBox.hdecIn; rw [hop1, show opConst = 1 from rfl, decodeNode_1] at hdec
+  have hdec := hBox.hdecIn; rw [hop1, show opConst = 1 from rfl, decodeNode_const] at hdec
   have hdec_c : decodeNode cfg.vars s1.cwMap s1.ndMap 1 w32.toNat
       (BitVec.setWidth 32 (BitVec.ofNat 64 s.nc)).toNat 0 0 = some ndIn := by
-    rw [hw.w_n, hnc32, decodeNode_1]
+    rw [hw.w_n, hnc32, decodeNode_const]
     have hcg : readConstNatAux cwm s.nc (stepNw cfg.inBs i) 0 =
         readConstNatAux inCw (stepA cfg.inBs i) (stepNw cfg.inBs i) 0 := by
       apply readConstNatAux_congr; intro j hj
@@ -941,22 +912,18 @@ private theorem step_divmod_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : B
     rwOptDivmodSpec (cfg.stPtr, op32, w32,
       mp.getD (stepA cfg.inBs i) 0#32, mp.getD (stepB cfg.inBs i) 0#32, ()) mem K X := by
   dsimp only [rwOptDivmodSpec]; rw [hw.op_n, hw.w_n]
-  let bop : BVBinOp := if stepOp cfg.inBs i = opUdiv then .udiv else .umod
+  let bop := opToBvBin (stepOp cfg.inBs i)
+  have hrng : opAnd ≤ stepOp cfg.inBs i ∧ stepOp cfg.inBs i ≤ opUmod := by
+    rcases hdm with h | h <;> rw [h] <;> decide
   obtain ⟨eaIn, ebIn, eaOut, ebOut, hnd, hma, hmb, hga, hgb, heva, hevb⟩ :=
-    step_bvbin_prep hBox bop (by rcases hdm with h | h <;> rw [h] <;> decide)
-      (by
-        rcases hdm with h | h
-        · simp only [bop, h, ↓reduceIte]; exact decodeNode_8 _ _ _ _ _ _ _
-        · have hne : opUmod ≠ opUdiv := by decide
-          simp only [bop, h, hne, ↓reduceIte]; exact decodeNode_9 _ _ _ _ _ _ _)
+    step_bvbin_prep hBox bop hrng (decodeNode_bvBin _ _ _ hrng.1 hrng.2)
   refine ⟨cfg, s, eaOut, ebOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
     hdm, hma, hmb, hga, hgb, fun res s' m' hInv' hExt' hm' hres =>
       hBox.finBv (.bin eaIn bop ebIn) hnd res s' m' hInv' hExt' hm' fun hne => by
         obtain ⟨hlt, e', hgr, hev⟩ := hres hne
         refine ⟨hlt, e', hgr, fun env => ?_⟩
         rw [hev env, heva env, hevb env]
-        by_cases hu : stepOp cfg.inBs i = opUdiv <;>
-          simp only [bop, hu, ↓reduceIte] <;> rfl⟩
+        rcases hdm with h | h <;> (dsimp only [bop]; rw [h]; rfl)⟩
 
 private theorem step_bvun_prep {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinTree ProgNode}
     {inProg : BVLogicalExpr} {s : RwState} {mp : List (BitVec 32)} {i : BitVec 32}
@@ -990,7 +957,7 @@ private theorem step_not_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
   have hop10 : stepOp cfg.inBs i = opNot := by rw [← hw.op_n, hop]; rfl
   have ha_lt := hBox.vnode.2.2.2.2.2.1 (by rw [hop10]; decide)
   have hdec := hBox.hdecIn
-  rw [hop10, show opNot = 10 from rfl, decodeNode_10] at hdec
+  rw [hop10, decodeNode_bvUn _ _ _ (by decide) (by decide)] at hdec
   obtain ⟨eaIn, eaOut, hnd, hma, hgaOut, _, heva⟩ := step_bvun_prep hBox ha_lt .not hdec
   refine ⟨cfg, s, eaOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm, hma, hgaOut,
     fun res s' m' hInv' hExt' hm' hres => hBox.finBv (.un .not eaIn) hnd res s' m'
@@ -1014,7 +981,7 @@ private theorem step_extract_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hop2 : stepOp cfg.inBs i = opExtract := by rw [← hw.op_n, hop]; rfl
   have hb_lt := hBox.vnode.2.2.2.1 hop2
   have hdec := hBox.hdecIn
-  rw [hop2, show opExtract = 2 from rfl, decodeNode_2] at hdec
+  rw [hop2, show opExtract = 2 from rfl, decodeNode_extract] at hdec
   obtain ⟨_, ebIn, hgb, hdec⟩ := inNodes_bv_some hdec; cases hdec
   obtain ⟨hmb, ebOut, hgbOut, hevb⟩ := mapInv_bv hBox.hMap hb_lt hgb
   have ⟨htb, _, _⟩ := outDag_bv_info hBox.hInv hmb hgbOut
@@ -1023,7 +990,7 @@ private theorem step_extract_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hdec_ex : decodeNode cfg.vars s.cwMap s.ndMap 2 (stepW cfg.inBs i) (stepA cfg.inBs i)
       (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
       some (.bv (stepW cfg.inBs i) (.extract (stepA cfg.inBs i) (stepW cfg.inBs i) ebOut)) := by
-    rw [decodeNode_2, hgbOut]
+    rw [decodeNode_extract, hgbOut]
   refine ⟨cfg, s, .extract (stepA cfg.inBs i) (stepW cfg.inBs i) ebOut,
     stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm, .inl rfl, hwf_ex, hdec_ex,
     fun res s' m' hInv' hExt' hm' hres =>
@@ -1043,30 +1010,18 @@ private theorem step_un_rot_cpop_spec {cfg : RwCfg} {inCw : BinTree Nat}
     rwOptShiftUnSpec (cfg.stPtr, op32, w32,
       mp.getD (stepA cfg.inBs i) 0#32, b32, ()) mem K X := by
   dsimp only [rwOptShiftUnSpec]; rw [hw.op_n, hw.w_n, hw.b_n]
-  have ha_lt := hBox.vnode.2.2.2.2.2.1 (by unfold opNot opRotL opCpop at *; omega)
-  have hdec := hBox.hdecIn
-  have hcases : stepOp cfg.inBs i = 11 ∨ stepOp cfg.inBs i = 12 ∨ stepOp cfg.inBs i = 13 ∨
-      stepOp cfg.inBs i = 14 ∨ stepOp cfg.inBs i = 15 ∨ stepOp cfg.inBs i = 16 := by
-    unfold opRotL opCpop at *; omega
-  let P (opN : Nat) (uop : BVUnOp) (eaIn eaOut : BVExpr (stepW cfg.inBs i)) :=
-    ndIn = .bv (stepW cfg.inBs i) (.un uop eaIn) ∧
-    (mp.getD (stepA cfg.inBs i) 0#32).toNat < s.nn ∧
-    s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat = some (.bv (stepW cfg.inBs i) eaOut) ∧
-    decodeNode cfg.vars s.cwMap s.ndMap opN (stepW cfg.inBs i)
-      (mp.getD (stepA cfg.inBs i) 0#32).toNat (stepB cfg.inBs i) 0 =
-      some (.bv (stepW cfg.inBs i) (.un uop eaOut)) ∧
-    ∀ env, eaOut.eval env = eaIn.eval env
-  obtain ⟨uop, eaIn, eaOut, hnd, hma, hgaOut, hdecOut, heva⟩ :
-      ∃ uop eaIn eaOut, P (stepOp cfg.inBs i) uop eaIn eaOut := by
-    rcases hcases with h | h | h | h | h | h <;> rw [h] at hdec ⊢ <;> dsimp only [P] at * <;>
-    · first
-        | rw [decodeNode_11] at hdec ⊢ | rw [decodeNode_12] at hdec ⊢
-        | rw [decodeNode_13] at hdec ⊢ | rw [decodeNode_14] at hdec ⊢
-        | rw [decodeNode_15] at hdec ⊢ | rw [decodeNode_16] at hdec ⊢
-      obtain ⟨e1, e2, h1⟩ := step_bvun_prep hBox ha_lt _ hdec; exact ⟨_, e1, e2, h1⟩
+  have hlo' : opNot ≤ stepOp cfg.inBs i := by unfold opNot opRotL at *; omega
+  have ha_lt := hBox.vnode.2.2.2.2.2.1 ⟨hlo', hhi⟩
+  have hdec := hBox.hdecIn; rw [decodeNode_bvUn _ _ _ hlo' hhi] at hdec
+  let uop := opToBvUn (stepOp cfg.inBs i) (stepB cfg.inBs i)
+  obtain ⟨eaIn, eaOut, hnd, hma, hgaOut, hmkOut, heva⟩ := step_bvun_prep hBox ha_lt uop hdec
   have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv hma hgaOut
   have hwf_u := nodeArgsOk_bvUn (inBs := cfg.inBs) (nc := s.nc) (op := stepOp cfg.inBs i)
-    (b := stepB cfg.inBs i) (by unfold opNot opRotL at *; omega) hhi hma hta hwa
+    (b := stepB cfg.inBs i) hlo' hhi hma hta hwa
+  have hdecOut : decodeNode cfg.vars s.cwMap s.ndMap (stepOp cfg.inBs i) (stepW cfg.inBs i)
+      (mp.getD (stepA cfg.inBs i) 0#32).toNat (stepB cfg.inBs i) 0 =
+      some (.bv (stepW cfg.inBs i) (.un uop eaOut)) := by
+    rw [decodeNode_bvUn _ _ _ hlo' hhi]; exact hmkOut
   refine ⟨cfg, s, eaOut, .un uop eaOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
     .inl ⟨hlo, hhi⟩, hma, hgaOut, hwf_u, hdecOut, fun res s' m' hInv' hExt' hm' hres =>
       hBox.finBv (.un uop eaIn) hnd res s' m' hInv' hExt' hm' fun hne => by
@@ -1086,7 +1041,7 @@ private theorem step_append_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hop17 : stepOp cfg.inBs i = opAppend := by rw [← hw.op_n, hop]; rfl
   have ⟨ha_lt, hb_lt⟩ := hBox.vnode.2.2.2.2.2.2.1 hop17
   have hdec := hBox.hdecIn
-  rw [hop17, show opAppend = 17 from rfl, decodeNode_17] at hdec
+  rw [hop17, show opAppend = 17 from rfl, decodeNode_append] at hdec
   obtain ⟨_, eaIn, _, ebIn, hga, hgb, hdec⟩ := inNodes_bv2_some hdec
   split at hdec
   · rename_i hsum; cases hdec
@@ -1099,7 +1054,7 @@ private theorem step_append_spec {cfg : RwCfg} {inCw : BinTree Nat}
     have hdec_a : decodeNode cfg.vars s.cwMap s.ndMap 17 (stepW cfg.inBs i)
         (mp.getD (stepA cfg.inBs i) 0#32).toNat (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
         some (.bv (stepW cfg.inBs i) (.append eaOut ebOut hsum)) := by
-      rw [decodeNode_17, hgaOut, hgbOut]; simp only [hsum, ↓reduceDIte]
+      rw [decodeNode_append, hgaOut, hgbOut]; simp only [hsum, ↓reduceDIte]
     refine ⟨cfg, s, .append eaOut ebOut hsum, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv,
       hm, .inr (.inl rfl), hwf_a, hdec_a, fun res s' m' hInv' hExt' hm' hres => ?_⟩
     refine hBox.finBv (.append eaIn ebIn hsum) rfl res s' m' hInv' hExt' hm' fun hne => ?_
@@ -1121,7 +1076,7 @@ private theorem step_replicate_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hop18 : stepOp cfg.inBs i = opReplicate := by rw [← hw.op_n, hop]; rfl
   have ha_lt := hBox.vnode.2.2.2.2.2.2.2.1 hop18
   have hdec := hBox.hdecIn
-  rw [hop18, show opReplicate = 18 from rfl, decodeNode_18] at hdec
+  rw [hop18, show opReplicate = 18 from rfl, decodeNode_replicate] at hdec
   obtain ⟨_, eaIn, hga, hdec⟩ := inNodes_bv_some hdec
   split at hdec
   · rename_i hmul; cases hdec
@@ -1132,7 +1087,7 @@ private theorem step_replicate_spec {cfg : RwCfg} {inCw : BinTree Nat}
     have hdec_r : decodeNode cfg.vars s.cwMap s.ndMap 18 (stepW cfg.inBs i)
         (mp.getD (stepA cfg.inBs i) 0#32).toNat (stepB cfg.inBs i) 0 =
         some (.bv (stepW cfg.inBs i) (.replicate (stepB cfg.inBs i) eaOut hmul)) := by
-      rw [decodeNode_18, hgaOut]; simp only [hmul, ↓reduceDIte]
+      rw [decodeNode_replicate, hgaOut]; simp only [hmul, ↓reduceDIte]
     refine ⟨cfg, s, .replicate (stepB cfg.inBs i) eaOut hmul, stepFrame cfg mp R, rfl,
       hBox.hCfg, hBox.hInv, hm, .inr (.inr rfl), hwf_r, hdec_r,
       fun res s' m' hInv' hExt' hm' hres =>
@@ -1154,65 +1109,36 @@ private theorem step_shift_spec {cfg : RwCfg} {inCw : BinTree Nat}
       mp.getD (stepA cfg.inBs i) 0#32, mp.getD (stepB cfg.inBs i) 0#32, ()) mem K X := by
   dsimp only [rwOptShiftUnSpec]; rw [hw.op_n, hw.w_n]
   have ⟨ha_lt, hb_lt⟩ := hBox.vnode.2.2.2.2.2.2.2.2.1 ⟨hlo, hhi⟩
-  have hdec := hBox.hdecIn
-  have h3 : stepOp cfg.inBs i = 19 ∨ stepOp cfg.inBs i = 20 ∨ stepOp cfg.inBs i = 21 := by
-    unfold opShl opAshr at *; omega
-  have hmk : ∀ (f : ∀ {m n : Nat}, BVExpr m → BVExpr n → BVExpr m),
-      (∀ {m n} (x : BVExpr m) (y : BVExpr n) env,
-        (f x y).eval env = (f (BVExpr.const (x.eval env)) (BVExpr.const (y.eval env))).eval env) →
-      (match inNodes.get? (stepA cfg.inBs i), inNodes.get? (stepB cfg.inBs i) with
-       | some (.bv wa ea), some (.bv _ eb) =>
-           if h : wa = stepW cfg.inBs i then some (ProgNode.bv _ (f (h ▸ ea) eb)) else none
-       | _, _ => none) = some ndIn →
-      ∃ eaOut eIn eOut : BVExpr (stepW cfg.inBs i),
-        ndIn = .bv (stepW cfg.inBs i) eIn ∧
-        (mp.getD (stepA cfg.inBs i) 0#32).toNat < s.nn ∧
-        (mp.getD (stepB cfg.inBs i) 0#32).toNat < s.nn ∧
-        s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat =
-          some (.bv (stepW cfg.inBs i) eaOut) ∧
-        (∃ wb ebOut, s.ndMap.get? (mp.getD (stepB cfg.inBs i) 0#32).toNat =
-          some (.bv wb ebOut)) ∧
-        (match s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat,
-               s.ndMap.get? (mp.getD (stepB cfg.inBs i) 0#32).toNat with
-         | some (.bv wa ea), some (.bv _ eb) =>
-             if h : wa = stepW cfg.inBs i then some (ProgNode.bv _ (f (h ▸ ea) eb)) else none
-         | _, _ => none) = some (ProgNode.bv (stepW cfg.inBs i) eOut) ∧
-        ∀ env, eOut.eval env = eIn.eval env := by
-    intro f hf hm0
-    obtain ⟨wa, ea, wb, eb, hga, hgb, hm0⟩ := inNodes_bv2_some hm0
-    split at hm0
-    · rename_i hwa; subst hwa; cases hm0
-      obtain ⟨hma, ea', hga', heva⟩ := mapInv_bv hBox.hMap ha_lt hga
-      obtain ⟨hmb, eb', hgb', hevb⟩ := mapInv_bv hBox.hMap hb_lt hgb
-      exact ⟨ea', f ea eb, f ea' eb', rfl, hma, hmb, hga', ⟨wb, eb', hgb'⟩,
-        by simp only [hga', hgb', ↓reduceDIte],
-        fun env => by rw [hf ea' eb' env, hf ea eb env, heva env, hevb env]⟩
-    · cases hm0
-  let P (opN : Nat) (eaOut eIn eOut : BVExpr (stepW cfg.inBs i)) :=
-    ndIn = .bv (stepW cfg.inBs i) eIn ∧
-    (mp.getD (stepA cfg.inBs i) 0#32).toNat < s.nn ∧
-    (mp.getD (stepB cfg.inBs i) 0#32).toNat < s.nn ∧
-    s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat = some (.bv (stepW cfg.inBs i) eaOut) ∧
-    (∃ wb ebOut, s.ndMap.get? (mp.getD (stepB cfg.inBs i) 0#32).toNat = some (.bv wb ebOut)) ∧
-    decodeNode cfg.vars s.cwMap s.ndMap opN (stepW cfg.inBs i)
-      (mp.getD (stepA cfg.inBs i) 0#32).toNat (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
-      some (.bv (stepW cfg.inBs i) eOut) ∧
-    ∀ env, eOut.eval env = eIn.eval env
-  obtain ⟨eaOut, eIn, eOut, hnd, hma, hmb, hgaOut, ⟨_, _, hgbOut⟩, hdecOut, hevsh⟩ :
-      ∃ eaOut eIn eOut, P (stepOp cfg.inBs i) eaOut eIn eOut := by
-    rcases h3 with h | h | h <;> rw [h] at hdec ⊢ <;> dsimp only [P] at *
-    · rw [decodeNode_19] at hdec ⊢; exact hmk .shiftLeft (fun _ _ _ => rfl) hdec
-    · rw [decodeNode_20] at hdec ⊢; exact hmk .shiftRight (fun _ _ _ => rfl) hdec
-    · rw [decodeNode_21] at hdec ⊢; exact hmk .arithShiftRight (fun _ _ _ => rfl) hdec
-  have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv hma hgaOut
-  have ⟨htb, _, _⟩ := outDag_bv_info hBox.hInv hmb hgbOut
-  have hwf_sh := nodeArgsOk_shift (inBs := cfg.inBs) (nc := s.nc) (op := stepOp cfg.inBs i)
-    hlo hhi hma hmb hta htb hwa
-  refine ⟨cfg, s, eaOut, eOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
-    .inr ⟨hlo, hhi⟩, hma, hgaOut, hwf_sh, hdecOut, fun res s' m' hInv' hExt' hm' hres =>
-      hBox.finBv eIn hnd res s' m' hInv' hExt' hm' fun hne => by
-        obtain ⟨hlt, e', hgr, hev⟩ := hres hne
-        exact ⟨hlt, e', hgr, fun env => by rw [hev env, hevsh env]⟩⟩
+  have hdec := hBox.hdecIn; rw [decodeNode_shift _ _ _ hlo hhi] at hdec
+  obtain ⟨wa, ea, wb, eb, hga, hgb, hdec⟩ := inNodes_bv2_some hdec
+  split at hdec
+  · rename_i hwa; subst hwa; cases hdec
+    obtain ⟨hma, eaOut, hgaOut, heva⟩ := mapInv_bv hBox.hMap ha_lt hga
+    obtain ⟨hmb, ebOut, hgbOut, hevb⟩ := mapInv_bv hBox.hMap hb_lt hgb
+    let eIn := opToShift (stepOp cfg.inBs i) ea eb
+    let eOut := opToShift (stepOp cfg.inBs i) eaOut ebOut
+    have hdecOut : decodeNode cfg.vars s.cwMap s.ndMap (stepOp cfg.inBs i) (stepW cfg.inBs i)
+        (mp.getD (stepA cfg.inBs i) 0#32).toNat (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
+        some (.bv (stepW cfg.inBs i) eOut) := by
+      rw [decodeNode_shift _ _ _ hlo hhi, hgaOut, hgbOut]; dsimp only; exact dite_eq_left rfl
+    have hevsh : ∀ env, eOut.eval env = eIn.eval env := fun env => by
+      dsimp only [eOut, eIn]
+      rcases (by unfold opShl opAshr at *; omega :
+        stepOp cfg.inBs i = 19 ∨ stepOp cfg.inBs i = 20 ∨ stepOp cfg.inBs i = 21) with h | h | h <;>
+        rw [h]
+      · change eaOut.eval env <<< ebOut.eval env = _; rw [heva env, hevb env]; rfl
+      · change eaOut.eval env >>> ebOut.eval env = _; rw [heva env, hevb env]; rfl
+      · change (eaOut.eval env).sshiftRight' (ebOut.eval env) = _; rw [heva env, hevb env]; rfl
+    have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv hma hgaOut
+    have ⟨htb, _, _⟩ := outDag_bv_info hBox.hInv hmb hgbOut
+    have hwf_sh := nodeArgsOk_shift (inBs := cfg.inBs) (nc := s.nc) (op := stepOp cfg.inBs i)
+      hlo hhi hma hmb hta htb hwa
+    refine ⟨cfg, s, eaOut, eOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
+      .inr ⟨hlo, hhi⟩, hma, hgaOut, hwf_sh, hdecOut, fun res s' m' hInv' hExt' hm' hres =>
+        hBox.finBv eIn rfl res s' m' hInv' hExt' hm' fun hne => by
+          obtain ⟨hlt, e', hgr, hev⟩ := hres hne
+          exact ⟨hlt, e', hgr, fun env => by rw [hev env, hevsh env]⟩⟩
+  · cases hdec
 
 /-! ### Group D: Predicates & Booleans (`22..31`) -/
 
@@ -1251,7 +1177,8 @@ private theorem step_eq_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinTr
       mp.getD (stepB cfg.inBs i) 0#32, ()) mem K X := by
   have hop22 : stepOp cfg.inBs i = opEq := by rw [← hw.op_n, hop]; rfl
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop22]; decide)
-  have hdec := hBox.hdecIn; rw [hop22, hw1, show opEq = 22 from rfl, decodeNode_22] at hdec
+  have hdec := hBox.hdecIn
+  rw [hop22, hw1, decodeNode_predBin _ _ _ (by decide) (by decide)] at hdec
   obtain ⟨wb, eaIn, ebIn, eaOut, ebOut, hnd, hma, hmb, hgaOut, hgbOut, heva, hevb⟩ :=
     step_predbin_prep hBox .eq (.inl hop22) hdec
   refine ⟨cfg, s, wb, eaOut, ebOut, stepFrame cfg mp R, rfl,
@@ -1270,7 +1197,8 @@ private theorem step_ult_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
       mp.getD (stepA cfg.inBs i) 0#32, mp.getD (stepB cfg.inBs i) 0#32, ()) mem K X := by
   have hop23 : stepOp cfg.inBs i = opUlt := by rw [← hw.op_n, hop]; rfl
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop23]; decide)
-  have hdec := hBox.hdecIn; rw [hop23, hw1, show opUlt = 23 from rfl, decodeNode_23] at hdec
+  have hdec := hBox.hdecIn
+  rw [hop23, hw1, decodeNode_predBin _ _ _ (by decide) (by decide)] at hdec
   obtain ⟨wb, eaIn, ebIn, eaOut, ebOut, hnd, hma, hmb, hgaOut, hgbOut, heva, hevb⟩ :=
     step_predbin_prep hBox .ult (.inr hop23) hdec
   have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv hma hgaOut
@@ -1279,8 +1207,8 @@ private theorem step_ult_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
     (by decide) (by decide) hma hmb hta htb (by rw [hwa, hwb])
   have hdec_u : decodeNode cfg.vars s.cwMap s.ndMap 23 1
       (mp.getD (stepA cfg.inBs i) 0#32).toNat (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
-      some (.bool (.literal (.bin eaOut .ult ebOut))) := by
-    rw [decodeNode_23]; simp only [mkPredBin, hgaOut, hgbOut, ↓reduceDIte]
+      some (.bool (.literal (.bin eaOut .ult ebOut))) :=
+    mkPredBin_eq_some.mpr ⟨rfl, _, _, _, hgaOut, hgbOut, rfl⟩
   refine ⟨cfg, s, .literal (.bin eaOut .ult ebOut), stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv,
     hm, .inl rfl, hwf_u, hdec_u, fun res s' m' hInv' hExt' hm' hres => ?_⟩
   refine hBox.finBool (.literal (.bin eaIn .ult ebIn)) hnd res s' m' hInv' hExt' hm' fun hne => ?_
@@ -1303,7 +1231,7 @@ private theorem step_getlsbd_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have ha_lt := hBox.vnode.2.2.2.2.2.2.2.2.2.2.2.1 hop24
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop24]; decide)
   have hdec := hBox.hdecIn
-  rw [hop24, hw1, show opGetLsbD = 24 from rfl, decodeNode_24] at hdec
+  rw [hop24, hw1, show opGetLsbD = 24 from rfl, decodeNode_getLsbD] at hdec
   obtain ⟨_, eaIn, hga, hdec⟩ := inNodes_bv_some hdec; cases hdec
   obtain ⟨hma, eaOut, hgaOut, heva⟩ := mapInv_bv hBox.hMap ha_lt hga
   have ⟨hta, _, _⟩ := outDag_bv_info hBox.hInv hma hgaOut
@@ -1312,7 +1240,7 @@ private theorem step_getlsbd_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hdec_g : decodeNode cfg.vars s.cwMap s.ndMap 24 1
       (mp.getD (stepA cfg.inBs i) 0#32).toNat (stepB cfg.inBs i) 0 =
       some (.bool (.literal (.getLsbD eaOut (stepB cfg.inBs i)))) := by
-    rw [decodeNode_24, hgaOut]
+    rw [decodeNode_getLsbD, hgaOut]
   refine ⟨cfg, s, .literal (.getLsbD eaOut (stepB cfg.inBs i)), stepFrame cfg mp R, rfl,
     hBox.hCfg, hBox.hInv, hm, .inr rfl, hwf_g, hdec_g, fun res s' m' hInv' hExt' hm' hres =>
       hBox.finBool (.literal (.getLsbD eaIn (stepB cfg.inBs i))) rfl res s' m'
@@ -1332,7 +1260,7 @@ private theorem step_bconst_spec {cfg : RwCfg} {inCw : BinTree Nat}
   have hop25 : stepOp cfg.inBs i = opBConst := by rw [← hw.op_n, hop]; rfl
   have ha2 := hBox.vnode.2.2.2.2.2.2.2.2.2.2.2.2.1 hop25
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop25]; decide)
-  have hdec := hBox.hdecIn; rw [hop25, hw1, show opBConst = 25 from rfl, decodeNode_25] at hdec
+  have hdec := hBox.hdecIn; rw [hop25, hw1, show opBConst = 25 from rfl, decodeNode_bconst] at hdec
   simp only [show Nat.beq 1 1 = true from rfl, Nat.blt_eq.mpr ha2, Bool.and_self] at hdec
   refine ⟨cfg, s, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
     fun res s' m' hInv' hExt' hm' hres => ?_⟩
@@ -1356,7 +1284,7 @@ private theorem step_bnot_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : Bin
   have ha_lt := hBox.vnode.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hop26
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop26]; decide)
   have hdec := hBox.hdecIn
-  rw [hop26, hw1, show opBNot = 26 from rfl, decodeNode_26] at hdec
+  rw [hop26, hw1, show opBNot = 26 from rfl, decodeNode_bnot] at hdec
   obtain ⟨eaIn, hga, hdec⟩ := inNodes_bool_some hdec; cases hdec
   obtain ⟨hma, eaOut, hgaOut, heva⟩ := mapInv_bool hBox.hMap ha_lt hga
   refine ⟨cfg, s, eaOut, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm, hma, hgaOut,
@@ -1377,44 +1305,16 @@ private theorem step_gate_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : Bin
   dsimp only [rwOptGateSpec]; rw [hw.op_n]
   have ⟨ha_lt, hb_lt⟩ := hBox.vnode.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨hlo, hhi⟩
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by unfold opEq opGateAnd at *; omega)
-  have hdec := hBox.hdecIn; rw [hw1] at hdec
-  have hmk : ∀ g, mkGateNode inNodes 1 (stepA cfg.inBs i) (stepB cfg.inBs i) g = some ndIn →
-      ∃ eaIn ebIn eaOut ebOut : BVLogicalExpr,
-        ndIn = .bool (.gate g eaIn ebIn) ∧
-        (mp.getD (stepA cfg.inBs i) 0#32).toNat < s.nn ∧
-        (mp.getD (stepB cfg.inBs i) 0#32).toNat < s.nn ∧
-        s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat = some (.bool eaOut) ∧
-        s.ndMap.get? (mp.getD (stepB cfg.inBs i) 0#32).toNat = some (.bool ebOut) ∧
-        mkGateNode s.ndMap 1 (mp.getD (stepA cfg.inBs i) 0#32).toNat
-          (mp.getD (stepB cfg.inBs i) 0#32).toNat g = some (.bool (.gate g eaOut ebOut)) ∧
-        (∀ env, eaOut.eval env = eaIn.eval env) ∧
-        (∀ env, ebOut.eval env = ebIn.eval env) := by
-    intro g hm0; unfold mkGateNode at hm0 ⊢
-    obtain ⟨ea, eb, hga, hgb, hm0⟩ := inNodes_bool2_some hm0; cases hm0
-    obtain ⟨hma, ea', hga', heva⟩ := mapInv_bool hBox.hMap ha_lt hga
-    obtain ⟨hmb, eb', hgb', hevb⟩ := mapInv_bool hBox.hMap hb_lt hgb
-    exact ⟨ea, eb, ea', eb', rfl, hma, hmb, hga', hgb', by rw [hga', hgb'], heva, hevb⟩
-  have h4 : stepOp cfg.inBs i = 27 ∨ stepOp cfg.inBs i = 28 ∨
-      stepOp cfg.inBs i = 29 ∨ stepOp cfg.inBs i = 30 := by
-    unfold opGateAnd opGateOr at *; omega
-  let P (opN : Nat) (g : Gate) (eaIn ebIn eaOut ebOut : BVLogicalExpr) :=
-    ndIn = .bool (.gate g eaIn ebIn) ∧
-    (mp.getD (stepA cfg.inBs i) 0#32).toNat < s.nn ∧
-    (mp.getD (stepB cfg.inBs i) 0#32).toNat < s.nn ∧
-    s.ndMap.get? (mp.getD (stepA cfg.inBs i) 0#32).toNat = some (.bool eaOut) ∧
-    s.ndMap.get? (mp.getD (stepB cfg.inBs i) 0#32).toNat = some (.bool ebOut) ∧
-    decodeNode cfg.vars s.cwMap s.ndMap opN 1
+  let g := opToGate (stepOp cfg.inBs i)
+  have hdec := hBox.hdecIn; rw [hw1, decodeNode_gate _ _ _ hlo hhi, mkGateNode_eq_some] at hdec
+  obtain ⟨_, eaIn, ebIn, hga, hgb, hnd⟩ := hdec
+  obtain ⟨hma, eaOut, hgaOut, heva⟩ := mapInv_bool hBox.hMap ha_lt hga
+  obtain ⟨hmb, ebOut, hgbOut, hevb⟩ := mapInv_bool hBox.hMap hb_lt hgb
+  have hdecOut : decodeNode cfg.vars s.cwMap s.ndMap (stepOp cfg.inBs i) 1
       (mp.getD (stepA cfg.inBs i) 0#32).toNat (mp.getD (stepB cfg.inBs i) 0#32).toNat 0 =
-      some (.bool (.gate g eaOut ebOut)) ∧
-    (∀ env, eaOut.eval env = eaIn.eval env) ∧
-    (∀ env, ebOut.eval env = ebIn.eval env)
-  obtain ⟨g, eaIn, ebIn, eaOut, ebOut, hnd, hma, hmb, hgaOut, hgbOut, hdecOut, heva, hevb⟩ :
-      ∃ g eaIn ebIn eaOut ebOut, P (stepOp cfg.inBs i) g eaIn ebIn eaOut ebOut := by
-    rcases h4 with h | h | h | h <;> rw [h] at hdec ⊢ <;> dsimp only [P] at * <;>
-    · first
-        | rw [decodeNode_27] at hdec ⊢ | rw [decodeNode_28] at hdec ⊢
-        | rw [decodeNode_29] at hdec ⊢ | rw [decodeNode_30] at hdec ⊢
-      obtain ⟨e1, e2, e3, e4, h1⟩ := hmk _ hdec; exact ⟨_, e1, e2, e3, e4, h1⟩
+      some (.bool (.gate g eaOut ebOut)) := by
+    rw [decodeNode_gate _ _ _ hlo hhi]
+    exact mkGateNode_eq_some.mpr ⟨rfl, _, _, hgaOut, hgbOut, rfl⟩
   have ⟨hta, _⟩ := outDag_bool_info hBox.hInv hma hgaOut
   have ⟨htb, _⟩ := outDag_bool_info hBox.hInv hmb hgbOut
   have hwf_g := nodeArgsOk_gate (inBs := cfg.inBs) (nc := s.nc) (op := stepOp cfg.inBs i)
@@ -1437,7 +1337,7 @@ private theorem step_ite_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
   have ⟨ha_lt, hb_lt, hc_lt⟩ := hBox.vnode.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hop31
   have hw1 := hBox.vnode.2.2.2.2.2.2.2.2.2.1 (by rw [hop31]; decide)
   have hdec := hBox.hdecIn
-  rw [hop31, hw1, show opIte = 31 from rfl, decodeNode_31] at hdec
+  rw [hop31, hw1, show opIte = 31 from rfl, decodeNode_ite] at hdec
   dsimp only at hdec
   obtain ⟨edIn, elIn, erIn, hga, hgb, hgc, hnd⟩ := inNodes_bool3_some hdec
   obtain ⟨hma, edOut, hgaOut, hevd⟩ := mapInv_bool hBox.hMap ha_lt hga

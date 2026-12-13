@@ -717,8 +717,8 @@ public theorem rw_opt_not_wp (Γ : Env)
         have hwf := nodeArgsOk_bvUn (inBs := cfg.inBs) (nc := s.nc) (op := opNot) (b := 0)
           (by decide) (by decide) ha hta hwa
         have hdec : decodeNode cfg.vars s.cwMap s.ndMap 10 w.toNat a.toNat 0 0 =
-            some (.bv w.toNat (.un .not ea)) := by
-          rw [decodeNode_10]; simp only [mkBvUn, hBox.hga, ↓reduceDIte]
+            some (.bv w.toNat (.un .not ea)) :=
+          mkBvUn_eq_some.mpr ⟨_, hBox.hga, rfl⟩
         refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 10#32, w, a, 0#32, 0#32, ()) mJ _ X ?_)
         refine ⟨cfg, s, .bv w.toNat (.un .not ea), R, rfl, hBox.hCfg, hBox.hInv, hm,
           hwf, hdec, ?_⟩
@@ -896,8 +896,7 @@ public theorem rw_opt_and_wp (Γ : Env)
                 obtain ⟨hga, hgb, hcomm⟩ := hSem
                 exact emit_bin_finish_wp hRaw hFin hBox hm 3#32 .and k0 k1
                   (by decide) (by decide) ha hb hga hgb
-                  (by rw [show (3#32).toNat = 3 from rfl, decodeNode_3]
-                      simp only [mkBvBin, hga, hgb, ↓reduceDIte])
+                  (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
                   hcomm hkb
               · intro J4 hJ4
                 sym =>
@@ -1034,10 +1033,8 @@ public theorem rw_opt_and_wp (Γ : Env)
                                   rw [hk0_eq, hk1_eq]
                                   exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 3 .and
                                     (c1v &&& cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
-                                    (fun cw nm xi yi ey hx' hy' => by
-                                      rw [show (BitVec.ofInt 32 3).toNat = 3 from rfl,
-                                        decodeNode_3]
-                                      simp only [mkBvBin, hx', hy', ↓reduceDIte])
+                                    (fun _ _ _ _ _ hx' hy' =>
+                                      mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
                                     (fun enc hevnc env => by
                                       dsimp (config := { zeta := false }) only
                                         [BVExpr.eval, BVBinOp.eval]
@@ -1148,8 +1145,7 @@ public theorem rw_opt_or_wp (Γ : Env)
                 obtain ⟨hga, hgb, hcomm⟩ := hSem
                 exact emit_bin_finish_wp hRaw hFin hBox hm 4#32 .or k0 k1
                   (by decide) (by decide) ha hb hga hgb
-                  (by rw [show (4#32).toNat = 4 from rfl, decodeNode_4]
-                      simp only [mkBvBin, hga, hgb, ↓reduceDIte])
+                  (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
                   hcomm hkb
               · intro J4 hJ4
                 sym =>
@@ -1278,10 +1274,8 @@ public theorem rw_opt_or_wp (Γ : Env)
                                   rw [hk0_eq, hk1_eq]
                                   exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 4 .or
                                     (c1v ||| cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
-                                    (fun cw nm xi yi ey hx' hy' => by
-                                      rw [show (BitVec.ofInt 32 4).toNat = 4 from rfl,
-                                        decodeNode_4]
-                                      simp only [mkBvBin, hx', hy', ↓reduceDIte])
+                                    (fun _ _ _ _ _ hx' hy' =>
+                                      mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
                                     (fun enc hevnc env => by
                                       dsimp (config := { zeta := false }) only
                                         [BVExpr.eval, BVBinOp.eval]
@@ -1393,8 +1387,7 @@ public theorem rw_opt_xor_wp (Γ : Env)
               obtain ⟨hga, hgb, hcomm⟩ := hSem
               exact emit_bin_finish_wp hRaw hFin hBox hm 5#32 .xor k0 k1
                 (by decide) (by decide) ha hb hga hgb
-                (by rw [show (5#32).toNat = 5 from rfl, decodeNode_5]
-                    simp only [mkBvBin, hga, hgb, ↓reduceDIte])
+                (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
                 hcomm hkb
             · intro J4 hJ4
               sym =>

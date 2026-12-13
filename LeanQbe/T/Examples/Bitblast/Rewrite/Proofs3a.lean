@@ -314,7 +314,7 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     (nc := s.nc) (w := (w - k32).toNat) (a := 0) ha hta
   have hdec_hi : decodeNode cfg.vars s.cwMap s.ndMap 2 (w - k32).toNat 0 a.toNat 0 =
       some (.bv (w - k32).toNat (.extract 0 (w - k32).toNat ea)) := by
-    rw [decodeNode_2, hga]
+    rw [decodeNode_extract, hga]
   refine wp_call_of_spec _ _
     (hRaw (cfg.stPtr, 2#32, w - k32, 0#32, a, 0#32, ()) m7 _ X ?_)
   refine ⟨cfg, s, .bv (w - k32).toNat (.extract 0 (w - k32).toNat ea),
@@ -347,7 +347,7 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         have hdec_app : decodeNode cfg.vars s2.cwMap s2.ndMap
             17 w.toNat hi.toNat lo.toNat 0 =
             some (.bv w.toNat (.append (.extract 0 (w - k32).toNat ea) elo hsum)) := by
-          rw [decodeNode_17, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
+          rw [decodeNode_append, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
         refine wp_call_of_spec _ _
           (hRaw (cfg.stPtr, 17#32, w, hi, lo, 0#32, ()) m2a _ X ?_)
         refine ⟨cfg, s2, .bv w.toNat (.append (.extract 0 (w - k32).toNat ea) elo hsum),
@@ -421,7 +421,7 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   have hdec_lo : decodeNode cfg.vars s1.cwMap s1.ndMap
       2 (w - k32).toNat k32.toNat a.toNat 0 =
       some (.bv (w - k32).toNat (.extract k32.toNat (w - k32).toNat ea)) := by
-    rw [decodeNode_2, hga1]
+    rw [decodeNode_extract, hga1]
   refine wp_call_of_spec _ _
     (hRaw (cfg.stPtr, 2#32, w - k32, k32, a, 0#32, ()) m1a _ X ?_)
   refine ⟨cfg, s1, .bv (w - k32).toNat (.extract k32.toNat (w - k32).toNat ea),
@@ -451,7 +451,7 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
             17 w.toNat hi.toNat lo.toNat 0 =
             some (.bv w.toNat
               (.append ehi (.extract k32.toNat (w - k32).toNat ea) hsum)) := by
-          rw [decodeNode_17, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
+          rw [decodeNode_append, hghi2, hglo]; simp only [hsum, ↓reduceDIte]
         refine wp_call_of_spec _ _
           (hRaw (cfg.stPtr, 17#32, w, hi, lo, 0#32, ()) m2a _ X ?_)
         refine ⟨cfg, s2,
@@ -937,12 +937,12 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
               have h14 : op.toNat = opReverse := by rw [‹op = 14#32›]; rfl
               have hrev_a : ndW s.outNd (5 * a.toNat) = opReverse := ndW_eq_of_getElem hc
               have he := (decode_bvUn_eq hMeta.1 hMeta.2.2).2.2.2.1 h14
-              obtain ⟨hx_lt, ex, hgx, hevx⟩ := outDag_inv_reverse hBox.hInv ha hMeta.1 hrev_a
+              obtain ⟨hx_lt, ex, hgx, rfl⟩ :=
+                outDag_inv_un hBox.hInv ha hMeta.1 hrev_a (by decide) (by decide)
               refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
               intro _; rw [← ndW_of_getElem ha_nd2]
               exact ⟨Nat.lt_trans hx_lt ha, ex, hgx, fun env => by
-                rw [he]; dsimp (config := { zeta := false }) only [BVExpr.eval, BVUnOp.eval]
-                rw [hevx env, rw_reverse_reverse]⟩
+                rw [he]; exact (rw_reverse_reverse (ex.eval env)).symm⟩
           · ftactic => exact hJ0 () mem rfl
           · ftactic => exact hJ0 () mem rfl
 
@@ -1053,7 +1053,7 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
       (w := w.toNat) (a := a2.toNat) hb2 htb2
     have hdec_ex : decodeNode cfg.vars s.cwMap s.ndMap 2 w.toNat a2.toNat b2.toNat 0 =
         some (.bv w.toNat (.extract a2.toNat w.toNat eb2)) := by
-      rw [decodeNode_2, hgb2]
+      rw [decodeNode_extract, hgb2]
     exact slice_emit_finish_wp hRaw hFin hBox hm 2 hwf_ex hdec_ex hev2 hkb
   · intro JE5 hJE5
     sym =>
@@ -1168,7 +1168,7 @@ private theorem slice_extract_mul_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   have hwf_ex := nodeArgsOk_extract (inBs := cfg.inBs) (nc := s.nc) (w := w.toNat) (a := 0)
     hmx_nn htmx
   have hdec_ex : decodeNode cfg.vars s.cwMap s.ndMap 2 w.toNat 0 mx.toNat 0 =
-      some (.bv w.toNat (.extract 0 w.toNat emx)) := by rw [decodeNode_2, hgmx]
+      some (.bv w.toNat (.extract 0 w.toNat emx)) := by rw [decodeNode_extract, hgmx]
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 2#32, w, 0#32, mx, 0#32, ()) m3 _ X ?_)
   refine ⟨cfg, s, .bv w.toNat (.extract 0 w.toNat emx), R,
     rfl, hBox.hCfg, hBox.hInv, hm, hwf_ex, hdec_ex, ?_⟩
@@ -1180,7 +1180,7 @@ private theorem slice_extract_mul_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   have hwf_ey := nodeArgsOk_extract (inBs := cfg.inBs) (nc := s1.nc) (w := w.toNat) (a := 0)
     hmy1 htmy1
   have hdec_ey : decodeNode cfg.vars s1.cwMap s1.ndMap 2 w.toNat 0 my.toNat 0 =
-      some (.bv w.toNat (.extract 0 w.toNat emy)) := by rw [decodeNode_2, hgmy1]
+      some (.bv w.toNat (.extract 0 w.toNat emy)) := by rw [decodeNode_extract, hgmy1]
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 2#32, w, 0#32, my, 0#32, ()) m1a _ X ?_)
   refine ⟨cfg, s1, .bv w.toNat (.extract 0 w.toNat emy), R,
     rfl, hBox.hCfg, hInv1, hm1a, hwf_ey, hdec_ey, ?_⟩
@@ -1612,8 +1612,11 @@ private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     fsteps_nogrp
     · ftactic =>
         have happ_b : ndW s.outNd (5 * b1.toNat) = opAppend := by rw [← hbop1, ‹bop1 = 17#32›]; rfl
-        obtain ⟨hhi_lt, hlo_lt, hsum1, ehi, elo, hghi, hglo, hevapp⟩ :=
-          outDag_inv_append hBox.hInv hb1 hgb1 happ_b
+        obtain ⟨hwf_b1, hdec_b1⟩ := outDag_inv_node_of hBox.hInv hb1 hgb1
+        dsimp only at hwf_b1 hdec_b1; rw [happ_b] at hwf_b1 hdec_b1
+        obtain ⟨hhi_lt, hlo_lt, _, _, hsum1, ehi, elo, hghi, hglo, rfl, rfl, hevapp0⟩ :=
+          decode_append_eq hBox.hInv (Nat.le_of_lt hb1) hwf_b1 hdec_b1
+        have hevapp := fun env => (hevapp0 env).symm
         generalize hhi_eq : s.outNd[5 * b1.toNat + 2]'hb1_nd2 = hi
         generalize hlo_eq : s.outNd[5 * b1.toNat + 3]'hb1_nd3 = lo
         have hhi_nat : hi.toNat = ndW s.outNd (5 * b1.toNat + 2) :=
@@ -1732,7 +1735,11 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         have hex_b : ndW s.outNd (5 * b0.toNat) = opExtract := by
           rw [← hbop0_nat, ‹bop0 = 2#32›]; rfl
         have hle : a0.toNat + w.toNat ≤ bw0 := by wnf_omega
-        obtain ⟨hnb_lt, enb, hgnb, hevex⟩ := outDag_inv_extract hBox.hInv hb0 hgb0 hex_b
+        obtain ⟨hwf_b0, hdec_b0⟩ := outDag_inv_node_of hBox.hInv hb0 hgb0
+        dsimp only at hwf_b0 hdec_b0; rw [hex_b] at hwf_b0 hdec_b0
+        obtain ⟨hnb_lt, _, enb, hgnb, rfl, hevex0⟩ :=
+          decode_extract_eq hBox.hInv (Nat.le_of_lt hb0) hwf_b0 hdec_b0
+        have hevex := fun env => (hevex0 env).symm
         generalize hst_eq : s.outNd[5 * b0.toNat + 2]'hb0_nd2 = st32
         have hst_nat : st32.toNat = ndW s.outNd (5 * b0.toNat + 2) :=
           (ndW_eq_of_getElem hst_eq).symm
@@ -1798,7 +1805,8 @@ public theorem rw_opt_slice_wp (Γ : Env)
     · ftactic =>
         have hop2 : op.toNat = opExtract := by rw [‹op = 2#32›]; rfl
         obtain ⟨hwf, hdec⟩ := hMeta; rw [hop2] at hwf hdec
-        obtain ⟨hb0, bw0, eb0, hgb0, hwb0, hev0⟩ := decode_extract_eq hBox.hInv hwf hdec
+        obtain ⟨hb0, bw0, eb0, hgb0, hwb0, hev0⟩ :=
+          decode_extract_eq hBox.hInv (Nat.le_refl _) hwf hdec
         have ⟨hb0_nd0, hb0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hb0
         sym =>
           fsteps_nogrp
@@ -1865,7 +1873,7 @@ public theorem rw_opt_slice_wp (Γ : Env)
         have hop17 : op.toNat = opAppend := by rw [‹op = 17#32›]; rfl
         obtain ⟨hwf, hdec⟩ := hMeta; rw [hop17] at hwf hdec
         obtain ⟨ha0, hb0, aw, bw, hsum, ea, eb, hga, hgb, hwa, hwb, hevapp⟩ :=
-          decode_append_eq hBox.hInv hwf hdec
+          decode_append_eq hBox.hInv (Nat.le_refl _) hwf hdec
         have ⟨_, ha0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv ha0
         have ⟨_, hb0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hb0
         sym =>
