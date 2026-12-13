@@ -2,6 +2,7 @@ module
 
 public import Kraken.Separation
 public import LeanQbe.T.Amd64.KissatFidelity
+public import LeanQbe.T.Amd64.KissatPlainMode
 
 /-!
 # Materialized 454-Fn Kissat Dual SAT+UNSAT Soundness on x86-64 (`Claims/X64/KissatFidelity.lean`)
@@ -45,6 +46,9 @@ open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Build.Amd64.Fu
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib LeanQbe.T.Examples.Kissat.Spec.Solver
 open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Src.PlainMode LeanQbe.T.Examples.Kissat.Build.Amd64.PlainMode
+open LeanQbe.T.Examples.Kissat.Proofs.PlainMode LeanQbe.T.Examples.Kissat.Spec.Config
+open LeanQbe.T.Examples.Kissat.Spec.PlainMode LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 
 public section
 section KeyDefinitions
@@ -130,6 +134,26 @@ public theorem fullEnv_entry_of_solveBytesDualSpec {a : Tup Val [i64, i64, i64, 
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : solveBytesDualSpec a m Q X) :
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fullEnv_solve_bytes_dual_of h
+/-- Upstream Kissat 4.0.4 `set_plain_options` (`--plain`): disables 12 flags, sets `stable = 2`. -/
+public theorem PlainOptions13Ok_def (w : BitVec 64) :
+    PlainOptions13Ok w ↔ (∀ f ∈ plainDisabledFlags, cfgHasFlag w f = false) ∧
+      cfgStableVal w = cfgStablePlainVal ∧
+      (∀ f ∈ plainRetainedCoreFlags, cfgHasFlag w f = true) := Iff.rfl
+/-- `cfgIdPlain` (`1#64`) selects `cfgPlain`, which satisfies `PlainOptions13Ok`. -/
+public theorem plain_preset_13_options :
+    cfgOfId? cfgIdPlain = some cfgPlain ∧ PlainOptions13Ok cfgPlain :=
+  ⟨cfgOfId_plain, plainOptions13Ok_cfgPlain⟩
+/-- Dual SAT+UNSAT postcondition for `kissat_solve_bytes_cfg` (`cfgIdDefault` & `cfgIdPlain`). -/
+public theorem SolveBytesCfgPostDual_def (cnfBytes : List UInt8)
+    (cnf_ptr work_ptr fuel cfg_id : BitVec 64) (wlen : Nat) (r : BitVec 64) :
+    SolveBytesCfgPostDual cnfBytes cnf_ptr work_ptr fuel cfg_id wlen r ↔
+      ((cfg_id = cfgIdDefault ∨ cfg_id = cfgIdPlain) →
+        SolveBytesPostDual cnfBytes cnf_ptr work_ptr fuel wlen r) ∧
+      (cfg_id = cfgIdPlain → ∃ w, cfgOfId? cfg_id = some w ∧ PlainOptions13Ok w ∧
+        SolveBytesPostDual cnfBytes cnf_ptr work_ptr fuel wlen r) ∧
+      (cfg_id ≠ cfgIdDefault → cfg_id ≠ cfgIdPlain → r = 0#64) := Iff.rfl
+/-- `fullCfgEnv` is the canonical `462`-function Kissat + `Config` + `--plain` spec table. -/
+public theorem fullCfgEnv_def : fullCfgEnv = Env.ofTable fullCfgSpecs := rfl
 end KeyDefinitions
 
 /-- Exact entry stack bound (`1768` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
@@ -193,6 +217,109 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
   LeanQbe.T.Amd64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
 
+/-- Exact SysV x86-64 stack bound (`1736` B) of `fullCfgCert` for `"kissat_solve_bytes_plain"`. -/
+theorem plain_stack_bound : fullCfgCert.bound "kissat_solve_bytes_plain" = 1736 :=
+  LeanQbe.T.Amd64.KissatPlainMode.plain_stack_bound
+/-- Exact SysV x86-64 stack bound (`1784` B) of `fullCfgCert` for `"kissat_solve_bytes_cfg"`. -/
+theorem cfg_stack_bound : fullCfgCert.bound "kissat_solve_bytes_cfg" = 1784 :=
+  LeanQbe.T.Amd64.KissatPlainMode.cfg_stack_bound
+/-- Arbitrary-`Host` `FnSpec` for all `462` functions in `kissatCfgModule` (`nX = 0`). -/
+theorem cfg_module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCfgCert.code.IsInfixAt Host.prog k₀)
+    (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatCfgModule.fns) :
+    x64Target.Defined hh f.name ∧
+      x64Target.FnSpec hh f.name (fullCfgEnv f.name f.as f.rs) (fullCfgCert.bound f.name) 0 :=
+  LeanQbe.T.Amd64.KissatPlainMode.cfg_module_fnspec k₀ hc hu hf
+/-- Arbitrary-`Host` SysV x86-64 `--plain` dual SAT+UNSAT soundness + framing (`1736` B). -/
+theorem solve_bytes_plain_x64 [hh : Host] (k₀ : Nat)
+    (hc : fullCfgCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
+    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64) (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
+    (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (hrdi : s.regs.get64 .rdi = cnf_ptr)
+    (hrsi : s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length)
+    (hrdx : s.regs.get64 .rdx = work_ptr) (hrcx : s.regs.get64 .rcx = BitVec.ofNat 64 wlen)
+    (hr8 : s.regs.get64 .r8 = fuel) (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
+    (hmem : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+      (region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_plain"))
+        (fullCfgCert.bound "kissat_solve_bytes_plain") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆
+      R) s.dmem) :
+    Eventually (step1 Host.exe) (fun st => st.pc = ra ∧
+      (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 10#64 ∨
+        st.data.regs.get64 .rax = 20#64) ∧
+      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (st.data.regs.get64 .rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
+      (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15], st.data.regs.get64 r = s.regs.get64 r) ∧
+      st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+        region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_plain"))
+          (fullCfgCert.bound "kissat_solve_bytes_plain" + 8) ⋆ R) st.data.dmem)
+      ⟨s, Labels.label! "kissat_solve_bytes_plain"⟩ :=
+  LeanQbe.T.Amd64.KissatPlainMode.solve_bytes_plain_x64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
+    wlen hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
+/-- Arbitrary-`Host` SysV x86-64 `--plain` dual SAT+UNSAT soundness corollary (answer-only). -/
+theorem plain_unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCfgCert.code.IsInfixAt Host.prog k₀)
+    (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
+    (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hwfit : work_ptr.toNat + wlen < 2 ^ 64) (s : MachineData) (ra : Int64) (R : Mem 64 → Prop)
+    (hrdi : s.regs.get64 .rdi = cnf_ptr)
+    (hrsi : s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length)
+    (hrdx : s.regs.get64 .rdx = work_ptr) (hrcx : s.regs.get64 .rcx = BitVec.ofNat 64 wlen)
+    (hr8 : s.regs.get64 .r8 = fuel) (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
+    (hmem : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+      (region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_plain"))
+        (fullCfgCert.bound "kissat_solve_bytes_plain") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆
+      R) s.dmem) :
+    Eventually (step1 Host.exe) (fun st => st.pc = ra ∧
+      (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 10#64 ∨
+        st.data.regs.get64 .rax = 20#64) ∧
+      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (st.data.regs.get64 .rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
+      ⟨s, Labels.label! "kissat_solve_bytes_plain"⟩ :=
+  LeanQbe.T.Amd64.KissatPlainMode.plain_unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
+    hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
+/-- SysV x86-64 `"kissat_solve_bytes_cfg"` with `%r9 = cfgIdPlain` (`PlainOptions13Ok` + dual). -/
+theorem solve_bytes_cfg_plain_x64 [hh : Host] (k₀ : Nat)
+    (hc : fullCfgCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
+    (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
+    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64) (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
+    (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (hrdi : s.regs.get64 .rdi = cnf_ptr)
+    (hrsi : s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length)
+    (hrdx : s.regs.get64 .rdx = work_ptr) (hrcx : s.regs.get64 .rcx = BitVec.ofNat 64 wlen)
+    (hr8 : s.regs.get64 .r8 = fuel) (hr9 : s.regs.get64 .r9 = cfgIdPlain)
+    (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
+    (hmem : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+      (region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_cfg"))
+        (fullCfgCert.bound "kissat_solve_bytes_cfg") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆
+      R) s.dmem) :
+    Eventually (step1 Host.exe) (fun st => st.pc = ra ∧
+      (∃ w, cfgOfId? cfgIdPlain = some w ∧ PlainOptions13Ok w) ∧
+      (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 10#64 ∨
+        st.data.regs.get64 .rax = 20#64) ∧
+      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+      (st.data.regs.get64 .rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
+      (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15], st.data.regs.get64 r = s.regs.get64 r) ∧
+      st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
+        region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_cfg"))
+          (fullCfgCert.bound "kissat_solve_bytes_cfg" + 8) ⋆ R) st.data.dmem)
+      ⟨s, Labels.label! "kissat_solve_bytes_cfg"⟩ :=
+  LeanQbe.T.Amd64.KissatPlainMode.solve_bytes_cfg_plain_x64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
+    wlen hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
+/-- Concrete `fullCfgCert.host` SysV x86-64 UNSAT execution in `--plain` mode. -/
+theorem run_plain_unsat :
+    Eventually (x64Target.mach.step fullCfgCert.host)
+      (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
+        x64Target.mach.getGpr (x64Target.mach.data st) x64Init.ret0 = 20#64 ∧
+        (x64Target.mach.mem (x64Target.mach.data st) =⋆
+          (fun m' => nvM6UnsatCnf.Unsat ∧
+            (bytes nvM6CnfPtr nvM6UnsatBytes ⋆ region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m') ⋆
+          x64Target.Exit x64Init.sp0 (fullCfgCert.bound "kissat_solve_bytes_plain") ⋆ emp))
+      (x64Target.mach.mkState (x64Init.initState (as := [i64, i64, i64, i64, i64])
+        (fullCfgCert.bound "kissat_solve_bytes_plain") (m6NvPayload nvM6UnsatBytes)
+        (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
+          nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
+        (x64Target.mach.labelAddr fullCfgCert.host "kissat_solve_bytes_plain")) :=
+  LeanQbe.T.Amd64.KissatPlainMode.run_plain_unsat
+
 end
 
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def' depends on axioms:
@@ -234,5 +361,38 @@ end
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.unsat_correct' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms unsat_correct
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.PlainOptions13Ok_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms PlainOptions13Ok_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.plain_preset_13_options' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms plain_preset_13_options
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.SolveBytesCfgPostDual_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms SolveBytesCfgPostDual_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.fullCfgEnv_def' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms fullCfgEnv_def
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.plain_stack_bound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms plain_stack_bound
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.cfg_stack_bound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cfg_stack_bound
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.cfg_module_fnspec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cfg_module_fnspec
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.solve_bytes_plain_x64' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms solve_bytes_plain_x64
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.plain_unsat_correct' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms plain_unsat_correct
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.solve_bytes_cfg_plain_x64' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms solve_bytes_cfg_plain_x64
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.run_plain_unsat' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms run_plain_unsat
 
 end LeanQbe.Claims.X64.KissatFidelity

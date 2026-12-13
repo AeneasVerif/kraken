@@ -333,9 +333,11 @@ fi
 LEAN_MOD=""
 case "${MODULE,,}" in
   kissatfidelity|fullfidelity|fidelity|fid|srcfull|src-full)
-    MODULE=KissatFidelity; LEAN_MOD=Src.Full
-    EXPR=LeanQbe.T.Examples.Kissat.Src.Full.kissatModule ;;
-  plain|kissatplain) MODULE=Plain; LEAN_MOD=Plain; EXPR=LeanQbe.T.Examples.Kissat.Plain.plainModule ;;
+    MODULE=KissatFidelity; LEAN_MOD=Src.PlainMode
+    EXPR=LeanQbe.T.Examples.Kissat.Src.PlainMode.kissatCfgModule ;;
+  plain|kissatplain|plainmode|plain-mode)
+    MODULE=Plain; LEAN_MOD=Src.PlainMode
+    EXPR=LeanQbe.T.Examples.Kissat.Src.PlainMode.kissatCfgModule ;;
   *)
     echo "ERROR: unknown module '$MODULE'" \
       "(expected KissatFidelity|Plain)" >&2
@@ -348,8 +350,8 @@ CFLAGS_SAT=()
 SAT_MODE="SAT+UNSAT"
 case "$MODULE" in
   Plain)
-    CFLAGS_SAT=(-DKISSAT_CLI_PLAIN_LAYOUT=1)
-    SAT_MODE="SAT+UNSAT"
+    CFLAGS_SAT=(-DKISSAT_CLI_DEFAULT_PLAIN=1)
+    SAT_MODE="SAT+UNSAT (--plain)"
     ;;
   KissatFidelity)
     CERT_PFX="$MODULE"
@@ -529,28 +531,40 @@ PY
   echo "built $OUTPUT ($MODULE, $ARCH, $SAT_MODE, emit=obj-certified)"
   echo "certified bytes: $OBJ_THM (+ $EQ_THM); .text sha256 $TEXT_SHA ($TEXT_LEN B)" \
     "-> $OUTPUT.text.sha256"
-  echo "usage: $OUTPUT [--work-mb <MB>] [--fuel <N>] [-n|--no-model] <input.cnf | ->"
+  echo "usage: $OUTPUT [--plain|--default] [--work-mb <MB>] [--fuel <N>] [-n|--no-model] <input.cnf | ->"
   exit 0
 fi
 
+if [ "$ARCH" = x64 ]; then ISA=x64Isa; else ISA=armIsa; fi
+USE_CERT_HINTS=0
 if [ "$INLINE_MAX" -gt 0 ]; then
   FNS_EXPR="(($EXPR).optInline $INLINE_MAX).fns"
   INL_DESC="inline-max=$INLINE_MAX"
-elif [ "$MODULE" = KissatFidelity ]; then
-  if [ -f "$ROOT/LeanQbe/T/Examples/Kissat/Src/InlPolicy.lean" ]; then
+else
+  if [ -f "$ROOT/LeanQbe/T/Examples/Kissat/Build/$ARCH_DIR/FEmitData.lean" ] && \
+     [ -f "$ROOT/LeanQbe/T/Examples/Kissat/Build/Oracle/$ARCH_DIR/PlainMode.lean" ]; then
+    USE_CERT_HINTS=1
+    IMPORTS="$IMPORTS
+import LeanQbe.T.Examples.Kissat.Build.$ARCH_DIR.FEmitData
+import LeanQbe.T.Examples.Kissat.Build.Oracle.$ARCH_DIR.PlainMode"
+    LAKE_EXTRA+=(
+      "LeanQbe.T.Examples.Kissat.Build.$ARCH_DIR.FEmitData"
+      "LeanQbe.T.Examples.Kissat.Build.Oracle.$ARCH_DIR.PlainMode"
+    )
+    FNS_EXPR="(LeanQbe.T.Examples.Kissat.Build.$ARCH_DIR.FEmitData.fns ++ ((LeanQbe.T.Examples.Kissat.Src.Config.fns ++ LeanQbe.T.Examples.Kissat.Src.PlainMode.fns).map fun fn => (fn.inline []).renorm))"
+    HINTS_EXPR="(LeanQbe.T.Examples.Kissat.Build.$ARCH_DIR.FEmitData.hints ++ LeanQbe.T.Examples.Kissat.Build.Oracle.$ARCH_DIR.PlainMode.hints)"
+    INL_DESC="inline-plan=fullPlan+PlainMode-oracle"
+  elif [ -f "$ROOT/LeanQbe/T/Examples/Kissat/Src/InlPolicy.lean" ]; then
     IMPORTS="$IMPORTS
 import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy"
     LAKE_EXTRA+=(LeanQbe.T.MainInline LeanQbe.T.Examples.Kissat.Src.InlPolicy)
-    FNS_EXPR="(($EXPR).optInlinePolicy LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy).fns"
-    INL_DESC="inline-policy=kissatInlPolicy"
+    FNS_EXPR="((LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.optInlinePolicy LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy).fns ++ LeanQbe.T.Examples.Kissat.Src.Config.fns ++ LeanQbe.T.Examples.Kissat.Src.PlainMode.fns)"
+    INL_DESC="inline-policy=kissatInlPolicy+PlainMode"
   else
     FNS_EXPR="($EXPR).fns"
     INL_DESC="inline-max=0"
   fi
-else
-  FNS_EXPR="($EXPR).fns"
-  INL_DESC="inline-max=0"
 fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/kissat-leanqbe-build.XXXXXX")"
@@ -566,6 +580,15 @@ else
 fi
 
 echo "== [2/3] emit $ARCH assembly for ${EXPR} ($INL_DESC)"
+if [ "$USE_CERT_HINTS" = 1 ]; then
+  COMPILE_STMT="let dirs ← match compileModule $ISA $LEGAL $TGT.frame.raBytes [] [] 0 fns $HINTS_EXPR with
+    | .ok (d, _) => pure d
+    | .error e => throw (IO.userError s!\"compileModule: {e}\")"
+else
+  COMPILE_STMT="let dirs ← match Driver.compileFns $TGT.toIsa $LEGAL fns with
+    | .ok d => pure d
+    | .error e => throw (IO.userError e)"
+fi
 cat >"$TMP/Emit.lean" <<LEAN
 import LeanQbe.T.Examples.Kissat.$LEAN_MOD
 import LeanQbe.T.Opt
@@ -577,9 +600,7 @@ $OPENS
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: <out.s>")
   let fns := $FNS_EXPR
-  let dirs ← match Driver.compileFns $TGT.toIsa $LEGAL fns with
-    | .ok d => pure d
-    | .error e => throw (IO.userError e)
+  $COMPILE_STMT
   IO.FS.writeFile out ($EMIT_ASM)
 LEAN
 if [ -n "${STAGE_LEAN_PATH:-}" ]; then
@@ -610,4 +631,4 @@ grep -v -e 'SFrame' "$TMP/cc.log" >&2 || true
 mkdir -p "$(dirname "$OUTPUT")"
 mv "$TMP/kissat-leanqbe" "$OUTPUT"
 echo "built $OUTPUT ($MODULE, $ARCH, $SAT_MODE, $INL_DESC)"
-echo "usage: $OUTPUT [--work-mb <MB>] [--fuel <N>] [-n|--no-model] <input.cnf | ->"
+echo "usage: $OUTPUT [--plain|--default] [--work-mb <MB>] [--fuel <N>] [-n|--no-model] <input.cnf | ->"

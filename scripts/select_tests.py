@@ -104,7 +104,7 @@ PROOF_LINE_RE = re.compile(
 )
 
 KISSAT_SUITE_FILES_RE = re.compile(
-    r"^LeanQbe/T/Examples/Kissat/(?:Solver|Plain|Core|Dimacs)[^/]*\.lean$"
+    r"^LeanQbe/T/Examples/Kissat/(?:Solver|Core|Dimacs)[^/]*\.lean$"
 )
 
 

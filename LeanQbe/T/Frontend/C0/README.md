@@ -257,7 +257,7 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 
 | Suite / Package | C0 Functions (`HEAD`) | `FrameCalc` Proofs (`check true`) | Notable C0 / `FrameCalc` Features Exercised |
 | :--- | :--- | :---: | :--- |
-| **[`Kissat`](../../Examples/Kissat/README.md) & `KissatPlain`** | `418` live (`41` mods, `19,213` fn-body LOC) + `59` Plain | `748` (`742`) | `144`-field `FullHdr` (`c0_header_record_bytes!`), `41`-array `ArrSet` (`fcarve`), `canonAddr`, `normIdx`, `foldPk` |
+| **[`Kissat`](../../Examples/Kissat/README.md)** | `462` live (`418` `Full` + `17` `Config` + `27` `PlainMode`) | `762` (`756`) | `144`-field `FullHdr` (`c0_header_record_bytes!`), `41`-array `ArrSet` (`fcarve`), `canonAddr`, `normIdx`, `foldPk` |
 | **`Vibesat`** | `438` host (`413` Kissat + `25` GF(2)/card/search) | `41` (`41`) | Wasm extern boundary (`vibesat_wasm_xorgauss`), `VXG1` & AMO-clique C0 verifiers |
 | **[`Cec`](../../Examples/Cec/README.md) family** | `39` core + `14` ArtBridge + `20` FD + `28` FD19 + `23` Witness + `24` BMC + `27` `IndInv` (`584` live host `CecHybrid`) | `109` (`109`) | `CecCtx` record view, hash-table strash loops (`floop`), `fcall`, AIGER 1.9 / `RMAP1` / inductive-invariant parsers |
 | **[`Bitblast`](../../../../bv_decide_qbe/README.md)** | `64` (`7` mods, `1,675` fn-body LOC) | `56` (`56`) | `22`-field `BVHdr` record view, `32`-opcode `BVP1` validator/bitblaster, modular `fcall` composition |

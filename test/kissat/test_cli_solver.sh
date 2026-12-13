@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Self-contained verification for bench/kissat/build_solver.sh and bench/kissat/kissat_cli.c.
 #
-# Builds Plain (certified SAT+UNSAT) and KissatFidelity (--allow-uncertified until Step-12
-# KissatFidelity certs land) on both x64 and arm64 (qemu-aarch64), verifying SAT/UNSAT/UNKNOWN
-# exit codes, DIMACS `v ... 0` models on sat_unit/sat_chain/multi-clause SAT canary,
+# Builds Plain (certified Kissat 4.0.4 --plain default) and KissatFidelity (default + --plain)
+# on x64 (and arm64 via qemu-aarch64 when aarch64-linux-gnu-gcc + sysroot are installed), verifying
+# SAT/UNSAT/UNKNOWN exit codes, DIMACS `v ... 0` models on sat_unit/sat_chain/multi-clause SAT canary,
 # `-n`/`--no-model`, stdin `-`, and guard-page safety. Also smoke-tests the certified
 # `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound_aligned`) on the same canary corpus.
 set -euo pipefail
@@ -62,14 +62,18 @@ echo "== [2/4] build Plain (certified) and KissatFidelity on x64 + arm64 =="
 if [ -z "${STAGE_LEAN_PATH:-}" ]; then
   if [ "${SKIP_BUILD:-0}" != "1" ]; then
     timeout "$BUILD_TIMEOUT" lake build --wfail \
-      LeanQbe.T.Examples.Kissat.Plain \
       LeanQbe.T.Examples.Kissat.Src.Full \
+      LeanQbe.T.Examples.Kissat.Src.PlainMode \
       LeanQbe.T.Examples.Kissat.Src.InlPolicy \
       LeanQbe.T.Opt LeanQbe.T.Driver LeanQbe.T.MainInline \
       LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
       LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign \
-      LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData LeanQbe.T.Amd64.AsmV2.ElfLower \
-      LeanQbe.T.Examples.Kissat.Build.Arm64.FEmitData LeanQbe.T.Arm64.AsmV2.ElfLower
+      LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData \
+      LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.PlainMode \
+      LeanQbe.T.Amd64.AsmV2.ElfLower \
+      LeanQbe.T.Examples.Kissat.Build.Arm64.FEmitData \
+      LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.PlainMode \
+      LeanQbe.T.Arm64.AsmV2.ElfLower
   fi
   STAGE_LEAN_PATH="$(timeout "$RUN_TIMEOUT" lake env printenv LEAN_PATH)"
   export STAGE_LEAN_PATH
@@ -237,7 +241,10 @@ targets = [
     ("Plain-x64", [f"{tmp}/kissat-plain-x64"]),
     ("Plain-arm64", ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-plain-arm64"]),
     ("KissatFidelity-x64", [f"{tmp}/kissat-fid-x64"]),
+    ("KissatFidelity-plain-x64", [f"{tmp}/kissat-fid-x64", "--plain"]),
     ("KissatFidelity-arm64", ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-fid-arm64"]),
+    ("KissatFidelity-plain-arm64",
+     ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-fid-arm64", "--plain"]),
     ("KissatFidelity-obj-x64", [f"{tmp}/kissat-fidobj-x64"]),
     ("KissatFidelity-obj-arm64",
      ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", f"{tmp}/kissat-fidobj-arm64"]),

@@ -12,3 +12,14 @@ LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.entry_bound
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.module_fnspec
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.solve_bytes_unsat_x64
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.unsat_correct
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.PlainOptions13Ok_def
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.plain_preset_13_options
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.SolveBytesCfgPostDual_def
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fullCfgEnv_def
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.plain_stack_bound
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.cfg_stack_bound
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.cfg_module_fnspec
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.solve_bytes_plain_x64
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.plain_unsat_correct
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.solve_bytes_cfg_plain_x64
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_plain_unsat

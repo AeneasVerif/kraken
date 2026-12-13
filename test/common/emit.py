@@ -38,10 +38,22 @@ ARCH_CFG: dict[str, dict[str, str]] = {
 def _render_template(arch: str, suite: str) -> str:
     c = ARCH_CFG[arch]
     hdr = f"import LeanQbe.T.{c['ns']}.Isa\nimport LeanQbe.T.{c['ns']}.{c['pr_mod']}\nset_option autoImplicit false\n"
-    if suite in ("kissat", "plain"):
-        mod = "LeanQbe.T.Examples.Kissat.Plain"
-        ns = "LeanQbe.T.Examples.Kissat.Plain"
-        fns = "plainFns"
+    if suite == "kissat":
+        mod = "LeanQbe.T.Examples.Kissat.Src.Full"
+        ns = "LeanQbe.T.Examples.Kissat.Src.Full"
+        fns = "kissatFns"
+        return (
+            f"import {mod}\nimport LeanQbe.T.Driver\n{hdr}\n"
+            f"open LeanQbe.T {ns} LeanQbe.T.{c['ns']}\n\n"
+            f"public def main (args : List String) : IO Unit := do\n"
+            f'  let outPath : System.FilePath := args.headD "/tmp/{suite}_{arch}.s"\n'
+            f"  let dirs ← IO.ofExcept (Driver.compileFns {c['isa']} {c['legal']} {fns})\n"
+            f"  IO.FS.writeFile outPath (Driver.emitAsm {c['pp_fn']} {fns} dirs)\n"
+        )
+    if suite == "plain":
+        mod = "LeanQbe.T.Examples.Kissat.Src.PlainMode"
+        ns = "LeanQbe.T.Examples.Kissat.Src.PlainMode"
+        fns = "kissatCfgFns"
         return (
             f"import {mod}\nimport LeanQbe.T.Driver\n{hdr}\n"
             f"open LeanQbe.T {ns} LeanQbe.T.{c['ns']}\n\n"
