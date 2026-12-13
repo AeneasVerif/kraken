@@ -61,7 +61,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 ⸩
 
 /-- Assembled 32-bit machine words for `bdmaFilterProg` (2 words). -/
-@[expose] def bdmaFilterWords : List (BitVec 32) := bioAssembleWords! bdmaFilterProg
+@[expose] noncomputable def bdmaFilterWords : List (BitVec 32) :=
+  bioAssembleWords! bdmaFilterProg
 
 /-- Predicate: `im` holds `bdmaFilterWords` at words `0..1`. -/
 @[expose] def bdmaFilterImemLoaded (im : Imem) : Prop :=
@@ -584,7 +585,7 @@ gutters `0x6000_0F00` (mem) / `0x4000_0F00` (peri), `disableFilterMem = false`, 
     disableFilterPeri := true }
 
 /-- Build a witness `BioSystem` with `bdmaFilterProg` loaded on Core 0 and `a0 = addr, a1 = val`. -/
-@[expose] def bdmaWitnessS0 (addr val : BitVec 32) : BioSystem :=
+@[expose] noncomputable def bdmaWitnessS0 (addr val : BitVec 32) : BioSystem :=
   let sInit := runTrace BioSystem.init
     [ .host (.loadImem 0 0#10 bdmaFilterWords)
     , .host (.configFilter bdmaWitnessFilter)

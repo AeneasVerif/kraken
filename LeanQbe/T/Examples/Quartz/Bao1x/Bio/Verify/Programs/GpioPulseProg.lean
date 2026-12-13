@@ -66,7 +66,8 @@ loop:
 ⸩
 
 /-- Assembled 32-bit machine words for `gpioPulseProg` starting at `0x00`. -/
-@[expose] def gpioPulseWords : List (BitVec 32) := bioAssembleWords! gpioPulseProg
+@[expose] noncomputable def gpioPulseWords : List (BitVec 32) :=
+  bioAssembleWords! gpioPulseProg
 
 /-- Expected GPIO output word on quantum index `q` (`0`-indexed):
 even quanta drive masked pins HIGH (`out₀ ||| mask`); odd quanta drive them LOW
@@ -850,7 +851,7 @@ theorem gpioPulseProg_n_quanta_spec (s0 : BioSystem) (cid : CoreId) (mask : BitV
 
 /-- Initial `BioSystem` for the concrete GPIO square-wave non-vacuity witness (`mask = 0x5`,
 unmasked background pins `0xF0`, `snapOut = true` on Core 0). -/
-@[expose] def gpioPulseWitnessS0 : BioSystem :=
+@[expose] noncomputable def gpioPulseWitnessS0 : BioSystem :=
   let sInit := runTrace BioSystem.init
     [ .host (.loadImem 0 0#10 gpioPulseWords)
     , .host (.setCoreCtrl 0b0001#4 0b0001#4)

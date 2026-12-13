@@ -76,8 +76,8 @@ abbrev bioClkId    : Reg := .x31
 /-- Assemble a `Kraken.RISCV.Program` (32-bit instructions, labels, and `.word 4` entries)
 starting at `baseAddr` into 32-bit words via `Kraken.RISCV.resolveInstr` and
 `Kraken.RISCV.encode32 .RV32`. -/
-@[expose] def bioAssembleWords (prog : Kraken.RISCV.Program) (baseAddr : BitVec 32 := 0#32) :
-    Option (List (BitVec 32)) := do
+@[expose] noncomputable def bioAssembleWords (prog : Kraken.RISCV.Program)
+    (baseAddr : BitVec 32 := 0#32) : Option (List (BitVec 32)) := do
   let lbls ← collectBioLabels baseAddr prog
   letI : Kraken.Labels := ⟨fun l => (lbls.find? (fun p => p.1 == l)).map Prod.snd⟩
   let rec go (pc : Int64) (acc : List (BitVec 32)) :
@@ -97,8 +97,8 @@ starting at `baseAddr` into 32-bit words via `Kraken.RISCV.resolveInstr` and
   go (Int64.ofBitVec (baseAddr.zeroExtend 64)) [] prog
 
 /-- Unwrap `bioAssembleWords`, defaulting to `[]` on error (use with `isSome` checks). -/
-@[expose] def bioAssembleWords! (prog : Kraken.RISCV.Program) (baseAddr : BitVec 32 := 0#32) :
-    List (BitVec 32) :=
+@[expose] noncomputable def bioAssembleWords! (prog : Kraken.RISCV.Program)
+    (baseAddr : BitVec 32 := 0#32) : List (BitVec 32) :=
   (bioAssembleWords prog baseAddr).getD []
 
 /-- Append one 32-bit word in little-endian byte order to a `ByteArray`. -/

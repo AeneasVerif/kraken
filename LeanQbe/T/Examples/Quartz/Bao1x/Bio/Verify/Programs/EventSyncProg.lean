@@ -69,10 +69,12 @@ computes `t0 := 1 <<< e`, and signals event bit `e` (`x28`). -/
 ⸩
 
 /-- Assembled 32-bit machine words for Core 0 (`eventSyncCore0Prog`, 4 words). -/
-@[expose] def eventSyncCore0Words : List (BitVec 32) := bioAssembleWords! eventSyncCore0Prog
+@[expose] noncomputable def eventSyncCore0Words : List (BitVec 32) :=
+  bioAssembleWords! eventSyncCore0Prog
 
 /-- Assembled 32-bit machine words for Core 1 (`eventSyncCore1Prog`, 6 words). -/
-@[expose] def eventSyncCore1Words : List (BitVec 32) := bioAssembleWords! eventSyncCore1Prog
+@[expose] noncomputable def eventSyncCore1Words : List (BitVec 32) :=
+  bioAssembleWords! eventSyncCore1Prog
 
 /-- Predicate: `im` holds `eventSyncCore0Words` at words `0..3`. -/
 @[expose] def eventSyncCore0ImemLoaded (im : Imem) : Prop :=
@@ -577,7 +579,7 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
 
 /-- Initial `BioSystem` for the concrete non-vacuity witness (`v = 0xCAFE_BABE`, `e = 7`,
 background sticky event bit `0` set). -/
-@[expose] def eventSyncWitnessS0 : BioSystem :=
+@[expose] noncomputable def eventSyncWitnessS0 : BioSystem :=
   let sInit := runTrace BioSystem.init
     [ .host (.loadImem 0 0#10 eventSyncCore0Words)
     , .host (.loadImem 1 0#10 eventSyncCore1Words)

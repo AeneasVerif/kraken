@@ -260,9 +260,9 @@ structure WordMem (n : Nat) where
 
 /-- Read the 32-bit word at word index `a` (`0#32` if never written). -/
 @[expose] def WordMem.readWord {n : Nat} (m : WordMem n) (a : BitVec n) : BitVec 32 :=
-  match m.entries.find? (fun p => p.1 == a) with
-  | some (_, v) => v
-  | none        => 0#32
+  match List.lookup a m.entries with
+  | some v => v
+  | none   => 0#32
 
 /-- Write full 32-bit word `v` at word index `a`. -/
 @[expose] def WordMem.writeWord {n : Nat} (m : WordMem n) (a : BitVec n) (v : BitVec 32) :
@@ -275,8 +275,8 @@ theorem WordMem.readWord_writeWord_same {n : Nat} (m : WordMem n) (a : BitVec n)
 
 theorem WordMem.readWord_writeWord_ne {n : Nat} (m : WordMem n) {a b : BitVec n}
     (hne : a ≠ b) (v : BitVec 32) : (m.writeWord a v).readWord b = m.readWord b := by
-  have hb : (a == b) = false := beq_false_of_ne hne
-  simp [WordMem.readWord, WordMem.writeWord, hb]
+  have hb : (b == a) = false := beq_false_of_ne hne.symm
+  simp only [WordMem.readWord, WordMem.writeWord, List.lookup, hb]
 
 /-- Merge `wdata` into `old` under a 4-bit byte-enable strobe `wstrb` (little-endian). -/
 @[expose] def mergeWordMask (old wdata : BitVec 32) (wstrb : BitVec 4) : BitVec 32 :=

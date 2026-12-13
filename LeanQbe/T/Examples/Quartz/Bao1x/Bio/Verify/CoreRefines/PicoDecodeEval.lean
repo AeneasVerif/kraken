@@ -152,7 +152,7 @@ theorem expandRvcMemEval_eq_picoExpandRvc (inp : ExpandRvcMemIn)
   · simp only [ite_self]
 
 /-- Pure Lean evaluator for `Decode.decodeStage1Fn` (`picorv32.v` lines 921-1090). -/
-@[expose] def decodeStage1Eval (m : BitVec 32) : DecodeStage1Out :=
+@[expose] noncomputable def decodeStage1Eval (m : BitVec 32) : DecodeStage1Out :=
   let q := m.extractLsb' 0 2
   let isCompr := q != 3#2
   let op := m.extractLsb' 0 7
@@ -336,7 +336,7 @@ theorem expandRvcMemEval_eq_picoExpandRvc (inp : ExpandRvcMemIn)
   BitVec.ofBool (!(anyFlow || anyMem || anyAi || anyAr))
 
 /-- Pure Lean evaluator for `Decode.stepDecodeFn` (`picorv32.v` lines 913-1222). -/
-@[expose] def stepDecodeEval (inp : StepDecodeIn) : StepDecodeOut :=
+@[expose] noncomputable def stepDecodeEval (inp : StepDecodeIn) : StepDecodeOut :=
   let rstn := inp.resetn != 0#1
   let d := inp.dec
   let fl := d.flow; let m := d.mem; let ai := d.aluImm; let ar := d.aluReg; let cl := d.cls
@@ -596,7 +596,7 @@ theorem evalQFns_stepDecodeFn (inp : StepDecodeIn) :
            , is_compare := 0#1 } }
 
 /-- Canonical `PicoDecState` immediately after Stage-1 decode of fetched word `m`. -/
-@[expose] def picoDecAfterS1 (m : BitVec 32) : PicoDecState :=
+@[expose] noncomputable def picoDecAfterS1 (m : BitVec 32) : PicoDecState :=
   (stepDecodeEval
     { resetn := 1#1, dec := zeroDecState, pcpi_insn := 0#32
     , mem_rdata_q := 0#32, mem_rdata_latched := m
@@ -604,7 +604,7 @@ theorem evalQFns_stepDecodeFn (inp : StepDecodeIn) :
 
 /-- Canonical `PicoDecState` immediately after Stage-2 decode of fetched word `m`
 (entering `cpu_state_ld_rs1`: all Stage-1, Stage-2, and `is_lui_auipc_jal` flags ready). -/
-@[expose] def picoDecAfterS2 (m : BitVec 32) : PicoDecState :=
+@[expose] noncomputable def picoDecAfterS2 (m : BitVec 32) : PicoDecState :=
   (stepDecodeEval
     { resetn := 1#1, dec := picoDecAfterS1 m, pcpi_insn := 0#32
     , mem_rdata_q := picoExpandRvc m, mem_rdata_latched := 0#32
@@ -612,7 +612,7 @@ theorem evalQFns_stepDecodeFn (inp : StepDecodeIn) :
 
 /-- Canonical `PicoDecState` after derived-class-flag propagation (entering `exec`/`ldmem`/`stmem`:
 all Stage-1, Stage-2, and derived class flags ready). -/
-@[expose] def picoDecodeAll (m : BitVec 32) : PicoDecState :=
+@[expose] noncomputable def picoDecodeAll (m : BitVec 32) : PicoDecState :=
   (stepDecodeEval
     { resetn := 1#1, dec := picoDecAfterS2 m, pcpi_insn := picoExpandRvc m
     , mem_rdata_q := picoExpandRvc m, mem_rdata_latched := 0#32

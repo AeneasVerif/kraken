@@ -270,7 +270,7 @@ private theorem perCoreGlue_proj_imemPins (st : PerCoreGlueState) (inp : PerCore
 
 /-- Pure Lean functional evaluation of `BioBdmaWiring.stepCoreSliceFn` (exact 1:1 match to the
 fabricated Quartz slice kernel, keeping `qPerCoreGlue.stepFn` opaque for zero `whnf` overhead). -/
-@[expose] def stepCoreSliceEval (inp : CoreSliceIn) : CoreSliceOut :=
+@[expose] noncomputable def stepCoreSliceEval (inp : CoreSliceIn) : CoreSliceOut :=
   let pcSt := inp.pcGlueSt
   let cSt := inp.coreSt
   let cMemValid := cSt.core.mem.mem_valid

@@ -42,7 +42,7 @@ and `decoded_rd = 0#5`; `some (Reg.ofBitVec5 decoded_rd)` otherwise). -/
 
 /-- Hardware instruction legality predicate: accepted either by the base decoder
 (`instr_trap = 0`) or by `picorv32_pcpi_fast_mul` (`decodeMulKind = some _`). -/
-@[expose] def picoIsLegal (m : BitVec 32) : Bool :=
+@[expose] noncomputable def picoIsLegal (m : BitVec 32) : Bool :=
   (instrTrapEval (picoDecodeAll m) == 0#1) ||
   (decodeMulKind (picoExpandRvc m)).isSome
 
