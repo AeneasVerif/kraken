@@ -75,7 +75,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
     · refine ⟨hkLt, rfl, rfl, hwf, (by simp [natRep]), (fun _ => rfl),
         (fun h => absurd h (by decide)), (fun _ ho => by cases ho),
         (by simp; omega), (by omega), hscrCap, hmaxLimb, (by dsimp only [resVal]; omega),
-        sep_cast hm (by simp [lcnfHeap, sep_emp])⟩
+        by fperm [lcnfHeap] hm⟩
     · intro res st' scrLimbs' objs' m1 hpr1 hrem1 hexRem1 hwf1 hrep1 hsm1 hbig1 hobjsWf1 hm1
       exact ⟨st', scrLimbs', objs', hpr1, hrem1, hexRem1, hwf1, hrep1, hsm1, hbig1, hobjsWf1, hm1⟩
   · rintro ⟨res, ⟨⟩⟩ m1 ⟨st', scrLimbs', objs', hpr1, hrem1, hexRem1, hwf1, hrep1, hsm1, hbig1,
@@ -87,7 +87,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
           (cell64 (rt + 33672#64) scr ⋆
             cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
             array64 scr scrLimbs' ⋆ R)) m1 := by
-      unfold bigNumRtInv at hm1; fperm hm1
+      fperm [bigNumRtInv] hm1
     rcases hcases with hlt63 | htwo
     · rcases hsm1 hlt63 with ⟨rfl, _⟩
       have hresEq : res = boxNat resVal := by
@@ -101,15 +101,6 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
         have hu : res >>> (1 : Nat) = BitVec.ofNat 64 resVal :=
           hresEq ▸ boxNat_ushr1 hlt63
         rw [hu, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hnil : lcnfHeap ([] : List LcnfObj) = lcnfHeap [] := by
-        rfl
-      have hm1_rt :
-          (rtC0Inv rt st' ⋆ lcnfHeap ([] : List LcnfObj) ⋆
-            (cell64 (rt + 33672#64) scr ⋆
-              cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-              array64 scr scrLimbs' ⋆ R)) m1 := by
-        rw [hnil]
-        exact hm1_sep
       have hdecLe : (natToDecimalBytes resVal).length ≤ 19 := by
         by_cases hz : resVal = 0
         · unfold natToDecimalBytes; rw [hz, ite_eq_left rfl]; simp
@@ -131,7 +122,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
         (Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _
           ⟨st', resVal, [], _,
             (by rw [NatInHeap, ite_eq_left hresAnd]; exact hushr),
-            (fun _ ho => by cases ho), hm1_rt, ?_⟩))
+            (fun _ ho => by cases ho), hm1_sep, ?_⟩))
       split
       · refine ⟨Or.inr hstrRem, fun s st2 m2 hs0 hs8 hpr2 hrem2 hcan2 hm2 => ?_⟩
         exact hk s st2 [] scrLimbs' m2 hs0 hs8 (hpr1b.trans hpr2) (Nat.le_trans hrem2 hrem1)
@@ -154,7 +145,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
         exact hr'.1
       have hlen2 : resObj.limbs.length = 2 := by
         rw [← mpzNatCanon_limbLen hresCan]; exact htwo
-      have hwc' : st'.workCap = st.workCap := preservesMeta_bn_workCap hpr1
+      have hwc' : st'.workCap = st.workCap := preservesMeta_workCap hpr1
       have hpr1b : st'.PreservesMeta st := by
         simpa [RtC0State.PreservesMeta, RtC0State.PreservesMeta] using hpr1
       refine loopRtEnv_le_factLoopEnv_of_mem (by decide) _ _ _ _ _ _
@@ -283,21 +274,9 @@ private theorem sep_of_bytes_append {a : BitVec 64} {bs1 bs2 : List UInt8}
 private theorem lcnfC0Rt_At_of_bytes64 (p : BitVec 64) (h : LcnfC0Rt) :
     LcnfC0Rt.At p h ((bytes64 (nvBnHdrWords h)).At (p + 33536#64)) := by
   have ha := array64_bytes (p + 33536#64) (nvBnHdrWords h) (by dsimp [nvBnHdrWords]; decide)
-  dsimp only [nvBnHdrWords] at ha
+  dsimp only [nvBnHdrWords] at ha ⊢
   simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at ha
-  unfold LcnfC0Rt.At; fperm ha
-
-private theorem smallPools_empty_emp (k : Nat) (hk : k ≤ rtNumClasses) :
-    smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) k = emp := by
-  induction k with
-  | zero => exact smallPoolsAt.eq_1 _ _
-  | succ k ih =>
-    rw [smallPoolsAt.eq_2, ih (Nat.le_of_succ_le hk), emp_sep]
-    have hget : (List.replicate rtNumClasses 0#64).getD k 0#64 = 0#64 := by
-      simp [List.getD, Nat.lt_of_succ_le hk]
-    rw [hget]
-    unfold smallPoolSlot
-    split <;> (ext m; simp [smallFreeList.eq_1])
+  fperm [LcnfC0Rt.At] ha
 
 private theorem largeFreeList_empty_emp : largeFreeList 0#64 [] = emp := by
   ext m
@@ -432,7 +411,7 @@ theorem loopRtMem_ok :
   have hsp :
       smallPoolsAt loopRtState.freeList loopRtState.smallPools rtNumClasses =
         emp :=
-    smallPools_empty_emp _ (Nat.le_refl _)
+    initSmallPools_emp rtNumClasses
   have hlf : largeFreeList loopRtState.hdr.s_large_free loopRtState.largeNodes = emp :=
     largeFreeList_empty_emp
   rw [hsp, hlf]
@@ -445,6 +424,7 @@ theorem loopRtMem_ok :
     cell64 (loopRtBase + 33672#64) loopScr ⋆
     cell64 (loopRtBase + 33680#64) (BitVec.ofNat 64 loopScrLimbs.length) ⋆
     array64 loopScr loopScrLimbs) loopRtMem
+  rw [show loopScrLimbs.length = loopScrCap from List.length_replicate]
   fperm h1
 
 theorem fact25_str_spec (Q : Post [i64]) (X : XPost)
@@ -493,6 +473,6 @@ theorem fact25_str_spec (Q : Post [i64]) (X : XPost)
   intro s st' objs' scrLimbs' m' hs0 hs8 hpr hrem dec sObj hcan hm'
   dsimp only [dec, sObj] at hcan hm'
   rw [fact25_dec, fact25Bytes_len] at hcan hm'
-  exact hk s st' objs' scrLimbs' m' hs0 hs8 hpr hrem hcan (sep_cast hm' (by simp [sep_emp]))
+  exact hk s st' objs' scrLimbs' m' hs0 hs8 hpr hrem hcan (by fperm hm')
 
 end LeanQbe.T.LeanLCNF

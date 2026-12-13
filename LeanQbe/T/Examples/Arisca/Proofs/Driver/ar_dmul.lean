@@ -62,8 +62,8 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hi : i.toNat < 16 := by bv_omega
-              have hip1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+              have hi : i.toNat < 16 := by wnf_omega
+              have hip1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
               refine wp_join_group (ts := []) (fun _ ml' => ∃ c' : List (BitVec 64),
                   c'.length = c0.length ∧ c'.drop 16 = c0.drop 16 ∧
                   (∀ σ4 : Nat → Bool, denseEval64 σ4 c' =
@@ -73,9 +73,9 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                 (fun _ _ ml' ⟨c', hc'len, hc'drop, hc'eval, hc'ml⟩ => by
                   sym =>
                     fsteps
-                    · tactic => bv_omega
+                    · tactic => wnf_omega
                     · tactic =>
-                        refine ⟨c', by bv_omega, hc'len, hc'drop, ?_, hc'ml⟩
+                        refine ⟨c', by wnf_omega, hc'len, hc'drop, ?_, hc'ml⟩
                         rw [hip1]; exact hc'eval)
                 (fun J1 hJ1 => by
                   sym =>
@@ -102,16 +102,16 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hj : j.toNat < 16 := by bv_omega
+                                have hj : j.toNat < 16 := by wnf_omega
                                 have h_ij_lt : (i ||| j).toNat < c_in.length := by
                                   have := bv32_or_lt_16 hi hj; omega
                                 have hai : i.toNat < a.length := by omega
                                 have hbj : j.toNat < b.length := by omega
                                 sym =>
                                   fsteps
-                                  · tactic => bv_omega
+                                  · tactic => wnf_omega
                                   · tactic =>
-                                      have hjp1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                                      have hjp1 : (j + 1).toNat = j.toNat + 1 := by wnf_omega
                                       have hij16 : (i ||| j).toNat < 16 := bv32_or_lt_16 hi hj
                                       let v := c_in.getD (i ||| j).toNat 0#64 +
                                         a.getD i.toNat 0#64 * b.getD j.toNat 0#64
@@ -132,13 +132,13 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                                           heval' σ4, hjp1, range_foldl_add_succ,
                                           BitVec.toNat_or, denseTerm64_or_mul, BitVec.mul_add,
                                           BitVec.add_assoc]
-                                      refine ⟨c_in.set (i ||| j).toNat v, by bv_omega,
+                                      refine ⟨c_in.set (i ||| j).toNat v, by wnf_omega,
                                         by simp [hlen'],
                                         by rw [List.drop_set_of_lt hij16, hdrop'], heval'', ?_⟩
                                       rw [hv_eq]
                                       framecalc
                             · tactic =>
-                                have heqj : j.toNat = 16 := by bv_omega
+                                have heqj : j.toNat = 16 := by wnf_omega
                                 rw [heqj] at heval'
                                 refine ⟨c_in, hlen', hdrop', fun σ4 => ?_, hml'⟩
                                 rw [heval' σ4, heval σ4,
@@ -155,7 +155,7 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                           cases denseMono σ4 i.toNat <;> rfl
                         rw [hterm0, BitVec.zero_mul, BitVec.add_zero])
           · tactic =>
-              have heqi : i.toNat = 16 := by bv_omega
+              have heqi : i.toNat = 16 := by wnf_omega
               rw [heqi] at heval
               exact hQ c ml hclen hcdrop heval hml
 

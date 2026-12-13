@@ -25,7 +25,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.HashMap
 
@@ -171,7 +170,7 @@ theorem c0_map_insert_fresh_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHas
               have hwf' := SlotsModelWf_insert_empty hwf hs_lt hnone hempty hno (v := val)
               refine hQ _ _ hwf' ?_
               rw [mapSlotArray_set_idx tbl slots _ idx (by rw [hwf.1]; exact hidx_lt)]
-              unfold slotCell mapOcc; dsimp only at *; rw [← hmul]; framecalc
+              unfold slotCell mapOcc; dsimp only at *; rw [← hmul]; fperm
         · sym =>
             fsteps
             all_goals ftactic => first
@@ -272,7 +271,7 @@ private theorem c0_map_rehash_free_post {live : AllocMap} {tbl p2 mPtr : BitVec 
       mapSlotArray p2 nslots ⋆ mapTail p2 (List.replicate rcap2 emptyMapSlot) bufCap2 ⋆ R) ml_f :=
   ⟨hswf_done, mapReallocLive_insert_erase_ne live bufCap2 hp2_ne htbl0,
     fun q hqt hqp => by rw [AllocMap.erase_ne _ hqt, AllocMap.insert_ne _ hqp],
-    by dsimp only [mapHdr, mapTail] at hm_free ⊢; framecalc⟩
+    by dsimp only [mapHdr, mapTail] at hm_free ⊢; fperm hm_free⟩
 
 /-- WP soundness proof for `c0_map_rehash`. -/
 theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
@@ -376,7 +375,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                         rw [Nat.mul_zero, Nat.sub_zero, show BitVec.ofNat 64 0 = 0#64 from rfl,
                           BitVec.add_zero, List.replicate_zero]
                         dsimp only [mapSlotArray, mapHdr, mapTail] at hm_buf ⊢
-                        framecalc using hm_buf
+                        fperm hm_buf
                       sym =>
                         fsteps_nogrp; all_goals ftactic => first
                           | (exfalso; exact hp2nz (‹p2 = 0›.trans bv64_0.symm)) | skip
@@ -417,7 +416,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                 | (rw [hi1_nat]; omega)
                                 | (rw [hi1_nat, List.replicate_succ', mapSlotArray_append_one,
                                     List.length_replicate, ← hmul_i, ← bytes_3cells_empty]
-                                   framecalc)
+                                   fperm)
                           · have hieq : i = rcap2 := by omega
                             subst i
                             sym =>
@@ -442,7 +441,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                       refine Or.inr ⟨rfl, c0MapRehash_ok_final hp2nz hr2_pow hr2_min
                                         hr2_ub (Nat.le_trans hr1_ge_new hr2_le_ge) hld_done
                                         hr2_ub_tgt h24le hp2_al hp2bb hnone hswf' hl_eq hoth ?_⟩
-                                      dsimp only [mapHdr, mapTail] at hm_f ⊢; framecalc
+                                      dsimp only [mapHdr, mapTail] at hm_f ⊢; fperm
                                 · intro Jf hJf
                                   by_cases htbl0 : tbl = 0#64
                                   · sym =>
@@ -618,7 +617,7 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                                 rw [AllocMap.insert_ne _ (Ne.symm hp2_ne)]
                                                 exact hl_tbl, by
                                                   dsimp only [mapHdr, mapTail] at hm_old_reg ⊢
-                                                  framecalc, fun ml_f hm_free => ?_⟩
+                                                  fperm hm_old_reg, fun ml_f hm_free => ?_⟩
                                               sym => fsteps; ftactic =>
                                                 exact hJf
                                                   ((AllocMap.insert live p2 bufCap2).erase tbl,
@@ -975,7 +974,7 @@ theorem c0_map_del_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec) :
         dsimp only [mapHdr, ns, mapTomb] at *
         rw [← bv64_mul24_ofNat_eq (k := idx) (by unfold mapMaxCap at hmax; omega),
             ← hsub_bv, bv64_2]
-        framecalc
+        fperm
 
 private theorem c0MapPut_ok {Fail : Prop} {h mPtr tbl0 tbl' key val : BitVec 64}
     {len' used' cap' bufCap' : Nat} {slots' : List C0MapSlot}
@@ -1049,7 +1048,7 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                   apply c0MapPut_ok hother'
                   refine c0MapPut_rehash_ok_pack ht'_nz hpow' hmin' hmax' hload' h24' hal'
                     hbb' (hwf'.2 ht'_nz) hswf'.1 hswf'' ?_
-                  dsimp only [mapHdr, mapTail] at *; rw [← hlen1_eq]; framecalc
+                  dsimp only [mapHdr, mapTail] at *; rw [← hlen1_eq]; fperm
       · intro Jt hJt
         by_cases hcz : cap = 0
         · sym =>
@@ -1173,7 +1172,7 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                           refine c0MapPut_tomb_pack htbl0 hpow hmin hmax hload h24c halign hbb
                             hwf.2 hswf.1 hwf' hrep2 ?_
                           dsimp only [mapHdr, mapOcc, C0MapSlot.toBytes, mapTail] at *
-                          rw [← hlen1, ← hft_mul, ← hmul, bv64_1]; framecalc
+                          rw [← hlen1, ← hft_mul, ← hmul, bv64_1]; fperm
                     · have hft_eq : st = s := by omega
                       by_cases hfit : (used + 1) * 4 ≤ cap * 3
                       · have hwf' := SlotsModelWf_insert_empty hswf hs_lt hnone_k hempty
@@ -1197,7 +1196,7 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
                             refine c0MapPut_slot_pack htbl0 hpow hmin hmax (by omega) hfit h24c
                               halign hbb hwf.2 hswf.1 hidx_lt hwf' ?_
                             dsimp only [mapHdr, mapOcc, C0MapSlot.toBytes, mapTail] at *
-                            rw [← hlen1, ← hused1, ← hmul, bv64_1]; framecalc
+                            rw [← hlen1, ← hused1, ← hmul, bv64_1]; fperm
                       · have hu4 := bv64_used1_mul4_eq hmax hused_lt
                         have hc3 := bv64_cap_mul3_eq hmax
                         clear hm_lp; rw [ite_eq_right hft]

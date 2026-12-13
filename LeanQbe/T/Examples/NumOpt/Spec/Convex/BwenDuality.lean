@@ -1098,6 +1098,245 @@ public theorem group_sgl_fenchel_ineq {k : Nat} {wG rhoG s t : Rat}
     rw [hr0]
     grind
 
+/-! ## 4. Unconditional Composite Dual-Gap Sphere & Sharp Residual/Primal Spheres -/
+
+/-- Exact rational `t → 0+` limit lemma: if `(1 - t) * A ≤ B` for every `t ∈ (0, 1]` with `0 ≤ A`,
+then `A ≤ B` (sharp factor with zero `sqrt` and zero Mathlib!). -/
+private theorem rat_le_of_one_sub_mul_le {A B : Rat} (hA : 0 ≤ A)
+    (ht : ∀ t : Rat, 0 < t → t ≤ 1 → (1 - t) * A ≤ B) : A ≤ B := by
+  by_cases hle : A ≤ B
+  · exact hle
+  · exfalso
+    have hδ : 0 < A - B := by grind
+    have hApos : 0 < A + 1 := by grind
+    let t0 : Rat := (A - B) / (2 * (A + 1))
+    let t : Rat := if t0 ≤ 1 then t0 else 1
+    have ht0pos : 0 < t0 := rat_div_pos hδ (by grind)
+    have htpos : 0 < t := by dsimp only [t]; split <;> grind
+    have htle1 : t ≤ 1 := by dsimp only [t]; split <;> grind
+    have htle0 : t ≤ t0 := by dsimp only [t]; split <;> grind
+    have hbound := ht t htpos htle1
+    have hmul : t * A ≤ t0 * A := Rat.mul_le_mul_of_nonneg_right htle0 hA
+    have ht0A : t0 * A < A - B := by
+      have hmul2 : t0 * (2 * (A + 1)) = A - B := by
+        dsimp only [t0]
+        have hne : 2 * (A + 1) ≠ 0 := by grind
+        grind
+      have hposDiff : 0 < t0 * (2 * (A + 1) - A) := rat_mul_pos ht0pos (by grind)
+      grind
+    grind
+
+/-- Exact convex combination quadratic identity for `normSq` of residuals `y - X ((1-t)a + t b)`. -/
+private theorem normSq_res_convex_comb {m n : Nat} (X : Fin m → Fin n → Rat) (y : RVec m)
+    (a b : RVec n) (t : Rat) :
+    let res := fun β : RVec n => vecSub y (fun i => finSum fun j => X i j * β j)
+    let z : RVec n := fun j => (1 - t) * a j + t * b j
+    normSq (res z) =
+      (1 - t) * normSq (res a) + t * normSq (res b) -
+      t * (1 - t) * normSq (vecSub (res b) (res a)) := by
+  intro res z
+  have hres : ∀ i : Fin m, res z i = (1 - t) * res a i + t * res b i := fun i => by
+    dsimp only [res, z, vecSub]
+    have h1 : finSum (fun j => X i j * ((1 - t) * a j + t * b j)) =
+        (1 - t) * finSum (fun j => X i j * a j) + t * finSum (fun j => X i j * b j) := by
+      rw [← finSum_mul_left, ← finSum_mul_left, ← finSum_add]
+      exact finSum_congr fun j => by grind
+    rw [h1]; grind
+  unfold normSq ratSq vecSub
+  rw [← finSum_mul_left, ← finSum_mul_left, ← finSum_mul_left, ← finSum_add, ← finSum_sub]
+  refine finSum_congr fun i => ?_
+  rw [hres i]; grind
+
+/-- **Unconditional Composite Dual-Gap Sphere (`<= std3`):**
+Regularizer-agnostic `1`-strong-concavity dual sphere for ANY composite problem
+`P(β) = ½‖y - Xβ‖₂² + Ω(β)` (subsuming `BWEN`, `ELITIST_L12`, AND `GROUP_SGL`!).
+Whenever `⟨Xᵀθ, β⟩ ≤ Ω(β) + C` (Fenchel–Young),
+`½‖(y - Xβ) - θ‖₂² ≤ (½‖y - Xβ‖₂² + Ω(β)) - (⟨y, θ⟩ - ½‖θ‖₂² - C)`. -/
+public theorem composite_dual_gap_sphere {m n : Nat} (X : Fin m → Fin n → Rat) (y : RVec m)
+    (Ω : RVec n → Rat) (β : RVec n) (θ : RVec m) (C : Rat)
+    (hfy : finSum (fun j => β j * dot (fun i => X i j) θ) ≤ Ω β + C) :
+    let res := vecSub y (fun i => finSum fun j => X i j * β j)
+    (1 / 2) * normSq (vecSub res θ) ≤
+      ((1 / 2) * normSq res + Ω β) - (dot y θ - (1 / 2) * normSq θ - C) := by
+  intro res
+  have hadj : dot (fun i => finSum fun j => X i j * β j) θ =
+      finSum (fun j => β j * dot (fun i => X i j) θ) := by
+    unfold dot
+    have h1 : finSum (fun i => finSum (fun j => X i j * β j) * θ i) =
+        finSum (fun i => finSum (fun j => X i j * β j * θ i)) := by
+      refine finSum_congr fun i => ?_
+      rw [show finSum (fun j => X i j * β j) * θ i = θ i * finSum (fun j => X i j * β j) by grind,
+        ← finSum_mul_left]
+      exact finSum_congr fun j => by grind
+    rw [h1, finSum_swap]
+    refine finSum_congr fun j => ?_
+    rw [← finSum_mul_left]
+    exact finSum_congr fun i => by grind
+  have hdot : dot res θ = dot y θ - dot (fun i => finSum fun j => X i j * β j) θ := by
+    dsimp only [res]; unfold dot vecSub; rw [← finSum_sub]; exact finSum_congr fun i => by grind
+  have hns : normSq (vecSub res θ) = normSq res - 2 * dot res θ + normSq θ := by
+    unfold normSq dot vecSub ratSq
+    have h1 : finSum (fun i => (res i - θ i) * (res i - θ i)) =
+        finSum (fun i => res i * res i + ((-2) * (res i * θ i) + θ i * θ i)) :=
+      finSum_congr fun i => by grind
+    rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
+  grind
+
+/-- **Unconditional Composite Universal Dual Sphere (`<= std3`):**
+For ANY composite problem `(X, y, Feas, Ω)` (`BWEN`, `ELITIST_L12`, OR `GROUP_SGL`), ANY global
+minimizer `β*`, ANY feasible `β`, and ANY dual `θ` with conjugate bound `C` satisfying
+`⟨Xᵀθ, β*⟩ ≤ Ω(β*) + C` and dual gap `P(β) - D(θ) ≤ gap`, the optimal dual `θ* = y - Xβ*`
+lies inside the exact Gap-Safe screening sphere `‖θ* - θ‖₂² ≤ 2 * gap`! -/
+public theorem composite_universal_dual_sphere {m n : Nat} (X : Fin m → Fin n → Rat) (y : RVec m)
+    (Feas : RVec n → Prop) (Ω : RVec n → Rat)
+    {βstar β : RVec n} {θ : RVec m} {C gap : Rat}
+    (hβ : Feas β)
+    (hmin : ∀ γ, Feas γ →
+      (1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) + Ω βstar ≤
+      (1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * γ j)) + Ω γ)
+    (hfyStar : finSum (fun j => βstar j * dot (fun i => X i j) θ) ≤ Ω βstar + C)
+    (hgap : ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * β j)) + Ω β) -
+      (dot y θ - (1 / 2) * normSq θ - C) ≤ gap) :
+    normSq (vecSub (vecSub y (fun i => finSum fun j => X i j * βstar j)) θ) ≤ 2 * gap := by
+  have hsph := composite_dual_gap_sphere X y Ω βstar θ C hfyStar
+  have hle := hmin β hβ
+  grind
+
+/-- **Unconditional Composite Residual & Strongly-Convex Primal Sphere (`<= std3`):**
+For ANY convex feasible set `Feas`, ANY `ρMin`-strongly-convex regularizer `Ω` (`ρMin ≥ 0`,
+including `ρMin = 0` for pure convex `BWEN` / `ELITIST_L12` / `GROUP_SGL`!), ANY global minimizer
+`β*`, and ANY feasible `β` with `obj β - obj β* ≤ gap`:
+`‖r(β) - r(β*)‖₂² + ρMin * ‖β - β*‖₂² ≤ 2 * gap`!
+In particular, BOTH `‖r(β) - r(β*)‖₂² ≤ 2 * gap` (unconditionally for ALL `ρMin ≥ 0`!) AND
+`ρMin * ‖β - β*‖₂² ≤ 2 * gap` hold simultaneously! -/
+public theorem composite_residual_and_primal_sphere {m n : Nat}
+    (X : Fin m → Fin n → Rat) (y : RVec m)
+    (Feas : RVec n → Prop) (Ω : RVec n → Rat) {ρMin gap : Rat}
+    {βstar β : RVec n}
+    (hρ : 0 ≤ ρMin)
+    (hconvFeas : ∀ t : Rat, 0 < t → t ≤ 1 → Feas (fun j => (1 - t) * βstar j + t * β j))
+    (hconvΩ : ∀ t : Rat, 0 < t → t ≤ 1 →
+      Ω (fun j => (1 - t) * βstar j + t * β j) ≤
+        (1 - t) * Ω βstar + t * Ω β - (ρMin / 2) * t * (1 - t) * normSq (vecSub β βstar))
+    (hmin : ∀ γ, Feas γ →
+      (1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) + Ω βstar ≤
+      (1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * γ j)) + Ω γ)
+    (hgap : ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * β j)) + Ω β) -
+      ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) + Ω βstar) ≤
+        gap) :
+    let res := fun γ : RVec n => vecSub y (fun i => finSum fun j => X i j * γ j)
+    normSq (vecSub (res β) (res βstar)) + ρMin * normSq (vecSub β βstar) ≤ 2 * gap := by
+  intro res
+  have hAnn : 0 ≤ normSq (vecSub (res β) (res βstar)) + ρMin * normSq (vecSub β βstar) := by
+    have h1 := normSq_nonneg (vecSub (res β) (res βstar))
+    have h2 := Rat.mul_nonneg hρ (normSq_nonneg (vecSub β βstar))
+    grind
+  refine rat_le_of_one_sub_mul_le hAnn fun t ht0 ht1 => ?_
+  let z : RVec n := fun j => (1 - t) * βstar j + t * β j
+  have hopt := hmin z (hconvFeas t ht0 ht1)
+  have hres := normSq_res_convex_comb X y βstar β t
+  have hΩ := hconvΩ t ht0 ht1
+  have hmul : t * ((1 - t) * (normSq (vecSub (res β) (res βstar)) +
+      ρMin * normSq (vecSub β βstar))) ≤ t * (2 * gap) := by
+    dsimp only [res, z] at hopt hres hΩ ⊢
+    rw [hres] at hopt
+    have hmul_gap : t * (2 * gap) =
+        2 * (t * (((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * β j)) + Ω β) -
+          ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) + Ω βstar))) +
+        2 * t * (gap -
+          (((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * β j)) + Ω β) -
+          ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) +
+            Ω βstar))) := by
+      grind
+    have hnonneg : 0 ≤ 2 * t * (gap -
+        (((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * β j)) + Ω β) -
+         ((1 / 2) * normSq (vecSub y (fun i => finSum fun j => X i j * βstar j)) + Ω βstar))) :=
+      Rat.mul_nonneg (by grind) (by grind)
+    grind
+  have hpos : 0 < t := ht0
+  by_cases hle : (1 - t) * (normSq (vecSub (res β) (res βstar)) +
+      ρMin * normSq (vecSub β βstar)) ≤ 2 * gap
+  · exact hle
+  · exfalso
+    have hgt : 0 < (1 - t) * (normSq (vecSub (res β) (res βstar)) +
+        ρMin * normSq (vecSub β βstar)) - 2 * gap := by grind
+    have := rat_mul_pos hpos hgt
+    grind
+
+/-- Exact convex combination inequality for `posPart` / `negPart` (`lp + ln ≥ 0`). -/
+private theorem asym_l1_convex_rat {lp ln a b t : Rat} (hlam : 0 ≤ lp + ln)
+    (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+    let z := (1 - t) * a + t * b
+    lp * ratPosPart z + ln * ratNegPart z ≤
+      (1 - t) * (lp * ratPosPart a + ln * ratNegPart a) +
+      t * (lp * ratPosPart b + ln * ratNegPart b) := by
+  intro z
+  have hpart : ∀ x : Rat,
+      lp * ratPosPart x + ln * ratNegPart x =
+        ((lp - ln) / 2) * x + ((lp + ln) / 2) * x.abs := fun x => by
+    unfold ratPosPart ratNegPart
+    rw [rat_abs_eq]
+    by_cases hx : 0 ≤ x
+    · by_cases hx0 : x ≤ 0
+      · have : x = 0 := by grind
+        subst this; simp
+      · simp [hx, hx0]; grind
+    · have hxle : x ≤ 0 := by grind
+      simp [hx, hxle]; grind
+  rw [hpart z, hpart a, hpart b]
+  have h1mt : 0 ≤ 1 - t := by grind
+  have htri : ((1 - t) * a + t * b).abs ≤ (1 - t) * a.abs + t * b.abs := by
+    have ha : (1 - t) * a ≤ (1 - t) * a.abs := Rat.mul_le_mul_of_nonneg_left (rat_le_abs a) h1mt
+    have hb : t * b ≤ t * b.abs := Rat.mul_le_mul_of_nonneg_left (rat_le_abs b) ht0
+    have hna : -((1 - t) * a) ≤ (1 - t) * a.abs := by
+      have := Rat.mul_le_mul_of_nonneg_left (by rw [rat_abs_eq]; split <;> grind : -a ≤ a.abs) h1mt
+      grind
+    have hnb : -(t * b) ≤ t * b.abs := by
+      have := Rat.mul_le_mul_of_nonneg_left (by rw [rat_abs_eq]; split <;> grind : -b ≤ b.abs) ht0
+      grind
+    rw [rat_abs_eq]; split <;> grind
+  have hcoeff : 0 ≤ (lp + ln) / 2 := rat_div_nonneg hlam (by decide)
+  have hm := Rat.mul_le_mul_of_nonneg_left htri hcoeff
+  dsimp only [z]; grind
+
+/-- **Sharp Simultaneous Residual & Primal Distance Sphere for `BwenProblem` (`<= std3`):**
+For ANY `BwenProblem`, global minimizer `β*`, box-feasible `β`, and `ρMin ≥ 0`
+(`∀ j, ρMin ≤ P.rho j`):
+`‖res(β) - res(β*)‖₂² + ρMin * ‖β - β*‖₂² ≤ 2 * (P.obj β - P.obj β*)` (hence `≤ 2 * gap`!). -/
+public theorem BwenProblem.residual_and_primal_dist_sq_le {m n : Nat} (P : BwenProblem m n)
+    {βstar β : RVec n} {ρMin gap : Rat}
+    (hstar : P.BoxFeas βstar)
+    (hmin : ∀ γ, P.BoxFeas γ → P.obj βstar ≤ P.obj γ)
+    (hβ : P.BoxFeas β)
+    (hρ : 0 ≤ ρMin) (hρLo : ∀ j : Fin n, ρMin ≤ P.rho j)
+    (hgap : P.obj β - P.obj βstar ≤ gap) :
+    normSq (vecSub (P.res β) (P.res βstar)) + ρMin * normSq (vecSub β βstar) ≤ 2 * gap := by
+  refine composite_residual_and_primal_sphere P.X P.y P.BoxFeas
+    (fun γ => finSum fun j => P.penCoord j (γ j)) hρ ?_ ?_ hmin hgap
+  · intro t ht0 ht1 j
+    have hs := hstar j; have hb := hβ j; have h1mt : 0 ≤ 1 - t := by grind
+    have hlo1 := Rat.mul_le_mul_of_nonneg_left hs.1 h1mt
+    have hlo2 := Rat.mul_le_mul_of_nonneg_left hb.1 (Rat.le_of_lt ht0)
+    have hhi1 := Rat.mul_le_mul_of_nonneg_left hs.2 h1mt
+    have hhi2 := Rat.mul_le_mul_of_nonneg_left hb.2 (Rat.le_of_lt ht0)
+    grind
+  · intro t ht0 ht1
+    unfold normSq vecSub
+    rw [← finSum_mul_left, ← finSum_mul_left, ← finSum_mul_left, ← finSum_add, ← finSum_sub]
+    refine finSum_le fun j => ?_
+    unfold penCoord
+    have hl1 := asym_l1_convex_rat (P.hlam j) (Rat.le_of_lt ht0) ht1 (a := βstar j) (b := β j)
+    have hsq : ratSq ((1 - t) * βstar j + t * β j) =
+        (1 - t) * ratSq (βstar j) + t * ratSq (β j) -
+        t * (1 - t) * ratSq (β j - βstar j) := by unfold ratSq; grind
+    have hrho_le : (ρMin / 2) * (t * (1 - t) * ratSq (β j - βstar j)) ≤
+        (P.rho j / 2) * (t * (1 - t) * ratSq (β j - βstar j)) := by
+      have hnn : 0 ≤ t * (1 - t) * ratSq (β j - βstar j) :=
+        Rat.mul_nonneg (Rat.mul_nonneg (Rat.le_of_lt ht0) (by grind)) (ratSq_nonneg _)
+      have hd : ρMin / 2 ≤ P.rho j / 2 := by have := hρLo j; grind
+      exact Rat.mul_le_mul_of_nonneg_right hd hnn
+    rw [hsq]; grind
+
 end
 
 end LeanQbe.T.Examples.NumOpt.Spec

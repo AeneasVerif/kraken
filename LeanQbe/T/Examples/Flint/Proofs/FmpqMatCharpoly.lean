@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Flint.Src.FmpqMat
 public import LeanQbe.T.Examples.Flint.Spec.FmpqMatFull
+public import LeanQbe.T.Examples.Flint.Spec.CaDeps
 public import LeanQbe.T.Examples.Flint.Proofs.MatrixCharpolyMath
 public import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatBrOom
@@ -21,6 +22,8 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
@@ -1837,7 +1840,7 @@ private theorem fmpq_mat_charpoly_oom7_mem {ctx pool arena cp oldHd : BitVec 64}
       MemDom ar1.retired ⋆ WithDom (FmpqPolyBufAt cp oldLen oldHd ws1) dCp1 ⋆
       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ P) m7) :
     storeOk m7 i64 (arena + 8#64) ∧
-    (FlintPolyCtxAt ctx st ar1 ⋆ WithDom (FmpqPolySlot cp) dCp1 ⋆ P)
+    (FlintPolyCtxPtrs ctx pool arena st ar1 ⋆ WithDom (FmpqPolySlot cp) dCp1 ⋆ P)
       (storeMem m7 i64 (arena + 8#64) (BitVec.ofNat 64 ar1.top)) := by
   have htop8 : ar1.top + d1 + d2 + d3 + d4 + d5 + d6 + d7 < 2 ^ 58 := by
     have := hwf8.1; have := hwf8.2.1; rw [h7, h6, h5, h4, h3, h2, h1] at *
@@ -1871,7 +1874,7 @@ private theorem fmpq_mat_charpoly_oom7_mem {ctx pool arena cp oldHd : BitVec 64}
     (by framecalc using hmRel :
       (WithDom (FmpqPolyBufAt cp oldLen oldHd ws1) dCp1 ⋆ _)
         (storeMem m7 i64 (arena + 8#64) (BitVec.ofNat 64 ar1.top)))
-  have hCtx := flintPolyCtx_repack
+  have hCtx := fm_ctxPtrs_pack
     (m := storeMem m7 i64 (arena + 8#64) (BitVec.ofNat 64 ar1.top)) (by framecalc using hSlot)
   exact ⟨hokRel, by framecalc using hCtx⟩
 
@@ -1927,10 +1930,11 @@ private theorem fmpq_mat_charpoly_post_fl_wp {Γ : Env}
     (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dCp' : BitVec 64 → Prop)
       (m' : Mem 64), (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' →
       ar'.Wf → ar.Extends ar' → ar.Conserves ar' dCp dCp' →
-      (rc = 1#64 → (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (FmpqPolyAt st' cp (charpoly M)) dCp' ⋆
-        FmpqMatAt st' mat M ⋆ R) m' → Q (1#64, ()) m') ∧
-      (rc = 0#64 → (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (FmpqPolySlot cp) dCp' ⋆
-        FmpqMatAt st' mat M ⋆ R) m' → Q (0#64, ()) m')) :
+      (rc = 1#64 → (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+        WithDom (FmpqPolyAt st' cp (charpoly M)) dCp' ⋆ FmpqMatAt st' mat M ⋆ R) m' →
+          Q (1#64, ()) m') ∧
+      (rc = 0#64 → (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+        WithDom (FmpqPolySlot cp) dCp' ⋆ FmpqMatAt st' mat M ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X
       (charpolyLcmExpr pool arena (BitVec.ofNat 64 ar1.top) cArr M.rows
         (charpolyScaleTailExpr pool arena (BitVec.ofNat 64 ar1.top) cp cArr M.rows)) mFL := by
@@ -1996,7 +2000,7 @@ private theorem fmpq_mat_charpoly_post_fl_wp {Γ : Env}
         obtain ⟨hokRel, hmRel⟩ := fmpq_mat_charpoly_release7_mats
           (arena := arena) (dCur := dA) (dNxt := dB) (m := mC) hwf8
           h1 h2 h3 h4 h5 h6 h7 hp1 hp2 hp3 hp4 hp5 hp6 hp7 hSw (by framecalc using hD7)
-        have hCtxC := flintPolyCtx_repack
+        have hCtxC := fm_ctxPtrs_pack
           (m := storeMem mC i64 (arena + 8#64) (BitVec.ofNat 64 ar1.top)) (by framecalc using hmRel)
         wp_unfold; refine ⟨hokRel, ?_⟩
         exact (hQ 1#64 stC ar1 dCp1 _ (Or.inr rfl) hwfC hExt0C har1Wf hExtAr1 hCons1).1 rfl
@@ -2010,27 +2014,33 @@ private theorem fmpq_mat_charpoly_post_fl_wp {Γ : Env}
         exact hOomMats stC mC hwfC hExt0C (by framecalc using h3))
     (by framecalc using hMatL)
 
-/-- Exact Faddeev-LeVerrier characteristic polynomial WP soundness (`fmpq_mat_charpoly`). -/
-theorem fmpq_mat_charpoly_wp (Γ : Env)
+private theorem fmpq_mat_charpoly_ptrs_wp (Γ : Env)
     (hAlloc : Γ.Has "fmpq_mat_arena_alloc" fmpqMatArenaAllocSpec)
     (hFit : Γ.Has "fmpq_mat_poly_fit_length" fmpqMatPolyFitLengthSpec)
     (hCanon : Γ.Has "fmpq_mat_poly_canonicalise" fmpqMatPolyCanonicaliseSpec)
     (hMatSet : Γ.Has "fmpq_mat_set" fmpqMatSetSpec)
     (hMatMul : Γ.Has "fmpq_mat_mul" fmpqMatMulPtrsSpec)
     (hMatTrace : Γ.Has "fmpq_mat_trace" fmpqMatTracePtrsSpec)
-    (hFromI64 : Γ.Has "bi_from_i64" biFromI64OomSpec)
-    (hNeg : Γ.Has "bi_neg" biNegOomSpec)
-    (hMul : Γ.Has "bi_mul" biMulOomSpec)
-    (hDivMod : Γ.Has "bi_divmod" biDivModOomSpec)
-    (hGcd : Γ.Has "bi_gcd" biGcdOomSpec)
-    (hBrAdd : Γ.Has "br_add" brAddOomAliasSpec)
-    (hBrMul : Γ.Has "br_mul" brMulOomAliasSpec) :
-    ∀ xs m Q X, fmpqMatCharpolySpec xs m Q X → Func.wp Γ fmpq_mat_charpoly.body xs m Q X := by
-  rintro ⟨ctx, cp, mat, ⟨⟩⟩ m Q X ⟨st, ar, M, dCp, R, hwf, harWf, hsq, hm, hQ⟩
-  obtain ⟨pool, arena, hmP⟩ := fm_ctxAt_to_ptrs
-    (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
+    (hFromI64 : Γ.Has "bi_from_i64" biFromI64OomSpec) (hNeg : Γ.Has "bi_neg" biNegOomSpec)
+    (hMul : Γ.Has "bi_mul" biMulOomSpec) (hDivMod : Γ.Has "bi_divmod" biDivModOomSpec)
+    (hGcd : Γ.Has "bi_gcd" biGcdOomSpec) (hBrAdd : Γ.Has "br_add" brAddOomAliasSpec)
+    (hBrMul : Γ.Has "br_mul" brMulOomAliasSpec)
+    {ctx cp mat pool arena : BitVec 64} {st : PoolState} {ar : ArenaState}
+    {M : FmpqMat} {dCp : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost} (hwf : st.Wf) (harWf : ar.Wf) (hsq : M.rows = M.cols)
+    (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ WithDom (FmpqPolySlot cp) dCp ⋆
+      FmpqMatAt st mat M ⋆ R) m)
+    (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dCp' : BitVec 64 → Prop)
+      (m' : Mem 64), (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' →
+      ar'.Wf → ar.Extends ar' → ar.Conserves ar' dCp dCp' →
+      (rc = 1#64 → (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+        WithDom (FmpqPolyAt st' cp (charpoly M)) dCp' ⋆ FmpqMatAt st' mat M ⋆ R) m' →
+          Q (1#64, ()) m') ∧
+      (rc = 0#64 → (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+        WithDom (FmpqPolySlot cp) dCp' ⋆ FmpqMatAt st' mat M ⋆ R) m' → Q (0#64, ()) m')) :
+    Func.wp Γ fmpq_mat_charpoly.body (ctx, cp, mat, ()) m Q X := by
   have hmCtx0 := fm_ctxPtrs_unpack
-    (by framecalc using hmP : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ _) m)
+    (by framecalc using hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ _) m)
   obtain ⟨oldLen0, oldHd0, oldWs0, hmBuf0⟩ := fm_fmpqPolySlot_withDom_to_buf
     (by framecalc using hmCtx0 : (WithDom (FmpqPolySlot cp) dCp ⋆ _) m)
   obtain ⟨eMat, hMwf, hltM, hmM⟩ := fmpqMatAt_unpack
@@ -2069,7 +2079,7 @@ theorem fmpq_mat_charpoly_wp (Γ : Env)
         (by omega : 1 ≤ ws1.length)
         (by framecalc using hmF : (WithDom (FmpqPolyBufAt cp oldLen0 oldHd0 ws1) dCp1 ⋆ _) mF)
       rw [← charpoly_zero_rows h0] at hAt1
-      have hCtx1 := flintPolyCtx_repack
+      have hCtx1 := fm_ctxPtrs_pack
         (m := storeMem (storeMem (storeMem mF i64 (cPtr + (0 : BitVec 64) * 8#64) 3#64)
           i64 (cp + 8#64) 3#64) i64 (cp + 16#64) 1#64) (by framecalc using hAt1)
       wp_unfold; refine ⟨cPtr, hldC0, hok0, hokD, hokL, ?_⟩
@@ -2079,7 +2089,7 @@ theorem fmpq_mat_charpoly_wp (Γ : Env)
     · have hSlot := withDom_mono_pred
         (fun _ h => fm_fmpqPolySlotCap_to_slot (fm_fmpqPolyBufAt_to_slotCap h))
         (by framecalc using hmF : (WithDom (FmpqPolyBufAt cp oldLen0 oldHd0 ws1) dCp1 ⋆ _) mF)
-      have hCtx1 := flintPolyCtx_repack (m := mF) (by framecalc using hSlot)
+      have hCtx1 := fm_ctxPtrs_pack (m := mF) (by framecalc using hSlot)
       exact (hQ 0#64 st ar1 dCp1 mF (Or.inl rfl) hwf (PoolState.Extends.refl st) har1Wf
         hExtAr1 hCons1).2 rfl (by framecalc using hCtx1)
     have hnLe : M.rows ≤ 0x00FFFFFF := by rw [hnNat] at hnSmall; exact hnSmall
@@ -2175,42 +2185,35 @@ theorem fmpq_mat_charpoly_wp (Γ : Env)
     fbranch h5n h5nn; · exact hJoom () m7 rfl
     fbranch h6n h6nn; · exact hJoom () m7 rfl
     fbranch h7n h7nn; · exact hJoom () m7 rfl
-    obtain ⟨hd1Eq, hmCurEq⟩ := hd1Nz h1nn
-    obtain ⟨hd2Eq, hmNxtEq0⟩ := hd2Nz h2nn
-    obtain ⟨hd3Eq, heCurEq0⟩ := hd3Nz h3nn
-    obtain ⟨hd4Eq, heNxtEq0⟩ := hd4Nz h4nn
-    obtain ⟨hd5Eq, hcArrEq0⟩ := hd5Nz h5nn
-    obtain ⟨hd6Eq, htrEq0⟩ := hd6Nz h6nn
-    obtain ⟨hd7Eq, hnegEq0⟩ := hd7Nz h7nn
-    subst hd1Eq; subst hd2Eq; subst hd3Eq; subst hd4Eq; subst hd5Eq; subst hd6Eq; subst hd7Eq
+    obtain ⟨rfl, hmCurEq⟩ := hd1Nz h1nn; obtain ⟨rfl, hmNxtEq0⟩ := hd2Nz h2nn
+    obtain ⟨rfl, heCurEq0⟩ := hd3Nz h3nn; obtain ⟨rfl, heNxtEq0⟩ := hd4Nz h4nn
+    obtain ⟨rfl, hcArrEq0⟩ := hd5Nz h5nn; obtain ⟨rfl, htrEq0⟩ := hd6Nz h6nn
+    obtain ⟨rfl, hnegEq0⟩ := hd7Nz h7nn
     have hmNxtEq : mNxt0 = ar1.bufPtr + BitVec.ofNat 64 (ar1.top + 24) := by
       rw [hmNxtEq0, har2Eq]; rfl
     have heCurEq : eCur0 = ar1.bufPtr + BitVec.ofNat 64 (ar1.top + 24 + 24) := by
       rw [heCurEq0, har3Eq, har2Eq]; simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
     have heNxtEq : eNxt0 =
       ar1.bufPtr + BitVec.ofNat 64 (ar1.top + 24 + 24 + 16 * (M.rows * M.rows)) := by
-      rw [heNxtEq0, har4Eq, har3Eq, har2Eq];
+      rw [heNxtEq0, har4Eq, har3Eq, har2Eq]
       simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
     have hcArrEq : cArr = ar1.bufPtr + BitVec.ofNat 64
         (ar1.top + 24 + 24 + 16 * (M.rows * M.rows) + 16 * (M.rows * M.rows)) := by
-      rw [hcArrEq0, har5Eq, har4Eq, har3Eq, har2Eq];
+      rw [hcArrEq0, har5Eq, har4Eq, har3Eq, har2Eq]
       simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
     have htrEq : tr = ar1.bufPtr + BitVec.ofNat 64
-        (ar1.top + 24 + 24 + 16 * (M.rows * M.rows) + 16 * (M.rows * M.rows) + 16 * (M.rows + 1)) :=
-          by
-      rw [htrEq0, har6Eq, har5Eq, har4Eq, har3Eq, har2Eq];
+        (ar1.top + 24 + 24 + 16 * (M.rows * M.rows) + 16 * (M.rows * M.rows) +
+          16 * (M.rows + 1)) := by
+      rw [htrEq0, har6Eq, har5Eq, har4Eq, har3Eq, har2Eq]
       simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
     have hnegEq : negInvK = ar1.bufPtr + BitVec.ofNat 64
-        (ar1.top + 24 + 24 + 16 * (M.rows * M.rows) + 16 * (M.rows * M.rows) + 16 * (M.rows + 1) +
-          16) := by
-      rw [hnegEq0, har7Eq, har6Eq, har5Eq, har4Eq, har3Eq, har2Eq];
+        (ar1.top + 24 + 24 + 16 * (M.rows * M.rows) + 16 * (M.rows * M.rows) +
+          16 * (M.rows + 1) + 16) := by
+      rw [hnegEq0, har7Eq, har6Eq, har5Eq, har4Eq, har3Eq, har2Eq]
       simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
-    -- Convert 7 regions and initialize `m_cur`, `m_nxt` headers via
-    -- `fmpq_mat_charpoly_init_mats_mem`
-    let dM0 : BitVec 64 → Prop :=
-      fun k => inRange mCur0 24 k ∨ inRange eCur0 (16 * (M.rows * M.rows)) k
-    let dN0 : BitVec 64 → Prop :=
-      fun k => inRange mNxt0 24 k ∨ inRange eNxt0 (16 * (M.rows * M.rows)) k
+    -- Convert 7 regions and initialize `m_cur`, `m_nxt` headers
+    let dM0 := fun k => inRange mCur0 24 k ∨ inRange eCur0 (16 * (M.rows * M.rows)) k
+    let dN0 := fun k => inRange mNxt0 24 k ∨ inRange eNxt0 (16 * (M.rows * M.rows)) k
     obtain ⟨okC0, okC1, okC2, okN0, okN1, okN2, hMatNxt⟩ := fmpq_mat_charpoly_init_mats_mem
       (mCur0 := mCur0) (mNxt0 := mNxt0) (eCur0 := eCur0) (eNxt0 := eNxt0)
       (cArr := cArr) (tr := tr) (negInvK := negInvK) (n := M.rows) (m7 := m7)
@@ -2240,7 +2243,7 @@ theorem fmpq_mat_charpoly_wp (Γ : Env)
             · exact Or.inl ⟨fun _ => Iff.rfl, fun _ => Iff.rfl⟩
             · exact Or.inr ⟨fun _ => Iff.rfl, fun _ => Iff.rfl⟩)
         (by framecalc using hD7)
-      have hCtxF := flintPolyCtx_repack
+      have hCtxF := fm_ctxPtrs_pack
         (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar1.top)) (by framecalc using hmRel)
       wp_unfold; refine ⟨hokRel, ?_⟩
       exact (hQ 0#64 stF ar1 dCp1 _ (Or.inl rfl) hwfF hExtF har1Wf hExtAr1 hCons1).2 rfl
@@ -2413,11 +2416,83 @@ theorem fmpq_mat_charpoly_wp (Γ : Env)
     · have hSlot := withDom_mono_pred
         (fun _ h => fm_fmpqPolySlotCap_to_slot (fm_fmpqPolyBufAt_to_slotCap h))
         (by framecalc using hmF : (WithDom (FmpqPolyBufAt cp oldLen0 oldHd0 oldWs0) dCp ⋆ _) mF)
-      have hCtx := flintPolyCtx_repack (m := mF) (by framecalc using hSlot)
+      have hCtx := fm_ctxPtrs_pack (m := mF) (by framecalc using hSlot)
       exact (hQ 0#64 st ar dCp mF (Or.inl rfl) hwf (PoolState.Extends.refl st) harWf
         (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar dCp)).2 rfl
         (by framecalc using hCtx)
     · exact absurd rfl hne0f
+
+/-- Exact Faddeev-LeVerrier characteristic polynomial WP soundness (`fmpq_mat_charpoly`). -/
+theorem fmpq_mat_charpoly_wp (Γ : Env)
+    (hAlloc : Γ.Has "fmpq_mat_arena_alloc" fmpqMatArenaAllocSpec)
+    (hFit : Γ.Has "fmpq_mat_poly_fit_length" fmpqMatPolyFitLengthSpec)
+    (hCanon : Γ.Has "fmpq_mat_poly_canonicalise" fmpqMatPolyCanonicaliseSpec)
+    (hMatSet : Γ.Has "fmpq_mat_set" fmpqMatSetSpec)
+    (hMatMul : Γ.Has "fmpq_mat_mul" fmpqMatMulPtrsSpec)
+    (hMatTrace : Γ.Has "fmpq_mat_trace" fmpqMatTracePtrsSpec)
+    (hFromI64 : Γ.Has "bi_from_i64" biFromI64OomSpec) (hNeg : Γ.Has "bi_neg" biNegOomSpec)
+    (hMul : Γ.Has "bi_mul" biMulOomSpec) (hDivMod : Γ.Has "bi_divmod" biDivModOomSpec)
+    (hGcd : Γ.Has "bi_gcd" biGcdOomSpec) (hBrAdd : Γ.Has "br_add" brAddOomAliasSpec)
+    (hBrMul : Γ.Has "br_mul" brMulOomAliasSpec) :
+    ∀ xs m Q X, fmpqMatCharpolySpec xs m Q X → Func.wp Γ fmpq_mat_charpoly.body xs m Q X := by
+  rintro ⟨ctx, cp, mat, ⟨⟩⟩ m Q X ⟨st, ar, M, dCp, R, hwf, harWf, hsq, hm, hQ⟩
+  obtain ⟨pool, arena, hmP⟩ := fm_ctxAt_to_ptrs
+    (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
+  refine fmpq_mat_charpoly_ptrs_wp Γ hAlloc hFit hCanon hMatSet hMatMul hMatTrace hFromI64 hNeg
+    hMul hDivMod hGcd hBrAdd hBrMul (pool := pool) (arena := arena) (dCp := dCp) (R := R)
+    hwf harWf hsq (by framecalc using hmP) ?_
+  intro rc st' ar' dCp' m' hrc hwf' hExt har' hExtAr hCons
+  refine ⟨fun h1 hm' => ?_, fun h0 hm' => ?_⟩
+  · have h := fm_ctxPtrs_to_at (by framecalc using hm' : (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+      (WithDom (FmpqPolyAt st' cp (charpoly M)) dCp' ⋆ FmpqMatAt st' mat M ⋆ R)) m')
+    exact (hQ rc st' ar' dCp' m' hrc hwf' hExt har' hExtAr hCons).1 h1 (by framecalc using h)
+  · have h := fm_ctxPtrs_to_at (by framecalc using hm' : (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆
+      (WithDom (FmpqPolySlot cp) dCp' ⋆ FmpqMatAt st' mat M ⋆ R)) m')
+    exact (hQ rc st' ar' dCp' m' hrc hwf' hExt har' hExtAr hCons).2 h0 (by framecalc using h)
+
+/-- Calcium-dependency `CaPolyCtxPtrs`-preserving WP soundness for `fmpq_mat_charpoly`. -/
+theorem fmpq_mat_charpoly_ca_wp (Γ : Env)
+    (hAlloc : Γ.Has "fmpq_mat_arena_alloc" fmpqMatArenaAllocSpec)
+    (hFit : Γ.Has "fmpq_mat_poly_fit_length" fmpqMatPolyFitLengthSpec)
+    (hCanon : Γ.Has "fmpq_mat_poly_canonicalise" fmpqMatPolyCanonicaliseSpec)
+    (hMatSet : Γ.Has "fmpq_mat_set" fmpqMatSetSpec)
+    (hMatMul : Γ.Has "fmpq_mat_mul" fmpqMatMulPtrsSpec)
+    (hMatTrace : Γ.Has "fmpq_mat_trace" fmpqMatTracePtrsSpec)
+    (hFromI64 : Γ.Has "bi_from_i64" biFromI64OomSpec) (hNeg : Γ.Has "bi_neg" biNegOomSpec)
+    (hMul : Γ.Has "bi_mul" biMulOomSpec) (hDivMod : Γ.Has "bi_divmod" biDivModOomSpec)
+    (hGcd : Γ.Has "bi_gcd" biGcdOomSpec) (hBrAdd : Γ.Has "br_add" brAddOomAliasSpec)
+    (hBrMul : Γ.Has "br_mul" brMulOomAliasSpec) :
+    ∀ xs m Q X, CaDeps.fmpqMatCharpolyCtxSpec xs m Q X →
+      Func.wp Γ fmpq_mat_charpoly.body xs m Q X := by
+  rintro ⟨ctx, cp, mat, ⟨⟩⟩ m Q X ⟨pool, arena, st, ar, M, R, hwf, harWf, hMwf, hsq, hm, hQ⟩
+  have hCp := charpoly_isCharpoly hMwf hsq
+  change (FlintPolyCtxPtrs ctx pool arena st ar ⋆ FmpqPolyEmptySlot cp ⋆
+    FmpqMatAt st mat M ⋆ R) m at hm
+  have hmSlot : (FmpqPolySlot cp ⋆ (FlintPolyCtxPtrs ctx pool arena st ar ⋆
+      FmpqMatAt st mat M ⋆ R)) m :=
+    sep_mono (fun _ ⟨cPtr, hd, hC⟩ => ⟨0, cPtr, hd, 0, [], Nat.le_refl _, rfl, by omega,
+      by framecalc using hC⟩) (by framecalc using hm : (FmpqPolyEmptySlot cp ⋆ _) m)
+  obtain ⟨dCp, hmDom⟩ := withDom_intro hmSlot
+  refine fmpq_mat_charpoly_ptrs_wp Γ hAlloc hFit hCanon hMatSet hMatMul hMatTrace hFromI64 hNeg
+    hMul hDivMod hGcd hBrAdd hBrMul (pool := pool) (arena := arena) (dCp := dCp) (R := R)
+    hwf harWf hsq (by framecalc using hmDom) ?_
+  intro rc st' ar' dCp' m' hrc hwf' hExt har' hExtAr _
+  refine ⟨fun h1 hm' => ?_, fun h0 hm' => ?_⟩
+  · have h := withDom_elim
+      (by framecalc using hm' : (WithDom (FmpqPolyAt st' cp (charpoly M)) dCp' ⋆
+        (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpqMatAt st' mat M ⋆ R)) m')
+    refine (hQ rc st' ar' (charpoly M) m' hrc ⟨hwf', hExt, har', hExtAr⟩).1 h1 rfl
+      hCp.2.2.1 hCp.2.2.2.1 ?_
+    change (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpqPolyAt st' cp (charpoly M) ⋆
+      FmpqMatAt st' mat M ⋆ R) m'; framecalc using h
+  · have h := withDom_elim (by framecalc using hm' : (WithDom (FmpqPolySlot cp) dCp' ⋆
+      (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpqMatAt st' mat M ⋆ R)) m')
+    refine (hQ rc st' ar' [] m' hrc ⟨hwf', hExt, har', hExtAr⟩).2 h0 ?_
+    change (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpqPolySlot cp ⋆
+      FmpqMatAt st' mat M ⋆ R) m'; framecalc using h
+
+#assert_std3 fmpq_mat_charpoly_wp
+#assert_std3 fmpq_mat_charpoly_ca_wp
 
 end
 

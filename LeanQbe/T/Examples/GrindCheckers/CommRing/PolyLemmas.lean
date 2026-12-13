@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Spec
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 
 /-!
 # `GrindCheckers.CommRing.PolyLemmas`: Shared Algebraic Lemmas for Profile A & Profile B Proofs
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T
+open LeanQbe.T.Examples.GrindCheckers.Common
 
 attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 
@@ -190,6 +192,12 @@ theorem bv64_add_ofNat_toNat (a : BitVec 64) (k : Nat) (h : a.toNat + k < 2 ^ 64
     (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
   have hk : k % 2 ^ 64 = k := Nat.mod_eq_of_lt (by omega)
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, hk, Nat.mod_eq_of_lt h]
+
+theorem kit_ptr_step_succ8 (p x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
+    p + x * 8#64 + 1#64 * 8#64 = p + BitVec.ofNat 64 (8 * (x.toNat + 1)) := by
+  have h1 : p + x * 8#64 + 1#64 * 8#64 = p + (x + 1#64) * 8#64 := by
+    rw [BitVec.add_assoc, ← BitVec.add_mul]
+  rw [h1, ← bv64_ptr_add_mul8, bv64_add_ofNat_toNat x 1 hx]
 
 theorem bv64_sub_ofNat_toNat (a : BitVec 64) (k : Nat) (hk : k ≤ a.toNat) :
     (a - BitVec.ofNat 64 k).toNat = a.toNat - k := by
@@ -405,10 +413,6 @@ hypothesis/step slots (`256 + h`, `512 + h`, `768 + t`, `1280 + t`). -/
         hdr'.getD (512 + h) 0#64 = hdr.getD (512 + h) 0#64) ∧
   (∀ t, hdr'.getD (768 + t) 0#64 = hdr.getD (768 + t) 0#64 ∧
         hdr'.getD (1280 + t) 0#64 = hdr.getD (1280 + t) 0#64)
-
-private theorem getD0_set_self (l : List (BitVec 64)) (i : Nat) (v : BitVec 64)
-    (hi : i < l.length) : (l.set i v).getD i 0#64 = v := by
-  simp [List.getD_eq_getElem?_getD, hi]
 
 private theorem getD0_set_ne (l : List (BitVec 64)) (i j : Nat) (v : BitVec 64)
     (hne : i ≠ j) : (l.set i v).getD j 0#64 = l.getD j 0#64 := by

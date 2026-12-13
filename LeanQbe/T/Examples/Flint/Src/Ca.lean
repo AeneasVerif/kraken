@@ -78,10 +78,8 @@ extern u64 br_add(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_sub(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_mul(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_div(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-extern i64 br_cmp(BiPool *pool, BigRat *a, BigRat *b);
 
 /* Poly / Mpoly externs */
-extern u64 fmpz_poly_cyclotomic(FlintPolyCtx *ctx, fmpz_poly_t *res, ulong n);
 extern u64 fmpq_poly_one(FlintArena *arena, fmpq_poly_t *p);
 extern u64 fmpq_poly_neg(FlintPolyCtx *ctx, fmpq_poly_t *res, const fmpq_poly_t *a);
 extern u64 fmpq_poly_add(FlintPolyCtx *ctx, fmpq_poly_t *res,
@@ -113,12 +111,13 @@ extern u64 arb_set_si(BiPool *pool, arb_t *res, slong v);
 extern u64 arb_set_fmpz(arb_t *res, u64 z);
 extern u64 arb_abs(BiPool *pool, arb_t *res, const arb_t *x);
 extern ulong arb_is_zero(const arb_t *x);
+extern ulong arb_is_positive(BiPool *pool, const arb_t *x);
 extern ulong arb_lt(ArbCtx *ctx, const arb_t *x, const arb_t *y);
 extern u64 arb_mul_si(ArbCtx *ctx, arb_t *res, const arb_t *x, slong c, ulong prec);
-extern u64 arb_div_si(ArbCtx *ctx, arb_t *res, const arb_t *x, slong c, ulong prec);
 extern u64 arb_sqrt(ArbCtx *ctx, arb_t *res, const arb_t *x, ulong prec);
 extern u64 arb_const_pi(ArbCtx *ctx, arb_t *res, ulong prec);
-extern u64 arb_sin_cos(ArbCtx *ctx, arb_t *s_out, arb_t *c_out, const arb_t *x, ulong prec);
+extern void qqbar_init(qqbar_t *x);
+extern u64 qqbar_root_of_unity(QqbarCtx *ctx, qqbar_t *res, slong p, ulong q);
 extern u64 arb_sub(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y, ulong prec);
 extern u64 arb_div(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y, ulong prec);
 extern ulong arb_get_unique_fmpz(ArbCtx *ctx, u64 *z_out, const arb_t *x);
@@ -487,7 +486,7 @@ u64 ca_sqr(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
 /* Helper: rationalize 1 / (c * x_v) when x_v satisfies monic x_v^2 - d = 0 (d nonzero int). */
 u64 ca_inv_quad_monomial_fast(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   ca_field_t *f = &ctx->fields[x->field_idx];
-  if (f->kind != CA_FIELD_MPOLY || x->mq.num.length != 1ULL) {
+  if (f->kind != CA_FIELD_MPOLY || f->is_vieta != 0ULL || x->mq.num.length != 1ULL) {
     return 0ULL;
   }
   ulong nv = x->mq.num.nvars;
@@ -587,17 +586,25 @@ u64 ca_inv(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     return 0ULL;
   }
   if (f->kind == CA_FIELD_NF) {
-    ca_init(out);
-    out->field_idx = x->field_idx;
-    if (fmpq_poly_invmod(ctx->poly, &out->nf, &x->nf, &f->nf_mod) == 0ULL) {
+    if (x->nf.length == 0ULL) {
       ca_init(res);
       res->special = CA_SPECIAL_UINF;
       return 1ULL;
+    }
+    ca_init(out);
+    out->field_idx = x->field_idx;
+    if (fmpq_poly_invmod(ctx->poly, &out->nf, &x->nf, &f->nf_mod) == 0ULL) {
+      return 0ULL;
     }
     if (ca_reduce_in_field(ctx, out) == 0ULL) {
       return 0ULL;
     }
     return ca_copy_struct(ctx, res, out);
+  }
+  if (x->mq.num.length == 0ULL) {
+    ca_init(res);
+    res->special = CA_SPECIAL_UINF;
+    return 1ULL;
   }
   if (ca_inv_quad_monomial_fast(ctx, out, x) != 0ULL) {
     return ca_copy_struct(ctx, res, out);
@@ -605,9 +612,7 @@ u64 ca_inv(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   ca_init(out);
   out->field_idx = x->field_idx;
   if (fmpz_mpoly_q_inv(ctx->poly, &out->mq, &x->mq) == 0ULL) {
-    ca_init(res);
-    res->special = CA_SPECIAL_UINF;
-    return 1ULL;
+    return 0ULL;
   }
   if (ca_reduce_in_field(ctx, out) == 0ULL) {
     return 0ULL;
@@ -718,22 +723,105 @@ u64 ca_conj_ext_gen(ca_ctx_t *ctx, ca_t *res, ulong ext_idx) {
   if (e->kind == CA_EXT_PI || e->kind == CA_EXT_LOG2) {
     return 1ULL;
   }
+  BiPool *pool = ctx->poly->pool;
+  FlintArena *arena = ctx->poly->arena;
   if (e->kind == CA_EXT_QQBAR) {
     if (acb_is_real(&e->enclosure) != 0ULL) {
       return 1ULL;
     }
-    BiPool *pool = ctx->poly->pool;
-    if (e->qqbar.poly.length == 3ULL &&
+    ulong plen = e->qqbar.poly.length;
+    if (plen == 3ULL &&
         bi_cmp(pool, e->qqbar.poly.coeffs[0ULL], BI_ONE) == 0 &&
         e->qqbar.poly.coeffs[1ULL] == BI_ZERO &&
         bi_cmp(pool, e->qqbar.poly.coeffs[2ULL], BI_ONE) == 0) {
       return ca_neg(ctx, res, res);
     }
-    /* Roots of unity on unit circle satisfy conj(zeta) = 1 / zeta. */
-    return ca_inv(ctx, res, res);
+    /* Non-real quadratic c2*z^2 + c1*z + c0 = 0 (Im(z) != 0): conj(z) = -c1/c2 - z in Q(z)! */
+    if (plen == 3ULL) {
+      acb_t *nb2 = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+      BigRat *tr = (BigRat *)ca_field_arena_alloc(arena, sizeof(BigRat));
+      ca_t *tr_c = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+      if ((u64)nb2 == 0ULL || (u64)tr == 0ULL || (u64)tr_c == 0ULL) {
+        return 0ULL;
+      }
+      if (arb_is_positive(pool, &e->enclosure.imag) != 0ULL ||
+          (acb_neg(pool, nb2, &e->enclosure) != 0ULL &&
+           arb_is_positive(pool, &nb2->imag) != 0ULL)) {
+        u64 neg_c1 = bi_neg(pool, e->qqbar.poly.coeffs[1ULL]);
+        if (neg_c1 == BI_OOM ||
+            br_normalize(pool, tr, neg_c1, e->qqbar.poly.coeffs[2ULL]) == 0ULL ||
+            ca_set_fmpq(ctx, tr_c, tr) == 0ULL) {
+          return 0ULL;
+        }
+        return ca_sub(ctx, res, tr_c, res);
+      }
+    }
+    /* Certified unit-circle cyclotomic fast path (keeps conj(zeta) = 1/zeta in Q(zeta)):
+       x^d +/- 1, or 1 + x + ... + x^d, or 1 - x + ... + (-1)^d x^d (d even). */
+    if (plen >= 3ULL) {
+      u64 c0 = e->qqbar.poly.coeffs[0ULL];
+      u64 cd = e->qqbar.poly.coeffs[plen - 1ULL];
+      ulong is_unit = 0ULL;
+      if (bi_cmp(pool, cd, BI_ONE) == 0 &&
+          (bi_cmp(pool, c0, BI_ONE) == 0 || bi_cmp(pool, c0, BI_NEG_ONE) == 0)) {
+        ulong all_zero_mid = 1ULL;
+        ulong all_one = 1ULL;
+        ulong alt_one = 1ULL;
+        ulong j = 0ULL;
+        while (j < plen) {
+          u64 cj = e->qqbar.poly.coeffs[j];
+          if (j > 0ULL && j + 1ULL < plen && cj != BI_ZERO) {
+            all_zero_mid = 0ULL;
+          }
+          if (bi_cmp(pool, cj, BI_ONE) != 0) {
+            all_one = 0ULL;
+          }
+          u64 exp_alt = ((j & 1ULL) == 0ULL) ? BI_ONE : BI_NEG_ONE;
+          if (bi_cmp(pool, cj, exp_alt) != 0) {
+            alt_one = 0ULL;
+          }
+          j = j + 1ULL;
+        }
+        if (all_zero_mid != 0ULL || all_one != 0ULL || alt_one != 0ULL) {
+          is_unit = 1ULL;
+        }
+      }
+      if (is_unit != 0ULL) {
+        return ca_inv(ctx, res, res);
+      }
+    }
+    /* General non-real algebraic: exact conjugate qqbar (fresh poly copy, negated imag). */
+    qqbar_t *qc = (qqbar_t *)ca_field_arena_alloc(arena, sizeof(qqbar_t));
+    acb_t *nb = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    u64 *cs_copy = (u64 *)ca_field_arena_alloc(arena, plen * 8ULL);
+    if ((u64)qc == 0ULL || (u64)nb == 0ULL || (u64)cs_copy == 0ULL) {
+      return 0ULL;
+    }
+    ulong j = 0ULL;
+    while (j < plen) {
+      cs_copy[j] = e->qqbar.poly.coeffs[j];
+      j = j + 1ULL;
+    }
+    qc->poly.coeffs = cs_copy;
+    qc->poly.length = plen;
+    qc->poly.alloc = plen;
+    if (acb_neg(pool, nb, &e->qqbar.enclosure) == 0ULL) {
+      return 0ULL;
+    }
+    qc->enclosure.real.mid.mant = e->qqbar.enclosure.real.mid.mant;
+    qc->enclosure.real.mid.exp = e->qqbar.enclosure.real.mid.exp;
+    qc->enclosure.real.mid.special = e->qqbar.enclosure.real.mid.special;
+    qc->enclosure.real.rad.man = e->qqbar.enclosure.real.rad.man;
+    qc->enclosure.real.rad.exp = e->qqbar.enclosure.real.rad.exp;
+    qc->enclosure.imag.mid.mant = nb->imag.mid.mant;
+    qc->enclosure.imag.mid.exp = nb->imag.mid.exp;
+    qc->enclosure.imag.mid.special = nb->imag.mid.special;
+    qc->enclosure.imag.rad.man = nb->imag.rad.man;
+    qc->enclosure.imag.rad.exp = nb->imag.rad.exp;
+    return ca_set_qqbar(ctx, res, qc);
   }
-  if (e->kind == CA_EXT_SQRT) {
-    acb_t *ball = (acb_t *)ca_field_arena_alloc(ctx->poly->arena, sizeof(acb_t));
+  if (e->kind == CA_EXT_SQRT || e->kind == CA_EXT_EXP || e->kind == CA_EXT_LOG) {
+    acb_t *ball = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
     if ((u64)ball == 0ULL || ca_eval_acb(ctx, ball, res, 64ULL) == 0ULL) {
       return 0ULL;
     }
@@ -744,7 +832,7 @@ u64 ca_conj_ext_gen(ca_ctx_t *ctx, ca_t *res, ulong ext_idx) {
       return ca_neg(ctx, res, res);
     }
   }
-  return 1ULL;
+  return 0ULL;
 }
 
 /* Helper: evaluate fmpz_mpoly_t p at ca_t values vals[0..nvars-1]. */
@@ -822,16 +910,27 @@ u64 ca_conj(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     return ca_div(ctx, res, acc, den);
   }
   ulong nv = f->len;
+  ulong is_vieta = f->is_vieta;
+  u64 vscale = f->vieta_scale;
   ca_t *cgens = (ca_t *)ca_field_arena_alloc(arena, nv * sizeof(ca_t));
   ca_t *num_v = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   ca_t *den_v = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
-  if ((u64)cgens == 0ULL || (u64)num_v == 0ULL || (u64)den_v == 0ULL) {
+  ca_t *vsc = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+  if ((u64)cgens == 0ULL || (u64)num_v == 0ULL || (u64)den_v == 0ULL || (u64)vsc == 0ULL) {
     return 0ULL;
+  }
+  if (is_vieta != 0ULL) {
+    ca_set_fmpz(ctx, vsc, vscale);
   }
   ulong k = 0ULL;
   while (k < nv) {
     if (ca_conj_ext_gen(ctx, &cgens[k], f->ext_idxs[k]) == 0ULL) {
       return 0ULL;
+    }
+    if (is_vieta != 0ULL) {
+      if (ca_mul(ctx, &cgens[k], &cgens[k], vsc) == 0ULL) {
+        return 0ULL;
+      }
     }
     k = k + 1ULL;
   }
@@ -1002,7 +1101,8 @@ u64 ca_sqrt_squarefree_int(ca_ctx_t *ctx, ca_t *res, u64 d) {
   qd->poly.length = 3ULL;
   qd->poly.alloc = 3ULL;
   arb_set_fmpz(db, d);
-  if (arb_sqrt(ctx->arb, &qd->enclosure.real, db, 128ULL) == 0ULL) {
+  if (arb_sqrt(ctx->arb, &qd->enclosure.real, db, 128ULL) == 0ULL ||
+      arb_is_positive(pool, &qd->enclosure.real) == 0ULL) {
     return 0ULL;
   }
   arb_zero(&qd->enclosure.imag);
@@ -1146,7 +1246,7 @@ u64 ca_certify_sqrt_sign(ca_ctx_t *ctx, ca_t *cand, const ca_t *x) {
     }
     prec = prec << 1ULL;
   }
-  return 1ULL;
+  return 0ULL;
 }
 
 /* Helper: Gaussian-rational & quadratic-real denesting for sqrt(a + b * gen).
@@ -1201,8 +1301,22 @@ u64 ca_sqrt_denest_nf(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   if (ca_br_sqrt_exact(ctx, c, norm) == 0ULL) {
     return 0ULL;
   }
-  /* Case 1: Gaussian rational (d == -1, i.e. x = a + b*i): u = sqrt((c+a)/2), v = sqrt((c-a)/2). */
+  /* Case 1: Gaussian rational (d == -1, x = a + b*(+/-i)): u=sqrt((c+a)/2), v=sqrt((c-a)/2). */
   if (bi_cmp(pool, d_bi, BI_NEG_ONE) == 0) {
+    acb_t *neg_enc = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    ca_t *cand = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    if ((u64)neg_enc == 0ULL || (u64)cand == 0ULL) {
+      return 0ULL;
+    }
+    ulong gen_neg = 0ULL;
+    if (arb_is_positive(pool, &e->enclosure.imag) != 0ULL) {
+      gen_neg = 0ULL;
+    } else if (acb_neg(pool, neg_enc, &e->enclosure) != 0ULL &&
+               arb_is_positive(pool, &neg_enc->imag) != 0ULL) {
+      gen_neg = 1ULL;
+    } else {
+      return 0ULL;
+    }
     if (br_add(pool, half_p, c, a) == 0ULL || br_div(pool, half_p, half_p, two_r) == 0ULL ||
         br_sub(pool, half_m, c, a) == 0ULL || br_div(pool, half_m, half_m, two_r) == 0ULL) {
       return 0ULL;
@@ -1217,20 +1331,39 @@ u64 ca_sqrt_denest_nf(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
         ca_i(ctx, ic) == 0ULL || ca_mul(ctx, v, v, ic) == 0ULL) {
       return 0ULL;
     }
-    if (bi_is_neg(pool, b->num) != 0ULL) {
-      if (ca_sub(ctx, res, u, v) == 0ULL) {
+    ulong b_neg = (bi_is_neg(pool, b->num) != 0ULL) ? 1ULL : 0ULL;
+    ulong eff_neg = b_neg ^ gen_neg;
+    if (eff_neg != 0ULL) {
+      if (ca_sub(ctx, cand, u, v) == 0ULL) {
         return 0ULL;
       }
     } else {
-      if (ca_add(ctx, res, u, v) == 0ULL) {
+      if (ca_add(ctx, cand, u, v) == 0ULL) {
         return 0ULL;
       }
     }
-    return ca_certify_sqrt_sign(ctx, res, x);
+    if (ca_certify_sqrt_sign(ctx, cand, x) == 0ULL) {
+      return 0ULL;
+    }
+    return ca_copy_struct(ctx, res, cand);
   }
   /* Case 2: Real quadratic (d > 0, a > 0, norm = a^2 - d*b^2 = c^2 > 0):
-     sqrt(a + b*sqrt(d)) = sqrt((a+c)/2) + sgn(b)*sqrt((a-c)/2). */
+     sqrt(a + b*(+/-sqrt(d))) = sqrt((a+c)/2) + sgn(b * gen)*sqrt((a-c)/2). */
   if (bi_is_neg(pool, d_bi) == 0ULL && bi_is_neg(pool, a->num) == 0ULL && a->num != BI_ZERO) {
+    acb_t *neg_enc = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    ca_t *cand = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    if ((u64)neg_enc == 0ULL || (u64)cand == 0ULL) {
+      return 0ULL;
+    }
+    ulong gen_neg = 0ULL;
+    if (arb_is_positive(pool, &e->enclosure.real) != 0ULL) {
+      gen_neg = 0ULL;
+    } else if (acb_neg(pool, neg_enc, &e->enclosure) != 0ULL &&
+               arb_is_positive(pool, &neg_enc->real) != 0ULL) {
+      gen_neg = 1ULL;
+    } else {
+      return 0ULL;
+    }
     if (br_add(pool, half_p, a, c) == 0ULL || br_div(pool, half_p, half_p, two_r) == 0ULL ||
         br_sub(pool, half_m, a, c) == 0ULL || br_div(pool, half_m, half_m, two_r) == 0ULL) {
       return 0ULL;
@@ -1246,16 +1379,21 @@ u64 ca_sqrt_denest_nf(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     if (ca_sqrt_rat(ctx, u, half_p) == 0ULL || ca_sqrt_rat(ctx, v, half_m) == 0ULL) {
       return 0ULL;
     }
-    if (bi_is_neg(pool, b->num) != 0ULL) {
-      if (ca_sub(ctx, res, u, v) == 0ULL) {
+    ulong b_neg = (bi_is_neg(pool, b->num) != 0ULL) ? 1ULL : 0ULL;
+    ulong eff_neg = b_neg ^ gen_neg;
+    if (eff_neg != 0ULL) {
+      if (ca_sub(ctx, cand, u, v) == 0ULL) {
         return 0ULL;
       }
     } else {
-      if (ca_add(ctx, res, u, v) == 0ULL) {
+      if (ca_add(ctx, cand, u, v) == 0ULL) {
         return 0ULL;
       }
     }
-    return ca_certify_sqrt_sign(ctx, res, x);
+    if (ca_certify_sqrt_sign(ctx, cand, x) == 0ULL) {
+      return 0ULL;
+    }
+    return ca_copy_struct(ctx, res, cand);
   }
   return 0ULL;
 }
@@ -1268,14 +1406,40 @@ u64 ca_sqrt(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     res->special = CA_SPECIAL_UNKNOWN;
     return 1ULL;
   }
-  if (x->field_idx == 0ULL) {
-    return ca_sqrt_rat(ctx, res, &x->q);
-  }
-  if (ca_sqrt_denest_nf(ctx, res, x) != 0ULL) {
-    return 1ULL;
-  }
   FlintArena *arena = ctx->poly->arena;
   BiPool *pool = ctx->poly->pool;
+  ca_t *xin = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+  if ((u64)xin == 0ULL) {
+    return 0ULL;
+  }
+  if (ctx->fields[x->field_idx].is_vieta != 0ULL) {
+    ca_field_t *xf0 = &ctx->fields[x->field_idx];
+    ulong xlen = xf0->len;
+    ulong *ufslot = (ulong *)ca_field_arena_alloc(arena, 8ULL);
+    ulong *ebuf = (ulong *)ca_field_arena_alloc(arena, xlen * 8ULL);
+    if ((u64)ufslot == 0ULL || (u64)ebuf == 0ULL) {
+      return 0ULL;
+    }
+    ulong ui = 0ULL;
+    while (ui < xlen) {
+      ebuf[ui] = xf0->ext_idxs[ui];
+      ui = ui + 1ULL;
+    }
+    if (ca_ctx_field_mpoly_from_exts(ctx, ufslot, ebuf, xlen) == 0ULL ||
+        ca_lift_to_field(ctx, xin, x, *ufslot) == 0ULL) {
+      return 0ULL;
+    }
+  } else {
+    if (ca_copy_struct(ctx, xin, x) == 0ULL) {
+      return 0ULL;
+    }
+  }
+  if (xin->field_idx == 0ULL) {
+    return ca_sqrt_rat(ctx, res, &xin->q);
+  }
+  if (ca_sqrt_denest_nf(ctx, res, xin) != 0ULL) {
+    return 1ULL;
+  }
   ca_t *prod = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   ca_t *rat = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   ca_t *w = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
@@ -1291,25 +1455,25 @@ u64 ca_sqrt(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     ca_ext_t *ek = &ctx->exts[k];
     if (ek->kind == CA_EXT_SQRT && ek->arg_idx != CA_NO_ARG) {
       const ca_t *rk = &ctx->ext_args[ek->arg_idx];
-      if (ca_mul(ctx, prod, x, rk) != 0ULL && prod->special == CA_SPECIAL_NONE &&
+      if (ca_mul(ctx, prod, xin, rk) != 0ULL && prod->special == CA_SPECIAL_NONE &&
           prod->field_idx == 0ULL && prod->q.num != BI_ZERO) {
-        /* x * rk = q (rational) => sqrt(x) = +/-(sqrt(q) * x / q) * g_k (no g_k in den!). */
+        /* xin * rk = q (rational) => sqrt(xin) = +/-(sqrt(q) * xin / q) * g_k (no g_k in den!). */
         if (ca_sqrt_rat(ctx, w, &prod->q) != 0ULL &&
-            ca_mul(ctx, cand, w, x) != 0ULL &&
+            ca_mul(ctx, cand, w, xin) != 0ULL &&
             ca_div(ctx, cand, cand, prod) != 0ULL &&
             ca_set_ext_gen(ctx, g, k) != 0ULL &&
             ca_mul(ctx, cand, cand, g) != 0ULL &&
-            ca_certify_sqrt_sign(ctx, cand, x) != 0ULL) {
+            ca_certify_sqrt_sign(ctx, cand, xin) != 0ULL) {
           return ca_copy_struct(ctx, res, cand);
         }
       }
-      if (ca_div(ctx, rat, x, rk) != 0ULL && rat->special == CA_SPECIAL_NONE &&
+      if (ca_div(ctx, rat, xin, rk) != 0ULL && rat->special == CA_SPECIAL_NONE &&
           rat->field_idx == 0ULL && rat->q.num != BI_ZERO) {
-        /* x / rk = q (rational) => sqrt(x) = +/-sqrt(q) * g_k. */
+        /* xin / rk = q (rational) => sqrt(xin) = +/-sqrt(q) * g_k. */
         if (ca_sqrt_rat(ctx, w, &rat->q) != 0ULL &&
             ca_set_ext_gen(ctx, g, k) != 0ULL &&
             ca_mul(ctx, cand, w, g) != 0ULL &&
-            ca_certify_sqrt_sign(ctx, cand, x) != 0ULL) {
+            ca_certify_sqrt_sign(ctx, cand, xin) != 0ULL) {
           return ca_copy_struct(ctx, res, cand);
         }
       }
@@ -1323,28 +1487,28 @@ u64 ca_sqrt(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   if ((u64)rad == 0ULL || (u64)scale == 0ULL || (u64)eslot == 0ULL) {
     return 0ULL;
   }
-  ca_field_t *xf = &ctx->fields[x->field_idx];
+  ca_field_t *xf = &ctx->fields[xin->field_idx];
   ca_one(ctx, scale);
-  if (xf->kind == CA_FIELD_NF && bi_cmp(pool, x->nf.den, BI_ONE) != 0) {
-    ca_set_fmpz(ctx, scale, x->nf.den);
-    if (ca_mul(ctx, rad, x, scale) == 0ULL || ca_mul(ctx, rad, rad, scale) == 0ULL) {
+  if (xf->kind == CA_FIELD_NF && bi_cmp(pool, xin->nf.den, BI_ONE) != 0) {
+    ca_set_fmpz(ctx, scale, xin->nf.den);
+    if (ca_mul(ctx, rad, xin, scale) == 0ULL || ca_mul(ctx, rad, rad, scale) == 0ULL) {
       return 0ULL;
     }
-  } else if (xf->kind == CA_FIELD_MPOLY && fmpz_mpoly_is_one(pool, &x->mq.den) == 0ULL) {
+  } else if (xf->kind == CA_FIELD_MPOLY && fmpz_mpoly_is_one(pool, &xin->mq.den) == 0ULL) {
     ca_init(scale);
-    scale->field_idx = x->field_idx;
-    scale->mq.num.coeffs = x->mq.den.coeffs;
-    scale->mq.num.exps = x->mq.den.exps;
-    scale->mq.num.length = x->mq.den.length;
-    scale->mq.num.alloc = x->mq.den.alloc;
-    scale->mq.num.nvars = x->mq.den.nvars;
-    scale->mq.den.nvars = x->mq.den.nvars;
+    scale->field_idx = xin->field_idx;
+    scale->mq.num.coeffs = xin->mq.den.coeffs;
+    scale->mq.num.exps = xin->mq.den.exps;
+    scale->mq.num.length = xin->mq.den.length;
+    scale->mq.num.alloc = xin->mq.den.alloc;
+    scale->mq.num.nvars = xin->mq.den.nvars;
+    scale->mq.den.nvars = xin->mq.den.nvars;
     if (fmpz_mpoly_one(arena, &scale->mq.den) == 0ULL ||
-        ca_mul(ctx, rad, x, scale) == 0ULL || ca_mul(ctx, rad, rad, scale) == 0ULL) {
+        ca_mul(ctx, rad, xin, scale) == 0ULL || ca_mul(ctx, rad, rad, scale) == 0ULL) {
       return 0ULL;
     }
   } else {
-    if (ca_copy_struct(ctx, rad, x) == 0ULL) {
+    if (ca_copy_struct(ctx, rad, xin) == 0ULL) {
       return 0ULL;
     }
   }
@@ -1357,7 +1521,7 @@ u64 ca_sqrt(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
       return 0ULL;
     }
   }
-  if (ca_certify_sqrt_sign(ctx, cand, x) == 0ULL) {
+  if (ca_certify_sqrt_sign(ctx, cand, xin) == 0ULL) {
     return 0ULL;
   }
   return ca_copy_struct(ctx, res, cand);
@@ -1376,7 +1540,7 @@ u64 ca_abs(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
 /* Exact root of unity exp(2 * pi * i * p / q) for q >= 1.
    Uses exact Q(i, sqrt(2), sqrt(3)) forms for q in {1, 2, 3, 4, 6, 8, 12} and Phi_q otherwise. */
 u64 ca_root_of_unity(ca_ctx_t *ctx, ca_t *res, slong p_in, ulong q_in) {
-  if (q_in == 0ULL) {
+  if (q_in == 0ULL || q_in >= 4611686018427387904ULL) {
     return 0ULL;
   }
   slong qs = (slong)q_in;
@@ -1451,20 +1615,13 @@ u64 ca_root_of_unity(ca_ctx_t *ctx, ca_t *res, slong p_in, ulong q_in) {
     }
     return ca_div_si(ctx, res, s, 2);
   }
-  /* General cyclotomic root of unity via Phi_q(x) + certified (cos, sin) enclosure. */
+  /* General cyclotomic root of unity via certified qqbar_root_of_unity. */
   qqbar_t *qz = (qqbar_t *)ca_field_arena_alloc(arena, sizeof(qqbar_t));
-  arb_t *th = (arb_t *)ca_field_arena_alloc(arena, sizeof(arb_t));
-  if ((u64)qz == 0ULL || (u64)th == 0ULL) {
+  if ((u64)qz == 0ULL) {
     return 0ULL;
   }
-  qz->poly.coeffs = (u64 *)0ULL;
-  qz->poly.length = 0ULL;
-  qz->poly.alloc = 0ULL;
-  if (fmpz_poly_cyclotomic(ctx->poly, &qz->poly, q) == 0ULL ||
-      arb_const_pi(ctx->arb, th, 128ULL) == 0ULL ||
-      arb_mul_si(ctx->arb, th, th, (slong)(2ULL * p), 128ULL) == 0ULL ||
-      arb_div_si(ctx->arb, th, th, (slong)q, 128ULL) == 0ULL ||
-      arb_sin_cos(ctx->arb, &qz->enclosure.imag, &qz->enclosure.real, th, 128ULL) == 0ULL) {
+  qqbar_init(qz);
+  if (qqbar_root_of_unity(ctx->qctx, qz, (slong)p, q) == 0ULL) {
     return 0ULL;
   }
   return ca_set_qqbar(ctx, res, qz);
@@ -1535,9 +1692,35 @@ u64 ca_exp_single(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
     }
     k = k + 1ULL;
   }
-  /* 3. Adjoin new CA_EXT_EXP(x). */
+  /* 3. Adjoin new CA_EXT_EXP(arg), lifting Vieta-scaled inputs to an unscaled field first. */
+  ca_t *arg = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+  if ((u64)arg == 0ULL) {
+    return 0ULL;
+  }
+  if (ctx->fields[x->field_idx].is_vieta != 0ULL) {
+    ca_field_t *xf0 = &ctx->fields[x->field_idx];
+    ulong xlen = xf0->len;
+    ulong *ufslot = (ulong *)ca_field_arena_alloc(arena, 8ULL);
+    ulong *ebuf = (ulong *)ca_field_arena_alloc(arena, xlen * 8ULL);
+    if ((u64)ufslot == 0ULL || (u64)ebuf == 0ULL) {
+      return 0ULL;
+    }
+    ulong ui = 0ULL;
+    while (ui < xlen) {
+      ebuf[ui] = xf0->ext_idxs[ui];
+      ui = ui + 1ULL;
+    }
+    if (ca_ctx_field_mpoly_from_exts(ctx, ufslot, ebuf, xlen) == 0ULL ||
+        ca_lift_to_field(ctx, arg, x, *ufslot) == 0ULL) {
+      return 0ULL;
+    }
+  } else {
+    if (ca_copy_struct(ctx, arg, x) == 0ULL) {
+      return 0ULL;
+    }
+  }
   ulong *eslot = (ulong *)ca_field_arena_alloc(arena, 8ULL);
-  if ((u64)eslot == 0ULL || ca_ctx_ext_find_or_add_unary(ctx, eslot, CA_EXT_EXP, x) == 0ULL) {
+  if ((u64)eslot == 0ULL || ca_ctx_ext_find_or_add_unary(ctx, eslot, CA_EXT_EXP, arg) == 0ULL) {
     return 0ULL;
   }
   return ca_set_ext_gen(ctx, res, *eslot);
@@ -1772,7 +1955,8 @@ u64 ca_log(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   }
   /* Check if x is a single CA_EXT_EXP(y) generator => log(exp(y)) = y + 2*pi*i*k (certified). */
   ca_field_t *f = &ctx->fields[x->field_idx];
-  if (f->kind == CA_FIELD_MPOLY && x->mq.num.length == 1ULL && x->mq.den.length == 1ULL &&
+  if (f->kind == CA_FIELD_MPOLY && f->is_vieta == 0ULL &&
+      x->mq.num.length == 1ULL && x->mq.den.length == 1ULL &&
       bi_cmp(pool, x->mq.num.coeffs[0ULL], BI_ONE) == 0 &&
       fmpz_mpoly_is_one(pool, &x->mq.den) != 0ULL) {
     ulong nv = x->mq.num.nvars;
@@ -1823,8 +2007,55 @@ u64 ca_log(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
       }
     }
   }
+  /* Unscale Vieta inputs and certify arg != 0 via Arb before adjoining CA_EXT_LOG(arg). */
+  ca_t *arg = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+  acb_t *ball = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+  if ((u64)arg == 0ULL || (u64)ball == 0ULL) {
+    return 0ULL;
+  }
+  if (ctx->fields[x->field_idx].is_vieta != 0ULL) {
+    ca_field_t *xf0 = &ctx->fields[x->field_idx];
+    ulong xlen = xf0->len;
+    ulong *ufslot = (ulong *)ca_field_arena_alloc(arena, 8ULL);
+    ulong *ebuf = (ulong *)ca_field_arena_alloc(arena, xlen * 8ULL);
+    if ((u64)ufslot == 0ULL || (u64)ebuf == 0ULL) {
+      return 0ULL;
+    }
+    ulong ui = 0ULL;
+    while (ui < xlen) {
+      ebuf[ui] = xf0->ext_idxs[ui];
+      ui = ui + 1ULL;
+    }
+    if (ca_ctx_field_mpoly_from_exts(ctx, ufslot, ebuf, xlen) == 0ULL ||
+        ca_lift_to_field(ctx, arg, x, *ufslot) == 0ULL) {
+      return 0ULL;
+    }
+  } else {
+    if (ca_copy_struct(ctx, arg, x) == 0ULL) {
+      return 0ULL;
+    }
+  }
+  ulong lim = ctx->prec_limit;
+  if (lim > 16777216ULL) {
+    lim = 16777216ULL;
+  }
+  ulong nz_ok = 0ULL;
+  ulong prec = CA_DEFAULT_PREC;
+  while (prec <= lim) {
+    if (ca_eval_acb(ctx, ball, arg, prec) == 0ULL) {
+      break;
+    }
+    if (acb_contains_zero(pool, ball) == 0ULL) {
+      nz_ok = 1ULL;
+      break;
+    }
+    prec = prec << 1ULL;
+  }
+  if (nz_ok == 0ULL) {
+    return 0ULL;
+  }
   ulong *eslot = (ulong *)ca_field_arena_alloc(arena, 8ULL);
-  if ((u64)eslot == 0ULL || ca_ctx_ext_find_or_add_unary(ctx, eslot, CA_EXT_LOG, x) == 0ULL) {
+  if ((u64)eslot == 0ULL || ca_ctx_ext_find_or_add_unary(ctx, eslot, CA_EXT_LOG, arg) == 0ULL) {
     return 0ULL;
   }
   return ca_set_ext_gen(ctx, res, *eslot);
@@ -1885,7 +2116,8 @@ u64 ca_ext_is_i(ca_ctx_t *ctx, ulong ext_idx) {
   }
   if (bi_cmp(pool, e->qqbar.poly.coeffs[0ULL], BI_ONE) == 0 &&
       e->qqbar.poly.coeffs[1ULL] == BI_ZERO &&
-      bi_cmp(pool, e->qqbar.poly.coeffs[2ULL], BI_ONE) == 0) {
+      bi_cmp(pool, e->qqbar.poly.coeffs[2ULL], BI_ONE) == 0 &&
+      arb_is_positive(pool, &e->enclosure.imag) != 0ULL) {
     return 1ULL;
   }
   return 0ULL;
@@ -1900,7 +2132,7 @@ u64 ca_check_log_lincomb_zero_cand(ca_ctx_t *ctx, const ca_t *z) {
     return 0ULL;
   }
   ca_field_t *f = &ctx->fields[z->field_idx];
-  if (f->kind != CA_FIELD_MPOLY || z->mq.num.length == 0ULL) {
+  if (f->kind != CA_FIELD_MPOLY || f->is_vieta != 0ULL || z->mq.num.length == 0ULL) {
     return 0ULL;
   }
   FlintArena *arena = ctx->poly->arena;
@@ -1987,6 +2219,40 @@ u64 ca_check_log_lincomb_zero_cand(ca_ctx_t *ctx, const ca_t *z) {
   if (bi_cmp(pool, prod->q.num, expect_num) != 0 || bi_cmp(pool, prod->q.den, BI_ONE) != 0) {
     return 0ULL;
   }
+  /* Certify z->mq.den != 0 so z = 0 / den is genuinely 0 (not a 0/0 pole!). */
+  if (fmpz_mpoly_is_one(pool, &z->mq.den) == 0ULL) {
+    ca_t *s_den = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    acb_t *db = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    if ((u64)s_den == 0ULL || (u64)db == 0ULL) {
+      return 0ULL;
+    }
+    ca_init(s_den);
+    s_den->field_idx = z->field_idx;
+    s_den->mq.num.coeffs = z->mq.den.coeffs;
+    s_den->mq.num.exps = z->mq.den.exps;
+    s_den->mq.num.length = z->mq.den.length;
+    s_den->mq.num.alloc = z->mq.den.alloc;
+    s_den->mq.num.nvars = nv;
+    s_den->mq.den.nvars = nv;
+    if (fmpz_mpoly_one(arena, &s_den->mq.den) == 0ULL) {
+      return 0ULL;
+    }
+    ulong den_nz = 0ULL;
+    ulong dprec = 64ULL;
+    while (dprec <= 512ULL) {
+      if (ca_eval_acb(ctx, db, s_den, dprec) == 0ULL) {
+        return 0ULL;
+      }
+      if (acb_contains_zero(pool, db) == 0ULL) {
+        den_nz = 1ULL;
+        break;
+      }
+      dprec = dprec << 1ULL;
+    }
+    if (den_nz == 0ULL) {
+      return 0ULL;
+    }
+  }
   /* Now exp(S) == 1 => S in 2*pi*i*Z! Certify |Re(S)| < 1 and |Im(S)| < 1 < 2*pi via Arb. */
   ca_t *s_num = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   acb_t *sb = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
@@ -2026,10 +2292,49 @@ u64 ca_check_log_lincomb_zero_cand(ca_ctx_t *ctx, const ca_t *z) {
 
 /* Certified log-product zero test on x and i*x (covers both real atanh and complex atan). */
 u64 ca_simplify_logs_is_zero(ca_ctx_t *ctx, const ca_t *x) {
+  if (x->special != CA_SPECIAL_NONE) {
+    return 0ULL;
+  }
   if (ca_check_log_lincomb_zero_cand(ctx, x) != 0ULL) {
     return 1ULL;
   }
   FlintArena *arena = ctx->poly->arena;
+  BiPool *pool = ctx->poly->pool;
+  ca_field_t *xf = &ctx->fields[x->field_idx];
+  if (xf->kind == CA_FIELD_MPOLY && fmpz_mpoly_is_one(pool, &x->mq.den) == 0ULL) {
+    ca_t *x_den = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    acb_t *db = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    if ((u64)x_den == 0ULL || (u64)db == 0ULL) {
+      return 0ULL;
+    }
+    ulong nv = x->mq.den.nvars;
+    ca_init(x_den);
+    x_den->field_idx = x->field_idx;
+    x_den->mq.num.coeffs = x->mq.den.coeffs;
+    x_den->mq.num.exps = x->mq.den.exps;
+    x_den->mq.num.length = x->mq.den.length;
+    x_den->mq.num.alloc = x->mq.den.alloc;
+    x_den->mq.num.nvars = nv;
+    x_den->mq.den.nvars = nv;
+    if (fmpz_mpoly_one(arena, &x_den->mq.den) == 0ULL) {
+      return 0ULL;
+    }
+    ulong den_nz = 0ULL;
+    ulong dprec = 64ULL;
+    while (dprec <= 512ULL) {
+      if (ca_eval_acb(ctx, db, x_den, dprec) == 0ULL) {
+        return 0ULL;
+      }
+      if (acb_contains_zero(pool, db) == 0ULL) {
+        den_nz = 1ULL;
+        break;
+      }
+      dprec = dprec << 1ULL;
+    }
+    if (den_nz == 0ULL) {
+      return 0ULL;
+    }
+  }
   ca_t *ic = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   ca_t *ix = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   if ((u64)ic == 0ULL || (u64)ix == 0ULL) {
@@ -2038,7 +2343,7 @@ u64 ca_simplify_logs_is_zero(ca_ctx_t *ctx, const ca_t *x) {
   if (ca_i(ctx, ic) == 0ULL || ca_mul(ctx, ix, ic, x) == 0ULL) {
     return 0ULL;
   }
-  if (ix->field_idx == 0ULL && ix->q.num == BI_ZERO) {
+  if (ix->special == CA_SPECIAL_NONE && ix->field_idx == 0ULL && ix->q.num == BI_ZERO) {
     return 1ULL;
   }
   return ca_check_log_lincomb_zero_cand(ctx, ix);
@@ -2050,6 +2355,47 @@ truth_t ca_check_is_zero(ca_ctx_t *ctx, const ca_t *x) {
     return T_UNKNOWN;
   }
   FlintArena *arena = ctx->poly->arena;
+  BiPool *pool = ctx->poly->pool;
+  ulong lim = ctx->prec_limit;
+  if (lim > 16777216ULL) {
+    lim = 16777216ULL;
+  }
+  /* Certify x->mq.den != 0 up front so 0/0 poles never get cancelled by ca_reduce_in_field! */
+  ca_field_t *xf = &ctx->fields[x->field_idx];
+  if (xf->kind == CA_FIELD_MPOLY && fmpz_mpoly_is_one(pool, &x->mq.den) == 0ULL) {
+    ca_t *x_den = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    acb_t *db = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+    if ((u64)x_den == 0ULL || (u64)db == 0ULL) {
+      return T_UNKNOWN;
+    }
+    ulong nv = x->mq.den.nvars;
+    ca_init(x_den);
+    x_den->field_idx = x->field_idx;
+    x_den->mq.num.coeffs = x->mq.den.coeffs;
+    x_den->mq.num.exps = x->mq.den.exps;
+    x_den->mq.num.length = x->mq.den.length;
+    x_den->mq.num.alloc = x->mq.den.alloc;
+    x_den->mq.num.nvars = nv;
+    x_den->mq.den.nvars = nv;
+    if (fmpz_mpoly_one(arena, &x_den->mq.den) == 0ULL) {
+      return T_UNKNOWN;
+    }
+    ulong den_nz = 0ULL;
+    ulong dprec = CA_DEFAULT_PREC;
+    while (dprec <= lim) {
+      if (ca_eval_acb(ctx, db, x_den, dprec) == 0ULL) {
+        return T_UNKNOWN;
+      }
+      if (acb_contains_zero(pool, db) == 0ULL) {
+        den_nz = 1ULL;
+        break;
+      }
+      dprec = dprec << 1ULL;
+    }
+    if (den_nz == 0ULL) {
+      return T_UNKNOWN;
+    }
+  }
   ca_t *tmp = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
   acb_t *ball = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
   if ((u64)tmp == 0ULL || (u64)ball == 0ULL) {
@@ -2066,7 +2412,7 @@ truth_t ca_check_is_zero(ca_ctx_t *ctx, const ca_t *x) {
   }
   /* Fast Arb non-zero certification at 64 bits. */
   if (ca_eval_acb(ctx, ball, tmp, CA_DEFAULT_PREC) != 0ULL) {
-    if (acb_contains_zero(ctx->poly->pool, ball) == 0ULL) {
+    if (acb_contains_zero(pool, ball) == 0ULL) {
       return T_FALSE;
     }
   }
@@ -2074,13 +2420,13 @@ truth_t ca_check_is_zero(ca_ctx_t *ctx, const ca_t *x) {
   if (ca_simplify_logs_is_zero(ctx, tmp) != 0ULL) {
     return T_TRUE;
   }
-  /* Adaptive precision doubling up to ctx->prec_limit. */
+  /* Adaptive precision doubling up to clamped ctx->prec_limit. */
   ulong prec = CA_DEFAULT_PREC << 1ULL;
-  while (prec <= ctx->prec_limit) {
+  while (prec <= lim) {
     if (ca_eval_acb(ctx, ball, tmp, prec) == 0ULL) {
       break;
     }
-    if (acb_contains_zero(ctx->poly->pool, ball) == 0ULL) {
+    if (acb_contains_zero(pool, ball) == 0ULL) {
       return T_FALSE;
     }
     prec = prec << 1ULL;

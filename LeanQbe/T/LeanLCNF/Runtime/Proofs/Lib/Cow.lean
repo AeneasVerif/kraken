@@ -406,7 +406,7 @@ public theorem cowTail_wp {Γ : Env} (hfree : Γ.Has "lcnf_free_obj" lcnfFreeObj
               have hgtInt : 1 < o.rc.toInt := by
                 rw [BitVec.toInt_eq_toNat_cond]; split <;> c0_grind
               simp only [decNonExclRc, hgtInt, ↓reduceIte]
-              have hhdr := lcnfObjHeader_sub1 o hwf hgt1
+              have hhdr := RtCommon.lcnfObjHeader_sub1_wf o hwf hgt1
               rw [LcnfObj.withRc] at hhdr ⊢
               rw [hbodyRc, ← hhdr]
               framecalc

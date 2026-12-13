@@ -107,21 +107,21 @@ namespace GrindScalarCoeff
 @[expose] public def BStackLtMax (C : GrindScalarCoeff) (bs : List (BitVec 64)) (sp : Nat) : Prop :=
   ∀ j, j < sp → (bs.getD (j * (C.factStride + 1)) 0#64).toNat < C.maxFacts
 
-public theorem decodeFacts_getD (C : GrindScalarCoeff) (fs : List (BitVec 64)) {i : Nat}
+private theorem decodeFacts_getD (C : GrindScalarCoeff) (fs : List (BitVec 64)) {i : Nat}
     (hi : i < C.maxFacts) :
     (C.decodeFacts fs).getD i ⟨99, 0, 0, []⟩ = C.decodeFact fs i := by
   unfold decodeFacts
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
   rfl
 
-public theorem decodeBStack_getD (C : GrindScalarCoeff) (bs : List (BitVec 64)) {j : Nat}
+private theorem decodeBStack_getD (C : GrindScalarCoeff) (bs : List (BitVec 64)) {j : Nat}
     (hj : j < C.maxDepth) :
     (C.decodeBStack bs).getD j ⟨0, ⟨99, 0, 0, []⟩⟩ = C.decodeFrame bs j := by
   unfold decodeBStack
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj]
   rfl
 
-public theorem decodeBStack_length (C : GrindScalarCoeff) (bs : List (BitVec 64)) :
+private theorem decodeBStack_length (C : GrindScalarCoeff) (bs : List (BitVec 64)) :
     (C.decodeBStack bs).length = C.maxDepth := by
   simp [decodeBStack]
 
@@ -174,7 +174,7 @@ public theorem accEval_add_mul (C : GrindScalarCoeff) (ctx : Context) (as as' : 
   rw [h0, hdot, Int.mul_add]
   omega
 
-public theorem accEval_eq_fact (C : GrindScalarCoeff) (ctx : Context) (as fs : List (BitVec 64))
+private theorem accEval_eq_fact (C : GrindScalarCoeff) (ctx : Context) (as fs : List (BitVec 64))
     (idx : Nat)
     (h0 : (C.decodeFact fs idx).const = C.accVal as 0)
     (hv : ∀ v, v < C.nVars → (C.decodeFact fs idx).coeffs.getD v 0 = C.accVal as (v + 1)) :
@@ -191,7 +191,7 @@ public theorem accEval_eq_fact (C : GrindScalarCoeff) (ctx : Context) (as fs : L
   rw [← hget]
   exact hv v hvN
 
-public theorem accEval_dvd_mod_fact (C : GrindScalarCoeff) (ctx : Context)
+private theorem accEval_dvd_mod_fact (C : GrindScalarCoeff) (ctx : Context)
     (as fs : List (BitVec 64)) (idx : Nat) (d : Int)
     (h0 : (C.decodeFact fs idx).const = (C.accVal as 0).emod d)
     (hv : ∀ v, v < C.nVars →

@@ -58,8 +58,8 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnShlSpec xs m Q X → Func.wp Γ bn_shl_body xs m Q X := by
   intro ⟨a, na, ws, bs, out, ⟨⟩⟩ m Q X ⟨aXs, outXs, R, hna, hbs, houtOr, hbound, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_cast hm (sep_assoc _ _ _))
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick2_3 hm)
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_shl_body
   sym =>
     fsteps_nogrp
@@ -77,7 +77,7 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
           · exact hle
         have hwsLe : ws.toNat ≤ outXs.length :=
           Nat.le_trans (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) houtLe
-        refine bn_zero_call_wp hZero hwsLe (sep_pick2_3 hm) fun m0 hm0 => ?_
+        refine bn_zero_call_wp hZero hwsLe (by fperm hm) fun m0 hm0 => ?_
         let out0 := List.replicate ws.toNat 0#64 ++ outXs.drop ws.toNat
         have hout0Len : out0.length = outXs.length := by
           dsimp [out0]; rw [List.length_append, List.length_replicate, List.length_drop,
@@ -96,7 +96,7 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
               rw [← bv64_mul8_eq] at hsp
               have hmSplit : (array64 (out + 8 * ws) (out0.drop ws.toNat) ⋆
                   array64 a aXs ⋆ (array64 out (out0.take ws.toNat) ⋆ R)) m0 := by
-                rw [hsp] at hm0; exact sep_ac hm0
+                rw [hsp] at hm0; fperm hm0
               refine bn_copy_call_wp hCopy (by rw [List.length_drop, hout0Len]; omega)
                 hna hmSplit fun m1 hm1 => ?_
               let dstTail := aXs.take na.toNat ++ (out0.drop ws.toNat).drop na.toNat
@@ -109,7 +109,7 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
                 have happ := array64_append out (out0.take ws.toNat) dstTail
                 rw [hlenWs, ← bv64_mul8_eq] at happ
                 have hm1' : ((array64 out (out0.take ws.toNat) ⋆
-                    array64 (out + 8 * ws) dstTail) ⋆ (array64 a aXs ⋆ R)) m1 := sep_ac hm1
+                    array64 (out + 8 * ws) dstTail) ⋆ (array64 a aXs ⋆ R)) m1 := by fperm hm1
                 rwa [← happ] at hm1'
               have hout1LenMax : out1.length ≤ 2 ^ 61 := hout1Len.symm ▸ hoLenMax
               clear hm1 hmSplit
@@ -146,7 +146,7 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
                     hmPost hout2Val fun hLenLe hTakeEq =>
                       hQ out2 mPost (by simp [out2, hout1Len])
                         (by rw [List.length_set, hout1Len] at hLenLe; exact hLenLe)
-                        hTakeEq (sep_unpick2_3 hmPost)
+                        hTakeEq (by fperm hmPost)
           · tactic =>
               have hbsPos : 0 < bs.toNat := bv64_pos_of_ne_zero (by assumption)
               have hbsMod : bs.toNat % 64 = bs.toNat := Nat.mod_eq_of_lt hbs
@@ -215,6 +215,6 @@ public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)
                     exact bn_trim_tail_wp hTrim hbound (hout2Len.symm ▸ houtLe)
                       hmPost hout2Val fun hLenLe hTakeEq =>
                         hQ out2 mPost hout2Len (hout2Len ▸ hLenLe)
-                          hTakeEq (sep_unpick2_3 hmPost)
+                          hTakeEq (by fperm hmPost)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

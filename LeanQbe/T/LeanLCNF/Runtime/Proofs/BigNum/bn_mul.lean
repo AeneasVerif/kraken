@@ -105,8 +105,7 @@ public theorem bn_mul_wp (Γ : Env)
       · rintro ⟨⟩ m1 hm1; rw [hm1] at *
         have habFalse : (a == b) = false := beq_false_of_ne
           (array64_ne_of_pos (aXs := aXs) (bXs := bXs) (R := array64 out outXs ⋆ R)
-            (Nat.lt_of_lt_of_le hnaPos hna) (Nat.lt_of_lt_of_le hnbPos hnb)
-            (sep_cast hm (by sep_perm)))
+            (Nat.lt_of_lt_of_le hnaPos hna) (Nat.lt_of_lt_of_le hnbPos hnb) (by fperm hm))
         refine wp_join_tup _ _ (fun _ m2 => m2 = m) ?_ ?_
         · rintro ⟨⟩ m2 hm2; rw [hm2] at *
           refine wp_join_tup _ _
@@ -150,15 +149,14 @@ public theorem bn_mul_wp (Γ : Env)
               exact hJsw (b, nb, a, na, ()) m ⟨rfl, bXs, aXs, hnbPos, hnaPos, hnb, hna,
                 by dsimp only; exact Nat.add_comm na.toNat nb.toNat ▸ hnout,
                 by dsimp only; exact Nat.add_comm na.toNat nb.toNat ▸ hsum64,
-                Nat.mul_comm _ _,
-                by dsimp only; exact sep_cast hm (by sep_perm),
-                fun _ _ hm' => sep_cast (by dsimp only at hm'; exact hm') (by sep_perm)⟩
+                Nat.mul_comm _ _, by dsimp only; fperm hm,
+                fun _ _ hm' => by dsimp only at hm'; fperm hm'⟩
             · refine wp_jnz_false
                 (by rw [Arg.val_var, BitVec.ult, decide_eq_false_iff_not]; exact hswap) ?_
               rw [wp_jump]
               exact hJsw (a, na, b, nb, ()) m ⟨rfl, aXs, bXs, hnaPos, hnbPos, hna, hnb,
-                hnout, hsum64, rfl, by dsimp only; exact sep_pick3_4 hm,
-                fun _ _ hm' => sep_unpick3_4 (by dsimp only at hm'; exact hm')⟩
+                hnout, hsum64, rfl, by dsimp only; fperm hm,
+                fun _ _ hm' => by dsimp only at hm'; fperm hm'⟩
         · intro Jsq hJsq
           c0_hstraight
           refine wp_jnz_false habFalse ?_
@@ -181,7 +179,7 @@ public theorem bn_mul_wp (Γ : Env)
               (loadVal_array64 (i := 2) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
               (loadVal_array64 (i := 3) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
               hb4 (by rw [hna4, hnb4] at hnout; exact hnout)
-              (sep_cast hm (by sep_perm)) fun outXs' m' hlen' htnLe hval hm' => by
+              (by fperm hm) fun outXs' m' hlen' htnLe hval hm' => by
                 have hta : aXs.take na.toNat = [aXs[0]'(Nat.lt_of_lt_of_le (by decide) ha4),
                     aXs[1]'(Nat.lt_of_lt_of_le (by decide) ha4),
                     aXs[2]'(Nat.lt_of_lt_of_le (by decide) ha4),
@@ -193,7 +191,7 @@ public theorem bn_mul_wp (Γ : Env)
                     bXs[3]'(Nat.lt_of_lt_of_le (by decide) hb4)] := by
                   rw [hnb4]; exact take4_eq_list4 bXs hb4
                 rw [← hta, ← htb] at htnLe hval ⊢
-                exact hQ outXs' m' hlen' htnLe hval (sep_cast hm' (by sep_perm))
+                exact hQ outXs' m' hlen' htnLe hval (by fperm hm')
           · refine wp_jnz_false (bv64_beq_ofNat_false hnb4) ?_
             rw [wp_jump]; exact hJ4 () m rfl
         · refine wp_jnz_false (bv64_beq_ofNat_false hna4) ?_
@@ -228,9 +226,9 @@ public theorem bn_mul_sqr_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
       c0_hstraight
       refine wp_jnz_true (beq_self_eq_true na) ?_
       exact mulSqr_wp hTrim (b := a) (nb := na) (R := R) hnaPos hna hnout hsum64
-        (sep_pick2_3 hm)
+        (by fperm hm)
         fun outXs' m' hlen' htnLe hval hm' =>
-          hQ outXs' m' hlen' htnLe hval (sep_unpick2_3 hm')
+          hQ outXs' m' hlen' htnLe hval (by fperm hm')
     · intro J4 hJ4
       c0_hstraight
       by_cases hna4 : na.toNat = 4
@@ -246,14 +244,14 @@ public theorem bn_mul_sqr_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
           (loadVal_array64 (i := 2) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
           (loadVal_array64 (i := 3) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
           ha4 (by rw [hna4] at hnout; exact hnout)
-          (sep_pick2_3 hm) fun outXs' m' hlen' htnLe hval hm' => by
+          (by fperm hm) fun outXs' m' hlen' htnLe hval hm' => by
             have hta : aXs.take na.toNat = [aXs[0]'(Nat.lt_of_lt_of_le (by decide) ha4),
                 aXs[1]'(Nat.lt_of_lt_of_le (by decide) ha4),
                 aXs[2]'(Nat.lt_of_lt_of_le (by decide) ha4),
                 aXs[3]'(Nat.lt_of_lt_of_le (by decide) ha4)] := by
               rw [hna4]; exact take4_eq_list4 aXs ha4
             rw [← hta] at htnLe hval ⊢
-            exact hQ outXs' m' hlen' htnLe hval (sep_unpick2_3 hm')
+            exact hQ outXs' m' hlen' htnLe hval (by fperm hm')
       · refine wp_jnz_false (bv64_beq_ofNat_false hna4) ?_
         rw [wp_jump]; exact hJ4 () m rfl
 

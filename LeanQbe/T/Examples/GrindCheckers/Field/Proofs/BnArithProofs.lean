@@ -446,41 +446,6 @@ private theorem wp_load_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   rw [← getElem!_pos hdr 0 h0, ← getElem!_pos hdr 1 h1, ← getElem!_pos hdr 2 h2]
   exact hk
 
-private theorem wp_store_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {base : Val i64} {v0 v1 v2 : Arg Val i64} {hdr : List (BitVec 64)}
-    {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hhL : hdr.length = 3) (hm : (array64 base hdr ⋆ R) m)
-    (hk : ∀ m', (array64 base [v0.val, v1.val, v2.val] ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun m0 =>
-       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m0.fst)) fun a0 =>
-       Expr.store v0 (Arg.var a0.fst)
-         (Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun m1 =>
-          Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m1.fst)) fun a1 =>
-          Expr.store v1 (Arg.var a1.fst)
-            (Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun m2 =>
-             Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var m2.fst)) fun a2 =>
-             Expr.store v2 (Arg.var a2.fst) k))) m := by
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 0) rfl (hhL ▸ (by decide : 0 < 3)) hm ?_
-  intro m1 hm1
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 1) rfl (by rw [List.length_set, hhL]; decide) hm1 ?_
-  intro m2 hm2
-  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-  refine wp_store_array64 (i := 2) rfl
-    (by rw [List.length_set, List.length_set, hhL]; decide) hm2 ?_
-  intro m3 hm3
-  rw [list_len3_set3 hhL] at hm3
-  exact hk m3 hm3
-
-private theorem bnScr_to_any {scrBase : BitVec 64}
-    {p1 p2 t1 t2 ga gb q r g : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hwf : BnScrWf p1 p2 t1 t2 ga gb q r g)
-    (hm : (bnScrMem scrBase p1 p2 t1 t2 ga gb q r g ⋆ R) m) :
-    (bnScrAny scrBase ⋆ R) m :=
-  sep_mono (fun _ => bnScrMem_intro_any hwf) hm
-
 public theorem frat_bn_add_wp (Γ : Env)
     (hMul : Γ.Has "bn_mul" bnMulSpec)
     (hAdd : Γ.Has "bn_add" bnAddSpec)

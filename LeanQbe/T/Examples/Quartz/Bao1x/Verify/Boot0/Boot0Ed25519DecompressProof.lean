@@ -147,76 +147,50 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
   have hS288 := slot_valid hSpAl hSpWrap 288 10 s288 (by decide) (by decide)
   have hS372 := slot_valid hSpAl hSpWrap 372 10 s372 (by decide) (by decide)
   have hS412 := slot_valid hSpAl hSpWrap 412 10 s412 (by decide) (by decide)
-  let pCal0 := (CryptoRegionV2.word spBase 428 calW).asSep
-  let p88 := (CryptoRegionV2.word (spF + 88#32) 10 s88).asSep
-  let p128 := (CryptoRegionV2.word (spF + 128#32) 10 s128).asSep
-  let pY := (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep
-  let p288 := (CryptoRegionV2.word (spF + 288#32) 10 s288).asSep
-  let p372 := (CryptoRegionV2.word (spF + 372#32) 10 s372).asSep
-  let p412 := (CryptoRegionV2.word (spF + 412#32) 10 s412).asSep
-  let pOne := (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep
-  let pD := (CryptoRegionV2.word 0x6001_6920#32 10 roDW).asSep
+  have h88_40 : spF + 88#32 + 40#32 = spF + 128#32 := by rw [BitVec.add_assoc]; rfl
   -- 1. `y2 = Y^2` (`0x600113a8..0x600113c0`)
   obtain ⟨s1, calW1, y2W, s88', s128', hAt1, hY2Mod, hY2T⟩ :=
-    dc_sq_red (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) 4 4
+    dc_sq_red 4 4
       0x600113b4#32 0x600113c0#32 (spF + 88#32) (spF + 248#32) (spF + 288#32) (spF + 88#32)
       c1 c1 hVC hS288.1 hS248.1 hS88.1 (by decide) (by decide) (fe2625TightBound_lt27 hYT) hAt
-      (by rw [show spF + 88#32 + 40#32 = spF + 128#32 by rw [BitVec.add_assoc]; rfl]
-          change pCal0 ⋆ p88 ⋆ p128 ⋆ pY ⋆ p288 ⋆ p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr =
-            pCal0 ⋆ p288 ⋆ pY ⋆ p88 ⋆ p128 ⋆ (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr); sep_perm)
-      rfl rfl rfl rfl rfl (fun _ => rfl)
-  rw [show spF + 88#32 + 40#32 = spF + 128#32 by rw [BitVec.add_assoc]; rfl] at hAt1
+      (by rw [h88_40]; sep_perm) rfl rfl rfl rfl rfl (fun _ => rfl)
+  rw [h88_40] at hAt1
   have hY2Eq : feVal y2W % p25519 = feSqr y := hY2Mod.trans (feSqr_congr hYVal)
-  let pCal1 := (CryptoRegionV2.word spBase 428 calW1).asSep
-  let pY2 := (CryptoRegionV2.word (spF + 288#32) 10 y2W).asSep
-  let p88' := (CryptoRegionV2.word (spF + 88#32) 10 s88').asSep
-  let p128' := (CryptoRegionV2.word (spF + 128#32) 10 s128').asSep
   -- 2. `memcpy(sp+372, sp+288, 40)` (`0x600113c0..0x600113d0`)
   obtain ⟨s2, calW2, hAt2⟩ :=
-    dc_memcpy (pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) 5
-      0x600113d0#32 (spF + 372#32) (spF + 288#32) c1 hSpAl (by omega)
-      hS372.2.1 hS372.2.2 hS288.2.1 hS288.2.2 (by decide) hAt1 rfl
-      (by change pCal1 ⋆ pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ (p372 ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) =
-            pCal1 ⋆ p372 ⋆ pY2 ⋆ (pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr); sep_perm)
-      rfl rfl rfl
+    dc_memcpy 5 0x600113d0#32 (spF + 372#32) (spF + 288#32) c1 hSpAl (by omega)
+      hS372.2.1 hS372.2.2 hS288.2.1 hS288.2.2 (by decide) hAt1 rfl (by sep_perm) rfl rfl rfl
   -- 3. `u = y2 - 1` (`0x600113d0..0x600113e4`)
   let c2 : CurveCal12 := { c1 with s0 := 0x6001_6830#32 }
-  let pCal2 := (CryptoRegionV2.word spBase 428 calW2).asSep
-  let pU0 := (CryptoRegionV2.word (spF + 372#32) 10 y2W).asSep
   obtain ⟨s3, calW3, uW, hAt3, hUMod, hUT⟩ :=
-    dc_sub_assign (pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pD ⋆ fr) 6
-      0x600113e4#32 (spF + 372#32) (0#32 + 0x6001_6830#32) c2 hSpAl (by omega)
+    dc_sub_assign 6 0x600113e4#32 (spF + 372#32) (0#32 + 0x6001_6830#32) c2 hSpAl (by omega)
       ⟨hS372.1.1, hS372.1.2⟩ hS372.2.2 roOne_valid (by decide)
       (fe2625TightBound_lt27 hY2T) (fe2625TightBound_lt27 rodata_one_tight) hAt2
-      (by change pCal2 ⋆ pU0 ⋆ pY2 ⋆ (pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pOne ⋆ pD ⋆ fr) =
-            pCal2 ⋆ pU0 ⋆ pOne ⋆ (pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pD ⋆ fr); sep_perm)
-      rfl (BitVec.zero_add _) rfl
+      (by sep_perm) rfl (BitVec.zero_add _) rfl
   have hUEq : feVal uW % p25519 = feSub (feSqr y) 1 := hUMod.trans (feSub_congr hY2Eq roOneW_val)
   -- 4. `dy2 = y2 * d` (`0x600113e4..0x600113fa`)
   let c3 : CurveCal12 := { c2 with s1 := spF + 412#32 }
-  let pCal3 := (CryptoRegionV2.word spBase 428 calW3).asSep
-  let pU := (CryptoRegionV2.word (spF + 372#32) 10 uW).asSep
   obtain ⟨s4, calW4, dy2W, hAt4, hDy2Mod, hDy2T⟩ :=
-    dc_mul (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr) 7
-      0x600113fa#32 (spF + 412#32) (spF + 288#32) 0x6001_6920#32 c3 ⟨hSpAl, by omega⟩
+    dc_mul 7 0x600113fa#32 (spF + 412#32) (spF + 288#32) 0x6001_6920#32 c3 ⟨hSpAl, by omega⟩
       hS412.1 ⟨hS288.1.1, hS288.1.2⟩ roD_valid (by decide)
       (fe2625TightBound_lt27 hY2T) (fe2625TightBound_lt27 rodata_d_tight) hAt3 rfl
-      (by change pCal3 ⋆ pU ⋆ pOne ⋆ (pY2 ⋆ pY ⋆ p88' ⋆ p128' ⋆ p412 ⋆ pD ⋆ fr) =
-            pCal3 ⋆ p412 ⋆ pY2 ⋆ pD ⋆ (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
+      (by sep_perm) rfl rfl rfl rfl
   have hDy2Eq : feVal dy2W % p25519 = feMul edD (feSqr y) := by
     rw [hDy2Mod, feMul_congr hY2Eq roDW_val]; unfold feMul; rw [Nat.mul_comm]
   -- 5. `v = dy2 + 1` (`0x600113fa..0x6001140c`, 10-limb `add10` loop!)
-  let pCal4 := (CryptoRegionV2.word spBase 428 calW4).asSep
-  let pDy2 := (CryptoRegionV2.word (spF + 412#32) 10 dy2W).asSep
-  let frAdd := pCal4 ⋆ pY2 ⋆ pD ⋆ pU ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr
-  have hMF4 : pCal4 ⋆ pDy2 ⋆ pY2 ⋆ pD ⋆ (pU ⋆ pOne ⋆ pY ⋆ p88' ⋆ p128' ⋆ fr) =
-      pDy2 ⋆ pOne ⋆ frAdd := by dsimp only [frAdd]; sep_perm
+  let frAdd := (CryptoRegionV2.word spBase 428 calW4).asSep ⋆
+    (CryptoRegionV2.word (spF + 288#32) 10 y2W).asSep ⋆
+    (CryptoRegionV2.word 0x6001_6920#32 10 roDW).asSep ⋆
+    (CryptoRegionV2.word (spF + 372#32) 10 uW).asSep ⋆
+    (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep ⋆
+    (CryptoRegionV2.word (spF + 88#32) 10 s88').asSep ⋆
+    (CryptoRegionV2.word (spF + 128#32) 10 s128').asSep ⋆ fr
   obtain ⟨s5, _, hAt5, hR5, hO5⟩ :=
     dcAluRun_curveAt 1
       (fun r => ((r.get .s1).eval, (r.get .s0).eval, (r.get .a0).eval))
       0x600113fc#32 spF c3 (spF + 412#32, 0x6001_6830#32, spF + 452#32)
-      (hAt4.reframe hMF4) rfl
+      (hAt4.reframe (M2 := (CryptoRegionV2.word (spF + 412#32) 10 dy2W).asSep ⋆
+        (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep ⋆ frAdd) (by sep_perm [frAdd])) rfl
   obtain ⟨s6, hBLp, hLLp, hPc6, hS1_6, hS0_6, hRLp, hM6⟩ :=
     fe2625_add10_loop_sound env 0x600113fc#32 .s1 .s0 .a0 .a1 .a2
       (by decide) chk_addl dec_bne_1408 (by decide) (by decide) s5 frAdd
@@ -251,14 +225,11 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
       ((hK .s11 (by decide) (by decide) (by decide) (by decide)).trans
         (congrArg CurveCal12.s11 hC5))
   rcases hAt5.1 with ⟨_, hB5⟩
-  let pV := (CryptoRegionV2.word (spF + 412#32) 10 vW).asSep
   refine ⟨s6, calW4, s88', s128', y2W, uW, vW,
     ⟨⟨_, hB5.trans hBLp⟩, hLLp.trans hAt5.2.1, hPc6,
-      (hRLp .sp (by decide) (by decide) (by decide) (by decide)).trans hAt5.2.2.2.1, hCal6, ?_⟩,
+      (hRLp .sp (by decide) (by decide) (by decide) (by decide)).trans hAt5.2.2.2.1, hCal6,
+      by fperm [frAdd, vW] hM6⟩,
     hUEq, hUT, hVEq, hVBnd⟩
-  change s6.mach.data.dmem =⋆ pV ⋆ pOne ⋆ frAdd at hM6
-  change s6.mach.data.dmem =⋆ pCal4 ⋆ p88' ⋆ p128' ⋆ pY ⋆ pY2 ⋆ pU ⋆ pV ⋆ pOne ⋆ pD ⋆ fr
-  dsimp -failIfUnchanged only [frAdd] at hM6 ⊢; fperm hM6
 
 
 /-! ## 4. Phase 2 (`0x6001_140c..0x6001_14e0`): `v3, v7, uv3, uv7, cand, check = v * cand^2` -/
@@ -317,208 +288,102 @@ private theorem decompress_phase2 {env : MmioEnv 32} {st0 s : MmioState 32}
   have hS572 := slot_valid hSpAl hSpWrap 572 10 s572 (by decide) (by decide)
   have hS612 := slot_valid hSpAl hSpWrap 612 10 s612 (by decide) (by decide)
   have hS652 := slot_valid hSpAl hSpWrap 652 10 s652 (by decide) (by decide)
-  let pU := (CryptoRegionV2.word (spF + 372#32) 10 uW).asSep
-  let pV := (CryptoRegionV2.word (spF + 412#32) 10 vW).asSep
-  let p452i := (CryptoRegionV2.word (spF + 452#32) 10 s452).asSep
-  let p492i := (CryptoRegionV2.word (spF + 492#32) 10 s492).asSep
-  let p532i := (CryptoRegionV2.word (spF + 532#32) 10 s532).asSep
-  let p572i := (CryptoRegionV2.word (spF + 572#32) 10 s572).asSep
-  let p612i := (CryptoRegionV2.word (spF + 612#32) 10 s612).asSep
-  let p652i := (CryptoRegionV2.word (spF + 652#32) 10 s652).asSep
   -- 1. `v2 = v^2` at `s328`
   obtain ⟨s1, calW1, v2W, s88_1, s128_1, hAt1, hV2Mod, hV2T⟩ :=
-    dc_sq_red (pU ⋆ p452i ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      4 4 0x60011418#32 0x60011424#32
+    dc_sq_red 4 4 0x60011418#32 0x60011424#32
       (spF + 88#32) (spF + 412#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       hS328.1 hS412.1 hS88_20.1 (by decide) (by decide) hVBnd hAt
-      (by rw [h88_40]
-          let pCal0 := (CryptoRegionV2.word spBase 428 calW).asSep
-          let p88 := (CryptoRegionV2.word (spF + 88#32) 10 s88).asSep
-          let p128 := (CryptoRegionV2.word (spF + 128#32) 10 s128).asSep
-          let p328 := (CryptoRegionV2.word (spF + 328#32) 10 s328).asSep
-          change pCal0 ⋆ p88 ⋆ p128 ⋆ p328 ⋆ pU ⋆ pV ⋆ p452i ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆
-            p652i ⋆ fr = pCal0 ⋆ p328 ⋆ pV ⋆ p88 ⋆ p128 ⋆
-            (pU ⋆ p452i ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr); sep_perm)
-      rfl rfl rfl rfl rfl (fun _ => rfl)
+      (by rw [h88_40]; sep_perm) rfl rfl rfl rfl rfl (fun _ => rfl)
   rw [h88_40] at hAt1
   have hV2Eq : feVal v2W % p25519 = feSqr v := hV2Mod.trans (feSqr_congr hVVal)
   -- 2. `v3 = v2 * v` at `s452`
-  let pV2 := (CryptoRegionV2.word (spF + 328#32) 10 v2W).asSep
-  let p88_1 := (CryptoRegionV2.word (spF + 88#32) 10 s88_1).asSep
-  let p128_1 := (CryptoRegionV2.word (spF + 128#32) 10 s128_1).asSep
   obtain ⟨s2, calW2, v3W, hAt2, hV3Mod, hV3T⟩ :=
-    dc_mul (p88_1 ⋆ p128_1 ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      5 0x60011432#32 (spF + 452#32) (spF + 328#32) (spF + 412#32) c4
+    dc_mul 5 0x60011432#32 (spF + 452#32) (spF + 328#32) (spF + 412#32) c4
       ⟨hSpAl, by omega⟩ hS452.1 ⟨hS328.1.1, hS328.1.2⟩ hS412.1 (by decide)
-      (fe2625TightBound_lt27 hV2T) hVBnd hAt1 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
-          change pC ⋆ pV2 ⋆ pV ⋆ p88_1 ⋆ p128_1 ⋆
-            (pU ⋆ p452i ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr) =
-            pC ⋆ p452i ⋆ pV2 ⋆ pV ⋆ (p88_1 ⋆ p128_1 ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆
-            p652i ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
+      (fe2625TightBound_lt27 hV2T) hVBnd hAt1 rfl (by sep_perm) rfl rfl rfl rfl
   have hV3Eq : feVal v3W % p25519 = feMul (feSqr v) v := hV3Mod.trans (feMul_congr hV2Eq hVVal)
   -- 3. `v6 = v3^2` at `s328`
-  let pV3 := (CryptoRegionV2.word (spF + 452#32) 10 v3W).asSep
   obtain ⟨s3, calW3, v6W, s88_3, s128_3, hAt3, hV6Mod, hV6T⟩ :=
-    dc_sq_red (pV ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      4 4 0x6001143e#32 0x6001144a#32
+    dc_sq_red 4 4 0x6001143e#32 0x6001144a#32
       (spF + 88#32) (spF + 452#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       ⟨hS328.1.1, hS328.1.2⟩ ⟨hS452.1.1, hS452.1.2⟩ ⟨hS88_20.1.1, hS88_20.1.2⟩
       (by decide) (by decide) (fe2625TightBound_lt27 hV3T) hAt2
-      (by rw [h88_40]; let pC := (CryptoRegionV2.word spBase 428 calW2).asSep
-          change pC ⋆ pV3 ⋆ pV2 ⋆ pV ⋆ (p88_1 ⋆ p128_1 ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆
-            p652i ⋆ fr) = pC ⋆ pV2 ⋆ pV3 ⋆ p88_1 ⋆ p128_1 ⋆
-            (pV ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr); sep_perm)
-      rfl rfl rfl rfl rfl (fun _ => rfl)
+      (by rw [h88_40]; sep_perm) rfl rfl rfl rfl rfl (fun _ => rfl)
   rw [h88_40] at hAt3
   have hV6Eq : feVal v6W % p25519 = feSqr (feMul (feSqr v) v) := hV6Mod.trans (feSqr_congr hV3Eq)
   -- 4. `v7 = v6 * v` at `s492`
-  let pV6 := (CryptoRegionV2.word (spF + 328#32) 10 v6W).asSep
-  let p88_3 := (CryptoRegionV2.word (spF + 88#32) 10 s88_3).asSep
-  let p128_3 := (CryptoRegionV2.word (spF + 128#32) 10 s128_3).asSep
   obtain ⟨s4, calW4, v7W, hAt4, hV7Mod, hV7T⟩ :=
-    dc_mul (pV3 ⋆ p88_3 ⋆ p128_3 ⋆ pU ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr)
-      5 0x60011458#32 (spF + 492#32) (spF + 328#32) (spF + 412#32) c4
+    dc_mul 5 0x60011458#32 (spF + 492#32) (spF + 328#32) (spF + 412#32) c4
       ⟨hSpAl, by omega⟩ hS492.1 ⟨hS328.1.1, hS328.1.2⟩ hS412.1 (by decide)
-      (fe2625TightBound_lt27 hV6T) hVBnd hAt3 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
-          change pC ⋆ pV6 ⋆ pV3 ⋆ p88_3 ⋆ p128_3 ⋆
-            (pV ⋆ pU ⋆ p492i ⋆ p532i ⋆ p572i ⋆ p612i ⋆ p652i ⋆ fr) =
-            pC ⋆ p492i ⋆ pV6 ⋆ pV ⋆ (pV3 ⋆ p88_3 ⋆ p128_3 ⋆ pU ⋆ p532i ⋆ p572i ⋆ p612i ⋆
-            p652i ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
+      (fe2625TightBound_lt27 hV6T) hVBnd hAt3 rfl (by sep_perm) rfl rfl rfl rfl
   have hV7Eq : feVal v7W % p25519 = feMul (feSqr (feMul (feSqr v) v)) v :=
     hV7Mod.trans (feMul_congr hV6Eq hVVal)
   -- 5. `uv3 = u * v3` at `s572`
-  let pV7 := (CryptoRegionV2.word (spF + 492#32) 10 v7W).asSep
   obtain ⟨s5, calW5, uv3W, hAt5, hUv3Mod, hUv3T⟩ :=
-    dc_mul (pV7 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆ p612i ⋆ p652i ⋆ fr)
-      5 0x60011466#32 (spF + 572#32) (spF + 372#32) (spF + 452#32) c4
+    dc_mul 5 0x60011466#32 (spF + 572#32) (spF + 372#32) (spF + 452#32) c4
       ⟨hSpAl, by omega⟩ hS572.1 hS372.1 ⟨hS452.1.1, hS452.1.2⟩ (by decide)
-      (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV3T) hAt4 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
-          change pC ⋆ pV7 ⋆ pV6 ⋆ pV ⋆ (pV3 ⋆ p88_3 ⋆ p128_3 ⋆ pU ⋆ p532i ⋆ p572i ⋆ p612i ⋆
-            p652i ⋆ fr) = pC ⋆ p572i ⋆ pU ⋆ pV3 ⋆ (pV7 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆
-            p612i ⋆ p652i ⋆ fr); sep_perm)
+      (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV3T) hAt4 rfl (by sep_perm)
       rfl rfl rfl rfl
   have hUv3Eq : feVal uv3W % p25519 = feMul u (feMul (feSqr v) v) :=
     hUv3Mod.trans (feMul_congr hUVal hV3Eq)
   -- 6. `uv7 = u * v7` at `s652`
-  let pUv3 := (CryptoRegionV2.word (spF + 572#32) 10 uv3W).asSep
   obtain ⟨s6, calW6, uv7W, hAt6, hUv7Mod, hUv7T⟩ :=
-    dc_mul (pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆ p612i ⋆ fr)
-      5 0x60011474#32 (spF + 652#32) (spF + 372#32) (spF + 492#32) c4
+    dc_mul 5 0x60011474#32 (spF + 652#32) (spF + 372#32) (spF + 492#32) c4
       ⟨hSpAl, by omega⟩ hS652.1 hS372.1 ⟨hS492.1.1, hS492.1.2⟩ (by decide)
-      (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV7T) hAt5 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW5).asSep
-          change pC ⋆ pUv3 ⋆ pU ⋆ pV3 ⋆ (pV7 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆ p612i ⋆
-            p652i ⋆ fr) = pC ⋆ p652i ⋆ pU ⋆ pV7 ⋆ (pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆
-            p532i ⋆ p612i ⋆ fr); sep_perm)
+      (fe2625TightBound_lt27 hUT) (fe2625TightBound_lt27 hV7T) hAt5 rfl (by sep_perm)
       rfl rfl rfl rfl
   have hUv7Eq : feVal uv7W % p25519 = feMul u (feMul (feSqr (feMul (feSqr v) v)) v) :=
     hUv7Mod.trans (feMul_congr hUVal hV7Eq)
   -- 7. `pow22501(uv7)` at `s88`/`s128`
-  let pUv7 := (CryptoRegionV2.word (spF + 652#32) 10 uv7W).asSep
   obtain ⟨s7, calW7, p250W, s128_7, hAt7, hP250Mod, hP250T⟩ :=
-    dc_pow22501 (pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      4 0x60011480#32 (spF + 88#32) (spF + 652#32) c4
+    dc_pow22501 4 0x60011480#32 (spF + 88#32) (spF + 652#32) c4
       ⟨hSpAl, by omega⟩ hS88_20.2.1 hS88_20.2.2 ⟨hS652.1.1, hS652.1.2⟩ hUv7T (by decide) hAt6
-      (by rw [h88_40]; let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
-          change pC ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ (pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p88_3 ⋆ p128_3 ⋆ p532i ⋆
-            p612i ⋆ fr) = pC ⋆ p88_3 ⋆ p128_3 ⋆ pUv7 ⋆ (pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆
-            p532i ⋆ p612i ⋆ fr); sep_perm)
-      rfl rfl rfl
+      (by rw [h88_40]; sep_perm) rfl rfl rfl
   rw [h88_40] at hAt7
   -- 8. `memcpy(s328, s88, 40)`
-  let pP250 := (CryptoRegionV2.word (spF + 88#32) 10 p250W).asSep
-  let p128_7 := (CryptoRegionV2.word (spF + 128#32) 10 s128_7).asSep
   obtain ⟨s8, calW8, hAt8⟩ :=
-    dc_memcpy (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      5 0x60011490#32 (spF + 328#32) (spF + 88#32) c4
+    dc_memcpy 5 0x60011490#32 (spF + 328#32) (spF + 88#32) c4
       hSpAl (by omega) hS328.2.1 hS328.2.2 hS88.2.1 hS88.2.2 (by decide) hAt7 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW7).asSep
-          change pC ⋆ pP250 ⋆ p128_7 ⋆ pUv7 ⋆ (pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV6 ⋆ pV ⋆ p532i ⋆
-            p612i ⋆ fr) = pC ⋆ pV6 ⋆ pP250 ⋆ (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆
-            p532i ⋆ p612i ⋆ fr); sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   -- 9. `pow2k(s88, s328, 2)`
-  let pP250c := (CryptoRegionV2.word (spF + 328#32) 10 p250W).asSep
   obtain ⟨s9, calW9, p2kW, hAt9, hP2kMod, hP2kT⟩ :=
-    dc_pow2k (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ p612i ⋆ fr)
-      5 0x6001149e#32 (spF + 88#32) (spF + 328#32) c4
+    dc_pow2k 5 0x6001149e#32 (spF + 88#32) (spF + 328#32) c4
       ⟨hSpAl, by omega⟩ hS88.2.1 hS88.2.2 ⟨hS328.1.1, hS328.1.2⟩ hP250T (by decide) hAt8
-      (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
-          change pC ⋆ pP250c ⋆ pP250 ⋆ (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆
-            p612i ⋆ fr) = pC ⋆ pP250 ⋆ pP250c ⋆ (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆
-            p532i ⋆ p612i ⋆ fr); sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   -- 10. `pow = uv7 * p2k` at `s612` (`fePow252m3 uv7`)
-  let pP2k := (CryptoRegionV2.word (spF + 88#32) 10 p2kW).asSep
   obtain ⟨s10, calW10, powW, hAt10, hPowMod, hPowT⟩ :=
-    dc_mul (pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆ fr)
-      5 0x600114ac#32 (spF + 612#32) (spF + 652#32) (spF + 88#32) c4
+    dc_mul 5 0x600114ac#32 (spF + 612#32) (spF + 652#32) (spF + 88#32) c4
       ⟨hSpAl, by omega⟩ hS612.1 ⟨hS652.1.1, hS652.1.2⟩ ⟨hS88.1.1, hS88.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUv7T) (fe2625TightBound_lt27 hP2kT) hAt9 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW9).asSep
-          change pC ⋆ pP2k ⋆ pP250c ⋆ (p128_7 ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆ p532i ⋆
-            p612i ⋆ fr) = pC ⋆ p612i ⋆ pUv7 ⋆ pP2k ⋆ (pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆
-            pV3 ⋆ pV ⋆ p532i ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
+      (by sep_perm) rfl rfl rfl rfl
   have hPowEq : feVal powW % p25519 =
       fePow252m3 (feMul u (feMul (feSqr (feMul (feSqr v) v)) v)) :=
     (fePow252m3_of_pow250m1_pow2k_mul (feVal uv7W) (feVal p250W) (feVal p2kW) (feVal powW)
       hP250Mod hP2kMod hPowMod).trans (fePow252m3_congr hUv7Eq)
   -- 11. `cand = uv3 * pow` at `s532`
-  let pPow := (CryptoRegionV2.word (spF + 612#32) 10 powW).asSep
   obtain ⟨s11, calW11, candW, hAt11, hCandMod, hCandT⟩ :=
-    dc_mul (pUv7 ⋆ pP2k ⋆ pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr)
-      5 0x600114ba#32 (spF + 532#32) (spF + 572#32) (spF + 612#32) c4
+    dc_mul 5 0x600114ba#32 (spF + 532#32) (spF + 572#32) (spF + 612#32) c4
       ⟨hSpAl, by omega⟩ hS532.1 ⟨hS572.1.1, hS572.1.2⟩ ⟨hS612.1.1, hS612.1.2⟩ (by decide)
       (fe2625TightBound_lt27 hUv3T) (fe2625TightBound_lt27 hPowT) hAt10 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW10).asSep
-          change pC ⋆ pPow ⋆ pUv7 ⋆ pP2k ⋆ (pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pUv3 ⋆ pV3 ⋆ pV ⋆
-            p532i ⋆ fr) = pC ⋆ p532i ⋆ pUv3 ⋆ pPow ⋆ (pUv7 ⋆ pP2k ⋆ pP250c ⋆ p128_7 ⋆ pU ⋆
-            pV7 ⋆ pV3 ⋆ pV ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
+      (by sep_perm) rfl rfl rfl rfl
   have hCandEq : feVal candW % p25519 = cand := hCandMod.trans (feMul_congr hUv3Eq hPowEq)
   -- 12. `cand2 = cand^2` at `s328`
-  let pCand := (CryptoRegionV2.word (spF + 532#32) 10 candW).asSep
   obtain ⟨s12, calW12, cand2W, s88_12, s128_12, hAt12, hCand2Mod, hCand2T⟩ :=
-    dc_sq_red (pUv3 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr)
-      4 4 0x600114c6#32 0x600114d2#32
+    dc_sq_red 4 4 0x600114c6#32 0x600114d2#32
       (spF + 88#32) (spF + 532#32) (spF + 328#32) (spF + 88#32) c4 c4 ⟨hSpAl, by omega⟩
       ⟨hS328.1.1, hS328.1.2⟩ ⟨hS532.1.1, hS532.1.2⟩ ⟨hS88_20.1.1, hS88_20.1.2⟩
       (by decide) (by decide) (fe2625TightBound_lt27 hCandT) hAt11
-      (by rw [h88_40]; let pC := (CryptoRegionV2.word spBase 428 calW11).asSep
-          change pC ⋆ pCand ⋆ pUv3 ⋆ pPow ⋆ (pUv7 ⋆ pP2k ⋆ pP250c ⋆ p128_7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆
-            pV ⋆ fr) = pC ⋆ pP250c ⋆ pCand ⋆ pP2k ⋆ p128_7 ⋆
-            (pUv3 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr); sep_perm)
-      rfl rfl rfl rfl rfl (fun _ => rfl)
+      (by rw [h88_40]; sep_perm) rfl rfl rfl rfl rfl (fun _ => rfl)
   rw [h88_40] at hAt12
   have hCand2Eq : feVal cand2W % p25519 = feSqr cand := hCand2Mod.trans (feSqr_congr hCandEq)
   -- 13. `check = v * cand^2` at `s572`
-  let pCand2 := (CryptoRegionV2.word (spF + 328#32) 10 cand2W).asSep
-  let p88_12 := (CryptoRegionV2.word (spF + 88#32) 10 s88_12).asSep
-  let p128_12 := (CryptoRegionV2.word (spF + 128#32) 10 s128_12).asSep
   obtain ⟨s13, calW13, chkW, hAt13, hChkMod, hChkT⟩ :=
-    dc_mul (pCand ⋆ p88_12 ⋆ p128_12 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ fr)
-      5 0x600114e0#32 (spF + 572#32) (spF + 412#32) (spF + 328#32) c4
+    dc_mul 5 0x600114e0#32 (spF + 572#32) (spF + 412#32) (spF + 328#32) c4
       ⟨hSpAl, by omega⟩ ⟨hS572.1.1, hS572.1.2⟩ hS412.1 ⟨hS328.1.1, hS328.1.2⟩ (by decide)
-      hVBnd (fe2625TightBound_lt27 hCand2T) hAt12 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW12).asSep
-          change pC ⋆ pCand2 ⋆ pCand ⋆ p88_12 ⋆ p128_12 ⋆
-            (pUv3 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ pV ⋆ fr) =
-            pC ⋆ pUv3 ⋆ pV ⋆ pCand2 ⋆ (pCand ⋆ p88_12 ⋆ p128_12 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆
-            pV3 ⋆ fr); sep_perm)
-      rfl rfl rfl rfl
-  let pChk := (CryptoRegionV2.word (spF + 572#32) 10 chkW).asSep
-  refine ⟨s13, calW13, s88_12, s128_12, cand2W, v3W, v7W, candW, chkW, powW, uv7W,
-    hAt13.reframe ?_, hCandEq, hCandT, hChkMod.trans (feMul_congr hVVal hCand2Eq), hChkT⟩
-  let pC := (CryptoRegionV2.word spBase 428 calW13).asSep
-  change pC ⋆ pChk ⋆ pV ⋆ pCand2 ⋆ (pCand ⋆ p88_12 ⋆ p128_12 ⋆ pPow ⋆ pUv7 ⋆ pU ⋆ pV7 ⋆ pV3 ⋆ fr) =
-    pC ⋆ p88_12 ⋆ p128_12 ⋆ pCand2 ⋆ pU ⋆ pV ⋆ pV3 ⋆ pV7 ⋆ pCand ⋆ pChk ⋆ pPow ⋆ pUv7 ⋆ fr
-  sep_perm
+      hVBnd (fe2625TightBound_lt27 hCand2T) hAt12 rfl (by sep_perm) rfl rfl rfl rfl
+  exact ⟨s13, calW13, s88_12, s128_12, cand2W, v3W, v7W, candW, chkW, powW, uv7W,
+    hAt13.reframe (by sep_perm), hCandEq, hCandT, hChkMod.trans (feMul_congr hVVal hCand2Eq),
+    hChkT⟩
 
 
 /-! ## 5. Phase 3 (`0x6001_14e0..0x6001_1622`): Selection, Parity, Unaligned Round-Trip -/
@@ -572,22 +437,10 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   have hS572 := slot_valid hSpAl hSpWrap 572 10 chkW (by decide) (by decide)
   have hS612 := slot_valid hSpAl hSpWrap 612 10 s612 (by decide) (by decide)
   have hS652 := slot_valid hSpAl hSpWrap 652 10 s652 (by decide) (by decide)
-  let p88i := (CryptoRegionV2.word (spF + 88#32) 10 s88).asSep
-  let pU := (CryptoRegionV2.word (spF + 372#32) 10 uW).asSep
-  let pCand := (CryptoRegionV2.word (spF + 532#32) 10 candW).asSep
-  let pChk := (CryptoRegionV2.word (spF + 572#32) 10 chkW).asSep
-  let p612i := (CryptoRegionV2.word (spF + 612#32) 10 s612).asSep
-  let p652i := (CryptoRegionV2.word (spF + 652#32) 10 s652).asSep
-  let pI := (CryptoRegionV2.word 0x6001_6948#32 10 roIW).asSep
   -- 1. `s3 = ct_eq(check, u)`
   obtain ⟨s1, calW1, hAt1, hA0_1⟩ :=
-    dc_ct_eq (p88i ⋆ pCand ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr) 4
-      0x600114ec#32 (spF + 572#32) (spF + 372#32) c4 ⟨hSpAl, by omega⟩ hS572.1 hS372.1
-      (by decide) hAt
-      (by let pC := (CryptoRegionV2.word spBase 428 calW).asSep
-          change pC ⋆ p88i ⋆ pU ⋆ pCand ⋆ pChk ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr =
-            pC ⋆ pChk ⋆ pU ⋆ (p88i ⋆ pCand ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr); sep_perm)
-      rfl rfl rfl
+    dc_ct_eq 4 0x600114ec#32 (spF + 572#32) (spF + 372#32) c4 ⟨hSpAl, by omega⟩ hS572.1 hS372.1
+      (by decide) hAt (by sep_perm) rfl rfl rfl
   have hB3Eq : s1.mach.data.regs.get .a0 = if b3 then 1#32 else 0#32 := by
     rw [hA0_1, hChkVal, hUVal]
     change (if check = u then 1#32 else 0#32) = if b3 then 1#32 else 0#32
@@ -596,35 +449,19 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let c1 : CurveCal12 := { c4 with s3 := 0#32 + (if b3 then 1#32 else 0#32) }
   let c1' : CurveCal12 := { c4 with s3 := if b3 then 1#32 else 0#32 }
   obtain ⟨s2, calW2, hAt2r⟩ :=
-    dc_memcpy (pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 6
-      0x600114fe#32 (spF + 652#32) (spF + 372#32) c1 hSpAl (by omega)
+    dc_memcpy 6 0x600114fe#32 (spF + 652#32) (spF + 372#32) c1 hSpAl (by omega)
       hS652.2.1 hS652.2.2 hS372.2.1 hS372.2.2 (by decide) hAt1 hB3Eq
-      (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
-          change pC ⋆ pChk ⋆ pU ⋆ (p88i ⋆ pCand ⋆ p612i ⋆ p652i ⋆ pI ⋆ fr) =
-            pC ⋆ p652i ⋆ pU ⋆ (pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr); sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   have hAt2 := hAt2r.updCal (c2 := c1') (by dsimp only [c1, c1']; rw [BitVec.zero_add])
   -- 3. `neg(s652)` → `-u`
-  let pUc := (CryptoRegionV2.word (spF + 652#32) 10 uW).asSep
   obtain ⟨s3, calW3, nuW, hAt3, hNuMod, _⟩ :=
-    dc_neg (pU ⋆ pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 3
-      0x60011508#32 (spF + 652#32) c1' hSpAl (by omega) ⟨hS652.1.1, hS652.1.2⟩ hS652.2.2
-      (by decide) (fe2625TightBound_lt27 hUT) hAt2 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW2).asSep
-          change pC ⋆ pUc ⋆ pU ⋆ (pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) =
-            pC ⋆ pUc ⋆ (pU ⋆ pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr); sep_perm)
-      rfl rfl
+    dc_neg 3 0x60011508#32 (spF + 652#32) c1' hSpAl (by omega) ⟨hS652.1.1, hS652.1.2⟩ hS652.2.2
+      (by decide) (fe2625TightBound_lt27 hUT) hAt2 rfl (by sep_perm) rfl rfl
   have hNuEq : feVal nuW % p25519 = feNeg u := hNuMod.trans (feNeg_congr hUVal)
   -- 4. `s4 = ct_eq(check, -u)`
-  let pNu := (CryptoRegionV2.word (spF + 652#32) 10 nuW).asSep
   obtain ⟨s4, calW4, hAt4, hA0_4⟩ :=
-    dc_ct_eq (pU ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 4
-      0x60011514#32 (spF + 572#32) (spF + 652#32) c1' ⟨hSpAl, by omega⟩ hS572.1
-      ⟨hS652.1.1, hS652.1.2⟩ (by decide) hAt3
-      (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
-          change pC ⋆ pNu ⋆ (pU ⋆ pChk ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) =
-            pC ⋆ pChk ⋆ pNu ⋆ (pU ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr); sep_perm)
-      rfl rfl rfl
+    dc_ct_eq 4 0x60011514#32 (spF + 572#32) (spF + 652#32) c1' ⟨hSpAl, by omega⟩ hS572.1
+      ⟨hS652.1.1, hS652.1.2⟩ (by decide) hAt3 (by sep_perm) rfl rfl rfl
   have hB4Eq : s4.mach.data.regs.get .a0 = if b4 then 1#32 else 0#32 := by
     rw [hA0_4, hChkVal, hNuEq]
     change (if check = feNeg u then 1#32 else 0#32) = if b4 then 1#32 else 0#32
@@ -633,39 +470,23 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   let c2 : CurveCal12 := { c1' with s4 := 0#32 + (if b4 then 1#32 else 0#32) }
   let c2' : CurveCal12 := { c1' with s4 := if b4 then 1#32 else 0#32 }
   obtain ⟨s5, calW5, nuW2, hAt5r, hNu2Mod, hNu2T⟩ :=
-    dc_neg (pChk ⋆ pNu ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) 4
-      0x60011520#32 (spF + 372#32) c2 hSpAl (by omega) hS372.1 hS372.2.2
-      (by decide) (fe2625TightBound_lt27 hUT) hAt4 hB4Eq
-      (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
-          change pC ⋆ pChk ⋆ pNu ⋆ (pU ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) =
-            pC ⋆ pU ⋆ (pChk ⋆ pNu ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr); sep_perm)
-      rfl rfl
+    dc_neg 4 0x60011520#32 (spF + 372#32) c2 hSpAl (by omega) hS372.1 hS372.2.2
+      (by decide) (fe2625TightBound_lt27 hUT) hAt4 hB4Eq (by sep_perm) rfl rfl
   have hAt5 := hAt5r.updCal (c2 := c2') (by dsimp only [c2, c2']; rw [BitVec.zero_add])
   have hNu2Eq : feVal nuW2 % p25519 = feNeg u := hNu2Mod.trans (feNeg_congr hUVal)
   -- 6. `s1 := SQRT_M1`; `nui = (-u) * i` at `s88`
   let c3 : CurveCal12 := { c2' with s1 := 0x6001_6948#32 }
-  let pNu2 := (CryptoRegionV2.word (spF + 372#32) 10 nuW2).asSep
   obtain ⟨s6, calW6, nuiW, hAt6, hNuiMod, _⟩ :=
-    dc_mul (pChk ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) 7
-      0x60011536#32 (spF + 88#32) (spF + 372#32) (0#32 + 0x6001_6948#32) c3
+    dc_mul 7 0x60011536#32 (spF + 88#32) (spF + 372#32) (0#32 + 0x6001_6948#32) c3
       ⟨hSpAl, by omega⟩ hS88.1 ⟨hS372.1.1, hS372.1.2⟩ roI_valid (by decide)
       (fe2625TightBound_lt27 hNu2T) (fe2625TightBound_lt27 rodata_sqrt_m1_tight) hAt5 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW5).asSep
-          change pC ⋆ pNu2 ⋆ (pChk ⋆ pNu ⋆ p88i ⋆ pCand ⋆ p612i ⋆ pI ⋆ fr) =
-            pC ⋆ p88i ⋆ pNu2 ⋆ pI ⋆ (pChk ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr); sep_perm)
-      rfl rfl (BitVec.zero_add _) rfl
+      (by sep_perm) rfl rfl (BitVec.zero_add _) rfl
   have hNuiEq : feVal nuiW % p25519 = feMul (feNeg u) edSqrtM1 :=
     hNuiMod.trans (feMul_congr hNu2Eq roIW_val)
   -- 7. `s0 = ct_eq(check, -u * i)`
-  let pNui := (CryptoRegionV2.word (spF + 88#32) 10 nuiW).asSep
   obtain ⟨s7, calW7, hAt7, hA0_7⟩ :=
-    dc_ct_eq (pNu2 ⋆ pI ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) 4
-      0x60011542#32 (spF + 572#32) (spF + 88#32) c3 ⟨hSpAl, by omega⟩ hS572.1
-      ⟨hS88.1.1, hS88.1.2⟩ (by decide) hAt6
-      (by let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
-          change pC ⋆ pNui ⋆ pNu2 ⋆ pI ⋆ (pChk ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) =
-            pC ⋆ pChk ⋆ pNui ⋆ (pNu2 ⋆ pI ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr); sep_perm)
-      rfl rfl rfl
+    dc_ct_eq 4 0x60011542#32 (spF + 572#32) (spF + 88#32) c3 ⟨hSpAl, by omega⟩ hS572.1
+      ⟨hS88.1.1, hS88.1.2⟩ (by decide) hAt6 (by sep_perm) rfl rfl rfl
   have hB0Eq : s7.mach.data.regs.get .a0 = if b0 then 1#32 else 0#32 := by
     rw [hA0_7, hChkVal, hNuiEq]
     change (if check = feMul (feNeg u) edSqrtM1 then 1#32 else 0#32) = if b0 then 1#32 else 0#32
@@ -673,41 +494,28 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
   -- 8. `s0 := a0`; `ci = i * cand` at `s612`
   let c4' : CurveCal12 := { c3 with s0 := 0#32 + (if b0 then 1#32 else 0#32) }
   obtain ⟨s8, calW8, ciW, hAt8r, hCiMod, hCiT⟩ :=
-    dc_mul (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) 6
-      0x60011552#32 (spF + 612#32) (0#32 + 0x6001_6948#32) (spF + 532#32) c4'
+    dc_mul 6 0x60011552#32 (spF + 612#32) (0#32 + 0x6001_6948#32) (spF + 532#32) c4'
       ⟨hSpAl, by omega⟩ hS612.1 roI_valid hS532.1 (by decide)
       (fe2625TightBound_lt27 rodata_sqrt_m1_tight) (fe2625TightBound_lt27 hCandT) hAt7 hB0Eq
-      (by let pC := (CryptoRegionV2.word spBase 428 calW7).asSep
-          change pC ⋆ pChk ⋆ pNui ⋆ (pNu2 ⋆ pI ⋆ pNu ⋆ pCand ⋆ p612i ⋆ fr) =
-            pC ⋆ p612i ⋆ pI ⋆ pCand ⋆ (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr); sep_perm)
-      rfl (BitVec.zero_add _) rfl rfl
+      (by sep_perm) rfl (BitVec.zero_add _) rfl rfl
   have hAt8 := hAt8r.updCal (c2 := cMid) (by
     dsimp only [c4', cMid, c3, c2', c1']; rw [BitVec.zero_add])
   have hCiEq : feVal ciW % p25519 = feMul cand edSqrtM1 := by
     rw [hCiMod, feMul_congr roIW_val hCandVal]; unfold feMul; rw [Nat.mul_comm]
   -- 9. `subtle_bb((s0 ||| s4) &&& 255)`
-  let pCi := (CryptoRegionV2.word (spF + 612#32) 10 ciW).asSep
-  let fr9 := pCi ⋆ pI ⋆ pCand ⋆ (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr)
   obtain ⟨s9, calW9, hAt9, hA0_9⟩ :=
-    dc_subtle_bb fr9 4 0x60011562#32
+    dc_subtle_bb 4 0x60011562#32
       (((if b0 then 1#32 else 0#32) ||| (if b4 then 1#32 else 0#32)) &&& 255#32) cMid
-      ⟨hSpAl, by omega⟩ (by decide) hAt8
-      (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
-          change pC ⋆ pCi ⋆ pI ⋆ pCand ⋆ (pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) = pC ⋆ fr9
-          dsimp only [fr9]; sep_perm)
+      ⟨hSpAl, by omega⟩ (by decide) hAt8 (by sep_perm)
       ((choice_or_and255 b0 b4).trans (by rw [Bool.or_comm])) rfl
   have hCh1 : s9.mach.data.regs.get .a0 = if (b4 || b0) then 1#32 else 0#32 :=
     hA0_9.trans (choice_and255 (b4 || b0))
   -- 10. `ct_assign(s532, s612, b4 || b0)` → `r1W`
   obtain ⟨s10, calW10, hAt10⟩ :=
-    dc_ct_assign (pI ⋆ pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) 5
-      0x60011572#32 (spF + 532#32) (spF + 612#32)
+    dc_ct_assign 5 0x60011572#32 (spF + 532#32) (spF + 612#32)
       ((if (b4 || b0) then 1#32 else 0#32) &&& 255#32) cMid
       ⟨hSpAl, by omega⟩ hS532.1 ⟨hS612.1.1, hS612.1.2⟩
-      (by cases (b4 || b0) <;> simp) (by decide) hAt9 hCh1
-      (by let pC := (CryptoRegionV2.word spBase 428 calW9).asSep
-          change pC ⋆ fr9 = pC ⋆ pCand ⋆ pCi ⋆ (pI ⋆ pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr)
-          dsimp only [fr9]; sep_perm)
+      (by cases (b4 || b0) <;> simp) (by decide) hAt9 hCh1 (by sep_perm)
       rfl rfl (choice_and255 (b4 || b0)) rfl
   let r1W : Nat → BitVec 32 := if (if (b4 || b0) then 1#32 else 0#32) = 1#32 then ciW else candW
   have hR1Eq : feVal r1W % p25519 = r1 := by
@@ -720,12 +528,7 @@ private theorem decompress_phase3a {env : MmioEnv 32} {st0 s : MmioState 32}
     · simp only [Bool.false_eq_true, ↓reduceIte, show (0#32 : BitVec 32) ≠ 1#32 by decide]
       exact hCandT
     · simp only [↓reduceIte]; exact hCiT
-  let pR1 := (CryptoRegionV2.word (spF + 532#32) 10 r1W).asSep
-  refine ⟨s10, calW10, nuiW, nuW2, r1W, ciW, nuW, hAt10.reframe ?_, hR1Eq, hR1T⟩
-  let pC := (CryptoRegionV2.word spBase 428 calW10).asSep
-  change pC ⋆ pR1 ⋆ pCi ⋆ (pI ⋆ pChk ⋆ pNui ⋆ pNu2 ⋆ pNu ⋆ fr) =
-    pC ⋆ pNui ⋆ pNu2 ⋆ pR1 ⋆ pChk ⋆ pCi ⋆ pNu ⋆ pI ⋆ fr
-  sep_perm
+  exact ⟨s10, calW10, nuiW, nuW2, r1W, ciW, nuW, hAt10.reframe (by sep_perm [r1W]), hR1Eq, hR1T⟩
 
 private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase : BitVec 32} {r1 : Nat} {b3 b4 : Bool} {cMid : CurveCal12}
@@ -766,21 +569,9 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   have hS128 := slot_valid hSpAl hSpWrap 128 10 s128 (by decide) (by decide)
   have hS248 := slot_valid hSpAl hSpWrap 248 10 yW (by decide) (by decide)
   have hS532 := slot_valid hSpAl hSpWrap 532 10 r1W (by decide) (by decide)
-  let p8i := (CryptoRegionV2.word (spF + 8#32) 10 s8).asSep
-  let p48i := (CryptoRegionV2.word (spF + 48#32) 10 s48).asSep
-  let p88i := (CryptoRegionV2.word (spF + 88#32) 10 s88).asSep
-  let p128i := (CryptoRegionV2.word (spF + 128#32) 10 s128).asSep
-  let pY := (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep
-  let p328i := (CryptoRegionV2.word (spF + 328#32) 10 s328).asSep
-  let p368i := (CryptoRegionV2.word (spF + 368#32) 1 s368).asSep
-  let pR1 := (CryptoRegionV2.word (spF + 532#32) 10 r1W).asSep
-  let frPass := p8i ⋆ p48i ⋆ p128i ⋆ pY ⋆ p328i ⋆ p368i ⋆ fr
   -- 11. `to_bytes` + parity `LBU & 1` + `subtle_bb` (`0x60011572..0x6001158c`)
   obtain ⟨s12, calW12, s88_12, hAt12, hParA0⟩ :=
-    dc_to_bytes_parity frPass hSpAl hSpWrap hAt
-      (by let pC := (CryptoRegionV2.word spBase 428 calW).asSep
-          change pC ⋆ p8i ⋆ p48i ⋆ p88i ⋆ p128i ⋆ pY ⋆ p328i ⋆ p368i ⋆ pR1 ⋆ fr =
-            pC ⋆ p88i ⋆ pR1 ⋆ frPass; dsimp only [frPass]; sep_perm)
+    dc_to_bytes_parity hSpAl hSpWrap hAt (by sep_perm)
   rw [hR1Val] at hParA0
   let bPar : Bool := decide (r1 % 2 = 1)
   have hParEq : s12.mach.data.regs.get .a0 = if bPar then 1#32 else 0#32 := by
@@ -789,29 +580,22 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
   let c5 : CurveCal12 := { cMid with s0 := 0#32 + (if bPar then 1#32 else 0#32) }
   let c5' : CurveCal12 := { cMid with s0 := if bPar then 1#32 else 0#32 }
   obtain ⟨s13, calW13, hAt13r⟩ :=
-    dc_memcpy frPass 6 0x6001159e#32 (spF + 88#32) (spF + 532#32) c5
+    dc_memcpy 6 0x6001159e#32 (spF + 88#32) (spF + 532#32) c5
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS532.2.1 hS532.2.2 (by decide) hAt12 hParEq
-      rfl rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   have hAt13 := hAt13r.updCal (c2 := c5') (by dsimp only [c5, c5']; rw [BitVec.zero_add])
   -- 13. `neg(s88)` → `-r1`
-  let pR1c := (CryptoRegionV2.word (spF + 88#32) 10 r1W).asSep
   obtain ⟨s14, calW14, nr1W, hAt14, hNr1Mod, hNr1T⟩ :=
-    dc_neg (pR1 ⋆ frPass) 3 0x600115a8#32 (spF + 88#32) c5'
+    dc_neg 3 0x600115a8#32 (spF + 88#32) c5'
       hSpAl (by omega) ⟨hS88.1.1, hS88.1.2⟩ hS88.2.2 (by decide) (fe2625TightBound_lt27 hR1T)
-      hAt13 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW13).asSep
-          change pC ⋆ pR1c ⋆ pR1 ⋆ frPass = pC ⋆ pR1c ⋆ (pR1 ⋆ frPass); sep_perm)
-      rfl rfl
+      hAt13 rfl (by sep_perm) rfl rfl
   have hNr1Eq : feVal nr1W % p25519 = feNeg r1 := hNr1Mod.trans (feNeg_congr hR1Val)
   -- 14. `ct_assign(s532, s88, bPar)` → `r2W`
-  let pNr1 := (CryptoRegionV2.word (spF + 88#32) 10 nr1W).asSep
   obtain ⟨s15, calW15, hAt15⟩ :=
-    dc_ct_assign frPass 5 0x600115b8#32 (spF + 532#32) (spF + 88#32)
+    dc_ct_assign 5 0x600115b8#32 (spF + 532#32) (spF + 88#32)
       ((if bPar then 1#32 else 0#32) &&& 255#32) c5' ⟨hSpAl, by omega⟩
       hS532.1 ⟨hS88.1.1, hS88.1.2⟩ (by cases bPar <;> simp) (by decide) hAt14 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW14).asSep
-          change pC ⋆ pNr1 ⋆ (pR1 ⋆ frPass) = pC ⋆ pR1 ⋆ pNr1 ⋆ frPass; sep_perm)
-      rfl rfl (choice_and255 bPar) rfl
+      (by sep_perm) rfl rfl (choice_and255 bPar) rfl
   let r2W : Nat → BitVec 32 := if (if bPar then 1#32 else 0#32) = 1#32 then nr1W else r1W
   have hR2Eq : feVal r2W % p25519 = r2 := by
     dsimp only [r2W, r2, bPar]; by_cases h : r1 % 2 = 1
@@ -824,65 +608,35 @@ private theorem decompress_phase3b {env : MmioEnv 32} {st0 s : MmioState 32}
       exact hR1T
     · simp only [↓reduceIte]; exact hNr1T
   -- 15. `subtle_bb((s4 ||| s3) &&& 255)` → `valid = b3 || b4`
-  let pR2 := (CryptoRegionV2.word (spF + 532#32) 10 r2W).asSep
-  let fr16 := pR2 ⋆ pNr1 ⋆ frPass
   obtain ⟨s16, calW16, hAt16, hA0_16⟩ :=
-    dc_subtle_bb fr16 4 0x600115c8#32
+    dc_subtle_bb 4 0x600115c8#32
       ((cMid.s4 ||| cMid.s3) &&& 255#32) c5' ⟨hSpAl, by omega⟩ (by decide) hAt15
-      (by let pC := (CryptoRegionV2.word spBase 428 calW15).asSep
-          change pC ⋆ pR2 ⋆ pNr1 ⋆ frPass = pC ⋆ fr16; dsimp only [fr16]; sep_perm)
+      (by sep_perm [r2W])
       (by rw [hS3, hS4, choice_or_and255 b4 b3, Bool.or_comm]) rfl
   have hValA0 : s16.mach.data.regs.get .a0 = if (b3 || b4) then 1#32 else 0#32 :=
     hA0_16.trans (choice_and255 (b3 || b4))
   -- 16. Unaligned 40-byte `memcpy` round-trip (`sp+532 → sp+331 → sp+88`)!
-  let frUn := p8i ⋆ p48i ⋆ p128i ⋆ pY ⋆ fr
   obtain ⟨s18, calW18, s328', s368', hAt18r⟩ :=
-    dc_unaligned_rt frUn hSpAl hSpWrap hAt16 hValA0
-      (by let pC := (CryptoRegionV2.word spBase 428 calW16).asSep
-          change pC ⋆ fr16 = pC ⋆ pNr1 ⋆ p328i ⋆ p368i ⋆ pR2 ⋆ frUn
-          dsimp only [fr16, frPass, frUn]; sep_perm)
+    dc_unaligned_rt (rW := r2W) hSpAl hSpWrap hAt16 hValA0 (by sep_perm [r2W])
   let c6 : CurveCal12 :=
     { c5' with s0 := spF + 331#32, s1 := if (b3 || b4) then 1#32 else 0#32 }
   have hAt18 := hAt18r.updCal (c2 := c6) (by dsimp only [c6]; rw [choice_and255 (b3 || b4)])
   -- 17. `s0 := sp+128`; `memcpy(s128, s248, 40)` (`Y → s128`)
-  let pR2_88 := (CryptoRegionV2.word (spF + 88#32) 10 r2W).asSep
-  let p328' := (CryptoRegionV2.word (spF + 328#32) 10 s328').asSep
-  let p368' := (CryptoRegionV2.word (spF + 368#32) 1 s368').asSep
   obtain ⟨s19, calW19, hAt19⟩ :=
-    dc_memcpy (pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p8i ⋆ p48i ⋆ fr) 6
-      0x60011602#32 (0#32 + (spF + 128#32)) (spF + 248#32) cEnd
+    dc_memcpy 6 0x60011602#32 (0#32 + (spF + 128#32)) (spF + 248#32) cEnd
       hSpAl (by omega) hS128.2.1 hS128.2.2 hS248.2.1 hS248.2.2 (by decide) hAt18 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW18).asSep
-          change pC ⋆ pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ frUn =
-            pC ⋆ p128i ⋆ pY ⋆ (pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p8i ⋆ p48i ⋆ fr)
-          dsimp only [frUn]; sep_perm)
-      (BitVec.zero_add _) rfl rfl
+      (by sep_perm) (BitVec.zero_add _) rfl rfl
   -- 18. `memcpy(s8, s88, 40)` (`r2W → s8`)
-  let pY128 := (CryptoRegionV2.word (spF + 128#32) 10 yW).asSep
   obtain ⟨s20, calW20, hAt20⟩ :=
-    dc_memcpy (pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p48i ⋆ fr) 5
-      0x60011612#32 (spF + 8#32) (spF + 88#32) cEnd
+    dc_memcpy 5 0x60011612#32 (spF + 8#32) (spF + 88#32) cEnd
       hSpAl (by omega) hS8.2.1 hS8.2.2 hS88.2.1 hS88.2.2 (by decide) hAt19 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW19).asSep
-          change pC ⋆ pY128 ⋆ pY ⋆ (pR2_88 ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p8i ⋆ p48i ⋆ fr) =
-            pC ⋆ p8i ⋆ pR2_88 ⋆ (pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p48i ⋆ fr); sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   -- 19. `memcpy(s48, s128, 40)` (`Y → s48`)
-  let pR2_8 := (CryptoRegionV2.word (spF + 8#32) 10 r2W).asSep
   obtain ⟨s21, calW21, hAt21⟩ :=
-    dc_memcpy (pR2_8 ⋆ pR2_88 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr) 5
-      0x60011622#32 (spF + 48#32) (0#32 + (spF + 128#32)) cEnd
+    dc_memcpy 5 0x60011622#32 (spF + 48#32) (0#32 + (spF + 128#32)) cEnd
       hSpAl (by omega) hS48.2.1 hS48.2.2 hS128.2.1 hS128.2.2 (by decide) hAt20 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW20).asSep
-          change pC ⋆ pR2_8 ⋆ pR2_88 ⋆ (pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ p48i ⋆ fr) =
-            pC ⋆ p48i ⋆ pY128 ⋆ (pR2_8 ⋆ pR2_88 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr); sep_perm)
-      rfl (BitVec.zero_add _) rfl
-  let pY48 := (CryptoRegionV2.word (spF + 48#32) 10 yW).asSep
-  refine ⟨s21, calW21, r2W, s328', s368', hAt21.reframe ?_, hR2Eq, hR2T⟩
-  let pC := (CryptoRegionV2.word spBase 428 calW21).asSep
-  change pC ⋆ pY48 ⋆ pY128 ⋆ (pR2_8 ⋆ pR2_88 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr) =
-    pC ⋆ pR2_8 ⋆ pY48 ⋆ pR2_88 ⋆ pY128 ⋆ pY ⋆ p328' ⋆ p368' ⋆ pR2 ⋆ fr
-  sep_perm
+      (by sep_perm) rfl (BitVec.zero_add _) rfl
+  exact ⟨s21, calW21, r2W, s328', s368', hAt21.reframe (by sep_perm), hR2Eq, hR2T⟩
 
 
 /-! ## 6. Valid Path (`0x6001_1624..0x6001_16b8`), Epilogue, & Master Theorem -/
@@ -933,54 +687,32 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   have hS128 := slot_valid hSpAl hSpWrap 128 10 s128 (by decide) (by decide)
   have hS168 := slot_valid hSpAl hSpWrap 168 10 s168 (by decide) (by decide)
   have hS208 := slot_valid hSpAl hSpWrap 208 10 s208 (by decide) (by decide)
-  let pR2_8 := (CryptoRegionV2.word (spF + 8#32) 10 r2W).asSep
-  let pY48 := (CryptoRegionV2.word (spF + 48#32) 10 yW).asSep
-  let p88i := (CryptoRegionV2.word (spF + 88#32) 10 s88).asSep
-  let p128i := (CryptoRegionV2.word (spF + 128#32) 10 s128).asSep
-  let p168i := (CryptoRegionV2.word (spF + 168#32) 10 s168).asSep
-  let p208i := (CryptoRegionV2.word (spF + 208#32) 10 s208).asSep
-  let pOne := (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep
-  let pExt0 := ExtPointRegion (outPtr + 4#32) xInit yInit zInit tInit
   -- 1. `sign = pk31 >>> 7` via `subtle_bb`
-  let fr1 := pR2_8 ⋆ pY48 ⋆ p88i ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s1, calW1, hAt1, hSignA0⟩ :=
-    dc_subtle_bb (x := if bSign then 1#32 else 0#32) fr1 3 0x60011630#32
-      (cCur.s5.ushiftRight 7) cCur ⟨hSpAl, by omega⟩ (by decide) hAt
-      (by let pC := (CryptoRegionV2.word spBase 428 calW).asSep
-          change pC ⋆ pR2_8 ⋆ pY48 ⋆ p88i ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr = pC ⋆ fr1
-          dsimp only [fr1]; sep_perm)
+    dc_subtle_bb (x := if bSign then 1#32 else 0#32) 3 0x60011630#32
+      (cCur.s5.ushiftRight 7) cCur ⟨hSpAl, by omega⟩ (by decide) hAt (by sep_perm)
       (by rw [hS5, u8_srli7_eq]; dsimp only [bSign, sign]
           by_cases h : pk31.toNat / 128 = 1 <;> simp [h]) rfl
   have hSignEq : s1.mach.data.regs.get .a0 = if bSign then 1#32 else 0#32 :=
     hSignA0.trans (choice_and255 bSign)
   -- 2. `s0 := sign`; `memcpy(s88, s8, 40)`
   let c2 : CurveCal12 := { cCur with s0 := 0#32 + (if bSign then 1#32 else 0#32) }
-  let fr2 := pY48 ⋆ p128i ⋆ p168i ⋆ p208i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s2, calW2, hAt2r⟩ :=
-    dc_memcpy fr2 6 0x60011642#32 (spF + 88#32) (spF + 8#32) c2
+    dc_memcpy 6 0x60011642#32 (spF + 88#32) (spF + 8#32) c2
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS8.2.1 hS8.2.2 (by decide) hAt1 hSignEq
-      (by let pC := (CryptoRegionV2.word spBase 428 calW1).asSep
-          change pC ⋆ fr1 = pC ⋆ p88i ⋆ pR2_8 ⋆ fr2; dsimp only [fr1, fr2]; sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   have hAt2 := hAt2r.updCal (c2 := cOut) (by dsimp only [c2, cOut, bSign]; rw [BitVec.zero_add])
   -- 3. `neg(s88)` → `-r2`
-  let pR2_88 := (CryptoRegionV2.word (spF + 88#32) 10 r2W).asSep
   obtain ⟨s3, calW3, nr2W, hAt3, hNr2Mod, hNr2T⟩ :=
-    dc_neg (pR2_8 ⋆ fr2) 3 0x6001164c#32 (spF + 88#32) cOut
+    dc_neg 3 0x6001164c#32 (spF + 88#32) cOut
       hSpAl (by omega) ⟨hS88.1.1, hS88.1.2⟩ hS88.2.2 (by decide) (fe2625TightBound_lt27 hR2T)
-      hAt2 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW2).asSep
-          change pC ⋆ pR2_88 ⋆ pR2_8 ⋆ fr2 = pC ⋆ pR2_88 ⋆ (pR2_8 ⋆ fr2); sep_perm)
-      rfl rfl
+      hAt2 rfl (by sep_perm) rfl rfl
   -- 4. `ct_assign(s8, s88, sign)` → `xW`
-  let pNr2 := (CryptoRegionV2.word (spF + 88#32) 10 nr2W).asSep
   obtain ⟨s4, calW4, hAt4⟩ :=
-    dc_ct_assign fr2 5 0x6001165c#32 (spF + 8#32) (spF + 88#32)
+    dc_ct_assign 5 0x6001165c#32 (spF + 8#32) (spF + 88#32)
       ((if bSign then 1#32 else 0#32) &&& 255#32) cOut ⟨hSpAl, by omega⟩ hS8.1
       ⟨hS88.1.1, hS88.1.2⟩ (by cases bSign <;> simp) (by decide) hAt3 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW3).asSep
-          change pC ⋆ pNr2 ⋆ (pR2_8 ⋆ fr2) = pC ⋆ pR2_8 ⋆ pNr2 ⋆ fr2; sep_perm)
-      rfl rfl (choice_and255 bSign) rfl
+      (by sep_perm) rfl rfl (choice_and255 bSign) rfl
   let xW : Nat → BitVec 32 := if (if bSign then 1#32 else 0#32) = 1#32 then nr2W else r2W
   have hXEq : feVal xW % p25519 = xOut := by
     dsimp only [xW, xOut, bSign]; by_cases h : sign = 1
@@ -993,47 +725,28 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
       exact hR2T
     · simp only [↓reduceIte]; exact hNr2T
   -- 5. `memcpy(s88, s8, 40)` (`xW → s88`)
-  let pX8 := (CryptoRegionV2.word (spF + 8#32) 10 xW).asSep
   obtain ⟨s5, calW5, hAt5⟩ :=
-    dc_memcpy fr2 5 0x6001166c#32 (spF + 88#32) (spF + 8#32) cOut
+    dc_memcpy 5 0x6001166c#32 (spF + 88#32) (spF + 8#32) cOut
       hSpAl (by omega) hS88.2.1 hS88.2.2 hS8.2.1 hS8.2.2 (by decide) hAt4 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW4).asSep
-          change pC ⋆ pX8 ⋆ pNr2 ⋆ fr2 = pC ⋆ pNr2 ⋆ pX8 ⋆ fr2; sep_perm)
-      rfl rfl rfl
+      (by sep_perm [xW]) rfl rfl rfl
   -- 6. `T = X * Y` at `s208`
-  let pX88 := (CryptoRegionV2.word (spF + 88#32) 10 xW).asSep
-  let fr6 := pX88 ⋆ p128i ⋆ p168i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s6, calW6, tW, hAt6, hTMod, hTT⟩ :=
-    dc_mul fr6 5 0x6001167a#32 (spF + 208#32) (spF + 8#32) (spF + 48#32) cOut
+    dc_mul 5 0x6001167a#32 (spF + 208#32) (spF + 8#32) (spF + 48#32) cOut
       ⟨hSpAl, by omega⟩ hS208.1 ⟨hS8.1.1, hS8.1.2⟩ hS48.1 (by decide)
       (fe2625TightBound_lt27 hXT) (fe2625TightBound_lt27 hYT) hAt5 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW5).asSep
-          change pC ⋆ pX88 ⋆ pX8 ⋆ fr2 = pC ⋆ p208i ⋆ pX8 ⋆ pY48 ⋆ fr6
-          dsimp only [fr2, fr6]; sep_perm)
-      rfl rfl rfl rfl
+      (by sep_perm) rfl rfl rfl rfl
   have hTEq : feVal tW % p25519 = feMul xOut y := hTMod.trans (feMul_congr hXEq hYVal)
   -- 7. `memcpy(s128, s48, 40)` (`yW → s128`)
-  let pT208 := (CryptoRegionV2.word (spF + 208#32) 10 tW).asSep
-  let fr7 := pT208 ⋆ pX8 ⋆ pX88 ⋆ p168i ⋆ pOne ⋆ pExt0 ⋆ fr
   obtain ⟨s7, calW7, hAt7⟩ :=
-    dc_memcpy fr7 5 0x6001168a#32 (spF + 128#32) (spF + 48#32) cOut
+    dc_memcpy 5 0x6001168a#32 (spF + 128#32) (spF + 48#32) cOut
       hSpAl (by omega) hS128.2.1 hS128.2.2 hS48.2.1 hS48.2.2 (by decide) hAt6 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW6).asSep
-          change pC ⋆ pT208 ⋆ pX8 ⋆ pY48 ⋆ fr6 = pC ⋆ p128i ⋆ pY48 ⋆ fr7
-          dsimp only [fr6, fr7]; sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   -- 8. `memcpy(s168, RODATA_ONE, 40)` (`roOneW → s168`)
-  let pY128 := (CryptoRegionV2.word (spF + 128#32) 10 yW).asSep
-  let fr8 := pY128 ⋆ pY48 ⋆ pT208 ⋆ pX8 ⋆ pX88 ⋆ pExt0 ⋆ fr
   obtain ⟨s8, calW8, hAt8⟩ :=
-    dc_memcpy fr8 6 0x600116a0#32 (spF + 168#32) 0x6001_6830#32 cOut
+    dc_memcpy 6 0x600116a0#32 (spF + 168#32) 0x6001_6830#32 cOut
       hSpAl (by omega) hS168.2.1 hS168.2.2 (by decide) (by decide) (by decide) hAt7 rfl
-      (by let pC := (CryptoRegionV2.word spBase 428 calW7).asSep
-          change pC ⋆ pY128 ⋆ pY48 ⋆ fr7 = pC ⋆ p168i ⋆ pOne ⋆ fr8
-          dsimp only [fr7, fr8]; sep_perm)
-      rfl rfl rfl
+      (by sep_perm) rfl rfl rfl
   -- 9. `memcpy(outPtr + 4, spF + 88, 160)` (`ExtPointRegion` 40-word copy!)
-  let pZ168 := (CryptoRegionV2.word (spF + 168#32) 10 roOneW).asSep
   obtain ⟨extInW, hGExt0, _⟩ := ext40_glue (outPtr + 4#32) xInit yInit zInit tInit
   obtain ⟨extOutW, hGExtS, hExtLimbs⟩ := ext40_glue (spF + 88#32) xW yW roOneW tW
   have hOut4Al : (outPtr + 4#32).toNat % 4 = 0 := by
@@ -1042,20 +755,19 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
   have hOut4Wrap : (outPtr + 4#32).toNat + 160 < 2 ^ 32 := by
     rw [BitVec.toNat_add, show (4#32 : BitVec 32).toNat = 4 from rfl,
         Nat.mod_eq_of_lt (by omega : outPtr.toNat + 4 < 2 ^ 32)]; omega
-  let fr9 := pOne ⋆ pY48 ⋆ pX8 ⋆ fr
   have hExtSUnf : (CryptoRegionV2.word (spF + 88#32) 40 extOutW).asSep =
-      pX88 ⋆ pY128 ⋆ pZ168 ⋆ pT208 := by
+      (CryptoRegionV2.word (spF + 88#32) 10 xW).asSep ⋆
+      (CryptoRegionV2.word (spF + 128#32) 10 yW).asSep ⋆
+      (CryptoRegionV2.word (spF + 168#32) 10 roOneW).asSep ⋆
+      (CryptoRegionV2.word (spF + 208#32) 10 tW).asSep := by
     rw [← hGExtS]; unfold ExtPointRegion
     rw [show spF + 88#32 + 40#32 = spF + 128#32 by rw [BitVec.add_assoc]; rfl,
         show spF + 88#32 + 80#32 = spF + 168#32 by rw [BitVec.add_assoc]; rfl,
         show spF + 88#32 + 120#32 = spF + 208#32 by rw [BitVec.add_assoc]; rfl]
   obtain ⟨s9, calW9, hAt9⟩ :=
-    dc_memcpy40 fr9 5 0x600116b2#32 (cOut.s2 + 4#32) (spF + 88#32) cOut
-      hSpAl (by omega) hOut4Al hOut4Wrap hS88_40.2.1 hS88_40.2.2 (by decide) hAt8
-      (by let pC := (CryptoRegionV2.word spBase 428 calW8).asSep
-          rw [hExtSUnf, ← hGExt0]
-          change pC ⋆ pZ168 ⋆ pOne ⋆ fr8 = pC ⋆ pExt0 ⋆ (pX88 ⋆ pY128 ⋆ pZ168 ⋆ pT208) ⋆ fr9
-          dsimp only [fr8, fr9]; sep_perm)
+    dc_memcpy40 (dstInit := extInW) (srcW := extOutW) 5 0x600116b2#32 (cOut.s2 + 4#32)
+      (spF + 88#32) cOut hSpAl (by omega) hOut4Al hOut4Wrap hS88_40.2.1 hS88_40.2.2 (by decide) hAt8
+      (by rw [hExtSUnf, hGExt0]; sep_perm)
       (by dsimp only [cOut]; rw [hS2]) rfl rfl
   -- 10. `tr_dec_epi_t` (`a0 = 1#32`, `pc = 0x600116b8`)
   obtain ⟨s10, _, hAt10, hR10, hO10⟩ :=
@@ -1070,13 +782,8 @@ private theorem decompress_phase4_valid {env : MmioEnv 32} {st0 s : MmioState 32
           (fun i hi => (hExtLimbs i hi).2.2.1),
         wordRegionV2_congr _ 10 (fun i => extOutW (30 + i)) tW
           (fun i hi => (hExtLimbs i hi).2.2.2)]
-  let pC9 := (CryptoRegionV2.word spBase 428 calW9).asSep
-  let pExtOut := ExtPointRegion (outPtr + 4#32) xW yW roOneW tW
-  refine ⟨s10, calW9, xW, tW, hAt10.reframe (by
-    rw [hExtOutSep, hExtSUnf]
-    change pC9 ⋆ pExtOut ⋆ (pX88 ⋆ pY128 ⋆ pZ168 ⋆ pT208) ⋆ fr9 =
-      pC9 ⋆ pX8 ⋆ pY48 ⋆ pX88 ⋆ pY128 ⋆ pZ168 ⋆ pT208 ⋆ pOne ⋆ pExtOut ⋆ fr
-    dsimp only [fr9]; sep_perm), (hR10 .a0).trans hO10, hXEq, hXT, hTEq, hTT⟩
+  exact ⟨s10, calW9, xW, tW, hAt10.reframe (by rw [hExtOutSep, hExtSUnf]; sep_perm),
+    (hR10 .a0).trans hO10, hXEq, hXT, hTEq, hTT⟩
 
 private theorem decompress_epilogue {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase outPtr ra tag : BitVec 32} {cCur cInit : CurveCal12}

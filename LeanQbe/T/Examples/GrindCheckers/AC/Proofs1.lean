@@ -27,40 +27,6 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Pure List, BitVec & Slice32 Helpers -/
 
-private theorem bv64_add1_lt60 {a : BitVec 64} (h : a.toNat < 2 ^ 60) :
-    (a + 1#64).toNat = a.toNat + 1 :=
-  bv64_add1_toNat a (Nat.lt_trans (Nat.succ_lt_succ h) (by decide))
-
-private theorem bv64_sub1_pos {a : BitVec 64} (h : 1 ≤ a.toNat) :
-    (a - 1#64).toNat = a.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (by simpa only [BitVec.le_def, BitVec.toNat_ofNat] using h),
-    show (1#64 : BitVec 64).toNat = 1 from rfl]
-
-private theorem addr_mul4 (a idx : BitVec 64) :
-    a + idx * 4#64 = a + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mul_comm]
-
-private theorem mem2_l {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
-    (A ⋆ (B ⋆ R)) m := by rw [← sep_assoc]; exact h
-
-private theorem mem2_r {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
-    (B ⋆ (A ⋆ R)) m := by rw [← sep_assoc, sep_comm (p := B) (q := A)]; exact h
-
-private theorem mem2_l_out {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ R)) m) :
-    (A ⋆ B ⋆ R) m := by rw [sep_assoc]; exact h
-
-private theorem mem2_r_out {A B R : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆ (A ⋆ R)) m) :
-    (A ⋆ B ⋆ R) m := by rw [sep_comm (p := A) (q := B), sep_assoc]; exact h
-
-private theorem addr_add_mul4 (a off idx : BitVec 64)
-    (h : off.toNat + idx.toNat < 2 ^ 60) :
-    a + (off + idx) * 4#64 = a + BitVec.ofNat 64 (4 * (off.toNat + idx.toNat)) := by
-  have hadd : (off + idx).toNat = off.toNat + idx.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
-  rw [addr_mul4, hadd]
-
 private theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
     {xs : List (BitVec 32)} (v : BitVec 32) {R : Mem 64 → Prop} {P : Prop}
     (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
@@ -76,10 +42,6 @@ private theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
 private theorem drop_succ_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
     (h : xs.drop i = ys.drop i) : xs.drop (i + 1) = ys.drop (i + 1) := by
   simpa only [List.drop_drop, Nat.add_comm] using congrArg (List.drop 1) h
-
-private theorem getElem_eq_of_idx_eq {α : Type} (xs : List α) {a b : Nat}
-    (ha : a < xs.length) (hb : b < xs.length) (h : a = b) : xs[a] = xs[b] := by
-  subst h; rfl
 
 private theorem getElem_eq_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
     (hd : xs.drop i = ys.drop i) (hx : i < xs.length) (hy : i < ys.length) :
@@ -114,12 +76,12 @@ public theorem ac_copy_u32_wp (Γ : Env) :
     have hiDs : i.toNat < ds'.length := hdl.symm ▸ Nat.lt_of_lt_of_le hiLt hnd
     have hi60 : i.toNat < 2 ^ 60 := Nat.lt_trans hiSs hfs
     have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_lt60 hi60
-    refine load32_step hiSs (mem2_r hml) (addr_mul4 src i) ?_
-    refine store32_step ss[i.toNat] hiDs (mem2_l hml) (addr_mul4 dst i) ?_
+    refine load32_step hiSs (sep2_2 hml) (addr_mul4 src i) ?_
+    refine store32_step ss[i.toNat] hiDs (sep2_1 hml) (addr_mul4 dst i) ?_
     intro hmem'
     refine ih (i + 1, ()) _ (by dsimp only; rw [hi1]; exact Nat.sub_succ_lt_self _ _ hiLt)
       ⟨ds'.set i.toNat ss[i.toNat], by rw [List.length_set, hdl], by rw [hi1]; exact hiLt,
-        ?_, mem2_l_out hmem'⟩
+        ?_, sep2_1_back hmem'⟩
     rw [hi1, take_set_succ _ _ _ hiDs, htk, List.take_add_one,
       List.getElem?_eq_getElem hiSs, Option.toList_some]
   · exact hQ ds' ml hdl (Nat.le_antisymm hle (le_of_ult_false hge) ▸ htk) hml
@@ -145,8 +107,8 @@ public theorem ac_seq_eq_wp (Γ : Env) :
     have hiA : i.toNat < as0.length := Nat.lt_of_lt_of_le hiLt hna
     have hiB : i.toNat < bs0.length := Nat.lt_of_lt_of_le (hlenNat ▸ hiLt) hnb
     have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hiA hfa)
-    refine load32_step hiA (mem2_l hm) (addr_mul4 a i) ?_
-    refine load32_step hiB (mem2_r hm) (addr_mul4 b i) ?_
+    refine load32_step hiA (sep2_1 hm) (addr_mul4 a i) ?_
+    refine load32_step hiB (sep2_2 hm) (addr_mul4 b i) ?_
     refine ⟨fun _ => hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide)), fun hce => ?_⟩
     refine ih (i + 1, ()) ml (by dsimp only; rw [hi1]; exact Nat.sub_succ_lt_self _ _ hiLt)
       ⟨rfl, by rw [hi1]; exact hiLt, ?_⟩
@@ -191,7 +153,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
     have hidx60 : tokOff.toNat + i.toNat < 2 ^ 60 := Nat.lt_trans hidxLt hfp
     have hi1 : (i + 1).toNat = i.toNat + 1 :=
       bv64_add1_lt60 (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hidx60)
-    refine load32_step hidxLt (mem2_l hml) (addr_add_mul4 prob tokOff i hidx60) ?_
+    refine load32_step hidxLt (sep2_1 hml) (addr_add_mul4 prob tokOff i hidx60) ?_
     let tok := ps[tokOff.toNat + i.toNat]
     refine wp_join_group (ts := [i64, i64])
       (fun (depth', w', ()) m' => ∃ os'' vars' : List (BitVec 32),
@@ -222,7 +184,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
             bv64_add1_lt60 (Nat.lt_of_le_of_lt
               (Nat.le_trans hdil (Nat.le_trans hile
                 (Nat.le_trans (Nat.le_add_left _ _) htoks))) hfp)
-          refine store32_step tok hwOs (mem2_r hml) (addr_mul4 out w) ?_
+          refine store32_step tok hwOs (sep2_2 hml) (addr_mul4 out w) ?_
           intro hmem'
           refine hJnx (depth + 1, w + 1, ()) _ ⟨os'.set w.toNat tok, vars ++ [tok],
             by rw [List.length_set, hol],
@@ -230,7 +192,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
             by rw [hd1]; exact Nat.succ_le_succ hdil,
             by rw [hw1, hwEq, List.length_append, List.length_singleton, Nat.add_assoc],
             by rw [hw1]; exact hwLt,
-            ?_, ?_, mem2_r_out hmem'⟩
+            ?_, ?_, sep2_2_back hmem'⟩
           · rw [slice32_snoc _ _ _ hidxLt, List.foldl_append, hfold]
             dsimp only [List.foldl, rpnFlatStep, tok]
             split
@@ -551,8 +513,8 @@ public theorem ac_merge_run_wp (Γ : Env) :
       have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hoDs (hdl.symm ▸ hfds))
       have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hpSs hfss)
       have hq1 : (q + 1).toNat = q.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hqSs hfss)
-      refine load32_step hpSs (mem2_l hml) (addr_mul4 src p) ?_
-      refine load32_step hqSs (mem2_l hml) (addr_mul4 src q) ?_
+      refine load32_step hpSs (sep2_1 hml) (addr_mul4 src p) ?_
+      refine load32_step hqSs (sep2_1 hml) (addr_mul4 src q) ?_
       refine wp_join_group (ts := [i64, i64])
         (fun (p', q', ()) m' => ∃ ds'' : List (BitVec 32),
           ds''.length = ds.length ∧
@@ -576,15 +538,15 @@ public theorem ac_merge_run_wp (Γ : Env) :
         (fun Jnx hJnx => by
           wp_unfold
           refine ⟨fun _ => ?_, fun _ => ?_⟩
-          · refine store32_step ss[p.toNat] hoDs (mem2_r hml) (addr_mul4 dst o) ?_
+          · refine store32_step ss[p.toNat] hoDs (sep2_2 hml) (addr_mul4 dst o) ?_
             intro hmem'
             obtain ⟨htk', hperm'⟩ := listMerge_step_p hlop hpLt hmidq hqhi
               hhiss (hdl ▸ hhids) hoEq htkLo rfl hperm
             refine hJnx (p + 1, q, ()) _ ⟨ds'.set o.toNat ss[p.toNat],
               by rw [List.length_set, hdl], by rw [hp1]; exact Nat.le_succ_of_le hlop,
               by rw [hp1]; exact hpLt, hmidq, hqhi, by rw [ho1, hp1]; omega,
-              htk', ho1 ▸ hp1 ▸ hperm', by rw [hp1]; omega, mem2_r_out hmem'⟩
-          · refine store32_step ss[q.toNat] hoDs (mem2_r hml) (addr_mul4 dst o) ?_
+              htk', ho1 ▸ hp1 ▸ hperm', by rw [hp1]; omega, sep2_2_back hmem'⟩
+          · refine store32_step ss[q.toNat] hoDs (sep2_2 hml) (addr_mul4 dst o) ?_
             intro hmem'
             obtain ⟨htk', hperm'⟩ := listMerge_step_q hlop hpmid hmidq hqLt
               hhiss (hdl ▸ hhids) hoEq htkLo rfl hperm
@@ -592,7 +554,7 @@ public theorem ac_merge_run_wp (Γ : Env) :
               by rw [List.length_set, hdl], hlop, hpmid,
               by rw [hq1]; exact Nat.le_succ_of_le hmidq, by rw [hq1]; exact hqLt,
               by rw [ho1, hq1]; omega, htk', ho1 ▸ hq1 ▸ hperm', by rw [hq1]; omega,
-              mem2_r_out hmem'⟩))
+              sep2_2_back hmem'⟩))
 
 /-- `ac_merge_pass` satisfies `mergePassSpec`. -/
 public theorem ac_merge_pass_wp (Γ : Env) (hRun : Γ.Has "ac_merge_run" mergeRunSpec) :
@@ -727,7 +689,7 @@ public theorem ac_sort_u32_wp (Γ : Env)
           List.Perm (as2.take n.toNat) (ts1.take n.toNat) ∧
           (array (t := i32) tmp ts1 ⋆ array (t := i32) arr as2 ⋆ R) m2,
         X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · exact hPass _ m1 _ X ⟨ts1, as', R, mem2_r_out (mem2_l hm1),
+      · exact hPass _ m1 _ X ⟨ts1, as', R, (by fperm hm1),
           by dsimp only [Arg.val]; rw [hw2Eq]; exact Nat.le_trans hw1 (by omega), hw2LtN,
           (htl1.trans htl).symm ▸ hnt, hal.symm ▸ hna, (htl1.trans htl) ▸ hft, hal ▸ hfa,
           fun as2 m2 hal2 hp2 hm2 => ⟨as2, hal2, hp2, hm2⟩⟩
@@ -736,7 +698,7 @@ public theorem ac_sort_u32_wp (Γ : Env)
         refine ih ((width + width) + (width + width), ()) m2
           (by dsimp only; omega)
           ⟨as2, ts1, hal2.trans hal, htl1.trans htl, by omega,
-            hp2.trans (hp1.trans hperm), mem2_r_out (mem2_l hm2)⟩
+            hp2.trans (hp1.trans hperm), (by fperm hm2)⟩
     · refine ⟨fun _ m2 => ∃ as2 : List (BitVec 32),
           as2.length = as'.length ∧
           as2.take n.toNat = ts1.take n.toNat ∧
@@ -807,9 +769,9 @@ public theorem ac_norm_seq_wp (Γ : Env)
                         (array (t := i32) arr as3 ⋆ array (t := i32) tmp ts2 ⋆ R) m3,
                       X, ?_, ?_, fun _ _ _ _ h => h⟩
                     · exact hDedup _ m2 _ X ⟨as2, array (t := i32) tmp ts2 ⋆ R,
-                        mem2_l hm2, hn1_ge, Nat.le_trans hn1_le (hal2.symm ▸ hna), hal2 ▸ hfa,
+                        sep2_1 hm2, hn1_ge, Nat.le_trans hn1_le (hal2.symm ▸ hna), hal2 ▸ hfa,
                         fun n3 as3 m3 hal3 hn3_ge hn3_le htk3 hm3 =>
-                          ⟨as3, hal3, hn3_ge, hn3_le, htk3, mem2_l_out hm3⟩⟩
+                          ⟨as3, hal3, hn3_ge, hn3_le, htk3, sep2_1_back hm3⟩⟩
                     · rintro ⟨n3, ⟨⟩⟩ m3 ⟨as3, hal3, hn3_ge, hn3_le, htk3, hm3⟩
                       wp_unfold
                       refine hJ3 (n3, ()) m3 ⟨as3, hal3, hn3_ge, hn3_le, ?_, hm3⟩
@@ -842,9 +804,9 @@ public theorem ac_norm_seq_wp (Γ : Env)
             as1.take r.1.toNat = erase0Bv32 (as0.take n.toNat) ∧
             (array (t := i32) arr as1 ⋆ array (t := i32) tmp ts0 ⋆ R) m1,
           X, ?_, ?_, fun _ _ _ _ h => h⟩
-        · exact hErase0 _ mem _ X ⟨as0, array (t := i32) tmp ts0 ⋆ R, mem2_l hm, hn1, hna, hfa,
+        · exact hErase0 _ mem _ X ⟨as0, array (t := i32) tmp ts0 ⋆ R, sep2_1 hm, hn1, hna, hfa,
             fun n1 as1 m1 hal1 hn1_ge hn1_le htk1 hm1 =>
-              ⟨as1, hal1, hn1_ge, hn1_le, htk1, mem2_l_out hm1⟩⟩
+              ⟨as1, hal1, hn1_ge, hn1_le, htk1, sep2_1_back hm1⟩⟩
         · rintro ⟨n1, ⟨⟩⟩ m1 ⟨as1, hal1, hn1_ge, hn1_le, htk1, hm1⟩
           wp_unfold
           refine hJ1 (n1, ()) m1 ⟨as1, hal1, hn1_ge, hn1_le, ?_, hm1⟩

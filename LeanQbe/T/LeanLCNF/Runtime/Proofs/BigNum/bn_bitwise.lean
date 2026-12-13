@@ -112,9 +112,8 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   intro ⟨op, a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hop, hna, hnb, hnout, hm, hQ⟩
   have haLenMax : aXs.length ≤ 2 ^ 61 := by
     rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hbLenMax : bXs.length ≤ 2 ^ 61 := by
-    rw [sep_comm (array64 a aXs), sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick3_4 hm)
+  have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_bitwise_body
   let nres := if op = 0#64 then min na.toNat nb.toNat else max na.toNat nb.toNat
   have hnresLeOut : nres ≤ outXs.length := hnout
@@ -138,7 +137,7 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
           fsteps
           ftactic =>
             exact hJ outXs m (Nat.zero_le _)
-              ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), sep_pick3_4 hm⟩)
+              ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), by fperm hm⟩)
       ?_
     intro J i outXs' mL hiLe _ hiToNat ⟨hlenOut', hLimInv, hmL⟩ hRec
     let vaRef := if ha : i < na.toNat then aXs[i]'(Nat.lt_of_lt_of_le ha hna) else 0#64
@@ -216,7 +215,7 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
           exact bn_trim_tail_wp hTrim hnresLt64 (hlenOut'.symm ▸ hnresLeOut) hmL hOutEq
             fun hLenLe hTakeEq =>
               hQ outXs' mL hlenOut' (hlenOut' ▸ hLenLe)
-                hTakeEq (sep_unpick3_4 (by simpa [sep_assoc] using hmL))
+                hTakeEq (by fperm hmL)
   · intro J hJ
     sym =>
       fsteps_nogrp

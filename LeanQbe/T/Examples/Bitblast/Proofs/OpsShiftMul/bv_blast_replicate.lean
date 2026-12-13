@@ -157,10 +157,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                   · intro J hJ
                                     exact hJ (0#32, litsPool) _
                                       ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
-                                        fun _ hj => by simp at hj,
-                                        by
-                                          dsimp +zetaDelta only [hdr1, outW]
-                                          fperm hm⟩
+                                        fun _ hj => by simp at hj, by fperm hm⟩
                                   · intro J ⟨k, lp⟩ ml
                                       ⟨hk_le, hlp_len, hpre, hin, hml⟩ ih
                                     sym =>
@@ -251,19 +248,13 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                   exact ⟨litsPool, rfl, fun _ _ => rfl,
                                     (fun j hj => by
                                       rw [hcnt_toNat, hn0, Nat.mul_zero] at hj
-                                      cases hj),
-                                    by
-                                      dsimp +zetaDelta only [hdr1, outW]
-                                      fperm hm⟩
+                                      cases hj), by fperm hm⟩
                               · ftactic =>
                                   have haw0 : aw.toNat = 0 := by c0_grind
                                   exact ⟨litsPool, rfl, fun _ _ => rfl,
                                     (fun j hj => by
                                       rw [hcnt_toNat, haw0, Nat.zero_mul] at hj
-                                      cases hj),
-                                    by
-                                      dsimp +zetaDelta only [hdr1, outW]
-                                      fperm hm⟩
+                                      cases hj), by fperm hm⟩
                     · have hfail : okFn hdr = false := by simp [okFn, hoom0, hsl_t, hfit]
                       have hno : ¬ (hdr.oom = 0#32 ∧ hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧
                           (BitVec.ofNat 32 (aw.toNat * n.toNat)).toNat ≤

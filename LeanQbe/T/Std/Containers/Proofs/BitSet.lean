@@ -33,7 +33,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -102,10 +101,9 @@ private theorem bitSet_at_word_tail_elim {pBs w1 : BitVec 64} {bs : List Bool}
     (hm : (BitSet.At pBs w1 bs ⋆ region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
       (32 - 8 * numWords bs.length) ⋆ R) m) :
     (region pBs 24 ⋆ region w1 32 ⋆ R) m := by
-  have hm' : (BitSet.At pBs w1 bs ⋆
-      (region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
-        (32 - 8 * numWords bs.length) ⋆ R)) m := sep_cast hm (by sep_perm)
-  obtain ⟨_, ws, hmatch, hm0⟩ := bitSet_at_elim hm'
+  obtain ⟨_, ws, hmatch, hm0⟩ := bitSet_at_elim
+    (R := region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
+      (32 - 8 * numWords bs.length) ⋆ R) (by fperm hm)
   have hnw : ws.length = numWords bs.length := hmatch.2.1
   have hnw4 := numWords_le4_of_le256 hlen
   let hdr : C0BitSet :=
@@ -115,19 +113,12 @@ private theorem bitSet_at_word_tail_elim {pBs w1 : BitVec 64} {bs : List Bool}
   have hreg2 : ∀ f, array (t := i64) w1 ws f → region w1 (8 * numWords bs.length) f := by
     intro f hf; rw [← hnw]; rw [← array64_eq_array] at hf
     exact array64_to_region_len rfl (by omega) hf
-  have hm0' : (bytes pBs hdr.toBytes ⋆ (array (t := i64) w1 ws ⋆
-      region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
-        (32 - 8 * numWords bs.length) ⋆ R)) m := by framecalc using hm0
-  have hm1 := sep_mono hreg1 hm0'
-  have hm1' : (array (t := i64) w1 ws ⋆
-      (region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
-        (32 - 8 * numWords bs.length) ⋆ region pBs 24 ⋆ R)) m := by framecalc using hm1
-  have hB0 := sep_mono hreg2 hm1'
   have hB : ((region w1 (8 * numWords bs.length) ⋆
       region (w1 + BitVec.ofNat 64 (8 * numWords bs.length))
-        (32 - 8 * numWords bs.length)) ⋆ (region pBs 24 ⋆ R)) m := by framecalc using hB0
+        (32 - 8 * numWords bs.length)) ⋆ (region pBs 24 ⋆ R)) m := by
+    sep_frame hm0 using [hreg1, hreg2]
   rw [region_merge_eq (by omega) (by decide : 32 ≤ 2 ^ 64)] at hB
-  framecalc using hB
+  fperm hB
 
 private theorem region32_split_init {pBs w1 : BitVec 64} {nb : Nat} (hnb : nb ≤ 256)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -136,16 +127,14 @@ private theorem region32_split_init {pBs w1 : BitVec 64} {nb : Nat} (hnb : nb �
       (bytes pBs hdr ⋆ array (t := i64) w1 ws ⋆
         region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆ R) m := by
   have hnw4 := numWords_le4_of_le256 hnb
-  have hm0 : (region pBs 24 ⋆ (region w1 32 ⋆ R)) m := sep_cast hm (by sep_perm)
-  obtain ⟨hdr, hhdr, hm1⟩ := region_to_bytes_frame hm0
-  have hm2 : (region w1 32 ⋆ (bytes pBs hdr ⋆ R)) m := sep_cast hm1 (by sep_perm)
+  obtain ⟨hdr, hhdr, hm1⟩ := region_to_bytes_frame (R := region w1 32 ⋆ R) (by fperm hm)
+  have hm2 : (region w1 32 ⋆ (bytes pBs hdr ⋆ R)) m := by fperm hm1
   rw [region_split_eq (a := w1) (n := 32) (n1 := 8 * numWords nb)
     (n2 := 32 - 8 * numWords nb) (by omega) (by decide)] at hm2
-  have hm2' : (region w1 (8 * numWords nb) ⋆
-      (region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆
-        bytes pBs hdr ⋆ R)) m := by framecalc using hm2
-  obtain ⟨ws, hws, hm3⟩ := region_to_array64_frame (numWords nb) (by omega) hm2'
-  exact ⟨hdr, ws, hhdr, hws, by framecalc using hm3⟩
+  obtain ⟨ws, hws, hm3⟩ := region_to_array64_frame (numWords nb) (by omega)
+    (R := region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆
+      bytes pBs hdr ⋆ R) (by fperm hm2)
+  exact ⟨hdr, ws, hhdr, hws, by fperm hm3⟩
 
 private theorem wp_initBitset {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hInit : Γ.Has "c0_bitset_init" c0BitSetInitSpec)
@@ -163,7 +152,7 @@ private theorem wp_initBitset {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     rw [hArg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hnb (by decide))] <;>
     exact ⟨Nat.lt_of_le_of_lt hnb (by decide), hdr, ws,
       region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆ R,
-      hhdr, hws, (by framecalc using hm_sp), fun m1 hm1 => hk m1 (by framecalc using hm1)⟩
+      hhdr, hws, (by fperm hm_sp), fun m1 hm1 => hk m1 (by fperm hm1)⟩
 
 /-! ## 2. Driver Step, `c0_bitset_exec`, & `c0_bitset_fi6` WP Proofs -/
 
@@ -231,42 +220,39 @@ private theorem c0_bitset_exec_step_wp (Γ : Env)
       repeat (first | rw [ite_eq_left (by decide)] at hQ | rw [ite_eq_right (by decide)] at hQ)
     · refine wp_opCall2 hSet ⟨w1, bs1, R1, hm1, fun m' hm' => ?_⟩
       simp only [bsSet_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
+      exact hJ' _ _ (hQ m' (by fperm hm'))
     · refine wp_opCall2 hClr ⟨w1, bs1, R1, hm1, fun m' hm' => ?_⟩
       simp only [bsClr_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
+      exact hJ' _ _ (hQ m' (by fperm hm'))
     · exact wp_opCall2 hTest ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
+        hJ' _ _ (hQ m' (by fperm hm'))⟩
     · exact wp_opCall1 hCount ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
+        hJ' _ _ (hQ m' (by fperm hm'))⟩
     · exact wp_opCall2 hNext ⟨w1, bs1, R1, hm1, fun m' hm' =>
-        hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))⟩
+        hJ' _ _ (hQ m' (by fperm hm'))⟩
     · let R2 := BitSet.At pBs1 w1 bs1 ⋆ region (w1 + BitVec.ofNat 64 (8 * numWords bs1.length))
           (32 - 8 * numWords bs1.length) ⋆
         region (w2 + BitVec.ofNat 64 (8 * numWords bs2.length)) (32 - 8 * numWords bs2.length) ⋆ R
-      refine wp_opCall2 hSet ⟨w2, bs2, R2, sep_cast hm (by dsimp only [R2]; sep_perm),
-        fun m' hm' => ?_⟩
+      refine wp_opCall2 hSet ⟨w2, bs2, R2, by fperm hm, fun m' hm' => ?_⟩
       simp only [bsSet_length] at hQ
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R2]; sep_perm)))
-    · refine wp_opCall2 hUnion ⟨w1, w2, bs1, bs2, R12,
-        sep_cast hm (by dsimp only [R12]; sep_perm), fun m' hm' => ?_⟩
+      exact hJ' _ _ (hQ m' (by fperm hm'))
+    · refine wp_opCall2 hUnion ⟨w1, w2, bs1, bs2, R12, by fperm hm, fun m' hm' => ?_⟩
       by_cases heql : bs1.length = bs2.length
       · simp only [beq_iff_eq.mpr heql, ↓reduceIte, bsUnion_length heql] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
+        exact hJ' _ _ (hQ m' (by fperm hm'))
       · simp only [mt beq_iff_eq.mp heql, Bool.false_eq_true, ↓reduceIte] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
-    · refine wp_opCall2 hInter ⟨w1, w2, bs1, bs2, R12,
-        sep_cast hm (by dsimp only [R12]; sep_perm), fun m' hm' => ?_⟩
+        exact hJ' _ _ (hQ m' (by fperm hm'))
+    · refine wp_opCall2 hInter ⟨w1, w2, bs1, bs2, R12, by fperm hm, fun m' hm' => ?_⟩
       by_cases heql : bs1.length = bs2.length
       · simp only [beq_iff_eq.mpr heql, ↓reduceIte, bsInter_length heql] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
+        exact hJ' _ _ (hQ m' (by fperm hm'))
       · simp only [mt beq_iff_eq.mp heql, Bool.false_eq_true, ↓reduceIte] at hm' hQ ⊢
-        exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R12]; sep_perm)))
+        exact hJ' _ _ (hQ m' (by fperm hm'))
     · obtain ⟨_, ws1, hmMatch1, hm_sep⟩ := bitSet_at_elim hm1
       refine wp_opVoidCall1Const hClear ⟨w1, bs1.length, ws1, R1, by omega, hmMatch1.2.1, hm_sep,
         fun m' hm' => ?_⟩
       simp only [List.length_replicate] at hQ hm'
-      exact hJ' _ _ (hQ m' (sep_cast hm' (by dsimp only [R1]; sep_perm)))
+      exact hJ' _ _ (hQ m' (by fperm hm'))
   · intro hne J' hJ'
     dsimp only [bitsetExecStep, bitsetAtPair] at hm hQ
     iterate 9
@@ -282,28 +268,28 @@ private theorem c0_bitset_exec_step_wp (Γ : Env)
       bitSet_at_word_tail_elim (pBs := pBs1) (w1 := w1) (bs := bs1)
         (R := BitSet.At pBs2 w2 bs2 ⋆ region (w2 + BitVec.ofNat 64 (8 * numWords bs2.length))
           (32 - 8 * numWords bs2.length) ⋆ R) (m := m) hbs1
-        (by framecalc using hm)
+        (by fperm hm)
     have hm_reg2 :=
       bitSet_at_word_tail_elim (pBs := pBs2) (w1 := w2) (bs := bs2)
         (R := region pBs1 24 ⋆ region w1 32 ⋆ R) (m := m) hbs2
-        (by framecalc using hm_reg1)
+        (by fperm hm_reg1)
     have hnb_bv : (arg &&& (255 : BitVec 64)) = BitVec.ofNat 64 nb := by
       apply BitVec.eq_of_toNat_eq; simp [nb, BitVec.toNat_ofNat]
     sym =>
       fsteps
       ftactic =>
         refine wp_initBitset hInit (pBs := pBs1) (w1 := w1) (Nat.le_of_lt hnb) (Arg.var _)
-          hnb_bv (region pBs2 24 ⋆ region w2 32 ⋆ R) (by framecalc using hm_reg2) _
+          hnb_bv (region pBs2 24 ⋆ region w2 32 ⋆ R) (by fperm hm_reg2) _
           fun m1 hm1 => ?_
         refine wp_initBitset hInit (pBs := pBs2) (w1 := w2) (Nat.le_of_lt hnb) (Arg.var _)
           hnb_bv (BitSet.At pBs1 w1 (List.replicate nb false) ⋆
             region (w1 + BitVec.ofNat 64 (8 * numWords nb)) (32 - 8 * numWords nb) ⋆ R)
-          (by framecalc using hm1) _ fun m2 hm2 => ?_
+          (by fperm hm1) _ fun m2 hm2 => ?_
         sym =>
           fsteps
           ftactic =>
             simp only [List.length_replicate]
-            framecalc using hm2
+            fperm hm2
 
 /-- WP proof for `c0_bitset_exec`. -/
 private theorem c0_bitset_exec_wp (Γ : Env)
@@ -349,12 +335,12 @@ private theorem c0_bitset_exec_wp (Γ : Env)
       refine wp_initBitset hInit (pBs := workPtr + 16#64) (w1 := workPtr + 64#64)
         (nb := 256) (by decide) (Arg.imm 256) rfl (region (workPtr + 40#64) 24 ⋆
           region (workPtr + 96#64) 32 ⋆ Rtail0)
-        (by dsimp only [Rtail0]; framecalc) _ fun m1 hm1 => ?_
+        (by fperm hm_pre) _ fun m1 hm1 => ?_
       refine wp_initBitset hInit (pBs := workPtr + 40#64) (w1 := workPtr + 96#64)
         (nb := 256) (by decide) (Arg.imm 256) rfl
         (BitSet.At (workPtr + 16#64) (workPtr + 64#64) (List.replicate 256 false) ⋆
           region (workPtr + 64#64 + BitVec.ofNat 64 (8 * numWords 256))
-            (32 - 8 * numWords 256) ⋆ Rtail0) (by framecalc using hm1) _ fun m2 hm2 => ?_
+            (32 - 8 * numWords 256) ⋆ Rtail0) (by fperm hm1) _ fun m2 hm2 => ?_
       simp only [numWords, show 32 - 8 * ((256 + 63) / 64) = 0 by decide, region_zero] at hm2
       have hm2_sp : (bitsetAtPair (workPtr + 16#64) (workPtr + 64#64)
             (workPtr + 40#64) (workPtr + 96#64)
@@ -363,7 +349,7 @@ private theorem c0_bitset_exec_wp (Γ : Env)
           (array (t := i64) workPtr [ow0, ow1] ⋆ Rframe)) m2 := by
         dsimp only [bitsetAtPair, Rtail0] at hm2 ⊢; rw [List.length_replicate]
         simp only [numWords, show 32 - 8 * ((256 + 63) / 64) = 0 by decide, region_zero]
-        framecalc using hm2
+        fperm hm2
       refine wp_containerWhile (List.replicate 256 false, List.replicate 256 false) bsStepPair
         (fun st => st.1.length ≤ 256 ∧ st.2.length ≤ 256)
         (by simp only [List.length_replicate]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩)
@@ -394,8 +380,8 @@ private theorem c0_bitset_exec_wp (Γ : Env)
               region (workPtr + 64#64 + BitVec.ofNat 64 (8 * numWords bs1F.length))
                 (32 - 8 * numWords bs1F.length) ⋆
               array (t := i64) opsPtr opWords ⋆ Rframe ⋆ array (t := i64) workPtr [ow0, ow1],
-            (by framecalc using hms),
-            fun m3 hm3 => hP _ m3 rfl (by framecalc using hm3)⟩
+            (by fperm hms),
+            fun m3 hm3 => hP _ m3 rfl (by fperm hm3)⟩
         · intro msFin hmsFin
           have hm_regA := bitSet_at_word_tail_elim
             (pBs := workPtr + 16#64) (w1 := workPtr + 64#64) (bs := bs1F) (m := msFin)
@@ -403,19 +389,19 @@ private theorem c0_bitset_exec_wp (Γ : Env)
               region (workPtr + 96#64 + BitVec.ofNat 64 (8 * numWords bs2F.length))
                 (32 - 8 * numWords bs2F.length) ⋆
               array (t := i64) workPtr [acc, BitVec.ofNat 64 (bsCount bs1F)] ⋆
-              array (t := i64) opsPtr opWords ⋆ Rframe) h1F (by framecalc using hmsFin)
+              array (t := i64) opsPtr opWords ⋆ Rframe) h1F (by fperm hmsFin)
           have hm_regB := bitSet_at_word_tail_elim
             (pBs := workPtr + 40#64) (w1 := workPtr + 96#64) (bs := bs2F) (m := msFin)
             (R := region (workPtr + 16#64) 24 ⋆ region (workPtr + 64#64) 32 ⋆
               array (t := i64) workPtr [acc, BitVec.ofNat 64 (bsCount bs1F)] ⋆
-              array (t := i64) opsPtr opWords ⋆ Rframe) h2F (by framecalc using hm_regA)
+              array (t := i64) opsPtr opWords ⋆ Rframe) h2F (by fperm hm_regA)
           have hmod_eq : execBitSetModel opsBytes = (acc, BitVec.ofNat 64 (bsCount bs1F)) := by
             dsimp only [execBitSetModel]
             have hpf' : (acc, (bs1F, bs2F)) = execPrefix ops ops.length := hpf
             rw [execBitSetLoop_eq_prefix ops, ← hpf']
           have hfin := hFinish msFin; rw [hmod_eq] at hfin; apply hfin
           rw [show 128 - 16 = 112 from rfl, exec_dual_bitset_split workPtr]
-          framecalc using hm_regB
+          fperm hm_regB
 
 /-- WP proof for `c0_bitset_fi6`. -/
 private theorem c0_bitset_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_bitset_exec" c0BitSetExecSpec) :

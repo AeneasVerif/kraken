@@ -90,11 +90,15 @@ public theorem cpc_check_one_sort_wp (Γ : Env) :
         · tactic => exact Or.inl ⟨by assumption, by assumption⟩
         · tactic => exact Or.inr (Or.inl ⟨by assumption, by assumption⟩)
         · tactic =>
-            refine Or.inr (Or.inr (Or.inl ⟨by assumption, ?_, ?_⟩))
-            · bv_omega
-            · change (sortRecAt bs (sortOff + 16 * idx.toNat)).a.toNat < 268435456
-              bv_omega
+            refine Or.inr (Or.inr (Or.inl ⟨by assumption, by wnf_omega, ?_⟩))
+            change (sortRecAt bs (sortOff + 16 * idx.toNat)).a.toNat < 268435456
+            wnf_omega
         · tactic => exact Or.inr (Or.inr (Or.inr (by assumption)))
+
+private theorem bv32_inc_toNat {i : Val i32} (h : i.toNat + 1 < 4294967296) :
+    (i + (1 : Val i32)).toNat = i.toNat + 1 := by
+  change (i + 1#32).toNat = i.toNat + 1
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 public theorem cpc_check_sort_table_wp (Γ : Env)
     (hOne : Γ.Has "cpc_check_one_sort" cpcCheckOneSortSpec) :
@@ -123,33 +127,24 @@ public theorem cpc_check_sort_table_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hi_lt : i.toNat < count.toNat := by bv_omega
-              apply wp_call_of_spec
-              dsimp only [vals, Arg.val]
-              apply hOne
+              have hi_lt : i.toNat < count.toNat := by wnf_omega
+              have hs1 := bv32_inc_toNat (i := i) (by omega)
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOne
               refine ⟨base, bs, sortOff, R, hsb, hfit, by simpa [noneId] using by omega,
                 by omega, hm, fun r hr01 hr1 => ?_⟩
               sym =>
                 fsteps
                 · tactic => exact herr0
+                · tactic => rw [hs1]; omega
                 · tactic =>
-                    have hs1 : (i + (1 : Val i32)).toNat = i.toNat + 1 := by
-                      change (i + 1#32).toNat = i.toNat + 1
-                      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                    rw [hs1]; omega
-                · tactic =>
-                    have hrEq1 : r = 1#64 := by bv_omega
-                    have hOneOk := hr1 hrEq1
-                    have hs1 : (i + (1 : Val i32)).toNat = i.toNat + 1 := by
-                      change (i + 1#32).toNat = i.toNat + 1
-                      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    have hOneOk := hr1 (by wnf_omega)
                     rw [hs1]
                     refine ⟨by omega, fun k hk => ?_⟩
                     by_cases hki : k = i.toNat
                     · subst hki; exact hOneOk
                     · exact hok k (by omega)
           · tactic =>
-              have hi_eq : i.toNat = count.toNat := by bv_omega
+              have hi_eq : i.toNat = count.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hi_eq ▸ hok)
 
 public theorem cpc_check_pool_lt_wp (Γ : Env)
@@ -178,44 +173,34 @@ public theorem cpc_check_pool_lt_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hj_lt : j.toNat < count.toNat := by bv_omega
+              have hj_lt : j.toNat < count.toNat := by wnf_omega
+              have hs1 := bv32_inc_toNat (i := j) (by omega)
               have hidxEq :
                   (BitVec.setWidth 64 off + BitVec.setWidth 64 j).toNat =
                     off.toNat + j.toNat := by
                 have := off.isLt; have := j.isLt
                 rw [BitVec.toNat_add, bv32_setWidth64_toNat, bv32_setWidth64_toNat,
                   Nat.mod_eq_of_lt (by omega)]
-              apply wp_call_of_spec
-              dsimp only [vals, Arg.val]
-              apply hRd32
-              refine ⟨base, bs, poolWordOff, R, hpb, hfit, ?_, hm, ?_⟩
-              · rw [hidxEq]; omega
-              · rw [hidxEq, ← Nat.add_assoc]
-                sym =>
-                  fsteps
-                  · tactic => exact herr0
-                  · tactic =>
-                      have hs1 : (j + (1 : Val i32)).toNat = j.toNat + 1 := by
-                        change (j + 1#32).toNat = j.toNat + 1
-                        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                      rw [hs1]; omega
-                  · tactic =>
-                      have hs1 : (j + (1 : Val i32)).toNat = j.toNat + 1 := by
-                        change (j + 1#32).toNat = j.toNat + 1
-                        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                      have hwLtB :
-                          (BitVec.ofNat 32
-                            (u32AtBytes bs (poolWordOff + off.toNat + j.toNat))).toNat <
-                            bound.toNat := by bv_omega
-                      have hlt32 := u32AtBytes_lt bs (poolWordOff + off.toNat + j.toNat)
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32] at hwLtB
-                      rw [hs1]
-                      refine ⟨by omega, fun k hk => ?_⟩
-                      by_cases hkj : k = j.toNat
-                      · subst hkj; exact hwLtB
-                      · exact hok k (by omega)
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+              refine ⟨base, bs, poolWordOff, R, hpb, hfit, by rw [hidxEq]; omega, hm, ?_⟩
+              rw [hidxEq, ← Nat.add_assoc]
+              sym =>
+                fsteps
+                · tactic => exact herr0
+                · tactic => rw [hs1]; omega
+                · tactic =>
+                    have hwLtB :
+                        (BitVec.ofNat 32
+                          (u32AtBytes bs (poolWordOff + off.toNat + j.toNat))).toNat <
+                          bound.toNat := by wnf_omega
+                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt bs _)] at hwLtB
+                    rw [hs1]
+                    refine ⟨by omega, fun k hk => ?_⟩
+                    by_cases hkj : k = j.toNat
+                    · subst hkj; exact hwLtB
+                    · exact hok k (by omega)
           · tactic =>
-              have hj_eq : j.toNat = count.toNat := by bv_omega
+              have hj_eq : j.toNat = count.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hj_eq ▸ hok)
 
 public theorem cpc_check_one_sym_wp (Γ : Env)
@@ -251,7 +236,7 @@ public theorem cpc_check_one_sym_wp (Γ : Env)
             assumption
           have hretLt :
               (symRecAt bs (symOff + 16 * idx.toNat)).ret_sort.toNat < sortBound.toNat := by
-            bv_omega
+            wnf_omega
           have harLt :
               ((symRecAt bs (symOff + 16 * idx.toNat)).kind_arity >>> 8).toNat < noneId.toNat := by
             have h1 := (symRecAt bs (symOff + 16 * idx.toNat)).kind_arity.isLt
@@ -308,34 +293,25 @@ public theorem cpc_check_sym_table_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hi_lt : i.toNat < count.toNat := by bv_omega
-              apply wp_call_of_spec
-              dsimp only [vals, Arg.val]
-              apply hOne
+              have hi_lt : i.toNat < count.toNat := by wnf_omega
+              have hs1 := bv32_inc_toNat (i := i) (by omega)
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOne
               refine ⟨base, bs, symOff, poolWordOff, R, hsb, hpb, hfit,
                 by simpa [noneId] using by omega, by omega, hlenPool, hm,
                 fun r hr01 hr1 => ?_⟩
               sym =>
                 fsteps
                 · tactic => exact herr0
+                · tactic => rw [hs1]; omega
                 · tactic =>
-                    have hs1 : (i + (1 : Val i32)).toNat = i.toNat + 1 := by
-                      change (i + 1#32).toNat = i.toNat + 1
-                      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                    rw [hs1]; omega
-                · tactic =>
-                    have hrEq1 : r = 1#64 := by bv_omega
-                    have hOneOk := hr1 hrEq1
-                    have hs1 : (i + (1 : Val i32)).toNat = i.toNat + 1 := by
-                      change (i + 1#32).toNat = i.toNat + 1
-                      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    have hOneOk := hr1 (by wnf_omega)
                     rw [hs1]
                     refine ⟨by omega, fun k hk => ?_⟩
                     by_cases hki : k = i.toNat
                     · subst hki; exact hOneOk
                     · exact hok k (by omega)
           · tactic =>
-              have hi_eq : i.toNat = count.toNat := by bv_omega
+              have hi_eq : i.toNat = count.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hi_eq ▸ hok)
 
 public theorem cpc_check_bool_ids_wp (Γ : Env)
@@ -367,55 +343,41 @@ public theorem cpc_check_bool_ids_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hk_lt : k.toNat < count.toNat := by bv_omega
-              apply wp_call_of_spec
-              dsimp only [vals, Arg.val]
-              apply hRd32
-              refine ⟨in0Ptr, in0, idsWordOff, R, hidsBase, hfit, ?_, hm, ?_⟩
-              · rw [bv32_setWidth64_toNat]; omega
-              · rw [bv32_setWidth64_toNat]
-                let tid := u32AtBytes in0 (idsWordOff + k.toNat)
-                have htidMod : (BitVec.ofNat 32 tid).toNat = tid := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt in0 _)]
-                sym =>
-                  fsteps_nogrp
-                  · tactic => exact herr0
-                  · ftactic =>
-                      have htidLt : tid < nNodes.toNat := by
-                        have : (BitVec.ofNat 32 tid).toNat < nNodes.toNat := by bv_omega
-                        rwa [htidMod] at this
-                      have htidPh : tid < (probHdrAt in0).toWire.nNodes.toNat := by
-                        rwa [← hnn]
-                      apply wp_call_of_spec
-                      dsimp only [vals, Arg.val]
-                      apply hSpack
-                      refine ⟨false, in0, [], R, hdag, ?_, ?_, ?_, ?_⟩
-                      · rw [htidMod]; simpa [rawNodeBound] using htidPh
-                      · rw [htidMod]; simpa [rawSortBound] using hNodeSorts tid htidPh
-                      · simpa [cpcBufs] using hm
-                      · rw [htidMod]
-                        sym =>
-                          fsteps
-                          · tactic => exact herr0
-                          · tactic =>
-                              have hs1 : (k + (1 : Val i32)).toNat = k.toNat + 1 := by
-                                change (k + 1#32).toNat = k.toNat + 1
-                                rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              rw [hs1]; omega
-                          · tactic =>
-                              have hsp0 : rawNodeSpack in0 [] tid = 0#64 := by assumption
-                              have hs1 : (k + (1 : Val i32)).toNat = k.toNat + 1 := by
-                                change (k + 1#32).toNat = k.toNat + 1
-                                rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              rw [hs1]
-                              refine ⟨by omega, fun j hj => ?_⟩
-                              by_cases hjk : j = k.toNat
-                              · subst hjk; exact ⟨htidLt, hsp0⟩
-                              · exact hok j (by omega)
+              have hk_lt : k.toNat < count.toNat := by wnf_omega
+              have hs1 := bv32_inc_toNat (i := k) (by omega)
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+              refine ⟨in0Ptr, in0, idsWordOff, R, hidsBase, hfit,
+                by rw [bv32_setWidth64_toNat]; omega, hm, ?_⟩
+              rw [bv32_setWidth64_toNat]
+              let tid := u32AtBytes in0 (idsWordOff + k.toNat)
+              have htidMod : (BitVec.ofNat 32 tid).toNat = tid := by
+                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt in0 _)]
+              sym =>
+                fsteps_nogrp
+                · tactic => exact herr0
+                · ftactic =>
+                    have htidLt : tid < nNodes.toNat := by
+                      have : (BitVec.ofNat 32 tid).toNat < nNodes.toNat := by wnf_omega
+                      rwa [htidMod] at this
+                    have htidPh : tid < (probHdrAt in0).toWire.nNodes.toNat := by rwa [← hnn]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSpack
+                    refine ⟨false, in0, [], R, hdag, ?_, ?_, by simpa [cpcBufs] using hm, ?_⟩
+                    · rw [htidMod]; simpa [rawNodeBound] using htidPh
+                    · rw [htidMod]; simpa [rawSortBound] using hNodeSorts tid htidPh
+                    · rw [htidMod]
+                      sym =>
+                        fsteps
+                        · tactic => exact herr0
+                        · tactic => rw [hs1]; omega
+                        · tactic =>
+                            have hsp0 : rawNodeSpack in0 [] tid = 0#64 := by assumption
+                            rw [hs1]
+                            refine ⟨by omega, fun j hj => ?_⟩
+                            by_cases hjk : j = k.toNat
+                            · subst hjk; exact ⟨htidLt, hsp0⟩
+                            · exact hok j (by omega)
           · tactic =>
-              have hk_eq : k.toNat = count.toNat := by bv_omega
+              have hk_eq : k.toNat = count.toNat := by wnf_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hk_eq ▸ hok)
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

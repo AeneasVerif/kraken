@@ -592,7 +592,7 @@ private theorem bb_prop_after_step
               (if h.probing ≠ 0#64 then st_cur else st_cur + t_arg)).At hp) ⋆
             array64 (hp - 2304#64)
               (Spec.Tiers.addTicksExt h.switched h.probing h.stable ext_c t_arg) ⋆ R_arr) mt :=
-        ⟨_, sep_cast hm (by ac_rfl)⟩
+        ⟨_, by fperm hm⟩
       have hmt' := sep_bbExtInv_intro
         (addTicksExt_m6Geom (sw := h.switched) (probing := h.probing) (stable := h.stable)
           (ticks := t_arg) hm6_c)

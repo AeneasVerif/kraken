@@ -687,7 +687,6 @@ public theorem fs_subsumption_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_f
   sym =>
     fsteps_nogrp
     ftactic =>
-      rw [Blocks.get_here]
       refine wp_join_group (ts := [])
         (fun _ m_cl => ∃ vs_cl : ArrVals, tk_k.toNat ≤ tl.toNat ∧
           (lr = 0xFFFFFFFF#32 ∨ lr.toNat < 2 * h.cur_vars.toNat) ∧

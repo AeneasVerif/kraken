@@ -1,6 +1,7 @@
 {
   "kind": "dual_arch_native_sharded",
   "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.Flint",
   "default_shard_dir_threshold": 6000,
   "targets": [
     {
@@ -393,7 +394,7 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.Flint.Proofs"
       ],
-      "fn_count": 488,
+      "fn_count": 491,
       "est_dirs_x64": 47939,
       "est_dirs_arm64": 42500,
       "max_bound": 4096,

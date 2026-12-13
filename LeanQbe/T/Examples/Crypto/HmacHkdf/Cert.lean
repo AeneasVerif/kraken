@@ -10,6 +10,8 @@ public import LeanQbe.T.Flat
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
@@ -24,13 +26,15 @@ import LeanQbe.T.OpsLemmas
 # Arch-Free `ModuleOk`, Constant-Time `ModuleOkG`, `FastInterp`, & Dual-Arch `Cert` (`Cert.lean`)
 -/
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.compactSteps true
 namespace LeanQbe.T.Examples.Crypto.HmacHkdf
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.Native
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.Native
 open LeanQbe.T.FastInterp LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.FC
-private theorem split_work680 (ws : BitVec 64) : region ws hkdfExpandWorkBytes =
+public theorem split_work680 (ws : BitVec 64) : region ws hkdfExpandWorkBytes =
       (region ws 256 ⋆ region (ws + 256) 160 ⋆ region (ws + 416) 64 ⋆
         region (ws + 480) 64 ⋆ region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆
         region (ws + 640) 32 ⋆ region (ws + 672) 1 ⋆ region (ws + 673) 7) := by
@@ -40,7 +44,7 @@ private theorem split_work680 (ws : BitVec 64) : region ws hkdfExpandWorkBytes =
   simp only [bv_add_ofNat_add]
   simp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   sep_perm
-private theorem collapse_work680 {ws : BitVec 64} {k0 ip op : List UInt8} {R : Mem 64 → Prop}
+public theorem collapse_work680 {ws : BitVec 64} {k0 ip op : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hk : k0.length = 64) (hip : ip.length = 64) (hop : op.length = 64)
     (hm : ((array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆ Eq (k0.At (ws + 416)) ⋆
       Eq (ip.At (ws + 480)) ⋆ Eq (op.At (ws + 544)) ⋆ region (ws + 608) 32 ⋆
@@ -61,6 +65,372 @@ private theorem collapse_work680 {ws : BitVec 64} {k0 ip op : List UInt8} {R : M
     region (ws + 256) 160 ⋆ region (ws + 416) 64 ⋆ region (ws + 480) 64 ⋆
     region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆ region (ws + 672) 1 ⋆ region (ws + 673) 7)) f)
   fperm d4
+
+@[expose] public def hkdfExpandCoreExpr {V : Ty → Type} {L : List Ty → Type}
+    (out_ws okm_len prk prk_len info info_len : V i64) : Expr V L [i64] :=
+  tqbe { %ws:l = add %out_ws, %okm_len
+    %zero_okm:b = ceql %okm_len, 0
+    jnz %zero_okm, { call $hmac_memzero(%ws, (680:l))
+      ret 1
+    }, { %ctx:l = add %ws, 256
+      %kblk:l = add %ws, 416
+      %ipad:l = add %ws, 480
+      %opad:l = add %ws, 544
+      %idig:l = add %ws, 608
+      %tbuf:l = add %ws, 640
+      %cbuf:l = add %ws, 672
+      %ipad_w:l = copy imm ⟨ipadWord64⟩
+      %opad_w:l = copy imm ⟨opadWord64⟩
+      call $sha256_init_k(%ws)
+      call $hmac_norm_key(%kblk, %prk, %prk_len, %ws, %ctx)
+      call $hmac_xor_pad64(%ipad, %kblk, %ipad_w)
+      call $hmac_xor_pad64(%opad, %kblk, %opad_w)
+      %okm31:l = add %okm_len, 31
+      %nblk:l = lshr %okm31, 5
+      loop @elp(%idx:l = 0, %plen:l = 0) -> @edone() { %ctr:l = add %idx, 1
+        %ctr8:i8 = trunc %ctr
+        store %ctr8, %cbuf
+        call $sha256_init_iv(%ctx)
+        %t1:l = call $sha256_ctx_update(%ctx, (0:l), %ipad, (64:l), %ws)
+        %t2:l = call $sha256_ctx_update(%ctx, %t1, %tbuf, %plen, %ws)
+        %t3:l = call $sha256_ctx_update(%ctx, %t2, %info, %info_len, %ws)
+        %t4:l = call $sha256_ctx_update(%ctx, %t3, %cbuf, (1:l), %ws)
+        call $sha256_ctx_final(%idig, %ctx, %t4, %ws)
+        call $hmac_outer_hash(%tbuf, %opad, %idig, %ws, %ctx)
+        %written:l = shl %idx, 5
+        %rem_out:l = sub %okm_len, %written
+        %is_part:b = cultl %rem_out, 32
+        %take_l:l = select %is_part, %rem_out, 32
+        %odst:l = add %out_ws, %written
+        call $hmac_copy_bytes(%odst, %tbuf, %take_l)
+        %nidx:l = add %idx, 1
+        %more:b = cultl %nidx, %nblk
+        jnz %more, continue @elp(%nidx, (32:l)), break @edone()
+      }
+      call $hmac_memzero(%ws, (680:l))
+      ret 1
+    }
+  }
+
+public theorem hkdfExpandCore_wp (Γ : Env)
+    (hInitK : ∀ xs m Q X, sha256InitKSpec xs m Q X → Γ "sha256_init_k" [i64] [] xs m Q X)
+    (hInitIv : ∀ xs m Q X, sha256InitIvSpec xs m Q X → Γ "sha256_init_iv" [i64] [] xs m Q X)
+    (hNormK : ∀ xs m Q X, hmacNormKeySpec xs m Q X →
+      Γ "hmac_norm_key" [i64, i64, i64, i64, i64] [] xs m Q X)
+    (hXor : ∀ xs m Q X, hmacXorPad64Spec xs m Q X →
+      Γ "hmac_xor_pad64" [i64, i64, i64] [] xs m Q X)
+    (hUpd : ∀ xs m Q X, sha256CtxUpdateSpec xs m Q X →
+      Γ "sha256_ctx_update" [i64, i64, i64, i64, i64] [i64] xs m Q X)
+    (hFin : ∀ xs m Q X, sha256CtxFinalSpec xs m Q X →
+      Γ "sha256_ctx_final" [i64, i64, i64, i64] [] xs m Q X)
+    (hOuter : ∀ xs m Q X, hmacOuterHashSpec xs m Q X →
+      Γ "hmac_outer_hash" [i64, i64, i64, i64, i64] [] xs m Q X)
+    (hCopy : ∀ xs m Q X, hmacCopyBytesSpec xs m Q X →
+      Γ "hmac_copy_bytes" [i64, i64, i64] [] xs m Q X)
+    (hZero : ∀ xs m Q X, hmacMemzeroSpec xs m Q X → Γ "hmac_memzero" [i64, i64] [] xs m Q X)
+    {out_ws okm_len prk prk_len info info_len : BitVec 64}
+    {pbs ibs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (h1 : okm_len.toNat ≤ hkdfMaxOkmBytes)
+    (h3 : prk_len.toNat < maxMsgBytes) (h4 : info_len.toNat < maxMsgBytes)
+    (hplen : prk_len.toNat = pbs.length) (hilen : info_len.toNat = ibs.length)
+    (hm : (region out_ws (okm_len.toNat + hkdfExpandWorkBytes) ⋆
+      Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m)
+    (hQ : ∀ m', (Eq ((hkdfExpand pbs ibs okm_len.toNat).At out_ws) ⋆
+      Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + okm_len)) ⋆
+      Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m' → Q (1#64, ()) m') :
+    wp Γ Q X (hkdfExpandCoreExpr out_ws okm_len prk prk_len info info_len) m := by
+  dsimp only [hkdfExpandCoreExpr]
+  rw [wp_let_add_eq, wp_let_cmp_eq, wp_jnz]
+  dsimp only [Arg.val, cast_eq, lift2, liftCmp, Ty.hasFloat, Prod.fst, Prod.snd]
+  rw [evalBits_eq_beq, beq_iff_eq, beq_eq_false_iff_ne]
+  let L := okm_len.toNat; have hLle : L ≤ 8160 := h1
+  have hokmBv : BitVec.ofNat 64 L = okm_len := BitVec.eq_of_toNat_eq (by simp [L])
+  change (region out_ws (L + hkdfExpandWorkBytes) ⋆ Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m at hm
+  rw [region_split (by dsimp [hkdfExpandWorkBytes]; omega), hokmBv] at hm
+  by_cases hz : okm_len = 0#64
+  · subst hz; refine ⟨fun _ => ?_, fun hne => absurd rfl hne⟩
+    have hL0 : L = 0 := rfl; rw [hL0, region_zero] at hm
+    refine stepMemzero_wp hZero (n := hkdfExpandWorkBytes) rfl
+      (R := emp ⋆ Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) (by fperm hm) fun m1 hm1 => ?_
+    rw [wp_ret]
+    have hm1' : (emp ⋆ Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + 0#64)) ⋆
+        Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m1 := by fperm hm1
+    rw [eq_nil_At out_ws] at hm1'; exact hQ m1 hm1'
+  · have hLpos : 0 < L := by
+      have : L ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
+    refine ⟨fun heq => absurd heq hz, fun _ => ?_⟩
+    simp only [wp_let_add_eq, wp_let_copy_eq, Arg.val, lift2]
+    let ws := out_ws + okm_len; have hwsEq : out_ws + okm_len = ws := rfl
+    rw [hwsEq] at hm ⊢; let nblk := (L + 31) / 32
+    have hnblkPos : 0 < nblk := by dsimp [nblk]; omega
+    have hnblkLe : nblk ≤ 255 := by dsimp [nblk]; omega
+    let k0 := hmacNormalizeKey pbs; let ipadBs := xorPad k0 0x36
+    let opadBs := xorPad k0 0x5c
+    have hk0Len : k0.length = 64 := hmacNormalizeKey_length pbs
+    have hipadLen : ipadBs.length = 64 := by simp [ipadBs, xorPad_length, hk0Len]
+    have hopadLen : opadBs.length = 64 := by simp [opadBs, xorPad_length, hk0Len]
+    have hpBound : pbs.length < 2 ^ 60 := hplen ▸ h3
+    have hiBound : ibs.length < 2 ^ 60 := hilen ▸ h4; rw [split_work680 ws] at hm
+    let Rinit := region (ws + 256) 160 ⋆ region (ws + 416) 64 ⋆ region (ws + 480) 64 ⋆
+      region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
+      region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆
+      Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R
+    refine stepCall (fun () m1 => (array (t := i32) ws KList ⋆ Rinit) m1)
+      (hInitK _ m _ X ⟨Rinit, by dsimp only [Rinit, Arg.val]; fperm hm,
+        fun _ h => h⟩) fun () m1 hm1 => ?_
+    dsimp only [Rinit] at hm1
+    let Rnorm := region (ws + 480) 64 ⋆ region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆
+      region (ws + 640) 32 ⋆ region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆
+      region out_ws L ⋆ Eq (ibs.At info) ⋆ R
+    refine stepCall (fun () m2 => (Eq (k0.At (ws + 416)) ⋆ Eq (pbs.At prk) ⋆
+        array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆ Rnorm) m2)
+      (hNormK _ m1 _ X ⟨pbs, Rnorm, hplen,
+        Nat.lt_trans hpBound (by decide : 2 ^ 60 < 2 ^ 61),
+        by dsimp only [Rnorm, Arg.val]; fperm hm1, fun _ h => h⟩)
+      fun () m2 hm2 => ?_
+    dsimp only [Rnorm] at hm2
+    let Rx1 := Eq (pbs.At prk) ⋆ array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+      region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
+      region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆ Eq (ibs.At info) ⋆ R
+    refine stepCall (fun () m3 =>
+        (Eq (ipadBs.At (ws + 480)) ⋆ Eq (k0.At (ws + 416)) ⋆ Rx1) m3)
+      (hXor _ m2 _ X ⟨k0, 0x36, Rx1, ipadWord64_eq_rep, hk0Len,
+        by dsimp only [Rx1, Arg.val]; fperm hm2, fun _ h => h⟩) fun () m3 hm3 => ?_
+    dsimp only [Rx1] at hm3
+    let Rx2 := Eq (ipadBs.At (ws + 480)) ⋆ Eq (pbs.At prk) ⋆ array (t := i32) ws KList ⋆
+      region (ws + 256) 160 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
+      region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆ Eq (ibs.At info) ⋆ R
+    refine stepCall (fun () m4 =>
+        (Eq (opadBs.At (ws + 544)) ⋆ Eq (k0.At (ws + 416)) ⋆ Rx2) m4)
+      (hXor _ m3 _ X ⟨k0, 0x5c, Rx2, opadWord64_eq_rep, hk0Len,
+        by dsimp only [Rx2, Arg.val]; fperm hm3, fun _ h => h⟩) fun () m4 hm4 => ?_
+    dsimp only [Rx2] at hm4
+    rw [wp_let_add_eq, wp_let_lshr_eq]; dsimp only [Arg.val, lift2, Prod.fst, Prod.snd]
+    have hnblkBv : ((okm_len + 31) >>> ((5 : BitVec 64).toNat % 64)) = BitVec.ofNat 64 nblk := by
+      change ((okm_len + 31) >>> (5 : Nat)) = BitVec.ofNat 64 nblk
+      rw [← hokmBv, add_u64_nat L (c := 31) 31 (by omega) rfl, bv64_lshr5_nat (L + 31) (by omega)]
+    let Rconst := Eq (k0.At (ws + 416)) ⋆ region (ws + 673) 7 ⋆ Eq (pbs.At prk) ⋆ R
+    refine wp_loop_break_group (fun () mEnd => (Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆
+        array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆ Eq (ipadBs.At (ws + 480)) ⋆
+        Eq (opadBs.At (ws + 544)) ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
+        region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) mEnd)
+      (fun rem (idxv, plenv, ()) mL => ∃ (i : Nat) (tbufBs : List UInt8),
+        i < nblk ∧ rem = nblk - i ∧ idxv = BitVec.ofNat 64 i ∧
+        let st := hkdfExpandLoopState pbs ibs L i
+        plenv = BitVec.ofNat 64 st.2.length ∧
+        tbufBs.length = 32 ∧ tbufBs.take st.2.length = st.2 ∧
+        (Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+          array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+          Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          region (ws + 608) 32 ⋆ Eq (tbufBs.At (ws + 640)) ⋆
+          region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) mL) ?_ ?_ ?_
+    · intro _ () mEnd hmEnd; dsimp only [Blocks.get_here, Rconst] at hmEnd ⊢
+      refine stepMemzero_wp hZero (n := hkdfExpandWorkBytes) rfl
+        (collapse_work680 (R := Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆
+          Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R)
+          hk0Len hipadLen hopadLen (by fperm hmEnd)) fun mFin hmFin => ?_
+      rw [wp_ret]; exact hQ mFin (by fperm hmFin)
+    · rintro B Lp rem ⟨idxv, plenv, ⟨⟩⟩ mL hB hLp
+        ⟨i, tbufBs, hilt, hrem, rfl, hplenv, htbufLen, htbufTake, hmL⟩
+      let st := hkdfExpandLoopState pbs ibs L i; let accOut := st.1; let prevT := st.2
+      have hprevLenLe : prevT.length ≤ 32 := by
+        have := hkdfExpandLoopState_snd_length pbs ibs L i
+        dsimp [prevT, st]; rw [this]; split <;> omega
+      have haccLen : accOut.length = 32 * i := by
+        have := hkdfExpandLoopState_fst_length pbs ibs L i (by omega)
+        dsimp [accOut, st]; rw [this, Nat.min_eq_left (by dsimp [nblk] at hilt; omega)]
+      change plenv = BitVec.ofNat 64 prevT.length at hplenv; subst hplenv
+      dsimp only [Blocks.get_here]
+      rw [wp_let_add_eq, wp_let_trunc_eq, wp_store]; dsimp only [Arg.val, lift2, Prod.fst, Prod.snd]
+      rw [add_u64_nat i (c := 1) 1 (by omega) rfl,
+          show BitVec.setWidth 8 (BitVec.ofNat 64 (i + 1)) =
+            (UInt8.ofNat (i + 1)).toBitVec by
+            apply BitVec.eq_of_toNat_eq
+            simp [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega : i + 1 < 256)]]
+      obtain ⟨hokCtr, hm1⟩ := store_region1_u8 (UInt8.ofNat (i + 1)) (by fperm hmL :
+        (region (ws + 672) 1 ⋆ (Eq (st.1.At out_ws) ⋆
+          region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+          array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+          Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          region (ws + 608) 32 ⋆ Eq (tbufBs.At (ws + 640)) ⋆
+          Eq (ibs.At info) ⋆ Rconst)) mL)
+      let Rlp := Eq (st.1.At out_ws) ⋆
+        region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+        Eq (opadBs.At (ws + 544)) ⋆ region (ws + 608) 32 ⋆ Rconst
+      refine ⟨hokCtr, stepInitCtx_wp hInitIv
+        (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
+          Eq (ibs.At info) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
+          array (t := i32) ws KList ⋆ Rlp)
+        (by dsimp only [Rlp]; fperm hm1) fun m2 hm2 => ?_⟩
+      refine stepUpdate_wp hUpd [] ipadBs 64
+        (Eq (tbufBs.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆
+          Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
+        rfl rfl (by rw [hipadLen]; exact Nat.le_refl _) (by rw [hipadLen]; decide)
+        (by decide) (by fperm hm2) fun m3 hm3 => ?_
+      rw [List.nil_append,
+          List.take_of_length_le (by rw [hipadLen]; exact Nat.le_refl _)] at hm3
+      refine stepUpdate_wp hUpd ipadBs tbufBs prevT.length
+        (Eq (ipadBs.At (ws + 480)) ⋆ Eq (ibs.At info) ⋆
+          Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
+        (by dsimp [Arg.val]; rw [hipadLen])
+        (by dsimp [Arg.val]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+        (by omega) (by rw [htbufLen]; decide) (by rw [hipadLen]; omega)
+        (by fperm hm3) fun m4 hm4 => ?_
+      rw [htbufTake] at hm4
+      refine stepUpdate_wp hUpd (ipadBs ++ prevT) ibs ibs.length
+        (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
+          Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
+        (by dsimp [Arg.val]; rw [List.length_append, BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (by rw [hipadLen]; omega)])
+        (by dsimp [Arg.val]; exact hilen) (Nat.le_refl _) (by omega)
+        (by rw [List.length_append, hipadLen]; omega) (by fperm hm4) fun m5 hm5 => ?_
+      rw [List.take_of_length_le (Nat.le_refl _)] at hm5
+      refine stepUpdate_wp hUpd (ipadBs ++ prevT ++ ibs) [UInt8.ofNat (i + 1)] 1
+        (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rlp)
+        (by dsimp [Arg.val]; rw [List.length_append, List.length_append,
+              BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hipadLen]; omega)]
+            simp [hipadLen])
+        rfl (Nat.le_refl _) (by simp)
+        (by rw [List.length_append, List.length_append, hipadLen]; omega)
+        (by fperm hm5) fun m6 hm6 => ?_
+      dsimp only [List.take] at hm6
+      let innerMsg := ipadBs ++ prevT ++ ibs ++ [UInt8.ofNat (i + 1)]
+      change (Sha256CtxMem innerMsg (ws + 256) ⋆ _ ⋆ _ ⋆ _) m6 at hm6
+      have hinnerLen : innerMsg.length = 64 + prevT.length + ibs.length + 1 := by
+        simp [innerMsg, hipadLen]; omega
+      let Rfin := Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
+        Eq (ibs.At info) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
+        Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+        Eq (opadBs.At (ws + 544)) ⋆ Rconst
+      refine stepFinal_wp hFin innerMsg Rfin
+        (by dsimp [Arg.val]; rw [hinnerLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+                (by rw [List.length_append, List.length_append, hipadLen]; omega)]
+            simp [hipadLen]; omega)
+        (by rw [hinnerLen]; omega)
+        (by dsimp only [Rlp, Rfin] at hm6 ⊢; fperm hm6) fun m7 hm7 => ?_
+      dsimp only [Rfin] at hm7; let idigBs := sha256Digest innerMsg
+      let ti := hmacSha256 pbs (prevT ++ ibs ++ [UInt8.ofNat (i + 1)])
+      have htiDef : sha256Digest (opadBs ++ idigBs) = ti := by
+        dsimp only [ti, hmacSha256, idigBs, innerMsg, opadBs, ipadBs, k0]
+        simp [List.append_assoc]
+      have htiLen : ti.length = 32 := hmacSha256_length _ _
+      have hm7T := sep_bytes_to_region htbufLen (by fperm hm7 :
+        (Eq (tbufBs.At (ws + 640)) ⋆ (Eq (idigBs.At (ws + 608)) ⋆ region (ws + 256) 160 ⋆
+          array (t := i32) ws KList ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
+          Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+          Eq (ibs.At info) ⋆ Rconst)) m7)
+      let Router := Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
+        Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
+        Eq (ibs.At info) ⋆ Rconst
+      refine stepCall (fun () m8 => (Eq (ti.At (ws + 640)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          Eq (idigBs.At (ws + 608)) ⋆ array (t := i32) ws KList ⋆
+          region (ws + 256) 160 ⋆ Router) m8)
+        (hOuter _ m7 _ X ⟨opadBs, idigBs, Router, hopadLen, sha256Digest_length _,
+          by dsimp only [Router, Arg.val]; fperm hm7T,
+          fun _ h => by rwa [htiDef] at h⟩) fun () m8 hm8 => ?_
+      dsimp only [Router] at hm8
+      simp only [wp_let_shl_eq, wp_let_sub_eq, wp_let_cmp_eq, wp_let_select_eq, wp_let_add_eq,
+        Arg.val, cast_eq, lift2, liftCmp, evalBits_ult_eq]
+      let remOut := L - 32 * i; let takeLen := min 32 remOut
+      rw [show ((5 : BitVec 64).toNat % 64) = 5 from rfl, bv64_shl5_nat i (by omega), ← hokmBv,
+        bv64_sub_nat L (32 * i) (by omega) (by omega), show L - 32 * i = remOut from rfl,
+          bv64_ult_const_decide remOut (k := 32) 32 (by omega) rfl, hokmBv]
+      have hregRem : region (out_ws + BitVec.ofNat 64 (32 * i)) remOut =
+          (region (out_ws + BitVec.ofNat 64 (32 * i)) takeLen ⋆
+            region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen)) := by
+        have hs := (region_merge_eq (a := out_ws + BitVec.ofNat 64 (32 * i))
+          (n1 := takeLen) (n2 := remOut - takeLen) (n := remOut)
+          (by dsimp [takeLen]; omega) (by dsimp [remOut]; omega)).symm
+        rwa [bv_add_ofNat_add] at hs
+      rw [show st.1 = accOut from rfl, show L - 32 * i = remOut from rfl, hregRem] at hm8
+      let Rcp := Eq (opadBs.At (ws + 544)) ⋆ Eq (idigBs.At (ws + 608)) ⋆
+        array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+        Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
+        Eq (accOut.At out_ws) ⋆
+        region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
+        Eq (ibs.At info) ⋆ Rconst
+      refine stepCopy_wp hCopy (n := takeLen) (R := Rcp)
+        (by by_cases hlt : remOut < 32 <;>
+          simp [hlt, takeLen, Nat.mod_eq_of_lt (by omega : remOut < 2 ^ 64)] <;> omega)
+        (by rw [htiLen]; dsimp [takeLen]; omega) (by rw [htiLen]; decide)
+        (by dsimp only [Rcp]; fperm hm8) fun m9 hm9 => ?_
+      dsimp only [Rcp] at hm9
+      have hm9C1 := sep_bytes_to_region (n := 1) rfl (by fperm hm9 :
+        (Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ (Eq (idigBs.At (ws + 608)) ⋆
+            Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i))) ⋆
+            Eq (accOut.At out_ws) ⋆
+            region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
+            array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+            Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+            Eq (ti.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
+      have hm9C2 := sep_bytes_to_region (sha256Digest_length innerMsg) (by fperm hm9C1 :
+        (Eq (idigBs.At (ws + 608)) ⋆ (region (ws + 672) 1 ⋆
+            Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i))) ⋆
+            Eq (accOut.At out_ws) ⋆
+            region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
+            array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+            Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+            Eq (ti.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
+      have hEqAccNext : Eq ((hkdfExpandLoopState pbs ibs L (i + 1)).1.At out_ws) =
+          (Eq (accOut.At out_ws) ⋆
+            Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i)))) := by
+        change Eq ((accOut ++ ti.take takeLen).At out_ws) = _
+        rw [eq_append_At out_ws accOut (ti.take takeLen)
+              (by rw [haccLen, List.length_take]; dsimp [takeLen, remOut]; omega), haccLen]
+      have hm9M : ((Eq (accOut.At out_ws) ⋆
+          Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i)))) ⋆
+          region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
+          array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+          Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          region (ws + 608) 32 ⋆ Eq (ti.At (ws + 640)) ⋆
+          region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) m9 := by fperm hm9C2
+      rw [← hEqAccNext] at hm9M
+      rw [show ((okm_len + 31) >>> 5) = BitVec.ofNat 64 nblk from hnblkBv]
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            have hc' : i + 1 < nblk := by
+              rw [show (1 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by omega : nblk < 2 ^ 64)] at hc
+              exact hc
+            rw [add_u64_nat i (c := 1) 1 (by omega) rfl]
+            rw [show takeLen = 32 by dsimp [takeLen, remOut]; dsimp [nblk] at hc'; omega,
+                show 32 * i + 32 = 32 * (i + 1) by omega,
+                show remOut - 32 = L - 32 * (i + 1) by dsimp [remOut]; omega] at hm9M
+            exact hLp (nblk - (i + 1)) _ m9 (by omega) ⟨i + 1, ti, hc', rfl, rfl,
+              by change (32 : BitVec 64) = BitVec.ofNat 64 ti.length; rw [htiLen]; rfl,
+              htiLen, by change ti.take ti.length = ti
+                         exact List.take_of_length_le (Nat.le_refl _), hm9M⟩
+        · tactic =>
+            have hi1Eq : i + 1 = nblk := by
+              rw [show (1 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by omega : nblk < 2 ^ 64)] at hc
+              omega
+            rw [show takeLen = remOut by dsimp [takeLen, remOut]; dsimp [nblk] at hi1Eq; omega,
+                Nat.sub_self, region_zero, hi1Eq,
+                hkdfExpandLoopState_eq_hkdfExpand pbs ibs L] at hm9M
+            have hm9End := sep_bytes_to_region htiLen (by fperm hm9M :
+              (Eq (ti.At (ws + 640)) ⋆ (Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆ emp ⋆
+                array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
+                Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+                region (ws + 608) 32 ⋆ region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
+            rw [sep_emp] at hm9End; fperm hm9End
+    · intro _ Lp _ hLp; rw [wp_jump]; dsimp only [vals, Arg.val]
+      have hm4' : (region (ws + 640) 32 ⋆ (region out_ws L ⋆ array (t := i32) ws KList ⋆
+          region (ws + 256) 160 ⋆ Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
+          region (ws + 608) 32 ⋆ region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst)) m4 := by
+        dsimp only [Rconst]; fperm hm4
+      obtain ⟨tbuf0, htbuf0Len, hm4T⟩ := region_sep_elim hm4'
+      refine hLp nblk (0#64, 0#64, ()) m4
+        ⟨0, tbuf0, hnblkPos, by omega, rfl, rfl, htbuf0Len, rfl, ?_⟩
+      dsimp only [hkdfExpandLoopState]
+      rw [← eq_nil_At out_ws, Nat.mul_zero, Nat.sub_zero,
+          show out_ws + BitVec.ofNat 64 0 = out_ws from BitVec.add_zero out_ws]
+      fperm hm4T
+
 @[expose] public def hkdfExpandSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out_ws, okm_len, prk, prk_len, info, info_len, ()) m Q _ =>
     if hkdfExpandValid okm_len prk_len info_len then
@@ -72,6 +442,17 @@ private theorem collapse_work680 {ws : BitVec 64} {k0 ip op : List UInt8} {R : M
           Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + okm_len)) ⋆
           Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m' → Q (1#64, ()) m'
     else Q (0#64, ()) m
+private theorem hkdfExpandBody_eq_core {V : Ty → Type} {L : List Ty → Type}
+    (out_ws okm_len prk prk_len info info_len : V i64) :
+    hkdfExpandBody V L (out_ws, okm_len, prk, prk_len, info, info_len, ()) =
+      tqbe { %bad_okm:b = cugtl %okm_len, 8160
+        jnz %bad_okm, { ret 0 }, { %short_prk:b = cultl %prk_len, 32
+          jnz %short_prk, { ret 0 }, {
+            %big_prk:b = cugel %prk_len, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
+            jnz %big_prk, { ret 0 }, {
+              %big_info:b = cugel %info_len, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
+              jnz %big_info, { ret 0 },
+              { ⟨hkdfExpandCoreExpr out_ws okm_len prk prk_len info info_len⟩ } } } } } := rfl
 public theorem hkdfExpand_wp (Γ : Env)
     (hInitK : ∀ xs m Q X, sha256InitKSpec xs m Q X → Γ "sha256_init_k" [i64] [] xs m Q X)
     (hInitIv : ∀ xs m Q X, sha256InitIvSpec xs m Q X → Γ "sha256_init_iv" [i64] [] xs m Q X)
@@ -89,316 +470,28 @@ public theorem hkdfExpand_wp (Γ : Env)
       Γ "hmac_copy_bytes" [i64, i64, i64] [] xs m Q X)
     (hZero : ∀ xs m Q X, hmacMemzeroSpec xs m Q X → Γ "hmac_memzero" [i64, i64] [] xs m Q X) :
     ∀ xs m Q X, hkdfExpandSpec xs m Q X → Func.wp Γ hkdfExpandBody xs m Q X := by
-  rintro ⟨(out_ws : BitVec 64), (okm_len : BitVec 64), (prk : BitVec 64),
-    (prk_len : BitVec 64), (info : BitVec 64), (info_len : BitVec 64), ⟨⟩⟩ m Q X hspec
-  dsimp only [Func.wp, hkdfExpandBody]; t_wp_unfold; dsimp only [hkdfExpandSpec] at hspec
-  by_cases h1 : okm_len.toNat ≤ hkdfMaxOkmBytes
-  · rw [show (8160 : BitVec 64).ult okm_len = false by
-      simp [BitVec.ult, hkdfMaxOkmBytes] at h1 ⊢; omega]
-    refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
-    by_cases h2 : 32 ≤ prk_len.toNat
-    · rw [show prk_len.ult 32 = false by simp [BitVec.ult] at h2 ⊢; omega]
-      refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
-      by_cases h3 : prk_len.toNat < maxMsgBytes
-      · rw [show (BitVec.ofNat 64 maxMsgBytes).ule prk_len = false by
-          simp [BitVec.ule, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by decide : maxMsgBytes < 2 ^ 64)]; omega]
-        refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
-        by_cases h4 : info_len.toNat < maxMsgBytes
-        · rw [ite_eq_left ⟨h1, h2, h3, h4⟩] at hspec
-          rcases hspec with ⟨pbs, ibs, R, hplen, hilen, hm, hQ⟩
-          rw [show (BitVec.ofNat 64 maxMsgBytes).ule info_len = false by
-            simp [BitVec.ule, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by decide : maxMsgBytes < 2 ^ 64)]; omega]
-          refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
-          let L := okm_len.toNat; have hLle : L ≤ 8160 := h1
-          have hokmBv : BitVec.ofNat 64 L = okm_len := BitVec.eq_of_toNat_eq (by simp [L])
-          change (region out_ws (L + hkdfExpandWorkBytes) ⋆
-            Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m at hm
-          rw [region_split (by dsimp [hkdfExpandWorkBytes]; omega), hokmBv] at hm
-          by_cases hz : okm_len = 0#64
-          · subst hz; refine ⟨fun _ => ?_, fun hne => absurd rfl hne⟩
-            have hL0 : L = 0 := rfl; rw [hL0, region_zero] at hm
-            refine stepMemzero_wp hZero (n := hkdfExpandWorkBytes) rfl
-              (R := emp ⋆ Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) (by fperm hm) fun m1 hm1 => ?_
-            t_wp_unfold
-            have hm1' : (emp ⋆ Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + 0#64)) ⋆
-                Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m1 := by fperm hm1
-            rw [eq_nil_At out_ws] at hm1'; exact hQ m1 hm1'
-          · have hLpos : 0 < L := by
-              have : L ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
-            refine ⟨fun heq => absurd heq hz, fun _ => ?_⟩
-            let ws := out_ws + okm_len; have hwsEq : out_ws + okm_len = ws := rfl
-            rw [hwsEq] at hm ⊢; let nblk := (L + 31) / 32
-            have hnblkPos : 0 < nblk := by dsimp [nblk]; omega
-            have hnblkLe : nblk ≤ 255 := by dsimp [nblk]; omega
-            let k0 := hmacNormalizeKey pbs; let ipadBs := xorPad k0 0x36
-            let opadBs := xorPad k0 0x5c
-            have hk0Len : k0.length = 64 := hmacNormalizeKey_length pbs
-            have hipadLen : ipadBs.length = 64 := by simp [ipadBs, xorPad_length, hk0Len]
-            have hopadLen : opadBs.length = 64 := by simp [opadBs, xorPad_length, hk0Len]
-            have hpBound : pbs.length < 2 ^ 60 := hplen ▸ h3
-            have hiBound : ibs.length < 2 ^ 60 := hilen ▸ h4; rw [split_work680 ws] at hm
-            let Rinit := region (ws + 256) 160 ⋆ region (ws + 416) 64 ⋆ region (ws + 480) 64 ⋆
-              region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
-              region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆
-              Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R
-            refine stepCall (fun () m1 => (array (t := i32) ws KList ⋆ Rinit) m1)
-              (hInitK _ m _ X ⟨Rinit, by dsimp only [Rinit, Arg.val]; fperm hm,
-                fun _ h => h⟩) fun () m1 hm1 => ?_
-            dsimp only [Rinit] at hm1
-            let Rnorm := region (ws + 480) 64 ⋆ region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆
-              region (ws + 640) 32 ⋆ region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆
-              region out_ws L ⋆ Eq (ibs.At info) ⋆ R
-            refine stepCall (fun () m2 => (Eq (k0.At (ws + 416)) ⋆ Eq (pbs.At prk) ⋆
-                array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆ Rnorm) m2)
-              (hNormK _ m1 _ X ⟨pbs, Rnorm, hplen,
-                Nat.lt_trans hpBound (by decide : 2 ^ 60 < 2 ^ 61),
-                by dsimp only [Rnorm, Arg.val]; fperm hm1, fun _ h => h⟩)
-              fun () m2 hm2 => ?_
-            dsimp only [Rnorm] at hm2
-            let Rx1 := Eq (pbs.At prk) ⋆ array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-              region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
-              region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆ Eq (ibs.At info) ⋆ R
-            refine stepCall (fun () m3 =>
-                (Eq (ipadBs.At (ws + 480)) ⋆ Eq (k0.At (ws + 416)) ⋆ Rx1) m3)
-              (hXor _ m2 _ X ⟨k0, 0x36, Rx1, ipadWord64_eq_rep, hk0Len,
-                by dsimp only [Rx1, Arg.val]; fperm hm2, fun _ h => h⟩) fun () m3 hm3 => ?_
-            dsimp only [Rx1] at hm3
-            let Rx2 := Eq (ipadBs.At (ws + 480)) ⋆ Eq (pbs.At prk) ⋆ array (t := i32) ws KList ⋆
-              region (ws + 256) 160 ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
-              region (ws + 672) 1 ⋆ region (ws + 673) 7 ⋆ region out_ws L ⋆ Eq (ibs.At info) ⋆ R
-            refine stepCall (fun () m4 =>
-                (Eq (opadBs.At (ws + 544)) ⋆ Eq (k0.At (ws + 416)) ⋆ Rx2) m4)
-              (hXor _ m3 _ X ⟨k0, 0x5c, Rx2, opadWord64_eq_rep, hk0Len,
-                by dsimp only [Rx2, Arg.val]; fperm hm3, fun _ h => h⟩) fun () m4 hm4 => ?_
-            dsimp only [Rx2] at hm4; t_wp_unfold
-            have hnblkBv : ((okm_len + 31) >>> (5 : Nat)) = BitVec.ofNat 64 nblk := by
-              rw [← hokmBv, add_u64_nat L (c := 31) 31 (by omega) rfl,
-                bv64_lshr5_nat (L + 31) (by omega)]
-            let Rconst := Eq (k0.At (ws + 416)) ⋆ region (ws + 673) 7 ⋆ Eq (pbs.At prk) ⋆ R
-            refine wp_loop_break_group (fun () mEnd => (Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆
-                array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆ Eq (ipadBs.At (ws + 480)) ⋆
-                Eq (opadBs.At (ws + 544)) ⋆ region (ws + 608) 32 ⋆ region (ws + 640) 32 ⋆
-                region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) mEnd)
-              (fun rem (idxv, plenv, ()) mL => ∃ (i : Nat) (tbufBs : List UInt8),
-                i < nblk ∧ rem = nblk - i ∧ idxv = BitVec.ofNat 64 i ∧
-                let st := hkdfExpandLoopState pbs ibs L i
-                plenv = BitVec.ofNat 64 st.2.length ∧
-                tbufBs.length = 32 ∧ tbufBs.take st.2.length = st.2 ∧
-                (Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                  array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                  Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  region (ws + 608) 32 ⋆ Eq (tbufBs.At (ws + 640)) ⋆
-                  region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) mL) ?_ ?_ ?_
-            · intro _ () mEnd hmEnd; dsimp only [Blocks.get_here, Rconst] at hmEnd ⊢
-              refine stepMemzero_wp hZero (n := hkdfExpandWorkBytes) rfl
-                (collapse_work680 (R := Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆
-                  Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R)
-                  hk0Len hipadLen hopadLen (by fperm hmEnd)) fun mFin hmFin => ?_
-              t_wp_unfold; exact hQ mFin (by fperm hmFin)
-            · rintro B Lp rem ⟨idxv, plenv, ⟨⟩⟩ mL hB hLp
-                ⟨i, tbufBs, hilt, hrem, rfl, hplenv, htbufLen, htbufTake, hmL⟩
-              let st := hkdfExpandLoopState pbs ibs L i; let accOut := st.1; let prevT := st.2
-              have hprevLenLe : prevT.length ≤ 32 := by
-                have := hkdfExpandLoopState_snd_length pbs ibs L i
-                dsimp [prevT, st]; rw [this]; split <;> omega
-              have haccLen : accOut.length = 32 * i := by
-                have := hkdfExpandLoopState_fst_length pbs ibs L i (by omega)
-                dsimp [accOut, st]; rw [this, Nat.min_eq_left (by dsimp [nblk] at hilt; omega)]
-              change plenv = BitVec.ofNat 64 prevT.length at hplenv; subst hplenv
-              dsimp only [Blocks.get_here]; t_wp_unfold; rw [add_u64_nat i (c := 1) 1 (by omega),
-                  show BitVec.setWidth 8 (BitVec.ofNat 64 (i + 1)) =
-                    (UInt8.ofNat (i + 1)).toBitVec by
-                    apply BitVec.eq_of_toNat_eq
-                    simp [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega : i + 1 < 256)]]
-              obtain ⟨hokCtr, hm1⟩ := store_region1_u8 (UInt8.ofNat (i + 1)) (by fperm hmL :
-                (region (ws + 672) 1 ⋆ (Eq (st.1.At out_ws) ⋆
-                  region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                  array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                  Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  region (ws + 608) 32 ⋆ Eq (tbufBs.At (ws + 640)) ⋆
-                  Eq (ibs.At info) ⋆ Rconst)) mL)
-              let Rlp := Eq (st.1.At out_ws) ⋆
-                region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                Eq (opadBs.At (ws + 544)) ⋆ region (ws + 608) 32 ⋆ Rconst
-              refine ⟨hokCtr, stepInitCtx_wp hInitIv
-                (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
-                  Eq (ibs.At info) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
-                  array (t := i32) ws KList ⋆ Rlp)
-                (by dsimp only [Rlp]; fperm hm1) fun m2 hm2 => ?_⟩
-              refine stepUpdate_wp hUpd [] ipadBs 64
-                (Eq (tbufBs.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆
-                  Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
-                rfl rfl (by rw [hipadLen]; exact Nat.le_refl _) (by rw [hipadLen]; decide)
-                (by decide) (by fperm hm2) fun m3 hm3 => ?_
-              rw [List.nil_append,
-                  List.take_of_length_le (by rw [hipadLen]; exact Nat.le_refl _)] at hm3
-              refine stepUpdate_wp hUpd ipadBs tbufBs prevT.length
-                (Eq (ipadBs.At (ws + 480)) ⋆ Eq (ibs.At info) ⋆
-                  Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
-                (by dsimp [Arg.val]; rw [hipadLen])
-                (by dsimp [Arg.val]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-                (by omega) (by rw [htbufLen]; decide) (by rw [hipadLen]; omega)
-                (by fperm hm3) fun m4 hm4 => ?_
-              rw [htbufTake] at hm4
-              refine stepUpdate_wp hUpd (ipadBs ++ prevT) ibs ibs.length
-                (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
-                  Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ Rlp)
-                (by dsimp [Arg.val]; rw [List.length_append, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by rw [hipadLen]; omega)])
-                (by dsimp [Arg.val]; exact hilen) (Nat.le_refl _) (by omega)
-                (by rw [List.length_append, hipadLen]; omega) (by fperm hm4) fun m5 hm5 => ?_
-              rw [List.take_of_length_le (Nat.le_refl _)] at hm5
-              refine stepUpdate_wp hUpd (ipadBs ++ prevT ++ ibs) [UInt8.ofNat (i + 1)] 1
-                (Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rlp)
-                (by dsimp [Arg.val]; rw [List.length_append, List.length_append,
-                      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hipadLen]; omega)]
-                    simp [hipadLen])
-                rfl (Nat.le_refl _) (by simp)
-                (by rw [List.length_append, List.length_append, hipadLen]; omega)
-                (by fperm hm5) fun m6 hm6 => ?_
-              dsimp only [List.take] at hm6
-              let innerMsg := ipadBs ++ prevT ++ ibs ++ [UInt8.ofNat (i + 1)]
-              change (Sha256CtxMem innerMsg (ws + 256) ⋆ _ ⋆ _ ⋆ _) m6 at hm6
-              have hinnerLen : innerMsg.length = 64 + prevT.length + ibs.length + 1 := by
-                simp [innerMsg, hipadLen]; omega
-              let Rfin := Eq (ipadBs.At (ws + 480)) ⋆ Eq (tbufBs.At (ws + 640)) ⋆
-                Eq (ibs.At info) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
-                Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                Eq (opadBs.At (ws + 544)) ⋆ Rconst
-              refine stepFinal_wp hFin innerMsg Rfin
-                (by dsimp [Arg.val]; rw [hinnerLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
-                        (by rw [List.length_append, List.length_append, hipadLen]; omega)]
-                    simp [hipadLen]; omega)
-                (by rw [hinnerLen]; omega)
-                (by dsimp only [Rlp, Rfin] at hm6 ⊢; fperm hm6) fun m7 hm7 => ?_
-              dsimp only [Rfin] at hm7; let idigBs := sha256Digest innerMsg
-              let ti := hmacSha256 pbs (prevT ++ ibs ++ [UInt8.ofNat (i + 1)])
-              have htiDef : sha256Digest (opadBs ++ idigBs) = ti := by
-                dsimp only [ti, hmacSha256, idigBs, innerMsg, opadBs, ipadBs, k0]
-                simp [List.append_assoc]
-              have htiLen : ti.length = 32 := hmacSha256_length _ _
-              have hm7T := sep_bytes_to_region htbufLen (by fperm hm7 :
-                (Eq (tbufBs.At (ws + 640)) ⋆ (Eq (idigBs.At (ws + 608)) ⋆ region (ws + 256) 160 ⋆
-                  array (t := i32) ws KList ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
-                  Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                  Eq (ibs.At info) ⋆ Rconst)) m7)
-              let Router := Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
-                Eq (st.1.At out_ws) ⋆ region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) ⋆
-                Eq (ibs.At info) ⋆ Rconst
-              refine stepCall (fun () m8 => (Eq (ti.At (ws + 640)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  Eq (idigBs.At (ws + 608)) ⋆ array (t := i32) ws KList ⋆
-                  region (ws + 256) 160 ⋆ Router) m8)
-                (hOuter _ m7 _ X ⟨opadBs, idigBs, Router, hopadLen, sha256Digest_length _,
-                  by dsimp only [Router, Arg.val]; fperm hm7T,
-                  fun _ h => by rwa [htiDef] at h⟩) fun () m8 hm8 => ?_
-              dsimp only [Router] at hm8; t_wp_unfold
-              let remOut := L - 32 * i; let takeLen := min 32 remOut
-              rw [bv64_shl5_nat i (by omega), ← hokmBv,
-                bv64_sub_nat L (32 * i) (by omega) (by omega), show L - 32 * i = remOut from rfl,
-                  bv64_ult_const_decide remOut (k := 32) 32 (by omega) rfl, hokmBv]
-              have hregRem : region (out_ws + BitVec.ofNat 64 (32 * i)) remOut =
-                  (region (out_ws + BitVec.ofNat 64 (32 * i)) takeLen ⋆
-                    region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen)) := by
-                have hs := (region_merge_eq (a := out_ws + BitVec.ofNat 64 (32 * i))
-                  (n1 := takeLen) (n2 := remOut - takeLen) (n := remOut)
-                  (by dsimp [takeLen]; omega) (by dsimp [remOut]; omega)).symm
-                rwa [bv_add_ofNat_add] at hs
-              rw [show st.1 = accOut from rfl, show L - 32 * i = remOut from rfl, hregRem] at hm8
-              let Rcp := Eq (opadBs.At (ws + 544)) ⋆ Eq (idigBs.At (ws + 608)) ⋆
-                array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                Eq (ipadBs.At (ws + 480)) ⋆ Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆
-                Eq (accOut.At out_ws) ⋆
-                region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
-                Eq (ibs.At info) ⋆ Rconst
-              refine stepCopy_wp hCopy (n := takeLen) (R := Rcp)
-                (by by_cases hlt : remOut < 32 <;>
-                  simp [hlt, takeLen, Nat.mod_eq_of_lt (by omega : remOut < 2 ^ 64)] <;> omega)
-                (by rw [htiLen]; dsimp [takeLen]; omega) (by rw [htiLen]; decide)
-                (by dsimp only [Rcp]; fperm hm8) fun m9 hm9 => ?_
-              dsimp only [Rcp] at hm9; t_wp_unfold
-              have hm9C1 := sep_bytes_to_region (n := 1) rfl (by fperm hm9 :
-                (Eq ([UInt8.ofNat (i + 1)].At (ws + 672)) ⋆ (Eq (idigBs.At (ws + 608)) ⋆
-                    Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i))) ⋆
-                    Eq (accOut.At out_ws) ⋆
-                    region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
-                    array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                    Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                    Eq (ti.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
-              have hm9C2 := sep_bytes_to_region (sha256Digest_length innerMsg) (by fperm hm9C1 :
-                (Eq (idigBs.At (ws + 608)) ⋆ (region (ws + 672) 1 ⋆
-                    Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i))) ⋆
-                    Eq (accOut.At out_ws) ⋆
-                    region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
-                    array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                    Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                    Eq (ti.At (ws + 640)) ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
-              have hEqAccNext : Eq ((hkdfExpandLoopState pbs ibs L (i + 1)).1.At out_ws) =
-                  (Eq (accOut.At out_ws) ⋆
-                    Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i)))) := by
-                change Eq ((accOut ++ ti.take takeLen).At out_ws) = _
-                rw [eq_append_At out_ws accOut (ti.take takeLen)
-                      (by rw [haccLen, List.length_take]; dsimp [takeLen, remOut]; omega), haccLen]
-              have hm9M : ((Eq (accOut.At out_ws) ⋆
-                  Eq ((ti.take takeLen).At (out_ws + BitVec.ofNat 64 (32 * i)))) ⋆
-                  region (out_ws + BitVec.ofNat 64 (32 * i + takeLen)) (remOut - takeLen) ⋆
-                  array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                  Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  region (ws + 608) 32 ⋆ Eq (ti.At (ws + 640)) ⋆
-                  region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst) m9 := by fperm hm9C2
-              rw [← hEqAccNext] at hm9M; rw [add_u64_nat i (c := 1) 1 (by omega), hnblkBv,
-                  bv64_ult_const_decide (i + 1) (k := nblk) (BitVec.ofNat 64 nblk) (by omega)
-                    (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])]
-              refine ⟨fun hmore => ?_, fun hdone => ?_⟩
-              · have hi1Lt : i + 1 < nblk := of_decide_eq_true hmore
-                rw [show takeLen = 32 by dsimp [takeLen, remOut]; dsimp [nblk] at hi1Lt; omega,
-                    show 32 * i + 32 = 32 * (i + 1) by omega,
-                    show remOut - 32 = L - 32 * (i + 1) by dsimp [remOut]; omega] at hm9M
-                exact hLp (nblk - (i + 1)) _ m9 (by omega) ⟨i + 1, ti, hi1Lt, rfl, rfl,
-                  by change (32 : BitVec 64) = BitVec.ofNat 64 ti.length; rw [htiLen]; rfl,
-                  htiLen, by change ti.take ti.length = ti
-                             exact List.take_of_length_le (Nat.le_refl _), hm9M⟩
-              · have hi1Eq : i + 1 = nblk := by have := of_decide_eq_false hdone; omega
-                rw [show takeLen = remOut by dsimp [takeLen, remOut]; dsimp [nblk] at hi1Eq; omega,
-                    Nat.sub_self, region_zero, hi1Eq,
-                    hkdfExpandLoopState_eq_hkdfExpand pbs ibs L] at hm9M
-                have hm9End := sep_bytes_to_region htiLen (by fperm hm9M :
-                  (Eq (ti.At (ws + 640)) ⋆ (Eq ((hkdfExpand pbs ibs L).At out_ws) ⋆ emp ⋆
-                    array (t := i32) ws KList ⋆ region (ws + 256) 160 ⋆
-                    Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                    region (ws + 608) 32 ⋆ region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst)) m9)
-                rw [sep_emp] at hm9End; exact hB () m9 (by fperm hm9End)
-            · intro _ Lp _ hLp; t_wp_unfold
-              have hm4' : (region (ws + 640) 32 ⋆ (region out_ws L ⋆ array (t := i32) ws KList ⋆
-                  region (ws + 256) 160 ⋆ Eq (ipadBs.At (ws + 480)) ⋆ Eq (opadBs.At (ws + 544)) ⋆
-                  region (ws + 608) 32 ⋆ region (ws + 672) 1 ⋆ Eq (ibs.At info) ⋆ Rconst)) m4 := by
-                dsimp only [Rconst]; fperm hm4
-              obtain ⟨tbuf0, htbuf0Len, hm4T⟩ := region_sep_elim hm4'
-              refine hLp nblk (0#64, 0#64, ()) m4
-                ⟨0, tbuf0, hnblkPos, by omega, rfl, rfl, htbuf0Len, rfl, ?_⟩
-              dsimp only [hkdfExpandLoopState]
-              rw [← eq_nil_At out_ws, Nat.mul_zero, Nat.sub_zero,
-                  show out_ws + BitVec.ofNat 64 0 = out_ws from BitVec.add_zero out_ws]
-              fperm hm4T
-        · rw [ite_eq_right (fun hv => h4 hv.2.2.2)] at hspec
-          rw [show (BitVec.ofNat 64 maxMsgBytes).ule info_len = true by
-            simp [BitVec.ule, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by decide : maxMsgBytes < 2 ^ 64)]; omega]
-          exact ⟨fun _ => hspec, fun hf => Bool.noConfusion hf⟩
-      · rw [ite_eq_right (fun hv => h3 hv.2.2.1)] at hspec
-        rw [show (BitVec.ofNat 64 maxMsgBytes).ule prk_len = true by
-          simp [BitVec.ule, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by decide : maxMsgBytes < 2 ^ 64)]; omega]
-        exact ⟨fun _ => hspec, fun hf => Bool.noConfusion hf⟩
-    · rw [ite_eq_right (fun hv => h2 hv.2.1)] at hspec
-      rw [show prk_len.ult 32 = true by simp [BitVec.ult] at h2 ⊢; omega]
-      exact ⟨fun _ => hspec, fun hf => Bool.noConfusion hf⟩
-  · rw [ite_eq_right (fun hv => h1 hv.1)] at hspec
-    rw [show (8160 : BitVec 64).ult okm_len = true by
-      simp [BitVec.ult, hkdfMaxOkmBytes] at h1 ⊢; omega]
-    exact ⟨fun _ => hspec, fun hf => Bool.noConfusion hf⟩
+  rintro ⟨out_ws, okm_len, prk, prk_len, info, info_len, ⟨⟩⟩ m Q X hspec
+  dsimp only [Func.wp, hkdfExpandSpec] at hspec ⊢
+  rw [hkdfExpandBody_eq_core, show BitVec.ofNat 64 maxMsgBytes = 0x1000000000000000#64 from rfl]
+  generalize hcore : hkdfExpandCoreExpr (V := Val) (L := Cont)
+    out_ws okm_len prk prk_len info info_len = core
+  by_cases hv : hkdfExpandValid okm_len prk_len info_len
+  · rw [ite_eq_left hv] at hspec
+    rcases hspec with ⟨pbs, ibs, R, hplen, hilen, hm, hQ⟩
+    rcases hv with ⟨h1, h2, h3, h4⟩
+    have h1' : okm_len.toNat ≤ 8160 := h1
+    have h3' : prk_len.toNat < 1152921504606846976 := h3
+    have h4' : info_len.toNat < 1152921504606846976 := h4
+    sym =>
+      fsteps_nogrp
+      tactic =>
+        subst hcore
+        exact hkdfExpandCore_wp Γ hInitK hInitIv hNormK hXor hUpd hFin hOuter hCopy hZero
+          h1 h3 h4 hplen hilen hm hQ
+  · rw [ite_eq_right hv] at hspec
+    have hnv : ¬ (okm_len.toNat ≤ 8160 ∧ 32 ≤ prk_len.toNat ∧
+        prk_len.toNat < 1152921504606846976 ∧ info_len.toNat < 1152921504606846976) := hv
+    sym => fsteps_nogrp
 @[expose] public def hmacHkdfFiExecSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (p1, len1, p2, len2, po, n, ()) m Q _ =>
     ∃ (mode param : BitVec 64) (in1 in2 : List UInt8) (R : Mem 64 → Prop),
@@ -462,7 +555,10 @@ public theorem hmacHkdfFiExec_wp (Γ : Env) (hHash : ∀ xs m Q X, sha256HashSpe
     omega
   have h1bv : (BitVec.ofNat 64 in1.length).toNat = in1.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1lt]
-  dsimp only [Func.wp, hmacHkdfFiExecBody]; t_wp_unfold
+  dsimp only [Func.wp, hmacHkdfFiExecBody]
+  simp only [wp_let_cmp_eq, wp_let_add_eq, wp_let_sub_eq, wp_load, wp_jnz, wp_ret,
+    Arg.val, vals, cast_eq, lift2, liftCmp, evalBits_ult_eq, evalBits_ugt_eq,
+    evalBits_eq_beq, beq_iff_eq, beq_eq_false_iff_ne]
   rw [show len1.ult 16 = false by simp [BitVec.ult, hlen1]]
   refine ⟨fun hf => Bool.noConfusion hf, fun _ => ⟨mode, hld0, param, hld1, ?_⟩⟩
   rw [hsub1]
@@ -604,40 +700,81 @@ public theorem hmacHkdfFiExec_wp (Γ : Env) (hHash : ∀ xs m Q X, sha256HashSpe
     rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
         hkdfExpand_length]
     fperm hmg
-@[expose] public def hmacHkdfEnv : Env :=
-  fun f as bs => match f, as, bs with
-    | "sha256_init_k", [.bits 64], [] => sha256InitKSpec
-    | "sha256_init_iv", [.bits 64], [] => sha256InitIvSpec
-    | "sha256_store_be", [.bits 64, .bits 64], [] => sha256StoreBeSpec
-    | "ct_eq32", [.bits 64, .bits 64], [.bits 64] => ctEq32Spec
-    | "hmac_memzero", [.bits 64, .bits 64], [] => hmacMemzeroSpec
-    | "hmac_copy_bytes", [.bits 64, .bits 64, .bits 64], [] => hmacCopyBytesSpec
-    | "hmac_xor_pad64", [.bits 64, .bits 64, .bits 64], [] => hmacXorPad64Spec
-    | "sha256_compress_w", [.bits 64, .bits 64, .bits 64, .bits 64], [] => sha256CompressWSpec
-    | "sha256_compress_blocks", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] =>
-        sha256CompressBlocksSpec
-    | "sha256_ctx_update", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        sha256CtxUpdateSpec
-    | "sha256_ctx_final", [.bits 64, .bits 64, .bits 64, .bits 64], [] => sha256CtxFinalSpec
-    | "sha256_hash_k", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => sha256HashKSpec
-    | "sha256_hash", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => sha256HashSpec
-    | "hmac_norm_key", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => hmacNormKeySpec
-    | "hmac_outer_hash", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => hmacOuterHashSpec
-    | "hmac_sha256", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        hmacSha256Spec
-    | "hmac_sha256_verify",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+@[expose] public def hmacHkdfEnv (f : Sym) (as bs : List Ty) : Spec as bs :=
+  if f == "sha256_init_k" then
+    match as, bs with | [.bits 64], [] => sha256InitKSpec | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_init_iv" then
+    match as, bs with | [.bits 64], [] => sha256InitIvSpec | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_store_be" then
+    match as, bs with
+    | [.bits 64, .bits 64], [] => sha256StoreBeSpec | _, _ => fun _ _ _ _ => False
+  else if f == "ct_eq32" then
+    match as, bs with
+    | [.bits 64, .bits 64], [.bits 64] => ctEq32Spec | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_memzero" then
+    match as, bs with
+    | [.bits 64, .bits 64], [] => hmacMemzeroSpec | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_copy_bytes" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64], [] => hmacCopyBytesSpec | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_xor_pad64" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64], [] => hmacXorPad64Spec | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_compress_w" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64], [] => sha256CompressWSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_compress_blocks" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => sha256CompressBlocksSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_ctx_update" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => sha256CtxUpdateSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_ctx_final" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64], [] => sha256CtxFinalSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_hash_k" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => sha256HashKSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "sha256_hash" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => sha256HashSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_norm_key" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => hmacNormKeySpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_outer_hash" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] => hmacOuterHashSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_sha256" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => hmacSha256Spec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_sha256_verify" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
         hmacSha256VerifySpec
-    | "hkdf_extract_sha256",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        hkdfExtractSpec
-    | "hkdf_expand_sha256",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        hkdfExpandSpec
-    | "hmac_hkdf_fi_exec",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hkdf_extract_sha256" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => hkdfExtractSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hkdf_expand_sha256" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => hkdfExpandSpec
+    | _, _ => fun _ _ _ _ => False
+  else if f == "hmac_hkdf_fi_exec" then
+    match as, bs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
         hmacHkdfFiExecSpec
-    | _, _, _ => fun _ _ _ _ => False
+    | _, _ => fun _ _ _ _ => False
+  else fun _ _ _ _ => False
 public theorem hmacHkdfMod_ok : ModuleOk hmacHkdfEnv hmacHkdfMod :=
   Module.moduleOk_of_checkAcyclic hmacHkdfMod_acyclic hmacHkdfMod_fn_wf (fun _ h xs m Q X hc => by
       simp only [hmacHkdfMod, hmacHkdfFns, List.mem_cons, List.not_mem_nil, or_false] at h
@@ -833,11 +970,270 @@ public theorem hkdfExtract_ct : ∀ xs m tr Q X, hkdfExtractCtSpec xs m tr Q X �
   · rw [ite_eq_left hok] at hpre ⊢; rcases hpre with ⟨R, hm, hQ⟩
     exact ⟨R, hm, fun m' hm' => by simpa only [List.append_assoc] using hQ m' hm'⟩
   · rw [ite_eq_right hok] at hpre ⊢; simpa only [List.append_assoc] using hpre
+public theorem hkdfExpandCore_ct {out_ws okm_len prk prk_len info info_len : BitVec 64}
+    {R : Mem 64 → Prop} {m : Mem 64} {trGuard : LeakTrace} {Q : PostG LeakTrace [i64]}
+    {X : XPostG LeakTrace}
+    (hLMax : okm_len.toNat ≤ hkdfMaxOkmBytes)
+    (hm : (region out_ws (okm_len.toNat + hkdfExpandWorkBytes) ⋆
+      region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) m)
+    (hQ : ∀ m', (region out_ws (okm_len.toNat + hkdfExpandWorkBytes) ⋆
+      region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) m' →
+      Q (1#64, ()) m' (trGuard ++
+        if okm_len = 0#64 then
+          [.branch true, .call "hmac_memzero"] ++ hmacMemzeroLeak (out_ws + okm_len) 680#64
+        else
+          let ws := out_ws + okm_len; let nblk := ((okm_len + 31#64) >>> (5 : Nat)).toNat
+          [.branch false, .call "sha256_init_k"] ++ sha256InitKLeak ws ++
+          [.call "hmac_norm_key"] ++ hmacNormKeyLeak (ws + 416) prk prk_len ws (ws + 256) ++
+          [.call "hmac_xor_pad64"] ++ hmacXorPad64Leak (ws + 480) (ws + 416) ++
+          [.call "hmac_xor_pad64"] ++ hmacXorPad64Leak (ws + 544) (ws + 416) ++
+          doWhileLeak 0 nblk (hkdfExpandIterLeak out_ws okm_len info info_len) ++
+          [.call "hmac_memzero"] ++ hmacMemzeroLeak ws 680#64)) :
+    wpGen ObsSem.ct hmacHkdfCtEnv Q X
+      (hkdfExpandCoreExpr out_ws okm_len prk prk_len info info_len) m trGuard := by
+  dsimp only [hkdfExpandCoreExpr]
+  t_ct_unfold; dsimp only [CmpOp.evalBits]
+  have hokmBv : BitVec.ofNat 64 okm_len.toNat = okm_len := BitVec.eq_of_toNat_eq (by simp)
+  have hspOut : region out_ws (okm_len.toNat + hkdfExpandWorkBytes) =
+      (region out_ws okm_len.toNat ⋆ region (out_ws + okm_len) hkdfExpandWorkBytes) := by
+    have hs := region_split (a := out_ws) (n1 := okm_len.toNat) (n2 := hkdfExpandWorkBytes)
+      (by dsimp [hkdfExpandWorkBytes, hkdfMaxOkmBytes] at *; omega)
+    rwa [hokmBv] at hs
+  have hm0 := hm; rw [hspOut] at hm0
+  change (decide (okm_len = 0#64) = true → _) ∧ (decide (okm_len = 0#64) = false → _)
+  by_cases hz : okm_len = 0#64
+  · rw [decide_eq_true hz]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
+    refine ctCallMemzero (blen := hkdfExpandWorkBytes)
+      (R := region out_ws okm_len.toNat ⋆ region prk prk_len.toNat ⋆
+        region info info_len.toNat ⋆ R)
+      (by decide) (by decide) (by dsimp only [Arg.val]; fperm hm0) fun m1 hm1 => ?_
+    t_ct_unfold; dsimp only [Arg.val] at hm1; have hm1M : ((region out_ws okm_len.toNat ⋆
+        region (out_ws + okm_len) hkdfExpandWorkBytes) ⋆
+        region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) m1 := by fperm hm1
+    rw [← hspOut] at hm1M
+    simpa [hz, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1M
+  · rw [decide_eq_false hz]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
+    let ws := out_ws + okm_len; let L := okm_len.toNat
+    have hLpos : 0 < L := by
+      have : L ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
+    have hLle : L ≤ 8160 := hLMax; let nblk := (L + 31) / 32
+    have hnblkPos : 0 < nblk := by dsimp [nblk]; omega
+    have hnblkBv : ((okm_len + 31#64) >>> ((5#64).toNat % 64)) = BitVec.ofNat 64 nblk := by
+      rw [← hokmBv]
+      change ((BitVec.ofNat 64 L + 31) >>> (5 : Nat)) = BitVec.ofNat 64 nblk
+      rw [add_u64_nat L (c := 31) 31 (by omega) rfl, bv64_lshr5_nat (L + 31) (by omega)]
+    have hnblkNat : ((okm_len + 31#64) >>> (5 : Nat)).toNat = nblk := by
+      change ((okm_len + 31#64) >>> ((5#64).toNat % 64)).toNat = nblk
+      rw [hnblkBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nblk]; omega)]
+    have hspWs := split_work680 ws; simp only [BitVec.ofNat_eq_ofNat] at hspWs
+    let pad7 := region (ws + 673#64) 7; have hpad7 : region (ws + 673#64) 7 = pad7 := rfl
+    rw [hpad7] at hspWs; have hm1 : (region out_ws L ⋆ (region ws hkdfExpandWorkBytes ⋆
+        (region prk prk_len.toNat ⋆ (region info info_len.toNat ⋆ R)))) m := by
+      dsimp only [ws, L]; fperm hm0
+    rw [hspWs] at hm1
+    let ctx := ws + 256#64; let kblk := ws + 416#64; let ipad := ws + 480#64
+    let opad := ws + 544#64; let idig := ws + 608#64; let tbuf := ws + 640#64
+    let cbuf := ws + 672#64
+    refine ctCall0 (P := region ws 256)
+      (R := region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆ region opad 64 ⋆
+        region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
+        region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
+      (fun _ _ h => h)
+      (by dsimp only [ctx, kblk, ipad, opad, idig, tbuf, cbuf]; fperm hm1)
+      fun m2 hm2 => ?_
+    refine ctCall0 (P := region kblk 64 ⋆ region prk prk_len.toNat ⋆
+        region ws 256 ⋆ region ctx 160)
+      (R := region ipad 64 ⋆ region opad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
+        region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
+        region info info_len.toNat ⋆ R)
+      (fun _ _ h => h) (by fperm hm2) fun m3 hm3 => ?_
+    refine ctCall0 (P := region ipad 64 ⋆ region kblk 64)
+      (R := region ws 256 ⋆ region ctx 160 ⋆ region opad 64 ⋆ region idig 32 ⋆
+        region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
+        region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
+      (fun _ _ h => h) (by fperm hm3) fun m4 hm4 => ?_
+    refine ctCall0 (P := region opad 64 ⋆ region kblk 64)
+      (R := region ws 256 ⋆ region ctx 160 ⋆ region ipad 64 ⋆ region idig 32 ⋆
+        region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
+        region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
+      (fun _ _ h => h) (by fperm hm4) fun m5 hm5 => ?_
+    t_ct_unfold; let InvM : Mem 64 → Prop :=
+      region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆ region opad 64 ⋆
+        region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
+        region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R
+    let body := hkdfExpandIterLeak out_ws okm_len info info_len
+    let trPfx := ((trGuard ++ [.branch false]) ++ [.call "sha256_init_k"]) ++
+      sha256InitKLeak ws ++ [.call "hmac_norm_key"] ++
+      hmacNormKeyLeak kblk prk prk_len ws ctx ++ [.call "hmac_xor_pad64"] ++
+      hmacXorPad64Leak ipad kblk ++ [.call "hmac_xor_pad64"] ++ hmacXorPad64Leak opad kblk
+    refine wpGen_ct_loop_break_group (lpTs := [i64, i64])
+      (fun () mEnd trEnd => InvM mEnd ∧ trEnd = trPfx ++ doWhileLeak 0 nblk body)
+      (fun n (idxv, plenv, ()) mL trL => 1 ≤ n ∧ n ≤ nblk ∧
+        idxv = BitVec.ofNat 64 (nblk - n) ∧
+        plenv = (if nblk - n = 0 then 0#64 else 32#64) ∧ InvM mL ∧
+        trL = trPfx ++ iterLeak 0 (nblk - n) fun j =>
+          body j ++ [.branch (decide (j + 1 < nblk))])
+      (fun _ () mEnd trEnd ⟨hmE, htrE⟩ => by
+        dsimp only [Blocks.get_here, InvM] at hmE ⊢
+        have hmW : (region ws hkdfExpandWorkBytes ⋆ (region out_ws L ⋆
+            region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)) mEnd := by
+          rw [hspWs]; dsimp only [ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmE
+          fperm hmE
+        refine ctCallMemzero (blen := hkdfExpandWorkBytes)
+          (R := region out_ws L ⋆ region prk prk_len.toNat ⋆
+            region info info_len.toNat ⋆ R)
+          (by decide) (by decide) hmW fun mFin hmFin => ?_
+        t_ct_unfold; dsimp only [Arg.val] at hmFin; rw [htrE]
+        have hmFinM : ((region out_ws L ⋆ region ws hkdfExpandWorkBytes) ⋆
+            region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) mFin := by fperm hmFin
+        dsimp only [ws, L] at hmFinM; rw [← hspOut] at hmFinM
+        simpa [hz, hnblkNat, trPfx, ws, ctx, kblk, ipad, opad, body, List.append_assoc,
+          BitVec.ofNat_eq_ofNat] using hQ mFin hmFinM)
+      ?_ (fun _ Lp _ hLp => by
+        t_ct_unfold; exact hLp nblk (0#64, 0#64, ()) m5 _ ⟨hnblkPos, Nat.le_refl _,
+          by simp [Nat.sub_self], by simp [Nat.sub_self],
+          by dsimp only [InvM]; fperm hm5,
+          by rw [Nat.sub_self]
+             dsimp only [trPfx, ws, ctx, kblk, ipad, opad, iterLeak]
+             simp only [List.append_nil, List.append_assoc]⟩)
+    rintro B Lp n ⟨idxv, plenv, ⟨⟩⟩ mL trL hB hLp ⟨hn1, hnLe, rfl, rfl, hmL, htrL⟩
+    t_ct_unfold; dsimp only [InvM] at hmL; let i := nblk - n
+    have hiLt : i < nblk := by omega
+    let cv8 := BitVec.setWidth 8 (BitVec.ofNat 64 (nblk - n) + 1#64)
+    obtain ⟨hokC, hmC0⟩ := store_region_u8 cv8 (a := cbuf) (len := 1) (off := 0)
+      (by decide) (by decide)
+      (by fperm hmL : (region cbuf 1 ⋆ (region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆
+        region ipad 64 ⋆ region opad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
+        pad7 ⋆ region out_ws L ⋆ region prk prk_len.toNat ⋆
+        region info info_len.toNat ⋆ R)) mL)
+    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hokC hmC0
+    refine ⟨hokC, ?_⟩
+    have hspCtx : region ctx 160 = (region ctx 32 ⋆ region (ctx + 32#64) 128) :=
+      region_split (a := ctx) (n1 := 32) (n2 := 128) (by decide)
+    have hmC := hmC0; rw [hspCtx] at hmC
+    let Rfix := region kblk 64 ⋆ region opad 64 ⋆ pad7 ⋆
+      region out_ws L ⋆ region prk prk_len.toNat ⋆ R
+    refine ctCall0 (P := region ctx 32)
+      (R := region (ctx + 32#64) 128 ⋆ region ws 256 ⋆ region ipad 64 ⋆ region idig 32 ⋆
+        region tbuf 32 ⋆ region cbuf 1 ⋆ region info info_len.toNat ⋆ Rfix)
+      (fun _ _ h => h)
+      (by dsimp only [Rfix]; fperm hmC) fun mA hmA => ?_
+    have hmA' : (region ctx 160 ⋆ region ipad 64 ⋆ region ws 256 ⋆
+        (region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
+          region info info_len.toNat ⋆ Rfix)) mA := by rw [hspCtx]; fperm hmA
+    refine ctCallUpdate (dlen := 64)
+      (R := region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
+        region info info_len.toNat ⋆ Rfix)
+      (by decide) (by decide) (by dsimp only [Arg.val]; exact hmA') fun mB hmB => ?_
+    dsimp only [Arg.val] at hmB ⊢; rw [show (0#64 + 64#64 : BitVec 64) = 64#64 from rfl]
+    let plen : BitVec 64 := if i = 0 then 0#64 else 32#64
+    have hplenLe : plen.toNat ≤ 32 := by dsimp [plen]; split <;> decide
+    refine ctCallUpdate (dlen := 32)
+      (R := region ipad 64 ⋆ region idig 32 ⋆ region cbuf 1 ⋆
+        region info info_len.toNat ⋆ Rfix)
+      (by dsimp only [Arg.val]; exact hplenLe) (by decide)
+      (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmB ⊢
+          fperm hmB) fun mC hmC => ?_
+    dsimp only [Arg.val] at hmC ⊢
+    refine ctCallUpdate (dlen := info_len.toNat)
+      (R := region ipad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ Rfix)
+      (by dsimp only [Arg.val]; exact Nat.le_refl _) (Nat.le_of_lt info_len.isLt)
+      (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmC ⊢
+          fperm hmC) fun mD hmD => ?_
+    dsimp only [Arg.val] at hmD ⊢
+    refine ctCallUpdate (dlen := 1)
+      (R := region ipad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
+        region info info_len.toNat ⋆ Rfix)
+      (by decide) (by decide)
+      (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmD ⊢
+          fperm hmD) fun mE hmE => ?_
+    dsimp only [Arg.val] at hmE ⊢
+    refine ctCall0 (P := region idig 32 ⋆ region ctx 160 ⋆ region ws 256)
+      (R := region ipad 64 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
+        region info info_len.toNat ⋆ Rfix)
+      (fun _ _ h => h)
+      (by dsimp only [ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmE ⊢; fperm hmE)
+      fun mF hmF => ?_
+    dsimp only [Rfix] at hmF
+    refine ctCall0 (P := region tbuf 32 ⋆ region opad 64 ⋆ region idig 32 ⋆
+        region ws 256 ⋆ region ctx 160)
+      (R := region kblk 64 ⋆ region ipad 64 ⋆ region cbuf 1 ⋆ pad7 ⋆
+        region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
+      (fun _ _ h => h)
+      (by dsimp only [ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmF ⊢
+          fperm hmF) fun mG hmG => ?_
+    t_ct_unfold
+    have hwrEq : (BitVec.ofNat 64 i) <<< ((5#64).toNat % 64) = BitVec.ofNat 64 (32 * i) :=
+      by apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
+           Nat.shiftLeft_eq, Nat.mul_comm]
+    have h32iLt : 32 * i < L := by dsimp [nblk] at hiLt; omega
+    let written := (BitVec.ofNat 64 i) <<< (5 : Nat); let rem_out := okm_len - written
+    have hremNat : rem_out.toNat = L - 32 * i := by
+      dsimp [rem_out, written]; rw [← hokmBv]; change (BitVec.ofNat 64 L -
+        (BitVec.ofNat 64 i <<< ((5#64).toNat % 64))).toNat = _
+      rw [hwrEq, bv64_sub_nat L (32 * i) (by omega) (by omega),
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    let take_l := if rem_out.ult 32#64 then rem_out else 32#64
+    have htakeLe : take_l.toNat ≤ L - 32 * i ∧ take_l.toNat ≤ 32 := by
+      dsimp only [take_l]
+      by_cases hp : rem_out.ult 32#64 = true
+      · have hlt32 : L - 32 * i < 32 := by
+          rw [← hremNat]; simpa [BitVec.ult] using hp
+        rw [ite_eq_left hp, hremNat]; omega
+      · have hge32 : ¬ L - 32 * i < 32 := by
+          rw [← hremNat]; simpa [BitVec.ult] using hp
+        rw [ite_eq_right hp, show (32#64).toNat = 32 from rfl]; omega
+    have hspOkm : region out_ws L = (region out_ws (32 * i) ⋆
+        region (out_ws + written) (L - 32 * i)) := by
+      have hs : region out_ws (32 * i + (L - 32 * i)) = region out_ws (32 * i) ⋆
+            region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) :=
+        region_split (by omega)
+      rw [show 32 * i + (L - 32 * i) = L by omega, ← hwrEq] at hs; exact hs
+    have hmGS := hmG; rw [hspOkm] at hmGS; rw [show nblk - n = i from rfl]
+    refine ctCallCopy (dlen := L - 32 * i) (slen := 32)
+      (R := region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆
+        region opad 64 ⋆ region idig 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
+        region out_ws (32 * i) ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
+      (by dsimp [Arg.val, take_l, rem_out, written] at htakeLe ⊢; exact htakeLe.1)
+      (by dsimp [Arg.val, take_l, rem_out, written] at htakeLe ⊢; exact htakeLe.2)
+      (by omega) (by decide)
+      (by dsimp only [Arg.val, written, ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf]
+            at hmGS ⊢; fperm hmGS)
+      fun mH hmH => ?_
+    t_ct_unfold; dsimp only [Arg.val] at hmH; have hmHM : InvM mH := by
+      dsimp only [InvM, ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmH hspOkm ⊢
+      rw [hspOkm]; dsimp only [written]; fperm hmH
+    rw [hnblkBv, bv64_add1_ult (i := i) (by dsimp [nblk] at hiLt; omega)
+          (BitVec.ofNat 64 nblk),
+        bv64_ofNat_add1 i (by dsimp [nblk] at hiLt; omega),
+        show (BitVec.ofNat 64 nblk).toNat = nblk by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nblk]; omega)]]
+    refine ⟨fun hlt => ?_, fun hge => ?_⟩
+    · rw [hlt]; have hi1 : i + 1 < nblk := of_decide_eq_true hlt
+      have hsub : nblk - (nblk - (i + 1)) = i + 1 := by omega
+      refine hLp (nblk - (i + 1)) _ _ _ (by omega) ⟨by omega, by omega, by rw [hsub],
+          by rw [hsub, ite_eq_right (by omega : i + 1 ≠ 0)], hmHM, ?_⟩
+      rw [hsub, htrL]; have hstep := doWhileLeak_step trPfx 0 i nblk body hi1
+      dsimp only [body, hkdfExpandIterLeak, ws, ctx, ipad, opad, idig, tbuf, cbuf, plen,
+        written, rem_out, take_l] at hstep ⊢
+      simp only [Nat.zero_add, List.append_assoc, BitVec.ofNat_eq_ofNat] at hstep ⊢
+      exact hstep
+    · rw [hge]; have heq : i + 1 = nblk := by have := of_decide_eq_false hge; omega
+      refine hB () _ _ ⟨hmHM, ?_⟩
+      rw [htrL]; have hlast := doWhileLeak_last trPfx 0 i nblk body heq
+      dsimp only [body, hkdfExpandIterLeak, ws, ctx, ipad, opad, idig, tbuf, cbuf, plen,
+        written, rem_out, take_l] at hlast ⊢
+      simp only [Nat.zero_add, List.append_assoc, BitVec.ofNat_eq_ofNat] at hlast ⊢
+      exact hlast
+
 public theorem hkdfExpand_ct : ∀ xs m tr Q X, hkdfExpandCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv hkdfExpandBody xs m tr Q X := by
   rintro ⟨(out_ws : BitVec 64), (okm_len : BitVec 64), (prk : BitVec 64), (prk_len : BitVec 64),
     (info : BitVec 64), (info_len : BitVec 64), ⟨⟩⟩ m tr Q X hpre
-  dsimp only [Func.wpGen, hkdfExpandBody]; dsimp only [hkdfExpandCtSpec, ctSpecCond1] at hpre
+  dsimp only [Func.wpGen]; rw [hkdfExpandBody_eq_core]
+  generalize hcore : hkdfExpandCoreExpr (V := Val) (L := ContG LeakTrace)
+    out_ws okm_len prk prk_len info info_len = core
+  dsimp only [hkdfExpandCtSpec, ctSpecCond1] at hpre
   t_ct_unfold; dsimp only [CmpOp.evalBits]
   change ((8160#64).ult okm_len = true → _) ∧ ((8160#64).ult okm_len = false → _)
   by_cases h1 : (8160#64).ult okm_len = true
@@ -877,242 +1273,11 @@ public theorem hkdfExpand_ct : ∀ xs m tr Q X, hkdfExpandCtSpec xs m tr Q X →
         · have hiok := hui.2.mp h4F; rw [h4F]
           have hvOk : hkdfExpandValid okm_len prk_len info_len := ⟨hLMax, hPMin, hpok, hiok⟩
           rw [ite_eq_left hvOk] at hpre; rcases hpre with ⟨R, hm, hQ⟩
-          have hokmBv : BitVec.ofNat 64 okm_len.toNat = okm_len := BitVec.eq_of_toNat_eq (by simp)
-          have hspOut : region out_ws (okm_len.toNat + hkdfExpandWorkBytes) =
-              (region out_ws okm_len.toNat ⋆ region (out_ws + okm_len) hkdfExpandWorkBytes) := by
-            have hs := region_split (a := out_ws) (n1 := okm_len.toNat) (n2 := hkdfExpandWorkBytes)
-              (by dsimp [hkdfExpandWorkBytes, hkdfMaxOkmBytes] at *; omega)
-            rwa [hokmBv] at hs
-          have hm0 := hm; rw [hspOut] at hm0
-          change (decide (okm_len = 0#64) = true → _) ∧ (decide (okm_len = 0#64) = false → _)
-          by_cases hz : okm_len = 0#64
-          · rw [decide_eq_true hz]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
-            refine ctCallMemzero (blen := hkdfExpandWorkBytes)
-              (R := region out_ws okm_len.toNat ⋆ region prk prk_len.toNat ⋆
-                region info info_len.toNat ⋆ R)
-              (by decide) (by decide) (by dsimp only [Arg.val]; fperm hm0) fun m1 hm1 => ?_
-            t_ct_unfold; dsimp only [Arg.val] at hm1; have hm1M : ((region out_ws okm_len.toNat ⋆
-                region (out_ws + okm_len) hkdfExpandWorkBytes) ⋆
-                region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) m1 := by fperm hm1
-            rw [← hspOut] at hm1M
+          subst hcore
+          refine hkdfExpandCore_ct hLMax hm fun m' hm' => ?_
+          by_cases hz : okm_len = 0#64 <;>
             simpa [hkdfExpandLeak, h1F, h2F, h3F, h4F, hz, List.append_assoc,
-              BitVec.ofNat_eq_ofNat] using hQ m1 hm1M
-          · rw [decide_eq_false hz]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-            let ws := out_ws + okm_len; let L := okm_len.toNat
-            have hLpos : 0 < L := by
-              have : L ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
-            have hLle : L ≤ 8160 := hLMax; let nblk := (L + 31) / 32
-            have hnblkPos : 0 < nblk := by dsimp [nblk]; omega
-            have hnblkBv : ((okm_len + 31#64) >>> ((5#64).toNat % 64)) = BitVec.ofNat 64 nblk := by
-              rw [← hokmBv]
-              change ((BitVec.ofNat 64 L + 31) >>> (5 : Nat)) = BitVec.ofNat 64 nblk
-              rw [add_u64_nat L (c := 31) 31 (by omega) rfl, bv64_lshr5_nat (L + 31) (by omega)]
-            have hnblkNat : ((okm_len + 31#64) >>> (5 : Nat)).toNat = nblk := by
-              change ((okm_len + 31#64) >>> ((5#64).toNat % 64)).toNat = nblk
-              rw [hnblkBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nblk]; omega)]
-            have hspWs := split_work680 ws; simp only [BitVec.ofNat_eq_ofNat] at hspWs
-            let pad7 := region (ws + 673#64) 7; have hpad7 : region (ws + 673#64) 7 = pad7 := rfl
-            rw [hpad7] at hspWs; have hm1 : (region out_ws L ⋆ (region ws hkdfExpandWorkBytes ⋆
-                (region prk prk_len.toNat ⋆ (region info info_len.toNat ⋆ R)))) m := by
-              dsimp only [ws, L]; fperm hm0
-            rw [hspWs] at hm1
-            let ctx := ws + 256#64; let kblk := ws + 416#64; let ipad := ws + 480#64
-            let opad := ws + 544#64; let idig := ws + 608#64; let tbuf := ws + 640#64
-            let cbuf := ws + 672#64
-            refine ctCall0 (P := region ws 256)
-              (R := region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆ region opad 64 ⋆
-                region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
-                region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
-              (fun _ _ h => h)
-              (by dsimp only [ctx, kblk, ipad, opad, idig, tbuf, cbuf]; fperm hm1)
-              fun m2 hm2 => ?_
-            refine ctCall0 (P := region kblk 64 ⋆ region prk prk_len.toNat ⋆
-                region ws 256 ⋆ region ctx 160)
-              (R := region ipad 64 ⋆ region opad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
-                region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
-                region info info_len.toNat ⋆ R)
-              (fun _ _ h => h) (by fperm hm2) fun m3 hm3 => ?_
-            refine ctCall0 (P := region ipad 64 ⋆ region kblk 64)
-              (R := region ws 256 ⋆ region ctx 160 ⋆ region opad 64 ⋆ region idig 32 ⋆
-                region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
-                region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
-              (fun _ _ h => h) (by fperm hm3) fun m4 hm4 => ?_
-            refine ctCall0 (P := region opad 64 ⋆ region kblk 64)
-              (R := region ws 256 ⋆ region ctx 160 ⋆ region ipad 64 ⋆ region idig 32 ⋆
-                region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆ region out_ws L ⋆
-                region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
-              (fun _ _ h => h) (by fperm hm4) fun m5 hm5 => ?_
-            t_ct_unfold; let InvM : Mem 64 → Prop :=
-              region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆ region opad 64 ⋆
-                region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
-                region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R
-            let body := hkdfExpandIterLeak out_ws okm_len info info_len
-            let trPfx := (((((((tr ++ [.branch false]) ++ [.branch false]) ++ [.branch false]) ++
-              [.branch false]) ++ [.branch false]) ++ [.call "sha256_init_k"]) ++
-              sha256InitKLeak ws ++ [.call "hmac_norm_key"]) ++
-              hmacNormKeyLeak kblk prk prk_len ws ctx ++ [.call "hmac_xor_pad64"] ++
-              hmacXorPad64Leak ipad kblk ++ [.call "hmac_xor_pad64"] ++ hmacXorPad64Leak opad kblk
-            refine wpGen_ct_loop_break_group (lpTs := [i64, i64])
-              (fun () mEnd trEnd => InvM mEnd ∧ trEnd = trPfx ++ doWhileLeak 0 nblk body)
-              (fun n (idxv, plenv, ()) mL trL => 1 ≤ n ∧ n ≤ nblk ∧
-                idxv = BitVec.ofNat 64 (nblk - n) ∧
-                plenv = (if nblk - n = 0 then 0#64 else 32#64) ∧ InvM mL ∧
-                trL = trPfx ++ iterLeak 0 (nblk - n) fun j =>
-                  body j ++ [.branch (decide (j + 1 < nblk))])
-              (fun _ () mEnd trEnd ⟨hmE, htrE⟩ => by
-                dsimp only [Blocks.get_here, InvM] at hmE ⊢
-                have hmW : (region ws hkdfExpandWorkBytes ⋆ (region out_ws L ⋆
-                    region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)) mEnd := by
-                  rw [hspWs]; dsimp only [ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmE
-                  fperm hmE
-                refine ctCallMemzero (blen := hkdfExpandWorkBytes)
-                  (R := region out_ws L ⋆ region prk prk_len.toNat ⋆
-                    region info info_len.toNat ⋆ R)
-                  (by decide) (by decide) hmW fun mFin hmFin => ?_
-                t_ct_unfold; dsimp only [Arg.val] at hmFin; rw [htrE]
-                have hmFinM : ((region out_ws L ⋆ region ws hkdfExpandWorkBytes) ⋆
-                    region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R) mFin :=
-                      by fperm hmFin
-                dsimp only [ws, L] at hmFinM; rw [← hspOut] at hmFinM
-                simpa [hkdfExpandLeak, h1F, h2F, h3F, h4F, hz, hnblkNat, trPfx, ws, ctx, kblk,
-                  ipad, opad, body, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ mFin hmFinM)
-              ?_ (fun _ Lp _ hLp => by
-                t_ct_unfold; exact hLp nblk (0#64, 0#64, ()) m5 _ ⟨hnblkPos, Nat.le_refl _,
-                  by simp [Nat.sub_self], by simp [Nat.sub_self],
-                  by dsimp only [InvM]; fperm hm5,
-                  by rw [Nat.sub_self]
-                     dsimp only [trPfx, ws, ctx, kblk, ipad, opad, iterLeak]
-                     simp only [List.append_nil, List.append_assoc]⟩)
-            rintro B Lp n ⟨idxv, plenv, ⟨⟩⟩ mL trL hB hLp ⟨hn1, hnLe, rfl, rfl, hmL, htrL⟩
-            t_ct_unfold; dsimp only [InvM] at hmL; let i := nblk - n
-            have hiLt : i < nblk := by omega
-            let cv8 := BitVec.setWidth 8 (BitVec.ofNat 64 (nblk - n) + 1#64)
-            let mC0 := storeMem mL i8 cbuf cv8
-            obtain ⟨hokC, hmC0⟩ := store_region_u8 cv8 (a := cbuf) (len := 1) (off := 0)
-              (by decide) (by decide)
-              (by fperm hmL : (region cbuf 1 ⋆ (region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆
-                region ipad 64 ⋆ region opad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
-                pad7 ⋆ region out_ws L ⋆ region prk prk_len.toNat ⋆
-                region info info_len.toNat ⋆ R)) mL)
-            rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hokC hmC0
-            refine ⟨hokC, ?_⟩
-            have hspCtx : region ctx 160 = (region ctx 32 ⋆ region (ctx + 32#64) 128) :=
-              region_split (a := ctx) (n1 := 32) (n2 := 128) (by decide)
-            have hmC := hmC0; rw [hspCtx] at hmC
-            let Rfix := region kblk 64 ⋆ region opad 64 ⋆ pad7 ⋆
-              region out_ws L ⋆ region prk prk_len.toNat ⋆ R
-            refine ctCall0 (P := region ctx 32)
-              (R := region (ctx + 32#64) 128 ⋆ region ws 256 ⋆ region ipad 64 ⋆ region idig 32 ⋆
-                region tbuf 32 ⋆ region cbuf 1 ⋆ region info info_len.toNat ⋆ Rfix)
-              (fun _ _ h => h)
-              (by dsimp only [Rfix]; fperm hmC) fun mA hmA => ?_
-            have hmA' : (region ctx 160 ⋆ region ipad 64 ⋆ region ws 256 ⋆
-                (region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
-                  region info info_len.toNat ⋆ Rfix)) mA := by rw [hspCtx]; fperm hmA
-            refine ctCallUpdate (dlen := 64)
-              (R := region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
-                region info info_len.toNat ⋆ Rfix)
-              (by decide) (by decide) (by dsimp only [Arg.val]; exact hmA') fun mB hmB => ?_
-            dsimp only [Arg.val] at hmB ⊢; rw [show (0#64 + 64#64 : BitVec 64) = 64#64 from rfl]
-            let plen : BitVec 64 := if i = 0 then 0#64 else 32#64
-            have hplenLe : plen.toNat ≤ 32 := by dsimp [plen]; split <;> decide
-            refine ctCallUpdate (dlen := 32)
-              (R := region ipad 64 ⋆ region idig 32 ⋆ region cbuf 1 ⋆
-                region info info_len.toNat ⋆ Rfix)
-              (by dsimp only [Arg.val]; exact hplenLe) (by decide)
-              (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmB ⊢
-                  fperm hmB) fun mC hmC => ?_
-            dsimp only [Arg.val] at hmC ⊢
-            refine ctCallUpdate (dlen := info_len.toNat)
-              (R := region ipad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆ Rfix)
-              (by dsimp only [Arg.val]; exact Nat.le_refl _) (Nat.le_of_lt info_len.isLt)
-              (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmC ⊢
-                  fperm hmC) fun mD hmD => ?_
-            dsimp only [Arg.val] at hmD ⊢
-            refine ctCallUpdate (dlen := 1)
-              (R := region ipad 64 ⋆ region idig 32 ⋆ region tbuf 32 ⋆
-                region info info_len.toNat ⋆ Rfix)
-              (by decide) (by decide)
-              (by dsimp only [Arg.val, ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmD ⊢
-                  fperm hmD) fun mE hmE => ?_
-            dsimp only [Arg.val] at hmE ⊢
-            refine ctCall0 (P := region idig 32 ⋆ region ctx 160 ⋆ region ws 256)
-              (R := region ipad 64 ⋆ region tbuf 32 ⋆ region cbuf 1 ⋆
-                region info info_len.toNat ⋆ Rfix)
-              (fun _ _ h => h)
-              (by dsimp only [ws, ctx, ipad, idig, tbuf, cbuf, Rfix] at hmE ⊢; fperm hmE)
-              fun mF hmF => ?_
-            dsimp only [Rfix] at hmF
-            refine ctCall0 (P := region tbuf 32 ⋆ region opad 64 ⋆ region idig 32 ⋆
-                region ws 256 ⋆ region ctx 160)
-              (R := region kblk 64 ⋆ region ipad 64 ⋆ region cbuf 1 ⋆ pad7 ⋆
-                region out_ws L ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
-              (fun _ _ h => h)
-              (by dsimp only [ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmF ⊢
-                  fperm hmF) fun mG hmG => ?_
-            t_ct_unfold
-            have hwrEq : (BitVec.ofNat 64 i) <<< ((5#64).toNat % 64) = BitVec.ofNat 64 (32 * i) :=
-              by apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-                   Nat.shiftLeft_eq, Nat.mul_comm]
-            have h32iLt : 32 * i < L := by dsimp [nblk] at hiLt; omega
-            let written := (BitVec.ofNat 64 i) <<< (5 : Nat); let rem_out := okm_len - written
-            have hremNat : rem_out.toNat = L - 32 * i := by
-              dsimp [rem_out, written]; rw [← hokmBv]; change (BitVec.ofNat 64 L -
-                (BitVec.ofNat 64 i <<< ((5#64).toNat % 64))).toNat = _
-              rw [hwrEq, bv64_sub_nat L (32 * i) (by omega) (by omega),
-                  BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            let take_l := if rem_out.ult 32#64 then rem_out else 32#64
-            have htakeLe : take_l.toNat ≤ L - 32 * i ∧ take_l.toNat ≤ 32 := by
-              dsimp only [take_l]
-              by_cases hp : rem_out.ult 32#64 = true
-              · have hlt32 : L - 32 * i < 32 := by
-                  rw [← hremNat]; simpa [BitVec.ult] using hp
-                rw [ite_eq_left hp, hremNat]; omega
-              · have hge32 : ¬ L - 32 * i < 32 := by
-                  rw [← hremNat]; simpa [BitVec.ult] using hp
-                rw [ite_eq_right hp, show (32#64).toNat = 32 from rfl]; omega
-            have hspOkm : region out_ws L = (region out_ws (32 * i) ⋆
-                region (out_ws + written) (L - 32 * i)) := by
-              have hs : region out_ws (32 * i + (L - 32 * i)) = region out_ws (32 * i) ⋆
-                    region (out_ws + BitVec.ofNat 64 (32 * i)) (L - 32 * i) :=
-                region_split (by omega)
-              rw [show 32 * i + (L - 32 * i) = L by omega, ← hwrEq] at hs; exact hs
-            have hmGS := hmG; rw [hspOkm] at hmGS; rw [show nblk - n = i from rfl]
-            refine ctCallCopy (dlen := L - 32 * i) (slen := 32)
-              (R := region ws 256 ⋆ region ctx 160 ⋆ region kblk 64 ⋆ region ipad 64 ⋆
-                region opad 64 ⋆ region idig 32 ⋆ region cbuf 1 ⋆ pad7 ⋆
-                region out_ws (32 * i) ⋆ region prk prk_len.toNat ⋆ region info info_len.toNat ⋆ R)
-              (by dsimp [Arg.val, take_l, rem_out, written] at htakeLe ⊢; exact htakeLe.1)
-              (by dsimp [Arg.val, take_l, rem_out, written] at htakeLe ⊢; exact htakeLe.2)
-              (by omega) (by decide)
-              (by dsimp only [Arg.val, written, ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf]
-                    at hmGS ⊢; fperm hmGS)
-              fun mH hmH => ?_
-            t_ct_unfold; dsimp only [Arg.val] at hmH; have hmHM : InvM mH := by
-              dsimp only [InvM, ws, ctx, kblk, ipad, opad, idig, tbuf, cbuf] at hmH hspOkm ⊢
-              rw [hspOkm]; dsimp only [written]; fperm hmH
-            rw [hnblkBv, bv64_add1_ult (i := i) (by dsimp [nblk] at hiLt; omega)
-                  (BitVec.ofNat 64 nblk),
-                bv64_ofNat_add1 i (by dsimp [nblk] at hiLt; omega),
-                show (BitVec.ofNat 64 nblk).toNat = nblk by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nblk]; omega)]]
-            refine ⟨fun hlt => ?_, fun hge => ?_⟩
-            · rw [hlt]; have hi1 : i + 1 < nblk := of_decide_eq_true hlt
-              have hsub : nblk - (nblk - (i + 1)) = i + 1 := by omega
-              refine hLp (nblk - (i + 1)) _ _ _ (by omega) ⟨by omega, by omega, by rw [hsub],
-                  by rw [hsub, ite_eq_right (by omega : i + 1 ≠ 0)], hmHM, ?_⟩
-              rw [hsub, htrL]; have hstep := doWhileLeak_step trPfx 0 i nblk body hi1
-              dsimp only [body, hkdfExpandIterLeak, ws, ctx, ipad, opad, idig, tbuf, cbuf, plen,
-                written, rem_out, take_l] at hstep ⊢
-              simp only [Nat.zero_add, List.append_assoc, BitVec.ofNat_eq_ofNat] at hstep ⊢
-              exact hstep
-            · rw [hge]; have heq : i + 1 = nblk := by have := of_decide_eq_false hge; omega
-              refine hB () _ _ ⟨hmHM, ?_⟩
-              rw [htrL]; have hlast := doWhileLeak_last trPfx 0 i nblk body heq
-              dsimp only [body, hkdfExpandIterLeak, ws, ctx, ipad, opad, idig, tbuf, cbuf, plen,
-                written, rem_out, take_l] at hlast ⊢
-              simp only [Nat.zero_add, List.append_assoc, BitVec.ofNat_eq_ofNat] at hlast ⊢
-              exact hlast
+              BitVec.ofNat_eq_ofNat] using hQ m' hm'
 public theorem hmacHkdfFiExec_ct : ∀ xs m tr Q X, hmacHkdfFiExecCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv hmacHkdfFiExecBody xs m tr Q X := by
   rintro ⟨(p1 : BitVec 64), (len1 : BitVec 64), (p2 : BitVec 64), (len2 : BitVec 64),
@@ -1582,11 +1747,11 @@ public theorem sha256Hash_callSpec :
       exact ⟨#[sha256Digest b0], arenaReadsOuts_two0 hlenD hmOut, rfl, rfl, hlenD,
         by rw [hi0]; rfl⟩
     · simp at hscr2
-private theorem hmacLike32_callSpec (fnNm : Sym)
+public theorem hmacLike32_callSpec_of (U : QbeUnit) (fnNm : Sym)
     (body : Func [i64, i64, i64, i64, i64, i64] [i64])
     (specFn : List UInt8 → List UInt8 → List UInt8)
     (hspecLen : ∀ k bs, (specFn k bs).length = 32)
-    (hmem : (⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) ∈ hmacHkdfMod.fns)
+    (hmem : (⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) ∈ U.mod.fns)
     (hwpFn : ∀ {out key klen msg mlen work : BitVec 64} {kbs mbs : List UInt8}
       {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost},
       klen.toNat = kbs.length → mlen.toNat = mbs.length →
@@ -1594,10 +1759,9 @@ private theorem hmacLike32_callSpec (fnNm : Sym)
       (region out 32 ⋆ Eq (kbs.At key) ⋆ Eq (mbs.At msg) ⋆ region work hmacWorkBytes ⋆ R) m →
       (∀ m', (Eq ((specFn kbs mbs).At out) ⋆ Eq (kbs.At key) ⋆ Eq (mbs.At msg) ⋆
         Eq ((List.replicate hmacWorkBytes 0).At work) ⋆ R) m' → Q (1#64, ()) m') →
-      Func.wp hmacHkdfEnv body (out, key, klen, msg, mlen, work, ()) m Q X) :
-    QbeCallSpec hmacHkdfUnit fnNm hmacSha256Abi hmacSha256Dom (hmacLike32Post specFn) := by
-  have hmem' : (⟨fnNm, nativeSig hmacSha256Abi.args.toList, [i64], body⟩ : Fn) ∈
-      hmacHkdfUnit.mod.fns := hmem
+      Func.wp U.env body (out, key, klen, msg, mlen, work, ()) m Q X) :
+    QbeCallSpec U fnNm hmacSha256Abi hmacSha256Dom (hmacLike32Post specFn) := by
+  have hmem' : (⟨fnNm, nativeSig hmacSha256Abi.args.toList, [i64], body⟩ : Fn) ∈ U.mod.fns := hmem
   refine ⟨body, hmem', rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   have hdom' : hmacSha256Abi.guardDom (fun ins => decide ((ins.toList.map List.length).sum +
@@ -1636,7 +1800,7 @@ private theorem hmacLike32_callSpec (fnNm : Sym)
       have hr2 := sep_rep_to_reg (by fperm (sep_rep_to_reg hm0) :
         (Eq ((List.replicate hmacWorkBytes 0).At pWk) ⋆
         (region pOut 32 ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m)
-      dsimp only [hmacHkdfUnit, hmacSha256Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+      dsimp only [hmacSha256Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
         List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine hwpFn (R := arenaMem inRest) hbv0 hbv1 hok0 hok1 (by fperm hr2) fun m' hmOut => ?_
       have hlenD := hspecLen b0 b1; rw [sep_assoc, sep_assoc, sep_assoc] at hmOut
@@ -1645,8 +1809,8 @@ private theorem hmacLike32_callSpec (fnNm : Sym)
     · simp at hscr2
 public theorem hmacSha256_callSpec :
     QbeCallSpec hmacHkdfUnit "hmac_sha256" hmacSha256Abi hmacSha256Dom hmacSha256Post :=
-  hmacLike32_callSpec "hmac_sha256" hmacSha256Body hmacSha256 hmacSha256_length
-    (by simp [hmacHkdfMod, hmacHkdfFns, hmacSha256Fn])
+  hmacLike32_callSpec_of hmacHkdfUnit "hmac_sha256" hmacSha256Body hmacSha256 hmacSha256_length
+    (by simp [hmacHkdfUnit, hmacHkdfMod, hmacHkdfFns, hmacSha256Fn])
     (fun hk0 hm0 hok0 hok1 hm hQ =>
       hmacSha256_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
         (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
@@ -1655,8 +1819,9 @@ public theorem hmacSha256_callSpec :
             exact ⟨_, _, _, hk0, hm0, hm, hQ⟩))
 public theorem hkdfExtract_callSpec :
     QbeCallSpec hmacHkdfUnit "hkdf_extract_sha256" hmacSha256Abi hmacSha256Dom hkdfExtractPost :=
-  hmacLike32_callSpec "hkdf_extract_sha256" hkdfExtractBody hkdfExtract hkdfExtract_length
-    (by simp [hmacHkdfMod, hmacHkdfFns, hkdfExtractFn])
+  hmacLike32_callSpec_of hmacHkdfUnit "hkdf_extract_sha256" hkdfExtractBody hkdfExtract
+    hkdfExtract_length
+    (by simp [hmacHkdfUnit, hmacHkdfMod, hmacHkdfFns, hkdfExtractFn])
     (fun hk0 hm0 hok0 hok1 hm hQ =>
       hkdfExtract_wp hmacHkdfEnv (fun _ _ _ _ h => h) _ _ _ _
         (by dsimp only [hkdfExtractSpec]; rw [ite_eq_left ⟨hok0, hok1⟩]
@@ -1713,24 +1878,38 @@ public theorem hmacSha256Verify_callSpec :
         refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, by fperm hr1, fun m' _ => ?_⟩
         exact ⟨#[], ArenaReadsOuts.empty, rfl, by rw [hi0, hi1, hi2]⟩
       · simp at hscr1
-public theorem hkdfExpand_callSpec (okmLen : Nat) :
-    QbeCallSpec hmacHkdfUnit "hkdf_expand_sha256" (hkdfExpandAbi okmLen)
-      (hkdfExpandDom okmLen) (hkdfExpandPost okmLen) := by
-  refine ⟨hkdfExpandBody, by simp [hmacHkdfUnit, hmacHkdfMod, hmacHkdfFns, hkdfExpandFn,
-    nativeSig, hkdfExpandAbi, NativeAbi.ofArgs],
-    by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed,
+public theorem hkdfExpand_callSpec_of (U : QbeUnit) (fnNm : Sym) (okmLen : Nat)
+    (dom : NativeDom) (body : Func [i64, i64, i64, i64, i64, i64] [i64])
+    (prkExtra : List UInt8 → Prop)
+    (hmem : (⟨fnNm, nativeSig (hkdfExpandAbi okmLen).args.toList, [i64], body⟩ : Fn) ∈ U.mod.fns)
+    (hdomUnpack : ∀ ins, dom ins = true →
+      (hkdfExpandAbi okmLen).wellFormed ins.size = true ∧
+      (ins.toList.map List.length).sum + (okmLen + hkdfExpandWorkBytes) ≤ maxNativeArenaBytes ∧
+      okmLen ≤ hkdfMaxOkmBytes ∧ prkExtra ins[0]!)
+    (hwpFn : ∀ {out_ws prk info : BitVec 64} {b0 b1 : List UInt8}
+      {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost},
+      okmLen ≤ hkdfMaxOkmBytes → prkExtra b0 →
+      (UInt64.ofNat okmLen).toBitVec.toNat = okmLen →
+      (BitVec.ofNat 64 b0.length).toNat = b0.length →
+      (BitVec.ofNat 64 b1.length).toNat = b1.length →
+      (BitVec.ofNat 64 b0.length).toNat < maxMsgBytes →
+      (BitVec.ofNat 64 b1.length).toNat < maxMsgBytes →
+      (region out_ws (okmLen + hkdfExpandWorkBytes) ⋆ Eq (b0.At prk) ⋆ Eq (b1.At info) ⋆ R) m →
+      (∀ m', (Eq ((hkdfExpand b0 b1 okmLen).At out_ws) ⋆
+        Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + (UInt64.ofNat okmLen).toBitVec)) ⋆
+        Eq (b0.At prk) ⋆ Eq (b1.At info) ⋆ R) m' → Q (1#64, ()) m') →
+      Func.wp U.env body (out_ws, (UInt64.ofNat okmLen).toBitVec, prk, BitVec.ofNat 64 b0.length,
+        info, BitVec.ofNat 64 b1.length, ()) m Q X) :
+    QbeCallSpec U fnNm (hkdfExpandAbi okmLen) dom (hkdfExpandPost okmLen) := by
+  refine ⟨body, hmem, by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed,
       hkdfExpandAbi, NativeAbi.ofArgs],
     fun ins hdom => ?_, ?_⟩
-  · have hwf := NativeAbi.wellFormed_of_guardDom hdom
-    have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
-    simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
+  · obtain ⟨hwf, hsum, _, _⟩ := hdomUnpack ins hdom
+    rw [nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true]
+    exact ⟨hwf, decide_eq_true (by simpa [hkdfExpandAbi, NativeAbi.ofArgs] using hsum)⟩
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
-    have hsum : (ins.toList.map List.length).sum + (okmLen + hkdfExpandWorkBytes) ≤
-        maxNativeArenaBytes := by simpa [hkdfExpandAbi, NativeAbi.ofArgs] using hex.1
-    have hokmMax : okmLen ≤ hkdfMaxOkmBytes := hex.2.1
-    have hprkMin : 32 ≤ ins[0]!.length := hex.2.2
-    have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom; have hins2 : 2 ≤ ins.size := by
+    obtain ⟨hwfAbi, hsum, hokmMax, hprkEx⟩ := hdomUnpack ins hdom
+    have hins2 : 2 ≤ ins.size := by
       simp [NativeAbi.wellFormed, hkdfExpandAbi, NativeAbi.ofArgs] at hwfAbi; omega
     have htl2 : 2 ≤ ins.toList.length := by rw [Array.length_toList]; omega
     rcases hin with ⟨hinLen, hinEq⟩; rcases hscr with ⟨hscrLen, hscrEq⟩
@@ -1744,7 +1923,6 @@ public theorem hkdfExpand_callSpec (okmLen : Nat) :
         have hb1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
         have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
         have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
-        have hb0Min : 32 ≤ b0.length := by rwa [hi0] at hprkMin
         have hOut : bOut = List.replicate (okmLen + hkdfExpandWorkBytes) 0 := by
           simpa [hkdfExpandAbi, NativeAbi.ofArgs] using
             hscrEq 0 (by simp [hkdfExpandAbi, NativeAbi.ofArgs])
@@ -1756,20 +1934,14 @@ public theorem hkdfExpand_callSpec (okmLen : Nat) :
           (by rw [hb0]; change (ins.toList[0]'(by omega)).length ≤ _; omega)
         have ⟨hbv1, hok1⟩ := bv_len_of_le_arena (bs := b1)
           (by rw [hb1]; change (ins.toList[1]'htl2).length ≤ _; omega)
-        have hvExp : hkdfExpandValid (UInt64.ofNat okmLen).toBitVec
-            (BitVec.ofNat 64 b0.length) (BitVec.ofNat 64 b1.length) :=
-          ⟨hbvL.symm ▸ hokmMax, hbv0.symm ▸ hb0Min, hok0, hok1⟩
         have hm0 : (Eq ((List.replicate (okmLen + hkdfExpandWorkBytes) 0).At pOut) ⋆
             (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; fperm hm
         have hr1 := sep_rep_to_reg hm0
-        dsimp only [hmacHkdfUnit, hkdfExpandAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+        dsimp only [hkdfExpandAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-        refine hkdfExpand_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ ?_
-        dsimp only [hkdfExpandSpec]; rw [ite_eq_left hvExp, hbvL]
-        refine ⟨b0, b1, arenaMem inRest, hbv0, hbv1, by fperm hr1, fun m' hmOut => ?_⟩
+        refine hwpFn (R := arenaMem inRest) hokmMax (hi0 ▸ hprkEx) hbvL hbv0 hbv1 hok0 hok1
+          (by fperm hr1) fun m' hmOut => ?_
         have hlenO : (hkdfExpand b0 b1 okmLen).length = okmLen := hkdfExpand_length b0 b1 okmLen
         rw [sep_assoc, sep_assoc, sep_assoc] at hmOut
         have hro : ArenaReadsOuts m' [(pOut, bOut)] #[(0, okmLen)] #[hkdfExpand b0 b1 okmLen] :=
@@ -1779,6 +1951,24 @@ public theorem hkdfExpand_callSpec (okmLen : Nat) :
             simpa [List.getD, hlenO] using loadBytes_sep_At hle64 hmOut)
         exact ⟨#[hkdfExpand b0 b1 okmLen], hro, rfl, rfl, hlenO, by rw [hi0, hi1]; rfl⟩
       · simp at hscr1
+public theorem hkdfExpand_callSpec (okmLen : Nat) :
+    QbeCallSpec hmacHkdfUnit "hkdf_expand_sha256" (hkdfExpandAbi okmLen)
+      (hkdfExpandDom okmLen) (hkdfExpandPost okmLen) :=
+  hkdfExpand_callSpec_of hmacHkdfUnit "hkdf_expand_sha256" okmLen (hkdfExpandDom okmLen)
+    hkdfExpandBody (fun b0 => 32 ≤ b0.length)
+    (by simp [hmacHkdfUnit, hmacHkdfMod, hmacHkdfFns, hkdfExpandFn, nativeSig,
+          hkdfExpandAbi, NativeAbi.ofArgs])
+    (fun ins hdom => by
+      have hwf := NativeAbi.wellFormed_of_guardDom hdom
+      have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
+      exact ⟨hwf, by simpa [hkdfExpandAbi, NativeAbi.ofArgs] using hex.1, hex.2.1, hex.2.2⟩)
+    (fun hokmMax hb0Min hbvL hbv0 hbv1 hok0 hok1 hm hQ =>
+      hkdfExpand_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ _ _ _
+        (by dsimp only [hkdfExpandSpec]
+            rw [ite_eq_left ⟨hbvL.symm ▸ hokmMax, hbv0.symm ▸ hb0Min, hok0, hok1⟩, hbvL]
+            exact ⟨_, _, _, hbv0, hbv1, hm, hQ⟩))
 @[expose] public def sha256HashProc : NativeProc :=
   ⟨hmacHkdfUnit, "sha256_hash", sha256HashAbi, sha256HashDom, sha256HashPost, sha256Hash_callSpec⟩
 @[expose] public def hmacSha256Proc : NativeProc :=

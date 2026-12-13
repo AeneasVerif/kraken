@@ -71,9 +71,6 @@ public theorem r2b_utf8_decode_step_wp (Γ : Env) :
           show (224 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
           show (240 : BitVec 64).toNat = 240 from rfl,
           show (248 : BitVec 64).toNat = 248 from rfl] at *
-        simp_all
-        try (split at hQ <;> first | exact hQ | (exfalso; omega))
-        try exact hQ
-        try (exfalso; omega)
+        grind
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

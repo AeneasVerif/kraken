@@ -266,7 +266,6 @@ private theorem elimVar_lens_fl_val_scr {F : ElimExtraFrame} {F0 : CNF Nat}
             vs [.flags, .values, .scratch_buf]))) ⋆ (F hp h ⋆ R))) mF := by framecalc using hmF
   unfocus_slice at h1
   rw [wsAt_eq_arrSet h elimVarArrs elimVarArrs_nodup] at h1
-  dsimp only [SetLens.set, id] at h1
   exact ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .flags pkF (hpkF.trans hfl_len),
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -290,7 +289,6 @@ private theorem elimVar_lens_scr {F : ElimExtraFrame} {F0 : CNF Nat}
       (F hp h ⋆ R))) mS := by framecalc using hmS
   unfocus_slice at h1
   rw [wsAt_eq_arrSet h elimVarArrs elimVarArrs_nodup] at h1
-  dsimp only [SetLens.set, id] at h1
   exact ⟨hs1.frame, hs1.bounds, hs1.cap,
     arrLensOk_set hs1.lens .scratch_buf pkS (hpkS.trans hscr_len1),
     coreWitnessInv_congr hs1.wit rfl rfl rfl rfl rfl rfl hs1.wit.inconsistent_sound

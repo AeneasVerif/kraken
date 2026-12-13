@@ -665,7 +665,7 @@ private theorem dsm_mul_sub_wp {pin : Bool} {Γ : Env}
             exact dsm_shift_mul_sd hw_lt hw_lt ha_sd hb_sd hsd1 (fun _ => bv_mul_cast hw32.symm ..)
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_ops_shift_mul`. -/
-public theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
+private theorem bv_eval_ops_shift_mul_gen_wp (pin : Bool) (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
     (hRotl : Γ.Has "bv_blast_rotl" bvBlastRotlSpec)
     (hRotr : Γ.Has "bv_blast_rotr" bvBlastRotrSpec)

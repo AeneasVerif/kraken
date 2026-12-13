@@ -103,7 +103,7 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if solvArr.size != 55 || fnConsts.length != 55 || chkArr.size != 39 then
+  if solvArr.size != 58 || fnConsts.length != 58 || chkArr.size != 39 then
     throwError
       "NumOpt.Amd64.Convex.Flat: sizes solv={solvArr.size} fn={fnConsts.length} chk={chkArr.size}"
   let flatArr := flatConsts.toArray
@@ -112,7 +112,7 @@ run_cmd do
     #[
       (0, 12), (12, 18), (18, 20), (20, 23), (23, 24), (24, 25), (25, 27), (27, 28),
       (28, 29), (29, 30), (30, 31), (31, 34), (34, 35), (35, 39),
-      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 55)]
+      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 58)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr := #[]
@@ -126,9 +126,9 @@ run_cmd do
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
     -- Build candidate list prefix expressions candsArr[i] = [fnArr[i-1], ..., fnArr[0]]
-    let mut candsArr : Array Lean.Expr := Array.mkEmpty 56
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 59
     let mut curCands := nilFnE
-    for i in [:55] do
+    for i in [:58] do
       candsArr := candsArr.push curCands
       curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
     candsArr := candsArr.push curCands
@@ -165,7 +165,7 @@ run_cmd do
     -- VerifiedSolver plan-inlined module equality
     let solvFlatModNm := ns ++ `bwenVerifiedSolverFlatMod
     mkMod solvFlatModNm (catExpr 1 fnTy nilFnE fnParts)
-    let (sProof, sOutList, sSrcList) ← mkInlStep (ns ++ `numOptFlatStep) solvArr 55
+    let (sProof, sOutList, sSrcList) ← mkInlStep (ns ++ `numOptFlatStep) solvArr 58
     let solvFlatFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst solvFlatModNm)
     let solvFlatListEqNm := ns ++ `bwenVerifiedSolverFlatList_eq
     addKernelEqThm solvFlatListEqNm listFnTy solvFlatFnsE sOutList .one

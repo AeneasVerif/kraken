@@ -34,7 +34,7 @@ export Common (bv64_signed_mag bv64_add_no_ovf_toInt bv64_neg_toInt
   region_to_array64_tail array64_tail_to_region
   toNat_ofNat_lt64 bv64_mul8_div8 nat_mul8_div8 bv64_add_toNat bv64_add1_toNat
   bv64_add_mul8_div8 bv64_add3_mul8_div8 addr_mul8 addr_mul8_add
-  getD_set_self getD_set_ne getD_eq_getElem getElem_eq_getD)
+  getD_set_self getD0_set_self getD_set_ne getD_eq_getElem getElem_eq_getD take_drop_len)
 
 /-- `array64 p ws` equals `bytes p (bytes64 ws)`. -/
 public theorem array64_eq_bytes_lia (p : BitVec 64) (ws : List (BitVec 64))
@@ -64,50 +64,6 @@ private theorem decodeFastFact_eq_of_region (fs fs' : List (BitVec 64)) (nVars s
   have hvlt : v < nVars := List.mem_range.mp hv
   have hk := h (3 + v) (by omega)
   exact congrArg BitVec.toInt (by simpa [Nat.add_assoc] using hk)
-
-private theorem decodeFastFacts_getD (fs : List (BitVec 64)) (nVars stride maxFacts i : Nat)
-    (hi : i < maxFacts) :
-    (decodeFastFacts fs nVars stride maxFacts).getD i ⟨99, 0, 0, []⟩ =
-      decodeFastFact fs nVars stride i := by
-  unfold decodeFastFacts
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
-  rfl
-
-private theorem decodeFastBStack_getD (bs : List (BitVec 64)) (nVars stride maxDepth j : Nat)
-    (hj : j < maxDepth) :
-    (decodeFastBStack bs nVars stride maxDepth).getD j ⟨0, ⟨99, 0, 0, []⟩⟩ =
-      decodeFastFrame bs nVars stride j := by
-  unfold decodeFastBStack
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj]
-  rfl
-
-private theorem decodeFastBStack_length (bs : List (BitVec 64)) (nVars stride maxDepth : Nat) :
-    (decodeFastBStack bs nVars stride maxDepth).length = maxDepth := by
-  simp [decodeFastBStack]
-
-private theorem decodeBnFact_coeffs_length (fs : List (BitVec 64)) (nVars ss fstr idx : Nat) :
-    (decodeBnFact fs nVars ss fstr idx).coeffs.length = nVars := by
-  simp [decodeBnFact]
-
-private theorem decodeBnFacts_getD (fs : List (BitVec 64)) (nVars ss fstr maxFacts i : Nat)
-    (hi : i < maxFacts) :
-    (decodeBnFacts fs nVars ss fstr maxFacts).getD i ⟨99, 0, 0, []⟩ =
-      decodeBnFact fs nVars ss fstr i := by
-  unfold decodeBnFacts
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
-  rfl
-
-private theorem decodeBnBStack_getD (bs : List (BitVec 64)) (nVars ss fstr maxDepth j : Nat)
-    (hj : j < maxDepth) :
-    (decodeBnBStack bs nVars ss fstr maxDepth).getD j ⟨0, ⟨99, 0, 0, []⟩⟩ =
-      decodeBnFrame bs nVars ss fstr j := by
-  unfold decodeBnBStack
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj]
-  rfl
-
-private theorem decodeBnBStack_length (bs : List (BitVec 64)) (nVars ss fstr maxDepth : Nat) :
-    (decodeBnBStack bs nVars ss fstr maxDepth).length = maxDepth := by
-  simp [decodeBnBStack]
 
 /-! ## 2. Shared Cutsat `BitVec 64`, `List`, Meta, & WP Helpers -/
 
@@ -161,10 +117,6 @@ public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k :=
 
 public theorem dvd_of_emod_zero {a g : Int} (h : a.emod g = 0) : g ∣ a :=
   Int.dvd_iff_emod_eq_zero.mpr h
-
-public theorem getD0_set_self (ws : List (BitVec 64)) (k : Nat) (v : BitVec 64)
-    (hk : k < ws.length) : (ws.set k v).getD k 0#64 = v :=
-  getD_set_self ws k v 0#64 hk
 
 public theorem getD0_set_ne (ws : List (BitVec 64)) (k j : Nat) (v : BitVec 64) (hne : j ≠ k) :
     (ws.set k v).getD j 0#64 = ws.getD j 0#64 :=

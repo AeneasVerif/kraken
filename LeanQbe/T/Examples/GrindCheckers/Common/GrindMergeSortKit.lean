@@ -38,13 +38,13 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 public section
 
-theorem perm_step_left {α : Type} {out xs ys rhs : List α} {x : α}
+private theorem perm_step_left {α : Type} {out xs ys rhs : List α} {x : α}
     (h : List.Perm (out ++ (x :: xs) ++ ys) rhs) :
     List.Perm ((out ++ [x]) ++ xs ++ ys) rhs := by
   rw [List.append_assoc out [x] xs]
   exact h
 
-theorem perm_step_right {α : Type} {out xs ys rhs : List α} {y : α}
+private theorem perm_step_right {α : Type} {out xs ys rhs : List α} {y : α}
     (h : List.Perm (out ++ xs ++ (y :: ys)) rhs) :
     List.Perm ((out ++ [y]) ++ xs ++ ys) rhs := by
   have hswap : List.Perm ([y] ++ xs) (xs ++ [y]) := List.perm_append_comm
@@ -56,7 +56,7 @@ theorem perm_step_right {α : Type} {out xs ys rhs : List α} {y : α}
     simp only [List.append_assoc]; rfl
   exact h1.trans (h2.trans (h3 ▸ h))
 
-theorem merge_stepP_arith {lo mid hi p q o cap : Nat}
+private theorem merge_stepP_arith {lo mid hi p q o cap : Nat}
     (hlp : lo ≤ p) (hpLt : p < mid) (hmq : mid ≤ q) (hqh : q ≤ hi)
     (hhic : hi ≤ cap) (hoEq : o = p + (q - mid)) :
     p + 1 ≤ mid ∧ o < cap ∧ o + 1 = (p + 1) + (q - mid) ∧
@@ -73,7 +73,7 @@ theorem merge_stepP_arith {lo mid hi p q o cap : Nat}
     by rw [Nat.zero_add]; exact hlo, hlo, @Nat.sub_add_comm o 1 lo hlo,
     @Nat.sub_add_comm p 1 lo hlp, Nat.add_sub_of_le hlo, Nat.add_sub_of_le hlp⟩
 
-theorem merge_stepQ_arith {lo mid hi p q o cap : Nat}
+private theorem merge_stepQ_arith {lo mid hi p q o cap : Nat}
     (hlp : lo ≤ p) (hpm : p ≤ mid) (hmq : mid ≤ q) (hqLt : q < hi)
     (hhic : hi ≤ cap) (hoEq : o = p + (q - mid)) :
     q + 1 ≤ hi ∧ o < cap ∧ o + 1 = p + (q + 1 - mid) ∧
@@ -92,7 +92,7 @@ theorem merge_stepQ_arith {lo mid hi p q o cap : Nat}
     by rw [Nat.zero_add]; exact hlo, hlo, @Nat.sub_add_comm o 1 lo hlo,
     hq1, Nat.add_sub_of_le hlo, Nat.add_sub_of_le hmq⟩
 
-theorem merge_drain_arith {lo mid hi p q o : Nat}
+private theorem merge_drain_arith {lo mid hi p q o : Nat}
     (hlp : lo ≤ p) (hpm : p ≤ mid) (hmq : mid ≤ q) (hqh : q ≤ hi)
     (hoEq : o = p + (q - mid)) :
     lo ≤ o ∧ o ≤ o + (mid - p) ∧
@@ -140,13 +140,9 @@ theorem range_map_succ {α : Type} (f : Nat → α) (k : Nat) :
     (List.range (k + 1)).map f = (List.range k).map f ++ [f k] := by
   rw [List.range_succ, List.map_append, List.map_singleton]
 
-theorem bv64_add1_lt30 {x y : BitVec 64} (hxy : x.toNat < y.toNat) (hy : y.toNat < 2 ^ 30) :
+private theorem bv64_add1_lt30 {x y : BitVec 64} (hxy : x.toNat < y.toNat) (hy : y.toNat < 2 ^ 30) :
     (x + 1).toNat = x.toNat + 1 :=
   bv64_add1_toNat x (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_trans hxy hy)) (by decide))
-
-theorem bv64_sub1_pos {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 :=
-  BitVec.toNat_sub_of_le (show (1#64 : BitVec 64) ≤ x from hx)
 
 /-! ## 2. Polymorphic 1D `List` Slice Merge-Step & Pass Combinators -/
 

@@ -70,15 +70,6 @@ private theorem env_cast_args {Γ : Env} {sym : Sym} {ts₁ ts₂ : List Ty} {re
     Γ sym (i64 :: ts₁) [ret] (rt, xs) m P X := by
   cases h; exact hcall
 
-private theorem evalArgs_cast_tys {ρ : Frontend.C0.VEnv} {t₁ t₂ : List Ty} (h : t₁ = t₂)
-    {as : List LArg} {xs : Tup Val t₁} (hev : evalArgs ρ t₁ as = some xs) :
-    evalArgs ρ t₂ as = some (h ▸ xs) := by
-  cases h; exact hev
-
-private theorem wordsOfTup_cast_tys {t₁ t₂ : List Ty} (h : t₁ = t₂) (xs : Tup Val t₁) :
-    wordsOfTup (h ▸ xs) = wordsOfTup xs := by
-  cases h; rfl
-
 private theorem liftCall_of_HCallEnvOk_any {m : LcModule} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {σ : HState} {mem : Mem 64}
     {d : LcDecl} {ts : List Ty} {regXs : Tup Val ts} {ws : List Word}
@@ -226,7 +217,7 @@ public theorem lowerFap_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ :
         List.map_map
       have hcastEq : (d.params.map (·.ty)).map LcTy.toTTy = args.map Prod.snd :=
         hxsMap.trans htys.symm
-      have hxsEv' := evalArgs_cast_tys hcastEq hxsEv
+      have hxsEv' := evalArgs_cast hcastEq hxsEv
       by_cases hreg : d.params.length ≤ regArgs
       · have hasLe : as.length ≤ regArgs := by omega
         rw [ite_eq_left hasLe] at hwp
@@ -243,7 +234,7 @@ public theorem lowerFap_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ :
             spilledWords σ.st.extraArgs ((d.params.map (·.ty.toTTy)).drop regArgs) = ws := by
           rw [hdrop]
           simp only [spilledWords, List.append_nil]
-          rw [wordsOfTup_cast_tys (htys.trans htake.symm), wordsOfTup_cast_tys hcastEq]
+          rw [wordsOfTup_cast (htys.trans htake.symm), wordsOfTup_cast hcastEq]
           exact hxsWs
         have hlift := liftCall_of_HCallEnvOk_any hΓ hret hdMem hlen
           (htys.trans htake.symm) hwsEq hinv hm hcall
@@ -284,8 +275,8 @@ public theorem lowerFap_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ :
         obtain ⟨P, E, hcall, hP, hE⟩ := hwp extraArgs' hlen'
         have hwsCall : wordsOfTup (htakeTys ▸ regXs) ++
             spilledWords extraArgs' ((d.params.map (·.ty.toTTy)).drop regArgs) = ws := by
-          rw [wordsOfTup_cast_tys htakeTys, ← hdropTys, ← hwsFin,
-            wordsOfTup_cast_tys hcastEq]
+          rw [wordsOfTup_cast htakeTys, ← hdropTys, ← hwsFin,
+            wordsOfTup_cast hcastEq]
           exact hxsWs
         have hlift := liftCall_of_HCallEnvOk_any hΓ hret hdMem hlen htakeTys hwsCall
           hinv1 hm1 hcall
@@ -358,7 +349,7 @@ private theorem hstate_withExtraArgs_self (σ : HState) :
     cases st
     rfl
 
-private theorem stripExts_idem (m : LcModule) (exts : List C0Extern) :
+public theorem stripExts_idem (m : LcModule) (exts : List C0Extern) :
     (m.stripExts exts).stripExts exts = m.stripExts exts := by
   cases m
   simp only [LcModule.stripExts, List.filter_filter]
@@ -933,7 +924,7 @@ theorem lowerFapWithExts_sound_core {m : LcModule} {exts : List C0Extern}
           List.map_map
         have hcastEq : (d.params.map (·.ty)).map LcTy.toTTy = args.map Prod.snd :=
           hxsMap.trans htys.symm
-        have hxsEv' := evalArgs_cast_tys hcastEq hxsEv
+        have hxsEv' := evalArgs_cast hcastEq hxsEv
         by_cases hreg : d.params.length ≤ regArgs
         · have hasLe : as.length ≤ regArgs := by omega
           rw [ite_eq_left hasLe] at hwp
@@ -950,7 +941,7 @@ theorem lowerFapWithExts_sound_core {m : LcModule} {exts : List C0Extern}
               spilledWords σ.st.extraArgs ((d.params.map (·.ty.toTTy)).drop regArgs) = ws := by
             rw [hdrop]
             simp only [spilledWords, List.append_nil]
-            rw [wordsOfTup_cast_tys (htys.trans htake.symm), wordsOfTup_cast_tys hcastEq]
+            rw [wordsOfTup_cast (htys.trans htake.symm), wordsOfTup_cast hcastEq]
             exact hxsWs
           have hlift := liftCall_of_HCallEnvOkExts hΓ hret hdMem hlen
             (htys.trans htake.symm) hwsEq hinv honce hm hcall
@@ -991,8 +982,8 @@ theorem lowerFapWithExts_sound_core {m : LcModule} {exts : List C0Extern}
           obtain ⟨P, E, hcall, hP, hE⟩ := hwp extraArgs' hlen'
           have hwsCall : wordsOfTup (htakeTys ▸ regXs) ++
               spilledWords extraArgs' ((d.params.map (·.ty.toTTy)).drop regArgs) = ws := by
-            rw [wordsOfTup_cast_tys htakeTys, ← hdropTys, ← hwsFin,
-              wordsOfTup_cast_tys hcastEq]
+            rw [wordsOfTup_cast htakeTys, ← hdropTys, ← hwsFin,
+              wordsOfTup_cast hcastEq]
             exact hxsWs
           have honce1 := @onceCellGlobalsOk_withExtraArgs env.bigNatLits σ extraArgs' hlen' honce
           have hlift := liftCall_of_HCallEnvOkExts hΓ hret hdMem hlen htakeTys hwsCall

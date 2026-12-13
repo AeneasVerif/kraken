@@ -379,13 +379,11 @@ private theorem cpcWork_carve_scratch_u32 {workPtr : BitVec 64} {workLen nProbNo
   let Rtail := region (stkBase + BitVec.ofNat 64 (4 * cap)) (rem - 4 * cap)
   refine ⟨stkWs, Rtail ⋆ Rmid, hstkLen, by dsimp only [Rtail]; framecalc using hmCarved,
     fun stkWs' m' hlen' hm' => ?_⟩
-  have hmA : (array (t := i32) stkBase stkWs' ⋆
-      (Rtail ⋆ bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by framecalc using hm'
-  have hmR1 : (region stkBase (4 * cap) ⋆
-      (Rtail ⋆ bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := sep_mono
-    (fun _ h => array_i32_to_region_len hlen' (by dsimp [cap] at *; omega) h) hmA
   have hmR2 : ((region stkBase (4 * cap) ⋆ Rtail) ⋆
-      (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by framecalc using hmR1
+      (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by
+    have hreg : ∀ m'', array (t := i32) stkBase stkWs' m'' → region stkBase (4 * cap) m'' :=
+      fun _ h => array_i32_to_region_len hlen' (by dsimp [cap] at *; omega) h
+    sep_frame hm' using [hreg]
   dsimp only [Rtail] at hmR2
   rw [region_merge_of_sum rfl (by dsimp [cap]; omega : 4 * cap + (rem - 4 * cap) = rem)
     (by omega)] at hmR2

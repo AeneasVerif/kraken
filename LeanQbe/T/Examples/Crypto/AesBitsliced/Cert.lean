@@ -14,6 +14,7 @@ import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Examples.Crypto.AesBitsliced.Proofs
 meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Native.Std3Guard
@@ -38,8 +39,6 @@ Packages the verified 12-function table-free constant-time bitsliced AES-128/AES
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Crypto.AesBitsliced
 
 open Std.ExtHashMap
@@ -55,22 +54,23 @@ open scoped LeanQbe.T in
 inline_seg! aesFlatSeg aesBitslicedFns (compile := true)
 
 /-- Flat-materialized module equal to `aesBitslicedMod.inlinePlan []`. -/
-@[expose] def aesBitslicedFlatMod : Module :=
+@[expose] public def aesBitslicedFlatMod : Module :=
   { fns := aesFlatSeg.fns, externs := [] }
 
-theorem aesBitslicedFlatMod_eq : aesBitslicedFlatMod = aesBitslicedMod.inlinePlan [] := by
+public theorem aesBitslicedFlatMod_eq : aesBitslicedFlatMod = aesBitslicedMod.inlinePlan [] := by
   simp only [aesBitslicedFlatMod, Module.inlinePlan, aesBitslicedMod, aesFlatSeg.inl_eq]
 
-theorem aesBitslicedFlatMod_ok : ModuleOk aesBitslicedEnv aesBitslicedFlatMod := by
+public theorem aesBitslicedFlatMod_ok : ModuleOk aesBitslicedEnv aesBitslicedFlatMod := by
   rw [aesBitslicedFlatMod_eq]
   exact Module.inlinePlan_ok [] aesBitslicedMod_ok
 
 /-- The verified QBE compilation unit for table-free bitsliced AES-128/AES-256 + GHASH. -/
-@[expose] def aesBitslicedUnit : QbeUnit :=
+@[expose] public def aesBitslicedUnit : QbeUnit :=
   ⟨aesBitslicedFlatMod, aesBitslicedEnv, aesBitslicedFlatMod_ok⟩
 
 /-- Certified QBE interpreter realization of `aesBitslicedUnit`. -/
-@[expose, interp_realization] def aesBitslicedInterpReal : InterpRealization aesBitslicedUnit :=
+@[expose, interp_realization] public def aesBitslicedInterpReal :
+    InterpRealization aesBitslicedUnit :=
   InterpRealization.ofUnit aesBitslicedUnit rfl
 
 private theorem hasSig_flatMod {s : SigEntry} (h : s ∈ aesBitslicedMod.sigs) :
@@ -80,16 +80,16 @@ private theorem hasSig_flatMod {s : SigEntry} (h : s ∈ aesBitslicedMod.sigs) :
     exact h
   exact List.mem_map.mp hs
 
-theorem aesBitslicedMod_externs : aesBitslicedMod.externs = [] := rfl
+public theorem aesBitslicedMod_externs : aesBitslicedMod.externs = [] := rfl
 
-theorem aes128Bs4EntryFn_mem : aes128Bs4EntryFn ∈ aesBitslicedMod.fns :=
+public theorem aes128Bs4EntryFn_mem : aes128Bs4EntryFn ∈ aesBitslicedMod.fns :=
   .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))))
 
-theorem aes256Bs4EntryFn_mem : aes256Bs4EntryFn ∈ aesBitslicedMod.fns :=
+public theorem aes256Bs4EntryFn_mem : aes256Bs4EntryFn ∈ aesBitslicedMod.fns :=
   .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
     (.tail _ (.head _))))))))))
 
-theorem ghashEntryFn_mem : ghashEntryFn ∈ aesBitslicedMod.fns :=
+public theorem ghashEntryFn_mem : ghashEntryFn ∈ aesBitslicedMod.fns :=
   .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
     (.tail _ (.tail _ (.head _)))))))))))
 
@@ -97,28 +97,25 @@ theorem ghashEntryFn_mem : ghashEntryFn ∈ aesBitslicedMod.fns :=
 
 /-- Shared 5-argument byte-arena C ABI `(scr, in0_ptr, in0_len, in1_ptr, in1_len) -> rc`
 with one `scrBytes` zeroed scratch buffer and output slice `#[(0, outBytes)]`. -/
-@[expose] def aesBsAbi (scrBytes outBytes : Nat) : NativeAbi :=
-  NativeAbi.ofArgs
-    #[.scratchPtr 0, .ptr 0, .len 0, .ptr 1, .len 1]
-    #[scrBytes]
-    #[(0, outBytes)]
+@[expose] public def aesBsAbi (scrBytes outBytes : Nat) : NativeAbi :=
+  NativeAbi.ofArgs #[.scratchPtr 0, .ptr 0, .len 0, .ptr 1, .len 1] #[scrBytes] #[(0, outBytes)]
 
 /-- Decidable length-only arena domain (`in0.length + in1.length + scrBytes ≤ 2^40`). -/
-@[expose] def aesBsDom (scrBytes outBytes : Nat) : NativeDom :=
+@[expose] public def aesBsDom (scrBytes outBytes : Nat) : NativeDom :=
   nativeArenaDom (aesBsAbi scrBytes outBytes) maxNativeArenaBytes
 
-@[expose] def aes128Bs4Abi : NativeAbi := aesBsAbi 768 64
-@[expose] def aes128Bs4Dom : NativeDom := aesBsDom 768 64
+@[expose] public def aes128Bs4Abi : NativeAbi := aesBsAbi 768 64
+@[expose] public def aes128Bs4Dom : NativeDom := aesBsDom 768 64
 
-@[expose] def aes256Bs4Abi : NativeAbi := aesBsAbi 1024 64
-@[expose] def aes256Bs4Dom : NativeDom := aesBsDom 1024 64
+@[expose] public def aes256Bs4Abi : NativeAbi := aesBsAbi 1024 64
+@[expose] public def aes256Bs4Dom : NativeDom := aesBsDom 1024 64
 
-@[expose] def ghashAbi : NativeAbi := aesBsAbi 16 16
-@[expose] def ghashDom : NativeDom := aesBsDom 16 16
+@[expose] public def ghashAbi : NativeAbi := aesBsAbi 16 16
+@[expose] public def ghashDom : NativeDom := aesBsDom 16 16
 
 /-- Postcondition for `aes128_bs4_entry`: reads back `64` ciphertext bytes; `rc = 1#64` iff
 `key` is `16` bytes and `pt` is `64` bytes, certifying `outs[0]! = aes128Encrypt4Bytes key pt`. -/
-@[expose] def aes128Bs4Post : NativePost := fun ins obs =>
+@[expose] public def aes128Bs4Post : NativePost := fun ins obs =>
   obs.outs.size = 1 ∧ obs.outs[0]!.length = 64 ∧
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   ((h : 1 < ins.size) → (obs.rc = 1#64 ↔ ins[0].length = 16 ∧ ins[1].length = 64)) ∧
@@ -128,7 +125,7 @@ with one `scrBytes` zeroed scratch buffer and output slice `#[(0, outBytes)]`. -
 
 /-- Postcondition for `aes256_bs4_entry`: reads back `64` ciphertext bytes; `rc = 1#64` iff
 `key` is `32` bytes and `pt` is `64` bytes, certifying `outs[0]! = aes256Encrypt4Bytes key pt`. -/
-@[expose] def aes256Bs4Post : NativePost := fun ins obs =>
+@[expose] public def aes256Bs4Post : NativePost := fun ins obs =>
   obs.outs.size = 1 ∧ obs.outs[0]!.length = 64 ∧
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   ((h : 1 < ins.size) → (obs.rc = 1#64 ↔ ins[0].length = 32 ∧ ins[1].length = 64)) ∧
@@ -138,7 +135,7 @@ with one `scrBytes` zeroed scratch buffer and output slice `#[(0, outBytes)]`. -
 
 /-- Postcondition for `ghash_entry`: reads back `16` GHASH tag bytes; `rc = 1#64` iff
 `H` is `16` bytes and `data.length % 16 = 0`, certifying `outs[0]! = ghashBytes H data`. -/
-@[expose] def ghashPost : NativePost := fun ins obs =>
+@[expose] public def ghashPost : NativePost := fun ins obs =>
   obs.outs.size = 1 ∧ obs.outs[0]!.length = 16 ∧
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   ((h : 1 < ins.size) → (obs.rc = 1#64 ↔ ins[0].length = 16 ∧ ins[1].length % 16 = 0)) ∧
@@ -191,9 +188,7 @@ private theorem arena_unpack_aes {scrBytes outBytes : Nat} {ins : NativeInputs}
       have hlen1 : b1.length ≤ maxNativeArenaBytes := by
         rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
       have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm
-        rw [sep_emp] at hm
-        framecalc using hm
+        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1,
         ⟨by omega, hb0, hb1⟩, hb2, hm'⟩
     · simp at hscrLen1
@@ -205,89 +200,65 @@ private theorem arenaReadsOuts_single {m' : Mem 64} {p2 : BitVec 64} {b2 outBs :
   ArenaReadsOuts.singleton (by simpa [List.getD] using loadBytes_sep_At houtLen hm')
 
 /-- Arch-free `QbeCallSpec` proof for `aes128_bs4_entry` (`<= std3`). -/
-theorem aes128Bs4_callSpec :
+public theorem aes128Bs4_callSpec :
     QbeCallSpec aesBitslicedUnit "aes128_bs4_entry" aes128Bs4Abi aes128Bs4Dom aes128Bs4Post := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
-    (List.mem_map.mpr ⟨_, aes128Bs4EntryFn_mem, rfl⟩),
-    rfl, fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (List.mem_map.mpr ⟨_, aes128Bs4EntryFn_mem, rfl⟩),
+    rfl, fun _ h => h, fun ins hdom inBufs scrBufs hin hscr _ _ m hm => ?_⟩
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=
     arena_unpack_aes hdom hin hscr hm
   refine ⟨b0, b1, b2, arenaMem inRest, hlen0, hlen1, by rw [hb2, List.length_replicate], hm',
     rfl, rfl, fun rc outBs rkBs m' houtLen _ h01 hiff hval hmOut => ?_⟩
-  have hro : ArenaReadsOuts m' [(p2, b2)] #[(0, 64)] #[outBs] := by
-    simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some] at hmOut
-    rw [eq_append_At p2 outBs rkBs (by omega)] at hmOut
-    have hmOut' : (Eq (outBs.At p2) ⋆
-        (Eq (rkBs.At (p2 + BitVec.ofNat 64 outBs.length)) ⋆
-         Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-      framecalc using hmOut
-    have hr := arenaReadsOuts_single (b2 := b2) (by omega) hmOut'
-    rwa [houtLen] at hr
-  refine ⟨#[outBs], by simpa [aes128Bs4Abi, aesBsAbi, NativeAbi.ofArgs] using hro,
-    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff,
-    fun hrc _ => ?_⟩
-  have ⟨hl0, hl1⟩ := hiff.mp hrc
-  rw [← hb0, ← hb1]
-  exact ⟨hl0, hl1, hval hrc⟩
+  simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD_some] at hmOut
+  rw [eq_append_At p2 outBs rkBs (by omega)] at hmOut
+  have hr := arenaReadsOuts_single (b2 := b2) (by omega)
+    (by fperm hmOut : (Eq (outBs.At p2) ⋆ (Eq (rkBs.At (p2 + BitVec.ofNat 64 outBs.length)) ⋆
+      Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m')
+  rw [houtLen] at hr
+  refine ⟨#[outBs], by simpa [aes128Bs4Abi, aesBsAbi, NativeAbi.ofArgs] using hr,
+    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff, fun hrc _ => ?_⟩
+  have ⟨hl0, hl1⟩ := hiff.mp hrc; rw [← hb0, ← hb1]; exact ⟨hl0, hl1, hval hrc⟩
 
 /-- Arch-free `QbeCallSpec` proof for `aes256_bs4_entry` (`<= std3`). -/
-theorem aes256Bs4_callSpec :
+public theorem aes256Bs4_callSpec :
     QbeCallSpec aesBitslicedUnit "aes256_bs4_entry" aes256Bs4Abi aes256Bs4Dom aes256Bs4Post := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
-    (List.mem_map.mpr ⟨_, aes256Bs4EntryFn_mem, rfl⟩),
-    rfl, fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (List.mem_map.mpr ⟨_, aes256Bs4EntryFn_mem, rfl⟩),
+    rfl, fun _ h => h, fun ins hdom inBufs scrBufs hin hscr _ _ m hm => ?_⟩
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=
     arena_unpack_aes hdom hin hscr hm
   refine ⟨b0, b1, b2, arenaMem inRest, hlen0, hlen1, by rw [hb2, List.length_replicate], hm',
     rfl, rfl, fun rc outBs rkBs m' houtLen _ h01 hiff hval hmOut => ?_⟩
-  have hro : ArenaReadsOuts m' [(p2, b2)] #[(0, 64)] #[outBs] := by
-    simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some] at hmOut
-    rw [eq_append_At p2 outBs rkBs (by omega)] at hmOut
-    have hmOut' : (Eq (outBs.At p2) ⋆
-        (Eq (rkBs.At (p2 + BitVec.ofNat 64 outBs.length)) ⋆
-         Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-      framecalc using hmOut
-    have hr := arenaReadsOuts_single (b2 := b2) (by omega) hmOut'
-    rwa [houtLen] at hr
-  refine ⟨#[outBs], by simpa [aes256Bs4Abi, aesBsAbi, NativeAbi.ofArgs] using hro,
-    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff,
-    fun hrc _ => ?_⟩
-  have ⟨hl0, hl1⟩ := hiff.mp hrc
-  rw [← hb0, ← hb1]
-  exact ⟨hl0, hl1, hval hrc⟩
+  simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD_some] at hmOut
+  rw [eq_append_At p2 outBs rkBs (by omega)] at hmOut
+  have hr := arenaReadsOuts_single (b2 := b2) (by omega)
+    (by fperm hmOut : (Eq (outBs.At p2) ⋆ (Eq (rkBs.At (p2 + BitVec.ofNat 64 outBs.length)) ⋆
+      Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m')
+  rw [houtLen] at hr
+  refine ⟨#[outBs], by simpa [aes256Bs4Abi, aesBsAbi, NativeAbi.ofArgs] using hr,
+    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff, fun hrc _ => ?_⟩
+  have ⟨hl0, hl1⟩ := hiff.mp hrc; rw [← hb0, ← hb1]; exact ⟨hl0, hl1, hval hrc⟩
 
 /-- Arch-free `QbeCallSpec` proof for `ghash_entry` (`<= std3`). -/
-theorem ghash_callSpec :
+public theorem ghash_callSpec :
     QbeCallSpec aesBitslicedUnit "ghash_entry" ghashAbi ghashDom ghashPost := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
-    (List.mem_map.mpr ⟨_, ghashEntryFn_mem, rfl⟩),
-    rfl, fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (List.mem_map.mpr ⟨_, ghashEntryFn_mem, rfl⟩),
+    rfl, fun _ h => h, fun ins hdom inBufs scrBufs hin hscr _ _ m hm => ?_⟩
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=
     arena_unpack_aes hdom hin hscr hm
   refine ⟨b0, b1, b2, arenaMem inRest, hlen0, hlen1, by rw [hb2, List.length_replicate], hm',
     rfl, rfl, fun rc outBs m' houtLen h01 hiff hval hmOut => ?_⟩
-  have hro : ArenaReadsOuts m' [(p2, b2)] #[(0, 16)] #[outBs] := by
-    simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some] at hmOut
-    have hmOut' : (Eq (outBs.At p2) ⋆
-        (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-      framecalc using hmOut
-    have hr := arenaReadsOuts_single (b2 := b2) (by omega) hmOut'
-    rwa [houtLen] at hr
-  refine ⟨#[outBs], by simpa [ghashAbi, aesBsAbi, NativeAbi.ofArgs] using hro,
-    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff,
-    fun hrc _ => ?_⟩
-  have ⟨hl0, hl1⟩ := hiff.mp hrc
-  rw [← hb0, ← hb1]
-  exact ⟨hl0, hl1, hval hrc⟩
+  simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD_some] at hmOut
+  have hr := arenaReadsOuts_single (b2 := b2) (by omega)
+    (by fperm hmOut : (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m')
+  rw [houtLen] at hr
+  refine ⟨#[outBs], by simpa [ghashAbi, aesBsAbi, NativeAbi.ofArgs] using hr,
+    rfl, houtLen, h01, fun _ => by rw [← hb0, ← hb1]; exact hiff, fun hrc _ => ?_⟩
+  have ⟨hl0, hl1⟩ := hiff.mp hrc; rw [← hb0, ← hb1]; exact ⟨hl0, hl1, hval hrc⟩
 
 /-- Arch-free verified `NativeProc` for 4-block table-free bitsliced AES-128. -/
-@[expose] def aes128Bs4Proc : NativeProc where
+@[expose] public def aes128Bs4Proc : NativeProc where
   unit := aesBitslicedUnit
   fn := "aes128_bs4_entry"
   abi := aes128Bs4Abi
@@ -296,7 +267,7 @@ theorem ghash_callSpec :
   spec := aes128Bs4_callSpec
 
 /-- Arch-free verified `NativeProc` for 4-block table-free bitsliced AES-256. -/
-@[expose] def aes256Bs4Proc : NativeProc where
+@[expose] public def aes256Bs4Proc : NativeProc where
   unit := aesBitslicedUnit
   fn := "aes256_bs4_entry"
   abi := aes256Bs4Abi
@@ -305,7 +276,7 @@ theorem ghash_callSpec :
   spec := aes256Bs4_callSpec
 
 /-- Arch-free verified `NativeProc` for branch-free constant-time SP 800-38D GHASH. -/
-@[expose] def ghashProc : NativeProc where
+@[expose] public def ghashProc : NativeProc where
   unit := aesBitslicedUnit
   fn := "ghash_entry"
   abi := ghashAbi
@@ -314,7 +285,7 @@ theorem ghash_callSpec :
   spec := ghash_callSpec
 
 /-- Sufficient length bound for `aesBsDom scrBytes outBytes #[a, b] = true`. -/
-theorem aesBsDom_of_len_le {scrBytes outBytes : Nat} {a b : List UInt8}
+public theorem aesBsDom_of_len_le {scrBytes outBytes : Nat} {a b : List UInt8}
     (hout : outBytes ≤ scrBytes)
     (h : a.length + b.length + scrBytes ≤ maxNativeArenaBytes) :
     aesBsDom scrBytes outBytes #[a, b] = true := by
@@ -331,7 +302,7 @@ theorem aesBsDom_of_len_le {scrBytes outBytes : Nat} {a b : List UInt8}
 AArch64 `Arm64.Native.byteSem`), a `Realization sem aesBitslicedUnit` lifts to `CodeImage.Spec`,
 machine-return soundness, non-vacuity (`consistent`), and totality (`exists_returns`) on all 3
 exported procedures (`aes128_bs4_entry`, `aes256_bs4_entry`, `ghash_entry`). -/
-theorem aes128Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
+public theorem aes128Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
     (hexp : "aes128_bs4_entry" ∈ R.exports) {key16 pt64 : List UInt8} {obs : NativeObs}
     (hkl : key16.length = 16) (hpl : pt64.length = 64)
     (hret : R.image.Returns sem "aes128_bs4_entry" aes128Bs4Abi #[key16, pt64] obs) :
@@ -342,7 +313,7 @@ theorem aes128Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitsl
   have hrc : obs.rc = 1#64 := (hp.2.2.2.1 (by simp)).mpr ⟨hkl, hpl⟩
   exact ⟨hrc, hp.1, (hp.2.2.2.2 hrc (by simp)).2.2⟩
 
-theorem aes256Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
+public theorem aes256Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
     (hexp : "aes256_bs4_entry" ∈ R.exports) {key32 pt64 : List UInt8} {obs : NativeObs}
     (hkl : key32.length = 32) (hpl : pt64.length = 64)
     (hret : R.image.Returns sem "aes256_bs4_entry" aes256Bs4Abi #[key32, pt64] obs) :
@@ -353,7 +324,7 @@ theorem aes256Bs4_realized_sound {sem : NativeSem} (R : Realization sem aesBitsl
   have hrc : obs.rc = 1#64 := (hp.2.2.2.1 (by simp)).mpr ⟨hkl, hpl⟩
   exact ⟨hrc, hp.1, (hp.2.2.2.2 hrc (by simp)).2.2⟩
 
-theorem ghash_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
+public theorem ghash_realized_sound {sem : NativeSem} (R : Realization sem aesBitslicedUnit)
     (hexp : "ghash_entry" ∈ R.exports) {h16 dataBs : List UInt8} {obs : NativeObs}
     (hhl : h16.length = 16) (hdmod : dataBs.length % 16 = 0)
     (hfit : 16 + dataBs.length + 16 ≤ maxNativeArenaBytes)
@@ -369,14 +340,14 @@ theorem ghash_realized_sound {sem : NativeSem} (R : Realization sem aesBitsliced
 
 /-- Canonical 5-argument `base = 0` IR tuple `(0, scrBytes, len0, scrBytes + len0, len1)` over
 initial linear memory `List.replicate scrBytes 0 ++ in0 ++ in1`. -/
-@[expose] def canonAes5Args (scrBytes len0 len1 : Nat) :
+@[expose] public def canonAes5Args (scrBytes len0 len1 : Nat) :
     Tup Val [i64, i64, i64, i64, i64] :=
   (0#64, BitVec.ofNat 64 scrBytes, BitVec.ofNat 64 len0,
    BitVec.ofNat 64 (scrBytes + len0), BitVec.ofNat 64 len1, ())
 
 /-- Precondition for base-0 `FastInterp` runs of `aes128_bs4_entry`, `aes256_bs4_entry`, or
 `ghash_entry`. -/
-@[expose] def AesFiPre (scrBytes : Nat) (args : Tup Val [i64, i64, i64, i64, i64])
+@[expose] public def AesFiPre (scrBytes : Nat) (args : Tup Val [i64, i64, i64, i64, i64])
     (bs : List UInt8) : Prop :=
   ∃ in0 in1 : List UInt8,
     in0.length ≤ maxNativeArenaBytes ∧
@@ -385,7 +356,7 @@ initial linear memory `List.replicate scrBytes 0 ++ in0 ++ in1`. -/
     args = canonAes5Args scrBytes in0.length in1.length
 
 /-- Postcondition for base-0 `FastInterp` runs of `aes128_bs4_entry`. -/
-@[expose] def Aes128FiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
+@[expose] public def Aes128FiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   ∀ in0 in1 : List UInt8,
     bs = List.replicate 768 0 ++ in0 ++ in1 →
@@ -398,7 +369,7 @@ initial linear memory `List.replicate scrBytes 0 ++ in0 ++ in1`. -/
       (Eq (outBs.At 0#64) ⋆ R) m'
 
 /-- Postcondition for base-0 `FastInterp` runs of `aes256_bs4_entry`. -/
-@[expose] def Aes256FiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
+@[expose] public def Aes256FiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   ∀ in0 in1 : List UInt8,
     bs = List.replicate 1024 0 ++ in0 ++ in1 →
@@ -411,7 +382,7 @@ initial linear memory `List.replicate scrBytes 0 ++ in0 ++ in1`. -/
       (Eq (outBs.At 0#64) ⋆ R) m'
 
 /-- Postcondition for base-0 `FastInterp` runs of `ghash_entry`. -/
-@[expose] def GhashFiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
+@[expose] public def GhashFiPost (args : Tup Val [i64, i64, i64, i64, i64]) (bs : List UInt8)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   ∀ in0 in1 : List UInt8,
     bs = List.replicate 16 0 ++ in0 ++ in1 →
@@ -431,12 +402,10 @@ private theorem layout_aes5_at0 (scrBytes : Nat) (in0 in1 : List UInt8)
       ((List.replicate scrBytes 0 ++ in0 ++ in1).At 0#64) := by
   have hm : Eq ((List.replicate scrBytes 0 ++ in0 ++ in1).At 0#64)
       ((List.replicate scrBytes 0 ++ in0 ++ in1).At 0#64) := rfl
-  rw [eq_append_At 0#64 (List.replicate scrBytes 0 ++ in0) in1
-        (by simp; omega),
-      eq_append_At 0#64 (List.replicate scrBytes 0) in0
-        (by simp; omega),
+  rw [eq_append_At 0#64 (List.replicate scrBytes 0 ++ in0) in1 (by simp; omega),
+      eq_append_At 0#64 (List.replicate scrBytes 0) in0 (by simp; omega),
       List.length_append, List.length_replicate, BitVec.zero_add, BitVec.zero_add] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem canonAes5Args_inj {scrBytes : Nat} {a0 a1 b0 b1 : List UInt8}
     (ha : scrBytes + a0.length + a1.length < 2 ^ 64)
@@ -457,7 +426,7 @@ private theorem canonAes5Args_inj {scrBytes : Nat} {a0 a1 b0 b1 : List UInt8}
   exact ⟨rfl, rfl⟩
 
 /-- `SpecAt` contract for `aes128_bs4_entry` (`<= std3`). -/
-theorem aes128_specAt :
+public theorem aes128_specAt :
     SpecAt [i64, i64, i64, i64, i64] aesBitslicedEnv aesBitslicedMod aes128Bs4EntryFn
       (AesFiPre 768) Aes128FiPost where
   sig := ⟨rfl, rfl⟩
@@ -468,17 +437,16 @@ theorem aes128_specAt :
       ⟨List.mem_append_left _ (List.mem_map_of_mem aes128Bs4EntryFn_mem),
         in0, in1, List.replicate 768 0, emp,
         hl0, hl1, List.length_replicate, layout_aes5_at0 768 in0 in1 hfit, rfl, rfl,
-        fun rc outBs rkBs m' houtLen hrkLen h01 hiff hval hmOut in0' in1' hbs hargs => ?_⟩
+        fun rc outBs rkBs m' houtLen _ h01 hiff hval hmOut in0' in1' hbs hargs => ?_⟩
     obtain ⟨rfl, rfl⟩ := canonAes5Args_inj hfit hbs hargs
     rw [eq_append_At 0#64 outBs rkBs (by omega)] at hmOut
-    refine ⟨h01, hiff, outBs,
+    exact ⟨h01, hiff, outBs,
       Eq (rkBs.At (0#64 + BitVec.ofNat 64 outBs.length)) ⋆ Eq (in0.At 768#64) ⋆
         Eq (in1.At (BitVec.ofNat 64 (768 + in0.length))) ⋆ emp,
-      houtLen, hval, ?_⟩
-    framecalc using hmOut
+      houtLen, hval, by fperm hmOut⟩
 
 /-- `SpecAt` contract for `aes256_bs4_entry` (`<= std3`). -/
-theorem aes256_specAt :
+public theorem aes256_specAt :
     SpecAt [i64, i64, i64, i64, i64] aesBitslicedEnv aesBitslicedMod aes256Bs4EntryFn
       (AesFiPre 1024) Aes256FiPost where
   sig := ⟨rfl, rfl⟩
@@ -489,17 +457,16 @@ theorem aes256_specAt :
       ⟨List.mem_append_left _ (List.mem_map_of_mem aes256Bs4EntryFn_mem),
         in0, in1, List.replicate 1024 0, emp,
         hl0, hl1, List.length_replicate, layout_aes5_at0 1024 in0 in1 hfit, rfl, rfl,
-        fun rc outBs rkBs m' houtLen hrkLen h01 hiff hval hmOut in0' in1' hbs hargs => ?_⟩
+        fun rc outBs rkBs m' houtLen _ h01 hiff hval hmOut in0' in1' hbs hargs => ?_⟩
     obtain ⟨rfl, rfl⟩ := canonAes5Args_inj hfit hbs hargs
     rw [eq_append_At 0#64 outBs rkBs (by omega)] at hmOut
-    refine ⟨h01, hiff, outBs,
+    exact ⟨h01, hiff, outBs,
       Eq (rkBs.At (0#64 + BitVec.ofNat 64 outBs.length)) ⋆ Eq (in0.At 1024#64) ⋆
         Eq (in1.At (BitVec.ofNat 64 (1024 + in0.length))) ⋆ emp,
-      houtLen, hval, ?_⟩
-    framecalc using hmOut
+      houtLen, hval, by fperm hmOut⟩
 
 /-- `SpecAt` contract for `ghash_entry` (`<= std3`). -/
-theorem ghash_specAt :
+public theorem ghash_specAt :
     SpecAt [i64, i64, i64, i64, i64] aesBitslicedEnv aesBitslicedMod ghashEntryFn
       (AesFiPre 16) GhashFiPost where
   sig := ⟨rfl, rfl⟩
@@ -512,32 +479,31 @@ theorem ghash_specAt :
         hl0, hl1, List.length_replicate, layout_aes5_at0 16 in0 in1 hfit, rfl, rfl,
         fun rc outBs m' houtLen h01 hiff hval hmOut in0' in1' hbs hargs => ?_⟩
     obtain ⟨rfl, rfl⟩ := canonAes5Args_inj hfit hbs hargs
-    refine ⟨h01, hiff, outBs,
+    exact ⟨h01, hiff, outBs,
       Eq (in0.At 16#64) ⋆ Eq (in1.At (BitVec.ofNat 64 (16 + in0.length))) ⋆ emp,
-      houtLen, hval, ?_⟩
-    framecalc using hmOut
+      houtLen, hval, by fperm hmOut⟩
 
 /-- Superinstruction-fused multi-entry `VerifiedMod` for `aesBitslicedMod` (`<= std3`). -/
-@[expose] def aesVerifiedMod {P : Prog}
+@[expose] public def aesVerifiedMod {P : Prog}
     (hc : FastInterp.compile aesBitslicedMod = .ok P) : VerifiedMod :=
   VerifiedMod.ofCompile hc
 
 /-- Verified fuel-free `FastInterp` bundle for `aes128_bs4_entry` (`<= std3`). -/
-@[expose] def aes128Verified {P : Prog}
+@[expose] public def aes128Verified {P : Prog}
     (hc : FastInterp.compile aesBitslicedMod = .ok P) :
     Verified [i64, i64, i64, i64, i64] :=
   (aesVerifiedMod hc).entry aesBitslicedMod_ok aesBitslicedMod_externs
     aes128Bs4EntryFn_mem aes128_specAt
 
 /-- Verified fuel-free `FastInterp` bundle for `aes256_bs4_entry` (`<= std3`). -/
-@[expose] def aes256Verified {P : Prog}
+@[expose] public def aes256Verified {P : Prog}
     (hc : FastInterp.compile aesBitslicedMod = .ok P) :
     Verified [i64, i64, i64, i64, i64] :=
   (aesVerifiedMod hc).entry aesBitslicedMod_ok aesBitslicedMod_externs
     aes256Bs4EntryFn_mem aes256_specAt
 
 /-- Verified fuel-free `FastInterp` bundle for `ghash_entry` (`<= std3`). -/
-@[expose] def ghashVerified {P : Prog}
+@[expose] public def ghashVerified {P : Prog}
     (hc : FastInterp.compile aesBitslicedMod = .ok P) :
     Verified [i64, i64, i64, i64, i64] :=
   (aesVerifiedMod hc).entry aesBitslicedMod_ok aesBitslicedMod_externs
@@ -595,5 +561,3 @@ theorem ghash_specAt :
 #assert_std3 ghash_specAt
 
 end LeanQbe.T.Examples.Crypto.AesBitsliced
-
-end

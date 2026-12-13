@@ -130,7 +130,7 @@ private theorem seeded_merge_prep {hp : BitVec 64} {h' : FullHdr} {ext' : List (
     rw [hset_in, hset_rest] at hm
     rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
       ArrayFieldTag.all_nodup preprocessArrs_nodup]
-    framecalc using hm
+    fperm hm
 
 private theorem seeded_call_preprocess {Γ : Env}
     {Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (hOk : CompactOkFrame Ok)
@@ -163,15 +163,9 @@ private theorem seeded_call_preprocess {Γ : Env}
     ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm
   have hm_prep : (SearchPrepMem hp h1 ext1 vs1 ⋆
       extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by
-    refine sep_cast (sep_mono_r (P := SearchPrepMem hp h1 ext1 vs1)
-      (Q := (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆ Pad) ⋆
-        (bytes cnf_ptr cnfBytes ⋆ R))
-      (Q' := extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
-      (fun _ hx => sep_mono (fun _ hy => ⟨hok1, vs1,
-        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
-    unfold SearchPrepMem
-    rw [hcomp1.swpSchedRegion_eq]
-    fperm hm
+    rw [← hcomp1.swpSchedRegion_eq] at hm
+    sep_frame [SearchPrepMem] hm
+    exact fun _ hy => ⟨hok1, vs1, fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hPrep
@@ -188,8 +182,8 @@ private theorem seeded_call_preprocess {Γ : Env}
       (bytes cnf_ptr cnfBytes ⋆ R)) m2 :=
     sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm2' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h2 ext2 vs2 ⋆
-      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 :=
-    sep_cast hm2_raw (by fperm)
+      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 := by
+    fperm hm2_raw
   obtain ⟨heq_in, hl2', hm2''⟩ := seeded_merge_prep hl_ex hl2 hm2'
   rw [(hcomp1.trans hcomp2).swpSchedRegion_eq] at hm2''
   refine hk r h2 ext2 _ m2 hok2 hm62 (hcomp1.trans hcomp2) hb2 hl2' hr h20
@@ -224,15 +218,9 @@ private theorem seeded_call_search {Γ : Env}
     ArrayFieldTag.all_nodup searchArrs_nodup] at hm
   have hm_s : (SearchMem hp h2 ext2 vs2 ⋆
       extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by
-    refine sep_cast (sep_mono_r (P := SearchMem hp h2 ext2 vs2)
-      (Q := (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs2 ⋆ Pad) ⋆
-        (bytes cnf_ptr cnfBytes ⋆ R))
-      (Q' := extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
-      (fun _ hx => sep_mono (fun _ hy => ⟨hok2, vs2,
-        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
-    unfold SearchMem
-    rw [hcomp2.swpSchedRegion_eq]
-    fperm hm
+    rw [← hcomp2.swpSchedRegion_eq] at hm
+    sep_frame [SearchMem] hm
+    exact fun _ hy => ⟨hok2, vs2, fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hSearch
@@ -358,7 +346,7 @@ private theorem solve_bytes_post_prep_wp {Γ : Env}
     · ftactic =>
         have heq10 : pp = 10#64 := by assumption
         exact ⟨h2, ext2, vs2, hm62, hcomp2, hb2, hl2, .inr (.inl rfl),
-          fun h => absurd h (by decide), fun _ => h10_2 heq10, (by framecalc using hm2)⟩
+          fun h => absurd h (by decide), fun _ => h10_2 heq10, by fperm hm2⟩
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (L30Inv cnf_ptr work_ptr cnfBytes h0 cnf Pad R) ?_ ?_
@@ -399,11 +387,11 @@ private theorem solve_bytes_post_prep_wp {Γ : Env}
                         fsteps_nogrp
                         ftactic =>
                           exact ⟨h3, ext3, vs3, hm63, hcomp3, hb3, hl3, hrs, h20_3, h10_3,
-                            (by framecalc using hm3)⟩
+                            by fperm hm3⟩
             · ftactic =>
                 exact ⟨h2, ext2, vs2, hm62, hcomp2, hb2, hl2, .inl rfl,
                   fun h => absurd h (by decide), fun h => absurd h (by decide),
-                  (by framecalc using hm2)⟩
+                  by fperm hm2⟩
 
 private theorem solve_bytes_post_parse_wp {Γ : Env}
     (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)
@@ -460,9 +448,9 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
   clear hk
   rw [wp_load]
   dsimp only [Arg.val]
-  refine ⟨h1.d.mv, fullHdr_load_mv (by framecalc using hm1), ?_⟩
+  refine ⟨h1.d.mv, fullHdr_load_mv (by fperm hm1), ?_⟩
   refine seeded_call_preprocess hOk Pad hPrep (R := region work_ptr (alignPad work_ptr) ⋆ R)
-    hok1 hm61 hcomp1 hb1 hl1 hsp1 hlvl1 (by framecalc using hm1)
+    hok1 hm61 hcomp1 hb1 hl1 hsp1 hlvl1 (by fperm hm1)
     fun pp h2 ext2 vs2 m2 hok2 hm62 hcomp2 hb2 hl2 hpp h20_2 h1_2 h10_2 hm2 => ?_
   sym =>
     fsteps_nogrp
@@ -473,7 +461,7 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
             Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩)
           (fun _ h10 => absurd h10 (by decide)) ?_
         exact restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad) hwlen hfit_w hmd0 hm62
-          hcomp2 hb2 hl2 (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm2)
+          hcomp2 hb2 hl2 (fun mb hmb => hreg mb (by fperm hmb)) (by fperm hm2)
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (L30Inv cnf_ptr work_ptr cnfBytes h0 cnf Pad R) ?_ ?_
@@ -481,10 +469,10 @@ private theorem solve_bytes_post_parse_wp {Γ : Env}
           rw [hmv_eq]
           exact solve_bytes_l30_dual_wp (Pad := swpSchedRegion h0 ⋆ Pad) hExtend hCheck hfit_cnf
             hfit_w hwlen hmd0 hb0 hparse hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3
-            (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm_j) hk_done.1
+            (fun mb hmb => hreg mb (by fperm hmb)) (by fperm hm_j) hk_done.1
         · intro J hJ
           exact solve_bytes_post_prep_wp Ok hOk Pad hSearch hok2 hm62 hcomp2 hb2 hl2 hpp
-            (by assumption) h1_2 h10_2 (by framecalc using hm2) hJ
+            (by assumption) h1_2 h10_2 (by fperm hm2) hJ
 
 /-- Dual SAT+UNSAT WP proof for the post-`kissat_init_workspace` execution of
 `kissat_solve_bytes_seeded`. -/
@@ -561,33 +549,28 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
     exact decide_eq_false hne0
   rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
     ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm'
-  have hm_pb : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0) ⋆
+  have hm_pb : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0 ⋆
       extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
       (region work_ptr (alignPad work_ptr) ⋆ R)) m' := by
-    refine sep_cast (sep_mono_r (P := bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0)
-      (Q := (ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad) ⋆
-        (region work_ptr (alignPad work_ptr) ⋆ R))
-      (Q' := extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
-        (region work_ptr (alignPad work_ptr) ⋆ R))
-      (fun _ hx => sep_mono (fun _ hy => ⟨hok0, vs0,
-        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
-    unfold SearchPrepMem
-    dsimp only [hp]
-    framecalc using hm'
+    change (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
+      (ArrSet h0 preprocessArrs vs0 ⋆
+        ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0) ⋆
+      swpSchedRegion h0 ⋆ (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m' at hm'
+    sep_frame [SearchPrepMem] hm'
+    exact fun _ hy => ⟨hok0, vs0, fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hParseBody
   refine ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j, region work_ptr (alignPad work_ptr) ⋆ R,
     rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
     hprob0, hinc0, hvals0, hwvec0, hm60, hb0,
-    arrLensOk_subset preprocessArrs_subset_all hl0, hsp0,
-    sep_cast hm_pb (by fperm), ?_⟩
+    arrLensOk_subset preprocessArrs_subset_all hl0, hsp0, hm_pb, ?_⟩
   intro pb h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hpb hfl1 hoom1 hprob1 h20_1 h1_1 hunit_1 hm1
   have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
   have hok1 : Ok hp h1 Pad := hOk hp h0 h1 Pad hcomp1 hok0
   have hm1_sep : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1) ⋆
       extraArrFrame Ok preprocessArrs Pad hp h1 ⋆
-      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := sep_cast hm1 (by fperm)
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by fperm hm1
   rw [sep_iff] at hm1_sep
   rcases hm1_sep with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
   rw [sep_iff] at hm_ab
@@ -598,8 +581,8 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
     sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm1' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
       (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆
-        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 :=
-    sep_cast hm1_raw (by fperm)
+        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 := by
+    fperm hm1_raw
   obtain ⟨heq_in1, hl1', hm1_all⟩ :=
     seeded_merge_prep (Pre := bytes cnf_ptr cnfBytes) hl_ex hl1 hm1'
   rw [hcomp1.swpSchedRegion_eq] at hm1_all
@@ -633,10 +616,9 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
           · cases h10
           · exact absurd rfl (by assumption)
           · cases h10
-        · dsimp only [hp] at hm1_all
-          exact restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad) hwlen hfit_w hmd0
-            hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (by framecalc using hmb))
-            (by framecalc using hm1_all)
+        · exact restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad) hwlen hfit_w hmd0
+            hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (by fperm hmb))
+            (by fperm hm1_all)
     · ftactic =>
         have heq1 : pb = 1#64 := by assumption
         have hno_unit : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False :=
@@ -654,11 +636,10 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
            trivial⟩
         obtain ⟨cnf, hparse, hsp1, hlvl1⟩ := h1_1 heq1
         have hsp1' := searchSparseInv_congr_prep heq_in1 hsp1
-        dsimp only [hp] at hm61 hm1_all ⊢
         have hmv_eq : h1.d.mv = h0.d.mv := by simpa using congrArg FullHdrCfg.mv hce1
         exact solve_bytes_post_parse_wp Ok hOk Pad hPrep hSearch hExtend hCheck hfit_cnf hfit_w
           hwlen hmd0 hb0 hparse hmv_eq hok1 hm61 hcomp1 hb1 hl1' hsp1' hlvl1
-          hreg (by framecalc using hm1_all) hk_nu.1
+          hreg (by fperm hm1_all) hk_nu.1
 
 /-- WP proof for the post-`kissat_init_workspace` execution of `kissat_solve_bytes_seeded`. -/
 public theorem solve_bytes_after_init_wp {Γ : Env}

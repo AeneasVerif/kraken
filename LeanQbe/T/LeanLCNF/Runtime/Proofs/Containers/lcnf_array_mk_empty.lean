@@ -73,7 +73,7 @@ public theorem lcnf_array_mk_empty_wp (Γ : Env)
               rw [show (0#64 : BitVec 64) = (0 : BitVec 64) from rfl]
               rw [show (BitVec.ofNat 64 24 : BitVec 64) = 24#64 from rfl]
               fperm hm1
-            exact sep_cast (mkArrObj_mem_of_parts hpParts) (by sep_perm)
+            fperm (mkArrObj_mem_of_parts hpParts)
           have hcan : ArrCanon (mkArrObj p 1#32 cNat []) :=
             mkArrObj_canon hp0 hp8 (by decide) (by simp) hvalid
           exact hk p st' m1 hp0 hp8 hpr hrem hcan hmObj

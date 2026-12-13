@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesWord
@@ -41,6 +42,51 @@ public theorem allFns_of_forall {P : Fn → Prop} :
     ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
   | [], _ => trivial
   | f :: _, h => ⟨h f List.mem_cons_self, allFns_of_forall fun g hg => h g (.tail _ hg)⟩
+
+/-- Cons one definitionally-aligned `(fn, row)` implementation witness onto `TableImpl`. -/
+public theorem segRow {Γ : Env} {fn : Fn} {S : Spec fn.as fn.rs} {noExit : Bool}
+    {fs : List Fn} {es : List SpecEntry}
+    (hwp : ∀ xs m Q X, SpecEntry.eff ⟨fn.name, fn.as, fn.rs, S, noExit⟩ xs m Q X →
+      Func.wp Γ fn.body xs m Q X)
+    (hrest : TableImpl Γ fs es := by exact trivial) :
+    TableImpl Γ (fn :: fs) (⟨fn.name, fn.as, fn.rs, S, noExit⟩ :: es) :=
+  ⟨⟨⟨rfl, rfl, rfl⟩, hwp⟩, hrest⟩
+
+private theorem tableImpl_extend_right {Γ : Env} :
+    ∀ {fns : List Fn} {specs : List SpecEntry} (ext : List SpecEntry),
+      TableImpl Γ fns specs → TableImpl Γ fns (specs ++ ext)
+  | [], _, _, _ => trivial
+  | _ :: _, [], _, h => h.elim
+  | _ :: _, _ :: _, ext, ⟨h, t⟩ => ⟨h, tableImpl_extend_right ext t⟩
+
+public theorem segEnv_sat {specs ext : List SpecEntry}
+    (hnd : ((specs ++ ext).map SpecEntry.name).Nodup) :
+    (Env.ofTable (specs ++ ext)).Sat specs :=
+  Env.Sat.ofTable hnd (fun _ h => List.mem_append_left _ h)
+
+public theorem segEnv_sat_extern {specs ext : List SpecEntry}
+    (hnd : ((specs ++ ext).map SpecEntry.name).Nodup) :
+    (Env.ofTable (specs ++ ext)).Sat ext :=
+  Env.Sat.ofTable hnd (fun _ h => List.mem_append_right _ h)
+
+public theorem segMod_tableImpl {fns : List Fn} {specs ext : List SpecEntry}
+    (hcert : SegCert ext fns specs)
+    (hnd : ((specs ++ ext).map SpecEntry.name).Nodup) :
+    TableImpl (Env.ofTable (specs ++ ext)) fns (specs ++ ext) :=
+  tableImpl_extend_right ext (hcert _ (segEnv_sat_extern hnd) (segEnv_sat hnd))
+
+public theorem segMod_moduleOk {M : Module} {tbl : List SpecEntry}
+    (hchk : M.checkAcyclic = true) (hwf : AllFns Fn.Wf M.fns)
+    (htbl : TableImpl (Env.ofTable tbl) M.fns tbl) :
+    ModuleOk (Env.ofTable tbl) M :=
+  Env.ofTable_moduleOk hchk hwf htbl
+
+public theorem segMod_fn_sound {M : Module} {tbl : List SpecEntry}
+    (hchk : M.checkAcyclic = true) (htbl : TableImpl (Env.ofTable tbl) M.fns tbl)
+    {fn : Fn} (hfn : fn ∈ M.fns) {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
+    (hspec : Env.ofTable tbl fn.name fn.as fn.rs xs m Q X) :
+    Func.wp (Env.ofTable tbl) fn.body xs m Q X :=
+  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic hchk) htbl fn hfn xs m Q X hspec
 
 private theorem bv64_toBytes_toInt (v : BitVec 64) :
     Int.toBytes 8 v.toInt = Int.toBytes 8 (v.toNat : Int) :=
@@ -239,7 +285,7 @@ public theorem largeSeg_split_snoc {hd endPtr cur : BitVec 64} {b : Nat}
 
 /-! ## 3. Initial Slab & `lcnfHeap` Structural Lemmas -/
 
-private theorem initSmallPools_emp (n : Nat) :
+public theorem initSmallPools_emp (n : Nat) :
     smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) n = emp := by
   induction n with
   | zero => rfl
@@ -367,6 +413,11 @@ public theorem lcnfHeap_set : ∀ (objs : List LcnfObj) {i : Nat} (_hi : i < obj
 public theorem lcnfHeap_eraseIdx (objs : List LcnfObj) {i : Nat} :
     lcnfHeap (objs.eraseIdx i) = (lcnfHeap (objs.take i) ⋆ lcnfHeap (objs.drop (i + 1))) := by
   rw [List.eraseIdx_eq_take_drop_succ, lcnfHeap_append]
+
+public theorem lcnfObjMem_mpz_eq {o : LcnfObj} (htag : o.tag = mpzTag) :
+    lcnfObjMem o = (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
+      array64 (o.addr + 16#64) o.limbs) := by
+  simp [lcnfObjMem, htag, mpzTag, closureTag, arrayTag, sarrayTag, stringTag]
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 

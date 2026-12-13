@@ -47,7 +47,7 @@ End-to-end live Tier-1 JIT-attested Zero-Gap certification (`cutBb := true` on f
 `LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard.qTv0BioHarvardSoc`:
 
 1. Invokes `ZeroGapCert.certifyPostPnrZeroGap` with `cutBb := true`, COI sharding
-   (`shardSize? := some 256`), `bankLayout? := some (0, 1006)`,
+   (`shardSize? := some 64`), `bankLayout? := some (0, 1017)`,
    `invGoldMask := tv0BioHarvardResetMask`, and `104`-bit projected boundary outputs
    `tv0HarvardBoundaryPack` (`24` Tiny Tapeout pins + `80` foundry SRAM pins) over the live
    post-P&R netlist (configurable via `TINYSILICON_TV0BIO_HARVARD_IHP_NL` or
@@ -147,7 +147,7 @@ elab "certify_tv0bio_harvard_ihp_postpnr" : command => liftTermElabM do
     , outW := Tv0HarvardSocOut.qtype.size
     , inSlices := tv0HarvardInSlices
     , outSlices := tv0HarvardOutSlices
-    , bankLayout? := some (0, 1023)
+    , bankLayout? := some (0, 1017)
     , invGoldMask := tv0BioHarvardResetMask
     , connOutW? := some Tv0HarvardBoundaryOut.qtype.size
     , connOutSizeExpr? := some

@@ -55,13 +55,13 @@ private theorem tree_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    unfold boxNat; bv_omega
+    unfold boxNat; open _root_.FC.Wnf in wnf_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
     rw [BitVec.and_assoc, tree_boxNat_and_one (by omega), tree_boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; open _root_.FC.Wnf in wnf_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 /-- Little-endian header bytes of a `Tree.node` heap object (`m_rc = 1`, `m_cs_sz = 32`,
@@ -96,34 +96,31 @@ private theorem treeNodeHdrBytes_matches_lcnfObj (p v l r : BitVec 64) :
 private theorem treeNodeAt_load_tag {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
     loadVal m i8 (p + 7#64) = some 1#8 := by
-  unfold treeNodeAt at hm
   have hm' : (array (t := i8) p treeNodeHdrBytes ⋆
-      (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)) m := by fperm hm
+      (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)) m := by
+    fperm [treeNodeAt] hm
   exact loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
 
 private theorem treeNodeAt_load_val {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
-    loadVal m i64 (p + 8#64) = some v := by
-  unfold treeNodeAt at hm
-  exact loadVal_cell64 (m := m)
+    loadVal m i64 (p + 8#64) = some v :=
+  loadVal_cell64 (m := m)
     (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r ⋆ R)
-    (by fperm hm)
+    (by fperm [treeNodeAt] hm)
 
 private theorem treeNodeAt_load_left {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
-    loadVal m i64 (p + 16#64) = some l := by
-  unfold treeNodeAt at hm
-  exact loadVal_cell64 (m := m)
+    loadVal m i64 (p + 16#64) = some l :=
+  loadVal_cell64 (m := m)
     (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ cell64 (p + 24#64) r ⋆ R)
-    (by fperm hm)
+    (by fperm [treeNodeAt] hm)
 
 private theorem treeNodeAt_load_right {p v l r : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (treeNodeAt p v l r ⋆ R) m) :
-    loadVal m i64 (p + 24#64) = some r := by
-  unfold treeNodeAt at hm
-  exact loadVal_cell64 (m := m)
+    loadVal m i64 (p + 24#64) = some r :=
+  loadVal_cell64 (m := m)
     (R := array (t := i8) p treeNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ R)
-    (by fperm hm)
+    (by fperm [treeNodeAt] hm)
 
 /-! ## 2. Reusable Lowered-IR Pattern WP Lemmas -/
 
@@ -778,15 +775,13 @@ private theorem treeNodeBytes_ok (p v l r : BitVec 64) :
       ((bytes64 [v, l, r]).At (p + 8#64)) := by
     have ha : array64 (p + 8#64) [v, l, r] =
         (cell64 (p + 8#64) v ⋆ cell64 (p + 16#64) l ⋆ cell64 (p + 24#64) r) := by
-      simp only [array64_cons, array64_nil, sep_emp]
-      have h16 : (p + 8#64) + 8 = p + 16#64 := by bv_omega
-      have h24 : (p + 16#64) + 8 = p + 24#64 := by bv_omega
-      rw [h16, h24]; sep_perm
+      simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc]
+      sep_perm
     rwa [← ha]
   have hAll := tree_sep_append_bytes
     (by decide : (bytesOf (t := i8) treeNodeHdrBytes).length = 8)
     (by rw [bytes64_length]; simp : (bytes64 [v, l, r]).length = 24) (by decide) hHdr hFlds'
-  unfold treeNodeAt; fperm hAll
+  dsimp only [treeNodeBytes]; fperm [treeNodeAt] hAll
 
 private theorem treeNatAt_leaf_node (p : BitVec 64) (v : Nat) (hp0 : (p &&& 1#64) = 0#64) :
     treeNatAt p (.node v .leaf .leaf) ((treeNodeBytes (boxNat v) 1#64 1#64).At p) := by
@@ -850,7 +845,7 @@ theorem sampleTree_treeNatAt :
   refine ⟨by decide, 0x1020#64, 0x1060#64, ?_⟩
   have hRoot := tree_sep_append_bytes hLen0 hLenLR (by decide)
     (treeNodeBytes_ok 0x1000#64 (boxNat 10) 0x1020#64 0x1060#64) hSubLR
-  fperm hRoot
+  dsimp only [sampleTreeBytes]; fperm hRoot
 
 /-- Concrete proof that `([] : List UInt8).At 0x1000#64` realizes `Tree.leaf` at `1#64`. -/
 theorem sampleTreeLeaf_treeNatAt :

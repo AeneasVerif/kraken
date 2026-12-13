@@ -86,7 +86,7 @@ public theorem merge_lo2w_r {lo w : BitVec 64} (h64b : lo.toNat + 2 * w.toNat < 
     Nat.mod_eq_of_lt (by omega : 2 * w.toNat < 2 ^ 64), Nat.mod_eq_of_lt h64b]
 
 /-- Word sum of monomial slices `aArr[lo .. lo + len - 1]` inside `rpool` via `rm`. -/
-@[expose] public def tailRWords (rpool rm aArr : List (BitVec 32)) (lo len : Nat) : Nat :=
+private def tailRWords (rpool rm aArr : List (BitVec 32)) (lo len : Nat) : Nat :=
   (List.range len).foldl (fun acc t =>
     acc + ((rpool.getD (rm.getD (aArr.getD (lo + t) 0#32).toNat 0#32).toNat 0#32).toNat + 1)) 0
 
@@ -312,7 +312,7 @@ private theorem array32_sep_ne {p q : BitVec 64} {xs ys : List (BitVec 32)} {R :
       (storeMem m i32 p (y + 1#32)) := by framecalc using hst
   have h2 := loadVal_cell (t := i32) (a := p) (v := y)
     (R := cell (t := i32) p (y + 1#32) ⋆ Rrest) (by decide) hst'
-  rw [h1] at h2; injection h2 with heq; bv_omega
+  rw [h1] at h2; injection h2 with heq; wnf_omega
 
 /-! ## 2. Pass 4 WP (`buildR_combine_wp`) -/
 

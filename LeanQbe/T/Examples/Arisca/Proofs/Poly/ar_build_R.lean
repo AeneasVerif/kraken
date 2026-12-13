@@ -446,7 +446,7 @@ private theorem buildR_pass1_f_loop_wp (Γ : T.Env)
           ⟨rfl, by decide, Nat.le_add_left 1 _, rfl, by simp [flipCount]⟩
 
 /-- Complete `XPost`-polymorphic `Mem 64` WP theorem for `ar_build_R(cx, v)`. -/
-public theorem buildR_pass1_wp (Γ : T.Env)
+private theorem buildR_pass1_wp (Γ : T.Env)
     (hMcmp : ∀ xs m Q X,
       (fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => arMcmpSharedPre aPtr bPtr m Q) xs m Q X →
       Γ "ar_mcmp" [i64, i64] [i32] xs m Q X)

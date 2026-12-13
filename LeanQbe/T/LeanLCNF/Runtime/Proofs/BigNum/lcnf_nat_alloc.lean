@@ -201,15 +201,15 @@ private theorem alloc_nat_body (Γ : Env)
     · ftactic =>
         rename_i p st' m' hpNz hpAlign hMeta hRem hRemLo
         have hb48' : st'.Bounded48 := by
-          simp only [RtC0State.PreservesMeta, RtC0State.Bounded48] at hMeta hb48 ⊢; simp_all
+          simp only [RtC0State.PreservesMeta, RtC0State.Bounded48] at hMeta hb48 ⊢; grind
         rw [hszAlign] at hm
         have hmReg : (region p (16 + 8 * capVal.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m' := by
-          framecalc
+          fperm
         obtain ⟨w0, w1, limbs, hLimbsLen, hmParts⟩ :=
           region_to_mpz_parts hCapGe hCapLe hmReg
         replace hm :
             (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ array64 (p + 16#64) limbs ⋆
-              rtC0Inv rt st' ⋆ R) m' := by framecalc
+              rtC0Inv rt st' ⋆ R) m' := by fperm hmParts
       fsteps
       ftactic =>
         refine wp_while_record (α := Nat × List (BitVec 64))

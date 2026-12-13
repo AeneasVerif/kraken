@@ -235,7 +235,7 @@ private theorem loadRule_step_pack
     SigOk poolJ tmN tsN (iV.toNat + 1) ∧
     monoTotalWords poolJ tmN (iV.toNat + 1) ≤ pt' := by
   intro tmN tsN tlN thN pt'
-  have hpt32 : (pt.setWidth 32).toNat = pt.toNat := by bv_omega
+  have hpt32 : (pt.setWidth 32).toNat = pt.toNat := by wnf_omega
   have hpt0 : poolJ.getD pt.toNat 0#32 = rsPool.getD mOff 0#32 := by
     simpa only [Nat.add_zero] using hCopied 0 (Nat.zero_le _)
   have hpt0_nat : (poolJ.getD pt.toNat 0#32).toNat = mlen.toNat := by rw [hpt0, ← hmlen_eq]
@@ -429,8 +429,8 @@ private theorem loadRule_copy_loop_wp (Γ : T.Env)
           have hj_ml : jV.toNat ≤ mlen.toNat := by omega
           have hj_rs : mOff + jV.toNat < rsPool.length := by omega
           have hj_dst : pt.toNat + jV.toNat < poolJ.length := by omega
-          have hptj : (pt + BitVec.setWidth 64 jV).toNat = pt.toNat + jV.toNat := by bv_omega
-          have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := by bv_omega
+          have hptj : (pt + BitVec.setWidth 64 jV).toNat = pt.toNat + jV.toNat := by wnf_omega
+          have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := by wnf_omega
         fsteps_nogrp
         ftactic =>
           refine hrecj (mlen.toNat + 1 - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) _ (by omega)
@@ -574,10 +574,9 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep
       · ftactic =>
-          have hi_lt : iV.toNat < cnt.toNat := by bv_omega
+          have hi_lt : iV.toNat < cnt.toNat := by wnf_omega
           have hrs_i : off.toNat + iV.toNat < s.rs_n.toNat := by omega
-          have hofi_eq : (off + iV).toNat = off.toNat + iV.toNat := by
-            have := s.rs_n.isLt; bv_omega
+          have hofi_eq : (off + iV).toNat = off.toNat + iV.toNat := by wnf_omega
           have hofi_rsm : off.toNat + iV.toNat < rsM.length := by omega
           let mOff32 := rsM[off.toNat + iV.toNat]'hofi_rsm
           have hmOff_eq : mOff32.toNat = (rsM.getD (off.toNat + iV.toNat) 0#32).toNat := by
@@ -598,7 +597,7 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
             exact hFail hpt_le htmC_len htsC_len htlC_len hthC_len hpoolC_len (by framecalc)
         · ftactic =>
             have hpt_add : pt.toNat + mlen.toNat + 1 ≤ s.pcap.toNat := by
-              dsimp only [mlen, mOff32]; bv_omega
+              dsimp only [mlen, mOff32]; wnf_omega
             have hi_tm : iV.toNat < tmC.length := by omega
             have hi_ts : iV.toNat < tsC.length := by omega
             have hi_tl : iV.toNat < tlC.length := by omega
@@ -606,8 +605,8 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
             have hofi_rsl : (off + iV).toNat < rsL.length := by rw [hofi_eq]; omega
             have hofi_rsh : (off + iV).toNat < rsH.length := by rw [hofi_eq]; omega
             have hmPtr : s.rs_pool + BitVec.setWidth 64 mOff32 * 4 =
-                s.rs_pool + BitVec.ofNat 64 (4 * mOff32.toNat) := by
-              congr 1; bv_omega
+                s.rs_pool + BitVec.ofNat 64 (4 * mOff32.toNat) :=
+              congrArg (s.rs_pool + ·) (bv64_sw_mul4_eq mOff32)
             clear hmL
             refine FC.Ext.wp_congr_expr rfl ?_
             refine loadRule_copy_loop_wp Γ hMsig (poolC := poolC)
@@ -617,9 +616,9 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
               hi_tm hi_ts hi_tl hi_th hofi_eq hofi_rsl hofi_rsh hmPtr
               (by framecalc) ?_
             intro poolJ sig m' hpoolJ_len hOld hCopied hsig hm'
-            have hip1 : (iV + 1#32).toNat = iV.toNat + 1 := by bv_omega
+            have hip1 : (iV + 1#32).toNat = iV.toNat + 1 := by wnf_omega
             have hpt'_nat : (pt + BitVec.setWidth 64 mlen + 1#64).toNat =
-                pt.toNat + mlen.toNat + 1 := by bv_omega
+                pt.toNat + mlen.toNat + 1 := by wnf_omega
             have hstep := loadRule_step_pack hPrev hSigC hWords hi_tm hi_ts
               hi_tl hi_th hmOff_eq hmlen_eq hmlen32 hpt_add hpcap32
               hOld hCopied hofi_rsl hofi_rsh hofi_eq hsig
@@ -636,7 +635,7 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
                 by rw [hip1, hpt'_nat]; exact hstep.2.2,
                 by framecalc using hm'⟩
       · ftactic =>
-          have hi_done : iV.toNat = cnt.toNat := by bv_omega
+          have hi_done : iV.toNat = cnt.toNat := by wnf_omega
         fsteps_nogrp
         ftactic =>
           exact hExit iV pt tmC poolC tsC tlC thC _ hi_done hpt_le

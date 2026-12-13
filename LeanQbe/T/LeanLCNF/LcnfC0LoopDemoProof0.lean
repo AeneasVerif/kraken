@@ -6,6 +6,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof`)
 Verifies the lowered Lean `LCNF` self-tail factorial loop `FactLoop.factAcc` and decimal
@@ -22,21 +23,9 @@ open Runtime.Proofs.Full Runtime.Proofs.Lib
 open Runtime.Proofs.BigNum (rtR1Env rtR1Env_sat)
 open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)
 /-! ## 1. Meta-Preservation, Header-Load, and RC Helpers -/
-theorem preservesMeta_bn_s_end {st' st : RtC0State}
-    (h : st'.PreservesMeta st) : st'.hdr.s_end = st.hdr.s_end := h.2.2.2.1.symm
-theorem preservesMeta_bn_workCap {st' st : RtC0State}
-    (h : st'.PreservesMeta st) : st'.workCap = st.workCap := by
-  simp only [RtC0State.workCap, RtC0State.PreservesMeta] at h ⊢
-  rw [h.2.2.2.2.2.1]
 theorem preservesMeta_bn_bounded48 {st' st : RtC0State}
     (hb : st.Bounded48) (h : st'.PreservesMeta st) : st'.Bounded48 := by
-  simpa [RtC0State.Bounded48, preservesMeta_bn_s_end h] using hb
-theorem preservesMeta_bn_trans {a b c : RtC0State}
-    (h1 : b.PreservesMeta a) (h2 : c.PreservesMeta b) : c.PreservesMeta a := by
-  rcases h1 with ⟨h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
-  rcases h2 with ⟨h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  exact ⟨h11.trans h21, h12.trans h22, h13.trans h23, h14.trans h24, h15.trans h25,
-    h16.trans h26, h17.trans h27, h18.trans h28, h19.trans h29⟩
+  simpa [RtC0State.Bounded48, preservesMeta_s_end h] using hb
 private theorem toBytes_8_take_4 (z : Int) : (Int.toBytes 8 z).take 4 = Int.toBytes 4 z := rfl
 private theorem header_setWidth_32 (o : LcnfObj) : o.header.setWidth 32 = o.rc := by
   apply BitVec.eq_of_getElem_eq
@@ -87,46 +76,20 @@ theorem loadVal_i32_cell64_header {o : LcnfObj} {R : Mem 64 → Prop} {m : Mem 6
       simpa using hmod
     simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth, hmod', Int.toNat_natCast]
   rwa [hrc] at hload
-private theorem bn_nonPersistRefs_foldl_add (objs : List LcnfObj) (addr : BitVec 64)
-    (init : Nat) :
-    List.foldl (fun acc p => if p.rc = 0#32 then acc else acc + List.count addr p.childFields)
-      init objs = init + nonPersistRefs objs addr := by
-  change List.foldl _ init objs = init + List.foldl _ 0 objs
-  induction objs generalizing init with
-  | nil => simp
-  | cons o os ih =>
-    simp only [List.foldl_cons, Nat.zero_add]
-    by_cases hrc : o.rc = 0#32
-    · simp only [hrc, ↓reduceIte]
-      exact ih init
-    · simp only [hrc, ↓reduceIte]
-      rw [ih (init + List.count addr o.childFields), ih (List.count addr o.childFields)]
-      omega
-theorem bn_nonPersistRefs_cons (o : LcnfObj) (os : List LcnfObj)
-    (addr : BitVec 64) :
-    nonPersistRefs (o :: os) addr =
-      (if o.rc = 0#32 then 0 else List.count addr o.childFields) +
-        nonPersistRefs os addr := by
-  unfold nonPersistRefs
-  simp only [List.foldl_cons, Nat.zero_add]
-  by_cases hrc : o.rc = 0#32
-  · simp [hrc]
-  · simp only [hrc, ↓reduceIte]
-    exact bn_nonPersistRefs_foldl_add os addr _
-theorem mpz_childFields_nil {o : LcnfObj} (htag : o.tag = mpzTag) :
+private theorem mpz_childFields_nil {o : LcnfObj} (htag : o.tag = mpzTag) :
     o.childFields = [] := by
   simp [LcnfObj.childFields, htag, mpzTag, closureTag, arrayTag]
-theorem nonPersistRefs_eq_zero_of_not_child (objs : List LcnfObj) (addr : BitVec 64)
+private theorem nonPersistRefs_eq_zero_of_not_child (objs : List LcnfObj) (addr : BitVec 64)
     (hnone : ∀ o ∈ objs, addr ∉ o.childFields) :
     nonPersistRefs objs addr = 0 := by
   induction objs with
   | nil => rfl
   | cons o os ih =>
-    rw [bn_nonPersistRefs_cons, ih (fun x hx => hnone x (List.mem_cons_of_mem _ hx))]
+    rw [nonPersistRefs_cons, ih (fun x hx => hnone x (List.mem_cons_of_mem _ hx))]
     have hcnt : List.count addr o.childFields = 0 :=
       List.count_eq_zero.mpr (hnone o List.mem_cons_self)
     split <;> simp [hcnt]
-theorem nonPersistRefs_eq_zero_of_fresh {objs : List LcnfObj} {addr : BitVec 64}
+private theorem nonPersistRefs_eq_zero_of_fresh {objs : List LcnfObj} {addr : BitVec 64}
     (halign : addr &&& 1#64 = 0#64) (hcl : lcnfHeapClosed objs)
     (hfresh : addr ∉ objs.map LcnfObj.addr) :
     nonPersistRefs objs addr = 0 := by
@@ -238,10 +201,10 @@ theorem rcSound_cons_mpz {root : BitVec 64} {objs : List LcnfObj}
       exact ⟨q, List.mem_cons_of_mem _ hq, hqa, hqrc⟩
   · intro y hy hypos
     rcases List.mem_cons.mp hy with rfl | hy'
-    · rw [bn_nonPersistRefs_cons, mpz_childFields_nil htag,
+    · rw [nonPersistRefs_cons, mpz_childFields_nil htag,
         nonPersistRefs_eq_zero_of_fresh halign hcl hfresh]
       simp [hrc, hne]
-    · rw [bn_nonPersistRefs_cons, mpz_childFields_nil htag]
+    · rw [nonPersistRefs_cons, mpz_childFields_nil htag]
       have hcnt : List.count y.addr ([] : List (BitVec 64)) = 0 := by simp
       simp only [hcnt]
       split
@@ -257,7 +220,7 @@ theorem rcSound_singleton_mpz {newObj : LcnfObj}
     · cases hp'
   · intro y hy _
     rcases List.mem_cons.mp hy with rfl | hy'
-    · rw [bn_nonPersistRefs_cons, mpz_childFields_nil htag]
+    · rw [nonPersistRefs_cons, mpz_childFields_nil htag]
       simp [hrc, nonPersistRefs]
     · cases hy'
 private theorem lcnfObj_eq_of_fields {a b : LcnfObj}

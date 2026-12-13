@@ -363,12 +363,12 @@ public theorem cpc_is_false_node_wp (Γ : Env)
           · have htrue : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = true := by
               dsimp only [Arg.val] at hopEq ha0Eq
               simp only [Bool.and_eq_true, beq_iff_eq]
-              exact ⟨⟨of_decide_eq_true hopEq, of_decide_eq_true ha0Eq⟩, by bv_omega⟩
+              exact ⟨⟨of_decide_eq_true hopEq, of_decide_eq_true ha0Eq⟩, by wnf_omega⟩
             simpa [nr, htrue] using hQ
           · have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false :=
             by
               simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-              exact Or.inr (by bv_omega)
+              exact Or.inr (by wnf_omega)
             simpa [nr, hfalse] using hQ
         · c0_hfast_nobound
           have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by

@@ -111,7 +111,7 @@ public theorem blast_so_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVH
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
     (array (t := i32) hdr.slice_off_ptr sliceOffs ⋆
       blastSoRestAt hp cfg hdr progPtr progBytes atomBases aigWords htSlots litsPool R) m := by
-  rw [hso]; rw [bvBlastMemAt_so_focus] at hm; unfold blastSoRestAt; fperm hm
+  rw [hso]; rw [bvBlastMemAt_so_focus] at hm; fperm [blastSoRestAt] hm
 
 public theorem blast_so_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -122,7 +122,7 @@ public theorem blast_so_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : B
       blastSoRestAt hp cfg hdr progPtr progBytes atomBases aigWords htSlots litsPool R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [bvBlastMemAt_so_focus]; rw [hso] at hm; unfold blastSoRestAt at hm; fperm hm
+  rw [bvBlastMemAt_so_focus]; rw [hso] at hm; fperm [blastSoRestAt] hm
 
 /-! ## 2. Pure AIG, BitVec & `BlastEvalInv` Helpers -/
 
@@ -420,8 +420,10 @@ public theorem parsed_node_var {bs : List UInt8} {vars : BinTree VarEntry} {cwor
         u32At bs (nodesOff (u32At bs 2) (u32At bs 4) + 5 * k + 1) := beq_iff_eq.mp hval
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     have hv := hp.vars_get _ ha
-    simp only [decodeNode, hop, opVar, nat_blt_eq_decide, nat_beq_eq_decide, hv, hw,
-      decide_true] at hdec
+    rw [hop] at hdec
+    dsimp only [decodeNode, opVar, Nat.blt, Nat.beq] at hdec
+    rw [hv, hw] at hdec
+    simp only [nat_beq_eq_decide, decide_true] at hdec
     injection hdec with heq
     subst heq
     exact ⟨ha, hw, hget⟩
@@ -464,7 +466,9 @@ public theorem parsed_node_const {bs : List UInt8} {vars : BinTree VarEntry}
     ((u32At bs (nodesOff (u32At bs 2) (u32At bs 4) + 5 * k + 1) + 31) / 32) 0
     (fun m hm => by simpa [Nat.add_assoc] using hcw m hm)
   obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
-  simp only [decodeNode, hop, opConst, nat_blt_eq_decide, nat_beq_eq_decide, hrc] at hdec
+  rw [hop] at hdec
+  dsimp only [decodeNode, opConst, Nat.blt, Nat.beq] at hdec
+  rw [hrc] at hdec; dsimp only at hdec
   injection hdec with heq
   subst heq
   refine ⟨hbound, val, hrc, fun j hj => ?_, hget⟩
@@ -504,8 +508,8 @@ public theorem parsed_node_not {bs : List UInt8} {vars : BinTree VarEntry} {cwor
     subst hweq
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hw_eq, ha_eq, hb_eq, hc_eq, hop] at hdec
-    simp only [decodeNode, mkBvUn, opNot, nat_blt_eq_decide, nat_beq_eq_decide,
-      hga, ↓reduceDIte] at hdec
+    dsimp only [decodeNode, mkBvUn, opNot, Nat.blt, Nat.beq] at hdec
+    rw [hga] at hdec; simp only [↓reduceDIte] at hdec
     injection hdec with heq
     subst heq
     subst hw_eq ha_eq
@@ -546,7 +550,8 @@ public theorem parsed_node_getlsbd {bs : List UInt8} {vars : BinTree VarEntry}
     obtain ⟨ea, rfl⟩ := hbva hval
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opGetLsbD, nat_blt_eq_decide, nat_beq_eq_decide, hga] at hdec
+    dsimp only [decodeNode, opGetLsbD, Nat.blt, Nat.beq] at hdec
+    rw [hga] at hdec; dsimp only at hdec
     injection hdec with heq
     subst heq
     subst ha_eq hb_eq
@@ -598,8 +603,8 @@ public theorem parsed_node_eq {bs : List UInt8} {vars : BinTree VarEntry} {cword
     subst hweq
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, mkPredBin, opEq, nat_blt_eq_decide, nat_beq_eq_decide,
-      hga, hgb, ↓reduceDIte] at hdec
+    dsimp only [decodeNode, mkPredBin, opEq, Nat.blt, Nat.beq] at hdec
+    rw [hga, hgb] at hdec; simp only [↓reduceDIte] at hdec
     injection hdec with heq
     subst heq
     subst ha_eq hb_eq hewa_eq
@@ -890,7 +895,7 @@ public structure ProgRo (m : Mem 64) (p : BitVec 64) (bs : List UInt8) : Prop wh
 public theorem mk_progRo {progPtr : BitVec 64} {progBytes : List UInt8} {hdr : BVHdrState}
     {Mid R : Mem 64 → Prop} {m : Mem 64} (hpp : hdr.prog_ptr = progPtr)
     (hm : (bytes progPtr progBytes ⋆ Mid ⋆ R) m) : ProgRo m hdr.prog_ptr progBytes :=
-  ⟨by rw [hpp]; exact ⟨Mid ⋆ R, (by fperm hm)⟩⟩
+  ⟨by rw [hpp]; fperm hm⟩
 
 public theorem blast_hdr_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -899,19 +904,8 @@ public theorem blast_hdr_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr
     (hm : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :
     ∃ F : Mem 64 → Prop, (bvHdrMem hp hdr ⋆ F) m ∧
       ((bvHdrMem hp hdr ⋆ F) m →
-        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) := by
-  refine ⟨bytes progPtr progBytes ⋆ array (t := i32) (cfg.work_base + 128) ab ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-      (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-    array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) so ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-      (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-    array64 cfg.aig_ptr aw ⋆ array (t := i32) cfg.ht_ptr ht ⋆
-    array (t := i32) cfg.lits_ptr lp ⋆
-    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun hm' => ?_⟩
-  · unfold bvBlastMemAt at hm; fperm hm
-  · unfold bvBlastMemAt; fperm hm'
+        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :=
+  ⟨_, by fperm [bvBlastMemAt] hm, fun hm' => by fperm [bvBlastMemAt] hm'⟩
 
 public theorem blast_so_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -932,18 +926,9 @@ public theorem blast_hdr_so_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     (hm : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :
     ∃ F : Mem 64 → Prop, (bvHdrMem hp hdr ⋆ array (t := i32) soPtr so ⋆ F) m ∧
       ∀ so' m', (bvHdrMem hp hdr ⋆ array (t := i32) soPtr so' ⋆ F) m' →
-        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so' aw ht lp ⋆ R) m' := by
-  refine ⟨bytes progPtr progBytes ⋆ array (t := i32) (cfg.work_base + 128) ab ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-      (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-      (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-    array64 cfg.aig_ptr aw ⋆ array (t := i32) cfg.ht_ptr ht ⋆
-    array (t := i32) cfg.lits_ptr lp ⋆
-    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun _ _ hm' => ?_⟩
-  · rw [hso]; unfold bvBlastMemAt at hm; fperm hm
-  · rw [hso] at hm'; unfold bvBlastMemAt; fperm hm'
+        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so' aw ht lp ⋆ R) m' :=
+  ⟨_, by rw [hso]; fperm [bvBlastMemAt] hm,
+   fun _ _ hm' => by rw [hso] at hm'; fperm [bvBlastMemAt] hm'⟩
 
 public theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hRead : Γ.Has "bv_read_u32" Spec.Validate.bvReadU32Spec) {p : BitVec 64}

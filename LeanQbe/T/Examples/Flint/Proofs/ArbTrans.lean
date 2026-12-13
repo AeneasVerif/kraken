@@ -1943,6 +1943,7 @@ public section
 
 /-! ## 2. `arb_exp_wp` (`41`) -/
 
+set_option maxHeartbeats 400000 in
 theorem arb_exp_wp (Γ : Env)
     (hFin : Γ.Has "arb_is_finite" arbIsFiniteFullSpec)
     (hIndet : Γ.Has "arb_indeterminate" arbIndeterminateSpec)

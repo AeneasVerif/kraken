@@ -80,7 +80,7 @@ private theorem bn_add_exit {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     fun hLenLe hTakeEq =>
       hQ (outXs'.set nmax vEnd) mPost (by simpa using hlenOut')
         (by rw [List.length_set, hlenOut'] at hLenLe; exact hLenLe)
-        hTakeEq (sep_unpick3_4 (by simpa [sep_assoc] using hmPost))
+        hTakeEq (by fperm hmPost)
 
 /-- WP soundness proof for `bn_add` against `bnAddSpec`. -/
 public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
@@ -88,9 +88,8 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   intro ⟨a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hna, hnb, hnout, hnmaxLt, hm, hQ⟩
   have haLenMax : aXs.length ≤ 2 ^ 61 := by
     rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hbLenMax : bXs.length ≤ 2 ^ 61 := by
-    rw [sep_comm (array64 a aXs), sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick3_4 hm)
+  have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_add_body
   let nmin := min na.toNat nb.toNat
   let nmax := max na.toNat nb.toNat
@@ -124,7 +123,7 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
       (fun J hJ => by
         rw [wp_jump]
         exact hJ (false, 0#64, ()) m ⟨0, outXs, Nat.zero_le _, rfl, rfl, rfl,
-          by simp, sep_pick3_4 hm⟩)
+          by simp, by fperm hm⟩)
       ?_
     rintro J ⟨carry, iBv, ⟨⟩⟩ mL ⟨iNat, outXs', hiLe, hiDvd, hiEq, hlenOut', hSumInv, hmL⟩ hRec
     dsimp only at hiEq; subst hiEq

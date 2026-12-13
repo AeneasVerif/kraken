@@ -14,8 +14,11 @@ import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
 import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapOpsProofs
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -59,13 +62,13 @@ open LeanQbe.T.Std.Alloc.Proofs.AllocCert
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
+open LeanQbe.T.Std.Containers.Proofs.ExecKit (allFns_wf_of_forall region_to_bytes_frame)
+open LeanQbe.T.FC
 
 /-! ## 1. Segment Certificates & Closed 35-Fn `ModuleOk` -/
 
-public section
-
 /-- Segment certificate for the `8` `C0MultiHeap` functions over `Spec.Slab.allocSpecs`. -/
-theorem c0MheapSegCert : SegCert Spec.Slab.allocSpecs c0_mheap_fns mheapSpecs := by
+private theorem c0MheapSegCert : SegCert Spec.Slab.allocSpecs c0_mheap_fns mheapSpecs := by
   intro Γ hAlloc hOwn
   have hHeapInit := has_c0_heap_init hAlloc.left
   have hMalloc := has_c0_malloc hAlloc.right
@@ -90,6 +93,8 @@ theorem c0MheapSegCert : SegCert Spec.Slab.allocSpecs c0_mheap_fns mheapSpecs :=
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_mheap_realloc_wp Γ hFind hMheapMalloc hMheapFree hUsable
       hRealloc hCopy hFree⟩
 
+public section
+
 /-- Closed segment certificate for `c0MultiHeapMod` (`35` functions, `deps = []`). -/
 theorem c0MultiHeapCert : SegCert [] c0MultiHeapMod.fns multiHeapSpecs := by
   intro Γ _hDeps hOwn
@@ -109,29 +114,13 @@ theorem c0MultiHeapEnv_sat : c0MultiHeapEnv.Sat multiHeapSpecs :=
 /-- Every function in `c0MultiHeapMod` is well-formed. -/
 theorem c0MultiHeapMod_allFns_wf : AllFns Fn.Wf c0MultiHeapMod.fns := by
   rw [c0MultiHeapMod_fns]
-  refine AllFns.append c0AllocMod_allFns_wf ?_
-  have hmem : ∀ f ∈ c0_mheap_fns, f.Wf := fun f hf =>
-    c0MultiHeapMod_wf f (by rw [c0MultiHeapMod_fns]; exact List.mem_append_right _ hf)
-  dsimp only [AllFns, c0_mheap_fns] at hmem ⊢
-  exact ⟨hmem _ List.mem_cons_self,
-    hmem _ (List.mem_cons_of_mem _ List.mem_cons_self),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self))),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self)))),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))))),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ List.mem_cons_self)))))),
-    hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ List.mem_cons_self))))))),
-    trivial⟩
+  exact AllFns.append c0AllocMod_allFns_wf
+    (allFns_wf_of_forall fun f hf =>
+      c0MultiHeapMod_wf f (by rw [c0MultiHeapMod_fns]; exact List.mem_append_right _ hf))
 
 /-- Table implementation witness for `c0MultiHeapMod` under `c0MultiHeapEnv`. -/
-theorem c0MultiHeapMod_tableImpl : TableImpl c0MultiHeapEnv c0MultiHeapMod.fns multiHeapSpecs :=
+private theorem c0MultiHeapMod_tableImpl :
+    TableImpl c0MultiHeapEnv c0MultiHeapMod.fns multiHeapSpecs :=
   c0MultiHeapCert c0MultiHeapEnv (Env.Sat.nil c0MultiHeapEnv) c0MultiHeapEnv_sat
 
 /-- Whole-module soundness proof for `c0MultiHeapMod` (`35` fns) under `c0MultiHeapEnv`. -/
@@ -233,7 +222,7 @@ theorem c0_mheap_realloc_sound :
       (has_c0_mheap_realloc c0MultiHeapEnv_mheap_sat xs m Q X h)
 
 /-- When `multiLive regs = AllocMap.empty`, every individual region is empty. -/
-theorem multiLive_eq_empty_imp :
+private theorem multiLive_eq_empty_imp :
     ∀ {regs : List RegionEntry}, multiLive regs = AllocMap.empty →
       ∀ r ∈ regs, r.live = AllocMap.empty
   | [], _, _, h => nomatch h
@@ -266,97 +255,7 @@ theorem MultiHeapInv.destroy_of_empty {mh : BitVec 64} {regs : List RegionEntry}
 
 end
 
-/-! ## 3. Non-OOM on Empty Region & Raw Memory Setup Helpers -/
-
-/-- Any non-degenerate empty `C0Heap` region (`0 < calcNumPages base cap`) cannot OOM on small
-allocations (`sz ≤ 2048`). -/
-private theorem not_mayOom_small_of_empty {h poolBase : BitVec 64} {poolCap sz : Nat}
-    (hsz : sz ≤ 2048) (hnp_pos : 0 < calcNumPages poolBase poolCap) :
-    ¬MayOom h poolBase poolCap AllocMap.empty sz := by
-  rintro ⟨st, hawf, hlive_eq, hcond⟩
-  rw [ite_eq_left hsz] at hcond
-  have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
-  have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hnp : st.numPages = calcNumPages poolBase poolCap := hlay.2.2.2.2.2.2.2.1
-  obtain ⟨j, _, hj_lt, hj_ne, _⟩ := (hwf.2.2.1 0 (by omega)).elim False.elim id
-  have hst_le : (st.pages.getD j default).state.toNat ≤ 3 := (hbm.1 j hj_lt).1
-  have hcases : (st.pages.getD j default).state = pageInterior ∨
-      (st.pages.getD j default).state = pageFree ∨
-      (st.pages.getD j default).state = pageLarge ∨
-      (st.pages.getD j default).state = pageSlab := by
-    unfold pageInterior pageFree pageLarge pageSlab
-    have hc : (st.pages.getD j default).state.toNat = 0 ∨
-        (st.pages.getD j default).state.toNat = 1 ∨
-        (st.pages.getD j default).state.toNat = 2 ∨
-        (st.pages.getD j default).state.toNat = 3 := by omega
-    rcases hc with h | h | h | h
-    · left; exact BitVec.eq_of_toNat_eq h
-    · right; left; exact BitVec.eq_of_toNat_eq h
-    · right; right; left; exact BitVec.eq_of_toNat_eq h
-    · right; right; right; exact BitVec.eq_of_toNat_eq h
-  rcases hcases with hint | hfr | hlg | hsl
-  · exact hj_ne hint
-  · have hpos : 0 < 1 <<< (st.pages.getD j default).sc_or_ord.toNat := by
-      rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-    have hge : 1 <<< (st.pages.getD j default).sc_or_ord.toNat ≤ freePagesCount st.pages := by
-      have haux : ∀ (l : List C0PageMeta) (k : Nat), k < l.length →
-          (l.getD k default).state = pageFree →
-          1 <<< (l.getD k default).sc_or_ord.toNat ≤ freePagesCount l := by
-        intro l
-        induction l with
-        | nil => intro k hk; simp at hk
-        | cons x l ih =>
-          intro k hk hfk
-          unfold freePagesCount
-          simp only [List.map_cons, List.sum_cons]
-          cases k with
-          | zero =>
-            simp only [List.getD_cons_zero] at hfk ⊢
-            rw [ite_eq_left hfk]; omega
-          | succ k' =>
-            simp only [List.length_cons, Nat.add_lt_add_iff_right] at hk
-            simp only [List.getD_cons_succ] at hfk ⊢
-            have := ih k' hk hfk
-            unfold freePagesCount at this; omega
-      exact haux st.pages j hj_lt hfr
-    have := hwf.2.2.2.2; omega
-  · have hpa := layoutWf_pageAddr_toNat hlay (by omega : j ≤ st.numPages)
-    have hde := layoutWf_dataEnd_toNat hlay
-    have hlive_j : st.liveAt (st.pageAddr j) =
-        some ((st.pages.getD j default).run_pages.toNat * Spec.pageSize) := by
-      unfold HeapState.liveAt
-      rw [ite_eq_left (by rw [hpa, hde]; unfold Spec.pageSize; omega)]; dsimp only
-      have hoff : (st.pageAddr j).toNat - st.dataBase.toNat = j * 4096 := by
-        rw [hpa]; unfold Spec.pageSize; omega
-      have hidx : ((st.pageAddr j).toNat - st.dataBase.toNat) >>> pageShift = j := by
-        rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
-      have hpo : ((st.pageAddr j).toNat - st.dataBase.toNat) &&& pageMask = 0 := by
-        rw [hoff]; unfold pageMask
-        have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
-        rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
-      rw [hidx, hpo, List.getElem?_eq_getElem hj_lt, ← getD_eq_getElem_pm st.pages hj_lt]
-      dsimp only; rw [ite_eq_left ⟨hlg, rfl⟩]
-    rw [hlive_eq] at hlive_j; simp [AllocMap.empty] at hlive_j
-  · rcases (hbm.1 j hj_lt).2.2.2 hsl with ⟨hsc, _, ⟨s, hs_lt, hs_f⟩, _⟩
-    let sc := (st.pages.getD j default).sc_or_ord.toNat
-    let q := st.pageAddr j + BitVec.ofNat 64 (s * slabStride sc)
-    have hlive_q : st.liveAt q = some (slabStride sc) := by
-      rw [liveAt_at_slabSlot hlay (by omega) hsc hs_lt hsl rfl]
-      unfold C0PageMeta.isSlotFree; rw [hs_f]; rfl
-    rw [hlive_eq] at hlive_q; simp [AllocMap.empty] at hlive_q
-
-private theorem region_to_array64 :
-    ∀ (n : Nat) (p : BitVec 64), 8 * n ≤ 2 ^ 64 →
-      ∀ m, region p (8 * n) m → ∃ xs : List (BitVec 64), xs.length = n ∧ array64 p xs m
-  | 0, _, _, _, hm => by rw [region_zero] at hm; exact ⟨[], rfl, hm⟩
-  | n + 1, p, hfit, m, hm => by
-      have hsplit : region p (8 * (n + 1)) = (region p 8 ⋆ region (p + 8#64) (8 * n)) :=
-        (region_merge_eq (by omega) hfit).symm
-      rw [hsplit] at hm
-      rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hm1, hm2⟩
-      obtain ⟨w, hw⟩ := region_to_cell_bits (b := 8) hm1
-      obtain ⟨xs, hlen, hxs⟩ := region_to_array64 n (p + 8#64) (by omega) m2 hm2
-      exact ⟨w :: xs, by simp [hlen], sep_iff.mpr ⟨m1, m2, hu, hd, hw, hxs⟩⟩
+/-! ## 3. Raw Memory Setup Helpers -/
 
 private theorem region_to_mheapSlot (mh : BitVec 64) {m : Mem 64}
     (hm : region mh 1552 m) : mheapSlot mh m := by
@@ -381,9 +280,9 @@ private theorem region_to_mheapSlot (mh : BitVec 64) {m : Mem 64}
   rcases sep_iff.mp hm45 with ⟨m4, m5, hu4, hd4, hm4, hm5⟩
   obtain ⟨nr, hnr⟩ := region_to_cell_bits (b := 8) hm1
   obtain ⟨act, hact⟩ := region_to_cell_bits (b := 8) hm2
-  obtain ⟨hs, hhs, hmh⟩ := region_to_array64 64 (mh + 16#64) (by decide) m3 hm3
-  obtain ⟨bs, hbs, hmb⟩ := region_to_array64 64 (mh + 528#64) (by decide) m4 hm4
-  obtain ⟨es, hes, hme⟩ := region_to_array64 64 (mh + 1040#64) (by decide) m5 hm5
+  obtain ⟨hs, hhs, hmh⟩ := LeanQbe.T.region_to_array64 64 (by decide) hm3
+  obtain ⟨bs, hbs, hmb⟩ := LeanQbe.T.region_to_array64 64 (by decide) hm4
+  obtain ⟨es, hes, hme⟩ := LeanQbe.T.region_to_array64 64 (by decide) hm5
   refine ⟨nr, act, hs, bs, es, hhs, hbs, hes, ?_⟩
   have hall : (cell64 mh nr ⋆ (cell64 (mh + 8#64) act ⋆
       (array64 (mh + 16#64) hs ⋆ (array64 (mh + 528#64) bs ⋆ array64 (mh + 1040#64) es)))) m :=
@@ -391,7 +290,7 @@ private theorem region_to_mheapSlot (mh : BitVec 64) {m : Mem 64}
       sep_iff.mpr ⟨m2, m345, hu2, hd2, hact,
         sep_iff.mpr ⟨m3, m45, hu3, hd3, hmh,
           sep_iff.mpr ⟨m4, m5, hu4, hd4, hmb, hme⟩⟩⟩⟩
-  exact sep_cast hall (by ac_rfl)
+  fperm hall
 
 private def nvSlabMem (len : Nat) : Mem 64 :=
   (List.replicate len (0 : UInt8)).At 0#64
@@ -475,22 +374,18 @@ theorem nv_mheap_multi_region_growth :
     region (0x0800#64 + BitVec.ofNat 64 1552) 61936 ⋆
     region (0x10000#64 + BitVec.ofNat 64 33500) 32036 ⋆
     region (0x20000#64 + BitVec.ofNat 64 33500) 32036
-  have hA0 : (region 0x0800#64 1552 ⋆
-      (region 0x10000#64 33500 ⋆ region 0x20000#64 33500 ⋆ Rslack)) (nvSlabMem 0x30000) :=
-    sep_cast h0 (by dsimp only [Rslack]; ac_rfl)
   have hm0 : (mheapSlot 0x0800#64 ⋆
-      (region 0x10000#64 33500 ⋆ region 0x20000#64 33500 ⋆ Rslack)) (nvSlabMem 0x30000) :=
-    sep_mono (P' := mheapSlot 0x0800#64) (fun _ => region_to_mheapSlot 0x0800#64) hA0
+      (region 0x10000#64 33500 ⋆ region 0x20000#64 33500 ⋆ Rslack)) (nvSlabMem 0x30000) := by
+    dsimp only [Rslack]; sep_frame h0; exact fun _ => region_to_mheapSlot 0x0800#64
   -- Step 1: `c0_mheap_init(0x0800)`
   apply c0_mheap_init_sound
   refine ⟨region 0x10000#64 33500 ⋆ region 0x20000#64 33500 ⋆ Rslack, hm0, fun m1 hm1 => ?_⟩
   -- Step 2: `c0_mheap_add_region(0x0800, 0x10000, 33500)`
   have hpad1 : initPad 0x10000#64 = 0 := by decide
-  have hnp1 : calcNumPages 0x10000#64 33500 = 8 := by decide
   have hcap33500 : (33500#64 : BitVec 64).toNat = 33500 := rfl
   apply c0_mheap_add_region_sound
   refine ⟨[], AllocMap.empty, region 0x20000#64 33500 ⋆ Rslack,
-    by rw [hcap33500]; exact sep_cast hm1 (by ac_rfl), fun ok1 m2 hres1 => ?_⟩
+    by rw [hcap33500]; fperm hm1, fun ok1 m2 hres1 => ?_⟩
   rcases hres1 with ⟨_, hbad1, _⟩ | ⟨rfl, _, _, _, _, _, hm2⟩
   · exfalso
     rcases hbad1 with h1 | h2 | h3 | h4 | ⟨_, hm, _⟩
@@ -510,19 +405,16 @@ theorem nv_mheap_multi_region_growth :
   refine ⟨[r0], AllocMap.empty, region 0x20000#64 33500 ⋆ Rslack, hm2, fun p1 m3 hres2 => ?_⟩
   rcases hres2 with ⟨_, hoom1, _⟩ |
       ⟨regs1, cap1, hgeom1, hp1_ne, hp1_al, _, hcap1_ac, _, _, _, _, hm3⟩
-  · exfalso
-    have h0_oom := hoom1 r0 List.mem_cons_self
-    exact not_mayOom_small_of_empty (by decide) (by dsimp only [r0]; rw [hnp1]; decide) h0_oom
+  · exact False.elim (not_mayOom_small_empty (by decide) (hoom1 r0 List.mem_cons_self))
   have hcap1_val : cap1 = 48 := hcap1_ac.trans (by decide)
   subst hcap1_val
   let L1 : AllocMap := AllocMap.empty.insert p1 48
   refine ⟨hp1_ne, hp1_al, ?_⟩
   -- Step 4: `c0_mheap_add_region(0x0800, 0x20000, 33500)` (disjoint from `[0x10000, +33500)`)
   have hpad2 : initPad 0x20000#64 = 0 := by decide
-  have hnp2 : calcNumPages 0x20000#64 33500 = 8 := by decide
   apply c0_mheap_add_region_sound
   refine ⟨regs1, L1, region p1 48 ⋆ Rslack,
-    by rw [hcap33500]; exact sep_cast hm3 (by ac_rfl), fun ok2 m4 hres3 => ?_⟩
+    by rw [hcap33500]; fperm hm3, fun ok2 m4 hres3 => ?_⟩
   rcases hres3 with ⟨_, hbad2, _⟩ | ⟨rfl, _, _, _, _, _, hm4⟩
   · exfalso
     rcases hbad2 with h1 | h2 | h3 | h4 | ⟨r, hr_mem, hnot_disj⟩
@@ -547,26 +439,18 @@ theorem nv_mheap_multi_region_growth :
       live := AllocMap.empty }
   refine ⟨rfl, ?_⟩
   -- Step 5: `c0_mheap_realloc(0x0800, p1, 256)` -> guaranteed non-OOM since `r1 ∈ regs1 ++ [r1]`!
-  have hm4_r : (region p1 48 ⋆ (MultiHeapInv 0x0800#64 (regs1 ++ [r1]) L1 ⋆ Rslack)) m4 :=
-    sep_cast hm4 (by dsimp only [r1]; ac_rfl)
-  have hm4_bs :
-      ((fun m => ∃ bs, bs.length = 48 ∧ bytes p1 bs m) ⋆
-        (MultiHeapInv 0x0800#64 (regs1 ++ [r1]) L1 ⋆ Rslack)) m4 :=
-    sep_mono (P' := fun m => ∃ bs, bs.length = 48 ∧ bytes p1 bs m)
-      (fun _ ⟨bs, hl, hf⟩ => ⟨bs, hl, hf.symm⟩) hm4_r
-  rcases sep_ex_l.mp hm4_bs with ⟨bs1, hm4_b0⟩
-  rcases sep_pure_l.mp hm4_b0 with ⟨hbs1_len, hm4_b⟩
+  have hm4_r : (region p1 48 ⋆ (MultiHeapInv 0x0800#64 (regs1 ++ [r1]) L1 ⋆ Rslack)) m4 := by
+    dsimp only [r1]; fperm hm4
+  obtain ⟨bs1, hbs1_len, hm4_b⟩ := region_to_bytes_frame hm4_r
   apply c0_mheap_realloc_sound
   dsimp only [c0MheapReallocSpec]; rw [ite_eq_right hp1_ne]
   refine ⟨regs1 ++ [r1], L1, Rslack, 48, bs1, by simp [L1], hbs1_len,
-    sep_cast hm4_b (by ac_rfl), ?_⟩
+    by fperm hm4_b, ?_⟩
   rw [ite_eq_right (by decide : (256#64 : BitVec 64) ≠ 0#64)]
   intro p2 m5 hres4
   rcases hres4 with ⟨_, hoom2, _⟩ |
       ⟨regs2, cap2, bs2, hgeom2, hp2_ne, hp2_al, h256_le, _, _, _, _, _, hbs2_len, _, hm5⟩
-  · exfalso
-    have h1_oom := hoom2 r1 (by simp)
-    exact not_mayOom_small_of_empty (by decide) (by dsimp only [r1]; rw [hnp2]; decide) h1_oom
+  · exact False.elim (not_mayOom_small_empty (by decide) (hoom2 r1 (by simp)))
   have hL1_erase : L1.erase p1 = AllocMap.empty := by
     funext q; by_cases hqp : q = p1
     · subst hqp; simp [AllocMap.empty]
@@ -576,17 +460,13 @@ theorem nv_mheap_multi_region_growth :
   refine ⟨hp2_ne, hp2_al, ?_⟩
   -- Step 6: `c0_mheap_usable_size(0x0800, p2)`
   apply c0_mheap_usable_size_sound
-  refine ⟨regs2, L2, bytes p2 bs2 ⋆ Rslack, sep_cast hm5 (by ac_rfl), fun u hu => ?_⟩
+  refine ⟨regs2, L2, bytes p2 bs2 ⋆ Rslack, by fperm hm5, fun u hu => ?_⟩
   rw [ite_eq_right hp2_ne, show L2 p2 = some cap2 by simp [L2]] at hu
   dsimp only [Option.getD] at hu
   refine ⟨by rw [hu]; exact h256_le, ?_⟩
   -- Step 7: `c0_mheap_try_free(0x0800, p2)` -> `rc1 = freeOk`, `live = empty`
   have hm5_reg2 : (MultiHeapInv 0x0800#64 regs2 L2 ⋆ region p2 cap2 ⋆ Rslack) m5 := by
-    have hA : (bytes p2 bs2 ⋆ (MultiHeapInv 0x0800#64 regs2 L2 ⋆ Rslack)) m5 :=
-      sep_cast hm5 (by ac_rfl)
-    have hB : (region p2 cap2 ⋆ (MultiHeapInv 0x0800#64 regs2 L2 ⋆ Rslack)) m5 :=
-      sep_mono (P' := region p2 cap2) (fun _ hx => by rw [← hbs2_len]; exact bytes_to_region hx) hA
-    exact sep_cast hB (by ac_rfl)
+    sep_frame hm5; exact fun _ hx => hbs2_len ▸ bytes_to_region hx
   apply c0_mheap_try_free_sound
   refine ⟨regs2, L2, Rslack, ?_⟩
   rw [ite_eq_right hp2_ne, show L2 p2 = some cap2 by simp [L2]]
@@ -608,7 +488,7 @@ theorem nv_mheap_multi_region_growth :
   have hm8_raw : ((mheapSlot 0x0800#64 ⋆ regionsRawMem regs3) ⋆ Rslack) m8 :=
     sep_mono (P' := mheapSlot 0x0800#64 ⋆ regionsRawMem regs3)
       (fun _ => MultiHeapInv.destroy_of_empty) hm8
-  exact ⟨regs3, Rslack, hlen3, hm8_raw⟩
+  exact ⟨regs3, Rslack, hlen3, by fperm hm8_raw⟩
 
 /-- Concrete base-0 (`poolBase = 0#64`, `FastInterp` address-0 safety) non-vacuity
 (`XPost := False`, `<= std3`):
@@ -642,18 +522,15 @@ theorem nv_mheap_base0_safety :
   let Rslack : Mem 64 → Prop :=
     region ((0#64 : BitVec 64) + BitVec.ofNat 64 33500) 32036 ⋆
     region (0x10000#64 + BitVec.ofNat 64 1552) 2544
-  have hA0 : (region 0x10000#64 1552 ⋆ (region 0#64 33500 ⋆ Rslack)) (nvSlabMem 0x11000) :=
-    sep_cast h0 (by dsimp only [Rslack]; ac_rfl)
-  have hm0 : (mheapSlot 0x10000#64 ⋆ (region 0#64 33500 ⋆ Rslack)) (nvSlabMem 0x11000) :=
-    sep_mono (P' := mheapSlot 0x10000#64) (fun _ => region_to_mheapSlot 0x10000#64) hA0
+  have hm0 : (mheapSlot 0x10000#64 ⋆ (region 0#64 33500 ⋆ Rslack)) (nvSlabMem 0x11000) := by
+    dsimp only [Rslack]; sep_frame h0; exact fun _ => region_to_mheapSlot 0x10000#64
   apply c0_mheap_init_sound
   refine ⟨region 0#64 33500 ⋆ Rslack, hm0, fun m1 hm1 => ?_⟩
   have hpad0 : initPad 0#64 = 16 := by decide
-  have hnp0 : calcNumPages 0#64 33500 = 8 := by decide
   have hcap33500 : (33500#64 : BitVec 64).toNat = 33500 := rfl
   apply c0_mheap_add_region_sound
   refine ⟨[], AllocMap.empty, Rslack,
-    by rw [hcap33500]; exact sep_cast hm1 (by ac_rfl), fun ok m2 hres1 => ?_⟩
+    by rw [hcap33500]; fperm hm1, fun ok m2 hres1 => ?_⟩
   rcases hres1 with ⟨_, hbad, _⟩ | ⟨rfl, _, _, _, _, _, hm2⟩
   · exfalso
     rcases hbad with h1 | h2 | h3 | h4 | ⟨_, hm, _⟩
@@ -671,9 +548,7 @@ theorem nv_mheap_base0_safety :
   apply c0_mheap_malloc_sound
   refine ⟨[r0], AllocMap.empty, Rslack, hm2, fun p m3 hres2 => ?_⟩
   rcases hres2 with ⟨_, hoom, _⟩ | ⟨regs1, cap1, hgeom1, hp_ne, hp_al, _, _, _, _, _, _, hm3⟩
-  · exfalso
-    exact not_mayOom_small_of_empty (by decide) (by dsimp only [r0]; rw [hnp0]; decide)
-      (hoom r0 List.mem_cons_self)
+  · exact False.elim (not_mayOom_small_empty (by decide) (hoom r0 List.mem_cons_self))
   let L1 : AllocMap := AllocMap.empty.insert p cap1
   refine ⟨hp_ne, hp_al, ?_⟩
   apply c0_mheap_free_sound
@@ -697,7 +572,7 @@ theorem nv_mheap_base0_safety :
         (fun _ => MultiHeapInv.destroy_of_empty) hm4
     dsimp only [regionsRawMem] at hm4_raw
     rw [hr2_b, hr2_c, sep_emp] at hm4_raw
-    exact ⟨Rslack, hm4_raw⟩
+    exact ⟨Rslack, by fperm hm4_raw⟩
   · simp at hlen2
 
 end

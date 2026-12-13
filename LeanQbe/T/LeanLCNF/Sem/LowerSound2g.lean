@@ -841,7 +841,7 @@ private theorem objTagNat_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPos
       have htagLt : σ.objs[idx].tag < 256 := hwf.2.2.2.2.2.1
       have hw8Eq : (BitVec.ofNat 8 σ.objs[idx].tag).setWidth 64 =
           BitVec.ofNat 64 σ.objs[idx].tag := by
-        bv_omega
+        open _root_.FC.Wnf in wnf_omega
       rw [hw8Eq] at ht64Ev
       refine boxSmall_wp hek3 ht64Ev ?_
       intro rArg ek4 ρ4 hek4 _ _ hrEv

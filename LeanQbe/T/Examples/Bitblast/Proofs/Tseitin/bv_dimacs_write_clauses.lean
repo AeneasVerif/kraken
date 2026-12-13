@@ -61,7 +61,7 @@ public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   apply wp_call_of_spec; apply hWriteLit
   try dsimp only [bvWriteLitSpec, vals, Arg.val, Prod.fst, Prod.snd]
   refine ⟨_, by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; c0_grind,
-    by framecalc using hm, fun m' hm' => ?_⟩
+    by fperm hm, fun m' hm' => ?_⟩
   try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
   apply hk m'; rw [hcur] at hm' ⊢; rw [ptr_add_ofNat]
   change (bytes base (pref ++ encodeDimacsLit (litToDimacs { toBitVec := lit })) ⋆
@@ -84,7 +84,7 @@ public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   rw [region_split (n1 := 2) (n2 := restLen) (by c0_grind)] at hm
   apply wp_call_of_spec; apply hWriteEnd
   try dsimp only [bvWriteClauseEndSpec, vals, Arg.val, Prod.fst, Prod.snd]
-  refine ⟨_, by c0_grind, by framecalc using hm, fun m' hm' => ?_⟩
+  refine ⟨_, by c0_grind, by fperm hm, fun m' hm' => ?_⟩
   try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
   apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
 

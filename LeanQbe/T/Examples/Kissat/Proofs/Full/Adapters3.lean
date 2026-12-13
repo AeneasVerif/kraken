@@ -74,12 +74,12 @@ open scoped LeanQbe.T.FC
 /-! ## 12. `Search` Adapters (`Proofs.Search.deps`) -/
 
 private theorem sep_prep_swp_in {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m) : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m :=
-  by fperm h
+    (h : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m) : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m := by
+  fperm h
 
 private theorem sep_prep_swp_out {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m) : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m :=
-  by fperm h
+    (h : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m) : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m := by
+  fperm h
 
 private theorem search_carve_m6 {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -88,8 +88,9 @@ private theorem search_carve_m6 {big sub : List ArrayFieldTag}
     (hm : ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h big vs ⋆
       swpSchedRegion h) ⋆ R) m) :
     ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h sub vs) ⋆
-      (ArrSet h (big.filter (· ∉ sub)) vs ⋆ (swpSchedRegion h ⋆ R))) m :=
-  sep_cast (arrSet_carve_mem hsub hbnd hsnd hp h vs (sep_prep_swp_in hm)) (by fperm)
+      (ArrSet h (big.filter (· ∉ sub)) vs ⋆ (swpSchedRegion h ⋆ R))) m := by
+  have hm0 := arrSet_carve_mem hsub hbnd hsnd hp h vs (by fperm hm)
+  fperm hm0
 
 private theorem search_merge_m6 {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -99,12 +100,9 @@ private theorem search_merge_m6 {big sub : List ArrayFieldTag}
       (ArrSet h (big.filter (· ∉ sub)) vs ⋆ (swpSchedRegion h ⋆ R))) m') :
     ((Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' big (patchArr sub vs' vs) ⋆
       swpSchedRegion h') ⋆ R) m' := by
-  have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' sub vs') ⋆
-      (ArrSet h (big.filter (· ∉ sub)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ (swpSchedRegion h ⋆ R)))) m' := sep_cast hm' (by fperm)
-  have hm2 := arrSet_merge_mem hsub hbnd hsnd hp (h := h) (h' := h') hcf hm1
+  have hm2 := arrSet_merge_mem hsub hbnd hsnd hp (h := h) (h' := h') hcf (by fperm hm')
   rw [← swpSchedRegion_cfgEq hcf] at hm2
-  exact sep_prep_swp_out hm2
+  fperm hm2
 
 private theorem search_carve_noext {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -115,7 +113,7 @@ private theorem search_carve_noext {big sub : List ArrayFieldTag}
     ((Eq (h.At hp) ⋆ ArrSet h sub vs) ⋆
       (ArrSet h (big.filter (· ∉ sub)) vs ⋆
         (array64 (hp - 2304#64) ext ⋆ (swpSchedRegion h ⋆ R)))) m :=
-  arrSet_carve_mem hsub hbnd hsnd hp h vs (sep_prep_swp_in hm)
+  arrSet_carve_mem hsub hbnd hsnd hp h vs (by fperm hm)
 
 private theorem search_merge_noext {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -128,7 +126,7 @@ private theorem search_merge_noext {big sub : List ArrayFieldTag}
       swpSchedRegion h') ⋆ R) m' := by
   have hm2 := arrSet_merge_mem hsub hbnd hsnd hp (h := h) (h' := h') hcf hm'
   rw [← swpSchedRegion_cfgEq hcf] at hm2
-  exact sep_prep_swp_out hm2
+  fperm hm2
 
 private theorem searchM6CapBounds {h : Spec.FullHdr} (hb : Spec.Search.SearchHdrBounds h) :
     Spec.Dense.DenseM6CapBounds h := ⟨hb.delayed_cap_lt, hb.scratch_cap_lt⟩
@@ -405,15 +403,16 @@ public theorem search_setWatermark_le :
       simp only [Bool.false_eq_true, ↓reduceIte, Spec.Config.m6ExtBytes, Spec.Config.m6SwitchedOff]
       rw [show Eq (Spec.FullHdr.At h hp) = bytes hp h.toBytes from rfl,
         bytes_slice hp h.toBytes 560 8 (by omega) (by omega), hsl] at hm
-      dsimp only [R1]; framecalc
+      dsimp only [R1]; fperm [cell64, cell, bytes] hm
     · intro ext' m' hinit' _ _ hm'
       unfold Spec.Config.wmMem at hm'
       simp only [Bool.false_eq_true, ↓reduceIte, Spec.Config.m6ExtBytes,
         Spec.Config.m6SwitchedOff] at hm'
-      dsimp only [R1] at hm'; refine hQ h ext' m' ⟨hm6.cfg, hinit'.1⟩ rfl rfl rfl ?_
+      dsimp only [R1] at hm'
+      refine hQ h ext' m' ⟨hm6.cfg, hinit'.1⟩ rfl rfl rfl ?_
       rw [show Eq (Spec.FullHdr.At h hp) = bytes hp h.toBytes from rfl,
         bytes_slice hp h.toBytes 560 8 (by omega) (by omega), hsl]
-      framecalc
+      fperm [cell64, cell, bytes] hm'
   · simp only [ite_eq_right hk]; exact hQ h ext m hm6 rfl rfl rfl hm
 
 public theorem search_restarting_le :
@@ -493,13 +492,11 @@ public theorem search_reorder_le :
   have hsub : Spec.Reorder.reorderArrs ⊆ Spec.Search.searchArrs := by decide
   have hrnd : Spec.Reorder.reorderArrs.Nodup := by decide
   have hm0 := search_carve_noext (R := R) Spec.Search.searchArrs_nodup hrnd hsub hp h ext vs hm
-  refine ⟨h, vs, _, searchReorderOk hsb.dense hlen, by unfold Spec.Reorder.ReorderMem; exact hm0,
-    ?_⟩
+  refine ⟨h, vs, _, searchReorderOk hsb.dense hlen, by fperm [Spec.Reorder.ReorderMem] hm0, ?_⟩
   intro r h' vs' m' ⟨_, _, _, _, _, _, heq⟩ hap _ hm'
   have hcf : h.CfgEq h' := by rw [heq]; rfl
   have hvw : Proofs.Search.searchView h' = Proofs.Search.searchView h := by rw [heq]; rfl
   let vs'' := patchArr Spec.Reorder.reorderArrs vs' vs
-  unfold Spec.Reorder.ReorderMem at hm'
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hcf
   have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Reorder.reorderArrs vs' :=
     ArrLensOk.congr_hdr hcf <|
@@ -542,7 +539,8 @@ public theorem search_reorder_le :
     (by unfold Spec.Search.SearchFrameDecOk; rw [e_fd, hcv_eq, hcl_eq]; exact hw.frame_dec_ok)
   exact hQ r h' ext vs'' m' hm6 hcf (Proofs.Search.searchHdrBounds_of_view hvw hsb)
     (arrLensOk_patch hcf hlen_sub hlen) hs' hcl_eq (by rw [heq]; rfl)
-    (search_merge_noext Spec.Search.searchArrs_nodup hrnd hsub hcf hm')
+    (search_merge_noext Spec.Search.searchArrs_nodup hrnd hsub hcf
+      (by fperm [Spec.Reorder.ReorderMem] hm'))
 
 public theorem search_decide_le :
     Proofs.Search.decideSpec.Le Spec.Decide.decideSpec := by
@@ -580,9 +578,6 @@ public theorem search_switchMode_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hsb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Restart.switchModeArrs ⊆ Spec.Search.searchArrs := by decide
   have hnd : Spec.Restart.switchModeArrs.Nodup := by decide
-  have hm0 : ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Spec.Search.searchArrs vs ⋆
-      swpSchedRegion h) ⋆ R) m := by
-    simpa only [Spec.Search.SearchMem, Proofs.Search.empHdrFrame, sep_emp, sep_assoc] using hm
   have hcv_le := hsb.dense.cur_vars_le
   have hmx_lt := hsb.dense.max_vars_lt
   unfold Ref.dimacsBound at hmx_lt
@@ -594,7 +589,8 @@ public theorem search_switchMode_le :
       score_le := (hlen .score (by decide)).symm ▸ hcv_le
       q_stamp_le := (hlen .q_stamp (by decide)).symm ▸ hcv_le
       glue_used_len := hlen .glue_used (by decide) },
-    search_carve_m6 Spec.Search.searchArrs_nodup hnd hsub hp h ext vs hm0, ?_⟩
+    search_carve_m6 Spec.Search.searchArrs_nodup hnd hsub hp h ext vs
+      (by fperm [Spec.Search.SearchMem, Proofs.Search.empHdrFrame] hm), ?_⟩
   intro h' ext' vs' m' hpst hm'
   have hcf : h.CfgEq h' := by rw [hpst.hdr_eq]; rfl
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hcf
@@ -636,7 +632,7 @@ public theorem search_switchMode_le :
   have hm_out :
       (Spec.Search.SearchMem hp h' ext' vs'' ⋆ Proofs.Search.empHdrFrame hp h' ⋆ R) m' := by
     have hm3 := search_merge_m6 Spec.Search.searchArrs_nodup hnd hsub hcf hm'
-    simpa only [Spec.Search.SearchMem, Proofs.Search.empHdrFrame, sep_emp, sep_assoc] using hm3
+    fperm [Spec.Search.SearchMem, Proofs.Search.empHdrFrame] hm3
   exact hQ h' ext' vs'' m' hpst.m6 (by rw [hpst.hdr_eq]; rfl) (by rw [hpst.hdr_eq]; rfl)
     (by rw [hpst.hdr_eq]; rfl) (arrLensOk_patch hcf hlen_sub hlen) hs'' hm_out
 
@@ -648,14 +644,12 @@ public theorem search_parseDimacsBody_le :
       hvals0, hwvec0, hm6, hsb, hlen, ⟨F_cur, hw⟩, hm, hQ⟩
   have hsub : Spec.Parse.parseArrs ⊆ Spec.Search.preprocessArrs := by decide
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide
-  have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
-      (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R))) m := by
-    dsimp only [Spec.Search.SearchPrepMem] at hm; fperm hm
-  have hm0 := arrSet_carve_mem hsub Spec.Search.preprocessArrs_nodup hpnd hp h vs hm00
+  have hm0 := arrSet_carve_mem hsub Spec.Search.preprocessArrs_nodup hpnd hp h vs
+    (by fperm [Spec.Search.SearchPrepMem] hm)
   have hm_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
         (swpSchedRegion h ⋆ R))) m := by
-    dsimp only [Spec.Parse.ParseM6Mem]; fperm hm0
+    fperm [Spec.Parse.ParseM6Mem] hm0
   have hpre : Spec.Parse.ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs :=
     { m6 := hm6
       bounds :=
@@ -677,16 +671,11 @@ public theorem search_parseDimacsBody_le :
   refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs, _, hpre, hm_in, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   let vs'' := patchArr Spec.Parse.parseArrs vs' vs
-  have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Parse.parseArrs vs') ⋆
-      (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R)))) m' := by
-    dsimp only [Spec.Parse.ParseM6Mem] at hm'; fperm hm'
   have hm2 := arrSet_merge_mem hsub Spec.Search.preprocessArrs_nodup hpnd hp
-    (h := h) (h' := h') hpst.cfg hm1
+    (h := h) (h' := h') hpst.cfg (by fperm [Spec.Parse.ParseM6Mem] hm')
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Spec.Search.SearchPrepMem hp h' ext' vs'' ⋆ R) m' := by
-    dsimp only [Spec.Search.SearchPrepMem]
     rw [← swpSchedRegion_cfgEq hpst.cfg] at hm2
-    fperm hm2
+    fperm [Spec.Search.SearchPrepMem] hm2
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hpst.cfg
   have hsb' := searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense hpst.bounds.tmp_len_le
     (by rw [hpst.min_clr_len, hmv]; exact hsb.min_clr_len_le)
@@ -774,7 +763,7 @@ private theorem init_arrs_mem_to_arrSet {hd : FullHdr} {avail : Nat}
     sep_emp, arrset_simp, initVsOfDynArrs, i8, i32, array64_eq_array] at hm ⊢
   dsimp only [Spec.Internal.initPad, Spec.Internal.initPadBytes, Spec.Internal.initPadU32A,
     Spec.Internal.initPadU32B, Spec.Internal.initPadU32C]
-  framecalc using hm
+  fperm hm
 
 private theorem init_arr_regions_to_init_regs {hd : FullHdr} {avail : Nat}
     (hmd : hd.min_depth.toNat = Spec.Internal.fullMinDepthOf hd.max_vars.toNat)
@@ -798,7 +787,7 @@ private theorem init_arr_regions_to_init_regs {hd : FullHdr} {avail : Nat}
     Nat.mul_comm hd.wcap.toNat 4, Nat.mul_comm hd.red_cap.toNat 4,
     Nat.mul_comm hd.extend_cap.toNat 4, Nat.mul_comm hd.scratch_cap.toNat 4] at hm
   dsimp only [Proofs.Internal.initArrsRegionsMem, Spec.Internal.initPad] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private theorem init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail : Nat}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {j : Nat} {rest : List UInt8}
@@ -1007,17 +996,12 @@ public theorem search_initWorkspace_le :
           hsize := hsOk.hsize, ptrs_eq := hsOk.ptrs_eq, watch_stk_eq := hsOk.watch_stk_eq
           delayed_eq := hsOk.delayed_eq, red_refs_eq := hsOk.red_refs_eq
           extend_stk_eq := hsOk.extend_stk_eq, scratch_buf_eq := hsOk.scratch_buf_eq }
-      have hbdy0 : (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆
-            Spec.Internal.initPad h0 (avail.toNat - 2304)) m_body := by
-        dsimp only [Spec.Internal.initPad, Pad] at hbdy ⊢
-        rw [hswp_eq] at hbdy
-        framecalc using hbdy
       have hbdy1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
           (Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆
             Spec.Internal.initPad h0 (avail.toNat - 2304))) m_body := by
         have hwb : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
-        rw [← hwb]; framecalc using hbdy0
+        rw [hwb, hswp_eq] at hbdy
+        fperm [Spec.Internal.initPad] hbdy
       have hm1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
           region (hp + 1152#64) ((avail.toNat - 2304) - 1152)) m_body :=
         sep_mono_r
@@ -1038,7 +1022,7 @@ public theorem search_initWorkspace_le :
           (by omega)
         rwa [← hsum2] at hsp
       rw [hsp_wb, hsp_hp]
-      framecalc using hm1
+      fperm hm1
     have hm_out : (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
         ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' := by
       rw [BitVec.add_sub_cancel]
@@ -1046,9 +1030,7 @@ public theorem search_initWorkspace_le :
           (ArrSet h0 ArrayFieldTag.all vs0 ⋆ Spec.Internal.initPad h0 (avail.toNat - 2304)) ⋆
             R) m' :=
         sep_mono_mid (fun _ hx => init_arrs_mem_to_arrSet a hx) hm'
-      dsimp only [Spec.Internal.initPad] at hm1
-      dsimp only [Pad]; rw [hswp_eq]
-      framecalc using hm1
+      rw [hswp_eq]; fperm [Spec.Internal.initPad] hm1
     exact hOk h0 ext0 vs0 j rest Pad m' hhp_ne hm60 hsb0 hmd_le hlen0
       (init_sparse_inv_empty hsOk a) hsOk.parse_ok hsOk.j_le hsOk.drop_eq
       (by rw [← hh]; cases h0; rfl) hsOk.d_cur_eq (by rw [← hh]; rfl) (by rw [← hh]; rfl)

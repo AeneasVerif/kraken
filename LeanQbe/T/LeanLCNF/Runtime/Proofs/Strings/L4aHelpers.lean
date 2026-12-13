@@ -33,30 +33,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 /-! ## 1. Offset / Byte-Slice Bridges & Region Helpers -/
 
-public theorem r2b_c0_load_cell64_add24 {a v : BitVec 64} {R : Mem 64 → Prop}
-    {m : Mem 64} (h : (cell64 (a + 24#64) v ⋆ R) m) : loadVal m i64 (a + 24#64) = some v :=
-  loadVal_cell64 h
-
-public theorem r2b_c0_store_cell64_add24 {a v0 : BitVec 64} (v : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 (a + 24#64) v0 ⋆ R) m) :
-    storeOk m i64 (a + 24#64) ∧ (cell64 (a + 24#64) v ⋆ R) (storeMem m i64 (a + 24#64) v) :=
-  store_cell64 v h
-
-public theorem r2b_c0_load_array64_add8_mul8 {a i : BitVec 64}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (array64 (a + 8#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    loadVal m i64 (a + 8#64 + 8#64 * i) = some xs[i.toNat] := by
-  rw [bv64_8mul_eq_ofNat]
-  exact loadVal_array64 hi h
-
-public theorem r2b_c0_store_array64_add8_mul8 {a i : BitVec 64}
-    {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (array64 (a + 8#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    storeOk m i64 (a + 8#64 + 8#64 * i) ∧
-      (array64 (a + 8#64) (xs.set i.toNat v) ⋆ R) (storeMem m i64 (a + 8#64 + 8#64 * i) v) := by
-  rw [bv64_8mul_eq_ofNat]
-  exact store_array64 v hi h
-
 public theorem r2b_c0_load_array64_add16_mul8 {a i : BitVec 64}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 16#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
@@ -94,21 +70,6 @@ public theorem r2b_c0_load_bytes_bv_addk {a i k : BitVec 64} {bs : List UInt8}
   have ha : a + i + k = a + (i + k) := BitVec.add_assoc a i k
   rw [ha]
   exact r2_load_bytes_bv h hi hlen
-
-public theorem r2b_c0_load_bytes_head {a : BitVec 64} {b : UInt8} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a (b :: bs) ⋆ R) m)
-    (hlen : (b :: bs).length ≤ 2 ^ 64) :
-    loadVal m i8 a = some (BitVec.ofNat 8 b.toNat) := by
-  have ha : a = a + 0#64 := (BitVec.add_zero a).symm
-  rw [ha]
-  exact r2_load_bytes_bv (a := a) (i := 0#64) h (by simp) hlen
-
-public theorem r2b_c0_store_bytes_single {a : BitVec 64} {b : UInt8} (v : BitVec 8)
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a [b] ⋆ R) m) :
-    storeOk m i8 a ∧ (bytes a [UInt8.ofNat v.toNat] ⋆ R) (storeMem m i8 a v) := by
-  have ha : a = a + 0#64 := (BitVec.add_zero a).symm
-  rw [ha]
-  simpa using store_bytes_at_bv (a := a) (i := 0#64) (bs := [b]) v (by simp) (by simp) h
 
 public theorem bytes_to_region {a : BitVec 64} {bs : List UInt8} {m : Mem 64}
     (h : bytes a bs m) : region a bs.length m :=
@@ -164,16 +125,8 @@ public theorem strObj_eq_bytes_rest {o : LcnfObj} (hc : StrCanon o) :
 
 public theorem str_load_sz {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
-    loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 ((strPayload o).length + 1)) := by
-  have hmE := lcnfObjMem_string_elim hc hm
-  exact loadVal_cell64 (sep_cast hmE (by sep_perm) :
-    (cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
-      (cell64 o.addr o.header ⋆ cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-        cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
-        bytes (o.addr + 32#64) (strPayload o) ⋆
-        bytes (o.addr + 32#64 + BitVec.ofNat 64 (strPayload o).length) [(0 : UInt8)] ⋆
-        region (o.addr + 32#64 + BitVec.ofNat 64 (strPayload o).length + 1#64)
-          (strAllocBytes o.cap - (32 + (strPayload o).length + 1)) ⋆ R)) m)
+    loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 ((strPayload o).length + 1)) :=
+  loadVal_cell64 (by fperm (lcnfObjMem_string_elim hc hm))
 
 public theorem strObj_expose_bytes {o : LcnfObj} (hc : StrCanon o)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
@@ -181,7 +134,7 @@ public theorem strObj_expose_bytes {o : LcnfObj} (hc : StrCanon o)
       (bytes (o.addr + 32#64) (strPayload o) ⋆ Rest) m ∧
       (∀ m', (bytes (o.addr + 32#64) (strPayload o) ⋆ Rest) m' → (lcnfObjMem o ⋆ R) m') := by
   rw [strObj_eq_bytes_rest hc] at hm ⊢
-  refine ⟨strRest o ⋆ R, sep_cast hm (by sep_perm), fun m' hm' => sep_cast hm' (by sep_perm)⟩
+  exact ⟨strRest o ⋆ R, by fperm hm, fun m' hm' => by fperm hm'⟩
 
 public theorem bv_ofNat_add1_mod64 (len : Nat) (h : len < 2 ^ 64) :
     BitVec.ofNat 64 len + 1#64 = BitVec.ofNat 64 ((len + 1) % 2 ^ 64) := by
@@ -230,21 +183,13 @@ public theorem nodup_map_getElem_eq {α β : Type} (f : α → β) :
 public theorem list_set_eq_map_of_nodup {objs : List LcnfObj} {k : Nat} (hk : k < objs.length)
     (rObj : LcnfObj) (hnd : (objs.map LcnfObj.addr).Nodup) :
     objs.set k rObj = objs.map (fun o => if o.addr = objs[k].addr then rObj else o) := by
-  apply List.ext_getElem
-  · simp
-  · intro i hi1 hi2
-    simp only [List.getElem_set, List.getElem_map]
-    split
-    · next heq => subst heq; simp
-    · next hne =>
-      have hiLen : i < objs.length := by simp at hi2; exact hi2
-      have hneAddr : objs[i].addr ≠ objs[k].addr := by
-        intro ha; exact hne (nodup_map_getElem_eq LcnfObj.addr hnd hk hiLen ha.symm)
-      simp [hneAddr]
-
-public theorem eraseIdx_set_eq_self (xs : List LcnfObj) (k : Nat) (v : LcnfObj) :
-    (xs.set k v).eraseIdx k = xs.eraseIdx k := by
-  rw [List.eraseIdx_eq_take_drop_succ, List.eraseIdx_eq_take_drop_succ,
-    List.take_set_of_le (Nat.le_refl _), List.drop_set_of_lt (Nat.lt_succ_self _)]
+  apply List.ext_getElem (by simp)
+  intro i hi1 hi2
+  simp only [List.getElem_set, List.getElem_map]
+  split
+  · next heq => subst heq; simp
+  · next hne =>
+    have hiLen : i < objs.length := by simp at hi2; exact hi2
+    exact (ite_eq_right (fun ha => hne (RtCommon.nodup_addr_idx_eq hnd hk hiLen ha.symm))).symm
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

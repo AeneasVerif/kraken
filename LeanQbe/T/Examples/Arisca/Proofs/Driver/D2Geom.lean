@@ -236,8 +236,8 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
         region s.vq (align8 (4 * (12 * cap))) ⋆ region s.vq_skip avs) ⋆
       ((region s.rm a4 ⋆ region s.rl a8 ⋆ region s.rh a8 ⋆ region s.rm2 a4 ⋆
         region s.rl2 a8 ⋆ region s.rh2 a8 ⋆ region s.rpool (align8 (4 * (12 * cap)))) ⋆
-      (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))))) m :=
-    sep_cast hm_rs (by simp only [sep_emp]; sep_perm)
+      (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))))) m := by
+    simp only [sep_emp] at hm_rs; fperm hm_rs
   obtain ⟨m_ctx, m_a, hu_a, hd_a, h_ctx, h_a⟩ := sep_iff.mp hm_groups
   obtain ⟨m_pre, m_b, hu_b, hd_b, h_pre, h_b⟩ := sep_iff.mp h_a
   obtain ⟨m_rs, m_c, hu_c, hd_c, h_rs, h_c⟩ := sep_iff.mp h_b
@@ -261,13 +261,14 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
       tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
       qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
       rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
-      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m :=
-    sep_cast (sep_iff.mpr ⟨m_ctx, m_a, hu_a, hd_a, h_ctx,
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m := by
+    have h0 := sep_iff.mpr ⟨m_ctx, m_a, hu_a, hd_a, h_ctx,
       sep_iff.mpr ⟨m_pre, m_b, hu_b, hd_b, h_pre,
         sep_iff.mpr ⟨m_rs, m_c, hu_c, hd_c, hp_rs,
           sep_iff.mpr ⟨m_t, m_d, hu_d, hd_d, hp_t,
             sep_iff.mpr ⟨m_q, m_e, hu_e, hd_e, hp_q,
-              sep_iff.mpr ⟨m_r, m_tail, hu_f, hd_f, hp_r, h_tail⟩⟩⟩⟩⟩⟩) (by sep_perm)
+              sep_iff.mpr ⟨m_r, m_tail, hu_f, hd_f, hp_r, h_tail⟩⟩⟩⟩⟩⟩
+    fperm h0
   exact ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
     qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
     l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20,
@@ -319,7 +320,7 @@ public theorem dyn_alloc_has (Γ : T.Env)
   have hl : ArCtxLengthsOk s := by ar_ctx_lengths
   rw [← hwl_eq] at hm htop hfit
   exact ar_aalloc_seq_step (R := R) Γ hAlloc hwpos hfit hbase htop
-    (by simpa only [sep_assoc] using hm)
+    (by fperm hm)
     fun ret newTop m' hb ht hdisj hm' =>
       hk ret newTop m' hb (by rw [hwl_eq] at ht; exact ht)
         (fun hne => by
@@ -330,7 +331,7 @@ public theorem dyn_alloc_has (Γ : T.Env)
           have hst : toArCtxState (s.toArCtx.set_top newTop) = { s with top := newTop } := by
             rw [toArCtx_set_top, toArCtxState_toArCtx (by ar_ctx_lengths)]
           rw [hst, ← hwl_eq]
-          simpa only [sep_assoc] using hm')
+          fperm hm')
 
 public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Nat}
     {R : Mem 64 → Prop} {m' : Mem 64}
@@ -455,13 +456,13 @@ private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
   have hb8 : i8.bytes = 1 := rfl
   simp only [tMem, rMem, arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hb32, hb8,
     l1, l4, l5, l6, l13, l14, l15, l19, l20, l21, l22, l23, l24, l25, l28, l31,
-    Nat.one_mul, hap, Nat.sub_self, region_zero, sep_emp, sep_assoc] at hm'
+    Nat.one_mul, hap, Nat.sub_self, region_zero, sep_emp] at hm'
   simp only [segs, SlabChain.eval, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, SlabSeg.ofArray64,
-    hap, Nat.sub_self, region_zero, sep_emp, sep_assoc]
+    hap, Nat.sub_self, region_zero, sep_emp]
   rw [← hrsm, ← hrsl, ← hrsh, ← hrsp, ← htm0, ← hts0, ← htl0, ← hth0, ← htm1, ← hts1,
     ← htl1, ← hth1, ← hp0, ← hp1, ← hqm, ← hqs, ← hql, ← hqh, ← hpA, ← hpB, ← hbx,
     ← hvqo, ← hvq, ← hvqs, ← hrm, ← hrl, ← hrh, ← hrm2, ← hrl2, ← hrh2, ← hrp]
-  exact hm'
+  fperm hm'
 
 /-- Collapse `region baseTop..align8 top0 ⋆ rsMem ⋆ tMem ⋆ qMem ⋆ rMem ⋆ region top..wlen`
 back to `region (s.w + baseTop) (s.wlen.toNat - baseTop)`. -/
@@ -516,7 +517,7 @@ public theorem dyn_collapse_avail {s : ArCtxState} {baseTop top0 cap : Nat}
           arrayPad i8 s.vq_skip vqSkip ⋆ rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
           (region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
            region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m := by
-        simpa only [rsMem, qMem, sep_assoc] using hhm
+        dsimp only [rsMem, qMem] at hhm; fperm hhm
       have hbx' : s.bx = s.ix2 + BitVec.ofNat 64 (align8 (4 * cap)) := by
         rw [hg.bx_eq, h2, h1, addr_add_ofNat, addr_add_ofNat, Nat.two_mul]
       exact dyn_collapse_ord hg.top_eq hal htop64_le hg.rs_m_eq hg.rs_l_eq hg.rs_h_eq
@@ -534,8 +535,7 @@ public theorem dyn_collapse_avail {s : ArCtxState} {baseTop top0 cap : Nat}
           arrayPad i8 s.vq_skip vqSkip ⋆ rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
           (region (s.w + BitVec.ofNat 64 baseTop) (align8 top0 - baseTop) ⋆
            region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m := by
-        simp only [rsMem, qMem, sep_assoc] at hhm
-        fperm hhm
+        dsimp only [rsMem, qMem] at hhm; fperm hhm
       have hbx' : s.bx = s.ix + BitVec.ofNat 64 (align8 (4 * cap)) := by
         rw [hg.bx_eq, h1, h2, addr_add_ofNat, addr_add_ofNat, Nat.two_mul]
       exact dyn_collapse_ord hg.top_eq hal htop64_le hg.rs_m_eq hg.rs_l_eq hg.rs_h_eq

@@ -252,7 +252,7 @@ public theorem cpcValidateProb_callSpec :
     apply cpcValidateModule_ok.wp_mem cpc_validate_prob_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_prob", [i64, i64], [i64], cpcValidateProbSpec, true⟩)
-      (by simp [specs]) specs_nodup ?_
+      (cpc_list_mem_of_getElem? (i := 32) rfl) specs_nodup ?_
     refine ⟨b0, arenaMem inRest, cpc_bv64_ofNat_lt (x := b0.length) (by omega), hm',
       fun r _ hr01 _ hok => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
     rcases (hok h1).2.2 with ⟨p, rom, hsp, hpwf, hdwf, hfwf, hqf⟩
@@ -324,7 +324,7 @@ public theorem cpcValidateCert_callSpec :
     apply cpcValidateModule_ok.wp_mem cpc_validate_cert_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_cert", [i64, i64, i64, i64], [i64], cpcValidateCertSpec, true⟩)
-      (by simp [specs]) specs_nodup ?_
+      (cpc_list_mem_of_getElem? (i := 34) rfl) specs_nodup ?_
     refine ⟨b0, b1, arenaMem inRest,
       cpc_bv64_ofNat_lt (x := b0.length) (by omega),
       cpc_bv64_ofNat_lt (x := b1.length) (by omega), hm',
@@ -400,18 +400,18 @@ public theorem cpcValidateDag_callSpec (workLen : Nat := 65536) :
     have hmBytes : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
       simp only [bytes]; framecalc
-    have hmReg0 : (region p2 workLen ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m :=
-      sep_mono (fun _ h => hb2 ▸ bytes_to_region h) hmBytes
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
       rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
-      rw [hwLenEq]; fperm hmReg0
+      have hreg : ∀ m', bytes p2 b2 m' → region p2 workLen m' :=
+        fun _ h => hb2 ▸ bytes_to_region h
+      rw [hwLenEq]; sep_frame hmBytes using [hreg]
     apply cpcValidateModule_ok.wp_mem cpc_validate_dag_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],
         cpcValidateDagSpec, true⟩)
-      (by simp [specs]) specs_nodup ?_
+      (cpc_list_mem_of_getElem? (i := 41) rfl) specs_nodup ?_
     refine ⟨b0, b1, arenaMem inRest,
       cpc_bv64_ofNat_lt (x := b0.length) (by omega),
       cpc_bv64_ofNat_lt (x := b1.length) (by omega), hmReg,
@@ -508,7 +508,7 @@ public theorem cpcValidate_spec6At :
   refine Env.ofTable_of_mem
     (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],
       cpcValidateDagSpec, true⟩)
-    (by simp [specs]) specs_nodup ?_
+    (cpc_list_mem_of_getElem? (i := 41) rfl) specs_nodup ?_
   refine ⟨bs1, bs2, emp, cpc_bv64_ofNat_lt (by omega), cpc_bv64_ofNat_lt (by omega), hm',
     fun r _ hr01 _ hok => ⟨hr01, fun h1 => ?_⟩⟩
   rcases hok h1 with ⟨p, rom, c, hsp, hdc, hpwf, hdwf, hfwf, hqf, _, _⟩

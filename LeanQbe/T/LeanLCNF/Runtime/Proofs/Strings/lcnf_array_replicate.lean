@@ -469,8 +469,8 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                           cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
                           cell64 (arr + 16#64) cntBv ⋆ region (arr + 24#64) (8 * cnt) ⋆ R)) m1 := by
                         rw [hfocusO] at hm1
-                        framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-                      have hldHdr := r2_lcnfObjMem_load_header hmLdHdr
+                        fperm hm1
+                      have hldHdr := lcnfObjMem_load_header hmLdHdr
                       rw [hoa] at hldHdr
                       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ o.header ?_ ?_
                       · simpa only [Arg.val_var, lift2] using hldHdr

@@ -98,7 +98,7 @@ public theorem blast_hdr_lits_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
     (bvHdrMem hp hdr ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆
       blastHdrLitsRest cfg progPtr progBytes atomBases sliceOffs aigWords htSlots R) m := by
-  rw [hlits]; unfold bvBlastMemAt at hm; unfold blastHdrLitsRest; fperm hm
+  rw [hlits]; fperm [bvBlastMemAt, blastHdrLitsRest] hm
 
 public theorem blast_hdr_lits_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -109,7 +109,7 @@ public theorem blast_hdr_lits_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {h
       blastHdrLitsRest cfg progPtr progBytes atomBases sliceOffs aigWords htSlots R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [hlits] at hm; unfold bvBlastMemAt; unfold blastHdrLitsRest at hm; fperm hm
+  rw [hlits] at hm; fperm [bvBlastMemAt, blastHdrLitsRest] hm
 
 public theorem blast_full_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -122,7 +122,7 @@ public theorem blast_full_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : B
     (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
       array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆
       blastFullRest cfg progPtr progBytes atomBases sliceOffs R) m := by
-  rw [haig, hht, hlits]; unfold bvBlastMemAt at hm; unfold blastFullRest; fperm hm
+  rw [haig, hht, hlits]; fperm [bvBlastMemAt, blastFullRest] hm
 
 public theorem blast_full_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -135,7 +135,7 @@ public theorem blast_full_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr :
       blastFullRest cfg progPtr progBytes atomBases sliceOffs R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [haig, hht, hlits] at hm; unfold bvBlastMemAt; unfold blastFullRest at hm; fperm hm
+  rw [haig, hht, hlits] at hm; fperm [bvBlastMemAt, blastFullRest] hm
 
 public theorem bvWorkspaceOk_of_ocBlastFrame {pin : Bool} {cfg : BVWorkspaceCfg}
     {hdr hdr' : BVHdrState} {g' : Aig}
@@ -330,7 +330,8 @@ public theorem parsed_node_extract {bs : List UInt8} {vars : BinTree VarEntry} {
     obtain ⟨eb, rfl⟩ := hbvb hval
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw_eq, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opExtract, nat_blt_eq_decide, nat_beq_eq_decide, hgb] at hdec
+    dsimp only [decodeNode, opExtract, Nat.blt, Nat.beq] at hdec
+    rw [hgb] at hdec; dsimp only at hdec
     injection hdec with heq; subst heq; subst hw_eq ha_eq hb_eq
     exact ⟨hb, hval, eb, hgb, hget⟩
 
@@ -383,7 +384,8 @@ public theorem parsed_node_binop {bs : List UInt8} {vars : BinTree VarEntry} {cw
       else if op = 6 then .add else if op = 7 then .mul else if op = 8 then .udiv else .umod
     have hdec_eq : decodeNode vars cwords nodes op w a b c = some (.bv w (.bin ea bop eb)) := by
       rcases hop_c with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        simp [decodeNode, mkBvBin, bop, nat_blt_eq_decide, hga, hgb]
+        (dsimp only [decodeNode, mkBvBin, Nat.blt, Nat.beq]
+         rw [hga, hgb]; simp only [↓reduceDIte]; rfl)
     rw [hdec_eq] at hdec; injection hdec with heq; subst heq
     subst hop_eq hw_eq ha_eq hb_eq
     refine ⟨hor.1, hor.2, bop, ea, eb,
@@ -438,7 +440,8 @@ public theorem parsed_node_unop {bs : List UInt8} {vars : BinTree VarEntry} {cwo
       else if op = 14 then .reverse else if op = 15 then .clz else .cpop
     have hdec_eq : decodeNode vars cwords nodes op w a b c = some (.bv w (.un uop ea)) := by
       rcases hop_c with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        simp [decodeNode, mkBvUn, uop, nat_blt_eq_decide, hga]
+        (dsimp only [decodeNode, mkBvUn, Nat.blt, Nat.beq]
+         rw [hga]; simp only [↓reduceDIte]; rfl)
     rw [hdec_eq] at hdec; injection hdec with heq; subst heq
     subst hop_eq hw_eq ha_eq hb_eq
     refine ⟨ha, uop, ea,
@@ -481,8 +484,8 @@ public theorem parsed_node_append {bs : List UInt8} {vars : BinTree VarEntry} {c
         u32At bs (nodesOff (u32At bs 2) (u32At bs 4) + 5 * b + 1) := hval.2.2.symm
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw_eq, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opAppend, nat_blt_eq_decide, nat_beq_eq_decide, hga, hgb,
-      hsum, ↓reduceDIte] at hdec
+    dsimp only [decodeNode, opAppend, Nat.blt, Nat.beq] at hdec
+    rw [hga, hgb] at hdec; simp only [hsum, ↓reduceDIte] at hdec
     injection hdec with heq; subst heq; subst hw_eq ha_eq hb_eq
     exact ⟨hor.1, hor.2, hval.2.2, ea, eb, hsum, hga, hgb, hget⟩
 
@@ -516,8 +519,8 @@ public theorem parsed_node_replicate {bs : List UInt8} {vars : BinTree VarEntry}
     have hmul : w = u32At bs (nodesOff (u32At bs 2) (u32At bs 4) + 5 * a + 1) * b := hval.2.symm
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw_eq, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opReplicate, nat_blt_eq_decide, nat_beq_eq_decide, hga,
-      hmul, ↓reduceDIte] at hdec
+    dsimp only [decodeNode, opReplicate, Nat.blt, Nat.beq] at hdec
+    rw [hga] at hdec; simp only [hmul, ↓reduceDIte] at hdec
     injection hdec with heq; subst heq; subst hw_eq ha_eq hb_eq
     exact ⟨ha, hval.2, ea, hmul, hga, hget⟩
 
@@ -564,12 +567,15 @@ public theorem parsed_node_shift {bs : List UInt8} {vars : BinTree VarEntry} {cw
       unfold opReplicate at hgt; unfold opAshr at hle; omega
     subst hop_eq hw_eq ha_eq hb_eq
     refine ⟨hor.1, hor.2, ea, eb, hga, hgb, ?_, ?_, ?_⟩
-    · intro h; simp only [decodeNode, h, opShl, nat_blt_eq_decide, nat_beq_eq_decide,
-        hga, hgb, ↓reduceDIte] at hdec; injection hdec with heq; subst heq; exact hget
-    · intro h; simp only [decodeNode, h, opUshr, nat_blt_eq_decide, nat_beq_eq_decide,
-        hga, hgb, ↓reduceDIte] at hdec; injection hdec with heq; subst heq; exact hget
-    · intro h; simp only [decodeNode, h, opAshr, nat_blt_eq_decide, nat_beq_eq_decide,
-        hga, hgb, ↓reduceDIte] at hdec; injection hdec with heq; subst heq; exact hget
+    · intro h; rw [h] at hdec; dsimp only [decodeNode, opShl, Nat.blt, Nat.beq] at hdec
+      rw [hga, hgb] at hdec; simp only [↓reduceDIte] at hdec
+      injection hdec with heq; subst heq; exact hget
+    · intro h; rw [h] at hdec; dsimp only [decodeNode, opUshr, Nat.blt, Nat.beq] at hdec
+      rw [hga, hgb] at hdec; simp only [↓reduceDIte] at hdec
+      injection hdec with heq; subst heq; exact hget
+    · intro h; rw [h] at hdec; dsimp only [decodeNode, opAshr, Nat.blt, Nat.beq] at hdec
+      rw [hga, hgb] at hdec; simp only [↓reduceDIte] at hdec
+      injection hdec with heq; subst heq; exact hget
 
 public theorem parsed_node_ult {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {k : Nat}
@@ -613,8 +619,8 @@ public theorem parsed_node_ult {bs : List UInt8} {vars : BinTree VarEntry} {cwor
     have hweq : ewb = ewa := hval.2.2.symm; subst hweq
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, mkPredBin, opUlt, nat_blt_eq_decide, nat_beq_eq_decide,
-      hga, hgb, ↓reduceDIte] at hdec
+    dsimp only [decodeNode, mkPredBin, opUlt, Nat.blt, Nat.beq] at hdec
+    rw [hga, hgb] at hdec; simp only [↓reduceDIte] at hdec
     injection hdec with heq; subst heq; subst ha_eq hb_eq hewa_eq
     exact ⟨hw1, hor.1, hor.2, hewb_eq, ea, eb, hga, hgb, hget⟩
 

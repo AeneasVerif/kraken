@@ -39,7 +39,7 @@ local macro "cp_dead" h:ident : tactic =>
       show (192#64 : BitVec 64).toNat = 192 from rfl, show (240 : BitVec 64).toNat = 240 from rfl,
       show (240#64 : BitVec 64).toNat = 240 from rfl, show (248 : BitVec 64).toNat = 248 from rfl,
       show (248#64 : BitVec 64).toNat = 248 from rfl] at *
-    first | contradiction | { simp_all; omega } | omega })
+    first | contradiction | grind | omega })
 
 local macro "cp_ret0 " hld0:ident hsub:ident hQ:ident : tactic =>
   `(tactic| {

@@ -538,13 +538,12 @@ public theorem vsolv_slab_ptrs_ne_zero {workPtr : BitVec 64} {n p ng wlen : Nat}
     ptr_add_ne_zero (by omega) (by omega) hnoWrap,
     ptr_add_ne_zero (by omega) (by omega) hnoWrap⟩
 
-public abbrev NoC3 (probPtr plen auxPtr alen workPtr wlen : BitVec 64)
+public abbrev NoC3 (probPtr plen _auxPtr alen workPtr wlen : BitVec 64)
     (pb wb : List UInt8) : Prop :=
-  workPtr ≠ 0#64 → probPtr ≠ 0#64 →
   workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
-  ((workPtr ||| wlen) &&& 7#64) = 0#64 →
-  ((probPtr ||| plen) &&& 7#64) = 0#64 →
-  (alen ≠ 0#64 → auxPtr ≠ 0#64 ∧ ((auxPtr ||| alen) &&& 7#64) = 0#64) →
+  (wlen &&& 7#64) = 0#64 →
+  (plen &&& 7#64) = 0#64 →
+  (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
   ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
     bytes64 pws = pb → decodeProbWords pws = some P →
     bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length → False
@@ -561,10 +560,9 @@ public abbrev SolvePostQ (probPtr plen auxPtr alen workPtr wlen : BitVec 64)
       workPtr.toNat + wb.length < 2 ^ 64 →
       probPtr.toNat + pb.length < 2 ^ 64 →
       BwenVsolvConvergeWitness pb ab wb') →
-    (workPtr ≠ 0#64 → probPtr ≠ 0#64 →
-      workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
-      ((workPtr ||| wlen) &&& 7#64) = 0#64 → ((probPtr ||| plen) &&& 7#64) = 0#64 →
-      (alen ≠ 0#64 → auxPtr ≠ 0#64 ∧ ((auxPtr ||| alen) &&& 7#64) = 0#64) →
+    (workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
+      (wlen &&& 7#64) = 0#64 → (plen &&& 7#64) = 0#64 →
+      (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
       ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
         bytes64 pws = pb → decodeProbWords pws = some P →
         bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length →
@@ -583,8 +581,8 @@ public theorem rejoin_unzeroed_ret0 {probPtr plen auxPtr alen workPtr wlen : Bit
     Q (0#64, ()) m :=
   hQ 0#64 wb m rfl (Or.inl rfl) hm (fun h => nomatch h)
     (fun ⟨_, hows, hne⟩ hrep _ _ => absurd (zero_hdr_word6_of_replicate hrep hows) hne)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
 
 public theorem rejoin_w8_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {wws : List (BitVec 64)}
@@ -603,8 +601,8 @@ public theorem rejoin_w8_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 64
   refine hQ 0#64 (bytes64 (zeroOutHdr ++ wws.drop 8)) m'
     (by rw [bytes64_length_eq, hlen]; omega) (Or.inl rfl) ?_ (fun h => nomatch h)
     (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
   · have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
         (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by ac_rfl)
     rw [hcomb] at hm1; exact sep_cast hm1 (by ac_rfl)
@@ -684,8 +682,8 @@ public theorem rejoin_slab_ret0 {probPtr plen auxPtr alen workPtr wlen : BitVec 
     hm1
   refine hQ 0#64 wb' m' (by omega) (Or.inl rfl) (sep_cast hmWb (by ac_rfl)) (fun h => nomatch h)
     (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
   rw [htake] at hows; have heq : ows = zeroOutHdr := bytes64_inj hows
   rw [heq] at hne; exact absurd rfl hne
 
@@ -779,7 +777,7 @@ public theorem finish_solve_and_check {probPtr plen auxPtr alen workPtr wlen : B
       (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneed hwNoWrap).2.1
     refine ⟨sb'.betaWs, by rw [hwf.1, hVal'.2.1], by rw [← hVal'.2.1, hbeta], ?_⟩
     rw [← htolEq, ← hmaxEq]; exact hConv hcfgNe P' hVal'
-  · intro _ _ _ _ _ _ _ pws' P' hpB' hdecP' _
+  · intro _ _ _ _ _ pws' P' hpB' hdecP' _
     have hpEq : pws' = pws := bytes64_inj (hpB'.trans hpwsB.symm)
     subst hpEq
     have hdims := decodeProbWords_some_dims hdecP'

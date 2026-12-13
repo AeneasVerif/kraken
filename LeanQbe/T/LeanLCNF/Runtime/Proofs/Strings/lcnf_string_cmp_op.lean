@@ -121,8 +121,8 @@ public theorem lcnf_string_cmp_op_wp (Γ : Env)
             cell64 (s2Obj.addr + 24#64) (BitVec.ofNat 64 s2Obj.strLen) ⋆
             bytes (s2Obj.addr + 32#64 + BitVec.ofNat 64 (strPayload s2Obj).length) [(0 : UInt8)] ⋆
             region (s2Obj.addr + 32#64 + BitVec.ofNat 64 (strPayload s2Obj).length + 1#64)
-              (strAllocBytes s2Obj.cap - (32 + (strPayload s2Obj).length + 1)) ⋆ R)) m :=
-        sep_cast hmE (by sep_perm)
+              (strAllocBytes s2Obj.cap - (32 + (strPayload s2Obj).length + 1)) ⋆ R)) m := by
+        fperm hmE
       clear hmE
       rcases hop with rfl | rfl | rfl
       · sym =>

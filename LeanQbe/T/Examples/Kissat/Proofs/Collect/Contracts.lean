@@ -393,15 +393,13 @@ public theorem watchLargeClausesC_le :
   dsimp [watchLargeClausesC] at hm hPost
   rw [collectRewatchArrSet_eq] at hm
   refine ⟨h, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort, R,
-    hwl, haci, hnd, hsrch, hwi, hnil, sep_cast hm (by fperm), ?_⟩
+    hwl, haci, hnd, hsrch, hwi, hnil, by fperm hm, ?_⟩
   intro oom' wlen' wu' ar' wvec' wstk' wsort' m' _h'_let hwl' haci' hsrch' hwi' hlg' hperm hm'
   let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wu'
   let vs' := (((vs.set .arena ar').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' vs' m' ⟨hcfg, rfl, rfl, ⟨oom', wlen', wu', rfl⟩,
+  refine hPost () h' vs' m' ⟨rfl, rfl, rfl, ⟨oom', wlen', wu', rfl⟩,
     hwl', haci', hsrch', hwi', hlg', hperm⟩ ?_
-  rw [collectRewatchArrSet_eq]
-  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; fperm)
+  rw [collectRewatchArrSet_eq]; dsimp only [vs', ArrVals.set]; fperm hm'
 
 arr_contract_bundle! watchLargeClausesC for watchLargeClausesSpec
 
@@ -468,14 +466,12 @@ public theorem markReasonsC_le : markReasonsC.toSpec.Le markReasonsSpec := by
   rintro ⟨hp, set_flag, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hpre, hm, _, hPost⟩
   dsimp [markReasonsC] at hm hPost
   rw [collectMarkReasonsArrSet_eq] at hm
-  refine ⟨h, vs.trail, vs.level, vs.reason, vs.frame_trail, vs.arena, R, hpre,
-    sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.trail, vs.level, vs.reason, vs.frame_trail, vs.arena, R, hpre, by fperm hm, ?_⟩
   intro m' hm'
   let vs' := vs.set .arena
     (markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena)
   refine hPost () h vs' m' ⟨rfl, rfl, rfl⟩ ?_
-  rw [collectMarkReasonsArrSet_eq]
-  exact sep_cast hm' (by dsimp [vs', ArrVals.get, ArrVals.set]; fperm)
+  rw [collectMarkReasonsArrSet_eq]; dsimp only [vs', ArrVals.set]; fperm hm'
 
 arr_contract_bundle! markReasonsC for markReasonsSpec
 
@@ -539,15 +535,12 @@ public theorem moveEndC_le : moveEndC.toSpec.Le moveEndSpec := by
   rintro ⟨hp, fr, dst, ⟨⟩⟩ m Q X ⟨rw0, h, vs, R, hpre, hm, _, hPost⟩
   dsimp [moveEndC] at hm hPost
   rw [collectMoveEndArrSet_eq] at hm
-  refine ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0, R, hpre,
-    sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0, R, hpre, by fperm hm, ?_⟩
   intro ar' scr' rsns' fred' rwOut m' hpost hfr hm'
   let h' := h.set_first_reducible fred'
   let vs' := ((vs.set .arena ar').set .scratch_buf scr').set .reason rsns'
-  have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' vs' m' ⟨hcfg, rfl, ⟨fred', rfl, hfr⟩, rwOut, hpost⟩ ?_
-  rw [collectMoveEndArrSet_eq]
-  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; fperm)
+  refine hPost () h' vs' m' ⟨rfl, rfl, ⟨fred', rfl, hfr⟩, rwOut, hpost⟩ ?_
+  rw [collectMoveEndArrSet_eq]; dsimp only [vs', ArrVals.set]; fperm hm'
 
 arr_contract_bundle! moveEndC for moveEndSpec
 

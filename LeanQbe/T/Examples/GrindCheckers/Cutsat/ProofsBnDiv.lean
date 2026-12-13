@@ -208,10 +208,6 @@ public theorem bn_meta_idx (ms : List (BitVec 64)) (h : ms.length = 16) :
     (getD0_eq_getElem ms k (by omega)).symm
   ⟨g 0 (by decide), g 0 (by decide), g 1 (by decide), g 2 (by decide), g 5 (by decide),
     g 6 (by decide), g 7 (by decide), g 8 (by decide), g 10 (by decide)⟩
-private theorem bn_fact_k_get (fs : List (BitVec 64)) (bBv : BitVec 64) (off : Nat)
-    (h0 : (bBv * 8#64).toNat / 8 = off) (hlt : off < fs.length) :
-    fs[(bBv * 8#64).toNat / 8]'(by rw [h0]; exact hlt) = fs.getD off 0#64 := by
-  simp only [h0, List.getD_eq_getElem?_getD, hlt, List.getElem?_eq_getElem, Option.getD_some]
 private theorem trimLenLoop_eq0_of_bv (xs : List (BitVec 64)) (n : Nat) (hn : n ≤ 64)
     (h : BitVec.ofNat 64 (trimLenLoop xs n) = 0#64) : trimLenLoop xs n = 0 := by
   have hle := trimLenLoop_le xs n; have h1 := congrArg BitVec.toNat h
@@ -736,63 +732,6 @@ public theorem bn_copy_slot_to_slot_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (srcSl.drop 2) ⋆ (array64 srcPtr (srcSl.take 2) ⋆ R)) m) fun m' hm' => hK m' (by
     rw [sbnSlot_split2 srcPtr srcSl (by omega)]; rw [h16] at hm'; fperm hm')
 
-private theorem div_sep_vs_div {A O T0 T1 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ O ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m) : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m := by fperm h
-private theorem div_sep_vs_t1 {A D T0 T1 O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) : (T1 ⋆ (A ⋆ D ⋆ T0 ⋆ O ⋆ R)) m := by fperm h
-private theorem div_sep_vs_t0 {A D T0 T1 O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) : (T0 ⋆ (A ⋆ D ⋆ T1 ⋆ O ⋆ R)) m := by fperm h
-private theorem div_sep_vs_cp {A D T0 T1 O R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (D ⋆ (T0 ⋆ (T1 ⋆ (O ⋆ R))))) m) : (O ⋆ T0 ⋆ (A ⋆ D ⋆ T1 ⋆ R)) m := by fperm h
-private theorem div_sep_k2_div {SD T0 T1 D T3 Gsd R : Mem 64 → Prop} {m : Mem 64}
-    (h : (SD ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ Gsd ⋆ R) m) : (SD ⋆ D ⋆ T1 ⋆ T3 ⋆ (T0 ⋆ Gsd ⋆ R)) m := by fperm h
-private theorem div_sep_k2_tr3 {F T0 T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m) : (T3 ⋆ (F ⋆ T0 ⋆ T1 ⋆ D ⋆ R)) m := by fperm h
-private theorem div_sep_k2_tr1 {F T0 T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m) : (T1 ⋆ (F ⋆ T0 ⋆ D ⋆ T3 ⋆ R)) m := by fperm h
-private theorem div_sep_k2_cp {P1 P2 T0 T1 D T3 G R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((P1 ⋆ P2) ⋆ (T0 ⋆ (T1 ⋆ (D ⋆ (T3 ⋆ (G ⋆ R)))))) m) :
-    (P2 ⋆ T1 ⋆ (P1 ⋆ T0 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_k2_oc2 {OC G T0 T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((OC ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m) :
-    (OC ⋆ T0 ⋆ (T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_cd_in {CS G D T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((CS ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m) : (CS ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m := by fperm h
-private theorem div_sep_cd_tr0 {CS D T0 T1 G R : Mem 64 → Prop} {m : Mem 64}
-    (h : (CS ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m) : (T0 ⋆ (CS ⋆ D ⋆ T1 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_cd_tr1 {CS D T0 T1 G R : Mem 64 → Prop} {m : Mem 64}
-    (h : (CS ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m) : (T1 ⋆ (CS ⋆ D ⋆ T0 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_dp_oc {OC G T0 T1 M D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ (OC ⋆ G ⋆ (T0 ⋆ (T1 ⋆ (D ⋆ (T3 ⋆ R)))))) m) :
-    (OC ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_dp_cq {OC T0 T1 M D T3 G R : Mem 64 → Prop} {m : Mem 64}
-    (h : (OC ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
-    (OC ⋆ T0 ⋆ (T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R))) m := by fperm h
-private theorem div_sep_dp_add {OC M D T3 G T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (OC ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
-    (T0 ⋆ T1 ⋆ (OC ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_dp_addcp {OC T1 T0 M D T3 G R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T0 ⋆ (T1 ⋆ (OC ⋆ (M ⋆ (D ⋆ (T3 ⋆ (G ⋆ R))))))) m) :
-    (OC ⋆ T1 ⋆ (T0 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_dp_k1oc {OC G T0 M T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ (OC ⋆ G ⋆ (T0 ⋆ (T1 ⋆ (D ⋆ (T3 ⋆ R)))))) m) :
-    (OC ⋆ T0 ⋆ (M ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
-private theorem div_sep_dp_k2in {M F T0 T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m) :
-    (F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (M ⋆ R)) m := by fperm h
-private theorem div_sep_wp_vl {M F T0 T1 D T3 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m) :
-    (F ⋆ T0 ⋆ T1 ⋆ D ⋆ (M ⋆ T3 ⋆ R)) m := by fperm h
-private theorem div_sep_wp_rejoin {M F T0 T1 D T3 C T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (C ⋆ (T4 ⋆ T5 ⋆ R))) m) :
-    (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ R)) m := by fperm h
-private theorem div_sep_wp_read {C M T0 T1 D T3 F T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ T4 ⋆ T5 ⋆ R)))) m) :
-    (C ⋆ M ⋆ D ⋆ (F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T4 ⋆ T5 ⋆ R))) m := by fperm h
-private theorem div_sep_wp_read_out {C M D F T0 T1 T3 T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ D ⋆ (F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T4 ⋆ T5 ⋆ R))) m) :
-    (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (C ⋆ (T4 ⋆ T5 ⋆ R))) m := by fperm h
-
 /-! ## 2. `lia_ceildiv_bn` Helpers & `lia_ceildiv_bn_wp` -/
 
 private theorem lia_ceildiv_bn_write_oc_cq {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -924,20 +863,21 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     hneg01.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
   let anBv := aSl.getD 1 0#64; let aMag := limbsVal ((aSl.drop 2).take anBv.toNat)
   rw [ha1]
-  refine bn_divmod_slots_wp hDivMod hanPos hdnPos (by wnf_omega) (by wnf_omega)
+  refine bn_divmod_slots_wp hDivMod (aSl := aSl) (bSl := dXs) (qXs := t0V) (rXs := t1V)
+    (R := array64 osP oSl ⋆ R) hanPos hdnPos (by wnf_omega) (by wnf_omega)
     (by wnf_omega) (by wnf_omega)
-    hdMsb (div_sep_vs_div hmSl)
+    hdMsb (by fperm hmSl)
     fun t0' t1' m1 ht0' ht1' hqV hrV hm1 => ?_
   rw [hdVal] at hqV hrV; clear hmSl
   apply bn_trim_wp hTrim (xs := t1') (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp0 t0' ⋆
-      array64 osP oSl ⋆ R) (by wnf_omega) (div_sep_vs_t1 hm1)
+      array64 osP oSl ⋆ R) (by wnf_omega) (by fperm hm1)
   sym =>
     fsteps
     · ftactic => exact hFail t0' t1' m1 (by wnf_omega) (by wnf_omega) ((by fperm hm1))
     · ftactic => {
   have hrem0 := mod_eq0_of_trim0 t1' dnBv.toNat aMag dVal (by wnf_omega) (by wnf_omega) hrV hc
   apply bn_trim_wp hTrim (xs := t0') (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp1 t1' ⋆
-      array64 osP oSl ⋆ R) (by wnf_omega) (div_sep_vs_t0 hm1)
+      array64 osP oSl ⋆ R) (by wnf_omega) (by fperm hm1)
   let qnN := trimLenLoop t0' anBv.toNat
   have hanBvLe : anBv.toNat ≤ c.maxLimbs := hanLe
   have ⟨hqnLe, hqnBv, hqnTrim, hqTake⟩ := bn_trim_div_props t0' anBv.toNat aMag dVal
@@ -951,9 +891,10 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     have ho2Eq : o2 = ng :: BitVec.ofNat 64 qnN :: oSl.drop 2 := by
       rw [o2Eq, o1Eq]; exact list_set01_eq oSl ng _ (by wnf_omega)
     rw [ho2Eq] at hm3; clear hm2 hm1
-    refine bn_copy_into_slot_wp (body := oSl.drop 2) hCopy
+    refine bn_copy_into_slot_wp (ng := ng) (body := oSl.drop 2) (srcXs := t0')
+      (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp1 t1' ⋆ R) hCopy
       (by rw [List.length_drop, hqnBv]; wnf_omega)
-      (by rw [hqnBv]; wnf_omega) (div_sep_vs_cp hm3) fun m4 hm4 => ?_
+      (by rw [hqnBv]; wnf_omega) (by fperm hm3) fun m4 hm4 => ?_
     rw [hqnBv] at hm4
     have hng01 : ng = 0#64 ∨ ng = 1#64 := by
       by_cases h0 : qnN = 0
@@ -1207,22 +1148,23 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [← hsdDec, hsdDec0]
     have h0n : (sdSl.getD 0 0#64).toNat = 0 := by rw [hsdNeg0]; rfl
     simp only [h0n, ↓reduceIte]; rfl
-  rw [hsd1]; refine bn_divmod_slots_wp hDivMod hsdnPos hdnPos (by wnf_omega)
+  rw [hsd1]; refine bn_divmod_slots_wp hDivMod (aSl := sdSl) (bSl := dXs) (qXs := t1) (rXs := t3)
+    (R := array64 tmp t0 ⋆ Gsd ⋆ R) hsdnPos hdnPos (by wnf_omega)
     (by wnf_omega) (by wnf_omega)
-    (by wnf_omega) hdMsb (div_sep_k2_div hmSd) fun t1' t3' m1 ht1' ht3' hqV hrV hm1 => ?_
+    (by wnf_omega) hdMsb (by fperm hmSd) fun t1' t3' m1 ht1' ht3' hqV hrV hm1 => ?_
   rw [hdVal] at hqV hrV
   have hRest1 : (array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆ array64 dSlot dXs ⋆
       array64 tmp3P t3' ⋆ R) m1 := by rw [hSdOut]; fperm hm1
   clear hmSd hm1; sym => fsteps; ftactic =>
   apply bn_trim_wp hTrim (xs := t3') (R := array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆
-      array64 dSlot dXs ⋆ R) (by wnf_omega) (div_sep_k2_tr3 hRest1)
+      array64 dSlot dXs ⋆ R) (by wnf_omega) (by fperm hRest1)
   sym =>
     fsteps
     · ftactic => exact hFail fsV t0 t1' t3' m1 hfsVL ht0L (by wnf_omega) (by wnf_omega) hRest1
     · ftactic => {
   have hsdRem0 := mod_eq0_of_trim0 t3' dnBv.toNat sdMag dVal (by wnf_omega) (by wnf_omega) hrV hc
   apply bn_trim_wp hTrim (xs := t1') (R := array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3' ⋆ R) (by wnf_omega) (div_sep_k2_tr1 hRest1)
+      array64 tmp3P t3' ⋆ R) (by wnf_omega) (by fperm hRest1)
   let ndnN := trimLenLoop t1' sdnBv.toNat
   have hsdnBvLe : sdnBv.toNat ≤ c.maxLimbs := hsdnLe
   have ⟨hndnLe, hndnBv, hndnTrim, hndnTake⟩ := bn_trim_div_props t1' sdnBv.toNat sdMag dVal
@@ -1259,7 +1201,7 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine ⟨hdrSl.drop 3, t1', array64 pDst [2#64, 0#64, BitVec.ofNat 64 ndnN] ⋆ array64 tmp t0 ⋆
       array64 dSlot dXs ⋆ array64 tmp3P t3' ⋆ Ghdr ⋆ R, by rw [List.length_drop, hndnBv]; wnf_omega,
     by rw [hndnBv]; wnf_omega,
-    by rw [hpk3Eq, hsplit3] at hm4; rw [h24]; clear hmHdr hm2 hm3; exact div_sep_k2_cp hm4,
+    by rw [hpk3Eq, hsplit3] at hm4; rw [h24]; clear hmHdr hm2 hm3; fperm hm4,
     fun m5 hm5 => ?_⟩
   clear hmHdr hm2 hm3 hm4; rw [hndnBv, h24] at hm5
   let body' := t1'.take ndnN ++ (hdrSl.drop 3).drop ndnN
@@ -1298,7 +1240,7 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
       dsimp only [fs1]; rw [← hHdrIn (2#64 :: odiv')
         (by simp only [List.length_cons, hodivL]; wnf_omega), hsplit3 body']
       fperm hm5
-    rw [hOcOut] at h; clear hm5; exact div_sep_k2_oc2 h
+    rw [hOcOut] at h; clear hm5; fperm h
   clear hm5; sym => fsteps_nogrp; ftactic =>
   refine lia_ceildiv_bn_write_oc_cq hCopy rfl c.hml64 hcqLe
     (by simp only [ocSl, List.length_take, List.length_drop]; wnf_omega) (by wnf_omega)
@@ -1395,7 +1337,7 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨Gcs, hCsOut, _⟩ := bn_slice1_ex facts csPtr fsV csOff c.ss (by omega)
     (addr_slot_c facts sbaseBv ssBv _ c.ss hsbBv hssBv (by omega) c.hssLe)
   have hmCs : (array64 csPtr csSl ⋆ array64 dSlot dXs ⋆ array64 tmp t0V ⋆ array64 tmp1P t1V ⋆
-      (Gcs ⋆ R)) mV := by rw [hCsOut] at hmV; exact div_sep_cd_in hmV
+      (Gcs ⋆ R)) mV := by rw [hCsOut] at hmV; fperm hmV
   have ⟨_, hcs0', hcs1⟩ := slot_idx01 csSl (by rw [hcsSlL]; omega); clear hmV
   dsimp only [csPtr] at hmCs hCsOut; dsimp only [ocPtr] at hocPtr
   apply wp_eSlotC; apply wp_eSlotC_tup
@@ -1423,9 +1365,9 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
     hdMsb hmCs fun t0' t1' m1 ht0' ht1' hqV hrV hm1 => ?_
   rw [hdVal] at hqV hrV
   clear hmCs; apply bn_trim_wp hTrim (xs := t0') (R := array64 csP csSl ⋆ array64 dSlot dXs ⋆
-      array64 tmp1P t1' ⋆ Gcs ⋆ R) (by wnf_omega) (div_sep_cd_tr0 hm1)
+      array64 tmp1P t1' ⋆ Gcs ⋆ R) (by wnf_omega) (by fperm hm1)
   apply bn_trim_wp hTrim (xs := t1') (R := array64 csP csSl ⋆ array64 dSlot dXs ⋆ array64 tmp t0' ⋆
-      Gcs ⋆ R) (by wnf_omega) (div_sep_cd_tr1 hm1)
+      Gcs ⋆ R) (by wnf_omega) (by fperm hm1)
   have ⟨hcqLe, hcqBv, hqTrim, hqTake⟩ := bn_trim_div_props t0' cnBv.toNat cMag dVal
     (by wnf_omega) (by wnf_omega) hqV
   have hcrIff : BitVec.ofNat 64 (trimLenLoop t1' dnBv.toNat) = 0#64 ↔ cMag % dVal = 0 :=
@@ -1599,7 +1541,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   let ocSl := (fs3.drop ocOff).take c.ss
   have hmOc : (array64 ocP ocSl ⋆ array64 tmp t0C ⋆ array64 tmp1P t1C ⋆ (array64 mPtr ms2 ⋆
       array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)) m5 := by
-    rw [hOcOut] at hm5; clear hm3 hm4 hmCRe; exact div_sep_dp_oc hm5
+    rw [hOcOut] at hm5; clear hm3 hm4 hmCRe; fperm hm5
   clear hm3 hm4 hm5 hmCRe
   let P0 : Mem 64 → Prop := fun mE => ∃ ocSl' t1' : List (BitVec 64), ocSl'.length = c.ss ∧
     t1'.length = c.tstr ∧ sbnSlotWf ocSl' 0 c.maxLimbs ∧
@@ -1629,9 +1571,11 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro Jinner hJinner
     refine wp_join_unit _ _ (fun mS => mS = m5 ∧ (cnegBv = 1#64 ∨ cMag % dVal = 0)) ?_ ?_
     · rintro mS ⟨rfl, hElse⟩; sym => fsteps_nogrp; ftactic =>
-      refine lia_ceildiv_bn_write_oc_cq hCopy (ocSl := ocSl) (t0 := t0C) rfl c.hml64 hcqLe
+      refine lia_ceildiv_bn_write_oc_cq hCopy (ocSl := ocSl) (t0 := t0C)
+        (R := array64 tmp1P t1C ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)
+        rfl c.hml64 hcqLe
         (by simp only [ocSl, List.length_take, List.length_drop]; wnf_omega) (by wnf_omega)
-        hcNeg01 (by rw [ht0Val]; exact hqTrim) (div_sep_dp_cq hmOc)
+        hcNeg01 (by rw [ht0Val]; exact hqTrim) (by fperm hmOc)
         fun ocSl' m6 ho'L hw hd hm6 => ?_
       rw [ht0Val] at hd
       exact hJinner m6 ⟨ocSl', t1C,
@@ -1648,7 +1592,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   dsimp only [bnAddOneSpec, vals, Tup.map]; simp only [arg_val_var]
   refine ⟨t0C, t1C, array64 ocP ocSl ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆
       array64 tmp3P t3 ⋆ Goc ⋆ R, by wnf_omega, by wnf_omega, by wnf_omega,
-    div_sep_dp_add hmOc, ?_⟩
+    (by fperm hmOc), ?_⟩
   intro t1' m6 ht1' htnLe hsumVal hm6; let tn := limbLenNat (limbsVal (t0C.take cq.toNat) + 1)
   have htnLe' : tn ≤ t1C.length := htnLe
   have htnBv : (BitVec.ofNat 64 tn).toNat = tn := by
@@ -1665,10 +1609,12 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [o2Eq, o1Eq]; exact list_set01_eq ocSl 0#64 _
       (by simp only [ocSl, List.length_take, List.length_drop]; wnf_omega)
   rw [ho2Eq] at hm8; clear hm7 hm6
-  refine bn_copy_into_slot_wp (body := ocSl.drop 2) hCopy (by
+  refine bn_copy_into_slot_wp (ng := 0#64) (body := ocSl.drop 2) (srcXs := t1')
+    (R := array64 tmp t0C ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)
+    hCopy (by
     rw [List.length_drop, htnBv]; simp only [ocSl, List.length_take, List.length_drop]; wnf_omega)
     (by rw [htnBv]; wnf_omega)
-    (div_sep_dp_addcp hm8) fun m9 hm9 => ?_
+    (by fperm hm8) fun m9 hm9 => ?_
   rw [htnBv] at hm9
   have ⟨ho'Wf, ho'Dec⟩ := sbnSlotWf_of_trimmed_copy 0#64 t1' (ocSl.drop 2) c.maxLimbs tn c.hml64
     htnMl (by wnf_omega) (by simp only [ocSl, List.length_take, List.length_drop]; wnf_omega)
@@ -1703,7 +1649,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   let ocSl := (fs3.drop ocOff).take c.ss
   have hmOc : (array64 ocP ocSl ⋆ array64 tmp t0C ⋆ (array64 mPtr ms2 ⋆
       array64 tmp1P t1C ⋆ array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)) m5 := by
-    rw [hOcOut] at hm5; clear hm3 hm4 hmCRe; exact div_sep_dp_k1oc hm5
+    rw [hOcOut] at hm5; clear hm3 hm4 hmCRe; fperm hm5
   clear hm3 hm4 hm5 hmCRe
   refine lia_ceildiv_bn_write_oc_cq hCopy rfl c.hml64 hcqLe
     (by simp only [ocSl, List.length_take, List.length_drop]; wnf_omega) (by wnf_omega)
@@ -1743,7 +1689,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           (t0 := t0C) (t1 := t1C) (dXs := dXs) (t3 := t3)
           (R := array64 mPtr ms2 ⋆ R) hsbBv hdbBv hocPtr hsrcLt hnfLt hfs0L
           hfsVL ht0CL ht1CL hdL ht3L hdnPos hdnLe hdMsb hdVal hcqLe hcNeg01 ht0Val
-          hqTrim hcrIff hLtV (hfWfAll srcId hsrcLt) hDoneV (div_sep_dp_k2in hmCRe)
+          hqTrim hcrIff hLtV (hfWfAll srcId hsrcLt) hDoneV (by fperm hmCRe)
           (fun fs' t0' t1' t3' m' hfl h0 h1 h3 hm' => hFail fs' t0' t1' t3' m' hfl h0
             h1 h3 ((by fperm hm')))
           fun fsE t0E t1E t3E mE hEL ht0E ht1E ht3E hmE hELt hEK hEWf hDivPos hDivEq hConstEq hEV =>
@@ -1928,7 +1874,7 @@ private theorem lia_ceildiv_bn_after_kind {Γ : Env} {Q : Post [i64]} {X : XPost
     (t0 := t0) (t1 := t1) (dXs := dXs) (dnBv := dnBv) (dVal := dVal)
     (R := array64 mPtr ms2 ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ R)
     hnvBv hssBv hsbBv hdbBv hsrcLt hnfLt hfs0L ht0L ht1L hdL hdnBv hdnPos hdnLe hdMsb hdVal
-    (hfWfAll srcId hsrcLt) (div_sep_wp_vl hm2)
+    (hfWfAll srcId hsrcLt) (by fperm hm2)
     (fun fs' t0' t1' m' hfl h0 h1 hm' =>
       hFail fs' t0' t1' t3 m' hfl h0 h1 ht3L ((by fperm hm'))) ?_
   intro fsV t0V t1V mV hfsVL ht0VL ht1VL hmV hLtV hDoneV
@@ -2017,7 +1963,7 @@ public theorem lia_ceildiv_bn_wp (Γ : Env)
         (m := m') hccap.symm c.hcapLe (by rw [htsL, ← hccap])
         (by wnf_omega) (by wnf_omega) (by wnf_omega) (by wnf_omega) ht4L ht5L
         (F := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆ R)
-        (div_sep_wp_rejoin hm')
+        (by fperm hm')
       exact ⟨ts', hts', by clear hm'; fperm hm''⟩
   have hFailT : ∀ (ms' fs' t0' t1' d' t3' : List (BitVec 64)) (m' : Mem 64),
       ms'.length = 16 → fs'.length = fs.length → t0'.length = c.tstr → t1'.length = c.tstr →
@@ -2036,12 +1982,12 @@ public theorem lia_ceildiv_bn_wp (Γ : Env)
       T45, hcw, hcsLt, by wnf_omega, by wnf_omega, by rw [← hcml]; exact c.hml1,
       by rw [← hcml]; exact c.hml64,
       by wnf_omega, by wnf_omega,
-      by rw [hTmpSp] at hm1; dsimp only [T45]; clear hm; exact div_sep_wp_read hm1, ?_⟩
+      by rw [hTmpSp] at hm1; dsimp only [T45]; clear hm; fperm hm1, ?_⟩
   clear hm hm1; intro r1 ms2 dXs m2 hr1 hms2L hdL hm2 hRdOk
   have hm2Re : (array64 mPtr ms2 ⋆ array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
       array64 dSlot dXs ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3 ⋆
       (array64 cert cs ⋆ T45)) m2 := by
-    dsimp only [tmp3P, T45] at hm2 ⊢; exact div_sep_wp_read_out hm2
+    dsimp only [tmp3P, T45] at hm2 ⊢; fperm hm2
   have ht0LC : t0.length = c.tstr := ht0L.trans c.htstr.symm
   have ht1LC : t1.length = c.tstr := ht1L.trans c.htstr.symm
   have hdLC : dXs.length = c.tstr := hdL.trans (ht2L.trans c.htstr.symm)

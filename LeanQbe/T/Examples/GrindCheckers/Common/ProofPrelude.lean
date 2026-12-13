@@ -245,6 +245,30 @@ theorem wp_store_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
   exact wp_store_array64 (i := idx) (by dsimp only [Arg.val]; exact ha) hi hm hc
 
+theorem wp_load_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (i : Nat) (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m)
+    {k : Val i64 → Expr Val Cont rs} (hk : wp Γ Q X (k (xs[i]'hi)) m) :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun p1 =>
+       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
+       Expr.load i64 (Arg.var p2.fst) k) m := by
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_load_array64 (i := i) ?_ hi hm hk
+  dsimp only [Arg.val]; congr 1; rw [BitVec.mul_comm, BitVec.ofNat_mul]
+
+theorem wp_store_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base v : Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (i : Nat) (hi : i < xs.length) (hm : (array64 base xs ⋆ R) m) {k : Expr Val Cont rs}
+    (hk : ∀ m', (array64 base (xs.set i v) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) (Arg.imm (BitVec.ofNat 64 i)) (Arg.imm 8#64)) fun p1 =>
+       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
+       Expr.store (Arg.var v) (Arg.var p2.fst) k) m := by
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_store_array64 (i := i) ?_ hi hm hk
+  dsimp only [Arg.val]; congr 1; rw [BitVec.mul_comm, BitVec.ofNat_mul]
+
 theorem call_step {Γ : Env} {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
     (hHas : Γ.Has f S) {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
     {hint : InlineHint} {m : Mem 64} {Q : Post rs} {X : XPost}
@@ -277,7 +301,8 @@ theorem addr_add_mul8 (p a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
     p + (a + b) * 8 = p + BitVec.ofNat 64 (8 * (a.toNat + b.toNat)) :=
   addr_mul8 p (a + b) _ (bv64_add_toNat a b h)
 
-theorem bv64_add3_toNat_eq (a b c : BitVec 64) (h : a.toNat + b.toNat + c.toNat < 2 ^ 64) :
+private theorem bv64_add3_toNat_eq (a b c : BitVec 64)
+    (h : a.toNat + b.toNat + c.toNat < 2 ^ 64) :
     (a + b + c).toNat = a.toNat + b.toNat + c.toNat := by
   have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat a b (by omega)
   rw [bv64_add_toNat (a + b) c (by omega), hab]
@@ -448,26 +473,14 @@ theorem sep5_1_back {A B C D E R : Mem 64 → Prop} {m : Mem 64}
 theorem sep5_2 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ R)) m := by fperm h
 
-theorem sep5_2_back {A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by fperm h
-
 theorem sep5_3 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ E ⋆ R)) m := by fperm h
-
-theorem sep5_3_back {A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ D ⋆ E ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by fperm h
 
 theorem sep5_4 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R)) m := by fperm h
 
-theorem sep5_4_back {A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by fperm h
-
 theorem sep5_5 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ R)) m := by fperm h
-
-theorem sep5_5_back {A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (h : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by fperm h
 
 end
 

@@ -1,0 +1,469 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbe.T.IL
+import LeanQbe.T.Flat
+import LeanQbe.T.Module
+import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
+import LeanQbe.T.Frontend.C0.Parser
+import LeanQbe.T.Frontend.C0.Lower
+import LeanQbe.T.Frontend.C0.ToFlat
+meta import Lean
+meta import LeanQbe.T.IL
+meta import LeanQbe.T.Flat
+meta import LeanQbe.T.Module
+meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
+meta import LeanQbe.T.Frontend.C0.Parser
+meta import LeanQbe.T.Frontend.C0.Lower
+meta import LeanQbe.T.Frontend.C0.ToFlat
+meta import LeanQbeTest.T.Common.AxiomAudit
+
+/-!
+# Audit R123 `RoWritePass` Soundness Regression Suite
+
+Arch-isolated leaf test (`0` X64/Arm64 imports, `rdeps == 0`) covering:
+1. `P0-1`: `roArgMayCarryRo` inspecting `retFieldParamFields` (`use_box(make_box(q), &out)` and
+   `make_box2(&loc)` / `.ternary` / `.field` variants).
+2. `P0-2`: fail-closed `roMaxDerefDepth = 4` handling on `****p5 = src`, `helper_p4(*p5, src)`,
+   `*out = ****p5`, and `*(****p5) = 99u`.
+3. `P1-1`: multi-wave `roParamReached` convergence beyond `2 * allFns.length + 4` rounds.
+4. `P2-1` + positive `FlatInterpRo`: repeated nested field names (`o.f.f` vs `o.f.w`), writable
+   sibling fields alongside `use_box(make_box(q), &out)`, non-ro `****p5 = &loc`, and linked-list
+   `n = n->next` loops.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbeTest.T.SoundnessR123RoWriteTest
+
+open LeanQbe.T
+open LeanQbe.T.Frontend.C0
+
+meta section
+open Lean LeanQbeTest.T.Common.AxiomAudit in
+#eval show CoreM Unit from do
+  checkEnvNoArm "SoundnessR123RoWriteTest"
+  checkEnvNoX64 "SoundnessR123RoWriteTest"
+
+private def c0LowerRejectsWith (src needle : String) : Bool :=
+  match parseC0 src {} with
+  | .error _ => false
+  | .ok tu =>
+    match lowerTranslationUnit tu (rodataTables := true) with
+    | .error msg => needle.isEmpty || (msg.splitOn needle).length > 1
+    | .ok _ => false
+
+private def c0LowerRejects (src : String) : Bool :=
+  c0LowerRejectsWith src ""
+
+private def runC0Flat1 (src fn : String) (x : BitVec 64) : Except String (BitVec 64) := do
+  let tu ← parseC0 src {}
+  let lmod ← lowerTranslationUnit tu (rodataTables := true)
+  let tfs ← lmod.fns.mapM (lFnToTFlatFn ["c0_abort"])
+  let m : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfs, externs := lmod.externs, exits := ["c0_abort"],
+      rodata := lmod.rodata }
+  match interpModuleRoFullAuto m 200 fn [i64] [i64] (x, ()) ∅ with
+  | .ok (r, ()) _ => pure r
+  | .ub => throw s!"FlatInterpRo {fn}: ub"
+  | .outOfFuel => throw s!"FlatInterpRo {fn}: outOfFuel"
+  | .exit f _ _ => throw s!"FlatInterpRo {fn}: exit {f}"
+
+private def r123NegCases : List (String × Bool) := [
+  ("R123 P0-1 use_box(make_box(q), out) direct call arg", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint64_t tag; uint32_t * p; };
+    static struct Box make_box(uint32_t * q) {
+      struct Box b = { 0 };
+      b.p = q;
+      return b;
+    }
+    static void use_box(struct Box b, uint32_t ** out) {
+      *out = b.p;
+    }
+    static void forward(uint32_t * q, uint32_t ** out) {
+      use_box(make_box(q), out);
+    }
+    uint32_t bad(void) {
+      uint32_t * p = 0;
+      forward((uint32_t *)kArr, &p);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-1 use_box2(make_box2(&loc), out) addrOf local arg", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box2 { uint64_t tag; uint32_t ** pp; };
+    static struct Box2 make_box2(uint32_t ** pp) {
+      struct Box2 b = { 0 };
+      b.pp = pp;
+      return b;
+    }
+    static void use_box2(struct Box2 b, uint32_t ** out) {
+      *out = *(b.pp);
+    }
+    static void forward2(uint32_t * q, uint32_t ** out) {
+      uint32_t * loc = q;
+      use_box2(make_box2(&loc), out);
+    }
+    uint32_t bad(void) {
+      uint32_t * p = 0;
+      forward2((uint32_t *)kArr, &p);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-1 ternary & field projection wrapping make_box(q)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint64_t tag; uint32_t * p; };
+    struct Outer { struct Box inner; };
+    static struct Outer make_outer(uint32_t * q) {
+      struct Outer o = { 0 };
+      o.inner.p = q;
+      return o;
+    }
+    static void use_box(struct Box b, uint32_t ** out) {
+      *out = b.p;
+    }
+    static void forward3(uint32_t * q, uint32_t ** out, uint32_t flag) {
+      struct Box z = { 0 };
+      use_box(flag ? make_outer(q).inner : z, out);
+    }
+    uint32_t bad(void) {
+      uint32_t * p = 0;
+      forward3((uint32_t *)kArr, &p, 1u);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-2 5-level ****p5 = src fail-closed", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void store_p5(uint32_t ***** p5, uint32_t * src) {
+      ****p5 = src;
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = 0;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      store_p5(&p4, (uint32_t *)kArr);
+      *p1 = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-2 helper_p4(*p5, src) depth-3 helper at depth-4", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void helper_p4(uint32_t **** p4, uint32_t * src) {
+      ***p4 = src;
+    }
+    static void store_p5(uint32_t ***** p5, uint32_t * src) {
+      helper_p4(*p5, src);
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = 0;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      store_p5(&p4, (uint32_t *)kArr);
+      *p1 = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-2 load *out = ****p5 fail-closed", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void load_p5(uint32_t ***** p5, uint32_t ** out) {
+      *out = ****p5;
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      uint32_t * q = 0;
+      load_p5(&p4, &q);
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R123 P0-2 direct write *(****p5) = 99u fail-closed", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void write_p5(uint32_t ***** p5) {
+      *(****p5) = 99u;
+    }
+    uint32_t bad(void) {
+      uint32_t * p1 = (uint32_t *)kArr;
+      uint32_t ** p2 = &p1;
+      uint32_t *** p3 = &p2;
+      uint32_t **** p4 = &p3;
+      write_p5(&p4);
+      return kArr[0];
+    }"),
+  ("R123 P1-1 multi-wave roParamReached convergence (>10 rounds)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void f1(uint32_t * a, uint32_t ** o1,
+                   uint32_t * b, uint32_t ** o2,
+                   uint32_t * c, uint32_t ** o3,
+                   uint32_t * d, uint32_t ** o4) {
+      *o1 = a; *o2 = b; *o3 = c; *o4 = d;
+    }
+    static void f2(uint32_t * a, uint32_t ** o1,
+                   uint32_t * b, uint32_t ** o2,
+                   uint32_t * c, uint32_t ** o3,
+                   uint32_t * d, uint32_t ** o4) {
+      f1(a, o1, b, o2, c, o3, d, o4);
+    }
+    static void f3(uint32_t * q, uint32_t ** out) {
+      uint32_t * p0 = 0;
+      uint32_t * p1 = 0;
+      uint32_t * p2 = 0;
+      uint32_t * p3 = 0;
+      f2(q, &p0, 0, &p1, 0, &p2, 0, &p3);
+      f2(0, &p0, p0, &p1, 0, &p2, 0, &p3);
+      f2(0, &p0, 0, &p1, p1, &p2, 0, &p3);
+      f2(0, &p0, 0, &p1, 0, &p2, p2, &p3);
+      *out = p3;
+    }
+    uint32_t bad(void) {
+      uint32_t * r = 0;
+      f3((uint32_t *)kArr, &r);
+      *r = 99u;
+      return kArr[0];
+    }"),
+  ("R124 P0-1 18-step reverse chain inside for loop", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t * p01 = 0; uint32_t * p02 = 0; uint32_t * p03 = 0;
+      uint32_t * p04 = 0; uint32_t * p05 = 0; uint32_t * p06 = 0;
+      uint32_t * p07 = 0; uint32_t * p08 = 0; uint32_t * p09 = 0;
+      uint32_t * p10 = 0; uint32_t * p11 = 0; uint32_t * p12 = 0;
+      uint32_t * p13 = 0; uint32_t * p14 = 0; uint32_t * p15 = 0;
+      uint32_t * p16 = 0; uint32_t * p17 = 0; uint32_t * p18 = 0;
+      for (uint32_t i = 0u; i < 20u; i = i + 1u) {
+        if (p18 != 0) { *p18 = 99u; }
+        p18 = p17; p17 = p16; p16 = p15; p15 = p14; p14 = p13; p13 = p12;
+        p12 = p11; p11 = p10; p10 = p09; p09 = p08; p08 = p07; p07 = p06;
+        p06 = p05; p05 = p04; p04 = p03; p03 = p02; p02 = p01;
+        p01 = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }"),
+  ("R124 P0-1 18-step reverse chain inside while loop", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t * p01 = 0; uint32_t * p02 = 0; uint32_t * p03 = 0;
+      uint32_t * p04 = 0; uint32_t * p05 = 0; uint32_t * p06 = 0;
+      uint32_t * p07 = 0; uint32_t * p08 = 0; uint32_t * p09 = 0;
+      uint32_t * p10 = 0; uint32_t * p11 = 0; uint32_t * p12 = 0;
+      uint32_t * p13 = 0; uint32_t * p14 = 0; uint32_t * p15 = 0;
+      uint32_t * p16 = 0; uint32_t * p17 = 0; uint32_t * p18 = 0;
+      uint32_t i = 0u;
+      while (i < 20u) {
+        if (p18 != 0) { *p18 = 99u; }
+        p18 = p17; p17 = p16; p16 = p15; p15 = p14; p14 = p13; p13 = p12;
+        p12 = p11; p11 = p10; p10 = p09; p09 = p08; p08 = p07; p07 = p06;
+        p06 = p05; p05 = p04; p04 = p03; p03 = p02; p02 = p01;
+        p01 = (uint32_t *)kArr;
+        i = i + 1u;
+      }
+      return kArr[0];
+    }"),
+  ("R124 P2-1 5-level nested by-value struct arg", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void write_deep(struct L1 s) {
+      *(s.a.b.c.d.p) = 99u;
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      s.a.b.c.d.p = (uint32_t *)kArr;
+      write_deep(s);
+      return kArr[0];
+    }" "to mutating call 'write_deep'"),
+  ("R125 P0 set_deep(&s, kArr) + write_sub(s.a.b) loop prefix bypass", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void set_deep(struct L1 * out, uint32_t * q) {
+      out->a.b.c.d.p = q;
+    }
+    static void write_sub(struct L3 x) {
+      if (x.c.d.p != 0) {
+        *(x.c.d.p) = 99u;
+      }
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_sub(s.a.b);
+        set_deep(&s, (uint32_t *)kArr);
+      }
+      return kArr[0];
+    }" "to mutating call 'write_sub'"),
+  ("R125 P0 make_L1(kArr) + write_sub(s.a.b) prefix bypass", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static struct L1 make_L1(uint32_t * q) {
+      struct L1 s = { 0 };
+      s.a.b.c.d.p = q;
+      return s;
+    }
+    static void write_sub(struct L3 x) {
+      if (x.c.d.p != 0) {
+        *(x.c.d.p) = 99u;
+      }
+    }
+    uint32_t bad(void) {
+      struct L1 s = make_L1((uint32_t *)kArr);
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_sub(s.a.b);
+      }
+      return kArr[0];
+    }" "to mutating call 'write_sub'"),
+  ("R125 P0 set_deep(&s, kArr) + **(&s.a.b.c.d.p) prefix bypass", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void set_deep(struct L1 * out, uint32_t * q) {
+      out->a.b.c.d.p = q;
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      set_deep(&s, (uint32_t *)kArr);
+      uint32_t ** pp = &(s.a.b.c.d.p);
+      **pp = 99u;
+      return kArr[0];
+    }")
+]
+
+private def r123PosSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct Box { uint32_t * w; uint32_t * p; };
+  struct Inner { uint32_t * w; uint32_t * f; };
+  struct Outer { struct Inner f; };
+  struct Node { struct Node * next; uint32_t val; };
+  static struct Box make_box(uint32_t * q, uint32_t * wr) {
+    struct Box b = { 0 };
+    b.w = wr;
+    b.p = q;
+    return b;
+  }
+  static void use_box(struct Box b, uint32_t ** out) {
+    *out = b.p;
+    *(b.w) = 15u;
+  }
+  static void forward(uint32_t * q, uint32_t * wr, uint32_t ** out) {
+    use_box(make_box(q, wr), out);
+  }
+  static void store_p5_writable(uint32_t ***** p5, uint32_t * src) {
+    ****p5 = src;
+  }
+  static void write_inner_f(struct Outer o) {
+    *(o.f.f) = 25u;
+  }
+  static void bump_list(struct Node * n, uint32_t delta) {
+    while (n != 0) {
+      n->val = n->val + delta;
+      n = n->next;
+    }
+  }
+  uint64_t test_r123_pos(uint64_t x) {
+    uint32_t loc1 = 1u;
+    uint32_t loc2 = 2u;
+    uint32_t loc3 = 3u;
+    uint32_t * p = 0;
+    forward((uint32_t *)kArr, &loc1, &p);
+    uint32_t * wp1 = 0;
+    uint32_t ** wp2 = &wp1;
+    uint32_t *** wp3 = &wp2;
+    uint32_t **** wp4 = &wp3;
+    store_p5_writable(&wp4, &loc2);
+    *wp1 = 20u;
+    struct Outer o = { 0 };
+    o.f.w = (uint32_t *)kArr;
+    o.f.f = &loc3;
+    write_inner_f(o);
+    struct Node n2 = { 0 };
+    n2.val = (uint32_t)x;
+    struct Node n1 = { 0 };
+    n1.next = &n2;
+    n1.val = 10u;
+    bump_list(&n1, 5u);
+    return (uint64_t)(*p) + (uint64_t)loc1 + (uint64_t)loc2 +
+      (uint64_t)loc3 + (uint64_t)n1.val + (uint64_t)n2.val;
+  }"
+
+private def r125PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct L5 { uint32_t * p; };
+  struct L4 { struct L5 d; uint32_t * w; };
+  struct L3 { struct L4 c; };
+  struct L2 { struct L3 b; };
+  struct L1 { struct L2 a; };
+  static void set_deep(struct L1 * out, uint32_t * q) {
+    out->a.b.c.d.p = q;
+  }
+  static void write_sibling(struct L3 x) {
+    if (x.c.w != 0) {
+      *(x.c.w) = 42u;
+    }
+  }
+  uint64_t test_r125_pos_sibling(uint64_t x) {
+    uint32_t loc = (uint32_t)x;
+    struct L1 s = { 0 };
+    s.a.b.c.w = &loc;
+    set_deep(&s, (uint32_t *)kArr);
+    write_sibling(s.a.b);
+    return (uint64_t)(*(s.a.b.c.d.p)) + (uint64_t)loc;
+  }"
+
+#eval show IO Unit from do
+  for (lbl, ok) in r123NegCases do
+    if !ok then
+      throw <| IO.userError s!"R123 expected rejection failed: {lbl}"
+  match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
+  | .ok r =>
+    -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
+    if r != 94#64 then
+      throw <| IO.userError s!"R123 positive mismatch: got {r}, expected 94"
+  | .error e =>
+    throw <| IO.userError s!"R123 positive failed: {e}"
+  match runC0Flat1 r125PosSiblingSrc "test_r125_pos_sibling" 7#64 with
+  | .ok r =>
+    -- *(s.a.b.c.d.p) = 10, loc = 42 => 52
+    if r != 52#64 then
+      throw <| IO.userError s!"R125 positive sibling mismatch: got {r}, expected 52"
+  | .error e =>
+    throw <| IO.userError s!"R125 positive sibling failed: {e}"
+
+end
+
+end LeanQbeTest.T.SoundnessR123RoWriteTest

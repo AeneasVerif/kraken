@@ -9,6 +9,7 @@ public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Native.NatBytes
 import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BytesWord
 
 /-!
 # `GrindCheckers.Common.Wire64`: Shared 64-Bit Word Streams, `coefK`, & `bytes64`/`array64` Bridges
@@ -72,6 +73,17 @@ def streamOf : List (BitVec 64) → Nat
 
 /-- Alias for `streamOf` used in `CommRing.Wire` (`def`, not `abbrev`, so `simp` preserves head). -/
 def wordStream : List (BitVec 64) → Nat := streamOf
+
+end LeanQbe.T.Examples.GrindCheckers.Common
+
+end
+
+public section
+
+namespace LeanQbe.T.Examples.GrindCheckers.Common
+
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T.Examples.Native.Curve25519Limbs
 
 theorem coefK_eq_toInt (w : BitVec 64) : coefK w.toNat = w.toInt := by
   unfold coefK
@@ -257,13 +269,8 @@ theorem littleEndian_bytes64_eq (ws : List (BitVec 64)) :
 
 /-- Length of `bytes64 ws` is `8 * ws.length`. -/
 theorem bytes64_length_eq (ws : List (BitVec 64)) :
-    (bytes64 ws).length = 8 * ws.length := by
-  induction ws with
-  | nil => rfl
-  | cons w t ih =>
-    change (Int.toBytes 8 w.toInt ++ bytes64 t).length = 8 * (t.length + 1)
-    rw [List.length_append, show (Int.toBytes 8 w.toInt).length = 8 by simp [Int.toBytes], ih]
-    omega
+    (bytes64 ws).length = 8 * ws.length :=
+  bytes64_length ws
 
 theorem sizedBytes_mod_limbsVal {P : SizedBytes} {ws : List (BitVec 64)}
     (h : bytes64 ws = P.toList) :
@@ -276,39 +283,20 @@ theorem sizedBytes_mod_limbsVal {P : SizedBytes} {ws : List (BitVec 64)}
     rw [SizedBytes.toNat, hlen, show 8 * (8 * ws.length) = 64 * ws.length by omega]
   rw [← hmod, ← SizedBytes.littleEndian_toList, ← h, littleEndian_bytes64_limbsVal]
 
-private theorem toBytes_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
+private theorem bytes64_eq_wordsToBytes64 (ws : List (BitVec 64)) :
+    bytes64 ws = BytesWord.wordsToBytes64 ws := by
+  induction ws with
+  | nil => rfl
+  | cons w t ih =>
+    change Int.toBytes 8 w.toInt ++ bytes64 t =
+      BytesWord.u64ToBytesLE w ++ BytesWord.wordsToBytes64 t
+    rw [BytesWord.int_toBytes8_eq_u64ToBytesLE, ih]
 
 /-- Every byte list of length `8 * k` equals `bytes64 ws` for a `k`-word list `ws`. -/
-theorem exists_words64 :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 8 * k → ∃ ws : List (BitVec 64), ws.length = k ∧ bytes64 ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
-    have hlen2 : (bs.drop 8).length = 8 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words64 k (bs.drop 8) hlen2
-    refine ⟨BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))).toInt ++ bytes64 ws = bs
-    rw [hbw, toBytes_ofInt64_eq]
-    have htb := Int.toBytes_ofBytes_all (bs.take 8)
-    rw [hlen1] at htb; rw [htb]
-    exact List.take_append_drop 8 bs
+theorem exists_words64 (k : Nat) (bs : List UInt8) (hlen : bs.length = 8 * k) :
+    ∃ ws : List (BitVec 64), ws.length = k ∧ bytes64 ws = bs :=
+  ⟨BytesWord.bytesToWords64 bs, by rw [BytesWord.bytesToWords64_length, hlen]; omega,
+    by rw [bytes64_eq_wordsToBytes64, BytesWord.wordsToBytes64_bytesToWords64 (by omega)]⟩
 
 /-- Alias for `exists_words64`. -/
 abbrev exists_words := @exists_words64
@@ -322,58 +310,18 @@ theorem bytesOf_i64_eq_bytes64 (ws : List (BitVec 64)) :
       Int.toBytes 8 w.toInt ++ bytes64 t
     rw [ih]; rfl
 
-private theorem bv64_toInt_take64 (w : BitVec 64) :
-    (w.toInt).take 64 = (w.toNat : Int) := by
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hw := w.isLt
-  cases w.msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-  · simp only [↓reduceIte]
-    have hsub : ((w.toNat : Int) - 18446744073709551616) % 18446744073709551616 =
-        (w.toNat : Int) % 18446744073709551616 := Int.sub_emod_right _ _
-    change ((w.toNat : Int) - 18446744073709551616) % 18446744073709551616 = _
-    rw [hsub]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-
-private theorem toBytes8_bv64_inj {a b : BitVec 64}
-    (h : Int.toBytes 8 a.toInt = Int.toBytes 8 b.toInt) : a = b := by
-  have hof := congrArg Int.ofBytes h
-  rw [ofBytes_toBytes 8 a.toInt, ofBytes_toBytes 8 b.toInt,
-      show 8 * 8 = 64 from rfl, bv64_toInt_take64, bv64_toInt_take64] at hof
-  exact BitVec.eq_of_toNat_eq (Int.ofNat.inj hof)
-
 /-- `bytesOf (t := i64)` is injective on `List (BitVec 64)`. -/
-theorem bytesOf64_inj : ∀ {xs ys : List (BitVec 64)},
-    bytesOf (t := i64) xs = bytesOf (t := i64) ys → xs = ys
-  | [], [], _ => rfl
-  | _ :: _, [], h => by
-    have hl := congrArg List.length h
-    change (Int.toBytes 8 _ ++ _).length = 0 at hl
-    rw [List.length_append, Int.toBytes_length] at hl; omega
-  | [], _ :: _, h => by
-    have hl := congrArg List.length h
-    change 0 = (Int.toBytes 8 _ ++ _).length at hl
-    rw [List.length_append, Int.toBytes_length] at hl; omega
-  | x :: xs, y :: ys, h => by
-    change Int.toBytes 8 x.toInt ++ bytesOf (t := i64) xs =
-      Int.toBytes 8 y.toInt ++ bytesOf (t := i64) ys at h
-    obtain ⟨hhd, htl⟩ := List.append_inj h (by simp [Int.toBytes_length])
-    rw [toBytes8_bv64_inj hhd, bytesOf64_inj htl]
+theorem bytesOf64_inj {xs ys : List (BitVec 64)}
+    (h : bytesOf (t := i64) xs = bytesOf (t := i64) ys) : xs = ys := by
+  rw [bytesOf_i64_eq_bytes64, bytesOf_i64_eq_bytes64,
+    bytes64_eq_wordsToBytes64, bytes64_eq_wordsToBytes64] at h
+  rw [← BytesWord.bytesToWords64_wordsToBytes64 xs, ← BytesWord.bytesToWords64_wordsToBytes64 ys, h]
 
 /-- An `array64` of 64-bit words is spatially equal to `bytes p (bytes64 ws)`. -/
 theorem array64_eq_bytes (p : BitVec 64) (ws : List (BitVec 64))
     (h : 8 * ws.length ≤ 2 ^ 64) : array64 p ws = bytes p (bytes64 ws) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p ws h hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64 ws))).symm
-  · intro hm
-    rw [← hm]
-    exact array64_bytes p ws h
+  rw [bytes64_eq_wordsToBytes64]
+  exact BytesWord.array64_eq_bytes_wordsToBytes64 p ws h
 
 /-- Split an `array64` at word index `k ≤ ws.length`. -/
 theorem array64_split (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)

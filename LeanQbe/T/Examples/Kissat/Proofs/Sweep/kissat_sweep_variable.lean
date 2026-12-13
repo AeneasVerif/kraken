@@ -1316,7 +1316,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   clear hm_t'
   let vs0 := vs_t.set .repr repr0
   have hm0' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs0 ⋆ R) m0 :=
-    sweepVar_set_repr_mem (sep_cast hm0 (by fperm))
+    sweepVar_set_repr_mem (by fperm [FullHdr.At, bytes] hm0)
   clear hm0
   have hd0 : SweepDenseInvW F0 F_cur h vs0 := sweepDenseInvW_congr hd_t rfl rfl rfl rfl
     hd_t.cur_level_zero rfl hd_t.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl

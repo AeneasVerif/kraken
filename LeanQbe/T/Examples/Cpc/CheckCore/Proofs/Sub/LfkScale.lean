@@ -691,16 +691,13 @@ private theorem lcm_uncarve_stk {pS : BitVec 64} {scrLen : Nat} {sW : List (BitV
       region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ R) m) :
     (region pS scrLen ⋆ R) m := by
   let cap16 := 16 * (scrLen / 16)
-  have hmA : (array64 pS sW ⋆ (region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16) ⋆ R)) m := by
-    rw [array64_eq_array]; fperm hm
-  have hr1 : (region pS cap16 ⋆
-      (region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16) ⋆ R)) m :=
-    sep_mono (P := array64 pS sW) (P' := region pS cap16) (fun _ h => by
-      have h1 := array64_to_region_len hsL (by omega) h
-      rwa [show 8 * (2 * (scrLen / 16)) = cap16 by omega] at h1) hmA
   have hr2 : ((region pS cap16 ⋆
       region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16)) ⋆ R) m := by
-    rw [sep_assoc]; exact hr1
+    have hreg : ∀ m', array (t := i64) pS sW m' → region pS cap16 m' := fun _ h => by
+      rw [← array64_eq_array] at h
+      have h1 := array64_to_region_len hsL (by omega) h
+      rwa [show 8 * (2 * (scrLen / 16)) = cap16 by omega] at h1
+    sep_frame hm using [hreg]
   rwa [region_merge_of_sum rfl (by omega : cap16 + (scrLen - cap16) = scrLen) (by omega)] at hr2
 
 private theorem wp_ld_u64_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -851,7 +848,7 @@ private theorem lcm_mem_of_stk {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8}
     (hm : (array (t := i64) pS sW ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
       region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m) :
     LcmMem p0 pC pW pS in0 cert st scrLen sW F m := by
-  unfold LcmMem; fperm hm
+  fperm [LcmMem] hm
 
 private theorem lcm_stk_to_dag {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
@@ -1324,7 +1321,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
       c0_hfast_nogrp_nobound
       refine hJ0 (1#64, 1#64, _, ()) m2 ⟨by change 1 ≤ sCp; omega, by decide, by decide,
         (stkWs0.set 0 (BitVec.setWidth 64 rT)).set 1 1#64, by simp [hs0L, sCp],
-        by unfold LcmMem; fperm hmStk2, fun i hi => ?_⟩
+        by fperm [LcmMem] hmStk2, fun i hi => ?_⟩
       have hi0 : i = 0 := by change i < 1 at hi; omega
       subst hi0
       simp only [Nat.mul_zero, Nat.zero_add]

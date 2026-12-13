@@ -73,17 +73,43 @@ def demoLasso100x500PoisonAuxBA : ByteArray := Id.run do
     bad := bad.push v
   return Cases.encodeBwenVsolvAuxBytes 1e-10 5000 true 10 (some bad) none
 
+/-- Probe concrete Stage-1 certificate & Stage-2 checker output bytes for `demoBoxEnetProbBA`. -/
+def probeBoxEnetCertAndOutBA : MetaM (ByteArray × ByteArray) := do
+  let vWork := max 368 (Cases.bwenVsolvWorkBytes 6 8 0)
+  let sliceLen := Cases.bwenOutHdrBytes + (8 + 6) * 8
+  let vProc ← mkVsolvProcExpr vWork Cases.bwenOutHdrBytes
+  let s1 ← withCurrHeartbeats <|
+    LeanQbe.Attest.probeExec vProc #[demoBoxEnetProbBA, demoStdAuxBA] #[(0, 0, sliceLen)]
+  unless s1.rc == 1 && s1.outputs.size == 1 do
+    throwError "probeBoxEnetCertAndOutBA: Stage-1 failed (rc={s1.rc})"
+  let certBA := Cases.encodeBwenCertFromWork 1e-10 6 8 s1.outputs[0]!
+  let cWork := Cases.bwenCheckWorkBytes 6
+  let cProc ← mkCheckerOutProcExpr cWork Cases.bwenOutHdrBytes
+  let s2 ← withCurrHeartbeats <|
+    LeanQbe.Attest.probeExec cProc #[demoBoxEnetProbBA, certBA] #[(0, 0, Cases.bwenOutHdrBytes)]
+  unless s2.rc == 1 && s2.outputs.size == 1 do
+    throwError "probeBoxEnetCertAndOutBA: Stage-2 checker failed (rc={s2.rc})"
+  return (certBA, s2.outputs[0]!)
+
 end
 
 elab "demo_lasso_100x500_prob_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoLasso100x500ProbBA
 elab "demo_lasso_100x500_poison_aux_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoLasso100x500PoisonAuxBA
+elab "demo_box_enet_cert_sb%" : term => do
+  return Tier1.PostKit.mkSbLit (← probeBoxEnetCertAndOutBA).1
+elab "demo_box_enet_chk_out_sb%" : term => do
+  return Tier1.PostKit.mkSbLit (← probeBoxEnetCertAndOutBA).2
 
 @[expose] public section
 
 def demoLasso100x500ProbSb : SizedBytes := demo_lasso_100x500_prob_sb%
 def demoLasso100x500PoisonAuxSb : SizedBytes := demo_lasso_100x500_poison_aux_sb%
+set_option maxHeartbeats 2000000 in
+def demoBoxEnetCertSb : SizedBytes := demo_box_enet_cert_sb%
+set_option maxHeartbeats 600000 in
+def demoBoxEnetChkOutSb : SizedBytes := demo_box_enet_chk_out_sb%
 
 end
 
@@ -127,6 +153,13 @@ public theorem bwen_lasso_100x500_poisoned_warmstart_recovered :
     BwenVsolvCertified demoLasso100x500ProbSb demoLasso100x500PoisonAuxSb := by
   native_bwen_vsolv
 
+/-- Concrete attested checker output-bytes binding (`BwenCheckerOutCertified`) under x86-64
+W^X JIT, tying `demoBoxEnetChkOutSb` (`[status=1, D_lo, P_hi, gap_hi, err=0, screened, n=6, p=8]`)
+directly to `bwenCheckerOutProc`! -/
+public theorem bwen_box_asym_enet_checker_out_certified :
+    BwenCheckerOutCertified demoBoxEnetProbSb demoBoxEnetCertSb demoBoxEnetChkOutSb := by
+  native_bwen_check_out
+
 public theorem bwen_hostile_infeasible_beta_rejected : True := by
   fail_if_success
     have : BwenCheckerCertified demoBoxEnetProbSb demoHostileBoxBetaCertSb := by
@@ -150,12 +183,19 @@ end
 run_meta do
   auditNumOptDemo
     [``bwen_lasso_certified, ``bwen_box_asym_enet_certified,
+     ``bwen_box_asym_enet_checker_out_certified,
      ``bwen_elitist_certified, ``bwen_group_sgl_certified,
      ``bwen_poisoned_warmstart_recovered, ``bwen_poisoned_dual_warmstart_recovered,
      ``bwen_lasso_100x500_certified, ``bwen_lasso_100x500_poisoned_warmstart_recovered]
     [``bwen_hostile_infeasible_beta_rejected,
      ``bwen_hostile_bad_gap_rejected,
-     ``bwen_hostile_corrupt_magic_rejected]
+     ``bwen_hostile_corrupt_magic_rejected,
+     ``NumOptDemo.bwen_checker_empty_prob_impossible,
+     ``NumOptDemo.bwen_checker_empty_cert_impossible,
+     ``NumOptDemo.bwen_checker_out_empty_out_impossible,
+     ``NumOptDemo.bwen_checker_corrupt_magic_impossible,
+     ``NumOptDemo.bwen_checker_nan_tol_impossible,
+     ``NumOptDemo.bwen_checker_infeasible_box_beta_impossible]
     (expectNativeOnX64 := true)
 
 #print axioms bwen_lasso_certified

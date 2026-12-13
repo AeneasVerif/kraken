@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_check_main
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_bytes
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_check_main
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
@@ -33,10 +34,6 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
-
-private abbrev bv64_pad_eq := bv64_pad8_toNat
-private abbrev bv64_ult_sub_max_toNat := @bv64_sub_max_fit
-private abbrev bv64_pad_bv_eq := bv64_pad8_bv
 
 private theorem bv64_avail_sub_eq {workLen : BitVec 64} {padNat : Nat}
     (hpad : padNat < 8) (hlen : padNat + 776 ≤ workLen.toNat) :
@@ -79,40 +76,9 @@ private theorem check_bytes_ult64_branch {Γ : LeanQbe.T.Env} {rs : List Ty} {Q 
   · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
     exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
 
-private theorem check_bytes_ugt64_ret {Γ : LeanQbe.T.Env} {Q : Post [i64]}
-    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
-    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
-    (hf : ¬ vb.toNat < va.toNat → wp Γ Q X f m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
-      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
-  apply FC.Head.head_wp_cmp_bits ha hb
-  by_cases h : vb.toNat < va.toNat
-  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
-  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
-    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
-
 private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQbe.T.Env)
-    (hMain : ∀ (cx aig aigLen art artLen : BitVec 64) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
-        (s : ArCtxState) (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat → s.top = 776#64 → 776 ≤ s.wlen.toNat →
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 →
-      aigLen.toNat = aigBytes.length → artLen.toNat = artBytes.length →
-      art.toNat + artBytes.length < 2 ^ 64 →
-      s.rs_n = 0#32 → s.rs_ptop = 0#64 → s.rs_cap = 0#32 → s.rs_pcap = 0#64 →
-      s.ptop = 0#64 → s.tn = 0#32 → s.qn = 0#32 → s.pc = 0#32 → s.tc = 0#32 →
-      s.cur_nr = 0#32 →
-      (arCtxMem cx s ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-        bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m →
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some g ∧
-          P (BitVec.ofNat 32 (Header.wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m') →
-      Γ "ar_check_main" [i64, i64, i64, i64, i64] [.bool]
-        (cx, aig, aigLen, art, artLen, ⟨⟩) m Q X)
+    (hMain : ∀ xs m Q X, arCheckMainPredSpec P xs m Q X →
+      Γ "ar_check_main" [i64, i64, i64, i64, i64] [.bool] xs m Q X)
     {aigPtr aigLen artPtr artLen workPtr workLen : BitVec 64}
     {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {aigBytes artBytes : List UInt8} {R : Mem 64 → Prop}
@@ -220,11 +186,11 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
               ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
             exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
           apply wp_call_of_spec
-          refine hMain _ _ _ _ _ _ _ _ s0 aigBytes artBytes padR
-            hwb_pos rfl (by rw [hav64]; omega)
-            (by dsimp only [s0]; rw [hav64, hwb_toNat]; omega)
-            haigLen hartLen hartFit
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          refine hMain _ _ _ _ ⟨s0, aigBytes, artBytes, padR,
+            hwb_pos, rfl, by rw [hav64]; omega,
+            by dsimp only [s0]; rw [hav64, hwb_toNat]; omega,
+            haigLen, hartLen, hartFit,
+            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             (by
               rename_i m_post hm_post
               have hm_ctx2 :
@@ -240,8 +206,8 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
               dsimp only [Arg.val, workBase] at hm_ctx2 ⊢
               framecalc using hm_ctx2
                 [-fc_arCtxMem_fwd, -fc_arCtxMem_bwd, -fc_arCtxMem_to_region,
-                 -FC.region_open])
-            (fun ok m' hok ⟨s', hm'⟩ => ?_)
+                 -FC.region_open]),
+            fun ok m' hok ⟨s', hm'⟩ => ?_⟩
           have hm'_reg : (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
               region workPtr workLen.toNat ⋆ R) m' := by
             have hs0_w : s0.w = workBase := rfl
@@ -263,29 +229,25 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
       (hJ 776 (0#64, ⟨⟩) m ⟨Nat.zero_le _, Nat.sub_zero _, zs0, hzs0,
         fun k hk => absurd hk (Nat.not_lt_zero k), by framecalc using hm_arr⟩)
 
+/-- Circuit-predicate-parameterized `arisca_check_bytes` contract (`P = ariscaCircuitProp` is
+definitionally `ariscaCheckBytesSpec`). -/
+@[expose] public def arCheckBytesPredSpec (P : BitVec 32 → Aig → Prop) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q _ =>
+    ∃ (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
+      aigLen.toNat = aigBytes.length ∧ artLen.toNat = artBytes.length ∧
+      (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ region workPtr workLen.toNat ⋆ R) m ∧
+      (∀ (ret : BitVec 64) (m' : Mem 64),
+        (ret = 20#64 → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some g ∧
+          P (BitVec.ofNat 32 (Header.wordAt artBytes 2)) g) →
+        (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ region workPtr workLen.toNat ⋆ R) m' →
+        Q (ret, ⟨⟩) m')
+
 /-- Circuit-predicate-polymorphic WP soundness for `arisca_check_bytes`, additionally proving
 `ret = 0#64 ∨ ret = 20#64`. -/
 public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQbe.T.Env)
-    (hMain : ∀ (cx aig aigLen art artLen : BitVec 64) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
-        (s : ArCtxState) (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat → s.top = 776#64 → 776 ≤ s.wlen.toNat →
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 →
-      aigLen.toNat = aigBytes.length → artLen.toNat = artBytes.length →
-      art.toNat + artBytes.length < 2 ^ 64 →
-      s.rs_n = 0#32 → s.rs_ptop = 0#64 → s.rs_cap = 0#32 → s.rs_pcap = 0#64 →
-      s.ptop = 0#64 → s.tn = 0#32 → s.qn = 0#32 → s.pc = 0#32 → s.tc = 0#32 →
-      s.cur_nr = 0#32 →
-      (arCtxMem cx s ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-        bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m →
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some g ∧
-          P (BitVec.ofNat 32 (Header.wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m') →
-      Γ "ar_check_main" [i64, i64, i64, i64, i64] [.bool]
-        (cx, aig, aigLen, art, artLen, ⟨⟩) m Q X)
+    (hMain : ∀ xs m Q X, arCheckMainPredSpec P xs m Q X →
+      Γ "ar_check_main" [i64, i64, i64, i64, i64] [.bool] xs m Q X)
     {aigPtr aigLen artPtr artLen workPtr workLen : BitVec 64}
     {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {aigBytes artBytes : List UInt8} {R : Mem 64 → Prop}
@@ -321,15 +283,15 @@ public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : 
             have hw_pos : 0 < workPtr.toNat :=
               Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
             apply FC.Head.head_wp_sub rfl rfl
-            refine check_bytes_ugt64_ret rfl rfl hFail0 fun _ => ?_
+            refine wp_ugt64_ret rfl rfl hFail0 fun _ => ?_
             apply FC.Head.head_wp_sub rfl rfl
-            refine check_bytes_ugt64_ret rfl rfl hFail0 fun hc_art => ?_
+            refine wp_ugt64_ret rfl rfl hFail0 fun hc_art => ?_
             apply FC.Head.head_wp_sub rfl rfl
-            refine check_bytes_ugt64_ret rfl rfl hFail0 fun hc_w => ?_
+            refine wp_ugt64_ret rfl rfl hFail0 fun hc_w => ?_
             have hartFit : artPtr.toNat + artBytes.length < 2 ^ 64 :=
-              bv64_ult_sub_max_toNat hartLen hc_art
+              bv64_sub_max_fit hartLen hc_art
             have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
-              bv64_ult_sub_max_toNat rfl hc_w
+              bv64_sub_max_fit rfl hc_w
             clear hc_art hc_w
             sym =>
               fsteps_nogrp
@@ -339,7 +301,7 @@ public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : 
                     Nat.mod_lt _ (by decide)
                   have hlen_ge : (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat :=
                     pad_ge_of_not_lt_mod (by assumption)
-                  rw [bv64_pad_bv_eq workPtr, bv64_avail_sub_eq hpad_lt8 hlen_ge]
+                  rw [bv64_pad8_bv workPtr, bv64_avail_sub_eq hpad_lt8 hlen_ge]
                   apply_kernel_wp_change
                     (checkBytesLoopExpr aigPtr aigLen artPtr artLen
                       (workPtr + BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8))
@@ -369,12 +331,7 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
       Q (ret, ⟨⟩) m') :
     Func.wp Γ arisca_check_bytes_body
       (aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩) m Q X :=
-  arisca_check_bytes_gen_wp Γ
-    (fun _ _ _ _ _ _ _ _ s aigB artB Rf h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
-      h17 hmF hQF =>
-      hMain _ _ _ _ ⟨s, aigB, artB, Rf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
-        h14, h15, h16, h17, hmF, hQF⟩)
-    haigLen hartLen hm hQ
+  arisca_check_bytes_gen_wp (P := ariscaCircuitProp) Γ hMain haigLen hartLen hm hQ
 
 /-- WP soundness for `arisca_check_bytes(aig_ptr, aig_len, art_ptr, art_len, work_ptr,
 work_len)`. -/

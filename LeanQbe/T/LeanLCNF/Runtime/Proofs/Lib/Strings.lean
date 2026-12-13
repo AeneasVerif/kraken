@@ -151,7 +151,7 @@ public theorem region_pop_bytes {a : BitVec 64} {rem k : Nat} (hk : k ≤ rem)
   obtain ⟨bs, hm1⟩ := sep_ex_l.mp (sep_mono hrk hm)
   obtain ⟨hbsLen, hm2⟩ := sep_pure_l.mp hm1
   change (bytes a bs ⋆ _) m at hm2
-  exact ⟨bs, hbsLen, sep_cast hm2 (by sep_perm)⟩
+  exact ⟨bs, hbsLen, by fperm hm2⟩
 
 public theorem region_to_array64_sep {a : BitVec 64} {n : Nat} (hfit : 8 * n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a (8 * n) ⋆ R) m) :
@@ -308,10 +308,8 @@ public theorem mkListConsObj_mem {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m 
 public theorem r2b_lcnfObjMem_mpz_eq {o : LcnfObj} (h : o.tag = mpzTag) :
     lcnfObjMem o =
       cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
-        array64 (o.addr + 16#64) o.limbs := by
-  unfold lcnfObjMem
-  rw [ite_eq_right (by rw [h]; decide), ite_eq_right (by rw [h]; decide),
-    ite_eq_right (by rw [h]; decide), ite_eq_right (by rw [h]; decide), ite_eq_left h]
+        array64 (o.addr + 16#64) o.limbs :=
+  lcnfObjMem_mpz_eq h
 
 public theorem mkMpzObj_header (p : BitVec 64) (cap sz : Nat) (limbs : List (BitVec 64)) :
     ({ addr := p, rc := 1#32, csSz := 0, other := 0, tag := mpzTag,

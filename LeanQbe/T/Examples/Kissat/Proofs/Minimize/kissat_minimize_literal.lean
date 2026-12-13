@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsSteps
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -348,27 +349,35 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                               sym =>
                                 fstep
                                 fstep
-                                fstep
-                                fstep
-                                fstep
-                                fstep
-                                · ftactic =>
-                                    have hbin' : (rsn_g &&& 0x80000000#32) ≠ 0#32 := by
-                                      rw [hrsn_g_hc]
-                                      intro heq
-                                      have hnz : (rsn_hc &&& 2147483648#32) ≠ 0#32 := by assumption
-                                      exact hnz heq
-                                    exact dfs_bin_wp hMm hb htr hrv_root hi0_lvl hpre.no_bit8 hB hL
-                                      hsp_lt hcd_lt hlt_st hsteps1 hdec_n hsp_idxs hsi hstk hv_nat
-                                      hv_lt hpos_nat rfl hrsn_eq hcov_sp hbin' hm'
-                                · ftactic =>
-                                    have hbin_f : ¬(rsn_g &&& 0x80000000#32) ≠ 0#32 := by
-                                      rw [hrsn_g_hc]
-                                      have hz : (rsn_hc &&& 2147483648#32) = 0#32 := by assumption
-                                      intro hne; exact hne hz
-                                    exact dfs_big_wp hMm hb htr hrv_root hi0_lvl hpre.no_bit8 hB hL
-                                      hsp_lt hcd_lt hlt_st hsteps1 hdec_n hsp_idxs hsi hstk hv_nat
-                                      hv_lt hpos_nat rfl hrsn_eq hcov_sp hbin_f hm'
+                                ftactic =>
+                                  have hrsn_ne : rsn_g ≠ 0xFFFFFFFF#32 := by
+                                    rw [hrsn_eq]; exact hcov_sp.1
+                                  refine wp_jnz_false (by
+                                    simp only [Arg.val]
+                                    exact beq_eq_false_iff_ne.mpr hrsn_ne) ?_
+                                  sym =>
+                                    fstep
+                                    fstep
+                                    fstep
+                                    · ftactic =>
+                                        have hbin' : (rsn_g &&& 0x80000000#32) ≠ 0#32 := by
+                                          rw [hrsn_g_hc]
+                                          intro heq
+                                          have hnz : (rsn_hc &&& 2147483648#32) ≠ 0#32 := by
+                                            assumption
+                                          exact hnz heq
+                                        exact dfs_bin_wp hMm hb htr hrv_root hi0_lvl hpre.no_bit8
+                                          hB hL hsp_lt hcd_lt hlt_st hsteps1 hdec_n hsp_idxs hsi
+                                          hstk hv_nat hv_lt hpos_nat rfl hrsn_eq hcov_sp hbin' hm'
+                                    · ftactic =>
+                                        have hbin_f : ¬(rsn_g &&& 0x80000000#32) ≠ 0#32 := by
+                                          rw [hrsn_g_hc]
+                                          have hz : (rsn_hc &&& 2147483648#32) = 0#32 := by
+                                            assumption
+                                          intro hne; exact hne hz
+                                        exact dfs_big_wp hMm hb htr hrv_root hi0_lvl hpre.no_bit8
+                                          hB hL hsp_lt hcd_lt hlt_st hsteps1 hdec_n hsp_idxs hsi
+                                          hstk hv_nat hv_lt hpos_nat rfl hrsn_eq hcov_sp hbin_f hm'
                           · ftactic =>
                               exact ⟨d, hsi, hm', hsp_lt, idxs,
                                 ⟨hstk.len, hstk.idx0_eq, hstk.bd, hstk.dec, hstk.lvl_le_root,

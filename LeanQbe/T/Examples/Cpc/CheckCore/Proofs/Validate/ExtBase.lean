@@ -629,9 +629,9 @@ public theorem cpc_check_one_sort_mode_wp (Γ : Env) :
           first
           | (have hsub : modeAllowSubExt mode = true := bne_iff_ne.mpr (by assumption)
              have haLt : sr.a.toNat < baseId.toNat + idx.toNat := by
-               rw [← hselfNat]; dsimp only [sr] at *; bv_omega
+               rw [← hselfNat]; dsimp only [sr] at *; wnf_omega
              have hbLt : sr.b.toNat < baseId.toNat + idx.toNat := by
-               rw [← hselfNat]; dsimp only [sr] at *; bv_omega
+               rw [← hselfNat]; dsimp only [sr] at *; wnf_omega
              unfold RawOneSortOkMode; simp only [hsub, ↓reduceIte]
              exact ⟨hselfNat, Or.inr ⟨by assumption, haLt, hbLt⟩⟩)
           | (have hb0 : sr.b = 0#32 := by assumption

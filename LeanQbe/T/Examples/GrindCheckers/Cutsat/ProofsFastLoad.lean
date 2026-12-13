@@ -32,15 +32,6 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-private theorem fl_sep_pmf_pfm {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (A ⋆ C ⋆ (B ⋆ R)) m := by
-  rwa [← sep_assoc B C R, sep_comm B C, sep_assoc C B R, ← sep_assoc A C (B ⋆ R)] at h
-
-private theorem fl_sep_pfm_pmf {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := by
-  rwa [sep_assoc A C (B ⋆ R), ← sep_assoc C B R, sep_comm C B, sep_assoc B C R,
-    ← sep_assoc A B (C ⋆ R), ← sep_assoc (A ⋆ B) C R] at h
-
 /-! ## 1. `decodeFastFact` Coefficient Update Helper -/
 
 private theorem decodeFastFact_coeffs_set_coeff (fs : List (BitVec 64))
@@ -369,9 +360,9 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         (by rw [hms0]) hnvLe hstrEq hpsLt
                         (bv64_add_k_toNat off 3 (by omega))
                         hntBnd hbaseEq hbaseBnd (hfs3.trans (hfs2.trans hfs1)) hfs3Pres
-                        (fl_sep_pmf_pfm hm3)
+                        (by fperm hm3)
                         (fun fsT mT hfl hmT =>
-                          hFail fsT mT (hfl.trans hfsCurLen) (fl_sep_pfm_pmf hmT))
+                          hFail fsT mT (hfl.trans hfsCurLen) (by fperm hmT))
                         ?_
                       intro offT _tEnd fsT mT hlenT hmT hoffT hTPres hTk hTd hTc _hTNe hTall hTdot
                       let hNew : LiaHyp :=
@@ -388,7 +379,7 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         simpa [hNew, hoffT, hntEq] using h
                       have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
                       refine hRec (offT, i + 1#64, ()) mT (by dsimp only; rw [hi1]; omega)
-                        ⟨fsT, hypsCur ++ [hNew], hlenT.trans hfsCurLen, fl_sep_pfm_pmf hmT,
+                        ⟨fsT, hypsCur ++ [hNew], hlenT.trans hfsCurLen, (by fperm hmT),
                           hi1 ▸ hiLt, hoffT ▸ hntBnd,
                           hi1 ▸ parseHypsW_append ps nVars i.toNat 1 2 off.toNat offT.toNat
                             hypsCur [hNew] hparse h1parse,

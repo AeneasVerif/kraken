@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Native.NatBytes
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
@@ -43,6 +44,16 @@ def stream32 : List (BitVec 32) → Nat
 /-- Slice `len` 32-bit words starting at word index `off`. -/
 def slice32 (ws : List (BitVec 32)) (off len : Nat) : List (BitVec 32) :=
   (ws.drop off).take len
+
+end LeanQbe.T.Examples.GrindCheckers.Common
+
+end
+
+public section
+
+namespace LeanQbe.T.Examples.GrindCheckers.Common
+
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
 
 theorem pow32_succ (k : Nat) : 2 ^ (32 * (k + 1)) = 4294967296 * 2 ^ (32 * k) := by
   rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
@@ -119,21 +130,6 @@ private theorem int_ofBytes_eq_littleEndian32 (bs : List UInt8) :
     simp only [Int.ofBytes_cons, ih, littleEndian]
     omega
 
-private theorem toBytes4_ofInt32_eq (x : Int) :
-    Int.toBytes 4 (BitVec.ofInt 32 x).toInt = Int.toBytes 4 x := by
-  rw [← Int.toBytes_emod 4, ← Int.toBytes_emod 4 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 32 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 32 x).toNat : Int) = x % (2 ^ 32 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 32 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 32 = ((2 ^ 32 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
 private theorem bv32_toInt_take32 (w : BitVec 32) :
     (w.toInt).take 32 = (w.toNat : Int) := by
   simp only [Int.take, BitVec.toInt_eq_msb_cond]
@@ -154,27 +150,20 @@ private theorem littleEndian_toBytes4 (w : BitVec 32) :
   rw [int_ofBytes_eq_littleEndian32, show 8 * 4 = 32 from rfl, bv32_toInt_take32] at h
   exact Int.ofNat.inj h
 
+private theorem bytesOf_i32_eq_wordsToBytes32 (ws : List (BitVec 32)) :
+    bytesOf (t := i32) ws = BytesWord.wordsToBytes32 ws := by
+  induction ws with
+  | nil => rfl
+  | cons w t ih =>
+    change Int.toBytes 4 w.toInt ++ bytesOf (t := i32) t =
+      BytesWord.u32ToBytesLE w ++ BytesWord.wordsToBytes32 t
+    rw [BytesWord.int_toBytes4_eq_u32ToBytesLE, ih]
+
 /-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
-theorem exists_words32 :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 4 * k → ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil
-    exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h4 : 4 ≤ bs.length := by omega
-    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
-    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words32 k (bs.drop 4) hlen2
-    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 4 (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).toInt ++
-      bytesOf (t := i32) ws = bs
-    rw [hbw, toBytes4_ofInt32_eq]
-    have htb := Int.toBytes_ofBytes_all (bs.take 4)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 4 bs
+theorem exists_words32 (k : Nat) (bs : List UInt8) (hlen : bs.length = 4 * k) :
+    ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs :=
+  ⟨BytesWord.bytesToWords32 bs, by rw [BytesWord.bytesToWords32_length, hlen]; omega,
+    by rw [bytesOf_i32_eq_wordsToBytes32, BytesWord.wordsToBytes32_bytesToWords32 (by omega)]⟩
 
 /-- An `array (t := i32)` of 32-bit words is spatially equal to its `bytesOf` buffer. -/
 theorem array32_eq_bytes (p : BitVec 64) (ws : List (BitVec 32))

@@ -69,23 +69,17 @@ public theorem cert :
   have hNatBytesPtr := Spec.Ffi.has_lcnf_ffi_nat_bytes_ptr hOwn
   have hNatOfBytes := Spec.Ffi.has_lcnf_ffi_nat_of_bytes hOwn
   have hNatWrapOk := Spec.Ffi.has_lcnf_ffi_nat_wrap_ok hOwn
-  dsimp only [TableImpl, ffiMod, lcnfFfi_fns, Spec.Ffi.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_get_end_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_carve_scratch_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_restore_scratch_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_ptr_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_len_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_mk_ok_wp Γ hAlloc⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_of_bytes_wp Γ hAlloc hCopy⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_wrap_ok_wp Γ hBaOfBytes hMkOk⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_sentinel_byte_idx_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_bytes_len_wp Γ hSent⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_bytes_ptr_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_of_bytes_wp Γ hAlloc hCopy⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_wrap_ok_wp Γ hNatOfBytes hMkOk⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_to_nat_s_wp Γ hBaLen hNatWrapOk⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_s_to_ba_wp Γ hNatBytesLen hNatBytesPtr hBaWrapOk⟩
+  exact segRow (lcnf_ffi_get_end_wp Γ) <| segRow (lcnf_ffi_carve_scratch_wp Γ) <|
+    segRow (lcnf_ffi_restore_scratch_wp Γ) <| segRow (lcnf_ffi_ba_ptr_wp Γ) <|
+    segRow (lcnf_ffi_ba_len_wp Γ) <| segRow (lcnf_ffi_mk_ok_wp Γ hAlloc) <|
+    segRow (lcnf_ffi_ba_of_bytes_wp Γ hAlloc hCopy) <|
+    segRow (lcnf_ffi_ba_wrap_ok_wp Γ hBaOfBytes hMkOk) <|
+    segRow (lcnf_ffi_sentinel_byte_idx_wp Γ) <|
+    segRow (lcnf_ffi_nat_bytes_len_wp Γ hSent) <| segRow (lcnf_ffi_nat_bytes_ptr_wp Γ) <|
+    segRow (lcnf_ffi_nat_of_bytes_wp Γ hAlloc hCopy) <|
+    segRow (lcnf_ffi_nat_wrap_ok_wp Γ hNatOfBytes hMkOk) <|
+    segRow (lcnf_ffi_ba_to_nat_s_wp Γ hBaLen hNatWrapOk) <|
+    segRow (lcnf_ffi_nat_s_to_ba_wp Γ hNatBytesLen hNatBytesPtr hBaWrapOk)
 
 /-- Canonical `17`-row environment for `ffiMod` (`specs ++ externSpecs`). -/
 public abbrev ffiEnv : Env := Env.ofTable Runtime.Spec.Ffi.allSpecs
@@ -96,11 +90,11 @@ public theorem ffiEnv_sat_all : ffiEnv.Sat Runtime.Spec.Ffi.allSpecs :=
 
 /-- `ffiEnv` satisfies all `15` own FFI specification rows. -/
 public theorem ffiEnv_sat : ffiEnv.Sat Runtime.Spec.Ffi.specs :=
-  ffiEnv_sat_all.left
+  segEnv_sat Runtime.Spec.Ffi.allSpecs_nodup
 
 /-- `ffiEnv` satisfies the `2` R0/R2 extern rows required by `ffiMod`. -/
 public theorem ffiEnv_sat_extern : ffiEnv.Sat Runtime.Spec.Ffi.externSpecs :=
-  ffiEnv_sat_all.right
+  segEnv_sat_extern Runtime.Spec.Ffi.allSpecs_nodup
 
 /-- Every function in `ffiMod` is well-formed (`AllFns Fn.Wf`). -/
 public theorem ffiMod_allFns_wf : AllFns Fn.Wf ffiMod.fns :=
@@ -109,19 +103,18 @@ public theorem ffiMod_allFns_wf : AllFns Fn.Wf ffiMod.fns :=
 /-- Row-by-row `TableImpl` for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_tableImpl :
     TableImpl ffiEnv ffiMod.fns Runtime.Spec.Ffi.allSpecs :=
-  cert ffiEnv ffiEnv_sat_extern ffiEnv_sat
+  segMod_tableImpl cert Runtime.Spec.Ffi.allSpecs_nodup
 
 /-- Whole-module soundness proof for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_moduleOk : ModuleOk ffiEnv ffiMod :=
-  Env.ofTable_moduleOk ffiMod_checkAcyclic ffiMod_allFns_wf ffiMod_tableImpl
+  segMod_moduleOk ffiMod_checkAcyclic ffiMod_allFns_wf ffiMod_tableImpl
 
 /-- Per-function soundness extractor for `ffiMod` under `ffiEnv`. -/
 public theorem ffiMod_fn_sound {fn : Fn} (hfn : fn ∈ ffiMod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hspec : ffiEnv fn.name fn.as fn.rs xs m Q X) :
     Func.wp ffiEnv fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic ffiMod_checkAcyclic)
-    ffiMod_tableImpl fn hfn xs m Q X hspec
+  segMod_fn_sound ffiMod_checkAcyclic ffiMod_tableImpl hfn hspec
 
 private theorem ofTable_noExit_of_mem :
     ∀ {tbl : List SpecEntry} {fnName : Sym} {as bs : List Ty} {xs : Tup Val as} {m : Mem 64}
@@ -449,9 +442,7 @@ end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 namespace LeanQbe.T.LeanLCNF
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
-  rtMpzNatCanon_iff_bnMpzNatCanon
-  nvFfiBase nvFfiWorkCap nvFfiRem nvFfiScrCap nvFfiScr nvFfiScrLimbs nvFfiRtSt
-  nvFfiHdrWords nvFfiRtBytes nvFfiMem nvFfiMem_ok)
+  rtMpzNatCanon_iff_bnMpzNatCanon nvFfiBase nvFfiScr nvFfiMem nvFfiMem_ok)
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi (
   ffiMod_allFns_wf ffiMod_tableImpl ffiMod_moduleOk ffiMod_fn_sound ffiEnv_noExit_fns

@@ -22,6 +22,7 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.L0Card
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_img_meta bwenL0CardSolverMeta :=
   [Convex.sk0, Convex.sk1, Convex.sk2, skCard0, skCard1, skCard2]
-  exports ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes"] (sortSlices := 6)
+  exports ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes",
+           "bwen_l0_card_solve_arena", "bwen_l0_card_path_arena"] (sortSlices := 6)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0Card

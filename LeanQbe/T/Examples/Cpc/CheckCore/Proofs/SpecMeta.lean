@@ -96,256 +96,139 @@ private theorem stepHdrAt_drop {bs : List UInt8} (a b : Nat) :
 
 /-! ## 2. Base 42-Function `Validate` Spec Meta-Theorems -/
 
-private theorem cpcRdU8Spec_xfree : cpcRdU8Spec.XFree := by xfree
-private theorem cpcRdU32Spec_xfree : cpcRdU32Spec.XFree := by xfree
-private theorem cpcRdU64Spec_xfree : cpcRdU64Spec.XFree := by xfree
-private theorem cpcClearFactsSpec_xfree : cpcClearFactsSpec.XFree := by xfree
-private theorem cpcZeroU32Spec_xfree : cpcZeroU32Spec.XFree := by xfree
-private theorem cpcCheckZeroBytesSpec_xfree : cpcCheckZeroBytesSpec.XFree := by xfree
-private theorem cpcProbHdrOkSpec_xfree : cpcProbHdrOkSpec.XFree := by xfree
-private theorem cpcCheckStepFramingSpec_xfree : cpcCheckStepFramingSpec.XFree := by xfree
-private theorem cpcCertHdrOkSpec_xfree : cpcCertHdrOkSpec.XFree := by xfree
-private theorem cpcCheckOneSortSpec_xfree : cpcCheckOneSortSpec.XFree := by xfree
-private theorem cpcCheckSortTableSpec_xfree : cpcCheckSortTableSpec.XFree := by xfree
-private theorem cpcSortPackSpec_xfree : cpcSortPackSpec.XFree := by xfree
-private theorem cpcCheckPoolLtSpec_xfree : cpcCheckPoolLtSpec.XFree := by xfree
-private theorem cpcCheckOneSymSpec_xfree : cpcCheckOneSymSpec.XFree := by xfree
-private theorem cpcCheckSymTableSpec_xfree : cpcCheckSymTableSpec.XFree := by xfree
-private theorem cpcNodeAddrSpec_xfree : cpcNodeAddrSpec.XFree := by xfree
-private theorem cpcNodeSpackSpec_xfree : cpcNodeSpackSpec.XFree := by xfree
-private theorem cpcNodeNatLitSpec_xfree : cpcNodeNatLitSpec.XFree := by xfree
-private theorem cpcLocalPoolBaseSpec_xfree : cpcLocalPoolBaseSpec.XFree := by xfree
-private theorem cpcOpChildAtSpec_xfree : cpcOpChildAtSpec.XFree := by xfree
-private theorem cpcCheckNodeLitSpec_xfree : cpcCheckNodeLitSpec.XFree := by xfree
-private theorem cpcCheckSymAppArgsSpec_xfree : cpcCheckSymAppArgsSpec.XFree := by xfree
-private theorem cpcCheckNodeSymSpec_xfree : cpcCheckNodeSymSpec.XFree := by xfree
-private theorem cpcAllChildrenSpackSpec_xfree : cpcAllChildrenSpackSpec.XFree := by xfree
-private theorem cpcSumBvChildrenSpec_xfree : cpcSumBvChildrenSpec.XFree := by xfree
-private theorem cpcCheckOpCoreSpec_xfree : cpcCheckOpCoreSpec.XFree := by xfree
-private theorem cpcCheckOpIntSpec_xfree : cpcCheckOpIntSpec.XFree := by xfree
-private theorem cpcCheckOpBvSimpleSpec_xfree : cpcCheckOpBvSimpleSpec.XFree := by xfree
-private theorem cpcCheckOpBvIdxSpec_xfree : cpcCheckOpBvIdxSpec.XFree := by xfree
-private theorem cpcCheckOneNodeSpec_xfree : cpcCheckOneNodeSpec.XFree := by xfree
-private theorem cpcCheckNodeTableSpec_xfree : cpcCheckNodeTableSpec.XFree := by xfree
-private theorem cpcCheckBoolIdsSpec_xfree : cpcCheckBoolIdsSpec.XFree := by xfree
-private theorem cpcValidateProbSpec_xfree : cpcValidateProbSpec.XFree := by xfree
-private theorem cpcValidateCertCoreSpec_xfree : cpcValidateCertCoreSpec.XFree := by xfree
-private theorem cpcValidateCertSpec_xfree : cpcValidateCertSpec.XFree := by xfree
-private theorem cpcValidStepOpcSpec_xfree : cpcValidStepOpcSpec.XFree := by xfree
-private theorem cpcIsImpliesNodeSpec_xfree : cpcIsImpliesNodeSpec.XFree := by xfree
-private theorem cpcCheckStepPremsSpec_xfree : cpcCheckStepPremsSpec.XFree := by xfree
-private theorem cpcValidateOneStepSpec_xfree : cpcValidateOneStepSpec.XFree := by xfree
-private theorem cpcCarveWorkSpec_xfree : cpcCarveWorkSpec.XFree := by xfree
-private theorem cpcValidateStepsSpec_xfree : cpcValidateStepsSpec.XFree := by xfree
-private theorem cpcValidateDagSpec_xfree : cpcValidateDagSpec.XFree := by xfree
+public theorem cpc_list_mem_of_getElem? {α : Type _} :
+    ∀ {xs : List α} {i : Nat} {x : α}, xs[i]? = some x → x ∈ xs
+  | _ :: _, 0, _, h => (Option.some.inj h) ▸ List.mem_cons_self ..
+  | _ :: _, _ + 1, _, h => List.mem_cons_of_mem _ (cpc_list_mem_of_getElem? h)
 
+private theorem sat_has_at_spec {Γ : Env} {tbl : List SpecEntry} (h : Γ.Sat tbl) (i : Nat)
+    {e : SpecEntry} (hget : tbl[i]? = some e) (hxf : e.spec.XFree) :
+    Γ.Has e.name e.spec :=
+  h.has (cpc_list_mem_of_getElem? hget) hxf
 
 theorem specs_sigs : specs.map SpecEntry.sig = cpcValidateMod.fns.map Fn.sig := rfl
 
 theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
 theorem has_cpc_rd_u8 {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_rd_u8" cpcRdU8Spec :=
-  h.has (e := ⟨"cpc_rd_u8", [i64, i64], [i32], cpcRdU8Spec, true⟩)
-    (by simp [specs]) cpcRdU8Spec_xfree
-
+  sat_has_at_spec h 0 rfl (by xfree)
 theorem has_cpc_rd_u32 {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_rd_u32" cpcRdU32Spec :=
-  h.has (e := ⟨"cpc_rd_u32", [i64, i64], [i32], cpcRdU32Spec, true⟩)
-    (by simp [specs]) cpcRdU32Spec_xfree
-
+  sat_has_at_spec h 1 rfl (by xfree)
 theorem has_cpc_rd_u64 {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_rd_u64" cpcRdU64Spec :=
-  h.has (e := ⟨"cpc_rd_u64", [i64, i64], [i64], cpcRdU64Spec, true⟩)
-    (by simp [specs]) cpcRdU64Spec_xfree
-
+  sat_has_at_spec h 2 rfl (by xfree)
 theorem has_cpc_clear_facts {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_clear_facts" cpcClearFactsSpec :=
-  h.has (e := ⟨"cpc_clear_facts", [i64, i32, i32], [], cpcClearFactsSpec, true⟩)
-    (by simp [specs]) cpcClearFactsSpec_xfree
-
+  sat_has_at_spec h 3 rfl (by xfree)
 theorem has_cpc_zero_u32 {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_zero_u32" cpcZeroU32Spec :=
-  h.has (e := ⟨"cpc_zero_u32", [i64, i32], [], cpcZeroU32Spec, true⟩)
-    (by simp [specs]) cpcZeroU32Spec_xfree
-
+  sat_has_at_spec h 4 rfl (by xfree)
 theorem has_cpc_check_zero_bytes {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_zero_bytes" cpcCheckZeroBytesSpec :=
-  h.has (e := ⟨"cpc_check_zero_bytes", [i64, i64, i64], [i64], cpcCheckZeroBytesSpec, true⟩)
-    (by simp [specs]) cpcCheckZeroBytesSpec_xfree
-
+  sat_has_at_spec h 5 rfl (by xfree)
 theorem has_cpc_prob_hdr_ok {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_prob_hdr_ok" cpcProbHdrOkSpec :=
-  h.has (e := ⟨"cpc_prob_hdr_ok", [i64, i64], [i64], cpcProbHdrOkSpec, true⟩)
-    (by simp [specs]) cpcProbHdrOkSpec_xfree
-
+  sat_has_at_spec h 6 rfl (by xfree)
 theorem has_cpc_check_step_framing {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_step_framing" cpcCheckStepFramingSpec :=
-  h.has (e := ⟨"cpc_check_step_framing", [i64, i32, i32], [i64], cpcCheckStepFramingSpec, true⟩)
-    (by simp [specs]) cpcCheckStepFramingSpec_xfree
-
+  sat_has_at_spec h 7 rfl (by xfree)
 theorem has_cpc_cert_hdr_ok {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_cert_hdr_ok" cpcCertHdrOkSpec :=
-  h.has (e := ⟨"cpc_cert_hdr_ok", [i64, i64], [i64], cpcCertHdrOkSpec, true⟩)
-    (by simp [specs]) cpcCertHdrOkSpec_xfree
-
+  sat_has_at_spec h 8 rfl (by xfree)
 theorem has_cpc_check_one_sort {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_one_sort" cpcCheckOneSortSpec :=
-  h.has (e := ⟨"cpc_check_one_sort", [i64, i32, i32], [i64], cpcCheckOneSortSpec, true⟩)
-    (by simp [specs]) cpcCheckOneSortSpec_xfree
-
+  sat_has_at_spec h 9 rfl (by xfree)
 theorem has_cpc_check_sort_table {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_sort_table" cpcCheckSortTableSpec :=
-  h.has (e := ⟨"cpc_check_sort_table", [i64, i32, i32], [i64], cpcCheckSortTableSpec, true⟩)
-    (by simp [specs]) cpcCheckSortTableSpec_xfree
-
+  sat_has_at_spec h 10 rfl (by xfree)
 theorem has_cpc_sort_pack {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_sort_pack" cpcSortPackSpec :=
-  h.has (e := ⟨"cpc_sort_pack", [i64, i64, i32, i32], [i64], cpcSortPackSpec, true⟩)
-    (by simp [specs]) cpcSortPackSpec_xfree
-
+  sat_has_at_spec h 11 rfl (by xfree)
 theorem has_cpc_check_pool_lt {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_pool_lt" cpcCheckPoolLtSpec :=
-  h.has (e := ⟨"cpc_check_pool_lt", [i64, i32, i32, i32], [i64], cpcCheckPoolLtSpec, true⟩)
-    (by simp [specs]) cpcCheckPoolLtSpec_xfree
-
+  sat_has_at_spec h 12 rfl (by xfree)
 theorem has_cpc_check_one_sym {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_one_sym" cpcCheckOneSymSpec :=
-  h.has (e := ⟨"cpc_check_one_sym", [i64, i32, i32, i32, i64, i32], [i64],
-    cpcCheckOneSymSpec, true⟩) (by simp [specs]) cpcCheckOneSymSpec_xfree
-
+  sat_has_at_spec h 13 rfl (by xfree)
 theorem has_cpc_check_sym_table {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_sym_table" cpcCheckSymTableSpec :=
-  h.has (e := ⟨"cpc_check_sym_table", [i64, i32, i32, i32, i64, i32], [i64],
-    cpcCheckSymTableSpec, true⟩) (by simp [specs]) cpcCheckSymTableSpec_xfree
-
+  sat_has_at_spec h 14 rfl (by xfree)
 theorem has_cpc_node_addr {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_node_addr" cpcNodeAddrSpec :=
-  h.has (e := ⟨"cpc_node_addr", [i64, i64, i32], [i64], cpcNodeAddrSpec, true⟩)
-    (by simp [specs]) cpcNodeAddrSpec_xfree
-
+  sat_has_at_spec h 15 rfl (by xfree)
 theorem has_cpc_node_spack {Γ : Env} (h : Γ.Sat specs) : Γ.Has "cpc_node_spack" cpcNodeSpackSpec :=
-  h.has (e := ⟨"cpc_node_spack", [i64, i64, i32], [i64], cpcNodeSpackSpec, true⟩)
-    (by simp [specs]) cpcNodeSpackSpec_xfree
-
+  sat_has_at_spec h 16 rfl (by xfree)
 theorem has_cpc_node_nat_lit {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_node_nat_lit" cpcNodeNatLitSpec :=
-  h.has (e := ⟨"cpc_node_nat_lit", [i64, i64, i32], [i64], cpcNodeNatLitSpec, true⟩)
-    (by simp [specs]) cpcNodeNatLitSpec_xfree
-
+  sat_has_at_spec h 17 rfl (by xfree)
 theorem has_cpc_local_pool_base {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_local_pool_base" cpcLocalPoolBaseSpec :=
-  h.has (e := ⟨"cpc_local_pool_base", [i64, i64, i32], [i64], cpcLocalPoolBaseSpec, true⟩)
-    (by simp [specs]) cpcLocalPoolBaseSpec_xfree
-
+  sat_has_at_spec h 18 rfl (by xfree)
 theorem has_cpc_op_child_at {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_op_child_at" cpcOpChildAtSpec :=
-  h.has (e := ⟨"cpc_op_child_at", [i64, i32, i32, i32, i32], [i32], cpcOpChildAtSpec, true⟩)
-    (by simp [specs]) cpcOpChildAtSpec_xfree
-
+  sat_has_at_spec h 19 rfl (by xfree)
 theorem has_cpc_check_node_lit {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_node_lit" cpcCheckNodeLitSpec :=
-  h.has (e := ⟨"cpc_check_node_lit", [i64, i32, i32, i64, i32, i32], [i64],
-    cpcCheckNodeLitSpec, true⟩) (by simp [specs]) cpcCheckNodeLitSpec_xfree
-
+  sat_has_at_spec h 20 rfl (by xfree)
 theorem has_cpc_check_sym_app_args {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_sym_app_args" cpcCheckSymAppArgsSpec :=
-  h.has (e := ⟨"cpc_check_sym_app_args", [i64, i64, i64, i64, i32], [i64],
-    cpcCheckSymAppArgsSpec, true⟩) (by simp [specs]) cpcCheckSymAppArgsSpec_xfree
-
+  sat_has_at_spec h 21 rfl (by xfree)
 theorem has_cpc_check_node_sym {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_node_sym" cpcCheckNodeSymSpec :=
-  h.has (e := ⟨"cpc_check_node_sym", [i64, i64, i32, i32], [i64], cpcCheckNodeSymSpec, true⟩)
-    (by simp [specs]) cpcCheckNodeSymSpec_xfree
-
+  sat_has_at_spec h 22 rfl (by xfree)
 theorem has_cpc_all_children_spack {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_all_children_spack" cpcAllChildrenSpackSpec :=
-  h.has (e := ⟨"cpc_all_children_spack", [i64, i64, i32, i32, i64], [i64],
-    cpcAllChildrenSpackSpec, true⟩) (by simp [specs]) cpcAllChildrenSpackSpec_xfree
-
+  sat_has_at_spec h 23 rfl (by xfree)
 theorem has_cpc_sum_bv_children {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_sum_bv_children" cpcSumBvChildrenSpec :=
-  h.has (e := ⟨"cpc_sum_bv_children", [i64, i64, i32, i32], [i64], cpcSumBvChildrenSpec, true⟩)
-    (by simp [specs]) cpcSumBvChildrenSpec_xfree
-
+  sat_has_at_spec h 24 rfl (by xfree)
 theorem has_cpc_check_op_core {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_op_core" cpcCheckOpCoreSpec :=
-  h.has (e := ⟨"cpc_check_op_core", [i64, i64, i32, i32, i32, i64], [i64],
-    cpcCheckOpCoreSpec, true⟩) (by simp [specs]) cpcCheckOpCoreSpec_xfree
-
+  sat_has_at_spec h 25 rfl (by xfree)
 theorem has_cpc_check_op_int {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_op_int" cpcCheckOpIntSpec :=
-  h.has (e := ⟨"cpc_check_op_int", [i64, i64, i32, i32, i32, i64], [i64],
-    cpcCheckOpIntSpec, true⟩) (by simp [specs]) cpcCheckOpIntSpec_xfree
-
+  sat_has_at_spec h 26 rfl (by xfree)
 theorem has_cpc_check_op_bv_simple {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_op_bv_simple" cpcCheckOpBvSimpleSpec :=
-  h.has (e := ⟨"cpc_check_op_bv_simple", [i64, i64, i32, i32, i32, i64], [i64],
-    cpcCheckOpBvSimpleSpec, true⟩) (by simp [specs]) cpcCheckOpBvSimpleSpec_xfree
-
+  sat_has_at_spec h 27 rfl (by xfree)
 theorem has_cpc_check_op_bv_idx {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_op_bv_idx" cpcCheckOpBvIdxSpec :=
-  h.has (e := ⟨"cpc_check_op_bv_idx", [i64, i64, i32, i32, i32, i64], [i64],
-    cpcCheckOpBvIdxSpec, true⟩) (by simp [specs]) cpcCheckOpBvIdxSpec_xfree
-
+  sat_has_at_spec h 28 rfl (by xfree)
 theorem has_cpc_check_one_node {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_one_node" cpcCheckOneNodeSpec :=
-  h.has (e := ⟨"cpc_check_one_node", [i64, i64, i32, i32], [i64], cpcCheckOneNodeSpec, true⟩)
-    (by simp [specs]) cpcCheckOneNodeSpec_xfree
-
+  sat_has_at_spec h 29 rfl (by xfree)
 theorem has_cpc_check_node_table {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_node_table" cpcCheckNodeTableSpec :=
-  h.has (e := ⟨"cpc_check_node_table", [i64, i64, i32, i32], [i64], cpcCheckNodeTableSpec, true⟩)
-    (by simp [specs]) cpcCheckNodeTableSpec_xfree
-
+  sat_has_at_spec h 30 rfl (by xfree)
 theorem has_cpc_check_bool_ids {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_bool_ids" cpcCheckBoolIdsSpec :=
-  h.has (e := ⟨"cpc_check_bool_ids", [i64, i64, i32, i32], [i64], cpcCheckBoolIdsSpec, true⟩)
-    (by simp [specs]) cpcCheckBoolIdsSpec_xfree
-
+  sat_has_at_spec h 31 rfl (by xfree)
 theorem has_cpc_validate_prob {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_prob" cpcValidateProbSpec :=
-  h.has (e := ⟨"cpc_validate_prob", [i64, i64], [i64], cpcValidateProbSpec, true⟩)
-    (by simp [specs]) cpcValidateProbSpec_xfree
-
+  sat_has_at_spec h 32 rfl (by xfree)
 theorem has_cpc_validate_cert_core {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_cert_core" cpcValidateCertCoreSpec :=
-  h.has (e := ⟨"cpc_validate_cert_core", [i64, i64, i64, i64], [i64],
-    cpcValidateCertCoreSpec, true⟩) (by simp [specs]) cpcValidateCertCoreSpec_xfree
-
+  sat_has_at_spec h 33 rfl (by xfree)
 private theorem has_cpc_validate_cert {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_cert" cpcValidateCertSpec :=
-  h.has (e := ⟨"cpc_validate_cert", [i64, i64, i64, i64], [i64], cpcValidateCertSpec, true⟩)
-    (by simp [specs]) cpcValidateCertSpec_xfree
-
+  sat_has_at_spec h 34 rfl (by xfree)
 theorem has_cpc_valid_step_opc {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_valid_step_opc" cpcValidStepOpcSpec :=
-  h.has (e := ⟨"cpc_valid_step_opc", [i32], [i64], cpcValidStepOpcSpec, true⟩)
-    (by simp [specs]) cpcValidStepOpcSpec_xfree
-
+  sat_has_at_spec h 35 rfl (by xfree)
 theorem has_cpc_is_implies_node {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_is_implies_node" cpcIsImpliesNodeSpec :=
-  h.has (e := ⟨"cpc_is_implies_node", [i64, i64, i32, i32, i32], [i64],
-    cpcIsImpliesNodeSpec, true⟩) (by simp [specs]) cpcIsImpliesNodeSpec_xfree
-
+  sat_has_at_spec h 36 rfl (by xfree)
 theorem has_cpc_check_step_prems {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_check_step_prems" cpcCheckStepPremsSpec :=
-  h.has (e := ⟨"cpc_check_step_prems", [i64, i64, i32, i32, i64], [i64],
-    cpcCheckStepPremsSpec, true⟩) (by simp [specs]) cpcCheckStepPremsSpec_xfree
-
+  sat_has_at_spec h 37 rfl (by xfree)
 theorem has_cpc_validate_one_step {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_one_step" cpcValidateOneStepSpec :=
-  h.has (e := ⟨"cpc_validate_one_step", [i64, i64, i64, i32], [i64],
-    cpcValidateOneStepSpec, true⟩) (by simp [specs]) cpcValidateOneStepSpec_xfree
-
+  sat_has_at_spec h 38 rfl (by xfree)
 theorem has_cpc_carve_work {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_carve_work" cpcCarveWorkSpec :=
-  h.has (e := ⟨"cpc_carve_work", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcCarveWorkSpec, true⟩) (by simp [specs]) cpcCarveWorkSpec_xfree
-
+  sat_has_at_spec h 39 rfl (by xfree)
 theorem has_cpc_validate_steps {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_steps" cpcValidateStepsSpec :=
-  h.has (e := ⟨"cpc_validate_steps", [i64], [i64], cpcValidateStepsSpec, true⟩)
-    (by simp [specs]) cpcValidateStepsSpec_xfree
-
+  sat_has_at_spec h 40 rfl (by xfree)
 theorem has_cpc_validate_dag {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_dag" cpcValidateDagSpec :=
-  h.has (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcValidateDagSpec, true⟩) (by simp [specs]) cpcValidateDagSpec_xfree
+  sat_has_at_spec h 41 rfl (by xfree)
 
 /-! ## 2. Shared BitVec, Branch-Guard, List & Option Lemmas -/
 
@@ -567,11 +450,6 @@ public theorem cpc_stackVals_pop {α : Type _} (f : BitVec 32 → α) (stk : Lis
   rw [List.take_add_one, List.getElem?_eq_getElem hsp, Option.toList_some,
     List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
     List.singleton_append]
-
-public theorem cpc_list_mem_of_getElem? {α : Type _} :
-    ∀ {xs : List α} {i : Nat} {x : α}, xs[i]? = some x → x ∈ xs
-  | _ :: _, 0, _, h => (Option.some.inj h) ▸ List.mem_cons_self ..
-  | _ :: _, _ + 1, _, h => List.mem_cons_of_mem _ (cpc_list_mem_of_getElem? h)
 
 public theorem cpc_list_drop_add_left {α : Type _} {a b : List α} {k m : Nat} (ha : a.length = k) :
     (a ++ b).drop (k + m) = b.drop m := by

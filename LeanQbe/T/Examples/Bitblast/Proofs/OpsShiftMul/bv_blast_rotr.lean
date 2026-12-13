@@ -107,8 +107,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                             · intro J hJ
                               exact hJ (0#32, litsPool) _
                                 ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
-                                  fun _ hk => absurd hk (Nat.not_lt_zero _),
-                                  by dsimp +zetaDelta only [hdr1]; fperm hm⟩
+                                  fun _ hk => absurd hk (Nat.not_lt_zero _), by fperm hm⟩
                             · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hpre, hin, hml⟩ ih
                               have hout_nw : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
                                 have := hdr.lits_cap.isLt; c0_grind

@@ -2053,7 +2053,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       BitVec.ofNat 64 wl.markOff) ws.mark ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m :=
     (by fperm hmUnp)
   have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆
-      CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by dsimp only [wl, remScr]; sep_perm)
+      CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert
   unfold Func.wp cpc_check_sub_lrat_body; try c0_hstraight
@@ -2159,8 +2159,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
     (by omega) (by omega)
   have hmScr0 : (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
       Rfix) m := by
-    have h1 : (region scr remScr ⋆ bytes certPtr cert ⋆ Rfix) m :=
-      sep_cast hmUnp (by dsimp [Rfix, scr]; sep_perm)
+    have h1 : (region scr remScr ⋆ bytes certPtr cert ⋆ Rfix) m := by fperm hmUnp
     rw [hscrSplit] at h1; fperm h1
   have hdimSlice := bytes_slice certPtr cert (auxOff + a2.toNat) a3.toNat (by omega) (by omega)
   let RdimRest : Mem 64 → Prop := bytes certPtr (cert.take (auxOff + a2.toNat)) ⋆ bytes (certPtr +
@@ -2169,22 +2168,20 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
     rw [hdimSlice, ← hdimPtrEq]; rfl
   have hmHdrCall : (Eq (dimBytes.At dimPtr) ⋆ region scr 80 ⋆ (RdimRest ⋆
       region (scr + 80#64) (remScr - 80) ⋆ Rfix)) m := by
-    rw [hcertDimEq] at hmScr0; exact sep_cast hmScr0 (by dsimp [bytes]; sep_perm)
+    rw [hcertDimEq] at hmScr0; fperm [bytes] hmScr0
   have uncarve80 : ∀ m', (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
       Rfix) m' → (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) m' :=
     fun m' hm' => by
       have h1 : ((region scr 80 ⋆ region (scr + 80#64) (remScr - 80)) ⋆ bytes certPtr cert ⋆
           Rfix) m' := by fperm hm'
-      rw [← hscrSplit] at h1; dsimp only [wl, remScr]; rw [cpcWork_at_eq]
-      exact sep_cast h1 (by dsimp [Rfix, scr, wl, remScr]; sep_perm)
+      rw [← hscrSplit] at h1; dsimp only [wl, remScr]; rw [cpcWork_at_eq]; fperm h1
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
   refine ⟨dimPtr, scr, dimBytes, _, by dsimp only [dimPtr, dimEnd] at hdimEndEq; rw [← hdimEndEq],
     hdimFit, by omega, hmHdrCall, fun rH mH hHdrRes => ?_⟩
   dsimp only; cases hphDim : parseHeader dimBytes with
   | none =>
     rw [hphDim] at hHdrRes; rcases hHdrRes with ⟨rfl, hmH0⟩
-    have hmH0' := uncarve80 mH
-      (by rw [hcertDimEq]; exact sep_cast hmH0 (by dsimp [bytes]; sep_perm))
+    have hmH0' := uncarve80 mH (by rw [hcertDimEq]; fperm [bytes] hmH0)
     c0_hstraight; refine wp_jnz_split' (fun _ => by simp only [wp]; exact hret0 mH hmH0')
       (fun h => by simp [Arg.val] at h)
   | some hdrT =>
@@ -2195,7 +2192,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
         w7, w8, dimPtr + BitVec.ofNat 64 (dimBytes.length - rest0.length)]
     have hmH1Full : (array (t := i64) scr hdrWs ⋆ (bytes certPtr cert ⋆
         region (scr + 80#64) (remScr - 80) ⋆ Rfix)) mH := by
-      rw [hcertDimEq]; exact sep_cast hmH1 (by dsimp [bytes, hdrWs]; sep_perm)
+      rw [hcertDimEq]; fperm [bytes] hmH1
     c0_hstraight; refine wp_jnz_split' (fun hzB => by simp [Arg.val] at hzB) (fun _ => ?_)
     try c0_hstraight
     refine lrat_wp_load_array_u64 scr 0 (by simp [hdrWs]) hmH1Full
@@ -2262,7 +2259,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       hlmGet hm1Lm (fun v2tWs' m' hvL hm' => by
         change (array (t := i32) (scr + 128#64) _ ⋆ _) m' at hm'
         exact hret0Carv v2tWs' markWs0 outWs0 clWs0 m' (hvL.trans hv2t1L) rfl rfl rfl
-          (sep_cast hm' (by dsimp only [Rfix, markPtr, clBuf]; sep_perm)))
+          (by fperm hm'))
       fun v2tWs2 m2 hv2t2L hv2tOk hm2 => ?_
     change (array (t := i32) (scr + 128#64) _ ⋆ _) m2 at hm2
     have hmarkPtrEq : scr + 128#64 + ((BitVec.ofNat 64 mv + 2#64) >>> (OfNat.ofNat 1 : Nat) <<<

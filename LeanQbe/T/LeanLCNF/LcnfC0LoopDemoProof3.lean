@@ -1,7 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof2
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof3`)
@@ -15,23 +18,11 @@ set_option autoImplicit false
 public section
 namespace LeanQbe.T.LeanLCNF
 open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.ProofUtil Std Std.ExtHashMap
-open scoped LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.ProofUtil LeanQbe.T.FC
 open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
 open Runtime.Proofs.Full Runtime.Proofs.Lib
 open Runtime.Proofs.Strings (rtR2bEnv_sat)
 
-private theorem wp_let_udiv10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} :
-    wp Γ Q X (Expr.let_
-      { sig := [i64, i64], code := OpCode.udiv 64, args := (Arg.var x, Arg.imm 10, ()) } k) m ↔
-    wp Γ Q X (k (x / 10#64, ())) m := by
-  rw [wp_let_udiv_eq]; dsimp only [Arg.val]; exact and_iff_right (by decide)
-private theorem wp_let_urem10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} :
-    wp Γ Q X (Expr.let_
-      { sig := [i64, i64], code := OpCode.urem 64, args := (Arg.var x, Arg.imm 10, ()) } k) m ↔
-    wp Γ Q X (k (x % 10#64, ())) m := by
-  rw [wp_let_urem_eq]; dsimp only [Arg.val]; exact and_iff_right (by decide)
 private def divLimbStepExpr (tmp remBv j : BitVec 64)
     (after : Tup Val [i64, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.sub i64, args := (Arg.var j, Arg.imm 1, ()) }
@@ -99,29 +90,51 @@ private theorem twoLimb_divLimb_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
       (array64 (tmp + 16#64) ([w0, w1].set i (div10Limb remNat wOld).2) ⋆ R) m' →
       wp loopRtEnv Q X (after (BitVec.ofNat 64 (div10Limb remNat wOld).1, j - 1#64, ())) m') :
     wp loopRtEnv Q X (divLimbStepExpr tmp remBv j after) m := by
-  have hjSub : j - 1#64 = BitVec.ofNat 64 i := by rw [hj]; bv_omega
-  have hi8Eq : BitVec.ofNat 64 (8 * i) = 8#64 * BitVec.ofNat 64 i := by
-    cases i with
-    | zero => decide
-    | succ k => cases k with | zero => decide | succ => omega
   unfold divLimbStepExpr
-  t_wp_unfold
-  have hld : loadVal m i64 (tmp + 16#64 + 8#64 * (j - 1#64)) = some wOld := by
-    rw [hjSub, ← hi8Eq, ← hwIdx]
-    exact loadVal_array64 (i := i) (by simp [hi]) hm
-  refine ⟨wOld, by simpa using hld, ?_⟩
-  rw [wp_let_udiv10, wp_let_urem10]
-  t_wp_unfold
-  rw [wp_let_udiv10, wp_let_urem10]
-  t_wp_unfold
-  have hc0 := div10Limb_c0 wOld hremLt
-  have hst := store_array64 (a := tmp + 16#64) (i := i) (div10Limb remNat wOld).2 (by simp [hi]) hm
-  rw [show (1 : BitVec 64) = 1#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl,
-    show (16 : BitVec 64) = 16#64 from rfl, show (4294967295 : BitVec 64) = 4294967295#64 from rfl,
-    hjSub, ← hi8Eq, hremEq, hc0.1, hc0.2]
-  refine ⟨hst.1, ?_⟩
-  rw [← hjSub]
-  exact hk _ hst.2
+  rcases i with _ | ⟨_ | i⟩
+  · subst hj hwIdx hremEq
+    have hc0 := div10Limb_c0 w0 hremLt
+    have hc1 :
+        (((BitVec.ofNat 64 remNat <<< 32 ||| w0 >>> 32) % 10#64) <<< 32 |||
+          w0 &&& 4294967295#64) % 10#64 = BitVec.ofNat 64 (div10Limb remNat w0).1 := hc0.1
+    have hc2 :
+        ((BitVec.ofNat 64 remNat <<< 32 ||| w0 >>> 32) / 10#64) <<< 32 |||
+          (((BitVec.ofNat 64 remNat <<< 32 ||| w0 >>> 32) % 10#64) <<< 32 |||
+            w0 &&& 4294967295#64) / 10#64 = (div10Limb remNat w0).2 := hc0.2
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        rw [show [w0, w1][0] = w0 from rfl] at hk
+        dsimp only [List.set] at hk ⊢
+        change wp loopRtEnv Q X
+          (after ((((BitVec.ofNat 64 remNat <<< 32 ||| w0 >>> 32) % 10#64) <<< 32 |||
+            w0 &&& 4294967295#64) % 10#64, BitVec.ofNat 64 (0 + 1) - 1#64, ())) _
+        rw [hc1]
+        refine hk _ ?_
+        rw [← hc2]
+        framecalc
+  · subst hj hwIdx hremEq
+    have hc0 := div10Limb_c0 w1 hremLt
+    have hc1 :
+        (((BitVec.ofNat 64 remNat <<< 32 ||| w1 >>> 32) % 10#64) <<< 32 |||
+          w1 &&& 4294967295#64) % 10#64 = BitVec.ofNat 64 (div10Limb remNat w1).1 := hc0.1
+    have hc2 :
+        ((BitVec.ofNat 64 remNat <<< 32 ||| w1 >>> 32) / 10#64) <<< 32 |||
+          (((BitVec.ofNat 64 remNat <<< 32 ||| w1 >>> 32) % 10#64) <<< 32 |||
+            w1 &&& 4294967295#64) / 10#64 = (div10Limb remNat w1).2 := hc0.2
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        rw [show [w0, w1][0 + 1] = w1 from rfl] at hk
+        dsimp only [List.set] at hk ⊢
+        change wp loopRtEnv Q X
+          (after ((((BitVec.ofNat 64 remNat <<< 32 ||| w1 >>> 32) % 10#64) <<< 32 |||
+            w1 &&& 4294967295#64) % 10#64, BitVec.ofNat 64 (0 + 1 + 1) - 1#64, ())) _
+        rw [hc1]
+        refine hk _ ?_
+        rw [← hc2]
+        framecalc
+  · omega
 private theorem wp_ugt0_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {x : BitVec 64} {t e : Expr Val Cont rs} :
     wp Γ Q X (Expr.let_
@@ -210,10 +223,10 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
           twoLimbTail rt rev tmp st3 objs' 0#64 R)) ms)
   · next p ms hp1 hcnEq hms =>
     rw [hp1, hcnEq]
-    t_wp_unfold
+    dsimp only
     refine twoLimb_trim_wp (a0 := d0_2) (a1 := d1_2) (cnInit := curCn) hcn hms
       fun cn'' _ hcn'' => ?_
-    have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by bv_omega
+    have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by open _root_.FC.Wnf in wnf_omega
     have htake1 :
         (revBs.set dlen.toNat (UInt8.ofNat (48 + d0_1))).take (dlen + 1#64).toNat =
           revBs.take dlen.toNat ++ [UInt8.ofNat (48 + d0_1)] := by
@@ -233,28 +246,38 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
     · exact hk 1#64 _ _ (by simp [hrevL]) hsum' hpref' (Or.inr (Or.inl ⟨rfl, hd1z, hd0nz⟩)) hms
     · exact hk 0#64 _ _ (by simp [hrevL]) hsum' hpref' (Or.inr (Or.inr ⟨rfl, hd0z, hd1z⟩)) hms
   · next Jt hJt =>
-    t_wp_unfold
     have hdlen_ult : BitVec.ult dlen (20 * 2#64) = true := by
       simp only [BitVec.ult, decide_eq_true_eq]
       rw [show (20 * 2#64 : BitVec 64).toNat = 40 from by decide]
       exact hdlenLt
-    refine ⟨fun _ => ?_, fun hf => absurd hdlen_ult (by rw [hf]; decide)⟩
-    have htrunc : BitVec.truncate 8 (48#64 + BitVec.ofNat 64 d0_1) =
-        BitVec.ofNat 8 (48 + d0_1) := by bv_omega
-    have hm_r :
-        (bytes (rev + 24#64) revBs ⋆
-          (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
-            twoLimbTail rt rev tmp st3 objs' 0#64 R)) m := by fperm hm
-    have hst := r2_c0_store_bytes_bv (a := rev + 24#64) (i := dlen)
-      (BitVec.truncate 8 (48#64 + BitVec.ofNat 64 d0_1)) hm_r
-      (by rw [hrevL]; exact hdlenLt) (by rw [hrevL]; decide)
-    rw [show (24 : BitVec 64) = 24#64 from rfl]
-    refine ⟨hst.1, ?_⟩
-    have hset_eq : UInt8.ofNat (BitVec.truncate 8 (48#64 + BitVec.ofNat 64 d0_1)).toNat =
-        UInt8.ofNat (48 + d0_1) := by
-      rw [htrunc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [hset_eq] at hst
-    exact hJt (dlen + 1#64, curCn) _ ⟨rfl, rfl, by fperm hst.2⟩
+    sym =>
+      fstep; fstep
+      ftactic =>
+        have htrunc : BitVec.setWidth 8 (48#64 + BitVec.ofNat 64 d0_1) =
+            BitVec.ofNat 8 (48 + d0_1) := by open _root_.FC.Wnf in wnf_omega
+        have hm_r :
+            (bytes (rev + 24#64) revBs ⋆
+              (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
+                twoLimbTail rt rev tmp st3 objs' 0#64 R)) m := by fperm hm
+        have hst := r2_c0_store_bytes_bv (a := rev + 24#64) (i := dlen)
+          (BitVec.setWidth 8 (48#64 + BitVec.ofNat 64 d0_1)) hm_r
+          (by rw [hrevL]; exact hdlenLt) (by rw [hrevL]; decide)
+        sym =>
+          fstep; fstep; fstep; fstep
+          ftactic =>
+            rw [wp_store, show (24 : BitVec 64) = 24#64 from rfl,
+              show (48 : BitVec 64) = 48#64 from rfl]
+            refine ⟨hst.1, ?_⟩
+            have hset_eq :
+                UInt8.ofNat (BitVec.setWidth 8 (48#64 + BitVec.ofNat 64 d0_1)).toNat =
+                  UInt8.ofNat (48 + d0_1) := by
+              rw [htrunc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            rw [hset_eq] at hst
+            sym =>
+              fsteps
+              tactic =>
+                change Jt (dlen + 1#64, curCn, ()) _
+                exact hJt (dlen + 1#64, curCn) _ ⟨rfl, rfl, by fperm hst.2⟩
 private def divStepExpr2 (tmp rev lim dlen curCn : BitVec 64)
     (after : Tup Val [i64, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
@@ -489,7 +512,7 @@ private theorem twoLimb_outerDiv_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 →
       have hdlen_lt : dlen.toNat < 40 := by
         have hp := bvDiv10Rev_len_pos hne_cw
         omega
-      have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by bv_omega
+      have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by open _root_.FC.Wnf in wnf_omega
       refine twoLimb_divStep_wp hrevL hdlSum hdlPref hfullRevLen hstep hmk
         fun cw0' cw1' cn'' revBs' mk' hrl hs' hp' hc' hm' => ?_
       refine hRec (dlen + 1#64) cn'' mk' (by rw [hdl1]; omega)
@@ -512,18 +535,17 @@ private theorem twoLimb_outerDiv_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 →
         rw [bvDiv10Rev_eq_natDigitsRev]
       have hdl_pos : 1 ≤ dlen.toNat := by omega
       have hdl_lt40 : dlen.toNat < 40 := by omega
-      unfold twoLimbTail at hmk
       have hst_len := store_cell64 (m := mk) (v0 := 0#64) dlen (a := rev + 8#64)
         (R := rtC0Inv rt st3 ⋆ cell64 rev baHeaderWord ⋆ cell64 (rev + 16#64) 40#64 ⋆
           bytes (rev + 24#64) revBs ⋆ array64 (tmp + 16#64) [0#64, 0#64] ⋆ lcnfHeap objs' ⋆
           cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)
-        (by fperm hmk)
+        (by fperm [twoLimbTail] hmk)
       refine ⟨hst_len.1, ?_⟩
       have hmk_rf :
           (array64 (tmp + 16#64) [0#64, 0#64] ⋆
             (bytes (rev + 24#64) revBs ⋆ twoLimbTail rt rev tmp st3 objs' dlen R))
             (storeMem mk i64 (rev + 8#64) dlen) := by
-        unfold twoLimbTail; fperm hst_len.2
+        fperm [twoLimbTail] hst_len.2
       exact twoLimb_revFree_wp htmp0 htmp8 hrev0 hrev8 hrevL hdl_pos hdl_lt40 hst3Rem hdec_eq
         hmk_rf hk
 theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
@@ -580,194 +602,171 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
   have hfocus := lcnfHeap_focus objs hidxLt
   rw [hgetObj] at hfocus
   have hmpzTagB : nObj.tag = mpzTag := hcanon.2.1
-  dsimp only [Func.wp, Ty.hasFloat, List.any, lcnf_nat_to_str, lcnf_nat_to_str_body]
-  try rw [if_neg (by decide)]
-  t_wp_unfold
-  refine ⟨fun h => absurd hnBit h, fun _ => ?_⟩
   have hm_unfold :
       (array64 (n + 16#64) [w0, w1] ⋆
         (cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
           lcnfHeap (List.take idxObj objs) ⋆
           lcnfHeap (List.drop (idxObj + 1) objs) ⋆
           rtC0Inv rt st ⋆ R)) m := by
-    rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm; fperm hm
-  have hldMeta : loadVal m i64 (n + 8#64) = some nObj.mpzMeta := by
-    have hm_meta :
-        (cell64 (n + 8#64) nObj.mpzMeta ⋆
-          (array64 (n + 16#64) [w0, w1] ⋆ cell64 n nObj.header ⋆
-            lcnfHeap (List.take idxObj objs) ⋆
-            lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-            rtC0Inv rt st ⋆ R)) m := by fperm hm_unfold
-    exact loadVal_cell64 hm_meta
-  refine ⟨nObj.mpzMeta, by simpa using hldMeta, ?_⟩
-  rw [show (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 from by decide, hmetaShift]
-  refine twoLimb_trim_wp (Or.inl rfl) hm_unfold fun cn' _ hcn' => ?_
-  rcases hcn' with ⟨_, rfl⟩ | ⟨h1z, _⟩ | ⟨h1z, _⟩
-  · t_wp_unfold
-    refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
-    refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
-    apply wp_call_step
-    dsimp only [vals, Arg.val]
-    apply rtC0CoreEnv_le_loopRtEnv
-    apply rtR2bEnv_le_rtC0CoreEnv
-    apply Runtime.Spec.Strings.has_r2b_alloc_mpz rtR2bEnv_sat
-    dsimp only [r2bAllocMpzSpec, vals, Arg.val]
-    rw [ite_eq_left (by decide : (2#64 : BitVec 64).toNat ≤ (2#64 : BitVec 64).toNat ∧
-      (2#64 : BitVec 64).toNat ≤ 33554429)]
-    refine ⟨st, lcnfHeap objs ⋆ R,
-      Or.inr (by rw [show (2#64 : BitVec 64).toNat = 2 from rfl]; omega),
-      by fperm hm, ?_⟩
-    intro tmp st1 m2 htmp0 htmp8 hpr1 hrem1 hrem1Lo hm2
-    rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hm2 hrem1Lo
-    have hm2_reg :
-        (region (tmp + 16#64) (8 * 2) ⋆
-          (rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-            cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
-            lcnfHeap objs ⋆ R)) m2 := by fperm hm2
-    obtain ⟨zXs, hzLen, hm2_arr⟩ := region_to_array64_sep (by decide) hm2_reg
-    obtain ⟨z0, z1, hzEq⟩ := list_two_elim hzLen
-    rw [hzEq] at hm2_arr
-    have hm_copy0 :
-        (array64 (tmp + 16#64) [z0, z1] ⋆
-          (array64 (n + 16#64) [w0, w1] ⋆
-            cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
-            lcnfHeap (List.take idxObj objs) ⋆
-            lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-            rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-            cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m2 := by
-      rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm2_arr; fperm hm2_arr
-    refine wp_loop_inv (Γ := loopRtEnv)
-      (fun (i, ()) mk =>
-        ∃ zs : List (BitVec 64),
-          ((i = 0#64 ∧ zs = [z0, z1]) ∨ (i = 1#64 ∧ zs = [w0, z1]) ∨
-            (i = 2#64 ∧ zs = [w0, w1])) ∧
-          (array64 (tmp + 16#64) zs ⋆
-            (array64 (n + 16#64) [w0, w1] ⋆
-              cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
-              lcnfHeap (List.take idxObj objs) ⋆
-              lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-              rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-              cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk)
-      (fun (i, ()) _ => 2 - i.toNat) ?_ ?_
-    · intro Jc hJc
-      exact hJc (0#64, ()) m2 ⟨[z0, z1], Or.inl ⟨rfl, rfl⟩, hm_copy0⟩
-    · rintro Jc ⟨i, ⟨⟩⟩ mk ⟨zs, hcase, hmk⟩ hRec
-      t_wp_unfold
-      rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · refine ⟨fun _ => ?_, fun hf => absurd hf (by decide)⟩
-        have hmk_n :
-            (array64 (n + 16#64) [w0, w1] ⋆
-              (array64 (tmp + 16#64) [z0, z1] ⋆
-                cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
-                lcnfHeap (List.take idxObj objs) ⋆
-                lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-                rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := by fperm hmk
-        have hld0 : loadVal mk i64 (n + 16#64 + 8#64 * 0#64) = some w0 := by
-          rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 0)) (by decide)]
-          exact loadVal_array64 (i := 0) (by simp) hmk_n
-        refine ⟨w0, by simpa using hld0, ?_⟩
-        have hst := store_array64 (a := tmp + 16#64) (i := 0) w0 (by simp) hmk
-        rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 0)) (by decide)]
-        refine ⟨hst.1, ?_⟩
-        exact hRec (1#64, ()) _ (by decide)
-          ⟨[w0, z1], Or.inr (Or.inl ⟨rfl, rfl⟩), by simpa using hst.2⟩
-      · refine ⟨fun _ => ?_, fun hf => absurd hf (by decide)⟩
-        have hmk_n :
-            (array64 (n + 16#64) [w0, w1] ⋆
-              (array64 (tmp + 16#64) [w0, z1] ⋆
-                cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
-                lcnfHeap (List.take idxObj objs) ⋆
-                lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-                rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := by fperm hmk
-        have hld1 : loadVal mk i64 (n + 16#64 + 8#64 * 1#64) = some w1 := by
-          rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 1)) (by decide)]
-          exact loadVal_array64 (i := 1) (by simp) hmk_n
-        refine ⟨w1, by simpa using hld1, ?_⟩
-        have hst := store_array64 (a := tmp + 16#64) (i := 1) w1 (by simp) hmk
-        rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 1)) (by decide)]
-        refine ⟨hst.1, ?_⟩
-        exact hRec (2#64, ()) _ (by decide)
-          ⟨[w0, w1], Or.inr (Or.inr ⟨rfl, rfl⟩), by simpa using hst.2⟩
-      · refine ⟨fun ht => absurd ht (by decide), fun _ => ?_⟩
-        have hmk_dec :
-            (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
-              (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
-                array64 (tmp + 16#64) [w0, w1] ⋆ R)) mk := by
-          rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq]
-          fperm hmk
-        apply wp_call_step
-        dsimp only [vals, Arg.val]
-        apply rtC0CoreEnv_le_loopRtEnv
-        apply rtR2bEnv_le_rtC0CoreEnv
-        apply Runtime.Spec.Strings.has_r2_dec_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
-        dsimp only [r2DecObjSpec, vals, Arg.val]
-        have hnoNull : ¬ (n = 0#64 ∨ n &&& 1#64 ≠ 0#64) := by
-          intro h
-          rcases h with rfl | h
-          · exact (hwf nObj hnMem).1 hnAddr
-          · exact h hnBit
-        rw [ite_eq_right hnoNull]
-        have hworkEq : st1.workCap = st.workCap := by
-          simpa [RtC0State.workCap, RtC0State.workCap] using
-            congrArg BitVec.toNat hpr1.2.2.2.2.2.1.symm
-        refine ⟨st1, objs, _,
-          ⟨nObj, hnMem, hnAddr, fun hrc => by
-            obtain ⟨hwc, hcl, hrcS⟩ := hrc1 hrc
-            refine ⟨by rw [hworkEq]; simp [hwc], hcl,
-              hrcS⟩⟩,
-          hwf,
-          hmk_dec, ?_⟩
-        intro st2 objs' m3 hpr2 hrem2 hdec hm3
-        t_wp_unfold
-        apply wp_call_step
-        dsimp only [vals, Arg.val]
-        apply rtC0CoreEnv_le_loopRtEnv
-        apply rtR2bEnv_le_rtC0CoreEnv
-        apply Runtime.Spec.Strings.has_r2_alloc_sarray Runtime.Proofs.Strings.rtR2bEnv_sat_extern
-        dsimp only [r2AllocSarraySpec, vals, Arg.val]
-        have h40le : (0 : BitVec 64).toNat ≤ (20 * 2#64 : BitVec 64).toNat ∧
-            (20 * 2#64 : BitVec 64).toNat ≤ baMaxCap := by dsimp only [baMaxCap]; decide
-        split
-        case isFalse hc => exact absurd h40le hc
-        rw [show baAllocBytes = sarrayAllocBytes from rfl]
-        have hs40_eq : sarrayAllocBytes (20 * 2#64 : BitVec 64).toNat = sarrayAllocBytes 40 := by
-          rw [show (20 * 2#64 : BitVec 64).toNat = 40 from by decide]
-        have hst2_rem : sarrayAllocBytes 40 + strAllocBytes 41 ≤ st2.rem := by
-          have : mpzAllocBytes 2 = 32 := rfl
-          omega
-        refine ⟨st2,
-          (lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
-            cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ array64 (tmp + 16#64) [w0, w1] ⋆ R),
-          Or.inr (by rw [hs40_eq]; exact Nat.le_trans (Nat.le_add_right _ _) hst2_rem),
-          by fperm hm3, ?_⟩
-        intro rev st3 m4 hrev0 hrev8 hpr3 hrem3 hrem3Lo hm4
-        rw [hs40_eq] at hrem3Lo hm4
-        have hst3_rem : strAllocBytes 41 ≤ st3.rem := by omega
-        have hm4_reg :
-            (region (rev + 24#64) 40 ⋆
-              (rtC0Inv rt st3 ⋆ cell64 rev baHeaderWord ⋆ cell64 (rev + 8#64) 0#64 ⋆
-                cell64 (rev + 16#64) 40#64 ⋆ lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
-                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
-                array64 (tmp + 16#64) [w0, w1] ⋆ R)) m4 := by
-          have h40m : sarrayAllocBytes 40 - 24 = 40 := rfl
-          rw [h40m, show (20 * 2#64 : BitVec 64) = 40#64 from rfl] at hm4
-          fperm hm4
-        obtain ⟨bs0, hbs0Len, hm4_bs⟩ :=
-          region_pop_bytes (k := 40) (Nat.le_refl _) (by decide) hm4_reg
-        rw [Nat.sub_self, region_zero, sep_emp] at hm4_bs
-        have hm4_tail :
-            (array64 (tmp + 16#64) [w0, w1] ⋆
-              (bytes (rev + 24#64) bs0 ⋆ twoLimbTail rt rev tmp st3 objs' 0#64 R)) m4 := by
-          unfold twoLimbTail; fperm hm4_bs
-        exact twoLimb_outerDiv_wp htmp0 htmp8 hrev0 hrev8 hw1Ne hbs0Len hst3_rem hm4_tail
-          fun s st' m' hs0 hs8 hpr' hrem' hcan hm' => by
-            rw [← hvalEq] at hcan hm'
-            exact hk s st' objs' m' hs0 hs8
-              (hpr1.trans (hpr2.trans (hpr3.trans hpr'))) (by omega) hcan hdec hm'
-  · exact absurd h1z hw1Ne
-  · exact absurd h1z hw1Ne
+    rw [hfocus, lcnfObjMem_mpz_eq hmpzTagB, hnAddr, hwEq] at hm; fperm hm
+  dsimp only [Func.wp, Ty.hasFloat, List.any, lcnf_nat_to_str, lcnf_nat_to_str_body]
+  try rw [if_neg (by decide)]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+        dsimp only
+        rw [hmetaShift]
+        refine twoLimb_trim_wp (Or.inl rfl) hm_unfold fun cn' _ hcn' => ?_
+        rcases hcn' with ⟨_, rfl⟩ | ⟨h1z, _⟩ | ⟨h1z, _⟩
+        · sym =>
+            fsteps
+            ftactic =>
+              apply wp_call_step
+              dsimp only [vals, Arg.val]
+              apply rtC0CoreEnv_le_loopRtEnv
+              apply rtR2bEnv_le_rtC0CoreEnv
+              apply Runtime.Spec.Strings.has_r2b_alloc_mpz rtR2bEnv_sat
+              dsimp only [r2bAllocMpzSpec, vals, Arg.val]
+              rw [ite_eq_left (by decide : (2#64 : BitVec 64).toNat ≤ (2#64 : BitVec 64).toNat ∧
+                (2#64 : BitVec 64).toNat ≤ 33554429)]
+              refine ⟨st, lcnfHeap objs ⋆ R,
+                Or.inr (by rw [show (2#64 : BitVec 64).toNat = 2 from rfl]; omega),
+                by rw [hfocus, lcnfObjMem_mpz_eq hmpzTagB, hnAddr, hwEq]; fperm hm_unfold, ?_⟩
+              intro tmp st1 m2 htmp0 htmp8 hpr1 hrem1 hrem1Lo hm2
+              rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hm2 hrem1Lo
+              have hm2_reg :
+                  (region (tmp + 16#64) (8 * 2) ⋆
+                    (rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
+                      cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
+                      lcnfHeap objs ⋆ R)) m2 := by fperm hm2
+              obtain ⟨zXs, hzLen, hm2_arr⟩ := region_to_array64_sep (by decide) hm2_reg
+              obtain ⟨z0, z1, hzEq⟩ := list_two_elim hzLen
+              rw [hzEq] at hm2_arr
+              have hm_copy0 :
+                  (array64 (tmp + 16#64) [z0, z1] ⋆
+                    (array64 (n + 16#64) [w0, w1] ⋆
+                      cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
+                      lcnfHeap (List.take idxObj objs) ⋆
+                      lcnfHeap (List.drop (idxObj + 1) objs) ⋆
+                      rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
+                      cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m2 := by
+                rw [hfocus, lcnfObjMem_mpz_eq hmpzTagB, hnAddr, hwEq] at hm2_arr; fperm hm2_arr
+              refine wp_loop_inv (Γ := loopRtEnv)
+                (fun (i, ()) mk =>
+                  ∃ zs : List (BitVec 64),
+                    ((i = 0#64 ∧ zs = [z0, z1]) ∨ (i = 1#64 ∧ zs = [w0, z1]) ∨
+                      (i = 2#64 ∧ zs = [w0, w1])) ∧
+                    (array64 (tmp + 16#64) zs ⋆
+                      (array64 (n + 16#64) [w0, w1] ⋆
+                        cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
+                        lcnfHeap (List.take idxObj objs) ⋆
+                        lcnfHeap (List.drop (idxObj + 1) objs) ⋆
+                        rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
+                        cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk)
+                (fun (i, ()) _ => 2 - i.toNat) ?_ ?_
+              · intro Jc hJc
+                exact hJc (0#64, ()) m2 ⟨[z0, z1], Or.inl ⟨rfl, rfl⟩, hm_copy0⟩
+              · rintro Jc ⟨i, ⟨⟩⟩ mk ⟨zs, hcase, hmk⟩ hRec
+                rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+                · sym =>
+                    fsteps
+                    · tactic => decide
+                    · tactic => exact ⟨[w0, z1], Or.inr (Or.inl ⟨rfl, rfl⟩), by framecalc⟩
+                · sym =>
+                    fsteps
+                    · tactic => decide
+                    · tactic => exact ⟨[w0, w1], Or.inr (Or.inr ⟨rfl, rfl⟩), by framecalc⟩
+                · sym =>
+                    fsteps
+                    ftactic =>
+                      have hmk_dec :
+                          (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
+                            (cell64 tmp mpzHeaderWord ⋆
+                              cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
+                              array64 (tmp + 16#64) [w0, w1] ⋆ R)) mk := by
+                        rw [hfocus, lcnfObjMem_mpz_eq hmpzTagB, hnAddr, hwEq]
+                        fperm hmk
+                      apply wp_call_step
+                      dsimp only [vals, Arg.val]
+                      apply rtC0CoreEnv_le_loopRtEnv
+                      apply rtR2bEnv_le_rtC0CoreEnv
+                      apply Runtime.Spec.Strings.has_r2_dec_obj
+                        Runtime.Proofs.Strings.rtR2bEnv_sat_extern
+                      dsimp only [r2DecObjSpec, vals, Arg.val]
+                      have hnoNull : ¬ (n = 0#64 ∨ n &&& 1#64 ≠ 0#64) := fun h => by
+                        rcases h with rfl | h
+                        · exact (hwf nObj hnMem).1 hnAddr
+                        · exact h hnBit
+                      rw [ite_eq_right hnoNull]
+                      have hworkEq : st1.workCap = st.workCap :=
+                        preservesMeta_workCap hpr1
+                      refine ⟨st1, objs, _,
+                        ⟨nObj, hnMem, hnAddr, fun hrc => by
+                          obtain ⟨hwc, hcl, hrcS⟩ := hrc1 hrc
+                          exact ⟨by rw [hworkEq]; simp [hwc], hcl, hrcS⟩⟩,
+                        hwf, hmk_dec, ?_⟩
+                      intro st2 objs' m3 hpr2 hrem2 hdec hm3
+                      sym =>
+                        fsteps
+                        ftactic =>
+                          apply wp_call_step
+                          dsimp only [vals, Arg.val]
+                          apply rtC0CoreEnv_le_loopRtEnv
+                          apply rtR2bEnv_le_rtC0CoreEnv
+                          apply Runtime.Spec.Strings.has_r2_alloc_sarray
+                            Runtime.Proofs.Strings.rtR2bEnv_sat_extern
+                          dsimp only [r2AllocSarraySpec, vals, Arg.val]
+                          have h40le :
+                              (0 : BitVec 64).toNat ≤ (20 * 2#64 : BitVec 64).toNat ∧
+                                (20 * 2#64 : BitVec 64).toNat ≤ baMaxCap := by
+                            dsimp only [baMaxCap]; decide
+                          split
+                          case isFalse hc => exact absurd h40le hc
+                          rw [show baAllocBytes = sarrayAllocBytes from rfl]
+                          have hs40_eq :
+                              sarrayAllocBytes (20 * 2#64 : BitVec 64).toNat =
+                                sarrayAllocBytes 40 := by
+                            rw [show (20 * 2#64 : BitVec 64).toNat = 40 from by decide]
+                          have hst2_rem : sarrayAllocBytes 40 + strAllocBytes 41 ≤ st2.rem := by
+                            have : mpzAllocBytes 2 = 32 := rfl
+                            omega
+                          refine ⟨st2,
+                            (lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
+                              cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
+                              array64 (tmp + 16#64) [w0, w1] ⋆ R),
+                            Or.inr (by
+                              rw [hs40_eq]; exact Nat.le_trans (Nat.le_add_right _ _) hst2_rem),
+                            by fperm hm3, ?_⟩
+                          intro rev st3 m4 hrev0 hrev8 hpr3 hrem3 hrem3Lo hm4
+                          rw [hs40_eq] at hrem3Lo hm4
+                          have hst3_rem : strAllocBytes 41 ≤ st3.rem := by omega
+                          have hm4_reg :
+                              (region (rev + 24#64) 40 ⋆
+                                (rtC0Inv rt st3 ⋆ cell64 rev baHeaderWord ⋆
+                                  cell64 (rev + 8#64) 0#64 ⋆
+                                  cell64 (rev + 16#64) 40#64 ⋆ lcnfHeap objs' ⋆
+                                  cell64 tmp mpzHeaderWord ⋆
+                                  cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
+                                  array64 (tmp + 16#64) [w0, w1] ⋆ R)) m4 := by
+                            have h40m : sarrayAllocBytes 40 - 24 = 40 := rfl
+                            rw [h40m, show (20 * 2#64 : BitVec 64) = 40#64 from rfl] at hm4
+                            fperm hm4
+                          obtain ⟨bs0, hbs0Len, hm4_bs⟩ :=
+                            region_pop_bytes (k := 40) (Nat.le_refl _) (by decide) hm4_reg
+                          rw [Nat.sub_self, region_zero, sep_emp] at hm4_bs
+                          have hm4_tail :
+                              (array64 (tmp + 16#64) [w0, w1] ⋆
+                                (bytes (rev + 24#64) bs0 ⋆
+                                  twoLimbTail rt rev tmp st3 objs' 0#64 R)) m4 := by
+                            fperm [twoLimbTail] hm4_bs
+                          exact twoLimb_outerDiv_wp htmp0 htmp8 hrev0 hrev8 hw1Ne hbs0Len hst3_rem
+                            hm4_tail fun s st' m' hs0 hs8 hpr' hrem' hcan hm' => by
+                              rw [← hvalEq] at hcan hm'
+                              exact hk s st' objs' m' hs0 hs8
+                                (hpr1.trans (hpr2.trans (hpr3.trans hpr')))
+                                (by omega) hcan hdec hm'
+        · exact absurd h1z hw1Ne
+        · exact absurd h1z hw1Ne
 
 
 end LeanQbe.T.LeanLCNF

@@ -424,7 +424,7 @@ private theorem caPolyMul_copy_norm (Γ : Env)
     (htsLen : ts.length = csA.length + csB.length - 1)
     (hStep0 : CaStep st0 st ar0 ar cs0 cs)
     (hwfR : ∀ c ∈ csRes, CaElemWf cs0 c)
-    (hwfTs : ∀ c ∈ ts, CaElemWf cs c ∧ caFieldScale cs (caElemFieldIdx c) = 1)
+    (hwfTs : ∀ c ∈ ts, CaElemWf cs c)
     (hDenTs : (∀ c ∈ csA, ∃ v, caDen cs0.toRef c = some v) →
       (∀ d ∈ csB, ∃ v, caDen cs0.toRef d = some v) →
       ∀ idx (hidx : idx < csA.length + csB.length - 1),
@@ -436,7 +436,7 @@ private theorem caPolyMul_copy_norm (Γ : Env)
     (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState)
       (csOut : List CaElemRef) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st0 st' ar0 ar' cs0 cs' →
-      (rc = 1#64 → (∀ c ∈ csOut, CaElemWf cs' c ∧ caFieldScale cs' (caElemFieldIdx c) = 1) →
+      (rc = 1#64 → (∀ c ∈ csOut, CaElemWf cs' c) →
         ((∀ c ∈ csA, ∃ v, caDen cs0.toRef c = some v) →
          (∀ d ∈ csB, ∃ v, caDen cs0.toRef d = some v) →
           (∀ c ∈ csOut, ∃ v, caDen cs'.toRef c = some v) ∧
@@ -562,7 +562,7 @@ private theorem caPolyMul_copy_norm (Γ : Env)
                  CaFullSlot prod ⋆ caPolyMulRest resPtr aPtr bPtr csA csB st ⋆ R)) mR))⟩
       refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
       refine ⟨L, st, ark, cs, ts[k]'(by omega), _, hStep0.1, hark,
-        (hwfTs _ (List.getElem_mem (by omega))).1, hUp, fun rc2 ark2 m3 hrc2 hark2 hExtk2 => ?_⟩
+        hwfTs _ (List.getElem_mem (by omega)), hUp, fun rc2 ark2 m3 hrc2 hark2 hExtk2 => ?_⟩
       dsimp only; refine ⟨fun h1' hm3 => ?_, fun h0' hm3 => ?_⟩
       · subst h1'; fbranch hbad' _hok'; · exact absurd hbad' (by decide)
         wp_unfold; rw [bv64_ofNat_add_one (by omega)]
@@ -664,7 +664,7 @@ private theorem caPolyMul_copy_norm (Γ : Env)
           ⟨cR, allocR, by omega, hltR, by rw [htsLen] at hP ⊢; exact hP⟩
         have hTot := sep_iff.mpr ⟨mP, mO, hu, hd, hPF, hO⟩; framecalc using hTot
       refine wp_call_spec hNorm ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, st, ark, cs, ts, _, hStep0.1, hark, fun c hc => (hwfTs c hc).1,
+      refine ⟨L, st, ark, cs, ts, _, hStep0.1, hark, hwfTs,
         hPolyTs, fun csOut mN hPref hOutLe hwfOut hEvalOut hmN => ?_⟩
       dsimp only; wp_unfold
       obtain ⟨ar3, har3, h3a, hm3a⟩ := caCtxFullAt_retire_array hark
@@ -813,7 +813,7 @@ theorem ca_poly_mul_wp (Γ : Env)
     (hNorm : Γ.Has "ca_poly_normalise" caPolyNormaliseFullSpec) :
     ∀ xs m Q X, caPolyMulFullSpec xs m Q X → Func.wp Γ ca_poly_mul.body xs m Q X := by
   rintro ⟨ctx, resPtr, aPtr, bPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, csRes, csA, csB, R, hst, har, hwfR, hwfA, hwfB, hscA, hscB, hm, hQ⟩
+    ⟨L, st, ar, cs, csRes, csA, csB, R, hst, har, hwfR, hwfA, hwfB, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   obtain ⟨cA, cB, Pack, hlaLt, hlbLt, hmPack, hPackMono, hPackToFull, hPackReads⟩ :=
@@ -993,7 +993,7 @@ theorem ca_poly_mul_wp (Γ : Env)
           let InvO : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
             fun ⟨i, sti, ari, csi, ts⟩ =>
               i ≤ csA.length ∧ ts.length = outLen ∧ CaStep st sti ar ari cs csi ∧
-              (∀ c ∈ ts, CaElemWf csi c ∧ caFieldScale csi (caElemFieldIdx c) = 1) ∧
+              (∀ c ∈ ts, CaElemWf csi c) ∧
               ((∀ c ∈ csA, ∃ v, caDen cs.toRef c = some v) →
                (∀ d ∈ csB, ∃ v, caDen cs.toRef d = some v) →
                ∀ idx, idx < outLen →
@@ -1013,7 +1013,7 @@ theorem ca_poly_mul_wp (Γ : Env)
                 ⟨Nat.zero_le _, List.length_replicate, CaStep.of_arena hst hark hExt0z,
                  fun c hc => by
                    rcases List.mem_replicate.mp hc with ⟨_, rfl⟩
-                   exact ⟨trivial, caFieldScale_zero hcsWf⟩,
+                   trivial,
                  fun _ _ idx hidx => by
                    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hidx),
                      Option.getD_some, List.getElem_replicate]
@@ -1046,7 +1046,7 @@ theorem ca_poly_mul_wp (Γ : Env)
               let InvJ : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
                 fun ⟨j, stj, arj, csj, tsj⟩ =>
                   j ≤ csB.length ∧ tsj.length = outLen ∧ CaStep st stj ar arj cs csj ∧
-                  (∀ c ∈ tsj, CaElemWf csj c ∧ caFieldScale csj (caElemFieldIdx c) = 1) ∧
+                  (∀ c ∈ tsj, CaElemWf csj c) ∧
                   ((∀ c ∈ csA, ∃ v, caDen cs.toRef c = some v) →
                    (∀ d ∈ csB, ∃ v, caDen cs.toRef d = some v) →
                    ∀ idx, idx < outLen →
@@ -1076,10 +1076,6 @@ theorem ca_poly_mul_wp (Γ : Env)
                   (CaCtxFullAt L ctx stj arj csj ⋆ CaFullArrayAt stj tmp tsj ⋆ CaFullSlot prod ⋆ R)
                   mlj (by dsimp only [MemO] at hmlj; framecalc using hmlj)
                 have hwfBj := caElemWf_mono_ctx hStepJ.2.2.2.2.1 (hwfB _ (List.getElem_mem hjLtN))
-                have hscBj : caFieldScale csj (caElemFieldIdx (csB[j]'hjLtN)) = 1 := by
-                  rw [caFieldScale_elem_mono hcsWf hStepJ.2.2.2.2.1
-                    (hwfB _ (List.getElem_mem hjLtN))]
-                  exact hscB _ (List.getElem_mem hjLtN)
                 obtain ⟨spB, fiB, qnB, hldSpB, hldFiB, hldQnB, hZeroB⟩ :=
                   caReads_zero_check hcsjWf hwfBj (hRdBj j hjLtN)
                 refine ⟨cB, hldCBj, ?_⟩
@@ -1109,16 +1105,11 @@ theorem ca_poly_mul_wp (Γ : Env)
                         (fun mR hR => (hPackReads stj (CaFullArrayAt stj tmp tsj ⋆ R) mR
                           (by framecalc using hR)).2.2.2.2.2 j hjLtN)⟩
                   have hwfAj := caElemWf_mono_ctx hStepJ.2.2.2.2.1 (hwfA _ (List.getElem_mem hiLtN))
-                  have hscAj : caFieldScale csj (caElemFieldIdx (csA[i]'hiLtN)) = 1 := by
-                    rw [caFieldScale_elem_mono hcsWf hStepJ.2.2.2.2.1
-                      (hwfA _ (List.getElem_mem hiLtN))]
-                    exact hscA _ (List.getElem_mem hiLtN)
                   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
                   refine ⟨L, stj, arj, csj, csA[i]'hiLtN, csB[j]'hjLtN, _, hStepJ.1, hStepJ.2.2.1,
                     hwfAj, hwfBj, hMulPre, fun rc st2 ar2 cs2 pe m2 hrc hStep2 => ?_⟩
-                  dsimp only; refine ⟨fun h1 hwfPe hscPe hDenPe _ hm2 => ?_, fun h0 hm2 => ?_⟩
+                  dsimp only; refine ⟨fun h1 hwfPe _ hDenPe _ _ hm2 => ?_, fun h0 hm2 => ?_⟩
                   · subst h1; fbranch hbad _hok; · exact absurd hbad (by decide)
-                    have hscPe' := hscPe hscAj hscBj
                     have hijLt : i + j < outLen := by omega
                     have hijBv : BitVec.ofNat 64 i + BitVec.ofNat 64 j = BitVec.ofNat 64 (i + j) :=
                       by
@@ -1136,15 +1127,12 @@ theorem ca_poly_mul_wp (Γ : Env)
                           (tsj.drop (i + j + 1)) ⋆ Pack st2 ⋆ R)
                       (by framecalc using hm2Mono)
                     have hwfTij := hwfTsj _ (List.getElem_mem (by omega : i + j < tsj.length))
-                    have hwfTij2 := caElemWf_mono_ctx hStep2.2.2.2.2.1 hwfTij.1
-                    have hscTij2 : caFieldScale cs2 (caElemFieldIdx (tsj[i + j]'(by omega))) = 1 :=
-                      by
-                      rw [caFieldScale_elem_mono hcsjWf hStep2.2.2.2.2.1 hwfTij.1]; exact hwfTij.2
+                    have hwfTij2 := caElemWf_mono_ctx hStep2.2.2.2.2.1 hwfTij
                     refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
                     refine ⟨L, st2, ar2, cs2, tsj[i + j]'(by omega), pe, _, hStep2.1, hStep2.2.2.1,
                       hwfTij2, hwfPe, hAddPre, fun rc3 st3 ar3 cs3 sumE m3 hrc3 hStep3 => ?_⟩
                     dsimp only
-                    refine ⟨fun h1' hwfSum hscSum hDenSum _ hm3 => ?_, fun h0' hm3 => ?_⟩
+                    refine ⟨fun h1' hwfSum _ hDenSum _ hm3 => ?_, fun h0' hm3 => ?_⟩
                     · subst h1'; fbranch hbad' _hok'; · exact absurd hbad' (by decide)
                       wp_unfold
                       have hStep23 := CaStep.trans hStep2 hStep3
@@ -1156,17 +1144,14 @@ theorem ca_poly_mul_wp (Γ : Env)
                       · rcases List.mem_iff_getElem.mp hc with ⟨k, hk, rfl⟩
                         by_cases hkeq : k = i + j
                         · subst hkeq; rw [List.getElem_set_self]
-                          exact ⟨hwfSum, hscSum hscTij2 hscPe'⟩
+                          exact hwfSum
                         · rw [List.getElem_set_ne (by omega)]
-                          have h0 := hwfTsj _ (List.getElem_mem (by simp at hk; omega))
-                          exact ⟨caElemWf_mono_ctx hStep23.2.2.2.2.1 h0.1, by
-                            rw [caFieldScale_elem_mono hcsjWf hStep23.2.2.2.2.1 h0.1]; exact h0.2⟩
+                          exact caElemWf_mono_ctx hStep23.2.2.2.2.1
+                            (hwfTsj _ (List.getElem_mem (by simp at hk; omega)))
                       · exact caPolyMul_add_den_step hcsWf hcsjWf hStepJ.2.2.2.2.1 hStep2.2.2.2.2.1
                           hStep23.2.2.2.2.1 hiLtN hjLtN hidx htsjLen hijLt hDA hDB
-                          (hDenPe (caFieldCompatible_of_scale_one hscAj hscBj)).1
-                          (fun vt vp h1 h2 =>
-                            hDenSum (caFieldCompatible_of_scale_one hscTij2 hscPe') vt vp h1 h2
-                              trivial)
+                          hDenPe
+                          (fun vt vp h1 h2 => hDenSum vt vp h1 h2 trivial)
                           (hDenTsj hDA hDB)
                     · subst h0'; fbranch _hok' hbad'
                       · wp_unfold

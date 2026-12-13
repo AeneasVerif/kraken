@@ -44,37 +44,65 @@ theorem toNat_ofNat_lt64 {n : Nat} (h : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
-theorem idx32_nat (i : Nat) (h : i < 2 ^ 60) :
-    i * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i := by omega
-
-theorem idx32_bv (i : BitVec 64) (h : i.toNat < 2 ^ 60) :
-    (i * 4#64).toNat / 4 = i.toNat := by bv_omega
-
-theorem idx32_add_bv (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
-    ((a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := by bv_omega
-
-theorem idx32_add3_bv (a b c : BitVec 64) (h : a.toNat + b.toNat + c.toNat < 2 ^ 60) :
-    ((a + b + c) * 4#64).toNat / 4 = a.toNat + b.toNat + c.toNat := by bv_omega
-
-theorem idx32_add_nat (a b : Nat) (h : a + b < 2 ^ 60) :
-    (a + b) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = a + b := by omega
-
-theorem setWidth64_toNat_32 (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-theorem bv64_mul8_div8 (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
-    (x * 8#64).toNat / 8 = x.toNat := by bv_omega
-
-theorem nat_mul8_div8 (x : Nat) (hx : x < 2 ^ 60) :
-    x * (8 % 2 ^ 64) % 2 ^ 64 / 8 = x := by omega
-
 theorem bv64_add_toNat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
 theorem bv64_add1_toNat (a : BitVec 64) (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1).toNat = a.toNat + 1 := by bv_omega
+    (a + 1).toNat = a.toNat + 1 :=
+  bv64_add_toNat a 1#64 h
+
+theorem bv64_add1_lt60 {a : BitVec 64} (h : a.toNat < 2 ^ 60) :
+    (a + 1#64).toNat = a.toNat + 1 :=
+  bv64_add1_toNat a (by omega)
+
+theorem bv64_sub1_pos {x : BitVec 64} (hx : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 :=
+  BitVec.toNat_sub_of_le (show (1#64 : BitVec 64) ≤ x from hx)
+
+theorem toNat_shr3_nat (x : BitVec 64) : (x >>> (3 : Nat)).toNat = x.toNat / 8 := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+theorem toNat_shr3 (x : BitVec 64) : (x >>> (3 : BitVec 64)).toNat = x.toNat / 8 :=
+  toNat_shr3_nat x
+
+theorem idx32_nat (i : Nat) (h : i < 2 ^ 60) :
+    i * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i := by omega
+
+theorem idx32_bv (i : BitVec 64) (h : i.toNat < 2 ^ 60) :
+    (i * 4#64).toNat / 4 = i.toNat := by
+  rw [BitVec.toNat_mul]; exact idx32_nat i.toNat h
+
+theorem idx32_add_bv (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
+    ((a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := by
+  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat a b (by omega)
+  rw [idx32_bv (a + b) (hab ▸ h), hab]
+
+theorem idx32_add3_bv (a b c : BitVec 64) (h : a.toNat + b.toNat + c.toNat < 2 ^ 60) :
+    ((a + b + c) * 4#64).toNat / 4 = a.toNat + b.toNat + c.toNat := by
+  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat a b (by omega)
+  rw [idx32_add_bv (a + b) c (hab ▸ h), hab]
+
+theorem setWidth64_toNat_32 (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+theorem nat_mul8_div8 (x : Nat) (hx : x < 2 ^ 60) :
+    x * (8 % 2 ^ 64) % 2 ^ 64 / 8 = x := by omega
+
+theorem bv64_mul8_div8 (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
+    (x * 8#64).toNat / 8 = x.toNat := by
+  rw [BitVec.toNat_mul]; exact nat_mul8_div8 x.toNat hx
+
+theorem addr_mul4 (a idx : BitVec 64) :
+    a + idx * 4#64 = a + BitVec.ofNat 64 (4 * idx.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
+    Nat.mul_comm]
+
+theorem addr_add_mul4 (a off idx : BitVec 64) (h : off.toNat + idx.toNat < 2 ^ 60) :
+    a + (off + idx) * 4#64 = a + BitVec.ofNat 64 (4 * (off.toNat + idx.toNat)) := by
+  rw [addr_mul4, bv64_add_toNat off idx (by omega)]
 
 theorem bv64_add_mul8_div8 (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
     ((a + b) * 8#64).toNat / 8 = a.toNat + b.toNat := by
@@ -132,7 +160,7 @@ theorem bv64_signed_mag (x : BitVec 64) (hne : x ≠ 0x8000000000000000#64) :
   · have hneg1 : x >>> 63#64 = 1#64 := by
       apply BitVec.eq_of_toNat_eq; rw [hshr]; simp; omega
     have h2 : ¬ 2 * x.toNat < 2 ^ 64 := by omega
-    have hsub : (0#64 - x).toNat = 2 ^ 64 - x.toNat := by bv_omega
+    have hsub : (0#64 - x).toNat = 2 ^ 64 - x.toNat := by rw [BitVec.toNat_sub]; simp; omega
     rw [hneg1]
     have h10 : (1#64 : BitVec 64) ≠ 0#64 := by decide
     have hite : (if (1#64 : BitVec 64) ≠ 0#64 then 0#64 - x else x) = 0#64 - x := by simp [h10]
@@ -250,6 +278,10 @@ theorem getD_set_self {α : Type} (ws : List α) (k : Nat) (v dflt : α) (hk : k
     (ws.set k v).getD k dflt = v := by
   simp [List.getD_eq_getElem?_getD, hk]
 
+theorem getD0_set_self (ws : List (BitVec 64)) (k : Nat) (v : BitVec 64)
+    (hk : k < ws.length) : (ws.set k v).getD k 0#64 = v :=
+  getD_set_self ws k v 0#64 hk
+
 theorem getD_set_ne {α : Type} (ws : List α) (k j : Nat) (v dflt : α) (hne : j ≠ k) :
     (ws.set k v).getD j dflt = ws.getD j dflt := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
@@ -338,6 +370,10 @@ theorem drop_take_cons_left {α : Type} (l : List α) (p mid : Nat)
   rw [List.drop_eq_getElem_cons (show p < l.length by omega),
     show mid - p = (mid - (p + 1)) + 1 by omega, List.take_succ_cons]
 
+theorem take_drop_len {α : Type} {xs : List α} {off len : Nat} (hb : off + len ≤ xs.length) :
+    ((xs.drop off).take len).length = len := by
+  rw [List.length_take, List.length_drop]; omega
+
 theorem slice32_zero (xs : List (BitVec 32)) (lo : Nat) : slice32 xs lo 0 = [] := by
   simp [slice32]
 
@@ -347,27 +383,10 @@ theorem slice32_snoc (xs : List (BitVec 32)) (off i : Nat) (hi : off + i < xs.le
   have hlt : i < (xs.drop off).length := by rw [List.length_drop]; omega
   rw [List.getElem?_eq_getElem hlt, Option.toList_some, List.getElem_drop]
 
-theorem take_eq_take_append_slice32 (xs : List (BitVec 32)) (lo hi : Nat) (h : lo ≤ hi) :
-    xs.take hi = xs.take lo ++ slice32 xs lo (hi - lo) := by
-  conv => lhs; rw [show hi = lo + (hi - lo) by omega, List.take_add]
-  rfl
-
 theorem slice32_set_snoc (xs : List (BitVec 32)) (lo o : Nat) (v : BitVec 32)
     (hlo : lo ≤ o) (ho : o < xs.length) :
     slice32 (xs.set o v) lo (o + 1 - lo) = slice32 xs lo (o - lo) ++ [v] :=
   drop_take_set_succ' xs lo o v hlo ho
-
-theorem slice32_cons (xs : List (BitVec 32)) (p mid : Nat) (hp : p < mid)
-    (hmid : mid ≤ xs.length) :
-    slice32 xs p (mid - p) = xs[p] :: slice32 xs (p + 1) (mid - (p + 1)) :=
-  drop_take_cons_left xs p mid hp hmid
-
-theorem slice32_append_eq (xs : List (BitVec 32)) (lo mid hi : Nat)
-    (h1 : lo ≤ mid) (h2 : mid ≤ hi) :
-    slice32 xs lo (mid - lo) ++ slice32 xs mid (hi - mid) = slice32 xs lo (hi - lo) := by
-  simp only [slice32]
-  rw [show hi - lo = (mid - lo) + (hi - mid) by omega, List.take_add, List.drop_drop,
-    show lo + (mid - lo) = mid by omega]
 
 /-! ## 3. `array64` / `region` Slicing & Reassembly -/
 
@@ -566,8 +585,6 @@ theorem bytes3_align8_unpack {prob plen cert clen work wlen : BitVec 64}
     rw [BitVec.toNat_and] at h1
     change x.toNat &&& (2 ^ 3 - 1) = 0 at h1
     rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
-  have hshr : ∀ x : BitVec 64, (x >>> (3 : Nat)).toNat = x.toNat / 8 := fun x => by
-    rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow x.toNat 3
   obtain ⟨ps, hpsL, hpsB⟩ := exists_words64 (pb.length / 8) pb
     (by have := hmod8 plen hcP; omega)
   obtain ⟨cs, hcsL, hcsB⟩ := exists_words64 (cb.length / 8) cb
@@ -575,7 +592,8 @@ theorem bytes3_align8_unpack {prob plen cert clen work wlen : BitVec 64}
   obtain ⟨ws, hwsL, hwsB⟩ := exists_words64 (wb.length / 8) wb
     (by have := hmod8 wlen hcW; omega)
   refine ⟨ps, cs, ws,
-    by rw [hshr, hpl, hpsL], by rw [hshr, hcl, hcsL], by rw [hshr, hwl, hwsL],
+    by rw [toNat_shr3_nat, hpl, hpsL], by rw [toNat_shr3_nat, hcl, hcsL],
+    by rw [toNat_shr3_nat, hwl, hwsL],
     hpsL, hcsL, hwsL, hpsB, hcsB, hwsB, ?_⟩
   rw [array64_eq_bytes prob ps (by omega), array64_eq_bytes cert cs (by omega),
     array64_eq_bytes work ws (by omega), hpsB, hcsB, hwsB]

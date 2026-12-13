@@ -700,7 +700,7 @@ theorem natPrim_div_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · intro hzF
       have hyNe : vb >>> 1 ≠ 0#64 := of_decide_eq_false hzF
       have hyNatNe : (vb >>> 1).toNat ≠ 0 := fun h =>
-        hyNe (by bv_omega)
+        hyNe (BitVec.eq_of_toNat_eq h)
       rw [ite_eq_right hyNatNe] at hwp
       have ha3 : LArg.eval ρ3 i64 aArg = some va :=
         (hagr3.eval (argIdsBelow_mono (by omega) hna2)).trans ((hagr1.eval hna2).trans ha2)
@@ -800,7 +800,7 @@ theorem natPrim_mod_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · intro hzF
       have hyNe : vb >>> 1 ≠ 0#64 := of_decide_eq_false hzF
       have hyNatNe : (vb >>> 1).toNat ≠ 0 := fun h =>
-        hyNe (by bv_omega)
+        hyNe (BitVec.eq_of_toNat_eq h)
       rw [ite_eq_right hyNatNe] at hwp
       refine lshr64_wp heMod ha3 (LArg.eval_imm_self ρ3 i64 1#64) ?_
       intro xArg ek3 ρ4 hek3 _ hagr4 hxEv

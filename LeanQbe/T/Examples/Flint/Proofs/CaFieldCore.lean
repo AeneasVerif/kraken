@@ -760,9 +760,10 @@ theorem ca_ctx_set_option_wp (Γ : Env) :
   obtain ⟨hwf, hu⟩ := caCtxFullAt_unpack hm
   have hwf_upd : ∀ p v t, CaCtxState.Wf L { cs with precLim := p, vietaLim := v, trigForm := t } :=
     fun _ _ _ => hwf
+  let valP : BitVec 64 := if 16777216 < val.toNat then 16777216#64 else val
   let cs' : CaCtxState :=
     if opt = 0#64 then { cs with vietaLim := val }
-    else if opt = 1#64 then { cs with precLim := val }
+    else if opt = 1#64 then { cs with precLim := valP }
     else if opt = 2#64 then { cs with trigForm := val }
     else cs
   let Inv : Cont [] := fun _ m0 => (CaCtxFullAt L ctx st ar cs' ⋆ R) m0
@@ -779,14 +780,24 @@ theorem ca_ctx_set_option_wp (Γ : Env) :
           (cs := { cs with vietaLim := val }) (R := R) (hwf_upd _ _ _) (by framecalc)
   · refine wp_join_group Inv (fun _ _ m0 hm0 => by wp_unfold; exact hJ () m0 hm0) (fun J1 hJ1 => ?_)
     fbranch h1 hn1
-    · sym =>
-        fsteps
-        ftactic =>
-          dsimp only [Inv, cs']
-          have h1' : opt = 1#64 := h1
-          simp only [h1', ↓reduceIte]
-          exact caCtxFullAt_pack (L := L) (ctxPtr := ctx) (st := st) (ar := ar)
-            (cs := { cs with precLim := val }) (R := R) (hwf_upd _ _ _) (by framecalc)
+    · refine wp_join_group (fun (v : Tup Val [i64]) m0 => m0 = m ∧ v = (valP, ()))
+        (fun _ v m0 hvm => ?_) (fun Jp hJp => ?_)
+      · rcases hvm with ⟨rfl, rfl⟩
+        sym =>
+          fsteps
+          ftactic =>
+            dsimp only [Inv, cs']
+            have h1' : opt = 1#64 := h1
+            simp only [h1', ↓reduceIte]
+            exact caCtxFullAt_pack (L := L) (ctxPtr := ctx) (st := st) (ar := ar)
+              (cs := { cs with precLim := valP }) (R := R) (hwf_upd _ _ _) (by framecalc)
+      · fbranch hGt hLe
+        · have hgt : 16777216 < val.toNat := by simpa using hGt
+          exact hJp (16777216#64, ()) m ⟨rfl, by simp [valP, hgt]⟩
+        · have hle : ¬ (16777216 < val.toNat) := by
+            have : val.toNat ≤ 16777216 := by simpa using hLe
+            omega
+          exact hJp (val, ()) m ⟨rfl, by simp [valP, hle]⟩
     · refine wp_join_group Inv
         (fun _ _ m0 hm0 => by wp_unfold; exact hJ1 () m0 hm0) (fun J2 hJ2 => ?_)
       fbranch h2 hn2
@@ -2033,7 +2044,7 @@ theorem ca_copy_struct_wp (Γ : Env)
 /-! ## 4. `ca_structural_equal_wp` (Fn 4) -/
 
 theorem ca_structural_equal_wp (Γ : Env)
-    (hBrCmp : Γ.Has "br_cmp" brCmpReadsSpec)
+    (hBiCmp : Γ.Has "bi_cmp" biCmpSpec)
     (hQpEq : Γ.Has "fmpq_poly_equal" fmpqPolyEqualReadsSpec)
     (hMpEq : Γ.Has "fmpz_mpoly_equal" fmpzMpolyEqualReadsSpec) :
     ∀ xs m Q X, caStructuralEqualFullSpec xs m Q X →
@@ -2129,22 +2140,55 @@ theorem ca_structural_equal_wp (Γ : Env)
             refine ⟨L.polyPtr, hldP, L.poolPtr, hldPool, L.fieldsPtr, hldFs, fia, hldFa,
               0#64, hldFk, ?_⟩
             fbranch _h hbad
-            · fjoin_vars (inv := fun rv m1 =>
-                m = m1 ∧ (rv = 0#64 ∨ rv = 1#64) ∧ (rv = 1#64 → qa = qb))
-              · rintro ⟨rfl, h01, h1eq⟩; wp_unfold
-                exact hQ _ h01 (fun h1 => by rw [h1eq h1])
-              · wp_unfold
-                refine wp_call_spec hBrCmp ?_; dsimp only [vals, Arg.val]
-                have hBrPre : (BiPool.At L.poolPtr st ⋆
-                    (fun mR => BigRatReads st mR (a + 16#64) qa ∧
-                      BigRatReads st mR (b + 16#64) qb ∧ (FP st ⋆ R) mR)) m := by
-                  obtain ⟨mP0, mB0, hu0, hd0, hP0, hRa0, hRb0, hFR0⟩ := sep_iff.mp hSpP
-                  exact sep_iff.mpr ⟨mP0, mB0, hu0, hd0, hP0, ⟨hRa0.2.2, hRb0.2.2, hFR0⟩⟩
-                refine ⟨st, qa, qb, FP st ⋆ R, hst, hBrPre, fun rc hEq0 _ => ?_⟩
-                dsimp only
-                fbranch hrc0 hrcNe
-                · exact hJ 1#64 m ⟨rfl, Or.inr rfl, fun _ => hEq0.mp hrc0⟩
-                · exact hJ 0#64 m ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩
+            · obtain ⟨mA0, hSubA0, hna, hda, hCellsA, hDenNa, hDenDa⟩ := hRa.2.2
+              obtain ⟨mB0, hSubB0, hnb, hdb, hCellsB, hDenNb, hDenDb⟩ := hRb.2.2
+              have hldNa : loadVal m i64 (a + 16#64) = some hna :=
+                loadVal_of_memSub hSubA0 (loadVal_cell64 (by framecalc using hCellsA))
+              have hldDa : loadVal m i64 (a + 24#64) = some hda := by
+                have h0 : loadVal m i64 (a + 16#64 + 8#64) = some hda :=
+                  loadVal_of_memSub hSubA0 (loadVal_cell64 (by framecalc using hCellsA))
+                rwa [BitVec.add_assoc, show (16#64 : BitVec 64) + 8#64 = 24#64 by decide] at h0
+              have hldNb : loadVal m i64 (b + 16#64) = some hnb :=
+                loadVal_of_memSub hSubB0 (loadVal_cell64 (by framecalc using hCellsB))
+              have hldDb : loadVal m i64 (b + 24#64) = some hdb := by
+                have h0 : loadVal m i64 (b + 16#64 + 8#64) = some hdb :=
+                  loadVal_of_memSub hSubB0 (loadVal_cell64 (by framecalc using hCellsB))
+                rwa [BitVec.add_assoc, show (16#64 : BitVec 64) + 8#64 = 24#64 by decide] at h0
+              have hPoolM : (BiPool.At L.poolPtr st ⋆ (FP st ⋆ R)) m := by
+                obtain ⟨mP0, mB1, hu0, hd0, hP0, _, _, hFR0⟩ := sep_iff.mp hSpP
+                exact sep_iff.mpr ⟨mP0, mB1, hu0, hd0, hP0, hFR0⟩
+              refine ⟨hna, hldNa, hnb, hldNb, ?_⟩
+              refine wp_call_spec hBiCmp ?_; dsimp only [vals, Arg.val]
+              refine ⟨st, qa.num, qb.num, FP st ⋆ R, hst, hDenNa, hDenNb, hPoolM, ?_⟩
+              dsimp only; fbranch hNumNe hNumEq
+              · exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
+              · have hNumVal : qa.num = qb.num := by
+                  unfold cmpInt64 at hNumEq
+                  split at hNumEq
+                  · exact absurd hNumEq (by decide)
+                  · split at hNumEq
+                    · exact absurd hNumEq (by decide)
+                    · omega
+                fjoin_vars (inv := fun rv m1 =>
+                  m = m1 ∧ (rv = 0#64 ∨ rv = 1#64) ∧ (rv = 1#64 → qa = qb))
+                · rintro ⟨rfl, h01, h1eq⟩; wp_unfold
+                  exact hQ _ h01 (fun h1 => by rw [h1eq h1])
+                · wp_unfold; refine ⟨hda, hldDa, hdb, hldDb, ?_⟩
+                  refine wp_call_spec hBiCmp ?_; dsimp only [vals, Arg.val]
+                  refine ⟨st, (qa.den : Int), (qb.den : Int), FP st ⋆ R, hst, hDenDa, hDenDb,
+                    hPoolM, ?_⟩
+                  dsimp only; fbranch hDenEq hDenNe
+                  · have hDenVal : qa.den = qb.den := by
+                      unfold cmpInt64 at hDenEq
+                      split at hDenEq
+                      · exact absurd hDenEq (by decide)
+                      · split at hDenEq
+                        · exact absurd hDenEq (by decide)
+                        · omega
+                    have hqEq : qa = qb := by
+                      cases qa; cases qb; simp only at hNumVal hDenVal; subst hNumVal hDenVal; rfl
+                    exact hJ 1#64 m ⟨rfl, Or.inr rfl, fun _ => hqEq⟩
+                  · exact hJ 0#64 m ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩
             · exact absurd rfl hbad
         | nf fi Pa =>
           have hfiLt : fi < cs.fields.length := hawf.1
@@ -2202,7 +2246,9 @@ theorem ca_structural_equal_wp (Γ : Env)
             · exact absurd rfl hbad2
         | mpolyQ fi na da =>
           have hfiLt : fi < cs.fields.length := (caElemWf_field_lt hctxWf hawf).1
-          have ⟨es, id, iv, sc, vp, hget, _⟩ := hawf
+          have ⟨es, id, iv, sc, vp, hget, hNaNv, hDaNv, _⟩ := hawf
+          have hesLt : es.length < 2 ^ 24 :=
+            (hctxWf.2.2.2.2.2.2.1 _ (List.mem_of_getElem? hget)).2.2.1
           have hmp : cs.fields[fi]'hfiLt = .mpoly es id iv sc vp :=
             Option.some.inj ((List.getElem?_eq_getElem hfiLt).symm.trans hget)
           have hldFk : loadVal m i64 (L.fieldsPtr + fia * 96#64) = some 2#64 := by
@@ -2237,6 +2283,10 @@ theorem ca_structural_equal_wp (Γ : Env)
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1; exact h1
             subst hfeq
+            have ⟨esB, _, _, _, _, hgetB, hNbNv, hDbNv, _⟩ := hbwf
+            have hesEq : esB = es := by
+              rw [hget] at hgetB; cases hgetB; rfl
+            rw [hesEq] at hNbNv hDbNv
             refine ⟨L.polyPtr, hldP, L.poolPtr, hldPool, L.fieldsPtr, hldFs, fia, hldFa,
               2#64, hldFk, ?_⟩
             fbranch hbad1 _h1; · exact absurd hbad1 (by decide)
@@ -2247,7 +2297,7 @@ theorem ca_structural_equal_wp (Γ : Env)
                   FmpzMpolyReads st mR (b + 64#64) nb ∧ (FP st ⋆ R) mR)) m := by
               obtain ⟨mP0, mB0, hu0, hd0, hP0, hRa0, hRb0, hFR0⟩ := sep_iff.mp hSpP
               exact sep_iff.mpr ⟨mP0, mB0, hu0, hd0, hP0, ⟨hRa0.2.2.2.2.1, hRb0.2.2.2.2.1, hFR0⟩⟩
-            refine ⟨st, na, nb, FP st ⋆ R, hst, hNumPre, ?_⟩
+            refine ⟨st, na, nb, FP st ⋆ R, hst, by omega, by omega, hNumPre, ?_⟩
             dsimp only
             by_cases hNeq : na = nb
             · simp only [hNeq, ↓reduceIte]
@@ -2263,7 +2313,7 @@ theorem ca_structural_equal_wp (Γ : Env)
                 rw [show a + 64#64 + 40#64 = a + 104#64 by rw [BitVec.add_assoc]; rfl] at hda
                 rw [show b + 64#64 + 40#64 = b + 104#64 by rw [BitVec.add_assoc]; rfl] at hdb
                 exact sep_iff.mpr ⟨mP0, mB0, hu0, hd0, hP0, ⟨hda, hdb, hFR0⟩⟩
-              refine ⟨st, da, db, FP st ⋆ R, hst, hDenPre, ?_⟩
+              refine ⟨st, da, db, FP st ⋆ R, hst, by omega, by omega, hDenPre, ?_⟩
               dsimp only
               by_cases hDeq : da = db
               · simp only [hDeq, ↓reduceIte]

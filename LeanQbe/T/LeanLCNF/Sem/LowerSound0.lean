@@ -1656,4 +1656,20 @@ public theorem HSimInvExts.bind_lcVar {Δ : HEnv} {lits : List (Nat × Nat)} {rt
     jpRel := h.jpRel.bind_var, loopRel := h.loopRel.bind_var
     postRel := h.postRel, xpostRel := h.xpostRel }
 
+public theorem evalArgs_cons_eq_some {ρ : Frontend.C0.VEnv} {t : Ty} {ts : List Ty}
+    {a : LArg} {as : List LArg} {x : Val t} {xs : Tup Val ts}
+    (h : evalArgs ρ (t :: ts) (a :: as) = some (x, xs)) :
+    LArg.eval ρ t a = some x ∧ evalArgs ρ ts as = some xs := by
+  unfold evalArgs at h
+  cases ha : LArg.eval ρ t a with
+  | none => rw [ha] at h; cases h
+  | some v =>
+    cases has : evalArgs ρ ts as with
+    | none => rw [ha, has] at h; cases h
+    | some vs => rw [ha, has] at h; cases h; exact ⟨rfl, rfl⟩
+
+public theorem wordsOfTup_cast {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂) (xs : Tup Val ts₁) :
+    wordsOfTup (h ▸ xs) = wordsOfTup xs := by
+  cases h; rfl
+
 end LeanQbe.T.LeanLCNF.Sem

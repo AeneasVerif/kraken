@@ -102,7 +102,7 @@ public theorem ac_callSpec (workLen : Nat := 4096) :
   spec := ac_callSpec workLen
 
 /-- Sufficient arithmetic condition for `acDom workLen #[a, b] = true`. -/
-public theorem acDom_of_len_le {workLen : Nat} {a b : List UInt8}
+private theorem acDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
     acDom workLen #[a, b] = true :=
   nativeArenaDom_buf2Work_of_le h

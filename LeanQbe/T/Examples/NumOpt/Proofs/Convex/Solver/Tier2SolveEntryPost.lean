@@ -60,6 +60,38 @@ Group LASSO, Sparse-Group LASSO, Elitist LASSO, and heterogeneous Tier-2 block m
       bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
       Tier12SolveConverges P (vsolvEffTolBits aws) (vsolvEffMaxIters aws) betaWs
 
+/-- Arena Tier-2 rate-refined byte-entrypoint spec for `bwen_verified_solve_arena` (zero pointer
+`NULL`/alignment hypotheses). -/
+@[expose] public def bwenVerifiedSolveArenaTier2Spec :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) m Q _ =>
+    ∃ (pb ab wb : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) m ∧
+      plen.toNat = pb.length ∧ alen.toNat = ab.length ∧ wlen.toNat = wb.length ∧
+      pb.length < 2 ^ 60 ∧ ab.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
+      ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+        wb'.length = wb.length →
+        (rc = 0#64 ∨ rc = 1#64) →
+        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' →
+        (rc = 1#64 → BwenVsolvBytesWitness pb ab wb') →
+        ((∃ ows : List (BitVec 64),
+            bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
+          wb = List.replicate wb.length 0 →
+          workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          BwenVsolvTier2ConvergeWitness pb ab wb') →
+        (workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          (wlen &&& 7#64) = 0#64 →
+          (plen &&& 7#64) = 0#64 →
+          (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
+          ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
+            bytes64 pws = pb → decodeProbWords pws = some P →
+            bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length →
+            ∃ ows : List (BitVec 64),
+              bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 = BitVec.ofNat 64 P.n) →
+        Q (rc, ()) m'
+
 /-- Tier-2 rate-refined byte-entrypoint spec for `bwen_vsolv_solve_and_check_bytes`. -/
 @[expose] public def bwenVsolvSolveAndCheckBytesTier2Spec :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -104,10 +136,9 @@ public abbrev SolvePostQT2 (probPtr plen auxPtr alen workPtr wlen : BitVec 64)
       workPtr.toNat + wb.length < 2 ^ 64 →
       probPtr.toNat + pb.length < 2 ^ 64 →
       BwenVsolvTier2ConvergeWitness pb ab wb') →
-    (workPtr ≠ 0#64 → probPtr ≠ 0#64 →
-      workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
-      ((workPtr ||| wlen) &&& 7#64) = 0#64 → ((probPtr ||| plen) &&& 7#64) = 0#64 →
-      (alen ≠ 0#64 → auxPtr ≠ 0#64 ∧ ((auxPtr ||| alen) &&& 7#64) = 0#64) →
+    (workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
+      (wlen &&& 7#64) = 0#64 → (plen &&& 7#64) = 0#64 →
+      (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
       ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
         bytes64 pws = pb → decodeProbWords pws = some P →
         bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length →
@@ -140,8 +171,8 @@ public theorem rejoin_unzeroed_ret0_t2 {probPtr plen auxPtr alen workPtr wlen : 
     Q (0#64, ()) m :=
   hQ 0#64 wb m rfl (Or.inl rfl) hm (fun h => nomatch h)
     (fun ⟨_, hows, hne⟩ hrep _ _ => absurd (zero_hdr_word6_of_replicate hrep hows) hne)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
 
 public theorem rejoin_w8_ret0_t2 {probPtr plen auxPtr alen workPtr wlen : BitVec 64}
     {pb ab wb : List UInt8} {wws : List (BitVec 64)}
@@ -160,8 +191,8 @@ public theorem rejoin_w8_ret0_t2 {probPtr plen auxPtr alen workPtr wlen : BitVec
   refine hQ 0#64 (bytes64 (zeroOutHdr ++ wws.drop 8)) m'
     (by rw [bytes64_length_eq, hlen]; omega) (Or.inl rfl) ?_ (fun h => nomatch h)
     (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
   · have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
         (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by ac_rfl)
     rw [hcomb] at hm1; exact sep_cast hm1 (by ac_rfl)
@@ -202,8 +233,8 @@ public theorem rejoin_slab_ret0_t2 {probPtr plen auxPtr alen workPtr wlen : BitV
     hm1
   refine hQ 0#64 wb' m' (by omega) (Or.inl rfl) (sep_cast hmWb (by ac_rfl)) (fun h => nomatch h)
     (fun ⟨ows, hows, hne⟩ _ _ _ => ?_)
-    (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
-      False.elim (hNoC3 h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
+    (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
+      False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
   rw [htake] at hows; have heq : ows = zeroOutHdr := bytes64_inj hows
   rw [heq] at hne; exact absurd rfl hne
 
@@ -297,7 +328,7 @@ public theorem finish_solve_and_check_t2 {probPtr plen auxPtr alen workPtr wlen 
       (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneed hwNoWrap).2.1
     refine ⟨sb'.betaWs, by rw [hwf.1, hVal'.2.1], by rw [← hVal'.2.1, hbeta], ?_⟩
     rw [← htolEq, ← hmaxEq]; exact hConv hcfgNe P' hVal'
-  · intro _ _ _ _ _ _ _ pws' P' hpB' hdecP' _
+  · intro _ _ _ _ _ pws' P' hpB' hdecP' _
     have hpEq : pws' = pws := bytes64_inj (hpB'.trans hpwsB.symm)
     subst hpEq
     have hdims := decodeProbWords_some_dims hdecP'
@@ -310,20 +341,20 @@ public theorem finish_solve_and_check_t2 {probPtr plen auxPtr alen workPtr wlen 
 /-! ## 2. Post-Parse Tier-2 WP Proofs (`post_parse_tier2_wp`) -/
 
 public section
-c0_subexpr! postParseSubT2 from bwen_vsolv_solve_and_check_bytes_body at
-  [to_jnz 3, jnzF,
+c0_subexpr! postParseSubT2 from bwen_verified_solve_arena_body at
+  [to_jnz 2, jnzF,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_jnz 1, jnzF, to_group 1, body 0,
+   to_group 1, body 0,
    to_jnz 2, jnzF, to_call "bwen_prob_bytes_size", callSkip 1, to_jnz 1, jnzF,
    to_call "bwen_vsolv_work_bytes", callSkip 1, to_jnz 2, jnzF,
-   to_call "bwen_parse_prob_bytes", callSkip 1, to_jnz 1, jnzT]
+   to_call "bwen_vsolv_parse_prob_arena", callSkip 1, to_jnz 1, jnzT]
 
 end
 
 private c0_subexpr! postInitSub from postParseSubT2 at
   [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_call "bwen_vsolv_init_state", callSkip 1, to_jnz 1, jnzT]
+   to_call "bwen_vsolv_init_state_arena", callSkip 1, to_jnz 1, jnzT]
 
 private c0_subexpr! postSolveSub from postInitSub at
   [to_group 1, body 0, to_call "bwen_vsolv_solve_core", callSkip 1]
@@ -1263,7 +1294,7 @@ private theorem post_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (fun hfc => let ⟨P, hVal, _, _, _, _, _, _, hw⟩ := hok2 hfc; ⟨P, hVal, hw⟩) hconv2)
 
 public theorem post_parse_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hInit : Γ.Has "bwen_vsolv_init_state" bwenVsolvInitStateSpec)
+    (hInit : Γ.Has "bwen_vsolv_init_state_arena" bwenVsolvInitStateArenaSpec)
     (hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreTier2Spec)
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
     (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
@@ -1277,7 +1308,7 @@ public theorem post_parse_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st0 : BwenVsolvStateStruct} {sb0 : VsolvBufs}
     {R RprobTail Rtail : Mem 64 → Prop} {m1 : Mem 64}
     (hQ : SolvePostQT2 probPtr plen auxPtr alen workPtr wlen pb ab wb R Q)
-    (hwl : wlen.toNat = wb.length) (hwAl : ((workPtr ||| wlen) &&& 7#64) = 0#64)
+    (hwl : wlen.toNat = wb.length) (hwAl : (wlen &&& 7#64) = 0#64)
     (hwwsZ8 : wwsZ.length * 8 = wb.length)
     (hpwsB : bytes64 pws = pb) (hawsB : bytes64 aws = ab)
     (hLayout : ParsedProbLayout probPtr pws psP pbP)
@@ -1287,7 +1318,7 @@ public theorem post_parse_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hneedP : bwenVsolvWorkBytes psP.n.toNat psP.p.toNat psP.nGroups.toNat ≤ wb.length)
     (hAlenAws : alen.toNat = 8 * aws.length) (hAuxArrEq : bytes auxPtr ab = array64 auxPtr aws)
     (hPtrs : EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat)
-    (hprobWorkNe : probPtrWork ≠ 0#64) (hw0 : workPtr ≠ 0#64)
+    (hprobWorkNe : probPtrWork ≠ 0#64)
     (hwf0 : ∀ st : BwenVsolvStateStruct,
       VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st sb0)
     (hToProb : ∀ m0, (bytes probPtr (bytes64 pws) ⋆ BwenProbMem probPtrWork psP ⋆ emp) m0 →
@@ -1425,20 +1456,20 @@ public theorem post_parse_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           by_cases hst0 : stPtrWork = 0#64
           · refine head_wp_call (vs := (probPtrWork, workPtr, wlen, stPtrWork, ())) rfl
               (hInit (probPtrWork, workPtr, wlen, stPtrWork, ()) mJ24 _ X
-                ⟨fun _ => ?_, fun _ _ h => absurd hst0 h⟩)
+                ⟨fun _ => ?_, fun _ h => absurd hst0 h⟩)
             sym =>
               fsteps
               tactic =>
                 refine rejoin_slab_ret0_t2 hQ hwwsZ8 (hwf0 st0) hSlabRevRaw
                   (by rw [← hAuxArrEq, hPtrs.1, hPtrs.2.1, hPtrs.2.2] at hmInit
                       exact sep_cast hmInit (by ac_rfl))
-                  fun _ _ hwNW _ _ _ _ _ _ _ _ _ =>
+                  fun hwNW _ _ _ _ _ _ _ _ _ =>
                     (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneedP hwNW).2.2
                       (hPtrs.2.2 ▸ hst0)
           refine head_wp_call (vs := (probPtrWork, workPtr, wlen, stPtrWork, ())) rfl
             (hInit (probPtrWork, workPtr, wlen, stPtrWork, ()) mJ24 _ X
-              ⟨fun h => by rcases h with h | h | h <;> contradiction,
-               fun _ _ _ => ⟨psP, st0, _, hmInit, fun okI st1 m2 hm2 hCompI hokI => ?_⟩⟩)
+              ⟨fun h => by rcases h with h | h <;> contradiction,
+               fun _ _ => ⟨psP, st0, _, hmInit, fun okI st1 m2 hm2 hCompI hokI => ?_⟩⟩)
           cases okI
           · exact absurd (hCompI hwAl hn1 hnM hp1 hpM hngP (by omega)) Bool.false_ne_true
           have hptrs1 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 :=

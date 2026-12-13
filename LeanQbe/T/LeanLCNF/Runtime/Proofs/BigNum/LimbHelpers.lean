@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -47,25 +48,21 @@ public theorem ptr_add_nat_bn (a : BitVec 64) (m n : Nat) :
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 public theorem bv64_and1_eq_zero_of_mod8 {p : BitVec 64} (h : p.toNat % 8 = 0) :
-    (p &&& 1#64) = 0#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  change (p.toNat &&& (2 ^ 1 - 1)) = 0
-  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one]
-  omega
+    (p &&& 1#64) = 0#64 :=
+  Lib.bv64_and1_eq_zero_of_mod8 h
 
-public theorem bv64_shl3_eq_ofNat (i : BitVec 64) :
-    i <<< 3#64 = BitVec.ofNat 64 (8 * i.toNat) := by
-  rw [bv64_shl3_eq_mul8, bv64_mul8_eq_ofNat]
+public theorem preservesMeta_refl (st : RtC0State) : st.PreservesMeta st :=
+  Lib.preservesMeta_refl st
+
+public theorem lcnfObjMem_mpz_eq {o : LcnfObj} (htag : o.tag = mpzTag) :
+    lcnfObjMem o = (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
+      array64 (o.addr + 16#64) o.limbs) :=
+  Lib.lcnfObjMem_mpz_eq htag
 
 public theorem bv64_add_mul8_eq (off k : BitVec 64) :
     (off + k) * 8#64 = BitVec.ofNat 64 (8 * (off.toNat + k.toNat)) := by
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_mul, BitVec.toNat_add, Nat.mul_mod_mod, Nat.mul_comm]
-
-public theorem bv64_add_shl3_eq (off k : BitVec 64) :
-    (off + k) <<< 3#64 = BitVec.ofNat 64 (8 * (off.toNat + k.toNat)) := by
-  rw [bv64_shl3_eq_mul8, bv64_add_mul8_eq]
 
 public theorem align8_of_mul8_add16 (n : Nat) : align8 (16 + 8 * n) = 16 + 8 * n := by
   unfold align8
@@ -144,7 +141,7 @@ public theorem array64_length_le_pow61 {a : BitVec 64} {xs : List (BitVec 64)}
         ((array64 a ((xs.take (2 ^ 61)).take 0) ⋆
           array64 (a + BitVec.ofNat 64 (8 * 0 + 8)) ((xs.take (2 ^ 61)).drop 1)) ⋆
           array64 (a + BitVec.ofNat 64 (8 * 2 ^ 61 + 8)) (xs.drop (2 ^ 61 + 1)) ⋆ R))) m := by
-    framecalc using hm
+    fperm hm
   have hm1 := (store_cell64 (v := 0#64) h1).2
   have hm1' : (cell64 a (xs.take (2 ^ 61))[0] ⋆
       (cell64 a 0#64 ⋆
@@ -152,12 +149,12 @@ public theorem array64_length_le_pow61 {a : BitVec 64} {xs : List (BitVec 64)}
           array64 (a + BitVec.ofNat 64 (8 * 0 + 8)) ((xs.take (2 ^ 61)).drop 1)) ⋆
           array64 (a + BitVec.ofNat 64 (8 * 2 ^ 61 + 8)) (xs.drop (2 ^ 61 + 1)) ⋆ R)))
       (storeMem m i64 a 0#64) := by
-    framecalc using hm1
+    fperm hm1
   have hm2 := (store_cell64 (v := 1#64) hm1').2
   have hl1 : loadVal (storeMem (storeMem m i64 a 0#64) i64 a 1#64) i64 a = some 1#64 :=
     loadVal_cell64 hm2
   have hl0 : loadVal (storeMem (storeMem m i64 a 0#64) i64 a 1#64) i64 a = some 0#64 :=
-    loadVal_cell64 (by framecalc using hm2)
+    loadVal_cell64 (by fperm hm2)
   exact absurd (Option.some.inj (hl1.symm.trans hl0)) (by decide)
 
 /-- Exact index recovery from byte offset `(BitVec.ofNat 64 k * 8#64)` when `k < 2 ^ 61`. -/
@@ -280,74 +277,12 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-@[expose] public def lcnfObjMemTail (o : LcnfObj) : Mem 64 → Prop :=
-  if o.tag = closureTag then
-    cell64 (o.addr + 8#64) o.funId ⋆
-    cell64 (o.addr + 16#64) o.cloMeta ⋆
-    array64 (o.addr + 24#64) o.fields ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-      (o.csSz - (24 + 8 * o.fields.length))
-  else if o.tag = arrayTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    array64 (o.addr + 24#64) o.fields ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-      (8 * (o.cap - o.fields.length))
-  else if o.tag = sarrayTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.arrSize) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    bytes (o.addr + 24#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-      (o.totalBytes - (24 + o.scalarData.length))
-  else if o.tag = stringTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.arrSize) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
-    bytes (o.addr + 32#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-      (o.totalBytes - (32 + o.scalarData.length))
-  else if o.tag = mpzTag then
-    cell64 (o.addr + 8#64) o.mpzMeta ⋆
-    array64 (o.addr + 16#64) o.limbs
-  else
-    let soff := 8 + 8 * o.fields.length
-    array64 (o.addr + 8#64) o.fields ⋆
-    bytes (o.addr + BitVec.ofNat 64 soff) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (soff + o.scalarData.length))
-      (o.csSz - (soff + o.scalarData.length))
-
-public theorem lcnfObjMem_eq_header_tail (o : LcnfObj) :
-    lcnfObjMem o = (cell64 o.addr o.header ⋆ lcnfObjMemTail o) := by
-  unfold lcnfObjMem lcnfObjMemTail
-  iterate 5 (split; · simp [*, sep_assoc])
-  simp [*, sep_assoc]
-
-public theorem lcnfObjMem_load_header {o : LcnfObj} (_hwf : o.Wf) {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header := by
-  rw [lcnfObjMem_eq_header_tail, sep_assoc] at hm
-  exact loadVal_cell64 hm
-
-public theorem lcnfObjMem_store_header {o : LcnfObj} (_hwf : o.Wf) (rc' : BitVec 32)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
-    storeOk m i64 o.addr ∧
-      (lcnfObjMem (o.withRc rc') ⋆ R) (storeMem m i64 o.addr (o.withRc rc').header) := by
-  rw [lcnfObjMem_eq_header_tail, sep_assoc] at hm
-  obtain ⟨hok, hs⟩ := store_cell64 (o.withRc rc').header hm
-  rw [lcnfObjMem_eq_header_tail,
-    show lcnfObjMemTail (o.withRc rc') = lcnfObjMemTail o from rfl, sep_assoc]
-  exact ⟨hok, hs⟩
-
-public theorem lcnfObjMem_mpz_eq {o : LcnfObj} (htag : o.tag = mpzTag) :
-    lcnfObjMem o = (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
-      array64 (o.addr + 16#64) o.limbs) := by
-  simp [lcnfObjMem, htag, mpzTag, closureTag, arrayTag, sarrayTag, stringTag]
-
 public theorem lcnfObjMem_mpz_elim {o : LcnfObj} (htag : o.tag = mpzTag) {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
     (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) o.mpzMeta ⋆
       array64 (o.addr + 16#64) o.limbs ⋆ R) m := by
   rw [lcnfObjMem_mpz_eq htag] at hm
-  exact sep_ac hm
+  fperm hm
 
 public theorem lcnfObjMem_mpz_intro {o : LcnfObj} (htag : o.tag = mpzTag) {R : Mem 64 → Prop}
     {m : Mem 64}
@@ -355,14 +290,7 @@ public theorem lcnfObjMem_mpz_intro {o : LcnfObj} (htag : o.tag = mpzTag) {R : M
       array64 (o.addr + 16#64) o.limbs ⋆ R) m) :
     (lcnfObjMem o ⋆ R) m := by
   rw [lcnfObjMem_mpz_eq htag]
-  exact sep_ac hm
-
-public theorem region_to_cell64_bn {a : BitVec 64} {m : Mem 64} (h : region a 8 m) :
-    ∃ v : BitVec 64, cell64 a v m := by
-  obtain ⟨xs, hlen, harr⟩ := bn_region_to_array64 1 (by decide) h
-  rcases xs with _ | ⟨v, _ | _⟩ <;> simp at hlen
-  rw [array64_cons, array64_nil, sep_emp] at harr
-  exact ⟨v, harr⟩
+  fperm hm
 
 public theorem region_to_mpz_parts {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hn1 : 1 ≤ n) (hnmax : n ≤ mpzMaxLimbs)
@@ -377,7 +305,7 @@ public theorem region_to_mpz_parts {p : BitVec 64} {n : Nat} {R : Mem 64 → Pro
   obtain ⟨limbs, hm2⟩ := sep_ex_l.mp <|
     sep_mono (fun _ => bn_region_to_array64 n (by omega)) hm1
   obtain ⟨hlen, hm3⟩ := sep_pure_l.mp hm2
-  exact ⟨w0, w1, limbs, hlen, sep_ac hm3⟩
+  exact ⟨w0, w1, limbs, hlen, by fperm hm3⟩
 
 public theorem intSmallEnc_sshiftRight1 {z : Int} (hlo : -(2 ^ 62 : Int) ≤ z)
     (hhi : z < (2 ^ 62 : Int)) :
@@ -397,9 +325,6 @@ public theorem intSmallEnc_sshiftRight1 {z : Int} (hlo : -(2 ^ 62 : Int) ≤ z)
       split <;> omega
   simpa [BitVec.toInt_ofInt] using hmod.symm
 
-public theorem bv64_ne_of_and1 {w : BitVec 64} (h : (w &&& 1#64) = 1#64) : w ≠ 0#64 := by
-  intro hw; rw [hw] at h; simp at h
-
 public theorem wp_call_of {Γ : Env} {rs as bs : List Ty} {f : Sym} {args : Tup (Arg Val) as}
     {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Γ f as bs (vals args) m (fun res m' => wp Γ Q X (k res) m') X) :
@@ -407,22 +332,10 @@ public theorem wp_call_of {Γ : Env} {rs as bs : List Ty} {f : Sym} {args : Tup 
   unfold wp
   exact ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ hx => hx⟩
 
-public theorem sep_mpz_swap2 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (B ⋆ (A ⋆ C ⋆ D)) m := sep_ac h
-
-public theorem sep_mpz_swap3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_ac h
-
-public theorem sep_pick2_3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := sep_ac h
-
-public theorem sep_unpick2_3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := sep_ac h
-
 public theorem lcnfHeap_cons_eq (o : LcnfObj) (os : List LcnfObj) :
     lcnfHeap (o :: os) = (lcnfObjMem o ⋆ lcnfHeap os) := rfl
 
-public theorem lcnfHeap_mpz_focus {objs : List LcnfObj} {obj : LcnfObj}
+private theorem lcnfHeap_mpz_focus {objs : List LcnfObj} {obj : LcnfObj}
     (hIn : obj ∈ objs) (htag : obj.tag = mpzTag) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfHeap objs ⋆ R) m) :
     ∃ idx : Nat, ∃ hlt : idx < objs.length, objs[idx] = obj ∧
@@ -432,7 +345,7 @@ public theorem lcnfHeap_mpz_focus {objs : List LcnfObj} {obj : LcnfObj}
   obtain ⟨idx, hlt, heq⟩ := List.mem_iff_getElem.mp hIn
   refine ⟨idx, hlt, heq, ?_⟩
   rw [lcnfHeap_focus objs hlt, heq, lcnfObjMem_mpz_eq htag] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem lcnfHeap_mpz_restore {objs : List LcnfObj} {obj : LcnfObj} {idx : Nat}
     (hlt : idx < objs.length) (heq : objs[idx] = obj) (htag : obj.tag = mpzTag)
@@ -442,9 +355,9 @@ public theorem lcnfHeap_mpz_restore {objs : List LcnfObj} {obj : LcnfObj} {idx :
       ((lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1))) ⋆ R)) m) :
     (lcnfHeap objs ⋆ R) m := by
   rw [lcnfHeap_focus objs hlt, heq, lcnfObjMem_mpz_eq htag]
-  framecalc using hm
+  fperm hm
 
-public theorem nat_lor_two_mul_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
+private theorem nat_lor_two_mul_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
   apply Nat.eq_of_testBit_eq
   intro i
   rw [Nat.testBit_or]
@@ -462,7 +375,7 @@ public theorem nat_lor_two_mul_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
         Nat.div_eq_of_lt (Nat.one_lt_pow (Nat.succ_ne_zero _) (by decide : 1 < 2))]
     rw [h1, h2, Bool.or_false]
 
-public theorem bv64_shl1_or1 (x : BitVec 64) :
+private theorem bv64_shl1_or1 (x : BitVec 64) :
     (x <<< 1 ||| 1#64) = BitVec.ofNat 64 (2 * (x.toNat % 2 ^ 63) + 1) := by
   apply BitVec.eq_of_toNat_eq
   have h1 : (x <<< 1).toNat = 2 * (x.toNat % 2 ^ 63) := by
@@ -521,12 +434,6 @@ public theorem limbLenNat_eq_one {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
     limbLenNat n = 1 :=
   limbLenNat_eq_one_of_pos_lt hpos hlt
 
-public theorem bv64_sub1_idx {k' : Nat} (hk : k' + 1 < 2 ^ 64) :
-    (2 ^ 64 - BitVec.toNat (1 : BitVec 64) + (k' + 1)) % 2 ^ 64 = k' := by
-  rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-    show 2 ^ 64 - 1 + (k' + 1) = 2 ^ 64 + k' from by omega,
-    Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-
 private theorem mpz_wf_bounds {o : LcnfObj} (hwf : o.Wf) (htag : o.tag = mpzTag) :
     o.cap < 2 ^ 32 ∧ o.arrSize < 2 ^ 32 := by
   rcases hwf with ⟨_, _, _, _, _, _, _, _, _, h10⟩
@@ -535,9 +442,6 @@ private theorem mpz_wf_bounds {o : LcnfObj} (hwf : o.Wf) (htag : o.tag = mpzTag)
   have hmpz : o.limbs.length = o.cap ∧ o.cap ≤ 33554429 ∧ o.arrSize < 2 ^ 32 := by
     revert h10; simp
   omega
-
-public theorem preservesMeta_refl (st : RtC0State) : st.PreservesMeta st :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem getLast_eq_getLast! {α : Type} [Inhabited α] (l : List α) (h : l ≠ []) :
     l.getLast h = l.getLast! := by
@@ -619,7 +523,7 @@ public theorem mpz_focus_meta {objs : List LcnfObj} {obj : LcnfObj} {a : BitVec 
   have hlen : limbLenNat mag = obj.arrSize := by
     rw [← hval, ← hsz]; exact limbLenNat_eq_length_of_trimmed hne htrim
   exact ⟨idx, hlt, heq, hlen, by omega,
-    LcnfObj.mpzMeta_arrSize obj hbounds.1 hbounds.2, sep_ac hmObj⟩
+    LcnfObj.mpzMeta_arrSize obj hbounds.1 hbounds.2, by fperm hmObj⟩
 
 public theorem limbsVal_take_ge_pow64 {bufXs : List (BitVec 64)} {n tn : Nat}
     (hnle : n ≤ bufXs.length) (htn : tn = trimLenLoop bufXs n) (hge2 : 2 ≤ tn) :

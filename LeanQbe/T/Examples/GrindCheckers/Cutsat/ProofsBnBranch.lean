@@ -63,32 +63,6 @@ private abbrev stIdx (arr idx val : Arg Val i64) (k : Expr Val Cont [i64]) : Exp
 private abbrev failIf (o : CmpOp) (a b : Arg Val i64) (k : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   cmp2 o a b fun c => Expr.jnz (Arg.var c.fst) (Expr.ret (Arg.imm (t := i64) 0, ())) k
-private abbrev bnCertMetaSchema (cert mPtr : BitVec 64) : Ws.Schema Bool :=
-  ⟨[false, true], by decide, fun _ => List (BitVec 64),
-   fun b => Bool.casesOn b (array64 cert) (array64 mPtr)⟩
-
-private theorem bnCertMetaWs_sbnRead_wp {Γ : Env} (hRead : Γ.Has "sbn_read" sbnReadSpec)
-    {Q : Post [i64]} {X : XPost} {cert cwords mPtr out maxLimbs : BitVec 64}
-    {s : Ws.Store (bnCertMetaSchema cert mPtr)} {os : List (BitVec 64)} {R : Mem 64 → Prop}
-    {m : Mem 64} {k : BitVec 64 × PUnit → Expr Val Cont [i64]}
-    (hcw : cwords.toNat = (s.get false).length) (hcsLt : (s.get false).length < 2 ^ 58)
-    (hms : (s.get true).length = 16)
-    (hoff : ((s.get true).getD 10 0#64).toNat ≤ (s.get false).length)
-    (hml1 : 1 ≤ maxLimbs.toNat) (hml64 : maxLimbs.toNat ≤ 64)
-    (hos1 : maxLimbs.toNat + 2 ≤ os.length) (hos2 : os.length < 2 ^ 58)
-    (hm : ((bnCertMetaSchema cert mPtr).At s ⋆ array64 out os ⋆ R) m)
-    (hK : ∀ ret ms' os' m', (ret = 0#64 ∨ ret = 1#64) → ms'.length = 16 → os'.length = os.length →
-      ((bnCertMetaSchema cert mPtr).At (s.set true ms') ⋆ array64 out os' ⋆ R) m' →
-      (ret = 1#64 → (∀ j < 16, j ≠ 10 → ms'.getD j 0#64 = (s.get true).getD j 0#64) ∧
-        ((s.get true).getD 10 0#64).toNat < (ms'.getD 10 0#64).toNat ∧
-        (ms'.getD 10 0#64).toNat ≤ (s.get false).length ∧ sbnSlotWf os' 0 maxLimbs.toNat) →
-      wp Γ Q X (k (ret, ())) m') :
-    wp Γ Q X (Expr.call "sbn_read" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
-      (Arg.var cert, Arg.var cwords, Arg.var mPtr, Arg.var out, Arg.var maxLimbs, ()) k) m := by
-  sym =>
-    fcall! hRead
-    tactic =>
-      exact hK _ _ _ _ (by assumption) (by assumption) (by assumption) (by fperm) (by assumption)
 
 private theorem wp_let_tail {α : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {f : α → Expr Val Cont [i64]} {a : α} (h : ∀ k, a = k → wp Γ Q X (f k) m) :
@@ -150,9 +124,6 @@ private theorem ult_false_ge {a b : BitVec 64}
   have h1 : decide (a.toNat < b.toNat) = false := by
     simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using h
   have := of_decide_eq_false h1; omega
-private theorem take_drop_len {xs : List (BitVec 64)} {off len : Nat} (hb : off + len ≤ xs.length) :
-    ((xs.drop off).take len).length = len := by
-  simp [List.length_take_of_le (show len ≤ (xs.drop off).length by simp; omega)]
 private theorem take_drop2_slice {xs sl : List (BitVec 64)} {off ss n : Nat}
     (hsl : sl = (xs.drop off).take ss) (hn : n + 2 ≤ ss) (hb : off + ss ≤ xs.length) :
     (sl.drop 2).take n = (xs.drop (off + 2)).take n := by
@@ -168,11 +139,6 @@ private theorem bn_cert_idx8 (ms : List (BitVec 64)) (hlen : ms.length = 16)
   rw [h10]
   have ⟨h1, h2, _, _⟩ := bv_mul8_div8 (x := ms.getD 10 0#64) rfl hlt
   exact ⟨h2, h1⟩
-private theorem getD_set_self_lt {xs : List (BitVec 64)} {i : Nat} {v : BitVec 64}
-    (hi : i < xs.length) : (xs.set i v).getD i 0#64 = v := getD0_set_self xs i v hi
-private theorem getD_set_ne_lt {xs : List (BitVec 64)} {i j : Nat} {v : BitVec 64}
-    (_hj : j < xs.length) (hne : i ≠ j) : (xs.set i v).getD j 0#64 = xs.getD j 0#64 :=
-  getD0_set_ne xs i j v hne.symm
 private theorem sep_slice_out {a : BitVec 64} {xs : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length) (hm : (array64 a xs ⋆ R) m) :
     (array64 (a + BitVec.ofNat 64 (8 * off)) ((xs.drop off).take len) ⋆
@@ -655,9 +621,9 @@ private theorem lia_bn_pop_cert_word {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hms1Eq : ms1 = ms.set 10 (ms.getD 10 0#64 + 1#64) := by rw [ms1Eq, hms10]
       have hms1Same : ∀ j, j < 16 → j ≠ 10 → ms1.getD j 0#64 = ms0.getD j 0#64 :=
         fun j hj hne => by
-          rw [hms1Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]; exact hmsSame j hj hne
+          rw [hms1Eq, getD0_set_ne _ _ _ _ hne]; exact hmsSame j hj hne
       have hms1Off : (ms1.getD 10 0#64).toNat = (ms.getD 10 0#64).toNat + 1 := by
-        rw [hms1Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
+        rw [hms1Eq, getD0_set_self _ _ _ (by omega)]; exact bv64_add1_toNat _ (by omega)
       simp only [show cs[(ms[80 / 8]'(by omega) * 8#64).toNat / 8]'(by
         rw [hIdx2]; exact hoffLt) = cs[(ms.getD 10 0#64).toNat]'hoffLt from by
         simp only [hIdx2]]
@@ -1076,22 +1042,22 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
               bs.getD (j * (fstr + 1) + k) 0#64 := fun k hk => by
             have hle := Nat.mul_le_mul_right (fstr + 1) (show j + 1 ≤ sp by omega)
             rw [Nat.succ_mul] at hle; rw [hbs4Eq]
-            repeat rw [getD_set_ne_lt (by simp [hbsLen]; omega) (by omega)]
+            repeat rw [getD0_set_ne _ _ _ _ (by omega)]
           exact ⟨bnFrameSlotsWf_of_eq_region bs bs4 nVars maxLimbs ss fstr j hssEq hfstrEq
             (by rw [hbs4Len, hbsLen]; exact hjb0) heq (hBsPreWf j hj),
             decodeBnFrame_of_eq_region bs bs4 nVars maxLimbs ss fstr j hssEq hfstrEq
             (by rw [hbs4Len, hbsLen]; exact hjb0) heq (hBsPreWf j hj)⟩
         have hbs4N : bs4.getD (sp * (fstr + 1)) 0#64 = nfBv := by
-          rw [hbs4Eq]; repeat rw [getD_set_ne_lt (by simp; omega) (by omega)]
-          exact getD_set_self_lt (by omega)
+          rw [hbs4Eq]; repeat rw [getD0_set_ne _ _ _ _ (by omega)]
+          exact getD0_set_self _ _ _ (by omega)
         have hbs4K : bs4.getD (sp * (fstr + 1) + 1) 0#64 = 0#64 := by
-          rw [hbs4Eq]; repeat rw [getD_set_ne_lt (by simp; omega) (by omega)]
-          exact getD_set_self_lt (by simp; omega)
+          rw [hbs4Eq]; repeat rw [getD0_set_ne _ _ _ _ (by omega)]
+          exact getD0_set_self _ _ _ (by simp; omega)
         have hbs4DivWf : sbnSlotWf bs4 (sp * (fstr + 1) + 2) maxLimbs := by
           apply sbnSlotWf_of_zero_hdr bs4 (sp * (fstr + 1) + 2) maxLimbs (by omega)
-          · rw [hbs4Eq, getD_set_ne_lt (by simp; omega) (by omega),
-              getD_set_self_lt (by simp; omega)]
-          · rw [hbs4Eq, getD_set_self_lt (by simp; omega)]
+          · rw [hbs4Eq, getD0_set_ne _ _ _ _ (by omega),
+              getD0_set_self _ _ _ (by simp; omega)]
+          · rw [hbs4Eq, getD0_set_self _ _ _ (by simp; omega)]
         let cOff := nFacts * fstr + 1 + ss; have hcBnd : cOff + ss ≤ fsJ.length := by omega
         let cSl := (fsJ.drop cOff).take ss
         have hcSlWf : sbnSlotWf cSl 0 maxLimbs := sbnSlotWf_slice_of fsJ cOff maxLimbs ss hssEq
@@ -1471,21 +1437,21 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk (i * fstr)) hleN
                     have hltFs : i * fstr + k < fs.length := hfsLen ▸
                       Nat.lt_of_lt_of_le hlt (Nat.mul_le_mul_right fstr (Nat.le_of_lt hnfLt))
-                    rw [hfs3Eq, getD_set_ne_lt (by simp [hltFs]) (by omega),
-                      getD_set_ne_lt (by simp [hltFs]) (by omega),
-                      getD_set_ne_lt hltFs (by omega)]
+                    rw [hfs3Eq, getD0_set_ne _ _ _ _ (by omega),
+                      getD0_set_ne _ _ _ _ (by omega),
+                      getD0_set_ne _ _ _ _ (by omega)]
                   exact ⟨bnFactSlotsWf_of_eq_region fs fs3 nVars maxLimbs ss fstr i hssEq hfstrEq
                     (by rw [hfs3Len, hfsLen]; exact hleM0) heq (hFsWf i hi),
                     decodeBnFact_of_eq_region fs fs3 nVars maxLimbs ss fstr i hssEq hfstrEq
                     (by rw [hfs3Len, hfsLen]; exact hleM0) heq (hFsWf i hi)⟩
               have hfs3K : fs3.getD (nFacts * fstr) 0#64 = 0#64 := by
-                rw [hfs3Eq, getD_set_ne_lt (by simp; omega) (by omega),
-                  getD_set_ne_lt (by simp; omega) (by omega), getD_set_self_lt (by omega)]
+                rw [hfs3Eq, getD0_set_ne _ _ _ _ (by omega),
+                  getD0_set_ne _ _ _ _ (by omega), getD0_set_self _ _ _ (by omega)]
               have hfs3DivWf : sbnSlotWf fs3 (nFacts * fstr + 1) maxLimbs := by
                 apply sbnSlotWf_of_zero_hdr fs3 (nFacts * fstr + 1) maxLimbs (by omega)
-                · rw [hfs3Eq, getD_set_ne_lt (by simp; omega) (by omega),
-                    getD_set_self_lt (by simp; omega)]
-                · rw [hfs3Eq, getD_set_self_lt (by simp; omega)]
+                · rw [hfs3Eq, getD0_set_ne _ _ _ _ (by omega),
+                    getD0_set_self _ _ _ (by simp; omega)]
+                · rw [hfs3Eq, getD0_set_self _ _ _ (by simp; omega)]
               let cOff := nFacts * fstr + 1 + ss; have hcBnd : cOff + ss ≤ fs3.length := by omega
               let cSlotPtr := facts + dstBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
                 ms.getD 6 0#64 * (8 : BitVec 64)

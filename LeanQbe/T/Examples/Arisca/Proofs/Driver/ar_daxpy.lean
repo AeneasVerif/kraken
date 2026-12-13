@@ -52,14 +52,12 @@ public theorem ar_daxpy_wp (Γ : LeanQbe.T.Env) :
       · rcases hi with ⟨y, hle, hlen, hdrop, hupd, hrest, heval, hml⟩
         sym =>
           fsteps
+          · tactic => wnf_omega
           · tactic =>
-              have hlt : i.toNat < 16 := by simp only [BitVec.reduceToNat] at hc; exact hc
-              bv_omega
-          · tactic =>
-              have hlt : i.toNat < 16 := by simp only [BitVec.reduceToNat] at hc; exact hc
+              have hlt : i.toNat < 16 := by wnf_omega
               have hyl : i.toNat < y.length := by omega
               have hxl' : i.toNat < x.length := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
               have hy_idx : y.getD i.toNat 0#64 = y0.getD i.toNat 0#64 :=
                 hrest i.toNat (Nat.le_refl _)
               let v := y0.getD i.toNat 0#64 + k * x.getD i.toNat 0#64
@@ -85,12 +83,12 @@ public theorem ar_daxpy_wp (Γ : LeanQbe.T.Env) :
                   denseEval64_set_add σ4 y hlt (by omega), heval σ4, hi1, range_foldl_add_succ]
                 unfold denseTerm64
                 cases denseMono σ4 i.toNat <;> simp [BitVec.mul_add, BitVec.add_assoc]
-              refine ⟨y.set i.toNat v, by bv_omega, by simp [hlen],
+              refine ⟨y.set i.toNat v, by wnf_omega, by simp [hlen],
                 by rw [List.drop_set_of_lt hlt, hdrop], hupd', hrest', heval', ?_⟩
               rw [hv_eq]
               framecalc
           · tactic =>
-              have heq : i.toNat = 16 := by bv_omega
+              have heq : i.toNat = 16 := by wnf_omega
               rw [heq] at hupd heval
               exact hQ y ml hlen hdrop hupd heval hml
 

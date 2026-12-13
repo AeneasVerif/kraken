@@ -56,14 +56,14 @@ open LeanQbe.T
   pack4Bs (blocks4ToBs b0 b1 b2 b3)
 
 /-- Single-bit basis vector in `BitVec 64`. -/
-@[expose] public def bvBasis64 (i : Nat) : BitVec 64 := 1#64 <<< i
+private def bvBasis64 (i : Nat) : BitVec 64 := 1#64 <<< i
 
 /-- Prefix XOR reconstruction of `x : BitVec 64` over bits `0 .. n - 1`. -/
-@[expose] public def xorPrefix64 (x : BitVec 64) : Nat → BitVec 64
+private def xorPrefix64 (x : BitVec 64) : Nat → BitVec 64
   | 0 => 0#64
   | n + 1 => xorPrefix64 x n ^^^ (if x.getLsbD n then bvBasis64 n else 0#64)
 
-@[expose] public def checkNatRange (p : Nat → Bool) : Nat → Bool
+private def checkNatRange (p : Nat → Bool) : Nat → Bool
   | 0 => true
   | i + 1 => p i && checkNatRange p i
 
@@ -190,7 +190,7 @@ private theorem xorPrefix64_64 (x : BitVec 64) : xorPrefix64 x 64 = x := by
   rw [xorPrefix64_getLsbD x 64 j hj, decide_eq_true hj, Bool.true_and]
 
 
-public theorem mask32_getLsbD (j : Nat) :
+private theorem mask32_getLsbD (j : Nat) :
     (0x00000000ffffffff#64 : BitVec 64).getLsbD j = decide (j < 32) := by
   by_cases hj : j < 64
   · exact bv64_const_getLsbD 0x00000000ffffffff#64 (fun i => decide (i < 32)) (by t_kernel_rfl) j hj
@@ -763,7 +763,7 @@ public theorem encode4Blocks_xor (a0 a1 a2 a3 b0 b1 b2 b3 : AesBlock) :
   rfl
 
 /-- Construct an 8-bit byte from 8 `Bool`s `(b0..b7)`. -/
-@[expose] public def packBits8 (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) : BitVec 8 :=
+private def packBits8 (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) : BitVec 8 :=
   (if b0 then 0x01#8 else 0#8) |||
   (if b1 then 0x02#8 else 0#8) |||
   (if b2 then 0x04#8 else 0#8) |||
@@ -787,7 +787,7 @@ private theorem packBits8_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) (k : Nat) (hk
   rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
   all_goals simp (config := { decide := true })
 
-@[expose] public def bpSboxByte (x : BitVec 8) : BitVec 8 :=
+public def bpSboxByte (x : BitVec 8) : BitVec 8 :=
   let m (k : Nat) : BitVec 64 := if x.getLsbD k then 0xffffffffffffffff#64 else 0#64
   let s := bpSboxWords ⟨m 0, m 1, m 2, m 3, m 4, m 5, m 6, m 7⟩
   packBits8 (s.q0.getLsbD 0) (s.q1.getLsbD 0) (s.q2.getLsbD 0) (s.q3.getLsbD 0)

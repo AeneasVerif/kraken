@@ -23,7 +23,7 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 # Shared Gate Validator Helpers, AST Extractors & Framing Predicates
 (`Arisca.Proofs.Driver.GateBase`)
 
-Truth-table/call-step lemmas, C0 AST extractors (`gateDenseExpr`, `gateEvalExpr`, `gateRowExpr`,
+Truth-table/call-step lemmas, C0 AST extractors (`gateDenseExpr`, `gateEvalExpr`,
 `gateInExpr`, `gateNlExpr`, `gateLmaskExpr`, `gateTailExpr`, `gateTtoExpr`), and gate invariants
 shared across `GateEval`, `GateDense`, `GatePhases`, and `ar_do_gate`.
 -/
@@ -380,25 +380,6 @@ public inductive GateStep
   | .group (sig := [[]]) b1 _ =>
     match fastToGrp 15 (Blocks.get (b1 ((fun _ _ => False), ())) .here ()) with
     | .group (sig := [[]]) b2 _ => Blocks.get (b2 ((fun _ _ => False), ())) .here ()
-    | _ => .ret (Arg.imm false, ())
-  | _ => .ret (Arg.imm false, ())
-
-@[expose] public def gateRowExpr (cx pD : Val i64)
-    (kraw nout nin nl j0 o t n : Val i32) (Jt : Cont [i32, i32]) : Expr Val Cont [.bool] :=
-  match fastToGrp 10 (gateEvalExpr cx pD kraw nout nin nl) with
-  | .group (sig := [[.bits 32, .bits 32]]) bO _ =>
-    match fastToJnz 10 (Blocks.get (bO ((fun _ _ => False), ())) .here (j0, o, ())) with
-    | .jnz _ (.group (sig := [[.bits 64]]) bSel _) _ =>
-      let p := if o = 0#32 then pD + 768#64 else pD + 896#64
-      let eCan := match Blocks.get (bSel ((fun _ _ => False), ())) .here (p, ()) with
-        | .call (bs := [.bits 32]) _ _ kCan => kCan (n, ())
-        | e => e
-      match fastToGrp 10 eCan with
-      | .group (sig := [[.bits 32, .bits 32]]) bT _ =>
-        match fastToJnz 10 (Blocks.get (bT (Jt, ())) .here (j0, t, ())) with
-        | .jnz _ eI _ => eI
-        | _ => .ret (Arg.imm false, ())
-      | _ => .ret (Arg.imm false, ())
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 

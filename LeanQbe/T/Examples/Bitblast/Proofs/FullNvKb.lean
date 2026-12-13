@@ -78,7 +78,7 @@ public theorem nvAbsorpBytes_parse : BVProg.parse nvAbsorpBytes = some nvAbsorpE
 /-- Direct semantic check that `nvAbsorpExpr.Unsat` holds. -/
 private theorem nvAbsorpExpr_unsat : nvAbsorpExpr.Unsat := by
   intro assign
-  simp only [nvAbsorpExpr, BVLogicalExpr.eval, BVPred.eval, BVExpr.eval,
+  dsimp only [nvAbsorpExpr, BVLogicalExpr.eval, BVPred.eval, BVExpr.eval,
     BVBinPred.eval, BVBinOp.eval]
   generalize (if h : (assign.get 0).w = 1 then h ▸ (assign.get 0).bv
     else BitVec.truncate 1 (assign.get 0).bv) = x
@@ -112,7 +112,7 @@ public theorem nvAbsorp_not_trivialUnsat (progPtr workPtr workCap fuel : BitVec 
 
 /-- Concrete `8,360`-byte `Mem 64` slab (`168` B `nvAbsorpBytes` at `0x1000` + `8,192` B work at
 `0x10A8`). -/
-@[expose] public def nvAbsorpMem : Mem 64 :=
+private def nvAbsorpMem : Mem 64 :=
   nvAbsorpSlabBytes.At nvAbsorpProgPtr
 
 private theorem wordsToBytesLE_length (ws : List Nat) :
@@ -131,7 +131,7 @@ public theorem nvAbsorpSlabBytes_length : nvAbsorpSlabBytes.length = 8360 := by
   rfl
 
 /-- Depth-`14` `SlabMem` (`16 KiB` address window) representing `nvAbsorpMem`. -/
-@[expose] public def nvAbsorpSlab : SlabMem :=
+private def nvAbsorpSlab : SlabMem :=
   { base := nvAbsorpProgPtr
   , depth := 14
   , len := 8360
@@ -174,7 +174,7 @@ private theorem nvAbsorpSlab_rel : nvAbsorpSlab.Rel nvAbsorpMem := by
 
 /-- Pre-reified flat table for `kbPlanLinkedMod` (`64` Bitblast fns + `454` pre-reified Kissat
 segment fns from `InlSeg.allFlatFns allSegs`). -/
-@[expose] public noncomputable def kbFlatTbl : List TFlatFn :=
+private noncomputable def kbFlatTbl : List TFlatFn :=
   reifyFns bitblastModule.fns ++ InlSeg.allFlatFns allSegs
 
 private theorem kbFlatTbl_in_mod (pkg : KissatUnsatPkg) (hmod : pkg.mod = kissatModule) :

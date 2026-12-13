@@ -42,11 +42,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-private theorem wp_replace_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : ∀ m', (True → m' = m) → P m' → wp Γ Q X e m') : wp Γ Q X e m :=
-  hk m (fun _ => rfl) hP
-
 private theorem apply_post_vq_wp (Γ : T.Env)
     (hMhas : ∀ xs m Q X, arMhasFromSpec xs m Q X →
       Γ "ar_mhas_from" [i64, i32, i32] [.bool] xs m Q X)
@@ -525,8 +520,8 @@ public theorem ar_apply_wp (Γ : T.Env)
       apply wp_call_of_spec
       refine hSigbit _ _ _ _ fun bit hbit => ?_
       subst hbit
-      refine wp_replace_mem (arCtxMem cx s ⋆ R0_opq) (mkHm0Only trivial)
-        fun m1 hm1_eq hm1_only => ?_
+      refine wp_replace_mem (fun m1 => (True → m1 = m0) ∧ (arCtxMem cx s ⋆ R0_opq) m1)
+        ⟨fun _ => rfl, mkHm0Only trivial⟩ fun m1 ⟨hm1_eq, hm1_only⟩ => ?_
       rw [arCtxMem_iff_tables] at hm1_only
       obtain ⟨hl_s, hm1_tbl⟩ := hm1_only
       dsimp only [ArCtxState.blk2, ArCtxState.u32Blk,

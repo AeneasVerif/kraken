@@ -264,10 +264,7 @@ public theorem call_bubble_up {Γ : Env}
         vs0.watch_stk ws qp qn qs wl wr sc hpA' psA' ⋆ F hp (h.set_scinc scinc') ⋆ R) m' →
       P () m') :
     Γ "kissat_bubble_up" [i64, i32] [] (hp, idx, ()) m P X := by
-  have hm' : (ReorderFlatMem hp (h.set_scinc scinc') vs0.values vs0.flags vs0.arena vs0.watch_vec
-      vs0.watch_stk ws qp qn qs wl wr sc hpA psA ⋆ F hp (h.set_scinc scinc') ⋆ R) m := hm
   apply hHeapUp
-  dsimp only [ReorderFlatMem] at hm'
   refine ⟨h.set_scinc scinc', hpA, psA, sc,
     array (t := i8) (h.set_scinc scinc').values vs0.values ⋆
     array (t := i32) (h.set_scinc scinc').flags vs0.flags ⋆
@@ -280,13 +277,9 @@ public theorem call_bubble_up {Γ : Env}
     array (t := i32) (h.set_scinc scinc').q_stamp qs ⋆
     array64 (h.set_scinc scinc').tarjan_mark wl ⋆
     array64 (h.set_scinc scinc').tarjan_reach wr ⋆ F hp (h.set_scinc scinc') ⋆ R,
-    fl.to_heapOk hok scinc', by dsimp only [HeapMem]; framecalc using hm',
-    fun hpA' psA' m' hhp' hps' hm'' => ?_⟩
-  dsimp only [HeapMem] at hm''
-  have hmOut : (ReorderFlatMem hp (h.set_scinc scinc') vs0.values vs0.flags vs0.arena vs0.watch_vec
-      vs0.watch_stk ws qp qn qs wl wr sc hpA' psA' ⋆ F hp (h.set_scinc scinc') ⋆ R) m' := by
-    dsimp only [ReorderFlatMem]; framecalc
-  exact hcont hpA' psA' m' hhp' hps' hmOut
+    fl.to_heapOk hok scinc', by fperm [ReorderFlatMemHdr, HeapMem] hm,
+    fun hpA' psA' m' hhp' hps' hm'' =>
+      hcont hpA' psA' m' hhp' hps' (by fperm [HeapMem, ReorderFlatMemHdr] hm'')⟩
 
 private theorem toBytes_ui8 (x : UInt8) :
     Int.toBytes i8.bytes ((toBits i8 x.toBitVec).setWidth (8 * i8.bytes)).toInt = [x] := by
@@ -301,11 +294,11 @@ private theorem cell8_self_disjoint_false {a : BitVec 64} {b0 b1 : BitVec 8}
     (h : (cell (t := i8) a b0 ⋆ cell (t := i8) a b1 ⋆ R) m) : False := by
   rw [sep_assoc] at h
   have h01 : b0 = b1 := Option.some.inj ((loadVal_cell (t := i8) (by decide) h).symm.trans
-    (loadVal_cell (t := i8) (by decide) (sep_cast h (by fperm) :
+    (loadVal_cell (t := i8) (by decide) (by fperm h :
       (cell (t := i8) a b1 ⋆ (cell (t := i8) a b0 ⋆ R)) m)))
   obtain ⟨_, hs⟩ := store_cell (t := i8) (b0 + 1#8) (by decide) h
   have hs' : (cell (t := i8) a b1 ⋆ (cell (t := i8) a (b0 + 1#8) ⋆ R))
-      (storeMem m i8 a (b0 + 1#8)) := sep_cast hs (by fperm)
+      (storeMem m i8 a (b0 + 1#8)) := by fperm hs
   have heq : b0 + 1#8 = b1 := Option.some.inj
     ((loadVal_cell (t := i8) (by decide) hs).symm.trans (loadVal_cell (t := i8) (by decide) hs'))
   subst h01; have := congrArg BitVec.toNat heq; have hb := b0.isLt
@@ -316,10 +309,10 @@ private theorem cell32_self_disjoint_false {a : BitVec 64} {v0 v1 : BitVec 32}
     (h : (cell (t := i32) a v0 ⋆ cell (t := i32) a v1 ⋆ R) m) : False := by
   rw [sep_assoc] at h; obtain ⟨_, h0⟩ := store_cell (t := i32) 0#32 (by decide) h
   have h1 : (cell (t := i32) a v1 ⋆ (cell (t := i32) a 0#32 ⋆ R))
-      (storeMem m i32 a 0#32) := sep_cast h0 (by fperm)
+      (storeMem m i32 a 0#32) := by fperm h0
   obtain ⟨_, h2⟩ := store_cell (t := i32) 1#32 (by decide) h
   have h3 : (cell (t := i32) a v1 ⋆ (cell (t := i32) a 1#32 ⋆ R))
-      (storeMem m i32 a 1#32) := sep_cast h2 (by fperm)
+      (storeMem m i32 a 1#32) := by fperm h2
   exact absurd ((Option.some.inj ((loadVal_cell (t := i32) (by decide) h1).symm.trans
       (loadVal_cell (t := i32) (by decide) h0))).symm.trans
     (Option.some.inj ((loadVal_cell (t := i32) (by decide) h3).symm.trans
@@ -344,7 +337,7 @@ private theorem cell32_eq_bytes_take_cell8 {a : BitVec 64} {v : BitVec 32}
     Eq (((bs.drop d).drop 1).At (a + BitVec.ofNat 64 d + 1#64)), ?_⟩
   funext m; apply propext; have hc : cell (t := i32) a v = Eq (bs.At a) := rfl
   rw [hc, hsp1, hsp2, h1, at_singleton_eq_cell8]
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  exact ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 private theorem hdr_at_cell8 {h : FullHdr} {hp : BitVec 64} :
     ∃ (b : BitVec 8) (R0 : Mem 64 → Prop), Eq (h.At hp) = (cell (t := i8) hp b ⋆ R0) := by
@@ -362,7 +355,7 @@ private theorem array32_length_lt_pow62_of_hdr {h : FullHdr} {hp a : BitVec 64}
     (hm : (Eq (h.At hp) ⋆ array (t := i32) a xs ⋆ R) m) : xs.length < 2 ^ 62 := by
   have hle : xs.length ≤ 2 ^ 62 := by
     by_cases h1 : xs.length ≤ 2 ^ 62; · exact h1
-    exfalso; have h2 : (array (t := i32) a xs ⋆ (Eq (h.At hp) ⋆ R)) m := sep_cast hm (by fperm)
+    exfalso; have h2 : (array (t := i32) a xs ⋆ (Eq (h.At hp) ⋆ R)) m := by fperm hm
     rw [array_focus (t := i32) a xs (i := 0) (by omega)] at h2
     simp only [List.take_zero, Nat.mul_zero, Nat.zero_add, BitVec.add_zero] at h2
     rw [array_nil, emp_sep, show i32.bytes = 4 from rfl] at h2
@@ -376,7 +369,7 @@ private theorem array32_length_lt_pow62_of_hdr {h : FullHdr} {hp a : BitVec 64}
         array (t := i32) (a + 4#64) ((xs.drop 1).take (2 ^ 62 - 1)) ⋆
         array (t := i32) (a + BitVec.ofNat 64 i32.bytes)
           ((xs.drop 1).drop (2 ^ 62 - 1 + 1)) ⋆ R)) m by
-      framecalc)
+      rw [show BitVec.ofNat 64 i32.bytes = 4#64 from rfl]; fperm h2)
   rcases Nat.eq_or_lt_of_le hle with heq | hlt
   · exfalso; let off := (hp - a).toNat; let i := off / 4; let d := off % 4
     have hi : i < xs.length := heq ▸ Nat.div_lt_of_lt_mul (hp - a).isLt
@@ -396,7 +389,7 @@ private theorem array32_length_lt_pow62_of_hdr {h : FullHdr} {hp a : BitVec 64}
     exact cell8_self_disjoint_false (show (cell (t := i8) hp b0 ⋆ cell (t := i8) hp b1 ⋆
       (R0 ⋆ R1 ⋆ array (t := i32) a (xs.take i) ⋆
         array (t := i32) (a + BitVec.ofNat 64 (4 * i) + 4) (xs.drop (i + 1)) ⋆ R)) m by
-      framecalc)
+      fperm h2)
   · exact hlt
 
 public theorem reorderHdrPres_queueHdrSet (h : FullHdr)
@@ -448,13 +441,12 @@ public theorem call_move_to_front {Γ : Env} {F : ReorderExtraFrame} {L : ArrVal
         ws qp' qn' qs' wl wr sc hpA psA ⋆ F hp h' ⋆ R) m' →
       P () m') :
     Γ "kissat_move_to_front" [i64, i32] [] (hp, v, ()) m P X := by
-  dsimp only [ReorderFlatMem] at hm
   have hqp_lt : qp.length < 2 ^ 62 := array32_length_lt_pow62_of_hdr
-    (h := h) (hp := hp) (a := h.q_prev) (xs := qp) (m := m) (by framecalc)
+    (h := h) (hp := hp) (a := h.q_prev) (xs := qp) (m := m) (by fperm [ReorderFlatMem] hm)
   have hqn_lt : qn.length < 2 ^ 62 := array32_length_lt_pow62_of_hdr
-    (h := h) (hp := hp) (a := h.q_next) (xs := qn) (m := m) (by framecalc)
+    (h := h) (hp := hp) (a := h.q_next) (xs := qn) (m := m) (by fperm [ReorderFlatMem] hm)
   have hqs_lt : qs.length < 2 ^ 62 := array32_length_lt_pow62_of_hdr
-    (h := h) (hp := hp) (a := h.q_stamp) (xs := qs) (m := m) (by framecalc)
+    (h := h) (hp := hp) (a := h.q_stamp) (xs := qs) (m := m) (by fperm [ReorderFlatMem] hm)
   have hmtf_ok : MoveToFrontOk h qp qn qs vs0.values :=
     { cur_vars_le_qp := fl.qp.symm ▸ hok.q_prev_len
       cur_vars_le_qn := fl.qn.symm ▸ hok.q_next_len

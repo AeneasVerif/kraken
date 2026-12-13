@@ -61,19 +61,18 @@ private theorem arr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 6
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    unfold boxNat; bv_omega
+    unfold boxNat; open _root_.FC.Wnf in wnf_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
     rw [BitVec.and_assoc, arr_boxNat_and_one (by omega), arr_boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; open _root_.FC.Wnf in wnf_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 private theorem uint8_ofNat_setWidth64 (v : BitVec 8) :
     UInt8.ofNat (v.setWidth 64).toNat = ⟨v⟩ := by
-  have hv : (v.setWidth 64).toNat = v.toNat := by bv_omega
-  rw [hv]
+  rw [BitVec.toNat_setWidth_of_le (by decide)]
   apply UInt8.eq_of_toBitVec_eq
   simp [UInt8.ofNat]
 
@@ -81,7 +80,7 @@ private theorem setWidth8_ofNat64 (u : UInt8) :
     (BitVec.ofNat 64 u.toNat).setWidth 8 = u.toBitVec := by
   have hu := u.toBitVec.isLt
   change (BitVec.ofNat 64 u.toBitVec.toNat).setWidth 8 = u.toBitVec
-  bv_omega
+  open _root_.FC.Wnf in wnf_omega
 
 private theorem arr_wp_call {Γ : Env} {rs as bs : List Ty} {f : Sym}
     {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
@@ -331,17 +330,17 @@ copy, preserves `oldKeep` (the untouched original with decremented RC when share
         Q (v + b1.toBitVec, ()) m'
 
 /-- Specification table for the three user functions in `arrayDemoProgMod`. -/
-@[expose] def arrayDemoSpecEntries : List SpecEntry :=
+private def arrayDemoSpecEntries : List SpecEntry :=
   [ SpecEntry.ofFn arrayDemoTfs.tf_0.toFn arrayPushSetGetSpec false
   , SpecEntry.ofFn arrayDemoTfs.tf_1.toFn baPushSetGetSpec false
   , SpecEntry.ofFn arrayDemoTfs.tf_2.toFn baCowSetGetSpec false ]
 
 /-- Source-level specification environment for `arrayDemoProgMod`. -/
-@[expose] def arrayDemoEnv : Env :=
+def arrayDemoEnv : Env :=
   Env.ofTable arrayDemoSpecEntries
 
 /-- Combined linked environment (`rtC0CoreEnv` on runtime, `arrayDemoEnv` on user functions). -/
-@[expose] def arrayDemoLinkedEnv : Env :=
+def arrayDemoLinkedEnv : Env :=
   linkRtC0Env arrayDemoEnv
 
 private theorem arrayDemoSpecEntries_nodup : (arrayDemoSpecEntries.map SpecEntry.name).Nodup := by
@@ -871,8 +870,7 @@ private theorem array64_rtHdr_to_At (rt : BitVec 64) (h : LcnfC0Rt) {m : Mem 64}
     (hm : array64 (rt + 33536#64) (arrayRtHdrWords h) m) : LcnfC0Rt.At rt h m := by
   unfold arrayRtHdrWords at hm
   simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at hm
-  unfold LcnfC0Rt.At
-  fperm hm
+  fperm [LcnfC0Rt.At] hm
 
 /-- Proof that `arrayRtBytes` has length `33,992` and satisfies `rtC0Inv` at `0x1000#64`. -/
 theorem arrayRtBytes_ok :
@@ -917,8 +915,8 @@ private theorem sharedBaBytes_ok :
       cell64 (sharedBaAddr + 8#64) 2#64 ⋆ cell64 (sharedBaAddr + 16#64) 4#64)
       ((bytes64 [sharedBaObj.header, 2#64, 4#64]).At sharedBaAddr) := by
     simp only [array64_cons, array64_nil, sep_emp] at hHdrArr
-    have h8 : sharedBaAddr + 8 = sharedBaAddr + 8#64 := by bv_omega
-    have h16 : sharedBaAddr + 8 + 8 = sharedBaAddr + 16#64 := by bv_omega
+    have h8 : sharedBaAddr + 8 = sharedBaAddr + 8#64 := rfl
+    have h16 : sharedBaAddr + 8 + 8 = sharedBaAddr + 16#64 := by decide
     rw [h16, h8] at hHdrArr
     fperm hHdrArr
   have hLenHdr : (bytes64 [sharedBaObj.header, 2#64, 4#64]).length = 24 := by
@@ -937,7 +935,8 @@ private theorem sharedBaBytes_ok :
   have h26 : sharedBaObj.addr + BitVec.ofNat 64 (24 + sharedBaObj.scalarData.length) =
       sharedBaAddr + 26#64 := by decide
   rw [htb, h26]
-  dsimp only [sharedBaObj, mkBaObj]
+  dsimp only [sharedBaBytes]
+  dsimp only [sharedBaObj, mkBaObj] at hAll ⊢
   fperm hAll.2
 
 /-- Proof that `arrayCowBytes` has length `34,024` and satisfies `rtC0Inv ⋆ lcnfObjMem sharedBaObj`

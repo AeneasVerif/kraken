@@ -37,20 +37,6 @@ private theorem hinv_of_preservesMetaExceptBaEmpty {rt : BitVec 64} {σ : HState
   refine ⟨?_, hinv.2⟩
   simpa [RtC0State.Bounded48, hpm.2.2.1] using hinv.1
 
-private theorem evalWordArg_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
-    (h : word.toBits? w = some bv) : word.zext64 = bv.setWidth 64 := by
-  rcases word with ⟨t, v⟩
-  cases t with
-  | bits bw =>
-    delta Word.toBits? at h; delta Word.toBits?.match_1 at h
-    dsimp only [Word.toBV64?._sparseCasesOn_1] at h
-    by_cases hbw : bw = w
-    · rw [dite_eq_left hbw] at h; injection h with hbv; subst hbv; subst hbw; rfl
-    · rw [dite_eq_right hbw] at h; cases h
-  | bool | float _ | pair _ _ =>
-    delta Word.toBits? at h; delta Word.toBits?.match_1 at h
-    dsimp only [Word.toBV64?._sparseCasesOn_1] at h; cases h
-
 @[expose] public def rtScrFrame (rt : BitVec 64) (σ : HState) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   cell64 (rt + 33672#64) σ.scr ⋆
   cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
@@ -759,7 +745,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
       | some idx =>
       rw [hwi] at hp'; ns_reduce_opt at hp'
       have hbRt : EvalRtArg ρ bArg (b8.setWidth 64) := by
-        rw [← evalWordArg_zext64_of_toBits hwb]; exact hbW.toRtArg
+        rw [← word_zext64_of_toBits hwb]; exact hbW.toRtArg
       exact baSet_rtCall1_wp hΓ hunb hr1 hrt hnrt hbaId (hbaW.toRtArgBV64 hwba)
         hiId (hiW.toRtArgBV64 hwi) hbId hbRt hinv hm hp'
         fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
@@ -1356,7 +1342,7 @@ public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
     | some c32 =>
     rw [hwc] at hwp; ns_reduce_opt at hwp
     have hcRt : EvalRtArg ρ cArg (c32.setWidth 64) := by
-      rw [← evalWordArg_zext64_of_toBits hwc]; exact hcW.toRtArg
+      rw [← word_zext64_of_toBits hwc]; exact hcW.toRtArg
     unfold stringPrim at hrun
     exact stringPush_rtCall1_wp hΓ hrun hrt hnrt hsId (hsW.toRtArgBV64 hws) hcId hcRt
       hinv hm hX hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>

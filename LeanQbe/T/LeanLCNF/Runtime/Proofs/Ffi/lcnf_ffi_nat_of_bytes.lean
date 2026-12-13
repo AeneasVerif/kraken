@@ -169,10 +169,6 @@ private theorem mkMpzNatObj_canon_of_natOfBytesS {p : BitVec 64} {srcData : List
   unfold ffiMpzMaxLimbs at hnMax
   omega
 
-private theorem ffi_sep_assoc_r (A B C : Mem 64 → Prop) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
-  fperm hm
-
 private theorem ffi_alloc_split_2cells {p : BitVec 64} {n : Nat} {RT Rest : Mem 64 → Prop}
     {m1 : Mem 64} (hn : 16 + n ≤ 2 ^ 64) (hm1 : (RT ⋆ region p (16 + n) ⋆ Rest) m1) :
     ∃ w0 w1 : BitVec 64,
@@ -402,7 +398,7 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
                  Nat.mod_eq_of_lt (by unfold rtMaxObjBytes at hszLt; omega), hszAlign]
                refine ⟨st, bytes srcPtr srcData ⋆ R,
                  by unfold rtMaxObjBytes at hszLt; omega, hszLo, hszLt, Or.inr hvalid.2,
-                 ffi_sep_assoc_r _ _ _ hm, fun p st' m1 hp0 hp8 hpr hremLe hremLo hm1 => ?_⟩
+                 by fperm hm, fun p st' m1 hp0 hp8 hpr hremLe hremLo hm1 => ?_⟩
                have hrem16 : natSAllocBytes len.toNat - 16 = 8 * natSLimbCount len.toNat := by
                  rw [hszEq]; omega
                have hm1' : ∃ w0 w1 : BitVec 64,

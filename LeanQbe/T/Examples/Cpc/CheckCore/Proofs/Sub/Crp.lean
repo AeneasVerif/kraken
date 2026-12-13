@@ -777,7 +777,7 @@ private theorem wp_crp_lit_pair_try {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
+        unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_join_state (fun _ : Unit => ()) (fun _ mx => InvMem mx)
     (fun _ _ mx hmx => ?_) (fun _ hJtry2 => ?_)
@@ -973,7 +973,7 @@ private theorem wp_crp_lit_single_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
+        unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_join_state (fun _ : Unit => ()) (fun _ mx => InvMem mx)
     (fun _ _ mS3 hmS3 => ?_) (fun _ hJcase4 => ?_)
@@ -986,7 +986,7 @@ private theorem wp_crp_lit_single_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {
     refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes,
       CpcWork.At workPtr wl remScr ws ⋆ F,
       hctx, ha0Lt, by decide, hprofLe, ha0Sort,
-      sep_cast hmS3 (by dsimp [InvMem]; sep_perm), fun rC4 _ hrC4Ok => ?_⟩
+      by fperm hmS3, fun rC4 _ hrC4Ok => ?_⟩
     c0_hstraight; refine wp_jnz_split' (fun hrC4B => ?_)
       (fun _ => by c0_hfast_nogrp_nobound; exact herr0 mS3 hmS3)
     have hrC4 : rC4 = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrC4B; exact hrC4B)
@@ -1163,7 +1163,7 @@ private theorem wp_crp_lit_single {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     fun {mx} hmx =>
       have hbuf : (cpcBufs true in0Ptr in0 certPtr cert ⋆
           (CpcWork.At workPtr wl remScr ws ⋆ F)) mx := by
-        unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hmx (by dsimp [InvMem]; sep_perm)
+        unfold cpcBufs; simp only [↓reduceIte]; fperm hmx
       focus_rawNodeRec hdag (by rw [hnbEq]; exact heqLt) hbuf
   refine wp_load_bytes_zero rfl (by decide) hmNr rfl
     (by rw [rawN.toBytes_length]; decide) (by rw [rawN.toBytes_length]; decide) rawN.slice_a0 ?_

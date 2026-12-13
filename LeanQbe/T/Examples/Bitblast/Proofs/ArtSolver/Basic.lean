@@ -183,17 +183,13 @@ public theorem ba_collapse_blast_to_work {cfg : BVWorkspaceCfg} {hdr : BVHdrStat
       region (workBase + maxBb) (avail - maxBb.toNat) ⋆
       region workPtr padNat ⋆ R) m) :
     (P ⋆ region workPtr workCapNat ⋆ R) m := by
-  have h2 : (region workBase usedBb.toNat ⋆
-      (region (workBase + usedBb) (maxBb.toNat - usedBb.toNat) ⋆
-       region (workBase + maxBb) (avail - maxBb.toNat) ⋆
-       region workPtr padNat ⋆ P ⋆ R)) m :=
-    sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) (by fperm hm)
   rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp,
-      show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp] at h2
+      show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp] at hm
   have hm1 : ((region workBase usedBb.toNat ⋆
       region (workBase + BitVec.ofNat 64 usedBb.toNat) (maxBb.toNat - usedBb.toNat)) ⋆
       region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat) ⋆
-      region workPtr padNat ⋆ P ⋆ R) m := by fperm h2
+      region workPtr padNat ⋆ P ⋆ R) m := by
+    sep_frame hm; exact fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h
   rw [region_merge_eq (n := maxBb.toNat) (by c0_grind) (by c0_grind)] at hm1
   have hm2 : ((region workBase maxBb.toNat ⋆
       region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat)) ⋆

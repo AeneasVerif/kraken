@@ -11,6 +11,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Top-Level RFC 8439 ChaCha20-Poly1305 `wp`, `ModuleOk`, & `Func.IsCT` Proofs (`Proofs.lean`)
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.Crypto.ChaChaPoly
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+open scoped LeanQbe.T.FC
 
 local macro "step_call" : tactic => `(tactic| (
   apply wp_call_direct
@@ -76,7 +78,7 @@ private theorem chacha20XorCore_tail_wp {Q : Post []} {X : XPost}
       · exact hp
     step_call; refine ⟨ksCur, keyBs, nonceBs,
       Eq (preOut.At out) ⋆ Eq (remOut.At (out + BitVec.ofNat 64 off)) ⋆ Eq (inBs.At inp) ⋆ R,
-      hksCurL, hkeyL, hnonceL, sep_ac hm1, fun m2 hm2 => ?_⟩
+      hksCurL, hkeyL, hnonceL, by fperm hm1, fun m2 hm2 => ?_⟩
     let ksBlk := chacha20BlockBytes keyBs rctr nonceBs
     have hksBlkL : ksBlk.length = 64 := chacha20BlockBytes_length keyBs rctr nonceBs
     let xTail := xorBytes remIn ksBlk
@@ -94,7 +96,8 @@ private theorem chacha20XorCore_tail_wp {Q : Post []} {X : XPost}
       (fun B L n ⟨i, ⟨⟩⟩ mT hB hL ⟨k, hk, hn, hi, hmT⟩ => ?_)
       (fun B L _ hL => by
         wp_unfold; exact hL (remIn.length - 1) (0#64, ()) m2
-          ⟨0, hremPos, by omega, rfl, by simpa using (sep_ac hm2)⟩)
+          ⟨0, hremPos, by omega, rfl,
+            by simp only [List.take_zero, List.drop_zero, List.nil_append]; fperm hm2⟩)
     · wp_unfold
       have hxorEq : chacha20_xor keyBs rctr nonceBs remIn = xTail := by
         have hne : remIn ≠ [] := fun hn => by rw [hn] at hremPos; simp at hremPos
@@ -108,9 +111,9 @@ private theorem chacha20XorCore_tail_wp {Q : Post []} {X : XPost}
           (by rw [hxTailL]; dsimp [remIn, off]; rw [List.length_drop]; omega)]
       have hm3' : ((Eq (preOut.At out) ⋆ Eq (xTail.At (out + BitVec.ofNat 64 off))) ⋆
           (Eq (ksBlk.At ks64) ⋆ Eq (inBs.At inp) ⋆
-            Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) m3 := sep_ac hm3
+            Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) m3 := by fperm hm3
       rw [hmerge] at hm3'
-      exact hQ ksBlk m3 hksBlkL (sep_ac hm3')
+      exact hQ ksBlk m3 hksBlkL (by fperm hm3')
     · subst hi; wp_unfold
       have hoffkLt : off + k < inBs.length := by omega
       have hipAddr : inp + BitVec.ofNat 64 off + BitVec.ofNat 64 k =
@@ -118,11 +121,11 @@ private theorem chacha20XorCore_tail_wp {Q : Post []} {X : XPost}
       have hmIn : (Eq (inBs.At inp) ⋆
           (Eq ((xTail.take k ++ remOut.drop k).At (out + BitVec.ofNat 64 off)) ⋆
             Eq (ksBlk.At ks64) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
-            Eq (preOut.At out) ⋆ R)) mT := sep_ac hmT
+            Eq (preOut.At out) ⋆ R)) mT := by fperm hmT
       have hmKs : (Eq (ksBlk.At ks64) ⋆
           (Eq ((xTail.take k ++ remOut.drop k).At (out + BitVec.ofNat 64 off)) ⋆
             Eq (inBs.At inp) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
-            Eq (preOut.At out) ⋆ R)) mT := sep_ac hmT
+            Eq (preOut.At out) ⋆ R)) mT := by fperm hmT
       have hlIn := loadu8_At (i := off + k) hoffkLt (Nat.le_of_lt hinLt) hmIn
       have hlKs := loadu8_At (i := k) (by omega : k < ksBlk.length)
         (le_pow64_of_le64 (Nat.le_of_eq hksBlkL)) hmKs
@@ -161,7 +164,7 @@ private theorem chacha20XorCore_tail_wp {Q : Post []} {X : XPost}
     rw [hremOutNil, ← eq_nil_At _, hstreamEq] at hm1
     have hm1' : (emp ⋆ (Eq ((chacha20_xor keyBs ctr0 nonceBs inBs).At out) ⋆
         Eq (ksCur.At ks64) ⋆ Eq (inBs.At inp) ⋆
-        Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) m1 := sep_ac hm1
+        Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) m1 := by fperm hm1
     rw [emp_sep] at hm1'
     exact hQ ksCur m1 hksCurL hm1'
 
@@ -190,7 +193,7 @@ private theorem chacha20XorCore_block64_wp {Q : Post []} {X : XPost}
   step_call
   refine ⟨ksCur, keyBs, nonceBs,
     Eq (preOut.At out) ⋆ Eq (remOut.At (out + BitVec.ofNat 64 off)) ⋆ Eq (inBs.At inp) ⋆ R,
-    hksCurL, hkeyL, hnonceL, sep_ac hmB, fun mC hmC => ?_⟩
+    hksCurL, hkeyL, hnonceL, by fperm hmB, fun mC hmC => ?_⟩
   let ksBlk := chacha20BlockBytes keyBs cctr nonceBs
   have hksBlkL : ksBlk.length = 64 := chacha20BlockBytes_length keyBs cctr nonceBs
   obtain ⟨hKsWL, hfKsW⟩ := bytesToWords64_spec 8 ksBlk (by omega)
@@ -228,7 +231,7 @@ private theorem chacha20XorCore_block64_wp {Q : Post []} {X : XPost}
           (by rw [← List.length_append, List.take_append_drop]
               exact Nat.le_trans (by omega) (Nat.le_of_lt hinLt)),
         htk64, array64_eq_At (inp + BitVec.ofNat 64 off) inWs
-          (le_pow64_of_le64 (by simp [inWs, hInWL])), hfInW]; ac_rfl
+          (le_pow64_of_le64 (by simp [inWs, hInWL])), hfInW]; sep_perm
   have hKsWL : ksWs.length = 8 := hKsWL
   have hInWL : inWs.length = 8 := hInWL
   have hOutWL : outWs.length = 8 := hOutWL
@@ -239,7 +242,7 @@ private theorem chacha20XorCore_block64_wp {Q : Post []} {X : XPost}
     Eq ((remOut.drop 64).At (out + BitVec.ofNat 64 off + 64)) ⋆ Eq (preOut.At out) ⋆
     Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R
   have hmC0 : (array64 (out + BitVec.ofNat 64 off) outWs ⋆ FrameW) mC := by
-    dsimp [FrameW]; rw [hAtKs, hAtRemOut, hAtIn] at hmC; exact sep_ac hmC
+    dsimp [FrameW]; rw [hAtKs, hAtRemOut, hAtIn] at hmC; fperm hmC
   refine wp_loop_break_group
     (fun () mW => (array64 (out + BitVec.ofNat 64 off) zWs ⋆ FrameW) mW)
     (fun nw (j, ()) mW => ∃ k : Nat, k < 8 ∧ nw = 7 - k ∧ j = BitVec.ofNat 64 (8 * k) ∧
@@ -297,10 +300,10 @@ private theorem chacha20XorCore_block64_wp {Q : Post []} {X : XPost}
           ((Eq ((inBs.take off).At inp) ⋆ array64 (inp + BitVec.ofNat 64 off) inWs ⋆
             Eq ((remIn.drop 64).At (inp + BitVec.ofNat 64 off + 64))) ⋆
             Eq ((remOut.drop 64).At (out + BitVec.ofNat 64 off + 64)) ⋆
-            array64 ks64 ksWs ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) mW :=
-        sep_ac hmW
+            array64 ks64 ksWs ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) mW := by
+          fperm hmW
       rw [hmergeOut, ← hAtIn, ← hAtKs, haddrOut] at hmW1
-      exact sep_ac hmW1
+      fperm hmW1
     exact hcont ksBlk x64 mW ⟨by rw [hpreOut1L]; exact hoff64Lt,
       by rw [hpreOut1L, List.length_drop, List.length_drop, hremOutL]; omega, hksBlkL,
       by rw [hpreOut1L]; exact hclenSub, by rw [hpreOut1L]; exact haddrOut,
@@ -315,14 +318,14 @@ private theorem chacha20XorCore_block64_wp {Q : Post []} {X : XPost}
           Eq ((remIn.drop 64).At (inp + BitVec.ofNat 64 off + 64)) ⋆
           Eq ((remOut.drop 64).At (out + BitVec.ofNat 64 off + 64)) ⋆
           Eq (preOut.At out) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) mW := by
-      dsimp [FrameW] at hmW; exact sep_ac hmW
+      dsimp [FrameW] at hmW; fperm hmW
     have hmKsW : (array64 ks64 ksWs ⋆
         (array64 (out + BitVec.ofNat 64 off) (zWs.take k ++ outWs.drop k) ⋆
           array64 (inp + BitVec.ofNat 64 off) inWs ⋆ Eq ((inBs.take off).At inp) ⋆
           Eq ((remIn.drop 64).At (inp + BitVec.ofNat 64 off + 64)) ⋆
           Eq ((remOut.drop 64).At (out + BitVec.ofNat 64 off + 64)) ⋆
           Eq (preOut.At out) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) mW := by
-      dsimp [FrameW] at hmW; exact sep_ac hmW
+      dsimp [FrameW] at hmW; fperm hmW
     have hlInW := loadVal_array64 (i := k) (by omega : k < inWs.length) hmInW
     have hlKsW := loadVal_array64 (i := k) (by omega : k < ksWs.length) hmKsW
     obtain ⟨okStW, hmW1⟩ := store_array64 (i := k)
@@ -362,11 +365,7 @@ public theorem chacha20XorCore_wp :
   have hinitState : xcoreState out ks64 inp kn44 ctr0 inBs keyBs nonceBs [] oldOut oldKs R
       out inp (BitVec.ofNat 64 inBs.length) ctr0 m := by
     refine ⟨Nat.zero_le _, by simpa using houtL, hksL, rfl, by simp, by simp, by simp, ?_⟩
-    rw [← eq_nil_At out]
-    have hm'' : (emp ⋆ (Eq (oldOut.At (out + 0)) ⋆ Eq (oldKs.At ks64) ⋆ Eq (inBs.At inp) ⋆
-        (Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R))) m := by
-      rw [emp_sep]; exact sep_ac hm
-    exact sep_ac hm''
+    rw [← eq_nil_At out, emp_sep]; fperm hm
   refine ⟨fun hge64 => ?_, fun hlt64 => ?_⟩
   · have hinGe64 : 64 ≤ inBs.length := by
       simpa [BitVec.ule_iff_toNat_le, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hinLt] using hge64
@@ -496,7 +495,7 @@ public theorem poly1305Mac_wp :
             (le_pow64_of_le64 (by rw [hst0L, htail0L]; decide)),
           hst0L, ← hfT,
           ← array64_eq_At (tag_ws + 16#64 + 24#64) [t0, t1] (le_pow64_of_le64 (by simp))]
-      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_16_24]; ac_rfl
+      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_16_24]; sep_perm
     step_call
     refine ⟨st0,
       Eq (tag0.At tag_ws) ⋆ array64 (tag_ws + 40) [t0, t1] ⋆
@@ -504,7 +503,7 @@ public theorem poly1305Mac_wp :
       Nat.lt_of_le_of_lt (by omega : st0.length ≤ 24)
         (Nat.lt_of_lt_of_le (by decide : 24 < 64) (le_pow64_of_le64 (by decide))),
       by rw [hst0L]; rfl,
-      by rw [hAtWs0] at hm; exact sep_ac hm,
+      by rw [hAtWs0] at hm; fperm hm,
       fun m1 hm1 => ?_⟩
     have hz24 : Eq ((List.replicate st0.length 0).At (tag_ws + 16)) =
         array64 (tag_ws + 16) [0#64, 0#64, 0#64] := by
@@ -528,7 +527,7 @@ public theorem poly1305Mac_wp :
       by decide, by omega, le_pow64_of_le64 (by omega), hfullL,
       Nat.le_trans (List.length_take_le _ _)
         (Nat.le_trans (Nat.mul_div_le msgBs.length 16) (Nat.le_of_lt hmLt)),
-      by rw [hAtMsg] at hm1; exact sep_ac hm1,
+      by rw [hAtMsg] at hm1; fperm hm1,
       fun h0' h1' h2' m2 hh2' hacc1 hm2 => ?_⟩
     wp_unfold
     have h0Acc : poly1305AccVal 0#64 0#64 0#64 = 0 := rfl
@@ -554,7 +553,7 @@ public theorem poly1305Mac_wp :
         by change (Eq (tag0.At tag_ws) ⋆ array64 (tag_ws + 16) [fh0, fh1, fh2] ⋆
              Eq (keyBs.At key32) ⋆
              (array64 (tag_ws + 40) [ft0, ft1] ⋆ Eq (msgBs.At msg) ⋆ R)) mF
-           exact sep_ac hmF,
+           fperm hmF,
         fun mF1 hmF1 => ?_⟩
       rw [hfacc] at hmF1
       let scr40 := [fh0, fh1, fh2, ft0, ft1].flatMap u64ToLE
@@ -571,7 +570,7 @@ public theorem poly1305Mac_wp :
         by change (Eq ((poly1305_mac keyBs msgBs).At tag_ws) ⋆
              array64 (tag_ws + 16) [fh0, fh1, fh2] ⋆ Eq (keyBs.At key32) ⋆
              (array64 (tag_ws + 40) [ft0, ft1] ⋆ Eq (msgBs.At msg) ⋆ R)) mF1 at hmF1
-           rw [hAtScr]; exact sep_ac hmF1,
+           rw [hAtScr]; fperm hmF1,
         fun mF2 hmF2 => ?_⟩
       wp_unfold
       rw [hscr40L] at hmF2
@@ -585,11 +584,11 @@ public theorem poly1305Mac_wp :
         rfl
       have hmF2' : ((Eq ((poly1305_mac keyBs msgBs).At tag_ws) ⋆
           Eq ((List.replicate 40 0).At (tag_ws + 16))) ⋆
-          (Eq (keyBs.At key32) ⋆ Eq (msgBs.At msg) ⋆ R)) mF2 := sep_ac hmF2
+          (Eq (keyBs.At key32) ⋆ Eq (msgBs.At msg) ⋆ R)) mF2 := by fperm hmF2
       rw [hmerge56] at hmF2'
       exact hQ 1#64 (poly1305_mac keyBs msgBs) (List.replicate 40 0) mF2
         (poly1305_mac_length _ _) List.length_replicate (Or.inr rfl)
-        ⟨fun _ => hk32, fun _ => rfl⟩ (fun _ => ⟨rfl, rfl⟩) (sep_ac hmF2')
+        ⟨fun _ => hk32, fun _ => rfl⟩ (fun _ => ⟨rfl, rfl⟩) (by fperm hmF2')
     refine ⟨fun hhasRem => ?_, fun hnoRem => ?_⟩
     · have hremPos : 1 ≤ tailBs.length := by
         rcases Nat.eq_zero_or_pos tailBs.length with h0'' | hp
@@ -609,7 +608,7 @@ public theorem poly1305Mac_wp :
            change (Eq (tailBs.At (msg + BitVec.ofNat 64 fullLen)) ⋆ array64 (tag_ws + 40) [t0, t1] ⋆
              (Eq (tag0.At tag_ws) ⋆ array64 (tag_ws + 16) [h0', h1', h2'] ⋆
                Eq (keyBs.At key32) ⋆ Eq (fullBs.At msg) ⋆ R)) m2
-           exact sep_ac hm2,
+           fperm hm2,
         fun m0 m1' m3 hhorner hm3 => ?_⟩
       wp_unfold
       have hmT :
@@ -621,17 +620,17 @@ public theorem poly1305Mac_wp :
         change (Eq (tailBs.At (msg + BitVec.ofNat 64 fullLen)) ⋆ array64 (tag_ws + 40) [m0, m1'] ⋆
           (Eq (tag0.At tag_ws) ⋆ array64 (tag_ws + 16) [h0', h1', h2'] ⋆
             Eq (keyBs.At key32) ⋆ Eq (fullBs.At msg) ⋆ R)) m3 at hm3
-        exact sep_ac hm3
+        fperm hm3
       refine ⟨m0, by simpa using loadVal_array64 (i := 0) (by simp) hmT,
         m1', by simpa [BitVec.add_assoc] using loadVal_array64 (i := 1) (by simp) hmT, ?_⟩
       step_call
       refine ⟨h0', h1', h2', keyBs,
         Eq (tag0.At tag_ws) ⋆ array64 (tag_ws + 40) [m0, m1'] ⋆ Eq (msgBs.At msg) ⋆ R,
         hh2', Nat.zero_le 1, by omega, le_pow64_of_le64 (by omega),
-        by rw [hAtMsg]; exact sep_ac hmT,
+        by rw [hAtMsg]; fperm hmT,
         fun nh0 nh1 nh2 m4 hnh2 hacc2 hm4 => ?_⟩
       exact finishAndWipe nh0 nh1 nh2 m0 m1' m4 hnh2
-        (poly1305Mac_tail_eq hhorner hremPos hacc1 hacc2) (sep_ac hm4)
+        (poly1305Mac_tail_eq hhorner hremPos hacc1 hacc2) (by fperm hm4)
     · have hrem0 : msgBs.length % 16 = 0 := by rw [← hrem, hnoRem]; rfl
       have htailNil : tailBs = [] := List.eq_nil_of_length_eq_zero (by omega)
       have hfullEq : fullBs = msgBs := by
@@ -641,7 +640,7 @@ public theorem poly1305Mac_wp :
       rw [hfullEq] at hacc1
       have hm2' : (array64 (tag_ws + 16) [h0', h1', h2'] ⋆ array64 (tag_ws + 40) [t0, t1] ⋆
           Eq (tag0.At tag_ws) ⋆ Eq (keyBs.At key32) ⋆ Eq (msgBs.At msg) ⋆ R) m2 := by
-        rw [hAtMsg]; exact sep_ac hm2
+        rw [hAtMsg]; fperm hm2
       exact finishAndWipe h0' h1' h2' t0 t1 m2 hh2' hacc1 hm2'
   · have hne32 : keyBs.length ≠ 32 := fun h32 => hbad (hkIff.mpr h32)
     have hsp : ws0.take 16 ++ ws0.drop 16 = ws0 := List.take_append_drop 16 ws0
@@ -684,11 +683,11 @@ public theorem chacha20Xor_wp :
           eq_append_At (knc48 + 32#64) nonceBs ctrBs
             (le_pow64_of_le64 (by rw [hnonceL, hctrL]; decide)),
           hnonceL]
-      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_12]; ac_rfl
+      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_12]; sep_perm
     have hmCtr : (array (t := i32) (knc48 + 44) [u32FromLE ctrBs] ⋆
         (Eq (keyBs.At knc48) ⋆ Eq (nonceBs.At (knc48 + 32)) ⋆
           Eq (out0.At out) ⋆ Eq (ks0.At ks64) ⋆ Eq (inBs.At inp) ⋆ R)) m := by
-      rw [hAtKnc, hAtCtr] at hm; exact sep_ac hm
+      rw [hAtKnc, hAtCtr] at hm; fperm hm
     have hlCtr := loadVal_array (t := i32) (i := 0) (le_pow64_of_le64 (by decide)) (by simp) hmCtr
     simp only [Nat.mul_zero, BitVec.add_zero] at hlCtr
     refine ⟨u32FromLE ctrBs, hlCtr, ?_⟩
@@ -696,7 +695,7 @@ public theorem chacha20Xor_wp :
     refine ⟨out0, ks0, inBs, keyBs, nonceBs,
       Eq (ctrBs.At (knc48 + 44)) ⋆ R,
       houtL, hksL, hkeyL, hnonceL, hinLt, rfl,
-      by rw [hAtKnc] at hm; exact sep_ac hm,
+      by rw [hAtKnc] at hm; fperm hm,
       fun ks' m1 hks'L hm1 => ?_⟩
     step_call
     refine ⟨ks',
@@ -706,13 +705,13 @@ public theorem chacha20Xor_wp :
         (Nat.lt_of_lt_of_le (by decide : 64 < 2 ^ 7)
           (Nat.pow_le_pow_right (by decide) (by decide : 7 ≤ 64))),
       by rw [hks'L]; rfl,
-      by rw [hAtKnc]; exact sep_ac hm1,
+      by rw [hAtKnc]; fperm hm1,
       fun m2 hm2 => ?_⟩
     wp_unfold
     rw [hks'L] at hm2
     exact hQ 1#64 (chacha20_xor keyBs (u32FromLE ctrBs) nonceBs inBs) (List.replicate 64 0) m2
       (chacha20_xor_length _ _ _ _) List.length_replicate (Or.inr rfl)
-      ⟨fun _ => hk48, fun _ => rfl⟩ (fun _ => ⟨rfl, rfl⟩) (sep_ac hm2)
+      ⟨fun _ => hk48, fun _ => rfl⟩ (fun _ => ⟨rfl, rfl⟩) (by fperm hm2)
   · have hne48 : kncBs.length ≠ 48 := fun h48 => hbad (hkIff.mpr h48)
     exact hQ 0#64 out0 ks0 m houtL hksL (Or.inl rfl)
       ⟨fun h => absurd h (by decide), fun h => absurd h hne48⟩
@@ -738,7 +737,7 @@ private theorem aead_ws72_otk_eq (ws72 : BitVec 64) (keyBs nonceBs tail8 : List 
   conv => rhs; rw [eq_append_At (ws72 + 32) (blk0.drop 32) tail8
       (le_pow64_of_le64 (by rw [List.length_drop, hblk0L, htail8L]; decide)),
     show (blk0.drop 32).length = 32 by simp [hblk0L]]
-  simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_32]; ac_rfl
+  simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_32]; sep_perm
 
 public theorem aeadSeal_wp :
     ∀ args m Q X, aeadSealEnvSpec args m Q X →
@@ -797,7 +796,7 @@ public theorem aeadSeal_wp :
             (Nat.pow_le_pow_right (by decide) (by decide : 7 ≤ 64))),
         hks0L]
     dsimp only [ws72]
-    simp only [BitVec.ofNat_eq_ofNat]; ac_rfl
+    simp only [BitVec.ofNat_eq_ofNat]; sep_perm
   dsimp only [Func.wp, aeadSealBody]; wp_unfold
   refine ⟨fun hgt => ?_, fun _ => ?_⟩
   · exfalso
@@ -810,7 +809,7 @@ public theorem aeadSeal_wp :
     hout0L, hks0L, hkeyL, hnonceL, hptLt, rfl,
     by rw [hAtWs0, hAtKn] at hm
        dsimp only [tag_p, ws72] at hm ⊢
-       exact sep_ac hm,
+       fperm hm,
     fun ks1 m1 hks1L hm1 => ?_⟩
   let ctBs := chacha20_xor keyBs 1#32 nonceBs ptBs
   have hctL : ctBs.length = ptBs.length := chacha20_xor_length _ _ _ _
@@ -819,7 +818,7 @@ public theorem aeadSeal_wp :
     Eq (ctBs.At out_ws) ⋆ Eq (tag0.At tag_p) ⋆ Eq (tail8.At (ws72 + 64)) ⋆
       Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R,
     hks1L, hkeyL, hnonceL,
-    by dsimp only [tag_p, ws72, ctBs] at hm1 ⊢; exact sep_ac hm1,
+    by dsimp only [tag_p, ws72, ctBs] at hm1 ⊢; fperm hm1,
     fun m2 hm2 => ?_⟩
   let otk := aeadPoly1305Key keyBs nonceBs
   let scr40 := (chacha20BlockBytes keyBs 0#32 nonceBs).drop 32 ++ tail8
@@ -836,11 +835,11 @@ public theorem aeadSeal_wp :
        have hm2' : ((Eq ((chacha20BlockBytes keyBs 0#32 nonceBs).At ws72) ⋆
            Eq (tail8.At (ws72 + 64))) ⋆
          (Eq (tag0.At tag_p) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctBs.At out_ws) ⋆
-           Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ Eq (ptBs.At pt) ⋆ R)) m2 :=
-         sep_ac hm2
+           Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ Eq (ptBs.At pt) ⋆ R)) m2 := by
+         fperm hm2
        rw [hAtWs72] at hm2'
        dsimp only [tag_p, ws72] at hm2' ⊢
-       exact sep_ac hm2',
+       fperm hm2',
     fun scr40' m3 hscr40'L hm3 => ?_⟩
   let ws72' := otk ++ scr40'
   have hws72'L : ws72'.length = 72 := by
@@ -851,22 +850,25 @@ public theorem aeadSeal_wp :
           (Nat.le_trans (by rw [hotkL, hscr40'L]; decide : otk.length + scr40'.length ≤ 2 ^ 7)
             (Nat.pow_le_pow_right (by decide) (by decide : 7 ≤ 64))),
         hotkL]
+  let tagBs := poly1305_mac otk (aeadMacData aadBs ctBs)
+  have htagBsL : tagBs.length = 16 := poly1305_mac_length _ _
   step_call
   refine ⟨ws72',
-    Eq (ctBs.At out_ws) ⋆ Eq ((poly1305_mac otk (aeadMacData aadBs ctBs)).At tag_p) ⋆
+    Eq (ctBs.At out_ws) ⋆ Eq (tagBs.At tag_p) ⋆
       Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R,
     Nat.lt_of_le_of_lt (by omega : ws72'.length ≤ 72)
       (Nat.lt_of_lt_of_le (by decide : 72 < 2 ^ 7)
         (Nat.pow_le_pow_right (by decide) (by decide : 7 ≤ 64))),
     by rw [hws72'L]; rfl,
-    by rw [hAtWs72', hAtKn]
+    by change (Eq (tagBs.At tag_p) ⋆ Eq (otk.At ws72) ⋆ Eq (scr40'.At (ws72 + 32)) ⋆
+         Eq (aadBs.At aad) ⋆ Eq (ctBs.At out_ws) ⋆
+         (Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ Eq (ptBs.At pt) ⋆ R)) m3 at hm3
+       rw [hAtWs72', hAtKn]
        dsimp only [tag_p, ws72] at hm3 ⊢
-       exact sep_ac hm3,
+       fperm hm3,
     fun m4 hm4 => ?_⟩
   wp_unfold
   rw [hws72'L] at hm4
-  let tagBs := poly1305_mac otk (aeadMacData aadBs ctBs)
-  have htagBsL : tagBs.length = 16 := poly1305_mac_length _ _
   have hcombEq : aeadSealCombined keyBs nonceBs aadBs ptBs = ctBs ++ tagBs := rfl
   have hAtOutAll :
       Eq (((aeadSealCombined keyBs nonceBs aadBs ptBs) ++ List.replicate 72 0).At out_ws) =
@@ -880,14 +882,14 @@ public theorem aeadSeal_wp :
           (Nat.pow_le_pow_right (by decide) (by decide : 7 ≤ 64))),
       htagBsL]
     dsimp only [tag_p, ws72]
-    simp only [BitVec.ofNat_eq_ofNat]; ac_rfl
+    simp only [BitVec.ofNat_eq_ofNat]; sep_perm
   change (Eq ((List.replicate 72 0).At ws72) ⋆
     (Eq (ctBs.At out_ws) ⋆ Eq (tagBs.At tag_p) ⋆
       Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R)) m4 at hm4
   have hm4' : ((Eq (ctBs.At out_ws) ⋆ Eq (tagBs.At tag_p) ⋆ Eq ((List.replicate 72 0).At ws72)) ⋆
-      (Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R)) m4 := sep_ac hm4
+      (Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R)) m4 := by fperm hm4
   rw [← hAtOutAll] at hm4'
-  exact hQ m4 (sep_ac hm4')
+  exact hQ m4 (by fperm hm4')
 
 public theorem aeadOpen_wp :
     ∀ args m Q X, aeadOpenEnvSpec args m Q X →
@@ -982,7 +984,7 @@ public theorem aeadOpen_wp :
             (le_pow64_of_le64 (by rw [htail8L, hcalc0L]; decide)),
           htail8L]
       dsimp only [calc_tag]
-      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_64_8]; ac_rfl
+      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_64_8]; sep_perm
     refine ⟨fun htooLong => ?_, fun _ => ?_⟩
     · exfalso
       rw [hsub16, BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hctLt,
@@ -996,7 +998,7 @@ public theorem aeadOpen_wp :
       by rw [hsub16]
          rw [hAtWs0, hAtKn, hAtCtTag] at hm
          dsimp only [ws72, calc_tag, tag_in] at hm ⊢
-         exact sep_ac hm,
+         fperm hm,
       fun m1 hm1 => ?_⟩
     rw [hsub16] at hm1
     let otk := aeadPoly1305Key keyBs nonceBs
@@ -1017,10 +1019,10 @@ public theorem aeadOpen_wp :
              Eq (tail8.At (ws72 + 64))) ⋆
            (Eq (calcTag0.At calc_tag) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct_tag) ⋆
              Eq (out0.At out_ws) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
-             Eq (tagIn.At tag_in) ⋆ R)) m1 := sep_ac hm1
+             Eq (tagIn.At tag_in) ⋆ R)) m1 := by fperm hm1
          rw [hAtWs72] at hm1'
          dsimp only [ws72, calc_tag, tag_in] at hm1' ⊢
-         exact sep_ac hm1',
+         fperm hm1',
       fun scr40' m2 hscr40'L hm2 => ?_⟩
     let expTag := poly1305_mac otk (aeadMacData aadBs ctBs)
     have hexpTagL : expTag.length = 16 := poly1305_mac_length _ _
@@ -1036,7 +1038,7 @@ public theorem aeadOpen_wp :
            (Eq (out0.At out_ws) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
              Eq (tagIn.At tag_in) ⋆ R)) m2 at hm2
          dsimp only [ws72, calc_tag, tag_in] at hm2 ⊢
-         exact sep_ac hm2,
+         fperm hm2,
       fun m3 hm3 => ?_⟩
     let ks64_1 := otk ++ scr40'.take 32
     let tail8_1 := scr40'.drop 32
@@ -1054,7 +1056,7 @@ public theorem aeadOpen_wp :
       rw [eq_append_At (ws72 + 32) (scr40'.take 32) tail8_1
             (le_pow64_of_le64 (by rw [List.length_take_of_le (by omega), htail8_1L]; decide)),
           List.length_take_of_le (by omega : 32 ≤ scr40'.length)]
-      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_32]; ac_rfl
+      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_32_32]; sep_perm
     step_call
     refine ⟨out0, ks64_1, ctBs, keyBs, nonceBs,
       Eq (tail8_1.At (ws72 + 64)) ⋆ Eq (expTag.At calc_tag) ⋆
@@ -1069,10 +1071,10 @@ public theorem aeadOpen_wp :
          have hm3a : ((Eq (otk.At ws72) ⋆ Eq (scr40'.At (ws72 + 32))) ⋆
            (Eq (out0.At out_ws) ⋆ Eq (ctBs.At ct_tag) ⋆ Eq (keyBs.At kn44) ⋆
              Eq (nonceBs.At (kn44 + 32)) ⋆ Eq (expTag.At calc_tag) ⋆
-             Eq (tagIn.At tag_in) ⋆ Eq (aadBs.At aad) ⋆ R)) m3 := sep_ac hm3
+             Eq (tagIn.At tag_in) ⋆ Eq (aadBs.At aad) ⋆ R)) m3 := by fperm hm3
          rw [hAtKs64_1] at hm3a
          dsimp only [ws72, calc_tag, tag_in] at hm3a ⊢
-         exact sep_ac hm3a,
+         fperm hm3a,
       fun ks2 m4 hks2L hm4 => ?_⟩
     wp_unfold
     let ptRaw := chacha20_xor keyBs 1#32 nonceBs ctBs
@@ -1092,7 +1094,7 @@ public theorem aeadOpen_wp :
            (Eq (tail8_1.At (ws72 + 64)) ⋆ Eq (expTag.At calc_tag) ⋆
              Eq (tagIn.At tag_in) ⋆ Eq (aadBs.At aad) ⋆ R)) m4 at hm4
          rw [hAtKn, hAtCtTag]
-         exact sep_ac hm4,
+         fperm hm4,
       fun m5 hm5 => ?_⟩
     rw [hkeepEq] at hm5
     let ws88 := ks2 ++ (tail8_1 ++ expTag)
@@ -1109,7 +1111,7 @@ public theorem aeadOpen_wp :
             (le_pow64_of_le64 (by rw [htail8_1L, hexpTagL]; decide)),
           htail8_1L]
       dsimp only [calc_tag]
-      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_64_8]; ac_rfl
+      simp only [BitVec.ofNat_eq_ofNat]; rw [bv_add_64_8]; sep_perm
     step_call
     refine ⟨ws88,
       Eq ((if okBool then ptRaw else List.replicate ptRaw.length 0).At out_ws) ⋆
@@ -1120,7 +1122,7 @@ public theorem aeadOpen_wp :
       by rw [hws88L]; rfl,
       by rw [hsub16, hAtWs88]
          dsimp only [ws72, calc_tag] at hm5 ⊢
-         exact sep_ac hm5,
+         fperm hm5,
       fun m6 hm6 => ?_⟩
     wp_unfold
     rw [hws88L, hptRawL] at hm6
@@ -1146,12 +1148,12 @@ public theorem aeadOpen_wp :
       (Eq (ptOut.At out_ws) ⋆ Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆
         Eq (ctTagBs.At ct_tag) ⋆ R)) m6 at hm6
     have hm6' : ((Eq (ptOut.At out_ws) ⋆ Eq ((List.replicate 88 0).At ws72)) ⋆
-        (Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At ct_tag) ⋆ R)) m6 := sep_ac hm6
+        (Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At ct_tag) ⋆ R)) m6 := by fperm hm6
     rw [← hAtFinal] at hm6'
     have hQ' := hQ m6
     dsimp only at hQ'
     rw [hopenEq] at hQ'
-    exact hQ' (sep_ac hm6')
+    exact hQ' (by fperm hm6')
 
 private theorem chaChaPolyMod_allWf : ∀ fn ∈ chaChaPolyMod.fns, fn.Wf := by
   intro _ h
@@ -1268,7 +1270,7 @@ public theorem poly1305Mac_ct_sound :
     refine ⟨24, region tag_ws 16 ⋆ region (tag_ws + 40#64) 16 ⋆ region key32 32 ⋆
         region msg n ⋆ R,
       by decide, rfl,
-      by rw [hregTag] at hm32; exact sep_ac hm32,
+      by rw [hregTag] at hm32; fperm hm32,
       fun m1 hm1 => ?_⟩
     dsimp only
     ct_step_pure
@@ -1278,7 +1280,7 @@ public theorem poly1305Mac_ct_sound :
     refine ⟨nb, region tag_ws 16 ⋆ region (tag_ws + 40#64) 16 ⋆ region (key32 + 16#64) 16 ⋆
         region (msg + BitVec.ofNat 64 (16 * nb)) rem ⋆ R,
       by omega, rfl,
-      by rw [hregKey, hregMsg] at hm1; exact sep_ac hm1,
+      by rw [hregKey, hregMsg] at hm1; fperm hm1,
       fun m2 hm2 => ?_⟩
     dsimp only
     ct_step_pure
@@ -1305,8 +1307,7 @@ public theorem poly1305Mac_ct_sound :
       intro mj trj hmj htrj
       apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
       try simp only [BitVec.ofNat_eq_ofNat]
-      refine ⟨region (tag_ws + 40#64) 16 ⋆ region msg n ⋆ R,
-        sep_ac hmj,
+      refine ⟨region (tag_ws + 40#64) 16 ⋆ region msg n ⋆ R, by fperm hmj,
         fun m3 hm3 => ?_⟩
       ct_step_pure
       apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
@@ -1314,9 +1315,8 @@ public theorem poly1305Mac_ct_sound :
       refine ⟨40, region tag_ws 16 ⋆ region key32 32 ⋆ region msg n ⋆ R,
         by decide, rfl,
         by have hm3a : (region tag_ws 16 ⋆ (region (tag_ws + 16#64) 24 ⋆
-               region (tag_ws + 40#64) 16) ⋆ region key32 32 ⋆ region msg n ⋆ R) m3 :=
-             sep_ac hm3
-           rw [← hregSt40] at hm3a; exact sep_ac hm3a,
+               region (tag_ws + 40#64) 16) ⋆ region key32 32 ⋆ region msg n ⋆ R) m3 := by fperm hm3
+           rw [← hregSt40] at hm3a; fperm hm3a,
         fun m4 hm4 => ?_⟩
       dsimp only [wpGen, vals, Arg.val]
       have htr : trj ++ [.call "poly1305_finish"] ++
@@ -1332,9 +1332,9 @@ public theorem poly1305Mac_ct_sound :
             region (tag_ws + 40#64) 16) ⋆ region key32 32 ⋆ region msg n ⋆ R) m4 := by
           have hm4s : (region tag_ws 16 ⋆ (region (tag_ws + 16#64) 24 ⋆
               region (tag_ws + 40#64) 16) ⋆ region key32 32 ⋆ region msg n ⋆ R) m4 := by
-            rw [← hregSt40]; exact sep_ac hm4
-          exact sep_ac hm4s
-        rw [← hregTag] at hm4a; exact sep_ac hm4a)
+            rw [← hregSt40]; fperm hm4
+          fperm hm4s
+        rw [← hregTag] at hm4a; fperm hm4a)
     rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     have hmoreEq : (BitVec.ofNat 64 rem != 0#64) = decide (rem ≠ 0) :=
       bv64_bne_zero rem (by omega)
@@ -1349,13 +1349,11 @@ public theorem poly1305Mac_ct_sound :
       refine ⟨rem,
         region (tag_ws + 16#64) 24 ⋆ region msg (16 * nb) ⋆ region (key32 + 16#64) 16 ⋆
           region tag_ws 16 ⋆ region key32 16 ⋆ R,
-        hremPos, by omega, rfl,
-        sep_ac hm2,
+        hremPos, by omega, rfl, by fperm hm2,
         fun m3 hm3 => ?_⟩
       have hm3T : (region (tag_ws + 40#64) 16 ⋆ (region (msg + BitVec.ofNat 64 (16 * nb)) rem ⋆
           region (tag_ws + 16#64) 24 ⋆ region msg (16 * nb) ⋆ region (key32 + 16#64) 16 ⋆
-          region tag_ws 16 ⋆ region key32 16 ⋆ R)) m3 :=
-        sep_ac hm3
+          region tag_ws 16 ⋆ region key32 16 ⋆ R)) m3 := by fperm hm3
       have h16 : 16 ≤ 2 ^ 64 := le_pow64_of_le64 (by decide)
       refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hm3T (off := 0)
         (by dsimp only [Arg.val]; rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero])
@@ -1366,16 +1364,15 @@ public theorem poly1305Mac_ct_sound :
       apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
       try simp only [BitVec.ofNat_eq_ofNat]
       refine ⟨region (msg + BitVec.ofNat 64 (16 * nb)) rem ⋆ region (tag_ws + 40#64) 16 ⋆
-          region msg (16 * nb) ⋆ region (key32 + 16#64) 16 ⋆ region tag_ws 16 ⋆ R,
-        sep_ac hm3,
+          region msg (16 * nb) ⋆ region (key32 + 16#64) 16 ⋆ region tag_ws 16 ⋆ R, by fperm hm3,
         fun m4 hm4 => ?_⟩
       have hm4' : (region tag_ws 16 ⋆ region (tag_ws + 16#64) 24 ⋆ region (tag_ws + 40#64) 16 ⋆
           region key32 32 ⋆ region msg n ⋆ R) m4 := by
         have hm4a : (region tag_ws 16 ⋆ region (tag_ws + 16#64) 24 ⋆
             region (tag_ws + 40#64) 16 ⋆
             (region key32 16 ⋆ region (key32 + 16#64) 16) ⋆
-            (region msg (16 * nb) ⋆ region (msg + BitVec.ofNat 64 (16 * nb)) rem) ⋆ R) m4 :=
-          sep_ac hm4
+            (region msg (16 * nb) ⋆ region (msg + BitVec.ofNat 64 (16 * nb)) rem) ⋆ R) m4 := by
+          fperm hm4
         rw [← hregKey, ← hregMsg] at hm4a; exact hm4a
       refine hfinish m4 _ hm4' ?_
       simp only [nb, rem, eq_true (by exact hremNe : n % 16 ≠ 0),
@@ -1386,8 +1383,8 @@ public theorem poly1305Mac_ct_sound :
         have hm2a : (region tag_ws 16 ⋆ region (tag_ws + 16#64) 24 ⋆
             region (tag_ws + 40#64) 16 ⋆
             (region key32 16 ⋆ region (key32 + 16#64) 16) ⋆
-            (region msg (16 * nb) ⋆ region (msg + BitVec.ofNat 64 (16 * nb)) rem) ⋆ R) m2 :=
-          sep_ac hm2
+            (region msg (16 * nb) ⋆ region (msg + BitVec.ofNat 64 (16 * nb)) rem) ⋆ R) m2 := by
+          fperm hm2
         rw [← hregKey, ← hregMsg] at hm2a; exact hm2a
       refine hfinish m2 _ hm2' ?_
       simp only [show ¬ n % 16 ≠ 0 from hrem0, ↓reduceIte, nb, rem,
@@ -1441,20 +1438,20 @@ public theorem chacha20Xor_ct_sound :
     have h48 : 48 ≤ 2 ^ 64 := le_pow64_of_le64 (by decide)
     have hregKnc : region knc48 48 = (region knc48 44 ⋆ region (knc48 + 44#64) 4) := by
       rw [show (48 : Nat) = 44 + 4 from rfl, region_split h48]
-    have hmK : (region knc48 48 ⋆ (region out n ⋆ region ks64 64 ⋆ region inp n ⋆ R)) m :=
-      sep_ac hm48
+    have hmK : (region knc48 48 ⋆ (region out n ⋆ region ks64 64 ⋆ region inp n ⋆ R)) m := by
+      fperm hm48
     ct_step_pure
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmK (off := 44) rfl (by decide) h48
       fun _ => ?_
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨n, region (knc48 + 44#64) 4 ⋆ R, hnLt, rfl,
-      by rw [hregKnc] at hm48; exact sep_ac hm48,
+      by rw [hregKnc] at hm48; fperm hm48,
       fun m1 hm1 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨64, region out n ⋆ region knc48 44 ⋆ region (knc48 + 44#64) 4 ⋆
-        region inp n ⋆ R, le_pow64_of_le128 (by decide), rfl, sep_ac hm1, fun m2 hm2 => ?_⟩
+        region inp n ⋆ R, le_pow64_of_le128 (by decide), rfl, by fperm hm1, fun m2 hm2 => ?_⟩
     dsimp only [wpGen, vals, Arg.val]
     have htr : tr₀ ++ [.branch true, .load i32 (knc48 + 44#64), .call "chacha20_xor_core"] ++
         chacha20XorCoreLeak out ks64 inp n knc48 ++
@@ -1469,8 +1466,8 @@ public theorem chacha20Xor_ct_sound :
       simpa only [hkT, List.append_assoc, List.cons_append, List.nil_append] using htr]
     exact hQ 1#64 m2 (fun _ => by
       have hm2a : ((region knc48 44 ⋆ region (knc48 + 44#64) 4) ⋆
-          region out n ⋆ region ks64 64 ⋆ region inp n ⋆ R) m2 := sep_ac hm2
-      rw [← hregKnc] at hm2a; exact sep_ac hm2a)
+          region out n ⋆ region ks64 64 ⋆ region inp n ⋆ R) m2 := by fperm hm2
+      rw [← hregKnc] at hm2a; fperm hm2a)
   · have hkNe : kLen ≠ 48 := of_decide_eq_false hkF
     ct_step_pure
     dsimp only [wpGen, vals, Arg.val]
@@ -1552,13 +1549,13 @@ public theorem aeadSeal_ct_sound :
     refine ⟨ptLen,
       region tag_p 16 ⋆ region (ws72 + 64#64) 8 ⋆ region aad aadLen ⋆ R,
       hptLt, rfl,
-      by rw [hregWs] at hm; dsimp only [tag_p, ws72] at hm ⊢; exact sep_ac hm,
+      by rw [hregWs] at hm; dsimp only [tag_p, ws72] at hm ⊢; fperm hm,
       fun m1 hm1 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨region out_ws ptLen ⋆ region tag_p 16 ⋆ region (ws72 + 64#64) 8 ⋆
         region aad aadLen ⋆ region pt ptLen ⋆ R,
-      by rw [hregKn] at hm1; dsimp only [tag_p, ws72] at hm1 ⊢; exact sep_ac hm1,
+      by rw [hregKn] at hm1; dsimp only [tag_p, ws72] at hm1 ⊢; fperm hm1,
       fun m2 hm2 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
@@ -1569,16 +1566,16 @@ public theorem aeadSeal_ct_sound :
            ((region kn44 32 ⋆ region (kn44 + 32#64) 12) ⋆
              region tag_p 16 ⋆ region aad aadLen ⋆ region out_ws ptLen ⋆
              region pt ptLen ⋆ R)) m2 := by
-           dsimp only [tag_p, ws72] at hm2 ⊢; exact sep_ac hm2
+           dsimp only [tag_p, ws72] at hm2 ⊢; fperm hm2
          rw [← hregWs72, ← hregKn] at hm2'
-         dsimp only [tag_p, ws72] at hm2' ⊢; exact sep_ac hm2',
+         dsimp only [tag_p, ws72] at hm2' ⊢; fperm hm2',
       fun m3 hm3 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨72,
       region tag_p 16 ⋆ region out_ws ptLen ⋆ region aad aadLen ⋆
         region kn44 44 ⋆ region pt ptLen ⋆ R, le_pow64_of_le128 (by decide), rfl,
-      by dsimp only [tag_p, ws72] at hm3 ⊢; exact sep_ac hm3, fun m4 hm4 => ?_⟩
+      by dsimp only [tag_p, ws72] at hm3 ⊢; fperm hm3, fun m4 hm4 => ?_⟩
     dsimp only [wpGen, vals, Arg.val]
     have hm4' : (region out_ws (ptLen + 88) ⋆ region kn44 44 ⋆
         region aad aadLen ⋆ region pt ptLen ⋆ R) m4 := by
@@ -1587,9 +1584,9 @@ public theorem aeadSeal_ct_sound :
           region kn44 44 ⋆ region aad aadLen ⋆ region pt ptLen ⋆ R) m4 := by
         have hm4s : (region ws72 72 ⋆ region tag_p 16 ⋆ region out_ws ptLen ⋆
             region aad aadLen ⋆ region kn44 44 ⋆ region pt ptLen ⋆ R) m4 := by
-          dsimp only [tag_p, ws72]; exact sep_ac hm4
-        rw [hregWs72] at hm4s; exact sep_ac hm4s
-      rw [← hregWs] at hm4a; exact sep_ac hm4a
+          dsimp only [tag_p, ws72]; fperm hm4
+        rw [hregWs72] at hm4s; fperm hm4s
+      rw [← hregWs] at hm4a; fperm hm4a
     have htr : tr₀ ++ [.branch false, .call "chacha20_xor_core"] ++
         chacha20XorCoreLeak out_ws ws72 pt ptLen kn44 ++
         [.call "chacha20_block"] ++ chacha20BlockLeak ws72 kn44 (kn44 + 32#64) ++
@@ -1738,7 +1735,7 @@ public theorem aeadOpen_ct_sound :
     refine ⟨region out_ws ctLen ⋆ region (ws72 + 64#64) 8 ⋆ region calc_tag 16 ⋆
         region aad aadLen ⋆ region ct_tag ctLen ⋆ region tag_in 16 ⋆ R,
       by rw [hregWs, hregKn, hregCt] at hm
-         dsimp only [ws72, calc_tag, tag_in] at hm ⊢; exact sep_ac hm,
+         dsimp only [ws72, calc_tag, tag_in] at hm ⊢; fperm hm,
       fun m1 hm1 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
@@ -1749,15 +1746,15 @@ public theorem aeadOpen_ct_sound :
            ((region kn44 32 ⋆ region (kn44 + 32#64) 12) ⋆
              region calc_tag 16 ⋆ region aad aadLen ⋆ region ct_tag ctLen ⋆
              region out_ws ctLen ⋆ region tag_in 16 ⋆ R)) m1 := by
-           dsimp only [ws72, calc_tag, tag_in] at hm1 ⊢; exact sep_ac hm1
+           dsimp only [ws72, calc_tag, tag_in] at hm1 ⊢; fperm hm1
          rw [← hregWs72, ← hregKn] at hm1'
-         dsimp only [ws72, calc_tag, tag_in] at hm1' ⊢; exact sep_ac hm1',
+         dsimp only [ws72, calc_tag, tag_in] at hm1' ⊢; fperm hm1',
       fun m2 hm2 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨region out_ws ctLen ⋆ region ws72 72 ⋆ region aad aadLen ⋆
         region ct_tag ctLen ⋆ region kn44 44 ⋆ R,
-      by dsimp only [ws72, calc_tag, tag_in] at hm2 ⊢; exact sep_ac hm2,
+      by dsimp only [ws72, calc_tag, tag_in] at hm2 ⊢; fperm hm2,
       fun rc m3 hm3 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
@@ -1766,7 +1763,7 @@ public theorem aeadOpen_ct_sound :
         region aad aadLen ⋆ R,
       hctLt, rfl,
       by rw [hregWs72] at hm3
-         dsimp only [ws72, calc_tag, tag_in] at hm3 ⊢; exact sep_ac hm3,
+         dsimp only [ws72, calc_tag, tag_in] at hm3 ⊢; fperm hm3,
       fun m4 hm4 => ?_⟩
     dsimp only
     ct_step_pure
@@ -1779,16 +1776,16 @@ public theorem aeadOpen_ct_sound :
            ((region ws72 64 ⋆ region (ws72 + 64#64) 8 ⋆ region calc_tag 16) ⋆
              (region ct_tag ctLen ⋆ region tag_in 16) ⋆
              region kn44 44 ⋆ region aad aadLen ⋆ R)) m4 := by
-           dsimp only [ws72, calc_tag, tag_in] at hm4 ⊢; exact sep_ac hm4
+           dsimp only [ws72, calc_tag, tag_in] at hm4 ⊢; fperm hm4
          rw [← hregWs88, ← hregCt] at hm4'
-         exact sep_ac hm4',
+         fperm hm4',
       fun m5 hm5 => ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨88,
       region out_ws ctLen ⋆ region ct_tag (ctLen + 16) ⋆
         region kn44 44 ⋆ region aad aadLen ⋆ R, le_pow64_of_le128 (by decide), rfl,
-      by dsimp only [ws72] at hm5 ⊢; exact sep_ac hm5, fun m6 hm6 => ?_⟩
+      by dsimp only [ws72] at hm5 ⊢; fperm hm5, fun m6 hm6 => ?_⟩
     dsimp only [wpGen, vals, Arg.val]
     have hm6' : (region out_ws (ctLen + 88) ⋆ region kn44 44 ⋆
         region aad aadLen ⋆ region ct_tag (ctLen + 16) ⋆ R) m6 := by
@@ -1797,9 +1794,9 @@ public theorem aeadOpen_ct_sound :
           region kn44 44 ⋆ region aad aadLen ⋆ region ct_tag (ctLen + 16) ⋆ R) m6 := by
         have hm6s : (region ws72 88 ⋆ region out_ws ctLen ⋆ region ct_tag (ctLen + 16) ⋆
             region kn44 44 ⋆ region aad aadLen ⋆ R) m6 := by
-          dsimp only [ws72, calc_tag, tag_in]; exact sep_ac hm6
-        rw [hregWs88] at hm6s; exact sep_ac hm6s
-      rw [← hregWs] at hm6a; exact sep_ac hm6a
+          dsimp only [ws72, calc_tag, tag_in]; fperm hm6
+        rw [hregWs88] at hm6s; fperm hm6s
+      rw [← hregWs] at hm6a; fperm hm6a
     have htr : tr₀ ++ [.branch false, .branch false] ++
         [.call "chacha20_block"] ++ chacha20BlockLeak ws72 kn44 (kn44 + 32#64) ++
         [.call "poly1305_aead_mac"] ++
@@ -1905,15 +1902,15 @@ public theorem aeadOpen_functional_and_ct (p : AeadOpenPub)
       ∃ R', (region p.out_ws (p.ctLen + 88) ⋆ region p.kn44 44 ⋆
         region p.aad p.aadLen ⋆ region p.ct_tag (p.ctLen + 16) ⋆ R') m := by
     refine ⟨haadLt, hctMax, hct88Le, R, ?_⟩
-    have hm1 := eq_At_to_region hwsL (sep_ac hm : (Eq (ws0.At p.out_ws) ⋆
+    have hm1 := eq_At_to_region hwsL (by fperm hm : (Eq (ws0.At p.out_ws) ⋆
       (Eq (knBs.At p.kn44) ⋆ Eq (aadBs.At p.aad) ⋆ Eq (ctTagBs.At p.ct_tag) ⋆ R)) m)
-    have hm2 := eq_At_to_region hknL (sep_ac hm1 : (Eq (knBs.At p.kn44) ⋆
+    have hm2 := eq_At_to_region hknL (by fperm hm1 : (Eq (knBs.At p.kn44) ⋆
       (region p.out_ws (p.ctLen + 88) ⋆ Eq (aadBs.At p.aad) ⋆ Eq (ctTagBs.At p.ct_tag) ⋆ R)) m)
-    have hm3 := eq_At_to_region haadL (sep_ac hm2 : (Eq (aadBs.At p.aad) ⋆
+    have hm3 := eq_At_to_region haadL (by fperm hm2 : (Eq (aadBs.At p.aad) ⋆
       (region p.out_ws (p.ctLen + 88) ⋆ region p.kn44 44 ⋆ Eq (ctTagBs.At p.ct_tag) ⋆ R)) m)
-    have hm4 := eq_At_to_region hctTagL (sep_ac hm3 : (Eq (ctTagBs.At p.ct_tag) ⋆
+    have hm4 := eq_At_to_region hctTagL (by fperm hm3 : (Eq (ctTagBs.At p.ct_tag) ⋆
       (region p.out_ws (p.ctLen + 88) ⋆ region p.kn44 44 ⋆ region p.aad p.aadLen ⋆ R)) m)
-    exact sep_ac hm4
+    fperm hm4
   have hct := aeadOpen_isCT p m [] hreg
   have hcomb := Func.wp_and_ct_conj aeadOpenBody_wf hwp (by simpa using hct)
   exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)

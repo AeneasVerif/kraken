@@ -58,28 +58,6 @@ private theorem tablesEndTop_ge776 (A O nNets nIn nOut : Nat) :
   dsimp only [tablesEndTop]
   omega
 
-private theorem bindRep_rw {s0 s : ArCtxState} {g : Aig}
-    {bindArr inNetArr outRefArr : List (BitVec 32)}
-    (hb : BindRep s0 g bindArr inNetArr outRefArr)
-    (h1 : s.n_nets = s0.n_nets) (h2 : s.n_in = s0.n_in)
-    (h3 : s.n_out = s0.n_out) (h4 : s.spec = s0.spec) :
-    BindRep s g bindArr inNetArr outRefArr :=
-  { nets_le := h1 ▸ hb.nets_le,
-    bind_len := h1 ▸ hb.bind_len,
-    bind_bound := h1 ▸ hb.bind_bound,
-    spec_bd := h4 ▸ hb.spec_bd,
-    in_len := h2 ▸ hb.in_len,
-    in_eq := h2 ▸ hb.in_eq,
-    i_even := h4 ▸ hb.i_even,
-    in_ok := fun i hi => by rw [h2] at hi; rw [h1, h4]; exact hb.in_ok i hi,
-    out_len := h3 ▸ hb.out_len,
-    out_eq := h3 ▸ hb.out_eq,
-    out_even := h4 ▸ hb.out_even,
-    out_bounds := by
-      rw [show s.modW = s0.modW by simp only [ArCtxState.modW, h4, h3]]
-      exact hb.out_bounds,
-    out_ok := fun j hj => by rw [h3] at hj; rw [h1, h4]; exact hb.out_ok j hj }
-
 private theorem arena_unpack_sp0 {s0 s : ArCtxState} {top0 : Nat}
     {t : CmTabArrs} {d : CmDynArrs}
     {g_lmask g_tin g_tto : List (BitVec 64)}
@@ -810,8 +788,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
             simp only [hcnt0, polyEvalRange, List.range_zero, List.foldl_nil] at hev0 ⊢
             rwa [show s3.modW = s2.modW by simp only [ArCtxState.modW, hs3_spec, hs3_no]])
           hm3_ar hFail' (fun sG tG dG mG htLenG hdLenG hsG_eq hposG hrsnG hrsptG hTotG hSyG hOkG
-            hSortG hRepG haigG holG hbdG hflG hinG houtG _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-            _ _ _ _ _ _ _ _ _ hmG => by
+            hSortG hRepG holG hbdG hinG houtG hmG => by
             have hpcG : sG.pc.toNat < 2 := by
               rw [show sG.pc = s3.pc by rw [hsG_eq], show s3.pc = s2.pc by rw [hs3_eq],
                   hs2pc.trans hs1pc]; decide
@@ -824,8 +801,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
               hposG hrsnG hrsptG hTotG hSyG hOkG hSortG
               (fun ρ => by rw [← hbdG] at hRepG; exact hRepG ρ)
               hmG hFail' (fun sC tC dC mC htLenC hdLenC hsC_eq hixC hpcC htcC hposC hrsnC hrsptC
-                hTotC hSyC hOkC hSortC hRepC haigC holC hbdC hpaC hflC hinC houtC _ _ _ _ _ _ _
-                hmC => by
+                hTotC hSyC hOkC hSortC hRepC holC hbdC hinC houtC hmC => by
                 have hBindC : BindRep s3 g tC.bindArr tC.inNetArr tC.outRefArr := by
                   rw [hbdC, hinC, houtC]; exact hBindG
                 have holEqC :

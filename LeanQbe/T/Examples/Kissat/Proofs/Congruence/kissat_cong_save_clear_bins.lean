@@ -681,14 +681,17 @@ private theorem scb_mark_bins_emit_wp {Γ : Env} {F_cur : List (List Nat)}
                 rw [hnb_2]
                 exact scb_buf_ok_set2 hl_lt hot_lt hcv_bd hent hnb'_even (by omega) hbuf2_ok
               exact ⟨by rw [hnb_2]; omega, by rw [hnb_2]; omega, oom2, _,
-                by simp only [List.length_set], hbuf3_ok, sep_cast hm3 (by fperm)⟩
+                by simp only [List.length_set], hbuf3_ok, by fperm hm3⟩
             }
           · ftactic => {
           sym =>
             fsteps
             ftactic =>
               rename_i hm3
-              exact ⟨hnb'_le, hnb'_even, 1#64, buf2, rfl, hbuf2_ok, sep_cast hm3 (by fperm)⟩
+              have hoom_idem : ((h.set_num_binary nb_bin2).set_oom oom2).set_oom 1#64 =
+                  (h.set_num_binary nb_bin2).set_oom 1#64 := rfl
+              rw [hoom_idem] at hm3
+              exact ⟨hnb'_le, hnb'_even, 1#64, buf2, rfl, hbuf2_ok, by fperm hm3⟩
             }
         }
       · fsteps

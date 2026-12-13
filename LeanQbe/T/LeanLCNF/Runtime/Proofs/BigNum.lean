@@ -107,62 +107,44 @@ public theorem cert :
   have hIntConv := has_lcnf_int_conv hOwn
   have hIntAddSub := has_lcnf_int_addsub_cmp hOwn
   have hIntMulDiv := has_lcnf_int_muldiv hOwn
-  dsimp only [TableImpl, rtR1Mod, rtR1_fns, Runtime.Spec.BigNum.specs]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, rt_scratch_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, rt_scratch_cap_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_nat_alloc_wp Γ hAlloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_dec_nat_wp Γ hDecCold⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_require_scratch_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_trim_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_copy_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_zero_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_nat_from_limbs_wp Γ hTrim hNatAlloc hCopy⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_int_from_limbs_wp Γ hTrim hNatAlloc hCopy⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_nat_len_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_int_len_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_load_nat_wp Γ hCopy⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_load_int_wp Γ hCopy⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_cmp_fixed_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_cmp_wp Γ hTrim hCmpFixed⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_add_wp Γ hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_add_one_wp Γ hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_sub_wp Γ hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_sub_one_wp Γ hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_mul_wp Γ hZero hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_bitwise_wp Γ hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_shl_wp Γ hZero hCopy hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_shr_wp Γ hCopy hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_nat_pow_wp Γ hNatLen hLoadNat hMul hCopy hNatFromLimbs⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hDivMod hTrim hNatFromLimbs⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_nat_arith_wp Γ hNatLen hReq hLoadNat hAdd hCmp hSub hSubOne hMul hDivMod
-        hNatFromLimbs⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_nat_bits_wp Γ hNatAlloc hReq hTrim hNatFromLimbs hNatLen hLoadNat hBitwise hShl
-        hShr⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_nat_slow_wp Γ hNatPow hNatGcd hNatArith hNatBits⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_int_conv_wp Γ hNatAlloc hDecNat hReq hNatFromLimbs hIntFromLimbs hNatLen hIntLen
-        hLoadInt hAddOne⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_int_addsub_cmp_wp Γ hIntLen hReq hLoadInt hIntFromLimbs hAdd hSub hCmp⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_int_muldiv_wp Γ hIntLen hReq hLoadInt hIntFromLimbs hMul hCmp hCopy hDivMod hTrim
-        hAddOne hSub⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_int_op_wp Γ hIntConv hIntAddSub hIntMulDiv⟩, trivial⟩
+  exact segRow (rt_scratch_wp Γ) <| segRow (rt_scratch_cap_wp Γ) <|
+    segRow (lcnf_nat_alloc_wp Γ hAlloc) <| segRow (bn_dec_nat_wp Γ hDecCold) <|
+    segRow (bn_require_scratch_wp Γ) <| segRow (bn_trim_wp Γ) <|
+    segRow (bn_copy_wp Γ) <| segRow (bn_zero_wp Γ) <|
+    segRow (bn_nat_from_limbs_wp Γ hTrim hNatAlloc hCopy) <|
+    segRow (bn_int_from_limbs_wp Γ hTrim hNatAlloc hCopy) <|
+    segRow (bn_nat_len_wp Γ) <| segRow (bn_int_len_wp Γ) <|
+    segRow (bn_load_nat_wp Γ hCopy) <| segRow (bn_load_int_wp Γ hCopy) <|
+    segRow (bn_cmp_fixed_wp Γ) <| segRow (bn_cmp_wp Γ hTrim hCmpFixed) <|
+    segRow (bn_add_wp Γ hTrim) <| segRow (bn_add_one_wp Γ hTrim) <|
+    segRow (bn_sub_wp Γ hTrim) <| segRow (bn_sub_one_wp Γ hTrim) <|
+    segRow (bn_mul_wp Γ hZero hTrim) <| segRow (bn_bitwise_wp Γ hTrim) <|
+    segRow (bn_shl_wp Γ hZero hCopy hTrim) <| segRow (bn_shr_wp Γ hCopy hTrim) <|
+    segRow (bn_divmod_wp Γ) <|
+    segRow (bn_nat_pow_wp Γ hNatLen hLoadNat hMul hCopy hNatFromLimbs) <|
+    segRow (bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hDivMod hTrim hNatFromLimbs) <|
+    segRow (lcnf_nat_arith_wp Γ hNatLen hReq hLoadNat hAdd hCmp hSub hSubOne hMul hDivMod
+      hNatFromLimbs) <|
+    segRow (lcnf_nat_bits_wp Γ hNatAlloc hReq hTrim hNatFromLimbs hNatLen hLoadNat hBitwise hShl
+      hShr) <|
+    segRow (lcnf_nat_slow_wp Γ hNatPow hNatGcd hNatArith hNatBits) <|
+    segRow (lcnf_int_conv_wp Γ hNatAlloc hDecNat hReq hNatFromLimbs hIntFromLimbs hNatLen hIntLen
+      hLoadInt hAddOne) <|
+    segRow (lcnf_int_addsub_cmp_wp Γ hIntLen hReq hLoadInt hIntFromLimbs hAdd hSub hCmp) <|
+    segRow (lcnf_int_muldiv_wp Γ hIntLen hReq hLoadInt hIntFromLimbs hMul hCmp hCopy hDivMod hTrim
+      hAddOne hSub) <|
+    segRow (lcnf_int_op_wp Γ hIntConv hIntAddSub hIntMulDiv)
 
 /-- Canonical `36`-row environment for `rtR1Mod` (`specs ++ externSpecs`). -/
 public abbrev rtR1Env : Env := Env.ofTable Runtime.Spec.BigNum.allSpecs
 
 /-- `rtR1Env` satisfies all `34` own `BigNum` specification rows. -/
 public theorem rtR1Env_sat : rtR1Env.Sat Runtime.Spec.BigNum.specs :=
-  Env.Sat.ofTable Runtime.Spec.BigNum.allSpecs_nodup (fun _ h => List.mem_append_left _ h)
+  segEnv_sat Runtime.Spec.BigNum.allSpecs_nodup
 
 /-- `rtR1Env` satisfies the `2` R0 extern specification rows. -/
 public theorem rtR1Env_sat_extern : rtR1Env.Sat Runtime.Spec.BigNum.externSpecs :=
-  Env.Sat.ofTable Runtime.Spec.BigNum.allSpecs_nodup (fun _ h => List.mem_append_right _ h)
+  segEnv_sat_extern Runtime.Spec.BigNum.allSpecs_nodup
 
 /-- Every function in `rtR1Mod` is well-formed. -/
 public theorem rtR1Mod_allFns_wf : AllFns Fn.Wf rtR1Mod.fns :=
@@ -171,19 +153,18 @@ public theorem rtR1Mod_allFns_wf : AllFns Fn.Wf rtR1Mod.fns :=
 /-- Table implementation witness for `rtR1Mod` under canonical `rtR1Env`. -/
 public theorem rtR1Mod_tableImpl :
     TableImpl rtR1Env rtR1Mod.fns Runtime.Spec.BigNum.allSpecs :=
-  cert rtR1Env rtR1Env_sat_extern rtR1Env_sat
+  segMod_tableImpl cert Runtime.Spec.BigNum.allSpecs_nodup
 
 /-- Whole-module soundness proof for `rtR1Mod` under canonical `rtR1Env`. -/
 public theorem rtR1Mod_moduleOk : ModuleOk rtR1Env rtR1Mod :=
-  Env.ofTable_moduleOk rtR1_checkAcyclic rtR1Mod_allFns_wf rtR1Mod_tableImpl
+  segMod_moduleOk rtR1_checkAcyclic rtR1Mod_allFns_wf rtR1Mod_tableImpl
 
 /-- Per-function soundness lookup for any function in `rtR1Mod` under `rtR1Env`. -/
 public theorem rtR1Mod_fn_sound {fn : Fn} (hfn : fn ∈ rtR1Mod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hspec : rtR1Env fn.name fn.as fn.rs xs m Q X) :
     Func.wp rtR1Env fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic rtR1_checkAcyclic)
-    rtR1Mod_tableImpl fn hfn xs m Q X hspec
+  segMod_fn_sound rtR1_checkAcyclic rtR1Mod_tableImpl hfn hspec
 
 public theorem rt_scratch_sound :
     ∀ xs m Q X, rtScratchSpec xs m Q X → Func.wp rtR1Env rt_scratch.body xs m Q X :=
@@ -440,34 +421,19 @@ end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 namespace LeanQbe.T.LeanLCNF
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum (
-  ptr_add_nat_bn bv64_and1_eq_zero_of_mod8 bv64_shl3_eq_ofNat bv64_add_mul8_eq bv64_add_shl3_eq
-  align8_of_mul8_add16 array64_split2 array64_split3 array64_join3 replacePrefix_set
-  zeroPrefix_set lcnfObjMem_load_header lcnfObjMem_store_header lcnfObjMem_mpz_eq
-  lcnfObjMem_mpz_elim lcnfObjMem_mpz_intro region_to_cell64_bn region_to_mpz_parts
-  intSmallEnc_sshiftRight1 bv64_ne_of_and1 wp_call_of sep_mpz_swap2 sep_mpz_swap3 sep_pick2_3
-  sep_unpick2_3 lcnfHeap_cons_eq lcnfHeap_mpz_focus lcnfHeap_mpz_restore nat_lor_two_mul_one
-  bv64_shl1_or1 bv64_ofNat_small_enc bv64_ofInt_pos_enc bv64_ofInt_neg_enc
-  natSmallEnc_ushiftRight1 natSmallEnc_and1 limbLenNat_eq_one bv64_sub1_idx natRep_small_of_odd
-  natRep_big_of_even intRep_small_of_odd intRep_big_of_even
-  array64_append
-  sep_cast_ac array64_join2 array64_split4 array64_join4 array64_split_len readLimbsVal
-  readLimbsVal_eq_of_array64 preservesMeta_refl preservesMeta_trans wp_call_ret0
-  limbLenNat_add_one_le limbLenNat_add_le limbLenNat_mul_le limbsVal_msb_nz allFns_of_mem
-  info_lshr1_and1 bv64_mul8_add int_add_same_sign int_add_opp_sign_gt cmpResult64Int
-  cmpResult64Int_of_same_sign
-  natRep_and_one_eq_zero_iff natRep_small_shr1_nat mpzMeta_arrSize_nat bv64_encodeNat
-  bv64_mul8_of_lt
-  rtR1Mod_allFns_wf rtR1Mod_tableImpl rtR1Mod_moduleOk
-  rtR1Mod_fn_sound lcnf_nat_alloc_sound lcnf_nat_slow_sound lcnf_int_op_sound
+  ptr_add_nat_bn bv64_and1_eq_zero_of_mod8 bv64_add_mul8_eq array64_split2 array64_split3
+  array64_join3 zeroPrefix_set lcnfObjMem_mpz_eq region_to_mpz_parts bv64_ofNat_small_enc
+  array64_append array64_split4 array64_join4 allFns_of_mem
+  rtR1Mod_tableImpl rtR1Mod_moduleOk
+  lcnf_nat_alloc_sound lcnf_nat_slow_sound lcnf_int_op_sound
   nv_bn_nat_add_carry nv_bn_nat_mul_2x2 nv_bn_int_add_opp_sign nv_bn_int_ediv_neg
   nv_bn_int_emod_neg)
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
-  nvBnRtBase nvBnWorkCap nvBnRem nvBnScrCap nvBnScr nvBnScrLimbs nvBnHeapBase
+  nvBnRtBase nvBnWorkCap nvBnRem nvBnScrCap nvBnScr nvBnScrLimbs
   nvBnAddrNatA nvBnAddrNatB nvBnAddrIntNegA nvBnAddrIntPosB nvBnRtState
-  nvValNatA nvValNatB nvValIntNegA nvValIntPosB
-  nvBnNatA nvBnNatB nvBnIntNegA nvBnIntPosB nvBnObjs
+  nvValNatA nvValNatB nvBnNatA nvBnNatB nvBnIntNegA nvBnIntPosB nvBnObjs
   nvBnHdrWords nvBnRtBytes nvBnObjBytes nvBnHeapBytes nvBnMem nvBnMem_ok
-  nvBnRtWf nvBnNatA_rep nvBnNatB_rep nvBnIntNegA_rep nvBnIntPosB_rep)
+  nvBnNatA_rep nvBnNatB_rep)
 
 end LeanQbe.T.LeanLCNF

@@ -68,19 +68,8 @@ private theorem blast_hdr_ab_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     (hm : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :
     ∃ F : Mem 64 → Prop, (bvHdrMem hp hdr ⋆ array (t := i32) hdr.atom_base_ptr ab ⋆ F) m ∧
       ((bvHdrMem hp hdr ⋆ array (t := i32) hdr.atom_base_ptr ab ⋆ F) m →
-        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) := by
-  refine ⟨bytes progPtr progBytes ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-      (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-    array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) so ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-      (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-    array64 cfg.aig_ptr aw ⋆ array (t := i32) cfg.ht_ptr ht ⋆
-    array (t := i32) cfg.lits_ptr lp ⋆
-    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun hm' => ?_⟩
-  · rw [hab]; unfold bvBlastMemAt at hm; fperm hm
-  · rw [hab] at hm'; unfold bvBlastMemAt; fperm hm'
+        (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :=
+  ⟨_, by rw [hab]; fperm [bvBlastMemAt] hm, fun hm' => by rw [hab] at hm'; fperm [bvBlastMemAt] hm'⟩
 
 private theorem blast_lits_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     {hdr : BVHdrState} {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -563,8 +552,7 @@ private theorem oc_var_sub_wp {pin : Bool} {Γ : Env}
                            by
                              rw [pk_h_]
                              simpa [hbd1_, list_getD_eq_getElem, ha32_nat] using hset',
-                           hunf_lp _ _
-                             (sep_cast hm_st_ (by rw [Std.ExtHashMap.sep_comm]))⟩
+                           hunf_lp _ _ (by fperm hm_st_)⟩
                · tactic =>
                    rename_i m_st_ pk_ pk_h_ _ hm_st_
                    have hj_eq : j = w := by
@@ -576,8 +564,7 @@ private theorem oc_var_sub_wp {pin : Bool} {Γ : Env}
                    clear hc
                    exact drv0_var_post hoom0 hni_lt hok haig hinv hfit_lits ha_nv hw_var
                      hnd_var rfl hlits1_len hlp_len hagree (hj_eq ▸ hset)
-                     (pk_h_ ▸ hunf_so _ _
-                       (sep_cast hm_st_ (by rw [Std.ExtHashMap.sep_comm]))) hQ)
+                     (pk_h_ ▸ hunf_so _ _ (by fperm hm_st_)) hQ)
 
 private theorem oc_const_sub_wp {pin : Bool} {Γ : Env}
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
@@ -693,8 +680,7 @@ private theorem oc_const_sub_wp {pin : Bool} {Γ : Env}
                            ⟨by c0_grind, hcw_next, by rw [pk_h_]; simp [hlp_len],
                              by rw [pk_h_]; simpa [hbd1_, hsh_eq] using hagree',
                              by rw [pk_h_]; simpa [hbd1_, hsh_eq] using hset',
-                             hunf_lp _ _
-                               (sep_cast hm_st_ (by rw [Std.ExtHashMap.sep_comm]))⟩
+                             hunf_lp _ _ (by fperm hm_st_)⟩
                    · intro J2 hJ2
                      have hpb_ml := mk_progRo hinv.prog_ptr_eq hml
                      obtain ⟨F_mh, hm_mh, hunf_mh⟩ := blast_hdr_only_focus hml
@@ -740,8 +726,7 @@ private theorem oc_const_sub_wp {pin : Bool} {Γ : Env}
                    clear hc
                    exact drv0_const_post hoom0 hni_lt hok haig hinv hfit_lits hconst_bits
                      hnd_const rfl hlits1_len hlp_len hagree (hj_eq ▸ hset)
-                     (pk_h_ ▸ hunf_so _ _
-                       (sep_cast hm_st_ (by rw [Std.ExtHashMap.sep_comm]))) hQ)
+                     (pk_h_ ▸ hunf_so _ _ (by fperm hm_st_)) hQ)
 
 /-! ## 2. `bv_eval_ops_core_wp` -/
 
@@ -1011,7 +996,7 @@ private theorem oc_add_sub_wp {pin : Bool} {Γ : Env}
             simpa [BitVec.cast_cast] using sliceDenotes_cast hw32 hsd
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_ops_core`. -/
-public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
+private theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
     (hLitsAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec)
     (hExtract : Γ.Has "bv_blast_extract" bvBlastExtractSpec)

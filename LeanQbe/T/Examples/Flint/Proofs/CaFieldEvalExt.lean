@@ -562,7 +562,7 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
       refine ⟨by dsimp [ArenaState.bump, ArenaState.clearRetired]; omega, h2,
         by dsimp [ArenaState.bump, ArenaState.clearRetired]; omega, h4, h5⟩
     refine ⟨L, st, ar.clearRetired.bump 184, csZ3, ent.enc, _, hst, hAr184Wf, hPreEv,
-      fun rc1 st1 vnum m7 hrc1 hStep1 => ⟨fun _ hNumC _ hm7 => ?_, fun _ hm7 => ?_⟩⟩
+      fun rc1 st1 vnum m7 hrc1 hStep1 => ⟨fun _ hNumC hm7 => ?_, fun _ hm7 => ?_⟩⟩
     · have hFRSub7 : memSub mFR3 m7 := by
         obtain ⟨_, _, hEq7, hd7, ⟨rfl, _⟩, _⟩ := sep_iff.mp
           (by framecalc using hm7 :
@@ -642,7 +642,7 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
       refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vnum,
         (.ball (RatBall.point ((den3 : Int) : Rat)), .ball (RatBall.point 0)), _, hStep1.1,
         by simpa [hResNeNum] using hPreDiv, fun rc2 st2 vr m10 _ hStep2 =>
-          ⟨fun _ hDivC _ hm10 => ?_, fun _ hm10 => ?_⟩⟩
+          ⟨fun _ hDivC hm10 => ?_, fun _ hm10 => ?_⟩⟩
       · have hF3 := sep_mono (P := FArb st1) (P' := FArb st2)
           (fun _ h => hMonoArb st1 st2 _ hStep2.2 h) (by framecalc using hm10 : (FArb st1 ⋆ _) m10)
         have hm10C := hReArb st2 _ m10 (by framecalc using hF3)
@@ -914,7 +914,7 @@ private theorem ca_eval_ca_from_cached_wp_mpolyQ (Γ : Env)
            acbAt_to_acbReads (by framecalc using hB : (AcbAt st2 denP vden ⋆ _) mB), hB⟩⟩
       refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st2, vnum, vden, _, hStep2.1,
         by simpa [hResNeNum] using hPreDiv, fun rc3 st3 vr m5 _ hStep3 =>
-          ⟨fun _ hDivC _ hm5 => ?_, fun _ hm5 => ?_⟩⟩
+          ⟨fun _ hDivC hm5 => ?_, fun _ hm5 => ?_⟩⟩
       · have hF3 := sep_mono (P := FArb st2) (P' := FArb st3)
           (fun _ h => hMonoArb st2 st3 _ hStep3.2 h) (by framecalc using hm5 : (FArb st2 ⋆ _) m5)
         have hm5C := hReArb st3 _ m5 (by framecalc using hF3)

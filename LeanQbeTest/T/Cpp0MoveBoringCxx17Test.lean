@@ -23,6 +23,7 @@ import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
 meta import Lean.Elab.Command
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -951,6 +952,13 @@ theorem consume_lease_wp (Γ : Env) (X : XPost) (pAudit secret : BitVec 64)
         try contradiction
         framecalc
 
+private theorem bv32_inc2_dec2 (x : BitVec 32) : x + 1#32 + 1#32 - 1#32 - 1#32 = x := by
+  wnf_omega
+
+private theorem bv32_inc2 (x : BitVec 32) : x + 1#32 + 1#32 = x + 2#32 := by wnf_omega
+
+private theorem bv32_inc3 (x : BitVec 32) : x + 1#32 + 1#32 + 1#32 = x + 3#32 := by wnf_omega
+
 private theorem exercise_move_semantics_false_wp (Γ : Env) (X : XPost) (pAudit s1 s2 : BitVec 64)
     (hp : pAudit ≠ 0#64) (aud : MoveAudit) (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (Eq (aud.At pAudit) ⋆ R) m) :
@@ -971,12 +979,7 @@ private theorem exercise_move_semantics_false_wp (Γ : Env) (X : XPost) (pAudit 
         refine ⟨rfl, ?_⟩
         rename_i hmem
         dsimp only at hmem
-        have hcancel : aud.live_handles + 1#32 + 1#32 - 1#32 - 1#32 = aud.live_handles := by
-          bv_omega
-        have hma : aud.move_assigns + 1#32 + 1#32 = aud.move_assigns + 2#32 := by bv_omega
-        have hdtor : aud.dtor_runs + 1#32 + 1#32 = aud.dtor_runs + 2#32 := by bv_omega
-        rw [hcancel, hma, hdtor] at hmem
-        exact hmem
+        rwa [bv32_inc2_dec2, bv32_inc2, bv32_inc2] at hmem
 
 private theorem exercise_move_semantics_true_wp (Γ : Env) (X : XPost) (pAudit s1 s2 : BitVec 64)
     (hp : pAudit ≠ 0#64) (aud : MoveAudit) (R : Mem 64 → Prop) (m : Mem 64)
@@ -1017,14 +1020,7 @@ private theorem exercise_move_semantics_true_wp (Γ : Env) (X : XPost) (pAudit s
               try contradiction
               rw [hrCons]
               refine ⟨rfl, ?_⟩
-              have hcancel :
-                  aud.live_handles + 1#32 + 1#32 - 1#32 - 1#32 = aud.live_handles := by
-                bv_omega
-              have hmc : aud.move_ctors + 1#32 + 1#32 + 1#32 = aud.move_ctors + 3#32 := by bv_omega
-              have hma : aud.move_assigns + 1#32 + 1#32 = aud.move_assigns + 2#32 := by bv_omega
-              have hdtor : aud.dtor_runs + 1#32 + 1#32 = aud.dtor_runs + 2#32 := by bv_omega
-              rw [hcancel, hmc, hma, hdtor] at hm1
-              exact hm1
+              rwa [bv32_inc2_dec2, bv32_inc3, bv32_inc2, bv32_inc2] at hm1
 
 /-- Formal `FrameCalc` WP proof of `exercise_move_semantics` across BOTH `take_early = false` and
 `take_early = true` paths: proves at QBE IR level (`<= std3`) that return-by-move, move

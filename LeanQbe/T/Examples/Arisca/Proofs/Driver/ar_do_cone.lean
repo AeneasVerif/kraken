@@ -242,7 +242,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
                 cone_qMem_eq (s := s2) (s' := s) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s])
                   (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s]) (by rw [hs2_s])
                   (by rw [hs2_s]) (by rw [hs2_s])]
-              exact sep_cast (hfail2_orig ()) (by sep_perm)
+              have hf := hfail2_orig (); fperm hf
             have hValRep2 : ∀ σ, Valid σ →
                 RulesRep s2.modW σ s2 ruleOff ruleN rsM rsL rsH rsPool := fun σ hV => by
               rw [show s2.modW = s.modW by rw [hs2_s]; rfl]

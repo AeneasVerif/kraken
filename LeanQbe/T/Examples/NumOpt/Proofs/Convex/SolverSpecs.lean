@@ -593,6 +593,78 @@ def BwenVsolvConvergeWitness (pb ab wb' : List UInt8) : Prop :=
       bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
       Tier1SolveConverges P (vsolvEffTolBits aws) (vsolvEffMaxIters aws) betaWs
 
+def bwenVsolvParseProbArenaSpec : Spec [i64, i64, i64] [.bool] :=
+  fun (bufPtr, blen, probOutPtr, ()) m Q _ =>
+    ∃ (pBs : List UInt8) (ps0 : BwenProbStruct) (R : Mem 64 → Prop),
+      (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps0 ⋆ R) m ∧
+      blen.toNat = pBs.length ∧ pBs.length < 2 ^ 60 ∧
+      ∀ (ok : Bool) (ps' : BwenProbStruct) (m' : Mem 64),
+        (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m' →
+        (probOutPtr ≠ 0#64 → (blen &&& 7#64) = 0#64 →
+          (∃ pws P, bytes64 pws = pBs ∧ decodeProbWords pws = some P) → ok = true) →
+        (ok = true →
+          probOutPtr ≠ 0#64 ∧
+          ∃ (pws : List (BitVec 64)) (pb : ProbBufs) (Rtail : Mem 64 → Prop),
+            bytes64 pws = pBs ∧
+            ParsedProbLayout bufPtr pws ps' pb ∧
+            (∀ m0, (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0 →
+              (ProbMem probOutPtr ps' pb ⋆ Rtail) m0) ∧
+            (∀ m0, (ProbMem probOutPtr ps' pb ⋆ Rtail) m0 →
+              (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0)) →
+        Q (ok, ()) m'
+
+def bwenVsolvInitStateArenaSpec : Spec [i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, workPtr, wlen, stPtr, ()) m Q _ =>
+    ((probPtr = 0#64 ∨ stPtr = 0#64) → Q (false, ()) m) ∧
+    (probPtr ≠ 0#64 → stPtr ≠ 0#64 →
+      ∃ (ps : BwenProbStruct) (st0 : BwenVsolvStateStruct) (R : Mem 64 → Prop),
+        (BwenProbMem probPtr ps ⋆ BwenVsolvStateMem stPtr st0 ⋆ R) m ∧
+        ∀ (ok : Bool) (st' : BwenVsolvStateStruct) (m' : Mem 64),
+          (BwenProbMem probPtr ps ⋆ BwenVsolvStateMem stPtr st' ⋆ R) m' →
+          ((wlen &&& 7#64) = 0#64 →
+            1 ≤ ps.n.toNat → ps.n.toNat ≤ bwenMaxDim →
+            1 ≤ ps.p.toNat → ps.p.toNat ≤ bwenMaxDim →
+            ps.nGroups.toNat ≤ ps.p.toNat →
+            bwenVsolvWorkBytes ps.n.toNat ps.p.toNat ps.nGroups.toNat ≤ wlen.toNat →
+            ok = true) →
+          (ok = true →
+            (wlen &&& 7#64) = 0#64 ∧
+            1 ≤ ps.n.toNat ∧ ps.n.toNat ≤ bwenMaxDim ∧
+            1 ≤ ps.p.toNat ∧ ps.p.toNat ≤ bwenMaxDim ∧
+            ps.nGroups.toNat ≤ ps.p.toNat ∧
+            bwenVsolvWorkBytes ps.n.toNat ps.p.toNat ps.nGroups.toNat ≤ wlen.toNat ∧
+            VsolvInitLayout workPtr ps st') →
+          Q (ok, ()) m')
+
+def bwenVerifiedSolveArenaSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) m Q _ =>
+    ∃ (pb ab wb : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) m ∧
+      plen.toNat = pb.length ∧ alen.toNat = ab.length ∧ wlen.toNat = wb.length ∧
+      pb.length < 2 ^ 60 ∧ ab.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
+      ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+        wb'.length = wb.length →
+        (rc = 0#64 ∨ rc = 1#64) →
+        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' →
+        (rc = 1#64 → BwenVsolvBytesWitness pb ab wb') →
+        ((∃ ows : List (BitVec 64),
+            bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
+          wb = List.replicate wb.length 0 →
+          workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          BwenVsolvConvergeWitness pb ab wb') →
+        (workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
+          (wlen &&& 7#64) = 0#64 →
+          (plen &&& 7#64) = 0#64 →
+          (alen ≠ 0#64 → (alen &&& 7#64) = 0#64) →
+          ∀ (pws : List (BitVec 64)) (P : UnifiedProb),
+            bytes64 pws = pb → decodeProbWords pws = some P →
+            bwenVsolvWorkBytes P.n P.p P.ng ≤ wb.length →
+            ∃ ows : List (BitVec 64),
+              bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 = BitVec.ofNat 64 P.n) →
+        Q (rc, ()) m'
+
 def bwenVsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) m Q _ =>
     ∃ (pb ab wb : List UInt8) (R : Mem 64 → Prop),
@@ -623,7 +695,7 @@ def bwenVsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] 
               bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 = BitVec.ofNat 64 P.n) →
         Q (rc, ()) m'
 
-/-! ## 3. Canonical Segment Lists, Environment, & Prefix Sharing (`55` Functions) -/
+/-! ## 3. Canonical Segment Lists, Environment, & Prefix Sharing (`58` Functions) -/
 
 def verifiedSolverFns : List Fn :=
   [bwen_vsolv_work_bytes, bwen_vsolv_dot, bwen_vsolv_axpy,
@@ -633,7 +705,8 @@ def verifiedSolverFns : List Fn :=
    bwen_vsolv_update_group_sgl, bwen_vsolv_monotone_block_cycle,
    bwen_vsolv_apply_screen_pins, bwen_vsolv_init_state,
    bwen_vsolv_safeguarded_start, bwen_vsolv_solve_core,
-   bwen_vsolv_solve_and_check_bytes]
+   bwen_vsolv_parse_prob_arena, bwen_vsolv_init_state_arena,
+   bwen_verified_solve_arena, bwen_vsolv_solve_and_check_bytes]
 
 def verifiedSolverSpecs : List SpecEntry :=
   [⟨"bwen_vsolv_work_bytes", [i64, i64, i64], [i64], bwenVsolvWorkBytesSpec, true⟩,
@@ -659,6 +732,12 @@ def verifiedSolverSpecs : List SpecEntry :=
    ⟨"bwen_vsolv_safeguarded_start", [i64, i64, i64], [.bool],
      bwenVsolvSafeguardedStartSpec, true⟩,
    ⟨"bwen_vsolv_solve_core", [i64, i64, i64], [.bool], bwenVsolvSolveCoreSpec, true⟩,
+   ⟨"bwen_vsolv_parse_prob_arena", [i64, i64, i64], [.bool],
+     bwenVsolvParseProbArenaSpec, true⟩,
+   ⟨"bwen_vsolv_init_state_arena", [i64, i64, i64, i64], [.bool],
+     bwenVsolvInitStateArenaSpec, true⟩,
+   ⟨"bwen_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+     bwenVerifiedSolveArenaSpec, true⟩,
    ⟨"bwen_vsolv_solve_and_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      bwenVsolvSolveAndCheckBytesSpec, true⟩]
 
@@ -705,6 +784,14 @@ public theorem bwenVerifiedSolverSpecs_nodup :
 public theorem bwenVerifiedSolverEnv_sat :
     bwenVerifiedSolverEnv.Sat bwenVerifiedSolverSpecs :=
   Env.Sat.ofTable bwenVerifiedSolverSpecs_nodup (fun _ h => h)
+
+public theorem bwenVerifiedSolverEnv_has_verified_solve_arena :
+    bwenVerifiedSolverEnv.Has "bwen_verified_solve_arena"
+      bwenVerifiedSolveArenaSpec :=
+  Env.Sat.has
+    (e := ⟨"bwen_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+      bwenVerifiedSolveArenaSpec, true⟩)
+    bwenVerifiedSolverEnv_sat (by simp [bwenVerifiedSolverSpecs, verifiedSolverSpecs]) (by xfree)
 
 public theorem bwenVerifiedSolverEnv_has_solve_and_check_bytes :
     bwenVerifiedSolverEnv.Has "bwen_vsolv_solve_and_check_bytes"

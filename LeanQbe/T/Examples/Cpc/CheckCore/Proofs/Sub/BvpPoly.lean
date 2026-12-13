@@ -824,28 +824,28 @@ private theorem bv_carve_soa {scr : BitVec 64} {rS swLen cap : Nat} {R : Mem 64 
     region (scr + 1024#64 + BitVec.ofNat 64 (48 * cap)) (swLen - 1024 - 48 * cap) ⋆ TailReg
   have hmergeAll : SUnAll scr cap Rem R (region scr rS ⋆ R) := by
     intro t0' t1' t2' t3' soaAll m' hallL hm'
-    have hA : (array64 (scr + 768#64) [t0', t1', t2', t3'] ⋆ (array64 (scr + 1024#64) soaAll ⋆
-        (region scr 768 ⋆ region (scr + 800#64) 224 ⋆ Rem ⋆ R))) m' := by
-      unfold SAllM at hm'; simp only [bvp_arr64_eq]; framecalc using hm'
-    have hB := sep_mono (fun _ h => array64_to_region_len (n := 4) rfl (by decide) h) hA
-    change (region (scr + 768#64) 32 ⋆ _) m' at hB
-    have hC : (array64 (scr + 1024#64) soaAll ⋆ (region scr 768 ⋆ region (scr + 768#64) 32 ⋆
-        region (scr + 800#64) 224 ⋆ Rem ⋆ R)) m' := by framecalc using hB
-    have hD := sep_mono (fun _ h => array64_to_region_len hallL (by omega) h) hC
-    change (region (scr + 1024#64) (8 * (6 * cap)) ⋆ _) m' at hD
-    rw [show 8 * (6 * cap) = 48 * cap by omega] at hD; dsimp only [Rem] at hD
-    have hE : (((region scr 768 ⋆ region (scr + 768#64) 32) ⋆ region (scr + 800#64) 224) ⋆ (region
-      (scr + 1024#64) (48 * cap) ⋆ region (scr + 1024#64 + BitVec.ofNat 64 (48 * cap)) (swLen - 1024
-      - 48 * cap)) ⋆
-        TailReg ⋆ R) m' := by framecalc using hD
+    have hE : ((((region scr 768 ⋆ region (scr + 768#64) 32) ⋆ region (scr + 800#64) 224) ⋆
+        (region (scr + 1024#64) (48 * cap) ⋆
+         region (scr + 1024#64 + BitVec.ofNat 64 (48 * cap)) (swLen - 1024 - 48 * cap))) ⋆
+        TailReg ⋆ R) m' := by
+      have m1 : ∀ m'', array (t := i64) (scr + 768#64) [t0', t1', t2', t3'] m'' →
+          region (scr + 768#64) 32 m'' := fun _ h => by
+        rw [← bvp_arr64_eq] at h
+        exact array64_to_region_len (n := 4) rfl (by decide) h
+      have m2 : ∀ m'', array (t := i64) (scr + 1024#64) soaAll m'' →
+          region (scr + 1024#64) (48 * cap) m'' := fun _ h => by
+        rw [← bvp_arr64_eq] at h
+        have hr := array64_to_region_len hallL (by omega) h
+        rwa [show 8 * (6 * cap) = 48 * cap by omega] at hr
+      sep_frame [SAllM] hm' using [m1, m2]
+    dsimp only [TailReg] at hE
     rw [region_merge_of_sum rfl (show 768 + 32 = 800 from rfl) (by decide),
-      region_merge_of_sum rfl (show 800 + 224 = 1024 from rfl) (by decide), region_merge_of_sum rfl
-        (show 48 * cap + (swLen - 1024 - 48 * cap) = swLen - 1024 by omega) (by omega)] at hE
-    have hF : (((region scr 1024 ⋆ region (scr + 1024#64) (swLen - 1024)) ⋆ TailReg) ⋆ R) m' :=
-      by framecalc using hE
-    rw [region_merge_of_sum rfl (show 1024 + (swLen - 1024) = swLen by omega) (by omega)] at hF
-    dsimp only [TailReg] at hF
-    rwa [region_merge_of_sum rfl (show swLen + (rS - swLen) = rS by omega) (by omega)] at hF
+      region_merge_of_sum rfl (show 800 + 224 = 1024 from rfl) (by decide),
+      region_merge_of_sum rfl
+        (show 48 * cap + (swLen - 1024 - 48 * cap) = swLen - 1024 by omega) (by omega),
+      region_merge_of_sum rfl (show 1024 + (swLen - 1024) = swLen by omega) (by omega),
+      region_merge_of_sum rfl (show swLen + (rS - swLen) = rS by omega) (by omega)] at hE
+    exact hE
   refine ⟨hfit1, hfit2, t0, t1, t2, t3, soa1, soa2, Rem, hsoa1L, hsoa2L,
     by unfold SPairM; dsimp only [Rem]; framecalc using hm5, ?_, hmergeAll⟩
   intro t0' t1' t2' t3' soa1' soa2' m' hs1' hs2' hm'
@@ -962,8 +962,7 @@ private theorem bvp_wmem_unfold {iPtr cPtr wPtr wLen : BitVec 64} {in0 cert : Li
     (bytes wPtr ws.state.toBytes ⋆ (region scr rS ⋆ CpcRws wPtr wl ws ⋆
       bytes iPtr in0 ⋆ bytes cPtr cert ⋆ F)) m := by
   dsimp only
-  unfold WMem at hm; rw [cpcWork_at_eq] at hm
-  unfold CpcRws; fperm hm
+  unfold WMem at hm; rw [cpcWork_at_eq] at hm; fperm [CpcRws] hm
 private theorem bvp_wmem_fold {iPtr cPtr wPtr wLen : BitVec 64} {in0 cert : List UInt8}
     {p : Prob} {c : Cert} {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (region (wPtr + BitVec.ofNat 64
@@ -1106,8 +1105,7 @@ private theorem wp_soa_acc1 {Γ : Env} {Q : Post [i64]} {X : XPost} {mA : Mem 64
       dsimp [Arg.val] at hcapLt30B; simpa [BitVec.ule, cB] using hcapLt30B
     omega
   obtain ⟨hfit1, hfit2, t0, t1v, t2v, t3v, soa1, soa2, Rem, hs1L, hs2L, hmCarv, hUP, hUA⟩ :=
-    bv_carve_soa hsF hswR hswGe hsw32 hcapEq (m := mA) (R := Rrest) (sep_cast hmUnp
-    (by dsimp only [Rrest]; sep_perm))
+    bv_carve_soa hsF hswR hswGe hsw32 hcapEq (m := mA) (R := Rrest) (by fperm hmUnp)
   have hmTmpM : (array (t := i64) (scr + 768#64) [t0, t1v, t2v, t3v] ⋆ (region scr 768 ⋆
       region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) soa1 ⋆ array (t := i64)
         (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆ Rem ⋆ Rrest)) mA :=

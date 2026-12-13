@@ -1068,7 +1068,9 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                               FullHdr.set_num_binary] at hm4
                             have hm4_u : ColHeap hp h vs R wu1 nb1 fl3 wvec1 wstk1 ws1'
                                 ws2_1 ss' scr m4 := by
-                              unfold ColHeap; fperm hm4
+                              dsimp only [ColHeap, collectHdr, FullHdr.set_wusable,
+                                FullHdr.set_num_binary]
+                              fperm hm4
                             have hm4_cand := col_sep_cand.mp hm4_u
                             clear hm2 hm3_l hm4 hm4_u
                             sym =>

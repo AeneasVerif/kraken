@@ -30,6 +30,7 @@ import LeanQbe.T.Examples.Flint.Proofs.CaFieldMpoly
 import LeanQbe.T.Examples.Flint.Proofs.CaFieldNf
 import LeanQbe.T.Examples.Flint.Proofs.CaFieldOps
 import LeanQbe.T.Examples.Flint.Proofs.CaFieldReg
+import LeanQbe.T.Examples.Flint.Proofs.CaFieldRescale
 import LeanQbe.T.Examples.Flint.Proofs.CaFieldVieta
 import LeanQbe.T.Examples.Flint.Proofs.CaInv
 import LeanQbe.T.Examples.Flint.Proofs.CaMat
@@ -57,16 +58,16 @@ import LeanQbe.T.Logic.FrameCalc
 /-!
 # Closed Segment & Acyclicity Certificate for FLINT / Calcium (`Proofs/CaModule.lean`)
 
-Assembles all `107` FLINT / Calcium C0 FrameCalc WP proofs (`29` `CaField` + `57` `Ca` + `8`
-`CaPoly` + `13` `CaMat`) together with the `488`-function whole-module well-formedness &
+Assembles all `110` FLINT / Calcium C0 FrameCalc WP proofs (`32` `CaField` + `57` `Ca` + `8`
+`CaPoly` + `13` `CaMat`) together with the `491`-function whole-module well-formedness &
 acyclicity proofs:
 * `caTransLaws_of_ref : RealRefSpec → CaTransLaws` (`#assert_std3`)
 * `flintCa_allFns_wf : AllFns Fn.Wf (flintCaField_fns ++ flintCa_fns ++ flintCaPoly_fns ++
-    flintCaMat_fns)` (`107` fns)
+    flintCaMat_fns)` (`110` fns)
 * `flintCaFullSpecs_sigs : flintCaFullSpecs.map SpecEntry.sig = ...` (`rfl`)
 * `flintCaSegCert : CaTransLaws → SegCert CaDeps.caDepsSpecs ... flintCaFullSpecs` (`#assert_std3`,
-  all `107` Calcium functions in exact declaration order verbatim)
-* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`488` fns)
+  all `110` Calcium functions in exact declaration order verbatim)
+* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`491` fns)
 * `flintCalciumModule_checkAcyclicTrie : flintCalciumModule.checkAcyclicTrie = true`
   (`decide +kernel`).
 -/
@@ -172,7 +173,8 @@ theorem flintCa_allFns_wf :
     ca_ctx_field_nf_from_ext_wf, ca_field_var_pos_wf, ca_mpoly_remap_wf,
     ca_mpoly_from_fmpz_poly_var_wf, ca_arg_to_integral_mpoly_wf,
     ca_field_build_ideal_algebraic_wf, ca_collect_exts_desc_wf, ca_ctx_field_mpoly_from_exts_wf,
-    ca_field_build_ideal_vieta_wf, ca_reduce_in_field_wf, ca_lift_to_field_wf, ca_field_join_wf,
+    ca_field_build_ideal_vieta_wf, ca_reduce_in_field_wf, ca_bi_pow_u64_wf,
+    ca_mpoly_homog_scale_wf, ca_mpoly_q_rescale_wf, ca_lift_to_field_wf, ca_field_join_wf,
     ca_eval_fmpz_poly_acb_wf, ca_qqbar_refine_acb_wf, ca_eval_mpoly_from_cached_wf,
     ca_eval_ca_from_cached_wf, ca_field_eval_ext_acb_wf, ca_eval_acb_wf, ca_zero_wf, ca_one_wf,
     ca_set_wf, ca_set_si_wf, ca_set_fmpz_wf, ca_set_fmpq_wf, ca_get_fmpq_wf, ca_get_acb_wf,
@@ -288,91 +290,93 @@ private theorem caFieldTableImpl (Γ : Env)
     has_dep_at hDeps 6 rfl
   have d_br_normalize : Γ.Has "br_normalize" brNormalizeOomSpec :=
     has_dep_at hDeps 9 rfl
-  have d_br_cmp : Γ.Has "br_cmp" CaDeps.brCmpReadsSpec :=
-    has_dep_at hDeps 15 rfl
   have d_fmpz_poly_set : Γ.Has "fmpz_poly_set" CaDeps.fmpzPolySetFromReadsSpec :=
-    has_dep_at hDeps 16 rfl
+    has_dep_at hDeps 15 rfl
   have d_fmpz_poly_equal : Γ.Has "fmpz_poly_equal" CaDeps.fmpzPolyEqualReadsSpec :=
-    has_dep_at hDeps 17 rfl
+    has_dep_at hDeps 16 rfl
   have d_fmpz_poly_derivative : Γ.Has "fmpz_poly_derivative" CaDeps.fmpzPolyDerivCtxSpec :=
-    has_dep_at hDeps 18 rfl
+    has_dep_at hDeps 17 rfl
   have d_fmpq_poly_zero : Γ.Has "fmpq_poly_zero" CaDeps.fmpqPolyZeroSpec :=
-    has_dep_at hDeps 21 rfl
+    has_dep_at hDeps 19 rfl
   have d_fmpq_poly_one : Γ.Has "fmpq_poly_one" CaDeps.fmpqPolyOneSpec :=
-    has_dep_at hDeps 22 rfl
+    has_dep_at hDeps 20 rfl
   have d_fmpq_poly_equal : Γ.Has "fmpq_poly_equal" CaDeps.fmpqPolyEqualReadsSpec :=
-    has_dep_at hDeps 23 rfl
+    has_dep_at hDeps 21 rfl
   have d_fmpq_poly_set : Γ.Has "fmpq_poly_set" CaDeps.fmpqPolySetReadsSpec :=
-    has_dep_at hDeps 24 rfl
+    has_dep_at hDeps 22 rfl
   have d_fmpq_poly_make_monic : Γ.Has "fmpq_poly_make_monic" CaDeps.fmpqPolyMakeMonicRawSpec :=
-    has_dep_at hDeps 25 rfl
+    has_dep_at hDeps 23 rfl
   have d_fmpq_poly_rem : Γ.Has "fmpq_poly_rem" CaDeps.fmpqPolyRemSpec :=
-    has_dep_at hDeps 30 rfl
+    has_dep_at hDeps 28 rfl
   have d_fmpz_mpoly_fit_length : Γ.Has "fmpz_mpoly_fit_length" CaDeps.fmpzMpolyFitLengthSpec :=
-    has_dep_at hDeps 34 rfl
+    has_dep_at hDeps 32 rfl
   have d_fmpz_mpoly_one : Γ.Has "fmpz_mpoly_one" CaDeps.fmpzMpolyOneSpec :=
-    has_dep_at hDeps 35 rfl
+    has_dep_at hDeps 33 rfl
   have d_fmpz_mpoly_is_one : Γ.Has "fmpz_mpoly_is_one" CaDeps.fmpzMpolyIsOneReadsSpec :=
-    has_dep_at hDeps 37 rfl
+    has_dep_at hDeps 35 rfl
   have d_fmpz_mpoly_equal : Γ.Has "fmpz_mpoly_equal" CaDeps.fmpzMpolyEqualReadsSpec :=
-    has_dep_at hDeps 38 rfl
+    has_dep_at hDeps 36 rfl
   have d_fmpz_mpoly_sort_combine :
       Γ.Has "fmpz_mpoly_sort_combine" CaDeps.fmpzMpolySortCombineSpec :=
-    has_dep_at hDeps 39 rfl
+    has_dep_at hDeps 37 rfl
   have d_fmpz_mpoly_add : Γ.Has "fmpz_mpoly_add" CaDeps.fmpzMpolyAddSpec :=
-    has_dep_at hDeps 41 rfl
+    has_dep_at hDeps 39 rfl
   have d_fmpz_mpoly_sub : Γ.Has "fmpz_mpoly_sub" CaDeps.fmpzMpolySubSpec :=
-    has_dep_at hDeps 42 rfl
+    has_dep_at hDeps 40 rfl
   have d_fmpz_mpoly_mul_term : Γ.Has "fmpz_mpoly_mul_term" CaDeps.fmpzMpolyMulTermSpec :=
-    has_dep_at hDeps 44 rfl
+    has_dep_at hDeps 42 rfl
   have d_fmpz_mpoly_divrem_ideal_monic :
       Γ.Has "fmpz_mpoly_divrem_ideal_monic" CaDeps.fmpzMpolyDivremIdealSpec :=
-    has_dep_at hDeps 45 rfl
+    has_dep_at hDeps 43 rfl
   have d_fmpz_mpoly_q_set : Γ.Has "fmpz_mpoly_q_set" CaDeps.fmpzMpolyQSetReadsSpec :=
-    has_dep_at hDeps 46 rfl
+    has_dep_at hDeps 44 rfl
   have d_fmpz_mpoly_q_canonicalise :
       Γ.Has "fmpz_mpoly_q_canonicalise" CaDeps.fmpzMpolyQCanonSpec :=
-    has_dep_at hDeps 47 rfl
+    has_dep_at hDeps 45 rfl
   have d_mag_zero : Γ.Has "mag_zero" magZeroSpec :=
-    has_dep_at hDeps 53 rfl
+    has_dep_at hDeps 51 rfl
   have d_arb_zero : Γ.Has "arb_zero" arbZeroSpec :=
-    has_dep_at hDeps 54 rfl
+    has_dep_at hDeps 52 rfl
   have d_arb_set_fmpz : Γ.Has "arb_set_fmpz" CaDeps.arbSetFmpzSpec :=
-    has_dep_at hDeps 57 rfl
+    has_dep_at hDeps 55 rfl
   have d_arb_const_pi : Γ.Has "arb_const_pi" CaDeps.arbConstPiSpec :=
-    has_dep_at hDeps 64 rfl
+    has_dep_at hDeps 62 rfl
   have d_arb_const_log2 : Γ.Has "arb_const_log2" CaDeps.arbConstLog2Spec :=
-    has_dep_at hDeps 65 rfl
+    has_dep_at hDeps 63 rfl
   have d_acb_zero : Γ.Has "acb_zero" CaDeps.acbZeroSpec :=
-    has_dep_at hDeps 70 rfl
+    has_dep_at hDeps 67 rfl
   have d_acb_indeterminate : Γ.Has "acb_indeterminate" CaDeps.acbIndetSpec :=
-    has_dep_at hDeps 73 rfl
+    has_dep_at hDeps 70 rfl
   have d_acb_set : Γ.Has "acb_set" CaDeps.acbSetReadsSpec :=
-    has_dep_at hDeps 74 rfl
+    has_dep_at hDeps 71 rfl
   have d_acb_set_fmpq : Γ.Has "acb_set_fmpq" CaDeps.acbSetFmpqCtxSpec :=
-    has_dep_at hDeps 75 rfl
+    has_dep_at hDeps 72 rfl
   have d_acb_contains_zero : Γ.Has "acb_contains_zero" CaDeps.acbContainsZeroSpec :=
-    has_dep_at hDeps 76 rfl
+    has_dep_at hDeps 73 rfl
   have d_acb_overlaps : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec :=
-    has_dep_at hDeps 77 rfl
+    has_dep_at hDeps 74 rfl
+  have d_acb_is_real : Γ.Has "acb_is_real" CaDeps.acbIsRealSpec :=
+    has_dep_at hDeps 75 rfl
   have d_acb_add : Γ.Has "acb_add" CaDeps.acbAddSpec :=
-    has_dep_at hDeps 80 rfl
+    has_dep_at hDeps 77 rfl
   have d_acb_sub : Γ.Has "acb_sub" CaDeps.acbSubSpec :=
-    has_dep_at hDeps 81 rfl
+    has_dep_at hDeps 78 rfl
   have d_acb_mul : Γ.Has "acb_mul" CaDeps.acbMulSpec :=
-    has_dep_at hDeps 82 rfl
+    has_dep_at hDeps 79 rfl
   have d_acb_mul_arb : Γ.Has "acb_mul_arb" CaDeps.acbMulArbCtxSpec :=
-    has_dep_at hDeps 83 rfl
+    has_dep_at hDeps 80 rfl
   have d_acb_div : Γ.Has "acb_div" CaDeps.acbDivSpec :=
-    has_dep_at hDeps 84 rfl
+    has_dep_at hDeps 81 rfl
   have d_acb_pow_ui : Γ.Has "acb_pow_ui" CaDeps.acbPowUiCtxSpec :=
-    has_dep_at hDeps 85 rfl
+    has_dep_at hDeps 82 rfl
   have d_acb_sqrt : Γ.Has "acb_sqrt" CaDeps.acbSqrtSpec :=
-    has_dep_at hDeps 86 rfl
+    has_dep_at hDeps 83 rfl
   have d_acb_exp : Γ.Has "acb_exp" CaDeps.acbExpSpec :=
-    has_dep_at hDeps 87 rfl
+    has_dep_at hDeps 84 rfl
   have d_acb_log : Γ.Has "acb_log" CaDeps.acbLogSpec :=
-    has_dep_at hDeps 88 rfl
+    has_dep_at hDeps 85 rfl
+  have d_qqbar_equal : Γ.Has "qqbar_equal" CaDeps.qqbarEqualCtxSpec :=
+    has_dep_at hDeps 87 rfl
   have c_ca_field_arena_alloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec :=
     has_own_at hFld 0 rfl
   have c_ca_init : Γ.Has "ca_init" caInitFullSpec :=
@@ -401,28 +405,34 @@ private theorem caFieldTableImpl (Γ : Env)
   have c_ca_ctx_field_mpoly_from_exts :
       Γ.Has "ca_ctx_field_mpoly_from_exts" caCtxFieldMpolyFromExtsFullSpec :=
     has_own_at hFld 18 rfl
-  have c_ca_eval_fmpz_poly_acb : Γ.Has "ca_eval_fmpz_poly_acb" caEvalFmpzPolyAcbFullSpec :=
+  have c_ca_bi_pow_u64 : Γ.Has "ca_bi_pow_u64" caBiPowU64FullSpec :=
+    has_own_at hFld 21 rfl
+  have c_ca_mpoly_homog_scale : Γ.Has "ca_mpoly_homog_scale" caMpolyHomogScaleFullSpec :=
+    has_own_at hFld 22 rfl
+  have c_ca_mpoly_q_rescale : Γ.Has "ca_mpoly_q_rescale" caMpolyQRescaleFullSpec :=
     has_own_at hFld 23 rfl
+  have c_ca_eval_fmpz_poly_acb : Γ.Has "ca_eval_fmpz_poly_acb" caEvalFmpzPolyAcbFullSpec :=
+    has_own_at hFld 26 rfl
   have c_ca_qqbar_refine_acb : Γ.Has "ca_qqbar_refine_acb" caQqbarRefineAcbFullSpec :=
-    has_own_at hFld 24 rfl
+    has_own_at hFld 27 rfl
   have c_ca_eval_mpoly_from_cached :
       Γ.Has "ca_eval_mpoly_from_cached" caEvalMpolyFromCachedFullSpec :=
-    has_own_at hFld 25 rfl
+    has_own_at hFld 28 rfl
   have c_ca_eval_ca_from_cached : Γ.Has "ca_eval_ca_from_cached" caEvalCaFromCachedFullSpec :=
-    has_own_at hFld 26 rfl
+    has_own_at hFld 29 rfl
   have c_ca_field_eval_ext_acb : Γ.Has "ca_field_eval_ext_acb" caFieldEvalExtAcbFullSpec :=
-    has_own_at hFld 27 rfl
+    has_own_at hFld 30 rfl
   simp only [TableImpl, flintCaField_fns, flintCaFieldFullSpecs]
   exact ⟨
     ⟨⟨rfl, rfl, rfl⟩, ca_field_arena_alloc_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_copy_struct_wp Γ c_ca_init d_fmpq_poly_set d_fmpz_mpoly_q_set⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_structural_equal_wp Γ d_br_cmp d_fmpq_poly_equal d_fmpz_mpoly_equal⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_structural_equal_wp Γ d_bi_cmp d_fmpq_poly_equal d_fmpz_mpoly_equal⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_ctx_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_ctx_set_option_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_ext_copy_qqbar_wp Γ d_fmpz_poly_set d_acb_set⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_ctx_ext_find_or_add_const_wp Γ d_acb_indeterminate⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_ctx_ext_find_or_add_qqbar_wp Γ d_fmpz_poly_equal d_acb_overlaps
+    ⟨⟨rfl, rfl, rfl⟩, ca_ctx_ext_find_or_add_qqbar_wp Γ d_fmpz_poly_equal d_qqbar_equal
       c_ca_ext_copy_qqbar d_acb_set⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_ctx_ext_find_or_add_unary_wp Γ c_ca_structural_equal c_ca_init
       c_ca_copy_struct d_acb_indeterminate⟩,
@@ -445,15 +455,19 @@ private theorem caFieldTableImpl (Γ : Env)
       d_fmpz_mpoly_one d_fmpz_mpoly_mul_term d_fmpz_mpoly_add⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_reduce_in_field_wp Γ d_fmpq_poly_rem d_br_normalize
       d_fmpz_mpoly_divrem_ideal_monic d_fmpz_mpoly_q_canonicalise⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_bi_pow_u64_wp Γ d_bi_mul⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_mpoly_homog_scale_wp Γ c_ca_bi_pow_u64 d_bi_mul⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_mpoly_q_rescale_wp Γ d_bi_cmp c_ca_mpoly_homog_scale⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_lift_to_field_wp Γ c_ca_copy_struct c_ca_field_arena_alloc c_ca_init
       d_fmpq_poly_zero d_fmpq_poly_one d_fmpz_mpoly_one d_fmpz_mpoly_fit_length c_ca_field_var_pos
-      c_ca_mpoly_from_fmpz_poly_var d_fmpz_mpoly_q_canonicalise c_ca_mpoly_remap⟩,
+      c_ca_mpoly_from_fmpz_poly_var c_ca_mpoly_q_rescale d_fmpz_mpoly_q_canonicalise
+      c_ca_mpoly_remap⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_field_join_wp Γ c_ca_field_arena_alloc c_ca_ctx_field_mpoly_from_exts⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_eval_fmpz_poly_acb_wp Γ d_acb_zero c_ca_field_arena_alloc d_arb_set_fmpz
       d_arb_zero d_acb_mul d_acb_add d_acb_set⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_qqbar_refine_acb_wp Γ c_ca_field_arena_alloc d_fmpz_poly_derivative
       d_acb_set d_mag_zero c_ca_eval_fmpz_poly_acb d_acb_contains_zero d_acb_div d_acb_sub
-      d_acb_overlaps⟩,
+      d_acb_overlaps d_acb_is_real⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_eval_mpoly_from_cached_wp Γ d_acb_zero c_ca_field_arena_alloc
       d_arb_set_fmpz d_arb_zero d_acb_mul_arb d_acb_pow_ui d_acb_mul d_acb_add d_acb_set⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_eval_ca_from_cached_wp Γ d_acb_indeterminate d_acb_set_fmpq
@@ -496,75 +510,75 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     has_dep_at hDeps 13 rfl
   have d_br_div : Γ.Has "br_div" CaDeps.brDivOomSpec :=
     has_dep_at hDeps 14 rfl
-  have d_fmpz_poly_cyclotomic : Γ.Has "fmpz_poly_cyclotomic" CaDeps.fmpzPolyCycCtxSpec :=
-    has_dep_at hDeps 19 rfl
   have d_fmpq_poly_neg : Γ.Has "fmpq_poly_neg" CaDeps.fmpqPolyNegSpec :=
-    has_dep_at hDeps 26 rfl
+    has_dep_at hDeps 24 rfl
   have d_fmpq_poly_add : Γ.Has "fmpq_poly_add" CaDeps.fmpqPolyAddSpec :=
-    has_dep_at hDeps 27 rfl
+    has_dep_at hDeps 25 rfl
   have d_fmpq_poly_sub : Γ.Has "fmpq_poly_sub" CaDeps.fmpqPolySubSpec :=
-    has_dep_at hDeps 28 rfl
+    has_dep_at hDeps 26 rfl
   have d_fmpq_poly_mul : Γ.Has "fmpq_poly_mul" CaDeps.fmpqPolyMulSpec :=
-    has_dep_at hDeps 29 rfl
+    has_dep_at hDeps 27 rfl
   have d_fmpq_poly_invmod : Γ.Has "fmpq_poly_invmod" CaDeps.fmpqPolyInvmodSpec :=
-    has_dep_at hDeps 31 rfl
+    has_dep_at hDeps 29 rfl
   have d_fmpz_mpoly_fit_length : Γ.Has "fmpz_mpoly_fit_length" CaDeps.fmpzMpolyFitLengthSpec :=
-    has_dep_at hDeps 34 rfl
+    has_dep_at hDeps 32 rfl
   have d_fmpz_mpoly_one : Γ.Has "fmpz_mpoly_one" CaDeps.fmpzMpolyOneSpec :=
-    has_dep_at hDeps 35 rfl
+    has_dep_at hDeps 33 rfl
   have d_fmpz_mpoly_is_one : Γ.Has "fmpz_mpoly_is_one" CaDeps.fmpzMpolyIsOneReadsSpec :=
-    has_dep_at hDeps 37 rfl
+    has_dep_at hDeps 35 rfl
   have d_fmpz_mpoly_neg : Γ.Has "fmpz_mpoly_neg" CaDeps.fmpzMpolyNegSpec :=
-    has_dep_at hDeps 40 rfl
+    has_dep_at hDeps 38 rfl
   have d_fmpz_mpoly_q_add : Γ.Has "fmpz_mpoly_q_add" CaDeps.fmpzMpolyQAddSpec :=
-    has_dep_at hDeps 48 rfl
+    has_dep_at hDeps 46 rfl
   have d_fmpz_mpoly_q_sub : Γ.Has "fmpz_mpoly_q_sub" CaDeps.fmpzMpolyQSubSpec :=
-    has_dep_at hDeps 49 rfl
+    has_dep_at hDeps 47 rfl
   have d_fmpz_mpoly_q_mul : Γ.Has "fmpz_mpoly_q_mul" CaDeps.fmpzMpolyQMulSpec :=
-    has_dep_at hDeps 50 rfl
+    has_dep_at hDeps 48 rfl
   have d_fmpz_mpoly_q_inv : Γ.Has "fmpz_mpoly_q_inv" CaDeps.fmpzMpolyQInvSpec :=
-    has_dep_at hDeps 51 rfl
+    has_dep_at hDeps 49 rfl
   have d_arb_zero : Γ.Has "arb_zero" arbZeroSpec :=
-    has_dep_at hDeps 54 rfl
+    has_dep_at hDeps 52 rfl
   have d_arb_one : Γ.Has "arb_one" arbOneSpec :=
-    has_dep_at hDeps 55 rfl
+    has_dep_at hDeps 53 rfl
   have d_arb_set_fmpz : Γ.Has "arb_set_fmpz" CaDeps.arbSetFmpzSpec :=
-    has_dep_at hDeps 57 rfl
+    has_dep_at hDeps 55 rfl
   have d_arb_abs : Γ.Has "arb_abs" CaDeps.arbAbsSpec :=
-    has_dep_at hDeps 58 rfl
+    has_dep_at hDeps 56 rfl
   have d_arb_is_zero : Γ.Has "arb_is_zero" CaDeps.arbIsZeroSpec :=
-    has_dep_at hDeps 59 rfl
+    has_dep_at hDeps 57 rfl
+  have d_arb_is_positive : Γ.Has "arb_is_positive" CaDeps.arbIsPositiveSpec :=
+    has_dep_at hDeps 58 rfl
   have d_arb_lt : Γ.Has "arb_lt" CaDeps.arbLtSpec :=
-    has_dep_at hDeps 60 rfl
+    has_dep_at hDeps 59 rfl
   have d_arb_mul_si : Γ.Has "arb_mul_si" CaDeps.arbMulSiSpec :=
-    has_dep_at hDeps 61 rfl
-  have d_arb_div_si : Γ.Has "arb_div_si" CaDeps.arbDivSiSpec :=
-    has_dep_at hDeps 62 rfl
+    has_dep_at hDeps 60 rfl
   have d_arb_sqrt : Γ.Has "arb_sqrt" CaDeps.arbSqrtSpec :=
-    has_dep_at hDeps 63 rfl
+    has_dep_at hDeps 61 rfl
   have d_arb_const_pi : Γ.Has "arb_const_pi" CaDeps.arbConstPiSpec :=
-    has_dep_at hDeps 64 rfl
-  have d_arb_sin_cos : Γ.Has "arb_sin_cos" CaDeps.arbSinCosCtxSpec :=
-    has_dep_at hDeps 66 rfl
+    has_dep_at hDeps 62 rfl
   have d_arb_sub : Γ.Has "arb_sub" CaDeps.arbSubSpec :=
-    has_dep_at hDeps 67 rfl
+    has_dep_at hDeps 64 rfl
   have d_arb_div : Γ.Has "arb_div" CaDeps.arbDivSpec :=
-    has_dep_at hDeps 68 rfl
+    has_dep_at hDeps 65 rfl
   have d_arb_get_unique_fmpz : Γ.Has "arb_get_unique_fmpz" CaDeps.arbGetUniqueFmpzCtxSpec :=
-    has_dep_at hDeps 69 rfl
+    has_dep_at hDeps 66 rfl
   have d_acb_onei : Γ.Has "acb_onei" CaDeps.acbOneiSpec :=
-    has_dep_at hDeps 72 rfl
+    has_dep_at hDeps 69 rfl
   have d_acb_contains_zero : Γ.Has "acb_contains_zero" CaDeps.acbContainsZeroSpec :=
-    has_dep_at hDeps 76 rfl
+    has_dep_at hDeps 73 rfl
   have d_acb_overlaps : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec :=
-    has_dep_at hDeps 77 rfl
+    has_dep_at hDeps 74 rfl
   have d_acb_is_real : Γ.Has "acb_is_real" CaDeps.acbIsRealSpec :=
-    has_dep_at hDeps 78 rfl
+    has_dep_at hDeps 75 rfl
   have d_acb_neg : Γ.Has "acb_neg" CaDeps.acbNegExactSpec :=
-    has_dep_at hDeps 79 rfl
+    has_dep_at hDeps 76 rfl
   have d_acb_sqrt : Γ.Has "acb_sqrt" CaDeps.acbSqrtSpec :=
-    has_dep_at hDeps 86 rfl
+    has_dep_at hDeps 83 rfl
   have d_acb_log : Γ.Has "acb_log" CaDeps.acbLogSpec :=
+    has_dep_at hDeps 85 rfl
+  have d_qqbar_init : Γ.Has "qqbar_init" CaDeps.qqbarInitHdrSpec :=
+    has_dep_at hDeps 86 rfl
+  have d_qqbar_root_of_unity : Γ.Has "qqbar_root_of_unity" CaDeps.qqbarRootOfUnityCtxSpec :=
     has_dep_at hDeps 88 rfl
   have c_ca_field_arena_alloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec :=
     has_own_at hFld 0 rfl
@@ -590,11 +604,11 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
   have c_ca_reduce_in_field : Γ.Has "ca_reduce_in_field" caReduceInFieldFullSpec :=
     has_own_at hFld 20 rfl
   have c_ca_lift_to_field : Γ.Has "ca_lift_to_field" caLiftToFieldFullSpec :=
-    has_own_at hFld 21 rfl
+    has_own_at hFld 24 rfl
   have c_ca_field_join : Γ.Has "ca_field_join" caFieldJoinFullSpec :=
-    has_own_at hFld 22 rfl
+    has_own_at hFld 25 rfl
   have c_ca_eval_acb : Γ.Has "ca_eval_acb" caEvalAcbFullSpec :=
-    has_own_at hFld 28 rfl
+    has_own_at hFld 31 rfl
   have c_ca_zero : Γ.Has "ca_zero" caZeroFullSpec :=
     has_own_at hCa 0 rfl
   have c_ca_one : Γ.Has "ca_one" caOneFullSpec :=
@@ -603,6 +617,8 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     has_own_at hCa 3 rfl
   have c_ca_set_fmpz : Γ.Has "ca_set_fmpz" caSetFmpzFullSpec :=
     has_own_at hCa 4 rfl
+  have c_ca_set_fmpq : Γ.Has "ca_set_fmpq" caSetFmpqFullSpec :=
+    has_own_at hCa 5 rfl
   have c_ca_set_ext_gen : Γ.Has "ca_set_ext_gen" caSetExtGenFullSpec :=
     has_own_at hCa 8 rfl
   have c_ca_set_qqbar : Γ.Has "ca_set_qqbar" caSetQqbarFullSpec :=
@@ -728,8 +744,9 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     ⟨⟨rfl, rfl, rfl⟩, ca_pow_ui_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_copy_struct c_ca_mul
       c_ca_sqr⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_pow_si_wp Γ c_ca_field_arena_alloc c_ca_pow_ui c_ca_inv⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_conj_ext_gen_wp Γ c_ca_field_arena_alloc d_bi_cmp d_acb_is_real
-      d_arb_is_zero c_ca_set_ext_gen c_ca_eval_acb c_ca_neg c_ca_inv⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_conj_ext_gen_wp Γ c_ca_field_arena_alloc d_bi_cmp d_bi_neg d_br_normalize
+      d_acb_is_real d_acb_neg d_arb_is_zero d_arb_is_positive c_ca_set_fmpq c_ca_set_ext_gen
+      c_ca_set_qqbar c_ca_eval_acb c_ca_neg c_ca_sub c_ca_inv⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_eval_mpoly_ca_wp Γ c_ca_field_arena_alloc c_ca_zero c_ca_set_fmpz
       c_ca_copy_struct c_ca_add c_ca_mul c_ca_pow_ui⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_conj_wp Γ c_ca_field_arena_alloc c_ca_zero c_ca_copy_struct c_ca_set_fmpz
@@ -742,7 +759,7 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
       d_bi_cmp d_bi_mul⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_br_sqrt_exact_wp Γ d_bi_is_neg c_ca_field_arena_alloc c_ca_bi_isqrt_exact⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_squarefree_int_wp Γ c_ca_field_arena_alloc d_bi_neg d_arb_set_fmpz
-      d_arb_sqrt d_arb_zero c_ca_set_qqbar⟩,
+      d_arb_sqrt d_arb_is_positive d_arb_zero c_ca_set_qqbar⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_pos_int_wp Γ c_ca_field_arena_alloc c_ca_bi_isqrt_exact
       c_ca_set_fmpz c_ca_one d_bi_cmp d_bi_from_i64 d_bi_divmod d_bi_mul c_ca_sqrt_squarefree_int
       c_ca_mul⟩,
@@ -753,19 +770,20 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
       d_acb_neg d_acb_overlaps c_ca_neg⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_denest_nf_wp Γ d_bi_cmp d_bi_neg d_bi_is_neg c_ca_field_arena_alloc
       d_br_normalize d_br_from_i64 d_br_add d_br_sub d_br_mul d_br_div c_ca_br_sqrt_exact
-      c_ca_sqrt_rat c_ca_i c_ca_mul c_ca_sub c_ca_add c_ca_certify_sqrt_sign⟩,
+      c_ca_sqrt_rat c_ca_i c_ca_mul c_ca_sub c_ca_add c_ca_certify_sqrt_sign
+      d_arb_is_positive d_acb_neg c_ca_copy_struct⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_sqrt_wp Γ c_ca_init c_ca_sqrt_rat c_ca_sqrt_denest_nf
       c_ca_field_arena_alloc c_ca_mul c_ca_div c_ca_set_ext_gen c_ca_certify_sqrt_sign
       c_ca_copy_struct c_ca_one d_bi_cmp c_ca_set_fmpz d_fmpz_mpoly_is_one d_fmpz_mpoly_one
-      c_ca_ctx_ext_find_or_add_unary⟩,
+      c_ca_ctx_ext_find_or_add_unary c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_abs_wp Γ c_ca_field_arena_alloc c_ca_abs2 c_ca_sqrt⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_root_of_unity_wp Γ hTrans c_ca_one c_ca_set_si c_ca_field_arena_alloc
       c_ca_i c_ca_copy_struct c_ca_neg c_ca_sqrt c_ca_mul c_ca_mul_si c_ca_add_si c_ca_div_si
-      c_ca_div c_ca_add d_fmpz_poly_cyclotomic d_arb_const_pi d_arb_mul_si d_arb_div_si
-      d_arb_sin_cos c_ca_set_qqbar⟩,
+      c_ca_div c_ca_add d_qqbar_init d_qqbar_root_of_unity c_ca_set_qqbar⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_exp_single_wp Γ hTrans c_ca_init c_ca_one c_ca_field_arena_alloc c_ca_i
       c_ca_pi c_ca_mul c_ca_div c_ca_root_of_unity c_ca_set_ext_gen d_bi_cmp c_ca_set_si
-      c_ca_pow_si c_ca_ctx_ext_find_or_add_unary⟩,
+      c_ca_pow_si c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field c_ca_copy_struct
+      c_ca_ctx_ext_find_or_add_unary⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_exp_wp Γ hTrans c_ca_init c_ca_one c_ca_field_arena_alloc
       d_fmpz_mpoly_fit_length c_ca_reduce_in_field c_ca_exp_single c_ca_mul c_ca_copy_struct⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_cos_wp Γ hTrans c_ca_field_arena_alloc c_ca_i c_ca_mul c_ca_exp c_ca_inv
@@ -778,20 +796,24 @@ private theorem caOnlyTableImpl (hTrans : CaTransLaws) (Γ : Env)
     ⟨⟨rfl, rfl, rfl⟩, ca_log_wp Γ hTrans c_ca_init c_ca_zero c_ca_field_arena_alloc d_bi_is_neg
       d_bi_neg d_bi_cmp d_fmpz_mpoly_is_one c_ca_log_add_pos_int c_ca_i c_ca_pi c_ca_mul
       c_ca_mul_si c_ca_div_si c_ca_add c_ca_sub c_ca_neg c_ca_set_fmpz c_ca_copy_struct
-      c_ca_eval_acb d_acb_log d_arb_sub d_arb_const_pi d_arb_mul_si d_arb_div
+      c_ca_ctx_field_mpoly_from_exts c_ca_lift_to_field c_ca_eval_acb d_acb_contains_zero
+      d_acb_log d_arb_sub d_arb_const_pi d_arb_mul_si d_arb_div
       d_arb_get_unique_fmpz c_ca_ctx_ext_find_or_add_unary c_ca_set_ext_gen⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_atan_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_i c_ca_mul c_ca_add
       c_ca_sub c_ca_div c_ca_log c_ca_mul_si⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_atanh_wp Γ c_ca_field_arena_alloc c_ca_one c_ca_add c_ca_sub c_ca_div
       c_ca_log c_ca_div_si⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_ext_is_i_wp Γ d_bi_cmp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_ext_is_i_wp Γ d_bi_cmp d_arb_is_positive⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_check_log_lincomb_zero_cand_wp Γ hTrans c_ca_field_arena_alloc c_ca_init
       c_ca_one c_ca_set_si c_ca_copy_struct c_ca_pow_si c_ca_mul c_ca_ext_is_i d_bi_cmp
-      d_fmpz_mpoly_one d_arb_one c_ca_eval_acb d_arb_abs d_arb_lt⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_simplify_logs_is_zero_wp Γ c_ca_field_arena_alloc c_ca_i c_ca_mul
+      d_fmpz_mpoly_is_one d_fmpz_mpoly_one d_arb_one c_ca_eval_acb d_acb_contains_zero
+      d_arb_abs d_arb_lt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_simplify_logs_is_zero_wp Γ c_ca_field_arena_alloc c_ca_init
+      d_fmpz_mpoly_is_one d_fmpz_mpoly_one c_ca_eval_acb d_acb_contains_zero c_ca_i c_ca_mul
       c_ca_check_log_lincomb_zero_cand⟩,
-    ⟨⟨rfl, rfl, rfl⟩, ca_check_is_zero_wp Γ c_ca_field_arena_alloc c_ca_copy_struct
-      c_ca_reduce_in_field c_ca_eval_acb d_acb_contains_zero c_ca_simplify_logs_is_zero⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ca_check_is_zero_wp Γ c_ca_field_arena_alloc c_ca_init d_fmpz_mpoly_is_one
+      d_fmpz_mpoly_one c_ca_copy_struct c_ca_reduce_in_field c_ca_eval_acb d_acb_contains_zero
+      c_ca_simplify_logs_is_zero⟩,
     ⟨⟨rfl, rfl, rfl⟩, ca_check_equal_wp Γ c_ca_field_arena_alloc c_ca_sub c_ca_check_is_zero⟩,
     trivial⟩
 
@@ -850,23 +872,23 @@ private theorem caMatTableImpl (Γ : Env)
   have d_br_normalize : Γ.Has "br_normalize" brNormalizeOomSpec :=
     has_dep_at hDeps 9 rfl
   have d_fmpq_mat_det : Γ.Has "fmpq_mat_det" CaDeps.fmpqMatDetCtxSpec :=
-    has_dep_at hDeps 32 rfl
+    has_dep_at hDeps 30 rfl
   have d_fmpq_mat_charpoly : Γ.Has "fmpq_mat_charpoly" CaDeps.fmpqMatCharpolyCtxSpec :=
-    has_dep_at hDeps 33 rfl
+    has_dep_at hDeps 31 rfl
   have d_fmpz_mpoly_fit_length : Γ.Has "fmpz_mpoly_fit_length" CaDeps.fmpzMpolyFitLengthSpec :=
-    has_dep_at hDeps 34 rfl
+    has_dep_at hDeps 32 rfl
   have d_fmpz_mpoly_q_canonicalise :
       Γ.Has "fmpz_mpoly_q_canonicalise" CaDeps.fmpzMpolyQCanonSpec :=
-    has_dep_at hDeps 47 rfl
+    has_dep_at hDeps 45 rfl
   have d_qqbar_init : Γ.Has "qqbar_init" CaDeps.qqbarInitHdrSpec :=
-    has_dep_at hDeps 89 rfl
+    has_dep_at hDeps 86 rfl
   have d_qqbar_root_of_unity : Γ.Has "qqbar_root_of_unity" CaDeps.qqbarRootOfUnityCtxSpec :=
-    has_dep_at hDeps 90 rfl
+    has_dep_at hDeps 88 rfl
   have d_qqbar_roots_fmpq_poly_real_cert :
       Γ.Has "qqbar_roots_fmpq_poly_real_cert" CaDeps.qqbarRootsRealCertCtxSpec :=
-    has_dep_at hDeps 91 rfl
+    has_dep_at hDeps 89 rfl
   have d_qqbar_roots_fmpq_poly : Γ.Has "qqbar_roots_fmpq_poly" CaDeps.qqbarRootsFmpqPolyCtxSpec :=
-    has_dep_at hDeps 92 rfl
+    has_dep_at hDeps 90 rfl
   have c_ca_field_arena_alloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec :=
     has_own_at hFld 0 rfl
   have c_ca_init : Γ.Has "ca_init" caInitFullSpec :=
@@ -951,7 +973,7 @@ private theorem flintCaOnlyFullSpecs_sigs :
 private theorem flintCaPolyFullSpecs_sigs :
     flintCaPolyFullSpecs.map SpecEntry.sig = flintCaPoly_fns.map Fn.sig := rfl
 
-/-- Reusable `Γ`-parametric segment certificate for all `107` FLINT / Calcium C0 functions
+/-- Reusable `Γ`-parametric segment certificate for all `110` FLINT / Calcium C0 functions
 (`CaField ++ Ca ++ CaPoly ++ CaMat`) in exact declaration order verbatim (`<= std3`, `0`
 `sorry`). -/
 theorem flintCaSegCert (hTrans : CaTransLaws) :

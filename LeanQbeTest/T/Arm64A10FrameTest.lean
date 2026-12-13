@@ -11,6 +11,8 @@ import Kraken.AArch64.Parser
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.Encode
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -178,7 +180,8 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
   have hsplit : region (Arm64.get s1 .SP + 32#64) 16 =
       (region (Arm64.get s1 .SP + 32#64) 8 ⋆ region (Arm64.get s1 .SP + 40#64) 8) := by
     have hs := region_split (a := Arm64.get s1 .SP + 32#64) (n1 := 8) (n2 := 8) (by decide)
-    have ha : Arm64.get s1 .SP + 32#64 + 8#64 = Arm64.get s1 .SP + 40#64 := by bv_omega
+    have ha : Arm64.get s1 .SP + 32#64 + 8#64 = Arm64.get s1 .SP + 40#64 := by
+      rw [BitVec.add_assoc]; rfl
     rwa [ha] at hs
   have hm1' : (region (Arm64.get s1 .SP + BitVec.ofNat 64 (8 * (armFusedSlotBase 3 + 0))) 8 ⋆
       (region (Arm64.get s1 .SP + 40#64) 8 ⋆
@@ -187,7 +190,7 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
         armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R) s1.dmem := hm1
     rw [hsplit] at h0
     change (region (Arm64.get s1 .SP + 32#64) 8 ⋆ _) s1.dmem
-    exact sep_cast h0 (by ac_rfl)
+    fperm h0
   have hc2 := hc.append.2
   refine armSlotStAt_spec (savedLen := 3) (i := 0) (r := .reg .X0) hns0 hsp1Al hm1'
     hc2.append.1 fun s2 hm2 hfr2 => ?_
@@ -202,7 +205,7 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
         armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R)) s2.dmem := by
     change (region (Arm64.get s2 .SP + 40#64) 8 ⋆ _) s2.dmem
     change (cell64 (Arm64.get s2 .SP + 32#64) _ ⋆ _) s2.dmem at hm2
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
   have hc3 := hc2.append.2
   refine armSlotStAt_spec (savedLen := 3) (i := 1) (r := .reg .X1) hns1 (hsp2 ▸ hsp1Al) hm2'
     hc3.append.1 fun s3 hm3 hfr3 => ?_
@@ -214,7 +217,7 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
         armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R)) s3.dmem := by
     change (cell64 (Arm64.get s3 .SP + 32#64) _ ⋆ _) s3.dmem
     change (cell64 (Arm64.get s3 .SP + 40#64) _ ⋆ _) s3.dmem at hm3
-    exact sep_cast hm3 (by ac_rfl)
+    fperm hm3
   have hc4 := hc3.append.2
   refine armSlotLdAt_spec (savedLen := 3) (i := 0) (rd := .reg .X2)
     (v := Arm64.get s (.reg .X0)) hns2 (hsp3 ▸ hsp2 ▸ hsp1Al) hm3'
@@ -228,7 +231,7 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
     rw [hd4, hsp4]
     change (cell64 (Arm64.get s3 .SP + 40#64) _ ⋆ _) s3.dmem
     change (cell64 (Arm64.get s3 .SP + 32#64) _ ⋆ _) s3.dmem at hm3'
-    exact sep_cast hm3' (by ac_rfl)
+    fperm hm3'
   have hc5 := hc4.append.2
   refine armSlotLdAt_spec (savedLen := 3) (i := 1) (rd := .reg .X3)
     (v := Arm64.get s (.reg .X1)) hns3 (hsp4 ▸ hsp3 ▸ hsp2 ▸ hsp1Al) hm4
@@ -245,28 +248,19 @@ theorem armEnterFnFused_slot_roundtrip {h : Host} {k : Nat} {s : MachineData} {r
     have hm4' : (cell64 (Arm64.get s5 .SP + 40#64) (Arm64.get s (.reg .X1)) ⋆
         (cell64 (Arm64.get s5 .SP + 32#64) (Arm64.get s (.reg .X0)) ⋆
           armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R)) s5.dmem := by
-      rw [hd5, hsp5]
-      exact hm4
-    have h1 : (cell64 (Arm64.get s5 .SP + 32#64) (Arm64.get s (.reg .X0)) ⋆
-        (cell64 (Arm64.get s5 .SP + 40#64) (Arm64.get s (.reg .X1)) ⋆
-          (armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R))) s5.dmem :=
-      sep_cast hm4' (by ac_rfl)
-    have h2 : (region (Arm64.get s5 .SP + 32#64) 8 ⋆
-        (region (Arm64.get s5 .SP + 40#64) 8 ⋆
-          (armCsFrameFused (Arm64.get s .SP) ra 2 (rs.map (Arm64.get s)) ⋆ R))) s5.dmem :=
-      sep_mono (fun _ => cell64_region)
-        (sep_mono_r (fun _ => sep_mono (fun _ => cell64_region)) h1)
-    have hsplit5 : region (Arm64.get s5 .SP + 32#64) 16 =
-        (region (Arm64.get s5 .SP + 32#64) 8 ⋆ region (Arm64.get s5 .SP + 40#64) 8) := by
-      rw [hsp5_1]; exact hsplit
+      rw [hd5, hsp5]; exact hm4
     have hsp_cancel : Arm64.get s5 .SP + BitVec.ofNat 64 (armFrameSize 5) = Arm64.get s .SP := by
       have h1' : Arm64.get s1 .SP = Arm64.get s .SP - BitVec.ofNat 64 (armFrameSize 5) := hsp1
       rw [hsp5_1, h1', BitVec.sub_add_cancel]
     show (region (Arm64.get s5 .SP + 32#64) 16 ⋆
       armCsFrameFused (Arm64.get s5 .SP + BitVec.ofNat 64 (armFrameSize 5))
         ra 2 (rs.map (Arm64.get s)) ⋆ R) s5.dmem
-    rw [hsp_cancel, hsplit5]
-    exact sep_cast h2 (by ac_rfl)
+    rw [hsp_cancel, show region (Arm64.get s5 .SP + 32#64) 16 =
+      (region (Arm64.get s5 .SP + 32#64) 8 ⋆ region (Arm64.get s5 .SP + 40#64) 8) by
+        rw [hsp5_1]; exact hsplit]
+    sep_frame hm4'
+    intro m' hm'
+    exact Std.ExtHashMap.sep_mono (fun _ => cell64_region) (fun _ => cell64_region) (by fperm hm')
   refine armLeaveFnFused_spec (nslots := 2) (saved := rs) (s₀ := s) hnd hsub hsp5Al
     (by decide) hm5 hc5.append.2 fun s6 ⟨hsp6, hra6, hcs6, _⟩ hfr6 => ?_
   have hx2_6 : armMach.getGpr s6 (.reg .X2) = armMach.getGpr s (.reg .X0) :=

@@ -420,10 +420,18 @@ theorem focusSubRight (L : SetLens ι σ) (s : σ) (sub : List ι)
     Ws.At L.toStateLens s =
       Ws.sepRight (sub.map (fun i => L.pred i (L.get s i))) (Ws.Rest L.toStateLens s sub) :=
   Ws.focusSubRight L.toStateLens s sub hsub hnd
+theorem unfocus1_same (L : SetLens ι σ) (s : σ) {i : ι} (hi : i ∈ L.tags) :
+    (L.pred i (L.get s i) ⋆ Ws.Rest L.toStateLens s [i]) = Ws.At L.toStateLens s :=
+  (focus1 L s hi).symm
 theorem unfocus1_set (L : SetLens ι σ) (s : σ) {i : ι} (hi : i ∈ L.tags) (v : L.Val i) :
     (L.pred i v ⋆ Ws.Rest L.toStateLens s [i]) = Ws.At L.toStateLens (L.set s i v) := by
   rw [pred_eq_atom L (L.get_set_self s i v).symm]
   exact Ws.unfocus1 L.toStateLens hi (agreeOutside_set1 L s i v)
+theorem unfocus2_same (L : SetLens ι σ) (s : σ) {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hij : i ≠ j) :
+    (L.pred i (L.get s i) ⋆ (L.pred j (L.get s j) ⋆ Ws.Rest L.toStateLens s [i, j])) =
+      Ws.At L.toStateLens s :=
+  (focus2 L s hi hj hij).symm
 theorem unfocus2_set (L : SetLens ι σ) (s : σ) {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
     (hij : i ≠ j) (vi : L.Val i) (vj : L.Val j) :
     (L.pred i vi ⋆ (L.pred j vj ⋆ Ws.Rest L.toStateLens s [i, j])) =
@@ -432,11 +440,23 @@ theorem unfocus2_set (L : SetLens ι σ) (s : σ) {i j : ι} (hi : i ∈ L.tags)
       (by rw [L.get_set_ne _ j i vj hij, L.get_set_self]),
     pred_eq_atom L (L.get_set_self (L.set s i vi) j vj).symm]
   exact Ws.unfocus2 L.toStateLens hi hj hij (agreeOutside_set2 L s i j vi vj)
+theorem unfocus2_set_left (L : SetLens ι σ) (s : σ) {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hij : i ≠ j) (vi : L.Val i) :
+    (L.pred i vi ⋆ (L.pred j (L.get s j) ⋆ Ws.Rest L.toStateLens s [i, j])) =
+      Ws.At L.toStateLens (L.set s i vi) := by
+  rw [pred_eq_atom L (L.get_set_self s i vi).symm,
+    pred_eq_atom L (L.get_set_ne s i j vi hij.symm).symm]
+  exact Ws.unfocus2 _ hi hj hij (AgreeOutside.mono (by simp) (agreeOutside_set1 L s i vi))
 theorem unfocus2_set_right (L : SetLens ι σ) (s : σ) {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
     (hij : i ≠ j) (vj : L.Val j) : (L.pred i (L.get s i) ⋆ (L.pred j vj ⋆
       Ws.Rest L.toStateLens s [i, j])) = Ws.At L.toStateLens (L.set s j vj) := by
   rw [pred_eq_atom L (L.get_set_ne s j i vj hij).symm, pred_eq_atom L (L.get_set_self s j vj).symm]
   exact Ws.unfocus2 _ hi hj hij (AgreeOutside.mono (by simp) (agreeOutside_set1 L s j vj))
+theorem unfocus3_same (L : SetLens ι σ) (s : σ) {i j k : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hk : k ∈ L.tags) (hij : i ≠ j) (hik : i ≠ k) (hjk : j ≠ k) :
+    (L.pred i (L.get s i) ⋆ (L.pred j (L.get s j) ⋆ (L.pred k (L.get s k) ⋆
+      Ws.Rest L.toStateLens s [i, j, k]))) = Ws.At L.toStateLens s :=
+  (focus3 L s hi hj hk hij hik hjk).symm
 theorem unfocus3_set (L : SetLens ι σ) (s : σ) {i j k : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
     (hk : k ∈ L.tags) (hij : i ≠ j) (hik : i ≠ k) (hjk : j ≠ k)
     (vi : L.Val i) (vj : L.Val j) (vk : L.Val k) :

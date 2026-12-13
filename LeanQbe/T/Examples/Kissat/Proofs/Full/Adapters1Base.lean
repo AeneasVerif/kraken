@@ -55,11 +55,11 @@ private theorem cell8_self_disjoint_false {a : BitVec 64} {b0 b1 : BitVec 8}
     (h : (cell (t := i8) a b0 ⋆ cell (t := i8) a b1 ⋆ R) m) : False := by
   rw [sep_assoc] at h
   have h01 : b0 = b1 := Option.some.inj ((loadVal_cell (t := i8) (by decide) h).symm.trans
-    (loadVal_cell (t := i8) (by decide) (sep_cast h (by fperm) :
+    (loadVal_cell (t := i8) (by decide) (by fperm h :
       (cell (t := i8) a b1 ⋆ (cell (t := i8) a b0 ⋆ R)) m)))
   obtain ⟨_, hs⟩ := store_cell (t := i8) (b0 + 1#8) (by decide) h
   have hs' : (cell (t := i8) a b1 ⋆ (cell (t := i8) a (b0 + 1#8) ⋆ R))
-      (storeMem m i8 a (b0 + 1#8)) := sep_cast hs (by fperm)
+      (storeMem m i8 a (b0 + 1#8)) := by fperm hs
   have heq : b0 + 1#8 = b1 := Option.some.inj
     ((loadVal_cell (t := i8) (by decide) hs).symm.trans (loadVal_cell (t := i8) (by decide) hs'))
   subst h01; have := congrArg BitVec.toNat heq; have hb := b0.isLt
@@ -68,9 +68,9 @@ private theorem cell8_self_disjoint_false {a : BitVec 64} {b0 b1 : BitVec 8}
 private theorem cell64_self_disjoint_false {a v0 v1 : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 a v0 ⋆ cell64 a v1 ⋆ R) m) : False := by
   rw [sep_assoc] at h; obtain ⟨_, h0⟩ := store_cell64 0#64 h
-  have h1 : (cell64 a v1 ⋆ (cell64 a 0#64 ⋆ R)) (storeMem m i64 a 0#64) := sep_cast h0 (by fperm)
+  have h1 : (cell64 a v1 ⋆ (cell64 a 0#64 ⋆ R)) (storeMem m i64 a 0#64) := by fperm h0
   obtain ⟨_, h2⟩ := store_cell64 1#64 h
-  have h3 : (cell64 a v1 ⋆ (cell64 a 1#64 ⋆ R)) (storeMem m i64 a 1#64) := sep_cast h2 (by fperm)
+  have h3 : (cell64 a v1 ⋆ (cell64 a 1#64 ⋆ R)) (storeMem m i64 a 1#64) := by fperm h2
   exact absurd ((Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 h0))).symm.trans
     (Option.some.inj ((loadVal_cell64 h3).symm.trans (loadVal_cell64 h2)))) (by decide)
 
@@ -91,7 +91,7 @@ private theorem cell64_eq_bytes_take_cell8 {a v : BitVec 64} {d : Nat} (hd : d <
     Eq (((bs.drop d).drop 1).At (a + BitVec.ofNat 64 d + 1#64)), ?_⟩
   funext m; apply propext; have hc : cell64 a v = Eq (bs.At a) := rfl
   rw [hc, hsp1, hsp2, h1, at_singleton_eq_cell8]
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  exact ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 private theorem hdr_at_cell8 {h : FullHdr} {hp : BitVec 64} :
     ∃ (b : BitVec 8) (R0 : Mem 64 → Prop), Eq (h.At hp) = (cell (t := i8) hp b ⋆ R0) := by
@@ -109,7 +109,7 @@ public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
     (hm : (Eq (h.At hp) ⋆ array64 a xs ⋆ R) m) : xs.length < 2 ^ 61 := by
   have hle : xs.length ≤ 2 ^ 61 := by
     by_cases h1 : xs.length ≤ 2 ^ 61; · exact h1
-    exfalso; have h2 : (array64 a xs ⋆ (Eq (h.At hp) ⋆ R)) m := sep_cast hm (by fperm)
+    exfalso; have h2 : (array64 a xs ⋆ (Eq (h.At hp) ⋆ R)) m := by fperm hm
     rw [array64_focus a xs (i := 0) (by omega)] at h2
     simp only [List.take_zero, array64_nil, emp_sep, Nat.mul_zero, Nat.zero_add,
       BitVec.add_zero] at h2
@@ -119,8 +119,8 @@ public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
     exact cell64_self_disjoint_false (show (cell64 a xs[0] ⋆
       cell64 a ((xs.drop 1)[2 ^ 61 - 1]'hd) ⋆ (Eq (h.At hp) ⋆
         array64 (a + 8) ((xs.drop 1).take (2 ^ 61 - 1)) ⋆
-        array64 (a + 8) ((xs.drop 1).drop (2 ^ 61 - 1 + 1)) ⋆ R)) m from
-      sep_cast h2 (by fperm))
+        array64 (a + 8) ((xs.drop 1).drop (2 ^ 61 - 1 + 1)) ⋆ R)) m by
+      fperm h2)
   rcases Nat.eq_or_lt_of_le hle with heq | hlt
   · exfalso; let off := (hp - a).toNat; let i := off / 8; let d := off % 8
     have hi : i < xs.length := heq ▸ Nat.div_lt_of_lt_mul (hp - a).isLt
@@ -138,8 +138,8 @@ public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
     rw [haddr] at hcell; rw [hhdr, hcell] at h2
     exact cell8_self_disjoint_false (show (cell (t := i8) hp b0 ⋆ cell (t := i8) hp b1 ⋆
       (R0 ⋆ R1 ⋆ array64 a (xs.take i) ⋆
-        array64 (a + BitVec.ofNat 64 (8 * i) + 8) (xs.drop (i + 1)) ⋆ R)) m from
-      sep_cast h2 (by fperm))
+        array64 (a + BitVec.ofNat 64 (8 * i) + 8) (xs.drop (i + 1)) ⋆ R)) m by
+      fperm h2)
   · exact hlt
 
 /-! ## 2. `Reduce` / `Deduce` ↔ `Dense` Pure Invariant Equivalences -/

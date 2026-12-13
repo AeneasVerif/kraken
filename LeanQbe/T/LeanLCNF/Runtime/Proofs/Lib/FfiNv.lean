@@ -134,21 +134,6 @@ private theorem bytesN8_replicate_zero (k : Nat) :
       rw [hrep, show 8 + 8 * k = 8 * (k + 1) by omega]
     rw [List.replicate_succ, bytesN, List.flatMap_cons, ← bytesN, ih, hz, hsum]
 
-private def ffiBytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
-  | [] => emp
-  | bs :: bss => bytes a bs ⋆ ffiBytesSeq (a + BitVec.ofNat 64 bs.length) bss
-
-private theorem ffiBytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
-    (hfit : bss.flatten.length ≤ 2 ^ 64) {m : Mem 64}
-    (h : bytes a bss.flatten m) : ffiBytesSeq a bss m := by
-  induction bss generalizing a m with
-  | nil => rw [List.flatten_nil] at h; exact FC.bytes_len0 a [] rfl m h
-  | cons bs bss ih =>
-    rw [List.flatten_cons, bytes_append a bs _ (by simpa using hfit)] at h
-    have hfit' : bss.flatten.length ≤ 2 ^ 64 := by
-      simp only [List.flatten_cons, List.length_append] at hfit; omega
-    exact sep_mono_r (fun _ => ih _ hfit') h
-
 @[local framecalc] private theorem fc_lcnfHeap_nil : lcnfHeap [] = emp := rfl
 
 @[local framecalc] private theorem fc_lcnfHeap_cons (o : LcnfObj) (os : List LcnfObj) :
@@ -158,18 +143,6 @@ private theorem ffiBytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
     (x : UInt8) (h : n ≤ m) :
     bytes a ((List.replicate m x).take n) = bytes a (List.replicate n x) := by
   rw [List.take_replicate, Nat.min_eq_left h]
-
-private theorem nvFfiSmallPools_emp (n : Nat) :
-    smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) n = emp := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    have heq : (List.replicate rtNumClasses 0#64).getD n 0#64 = 0#64 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_replicate]
-      split <;> rfl
-    have hslot : smallPoolSlot n 0#64 [] = emp := by
-      funext m; unfold smallPoolSlot; split <;> simp [smallFreeList]
-    simp only [smallPoolsAt, ih, heq, hslot, sep_emp]
 
 private theorem nvFfi_array64_zero_eq {a : BitVec 64} {n : Nat} (hle : 8 * n ≤ 2 ^ 64) :
     array64 a (List.replicate n (0#64 : BitVec 64)) = bytes a (List.replicate (8 * n) 0) := by
@@ -191,7 +164,7 @@ public theorem nvFfiMem_ok :
       bytes nvFfiScr (List.replicate 256 0) ⋆
       cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
       cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)) nvFfiMem := by
-  have hm1 := ffiBytesSeq_of_bytes nvFfiBase _ (by
+  have hm1 := bytesSeq_of_bytes nvFfiBase _ (by
     simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
       List.length_replicate, bytesN_length, nvFfiHdrWords, List.length_cons, List.length_nil,
       nvFfiRem]; decide)
@@ -203,7 +176,7 @@ public theorem nvFfiMem_ok :
          bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap],
          List.replicate 64 0, List.replicate nvFfiRem 0, List.replicate 256 0].flatten
         nvFfiMem)
-  dsimp only [ffiBytesSeq] at hm1
+  dsimp only [bytesSeq] at hm1
   have hhl : (bytesN 8 (nvFfiHdrWords nvFfiHdr)).length = 136 := by
     rw [bytesN_length]; decide
   have hml : (bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap]).length = 16 := by
@@ -215,7 +188,7 @@ public theorem nvFfiMem_ok :
   rw [show nvFfiRtSt.rem = 256 from by decide,
     show nvFfiScrLimbs.length = nvFfiScrCap from List.length_replicate]
   dsimp only [nvFfiRtSt]
-  rw [nvFfiSmallPools_emp, hlg, show nvFfiHdr.s_work = nvFfiBase + 33688#64 from rfl,
+  rw [initSmallPools_emp rtNumClasses, hlg, show nvFfiHdr.s_work = nvFfiBase + 33688#64 from rfl,
     show nvFfiHdr.s_cur = nvFfiBase + 33752#64 from rfl]
   dsimp only [rtGlobalsOff, rtExtraSlots, rtGlobalSlots, rtNumClasses,
     nvFfiScrCap, nvFfiWorkCap, nvFfiScr, nvFfiRem] at hm1 ⊢

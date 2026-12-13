@@ -62,7 +62,7 @@ public theorem r2_inc_obj_wp (Γ : Env) :
               fun h => hne (BitVec.eq_of_toNat_eq (by rw [hmask, h]; rfl))
             rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
           rw [show incRcVal obj.rc = obj.rc + 1#32 by simp [incRcVal, hpos, hltInt]]
-          have hadd := (lcnfObjHeader_add1 obj hwf hltInt).symm
+          have hadd := (RtCommon.lcnfObjHeader_add1_wf obj hwf hltInt).symm
           dsimp only [LcnfObj.withRc] at hadd ⊢
           rw [hbodyW (obj.rc + 1#32), hadd]
           framecalc

@@ -70,7 +70,7 @@ scoped elab "fast_omega" : tactic => do
 
 scoped elab "fast_bv_omega" : tactic => do
   pruneHeavyForOmega
-  evalTactic (← `(tactic| bv_omega))
+  evalTactic (← `(tactic| wnf_omega))
 
 scoped elab "fast_ptr_omega" : tactic => withMainContext do
   let g ← getMainGoal

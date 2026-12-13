@@ -298,7 +298,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
   have hsTi_ok : ArCtxLengthsOk sTi := by ar_ctx_lengths
   have hmTi_a : (arCtxMem cx sTi ⋆ (bytes s.art artBytes ⋆ gateBodyMem s aig olit
       bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV' dense gsy
-      gcl gch rsM rsL rsH rsPool R)) mTi := sep_cast hmTi (by simp only [Std.ExtHashMap.sep_assoc])
+      gcl gch rsM rsL rsH rsPool R)) mTi := by fperm hmTi
   have ⟨_, hmTi_g⟩ := arCtxMem_iff_gate.mp hmTi_a
   dsimp only [arCtxGateMem] at hmTi_g
   have hgo0_lt : 0 < sTi.g_outs.length := hsTi_ok.g_outs ▸ (by decide : 0 < 2)
@@ -356,8 +356,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                 gateScratchMem sTo sN'' sP'' mN'' mV'' dense gsy gcl gch ⋆ F_tt) mTo :=
               gateBodyMem_unpack_tt hto_g hmTo
             have hmTo_a : (arCtxMem cx sTo ⋆ (aigArraysMem sTo aig olit ⋆
-                gateScratchMem sTo sN'' sP'' mN'' mV'' dense gsy gcl gch ⋆ F_tt)) mTo :=
-              sep_cast hmTo_tt (by simp only [Std.ExtHashMap.sep_assoc])
+                gateScratchMem sTo sN'' sP'' mN'' mV'' dense gsy gcl gch ⋆ F_tt)) mTo := by
+              fperm hmTo_tt
             have ⟨_, hmTo_g⟩ := arCtxMem_iff_gate.mp hmTo_a
             dsimp only [arCtxGateMem, F_tt] at hmTo_g
             have hblk0_l : sTo.blk0.length = 26 := rfl
@@ -388,8 +388,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                       hsTo_ok.g_tto ▸ Nat.lt_of_lt_of_le hj_lt ho2
                     have hmT3_a : (arCtxMem cx sTo ⋆ (aigArraysMem sTo aig olit ⋆
                         gateScratchMem sTo sN3 sP3 mN3 mV3 dense gsy gcl gch ⋆ F_tt)) mT3 := by
-                      dsimp only [F_tt]
-                      exact sep_cast hmT3 (by simp only [Std.ExtHashMap.sep_assoc])
+                      dsimp only [F_tt]; fperm hmT3
                     generalize hRtt3 : (aigArraysMem sTo aig olit ⋆
                       gateScratchMem sTo sN3 sP3 mN3 mV3 dense gsy gcl gch ⋆ F_tt) = Rtt3 at hmT3_a
                     have hmT3_g : (array64 cx sTo.blk0 ⋆ array (t := i32) (cx + 616#64) sTo.u32Blk ⋆
@@ -691,8 +690,8 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                       gateScratchMem sTi sN' sP' mN' mV' dense gsy gcl gch ⋆ F_tt) mTi :=
                     gateBodyMem_unpack_tt hti_g hmTi
                   have hmTt_a : (arCtxMem cx sTi ⋆ (aigArraysMem sTi aig olit ⋆
-                      gateScratchMem sTi sN' sP' mN' mV' dense gsy gcl gch ⋆ F_tt)) mTi :=
-                    sep_cast hmTt (by simp only [Std.ExtHashMap.sep_assoc])
+                      gateScratchMem sTi sN' sP' mN' mV' dense gsy gcl gch ⋆ F_tt)) mTi := by
+                    fperm hmTt
                   have ⟨_, hmTt_g⟩ := arCtxMem_iff_gate.mp hmTt_a
                   dsimp only [arCtxGateMem, F_tt] at hmTt_g
                   have hblk0_l : sTi.blk0.length = 26 := rfl
@@ -725,8 +724,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                           have hmT2_a : (arCtxMem cx sTi ⋆ (aigArraysMem sTi aig olit ⋆
                               gateScratchMem sTi sN'' sP'' mN'' mV''
                                 dense gsy gcl gch ⋆ F_tt)) mT2 := by
-                            dsimp only [F_tt]
-                            exact sep_cast hmT2 (by simp only [Std.ExtHashMap.sep_assoc])
+                            dsimp only [F_tt]; fperm hmT2
                           generalize hRtt2 : (aigArraysMem sTi aig olit ⋆
                             gateScratchMem sTi sN'' sP'' mN'' mV'' dense gsy gcl gch ⋆ F_tt) =
                               Rtt2 at hmT2_a
@@ -765,8 +763,8 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                     hsTi_len.g_tin ▸ Nat.lt_of_lt_of_le hj_lt hn2
                   have hmTi_a : (arCtxMem cx sTi ⋆ (bytes s.art artBytes ⋆ gateBodyMem s aig olit
                       bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr
-                      sN' sP' mN' mV' dense gsy gcl gch rsM rsL rsH rsPool R)) mTi :=
-                    sep_cast hmTi (by simp only [Std.ExtHashMap.sep_assoc])
+                      sN' sP' mN' mV' dense gsy gcl gch rsM rsL rsH rsPool R)) mTi := by
+                    fperm hmTi
                   have ⟨_, hmTi_g⟩ := arCtxMem_iff_gate.mp hmTi_a
                   dsimp only [arCtxGateMem] at hmTi_g
                   clear hmTi hmTi_a
@@ -888,8 +886,8 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                       hsB_ok.g_lnode ▸ Nat.lt_of_lt_of_le hj_lt hnl6
                     have hgm_j : j.toNat < sB.g_lmask.length :=
                       hsB_ok.g_lmask ▸ Nat.lt_of_lt_of_le hj_lt hnl6
-                    have hmB_a : (arCtxMem cx sB ⋆ (bytes s.art artBytes ⋆ Frest)) mB :=
-                      sep_cast hmB (by simp only [Std.ExtHashMap.sep_assoc])
+                    have hmB_a : (arCtxMem cx sB ⋆ (bytes s.art artBytes ⋆ Frest)) mB := by
+                      fperm hmB
                     have ⟨_, hmB_g⟩ := arCtxMem_iff_gate.mp hmB_a
                     dsimp only [arCtxGateMem] at hmB_g
                     have h_eqsB : Unit → (_ ∧ _ ∧ _ ∧ _ ∧ _) :=
@@ -917,7 +915,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                           Q (false, ⟨⟩) mQ := fun mQ hmQr =>
                         hFailPre sB1 mQ (by rw [hsB1_eq]; exact hrsn)
                           (by rw [hsB1_eq]; exact hrspt) hposB (by rw [hsB1_eq]; rfl)
-                          (sep_cast hmQr (by simp only [Std.ExtHashMap.sep_assoc]))
+                          (by fperm hmQr)
                       dsimp only [sB1] at hsB1_ok hFailB1
                       generalize hsB1_def :
                         { sB with g_lnode := sB.g_lnode.set j.toNat (b >>> 1#32) } = sB1v
@@ -946,7 +944,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                             have hgl_q_nat : q.toNat < sB1v.g_lnode.length :=
                               hsB1_ok.g_lnode ▸ Nat.lt_trans hq_lt (Nat.lt_of_lt_of_le hj_lt hnl6)
                             have hmQ_a : (arCtxMem cx sB1v ⋆ (bytes s.art artBytes ⋆ Frest)) mQ :=
-                              sep_cast hmQ (by simp only [Std.ExtHashMap.sep_assoc])
+                              by fperm hmQ
                             have ⟨_, hmQ_g⟩ := arCtxMem_iff_gate.mp hmQ_a
                             dsimp only [arCtxGateMem] at hmQ_g
                             clear hmQ hmQ_a hsB_eq hLnode hsB1_upd hsB1_ln hsB1_lm
@@ -960,8 +958,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                                   have hmQ_r := arCtxMem_iff_gate.mpr ⟨hsB1_ok, hmQ_g⟩
                                   refine hrecQ (j.toNat - (q + 1).toNat) (q + 1, ()) mQ
                                     (gate_rem_lt (by assumption) hq_lt hqp1)
-                                    ⟨gate_j_le_of_lt hq_lt hqp1, rfl,
-                                      sep_cast hmQ_r (by simp only [Std.ExtHashMap.sep_assoc])⟩
+                                    ⟨gate_j_le_of_lt hq_lt hqp1, rfl, by fperm hmQ_r⟩
                           · intro _hq_nlt
                             clear hFailB1
                             sym => fsteps_nogrp; ftactic =>
@@ -975,7 +972,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                                     hsB1_ok.g_lmask ▸ Nat.lt_of_lt_of_le hj_lt hnl6
                                   have hmM_a :
                                       (arCtxMem cx sB1v ⋆ (bytes s.art artBytes ⋆ Frest)) mM :=
-                                    sep_cast hm_m (by simp only [Std.ExtHashMap.sep_assoc])
+                                    by fperm hm_m
                                   have ⟨_, hmM_g⟩ := arCtxMem_iff_gate.mp hmM_a
                                   dsimp only [arCtxGateMem] at hmM_g
                                   have h_eqsM : Unit → (_ ∧ _ ∧ _ ∧ _) :=
@@ -1436,8 +1433,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
                    by dsimp only [sI3]; rw [hsI1_eq, hsI_eq], fun q hq => ?_,
                    fun q hq => ?_,
                    hPackI sI3 _ (arCtxMem_iff_gate_upd sI1 hsI3_ok
-                     (by dsimp only [arCtxGateMem, sI3]
-                         exact sep_cast hmF3 (by simp only [Std.ExtHashMap.sep_assoc])))⟩
+                     (by dsimp only [arCtxGateMem, sI3]; fperm hmF3))⟩
                 · dsimp only [sI3]; rw [hjp1] at hq
                   rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq) with rfl | hqlt
                   · rw [d_getD_set_eq _ 0#32 _ hj_lt_in]; exact hin_lt

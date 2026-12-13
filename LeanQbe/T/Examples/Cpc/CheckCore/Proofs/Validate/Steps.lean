@@ -338,12 +338,16 @@ public theorem cpc_validate_steps_wp (Γ : Env)
       intro _
       rcases clearFactsRange_take_zero ws.fact (k := c.header.nSteps.toNat)
         (by rw [hfactLen]; exact hwp.2.2.2.2.1) with ⟨hfLen, hfTake⟩
-      have hmReadyOut : (CpcWorkReady in0Ptr in0Len certPtr certLen workPtr workLen p c ⋆
-          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mCl :=
-        sep_mono (fun _ hAt => ⟨hworkFit, hwlLe, wsFin,
+      refine ⟨hloopDone, ?_⟩
+      have hready : ∀ m',
+          CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
+            (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+            wsFin m' →
+          CpcWorkReady in0Ptr in0Len certPtr certLen workPtr workLen p c m' :=
+        fun _ hAt => ⟨hworkFit, hwlLe, wsFin,
           by show ws.state = _; rw [← hcd0]; exact hstEq,
           by show (clearFactsRange _ _ _).length = _; rwa [hfLen],
-          hfTake, hscopeLen, hmarkLen, hmarkTake, hAt⟩) hmWsFin
-      exact ⟨hloopDone, (by fperm hmReadyOut)⟩
+          hfTake, hscopeLen, hmarkLen, hmarkTake, hAt⟩
+      sep_frame hmWsFin using [hready]
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

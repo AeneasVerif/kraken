@@ -156,7 +156,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
         region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen.toNat - wl.scratchOff) ⋆ F)) m :=
-    sep_cast hm (by dsimp only [wl]; rw [cpcWork_at_eq]; sep_perm)
+    by rw [cpcWork_at_eq] at hm; fperm hm
   refine ⟨certPtr, cert, stepOff / 4, ws.fact, _,
     by rw [hstepBase]; have := (certLayout_bounds hdagC.1).2.2.2.2.2.2.2.2.1
        rw [← hinv.2.2.2.1] at this; congr 1; congr 1; omega,

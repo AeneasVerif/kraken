@@ -42,17 +42,10 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 
-public section
-
-local instance : Std.Associative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
-local instance : Std.Commutative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_comm⟩
-
 /-! ## 1. Loop Representation Invariants & Verified Machine-Code Traces -/
 
 /-- Projective point representation invariant (up to `-1` projective scale) in `verify_raw`. -/
-@[expose] def ProjRep (qxW qyW qzW : Nat → BitVec 32) (Q : ExtPoint) (neg : Bool) : Prop :=
+private def ProjRep (qxW qyW qzW : Nat → BitVec 32) (Q : ExtPoint) (neg : Bool) : Prop :=
   let s : Nat := if neg then p25519 - 1 else 1
   feVal qxW % p25519 = feMul s Q.X ∧
   feVal qyW % p25519 = feMul s Q.Y ∧
@@ -645,12 +638,10 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
         rw [hA0_4, hS9_4]; dsimp only [tag, s1V, d]; rw [hTag1]; rfl
       simp only [hBr5, Bool.false_eq_true, ↓reduceIte, hBneF] at hPc5
       have hAt5 := hAt5Of pcPExt hPc5
-      let frP := (CryptoRegionV2.word pTbl 320 tblW).asSep ⋆
-        (CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr
       obtain ⟨s6, cW6, ex6, ey6, ez6, et6, hAt6, hx6, hy6, hz6, ht6, hbx6, hby6, hbz6, hbt6⟩ :=
-        stepAsExtStraus sc frP trPExt hChkPExt pcPSh
+        stepAsExtStraus sc trPExt hChkPExt pcPSh
           ((spF + 2047#32) + 1929#32) ((spF + 2047#32) + 1769#32) c2 hCal.2.2.2 hVC.toValid
-          hV3976 hV3816 hPShAl hAt5 (by dsimp only [frP]; ac_rfl) hComp.2.2.2.2
+          hV3976 hV3816 hPShAl hAt5 (by sep_perm) hComp.2.2.2.2
           (by rw [BitVec.add_assoc spF]; rfl) (by rw [BitVec.add_assoc spF]; rfl) (hRunPExt _ s1V)
       obtain ⟨s7, _, hAt7, hR7, hO7⟩ :=
         aluStep_curveAt trPSh hChkPSh _ pcPBgeu _ c2 _ hAt6 (hRunPSh _ s1V)
@@ -674,32 +665,18 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
         rcases hAt7.1 with ⟨_, hB7⟩
         exact ⟨⟨_, hB7.trans (boot0Steps_one hSt8)⟩, hL8.trans hAt7.2.1, hPc8,
           by rw [hR8]; exact hAt7.2.2.2.1, by rw [hR8]; exact hAt7.2.2.2.2.1,
-          by rw [hD8]; dsimp only [frP] at hAt7; fperm hAt7.2.2.2.2.2⟩
+          by rw [hD8]; fperm hAt7.2.2.2.2.2⟩
       have hEnt := hTbl j hJlt
-      let frAdd := (CryptoRegionV2.word pTbl (40 * j) tblW).asSep ⋆
-        (CryptoRegionV2.word (pTbl + BitVec.ofNat 32 (160 * (j + 1))) (40 * (7 - j))
-          (fun i => tblW (40 * (j + 1) + i))).asSep ⋆
-        ((CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr)
-      have hSplitTbl :
-          ((CryptoRegionV2.word spCal calWords cW6).asSep ⋆
-           ExtPointRegion (spF + 3816#32) rxW ryW rzW rtW ⋆
-           ExtPointRegion (spF + 3976#32) ex6 ey6 ez6 et6 ⋆
-           (CryptoRegionV2.word pTbl 320 tblW).asSep ⋆
-           (CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr) =
-          ((CryptoRegionV2.word spCal calWords cW6).asSep ⋆
-           ExtPointRegion (spF + 3816#32) rxW ryW rzW rtW ⋆
-           ExtPointRegion (spF + 3976#32) ex6 ey6 ez6 et6 ⋆
-           ExtPointRegion (pTbl + BitVec.ofNat 32 (160 * j))
-             (nafEntryAt tblW j 0) (nafEntryAt tblW j 1)
-             (nafEntryAt tblW j 2) (nafEntryAt tblW j 3) ⋆ frAdd) := by
-        rw [nafTable5_split_entry pTbl j hJlt tblW]; dsimp only [frAdd]; sep_perm
       obtain ⟨s9, cW9, rx9, ry9, rz9, rt9, hAt9, hAddEq, hBnd9⟩ :=
-        stepAddNiels_straus sc.base (Q := edOddMul T j) frAdd trPAdd hChkPAdd pcPJmp
+        stepAddNiels_straus sc.base (Q := edOddMul T j)
+          (q0 := nafEntryAt tblW j 0) (q1 := nafEntryAt tblW j 1)
+          (q2 := nafEntryAt tblW j 2) (q3 := nafEntryAt tblW j 3)
+          trPAdd hChkPAdd pcPJmp
           ((spF + 2047#32) + 1769#32) ((spF + 2047#32) + 1929#32)
           (pTbl + ((s8.mach.data.regs.X10 <<< 7) + (s8.mach.data.regs.X10 <<< 5))) c2
           ⟨hCal.1, hCal.2.1, hCal.2.2.1⟩ hVC hV3816 hV3976 (hVTblEntry j hJlt)
-          hPJmpAl hAt8 hSplitTbl hbx6 hby6 hbz6 hbt6
-          hEnt.2.2.2.2.1
+          hPJmpAl hAt8 (by rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm)
+          hbx6 hby6 hbz6 hbt6 hEnt.2.2.2.2.1
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.1 i hi) (by decide))
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.2.1 i hi) (by decide))
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.2.2 i hi) (by decide))
@@ -715,9 +692,7 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
       have hPAdd := hAddEq.trans (add_of_scale (hx6.trans hComp.1) (hy6.trans hComp.2.1)
         (hz6.trans hComp.2.2.1) (ht6.trans hComp.2.2.2.1))
       refine ⟨s10, s1V, s1V &&& 255#32, false, cW9, rx9, ry9, rz9, rt9, ex6, ey6, ez6, et6,
-        hAt10.reframe (by
-          dsimp only [frAdd]; rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm),
-        ?_⟩
+        hAt10.reframe (by rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm), ?_⟩
       rw [hStepEq]; unfold CompletedRep
       simp only [Bool.false_eq_true, ↓reduceIte, feMul_one_eq_mod]
       have hAddX := congrArg ExtPoint.X hPAdd; have hAddY := congrArg ExtPoint.Y hPAdd
@@ -732,12 +707,10 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
         rw [hA0_4, hS9_4, bne_iff_ne]; exact hTagNe1
       simp only [hBr5, ↓reduceIte, hBneT] at hPc5
       have hAt5 := hAt5Of pcNExt hPc5
-      let frN := (CryptoRegionV2.word pTbl 320 tblW).asSep ⋆
-        (CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr
       obtain ⟨s6, cW6, ex6, ey6, ez6, et6, hAt6, hx6, hy6, hz6, ht6, hbx6, hby6, hbz6, hbt6⟩ :=
-        stepAsExtStraus sc frN trNExt hChkNExt pcNSh
+        stepAsExtStraus sc trNExt hChkNExt pcNSh
           ((spF + 2047#32) + 1929#32) ((spF + 2047#32) + 1769#32) c2 hCal.2.2.2 hVC.toValid
-          hV3976 hV3816 hNShAl hAt5 (by dsimp only [frN]; ac_rfl) hComp.2.2.2.2
+          hV3976 hV3816 hNShAl hAt5 (by sep_perm) hComp.2.2.2.2
           (by rw [BitVec.add_assoc spF]; rfl) (by rw [BitVec.add_assoc spF]; rfl) (hRunNExt _ s1V)
       obtain ⟨s7, _, hAt7, hR7, hO7⟩ :=
         aluStep_curveAt trNSh hChkNSh _ pcNBgeu _ c2 _ hAt6 (hRunNSh _ s1V)
@@ -763,32 +736,18 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
         rcases hAt7.1 with ⟨_, hB7⟩
         exact ⟨⟨_, hB7.trans (boot0Steps_one hSt8)⟩, hL8.trans hAt7.2.1, hPc8,
           by rw [hR8]; exact hAt7.2.2.2.1, by rw [hR8]; exact hAt7.2.2.2.2.1,
-          by rw [hD8]; dsimp only [frN] at hAt7; fperm hAt7.2.2.2.2.2⟩
+          by rw [hD8]; fperm hAt7.2.2.2.2.2⟩
       have hEnt := hTbl j hJlt
-      let frSub := (CryptoRegionV2.word pTbl (40 * j) tblW).asSep ⋆
-        (CryptoRegionV2.word (pTbl + BitVec.ofNat 32 (160 * (j + 1))) (40 * (7 - j))
-          (fun i => tblW (40 * (j + 1) + i))).asSep ⋆
-        ((CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr)
-      have hSplitTbl :
-          ((CryptoRegionV2.word spCal calWords cW6).asSep ⋆
-           ExtPointRegion (spF + 3816#32) rxW ryW rzW rtW ⋆
-           ExtPointRegion (spF + 3976#32) ex6 ey6 ez6 et6 ⋆
-           (CryptoRegionV2.word pTbl 320 tblW).asSep ⋆
-           (CryptoRegionV2.byte pNaf 256 nafB).asSep ⋆ fr) =
-          ((CryptoRegionV2.word spCal calWords cW6).asSep ⋆
-           ExtPointRegion (spF + 3816#32) rxW ryW rzW rtW ⋆
-           ExtPointRegion (spF + 3976#32) ex6 ey6 ez6 et6 ⋆
-           ExtPointRegion (pTbl + BitVec.ofNat 32 (160 * j))
-             (nafEntryAt tblW j 0) (nafEntryAt tblW j 1)
-             (nafEntryAt tblW j 2) (nafEntryAt tblW j 3) ⋆ frSub) := by
-        rw [nafTable5_split_entry pTbl j hJlt tblW]; dsimp only [frSub]; sep_perm
       obtain ⟨s9, cW9, rx9, ry9, rz9, rt9, hAt9, hSubEq, hBnd9⟩ :=
-        stepSubNiels_straus sc.base (Q := edOddMul T j) frSub trNSub hChkNSub pcEnd
+        stepSubNiels_straus sc.base (Q := edOddMul T j)
+          (q0 := nafEntryAt tblW j 0) (q1 := nafEntryAt tblW j 1)
+          (q2 := nafEntryAt tblW j 2) (q3 := nafEntryAt tblW j 3)
+          trNSub hChkNSub pcEnd
           ((spF + 2047#32) + 1769#32) ((spF + 2047#32) + 1929#32)
           (pTbl + ((s8.mach.data.regs.X10 <<< 7) + (s8.mach.data.regs.X10 <<< 5))) c2
           ⟨hCal.1, hCal.2.1, hCal.2.2.1⟩ hVC hV3816 hV3976 (hVTblEntry j hJlt)
-          hEndAl hAt8 hSplitTbl hbx6 hby6 hbz6 hbt6
-          hEnt.2.2.2.2.1
+          hEndAl hAt8 (by rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm)
+          hbx6 hby6 hbz6 hbt6 hEnt.2.2.2.2.1
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.1 i hi) (by decide))
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.2.1 i hi) (by decide))
           (fun i hi => Nat.lt_trans (hEnt.2.2.2.2.2.2.2 i hi) (by decide))
@@ -802,9 +761,7 @@ private theorem straus_digit_dispatch {env : MmioEnv 32} (sc : StrausLoopContrac
       have hPSub := hSubEq.trans (sub_of_scale (hx6.trans hComp.1) (hy6.trans hComp.2.1)
         (hz6.trans hComp.2.2.1) (ht6.trans hComp.2.2.2.1))
       refine ⟨s9, s1V, s1V &&& 255#32, false, cW9, rx9, ry9, rz9, rt9, ex6, ey6, ez6, et6,
-        hAt9.reframe (by
-          dsimp only [frSub]; rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm),
-        ?_⟩
+        hAt9.reframe (by rw [nafTable5_split_entry pTbl j hJlt tblW]; sep_perm), ?_⟩
       rw [hStepEq]; unfold CompletedRep
       simp only [Bool.false_eq_true, ↓reduceIte, feMul_one_eq_mod]
       have hSubX := congrArg ExtPoint.X hPSub; have hSubY := congrArg ExtPoint.Y hPSub
@@ -882,16 +839,11 @@ private theorem straus_one_iter {env : MmioEnv 32} (sc : StrausLoopContracts env
     ⟨BitVec.ofNat 32 idx, s1Init, pOut32, spF + 3736#32, spF + 3776#32,
      spF + 624#32, spF + 1136#32, spF + 2416#32, spF + 880#32, 1#32, 16#32, s11Init⟩
   -- 1. ProjectivePoint::double(spF + 3816, spF + 3696)
-  let frDbl := (CryptoRegionV2.byte (spF + 624#32) 256 aNaf).asSep ⋆
-    (CryptoRegionV2.byte (spF + 880#32) 256 bNaf).asSep ⋆
-    (CryptoRegionV2.word (spF + 1136#32) 320 tblA).asSep ⋆
-    (CryptoRegionV2.word (spF + 2416#32) 320 tblB).asSep ⋆
-    ExtPointRegion (spF + 3976#32) exW eyW ezW etW ⋆ fr
   obtain ⟨s1, cW1, rx1, ry1, rz1, rt1, hAt1, hDx, hDy, hDz, hDt, hDBnd⟩ :=
-    stepDouble4_straus sc.base frDbl tr_lp_dbl hcDbl 0x6001_3502#32
+    stepDouble4_straus sc.base tr_lp_dbl hcDbl 0x6001_3502#32
       ((spF + 2047#32) + 1769#32) ((spF + 2047#32) + 1649#32) cIn
       ⟨by omega, by omega, by omega⟩ hVC hV3816 hV3696 (by decide) hAt
-      (by dsimp only [spF, frDbl]; ac_rfl) hQ.2.2.2.1 hQ.2.2.2.2.1 hQ.2.2.2.2.2
+      (by sep_perm) hQ.2.2.2.1 hQ.2.2.2.2.1 hQ.2.2.2.2.2
       (by rw [BitVec.add_assoc spF]; rfl) (by rw [BitVec.add_assoc spF]; rfl) rfl
   have hComp1 : CompletedRep rx1 ry1 rz1 rt1 (edPointDouble Q) true := by
     have hDEq := projRep_double_eq hQ
@@ -915,7 +867,7 @@ private theorem straus_one_iter {env : MmioEnv 32} (sc : StrausLoopContracts env
       hIdx rfl rfl rfl rfl hDa hTblA hVC hSpFAl hSpFNW hV624B hV1136 hComp1
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-      (hAt1.reframe (by dsimp only [spF, frDbl, frA]; ac_rfl))
+      (hAt1.reframe (by sep_perm [frA]))
   -- 3. Digit B dispatch (0x6001_35b6..0x6001_366a)
   let frB := (CryptoRegionV2.byte (spF + 624#32) 256 aNaf).asSep ⋆
     (CryptoRegionV2.word (spF + 1136#32) 320 tblA).asSep ⋆
@@ -935,18 +887,13 @@ private theorem straus_one_iter {env : MmioEnv 32} (sc : StrausLoopContracts env
       hIdx rfl rfl rfl rfl hDb hTblB hVC hSpFAl hSpFNW hV880B hV2416 hComp2
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-      (hAt2.reframe (by dsimp only [spF, frA, frB]; ac_rfl))
+      (hAt2.reframe (by sep_perm [frA, frB]))
   -- 4. CompletedPoint::as_projective(spF + 3696, spF + 3816) -> 0x6001_3682
   let c3 : CurveCal12 := { cIn with s1 := s1b, s11 := s11b }
-  let frP := (CryptoRegionV2.byte (spF + 624#32) 256 aNaf).asSep ⋆
-    (CryptoRegionV2.byte (spF + 880#32) 256 bNaf).asSep ⋆
-    (CryptoRegionV2.word (spF + 1136#32) 320 tblA).asSep ⋆
-    (CryptoRegionV2.word (spF + 2416#32) 320 tblB).asSep ⋆
-    ExtPointRegion (spF + 3976#32) ex3 ey3 ez3 et3 ⋆ fr
   obtain ⟨s4, cW4, qx4, qy4, qz4, hAt4, hPx4, hPy4, hPz4, hBx4, hBy4, hBz4⟩ :=
-    stepAsProjStraus sc frP tr_lp_proj hcProj 0x6001_3682#32
+    stepAsProjStraus sc tr_lp_proj hcProj 0x6001_3682#32
       ((spF + 2047#32) + 1649#32) ((spF + 2047#32) + 1769#32) c3 hCal.2.2.2.2 hVC.toValid
-      hV3696 hV3816 (by decide) hAt3 (by dsimp only [spF, frB, frP]; ac_rfl) hComp3.2.2.2.2
+      hV3696 hV3816 (by decide) hAt3 (by sep_perm [frB]) hComp3.2.2.2.2
       (by rw [BitVec.add_assoc spF]; rfl) (by rw [BitVec.add_assoc spF]; rfl) rfl
   have hQ4 : ProjRep qx4 qy4 qz4 Q' neg3 :=
     ⟨hPx4.trans hComp3.1, hPy4.trans hComp3.2.1, hPz4.trans hComp3.2.2.1, hBx4, hBy4, hBz4⟩
@@ -963,7 +910,7 @@ private theorem straus_one_iter {env : MmioEnv 32} (sc : StrausLoopContracts env
     refine ⟨s5, s1b, s11b, neg3, cW4, qx4, qy4, qz4, rx3, ry3, rz3, rt3, ex3, ey3, ez3, et3,
       ⟨⟨_, hB4.trans (boot0Steps_one hSt5)⟩, hL5.trans hAt4.2.1, hPc5,
        by rw [hR5]; exact hAt4.2.2.2.1, by rw [hR5]; exact hAt4.2.2.2.2.1,
-       by rw [hD5]; dsimp only [spF, frP] at hAt4 ⊢; fperm hAt4.2.2.2.2.2⟩, hQ4⟩
+       by rw [hD5]; fperm hAt4.2.2.2.2.2⟩, hQ4⟩
   · have hNe0 : BitVec.ofNat 32 idx ≠ 0#32 := by
       intro heq; have hN := congrArg BitVec.toNat heq
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hN; exact hZ hN
@@ -982,7 +929,7 @@ private theorem straus_one_iter {env : MmioEnv 32} (sc : StrausLoopContracts env
       rcases hAt4.1 with ⟨_, hB4⟩
       exact ⟨⟨_, hB4.trans (boot0Steps_one hSt5)⟩, hL5.trans hAt4.2.1, hPc5,
         by rw [hR5]; exact hAt4.2.2.2.1, by rw [hR5]; exact hAt4.2.2.2.2.1,
-        by rw [hD5]; dsimp only [spF, frP] at hAt4 ⊢; fperm hAt4.2.2.2.2.2⟩
+        by rw [hD5]; fperm hAt4.2.2.2.2.2⟩
     let cDec : CurveCal12 :=
       { c3 with s0 := BitVec.ofNat 32 idx + (-1 : Int64).toBitVec.setWidth 32 }
     obtain ⟨s6, _, hAt6, _, _⟩ :=
@@ -1010,7 +957,7 @@ Starting at ANY index `i0 < 256` with valid width-5 NAF digit arrays `aNaf`/`bNa
 `i0 + 1` iterations down to `0` with ZERO MMIO events, NEVER takes any of the 4 panic edges
 (`0x6001_3804 → 0x6000_ddec`), exits cleanly at `0x6001_3688`, preserves `sp` and all fixed loop
 registers (`s2..s10`) and tables, and outputs `Q_out` representing `strausLoopSpec`! -/
-theorem bao1xBoot0_straus_loop_correct (env : MmioEnv 32) (sc : StrausLoopContracts env)
+public theorem bao1xBoot0_straus_loop_correct (env : MmioEnv 32) (sc : StrausLoopContracts env)
     (calWords : Nat)
     (hCal : sc.base.memcpyStack + 96 ≤ calWords ∧ sc.base.subStack + 96 ≤ calWords ∧
             320 ≤ calWords ∧ sc.asExtStack ≤ calWords ∧ sc.asProjStack ≤ calWords)
@@ -1025,7 +972,11 @@ theorem bao1xBoot0_straus_loop_correct (env : MmioEnv 32) (sc : StrausLoopContra
       (cW qxW qyW qzW rxW ryW rzW rtW exW eyW ezW etW : Nat → BitVec 32),
       let spF := spCal + BitVec.ofNat 32 (4 * calWords)
       WordNoWrap spCal calWords →
-      ProjRep qxW qyW qzW Q0 neg0 →
+      (let s : Nat := if neg0 then p25519 - 1 else 1
+       feVal qxW % p25519 = feMul s Q0.X ∧
+       feVal qyW % p25519 = feMul s Q0.Y ∧
+       feVal qzW % p25519 = feMul s Q0.Z ∧
+       Fe2625Bnd (2 ^ 26) qxW ∧ Fe2625Bnd (2 ^ 26) qyW ∧ Fe2625Bnd (2 ^ 26) qzW) →
       st.mach.pc = pc64 PC_VERIFY_RAW_STRAUS_LOOP →
       st.mach.data.regs.get .sp = spF →
       cal12OfRf st.mach.data.regs =
@@ -1056,7 +1007,11 @@ theorem bao1xBoot0_straus_loop_correct (env : MmioEnv 32) (sc : StrausLoopContra
           ProjPointRegion (spF + 3696#32) qxW' qyW' qzW' ⋆
           ExtPointRegion (spF + 3816#32) rxW' ryW' rzW' rtW' ⋆
           ExtPointRegion (spF + 3976#32) exW' eyW' ezW' etW' ⋆ frame) ∧
-        ProjRep qxW' qyW' qzW' (strausLoopSpec aNaf bNaf A B i0 Q0) neg'
+        (let s : Nat := if neg' then p25519 - 1 else 1
+         feVal qxW' % p25519 = feMul s (strausLoopSpec aNaf bNaf A B i0 Q0).X ∧
+         feVal qyW' % p25519 = feMul s (strausLoopSpec aNaf bNaf A B i0 Q0).Y ∧
+         feVal qzW' % p25519 = feMul s (strausLoopSpec aNaf bNaf A B i0 Q0).Z ∧
+         Fe2625Bnd (2 ^ 26) qxW' ∧ Fe2625Bnd (2 ^ 26) qyW' ∧ Fe2625Bnd (2 ^ 26) qzW')
   | 0, hI, st, Q0, neg0, s1Init, s11Init, cW, qxW, qyW, qzW, rxW, ryW, rzW, rtW,
       exW, eyW, ezW, etW, hVC, hQ0, hPc, hSp, hCal0, hMem => by
     have hAt0 : CurveAt env st st PC_VERIFY_RAW_STRAUS_LOOP
@@ -1161,7 +1116,7 @@ NAF arrays `aNaf`/`bNaf`, valid `NafLookupTable5` tables `tblA` (for `A`, e.g. `
    cleanly to `ra` with ZERO MMIO events!
 4. Proves the 32 bytes written to `pOut32` equal
    `edPointEncode (projAsExt (strausLoopSpec aNaf bNaf A B i0 edPointNeutral))`! -/
-theorem bao1xBoot0_verify_raw_straus_compress_correct (env : MmioEnv 32)
+public theorem bao1xBoot0_verify_raw_straus_compress_correct (env : MmioEnv 32)
     (sc : StrausLoopContracts env) (calWords : Nat)
     (hCal : sc.base.memcpyStack + 96 ≤ calWords ∧ sc.base.subStack + 96 ≤ calWords ∧
             428 ≤ calWords ∧ sc.asExtStack ≤ calWords ∧ sc.asProjStack ≤ calWords)
@@ -1245,24 +1200,16 @@ theorem bao1xBoot0_verify_raw_straus_compress_correct (env : MmioEnv 32)
   have h3696 := hSl 3696 10 (by decide) (by decide) qx0
   have h3736 := hSl 3736 10 (by decide) (by decide) qy0
   have h3776 := hSl 3776 10 (by decide) (by decide) qz0
-  let rTailI := ExtPointRegion (spF + 3816#32) rx0 ry0 rz0 rt0 ⋆
-    ExtPointRegion (spF + 3976#32) ex0 ey0 ez0 et0 ⋆ rEnd
-  obtain ⟨st1, hAt1, hQx0V, hQx0B⟩ := stepMemsetZero40 (dInit := qx0)
-    ((CryptoRegionV2.word spCal calWords calW).asSep ⋆ rMid ⋆
-     (CryptoRegionV2.word (spF + 3736#32) 10 qy0).asSep ⋆
-     (CryptoRegionV2.word (spF + 3776#32) 10 qz0).asSep ⋆
-     (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep ⋆ rTailI)
-    tr_init_0 hcI0
+  obtain ⟨st1, hAt1, hQx0V, hQx0B⟩ := stepMemsetZero40 (spCal := spCal) (calWords := calWords)
+    (dInit := qx0) tr_init_0 hcI0
     0x6001_34a6#32 ((spF + 2047#32) + 1649#32) c0 h3696.2.1 h3696.2.2 (by decide) hAt0
-    (by dsimp only [rTailI]; sep_perm) (by rw [BitVec.add_assoc spF]; rfl) rfl
+    (by sep_perm) (by rw [BitVec.add_assoc spF]; rfl) rfl
   let c1a : CurveCal12 :=
     { c0 with s3 := (spF + 2047#32) + 1689#32,
               s5 := 0x6001_7000#32 + (-2000 : Int64).toBitVec.setWidth 32 }
   let c1 : CurveCal12 := { c0 with s3 := spF + 3736#32, s5 := 0x6001_6830#32 }
   obtain ⟨st2, cW2, hAt2a⟩ := stepMemcpyN_zero (pS := 0x6001_6830#32)
     (nW := 10) (cW := calW) (dInit := qy0) (sW := roOneW)
-    ((CryptoRegionV2.word (spF + 3696#32) 10 (fun _ => 0#32)).asSep ⋆ rMid ⋆
-     (CryptoRegionV2.word (spF + 3776#32) 10 qz0).asSep ⋆ rTailI)
     tr_init_1 hcI1 0x6001_34c6#32 (0#32 + ((spF + 2047#32) + 1689#32))
     (0#32 + (0x6001_7000#32 + (-2000 : Int64).toBitVec.setWidth 32)) c1a
     (by decide) (by omega) hVC hCalNW h3736.2.1 h3736.2.2 (by decide) (by decide) (by decide)
@@ -1275,8 +1222,6 @@ theorem bao1xBoot0_verify_raw_straus_compress_correct (env : MmioEnv 32)
   let c2 : CurveCal12 := { c1 with s4 := spF + 3776#32 }
   obtain ⟨st3, cW3, hAt3a⟩ := stepMemcpyN_zero (pS := 0x6001_6830#32)
     (nW := 10) (cW := cW2) (dInit := qz0) (sW := roOneW)
-    ((CryptoRegionV2.word (spF + 3696#32) 10 (fun _ => 0#32)).asSep ⋆
-     (CryptoRegionV2.word (spF + 3736#32) 10 roOneW).asSep ⋆ rMid ⋆ rTailI)
     tr_init_2 hcI2 0x6001_34de#32 (0#32 + ((spF + 2047#32) + 1729#32)) (0#32 + 0x6001_6830#32) c2a
     (by decide) (by omega) ⟨hVC.1, hVC.2⟩ hCalNW h3776.2.1 h3776.2.2 (by decide) (by decide)
     (by decide) hAt2 (by sep_perm)
@@ -1310,7 +1255,7 @@ theorem bao1xBoot0_verify_raw_straus_compress_correct (env : MmioEnv 32)
       ExtPointRegion (spF + 3816#32) rx0 ry0 rz0 rt0 ⋆
       ExtPointRegion (spF + 3976#32) ex0 ey0 ez0 et0 ⋆ frLoop := by
     unfold ProjPointRegion; rw [hP3736, hP3776]
-    dsimp only [frLoop, rMid, rTailI] at *
+    dsimp only [frLoop, rMid] at *
     fperm hAt4.2.2.2.2.2
   obtain ⟨kL, st5, s1_5, s11_5, neg5, cW5, qx5, qy5, qz5, rx5, ry5, rz5, rt5, ex5, ey5, ez5, et5,
           hBL, hLL, hPc5, hSp5, hCal5, hMem5, hQ5⟩ :=
@@ -1432,7 +1377,8 @@ private theorem mulOk_27_3x26 : Fe2625MulBoundsOk (2 ^ 27) (3 * 2 ^ 26) :=
 Composes `curveBaseContracts_concrete env` with
 `bao1xBoot0_completedPoint_as_{extended,projective}_gen` under `CompletedWideBounds`
 (`(2^26, 2^27, 3*2^26, 2^26) ∨ (2^26, 2^27, 2^26, 3*2^26)`). -/
-noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopContracts env where
+public noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) :
+    StrausLoopContracts env where
   base := curveBaseContracts_concrete env
   asExtStack := 232
   hAsExtPos := by decide
@@ -1519,7 +1465,7 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz⟩
 
-theorem strausLoopContracts_concrete_stacks (env : MmioEnv 32) :
+public theorem strausLoopContracts_concrete_stacks (env : MmioEnv 32) :
     (strausLoopContracts_concrete env).base.memcpyStack = 4 ∧
     (strausLoopContracts_concrete env).base.subStack = 44 ∧
     (strausLoopContracts_concrete env).asExtStack = 232 ∧
@@ -1675,7 +1621,7 @@ private theorem nafSumPrefix_eq_of_tail_zero {naf : Nat → UInt8} :
     · rw [nafSumPrefix, hZ m (by omega) (by omega), Int.zero_mul, Int.add_zero]
       exact nafSumPrefix_eq_of_tail_zero (by omega) (fun j hj1 hj2 => hZ j hj1 (by omega))
 
-theorem edPointEncode_projAsExt_straus_eq_edZMul {aNaf bNaf : Nat → UInt8} {A B : ExtPoint}
+public theorem edPointEncode_projAsExt_straus_eq_edZMul {aNaf bNaf : Nat → UInt8} {A B : ExtPoint}
     (hA : A.Valid) (hB : B.Valid)
     (hDa : ∀ j < 256, naf5ValidDigit (aNaf j)) (hDb : ∀ j < 256, naf5ValidDigit (bNaf j))
     {i0 : Nat} (hI0 : i0 < 256)
@@ -1707,7 +1653,7 @@ Instantiates `StrausLoopContracts` from `strausLoopContracts_concrete` (zero ass
 bridges `strausLoopSpec` via `Boot0Ed25519VerifyMath` to prove the exact 32 compressed bytes
 written to `pOut32` equal
 `edPointEncode (edPointAdd (edZMul (nafSum aNaf) A) (edZMul (nafSum bNaf) B))`! -/
-theorem bao1xBoot0_verify_raw_straus_compress_zeroAssump (env : MmioEnv 32)
+public theorem bao1xBoot0_verify_raw_straus_compress_zeroAssump (env : MmioEnv 32)
     (calWords : Nat) (hCal : 428 ≤ calWords)
     (st : MmioState 32) (frame : Mem 32 → Prop) (spCal pOut32 : BitVec 32) (i0 : Nat)
     (aNaf bNaf : Nat → UInt8) (tblA tblB : Nat → BitVec 32) (A B : ExtPoint)
@@ -1776,8 +1722,6 @@ theorem bao1xBoot0_verify_raw_straus_compress_zeroAssump (env : MmioEnv 32)
     edPointEncode_projAsExt_straus_eq_edZMul hAV hBV hDa hDb hI0 hTailA hTailB
   exact ⟨k, stF, cW', stkW', outB, hB, hL, hPcF, hSpF, hCalF, hMemF,
     hEnc, hEnc.trans hEncEq, hPV, hPEqT⟩
-
-end
 
 /-! ## 6. Axiom Purity Guards (`<= std3`) -/
 

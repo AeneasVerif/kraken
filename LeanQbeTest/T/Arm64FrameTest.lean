@@ -1,9 +1,11 @@
 module
 
 import LeanQbe.T.Arm64.FrameLemmas
+import LeanQbe.T.Logic.FrameCalc.AC
 import Kraken.AArch64.Parser
 import LeanQbe.T.Native.Std3Guard
 meta import Kraken.Mem
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # AAPCS64 Arm64 Frame & ABI Verification Tests
@@ -163,7 +165,7 @@ theorem armEchoProg_spec {h : Host} {k ns : Nat} {v : Val i16} {s : MachineData}
         armFrameSpec.Saved (armMach.getGpr s armFrame.sp) ra ns ⋆ R)) := by
     rw [← hsp1, hsplit1] at hmem1
     rw [show BitVec.ofNat 64 (8 * 0) = 0#64 from rfl, BitVec.add_zero]
-    exact sep_cast hmem1 (by ac_rfl)
+    fperm hmem1
   refine armFrameSpec.slotSt_spec (r := .reg .X0) (by simp) hsp1_ok hmem1' hst ?_
   intro s2 hmem2 hfr2
   have hval : armMach.getGpr s1 (.reg .X0) = armMach.getGpr s (.reg .X0) :=
@@ -195,21 +197,13 @@ theorem armEchoProg_spec {h : Host} {k ns : Nat} {v : Val i16} {s : MachineData}
     rw [hsp4, BitVec.sub_add_cancel]
     have h42 : s4.dmem = s2.dmem := hdmem4.trans hdmem3
     rw [h42]
-    have hreg : (cell64 (armMach.getGpr s2 armFrame.sp + BitVec.ofNat 64 (8 * 0))
-        (armMach.getGpr s (.reg .X0)) ⋆
-        (region (armMach.getGpr s1 armFrame.sp + 8#64) (8 * ns - 8) ⋆
-          armFrameSpec.Saved (armMach.getGpr s armFrame.sp) ra ns ⋆ R)) s2.dmem := hmem2'
-    have hreg2 := sep_mono (fun _ => cell64_region) hreg
-    rw [hsp2, Nat.mul_zero, BitVec.add_zero] at hreg2
-    have hback := sep_cast hreg2 (show
-        (region (armMach.getGpr s1 armFrame.sp) 8 ⋆
-          (region (armMach.getGpr s1 armFrame.sp + 8#64) (8 * ns - 8) ⋆
-            armFrameSpec.Saved (armMach.getGpr s armFrame.sp) ra ns ⋆ R)) =
-        (armFrameSpec.Saved (armMach.getGpr s armFrame.sp) ra ns ⋆
-          ((region (armMach.getGpr s1 armFrame.sp) 8 ⋆
-            region (armMach.getGpr s1 armFrame.sp + 8#64) (8 * ns - 8)) ⋆ R)) from by ac_rfl)
-    rw [← hsplit1, hsp1] at hback
-    exact hback
+    have hback : (armFrameSpec.Saved (armMach.getGpr s armFrame.sp) ra ns ⋆
+        ((region (armMach.getGpr s1 armFrame.sp) 8 ⋆
+          region (armMach.getGpr s1 armFrame.sp + 8#64) (8 * ns - 8)) ⋆ R)) s2.dmem := by
+      have hreg := hmem2'
+      rw [hsp2, Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hreg
+      sep_frame hreg; exact fun _ => cell64_region
+    rwa [← hsplit1, hsp1] at hback
   refine armFrameSpec.epilogue_spec hsp4_ok hF hmem4 hepi ?_
   rintro s5 ⟨hsp5, hra5, hmem5⟩ hfr5
   have hsp5' : armMach.getGpr s5 armFrame.sp = armMach.getGpr s armFrame.sp := by
@@ -219,25 +213,10 @@ theorem armEchoProg_spec {h : Host} {k ns : Nat} {v : Val i16} {s : MachineData}
       (region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns))
         (armFrame.frameSize ns) ⋆ R) := by
     rw [hsp4, BitVec.sub_add_cancel] at hmem5
-    rw [hsp5']
-    have hsplit_frame := region_frame_split
+    rw [hsp5', region_frame_split
       (a := armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns))
-      (slots := 8 * ns) (frame := armFrame.frameSize ns) (armFrameSize_slots ns) hF0
-    have hcast := sep_cast hmem5 (show
-        (armFrameSpec.RetAddr (armMach.getGpr s armFrame.sp) ra ⋆
-          region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns) +
-            BitVec.ofNat 64 (8 * ns))
-            (armFrame.frameSize ns - 8 * ns) ⋆
-          (region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns))
-            (8 * ns) ⋆ R)) =
-        (armFrameSpec.RetAddr (armMach.getGpr s armFrame.sp) ra ⋆
-          ((region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns))
-            (8 * ns) ⋆
-            region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize ns) +
-              BitVec.ofNat 64 (8 * ns))
-              (armFrame.frameSize ns - 8 * ns)) ⋆ R)) from by ac_rfl)
-    rw [← hsplit_frame] at hcast
-    exact hcast
+      (slots := 8 * ns) (frame := armFrame.frameSize ns) (armFrameSize_slots ns) hF0]
+    fperm hmem5
   refine armFrameSpec.ret_spec hretAt hra5 hmem5' ?_
   rintro s6 hk6 _ hsp6 hdmem6
   have hx0_6 : AbiGprHolds (armMach.getGpr s6 (.reg .X0)) i16 v := by
@@ -371,7 +350,9 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
       region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrame.frameSize 1))
         (armFrame.frameSize 1) ⋆ (region (armMach.getGpr s armFrame.sp - 32#64) 16 ⋆ R)) := by
     rw [hsp_frame] at hmem
-    simpa [armFrame, armFrameSize] using sep_cast hmem (by ac_rfl)
+    change (armFrameSpec.RetAddr (armMach.getGpr s armFrame.sp) ra ⋆
+      region (armMach.getGpr s armFrame.sp - 16#64) 16 ⋆ _) s.dmem
+    fperm hmem
   refine armFrameSpec.prologue_spec (h := concreteHost) (k := 1) (ns := 1) (ra := ra)
     hra hsp (by decide) hmem_pro ⟨List.drop 3 callerCalleeProg, rfl⟩ ?_
   rintro s1 ⟨hsp1, hmem1⟩ hfr1
@@ -386,7 +367,7 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
     have hfs1 : armFrame.frameSize 1 = 16 := rfl
     rw [hfs1] at hmem1
     rw [hzero, BitVec.sub_zero, region_zero, emp_sep]
-    exact sep_cast hmem1 (by ac_rfl)
+    fperm hmem1
   refine armFrameSpec.call_spec (h := concreteHost) (k := 3) (sym := "callee")
     (List.isInfixAt_singleton.mpr rfl) hmem_call ?_
   rintro s2 hsp2 hfr2 hra2 hmem2
@@ -414,7 +395,7 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
     have hfs1 : armFrame.frameSize 1 = 16 := rfl
     rw [haddr4, hsub32] at hmem2
     rw [hfs1]
-    exact sep_cast hmem2 (by ac_rfl)
+    fperm hmem2
   refine armEchoProg_spec (ns := 1) (v := v) (h := concreteHost) (k := 8) (by decide) (by decide)
     ⟨[], rfl⟩ hra2 hsp2_entry hh2 hmem_callee ?_
   rintro s3 hx0_3 hcs3 hsp3 hmem3
@@ -436,7 +417,7 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
     have hlen16 : armFrame.frameSize 1 + armFrame.raBytes = 16 := rfl
     rw [hsub32', hlen16] at hmem3
     rw [hsp_saved]
-    exact sep_cast hmem3 (by ac_rfl)
+    fperm hmem3
   refine armFrameSpec.epilogue_spec (h := concreteHost) (k := 4) (ns := 1) (ra := ra)
     hsp3_ok (by decide) hmem_epi ⟨List.drop 6 callerCalleeProg, rfl⟩ ?_
   rintro s4 ⟨hsp4, hra4, hmem4⟩ hfr4
@@ -448,7 +429,7 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
         (region (armMach.getGpr s armFrame.sp - 16#64) 8 ⋆
           (region (armMach.getGpr s armFrame.sp - 32#64) 16 ⋆ R))) := by
     rw [← hsp4] at hmem4
-    exact sep_cast hmem4 (by ac_rfl)
+    fperm hmem4
   refine armFrameSpec.ret_spec (h := concreteHost) (k := 6) (ra := ra)
     (List.isInfixAt_singleton.mpr rfl) hra4 hmem_ret ?_
   rintro s5 hk5 _ hsp5 _

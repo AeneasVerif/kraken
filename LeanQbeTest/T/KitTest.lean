@@ -3,8 +3,10 @@ module
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.ZeroTerm
+import LeanQbe.T.Logic.FrameCalc.AC
 import LeanQbe.T.Notation
 import LeanQbeTest.T.Examples
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Native.Std3Guard
 
@@ -44,7 +46,7 @@ theorem add128_kit (Γ : Env) (X : XPost) (m : Mem 64) (a b : Val u128) :
   dsimp only [U128.toNat]
   exact add128_combine h0 h1
 
-/-- Multi-limb ripple-carry `addLimbs` verified once for arbitrary limb count via `add_limb_step`. -/
+/-- Multi-limb ripple-carry `addLimbs` verified once for all limb counts via `add_limb_step`. -/
 theorem addLimbs_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (as bs : List (Arg Val i64)) (hlen : as.length = bs.length)
     (cin : Arg Val .bool) (k : List (Arg Val i64) → Arg Val .bool → Expr Val Cont rs)
@@ -197,7 +199,8 @@ theorem vumin_kit (k : Nat) (Γ : Env) (X : XPost) (m : Mem 64)
   rw [lanewise3_iff_lane]
   intro i _
   rw [lane_blend_liftCmp_bits]
-  by_cases h : (lane k a i).toNat < (lane k b i).toNat <;> simp [h] <;> omega
+  by_cases h : (lane k a i).toNat < (lane k b i).toNat <;>
+    simp [CmpOp.evalBits, BitVec.ult, h] <;> omega
 
 /-! ## 2. `tqbe` notation versions of the `Examples.lean` tests + `t_wf_reify` -/
 
@@ -365,7 +368,7 @@ theorem lanewiseX_blend_cmp_test (a b x y : Val v4i32) :
       lane 2 (blendV v4i32 (liftCmp CmpOp.ult.evalBits CmpOp.ult.evalBool v4i32 a b) x y) i =
         if (lane 2 a i).ult (lane 2 b i) then lane 2 x i else lane 2 y i := by
   intro i _
-  simpa [BitVec.ult] using
+  simpa [CmpOp.evalBits, BitVec.ult] using
     lane_blend_liftCmp_bits CmpOp.ult.evalBits CmpOp.ult.evalBool 32 2 a b x y i
 
 /-! ## 4. Signed widening multiply (`wp_smulw` + `smulw_toInt`) and big-int `≥ 2^128` arithmetic -/
@@ -526,7 +529,7 @@ theorem bitAndCastOps_defined (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 
   refine ⟨?_, hsx, by rw [htr, hfr], by by_cases h : a = b <;> simp [hob, his0, h]⟩
   simp only [hzx, hpc, htz, hrb, hls, hlz, hbs, hfl]
 
-/-! ## 6. Separation-logic memory kit tests (`cell`, `array`, `word8`, `byte1`, `bytes`, `zeroTerm`) -/
+/-! ## 6. Separation-logic memory tests (`cell`, `array`, `word8`, `byte1`, `bytes`, `zeroTerm`) -/
 
 def swapCell64Tqbe : Func [i64, i64] [] :=
   tqbe(%p:l, %q:l) -> () {
@@ -544,17 +547,15 @@ theorem swapCell64_spec (Γ : Env) (X : XPost) (p q x y : BitVec 64) (R : Mem 64
     Func.wp Γ swapCell64Tqbe (p, q, ()) m
       (fun () m' => ((cell64 p y ⋆ cell64 q x) ⋆ R) m') X := by
   dsimp only [Func.wp, swapCell64Tqbe]
-  have hp : (cell64 p x ⋆ (cell64 q y ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hp : (cell64 p x ⋆ (cell64 q y ⋆ R)) m := by fperm hm
   refine wp_load_cell64 hp ?_
-  have hq : (cell64 q y ⋆ (cell64 p x ⋆ R)) m := sep_cast hm (by ac_rfl)
-  refine wp_load_cell64 hq ?_
+  refine wp_load_cell64 (show (cell64 q y ⋆ (cell64 p x ⋆ R)) m by fperm hm) ?_
   refine wp_store_cell64 hp fun m₁ hm₁ => ?_
   dsimp only [Arg.val_var] at hm₁
-  have hq1 : (cell64 q y ⋆ (cell64 p y ⋆ R)) m₁ := sep_cast hm₁ (by ac_rfl)
-  refine wp_store_cell64 hq1 fun m₂ hm₂ => ?_
+  refine wp_store_cell64 (show (cell64 q y ⋆ (cell64 p y ⋆ R)) m₁ by fperm hm₁) fun m₂ hm₂ => ?_
   dsimp only [Arg.val_var] at hm₂
   wp_unfold
-  exact sep_cast hm₂ (by ac_rfl)
+  fperm hm₂
 
 theorem bytes_word8_zeroTerm_test (a p : BitVec 64) (v0 : BitVec 64) (v : BitVec 8)
     (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
@@ -564,9 +565,8 @@ theorem bytes_word8_zeroTerm_test (a p : BitVec 64) (v0 : BitVec 64) (v : BitVec
       ∃ m', storeOk m i8 p ∧ (bytes a bs ⋆ (byte1 p (v.setWidth 64) ⋆ R)) m' := by
   have h0 := load_bytes_at (base := a) (i := 0) hi hlen hm
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h0
-  have hb1 : (byte1 p v0 ⋆ (bytes a bs ⋆ R)) m := sep_cast hm (by ac_rfl)
-  obtain ⟨hst, hm'⟩ := store_byte1 v hb1
-  exact ⟨h0, storeMem m i8 p v, hst, sep_cast hm' (by ac_rfl)⟩
+  obtain ⟨hst, hm'⟩ := store_byte1 v (show (byte1 p v0 ⋆ (bytes a bs ⋆ R)) m by fperm hm)
+  exact ⟨h0, storeMem m i8 p v, hst, by fperm hm'⟩
 
 theorem zeroTerm_head_test (p : BitVec 64) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (ZeroTermInts p xs ⋆ R) m) :

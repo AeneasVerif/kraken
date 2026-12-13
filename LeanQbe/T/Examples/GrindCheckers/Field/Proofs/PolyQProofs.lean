@@ -248,21 +248,6 @@ private theorem pqRawSlots_getElem! :
   | _ + 1, [_, _], _, hN, _ => False.elim (pq_not_mul4_succ_le_lt4 (by change 2 < 4; decide) hN)
   | _ + 1, [_, _, _], _, hN, _ => False.elim (pq_not_mul4_succ_le_lt4 (by change 3 < 4; decide) hN)
 
-private theorem pqRawSlots_ext {N : Nat} {xs ys : List (BitVec 64)}
-    (hx : 4 * N ≤ xs.length) (hy : 4 * N ≤ ys.length)
-    (h : ∀ k < 4 * N, xs[k]! = ys[k]!) :
-    pqRawSlots N xs = pqRawSlots N ys := by
-  apply List.ext_getElem
-  · rw [pqRawSlots_length hx, pqRawSlots_length hy]
-  · intro r hr1 hr2
-    have hrN : r < N := by rw [pqRawSlots_length hx] at hr1; exact hr1
-    rw [← getElem!_pos _ r hr1, ← getElem!_pos _ r hr2,
-      pqRawSlots_getElem! hx hrN, pqRawSlots_getElem! hy hrN,
-      h (4 * r) (by simpa only [Nat.add_zero] using pq_mul4_add_lt hrN (c := 0) (by decide)),
-      h (4 * r + 1) (pq_mul4_add_lt hrN (by decide)),
-      h (4 * r + 2) (pq_mul4_add_lt hrN (by decide)),
-      h (4 * r + 3) (pq_mul4_add_lt hrN (by decide))]
-
 private theorem pqRawSlots_snoc {N : Nat} {xs : List (BitVec 64)}
     (hN : 4 * (N + 1) ≤ xs.length) :
     pqRawSlots (N + 1) xs =

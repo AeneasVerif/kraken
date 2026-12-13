@@ -47,30 +47,42 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PathEntryHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
-/-! ## 1. `bwen_l0_card_solve_bytes_wp` (Re-exported from `SolveBytes`) -/
+/-! ## 1. `bwen_l0_card_parse_prob_arena_wp` & `solve_*_wp` (Re-exported from `SolveBytes`) -/
 
-public theorem bwen_l0_card_solve_bytes_wp (Γ : Env)
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+public theorem bwen_l0_card_parse_prob_arena_wp (Γ : Env)
+    (hSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec) :
+    ∀ xs m Q X, bwenL0CardParseProbArenaSpec xs m Q X →
+      Func.wp Γ bwen_l0_card_parse_prob_arena_body xs m Q X :=
+  SolveBytes.bwen_l0_card_parse_prob_arena_wp Γ hSz
+
+public theorem bwen_l0_card_solve_arena_wp (Γ : Env)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
     (hPoolIns : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec) :
     ∀ xs m Q X, bwenL0CardSolveBytesSpec xs m Q X →
+      Func.wp Γ bwen_l0_card_solve_arena_body xs m Q X :=
+  SolveBytes.bwen_l0_card_solve_arena_wp Γ hParse hWork hVal hPrimal hPoolIns hDfs
+
+public theorem bwen_l0_card_solve_bytes_wp (Γ : Env)
+    (hArena : Γ.Has "bwen_l0_card_solve_arena" bwenL0CardSolveBytesSpec) :
+    ∀ xs m Q X, bwenL0CardSolveBytesSpec xs m Q X →
       Func.wp Γ bwen_l0_card_solve_bytes_body xs m Q X :=
-  SolveBytes.bwen_l0_card_solve_bytes_wp Γ hParse hWork hVal hPrimal hPoolIns hDfs
+  SolveBytes.bwen_l0_card_solve_bytes_wp Γ hArena
 
-/-! ## 2. `bwen_l0_card_path_bytes` Sub-AST Slices & Loop Framing Helpers -/
+/-! ## 2. `bwen_l0_card_path_arena` Sub-AST Slices & Loop Framing Helpers -/
 
-private c0_subexpr! pathMidInitHdrSub from bwen_l0_card_path_bytes_body at
-  [to_jnz 3, jnzF,
+private c0_subexpr! pathMidInitHdrSub from bwen_l0_card_path_arena_body at
+  [to_jnz 2, jnzF,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0]
 
 private c0_subexpr! pathAfterInitHdrSub from pathMidInitHdrSub at
   [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0]
 
 private c0_subexpr! pathAfterTmpParseSub from pathAfterInitHdrSub at
-  [to_jnz 5, jnzF, to_call "bwen_parse_prob_bytes", callSkip 1, to_jnz 1, jnzT,
+  [to_jnz 3, jnzF, to_call "bwen_l0_card_parse_prob_arena", callSkip 1, to_jnz 1, jnzT,
    to_group 1, body 0, to_group 1, body 0]
 
 private c0_subexpr! pathBeforeWorkSub from pathAfterTmpParseSub at
@@ -86,7 +98,7 @@ private c0_subexpr! pathParse2Sub from pathPostSlabSub at
   [to_group 1]
 
 private c0_subexpr! pathPostValSub from pathParse2Sub at
-  [entry, to_call "bwen_parse_prob_bytes", callSkip 1, to_jnz 1, jnzT,
+  [entry, to_call "bwen_l0_card_parse_prob_arena", callSkip 1, to_jnz 1, jnzT,
    to_call "bwen_l0_card_validate_prob", callSkip 1, to_jnz 1, jnzT]
 
 private c0_subexpr! pathLoopSub from pathPostValSub at
@@ -904,7 +916,7 @@ private theorem path_parse2_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {n p : Nat} {pBs : List UInt8}
     {pws1 lam0Ws pHiW pBetaW probW w2nW bcW tcW rcW cjW gW : List (BitVec 64)}
     {curB stkB : List (BitVec 8)} {RcfgTail : Mem 64 → Prop} {m0 : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
     (hpLen : pBs.length = plen.toNat) (hp60 : pBs.length < 2 ^ 60)
@@ -1015,7 +1027,7 @@ private theorem path_parse2_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
       · sym =>
           fsteps_nogrp
           tactic => unfold BwenProbMem at hm2; exact hJbad ps2.toWords m2 rfl hm2
-      obtain ⟨_, _, pws2, pb2, _, hPws2, hLay2, _, _⟩ := hokP2 rfl
+      obtain ⟨_, pws2, pb2, _, hPws2, hLay2, _, _⟩ := hokP2 rfl
       have hpwsEq : pws2 = pws1 := bytes64_inj (hPws2.trans hPws1.symm)
       have hn2Eq : ps2.n.toNat = n := by rw [hLay2.2.2.2.2.1, hpwsEq, hnEq1]
       have hp2Eq : ps2.p.toNat = p := by rw [hLay2.2.2.2.2.2.1, hpwsEq, hpEq1]
@@ -1130,7 +1142,7 @@ private theorem path_post_slab_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {probPtr plen cfgPtr workPtr a104 a192 nBV pBV tol flags qBV maxNodes : BitVec 64}
     {pBs cBs wBsCur : List UInt8} {pws1 cws hdrNP : List (BitVec 64)}
     {R : Mem 64 → Prop} {m0 : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
     (ha104 : a104 = 104#64) (ha192 : a192 = 192#64)
@@ -1257,7 +1269,7 @@ private theorem path_before_work_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {probPtr plen cfgPtr workPtr wlen a104 a192 nBV pBV tol flags qBV maxNodes : BitVec 64}
     {pBs cBs wBs : List UInt8} {pws1 cws hdrNP tmpP : List (BitVec 64)}
     {R : Mem 64 → Prop} {m1 : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
@@ -1354,7 +1366,7 @@ private theorem path_after_tmp_parse_wp {Γ : Env} {Qpost : Post [i64]} {X : XPo
     {probPtr plen cfgPtr clen workPtr wlen a104 a192 nBV pBV : BitVec 64}
     {pBs cBs wBs : List UInt8} {pws1 cws : List (BitVec 64)} {ps1 : BwenProbStruct}
     {R : Mem 64 → Prop} {mNP : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
@@ -1459,7 +1471,7 @@ set_option maxRecDepth 2000 in
 private theorem path_after_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {probPtr plen cfgPtr clen workPtr wlen : BitVec 64}
     {pBs cBs wBs : List UInt8} {R : Mem 64 → Prop} {m0 : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
@@ -1489,8 +1501,6 @@ private theorem path_after_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPos
     · tactic => exact hRet0
     · tactic => exact hRet0
     · tactic => exact hRet0
-    · tactic => exact hRet0
-    · tactic => exact hRet0
     · ftactic =>
         have hwGe168 : 168 ≤ wBs.length := by
           have h1 : 168 ≤ wlen.toNat := by assumption
@@ -1499,7 +1509,7 @@ private theorem path_after_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPos
           have h1 : ¬(clen.toNat < 32) := by assumption
           omega
         have hcMod8 : cBs.length % 8 = 0 := by
-          have h1 := mod8_of_or_and7 cfgPtr clen (by assumption); omega
+          have h1 := toNat_mod8_of_and7 clen (by assumption); omega
         obtain ⟨tmpProb0, htmpL, _, hTmpSplit⟩ :=
           split_work_tmp_prob (workPtr := workPtr) hwGe168 hw60
         obtain ⟨cws, _, _, hcwsB, hCfgHdr⟩ :=
@@ -1538,7 +1548,7 @@ private theorem path_after_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPos
                 dsimp only [Rtp1, Rtp] at h1; unfold OpaqueFrame at h1
                 rw [hEq]; exact sep_cast h1 (by ac_rfl)
               dsimp only [hErr]; framecalc
-        obtain ⟨_, _, pws1, _, _, hPws1, hLay1, _, _⟩ := hokP1 rfl
+        obtain ⟨_, pws1, _, _, hPws1, hLay1, _, _⟩ := hokP1 rfl
         let Rcf : Mem 64 → Prop :=
           bytes probPtr pBs ⋆ array64 (cfgPtr + 32#64) (cws.drop 4) ⋆
             bytes (workPtr + 168#64) (wBs.drop 168) ⋆ R
@@ -1576,7 +1586,7 @@ set_option maxRecDepth 2000 in
 private theorem path_mid_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {probPtr plen cfgPtr clen workPtr wlen h4 h5 h6 h7 : BitVec 64}
     {pBs cBs wBs : List UInt8} {R : Mem 64 → Prop} {m0 : Mem 64}
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
@@ -1618,21 +1628,20 @@ private theorem path_mid_init_hdr_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
           tactic => dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; assumption
 
 set_option maxRecDepth 2000 in
-public theorem bwen_l0_card_path_bytes_wp (Γ : Env)
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+public theorem bwen_l0_card_path_arena_wp (Γ : Env)
+    (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hWork : Γ.Has "bwen_l0_card_work_bytes" bwenL0CardWorkBytesSpec)
     (hVal : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec) :
     ∀ xs m Q X, bwenL0CardPathBytesSpec xs m Q X →
-      Func.wp Γ bwen_l0_card_path_bytes_body xs m Q X := by
+      Func.wp Γ bwen_l0_card_path_arena_body xs m Q X := by
   rintro ⟨probPtr, plen, cfgPtr, clen, workPtr, wlen, ⟨⟩⟩ mem Q X
     ⟨pBs, cBs, wBs, R, hm, hpLen, hcLen, hwLen, hp60, hc60, hw60, hQ⟩
-  unfold Func.wp bwen_l0_card_path_bytes_body
+  unfold Func.wp bwen_l0_card_path_arena_body
   have hRet0Same : Q (0#64, ()) mem :=
     hQ 0#64 wBs mem rfl (Or.inl rfl) hm (fun h => by cases h)
   sym =>
     fsteps_nogrp
-    · tactic => exact hRet0Same
     · tactic => exact hRet0Same
     · tactic => exact hRet0Same
     · ftactic =>
@@ -1640,7 +1649,7 @@ public theorem bwen_l0_card_path_bytes_wp (Γ : Env)
           have h1 : ¬(wlen.toNat < 64) := by assumption
           omega
         have hwMod8 : wBs.length % 8 = 0 := by
-          have h1 := mod8_of_or_and7 workPtr wlen (by assumption); omega
+          have h1 := toNat_mod8_of_and7 wlen (by assumption); omega
         obtain ⟨hdr0, hhdr0L, _, hHdrSplit⟩ := split_work_hdr64 (workPtr := workPtr) hwGe64 hw60
         rcases hdr0 with _ | ⟨h0, _ | ⟨h1, _ | ⟨h2, _ | ⟨h3, _ | ⟨h4, _ | ⟨h5, _ | ⟨h6,
           _ | ⟨h7, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hhdr0L
@@ -1666,7 +1675,87 @@ public theorem bwen_l0_card_path_bytes_wp (Γ : Env)
                 fstep; fsteps_nogrp
                 tactic => dsimp only [ivPInfBits]; assumption
 
+set_option maxHeartbeats 600000 in
+/-- Thin C/ABI wrapper `bwen_l0_card_path_bytes` WP proof (`<= std3`), delegating to
+`bwen_l0_card_path_arena` after checking `NULL` and 8-byte pointer alignment. -/
+public theorem bwen_l0_card_path_bytes_wp (Γ : Env)
+    (hArena : Γ.Has "bwen_l0_card_path_arena" bwenL0CardPathBytesSpec) :
+    ∀ xs m Q X, bwenL0CardPathBytesSpec xs m Q X →
+      Func.wp Γ bwen_l0_card_path_bytes_body xs m Q X := by
+  rintro ⟨probPtr, plen, cfgPtr, clen, workPtr, wlen, ⟨⟩⟩ mem Q X
+    ⟨pBs, cBs, wBs, R, hm, hpLen, hcLen, hwLen, hp60, hc60, hw60, hQ⟩
+  unfold Func.wp bwen_l0_card_path_bytes_body
+  have hRet0Same : Q (0#64, ()) mem :=
+    hQ 0#64 wBs mem rfl (Or.inl rfl) hm (fun h => by cases h)
+  by_cases hw0 : workPtr = 0#64
+  · subst hw0; sym => fsteps; tactic => exact hRet0Same
+  by_cases hwLt64 : wlen.toNat < 64
+  · sym => fsteps; tactic => exact hRet0Same
+  by_cases hwAl : ((workPtr ||| wlen) &&& 7#64) ≠ 0#64
+  · sym => fsteps; tactic => exact hRet0Same
+  replace hwAl : ((workPtr ||| wlen) &&& 7#64) = 0#64 := Classical.not_not.mp hwAl
+  have hwGe64 : 64 ≤ wBs.length := by omega
+  obtain ⟨hdr0, hhdr0L, _, hHdrSplit⟩ := split_work_hdr64 (workPtr := workPtr) hwGe64 hw60
+  rcases hdr0 with _ | ⟨h0, _ | ⟨h1, _ | ⟨h2, _ | ⟨h3, _ | ⟨h4, _ | ⟨h5, _ | ⟨h6,
+    _ | ⟨h7, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hhdr0L
+  let Rh0 : Mem 64 → Prop :=
+    bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes (workPtr + 64#64) (wBs.drop 64) ⋆ R
+  let initHdr : List (BitVec 64) :=
+    [0#64, 0#64, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]
+  have hRet0Init : ∀ m', (array64 workPtr initHdr ⋆ OpaqueFrame Rh0) m' → Q (0#64, ()) m' := by
+    intro m' hm'
+    unfold OpaqueFrame at hm'; dsimp only [Rh0] at hm'
+    obtain ⟨hL, hEq⟩ := rejoin_work_hdr64 (workPtr := workPtr) (wBs := wBs)
+      (hdr := initHdr) rfl hwGe64 hw60
+    refine hQ 0#64 _ m' hL (Or.inl rfl) ?_ (fun h => by cases h)
+    rw [hEq]; exact sep_cast hm' (by ac_rfl)
+  have hmH0 : (array64 workPtr [h0, h1, h2, h3, h4, h5, h6, h7] ⋆ OpaqueFrame Rh0) mem := by
+    unfold OpaqueFrame; dsimp only [Rh0]; rw [hHdrSplit] at hm; exact sep_cast hm (by ac_rfl)
+  clear hRet0Same hHdrSplit
+  by_cases hp0 : probPtr = 0#64
+  · clear hm; subst hp0
+    sym =>
+      fsteps
+      tactic =>
+        refine hRet0Init _ ?_; dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; framecalc
+  by_cases hc0 : cfgPtr = 0#64
+  · clear hm; subst hc0
+    sym =>
+      fsteps
+      tactic =>
+        refine hRet0Init _ ?_; dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; framecalc
+  by_cases hcLt32 : clen.toNat < 32
+  · clear hm
+    sym =>
+      fsteps
+      tactic =>
+        refine hRet0Init _ ?_; dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; framecalc
+  by_cases hpAl : ((probPtr ||| plen) &&& 7#64) ≠ 0#64
+  · clear hm
+    sym =>
+      fsteps
+      tactic =>
+        refine hRet0Init _ ?_; dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; framecalc
+  by_cases hcAl : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64
+  · clear hm
+    sym =>
+      fsteps
+      tactic =>
+        refine hRet0Init _ ?_; dsimp only [initHdr, ivPInfBits, bwenErrBadBuf]; framecalc
+  clear hmH0 hRet0Init
+  replace hpAl : ((probPtr ||| plen) &&& 7#64) = 0#64 := Classical.not_not.mp hpAl
+  replace hcAl : ((cfgPtr ||| clen) &&& 7#64) = 0#64 := Classical.not_not.mp hcAl
+  sym =>
+    fsteps
+    ftactic =>
+      exact head_wp_call (vs := (probPtr, plen, cfgPtr, clen, workPtr, wlen, ())) rfl
+        (hArena (probPtr, plen, cfgPtr, clen, workPtr, wlen, ()) mem _ X
+          ⟨pBs, cBs, wBs, R, hm, hpLen, hcLen, hwLen, hp60, hc60, hw60, hQ⟩)
+
+#assert_std3 bwen_l0_card_parse_prob_arena_wp
+#assert_std3 bwen_l0_card_solve_arena_wp
 #assert_std3 bwen_l0_card_solve_bytes_wp
+#assert_std3 bwen_l0_card_path_arena_wp
 #assert_std3 bwen_l0_card_path_bytes_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PathEntry

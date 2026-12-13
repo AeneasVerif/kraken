@@ -1977,7 +1977,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
       refine
         ⟨L.polyPtr, hldPoly, idealP, hldIdealPtr, BitVec.ofNat 64 ideal.length, hldIdealLen, ?_⟩
       refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]
-      refine ⟨L.poolPtr, L.arenaPtr, st, ar, num, ideal, _, rfl, rfl, hst, har,
+      refine ⟨L.poolPtr, L.arenaPtr, st, ar, num, ideal, _, rfl, rfl, hst, har, by omega,
         hIdLenNat.symm, fun g hg => by rw [hNumNv]; exact (hIdealWf g hg).1,
         by framecalc using hAllF,
         fun rc1 st1 ar1 num1 m1 _ hStep1 => ⟨fun _ hN1v hN1Eval hm1 => ?_, fun _ hm1 => ?_⟩⟩
@@ -1997,7 +1997,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
           (by framecalc using hm1 : (FmpzMpolyAt st (xPtr + 104#64) den ⋆ _) m1)
         refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]
         refine ⟨L.poolPtr, L.arenaPtr, st1, ar1, den, ideal, _, rfl, rfl, hStep1.1, hStep1.2.2.1,
-          hIdLenNat.symm, fun g hg => by rw [hDenNv]; exact (hIdealWf g hg).1,
+          by omega, hIdLenNat.symm, fun g hg => by rw [hDenNv]; exact (hIdealWf g hg).1,
           by framecalc using hDenAt1,
           fun rc2 st2 ar2 den1 m2 _ hStep2 => ⟨fun _ hD1v hD1Eval hm2 => ?_, fun _ hm2 => ?_⟩⟩
         · -- Both divrems succeeded! Repack CaFieldFullAt & CaCtxFullAt and jump to hAfterIdeal

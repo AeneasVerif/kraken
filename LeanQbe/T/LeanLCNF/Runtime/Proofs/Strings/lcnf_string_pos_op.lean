@@ -71,18 +71,6 @@ local macro "r2b_ret" : tactic => `(tactic| (
   rw [wp_ret]
   dsimp only [vals, Arg.val_var, Arg.val_imm]))
 
-private theorem pos_sep_swap_mpz (A B C D E F G : Mem 64 → Prop) :
-    (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G)) = (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G)) := by sep_perm
-
-private theorem pos_sep_expose {rt : BitVec 64} {st : RtC0State} {sObj : LcnfObj}
-    {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m) :
-    (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m :=
-  sep_cast hm (by sep_perm)
-
-private theorem pos_sep_alloc_pre (A B C D : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by sep_perm
-
 /-! ## 1. Reusable Bit-Tag, Capacity, and `strPosOpVal` Lemmas -/
 
 private theorem strMaxCap_lt_pow64 : strMaxCap < 2 ^ 64 := by
@@ -354,7 +342,7 @@ private theorem lcnf_string_pos_op0_wp {Γ : Env}
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (pos_sep_expose hm)
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp0Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -706,12 +694,12 @@ private theorem posOp1_mpz_wp {Γ : Env}
   have hmI : (cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆
       (array64 (iObj.addr + 16#64) iObj.limbs ⋆ cell64 iObj.addr iObj.header ⋆
       lcnfHeap (objs.eraseIdx k) ⋆ rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ R)) m := by
-    rw [hfocus, r2b_lcnfObjMem_mpz_eq hiTag] at hm
+    rw [hfocus, lcnfObjMem_mpz_eq hiTag] at hm
     fperm hm
   have hmArr : (array64 (iObj.addr + 16#64) iObj.limbs ⋆
       (cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆ cell64 iObj.addr iObj.header ⋆
-      lcnfHeap (objs.eraseIdx k) ⋆ rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ R)) m :=
-    sep_cast hmI (pos_sep_swap_mpz _ _ _ _ _ _ _)
+      lcnfHeap (objs.eraseIdx k) ⋆ rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ R)) m := by
+    fperm hmI
   let xs := iObj.limbs.take iObj.arrSize
   let newLimbs := mpzLimbsSucc xs
   have hnlMax := hiCanon.2.2.2.2.2.2.2.2
@@ -764,7 +752,7 @@ private theorem posOp1_mpz_wp {Γ : Env}
     r2b_call hr2b_alloc_mpz
     dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
     rw [hnewTo, ite_eq_left ⟨Nat.le_refl _, hsmall⟩]
-    refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed, sep_cast hm (pos_sep_alloc_pre _ _ _ _),
+    refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed, by fperm hm,
       fun out st1 m1 hout0 hout8 hpr1 hrem1 _ hm1 => ?_⟩
     generalize hmW :
       (BitVec.ofNat 64 newLimbs.length ||| (BitVec.ofNat 64 newLimbs.length <<< 32)) = mW at hm1
@@ -772,12 +760,12 @@ private theorem posOp1_mpz_wp {Γ : Env}
       region_to_array64_sep (a := out + 16#64) (n := newLimbs.length)
         (R := rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) mW ⋆
           lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R)
-        (by omega) (sep_cast hm1 (by sep_perm))
+        (by omega) (by fperm hm1)
     have hmLoop2 : (array64 (out + 16#64) outXs0 ⋆ (array64 (iObj.addr + 16#64) iObj.limbs ⋆
         (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) mW ⋆
           cell64 iObj.addr iObj.header ⋆ cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆
           lcnfHeap (objs.eraseIdx k) ⋆ lcnfObjMem sObj ⋆ R))) m1 := by
-      rw [hfocus, r2b_lcnfObjMem_mpz_eq hiTag] at hmOutArr
+      rw [hfocus, lcnfObjMem_mpz_eq hiTag] at hmOutArr
       fperm hmOutArr
     subst hmW
     refine posOp1_mpz_loop2_wp hiCanon rfl hsmall houtXs0Len hmLoop2 fun outXs m2 houtEq hm2 => ?_
@@ -785,9 +773,9 @@ private theorem posOp1_mpz_wp {Γ : Env}
       mkMpzObj_canon hout0 hout8 hsmall
     have hmemOut : (rtC0Inv rt st1 ⋆ lcnfObjMem (mkMpzObj out 1#32 newLimbs) ⋆
         lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m2 := by
-      rw [r2b_lcnfObjMem_mpz_eq (o := mkMpzObj out 1#32 newLimbs) rfl,
+      rw [lcnfObjMem_mpz_eq (o := mkMpzObj out 1#32 newLimbs) rfl,
         show (mkMpzObj out 1#32 newLimbs).header = mpzHeaderWord from mkMpzObj_header _ _ _ _,
-        hfocus, r2b_lcnfObjMem_mpz_eq hiTag]
+        hfocus, lcnfObjMem_mpz_eq hiTag]
       rw [houtEq, ← mkMpzObj_mpzMeta out 1#32 newLimbs] at hm2
       change (rtC0Inv rt st1 ⋆
         (cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) (mkMpzObj out 1#32 newLimbs).mpzMeta ⋆
@@ -822,7 +810,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := pos_sep_expose hm
+  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by fperm hm
   unfold posOp1Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -854,14 +842,14 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
         dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
         rw [ite_eq_left (by decide)]
         refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed,
-          sep_cast hm (pos_sep_alloc_pre _ _ _ _),
+          by fperm hm,
           fun out st1 m1 hout0 hout8 hpr1 hrem1 _ hm1 => ?_⟩
         rw [show (1 : BitVec 64).toNat = 1 from rfl] at hm1
         have hmReg : (region (out + 16#64) (8 * 1) ⋆
             (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆
               cell64 (out + 8#64) (1#64 ||| (1#64 <<< 32)) ⋆
-              lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R)) m1 :=
-          sep_cast hm1 (by sep_perm)
+              lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R)) m1 := by
+          fperm hm1
         obtain ⟨xs0, hxs0Len, hmArr0⟩ :=
           region_to_array64_sep (a := out + 16#64) (n := 1) (by decide) hmReg
         obtain ⟨hok, hmStore⟩ := r2b_c0_store_array64_add16_mul8 0x8000000000000000#64
@@ -888,7 +876,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
           have hmeta : (mkMpzObj out 1#32 [0x8000000000000000#64]).mpzMeta =
               (1#64 ||| (1#64 <<< 32)) := rfl
           rw [hzero, haddr] at hmStore
-          rw [r2b_lcnfObjMem_mpz_eq rfl,
+          rw [lcnfObjMem_mpz_eq rfl,
             show (mkMpzObj out 1#32 [0x8000000000000000#64]).header = mpzHeaderWord from
               mkMpzObj_header _ _ _ _,
             hmeta, ← hxsEq]
@@ -1174,7 +1162,7 @@ private theorem posOp3_empty_wp {Γ : Env}
   dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
   rw [show (0 : BitVec 64).toNat = 0 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
     ite_eq_left str_empty_valid]
-  refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hav, sep_cast hm (pos_sep_alloc_pre _ _ _ _),
+  refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hav, by fperm hm,
     fun r st1 m1 hr0 hr8 hpr1 hrem1 _ hm1 => ?_⟩
   r2b_ret
   let rObj := mkStrObj r 1#32 1 [] 0
@@ -1195,7 +1183,7 @@ private theorem posOp3_empty_wp {Γ : Env}
         show r + 32#64 + 0#64 = r + 32#64 from by simp,
         bytes_nil_eq, region_zero] at hm1 ⊢
       fperm hm1
-    exact sep_cast (mkStrObj_mem_of_parts str_one_le_max (Nat.le_refl _) hparts) (by sep_perm)
+    fperm (mkStrObj_mem_of_parts str_one_le_max (Nat.le_refl _) hparts)
   exact hpostK r st1 m1 hr0 hr8 hpr1 hrem1 hcanR hmR
 
 private theorem posOp3_alloc_copy_wp {Γ : Env}
@@ -1263,7 +1251,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
   have hav' : st.hasFree (strAllocBytes (newSz + 1)) ∨ strAllocBytes (newSz + 1) ≤ st.rem := by
     rw [show ((bs.take e).drop b).length = newSz from hsubLen] at hav
     exact hav
-  refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hav', sep_cast hm (pos_sep_alloc_pre _ _ _ _),
+  refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hav', by fperm hm,
     fun dst st1 m1 hdst0 hdst8 hpr1 hrem1 _ hm1 => ?_⟩
   rw [bv_ofNat_add1_mod64 newSz hnew64, Nat.mod_eq_of_lt hnew164] at hm1
   have hmS1 : (lcnfObjMem sObj ⋆
@@ -1274,7 +1262,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
         bytes (dst + 32#64 + BitVec.ofNat 64 newSz) [(0 : UInt8)] ⋆
         region (dst + 32#64 + BitVec.ofNat 64 newSz + 1#64)
           (strAllocBytes (newSz + 1) - (32 + newSz + 1)) ⋆
-        lcnfHeap objs ⋆ R)) m1 := sep_cast hm1 (by sep_perm)
+        lcnfHeap objs ⋆ R)) m1 := by fperm hm1
   rw [strObj_eq_bytes_rest hcanon] at hmS1
   have hspSub : bs = bs.take b ++ sub ++ bs.drop e := by
     dsimp only [sub]
@@ -1362,7 +1350,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
           (strAllocBytes (sub.length + 1) - (32 + sub.length + 1)) ⋆
         (rtC0Inv rt st1 ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R)) m2 := by
       rw [hsubLen]; fperm hmClosed
-    exact sep_cast (mkStrObj_mem_of_parts hsubMax (Nat.le_refl _) hparts) (by sep_perm)
+    fperm (mkStrObj_mem_of_parts hsubMax (Nat.le_refl _) hparts)
   exact hpostK dst st1 m2 hdst0 hdst8 hpr1 hrem1 hcanR hmR
 
 private theorem posOp3_adjust_wp {Γ : Env}
@@ -1604,7 +1592,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
     · exact he0Le
   have hb64 : b < 2 ^ 64 := Nat.lt_of_le_of_lt hbLe hsz64
   have he64 : e < 2 ^ 64 := Nat.lt_of_le_of_lt heLe hsz64
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (pos_sep_expose hm)
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp3Expr
   change wp Γ Q X
     (posOp3ClampExpr idxV (BitVec.ofNat 64 bs.length) fun bV =>
@@ -1637,7 +1625,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
       have hmE0 : (bytes (sObj.addr + 32#64) (bs.take e ++ bs.drop e) ⋆ Rest) m := by
         dsimp only [bs] at hspE hmExp ⊢; rw [← hspE]; exact hmExp
       rw [happE, htakeLen] at hmE0
-      exact sep_cast hmE0 (sep_assoc _ _ _)
+      fperm hmE0
     rw [wp_jnz]; dsimp only [Arg.val_var]
     rw [hnotGe]
     refine ⟨fun hT => False.elim (Bool.false_ne_true hT), fun _ => ?_⟩
@@ -1678,7 +1666,7 @@ private theorem lcnf_string_pos_op4_wp {Γ : Env}
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (pos_sep_expose hm)
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp4Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -1733,7 +1721,7 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (pos_sep_expose hm)
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp5Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]

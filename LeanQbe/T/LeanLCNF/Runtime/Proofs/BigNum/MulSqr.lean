@@ -149,8 +149,7 @@ private theorem wp_load_a_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64
     (hk : wp Γ Q X (k (aXs[i]'hi)) m) :
     wp Γ Q X (Expr.load i64 addr k) m := by
   rw [wp_load]; refine ⟨aXs[i]'hi, ?_, hk⟩
-  simpa [haddr] using
-    loadVal_array64 (R := array64 out outXs ⋆ R) (i := i) hi (sep_cast hm (by sep_perm))
+  simpa [haddr] using loadVal_array64 (i := i) hi (by fperm hm)
 
 private theorem wp_load_o_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {out a : BitVec 64} {outXs aXs : List (BitVec 64)} {R : Mem 64 → Prop}

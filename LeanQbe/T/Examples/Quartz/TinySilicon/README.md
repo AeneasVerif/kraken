@@ -46,26 +46,24 @@ for open-silicon Tiny Tapeout microcontrollers (`SafeGuard`, `TV0Bio` v2/v3, and
   `0/43` signal pin mismatches, `13 × VPWR` + `13 × VGND` full-height `2.2 µm` `TopMetal1`
   stripes (`y = 0..313.74 µm`), `6 × Metal5` SRAM stripes, `BOUNDARY/LAYER/CELL NAME PASS`,
   `0` `TopMetal2` shapes (GDS & DEF), `prBoundary` present.
-- **Physical Closure (`signoff_incgpl`):** `PDN = 0`, `DRT = 0`, `KLayout non-SRAM DRC = 0`
-  (`2,148` total inside foundry SRAM macro), `Magic GDS DRC outside u_sram = 0`,
-  `KLayout XOR = 0`, `Netgen LVS = 0`, `Antenna = 0`, `703.7 mm` routed wirelength, `121,596`
-  vias, `91.04%` stdcell util (`317 × decap_8` + `260 × decap_4` = `5,913 µm²` / `~22.4 pF`).
+- **Physical Closure (`P1_TT4x2_FS399_V2_CLEAN`, Pass 1: HC36/mux4/CLZ/Wallace-CPOP/FastAddr/Pipelined-Timer + Low-Bloat `FS @ y=3.99`):**
+  - `PDN = 0`, `DRT = 0`, `KLayout non-SRAM DRC = 0`, `Magic GDS DRC outside u_sram = 0`,
+    `KLayout XOR = 0`, `Netgen LVS = 0`, `Antenna = 0`, `0` `TopMetal2` shapes (GDS & DEF),
+    `0/43` TT signal pin mismatches, `704.5 mm` routed wirelength, `89.25%` stdcell util
+    (`185,252 µm²` / `207,565.55 µm²`, `1,172` Pure-FFs = `155` AON + `1,017` gated).
 - **Post-PnR SPEF STA (Split-OCV `±10%` clk, `-10%/+5%` data, `0.35 ns` hold / `0.25 ns` setup):**
-  - `Typ (1.20 V, 25 °C)`: `76.1 MHz` R2R (`13.14 ns`), hold `+0.111 ns`, `0` MPW violations.
-  - `Slow (1.08 V, 125 °C)`: `47.9 MHz` R2R (`20.88 ns`), hold `+0.370 ns`, `0` MPW violations.
-  - `Fast (1.32 V, -40 °C)`: `115.4 MHz` R2R (`8.66 ns`), `1` hold path at `-32.3 ps` under
-    `0.35 ns` uncertainty + `±10%` OCV (`> +450 ps` physical hold margin).
+  - `Typ (1.20 V, 25 °C)`: `84.23 MHz` R2R (`+8.1 MHz` vs Pass 0), hold `+0.215 ns`, `0` SRAM DRVs, `0` MPW.
+  - `Slow (1.08 V, 125 °C)`: `53.29 MHz` R2R (`+5.4 MHz` vs Pass 0), hold `+0.566 ns`, `0` SRAM DRVs, `0` MPW.
+  - `Fast (1.32 V, -40 °C)`: `127.85 MHz` R2R, **`+44.2 ps` all-endpoint hold slack** (`0` hold TNS), `0` SRAM DRVs, `0` MPW.
 - **Boundary-Fed PDN / IR / EM Audit (`y = 0.5 / 313.24 µm` sources only):**
-  - Typ (`9.14 mW`): `VPWR 1.43 mV (0.12%)`, `VGND 2.24 mV (0.19%)`, max EM `0.471 mA`.
-  - Slow peak burst (`1.08 V, 10.5 mW`): `VPWR 2.57 mV (0.24%)`, `VGND 3.98 mV (0.37%)`
-    (`0.61%` combined drop), max EM `0.634 mA`.
+  - Typ: `VPWR 0.09%` drop; Slow peak burst (`1.08 V`): `VPWR 0.18%` drop.
 - **3-Corner MTM `$sdf_annotate` Post-P&R GLS (uninitialized `'x` foundry SRAM):**
-  - `Slow (21.5 ns, SRAM 5.44 ns)`, `Typ (16.0 ns, SRAM 3.25 ns)`, `Fast (12.0 ns, SRAM 1.84 ns)`:
-    **ALL PASS (`0` errors)** across 32-phase `RST360` (`128/128`), full Stages 1–11 + WDT
+  - `Slow (19.5 ns, SRAM 5.44 ns)`, `Typ (13.0 ns, SRAM 3.25 ns)`, `Fast (9.0 ns, SRAM 1.84 ns)`:
+    **ALL PASS (`0` errors)** across T2, 32-phase `RST360` (`128/128`), full Stages 1–11 + WDT
     warm-reset recovery (`71,641` cycles), and all 4 `bootPort` straps (`00/01/10/11`).
 - **Live Tier-1 `Tier1.Host.CecX64` Zero-Gap Proof (`final/nl` SHA-256
-  `46071b8d1c0e73957f32f3d6b38bb09cf578eb0aa0f0e74927a109c7293b9d81`):**
-  - `Tv0BioHarvardIhpCert AXIOM AUDIT OK: imgs=6, flat=0, ffs=1177, shards=21, total_obs=48,
+  `8c68ee04300e90814ab2dac1882a260d343db3f4acd57f26dad0d41388c4817f`):**
+  - `Tv0BioHarvardIhpCert AXIOM AUDIT OK: imgs=6, flat=0, ffs=1172, shards=20, total_obs=46,
     kernel_bijective_rmap=std3, kernel_mutant_nonequiv=std3, strictly_std3_plus_obs=true`.
 
 ## Firmware Bring-Up Notes (`TV0Bio-Harvard`)

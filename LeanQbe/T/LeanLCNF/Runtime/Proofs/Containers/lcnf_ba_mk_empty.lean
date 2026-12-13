@@ -72,7 +72,7 @@ public theorem lcnf_ba_mk_empty_wp (Γ : Env)
               rw [show (0#64 : BitVec 64) = (0 : BitVec 64) from rfl]
               rw [show p + 24#64 + (0 : BitVec 64) = p + 24#64 by simp]
               fperm hm1
-            exact sep_cast (mkBaObj_mem_of_parts hpParts) (by sep_perm)
+            fperm (mkBaObj_mem_of_parts hpParts)
           have hcan : BaCanon
               (mkBaObj p 1#32 (if (cap &&& 1#64) ≠ 0#64 then (cap >>> 1).toNat else 0) []) :=
             mkBaObj_canon hp0 hp8 (by decide) (by simp) hvalid

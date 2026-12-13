@@ -153,31 +153,23 @@ public theorem uint8_ofNat_truncate8 (w : BitVec 64) :
 
 public theorem ba_load_header_mid {o : LcnfObj} {A R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header :=
-  r2_lcnfObjMem_load_header (R := A ⋆ R) (sep_cast hm (by sep_perm))
+  lcnfObjMem_load_header (by fperm hm)
 
 public theorem ba_load_sz {o : LcnfObj} (hc : BaCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) := by
   have hmS := lcnfObjMem_sarray_elim hc hm
-  exact r2_c0_load_cell64_add8 (R := cell64 o.addr o.header ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    bytes (o.addr + 24#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-      (baAllocBytes o.cap - (24 + o.scalarData.length)) ⋆ R) (sep_cast hmS (by sep_perm))
+  exact r2_c0_load_cell64_add8 (by fperm hmS)
 
 public theorem ba_load_sz_mid {o : LcnfObj} (hc : BaCanon o) {A R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) :=
-  ba_load_sz hc (R := A ⋆ R) (sep_cast hm (by sep_perm))
+  ba_load_sz hc (R := A ⋆ R) (by fperm hm)
 
 public theorem ba_load_cap_mid {o : LcnfObj} (hc : BaCanon o) {A R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 16#64) = some (BitVec.ofNat 64 o.cap) := by
-  have hmS := lcnfObjMem_sarray_elim hc (R := A ⋆ R) (sep_cast hm (by sep_perm))
-  exact r2_c0_load_cell64_add16 (R := cell64 o.addr o.header ⋆
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.arrSize) ⋆
-    bytes (o.addr + 24#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-      (baAllocBytes o.cap - (24 + o.scalarData.length)) ⋆ A ⋆ R) (sep_cast hmS (by sep_perm))
+  have hmS := lcnfObjMem_sarray_elim hc (R := A ⋆ R) (by fperm hm)
+  exact r2_c0_load_cell64_add16 (by fperm hmS)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

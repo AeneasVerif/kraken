@@ -420,7 +420,7 @@ private theorem cpc_check_node_sym_ref_wp (Γ : Env)
                     have ha0Sym :
                         (rawNodeRec in0 cert selfId.toNat).a0.toNat <
                           rawSymBound (isCertW != 0#32) in0 cert := by
-                      rw [← hsymB]; bv_omega
+                      rw [← hsymB]; wnf_omega
                     have hsymProps := rawNodeCtxUpTo_sym_ok hctx ha0Sym
                     dsimp only at hsymProps
                     clear hmBoth Rboth
@@ -575,12 +575,12 @@ private theorem cpc_check_node_sym_app_wp (Γ : Env)
                             ((rawNodeRec in0 cert selfId.toNat).op_ar &&& 0xFFFF#32) = 1#32 := by
                           assumption
                         have ha1Ge2 :
-                            2 ≤ (rawNodeRec in0 cert selfId.toNat).a1.toNat := by bv_omega
+                            2 ≤ (rawNodeRec in0 cert selfId.toNat).a1.toNat := by wnf_omega
                         have ha01Le :
                             (rawNodeRec in0 cert selfId.toNat).a0.toNat +
                               (rawNodeRec in0 cert selfId.toNat).a1.toNat ≤
                             (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
-                          rw [← hlocNP]; bv_omega
+                          rw [← hlocNP]; wnf_omega
                         have hlpB := rawLocalPoolLit_bounds_proj hdag
                         dsimp only at hlpB
                         obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
@@ -604,7 +604,7 @@ private theorem cpc_check_node_sym_app_wp (Γ : Env)
                           · exact herr0
                           · have hsymLt :
                                 symId < rawSymBound (isCertW != 0#32) in0 cert := by
-                              rw [← hsymB, ← hsymMod]; bv_omega
+                              rw [← hsymB, ← hsymMod]; wnf_omega
                             have hsymProps := rawNodeCtxUpTo_sym_ok hctx hsymLt
                             dsimp only at hsymProps
                             let symIsC :=
@@ -697,7 +697,7 @@ private theorem cpc_check_node_sym_app_wp (Γ : Env)
                                                         ((rawNodeRec in0 cert
                                                           selfId.toNat).a1.toNat - 1)
                                                         selfId.toNat := by
-                                                    have hp := hrp1 (by bv_omega)
+                                                    have hp := hrp1 (by wnf_omega)
                                                     rwa [ha0p1, hargCntMod] at hp
                                                   obtain ⟨Rn5, hmN5⟩ :=
                                                     focus_rawNodeRec hdag hselfLt hhm.elim
@@ -982,7 +982,7 @@ public theorem cpc_all_children_spack_wp (Γ : Env)
                 · sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hj_lt : j.toNat < cnt.toNat := by bv_omega
+                        have hj_lt : j.toNat < cnt.toNat := by wnf_omega
                         rcases rawOpFramed_step_child hctx hfr hcnt hj_lt with
                           ⟨har1, har3, h3Imp, _, hcidB, hcidS⟩
                         obtain ⟨Rn1, hmN1⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
@@ -1023,7 +1023,7 @@ public theorem cpc_all_children_spack_wp (Γ : Env)
                                     · subst hkj; assumption
                                     · exact hok k (by omega)
                     · tactic =>
-                        have hj_eq : j.toNat = cnt.toNat := by bv_omega
+                        have hj_eq : j.toNat = cnt.toNat := by wnf_omega
                         apply hQ 1#64 (Or.inr rfl)
                         intro _ c hc
                         unfold rawOpChildren at hc

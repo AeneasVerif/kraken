@@ -1021,8 +1021,8 @@ private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
     (hInit : Γ.Has "ca_init" caInitFullSpec)
-    (hQZero : Γ.Has "fmpq_poly_zero" fmpqPolyZeroSpec)
-    (hQOne : Γ.Has "fmpq_poly_one" fmpqPolyOneSpec)
+    (hQZero : Γ.Has "fmpq_poly_zero" CaDeps.fmpqPolyZeroSpec)
+    (hQOne : Γ.Has "fmpq_poly_one" CaDeps.fmpqPolyOneSpec)
     {L : CaCtxLayout} {ctx resPtr xPtr dstFi : BitVec 64} {st : PoolState} {ar : ArenaState}
     {cs : CaCtxState} {q : Rat} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -1035,10 +1035,9 @@ private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
           (∀ tag, x' ≠ .special tag) ∧ caElemFieldIdx x' = dstFi.toNat) →
         (caFieldScale cs (caElemFieldIdx (.rat q)) = 1 → (CaFieldEntry.nf eIdx minp).scale = 1 →
           caFieldScale cs (caElemFieldIdx x') = 1) →
-        (CaFieldCompatible cs (caElemFieldIdx (.rat q)) dstFi.toNat →
-          (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
-            caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) ∧
-          (CaIsPole cs (.rat q) → CaIsPole cs x')) →
+        (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
+          caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) →
+        (CaIsPole cs (.rat q) → CaIsPole cs x') →
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' resPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_lift_to_field.body (ctx, resPtr, xPtr, dstFi, ()) m Q X := by
@@ -1193,15 +1192,15 @@ private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
         ⟨hdstLt, ⟨eIdx, minp, hdf⟩, rfl⟩
         (fun _ => ⟨(fun _ h => by cases h), rfl⟩)
         (fun _ _ => by simp [caFieldScale, caElemFieldIdx, hdf, CaFieldEntry.scale])
-        (fun _ => ⟨fun z hz => by
+        (fun z hz => by
           subst hqZero
           unfold caDen CaCtxState.toRef at hz ⊢
           simp only [List.getElem?_map, hdf, Option.map_some, evalQPolyC] at hz ⊢
           have hz0 : z = (0, 0) := by
             have h := (Option.some.inj hz).symm
             simpa [CComplex.ofRat, CReal.ofRat_zero] using h
-          exact ⟨by rw [hz0], rfl⟩,
-          fun h => by simp [CaIsPole] at h⟩)
+          exact ⟨by rw [hz0], rfl⟩)
+        (fun h => by simp [CaIsPole] at h)
         (by framecalc using hm4')
     -- q.num != 0 -> fmpq_poly_one(arena, &res->nf), set coeffs[0]=x->q.num, den=x->q.den, length=1
     ·
@@ -1398,14 +1397,14 @@ private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
           ⟨hdstLt, ⟨eIdx, minp, hdf⟩, hNormQ⟩
           (fun _ => ⟨(fun _ h => by cases h), rfl⟩)
           (fun _ _ => by simp [caFieldScale, caElemFieldIdx, hdf, CaFieldEntry.scale])
-          (fun _ => ⟨fun z hz => by
+          (fun z hz => by
             unfold caDen CaCtxState.toRef at hz ⊢
             simp only [List.getElem?_map, hdf, Option.map_some, evalQPolyC] at hz ⊢
             have hzEq : z = CComplex.ofRat q := (Option.some.inj hz).symm
             refine
               ⟨by rw [hzEq]; change some (CComplex.ofRat q + _ * 0) =
-                some (CComplex.ofRat q); congr 1; grind, rfl⟩,
-            fun h => by simp [CaIsPole] at h⟩)
+                some (CComplex.ofRat q); congr 1; grind, rfl⟩)
+          (fun h => by simp [CaIsPole] at h)
           (by framecalc using hm7')
       · -- fmpq_poly_one returned 0
         have hm4C := hReA ar2 (FmpqPolySlot (resPtr + 32#64) ⋆
@@ -1460,10 +1459,9 @@ private theorem ca_lift_to_field_wp_qq_mpoly_z (Γ : Env)
         (caFieldScale cs (caElemFieldIdx (.rat q)) = 1 →
           (CaFieldEntry.mpoly es ideal iv sc vp).scale = 1 →
           caFieldScale cs (caElemFieldIdx x') = 1) →
-        (CaFieldCompatible cs (caElemFieldIdx (.rat q)) dstFi.toNat →
-          (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
-            caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) ∧
-          (CaIsPole cs (.rat q) → CaIsPole cs x')) →
+        (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
+          caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) →
+        (CaIsPole cs (.rat q) → CaIsPole cs x') →
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' resPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_lift_to_field.body (ctx, resPtr, xPtr, dstFi, ()) m Q X := by
@@ -1724,7 +1722,7 @@ private theorem ca_lift_to_field_wp_qq_mpoly_z (Γ : Env)
             mpoly_const_u32 es.length 1⟩
           (fun _ => ⟨(fun _ h => by cases h), rfl⟩)
           (fun _ hSc => by simp [caFieldScale, caElemFieldIdx, hdf, hSc])
-          (fun _ => ⟨fun z hz => by
+          (fun z hz => by
             subst hqZero
             unfold caDen CaCtxState.toRef at hz ⊢
             simp only [List.getElem?_map, hdf, Option.map_some] at hz ⊢
@@ -1746,8 +1744,8 @@ private theorem ca_lift_to_field_wp_qq_mpoly_z (Γ : Env)
             congr 1; unfold caComplexDiv CComplex.cMul
             apply CComplex.ext
             · change (0 : CReal) * _ - 0 * _ = 0; grind
-            · change (0 : CReal) * _ + 0 * _ = 0; grind,
-            fun h => by simp [CaIsPole] at h⟩)
+            · change (0 : CReal) * _ + 0 * _ = 0; grind)
+          (fun h => by simp [CaIsPole] at h)
           (by framecalc using hm7')
       · -- fmpz_mpoly_one returned 0
         have hm7C := hReA ar2 (FmpzMpolySlot (resPtr + 104#64) ⋆
@@ -1813,10 +1811,9 @@ private theorem ca_lift_to_field_wp_qq_mpoly_nz (Γ : Env)
         (caFieldScale cs (caElemFieldIdx (.rat q)) = 1 →
           (CaFieldEntry.mpoly es ideal iv sc vp).scale = 1 →
           caFieldScale cs (caElemFieldIdx x') = 1) →
-        (CaFieldCompatible cs (caElemFieldIdx (.rat q)) dstFi.toNat →
-          (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
-            caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) ∧
-          (CaIsPole cs (.rat q) → CaIsPole cs x')) →
+        (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
+          caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) →
+        (CaIsPole cs (.rat q) → CaIsPole cs x') →
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' resPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_lift_to_field.body (ctx, resPtr, xPtr, dstFi, ()) m Q X := by
@@ -2164,7 +2161,7 @@ private theorem ca_lift_to_field_wp_qq_mpoly_nz (Γ : Env)
                    mpoly_const_u32 es.length q.num, mpoly_const_u32 es.length (q.den : Int)⟩
                   (fun _ => ⟨(fun _ h => by cases h), rfl⟩)
                   (fun _ hSc => by simp [caFieldScale, caElemFieldIdx, hdf, hSc])
-                  (fun _ => ⟨hDenQ, fun h => by simp [CaIsPole] at h⟩)
+                  hDenQ (fun h => by simp [CaIsPole] at h)
                   (by framecalc using hmv'))
             (fun J hJ => by wp_unfold; exact hJ 0#64 _ ⟨Nat.zero_le _, esN, esD, hEsN, hEsD,
               fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
@@ -2209,8 +2206,8 @@ theorem ca_lift_to_field_wp_qq (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
     (hInit : Γ.Has "ca_init" caInitFullSpec)
-    (hQZero : Γ.Has "fmpq_poly_zero" fmpqPolyZeroSpec)
-    (hQOne : Γ.Has "fmpq_poly_one" fmpqPolyOneSpec)
+    (hQZero : Γ.Has "fmpq_poly_zero" CaDeps.fmpqPolyZeroSpec)
+    (hQOne : Γ.Has "fmpq_poly_one" CaDeps.fmpqPolyOneSpec)
     (hMOne : Γ.Has "fmpz_mpoly_one" fmpzMpolyOneSpec)
     (hMFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
     {L : CaCtxLayout} {ctx resPtr xPtr dstFi : BitVec 64} {st : PoolState} {ar : ArenaState}
@@ -2224,10 +2221,9 @@ theorem ca_lift_to_field_wp_qq (Γ : Env)
           (∀ tag, x' ≠ .special tag) ∧ caElemFieldIdx x' = dstFi.toNat) →
         (caFieldScale cs (caElemFieldIdx (.rat q)) = 1 → df.scale = 1 →
           caFieldScale cs (caElemFieldIdx x') = 1) →
-        (CaFieldCompatible cs (caElemFieldIdx (.rat q)) dstFi.toNat →
-          (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
-            caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) ∧
-          (CaIsPole cs (.rat q) → CaIsPole cs x')) →
+        (∀ z : CComplex, caDen cs.toRef (.rat q) = some z →
+          caDen cs.toRef x' = some z ∧ caElemFieldIdx x' = dstFi.toNat) →
+        (CaIsPole cs (.rat q) → CaIsPole cs x') →
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' resPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot resPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_lift_to_field.body (ctx, resPtr, xPtr, dstFi, ()) m Q X := by

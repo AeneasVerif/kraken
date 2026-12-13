@@ -71,6 +71,9 @@ public theorem l0CardSolverCert :
   have hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec :=
     Env.Sat.has (e := ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
+  have hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec :=
+    Env.Sat.has (e := ⟨"bwen_prob_bytes_size", [i64, i64, i64], [i64],
+      bwenProbBytesSizeSpec, true⟩) hCoreC (by simp [checkerCoreSpecs]) (by xfree)
   have hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec :=
     Env.Sat.has (e := ⟨"bwen_validate_prob", [i64], [.bool], bwenValidateProbSpec, true⟩)
       hCoreC (by simp [checkerCoreSpecs]) (by xfree)
@@ -141,6 +144,21 @@ public theorem l0CardSolverCert :
       (e := ⟨"bwen_l0_card_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
         bwenL0CardDfsCoreSpec, true⟩)
       hSat (by simp [l0CardSolverSpecs]) (by xfree)
+  have hParseArena : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_card_parse_prob_arena", [i64, i64, i64], [.bool],
+        bwenL0CardParseProbArenaSpec, true⟩)
+      hSat (by simp [l0CardSolverSpecs]) (by xfree)
+  have hSolveArena : Γ.Has "bwen_l0_card_solve_arena" bwenL0CardSolveBytesSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_card_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+        bwenL0CardSolveBytesSpec, true⟩)
+      hSat (by simp [l0CardSolverSpecs]) (by xfree)
+  have hPathArena : Γ.Has "bwen_l0_card_path_arena" bwenL0CardPathBytesSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_card_path_arena", [i64, i64, i64, i64, i64, i64], [i64],
+        bwenL0CardPathBytesSpec, true⟩)
+      hSat (by simp [l0CardSolverSpecs]) (by xfree)
   exact ⟨SpecEntry.Impl.of (bwen_l0_card_work_bytes_wp Γ),
     SpecEntry.Impl.of (bwen_l0_card_validate_prob_wp Γ hValidate),
     SpecEntry.Impl.of (bwen_l0_card_primal_upper_wp Γ hAddHi hPrimal),
@@ -154,9 +172,12 @@ public theorem l0CardSolverCert :
     SpecEntry.Impl.of (bwen_l0_card_node_propose_wp Γ),
     SpecEntry.Impl.of (bwen_l0_card_dfs_core_wp Γ hSubHi hPrimCard hPoolIns hTryClose
       hConj hSelMu hDual hScreen hProp),
-    SpecEntry.Impl.of (bwen_l0_card_solve_bytes_wp Γ hParse hWorkBytes hValCard
+    SpecEntry.Impl.of (bwen_l0_card_parse_prob_arena_wp Γ hProbSz),
+    SpecEntry.Impl.of (bwen_l0_card_solve_arena_wp Γ hParseArena hWorkBytes hValCard
       hPrimCard hPoolIns hDfs),
-    SpecEntry.Impl.of (bwen_l0_card_path_bytes_wp Γ hParse hWorkBytes hValCard hDfs),
+    SpecEntry.Impl.of (bwen_l0_card_solve_bytes_wp Γ hSolveArena),
+    SpecEntry.Impl.of (bwen_l0_card_path_arena_wp Γ hParseArena hWorkBytes hValCard hDfs),
+    SpecEntry.Impl.of (bwen_l0_card_path_bytes_wp Γ hPathArena),
     trivial⟩
 
 /-- Complete 52-function `TableImpl` for `Src.L0CardSolver.bwenL0CardSolverMod`. -/

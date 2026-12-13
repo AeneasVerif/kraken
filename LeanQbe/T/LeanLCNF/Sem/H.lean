@@ -2031,41 +2031,6 @@ theorem handlesRcSound_excl_unique {rf : RcFrame} {objs : List LcnfObj}
     rw [hvh] at hp
     simpa [List.append_assoc] using hp.append_right (rf.extH ++ rf.ghostH)
   exact handlesRcSound_exclusive_no_aliases (handlesRcSound_of_perm hperm hs) ho hoa hrc1
-private theorem put_go_nodup {v : RcVar} :
-    ∀ {xs : List RcVar}, (xs.map RcVar.id).Nodup → ((RcCtx.put.go v xs).map RcVar.id).Nodup
-  | [], _ => by simp [RcCtx.put.go]
-  | u :: us, hnd => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd; unfold RcCtx.put.go
-    split
-    · next heq =>
-      have hid : u.id = v.id := beq_iff_eq.mp heq
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, ← hid]
-      exact hnd
-    · next hne =>
-      have hnev : u.id ≠ v.id := fun h => hne (beq_iff_eq.mpr h)
-      have ih := put_go_nodup (v := v) hnd.2
-      simp only [List.map_cons, List.nodup_cons, List.mem_map] at ih ⊢
-      refine ⟨?_, ih⟩
-      rintro ⟨w, hw, heqw⟩
-      have hmem : ∀ {xs : List RcVar} {w : RcVar}, w ∈ RcCtx.put.go v xs → w = v ∨ w ∈ xs := by
-        intro xs
-        induction xs with
-        | nil => intro w hw'; simp [RcCtx.put.go] at hw'; exact Or.inl hw'
-        | cons x xs ihx =>
-          intro w hw'
-          unfold RcCtx.put.go at hw'
-          split at hw'
-          · rcases List.mem_cons.mp hw' with rfl | h'
-            · exact Or.inl rfl
-            · exact Or.inr (List.mem_cons_of_mem _ h')
-          · rcases List.mem_cons.mp hw' with rfl | h'
-            · exact Or.inr List.mem_cons_self
-            · rcases ihx h' with rfl | hm
-              · exact Or.inl rfl
-              · exact Or.inr (List.mem_cons_of_mem _ hm)
-      rcases hmem hw with rfl | hmus
-      · exact hnev heqw.symm
-      · exact hnd.1 ⟨w, hmus, heqw⟩
 /-- Kernel-reducible check for reserved closure-dispatch Tier-H environment prefixes
 (`lcnf_apply_*` and `lcnf_pap_*`). -/
 @[expose] def isReservedHoSym (s : String) : Bool :=

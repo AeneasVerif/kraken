@@ -198,7 +198,7 @@ public theorem bv_coi_mark_wp (Γ : Env) :
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      exact hpost ms m3 hms_l (by simpa [coiMarkLoop] using hcoi_eq) hm3
+                      exact hpost ms m3 hms_l (by unfold coiMarkLoop at hcoi_eq; exact hcoi_eq) hm3
                 | succ k =>
                   have hk : k < g.nodes.size := by c0_grind
                   have hg1 : (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat = g.A + 1 + (k + 1) :=

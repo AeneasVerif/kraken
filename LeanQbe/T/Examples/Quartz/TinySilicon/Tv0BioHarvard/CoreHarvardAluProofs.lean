@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Core
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SpecV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.CoreV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.CoreHarvard
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Core
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SpecV3
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.CoreV3
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.CoreHarvard
 
 @[expose] public section
@@ -226,18 +228,39 @@ private theorem bv33_add_lo32 (a b : BitVec 32) :
   rw [Nat.mod_eq_of_lt (by omega : a.toNat + b.toNat < 2 ^ 33),
       Nat.mod_eq_of_lt (by omega : a.toNat + b.toNat < 2 ^ 33)]
 
-private theorem bv32_sub_eq_zero_iff (a b : BitVec 32) : (a - b == 0#32) = (a == b) := by
+private theorem bv32_xor_eq_zero_iff (a b : BitVec 32) : (a ^^^ b == 0#32) = (a == b) := by
   cases heq : (a == b)
   · have hne : a ≠ b := by intro h; rw [h] at heq; simp at heq
-    cases hsub : (a - b == 0#32)
+    cases hxor : (a ^^^ b == 0#32)
     · rfl
     · exfalso; apply hne
-      have h0 : a - b = 0#32 := beq_iff_eq.mp hsub
-      have hn := congrArg BitVec.toNat h0
-      simp only [BitVec.toNat_sub, show (0#32 : BitVec 32).toNat = 0 from rfl] at hn
-      have ha := a.isLt; have hb := b.isLt
-      exact BitVec.eq_of_toNat_eq (by omega)
-  · rw [beq_iff_eq.mp heq, BitVec.sub_self]; rfl
+      have h0 : a ^^^ b = 0#32 := beq_iff_eq.mp hxor
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      have hi0 := congrArg (fun v : BitVec 32 => v.getLsbD i) h0
+      simp only [BitVec.getLsbD_xor, BitVec.getLsbD_zero] at hi0
+      cases ha : a.getLsbD i <;> cases hb : b.getLsbD i <;> simp_all
+  · rw [beq_iff_eq.mp heq, BitVec.xor_self]; rfl
+
+private theorem hc36_lo33_eq (lhs : BitVec 32) (rhs33 : BitVec 33) (cin : Bool) :
+    (((0#4 ++ lhs : BitVec 36) + (0#3 ++ rhs33) +
+        (BitVec.ofBool cin).zeroExtend 36).extractLsb' 0 33) =
+      (0#1 ++ lhs) + rhs33 + (if cin then 1#33 else 0#33) := by
+  apply BitVec.eq_of_toNat_eq
+  have h4 : (0#4 ++ lhs : BitVec 36).toNat = lhs.toNat := by simp [BitVec.toNat_append]
+  have h3 : (0#3 ++ rhs33 : BitVec 36).toNat = rhs33.toNat := by simp [BitVec.toNat_append]
+  have h1 : (0#1 ++ lhs : BitVec 33).toNat = lhs.toNat := by simp [BitVec.toNat_append]
+  have hc36 : ((BitVec.ofBool cin).zeroExtend 36).toNat = if cin then 1 else 0 := by
+    cases cin <;> decide
+  have hc33 : (if cin then (1#33 : BitVec 33) else 0#33).toNat = if cin then 1 else 0 := by
+    cases cin <;> decide
+  have hlhs := lhs.isLt
+  have hrhs := rhs33.isLt
+  simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_add,
+    h4, h3, h1, hc36, hc33]
+  have hlt36a : lhs.toNat + rhs33.toNat < 2 ^ 36 := by omega
+  have hlt36b : lhs.toNat + rhs33.toNat + (if cin then 1 else 0) < 2 ^ 36 := by
+    cases cin <;> omega
+  rw [Nat.mod_eq_of_lt hlt36a, Nat.mod_eq_of_lt hlt36b, Nat.mod_add_mod]
 
 private theorem qBitrev8_getLsbD (b : BitVec 8) (j : Nat) (hj : j < 8) :
     ((qBitrev8 (var := QType.interp) (fn := QType.interpFn) (.const b)).interp).getLsbD j =
@@ -548,6 +571,88 @@ theorem qFunnelShr5Body_eq_spec
       ((eHi.interp ++ eLo.interp) >>> eSh.interp.toNat).extractLsb' 0 32 :=
   funnelShr5_spec eHi.interp eLo.interp eSh.interp
 
+/-- Exact bit-for-bit equivalence of the balanced 3-level `mux4_1` funnel shifter
+`qFunnelShr5Mux4` against the original 5-stage `qFunnelShr5Body` (`<= std3`). -/
+theorem qFunnelShr5Mux4_eq_body
+    (eHi eLo : QExpr QType.interp QType.interpFn (.bits 32))
+    (eSh : QExpr QType.interp QType.interpFn (.bits 5)) :
+    (qFunnelShr5Mux4 eHi eLo eSh).interp = (qFunnelShr5Body eHi eLo eSh).interp :=
+  (qFunnelShr5Mux4_eq_spec eHi eLo eSh).trans (qFunnelShr5Body_eq_spec eHi eLo eSh).symm
+
+private theorem bv5_not_toNat (sh : BitVec 5) : (~~~sh).toNat = 31 - sh.toNat := by
+  revert sh; decide
+
+private theorem funnel_sll_not_eq (a : BitVec 32) (sh : BitVec 5) :
+    (((0#1 ++ a.extractLsb' 1 31 : BitVec 32) ++
+      (a.extractLsb' 0 1 ++ 0#31 : BitVec 32)) >>> (~~~sh).toNat).extractLsb' 0 32 =
+      a <<< sh.toNat := by
+  rw [bv5_not_toNat]
+  have hsh := sh.isLt
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+    BitVec.getLsbD_zero, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, Nat.zero_add]
+  by_cases hlt : i < sh.toNat
+  · have h1 : 31 - sh.toNat + i < 32 := by omega
+    have h2 : 31 - sh.toNat + i < 31 := by omega
+    simp [h1, h2, show ¬(sh.toNat ≤ i) by omega]
+  · by_cases heq : i = sh.toNat
+    · subst heq
+      have h1 : 31 - sh.toNat + sh.toNat < 32 := by omega
+      have h2 : ¬(31 - sh.toNat + sh.toNat < 31) := by omega
+      have h3 : 31 - sh.toNat + sh.toNat - 31 = 0 := by omega
+      simp [h1, h2, h3]
+    · have h1 : ¬(31 - sh.toNat + i < 32) := by omega
+      have h2 : 31 - sh.toNat + i - 32 < 31 := by omega
+      have h3 : 1 + (31 - sh.toNat + i - 32) = i - sh.toNat := by omega
+      simp [h1, h2, h3, show sh.toNat ≤ i by omega]
+
+private theorem funnel_rol_not_eq (a b : BitVec 32) :
+    (((0#1 ++ a.extractLsb' 1 31 : BitVec 32) ++
+      (a.extractLsb' 0 1 ++ a.extractLsb' 1 31 : BitVec 32)) >>>
+        (~~~b.extractLsb' 0 5).toNat).extractLsb' 0 32 = rol32 a b := by
+  rw [rol32_eq_or_shifts]
+  generalize b.extractLsb' 0 5 = sh
+  rw [bv5_not_toNat]
+  have hsh := sh.isLt
+  have hneg := bv5_neg_toNat sh
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, Nat.zero_add]
+  by_cases hz : sh = 0#5
+  · subst hz
+    have h0 : (0#5 : BitVec 5).toNat = 0 := rfl
+    simp only [h0, Nat.sub_zero, BitVec.sub_zero, Nat.zero_add, Nat.not_lt_zero,
+      decide_false, Bool.not_false, Bool.true_and, Bool.or_self]
+    by_cases hi0 : i = 0
+    · subst hi0; simp
+    · have h1 : ¬(31 + i < 32) := by omega
+      have h2 : 31 + i - 32 < 31 := by omega
+      have h3 : 1 + (31 + i - 32) = i := by omega
+      simp [h1, h2, h3]
+  · rw [hneg]; simp only [hz, ↓reduceIte]
+    by_cases hlt : i < sh.toNat
+    · have h1 : 31 - sh.toNat + i < 32 := by omega
+      have h2 : 31 - sh.toNat + i < 31 := by omega
+      have h3 : 1 + (31 - sh.toNat + i) = 32 - sh.toNat + i := by omega
+      have hge : ¬(sh.toNat ≤ i) := by omega
+      simp [h1, h2, h3, hge]
+    · by_cases heq : i = sh.toNat
+      · subst heq
+        have h1 : 31 - sh.toNat + sh.toNat < 32 := by omega
+        have h2 : ¬(31 - sh.toNat + sh.toNat < 31) := by omega
+        have h3 : 31 - sh.toNat + sh.toNat - 31 = 0 := by omega
+        have hge : 32 - sh.toNat + sh.toNat ≥ 32 := by omega
+        simp [h1, h2, h3, bv32_getLsbD_of_ge a hge]
+      · have h1 : ¬(31 - sh.toNat + i < 32) := by omega
+        have h2 : 31 - sh.toNat + i - 32 < 31 := by omega
+        have h3 : 1 + (31 - sh.toNat + i - 32) = i - sh.toNat := by omega
+        have hge : 32 - sh.toNat + i ≥ 32 := by omega
+        simp [h1, h2, h3, show sh.toNat ≤ i by omega, bv32_getLsbD_of_ge a hge]
+
+private theorem funnel_bitmask_not_eq (sh : BitVec 5) :
+    ((2147483648#64 : BitVec 64) >>> (~~~sh).toNat).extractLsb' 0 32 = 1#32 <<< sh.toNat := by
+  revert sh; decide
+
 private theorem funnel_srl_eq (a : BitVec 32) (sh : BitVec 5) :
     ((0#32 ++ a) >>> sh.toNat).extractLsb' 0 32 = a >>> sh.toNat := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -575,29 +680,6 @@ private theorem funnel_sra_eq (a : BitVec 32) (sh : BitVec 5) :
           BitVec.getLsbD_allOnes]; exact decide_eq_true hlt32
       simp [h, hff]
 
-private theorem funnel_sll_eq (a : BitVec 32) (sh : BitVec 5) :
-    ((a ++ (if sh != 0#5 then 0#32 else a)) >>> (0#5 - sh).toNat).extractLsb' 0 32 =
-      a <<< sh.toNat := by
-  by_cases h0 : sh = 0#5
-  · subst h0
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, BitVec.sub_zero,
-      BitVec.toNat_ofNat, Nat.zero_mod, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_append, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and,
-      Nat.zero_add, Nat.not_lt_zero, decide_false, Bool.not_false, Nat.sub_zero]
-  · have hne : (sh != 0#5) = true := by simp [bne, h0]
-    have hneg : (0#5 - sh).toNat = 32 - sh.toNat := by rw [bv5_neg_toNat]; simp [h0]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [hne, ↓reduceIte, hneg, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_append, BitVec.getLsbD_zero, BitVec.getLsbD_shiftLeft,
-      hi, decide_true, Bool.true_and, Nat.zero_add]
-    by_cases hlt : i < sh.toNat
-    · have h1 : 32 - sh.toNat + i < 32 := by omega
-      simp [h1, show ¬(sh.toNat ≤ i) by omega]
-    · have h1 : ¬(32 - sh.toNat + i < 32) := by omega
-      have h2 : 32 - sh.toNat + i - 32 = i - sh.toNat := by omega
-      simp [h1, h2, show sh.toNat ≤ i by omega]
-
 private theorem funnel_ror_eq (a b : BitVec 32) :
     ((a ++ a) >>> (b.extractLsb' 0 5).toNat).extractLsb' 0 32 = ror32 a b := by
   rw [ror32_eq_or_shifts]
@@ -619,29 +701,6 @@ private theorem funnel_ror_eq (a b : BitVec 32) :
       have hsub : i - (32 - sh.toNat) = sh.toNat + i - 32 := by omega
       simp [h, hge, hsub, bv32_getLsbD_of_ge a (k := sh.toNat + i) (by omega)]
 
-private theorem funnel_rol_eq (a b : BitVec 32) :
-    ((a ++ a) >>> (0#5 - b.extractLsb' 0 5).toNat).extractLsb' 0 32 = rol32 a b := by
-  rw [rol32_eq_or_shifts]
-  generalize b.extractLsb' 0 5 = sh
-  have hneg := bv5_neg_toNat sh
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, Nat.zero_add]
-  by_cases hz : sh = 0#5
-  · subst hz
-    simp only [BitVec.sub_zero, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_add, hi, ↓reduceIte,
-      Nat.not_lt_zero, decide_false, Bool.not_false, Nat.sub_zero, Bool.true_and, Bool.or_self]
-  · rw [hneg]; simp only [hz, ↓reduceIte]
-    have hlt5 := sh.isLt
-    by_cases h : i < sh.toNat
-    · have h1 : 32 - sh.toNat + i < 32 := by omega
-      have hge : ¬(sh.toNat ≤ i) := by omega
-      simp [h1, hge]
-    · have h1 : ¬(32 - sh.toNat + i < 32) := by omega
-      have h2 : 32 - sh.toNat + i - 32 = i - sh.toNat := by omega
-      have hge : sh.toNat ≤ i := by omega
-      simp [h1, h2, hge, bv32_getLsbD_of_ge a (k := 32 - sh.toNat + i) (by omega)]
-
 private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
     let addLhs : BitVec 32 :=
       if op == 32#6 then a.extractLsb' 0 31 ++ 0#1
@@ -655,59 +714,84 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
     let addSub32 := sum33.extractLsb' 0 32
     let ltU := sum33.getLsbD 32
     let ltS := if !(a.getLsbD 31 ^^ b.getLsbD 31) then ltU else a.getLsbD 31
-    let eqFlag := addSub32 == 0#32
+    let eqFlag := (a ^^^ b) == 0#32
     let minMaxLt := if op == 27#6 || op == 29#6 then ltS else ltU
     let wantMax := op == 29#6 || op == 30#6
     let minMaxR := if minMaxLt ^^ !wantMax then b else a
     let bInv := if op == 16#6 || op == 17#6 then ~~~b else b
     let ob (k : Nat) := if a.extractLsb' k 8 != 0#8 then 0xFF#8 else 0x00#8
     let sh5 := b.extractLsb' 0 5
-    let neg5 := 0#5 - sh5
-    let shNz := sh5 != 0#5
     let isBitMask := op == 35#6 || op == 36#6 || op == 37#6
     let isLeft := op == 1#6 || op == 19#6 || isBitMask
     let isRot := op == 19#6 || op == 20#6
     let srcVal := if isBitMask then 1#32 else a
-    let funHi :=
-      if isLeft || isRot then srcVal
+    let funHi : BitVec 32 :=
+      if isLeft then (0#1 ++ srcVal.extractLsb' 1 31)
+      else if isRot then srcVal
       else if op == 13#6 then (if a.getLsbD 31 then 0xFFFFFFFF#32 else 0#32)
       else 0#32
-    let funLo := if (op == 1#6 || isBitMask) && shNz then 0#32 else srcVal
-    let funSh := if isLeft then neg5 else sh5
+    let funLo : BitVec 32 :=
+      if isLeft then
+        (srcVal.extractLsb' 0 1 ++ (if op == 19#6 then srcVal.extractLsb' 1 31 else 0#31))
+      else srcVal
+    let funSh := if isLeft then ~~~sh5 else sh5
     let funR := ((funHi ++ funLo) >>> funSh.toNat).extractLsb' 0 32
-    let aluOut : BitVec 32 :=
-      if op == 1#6 || op == 5#6 || op == 13#6 || op == 19#6 || op == 20#6 then funR
-      else if op == 2#6 then (BitVec.ofBool ltS).setWidth 32
-      else if op == 3#6 then (BitVec.ofBool ltU).setWidth 32
-      else if op == 4#6 || op == 18#6 then if op == 18#6 then ~~~(a ^^^ b) else a ^^^ b
+    let isShiftOut  := op == 1#6 || op == 5#6 || op == 13#6 || op == 19#6 || op == 20#6
+    let isBitOp     := op == 35#6 || op == 36#6 || op == 37#6 || op == 38#6
+    let isMinMax    := op == 27#6 || op == 28#6 || op == 29#6 || op == 30#6
+    let isAddCmpOut := isMinMax || op == 2#6 || op == 3#6
+    let isShPath    := isShiftOut || isBitOp
+    let grpBitwise : BitVec 32 :=
+      if op == 4#6 || op == 18#6 then if op == 18#6 then ~~~(a ^^^ b) else a ^^^ b
       else if op == 6#6 || op == 17#6 then a ||| bInv
       else if op == 7#6 || op == 16#6 then a &&& bInv
-      else if op == 21#6 || op == 22#6 then clz32 (if op == 22#6 then bitrev32 a else a)
-      else if op == 26#6 then cpop32 a
-      else if op == 23#6 then (a.extractLsb' 0 8).signExtend 32
+      else if op == 44#6 then (if b == 0#32 then 0#32 else a)
+      else (if b == 0#32 then a else 0#32)
+    let isGrpBitw :=
+      op == 4#6 || op == 18#6 || op == 6#6 || op == 17#6 || op == 7#6 || op == 16#6 ||
+      op == 44#6 || op == 45#6
+    let grpPermLo : BitVec 32 :=
+      if op == 23#6 then (a.extractLsb' 0 8).signExtend 32
       else if op == 24#6 then (a.extractLsb' 0 16).signExtend 32
       else if op == 25#6 then
         a.extractLsb' 0 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.extractLsb' 24 8
-      else if op == 27#6 || op == 28#6 || op == 29#6 || op == 30#6 then minMaxR
       else if op == 31#6 then ob 24 ++ ob 16 ++ ob 8 ++ ob 0
-      else if op == 35#6 then a ||| funR
-      else if op == 36#6 then a &&& ~~~funR
-      else if op == 37#6 then a ^^^ funR
-      else if op == 38#6 then (funR.extractLsb' 0 1).setWidth 32
-      else if op == 39#6 then brev8_32 a
-      else if op == 40#6 then zip32 a
+      else brev8_32 a
+    let isGrpPermLo := op == 23#6 || op == 24#6 || op == 25#6 || op == 31#6 || op == 39#6
+    let grpPermHi : BitVec 32 :=
+      if op == 40#6 then zip32 a
       else if op == 41#6 then unzip32 a
       else if op == 42#6 then b.extractLsb' 0 16 ++ a.extractLsb' 0 16
       else if op == 43#6 then 0#16 ++ (b.extractLsb' 0 8 ++ a.extractLsb' 0 8)
-      else if op == 44#6 then if b == 0#32 then 0#32 else a
-      else if op == 45#6 then if b == 0#32 then a else 0#32
+      else if op == 21#6 || op == 22#6 then clz32 (if op == 22#6 then bitrev32 a else a)
+      else cpop32 a
+    let grpFast :=
+      if isGrpBitw then grpBitwise
+      else if isGrpPermLo then grpPermLo
+      else grpPermHi
+    let isGrpFast :=
+      isGrpBitw || isGrpPermLo || op == 40#6 || op == 41#6 || op == 42#6 || op == 43#6 ||
+      op == 21#6 || op == 22#6 || op == 26#6
+    let grpBitMask : BitVec 32 :=
+      if op == 35#6 then a ||| funR
+      else if op == 36#6 then a &&& ~~~funR
+      else if op == 37#6 then a ^^^ funR
+      else (funR.extractLsb' 0 1).setWidth 32
+    let grpShift := if isShiftOut then funR else grpBitMask
+    let sltPick :=
+      if op == 2#6 then (BitVec.ofBool ltS).setWidth 32 else (BitVec.ofBool ltU).setWidth 32
+    let grpCmp := if isMinMax then minMaxR else sltPick
+    let grpOther := if isShPath then grpShift else grpFast
+    let aluOut : BitVec 32 :=
+      if isAddCmpOut then grpCmp
+      else if isShPath || isGrpFast then grpOther
       else addSub32
     aluOut = evalAluHarvard op a b ∧
     (op = 8#6 →
       (BitVec.ofBool ltU ++ BitVec.ofBool ltS) ++ BitVec.ofBool eqFlag =
         (BitVec.ofBool (a.ult b) ++ BitVec.ofBool (a.slt b)) ++ BitVec.ofBool (a == b)) := by
   have ⟨hSub32, hUlt, hSlt⟩ := bv33_sub_flags a b
-  have hEqSub := bv32_sub_eq_zero_iff a b
+  have hEqXor := bv32_xor_eq_zero_iff a b
   have hAdd32 := bv33_add_lo32 a b
   by_cases hHi : op.toNat ≥ 46
   · have hNe : ∀ c : BitVec 6, c.toNat < 46 → (op == c) = false := by
@@ -755,7 +839,7 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
         sh1add32, sh2add32, sh3add32, bset32, bclr32, binv32, bext32,
         pack32, packh32, czeroEqz32, czeroNez32]
       simp (config := { ground := true }) only [bv32_and31_eq_extract5, resize_bool_eq,
-        Bool.true_and, Bool.false_and, Bool.true_or, Bool.false_or, ↓reduceIte]
+        Bool.true_or, Bool.false_or, ↓reduceIte]
       constructor
       · first
         | exact hAdd32
@@ -765,10 +849,11 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
         | (rw [bv32_shl3_eq]; exact bv33_add_lo32 (a <<< 3) b)
         | (rw [hSlt]; done)
         | (rw [hUlt]; done)
-        | (rw [funnel_sll_eq]; done)
+        | (rw [funnel_sll_not_eq]; done)
+        | (rw [funnel_bitmask_not_eq]; done)
         | (rw [funnel_srl_eq]; done)
         | (rw [funnel_sra_eq]; done)
-        | (rw [funnel_rol_eq]; done)
+        | (rw [funnel_rol_not_eq]; done)
         | (rw [funnel_ror_eq]; done)
         | (rw [funnel_srl_eq, bv32_extract0_setWidth_eq_and1]; done)
         | exact (ctz32_eq_clz32_bitrev a).symm
@@ -779,7 +864,7 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
       · intro h8
         first
         | exact absurd h8 (by decide)
-        | (rw [hSub32, hSlt, hUlt, hEqSub])
+        | (rw [hSlt, hUlt, hEqXor])
 
 /-- Exact combinational equivalence of the shared-adder + single-funnel-shifter `qHarvardAluBody`:
 1. `.1` equals `evalAluHarvard op a b` across ALL 64 6-bit opcodes (`RV32I + Zbb + Zba + Zbs +
@@ -794,14 +879,16 @@ theorem qHarvardAluBody_eq_spec
         (BitVec.ofBool (eA.interp.ult eB.interp) ++ BitVec.ofBool (eA.interp.slt eB.interp)) ++
         BitVec.ofBool (eA.interp == eB.interp)) := by
   dsimp only [qHarvardAluBody, QEExpr.interp]
-  rw [qClz32Body_eq_spec, qCpop32Body_eq_spec, qZip32_expr_eq_spec, qUnzip32_expr_eq_spec,
+  rw [qHcAdder36Cin_eq_spec, qClz32Fast_eq_spec, qCpop32Wallace_eq_spec,
+    qZip32_expr_eq_spec, qUnzip32_expr_eq_spec,
     qBitrev8_expr_eq_rvBrevByte, qBitrev8_expr_eq_rvBrevByte,
     qBitrev8_expr_eq_rvBrevByte, qBitrev8_expr_eq_rvBrevByte,
-    qFunnelShr5Body_eq_spec]
+    qFunnelShr5Mux4_eq_spec]
   dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
-  simp only [bv_cast_eq, bv1_ofBool_or, bv1_ofBool_and, bv1_ofBool_xor, bv1_ofBool_isZero,
+  simp only [bv_cast_eq, bv1_ofBool_or, bv1_ofBool_xor, bv1_ofBool_isZero,
     bv1_ite_ofBool, bv1_ofBool_bne0, bv32_extract31, bv33_extract32,
     rvBrevByte_append_eq_bitrev32]
+  rw [hc36_lo33_eq]
   have hCore := aluHarvard_core_eq eOp.interp eA.interp eB.interp
   dsimp only [brev8_32] at hCore ⊢
   simp only [Bool.or_assoc] at hCore ⊢
@@ -933,6 +1020,7 @@ theorem qAlignStoreDataFast_eq_spec
 #assert_std3 qTv0CoreHarvard_halt_absorbing
 #assert_std3 qCpop32Body_eq_spec
 #assert_std3 qFunnelShr5Body_eq_spec
+#assert_std3 qFunnelShr5Mux4_eq_body
 #assert_std3 qHarvardAluBody_eq_spec
 #assert_std3 qExtractLoadDataFast_eq_spec
 #assert_std3 qAlignStoreDataFast_eq_spec
