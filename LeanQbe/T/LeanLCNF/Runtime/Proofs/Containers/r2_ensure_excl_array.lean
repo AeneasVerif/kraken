@@ -409,7 +409,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                     have hcGe : ¬ i % 2 ^ 64 < arrObj.fields.length % 2 ^ 64 := by assumption
                     have hiEq : i = n := by
                       rw [Nat.mod_eq_of_lt hi64, hlenMod] at hcGe
-                      dsimp only [n] at *; omega
+                      dsimp only [n] at hle ⊢; omega
                     subst hiEq
                     have hcanNew : ArrCanon (mkArrObj r 1#32 newCap arrObj.fields) :=
                       mkArrObj_canon hr0 hr8 (by decide) hlenLe hcapMax

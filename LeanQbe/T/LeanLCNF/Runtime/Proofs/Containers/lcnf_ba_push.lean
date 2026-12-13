@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -74,11 +74,13 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     rw [hAddrPre, hSizePre, hCapPre, hDataPre] at hm1S
     change LeanQbe.T.wp _ _ _ _ _
     have hremPos : 0 < baAllocBytes newCap - (24 + baObj.scalarData.length) := by
-      rw [show (1 : BitVec 64) = 1#64 from rfl] at *
-      have := baAllocBytes_ge newCap; unfold baAllocBytes align8 at *; rw [hlenEq]; omega
+      dsimp only [newCap]
+      have hge := baAllocBytes_ge (baEnsureCap baObj.arrSize baObj.cap 1#64)
+      unfold baAllocBytes align8 at hge ⊢; rw [hlenEq]; omega
     have hremFit : baAllocBytes newCap - (24 + baObj.scalarData.length) ≤ 2 ^ 64 := by
-      rw [show (1 : BitVec 64) = 1#64 from rfl] at *
-      unfold baMaxCap at hmaxCap; unfold baAllocBytes align8; omega
+      have hmC : newCap ≤ baMaxCap := by
+        rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap; exact hmaxCap
+      unfold baMaxCap at hmC; unfold baAllocBytes align8; omega
     have hmReg : (region (r + BitVec.ofNat 64 (24 + baObj.scalarData.length))
           (baAllocBytes newCap - (24 + baObj.scalarData.length)) ⋆
         (cell64 r rPre.header ⋆
@@ -120,7 +122,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
             (storeMem (storeMem m1 i8 (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
                 (BitVec.truncate 8 b))
               i64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64)) := by
-          rw [uint8_ofNat_truncate8] at hm3
+          rw [uint8_ofNat_truncate8_eq] at hm3
           have hlenApp :
               baObj.scalarData.length + [UInt8.ofNat b.toNat].length ≤ 2 ^ 64 := by
             rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap

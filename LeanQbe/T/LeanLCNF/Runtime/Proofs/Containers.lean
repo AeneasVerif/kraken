@@ -9,29 +9,18 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_inc_obj
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_dec_obj
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_mem_copy_bytes
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.BasicOps
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_cmp_byte_slices
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_oob
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_alloc_sarray
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_ensure_excl_ba
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_empty
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_mk_empty
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_mk
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_get
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_set
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_push
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_cmp_op
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_alloc_array
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_ensure_excl_array
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_mk_empty
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_get
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_set
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_push
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_pop
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_swap
 
@@ -313,12 +302,7 @@ export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
   nvBa1Addr nvBa2Addr nvBaSlabMem nvArr1Addr nvArr2Addr nvArrSlabMem)
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers (
-  r2_c0_load_cell64 r2_c0_store_cell64 r2_c0_load_cell64_add8 r2_c0_store_cell64_add8
-  r2_c0_load_cell64_add16 r2_c0_store_cell64_add16
-  r2_c0_load_array64_mul8 r2_c0_store_array64_mul8
-  r2_c0_load_array64_add24_mul8 r2_c0_store_array64_add24_mul8
-  r2_c0_load_bytes_bv r2_c0_load_bytes_add24 r2_c0_store_bytes_bv r2_c0_store_bytes_add24
-  uint8_ofNat_truncate8
+  r2_c0_load_bytes_bv r2_c0_store_bytes_bv
   rtR2Mod_allFns_wf rtR2Mod_tableImpl rtR2Mod_moduleOk
   rtR2Mod_fn_sound r2_inc_obj_sound r2_dec_obj_sound r2_mem_copy_bytes_sound
   r2_cmp_byte_slices_sound lcnf_oob_sound r2_alloc_sarray_sound r2_ensure_excl_ba_sound

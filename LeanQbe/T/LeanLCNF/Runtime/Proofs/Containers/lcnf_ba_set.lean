@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -121,7 +121,7 @@ public theorem lcnf_ba_set_wp (Γ : Env)
                   have hst := store_bytes_at_bv (BitVec.truncate 8 b)
                     (by rw [hiTo]; exact hlt) hfit hmBytes
                   have hm2 := hst.2
-                  rw [hiTo, uint8_ofNat_truncate8] at hm2
+                  rw [hiTo, uint8_ofNat_truncate8_eq] at hm2
                   let newData := baObj.scalarData.set iNat (UInt8.ofNat b.toNat)
                   let rObj := mkBaObj r 1#32 baObj.cap newData
                   have hlenNew : newData.length = baObj.scalarData.length := by simp [newData]

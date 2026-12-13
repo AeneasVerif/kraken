@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
@@ -145,7 +145,7 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
                         baObj.scalarData.length = (BitVec.ofNat 64 baObj.arrSize).toNat := by
                       rw [hszTo]; exact hcanon.2.2.2.2.2.2.1.symm
                     have hfitRem : baAllocBytes newCap - 24 ≤ 2 ^ 64 := by
-                      unfold baAllocBytes align8 baMaxCap at *; omega
+                      unfold baMaxCap at hcapMax; unfold baAllocBytes align8; omega
                     refine LeanQbe.T.wp_call_of_spec _ _ (hr2_mem_copy_bytes _ _ _ _ ?_)
                     dsimp only [r2MemCopyBytesSpec, vals, Tup.map, Arg.val]
                     have hm1' : (bytes (baObj.addr + 24#64) baObj.scalarData ⋆
