@@ -25,14 +25,11 @@ top-level VM execution and public API functions of `barevm_module`:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.Bare
 open scoped LeanQbe.T.FC
-
-public section
 
 /-! ## 1. Bit-Packing Arithmetic Lemmas for `cfg` & `tid_wlen` (`<= std3`) -/
 
@@ -52,15 +49,8 @@ private theorem bv64_node_off_toNat {tid : Nat} (htid : tid < 2 ^ 32) :
     (24 + (BitVec.ofNat 64 tid <<< (4 : Nat))).toNat = 24 + 16 * tid := by
   have ht : (BitVec.ofNat 64 tid).toNat = tid := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans htid (by decide))]
-  have h16 : tid * 2 ^ 4 < 2 ^ 64 :=
-    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right htid (by decide)) (by decide)
-  have hsh : (BitVec.ofNat 64 tid <<< (4 : Nat)).toNat = 16 * tid := by
-    rw [bv64_shl_toNat_of_lt (by rw [ht]; exact h16), ht,
-      show (2 : Nat) ^ 4 = 16 from rfl, Nat.mul_comm]
-  have h24 : (24 : BitVec 64).toNat = 24 := rfl
-  have hadd : 24 + 16 * tid < 2 ^ 64 :=
-    Nat.lt_trans (Nat.add_lt_add_left (Nat.mul_lt_mul_of_pos_left htid (by decide)) 24) (by decide)
-  rw [bv64_add_bv_toNat (by rw [h24, hsh]; exact hadd), h24, hsh]
+  have h := rom_node_off_toNat (tid := BitVec.ofNat 64 tid) (by rw [ht]; exact htid)
+  rwa [ht] at h
 
 private theorem bv64_stk_slot_addr (base top : BitVec 64) {n : Nat} (k : Nat)
     (htop : top.toNat = 4 * n) (hbd : 4 * n + k < 2 ^ 32) :
@@ -185,21 +175,19 @@ private theorem vm_wrap_min_ww {wb : List UInt8} {workLen : Val i64}
     (hJ : ∀ ww : Val i64, ww.toNat = min (wb.length / 8) 0xFFFFFFFF →
       ww.toNat ≤ 0xFFFFFFFF → ww.toNat < 2 ^ 32 → 8 * ww.toNat ≤ wb.length →
       Jww (ww, ()) mem) :
-    (BitVec.ult 0xFFFFFFFF (workLen >>> (3 : Nat)) = true → Jww (0xFFFFFFFF, ()) mem) ∧
-    (BitVec.ult 0xFFFFFFFF (workLen >>> (3 : Nat)) = false →
+    (0xFFFFFFFF < (workLen >>> (3 : Nat)).toNat → Jww (0xFFFFFFFF, ()) mem) ∧
+    (¬ (0xFFFFFFFF < (workLen >>> (3 : Nat)).toNat) →
       Jww (workLen >>> (3 : Nat), ()) mem) := by
   have hshr : (workLen >>> (3 : Nat)).toNat = wb.length / 8 := by
     rw [bv64_ushiftRight_toNat, hwbLen]
   have hc64 : (0xFFFFFFFF : BitVec 64).toNat = 0xFFFFFFFF := rfl
   refine ⟨fun hgt => ?_, fun hle => ?_⟩
-  · have hgt' : 0xFFFFFFFF < wb.length / 8 := by
-      simp only [BitVec.ult, hshr] at hgt; exact of_decide_eq_true hgt
+  · have hgt' : 0xFFFFFFFF < wb.length / 8 := hshr ▸ hgt
     have h8le : 8 * 0xFFFFFFFF ≤ wb.length :=
       Nat.le_trans (Nat.mul_le_mul_left 8 (Nat.le_of_lt hgt')) (Nat.mul_div_le wb.length 8)
     exact hJ 0xFFFFFFFF (by rw [hc64]; exact (Nat.min_eq_right (Nat.le_of_lt hgt')).symm)
       (by rw [hc64]; exact Nat.le_refl _) (by rw [hc64]; decide) (by rw [hc64]; exact h8le)
-  · have hle' : wb.length / 8 ≤ 0xFFFFFFFF := by
-      simp only [BitVec.ult, hshr] at hle; exact Nat.le_of_not_lt (of_decide_eq_false hle)
+  · have hle' : wb.length / 8 ≤ 0xFFFFFFFF := Nat.le_of_not_lt (hshr ▸ hle)
     exact hJ (workLen >>> (3 : Nat)) (by rw [hshr]; exact (Nat.min_eq_left hle').symm)
       (by rw [hshr]; exact hle') (by rw [hshr]; exact Nat.lt_of_le_of_lt hle' (by decide))
       (by rw [hshr]; exact Nat.mul_div_le wb.length 8)
@@ -246,9 +234,9 @@ private theorem vm_wrap_call_exec_bytes {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Arg.var rom, Arg.var romLen, Arg.var wire, Arg.var wireLen,
         Arg.var work, Arg.var cfg, ()) k) mem := by
   obtain ⟨ws, hwsLen, hmSp⟩ := bytes_to_array64_split (m := mem)
-    (R := bytes rom romBs ⋆ bytes wire wbs ⋆ R) (by framecalc using hm) h8ww hfitB
+    (R := bytes rom romBs ⋆ bytes wire wbs ⋆ R) (by fperm hm) h8ww hfitB
   refine call_vm_exec hVM (R := bytes (work + BitVec.ofNat 64 (8 * ww.toNat))
-      (wb.drop (8 * ww.toNat)) ⋆ R) (by framecalc using hmSp) hrLen hwLen hfitR hfitW
+      (wb.drop (8 * ww.toNat)) ⋆ R) (by fperm hmSp) hrLen hwLen hfitR hfitW
     (by rw [hcfg0, hwsLen]; exact Nat.le_refl _) (by rw [hwsLen]; exact hwwLt) ?_
   dsimp only
   intro rc ws' m1 hws'Len hm1 hSound hComp
@@ -256,63 +244,61 @@ private theorem vm_wrap_call_exec_bytes {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨hwb'Len, hmJoin⟩ := array64_to_bytes_join (work := work) (ws' := ws') (m := m1)
     (tail := wb.drop (8 * ww.toNat)) (ww := ww.toNat) hws'Ww
     (by rw [List.length_drop, Nat.add_sub_of_le h8ww]; exact hfitB)
-    (R := bytes rom romBs ⋆ bytes wire wbs ⋆ R) (by framecalc using hm1)
+    (R := bytes rom romBs ⋆ bytes wire wbs ⋆ R) (by fperm hm1)
   have hwb'Eq : (bytesOf (t := i64) ws' ++ wb.drop (8 * ww.toNat)).length = wb.length := by
     rw [hwb'Len, List.length_drop, Nat.add_sub_of_le h8ww]
-  exact hPost rc ws' m1 hws'Ww hwb'Eq (by framecalc using hmJoin) hSound hComp
+  exact hPost rc ws' m1 hws'Ww hwb'Eq (by fperm hmJoin) hSound hComp
 
-theorem bare_validate_exact_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
+public theorem bare_validate_exact_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
     ∀ xs m Q X, validateExactSpec xs m Q X → Func.wp Γ bare_validate_exact_body xs m Q X := by
   rintro ⟨rom, romLen, wire, wireLen, work, workLen, ⟨⟩⟩ mem Q X
     ⟨romBs, wbs, wb, R, hm, hrLen, hwLen, hwbLen, hfitR, hfitW, hfitB, hQ⟩
   unfold Func.wp bare_validate_exact_body
-  wp_unfold
-  rintro ⟨Jww, ⟨⟩⟩ ⟨hJww, ⟨⟩⟩
-  wp_unfold
-  refine vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => ?_
-  refine hJww (ww, ()) mem ?_; wp_unfold
-  obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_validate_exact hwwLe
-  refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
-    fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
-  wp_unfold
-  refine ⟨fun hrcMax => ?_, fun hrcNe => ?_⟩
-  · refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
-    intro r ty hdec hty hwLe
-    dsimp only
-    intro hnLe hscrLe _
-    have hroot : r.nodes.size - 1 < r.nodes.size :=
-      Nat.sub_lt (romWf_sizes_lt r (encodeRom_of_decodeRom hdec).1).1 (by decide)
-    have hrootEq : (if (0x7FFFFFFF : Nat) = 0x7FFFFFFF then r.nodes.size - 1 else 0x7FFFFFFF) =
-        r.nodes.size - 1 := rfl
-    refine hComp r ty hdec (by rw [hcfg1, hrootEq]; exact hroot)
-      (by rw [hcfg1, hrootEq]; exact hty) hwLe (by rw [hcfg0, hwwEq]; exact hnLe)
-      (by rw [hcfg0, hwwEq]; exact hscrLe) (fun _ _ h => absurd rfl (by rw [hcfg2] at h; exact h))
-      hrcMax
-  · obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, _, hde, henc, _, _⟩ := hSound hrcNe
-    rw [hcfg1] at hrtEq; simp only [↓reduceIte] at hrtEq; subst hrtEq
-    exact hQ 1#64 _ m1 hwb'Eq hmJoin (Or.inr rfl)
-      (fun _ => ⟨r, ty, v, hdec, hty, hde, henc⟩)
-      (fun _ _ _ _ _ _ _ h => absurd h (by decide))
+  c0_hstraight
+  refine wp_unroll_group fun Jww hJww => ?_
+  have hMin := vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => by
+    refine hJww (ww, ()) mem ?_; c0_hstraight
+    obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_validate_exact hwwLe
+    refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
+      fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
+    c0_hsplit_nobound
+    · have hrcMax := hc; clear hc; c0_hstraight
+      refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
+      intro r ty hdec hty hwLe; dsimp only; intro hnLe hscrLe _
+      have hroot : r.nodes.size - 1 < r.nodes.size :=
+        Nat.sub_lt (romWf_sizes_lt r (encodeRom_of_decodeRom hdec).1).1 (by decide)
+      have hrootEq : (if (0x7FFFFFFF : Nat) = 0x7FFFFFFF then r.nodes.size - 1 else 0x7FFFFFFF) =
+          r.nodes.size - 1 := rfl
+      exact hComp r ty hdec (by rw [hcfg1, hrootEq]; exact hroot)
+        (by rw [hcfg1, hrootEq]; exact hty) hwLe (by rw [hcfg0, hwwEq]; exact hnLe)
+        (by rw [hcfg0, hwwEq]; exact hscrLe)
+        (fun _ _ h => absurd rfl (by rw [hcfg2] at h; exact h)) hrcMax
+    · have hrcNe := hc; clear hc; c0_hstraight
+      obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, _, hde, henc, _, _⟩ := hSound hrcNe
+      rw [hcfg1] at hrtEq; simp only [↓reduceIte] at hrtEq; subst hrtEq
+      exact hQ 1#64 _ m1 hwb'Eq hmJoin (Or.inr rfl)
+        (fun _ => ⟨r, ty, v, hdec, hty, hde, henc⟩)
+        (fun _ _ _ _ _ _ _ h => absurd h (by decide))
+  clear hJww; c0_hsplit_nobound
+  · c0_hstraight; exact hMin.1 hc
+  · c0_hstraight; exact hMin.2 hc
 
-theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
+public theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
     ∀ xs m Q X, validateTidSpec xs m Q X → Func.wp Γ bare_validate_tid_body xs m Q X := by
   rintro ⟨rom, romLen, wire, wireLen, work, tidWlen, ⟨⟩⟩ mem Q X
     ⟨romBs, wbs, wb, R, hm, hrLen, hwLen, hwlLe, hfitR, hfitW, hfitB, hQ⟩
   unfold Func.wp bare_validate_tid_body
-  wp_unfold
   have htidEq : (tidWlen >>> (32 : Nat)).toNat = tidWlen.toNat / 2 ^ 32 :=
     bv64_ushiftRight_toNat tidWlen 32
   have hwlenEq : (tidWlen &&& 0xFFFFFFFF).toNat = tidWlen.toNat % 2 ^ 32 :=
     BvBits.bv_mask_low_bits_toNat tidWlen (k := 32) (by decide)
-  have hc7f : (0x7FFFFFFF : BitVec 64).toNat = 0x7FFFFFFF := rfl
-  refine ⟨fun hge => ?_, fun hlt => ?_⟩
-  · have hge' : 0x7FFFFFFF ≤ tidWlen.toNat / 2 ^ 32 := by
-      simp only [BitVec.ule, htidEq, hc7f] at hge; exact of_decide_eq_true hge
+  c0_hsplit_nobound
+  · have hge' : 0x7FFFFFFF ≤ tidWlen.toNat / 2 ^ 32 := htidEq ▸ hc
+    clear hc; c0_hstraight
     exact hQ 0#64 wb mem rfl hm (Or.inl rfl) (fun h => absurd h (by decide))
       (fun _ _ _ hlt' => absurd hlt' (Nat.not_lt_of_ge hge'))
-  · have hlt' : tidWlen.toNat / 2 ^ 32 < 0x7FFFFFFF := by
-      simp only [BitVec.ule, htidEq, hc7f] at hlt
-      exact Nat.lt_of_not_le (of_decide_eq_false hlt)
+  · have hlt' : tidWlen.toNat / 2 ^ 32 < 0x7FFFFFFF := Nat.lt_of_not_le (htidEq ▸ hc)
+    clear hc; c0_hstraight
     have hwwEq : ((tidWlen &&& 0xFFFFFFFF) >>> (3 : Nat)).toNat =
         (tidWlen.toNat % 2 ^ 32) / 8 := by
       rw [bv64_ushiftRight_toNat, hwlenEq]
@@ -327,64 +313,65 @@ theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec)
     have hne7f : ¬ (tidWlen.toNat / 2 ^ 32 = 0x7FFFFFFF) := Nat.ne_of_lt hlt'
     refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
       fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
-    wp_unfold
-    refine ⟨fun hrcMax => ?_, fun hrcNe => ?_⟩
-    · refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
+    c0_hsplit_nobound
+    · have hrcMax := hc; clear hc; c0_hstraight
+      refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
       intro r ty hdec _ htidR hty hwLe hnLe hscrLe _
-      refine hComp r ty hdec
+      exact hComp r ty hdec
         (by rw [hcfg1, htidEq, ite_eq_right_iff.mpr (fun h => absurd h hne7f)]; exact htidR)
         (by rw [hcfg1, htidEq, ite_eq_right_iff.mpr (fun h => absurd h hne7f)]; exact hty) hwLe
         (by rw [hcfg0, hwwEq]; exact hnLe) (by rw [hcfg0, hwwEq]; exact hscrLe)
         (fun _ _ h => absurd rfl (by rw [hcfg2] at h; exact h)) hrcMax
-    · obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, hrtLt, hty, _, hde, henc, _, _⟩ :=
+    · have hrcNe := hc; clear hc; c0_hstraight
+      obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, hrtLt, hty, _, hde, henc, _, _⟩ :=
         hSound hrcNe
       rw [hcfg1, htidEq, ite_eq_right_iff.mpr (fun h => absurd h hne7f)] at hrtEq; subst hrtEq
       exact hQ 1#64 _ m1 hwb'Eq hmJoin (Or.inr rfl)
         (fun _ => ⟨r, ty, v, hdec, hrtLt, hty, hde, henc⟩)
         (fun _ _ _ _ _ _ _ _ _ h => absurd h (by decide))
 
-theorem bare_decode_tape_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
+public theorem bare_decode_tape_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
     ∀ xs m Q X, decodeTapeSpec xs m Q X → Func.wp Γ bare_decode_tape_body xs m Q X := by
   rintro ⟨rom, romLen, wire, wireLen, work, workLen, ⟨⟩⟩ mem Q X
     ⟨romBs, wbs, wb, R, hm, hrLen, hwLen, hwbLen, hfitR, hfitW, hfitB, hQ⟩
   unfold Func.wp bare_decode_tape_body
-  wp_unfold
-  rintro ⟨Jww, ⟨⟩⟩ ⟨hJww, ⟨⟩⟩
-  wp_unfold
-  refine vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => ?_
-  refine hJww (ww, ()) mem ?_; wp_unfold
-  obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_decode_tape hwwLe
-  refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
-    fun rc ws' m1 hws'Ww hwb'Eq hmJoin hSound hComp => ?_
-  wp_unfold
-  refine hQ rc _ m1 hwb'Eq hmJoin ?_ ?_
-  · intro hrcNe
-    obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, hrun, hde, henc, hencT, hEm⟩ :=
-      hSound hrcNe
-    rw [hcfg1] at hrtEq; simp only [↓reduceIte] at hrtEq; subst hrtEq
-    simp only [eq_true hcfg2, ↓reduceIte] at hEm
-    rcases hEm with ⟨hrcLen, h3Le, hbytesEq⟩
-    refine ⟨r, ty, tape, v, hdec, hty, hrun, hde, henc, hencT, hrcLen, ?_, ?_⟩
-    · rw [List.length_append]
-      refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-      rw [bytesOf64_length, show 24 * tape.length = 8 * (3 * tape.length) from
-        Nat.mul_assoc 8 3 tape.length ▸ rfl]
-      exact Nat.mul_le_mul_left 8 h3Le
-    · rw [show 24 * tape.length = 8 * (3 * tape.length) from
-          Nat.mul_assoc 8 3 tape.length ▸ rfl,
-        bytesOf64_take_eq h3Le, hbytesEq]
-  · intro r ty hdec hty hwLe
-    dsimp only
-    intro hnLe hscrLe hcapT hrcMax
-    have hroot : r.nodes.size - 1 < r.nodes.size :=
-      Nat.sub_lt (romWf_sizes_lt r (encodeRom_of_decodeRom hdec).1).1 (by decide)
-    have hrootEq : (if (0x7FFFFFFF : Nat) = 0x7FFFFFFF then r.nodes.size - 1 else 0x7FFFFFFF) =
-        r.nodes.size - 1 := rfl
-    refine hComp r ty hdec (by rw [hcfg1, hrootEq]; exact hroot)
-      (by rw [hcfg1, hrootEq]; exact hty) hwLe (by rw [hcfg0, hwwEq]; exact hnLe)
-      (by rw [hcfg0, hwwEq]; exact hscrLe)
-      (fun tape hex _ => by
-        rw [hcfg1, hrootEq] at hex; rw [hcfg0, hwwEq]; exact hcapT tape hex) hrcMax
+  c0_hstraight
+  refine wp_unroll_group fun Jww hJww => ?_
+  have hMin := vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => by
+    refine hJww (ww, ()) mem ?_; c0_hstraight
+    obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_decode_tape hwwLe
+    refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
+      fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
+    c0_hstraight
+    refine hQ rc _ m1 hwb'Eq hmJoin ?_ ?_
+    · intro hrcNe
+      obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, hrun, hde, henc, hencT, hEm⟩ :=
+        hSound hrcNe
+      rw [hcfg1] at hrtEq; simp only [↓reduceIte] at hrtEq; subst hrtEq
+      simp only [eq_true hcfg2, ↓reduceIte] at hEm
+      rcases hEm with ⟨hrcLen, h3Le, hbytesEq⟩
+      refine ⟨r, ty, tape, v, hdec, hty, hrun, hde, henc, hencT, hrcLen, ?_, ?_⟩
+      · rw [List.length_append]
+        refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+        rw [bytesOf64_length, show 24 * tape.length = 8 * (3 * tape.length) from
+          Nat.mul_assoc 8 3 tape.length ▸ rfl]
+        exact Nat.mul_le_mul_left 8 h3Le
+      · rw [show 24 * tape.length = 8 * (3 * tape.length) from
+            Nat.mul_assoc 8 3 tape.length ▸ rfl,
+          bytesOf64_take_eq h3Le, hbytesEq]
+    · intro r ty hdec hty hwLe; dsimp only; intro hnLe hscrLe hcapT hrcMax
+      have hroot : r.nodes.size - 1 < r.nodes.size :=
+        Nat.sub_lt (romWf_sizes_lt r (encodeRom_of_decodeRom hdec).1).1 (by decide)
+      have hrootEq : (if (0x7FFFFFFF : Nat) = 0x7FFFFFFF then r.nodes.size - 1 else 0x7FFFFFFF) =
+          r.nodes.size - 1 := rfl
+      exact hComp r ty hdec (by rw [hcfg1, hrootEq]; exact hroot)
+        (by rw [hcfg1, hrootEq]; exact hty) hwLe (by rw [hcfg0, hwwEq]; exact hnLe)
+        (by rw [hcfg0, hwwEq]; exact hscrLe)
+        (fun tape hex _ => by
+          rw [hcfg1, hrootEq] at hex; rw [hcfg0, hwwEq]; exact hcapT tape hex) hrcMax
+  clear hJww; c0_hsplit_nobound
+  · c0_hstraight; exact hMin.1 hc
+  · c0_hstraight; exact hMin.2 hc
 
 /-! ## 3. WP Proof for Universal `BareVM` Driver (`bare_vm_exec_wp`) (`<= std3`) -/
 
@@ -591,12 +578,20 @@ private theorem vm_exec_init_inv {c : VmConst}
   have hmStk : (array64 c.stk wsStk ⋆
       (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆ array64 c.work wsTape ⋆
         array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆ array64 c.stmp wsStmp ⋆
-        array64 c.tail c.wsTail ⋆ c.R)) m := by framecalc using hm
+        array64 c.tail c.wsTail ⋆ c.R)) m := by fperm hm
   obtain ⟨hs0, hs1, hs2, hs3, hlen', hm4⟩ := array64_store4_at (top := 0#64) (v0 := 0#64)
     (v1 := BitVec.ofNat 64 c.rootTid) (v2 := 0#64) (v3 := 0#64)
     (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.zero_add]; exact hstk4)
     (by decide) hmStk
   simp only [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.zero_add] at hlen' hm4
+  have hm4' : (array64 c.stk
+        ((((wsStk.set 0 0#64).set 1 (BitVec.ofNat 64 c.rootTid)).set 2 0#64).set 3 0#64) ⋆
+      (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆ array64 c.work wsTape ⋆
+        array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆ array64 c.stmp wsStmp ⋆
+        array64 c.tail c.wsTail ⋆ c.R))
+      (storeMem (storeMem (storeMem (storeMem m i64 (c.stk + 0 * 8) 0)
+        i64 (c.stk + 1 * 8) (BitVec.ofNat 64 c.rootTid)) i64 (c.stk + 2 * 8) 0)
+        i64 (c.stk + 3 * 8) 0) := hm4
   refine ⟨hs0, hs1, hs2, hs3, ?_⟩
   have hdepLe : nodeDepth c.r c.rootTid ≤ c.r.maxDepth.toNat := by
     have hwf := hc.1; unfold BareRom.Wf romWfB at hwf
@@ -610,7 +605,7 @@ private theorem vm_exec_init_inv {c : VmConst}
     (((wsStk.set 0 0#64).set 1 (BitVec.ofNat 64 c.rootTid)).set 2 0#64).set 3 0#64,
     wsKdescs, wsStmp, [.val c.rootTid], [], [],
     stackWeight c.B c.r [.val c.rootTid] + 1,
-    ⟨h1, h2, by rw [hlen', h3], h4, h5, by framecalc using hm4⟩,
+    ⟨h1, h2, by rw [hlen', h3], h4, h5, by fperm hm4'⟩,
     hst0, rfl, rfl, stkEnc_init hstk4, rfl, rfl, Nat.lt_succ_self _, ?_, ?_⟩
   · change vmRunAt c.r (toBA c.wbs) c.rootTid 0 =
       (vmRunFuel c.r (toBA c.wbs) (stackWeight c.B c.r [.val c.rootTid] + 1) 0 []
@@ -654,7 +649,7 @@ private theorem vm_exec_load_frame {c : VmConst}
     have hmStk : (array64 c.stk wsStk ⋆
         (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆
           array64 c.work wsTape ⋆ array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆
-          array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by framecalc using hm
+          array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by fperm hm
     have hl0 := loadVal_array64 (i := 4 * rest.length) hb0 hmStk
     have hl1 := loadVal_array64 (i := 4 * rest.length + 1) hb1 hmStk
     have hl2 := loadVal_array64 (i := 4 * rest.length + 2) hb2 hmStk
@@ -702,7 +697,7 @@ private theorem vm_exec_load_opc {c : VmConst}
       array64 c.stk wsStk ⋆ array64 c.kdescs wsKdescs ⋆ array64 c.stmp wsStmp ⋆
       array64 c.tail c.wsTail ⋆ c.R)
     (i := 24 + 16 * tid) hltLen (Nat.le_of_lt (Nat.lt_trans hfitRL (by decide)))
-    (by framecalc using hm)
+    (by fperm hm)
   have ha : c.rom + BitVec.ofNat 64 (24 + 16 * tid) =
       c.rom + (24 + (BitVec.ofNat 64 tid <<< (4 : Nat))) := by
     congr 1; apply BitVec.eq_of_toNat_eq
@@ -859,7 +854,7 @@ private theorem vm_exec_opc8_load {c : VmConst}
     (R := bytes c.rom (encodeRom c.r).data.toList ⋆ array64 c.work wsTape ⋆
       array64 c.tmp4 wsTmp4 ⋆ array64 c.stk wsStk ⋆ array64 c.kdescs wsKdescs ⋆
       array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)
-    hposLt (Nat.le_of_lt (Nat.lt_trans hfitW (by decide))) (by framecalc using hm)
+    hposLt (Nat.le_of_lt (Nat.lt_trans hfitW (by decide))) (by fperm hm)
   have haW : c.wire + BitVec.ofNat 64 pos.toNat = c.wire + pos := by
     congr 1; exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt pos.isLt])
   have hbvEq : BitVec.ofNat 8 (c.wbs[pos.toNat]'hposLt).toNat =
@@ -1023,13 +1018,13 @@ private theorem vm_exec_opc8_some {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine call_rd_u32 hRD32 (R := bytes c.wire c.wbs ⋆ array64 c.work wsTape ⋆
       array64 c.tmp4 wsTmp4 ⋆ array64 c.stk wsStk ⋆ array64 c.kdescs wsKdescs ⋆
       array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)
-    (by framecalc using hm) hoff hltLen4 hfitRL
+    (by fperm hm) hoff hltLen4 hfitRL
     (by rw [toBA_encodeRom]; exact encodeRom_node_a c.r htid) ?_
   refine hkRd _ ?_
   have hmStk : (array64 c.stk wsStk ⋆
       (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆
         array64 c.work wsTape ⋆ array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆
-        array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by framecalc using hm
+        array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by fperm hm
   obtain ⟨hs1, hm1⟩ := store_array64 (BitVec.ofNat 64 (c.r.nodes[tid]'htid).a.toNat)
     (i := 4 * rest.length + 1) (h3.symm ▸ hslotLt) hmStk
   have ha1 := bv64_stk_slot_addr c.stk top 1 htop hslot32
@@ -1048,7 +1043,7 @@ private theorem vm_exec_opc8_some {Γ : Env} {Q : Post [i64]} {X : XPost}
     stkEnc_set_top_field1 (f' := .val (c.r.nodes[tid]'htid).a.toNat) hstk rfl rfl rfl
   refine ⟨fun kEmit1 hkEmit1 =>
     (vm_emit_from_loop hET hc hRF
-      ⟨h1, h2, by rw [List.length_set, h3], h4, h5, by framecalc using hm1⟩
+      ⟨h1, h2, by rw [List.length_set, h3], h4, h5, by fperm hm1⟩
       hst hw hfuel (List.cons_ne_nil _ _) hrun hstep
       hsp hktop hstk' hks hEmit ih
       (Jemit := fun xs m' => J (sp, pos + 1, ktop, xs.1, xs.2.1, ()) m')
@@ -1066,7 +1061,7 @@ private theorem vm_exec_opc8_some {Γ : Env} {Q : Post [i64]} {X : XPost}
     ⟨wsTape, wsTmp4, wsStk.set (4 * rest.length + 1)
       (BitVec.ofNat 64 (c.r.nodes[tid]'htid).a.toNat), wsKdescs, wsStmp,
      .val (c.r.nodes[tid]'htid).a.toNat :: rest, ks, emitted ++ [⟨tapeKindOpt, 1, 0⟩],
-     fuel - 1, ⟨h1, h2, by rw [List.length_set, h3], h4, h5, by framecalc using hm1⟩,
+     fuel - 1, ⟨h1, h2, by rw [List.length_set, h3], h4, h5, by fperm hm1⟩,
      hst', hsp, hktop, hstk', hks, rfl, hf', hrun', hEmit'⟩
 
 private theorem vm_exec_opc8_bad {c : VmConst} {Q : Post [i64]}
@@ -1248,7 +1243,7 @@ private theorem vm_exec_carve_setup {r : BareRom} {wbs : List UInt8} {ws ws0 : L
     work_carve (work := work) (ws := ws0) (tapeWlim := twlim.toNat)
       (stackCap := r.maxDepth.toNat + 1) (wireLen := wbs.length) (m := m0)
       (R := bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆ R)
-      (by framecalc using hm0) (by unfold vmScratchWords at htwBd; rw [hws0Len]; exact htwBd)
+      (by fperm hm0) (by unfold vmScratchWords at htwBd; rw [hws0Len]; exact htwBd)
   refine ⟨wsTail', ?_⟩
   let c := mkExecVmConst r wbs wsTail' rom wire wireLen work twlim cfg rootTidVal ws.length R
   have hcOk : VmConstOk c :=
@@ -1258,7 +1253,7 @@ private theorem vm_exec_carve_setup {r : BareRom} {wbs : List UInt8} {ws ws0 : L
     refine ⟨h1, h2, h3, h4, h5, ?_⟩
     dsimp only [c, mkExecVmConst, VmConst.tmp4, VmConst.stk, VmConst.kdescs, VmConst.stmp,
       VmConst.tail]
-    framecalc using hmCarve
+    fperm hmCarve
   obtain ⟨hTmp4Eq, hStkEq, hKdEq, hStmpEq⟩ := vm_exec_ptr_eqs c hmd30 hwl30 rfl rfl hwLen
   have hRtEq : rootTidVal = BitVec.ofNat 64 c.rootTid := (bv64_ofNat_toNat rootTidVal).symm
   obtain ⟨hs0, hs1, hs2, hs3, hInv0⟩ := vm_exec_init_inv hcOk hHeap0
@@ -1525,7 +1520,7 @@ private theorem vm_exec_map_rem_zero {c : VmConst} (hcOk : VmConstOk c)
   rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hleW hleW') (by decide))] at h1
   exact h1
 
-theorem bare_vm_exec_wp (Γ : Env)
+public theorem bare_vm_exec_wp (Γ : Env)
     (hRV : Γ.Has "bare_rom_validate" romValidateSpec)
     (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
     (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
@@ -1542,12 +1537,12 @@ theorem bare_vm_exec_wp (Γ : Env)
   have hFail0 := fun ws' m' => @vm_exec_fail0 rom wire work cfg romBs wbs ws ws' R Q m' hQ
   unfold Func.wp bare_vm_exec_body
   c0_hstraight
-  refine call_rom_validate hRV (R := bytes wire wbs ⋆ R) (by framecalc using hm)
+  refine call_rom_validate hRV (R := bytes wire wbs ⋆ R) (by fperm hm)
     hrLen hfitR (by rw [hcfgW]; exact hwwLe) hwsLen ?_
   intro rv ws0 m0 hws0Len hm0 hrv01 hrv1 hrvComp
   c0_hsplit_nobound
   · have hrv0 : rv = 0#64 := hc; clear hc; c0_hstraight
-    refine hFail0 ws0 m0 hws0Len (by framecalc using hm0) fun r _ hd _ _ _ hnLe _ _ => ?_
+    refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun r _ hd _ _ _ hnLe _ _ => ?_
     have h1 := hrvComp r hd (by rw [hcfgW]; exact hnLe)
     rw [hrv0] at h1; cases h1
   · have hrvNe : rv ≠ 0#64 := hc; clear hc
@@ -1564,7 +1559,7 @@ theorem bare_vm_exec_wp (Γ : Env)
     obtain ⟨h4le, h8le, h16le⟩ := encodeRom_hdr_bounds (N := r.nodes.size) (T := r.tags.size)
       (F := r.fields.size)
     have hR0 : (bytes rom (encodeRom r).data.toList ⋆
-        (bytes wire wbs ⋆ array (t := i64) work ws0 ⋆ R)) m0 := by framecalc using hm0
+        (bytes wire wbs ⋆ array (t := i64) work ws0 ⋆ R)) m0 := by fperm hm0
     c0_hstraight
     refine call_rd_u32 hRD32 hR0 (n := 4) rfl (hlenR ▸ h4le) hfitRL
       (by rw [toBA_encodeRom]; exact encodeRom_header_nTypes r) ?_; c0_hstraight
@@ -1583,7 +1578,7 @@ theorem bare_vm_exec_wp (Γ : Env)
       · have hgeN' : r.nodes.size ≤ rootTidVal.toNat := by
           have := hc; rw [← BitVec.toNat_ofNat, hnTBv] at this; exact this
         clear hc; c0_hstraight
-        refine hFail0 ws0 m0 hws0Len (by framecalc using hm0) fun r' _ hd' hrt' _ _ _ _ _ => ?_
+        refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun r' _ hd' hrt' _ _ _ _ _ => ?_
         rw [hdecR, Option.some.injEq] at hd'; subst hd'
         rw [← hrtValEq] at hrt'
         exact absurd hrt' (Nat.not_lt_of_ge hgeN')
@@ -1594,7 +1589,7 @@ theorem bare_vm_exec_wp (Γ : Env)
         · have hgtW' : 0x0FFFFFFF < wbs.length := by
             have := hc; rw [hwLen] at this; exact this
           clear hc; c0_hstraight
-          refine hFail0 ws0 m0 hws0Len (by framecalc using hm0) fun _ _ _ _ _ hwLe _ _ _ => ?_
+          refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun _ _ _ _ _ hwLe _ _ _ => ?_
           exact absurd hwLe (Nat.not_le_of_gt hgtW')
         · have hleW' : wbs.length ≤ 0x0FFFFFFF := by
             have := hc
@@ -1610,7 +1605,7 @@ theorem bare_vm_exec_wp (Γ : Env)
               have := hc; rw [hcfgW, hsh1, hsh2, h4n, Nat.mod_eq_of_lt hscrLt64] at this
               exact this
             clear hc; c0_hstraight
-            refine hFail0 ws0 m0 hws0Len (by framecalc using hm0)
+            refine hFail0 ws0 m0 hws0Len (by fperm hm0)
               fun r' _ hd' _ _ _ _ hscr' _ => ?_
             rw [hdecR, Option.some.injEq] at hd'; subst hd'
             exact absurd hscr' (Nat.not_le_of_gt hltScr')
@@ -1889,7 +1884,5 @@ theorem bare_vm_exec_wp (Γ : Env)
     c0_hsplit_nobound
     · have h7f := hc; clear hc; c0_hstraight; exact hAfterRoot _ (hRt.1 h7f)
     · have hn7f := hc; clear hc; c0_hstraight; exact hAfterRoot _ (hRt.2 hn7f)
-
-end
 
 end LeanQbe.T.Frontend.Bare.Vm
