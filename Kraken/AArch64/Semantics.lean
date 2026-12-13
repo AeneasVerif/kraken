@@ -3,6 +3,8 @@ module
 public import Kraken.AArch64.Syntax
 meta import Kraken.AArch64.Syntax
 import Kraken.Attribute
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.Effects
 meta import Kraken.Effects
 public import Kraken.Mem
@@ -17,12 +19,8 @@ attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-@[kstep] def BitVec.unsigned {w} (x : BitVec w) : Int := x.toNat
-@[kstep] def BitVec.signed {w} (x : BitVec w) : Int := x.toInt
-@[kstep] def BitVec.take {w} (x : BitVec w) (n : Nat) : BitVec n := x.extractLsb' 0 n
-@[kstep] def BitVec.drop {w} (x : BitVec w) (n : Nat) : BitVec (w - n) := x.extractLsb' n (w-n)
-
 attribute [kstep]
+  BitVec.unsigned
   BitVec.ofInt_add
   BitVec.ofInt_toInt
   BitVec.signed

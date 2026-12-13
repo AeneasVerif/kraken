@@ -6,8 +6,8 @@ meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
-public import Kraken.X64.BitVec
-meta import Kraken.X64.BitVec
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
@@ -22,10 +22,6 @@ attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-namespace BitVec
-def unsigned {w} (x : BitVec w) : Int := x.toNat
-def signed {w} (x : BitVec w) : Int := x.toInt
-end BitVec
 attribute [kstep]
   BitVec.extractLsb'
   BitVec.ofInt_add
