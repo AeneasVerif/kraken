@@ -450,463 +450,311 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     let field : w.type := (src &&& maskOfLen (w := w) len) <<< pos
     (dst &&& ~~~mask) ||| field
 
-set_option maxHeartbeats 1000000
 @[kstep] def Operation.interp [Labels]
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
-  match (generalizing := false) (motive := Operation w → Effects) i with
-  | .LDR dst src => src.interpLoad s p (fun val s => s.setRegOrZr dst val next)
-  | .STR src dst => dst.interpStore s p (s.regs.getRegOrZr src) next
-  | .LDUR dst src => src.interpLoad s p (fun val s => s.setRegOrZr dst val next)
-  | .STUR src dst => dst.interpStore s p (s.regs.getRegOrZr src) next
-  -- TODO: Architecturally, the memory access ordering of LDP/STP is UNORDERED and can occur
-  -- simultaneously as a 128-bit transaction or in any order on hardware. Here we model a specific
-  -- sequential order (lower address first, then higher address), which does not necessarily reflect
-  -- physical execution order on device memory. (Note: unpredictable cases like identical transfer
-  -- registers in LDP or writeback conflicts are statically rejected during parsing).
-  | .LDP dst1 dst2 src =>
-    src.checkSPAlignment s (fun _unit =>
-      let (addr, s') := src.eval s p
-      s'.load addr w (fun val1 s'' =>
-        s''.load (addr + w.bytesv) w (fun val2 s''' =>
-          s'''.setRegOrZr dst1 val1 (fun s'''' =>
-            s''''.setRegOrZr dst2 val2 next))))
-  | .STP src1 src2 dst =>
-    dst.checkSPAlignment s (fun _unit =>
+  (fun
+      (ldrZext32 : ∀ {α : Type} (mw : MemWidth),
+        (α → MachineData → Std.Rco Int64 → (mw.type → MachineData → Effects) → Effects) →
+        RegOrZr .W32 → α → Effects)
+      (ldrSext : ∀ {α : Type} {rw : RegWidth} (mw : MemWidth),
+        (α → MachineData → Std.Rco Int64 → (mw.type → MachineData → Effects) → Effects) →
+        RegOrZr rw → α → Effects)
+      (strTrunc : ∀ {α : Type} (mw : MemWidth),
+        (α → MachineData → Std.Rco Int64 → mw.type → (MachineData → Effects) → Effects) →
+        RegOrZr .W32 → α → Effects)
+      (aluSp : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → RegOrSp w → RegOrSp w → ExtOrImmReg → Effects)
+      (aluZr : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → RegOrZr w → RegOrZr w → ShiftRegExpr w → Effects)
+      (alusSp : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → (w.type → w.type → w.type → StatusFlags) →
+        RegOrZr w → RegOrSp w → ExtOrImmReg → Effects)
+      (alusZr : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → (w.type → w.type → w.type → StatusFlags) →
+        RegOrZr w → RegOrZr w → ShiftRegExpr w → Effects)
+      (logicImm : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → RegOrSp w → RegOrZr w → ConstExpr → Effects)
+      (logicsZr : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → RegOrZr w → RegOrZr w → ShiftRegExpr w → Effects)
+      (maddl : (Int → Int → Int) → (BitVec 32 → Int) → (BitVec 64 → Int) →
+        RegOrZr .W64 → RegOrZr .W32 → RegOrZr .W32 → RegOrZr .W64 → Effects)
+      (shiftV : ∀ {w : RegWidth},
+        (w.type → Nat → w.type) → RegOrZr w → RegOrZr w → RegOrZr w → Effects)
+      (csel : ∀ {w : RegWidth},
+        (w.type → w.type) → RegOrZr w → RegOrZr w → RegOrZr w → CondCode → Effects)
+      (ccmp : ∀ {w : RegWidth},
+        (w.type → w.type → w.type) → (w.type → w.type → w.type → StatusFlags) →
+        RegOrZr w → w.type → Nat → CondCode → Effects) =>
+    match (generalizing := false) (motive := Operation w → Effects) i with
+    -- 1. Loads & Stores
+    | .LDR dst src => src.interpLoad s p fun val s => s.setRegOrZr dst val next
+    | .STR src dst => dst.interpStore s p (s.regs.getRegOrZr src) next
+    | .LDUR dst src => src.interpLoad s p fun val s => s.setRegOrZr dst val next
+    | .STUR src dst => dst.interpStore s p (s.regs.getRegOrZr src) next
+    | .LDP dst1 dst2 src =>
+      src.checkSPAlignment s fun _unit =>
+        let (addr, s') := src.eval s p
+        s'.load addr w fun val1 s'' =>
+          s''.load (addr + w.bytesv) w fun val2 s''' =>
+            s'''.setRegOrZr dst1 val1 fun s'''' => s''''.setRegOrZr dst2 val2 next
+    | .STP src1 src2 dst =>
+      dst.checkSPAlignment s fun _unit =>
+        let val1 := s.regs.getRegOrZr src1
+        let val2 := s.regs.getRegOrZr src2
+        let (addr, s') := dst.eval s p
+        s'.store addr val1 fun s'' => s''.store (addr + w.bytesv) val2 next
+    | .LDRB dst src => ldrZext32 .W8 AddrExpr.interpLoad dst src
+    | .LDURB dst src => ldrZext32 .W8 UnscaledAddrExpr.interpLoad dst src
+    | .STRB src dst => strTrunc .W8 AddrExpr.interpStore src dst
+    | .STURB src dst => strTrunc .W8 UnscaledAddrExpr.interpStore src dst
+    | .LDRSB dst src => ldrSext .W8 AddrExpr.interpLoad dst src
+    | .LDURSB dst src => ldrSext .W8 UnscaledAddrExpr.interpLoad dst src
+    | .LDRH dst src => ldrZext32 .W16 AddrExpr.interpLoad dst src
+    | .LDURH dst src => ldrZext32 .W16 UnscaledAddrExpr.interpLoad dst src
+    | .STRH src dst => strTrunc .W16 AddrExpr.interpStore src dst
+    | .STURH src dst => strTrunc .W16 UnscaledAddrExpr.interpStore src dst
+    | .LDRSH dst src => ldrSext .W16 AddrExpr.interpLoad dst src
+    | .LDURSH dst src => ldrSext .W16 UnscaledAddrExpr.interpLoad dst src
+    | .LDRSW dst src => ldrSext .W32 AddrOrLit.interpLoad dst src
+    | .LDURSW dst src => ldrSext .W32 UnscaledAddrExpr.interpLoad dst src
+    | .LDPSW dst1 dst2 src =>
+      src.checkSPAlignment s fun _unit =>
+        let (addr, s') := src.eval s p
+        s'.load addr .W32 fun val1 s'' =>
+          s''.load (addr + MemWidth.W32.bytesv) .W32 fun val2 s''' =>
+            s'''.setRegOrZr dst1 (val1.signExtend RegWidth.W64.bits) fun s'''' =>
+              s''''.setRegOrZr dst2 (val2.signExtend RegWidth.W64.bits) next
+    -- 2. Arithmetic (Add / Sub / Carry / Mul / Div)
+    | .ADD_e dst s1 s2 => aluSp (· + ·) dst s1 s2
+    | .ADD_s dst s1 s2 => aluZr (· + ·) dst s1 s2
+    | .ADDS_e dst s1 s2 => alusSp (· + ·) StatusFlags.adds dst s1 s2
+    | .ADDS_s dst s1 s2 => alusZr (· + ·) StatusFlags.adds dst s1 s2
+    | .SUB_e dst s1 s2 => aluSp (· - ·) dst s1 s2
+    | .SUB_s dst s1 s2 => aluZr (· - ·) dst s1 s2
+    | .SUBS_e dst s1 s2 => alusSp (· - ·) StatusFlags.subs dst s1 s2
+    | .SUBS_s dst s1 s2 => alusZr (· - ·) StatusFlags.subs dst s1 s2
+    | .ADC dst src1 src2 =>
+      let carry : w.type := s.status.c
+      s.setRegOrZr dst (s.regs.getRegOrZr src1 + s.regs.getRegOrZr src2 + carry) next
+    | .ADCS dst src1 src2 =>
       let val1 := s.regs.getRegOrZr src1
       let val2 := s.regs.getRegOrZr src2
-      let (addr, s') := dst.eval s p
-      s'.store addr val1 (fun s'' =>
-        s''.store (addr + w.bytesv) val2 next))
-  | .LDRB dst src =>
-    src.interpLoad (w := .W8) s p (fun val s' =>
-      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
-  | .LDURB dst src =>
-    src.interpLoad (w := .W8) s p (fun val s' =>
-      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
-  | .STRB src dst =>
-    dst.interpStore (w := .W8) s p ((s.regs.getRegOrZr src).take MemWidth.W8.bits) next
-  | .STURB src dst =>
-    dst.interpStore (w := .W8) s p ((s.regs.getRegOrZr src).take MemWidth.W8.bits) next
-  | .LDRSB dst src =>
-    src.interpLoad (w := .W8) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend w.bits) next)
-  | .LDURSB dst src =>
-    src.interpLoad (w := .W8) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend w.bits) next)
-  | .LDRH dst src =>
-    src.interpLoad (w := .W16) s p (fun val s' =>
-      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
-  | .LDURH dst src =>
-    src.interpLoad (w := .W16) s p (fun val s' =>
-      s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
-  | .STRH src dst =>
-    dst.interpStore (w := .W16) s p ((s.regs.getRegOrZr src).take MemWidth.W16.bits) next
-  | .STURH src dst =>
-    dst.interpStore (w := .W16) s p ((s.regs.getRegOrZr src).take MemWidth.W16.bits) next
-  | .LDRSH dst src =>
-    src.interpLoad (w := .W16) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend w.bits) next)
-  | .LDURSH dst src =>
-    src.interpLoad (w := .W16) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend w.bits) next)
-  | .LDRSW dst src =>
-    src.interpLoad (w := .W32) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend RegWidth.W64.bits) next)
-  | .LDURSW dst src =>
-    src.interpLoad (w := .W32) s p (fun val s' =>
-      s'.setRegOrZr dst (val.signExtend RegWidth.W64.bits) next)
-  | .LDPSW dst1 dst2 src =>
-    src.checkSPAlignment s (fun _unit =>
-      let (addr, s') := src.eval s p
-      s'.load addr .W32 (fun val1 s'' =>
-        s''.load (addr + MemWidth.W32.bytesv) .W32 (fun val2 s''' =>
-          s'''.setRegOrZr dst1 (val1.signExtend RegWidth.W64.bits) (fun s'''' =>
-            s''''.setRegOrZr dst2 (val2.signExtend RegWidth.W64.bits) next))))
-  | .ADD_e dst src1 src2 =>
-    let val1 := s.regs.getRegOrSp src1
-    let val2 := src2.interp s.regs p
-    let res := val1 + val2
-    s.setRegOrSp dst res next
-  | .ADD_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 + val2
-    s.setRegOrZr dst res next
-  | .ADDS_e dst src1 src2 =>
-    let val1 := s.regs.getRegOrSp src1
-    let val2 := src2.interp s.regs p
-    let res := val1 + val2
-    { s with status := StatusFlags.adds res val1 val2 }.setRegOrZr dst res next
-  | .ADDS_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 + val2
-    { s with status := StatusFlags.adds res val1 val2 }.setRegOrZr dst res next
-  | .SUB_e dst src1 src2 =>
-    let val1 := s.regs.getRegOrSp src1
-    let val2 := src2.interp s.regs p
-    let res := val1 - val2
-    s.setRegOrSp dst res next
-  | .SUB_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 - val2
-    s.setRegOrZr dst res next
-  | .SUBS_e dst src1 src2 =>
-    let val1 := s.regs.getRegOrSp src1
-    let val2 := src2.interp s.regs p
-    let res := val1 - val2
-    { s with status := StatusFlags.subs res val1 val2 }.setRegOrZr dst res next
-  | .SUBS_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 - val2
-    { s with status := StatusFlags.subs res val1 val2 }.setRegOrZr dst res next
-  | .ADC dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let carry : w.type := s.status.c
-    let res := val1 + val2 + carry
-    s.setRegOrZr dst res next
-  | .ADCS dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let carry : w.type := s.status.c
-    let res := val1 + val2 + carry
-    let carry_int : Int := if s.status.c then 1 else 0
-    let status := StatusFlags.from_result res {
-      c := res.unsigned != val1.unsigned + val2.unsigned + carry_int
-      v := res.signed != val1.signed + val2.signed + carry_int }
-    { s with status }.setRegOrZr dst res next
-  | .SBC dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let borrow : w.type := !s.status.c
-    let res := val1 - val2 - borrow
-    s.setRegOrZr dst res next
-  | .SBCS dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let borrow : w.type := !s.status.c
-    let res := val1 - val2 - borrow
-    let borrow_int : Int := if s.status.c then 0 else 1
-    let status := StatusFlags.from_result res {
-      c := val1.unsigned >= val2.unsigned + borrow_int
-      v := res.signed != val1.signed - val2.signed - borrow_int }
-    { s with status }.setRegOrZr dst res next
-  | .MADD dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := val1 * val2 + val3
-    s.setRegOrZr dst res next
-  | .MSUB dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := val3 - val1 * val2
-    s.setRegOrZr dst res next
-  | .SMULH dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let prod := val1.signed * val2.signed
-    let res := (BitVec.ofInt (RegWidth.W64.bits + RegWidth.W64.bits) prod).extractLsb' RegWidth.W64.bits RegWidth.W64.bits
-    s.setRegOrZr dst res next
-  | .UMULH dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let prod := val1.unsigned * val2.unsigned
-    let res := (BitVec.ofInt (RegWidth.W64.bits + RegWidth.W64.bits) prod).extractLsb' RegWidth.W64.bits RegWidth.W64.bits
-    s.setRegOrZr dst res next
-  | .SDIV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let res := if val2 == 0 then (0 : w.type) else val1.sdiv val2
-    s.setRegOrZr dst res next
-  | .UDIV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let res := if val2 == 0 then (0 : w.type) else val1 / val2
-    s.setRegOrZr dst res next
-  | .SMADDL dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := BitVec.ofInt RegWidth.W64.bits (val1.signed * val2.signed + val3.signed)
-    s.setRegOrZr dst res next
-  | .UMADDL dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := BitVec.ofInt RegWidth.W64.bits (val1.unsigned * val2.unsigned + val3.unsigned)
-    s.setRegOrZr dst res next
-  | .SMSUBL dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := BitVec.ofInt RegWidth.W64.bits (val3.signed - val1.signed * val2.signed)
-    s.setRegOrZr dst res next
-  | .UMSUBL dst src1 src2 src3 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let val3 := s.regs.getRegOrZr src3
-    let res := BitVec.ofInt RegWidth.W64.bits (val3.unsigned - val1.unsigned * val2.unsigned)
-    s.setRegOrZr dst res next
-  | .AND_i dst src1 imm =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
-    let res := val1 &&& val2
-    s.setRegOrSp dst res next
-  | .AND_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 &&& val2
-    s.setRegOrZr dst res next
-  | .ANDS_i dst src1 imm =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
-    let res := val1 &&& val2
-    let flags := StatusFlags.from_result res { c := false, v := false }
-    { s with status := flags }.setRegOrZr dst res next
-  | .ANDS_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 &&& val2
-    let flags := StatusFlags.from_result res { c := false, v := false }
-    { s with status := flags }.setRegOrZr dst res next
-  | .ORR_i dst src1 imm =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
-    let res := val1 ||| val2
-    s.setRegOrSp dst res next
-  | .ORR_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 ||| val2
-    s.setRegOrZr dst res next
-  | .ORN_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 ||| ~~~val2
-    s.setRegOrZr dst res next
-  | .EOR_i dst src1 imm =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
-    let res := val1 ^^^ val2
-    s.setRegOrSp dst res next
-  | .EOR_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 ^^^ val2
-    s.setRegOrZr dst res next
-  | .BIC_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 &&& ~~~val2
-    s.setRegOrZr dst res next
-  | .EON_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 ^^^ ~~~val2
-    s.setRegOrZr dst res next
-  | .BICS_s dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := src2.interp s.regs p
-    let res := val1 &&& ~~~val2
-    let status' := StatusFlags.from_result res { c := false, v := false }
-    { s with status := status' }.setRegOrZr dst res next
-  | .BFM dst src immr imms =>
-    let val_dst := s.regs.getRegOrZr dst
-    let val_src := s.regs.getRegOrZr src
-    let res := evalBFM val_dst val_src immr imms
-    s.setRegOrZr dst res next
-  | .SBFM dst src immr imms =>
-    let val_src := s.regs.getRegOrZr src
-    let res := evalSBFM val_src immr imms
-    s.setRegOrZr dst res next
-  | .UBFM dst src immr imms =>
-    let val_src := s.regs.getRegOrZr src
-    let res := evalUBFM val_src immr imms
-    s.setRegOrZr dst res next
-  | .CLZ dst src =>
-    let val := s.regs.getRegOrZr src
-    s.setRegOrZr dst val.clz next
-  | .CLS dst src =>
-    let val := s.regs.getRegOrZr src
-    let res := (if val.msb then (~~~val).clz else val.clz) - 1#w.bits
-    s.setRegOrZr dst res next
-  | .RBIT dst src =>
-    let val := s.regs.getRegOrZr src
-    s.setRegOrZr dst val.reverse next
-  | .REV dst src =>
-    let val := s.regs.getRegOrZr src
-    let res : w.type := match w, val with
-      | .W32, v =>
-        let step1 := ((v &&& 0x00FF00FF#32) <<< 8) ||| ((v &&& 0xFF00FF00#32) >>> 8)
-        ((step1 &&& 0x0000FFFF#32) <<< 16) ||| ((step1 &&& 0xFFFF0000#32) >>> 16)
-      | .W64, v =>
-        let step1 := ((v &&& 0x00FF00FF00FF00FF#64) <<< 8) ||| ((v &&& 0xFF00FF00FF00FF00#64) >>> 8)
-        let step2 := ((step1 &&& 0x0000FFFF0000FFFF#64) <<< 16) ||| ((step1 &&& 0xFFFF0000FFFF0000#64) >>> 16)
-        ((step2 &&& 0x00000000FFFFFFFF#64) <<< 32) ||| ((step2 &&& 0xFFFFFFFF00000000#64) >>> 32)
-    s.setRegOrZr dst res next
-  | .REV16 dst src =>
-    let val := s.regs.getRegOrZr src
-    let res := ((val &&& 0x00FF00FF00FF00FF#w.bits) <<< 8) ||| ((val &&& 0xFF00FF00FF00FF00#w.bits) >>> 8)
-    s.setRegOrZr dst res next
-  | .REV32 dst src =>
-    let val := s.regs.getRegOrZr src
-    let step1 := ((val &&& 0x00FF00FF00FF00FF#64) <<< 8) ||| ((val &&& 0xFF00FF00FF00FF00#64) >>> 8)
-    let res := ((step1 &&& 0x0000FFFF0000FFFF#64) <<< 16) ||| ((step1 &&& 0xFFFF0000FFFF0000#64) >>> 16)
-    s.setRegOrZr dst res next
-  | .EXTR dst src1 src2 lsb =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let lsb := lsb % w.bits
-    let res := if lsb == 0 then val2 else (val1 <<< (w.bits - lsb)) ||| (val2 >>> lsb)
-    s.setRegOrZr dst res next
-  | .MOVZ dst imm shift =>
-    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
-    let res := val16 <<< shift.toNat
-    s.setRegOrZr dst res next
-  | .MOVK dst imm shift =>
-    let oldVal := s.regs.getRegOrZr dst
-    let mask := ~~~(0xFFFF#w.bits <<< shift.toNat)
-    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
-    let res := (oldVal &&& mask) ||| (val16 <<< shift.toNat)
-    s.setRegOrZr dst res next
-  | .MOVN dst imm shift =>
-    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
-    let res := ~~~(val16 <<< shift.toNat)
-    s.setRegOrZr dst res next
-  | .LSLV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let shift := val2.toNat % w.bits
-    let res := val1 <<< shift
-    s.setRegOrZr dst res next
-  | .LSRV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let shift := val2.toNat % w.bits
-    let res := val1.ushiftRight shift
-    s.setRegOrZr dst res next
-  | .ASRV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let shift := val2.toNat % w.bits
-    let res := val1.sshiftRight shift
-    s.setRegOrZr dst res next
-  | .RORV dst src1 src2 =>
-    let val1 := s.regs.getRegOrZr src1
-    let val2 := s.regs.getRegOrZr src2
-    let shift := val2.toNat % w.bits
-    let res := val1.rotateRight shift
-    s.setRegOrZr dst res next
-  | .CSEL dst src1 src2 cond =>
-    let val := if cond.interp s.status then s.regs.getRegOrZr src1 else s.regs.getRegOrZr src2
-    s.setRegOrZr dst val next
-  | .CSINC dst src1 src2 cond =>
-    let val := if cond.interp s.status then s.regs.getRegOrZr src1 else s.regs.getRegOrZr src2 + 1#w.bits
-    s.setRegOrZr dst val next
-  | .CSINV dst src1 src2 cond =>
-    let val := if cond.interp s.status then s.regs.getRegOrZr src1 else ~~~(s.regs.getRegOrZr src2)
-    s.setRegOrZr dst val next
-  | .CSNEG dst src1 src2 cond =>
-    let val := if cond.interp s.status then s.regs.getRegOrZr src1 else -(s.regs.getRegOrZr src2)
-    s.setRegOrZr dst val next
-  | .CCMP_reg src1 src2 nzcv cond =>
-    let status' := if cond.interp s.status then
-        let val1 := s.regs.getRegOrZr src1
-        let val2 := s.regs.getRegOrZr src2
-        let res := val1 - val2
-        StatusFlags.subs res val1 val2
-      else
-        StatusFlags.ofNat nzcv
-    next { s with status := status' }
-  | .CCMP_imm src1 imm nzcv cond =>
-    let status' := if cond.interp s.status then
-        let val1 := s.regs.getRegOrZr src1
-        let val2 := BitVec.ofNat w.bits imm
-        let res := val1 - val2
-        StatusFlags.subs res val1 val2
-      else
-        StatusFlags.ofNat nzcv
-    next { s with status := status' }
-  | .CCMN_reg src1 src2 nzcv cond =>
-    let status' := if cond.interp s.status then
-        let val1 := s.regs.getRegOrZr src1
-        let val2 := s.regs.getRegOrZr src2
-        let res := val1 + val2
-        StatusFlags.adds res val1 val2
-      else
-        StatusFlags.ofNat nzcv
-    next { s with status := status' }
-  | .CCMN_imm src1 imm nzcv cond =>
-    let status' := if cond.interp s.status then
-        let val1 := s.regs.getRegOrZr src1
-        let val2 := BitVec.ofNat w.bits imm
-        let res := val1 + val2
-        StatusFlags.adds res val1 val2
-      else
-        StatusFlags.ofNat nzcv
-    next { s with status := status' }
-  | .ADR dst target =>
-    let val := match target with
-      | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
-      | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
-    s.setRegOrZr dst val next
-  | .ADRP dst target =>
-    let val := match target with
-      | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
-      | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
-    s.setRegOrZr dst (val &&& ~~~0xFFF#64) next
-  | .B target =>
-    jmp (target.evalBranchTarget p) s
-  | .B_cond cond target =>
-    if cond.interp s.status then
-      jmp (target.evalBranchTarget p) s
-    else
-      next s
-  | .BL target =>
-    let lr_val := BitVec.ofInt 64 (Int64.toInt p.upper)
-    s.setRegOrZr RegOrZr.X30 lr_val (fun s' => jmp (target.evalBranchTarget p) s')
-  | .BLR target =>
-    let lr_val := BitVec.ofInt 64 (Int64.toInt p.upper)
-    let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
-    s.setRegOrZr RegOrZr.X30 lr_val (fun s' => jmp target_val s')
-  | .BR target =>
-    let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
-    jmp target_val s
-  | .RET target =>
-    let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
-    jmp target_val s
-  | .CBZ reg target =>
-    let val := s.regs.getRegOrZr reg
-    if val == 0 then
-      jmp (target.evalBranchTarget p) s
-    else
-      next s
-  | .CBNZ reg target =>
-    let val := s.regs.getRegOrZr reg
-    if val != 0 then
-      jmp (target.evalBranchTarget p) s
-    else
-      next s
-  | .TBZ reg bit target =>
-    let val := s.regs.getRegOrZr reg
-    if val.getLsbD bit == false then
-      jmp (target.evalBranchTarget p) s
-    else
-      next s
-  | .TBNZ reg bit target =>
-    let val := s.regs.getRegOrZr reg
-    if val.getLsbD bit == true then
-      jmp (target.evalBranchTarget p) s
-    else
-      next s
-  | .NOP => next s
-  | .PRFM _ _ => next s
+      let carry : w.type := s.status.c
+      let res := val1 + val2 + carry
+      let carry_int : Int := if s.status.c then 1 else 0
+      let status := StatusFlags.from_result res {
+        c := res.unsigned != val1.unsigned + val2.unsigned + carry_int
+        v := res.signed != val1.signed + val2.signed + carry_int }
+      { s with status }.setRegOrZr dst res next
+    | .SBC dst src1 src2 =>
+      let borrow : w.type := !s.status.c
+      s.setRegOrZr dst (s.regs.getRegOrZr src1 - s.regs.getRegOrZr src2 - borrow) next
+    | .SBCS dst src1 src2 =>
+      let val1 := s.regs.getRegOrZr src1
+      let val2 := s.regs.getRegOrZr src2
+      let borrow : w.type := !s.status.c
+      let res := val1 - val2 - borrow
+      let borrow_int : Int := if s.status.c then 0 else 1
+      let status := StatusFlags.from_result res {
+        c := val1.unsigned >= val2.unsigned + borrow_int
+        v := res.signed != val1.signed - val2.signed - borrow_int }
+      { s with status }.setRegOrZr dst res next
+    | .SDIV dst src1 src2 =>
+      let val1 := s.regs.getRegOrZr src1
+      let val2 := s.regs.getRegOrZr src2
+      s.setRegOrZr dst (if val2 == 0 then (0 : w.type) else val1.sdiv val2) next
+    | .UDIV dst src1 src2 =>
+      let val1 := s.regs.getRegOrZr src1
+      let val2 := s.regs.getRegOrZr src2
+      s.setRegOrZr dst (if val2 == 0 then (0 : w.type) else val1 / val2) next
+    | .MADD dst s1 s2 s3 =>
+      s.setRegOrZr dst (s.regs.getRegOrZr s1 * s.regs.getRegOrZr s2 + s.regs.getRegOrZr s3) next
+    | .MSUB dst s1 s2 s3 =>
+      s.setRegOrZr dst (s.regs.getRegOrZr s3 - s.regs.getRegOrZr s1 * s.regs.getRegOrZr s2) next
+    | .SMULH dst src1 src2 =>
+      let prod := (s.regs.getRegOrZr src1).signed * (s.regs.getRegOrZr src2).signed
+      let res := (BitVec.ofInt (RegWidth.W64.bits + RegWidth.W64.bits) prod).extractLsb'
+        RegWidth.W64.bits RegWidth.W64.bits
+      s.setRegOrZr dst res next
+    | .UMULH dst src1 src2 =>
+      let prod := (s.regs.getRegOrZr src1).unsigned * (s.regs.getRegOrZr src2).unsigned
+      let res := (BitVec.ofInt (RegWidth.W64.bits + RegWidth.W64.bits) prod).extractLsb'
+        RegWidth.W64.bits RegWidth.W64.bits
+      s.setRegOrZr dst res next
+    | .SMADDL dst s1 s2 s3 => maddl (· + ·) BitVec.signed BitVec.signed dst s1 s2 s3
+    | .UMADDL dst s1 s2 s3 => maddl (· + ·) BitVec.unsigned BitVec.unsigned dst s1 s2 s3
+    | .SMSUBL dst s1 s2 s3 => maddl (fun p v3 => v3 - p) BitVec.signed BitVec.signed dst s1 s2 s3
+    | .UMSUBL dst s1 s2 s3 =>
+      maddl (fun p v3 => v3 - p) BitVec.unsigned BitVec.unsigned dst s1 s2 s3
+    -- 3. Logical & Bitwise
+    | .AND_i dst s1 imm => logicImm (· &&& ·) dst s1 imm
+    | .AND_s dst s1 s2 => aluZr (· &&& ·) dst s1 s2
+    | .ANDS_i dst src1 imm =>
+      let val1 := s.regs.getRegOrZr src1
+      let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
+      let res := val1 &&& val2
+      let flags := StatusFlags.from_result res { c := false, v := false }
+      { s with status := flags }.setRegOrZr dst res next
+    | .ANDS_s dst s1 s2 => logicsZr (· &&& ·) dst s1 s2
+    | .ORR_i dst s1 imm => logicImm (· ||| ·) dst s1 imm
+    | .ORR_s dst s1 s2 => aluZr (· ||| ·) dst s1 s2
+    | .ORN_s dst s1 s2 => aluZr (fun a b => a ||| ~~~b) dst s1 s2
+    | .EOR_i dst s1 imm => logicImm (· ^^^ ·) dst s1 imm
+    | .EOR_s dst s1 s2 => aluZr (· ^^^ ·) dst s1 s2
+    | .EON_s dst s1 s2 => aluZr (fun a b => a ^^^ ~~~b) dst s1 s2
+    | .BIC_s dst s1 s2 => aluZr (fun a b => a &&& ~~~b) dst s1 s2
+    | .BICS_s dst s1 s2 => logicsZr (fun a b => a &&& ~~~b) dst s1 s2
+    -- 4. Bitfield, Bit Manipulation, Move-Wide & Variable Shifts
+    | .BFM dst src immr imms =>
+      s.setRegOrZr dst (evalBFM (s.regs.getRegOrZr dst) (s.regs.getRegOrZr src) immr imms) next
+    | .SBFM dst src immr imms =>
+      s.setRegOrZr dst (evalSBFM (s.regs.getRegOrZr src) immr imms) next
+    | .UBFM dst src immr imms =>
+      s.setRegOrZr dst (evalUBFM (s.regs.getRegOrZr src) immr imms) next
+    | .CLZ dst src => s.setRegOrZr dst (s.regs.getRegOrZr src).clz next
+    | .CLS dst src =>
+      let val := s.regs.getRegOrZr src
+      s.setRegOrZr dst ((if val.msb then (~~~val).clz else val.clz) - 1#w.bits) next
+    | .RBIT dst src => s.setRegOrZr dst (s.regs.getRegOrZr src).reverse next
+    | .REV dst src =>
+      let val := s.regs.getRegOrZr src
+      let res : w.type := match w, val with
+        | .W32, v =>
+          let step1 := ((v &&& 0x00FF00FF#32) <<< 8) ||| ((v &&& 0xFF00FF00#32) >>> 8)
+          ((step1 &&& 0x0000FFFF#32) <<< 16) ||| ((step1 &&& 0xFFFF0000#32) >>> 16)
+        | .W64, v =>
+          let step1 :=
+            ((v &&& 0x00FF00FF00FF00FF#64) <<< 8) ||| ((v &&& 0xFF00FF00FF00FF00#64) >>> 8)
+          let step2 := ((step1 &&& 0x0000FFFF0000FFFF#64) <<< 16) |||
+            ((step1 &&& 0xFFFF0000FFFF0000#64) >>> 16)
+          ((step2 &&& 0x00000000FFFFFFFF#64) <<< 32) |||
+            ((step2 &&& 0xFFFFFFFF00000000#64) >>> 32)
+      s.setRegOrZr dst res next
+    | .REV16 dst src =>
+      let val := s.regs.getRegOrZr src
+      let res := ((val &&& 0x00FF00FF00FF00FF#w.bits) <<< 8) |||
+        ((val &&& 0xFF00FF00FF00FF00#w.bits) >>> 8)
+      s.setRegOrZr dst res next
+    | .REV32 dst src =>
+      let val := s.regs.getRegOrZr src
+      let step1 :=
+        ((val &&& 0x00FF00FF00FF00FF#64) <<< 8) ||| ((val &&& 0xFF00FF00FF00FF00#64) >>> 8)
+      let res :=
+        ((step1 &&& 0x0000FFFF0000FFFF#64) <<< 16) ||| ((step1 &&& 0xFFFF0000FFFF0000#64) >>> 16)
+      s.setRegOrZr dst res next
+    | .EXTR dst src1 src2 lsb =>
+      let val1 := s.regs.getRegOrZr src1
+      let val2 := s.regs.getRegOrZr src2
+      let lsb := lsb % w.bits
+      s.setRegOrZr dst (if lsb == 0 then val2 else (val1 <<< (w.bits - lsb)) ||| (val2 >>> lsb))
+        next
+    | .MOVZ dst imm shift =>
+      let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+      s.setRegOrZr dst (val16 <<< shift.toNat) next
+    | .MOVK dst imm shift =>
+      let oldVal := s.regs.getRegOrZr dst
+      let mask := ~~~(0xFFFF#w.bits <<< shift.toNat)
+      let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+      s.setRegOrZr dst ((oldVal &&& mask) ||| (val16 <<< shift.toNat)) next
+    | .MOVN dst imm shift =>
+      let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+      s.setRegOrZr dst (~~~(val16 <<< shift.toNat)) next
+    | .LSLV dst s1 s2 => shiftV (· <<< ·) dst s1 s2
+    | .LSRV dst s1 s2 => shiftV BitVec.ushiftRight dst s1 s2
+    | .ASRV dst s1 s2 => shiftV BitVec.sshiftRight dst s1 s2
+    | .RORV dst s1 s2 => shiftV BitVec.rotateRight dst s1 s2
+    -- 5. Conditional Select & Conditional Compare
+    | .CSEL dst s1 s2 cond => csel (fun x => x) dst s1 s2 cond
+    | .CSINC dst s1 s2 cond => csel (· + 1#w.bits) dst s1 s2 cond
+    | .CSINV dst s1 s2 cond => csel (~~~·) dst s1 s2 cond
+    | .CSNEG dst s1 s2 cond => csel (-·) dst s1 s2 cond
+    | .CCMP_reg s1 s2 nzcv cond =>
+      ccmp (· - ·) StatusFlags.subs s1 (s.regs.getRegOrZr s2) nzcv cond
+    | .CCMP_imm s1 imm nzcv cond =>
+      ccmp (· - ·) StatusFlags.subs s1 (BitVec.ofNat w.bits imm) nzcv cond
+    | .CCMN_reg s1 s2 nzcv cond =>
+      ccmp (· + ·) StatusFlags.adds s1 (s.regs.getRegOrZr s2) nzcv cond
+    | .CCMN_imm s1 imm nzcv cond =>
+      ccmp (· + ·) StatusFlags.adds s1 (BitVec.ofNat w.bits imm) nzcv cond
+    -- 6. PC-Relative Addressing, Control Flow & System Hints
+    | .ADR dst target =>
+      let val := match target with
+        | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
+        | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
+      s.setRegOrZr dst val next
+    | .ADRP dst target =>
+      let val := match target with
+        | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
+        | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
+      s.setRegOrZr dst (val &&& ~~~0xFFF#64) next
+    | .B target => jmp (target.evalBranchTarget p) s
+    | .B_cond cond target =>
+      if cond.interp s.status then jmp (target.evalBranchTarget p) s else next s
+    | .BL target =>
+      s.setRegOrZr RegOrZr.X30 (BitVec.ofInt 64 (Int64.toInt p.upper)) fun s' =>
+        jmp (target.evalBranchTarget p) s'
+    | .BLR target =>
+      let lr_val := BitVec.ofInt 64 (Int64.toInt p.upper)
+      let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
+      s.setRegOrZr RegOrZr.X30 lr_val fun s' => jmp target_val s'
+    | .BR target => jmp (Int64.ofInt (s.regs.getRegOrZr target).signed) s
+    | .RET target => jmp (Int64.ofInt (s.regs.getRegOrZr target).signed) s
+    | .CBZ reg target =>
+      if s.regs.getRegOrZr reg == 0 then jmp (target.evalBranchTarget p) s else next s
+    | .CBNZ reg target =>
+      if s.regs.getRegOrZr reg != 0 then jmp (target.evalBranchTarget p) s else next s
+    | .TBZ reg bit target =>
+      if (s.regs.getRegOrZr reg).getLsbD bit == false then jmp (target.evalBranchTarget p) s
+      else next s
+    | .TBNZ reg bit target =>
+      if (s.regs.getRegOrZr reg).getLsbD bit == true then jmp (target.evalBranchTarget p) s
+      else next s
+    | .NOP => next s
+    | .PRFM _ _ => next s)
+    (fun _ load dst src =>
+      load src s p fun val s' => s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
+    (fun {_ rw} _ load dst src =>
+      load src s p fun val s' => s'.setRegOrZr dst (val.signExtend rw.bits) next)
+    (fun mw store src dst =>
+      store dst s p ((s.regs.getRegOrZr src).take mw.bits) next)
+    (fun op dst s1 s2 =>
+      s.setRegOrSp dst (op (s.regs.getRegOrSp s1) (s2.interp s.regs p)) next)
+    (fun op dst s1 s2 =>
+      s.setRegOrZr dst (op (s.regs.getRegOrZr s1) (s2.interp s.regs p)) next)
+    (fun op fl dst s1 s2 =>
+      let val1 := s.regs.getRegOrSp s1
+      let val2 := s2.interp s.regs p
+      let res := op val1 val2
+      { s with status := fl res val1 val2 }.setRegOrZr dst res next)
+    (fun op fl dst s1 s2 =>
+      let val1 := s.regs.getRegOrZr s1
+      let val2 := s2.interp s.regs p
+      let res := op val1 val2
+      { s with status := fl res val1 val2 }.setRegOrZr dst res next)
+    (fun {w} op dst s1 imm =>
+      s.setRegOrSp dst
+        (op (s.regs.getRegOrZr s1) (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p)))) next)
+    (fun op dst s1 s2 =>
+      let res := op (s.regs.getRegOrZr s1) (s2.interp s.regs p)
+      { s with status := StatusFlags.from_result res { c := false, v := false } }.setRegOrZr
+        dst res next)
+    (fun comb p32 p64 dst s1 s2 s3 =>
+      let res := BitVec.ofInt RegWidth.W64.bits
+        (comb (p32 (s.regs.getRegOrZr s1) * p32 (s.regs.getRegOrZr s2))
+          (p64 (s.regs.getRegOrZr s3)))
+      s.setRegOrZr dst res next)
+    (fun {w} op dst s1 s2 =>
+      s.setRegOrZr dst (op (s.regs.getRegOrZr s1) ((s.regs.getRegOrZr s2).toNat % w.bits)) next)
+    (fun f dst s1 s2 cond =>
+      let val := if cond.interp s.status then s.regs.getRegOrZr s1 else f (s.regs.getRegOrZr s2)
+      s.setRegOrZr dst val next)
+    (fun op fl s1 val2 nzcv cond =>
+      let status' := if cond.interp s.status then
+          let val1 := s.regs.getRegOrZr s1
+          fl (op val1 val2) val1 val2
+        else StatusFlags.ofNat nzcv
+      next { s with status := status' })
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
@@ -935,19 +783,29 @@ def Directives.interp [Labels]
     directive.interp s (.mk pc (pc+.ofNat sz)) (jmp:=ret) (next := (fun s =>
     interp ds s (pc+.ofNat sz) ret))
 
-open Kraken (Layout WellFormedLayout)
+end
 
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
-    (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
-    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
+open Kraken (Labels label! Layout WellFormedLayout)
+
+public section
+
+theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat}
+    {d : Directive} (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData)
+    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
   unfold Kraken.Layout.size at hz
   rw [hd] at hz
   cases d with
   | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
   | label _ => rfl
-  | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
-  | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
+  | byteArray bs =>
+    have hemp : bs.isEmpty = true := by simp [ByteArray.isEmpty, show bs.size = 0 from hz]
+    dsimp only [Directive.interp]; rw [hemp]; rfl
+  | word bytes _ => subst hz; rfl
+
+end
+
+@[expose] public section
 
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
@@ -956,9 +814,10 @@ def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → 
   let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
--- -- Concrete evaluators for expedient testing
+-- Concrete evaluators for expedient testing
 
-partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
+partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) :
+    Except String MachineState :=
   if until_ s then .ok s else do
     let s' ← (Executable.step e s .done).run (hash s.1.regs)
     eval e s' until_
@@ -966,17 +825,24 @@ partial def Executable.eval (e : Executable) (s : MachineState) (until_ : Machin
 def Instr.fakeSize (_ : Instr) : Nat := 4
 
 def Program.fakeLayout (prog : Program) : Executable :=
-  let h := hash prog;
+  let h := hash prog
   let layout : Layout prog := {
-    start := h.toInt64<<<16
+    start := h.toInt64 <<< 16
     instrSize i := match prog[i]? with
       | some (.instr instr) => instr.fakeSize
-      | _ => 4
-    instrSize_pos i := by grind [Instr.fakeSize]
+      | some (.label _) | some (.byteArray _) | some (.word _ _) | none => 4
+    instrSize_pos i := by
+      cases prog[i]? with
+      | none => exact Nat.zero_lt_succ 3
+      | some d => cases d <;> exact Nat.zero_lt_succ 3
   }
   layout.apply prog
 
 abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+
+end
+
+open Kraken (Labels label! Layout WellFormedLayout)
 
 /-- info: Except.ok 58 -/
 #guard_msgs in
