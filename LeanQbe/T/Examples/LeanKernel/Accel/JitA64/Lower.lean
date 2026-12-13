@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrap
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Layout
 public import LeanQbe.T.Arm64.AsmV2.Encode
 public import LeanQbe.T.Native.Spec
 
@@ -35,6 +36,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LeanKernel.Accel.JitA64
 
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Native
 
@@ -42,32 +44,18 @@ open LeanQbe.T.Native
 
 /-! ## 1. Fixed Layout, ABI, & Status Constants -/
 
-abbrev jitStatusOk : BitVec 64 := 0#64
-abbrev jitStatusTrap : BitVec 64 := 1#64
+export LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+  (jitStatusOk jitStatusTrap jitStatusOutOfFuel jitFrameWords jitFrameBytes jitFrameLrSlot
+   jitFrameLrOff jitFrameHdrWords jitFrameHdrBytes jitEntrySym jitFrameBufWords jitFrameBufBytes)
 
-abbrev jitFrameWords : Nat := 256
-abbrev jitFrameBytes : Nat := 2048
-abbrev jitFrameLrSlot : Nat := 255
-abbrev jitFrameLrOff : Nat := 2040
-abbrev jitFrameHdrWords : Nat := 2
-abbrev jitFrameHdrBytes : Nat := 16
-
-abbrev jitStackBound : Nat := 48
-abbrev jitEntryStubLen : Nat := 42
-abbrev jitOkIdx : Nat := 28
-abbrev jitTrapIdx : Nat := 34
+abbrev jitStackBound : Nat := 64
+abbrev jitFuelPrefixLen : Nat := 3
+abbrev jitEntryStubLen : Nat := 64
+abbrev jitOkIdx : Nat := 39
+abbrev jitTrapIdx : Nat := 46
+abbrev jitOofIdx : Nat := 55
 abbrev jitFnPrologueLen : Nat := 8
 abbrev jitMaxInstrs : Nat := 2 ^ 25
-
-abbrev jitEntrySym : String := "lqb0_jit_entry"
-
-/-- Total 64-bit word count of the mutable frame-stack scratch buffer for `maxDepth`. -/
-def jitFrameBufWords (maxDepth : Nat) : Nat :=
-  jitFrameHdrWords + (maxDepth + 1) * jitFrameWords
-
-/-- Total byte length of the mutable frame-stack scratch buffer for `maxDepth`. -/
-def jitFrameBufBytes (maxDepth : Nat) : Nat :=
-  8 * jitFrameBufWords maxDepth
 
 /-! ## 2. Exact AArch64 Instruction Builders (Zero Literal Pools, Zero `X18`) -/
 
@@ -191,8 +179,9 @@ def iRet : Instr :=
 
 /-! ## 3. Exact Deterministic Instruction-Count & Offset Layout -/
 
-/-- Exact number of AArch64 instructions emitted for a single `LQB0` instruction `ins`. -/
-def instrArmLen (ins : Instr0) : Nat :=
+/-- Exact number of AArch64 instructions in the lowered body of `ins` (excluding the 3-instruction
+per-step fuel prefix). -/
+def instrBodyArmLen (ins : Instr0) : Nat :=
   match opKind ins.op with
   | .constLo => 3
   | .constHi => 4
@@ -209,6 +198,11 @@ def instrArmLen (ins : Instr0) : Nat :=
   | .checkMem => 9
   | .checkDepth => 2
   | .trap | .bad => 1
+
+/-- Exact number of AArch64 instructions emitted for a single `LQB0` instruction `ins`
+(3-instruction runtime fuel check/decrement prefix + opcode body). -/
+def instrArmLen (ins : Instr0) : Nat :=
+  jitFuelPrefixLen + instrBodyArmLen ins
 
 /-- Total AArch64 instruction count for a list of `LQB0` instructions. -/
 def codeArmLen : List Instr0 → Nat
@@ -252,26 +246,30 @@ def totalArmInstrs (m : FlatMod0) : Nat :=
 
 /-! ## 4. Direct Lowering of Entry Stub, Function Prologue, & All 30 Opcodes (`0..29`) -/
 
-/-- Fixed 42-instruction AAPCS64 entry stub (`0..41`):
-- `0..8`: save `X19..X23, X30` (`48` B native stack), pin `(X19, X20, X21, X22, X23)`
-- `9..18`: copy `inLen` bytes from `X0` (`inHostPtr`) into `X19` (`arenaBase`)
-- `19..26`: populate `fn0`'s 6-register ABI `(r0..r5)` in frame `0`
-- `27`: `BL fn0` (sets `X30 := addr(jitOkIdx)`)
-- `28..33` (`jitOkIdx`): write `status = 0`, restore `X19..X23, X30` & `SP`, `RET`
-- `34..41` (`jitTrapIdx`): write `status = 1`, `X0 := 0`, restore `X19..X23, X30` & `SP`, `RET` -/
+/-- Fixed 64-instruction AAPCS64 entry stub (`0..63`):
+- `0..10`: save `X19..X25, X30` (`64` B native stack), pin `(X19, X20, X21, X22, X23, X24 := fuel)`
+- `11..20`: copy `inLen` bytes from `X0` (`inHostPtr`) into `X19` (`arenaBase`)
+- `21..27`: zero dirty-arena tail `[inLen .. arenaLen)` (Wave 1 P0-6)
+- `28..37`: populate `fn0`'s 6-register ABI `(r0..r5)` in frame `0` (static `m.outLen`)
+- `38`: `BL fn0` (sets `X30 := addr(jitOkIdx)`)
+- `39..45` (`jitOkIdx`): write `status = 0`, restore `X19..X25, X30` & `SP`, `RET`
+- `46..54` (`jitTrapIdx`): write `status = 1`, `X0 := 0`, restore `X19..X25, X30` & `SP`, `RET`
+- `55..63` (`jitOofIdx`): write `status = 2`, `X0 := 0`, restore `X19..X25, X30` & `SP`, `RET` -/
 def lowerEntryStub (m : FlatMod0) : List Instr :=
-  [ -- 0..3: prologue
+  [ -- 0..4: prologue (64 B frame, 16 B SP-aligned)
     iSubImm .SP .SP jitStackBound
   , iStp64 .X19 .X20 .SP 0
   , iStp64 .X21 .X22 .SP 16
-  , iStp64 .X23 .X30 .SP 32
-    -- 4..8: pin JIT machine registers
+  , iStp64 .X23 .X24 .SP 32
+  , iStp64 .X25 .X30 .SP 48
+    -- 5..10: pin JIT machine registers (X24 := runtime fuel in X5)
   , iMovReg .X19 .X2
   , iMovReg .X20 .X3
   , iMovReg .X21 .X4
   , iAddImm (.reg .X22) (.reg .X4) jitFrameHdrBytes
   , iMovz .X23 (m.maxDepth % 65536) .LSL0
-    -- 9..18: copy inLen bytes from X0 into X19
+  , iMovReg .X24 .X5
+    -- 11..20: copy inLen bytes from X0 into X19 (leaving X10 = X19 + inLen)
   , iMovReg .X9 .X0
   , iMovReg .X10 .X19
   , iMovReg .X11 .X1
@@ -282,31 +280,53 @@ def lowerEntryStub (m : FlatMod0) : List Instr :=
   , iAddImm (.reg .X10) (.reg .X10) 1
   , iSubImm (.reg .X11) (.reg .X11) 1
   , iB (relBytes (-24))
-    -- 19..26: initialize r0..r5 in frame 0
+    -- 21..27: zero tail bytes [inLen .. arenaLen) in X19 (Wave 1 P0-6)
+  , iSubReg .X11 .X20 .X1
+  , iMovz .X12 0 .LSL0
+  , iCbz .X11 (relBytes 20)
+  , iStrb .X12 (.reg .X10) 0
+  , iAddImm (.reg .X10) (.reg .X10) 1
+  , iSubImm (.reg .X11) (.reg .X11) 1
+  , iB (relBytes (-16))
+    -- 28..37: initialize r0..r5 in frame 0 (static m.outLen)
   , iStr64 .XZR (.reg .X22) 0
   , iStr64 (.reg .X1) (.reg .X22) 8
   , iStr64 (.reg .X1) (.reg .X22) 16
-  , iStr64 (.reg .X5) (.reg .X22) 24
-  , iAddReg .X9 .X1 .X5
+  , iMovz .X9 (m.outLen % 65536) .LSL0
+  , iMovk .X9 ((m.outLen / 65536) % 65536) .LSL16
+  , iStr64 (.reg .X9) (.reg .X22) 24
+  , iAddReg .X9 .X1 .X9
   , iStr64 (.reg .X9) (.reg .X22) 32
   , iSubReg .X10 .X20 .X9
   , iStr64 (.reg .X10) (.reg .X22) 40
-    -- 27: invoke fn0 (index 42 = jitEntryStubLen)
-  , iBl (relBytes 60)
-    -- 28..33: L_ok epilogue (X0 holds fn0 return code)
+    -- 38: invoke fn0 (index 64 = jitEntryStubLen; 4 * (64 - 38) = 104)
+  , iBl (relBytes 104)
+    -- 39..45: L_ok epilogue (X0 holds fn0 return code, status = 0)
   , iStr64 .XZR (.reg .X21) 0
   , iLdp64 .X19 .X20 .SP 0
   , iLdp64 .X21 .X22 .SP 16
-  , iLdp64 .X23 .X30 .SP 32
+  , iLdp64 .X23 .X24 .SP 32
+  , iLdp64 .X25 .X30 .SP 48
   , iAddImm .SP .SP jitStackBound
   , iRet
-    -- 34..41: L_trap epilogue (status = 1, rc = 0)
+    -- 46..54: L_trap epilogue (status = 1, rc = 0)
   , iMovz .X9 1 .LSL0
   , iStr64 (.reg .X9) (.reg .X21) 0
   , iMovz .X0 0 .LSL0
   , iLdp64 .X19 .X20 .SP 0
   , iLdp64 .X21 .X22 .SP 16
-  , iLdp64 .X23 .X30 .SP 32
+  , iLdp64 .X23 .X24 .SP 32
+  , iLdp64 .X25 .X30 .SP 48
+  , iAddImm .SP .SP jitStackBound
+  , iRet
+    -- 55..63: L_oof epilogue (status = 2, rc = 0)
+  , iMovz .X9 2 .LSL0
+  , iStr64 (.reg .X9) (.reg .X21) 0
+  , iMovz .X0 0 .LSL0
+  , iLdp64 .X19 .X20 .SP 0
+  , iLdp64 .X21 .X22 .SP 16
+  , iLdp64 .X23 .X24 .SP 32
+  , iLdp64 .X25 .X30 .SP 48
   , iAddImm .SP .SP jitStackBound
   , iRet ]
 
@@ -344,8 +364,16 @@ def lowerBinOp (ins : Instr0) : List Instr :=
   | 16 => [ld1, ld2, iSubsReg .XZR .X9 .X10, iCset .X9 .GE, st]
   | _ => [ld1, ld2, iMovz .X9 0 .LSL0, st]
 
-/-- Lower one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at Arm64 index `cur`. -/
-def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List Instr :=
+/-- 3-instruction per-`LQB0`-step runtime fuel check & decrement prefix at `cur`:
+if `X24 == 0`, jumps to `jitOofIdx` (`status = 2`); otherwise decrements `X24` and enters body. -/
+def lowerFuelPrefix (cur : Nat) : List Instr :=
+  [ iCbnz .X24 (relBytes 8)
+  , iB (relDelta (cur + 1) jitOofIdx)
+  , iSubImm (.reg .X24) (.reg .X24) 1 ]
+
+/-- Lower the body of one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at body index `cur`
+(after `lowerFuelPrefix`). -/
+def lowerInstrBodyAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List Instr :=
   match opKind ins.op with
   | .constLo =>
     let lo16 := ins.imm % 65536
@@ -427,6 +455,11 @@ def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List Instr :=
     , iB (relDelta (cur + 1) jitTrapIdx) ]
   | .trap | .bad =>
     [ iB (relDelta cur jitTrapIdx) ]
+
+/-- Lower one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at Arm64 index `cur`
+(3-instruction fuel check/decrement prefix + opcode body). -/
+def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List Instr :=
+  lowerFuelPrefix cur ++ lowerInstrBodyAt m fnIdx (cur + jitFuelPrefixLen) ins
 
 def lowerCodeAux (m : FlatMod0) (fnIdx : Nat) : Nat → List Instr0 → List Instr
   | _, [] => []

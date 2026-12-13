@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Lower
-public import LeanQbe.T.Examples.LeanKernel.Accel.Det
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Spec
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.AsmV2.Sound
 import LeanQbe.T.Logic.MemLemmas
@@ -31,83 +31,21 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitA64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 
 @[expose] public section
 
-/-! ## 1. Byte/Word Codecs, `NativeAbi`, Domain, & Postcondition -/
+/-! ## 1. Shared Byte/Word Codecs, Fuel-Metered `NativeAbi`, Total Domain, & 3-Way Relation -/
 
-/-- Encode a `List UInt8` into a length-sentineled `SizedBytes` `Nat` via `Lqb0.encodeBytesNat`. -/
-def encodeBytesU8 (bs : List UInt8) : Nat :=
-  encodeBytesNat (bs.map UInt8.toNat)
+export LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+  (encodeBytesU8 decodeU64LE memToBytes jitAbiFuel jitDomBaseFuel jitFuelDomTotal
+   decodeJitOk JitExecRel3 jitFuelPostTotal)
 
-/-- Decode a little-endian unsigned `Nat` from a byte list. -/
-def decodeU64LE (bs : List UInt8) : Nat :=
-  littleEndianNat (bs.map UInt8.toNat)
-
-/-- Canonical byte projection of `InterpSpec`'s `List Nat` linear memory. -/
-def memToBytes (mem : List Nat) : List UInt8 :=
-  mem.map fun x => UInt8.ofNat (x % 256)
-
-/-- AAPCS64 6-register `NativeAbi` for a JIT-compiled `LQB0` module:
-- `X0`: read-only host input pointer (`ins[0]`)
-- `X1`: input byte length `inLen`
-- `X2`: mutable contiguous linear arena `[in | out | scr]` (`scrBufs[0]`, zero-initialized)
-- `X3`: total arena length `inLen + outLen + scrLen`
-- `X4`: mutable frame-stack buffer `[status(8) | reserved(8) | frames...]` (`scrBufs[1]`)
-- `X5`: declared `outLen`
-Reads back the full arena (`outs[0]`) and the 8-byte status word (`outs[1]`). -/
-def jitAbi (inLen outLen scrLen maxDepth : Nat) : NativeAbi :=
-  NativeAbi.ofArgs
-    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .scratchPtr 1, .imm (UInt64.ofNat outLen)]
-    #[inLen + outLen + scrLen, jitFrameBufBytes maxDepth]
-    #[(0, inLen + outLen + scrLen), (1, 8)]
-
-/-- Structural arena and input-length domain guard for `jitAbi`. -/
-def jitDomBase (inLen outLen scrLen maxDepth : Nat) : NativeDom :=
-  fun ins =>
-    nativeArenaDom (jitAbi inLen outLen scrLen maxDepth) maxNativeArenaBytes ins &&
-      decide (ins[0]!.length = inLen)
-
-/-- Decidable fuel-bounded domain guard admitting all inputs `inBs` of length `inLen` whose
-`sfiWrap p` execution halts cleanly or traps within `fuel` steps (never `.outOfFuel`). -/
-def jitFuelDom (p : FlatMod0) (inLen scrLen fuel : Nat) : NativeDom :=
-  let m := sfiWrap p
-  fun ins =>
-    jitDomBase inLen m.outLen scrLen m.maxDepth ins &&
-      decide (inLen ≤ maxBufLen) &&
-      decide (inLen + m.outLen + scrLen ≤ maxArenaLen) &&
-      match runSafeMod0 m (encodeBytesU8 ins[0]!) scrLen fuel with
-      | .outOfFuel => false
-      | _ => true
-
-/-- Decode `(rc, outBuf)` from a successful (`status = 0`) JIT `byteSem` observation. -/
-def decodeJitOk (inLen outLen : Nat) (obs : NativeObs) : Option (Nat × Nat) :=
-  if obs.outs.size == 2 && decodeU64LE obs.outs[1]! == 0 then
-    some (obs.rc.toNat, encodeBytesU8 ((obs.outs[0]!.drop inLen).take outLen))
-  else
-    none
-
-/-- Exact relational agreement between a JIT `byteSem` observation `obs` and
-`InterpSpec.runSafeMod0 m` (both normal `.ok (rc, outBuf)` returns with `status = 0` and SFI
-traps `.stuck` with `status = 1`). -/
-def JitExecRel (m : FlatMod0) (inBs : List UInt8) (scrLen fuel : Nat)
-    (obs : NativeObs) : Prop :=
-  obs.outs.size = 2 ∧
-  obs.outs[0]!.length = inBs.length + m.outLen + scrLen ∧
-  obs.outs[1]!.length = 8 ∧
-  match runSafeMod0 m (encodeBytesU8 inBs) scrLen fuel with
-  | .ok (rc, outBuf) =>
-    decodeU64LE obs.outs[1]! = 0 ∧
-    obs.rc.toNat = rc ∧
-    encodeBytesU8 ((obs.outs[0]!.drop inBs.length).take m.outLen) = outBuf
-  | .stuck =>
-    decodeU64LE obs.outs[1]! = 1 ∧
-    obs.rc = 0#64
-  | .outOfFuel => True
-
-/-- `NativePost` wrapper of `JitExecRel` for `sfiWrap p`. -/
-def jitFuelPost (p : FlatMod0) (scrLen fuel : Nat) : NativePost :=
-  fun ins obs => JitExecRel (sfiWrap p) ins[0]! scrLen fuel obs
+abbrev jitAbi := jitAbiFuel
+abbrev jitDomBase := jitDomBaseFuel
+abbrev jitFuelDom := jitFuelDomTotal
+abbrev JitExecRel := JitExecRel3
+abbrev jitFuelPost := jitFuelPostTotal
 
 /-! ## 2. Direct Code-Image Invariant (`JitCodeOk`) -/
 
@@ -159,10 +97,11 @@ structure JitCtxOk (ctx : JitCtx) : Prop where
   arena_nowrap : ctx.arenaBase.toNat + ctx.arenaLen < 2 ^ 64
   frame_nowrap : ctx.frameBase.toNat + jitFrameBufBytes ctx.m.maxDepth < 2 ^ 64
 
-/-- The six 64-bit registers (`X19..X23, X30`) saved in the 48-byte native entry stack frame. -/
+/-- The eight 64-bit registers (`X19..X25, X30`) saved in the 64-byte native entry stack frame. -/
 def savedStackWords (s : MachineData) : List (BitVec 64) :=
   [ s.regs.X19.toBitVec, s.regs.X20.toBitVec, s.regs.X21.toBitVec,
-    s.regs.X22.toBitVec, s.regs.X23.toBitVec, s.regs.X30.toBitVec ]
+    s.regs.X22.toBitVec, s.regs.X23.toBitVec, s.regs.X24.toBitVec,
+    s.regs.X25.toBitVec, s.regs.X30.toBitVec ]
 
 /-- Inductive representation invariant tying the saved `LQB0` call-frame stack `frames` at depth `d`
 to the flat 64-bit frame buffer `fw` and current saved link address `curLr`. -/
@@ -187,7 +126,8 @@ inductive CallStackRel (m : FlatMod0) (baseAddr : Int64) (fw : List (BitVec 64))
       fw[jitFrameHdrWords + jitFrameWords * d + jitFrameLrSlot]? = some callerLr →
       CallStackRel m baseAddr fw rest d callerLr →
       CallStackRel m baseAddr fw (fr :: rest) (d + 1)
-        (baseAddr + Int64.ofNat (4 * (instrStartIdx m fr.fnIdx callPc + 13))).toBitVec
+        (baseAddr + Int64.ofNat
+          (4 * (instrStartIdx m fr.fnIdx callPc + jitFuelPrefixLen + 13))).toBitVec
 
 /-- Canonical 5-region separation-logic memory invariant during `LQB0` JIT execution. -/
 def JitMemInv (ctx : JitCtx) (mem : List Nat) (fw : List (BitVec 64)) (dmem : Mem 64) : Prop :=
@@ -198,9 +138,9 @@ def JitMemInv (ctx : JitCtx) (mem : List Nat) (fw : List (BitVec 64)) (dmem : Me
       (savedStackWords ctx.sEntry) ⋆
     ctx.frameR) dmem
 
-/-- Full machine-state simulation invariant relating an `LQB0` `ExecState` to a live AArch64
-`MachineState` at `instrStartIdx ctx.m st.fnIdx st.pc`. -/
-structure JitStateInv (ctx : JitCtx) (st : ExecState) (ms : MachineState) : Prop where
+/-- Full machine-state simulation invariant relating `(st, fuel)` to a live AArch64 `MachineState`
+at `instrStartIdx ctx.m st.fnIdx st.pc` (before the 3-instruction fuel check/decrement prefix). -/
+structure JitStateInv (ctx : JitCtx) (st : ExecState) (fuel : Nat) (ms : MachineState) : Prop where
   guard : GuardInv ctx.m st
   pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat (4 * instrStartIdx ctx.m st.fnIdx st.pc)
   mem_len : st.mem.length = ctx.arenaLen
@@ -211,9 +151,41 @@ structure JitStateInv (ctx : JitCtx) (st : ExecState) (ms : MachineState) : Prop
     UInt64.ofBitVec
       (ctx.frameBase + BitVec.ofNat 64 (jitFrameHdrBytes + jitFrameBytes * st.frames.length))
   x23 : ms.data.regs.X23 = UInt64.ofNat st.remDepth
+  x24 : ms.data.regs.X24 = UInt64.ofNat fuel
+  fuel_lt : fuel < u64Mod
   sp : ms.data.regs.SP =
     UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound)
-  callee_hi : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+  callee_hi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
+    ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r
+  depth_eq : st.frames.length + st.remDepth = ctx.m.maxDepth
+  fw_ex : ∃ (fw : List (BitVec 64)) (curLr : BitVec 64),
+    fw.length = jitFrameBufWords ctx.m.maxDepth ∧
+    (∀ r < st.regs.length,
+      fw[jitFrameHdrWords + jitFrameWords * st.frames.length + r]? =
+        some (BitVec.ofNat 64 (nthNat st.regs r))) ∧
+    fw[jitFrameHdrWords + jitFrameWords * st.frames.length + jitFrameLrSlot]? = some curLr ∧
+    CallStackRel ctx.m ctx.baseAddr fw st.frames st.frames.length curLr ∧
+    JitMemInv ctx st.mem fw ms.data.dmem
+
+/-- Post-fuel-decrement invariant at the start of the lowered opcode body
+(`instrStartIdx ctx.m st.fnIdx st.pc + jitFuelPrefixLen`). -/
+structure JitBodyInv (ctx : JitCtx) (st : ExecState) (fuel : Nat) (ms : MachineState) : Prop where
+  guard : GuardInv ctx.m st
+  pc_eq : ms.pc = ctx.baseAddr +
+    Int64.ofNat (4 * (instrStartIdx ctx.m st.fnIdx st.pc + jitFuelPrefixLen))
+  mem_len : st.mem.length = ctx.arenaLen
+  x19 : ms.data.regs.X19 = UInt64.ofBitVec ctx.arenaBase
+  x20 : ms.data.regs.X20 = UInt64.ofNat ctx.arenaLen
+  x21 : ms.data.regs.X21 = UInt64.ofBitVec ctx.frameBase
+  x22 : ms.data.regs.X22 =
+    UInt64.ofBitVec
+      (ctx.frameBase + BitVec.ofNat 64 (jitFrameHdrBytes + jitFrameBytes * st.frames.length))
+  x23 : ms.data.regs.X23 = UInt64.ofNat st.remDepth
+  x24 : ms.data.regs.X24 = UInt64.ofNat fuel
+  fuel_lt : fuel < u64Mod
+  sp : ms.data.regs.SP =
+    UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound)
+  callee_hi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
     ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r
   depth_eq : st.frames.length + st.remDepth = ctx.m.maxDepth
   fw_ex : ∃ (fw : List (BitVec 64)) (curLr : BitVec 64),

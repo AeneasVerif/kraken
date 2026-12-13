@@ -153,13 +153,21 @@ theorem lowerBinOp_length (ins : Instr0) :
     simp only [h7, h14, h15, h16, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
     rfl
 
-theorem lowerInstrAt_length (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
-    (lowerInstrAt m fnIdx cur ins).length = instrArmLen ins := by
-  unfold lowerInstrAt instrArmLen
+theorem lowerFuelPrefix_length (cur : Nat) :
+    (lowerFuelPrefix cur).length = jitFuelPrefixLen := rfl
+
+theorem lowerInstrBodyAt_length (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    (lowerInstrBodyAt m fnIdx cur ins).length = instrBodyArmLen ins := by
+  unfold lowerInstrBodyAt instrBodyArmLen
   cases opKind ins.op with
   | binOp => exact lowerBinOp_length ins
   | constLo | constHi | mov | load | store | jmp | jnz | call | ret
   | checkMem | checkDepth | trap | bad => rfl
+
+theorem lowerInstrAt_length (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    (lowerInstrAt m fnIdx cur ins).length = instrArmLen ins := by
+  unfold lowerInstrAt instrArmLen
+  rw [List.length_append, lowerFuelPrefix_length, lowerInstrBodyAt_length]
 
 theorem lowerCodeAux_length (m : FlatMod0) (fnIdx cur : Nat) (code : List Instr0) :
     (lowerCodeAux m fnIdx cur code).length = codeArmLen code := by
@@ -372,6 +380,23 @@ theorem lowerMod_instr_getElem? {m : FlatMod0} {fnIdx pc j : Nat} {fn : FlatFn0}
   dsimp only [fnStartIdx] at hcode hcur hsub2 ⊢
   rw [hsub2, hcode, hcur]
 
+theorem lowerMod_instrPrefix_getElem? {m : FlatMod0} {fnIdx pc j : Nat} {fn : FlatFn0}
+    {ins : Instr0} (hf : getFn? m.fns fnIdx = some fn) (hi : getInstr? fn.code pc = some ins)
+    (hj : j < jitFuelPrefixLen) :
+    (lowerMod m)[instrStartIdx m fnIdx pc + j]? =
+      (lowerFuelPrefix (instrStartIdx m fnIdx pc))[j]? := by
+  rw [lowerMod_instr_getElem? hf hi (by unfold instrArmLen; omega), lowerInstrAt,
+    List.getElem?_append_left (by rw [lowerFuelPrefix_length]; exact hj)]
+
+theorem lowerMod_instrBody_getElem? {m : FlatMod0} {fnIdx pc j : Nat} {fn : FlatFn0}
+    {ins : Instr0} (hf : getFn? m.fns fnIdx = some fn) (hi : getInstr? fn.code pc = some ins)
+    (hj : j < instrBodyArmLen ins) :
+    (lowerMod m)[instrStartIdx m fnIdx pc + jitFuelPrefixLen + j]? =
+      (lowerInstrBodyAt m fnIdx (instrStartIdx m fnIdx pc + jitFuelPrefixLen) ins)[j]? := by
+  rw [Nat.add_assoc, lowerMod_instr_getElem? hf hi (by unfold instrArmLen; omega), lowerInstrAt,
+    List.getElem?_append_right (by rw [lowerFuelPrefix_length]; omega), lowerFuelPrefix_length,
+    Nat.add_sub_cancel_left]
+
 /-! ## 3. Cleanliness, Direct `JitCodeOk`, & Unconditional Encoding Totality -/
 
 /-- Per-instruction static cleanliness predicate required by `JitCodeOk`. -/
@@ -396,7 +421,9 @@ private theorem lowerEntryStub_clean (m : FlatMod0) :
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl <;>
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl <;>
     exact clean_mk
 
 private theorem lowerFnPrologue_clean (fn : FlatFn0) :
@@ -421,10 +448,16 @@ private theorem lowerBinOp_clean (ins0 : Instr0) :
     rcases hmem with rfl | rfl | rfl | rfl <;>
       exact clean_mk
 
-private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins0 : Instr0) :
-    ∀ ins ∈ lowerInstrAt m fnIdx cur ins0, JitInstrClean ins := by
+private theorem lowerFuelPrefix_clean (cur : Nat) :
+    ∀ ins ∈ lowerFuelPrefix cur, JitInstrClean ins := by
   intro ins hmem
-  unfold lowerInstrAt at hmem
+  simp only [lowerFuelPrefix, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl <;> exact clean_mk
+
+private theorem lowerInstrBodyAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins0 : Instr0) :
+    ∀ ins ∈ lowerInstrBodyAt m fnIdx cur ins0, JitInstrClean ins := by
+  intro ins hmem
+  unfold lowerInstrBodyAt at hmem
   cases hk : opKind ins0.op with
   | binOp => rw [hk] at hmem; exact lowerBinOp_clean ins0 ins hmem
   | load =>
@@ -461,6 +494,14 @@ private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins0 : Inst
     rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       exact clean_mk
+
+private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins0 : Instr0) :
+    ∀ ins ∈ lowerInstrAt m fnIdx cur ins0, JitInstrClean ins := by
+  intro ins hmem
+  simp only [lowerInstrAt, List.mem_append] at hmem
+  rcases hmem with h1 | h2
+  · exact lowerFuelPrefix_clean cur ins h1
+  · exact lowerInstrBodyAt_clean m fnIdx (cur + jitFuelPrefixLen) ins0 ins h2
 
 private theorem lowerCodeAux_clean (m : FlatMod0) (fnIdx : Nat) :
     ∀ (cur : Nat) (code : List Instr0) (ins : Instr),
@@ -720,9 +761,13 @@ private theorem lowerEntryStub_enc_ok {m : FlatMod0} (hm : ModuleOk m) :
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl
   all_goals first
     | exact encodeJitInstr_isOk_of_selectOk rfl
+    | exact encode_iMovz_ok _ (Nat.mod_lt _ (by decide)) _
+    | exact encode_iMovk_ok _ (Nat.mod_lt _ (by decide)) _
     | exact encode_iMovz_ok _ (by dsimp only [maxAllowedDepth] at hmd; omega) _
 
 private theorem lowerFnPrologue_enc_ok {fn : FlatFn0}
@@ -782,17 +827,26 @@ private theorem lowerBinOp_enc_ok {ins : Instr0} {nr : Nat}
     | exact mem_enc_4 h1 h2 rfl h3 hx
     | exact mem_enc_5 h1 h2 rfl rfl h3 hx
 
-private theorem lowerInstrAt_enc_ok {m : FlatMod0} (hm : ModuleOk m)
+private theorem lowerFuelPrefix_enc_ok {cur : Nat} (hcur : cur + 1 < jitMaxInstrs) :
+    ∀ x ∈ lowerFuelPrefix cur, (encodeJitInstr x).isOk = true := by
+  intro x hx
+  simp only [lowerFuelPrefix, List.mem_cons, List.not_mem_nil, or_false] at hx
+  rcases hx with rfl | rfl | rfl
+  · exact encodeJitInstr_isOk_of_selectOk rfl
+  · exact encode_iB_relDelta_ok hcur (by dsimp only [jitOofIdx, jitMaxInstrs]; decide)
+  · exact encodeJitInstr_isOk_of_selectOk rfl
+
+private theorem lowerInstrBodyAt_enc_ok {m : FlatMod0} (hm : ModuleOk m)
     (htot : totalArmInstrs m < jitMaxInstrs)
     {fnIdx cur : Nat} {fn : FlatFn0} {ins : Instr0}
     (hf : getFn? m.fns fnIdx = some fn)
-    (hcur : cur + instrArmLen ins ≤ totalArmInstrs m)
+    (hcur : cur + instrBodyArmLen ins ≤ totalArmInstrs m)
     (hval : instrValidRaw m.fns fn ins = true) :
-    ∀ x ∈ lowerInstrAt m fnIdx cur ins, (encodeJitInstr x).isOk = true := by
+    ∀ x ∈ lowerInstrBodyAt m fnIdx cur ins, (encodeJitInstr x).isOk = true := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hm hf
   intro x hx
-  unfold lowerInstrAt at hx
-  unfold instrArmLen at hcur
+  unfold lowerInstrBodyAt at hx
+  unfold instrBodyArmLen at hcur
   cases hk : opKind ins.op with
   | constLo =>
     rw [hk] at hx hcur; dsimp only at hcur
@@ -945,6 +999,20 @@ private theorem lowerInstrAt_enc_ok {m : FlatMod0} (hm : ModuleOk m)
     exact encode_iB_relDelta_ok (by omega) (by dsimp only [jitTrapIdx, jitMaxInstrs]; decide)
   | bad =>
     simp [instrValidRaw, hk] at hval
+
+private theorem lowerInstrAt_enc_ok {m : FlatMod0} (hm : ModuleOk m)
+    (htot : totalArmInstrs m < jitMaxInstrs)
+    {fnIdx cur : Nat} {fn : FlatFn0} {ins : Instr0}
+    (hf : getFn? m.fns fnIdx = some fn)
+    (hcur : cur + instrArmLen ins ≤ totalArmInstrs m)
+    (hval : instrValidRaw m.fns fn ins = true) :
+    ∀ x ∈ lowerInstrAt m fnIdx cur ins, (encodeJitInstr x).isOk = true := by
+  intro x hx
+  simp only [lowerInstrAt, List.mem_append] at hx
+  unfold instrArmLen jitFuelPrefixLen at hcur
+  rcases hx with h1 | h2
+  · exact lowerFuelPrefix_enc_ok (by omega) x h1
+  · exact lowerInstrBodyAt_enc_ok hm htot hf (by unfold jitFuelPrefixLen; omega) hval x h2
 
 private theorem lowerCodeAux_enc_ok {m : FlatMod0} (hm : ModuleOk m)
     (htot : totalArmInstrs m < jitMaxInstrs) {fnIdx : Nat} {fn : FlatFn0}

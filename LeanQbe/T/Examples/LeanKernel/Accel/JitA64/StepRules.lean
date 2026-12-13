@@ -33,7 +33,7 @@ public section
 
 /-! ## 1. Terminal Epilogue States (`JitAtOk`, `JitAtTrap`) & `Eventually` Chaining -/
 
-/-- Machine state positioned at `L_ok` (`jitOkIdx = 28`) right after `fn0` returns `rc` in `X0`. -/
+/-- Machine state positioned at `L_ok` (`jitOkIdx = 39`) right after `fn0` returns `rc` in `X0`. -/
 structure JitAtOk (ctx : JitCtx) (rc : Nat) (mem : List Nat) (ms : MachineState) : Prop where
   pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat (4 * jitOkIdx)
   x0_eq : ms.data.regs.X0 = UInt64.ofNat rc
@@ -41,20 +41,33 @@ structure JitAtOk (ctx : JitCtx) (rc : Nat) (mem : List Nat) (ms : MachineState)
   x21 : ms.data.regs.X21 = UInt64.ofBitVec ctx.frameBase
   sp : ms.data.regs.SP =
     UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound)
-  callee_hi : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+  callee_hi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
     ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r
   fw_ex : ∃ fw : List (BitVec 64),
     fw.length = jitFrameBufWords ctx.m.maxDepth ∧
     JitMemInv ctx mem fw ms.data.dmem
 
-/-- Machine state positioned at `L_trap` (`jitTrapIdx = 34`) after an SFI guard or `trap` jumps
+/-- Machine state positioned at `L_trap` (`jitTrapIdx = 46`) after an SFI guard or `trap` jumps
 to the trap epilogue. -/
 structure JitAtTrap (ctx : JitCtx) (ms : MachineState) : Prop where
   pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat (4 * jitTrapIdx)
   x21 : ms.data.regs.X21 = UInt64.ofBitVec ctx.frameBase
   sp : ms.data.regs.SP =
     UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound)
-  callee_hi : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+  callee_hi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
+    ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r
+  mem_ex : ∃ (mem : List Nat) (fw : List (BitVec 64)),
+    mem.length = ctx.arenaLen ∧
+    fw.length = jitFrameBufWords ctx.m.maxDepth ∧
+    JitMemInv ctx mem fw ms.data.dmem
+
+/-- Machine state positioned at `L_oof` (`jitOofIdx = 55`) when runtime fuel `X24` reaches `0`. -/
+structure JitAtOof (ctx : JitCtx) (ms : MachineState) : Prop where
+  pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat (4 * jitOofIdx)
+  x21 : ms.data.regs.X21 = UInt64.ofBitVec ctx.frameBase
+  sp : ms.data.regs.SP =
+    UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound)
+  callee_hi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
     ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r
   mem_ex : ∃ (mem : List Nat) (fw : List (BitVec 64)),
     mem.length = ctx.arenaLen ∧
@@ -140,9 +153,9 @@ theorem reg_sp_setXReg (regs : Reg64s) (r : XReg) (v : BitVec 64) :
   cases r <;> rfl
 
 theorem callee_hi_setXReg {regs sEntry : Reg64s} {r : XReg} {v : BitVec 64}
-    (hhi : ∀ c ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29], regs.getXReg c = sEntry.getXReg c)
-    (hnot : r ∉ [XReg.X24, .X25, .X26, .X27, .X28, .X29]) :
-    ∀ c ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+    (hhi : ∀ c ∈ [XReg.X25, .X26, .X27, .X28, .X29], regs.getXReg c = sEntry.getXReg c)
+    (hnot : r ∉ [XReg.X25, .X26, .X27, .X28, .X29]) :
+    ∀ c ∈ [XReg.X25, .X26, .X27, .X28, .X29],
       (regs.setXReg r v).getXReg c = sEntry.getXReg c := by
   intro c hc
   rw [reg_getXReg_setXReg_ne regs (fun heq => hnot (by subst heq; exact hc)) v]
@@ -829,7 +842,7 @@ theorem jitMemInv_store_arena {ctx : JitCtx} (hctx : JitCtxOk ctx) {mem : List N
 
 private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
     {fnIdx : Nat} {fn : FlatFn0} (hf : getFn? ctx.m.fns fnIdx = some fn)
-    {d : Nat} (hd : d ≤ ctx.m.maxDepth) (hnr : fn.numRegs ≤ maxRegs)
+    {d fuel : Nat} (hd : d ≤ ctx.m.maxDepth) (hnr : fn.numRegs ≤ maxRegs)
     {mem : List Nat} :
     ∀ (rem idx : Nat) (fw : List (BitVec 64)) (ms : MachineState),
       idx + rem = fn.numRegs →
@@ -844,9 +857,10 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
       ms.data.regs.X22 = UInt64.ofBitVec
         (ctx.frameBase + BitVec.ofNat 64 (jitFrameHdrBytes + jitFrameBytes * d)) →
       ms.data.regs.X23 = UInt64.ofNat (ctx.m.maxDepth - d) →
+      ms.data.regs.X24 = UInt64.ofNat fuel →
       ms.data.regs.SP = UInt64.ofBitVec
         (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound) →
-      (∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+      (∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
         ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r) →
       JitMemInv ctx mem fw ms.data.dmem →
       Eventually (byteStep1 ctx.img ctx.baseAddr)
@@ -864,15 +878,16 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
           ms'.data.regs.X22 = UInt64.ofBitVec
             (ctx.frameBase + BitVec.ofNat 64 (jitFrameHdrBytes + jitFrameBytes * d)) ∧
           ms'.data.regs.X23 = UInt64.ofNat (ctx.m.maxDepth - d) ∧
+          ms'.data.regs.X24 = UInt64.ofNat fuel ∧
           ms'.data.regs.SP = UInt64.ofBitVec
             (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound) ∧
-          (∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+          (∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
             ms'.data.regs.getXReg r = ctx.sEntry.regs.getXReg r) ∧
           JitMemInv ctx mem fw' ms'.data.dmem) ms := by
   intro rem
   induction rem with
   | zero =>
-    intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx20 hx21 hx22 hx23 hsp hhi hmem
+    intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx20 hx21 hx22 hx23 hx24 hsp hhi hmem
     have h3 : (lowerMod ctx.m)[fnStartIdx ctx.m fnIdx + 3]? = some (iCbz .X11 (relBytes 20)) := by
       rw [lowerMod_fnPrologue_getElem? hf (by decide)]; rfl
     have hstep := step_cbz hctx h3 hpc (toIdx := fnStartIdx ctx.m fnIdx + jitFnPrologueLen)
@@ -882,9 +897,9 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
       rw [hx11]; rfl
     rw [h0] at hstep; simp only [↓reduceIte] at hstep
     exact ev_step1 hstep (.done _ ⟨fw, hfwLen, fun _ _ => rfl, fun r hr1 hr2 => by omega, rfl,
-      rfl, hx19, hx20, hx21, hx22, hx23, hsp, hhi, hmem⟩)
+      rfl, hx19, hx20, hx21, hx22, hx23, hx24, hsp, hhi, hmem⟩)
   | succ rem' ih =>
-    intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx20 hx21 hx22 hx23 hsp hhi hmem
+    intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx20 hx21 hx22 hx23 hx24 hsp hhi hmem
     have h3 : (lowerMod ctx.m)[fnStartIdx ctx.m fnIdx + 3]? = some (iCbz .X11 (relBytes 20)) := by
       rw [lowerMod_fnPrologue_getElem? hf (by decide)]; rfl
     have h4 : (lowerMod ctx.m)[fnStartIdx ctx.m fnIdx + 4]? = some (iStr64 .XZR (.reg .X10) 0) := by
@@ -974,14 +989,14 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
       have h2 : rem' % 2 ^ 64 = rem' := Nat.mod_eq_of_lt (by omega)
       rw [h1, h2]
       omega
-    have hhi' : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+    have hhi' : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
         data3.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
       apply callee_hi_setXReg (r := .X11) _ (by simp)
       exact callee_hi_setXReg (r := .X10) hhi (by simp)
     have hev := ih (idx + 1) (fw.set slot 0#64)
       { data := data3, pc := ctx.baseAddr + Int64.ofNat (4 * (fnStartIdx ctx.m fnIdx + 3)) }
       (by omega) (by rw [List.length_set]; exact hfwLen) rfl hx10' hx11' hx19 hx20 hx21 hx22 hx23
-      hsp hhi' hmem1'
+      hx24 hsp hhi' hmem1'
     refine eventually_weaken _ _ _ _ (fun ms' h => ?_) hev
     obtain ⟨fw', hlen', hpre', hzero', hlr', hrest⟩ := h
     refine ⟨fw', hlen', ?_, ?_, ?_, hrest⟩
@@ -999,7 +1014,7 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
 zeros local virtual registers `fn.numArgs .. fn.numRegs - 1`, landing at `instrStartIdx m fnIdx 0`
 in `JitStateInv`. -/
 theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
-    {st : ExecState} {fn : FlatFn0}
+    {st : ExecState} {fn : FlatFn0} {fuel : Nat}
     (hguard : GuardInv ctx.m st)
     (hfn : getFn? ctx.m.fns st.fnIdx = some fn)
     (hpc0 : st.pc = 0)
@@ -1020,12 +1035,14 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
     (hx22 : ms.data.regs.X22 = UInt64.ofBitVec
       (ctx.frameBase + BitVec.ofNat 64 (jitFrameHdrBytes + jitFrameBytes * st.frames.length)))
     (hx23 : ms.data.regs.X23 = UInt64.ofNat st.remDepth)
+    (hx24 : ms.data.regs.X24 = UInt64.ofNat fuel)
+    (hfuelLt : fuel < u64Mod)
     (hsp : ms.data.regs.SP = UInt64.ofBitVec
       (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 jitStackBound))
-    (hhi : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+    (hhi : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
       ms.data.regs.getXReg r = ctx.sEntry.regs.getXReg r)
     (hmem : JitMemInv ctx st.mem fw ms.data.dmem) :
-    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st) ms := by
+    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st fuel) ms := by
   have ⟨_, hargsLe, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hfn
   have hdLe : st.frames.length ≤ ctx.m.maxDepth := by omega
   have h0 : (lowerMod ctx.m)[fnStartIdx ctx.m st.fnIdx + 0]? =
@@ -1101,7 +1118,7 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
       Nat.mod_eq_of_lt (by omega)
     have h2 : (0xFFFF : Nat) % 2 ^ 64 = 2 ^ 16 - 1 := by decide
     rw [h1, h2, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
-  have hhi3 : ∀ r ∈ [XReg.X24, .X25, .X26, .X27, .X28, .X29],
+  have hhi3 : ∀ r ∈ [XReg.X25, .X26, .X27, .X28, .X29],
       data3.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
     apply callee_hi_setXReg (r := .X11) _ (by simp)
     exact callee_hi_setXReg (r := .X10) hhi (by simp)
@@ -1110,10 +1127,10 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
     rw [hx23, show ctx.m.maxDepth - st.frames.length = st.remDepth by omega]
   have hev := sim_zero_locals hctx hfn hdLe hnr (fn.numRegs - fn.numArgs) fn.numArgs fw1
     { data := data3, pc := ctx.baseAddr + Int64.ofNat (4 * (fnStartIdx ctx.m st.fnIdx + 3)) }
-    (by omega) (by simp [fw1, hfwLen]) rfl hx10 hx11 hx19 hx20 hx21 hx22 hx23' hsp hhi3 hmem1'
+    (by omega) (by simp [fw1, hfwLen]) rfl hx10 hx11 hx19 hx20 hx21 hx22 hx23' hx24 hsp hhi3 hmem1'
   refine eventually_weaken _ _ _ _ (fun ms' h => ?_) hev
-  obtain ⟨fw', hfw'Len, hpre', hzero', hlr', hpc', hx19', hx20', hx21', hx22', hx23'', hsp', hhi',
-    hmem'⟩ := h
+  obtain ⟨fw', hfw'Len, hpre', hzero', hlr', hpc', hx19', hx20', hx21', hx22', hx23'', hx24', hsp',
+    hhi', hmem'⟩ := h
   have hpcEq : ms'.pc = ctx.baseAddr + Int64.ofNat (4 * instrStartIdx ctx.m st.fnIdx st.pc) := by
     rw [hpc', hpc0]; unfold instrStartIdx; rw [hfn]; dsimp only
     cases fn.code <;> rfl
@@ -1129,8 +1146,8 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
   have hregsLen : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hguard
     rw [hfn] at hfn'; cases hfn'; exact hrl
-  refine ⟨hguard, hpcEq, hmemLen, hx19', hx20', hx21', hx22', hx23Final, hsp', hhi', hdepth,
-    fw', curLr, hfw'Len, ?_, hlrEq, hcs', hmem'⟩
+  refine ⟨hguard, hpcEq, hmemLen, hx19', hx20', hx21', hx22', hx23Final, hx24', hfuelLt,
+    hsp', hhi', hdepth, fw', curLr, hfw'Len, ?_, hlrEq, hcs', hmem'⟩
   intro r hr
   by_cases hlt : r < fn.numArgs
   · rw [hpre' _ (by omega)]

@@ -1044,7 +1044,6 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0Enc
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0ProofsEmit
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0ProofsFns
-public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0ProofsWrap
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.EmitC0Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Lower
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsEnc

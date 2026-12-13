@@ -4,26 +4,21 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Lower
 
 /-!
-# Specifications \& Word-Level Reference for the C0 AArch64 Emitter (`JitA64.EmitC0Spec`)
+# Specifications & Word-Level Reference for the C0 AArch64 Emitter (`JitA64.EmitC0Spec`)
 
 Zero proofs, zero ISA semantics:
-1. **Output buffer model**: `wordLE` / `wordsLE` little-endian 32-bit word bytes, `OutWords`
-   (emitted-prefix invariant), and `EmitPre`
-   (generic "append `chunk` at word index `cur`" contract).
-2. **Word-level reference** (`refStubWords`, `refPrologueWords`, `refInstrWords`, `refFnsWords`)
-   mirroring the constant-word + field-insertion arithmetic of `EmitC0` exactly. `EmitC0Enc` proves
-   `encWords (lowerMod M) = refStubWords M.maxDepth ++ refFnsWords M` (the only place where
-   `Arm64.AsmV2.encodeInstr` is unfolded), while the `FrameCalc` WP proofs only see these `Nat`
-   formulas.
-3. **Materialized-module model** (`ModFits`, `JitModOk`, `WsHolds`) for the `u64` scratch buffer
-   holding `encodeMod0Words (sfiWrap p)`.
-4. Per-function `Spec` contracts, the end-to-end relation `JitEmitRel` against
-   `JitA64.Lower.jitCompileLqb0`, and the canonical environment `jitA64EmitEnv` (reusing the
-   `CoreVM` contracts of the 5 byte-identical decode helpers).
+1. **Output buffer model**: `wordLE` / `wordsLE` little-endian 32-bit word bytes, `OutWords`,
+   and `EmitPre`.
+2. **Word-level reference** (`refStubWords`, `refPrologueWords`, `refFuelPrefixWords`,
+   `refInstrBodyWords`, `refInstrWords`, `refFnsWords`) mirroring `EmitC0` exactly.
+3. **Stage T2 4-word metadata contract** (`decodeJitEmitMeta`, `JitEmitMetaRel`, `JitEmitWorkRel`)
+   re-exporting `JitCommon.Spec` definitions.
+4. Per-function `Spec` contracts for the 15 AArch64 backend functions composed with the 15 shared
+   `SfiWrapC0.sfiWrapC0Specs` (`30` total entries in `jitA64EmitSpecs`).
 -/
 
 set_option autoImplicit false
@@ -34,8 +29,15 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.CoreVM
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
 
 @[expose] public section
+
+export LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+  (Instr0Fits ModFits JitModOk WsHolds emitMod requiredSfiWsWords wireHeaderOk
+   JitEmitMeta emitStatusOk emitStatusCodeTooLarge emitStatusOutTooSmall emitStatusWorkTooSmall
+   JitEmitMetaRelOf JitEmitRelOf)
 
 /-! ## 1. Output Buffer Model -/
 
@@ -50,7 +52,7 @@ def wordsLE : List Nat → List Nat
 
 /-- The first `4 * X.length` bytes of `outBs` hold the little-endian words `X`. -/
 def OutWords (outBs : List UInt8) (X : List Nat) : Prop :=
-  4 * X.length ≤ outBs.length ∧ (bytesToNats outBs).take (4 * X.length) = wordsLE X
+  4 * X.length ≤ outBs.length ∧ (CoreVM.bytesToNats outBs).take (4 * X.length) = wordsLE X
 
 /-- Generic emitter contract: with words `X` (`X.length = cur`) already emitted into
 `outBs`, append `chunk` (requires `4 * (cur + chunk.length) ≤ outBs.length`). -/
@@ -84,20 +86,33 @@ def encWords (L : List Instr) : List Nat :=
 def bDisp (fromIdx toIdx : Nat) : Nat :=
   (((toIdx : Int) - (fromIdx : Int)) % 67108864).toNat
 
-/-- Words of the fixed 42-instruction entry stub (`lowerEntryStub`). -/
-def refStubWords (md : Nat) : List Nat :=
-  [ 0xD100C3FF, 0xA90053F3, 0xA9015BF5, 0xA9027BF7, 0xAA0203F3, 0xAA0303F4, 0xAA0403F5,
-    0x91004096, 0xD2800017 + (md % 65536) * 32, 0xAA0003E9, 0xAA1303EA, 0xAA0103EB,
+/-- Words of the fixed 64-instruction entry stub (`lowerEntryStub`). -/
+def refStubWords (outLen md : Nat) : List Nat :=
+  [ 0xD10103FF, 0xA90053F3, 0xA9015BF5, 0xA90263F7, 0xA9037BF9,
+    0xAA0203F3, 0xAA0303F4, 0xAA0403F5, 0x91004096,
+    0xD2800017 + (md % 65536) * 32, 0xAA0503F8,
+    0xAA0003E9, 0xAA1303EA, 0xAA0103EB,
     0xB40000EB, 0x3940012C, 0x3900014C, 0x91000529, 0x9100054A, 0xD100056B, 0x17FFFFFA,
-    0xF90002DF, 0xF90006C1, 0xF9000AC1, 0xF9000EC5, 0x8B050029, 0xF90012C9, 0xCB09028A,
-    0xF90016CA, 0x9400000F, 0xF90002BF, 0xA94053F3, 0xA9415BF5, 0xA9427BF7, 0x9100C3FF,
-    0xD65F03C0, 0xD2800029, 0xF90002A9, 0xD2800000, 0xA94053F3, 0xA9415BF5, 0xA9427BF7,
-    0x9100C3FF, 0xD65F03C0 ]
+    0xCB01028B, 0xD280000C, 0xB40000AB, 0x3900014C, 0x9100054A, 0xD100056B, 0x17FFFFFC,
+    0xF90002DF, 0xF90006C1, 0xF9000AC1,
+    0xD2800009 + (outLen % 65536) * 32,
+    0xF2A00009 + ((outLen / 65536) % 65536) * 32,
+    0xF9000EC9, 0x8B090029, 0xF90012C9, 0xCB09028A, 0xF90016CA,
+    0x9400001A,
+    0xF90002BF, 0xA94053F3, 0xA9415BF5, 0xA94263F7, 0xA9437BF9, 0x910103FF, 0xD65F03C0,
+    0xD2800029, 0xF90002A9, 0xD2800000,
+    0xA94053F3, 0xA9415BF5, 0xA94263F7, 0xA9437BF9, 0x910103FF, 0xD65F03C0,
+    0xD2800049, 0xF90002A9, 0xD2800000,
+    0xA94053F3, 0xA9415BF5, 0xA94263F7, 0xA9437BF9, 0x910103FF, 0xD65F03C0 ]
 
 /-- Words of the fixed 8-instruction function prologue (`lowerFnPrologue`). -/
 def refPrologueWords (na nr : Nat) : List Nat :=
   [ 0xF903FEDE, 0x910002CA + na * 8192, 0xD280000B + ((nr - na) % 65536) * 32, 0xB40000AB,
     0xF900015F, 0x9100214A, 0xD100056B, 0x17FFFFFC ]
+
+/-- Words of the 3-instruction per-op runtime fuel check/decrement prefix (`lowerFuelPrefix`). -/
+def refFuelPrefixWords (cur : Nat) : List Nat :=
+  [0xB5000058, 0x14000000 + bDisp (cur + 1) jitOofIdx, 0xD1000718]
 
 /-- `LDR X9, [X22, #8 * r]`. -/
 def wLdrX9 (r : Nat) : Nat := 0xF94002C9 + r * 1024
@@ -160,9 +175,8 @@ def refCheckWords (cur : Nat) (ins : Instr0) : List Nat :=
   else
     [0xB5000057, 0x14000000 + bDisp (cur + 1) jitTrapIdx]
 
-/-- Words emitted for one `LQB0` instruction `ins` at AArch64 index `cur` with resolved branch
-target `tgt` (`instrStartIdx` for `jmp`/`jnz`, `fnStartIdx` for `call`). -/
-def refInstrWords (cur tgt : Nat) (ins : Instr0) : List Nat :=
+/-- Body words emitted for one `LQB0` instruction `ins` at AArch64 index `bcur`. -/
+def refInstrBodyWords (bcur tgt : Nat) (ins : Instr0) : List Nat :=
   if ins.op = 0 then
     [ 0xD2800009 + (ins.imm % 65536) * 32, 0xF2A00009 + (ins.imm / 65536) * 32,
       wStrX9 ins.dst ]
@@ -172,12 +186,17 @@ def refInstrWords (cur tgt : Nat) (ins : Instr0) : List Nat :=
   else if ins.op = 2 then [wLdrX9 ins.src1, wStrX9 ins.dst]
   else if ins.op ≤ 16 then refBinopWords ins
   else if ins.op ≤ 22 then refMemWords ins
-  else if ins.op = 23 then [0x14000000 + bDisp cur tgt]
-  else if ins.op = 24 then [wLdrX9 ins.src1, 0xB4000049, 0x14000000 + bDisp (cur + 2) tgt]
-  else if ins.op = 25 then refCallWords cur tgt ins
+  else if ins.op = 23 then [0x14000000 + bDisp bcur tgt]
+  else if ins.op = 24 then [wLdrX9 ins.src1, 0xB4000049, 0x14000000 + bDisp (bcur + 2) tgt]
+  else if ins.op = 25 then refCallWords bcur tgt ins
   else if ins.op = 26 then [0xF94002C0 + ins.src1 * 1024, 0xF943FEDE, 0xD65F03C0]
-  else if ins.op = 27 ∨ ins.op = 28 then refCheckWords cur ins
-  else [0x14000000 + bDisp cur jitTrapIdx]
+  else if ins.op = 27 ∨ ins.op = 28 then refCheckWords bcur ins
+  else [0x14000000 + bDisp bcur jitTrapIdx]
+
+/-- Full words emitted for one `LQB0` instruction `ins` at AArch64 index `cur` (3-instruction
+fuel check/decrement prefix + opcode body at `cur + 3`). -/
+def refInstrWords (cur tgt : Nat) (ins : Instr0) : List Nat :=
+  refFuelPrefixWords cur ++ refInstrBodyWords (cur + jitFuelPrefixLen) tgt ins
 
 /-- Branch target resolved by `jea_emit_fns` for `ins` inside function `fnIdx` of `M`. -/
 def refTgt (M : FlatMod0) (fnIdx : Nat) (ins : Instr0) : Nat :=
@@ -198,142 +217,45 @@ def refFnsWordsAux (M : FlatMod0) : Nat → Nat → List FlatFn0 → List Nat
       refCodeWords M fnIdx (cur + jitFnPrologueLen) fn.code ++
       refFnsWordsAux M (fnIdx + 1) (cur + fnArmLen fn) rest
 
-/-- Words of all lowered functions of `M` (everything after the entry stub). -/
+/-- Words of all lowered functions of `M` (everything after the 64-instruction entry stub). -/
 def refFnsWords (M : FlatMod0) : List Nat :=
   refFnsWordsAux M 0 jitEntryStubLen M.fns
 
-/-! ## 3. Materialized-Module (`u64` Scratch) Model -/
+/-! ## 3. Stage T2 4-Word Metadata & End-to-End Relations -/
 
-def Instr0Fits (ins : Instr0) : Prop :=
-  ins.op < 256 ∧ ins.dst < 256 ∧ ins.src1 < 256 ∧ ins.src2 < 256 ∧ ins.imm < u32Mod
+/-- Decode the 4-word (`32`-byte) Stage T2 metadata header written into `work_ptr[0..3]`. -/
+def decodeJitEmitMeta (bs : List UInt8) : JitEmitMeta :=
+  { totalBytes := JitCommon.decodeU64LE (bs.take 8)
+    effOutLen := JitCommon.decodeU64LE ((bs.drop 8).take 8)
+    effMaxDepth := JitCommon.decodeU64LE ((bs.drop 16).take 8)
+    validHeader := JitCommon.decodeU64LE ((bs.drop 24).take 8) != 0 }
 
-/-- Every field of `M` round-trips through `encodeMod0Words` and all word indices fit. -/
-def ModFits (M : FlatMod0) : Prop :=
-  M.outLen < u32Mod ∧ M.maxDepth < u32Mod ∧ M.fns.length < u32Mod ∧
-  (encodeMod0Words M).length < u32Mod ∧
-  ∀ fn ∈ M.fns, fn.numArgs < 256 ∧ fn.numRegs < 256 ∧ ∀ ins ∈ fn.code, Instr0Fits ins
+/-- Decode the 4-word Stage T2 metadata directly from `ws[0..3]`. -/
+def metaOfWords (ws : List (BitVec 64)) : JitEmitMeta :=
+  { totalBytes := (ws[0]?.getD 0#64).toNat
+    effOutLen := (ws[1]?.getD 0#64).toNat
+    effMaxDepth := (ws[2]?.getD 0#64).toNat
+    validHeader := (ws[3]?.getD 0#64).toNat != 0 }
 
-/-- Modules accepted by the emit phase (`sfiWrap` outputs of decoded modules). -/
-def JitModOk (M : FlatMod0) : Prop :=
-  ModuleOk M ∧ ModFits M
+/-- Stage T2 metadata contract specialized to `JitA64.Lower.jitCompileLqb0`. -/
+abbrev JitEmitMetaRel (progBs : List UInt8) (cap rc : Nat)
+    (meta_ : JitEmitMeta) (outBs' : List UInt8) : Prop :=
+  JitEmitMetaRelOf jitCompileLqb0 progBs cap rc meta_ outBs'
 
-/-- The scratch words `ws` start with the `LQBA` words of `M`. -/
-def WsHolds (ws : List (BitVec 64)) (M : FlatMod0) : Prop :=
-  (encodeMod0Words M).map (BitVec.ofNat 64) <+: ws
+/-- Total workspace-aware contract of `jita64_emit` for any `workWords ≥ 4`:
+- when `requiredSfiWsWords progBs.length ≤ workWords`, unconditionally satisfies `JitEmitMetaRel`
+  (`rc ∈ {0, 1, 2}`);
+- when `workWords` is smaller, safely returns `rc = emitStatusWorkTooSmall` (`3`) with zeroed
+  metadata (or `JitEmitMetaRel` for invalid wire streams that fit in 4-word `trapMod0`). -/
+def JitEmitWorkRel (progBs : List UInt8) (cap workWords rc : Nat)
+    (meta_ : JitEmitMeta) (outBs' : List UInt8) : Prop :=
+  if requiredSfiWsWords progBs.length ≤ workWords then
+    JitEmitMetaRel progBs cap rc meta_ outBs'
+  else
+    (rc = emitStatusWorkTooSmall ∧ meta_ = ⟨0, 0, 0, false⟩) ∨
+    JitEmitMetaRel progBs cap rc meta_ outBs'
 
-/-- Module materialized by `jita64_emit` from the raw module bytes `progBs`. -/
-def emitMod (progBs : List UInt8) : FlatMod0 :=
-  match decodeMod0 (encodeBytesU8 progBs) with
-  | none => trapMod0
-  | some p => sfiWrap p
-
-/-! ## 4. End-to-End Relation Against `jitCompileLqb0` -/
-
-/-- `jita64_emit` returns `r` and leaves `outBs'` in the output buffer of capacity `cap`. -/
-def JitEmitRel (progBs : List UInt8) (cap r : Nat) (outBs' : List UInt8) : Prop :=
-  match jitCompileLqb0 (encodeBytesU8 progBs) with
-  | .ok img =>
-    if img.text.size ≤ cap then r = img.text.size ∧ outBs'.take r = img.text.toList
-    else r = 0
-  | .error _ => r = 0
-
-/-! ## 5. Per-Function `Spec` Contracts -/
-
-def jeaInstrValidSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (modPtr, numFns, nr, codeLen, w, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fn : FlatFn0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      numFns.toNat = m0.fns.length ∧
-      nr.toNat = fn.numRegs ∧
-      fn.numRegs ≤ maxRegs ∧
-      codeLen.toNat = fn.code.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (if instrValidRaw m0.fns fn (decodeInstr0 w.toNat) then 1#64 else 0#64, ()) m
-
-def jeaGuardOkSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (modPtr, codeWi, pc, w, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fi : Nat) (fn : FlatFn0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      getFn? m0.fns fi = some fn ∧
-      codeWi.toNat = fnWordOff m0.fns fi + 1 ∧
-      pc.toNat < fn.code.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (if guardAtOk fn.code pc.toNat (decodeInstr0 w.toNat) then 1#64 else 0#64, ()) m
-
-def jeaJumpOkSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (modPtr, codeWi, codeLen, w, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fi : Nat) (fn : FlatFn0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      getFn? m0.fns fi = some fn ∧
-      codeWi.toNat = fnWordOff m0.fns fi + 1 ∧
-      codeLen.toNat = fn.code.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (if jumpTargetOk fn.code (decodeInstr0 w.toNat) then 1#64 else 0#64, ()) m
-
-def jeaModuleOkSpec : Spec [i64, i64] [i64] :=
-  fun (modPtr, numFns, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      numFns.toNat = m0.fns.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (if moduleOkBool m0 then 1#64 else 0#64, ()) m
-
-def jeaEmitLenSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (modPtr, numFns, nr, codeLen, w, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fn : FlatFn0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      numFns.toNat = m0.fns.length ∧
-      nr.toNat = fn.numRegs ∧
-      fn.numRegs ≤ maxRegs ∧
-      codeLen.toNat = fn.code.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (BitVec.ofNat 64 (emitLen m0.fns fn (decodeInstr0 w.toNat)), ()) m
-
-def jeaPcMapSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (modPtr, numFns, nr, codeLen, codeWi, k, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fi : Nat) (fn : FlatFn0) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      getFn? m0.fns fi = some fn ∧
-      numFns.toNat = m0.fns.length ∧
-      nr.toNat = fn.numRegs ∧
-      codeLen.toNat = fn.code.length ∧
-      codeWi.toNat = fnWordOff m0.fns fi + 1 ∧
-      k.toNat ≤ fn.code.length ∧
-      (Eq (progBs.At modPtr) ⋆ R) m ∧
-      Q (BitVec.ofNat 64 (nthNat (pcMap m0.fns fn) k.toNat), ()) m
-
-/-- `jea_wrap_fn` writes the `LQBA` words of function `fi` (wrapped iff `mode ≠ 0`) at `wo`. -/
-def jeaWrapFnSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (modPtr, numFns, wi, wsPtr, wo, mode, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (fi : Nat) (fn : FlatFn0)
-      (ws : List (BitVec 64)) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      getFn? m0.fns fi = some fn ∧
-      numFns.toNat = m0.fns.length ∧
-      wi.toNat = fnWordOff m0.fns fi ∧
-      wo.toNat + 2 * fn.code.length + 2 ≤ ws.length ∧
-      8 * ws.length ≤ 2 ^ 64 ∧
-      (Eq (progBs.At modPtr) ⋆ array64 wsPtr ws ⋆ R) m ∧
-      let words := encodeFn0Words (if mode = 0#64 then fn else wrapFn m0.fns fn)
-      ∀ m' : Mem 64,
-        (Eq (progBs.At modPtr) ⋆
-          array64 wsPtr (ws.take wo.toNat ++ words.map (BitVec.ofNat 64) ++
-            ws.drop (wo.toNat + words.length)) ⋆ R) m' →
-        Q (BitVec.ofNat 64 (wo.toNat + words.length), ()) m'
-
-/-- `jea_wrap_mod` materializes `m0` (`mode = 0`) or `wrapMod0 m0` (`mode ≠ 0`) into `ws`. -/
-def jeaWrapModSpec : Spec [i64, i64, i64] [] :=
-  fun (modPtr, wsPtr, mode, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (m0 : FlatMod0) (ws : List (BitVec 64)) (R : Mem 64 → Prop),
-      ValidModBytes progBs m0 ∧
-      2 * (progBs.length / 8) ≤ ws.length ∧
-      8 * ws.length ≤ 2 ^ 64 ∧
-      (Eq (progBs.At modPtr) ⋆ array64 wsPtr ws ⋆ R) m ∧
-      let words := encodeMod0Words (if mode = 0#64 then m0 else wrapMod0 m0)
-      ∀ m' : Mem 64,
-        (Eq (progBs.At modPtr) ⋆
-          array64 wsPtr (words.map (BitVec.ofNat 64) ++ ws.drop words.length) ⋆ R) m' →
-        Q () m'
+/-! ## 4. Per-Function `Spec` Contracts (15 AArch64 Backend Functions) -/
 
 def jeaArmLenSpec : Spec [i64] [i64] :=
   fun (op, ()) m Q _ =>
@@ -368,9 +290,9 @@ def jeaBwordSpec : Spec [i64, i64, i64] [i64] :=
   fun (base, fromIdx, toIdx, ()) m Q _ =>
     Q (base + BitVec.ofNat 64 (bDisp fromIdx.toNat toIdx.toNat), ()) m
 
-def jeaEmitStubSpec : Spec [i64, i64] [] :=
-  fun (outPtr, md, ()) m Q _ =>
-    EmitPre outPtr 0 (refStubWords md.toNat) m Q
+def jeaEmitStubSpec : Spec [i64, i64, i64] [] :=
+  fun (outPtr, outLen, md, ()) m Q _ =>
+    EmitPre outPtr 0 (refStubWords outLen.toNat md.toNat) m Q
 
 def jeaEmitPrologueSpec : Spec [i64, i64, i64, i64] [] :=
   fun (outPtr, cur, na, nr, ()) m Q _ =>
@@ -397,7 +319,7 @@ def jeaEmitInstrSpec : Spec [i64, i64, i64, i64] [] :=
   fun (outPtr, cur, w, tgt, ()) m Q _ =>
     EmitPre outPtr cur.toNat (refInstrWords cur.toNat tgt.toNat (decodeInstr0 w.toNat)) m Q
 
-/-- `jea_emit_fns` appends `refFnsWords M` after the 42 entry-stub words. -/
+/-- `jea_emit_fns` appends `refFnsWords M` after the 64 entry-stub words. -/
 def jeaEmitFnsSpec : Spec [i64, i64] [] :=
   fun (outPtr, wsPtr, ()) m Q _ =>
     ∃ (outBs : List UInt8) (X : List Nat) (ws : List (BitVec 64)) (M : FlatMod0)
@@ -416,80 +338,59 @@ def jeaEmitFnsSpec : Spec [i64, i64] [] :=
         (Eq (outBs'.At outPtr) ⋆ array64 wsPtr ws ⋆ R) m' →
         Q () m'
 
-/-- `jea_materialize` writes the `LQBA` words of `emitMod progBs` into the scratch words. -/
-def jeaMaterializeSpec : Spec [i64, i64, i64] [] :=
-  fun (modPtr, modLen, wsPtr, ()) m Q _ =>
-    ∃ (progBs : List UInt8) (ws : List (BitVec 64)) (R : Mem 64 → Prop),
-      progBs.length = modLen.toNat ∧
-      progBs.length < maxArenaLen ∧
-      2 * (progBs.length / 8) + 4 ≤ ws.length ∧
-      8 * ws.length ≤ 2 ^ 64 ∧
-      (Eq (progBs.At modPtr) ⋆ array64 wsPtr ws ⋆ R) m ∧
-      ∀ (ws' : List (BitVec 64)) (m' : Mem 64),
-        ws'.length = ws.length →
-        WsHolds ws' (emitMod progBs) →
-        (Eq (progBs.At modPtr) ⋆ array64 wsPtr ws' ⋆ R) m' →
-        Q () m'
-
 /-- Output relation of `jea_finish` on a materialized module `M` and output capacity `cap`. -/
-def FinishRel (M : FlatMod0) (cap r : Nat) (outBs' : List UInt8) : Prop :=
-  if totalArmInstrs M < jitMaxInstrs ∧ 4 * totalArmInstrs M ≤ cap then
-    r = 4 * totalArmInstrs M ∧ OutWords outBs' (refStubWords M.maxDepth ++ refFnsWords M)
-  else r = 0
+def FinishRel (M : FlatMod0) (cap rc : Nat) (outBs' : List UInt8) : Prop :=
+  if totalArmInstrs M < jitMaxInstrs then
+    if 4 * totalArmInstrs M ≤ cap then
+      rc = emitStatusOk ∧ OutWords outBs' (refStubWords M.outLen M.maxDepth ++ refFnsWords M)
+    else
+      rc = emitStatusOutTooSmall
+  else
+    rc = emitStatusCodeTooLarge
 
-/-- `jea_finish` lowers the materialized module `M` into the output buffer. -/
-def jeaFinishSpec : Spec [i64, i64, i64] [i64] :=
-  fun (outPtr, outCap, wsPtr, ()) m Q _ =>
+/-- `jea_finish` lowers the materialized module `M` (given `n = totalArmInstrs M`) into `out`. -/
+def jeaFinishSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (outPtr, outCap, wsPtr, n, ()) m Q _ =>
     ∃ (outBs : List UInt8) (ws : List (BitVec 64)) (M : FlatMod0) (R : Mem 64 → Prop),
       WsHolds ws M ∧
       JitModOk M ∧
+      n.toNat = totalArmInstrs M ∧
       outBs.length = outCap.toNat ∧
       (Eq (outBs.At outPtr) ⋆ array64 wsPtr ws ⋆ R) m ∧
-      ∀ (r : BitVec 64) (outBs' : List UInt8) (m' : Mem 64),
-        FinishRel M outCap.toNat r.toNat outBs' →
+      ∀ (rc : BitVec 64) (outBs' : List UInt8) (m' : Mem 64),
+        FinishRel M outCap.toNat rc.toNat outBs' →
         outBs'.length = outBs.length →
         (Eq (outBs'.At outPtr) ⋆ array64 wsPtr ws ⋆ R) m' →
-        Q (r, ()) m'
+        Q (rc, ()) m'
 
-/-- Top-level `jita64_emit(mod_ptr, mod_len, out_ptr, out_cap, ws_ptr) -> nbytes`. -/
-def jita64EmitSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (modPtr, modLen, outPtr, outCap, wsPtr, ()) m Q _ =>
+/-- Top-level Stage T2 6-arg `jita64_emit(mod_ptr, mod_len, out_ptr, out_cap, work_ptr,
+work_cap_bytes) -> status`. -/
+def jita64EmitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (modPtr, modLen, outPtr, outCap, workPtr, workCapBytes, ()) m Q _ =>
     ∃ (progBs outBs : List UInt8) (ws : List (BitVec 64)) (R : Mem 64 → Prop),
       progBs.length = modLen.toNat ∧
       progBs.length < maxArenaLen ∧
       outBs.length = outCap.toNat ∧
-      2 * (progBs.length / 8) + 4 ≤ ws.length ∧
-      8 * ws.length ≤ 2 ^ 64 ∧
-      (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ array64 wsPtr ws ⋆ R) m ∧
-      ∀ (r : BitVec 64) (outBs' : List UInt8) (ws' : List (BitVec 64)) (m' : Mem 64),
-        JitEmitRel progBs outCap.toNat r.toNat outBs' →
+      4 ≤ ws.length ∧
+      workCapBytes.toNat = 8 * ws.length ∧
+      8 * ws.length < 2 ^ 64 ∧
+      (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ array64 workPtr ws ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (outBs' : List UInt8) (ws' : List (BitVec 64)) (m' : Mem 64),
+        JitEmitWorkRel progBs outCap.toNat ws.length rc.toNat (metaOfWords ws') outBs' →
         outBs'.length = outBs.length →
         ws'.length = ws.length →
-        (Eq (progBs.At modPtr) ⋆ Eq (outBs'.At outPtr) ⋆ array64 wsPtr ws' ⋆ R) m' →
-        Q (r, ()) m'
+        (Eq (progBs.At modPtr) ⋆ Eq (outBs'.At outPtr) ⋆ array64 workPtr ws' ⋆ R) m' →
+        Q (rc, ()) m'
 
-/-! ## 6. Canonical Specification Table \& Environment -/
+/-! ## 5. Canonical Composed Specification Table & Environment (`30` Functions) -/
 
-def jitA64EmitSpecs : List SpecEntry :=
-  [ ⟨"lqb0_load_le", [i64, i64, i64], [i64], lqb0LoadLeSpec, true⟩
-  , ⟨"lqb0_store_le", [i64, i64, i64, i64], [], lqb0StoreLeSpec, true⟩
-  , ⟨"lqb0_mem_width", [i64], [i64], lqb0MemWidthSpec, true⟩
-  , ⟨"lqb0_validate_mod", [i64, i64], [i64], lqb0ValidateModSpec, true⟩
-  , ⟨"lqb0_find_fn", [i64, i64], [i64], lqb0FindFnSpec, true⟩
-  , ⟨"jea_instr_valid", [i64, i64, i64, i64, i64], [i64], jeaInstrValidSpec, true⟩
-  , ⟨"jea_guard_ok", [i64, i64, i64, i64], [i64], jeaGuardOkSpec, true⟩
-  , ⟨"jea_jump_ok", [i64, i64, i64, i64], [i64], jeaJumpOkSpec, true⟩
-  , ⟨"jea_module_ok", [i64, i64], [i64], jeaModuleOkSpec, true⟩
-  , ⟨"jea_emit_len", [i64, i64, i64, i64, i64], [i64], jeaEmitLenSpec, true⟩
-  , ⟨"jea_pc_map", [i64, i64, i64, i64, i64, i64], [i64], jeaPcMapSpec, true⟩
-  , ⟨"jea_wrap_fn", [i64, i64, i64, i64, i64, i64], [i64], jeaWrapFnSpec, true⟩
-  , ⟨"jea_wrap_mod", [i64, i64, i64], [], jeaWrapModSpec, true⟩
-  , ⟨"jea_arm_len", [i64], [i64], jeaArmLenSpec, true⟩
+def jitA64BackendSpecs : List SpecEntry :=
+  [ ⟨"jea_arm_len", [i64], [i64], jeaArmLenSpec, true⟩
   , ⟨"jea_code_arm_len", [i64, i64, i64], [i64], jeaCodeArmLenSpec, true⟩
   , ⟨"jea_fn_start", [i64, i64], [i64], jeaFnStartSpec, true⟩
   , ⟨"jea_put", [i64, i64, i64], [], jeaPutSpec, true⟩
   , ⟨"jea_bword", [i64, i64, i64], [i64], jeaBwordSpec, true⟩
-  , ⟨"jea_emit_stub", [i64, i64], [], jeaEmitStubSpec, true⟩
+  , ⟨"jea_emit_stub", [i64, i64, i64], [], jeaEmitStubSpec, true⟩
   , ⟨"jea_emit_prologue", [i64, i64, i64, i64], [], jeaEmitPrologueSpec, true⟩
   , ⟨"jea_emit_binop", [i64, i64, i64], [], jeaEmitBinopSpec, true⟩
   , ⟨"jea_emit_mem", [i64, i64, i64], [], jeaEmitMemSpec, true⟩
@@ -497,9 +398,11 @@ def jitA64EmitSpecs : List SpecEntry :=
   , ⟨"jea_emit_check", [i64, i64, i64], [], jeaEmitCheckSpec, true⟩
   , ⟨"jea_emit_instr", [i64, i64, i64, i64], [], jeaEmitInstrSpec, true⟩
   , ⟨"jea_emit_fns", [i64, i64], [], jeaEmitFnsSpec, true⟩
-  , ⟨"jea_materialize", [i64, i64, i64], [], jeaMaterializeSpec, true⟩
-  , ⟨"jea_finish", [i64, i64, i64], [i64], jeaFinishSpec, true⟩
-  , ⟨"jita64_emit", [i64, i64, i64, i64, i64], [i64], jita64EmitSpec, true⟩ ]
+  , ⟨"jea_finish", [i64, i64, i64, i64], [i64], jeaFinishSpec, true⟩
+  , ⟨"jita64_emit", [i64, i64, i64, i64, i64, i64], [i64], jita64EmitSpec, true⟩ ]
+
+def jitA64EmitSpecs : List SpecEntry :=
+  sfiWrapC0Specs ++ jitA64BackendSpecs
 
 abbrev jitA64EmitEnv : Env := Env.ofTable jitA64EmitSpecs
 

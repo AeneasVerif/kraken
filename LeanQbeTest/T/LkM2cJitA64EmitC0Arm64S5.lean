@@ -20,7 +20,7 @@ meta import LeanQbe.T.MainHints
 /-!
 # AAPCS64 Arm64 `seg_cert!` Shard 5/6 (`LkM2cJitA64EmitC0Arm64S5`)
 
-Compiles and certifies functions `[25, 29)` of `jitA64EmitUnit.mod`.
+Compiles and certifies functions `[25, 30)` of `jitA64EmitUnit.mod`.
 -/
 
 set_option autoImplicit false
@@ -36,7 +36,7 @@ open LeanQbeTest.T.LkM2cJitA64EmitC0Arm64Common
 @[expose] def s5ExtIn : List (SigEntry × Nat) := jitA64EmitExtPre 25
 
 open scoped LeanQbe.T in
-seg_cert! s5Cert armTarget armLayout armLegalTarget armLabelClean (jitA64EmitSlice 25 4)
+seg_cert! s5Cert armTarget armLayout armLegalTarget armLabelClean (jitA64EmitSlice 25 5)
   (hints := live) (ext := s5ExtIn) (chunkSize := 1) (maxBound := 4096)
 
 /-- `checkChunksExt` verification for shard 5. -/

@@ -198,25 +198,26 @@ private theorem ble_false {a b : Nat} (h : b < a) : Nat.ble a b = false :=
 
 private theorem armLen_bin (o : Nat) (h1 : 3 ≤ o) (h2 : o ≤ 16) (h7 : o ≠ 7) (h14 : o ≠ 14)
     (h15 : o ≠ 15) (h16 : o ≠ 16) :
-    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 4 := by
+    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 7 := by
   have hb : Nat.ble o 16 = true := Nat.ble_eq.mpr h2
-  simp only [instrArmLen, opKind, ble_false (show 2 < o by omega), hb]
+  simp only [instrArmLen, instrBodyArmLen, jitFuelPrefixLen, opKind,
+    ble_false (show 2 < o by omega), hb]
   simp [h7, h14, h15, h16]
 
 private theorem armLen_mem (o : Nat) (h1 : 17 ≤ o) (h2 : o ≤ 22) :
-    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 4 := by
-  simp only [instrArmLen, opKind, ble_false (show 2 < o by omega),
-    ble_false (show 16 < o by omega)]
+    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 7 := by
+  simp only [instrArmLen, instrBodyArmLen, jitFuelPrefixLen, opKind,
+    ble_false (show 2 < o by omega), ble_false (show 16 < o by omega)]
   by_cases h : o ≤ 19
   · simp [Nat.ble_eq.mpr h]
   · simp [ble_false (show 19 < o by omega), Nat.ble_eq.mpr h2]
 
 private theorem armLen_hi (o : Nat) (h1 : 29 ≤ o) :
-    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 1 := by
+    instrArmLen { op := o, dst := 0, src1 := 0, src2 := 0, imm := 0 } = 4 := by
   obtain ⟨k, hk⟩ : ∃ k, o - 23 = k + 6 := ⟨o - 29, by omega⟩
-  simp only [instrArmLen, opKind, ble_false (show 2 < o by omega),
-    ble_false (show 16 < o by omega), ble_false (show 19 < o by omega),
-    ble_false (show 22 < o by omega), hk]
+  simp only [instrArmLen, instrBodyArmLen, jitFuelPrefixLen, opKind,
+    ble_false (show 2 < o by omega), ble_false (show 16 < o by omega),
+    ble_false (show 19 < o by omega), ble_false (show 22 < o by omega), hk]
   cases k <;> rfl
 
 theorem jea_arm_len_wp (Γ : Env) :
@@ -404,7 +405,7 @@ private theorem refInstrWords_length (c t : Nat) (ins : Instr0) :
   | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 => rfl
   | n + 30 =>
     rw [armLen_hi _ (show 29 ≤ n + 30 by omega)]
-    simp [refInstrWords]
+    simp [refInstrWords, refFuelPrefixWords, refInstrBodyWords]
 
 private theorem refCodeWords_length (M : FlatMod0) (fi c : Nat) (code : List Instr0) :
     (refCodeWords M fi c code).length = codeArmLen code := by

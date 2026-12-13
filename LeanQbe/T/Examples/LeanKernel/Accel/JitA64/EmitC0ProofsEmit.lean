@@ -259,8 +259,9 @@ set_option hygiene false in
 /-- Close the final `OutSt` prefix goal against the reference word list. -/
 macro "fin_words " hQ:ident hst:ident : tactic => `(tactic| (
   refine $hQ _ (cast (congrArg (fun Y => OutSt _ _ _ Y _) ?_) $hst)
-  simp only [refInstrWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
-    refPrologueWords, wLdrX9, wLdrX10, wStrX9, aluWord, csetWord, decodeInstr0, u32Mod, jitTrapIdx,
+  simp only [refInstrWords, refFuelPrefixWords, refInstrBodyWords, refBinopWords, refMemWords,
+    refCallWords, refCheckWords, refPrologueWords, wLdrX9, wLdrX10, wStrX9, aluWord, csetWord,
+    decodeInstr0, u32Mod, jitTrapIdx, jitOofIdx, jitFuelPrefixLen,
     List.append_assoc, List.cons_append, List.nil_append, List.append_cancel_left_eq]
   (try simp only [BitVec.toNat_eq, toNat_lit64, Nat.reducePow, Nat.reduceMod,
     not_true_eq_false] at *)
@@ -284,23 +285,43 @@ private theorem refBinopWords_length (ins : Instr0) :
 
 /-! ## 4. Emitters -/
 
+private def OutStRev (outPtr : BitVec 64) (L : Nat) (R : Mem 64 → Prop)
+    (X0 rev : List Nat) (n : Nat) (m : Mem 64) : Prop :=
+  OutSt outPtr L R (X0 ++ rev.reverse) m ∧ (X0 ++ rev.reverse).length = n
+
+private theorem wp_call_put_rev {Γ : Env} (hPut : Γ.Has "jea_put" jeaPutSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a1 a2 a3 : Arg Val i64} {k : Tup Val [] → Expr Val Cont rs}
+    {outPtr : BitVec 64} {L n : Nat} {R : Mem 64 → Prop} {X0 rev : List Nat}
+    (hbuf : a1.val = outPtr) (hidx : a2.val.toNat = n)
+    (hcap : 4 * (n + 1) ≤ L) (hfit : L ≤ 2 ^ 64)
+    (hst : OutStRev outPtr L R X0 rev n m)
+    (hk : ∀ m', OutStRev outPtr L R X0 (a3.val.toNat :: rev) (n + 1) m' → wp Γ Q X (k ()) m') :
+    wp Γ Q X (.call "jea_put" (as := [i64, i64, i64]) (bs := []) (a1, a2, a3, ()) k) m := by
+  refine wp_call_put hPut hbuf (by rw [hst.2, hidx]) (by rw [hst.2]; exact hcap) hfit hst.1
+    fun m' hm' => hk m' ?_
+  have heq : (X0 ++ rev.reverse) ++ [a3.val.toNat] = X0 ++ (a3.val.toNat :: rev).reverse := by
+    simp [List.reverse_cons, List.append_assoc]
+  exact ⟨heq ▸ hm', by rw [← heq, List.length_append, List.length_singleton, hst.2]⟩
+
 theorem jea_emit_stub_wp (Γ : Env) (hPut : Γ.Has "jea_put" jeaPutSpec) :
     ∀ xs m Q X, jeaEmitStubSpec xs m Q X → Func.wp Γ jea_emit_stub_body xs m Q X := by
-  rintro ⟨outPtr, md, ⟨⟩⟩ m Q X hpre
-  obtain ⟨L, X0, R, hlen, hcap, hfit, hst, hQ⟩ := outSt_of_emitPre hpre
+  rintro ⟨outPtr, outLen, md, ⟨⟩⟩ m Q X hpre
+  obtain ⟨L, X0, R, hlen, hcap, hfit, hst0, hQ⟩ := outSt_of_emitPre hpre
+  have hst : OutStRev outPtr L R X0 [] 0 m := ⟨by simpa using hst0, by simpa using hlen⟩
+  clear hst0 hlen
   unfold Func.wp jea_emit_stub_body
   c0_hfast_nogrp_nobound
   simp only [refStubWords, List.length_cons, List.length_nil] at hcap
   repeat
-    refine wp_call_put hPut rfl ?_ ?_ hfit hst fun m hst => ?_
-    · (try simp only [Arg.val, List.length_append, List.length_singleton]); bv_omega
-    · (try simp only [List.length_append, List.length_singleton]); omega
+    refine wp_call_put_rev hPut rfl (by decide) (by omega) hfit hst fun m hst => ?_
     c0_hfast_nogrp_nobound
-  refine hQ _ (cast (congrArg (fun Y => OutSt outPtr L R Y _) ?_) hst)
-  simp only [refStubWords, List.append_assoc, List.cons_append,
-    List.nil_append, List.append_cancel_left_eq, List.cons.injEq, Arg.val, and_true]
+  refine hQ _ (cast (congrArg (fun Y => OutSt outPtr L R Y _) ?_) hst.1)
+  simp only [List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append, refStubWords, List.append_cancel_left_eq, List.cons.injEq, Arg.val,
+    and_true]
   repeat' constructor
-  all_goals first | rfl | (have := md.isLt; bv_nat)
+  all_goals first | rfl | (have := md.isLt; have := outLen.isLt; bv_nat)
 
 theorem jea_emit_prologue_wp (Γ : Env) (hPut : Γ.Has "jea_put" jeaPutSpec) :
     ∀ xs m Q X, jeaEmitPrologueSpec xs m Q X → Func.wp Γ jea_emit_prologue_body xs m Q X := by
@@ -401,31 +422,31 @@ theorem jea_emit_check_wp (Γ : Env) (hPut : Γ.Has "jea_put" jeaPutSpec)
   emit_steps hPut hfit hst hc9'
   all_goals fin_words hQ hst
 
-private theorem refInstrWords_binop {cur tgt : Nat} {ins : Instr0}
-    (h : 3 ≤ ins.op ∧ ins.op ≤ 16) : refInstrWords cur tgt ins = refBinopWords ins := by
-  unfold refInstrWords
+private theorem refInstrBodyWords_binop {bcur tgt : Nat} {ins : Instr0}
+    (h : 3 ≤ ins.op ∧ ins.op ≤ 16) : refInstrBodyWords bcur tgt ins = refBinopWords ins := by
+  unfold refInstrBodyWords
   simp only [show ins.op ≠ 0 by omega, show ins.op ≠ 1 by omega, show ins.op ≠ 2 by omega,
     show ins.op ≤ 16 by omega, ↓reduceIte]
 
-private theorem refInstrWords_mem {cur tgt : Nat} {ins : Instr0}
-    (h : 17 ≤ ins.op ∧ ins.op ≤ 22) : refInstrWords cur tgt ins = refMemWords ins := by
-  unfold refInstrWords
+private theorem refInstrBodyWords_mem {bcur tgt : Nat} {ins : Instr0}
+    (h : 17 ≤ ins.op ∧ ins.op ≤ 22) : refInstrBodyWords bcur tgt ins = refMemWords ins := by
+  unfold refInstrBodyWords
   simp only [show ins.op ≠ 0 by omega, show ins.op ≠ 1 by omega, show ins.op ≠ 2 by omega,
     show ¬ ins.op ≤ 16 by omega, show ins.op ≤ 22 by omega, ↓reduceIte]
 
-private theorem refInstrWords_call {cur tgt : Nat} {ins : Instr0}
-    (h : ins.op = 25) : refInstrWords cur tgt ins = refCallWords cur tgt ins := by
-  unfold refInstrWords
+private theorem refInstrBodyWords_call {bcur tgt : Nat} {ins : Instr0}
+    (h : ins.op = 25) : refInstrBodyWords bcur tgt ins = refCallWords bcur tgt ins := by
+  unfold refInstrBodyWords
   simp only [h]; rfl
 
-private theorem refInstrWords_check {cur tgt : Nat} {ins : Instr0}
-    (h : ins.op = 27 ∨ ins.op = 28) : refInstrWords cur tgt ins = refCheckWords cur ins := by
-  unfold refInstrWords
+private theorem refInstrBodyWords_check {bcur tgt : Nat} {ins : Instr0}
+    (h : ins.op = 27 ∨ ins.op = 28) : refInstrBodyWords bcur tgt ins = refCheckWords bcur ins := by
+  unfold refInstrBodyWords
   rcases h with h | h <;> simp only [h] <;> rfl
 
-private theorem refInstrWords_length_pos (cur tgt : Nat) (ins : Instr0) :
-    1 ≤ (refInstrWords cur tgt ins).length := by
-  unfold refInstrWords refBinopWords refMemWords refCallWords refCheckWords
+private theorem refInstrBodyWords_length_pos (bcur tgt : Nat) (ins : Instr0) :
+    1 ≤ (refInstrBodyWords bcur tgt ins).length := by
+  unfold refInstrBodyWords refBinopWords refMemWords refCallWords refCheckWords
   simp only [apply_ite List.length, List.length_cons, List.length_nil]
   repeat' split
   all_goals omega
@@ -436,16 +457,16 @@ macro "op_facts" : tactic => `(tactic| (
     toNat_lit64, Nat.reducePow, Nat.reduceMod, not_true_eq_false] at *) <;> omega))
 
 set_option hygiene false in
-/-- Eliminate a call to a sub-emitter whose chunk equals `refInstrWords` in this branch. -/
+/-- Eliminate a call to a sub-emitter whose chunk equals `refInstrBodyWords` in this branch. -/
 macro "callee3 " hHas:ident lem:ident : tactic => `(tactic| (
-  have e := @$lem cur.toNat tgt.toNat (decodeInstr0 w.toNat) (by op_facts)
-  rw [e] at hcap hQ
+  have e := @$lem (cur + 3).toNat tgt.toNat (decodeInstr0 w.toNat) (by op_facts)
+  rw [e] at hcapB hQ1
   refine wp_call_emit3 $hHas ?_
   dsimp only [jeaEmitBinopSpec, jeaEmitMemSpec, jeaEmitCheckSpec, Arg.val]
-  refine emitPre_of_outSt hst hlen hcap hfit fun _ hst => ?_
+  refine emitPre_of_outSt hst1 hlen1 hcapB hfit fun _ hst => ?_
   c0_hfast_nogrp_nobound
-  emit_steps hPut hfit hst hlen
-  all_goals exact hQ _ hst))
+  emit_steps hPut hfit hst hlen1
+  all_goals exact hQ1 _ hst))
 
 theorem jea_emit_instr_wp (Γ : Env) (hPut : Γ.Has "jea_put" jeaPutSpec)
     (hBword : Γ.Has "jea_bword" jeaBwordSpec)
@@ -456,45 +477,77 @@ theorem jea_emit_instr_wp (Γ : Env) (hPut : Γ.Has "jea_put" jeaPutSpec)
     ∀ xs m Q X, jeaEmitInstrSpec xs m Q X → Func.wp Γ jea_emit_instr_body xs m Q X := by
   rintro ⟨outPtr, cur, w, tgt, ⟨⟩⟩ m Q X hpre
   obtain ⟨L, X0, R, hlen, hcap, hfit, hst, hQ⟩ := outSt_of_emitPre hpre
-  have hx : ((decodeInstr0 w.toNat).op = 0 → 4 * (cur.toNat + 3) ≤ L) ∧
-      ((decodeInstr0 w.toNat).op = 1 → 4 * (cur.toNat + 4) ≤ L) ∧
-      ((decodeInstr0 w.toNat).op = 2 → 4 * (cur.toNat + 2) ≤ L) ∧
-      ((decodeInstr0 w.toNat).op = 24 → 4 * (cur.toNat + 3) ≤ L) ∧
-      ((decodeInstr0 w.toNat).op = 26 → 4 * (cur.toNat + 3) ≤ L) ∧
-      4 * (cur.toNat + 1) ≤ L := by
-    refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, ?_⟩
-    all_goals first
-      | (have := refInstrWords_length_pos cur.toNat tgt.toNat (decodeInstr0 w.toNat); omega)
-      | (simp only [refInstrWords, h] at hcap; simp at hcap; omega)
+  simp only [refInstrWords, refFuelPrefixWords, jitFuelPrefixLen, List.length_append,
+    List.length_cons, List.length_nil] at hcap
+  have hposB := refInstrBodyWords_length_pos (cur.toNat + 3) tgt.toNat (decodeInstr0 w.toNat)
+  have hcur3 : (cur + 3).toNat = cur.toNat + 3 := by bv_nat
+  have hcapB : 4 * ((cur + 3).toNat +
+      (refInstrBodyWords (cur + 3).toNat tgt.toNat (decodeInstr0 w.toNat)).length) ≤ L := by
+    rw [hcur3]; omega
+  have hx : ((decodeInstr0 w.toNat).op = 0 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      ((decodeInstr0 w.toNat).op = 1 → 4 * ((cur + 3).toNat + 4) ≤ L) ∧
+      ((decodeInstr0 w.toNat).op = 2 → 4 * ((cur + 3).toNat + 2) ≤ L) ∧
+      ((decodeInstr0 w.toNat).op = 24 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      ((decodeInstr0 w.toNat).op = 26 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      4 * ((cur + 3).toNat + 1) ≤ L := by
+    refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, by omega⟩
+    all_goals (simp only [refInstrBodyWords, h] at hcapB; simp at hcapB; omega)
   simp only [decodeInstr0] at hx
   have := cur.isLt
   have := w.isLt
   have := tgt.isLt
   unfold Func.wp jea_emit_instr_body
   c0_hfast_nogrp_nobound
+  -- Step the 3-instruction fuel check/decrement prefix before branching on `op`
+  refine wp_call_put hPut rfl (by side_nat hlen) (by side_nat hlen) hfit hst fun _ hst => ?_
+  c0_hfast_nogrp_nobound
+  refine wp_call_bword hBword ?_
+  c0_hfast_nogrp_nobound
+  refine wp_call_put hPut rfl (by side_nat hlen) (by side_nat hlen) hfit hst fun _ hst => ?_
+  c0_hfast_nogrp_nobound
+  refine wp_call_put hPut rfl (by side_nat hlen) (by side_nat hlen) hfit hst fun m1 hst => ?_
+  c0_hfast_nogrp_nobound
+  let X1 := X0 ++ refFuelPrefixWords cur.toNat
+  have hst1 : OutSt outPtr L R X1 m1 := by
+    refine cast (congrArg (fun Y => OutSt outPtr L R Y m1) ?_) hst
+    simp only [X1, refFuelPrefixWords, jitOofIdx, List.append_assoc, List.cons_append,
+      List.nil_append, List.append_cancel_left_eq, List.cons.injEq, and_true]
+    refine ⟨by bv_nat, by bv_nat, by bv_nat⟩
+  have hlen1 : X1.length = (cur + 3).toNat := by
+    simp only [X1, refFuelPrefixWords, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have hQ1 : ∀ m', OutSt outPtr L R
+      (X1 ++ refInstrBodyWords (cur + 3).toNat tgt.toNat (decodeInstr0 w.toNat)) m' → Q () m' := by
+    intro m' hm'
+    apply hQ m'
+    simpa only [X1, refInstrWords, jitFuelPrefixLen, hcur3, List.append_assoc] using hm'
+  clear hst hQ hlen hcap
   generalize hop' : w % 256 = op at *
   have hop : op.toNat = w.toNat % 256 := by
     subst hop'; simp only [BitVec.toNat_umod, toNat_lit64, Nat.reducePow, Nat.reduceMod]
   clear hop'
-  have hx' : (op.toNat = 0 → 4 * (cur.toNat + 3) ≤ L) ∧
-      (op.toNat = 1 → 4 * (cur.toNat + 4) ≤ L) ∧ (op.toNat = 2 → 4 * (cur.toNat + 2) ≤ L) ∧
-      (op.toNat = 24 → 4 * (cur.toNat + 3) ≤ L) ∧ (op.toNat = 26 → 4 * (cur.toNat + 3) ≤ L) ∧
-      4 * (cur.toNat + 1) ≤ L := by
+  have hx' : (op.toNat = 0 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      (op.toNat = 1 → 4 * ((cur + 3).toNat + 4) ≤ L) ∧
+      (op.toNat = 2 → 4 * ((cur + 3).toNat + 2) ≤ L) ∧
+      (op.toNat = 24 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      (op.toNat = 26 → 4 * ((cur + 3).toNat + 3) ≤ L) ∧
+      4 * ((cur + 3).toNat + 1) ≤ L := by
     rw [hop]; exact hx
-  emit_steps hPut hfit hst hx'
+  emit_steps hPut hfit hst1 hx'
   all_goals first
-    | fin_words hQ hst
-    | callee3 hBinop refInstrWords_binop
-    | callee3 hMem refInstrWords_mem
-    | callee3 hCheck refInstrWords_check
-    | (have e := @refInstrWords_call cur.toNat tgt.toNat (decodeInstr0 w.toNat) (by op_facts)
-       rw [e] at hcap hQ
+    | fin_words hQ1 hst1
+    | callee3 hBinop refInstrBodyWords_binop
+    | callee3 hMem refInstrBodyWords_mem
+    | callee3 hCheck refInstrBodyWords_check
+    | (have e := @refInstrBodyWords_call (cur + 3).toNat tgt.toNat (decodeInstr0 w.toNat)
+         (by op_facts)
+       rw [e] at hcapB hQ1
        refine wp_call_emit4 hCall ?_
        dsimp only [jeaEmitCallSpec, Arg.val]
-       refine emitPre_of_outSt hst hlen hcap hfit fun _ hst => ?_
+       refine emitPre_of_outSt hst1 hlen1 hcapB hfit fun _ hst => ?_
        c0_hfast_nogrp_nobound
-       emit_steps hPut hfit hst hlen
-       all_goals exact hQ _ hst)
+       emit_steps hPut hfit hst hlen1
+       all_goals exact hQ1 _ hst)
 
 end
 
