@@ -334,10 +334,10 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hlt : limbLenNat aVal > limbLenNat bVal := by bv_omega
+                    have hlt : limbLenNat aVal > limbLenNat bVal := by wnf_omega
                     exact ⟨rfl, by rw [Nat.max_eq_left (by omega)]⟩
                 · ftactic =>
-                    have hnot : limbLenNat aVal ≤ limbLenNat bVal := by bv_omega
+                    have hnot : limbLenNat aVal ≤ limbLenNat bVal := by wnf_omega
                     exact ⟨rfl, by rw [Nat.max_eq_right hnot]⟩
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_nat_bits` against `lcnfNatBitsSpec`. -/

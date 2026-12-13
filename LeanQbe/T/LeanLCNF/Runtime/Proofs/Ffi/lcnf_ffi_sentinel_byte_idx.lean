@@ -230,7 +230,7 @@ public theorem lcnf_ffi_sentinel_byte_idx_wp (Γ : Env) :
                 have hmod : w.toNat.log2 % 8 = 0 := htProps.2.2.mp h1
                 have hlog0 : w.toNat.log2 = 0 := by
                   have : w.toNat.log2 < 8 := Nat.lt_of_div_eq_zero (by decide : 0 < 8) ht0; omega
-                have hkbv : k = BitVec.ofNat 64 target := by bv_omega
+                have hkbv : k = BitVec.ofNat 64 target := by wnf_omega
                 rw [hkbv, ht0]
                 simpa [sentinelByteIdx, ite_eq_right hw0, ite_eq_left hmod, hlog0] using hQ
 

@@ -52,7 +52,7 @@ public theorem bn_copy_wp (Γ : Env) :
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hiLt : idx < n.toNat := by bv_omega
+          have hiLt : idx < n.toNat := by wnf_omega
           have hlt61 : idx < 2 ^ 61 := by omega
           have hsrc : (BitVec.ofNat 64 idx).toNat < srcXs.length := by
             rw [bv_toNat_ofNat_lt hlt64]; omega
@@ -68,7 +68,7 @@ public theorem bn_copy_wp (Γ : Env) :
                   by dsimp only; rw [hxsEq, replacePrefix_set (by omega) (by omega)]⟩
                 (by simp only [bv64_mul8_toNat_div8 hlt61] at *; framecalc)
       · ftactic =>
-          have hDone : idx = n.toNat := by bv_omega
+          have hDone : idx = n.toNat := by wnf_omega
           rw [hDone] at hxsEq
           rw [hxsEq] at hmL
           framecalc

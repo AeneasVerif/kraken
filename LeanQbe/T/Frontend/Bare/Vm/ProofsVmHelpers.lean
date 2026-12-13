@@ -827,7 +827,7 @@ theorem vm_emit_tape_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         (by framecalc using hm1) ?_
       simp only [eq_true hne, ↓reduceIte]
       have htn1 : (tnodes + 1).toNat = (emitted ++ [tn]).length := by
-        simp only [List.length_append, List.length_singleton]; bv_omega
+        simp only [List.length_append, List.length_singleton]; wnf_omega
       have htw1 : (BitVec.ofNat 64 (twpos.toNat + 3)).toNat = 3 * (emitted ++ [tn]).length := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), htwEq]
         simp only [List.length_append, List.length_singleton]; omega

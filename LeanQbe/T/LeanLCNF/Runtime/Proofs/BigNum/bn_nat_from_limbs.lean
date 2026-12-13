@@ -239,7 +239,7 @@ public theorem bn_nat_from_limbs_wp (Γ : Env)
             have htn1 : tn = 1 := by
               have := congrArg BitVec.toNat htn1Bit
               rwa [htnMod] at this
-            have hnlt63 : ¬ bufXs[0 / 8].toNat < 2 ^ 63 := by bv_omega
+            have hnlt63 : ¬ bufXs[0 / 8].toNat < 2 ^ 63 := by wnf_omega
             have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
             have hValEq : limbsVal (List.take n.toNat bufXs) = bufXs[0 / 8].toNat := by
               rw [← limbsVal_trimLenLoop bufXs n.toNat hnLen,

@@ -451,7 +451,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
   have hby16 : ¬ bytesBV.toNat < 16 := by
     unfold bytesBV bytes rtMinObjBytes rtMaxObjBytes at *
     have : align8 sz.toNat < 2 ^ 64 := by unfold align8; omega
-    bv_omega
+    wnf_omega
   have hbyMax : bytes < rtMaxObjBytes := hmax
   dsimp [Func.wp, lcnf_alloc_body]
   sym =>
@@ -533,7 +533,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                             hJret (st', q.fst) m' ⟨h1, h2, h3, h4, h4', h5⟩) ?_
                         intro Jp hJp
                         have hidxEq : (BitVec.ofNat 64 (align8 sz.toNat / 8) * 8#64).toNat / 8 =
-                            bytes / 8 := by dsimp only [bytes]; bv_omega
+                            bytes / 8 := by dsimp only [bytes] at hsmall ⊢; wnf_omega
                         simp only [hidxEq]
                         by_cases hpz : st.freeList[bytes / 8]'(by rw [hflLen]; exact hsmall) = 0#64
                         · rw [hpz]

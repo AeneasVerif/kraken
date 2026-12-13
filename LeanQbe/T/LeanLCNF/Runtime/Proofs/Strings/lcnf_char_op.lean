@@ -69,7 +69,7 @@ public theorem lcnf_char_op_wp (Γ : Env)
             all_goals tactic =>
               first
               | exact hPre
-              | bv_omega
+              | wnf_omega
         · have hv : isValidCharNat (arg >>> 1).toNat = false := by
             simp only [isValidCharNat, Bool.or_eq_false_iff, Bool.and_eq_false_iff,
               decide_eq_false_iff_not]
@@ -81,7 +81,7 @@ public theorem lcnf_char_op_wp (Γ : Env)
             all_goals tactic =>
               first
               | exact hPre
-              | bv_omega
+              | wnf_omega
   · by_cases h1 : op = 1#64
     · subst h1
       rw [ite_eq_left (Or.inr rfl), ite_eq_right (by decide)] at hPre

@@ -174,7 +174,8 @@ private theorem arr_ensure_step_store_finish {r rt : BitVec 64} {st1 : RtC0State
       rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChildsNext ⋆ R) mEnd := by
   have hi64 : i < 2 ^ 64 := by unfold arrMaxCap at hcapMax; omega
   have hregAddr' : r + 24#64 + BitVec.ofNat 64 (8 * (i + 1)) =
-      r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64 := by bv_omega
+      r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64 := by
+    rw [Nat.mul_add, BitVec.ofNat_add, ← BitVec.add_assoc]
   have hregSz' : 8 * (newCap - (i + 1)) = 8 * (newCap - i) - 8 := by omega
   have htake : arrObj.fields.take (i + 1) = arrObj.fields.take i ++ [arrObj.fields[i]] :=
     List.take_succ_eq_append_getElem hlt
@@ -354,8 +355,8 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                 rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆
                                 lcnfHeap (curChilds (i + 1)) ⋆ R)) m3)
                           (fun _ ⟨⟩ m3 hm3 => by
-                            have hbvAdd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-                              bv_omega
+                            have hbvAdd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) :=
+                              (BitVec.ofNat_add i 1).symm
                             have hbvTo : (BitVec.ofNat 64 i + 1).toNat = i + 1 := by
                               change (BitVec.ofNat 64 i + 1#64).toNat = i + 1
                               rw [hbvAdd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
