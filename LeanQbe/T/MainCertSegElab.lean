@@ -61,7 +61,8 @@ private def collectTasks {α : Type _} :
   | t :: ts => do let v ← t.get; .ok (v :: (← collectTasks ts))
 
 private def evalLoweredFlatAux (I : Isa) (lt : LegalTarget)
-    (items : List (TFlatFn × Except (Fn → I.Hints) I.Hints × Bool)) :
+    (items : List (TFlatFn × Except (Fn → I.Hints) I.Hints × Bool))
+    (emitCross : Bool := false) :
     Except String (List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool)) :=
   let tasks := items.map fun (f, hSrc, excluded) => Task.spawn fun () =>
     if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
@@ -72,8 +73,13 @@ private def evalLoweredFlatAux (I : Isa) (lt : LegalTarget)
         let (h, mf) := match hSrc with
           | .ok h => (h, midStageFlatWith lt h.crossData ef)
           | .error hintsOf =>
-            let mf := midStageFlat lt ef
-            (hintsOf mf.toFn, mf)
+            if emitCross then
+              let (mf, cd) := midStageSynthesizeCrossFlat {} lt true ef
+                (midStagePreCrossFlat {} lt ef)
+              ({ hintsOf mf.toFn with crossData := cd }, mf)
+            else
+              let mf := midStageFlat lt ef
+              (hintsOf mf.toFn, mf)
         let ext := TFlat.ext mf.body
         if excluded then
           .ok (f.name, h, ([] : List I.Directive), ext, mf.sig, true)
@@ -209,14 +215,14 @@ def makeSegCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 
 /-- Curried live-hint evaluator (`hints := live`) for `seg_cert!` / `linked_seg_cert!` over
 decoded `List TFlatFn`, attaching the synthesized `hintsLit?` for optional staged emission. -/
-def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+private def makeSegCertLiveEvaluatorCore (emitCross : Bool) (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun fs => do
   let lowered ← evalLoweredFlatAux I lt
-    (fs.map fun f => (f, .error hintsOf, excludeNames.contains f.name))
+    (fs.map fun f => (f, .error hintsOf, excludeNames.contains f.name)) emitCross
   let runs ← splitSegRuns I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
     excludeNames lowered
   let hintsLit := Lean.toExpr (lowered.map (·.2.1))
@@ -224,13 +230,31 @@ def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     | [] => []
     | r :: rs => { r with hintsLit? := some hintsLit } :: rs
 
+def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    (hintsOf : Fn → I.Hints)
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    List TFlatFn → Except String (List EvalSegRun) :=
+  makeSegCertLiveEvaluatorCore false I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
+    pruneExt excludeNames hintsOf
+
+def makeLinkedCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    (hintsOf : Fn → I.Hints)
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    List TFlatFn → Except String (List EvalSegRun) :=
+  makeSegCertLiveEvaluatorCore true I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
+    pruneExt excludeNames hintsOf
+
 /-- Reify a list of PHOAS `Fn`s into `Type 0` `TFlatFn`s for auto-materialization. -/
 def evalReifyFns (fs : List Fn) : List TFlatFn :=
   fs.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
 
 /-- PHOAS fallback live-hint evaluator (`hints := live`) for `seg_cert!` / `linked_seg_cert!`. -/
-def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+private def evalSegCertPhoasLiveCore (emitCross : Bool) (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints) (fs : List Fn)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
@@ -239,7 +263,7 @@ def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let wfOk := tfs.all TFlatFn.wfCheck
   let lowered ← if wfOk then
     evalLoweredFlatAux I lt
-      (tfs.map fun f => (f, .error hintsOf, excludeNames.contains f.name))
+      (tfs.map fun f => (f, .error hintsOf, excludeNames.contains f.name)) emitCross
   else
     evalLoweredPhoasAux I lt
       (fs.map fun f => (f, .error hintsOf, excludeNames.contains f.name))
@@ -250,6 +274,24 @@ def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   pure <| match runs with
     | [] => []
     | r :: rs => { r with hintsLit? := some hintsLit, autoFlats? } :: rs
+
+def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    (hintsOf : Fn → I.Hints) (fs : List Fn)
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    List TFlatFn → Except String (List EvalSegRun) :=
+  evalSegCertPhoasLiveCore false I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
+    pruneExt excludeNames hintsOf fs
+
+def evalLinkedCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    (hintsOf : Fn → I.Hints) (fs : List Fn)
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    List TFlatFn → Except String (List EvalSegRun) :=
+  evalSegCertPhoasLiveCore true I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
+    pruneExt excludeNames hintsOf fs
 
 /-- PHOAS fallback oracle-hint evaluator for `seg_cert!` / `linked_seg_cert!`. -/
 def evalSegCertPhoasHints (I : Isa) (lt : LegalTarget) (raBytes : Nat)
@@ -591,6 +633,7 @@ private structure StagedRunCtx where
   flatExprs : Array Lean.Expr
   flatFns : Array TFlatFn
   stagedOpt : Option Bool
+  szThresh : Nat := stagedAutoThreshold
   runner : Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData
 
 private def makeElabStagedRunner (b : CertBaseEnv) (hintsE : Lean.Expr) :
@@ -627,18 +670,24 @@ private def runStagedFnEval (cmd : String) (b : CertBaseEnv) (pruneExt : Bool)
   | .error e => throwError "{cmd}: {e}"
   | .ok sd => return sd
 
+private def chunkNeedsAutoStaged (szThresh : Nat) (flatFns : Array TFlatFn) (runStartIdx : Nat)
+    (ch : EvalChunkData) : Bool := Id.run do
+  let mut szSum : Nat := 0
+  let mut carrySum : Nat := 0
+  for j in [:ch.fnCount] do
+    let idx := runStartIdx + ch.startIdx + j
+    if h : idx < flatFns.size then
+      let f := flatFns[idx]
+      szSum := szSum + tflatSize f.body
+      carrySum := carrySum + tflatCarryMulOps f.body
+  return szSum >= szThresh || carrySum >= stagedAutoCarryOpThreshold
+
 private def shouldStageChunk (ctx : StagedRunCtx) (runStartIdx : Nat)
     (ch : EvalChunkData) : Bool :=
   if ch.fnCount == 0 then false
   else match ctx.stagedOpt with
   | some b => b
-  | none => Id.run do
-    for j in [:ch.fnCount] do
-      let idx := runStartIdx + ch.startIdx + j
-      if h : idx < ctx.flatFns.size then
-        if needsAutoStaged ctx.flatFns[idx] then
-          return true
-    return false
+  | none => chunkNeedsAutoStaged ctx.szThresh ctx.flatFns runStartIdx ch
 
 private def privatizeCmFlat (ac : AcycChunkNames) : CoreM AcycChunkNames := do
   let env ← getEnv
@@ -1077,12 +1126,16 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
               b.maxDirsE, pruneExtE, exclE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
           pure (some (flatFns, flatListE, pf), callE, flatFns)
         | false, some (flatFns, flatListE, pf), true =>
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.makeSegCertLiveEvaluator)
+          let fnNm := if isLinked then ``LeanQbe.T.makeLinkedCertLiveEvaluator
+            else ``LeanQbe.T.makeSegCertLiveEvaluator
+          let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
             #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
               b.maxDirsE, pruneExtE, exclE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
           pure (some (flatFns, flatListE, pf), callE, flatFns)
         | false, none, true =>
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.evalSegCertPhoasLive)
+          let fnNm := if isLinked then ``LeanQbe.T.evalLinkedCertPhoasLive
+            else ``LeanQbe.T.evalSegCertPhoasLive
+          let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
             #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
               b.maxDirsE, pruneExtE, exclE, hintsArgE, fnsE, b.toExprHintsInst, b.toExprDirInst])
           pure (none, callE, [])
@@ -1145,10 +1198,12 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
           Option (Sum (Lean.Expr × Lean.Expr) (Lean.Expr × Name)) × Option StagedRunCtx ←
         match flatResolved? with
         | some (flatFns, flatListE, pfOrEmitted) =>
+          let flatArr := flatFns.toArray
+          let szThresh := if isLinked then 100 else stagedAutoThreshold
           let needsRunner := !isTables && match stagedOpt with
             | some flag => flag
-            | none => flatFns.any fun f =>
-              !exclNames.contains f.name && needsAutoStaged f
+            | none => runs.any fun r =>
+              r.data.chunks.any (chunkNeedsAutoStaged szThresh flatArr r.startIdx)
           let stagedCtx? : Option StagedRunCtx ←
             if needsRunner then
               let some flatExprs ← tryPeelListElems flatListE
@@ -1161,7 +1216,7 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
                 else
                   pure hintsArgE
               let runner ← makeElabStagedRunner b hintsForStagedE
-              pure (some { flatExprs, flatFns := flatFns.toArray, stagedOpt, runner })
+              pure (some { flatExprs, flatFns := flatArr, stagedOpt, szThresh, runner })
             else
               pure none
           let out := match pfOrEmitted with
