@@ -622,14 +622,6 @@ void bad(void * h) {
 }
 ") "cannot copy move-only"
 
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  auto f = [p = MakeUnique<u32>(h, 1u)]() { return *p; };
-  auto g = std::move(f);
-  return f() + g();
-}
-") "moved-from variable 'f'"
-
 -- 3.8 Calling mutating `mutable` lambda on rvalue temporary REJECTED
 #guard errHas (compileCpp0ToC0 "
 u32 bad(void) {

@@ -391,7 +391,7 @@ private def compilePreprocessedCpp0StageA (tuIdx : Nat) (unit0b : CppUnit)
   -- Pass 2: Sugar expansion (`TRY`, `TRY_VOID`, range-`for`, `std::swap`) BEFORE Pass 3 & 4 RAII
   let unit2 ← expandSugar sym3 unit1c
   let sym3 := populateAliasReinterpretInfo sym3 unit2
-  -- Pass 3: Unified bottom-up checking, linear use-after-move verification & move lowering
+  -- Pass 3: Unified bottom-up checking & move lowering
   let bHooks := buildBoringHooks boringReg
   let hooks :=
     (((bHooks.compose moveHooks).compose fnEraseHooks).compose fnPtrHooks).compose
@@ -582,7 +582,7 @@ public def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String
   `ClassRaii.collectClasses` + `MoveSem.collectMoveSemantics` + `OverloadStd.collectOperators`
 * Pass 2: `StdTypes.expandSugar` (`TRY`, `TRY_VOID`, range-`for`, `std::swap`)
 * Pass 3: `ConstRef.checkAndResolveBodies` + `ClassRaii.checkClassBodies` +
-  `MoveSem.checkAndLowerMoves` (`checkMoveUseAfterMove` linear ownership checker)
+  `MoveSem.checkAndLowerMoves`
 * Pass 4: `ClassRaii.insertRaiiDtors` + `MoveSem.pruneMovedDtors`
 * Pass 5: `ClassRaiiLower.lowerClassesAndSroaWithSym` + `StdTypes.lowerStdTypesWithSym`
 * Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/

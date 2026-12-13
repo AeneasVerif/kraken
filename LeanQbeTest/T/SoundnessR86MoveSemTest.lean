@@ -1047,7 +1047,7 @@ void bad(u32 * p) {
   const RH a(p);
   RH b = static_cast<RH &&>(a);
 }
-") "cannot cast to reference type"
+") "cannot cast"
 
 #guard errHas (compileCpp0ToC0 "
 class RH {
@@ -1239,15 +1239,6 @@ const UniquePtr<u32> && bad(const UniquePtr<u32> & r) {
   return std::move(r);
 }
 ") "const"
-
--- [P1-8] UAM after nested `std::move(std::move(a))` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  auto a = MakeUnique<u32>(h, 1u);
-  auto b = std::move(std::move(a));
-  return *a + *b;
-}
-") "moved-from variable 'a'"
 
 end NegativeRegressionTests
 

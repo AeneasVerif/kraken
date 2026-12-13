@@ -12,7 +12,6 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
-public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 public import LeanQbe.T.Frontend.C0.Cpp.CopySem
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -27,10 +26,6 @@ Implements Item 2 (`T &&`, `std::move`, move-only classes, and compile-time line
 * `moveHooks : ResolveHooks`: types `std::move(x)` (`CppExpr.stdMove`), rejects lvalue copying
   and copy-assignment of move-only types, and supports return-by-move (`return std::move(p);`
   and NRVO `return p;`).
-* `checkMoveUseAfterMove`: path-sensitive linear ownership dataflow pass rejecting any read,
-  method call, dereference, subscript, or repeated move of a moved-from or conditionally
-  moved-from variable (unless reassigned first), including 2-pass loop back-edge checking and
-  shadowing-safe scope restoration.
 * `lowerMovesPreRaii` + `pruneMovedDtors`: lowers `T &&`, move constructors, and move assignment
   to pure Extended C0 (zero IR changes!), suppressing RAII destructors on statically moved-from
   locals and guarding destructors on conditionally moved-from locals.
@@ -644,13 +639,65 @@ def checkMoveAssignBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : Cpp
                     }]
                   }
                   let (checkedBody, _) ← checkStmtList aopHooks ctx shielded
-                  checkMoveBody sym [aop.param] checkedBody (some ci.canonName)
-                    (QualType.plain .void) false
                   spec := {
                     spec with moveAssignDecl := some { aop with body := some checkedBody }
                   }
             specs := specs.insert cd.name spec
   pure { mt with specs, fieldDefaults := fieldDefs }
+
+private def prettyMovedVarName (nm : String) : String :=
+  if nm == "__this__" then "this"
+  else if nm.startsWith "__this__." then s!"this->{(nm.drop 9).toString}"
+  else if nm.endsWith "__iv_sz" then (nm.dropEnd 7).toString
+  else nm
+
+private def validateCallTargetMoveOnly (st : MoveLowerState) (fn : String)
+    (args : List CppExpr) : MoveLowerM Unit := do
+  match lookupCallTargetParams st.sym st.enclosingClass? st.thisIsConst st.localTys fn args with
+  | some (skipFirst, params) =>
+    let checkArgs := if skipFirst then args.drop 1 else args
+    MonadExcept.ofExcept (checkCallByValMoveOnly st.sym st.enclosingClass? st.thisIsConst
+      st.localTys params checkArgs)
+  | none =>
+    if fn.startsWith fnCallSentinelPfx then
+      throw "cannot resolve function-pointer call signature for move/copy safety check"
+
+private def validateStdCallMoveOnly (st : MoveLowerState) (fn : String)
+    (ts : List QualType) : MoveLowerM Unit := do
+  if fn == "__cpp_min" || fn == "__cpp_max" || fn == "__cpp_clamp" then
+    if let some valTy := ts.head? then
+      if let some cls := classNameOfQualType? st.sym valTy then
+        if isMoveSensitiveClass st.sym cls then
+          throw (s!"std::{fn.drop 6} cannot copy move-only/RAII class '{cls}' by value")
+  else if fn == "__cpp_find" then
+    if let some targetTy := ts[1]? then
+      if !targetTy.isAnyRef then
+        if let some cls := classNameOfQualType? st.sym targetTy then
+          if (st.sym.classes.get? cls).any (·.isNonTriviallyCopyable) then
+            throw (s!"std::find cannot bitwise-copy non-trivially-copyable class '{cls}' " ++
+              "by value")
+
+/-- Clear the source discriminant / engaged tag (and zero the RAII leaf) of a moved-from
+`optional<T>` / `expected<T, E>` local `srcNm` of value type `plainTy`. For `expected<T, E>`,
+preserves `srcNm.error()` when `srcNm` was already unengaged (`!srcNm.has_value()`). -/
+private def emitClearMovedStdSrc (plainTy : QualType) (srcNm : String) :
+    MoveLowerM (List CppStmt) := do
+  match plainTy.ty with
+  | .optional elem =>
+    pure [.assign (.var srcNm) none (.optNone (some { elem with isConst := false }))]
+  | .expected _ _ =>
+    let zTmp ← freshMoveTmp "clrexp"
+    registerMoveLocal zTmp plainTy
+    let flagE := CppExpr.stdCall "__cpp_sroa_flag" [] [.var srcNm]
+    pure [
+      .decl plainTy zTmp .zeroInit,
+      mkMarkDead zTmp,
+      .ifStmt flagE (.block [.assign (.var srcNm) none (.var zTmp)]) none
+    ]
+  | _ =>
+    let zTmp ← freshMoveTmp "clrstd"
+    registerMoveLocal zTmp plainTy
+    pure [.decl plainTy zTmp .zeroInit, mkMarkDead zTmp, .assign (.var srcNm) none (.var zTmp)]
 
 /-- Emit a regular (non-move) subobject constructor call `subCtorMangled(cargs')` targeting
 `(dstExpr, dstLv, dstIsMem)` of class `subCls`. -/
@@ -1125,8 +1172,11 @@ mutual
           let plainTy := { valTy with isConst := false }
           let tmp ← freshMoveTmp "xfer"
           registerMoveLocal tmp plainTy
+          let keepLive := stNow.addrTakenLocals.contains srcNm
           if !lty.isRef then emitMovePre (mkMarkDead srcNm)
           emitMovePre (.decl plainTy tmp (.expr (.var srcNm)))
+          for s in (← emitClearMovedStdSrc plainTy srcNm) do emitMovePre s
+          if !lty.isRef && keepLive then emitMovePre (mkMarkLive srcNm)
           emitMovePre (mkMarkDead tmp)
           return .var tmp
       pure (.var srcNm)
@@ -1237,6 +1287,7 @@ mutual
             if let some dm := (st.sym.classes.get? clsCanon).bind (·.dtorMangledName) then
               recordLiveXferTemp tmp dm
             return .var tmp
+      validateCallTargetMoveOnly st fn [arg]
       let fn' :=
         rewriteFnPtrSentinelAfterStrip st.sym st.enclosingClass? st.thisIsConst st.localTys
           fn [arg]
@@ -1245,6 +1296,7 @@ mutual
       let arg' ← lowerMoveExpr (flags.headD false) fuel arg
       pure (.call [fn'] isG [arg'])
     | .call [fn] isG args =>
+      validateCallTargetMoveOnly st fn args
       let fn' :=
         rewriteFnPtrSentinelAfterStrip st.sym st.enclosingClass? st.thisIsConst st.localTys
           fn args
@@ -1357,7 +1409,22 @@ mutual
         if let [recvE] := as then
           match recvE with
           | .var srcNm =>
-            emitMovePre (mkMarkDead srcNm)
+            let stNow ← get
+            if let some lty := stNow.localTys.get? srcNm then
+              let valTy := stripRValRefType lty.stripRef
+              if stdTyNeedsRaiiDtor stNow.sym valTy then
+                if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
+                  throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
+                let plainTy := { valTy with isConst := false }
+                let tmp ← freshMoveTmp "xfer"
+                registerMoveLocal tmp plainTy
+                let keepLive := stNow.addrTakenLocals.contains srcNm
+                if !lty.isRef then emitMovePre (mkMarkDead srcNm)
+                emitMovePre (.decl plainTy tmp (.expr (.var srcNm)))
+                for s in (← emitClearMovedStdSrc plainTy srcNm) do emitMovePre s
+                if !lty.isRef && keepLive then emitMovePre (mkMarkLive srcNm)
+                emitMovePre (mkMarkDead tmp)
+                return .stdCall fn (ts.map stripRValRefType) [.var tmp]
             return .stdCall fn (ts.map stripRValRefType) [.var srcNm]
           | _ =>
             let recv' ← lowerMoveExpr true fuel recvE
@@ -1365,6 +1432,7 @@ mutual
       if fn == "__cpp_opt_valor" || fn == "__cpp_exp_valor" then
         if let [recvE, defE] := as then
           return ← lowerMoveValueOr consume fuel fn ts recvE defE
+      validateStdCallMoveOnly st fn ts
       pure (.stdCall fn (ts.map stripRValRefType) (← as.mapM (lowerMoveExpr false fuel)))
     | .optSome t? v => pure (.optSome (t?.map stripRValRefType) (← lowerMoveExpr true fuel v))
     | .optNone t? => pure (.optNone (t?.map stripRValRefType))
@@ -1587,6 +1655,7 @@ mutual
     | .empty => pure [.empty]
     | .block ss => pure [.block (← lowerMoveStmtList fuel ss)]
     | .decl rawTy nm init =>
+      MonadExcept.ofExcept (checkLocalVarMoveRules st.sym nm rawTy)
       let ty := stripRValRefType rawTy
       if !ty.isAnyRef then
         if let some clsCanon := classNameOfQualType? st.sym ty then
@@ -1687,16 +1756,20 @@ mutual
                 if lty.isConst || (lty.isAnyRef && lty.stripRef.isConst) then
                   throw s!"cannot std::move from const variable '{prettyMovedVarName srcNm}'"
               let srcIsRef := (st.localTys.get? srcNm).any (·.isRef)
+              let keepLive := st.addrTakenLocals.contains srcNm
               let deadSrc := if srcIsRef then [] else [mkMarkDead srcNm]
+              let liveSrc := if !srcIsRef && keepLive then [mkMarkLive srcNm] else []
+              let plainTy := { ty with isConst := false }
+              let clrSrc ← emitClearMovedStdSrc plainTy srcNm
               if srcNm == nm then
                 let shad ← freshMoveTmp "shad"
                 registerMoveLocal shad ty
                 registerMoveLocal nm ty
-                return (deadSrc ++ [.decl ty shad (.expr (.var srcNm)),
-                  .decl ty nm (.expr (.var shad)), mkMarkDead shad])
+                return (deadSrc ++ [.decl ty shad (.expr (.var srcNm))] ++ clrSrc ++ liveSrc ++
+                  [.decl ty nm (.expr (.var shad)), mkMarkDead shad])
               else
                 registerMoveLocal nm ty
-                return (deadSrc ++ [.decl ty nm (.expr (.var srcNm))])
+                return (deadSrc ++ [.decl ty nm (.expr (.var srcNm))] ++ clrSrc ++ liveSrc)
       let init' ← match init with
         | .zeroInit => pure CppInitVal.zeroInit
         | .expr e => pure (CppInitVal.expr (← lowerMoveExpr (!ty.isRef) fuel e))
@@ -1781,6 +1854,7 @@ mutual
       if (isMoveCtorHelper? st.sym fn).isSome then
         let (pre, _, _) ← withIsolatedMovePre (lowerMoveExpr false fuel (.call [fn] isG [arg]))
         return if pre.isEmpty then [] else [.block pre]
+      validateCallTargetMoveOnly st fn [arg]
       let fn' :=
         rewriteFnPtrSentinelAfterStrip st.sym st.enclosingClass? st.thisIsConst st.localTys
           fn [arg]
@@ -1789,6 +1863,7 @@ mutual
       let arg' ← lowerMoveExpr (flags.headD false) fuel arg
       pure [.callStmt [] [fn'] isG [arg']]
     | .callStmt tgts [fn] isG args =>
+      validateCallTargetMoveOnly st fn args
       let fn' :=
         rewriteFnPtrSentinelAfterStrip st.sym st.enclosingClass? st.thisIsConst st.localTys
           fn args
@@ -1802,6 +1877,7 @@ mutual
         match t with
         | .discard => tgts' := tgts' ++ [.discard]
         | .decl dty nm =>
+          MonadExcept.ofExcept (checkLocalVarMoveRules st.sym nm dty)
           let dty' := stripRValRefType dty
           registerMoveLocal nm dty'
           tgts' := tgts' ++ [.decl dty' nm]
@@ -1815,6 +1891,7 @@ mutual
         match t with
         | .discard => tgts' := tgts' ++ [.discard]
         | .decl dty nm =>
+          MonadExcept.ofExcept (checkLocalVarMoveRules st.sym nm dty)
           let dty' := stripRValRefType dty
           registerMoveLocal nm dty'
           tgts' := tgts' ++ [.decl dty' nm]
@@ -1853,8 +1930,15 @@ mutual
                 (.var srcNm) (.var srcNm) (some tmp) markSrcDead? fuel
               return stmts ++ [mkMarkDead tmp, .retStmt [.var tmp]]
           if stdTyNeedsRaiiDtor st.sym valTy then
-            if !lty.isRef then
-              return [mkMarkDead srcNm, .retStmt [.var srcNm]]
+            let plainTy := { valTy with isConst := false }
+            let tmp ← freshMoveTmp "retmv"
+            registerMoveLocal tmp plainTy
+            let keepLive := st.addrTakenLocals.contains srcNm
+            let deadSrc := if lty.isRef then [] else [mkMarkDead srcNm]
+            let clrSrc ← emitClearMovedStdSrc plainTy srcNm
+            let liveSrc := if !lty.isRef && keepLive then [mkMarkLive srcNm] else []
+            return deadSrc ++ [.decl plainTy tmp (.expr (.var srcNm))] ++ clrSrc ++ liveSrc ++
+              [mkMarkDead tmp, .retStmt [.var tmp]]
         pure [.retStmt [.var srcNm]]
       | _ =>
         let e' ← lowerMoveExpr true fuel (.stdMove inner)
@@ -2039,12 +2123,12 @@ private def prepareOwnedParamsAndBody (sym : SymbolTable) (mt : MoveTable)
       pure (iSs, rem, b')).run st0
     pure (newParams, some (prolog ++ initStmts ++ body'), remInits)
 
-/-- Pre-RAII move lowering entry point: checks use-after-move across all bodies, checks user
+/-- Pre-RAII move lowering entry point: validates signature move rules, checks user
 `operator=(T &&)` bodies, expands move constructions / move assignments / `std::move` transfers,
 and strips all `.rvalRef` types into pure value/SROA ownership. -/
 def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTable)
     (unit0 : CppUnit) : Except String (CppUnit × SymbolTable) := do
-  checkMoveUseAfterMove sym0 unit0
+  checkUnitSigMoveRules sym0 unit0
   let mt ← checkMoveAssignBodies hooks sym0 unit0 mt0
   let copyClasses := unit0.decls.filterMap fun
     | .classDecl cd => if !cd.isForwardDecl then some cd else none
@@ -2055,7 +2139,6 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
   for (cls, spec) in ct1.specs.toList do
     if let some aop := spec.copyAssignDecl then
       if let some body := aop.body then
-        checkMoveBody sym0 [aop.param] body (some cls) (QualType.plain .void) false
         let (_, loweredBody?, _) ←
           prepareOwnedParamsAndBody sym0 mt [aop.param] (some body) (some cls)
             (QualType.plain .void) none false

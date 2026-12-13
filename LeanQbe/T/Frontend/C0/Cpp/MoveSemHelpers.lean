@@ -19,7 +19,7 @@ public import Std.Data.HashSet
 Shared helper definitions factored out of `MoveSem.lean`:
 * Move constructor / move assignment signature predicates and `MoveTable` metadata.
 * `MoveState` / `MoveEnv` dataflow lattice, shadowing-safe scope restoration, and label/goto
-  helpers shared between `checkMoveUseAfterMove` and `pruneMovedDtors`.
+  helpers used by `pruneMovedDtors`.
 * Complete AST shielding (`shieldSelfCmp` / `shieldAssignOpStmt`) for `this == &other`,
   `this != &other`, and `return *this;` in user `operator=(T &&)`.
 * Hygienic move-body inliner (`inlineMoveBodyStmts`): alpha-renames all body-local declarations
@@ -910,6 +910,35 @@ mutual
                   s!"class '{cls}' by value (return a struct or use output parameters)")
 end
 
+/-- Validate move/rvalue-reference signature and type rules on a local variable declaration. -/
+def checkLocalVarMoveRules (sym : SymbolTable) (nm : String) (ty : QualType) :
+    Except String Unit := do
+  checkQualTypeMoveRules sym s!"variable '{nm}'" ty
+  if ty.isRValRef then
+    checkClassCanMoveConstruct sym ty s!"rvalue-reference variable '{nm}'"
+    let inner := ty.stripRef
+    if let some cls := classNameOfQualType? sym inner then
+      if inner.isConst && isMoveSensitiveClass sym cls then
+        throw s!"variable '{nm}' cannot have type 'const {cls} &&' for move-only/RAII class"
+
+/-- Validate move/rvalue-reference signature and type rules across all declarations in `unit`. -/
+def checkUnitSigMoveRules (sym : SymbolTable) (unit : CppUnit) : Except String Unit := do
+  for d in unit.decls do
+    match d with
+    | .fnDecl fd =>
+      checkFnSigMoveRules sym fd.name fd.retTy fd.params false
+    | .classDecl cd =>
+      if !cd.isForwardDecl then
+        for f in cd.fields do
+          checkQualTypeMoveRules sym s!"field '{cd.name}::{f.name}'" f.ty
+        for m in cd.methods do
+          checkFnSigMoveRules sym s!"{cd.name}::{m.name}" m.retTy m.params false
+        for c in cd.ctors do
+          if !c.isDeleted then
+            checkFnSigMoveRules sym s!"{cd.name}::{cd.name}" (QualType.plain .void) c.params
+              (isMoveCtorSig sym cd.name c.params)
+    | _ => pure ()
+
 /-- Synchronize `__cpp0_fnref__:<sigKey>:<tgt>` and `__cpp0_fncall__:<sigKey>` sentinel names
 after `stripRValRefType` strips `.rvalRef` from function-pointer types. -/
 def rewriteFnPtrSentinelAfterStrip (sym : SymbolTable) (enclosingClass? : Option String)
@@ -1145,32 +1174,6 @@ partial def stmtHasMethodOnThisOrParam (pNm : String) (s : CppStmt) : Bool :=
     goE sc || arms.any fun a => a.body.any (stmtHasMethodOnThisOrParam pNm)
   | .labelStmt _ inner => stmtHasMethodOnThisOrParam pNm inner
   | _ => false
-
-partial def emitZeroQualField (sym : SymbolTable) (lv : CppLVal) (qt : QualType)
-    (fuel : Nat := 16) : List CppStmt :=
-  if fuel == 0 then []
-  else match nonUnionClassOfQualType? sym qt with
-    | some subCls =>
-      match sym.classes.get? subCls with
-      | some ci =>
-        if ci.isUnion then []
-        else ci.fields.flatMap fun fi =>
-          emitZeroQualField sym (.dot lv fi.name) fi.ty (fuel - 1)
-      | none => []
-    | none =>
-      match qt.ty with
-      | .array elem (some n) =>
-        (List.range n).flatMap fun i =>
-          emitZeroQualField sym (.index (moveLValToExpr lv) (.intLit (Int.ofNat i) .ull true))
-            elem (fuel - 1)
-      | .array _ none => []
-      | _ =>
-        if qt.isConst then []
-        else [CppStmt.assign lv none (zeroExprForQualType sym qt)]
-
-partial def emitZeroClassFields (sym : SymbolTable) (baseLVal : CppLVal)
-    (clsCanon : String) (fuel : Nat := 16) : List CppStmt :=
-  emitZeroQualField sym baseLVal (QualType.plain (.structTag [clsCanon] false)) fuel
 
 partial def emitTransferQualField (sym : SymbolTable) (dstLv : CppLVal)
     (srcExpr : CppExpr) (qt : QualType) (fuel : Nat := 16) : List CppStmt :=

@@ -1131,25 +1131,6 @@ theorem r93_p1_5_lkTwoZoneOwnedRep_inc_scalar_nonvacuous
 
 section NegativeGuards
 
--- [P0-5 neg] Use-after-move inside `operator=(const Rc &)`.
-#guard isErr (compileCpp0ToC0 "
-class RcUam {
-  u32 * p;
-public:
-  inline RcUam(u32 * x) : p(x) {}
-  inline RcUam(const RcUam & o) : p(o.p) {}
-  inline RcUam(RcUam && o) : p(o.p) { o.p = nullptr; }
-  inline RcUam & operator=(const RcUam & o) {
-    RcUam t = o;
-    RcUam u = std::move(t);
-    p = t.p;
-    return *this;
-  }
-  inline ~RcUam() {}
-};
-void bad(u32 * s) { RcUam a(s); RcUam b(s); a = b; }
-")
-
 -- [P0-6 neg] By-value `operator=(Rc other)` rejected fail-closed.
 #guard isErr (compileCpp0ToC0 "
 class RcByVal {

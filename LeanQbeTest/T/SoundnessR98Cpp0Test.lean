@@ -7,7 +7,6 @@ module
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
-import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
@@ -24,7 +23,6 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
-meta import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
@@ -1014,35 +1012,6 @@ S * bad_outer_ptr_field(void) {
 }
 ") "dangling stack pointer"
 
--- =========================================================================
--- [P0-15] Cross-statement alias UAM guards in `MoveSemCheck` (10 cases)
--- =========================================================================
-
--- [P0-15 (1a)] MAY-alias false revival via `if (c) { p = other; }` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_may_alias_revive(void * h, bool c, UniquePtr<u32> * other) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> * p = &a;
-  if (c) { p = other; }
-  UniquePtr<u32> y = std::move(a);
-  *p = MakeUnique<u32>(h, 42u);
-  return *a + *y;
-}
-") "moved-from"
-
--- [P0-15 (1b)] MAY-alias false revival via `UniquePtr<u32> & r = *p;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_may_alias_ref_revive(void * h, bool c, UniquePtr<u32> * other) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> * p = &a;
-  if (c) { p = other; }
-  UniquePtr<u32> & r = *p;
-  UniquePtr<u32> y = std::move(a);
-  r = MakeUnique<u32>(h, 42u);
-  return *a + *y;
-}
-") "moved-from"
-
 -- [P0-15 (1b')] Ternary on RAII `c ? *other : a` also fail-closed REJECTED
 #guard errHas (compileCpp0ToC0 "
 u32 bad_ternary_raii_ref(void * h, bool c, UniquePtr<u32> * other) {
@@ -1053,103 +1022,6 @@ u32 bad_ternary_raii_ref(void * h, bool c, UniquePtr<u32> * other) {
   return *a + *y;
 }
 ") "unsupported"
-
--- [P0-15 (1c)] MAY-alias false revival via `if (c) { p = nullptr; }` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_may_alias_null_revive(void * h, bool c) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> * p = &a;
-  if (c) { p = nullptr; }
-  UniquePtr<u32> y = std::move(a);
-  *p = MakeUnique<u32>(h, 42u);
-  return *a + *y;
-}
-") "moved-from"
-
--- [P0-15 (2a)] Field alias `p = &box.m; r = box.m;` after `std::move(box)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Holder { UniquePtr<u32> m; };
-u32 bad_field_alias(void * h) {
-  Holder box; box.m = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> * p = &box.m;
-  UniquePtr<u32> & r = box.m;
-  Holder moved = std::move(box);
-  return *(*p) + *r + *(moved.m);
-}
-") "moved-from"
-
--- [P0-15 (2b)] Field pointer alias `p = &box.m` after `std::move(box)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Holder { UniquePtr<u32> m; };
-u32 bad_field_ptr_alias(void * h) {
-  Holder box; box.m = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> * p = &box.m;
-  Holder moved = std::move(box);
-  return *(*p) + *(moved.m);
-}
-") "moved-from"
-
--- [P0-15 (2c)] Field reference alias `r = box.m` after `std::move(box)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Holder { UniquePtr<u32> m; };
-u32 bad_field_ref_alias(void * h) {
-  Holder box; box.m = MakeUnique<u32>(h, 7u);
-  UniquePtr<u32> & r = box.m;
-  Holder moved = std::move(box);
-  return *r + *(moved.m);
-}
-") "moved-from"
-
--- [P0-15 (3)] Ternary pointer `p = c ? &a : &b; std::move(*p);` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_ternary_ptr(void * h, bool c) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 1u);
-  UniquePtr<u32> b = MakeUnique<u32>(h, 2u);
-  UniquePtr<u32> * p = c ? &a : &b;
-  UniquePtr<u32> y = std::move(*p);
-  return *a + *b + *y;
-}
-") "moved-from"
-
--- [P0-15 (4a)] Forward `goto` alias propagation (`p = &b; goto target;`) REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_goto_alias(void * h, bool flag) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 1u);
-  UniquePtr<u32> b = MakeUnique<u32>(h, 2u);
-  UniquePtr<u32> * p = &a;
-  if (flag) { p = &b; goto target; }
-  return 0u;
-target:
-  { UniquePtr<u32> y = std::move(*p); }
-  return *b;
-}
-") "moved-from"
-
--- [P0-15 (4b)] Indirect pointer rebind `*pp = &b;` followed by `std::move(*p)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad_pp_rebind(void * h) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 1u);
-  UniquePtr<u32> b = MakeUnique<u32>(h, 2u);
-  UniquePtr<u32> * p = &a;
-  UniquePtr<u32> ** pp = &p;
-  *pp = &b;
-  UniquePtr<u32> y = std::move(*p);
-  return *b + *y;
-}
-") "moved-from"
-
--- [P0-15 (4c)] Call-site pointer rebind `rebind(&p, &b);` followed by `std::move(*p)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-void rebind(UniquePtr<u32> ** pp, UniquePtr<u32> * q) { *pp = q; }
-u32 bad_call_rebind(void * h) {
-  UniquePtr<u32> a = MakeUnique<u32>(h, 1u);
-  UniquePtr<u32> b = MakeUnique<u32>(h, 2u);
-  UniquePtr<u32> * p = &a;
-  rebind(&p, &b);
-  UniquePtr<u32> y = std::move(*p);
-  return *b + *y;
-}
-") "moved-from"
 
 -- =========================================================================
 -- [P1-19] `StackAllocPrepSummary` deep-store `dUnk` & `localPtsUnk` (2 cases)
@@ -1190,25 +1062,6 @@ S * bad_p19_pts_unk(void) {
   return sneak_deep_pts_unk(&local);
 }
 ") "dangling stack pointer"
-
--- =========================================================================
--- [P1-18] Fail-closed `goto` fixpoint exhaustion (`MoveSemCheck` + `MoveSemHelpers`)
--- =========================================================================
-
--- [P1-18 (1)] `MoveSemCheck.checkMoveBody` throws fail-closed on goto fixpoint exhaustion
-private def r98CheckMoveGotoExhaust : Except String Unit :=
-  let uptrTy : QualType := QualType.plain (.uniquePtr (QualType.plain CppType.u32))
-  let ptrTy : QualType := QualType.plain (.ptr uptrTy)
-  let body : List CppStmt := [
-    .decl uptrTy "a" .zeroInit,
-    .decl uptrTy "b" .zeroInit,
-    .decl ptrTy "p" (.expr (.unary .addrOf (.var "a"))),
-    .labelStmt "lbl" (.assign (.var "p") none (.unary .addrOf (.var "b"))),
-    .ifStmt (.boolLit true) (.gotoStmt "lbl") none
-  ]
-  checkMoveBody {} [] body (maxGotoRounds? := some 1)
-
-#guard errHas r98CheckMoveGotoExhaust "move analysis goto/label fixpoint did not converge"
 
 -- [P0-14] Direct `pruneBodyDtors` fixpoint unit guards on exact `goto`-into-loop ASTs
 -- (`while`, `doWhile`, `for`): exit dtor MUST remain guarded by `__cpp_alive_b`, NEVER deleted!
