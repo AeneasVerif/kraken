@@ -264,10 +264,10 @@ private theorem ew_bl {f t : Nat} (hf : f < 33554432) (ht : t < 33554432) :
 /-! ## Chunk lemmas -/
 
 private theorem encWords_stub (M : FlatMod0) :
-    encWords (lowerEntryStub M) = refStubWords M.maxDepth := by
+    encWords (lowerEntryStub M) = refStubWords M.outLen M.maxDepth := by
   simp (disch := omega) only [encWords, lowerEntryStub, refStubWords, List.map_cons,
-    List.map_nil, ew_movz, List.cons.injEq]
-  and_intros <;> first | rfl | decide | (simp only [xRegCode]; omega)
+    List.map_nil, ew_movz, ew_movk, List.cons.injEq]
+  and_intros <;> first | rfl | decide | (simp only [xRegCode, movShiftCode]; omega)
 
 private theorem encWords_prologue (fn : FlatFn0) (ha : fn.numArgs < 256) :
     encWords (lowerFnPrologue fn) = refPrologueWords fn.numArgs fn.numRegs := by
@@ -296,26 +296,30 @@ private theorem encWords_instr (M : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
   match op with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19
   | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 =>
-    simp (disch := omega) [lowerInstrAt, opKind, refInstrWords, refTgt, instrArmLen, encWords,
-      refBinopWords, refMemWords, refCallWords, refCheckWords, lowerBinOp, aluWord, csetWord,
-      wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk, ew_addImm, ew_b, ew_bl, xRegCode,
-      movShiftCode, jitTrapIdx] at hcur htgt
-    simp (disch := omega) [lowerInstrAt, opKind, refInstrWords, refTgt, instrArmLen, encWords,
-      refBinopWords, refMemWords, refCallWords, refCheckWords, lowerBinOp, aluWord, csetWord,
-      wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk, ew_addImm, ew_b, ew_bl, xRegCode,
-      movShiftCode, jitTrapIdx, u32Mod, himm]
+    simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, opKind,
+      refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
+      jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
+      lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
+      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx] at hcur htgt
+    simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, opKind,
+      refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
+      jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
+      lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
+      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx, u32Mod, himm]
     all_goals (try and_intros) <;> first | rfl | decide | omega
   | n + 30 =>
-    simp only [lowerInstrAt, instrArmLen, refTgt,
-      opKind_ge30 (by omega : 30 ≤ n + 30)] at hcur htgt ⊢
-    simp (disch := omega) [lowerInstrAt, refInstrWords, refTgt, instrArmLen, encWords,
-      refBinopWords, refMemWords, refCallWords, refCheckWords, lowerBinOp, aluWord, csetWord,
-      wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk, ew_addImm, ew_b, ew_bl, xRegCode,
-      movShiftCode, jitTrapIdx] at hcur htgt
-    simp (disch := omega) [lowerInstrAt, opKind, refInstrWords, refTgt, instrArmLen, encWords,
-      refBinopWords, refMemWords, refCallWords, refCheckWords, lowerBinOp, aluWord, csetWord,
-      wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk, ew_addImm, ew_b, ew_bl, xRegCode,
-      movShiftCode, jitTrapIdx, u32Mod, himm]
+    simp only [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, instrArmLen, instrBodyArmLen,
+      jitFuelPrefixLen, refTgt, opKind_ge30 (by omega : 30 ≤ n + 30)] at hcur htgt ⊢
+    simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, refInstrWords,
+      refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
+      jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
+      lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
+      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx] at hcur htgt
+    simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, opKind,
+      refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
+      jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
+      lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
+      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx, u32Mod, himm]
     all_goals (try and_intros) <;> first | rfl | decide | omega
 
 
@@ -402,7 +406,7 @@ private theorem encWords_fns (M : FlatMod0) (hfits : ModFits M)
     rw [hpro, hcode, hrest]
 
 theorem encWords_lowerMod {M : FlatMod0} (hM : JitModOk M) (hsz : totalArmInstrs M < jitMaxInstrs) :
-    encWords (lowerMod M) = refStubWords M.maxDepth ++ refFnsWords M := by
+    encWords (lowerMod M) = refStubWords M.outLen M.maxDepth ++ refFnsWords M := by
   have hf := encWords_fns M hM.2 hsz 0 jitEntryStubLen M.fns (fun k f hf => by simpa using hf)
     (by unfold totalArmInstrs; omega)
   have hs := encWords_stub M
