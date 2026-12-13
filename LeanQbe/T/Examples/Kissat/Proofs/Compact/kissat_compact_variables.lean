@@ -74,19 +74,13 @@ private theorem vars_box_in {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.toBytes.At hp) ⋆ Ws.At (varsLens h) vs ⋆ swpSchedRegion h ⋆ R) m) :
     (VarsHdrBox hp h R ⋆ Ws.At (varsLens h) vs) m := by
-  have heq : ∀ P W S R : Mem 64 → Prop,
-      (((P ⋆ W) ⋆ S) ⋆ R) = (((P ⋆ S) ⋆ R) ⋆ W) := fun _ _ _ _ => by fperm
-  unfold VarsHdrBox
-  exact sep_cast hm (heq _ _ _ _)
+  fperm [VarsHdrBox] hm
 
 private theorem vars_box_out {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (VarsHdrBox hp h R ⋆ Ws.At (varsLens h) vs) m) :
     (Eq (h.toBytes.At hp) ⋆ Ws.At (varsLens h) vs ⋆ swpSchedRegion h ⋆ R) m := by
-  have heq : ∀ P W S R : Mem 64 → Prop,
-      (((P ⋆ S) ⋆ R) ⋆ W) = (((P ⋆ W) ⋆ S) ⋆ R) := fun _ _ _ _ => by fperm
-  unfold VarsHdrBox at hm
-  exact sep_cast hm (heq _ _ _ _)
+  fperm [VarsHdrBox] hm
 
 private theorem vars_unfocus_hdr {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : (W ⋆ (P ⋆ (S ⋆ R))) m) : (((P ⋆ W) ⋆ S) ⋆ R) m :=
@@ -1124,7 +1118,7 @@ private theorem vars_swp_step_wp (Γ : Env) (Q : Post []) (X : XPost)
           ftactic =>
             rename_i m_sc sc1 _ hlen_sc hm_sc
             exact ⟨by erw [Common.bv32_add1_toNat (by omega)]; omega,
-              sc1, hlen_sc.trans hlen, sep_cast hm_sc (by fperm)⟩
+              sc1, hlen_sc.trans hlen, by fperm hm_sc⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩

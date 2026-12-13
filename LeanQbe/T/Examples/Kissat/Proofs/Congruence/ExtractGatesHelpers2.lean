@@ -243,8 +243,8 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
           have hset_eq : tr'.set ((li * 4#64).toNat / 4) 0#32 = tr'.set li.toNat 0#32 := by
             rw [hidx_tr]
           refine ⟨by rw [hli1]; omega, tr'.set li.toNat 0#32, by simp [htrl'], ?_⟩
-          rw [eg_mem_eq_scan, eg_scan_set_tr]
-          simpa only [sep_assoc, hset_eq] using hm_pk
+          rw [eg_mem_eq_scan, eg_scan_set_tr]; rw [hset_eq] at hm_pk
+          fperm [eg_scan_mem] hm_pk
       · ftactic =>
           clear hml_s
           have hli_ge : ¬ li.toNat < 2 * h.cur_vars.toNat := by bv_alg
@@ -358,8 +358,8 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                                             · subst hcur; rw [List.getElem?_set_self (by omega)]
                                             · rw [List.getElem?_set_ne (by omega)]
                                               exact hfill_h idx (by omega), ?_⟩
-                                        rw [eg_mem_eq_scan, eg_scan_set_scr]
-                                        simpa only [sep_assoc, hset_eq] using hm_pk
+                                        rw [eg_mem_eq_scan, eg_scan_set_scr]; rw [hset_eq] at hm_pk
+                                        fperm [eg_scan_mem] hm_pk
                                     · ftactic =>
                                         clear hmh_s
                                         have hhi_eq : hi.toNat = ht_sz.toNat := by bv_alg
@@ -552,8 +552,8 @@ private theorem eg_pass0_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat
               (p.setWidth 32) = scr' := by rw [hidx4]
           have hm_pk' : (Eq (h.At hp) ⋆ ArrSet h congExtractGatesArrs
               (vs0.set .scratch_buf scr') ⋆ R) m_pk := by
-            rw [eg_mem_eq_scan, eg_scan_set_scr]
-            simpa only [sep_assoc, hset_eq] using hm_pk
+            rw [eg_mem_eq_scan, eg_scan_set_scr]; rw [hset_eq] at hm_pk
+            fperm [eg_scan_mem] hm_pk
           rw [show (ht_cnt + 1 : BitVec 64) = ht_cnt + 1#64 from rfl]
           exact hJ scr' m_pk hscrl' hpref' hht' hemp' hm_pk'
 
@@ -628,13 +628,16 @@ private theorem eg_tr_inc_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     fsteps_nogrp
     ftactic =>
       rename_i m_pk pk1 pk1_h _ hm_pk
-      have hlen_pk1 : pk1.length = 2 * h.max_vars.toNat := by
-        rw [pk1_h, List.length_set, htrl]
+      subst pk1_h
+      have hlen_pk1 : (vs.tarjan_reach.set x.toNat (vs.tarjan_reach[x.toNat] + 1#32)).length =
+          2 * h.max_vars.toNat := by
+        rw [List.length_set, htrl]
       have hm_pk' : (Eq (h.At hp) ⋆ ArrSet h congExtractGatesArrs
-          (vs.set .tarjan_reach pk1) ⋆ R) m_pk := by
+          (vs.set .tarjan_reach (vs.tarjan_reach.set x.toNat (vs.tarjan_reach[x.toNat] + 1#32))) ⋆
+          R) m_pk := by
         rw [eg_mem_eq_scan, eg_scan_set_tr]
-        simpa only [sep_assoc, pk1_h] using hm_pk
-      exact hk pk1 m_pk hlen_pk1 hm_pk'
+        fperm [eg_scan_mem] hm_pk
+      exact hk _ m_pk hlen_pk1 hm_pk'
 
 @[expose] public noncomputable def egPass0Cas9HtExpr {V : Ty → Type} {L : List Ty → Type}
     (g_cap ht_sz ht_cnt ht_lim lcnt scr p : V i64)

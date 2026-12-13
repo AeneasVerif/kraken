@@ -141,7 +141,8 @@ private theorem t1_il_step_eval (α : Nat → Bool) {lhs fl r : BitVec 32} {ts r
   generalize evalLitVal α r.toNat = c; generalize evalLitVal α (r &&& ~~~1#32).toNat = c'
   generalize decide (fl = 1#32) = d; generalize decide ((fl ^^^ (r &&& 1#32)) = 1#32) = d'
   intro hs
-  cases a <;> cases b <;> cases c <;> cases c' <;> cases d <;> cases d' <;> simp_all
+  cases a <;> cases b <;> cases c <;> cases c' <;> cases d <;> cases d' <;>
+    first | rfl | cases hs
 
 private theorem t1_vals_ne0_dom {F_cur : List (List Nat)} {cv : Nat} {vals : List (BitVec 8)}
     (hvs : CongValsSound F_cur cv vals) {l : BitVec 32} (hl : l.toNat < 2 * cv)

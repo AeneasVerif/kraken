@@ -50,8 +50,8 @@ private theorem pickMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorPickCandArrs vs ⋆ R) m) :
     PickMem hp h vs.repr vs.wsort vs.work_stk1 R m := by
-  simpa only [PickMem, factorPickCandArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-    sep_assoc] using hm
+  simp only [factorPickCandArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp] at hm
+  fperm [PickMem] hm
 
 private theorem pickMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ws' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -61,8 +61,7 @@ private theorem pickMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       (array (t := i32) h.repr vs.repr ⋆
         (array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 vs.work_stk1)) := by
     simp only [factorPickCandArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
-  rw [harr]
-  simpa only [PickMem, sep_assoc] using hm
+  rw [harr]; fperm [PickMem] hm
 
 /-- FrameCalc WP soundness proof for `kissat_factor_pick_candidate`. -/
 public theorem kissat_factor_pick_candidate_wp (Γ : Env) :
@@ -151,7 +150,7 @@ public theorem kissat_factor_pick_candidate_wp (Γ : Env) :
                 have hm0' : (Eq (h.At hp) ⋆ (array (t := i32) h.repr vs.repr ⋆
                     (array (t := i32) h.wsort vs.wsort ⋆
                       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)))) m := by
-                  simpa only [PickMem, sep_assoc] using hm0
+                  fperm [PickMem] hm0
                 apply wp_while_state1 (id : BitVec 32 → BitVec 32)
                   (fun ci2 => ncntd.toNat - ci2.toNat)
                   (fun ci2 m' => ci2.toNat ≤ ncntd.toNat ∧
@@ -185,8 +184,8 @@ public theorem kissat_factor_pick_candidate_wp (Γ : Env) :
                                   (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)))) m'')
                         · intro J3 r m'' ⟨hr, ws'', hws'', hm''⟩
                           dsimp [Blocks.get, vals]
-                          refine hQ r ws'' m'' hws'' hr (pickMem_to_arrSet ?_)
-                          simpa only [PickMem, sep_assoc] using hm''
+                          refine hQ r ws'' m'' hws'' hr
+                            (pickMem_to_arrSet (by fperm [PickMem] hm''))
                         · intro J3 hJ3
                           sym =>
                             fsteps_nogrp

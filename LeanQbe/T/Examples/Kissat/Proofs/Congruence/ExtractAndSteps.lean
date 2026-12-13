@@ -246,7 +246,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                 fsteps
                 ftactic =>
                   have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrm1 lmw ⋆ R) m_pk := by
-                    rw [ae_carve_emit]; unfold ae_emit_mem; simpa only [sep_assoc] using hm_pk
+                    rw [ae_carve_emit]; fperm [ae_emit_mem] hm_pk
                   refine ⟨Nat.zero_le _, by simp, scrm1, hscrm1_len, hscrm1_pre, hscrm1_hi,
                     hscrm1_g0, hscrm1_g1, fun j hj => absurd hj (Nat.not_lt_zero _),
                     fun t ht => absurd ht (Nat.not_lt_zero _), hm_pk'⟩
@@ -296,8 +296,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                             rw [hpk_eq] at hm_pk
                             have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrk' lmw ⋆ R)
                                 m_pk := by
-                              rw [ae_carve_emit]; unfold ae_emit_mem
-                              simpa only [sep_assoc] using hm_pk
+                              rw [ae_carve_emit]; fperm [ae_emit_mem] hm_pk
                             exact ⟨by omega, by rw [hk51_n]; exact hstep.1, scrk',
                               hstep.2.1, hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2.1,
                               hstep.2.2.2.2.2.1,
@@ -316,8 +315,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                                     Option.getD_some, heq_bj])
                             have hmk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrk lmw ⋆ R)
                                 mk := by
-                              rw [ae_carve_emit]; unfold ae_emit_mem
-                              simpa only [sep_assoc] using hmk
+                              rw [ae_carve_emit]; fperm [ae_emit_mem] hmk
                             exact ⟨by omega, by rw [hoi, hk5_eq]; split <;> split <;> omega,
                               scrk, hscrk, hpk, hhi_k, hgk0, hgk1,
                               fun j hj1 hj2 => hk_has j (by omega) hj2,
@@ -333,7 +331,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                       hscrk hws2_lt hisel_cv hent hall_m2 hmok1 hmok2 hno_flag hpre2 hhi2 hseq2
                       hpk hhi_k hgk0' hgk1 hk5_eq hoi hk_has hk_mem
                     have hmk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrk lmw ⋆ R) mk := by
-                      rw [ae_carve_emit]; unfold ae_emit_mem; simpa only [sep_assoc] using hmk
+                      rw [ae_carve_emit]; fperm [ae_emit_mem] hmk
                     exact hJ9 (g_cur + 2#64 + BitVec.setWidth 64 (usz - 1#32)) mk
                       ⟨hpost.1, hpost.2.1, scrk, hscrk, hpost.2.2.1, hpost.2.2.2.1,
                         hpost.2.2.2.2, hmk'⟩
@@ -347,7 +345,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                 rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_alg]
               rw [hpk_eq] at hm_m
               have hmm' : (Eq (h.At hp) ⋆ ae_emit_mem h vs tmp lmw mclr wsort scrm ⋆ R) m_m := by
-                unfold ae_emit_mem; simpa only [sep_assoc] using hm_m
+                fperm [ae_emit_mem] hm_m
               exact ⟨ae_mword_le usz hle, hmm'⟩
           · ftactic =>
               rename_i m_m pk pk_h _ hm_m
@@ -356,7 +354,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                 rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_alg]
               rw [hpk_eq] at hm_m
               have hmm' : (Eq (h.At hp) ⋆ ae_emit_mem h vs tmp lmw mclr wsort scrm ⋆ R) m_m := by
-                unfold ae_emit_mem; simpa only [sep_assoc] using hm_m
+                fperm [ae_emit_mem] hm_m
               exact ⟨ae_mword_gt usz hgt, hmm'⟩
 
 /-! ## 2. Shell Sort Proof (`ae_shell_sort_wp`) -/
@@ -451,7 +449,7 @@ private theorem ae_shell_inner_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs 
       · ftactic =>
           have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
               vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-            rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+            rw [ae_carve_sort]; fperm [ae_sort_mem] hm6
           exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
       · ftactic =>
           have hsj_ge : gap'.toNat ≤ sj.toNat := by bv_alg
@@ -478,8 +476,7 @@ private theorem ae_shell_inner_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs 
                   have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs
                       (tmpj.set sj.toNat pc) (mclrj.set sj.toNat pd)
                       vs.wsort vs.scratch_buf lm1 ⋆ R) m_pk := by
-                    rw [ae_carve_sort]; unfold ae_sort_mem
-                    simpa only [sep_assoc] using hm_pk
+                    rw [ae_carve_sort]; fperm [ae_sort_mem] hm_pk
                   clear_value pd pc
                   exact ⟨by omega, tmpj.set sj.toNat pc, mclrj.set sj.toNat pd,
                     by simp [htj], by simp [hmcj],
@@ -491,14 +488,14 @@ private theorem ae_shell_inner_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs 
               · ftactic =>
                   have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
                       vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-                    rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+                    rw [ae_carve_sort]; fperm [ae_sort_mem] hm6
                   exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
               · ftactic => rfl
               · ftactic => rfl
       · ftactic =>
           have hm6' : (Eq (h.At hp) ⋆ ae_mem h vs tmpj mclrj
               vs.wsort vs.scratch_buf lm1 ⋆ R) m6 := by
-            rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
+            rw [ae_carve_sort]; fperm [ae_sort_mem] hm6
           exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
 
 public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -609,8 +606,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                       have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs
                                           (tmps'.set sj.toNat vc) (mclrs'.set sj.toNat vd) vs.wsort
                                           vs.scratch_buf lm1 ⋆ R) m_pk := by
-                                        rw [ae_carve_sort]; unfold ae_sort_mem
-                                        simpa only [sep_assoc] using hm_pk
+                                        rw [ae_carve_sort]; fperm [ae_sort_mem] hm_pk
                                       have hsi1' : (si + 1).toNat = si.toNat + 1 := by bv_alg
                                       exact ⟨by rw [hsi1']; omega, by rw [hsi1']; omega,
                                         tmps'.set sj.toNat vc, mclrs'.set sj.toNat vd,
@@ -628,8 +624,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                 rw [BitVec.toNat_udiv]; rfl
                               have hm4' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri vs.wsort
                                   vs.scratch_buf lm1 ⋆ R) m4 := by
-                                rw [ae_carve_sort]; unfold ae_sort_mem
-                                simpa only [sep_assoc] using hm4
+                                rw [ae_carve_sort]; fperm [ae_sort_mem] hm4
                               exact ⟨by rw [hg'_div]; omega, tmpi, mclri, hti, hmci, hcai, hm4'⟩
                   · ftactic => exact hk tmps mclrs m3 hts hmcs hcas hm3
 
@@ -853,7 +848,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                     · intro Jm hJm
                       have hstay_m : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrw wsorti scri lmw ⋆ R)
                           mw := by
-                        rw [ae_mem_eq_scan]; unfold ae_scan_mem; simpa only [sep_assoc] using hmw
+                        rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmw
                       have hstay : Jm (mcnt, ()) mw :=
                         hJm (mcnt, ()) mw
                           ⟨lmw, mclrw, hlmw, hmcrw, hbw, hsvw, hcntw, hentw, hstay_m⟩
@@ -894,10 +889,9 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                             have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi
                                 (mclrw.set mcnt.toNat other) wsorti scri (lmw.set other.toNat 3#8) ⋆
                                 R) m_pk := by
-                              rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                              simpa only [sep_assoc, hot_swap, BitVec.toNat_setWidth,
-                                Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _)
-                                  (by decide : 2 ^ 32 < 2 ^ 64))] using hm_pk
+                              rw [ae_mem_eq_scan]
+                              rw [hot_swap] at hm_pk
+                              fperm [ae_scan_mem] hm_pk
                             clear_value other ot_load
                             have hent_bin' : (cnfOfClauses F_cur).EntailsClause
                                 (cnfClause [not_lhs.toNat, other.toNat]) := by
@@ -929,8 +923,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                   · have hw2 : (w_idx + 1#64 + 1#64).toNat = w_idx.toNat + 2 := by bv_alg
                     have hst := ae_watch_step (by decide) hw2 (by omega) hslice_nx
                     have hmw' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrw wsorti scri lmw ⋆ R) mw := by
-                      rw [ae_mem_eq_scan]; unfold ae_scan_mem
-                      simpa only [sep_assoc] using hmw
+                      rw [ae_mem_eq_scan]; fperm [ae_scan_mem] hmw
                     exact ⟨hst.1, hst.2.1, hst.2.2, lmw, mclrw, hlmw, hmcrw, hbw, hsvw, hcntw,
                       hentw, hmw'⟩
       · ftactic => exact hw_exit

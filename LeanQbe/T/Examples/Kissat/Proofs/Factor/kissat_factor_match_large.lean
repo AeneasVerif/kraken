@@ -110,8 +110,8 @@ public theorem kissat_factor_match_large_wp (Γ : Env) :
   have hd_wf := har_inv.refs_wf d_ref.toNat hd_ref
   have hm0 : (Eq (h.At hp) ⋆ array (t := i8) h.lit_mark vs.lit_mark ⋆
       array (t := i32) h.arena vs.arena ⋆ R) m := by
-    simpa only [factorMatchLargeArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp,
-      sep_assoc] using hm
+    simp only [factorMatchLargeArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp] at hm
+    fperm hm
   clear hm
   unfold Func.wp kissat_factor_match_large_body
   sym =>

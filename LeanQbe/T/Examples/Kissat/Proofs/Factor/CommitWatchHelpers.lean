@@ -214,7 +214,7 @@ public theorem commitState_defrag {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat
 
 private theorem getD0_of_getD1_8 {xs : List (BitVec 8)} {i : Nat}
     (h : xs[i]?.getD 1#8 = 0#8) : xs[i]?.getD 0#8 = 0#8 := by
-  cases hx : xs[i]? <;> simp_all
+  cases hx : xs[i]? <;> rw [hx] at h <;> first | exact h | cases h
 
 private theorem dimacsBound_val : Ref.dimacsBound = 268435456 := rfl
 
@@ -1136,7 +1136,7 @@ private theorem phase3_jm_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hg1 : 1 < cur.toNat := by simp_all
+          have hg1 : 1 < cur.toNat := by have := hc; omega
           have hpp_bnd := (hrp2.2.2.2.2.2.2 (by omega)).2.2
           have hpp_lo := (hrp2.2.2.2.2.2.2 (by omega)).1
           have hpp_nat : po_prev.toNat =

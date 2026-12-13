@@ -141,7 +141,8 @@ public theorem arenaArrSet_loopHdr {h : FullHdr} {wl wu nb oom : BitVec 64}
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.last_learned ll ⋆
       array (t := i32) h.wsort ws) := by
   simp only [compactArenaArrs, arenaArrVals, arenaLoopHdr, ArrSet.cons, ArrSet.nil,
-    arrset_simp, sep_emp, sep_assoc]
+    arrset_simp, sep_emp]
+  fperm
 
 public theorem arena_frame_upd {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactFrameOk F) {hp : BitVec 64} {h h1 h2 : FullHdr} (hrel : CompactFrameRel h1 h2)
@@ -156,11 +157,8 @@ public theorem arena_frame_upd {F : BitVec 64 → FullHdr → Mem 64 → Prop}
       (array (t := i32) h.level lvl ⋆ (array (t := i32) h.reason rsns ⋆
       (array (t := i32) h.work_stk1 ws1 ⋆ (array (t := i32) h.watch_vec wvec ⋆
       (array (t := i32) h.watch_stk wstk ⋆ (array (t := i32) h.last_learned ll ⋆
-      (array (t := i32) h.wsort ws ⋆ (F hp h2 ⋆ R))))))))))) m :=
-  sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ =>
-    sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ =>
-      sep_mono_r (fun _ => sep_mono_r (fun _ =>
-        sep_mono (fun y hy => hF hp h1 h2 y hrel hy))))))))))) hm
+      (array (t := i32) h.wsort ws ⋆ (F hp h2 ⋆ R))))))))))) m := by
+  sep_frame hm using [fun y hy => hF hp h1 h2 y hrel hy]
 private theorem arena_frame_upd_arr {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactFrameOk F) {hp : BitVec 64} {h1 h2 : FullHdr} (hrel : CompactFrameRel h1 h2)
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -177,10 +175,7 @@ private theorem arena_frame_upd_arr {F : BitVec 64 → FullHdr → Mem 64 → Pr
     simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
       h0, h1', h2', h3, h4, h5, h6, h7, h8]
   rw [harr] at hm
-  have hm' : (Eq (h2.At hp) ⋆ (ArrSet h2 compactArenaArrs vs ⋆ (F hp h2 ⋆ R))) m :=
-    sep_mono_r (fun _ => sep_mono_r (fun _ =>
-      sep_mono (fun y hy => hF hp h1 h2 y hrel hy))) hm
-  fperm hm'
+  sep_frame hm using [fun y hy => hF hp h1 h2 y hrel hy]
 private theorem rsns_ne_ff_msb0 {r : BitVec 32} {src : Nat} (hrs : r.toNat = src)
     (hsrc31 : src < 2 ^ 31) : r ≠ 0xFFFFFFFF#32 ∧ (r &&& 0x80000000#32) = 0#32 := by
   subst hrs; constructor <;> c0_bv_bit_grind

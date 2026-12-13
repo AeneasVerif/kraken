@@ -250,7 +250,7 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                         rename_i m1 ws1' hws1' hlen1_s hm1
                         rw [hv4_div] at hws1'
                         exact hdrop ws1' m1 hws1' hlen1_s
-                          (by simpa only [Std.ExtHashMap.sep_assoc] using hm1)
+                          (by fperm hm1)
                     · ftactic =>
                         refine wp_join_group (ts := [i64, .bool]) PostJ
                           (fun _ _ mE hpost => by sym => fsteps; ftactic => exact hpost) ?_
@@ -269,12 +269,12 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                                 rw [hv4_div] at hws1'; rw [hncv4_div] at hws2'
                                 exact hkeep st.has_fixed ws1' ws2' m2 hws1' hlen1_s hws2' hlen2_s
                                   (fun h => ⟨h, hnot_v⟩) (fun h => absurd h hnot_v)
-                                  (by simpa only [Std.ExtHashMap.sep_assoc] using hm2)
+                                  (by fperm hm2)
                             · ftactic =>
                                 rename_i m1 ws1' hws1' hlen1_s hm1
                                 rw [hv4_div] at hws1'
                                 exact hdrop ws1' m1 hws1' hlen1_s
-                                  (by simpa only [Std.ExtHashMap.sep_assoc] using hm1)
+                                  (by fperm hm1)
                         · intro Js1 hJs1
                           sym =>
                             fsteps_nogrp
@@ -285,14 +285,14 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                                       rename_i m1 ws1' hws1' hlen1_s hm1
                                       rw [hv4_div] at hws1'
                                       exact hdrop ws1' m1 hws1' hlen1_s
-                                        (by simpa only [Std.ExtHashMap.sep_assoc] using hm1)
+                                        (by fperm hm1)
                                   · ftactic =>
                                       rename_i m1 ws1' hws1' hlen1_s _ m2 ws2' hws2' hlen2_s hm2
                                       rw [hv4_div] at hws1'; rw [hncv4_div] at hws2'
                                       have hsf : st.has_fixed = false := by grind
                                       exact hkeep true ws1' ws2' m2 hws1' hlen1_s hws2' hlen2_s
                                         (fun h => Bool.noConfusion h) (fun _ => hsf)
-                                        (by simpa only [Std.ExtHashMap.sep_assoc] using hm2)
+                                        (by fperm hm2)
                             · ftactic =>
                                 refine ⟨rfl, fun ⟨_, hvz⟩ => ?_⟩
                                 apply hvz

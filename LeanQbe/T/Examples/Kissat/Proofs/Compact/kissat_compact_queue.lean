@@ -345,7 +345,7 @@ private theorem queue_finish_sub_wp (Γ : Env) {hp ncv qsp flp qlen : BitVec 64}
                     (by
                       dsimp only
                       rw [hdr_set_search_idx_self]
-                      simpa only [Std.ExtHashMap.sep_assoc] using hmE)
+                      fperm hmE)
               · ftactic => exact hJs_1 () _ hm4
         · ftactic => exact hJs_1 () _ hm4
 
@@ -429,7 +429,7 @@ private theorem queue_post_link_sub_wp (Γ : Env) {hp ncv qlen : BitVec 64}
       have hm4b' : (Eq (h0.At hp) ⋆ (array (t := i32) h.wsort ws2 ⋆
           (array (t := i32) h.q_stamp qsL ⋆ array (t := i32) h.q_prev qpL ⋆
             array (t := i32) h.q_next qnL ⋆ array (t := i32) h.flags fl ⋆ R))) m4b := by
-        rw [hh0]; simpa only [Std.ExtHashMap.sep_assoc] using hm4b
+        rw [hh0]; fperm hm4b
       have hDone0 : ∀ (qsi' qss' : BitVec 64) (m' : Mem 64),
           (Eq ((((h0.set_q_search_idx qsi').set_q_search_stamp qss').set_q_cur_stamp qlen).At hp) ⋆
             array (t := i32) h.q_stamp qsL ⋆ array (t := i32) h.flags fl ⋆
@@ -636,8 +636,7 @@ private theorem queue_sort2_sub_wp {Γ : Env}
                       by rw [hws2_len]; exact Nat.le_trans (Nat.le_of_lt st4.hend) hql_ws,
                       he_bd62, fun k hk => Nat.lt_of_lt_of_le
                         (hlo_sw k (Nat.lt_trans hk st4.hend)) hqs_len,
-                      by rw [hpk2, hpk1] at hm4b
-                         simpa only [Std.ExtHashMap.sep_assoc] using hm4b,
+                      by rw [hpk2, hpk1] at hm4b; fperm hm4b,
                       fun ws' m' hlen' hhi' hlo' hm' => ⟨ws', hlen', hhi', hlo', hm'⟩⟩
                   · rcases hm' with ⟨ws', hlen', hhi', hlo', hm''⟩
                     have hlo_all' := qsort_lo_of_sift (Nat.le_of_lt st4.hend) hlo_sw hhi' hlo'

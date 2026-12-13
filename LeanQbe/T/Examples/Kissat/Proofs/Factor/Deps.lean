@@ -304,8 +304,8 @@ private theorem initFreshVarMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : A
       vs.flags vs.level vs.reason vs.watch_vec vs.q_prev vs.q_next vs.q_stamp vs.heap vs.pos
       vs.glue_used vs.score =
     (Eq (h.At hp) ⋆ ArrSet h factorInitFreshArrs vs) := by
-  simp only [initFreshVarMem, factorInitFreshArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
-    sep_emp, sep_assoc]
+  simp only [initFreshVarMem, factorInitFreshArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 
 public theorem initFreshVarCommit_of_spec {Γ : Env}
     (h : Γ.Has "kissat_init_fresh_variable" kissatInitFreshVariableSpec) :
@@ -375,7 +375,10 @@ public theorem initFreshVarCommit_of_spec {Γ : Env}
     · rw [hout a hm0, expectedArrLen_congr_hdr hcfg]; exact hlen a ha
   have hm1' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' factorInitFreshArrs vs' ⋆
       (ArrSet hdr (factorCommitArrs.filter (· ∉ factorInitFreshArrs)) vs ⋆ R)) m' := by
-    rw [ArrSet.congr_vals hin, ← sep_assoc, ← initFreshVarMem_eq_arrSet]
+    have hmem_eq := initFreshVarMem_eq_arrSet hp hdr' vs_raw
+    dsimp only [vs_raw] at hmem_eq
+    rw [hmem_eq] at hm'
+    rw [ArrSet.congr_vals hin]
     fperm hm'
   have e_va : vs'.values = vals' := hin .values (by decide)
   have e_mk : vs'.mark = mrk' := hin .mark (by decide)

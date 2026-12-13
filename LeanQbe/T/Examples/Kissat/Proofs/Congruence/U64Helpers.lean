@@ -39,12 +39,6 @@ public theorem bv32_or1_eq_xor1 (x : BitVec 32) (hx : x &&& 1#32 = 0#32) :
   · simp [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
       Nat.div_eq_of_lt (Nat.one_lt_two_pow (Nat.succ_ne_zero i))]
 
-/-- `litNeg` / `^^^ 1#32` preserves `< 2 * n`. -/
-public theorem bv32_xor1_lt_even {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
-    (x ^^^ 1#32).toNat < 2 * n := by
-  have heq : (x ^^^ 1#32).toNat = litNeg x.toNat := by simp [litNeg, BitVec.toNat_xor]
-  rw [heq, litNeg_eq]; split <;> omega
-
 /-- Swapping indices `i, j < n` maps every index `< n` to some pre-swap index `< n`. -/
 public theorem bv64_swap_preserves_elem (xs : List (BitVec 64)) {i j n k : Nat}
     (hi : i < n) (hj : j < n) (hn : n ≤ xs.length) (hk : k < n) :

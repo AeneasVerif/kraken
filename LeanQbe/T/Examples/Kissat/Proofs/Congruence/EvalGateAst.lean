@@ -94,26 +94,6 @@ public noncomputable abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
   .jump Jg2 (ch_in, ()) ) ) )
 
-@[expose] public noncomputable def evAddBinStepVoidExpr {V : Ty → Type} {L : List Ty → Type}
-    (h ld3 : V i64) (lhs : V i32) (imm : BitVec 32)
-    (k : Expr V L [i64]) : Expr V L [i64] :=
-  evL2 (.xor i32) (.var lhs) (.imm 1) fun vx =>
-  evLdK32 ld3 imm fun ldx =>
-  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
-    (.var h, (.var vx, (.var ldx, ()))) fun (rb, ()) =>
-  evCmp64 .eq (.var rb) (.imm 20) fun v20 =>
-  .jnz (.var v20) (.ret (.imm 2, ())) (
-  .group (sig := [[]]) (fun (_Jg1, ()) => .cons (fun () => k) .nil)
-    fun (Jg1, ()) =>
-  evCmp64 .eq (.var rb) (.imm 2) fun v2 => .jnz (.var v2) (
-  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 1) (.var vo) (
-  evL2 (.add i64) (.var h) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
-  .jump Jg1 () )) ) (
-  evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
-  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (rp, ()) =>
-  .jnz (.var rp) (.jump Jg1 ()) (.ret (.imm 2, ())) ) (
-  .jump Jg1 () ) ) )
-
 @[expose] public noncomputable def evUnitExpr {V : Ty → Type} {L : List Ty → Type}
     (h : V i64) (lit next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
@@ -593,10 +573,13 @@ public theorem ev_litEquiv_of_eval {F : CNF Nat} {a b : Nat}
     (h : ∀ α : Nat → Bool, F.Sat α → evalLitVal α a = evalLitVal α b) :
     LitEquiv F a b := by
   refine ⟨cg_entails_of_eval_mem fun α hα => ?_, cg_entails_of_eval_mem fun α hα => ?_⟩
-  · have he := h α hα
-    cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;> simp_all [evalLitVal_litNeg]
-  · have he := h α hα
-    cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;> simp_all [evalLitVal_litNeg]
+  · cases hb : evalLitVal α b
+    · exact ⟨litNeg a, List.mem_cons_self .., by rw [evalLitVal_litNeg, h α hα, hb]; rfl⟩
+    · exact ⟨b, List.mem_cons_of_mem _ (List.mem_cons_self ..), hb⟩
+  · cases ha : evalLitVal α a
+    · exact ⟨litNeg b, List.mem_cons_of_mem _ (List.mem_cons_self ..),
+        by rw [evalLitVal_litNeg, ← h α hα, ha]; rfl⟩
+    · exact ⟨a, List.mem_cons_self .., ha⟩
 
 public theorem ev_litEquiv_xor1 {F : CNF Nat} {a b : BitVec 32}
     (h : LitEquiv F a.toNat b.toNat) :

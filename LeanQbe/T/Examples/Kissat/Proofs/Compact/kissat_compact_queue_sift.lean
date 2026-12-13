@@ -184,7 +184,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                                 refine hL ⟨cst.ch, pk2, cst.hlt, h2.1, h2.2.1, h2.2.2⟩ m2 ?_ ?_
                                 · dsimp only
                                   exact Nat.sub_lt_sub_left hr_lt cst.hgt
-                                · dsimp only; rw [Std.ExtHashMap.sep_assoc]; exact hm2
+                                · dsimp only; fperm hm2
                           · intro _ _
                             sym =>
                               fsteps_nogrp

@@ -75,8 +75,8 @@ public theorem hckMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs vs ⋆ R) m) :
     HckMem hp h vs vs.lit_mark R m := by
-  simpa only [HckMem, congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
-    sep_assoc] using hm
+  simp only [congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp] at hm
+  fperm [HckMem] hm
 
 public theorem hckMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -92,7 +92,7 @@ public theorem hckMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         array (t := i32) h.scratch_buf vs.scratch_buf)))))) := by
     simp only [congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
-  simpa only [HckMem, sep_assoc] using hm
+  fperm [HckMem] hm
 
 /-! ## 2. Pure Arena, Binary Subsumption & CAS Helpers -/
 
@@ -371,20 +371,6 @@ private noncomputable abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
   hckCmp32 .ugt (.var x) (.var y) fun c => .jnz (.var c)
     (.jump J (.var y, (.var x, (.var x, ())))) (.jump J (.var x, (.var y, (sw, ()))))
 
-private noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
-    (sw0 : Arg V i32) (x0 x1 x2 x3 x4 : V i32)
-    (k : V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → Expr V L [.bool]) :
-    Expr V L [.bool] :=
-  hckCasTail sw0 x0 x1 fun a0 a1 sw1 =>
-  hckCasTail (.var sw1) x3 x4 fun b3 b4 sw2 =>
-  hckCasTail (.var sw2) x2 b4 fun c2 c4 sw3 =>
-  hckCasTail (.var sw3) c2 b3 fun d2 d3 sw4 =>
-  hckCasTail (.var sw4) a1 c4 fun e1 e4 sw5 =>
-  hckCasTail (.var sw5) a0 d3 fun f0 f3 sw6 =>
-  hckCasTail (.var sw6) f0 d2 fun g0 g2 sw7 =>
-  hckCasTail (.var sw7) e1 f3 fun h1 h3 sw8 =>
-  hckCasTail (.var sw8) h1 g2 fun i1 i2 sw9 => k sw9 g0 i1 i2 h3 e4
-
 @[expose] public noncomputable def hckHtPushLit {V : Ty → Type} {L : List Ty → Type}
     (c0 c1 c2 c3 c4 cn : V i32) (cl : V i32)
     (J : L [i32, i32, i32, i32, i32, i32, .bool]) : Expr V L [.bool] :=
@@ -508,43 +494,6 @@ private noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → T
     ) (.jump J17 (.var sw_a, (.var slot, ())))) .nil) fun (J18, ()) =>
   .jump J18 (.var sw0, (.var slot0, ()))
 
-private noncomputable def hck_watchScanExpr {V : Ty → Type} {L : List Ty → Type}
-    (i : V i32) (res : V .bool) (nlits tmp lm wvec wstk vals : V i64)
-    (J3 : L [.bool]) : Expr V L [.bool] :=
-  hckLd32 tmp i fun sl =>
-  hckLdWvec wvec sl false fun off =>
-  hckLdWvec wvec sl true fun len =>
-  hckL2 (.add i64) (.var off) (.var len) fun wend =>
-  .group (sig := [[.bool, i64]]) (fun (_J4, ()) =>
-    .cons (fun (res', (_p, ())) => .jump J3 (.var res', ())) .nil) fun (J4, ()) =>
-  .group (sig := [[i64]]) (fun (J5, ()) =>
-    .cons (fun (p, ()) =>
-      hckCmp64 .ult (.var p) (.var wend) fun hp => .jnz (.var hp) (
-        hckLd32Idx wstk p fun w0 =>
-        hckL2 (.add i64) (.var p) (.imm (1 : BitVec 64)) fun p1 =>
-        .group (sig := [[.bool, i64]]) (fun (_J6, ()) =>
-          .cons (fun (_res', (p', ())) => .jump J5 (.var p', ())) .nil) fun (J6, ()) =>
-        hckL2 (.and i32) (.var w0) (.imm (2147483648 : BitVec 32)) fun b =>
-        hckCmp32 .ne (.var b) (.imm (0 : BitVec 32)) fun hb => .jnz (.var hb) (
-          hckL2 (.and i32) (.var w0) (.imm (2147483647 : BitVec 32)) fun ot =>
-          .group (sig := [[.bool]]) (fun (_J7, ()) =>
-            .cons (fun (r', ()) => .jump J6 (.var r', (.var p1, ()))) .nil) fun (J7, ()) =>
-          hckL1 (.zext 32 64) (.var ot) fun ot64 =>
-          hckCmp64 .ult (.var ot64) (.var nlits) fun hol => .jnz (.var hol) (
-            hckLd8 vals ot fun ov =>
-            hckSgn0 .slt ov fun hn =>
-              .jnz (.var hn) (.jump J4 (.imm (true : Bool), (.var p1, ()))) (
-            hckSgn0 .eq ov fun hz => .jnz (.var hz) (
-              hckLmNe0 lm ot fun hm => .jnz (.var hm) (.jump J4 (.imm (true : Bool), (.var p1, ())))
-                (.jump J7 (.var res, ()))) (.jump J7 (.var res, ())))
-          ) (.jump J7 (.var res, ()))
-        ) (hckCmp64 .uge (.var p1) (.var wend) fun hpe => .jnz (.var hpe)
-          (.jump J4 (.var res, (.var p1, ())))
-          (hckL2 (.add i64) (.var p1) (.imm (1 : BitVec 64)) fun p2 =>
-            .jump J6 (.var res, (.var p2, ()))))
-      ) (.jump J4 (.var res, (.var p, ())))) .nil) fun (J5, ()) =>
-  .jump J5 (.var off, ())
-
 /-! ## 4. CAS Network & Push-Literal Lemmas -/
 
 private theorem hck_cas_head_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
@@ -607,27 +556,6 @@ private theorem hck_cas_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → P
         · ftactic =>
             have hnlt : ¬ y < x := fun h => absurd (BitVec.lt_def.mp h) ‹_›
             exact ⟨rfl, by simp [hckCas2, hnlt], by simp [hckCas2, hnlt]⟩)
-
-private theorem hck_cas9_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
-    {sw0 : Arg Val i32} {x0 x1 x2 x3 x4 : BitVec 32} {mj : Mem 64}
-    {k : Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Expr Val Cont [.bool]}
-    (hk : ∀ sw9 g0 i1 i2 h3 e4,
-      g0 = (hckCas9 x0 x1 x2 x3 x4).1 → i1 = (hckCas9 x0 x1 x2 x3 x4).2.1 →
-      i2 = (hckCas9 x0 x1 x2 x3 x4).2.2.1 → h3 = (hckCas9 x0 x1 x2 x3 x4).2.2.2.1 →
-      e4 = (hckCas9 x0 x1 x2 x3 x4).2.2.2.2 → wp Γ Q X (k sw9 g0 i1 i2 h3 e4) mj) :
-    wp Γ Q X (hckCasSortTail sw0 x0 x1 x2 x3 x4 k) mj := by
-  dsimp only [hckCasSortTail]
-  refine hck_cas_tail_wp fun a0 a1 _ ha0 ha1 => ?_
-  refine hck_cas_tail_wp fun b3 b4 _ hb3 hb4 => ?_
-  refine hck_cas_tail_wp fun c2 c4 _ hc2 hc4 => ?_
-  refine hck_cas_tail_wp fun d2 d3 _ hd2 hd3 => ?_
-  refine hck_cas_tail_wp fun e1 e4 _ he1 he4 => ?_
-  refine hck_cas_tail_wp fun f0 f3 _ hf0 hf3 => ?_
-  refine hck_cas_tail_wp fun g0 g2 _ hg0 hg2 => ?_
-  refine hck_cas_tail_wp fun h1 h3 _ hh1 hh3 => ?_
-  refine hck_cas_tail_wp fun i1 i2 sw9 hi1 hi2 => ?_
-  subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3 he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
-  exact hk sw9 _ _ _ _ _ rfl rfl rfl rfl rfl
 
 private theorem hck_ht_push_lit_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
     {c0 c1 c2 c3 c4 cn cl : BitVec 32} {mj : Mem 64}
@@ -1055,7 +983,7 @@ public theorem hck_ht_probe_loop_wp {Γ : Env} {F_cur : List (List Nat)}
                         exact Nat.le_trans hwf.2.2.1 (Nat.le_trans hwf.2.2.2.1 (by omega))
                       have hclm : HckClMem h vs (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
                           mj := by
-                        simpa only [HckClMem, HckHtMem, sep_assoc] using hmj
+                        fperm [HckClMem, HckHtMem] hmj
                       refine wp_join_group (ts := [i32, i32, i32, i32, i32, i32, .bool, i32])
                         (fun (c0, c1, c2, c3, c4, cn, ok, _, ()) mb => mb = mj ∧
                           (ok = true → cn = k →
@@ -1079,228 +1007,5 @@ public theorem hck_ht_probe_loop_wp {Γ : Env} {F_cur : List (List Nat)}
                   · ftactic => rfl
   · intro _ Lp _ hLp
     exact hLp _ (sw0, slot0, ()) mj ⟨rfl, rfl, hslot0⟩
-
-private theorem hck_watch_scan_wp {Γ : Env} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} {lm : List (BitVec 8)} {R : Mem 64 → Prop}
-    {k i : BitVec 32} {nlits : BitVec 64} {res : Bool} {mj : Mem 64} {J3 : Cont [.bool]}
-    {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
-    (hwb : DenseHdrBounds h) (hlen : ArrLensOk h congHasClauseKArrs vs)
-    (hwt : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
-      vs.arena vs.watch_vec vs.watch_stk)
-    (hvdom : ∀ l < 2 * h.cur_vars.toNat,
-      vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
-      vs.values[l]?.getD 0#8 = 0xFF#8)
-    (hvf : ∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 = 0xFF#8 →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
-    (hnlits : nlits.toNat = 2 * h.cur_vars.toNat)
-    (hi_lt : i.toNat < k.toNat) (hk_cv : k.toNat ≤ h.cur_vars.toNat)
-    (hlml : lm.length = 2 * h.max_vars.toNat)
-    (htmp_lt : ∀ j < k.toNat, (vs.tmp_lits[j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
-    (htmp_mem : ∀ j < k.toNat, (vs.tmp_lits[j]?.getD 0#32).toNat ∈ hckUnass vs.tmp_lits k.toNat)
-    (hagree : ∀ q, q ∉ hckUnass vs.tmp_lits k.toNat → lm[q]? = vs.lit_mark[q]?)
-    (hmk : CongLitMarksClear h.max_vars.toNat vs.lit_mark)
-    (hres : res = true →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause (hckUnass vs.tmp_lits k.toNat)))
-    (hmj : HckWsMem h vs lm R mj)
-    (hJ3 : ∀ res' m', m' = mj ∧
-      (res' = true → (cnfOfClauses F_cur).EntailsClause
-        (cnfClause (hckUnass vs.tmp_lits k.toNat))) →
-      wp Γ Q X (.jump J3 (.var res', ())) m') :
-    wp Γ Q X (hck_watchScanExpr (V := Val) (L := Cont) i res nlits
-      h.tmp_lits h.lit_mark h.watch_vec h.watch_stk h.values J3) mj := by
-  have hcv_le := hwb.cur_vars_le; have hmx := hwb.max_vars_lt; have hwc := hwb.wcap_lt
-  unfold dimacsBound at hmx hwc
-  have htmp_len := hlen .tmp_lits (by decide)
-  have hwvec_len := hlen .watch_vec (by decide)
-  have hwstk_len := hlen .watch_stk (by decide)
-  have hvals_len := hlen .values (by decide)
-  change vs.tmp_lits.length = h.max_vars.toNat at htmp_len
-  change vs.watch_vec.length = 4 * h.max_vars.toNat at hwvec_len
-  change vs.watch_stk.length = h.wcap.toNat at hwstk_len
-  change vs.values.length = 2 * h.max_vars.toNat at hvals_len
-  have hi_tmp : i.toNat < vs.tmp_lits.length := by omega
-  let sl := vs.tmp_lits[i.toNat]'hi_tmp
-  have hsl_eq : sl = vs.tmp_lits[i.toNat]?.getD 0#32 := by
-    dsimp only [sl]; rw [List.getElem?_eq_getElem hi_tmp, Option.getD_some]
-  have hsl_lt : sl.toNat < 2 * h.cur_vars.toNat := by rw [hsl_eq]; exact htmp_lt i.toNat hi_lt
-  have hsl_in : sl.toNat ∈ hckUnass vs.tmp_lits k.toNat := by
-    rw [hsl_eq]; exact htmp_mem i.toNat hi_lt
-  have hwbd : watchOff vs.watch_vec sl.toNat + watchSize vs.watch_vec sl.toNat ≤ h.wcap.toNat := by
-    have hw_le := hwb.wlen_le
-    have hwt' := hwt
-    unfold ModeWatchesInv at hwt'; split at hwt'
-    · exact Nat.le_trans (hwt'.layout.bounds sl.toNat hsl_lt) hw_le
-    · exact Nat.le_trans (hwt'.layout.bounds sl.toNat hsl_lt) hw_le
-  have hslice0 : if h.dense_mode = 0#64 then
-        WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk sl.toNat
-          (watchOff vs.watch_vec sl.toNat) (watchSize vs.watch_vec sl.toNat)
-      else DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-          sl.toNat (watchOff vs.watch_vec sl.toNat) (watchSize vs.watch_vec sl.toNat) := by
-    have hwt' := hwt; unfold ModeWatchesInv at hwt'; split at hwt'
-    · simpa [*] using hwt'.slices sl.toNat hsl_lt
-    · simpa [*] using hwt'.slices sl.toNat hsl_lt
-  let off := (vs.watch_vec[2 * sl.toNat]'(by omega)).setWidth 64
-  let wsz := (vs.watch_vec[2 * sl.toNat + 1]'(by omega)).setWidth 64
-  have hoff_eq : off.toNat = watchOff vs.watch_vec sl.toNat := by
-    dsimp only [off]; unfold watchOff
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide)),
-      List.getElem?_eq_getElem (by omega), Option.getD_some]
-  have hwsz_eq : wsz.toNat = watchSize vs.watch_vec sl.toNat := by
-    dsimp only [wsz]; unfold watchSize
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide)),
-      List.getElem?_eq_getElem (by omega), Option.getD_some]
-  have hend_eq : (off + wsz).toNat = off.toNat + wsz.toNat := by
-    rw [BitVec.toNat_add, hoff_eq, hwsz_eq]; exact Nat.mod_eq_of_lt (by omega)
-  unfold hck_watchScanExpr
-  dsimp only [hckL1, hckL2, hckCmp32, hckCmp64, hckLd32Idx, hckLd32, hckLd32Off,
-    hckLdWvec, hckLd8, hckSgn0, hckLmNe0]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        refine wp_loop_break_group (brkTs := [.bool, i64]) (lpTs := [i64])
-          (fun (res', _, ()) mb => mb = mj ∧
-            (res' = true → (cnfOfClauses F_cur).EntailsClause
-              (cnfClause (hckUnass vs.tmp_lits k.toNat))))
-          (fun rem (p, ()) mp => mp = mj ∧ off.toNat ≤ p.toNat ∧ p.toNat ≤ (off + wsz).toNat ∧
-            p.toNat + rem = (off + wsz).toNat ∧
-            (if h.dense_mode = 0#64 then
-              WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-                sl.toNat p.toNat rem
-             else DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-                sl.toNat p.toNat rem)) ?_ ?_ ?_
-        · rintro _ ⟨res', _, ⟨⟩⟩ mb ⟨rfl, hrb⟩
-          rw [Blocks.get_here]; exact hJ3 res' _ ⟨rfl, hrb⟩
-        · rintro Bp Lp rem ⟨p, ⟨⟩⟩ mp hBp hLp ⟨hmp, hp_lo, hp_hi, hrm_eq, hslice⟩
-          subst mp; rw [Blocks.get_here]
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hp_lt : p.toNat < (off + wsz).toNat := by
-                  dsimp only [off, wsz, sl]; rw [hend_eq]
-                  exact ‹_›
-                have hrem_pos : 0 < rem := by omega
-                obtain ⟨w0, hw0_get, hpop⟩ := cg_slice_pop_step hslice hrem_pos
-                have hp_w : p.toNat < vs.watch_stk.length := by omega
-                have hw0_eq : vs.watch_stk[p.toNat]'hp_w = w0 := by
-                  rw [List.getElem?_eq_getElem hp_w] at hw0_get; exact Option.some.inj hw0_get
-                have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_alg
-                refine wp_join_group (ts := [.bool, i64])
-                  (fun (_, p_nx, ()) mn => mn = mj ∧ p.toNat < p_nx.toNat ∧
-                    p_nx.toNat ≤ (off + wsz).toNat ∧
-                    ∃ rm', p_nx.toNat + rm' = (off + wsz).toNat ∧
-                      (if h.dense_mode = 0#64 then
-                        WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
-                          sl.toNat p_nx.toNat rm'
-                       else DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat
-                          vs.arena vs.watch_stk sl.toNat p_nx.toNat rm'))
-                  (fun _ ⟨_, p_nx, ⟨⟩⟩ mn ⟨hm_eq, hpg, hpl, rm', hrm', hsn⟩ => by
-                    rw [hm_eq, Blocks.get_here]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          exact hLp rm' (p_nx, ()) mj (by omega) ⟨rfl, by omega, hpl, hrm', hsn⟩) ?_
-                intro Jp hJp
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hb_ne : ¬ (vs.watch_stk[p.toNat]'hp_w &&& 0x80000000#32) = 0#32 := ‹_›
-                      rcases hpop with ⟨hf_ne, hent_bin, hrest⟩ | ⟨hf0, _⟩
-                      · let other := vs.watch_stk[p.toNat]'hp_w &&& 0x7FFFFFFF#32
-                        have hmod_other : other.toNat =
-                            (vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31 := by
-                          dsimp only [other]
-                          rw [BitVec.toNat_and,
-                            show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-                            Nat.and_two_pow_sub_one_eq_mod]
-                        refine wp_join_group (ts := [.bool]) (fun (_, ()) mn => mn = mj)
-                          (fun _ ⟨_, ⟨⟩⟩ mn hm_eq => by
-                            subst mn; rw [Blocks.get_here]; dsimp only
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  refine ⟨rfl, by rw [hp1]; omega, by rw [hp1]; omega,
-                                    rem - 1, by rw [hp1]; omega, by rwa [hp1]⟩) ?_
-                        intro Jc hJc
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hol_lt : (vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31 <
-                                  nlits.toNat := by assumption
-                              have hoth_lt : other.toNat < 2 * h.cur_vars.toNat := by
-                                rw [← hnlits, hmod_other]; exact hol_lt
-                              have hoth_v : other.toNat < vs.values.length := by omega
-                              have hdom_o : vs.values[other.toNat]'hoth_v = 0#8 ∨
-                                  vs.values[other.toNat]'hoth_v = 1#8 ∨
-                                  vs.values[other.toNat]'hoth_v = 0xFF#8 := by
-                                have := hvdom other.toNat hoth_lt
-                                rwa [List.getElem?_eq_getElem hoth_v, Option.getD_some] at this
-                              have hslt_nat : (vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31 <
-                                  vs.values.length := hmod_other ▸ hoth_v
-                              have hslt_raw : (BitVec.signExtend 32
-                                  (vs.values[(vs.watch_stk[p.toNat]'hp_w).toNat %
-                                    2 ^ 31]'hslt_nat)).slt 0#32 = true := by assumption
-                              have hslt : (BitVec.signExtend 32
-                                  (vs.values[other.toNat]'hoth_v)).slt 0#32 = true := by
-                                have heq : vs.values[other.toNat]'hoth_v =
-                                    vs.values[(vs.watch_stk[p.toNat]'hp_w).toNat %
-                                      2 ^ 31]'hslt_nat := by
-                                  simp only [hmod_other]
-                                rw [heq]; exact hslt_raw
-                              have hv_ff : vs.values[other.toNat]?.getD 0#8 = 0xFF#8 := by
-                                rw [List.getElem?_eq_getElem hoth_v, Option.getD_some]
-                                exact hck_bv8_eqff_of_sext_slt0 hdom_o hslt
-                              refine ⟨rfl, fun _ => ?_⟩
-                              exact hck_bin_subsumes_false_unass hvf hoth_lt
-                                (by dsimp only [other]; rw [hw0_eq]; exact hent_bin)
-                                hsl_in (Or.inl hv_ff)
-                          · ftactic =>
-                              have hol_lt : (vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31 <
-                                  nlits.toNat := by assumption
-                              have hoth_lt : other.toNat < 2 * h.cur_vars.toNat := by
-                                rw [← hnlits, hmod_other]; exact hol_lt
-                              have hoth_lm : other.toNat < lm.length := by omega
-                              have hlm_mod : (vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31 <
-                                  lm.length := hmod_other ▸ hoth_lm
-                              have hne0_lm : BitVec.setWidth 32
-                                  (lm[(vs.watch_stk[p.toNat]'hp_w).toNat %
-                                    2 ^ 31]'hlm_mod) ≠ 0#32 := by
-                                assumption
-                              have hoth_in : other.toNat ∈ hckUnass vs.tmp_lits k.toNat := by
-                                refine hck_unass_mem_of_litMark_ne0 hcv_le hmk hagree hoth_lt ?_
-                                intro h0
-                                rw [List.getElem?_eq_getElem hoth_lm, Option.getD_some] at h0
-                                apply hne0_lm
-                                have heq : lm[(vs.watch_stk[p.toNat]'hp_w).toNat % 2 ^ 31]'hlm_mod =
-                                    lm[other.toNat]'hoth_lm := by
-                                  simp only [hmod_other]
-                                rw [heq, h0]; rfl
-                              refine ⟨rfl, fun _ => ?_⟩
-                              exact hck_bin_subsumes_false_unass hvf hoth_lt
-                                (by dsimp only [other]; rw [hw0_eq]; exact hent_bin)
-                                hsl_in (Or.inr hoth_in)
-                          · ftactic => rfl
-                          · ftactic => rfl
-                          · ftactic => rfl
-                      · exfalso; apply hb_ne; rw [hw0_eq]; exact hf0
-                  · ftactic =>
-                      have hb_eq0 : (vs.watch_stk[p.toNat]'hp_w &&& 0x80000000#32) = 0#32 := ‹_›
-                      rcases hpop with ⟨hf_ne, _⟩ | ⟨_, hrem2, _, _, _, hrest⟩
-                      · exfalso; exact hf_ne (hw0_eq ▸ hb_eq0)
-                      · sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have h_lt64 : p.toNat + 2 < 2 ^ 64 := by
-                                have := (off + wsz).isLt; omega
-                              have hp11 : (p + 1 + 1).toNat = p.toNat + 2 := by
-                                have h1 : (p + 1).toNat = p.toNat + 1 := hp1
-                                rw [BitVec.toNat_add, h1]
-                                exact Nat.mod_eq_of_lt h_lt64
-                              exact ⟨rfl, by rw [hp11]; omega, by rw [hp11]; omega,
-                                rem - 2, by rw [hp11]; omega, by rwa [hp11]⟩
-            · ftactic => exact ⟨rfl, hres⟩
-        · intro _ Lp _ hLp
-          exact hLp wsz.toNat (off, ()) mj
-            ⟨rfl, Nat.le_refl _, by omega, by omega, by rwa [hoff_eq, hwsz_eq]⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

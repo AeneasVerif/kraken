@@ -40,7 +40,7 @@ private theorem mt_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMarkTrailArrs vs =
       (array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.repr vs.repr ⋆
         array (t := i32) h.tarjan_mark vs.tarjan_mark) := by
-  simp only [congMarkTrailArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [congMarkTrailArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem mt_arrSet_upd (h : FullHdr) (vs : ArrVals) (repr' tmk' : List (BitVec 32)) :
     ArrSet h congMarkTrailArrs ((vs.set .repr repr').set .tarjan_mark tmk') =
@@ -88,7 +88,7 @@ public theorem kissat_congruence_mark_trail_wp (Γ : Env)
       refine wp_while_state1 (α := St) (fun st => st.1)
         (fun st => h.trail_end.toNat - st.1.toNat) Inv
         (fun J hL => hL (prev_te, vs.repr, vs.tarjan_mark) m0
-          ⟨hr_len0, ht_len0, hrepr0, by simpa only [sep_assoc] using hm0⟩)
+          ⟨hr_len0, ht_len0, hrepr0, by fperm hm0⟩)
         (fun J ⟨i, repr_i, tmk_i⟩ mi ⟨hrli, htmki, hrepri, hmi⟩ ih => by
           rw [Blocks.get_here]; dsimp only
           sym =>
@@ -146,6 +146,6 @@ public theorem kissat_congruence_mark_trail_wp (Γ : Env)
                         exact ⟨repr_i, tmk_i, hrli, htmki, hrepri, hmi⟩
             · ftactic =>
                 refine hQ repr_i tmk_i mi (mt_arrLensOk_upd h vs hlen0 hrli htmki) hrepri ?_
-                rw [mt_arrSet_upd]; simpa only [sep_assoc] using hmi)
+                rw [mt_arrSet_upd]; fperm hmi)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

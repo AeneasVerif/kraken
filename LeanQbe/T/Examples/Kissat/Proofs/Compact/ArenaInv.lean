@@ -688,8 +688,7 @@ public theorem compactArenaReasonsInv_rsns_eq_src {F_cur : List (List Nat)}
   · by_cases hbit : (r0 &&& 0x80000000#32) ≠ 0#32
     · have heq := hr_inv.1 v hv (Or.inr (Or.inl hbit))
       simp only [heq]
-    · have hbit0 : (r0 &&& 0x80000000#32) = 0#32 := by
-        cases h0 : (r0 &&& 0x80000000#32) == 0#32 <;> simp_all
+    · have hbit0 : (r0 &&& 0x80000000#32) = 0#32 := Decidable.of_not_not hbit
       have hr2 := hr_inv.2 v hv s hs hval hlvl hff hbit0
       split at hr2
       · rename_i hr0_lt

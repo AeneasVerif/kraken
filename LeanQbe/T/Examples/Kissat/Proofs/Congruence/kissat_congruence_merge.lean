@@ -287,9 +287,9 @@ private theorem mg_carve_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMergeArrs vs =
       (array (t := i32) h.repr vs.repr ⋆
         ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs) := by
-  have h1 := ArrSet.carve (h := h) (as := congMergeArrs) (vs := vs) [.repr]
-    (by decide) congMergeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [ArrSet.carve (h := h) (as := congMergeArrs) (vs := vs) [.repr]
+    (by decide) congMergeArrs_nodup (by decide)]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem mg_carve_addBin (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMergeArrs vs =
@@ -298,7 +298,7 @@ private theorem mg_carve_addBin (h : FullHdr) (vs : ArrVals) :
     addBinArrs_sub_merge congMergeArrs_nodup (by decide)
   have hf : congMergeArrs.filter (· ∉ addBinArrs) = [.repr] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using h1
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_congruence_merge`. -/
 public theorem kissat_congruence_merge_wp (Γ : Env)
@@ -378,7 +378,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                 exact hfinish true (h.set_inconsistent 1#64) vs2 m2'
                   (mergeState_set_inconsistent hst2 huns) (by
                     rw [← ArrSet.congr_hdr (h := h) (h' := h.set_inconsistent 1#64) rfl]
-                    simpa only [FullHdr.At, sep_assoc] using hm2')
+                    fperm [FullHdr.At] hm2')
             · ftactic =>
                 have hra_ne_rb : ra ≠ rb := by assumption
                 have hra_ne_xor : ra ≠ rb ^^^ 1#32 := by assumption
@@ -472,7 +472,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                 (by
                                   rw [← ArrSet.congr_hdr (h := h4)
                                     (h' := h4.set_inconsistent 1#64) rfl]
-                                  simpa only [FullHdr.At, sep_assoc] using hm4')
+                                  fperm [FullHdr.At] hm4')
                           · ftactic =>
                               let Join2 : Mem 64 → Prop := fun m' =>
                                 ∃ h' vs',
@@ -493,7 +493,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                         by
                                           rw [← ArrSet.congr_hdr (h := h4)
                                             (h' := (h4.set_oom 1#64).set_ant_sz 1#64) rfl]
-                                          simpa only [FullHdr.At, sep_assoc] using hm4'⟩
+                                          fperm [FullHdr.At] hm4'⟩
                                   · ftactic =>
                                       have hm4_bin : (Eq (h4.At hp) ⋆
                                           ArrSet h4 addBinArrs (vs4.set .arena ar) ⋆
@@ -539,7 +539,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                                 (by
                                                   rw [← ArrSet.congr_hdr (h := h5)
                                                     (h' := h5.set_inconsistent 1#64) rfl]
-                                                  simpa only [FullHdr.At, sep_assoc] using hm5')
+                                                  fperm [FullHdr.At] hm5')
                                           · ftactic =>
                                               refine wp_join0 Join2 ?_ ?_
                                               · rintro J_3 m_k hm_k
@@ -555,8 +555,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                                         by
                                                           rw [← ArrSet.congr_hdr (h := h5) (h' :=
                                                             (h5.set_oom 1#64).set_ant_sz 1#64) rfl]
-                                                          simpa only [FullHdr.At, sep_assoc]
-                                                            using hm5'⟩
+                                                          fperm [FullHdr.At] hm5'⟩
                                                   · ftactic => exact ⟨h5, vs5, hst5, hm5_pack⟩
                 · intro J_s hJs
                   sym =>

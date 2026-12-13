@@ -79,12 +79,6 @@ public theorem factorHdrBounds_max_vars_lt32 {h : FullHdr} (hb : FactorHdrBounds
     h.max_vars.toNat < 2 ^ 32 :=
   denseHdrBounds_max_vars_lt32 hb.toDenseHdrBounds
 
-public theorem factorHdrBounds_arena_cap_lt32 {h : FullHdr} (hb : FactorHdrBounds h) :
-    h.arena_cap.toNat < 2 ^ 32 := by
-  have := hb.arena_cap_lt
-  have : dimacsBound < 2 ^ 30 := by decide
-  omega
-
 public theorem factorHdrBounds_scratch_cap_lt32 {h : FullHdr} (hb : FactorHdrBounds h) :
     h.scratch_cap.toNat < 2 ^ 32 := by
   have := hb.scratch_cap_lt
@@ -184,8 +178,8 @@ public theorem factorStepsCap_le_4096 (cap : Nat) : factorStepsCap cap ≤ 4096 
 
 public theorem factorStepsCap_mul4_le {cap : Nat} (hpos : 0 < factorStepsCap cap) :
     4 * factorStepsCap cap ≤ cap := by
-  unfold factorStepsCap at hpos ⊢
-  repeat (first | omega | (split <;> simp_all))
+  revert hpos; unfold factorStepsCap
+  repeat (first | (intro _; omega) | split)
 
 public theorem bv32_lit_tag_toNat {l : Nat} (hl : l < 2 ^ 31 - 1) :
     (BitVec.ofNat 32 l ||| 0x80000000#32) &&& 0x80000000#32 ≠ 0#32 ∧
@@ -194,10 +188,6 @@ public theorem bv32_lit_tag_toNat {l : Nat} (hl : l < 2 ^ 31 - 1) :
   have h := wt_bv32_or_bin_flag (ot := BitVec.ofNat 32 l) (by grind)
   refine ⟨h.1, h.2.1, ?_⟩
   grind
-
-public theorem lit_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have := Proofs.Common.nat_xor1_div2 l
-  omega
 
 public theorem lit_div2_lt {l n : Nat} (hl : l < 2 * n) : l / 2 < n := by omega
 
@@ -470,26 +460,6 @@ public theorem factorWatchesInv_of_defrag {F_cur : List (List Nat)} {cv al wl wl
   exact factorWatchSliceOk_relocate hk (hw.slices l hl)
 
 /-! ## 6. `FactorWitnessInv` & `Level0WitnessInv` Transitions -/
-
-public theorem factorWitnessInv_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    (huns : (cnfOfClauses F_cur).Unsat) :
-    FactorWitnessInv F0 F_cur (h.set_inconsistent 1#64) vs :=
-  { cur_level_zero := hw.cur_level_zero
-    ext_sound := hw.ext_sound
-    inconsistent_sound := fun _ => huns
-    arena := hw.arena
-    watches := hw.watches
-    trail_lits_lt := hw.trail_lits_lt
-    trail_vars_nodup := hw.trail_vars_nodup
-    vals_domain := hw.vals_domain
-    vals_neg_iff := hw.vals_neg_iff
-    trail_vals_true := hw.trail_vals_true
-    vals_lvl_zero := hw.vals_lvl_zero
-    vals_level0_sound := hw.vals_level0_sound
-    trail_pos_inv := hw.trail_pos_inv
-    vals_level0_rsn_none := hw.vals_level0_rsn_none
-    srch_ok := hw.srch_ok }
 
 public theorem factorWitnessInv_hdr_update {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)

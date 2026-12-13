@@ -944,39 +944,6 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
   simp only [sub, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   sep_perm
 
-private def egPass0Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h : FullHdr) (ar_init : List (BitVec 32)) (g_start g_cap ht_sz ht_lim rsz : BitVec 64)
-    (R : Mem 64 → Prop) (ht_cnt p0 : BitVec 64) (mp : Mem 64) : Prop :=
-  p0.toNat ≤ h.arena_len.toNat ∧
-  (p0.toNat = h.arena_len.toNat ∨ p0.toNat ∈ arenaClauseRefs ar_init h.arena_len.toNat) ∧
-  ∃ vs0 : ArrVals,
-    EgInv F0 F_cur h vs0 ∧
-    vs0.arena = ar_init ∧
-    (∀ idx < g_start.toNat, vs0.scratch_buf[idx]? = vs0.scratch_buf[idx]?) ∧
-    CongClHtInv h vs0 g_cap.toNat ht_sz.toNat ∧
-    (64 ≤ ht_sz.toNat → ht_cnt.toNat ≤ ht_lim.toNat ∧
-      ht_sz.toNat ≤ ht_cnt.toNat + egHtEmptyCnt vs0.scratch_buf g_cap.toNat ht_sz.toNat) ∧
-    CongGateSeqOk 64 F_cur h.cur_vars.toNat vs0.scratch_buf g_start.toNat 0 ∧
-    (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs0 ⋆ R) mp
-
-private def egPass0Inv' (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h : FullHdr) (vs1 : ArrVals) (g_start g_cap ht_sz ht_lim rsz : BitVec 64)
-    (R : Mem 64 → Prop) (ht_cnt p0 : BitVec 64) (mp : Mem 64) : Prop :=
-  p0.toNat ≤ h.arena_len.toNat ∧
-  (p0.toNat = h.arena_len.toNat ∨ p0.toNat ∈ arenaClauseRefs vs1.arena h.arena_len.toNat) ∧
-  ∃ vs0 : ArrVals,
-    EgInv F0 F_cur h vs0 ∧
-    vs0.arena = vs1.arena ∧
-    vs0.values = vs1.values ∧
-    vs0.watch_vec = vs1.watch_vec ∧
-    vs0.watch_stk = vs1.watch_stk ∧
-    (∀ idx < g_start.toNat, vs0.scratch_buf[idx]? = vs1.scratch_buf[idx]?) ∧
-    CongClHtInv h vs0 g_cap.toNat ht_sz.toNat ∧
-    (64 ≤ ht_sz.toNat → ht_cnt.toNat ≤ ht_lim.toNat ∧
-      ht_sz.toNat ≤ ht_cnt.toNat + egHtEmptyCnt vs0.scratch_buf g_cap.toNat ht_sz.toNat) ∧
-    CongGateSeqOk 64 F_cur h.cur_vars.toNat vs0.scratch_buf g_start.toNat 0 ∧
-    (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs0 ⋆ R) mp
-
 @[expose] public def egPass1Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs1 : ArrVals) (g_start g_cap ht_sz : BitVec 64)
     (R : Mem 64 → Prop) (p gl wn rsz : BitVec 64) (mp : Mem 64) : Prop :=
@@ -991,18 +958,6 @@ private def egPass0Inv' (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat)
       arenaClauseRefs vs1.arena h.arena_len.toNat) ∧
     CongClHtInv h vp g_cap.toNat ht_sz.toNat ∧
     CongGateSeqOk 64 F_cur h.cur_vars.toNat vp.scratch_buf gl.toNat 0 ∧
-    (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vp ⋆ R) mp
-
-private def egPass2Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h : FullHdr) (vs1 vp1 : ArrVals) (g_start g_cap wn : BitVec 64)
-    (R : Mem 64 → Prop) (gl wi rsz : BitVec 64) (mp : Mem 64) : Prop :=
-  ∃ vp : ArrVals,
-    EgInv F0 F_cur h vp ∧
-    vp.arena = vs1.arena ∧ vp.values = vs1.values ∧
-    vp.watch_vec = vs1.watch_vec ∧ vp.watch_stk = vs1.watch_stk ∧
-    vp.red_refs = vp1.red_refs ∧
-    wi.toNat ≤ wn.toNat ∧ g_start.toNat ≤ gl.toNat ∧ gl.toNat ≤ g_cap.toNat ∧
-    CongGateSeqOk congAndArityMax F_cur h.cur_vars.toNat vp.scratch_buf gl.toNat 0 ∧
     (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vp ⋆ R) mp
 
 @[expose] public def egCollectBase (max_vars cv : Nat) (ar : List (BitVec 32))

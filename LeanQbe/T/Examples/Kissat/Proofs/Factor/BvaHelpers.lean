@@ -275,24 +275,24 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
       vs'.arena vs.watch_vec vs'.watch_stk := by
     rw [har, hal', hwl', hwstk]
     exact factorWatchesInv_mono hEnt hw.watches
+  have hgetD0 : ∀ {α : Type} {o : Option α} {d : α} (z : α), d ≠ z → o.getD d = z → o.getD z = z :=
+    by rintro _ (_ | _) _ _ hne h; exact absurd h hne; exact h
+  have hv0 : vs'.values[2 * h.cur_vars.toNat]?.getD 0#8 = 0#8 := hgetD0 0#8 (by decide) hval0
+  have hv1 : vs'.values[2 * h.cur_vars.toNat + 1]?.getD 0#8 = 0#8 := hgetD0 0#8 (by decide) hval1
+  have hwz : ∀ k < 4, vs'.watch_vec[4 * h.cur_vars.toNat + k]?.getD 0#32 = 0#32 :=
+    fun k hk => hgetD0 0#32 (by decide) (hwvec_z k hk)
   have hfw : FactorWatchesInv F_cur' h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       vs'.arena vs'.watch_vec vs'.watch_stk := by
     rw [hcv']
     refine factorWatchesInv_ext_var hfw0 hwvec_old ?_ ?_ ?_ ?_
-    · have h1 := hwvec_z 1 (by omega)
-      simp only [watchSize, show 2 * (2 * h.cur_vars.toNat) + 1 = 4 * h.cur_vars.toNat + 1 by omega]
-      cases hget : vs'.watch_vec[4 * h.cur_vars.toNat + 1]? <;> simp_all
-    · have h3 := hwvec_z 3 (by omega)
-      simp only [watchSize,
-        show 2 * (2 * h.cur_vars.toNat + 1) + 1 = 4 * h.cur_vars.toNat + 3 by omega]
-      cases hget : vs'.watch_vec[4 * h.cur_vars.toNat + 3]? <;> simp_all
-    · have h0 := hwvec_z 0 (by omega)
-      simp only [watchOff, show 2 * (2 * h.cur_vars.toNat) = 4 * h.cur_vars.toNat + 0 by omega]
-      cases hget : vs'.watch_vec[4 * h.cur_vars.toNat + 0]? <;> simp_all
-    · have h2 := hwvec_z 2 (by omega)
-      simp only [watchOff,
-        show 2 * (2 * h.cur_vars.toNat + 1) = 4 * h.cur_vars.toNat + 2 by omega]
-      cases hget : vs'.watch_vec[4 * h.cur_vars.toNat + 2]? <;> simp_all
+    · simp only [watchSize, show 2 * (2 * h.cur_vars.toNat) + 1 = 4 * h.cur_vars.toNat + 1
+        by omega, hwz 1 (by omega)]; rfl
+    · simp only [watchSize, show 2 * (2 * h.cur_vars.toNat + 1) + 1 = 4 * h.cur_vars.toNat + 3
+        by omega, hwz 3 (by omega)]; rfl
+    · simp only [watchOff, show 2 * (2 * h.cur_vars.toNat) = 4 * h.cur_vars.toNat + 0
+        by omega, hwz 0 (by omega)]; exact Nat.zero_le _
+    · simp only [watchOff, show 2 * (2 * h.cur_vars.toNat + 1) = 4 * h.cur_vars.toNat + 2
+        by omega, hwz 2 (by omega)]; exact Nat.zero_le _
   refine
     { cur_level_zero := hcl'
       ext_sound := hext'
@@ -306,10 +306,9 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
       vals_domain := fun l hl => by
         by_cases hlt : l < 2 * h.cur_vars.toNat
         · rw [hval_old l hlt]; exact hw.vals_domain l hlt
-        · have : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          rcases this with rfl | rfl
-          · left; cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
-          · left; cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
+        · rcases (by omega : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1) with rfl | rfl
+          · exact Or.inl hv0
+          · exact Or.inl hv1
       vals_neg_iff := fun l hl => by
         by_cases hlt : l < 2 * h.cur_vars.toNat
         · have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := Spec.Dense.xor1_lt_two_mul hlt
@@ -323,14 +322,8 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
           have hx1 : (2 * h.cur_vars.toNat + 1) ^^^ 1 = 2 * h.cur_vars.toNat := by
             rw [← hx0, Proofs.Common.nat_xor1_xor1]
           rcases hcases with rfl | rfl
-          · rw [hx0]
-            constructor <;> intro h_eq
-            · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
-            · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
-          · rw [hx1]
-            constructor <;> intro h_eq
-            · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
-            · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+          · rw [hx0, hv0, hv1]; decide
+          · rw [hx1, hv1, hv0]; decide
       trail_vals_true := fun i hi => by
         have hi' : i < h.trail_end.toNat := hte' ▸ hi
         have hlt := hw.trail_lits_lt i hi'
@@ -341,18 +334,16 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
         · rw [hval_old l hlt] at h1
           rw [hlvl]
           exact hw.vals_lvl_zero l hlt h1
-        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          rcases hcases with rfl | rfl
-          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
-          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
+        · rcases (by omega : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1) with rfl | rfl
+          · rw [hv0] at h1; cases h1
+          · rw [hv1] at h1; cases h1
       vals_level0_sound := fun l hl h1 => by
         by_cases hlt : l < 2 * h.cur_vars.toNat
         · rw [hval_old l hlt] at h1
           exact CNF.entails_clause_trans hEnt (hw.vals_level0_sound l hlt h1)
-        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          rcases hcases with rfl | rfl
-          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
-          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
+        · rcases (by omega : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1) with rfl | rfl
+          · rw [hv0] at h1; cases h1
+          · rw [hv1] at h1; cases h1
       trail_pos_inv := fun i hi => by
         rw [htpos, htrl]; exact hw.trail_pos_inv i (hte' ▸ hi)
       vals_level0_rsn_none := fun l hl h1 => by
@@ -360,10 +351,9 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
         · rw [hval_old l hlt] at h1
           rw [hrsn]
           exact hw.vals_level0_rsn_none l hlt h1
-        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          rcases hcases with rfl | rfl
-          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
-          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
+        · rcases (by omega : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1) with rfl | rfl
+          · rw [hv0] at h1; cases h1
+          · rw [hv1] at h1; cases h1
       srch_ok := hal' ▸ har ▸ hw.srch_ok }
 
 /-! ## 4. BVA Matrix, Row Entry, and Extraction Helpers -/

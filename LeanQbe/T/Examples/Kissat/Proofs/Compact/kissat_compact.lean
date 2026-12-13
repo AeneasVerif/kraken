@@ -52,8 +52,7 @@ private theorem csep_upd_frame {H E A S F0 F1 R : Mem 64 → Prop} {m : Mem 64}
     (hF : ∀ y, F0 y → F1 y)
     (hm : (H ⋆ (E ⋆ (A ⋆ (S ⋆ (F0 ⋆ R))))) m) :
     (H ⋆ E ⋆ A ⋆ S ⋆ F1 ⋆ R) m := by
-  have hsw : (F0 ⋆ (H ⋆ E ⋆ A ⋆ S ⋆ R)) m := sep_cast hm (by fperm)
-  exact sep_cast (sep_mono hF hsw) (by fperm)
+  sep_frame hm using [hF]
 
 private theorem csep_to_callee {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ E ⋆ A ⋆ S ⋆ F ⋆ R) m) :
@@ -862,11 +861,7 @@ private theorem compact_clear_exit_post
     rw [hswp10]
     rw [show (((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated
         0#64).toBytes.At hp = h10.At hp from rfl] at hm10
-    have hm10_f := sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
-      (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
-        (fun _ => sep_mono_r (fun _ =>
-          sep_mono (hF_clr hp h9)))))))) hm10
-    simpa only [sep_assoc] using hm10_f
+    sep_frame hm10 using [hF_clr hp h9]
   exact ⟨h10, vsL, rfl, rfl, rfl, rfl, rfl, rfl,
     h9_cv, h9_al, h9_wl, rfl, rfl, rfl, hinc9, hdm9,
     rfl, rfl, rfl, hlenL, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -1025,7 +1020,7 @@ private theorem compact_clear_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array (t := i32) lvlP (lvlL.set st.1 0#32) ⋆
                     array (t := i32) rsnP (rsnL.set st.1 0xFFFFFFFF#32) ⋆ R_clr) m_upd := by
                     rw [hshl1_s, hor1_s, hmul4_lit] at hm_upd
-                    simpa only [sep_assoc] using hm_upd
+                    fperm hm_upd
                   exact compact_clear_step_upd hvl_len hll_len hst_max hvlL hllL hrlL
                     hhiL hloL hm_upd'
               · ftactic =>
@@ -2210,7 +2205,7 @@ private theorem kissat_compact_wp_framed (Γ : Env)
     ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfro, hfd, hdm, hm, hQ⟩
   unfold Func.wp
   rw [compactPreFlushSub_eq]
-  refine compact_pre_flush_wp hdm (by simpa only [sep_assoc] using hm) ?_
+  refine compact_pre_flush_wp hdm (by fperm hm) ?_
   have hm_fl : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h compactArrs vs ⋆ F hp h ⋆ (swpSchedRegion h ⋆ R)) m :=
     csep_to_flush hm
@@ -2346,11 +2341,11 @@ public theorem kissat_compact_wp (Γ : Env)
     (compactCallees_emp hfl hmp hre hmr hbn hdf har hvr hqu hhp hrw)
     (hp, ()) m Q X
     ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfro, hfd, hdm, ?_, ?_⟩
-  · simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm
+  · fperm [compactEmpFrame] hm
   · intro r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfro' hfd' hdm' hcl hr hcv
       hfu h20 hgu hm'
     refine hQ r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfro' hfd' hdm' hcl hr
       hcv hfu h20 hgu ?_
-    simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm'
+    fperm [compactEmpFrame] hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

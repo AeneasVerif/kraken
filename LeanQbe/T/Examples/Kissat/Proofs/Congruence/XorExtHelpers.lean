@@ -49,32 +49,13 @@ public theorem cg_nat_xor1 (l : Nat) : (l ^^^ 1) / 2 = l / 2 ∧ (l ^^^ 1) % 2 =
       rw [Nat.testBit_xor, show Nat.testBit 1 0 = true from rfl, Bool.xor_true]
     simp only [Nat.testBit_zero] at h0
     rcases Nat.mod_two_eq_zero_or_one l with hm | hm <;>
-      rcases Nat.mod_two_eq_zero_or_one (l ^^^ 1) with hn | hn <;> simp_all
+      rcases Nat.mod_two_eq_zero_or_one (l ^^^ 1) with hn | hn <;>
+      simp only [hm, hn] at h0 ⊢ <;> first | rfl | cases h0
   exact ⟨hdiv, hmod⟩
 
 public theorem cg_litNeg_lt_two_mul {l mv : Nat} (hl : l < 2 * mv) : (l ^^^ 1) < 2 * mv := by
   have hdiv : (l ^^^ 1) / 2 = l / 2 := (cg_nat_xor1 l).1
   omega
-
-private theorem xorK_bv32_bit0_eval (α : Nat → Bool) (x : BitVec 32) :
-    evalLitVal α x.toNat =
-      (evalLitVal α (x &&& ~~~1#32).toNat != decide ((x &&& 1#32) ≠ 0#32)) := by
-  rw [cg_bv32_and_not1_toNat]
-  unfold evalLitVal litVar litSign
-  have hdiv : (2 * (x.toNat / 2)) / 2 = x.toNat / 2 := by omega
-  have hmod0 : (2 * (x.toNat / 2)) % 2 = 0 := by omega
-  have hb0 : decide ((x &&& 1#32) ≠ 0#32) = decide (x.toNat % 2 = 1) := by
-    have h1 : (x &&& 1#32).toNat = x.toNat % 2 := by
-      rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-    by_cases hm : x.toNat % 2 = 0
-    · have hz : (x &&& 1#32) = 0#32 := BitVec.eq_of_toNat_eq (by rw [h1, hm]; rfl)
-      simp [hz, hm]
-    · have ho : x.toNat % 2 = 1 := by omega
-      have hnz : (x &&& 1#32) ≠ 0#32 := fun hz => by
-        have := congrArg BitVec.toNat hz; rw [h1, ho] at this; cases this
-      simp [hnz, ho]
-  rw [hdiv, hmod0, hb0]
-  cases α (x.toNat / 2) <;> rcases Nat.mod_two_eq_zero_or_one x.toNat with hm | hm <;> simp [hm]
 
 public theorem cg_tryIte_xorDefs {f : CNF Nat} {a b cl : Nat}
     (h1 : f.EntailsClause (cnfClause [a, b, cl]))
@@ -92,14 +73,15 @@ public theorem cg_tryIte_xorDefs {f : CNF Nat} {a b cl : Nat}
     rw [← clauseEvalVal_iff] at c1 c2 c3 c4
     have hlit_neg : ∀ x, evalLitVal α (x ^^^ 1) = !evalLitVal α x := fun x => by
       simpa [litNeg] using evalLitVal_litNeg α x
-    simp only [clauseEvalVal] at c1 c2 c3 c4
-    cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;>
-      cases hc : evalLitVal α cl <;> simp_all
+    simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false,
+      hlit_neg] at c1 c2 c3 c4
+    revert c1 c2 c3 c4
+    cases evalLitVal α a <;> cases evalLitVal α b <;> cases evalLitVal α cl <;> decide
   refine ⟨xorGateDef_of_eval_eq fun α hα => ?_, xorGateDef_of_eval_eq fun α hα => ?_,
     xorGateDef_of_eval_eq fun α hα => ?_⟩ <;>
   · have ht := hsem α hα; rw [evalLitVal_litNeg]
-    cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;>
-      cases hc : evalLitVal α cl <;> simp_all
+    revert ht
+    cases evalLitVal α a <;> cases evalLitVal α b <;> cases evalLitVal α cl <;> decide
 
 public theorem cg_clht_of_tmp_lm {h : FullHdr} {vs vs' : ArrVals} {ht_off ht_sz : Nat}
     (hht : CongClHtInv h vs ht_off ht_sz)
@@ -316,7 +298,8 @@ private theorem xorK_gate4_defs {F_cur : List (List Nat)} {l0 l1 l2 l3 : Nat}
     have hx := hodd α hα
     rw [← xorEvalList_perm α hp, xorEvalList_cons] at hx
     rw [evalLitVal_litNeg]
-    cases ha : evalLitVal α a <;> cases hbcd : xorEvalList α [b, c, d] <;> simp_all
+    cases ha : evalLitVal α a <;> cases hbcd : xorEvalList α [b, c, d] <;>
+      simp only [ha, hbcd] at hx ⊢ <;> first | rfl | cases hx
   exact ⟨hbase _ _ _ _ (List.Perm.refl _),
     hbase _ _ _ _ (List.Perm.swap l0 l1 [l2, l3]),
     hbase _ _ _ _ ((List.Perm.swap l0 l2 [l1, l3]).trans
@@ -388,7 +371,7 @@ private theorem xorK_gateK_def {F_cur : List (List Nat)} {ws : List (BitVec 32)}
     | nil => simp [xorEvalList]
     | cons x xs ih =>
       simp only [List.map_cons, xorEvalList_cons, ih, List.foldl_cons, Nat.zero_xor]
-      rw [xorK_bv32_bit0_eval α x]
+      rw [bv32_bit0_eval α x]
       have ⟨hf2, _⟩ := xorK_foldl_parity_step xs 0 (by decide)
       have ⟨_, heq⟩ := xorK_foldl_parity_step xs (x.toNat % 2) (Nat.mod_lt _ (by decide))
       rw [heq]
@@ -466,7 +449,8 @@ private theorem xorK_gateK_def {F_cur : List (List Nat)} {ws : List (BitVec 32)}
   cases h1 : evalLitVal α (ws[i]?.getD 0#32 &&& ~~~1#32).toNat <;>
     cases h2 : xorEvalList α (((List.range k).filter (· ≠ i)).map fun j =>
       (ws[j]?.getD 0#32 &&& ~~~1#32).toNat) <;>
-    cases h3 : decide ((neg_p &&& 1#32).toNat = 1) <;> simp_all
+    cases h3 : decide ((neg_p &&& 1#32).toNat = 1) <;>
+    simp only [h1, h2, h3] at hev_all ⊢ <;> first | rfl | cases hev_all
 
 private theorem xorK_emit_gateAt {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {scr : List (BitVec 32)} {g_len k : Nat} {lhs mword : BitVec 32}
@@ -905,31 +889,5 @@ public theorem xorK_k35_post_ok {maxA cur_vars g_cap_n scratch_cap tmp_len : Nat
     hlhs_eq hmw hpres5 hpres5_hi hseq5 hpres_q hpres_q_hi
     (fun r hr => hcov_q r (by omega)) hperm_all
   exact ⟨hcgr_eq, hpres_next, hpres_hi_next, by rwa [hcgr_eq]⟩
-
-private theorem xorK_k4_pre_steps {maxA cur_vars : Nat} {F_cur : List (List Nat)}
-    {g_len g_cap : BitVec 64} {scr0 scr1 scr2 scr3 scr4 : List (BitVec 32)}
-    (hl1' : scr1.length = scr0.length)
-    (hl2' : scr2.length = scr1.length) (hl3' : scr3.length = scr2.length)
-    (hl4' : scr4.length = scr3.length)
-    (hgp : g_len.toNat + 20 ≤ g_cap.toNat) (hg20 : (g_len + 20#64).toNat = g_len.toNat + 20)
-    (hp1 : ∀ idx < g_len.toNat, scr1[idx]? = scr0[idx]?)
-    (hp2 : ∀ idx < g_len.toNat + 5, scr2[idx]? = scr1[idx]?)
-    (hp3 : ∀ idx < g_len.toNat + 10, scr3[idx]? = scr2[idx]?)
-    (hp4 : ∀ idx < g_len.toNat + 15, scr4[idx]? = scr3[idx]?)
-    (hp1_hi : ∀ idx, g_cap.toNat ≤ idx → scr1[idx]? = scr0[idx]?)
-    (hp2_hi : ∀ idx, g_cap.toNat ≤ idx → scr2[idx]? = scr1[idx]?)
-    (hp3_hi : ∀ idx, g_cap.toNat ≤ idx → scr3[idx]? = scr2[idx]?)
-    (hp4_hi : ∀ idx, g_cap.toNat ≤ idx → scr4[idx]? = scr3[idx]?)
-    (hs4_seq : CongGateSeqOk maxA F_cur cur_vars scr4 (g_len.toNat + 15 + 5) 0) :
-    scr4.length = scr0.length ∧
-    g_len.toNat ≤ (g_len + 20#64).toNat ∧ (g_len + 20#64).toNat ≤ g_cap.toNat ∧
-    (∀ idx < g_len.toNat, scr4[idx]? = scr0[idx]?) ∧
-    (∀ idx, g_cap.toNat ≤ idx → scr4[idx]? = scr0[idx]?) ∧
-    CongGateSeqOk maxA F_cur cur_vars scr4 (g_len + 20#64).toNat 0 :=
-  ⟨by rw [hl4', hl3', hl2', hl1'], by omega, by omega,
-    fun idx hidx => by
-      rw [hp4 idx (by omega), hp3 idx (by omega), hp2 idx (by omega), hp1 idx hidx],
-    fun idx hidx => by rw [hp4_hi idx hidx, hp3_hi idx hidx, hp2_hi idx hidx, hp1_hi idx hidx],
-    by rw [hg20, show g_len.toNat + 20 = g_len.toNat + 15 + 5 by omega]; exact hs4_seq⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

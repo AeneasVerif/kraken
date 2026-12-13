@@ -450,7 +450,8 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hc3_mem : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
       array (t := i8) h.values vs3.values ⋆
       array (t := i32) h.work_stk1 vs3.work_stk1 ⋆ R3) m2 := by
-    simpa only [connCandsArrs_eq, sep_assoc, har_ptr, hvl_ptr, hws1_ptr] using hm2_carve
+    simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr] at hm2_carve
+    fperm hm2_carve
   have hNextCands := arenaNextArr_of_spec connCandsArrs hNext
   have har_v : vs3.arena.length = h.arena_cap.toNat := by
     rw [← hcap_eq]; exact hc3.hlen .arena (by decide)
@@ -492,8 +493,8 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hnext_gt := conn_arenaNext_gt har_inv3 hp3_mem
           have hm3_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs
               (vs3.set .work_stk1 ws1_c) ⋆ R3) m3 := by
-            simpa only [connCandsArrs_eq, sep_assoc, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
-              using hm3
+            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
+            fperm hm3
           sym => fsteps; ftactic =>
               fcall hNextCands
               · let np := BitVec.setWidth 64 (BitVec.ofNat 32
@@ -581,7 +582,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                                               rename_i _ pk_w hpk_w _ hm_w
                                               refine hKc () _ ⟨pk_w, ?_, ?_⟩
                                               · simp [hpk_w, hws1k_len]
-                                              · simpa only [sep_assoc] using hm_w
+                                              · fperm hm_w
                                         · ftactic =>
                                             first
                                             | exact hKc () mi ⟨ws1_k, hws1k_len, hmi⟩
@@ -602,8 +603,8 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
           have hm3_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs
               (vs3.set .work_stk1 ws1_c) ⋆ R3) m3 := by
-            simpa only [connCandsArrs_eq, sep_assoc, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
-              using hm3
+            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
+            fperm hm3
           have hp3_al : p3.toNat = h.arena_len.toNat := by
             have : ¬p3.toNat < h1.arena_len.toNat := by assumption
             rw [hal_eq] at this; omega
@@ -728,9 +729,9 @@ private theorem conn_prune_bump_wp {Γ : Env} {Q : Post []} {X : XPost}
                 | exact hJs_kn PUnit.unit mk ⟨ws2k, hws2k_len, hmk⟩
                   | (rename_i m'' ws2' hws2' hlen' hm''
                      first
-                     | exact ⟨ws2', by rw [hlen', hws2k_len], by simpa only [sep_assoc] using hm''⟩
+                     | exact ⟨ws2', by rw [hlen', hws2k_len], by fperm hm''⟩
                      | exact hJs_kn PUnit.unit m''
-                         ⟨ws2', by rw [hlen', hws2k_len], by simpa only [sep_assoc] using hm''⟩)
+                         ⟨ws2', by rw [hlen', hws2k_len], by fperm hm''⟩)
       · ftactic => sym => fsteps_nogrp; ftactic => exact hCont ws2k pk mk hws2k_len hmk
 
 private theorem conn_loop4_zero_ws2_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -763,9 +764,8 @@ private theorem conn_loop4_zero_ws2_wp {Γ : Env} {Q : Post []} {X : XPost}
       array (t := i32) h.work_stk1 vs_cur.work_stk1 ⋆
       array (t := i32) h.work_stk2 vs_cur.work_stk2 ⋆
       connRestArrs connPruneArrs h1 vs_cur R) mx := by
-    unfold connRestArrs
-    simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
-      using hm_carve
+    simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr] at hm_carve
+    fperm [connRestArrs] hm_carve
   refine wp_while_state (ts := [i64]) (α := BitVec 64)
     (fun i => (i, ())) (fun i => 2 * h.cur_vars.toNat - i.toNat)
     (ConnLoop4ZeroInv hp h h1 vs_cur (connRestArrs connPruneArrs h1 vs_cur R)) ?_ ?_
@@ -789,13 +789,13 @@ private theorem conn_loop4_zero_ws2_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hi1 : (i + 1).toNat = i.toNat + 1 :=
             conn_bv64_add1 (n := 2 * h.cur_vars.toNat) hi_lt (by omega)
           rename_i ma' pk_a pk_ha lpk_a hma'; rw [pk_ha] at hma'
-          exact ⟨ws2a.set i.toNat 0#32, by simp [hws2a_len], by rw [hi1]; omega,
-            by simpa only [sep_assoc] using hma'⟩
+          exact ⟨ws2a.set i.toNat 0#32, by simp [hws2a_len], by rw [hi1]; omega, by fperm hma'⟩
       · ftactic =>
           have hma_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
               (vs_cur.set .work_stk2 ws2a) ⋆ connRestArrs connPruneArrs h1 vs_cur R) ma := by
-            simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
-              hws1_ptr, hws2_ptr, arrset_simp] using hma
+            simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr,
+              arrset_simp]
+            fperm hma
           exact hCont (vs_cur.set .work_stk2 ws2a) ma
             (hcc.after_ws2 connPruneArrs_sub connPruneArrs_nodup (by decide) hws2a_len hma_pk)
 
@@ -833,9 +833,8 @@ private theorem conn_loop4_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
       array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
       array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
       connRestArrs connPruneArrs h1 vs_b R) mb := by
-    unfold connRestArrs
-    simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
-      using hm_carve
+    simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr] at hm_carve
+    fperm [connRestArrs] hm_carve
   refine wp_while_state (ts := [i64]) (α := BitVec 64)
     (fun x => (x, ())) (fun p8 => 2 * h.cur_vars.toNat - p8.toNat)
     (ConnLoop4CopyInv hp h h1 vs_b (connRestArrs connPruneArrs h1 vs_b R)) ?_ ?_
@@ -859,14 +858,14 @@ private theorem conn_loop4_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hp8_1 : (p8 + 1).toNat = p8.toNat + 1 :=
             conn_bv64_add1 (n := 2 * h.cur_vars.toNat) hp8_lt (by omega)
           rename_i mc' pk_c pk_hc lpk_c hmc'
-          exact ⟨pk_c, by rw [lpk_c, hws1c_len], by rw [hp8_1]; omega,
-            by simpa only [sep_assoc] using hmc'⟩
+          exact ⟨pk_c, by rw [lpk_c, hws1c_len], by rw [hp8_1]; omega, by fperm hmc'⟩
       · ftactic =>
           have hp8_eq : p8.toNat = 2 * h.cur_vars.toNat := by omega
           have hmc_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
               (vs_b.set .work_stk1 ws1c) ⋆ connRestArrs connPruneArrs h1 vs_b R) mc := by
-            simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
-              hws1_ptr, hws2_ptr, arrset_simp] using hmc
+            simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr,
+              arrset_simp]
+            fperm hmc
           exact hCont p8 (vs_b.set .work_stk1 ws1c) mc hp8_eq
             (hcb.after_ws1 connPruneArrs_sub connPruneArrs_nodup (by decide) hws1c_len hmc_pk)
 
@@ -946,9 +945,9 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                   array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
                   array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
                   connRestArrs connPruneArrs h1 vs_b R) mb := by
-                unfold connRestArrs
-                simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
-                  hws1_ptr, hws2_ptr] using hmb_pk
+                simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
+                  at hmb_pk
+                fperm [connRestArrs] hmb_pk
               clear hmb_pk
               sym =>
                 fsteps_nogrp
@@ -982,8 +981,8 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                     sym => fsteps_nogrp; ftactic =>
                       have hmb_pk2 : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs vs_b ⋆
                           connRestArrs connPruneArrs h1 vs_b R) mb := by
-                        simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr,
-                          htm_ptr, hws1_ptr, hws2_ptr] using hmb_unp
+                        simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
+                        fperm hmb_unp
                       clear hmb_unp
                       fcall hNextP
                       · have hp_next_eq : (BitVec.setWidth 64 (BitVec.ofNat 32
@@ -997,8 +996,9 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                             array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
                             array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
                             connRestArrs connPruneArrs h1 vs_b R) mb := by
-                          simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr,
-                            htm_ptr, hws1_ptr, hws2_ptr] using hmb_pk2
+                          simp only [connPruneArrs_eq, har_ptr, hval_ptr, htm_ptr, hws1_ptr,
+                            hws2_ptr] at hmb_pk2
+                          fperm hmb_pk2
                         clear hmb_pk2
                         sym => fsteps_nogrp; ftactic =>
                           refine wp_join_state (ts := [i64]) (α := BitVec 64)
@@ -1060,9 +1060,9 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                                               have hmk_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
                                                   (vs_b.set .work_stk2 ws2_n) ⋆
                                                   connRestArrs connPruneArrs h1 vs_b R) mn := by
-                                                simpa only [connPruneArrs_eq, sep_assoc, har_ptr,
-                                                  hval_ptr, htm_ptr, hws1_ptr, hws2_ptr,
-                                                  arrset_simp] using hmn'
+                                                simp only [connPruneArrs_eq, har_ptr, hval_ptr,
+                                                  htm_ptr, hws1_ptr, hws2_ptr, arrset_simp]
+                                                fperm hmn'
                                               have hc_k := hcb.after_ws2 connPruneArrs_sub
                                                 connPruneArrs_nodup (by decide) hws2n_len hmk_pk
                                               sym => fsteps; all_goals ftactic =>
@@ -1135,13 +1135,11 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hc6_carve := hc6.carve connDegArrs (by decide) (by decide)
   have hc6_mem : (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
       array (t := i32) h.repr vs_in.repr ⋆ connRestArrs connDegArrs h_in vs_in R) m_in := by
-    unfold connRestArrs
     rw [show ArrSet h_in connDegArrs vs_in =
         (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr vs_in.repr) by
-      simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]
-      sep_perm]
-      at hc6_carve
-    simpa only [sep_assoc] using hc6_carve
+      simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr,
+        sep_emp]] at hc6_carve
+    fperm [connRestArrs] hc6_carve
   clear hc6_carve
   refine wp_while_state1 (t := i64) (α := BitVec 64)
     (fun i => i) (fun i => 2 * h.cur_vars.toNat - i.toNat)
@@ -1164,18 +1162,18 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
               (array (t := i32) h.repr rp ⋆ connRestArrs connDegArrs h_in vs_in R)) mx := by
             rw [show ArrSet h_in factorCountDegArrs vs_in =
                 array (t := i32) h.watch_vec vs_in.watch_vec by
-              simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
-              sep_perm]
-            simpa only [sep_assoc] using hmx
+              simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr,
+                sep_emp]]
+            fperm hmx
           clear hmx
           fcall hDeg
           · have hmx_s : (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
                 array (t := i32) h.repr rp ⋆ connRestArrs connDegArrs h_in vs_in R) mx := by
               rw [show ArrSet h_in factorCountDegArrs vs_in =
                   array (t := i32) h.watch_vec vs_in.watch_vec by
-                simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
-                sep_perm] at hmx_deg
-              simpa only [sep_assoc] using hmx_deg
+                simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr,
+                  sep_emp]] at hmx_deg
+              fperm hmx_deg
             clear hmx_deg
             have hi_rp : i.toNat < rp.length := by
               have : i.toNat < 2 * h_in.cur_vars.toNat := by rw [hcv_eq]; exact hi_lt
@@ -1187,20 +1185,18 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
               | (rename_i mx' pk pk_h lpk hmx'
                  rw [pk_h] at hmx'
                  first
-                 | exact ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega,
-                     by simpa only [sep_assoc] using hmx'⟩
+                 | exact ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega, by fperm hmx'⟩
                  | exact ih (i + 1) mx' (by rw [hi1]; omega)
-                     ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega,
-                       by simpa only [sep_assoc] using hmx'⟩)
+                     ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega, by fperm hmx'⟩)
           · exact fun a ha => hc6_len a (by revert a ha; decide)
       · ftactic =>
           have hmx_pk : (Eq (h_in.At hp) ⋆ ArrSet h_in connDegArrs (vs_in.set .repr rp) ⋆
               connRestArrs connDegArrs h_in vs_in R) mx := by
             rw [show ArrSet h_in connDegArrs (vs_in.set .repr rp) =
                 (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr rp) by
-              simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]
-              sep_perm]
-            simpa only [sep_assoc] using hmx
+              simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr,
+                sep_emp]]
+            fperm hmx
           have hc6' := hc6.after_rp (by decide) (by decide) (by decide) hrp_len hmx_pk
           exact hCont (vs_in.set .repr rp) mx hc6'
 
@@ -1267,15 +1263,14 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                array (t := i32) h_k.watch_stk vs_k.watch_stk ⋆
                array (t := i32) h_k.wsort vs_k.wsort ⋆
                connRestArrs connPushArrs h_k vs_k R)) mk := by
-            unfold connRestArrs
-            rw [connPushArrs_eq, hk_ar_ptr] at hm_carve; simpa only [sep_assoc] using hm_carve
+            rw [connPushArrs_eq, hk_ar_ptr] at hm_carve; fperm [connRestArrs] hm_carve
           clear hm_carve
           sym =>
             fsteps_nogrp
             ftactic =>
               have hmk_pk : (Eq (h_k.At hp) ⋆ ArrSet h_k connPushArrs vs_k ⋆
                   connRestArrs connPushArrs h_k vs_k R) mk := by
-                rw [connPushArrs_eq, hk_ar_ptr]; simpa only [sep_assoc] using hmk_unp
+                rw [connPushArrs_eq, hk_ar_ptr]; fperm hmk_unp
               clear hmk_unp
               fcall hPushArr
               · rename_i ok wvec' wstk' wsort' wlen' wu' mk'
@@ -1304,7 +1299,7 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                           ArrSet (factorFlushHdr h_k wlen' wu') connPushArrs
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
                               wsort') ⋆ connRestArrs connPushArrs h_k vs_k R) mk' := by
-                        rw [← sep_assoc] at hm; exact hm
+                        fperm hm
                       have hc' := hck.after_push hwbd' hlen' hfw' hm_pk
                       exact ⟨_, _, hc', by rw [hpk1]; omega⟩
                   · ftactic =>
@@ -1324,7 +1319,7 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                           ArrSet (factorFlushHdr h_k wlen' wu') connPushArrs
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
                               wsort') ⋆ connRestArrs connPushArrs h_k vs_k R) mk' := by
-                        rw [← sep_assoc] at hm; exact hm
+                        fperm hm
                       have hc_pre := hck.after_push hwbd' hlen' hfw' hm_pk
                       have hRk_eq : ArrSet (factorFlushHdr h_k wlen' wu')
                           (factorConnectArrs.filter fun x => decide (x ∉ connPushArrs))
@@ -1343,9 +1338,7 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                             (factorConnectArrs.filter fun x => decide (x ∉ connPushArrs))
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
                               wsort') ⋆ R)) mk'' := by
-                        rw [hRk_eq]
-                        rw [← sep_assoc] at hm_oom
-                        exact hm_oom
+                        rw [hRk_eq]; fperm hm_oom
                       have hc_oom := hc_pre.after_oom1 hm_oom'
                       exact hCont _ _ pk mk'' hc_oom
               · decide
@@ -1404,8 +1397,8 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
           array (t := i32) h.work_stk1 vs5.work_stk1 ⋆
           array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
           connRestArrs connPruneArrs h5 vs5 R) m5 := by
-        unfold connRestArrs
-        simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2] using hm5_pk
+        simp only [connPruneArrs_eq, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2] at hm5_pk
+        fperm [connRestArrs] hm5_pk
       clear hm5_pk
       sym =>
         fsteps_nogrp
@@ -1436,8 +1429,8 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
               fsteps_nogrp; ftactic =>
                 have hm5_pk2 : (Eq (h5.At hp) ⋆ ArrSet h5 connPruneArrs vs5 ⋆
                     connRestArrs connPruneArrs h5 vs5 R) m5 := by
-                  simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm,
-                    h5_ws1, h5_ws2] using hm5_unp
+                  simp only [connPruneArrs_eq, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2]
+                  fperm hm5_unp
                 clear hm5_unp
                 fcall hNextP
                 · have hp_next_eq : (BitVec.setWidth 64 (BitVec.ofNat 32
@@ -1451,8 +1444,8 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
                       array (t := i32) h.work_stk1 vs5.work_stk1 ⋆
                       array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
                       connRestArrs connPruneArrs h5 vs5 R) m5 := by
-                    simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm,
-                      h5_ws1, h5_ws2] using hm5_pk2
+                    simp only [connPruneArrs_eq, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2] at hm5_pk2
+                    fperm hm5_pk2
                   clear hm5_pk2
                   sym =>
                     fsteps_nogrp; ftactic =>
@@ -1608,7 +1601,7 @@ private theorem conn_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hi1 : (i + 1).toNat = i.toNat + 1 := conn_i_add1 hbd hi_lt
           rw [hpk1, hpk2] at hm2
           exact ⟨tm'.set i.toNat 0#32, ws1'.set i.toNat 0#32, by simp [htm_len],
-            by simp [hws1_len], by rw [hi1]; omega, by simpa only [sep_assoc] using hm2⟩
+            by simp [hws1_len], by rw [hi1]; omega, by fperm hm2⟩
       · ftactic => exact hCont tm' ws1' m1' htm_len hws1_len hm1'
 
 private theorem conn_loop2_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -1698,19 +1691,17 @@ private theorem conn_loop2_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    rename_i pk1 hpk1 lpk1 hm1
-                                    rw [hpk1] at hm1
-                                    exact ⟨tm_b.set _ _, by simp [htmb_len],
-                                      by unfold ConnBinInnerMem; simpa only [sep_assoc] using hm1⟩
+                                    rename_i pk1 _ lpk1 hm1
+                                    exact ⟨pk1, lpk1.trans htmb_len,
+                                      by unfold ConnBinInnerMem; fperm hm1⟩
                                 · ftactic => exact ⟨tm_b, htmb_len, hmb⟩
                           · intro _ _
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  rename_i pk1 hpk1 lpk1 hm1
-                                  rw [hpk1] at hm1
-                                  exact ⟨tm_c.set i2.toNat _, by simp [htmc_len],
-                                    by unfold ConnBinInnerMem; simpa only [sep_assoc] using hm1⟩
+                                  rename_i pk1 _ lpk1 hm1
+                                  exact ⟨pk1, lpk1.trans htmc_len,
+                                    by unfold ConnBinInnerMem; fperm hm1⟩
                               · ftactic => exact ⟨tm_c, htmc_len, hm_c⟩
                       all_goals ftactic => exact ⟨tm_c, htmc_len, hm_c⟩
               all_goals ftactic =>
@@ -1827,8 +1818,7 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
   · rename_i wvec1 wstk1 ws1 wlen1 wu1 m1 hwbd1 hlen1 hinv1
     clear hm0 hmw hwbd hbf
     sym => fsteps_nogrp; ftactic =>
-        have hc1 := ConnInv.of_flush hbd har_inv hv0 hwbd1 hlen1 hinv1
-          (by simpa only [sep_assoc] using hm)
+        have hc1 := ConnInv.of_flush hbd har_inv hv0 hwbd1 hlen1 hinv1 (by fperm hm)
         clear hm hwbd1 hlen1 hinv1
         obtain ⟨hnl_eq, hnl_lt⟩ := conn_cur_vars_shl1 hc1.hbd
         change 2 * h.cur_vars.toNat < 2 ^ 31 at hnl_lt
@@ -1855,7 +1845,8 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
               ArrSet (factorFlushHdr h wlen1 wu1)
                 (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs))
                 (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) ⋆ R) m1 := by
-            simpa only [connZeroArrs_eq, sep_assoc, htm_ptr, hws1_ptr] using hc1_carve
+            simp only [connZeroArrs_eq, htm_ptr, hws1_ptr] at hc1_carve
+            fperm hc1_carve
           framecalc using hm_tmp
         clear hc1_carve
         fsplit_wp (conn_loop1_wp hc1.hbd hnl_eq (hc1.hlen .tarjan_mark (by decide))
@@ -1919,8 +1910,8 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
                 (factorConnectArrs.filter fun x => decide (x ∉ connBinArrs))
                 (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
                   .tarjan_mark tm').set .work_stk1 ws1') ⋆ R) m1' := by
-            simpa only [connBinArrs_eq, sep_assoc, hfl_ptr, hvl_ptr, hwv_ptr, hws_ptr, htm_ptr]
-              using hc2_carve
+            simp only [connBinArrs_eq, hfl_ptr, hvl_ptr, hwv_ptr, hws_ptr, htm_ptr] at hc2_carve
+            fperm hc2_carve
           framecalc using hm_tmp
         clear hc2_carve
         fsplit_wp (conn_loop2_wp hc2 rfl rfl rfl hnl_eq hc2_mem)

@@ -425,7 +425,7 @@ private theorem scb_clear_marks_loop_wp {Γ : Env} {F_cur : List (List Nat)}
                                 have hcov' := scb_lm_clear_bin
                                   (by rw [← hidx_eq, hw0'_get, Option.getD_some]; exact hot_lm)
                                   hlm3_cov hidx_eq
-                                exact ⟨_, hpk.trans hlm3l, hcov', sep_cast hm' (by fperm)⟩
+                                exact ⟨_, hpk.trans hlm3l, hcov', by fperm hm'⟩
                   · exact absurd (hw0'_eq ▸ hf0') ‹_›
               · ftactic =>
                   rcases hpop' with ⟨hf_ne', _⟩ | ⟨hf0', _, cr', hcr'_get, _, hrest'⟩
@@ -552,7 +552,7 @@ private theorem scb_dec_nb_wp {Γ : Env} {h : FullHdr} {vs : ArrVals}
       · ftactic =>
           rename_i hm3
           rw [scb_hdr_nb_comm] at hm3
-          exact ⟨nb_bin2 - 1#64, sep_cast hm3 (by fperm)⟩
+          exact ⟨nb_bin2 - 1#64, by fperm hm3⟩
       · ftactic => exact ⟨nb_bin2, hm2⟩
       · ftactic => exact ⟨nb_bin2, hm2⟩
 
@@ -1078,7 +1078,7 @@ private theorem scb_mark_bins_step_wp {Γ : Env} {F_cur : List (List Nat)}
                                         show (2147483647#32 : BitVec 32).toNat = 2 ^ 31 - 1
                                           from rfl,
                                         Nat.and_two_pow_sub_one_eq_mod _ 31] at hcov_m
-                                      exact ⟨_, hpk.trans hlm2l, hcov_m, sep_cast hm3 (by fperm)⟩
+                                      exact ⟨_, hpk.trans hlm2l, hcov_m, by fperm hm3⟩
                               · rintro Js_m hJs_m
                                 sym =>
                                   fsteps_nogrp
@@ -1165,7 +1165,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                 exact ⟨by rw [hzi_1]; omega, _, by simp [hlm0l],
                   scb_lm_zero_step hmk0
                     (Nat.lt_of_lt_of_le hzi_lt (Nat.mul_le_mul_left 2 hcv_le)) hlm0l,
-                  sep_cast hm' (by fperm)⟩
+                  by fperm hm'⟩
             }
           · ftactic => {
           clear ihzi hzi_le hlml hlm_clr hm_arr

@@ -137,15 +137,12 @@ public theorem eg_ws2_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     fsteps_nogrp
     ftactic =>
       rename_i m_pk pk1 pk1_h _ hm_pk
-      have hlen_pk1 : pk1.length = 2 * h.max_vars.toNat := by
-        rw [pk1_h, List.length_set, hws2l]
-      have hset_eq : pk1 = vs.work_stk2.set usz.toNat l := by
-        simpa only [hu_n] using pk1_h
+      subst pk1_h
       have hm_pk' : (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs
-          (vs.set .work_stk2 pk1) ⋆ R) m_pk := by
+          (vs.set .work_stk2 (vs.work_stk2.set usz.toNat l)) ⋆ R) m_pk := by
         rw [eg_mem_eq_scan, eg_scan_set_ws2]
-        simpa only [sep_assoc, pk1_h] using hm_pk
-      exact hk pk1 m_pk hlen_pk1 hset_eq hm_pk'
+        fperm [eg_scan_mem] hm_pk
+      exact hk _ m_pk (by rw [List.length_set, hws2l]) rfl hm_pk'
 
 @[expose] public noncomputable def egRrSetExpr {V : Ty → Type} {L : List Ty → Type}
     (rr wn p : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
@@ -180,15 +177,17 @@ private theorem eg_rr_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     fsteps_nogrp
     ftactic =>
       rename_i m_pk pk1 pk1_h _ hm_pk
-      have hlen_pk1 : pk1.length = h.red_cap.toNat := by rw [pk1_h, List.length_set, hrrl]
-      have hset_eq : pk1 = vs.red_refs.set wn.toNat (p.setWidth 32) := by
-        rw [pk1_h, BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      subst pk1_h
+      have hset_eq : vs.red_refs.set ((wn * 4#64).toNat / 4) (p.setWidth 32) =
+          vs.red_refs.set wn.toNat (p.setWidth 32) := by
+        rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
           Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
       have hm_pk' : (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs
-          (vs.set .red_refs pk1) ⋆ R) m_pk := by
+          (vs.set .red_refs (vs.red_refs.set ((wn * 4#64).toNat / 4) (p.setWidth 32))) ⋆
+          R) m_pk := by
         rw [eg_mem_eq_scan, eg_scan_set_rr]
-        simpa only [sep_assoc, pk1_h] using hm_pk
-      exact hk pk1 m_pk hlen_pk1 hset_eq hm_pk'
+        fperm [eg_scan_mem] hm_pk
+      exact hk _ m_pk (by rw [List.length_set, hrrl]) hset_eq hm_pk'
 
 @[expose] public noncomputable def egCallExtAndHdrExpr {V : Ty → Type} {L : List Ty → Type}
     (hp tk gl g_cap tick_lim : V i64) (usz : V i32)

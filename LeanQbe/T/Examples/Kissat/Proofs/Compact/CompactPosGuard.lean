@@ -1133,8 +1133,6 @@ private theorem compact_pos_guard_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPos
     st.1.1 = true → ∀ L, 1 ≤ L → L < st.1.2 →
       let dv := (fdL[L]?.getD 0#32).toNat / 2
       dv < h1.cur_vars.toNat ∧ (ws1L[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat
-  have hsep1 : ∀ H F W R : Mem 64 → Prop, (H ⋆ F ⋆ W ⋆ R) = (F ⋆ W ⋆ (H ⋆ R)) :=
-    fun _ _ _ _ => by sep_perm
   unfold compactPosGuardLoop1Sub
   sym =>
     fwhile
@@ -1153,7 +1151,7 @@ private theorem compact_pos_guard_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             have h64 : st1.1.2 < 2 ^ 64 := by have := st1.2; omega
             rw [Nat.mod_eq_of_lt h64] at hc; exact hc
           refine compact_pos_guard_loop1_step_wp hmx_1 hcv1_le hlen_fd hlen_ws1
-            (by omega) (sep_cast hm2 (hsep1 _ _ _ _)) fun ok' hstep => ?_
+            (by omega) (by fperm hm2) fun ok' hstep => ?_
           refine ih1 ⟨(ok', st1.1.2 + 1), by omega, by omega⟩ (by dsimp only; omega)
             fun hok L h1L hL_lt => ?_
           obtain ⟨hst1_ok, hcur⟩ := hstep hok

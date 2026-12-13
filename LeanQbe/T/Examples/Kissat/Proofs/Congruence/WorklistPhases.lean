@@ -187,7 +187,7 @@ private theorem wl_ext_pushs_wp (Γ : Env)
         have hsi_st : s_i.toNat < congGateStride mword :=
           Nat.lt_of_lt_of_le (by rw [hmw, ← har_eq]; exact hs_lt) hst_g
         have hg2s_n : (g + 2#64 + BitVec.setWidth 64 s_i).toNat = g.toNat + 2 + s_i.toNat := by
-          bv_omega
+          wnf_omega
         have hg2s_arr : (g + 2#64 + BitVec.setWidth 64 s_i).toNat < vss.scratch_buf.length := by
           rw [hg2s_n, hscrl_s, hscp_eq]; omega
         have hg2s_comm : g.toNat + s_i.toNat + 2 = g.toNat + 2 + s_i.toNat := by omega
@@ -196,13 +196,13 @@ private theorem wl_ext_pushs_wp (Γ : Env)
         let raw_r := vss.scratch_buf[(g + 2#64 + BitVec.setWidth 64 s_i).toNat]'hg2s_arr
         have hraw_eq : vss.scratch_buf[g.toNat + s_i.toNat + 2]'hg2s_arr' = raw_r :=
           wl_getElem_congr (hg2s_comm.trans hg2s_n.symm) hg2s_arr' hg2s_arr
-        have hoes1_n : (occ_s + 1#64).toNat = occ_s.toNat + 1 := by bv_omega
-        have hoes2_n : (occ_s + 2#64).toNat = occ_s.toNat + 2 := by bv_omega
-        have hoes3_n : (occ_s + 3#64).toNat = occ_s.toNat + 3 := by bv_omega
-        have hs1_n : (s_i + 1#32).toNat = s_i.toNat + 1 := by bv_omega
-        have hgn_32 : (BitVec.setWidth 32 g).toNat = g.toNat := by bv_omega
+        have hoes1_n : (occ_s + 1#64).toNat = occ_s.toNat + 1 := by wnf_omega
+        have hoes2_n : (occ_s + 2#64).toNat = occ_s.toNat + 2 := by wnf_omega
+        have hoes3_n : (occ_s + 3#64).toNat = occ_s.toNat + 3 := by wnf_omega
+        have hs1_n : (s_i + 1#32).toNat = s_i.toNat + 1 := by wnf_omega
+        have hgn_32 : (BitVec.setWidth 32 g).toNat = g.toNat := by wnf_omega
         have hoe_32 : (BitVec.setWidth 32 occ_s).toNat = occ_s.toNat := by
-          rw [← hscp_j] at hc_cap; bv_omega
+          rw [← hscp_j] at hc_cap; wnf_omega
         let bs := raw_r &&& (BitVec.ofNat 32 occ_bkt - 1#32)
         have hbs_lt : bs.toNat < occ_bkt := by
           dsimp only [bs]
@@ -210,9 +210,9 @@ private theorem wl_ext_pushs_wp (Γ : Env)
             Nat.le_trans hopow.choose_spec.2.1 (by omega), hopow.choose_spec.2.2⟩]
           exact Nat.mod_lt _ ho_pos
         have hbs_n : (BitVec.ofNat 64 bkt_off + BitVec.setWidth 64 bs).toNat =
-            bkt_off + bs.toNat := by bv_omega
+            bkt_off + bs.toNat := by wnf_omega
         have htl_n : (BitVec.ofNat 64 tail_off + BitVec.setWidth 64 bs).toNat =
-            tail_off + bs.toNat := by bv_omega
+            tail_off + bs.toNat := by wnf_omega
         have hsc_s : hj.scratch_cap.toNat < dimacsBound := by
           rw [hscp_eq, ← hscp_j]; exact hsc
         have hpres := wl_push_fresh_pres (gn := BitVec.setWidth 32 g) (raw_r := raw_r)
@@ -276,7 +276,7 @@ private theorem wl_ext_pushs_wp (Γ : Env)
               (occ_bkt - 1) = bs.toNat := by
           intro hinner
           rw [wl_getElem_congr rfl hinner hg2s_arr', hraw_eq]
-          have hsub : (BitVec.ofNat 32 occ_bkt - 1#32).toNat = occ_bkt - 1 := by bv_omega
+          have hsub : (BitVec.ofNat 32 occ_bkt - 1#32).toNat = occ_bkt - 1 := by wnf_omega
           change raw_r.toNat &&& (occ_bkt - 1) = (raw_r &&& (BitVec.ofNat 32 occ_bkt - 1#32)).toNat
           rw [BitVec.toNat_and, hsub]
         have hld12_idx_eq :
@@ -317,7 +317,7 @@ private theorem wl_ext_pushs_wp (Γ : Env)
         have hscr2_f : pt ≠ 0xFFFFFFFF#32 →
             scr2 = scr1.set (pt.toNat + 2) (BitVec.ofNat 32 occ_s.toNat) :=
           fun h => ite_eq_right_of_eq_false _ _ (eq_false h)
-        have hoe_ofNat : BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat := by bv_omega
+        have hoe_ofNat : BitVec.setWidth 32 occ_s = BitVec.ofNat 32 occ_s.toNat := by wnf_omega
         clear hm3 hpres hpt_off
         clear_value raw_r bs scr1 pt scr2
         sym =>
@@ -475,7 +475,7 @@ public theorem wl_ext_pushBlock_wp (Γ : Env)
           exact (Nat.mod_eq_of_lt hlt64).symm ▸ hc
         have hgat_j := congGateSeqOk_at_of_inSeq hokj.2.2.2.1 hin_gj
         have ⟨_, mw_j, _, _, hscrj_g1, _, hbd_gj, hle_stj, _⟩ := hgat_j
-        have hg1_n : (g + 1#64).toNat = g.toNat + 1 := by bv_omega
+        have hg1_n : (g + 1#64).toNat = g.toNat + 1 := by wnf_omega
         have hg1_arr : (g + 1#64).toNat < vsj.scratch_buf.length := by
           rw [hg1_n, hscrl_j, hscp_j]; omega
         have hsj_g1 : vsj.scratch_buf[(g + 1#64).toNat]'hg1_arr = mw_j := by
@@ -739,7 +739,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
   unfold dimacsBound at hsc_g0
   have hc_cap_g : ctrl_off.toNat < hg.scratch_cap.toNat := by
     rw [hscp_g]; exact hc_cap
-  have hco10_n : (ctrl_off + 10#64).toNat = ctrl_off.toNat + 10 := by bv_omega
+  have hco10_n : (ctrl_off + 10#64).toNat = ctrl_off.toNat + 10 := by wnf_omega
   refine wp_join_group
     (fun _ m_ex => ∃ he vse,
       (next_g.toNat < g_len → CongGateInSeq vse.scratch_buf g_len next_g.toNat 0) ∧
@@ -801,7 +801,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
             have hin_g := hin_rg hrg_lt
             have hgat_g := congGateSeqOk_at_of_inSeq hok_g.2.2.2.1 hin_g
             have ⟨_, mw, _, _, hscr_g1, _, hbd_g, hle_st, _⟩ := hgat_g
-            have hrg1_n : (rg + 1#64).toNat = rg.toNat + 1 := by bv_omega
+            have hrg1_n : (rg + 1#64).toNat = rg.toNat + 1 := by wnf_omega
             have hrg1_arr : (rg + 1#64).toNat < vsg.scratch_buf.length := by
               rw [hrg1_n, hscrl_g, hscp_g]; omega
             have hsg_g1 : vsg.scratch_buf[(rg + 1#64).toNat]'hrg1_arr = mw := by
@@ -828,7 +828,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                       (fun _ ⟨stride, ⟨⟩⟩ ms_g ⟨hms_g, hstr_eq, hstr_le⟩ => by
                         subst hms_g
                         have hng : (rg + 2#64 + BitVec.setWidth 64 stride).toNat =
-                            rg.toNat + 2 + stride.toNat := by bv_omega
+                            rg.toNat + 2 + stride.toNat := by wnf_omega
                         have hm_mw : vsg.scratch_buf[rg.toNat + 1]?.getD 0#32 = mw := by
                           rw [hscr_g1, Option.getD_some]
                         have hrg'_le_g : (rg + 2#64 + BitVec.setWidth 64 stride).toNat ≤ g_len := by
@@ -879,7 +879,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                                     (by decide) (by simpa only [arrset_simp] using hm_scr)
                                   clear hm_scr
                                   have htk1 : (tk + 1#64).toNat = tk.toNat + 1 := by
-                                    have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_omega
+                                    have := Nat.lt_of_lt_of_le htk_lt htlim_le; wnf_omega
                                   refine wp_call_of_spec _ _ ?_
                                   dsimp only [vals, Arg.val]; apply hEval
                                   refine ⟨congAndArityMax, F0, F_cur, hg, vsg, vsg.scratch_buf,
@@ -1088,7 +1088,7 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
             have hsc0 : h0.scratch_cap.toNat < 2 ^ 28 := by rw [← hscp_a]; exact hsc
             rcases hoka.2.2.1 with ⟨_, _, ha_co12, ha_gl, _, _, _, _, _, _, _, _, _, _, _, _,
               ha_cq, ha_qi, ha_it, ha_tb, ha_bh, _⟩
-            have hc7_n : (ctrl_off + 7#64).toNat = ctrl_off.toNat + 7 := by bv_omega
+            have hc7_n : (ctrl_off + 7#64).toNat = ctrl_off.toNat + 7 := by wnf_omega
             have hc7_arr : (ctrl_off + 7#64).toNat < vsa.scratch_buf.length := by
               rw [hc7_n, hscrl_a]; omega
             have hm_scr := wl_carve_scr hma
@@ -1219,9 +1219,9 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                           have hsz_n : new_sz.toNat = 2 * ht_sz_o.toNat := hsh_lt
                           have hih_eq : ih.toNat = new_sz.toNat := by omega
                           have hco10_n : (ctrl_off + 10#64).toNat = ctrl_off.toNat + 10 := by
-                            bv_omega
+                            wnf_omega
                           have hco11_n : (ctrl_off + 11#64).toNat = ctrl_off.toNat + 11 := by
-                            bv_omega
+                            wnf_omega
                           have hco10_arr : (ctrl_off + 10#64).toNat < vsh.scratch_buf.length := by
                             rw [hco10_n, hscrl_h]; omega
                           have hco11_arr : (ctrl_off + 11#64).toNat <

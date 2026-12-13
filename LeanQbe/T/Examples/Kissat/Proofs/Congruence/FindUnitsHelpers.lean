@@ -507,7 +507,7 @@ public theorem fue_carve_watch (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFindUnitsArrs.filter (· ∉ fueWatchTags)) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFindUnitsArrs) (vs := vs) fueWatchTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [fueWatchTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; try fperm
 
 public theorem fue_merge_watch (h : FullHdr) (vs : ArrVals)
     (lm' : List (BitVec 8)) (tmp' : List (BitVec 32)) :
@@ -529,9 +529,9 @@ public theorem fue_merge_watch (h : FullHdr) (vs : ArrVals)
       rw [ArrVals.get_set_ne _ hnt tmp', ArrVals.get_set_ne _ hnl lm']
   have hm := ArrSet.merge (h := h) (as := congFindUnitsArrs) (vs := vs') fueWatchTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  rw [hrem]
-  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, vs', arrset_simp, sep_emp, sep_assoc]
-    using hm
+  rw [hrem, ← hm]
+  simp only [fueWatchTags, ArrSet.cons, ArrSet.nil, vs', arrset_simp, sep_emp]
+  fperm
 
 public abbrev fue_watch_mem (h0 : FullHdr) (vs : ArrVals)
     (lm' : List (BitVec 8)) (tmp' : List (BitVec 32)) : Mem 64 → Prop :=
@@ -613,7 +613,7 @@ public theorem fue_carve_fv (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFindUnitsArrs.filter (· ∉ fueFvTags)) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFindUnitsArrs) (vs := vs) fueFvTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  simpa only [fueFvTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
+  rw [h1]; simp only [fueFvTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem fue_carve_assignUnit (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFindUnitsArrs vs =

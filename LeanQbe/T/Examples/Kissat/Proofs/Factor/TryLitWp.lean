@@ -291,7 +291,7 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                               by
                                 rename_i pk_sb hpk_eq _ hm''
                                 rw [hpk_eq] at hm''
-                                simpa [hhdr, w0, hoff_wi, sep_assoc] using hm''⟩
+                                simp only [hhdr, w0, hoff_wi] at hm'' ⊢; fperm hm''⟩
                 · ftactic =>
                     have hocc : w0 &&& 2147483648#32 = 0#32 := by
                       simpa [w0, hoff_wi] using hc
@@ -418,7 +418,8 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                               by
                                                 rename_i pk_sb hpk_eq _ hm''
                                                 rw [hpk_eq] at hm''
-                                                simpa [hhdr, w0, hoff_wi, sep_assoc] using hm''⟩
+                                                simp only [hhdr, w0, hoff_wi] at hm'' ⊢
+                                                fperm hm''⟩
                                       · ftactic =>
                                           dsimp only
                                           exact hJ4 (r0n, sb) m' ⟨hr0n_le, hsb, hinv, hm'⟩
@@ -480,8 +481,8 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       array (t := i32) h_e.scratch_buf vs_e.scratch_buf ⋆
       ArrSet h_e tryLitClearRest vs_e ⋆ R) m := by
     rw [tryLitArrs_split_clear] at hm
-    simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
-      using hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
+    fperm hm
   clear hm
   have hclear0 := hcl
   dsimp only [tryLitClearCommitExpr, cLet, cLd, cSt]
@@ -523,9 +524,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 exact hrec (ci + 1#32, lm.set (vs_e.scratch_buf[ci.toNat]'hci_sb).toNat 0#8) _
                   (by dsimp; rw [Nat.mod_eq_of_lt (by omega)]; omega)
                   ⟨by rw [hci1]; exact hci_lt, by simp [hlm], by rw [hci1]; exact hstep_inv',
-                    by
-                      rw [hpk_eq] at hm''
-                      simpa [sep_assoc] using hm''⟩
+                    by rw [hpk_eq] at hm''; fperm hm''⟩
       · ftactic =>
           have hci_eq : ci = step := BitVec.eq_of_toNat_eq (Nat.le_antisymm hci_le (by omega))
           rw [hci_eq] at hcl_inv
@@ -539,8 +538,8 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
             rw [hrest]
             dsimp only [vs_clean, ArrVals.set]
-            simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-              sep_assoc] using hm'
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+            fperm hm'
           have hw_clean : FactorWitnessInv F0 F_cur h_e vs_clean :=
             tryLit_witnessInv_congr_ws hw_e hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl
               rfl rfl rfl rfl
@@ -618,10 +617,10 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
               rw [hrest]
               dsimp only [vs_clean, ArrVals.set]
-              simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
-                sep_assoc] using hm_c_raw
+              simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+              fperm hm_c_raw
             rw [tryLitArrs_split_commit h_c vs_clean] at hm_tmp
-            simpa only [sep_assoc] using hm_tmp
+            fperm hm_tmp
           have hbk_cap : best_k.toNat < factorStepsCap h_c.scratch_cap.toNat := by
             change best_k.toNat < factorStepsCap h_e.scratch_cap.toNat
             omega
@@ -674,8 +673,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hfr : ArrSet h_cm tryLitCommitRest vs' = ArrSet h_c tryLitCommitRest vs_clean := by
               rw [ArrSet.congr_hdr h_cfg_cm]
               simp only [tryLitCommitRest, vs', ArrSet.cons, ArrSet.nil, arrset_simp]
-            rw [hfc, hfr]
-            simpa only [sep_assoc] using hm_ret
+            rw [hfc, hfr]; fperm hm_ret
           have h_cv_le : h.cur_vars.toNat ≤ h_cm.cur_vars.toNat := by
             have : h.cur_vars.toNat = h_c.cur_vars.toNat := by dsimp only [h_c]; rw [h_is_ant]; rfl
             omega
@@ -727,8 +725,8 @@ public theorem tryLit_split_clear_eq (h : FullHdr) (vs : ArrVals) :
       array (t := i8) h.lit_mark vs.lit_mark ⋆
       (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h tryLitClearRest vs) := by
   rw [tryLitArrs_split_clear]
-  refine Eq.trans (congrArg (· ⋆ ArrSet h tryLitClearRest vs) ?_) (sep_assoc _ _ _)
-  simp only [ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 
 public theorem tryLit_split_row0_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h factorTryLitArrs vs =
@@ -736,7 +734,8 @@ public theorem tryLit_split_row0_eq (h : FullHdr) (vs : ArrVals) :
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h tryLitRow0Rest vs := by
   rw [tryLitArrs_split_row0]
-  simp only [ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 
 public noncomputable abbrev tryLitBestRedExpr (elimBound : BitVec 64)
     (_step best_k step1 : BitVec 32) (best_red prod sum : BitVec 64)
