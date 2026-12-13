@@ -256,11 +256,18 @@ private partial def splitSepAtomsList (e : Lean.Expr) (acc : Array Lean.Expr := 
   else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc
   else acc.push e
 
-private def mkSepTree (atoms : Array Lean.Expr) : Lean.Expr :=
-  if atoms.isEmpty then mkConst ``Std.ExtHashMap.emp
+private def mkSepTreeM (atoms : Array Lean.Expr) : MetaM Lean.Expr := do
+  if atoms.isEmpty then
+    let p0 := Lean.Expr.lam `m mkMem64Ty (mkConst ``True) .default
+    let se ← mkAppM ``Std.ExtHashMap.sep_emp #[p0]
+    let some (_, lhs, _) := (← inferType se).eq? | return mkConst ``Std.ExtHashMap.emp
+    return lhs.appArg!
   else
-    let last := atoms[atoms.size - 1]!
-    (atoms.extract 0 (atoms.size - 1)).foldr (mkApp2 (mkConst ``Std.ExtHashMap.sep)) last
+    let mut acc := atoms[atoms.size - 1]!
+    for revI in [:atoms.size - 1] do
+      let i := atoms.size - 2 - revI
+      acc ← mkAppM ``Std.ExtHashMap.sep #[atoms[i]!, acc]
+    return acc
 
 private def unfoldMemPredOnce (e0 : Lean.Expr) : MetaM Lean.Expr := do
   let e := e0.consumeMData.headBeta
@@ -305,8 +312,9 @@ private def sepAtomMatches (stFVar : Lean.Expr) (ma0 a0 : Lean.Expr) : MetaM Boo
     if mArgs.size ≥ 1 && !mArgs[0]!.containsFVar stFVar.fvarId! then
       return ← withNewMCtxDepth (isDefEq aArgs[0]! mArgs[0]!)
   else if mHead == `LeanQbe.T.array || mHead == `LeanQbe.T.cell then
-    if mArgs.size ≥ 3 && !mArgs[2]!.containsFVar stFVar.fvarId! then
-      return ← withNewMCtxDepth (isDefEq aArgs[2]! mArgs[2]!)
+    if mArgs.size ≥ 2 && !mArgs[1]!.containsFVar stFVar.fvarId! then
+      return (← withNewMCtxDepth (isDefEq aArgs[0]! mArgs[0]!)) &&
+        (← withNewMCtxDepth (isDefEq aArgs[1]! mArgs[1]!))
   else if (← FC.protectedSpatialHeadHookRef.get) mHead then
     if mArgs.size ≥ 4 && !mArgs[2]!.containsFVar stFVar.fvarId! then
       return ← withNewMCtxDepth (isDefEq aArgs[2]! mArgs[2]!)
@@ -382,7 +390,7 @@ private def inferLoopFrameFallback (root : MVarId) (mExpr memPred : Lean.Expr) :
         let mut rem : Array Lean.Expr := #[]
         for h : i in [:atoms.size] do
           unless used[i]! do rem := rem.push atoms[i]
-        return some (mkSepTree rem)
+        return some (← mkSepTreeM rem)
       return none
 
 @[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := throwError msg
@@ -793,20 +801,373 @@ private def applyJoinPost (parent : LocalContext) :
         else pure [gB', gE']
     return hd ++ (← applyJoinPost parent rest)
 
-private def floopInvPlan (mGrp : MVarId) (grpE : Lean.Expr) (invStx muStx : TSyntax `term) :
+private def exprHasAnyBound (boundFVars : Array FVarId) (e : Lean.Expr) : Bool :=
+  boundFVars.any (e.containsFVar ·)
+
+private def sepAtomMatchesBound (boundFVars : Array FVarId) (ma0 a0 : Lean.Expr) : MetaM Bool := do
+  let ma ← peelReducibleWsAtom ma0
+  let a ← peelReducibleWsAtom a0
+  if !exprHasAnyBound boundFVars ma then
+    if ← withNewMCtxDepth (withReducible (isDefEq a ma)) then
+      return true
+  let some mHead := ma.getAppFn.constName? | return false
+  let some aHead := a.getAppFn.constName? | return false
+  if mHead != aHead then return false
+  let mArgs := ma.getAppArgs
+  let aArgs := a.getAppArgs
+  if mArgs.size != aArgs.size then return false
+  if mHead == `LeanQbe.T.bytes || mHead == `LeanQbe.T.region ||
+      mHead == `LeanQbe.T.array64 || mHead == `LeanQbe.T.cell64 then
+    if mArgs.size ≥ 1 && !exprHasAnyBound boundFVars mArgs[0]! then
+      return ← withNewMCtxDepth (isDefEq aArgs[0]! mArgs[0]!)
+  else if mHead == `LeanQbe.T.array || mHead == `LeanQbe.T.cell then
+    if mArgs.size ≥ 2 && !exprHasAnyBound boundFVars mArgs[1]! then
+      return (← withNewMCtxDepth (isDefEq aArgs[0]! mArgs[0]!)) &&
+        (← withNewMCtxDepth (isDefEq aArgs[1]! mArgs[1]!))
+  else if (← FC.protectedSpatialHeadHookRef.get) mHead then
+    if mArgs.size ≥ 4 && !exprHasAnyBound boundFVars mArgs[2]! then
+      return ← withNewMCtxDepth (isDefEq aArgs[2]! mArgs[2]!)
+    return false
+  else if !(FC.frameProcExt.getEntries (← getEnv) mHead).isEmpty then
+    if mArgs.size ≥ 1 && !exprHasAnyBound boundFVars mArgs[0]! then
+      return ← withNewMCtxDepth (isDefEq aArgs[0]! mArgs[0]!)
+    return true
+  else if mArgs.size ≥ 2 then
+    -- User-defined spatial predicate (e.g., `CustomTagBox ptr val` or `arCtxMem cx st`):
+    -- match when all prefix args not mentioning loop-bound vars agree.
+    let mut matchedStatic := false
+    for k in [:mArgs.size] do
+      if !exprHasAnyBound boundFVars mArgs[k]! then
+        unless ← withNewMCtxDepth (isDefEq aArgs[k]! mArgs[k]!) do return false
+        matchedStatic := true
+    return matchedStatic
+  return false
+
+private partial def splitSepAtomsReducible (e0 : Lean.Expr) (acc : Array Lean.Expr := #[]) :
+    MetaM (Array Lean.Expr) := do
+  let e := e0.consumeMData.headBeta
+  if e.getAppFn.isConstOf ``Std.ExtHashMap.sep && e.getAppNumArgs ≥ 2 then
+    let acc1 ← splitSepAtomsReducible e.appFn!.appArg! acc
+    splitSepAtomsReducible e.appArg! acc1
+  else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then
+    return acc
+  else
+    let eW := (← whnfR e).consumeMData.headBeta
+    if eW.getAppFn.isConstOf ``Std.ExtHashMap.sep && eW.getAppNumArgs ≥ 2 then
+      let acc1 ← splitSepAtomsReducible eW.appFn!.appArg! acc
+      splitSepAtomsReducible eW.appArg! acc1
+    else if eW.getAppFn.isConstOf ``Std.ExtHashMap.emp then
+      return acc
+    else
+      return acc.push e
+
+/-- Walk through `Exists`, `And`, `let`, `Prod.casesOn`, `PUnit.casesOn`/`Unit.casesOn`, and
+single-branch tuple-destructuring `match`ers to find the unique positive spatial leaf `P ml`
+on `mlId` and its local bound variables. -/
+private partial def findSingleMemSpatialLeaf? (mlId : FVarId) (boundFVars : Array FVarId)
+    (e0 : Lean.Expr) : MetaM (Option (Lean.Expr × Array FVarId)) := do
+  let e := e0.consumeMData.headBeta
+  unless e.containsFVar mlId do return none
+  match e with
+  | .letE n t v b nondep =>
+    if t.containsFVar mlId || v.containsFVar mlId then return none
+    withLetDecl n t v (nondep := nondep) fun x =>
+      findSingleMemSpatialLeaf? mlId (boundFVars.push x.fvarId!) (b.instantiate1 x)
+  | _ =>
+    if e.isAppOfArity ``Exists 2 then
+      let α := e.getArg! 0
+      if α.containsFVar mlId then return none
+      let p := e.getArg! 1
+      match p.consumeMData with
+      | .lam n d b bi =>
+        withLocalDecl n bi d fun x =>
+          findSingleMemSpatialLeaf? mlId (boundFVars.push x.fvarId!) (b.instantiate1 x)
+      | _ =>
+        withLocalDeclD `w α fun x =>
+          findSingleMemSpatialLeaf? mlId (boundFVars.push x.fvarId!) (mkApp p x).headBeta
+    else if e.isAppOfArity ``And 2 then
+      let a := e.getArg! 0; let b := e.getArg! 1
+      match a.containsFVar mlId, b.containsFVar mlId with
+      | true, false => findSingleMemSpatialLeaf? mlId boundFVars a
+      | false, true => findSingleMemSpatialLeaf? mlId boundFVars b
+      | _, _ => return none
+    else if e.isAppOfArity ``Prod.casesOn 5 then
+      let args := e.getAppArgs
+      if args[0]!.containsFVar mlId || args[1]!.containsFVar mlId ||
+          args[2]!.containsFVar mlId || args[3]!.containsFVar mlId then return none
+      lambdaBoundedTelescope args[4]! 2 fun xs body =>
+        findSingleMemSpatialLeaf? mlId (boundFVars ++ xs.map (·.fvarId!)) body
+    else if e.isAppOfArity ``PUnit.casesOn 3 then
+      let args := e.getAppArgs
+      if args[0]!.containsFVar mlId || args[1]!.containsFVar mlId then return none
+      findSingleMemSpatialLeaf? mlId boundFVars args[2]!
+    else if let some mApp ← Meta.matchMatcherApp? e then
+      if mApp.alts.size == 1 && !mApp.motive.containsFVar mlId &&
+          !mApp.discrs.any (·.containsFVar mlId) then
+        let nParams := mApp.altNumParams[0]!
+        if nParams == 0 then
+          lambdaBoundedTelescope mApp.alts[0]! 1 fun xs body =>
+            findSingleMemSpatialLeaf? mlId (boundFVars ++ xs.map (·.fvarId!)) body
+        else
+          lambdaBoundedTelescope mApp.alts[0]! nParams fun xs body =>
+            findSingleMemSpatialLeaf? mlId (boundFVars ++ xs.map (·.fvarId!)) body
+      else return none
+    else if e.isApp && !e.isAppOfArity ``Eq 3 && !e.isForall && !e.isLambda then
+      if e.appArg!.consumeMData == .fvar mlId && !e.appFn!.containsFVar mlId then
+        return some (e.appFn!, boundFVars)
+      return none
+    else return none
+
+/-- Inject `⋆ frameExpr` into the unique spatial leaf `P ml` found by
+`findSingleMemSpatialLeaf?`. -/
+private partial def injectFrameIntoMemBody (mlId : FVarId) (frameExpr : Lean.Expr)
+    (e0 : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let e := e0.consumeMData.headBeta
+  unless e.containsFVar mlId do return none
+  match e with
+  | .letE n t v b nondep =>
+    if t.containsFVar mlId || v.containsFVar mlId then return none
+    withLetDecl n t v (nondep := nondep) fun x => do
+      let some b' ← injectFrameIntoMemBody mlId frameExpr (b.instantiate1 x) | return none
+      return some (← mkLetFVars #[x] b' (usedLetOnly := false))
+  | _ =>
+    if e.isAppOfArity ``Exists 2 then
+      let α := e.getArg! 0
+      if α.containsFVar mlId then return none
+      let p := e.getArg! 1
+      let p'? ← match p.consumeMData with
+        | .lam n d b bi =>
+          withLocalDecl n bi d fun x => do
+            let some b' ← injectFrameIntoMemBody mlId frameExpr (b.instantiate1 x) | return none
+            return some (← mkLambdaFVars #[x] b')
+        | _ =>
+          withLocalDeclD `w α fun x => do
+            let some b' ← injectFrameIntoMemBody mlId frameExpr (mkApp p x).headBeta | return none
+            return some (← mkLambdaFVars #[x] b')
+      let some p' := p'? | return none
+      return some (mkAppN e.getAppFn #[α, p'])
+    else if e.isAppOfArity ``And 2 then
+      let a := e.getArg! 0; let b := e.getArg! 1
+      match a.containsFVar mlId, b.containsFVar mlId with
+      | true, false =>
+        let some a' ← injectFrameIntoMemBody mlId frameExpr a | return none
+        return some (mkApp2 (mkConst ``And) a' b)
+      | false, true =>
+        let some b' ← injectFrameIntoMemBody mlId frameExpr b | return none
+        return some (mkApp2 (mkConst ``And) a b')
+      | _, _ => return none
+    else if e.isAppOfArity ``Prod.casesOn 5 then
+      let args := e.getAppArgs
+      let alt'? ← lambdaBoundedTelescope args[4]! 2 fun xs body => do
+        let some b' ← injectFrameIntoMemBody mlId frameExpr body | return none
+        return some (← mkLambdaFVars xs b')
+      let some alt' := alt'? | return none
+      return some (mkAppN e.getAppFn (args.set! 4 alt'))
+    else if e.isAppOfArity ``PUnit.casesOn 3 then
+      let args := e.getAppArgs
+      let some alt' ← injectFrameIntoMemBody mlId frameExpr args[2]! | return none
+      return some (mkAppN e.getAppFn (args.set! 2 alt'))
+    else if let some mApp ← Meta.matchMatcherApp? e then
+      if mApp.alts.size == 1 then
+        let nParams := mApp.altNumParams[0]!
+        let kParams := if nParams == 0 then 1 else nParams
+        let alt'? ← lambdaBoundedTelescope mApp.alts[0]! kParams fun xs body => do
+          let some b' ← injectFrameIntoMemBody mlId frameExpr body | return none
+          return some (← mkLambdaFVars xs b')
+        let some alt' := alt'? | return none
+        let mApp' := { mApp with alts := mApp.alts.set! 0 alt' }
+        return some mApp'.toExpr
+      else return none
+    else if e.isApp && !e.isAppOfArity ``Eq 3 && !e.isForall && !e.isLambda then
+      if e.appArg!.consumeMData == .fvar mlId && !e.appFn!.containsFVar mlId then
+        let sepPred ← mkAppM ``Std.ExtHashMap.sep #[e.appFn!, frameExpr]
+        return some (mkApp sepPred (.fvar mlId))
+      return none
+    else return none
+
+private def matchAllInvAtomsAgainstCtx (boundFVars : Array FVarId)
+    (invAtoms ctxAtoms : Array Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
+  if invAtoms.isEmpty || ctxAtoms.size ≤ invAtoms.size then return none
+  let mut used := Array.replicate ctxAtoms.size false
+  for ia in invAtoms do
+    match ← findIdxMeta ctxAtoms.size fun i => do
+      if used[i]! then return false
+      sepAtomMatchesBound boundFVars ia ctxAtoms[i]! with
+    | some i => used := used.set! i true
+    | none => return none
+  let mut rem : Array Lean.Expr := #[]
+  for h : i in [:ctxAtoms.size] do
+    unless used[i]! do rem := rem.push ctxAtoms[i]
+  return if rem.isEmpty then none else some rem
+
+/-- Automatically infer and inject untouched spatial clauses (including untouched `Ws.At` /
+`Ws.Rest` slots) from the active heap hypothesis on `mExpr` into `invExpr`.
+Returns `(mGrp', invExpr')`, unchanged if `invExpr` already covers the whole heap or doesn't
+have a single spatial leaf on `ml`. -/
+private def autoFrameMemPred (mGrp : MVarId) (mExpr invExpr : Lean.Expr)
+    (hasStateArg : Bool) (explicitFrame? : Option (TSyntax `term)) :
+    TermElabM (MVarId × Lean.Expr) := do
+  let nBinds := if hasStateArg then 2 else 1
+  let invLam ← mGrp.withContext do
+    let ty ← inferType invExpr
+    if hasStateArg then
+      match invExpr.consumeMData with
+      | .lam _ _ (.lam _ _ _ _) _ => pure invExpr
+      | _ =>
+        let .forallE n1 d1 b1 bi1 ← whnf ty | return invExpr
+        withLocalDecl n1 bi1 d1 fun x1 => do
+          let .forallE n2 d2 _ bi2 ← whnf (b1.instantiate1 x1) | return invExpr
+          withLocalDecl n2 bi2 d2 fun x2 =>
+            mkLambdaFVars #[x1, x2] (mkApp2 invExpr x1 x2).headBeta
+    else
+      match invExpr.consumeMData with
+      | .lam _ _ _ _ => pure invExpr
+      | _ =>
+        let .forallE n1 d1 _ bi1 ← whnf ty | return invExpr
+        withLocalDecl n1 bi1 d1 fun x1 =>
+          mkLambdaFVars #[x1] (mkApp invExpr x1).headBeta
+  -- 1. Handle explicit `(frame := ...)` first
+  if let some fStx := explicitFrame? then
+    let fExpr ← mGrp.withContext do
+      let f ← Term.elabTerm fStx (some memPredTy)
+      Term.synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars f
+    if fExpr.consumeMData.getAppFn.isConstOf ``Std.ExtHashMap.emp then
+      return (mGrp, invExpr)
+    let framed? ← mGrp.withContext do
+      lambdaBoundedTelescope invLam nBinds fun xs body => do
+        if xs.size != nBinds then return none
+        let mlId := xs.back!.fvarId!
+        let some body' ← injectFrameIntoMemBody mlId fExpr body | return none
+        return some (← mkLambdaFVars xs body')
+    return (mGrp, framed?.getD invExpr)
+  -- 2. Automatic frame inference from active spatial hyps on `mExpr`
+  let probe? ← mGrp.withContext do
+    lambdaBoundedTelescope invLam nBinds fun xs body => do
+      if xs.size != nBinds then return none
+      let mlId := xs.back!.fvarId!
+      let initBound := xs.map (·.fvarId!)
+      let some (pInv, allBound) ← findSingleMemSpatialLeaf? mlId initBound body | return none
+      let invAtoms ← splitSepAtomsReducible (← unfoldMemPredOnce pInv)
+      if invAtoms.isEmpty then return none
+      -- Collect full-heap spatial hyps on `mExpr`
+      let mut ctxHyps : Array (FVarId × Array Lean.Expr) := #[]
+      for d in localDeclsOf (← getLCtx) do
+        if d.isAuxDecl then continue
+        let dTy ← instantiateMVars d.type
+        if dTy.isAppOf ``LeanQbe.T.FC.contains then continue
+        let some (dPred, dMem) ← FC.spatialView? dTy | continue
+        unless ← isSameMemDefEq dMem mExpr true do continue
+        let ctxAtoms ← splitSepAtomsReducible dPred
+        ctxHyps := ctxHyps.push (d.fvarId, ctxAtoms)
+      -- Pass A: direct top-level atom matching
+      let mut bestRem? : Option (Array Lean.Expr) := none
+      for (_, ctxAtoms) in ctxHyps do
+        if let some rem ← matchAllInvAtomsAgainstCtx allBound invAtoms ctxAtoms then
+          if bestRem?.isNone || rem.size > bestRem?.get!.size then
+            bestRem? := some rem
+      if let some rem := bestRem? then
+        let fExpr ← mkSepTreeM rem
+        if !exprHasAnyBound allBound fExpr then
+          let some body' ← injectFrameIntoMemBody mlId fExpr body | return none
+          return some (Sum.inl (← mkLambdaFVars xs body'))
+      -- Pass B: check if `invAtoms` targets specific slices inside a `Ws.At` in `ctxHyps`
+      for (fid, _) in ctxHyps do
+        return some (Sum.inr (fid, invAtoms, allBound))
+      return none
+  match probe? with
+  | some (.inl invFramed) => return (mGrp, invFramed)
+  | some (.inr (fid, _, _)) =>
+    -- Re-run Pass B outside `lambdaBoundedTelescope` by passing `invAtoms` under the telescope
+    let focusRes? ← mGrp.withContext do
+      lambdaBoundedTelescope invLam nBinds fun xs body => do
+        if xs.size != nBinds then return none
+        let mlId := xs.back!.fvarId!
+        let initBound := xs.map (·.fvarId!)
+        let some (pInv, allBound) ← findSingleMemSpatialLeaf? mlId initBound body | return none
+        let invAtoms ← splitSepAtomsReducible (← unfoldMemPredOnce pInv)
+        if invAtoms.isEmpty then return none
+        (← FC.focusWsForInvHookRef.get) mGrp fid invAtoms allBound
+    let some (mGrp', newFid) := focusRes? | return (mGrp, invExpr)
+    let framed? ← mGrp'.withContext do
+      lambdaBoundedTelescope invLam nBinds fun xs body => do
+        if xs.size != nBinds then return none
+        let mlId := xs.back!.fvarId!
+        let initBound := xs.map (·.fvarId!)
+        let some (pInv, allBound) ← findSingleMemSpatialLeaf? mlId initBound body | return none
+        let invAtoms ← splitSepAtomsReducible (← unfoldMemPredOnce pInv)
+        let some dNew := (← getLCtx).find? newFid | return none
+        let some (dPred, _) ← FC.spatialView? (← instantiateMVars dNew.type) | return none
+        let ctxAtoms ← splitSepAtomsReducible dPred
+        let some rem ← matchAllInvAtomsAgainstCtx allBound invAtoms ctxAtoms | return none
+        let fExpr ← mkSepTreeM rem
+        if exprHasAnyBound allBound fExpr then return none
+        let some body' ← injectFrameIntoMemBody mlId fExpr body | return none
+        return some (← mkLambdaFVars xs body')
+    match framed? with
+    | some invFramed => return (mGrp', invFramed)
+    | none => return (mGrp, invExpr)
+  | none => return (mGrp, invExpr)
+
+private def applyRuleExpr2 (mGrp : MVarId) (ruleName : Name) (args : Array Lean.Expr)
+    (tag : String) : MetaM (MVarId × MVarId) := mGrp.withContext do
+  let info ← getConstInfo ruleName
+  let us ← mkFreshLevelMVarsFor info
+  let ty := info.type.instantiateLevelParams info.levelParams us
+  let (mvs, bis, concl) ← forallMetaTelescope ty
+  let tgt ← instantiateMVars (← mGrp.getType)
+  unless ← withDefault (isDefEq concl tgt) do
+    failMsg m!"{tag}: goal does not match `{ruleName}` conclusion"
+  let mut argIdx := 0
+  let mut premMVs : Array MVarId := #[]
+  for i in [:mvs.size] do
+    if bis[i]!.isExplicit then
+      if argIdx < args.size then
+        unless ← withDefault (isDefEq mvs[i]! args[argIdx]!) do
+          failMsg m!"{tag}: argument {argIdx} type mismatch"
+        argIdx := argIdx + 1
+      else
+        premMVs := premMVs.push mvs[i]!.mvarId!
+  mGrp.assign (← instantiateMVars (mkAppN (mkConst ruleName us) mvs))
+  let gs ← premMVs.toList.filterM fun g => return !(← g.isAssigned)
+  match gs with
+  | [g1, g2] => return (g1, g2)
+  | gs => failMsg m!"{tag}: unexpected subgoal count ({gs.length})"
+
+private def floopInvPlan (mGrp : MVarId) (mExpr : Lean.Expr) (grpE : Lean.Expr)
+    (invStx muStx : TSyntax `term) (frameStx? : Option (TSyntax `term)) :
     TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
   let some ts ← extractGroupSingleSigTs? grpE
     | failMsg "floop_inv: expected 1-block `Expr.group (sig := [ts])`"
   let tupTy := mkTupValTy ts
-  let hasInv2 ← hasTermType invStx (mkArrow tupTy memPredTy)
+  let inv2Ty := mkArrow tupTy memPredTy
+  let hasInv2 ← hasTermType invStx inv2Ty
   let isSame ← if hasInv2 then pure false else hasTermType invStx (mkArrow tupTy propTy)
-  let hasMu1 ← hasTermType muStx (mkArrow tupTy (mkConst ``Nat))
+  let mu1Ty := mkArrow tupTy (mkConst ``Nat)
+  let hasMu1 ← hasTermType muStx mu1Ty
   let rule :=
     if isSame then if hasMu1 then ``wp_loop_inv_same else ``wp_loop_inv_same2
     else if hasMu1 then ``wp_loop_inv_mu else ``wp_loop_inv
-  let (gE, gB) ← refineRule2 mGrp rule #[invStx, muStx] "floop_inv"
-  return [(gE, .body 2), (gB, .body 0 true (if isSame then none else some (0, 1))
-    (some (ts, extractFirstBinderTupleNames invStx, if isSame then 2 else 3)))]
+  if isSame then
+    let (gE, gB) ← refineRule2 mGrp rule #[invStx, muStx] "floop_inv"
+    return [(gE, .body 2), (gB, .body 0 true none
+      (some (ts, extractFirstBinderTupleNames invStx, 2)))]
+  let invE ← Term.elabTermEnsuringType invStx (some inv2Ty)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let invE ← instantiateMVars invE
+  let (mGrp1, invFramed) ← autoFrameMemPred mGrp mExpr invE true frameStx?
+  let (gE, gB) ←
+    if invFramed == invE && mGrp1 == mGrp then
+      refineRule2 mGrp rule #[invStx, muStx] "floop_inv"
+    else
+      mGrp1.withContext do
+        let muTy := if hasMu1 then mu1Ty else mkArrow tupTy (mkArrow mkMem64Ty (mkConst ``Nat))
+        let muE ← Term.elabTermEnsuringType muStx (some muTy)
+        Term.synthesizeSyntheticMVarsNoPostponing
+        let muE ← instantiateMVars muE
+        applyRuleExpr2 mGrp1 rule #[invFramed, muE] "floop_inv"
+  return [(gE, .body 2), (gB, .body 0 true (some (0, 1))
+    (some (ts, extractFirstBinderTupleNames invStx, 3)))]
 
 private def fwhilePurePlan (mGrp : MVarId) (grpE : Lean.Expr)
     (projStx? : Option (TSyntax `term)) (muStx invStx : TSyntax `term) :
@@ -907,19 +1268,34 @@ private structure FjoinOpts where
   autoJump : Bool := false
   named : Bool := false
 
-private def fjoinGroupPlan (mGrp : MVarId) (grpE : Lean.Expr) (pStx : TSyntax `term)
-    (autoJump : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
-  let names := extractFirstBinderTupleNames pStx
-  let ts? ← if autoJump || !names.isEmpty then extractGroupSingleSigTs? grpE else pure none
-  let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
-  if !autoJump && names.isEmpty then return [(gB, .joinPair gE 4 false)]
-  let subst? := if autoJump then some (if ts?.isSome then (0, 1) else (2, 3)) else none
-  return [(gB, .joinPair gE 4 autoJump true autoJump subst? (ts?.map (·, names, 2)))]
-
-private def fjoinZeroPlan (mGrp : MVarId) (pStx : TSyntax `term) (autoJump : Bool) :
+private def fjoinGroupPlan (mGrp : MVarId) (mExpr : Lean.Expr) (grpE : Lean.Expr)
+    (pStx : TSyntax `term) (autoJump : Bool) :
     TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
-  if ← hasTermType pStx memPredTy then
-    let (gB, gE) ← refineRule2 mGrp ``wp_join0 #[pStx] "fjoin0"
+  let names := extractFirstBinderTupleNames pStx
+  let ts? ← extractGroupSingleSigTs? grpE
+  let (gB, gE) ← match ts? with
+    | some ts =>
+      let pTy := mkArrow (mkTupValTy ts) memPredTy
+      if let some pE ← elabTermTry? pStx (some pTy) then
+        let (mGrp1, pFramed) ← autoFrameMemPred mGrp mExpr pE true none
+        if pFramed != pE || mGrp1 != mGrp then
+          applyRuleExpr2 mGrp1 ``LeanQbe.T.wp_join_group #[pFramed] "fjoin"
+        else refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
+      else refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
+    | none => refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
+  let useTs := if autoJump || !names.isEmpty then ts? else none
+  if !autoJump && names.isEmpty then return [(gB, .joinPair gE 4 false)]
+  let subst? := if autoJump then some (if useTs.isSome then (0, 1) else (2, 3)) else none
+  return [(gB, .joinPair gE 4 autoJump true autoJump subst? (useTs.map (·, names, 2)))]
+
+private def fjoinZeroPlan (mGrp : MVarId) (mExpr : Lean.Expr) (pStx : TSyntax `term)
+    (autoJump : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  if let some pE ← elabTermTry? pStx (some memPredTy) then
+    let (mGrp1, pFramed) ← autoFrameMemPred mGrp mExpr pE false none
+    let (gB, gE) ←
+      if pFramed != pE || mGrp1 != mGrp then
+        applyRuleExpr2 mGrp1 ``wp_join0 #[pFramed] "fjoin0"
+      else refineRule2 mGrp ``wp_join0 #[pStx] "fjoin0"
     return [(gB, .joinPair gE 3 autoJump autoJump autoJump
       (if autoJump then some (1, 2) else none))]
   let pTy ← whnf (← inferType (← instantiateMVars (← Term.elabTerm pStx none)))
@@ -934,8 +1310,9 @@ private def fjoinZeroPlan (mGrp : MVarId) (pStx : TSyntax `term) (autoJump : Boo
   return [(gB, .joinPair gE 4 autoJump autoJump autoJump
     (if autoJump then some (2, 3) else none))]
 
-private def fjoinSamePlan (mGrp : MVarId) (grpE : Lean.Expr) (pStx? : Option (TSyntax `term))
-    (forceZero : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+private def fjoinSamePlan (mGrp : MVarId) (mExpr : Lean.Expr) (grpE : Lean.Expr)
+    (pStx? : Option (TSyntax `term)) (forceZero : Bool) :
+    TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
   let tag := if forceZero then "fjoin0_same" else "fjoin_same"
   let (ts?, isZero) ← if forceZero then pure (none, true) else do
     let some ts ← extractGroupSingleSigTs? grpE
@@ -954,8 +1331,8 @@ private def fjoinSamePlan (mGrp : MVarId) (grpE : Lean.Expr) (pStx? : Option (TS
     let memTy := match ts? with
       | some (ts, _) => mkArrow (mkTupValTy ts) memPredTy
       | none => memPredTy
-    let fallback := fun () => if forceZero then fjoinZeroPlan mGrp pStx true
-      else fjoinGroupPlan mGrp grpE pStx true
+    let fallback := fun () => if forceZero then fjoinZeroPlan mGrp mExpr pStx true
+      else fjoinGroupPlan mGrp mExpr grpE pStx true
     if ← hasTermType pStx memTy then return ← fallback ()
     if isZero && (← hasTermType pStx propTy) then
       let (gB, gE) ← refineRule2 mGrp ``wp_join0_same #[pStx] tag
@@ -994,18 +1371,19 @@ private def fjoinStatePlan (mGrp : MVarId) (grpE : Lean.Expr) (projStx invStx : 
   let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_state #[projRes, invStx] "fjoin_state"
   return [(gB, .joinPair gE 4 autoJump autoJump autoJump (if autoJump then some (2, 3) else none))]
 
-private def fjoinOptsPlan (mGrp : MVarId) (grpE : Lean.Expr) (opts : FjoinOpts)
-    (p1? p2? : Option (TSyntax `term)) : TermElabM (List (MVarId × JoinPost)) :=
+private def fjoinOptsPlan (mGrp : MVarId) (mExpr : Lean.Expr) (grpE : Lean.Expr)
+    (opts : FjoinOpts) (p1? p2? : Option (TSyntax `term)) :
+    TermElabM (List (MVarId × JoinPost)) :=
   let triple (rule : Name) (args : Array (TSyntax `term)) (tag : String) (p1 p2 p3 : JoinPost) :=
     mGrp.withContext do
       let (g1, g2, g3) ← refineRule3 mGrp rule args tag
       return [(g1, p1), (g2, p2), (g3, p3)]
   match opts.kind with
-  | .group => fjoinGroupPlan mGrp grpE p1?.get! opts.autoJump
+  | .group => fjoinGroupPlan mGrp mExpr grpE p1?.get! opts.autoJump
   | .ite => triple ``LeanQbe.T.wp_join_ite #[p1?.get!] "fjoin" (.body 4) (.introRaw 3) (.introRaw 3)
-  | .same => fjoinSamePlan mGrp grpE p1? false
-  | .zero => fjoinZeroPlan mGrp p1?.get! opts.autoJump
-  | .zeroSame => fjoinSamePlan mGrp grpE p1? true
+  | .same => fjoinSamePlan mGrp mExpr grpE p1? false
+  | .zero => fjoinZeroPlan mGrp mExpr p1?.get! opts.autoJump
+  | .zeroSame => fjoinSamePlan mGrp mExpr grpE p1? true
   | .pair => triple ``LeanQbe.T.wp_join2 #[p1?.get!, p2?.get!] "fjoin2"
       (.body 5) (.body 5) (.introRaw 4)
   | .seq => triple ``LeanQbe.T.wp_join_seq #[p1?.get!, p2?.get!] "fjoin_seq"
@@ -1016,7 +1394,7 @@ private def optNamedTerm? (opt : Syntax) : Option (TSyntax `term) :=
   if opt.isNone || opt.getNumArgs < 4 then none else some ⟨opt[3]⟩
 
 private inductive LoopTacSpec where
-  | floop (invIdx muIdx nArgs : Nat)
+  | floop (invIdx muIdx : Nat) (frameIdx? : Option Nat) (nArgs : Nat)
   | fwhile
   | fwhileBreak
   | fwhileBrkState
@@ -1024,7 +1402,7 @@ private inductive LoopTacSpec where
   | fjoin (opts : FjoinOpts)
 
 private def LoopTacSpec.arity : LoopTacSpec → Nat
-  | .floop _ _ n => n
+  | .floop _ _ _ n => n
   | .fwhile => 14
   | .fwhileBreak => 33
   | .fwhileBrkState => 18
@@ -1043,7 +1421,9 @@ private def dispatchLoopTac (spec : LoopTacSpec) (stx : Syntax) (g : Meta.Grind.
   | _ =>
     let (mGrp, wpArgs, grpE) ← root.withContext (exposeGroupGoal root)
     let plan : List (MVarId × JoinPost) ← match spec with
-      | .floop invIdx muIdx _ => floopInvPlan mGrp grpE ⟨stx[invIdx]⟩ ⟨stx[muIdx]⟩
+      | .floop invIdx muIdx frameIdx? _ =>
+        let fStx? := frameIdx?.bind fun fi => optNamedTerm? stx[fi]
+        floopInvPlan mGrp wpArgs[5]! grpE ⟨stx[invIdx]⟩ ⟨stx[muIdx]⟩ fStx?
       | .fwhile =>
         fwhilePlan g mGrp wpArgs grpE (optNamedTerm? stx[1]) ⟨stx[5]⟩ ⟨stx[10]⟩
           (optNamedTerm? stx[12]) (optNamedTerm? stx[13])
@@ -1061,7 +1441,7 @@ private def dispatchLoopTac (spec : LoopTacSpec) (stx : Syntax) (g : Meta.Grind.
             | .pair | .seq => (some ⟨stx[1]⟩, some ⟨stx[2]⟩)
             | .state => (some ⟨stx[4]⟩, some ⟨stx[9]⟩)
             | _ => (some ⟨stx[1]⟩, none)
-        fjoinOptsPlan mGrp grpE opts p1? p2?
+        fjoinOptsPlan mGrp wpArgs[5]! grpE opts p1? p2?
       | .fjump => pure []
     Elab.Tactic.Grind.liftGrindM (applyJoinPost parent plan)
 
@@ -1095,10 +1475,11 @@ private def fjoinKindOfNat : Nat → FjoinKind
 private def loopSpecOfNat : Nat → LoopTacSpec
   | 0 => .fwhile | 1 => .fwhileBreak | 2 => .fwhileBrkState | _ => .fjump
 
-public def runFloopGrind (invIdx muIdx nArgs : Nat) : GrindTactic :=
-  mkGrind (.floop invIdx muIdx nArgs)
-public def runFloopTac (invIdx muIdx nArgs : Nat) : Tactic :=
-  mkTac (.floop invIdx muIdx nArgs)
+public def runFloopGrind (invIdx muIdx : Nat) (frameIdx? : Option Nat) (nArgs : Nat) :
+    GrindTactic :=
+  mkGrind (.floop invIdx muIdx frameIdx? nArgs)
+public def runFloopTac (invIdx muIdx : Nat) (frameIdx? : Option Nat) (nArgs : Nat) : Tactic :=
+  mkTac (.floop invIdx muIdx frameIdx? nArgs)
 public def runLoopKindGrind (k : Nat) : GrindTactic := mkGrind (loopSpecOfNat k)
 public def runLoopKindTac (k : Nat) : Tactic := mkTac (loopSpecOfNat k)
 public def runFjoinGrind (k : Nat) (autoJump named : Bool) : GrindTactic :=

@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import Kraken.Separation
 
 /-!
@@ -91,14 +93,13 @@ public theorem ar_compact_wp (Γ : T.Env) :
         arCtxMem_iff_tables.mpr ⟨hl_s, by
           dsimp only [ArCtxState.u32Blk, arCtxTablesMem, arCtxNonTablesEval]; framecalc⟩
       clear hm_tbl
-      refine wp_loop_group (fun rem (v : Tup Val [i64, i32]) m' =>
-          let (k, i, _) := v
-          ∃ (tmCur dstCur : List (BitVec 32)),
+    floop_inv
+      (inv := fun (k, i, ()) m' =>
+        ∃ (tmCur dstCur : List (BitVec 32)),
           tmCur.length = srcTm.length ∧ dstCur.length = dstPool0.length ∧
           i.toNat ≤ s.tn.toNat ∧
           k.toNat = monoTotalWords srcPool srcTm i.toNat ∧
           k.toNat ≤ s.pcap.toNat ∧
-          rem = s.tn.toNat - i.toNat ∧
           (∀ p < i.toNat,
             symListAt dstCur (tmCur.getD p 0#32).toNat =
               symListAt srcPool (srcTm.getD p 0#32).toNat ∧
@@ -106,210 +107,199 @@ public theorem ar_compact_wp (Γ : T.Env) :
             (dstCur.getD (tmCur.getD p 0#32).toNat 0#32).toNat =
               (srcPool.getD (srcTm.getD p 0#32).toNat 0#32).toNat) ∧
           (∀ p, i.toNat ≤ p → tmCur.getD p 0#32 = srcTm.getD p 0#32) ∧
-          (arCtxMem cx s ⋆
-            array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
-            array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstCur ⋆
-            array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmCur ⋆ restT ⋆ R) m')
-        ?_ ?_
-      · intro J rem ⟨k, i, ⟨⟩⟩ m' hrec ⟨tmCur, dstCur, htmL, hdstL, hi_le, hk_eq, hk_cap, hrem,
-          hPref, hTail, hm'⟩
-        sym =>
-          peel_blocks; fsteps_nogrp
+          (array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstCur ⋆
+            array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmCur) m')
+      (μ := fun (_, i, ()) => s.tn.toNat - i.toNat)
+    · fjump
+      ftactic =>
+        exact ⟨srcTm, dstPool0, rfl, rfl, Nat.zero_le _, rfl, Nat.zero_le _,
+          fun _ hp => by simp at hp, fun _ _ => rfl, by fperm hm_fold⟩
+    · ftactic =>
+        rename_i J m' hrec tmCur dstCur htmL hdstL hi_le hk_eq hk_cap hPref hTail hm'
+      fsteps_nogrp
+      · ftactic =>
+          have hi_lt : i.toNat < s.tn.toNat := BitVec.lt_def.mp ‹i < s.tn›
+          have hi_tm : i.toNat < tmCur.length := by omega
+          have hsrcTm_i : srcTm.getD i.toNat 0#32 = tmCur[i.toNat]'hi_tm := by
+            rw [← getD_eq_getElem tmCur 0#32 hi_tm, hTail i.toNat (le_refl _)]
+          let mOff := (srcTm.getD i.toNat 0#32).toNat
+          have hmSlice := hSlices i.toNat hi_lt
+          have hm0_lt : mOff < srcPool.length := hmSlice.1
+          have hmSlice_tot : monoTotalWords srcPool srcTm (i.toNat + 1) ≤ s.pcap.toNat := by
+            have hmono : ∀ n, i.toNat + 1 ≤ n → monoTotalWords srcPool srcTm (i.toNat + 1) ≤
+                monoTotalWords srcPool srcTm n := by
+              intro n hn
+              induction n with
+              | zero => omega
+              | succ n ih =>
+                by_cases he : i.toNat + 1 = n + 1
+                · rw [he]; exact le_refl _
+                · rw [monoTotalWords_succ (n := n)]
+                  exact Nat.le_trans (ih (by omega)) (Nat.le_add_right _ _)
+            exact Nat.le_trans (hmono s.tn.toNat hi_lt) hTot
+          have hk_len_cap : k.toNat + ((srcPool.getD mOff 0#32).toNat + 1) ≤ s.pcap.toNat := by
+            rw [hk_eq, ← monoTotalWords_succ]; exact hmSlice_tot
+          have htm_cur_lt : (tmCur[i.toNat]'hi_tm).toNat < srcPool.length := by
+            rw [← hsrcTm_i]; exact hm0_lt
+          rw [hpool_pc, hpool_xor, htm_tc]
+        fsteps_nogrp
+        ftactic =>
+          let len := srcPool[(tmCur[i.toNat]'hi_tm).toNat]'htm_cur_lt
+          have hlen_eq : len.toNat = (srcPool.getD mOff 0#32).toNat := by
+            dsimp only [len, mOff]
+            rw [← getD_eq_getElem srcPool 0#32 htm_cur_lt, hsrcTm_i]
+        floop_inv
+          (inv := fun (j, ()) m'' =>
+            ∃ dstIn : List (BitVec 32),
+              dstIn.length = dstCur.length ∧
+              j.toNat ≤ len.toNat + 1 ∧
+              (∀ q < k.toNat, dstIn.getD q 0#32 = dstCur.getD q 0#32) ∧
+              (∀ t < j.toNat,
+                dstIn.getD (k.toNat + t) 0#32 = srcPool.getD (mOff + t) 0#32) ∧
+              array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstIn m'')
+          (μ := fun (j, ()) => len.toNat + 1 - j.toNat)
+        · fjump
+          ftactic =>
+            exact ⟨dstCur, rfl, Nat.zero_le _, fun _ _ => rfl,
+              fun _ ht => by simp at ht, by framecalc⟩
+        · ftactic =>
+            rename_i J2 m'' hrec2 dstIn hdstIn_len hj_le hOld hCopied hm''
+          fstep; fstep
           · ftactic =>
-              have hi_lt : i.toNat < s.tn.toNat := BitVec.lt_def.mp ‹i < s.tn›
-              have hi_tm : i.toNat < tmCur.length := by omega
-              have hsrcTm_i : srcTm.getD i.toNat 0#32 = tmCur[i.toNat]'hi_tm := by
-                rw [← getD_eq_getElem tmCur 0#32 hi_tm, hTail i.toNat (le_refl _)]
-              let mOff := (srcTm.getD i.toNat 0#32).toNat
-              have hmSlice := hSlices i.toNat hi_lt
-              have hm0_lt : mOff < srcPool.length := hmSlice.1
-              have hmSlice_tot : monoTotalWords srcPool srcTm (i.toNat + 1) ≤ s.pcap.toNat := by
-                have hmono : ∀ n, i.toNat + 1 ≤ n → monoTotalWords srcPool srcTm (i.toNat + 1) ≤
-                    monoTotalWords srcPool srcTm n := by
-                  intro n hn
-                  induction n with
-                  | zero => omega
-                  | succ n ih =>
-                    by_cases he : i.toNat + 1 = n + 1
-                    · rw [he]; exact le_refl _
-                    · rw [monoTotalWords_succ (n := n)]
-                      exact Nat.le_trans (ih (by omega)) (Nat.le_add_right _ _)
-                exact Nat.le_trans (hmono s.tn.toNat hi_lt) hTot
-              have hk_len_cap : k.toNat + ((srcPool.getD mOff 0#32).toNat + 1) ≤ s.pcap.toNat := by
-                rw [hk_eq, ← monoTotalWords_succ]; exact hmSlice_tot
-              have htm_cur_lt : (tmCur[i.toNat]'hi_tm).toNat < srcPool.length := by
-                rw [← hsrcTm_i]; exact hm0_lt
-              rw [hpool_pc, hpool_xor, htm_tc]
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  let len := srcPool[(tmCur[i.toNat]'hi_tm).toNat]'htm_cur_lt
-                  have hlen_eq : len.toNat = (srcPool.getD mOff 0#32).toNat := by
-                    dsimp only [len, mOff]
-                    rw [← getD_eq_getElem srcPool 0#32 htm_cur_lt, hsrcTm_i]
-                  refine wp_loop_group (fun jrem (vj : Tup Val [i32]) m'' =>
-                      let (j, _) := vj
-                      ∃ dstIn : List (BitVec 32),
-                      dstIn.length = dstCur.length ∧
-                      j.toNat ≤ len.toNat + 1 ∧
-                      jrem = len.toNat + 1 - j.toNat ∧
-                      (∀ q < k.toNat, dstIn.getD q 0#32 = dstCur.getD q 0#32) ∧
-                      (∀ t < j.toNat,
-                        dstIn.getD (k.toNat + t) 0#32 = srcPool.getD (mOff + t) 0#32) ∧
-                      (arCtxMem cx s ⋆
-                        array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
-                        array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstIn ⋆
-                        array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmCur ⋆ restT ⋆ R) m'')
-                    ?_ ?_
-                  · intro J2 jrem ⟨j, ⟨⟩⟩ m'' hrec2
-                      ⟨dstIn, hdstIn_len, hj_le, hjrem, hOld, hCopied, hm''⟩
-                    sym =>
-                      peel_blocks; fstep; fstep
-                      · ftactic =>
-                          have hj_le_len : j.toNat ≤ len.toNat := BitVec.le_def.mp ‹j ≤ _›
-                          have hm_j : mOff + j.toNat < srcPool.length := by
-                            have hm2 : mOff + 1 + (srcPool.getD mOff 0#32).toNat ≤ srcPool.length :=
-                              hmSlice.2
-                            rw [← hlen_eq] at hm2; omega
-                          have htm_j : (tmCur[i.toNat]'hi_tm).toNat + j.toNat < srcPool.length := by
-                            rw [← hsrcTm_i]; exact hm_j
-                          have hd_kj : k.toNat + j.toNat < dstIn.length := by omega
-                          have hjp1 : (j + 1#32).toNat = j.toNat + 1 := by
-                            have := len.isLt
-                            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine hrec2 (len.toNat + 1 - (j + 1#32).toNat)
-                                (j + 1#32, ⟨⟩) _ (by omega)
-                                ⟨dstIn.set (k.toNat + j.toNat)
-                                  (srcPool[(tmCur[i.toNat]'hi_tm).toNat + j.toNat]'htm_j),
-                                  by simp [hdstIn_len], by omega, rfl, fun q hq => ?_,
-                                  fun t ht => ?_, by framecalc⟩
-                              · rw [getD_set_eq dstIn 0#32 _ hd_kj]
-                                simp only [show q ≠ k.toNat + j.toNat by omega, ↓reduceIte]
-                                exact hOld q hq
-                              · rw [getD_set_eq dstIn 0#32 _ hd_kj]
-                                by_cases htj : t = j.toNat
-                                · subst htj; simp only [↓reduceIte, ← hsrcTm_i]
-                                  exact (getD_eq_getElem srcPool 0#32 hm_j).symm
-                                · simp only [show k.toNat + t ≠ k.toNat + j.toNat by omega,
-                                    ↓reduceIte]
-                                  exact hCopied t (by omega)
-                      · ftactic =>
-                          have hj_eq : j.toNat = len.toNat + 1 := by
-                            have := BitVec.lt_def.mp (BitVec.not_le.mp ‹¬ j ≤ _›)
-                            dsimp only [len] at hj_le ⊢; omega
-                          have hk32 : (k.setWidth 32).toNat = k.toNat := by
-                            rw [BitVec.toNat_setWidth,
-                              Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk_cap hpcap32)]
-                          have hkn_add : (k + BitVec.setWidth 64 len + 1#64).toNat =
-                              k.toNat + len.toNat + 1 := by
-                            have hb : k.toNat + len.toNat + 1 ≤ s.pcap.toNat := by
-                              have hkl := hk_len_cap; rw [← hlen_eq] at hkl; omega
-                            have := len.isLt; have := s.pcap.isLt
-                            rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth,
-                              show (1#64 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega : len.toNat < 2 ^ 64),
-                              Nat.mod_eq_of_lt (by omega : k.toNat + len.toNat < 2 ^ 64),
-                              Nat.mod_eq_of_lt (by omega : k.toNat + len.toNat + 1 < 2 ^ 64)]
-                          have hip1 : (i + 1#32).toNat = i.toNat + 1 := by
-                            have := s.tn.isLt
-                            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine hrec (s.tn.toNat - (i + 1#32).toNat)
-                                (k + BitVec.setWidth 64 len + 1#64, i + 1#32, ⟨⟩) _ (by omega)
-                                ⟨tmCur.set i.toNat (k.setWidth 32), dstIn, by simp [htmL],
-                                  hdstIn_len.trans hdstL, by omega,
-                                  by rw [hip1, monoTotalWords_succ, hkn_add, hk_eq, ← hlen_eq,
-                                      Nat.add_assoc],
-                                  by omega, rfl, fun p hp => ?_, fun p hp => ?_, by framecalc⟩
-                              · rw [getD_set_eq tmCur 0#32 (k.setWidth 32) hi_tm]
-                                by_cases hpi : p = i.toNat
-                                · subst hpi; simp only [↓reduceIte, hk32]
-                                  have hdst_k : dstIn.getD k.toNat 0#32 = len := by
-                                    have h0 := hCopied 0 (by omega)
-                                    simp only [Nat.add_zero] at h0
-                                    rw [h0, getD_eq_getElem srcPool 0#32 hm0_lt]
-                                    dsimp only [len, mOff]; simp only [← hsrcTm_i]
-                                  refine ⟨?_, ⟨by omega, by rw [hdst_k, hkn_add]; omega⟩,
-                                    by rw [hdst_k, hlen_eq]⟩
-                                  simp only [symListAt, hdst_k, hlen_eq]
-                                  apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
-                                  rw [show k.toNat + 1 + t = k.toNat + (1 + t) by omega,
-                                    hCopied (1 + t) (by omega),
-                                    show mOff + (1 + t) = mOff + 1 + t by omega]
-                                · simp only [hpi, ↓reduceIte]
-                                  obtain ⟨hsym, ⟨hpm1, hpm2⟩, hlenp⟩ := hPref p (by omega)
-                                  have hkeep : ∀ t ≤
-                                      (dstCur.getD (tmCur.getD p 0#32).toNat 0#32).toNat,
-                                      dstIn.getD ((tmCur.getD p 0#32).toNat + t) 0#32 =
-                                        dstCur.getD ((tmCur.getD p 0#32).toNat + t) 0#32 :=
-                                    fun t _ => hOld _ (by omega)
-                                  have hkeep0 := hkeep 0 (Nat.zero_le _)
-                                  rw [Nat.add_zero] at hkeep0
-                                  refine ⟨?_, ⟨by omega, by rw [hkeep0]; omega⟩,
-                                    by rw [hkeep0]; exact hlenp⟩
-                                  rw [← hsym]; simp only [symListAt, hkeep0]
-                                  apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
-                                  rw [show (tmCur.getD p 0#32).toNat + 1 + t =
-                                    (tmCur.getD p 0#32).toNat + (1 + t) by omega,
-                                    hkeep (1 + t) (by omega)]
-                              · rw [getD_set_eq tmCur 0#32 (k.setWidth 32) hi_tm]
-                                simp only [show p ≠ i.toNat by omega, ↓reduceIte]
-                                exact hTail p (by omega)
-                  · intro J2 hJ2
-                    exact hJ2 (len.toNat + 1) (0#32, ⟨⟩) m'
-                      ⟨dstCur, rfl, Nat.zero_le _, rfl, fun _ _ => rfl,
-                        fun _ ht => by simp at ht, hm'⟩
+              have hj_le_len : j.toNat ≤ len.toNat := BitVec.le_def.mp ‹j ≤ _›
+              have hm_j : mOff + j.toNat < srcPool.length := by
+                have hm2 : mOff + 1 + (srcPool.getD mOff 0#32).toNat ≤ srcPool.length :=
+                  hmSlice.2
+                rw [← hlen_eq] at hm2; omega
+              have htm_j : (tmCur[i.toNat]'hi_tm).toNat + j.toNat < srcPool.length := by
+                rw [← hsrcTm_i]; exact hm_j
+              have hd_kj : k.toNat + j.toNat < dstIn.length := by omega
+              have hjp1 : (j + (1 : Val i32)).toNat = j.toNat + 1 := by
+                have := len.isLt
+                change (j + 1#32).toNat = j.toNat + 1
+                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
+            fsteps_nogrp
+            · ftactic => erw [hjp1]; omega
+            · ftactic =>
+                refine ⟨dstIn.set (k.toNat + j.toNat)
+                  (srcPool[(tmCur[i.toNat]'hi_tm).toNat + j.toNat]'htm_j),
+                  by simp [hdstIn_len], by erw [hjp1]; omega, fun q hq => ?_,
+                  fun t ht => ?_, by framecalc⟩
+                · rw [getD_set_eq dstIn 0#32 _ hd_kj]
+                  simp only [show q ≠ k.toNat + j.toNat by omega, ↓reduceIte]
+                  exact hOld q hq
+                · rw [getD_set_eq dstIn 0#32 _ hd_kj]
+                  by_cases htj : t = j.toNat
+                  · subst htj; simp only [↓reduceIte, ← hsrcTm_i]
+                    exact (getD_eq_getElem srcPool 0#32 hm_j).symm
+                  · simp only [show k.toNat + t ≠ k.toNat + j.toNat by omega, ↓reduceIte]
+                    exact hCopied t (by erw [hjp1] at ht; omega)
           · ftactic =>
-              have hi_eq : i.toNat = s.tn.toNat := by
-                have := BitVec.not_lt.mp ‹¬ i < s.tn›
-                have := BitVec.le_def.mp this; omega
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  let s' : ArCtxState := { s with pc := s.pc ^^^ 1#32, ptop := k }
-                  have hfoc2 := hfoc_all s' rfl rfl rfl rfl rfl tmCur dstCur htmL hdstL
-                  let tm0' := if s.tc.toNat = 0 then tmCur else tm0
-                  let tm1' := if s.tc.toNat = 0 then tm1 else tmCur
-                  let pool0' := if s.pc.toNat = 0 then pool0 else dstCur
-                  let pool1' := if s.pc.toNat = 0 then dstCur else pool1
-                  have hdst_eq : (if s.pc.toNat = 0 then pool1' else pool0') = dstCur := by
-                    dsimp only [pool0', pool1']; by_cases h : s.pc.toNat = 0 <;> simp [h]
-                  have htm_eq : (if s.tc.toNat = 0 then tm0' else tm1') = tmCur := by
-                    dsimp only [tm0', tm1']; by_cases h : s.tc.toNat = 0 <;> simp [h]
-                  refine hQ s' tm0' tm1' pool0' pool1' _ hpc_xor rfl (by rw [hk_eq, hi_eq]) hk_cap
-                    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-                  · dsimp only [tm0', srcTm] at htmL ⊢
-                    by_cases h : s.tc.toNat = 0 <;> simp [h, htmL]
-                  · dsimp only [tm1', srcTm] at htmL ⊢
-                    by_cases h : s.tc.toNat = 0 <;> simp [h, htmL]
-                  · dsimp only [pool0', dstPool0] at hdstL ⊢
-                    by_cases h : s.pc.toNat = 0 <;> simp [h, hdstL]
-                  · dsimp only [pool1', dstPool0] at hdstL ⊢
-                    by_cases h : s.pc.toNat = 0 <;> simp [h, hdstL]
-                  · dsimp only [pool0', pool1']; by_cases h : s.pc.toNat = 0 <;> simp [h]
-                  · dsimp only [tm0', tm1']; by_cases h : s.tc.toNat = 0 <;> simp [h]
-                  · intro p hp; rw [hdst_eq, htm_eq]
-                    obtain ⟨hsym, hok, _⟩ := hPref p (by omega)
-                    exact ⟨hsym, hok.1, by simpa [s'] using hok.2⟩
-                  · rw [hdst_eq, htm_eq,
-                      monoTotalWords_congr (pool1 := dstCur) (tm1 := tmCur) (pool2 := srcPool)
-                        (tm2 := srcTm) (n := s.tn.toNat) (fun p hp => (hPref p (by omega)).2.2),
-                      ← hi_eq, ← hk_eq]
-                  · rw [hdst_eq, htm_eq]
-                    exact polyEval_congr_symListAt s.modW σ dstCur tmCur srcPool srcTm _ _
-                      s.tn.toNat (fun p hp => (hPref p (by omega)).1)
-                  · dsimp only [tm0', tm1', pool0', pool1']
-                    rw [hfoc2]; dsimp only [s']; framecalc
-      · intro J hJ
-        exact hJ s.tn.toNat (0#64, 0#32, ⟨⟩) m
-          ⟨srcTm, dstPool0, rfl, rfl, Nat.zero_le _, rfl, Nat.zero_le _, by simp,
-            fun _ hp => by simp at hp, fun _ _ => rfl, by framecalc using hm_fold⟩
+              have hj_eq : j.toNat = len.toNat + 1 := by
+                have := BitVec.lt_def.mp (BitVec.not_le.mp ‹¬ j ≤ _›)
+                dsimp only [len] at hj_le ⊢; omega
+              have hk32 : (k.setWidth 32).toNat = k.toNat := by
+                rw [BitVec.toNat_setWidth,
+                  Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk_cap hpcap32)]
+              have hkn_add :
+                  (k + BitVec.setWidth 64 (srcPool[BitVec.toNat (tmCur[i.toNat]'hi_tm)]'htm_cur_lt)
+                    + (1 : Val i64)).toNat = k.toNat + len.toNat + 1 := by
+                have hb : k.toNat + len.toNat + 1 ≤ s.pcap.toNat := by
+                  have hkl := hk_len_cap; rw [← hlen_eq] at hkl; omega
+                have := len.isLt; have := s.pcap.isLt
+                change (k + BitVec.setWidth 64 len + 1#64).toNat = k.toNat + len.toNat + 1
+                rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth,
+                  show (1#64 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : len.toNat < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by omega : k.toNat + len.toNat < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by omega : k.toNat + len.toNat + 1 < 2 ^ 64)]
+              have hip1 : (i + (1 : Val i32)).toNat = i.toNat + 1 := by
+                have := s.tn.isLt
+                change (i + 1#32).toNat = i.toNat + 1
+                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]
+            fsteps_nogrp
+            · ftactic => erw [hip1]; omega
+            · ftactic =>
+                refine ⟨tmCur.set i.toNat (k.setWidth 32), dstIn, by simp [htmL],
+                  hdstIn_len.trans hdstL, by erw [hip1]; omega,
+                  by erw [hip1, hkn_add]; rw [monoTotalWords_succ, hk_eq, ← hlen_eq, Nat.add_assoc],
+                  by erw [hkn_add]; have hkl := hk_len_cap; rw [← hlen_eq] at hkl; omega,
+                  fun p hp => ?_, fun p hp => ?_, by framecalc⟩
+                · rw [getD_set_eq tmCur 0#32 (k.setWidth 32) hi_tm]
+                  by_cases hpi : p = i.toNat
+                  · subst hpi; simp only [↓reduceIte, hk32]
+                    have hdst_k : dstIn.getD k.toNat 0#32 = len := by
+                      have h0 := hCopied 0 (by omega)
+                      simp only [Nat.add_zero] at h0
+                      rw [h0, getD_eq_getElem srcPool 0#32 hm0_lt]
+                      dsimp only [len, mOff]; simp only [← hsrcTm_i]
+                    refine ⟨?_, ⟨by erw [hkn_add]; omega, by rw [hdst_k]; erw [hkn_add]; omega⟩,
+                      by rw [hdst_k, hlen_eq]⟩
+                    simp only [symListAt, hdst_k, hlen_eq]
+                    apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
+                    rw [show k.toNat + 1 + t = k.toNat + (1 + t) by omega,
+                      hCopied (1 + t) (by omega),
+                      show mOff + (1 + t) = mOff + 1 + t by omega]
+                  · simp only [hpi, ↓reduceIte]
+                    obtain ⟨hsym, ⟨hpm1, hpm2⟩, hlenp⟩ := hPref p (by erw [hip1] at hp; omega)
+                    have hkeep : ∀ t ≤
+                        (dstCur.getD (tmCur.getD p 0#32).toNat 0#32).toNat,
+                        dstIn.getD ((tmCur.getD p 0#32).toNat + t) 0#32 =
+                          dstCur.getD ((tmCur.getD p 0#32).toNat + t) 0#32 :=
+                      fun t _ => hOld _ (by omega)
+                    have hkeep0 := hkeep 0 (Nat.zero_le _)
+                    rw [Nat.add_zero] at hkeep0
+                    refine ⟨?_, ⟨by erw [hkn_add]; omega, by rw [hkeep0]; erw [hkn_add]; omega⟩,
+                      by rw [hkeep0]; exact hlenp⟩
+                    rw [← hsym]; simp only [symListAt, hkeep0]
+                    apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
+                    rw [show (tmCur.getD p 0#32).toNat + 1 + t =
+                      (tmCur.getD p 0#32).toNat + (1 + t) by omega,
+                      hkeep (1 + t) (by omega)]
+                · rw [getD_set_eq tmCur 0#32 (k.setWidth 32) hi_tm]
+                  simp only [show p ≠ i.toNat by erw [hip1] at hp; omega, ↓reduceIte]
+                  exact hTail p (by erw [hip1] at hp; omega)
+      · ftactic =>
+          have hi_eq : i.toNat = s.tn.toNat := by
+            have := BitVec.not_lt.mp ‹¬ i < s.tn›
+            have := BitVec.le_def.mp this; omega
+        fsteps_nogrp
+        ftactic =>
+          let s' : ArCtxState := { s with pc := s.pc ^^^ 1#32, ptop := k }
+          have hfoc2 := hfoc_all s' rfl rfl rfl rfl rfl tmCur dstCur htmL hdstL
+          let tm0' := if s.tc.toNat = 0 then tmCur else tm0
+          let tm1' := if s.tc.toNat = 0 then tm1 else tmCur
+          let pool0' := if s.pc.toNat = 0 then pool0 else dstCur
+          let pool1' := if s.pc.toNat = 0 then dstCur else pool1
+          have hdst_eq : (if s.pc.toNat = 0 then pool1' else pool0') = dstCur := by
+            dsimp only [pool0', pool1']; by_cases h : s.pc.toNat = 0 <;> simp [h]
+          have htm_eq : (if s.tc.toNat = 0 then tm0' else tm1') = tmCur := by
+            dsimp only [tm0', tm1']; by_cases h : s.tc.toNat = 0 <;> simp [h]
+          refine hQ s' tm0' tm1' pool0' pool1' _ hpc_xor rfl (by rw [hk_eq, hi_eq]) hk_cap
+            ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+          · dsimp only [tm0', srcTm] at htmL ⊢
+            by_cases h : s.tc.toNat = 0 <;> simp [h, htmL]
+          · dsimp only [tm1', srcTm] at htmL ⊢
+            by_cases h : s.tc.toNat = 0 <;> simp [h, htmL]
+          · dsimp only [pool0', dstPool0] at hdstL ⊢
+            by_cases h : s.pc.toNat = 0 <;> simp [h, hdstL]
+          · dsimp only [pool1', dstPool0] at hdstL ⊢
+            by_cases h : s.pc.toNat = 0 <;> simp [h, hdstL]
+          · dsimp only [pool0', pool1']; by_cases h : s.pc.toNat = 0 <;> simp [h]
+          · dsimp only [tm0', tm1']; by_cases h : s.tc.toNat = 0 <;> simp [h]
+          · intro p hp; rw [hdst_eq, htm_eq]
+            obtain ⟨hsym, hok, _⟩ := hPref p (by omega)
+            exact ⟨hsym, hok.1, by simpa [s'] using hok.2⟩
+          · rw [hdst_eq, htm_eq,
+              monoTotalWords_congr (pool1 := dstCur) (tm1 := tmCur) (pool2 := srcPool)
+                (tm2 := srcTm) (n := s.tn.toNat) (fun p hp => (hPref p (by omega)).2.2),
+              ← hi_eq, ← hk_eq]
+          · rw [hdst_eq, htm_eq]
+            exact polyEval_congr_symListAt s.modW σ dstCur tmCur srcPool srcTm _ _
+              s.tn.toNat (fun p hp => (hPref p (by omega)).1)
+          · dsimp only [tm0', tm1', pool0', pool1']
+            rw [hfoc2]; dsimp only [s']; framecalc
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

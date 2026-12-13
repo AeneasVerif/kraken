@@ -22,15 +22,19 @@ namespace LeanQbe.T.FC.Ext
 public section
 
 syntax (name := grindFloopInv) "floop_inv"
-  ppSpace "(" &"inv" " := " term ")" ppSpace "(" &"μ" " := " term ")" : grind
+  ppSpace "(" &"inv" " := " term ")" ppSpace "(" &"μ" " := " term ")"
+  (ppSpace "(" &"frame" " := " term ")")? : grind
 syntax (name := grindFloopInvMuFirst) "floop_inv"
-  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")" : grind
+  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")"
+  (ppSpace "(" &"frame" " := " term ")")? : grind
 syntax (name := grindFloopInvPos) "floop_inv" ppSpace colGt term:max ppSpace colGt term : grind
 
 syntax (name := tacFloopInv) "floop_inv"
-  ppSpace "(" &"inv" " := " term ")" ppSpace "(" &"μ" " := " term ")" : tactic
+  ppSpace "(" &"inv" " := " term ")" ppSpace "(" &"μ" " := " term ")"
+  (ppSpace "(" &"frame" " := " term ")")? : tactic
 syntax (name := tacFloopInvMuFirst) "floop_inv"
-  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")" : tactic
+  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")"
+  (ppSpace "(" &"frame" " := " term ")")? : tactic
 syntax (name := tacFloopInvPos) "floop_inv" ppSpace colGt term:max ppSpace colGt term : tactic
 
 syntax (name := grindFwhile) "fwhile"
@@ -140,14 +144,18 @@ meta section
 open Lean Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTactic)
 
-@[grind_tactic grindFloopInv] public def evalFloopInv : GrindTactic := runFloopGrind 4 9 11
+@[grind_tactic grindFloopInv] public def evalFloopInv : GrindTactic :=
+  runFloopGrind 4 9 (some 11) 12
 @[grind_tactic grindFloopInvMuFirst] public def evalFloopInvMuFirst : GrindTactic :=
-  runFloopGrind 9 4 11
+  runFloopGrind 9 4 (some 11) 12
 @[grind_tactic grindFloopInvPos] public def evalFloopInvPos : GrindTactic :=
-  runFloopGrind 1 2 3
-@[tactic tacFloopInv] public def evalTacFloopInv : Tactic := runFloopTac 4 9 11
-@[tactic tacFloopInvMuFirst] public def evalTacFloopInvMuFirst : Tactic := runFloopTac 9 4 11
-@[tactic tacFloopInvPos] public def evalTacFloopInvPos : Tactic := runFloopTac 1 2 3
+  runFloopGrind 1 2 none 3
+@[tactic tacFloopInv] public def evalTacFloopInv : Tactic :=
+  runFloopTac 4 9 (some 11) 12
+@[tactic tacFloopInvMuFirst] public def evalTacFloopInvMuFirst : Tactic :=
+  runFloopTac 9 4 (some 11) 12
+@[tactic tacFloopInvPos] public def evalTacFloopInvPos : Tactic :=
+  runFloopTac 1 2 none 3
 
 @[grind_tactic grindFwhile] public def evalFwhile : GrindTactic := runLoopKindGrind 0
 @[tactic tacFwhile] public def evalTacFwhile : Tactic := runLoopKindTac 0

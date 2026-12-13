@@ -145,4 +145,49 @@ def registerPostHeapUnfocus
     let g1 ← prev g parent toks
     f g1 parent toks
 
+/-- Token recording a workspace lens opened on-demand by `fsteps` during `.load`/`.store`. -/
+structure StepWsFocusToken where
+  wsLens : Expr
+
+/-- Pre-step on-demand workspace focus hook (registered by `FrameCalcExt.StateLens`): given
+`(g, mem, addr, isStore, openedWs)`, if `addr` uniquely targets an unfocused slot in a `Ws.At`
+(or an already-opened `Ws.Rest` whose lens is in `openedWs`), focuses that slot in-place (hiding
+the old hyp via `.implDetail`) and returns `some (mNew, openedWs')`. -/
+initialize preStepWsFocusHookRef :
+    IO.Ref (Meta.Grind.Goal → Expr → Expr → Bool → Array StepWsFocusToken →
+      MetaM (Option (MVarId × Array StepWsFocusToken))) ←
+  IO.mkRef fun _ _ _ _ _ => pure none
+
+/-- Register the pre-step on-demand workspace focus hook for `fsteps`. -/
+def registerPreStepWsFocus
+    (f : Meta.Grind.Goal → Expr → Expr → Bool → Array StepWsFocusToken →
+      MetaM (Option (MVarId × Array StepWsFocusToken))) : IO Unit :=
+  preStepWsFocusHookRef.set f
+
+/-- Post-step auto-unfocus hook (registered by `FrameCalcExt.StateLens`): folds every active
+`Ws.Rest` whose lens is in `openedWs` cleanly back into `Ws.At` (hiding the old hyp via
+`.implDetail`). -/
+initialize postStepWsUnfocusHookRef :
+    IO.Ref (MVarId → Array StepWsFocusToken → MetaM MVarId) ←
+  IO.mkRef fun m _ => pure m
+
+/-- Register the post-step auto-unfocus hook for `fsteps`. -/
+def registerPostStepWsUnfocus
+    (f : MVarId → Array StepWsFocusToken → MetaM MVarId) : IO Unit :=
+  postStepWsUnfocusHookRef.set f
+
+/-- Hook (registered by `FrameCalcExt.StateLens`) allowing `floop_inv` / `fjoin` auto-framing to
+focus specific slice atoms out of a `Ws.At` in a spatial hypothesis `d` when the user's invariant
+mentions only those slices. Takes `(mvarId, hypFVarId, invAtoms, boundFVars)` and returns
+`some (mNew, focusedHypFVarId)` if all unmatched atoms were uniquely focused out of a `Ws.At`. -/
+initialize focusWsForInvHookRef :
+    IO.Ref (MVarId → FVarId → Array Expr → Array FVarId → MetaM (Option (MVarId × FVarId))) ←
+  IO.mkRef fun _ _ _ _ => pure none
+
+/-- Register the `floop_inv`/`fjoin` workspace pre-focus hook. -/
+def registerFocusWsForInv
+    (f : MVarId → FVarId → Array Expr → Array FVarId → MetaM (Option (MVarId × FVarId))) :
+    IO Unit :=
+  focusWsForInvHookRef.set f
+
 end FC
