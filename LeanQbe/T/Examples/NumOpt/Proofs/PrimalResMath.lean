@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 

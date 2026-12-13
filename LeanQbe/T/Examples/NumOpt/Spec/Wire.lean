@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Spec.BwenDuality
-public import LeanQbe.T.Examples.NumOpt.Spec.Float64Rat
+public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenDuality
+public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
 import Init.Grind
 
 /-!

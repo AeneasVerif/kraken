@@ -77,6 +77,7 @@ AMD64_PREFIXES = (
     "LeanQbe.T.Examples.Cec.Build.Amd64.",
     "LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.",
     "LeanQbe.T.Examples.LeanKernel.Accel.JitX64.",
+    "LeanQbe.T.Examples.NumOpt.Amd64.",
     "Kraken.X64",
 )
 ARM64_PREFIXES = (
@@ -456,16 +457,9 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
 J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = SORRY_AX_NEGATIVE_TEST_ALLOWLIST
 # Narrow exact-line attribute allowlist for non-`extern c inline` legitimate attributes:
 # - `Kraken/RISCV/Parser/Elab.lean`: upstream Kraken assembly parser (`parseMetaImpl`/`parseImpl`)
-# - `tier1/Tier1/Gpu/NumOptGpu.lean`: Tier-1 zero-TCB Vulkan GPU Stage-1 FFI symbols
 J1_ALLOWED_ATTR_EXACT: Mapping[str, frozenset[str]] = {
     "Kraken/RISCV/Parser/Elab.lean": frozenset(
         {"@[implemented_by parseMetaImpl]", "@[implemented_by parseImpl]"}
-    ),
-    "tier1/Tier1/Gpu/NumOptGpu.lean": frozenset(
-        {
-            '@[extern "lean_numopt_gpu_probe_available"]',
-            '@[extern "lean_numopt_gpu_solve_stage1"]',
-        }
     ),
 }
 J1_BANNED_TOKEN_PRE_RE = re.compile(

@@ -4,15 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
-import LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg
-import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
-import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
-import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
-import LeanQbe.T.Examples.NumOpt.Src.Checker
-import LeanQbe.T.Examples.NumOpt.Src.Solver
-import LeanQbe.T.Examples.NumOpt.Src.CscSolver
-import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
+import LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
+import LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
+import LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
+import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
+import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
 import Common.ExecJit
@@ -40,11 +40,11 @@ datasets (`leukemia`, `duke`, `colon_cancer`, `rcv1_1kx5k`, `gisette_1k`, `madel
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
-open LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
-open LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg
-open LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
-open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
-open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
+open LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
+open LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
+open LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -940,7 +940,7 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
   let (s1Img, _, _, s1Jit) ←
     loadX64ModuleProgram s1Mod "bwen_solve_and_check_bytes"
   writeCodeImageLeanFile outPath
-    "LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img"
+    "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img"
     "bwenStage1Img"
     "Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Solver"
     "--dump-stage1"
@@ -972,7 +972,7 @@ private def dumpStage1CscImgFile (outPath : String) : IO Unit := do
   let (cscImg, _, _, cscJit) ←
     loadX64ModuleProgram cscMod "bwen2_solve_and_check_bytes"
   writeCodeImageLeanFile outPath
-    "LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg"
+    "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg"
     "bwenStage1CscImg"
     "Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Sparse CSC Solver"
     "--dump-csc"

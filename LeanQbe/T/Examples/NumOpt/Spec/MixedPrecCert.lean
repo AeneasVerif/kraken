@@ -394,7 +394,8 @@ public theorem halfConjHi_sound {c c_hi rho a C : Rat} {b : Option Rat}
 /-- Interval coordinate conjugate upper bound matching `bwen_coord_conj_hi_p`
 (`bwen_checker.h:270-301`) on an interval `[v_lo, v_hi]` enclosing `X_jᵀ θ`. Evaluates only
 non-empty half-lines `z ≥ 0` and `-z ≥ 0`, taking their maximum when both are non-empty. -/
-@[expose] public def coordConjHi (P : UnifiedProb) (j : Fin P.p) (v_lo v_hi : Rat) : Option Rat :=
+@[expose] public noncomputable def coordConjHi (P : UnifiedProb) (j : Fin P.p) (v_lo v_hi : Rat) :
+    Option Rat :=
   let posNonEmpty : Bool :=
     match P.hi j with
     | none => true

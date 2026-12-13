@@ -1,0 +1,7 @@
+.cache/
+bin/
+results/
+plots/
+__pycache__/
+*.out
+*.bin

@@ -445,7 +445,8 @@ SUBSYSTEM_HUBS: tuple[str, ...] = (
     "LeanQbe.T.CoreHub",
     "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Frontend.C0.Hub", "LeanQbe.T.LeanLCNF.Hub",
     "LeanQbe.T.FastInterp.Hub", "LeanQbe.T.Examples.Hub",
-    "LeanQbe.T.Examples.Flint.Hub", "LeanQbe.T.Examples.Kissat.BaseHub",
+    "LeanQbe.T.Examples.Flint.Hub", "LeanQbe.T.Examples.NumOpt.Hub",
+    "LeanQbe.T.Examples.Kissat.BaseHub",
 )
 ROOT_LIBS: tuple[str, ...] = (
     "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0",
@@ -507,9 +508,12 @@ LEANKERNEL_AMD64_PFX: tuple[str, ...] = (
 LEANKERNEL_ARM_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.LeanKernel.Accel.JitA64.",
 )
+NUMOPT_X64_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.NumOpt.Amd64.",
+)
 X64_PFX: tuple[str, ...] = (
     "Kraken.X64", "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-    *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX,
+    *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX,
 )
 ARM_PFX: tuple[str, ...] = (
     "Kraken.AArch64", "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
@@ -536,6 +540,7 @@ X64_LEAN_RE = re.compile(
     r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Amd64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Amd64(?:/.*)?"
     r"|LeanQbe/T/Examples/LeanKernel/Accel/JitX64/.*"
+    r"|LeanQbe/T/Examples/NumOpt/Amd64/.*"
     r"|LeanQbeTest/T/[^/]*(?:X64|Amd64)[^/]*)\.lean$"
 )
 ARM64_LEAN_RE = re.compile(

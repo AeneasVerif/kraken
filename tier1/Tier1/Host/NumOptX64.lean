@@ -5,16 +5,21 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Tier1.Host
-public import LeanQbe.T.Amd64.Examples.NativeNumOptChecker
-public import LeanQbe.T.Amd64.Examples.NativeNumOptSolver
-public import LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker
+public import LeanQbe.T.Examples.NumOpt.Amd64.Checker
+public import LeanQbe.T.Examples.NumOpt.Amd64.Solver
+public import LeanQbe.T.Examples.NumOpt.Amd64.CscChecker
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0Solver
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver
 public meta import Tier1.Host
-public meta import LeanQbe.T.Amd64.Examples.NativeNumOptChecker
-public meta import LeanQbe.T.Amd64.Examples.NativeNumOptSolver
-public meta import LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.Checker
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.Solver
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.CscChecker
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.L0Solver
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver
 
-/-! Static x86-64 `@[native_realization]` shim for `bwenCheckerUnit` (`39` fns),
-`bwenVerifiedSolverUnit` (`55` fns), and `bwenCscCheckerUnit`, enabling automatic W^X JIT
-discovery in `runExec`. -/
+/-! Unified static x86-64 `@[native_realization]` shim for all 5 verified NumOpt units
+(`bwenCheckerUnit`, `bwenVerifiedSolverUnit`, `bwenCscCheckerUnit`, `bwenL0VerifiedSolverUnit`,
+and `bwenL0CardSolverUnit`), enabling automatic W^X JIT discovery in `LeanQbe.Attest.runExec`
+without importing `Tier1.Host.X64`. -/
 
 set_option autoImplicit false

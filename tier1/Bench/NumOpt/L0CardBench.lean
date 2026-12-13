@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1L0CardImg
-import LeanQbe.T.Examples.NumOpt.Src.L0CardFast
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
 import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
 import Common.ExecJit
@@ -23,7 +23,7 @@ EM spectral datasets (`Ext 1` `M=1`, `Ext 2` `q=1..Q`, `Ext 3` `M=10,20`, and `c
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
-open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1L0CardImg
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -444,7 +444,7 @@ private def dumpStage1L0CardImg (outPath : String) : IO Unit := do
   | .error e => throw (IO.userError s!"compileX64ModuleImage failed: {e}")
   | .ok img =>
     writeCodeImageLeanFile outPath
-      "LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1L0CardImg"
+      "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg"
       "bwenStage1L0CardImg"
       "Pre-Compiled x86-64 `CodeImage` for Stage-1 Fast L0-Card Solver"
       "--dump-stage1-l0card"

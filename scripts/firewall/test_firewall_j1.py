@@ -1245,9 +1245,11 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             "Kraken/RISCV/MlImp.lean": "module\n@[\n  implemented_by evil\n] def pwn : Nat := 0\n",
             "LeanQbe/T/R104Ext.lean": 'module\n@[extern "evil_c"] opaque pwn : Nat\n',
             "LeanQbe/T/R104Imp.lean": "module\n@[implemented_by evil] def pwn : Nat := 0\n",
-            # Allowlisted files must STILL reject unauthorized attributes!
+            # Allowlisted files must STILL reject unauthorized attributes (and retired GPU FFI is rejected)!
             "Kraken/RISCV/Parser/Elab.lean": "module\n@[implemented_by evilImpl] opaque p : Nat\n",
-            "tier1/Tier1/Gpu/NumOptGpu.lean": 'module\n@[extern "evil_gpu_sym"] opaque p : Nat\n',
+            "tier1/Tier1/Gpu/NumOptGpu.lean": (
+                'module\n@[extern "lean_numopt_gpu_probe_available"] opaque p : Nat\n'
+            ),
             "LeanQbe/T/FastInterp/ByteArrayLE.lean": 'module\n@[extern "evil_c"] opaque p : Nat\n',
         }
         with tempfile.TemporaryDirectory() as td:
@@ -1258,7 +1260,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 self.assertRegex(src.encode("utf-8"), rjt._BANNED_PRE_BYTES_RE, rel)
                 self.assertIn(rel, j1_files, rel)
 
-        # Positive controls: allowlisted polyfill/FFI/parser/GPU attrs stay clean.
+        # Positive controls: allowlisted polyfill/FFI/parser attrs stay clean.
         r104_ok = {
             "LeanQbe/T/FastInterp/ByteArrayLE.lean": (
                 'module\n@[expose, extern c inline "({ uint32_t v = 0; v; })"]\n'
@@ -1271,10 +1273,6 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             "Kraken/RISCV/Parser/Elab.lean": (
                 "module\n@[implemented_by parseMetaImpl]\nopaque m : Nat\n"
                 "@[implemented_by parseImpl]\nopaque p : Nat\n"
-            ),
-            "tier1/Tier1/Gpu/NumOptGpu.lean": (
-                'module\n@[extern "lean_numopt_gpu_probe_available"]\nopaque a : IO Bool\n'
-                '@[extern "lean_numopt_gpu_solve_stage1"]\nopaque b : IO Unit\n'
             ),
         }
         with tempfile.TemporaryDirectory() as td:
