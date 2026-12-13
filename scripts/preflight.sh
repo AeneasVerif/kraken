@@ -709,8 +709,18 @@ launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
   timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
 launch_step "2b" "" \
   timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
-launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \
-  timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
+step_3_lean_hygiene() {
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene --base "$BASE" --root "$ROOT"
+  else
+    timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene --root "$ROOT"
+  fi
+}
+
+STEP_3_HDR="== preflight: 3. changed .lean hygiene "
+STEP_3_HDR+="(tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, "
+STEP_3_HDR+="@[expose], P0-5, legacy ratchet) =="
+launch_step "3" "$STEP_3_HDR" step_3_lean_hygiene
 launch_step "3b" "== preflight: 3b. P0-1 TCB diff guard (unsafe) & C0 per-function Spec/Proofs guards (<1s) ==" \
   timeout 30 python3 -B scripts/lean_imports.py preflight-tcb-c0 "$BASE" "$ROOT"
 

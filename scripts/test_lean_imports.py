@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""Unit tests for `scripts/lean_imports.py` C191 `preflight-hygiene` legacy proof ratchets."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _common import git_ok  # noqa: E402
+import lean_imports as li  # noqa: E402
+
+_FAST_GIT_ENV: dict[str, str] = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+
+
+class _RatchetGitRepo:
+    """Reusable temporary git repo for fast `run_preflight_lean_hygiene` tests."""
+
+    def __init__(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.root = Path(self._td.name)
+        git_ok(self.root, "init", "-q")
+        (self.root / "README.md").write_text("ok\n", encoding="utf-8")
+        git_ok(self.root, "add", "README.md")
+        git_ok(self.root, "commit", "-m", "init")
+        self._init_sha = git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+    def close(self) -> None:
+        self._td.cleanup()
+
+    def setup_base(self, base_files: dict[str, str]) -> str:
+        git_ok(self.root, "reset", "-q", "--hard", self._init_sha)
+        git_ok(self.root, "clean", "-qfd")
+        if not base_files:
+            return self._init_sha
+        for rel, body in base_files.items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        git_ok(self.root, "add", "-A")
+        git_ok(self.root, "commit", "-m", "base")
+        return git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+    def apply_head(
+        self,
+        head_files: dict[str, str],
+        *,
+        delete_files: tuple[str, ...] = (),
+        rename_files: tuple[tuple[str, str], ...] = (),
+        untracked_files: dict[str, str] | None = None,
+        commit: bool = True,
+    ) -> str:
+        for old_rel, new_rel in rename_files:
+            dst = self.root / new_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            git_ok(self.root, "mv", old_rel, new_rel)
+        for rel, body in head_files.items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        for rel in delete_files:
+            p = self.root / rel
+            if p.exists():
+                p.unlink()
+        if commit and (head_files or delete_files or rename_files):
+            git_ok(self.root, "add", "-A")
+            git_ok(self.root, "commit", "-m", "head")
+        for rel, body in (untracked_files or {}).items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        return git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+
+class TestLegacyProofRatchetScanner(unittest.TestCase):
+    """Covers pure single-file scanning across all 5 ratchet categories and allowlists."""
+
+    def test_cat1_pure_math_ac_rfl_allowed_and_sep_ac_counted(self) -> None:
+        pure_math = (
+            "module\n"
+            "theorem nat_comm (a b c : Nat) : a + (b + c) = (c + a) + b := by\n"
+            "  ac_rfl\n"
+            "theorem bv_xor (x y : BitVec 64) : x ^^^ y = y ^^^ x := by ac_rfl\n"
+            "theorem cast_non_ac (P Q : Prop) (h : P) (heq : P = Q) : Q :=\n"
+            "  sep_cast h (by exact heq)\n"
+        )
+        counts_pure = li.count_legacy_proof_ratchet("LeanQbe/T/DomainMath.lean", pure_math)
+        self.assertEqual(counts_pure["legacy-sep-ac"], 0)
+
+        legacy_sep = (
+            "module\n"
+            "theorem t1 : True := by sep_ac\n"
+            "theorem t2 : True := by sep_cast_ac\n"
+            "theorem t3 : True := by sep_cast h1; ac_rfl\n"
+            "theorem t4 : True := sep_cast h2 (by ac_rfl)\n"
+        )
+        counts_leg = li.count_legacy_proof_ratchet("LeanQbe/T/DomainSep.lean", legacy_sep)
+        self.assertEqual(counts_leg["legacy-sep-ac"], 4)
+
+    def test_cat2_legacy_wp_stepper_tokens(self) -> None:
+        src = (
+            "module\n"
+            "theorem wp1 : True := by\n"
+            "  t_wp_unfold\n"
+            "  c0_hstraight\n"
+            "def unrelated_ident := my_t_wp_unfold_helper + foo.c0_hstraight\n"
+        )
+        counts = li.count_legacy_proof_ratchet("LeanQbe/T/DomainWp.lean", src)
+        self.assertEqual(counts["legacy-wp-stepper"], 2)
+
+    def test_cat3_heartbeats_recdepth_thresholds_underscores_and_escape_hatch(self) -> None:
+        allowed_src = (
+            "module\n"
+            "set_option maxHeartbeats 400000\n"
+            "set_option maxHeartbeats 799_999\n"
+            "set_option maxRecDepth 99_999\n"
+            "-- preflight: allow-maxhb: deep mutual structural induction over 64 cases\n"
+            "set_option maxHeartbeats 1_600_000\n"
+            "set_option maxRecDepth 200000 -- preflight: allow-maxhb: deeply nested AST\n"
+        )
+        self.assertEqual(
+            li.count_legacy_proof_ratchet("LeanQbe/T/BudgetsOk.lean", allowed_src)[
+                "high-heartbeats-recdepth"
+            ],
+            0,
+        )
+
+        rejected_src = (
+            "module\n"
+            "set_option maxHeartbeats 800000\n"
+            "set_option maxHeartbeats 800_000 in\n"
+            "set_option maxRecDepth 100000\n"
+            "-- preflight: allow-maxhb:   \n"
+            "set_option maxHeartbeats 900_000\n"
+            "set_option maxRecDepth 120_000 -- preflight: allow-maxhb:\n"
+        )
+        self.assertEqual(
+            li.count_legacy_proof_ratchet("LeanQbe/T/BudgetsBad.lean", rejected_src)[
+                "high-heartbeats-recdepth"
+            ],
+            5,
+        )
+
+    def test_cat4_peel_macros_and_allowlisted_tactic_and_test_modules(self) -> None:
+        peel_src = (
+            "module\n"
+            'macro "peel_loop" : tactic => `(tactic| trivial)\n'
+            'local macro "peel_step " x:ident : tactic => `(tactic| trivial)\n'
+            'scoped macro "peel_grp" : tactic => `(tactic| trivial)\n'
+            'elab "peel_custom" : tactic => pure ()\n'
+        )
+        self.assertEqual(
+            li.count_legacy_proof_ratchet("LeanQbe/T/DomainPeel.lean", peel_src)[
+                "ad-hoc-peel-macro"
+            ],
+            4,
+        )
+
+        giant_body = "first " + " | (simp only [Nat.add_zero, Nat.zero_add]; done)" * 14
+        everything_src = (
+            peel_src
+            + "set_option maxHeartbeats 1200000\n"
+            + f'macro "big_tac" : tactic => `(tactic| ({giant_body}))\n'
+            + "theorem u : True := by sep_ac; t_wp_unfold; c0_hstraight\n"
+        )
+        allowlisted_paths = (
+            "LeanQbe/T/Logic/PeelTactics.lean",
+            "LeanQbe/T/Logic/FrameCalc.lean",
+            "LeanQbe/T/Logic/FrameCalc/C0StepperTactics.lean",
+            "LeanQbe/T/Logic/FrameCalcExt/SimpRecipeTactics.lean",
+            "LeanQbe/T/Logic/C0StepRules.lean",
+            "LeanQbe/T/Logic/C0StepAttr.lean",
+            "LeanQbe/T/Logic/Rep/FrameCalcTactics.lean",
+            "Kraken/SeparationTactics.lean",
+            "LeanQbeTest/T/FrameCalc/ToyTest.lean",
+            "LeanQbeTest/T/FrameCalc/Bedrock2/Swap.lean",
+            "LeanQbeTest/T/FrameCalcWnfTest.lean",
+        )
+        for rel in allowlisted_paths:
+            with self.subTest(rel=rel):
+                self.assertTrue(li.is_legacy_ratchet_allowlisted_path(rel))
+                counts = li.count_legacy_proof_ratchet(rel, everything_src)
+                self.assertEqual(sum(counts.values()), 0, counts)
+
+    def test_cat5_giant_tactic_macro_vs_small_alias_and_non_tactic_macro(self) -> None:
+        small_tactic = (
+            "module\n"
+            'local macro "tiny_step" : tactic =>\n'
+            "  `(tactic| (dsimp only [Nat.add_zero] at *; omega))\n"
+        )
+        non_tactic_giant = (
+            "module\n"
+            'macro "big_term" : term => `('
+            + " + ".join(f"Nat.succ {i}" for i in range(70))
+            + ")\n"
+        )
+        self.assertGreaterEqual(len(non_tactic_giant), 650)
+        self.assertEqual(
+            li.count_legacy_proof_ratchet("LeanQbe/T/SmallTac.lean", small_tactic)[
+                "giant-tactic-macro-quotation"
+            ],
+            0,
+        )
+        self.assertEqual(
+            li.count_legacy_proof_ratchet("LeanQbe/T/BigTerm.lean", non_tactic_giant)[
+                "giant-tactic-macro-quotation"
+            ],
+            0,
+        )
+
+        clauses = "\n  | ".join(
+            f"(repeat' split <;> simp only [List.getD_cons_zero, Nat.add_zero] at *; omega)"
+            for _ in range(9)
+        )
+        giant_tactic = (
+            "module\n"
+            'scoped macro "giant_wp_close"\n'
+            "    h:ident : tactic => `(tactic| (\n"
+            f"  first\n  | {clauses}))\n"
+            "theorem after_macro : True := trivial\n"
+        )
+        hits = li.scan_legacy_proof_ratchet_file("LeanQbe/T/GiantTac.lean", giant_tactic)
+        self.assertEqual(len(hits["giant-tactic-macro-quotation"]), 1)
+        lineno, snip = hits["giant-tactic-macro-quotation"][0]
+        self.assertEqual(lineno, 2)
+        self.assertIn("chars)", snip)
+
+    def test_comments_docstrings_and_string_literals_ignored(self) -> None:
+        giant_pad = "simp only [Nat.add_zero]; " * 30
+        commented = (
+            "module\n"
+            "-- t_wp_unfold\n"
+            "-- c0_hstraight\n"
+            "-- sep_ac\n"
+            "-- sep_cast h; ac_rfl\n"
+            "-- set_option maxHeartbeats 1600000\n"
+            '-- local macro "peel_fake" : tactic => `(tactic| trivial)\n'
+            "/- sep_ac\n"
+            "   sep_cast_ac\n"
+            "   set_option maxRecDepth 500000\n"
+            '   macro "peel_blk" : tactic => `(tactic| ' + giant_pad + ")\n"
+            "-/\n"
+            'def s : String := "t_wp_unfold c0_hstraight sep_ac sep_cast ac_rfl"\n'
+            'local macro "short_with_big_comment" : tactic =>\n'
+            "  /- " + ("comment padding " * 60) + " -/\n"
+            "  `(tactic| trivial)\n"
+        )
+        counts = li.count_legacy_proof_ratchet("LeanQbe/T/CleanComments.lean", commented)
+        self.assertEqual(sum(counts.values()), 0, counts)
+
+
+class TestLegacyProofRatchetGitNetDelta(unittest.TestCase):
+    """Covers git `net_delta <= 0` semantics across moves, coalescing, renames, and CLI."""
+
+    _repo: _RatchetGitRepo
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        p = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        p.start()
+        cls.addClassCleanup(p.stop)
+        cls._repo = _RatchetGitRepo()
+        cls.addClassCleanup(cls._repo.close)
+
+    def test_rejects_net_positive_each_category_with_self_teaching_hints(self) -> None:
+        giant_rhs = "first\n" + "".join(
+            "  | (simp only [Nat.add_zero, Nat.zero_add]; done)\n" for _ in range(14)
+        )
+        cases = [
+            (
+                "legacy-sep-ac",
+                "module\ntheorem t : True := by sep_cast h; ac_rfl\n",
+                "fperm",
+            ),
+            (
+                "legacy-wp-stepper",
+                "module\ntheorem t : True := by t_wp_unfold\n",
+                "sym => fsteps",
+            ),
+            (
+                "high-heartbeats-recdepth",
+                "module\nset_option maxHeartbeats 800_000\n",
+                "allow-maxhb:",
+            ),
+            (
+                "ad-hoc-peel-macro",
+                'module\nlocal macro "peel_loop" : tactic => `(tactic| trivial)\n',
+                "LeanQbe.T.Logic.PeelTactics",
+            ),
+            (
+                "giant-tactic-macro-quotation",
+                f'module\nlocal macro "big_q" : tactic => `(tactic| ({giant_rhs}))\n',
+                "fc_simp_set!",
+            ),
+        ]
+        for cat, body, expected_hint_substr in cases:
+            with self.subTest(cat=cat):
+                base_sha = self._repo.setup_base({})
+                self._repo.apply_head({"LeanQbe/T/Added.lean": body})
+                _, errs = li.run_preflight_lean_hygiene(self._repo.root, base_sha)
+                joined = "\n".join(errs)
+                self.assertIn(f"[{cat}]", joined)
+                self.assertIn("net_delta=+1", joined)
+                self.assertIn(expected_hint_substr, joined)
+
+    def test_coalesce_deleted_files_rename_and_net_reduction_pass(self) -> None:
+        giant_rhs = "first\n" + "".join(
+            "  | (simp only [Nat.add_zero, Nat.zero_add]; done)\n" for _ in range(14)
+        )
+        shard1 = (
+            "module\n"
+            "set_option maxHeartbeats 900_000\n"
+            "theorem s1 : True := by sep_ac\n"
+        )
+        shard2 = (
+            "module\n"
+            'local macro "peel_shard" : tactic => `(tactic| trivial)\n'
+            "theorem s2 : True := by t_wp_unfold; c0_hstraight\n"
+        )
+        shard3 = f'module\nmacro "big_m" : tactic => `(tactic| ({giant_rhs}))\n'
+
+        # 1. 3 -> 1 micro-module coalescing (D + A) with exact net_delta == 0 passes.
+        base_sha = self._repo.setup_base(
+            {
+                "LeanQbe/T/Micro1.lean": shard1,
+                "LeanQbe/T/Micro2.lean": shard2,
+                "LeanQbe/T/Micro3.lean": shard3,
+            }
+        )
+        coalesced = (
+            "module\n"
+            "set_option maxHeartbeats 900_000\n"
+            'local macro "peel_shard" : tactic => `(tactic| trivial)\n'
+            f'macro "big_m" : tactic => `(tactic| ({giant_rhs}))\n'
+            "theorem s1 : True := by sep_ac\n"
+            "theorem s2 : True := by t_wp_unfold; c0_hstraight\n"
+        )
+        self._repo.apply_head(
+            {"LeanQbe/T/Coalesced.lean": coalesced},
+            delete_files=(
+                "LeanQbe/T/Micro1.lean",
+                "LeanQbe/T/Micro2.lean",
+                "LeanQbe/T/Micro3.lean",
+            ),
+        )
+        _, errs_zero = li.run_preflight_lean_hygiene(self._repo.root, base_sha)
+        self.assertEqual(errs_zero, [])
+
+        # 2. Git rename (`R`) + net reduction (`net_delta < 0`) passes.
+        base_sha2 = git_ok(self._repo.root, "rev-parse", "HEAD").stdout.strip()
+        reduced = (
+            "module\n"
+            "theorem s1 : True := trivial\n"
+            "theorem s2 : True := by t_wp_unfold\n"
+        )
+        self._repo.apply_head(
+            {"LeanQbe/T/RenamedCoalesced.lean": reduced},
+            rename_files=(("LeanQbe/T/Coalesced.lean", "LeanQbe/T/RenamedCoalesced.lean"),),
+        )
+        _, errs_neg = li.run_preflight_lean_hygiene(self._repo.root, base_sha2)
+        self.assertEqual(errs_neg, [])
+
+        # 3. Unstaged working-tree move (`rm` + untracked file) with net_delta == 0 passes,
+        #    while adding one extra occurrence in untracked file fails with net_delta == +1.
+        base_sha3 = git_ok(self._repo.root, "rev-parse", "HEAD").stdout.strip()
+        (self._repo.root / "LeanQbe/T/RenamedCoalesced.lean").unlink()
+        untracked_p = self._repo.root / "LeanQbe/T/UntrackedMoved.lean"
+        untracked_p.write_text(reduced, encoding="utf-8")
+        _, errs_untr_ok = li.run_preflight_lean_hygiene(self._repo.root, base_sha3)
+        self.assertEqual(errs_untr_ok, [])
+
+        untracked_p.write_text(
+            reduced + "theorem extra_bad : True := by c0_hstraight\n", encoding="utf-8"
+        )
+        _, errs_untr_bad = li.run_preflight_lean_hygiene(self._repo.root, base_sha3)
+        self.assertEqual(len(errs_untr_bad), 1)
+        self.assertIn("UntrackedMoved.lean:", errs_untr_bad[0])
+        self.assertIn("[legacy-wp-stepper]", errs_untr_bad[0])
+        self.assertIn("net_delta=+1", errs_untr_bad[0])
+
+    def test_cli_base_and_head_flags_and_50_file_coalesce_speed(self) -> None:
+        base_files = {
+            f"LeanQbe/T/Shard{i:02d}.lean": (
+                "module\n"
+                "set_option maxHeartbeats 400000\n"
+                f"theorem thm_{i} (a b : Nat) : a + b = b + a := by ac_rfl\n"
+                + ("theorem leg : True := by sep_ac\n" if i < 25 else "")
+            )
+            for i in range(45)
+        }
+        base_sha = self._repo.setup_base(base_files)
+        head_files = {
+            f"LeanQbe/T/Merged{j:02d}.lean": (
+                "module\n"
+                "set_option maxHeartbeats 400000\n"
+                + "".join("theorem leg : True := by sep_ac\n" for _ in range(5))
+            )
+            for j in range(5)
+        }
+        head_sha = self._repo.apply_head(
+            head_files,
+            delete_files=tuple(f"LeanQbe/T/Shard{i:02d}.lean" for i in range(45)),
+        )
+
+        # Warm and time 50-file (`45 D + 5 A`) coalescing diff (< 100 ms budget).
+        li.check_legacy_proof_ratchet(self._repo.root, base_sha)
+        t0 = time.perf_counter()
+        errs = li.check_legacy_proof_ratchet(self._repo.root, base_sha)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertEqual(errs, [])
+        self.assertLess(elapsed_ms, 100.0, f"50-file ratchet took {elapsed_ms:.2f} ms")
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            rc = li._cli_main(
+                [
+                    "preflight-hygiene",
+                    "--base",
+                    base_sha,
+                    "--head",
+                    head_sha,
+                    "--root",
+                    str(self._repo.root),
+                ]
+            )
+        self.assertEqual(rc, 0, err_buf.getvalue())
+        self.assertIn("OK", out_buf.getvalue())
+
+    def test_real_coalescing_merges_c186_to_c189_have_zero_false_positives(self) -> None:
+        merges = (
+            ("C186", "d9790c1ae"),
+            ("C187", "4af23c950"),
+            ("C188", "8eeb41d0e"),
+            ("C189", "6df37b416"),
+        )
+        for label, sha in merges:
+            if li.run_git(REPO_ROOT, "rev-parse", "--verify", f"{sha}^{{commit}}").returncode != 0:
+                continue
+            with self.subTest(merge=label, sha=sha):
+                errs = li.check_legacy_proof_ratchet(REPO_ROOT, f"{sha}~1", head_ref=sha)
+                self.assertEqual(errs, [], f"{label} ({sha}) unexpected errors: {errs}")
+
+
+if __name__ == "__main__":
+    unittest.main()
