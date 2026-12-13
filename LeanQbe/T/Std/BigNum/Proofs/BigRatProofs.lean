@@ -13,7 +13,9 @@ public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatOps
 public import LeanQbe.T.Std.BigNum.Proofs.QDeltaOps
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 
@@ -40,6 +42,7 @@ open LeanQbe.T
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigInt
 open LeanQbe.T.Std.BigNum.Src.BigRat
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Segment Certificate & Closed `ModuleOk` for `bigNumMod` -/
 
@@ -328,7 +331,9 @@ theorem nv_bigNum_nonvacuous :
   have hm0' : (cell64 pool p0 ⋆ cell64 (pool + 8#64) p1 ⋆ cell64 (pool + 16#64) p2 ⋆
       cell64 (pool + 24#64) p3 ⋆ cell64 (pool + 32#64) p4 ⋆
       array64 buf ((xs.drop 5).take 3) ⋆ BigRat.Slot out) m0 := by
-    have h1 := sep_mono_r hslot harr
+    have h1 : (array64 pool [p0, p1, p2, p3, p4] ⋆
+        array64 (pool + BitVec.ofNat 64 (8 * 5)) ((xs.drop 5).take 3) ⋆
+        BigRat.Slot out) m0 := by sep_frame harr using [hslot]
     dsimp only [array64] at h1; simp only [sep_emp] at h1
     have hbuf : pool + BitVec.ofNat 64 (8 * 5) = buf := by decide
     have ha1 : pool + 8 = pool + 8#64 := rfl
@@ -336,7 +341,7 @@ theorem nv_bigNum_nonvacuous :
     have ha3 : pool + 16#64 + 8 = pool + 24#64 := by decide
     have ha4 : pool + 24#64 + 8 = pool + 32#64 := by decide
     rw [hbuf, ha1, ha2, ha3, ha4] at h1
-    simpa [sep_assoc] using h1
+    fperm h1
   refine bi_pool_init_wp bigNumEnv (pool, buf, 3#64, 1#64, ()) m0 _ _
     ⟨p0, p1, p2, p3, p4, (xs.drop 5).take 3, BigRat.Slot out,
       by rw [h3]; rfl, by rw [h3]; decide, hm0',

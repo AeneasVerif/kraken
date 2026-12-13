@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.C0Grind
 import Kraken.Separation
+meta import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Pure BitVec, Inline-Encoding, `biLimbs`, Pool & Array Lemmas (`Proofs/BigIntMath.lean`)
@@ -117,7 +118,7 @@ theorem encodeInline_eq_shl_or {z : Int} (h : isInlineInt z) :
     conv => lhs; rw [hz]
     rw [encodeInline_of_neg (by omega) (by unfold isInlineInt at h; omega)]
     conv => rhs; rw [hz, BitVec.ofInt_neg, BitVec.ofInt_natCast]
-    rw [show (0#64 - BitVec.ofNat 64 z.natAbs) = -BitVec.ofNat 64 z.natAbs by bv_omega]
+    rw [BitVec.zero_sub]
 
 theorem encodeInline_shr63 {z : Int} (h : isInlineInt z) :
     encodeInline z >>> 63#64 = if z < 0 then 1#64 else 0#64 := by
@@ -594,7 +595,8 @@ theorem array64_split4 (a : BitVec 64) (xs : List (BitVec 64)) (k1 k2 k3 : Nat)
   have hk3 : k3 ≤ (xs.drop (k1 + k2)).length := by simp; omega
   rw [array64_split2 (a + BitVec.ofNat 64 (8 * (k1 + k2))) (xs.drop (k1 + k2)) k3 hk3,
     ptr_add_nat_bn, List.drop_drop,
-    show 8 * (k1 + k2) + 8 * k3 = 8 * (k1 + k2 + k3) by omega, ← sep_assoc]
+    show 8 * (k1 + k2) + 8 * k3 = 8 * (k1 + k2 + k3) by omega]
+  sep_perm
 
 theorem array64_join4 (a : BitVec 64) (s1 s2 s3 s4 : List (BitVec 64)) (k1 k2 k3 : Nat)
     (h1 : s1.length = k1) (h2 : s2.length = k2) (h3 : s3.length = k3) :
@@ -627,7 +629,7 @@ theorem array64_split6 (a : BitVec 64) (xs : List (BitVec 64)) (k1 k2 k3 k4 k5 :
     show 8 * (k1 + k2 + k3) + 8 * k4 = 8 * (k1 + k2 + k3 + k4) by omega,
     show 8 * (k1 + k2 + k3) + 8 * (k4 + k5) = 8 * (k1 + k2 + k3 + k4 + k5) by omega,
     show k1 + k2 + k3 + (k4 + k5) = k1 + k2 + k3 + k4 + k5 by omega]
-  simp only [← sep_assoc]
+  sep_perm
 
 theorem array64_join6 (a : BitVec 64) (s1 s2 s3 s4 s5 s6 : List (BitVec 64))
     (k1 k2 k3 k4 k5 : Nat)

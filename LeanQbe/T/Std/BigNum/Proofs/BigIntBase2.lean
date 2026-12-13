@@ -15,11 +15,12 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.Rep.FrameCalcTactics
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.LimbGrind
 import Kraken.Separation
-meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proofs for Comparison & Negation (`Proofs/BigIntBase2.lean`)
@@ -47,7 +48,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigInt
-open LeanQbe.T.Rep
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
 
 /-! ## Private Pure Helpers (shared `bv64_*` imported from `BigIntBase`) -/
@@ -329,213 +329,228 @@ theorem bi_cmp_wp (Γ : Env) (hMag : Γ.Has "bi_cmp_pool_mag" biCmpPoolMagSpec) 
     ∀ xs m Q X, biCmpSpec xs m Q X → Func.wp Γ bi_cmp.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hdenA, hdenB, hm, hQ⟩
   have hwf1 := hwf.1; have hwf2 := hwf.2.1
-  unfold Func.wp bi_cmp bi_cmp_body
-  wp_unfold
-  constructor
-  · intro hab
-    have hzeq : za = zb := BigInt.Denotes.eq_unique hdenA (by rwa [← hab] at hdenB)
-    subst hzeq; simpa [cmpInt64] using hQ
-  · intro habNe
-    refine wp_join_group (ts := []) (fun _ m' => m' = m ∧
-        ¬ ((a &&& 1#64) ≠ 0#64 ∧ (b &&& 1#64) ≠ 0#64)) ?_ ?_
-    · rintro _ ⟨⟩ m1 ⟨hm1, hNotBoth⟩
-      subst m1
-      dsimp only [Blocks.get_here]
-      unfold BiPool.At BiPool.LimbsAt at hm
-      have hm0 : (cell64 pool st.limbsPtr ⋆ array64 st.limbsPtr st.limbs ⋆
-          (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-           cell64 (pool + 24#64) st.scratchPtr ⋆
-           cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-           array64 st.scratchPtr st.scratch ⋆ R)) m := by
-        sep_perm_rep hm
-      clear hm
-      generalize hRcmp : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-        cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-        cell64 (pool + 24#64) st.scratchPtr ⋆
-        cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-        array64 st.scratchPtr st.scratch ⋆ R) = Rcmp at hm0
-      clear hRcmp
-      sym =>
-        fsteps
-        · ftactic =>
-              have haOdd : (a &&& 1#64) ≠ 0#64 := by c0_grind
-              have hbEv : (b &&& 1#64) = 0#64 := by
-                by_cases h : (b &&& 1#64) = 0#64
-                · exact h
-                · exact absurd ⟨haOdd, h⟩ hNotBoth
-              have hiA : isInlineInt za := (BigInt.Denotes.inline_iff hdenA).mp haOdd
-              obtain ⟨hboundB, hniB, _, _, _, _, _, _, _, _, _, _, _, _, _, _h1B, _,
-                hnegB, hnnB, _⟩ := pool_hdr_info hwf1 hwf2 hdenB hbEv
-              sym =>
-                fsteps
-                · ftactic =>
-                    have hzbNeg := hnegB (by assumption)
-                    unfold isInlineInt at hiA hniB
-                    change Q (1#64, ()) m
-                    rwa [cmpInt64_eq_pos1 (by omega)] at hQ
-                · ftactic =>
-                    have hzbNn := hnnB (by assumption)
-                    unfold isInlineInt at hiA hniB
-                    change Q (-1#64, ()) m
-                    rwa [cmpInt64_eq_neg1 (by omega)] at hQ
-        · ftactic =>
-              have haEv : (a &&& 1#64) = 0#64 := by c0_grind
-              have hbOdd : (b &&& 1#64) ≠ 0#64 := by c0_grind
-              have hiB : isInlineInt zb := (BigInt.Denotes.inline_iff hdenB).mp hbOdd
-              obtain ⟨hboundA, hniA, _, _, _, _, _, _, _, _, _, _, _, _, _, _h1A, _,
-                hnegA, hnnA, _⟩ := pool_hdr_info hwf1 hwf2 hdenA haEv
-              sym =>
-                fsteps
-                · ftactic =>
-                    have hzaNeg := hnegA (by assumption)
-                    unfold isInlineInt at hiB hniA
-                    change Q (-1#64, ()) m
-                    rwa [cmpInt64_eq_neg1 (by omega)] at hQ
-                · ftactic =>
-                    have hzaNn := hnnA (by assumption)
-                    unfold isInlineInt at hiB hniA
-                    change Q (1#64, ()) m
-                    rwa [cmpInt64_eq_pos1 (by omega)] at hQ
-        · ftactic =>
-              have haEv : (a &&& 1#64) = 0#64 := by c0_grind
-              have hbEv : (b &&& 1#64) = 0#64 := by c0_grind
-              obtain ⟨hboundA, hniA, _, hlenA, _, _, _, _, hidxTNA, _, hgetA, hdecSgnA, _,
-                hvalA, _, _h1A, hNaTN, hnegA, hnnA, _⟩ := pool_hdr_info hwf1 hwf2 hdenA haEv
-              obtain ⟨hboundB, hniB, _, hlenB, _, _, _, _, hidxTNB, _, hgetB, hdecSgnB, _,
-                hvalB, _, _h1B, hNbTN, _, _, _⟩ := pool_hdr_info hwf1 hwf2 hdenB hbEv
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hSgnNe : (st.limbs[poolHdrIdx a]'hboundA &&& 1#64) ≠
-                        (st.limbs[poolHdrIdx b]'hboundB &&& 1#64) := by assumption
-                    rw [hgetA, hgetB, hdecSgnA, hdecSgnB] at hSgnNe
-                    sym =>
-                      fsteps
-                      · ftactic =>
-                          have hzaNeg := hnegA (by assumption)
-                          have hzbNn : ¬ zb < 0 := fun h => by
-                            simp only [hzaNeg, h, ↓reduceIte] at hSgnNe; exact hSgnNe trivial
-                          change Q (-1#64, ()) m; rwa [cmpInt64_eq_neg1 (by omega)] at hQ
-                      · ftactic =>
-                          have hzaNn := hnnA (by assumption)
-                          have hzbNeg : zb < 0 := by
-                            by_cases h : zb < 0
-                            · exact h
-                            · simp only [hzaNn, h, ↓reduceIte] at hSgnNe
-                              exact absurd trivial hSgnNe
-                          change Q (1#64, ()) m; rwa [cmpInt64_eq_pos1 (by omega)] at hQ
-                · ftactic =>
-                    have hSgnEq : (st.limbs[poolHdrIdx a]'hboundA &&& 1#64) =
-                        (st.limbs[poolHdrIdx b]'hboundB &&& 1#64) := by assumption
-                    rw [hgetA, hgetB, hdecSgnA, hdecSgnB] at hSgnEq
-                    have hSameSgn : (za < 0) ↔ (zb < 0) := by
-                      by_cases ha : za < 0 <;> by_cases hb : zb < 0 <;>
-                        simp only [ha, hb, ↓reduceIte] at hSgnEq
-                      · exact ⟨fun _ => hb, fun _ => ha⟩
-                      · exact absurd hSgnEq (by decide)
-                      · exact absurd hSgnEq (by decide)
-                      · exact ⟨fun h => absurd h ha, fun h => absurd h hb⟩
-                    refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧
-                        mv.1 = cmpResult64 za.natAbs zb.natAbs) ?_ ?_
-                    · rintro _ ⟨mc, ⟨⟩⟩ m1 ⟨hm1, rfl⟩
-                      subst m1
-                      dsimp only [Blocks.get_here]; wp_unfold; constructor
-                      · intro ha1
-                        have hzaNeg := hnegA ha1
-                        have hcmp := cmpInt64_of_same_sign hSameSgn
-                        simp only [hzaNeg, ↓reduceIte] at hcmp
-                        change Q (0#64 - cmpResult64 za.natAbs zb.natAbs, ()) m
-                        rw [← hcmp]; exact hQ
-                      · intro ha0
-                        have hzaNn := hnnA ha0
-                        have hcmp := cmpInt64_of_same_sign hSameSgn
-                        simp only [hzaNn, ↓reduceIte] at hcmp
-                        rw [← hcmp]; exact hQ
-                    · intro J_out hJ_out
-                      have hsh : ∀ (x : BitVec 64), x.toNat / 2 ^ 1 = (x >>> (1 : Nat)).toNat :=
-                        fun x => by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                      sym =>
-                        fsteps
-                        · ftactic =>
-                            have hlt' : (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 <
-                                (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 := by assumption
-                            rw [hsh, hsh, hNaTN, hNbTN] at hlt'
-                            have hmagLt := promoted_mag_lt_of_limbs_lt hdenA hdenB hniA
-                              hniB hlt'
-                            refine ⟨rfl, ?_⟩
-                            change -1#64 = cmpResult64 za.natAbs zb.natAbs
-                            unfold cmpResult64; simp only [hmagLt, ↓reduceIte]
-                        · ftactic =>
-                            have hgt' : (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 <
-                                (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 := by assumption
-                            rw [hsh, hsh, hNaTN, hNbTN] at hgt'
-                            have hmagGt := promoted_mag_lt_of_limbs_lt hdenB hdenA hniB
-                              hniA hgt'
-                            refine ⟨rfl, ?_⟩
-                            change 1#64 = cmpResult64 za.natAbs zb.natAbs
-                            unfold cmpResult64
-                            have hnot : ¬ za.natAbs < zb.natAbs := by omega
-                            simp only [hnot, hmagGt, ↓reduceIte]
-                        · ftactic =>
-                            have h1 : ¬ (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 <
-                                (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 := by assumption
-                            have h2 : ¬ (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 <
-                                (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 := by assumption
-                            rw [hsh, hsh, hNaTN, hNbTN] at h1 h2
-                            have hLenEq : biLimbs za = biLimbs zb := by omega
-                            refine wp_call_spec hMag ?_
-                            dsimp only [vals, Arg.val]
-                            have hoffA : (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat =
-                                ((a >>> (1 : Nat)).toNat - 1) + 1 := by
-                              rw [BitVec.toNat_add, hidxTNA, show (1#64).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
-                            have hoffB : (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat =
-                                ((b >>> (1 : Nat)).toNat - 1) + 1 := by
-                              rw [BitVec.toNat_add, hidxTNB, show (1#64).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
-                            refine ⟨st.limbs, cell64 pool st.limbsPtr ⋆ Rcmp, hwf2,
-                              by change (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat +
-                                    (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat ≤
-                                    st.limbs.length
-                                 rw [hoffA, hNaTN]; omega,
-                              by change (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat +
-                                    (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat ≤
-                                    st.limbs.length
-                                 rw [hoffB, hNaTN, hLenEq]; omega,
-                              by sep_perm_rep hm0, ?_⟩
-                            dsimp only [wp]; apply hJ
-                            dsimp only [Blocks.get_here, wp, vals, Arg.val]
-                            apply hJ_out
-                            refine ⟨rfl, ?_⟩
-                            change cmpResult64
-                              (limbsVal ((st.limbs.drop (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat)
-                                |>.take (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat))
-                              (limbsVal ((st.limbs.drop (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat)
-                                |>.take (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat)) =
-                              cmpResult64 za.natAbs zb.natAbs
-                            rw [hoffA, hoffB, hNaTN, hvalA, hLenEq, hvalB]
-    · intro J hJ
-      wp_unfold; constructor
-      · intro haOdd; constructor
-        · intro hbOdd
-          have hiA : isInlineInt za := (BigInt.Denotes.inline_iff hdenA).mp haOdd
-          have hiB : isInlineInt zb := (BigInt.Denotes.inline_iff hdenB).mp hbOdd
-          rcases hdenA with ⟨_, rfl⟩ | ⟨hni, _⟩
-          · rcases hdenB with ⟨_, rfl⟩ | ⟨hni, _⟩
-            · have hzne : za ≠ zb := fun h => habNe (by rw [h])
-              constructor
-              · intro hlt
-                have hzaLt := (encodeInline_xor_sign_lt hiA hiB).mp (of_decide_eq_true hlt)
-                change Q (-1#64, ()) m; rwa [cmpInt64_eq_neg1 hzaLt] at hQ
-              · intro hnlt
-                have h1 := of_decide_eq_false hnlt
-                have hnotLt : ¬ za < zb := fun h => h1 ((encodeInline_xor_sign_lt hiA hiB).mpr h)
-                change Q (1#64, ()) m; rwa [cmpInt64_eq_pos1 (by omega)] at hQ
-            · exact absurd hiB hni
-          · exact absurd hiA hni
-        · intro hb0; exact hJ () m ⟨rfl, fun ⟨_, hbOdd⟩ => absurd hb0 hbOdd⟩
-      · intro ha0; exact hJ () m ⟨rfl, fun ⟨haOdd, _⟩ => absurd ha0 haOdd⟩
+  dsimp only [Func.wp, bi_cmp, bi_cmp_body]
+  by_cases hab : a = b
+  · subst hab
+    sym =>
+      fsteps
+      tactic =>
+        have hzeq : za = zb := BigInt.Denotes.eq_unique hdenA hdenB
+        subst hzeq; simpa [cmpInt64] using hQ
+  · have habNe : a ≠ b := hab
+    sym =>
+      fsteps_nogrp
+      tactic =>
+        refine wp_join_group (ts := []) (fun _ m' => m' = m ∧
+            ¬ ((a &&& 1#64) ≠ 0#64 ∧ (b &&& 1#64) ≠ 0#64)) ?_ ?_
+        · rintro _ ⟨⟩ m1 ⟨hm1, hNotBoth⟩
+          subst m1
+          dsimp only [Blocks.get_here]
+          unfold BiPool.At BiPool.LimbsAt at hm
+          have hm0 : (cell64 pool st.limbsPtr ⋆ array64 st.limbsPtr st.limbs ⋆
+              (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
+               cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
+               cell64 (pool + 24#64) st.scratchPtr ⋆
+               cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
+               array64 st.scratchPtr st.scratch ⋆ R)) m := by
+            fperm hm
+          clear hm
+          generalize hRcmp : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
+            cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
+            cell64 (pool + 24#64) st.scratchPtr ⋆
+            cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
+            array64 st.scratchPtr st.scratch ⋆ R) = Rcmp at hm0
+          clear hRcmp
+          sym =>
+            fsteps
+            · ftactic =>
+                  have haOdd : (a &&& 1#64) ≠ 0#64 := by c0_grind
+                  have hbEv : (b &&& 1#64) = 0#64 := by
+                    by_cases h : (b &&& 1#64) = 0#64
+                    · exact h
+                    · exact absurd ⟨haOdd, h⟩ hNotBoth
+                  have hiA : isInlineInt za := (BigInt.Denotes.inline_iff hdenA).mp haOdd
+                  obtain ⟨hboundB, hniB, _, _, _, _, _, _, _, _, _, _, _, _, _, _h1B, _,
+                    hnegB, hnnB, _⟩ := pool_hdr_info hwf1 hwf2 hdenB hbEv
+                  sym =>
+                    fsteps
+                    · ftactic =>
+                        have hzbNeg := hnegB (by assumption)
+                        unfold isInlineInt at hiA hniB
+                        change Q (1#64, ()) m
+                        rwa [cmpInt64_eq_pos1 (by omega)] at hQ
+                    · ftactic =>
+                        have hzbNn := hnnB (by assumption)
+                        unfold isInlineInt at hiA hniB
+                        change Q (-1#64, ()) m
+                        rwa [cmpInt64_eq_neg1 (by omega)] at hQ
+            · ftactic =>
+                  have haEv : (a &&& 1#64) = 0#64 := by c0_grind
+                  have hbOdd : (b &&& 1#64) ≠ 0#64 := by c0_grind
+                  have hiB : isInlineInt zb := (BigInt.Denotes.inline_iff hdenB).mp hbOdd
+                  obtain ⟨hboundA, hniA, _, _, _, _, _, _, _, _, _, _, _, _, _, _h1A, _,
+                    hnegA, hnnA, _⟩ := pool_hdr_info hwf1 hwf2 hdenA haEv
+                  sym =>
+                    fsteps
+                    · ftactic =>
+                        have hzaNeg := hnegA (by assumption)
+                        unfold isInlineInt at hiB hniA
+                        change Q (-1#64, ()) m
+                        rwa [cmpInt64_eq_neg1 (by omega)] at hQ
+                    · ftactic =>
+                        have hzaNn := hnnA (by assumption)
+                        unfold isInlineInt at hiB hniA
+                        change Q (1#64, ()) m
+                        rwa [cmpInt64_eq_pos1 (by omega)] at hQ
+            · ftactic =>
+                  have haEv : (a &&& 1#64) = 0#64 := by c0_grind
+                  have hbEv : (b &&& 1#64) = 0#64 := by c0_grind
+                  obtain ⟨hboundA, hniA, _, hlenA, _, _, _, _, hidxTNA, _, hgetA, hdecSgnA, _,
+                    hvalA, _, _h1A, hNaTN, hnegA, hnnA, _⟩ := pool_hdr_info hwf1 hwf2 hdenA haEv
+                  obtain ⟨hboundB, hniB, _, hlenB, _, _, _, _, hidxTNB, _, hgetB, hdecSgnB, _,
+                    hvalB, _, _h1B, hNbTN, _, _, _⟩ := pool_hdr_info hwf1 hwf2 hdenB hbEv
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hSgnNe : (st.limbs[poolHdrIdx a]'hboundA &&& 1#64) ≠
+                            (st.limbs[poolHdrIdx b]'hboundB &&& 1#64) := by assumption
+                        rw [hgetA, hgetB, hdecSgnA, hdecSgnB] at hSgnNe
+                        sym =>
+                          fsteps
+                          · ftactic =>
+                              have hzaNeg := hnegA (by assumption)
+                              have hzbNn : ¬ zb < 0 := fun h => by
+                                simp only [hzaNeg, h, ↓reduceIte] at hSgnNe; exact hSgnNe trivial
+                              change Q (-1#64, ()) m; rwa [cmpInt64_eq_neg1 (by omega)] at hQ
+                          · ftactic =>
+                              have hzaNn := hnnA (by assumption)
+                              have hzbNeg : zb < 0 := by
+                                by_cases h : zb < 0
+                                · exact h
+                                · simp only [hzaNn, h, ↓reduceIte] at hSgnNe
+                                  exact absurd trivial hSgnNe
+                              change Q (1#64, ()) m; rwa [cmpInt64_eq_pos1 (by omega)] at hQ
+                    · ftactic =>
+                        have hSgnEq : (st.limbs[poolHdrIdx a]'hboundA &&& 1#64) =
+                            (st.limbs[poolHdrIdx b]'hboundB &&& 1#64) := by assumption
+                        rw [hgetA, hgetB, hdecSgnA, hdecSgnB] at hSgnEq
+                        have hSameSgn : (za < 0) ↔ (zb < 0) := by
+                          by_cases ha : za < 0 <;> by_cases hb : zb < 0 <;>
+                            simp only [ha, hb, ↓reduceIte] at hSgnEq
+                          · exact ⟨fun _ => hb, fun _ => ha⟩
+                          · exact absurd hSgnEq (by decide)
+                          · exact absurd hSgnEq (by decide)
+                          · exact ⟨fun h => absurd h ha, fun h => absurd h hb⟩
+                        refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧
+                            mv.1 = cmpResult64 za.natAbs zb.natAbs) ?_ ?_
+                        · rintro _ ⟨mc, ⟨⟩⟩ m1 ⟨hm1, rfl⟩
+                          subst m1
+                          dsimp only [Blocks.get_here]
+                          sym =>
+                            fsteps
+                            · ftactic =>
+                                have hcmp := cmpInt64_of_same_sign hSameSgn
+                                simp only [hnegA hc, ↓reduceIte] at hcmp
+                                change Q (0#64 - cmpResult64 za.natAbs zb.natAbs, ()) m
+                                rwa [← hcmp]
+                            · ftactic =>
+                                have hcmp := cmpInt64_of_same_sign hSameSgn
+                                simp only [hnnA hc, ↓reduceIte] at hcmp
+                                rwa [← hcmp]
+                        · intro J_out hJ_out
+                          have hsh : ∀ (x : BitVec 64), x.toNat / 2 ^ 1 = (x >>> (1 : Nat)).toNat :=
+                            fun x => by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                          sym =>
+                            fsteps
+                            · ftactic =>
+                                have hlt' : (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 <
+                                    (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 := by assumption
+                                rw [hsh, hsh, hNaTN, hNbTN] at hlt'
+                                have hmagLt := promoted_mag_lt_of_limbs_lt hdenA hdenB hniA
+                                  hniB hlt'
+                                refine ⟨rfl, ?_⟩
+                                change -1#64 = cmpResult64 za.natAbs zb.natAbs
+                                unfold cmpResult64; simp only [hmagLt, ↓reduceIte]
+                            · ftactic =>
+                                have hgt' : (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 <
+                                    (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 := by assumption
+                                rw [hsh, hsh, hNaTN, hNbTN] at hgt'
+                                have hmagGt := promoted_mag_lt_of_limbs_lt hdenB hdenA hniB
+                                  hniA hgt'
+                                refine ⟨rfl, ?_⟩
+                                change 1#64 = cmpResult64 za.natAbs zb.natAbs
+                                unfold cmpResult64
+                                have hnot : ¬ za.natAbs < zb.natAbs := by omega
+                                simp only [hnot, hmagGt, ↓reduceIte]
+                            · ftactic =>
+                                have h1 : ¬ (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 <
+                                    (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 := by assumption
+                                have h2 : ¬ (st.limbs[poolHdrIdx b]'hboundB).toNat / 2 ^ 1 <
+                                    (st.limbs[poolHdrIdx a]'hboundA).toNat / 2 ^ 1 := by assumption
+                                rw [hsh, hsh, hNaTN, hNbTN] at h1 h2
+                                have hLenEq : biLimbs za = biLimbs zb := by omega
+                                refine wp_call_spec hMag ?_
+                                dsimp only [vals, Arg.val]
+                                have hoffA : (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat =
+                                    ((a >>> (1 : Nat)).toNat - 1) + 1 := by
+                                  rw [BitVec.toNat_add, hidxTNA, show (1#64).toNat = 1 from rfl,
+                                    Nat.mod_eq_of_lt (by omega)]
+                                have hoffB : (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat =
+                                    ((b >>> (1 : Nat)).toNat - 1) + 1 := by
+                                  rw [BitVec.toNat_add, hidxTNB, show (1#64).toNat = 1 from rfl,
+                                    Nat.mod_eq_of_lt (by omega)]
+                                refine ⟨st.limbs, cell64 pool st.limbsPtr ⋆ Rcmp, hwf2,
+                                  by change (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat +
+                                        (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat ≤
+                                        st.limbs.length
+                                     rw [hoffA, hNaTN]; omega,
+                                  by change (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat +
+                                        (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat ≤
+                                        st.limbs.length
+                                     rw [hoffB, hNaTN, hLenEq]; omega,
+                                  by fperm hm0, ?_⟩
+                                dsimp only [wp]; apply hJ
+                                dsimp only [Blocks.get_here, wp, vals, Arg.val]
+                                apply hJ_out
+                                refine ⟨rfl, ?_⟩
+                                change cmpResult64
+                                  (limbsVal
+                                    ((st.limbs.drop (((a >>> (1 : Nat)) - 1#64) + 1#64).toNat)
+                                    |>.take (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat))
+                                  (limbsVal
+                                    ((st.limbs.drop (((b >>> (1 : Nat)) - 1#64) + 1#64).toNat)
+                                    |>.take (st.limbs[poolHdrIdx a]'hboundA >>> (1 : Nat)).toNat)) =
+                                  cmpResult64 za.natAbs zb.natAbs
+                                rw [hoffA, hoffB, hNaTN, hvalA, hLenEq, hvalB]
+        · intro J hJ
+          have hsgnLit : (9223372036854775808 : BitVec 64) = 0x8000000000000000#64 := by decide
+          sym =>
+            fsteps
+            · tactic =>
+                have hiA : isInlineInt za := (BigInt.Denotes.inline_iff hdenA).mp (by assumption)
+                have hiB : isInlineInt zb := (BigInt.Denotes.inline_iff hdenB).mp (by assumption)
+                rw [hsgnLit] at hc
+                rcases hdenA with ⟨_, rfl⟩ | ⟨hni, _⟩
+                · rcases hdenB with ⟨_, rfl⟩ | ⟨hni, _⟩
+                  · have hzaLt := (encodeInline_xor_sign_lt hiA hiB).mp hc
+                    change Q (-1#64, ()) m; rwa [cmpInt64_eq_neg1 hzaLt] at hQ
+                  · exact absurd hiB hni
+                · exact absurd hiA hni
+            · tactic =>
+                have hiA : isInlineInt za := (BigInt.Denotes.inline_iff hdenA).mp (by assumption)
+                have hiB : isInlineInt zb := (BigInt.Denotes.inline_iff hdenB).mp (by assumption)
+                rw [hsgnLit] at hc
+                rcases hdenA with ⟨_, rfl⟩ | ⟨hni, _⟩
+                · rcases hdenB with ⟨_, rfl⟩ | ⟨hni, _⟩
+                  · have hzne : za ≠ zb := fun h => habNe (by rw [h])
+                    have hnotLt : ¬ za < zb :=
+                      fun h => hc ((encodeInline_xor_sign_lt hiA hiB).mpr h)
+                    clear hc hsgnLit
+                    change Q (1#64, ()) m; rwa [cmpInt64_eq_pos1 (by omega)] at hQ
+                  · exact absurd hiB hni
+                · exact absurd hiA hni
+            · tactic => exact ⟨rfl, fun ⟨_, hbOdd⟩ => absurd hc hbOdd⟩
+            · tactic => exact ⟨rfl, fun ⟨haOdd, _⟩ => absurd hc haOdd⟩
 
 /-! ## 10. `bi_neg_wp` -/
 
@@ -681,7 +696,7 @@ private theorem bi_neg_pool_copy_wp {Γ : Env}
   have hm0 : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
       cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
       array64 st.limbsPtr st.limbs ⋆ R0) m := by
-    dsimp only [R0]; sep_perm_rep hm
+    dsimp only [R0]; fperm hm
   clear hm
   generalize hR0_eq : R0 = R1 at hm0
   sym =>
@@ -733,7 +748,7 @@ private theorem bi_neg_pool_copy_wp {Γ : Env}
         · change (array64 (st.limbsPtr + BitVec.ofNat 64 st.len * 8#64 + 1#64 * 8#64) dstSlice ⋆
             array64 (st.limbsPtr + idxBv * 8#64 + 1#64 * 8#64) srcSlice ⋆ _) m1
           rw [hptrDst, hptrSrc]; rw [hsp1, hspL, hspR, ← hsrcDef, ← hdstDef] at hm1
-          sep_perm_rep hm1
+          fperm hm1
         · intro m2 hm2
           obtain ⟨limbs', hlimbs'Def⟩ :
               ∃ l, l = pk0.take (st.len + 1) ++ srcSlice ++ pk0.drop (st.len + 1 + n) := ⟨_, rfl⟩
@@ -753,7 +768,7 @@ private theorem bi_neg_pool_copy_wp {Γ : Env}
               (by simp only [List.length_take, hpk0Len]; omega) hsrcLen
             rw [← hsrcDef] at hspL
             rw [hlimbs'Def, ← hjn, hspL]
-            sep_perm_rep hm2
+            fperm hm2
           clear hm2 hm1 hm0 hsp1 hspL hspR hsrcDef hdstDef hptrDst hptrSrc hdstUpd
           sym =>
             fsteps
@@ -771,7 +786,7 @@ private theorem bi_neg_pool_copy_wp {Γ : Env}
               dsimp only [R0] at hm3
               unfold BiPool.At BiPool.LimbsAt; dsimp only
               rw [hlimbs'Len, ← hlenBv]
-              sep_perm_rep hm3
+              fperm hm3
 
 private theorem bi_neg_min_check_wp {Γ : Env}
     {pool hdrLen newNeg idxBv : Val i64} {st : PoolState} {za : Int} {idx : Nat}
@@ -884,7 +899,7 @@ theorem bi_neg_wp (Γ : Env)
           dsimp only [vals, Arg.val]
           refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl,
             by unfold PoolState.freeLimbs; omega,
-            by unfold BiPool.At at hm_orig; sep_perm_rep hm_orig, ?_⟩
+            by unfold BiPool.At at hm_orig; fperm hm_orig, ?_⟩
           dsimp only
           intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
           have hzEq : (if (0#64 : BitVec 64) = 0#64 then
@@ -900,7 +915,7 @@ theorem bi_neg_wp (Γ : Env)
             rwa [hzEq] at this
           dsimp only [wp]
           refine hQ res st' m' hwf' hExt (by omega) hne' hden'' ?_
-          unfold BiPool.At; rw [hExt.2.1, hscr']; sep_perm_rep hm'
+          unfold BiPool.At; rw [hExt.2.1, hscr']; fperm hm'
         · exact absurd hi hni
     · ftactic =>
         have haOdd : (a &&& 1#64) ≠ 0#64 := by c0_grind
@@ -937,7 +952,7 @@ theorem bi_neg_wp (Γ : Env)
              cell64 (pool + 24#64) st.scratchPtr ⋆
              cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
              array64 st.scratchPtr st.scratch ⋆ R)) m := by
-          unfold BiPool.At BiPool.LimbsAt at hm; sep_perm_rep hm
+          unfold BiPool.At BiPool.LimbsAt at hm; fperm hm
         clear hm
         generalize hRneg : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -957,10 +972,10 @@ theorem bi_neg_wp (Γ : Env)
               exact bi_neg_pool_copy_wp hCopy hwf hfree hlen
                 (fun h0 => by rw [h0] at hni; exact hni isInlineInt_zero) hn1 hnm
                 (by rw [hget, hdecLen]) hnbv hnewNeg hidxBv hidxTN hval htop hniNeg
-                (by sep_perm_rep hmU) hQ
+                (by fperm hmU) hQ
             · intro J hJ
               exact bi_neg_min_check_wp hwf hlen hn1 hni (by rw [hget, hdecLen]) hnbv
-                hnewNeg hidxTN hval (by sep_perm_rep hm0) hm_orig hQ hJ
+                hnewNeg hidxTN hval (by fperm hm0) hm_orig hQ hJ
 
 end
 
