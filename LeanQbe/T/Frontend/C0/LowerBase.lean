@@ -149,10 +149,57 @@ structure EnvEntry : Type where
 
 abbrev LocalEnv := List EnvEntry
 
+/-- Per-function `.rodata` write-protection summary computed by `RoWritePass`. -/
+structure RoFnSummary : Type where
+  mutFlags : List Bool := []
+  mutFields : List (Nat × List String) := []
+  derefMutFields : List (Nat × List String) := []
+  retRo : Bool := false
+  retParamFields : List (Nat × List String) := []
+  outRoFields : List (Nat × List String) := []
+  outParamFields : List (Nat × List String × Nat × List String) := []
+  deriving Repr, Inhabited
+
+/-- Whole-TU `.rodata` write-protection summary returned by `checkRoWritesInUnit`. -/
+structure RoUnitSummary : Type where
+  fnMutatedParams : Std.HashMap String (List Bool) := {}
+  roRetFns : Std.HashSet String := {}
+  fnSummaries : Std.HashMap String RoFnSummary := {}
+  deriving Inhabited
+
+/-- Base identity of a memory region tracked for `.rodata` content tainting in `Lower`. -/
+inductive RoMemBase : Type
+  | stack (declId : Nat)
+  | param (paramIdx : Nat)
+  deriving Repr, BEq, Inhabited
+
+instance : Hashable RoMemBase where
+  hash
+    | .stack d => mixHash 1 (hash d)
+    | .param p => mixHash 2 (hash p)
+
+structure LowerState : Type where
+  nextVar : Nat := 0
+  nextLbl : Nat := 0
+  nextDecl : Nat := 0
+  groups : List GroupShape := []
+  roLVarIds : Std.HashSet Nat := {}
+  roDeclIds : Std.HashSet Nat := {}
+  paramLVarToIdx : Std.HashMap Nat Nat := {}
+  paramDeclToIdx : Std.HashMap Nat Nat := {}
+  mutatedParamIdxs : Std.HashSet Nat := {}
+  returnsRo : Bool := false
+  memPtrInfo : Std.HashMap Nat (RoMemBase × Option Nat) := {}
+  roWholeMem : Std.HashSet RoMemBase := {}
+  roMemRanges : Std.HashMap RoMemBase (List (Nat × Nat)) := {}
+  joinVarIds : Std.HashMap Nat (List LVar) := {}
+
+abbrev LowerM := StateT LowerState (Except String)
+
 structure JumpTarget : Type where
   lblId : Nat
   vars : List (Nat × String × C0Type × Ty)
-  overrideJump : Option (LocalEnv → Except String LExpr) := none
+  overrideJump : Option (LocalEnv → LowerM LExpr) := none
 
 structure LowerCtx : Type where
   layout : LayoutEnv
@@ -172,24 +219,12 @@ structure LowerCtx : Type where
   contTarget : Option JumpTarget := none
   contInlineStep : Option Stmt := none
   gotoTargets : Std.HashMap String JumpTarget := {}
-  retCont : Option (List (C0Type × LArg) → Except String LExpr) := none
+  retCont : Option (List (C0Type × LArg) → LowerM LExpr) := none
   retTy : C0Type := .void
   fnMutatedParams : Std.HashMap String (List Bool) := {}
   roRetFns : Std.HashSet String := {}
-
-structure LowerState : Type where
-  nextVar : Nat := 0
-  nextLbl : Nat := 0
-  nextDecl : Nat := 0
-  groups : List GroupShape := []
-  roLVarIds : Std.HashSet Nat := {}
-  roDeclIds : Std.HashSet Nat := {}
-  paramLVarToIdx : Std.HashMap Nat Nat := {}
-  paramDeclToIdx : Std.HashMap Nat Nat := {}
-  mutatedParamIdxs : Std.HashSet Nat := {}
-  returnsRo : Bool := false
-
-abbrev LowerM := StateT LowerState (Except String)
+  addrTaken : Std.HashSet String := {}
+  roSummary : RoUnitSummary := {}
 
 def freshDeclId : LowerM Nat := do
   let st ← get
@@ -235,11 +270,21 @@ def snapshotArgs (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)) 
       if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
     | _ => throw s!"local '{nm}' not in scope at jump"
 
-def emitJumpTarget (env : LocalEnv) (tgt : JumpTarget) : Except String LExpr :=
+def emitJumpTarget (env : LocalEnv) (tgt : JumpTarget) : LowerM LExpr := do
   match tgt.overrideJump with
   | some fn => fn env
-  | none => do
-    let args ← snapshotArgs env tgt.vars
+  | none =>
+    let args ← MonadExcept.ofExcept (snapshotArgs env tgt.vars)
+    let st ← get
+    let jLvs := st.joinVarIds.getD tgt.lblId []
+    for (a, lv) in args.zip jLvs do
+      if let .var sid _ := a then
+        if st.roLVarIds.contains sid then
+          modify fun s => { s with roLVarIds := s.roLVarIds.insert lv.id }
+        if let some pIdx := st.paramLVarToIdx.get? sid then
+          modify fun s => { s with paramLVarToIdx := s.paramLVarToIdx.insert lv.id pIdx }
+        if let some info := st.memPtrInfo.get? sid then
+          modify fun s => { s with memPtrInfo := s.memPtrInfo.insert lv.id info }
     pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
 
 def zeroImmForTy : Ty → LArg
@@ -424,6 +469,73 @@ def propagateRo (src dst : LArg) : LowerM Unit := do
   if let (.var sid _, .var did _) := (src, dst) then
     if let some pIdx := st.paramLVarToIdx.get? sid then
       modify fun s => { s with paramLVarToIdx := s.paramLVarToIdx.insert did pIdx }
+    if let some info := st.memPtrInfo.get? sid then
+      modify fun s => { s with memPtrInfo := s.memPtrInfo.insert did info }
+
+def propagateRoOffset (src dst : LArg) (off : Nat) : LowerM Unit := do
+  let st ← get
+  if isRoLArg st src then
+    markLArgRo dst
+  if let (.var sid _, .var did _) := (src, dst) then
+    if let some pIdx := st.paramLVarToIdx.get? sid then
+      modify fun s => { s with paramLVarToIdx := s.paramLVarToIdx.insert did pIdx }
+    if let some (base, o?) := st.memPtrInfo.get? sid then
+      modify fun s =>
+        { s with memPtrInfo := s.memPtrInfo.insert did (base, o?.map (· + off)) }
+
+def propagateRoDynOffset (src dst : LArg) : LowerM Unit := do
+  let st ← get
+  if isRoLArg st src then
+    markLArgRo dst
+  if let (.var sid _, .var did _) := (src, dst) then
+    if let some pIdx := st.paramLVarToIdx.get? sid then
+      modify fun s => { s with paramLVarToIdx := s.paramLVarToIdx.insert did pIdx }
+    if let some (base, _) := st.memPtrInfo.get? sid then
+      modify fun s => { s with memPtrInfo := s.memPtrInfo.insert did (base, none) }
+
+def markMemRangeRo (addr : LArg) (sz : Nat) (whole : Bool := false) : LowerM Unit := do
+  if let .var aid _ := addr then
+    let st ← get
+    if let some (base, off?) := st.memPtrInfo.get? aid then
+      if whole || off?.isNone then
+        modify fun s => { s with roWholeMem := s.roWholeMem.insert base }
+      else if let some off := off? then
+        let prev := st.roMemRanges.getD base []
+        if !prev.contains (off, sz) then
+          modify fun s => { s with roMemRanges := s.roMemRanges.insert base ((off, sz) :: prev) }
+
+def isMemRangeRo (st : LowerState) (addr : LArg) (sz : Nat) : Bool :=
+  match addr with
+  | .var aid _ =>
+    match st.memPtrInfo.get? aid with
+    | some (base, off?) =>
+      if st.roWholeMem.contains base then true
+      else
+        let ranges := st.roMemRanges.getD base []
+        match off? with
+        | none => !ranges.isEmpty
+        | some off => ranges.any fun (rOff, rSz) => off < rOff + rSz && rOff < off + sz
+    | none => false
+  | _ => false
+
+def propagateRoMemLoad (sz : Nat) (addr dst : LArg) : LowerM Unit := do
+  if isMemRangeRo (← get) addr sz then
+    markLArgRo dst
+
+def registerJoinVars (lblId : Nat) (lvs : List LVar) : LowerM Unit :=
+  modify fun st => { st with joinVarIds := st.joinVarIds.insert lblId lvs }
+
+def emitJoinJump (lblId : Nat) (ts : List Ty) (args : List LArg) : LowerM LExpr := do
+  let st ← get
+  for (a, lv) in args.zip (st.joinVarIds.getD lblId []) do
+    propagateRo a (.var lv.id lv.ty)
+  pure (.jump lblId ts args)
+
+def tyByteSize : Ty → Nat
+  | .bool => 1
+  | .bits n => max 1 ((n + 7) / 8)
+  | .float f => max 1 (f.width / 8)
+  | .pair a b => tyByteSize a + tyByteSize b
 
 def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm i64
@@ -602,7 +714,8 @@ def scalarValToBits (env : LayoutEnv) (srcTy : C0Type) (bits : Nat) (cv : LArg)
     if bits == 64 then k cv
     else convertVal env (.ptr .void) (.int false bits) cv k
   | .f64 =>
-    emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [cv] "f2b" fun b64 =>
+    emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [cv] "f2b" fun b64 => do
+      propagateRoOnly cv b64
       if bits == 64 then k b64
       else convertVal env (.int false 64) (.int false bits) b64 k
   | rty => convertVal env rty (.int false bits) cv k
@@ -617,7 +730,7 @@ def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × 
 def addOffset (base : LArg) (off : Nat) (k : LArg → LowerM LExpr) : LowerM LExpr := do
   if off == 0 then k base
   else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" fun res => do
-    propagateRo base res
+    propagateRoOffset base res off
     k res
 
 def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
@@ -633,7 +746,10 @@ def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
   | _ =>
     let lt ← MonadExcept.ofExcept (lowerScalarTy env rt)
     emitLoad lt addr "ld" fun v => do
-      if rt matches .ptr _ then propagateRoOnly addr v
+      if rt matches .ptr _ | .structRef _ | .unionRef _ |
+          .anonAggregate _ _ | .f64 | .int _ 64 then
+        propagateRoOnly addr v
+      propagateRoMemLoad (tyByteSize lt) addr v
       k rt v
 
 def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)
@@ -644,6 +760,9 @@ def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)
     | .bool => emitOp1 i8 [.bool] (.ofBool 8) [cv] "stb" fun b8 => emitStore i8 b8 addr k
     | _ => do
       let lt ← MonadExcept.ofExcept (lowerScalarTy env rd)
+      let st ← get
+      if isRoLArg st rhs || isRoLArg st cv then
+        markMemRangeRo addr (tyByteSize lt)
       emitStore lt cv addr k
 
 def extractBitsFromWord (env : LayoutEnv) (wordVal : LArg) (wordBits bitOff width : Nat)
@@ -868,6 +987,157 @@ partial def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
     go ss {}
   | .labelStmt _ st => stmtMutatedLocalsBackEdge inNestedBreakScope st
   | _ => stmtMutatedLocals false inNestedBreakScope s
+
+/-! ## `.rodata` Call-Summary & Memory-Range Helpers -/
+
+def markMemRangeRoAt (addr : LArg) (relOff sz : Nat) : LowerM Unit := do
+  if let .var aid _ := addr then
+    let st ← get
+    if let some (base, off?) := st.memPtrInfo.get? aid then
+      match off? with
+      | none => modify fun s => { s with roWholeMem := s.roWholeMem.insert base }
+      | some baseOff =>
+        let off := baseOff + relOff
+        let prev := st.roMemRanges.getD base []
+        if !prev.contains (off, sz) then
+          modify fun s => { s with roMemRanges := s.roMemRanges.insert base ((off, sz) :: prev) }
+
+def isMemRangeRoAt (st : LowerState) (addr : LArg) (relOff sz : Nat) : Bool :=
+  match addr with
+  | .var aid _ =>
+    match st.memPtrInfo.get? aid with
+    | some (base, off?) =>
+      if st.roWholeMem.contains base then true
+      else
+        let ranges := st.roMemRanges.getD base []
+        match off? with
+        | none => !ranges.isEmpty
+        | some baseOff =>
+          let off := baseOff + relOff
+          ranges.any fun (rOff, rSz) => off < rOff + rSz && rOff < off + sz
+    | none => false
+  | _ => false
+
+def resolvePtrFieldRange? (env : LayoutEnv) (ptrTy : C0Type) (flds : List String) :
+    Option (Nat × Nat) :=
+  if flds.isEmpty then none
+  else
+    match resolveType env ptrTy with
+    | .ok (.ptr aggTy) =>
+      match resolveFieldChain env aggTy flds with
+      | .ok (baseOff, .regular fOff _ fsz) => some (baseOff + fOff, max 1 fsz)
+      | .ok (baseOff, .bitfield uOff uBytes _ _ _) => some (baseOff + uOff, max 1 uBytes)
+      | .error _ => none
+    | _ => none
+
+def resolveValFieldRange? (env : LayoutEnv) (valTy : C0Type) (flds : List String) :
+    Option (Nat × Nat) :=
+  if flds.isEmpty then none
+  else
+    match resolveFieldChain env valTy flds with
+    | .ok (baseOff, .regular fOff _ fsz) => some (baseOff + fOff, max 1 fsz)
+    | .ok (baseOff, .bitfield uOff uBytes _ _ _) => some (baseOff + uOff, max 1 uBytes)
+    | .error _ => none
+
+def roMatchingAddrTakenTargets (ctx : LowerCtx) (retTy : C0Type) (paramTys : List C0Type) :
+    Except String (List String) := do
+  let rRet ← resolveType ctx.layout retTy
+  let rPs ← paramTys.mapM (resolveType ctx.layout)
+  let mut out : List String := []
+  for tgt in ctx.addrTaken.toList do
+    let sig? ←
+      if let some fd := ctx.fns.get? tgt then
+        pure (some (← resolveType ctx.layout fd.retTy,
+          ← fd.params.mapM fun (t, _) => resolveType ctx.layout t))
+      else if let some sg := ctx.externs.get? tgt then
+        pure (some (← resolveType ctx.layout sg.retTy,
+          ← sg.params.mapM fun (t, _) => resolveType ctx.layout t))
+      else pure none
+    if sig? == some (rRet, rPs) then
+      out := tgt :: out
+  pure out
+
+def roMergedMutInfo (ctx : LowerCtx) (tgts : List String) (arity : Nat) :
+    Option (List Bool) × List (Nat × List String) := Id.run do
+  let mut mFlags := List.replicate arity false
+  let mut mFields : List (Nat × List String) := []
+  for tgt in tgts do
+    let fs := ctx.fnMutatedParams.getD tgt []
+    mFlags := (List.range arity).map fun i =>
+      (mFlags[i]?.getD false) || (fs[i]?.getD false)
+    let sum := ctx.roSummary.fnSummaries.getD tgt {}
+    for mf in sum.mutFields do
+      if !mFields.contains mf then mFields := mf :: mFields
+  (some mFlags, mFields)
+
+def isParamArgFieldRo (env : LayoutEnv) (st : LowerState) (pty : C0Type)
+    (words : List (C0Type × LArg)) (flds : List String) : Bool :=
+  match words with
+  | [(_, a)] => isRoLArg st a
+  | [(_, lo), (_, hi)] =>
+    match resolveValFieldRange? env pty flds with
+    | some (off, sz) =>
+      (off < 8 && isRoLArg st lo) || (off + sz > 8 && isRoLArg st hi)
+    | none => isRoLArg st lo || isRoLArg st hi
+  | _ => words.any fun (_, a) => isRoLArg st a
+
+def roGroupCallArgs (env : LayoutEnv) (paramTys : List C0Type) (argVals : List (C0Type × LArg)) :
+    Except String (List (C0Type × List (C0Type × LArg))) := do
+  let mut rem := argVals
+  let mut out : List (C0Type × List (C0Type × LArg)) := []
+  for pt in paramTys do
+    let rpt ← resolveType env pt
+    if ← isTwoRegStruct16B env rpt then
+      match rem with
+      | w0 :: w1 :: rest =>
+        out := out ++ [(rpt, [w0, w1])]
+        rem := rest
+      | _ => throw "internal error: truncated 16-byte struct argument group"
+    else
+      match rem with
+      | w0 :: rest =>
+        out := out ++ [(rpt, [w0])]
+        rem := rest
+      | _ => throw "internal error: missing scalar argument group"
+  pure out
+
+def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
+    (paramGroups : List (C0Type × List (C0Type × LArg))) (binders : List LVar) :
+    LowerM Unit := do
+  let st0 ← get
+  if tgts.any ctx.roRetFns.contains then
+    for b in binders do
+      markLArgRo (.var b.id b.ty)
+  for tgt in tgts do
+    let sum := ctx.roSummary.fnSummaries.getD tgt {}
+    for (i, flds) in sum.derefMutFields do
+      if let some (pty, [(_, a)]) := paramGroups[i]? then
+        let curSt ← get
+        let isRo := match resolvePtrFieldRange? ctx.layout pty flds with
+          | some (off, sz) => isMemRangeRoAt curSt a off sz
+          | none => isMemRangeRo curSt a 8
+        if isRo then
+          throw "cannot pass read-only '.rodata' pointer contents to mutating parameter"
+    for (i, flds) in sum.outRoFields do
+      if let some (pty, [(_, a)]) := paramGroups[i]? then
+        match resolvePtrFieldRange? ctx.layout pty flds with
+        | some (off, sz) => markMemRangeRoAt a off sz
+        | none => markMemRangeRo a 8 (whole := true)
+    for (dstIdx, dstFlds, srcIdx, srcFlds) in sum.outParamFields do
+      if let (some (dstPty, [(_, dstA)]), some (srcPty, srcWs)) :=
+          (paramGroups[dstIdx]?, paramGroups[srcIdx]?) then
+        if isParamArgFieldRo ctx.layout st0 srcPty srcWs srcFlds then
+          match resolvePtrFieldRange? ctx.layout dstPty dstFlds with
+          | some (off, sz) => markMemRangeRoAt dstA off sz
+          | none => markMemRangeRo dstA 8 (whole := true)
+    for (i, flds) in sum.retParamFields do
+      if let some (pty, ws) := paramGroups[i]? then
+        if flds.isEmpty && ws.length == 2 && binders.length == 2 then
+          propagateRo ws[0]!.2 (.var binders[0]!.id binders[0]!.ty)
+          propagateRo ws[1]!.2 (.var binders[1]!.id binders[1]!.ty)
+        else if isParamArgFieldRo ctx.layout st0 pty ws flds then
+          for b in binders do
+            markLArgRo (.var b.id b.ty)
 
 /-! ## Exit-Call Promotion -/
 

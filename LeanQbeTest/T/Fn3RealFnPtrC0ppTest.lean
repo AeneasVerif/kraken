@@ -462,9 +462,9 @@ theorem cppfp_module_props :
 
 /-! ## 5. Negative Compile-Time Rejections (checked in Section 8 `#eval`) -/
 
-private def c0Rejects (src : String) : Bool :=
+private def c0LowerRejects (src : String) : Bool :=
   match parseC0 src {} with
-  | .error _ => true
+  | .error _ => false
   | .ok tu =>
     match lowerTranslationUnit tu (rodataTables := true) with
     | .error _ => true
@@ -480,23 +480,23 @@ private def cpp0Rejects (src : String) (realFnPtr : Bool := true) : Bool :=
 
 private def checkNegativeFnPtrRejections : IO Unit := do
   let cases : List (String × Bool) := [
-    ("C0 fn-ptr arithmetic", c0Rejects "
+    ("C0 fn-ptr arithmetic", c0LowerRejects "
       #include <stdint.h>
       uint64_t f(uint64_t x) { return x; }
       uint64_t bad(void) { uint64_t (*p)(uint64_t) = &f; return (uint64_t)(p + 1); }
     "),
-    ("C0 fn-ptr ordering", c0Rejects "
+    ("C0 fn-ptr ordering", c0LowerRejects "
       #include <stdint.h>
       uint64_t f(uint64_t x) { return x; }
       uint64_t bad(void) { uint64_t (*p)(uint64_t) = &f; return p < p ? 1 : 0; }
     "),
-    ("C0 write to static const struct", c0Rejects "
+    ("C0 write to static const struct", c0LowerRejects "
       #include <stdint.h>
       struct s { uint64_t x; };
       static const struct s k = { 1 };
       void bad(void) { k.x = 2; }
     "),
-    ("C0 fn-ptr signature mismatch in static const struct", c0Rejects "
+    ("C0 fn-ptr signature mismatch in static const struct", c0LowerRejects "
       #include <stdint.h>
       struct s { uint64_t (*fn)(uint64_t); };
       uint32_t wrong(uint32_t x) { return x; }
@@ -854,20 +854,20 @@ private def checkR108P1ClosureChecks : IO Unit := do
         uint32_t (*fp)(uint64_t) = reinterpret_cast<uint32_t (*)(uint64_t)>(callee);
         return fp(1ULL);
       }"),
-    ("R108 P1-2 C0 convertVal mismatched fn-ptr arity", c0Rejects "
+    ("R108 P1-2 C0 convertVal mismatched fn-ptr arity", c0LowerRejects "
       #include <stdint.h>
       uint64_t wrong(uint64_t a, uint64_t b) { return a + b; }
       uint64_t bad(void) {
         uint64_t (*fp)(uint64_t) = wrong;
         return fp(1ULL);
       }"),
-    ("R108 P1-2 C0 convertVal int-to-fnptr", c0Rejects "
+    ("R108 P1-2 C0 convertVal int-to-fnptr", c0LowerRejects "
       #include <stdint.h>
       uint64_t bad(void) {
         uint64_t (*fp)(uint64_t) = (uint64_t)42ULL;
         return fp(1ULL);
       }"),
-    ("R108 P1-3 C0 write through &constStruct alias", c0Rejects "
+    ("R108 P1-3 C0 write through &constStruct alias", c0LowerRejects "
       #include <stdint.h>
       struct S { uint32_t x; };
       static const struct S kRo = { .x = 1u };
@@ -875,7 +875,7 @@ private def checkR108P1ClosureChecks : IO Unit := do
         struct S * p = &kRo;
         p->x = 2u;
       }"),
-    ("R108 P1-3 C0 write through constTable array decay", c0Rejects "
+    ("R108 P1-3 C0 write through constTable array decay", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void bad(void) {
@@ -1061,13 +1061,13 @@ private def checkWave4RegressionChecks : IO Unit := do
         return *(dst.p);
       }"),
     -- W4-P0-4 + R112 P2-1: OOB constant pointer initializers in C0
-    ("W4-P0-4 C0 OOB &arr[99] addrOf", c0Rejects "
+    ("W4-P0-4 C0 OOB &arr[99] addrOf", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       struct P { const uint32_t *p; };
       static const struct P kP = { .p = &kArr[99] };
       uint64_t bad(void) { return *(kP.p); }"),
-    ("W4-P0-4 C0 OOB byte-cast ptr offset", c0Rejects "
+    ("W4-P0-4 C0 OOB byte-cast ptr offset", c0LowerRejects "
       #include <stdint.h>
       struct B8 { uint32_t a; uint32_t b; };
       struct P { const uint8_t *p; };
@@ -1075,7 +1075,7 @@ private def checkWave4RegressionChecks : IO Unit := do
       static const struct P k_p = { .p = (const uint8_t *)&k_s + 16 };
       uint64_t bad(void) { return *(k_p.p); }"),
     -- W4-P0-5 + R112 P1-1: order-independent C0 .rodata write-protection bypasses
-    ("W4-P0-5 C0 if/else join order RO write", c0Rejects "
+    ("W4-P0-5 C0 if/else join order RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void bad(uint64_t c, uint32_t *mut_buf) {
@@ -1083,7 +1083,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         if (c) { p = mut_buf; } else { p = (uint32_t *)kArr; }
         *p = 7u;
       }"),
-    ("W4-P0-5 C0 loop back-edge RO write", c0Rejects "
+    ("W4-P0-5 C0 loop back-edge RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void bad(uint32_t *mut_buf) {
@@ -1093,14 +1093,14 @@ private def checkWave4RegressionChecks : IO Unit := do
           p = (uint32_t *)kArr;
         }
       }"),
-    ("W4-P0-5 C0 integer round-trip RO write", c0Rejects "
+    ("W4-P0-5 C0 integer round-trip RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void bad(void) {
         uint32_t *p = (uint32_t *)((uint64_t)kArr + 0ULL);
         *p = 7u;
       }"),
-    ("W4-P0-5 C0 stack slot &slot RO write", c0Rejects "
+    ("W4-P0-5 C0 stack slot &slot RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void bad(void) {
@@ -1108,22 +1108,22 @@ private def checkWave4RegressionChecks : IO Unit := do
         uint32_t **pp = &slot;
         **pp = 7u;
       }"),
-    ("W4-P0-5 C0 union punning RO write", c0Rejects "
+    ("W4-P0-5 C0 union punning RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       union U { const uint32_t *ro; uint32_t *rw; };
       void bad(void) {
-        union U u;
+        union U u = { 0 };
         u.ro = kArr;
         *(u.rw) = 7u;
       }"),
-    ("W4-P0-5 C0 forward-declared mutator RO write", c0Rejects "
+    ("W4-P0-5 C0 forward-declared mutator RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void mut_late(uint32_t *p);
       void bad(void) { mut_late((uint32_t *)kArr); }
       void mut_late(uint32_t *p) { *p = 7u; }"),
-    ("W4-P0-5 C0 indirect-call mutator RO write", c0Rejects "
+    ("W4-P0-5 C0 indirect-call mutator RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 1u, 2u };
       void mut_fn(uint32_t *p) { *p = 7u; }
@@ -1132,14 +1132,14 @@ private def checkWave4RegressionChecks : IO Unit := do
         fp((uint32_t *)kArr);
       }"),
     -- R115 P1-1: `p[i].fld = ...` pointer-indexed struct-field `.rodata` write bypasses
-    ("R115 P1-1 C0 forward-decl p[0].x RO write", c0Rejects "
+    ("R115 P1-1 C0 forward-decl p[0].x RO write", c0LowerRejects "
       #include <stdint.h>
       struct S { uint32_t x; uint32_t y; };
       static const uint32_t kRaw[2] = { 1u, 2u };
       void mutate(struct S * p);
       uint32_t bad(void) { mutate((struct S *)kRaw); return kRaw[0]; }
       void mutate(struct S * p) { p[0].x = 99u; }"),
-    ("R115 P1-1 C0 fn-ptr p[0].x RO write", c0Rejects "
+    ("R115 P1-1 C0 fn-ptr p[0].x RO write", c0LowerRejects "
       #include <stdint.h>
       struct S { uint32_t x; uint32_t y; };
       static const uint32_t kRaw[2] = { 1u, 2u };
@@ -1149,7 +1149,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         fp((struct S *)kRaw);
         return kRaw[0];
       }"),
-    ("R115 P1-1 C0 if-join p[0].x RO write", c0Rejects "
+    ("R115 P1-1 C0 if-join p[0].x RO write", c0LowerRejects "
       #include <stdint.h>
       struct S { uint32_t x; uint32_t y; };
       static const uint32_t kRaw[2] = { 1u, 2u };
@@ -1161,7 +1161,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         return kRaw[0];
       }"),
     -- R115 P1-2: integer-arithmetic `.rodata` cast round-trip bypasses
-    ("R115 P1-2 C0 mul * 1ULL round-trip RO write", c0Rejects "
+    ("R115 P1-2 C0 mul * 1ULL round-trip RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 10u, 20u };
       uint32_t bad(void) {
@@ -1170,7 +1170,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         p[0] = 99u;
         return kArr[0];
       }"),
-    ("R115 P1-2 C0 shl << 0ULL round-trip RO write", c0Rejects "
+    ("R115 P1-2 C0 shl << 0ULL round-trip RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 10u, 20u };
       uint32_t bad(void) {
@@ -1179,7 +1179,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         p[0] = 99u;
         return kArr[0];
       }"),
-    ("R115 P1-2 C0 shr >> 0ULL / div / bitnot round-trip RO write", c0Rejects "
+    ("R115 P1-2 C0 shr >> 0ULL / div / bitnot round-trip RO write", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 10u, 20u };
       uint32_t bad(void) {
@@ -1189,7 +1189,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         return kArr[0];
       }"),
     -- R115 P1-3: field address-of `&b.p` and `&arr[0].p` indirect `.rodata` store bypasses
-    ("R115 P1-3 C0 &b.p indirect RO store", c0Rejects "
+    ("R115 P1-3 C0 &b.p indirect RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t * p; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1202,7 +1202,7 @@ private def checkWave4RegressionChecks : IO Unit := do
         b.p[0] = 99u;
         return kArr[0];
       }"),
-    ("R115 P1-3 C0 &arr[0].p indirect RO store", c0Rejects "
+    ("R115 P1-3 C0 &arr[0].p indirect RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t * p; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1420,7 +1420,7 @@ private def checkWave4RegressionChecks : IO Unit := do
 private def checkR116RegressionChecks : IO Unit := do
   let negCases : List (String × Bool) := [
     -- R116 P1-1: `*(bp->pp)` and `*((*bp).pp)` indirect pointer-field `.rodata` store bypasses
-    ("R116 P1-1 C0 *(bp->pp) RO store", c0Rejects "
+    ("R116 P1-1 C0 *(bp->pp) RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t ** pp; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1434,7 +1434,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-1 C0 *((*bp).pp) RO store", c0Rejects "
+    ("R116 P1-1 C0 *((*bp).pp) RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t ** pp; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1448,7 +1448,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-1 C0 param *(bp->pp) RO store", c0Rejects "
+    ("R116 P1-1 C0 param *(bp->pp) RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t ** pp; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1456,7 +1456,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *(bp->pp) = (uint32_t *)kArr;
         *(*(bp->pp)) = 99u;
       }"),
-    ("R116 P1-1 C0 *(bp->in.pp) nested field RO store", c0Rejects "
+    ("R116 P1-1 C0 *(bp->in.pp) nested field RO store", c0LowerRejects "
       #include <stdint.h>
       struct Inner { uint32_t ** pp; };
       struct Outer { struct Inner in; };
@@ -1472,7 +1472,7 @@ private def checkR116RegressionChecks : IO Unit := do
         return kArr[0];
       }"),
     -- R116 P1-2: `hs[0].pp = &p` and `ps[0] = &p` array/index `.rodata` store bypasses
-    ("R116 P1-2 C0 hs[0].pp = &p RO store", c0Rejects "
+    ("R116 P1-2 C0 hs[0].pp = &p RO store", c0LowerRejects "
       #include <stdint.h>
       struct Box { uint32_t ** pp; };
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1485,7 +1485,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-2 C0 ps[0] = &p array RO store", c0Rejects "
+    ("R116 P1-2 C0 ps[0] = &p array RO store", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 10u, 20u };
       uint32_t bad(void) {
@@ -1497,7 +1497,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-2 C0 ps[0] = &p ptr-to-ptr RO store", c0Rejects "
+    ("R116 P1-2 C0 ps[0] = &p ptr-to-ptr RO store", c0LowerRejects "
       #include <stdint.h>
       static const uint32_t kArr[2] = { 10u, 20u };
       uint32_t bad(void) {
@@ -1511,7 +1511,7 @@ private def checkR116RegressionChecks : IO Unit := do
         return kArr[0];
       }"),
     -- R116 P1-3: C0 intrinsic `.rodata` taint round-trip bypasses
-    ("R116 P1-3 C0 c0_rotl64 RO write", c0Rejects "
+    ("R116 P1-3 C0 c0_rotl64 RO write", c0LowerRejects "
       #include <stdint.h>
       #include \"c0.h\"
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1521,7 +1521,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-3 C0 c0_f64_to_bits(c0_bits_to_f64) RO write", c0Rejects "
+    ("R116 P1-3 C0 c0_f64_to_bits(c0_bits_to_f64) RO write", c0LowerRejects "
       #include <stdint.h>
       #include \"c0.h\"
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1531,7 +1531,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-3 C0 c0_addc64 RO write", c0Rejects "
+    ("R116 P1-3 C0 c0_addc64 RO write", c0LowerRejects "
       #include <stdint.h>
       #include \"c0.h\"
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1543,7 +1543,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-3 C0 c0_umul128 RO write", c0Rejects "
+    ("R116 P1-3 C0 c0_umul128 RO write", c0LowerRejects "
       #include <stdint.h>
       #include \"c0.h\"
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1555,7 +1555,7 @@ private def checkR116RegressionChecks : IO Unit := do
         *p = 99u;
         return kArr[0];
       }"),
-    ("R116 P1-3 C0 param c0_rotl64 RO write", c0Rejects "
+    ("R116 P1-3 C0 param c0_rotl64 RO write", c0LowerRejects "
       #include <stdint.h>
       #include \"c0.h\"
       static const uint32_t kArr[2] = { 10u, 20u };
@@ -1564,6 +1564,20 @@ private def checkR116RegressionChecks : IO Unit := do
       void mut_rot(uint32_t * p) {
         uint32_t * q = (uint32_t *)c0_rotl64((uint64_t)p, 0ULL);
         *q = 99u;
+      }"),
+    ("R116/P2-3 C0 c0_v4f64_storeu direct RO dest", c0LowerRejects "
+      #include <stdint.h>
+      #include \"c0.h\"
+      static const double kDoubles[4] = { 1.0, 2.0, 3.0, 4.0 };
+      void bad(void) {
+        c0_v4f64_storeu((double *)kDoubles, c0_v4f64_zero());
+      }"),
+    ("R116/P2-3 C0 c0_v8f64_storeu direct RO dest", c0LowerRejects "
+      #include <stdint.h>
+      #include \"c0.h\"
+      static const double kDoubles[8] = { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0 };
+      void bad(void) {
+        c0_v8f64_storeu((double *)kDoubles, c0_v8f64_zero());
       }")
   ]
   for (lbl, ok) in negCases do
@@ -1609,6 +1623,378 @@ private def checkR116RegressionChecks : IO Unit := do
       throw <| IO.userError s!"R116 P1 positive mismatch: got {r}, expected 53"
   | .error e => throw <| IO.userError s!"R116 P1 positive failed: {e}"
 
+private def r118NegCases1 : List (String × Bool) := [
+  -- R118 P1-1: reading a field of a `.rodata`-tainted struct local (`h.p`)
+  ("R118 P1-1 C0 8B tainted struct local field h.p", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Holder { const uint32_t * p; };
+    static const struct Holder kH = { kArr };
+    uint32_t bad(void) {
+      struct Holder h = kH;
+      uint32_t * q = (uint32_t *)h.p;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-1 C0 16B tainted struct local field h.p", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Holder16 { const uint32_t * p; uint64_t tag; };
+    static const struct Holder16 kH16 = { kArr, 1ULL };
+    uint32_t bad(void) {
+      struct Holder16 h = kH16;
+      uint32_t * q = (uint32_t *)h.p;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  -- R118 P1-2: whole-struct copy / pass / return / ternary dropping per-field taint
+  ("R118 P1-2 C0 struct copy b2 = b1", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b1 = { 0 };
+      b1.p = (uint32_t *)kArr;
+      b1.out = &loc;
+      struct Box b2 = b1;
+      *(b2.p) = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-2 C0 struct *bp copy & ternary", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(uint32_t flag) {
+      uint32_t loc = 1u;
+      struct Box b0 = { 0 };
+      b0.p = &loc;
+      b0.out = &loc;
+      struct Box b1 = { 0 };
+      b1.p = (uint32_t *)kArr;
+      b1.out = &loc;
+      struct Box * bp = &b1;
+      struct Box b2 = flag ? *bp : b0;
+      *(b2.p) = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-2 C0 struct pass-by-value & return passthrough", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    static struct Box id_box(struct Box x) { return x; }
+    static void mut_box(struct Box x) { *(x.p) = 99u; }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b1 = { 0 };
+      b1.p = (uint32_t *)kArr;
+      b1.out = &loc;
+      mut_box(id_box(b1));
+      return kArr[0];
+    }"),
+  -- R118 P1-3: nested unions in structs & union pointer params
+  ("R118 P1-3 C0 nested union s.u.ro / s.u.rw", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    union U { const uint32_t * ro; uint32_t * rw; };
+    struct S { uint64_t tag; union U u; };
+    uint32_t bad(void) {
+      struct S s = { 0 };
+      s.u.ro = kArr;
+      *(s.u.rw) = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-3 C0 union pointer param up->ro / up->rw", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    union U { const uint32_t * ro; uint32_t * rw; };
+    void bad(union U * up) {
+      up->ro = kArr;
+      *(up->rw) = 99u;
+    }"),
+  ("R118 P1-3 C0 nested union ptr sp->u.ro / sp->u.rw", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    union U { const uint32_t * ro; uint32_t * rw; };
+    struct S { uint64_t tag; union U u; };
+    void bad(struct S * sp) {
+      sp->u.ro = kArr;
+      *(sp->u.rw) = 99u;
+    }"),
+  -- R118 P1-4: `call_table` invocations bypassing RoWritePass & Lower
+  ("R118 P1-4 C0 call_table mutating arg RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t mut_t(uint32_t * p) { *p = 99u; return 1u; }
+    static uint32_t rd_t(uint32_t * p) { return p[0]; }
+    call_table tbl : (uint32_t *) -> uint32_t = { mut_t, rd_t };
+    uint32_t bad(uint32_t idx) {
+      return tbl[idx & 1u]((uint32_t *)kArr);
+    }"),
+  ("R118 P1-4 C0 call_table returning RO ptr", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static const uint32_t * ret_ro_t(uint32_t x) { return kArr + (x & 1u); }
+    call_table rtbl : (uint32_t) -> const uint32_t * = { ret_ro_t };
+    uint32_t bad(uint32_t idx) {
+      uint32_t * p = (uint32_t *)rtbl[0u](idx);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  -- R118 P1-5: calling `static const` fn ptr by bare name `k_fp(...)`
+  ("R118 P1-5 C0 static const fn ptr mutating call", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void mut_fn(uint32_t * p) { *p = 99u; }
+    typedef void (*MutFn)(uint32_t *);
+    static const MutFn k_fp = mut_fn;
+    uint32_t bad(void) {
+      k_fp((uint32_t *)kArr);
+      return kArr[0];
+    }"),
+  ("R118 P1-5 C0 static const fn ptr returning RO ptr", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static const uint32_t * get_ro(void) { return kArr; }
+    typedef const uint32_t * (*GetRoFn)(void);
+    static const GetRoFn k_get_ro = get_ro;
+    uint32_t bad(void) {
+      uint32_t * p = (uint32_t *)k_get_ro();
+      *p = 99u;
+      return kArr[0];
+    }")
+]
+
+private def r118NegCases2 : List (String × Bool) := [
+  -- R118 P1-6: `c0_v4f64_storeu` / `c0_v8f64_storeu` stack buffer taint drop
+  ("R118 P1-6 C0 c0_v4f64_storeu stack taint", c0LowerRejects "
+    #include <stdint.h>
+    #include \"c0.h\"
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      double buf[4] = { 0 };
+      v4f64 v = c0_v4f64_splat(c0_bits_to_f64((uint64_t)kArr));
+      c0_v4f64_storeu(buf, v);
+      uint32_t * p = (uint32_t *)c0_f64_to_bits(buf[0]);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-6 C0 c0_v8f64_storeu + loadu stack taint", c0LowerRejects "
+    #include <stdint.h>
+    #include \"c0.h\"
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      double buf[8] = { 0 };
+      v8f64 v = c0_v8f64_splat(c0_bits_to_f64((uint64_t)kArr));
+      c0_v8f64_storeu(buf, v);
+      v8f64 w = c0_v8f64_loadu(buf);
+      uint32_t * p = (uint32_t *)c0_f64_to_bits(c0_v8f64_hsum(w));
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-6 C0 c0_v4f64_storeu passed to helper", c0LowerRejects "
+    #include <stdint.h>
+    #include \"c0.h\"
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void write_buf0(double * p) {
+      uint32_t * q = (uint32_t *)c0_f64_to_bits(p[0]);
+      *q = 99u;
+    }
+    uint32_t bad(void) {
+      double buf[4] = { 0 };
+      c0_v4f64_storeu(buf, c0_v4f64_splat(c0_bits_to_f64((uint64_t)kArr)));
+      write_buf0(buf);
+      return kArr[0];
+    }"),
+  -- R118 P1-7: calls inside LVal
+  ("R118 P1-7 C0 indirect call in LVal deref", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t * mut_and_ret(uint32_t * ro, uint32_t * out) { *ro = 1u; return out; }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      uint32_t * (*fp)(uint32_t *, uint32_t *) = mut_and_ret;
+      *(fp((uint32_t *)kArr, &loc)) = 2u;
+      return kArr[0];
+    }"),
+  ("R118 P1-7 C0 direct call in LVal index incDec", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t * mut_and_ret(uint32_t * ro, uint32_t * out) { *ro = 1u; return out; }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      (mut_and_ret((uint32_t *)kArr, &loc))[0]++;
+      return kArr[0];
+    }"),
+  -- R118 P1-8: unary `+`/`-`/`~` on `&p`
+  ("R118 P1-8 C0 unary pos on &p", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = &loc;
+      uint32_t ** pp = (uint32_t **)(+(uint64_t)&p);
+      *pp = (uint32_t *)kArr;
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-8 C0 double unary bitnot on &p", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = &loc;
+      uint32_t ** pp = (uint32_t **)(~(~(uint64_t)&p));
+      *pp = (uint32_t *)kArr;
+      *p = 99u;
+      return kArr[0];
+    }"),
+  -- R118 P1-9: interprocedural out-param `.rodata` stores & passthroughs
+  ("R118 P1-9 C0 out-param set_ro(&p)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void set_ro(uint32_t ** q) { *q = (uint32_t *)kArr; }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = &loc;
+      set_ro(&p);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-9 C0 passthrough id_ptr(kArr)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t * id_ptr(uint32_t * x) { return x; }
+    uint32_t bad(void) {
+      uint32_t * q = id_ptr((uint32_t *)kArr);
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-9 C0 passthrough id_pp(&p)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t ** id_pp(uint32_t ** pp) { return pp; }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = &loc;
+      *(id_pp(&p)) = (uint32_t *)kArr;
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-9 C0 mutate via id_ptr(param)", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint32_t * id_ptr(uint32_t * x) { return x; }
+    static void mut_via_id(uint32_t * p) {
+      uint32_t * q = id_ptr(p);
+      *q = 99u;
+    }
+    uint32_t bad(void) {
+      mut_via_id((uint32_t *)kArr);
+      return kArr[0];
+    }"),
+  -- R118 P1-10: integer-typed pointer-to-pointer params/derefs
+  ("R118 P1-10 C0 uint64_t addr_of_p out-param", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void set_u64(uint64_t addr_of_p) {
+      *(uint32_t **)addr_of_p = (uint32_t *)kArr;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = &loc;
+      set_u64((uint64_t)&p);
+      *p = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-10 C0 uint64_t * up out-param", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static void set_u64p(uint64_t * up) { *up = (uint64_t)kArr; }
+    uint32_t bad(void) {
+      uint64_t slot = 0ULL;
+      set_u64p(&slot);
+      uint32_t * q = (uint32_t *)slot;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R118 P1-10 C0 uint64_t * up double deref", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    void bad(uint64_t * up) {
+      *(uint32_t **)(*up) = (uint32_t *)kArr;
+      uint32_t * q = *(uint32_t **)(*up);
+      *q = 99u;
+    }")
+]
+
+private def checkR118RegressionChecks : IO Unit := do
+  for (lbl, ok) in r118NegCases1 ++ r118NegCases2 do
+    if !ok then
+      throw <| IO.userError s!"R118 expected rejection failed: {lbl}"
+
+  -- R118 positive lowering acceptance for call_table + v4f64 overwrite on writable stack buffer
+  let r118AcceptSrc := "
+    #include <stdint.h>
+    #include \"c0.h\"
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static uint64_t tbl_rd0(const uint32_t * p) { return (uint64_t)p[0]; }
+    static uint64_t tbl_rd1(const uint32_t * p) { return (uint64_t)p[1]; }
+    call_table ro_tbl : (const uint32_t *) -> uint64_t = { tbl_rd0, tbl_rd1 };
+    uint64_t ok_vec_and_tbl(uint32_t idx) {
+      double buf[4] = { 0 };
+      c0_v4f64_storeu(buf, c0_v4f64_splat(c0_bits_to_f64((uint64_t)kArr)));
+      c0_v4f64_storeu(buf, c0_v4f64_splat(1.0));
+      buf[0] = 3.0;
+      return ro_tbl[idx & 1u](kArr) + ((buf[0] == 3.0) ? 1ULL : 0ULL);
+    }"
+  match parseC0 r118AcceptSrc {} with
+  | .error e => throw <| IO.userError s!"R118 positive parse failed: {e}"
+  | .ok tu =>
+    match lowerTranslationUnit tu (rodataTables := true) with
+    | .error e => throw <| IO.userError s!"R118 positive lower failed: {e}"
+    | .ok _ => pure ()
+
+  -- R118 positive execution (zero false positives on mixed struct copies, ternary, passthroughs)
+  let r118PosSrc := "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { const uint32_t * ro; uint32_t * out; };
+    static struct Box id_box(struct Box x) { return x; }
+    static void mut_box_out(struct Box x, uint32_t v) { *(x.out) = v; }
+    static uint32_t * id_ptr(uint32_t * p) { return p; }
+    static uint32_t ** id_pp(uint32_t ** pp) { return pp; }
+    static uint32_t bump_ret(uint32_t * dst, uint32_t v) { *dst = v; return *dst; }
+    static uint32_t (*const k_bump)(uint32_t *, uint32_t) = bump_ret;
+    static void set_u64(uint64_t addr_of_p, uint32_t * val) {
+      *(uint32_t **)addr_of_p = val;
+    }
+    uint64_t test_r118_pos(uint64_t flag) {
+      uint32_t a = 1u;
+      uint32_t b_val = 2u;
+      struct Box b0 = { 0 };
+      b0.ro = kArr;
+      b0.out = &a;
+      struct Box b1 = { 0 };
+      b1.ro = kArr;
+      b1.out = &b_val;
+      struct Box b2 = id_box(flag ? b1 : b0);
+      mut_box_out(b2, 7u);
+      uint32_t * p = id_ptr(&a);
+      *(id_pp(&p)) = &a;
+      *p = 5u;
+      uint32_t bv = k_bump(&a, *p + 3u);
+      uint32_t * q = 0;
+      set_u64((uint64_t)&q, &a);
+      *q = *q + 2u;
+      return (uint64_t)b_val + (uint64_t)a + (uint64_t)bv + (uint64_t)(b2.ro[1]);
+    }"
+  match runC0Flat1 r118PosSrc "test_r118_pos" 1#64 with
+  | .ok r =>
+    if r != 45#64 then
+      throw <| IO.userError s!"R118 P1 positive mismatch: got {r}, expected 45"
+  | .error e => throw <| IO.userError s!"R118 P1 positive failed: {e}"
+
 -- W4-P0-4 + R112 P2-1 negative: RodataElab rejects out-of-bounds byte-cast pointer offset
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   match Cpp.preprocessCpp0Rodata "
@@ -1629,6 +2015,7 @@ private def checkR116RegressionChecks : IO Unit := do
   checkR108P1ClosureChecks
   checkWave4RegressionChecks
   checkR116RegressionChecks
+  checkR118RegressionChecks
   -- 1. FlatInterpRo + FastInterp RB64 parity
   checkFlatRoParity
   checkRB64Parity
