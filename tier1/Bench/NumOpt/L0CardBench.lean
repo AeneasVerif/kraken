@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
 import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
@@ -12,18 +13,20 @@ import Common.ExecJit
 import Common.MetaBench
 
 /-!
-# `Bench.NumOpt.L0CardBench`: Live LeanQbe W^X JIT vs `g++ -O3` Benchmark (`l0_card_bench`)
+# `Bench.NumOpt.L0CardBench`: Live W^X JIT Stage-1 + Verified Stage-2 (`l0_card_bench`)
 
-Benchmarks the Stage-1 `bwen_l0_card_fast.h` solver (`bwenStage1L0CardImg`, exporting both
-`bwen_l0_card_fast_solve_bytes` and `bwen_l0_card_fast_path_bytes`) natively on x86-64 via zero-copy
-`RoBuf.withLoaded` + `Code.runWithRo` against a `g++ -O3 -march=native` reference binary across
-EM spectral datasets (`Ext 1` `M=1`, `Ext 2` `q=1..Q`, `Ext 3` `M=10,20`, and `comp_distinct`).
+Benchmarks the Stage-1 `bwen_l0_card_fast*.h` solver (`bwenStage1L0CardImg`, exporting both
+`bwen_l0_card_fast_solve_bytes` and `bwen_l0_card_fast_path_bytes`) and the formally verified
+Stage-2 batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker (`bwenL0CardCheckerImg`,
+exporting `bwen_l0_card_check_bytes`) natively on x86-64 via zero-copy `RoBuf.withLoaded` +
+reusable zero-mmap `WorkBuf.withAlloc` + `Code.runWithRoAndWork`.
 -/
 
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+open LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -34,6 +37,7 @@ private def l0CardMaxP : Nat := 16384
 private def l0CardMaxK : Nat := 64
 private def l0CardMaxM : Nat := 64
 private def l0CardGramP : Nat := 256
+private def l0CardResP : Nat := 2048
 private def l0CardCacheCols : Nat := 512
 private def l0CardMaxWs : Nat := 64
 private def l0CardMaxTree : Nat := 131072
@@ -41,6 +45,8 @@ private def l0CardMaxFix : Nat := 524288
 private def l0CardCfgHdr : Nat := 56
 private def l0CardOutHdr : Nat := 64
 private def l0CardPathRec : Nat := 64
+private def l0CardEmitTailBytes : Nat := 32 * 1024 * 1024
+private def l0c1TileB : Nat := 16
 private def iv64DotMaxN : Nat := 2251799813685248
 
 private def l0CardFlagScreen : UInt64 := 1
@@ -49,6 +55,9 @@ private def l0CardFlagRelTol : UInt64 := 4
 private def l0CardFlagGram : UInt64 := 8
 private def l0CardFlagStrong : UInt64 := 16
 private def l0CardFlagCompDistinct : UInt64 := 32
+private def l0CardFlagNoSos1 : UInt64 := 64
+private def l0CardFlagEmitL0c1 : UInt64 := 128
+private def l0CardFlagMinEffect : UInt64 := 256
 
 private def l0CardWorkBytes (n p kMax poolM : Nat) : Nat :=
   if n == 0 || p == 0 || n > bwenMaxDim || p > l0CardMaxP then 0
@@ -58,21 +67,34 @@ private def l0CardWorkBytes (n p kMax poolM : Nat) : Nat :=
   else
     let ps := cAlign8 p
     let sz0 := l0CardOutHdr + p * 8 + poolM * 16 +
-      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1008 + 7 * p * 8
+      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1296 + 7 * p * 8
     let szGram :=
       if p <= l0CardGramP then 2 * p * p * 8
-      else l0CardCacheCols * p * 8 + cAlign8 (l0CardCacheCols * 4) +
-        l0CardCacheCols * 8 + cAlign8 (p * 4)
-    let szRest := 4 * n * 8 + 12 * p * 8 + 5 * ps +
+      else if p <= l0CardResP then
+        l0CardCacheCols * p * 8 + cAlign8 (l0CardCacheCols * 4) +
+          l0CardCacheCols * 8 + cAlign8 (p * 4)
+      else 0
+    let szSos := 4 * cAlign8 (p * 4) + cAlign8 ((p + 1) * 4)
+    let szRest := 5 * n * 8 + 16 * p * 8 + szSos + 5 * ps +
       15 * l0CardMaxWs * 8 + 2 * l0CardMaxWs * l0CardMaxWs * 8 +
-      (l0CardMaxK + 4) * 8 + 7 * (l0CardMaxK + 2) * 8 +
+      (l0CardMaxK + 4) * 8 + 64 * 8 + 64 * 4 + 32 +
+      7 * (l0CardMaxK + 2) * 8 +
       16 * (l0CardMaxK + 2) * 8 +
-      l0CardMaxTree * 40 + l0CardMaxTree * 16 + l0CardMaxFix * 8
+      l0CardMaxTree * 56 + l0CardMaxTree * 16 + l0CardMaxFix * 8
     sz0 + szGram + szRest
 
 private def l0CardPathWorkBytes (n p qMax : Nat) : Nat :=
   let base := l0CardWorkBytes n p qMax 1
   if base == 0 then 0 else base + qMax * (l0CardPathRec + p * 8)
+
+private def l0c1WorkBytes (n p poolM maxDepth : Nat) : Nat :=
+  if n == 0 || p == 0 || poolM == 0 || maxDepth == 0 ||
+      n > bwenMaxDim || p > l0CardMaxP || poolM > l0CardMaxM || maxDepth > p + 2 then 0
+  else
+    let stride := cAlign8 p
+    64 + poolM * 8 + poolM * p * 8 + 80 + 312 + 2 * n * 8 + p * 8 + stride +
+      maxDepth * stride + maxDepth * 8 + l0c1TileB * stride + l0c1TileB * n * 8 +
+      128 * 8 + 32 * 8 + l0c1TileB * p * 8 + l0c1TileB * 64 * 16 + p * 8 + p * 8
 
 private structure CliOpts where
   mode : String := "ext1"
@@ -83,6 +105,9 @@ private structure CliOpts where
   maxMs : Nat := 10000
   maxNodes : Nat := 200000
   exactK : Bool := false
+  noSos1 : Bool := false
+  verify : Bool := false
+  verifySelfTest : Bool := false
   rhoFloor : Float := 1e-4
   lam0Val : Float := 0.0
   reps : Nat := 1
@@ -138,6 +163,12 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with maxNodes := nd }; rest := tl
     | "--exact-k" :: tl =>
       opts := { opts with exactK := true }; rest := tl
+    | "--no-sos1" :: tl =>
+      opts := { opts with noSos1 := true }; rest := tl
+    | "--verify" :: tl =>
+      opts := { opts with verify := true }; rest := tl
+    | "--verify-self-test" :: tl =>
+      opts := { opts with verifySelfTest := true }; rest := tl
     | "--rho-floor" :: rStr :: tl =>
       let rf ← parseSciFloat rStr
       opts := { opts with rhoFloor := rf }; rest := tl
@@ -255,6 +286,7 @@ private def stage1L0CardInlPlan : LeanQbe.T.InlPlan :=
   , ("l0c_half_conj_lo", ["f64_mul_hi", "f64_mul_lo", "f64_sub_lo", "f64_div_lo"])
   , ("l0c_coord_conj_lo_p", ["f64_sub_lo", "l0c_half_conj_lo"])
   , ("bwen_l0_card_fast_primal_upper", ["f64_add_hi"])
+  , ("l0c_dual_accum_col", ["bwen_coord_conj_hi_p"])
   , ("bwen_l0_card_fast_node_dual_lower", ["bwen_coord_conj_hi_p"])
   , ("l0c_init_precomp", ["f64_mul_hi", "f64_sub_lo", "f64_div_hi", "f64_add_hi", "f64_sqrt_hi"])
   , ("l0c_gram_dual_lower", gramRound ++ ["bwen_coord_conj_hi_p"])
@@ -490,7 +522,7 @@ private def loadCompIds (path : String) (p : Nat) : IO (Array UInt32) := do
 
 private def encodeL0CardCfg (tolRel : Float) (maxNodes : Nat) (flags : UInt64)
     (kCap poolM maxMs p : Nat) (lam0Val : Float)
-    (compIds? : Option (Array UInt32)) : ByteArray := Id.run do
+    (compIds? : Option (Array UInt32)) (deltaMin : Float := 0.0) : ByteArray := Id.run do
   let mut ba := ByteArray.emptyWithCapacity
     (l0CardCfgHdr + p * 8 + cAlign8 (p * 4))
   ba := pushF64LE ba tolRel
@@ -499,8 +531,11 @@ private def encodeL0CardCfg (tolRel : Float) (maxNodes : Nat) (flags : UInt64)
   ba := pushU64LE ba (UInt64.ofNat kCap)
   ba := pushU64LE ba (UInt64.ofNat poolM)
   ba := pushU64LE ba (UInt64.ofNat (maxMs * 1000))
-  ba := pushU64LE ba 0
-  if lam0Val != 0.0 || compIds?.isSome then
+  if (flags &&& l0CardFlagMinEffect) != 0 then
+    ba := pushF64LE ba deltaMin
+  else
+    ba := pushU64LE ba 0
+  if lam0Val != 0.0 || compIds?.isSome || (flags &&& l0CardFlagMinEffect) != 0 then
     for _ in [:p] do
       ba := pushF64LE ba lam0Val
   if let some cids := compIds? then
@@ -509,6 +544,197 @@ private def encodeL0CardCfg (tolRel : Float) (maxNodes : Nat) (flags : UInt64)
     let pad := cAlign8 (p * 4) - p * 4
     ba := pushZeros ba pad
   return ba
+
+private structure Stage2VerifyResult where
+  rc : UInt64
+  dLo : Float
+  pHi : Float
+  gapHi : Float
+  errCode : UInt64
+  leaves : UInt64
+  poolLen : UInt64
+  poolM : UInt64
+  bestMs : Float
+  deriving Repr, Inhabited
+
+private def runNativeStage2 (chkCode : LeanQbe.Native.Code) (chkOff : Nat)
+    (probRo : LeanQbe.Native.RoBuf) (certBA : ByteArray) (n p reps : Nat) :
+    IO Stage2VerifyResult := do
+  if certBA.size < 64 then
+    return { rc := 0, dLo := 0.0, pHi := 0.0, gapHi := 0.0, errCode := 8,
+             leaves := 0, poolLen := 0, poolM := 0, bestMs := 0.0 }
+  let flags2 := cReadU64LE certBA 24
+  let m2 := max 1 (((flags2 >>> 8) &&& 255).toNat)
+  let md2 := max 1 (min (p + 2) (((flags2 >>> 16) &&& 65535).toNat))
+  let w2Need := max 256 (l0c1WorkBytes n p m2 md2)
+  LeanQbe.Native.RoBuf.withLoaded certBA fun certRo =>
+    LeanQbe.Native.WorkBuf.withAlloc w2Need fun work2 => do
+      let args : Array LeanQbe.Native.WorkArg :=
+        #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+      let t0 ← IO.monoNanosNow
+      let res0 ← chkCode.runWithRoAndWork chkOff #[probRo, certRo] #[work2] #[] args
+      let t1 ← IO.monoNanosNow
+      let mut bestMs := (t1 - t0).toFloat / 1e6
+      let hdr2 ← work2.read 0 64
+      for _ in [1 : max 1 reps] do
+        let ta ← IO.monoNanosNow
+        let resi ← chkCode.runWithRoAndWork chkOff #[probRo, certRo] #[work2] #[] args
+        let tb ← IO.monoNanosNow
+        unless resi.rc == res0.rc do
+          throw (IO.userError "Stage-2 L0C1 checker nondeterministic rc across reps")
+        let ms := (tb - ta).toFloat / 1e6
+        if ms < bestMs then bestMs := ms
+      return {
+        rc := res0.rc
+        dLo := readF64LE hdr2 8
+        pHi := readF64LE hdr2 16
+        gapHi := readF64LE hdr2 24
+        errCode := cReadU64LE hdr2 32
+        leaves := cReadU64LE hdr2 40
+        poolLen := cReadU64LE hdr2 48
+        poolM := cReadU64LE hdr2 56
+        bestMs := bestMs
+      }
+
+private def makeSynthBwn1 (n p : Nat) (seed : UInt64) (signed : Bool) (rhoVal : Float)
+    (lam1Val : Float) (trueCols : Array (Nat × Float))
+    (dupCluster : Bool := false) : ByteArray := Id.run do
+  let sz := bwenProbBytesSize n p 0
+  let mut ba := ByteArray.emptyWithCapacity sz
+  ba := pushU64LE ba bwenWireMagic
+  ba := pushU64LE ba bwenWireVersion
+  ba := pushU64LE ba (UInt64.ofNat n)
+  ba := pushU64LE ba (UInt64.ofNat p)
+  ba := pushU64LE ba 0
+  ba := pushU64LE ba 0
+  ba := pushU64LE ba 0
+  ba := pushU64LE ba (UInt64.ofNat sz)
+  -- Generate deterministic column-major X
+  let mut xCols : Array (Array Float) := Array.emptyWithCapacity p
+  let mut st := seed
+  for j in [:p] do
+    let mut col := Array.emptyWithCapacity n
+    if dupCluster && j > 0 && j % 3 != 0 then
+      let baseCol := xCols[(j / 3) * 3]!
+      for i in [:n] do
+        st := st * 6364136223846793005 + 1442695040888963407
+        let u := ((st >>> 11).toFloat / 9007199254740992.0) - 0.5
+        col := col.push (baseCol[i]! + 0.02 * u)
+    else
+      for _ in [:n] do
+        st := st * 6364136223846793005 + 1442695040888963407
+        let u := ((st >>> 11).toFloat / 9007199254740992.0) * 2.0 - 1.0
+        col := col.push u
+    xCols := xCols.push col
+  for j in [:p] do
+    let col := xCols[j]!
+    for i in [:n] do
+      ba := pushF64LE ba (col[i]!)
+  -- y = sum trueCols + small noise
+  for i in [:n] do
+    st := st * 6364136223846793005 + 1442695040888963407
+    let eps := (((st >>> 11).toFloat / 9007199254740992.0) - 0.5) * 0.05
+    let mut yi := eps
+    for (cj, bv) in trueCols do
+      if cj < p then
+        yi := yi + bv * (xCols[cj]![i]!)
+    ba := pushF64LE ba yi
+  for _ in [:p] do ba := pushF64LE ba lam1Val
+  for _ in [:p] do ba := pushF64LE ba lam1Val
+  for _ in [:p] do ba := pushF64LE ba rhoVal
+  for _ in [:p] do ba := pushF64LE ba (if signed then -10.0 else 0.0)
+  for _ in [:p] do ba := pushF64LE ba 10.0
+  return ba
+
+private def runVerifySelfTest (s1Code : LeanQbe.Native.Code) (solveOff : Nat)
+    (chkCode : LeanQbe.Native.Code) (chkOff : Nat) (reps : Nat) : IO Unit := do
+  IO.println ("# End-to-End Live W^X JIT Verification " ++
+    "(`bwenStage1L0CardImg` -> `L0C1` -> `bwenL0CardCheckerImg`)")
+  IO.println ("| Case | `n x p` | `K/M` | S1 JIT (ms) | S2 Verified JIT (ms) | " ++
+    "Cert (B) | Leaves | Pool | `P_hi` | `gap_hi` | Status |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  let baseFlags : UInt64 :=
+    l0CardFlagScreen ||| l0CardFlagRelTol ||| l0CardFlagGram |||
+    l0CardFlagStrong ||| l0CardFlagEmitL0c1
+  let cases : Array (String × Nat × Nat × Nat × Nat × UInt64 × Float × Float ×
+      Bool × Bool × Float × Array (Nat × Float)) := #[
+    ("nnls_le_k3", 24, 10, 3, 1, baseFlags,
+      0.01, 0.0, false, false, 0.0, #[(1, 1.5), (4, 0.9), (7, 0.6)]),
+    ("exact_k3_signed", 24, 10, 3, 1, baseFlags ||| l0CardFlagExactK,
+      0.01, 0.02, true, false, 0.0, #[(0, 1.4), (3, -1.1), (8, 0.7)]),
+    ("topm10_rashomon", 24, 9, 2, 10, baseFlags,
+      0.01, 0.0, false, false, 0.0, #[(2, 1.2), (6, 0.8)]),
+    ("comp_distinct_sos1", 24, 12, 3, 5, baseFlags ||| l0CardFlagCompDistinct,
+      0.01, 0.0, false, true, 0.0, #[(0, 1.3), (3, 0.9), (6, 0.7)]),
+    ("min_effect_top3", 24, 9, 2, 3, baseFlags ||| l0CardFlagMinEffect,
+      0.01, 0.0, true, false, 0.2, #[(1, 1.2), (5, -0.8)])
+  ]
+  let savedProbRef ← IO.mkRef (none : Option (ByteArray × ByteArray × Nat × Nat))
+  for idx in [:cases.size] do
+    let (name, n, p, kCap, poolM, flags, rhoVal, lam0Val, signed, compDist,
+      deltaMin, trueCols) := cases[idx]!
+    let probBA := makeSynthBwn1 n p (0x12345678 + UInt64.ofNat idx * 97)
+      signed rhoVal 0.0 trueCols compDist
+    let compIds? : Option (Array UInt32) :=
+      if compDist then some (Array.ofFn (n := p) fun j => UInt32.ofNat (j.val / 3))
+      else none
+    let cfgBA := encodeL0CardCfg 1e-4 50000 flags kCap poolM 10000 p lam0Val compIds? deltaMin
+    let baseWork := l0CardWorkBytes n p kCap poolM
+    let totalWork := baseWork + l0CardEmitTailBytes
+    LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
+      LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+        LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+          let args : Array LeanQbe.Native.WorkArg :=
+            #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+          let t0 ← IO.monoNanosNow
+          let res1 ← s1Code.runWithRoAndWork solveOff #[probRo, cfgRo] #[work1] #[] args
+          let t1 ← IO.monoNanosNow
+          let s1Ms := (t1 - t0).toFloat / 1e6
+          unless res1.rc == 1 do
+            let h1 ← work1.read 0 64
+            let errC := cReadU64LE h1 32
+            throw (IO.userError s!"verify-self-test {name}: Stage-1 failed rc={res1.rc} err={errC}")
+          let certSzBA ← work1.read baseWork 8
+          let certBytes := (cReadU64LE certSzBA 0).toNat
+          unless certBytes >= 64 && baseWork + 8 + certBytes <= totalWork do
+            throw (IO.userError
+              s!"verify-self-test {name}: invalid emitted L0C1 cert size={certBytes}")
+          let certBA ← work1.read (baseWork + 8) certBytes
+          let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p reps
+          unless s2.rc == 1 do
+            throw (IO.userError
+              (s!"verify-self-test {name}: Stage-2 VERIFIED checker rejected valid cert! " ++
+               s!"rc={s2.rc} err={s2.errCode}"))
+          if idx == 0 then
+            savedProbRef.set (some (probBA, certBA, n, p))
+          IO.println (
+            s!"| `{name}` | `{n}x{p}` | `{kCap}/{poolM}` | {fmtMs s1Ms} | {fmtMs s2.bestMs} | " ++
+            s!"{certBytes} | {s2.leaves} | `{s2.poolLen}/{s2.poolM}` | `{fmtSci2 s2.pHi}` | " ++
+            s!"`{fmtSci2 s2.gapHi}` | VERIFIED |")
+  -- Hostile tampering suite on live verified x86-64 W^X JIT image!
+  let some (probBA, certBA, n, p) ← savedProbRef.get
+    | throw (IO.userError "verify-self-test: no saved cert for hostile test")
+  let attacks : Array (String × ByteArray) := #[
+    ("bad_magic", certBA.set! 0 (certBA.get! 0 ^^^ 0xFF)),
+    ("truncated_cert", certBA.extract 0 (certBA.size - 16)),
+    ("bad_version", certBA.set! 8 (certBA.get! 8 + 1)),
+    ("zero_events", Id.run do
+      let mut b := certBA
+      for k in [:8] do b := b.set! (56 + k) 0
+      return b),
+    ("corrupt_tail_byte", certBA.set! (certBA.size - 1) (certBA.get! (certBA.size - 1) ^^^ 0x5A))
+  ]
+  let rejRef ← IO.mkRef (0 : Nat)
+  LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
+    for (atkName, badCert) in attacks do
+      let s2 ← runNativeStage2 chkCode chkOff probRo badCert n p 1
+      unless s2.rc == 0 do
+        throw (IO.userError
+          s!"verify-self-test hostile '{atkName}': checker ACCEPTED tampered cert! rc={s2.rc}")
+      rejRef.modify (· + 1)
+  let rej ← rejRef.get
+  IO.println ("- Hostile tampering checks on verified `bwenL0CardCheckerImg` W^X JIT: " ++
+    s!"**{rej}/{attacks.size} rejected (`rc=0`)**.")
 
 private structure RefL0Result where
   rc : UInt64
@@ -558,6 +784,7 @@ private def runRefL0 (refBin mode : String) (tmpDir : System.FilePath)
   return { rc, bestMs, dLoBits, pHiBits, gapHiBits, nodes, poolOrCert, errCode }
 
 private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
+    (chkCode? : Option (LeanQbe.Native.Code × Nat))
     (opts : CliOpts) (path : String) : IO (Option Float × Bool) := do
   let rawProb ← IO.FS.readBinFile path
   let probBA ← patchRhoFloor rawProb opts.rhoFloor
@@ -566,44 +793,61 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
   let compIds? ← match opts.compIdsPath? with
     | some cp => some <$> loadCompIds cp p
     | none => pure none
+  let isPath := opts.mode == "ext2"
+  let doVerify := opts.verify && !isPath && chkCode?.isSome
   let flags : UInt64 :=
     l0CardFlagScreen ||| l0CardFlagRelTol ||| l0CardFlagGram ||| l0CardFlagStrong |||
     (if opts.exactK then l0CardFlagExactK else 0) |||
+    (if opts.noSos1 then l0CardFlagNoSos1 else 0) |||
+    (if doVerify then l0CardFlagEmitL0c1 else 0) |||
     (if compIds?.isSome then l0CardFlagCompDistinct else 0)
   let cfgBA := encodeL0CardCfg opts.tolRel opts.maxNodes flags
     opts.kCap opts.poolM opts.maxMs p opts.lam0Val compIds?
-  let isPath := opts.mode == "ext2"
   let entryOff := if isPath then pathOff else solveOff
-  let fnName := if isPath then "bwen_l0_card_fast_path_bytes" else "bwen_l0_card_fast_solve_bytes"
-  let workLen :=
+  let baseWork :=
     if isPath then l0CardPathWorkBytes n p opts.kCap
     else l0CardWorkBytes n p opts.kCap opts.poolM
-  unless workLen > 0 do
+  unless baseWork > 0 do
     throw (IO.userError s!"{path}: invalid l0CardWorkBytes for n={n} p={p} K={opts.kCap}")
-  let abi : NativeAbi := {
-    args := #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
-    scratch := #[workLen]
-    outs := #[(0, 64)]
-  }
+  let totalWork := if doVerify then baseWork + l0CardEmitTailBytes else baseWork
   let baseOff := if isPath then l0CardWorkBytes n p opts.kCap 1 else 0
   let pathStride := l0CardPathRec + p * 8
-  let probes :=
-    if isPath then #[(0, 0, 64), (0, baseOff, opts.kCap * pathStride)]
-    else #[(0, 0, 64)]
-  let (rc, hdrBA, pathTailBA, jitMs) ←
-    LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-      let (res0, t0Ns) ← runCodeWithRo code entryOff abi #[probRo] #[cfgBA] (some probes)
-      let hdrBA := res0.outputs[0]?.getD ByteArray.empty
-      let tailBA := res0.outputs[1]?.getD ByteArray.empty
-      let mut bestMs := t0Ns.toFloat / 1e6
-      if opts.reps > 1 then
-        for _ in [1 : opts.reps] do
-          let (resi, tiNs) ← runCodeWithRo code entryOff abi #[probRo] #[cfgBA] (some probes)
-          unless resi.rc == res0.rc do
-            throw (IO.userError s!"{path}: nondeterministic rc across reps")
-          let ms := tiNs.toFloat / 1e6
-          if ms < bestMs then bestMs := ms
-      return (res0.rc, hdrBA, tailBA, bestMs)
+  let (rc, hdrBA, pathTailBA, jitMs, s2Str) ←
+    LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
+      LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+        LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+          let args : Array LeanQbe.Native.WorkArg :=
+            #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+          let t0 ← IO.monoNanosNow
+          let res0 ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
+          let t1 ← IO.monoNanosNow
+          let mut bestMs := (t1 - t0).toFloat / 1e6
+          let hdrBA ← work1.read 0 64
+          let tailBA ←
+            if isPath then work1.read baseOff (opts.kCap * pathStride)
+            else pure ByteArray.empty
+          if opts.reps > 1 then
+            for _ in [1 : opts.reps] do
+              let ta ← IO.monoNanosNow
+              let resi ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
+              let tb ← IO.monoNanosNow
+              unless resi.rc == res0.rc do
+                throw (IO.userError s!"{path}: nondeterministic rc across reps")
+              let ms := (tb - ta).toFloat / 1e6
+              if ms < bestMs then bestMs := ms
+          let mut s2Msg := ""
+          if doVerify && res0.rc == 1 then
+            if let some (chkCode, chkOff) := chkCode? then
+              let certSzBA ← work1.read baseWork 8
+              let certBytes := (cReadU64LE certSzBA 0).toNat
+              if certBytes >= 64 && baseWork + 8 + certBytes <= totalWork then
+                let certBA ← work1.read (baseWork + 8) certBytes
+                let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p opts.reps
+                s2Msg := if s2.rc == 1 then s!" [S2:{fmtMs s2.bestMs}ms,{s2.leaves}L]"
+                  else s!" [S2:FAIL({s2.errCode})]"
+              else
+                s2Msg := " [S2:NO_CERT]"
+          return (res0.rc, hdrBA, tailBA, bestMs, s2Msg)
   let (dLo, pHi, gapHi, nodes, poolOrCert, errCode) :=
     if isPath then
       let nCert := cReadU64LE hdrBA 0
@@ -619,7 +863,7 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
        cReadU64LE hdrBA 40, cReadU64LE hdrBA 48, cReadU64LE hdrBA 32)
   let mut refMsStr := "—"
   let mut ratioStr := "—"
-  let mut parityStr := if rc == 1 then "OPT" else s!"ERR({errCode})"
+  let mut parityStr := (if rc == 1 then "OPT" else s!"ERR({errCode})") ++ s2Str
   let mut ratioVal : Option Float := none
   if let some refBin := opts.refBin? then
     let ref ← runRefL0 refBin opts.mode opts.tmpDir probBA cfgBA opts.reps
@@ -631,14 +875,13 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
     let bitExact := rc == ref.rc && dLo.toBits == ref.dLoBits &&
       pHi.toBits == ref.pHiBits && gapHi.toBits == ref.gapHiBits &&
       nodes == ref.nodes && poolOrCert == ref.poolOrCert
-    parityStr := if bitExact then "EXACT"
-      else s!"DIFF(rc={rc}/{ref.rc},n={nodes}/{ref.nodes})"
+    parityStr := (if bitExact then "EXACT"
+      else s!"DIFF(rc={rc}/{ref.rc},n={nodes}/{ref.nodes})") ++ s2Str
   let name := (System.FilePath.mk path).fileName.getD path
   IO.println (
     s!"| {name} | `{opts.mode}` | `{n}x{p}` | `K={opts.kCap},M={opts.poolM}` | " ++
     s!"{fmtMs jitMs} | {refMsStr} | {ratioStr} | {nodes} | {poolOrCert} | " ++
     s!"`{fmtSci2 pHi}` | `{fmtSci2 gapHi}` | {parityStr} |")
-  let _ := fnName
   return (ratioVal, rc == 1)
 
 private def parseCsvU32List (s : String) : Array UInt32 := Id.run do
@@ -650,6 +893,7 @@ private def parseCsvU32List (s : String) : Array UInt32 := Id.run do
   return out
 
 private def runSuiteTsv (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
+    (chkCode? : Option (LeanQbe.Native.Code × Nat))
     (opts : CliOpts) (tsvPath : String) : IO Unit := do
   let raw ← IO.FS.readFile tsvPath
   let lines := (raw.splitOn "\n").filter (fun s => !s.trimAscii.toString.isEmpty)
@@ -686,35 +930,52 @@ private def runSuiteTsv (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
         cache := cache.insert bwn1Path patched
         pure patched
     let isPath := ext == "ext2_path"
+    let doVerify := opts.verify && !isPath && chkCode?.isSome
     let modeStr := if isPath then "ext2" else if mReq > 1 then "ext3" else "ext1"
     let entryOff := if isPath then pathOff else solveOff
     let flags : UInt64 :=
-      l0CardFlagScreen ||| l0CardFlagRelTol ||| l0CardFlagGram ||| l0CardFlagStrong
+      l0CardFlagScreen ||| l0CardFlagRelTol ||| l0CardFlagGram ||| l0CardFlagStrong |||
+      (if opts.noSos1 then l0CardFlagNoSos1 else 0) |||
+      (if doVerify then l0CardFlagEmitL0c1 else 0)
     let cfgBA := encodeL0CardCfg opts.tolRel opts.maxNodes flags
       qParam mReq opts.maxMs p opts.lam0Val none
-    let workLen :=
+    let baseWork :=
       if isPath then l0CardPathWorkBytes n p qParam
       else l0CardWorkBytes n p qParam mReq
-    let abi : NativeAbi := {
-      args := #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
-      scratch := #[workLen]
-      outs := #[(0, 64)]
-    }
+    let totalWork := if doVerify then baseWork + l0CardEmitTailBytes else baseWork
     let baseOff := if isPath then l0CardWorkBytes n p qParam 1 else 0
     let pathStride := l0CardPathRec + p * 8
-    let probes :=
-      if isPath then #[(0, 0, 64), (0, baseOff, qParam * pathStride)]
-      else #[(0, 0, 64)]
-    let (rc, hdrBA, pathTailBA, jitMs) ←
-      LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-        let (res0, t0Ns) ← runCodeWithRo code entryOff abi #[probRo] #[cfgBA] (some probes)
-        let mut bestMs := t0Ns.toFloat / 1e6
-        for _ in [1 : opts.reps] do
-          let (_, tiNs) ← runCodeWithRo code entryOff abi #[probRo] #[cfgBA] (some probes)
-          let ms := tiNs.toFloat / 1e6
-          if ms < bestMs then bestMs := ms
-        return (res0.rc, res0.outputs[0]?.getD ByteArray.empty,
-                res0.outputs[1]?.getD ByteArray.empty, bestMs)
+    let (rc, hdrBA, pathTailBA, jitMs, s2Str) ←
+      LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
+        LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+          LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+            let args : Array LeanQbe.Native.WorkArg :=
+              #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+            let t0 ← IO.monoNanosNow
+            let res0 ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
+            let t1 ← IO.monoNanosNow
+            let mut bestMs := (t1 - t0).toFloat / 1e6
+            let hdrBA ← work1.read 0 64
+            let tailBA ←
+              if isPath then work1.read baseOff (qParam * pathStride)
+              else pure ByteArray.empty
+            for _ in [1 : opts.reps] do
+              let ta ← IO.monoNanosNow
+              let _ ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
+              let tb ← IO.monoNanosNow
+              let ms := (tb - ta).toFloat / 1e6
+              if ms < bestMs then bestMs := ms
+            let mut s2Msg := ""
+            if doVerify && res0.rc == 1 then
+              if let some (chkCode, chkOff) := chkCode? then
+                let certSzBA ← work1.read baseWork 8
+                let certBytes := (cReadU64LE certSzBA 0).toNat
+                if certBytes >= 64 && baseWork + 8 + certBytes <= totalWork then
+                  let certBA ← work1.read (baseWork + 8) certBytes
+                  let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p opts.reps
+                  s2Msg := if s2.rc == 1 then s!" [S2:{fmtMs s2.bestMs}ms]"
+                    else s!" [S2:FAIL({s2.errCode})]"
+            return (res0.rc, hdrBA, tailBA, bestMs, s2Msg)
     let (dLo, pHi, nodes, poolOrCert) :=
       if isPath then
         let nCert := cReadU64LE hdrBA 0
@@ -732,7 +993,7 @@ private def runSuiteTsv (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
     totalCnt := totalCnt + 1
     let mut refMsStr := "—"
     let mut ratioStr := "—"
-    let mut parityStr := if rc == 1 then "OPT" else "TIMEOUT"
+    let mut parityStr := (if rc == 1 then "OPT" else "TIMEOUT") ++ s2Str
     let mut gccMsCsv := ""
     let mut ratioCsv := ""
     let mut gccRcCsv := ""
@@ -785,21 +1046,32 @@ public def main (args : List String) : IO UInt32 := do
     | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_solve_bytes")
   let some pathOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_path_bytes"
     | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_path_bytes")
+  let some chkOff := bwenL0CardCheckerImg.entry? "bwen_l0_card_check_bytes"
+    | throw (IO.userError "bwenL0CardCheckerImg missing bwen_l0_card_check_bytes")
   let t0 ← IO.monoNanosNow
   let code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardImg.text
+  let chkCode ← LeanQbe.Native.Code.load .x86_64 bwenL0CardCheckerImg.text
   let t1 ← IO.monoNanosNow
-  IO.println ("# Stage-1 `L0CardFast` Live LeanQbe W^X JIT Benchmark (`bwenStage1L0CardImg`)")
-  IO.println (s!"- Image size: {bwenStage1L0CardImg.text.size} B, " ++
-    s!"W^X load {fmtMs ((t1 - t0).toFloat / 1e6)} ms, " ++
-    s!"entries: `solve@{solveOff}`, `path@{pathOff}`")
+  IO.println ("# Stage-1 `L0CardFast` + Verified Stage-2 `L0C1` Live LeanQbe W^X JIT Benchmark")
+  IO.println (
+    s!"- Stage-1 image: {bwenStage1L0CardImg.text.size} B " ++
+    s!"(`solve@{solveOff}`, `path@{pathOff}`)")
+  let loadMs := fmtMs ((t1 - t0).toFloat / 1e6)
+  IO.println (
+    s!"- Stage-2 verified image: {bwenL0CardCheckerImg.text.size} B " ++
+    s!"(`check@{chkOff}`), W^X load {loadMs} ms")
   if let some refBin := opts.refBin? then
     IO.println s!"- Reference `g++ -O3 -march=native`: `{refBin}`"
   IO.println ""
+  if opts.verifySelfTest then
+    runVerifySelfTest code solveOff chkCode chkOff opts.reps
+    return 0
   if let some tsvPath := opts.suiteTsv? then
-    runSuiteTsv code solveOff pathOff opts tsvPath
+    runSuiteTsv code solveOff pathOff (some (chkCode, chkOff)) opts tsvPath
     return 0
   if opts.bwn1Files.isEmpty then
-    IO.println "No --bwn1 or --suite-tsv provided; image loaded and verified OK."
+    IO.println ("No --bwn1, --suite-tsv, or --verify-self-test provided; " ++
+      "both W^X images loaded and verified OK.")
     return 0
   IO.println ("| Dataset | Mode | `n x p` | Config | JIT (ms) | `g++ -O3` (ms) | " ++
     "JIT/`g++` | Nodes | Pool/Cert | `P_hi` | `gap_hi` | Parity |")
@@ -807,7 +1079,7 @@ public def main (args : List String) : IO UInt32 := do
   let mut logSum : Float := 0.0
   let mut ratioCnt : Nat := 0
   for path in opts.bwn1Files do
-    let (rat?, _) ← runOneBwn1 code solveOff pathOff opts path
+    let (rat?, _) ← runOneBwn1 code solveOff pathOff (some (chkCode, chkOff)) opts path
     if let some r := rat? then
       if r > 0.0 then
         logSum := logSum + Float.log r
