@@ -100,8 +100,8 @@ HUB_DOCSTRINGS: dict[str, str] = {
         "(`LeanQbe.T.Examples.Flint.*`). -/"
     ),
     "LeanQbe.T.Examples.NumOpt.Hub": (
-        "/-! Subsystem hub re-exporting arch-free verified NumOpt modules "
-        "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`). -/"
+        "/-!\nSubsystem hub re-exporting arch-free verified NumOpt modules\n"
+        "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "

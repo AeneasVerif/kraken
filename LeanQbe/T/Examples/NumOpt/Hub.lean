@@ -151,4 +151,7 @@ public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 
 set_option autoImplicit false
 
-/-! Subsystem hub re-exporting arch-free verified NumOpt modules (`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`). -/
+/-!
+Subsystem hub re-exporting arch-free verified NumOpt modules
+(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).
+-/
