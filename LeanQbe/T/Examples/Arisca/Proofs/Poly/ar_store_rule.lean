@@ -740,7 +740,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
                   by simp [rsH', hrshC_len], hrspJ_len.trans hrspC_len,
                   hstep.1, hstep.2.1, hstep.2.2.1, hstep.2.2.2.1,
                   by rw [hip1]; exact hstep.2.2.2.2, ?_⟩
-              exact sep_cast hm' (by ac_rfl)
+              fperm hm'
       · ftactic =>
           have hi_done : iV.toNat = s.tn.toNat := by c0_grind
           have hrsN_done : rsN = s.rs_n.toNat + s.tn.toNat := by rw [hrsN_eq, hi_done]

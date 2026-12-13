@@ -128,25 +128,12 @@ private theorem packedVar_toStd_eval_eq (σ : Assignment) (w idx : Nat) :
       cases eq_of_heq hbv
       rfl
 
-private theorem packedVar_ofStd_eval_eq (σ : Std.Tactic.BVDecide.BVExpr.Assignment)
-    (w idx : Nat) :
-    (let packed := (rarrayMap PackedBitVec.ofStd σ).get idx
-     if h : packed.w = w then h ▸ packed.bv else BitVec.truncate w packed.bv) =
-    (let packed := σ.get idx
-     if h : packed.w = w then h ▸ packed.bv else BitVec.truncate w packed.bv) := by
-  have hr : (rarrayMap PackedBitVec.ofStd σ).get idx = PackedBitVec.ofStd (σ.get idx) :=
-    rarrayMap_get PackedBitVec.ofStd σ idx
-  cases h1 : (rarrayMap PackedBitVec.ofStd σ).get idx with
-  | @mk w1 bv1 =>
-    rw [h1] at hr
-    cases h2 : σ.get idx with
-    | @mk w2 bv2 =>
-      rw [h2] at hr
-      dsimp only [PackedBitVec.ofStd] at hr
-      injection hr with hw hbv
-      subst hw
-      cases eq_of_heq hbv
-      rfl
+private theorem Assignment.toStd_ofStd (σ : Std.Tactic.BVDecide.BVExpr.Assignment) :
+    Assignment.toStd (Assignment.ofStd σ) = σ := by
+  unfold Assignment.toStd Assignment.ofStd
+  induction σ with
+  | leaf p => cases p; rfl
+  | branch k l r ihl ihr => dsimp only [rarrayMap]; rw [ihl, ihr]
 
 private theorem bvExpr_toStd_eval (σ : Assignment) :
     ∀ {w : Nat} (e : BVExpr w),
@@ -190,48 +177,6 @@ private theorem bvExpr_toStd_eval (σ : Assignment) :
     dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
     rw [bvExpr_toStd_eval σ lhs, bvExpr_toStd_eval σ rhs]
 
-private theorem bvExpr_ofStd_eval (σ : Std.Tactic.BVDecide.BVExpr.Assignment) :
-    ∀ {w : Nat} (e : BVExpr w),
-      e.eval (Assignment.ofStd σ) = Std.Tactic.BVDecide.BVExpr.eval σ e.toStd
-  | w, .var idx => packedVar_ofStd_eval_eq σ w idx
-  | _, .const _ => rfl
-  | _, .extract start len e => by
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [bvExpr_ofStd_eval σ e]
-  | _, .bin lhs op rhs => by
-    have hl := bvExpr_ofStd_eval σ lhs
-    have hr := bvExpr_ofStd_eval σ rhs
-    cases op <;>
-      (dsimp only [BVExpr.toStd, BVBinOp.toStd, Std.Tactic.BVDecide.BVExpr.eval,
-        Std.Tactic.BVDecide.BVBinOp.eval, BVExpr.eval, BVBinOp.eval]
-       rw [hl, hr])
-  | _, .un op e => by
-    have he := bvExpr_ofStd_eval σ e
-    cases op <;>
-      (dsimp only [BVExpr.toStd, BVUnOp.toStd, Std.Tactic.BVDecide.BVExpr.eval,
-        Std.Tactic.BVDecide.BVUnOp.eval, BVExpr.eval, BVUnOp.eval]
-       rw [he])
-  | _, .append lhs rhs h => by
-    have hl := bvExpr_ofStd_eval σ lhs
-    have hr := bvExpr_ofStd_eval σ rhs
-    subst h
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [hl, hr]
-  | _, .replicate n e h => by
-    have he := bvExpr_ofStd_eval σ e
-    subst h
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [he]
-  | _, .shiftLeft lhs rhs => by
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [bvExpr_ofStd_eval σ lhs, bvExpr_ofStd_eval σ rhs]
-  | _, .shiftRight lhs rhs => by
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [bvExpr_ofStd_eval σ lhs, bvExpr_ofStd_eval σ rhs]
-  | _, .arithShiftRight lhs rhs => by
-    dsimp only [BVExpr.toStd, Std.Tactic.BVDecide.BVExpr.eval, BVExpr.eval]
-    rw [bvExpr_ofStd_eval σ lhs, bvExpr_ofStd_eval σ rhs]
-
 private theorem bvLogicalExpr_toStd_eval (σ : Assignment) (e : BVLogicalExpr) :
     Std.Tactic.BVDecide.BVLogicalExpr.eval (Assignment.toStd σ) e.toStd = e.eval σ := by
   induction e with
@@ -264,32 +209,7 @@ private theorem bvLogicalExpr_toStd_eval (σ : Assignment) (e : BVLogicalExpr) :
 private theorem bvLogicalExpr_ofStd_eval (σ : Std.Tactic.BVDecide.BVExpr.Assignment)
     (e : BVLogicalExpr) :
     e.eval (Assignment.ofStd σ) = Std.Tactic.BVDecide.BVLogicalExpr.eval σ e.toStd := by
-  induction e with
-  | literal p =>
-    cases p with
-    | bin l op r =>
-      cases op <;>
-        (dsimp only [BVLogicalExpr.toStd, BVPred.toStd, BVBinPred.toStd,
-          Std.Tactic.BVDecide.BVLogicalExpr.eval, Std.Tactic.BVDecide.BVPred.eval,
-          Std.Tactic.BVDecide.BVBinPred.eval, BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
-         rw [bvExpr_ofStd_eval, bvExpr_ofStd_eval])
-    | getLsbD e idx =>
-      dsimp only [BVLogicalExpr.toStd, BVPred.toStd, Std.Tactic.BVDecide.BVLogicalExpr.eval,
-        Std.Tactic.BVDecide.BVPred.eval, BVLogicalExpr.eval, BVPred.eval]
-      rw [bvExpr_ofStd_eval]
-  | const b => rfl
-  | not x ih =>
-    dsimp only [BVLogicalExpr.toStd, Std.Tactic.BVDecide.BVLogicalExpr.eval, BVLogicalExpr.eval]
-    rw [ih]
-  | gate g l r ihl ihr =>
-    cases g <;>
-      (dsimp only [BVLogicalExpr.toStd, Gate.toStd, Std.Tactic.BVDecide.BVLogicalExpr.eval,
-        Std.Tactic.BVDecide.Gate.eval, BVLogicalExpr.eval, Gate.eval]
-       rw [ihl, ihr])
-  | ite d l r ihd ihl ihr =>
-    dsimp only [BVLogicalExpr.toStd, Std.Tactic.BVDecide.BVLogicalExpr.eval, BVLogicalExpr.eval]
-    rw [ihd, ihl, ihr]
-    cases Std.Tactic.BVDecide.BVLogicalExpr.eval σ d.toStd <;> rfl
+  rw [← bvLogicalExpr_toStd_eval (Assignment.ofStd σ) e, Assignment.toStd_ofStd]
 
 /-- Bidirectional UNSAT equivalence between `BVProgInit.BVLogicalExpr` and
 `BVDecide.BVLogicalExpr`. -/
@@ -525,6 +445,35 @@ private theorem decodeNode_eq (vars : BinTree VarEntry) (cwords : BinTree Nat)
               · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
                 dsimp only [Option.map, ProgNode.toStd, BVLogicalExpr.toStd, BVPred.toStd]
               · rw [dite_eq_right h, dite_eq_right h]
+  have hmkShift : ∀ (fStd : {nw : Nat} → Std.Tactic.BVDecide.BVExpr w →
+        Std.Tactic.BVDecide.BVExpr nw → Std.Tactic.BVDecide.BVExpr w)
+      (fInit : {nw : Nat} → BVExpr w → BVExpr nw → BVExpr w),
+      (∀ {nw : Nat} (l : BVExpr w) (r : BVExpr nw), (fInit l r).toStd = fStd l.toStd r.toStd) →
+      (match BVProg.RadixTree.get? (treeMap ProgNode.toStd nodes) a,
+             BVProg.RadixTree.get? (treeMap ProgNode.toStd nodes) b with
+       | some (.bv lw lhs), some (.bv _ rhs) =>
+         if h : lw = w then some (BVProg.ProgNode.bv w (fStd (h ▸ lhs) rhs)) else none
+       | _, _ => none) =
+      (match nodes.get? a, nodes.get? b with
+       | some (.bv lw lhs), some (.bv _ rhs) =>
+         if h : lw = w then some (ProgNode.bv w (fInit (h ▸ lhs) rhs)) else none
+       | _, _ => none).map ProgNode.toStd := by
+    intro fStd fInit hf
+    rw [hget, hget]
+    cases nodes.get? a with
+    | none => rfl
+    | some na => cases nodes.get? b with
+      | none => cases na <;> rfl
+      | some nb => cases na with
+        | bool _ => cases nb <;> rfl
+        | bv lw lhs => cases nb with
+          | bool _ => rfl
+          | bv rw rhs =>
+            dsimp only [Option.map, ProgNode.toStd]
+            by_cases h : lw = w
+            · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
+              dsimp only [Option.map, ProgNode.toStd]; rw [hf]
+            · rw [dite_eq_right h, dite_eq_right h]
   have hmkGate : ∀ op' : Gate,
       BVProg.mkGateNode (treeMap ProgNode.toStd nodes) w a b op'.toStd =
         (mkGateNode nodes w a b op').map ProgNode.toStd := by
@@ -662,63 +611,15 @@ private theorem decodeNode_eq (vars : BinTree VarEntry) (cwords : BinTree Nat)
                 · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
                   dsimp only [Option.map, ProgNode.toStd, BVExpr.toStd]
                 · rw [dite_eq_right h, dite_eq_right h]
-          | false =>
-            dsimp only
-            rw [hget, hget]
-            cases nodes.get? a with
-            | none => rfl
-            | some na => cases nodes.get? b with
-              | none => cases na <;> rfl
-              | some nb => cases na with
-                | bool _ => cases nb <;> rfl
-                | bv lw lhs => cases nb with
-                  | bool _ => rfl
-                  | bv rw rhs =>
-                    dsimp only [Option.map, ProgNode.toStd]
-                    by_cases h : lw = w
-                    · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
-                      dsimp only [Option.map, ProgNode.toStd, BVExpr.toStd]
-                    · rw [dite_eq_right h, dite_eq_right h]
+          | false => exact hmkShift .shiftLeft .shiftLeft (fun _ _ => rfl)
       | false =>
         dsimp only
         cases Nat.blt op 22 with
         | true =>
           dsimp only
           cases Nat.beq op 20 with
-          | true =>
-            dsimp only
-            rw [hget, hget]
-            cases nodes.get? a with
-            | none => rfl
-            | some na => cases nodes.get? b with
-              | none => cases na <;> rfl
-              | some nb => cases na with
-                | bool _ => cases nb <;> rfl
-                | bv lw lhs => cases nb with
-                  | bool _ => rfl
-                  | bv rw rhs =>
-                    dsimp only [Option.map, ProgNode.toStd]
-                    by_cases h : lw = w
-                    · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
-                      dsimp only [Option.map, ProgNode.toStd, BVExpr.toStd]
-                    · rw [dite_eq_right h, dite_eq_right h]
-          | false =>
-            dsimp only
-            rw [hget, hget]
-            cases nodes.get? a with
-            | none => rfl
-            | some na => cases nodes.get? b with
-              | none => cases na <;> rfl
-              | some nb => cases na with
-                | bool _ => cases nb <;> rfl
-                | bv lw lhs => cases nb with
-                  | bool _ => rfl
-                  | bv rw rhs =>
-                    dsimp only [Option.map, ProgNode.toStd]
-                    by_cases h : lw = w
-                    · subst h; rw [dite_eq_left rfl, dite_eq_left rfl]
-                      dsimp only [Option.map, ProgNode.toStd, BVExpr.toStd]
-                    · rw [dite_eq_right h, dite_eq_right h]
+          | true => exact hmkShift .shiftRight .shiftRight (fun _ _ => rfl)
+          | false => exact hmkShift .arithShiftRight .arithShiftRight (fun _ _ => rfl)
         | false =>
           dsimp only
           cases Nat.beq op 22 with

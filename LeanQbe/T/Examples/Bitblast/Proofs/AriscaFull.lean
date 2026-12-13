@@ -30,6 +30,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Wasm.GuestLinkKit
+import LeanQbe.T.Logic.FrameCalc.AC
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Target-Generic Guest Link & Concrete Non-Vacuity (`Bitblast.Proofs.AriscaFull`)
@@ -116,28 +118,21 @@ public theorem baFullSpecTable_nodup : (baFullSpecTable.map SpecEntry.name).Nodu
   decide
 
 public theorem baFullSpecTable_noExit : ∀ e ∈ baFullSpecTable, e.noExit = true := by
-  intro e he
-  simp only [baFullSpecTable, baCoreDefinedSpecs] at he
-  rcases List.mem_append.mp he with h | h
-  · rcases List.mem_append.mp h with h1 | h2
-    · rcases List.mem_append.mp h1 with h1a | h1b
-      · exact fullSpecTable_noExit e (List.mem_of_mem_take h1a)
-      · rcases List.mem_append.mp h1b with ha | hb
-        · rcases List.mem_append.mp ha with ha1 | ha2
-          · rcases List.mem_append.mp ha1 with ha11 | ha12
-            · rcases List.mem_append.mp ha11 with ha111 | ha112
-              · rcases List.mem_append.mp ha111 with ha1111 | ha1112
-                · rcases List.mem_append.mp ha1111 with hval | haig
-                  · exact List.all_eq_true.mp Bitblast.Spec.Validate.specs_noExit e hval
-                  · exact List.all_eq_true.mp Bitblast.Spec.Aig.specs_noExit e haig
-                · exact List.all_eq_true.mp Bitblast.Spec.Tseitin.specs_noExit e ha1112
-              · exact List.all_eq_true.mp Bitblast.Spec.OpsCore.specs_noExit e ha112
-            · exact List.all_eq_true.mp Bitblast.Spec.OpsShiftMul.specs_noExit e ha12
-          · exact List.all_eq_true.mp Bitblast.Spec.OpsDivCpop.specs_noExit e ha2
-        · exact List.all_eq_true.mp Bitblast.Spec.Driver.specs_noExit e (List.mem_of_mem_take hb)
-    · exact List.all_eq_true.mp Bitblast.Spec.ArtSolver.specs_noExit e h2
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    subst h; exact fullSpecTable_noExit _ (List.getElem_mem _)
+  refine Full.specTable_noExit_append (Full.specTable_noExit_append
+    (Full.specTable_noExit_append (fun e he => fullSpecTable_noExit e (List.mem_of_mem_take he)) ?_)
+    (List.all_eq_true.mp Bitblast.Spec.ArtSolver.specs_noExit)) ?_
+  · exact Full.specTable_noExit_append (Full.specTable_noExit_append (Full.specTable_noExit_append
+      (Full.specTable_noExit_append (Full.specTable_noExit_append (Full.specTable_noExit_append
+        (List.all_eq_true.mp Bitblast.Spec.Validate.specs_noExit)
+        (List.all_eq_true.mp Bitblast.Spec.Aig.specs_noExit))
+        (List.all_eq_true.mp Bitblast.Spec.Tseitin.specs_noExit))
+        (List.all_eq_true.mp Bitblast.Spec.OpsCore.specs_noExit))
+        (List.all_eq_true.mp Bitblast.Spec.OpsShiftMul.specs_noExit))
+        (List.all_eq_true.mp Bitblast.Spec.OpsDivCpop.specs_noExit))
+      (fun e he => List.all_eq_true.mp Bitblast.Spec.Driver.specs_noExit e
+        (List.mem_of_mem_take he))
+  · intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    subst he; exact fullSpecTable_noExit _ (List.getElem_mem _)
 
 public theorem baFullEnv_noExit :
     ∀ f as bs xs m Q X X', baFullEnv f as bs xs m Q X → baFullEnv f as bs xs m Q X' :=
@@ -145,11 +140,9 @@ public theorem baFullEnv_noExit :
 
 public theorem baFullEnv_row_at (i : Nat) (e : SpecEntry)
     (hi : baFullSpecTable[i]? = some e := by rfl)
-    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
-      intro _ _ _ _ h; exact h) :
+    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by intro _ _ _ _ h; exact h) :
     ∀ xs m Q X, e.spec xs m Q X → baFullEnv e.name e.as e.rs xs m Q X :=
-  fun xs m Q X h =>
-    Env.ofTable_of_mem (List.mem_of_getElem? hi) baFullSpecTable_nodup (hno xs m Q X h)
+  Full.env_ofTable_row_at baFullSpecTable_nodup i e hi hno
 
 private theorem fullSpecTable_mem_ba (e : SpecEntry) (he : e ∈ fullSpecTable) :
     e ∈ baFullSpecTable := by
@@ -202,8 +195,6 @@ private theorem tableImpl_hostAriscaFullMod :
     (by decide) (fun e he => List.mem_of_mem_take he)
 
 private abbrev smBvBlastAddSpec_refines_opsCore := @Full.smBvBlastAddSpec_refines_opsCore
-private abbrev ba_sliceBoundsOk_sum := @Lib.sliceBoundsOk_sum
-private abbrev ba_sliceBoundsOk_of_parts := @Lib.sliceBoundsOk_of_parts
 private abbrev dcBvBlastEqSpec_refines_opsCore := @Full.dcBvBlastEqSpec_refines_opsCore
 
 private theorem baFullEnv_sat_tbl {tbl : List SpecEntry}
@@ -250,15 +241,6 @@ private theorem baFullEnv_sat_opsDivCpop_deps :
     exact baFullEnv_row_at 80 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs)
       xs m Q X (dcBvBlastEqSpec_refines_opsCore h)
 
-private theorem baFullEnv_row_old {overNames : List Sym} {Γnew : Env}
-    (i : Nat) (e : SpecEntry)
-    (hi : baFullSpecTable[i]? = some e := by rfl)
-    (hout : e.name ∉ overNames := by decide) :
-    (Env.override overNames Γnew baFullEnv).Has e.name e.eff :=
-  Env.Has.override_old (Γ := baFullEnv)
-    (fun _ _ _ _ hs => Env.ofTable_of_mem (List.mem_of_getElem? hi) baFullSpecTable_nodup hs)
-    hout
-
 private theorem tableImpl_driver6 :
     TableImpl baFullEnv (Src.Driver.fns.take 6) (Bitblast.Spec.Driver.specs.take 6) := by
   let kissatRow : SpecEntry :=
@@ -269,63 +251,31 @@ private theorem tableImpl_driver6 :
   let overNames : List Sym := ["kissat_solve_bytes", "bv_solve_bytes"]
   let Γk : Env := Env.override overNames (Env.ofTable overTbl) baFullEnv
   have hOverNd : (overTbl.map SpecEntry.name).Nodup := by decide
+  have hSatK36 : Γk.Sat (Proofs.Driver.deps.take 36) :=
+    Full.sat_override_old_of_indices baFullSpecTable_nodup
+      [47, 48, 50, 52, 53, 54, 55, 56, 57, 58, 61, 62, 69, 71, 72, 73, 75, 76, 77,
+       79, 80, 81, 82, 84, 85, 86, 87, 88, 90, 91, 92, 93, 94, 99, 100, 103]
   have hSatK : Γk.Sat Proofs.Driver.deps := by
     intro e he
-    simp only [Proofs.Driver.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact baFullEnv_row_old 47 _
-    · exact baFullEnv_row_old 48 _
-    · exact baFullEnv_row_old 50 _
-    · exact baFullEnv_row_old 52 _
-    · exact baFullEnv_row_old 53 _
-    · exact baFullEnv_row_old 54 _
-    · exact baFullEnv_row_old 55 _
-    · exact baFullEnv_row_old 56 _
-    · exact baFullEnv_row_old 57 _
-    · exact baFullEnv_row_old 58 _
-    · exact baFullEnv_row_old 61 _
-    · exact baFullEnv_row_old 62 _
-    · exact baFullEnv_row_old 69 _
-    · exact baFullEnv_row_old 71 _
-    · exact baFullEnv_row_old 72 _
-    · exact baFullEnv_row_old 73 _
-    · exact baFullEnv_row_old 75 _
-    · exact baFullEnv_row_old 76 _
-    · exact baFullEnv_row_old 77 _
-    · exact baFullEnv_row_old 79 _
-    · exact baFullEnv_row_old 80 _
-    · exact baFullEnv_row_old 81 _
-    · exact baFullEnv_row_old 82 _
-    · exact baFullEnv_row_old 84 _
-    · exact baFullEnv_row_old 85 _
-    · exact baFullEnv_row_old 86 _
-    · exact baFullEnv_row_old 87 _
-    · exact baFullEnv_row_old 88 _
-    · exact baFullEnv_row_old 90 _
-    · exact baFullEnv_row_old 91 _
-    · exact baFullEnv_row_old 92 _
-    · exact baFullEnv_row_old 93 _
-    · exact baFullEnv_row_old 94 _
-    · exact baFullEnv_row_old 99 _
-    · exact baFullEnv_row_old 100 _
-    · exact baFullEnv_row_old 103 _
-    · intro xs m Q X hs
+    have hsp : Proofs.Driver.deps = Proofs.Driver.deps.take 36 ++ [kissatRow] := rfl
+    rw [hsp] at he
+    rcases List.mem_append.mp he with h36 | hk
+    · exact hSatK36 e h36
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk; subst hk
+      intro xs m Q X hs
       exact (Env.override_pos List.mem_cons_self).mpr
         (Env.ofTable_of_mem List.mem_cons_self hOverNd hs)
+  have hOwnK6 : Γk.Sat (Bitblast.Spec.Driver.specs.take 6) :=
+    Full.sat_override_old_of_indices baFullSpecTable_nodup [104, 105, 106, 107, 108, 109]
   have hOwnK : Γk.Sat Bitblast.Spec.Driver.specs := by
     intro e he
-    simp only [Bitblast.Spec.Driver.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact baFullEnv_row_old 104 _
-    · exact baFullEnv_row_old 105 _
-    · exact baFullEnv_row_old 106 _
-    · exact baFullEnv_row_old 107 _
-    · exact baFullEnv_row_old 108 _
-    · exact baFullEnv_row_old 109 _
-    · intro xs m Q X hs
+    have hsp : Bitblast.Spec.Driver.specs =
+        Bitblast.Spec.Driver.specs.take 6 ++ [solveRow] := rfl
+    rw [hsp] at he
+    rcases List.mem_append.mp he with h6 | hs0
+    · exact hOwnK6 e h6
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs0; subst hs0
+      intro xs m Q X hs
       exact (Env.override_pos (List.mem_cons_of_mem _ List.mem_cons_self)).mpr
         (Env.ofTable_of_mem (List.mem_cons_of_mem _ List.mem_cons_self) hOverNd hs)
   have hSeg := Proofs.Driver.cert Γk hSatK hOwnK
@@ -402,16 +352,8 @@ private theorem baHostMod_tableImpl :
     Proofs.Aig.cert baFullEnv (Env.Sat.nil _) hCoreSat.left.left.left.left.left.right
   have hTseitin : TableImpl baFullEnv Src.Tseitin.fns Bitblast.Spec.Tseitin.specs :=
     Proofs.Tseitin.cert baFullEnv (Env.Sat.nil _) hCoreSat.left.left.left.left.right
-  have hOpsCoreDeps : baFullEnv.Sat Proofs.OpsCore.deps := baFullEnv_sat_tbl fun e he => by
-    simp only [Proofs.OpsCore.deps, Proofs.OpsCore.opsCoreAigExternSpecs, List.mem_cons,
-      List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact List.mem_of_getElem? (i := 53) rfl
-    · exact List.mem_of_getElem? (i := 54) rfl
-    · exact List.mem_of_getElem? (i := 55) rfl
-    · exact List.mem_of_getElem? (i := 56) rfl
-    · exact List.mem_of_getElem? (i := 57) rfl
-    · exact List.mem_of_getElem? (i := 61) rfl
+  have hOpsCoreDeps : baFullEnv.Sat Proofs.OpsCore.deps :=
+    baFullEnv_sat_tbl (Full.mem_table_of_indices [53, 54, 55, 56, 57, 61])
   have hOpsCore : TableImpl baFullEnv Src.OpsCore.fns Bitblast.Spec.OpsCore.specs :=
     Proofs.OpsCore.cert baFullEnv hOpsCoreDeps hCoreSat.left.left.left.right
   have hOpsShiftMul : TableImpl baFullEnv Src.OpsShiftMul.fns Bitblast.Spec.OpsShiftMul.specs :=
@@ -703,7 +645,7 @@ public theorem nvMem_ok :
       region nvWorkPtr nvWorkCap.toNat f := fun f hf =>
     ⟨List.replicate 0x1000 (0 : UInt8), hw_len, hf.symm⟩
   have hm1 := sep_mono_r hwork hm0
-  simpa only [sep_emp] using sep_ac hm1
+  simpa only [sep_emp] using (by fperm hm1)
 
 /-- Concrete `Mem 64` non-vacuity witness for `bv_solve_bytes_arisca` on valid UNSAT miter
 `nvMiterProgBytes` (`<= std3`, `0` `sorry`). -/

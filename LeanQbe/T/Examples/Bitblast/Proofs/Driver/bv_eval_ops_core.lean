@@ -79,8 +79,8 @@ private theorem blast_hdr_ab_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     array (t := i32) cfg.lits_ptr lp ⋆
     region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
       (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R, ?_, fun hm' => ?_⟩
-  · rw [hab]; unfold bvBlastMemAt at hm; exact sep_ac hm
-  · rw [hab] at hm'; unfold bvBlastMemAt; exact sep_ac hm'
+  · rw [hab]; unfold bvBlastMemAt at hm; fperm hm
+  · rw [hab] at hm'; unfold bvBlastMemAt; fperm hm'
 
 private theorem blast_lits_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     {hdr : BVHdrState} {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -92,8 +92,8 @@ private theorem blast_lits_only_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg}
       ∀ lp' m', (array (t := i32) hdr.lits_ptr lp' ⋆ F) m' →
         (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp' ⋆ R) m' :=
   ⟨bvHdrMem hp hdr ⋆ blastHdrLitsRest cfg progPtr progBytes ab so aw ht R,
-    sep_ac (blast_hdr_lits_focus hlp hm),
-    fun _ _ hm' => blast_hdr_lits_unfocus hlp (sep_ac hm')⟩
+    (by fperm (blast_hdr_lits_focus hlp hm)),
+    fun _ _ hm' => blast_hdr_lits_unfocus hlp (by fperm hm')⟩
 
 private theorem drv_child_oc_ok {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
@@ -443,10 +443,6 @@ private theorem oc_ult_eval {cfg : BVWorkspaceCfg} {progBytes : List UInt8}
     (sliceDenotes_cast hew32.symm (hb_sd assign))
   rwa [bv_ult_cast] at h
 
-private theorem oc_with_unfocus {Q : Post [.bool]} {P : Mem 64 → Prop} {m' : Mem 64}
-    (hP : P m') (hk : P m' → Q (true, ⟨⟩) m') : Q (true, ⟨⟩) m' :=
-  hk hP
-
 private c0_subexpr! oc_var_sub from bv_eval_ops_core_body at [to_jnz 1, jnzT]
 private c0_subexpr! oc_const_sub from bv_eval_ops_core_body at [to_jnz 2, jnzT]
 
@@ -489,7 +485,7 @@ private theorem oc_var_sub_wp {pin : Bool} {Γ : Env}
     rw [ite_eq_right (fun h0 => absurd hoom0 h0)]; intro m1_ hm1_raw
     have h1_ : (bytes progPtr progBytes ⋆ bvBlastMemAt h cfg { hdr with oom := 1#32 }
         atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m1_ := by
-      rw [bvBlastMemAt_hdr_left]; exact sep_ac hm1_raw
+      rw [bvBlastMemAt_hdr_left]; fperm hm1_raw
     clear hm1_raw; obtain ⟨F_o, hm_o, hunf_o⟩ := blast_hdr_only_focus h1_; clear h1_
     sym =>
       fsteps
@@ -502,7 +498,7 @@ private theorem oc_var_sub_wp {pin : Bool} {Γ : Env}
   have hok1 := bvWorkspaceOk_set_litsLen (hdr.lits_len + BitVec.ofNat 32 w) hok
   have hm1_blast : (bytes progPtr progBytes ⋆
       bvBlastMemAt h cfg hdr1 atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m1 := by
-    rw [bvBlastMemAt_hdr_left]; exact sep_ac hm1_raw
+    rw [bvBlastMemAt_hdr_left]; fperm hm1_raw
   clear hm1_raw
   have ha32 : (BitVec.ofNat 32 a).toNat < atomBases.length := by
     rw [ha32_nat, hok1.ab_len]; exact ha_nv
@@ -624,7 +620,7 @@ private theorem oc_const_sub_wp {pin : Bool} {Γ : Env}
     rw [ite_eq_right (fun h0 => absurd hoom0 h0)]; intro m1_ hm1_raw
     have h1_ : (bytes progPtr progBytes ⋆ bvBlastMemAt h cfg { hdr with oom := 1#32 }
         atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m1_ := by
-      rw [bvBlastMemAt_hdr_left]; exact sep_ac hm1_raw
+      rw [bvBlastMemAt_hdr_left]; fperm hm1_raw
     clear hm1_raw; obtain ⟨F_o, hm_o, hunf_o⟩ := blast_hdr_only_focus h1_; clear h1_
     sym =>
       fsteps
@@ -637,7 +633,7 @@ private theorem oc_const_sub_wp {pin : Bool} {Γ : Env}
   have hok1 := bvWorkspaceOk_set_litsLen (hdr.lits_len + BitVec.ofNat 32 w) hok
   have hm1_blast : (bytes progPtr progBytes ⋆
       bvBlastMemAt h cfg hdr1 atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m1 := by
-    rw [bvBlastMemAt_hdr_left]; exact sep_ac hm1_raw
+    rw [bvBlastMemAt_hdr_left]; fperm hm1_raw
   clear hm1_raw
   obtain ⟨F_h1, hm_h1, hunf_h1⟩ := blast_hdr_only_focus hm1_blast
   clear hm1_blast
@@ -811,7 +807,7 @@ private theorem oc_binbit_call_wp {pin : Bool} {Γ : Env}
         have hoom1 : hdr1.oom = 0#32 := by c0_grind
         obtain ⟨_, _, _, hroom, hret, hlen1, hwf1, hbits⟩ := hok_res hoom1
         refine oc_aig_bv_ok hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
-          (hw32 ▸ hroom) hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (sep_ac hm_st)) hQ
+          (hw32 ▸ hroom) hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (by fperm hm_st)) hQ
         intro assign
         have _ := bvWorkspaceOk_litsCap_eq hok; have _ := hinv.lits_le_cap
         exact sliceDenotes_binop_bits (by rw [hok.lits_len]; c0_grind)
@@ -1006,7 +1002,7 @@ private theorem oc_add_sub_wp {pin : Bool} {Γ : Env}
             have hoom1 : hdr1.oom = 0#32 := by c0_grind
             obtain ⟨_, _, _, hroom, hret, hlen1, hwf1, hadd_sd⟩ := hok_res hoom1
             refine oc_aig_bv_ok hoom0 hoom1 hni_lt hw_lt hok hok1 haig1 hfr1 hext1 hinv
-              (hw32 ▸ hroom) hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (sep_ac hm_st)) hQ
+              (hw32 ▸ hroom) hret hlen1 hpres1 hwf1 hnd ?_ (hunf_p _ _ (by fperm hm_st)) hQ
             intro assign
             have hsd := hadd_sd (atomAssign progBytes assign) _ _
               (sliceDenotes_cast hw32.symm (ha_sd assign))
@@ -1127,7 +1123,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨_, _, hroom, hret, hlen1, hbits⟩ := hok_res hoom1
                       exact oc_extract_ok hoom0 hoom1 hni_lt hw_lt ha_lt (u32At_lt ..) hok hfr1 hal1
                         hlp1 hinv hb_le hb_wf hb_sd hroom hret hlen1 hpres1 hbits hnd
-                        (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (sep_ac hm_st)) hQ
+                        (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr hpb
             have hop3 : op = opAnd := op_eq_of_bv32 hop_lt (by unfold opAnd; c0_grind)
@@ -1184,7 +1180,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                         (fun assign => sliceDenotes_not_bits (by rw [hok.lits_len]; c0_grind)
                           (by rw [hlp1, hok.lits_len, hret]; c0_grind) (ha_sd assign)
                           fun j hj => hbits j (by c0_grind))
-                        (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (sep_ac hm_st)) hQ
+                        (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (by fperm hm_st)) hQ
         · tactic =>
             have hop17 : op = opAppend := op_eq_of_bv32 hop_lt (by unfold opAppend; c0_grind)
             have happ := parsed_node_append hp hn_lt
@@ -1226,7 +1222,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                           exact oc_append_ok hoom0 hoom1 hni_lt hw_lt (u32At_lt ..) (u32At_lt ..)
                             hsum_w hok hfr1 hal1 hlp1 hinv ha_le hb_le ha_wf hb_wf ha_sd hb_sd
                             hroom hret hlen1 hsum32 hpres1 hbitsR hbitsL hnd
-                            (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (sep_ac hm_st)) hQ
+                            (hunf_p (sliceOffs.set nodeIdx.toNat res) _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr
             have hop22 : op = opEq := op_eq_of_bv32 hop_lt (by unfold opEq; c0_grind)
@@ -1266,7 +1262,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨_, _, _, hbd1, hev1⟩ := hok_res hoom1
                       refine oc_bool_ok hoom0 hoom1 hni_lt hok hok1 haig1 hfr1 hext1 hinv hnd
                         (by rw [← haig1.aig_len_eq]; exact hbd1) (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       exact oc_eq_eval (u32At_ofNat_toNat ..) ha_le hb_le ha_sd hb_sd hev1
                         hok.lits_len hinv.lits_le_cap assign
         · tactic =>
@@ -1308,7 +1304,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                       obtain ⟨_, _, _, hbd1, hev1⟩ := hok_res hoom1
                       refine oc_bool_ok hoom0 hoom1 hni_lt hok hok1 haig1 hfr1 hext1 hinv hnd
                         (by rw [← haig1.aig_len_eq]; exact hbd1) (fun assign => ?_)
-                        (hunf_p _ _ (sep_ac hm_st)) hQ
+                        (hunf_p _ _ (by fperm hm_st)) hQ
                       exact oc_ult_eval (u32At_ofNat_toNat ..) ha_le hb_le ha_sd hb_sd hev1
                         hok.lits_len hinv.lits_le_cap assign
         · tactic =>
@@ -1349,7 +1345,7 @@ public theorem bv_eval_ops_core_gen_wp (pin : Bool) (Γ : Env)
                       have hoom1 : hdr1.oom = 0#32 := by c0_grind
                       obtain ⟨_, _, hres_eq⟩ := hok_res hoom1
                       exact oc_getlsbd_ok hoom0 hoom1 hni_lt (u32At_lt ..) hb_lt hok hok1 haig1
-                        hfr1 hinv ha_le ha_wf ha_sd hres_eq hnd (hunf_p _ _ (sep_ac hm_st)) hQ
+                        hfr1 hinv ha_le ha_wf ha_sd hres_eq hnd (hunf_p _ _ (by fperm hm_st)) hQ
         · tactic =>
             have hm := hunf_hdr hm_hdr; clear F_hdr hm_hdr hunf_hdr hpb
             exact hQ false hdr g sliceOffs aigWords htSlots litsPool m hok haig

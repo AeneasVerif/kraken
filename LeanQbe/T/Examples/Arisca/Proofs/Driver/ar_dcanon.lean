@@ -73,7 +73,7 @@ private theorem ar_mcmp_gsy_focus {Γ : LeanQbe.T.Env}
        have htl := List.length_take_le 5 (gsy.drop offA)
        omega, ?_,
     fun r hr => hQ r fun h0 => ?_⟩
-  · rcases hp1 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact sep_cast hm1 (by ac_rfl)
+  · rcases hp1 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> fperm hm1
   · have := hr h0; rwa [symListAt_drop_take5 hA5 hAle, symListAt_drop_take5 hB5 hBle] at this
 
 private theorem ar_mcmp_gsy_has {Γ : LeanQbe.T.Env}
@@ -647,8 +647,9 @@ private theorem ar_dcanon_shr_eq0 {maskV idx : BitVec 32}
 private theorem ar_dcanon_eq0 {r : BitVec 32} (h : r = BitVec.ofNat 32 0) : r = 0#32 := by
   simpa only [BitVec.ofNat_eq_ofNat] using h
 
-c0_subexpr! dcanonP23 from ar_dcanon_body at [letSkip 1, loadSkip 1, body 0, letSkip 1, jnzF]
-c0_subexpr! dcanonP3 from ar_dcanon_body at
+private c0_subexpr! dcanonP23 from ar_dcanon_body
+  at [letSkip 1, loadSkip 1, body 0, letSkip 1, jnzF]
+private c0_subexpr! dcanonP3 from ar_dcanon_body at
   [letSkip 1, loadSkip 1, body 0, letSkip 1, jnzF, body 0, letSkip 1, jnzF]
 
 private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)

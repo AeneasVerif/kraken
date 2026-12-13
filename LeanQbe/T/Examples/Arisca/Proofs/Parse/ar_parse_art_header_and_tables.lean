@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.BvBits
 meta import Lean.Elab.Command
 
 /-! # WP Soundness Proof for `ar_parse_art_header_and_tables` -/
@@ -41,16 +42,14 @@ private theorem wp_slice_opaque {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs
 
 private theorem u64_and3_shr2 {x : BitVec 64} (h : (x &&& 3#64) = 0#64) :
     4 * (x >>> 2).toNat = x.toNat := by
-  have hx : x.toNat % 4 = 0 := by
-    have h1 : (x &&& 3#64).toNat = 0 := by rw [h]; rfl
-    rwa [BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod] at h1
+  have hm := BvBits.bv_mask_low_bits_toNat x (k := 2) (by decide)
+  rw [show BitVec.ofNat 64 (2 ^ 2 - 1) = 3#64 from rfl, h,
+    show (0#64 : BitVec 64).toNat = 0 from rfl] at hm
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
 
 private theorem u32_and1_even {x : BitVec 32} (h : (x &&& 1#32) = 0#32) : x.toNat % 2 = 0 := by
-  have h1 : (x &&& 1#32).toNat = 0 := by rw [h]; rfl
-  rwa [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 2 ^ 1 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod] at h1
+  have hm := BvBits.bv_mask_low_bits_toNat x (k := 1) (by decide)
+  rw [show BitVec.ofNat 32 (2 ^ 1 - 1) = 1#32 from rfl, h] at hm; exact hm.symm
 
 private theorem bv64_mul4_setWidth32 (x : BitVec 32) :
     ((4 : BitVec 64) * x.setWidth 64).toNat = 4 * x.toNat := by
@@ -147,9 +146,9 @@ private theorem arCtxLengthsOk_copy {s s' : ArCtxState} (h : ArCtxLengthsOk s)
     (h7 : s'.th = s.th := by rfl) (h8 : s'.pool = s.pool := by rfl)
     (h9 : s'.g_outs = s.g_outs := by rfl) (h10 : s'.g_innet = s.g_innet := by rfl)
     (h11 : s'.g_inneg = s.g_inneg := by rfl) (h12 : s'.g_lnode = s.g_lnode := by rfl)
-    (h13 : s'.g_vs = s.g_vs := by rfl) : ArCtxLengthsOk s' :=
-  ⟨h1 ▸ h.1, h2 ▸ h.2, h3 ▸ h.3, h4 ▸ h.4, h5 ▸ h.5, h6 ▸ h.6, h7 ▸ h.7,
-   h8 ▸ h.8, h9 ▸ h.9, h10 ▸ h.10, h11 ▸ h.11, h12 ▸ h.12, h13 ▸ h.13⟩
+    (h13 : s'.g_vs = s.g_vs := by rfl) : ArCtxLengthsOk s' := by
+  simp only [arCtxLengthsOk_iff, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13] at h ⊢
+  exact h
 
 private theorem arCtx_set_pos_set_pos (r : ArCtx) (p1 p2 : BitVec 64) :
     (r.set_pos p1).set_pos p2 = r.set_pos p2 := by cases r; rfl
@@ -283,7 +282,7 @@ private theorem art_pre_collapse {cx art w top aigPtr olitPtr : BitVec 64}
       (array (t := i32) olitPtr olit ⋆ (region (w + top) (wlen - top.toNat) ⋆ R))))) m) :
     (arCtxMem cx s' ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes art artBytes ⋆ R) m :=
   sep_cast (aigArraysPre_collapse hfit htop hle haig hol
-    (m := m) (R := arCtxMem cx s' ⋆ bytes art artBytes ⋆ R) (sep_cast hm (by ac_rfl))) (by ac_rfl)
+    (m := m) (R := arCtxMem cx s' ⋆ bytes art artBytes ⋆ R) (by fperm hm)) (by sep_perm)
 
 private theorem art_mid_collapse {cx art w top0 top' aigPtr olitPtr : BitVec 64}
     {s' : ArCtxState} {aig : List (BitVec 64)} {olit : List (BitVec 32)} {artBytes : List UInt8}
@@ -300,9 +299,9 @@ private theorem art_mid_collapse {cx art w top0 top' aigPtr olitPtr : BitVec 64}
     rw [← addr_add_toNat w top', region_merge_offset w hbt hle hfit, addr_add_toNat]
   have hm1 : ((region (w + BitVec.ofNat 64 top0.toNat) (top'.toNat - top0.toNat) ⋆
       region (w + top') (wlen - top'.toNat)) ⋆ (arCtxMem cx s' ⋆ bytes art artBytes ⋆
-        array64 aigPtr aig ⋆ array (t := i32) olitPtr olit ⋆ R)) m := sep_cast hm (by ac_rfl)
+        array64 aigPtr aig ⋆ array (t := i32) olitPtr olit ⋆ R)) m := by fperm hm
   rw [hmerg] at hm1
-  exact art_pre_collapse hfit htop (Nat.le_trans hbt hle) haig hol (sep_cast hm1 (by ac_rfl))
+  exact art_pre_collapse hfit htop (Nat.le_trans hbt hle) haig hol (by fperm hm1)
 
 private theorem art_build_geom {w t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 : BitVec 64}
     {s : ArCtxState} {aigLen O nNets nIn nOut : Nat}
@@ -934,9 +933,9 @@ private theorem art_tables_fail (P : ArtPreCtx) (H : ArtHdrSt P) (s2 : ArCtxStat
     (hs2_w ▸ hs2_wl ▸ P.hfit) P.hrep.aig_len P.hrep.olit_len
     lb lro lrn lp lf lin lou hsn hsp hmn hmv hd hgy hcl hch
     (R := arCtxMem P.cx (toArCtxState r') ⋆ bytes P.art P.artBytes ⋆ P.R) (m := m')
-    (sep_cast (bytes_to_arCtxMem_toState hm) (by ac_rfl))
+    (by fperm (bytes_to_arCtxMem_toState hm))
   rw [hs2_w, hs2_wl] at hm3
-  exact P.hQ false m' (Or.inl ⟨rfl, toArCtxState r', hw', hwl', sep_cast hm3 (by ac_rfl)⟩)
+  exact P.hQ false m' (Or.inl ⟨rfl, toArCtxState r', hw', hwl', (by fperm hm3)⟩)
 
 private theorem art_build_true_post (P : ArtPreCtx) (H : ArtHdrSt P)
     {top15 : BitVec 64} {s2 : ArCtxState} {r2 : ArCtx}
@@ -979,7 +978,7 @@ private theorem art_build_true_post (P : ArtPreCtx) (H : ArtHdrSt P)
       netTablesMem sFin bC roC rnC pC fC inC ouC ⋆
       gateScratchMem sFin stkN stkP memoN memoV dense gsy gcl gch ⋆
       region (sFin.w + sFin.top) (sFin.wlen.toNat - sFin.top.toNat) ⋆
-      bytes P.art P.artBytes ⋆ P.R) mC := sep_cast hm_fin0 (by ac_rfl)
+      bytes P.art P.artBytes ⋆ P.R) mC := by fperm hm_fin0
   obtain ⟨hs2_w, hs2_wl, hs2_art, hs2_nw, hs2_M, hs2_I, hs2_A, hs2_O, hs2_spec, hs2_nin,
       hs2_nout, hs2_nnets, hs2_top, hptop, htn, hqn, hpc, htc, hcnr⟩ :
       s2.w = P.s.w ∧ s2.wlen = P.s.wlen ∧ s2.art = P.art ∧ s2.nw = P.art_len >>> 2 ∧
@@ -1076,7 +1075,7 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
         (bytes P.cx r2.toBytes ⋆ region (P.s.w + top15) (P.s.wlen.toNat - top15.toNat) ⋆
           bytes P.art P.artBytes ⋆ P.R)))) m_s2 := by
     dsimp only [ArtPreCtx.frameMid] at hm_s2; rw [addr_add_toNat] at hm_s2
-    exact sep_cast hm_s2 (by ac_rfl)
+    fperm hm_s2
   clear hm_s2
   obtain ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr, inNetArr, outRefArr, stkN, stkP,
       memoN, memoV, dense, gsy, gcl, gch, hb_len, hro_len, hrn_len, hp_len, hf_len, hin_len,
@@ -1120,7 +1119,7 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
     dsimp only [padTail, aigArraysMem, netTablesMem]
     simp only [fc_arrayPad, Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd, Nat.one_mul,
       P.hrep.olit_len, lb, lro, lrn, lp, lf, lin, lou]
-    ac_rfl
+    sep_perm
   obtain ⟨hr2_art, hr2_spec, hr2_nin, hr2_nout, hr2_nnets, hr2_nw, hr2_M, hr2_w, hr2_wl, hr2_pos,
       hb_p, hro_p, hrn_p, hp_p, hf_p, hin_p, hou_p, hol_p⟩ :
       r2.art = P.art ∧ r2.spec = H.h2 ∧ r2.n_in = H.h3 ∧ r2.n_out = H.h4 ∧ r2.n_nets = H.h5 ∧
@@ -1157,7 +1156,7 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
       ← addr_add_toNat s2.w top15] at hm
     exact art_tables_fail P H s2 hs2_w hs2_wl hgeom h776 ht15
       lb lro lrn lp lf lin lou hsn_len hsp_len hmn_len hmv_len hd_len hgy_len hcl_len hch_len
-      (hr2_w ▸ hw') (hr2_wl ▸ hwl') (sep_cast hm (by ac_rfl))
+      (hr2_w ▸ hw') (hr2_wl ▸ hwl') (by fperm hm)
   have hm_unp : (bytes P.cx (r2.set_pos (BitVec.ofNat 64 (10 + 0))).toBytes ⋆
       (bytes P.art P.artBytes ⋆ (array (t := i32) r2.bind bindArr ⋆
         (array (t := i32) r2.rule_off ruleOff ⋆ (array (t := i32) r2.rule_n ruleN ⋆
@@ -1170,10 +1169,10 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
           netTablesMem s2 bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
           gateScratchMem s2 stkN stkP memoN memoV dense gsy gcl gch ⋆
           region (s2.w + top15) (s2.wlen.toNat - top15.toNat) ⋆ P.R))) m_s2 :=
-      sep_cast hm_pop (by ac_rfl)
+      by fperm hm_pop
     rw [hpack_eq bindArr ruleOff ruleN partnerArr inNetArr outRefArr flippedArr
       hb_len hro_len hrn_len hp_len hf_len hin_len hout_len] at hm1
-    exact sep_cast hm1 (by ac_rfl)
+    fperm hm1
   clear hm_pop
   refine FC.Ext.wp_congr_expr (artLoopASlice_eq P.cx ok9) ?_
   refine art_loopA_wp Γ hNW (h3 := H.h3) (h4 := H.h4) (h5 := H.h5) (M_nat := P.g.M)
@@ -1183,7 +1182,7 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
     (fun r' bC roC rnC pC fC m' hw' hwl' lb lro lrn lp lf hmA => by
       rw [hb_p, hro_p, hrn_p, hp_p, hf_p] at hmA
       exact hFailCore r' bC roC rnC pC inNetArr outRefArr fC m' hw' hwl'
-        lb lro lrn lp lf hin_len hout_len (sep_cast hmA (by ac_rfl)))
+        lb lro lrn lp lf hin_len hout_len (by fperm hmA))
     (fun okA bC roC rnC pC fC mA lb lro lrn lp lf hinvA hmA => ?_) hm_unp
   refine FC.Ext.wp_congr_expr (artLoopBSlice_eq P.cx okA) ?_
   let roGrp : Mem 64 → Prop := array (t := i32) s2.rule_off roC ⋆ array (t := i32) s2.rule_n rnC ⋆
@@ -1194,21 +1193,21 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
       (bytes P.art P.artBytes ⋆ (array (t := i32) r2.bind bC ⋆
         (array (t := i32) r2.in_net inNetArr ⋆ RFB)))) mA := by
     rw [hb_p, hin_p]; rw [hb_p, hro_p, hrn_p, hp_p, hf_p] at hmA
-    dsimp only [RFB, roGrp]; exact sep_cast hmA (by ac_rfl)
+    dsimp only [RFB, roGrp]; fperm hmA
   refine art_loopB_wp Γ hNW (h2 := H.h2) (h3 := H.h3) (h4 := H.h4) (h5 := H.h5)
     okA (artLoopCExpr P.cx) hr2_art hr2_spec hr2_nin hr2_nnets H.hh3_le P.hart_fit
     (hr2_nw.symm ▸ Nat.le_of_eq H.h4nw) (hr2_nw.symm ▸ H.hpos_le) lb hin_len
     (fun r' inC m' hw' hwl' linC hmB => by
       rw [hb_p, hin_p] at hmB; dsimp only [RFB, roGrp] at hmB
       exact hFailCore r' bC roC rnC pC inC outRefArr fC m' hw' hwl'
-        lb lro lrn lp lf linC hout_len (sep_cast hmB (by ac_rfl)))
+        lb lro lrn lp lf linC hout_len (by fperm hmB))
     (fun okB inC mB linC hinvB hmB => ?_) hmB0
   let RFC : Mem 64 → Prop := roGrp ⋆ array (t := i32) s2.in_net inC ⋆ padTail
   have hmC0 : (bytes P.cx (r2.set_pos (BitVec.ofNat 64 (10 + H.h5.toNat + H.h3.toNat))).toBytes ⋆
       (bytes P.art P.artBytes ⋆ (array (t := i32) r2.bind bC ⋆ (array (t := i32) r2.olit P.olit ⋆
         (array (t := i32) r2.out_ref outRefArr ⋆ RFC))))) mB := by
     rw [hb_p, hol_p, hou_p]; rw [hb_p, hin_p] at hmB
-    dsimp only [RFB, RFC] at hmB ⊢; exact sep_cast hmB (by ac_rfl)
+    dsimp only [RFB, RFC] at hmB ⊢; fperm hmB
   refine art_loopC_wp Γ hNW (h2 := H.h2) (h3 := H.h3) (h4 := H.h4) (h5 := H.h5) (g := P.g)
     okB hr2_art hr2_spec hr2_nout hr2_nnets P.hart_fit
     (hr2_nw.symm ▸ Nat.le_of_eq H.h4nw) (hr2_nw.symm ▸ H.hpos_le)
@@ -1216,19 +1215,19 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
     (fun r' ouC m' hw' hwl' louC hmC => by
       rw [hb_p, hol_p, hou_p] at hmC; dsimp only [RFC, roGrp] at hmC
       exact hFailCore r' bC roC rnC pC inC ouC fC m' hw' hwl'
-        lb lro lrn lp lf linC louC (sep_cast hmC (by ac_rfl)))
+        lb lro lrn lp lf linC louC (by fperm hmC))
     (fun ouC mC louC hinvC hmC => by
       rw [hb_p, hol_p, hou_p] at hmC; dsimp only [RFC] at hmC
       have hm1 : (bytes P.cx (r2.set_pos
           (BitVec.ofNat 64 (10 + H.h5.toNat + H.h3.toNat + H.h4.toNat))).toBytes ⋆
           (bytes P.art P.artBytes ⋆ (array (t := i32) s2.bind bC ⋆ roGrp ⋆
             array (t := i32) s2.in_net inC ⋆ array (t := i32) s2.out_ref ouC ⋆
-            array (t := i32) s2.olit P.olit ⋆ padTail))) mC := sep_cast hmC (by ac_rfl)
+            array (t := i32) s2.olit P.olit ⋆ padTail))) mC := by fperm hmC
       dsimp only [roGrp] at hm1
       rw [← hpack_eq bC roC rnC pC inC ouC fC lb lro lrn lp lf linC louC, ← hs2_top] at hm1
       exact art_build_true_post P H hs2_len hr2 hs2_def ht15 hgeom
         lb lro lrn lp lf linC louC hsn_len hsp_len hmn_len hmv_len hd_len hgy_len hcl_len hch_len
-        hinvA hinvB hinvC (sep_cast hm1 (by ac_rfl))) hmC0
+        hinvA hinvB hinvC (by fperm hm1)) hmC0
 
 /-! ## Pre-Loop Modular Phases (Opaque `ArCtx` Bytes + Sliced Continuations) -/
 
@@ -1409,7 +1408,7 @@ private theorem art_alloc1_wp (Γ : LeanQbe.T.Env)
       (region (P.s.w + BitVec.ofNat 64 P.s.top.toNat) (P.s.top.toNat - P.s.top.toNat) ⋆
        (region (P.s.w + P.s.top) (P.s.wlen.toNat - P.s.top.toNat) ⋆ P.frameMid))) mJ := by
     rw [Nat.sub_self, region_zero, emp_sep]
-    dsimp only [ArtPreCtx.framePre, ArtPreCtx.frameMid] at hmJ ⊢; exact sep_cast hmJ (by ac_rfl)
+    dsimp only [ArtPreCtx.framePre, ArtPreCtx.frameMid] at hmJ ⊢; fperm hmJ
   clear hmJ
   refine wp_slice_opaque (k0 := artAlloc2K P.cx ok9) (artAlloc1Slice_eq P.cx ok9)
     fun kNext hkNext => ?_
@@ -1709,7 +1708,7 @@ private theorem ar_parse_art_header_and_tables_wp_core (Γ : LeanQbe.T.Env)
     Func.wp Γ ar_parse_art_header_and_tables_body (cx, art, art_len, ⟨⟩) m Q X := by
   have hm0 : (arCtxMem cx s ⋆ (bytes art artBytes ⋆ array64 s.aig aig ⋆
       array (t := i32) s.olit olit ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    by fperm hm
   have hlen_s : ArCtxLengthsOk s := arCtxMem_lengths hm0
   let P : ArtPreCtx :=
     ⟨cx, art, art_len, s, g, aig, olit, artBytes, R, Q, hlen_s, hwpos, hfit, htop_pre, htop_le,
@@ -1717,7 +1716,7 @@ private theorem ar_parse_art_header_and_tables_wp_core (Γ : LeanQbe.T.Env)
       hart_len, hart_fit, hQ⟩
   exact art_entry_wp Γ hNW hAlloc P (by
     have h1 := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2) hm0
-    dsimp only [P, ArtPreCtx.framePre]; exact sep_cast h1 (by ac_rfl))
+    dsimp only [P, ArtPreCtx.framePre]; fperm h1)
 
 /-- WP soundness proof for `ar_parse_art_header_and_tables` against
 `arParseArtHeaderAndTablesSpec`. -/

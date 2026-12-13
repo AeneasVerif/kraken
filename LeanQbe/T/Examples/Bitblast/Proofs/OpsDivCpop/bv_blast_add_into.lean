@@ -38,12 +38,12 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! addLoopSub from bv_blast_add_into_body at
+private c0_subexpr! addLoopSub from bv_blast_add_into_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
    letSkip 1, loadSkip 1, group]
 
-c0_subexpr! addCarrySub from bv_blast_add_into_body at
+private c0_subexpr! addCarrySub from bv_blast_add_into_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
    letSkip 1, loadSkip 1,
@@ -514,7 +514,7 @@ private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           array (t := i32) hdr3.lits_ptr lp2 ⋆ R) m_st := by
                         change pk = lp2 at pk_h
                         rw [pk_h] at hm_st
-                        exact sep_cast hm_st (by ac_rfl)
+                        fperm hm_st
                       clear hm3 hm_st hpk pk_h pk
                       have hg13 : g1 ≤ g3 := Aig.extends_trans hg12 hg23
                       exact add_carry_wp hΓ_and hΓ_or ho ho3 hjlt hf3 hg1 hg12 hg23 (by c0_grind)
@@ -563,7 +563,7 @@ public theorem bv_blast_add_into_wp (Γ : Env)
             exfalso; rcases hbad with hne | hnot
             · exact hne ho
             · exact hnot ⟨hl, hc, ha, hb, ho'⟩)
-          (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))
+          (fun h => by simp at h) (by fperm)
   · intro J hJ
     sym =>
       fsteps_nogrp

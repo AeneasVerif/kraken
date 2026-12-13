@@ -125,34 +125,10 @@ private theorem nvAbsorpBytes_length : nvAbsorpBytes.length = nvAbsorpProgLen.to
   rw [nvAbsorpBytes, wordsToBytesLE_length]
   decide
 
-private theorem nvAbsorpWorkBs_length : nvAbsorpWorkBs.length = nvAbsorpWorkCap.toNat := by
-  rw [nvAbsorpWorkBs, List.length_replicate]; rfl
-
 public theorem nvAbsorpSlabBytes_length : nvAbsorpSlabBytes.length = 8360 := by
   rw [nvAbsorpSlabBytes, List.length_append, nvAbsorpBytes_length, nvAbsorpWorkBs,
     List.length_replicate]
   rfl
-
-/-- `nvAbsorpMem` satisfies the two-buffer separation-logic footprint of `bvSolveBytesSpec`. -/
-private theorem nvAbsorpMem_sep :
-    (bytes nvAbsorpProgPtr nvAbsorpBytes ⋆ region nvAbsorpWorkPtr nvAbsorpWorkCap.toNat ⋆
-      (ExtHashMap.emp : Mem 64 → Prop)) nvAbsorpMem := by
-  have hl_p : nvAbsorpBytes.length = 168 := nvAbsorpBytes_length.trans (by decide)
-  have hl_w : nvAbsorpWorkBs.length = 8192 := List.length_replicate
-  have hlen : nvAbsorpBytes.length + nvAbsorpWorkBs.length ≤ 2 ^ 64 := by
-    rw [hl_p, hl_w]; decide
-  have hsep := Mem.At_append_sep nvAbsorpBytes nvAbsorpWorkBs nvAbsorpProgPtr hlen
-  have hself : Eq (nvAbsorpSlabBytes.At nvAbsorpProgPtr) nvAbsorpMem := rfl
-  have hadr : nvAbsorpProgPtr + BitVec.ofNat 64 nvAbsorpBytes.length = nvAbsorpWorkPtr := by
-    rw [hl_p]; rfl
-  rw [show nvAbsorpSlabBytes = nvAbsorpBytes ++ nvAbsorpWorkBs from rfl, hsep, hadr] at hself
-  have h1 : (bytes nvAbsorpProgPtr nvAbsorpBytes ⋆
-      region nvAbsorpWorkPtr nvAbsorpWorkCap.toNat) nvAbsorpMem := by
-    rw [sep_comm] at hself ⊢
-    exact sep_mono (P := Eq (nvAbsorpWorkBs.At nvAbsorpWorkPtr))
-      (fun _ h => ⟨nvAbsorpWorkBs, by rw [hl_w]; rfl, h.symm⟩) hself
-  rw [Std.ExtHashMap.sep_emp]
-  exact h1
 
 /-- Depth-`14` `SlabMem` (`16 KiB` address window) representing `nvAbsorpMem`. -/
 @[expose] public def nvAbsorpSlab : SlabMem :=

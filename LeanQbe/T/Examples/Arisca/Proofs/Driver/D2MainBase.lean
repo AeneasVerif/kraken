@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Logic.FcFieldsExt
+meta import LeanQbe.T.Logic.FcFieldsExt
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
@@ -73,7 +75,7 @@ public theorem arena_unpack_apply {s0 s : ArCtxState} {top0 : Nat}
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.rule_off t.ruleOff,
       arrayPad_u32_unfold s.rule_n t.ruleN]
-  ac_rfl
+  sep_perm
 
 public theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
     {t : CmTabArrs} {d : CmDynArrs} :
@@ -100,7 +102,7 @@ public theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
   conv =>
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.partner t.partnerArr]
-  ac_rfl
+  sep_perm
 
 private theorem coeff128_one_and_mask {nOut : Nat} {mlo mhi : BitVec 64}
     (hm : MasksOk nOut mlo mhi) : coeff128 nOut (1#64 &&& mlo) 0#64 = 1#nOut := by
@@ -295,6 +297,8 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
   have hpcap32 : s0.pcap.toNat < 2 ^ 32 := by rw [hb.pcap_eq]; have := hb.cap_hi; omega
   have h2nn32 : 2 * s0.n_nets.toNat < 2 ^ 32 := by have := hb.nnets_bd; omega
   let Rrest : Mem 64 → Prop := Rcur ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R
+  rcases hdLen with ⟨_, _, _, _, ltm0D, ltm1D, lts0D, ltl0D, lth0D, lts1D, ltl1D, lth1D,
+    lp0D, lp1D, lqmD, lqsD, lqlD, lqhD, lixD, lix2D, lbxD, lvqoD, lvqD, lvqsD, _⟩
   apply wp_call_of_spec
   refine hApply _ _ _ _ ⟨sA, d.tm0, d.tm1, d.ts0, d.tl0, d.th0, d.ts1, d.tl1, d.th1,
     d.pool0, d.pool1, d.qm, d.qs, d.ql, d.qh, d.ix, d.ix2, d.bx, d.vqOff, d.vq, d.vqSkip,
@@ -304,35 +308,23 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
     by rw [hs_qcap]; exact hb.cap_lo, by rw [hs_qcap]; exact hqcap32,
     by rw [hs_pcap]; exact hpt, by rw [hs_pcap]; exact hpcap32,
     by rw [hs_nn]; exact hb.nnets_bd, by rw [hs_nn]; exact h2nn32,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_pcap, hb.pcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_pcap, hb.pcap_eq]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_tcap, hb.tcap_eq]
-       exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_pcap, hb.pcap_eq]
-       exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-    by rw [hs_qcap]; exact Nat.le_of_eq hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
+    by rw [hs_tcap, hb.tcap_eq, ltm0D]; omega, by rw [hs_tcap, hb.tcap_eq, ltm1D]; omega,
+    by rw [hs_tcap, hb.tcap_eq, lts0D]; omega, by rw [hs_tcap, hb.tcap_eq, ltl0D]; omega,
+    by rw [hs_tcap, hb.tcap_eq, lth0D]; omega, by rw [hs_tcap, hb.tcap_eq, lts1D]; omega,
+    by rw [hs_tcap, hb.tcap_eq, ltl1D]; omega, by rw [hs_tcap, hb.tcap_eq, lth1D]; omega,
+    by rw [hs_pcap, hb.pcap_eq, lp0D]; omega, by rw [hs_pcap, hb.pcap_eq, lp1D]; omega,
+    by rw [hs_qcap, lqmD]; omega, by rw [hs_qcap, lqsD]; omega,
+    by rw [hs_qcap, lqlD]; omega, by rw [hs_qcap, lqhD]; omega,
+    by rw [hs_qcap, lixD]; omega, by rw [hs_qcap, lix2D]; omega,
+    by rw [hs_tcap, hb.tcap_eq, lbxD]; omega, by rw [hs_qcap, lbxD]; omega,
+    by rw [hs_qcap, lvqoD]; omega, by rw [hs_pcap, hb.pcap_eq, lvqD]; omega,
+    by rw [hs_qcap, lvqsD]; omega,
     by rw [hs_no, hs_mlo, hs_mhi]; exact hb.masks,
     ⟨cSig g (fun _ => false) t.bindArr, fun _ => false, rfl⟩,
     fun σ ⟨ρ, hρ⟩ => by subst hρ; rw [hs_nn]; exact hPart ρ,
     fun σ ⟨ρ, hρ⟩ => by subst hρ; rw [hs_no]; exact hCurR ρ,
     hCurSort, hCurOk, hCurTot, hSlT, hSortT, hSigT, hTotT,
-    sep_cast hmA (by dsimp only [Rrest]; ac_rfl),
+    sep_cast hmA (by dsimp only [Rrest]; sep_perm),
     fun okB sB tm0B tm1B ts0B tl0B th0B ts1B tl1B th1B pool0B pool1B
       qmB qsB qlB qhB ixB ix2B bxB vqOffB vqB vqSkipB mB
       hpcB htcB hptB htnB hsB ltm0 ltm1 lts0 ltl0 lth0 lts1 ltl1 lth1 lp0 lp1
@@ -343,30 +335,11 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
     qm := qmB, qs := qsB, ql := qlB, qh := qhB, ix := ixB, ix2 := ix2B,
     bx := bxB, vqOff := vqOffB, vq := vqB, vqSkip := vqSkipB }
   have lixB : ixB.length = d.ix.length := by
-    rcases hixSwB with ⟨_, _, h1, _⟩ | ⟨_, _, h1, _⟩ <;> rw [h1] <;>
-      simp [hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+    rcases hixSwB with ⟨_, _, h1, _⟩ | ⟨_, _, h1, _⟩ <;> rw [h1] <;> simp [lixD, lix2D]
   have lix2B : ix2B.length = d.ix2.length := by
-    rcases hixSwB with ⟨_, _, _, h2⟩ | ⟨_, _, _, h2⟩ <;> rw [h2] <;>
-      simp [hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-  have hdLenB : dB.LenOk s0.qcap.toNat :=
-    ⟨hdLen.1, hdLen.2.1, hdLen.2.2.1, hdLen.2.2.2.1,
-     ltm0.trans hdLen.2.2.2.2.1, ltm1.trans hdLen.2.2.2.2.2.1, lts0.trans hdLen.2.2.2.2.2.2.1,
-     ltl0.trans hdLen.2.2.2.2.2.2.2.1, lth0.trans hdLen.2.2.2.2.2.2.2.2.1,
-     lts1.trans hdLen.2.2.2.2.2.2.2.2.2.1, ltl1.trans hdLen.2.2.2.2.2.2.2.2.2.2.1,
-     lth1.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.1, lp0.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lp1.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1, lqm.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lqs.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lql.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lqh.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lixB.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lix2B.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lbx.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lvqo.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lvq.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     lvqs.trans hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    rcases hixSwB with ⟨_, _, _, h2⟩ | ⟨_, _, _, h2⟩ <;> rw [h2] <;> simp [lixD, lix2D]
+  have hdLenB : dB.LenOk s0.qcap.toNat := by
+    dsimp only [CmDynArrs.LenOk, dB]; fc_same
   have hix_sw0 : (sB.ix = s0.ix ∧ sB.ix2 = s0.ix2) ∨
       (sB.ix = s0.ix2 ∧ sB.ix2 = s0.ix) := by
     rcases hixSw with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rcases hixSwB with ⟨h3, h4, _⟩ | ⟨h3, h4, _⟩
@@ -380,7 +353,7 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
       tMem sB dB.tm0 dB.tm1 dB.ts0 dB.tl0 dB.th0 dB.ts1 dB.tl1 dB.th1 dB.pool0 dB.pool1 ⋆
       qMem sB dB.qm dB.qs dB.ql dB.qh dB.ix dB.ix2 dB.bx dB.vqOff dB.vq dB.vqSkip ⋆
       Rcur ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mB := by
-    dsimp only [Rrest] at hmB; exact sep_cast hmB (by ac_rfl)
+    dsimp only [Rrest] at hmB; fperm hmB
   cases okB
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
     exact FC.Head.head_wp_ret rfl
@@ -410,26 +383,8 @@ public theorem d_LenOk_buildR {dL : CmDynArrs} {cap : Nat} (hdL : dL.LenOk cap)
     (lix2R : ix2R.length = dL.ix2.length) :
     ({ dL with
        rm := rmR, rl := rlR, rh := rhR, rm2 := rm2R, rl2 := rl2R, rh2 := rh2R,
-       rpool := rpoolR, ix := ixR, ix2 := ix2R } : CmDynArrs).LenOk cap :=
-  ⟨hdL.1, hdL.2.1, hdL.2.2.1, hdL.2.2.2.1, hdL.2.2.2.2.1, hdL.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lixR.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lix2R.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrmR.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrlR.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrhR.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrm2R.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrl2R.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrh2R.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   lrpR.trans hdL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+       rpool := rpoolR, ix := ixR, ix2 := ix2R } : CmDynArrs).LenOk cap := by
+  dsimp only [CmDynArrs.LenOk] at hdL ⊢; fc_same
 
 public theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
     {top0 off : Nat} {aigBytes artBytes : List UInt8}
@@ -477,7 +432,7 @@ public theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxS
   dsimp only [aigArraysMem, gateScratchMem, rMem] at hmB
   rw [show sB.cur_rm = sR.cur_rm by rw [hsB], show sB.cur_rl = sR.cur_rl by rw [hsB],
     show sB.cur_rh = sR.cur_rh by rw [hsB], show sB.cur_rp = sR.cur_rp by rw [hsB],
-    hcm, hcl, hch, hcp, Nat.mul_comm 4 off, Nat.mul_comm 8 off,
+    hcm, hcl, hch, hcp,
     show s1'.rs_m = sB.rs_m by rw [hsB, hsR], show s1'.rs_l = sB.rs_l by rw [hsB, hsR],
     show s1'.rs_h = sB.rs_h by rw [hsB, hsR], show s1'.rs_pool = sB.rs_pool by rw [hsB, hsR],
     show sR.rs_m = sB.rs_m by rw [hsB], show sR.rs_l = sB.rs_l by rw [hsB],
@@ -496,7 +451,7 @@ public theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxS
     show sR.rh2 = sB.rh2 by rw [hsB], show sR.rpool = sB.rpool by rw [hsB],
     show sR.w = sB.w by rw [hsB], show sR.top = sB.top by rw [hsB],
     show sR.wlen = sB.wlen by rw [hsB], show sR.partner = sB.partner by rw [hsB]] at hmB
-  exact sep_cast hmB (by ac_rfl)
+  fperm hmB
 
 public theorem cmArena_apply_r2_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
     {top0 : Nat} {aigBytes artBytes : List UInt8}
@@ -557,7 +512,7 @@ public theorem cmArena_apply_r2_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxS
     show sR.rl = sB.rl by rw [hsB], show sR.rh = sB.rh by rw [hsB],
     show sR.w = sB.w by rw [hsB], show sR.top = sB.top by rw [hsB],
     show sR.wlen = sB.wlen by rw [hsB], show sR.partner = sB.partner by rw [hsB]] at hmB
-  exact sep_cast hmB (by ac_rfl)
+  fperm hmB
 
 public theorem cmArena_apply_r1_repack {cx aig : Val i64} {s0 s1' sF sB : ArCtxState}
     {top0 : Nat} {aigBytes artBytes : List UInt8}
@@ -625,7 +580,7 @@ public theorem cmArena_apply_r1_repack {cx aig : Val i64} {s0 s1' sF sB : ArCtxS
     show s1'.rh2 = sB.rh2 by rw [hsB, hsF], show s1'.w = sB.w by rw [hsB, hsF],
     show s1'.top = sB.top by rw [hsB, hsF], show s1'.wlen = sB.wlen by rw [hsB, hsF],
     show s1'.partner = sB.partner by rw [hsB, hsF]] at hmB
-  exact sep_cast hmB (by ac_rfl)
+  fperm hmB
 
 public theorem cmArena_buildR_repack {cx aig : Val i64} {s0 s1' sR : ArCtxState}
     {top0 : Nat} {aigBytes artBytes : List UInt8}
@@ -691,7 +646,7 @@ public theorem cmArena_buildR_repack {cx aig : Val i64} {s0 s1' sR : ArCtxState}
     show dR.bx = dL.bx by rw [hdR], show dR.vqOff = dL.vqOff by rw [hdR],
     show dR.vq = dL.vq by rw [hdR], show dR.vqSkip = dL.vqSkip by rw [hdR],
     lixR, lix2R]
-  exact sep_cast hmR (by ac_rfl)
+  fperm hmR
 
 public theorem main_fail_collapse {cx aig : Val i64} {s0 s1 s2 sF : ArCtxState}
     {g : Aig} {top0 : Nat} {aigBytes artBytes : List UInt8}

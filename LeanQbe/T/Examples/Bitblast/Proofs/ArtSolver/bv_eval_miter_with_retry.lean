@@ -80,7 +80,7 @@ private theorem retry_collapse_blast_clean {cfg : BVWorkspaceCfg} {hdr : BVHdrSt
   have h1 : (region workBase bb.toNat ⋆
       (bytes progPtr progBytes ⋆
         region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R)) m :=
-    sep_mono (fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx) (sep_ac hm)
+    sep_mono (fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx) (by fperm hm)
   rw [show workBase + bb = workBase + BitVec.ofNat 64 bb.toNat by simp] at h1
   framecalc using h1
 
@@ -198,10 +198,10 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                                             (by intro h0; rw [h0, BitVec.toNat_zero] at hbb_128
                                                 c0_grind)
                                             hbb_128 hbb_le cfg hdr' g' ab so' aw' ht' lp'
-                                            hcfg_wb hcfg_av hoom' hinv' (sep_ac hm2)
+                                            hcfg_wb hcfg_av hoom' hinv' (by fperm hm2)
                                       · ftactic =>
                                           exact retry_collapse_blast_clean hok' hcfg_wb hcfg_av
-                                            hbb_le hmax_64 (sep_ac hm2)
+                                            hbb_le hmax_64 (by fperm hm2)
                               · intro _
                                 sym =>
                                   fsteps

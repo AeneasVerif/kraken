@@ -52,8 +52,8 @@ private theorem bytes_split_right {a : BitVec 64} {bs : List UInt8} (k : Nat)
     (hk : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) {L F : Mem 64 → Prop} {m : Mem 64}
     (hm : (L ⋆ (bytes a bs ⋆ F)) m) :
     ((L ⋆ bytes a (bs.take k)) ⋆ (bytes (a + BitVec.ofNat 64 k) (bs.drop k) ⋆ F)) m := by
-  have h1 : (bytes a bs ⋆ (L ⋆ F)) m := sep_ac hm
-  exact sep_ac (bytes_split_at_sep k hk hfit h1)
+  have h1 : (bytes a bs ⋆ (L ⋆ F)) m := by fperm hm
+  fperm (bytes_split_at_sep k hk hfit h1)
 
 private theorem bytes_join_next {a : BitVec 64} {xs ys : List UInt8}
     (hfit : xs.length + ys.length ≤ 2 ^ 64) {F : Mem 64 → Prop} {m : Mem 64}
@@ -112,11 +112,11 @@ decreasing_by c0_grind
 
 private theorem sep_pull1 {A B C : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m :=
-  sep_ac h
+  by fperm h
 
 private theorem sep_pull3 {A B C D E : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ (B ⋆ (C ⋆ E)))) m :=
-  sep_ac h
+  by fperm h
 
 public theorem bvInitAtomBases_eq {progBytes : List UInt8} {nv : Nat} {ab : List (BitVec 32)}
     (hlen : ab.length = nv)
@@ -233,7 +233,7 @@ public theorem bytes_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (bs : List U
           4 * cfg.ht_slots)).take (4 * cfg.lits_cap)) ⋆
       (bytes (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (bs.drop (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * cfg.aig_cap +
-          4 * cfg.ht_slots + 4 * cfg.lits_cap)) ⋆ S))))))))) m := sep_ac hm7
+          4 * cfg.ht_slots + 4 * cfg.lits_cap)) ⋆ S))))))))) m := by fperm hm7
   have hlen_hdr : (bs.take 128).length = 128 := List.length_take_of_le (by c0_grind)
   have hlen_ab : ((bs.drop 128).take (4 * cfg.n_vars)).length = 4 * cfg.n_vars :=
     List.length_take_of_le (by simp [hbs_len]; c0_grind)
@@ -264,7 +264,7 @@ public theorem bytes_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (bs : List U
   obtain ⟨hlp0, hm_lp⟩ := sep_pure_l.mp hx_lp
   obtain ⟨hlp_bs, hm_lp⟩ := sep_pure_l.mp hm_lp
   rw [show (fun m => bvHdrMem cfg.work_base hdr0 m) = bvHdrMem cfg.work_base hdr0 from rfl] at hm_lp
-  exact ⟨hdr0, ab0, so0, ht0, lp0, hab0, hso0, hht0, hlp0, hso_bs, hlp_bs, sep_ac hm_lp⟩
+  exact ⟨hdr0, ab0, so0, ht0, lp0, hab0, hso0, hht0, hlp0, hso_bs, hlp_bs, (by fperm hm_lp)⟩
 
 public theorem bytes_join_data_out {cfg : BVWorkspaceCfg} {hdr2 : BVHdrState}
     {progPtr : BitVec 64} {progBytes initBytes : List UInt8}
@@ -357,7 +357,7 @@ public theorem bytes_join_data_out {cfg : BVWorkspaceCfg} {hdr2 : BVHdrState}
         ((initBytes.drop (128 + atomB + sliceB + 8 * cfg.aig_cap + 4 * s)).take (4 * lcap)) ⋆
       (bytes (cfg.lits_ptr + BitVec.ofNat 64 (4 * lcap))
         (initBytes.drop (128 + atomB + sliceB + 8 * cfg.aig_cap + 4 * s + 4 * lcap)) ⋆
-      (bvHdrMem cfg.work_base hdr2 ⋆ bytes progPtr progBytes ⋆ R))))))))) m := sep_ac hm
+      (bvHdrMem cfg.work_base hdr2 ⋆ bytes progPtr progBytes ⋆ R))))))))) m := by fperm hm
   have h1 := bytes_join_step (wb128_add_eq (by rw [hab_len]))
     (by rw [hab_len, hapad_len]; c0_grind) hm0
   have h2 := bytes_join_step
@@ -401,8 +401,8 @@ public theorem bytes_join_data_out {cfg : BVWorkspaceCfg} {hdr2 : BVHdrState}
       congr 2; c0_grind))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
       haw_bs ▸ haw_len, hht_len, hlp_bs ▸ hlp_len, hlpad_len]; c0_grind) h6
-  simp only [List.append_assoc] at h7
-  exact sep_ac h7
+  simp only [List.append_assoc] at h7 ⊢
+  fperm h7
 
 /-- Exact scalar workspace configuration and zeroed optional header pointers produced by
 `bv_init_workspace`. -/

@@ -282,7 +282,7 @@ private theorem sort_combine_jj_step {nOut qn : Nat}
 
 /-! ## 2. Phase Sub-AST Extractors -/
 
-c0_subexpr! sortCombineMergeExpr from ar_sort_combine_body at
+private c0_subexpr! sortCombineMergeExpr from ar_sort_combine_body at
   [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
    letSkip 2, loadSkip 1, letSkip 3, loadSkip 1, letSkip 1, loadSkip 1,
    group, body 0, letSkip 1, jnzF, group, body 0, letSkip 1, jnzF]
@@ -437,7 +437,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
         array (t := i32) s.qm qm ⋆ array (t := i32) sMid.ix2 bArr ⋆ Rbase) mC →
       Q (k, ⟨⟩) mC) :
     wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr) mW := by
-  have hl_s : ArCtxLengthsOk s := arCtxMem_lengths4 (sep_cast hmW (by ac_rfl) :
+  have hl_s : ArCtxLengthsOk s := arCtxMem_lengths4 ((by fperm hmW) :
     (arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
       array (t := i32) s.qm qm ⋆ (array64 s.ql ql ⋆ array64 s.qh qh ⋆
         array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bArr ⋆ Rbase)) mW)
@@ -581,7 +581,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
             ftactic =>
               exact hPost k qlC qhC aC mC (by omega) hqlC_len hqhC_len haC_len hltA hndA
                 (fun σ => by simpa [hi_eq, Nat.sub_self, polyEvalIdxOf_nil] using hevalC σ)
-                (sep_cast hmC (by ac_rfl))
+                (by fperm hmC)
       · intro JC hJC
         exact hJC s.qn.toNat (0#32, 0#32, ⟨⟩) _
           ⟨rfl, CombineInv.start hpermA (by dsimp only [Rcmb, Rcmb0, sMid]; framecalc)⟩
@@ -898,7 +898,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
                   ⟨bArr, rfl, by simp, rfl, by simp [Nat.min_eq_left (Nat.zero_le _)], hmW⟩
           · ftactic =>
               rw [hRmerge] at hmW
-              exact hDone aPtr bPtr aArr bArr mW hptrs ha_qcap.1 hpermA (sep_cast hmW (by ac_rfl))
+              exact hDone aPtr bPtr aArr bArr mW hptrs ha_qcap.1 hpermA (by fperm hmW)
       · intro JW hJW
         exact hJW (2 * max 16 s.qn.toNat - 16) (s.ix, s.ix2, 16#64, ⟨⟩) m2
           ⟨a2, ix2, Or.inl ⟨rfl, rfl, ha2_len, rfl⟩, hperm2, by decide,
@@ -1007,11 +1007,11 @@ private theorem sort_combine_ins_wp (Γ : T.Env)
           refine sort_combine_merge_phase Γ hMcmp
             (R0 := arCtxMem cx s ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ Rbase)
             hqn_le hqcap32 hqm_len hix_len hix2_len hQmOk hpool_pc ha2_len hperm2
-            (sep_cast hm2 (by ac_rfl))
+            (by fperm hm2)
             fun aPtr bPtr aArr bArr mW hptrs ha_qcap hpermA hmW => ?_
           refine sort_combine_combine_phase Γ hMcmp hCadd
             (bArr := bArr) (Rbase := Rbase) hqn_le hqm_len hql_len hqh_len ha_qcap
-            hMasks hQmOk hpool_pc hpermA (sep_cast hmW (by ac_rfl))
+            hMasks hQmOk hpool_pc hpermA (by fperm hmW)
             fun k qlC qhC aC mC hk hqlC hqhC haC hltA hndA heval hmC => ?_
           let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
           have hb_qcap : s.qcap.toNat ≤ bArr.length := by
@@ -1029,8 +1029,8 @@ private theorem sort_combine_ins_wp (Γ : T.Env)
               qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip ⋆ R) mC := by
             suffices h : ((tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
                 qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip) ⋆
-                (arCtxMem cx sMid ⋆ R)) mC from sep_cast h (by ac_rfl)
-            rw [hfoc']; exact sep_cast hmC (by rw [hRbase]; ac_rfl)
+                (arCtxMem cx sMid ⋆ R)) mC from (by fperm h)
+            rw [hfoc']; exact sep_cast hmC (by rw [hRbase]; sep_perm)
           exact hQ k sMid qlC qhC aC bArr mC hk hqlC hqhC (by rw [haC]; exact ha_qcap) hb_qcap
             hptrs' rfl hltA hndA heval hm_ret
   · intro J2 hJ2
@@ -1059,8 +1059,8 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
       array (t := i32) s.ix ix ⋆ array (t := i32) s.ix2 ix2 ⋆ Rbase)) m := fun _ => by
     have h' : ((tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip) ⋆ (arCtxMem cx s ⋆ R)) m :=
-      sep_cast hm (by ac_rfl)
-    rw [hm_split] at h'; exact sep_cast h' (by dsimp only [srcPool, Rbase]; ac_rfl)
+      by fperm hm
+    rw [hm_split] at h'; exact sep_cast h' (by dsimp only [srcPool, Rbase]; sep_perm)
   obtain ⟨R0_opq, hm0_only⟩ : ∃ R0_opq : Mem 64 → Prop, (arCtxMem cx s ⋆ R0_opq) m :=
     ⟨_, mkHm0 trivial⟩
   clear hm; rw [arCtxMem_iff_tables] at hm0_only; obtain ⟨hl_s, hm_tbl⟩ := hm0_only

@@ -67,7 +67,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
           fsteps
           ftactic =>
             exact pureOp_oom_close (ok := okFn) (pureOp_bad_decide_false hbad)
-              (sep_cast ‹_› (by ac_rfl)) hQ
+              (by fperm) hQ
       · intro J_bad hJ_bad
         sym =>
           fsteps
@@ -92,7 +92,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                     have hfail : okFn hdr = false := by
                       simp only [okFn, decide_eq_false_iff_not, not_and]
                       intro _ _ hle; have := hdr.lits_cap.isLt; c0_grind
-                    exact pureOp_oom_close (ok := okFn) hfail (sep_cast ‹_› (by ac_rfl)) hQ
+                    exact pureOp_oom_close (ok := okFn) hfail (by fperm) hQ
                 · ftactic =>
                     have hsl_t : sliceOkBool hdr aOff aw = true := by
                       cases hok : sliceOkBool hdr aOff aw <;> simp_all
@@ -160,7 +160,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                         fun _ hj => by simp at hj,
                                         by
                                           dsimp +zetaDelta only [hdr1, outW]
-                                          exact sep_cast hm (by ac_rfl)⟩
+                                          fperm hm⟩
                                   · intro J ⟨k, lp⟩ ml
                                       ⟨hk_le, hlp_len, hpre, hin, hml⟩ ih
                                     sym =>
@@ -208,7 +208,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                                 (by dsimp only; c0_grind)
                                                 ⟨by c0_grind, by c0_grind,
                                                   fun p hp => ?_,
-                                                  fun j hj => ?_, sep_cast ‹_› (by ac_rfl)⟩
+                                                  fun j hj => ?_, (by fperm)⟩
                                               · rw [hcp_out p (Or.inl (by
                                                   rw [hdst_toNat]; c0_grind)), hpre p hp]
                                               · by_cases hjk : j < k.toNat * aw.toNat
@@ -254,7 +254,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                       cases hj),
                                     by
                                       dsimp +zetaDelta only [hdr1, outW]
-                                      exact sep_cast hm (by ac_rfl)⟩
+                                      fperm hm⟩
                               · ftactic =>
                                   have haw0 : aw.toNat = 0 := by c0_grind
                                   exact ⟨litsPool, rfl, fun _ _ => rfl,
@@ -263,7 +263,7 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                                       cases hj),
                                     by
                                       dsimp +zetaDelta only [hdr1, outW]
-                                      exact sep_cast hm (by ac_rfl)⟩
+                                      fperm hm⟩
                     · have hfail : okFn hdr = false := by simp [okFn, hoom0, hsl_t, hfit]
                       have hno : ¬ (hdr.oom = 0#32 ∧ hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧
                           (BitVec.ofNat 32 (aw.toNat * n.toNat)).toNat ≤
@@ -276,6 +276,6 @@ public theorem bv_blast_replicate_wp (Γ : Env)
                         fsteps
                         ftactic =>
                           simp only [hoom1] at hm
-                          exact pureOp_oom_close (ok := okFn) hfail (sep_cast hm (by ac_rfl)) hQ
+                          exact pureOp_oom_close (ok := okFn) hfail (by fperm hm) hQ
                 · ftactic =>
                     exact ⟨rfl, Or.inr (by cases hok : sliceOkBool hdr aOff aw <;> simp_all)⟩

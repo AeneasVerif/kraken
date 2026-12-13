@@ -49,15 +49,15 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! initHtLoopSub from bv_init_workspace_body at
+private c0_subexpr! initHtLoopSub from bv_init_workspace_body at
   [letSkip 1, jnzF, callSkip 5, letSkip 1, jnzF, letSkip 17, jnzF, letSkip 2, jnzF,
    letSkip 3, body 0, letSkip 2, jnzF, letSkip 4, group]
 
-c0_subexpr! initAfterHtLoopSub from bv_init_workspace_body at
+private c0_subexpr! initAfterHtLoopSub from bv_init_workspace_body at
   [letSkip 1, jnzF, callSkip 5, letSkip 1, jnzF, letSkip 17, jnzF, letSkip 2, jnzF,
    letSkip 3, body 0, letSkip 2, jnzF, letSkip 4, body 0, body 0]
 
-c0_subexpr! initAfterLcapSub from bv_init_workspace_body at
+private c0_subexpr! initAfterLcapSub from bv_init_workspace_body at
   [letSkip 1, jnzF, callSkip 5, letSkip 1, jnzF, letSkip 17, jnzF, letSkip 2, jnzF,
    letSkip 3, body 0, letSkip 2, jnzF, letSkip 4, body 0, body 0,
    letSkip 4, jnzF, letSkip 7, body 0]
@@ -430,7 +430,7 @@ private theorem blast_init_hdr_focus {wb : BitVec 64} {hdr0 : BVHdrState}
     ∃ F : Mem 64 → Prop, (bvHdrMem wb hdr0 ⋆ F) m ∧
       ∀ hdr1 m', (bvHdrMem wb hdr1 ⋆ F) m' →
         (bvHdrMem wb hdr1 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9) m' :=
-  ⟨A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9, sep_ac hm, fun _ _ hm' => sep_ac hm'⟩
+  ⟨A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9, (by fperm hm), fun _ _ hm' => (by fperm hm')⟩
 
 private theorem blast_init_ab_focus {abPtr : BitVec 64} {ab : List (BitVec 32)}
     {Rest : Mem 64 → Prop} {m : Mem 64} (hm : (array (t := i32) abPtr ab ⋆ Rest) m) :
@@ -468,7 +468,7 @@ private abbrev init_with_wp_heap := @wp_with_mem_pred
 
 private theorem init_ab_prog_ro {A P B1 B2 B3 B4 B5 B6 B7 B8 B9 : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (P ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9)) m) : m =*> P :=
-  ⟨A ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9, sep_ac hm⟩
+  ⟨A ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9, (by fperm hm)⟩
 
 private theorem bv_init_after_lcap_wp (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
@@ -639,7 +639,7 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
               (hunf_h0 hdr1 _ (by dsimp only [cfg]; rw [← hhdr1_eq]; framecalc)) fun hm_h1 => ?_
             try clear hm_h0; clear hunf_h0
             dsimp only [cfg] at hm_h1 ⊢
-            exact sep_ac hm_h1
+            fperm hm_h1
       · rintro J4 ⟨k, ab⟩ ml ⟨hk_le, hab_len, hpref, hm_loop⟩ ih_ab
         dsimp only at hk_le hab_len hpref hm_loop ih_ab ⊢
         have hk32 : k < 2 ^ 32 := Nat.lt_of_le_of_lt hk_le hnv_lt
@@ -1022,7 +1022,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
   have _ : 32 ≤ progBytes.length := hp.valid.len_ge
   have _ := hp.valid.total_len
   have hpb : m =*> bytes progPtr progBytes :=
-    ⟨bytes workBase initBytes ⋆ R, sep_ac hm⟩
+    ⟨bytes workBase initBytes ⋆ R, (by fperm hm)⟩
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -1251,9 +1251,9 @@ public theorem bv_init_workspace_wp (Γ : Env)
   rintro ⟨workBase, workBase', avail, progPtr, ⟨⟩⟩ m Q X
     ⟨progBytes, vars, cwords, nodes, prog, R, h_eq, hp, hprog_fit, hwb_fit, hm, hFits, hNotFits⟩
   subst workBase'
-  have hm_reg : (region workBase avail.toNat ⋆ (bytes progPtr progBytes ⋆ R)) m := sep_ac hm
+  have hm_reg : (region workBase avail.toNat ⋆ (bytes progPtr progBytes ⋆ R)) m := by fperm hm
   obtain ⟨initBytes, hinit_len, hm_bytes⟩ := region_sep_elim hm_reg
-  have hm_b : (bytes progPtr progBytes ⋆ bytes workBase initBytes ⋆ R) m := sep_ac hm_bytes
+  have hm_b : (bytes progPtr progBytes ⋆ bytes workBase initBytes ⋆ R) m := by fperm hm_bytes
   refine bv_init_workspace_bytes_wp Γ hRead hCount hAigInit workBase avail progPtr progBytes
     initBytes vars cwords nodes prog R m Q X hp hprog_fit hwb_fit hinit_len hm_b ?_ ?_
   · intro hfc cfg hdr ab so aw ht lp m' hwb hav hoom hinv hm' _ _ _

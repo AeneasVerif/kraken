@@ -546,8 +546,8 @@ public theorem gate_mem_same_rw {cx : BitVec 64} {s sC : ArCtxState} (hs : GateS
       (arCtxMem cx sC ⋆ (bytes sC.art artBytes ⋆ aigArraysMem sC aig olit ⋆
         netTablesMem sC bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
         gateScratchMem sC stkN stkP memoN memoV dense gsy gcl gch ⋆
-        rsMem sC rsM rsL rsH rsPool) ⋆ R) := by ac_rfl
-  rw [hL, h]; ac_rfl
+        rsMem sC rsM rsL rsH rsPool) ⋆ R) := by sep_perm
+  rw [hL, h]; sep_perm
 
 @[expose] public def gateBodyMem (s : ArCtxState)
     (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
@@ -585,7 +585,7 @@ public theorem gate_fnb_pack {P : Mem 64 → Prop} {s : ArCtxState} {artBytes : 
     (P ⋆ array (t := i32) s.bind bindArr ⋆ array (t := i32) s.rule_n ruleN ⋆
       gateFnbMem s artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
         inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R) := by
-  dsimp only [gateBodyMem, gateFnbMem]; rw [netTablesMem_unpack]; ac_rfl
+  dsimp only [gateBodyMem, gateFnbMem]; rw [netTablesMem_unpack]; sep_perm
 
 public theorem gate_aig_eq {s sC : ArCtxState} (h : GateSame s sC)
     (aig : List (BitVec 64)) (olit : List (BitVec 32)) :

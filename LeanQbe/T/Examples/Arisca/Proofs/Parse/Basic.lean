@@ -207,18 +207,6 @@ public theorem sep_mono_r {A P Q : Mem 64 → Prop} (h : ∀ m, P m → Q m) {m 
   rw [sep_comm] at hm ⊢
   exact sep_mono h hm
 
-private theorem sep_swap2r {P Q R : Mem 64 → Prop} {m : Mem 64} (h : (P ⋆ (Q ⋆ R)) m) :
-    (Q ⋆ (P ⋆ R)) m := by
-  rw [← sep_assoc, sep_comm P Q, sep_assoc] at h; exact h
-
-private theorem sep_pull3r {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m :=
-  sep_swap2r (sep_mono_r (fun _ => sep_swap2r) h)
-
-private theorem sep_pull4r {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ (B ⋆ (C ⋆ E)))) m :=
-  sep_swap2r (sep_mono_r (fun _ => sep_pull3r) h)
-
 private theorem arrayPad_i32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 a xs = (array (t := i32) a xs ⋆
       region (a + BitVec.ofNat 64 (4 * xs.length)) (align8 (4 * xs.length) - 4 * xs.length)) := by
@@ -289,7 +277,7 @@ public theorem tables_collapse_avail {s : ArCtxState} {aigLen O nNets nIn nOut t
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
       (region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    by fperm hm
   have hm1 := tables_collapse hg hle hfit haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv
     hd hgy hcl hch hm0
   have := s.w.isLt

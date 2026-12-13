@@ -40,14 +40,14 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! shiftVarTailSub from bv_blast_shift_var_body at
+private c0_subexpr! shiftVarTailSub from bv_blast_shift_var_body at
   [body 0, entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, jnzF, callSkip 1,
    letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0]
 
-c0_subexpr! shiftVarPhase2Sub from bv_blast_shift_var_body at
+private c0_subexpr! shiftVarPhase2Sub from bv_blast_shift_var_body at
   [body 0, entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -55,7 +55,7 @@ c0_subexpr! shiftVarPhase2Sub from bv_blast_shift_var_body at
    letSkip 1, jnzF, letSkip 1, loadSkip 1,
    entry, letSkip 1, jnzT]
 
-c0_subexpr! shiftVarInnerSub from bv_blast_shift_var_body at
+private c0_subexpr! shiftVarInnerSub from bv_blast_shift_var_body at
   [body 0, entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -67,7 +67,7 @@ c0_subexpr! shiftVarInnerSub from bv_blast_shift_var_body at
    letSkip 4, jnzT, letSkip 7, loadSkip 1,
    entry, letSkip 1, jnzT]
 
-c0_subexpr! shiftVarSbitSub from bv_blast_shift_var_body at
+private c0_subexpr! shiftVarSbitSub from bv_blast_shift_var_body at
   [body 0, entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -80,7 +80,7 @@ c0_subexpr! shiftVarSbitSub from bv_blast_shift_var_body at
    entry, letSkip 1, jnzT,
    body 0, letSkip 1, jnzT, entry]
 
-c0_subexpr! shiftVarFillSub from bv_blast_shift_var_body at
+private c0_subexpr! shiftVarFillSub from bv_blast_shift_var_body at
   [body 0, entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -634,16 +634,12 @@ private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 :
                   exact ⟨hdrP, gP, awP, htP, lpP, fun _ => hpw_le, hp_nw, hp_32, hfrP, hextP,
                     haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP, hevP, hmP⟩
               · ftactic =>
-                  have hp_eq32 : p = 32 := by
-                    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hp_nw nw.isLt),
-                      show BitVec.toNat (32 : BitVec 32) = 32 from rfl] at hc
-                    c0_grind
+                  have hp_eq32 : p = 32 := by c0_grind
                   have hpw_le : w.toNat ≤ 2 ^ p := by rw [hp_eq32]; exact Nat.le_of_lt w.isLt
                   exact ⟨hdrP, gP, awP, htP, lpP, fun _ => hpw_le, hp_nw, hp_32, hfrP, hextP,
                     haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP, hevP, hmP⟩
               · ftactic =>
-                  have hp_eq : p = nw.toNat := by
-                    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hp_nw nw.isLt)] at hc; c0_grind
+                  have hp_eq : p = nw.toNat := by c0_grind
                   exact ⟨hdrP, gP, awP, htP, lpP, fun hlt => absurd hp_eq (Nat.ne_of_lt hlt),
                     hp_nw, hp_32, hfrP, hextP, haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP, hevP,
                     hmP⟩
@@ -968,14 +964,11 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
                     have hah1_eq : ah = 1#32 := by c0_grind
                     exact ⟨rfl, Or.inr hah1_eq⟩
                 · ftactic =>
-                    have hk_lt2 : k < 2 ^ 32 := Nat.lt_of_le_of_lt hk_nw nw.isLt
-                    have hk_eq : k = nw.toNat := by
-                      rw [Nat.mod_eq_of_lt hk_lt2] at hc; c0_grind
+                    have hk_eq : k = nw.toNat := by c0_grind
                     subst hk_eq
                     exact ⟨rfl, Or.inl rfl⟩
       · ftactic =>
-          have hp0_eq : p0 = nw.toNat := by
-            rw [Nat.mod_eq_of_lt hp0_32] at hc; c0_grind
+          have hp0_eq : p0 = nw.toNat := by c0_grind
           exact shiftStageInv_tail_done hstS hp0_eq
 
 /-- FrameCalc WP soundness proof for `bv_blast_shift_var` against `bvBlastShiftVarSpec`. -/
@@ -1010,7 +1003,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                     · exact Or.inl h1
                     · exact Or.inr (Or.inr (Or.inl h1))
                     · exact Or.inr (Or.inr (Or.inr h1)))
-                (sep_cast ‹_› (by ac_rfl)) hQ
+                (by fperm) hQ
         · intro J_bad hJ_bad
           sym =>
             fsteps
@@ -1054,7 +1047,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                                       (fun j hj => by rw [hw0] at hj; cases hj)
                                       (fun _ _ _ _ _ => BitVec.eq_of_getLsbD_eq fun _ hi => by
                                         rw [hw0] at hi; cases hi)
-                                      (sep_cast ‹_› (by ac_rfl)) hQ
+                                      (by fperm) hQ
                                 · ftactic =>
                                     have hw_pos : 0 < w.toNat := by c0_grind
                                     have hlt_cap : lp0.length < 2 ^ 32 := by
@@ -1091,7 +1084,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                                               exact (bvShiftCur_zero op va vb).symm.trans
                                                 (bvShiftCur_eq_sem_of_no_hi va vb (Nat.zero_le _)
                                                   (anyOrBool_le _ (by c0_grind))))
-                                            (sep_cast ‹_› (by ac_rfl)) hQ
+                                            (by fperm) hQ
                                       · ftactic =>
                                           have hnw_pos : 0 < nw.toNat := by c0_grind
                                           rename_i lp1 _ hlp1_len hout1 hin1
@@ -1136,7 +1129,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                                                         hcap0 hfit1 hl1_eq hw_pos hnw_pos (by
                                                           c0_grind)
                                                         hfr1 haig1 hlp1_len hout1 hwfc1 hev1 hwfb0
-                                                        (sep_cast ‹_› (by ac_rfl)) hJ_fin hQ
+                                                        (by fperm) hJ_fin hQ
                                                   · ftactic =>
                                                       have hw1 : w.toNat = 1 := by c0_grind
                                                       exact hJ_fin (0,
@@ -1149,7 +1142,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                                                           hfr1, shift1_aig_le_self g0, haig1, hoom0,
                                                           rfl, hlp1_len,
                                                           fun q hq => hout1 q (Or.inl hq), hwfc1,
-                                                          hev1, sep_cast ‹_› (by ac_rfl)⟩
+                                                          hev1, (by fperm)⟩
                             · have hcond1 : ¬ (hdr0.oom = 0#32 ∧
                                   hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat ∧
                                   w.toNat ≤ hdr0.lits_cap.toNat - hdr0.lits_len.toNat) :=
@@ -1164,7 +1157,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
                                     (shift1_aig_le_self g0) (shift1_aigInv_with_oom haig0 1#32)
                                     rfl (Nat.le_refl _) hsla'.1 (fun _ _ => rfl)
                                     (show (1#32 : BitVec 32) ≠ 0#32 from by decide)
-                                    (by rw [hoom1] at *; exact sep_cast ‹_› (by ac_rfl)) hQ
+                                    (by rw [hoom1] at *; fperm) hQ
                         · ftactic =>
                             exact ⟨rfl, Or.inr (Or.inr
                               (by cases hok : sliceOkBool hdr0 bOff nw <;> simp_all))⟩
@@ -1177,7 +1170,7 @@ public theorem bv_blast_shift_var_wp (Γ : Env)
       · ftactic =>
           exact shiftVar_bad_close haig0 (Or.inr (Or.inl (by
             simp only [decide_eq_false_iff_not, not_or]
-            exact ⟨by c0_grind, by c0_grind, by c0_grind⟩))) (sep_cast ‹_› (by ac_rfl)) hQ
+            exact ⟨by c0_grind, by c0_grind, by c0_grind⟩))) (by fperm) hQ
       · ftactic => exact ⟨rfl, by simp [opOk, (by c0_grind : op = 21#32)]⟩
       · ftactic => exact ⟨rfl, by simp [opOk, (by c0_grind : op = 20#32)]⟩
       · ftactic => exact ⟨rfl, by simp [opOk, (by c0_grind : op = 19#32)]⟩

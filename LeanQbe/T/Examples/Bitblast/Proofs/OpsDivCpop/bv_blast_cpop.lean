@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! cpopLoopsSub from bv_blast_cpop_body at
+private c0_subexpr! cpopLoopsSub from bv_blast_cpop_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -48,7 +48,7 @@ c0_subexpr! cpopLoopsSub from bv_blast_cpop_body at
    callSkip 1, letSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF, group]
 
-c0_subexpr! cpopHalveSub from bv_blast_cpop_body at
+private c0_subexpr! cpopHalveSub from bv_blast_cpop_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -57,7 +57,7 @@ c0_subexpr! cpopHalveSub from bv_blast_cpop_body at
    letSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    body 0, letSkip 1, jnzF, group]
 
-c0_subexpr! cpopCopySub from bv_blast_cpop_body at
+private c0_subexpr! cpopCopySub from bv_blast_cpop_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF, callSkip 1, jnzT,
    callSkip 2, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -423,7 +423,7 @@ public theorem bv_blast_cpop_wp (Γ : Env)
         exact cpop_oom_post (Modifies.set_oom _ hdr 1#32) (Aig.extends_rfl g) (by c0_grind)
           { hinv with } rfl (fun _ _ => rfl) (by simp) (Nat.le_refl _) (fun _ _ => rfl)
           (fun ho hl hp ha _ _ _ _ _ => hbad.elim (fun hne => hne ho)
-            (fun hnot => hnot ⟨hl, hp, ha⟩)) (sep_cast ‹_› (by ac_rfl)) hpost
+            (fun hnot => hnot ⟨hl, hp, ha⟩)) (by fperm) hpost
   · intro J hJ
     sym =>
       fsteps_nogrp
@@ -502,7 +502,7 @@ public theorem bv_blast_cpop_wp (Γ : Env)
                         have hm_oom : (bvHdrMem h { hdr1 with oom := 1#32 } ⋆
                             array64 hdr1.aig_ptr aw ⋆ array (t := i32) hdr1.ht_ptr ht ⋆
                             array (t := i32) hdr1.lits_ptr lp ⋆ R) _ :=
-                          sep_cast ‹_› (by ac_rfl)
+                          sep_cast ‹_› (by sep_perm)
                         refine lits_release_step hΓ_rel (hdr := { hdr1 with oom := 1#32 })
                           (mark := hdr.lits_len) (by c0_grind) hm_oom
                           fun m'' hm'' => ?_

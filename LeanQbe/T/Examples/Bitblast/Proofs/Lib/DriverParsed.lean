@@ -98,7 +98,7 @@ public theorem blast_hdr_lits_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m) :
     (bvHdrMem hp hdr ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆
       blastHdrLitsRest cfg progPtr progBytes atomBases sliceOffs aigWords htSlots R) m := by
-  rw [hlits]; unfold bvBlastMemAt at hm; unfold blastHdrLitsRest; exact sep_ac hm
+  rw [hlits]; unfold bvBlastMemAt at hm; unfold blastHdrLitsRest; fperm hm
 
 public theorem blast_hdr_lits_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -109,7 +109,7 @@ public theorem blast_hdr_lits_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {h
       blastHdrLitsRest cfg progPtr progBytes atomBases sliceOffs aigWords htSlots R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [hlits] at hm; unfold bvBlastMemAt; unfold blastHdrLitsRest at hm; exact sep_ac hm
+  rw [hlits] at hm; unfold bvBlastMemAt; unfold blastHdrLitsRest at hm; fperm hm
 
 public theorem blast_full_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -122,7 +122,7 @@ public theorem blast_full_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : B
     (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
       array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆
       blastFullRest cfg progPtr progBytes atomBases sliceOffs R) m := by
-  rw [haig, hht, hlits]; unfold bvBlastMemAt at hm; unfold blastFullRest; exact sep_ac hm
+  rw [haig, hht, hlits]; unfold bvBlastMemAt at hm; unfold blastFullRest; fperm hm
 
 public theorem blast_full_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -135,7 +135,7 @@ public theorem blast_full_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr :
       blastFullRest cfg progPtr progBytes atomBases sliceOffs R) m) :
     (bytes progPtr progBytes ⋆
       bvBlastMemAt hp cfg hdr atomBases sliceOffs aigWords htSlots litsPool ⋆ R) m := by
-  rw [haig, hht, hlits] at hm; unfold bvBlastMemAt; unfold blastFullRest at hm; exact sep_ac hm
+  rw [haig, hht, hlits] at hm; unfold bvBlastMemAt; unfold blastFullRest at hm; fperm hm
 
 public theorem bvWorkspaceOk_of_ocBlastFrame {pin : Bool} {cfg : BVWorkspaceCfg}
     {hdr hdr' : BVHdrState} {g' : Aig}
@@ -188,7 +188,7 @@ public theorem sliceDenotes_cast {g : Aig} {ρ : Nat → Bool} {lp : List (BitVe
     SliceDenotes g ρ (litsSlice lp off w2) (BitVec.cast h v) := by
   subst h; exact hs
 
-public theorem drv_child_bv_prep {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
+private theorem drv_child_bv_prep {pin : Bool} {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {hdr : BVHdrState} {g : Aig}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)}

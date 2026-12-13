@@ -187,21 +187,21 @@ public theorem ba_collapse_blast_to_work {cfg : BVWorkspaceCfg} {hdr : BVHdrStat
       (region (workBase + usedBb) (maxBb.toNat - usedBb.toNat) ⋆
        region (workBase + maxBb) (avail - maxBb.toNat) ⋆
        region workPtr padNat ⋆ P ⋆ R)) m :=
-    sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) (sep_ac hm)
+    sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) (by fperm hm)
   rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp,
       show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp] at h2
   have hm1 : ((region workBase usedBb.toNat ⋆
       region (workBase + BitVec.ofNat 64 usedBb.toNat) (maxBb.toNat - usedBb.toNat)) ⋆
       region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat) ⋆
-      region workPtr padNat ⋆ P ⋆ R) m := sep_ac h2
+      region workPtr padNat ⋆ P ⋆ R) m := by fperm h2
   rw [region_merge_eq (n := maxBb.toNat) (by c0_grind) (by c0_grind)] at hm1
   have hm2 : ((region workBase maxBb.toNat ⋆
       region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat)) ⋆
-      region workPtr padNat ⋆ P ⋆ R) m := sep_ac hm1
+      region workPtr padNat ⋆ P ⋆ R) m := by fperm hm1
   rw [region_merge_eq (n := avail) (by c0_grind) (by c0_grind)] at hm2
   have hm3 : ((region workPtr padNat ⋆ region (workPtr + BitVec.ofNat 64 padNat) avail) ⋆
-      P ⋆ R) m := by rw [hwb_eq] at hm2; exact sep_ac hm2
+      P ⋆ R) m := by rw [hwb_eq] at hm2; fperm hm2
   rw [region_merge_eq (n := workCapNat) (by c0_grind) hfit] at hm3
-  exact sep_ac hm3
+  fperm hm3
 
 end LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver

@@ -14,23 +14,22 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca
 
-@[expose] public section
 
 /-- sum of all buckets -/
-noncomputable def evalT (w : Nat) (σ : Nat → Bool) : Tree Poly → BitVec w
+@[expose] public noncomputable def evalT (w : Nat) (σ : Nat → Bool) : Tree Poly → BitVec w
   | .empty => 0
   | .tip _ v => evalP w σ v
   | .br l r => evalT w σ l + evalT w σ r
 
-end
 
-public section
+section
 
 variable {w : Nat} {σ : Nat → Bool}
 
-@[simp, grind =] theorem evalT_empty : evalT w σ .empty = 0 := rfl
-@[simp, grind =] theorem evalT_tip (k : Nat) (v : Poly) : evalT w σ (.tip k v) = evalP w σ v := rfl
-@[simp, grind =] theorem evalT_br (l r : Tree Poly) :
+@[simp, grind =] public theorem evalT_empty : evalT w σ .empty = 0 := rfl
+@[simp, grind =] public theorem evalT_tip (k : Nat) (v : Poly) : evalT w σ
+    (.tip k v) = evalP w σ v := rfl
+@[simp, grind =] public theorem evalT_br (l r : Tree Poly) :
     evalT w σ (.br l r) = evalT w σ l + evalT w σ r := rfl
 
 theorem Tree.setNEP_eval (k : Nat) (v : Poly) (d : Nat) :
@@ -120,7 +119,7 @@ theorem allNil_eval (t : Tree Poly) (h : allNil t = true) : evalT w σ t = 0 := 
     obtain ⟨hl, hr⟩ := band_true h
     simp only [evalT, ihl hl, ihr hr]; exact BitVec.add_zero _
 
-@[grind =] theorem appendP_eval (p q : Poly) :
+@[grind =] public theorem appendP_eval (p q : Poly) :
     evalP w σ (appendP p q) = evalP w σ p + evalP w σ q := by
   induction p with
   | nil => show evalP w σ q = 0 + evalP w σ q; exact (BitVec.zero_add _).symm
@@ -128,7 +127,7 @@ theorem allNil_eval (t : Tree Poly) (h : allNil t = true) : evalT w σ t = 0 := 
     show BitVec.ofNat w c * monoVal w σ m + evalP w σ (appendP p q) = _
     rw [ih, evalP_cons]; grind
 
-@[grind =] theorem run_eval (b : Nat) (q : Poly) :
+@[grind =] public theorem run_eval (b : Nat) (q : Poly) :
     evalP w σ (takeRun b q) + evalP w σ (dropRun b q) = evalP w σ q := by
   induction q with
   | nil => show (0 : BitVec w) + 0 = 0; exact BitVec.add_zero _
@@ -285,7 +284,7 @@ theorem mainLoopB_ok (pr : Pairs) (hpr : PairsOk σ pr) (rules : Tree Poly)
 
 end mainB
 
-theorem checkWordsB_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
+public theorem checkWordsB_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
     (h : checkWordsB signed g ws0 = true) : ∀ ρ : Nat → Bool,
       BitVec.ofNat g.outs.length (outWord g ρ) =
         BitVec.ofInt g.outs.length (inWord signed (g.I / 2) ρ 0) *
@@ -362,7 +361,7 @@ theorem checkWordsB_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
   simp only [BitVec.sub_add_cancel] at this
   rw [this]; exact BitVec.zero_add _
 
-theorem checkArtB_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
+public theorem checkArtB_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
     (h : checkArtB signed aigN aigLen artN artLen = true) :
     ∃ g, parseAig (toBytes aigN aigLen) = some g ∧ ∀ ρ : Nat → Bool,
       BitVec.ofNat g.outs.length (outWord g ρ) =
@@ -375,7 +374,8 @@ theorem checkArtB_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
 
 /-! ## Geobucket ART v1.5 Miter Soundness (`SPEC_MITER`, `spec = 2`) -/
 
-theorem checkWordsBMiter_sound (g : Aig) (ws0 : List Nat) (h : checkWordsBMiter g ws0 = true) :
+public theorem checkWordsBMiter_sound (g : Aig) (ws0 : List Nat) (h
+    : checkWordsBMiter g ws0 = true) :
     g.outs.length % 2 = 0 ∧ 2 ≤ g.outs.length ∧ g.outs.length ≤ 256 ∧
       ∀ ρ : Nat → Bool,
         BitVec.ofNat (g.outs.length / 2) (outSlice g ρ 0 (g.outs.length / 2)) =
@@ -434,7 +434,7 @@ theorem checkWordsBMiter_sound (g : Aig) (ws0 : List Nat) (h : checkWordsBMiter 
   simp only [BitVec.sub_add_cancel] at this
   rw [this]; exact BitVec.zero_add _
 
-theorem checkArtBMiter_sound (aigN aigLen artN artLen : Nat)
+public theorem checkArtBMiter_sound (aigN aigLen artN artLen : Nat)
     (h : checkArtBMiter aigN aigLen artN artLen = true) :
     ∃ g, parseAig (toBytes aigN aigLen) = some g ∧
       g.outs.length % 2 = 0 ∧ 2 ≤ g.outs.length ∧ g.outs.length ≤ 256 ∧

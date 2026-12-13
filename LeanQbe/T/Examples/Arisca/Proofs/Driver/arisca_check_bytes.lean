@@ -56,7 +56,7 @@ private theorem zeroArCtxState_lengths : ArCtxLengthsOk zeroArCtxState := by
 private theorem hiddenZeroState_lengths : ArCtxLengthsOk hiddenZeroState := by
   unfold hiddenZeroState; exact zeroArCtxState_lengths
 
-c0_subexpr! checkBytesLoopExpr from arisca_check_bytes_body at
+private c0_subexpr! checkBytesLoopExpr from arisca_check_bytes_body at
   [letSkip, jnzF, letSkip, jnzF, letSkip, jnzF, letSkip 2, jnzF,
    letSkip 2, jnzF, letSkip 2, jnzF, letSkip 5, jnzF, letSkip 2]
 

@@ -18,15 +18,14 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca
 
-@[expose] public section
 
 /-! ## AIG semantics (trusted definitions) -/
 
 /-- fan-ins of AND node `n` (node `I+1+i` is `ands[i]`) -/
-def Aig.andAt (g : Aig) (n : Nat) : Nat × Nat := g.ands.getD (n - g.I - 1) (0, 0)
+@[expose] public def Aig.andAt (g : Aig) (n : Nat) : Nat × Nat := g.ands.getD (n - g.I - 1) (0, 0)
 
 /-- value of node `n` under the PI assignment `ρ` (PI `i` is node `i+1`). -/
-def Aig.nodeVal (g : Aig) (ρ : Nat → Bool) (n : Nat) : Bool :=
+@[expose] public def Aig.nodeVal (g : Aig) (ρ : Nat → Bool) (n : Nat) : Bool :=
   if n = 0 then false
   else if n ≤ g.I then ρ (n - 1)
   else
@@ -37,44 +36,46 @@ def Aig.nodeVal (g : Aig) (ρ : Nat → Bool) (n : Nat) : Bool :=
 termination_by n
 
 /-- value of literal `l` -/
-def Aig.litVal (g : Aig) (ρ : Nat → Bool) (l : Nat) : Bool := g.nodeVal ρ (l / 2) ^^ (l % 2 == 1)
+@[expose] public def Aig.litVal (g : Aig) (ρ : Nat → Bool) (l : Nat) : Bool :=
+  g.nodeVal ρ (l / 2) ^^ (l % 2 == 1)
 
 /-- `t` encodes a row: bit `j` is `bs[j]` -/
-def tOf : List Bool → Nat
+@[expose] public def tOf : List Bool → Nat
   | [] => 0
   | b :: bs => b.toNat + 2 * tOf bs
 
 /-- symbol valuation induced by `ρ` and the bindings: `σ (2n+ph) = litVal (bind n) ⊕ ph` -/
-noncomputable def sig (g : Aig) (ρ : Nat → Bool) (e : Env) (i : Nat) : Bool :=
+@[expose] public noncomputable def sig (g : Aig) (ρ : Nat → Bool) (e : Env) (i : Nat) : Bool :=
   (Option.elim (e.bind.get e.nd (i / 2)) false (g.litVal ρ)) ^^ (i % 2 == 1)
 
-def RulesOk (w : Nat) (σ : Nat → Bool) (e : Env) (rules : Tree Poly) : Prop :=
+@[expose] public def RulesOk (w : Nat) (σ : Nat → Bool) (e : Env) (rules : Tree Poly) : Prop :=
   ∀ v Q, rules.get e.nd v = some Q → bv w (σ (2 * v)) = evalP w σ Q
 
-def GInv (w : Nat) (σ : Nat → Bool) (e : Env) (st : GS) : Prop :=
+@[expose] public def GInv (w : Nat) (σ : Nat → Bool) (e : Env) (st : GS) : Prop :=
   RulesOk w σ e st.rules ∧ PairsOk σ st.pr
 
 /-! ## Spec words (trusted statement) -/
 
 /-- `Σ_j 2^j · out_j` over the listed output positions -/
-def outWordL (g : Aig) (ρ : Nat → Bool) : List Nat → Nat
+@[expose] public def outWordL (g : Aig) (ρ : Nat → Bool) : List Nat → Nat
   | [] => 0
   | j :: js => 2 ^ j * (g.litVal ρ (g.outs.getD j 0)).toNat + outWordL g ρ js
 
 /-- unsigned value of the AIG outputs `O[0..|O|)` (LSB first) -/
-def outWord (g : Aig) (ρ : Nat → Bool) : Nat := outWordL g ρ (List.range g.outs.length)
+@[expose] public def outWord (g : Aig) (ρ : Nat → Bool) : Nat :=
+  outWordL g ρ (List.range g.outs.length)
 
 /-- `Σ_{j ∈ js} 2^j · out_{off+j}` over relative output bit indices `js` -/
-def outSliceL (g : Aig) (ρ : Nat → Bool) (off : Nat) : List Nat → Nat
+@[expose] public def outSliceL (g : Aig) (ρ : Nat → Bool) (off : Nat) : List Nat → Nat
   | [] => 0
   | j :: js => 2 ^ j * (g.litVal ρ (g.outs.getD (off + j) 0)).toNat + outSliceL g ρ off js
 
 /-- unsigned value of the `w`-bit output slice `O[off .. off + w)` (LSB first) -/
-def outSlice (g : Aig) (ρ : Nat → Bool) (off w : Nat) : Nat :=
+@[expose] public def outSlice (g : Aig) (ρ : Nat → Bool) (off w : Nat) : Nat :=
   outSliceL g ρ off (List.range w)
 
 /-- helper exposing start index `j` for `miterHalfTerms` induction -/
-noncomputable def miterHalfGo (M : Nat) (neg : Bool) (rules : Tree Poly) (nd : Nat)
+private noncomputable def miterHalfGo (M : Nat) (neg : Bool) (rules : Tree Poly) (nd : Nat)
     (refs aouts : List Nat) (j : Nat) : List Poly :=
   List.rec (motive := fun _ => Nat → List Nat → List Poly) (fun _ _ => [])
     (fun r _ ih j ao =>
@@ -82,40 +83,39 @@ noncomputable def miterHalfGo (M : Nat) (neg : Bool) (rules : Tree Poly) (nd : N
     refs j aouts
 
 /-- `Σ_i c_i · ρ(off+i)`, `c_i = 2^i`, except `c_{n-1} = -2^(n-1)` when `signed` -/
-def inWordL (signed : Bool) (n : Nat) (ρ : Nat → Bool) (off : Nat) : List Nat → Int
+@[expose] public def inWordL (signed : Bool) (n : Nat) (ρ : Nat → Bool) (off : Nat) : List Nat → Int
   | [] => 0
   | i :: is =>
     (if signed = true ∧ i + 1 = n then -(2 ^ i : Int) else 2 ^ i) * (ρ (off + i)).toNat +
       inWordL signed n ρ off is
 
 /-- value of the `n`-bit input word `PI[off .. off+n)` (LSB first), two's complement if `signed` -/
-def inWord (signed : Bool) (n : Nat) (ρ : Nat → Bool) (off : Nat) : Int :=
+@[expose] public def inWord (signed : Bool) (n : Nat) (ρ : Nat → Bool) (off : Nat) : Int :=
   inWordL signed n ρ off (List.range n)
 
-end
 
-public section
+section
 
 /-! ## Recursor reduction lemmas -/
 
-@[simp] theorem brec_false {α : Sort _} (f t : α) : (Bool.rec f t false : α) = f := rfl
-@[simp] theorem brec_true {α : Sort _} (f t : α) : (Bool.rec f t true : α) = t := rfl
-@[simp] theorem orec_none {α : Type _} {β : Sort _} (n : β) (s : α → β) :
+@[simp] public theorem brec_false {α : Sort _} (f t : α) : (Bool.rec f t false : α) = f := rfl
+@[simp] public theorem brec_true {α : Sort _} (f t : α) : (Bool.rec f t true : α) = t := rfl
+@[simp] public theorem orec_none {α : Type _} {β : Sort _} (n : β) (s : α → β) :
     (Option.rec n s none : β) = n := rfl
-@[simp] theorem orec_some {α : Type _} {β : Sort _} (n : β) (s : α → β) (a : α) :
+@[simp] public theorem orec_some {α : Type _} {β : Sort _} (n : β) (s : α → β) (a : α) :
     (Option.rec n s (some a) : β) = s a := rfl
 
 theorem natrec_succ {motive : Nat → Sort _} (z : motive 0) (s : (n : Nat) → motive n → motive (n+1))
     (n : Nat) : (Nat.rec z s (n+1) : motive (n+1)) = s n (Nat.rec z s n) := rfl
 
-theorem beq_true {a b : Nat} : Nat.beq a b = true ↔ a = b := by
+public theorem beq_true {a b : Nat} : Nat.beq a b = true ↔ a = b := by
   simp [Nat.beq_eq]
-theorem ble_true {a b : Nat} : Nat.ble a b = true ↔ a ≤ b := by
+public theorem ble_true {a b : Nat} : Nat.ble a b = true ↔ a ≤ b := by
   simp [Nat.ble_eq]
 
 /-! ## Tries -/
 
-@[simp, grind =] theorem Tree.getP_empty {α : Type} (k d p : Nat) :
+@[simp, grind =] public theorem Tree.getP_empty {α : Type} (k d p : Nat) :
     Tree.getP (α := α) k d p .empty = none := by
   cases d <;> rfl
 
@@ -166,17 +166,17 @@ theorem Tree.getP_setP {α : Type} (k k' : Nat) (v x : α) (d : Nat) :
         cases hq : Nat.beq (Nat.land p' 1) 0 <;> rw [hq] at h <;> cases h
     | br l r => exact key l r h
 
-theorem Tree.get_set {α : Type} {d k k' : Nat} {v x : α} {t : Tree α}
+public theorem Tree.get_set {α : Type} {d k k' : Nat} {v x : α} {t : Tree α}
     (h : (t.set d k v).get d k' = some x) : (k' = k ∧ x = v) ∨ t.get d k' = some x :=
   Tree.getP_setP k k' v x d k k' t h
 
-@[simp, grind =] theorem Tree.get_empty {α : Type} (d k : Nat) :
+@[simp, grind =] public theorem Tree.get_empty {α : Type} (d k : Nat) :
     (Tree.empty : Tree α).get d k = none :=
   Tree.getP_empty k d k
 
 /-! ## CPS readers -/
 
-theorem rd_true {ws : List Nat} {k : Nat → List Nat → Bool} (h : rd ws false k = true) :
+public theorem rd_true {ws : List Nat} {k : Nat → List Nat → Bool} (h : rd ws false k = true) :
     ∃ w ws', ws = w :: ws' ∧ k w ws' = true := by
   cases ws with
   | nil => exact absurd h (by simp [rd])
@@ -195,22 +195,22 @@ theorem rdN_true_aux {k : List Nat → List Nat → Bool} (n : Nat) :
     obtain ⟨xs, ws'', hl, h⟩ := ih _ _ h
     exact ⟨xs, ws'', by simp at hl; omega, h⟩
 
-theorem rdN_true {n : Nat} {k : List Nat → List Nat → Bool} {ws : List Nat}
+public theorem rdN_true {n : Nat} {k : List Nat → List Nat → Bool} {ws : List Nat}
     (h : rdN false n k ws = true) : ∃ xs ws', xs.length = n ∧ k xs ws' = true := by
   obtain ⟨xs, ws', hl, h⟩ := rdN_true_aux (k := k) n [] ws h
   exact ⟨xs, ws', by simpa using hl, h⟩
 
 /-! ## AIG node lemmas -/
 
-@[simp, grind =] theorem Aig.nodeVal_zero (g : Aig) (ρ : Nat → Bool) :
+@[simp, grind =] public theorem Aig.nodeVal_zero (g : Aig) (ρ : Nat → Bool) :
     g.nodeVal ρ 0 = false := by
   rw [Aig.nodeVal]; simp
 
-theorem Aig.nodeVal_pi (g : Aig) (ρ : Nat → Bool) (n : Nat) (h0 : n ≠ 0) (h : n ≤ g.I) :
+public theorem Aig.nodeVal_pi (g : Aig) (ρ : Nat → Bool) (n : Nat) (h0 : n ≠ 0) (h : n ≤ g.I) :
     g.nodeVal ρ n = ρ (n - 1) := by
   rw [Aig.nodeVal]; simp [h0, h]
 
-theorem Aig.nodeVal_and (g : Aig) (ρ : Nat → Bool) (n : Nat) (h0 : n ≠ 0) (h : ¬ n ≤ g.I)
+public theorem Aig.nodeVal_and (g : Aig) (ρ : Nat → Bool) (n : Nat) (h0 : n ≠ 0) (h : ¬ n ≤ g.I)
     (h1 : (g.andAt n).1 / 2 < n) (h2 : (g.andAt n).2 / 2 < n) :
     g.nodeVal ρ n = (g.litVal ρ (g.andAt n).1 && g.litVal ρ (g.andAt n).2) := by
   rw [Aig.nodeVal]; simp [h0, h, h1, h2, Aig.litVal]
@@ -242,7 +242,7 @@ theorem andTree_get {d I : Nat} {ands : List (Nat × Nat)} {k : Nat} {r : Nat ×
 
 /-! ## Cone simulation -/
 
-theorem lookup_some {n v : Nat} {l : List (Nat × Nat)} (h : lookup n l = some v) :
+public theorem lookup_some {n v : Nat} {l : List (Nat × Nat)} (h : lookup n l = some v) :
     ∃ x ∈ l, x.1 = n ∧ x.2 = v := by
   induction l with
   | nil => cases h
@@ -252,11 +252,11 @@ theorem lookup_some {n v : Nat} {l : List (Nat × Nat)} (h : lookup n l = some v
     · obtain ⟨x, hx, h1, h2⟩ := ih h; exact ⟨x, by simp [hx], h1, h2⟩
     · cases h; exact ⟨a, by simp, (beq_true.mp hb).symm, rfl⟩
 
-theorem shiftRight_one (n : Nat) : Nat.shiftRight n 1 = n / 2 := by
+public theorem shiftRight_one (n : Nat) : Nat.shiftRight n 1 = n / 2 := by
   show n >>> 1 = n / 2
   simp [Nat.shiftRight_eq_div_pow]
 
-theorem land_one (n : Nat) : Nat.land n 1 = n % 2 := by
+public theorem land_one (n : Nat) : Nat.land n 1 = n % 2 := by
   show n &&& 1 = n % 2
   exact Nat.and_one_is_mod n
 
@@ -384,22 +384,23 @@ theorem nthN_nil (i : Nat) : nthN [] i = 0 := rfl
 theorem nthN_zero (a : Nat) (l : List Nat) : nthN (a :: l) 0 = a := rfl
 theorem nthN_succ (a : Nat) (l : List Nat) (i : Nat) : nthN (a :: l) (i + 1) = nthN l i := rfl
 
-theorem nthN_eq_getD (l : List Nat) (k : Nat) : nthN l k = l.getD k 0 := by
+public theorem nthN_eq_getD (l : List Nat) (k : Nat) : nthN l k = l.getD k 0 := by
   induction l generalizing k with
   | nil => rfl
   | cons a l ih => cases k with
     | zero => rfl
     | succ k => rw [nthN_succ, ih]; simp
 
-theorem band_true {c x : Bool} (h : (Bool.rec false x c : Bool) = true) : c = true ∧ x = true := by
+public theorem band_true {c x : Bool} (h : (Bool.rec false x c : Bool) = true)
+    : c = true ∧ x = true := by
   cases c <;> simp_all
 
-theorem orec_true {α : Type} {o : Option α} {f : α → Bool}
+public theorem orec_true {α : Type} {o : Option α} {f : α → Bool}
     (h : (Option.rec false f o : Bool) = true) :
     ∃ a, o = some a ∧ f a = true := by
   cases o <;> simp_all
 
-theorem tOf_bit (bs : List Bool) (j : Nat) : (tOf bs).testBit j = bs.getD j false := by
+public theorem tOf_bit (bs : List Bool) (j : Nat) : (tOf bs).testBit j = bs.getD j false := by
   induction bs generalizing j with
   | nil => simp [tOf]
   | cons b bs ih =>
@@ -410,7 +411,7 @@ theorem tOf_bit (bs : List Bool) (j : Nat) : (tOf bs).testBit j = bs.getD j fals
       have : (b.toNat + 2 * tOf bs) / 2 = tOf bs := by cases b <;> simp <;> omega
       simp only [tOf]; rw [this, ih]; simp
 
-theorem tOf_lt (bs : List Bool) : tOf bs < 2 ^ bs.length := by
+public theorem tOf_lt (bs : List Bool) : tOf bs < 2 ^ bs.length := by
   induction bs with
   | nil => simp [tOf]
   | cons b bs ih => cases b <;> simp [tOf, Nat.pow_succ] <;> omega
@@ -556,19 +557,19 @@ theorem getD_map_nthN (f : Nat → Bool) (l : List Nat) (j : Nat) (hj : j < l.le
 
 /-! ## Checker invariants -/
 
-theorem sig_flip (g : Aig) (ρ : Nat → Bool) (e : Env) (x : Nat) :
+public theorem sig_flip (g : Aig) (ρ : Nat → Bool) (e : Env) (x : Nat) :
     sig g ρ e (2 * x + 1) = !sig g ρ e (2 * x) := by
   unfold sig
   rw [show (2 * x + 1) / 2 = x by omega, show 2 * x / 2 = x by omega,
     show (2 * x + 1) % 2 = 1 by omega, show 2 * x % 2 = 0 by omega]
   simp
 
-theorem sig_bound (g : Aig) (ρ : Nat → Bool) (e : Env) {n b : Nat}
+public theorem sig_bound (g : Aig) (ρ : Nat → Bool) (e : Env) {n b : Nat}
     (h : e.bind.get e.nd n = some b) :
     sig g ρ e (2 * n) = g.litVal ρ b := by
   unfold sig; rw [show 2 * n / 2 = n by omega, h, show 2 * n % 2 = 0 by omega]; simp
 
-theorem RulesOk.set {w : Nat} {σ : Nat → Bool} {e : Env} {rules : Tree Poly}
+public theorem RulesOk.set {w : Nat} {σ : Nat → Bool} {e : Env} {rules : Tree Poly}
     (h : RulesOk w σ e rules) {o : Nat} {Q : Poly} (hQ : bv w (σ (2 * o)) = evalP w σ Q) :
     RulesOk w σ e (rules.set e.nd o Q) := by
   intro v Q' hv
@@ -752,7 +753,7 @@ theorem gateStep_ok (st : GS) (ws : List Nat) (kont : GS → List Nat → Bool)
       (fun h => by cases h) hlo h
 
 include hM hT in
-theorem gates_ok (kont : GS → List Nat → Bool) (n : Nat) :
+public theorem gates_ok (kont : GS → List Nat → Bool) (n : Nat) :
     ∀ st ws, GInv w (sig g ρ e) e st → gates e false kont n st ws = true →
       ∃ st' ws', GInv w (sig g ρ e) e st' ∧ kont st' ws' = true := by
   induction n with
@@ -793,7 +794,7 @@ theorem coneVars_ok (pr : Pairs) (hpr : PairsOk σ pr) (root : Nat) (rules : Tre
     · rw [hb] at h; cases h
 
 include hM in
-theorem cones_ok (kont : GS → List Nat → Bool) (n : Nat) :
+public theorem cones_ok (kont : GS → List Nat → Bool) (n : Nat) :
     ∀ st ws, GInv w σ e st → cones e kont n st ws = true →
       ∃ st' ws', GInv w σ e st' ∧ kont st' ws' = true := by
   induction n with
@@ -816,7 +817,7 @@ end cones
 
 /-! ## Main reduction -/
 
-theorem bv_not (w : Nat) (b : Bool) : bv w (!b) = 1 - bv w b := by
+public theorem bv_not (w : Nat) (b : Bool) : bv w (!b) = 1 - bv w b := by
   cases b <;> simp [bv]
 
 section main
@@ -890,7 +891,7 @@ theorem bv_toNat (w : Nat) (b : Bool) : BitVec.ofNat w b.toNat = bv w b := by
 theorem bv_toNat_int (w : Nat) (b : Bool) : BitVec.ofInt w (b.toNat : Int) = bv w b := by
   cases b <;> simp [bv]
 
-theorem outSum_eq {w : Nat} {σ : Nat → Bool} (g : Aig) (ρ : Nat → Bool) (refs : List Nat) :
+public theorem outSum_eq {w : Nat} {σ : Nat → Bool} (g : Aig) (ρ : Nat → Bool) (refs : List Nat) :
     ∀ j, (∀ k, k < refs.length →
         (σ (2 * (nthN refs k / 2)) ^^ (nthN refs k % 2 == 1)) =
           g.litVal ρ (g.outs.getD (j + k) 0)) →
@@ -905,7 +906,8 @@ theorem outSum_eq {w : Nat} {σ : Nat → Bool} (g : Aig) (ρ : Nat → Bool) (r
     have h0 := hk 0 (by simp); rw [nthN_zero, Nat.add_zero] at h0
     rw [h0, BitVec.ofNat_add, BitVec.ofNat_mul, bv_toNat]
 
-theorem inSum_eq {w : Nat} {σ : Nat → Bool} (signed : Bool) (n : Nat) (ρ : Nat → Bool) (off : Nat)
+public theorem inSum_eq {w : Nat} {σ : Nat → Bool} (signed : Bool) (n : Nat) (ρ : Nat → Bool)
+    (off : Nat)
     (xs : List Nat) : ∀ i, (∀ k, k < xs.length → σ (2 * nthN xs k) = ρ (off + (i + k))) →
       inSum w σ signed n xs i =
         BitVec.ofInt w (inWordL signed n ρ off (List.range' i xs.length)) := by
@@ -927,12 +929,12 @@ theorem inSum_eq {w : Nat} {σ : Nat → Bool} (signed : Bool) (n : Nat) (ρ : N
 
 /-! ## Section lemmas -/
 
-theorem len_eq (l : List Nat) : len l = l.length := by
+public theorem len_eq (l : List Nat) : len l = l.length := by
   induction l with
   | nil => rfl
   | cons a l ih => show Nat.succ (len l) = _; rw [ih]; rfl
 
-theorem inOk_spec (e : Env) (nNets : Nat) (inNet : List Nat) : ∀ j,
+public theorem inOk_spec (e : Env) (nNets : Nat) (inNet : List Nat) : ∀ j,
     (List.rec (motive := fun _ => Nat → Bool) (fun _ => true)
       (fun x _ ih i =>
         Bool.rec false
@@ -955,7 +957,7 @@ theorem inOk_spec (e : Env) (nNets : Nat) (inNet : List Nat) : ∀ j,
     | succ k =>
       rw [nthN_succ, ih _ h k (by simp at hk; omega)]; congr 2; omega
 
-theorem outOkAll_spec (e : Env) (nNets : Nat) (outRef : List Nat) : ∀ aouts,
+public theorem outOkAll_spec (e : Env) (nNets : Nat) (outRef : List Nat) : ∀ aouts,
     outOkAll e nNets outRef aouts = true →
     ∀ k, k < outRef.length → k < aouts.length ∧
       ∃ b, e.bind.get e.nd (Nat.shiftRight (nthN outRef k) 1) = some b ∧
@@ -978,7 +980,7 @@ theorem outOkAll_spec (e : Env) (nNets : Nat) (outRef : List Nat) : ∀ aouts,
         obtain ⟨h1, h2⟩ := ih ao (by unfold outOkAll; exact h) k (by simp at hk; omega)
         exact ⟨by simp; omega, h2⟩
 
-theorem takeN_spec (n : Nat) : ∀ (l : List Nat), n ≤ l.length →
+public theorem takeN_spec (n : Nat) : ∀ (l : List Nat), n ≤ l.length →
     (takeN n l).length = n ∧ ∀ k, k < n → nthN (takeN n l) k = nthN l k := by
   induction n with
   | zero => intro l _; exact ⟨rfl, fun k hk => absurd hk (Nat.not_lt_zero _)⟩
@@ -994,7 +996,7 @@ theorem takeN_spec (n : Nat) : ∀ (l : List Nat), n ≤ l.length →
       | zero => rfl
       | succ k => exact h2 k (by omega)
 
-theorem dropN_spec (n : Nat) : ∀ (l : List Nat),
+public theorem dropN_spec (n : Nat) : ∀ (l : List Nat),
     (dropN n l).length = l.length - n ∧ ∀ k, nthN (dropN n l) k = nthN l (n + k) := by
   induction n with
   | zero => intro l; exact ⟨by show l.length = l.length - 0; simp, fun k => by
@@ -1026,7 +1028,7 @@ theorem xor1_mod (b : Nat) : (b ^^^ 1) % 2 = 1 - b % 2 := by
   have hy : y = 0 ∨ y = 1 := by omega
   rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;> simp_all
 
-theorem litVal_xor (g : Aig) (ρ : Nat → Bool) (b r : Nat) :
+public theorem litVal_xor (g : Aig) (ρ : Nat → Bool) (b r : Nat) :
     g.litVal ρ (Nat.xor b (Nat.land r 1)) = (g.litVal ρ b ^^ (r % 2 == 1)) := by
   unfold Aig.litVal
   rw [land_one]
@@ -1037,7 +1039,7 @@ theorem litVal_xor (g : Aig) (ρ : Nat → Bool) (b r : Nat) :
     have hb : b % 2 = 0 ∨ b % 2 = 1 := by omega
     rcases hb with hb | hb <;> rw [hb] <;> simp
 
-theorem litVal_pi (g : Aig) (ρ : Nat → Bool) (i : Nat) (hi : i < g.I) :
+public theorem litVal_pi (g : Aig) (ρ : Nat → Bool) (i : Nat) (hi : i < g.I) :
     g.litVal ρ (2 * (i + 1)) = ρ i := by
   unfold Aig.litVal
   rw [show 2 * (i + 1) / 2 = i + 1 by omega, show 2 * (i + 1) % 2 = 0 by omega,
@@ -1046,7 +1048,7 @@ theorem litVal_pi (g : Aig) (ρ : Nat → Bool) (i : Nat) (hi : i < g.I) :
 
 /-! ## Main theorem -/
 
-theorem checkWords_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
+public theorem checkWords_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
     (h : checkWords signed g ws0 = true) : ∀ ρ : Nat → Bool,
       BitVec.ofNat g.outs.length (outWord g ρ) =
         BitVec.ofInt g.outs.length (inWord signed (g.I / 2) ρ 0) *
@@ -1123,7 +1125,7 @@ theorem checkWords_sound (signed : Bool) (g : Aig) (ws0 : List Nat)
   simp only [BitVec.sub_add_cancel] at this
   rw [this]; exact BitVec.zero_add _
 
-theorem checkArt_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
+public theorem checkArt_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
     (h : checkArt signed aigN aigLen artN artLen = true) :
     ∃ g, parseAig (toBytes aigN aigLen) = some g ∧ ∀ ρ : Nat → Bool,
       BitVec.ofNat g.outs.length (outWord g ρ) =
@@ -1136,7 +1138,7 @@ theorem checkArt_sound (signed : Bool) (aigN aigLen artN artLen : Nat)
 
 /-! ## ART v1.5 Miter Soundness (`SPEC_MITER`, `spec = 2`) -/
 
-theorem litVal_const (g : Aig) (ρ : Nat → Bool) (a : Nat) (ha : a ≤ 1) :
+public theorem litVal_const (g : Aig) (ρ : Nat → Bool) (a : Nat) (ha : a ≤ 1) :
     g.litVal ρ a = (a == 1) := by
   cases a with
   | zero =>
@@ -1292,7 +1294,8 @@ theorem miterHalfGo_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM :
         bv_toNat, ← ha0]
       cases neg <;> grind
 
-theorem initPMiter_eval {w nNets : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e.M = 2 ^ w)
+public theorem initPMiter_eval {w nNets : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM
+    : e.M = 2 ^ w)
     (pr : Pairs) (hv : VanOk w (sig g ρ e) (van pr)) (rules : Tree Poly) (mw : Nat)
     (outRef : List Nat) (hlen : outRef.length = 2 * mw) (hg : g.outs.length = 2 * mw)
     (hok : outOkMiter e nNets outRef g.outs = true) :
@@ -1325,7 +1328,7 @@ theorem initPMiter_eval {w nNets : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) 
   unfold outSlice
   grind
 
-theorem checkWordsMiter_sound (g : Aig) (ws0 : List Nat) (h : checkWordsMiter g ws0 = true) :
+public theorem checkWordsMiter_sound (g : Aig) (ws0 : List Nat) (h : checkWordsMiter g ws0 = true) :
     g.outs.length % 2 = 0 ∧ 2 ≤ g.outs.length ∧ g.outs.length ≤ 256 ∧
       ∀ ρ : Nat → Bool,
         BitVec.ofNat (g.outs.length / 2) (outSlice g ρ 0 (g.outs.length / 2)) =
@@ -1380,7 +1383,7 @@ theorem checkWordsMiter_sound (g : Aig) (ws0 : List Nat) (h : checkWordsMiter g 
   simp only [BitVec.sub_add_cancel] at this
   rw [this]; exact BitVec.zero_add _
 
-theorem checkArtMiter_sound (aigN aigLen artN artLen : Nat)
+public theorem checkArtMiter_sound (aigN aigLen artN artLen : Nat)
     (h : checkArtMiter aigN aigLen artN artLen = true) :
     ∃ g, parseAig (toBytes aigN aigLen) = some g ∧
       g.outs.length % 2 = 0 ∧ 2 ≤ g.outs.length ∧ g.outs.length ≤ 256 ∧

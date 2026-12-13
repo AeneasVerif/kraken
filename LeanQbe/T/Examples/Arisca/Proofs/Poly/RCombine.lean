@@ -70,14 +70,6 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-private theorem wp_load_arr32_idx0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 32)} {i : BitVec 32} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.setWidth 64 i * 4)
-    (hi : i.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i32 a k) m :=
-  wp_load_arr32_idx (off := 0) (by simpa using ha) (by simpa using hi) hm (by simpa using hk)
-
 public theorem merge_w_bounds_r {n : BitVec 32} {w : BitVec 64}
     (hw_lo : 1 ≤ w.toNat) (hw_lt : w.toNat < n.toNat) (hn32 : n.toNat + 16 < 2 ^ 32) :
     2 * w.toNat < 2 ^ 64 ∧ (w * 2#64).toNat = 2 * w.toNat ∧

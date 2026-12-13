@@ -490,7 +490,7 @@ public theorem rMem_unfold (s : ArCtxState) (rm : List (BitVec 32))
        array (t := i32) s.rpool rpool ⋆
        u32PadTail s.rm rm.length ⋆ u32PadTail s.rm2 rm2.length ⋆
        u32PadTail s.rpool rpool.length) := by
-  simp only [rMem, arrayPad_u32_unfold]; ac_rfl
+  simp only [rMem, arrayPad_u32_unfold]; sep_perm
 
 /-- Packed read-only memory frame during `ar_build_R` Pass 2 (`rm, rl, rh, rpool` live outside). -/
 @[expose] public def buildRPass2Ro (s : ArCtxState) (ruleOff ruleN rsM : List (BitVec 32))
@@ -520,7 +520,7 @@ public theorem buildR_pass2_pack {cx : BitVec 64} {s : ArCtxState}
         rm2 rl2 rh2 R) := by
   rw [rsMem_unfold, rMem_unfold]
   dsimp only [buildRPass2Ro]
-  ac_rfl
+  sep_perm
 
 public theorem bv32_and1_eq_zero_iff (x : BitVec 32) :
     (x &&& 1#32 = 0#32) ↔ x.toNat % 2 = 0 := by
@@ -558,14 +558,6 @@ private theorem loadVal_arr8_idx {a base : BitVec 64} {xs : List (BitVec 8)} {i 
     simp [Ty.bytes, Ty.size, BitVec.toNat_setWidth]
   rw [ha']
   exact loadVal_array (t := i8) (by decide) hi hm
-
-private theorem wp_load_arr8_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
-    (hm : (array (t := i8) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i8 a k) m :=
-  FC.Head.head_wp_load rfl (loadVal_arr8_idx ha hi hm) hk
 
 private theorem arr32_add_idx_addr (base off64 : BitVec 64) (idx : BitVec 32) :
     base + off64 * 4 + BitVec.setWidth 64 idx * 4 =

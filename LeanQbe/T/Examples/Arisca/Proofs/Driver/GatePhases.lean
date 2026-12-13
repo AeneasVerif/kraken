@@ -79,7 +79,7 @@ private theorem arCtxMem_of_gate {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxSt
     (hu32 : s'.u32Blk = s.u32Blk := by rfl)
     (hnon : arCtxNonGateEval cx s' = arCtxNonGateEval cx s := by rfl) :
     (arCtxMem cx s' ⋆ R1 ⋆ R2) m :=
-  sep_cast (arCtxMem_iff_gate_upd s hl hm hblk0 hu32 hnon) (by ac_rfl)
+  by fperm (arCtxMem_iff_gate_upd s hl hm hblk0 hu32 hnon)
 
 private theorem gate_repack_tt {cx : BitVec 64} {s : ArCtxState} (s0 : ArCtxState) {s' : ArCtxState}
     {artBytes : List UInt8} {aig : List (BitVec 64)}
@@ -108,7 +108,7 @@ private theorem gate_repack_tt {cx : BitVec 64} {s : ArCtxState} (s0 : ArCtxStat
   rw [← hRtt, gate_aig_eq hg, gate_scratch_eq hg, show s0.bind = s.bind by rw [hg]] at hp
   dsimp only [gateBodyMem]; rw [netTablesMem_unpack]
   dsimp (config := { failIfUnchanged := false }) only [i8, i32] at hp ⊢
-  exact sep_cast hp (by ac_rfl)
+  fperm hp
 
 private theorem gateBodyMem_unpack_tt {cx : BitVec 64} {s s0 : ArCtxState}
     {artBytes : List UInt8} {aig : List (BitVec 64)}
@@ -132,7 +132,7 @@ private theorem gateBodyMem_unpack_tt {cx : BitVec 64} {s s0 : ArCtxState}
   dsimp only [gateBodyMem] at hm; rw [netTablesMem_unpack] at hm
   rw [gate_aig_eq hg, gate_scratch_eq hg, show s0.bind = s.bind by rw [hg]]
   dsimp (config := { failIfUnchanged := false }) only [i8, i32] at hm ⊢
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem gateBodyMem_pack_tt {cx : BitVec 64} {s s0 : ArCtxState}
     {artBytes : List UInt8} {aig : List (BitVec 64)}
@@ -156,7 +156,7 @@ private theorem gateBodyMem_pack_tt {cx : BitVec 64} {s s0 : ArCtxState}
   rw [gate_aig_eq hg, gate_scratch_eq hg, show s0.bind = s.bind by rw [hg]] at hm
   dsimp only [gateBodyMem]; rw [netTablesMem_unpack]
   dsimp (config := { failIfUnchanged := false }) only [i8, i32] at hm ⊢
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem gateBodyMem_to_dense8 {cx : BitVec 64} {s sTo : ArCtxState}
     {artBytes : List UInt8} {aig : List (BitVec 64)}
@@ -201,7 +201,7 @@ private theorem gateBodyMem_to_dense8 {cx : BitVec 64} {s sTo : ArCtxState}
         show sTo.rs_l = s.rs_l by rw [hg], show sTo.rs_h = s.rs_h by rw [hg],
         show sTo.rs_pool = s.rs_pool by rw [hg]]]
   dsimp (config := { failIfUnchanged := false }) only [i8, i32] at hmTo ⊢
-  exact sep_cast hmTo (by ac_rfl)
+  fperm hmTo
 
 private theorem dense8_to_gateBodyMem {cx : BitVec 64} {s sTo sF : ArCtxState}
     {artBytes : List UInt8} {aig : List (BitVec 64)}
@@ -240,7 +240,7 @@ private theorem dense8_to_gateBodyMem {cx : BitVec 64} {s sTo sF : ArCtxState}
     ← hRd, arrayPad_u32_unfold s.gsy gsyF] at hmF
   rw [netTablesMem_unpack, gateScratchMem_unpack, hrO, hrN, hpa]
   dsimp (config := { failIfUnchanged := false }) only [i8, i32] at hmF ⊢
-  exact sep_cast hmF (by ac_rfl)
+  fperm hmF
 
 private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {ok_ti : Bool} {kraw nout nin nl : BitVec 32} {all : BitVec 64}
@@ -410,7 +410,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                          hsN3.trans hsN'', hsP3.trans hsP'', hmN3.trans hmN'', hmV3.trans hmV'',
                          by dsimp only [sTo']; rw [hsTo_eq], fun ρ q hq t ht64 hallt hlmask => ?_,
                          gate_repack_tt sTo hto_g hsTo'_ok hRtt3
-                           (by dsimp only [arCtxGateMem, sTo']; exact sep_cast hmT3' (by ac_rfl))⟩
+                           (by dsimp only [arCtxGateMem, sTo']; fperm hmT3')⟩
                       rw [hjp1] at hq
                       rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq) with rfl | hqlt
                       · rw [show sTo'.g_tto = sTo.g_tto.set j.toNat tv from rfl,
@@ -537,7 +537,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
               (vs := vs1) (by rw [List.length_set, List.length_set])
             refine ⟨{ sTi with g_vs := vs1 }, hsTi_mk _, ?_,
               arCtxMem_of_gate sTi hsV_ok
-                (by dsimp only [arCtxGateMem, vs1]; exact sep_cast hmV1 (by ac_rfl))⟩
+                (by dsimp only [arCtxGateMem, vs1]; fperm hmV1)⟩
             intro j hj
             rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl
             · dsimp only [vs1]
@@ -561,7 +561,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
             have hsV_ok := arCtxLengthsOk_set_g_vs hsTi_ok (vs := vs2) List.length_set
             refine ⟨{ sTi with g_vs := vs2 }, hsTi_mk _, ?_,
               arCtxMem_of_gate sTi hsV_ok
-                (by dsimp only [arCtxGateMem, vs2]; exact sep_cast hmV2 (by ac_rfl))⟩
+                (by dsimp only [arCtxGateMem, vs2]; fperm hmV2)⟩
             intro j hj
             have hnin3 : nin = 3#32 := hnin.resolve_left fun h => by
               subst h; c0_omega
@@ -744,7 +744,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                               fun he => absurd he hexp, fun _ ρ q hq t ht64 hallt hlmask => ?_,
                               gate_repack_tt sTi hti_g hsTi'_ok hRtt2
                                 (by dsimp only [arCtxGateMem, sTi']
-                                    exact sep_cast hmT2' (by ac_rfl))⟩
+                                    fperm hmT2')⟩
                             rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq) with rfl | hqlt
                             · dsimp only [sTi']; rw [d_getD_set_eq _ 0#64 tv hg_len]
                               rw [← d_getD_eq_getElem bindArr 0#32 hbi_in'',
@@ -781,7 +781,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                       fun _ q hq => ?_, fun hne => absurd he0 hne,
                       arCtxMem_of_gate sTi hsTi'_ok
                         (by dsimp only [arCtxGateMem, sTi', vMask]
-                            exact sep_cast hmTi' (by ac_rfl))⟩
+                            fperm hmTi')⟩
                     rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq) with rfl | hqlt
                     · dsimp only [sTi', vMask]; rw [d_getD_set_eq sTi.g_tin 0#64 _ hg_len]
                     · dsimp only [sTi']; rw [getD_set_ne sTi.g_tin 0#64 _ (Nat.ne_of_lt hqlt)]
@@ -1000,7 +1000,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                                        arCtxMem_of_gate sB1v hsB2_ok
                                          (by dsimp only [arCtxGateMem, sB2, mskJ]
                                              dsimp only [vals, Arg.val, lift2] at hm2
-                                             exact sep_cast hm2 (by ac_rfl))⟩
+                                             fperm hm2)⟩
                                     · rw [hjp1] at hq
                                       rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq)
                                         with rfl | hqlt
@@ -1047,7 +1047,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                             rw [← hsB1_def]
                             exact arCtxMem_of_gate sB (by rw [hsB1_def]; exact hsB1_ok)
                               (by rw [pk_h, gate_shr1_eq] at hmQ'
-                                  dsimp only [arCtxGateMem]; exact sep_cast hmQ' (by ac_rfl))))
+                                  dsimp only [arCtxGateMem]; fperm hmQ')))
                   (fun Jb hJb => by
                     have hmL_s : Unit → _ := fun _ => hmL; clear hmL
                     sym =>
@@ -1104,7 +1104,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                             have hmLp := hmL; rw [← hFrest, gate_fnb_pack] at hmLp
                             rw [show s.bind = sL.bind by rw [hsL_eq],
                               show s.rule_n = sL.rule_n by rw [hsL_eq]] at hmLp
-                            exact sep_cast hmLp (by ac_rfl)
+                            fperm hmLp
                           generalize hFnbL : gateFnbMem s artBytes aig olit bindArr ruleOff ruleN
                             partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy
                             gcl gch rsM rsL rsH rsPool R = FnbL at hmLu
@@ -1339,7 +1339,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
             dsimp only [Frest, Fnb] at hmI1 ⊢; rw [gate_fnb_pack] at hmI1
             rw [show sI1.bind = s.bind by rw [hsI1_eq, hsI_eq],
               show sI1.rule_n = s.rule_n by rw [hsI1_eq, hsI_eq]]
-            exact sep_cast hmI1 (by ac_rfl)
+            fperm hmI1
           have hPackI : ∀ (sX : ArCtxState) mF,
               (arCtxMem cx sX ⋆ (array (t := i32) sI1.bind bindArr ⋆
                 array (t := i32) sI1.rule_n ruleN ⋆ Fnb)) mF →
@@ -1349,7 +1349,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) s.rule_n ruleN ⋆ Fnb) mF := by
               rw [show sI1.bind = s.bind by rw [hsI1_eq, hsI_eq],
                 show sI1.rule_n = s.rule_n by rw [hsI1_eq, hsI_eq]] at hmF
-              exact sep_cast hmF (by ac_rfl)
+              fperm hmF
             dsimp only [Frest, Fnb]; rw [← gate_fnb_pack] at hmF'; exact hmF'
           have hFailI2 : ∀ mF,
               (arCtxMem cx { sI1 with
@@ -1391,7 +1391,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
                 (array (t := i32) sI1.bind bindArr ⋆ array (t := i32) sI1.rule_n ruleN ⋆ FnbI)) mF →
               Q (false, ⟨⟩) mF := fun mF hmF =>
             hFailI2 mF (arCtxMem_iff_gate_upd sI1 hsI2_ok
-              (by dsimp only [arCtxGateMem]; exact sep_cast hmF (by ac_rfl)))
+              (by dsimp only [arCtxGateMem]; fperm hmF))
           clear hmO hmI hmI' hmI1 hmI1u hFnbI Fnb hFailPre
             hsO_eq hsI_eq hsI1_eq hwd hPackI hFailI2 hrec2 hsI2_ok
           sym =>
@@ -1399,11 +1399,11 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
             · ftactic =>
                 rename_i pk_h2 _ _ _ _ pk_h1 _ hmF
                 rw [pk_h1, pk_h2, gate_shr1_eq] at hmF
-                exact sep_cast hmF (by ac_rfl)
+                fperm hmF
             · ftactic =>
                 rename_i pk_h2 _ _ _ _ pk_h1 _ hmF _
                 rw [pk_h1, pk_h2, gate_shr1_eq] at hmF
-                exact sep_cast hmF (by ac_rfl)
+                fperm hmF
             · ftactic =>
                 clear hFailI2_raw
                 rename_i pk_h2 _ _ _ _ pk_h1 _ _ _

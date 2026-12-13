@@ -128,7 +128,7 @@ private theorem arisca_bytes_collapse_post_solve
         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
         cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R)
       hpad hav hfit hwb (by framecalc using hcol [-FC.region_open]))
-    (by ac_rfl)
+    (by sep_perm)
 
 private c0_subexpr! bytesPostParseExpr from arisca_full_solve_and_check_bytes_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
@@ -261,7 +261,7 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
             ⟨(a0, o0, m0', i0, a1, o1), hd⟩) hm1_sp)
       have hm1_d : (arCtxMem workBase s1 ⋆
           (arAigDescMem descPtr a0 o0 m0' i0 a1 o1 ⋆ Rbuf)) m1 :=
-        sep_cast hm1_desc (by ac_rfl)
+        by fperm hm1_desc
       clear hm1 hm1_sp hm1_desc collapse_pre
       dsimp only [descPtr] at hm1_d
       rw [hdOff_bv]

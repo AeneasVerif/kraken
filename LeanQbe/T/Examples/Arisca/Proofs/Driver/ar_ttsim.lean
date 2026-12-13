@@ -151,11 +151,11 @@ private theorem aigHi32_shr (e : BitVec 64) :
 
 /-! ## 2. Sub-AST Extraction via `c0_subexpr!` & Sub-Phase WP Proofs -/
 
-c0_subexpr! ttsimExit from ar_ttsim_body at
+private c0_subexpr! ttsimExit from ar_ttsim_body at
   [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
    letSkip 4, storeSkip 1, letSkip 3, storeSkip 1, body 0, letSkip 1, jnzF]
 
-c0_subexpr! ttsimAfterEntry from ar_ttsim_body at
+private c0_subexpr! ttsimAfterEntry from ar_ttsim_body at
   [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
    letSkip 4, storeSkip 1, letSkip 3, storeSkip 1,
    body 0, letSkip 1, jnzT, letSkip 4, loadSkip 1,

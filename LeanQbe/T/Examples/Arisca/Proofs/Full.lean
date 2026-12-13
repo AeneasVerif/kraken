@@ -17,6 +17,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Driver
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.AC
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # End-to-End ARiSCA ART v1.5 Checker Module Soundness (`Arisca.Proofs.Full`)
@@ -101,9 +103,6 @@ public def nvWorkCap : BitVec 64 := 0x1000#64
 public def nvMem : Mem 64 :=
   (nvAigBytes ++ nvArtBytes ++ List.replicate 0x1000 (0 : UInt8)).At nvAigPtr
 
-/-- `ariscaSpecTable` has exact length `45`. -/
-private theorem ariscaSpecTable_length : ariscaSpecTable.length = 45 := rfl
-
 /-- All `45` function names in `ariscaSpecTable` are pairwise distinct. -/
 public theorem ariscaSpecTable_nodup : (ariscaSpecTable.map SpecEntry.name).Nodup := by
   show (["ar_rd32", "ar_next_word", "ar_aalloc", "u64_mul128", "ar_cmul", "ar_cadd", "ar_csub",
@@ -117,15 +116,20 @@ public theorem ariscaSpecTable_nodup : (ariscaSpecTable.map SpecEntry.name).Nodu
     "arisca_check_aig", "ar_check_main", "arisca_check_bytes"] : List String).Nodup
   decide
 
+private theorem specTable_noExit_append {a b : List SpecEntry}
+    (ha : ∀ e ∈ a, e.noExit = true) (hb : ∀ e ∈ b, e.noExit = true) :
+    ∀ e ∈ a ++ b, e.noExit = true :=
+  fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
+
 /-- Every entry in `ariscaSpecTable` has `noExit = true`. -/
-public theorem ariscaSpecTable_noExit : ∀ e ∈ ariscaSpecTable, e.noExit = true := by
-  intro e he
-  simp only [ariscaSpecTable, List.mem_append] at he
-  rcases he with ((h | h) | h) | h
-  · exact List.all_eq_true.mp Spec.Header.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Parse.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Poly.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Driver.specs_noExit e h
+public theorem ariscaSpecTable_noExit : ∀ e ∈ ariscaSpecTable, e.noExit = true :=
+  specTable_noExit_append
+    (specTable_noExit_append
+      (specTable_noExit_append
+        (List.all_eq_true.mp Spec.Header.specs_noExit)
+        (List.all_eq_true.mp Spec.Parse.specs_noExit))
+      (List.all_eq_true.mp Spec.Poly.specs_noExit))
+    (List.all_eq_true.mp Spec.Driver.specs_noExit)
 
 /-- Any `noExit = true` call in `ariscaEnv` holds for any exit postcondition `X'`. -/
 public theorem ariscaEnv_noExit :
@@ -136,8 +140,7 @@ public theorem ariscaEnv_noExit :
 /-- Row lookup witness into `ariscaEnv` by table index. -/
 public theorem ariscaEnv_row_at (i : Nat) (e : SpecEntry)
     (hi : ariscaSpecTable[i]? = some e := by rfl)
-    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
-      intro _ _ _ _ h; exact h) :
+    (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by intro _ _ _ _ h; exact h) :
     ∀ xs m Q X, e.spec xs m Q X → ariscaEnv e.name e.as e.rs xs m Q X :=
   fun xs m Q X h =>
     T.Env.ofTable_of_mem (List.mem_of_getElem? hi) ariscaSpecTable_nodup (hno xs m Q X h)
@@ -269,11 +272,11 @@ public theorem nvMem_ok :
       region nvWorkPtr nvWorkCap.toNat) nvMem := by
     have h0 : (Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr) ⋆
         (Eq (nvAigBytes.At nvAigPtr) ⋆ Eq (nvArtBytes.At nvArtPtr))) nvMem :=
-      sep_cast hself (by ac_rfl)
+      by fperm hself
     have h2 := sep_mono (P := Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr))
       (P' := region nvWorkPtr nvWorkCap.toNat)
       (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) h0
-    exact sep_cast h2 (by ac_rfl)
+    fperm h2
   simpa [Std.ExtHashMap.sep_emp] using h1
 
 /-- Concrete `Mem 64` non-vacuity witness for `arisca_check_bytes_sound` (`<= std3`). -/

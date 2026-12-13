@@ -155,7 +155,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                         have hsplit_ok : pad.toNat + 32 ≤ workCap.toNat := by omega
                                         have hm_sp : ((bytes progPtr progBytes ⋆
                                             region wmemPtr wmemCap.toNat) ⋆
-                                            region workPtr workCap.toNat ⋆ R) mem := sep_ac hm
+                                            region workPtr workCap.toNat ⋆ R) mem := by fperm hm
                                         obtain ⟨x0, x1, x2, x3, hm1⟩ :=
                                           bv_native_split_work hsplit_ok hcap_64 hm_sp
                                         have hm2 : (cell64 workBase x0 ⋆

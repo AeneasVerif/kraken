@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! mulLoopSub from bv_blast_mul_body at
+private c0_subexpr! mulLoopSub from bv_blast_mul_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
@@ -48,7 +48,7 @@ c0_subexpr! mulLoopSub from bv_blast_mul_body at
    body 0, letSkip 1, jnzF, letSkip 1, jnzF,
    callSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF]
 
-c0_subexpr! mulIterSub from bv_blast_mul_body at
+private c0_subexpr! mulIterSub from bv_blast_mul_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
@@ -58,7 +58,7 @@ c0_subexpr! mulIterSub from bv_blast_mul_body at
    body 0, letSkip 1, jnzT, letSkip 4, loadSkip 1,
    entry, letSkip 1, jnzT]
 
-c0_subexpr! mulIteSub from bv_blast_mul_body at
+private c0_subexpr! mulIteSub from bv_blast_mul_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
@@ -601,7 +601,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
     subst hmB
     sym =>
       fsteps
-      ftactic => exact mul_bad_close haig0 hbad (sep_cast ‹_› (by ac_rfl)) hQ
+      ftactic => exact mul_bad_close haig0 hbad (by fperm) hQ
   · intro _ hJ_bad
     sym =>
       fsteps
@@ -909,7 +909,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                               (mul2_aig_le_self g0) (mul2_aigInv_with_oom haig0 1#32) rfl
                               (Nat.le_refl _) hlen0_cap (fun _ _ => rfl)
                               (show (1#32 : BitVec 32) ≠ 0#32 from by decide)
-                              (sep_cast ‹_› (by ac_rfl)) hQ
+                              (by fperm) hQ
                   · ftactic =>
                       exact hJ_bad PUnit.unit m
                         ⟨Or.inr (Or.inr

@@ -124,48 +124,48 @@ public theorem tqMem_merge_focus (s : ArCtxState)
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h0, ht0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          Nat.sub_zero, ↓reduceIte, hu]; ac_rfl,
+          Nat.sub_zero, ↓reduceIte, hu]; sep_perm,
       fun s' dTm dTs dTl dTh htm hts htl hth hpool hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs
         hdt1 _ _ _ => by
         simp only [tMem, qMem, h0, ht0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_zero, ↓reduceIte, hu, htm, hts, htl, hth, hpool, hqm, hqs, hql, hqh, hix, hix2,
-          hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
+          hbx, hvqo, hvq, hvqs, hdt1]; sep_perm⟩
   · refine ⟨arrayPad i32 (s.pool.getD 1 0#64) pool1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
       u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
       u32PadTail s.qm qm.length ⋆ u32PadTail s.ix ix.length ⋆ arrayPad i32 s.ix2 ix2 ⋆
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h0, ht1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+          Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' dTm dTs dTl dTh htm hts htl hth hpool hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs
         hdt1 _ _ _ => by
         simp only [tMem, qMem, h0, ht1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
-          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
+          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; sep_perm⟩
   · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
       u32PadTail s.qm qm.length ⋆ u32PadTail s.ix ix.length ⋆ arrayPad i32 s.ix2 ix2 ⋆
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h1, ht0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          Nat.sub_zero, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+          Nat.sub_zero, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' dTm dTs dTl dTh htm hts htl hth hpool hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs
         hdt1 _ _ _ => by
         simp only [tMem, qMem, h1, ht0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_zero, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
-          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
+          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; sep_perm⟩
   · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
       u32PadTail s.qm qm.length ⋆ u32PadTail s.ix ix.length ⋆ arrayPad i32 s.ix2 ix2 ⋆
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
       arrayPad i8 s.vq_skip vqSkip,
       by simp only [tMem, qMem, h1, ht1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; ac_rfl,
+          Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
       fun s' dTm dTs dTl dTh htm hts htl hth hpool hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs
         hdt1 _ _ _ => by
         simp only [tMem, qMem, h1, ht1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
-          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
+          hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; sep_perm⟩
 
 @[expose] public def tailWordSum (pool tm : List (BitVec 32)) (lo n : Nat) : Nat :=
   (List.range (n - lo)).foldl

@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.AC
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Core Evaluator Step & Loop Helpers (`Proofs.Lib.Driver0Helpers`)
@@ -415,7 +417,7 @@ public theorem blast_hdr_left {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVH
       array (t := i32) cfg.lits_ptr litsPool ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ R))) m := by
-  rw [bvBlastMemAt_hdr_left] at hm; exact sep_ac hm
+  rw [bvBlastMemAt_hdr_left] at hm; fperm hm
 
 public theorem drv0_oom_close {pin : Bool} {hp : BitVec 64}
     {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}

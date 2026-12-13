@@ -11,6 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.FullNvCert
 import LeanQbe.T.NvKit.SigsCommon
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.AC
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Concrete Rejecting (`0#64`) & Accepting (`20#64`) Machine Witnesses (`Arisca.Proofs.FullNv`)
@@ -115,7 +117,7 @@ private theorem post_sep_of_wslab {s' : WSlab} {m' : Mem 64}
   have hwork_eq : aigPtr + BitVec.ofNat 64 (aigBytes ++ artBytes).length = workPtr := by
     rw [hworkPtr, hartPtr, List.length_append, BitVec.ofNat_add, BitVec.add_assoc]
   rw [hwork_eq] at hsp
-  exact sep_cast hsp (by ac_rfl)
+  fperm hsp
 
 section AbiSlab
 

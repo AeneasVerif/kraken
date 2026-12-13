@@ -68,7 +68,7 @@ private theorem arena_unpack_gate {s0 s : ArCtxState} {top0 : Nat} {t : CmTabArr
     (conv => lhs; rw [hs]); rfl
   rw [h1, h2, h3, show s.w = s0.w by rw [hs], show s.top = s0.top by rw [hs],
     show s.wlen = s0.wlen by rw [hs]]
-  ac_rfl
+  sep_perm
 
 /-- `n_gates` loop of `ar_check_main`. -/
 public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
@@ -191,7 +191,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
               gateScratchMem sL sn sp mn mv dn gy gl gh ⋆ rsMem sL rm rl rh rp ⋆ Rgate) mL := by
             rw [arena_unpack_gate hsL] at hmL
             rw [show sL.art = s0.art by rw [hsL]]
-            exact sep_cast hmL (by dsimp only [Rgate]; ac_rfl)
+            exact sep_cast hmL (by dsimp only [Rgate]; sep_perm)
           have hBindL : BindRep sL g t0.bindArr t0.inNetArr t0.outRefArr :=
             { nets_le := by rw [show sL.n_nets = s0.n_nets by rw [hsL]]; exact hBind.nets_le,
               bind_len := by rw [show sL.n_nets = s0.n_nets by rw [hsL]]; exact hBind.bind_len,
@@ -260,7 +260,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
               cmArenaMem s' s0 top0 t' d' ⋆ bytes aig aigBytes ⋆ R) m' := by
             rw [arena_unpack_gate hs'_s0]
             rw [show s'.art = s0.art by rw [hs'_s0]] at hm'
-            exact sep_cast hm' (by dsimp only [Rgate]; ac_rfl)
+            exact sep_cast hm' (by dsimp only [Rgate]; sep_perm)
           cases ok
           · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
             have htLen' : t'.LenOk g s0 :=
@@ -383,7 +383,7 @@ private theorem arena_unpack_cone {s0 s1 s : ArCtxState} {top0 : Nat}
     show s.out_ref = s1.out_ref by rw [hs], show s.w = s1.w by rw [hs],
     show s.top = s1.top by rw [hs], show s.wlen = s1.wlen by rw [hs],
     show s0.w = s1.w by rw [hs1]]
-  ac_rfl
+  sep_perm
 
 /-- `n_cones` loop of `ar_check_main`. -/
 public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
@@ -510,7 +510,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
               Rcone) mL := by
             rw [arena_unpack_cone hs1 hsL, hrm, hrl, hrh, hrm2, hrl2, hrh2, hrp] at hmL
             rw [show sL.art = s0.art by rw [hsL, hs1]]
-            exact sep_cast hmL (by dsimp only [Rcone]; ac_rfl)
+            exact sep_cast hmL (by dsimp only [Rcone]; sep_perm)
           dsimp only [Arg.val]
           apply wp_call_of_spec
           refine hCone _ _ _ _ ⟨sL, artBytes, ro, rn, t1.partnerArr,
@@ -637,7 +637,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
               cmArenaMem s' s0 top0 t' d' ⋆ bytes aig aigBytes ⋆ R) m' := by
             rw [arena_unpack_cone hs1 hs'_s1, lro', lrn']
             rw [show s'.art = s0.art by rw [hs'_s1, hs1]] at hm'
-            exact sep_cast hm' (by dsimp only [Rcone]; ac_rfl)
+            exact sep_cast hm' (by dsimp only [Rcone]; sep_perm)
           cases ok
           · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
             have htLen' : t'.LenOk g s0 :=

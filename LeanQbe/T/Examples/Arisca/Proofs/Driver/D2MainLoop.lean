@@ -286,13 +286,13 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
     rw [show sR.ix = s1'.ix by rw [hsR], show sR.ix2 = s1'.ix2 by rw [hsR]]; exact hixSw1'
   have hmR_ar := cmArena_buildR_repack (cx := cx) (aig := aig) (s0 := s0) (top0 := top0)
     (aigBytes := aigBytes) (artBytes := artBytes) (tL := { t with flippedArr := flL })
-    (dR := dR) (R := R) hsR rfl lixR lix2R
+    (dR := dR) (R := R) (mR := mR) hsR rfl lixR lix2R
     (by
       have hmR' := hmR
       rw [hRbr] at hmR'
       dsimp only [Arg.val] at hmR'
       dsimp only [dR]
-      exact sep_cast hmR' (by ac_rfl))
+      fperm hmR')
   cases hokR_v : okR
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
     exact FC.Head.head_wp_ret rfl
@@ -346,7 +346,7 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           rMem sR rmR rlR rhR rm2R rl2R rh2R rpoolR ⋆ array (t := i32) sR.ix ixR ⋆
           array (t := i32) sR.ix2 ix2R ⋆ Rbr) = Rf
         have hmR_fl : (arCtxMem cx sR ⋆ array (t := i8) sR.flipped flL ⋆ Rf) mR := by
-          rw [← hRf]; dsimp only [Arg.val] at hmR; exact sep_cast hmR (by ac_rfl)
+          rw [← hRf]; dsimp only [Arg.val] at hmR; fperm hmR
         clear hmR hmR_ar hRf
         have hv_fl64 : (BitVec.setWidth 64 v).toNat < flL.length := by rw [hsw_v]; exact hv_in
         sym =>
@@ -560,7 +560,7 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
     rw [arrayPad_u8_unfold s1'.flipped flL,
       arrayPad_u32_unfold s1'.rm dL.rm,
       arrayPad_u32_unfold s1'.rpool dL.rpool] at hm1_tmp
-    exact sep_cast hm1_tmp (by dsimp only [Rflip0]; ac_rfl)
+    exact sep_cast hm1_tmp (by dsimp only [Rflip0]; sep_perm)
   have hFail1' : Q (false, ⟨⟩) m1' :=
     main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
   have hlens1' : ArCtxLengthsOk s1' := by ar_ctx_lengths
@@ -573,7 +573,7 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
       array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
       array64 s1'.rh dL.rh ⋆ array (t := i32) s1'.rpool dL.rpool ⋆
       Rtail) m1' := by
-    rw [← hRtail]; exact sep_cast hm_fl0 (by ac_rfl)
+    rw [← hRtail]; fperm hm_fl0
   have hmasks1' : MasksOk s1'.modW s1'.mlo s1'.mhi := by
     rw [show s1'.modW = s0.modW by
           simp only [ArCtxState.modW,
@@ -752,7 +752,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
           let tL : CmTabArrs := { t with flippedArr := flL }
           have hmL_nw : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆
               (cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R)) mL := by
-            rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact sep_cast hmL (by ac_rfl)
+            rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; fperm hmL
           dsimp only [Arg.val]; apply wp_call_of_spec
           refine hNW _ _ _ _ ⟨sL, artBytes, cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R,
             by rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact hb.art_fit,
@@ -768,7 +768,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
                 cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
               rw [show sL.art = s0.art by rw [hsL, hs1_eq], ← hs1'_eq] at hm1'
-              exact sep_cast hm1' (by ac_rfl)
+              fperm hm1'
             exact FC.Head.head_wp_ret rfl (main_fail_collapse hb htLen hs1_eq lfl hdL
               (by rw [hs1'_eq, hsL])
               (by rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
@@ -794,7 +794,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
                 cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
               rw [show sL.art = s0.art by rw [hsL, hs1_eq]] at hm1'
-              rw [s1'_ar_eq (by rw [hs1'_eq])]; exact sep_cast hm1' (by ac_rfl)
+              rw [s1'_ar_eq (by rw [hs1'_eq])]; fperm hm1'
             clear hm1'
             have hixSw1' : (s1'.ix = s0.ix ∧ s1'.ix2 = s0.ix2) ∨
                 (s1'.ix = s0.ix2 ∧ s1'.ix2 = s0.ix) := by
@@ -847,7 +847,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                       array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆
                       Rbr) m1' := by
                     rw [arena_unpack_buildR] at hm1_ar
-                    exact sep_cast hm1_ar (by dsimp only [Rbr]; ac_rfl)
+                    exact sep_cast hm1_ar (by dsimp only [Rbr]; sep_perm)
                   clear hm1_ar
                   generalize hRrn : (array (t := i32) s1'.rule_off t.ruleOff ⋆
                     array (t := i8) s1'.flipped flL ⋆
@@ -862,7 +862,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                         rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
                         array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆ Rbr) =
                       (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) := by
-                    rw [← hRrn]; ac_rfl
+                    rw [← hRrn]; sep_perm
                   have hm_rn :
                       (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) m1' :=
                     h_eq_br ▸ hm_br0

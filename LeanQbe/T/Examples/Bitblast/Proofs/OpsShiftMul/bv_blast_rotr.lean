@@ -64,7 +64,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
           fsteps
           ftactic =>
             exact pureOp_oom_close (ok := okFn) (pureOp_bad_decide_false hbad)
-              (sep_ac ‹_›) hQ
+              (by fperm) hQ
       · intro J_bad hJ_bad
         sym =>
           fsteps
@@ -90,7 +90,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                             have hw0 : w = 0#32 := hc
                             simp only [hcond] at hm; rw [← hoom0] at hm
                             exact pureOp_ok_close (ok := okFn) hok_t hoom0 rfl (fun _ _ => rfl)
-                              (fun j hj => by rw [hw0] at hj; cases hj) (sep_ac hm) hQ
+                              (fun j hj => by rw [hw0] at hj; cases hj) (by fperm hm) hQ
                         · ftactic =>
                             simp only [hcond] at hm; rw [← hoom0] at hm
                             have hw_pos : 0 < w.toNat :=
@@ -108,7 +108,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                               exact hJ (0#32, litsPool) _
                                 ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
                                   fun _ hk => absurd hk (Nat.not_lt_zero _),
-                                  by dsimp +zetaDelta only [hdr1]; exact sep_ac hm⟩
+                                  by dsimp +zetaDelta only [hdr1]; fperm hm⟩
                             · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hpre, hin, hml⟩ ih
                               have hout_nw : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
                                 have := hdr.lits_cap.isLt; c0_grind
@@ -180,7 +180,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                                                     (Nat.add_lt_add_left hrj_lt _) ha_add_w)
                                                   hrd1_lt hidx.symm
                                                 exact ⟨pk, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
-                                                  pk_h ▸ hstep.2.2, sep_ac hm_st⟩
+                                                  pk_h ▸ hstep.2.2, (by fperm hm_st)⟩
                                         · ftactic =>
                                             have hjc : ¬ j.toNat < cut := by
                                               rwa [mod32_sub_eq (Nat.le_of_lt (hr_eq ▸ hr_lt))
@@ -201,7 +201,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                                                     ha_add_w)
                                                   hrd2_lt hidx.symm
                                                 exact ⟨pk, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
-                                                  pk_h ▸ hstep.2.2, sep_ac hm_st⟩
+                                                  pk_h ▸ hstep.2.2, (by fperm hm_st)⟩
                                 · ftactic =>
                                     have hj_eq : j.toNat = w.toNat :=
                                       Nat.le_antisymm hj_le (Nat.not_lt.mp hc)
@@ -217,7 +217,7 @@ public theorem bv_blast_rotr_wp (Γ : Env)
                         fsteps
                         ftactic =>
                           simp only [hoom1] at hm
-                          exact pureOp_oom_close (ok := okFn) hfail (sep_ac hm) hQ
+                          exact pureOp_oom_close (ok := okFn) hfail (by fperm hm) hQ
                 · ftactic =>
                     exact ⟨rfl, Or.inr (by cases hok : sliceOkBool hdr aOff w <;> simp_all)⟩
 

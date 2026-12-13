@@ -104,7 +104,7 @@ private theorem sp0MulHeap_toRaw {cx : Val i64} {s : ArCtxState}
       tMem (Sp0LoopState s st.1 st.2.1) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 st.2.2.1 st.2.2.2.1 ⋆
       array (t := i32) s.qm st.2.2.2.2.1 ⋆ array64 s.qs st.2.2.2.2.2.1 ⋆
       array64 s.ql st.2.2.2.2.2.2.1 ⋆ array64 s.qh st.2.2.2.2.2.2.2 ⋆ restQ ⋆ R0) m := by
-  dsimp only [Sp0MulHeap, Sp0MulTail] at h; exact sep_cast h (by ac_rfl)
+  dsimp only [Sp0MulHeap, Sp0MulTail] at h; fperm h
 
 private theorem sp0MulHeap_ofRaw {cx : Val i64} {s : ArCtxState}
     {bindArr inNetArr outRefArr partnerArr tm0 tm1 : List (BitVec 32)}
@@ -118,7 +118,7 @@ private theorem sp0MulHeap_ofRaw {cx : Val i64} {s : ArCtxState}
       array64 s.ql st.2.2.2.2.2.2.1 ⋆ array64 s.qh st.2.2.2.2.2.2.2 ⋆ restQ ⋆ R0) m) :
     Sp0MulHeap cx s bindArr inNetArr outRefArr partnerArr tm0 tm1
       ts0 tl0 th0 ts1 tl1 th1 st restQ R0 m := by
-  dsimp only [Sp0MulHeap, Sp0MulTail]; exact sep_cast h (by ac_rfl)
+  dsimp only [Sp0MulHeap, Sp0MulTail]; fperm h
 
 private theorem sp0MulHeap_focus_ctx {cx : Val i64} {s : ArCtxState}
     {bindArr inNetArr outRefArr partnerArr tm0 tm1 : List (BitVec 32)}
@@ -143,7 +143,7 @@ private theorem sp0MulHeap_focus_out {cx : Val i64} {s : ArCtxState}
         tMem (Sp0LoopState s st.1 st.2.1) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 st.2.2.1 st.2.2.2.1 ⋆
         array (t := i32) s.qm st.2.2.2.2.1 ⋆ array64 s.qs st.2.2.2.2.2.1 ⋆
         array64 s.ql st.2.2.2.2.2.2.1 ⋆ array64 s.qh st.2.2.2.2.2.2.2 ⋆ restQ ⋆ R0)) m := by
-  dsimp only [Sp0MulHeap, Sp0MulTail] at h; exact sep_cast h (by ac_rfl)
+  dsimp only [Sp0MulHeap, Sp0MulTail] at h; fperm h
 
 private def Sp0Inv (cx : Val i64) (w : Nat) (s : ArCtxState) (g : Aig)
     (bindArr inNetArr outRefArr partnerArr tm0 tm1 : List (BitVec 32))
@@ -828,11 +828,11 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
       (vqOff := vqOff) (vq := vq) (vqSkip := vqSkip) (R := R0) (m := mF) rfl (by
         rw [hqBack (Sp0LoopState s ptF qnF) qmF qsF qlF qhF rfl rfl rfl rfl rfl rfl rfl rfl
           rfl rfl hqmF]
-        exact sep_cast hmF (by ac_rfl))
+        fperm hmF)
     have hol_pt : (Sp0LoopState s ptF qnF).olit = s.olit := rfl
     have hrn_pt : (Sp0LoopState s ptF qnF).rule_n = s.rule_n := rfl
     rw [hol_pt, hrn_pt]
-    dsimp only [R0] at hm_pk; exact sep_cast hm_pk (by ac_rfl)
+    dsimp only [R0] at hm_pk; fperm hm_pk
   have hExitQ : ∀ (ok : Bool) (s' : ArCtxState) (tm0' tm1' : List (BitVec 32))
       (ts0' tl0' th0' ts1' tl1' th1' : List (BitVec 64))
       (pool0' pool1' qm' : List (BitVec 32)) (qs' ql' qh' : List (BitVec 64))
@@ -883,11 +883,11 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
     have hol' : s'.olit = s.olit := by rw [hs']
     have hrn' : s'.rule_n = s.rule_n := by rw [hs']
     rw [hol', hrn']
-    dsimp only [R0] at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [R0] at hm'; fperm hm'
   rw [hqEq] at hm
   have hm_only : (arCtxMem cx s ⋆ Sp0RestMem s bindArr inNetArr outRefArr partnerArr tm0 tm1
       ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh restQ R0) m := by
-    dsimp only [Sp0RestMem, Sp0LoopState, R0]; exact sep_cast hm (by ac_rfl)
+    dsimp only [Sp0RestMem, Sp0LoopState, R0]; fperm hm
   clear hm
   unfold Func.wp; delta ar_build_sp0_body
   sym =>
@@ -905,7 +905,7 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
             hpc htc htcap30 hqcap32 hpcap32 hnnets hnn2 holit_len holit_eq hruleN_len htm0_len
             htm1_len hts0_len htl0_len hth0_len hts1_len htl1_len hth1_len hp0_len hp1_len
             hqm_len hqs_len hql_len hqh_len hix_len hix2_len hix_eq hMasks hBind hPart hqBack
-            (by dsimp only [Sp0RestMem, R0] at hm2; exact sep_cast hm2 (by ac_rfl))
+            (by dsimp only [Sp0RestMem, R0] at hm2; fperm hm2)
             hFail hExitQ)
     · ftactic =>
         have hns : s.spec ≠ 2#32 := by simpa using hc
@@ -920,7 +920,7 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
             htc htcap30 hqcap32 hpcap32 hnnets hnn2 htm0_len htm1_len hts0_len htl0_len hth0_len
             hts1_len htl1_len hth1_len hp0_len hp1_len hqm_len hqs_len hql_len hqh_len hix_len
             hix2_len hix_eq hMasks hBind hPart hqBack
-            (by dsimp only [Sp0RestMem, R0] at hm2; exact sep_cast hm2 (by ac_rfl))
+            (by dsimp only [Sp0RestMem, R0] at hm2; fperm hm2)
             hFail hExitQ)
 
 /-- WP soundness proof for `ar_build_sp0` against `arBuildSp0Spec`. -/

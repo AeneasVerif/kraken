@@ -77,7 +77,7 @@ public theorem bv_copy_lits_wp (Γ : Env) :
                     rw [← ops_getD_eq_getElem lp 0#32 hsrc_c]
                     exact hout _ (by c0_grind)
                   refine ih (j + 1#32, pk) _ (by dsimp only; c0_grind)
-                    ⟨by c0_grind, by rw [pk_h]; simp [hlp_len], ?_, ?_, sep_cast hm_st (by ac_rfl)⟩
+                    ⟨by c0_grind, by rw [pk_h]; simp [hlp_len], ?_, ?_, (by fperm hm_st)⟩
                   · intro p hp
                     have hne : dstOff.toNat + j.toNat ≠ p := by c0_grind
                     rw [pk_h, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne,

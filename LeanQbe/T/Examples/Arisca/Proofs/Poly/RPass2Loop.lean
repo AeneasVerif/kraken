@@ -876,9 +876,9 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
     clear h2
     dsimp only [Fmem] at hmJ
     have hmJ_ro : (array (t := i32) s.rpool rpoolJ ⋆ Fro0) mJ := by
-      dsimp only [Fro0]; exact sep_cast hmJ (by ac_rfl)
+      dsimp only [Fro0]; fperm hmJ
     have hPackRo : ∀ rp' m', (array (t := i32) s.rpool rp' ⋆ Fro0) m' → Fmem rp' m' := by
-      intro rp' m' h'; dsimp only [Fro0, Fmem] at h' ⊢; exact sep_cast h' (by ac_rfl)
+      intro rp' m' h'; dsimp only [Fro0, Fmem] at h' ⊢; fperm h'
     have hmOff64 : (BitVec.setWidth 64 mOffBv).toNat = mOffBv.toNat := by
       rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
     sym =>

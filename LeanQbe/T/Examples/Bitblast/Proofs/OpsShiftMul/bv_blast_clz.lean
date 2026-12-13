@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
-c0_subexpr! clzInnerSub from bv_blast_clz_body at
+private c0_subexpr! clzInnerSub from bv_blast_clz_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    callSkip 1, jnzT, callSkip 1,
    letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -196,7 +196,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
     subst hmB
     sym =>
       fsteps
-      ftactic => exact clz_bad_close haig0 hbad (sep_cast ‹_› (by ac_rfl)) hQ
+      ftactic => exact clz_bad_close haig0 hbad (by fperm) hQ
   · intro _ hJ_bad
     sym =>
       fsteps
@@ -234,7 +234,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
                           (by dsimp only; rw [hl1_eq]; c0_grind)
                           hcap0 (by c0_grind) (fun _ _ => rfl) hoom0 rfl (fun _ hk => by c0_grind)
                           (fun _ _ _ => BitVec.eq_of_getLsbD_eq fun i hi => by c0_grind)
-                          (sep_cast ‹_› (by ac_rfl)) hQ
+                          (by fperm) hQ
                     · ftactic =>
                         have hw_pos : 0 < w.toNat := by c0_grind
                         sym =>
@@ -417,7 +417,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
                         (mul2_aig_le_self g0) (mul2_aigInv_with_oom haig0 1#32) rfl
                         (Nat.le_refl _) hlen0_cap (fun _ _ => rfl)
                         (show (1#32 : BitVec 32) ≠ 0#32 from by decide)
-                        (sep_cast ‹_› (by ac_rfl)) hQ
+                        (by fperm) hQ
             · ftactic =>
                 exact hJ_bad PUnit.unit m
                   ⟨Or.inr (by cases hb : sliceOkBool hdr0 aOff w <;> simp_all), rfl⟩
