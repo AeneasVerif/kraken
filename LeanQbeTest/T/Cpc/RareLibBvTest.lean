@@ -810,11 +810,6 @@ run_cmd do
   for modNm in
       [ `LeanQbe.T.Examples.Cpc.Rare.Lib.BvLemmas
       , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvUnpack
-      , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvBasic
-      , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvBitwise
-      , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvArith
-      , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvShift
-      , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvExtract
       , `LeanQbe.T.Examples.Cpc.Rare.Lib.BvAll ] do
     let some idx := env.getModuleIdx? modNm
       | throwError "Missing module {modNm}"

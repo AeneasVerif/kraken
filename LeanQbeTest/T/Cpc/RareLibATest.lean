@@ -23,9 +23,7 @@ import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 import LeanQbe.T.Examples.Cpc.Rare.Rom
 import LeanQbe.T.Examples.Cpc.Rare.Match
 import LeanQbe.T.Examples.Cpc.Rare.Dsl
-import LeanQbe.T.Examples.Cpc.Rare.Lib.Bool
-import LeanQbe.T.Examples.Cpc.Rare.Lib.Ite
-import LeanQbe.T.Examples.Cpc.Rare.Lib.Eq
+import LeanQbe.T.Examples.Cpc.Rare.Lib.Core
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -41,9 +39,7 @@ meta import LeanQbe.T.Examples.Cpc.Rare.Pat
 meta import LeanQbe.T.Examples.Cpc.Rare.Sem
 meta import LeanQbe.T.Examples.Cpc.Rare.Match
 meta import LeanQbe.T.Examples.Cpc.Rare.Dsl
-meta import LeanQbe.T.Examples.Cpc.Rare.Lib.Bool
-meta import LeanQbe.T.Examples.Cpc.Rare.Lib.Ite
-meta import LeanQbe.T.Examples.Cpc.Rare.Lib.Eq
+meta import LeanQbe.T.Examples.Cpc.Rare.Lib.Core
 
 /-!
 # CPC RARE Library A Leaf Regression Suite (`RareLibATest`)

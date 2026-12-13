@@ -211,20 +211,6 @@ public theorem lfk_atom_holds_of_acc_zero_real_scaled {R : Type} [RealField R]
 
 /-! ## 2. Local Helpers for `cpc_lin_scale_const_wp` & `cpc_lin_expr_lcm_wp` -/
 
-private theorem bv64_not_sle_neg52 {x : BitVec 64}
-    (h : BitVec.sle x (-4503599627370496#64) = false) :
-    -0x10000000000000 < x.toInt := by
-  rw [BitVec.sle, decide_eq_false_iff_not] at h
-  have h1 : (-4503599627370496#64 : BitVec 64).toInt = -0x10000000000000 := by decide
-  rw [h1] at h; omega
-
-private theorem bv64_not_sle_pos52 {x : BitVec 64}
-    (h : BitVec.sle 4503599627370496#64 x = false) :
-    x.toInt < 0x10000000000000 := by
-  rw [BitVec.sle, decide_eq_false_iff_not] at h
-  have h1 : (4503599627370496#64 : BitVec 64).toInt = 0x10000000000000 := by decide
-  rw [h1] at h; omega
-
 public theorem bv64_abs_i64 {sc : BitVec 64}
     (hlo : -0x10000000000000 < sc.toInt) (hhi : sc.toInt < 0x10000000000000) :
     (sc.toInt < 0 → (-sc).toNat = sc.toInt.natAbs) ∧
@@ -245,60 +231,6 @@ public theorem bv64_abs_i64 {sc : BitVec 64}
     rw [hneg, Int.natAbs_neg] at h1; exact h1
   · intro hnn
     exact toNat_of_nonneg sc hnn (by omega)
-
-public theorem bv64_toInt_of_toNat_lt52 {x : BitVec 64} (hx : x.toNat < 0x10000000000000) :
-    x.toInt = (x.toNat : Int) ∧ (-x).toInt = -(x.toNat : Int) := by
-  have h1 : x.toInt = (x.toNat : Int) := by
-    have h2 := BitVec.toInt_eq_toNat_cond x
-    split at h2 <;> omega
-  refine ⟨h1, ?_⟩
-  rw [BitVec.toInt_neg_of_ne_intMin, h1]
-  intro hm; have hi : (BitVec.intMin 64).toInt = -(2 ^ 63 : Int) := by decide
-  rw [hm, hi] at h1; omega
-
-private theorem bv64_sub_off52_toInt {x : BitVec 64} (hx : (x >>> 1).toNat < 0x20000000000000) :
-    ((x >>> (OfNat.ofNat 1 : Nat)) - (4503599627370496 : Val i64)).toInt =
-      ((x >>> 1).toNat : Int) - 0x10000000000000 := by
-  change ((x >>> (1 : Nat)) - 0x10000000000000#64).toInt = _
-  have hcond := BitVec.toInt_eq_toNat_cond ((x >>> (1 : Nat)) - 0x10000000000000#64)
-  by_cases hge : 0x10000000000000 ≤ (x >>> (1 : Nat)).toNat
-  · have hsubN : ((x >>> (1 : Nat)) - 0x10000000000000#64).toNat =
-        (x >>> (1 : Nat)).toNat - 0x10000000000000 := by
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hge)]; rfl
-    rw [hsubN] at hcond; split at hcond <;> omega
-  · have hsubN : ((x >>> (1 : Nat)) - 0x10000000000000#64).toNat =
-        2 ^ 64 - (0x10000000000000 - (x >>> (1 : Nat)).toNat) := by
-      rw [BitVec.toNat_sub]
-      change (2 ^ 64 - 0x10000000000000 + (x >>> (1 : Nat)).toNat) % 2 ^ 64 = _
-      rw [Nat.mod_eq_of_lt (by omega)]; omega
-    rw [hsubN] at hcond; split at hcond <;> omega
-
-private theorem wp_join_grp {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {body : Tup Val ts → Expr Val Cont rs} {entry : Tup Cont [ts] → Expr Val Cont rs}
-    (P : Tup Val ts → Mem 64 → Prop) (hbody : ∀ xs m', P xs m' → wp Γ Q X (body xs) m')
-    (hentry : ∀ J : Cont ts, (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [ts]) (fun _ => .cons body .nil) entry) m := by
-  dsimp only [wp]; intro ⟨J, ⟨⟩⟩ hc; exact hentry J fun xs m' hp => hc.1 xs m' (hbody xs m' hp)
-
-private theorem wp_join_grp_mem {ts rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (P : Tup Val ts → Prop) {body : Tup Val ts → Expr Val Cont rs}
-    {entry : Tup Cont [ts] → Expr Val Cont rs}
-    (hbody : ∀ x, P x → wp Γ Q X (body x) m)
-    (hentry : ∀ J : Cont ts, (∀ x, P x → J x m) → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [ts]) (fun _ => .cons body .nil) entry) m :=
-  wp_join_grp (fun x m' => m' = m ∧ P x) (fun x _m' ⟨hm', hp⟩ => hm' ▸ hbody x hp)
-    (fun J hJ => hentry J (fun x hp => hJ x m ⟨rfl, hp⟩))
-
-private theorem wp_naddr_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) {aIn0 aCert : Arg Val i64} {aNid : Arg Val i32}
-    {k : Tup Val [i64] → Expr Val Cont rs} {in0 cert : List UInt8} {R : Mem 64 → Prop}
-    {p0 pC : BitVec 64} (hdag : RawDagFramed true p0 in0 pC cert)
-    (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ R) m) (h0 : aIn0.val = p0) (hC : aCert.val = pC)
-    (hnid : aNid.val.toNat < rawNodeBound true in0 cert)
-    (hk : wp Γ Q X (k (rawNodeAddr p0 pC in0 cert aNid.val.toNat, ())) m) :
-    wp Γ Q X (Expr.call (as := [i64, i64, i32]) "cpc_node_addr" (aIn0, aCert, aNid, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [h0, hC]
-  exact hAddr _ m _ X ⟨true, in0, cert, R, hdag, hnid, hm, hk⟩
 
 private theorem wp_lit_base_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hLitBase : Γ.Has "cpc_node_lit_base" cpcNodeLitBaseSpec) {aIn0 aCert : Arg Val i64}
@@ -358,47 +290,6 @@ private theorem wp_lit_u64_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
       hcertFit, by omega, by fperm hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hlitEq]
       at hk
-
-private theorem wp_load_nr_a0_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p0 pC : BitVec 64} {in0 cert : List UInt8} {R : Mem 64 → Prop} {nid : Nat}
-    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    (hdag : RawDagFramed true p0 in0 pC cert) (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ R) m)
-    (hnid : nid < rawNodeBound true in0 cert) (ha : a.val = rawNodeAddr p0 pC in0 cert nid)
-    (hk : wp Γ Q X (k (rawNodeRec in0 cert nid).a0) m) :
-    wp Γ Q X (.load i32 a k) m := by
-  obtain ⟨Rn, hmn⟩ := focus_rawNodeRec hdag hnid (show (cpcBufs true p0 in0 pC cert ⋆ R) m from hm)
-  let raw := rawNodeRec in0 cert nid
-  change (bytes (rawNodeAddr p0 pC in0 cert nid) raw.toBytes ⋆ Rn) m at hmn
-  exact wp_load_bytes_zero rfl (by decide) hmn ha
-    (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_a0 hk
-
-private theorem wp_load_nr_a1_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p0 pC : BitVec 64} {in0 cert : List UInt8} {R : Mem 64 → Prop} {nid : Nat}
-    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    (hdag : RawDagFramed true p0 in0 pC cert) (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ R) m)
-    (hnid : nid < rawNodeBound true in0 cert)
-    (ha : a.val = rawNodeAddr p0 pC in0 cert nid + 4#64)
-    (hk : wp Γ Q X (k (rawNodeRec in0 cert nid).a1) m) :
-    wp Γ Q X (.load i32 a k) m := by
-  obtain ⟨Rn, hmn⟩ := focus_rawNodeRec hdag hnid (show (cpcBufs true p0 in0 pC cert ⋆ R) m from hm)
-  let raw := rawNodeRec in0 cert nid
-  change (bytes (rawNodeAddr p0 pC in0 cert nid) raw.toBytes ⋆ Rn) m at hmn
-  exact wp_load_bytes_off 4 rfl (by decide) hmn ha
-    (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_a1 hk
-
-private theorem wp_load_nr_op_ar_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p0 pC : BitVec 64} {in0 cert : List UInt8} {R : Mem 64 → Prop} {nid : Nat}
-    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
-    (hdag : RawDagFramed true p0 in0 pC cert) (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ R) m)
-    (hnid : nid < rawNodeBound true in0 cert)
-    (ha : a.val = rawNodeAddr p0 pC in0 cert nid + 8#64)
-    (hk : wp Γ Q X (k (rawNodeRec in0 cert nid).op_ar) m) :
-    wp Γ Q X (.load i32 a k) m := by
-  obtain ⟨Rn, hmn⟩ := focus_rawNodeRec hdag hnid (show (cpcBufs true p0 in0 pC cert ⋆ R) m from hm)
-  let raw := rawNodeRec in0 cert nid
-  change (bytes (rawNodeAddr p0 pC in0 cert nid) raw.toBytes ⋆ Rn) m at hmn
-  exact wp_load_bytes_off 8 rfl (by decide) hmn ha
-    (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_op_ar hk
 
 private theorem realLit_isSome_of_rawDagCtx {wfMode : WfMode} {p0 pC : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
@@ -468,7 +359,8 @@ public theorem cpc_lin_scale_const_wp (Γ : Env)
   c0_hstraight
   refine wp_jnz_split' (fun hc1B => ?_) (fun _ => ?_)
   · rcases hcencOk (of_decide_eq_true hc1B) with ⟨_, _, hshLt, hcvVal⟩
-    have hcvBv := bv64_sub_off52_toInt hshLt
+    have hcvBv : ((cenc >>> (OfNat.ofNat 1 : Nat)) - (4503599627370496 : Val i64)).toInt = _ :=
+      bv64_sub_off52_toInt hshLt
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMul
     intro r hrOk; apply hQ r; intro hr1
     rcases hrOk hr1 with ⟨hpLo, hpHi, hpSh, hpMul⟩
@@ -486,18 +378,18 @@ public theorem cpc_lin_scale_const_wp (Γ : Env)
     have hasNe : aS ≠ 0#64 := of_decide_eq_false hasNeB
     obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htidD
     have hbNr := nodeRec_bounds_of_rawDagCtx hctx htidD hnr
-    refine wp_naddr_sc hAddr hdag hm rfl rfl (by dsimp only [Arg.val]; rw [hnbEq]; exact htidD) ?_
-    refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+    refine wp_call_node_addr hAddr hdag hm rfl rfl (by dsimp [Arg.val]; rwa [hnbEq]) ?_
+    refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
       (congrArg (_ + ·) rfl) ?_
     c0_hstraight
-    refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+    refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
       (congrArg (_ + ·) rfl) ?_
     c0_hstraight
     refine wp_jnz_split' (fun _ => hret0) (fun har4B => ?_)
     c0_hstraight
     refine wp_jnz_split' (fun _ => hret0) (fun hopRB => ?_)
     c0_hstraight
-    refine wp_load_nr_a1_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+    refine wp_load_nr_a1 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
       (congrArg (_ + ·) rfl) ?_
     c0_hstraight
     refine wp_jnz_split' (fun _ => hret0) (fun ha13B => ?_)
@@ -522,7 +414,7 @@ public theorem cpc_lin_scale_const_wp (Γ : Env)
     c0_hstraight
     refine wp_lit_base_sc hLitBase hdag hm ?_
     refine wp_lit_bnd_sc hLitBnd hdag hm ?_
-    refine wp_load_nr_a0_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
+    refine wp_load_nr_a0 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
     c0_hstraight
     refine wp_jnz_split' (fun _ => hret0) (fun _ => ?_)
     have ha0Eq : (rawNodeRec in0 cert tid.toNat).a0 = nr.a0.toBitVec := hbNr.2.2.2.2.1
@@ -574,9 +466,9 @@ public theorem cpc_lin_scale_const_wp (Γ : Env)
           simpa [BitVec.ule, denU, lits, d, Array.getD_eq_getD_getElem?] using hdenGt1B
         omega
       have hscLo : -0x10000000000000 < sc.toInt :=
-        bv64_not_sle_neg52 (by dsimp [Arg.val] at hscLoB; exact hscLoB)
+        bv64_gt_neg52 (by dsimp [Arg.val] at hscLoB; exact hscLoB)
       have hscHi : sc.toInt < 0x10000000000000 :=
-        bv64_not_sle_pos52 (by dsimp [Arg.val] at hscHiB; exact hscHiB)
+        bv64_lt_pos52 (by dsimp [Arg.val] at hscHiB; exact hscHiB)
       have habs := bv64_abs_i64 hscLo hscHi
       refine wp_join_grp_mem (ts := [i64]) (fun (absSc, ()) => absSc.toNat = sc.toInt.natAbs)
         (fun ⟨absSc, ⟨⟩⟩ habsEq => ?_) (fun _ hJabs => ?_)
@@ -924,18 +816,18 @@ public theorem cpc_lin_const_den_wp (Γ : Env)
     c0_hfast_nogrp_nobound; exact hQ 1#64 (Or.inr ⟨by decide, by decide⟩)) (fun _ => ?_)
   obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htidD
   have hbNr := nodeRec_bounds_of_rawDagCtx hctx htidD hnr
-  refine wp_naddr_sc hAddr hdag hm rfl rfl (by dsimp only [Arg.val]; rw [hnbEq]; exact htidD) ?_
-  refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+  refine wp_call_node_addr hAddr hdag hm rfl rfl (by dsimp [Arg.val]; rwa [hnbEq]) ?_
+  refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
-  refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+  refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
   refine wp_jnz_split' (fun _ => hret0) (fun har4B => ?_)
   c0_hstraight
   refine wp_jnz_split' (fun _ => hret0) (fun _ => ?_)
   c0_hstraight
-  refine wp_load_nr_a1_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+  refine wp_load_nr_a1 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
   refine wp_jnz_split' (fun _ => hret0) (fun ha13B => ?_)
@@ -954,7 +846,7 @@ public theorem cpc_lin_const_den_wp (Γ : Env)
   c0_hstraight
   refine wp_lit_base_sc hLitBase hdag hm ?_
   refine wp_lit_bnd_sc hLitBnd hdag hm ?_
-  refine wp_load_nr_a0_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
+  refine wp_load_nr_a0 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
   c0_hstraight
   refine wp_jnz_split' (fun _ => hret0) (fun _ => ?_)
   have ha0Eq : (rawNodeRec in0 cert tid.toNat).a0 = nr.a0.toBitVec := hbNr.2.2.2.2.1
@@ -965,7 +857,7 @@ public theorem cpc_lin_const_den_wp (Γ : Env)
       nr.a0.toNat + 2 := by
     change (BitVec.setWidth 64 _ + 2#64).toNat = _
     rw [BitVec.toNat_add, ha0W, show (2#64 : BitVec 64).toNat = 2 from rfl]; omega
-  refine wp_load_nr_a0_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
+  refine wp_load_nr_a0 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
   c0_hstraight
   refine wp_lit_u64_sc (nid := tid.toNat) hRd64 hctx hm rfl
     (by dsimp only [Arg.val]; rw [ha0W2]; omega) ?_
@@ -1146,7 +1038,7 @@ private theorem wp_lcm_ploop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   (try dsimp only [Blocks.get])
   obtain ⟨hmStkK, hmDagK, _⟩ := lcm_mem_views hmK
   c0_hstraight
-  refine wp_load_nr_a1_sc hdag hmDagK (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
+  refine wp_load_nr_a1 hdag hmDagK (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
   refine wp_jnz_split' (fun hkLtB => ?_) (fun _ => by
@@ -1157,7 +1049,7 @@ private theorem wp_lcm_ploop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       simpa [Arg.val, BitVec.ult] using hkLtB
     rw [ha1Eq, UInt32.toNat_toBitVec] at h1; exact h1
   c0_hstraight
-  refine wp_load_nr_a0_sc hdag hmDagK (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt) rfl ?_
+  refine wp_load_nr_a0 hdag hmDagK (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt) rfl ?_
   have ha0kEq : (BitVec.setWidth 64 (rawNodeRec in0 cert tid32.toNat).a0 +
       BitVec.setWidth 64 kC).toNat = nr.a0.toNat + kC.toNat := by
     have := nr.a0.toNat_lt; have := kC.isLt
@@ -1436,11 +1328,11 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
           BitVec.ofNat 32 nr.op.toNat := hbNr.2.2.2.2.2.2.2.1
       have harEq : ((rawNodeRec in0 cert tid32.toNat).op_ar >>> 16) =
           BitVec.ofNat 32 nr.ar.toUInt16.toNat := hbNr.2.2.2.2.2.2.2.2.1
-      refine wp_naddr_sc hAddr hdag hmDagL rfl rfl
+      refine wp_call_node_addr hAddr hdag hmDagL rfl rfl
         (by dsimp [Arg.val]; rw [hnbEq]; exact htid32Lt) ?_
-      refine wp_load_nr_op_ar_sc hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
+      refine wp_load_nr_op_ar hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
         (congrArg (_ + ·) rfl) ?_; c0_hstraight
-      refine wp_load_nr_op_ar_sc hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
+      refine wp_load_nr_op_ar hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
         (congrArg (_ + ·) rfl) ?_; c0_hstraight
       let LcmSpCont (spN : Tup Val [i64]) (mN : Mem 64) : Prop := LcmCont (spN.1, lcmBv, ()) mN
       refine wp_join_grp LcmSpCont
@@ -1465,12 +1357,12 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
                 rcases hbNr.2.2.2.2.2.2.2.2.2.2.2.2.1 har2 with ⟨hdt, _⟩ | ⟨_, h0, h1⟩
                 · rcases hopMul with ho | ho <;> rw [ho] at hdt <;> exact absurd hdt (by decide)
                 · exact ⟨Nat.lt_trans h0 htid32Lt, Nat.lt_trans h1 htid32Lt⟩
-              refine wp_load_nr_a0_sc hdag hmDagL (nid := tid32.toNat)
+              refine wp_load_nr_a0 hdag hmDagL (nid := tid32.toNat)
                 (by rw [hnbEq]; exact htid32Lt) rfl ?_
               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hConstDen
               refine ⟨wfMode, in0, cert, p, rom, c, aSr, aSy, aNd, _, hctx,
                 by rw [ha0Eq]; exact hchLt.1, hmDagL, fun cden0 hcden0 => ?_⟩; c0_hstraight
-              refine wp_load_nr_a1_sc hdag hmDagL (nid := tid32.toNat)
+              refine wp_load_nr_a1 hdag hmDagL (nid := tid32.toNat)
                 (by rw [hnbEq]; exact htid32Lt) (congrArg (_ + ·) rfl) ?_; c0_hstraight
               refine wp_join_grp_mem (ts := [i64, i32])
                 (fun (cdenBv, xBv, ()) => xBv.toNat < d.nNodes ∧
@@ -1503,7 +1395,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
                   (fun i hi => hstkInv i (by omega))
                   (by rw [bv32_setWidth64_toNat]; exact hxLt) hmc1 hmcHi
               · refine wp_jnz_split' (fun _ => ?_) (fun hcd0NzB => ?_)
-                · refine wp_load_nr_a1_sc hdag hmDagL (nid := tid32.toNat)
+                · refine wp_load_nr_a1 hdag hmDagL (nid := tid32.toNat)
                     (by rw [hnbEq]; exact htid32Lt) (congrArg (_ + ·) rfl) ?_
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hConstDen
                   refine ⟨wfMode, in0, cert, p, rom, c, aSr, aSy, aNd, _, hctx,
@@ -1512,7 +1404,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
                   rcases hcden1.resolve_left
                     (of_decide_eq_false (by dsimp [Arg.val] at hcd1NzB; exact hcd1NzB)) with
                     ⟨hc1_1, hc1_Hi⟩
-                  refine wp_load_nr_a0_sc hdag hmDagL (nid := tid32.toNat)
+                  refine wp_load_nr_a0 hdag hmDagL (nid := tid32.toNat)
                     (by rw [hnbEq]; exact htid32Lt) rfl ?_; c0_hfast_nogrp_nobound
                   exact hJmul (cden1, _, ()) ⟨by rw [ha0Eq]; exact hchLt.1, hc1_1, hc1_Hi⟩
                 · rcases hcden0.resolve_left
@@ -1539,7 +1431,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
                 nr.op = NodeOp.intAdd.toUInt16)
               (fun _ hopP => ?_) (fun _ hJopP => ?_)
             · c0_hstraight
-              refine wp_load_nr_a1_sc hdag hmDagL (nid := tid32.toNat)
+              refine wp_load_nr_a1 hdag hmDagL (nid := tid32.toNat)
                 (by rw [hnbEq]; exact htid32Lt) (congrArg (_ + ·) rfl) ?_; c0_hstraight
               refine wp_jnz_split' (fun _ => hret0_L) (fun hspPB => ?_)
               have hspPLe : (spBv - 1#64).toNat + nr.a1.toNat ≤ sCp := by
@@ -1599,7 +1491,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
               · exact absurd hdt hneDt
               · exact ⟨Nat.lt_trans h0 htid32Lt, Nat.lt_trans h1 htid32Lt⟩
             c0_hstraight
-            refine wp_load_nr_a0_sc hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
+            refine wp_load_nr_a0 hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
               rfl ?_; c0_hstraight
             refine wp_st_u64_sc pS (2 * (spBv.toNat - 1)) (by omega) hmStkL
               (by dsimp [Arg.val, lift2]; rw [lcm_stk_off_even (by rw [hsp1N]; omega), hsp1N])
@@ -1609,7 +1501,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
               hm1 (by dsimp [Arg.val, lift2]; rw [lcm_stk_off_odd (by rw [hsp1N]; omega), hsp1N])
               fun m2 hm2 => ?_
             dsimp only [Arg.val] at hm2; c0_hstraight
-            refine wp_load_nr_a1_sc hdag (lcm_stk_to_dag hm2) (nid := tid32.toNat)
+            refine wp_load_nr_a1 hdag (lcm_stk_to_dag hm2) (nid := tid32.toNat)
               (by rw [hnbEq]; exact htid32Lt) (congrArg (_ + ·) rfl) ?_; c0_hstraight
             refine wp_st_u64_sc pS (2 * (spBv.toNat - 1 + 1))
               (by simp only [List.length_set, hsL]; omega) hm2
@@ -1660,7 +1552,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
             Nat.lt_trans (hbNr.2.2.2.2.2.2.2.2.2.2.2.1 har1).1 htid32Lt
           have hspBack := lcm_sp1_add_eq (k := 1) hsp1N (by omega)
           c0_hstraight
-          refine wp_load_nr_a0_sc hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
+          refine wp_load_nr_a0 hdag hmDagL (nid := tid32.toNat) (by rw [hnbEq]; exact htid32Lt)
             rfl ?_; c0_hstraight
           refine wp_st_u64_sc pS (2 * (spBv.toNat - 1)) (by omega) hmStkL
             (by dsimp [Arg.val, lift2]; rw [lcm_stk_off_even (by rw [hsp1N]; omega), hsp1N])
@@ -1969,11 +1861,11 @@ public theorem cpc_lin_read_const_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" 
   obtain ⟨nr0, hnr0⟩ := dagView_nodeRec?_of_lt htidD
   have hb0 := nodeRec_bounds_of_rawDagCtx hctx htidD hnr0
   have ht0 := dag_arith_typ hctx htidD hnr0; unfold Func.wp cpc_lin_read_const_body
-  refine wp_naddr_sc hAddr hdag hm rfl rfl (by dsimp only [Arg.val]; rw [hnbEq]; exact htidD) ?_
-  refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+  refine wp_call_node_addr hAddr hdag hm rfl rfl (by dsimp [Arg.val]; rwa [hnbEq]) ?_
+  refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
-  refine wp_load_nr_op_ar_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
+  refine wp_load_nr_op_ar hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD)
     (congrArg (_ + ·) rfl) ?_
   c0_hstraight
   refine wp_join_grp_mem (ts := [i32, i64, i32, i32])
@@ -1989,8 +1881,8 @@ public theorem cpc_lin_read_const_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" 
       (by rw [← harBv, bne_eq_false_iff_eq.mp har4B]; rfl)).2.2.2.2.1 rfl
     c0_hstraight; refine wp_lit_base_sc hLitBase hdag hm ?_
     refine wp_lit_bnd_sc hLitBnd hdag hm ?_
-    refine wp_load_nr_a0_sc hdag hm (nid := cur) (by rw [hnbEq]; exact hcL) haddrEq ?_
-    c0_hstraight; refine wp_load_nr_a1_sc hdag hm (nid := cur) (by rw [hnbEq]; exact hcL)
+    refine wp_load_nr_a0 hdag hm (nid := cur) (by rw [hnbEq]; exact hcL) haddrEq ?_
+    c0_hstraight; refine wp_load_nr_a1 hdag hm (nid := cur) (by rw [hnbEq]; exact hcL)
       (by dsimp only [Arg.val]; rw [haddrEq]; rfl) ?_
     c0_hstraight; let rawC := rawNodeRec in0 cert cur
     have hlitBnd : nr.a0.toNat + nr.a1.toNat ≤ (d.litsForNode cur).size :=
@@ -2210,14 +2102,14 @@ public theorem cpc_lin_read_const_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" 
       htidD
     obtain ⟨nr1, hnr1⟩ := dagView_nodeRec?_of_lt ha0Lt
     have hf1 := raw_opar_nat hctx ha0Lt hnr1
-    refine wp_load_nr_a0_sc hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
+    refine wp_load_nr_a0 hdag hm (nid := tid.toNat) (by rw [hnbEq]; exact htidD) rfl ?_
     have ha0Eq : raw0.a0.toNat = nr0.a0.toNat := by rw [hf0.1]; rfl
-    refine wp_naddr_sc hAddr hdag hm rfl rfl
+    refine wp_call_node_addr hAddr hdag hm rfl rfl
       (by dsimp only [Arg.val]; rw [ha0Eq, hnbEq]; exact ha0Lt) ?_
-    refine wp_load_nr_op_ar_sc hdag hm (nid := raw0.a0.toNat) (by rw [ha0Eq, hnbEq]; exact ha0Lt)
+    refine wp_load_nr_op_ar hdag hm (nid := raw0.a0.toNat) (by rw [ha0Eq, hnbEq]; exact ha0Lt)
       (congrArg (_ + ·) rfl) ?_
     c0_hstraight
-    refine wp_load_nr_op_ar_sc hdag hm (nid := raw0.a0.toNat) (by rw [ha0Eq, hnbEq]; exact ha0Lt)
+    refine wp_load_nr_op_ar hdag hm (nid := raw0.a0.toNat) (by rw [ha0Eq, hnbEq]; exact ha0Lt)
       (congrArg (_ + ·) rfl) ?_
     c0_hstraight
     exact hJtr _ ⟨nr0.a0.toNat, nr1, ha0Eq, ha0Lt, hnr1, by dsimp only [Arg.val]; rw [ha0Eq],

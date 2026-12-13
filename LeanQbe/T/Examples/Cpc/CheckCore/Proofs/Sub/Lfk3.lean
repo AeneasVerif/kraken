@@ -69,39 +69,6 @@ private theorem int_mul_bound_2_28 {a b : Int}
     rw [Int.natAbs_mul]; exact Nat.mul_lt_mul_of_lt_of_lt ha hb
   omega
 
-private theorem bv64_signed_shift_off {num : BitVec 64}
-    (hlo : -0x10000000000000 < num.toInt) (hhi : num.toInt < 0x10000000000000) :
-    (num + 0x10000000000000#64).toNat < 0x20000000000000 ∧
-    ((num + 0x10000000000000#64).toNat : Int) - 0x10000000000000 = num.toInt := by
-  rw [BitVec.toInt_eq_toNat_cond] at hlo hhi ⊢; rw [BitVec.toNat_add]
-  change (num.toNat + 0x10000000000000) % 2 ^ 64 < 0x20000000000000 ∧
-    (((num.toNat + 0x10000000000000) % 2 ^ 64 : Nat) : Int) - 0x10000000000000 = _
-  by_cases h2 : 2 * num.toNat < 2 ^ 64 <;> simp only [h2, ↓reduceIte] at hlo hhi ⊢ <;> omega
-
-private theorem bv64_mul_toInt_exact {a b : BitVec 64}
-    (hlo : -(2 ^ 62 : Int) ≤ a.toInt * b.toInt) (hhi : a.toInt * b.toInt < 2 ^ 62) :
-    (a * b).toInt = a.toInt * b.toInt := by
-  rw [BitVec.toInt_mul]; exact Int.bmod_eq_of_le (by omega) (by omega)
-
-private theorem bv64_gt_neg28 {x : BitVec 64}
-    (h : BitVec.sle x (-268435456#64) = false) : -0x10000000 < x.toInt := by
-  rw [BitVec.sle_eq_decide, decide_eq_false_iff_not] at h
-  change ¬ x.toInt ≤ -268435456 at h; omega
-
-private theorem bv64_lt_pos28 {x : BitVec 64}
-    (h : BitVec.sle 268435456#64 x = false) : x.toInt < 0x10000000 := by
-  rw [BitVec.sle_eq_decide, decide_eq_false_iff_not] at h
-  change ¬ 268435456 ≤ x.toInt at h; omega
-
-private theorem wp_join_grp_l3 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {body : Tup Val ts → Expr Val Cont rs} {entry : Tup Cont [ts] → Expr Val Cont rs}
-    (P : Tup Val ts → Mem 64 → Prop)
-    (hbody : ∀ xs m', P xs m' → wp Γ Q X (body xs) m')
-    (hentry : ∀ J : Cont ts, (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [ts]) (fun _ => .cons body .nil) entry) m := by
-  dsimp only [wp]; intro ⟨J, ⟨⟩⟩ hc
-  exact hentry J fun xs m' hp => hc.1 xs m' (hbody xs m' hp)
-
 public theorem cpc_lin_mul_i64_wp (Γ : Env) :
     ∀ xs m Q X, cpcLinMulI64Spec xs m Q X →
       Func.wp Γ cpc_lin_mul_i64_body xs m Q X := by
@@ -144,7 +111,7 @@ public theorem cpc_lin_mul_i64_wp (Γ : Env) :
           have h1 : a.toInt = 1 := by rw [ha1]; decide
           exact ⟨hbLo, hbHi, by rw [h1, Int.one_mul]⟩
       · ftactic =>
-          refine wp_join_grp_l3 (fun xs m' => Jp xs m') (fun _ _ h => h) fun Jp1 _ => ?_
+          refine wp_join_grp (fun xs m' => Jp xs m') (fun _ _ h => h) fun Jp1 _ => ?_
           sym =>
             fsteps_nogrp
             · tactic =>
@@ -153,7 +120,7 @@ public theorem cpc_lin_mul_i64_wp (Γ : Env) :
                 have hneg := bv64_neg_toInt_exact (a := b) (by omega) (by omega)
                 exact ⟨by omega, by omega, by rw [hneg, hN]; omega⟩
             · ftactic =>
-                refine wp_join_grp_l3 (fun xs m' => Jp1 xs m') (fun _ _ h => h) fun Jp2 _ => ?_
+                refine wp_join_grp (fun xs m' => Jp1 xs m') (fun _ _ h => h) fun Jp2 _ => ?_
                 sym =>
                   fsteps_nogrp
                   · tactic =>
@@ -161,7 +128,7 @@ public theorem cpc_lin_mul_i64_wp (Γ : Env) :
                       have h1 : b.toInt = 1 := by rw [hb1]; decide
                       exact ⟨haLo, haHi, by rw [h1, Int.mul_one]⟩
                   · ftactic =>
-                      refine wp_join_grp_l3 (fun xs m' => Jp2 xs m') (fun _ _ h => h)
+                      refine wp_join_grp (fun xs m' => Jp2 xs m') (fun _ _ h => h)
                         fun _ _ => ?_
                       sym =>
                         fsteps_nogrp
@@ -193,19 +160,6 @@ public theorem cpc_lin_mul_i64_wp (Γ : Env) :
                             have hpHi := bv64_lt_pos52
                               (by assumption : BitVec.sle 4503599627370496#64 (a * b) = false)
                             exact ⟨hpLo, hpHi, hmul⟩
-
-private theorem wp_call_aux_rd32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
-    {aBase aOff : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} (baseByte : Nat) {R : Mem 64 → Prop}
-    (hm : (bytes base bs ⋆ R) m)
-    (hsub : aBase.val = base + BitVec.ofNat 64 baseByte)
-    (hfit : base.toNat + bs.length < 2 ^ 64)
-    (hbnd : baseByte + aOff.val.toNat + 4 ≤ bs.length)
-    (hk : wp Γ Q X (k (auxRd32 bs (baseByte + aOff.val.toNat), ())) m) :
-    wp Γ Q X (Expr.call (as := [i64, i64]) "cpc_aux_rd32" (aBase, aOff, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]
-  exact hAux32 _ m _ X ⟨base, bs, baseByte, R, hsub, hfit, hbnd, hm, hk⟩
 
 public theorem cpc_validate_vmap_wp (Γ : Env)
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
@@ -263,7 +217,7 @@ public theorem cpc_validate_vmap_wp (Γ : Env)
       dsimp only [Arg.val] at hvLtB; simpa [BitVec.ult] using hvLtB
     c0_hstraight
     have hoffEq := cpc_bv64_shl2_one_add (v := v) (by omega)
-    refine wp_call_aux_rd32 hAux32 (auxOff + vmapOff) hmCert hvmPtr hcertFit
+    refine wp_call_aux_rd32_at hAux32 (auxOff + vmapOff) hmCert hvmPtr hcertFit
       (by dsimp only [Arg.val]; rw [hoffEq]; omega) ?_
     c0_hstraight
     refine wp_load_state_u32 108 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_total_nodes ?_
@@ -983,7 +937,7 @@ public theorem cpc_justify_lfk_hyp_wp (Γ : Env)
             array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
             R_hyp ⋆ ScrPred ⋆ F,
           hdag, by fperm hm1, ?_⟩
-        refine wp_join_grp_l3 (ts := []) (fun _ mAfterH => MemInv mAfterH)
+        refine wp_join_grp (ts := []) (fun _ mAfterH => MemInv mAfterH)
           (fun _ mAfterH hmAfterH => ?_) (fun _ hJhint => ?_)
         · refine wp_loop_inv (ts := [i32]) (fun (k, ()) mk => k.toNat ≤ nr.a1.toNat ∧ MemInv mk)
             (fun (k, ()) _ => nr.a1.toNat - k.toNat)
@@ -1401,7 +1355,7 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
         show (1#64 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega)]
     c0_hstraight
-    refine wp_join_grp_l3 (ts := [i64])
+    refine wp_join_grp (ts := [i64])
       (fun (fmBv, ()) m1 => (fmBv = 0#64 ∨ fmBv = 1#64) ∧ ∃ ScrPred : Mem 64 → Prop,
         (fmBv = 0#64 → ScrPred = region fscr scrLen) ∧
         (fmBv ≠ 0#64 → ∃ htCap' remB' htWs,
@@ -1508,7 +1462,7 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
               region (fscr + BitVec.ofNat 64 (accOff + 8 * nvBv.toNat)) remB ⋆ R)) mlV :=
           by fperm hmV
         c0_hstraight
-        refine wp_call_aux_rd32 hAux32 vmapBase hmCertV hvmPtr hcertFit
+        refine wp_call_aux_rd32_at hAux32 vmapBase hmCertV hvmPtr hcertFit
           (by dsimp only [Arg.val]; rw [hoffEq]; omega) ?_
         have handLt : ∀ (x : BitVec 64), (x &&& (hcBv - (1 : Val i64))).toNat < htCap := by
           intro x; rw [htmBv, BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -1526,7 +1480,7 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
           (fun _ ⟨slot, pr, ⟨⟩⟩ mlP ⟨hmlP, hslLt, hprLe⟩ ihP => ?_)
         subst mlP; (try dsimp only [Blocks.get])
         refine wp_join_grp_mem (ts := []) (fun _ => True) (fun _ _ => ?_) (fun _ hJpe => ?_)
-        · refine wp_join_grp_l3 (ts := [])
+        · refine wp_join_grp (ts := [])
             (fun _ mI => ∃ htI : List (BitVec 32), htI.length = htCap ∧
               (array (t := i32) (fscr + 1056#64) htI ⋆ Fht) mI)
             (fun _ mI ⟨htI, hhtIL, hmI⟩ => by
@@ -1877,7 +1831,7 @@ public theorem cpc_check_ord_edges_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega)]
   unfold Func.wp cpc_check_ord_edges_body
   c0_hstraight
-  refine wp_call_aux_rd64 hAux64 (auxOff + ordOff) hmCert0 hordPtr hcertFit
+  refine wp_call_aux_rd64_at hAux64 (auxOff + ordOff) hmCert0 hordPtr hcertFit
     (by change auxOff + ordOff + 8 + 8 ≤ cert.length; omega) ?_
   c0_hstraight
   refine wp_load_state_u64 40 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_work_len ?_
@@ -1968,10 +1922,10 @@ public theorem cpc_check_ord_edges_wp (Γ : Env)
           array (t := i64) scratchPtr tmpWs ⋆ region (scratchPtr + 56#64) 8 ⋆
           ScrPred ⋆ F)) ml := by fperm [OrdEdgeMem] hmL
     c0_hstraight
-    refine wp_call_aux_rd64 hAux64 (auxOff + ordOff) hmCertL hordPtr hcertFit
+    refine wp_call_aux_rd64_at hAux64 (auxOff + ordOff) hmCertL hordPtr hcertFit
       (by dsimp only [Arg.val]; rw [hoffUv]; omega) ?_
     c0_hstraight
-    refine wp_call_aux_rd64 hAux64 (auxOff + ordOff) hmCertL hordPtr hcertFit
+    refine wp_call_aux_rd64_at hAux64 (auxOff + ordOff) hmCertL hordPtr hcertFit
       (by dsimp only [Arg.val]; rw [hoffEk]; omega) ?_
     c0_hstraight
     refine wp_jnz_split'

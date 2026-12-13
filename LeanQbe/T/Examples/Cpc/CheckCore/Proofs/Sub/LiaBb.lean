@@ -105,42 +105,6 @@ open scoped LeanQbe.T.FC CpcWpKit
 private theorem bb_bv64_mul_small {a b : BitVec 64} (h : a.toNat * b.toNat < 2 ^ 64) :
     (a * b).toNat = a.toNat * b.toNat := by
   rw [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega)]
-private theorem bb_bv64_shl3_toNat {x : BitVec 64} (hx : 8 * x.toNat < 2 ^ 64) :
-    (x <<< (3 : BitVec 64)).toNat = 8 * x.toNat := by
-  change (x <<< (3 : Nat)).toNat = 8 * x.toNat
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-private theorem bb_bv64_shl2_toNat {x : BitVec 64} (hx : 4 * x.toNat < 2 ^ 64) :
-    (x <<< (2 : BitVec 64)).toNat = 4 * x.toNat := by
-  change (x <<< (2 : Nat)).toNat = 4 * x.toNat
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-private theorem wp_call_aux_rd32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hAux : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseByte offN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 baseByte) (hoff : a1.val.toNat = offN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : baseByte + offN + 4 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m) (hk : wp Γ Q X (k (auxRd32 bs (baseByte + offN), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32" (a0, a1, ()) k) m :=
-  wp_call_aux_rd32_at hAux baseByte hm hsub hfit (by rw [hoff]; exact hlen) (by rw [hoff]; exact hk)
-private theorem wp_call_aux_rd64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hAux : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseByte offN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 baseByte) (hoff : a1.val.toNat = offN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : baseByte + offN + 8 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m) (hk : wp Γ Q X (k (auxRd64 bs (baseByte + offN), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd64" (a0, a1, ()) k) m :=
-  wp_call_aux_rd64_at hAux baseByte hm hsub hfit (by rw [hoff]; exact hlen) (by rw [hoff]; exact hk)
-private theorem wp_call_rd_u32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRd : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
-    {a0 a1 : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont rs}
-    {base : BitVec 64} {bs : List UInt8} {baseWord wN : Nat} {R : Mem 64 → Prop}
-    (hsub : a0.val = base + BitVec.ofNat 64 (4 * baseWord)) (hoff : a1.val.toNat = wN)
-    (hfit : base.toNat + bs.length < 2 ^ 64) (hlen : 4 * (baseWord + wN) + 4 ≤ bs.length)
-    (hm : (bytes base bs ⋆ R) m)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32AtBytes bs (baseWord + wN)), ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32" (a0, a1, ()) k) m :=
-  wp_call_rd_u32_at hRd baseWord hm hsub hfit (by rw [hoff]; exact hlen) (by rw [hoff]; exact hk)
 private theorem wp_call_rd_u64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hRd : Γ.Has "cpc_rd_u64" cpcRdU64Spec)
     {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -154,20 +118,6 @@ private theorem wp_call_rd_u64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
 
 /-! ## 3. `cpc_match_bb_path_bound_wp` (`11`) -/
 
-private theorem bv64_toInt_gt_neg53 {x : BitVec 64}
-    (h : BitVec.sle x (-9007199254740992#64) = false) : -0x20000000000000 < x.toInt := by
-  have hlt := BitVec.sle_iff_toInt_le (x := x) (y := -9007199254740992#64)
-  rw [show (-9007199254740992#64).toInt = -9007199254740992 by decide] at hlt
-  exact Classical.byContradiction fun hle => absurd (hlt.mpr (by omega)) (by rw [h]; decide)
-private theorem bv64_toInt_lt_pos53 {x : BitVec 64}
-    (h : BitVec.sle 9007199254740992#64 x = false) : x.toInt < 0x20000000000000 := by
-  have hlt := BitVec.sle_iff_toInt_le (x := 9007199254740992#64) (y := x)
-  rw [show (9007199254740992#64).toInt = 9007199254740992 by decide] at hlt
-  exact Classical.byContradiction fun hle => absurd (hlt.mpr (by omega)) (by rw [h]; decide)
-private theorem bv64_neg_toInt_of_small {x : BitVec 64}
-    (hlo : -0x20000000000000 < x.toInt) (hhi : x.toInt < 0x20000000000000) :
-    (-x).toInt = -(x.toInt) := by
-  rw [BitVec.toInt_neg]; exact Int.bmod_eq_of_le_mul_two (by omega) (by omega)
 private theorem decodeOneLfkHyp_ge8 {hypBs : List UInt8} {h : Linarith.LinHyp}
     (hdec : decodeOneLfkHyp? hypBs = some h) : 8 ≤ hypBs.length := by
   unfold decodeOneLfkHyp? at hdec; by_cases hlt : hypBs.length < 8
@@ -243,7 +193,7 @@ private theorem bb_path_match_close {cert : List UInt8} {pathWs : List (BitVec 6
     refine ⟨by rw [hvc]; rfl, ?_⟩
     rw [hpath]; apply List.mem_map.mpr; refine ⟨d, List.mem_range.mpr hdLt, ?_⟩
     have hneg : -(cstC.toInt) = (pathWs.getD (3 * d + 1) 0#64).toInt := by
-      rw [hcc, bv64_neg_toInt_of_small hpkLo hpkHi]; omega
+      rw [hcc, bv64_neg_toInt_exact (by omega) (by omega)]; omega
     rw [hpv, hd0, ← hneg]; rfl
   · right
     refine ⟨by rw [hvc]; rfl, ?_⟩
@@ -281,7 +231,7 @@ private theorem cpc_match_bb_path_bound_cap_wp (Γ : Env)
   obtain ⟨Rcert, hmCert⟩ : ∃ Rcert, (bytes certPtr cert ⋆ Rcert) m := ⟨_, by framecalc using hm⟩
   have h8 : 8 ≤ hypBs.length := decodeOneLfkHyp_ge8 hdec
   unfold Func.wp cpc_match_bb_path_bound_body
-  srefine wp_call_aux_rd64 hAuxRd64 hhypPtr (offN := 0) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 0) rfl hcertFit (by omega) hmCert ?_
   rw [Nat.add_zero]; generalize hhhDef : auxRd64 cert hypOff = hhdrBv
   guard_ret0 herr0 hkindB; guard_ret0 herr0 hntB
   have hkind0 : (auxRd64 cert hypOff).toNat % 256 = 0 := by
@@ -293,10 +243,10 @@ private theorem cpc_match_bb_path_bound_cap_wp (Γ : Env)
     change (hhdrBv >>> (8 : Nat)).toNat = 2 at h1
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hhhDef] at h1; exact h1
   rcases decodeOneLfkHyp_le2 hhypSlice hdec hkind0 hnt2 with ⟨h40, hhEq⟩
-  srefine wp_call_aux_rd64 hAuxRd64 hhypPtr (offN := 8) rfl hcertFit (by omega) hmCert ?_
-  srefine wp_call_aux_rd64 hAuxRd64 hhypPtr (offN := 16) rfl hcertFit (by omega) hmCert ?_
-  srefine wp_call_aux_rd64 hAuxRd64 hhypPtr (offN := 24) rfl hcertFit (by omega) hmCert ?_
-  srefine wp_call_aux_rd64 hAuxRd64 hhypPtr (offN := 32) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 8) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 16) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 24) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 32) rfl hcertFit (by omega) hmCert ?_
   generalize hv0Def : auxRd64 cert (hypOff + 8) = v0Bv at hhEq ⊢
   generalize hc0Def : auxRd64 cert (hypOff + 16) = c0Bv at hhEq ⊢
   generalize hv1Def : auxRd64 cert (hypOff + 24) = v1Bv at hhEq ⊢
@@ -311,8 +261,8 @@ private theorem cpc_match_bb_path_bound_cap_wp (Γ : Env)
     have hvo : (((1 : Val i64) + varIdx) <<< (2 : Val i64)).toNat = 4 * (1 + varIdx.toNat) := by
       have ha : ((1 : Val i64) + varIdx).toNat = 1 + varIdx.toNat := by
         rw [cpc_bv64_add_small (by decide) (by omega)]; rfl
-      rw [bb_bv64_shl2_toNat (by rw [ha]; omega), ha]
-    srefine wp_call_aux_rd32 hAuxRd32 hvmapPtr hvo hcertFit (by omega) hmCert ?_
+      rw [cpc_bv64_shl2_toNat (by rw [ha]; omega), ha]
+    srefine wp_call_aux_rd32_off hAuxRd32 hvmapPtr hvo hcertFit (by omega) hmCert ?_
     generalize hvtDef : auxRd32 cert (vmapOff + 4 * (1 + varIdx.toNat)) = varTidBv
     c0_hstraight; refine wp_loop_inv_same (ts := [i64])
       (fun (dBv, ()) => dBv.toNat ≤ depthBv.toNat) (fun (dBv, ()) => depthBv.toNat - dBv.toNat)
@@ -326,8 +276,8 @@ private theorem cpc_match_bb_path_bound_cap_wp (Γ : Env)
       fsteps_nogrp
       all_goals ftactic => try exact herr0
       ftactic =>
-        have hpkLo := bv64_toInt_gt_neg53 (by assumption)
-        have hpkHi := bv64_toInt_lt_pos53 (by assumption)
+        have hpkLo := bv64_gt_neg53 (by assumption)
+        have hpkHi := bv64_lt_pos53 (by assumption)
         rw [pathWs_getElem_eq_getD (by omega) hd31'] at hpkLo hpkHi
         refine wp_join0_same True (fun _ _ => ?_) (fun _ hJnext => ?_)
       · ftactic =>
@@ -762,7 +712,7 @@ private theorem wp_bb_rd_node32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
     (hoffLe : offN ≤ 16) (hm : (bytes certPtr cert ⋆ R) m)
     (hk : wp Γ Q X (k (auxRd32 cert (nodeOff + offN), ())) m) :
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32" (a0, a1, ()) k) m :=
-  wp_call_aux_rd32 hAux hnodePtr hoff hfit (by omega) hm hk
+  wp_call_aux_rd32_off hAux hnodePtr hoff hfit (by omega) hm hk
 
 private theorem wp_bb_rd_lp64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hAux : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
@@ -774,7 +724,7 @@ private theorem wp_bb_rd_lp64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (hoffLe : offN + 8 ≤ lpLen) (hm : (bytes certPtr cert ⋆ R) m)
     (hk : wp Γ Q X (k (auxRd64 cert (auxOff + lpOff + offN), ())) m) :
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd64" (a0, a1, ()) k) m :=
-  wp_call_aux_rd64 hAux hlpPtr hoff hfit (by omega) hm hk
+  wp_call_aux_rd64_off hAux hlpPtr hoff hfit (by omega) hm hk
 
 public theorem cpc_check_bb_leaf_wp (Γ : Env)
     (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
@@ -921,7 +871,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
       certPtr + BitVec.ofNat 64 (auxOff + vmapOffBv.toNat) := by
     conv => lhs; rw [cpc_bv64_eq_ofNat_toNat vmapOffBv]
     exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
-  srefine wp_call_aux_rd32 hAuxRd32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert ?_
+  srefine wp_call_aux_rd32_off hAuxRd32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert ?_
   guard_ret0 herr0M _has0B; obtain ⟨Rvmap, hmVmap⟩ := sep_leaf_vmap hm
   sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hVmap; refine ⟨wfMode, in0Ptr, in0Len,
     certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms, allNodes, ws.state,
@@ -1016,7 +966,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
       rwa [hplenWN] at h1
     obtain ⟨RcertL, hmCertL⟩ := sep_leaf_cert hmL
     have hp8 : (posW <<< (3 : BitVec 64)).toNat = 8 * posW.toNat :=
-      bb_bv64_shl3_toNat (by omega)
+      cpc_bv64_shl3_toNat (by omega)
     srefine wp_bb_rd_lp64 hAuxRd64 hlpPtrEq hp8 hcertFit hlpEndCert (by omega) hmCertL ?_
     generalize hhhDef : auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat) = hhdrBv
     guard_ret0 herr0L hkindB; guard_ret0 herr0L hnt24B
@@ -1449,19 +1399,6 @@ private theorem bb_kval_props {in0 cert : List UInt8} {p : Prob} {c : Cert}
   change (kval + 1#64).toInt = _
   rw [BitVec.toInt_add, show (1#64 : BitVec 64).toInt = 1 from rfl, hkeq]
   exact Int.bmod_eq_of_le_mul_two (by omega) (by omega)
-private theorem bv64_align8_add_shl2_bb {off : Nat} (n : BitVec 32) (hoff : off < 2 ^ 44) :
-    ((BitVec.ofNat 64 off + (BitVec.setWidth 64 n <<< (2 : BitVec 64))) + (7 : BitVec 64)) &&&
-      ~~~(7 : BitVec 64) = BitVec.ofNat 64 (Wire.align8 (off + 4 * n.toNat)) := by
-  have hn := n.isLt
-  have hsh : BitVec.setWidth 64 n <<< (2 : BitVec 64) = BitVec.ofNat 64 (4 * n.toNat) :=
-    bv32_sw64_shl2_eq n
-  rw [hsh]
-  have hsum : (BitVec.ofNat 64 off + BitVec.ofNat 64 (4 * n.toNat)).toNat = off + 4 * n.toNat := by
-    rw [BitVec.toNat_add, bv64_ofNat_toNat_of_lt (by omega),
-      bv64_ofNat_toNat_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hnot7 : (~~~(7 : BitVec 64)) = 0xFFFFFFFFFFFFFFF8#64 := by decide
-  change ((BitVec.ofNat 64 off + BitVec.ofNat 64 (4 * n.toNat)) + 7#64) &&& ~~~(7 : BitVec 64) = _
-  rw [hnot7, bv64_align8_eq (by rw [hsum]; omega), hsum]
 private theorem bb_lit_bases_eq {in0 cert : List UInt8}
     (hpf : RawProbFramed in0) (hcf : RawCertFramed cert) :
     let ph := probHdrAt in0; let ch := certHdrAt cert
@@ -1495,9 +1432,9 @@ private theorem bb_lit_bases_eq {in0 cert : List UInt8}
     have : (certHdrAt cert).toWire.nSortsX.toNat < 2 ^ 32 := (certHdrAt cert).n_sorts_x.isLt
     have : (certHdrAt cert).toWire.nSymsX.toNat < 2 ^ 32 := (certHdrAt cert).n_syms_x.isLt
     have : (certHdrAt cert).toWire.nNodesX.toNat < 2 ^ 32 := (certHdrAt cert).n_nodes_x.isLt; omega
-  rw [h1, h2, bv64_align8_add_shl2_bb _ (by omega), bv64_align8_add_shl2_bb _ (by omega),
-    hpb.2.2.2.2.2.2.1, hcb.2.2.2.2.2.2.1]
-  exact ⟨rfl, rfl⟩
+  rw [h1, h2]
+  exact ⟨hpb.2.2.2.2.2.2.1 ▸ cpc_bv64_align8_add_shl2 _ (by omega),
+    hcb.2.2.2.2.2.2.1 ▸ cpc_bv64_align8_add_shl2 _ (by omega)⟩
 private abbrev BbDfsLoopMem (in0Ptr certPtr workPtr baseW : BitVec 64)
     (in0 cert stBs : List UInt8) (factOff remScr : Nat) (factWs : List (BitVec 32))
     (Fbb : Mem 64 → Prop) (di ds pw : List (BitVec 64)) (ml : Mem 64) : Prop :=
@@ -1919,7 +1856,7 @@ private theorem wp_bb_rd_tree32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
     (hoffLe : offN ≤ 20) (hm : (bytes certPtr cert ⋆ R) m)
     (hk : wp Γ Q X (k (auxRd32 cert (auxOff + treeOff + 24 * idx + offN), ())) m) :
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32" (a0, a1, ()) k) m :=
-  wp_call_aux_rd32 hAux hptr hoff hfit (by omega) hm hk
+  wp_call_aux_rd32_off hAux hptr hoff hfit (by omega) hm hk
 
 private theorem bb_pw_lt {pw : List (BitVec 64)} {d r : Nat}
     (hpw : pw.length = 96) (hd : d < 32) (hr : r ≤ 2) : 3 * d + r < pw.length := by omega
@@ -1984,11 +1921,11 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
         4 + s.header.nPrem.toNat + j := fun j jv hjv _ => by
     have : s.header.nPrem.toBitVec.toNat < 2 ^ 32 := s.header.nPrem.toBitVec.isLt
     rw [BitVec.toNat_add, haidx0, hjv, Nat.mod_eq_of_lt (by omega)]
-  srefine wp_call_rd_u32 hRd32 hstepPtrW haidx0 hcertFit
+  srefine wp_call_rd_u32_off hRd32 hstepPtrW haidx0 hcertFit
     (bb_step_arg_fit 0 (by decide) hnaEq3 hnextLe) hmCert ?_
-  srefine wp_call_rd_u32 hRd32 hstepPtrW (haidxK 1 _ rfl (by decide)) hcertFit
+  srefine wp_call_rd_u32_off hRd32 hstepPtrW (haidxK 1 _ rfl (by decide)) hcertFit
     (bb_step_arg_fit 1 (by decide) hnaEq3 hnextLe) hmCert ?_
-  srefine wp_call_rd_u32 hRd32 hstepPtrW (haidxK 2 _ rfl (by decide)) hcertFit
+  srefine wp_call_rd_u32_off hRd32 hstepPtrW (haidxK 2 _ rfl (by decide)) hcertFit
     (bb_step_arg_fit 2 (by decide) hnaEq3 hnextLe) hmCert ?_
   let baseArgW := stepOff / 4 + pos + 4 + s.header.nPrem.toNat
   generalize htoDef : u32AtBytes cert (stepOff / 4 + pos + (4 + s.header.nPrem.toNat)) = treeOffN
@@ -2011,7 +1948,7 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
       dsimp only [auxOff, auxBytes] at hauxFit htoLe htreeLen ⊢; omega
     have hi24 : (iBv * (24 : BitVec 64)).toNat = 24 * iBv.toNat := by
       rw [bb_bv64_mul_small (by change iBv.toNat * 24 < _; omega)]; change iBv.toNat * 24 = _; omega
-    srefine wp_call_aux_rd32 hAuxRd32 htreePtrEq hi24 hcertFit
+    srefine wp_call_aux_rd32_off hAuxRd32 htreePtrEq hi24 hcertFit
       (Nat.le_trans (by omega) htreeEndCert) hmCert ?_
     guard_ret0 herr0M _htgLe1B; c0_hfast_nogrp_nobound
     have hi1 : (iBv + 1#64).toNat = iBv.toNat + 1 :=

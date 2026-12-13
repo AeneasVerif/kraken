@@ -196,7 +196,8 @@ local macro "step_lin_accum_norm_op" aS:ident "," ml:ident "," d:ident "," in0:i
       refine wp_fwd_P1 (fun o m' => m' = $ml ∧ NormOpOk $d $in0 $cert $aS ($tid).toNat $nr o)
         (fun x _ ⟨hm', hx⟩ => hm' ▸ $hJnorm (x, ()) hx) fun _ hJsp => ?_
       have hnp := $hnodePack ($tid).toNat (by rw [$haNodesSz:ident]; exact $htL)
-      refine wp_spack $hSpack (by dsimp only [Arg.val]; rwa [$hstIn0:ident, $hstCert:ident])
+      refine wp_call_node_spack $hSpack
+        (by dsimp only [Arg.val]; rwa [$hstIn0:ident, $hstCert:ident])
         (by dsimp only [Arg.val]; rw [$hstIn0:ident, $hstCert:ident]; exact $hmDL)
         (by dsimp only [Arg.val]; rw [$hnbEq:ident]; exact $htL)
         (by dsimp only [Arg.val]; exact hnp.1) ?_
@@ -268,7 +269,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   c0_hstraight; refine wp_load_state_u64 40 hmSt (congrArg (_ + ·) rfl) (by decide)
     st.slice_work_len ?_; c0_hstraight
-  refine wp_join_grp_mem_l1 (fun (accB, htMB, ()) => accB = pS ∧ htMB = htMask)
+  refine wp_join_grp_mem (fun (accB, htMB, ()) => accB = pS ∧ htMB = htMask)
     (fun ⟨accB, htMB, ⟨⟩⟩ ⟨haccEq, hhtMEq⟩ => ?_) (fun _ hJfm => ?_)
   · subst accB; subst htMB; c0_hstraight
     refine wp_jnz_split' (fun _ => hret0_init) (fun _ => ?_)
@@ -310,8 +311,8 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
       budget.toNat) (fun Jw hJw => ?_) (fun _ ⟨sp, budget, ⟨⟩⟩ ml hState ih => ?_)
     · c0_hstraight; exact hJw _ m2 (lstate_init hcapGe4 ha0L hs0L hmSt2 ha0B ⟨hrootLt, hrootSort⟩)
     · try dsimp only [Blocks.get]
-      refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) (fun _ hJexit => ?_)
-      · refine wp_join_grp_mem_l1 (fun (retV, ()) => retV = if sp = 0#64 then 1#64 else 0#64)
+      refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) (fun _ hJexit => ?_)
+      · refine wp_join_grp_mem (fun (retV, ()) => retV = if sp = 0#64 then 1#64 else 0#64)
           (fun ⟨retV, ⟨⟩⟩ hretEq => by
             c0_hfast_nobound; subst hretEq; exact lstate_exit hsBF hState hQ)
           (fun _ hJr => ?_)
@@ -348,12 +349,12 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
         have htS : LSort d aS tid.toNat := by rwa [htid32]
         have hstkK1 : LStk d sW aS sp1.toNat := fun i hi => hstkK i (by omega)
         have hpop := lpop_of_cons (by omega) htid32 hcons; c0_hstraight
-        refine wp_join_grp_l1 (ts := [i32])
+        refine wp_join_grp (ts := [i32])
           (fun (mv, ()) mlV => (mv = 0#32 ∧ ml = mlV) ∨
             (mv = 1#32 ∧ LState d p0 pC pW pS in0 cert st vmT rT.toNat scale.toInt nVars aS rB
               aW0 fMode F sp1.toNat mlV))
           (fun ⟨mv, ⟨⟩⟩ mlV hmvCase => ?_) (fun _ hJm => ?_)
-        · refine wp_join_grp_l1 (fun (sp', ()) m' => LState d p0 pC pW pS in0 cert st vmT rT.toNat
+        · refine wp_join_grp (fun (sp', ()) m' => LState d p0 pC pW pS in0 cert st vmT rT.toNat
             scale.toInt nVars aS rB aW0 fMode F sp'.toNat m') (fun ⟨sp', ⟨⟩⟩ m' hS =>
             ih (sp', budget1, ()) m' (by dsimp only; rw [hbud1]; omega) hS) fun _ hJc => ?_
           c0_hstraight; refine wp_jnz_split' (fun hmv0B => ?_) (fun hmvNeB => ?_)
@@ -385,31 +386,31 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
             · obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htL
               have hbNr := nodeRec_bounds_of_rawDagCtx hctx htL hnr
               have htNr := dag_arith_typ hctx htL hnr; have hfNr := raw_opar_nat hctx htL hnr
-              have hnegSc : (-sc).toInt = -sc.toInt := neg_i64_exact (by omega) (by omega)
+              have hnegSc : (-sc).toInt = -sc.toInt := bv64_neg_toInt_exact (by omega) (by omega)
               have hsp1_1 : ((sp - 1) + (1 : Val i64)).toNat = sp1.toNat + 1 := by
                 change (sp1 + 1#64).toNat = _; wnf_omega
               have hsp1_2 : ((sp - 1) + (2 : Val i64)).toNat = sp1.toNat + 2 := by
                 change (sp1 + 2#64).toNat = _; wnf_omega
-              refine wp_naddr hAddr hdag hmDL hstIn0 hstCert
+              refine wp_call_node_addr hAddr hdag hmDL hstIn0 hstCert
                 (by dsimp only [Arg.val]; rw [hnbEq]; exact htL) ?_
-              refine wp_load_nr_op_ar_l1 hdag hmDL (nid := tid.toNat) (by rw [hnbEq]; exact htL)
+              refine wp_load_nr_op_ar hdag hmDL (nid := tid.toNat) (by rw [hnbEq]; exact htL)
                 (congrArg (_ + ·) rfl) ?_
               c0_hstraight
-              refine wp_load_nr_op_ar_l1 hdag hmDL (nid := tid.toNat) (by rw [hnbEq]; exact htL)
+              refine wp_load_nr_op_ar hdag hmDL (nid := tid.toNat) (by rw [hnbEq]; exact htL)
                 (congrArg (_ + ·) rfl) ?_
               c0_hstraight; refine wp_fwd_P1 _ hJc1 fun _ hJs => ?_
-              refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) fun _ hJtrF => ?_
-              · refine wp_join_grp_mem_l1
+              refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) fun _ hJtrF => ?_
+              · refine wp_join_grp_mem
                   (fun (normOp, ()) => NormOpOk d in0 cert aS tid.toNat nr normOp)
                   (fun ⟨normOp, ⟨⟩⟩ hnorm => ?_) (fun _ hJnorm => ?_)
                 · refine wp_fwd_P1 _ hJs fun _ hJs1 => ?_
-                  refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) fun _ hJe1 => ?_
+                  refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) fun _ hJe1 => ?_
                   · refine wp_fwd_P1 _ hJs1 fun _ hJs2 => ?_
-                    refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) fun _ hJe2 => ?_
+                    refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) fun _ hJe2 => ?_
                     · refine wp_fwd_P1 _ hJs2 fun _ hJs3 => ?_
-                      refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) fun _ hJe3 => ?_
+                      refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) fun _ hJe3 => ?_
                       · refine wp_fwd_P1 _ hJs3 fun _ hJs4 => ?_
-                        refine wp_join_grp_mem_l1 (fun _ => True) (fun _ _ => ?_) fun _ hJe4 => ?_
+                        refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) fun _ hJe4 => ?_
                         · c0_hstraight; refine wp_jnz_split' (fun har2B => ?_) (fun _ => hret0_L)
                           c0_hstraight; refine wp_jnz_split' (fun hopMB => ?_) (fun _ => hret0_L)
                           c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hspLtB => ?_)
@@ -425,12 +426,12 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                             · rcases hopMul with ⟨_, ho⟩ | ⟨_, _, ho⟩ <;>
                                 rw [ho] at hbad <;> exact absurd hbad (by decide)
                             · exact ⟨Nat.lt_trans h0 htL, Nat.lt_trans h1 htL⟩
-                          refine wp_load_nr_a0_l1 hdag hmDL (nid := tid.toNat)
+                          refine wp_load_nr_a0 hdag hmDL (nid := tid.toNat)
                             (by rw [hnbEq]; exact htL) rfl ?_
                           refine wp_scale_const hScaleC hctx hmDL hstIn0 hstCert
                             (by dsimp only [Arg.val]; rw [hfNr.1]; exact hchLt.1)
                             (by dsimp only [Arg.val]; exact hasLe) fun n0 hn0Ok => ?_
-                          c0_hstraight; refine wp_join_grp_mem_l1
+                          c0_hstraight; refine wp_join_grp_mem
                             (fun (nenc, child, ()) => ∃ isC1 : Bool,
                               (nenc >>> 1).toNat < 0x20000000000000 ∧
                               child = (if isC1 then (rawNodeRec in0 cert tid.toNat).a0 else
@@ -461,14 +462,14 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                           · c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun _ => ?_)
                             · rcases hn0Ok (of_decide_eq_true hn0B) with ⟨_, _, hn0Sh, hn0V⟩
                               c0_hstraight
-                              refine wp_load_nr_a1_l1 hdag hmDL (nid := tid.toNat)
+                              refine wp_load_nr_a1 hdag hmDL (nid := tid.toNat)
                                 (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                               c0_hstraight
                               dsimp only [Arg.val] at hn0V
                               rw [hfNr.1, UInt32.toNat_toBitVec] at hn0V
                               exact hJm _ ⟨false, hn0Sh, rfl, hn0V⟩
                             · c0_hstraight
-                              refine wp_load_nr_a1_l1 hdag hmDL (nid := tid.toNat)
+                              refine wp_load_nr_a1 hdag hmDL (nid := tid.toNat)
                                 (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                               refine wp_scale_const hScaleC hctx hmDL hstIn0 hstCert
                                 (by dsimp only [Arg.val]; rw [hfNr.2.1]; exact hchLt.2)
@@ -476,7 +477,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                               c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hn1B => ?_)
                               rcases hn1Ok (and1_ne0 (of_decide_eq_false hn1B)) with ⟨_, _, hn1Sh,
                                 hn1V⟩
-                              refine wp_load_nr_a0_l1 hdag hmDL (nid := tid.toNat)
+                              refine wp_load_nr_a0 hdag hmDL (nid := tid.toNat)
                                 (by rw [hnbEq]; exact htL) rfl ?_
                               c0_hstraight
                               dsimp only [Arg.val] at hn1V
@@ -500,7 +501,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                           refine wp_st_u64 sB (2 * sp1.toNat + 1) (by rw [List.length_set]; omega)
                             hmS1 haddr1 fun mS2 hmS2 => ?_
                           dsimp only [Arg.val] at hmS2; c0_hstraight
-                          refine wp_load_nr_a1_l1 hdag (by framecalc using hmS2) (nid := tid.toNat)
+                          refine wp_load_nr_a1 hdag (by framecalc using hmS2) (nid := tid.toNat)
                             (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                           c0_hstraight; refine wp_st_u64 sB (2 * (sp1.toNat + 1))
                             (by simp only [List.length_set]; omega) hmS2
@@ -520,7 +521,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                         refine wp_jnz_split' (fun har3B => ?_) (fun _ => hJe3 () trivial)
                         c0_hstraight
                         refine wp_jnz_split' (fun hopPB => ?_) (fun _ => hJe3 () trivial)
-                        c0_hstraight; refine wp_load_nr_a1_l1 hdag hmDL (nid := tid.toNat)
+                        c0_hstraight; refine wp_load_nr_a1 hdag hmDL (nid := tid.toNat)
                           (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                         c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hspPB => ?_)
                         have harP : nr.ar = .pooled := (arity_of_op_ar hfNr.2.2.2 har3B
@@ -567,7 +568,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                       refine wp_st_u64 sB (2 * sp1.toNat + 1) (by rw [List.length_set]; omega) hmA1
                         haddr1 fun mA2 hmA2 => ?_
                       dsimp only [Arg.val] at hmA2; c0_hstraight
-                      refine wp_load_nr_a1_l1 hdag (by framecalc using hmA2) (nid := tid.toNat)
+                      refine wp_load_nr_a1 hdag (by framecalc using hmA2) (nid := tid.toNat)
                         (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                       c0_hstraight; refine wp_st_u64 sB (2 * (sp1.toNat + 1))
                         (by simp only [List.length_set]; omega) hmA2
@@ -976,7 +977,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
     (by dsimp only [Arg.val]; simp) ?_
   c0_hstraight
   refine wp_load_acc64 fscr 1 (by simp [hdr0]) hmFh0 (by dsimp only [Arg.val]; rfl) ?_
-  refine wp_join_grp_m2 (ts := [i64])
+  refine wp_join_grp (ts := [i64])
     (fun (ok1, ()) m1 => (ok1 = 0#64 ∨ ok1 = 1#64) ∧ ∃ acc1 : List (BitVec 64),
       acc1.length = nvBv.toNat ∧ (array (t := i64) accB acc1 ⋆ Frest) m1 ∧
       acc1.getD 0 0#64 = 0#64 ∧
@@ -984,7 +985,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
       (ok1 = 1#64 → okIn = 1#64 ∧ accIn.getD 0 0#64 = 0#64))
     (fun ⟨ok1, ⟨⟩⟩ m1 ⟨hok1_01, acc1, ha1L, hm1, hz1_0, hrest1, hok1⟩ => ?_)
     (fun _ hJ0 => ?_)
-  · refine wp_join_grp_m2 (ts := [i64])
+  · refine wp_join_grp (ts := [i64])
       (fun (ok2, ()) m2 => (ok2 = 0#64 ∨ ok2 = 1#64) ∧ ∃ acc2 : List (BitVec 64),
         acc2.length = nvBv.toNat ∧ (array (t := i64) accB acc2 ⋆ Frest) m2 ∧
         (∀ v < nvBv.toNat, acc2.getD v 0#64 = 0#64) ∧
@@ -1059,7 +1060,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
             exact Nat.mod_eq_of_lt (Nat.lt_trans (dirty.getD di.toNat 0#32).isLt (by decide))
           have hdi1 : (di + (1 : Val i64)).toNat = di.toNat + 1 :=
             cpc_bv64_succ_toNat (by omega)
-          refine wp_join_grp_m2 (ts := [i64])
+          refine wp_join_grp (ts := [i64])
             (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
               accN.length = nvBv.toNat ∧ (array (t := i64) accB accN ⋆ Frest) mN ∧
               accN.getD 0 0#64 = 0#64 ∧
@@ -1154,7 +1155,7 @@ private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost
         refine wp_jnz_split' (fun hvLtB => ?_) (fun hvGeB => ?_)
         · have hvLt : v.toNat < nvBv.toNat := cpc_arg_ult_true hvLtB
           have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
-          refine wp_join_grp_m2 (ts := [i64])
+          refine wp_join_grp (ts := [i64])
             (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
               accN.length = nvBv.toNat ∧ (array (t := i64) accB accN ⋆ Frest) mN ∧
               (∀ i < v.toNat + 1, accN.getD i 0#64 = 0#64) ∧
@@ -1406,7 +1407,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
           rw [List.getElem?_eq_getElem hjLt, List.getElem?_map, List.getElem?_range hjLt] at hget
           have h1 := Option.some.inj hget
           dsimp only [tvBv, tcBv]; rw [hoff1, hoff2]; exact h1
-        refine wp_join_grp_m2 (ts := [i64])
+        refine wp_join_grp (ts := [i64])
           (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
             accN.length = nvBv.toNat ∧
             (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accN ⋆
@@ -1447,7 +1448,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         refine wp_load_acc64 accB tvBv.toNat (by omega) hmJA
           (by dsimp only [Arg.val]; rw [cpc_bv64_mul8_eq_ofNat htvFit]) ?_
         c0_hstraight
-        refine wp_join_grp_m2 (ts := [i64])
+        refine wp_join_grp (ts := [i64])
           (fun (okN, ()) mN => (okN = 0#64 ∨ okN = 1#64) ∧ ∃ accN : List (BitVec 64),
             accN.length = nvBv.toNat ∧
             (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accN ⋆
@@ -1488,7 +1489,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
           · by_cases hie : i = tvBv.toNat
             · subst hie; rw [gd_eq_m2 _ _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
             · rw [gd_ne_m2 _ _ _ _ _ (Ne.symm hie)]; exact haccJB i hi
-        refine wp_join_grp_m2 (ts := [])
+        refine wp_join_grp (ts := [])
           (fun _ mlJ2 => (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accJ1 ⋆
             MatchFastF fMode accJ1 F_rest) mlJ2)
           (fun _ mlJ2 hmJ2 => by
@@ -1520,7 +1521,7 @@ private theorem wp_match_lfk_hyp_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             refine wp_load_acc64 fscr 0 (by simp [hdr0]) hmFh0
               (by dsimp only [Arg.val]; simp) ?_
             have hndNat : (BitVec.ofNat 64 nd).toNat = nd := cpc_bv64_ofNat_lt (by omega)
-            refine wp_join_grp_m2 (ts := [])
+            refine wp_join_grp (ts := [])
               (fun _ mlJ2 => (bytes pC cert ⋆ R_hyp ⋆ array (t := i64) accB accJ1 ⋆
                 MatchFastF (some (fscr, htCap, htWs)) accJ1 F_rest) mlJ2)
               (fun _ mlJ2 hmJ2 => by c0_hfast_nogrp_nobound; exact hJd () mlJ2 hmJ2)
@@ -2013,14 +2014,14 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
             refine wp_join_grp_mem (ts := [i64]) (fun (abBv, ()) => abBv = accB)
               (fun ⟨abBv, ⟨⟩⟩ habEq => ?_) (fun _ hJab => ?_)
             · subst abBv
-              refine wp_join_grp_m2 (ts := [i64])
+              refine wp_join_grp (ts := [i64])
                 (fun (scaleBv, ()) mS => 1 ≤ scaleBv.toNat ∧ scaleBv.toNat < 0x04000000 ∧
                   (isIntAtom = true → scaleBv = 1#64) ∧ (arithSort = 0 → scaleBv = 1#64) ∧
                   (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆ R_hyp ⋆
                     region lcmScr lcmLen ⋆ F_lcm) mS)
                 (fun ⟨scaleBv, ⟨⟩⟩ mS ⟨hsc1, hscHi, hscInt, hscAs0, hmS⟩ => ?_)
                 (fun _ hJsc => ?_)
-              · refine wp_join_grp_m2 (ts := [])
+              · refine wp_join_grp (ts := [])
                   (fun _ mlZ => ∃ accZ : List (BitVec 64), accZ.length = nVars ∧
                     MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars remB accZ
                       R_hyp fMode F mlZ ∧ ∀ i < nVars, accZ.getD i 0#64 = 0#64)
@@ -2028,7 +2029,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                 · let acc1 := if tightBv = 1#32 then accZ.set 0 1#64 else accZ
                   rcases match_init_tight_eval (d := d) (vmapTids := vmapTids)
                     (arithSort := arithSort) hnvPos haZL hzZ ht01 with ⟨ha1L, hacc1B, hacc1Ev⟩
-                  refine wp_join_grp_m2 (ts := [])
+                  refine wp_join_grp (ts := [])
                     (fun _ m1 => MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars
                       remB acc1 R_hyp fMode F m1) (fun _ m1 hm1 => ?_) (fun _ hJt1 => ?_)
                   · c0_hstraight
@@ -2074,7 +2075,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                       ((negAndSort >>> (32 : Nat)) |||
                         (((negAndSort >>> (1 : Nat)) &&& 1#64) <<< (32 : Nat))) |||
                         (fmBv <<< (33 : Nat))
-                    refine wp_join_grp_m2 (ts := [i64])
+                    refine wp_join_grp (ts := [i64])
                       (fun (ok1, ()) m2 => (ok1 = 0#64 ∨ ok1 = 1#64) ∧ ∃ acc2 : List (BitVec 64),
                         acc2.length = nVars ∧
                         MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars remB acc2
@@ -2096,7 +2097,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                               RealField.ofInt scaleBv.toInt * nval aBv.toNat))
                       (fun ⟨ok1, ⟨⟩⟩ m2 ⟨hok1_01, acc2, ha2L, hm2, hok1Ok⟩ => ?_)
                       (fun _ hJok1 => ?_)
-                    · refine wp_join_grp_m2 (ts := [i64])
+                    · refine wp_join_grp (ts := [i64])
                         (fun (ok2, ()) m3 => (ok2 = 0#64 ∨ ok2 = 1#64) ∧ ∃ acc3 : List (BitVec 64),
                           acc3.length = nVars ∧
                           MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars remB acc3
@@ -2106,7 +2107,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                               (UInt32.ofBitVec aBv) (UInt32.ofBitVec bBv) acc3 (h.terms.take 0)))
                         (fun ⟨ok2, ⟨⟩⟩ m3 ⟨hok2_01, acc3, ha3L, hm3, hok2Ok⟩ => ?_)
                         (fun _ hJok2 => ?_)
-                      · refine wp_join_grp_m2 (ts := [])
+                      · refine wp_join_grp (ts := [])
                           (fun _ m3' => ∃ (gBv : BitVec 64) (acc3' : List (BitVec 64)),
                             1 ≤ gBv.toNat ∧ gBv.toNat < 0x04000000 ∧
                             (isIntAtom = true → gBv = 1#64) ∧ (arithSort = 0 → gBv = 1#64) ∧
@@ -2124,7 +2125,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                               h.terms.length := by
                             change (auxRd64 hypBs 0 >>> (8 : Nat)).toNat = _
                             rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, htermsLen]
-                          refine wp_join_grp_m2 (ts := [i64])
+                          refine wp_join_grp (ts := [i64])
                             (fun (ok3, ()) mlF => (ok3 = 0#64 ∨ ok3 = 1#64) ∧
                               ∃ accF : List (BitVec 64), accF.length = nVars ∧
                                 MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars remB
@@ -2170,7 +2171,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                         refine wp_jnz_split' (fun hok1B => ?_) (fun hok1NB => ?_)
                         · have hok1_1 : ok1 = 1#64 := of_decide_eq_true hok1B
                           rcases hok1Ok hok1_1 with ⟨hacc2B, hacc2Ev⟩
-                          refine wp_join_grp_m2 (ts := [i64])
+                          refine wp_join_grp (ts := [i64])
                             (fun (ok2, ()) m3 => (ok2 = 0#64 ∨ ok2 = 1#64) ∧
                               ∃ acc3 : List (BitVec 64), acc3.length = nVars ∧
                               MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st nVars remB
