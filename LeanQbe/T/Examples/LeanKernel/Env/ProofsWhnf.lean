@@ -177,25 +177,25 @@ theorem lkWhnfRel_projArg {env : LkEnv} {sn : LkName} {idx : Nat} {e e' : LkExpr
   | step hs _ ih => exact .step (.projArg sn idx _ _ hs) ih
 
 theorem lkWhnfRel_natArg1 {env : LkEnv} {nm : LkName} {a a' : LkExpr}
-    (h : LkWhnfRel env a a') :
+    (hop : lkIsNatUnaryOp nm = true) (h : LkWhnfRel env a a') :
     LkWhnfRel env (.app (.const nm []) a) (.app (.const nm []) a') := by
   induction h with
   | refl _ => exact .refl _
-  | step hs _ ih => exact .step (.natArg1 nm _ _ hs) ih
+  | step hs _ ih => exact .step (.natArg1 nm _ _ hop hs) ih
 
 theorem lkWhnfRel_natArg2L {env : LkEnv} {nm : LkName} {a a' b : LkExpr}
-    (h : LkWhnfRel env a a') :
+    (hop : lkIsNatBinOp nm = true) (h : LkWhnfRel env a a') :
     LkWhnfRel env (.app (.app (.const nm []) a) b) (.app (.app (.const nm []) a') b) := by
   induction h with
   | refl _ => exact .refl _
-  | step hs _ ih => exact .step (.natArg2L nm _ _ b hs) ih
+  | step hs _ ih => exact .step (.natArg2L nm _ _ b hop hs) ih
 
 theorem lkWhnfRel_natArg2R {env : LkEnv} {nm : LkName} {a b b' : LkExpr}
-    (h : LkWhnfRel env b b') :
+    (hop : lkIsNatBinOp nm = true) (h : LkWhnfRel env b b') :
     LkWhnfRel env (.app (.app (.const nm []) a) b) (.app (.app (.const nm []) a) b') := by
   induction h with
   | refl _ => exact .refl _
-  | step hs _ ih => exact .step (.natArg2R nm a _ _ hs) ih
+  | step hs _ ih => exact .step (.natArg2R nm a _ _ hop hs) ih
 
 private theorem lkAppSpineAcc_mkAppSpine (e : LkExpr) (acc : List LkExpr) :
     lkMkAppSpine (lkAppSpineAcc e acc).1 (lkAppSpineAcc e acc).2 = lkMkAppSpine e acc := by
@@ -246,7 +246,7 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
         | strVal bs =>
           exact lkWhnfRel_trans hse (.step (.projStr sn idx bs) (ih _))
         | natVal _ =>
-          simpa [lkAppSpine, lkAppSpineAcc] using hse
+          simpa [lkAppSpine, lkAppSpineAcc] using LkWhnfRel.refl (.proj sn idx se)
       | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | app _ _
       | lam _ _ _ _ | forallE _ _ _ _ | letE _ _ _ _ _ | mdata _ _ | proj _ _ _ =>
         dsimp only at hrecon ⊢
@@ -256,7 +256,7 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
         | const cnm us =>
           dsimp only
           cases hfc : env.findCtor? cnm with
-          | none => dsimp only; exact hse
+          | none => dsimp only; exact .refl _
           | some cv =>
             dsimp only
             by_cases hpc : (cv.induct == sn && idx < cv.numFields &&
@@ -264,14 +264,14 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
             · simp only [hpc, ↓reduceIte]
               simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpc
               cases hfld : sargs[cv.numParams + idx]? with
-              | none => dsimp only; exact hse
+              | none => dsimp only; exact .refl _
               | some fld =>
                 dsimp only at hrecon ⊢
                 rw [← hrecon] at hse
                 exact lkWhnfRel_trans hse
                   (.step (.proj sn idx cnm us sargs cv fld hfc hpc.1.1 hpc.1.2 hpc.2 hfld) (ih fld))
-            · simp only [hpc, Bool.false_eq_true, ↓reduceIte]; exact hse
-        | _ => dsimp only; exact hse
+            · simp only [hpc, Bool.false_eq_true, ↓reduceIte]; exact .refl _
+        | _ => dsimp only; exact .refl _
     | app f a =>
       unfold lkWhnfPure
       dsimp only
@@ -299,17 +299,17 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
         cases us with
         | nil =>
           dsimp only
-          by_cases hsucc : (nm == lkStrName2 "Nat" "succ") = true
+          by_cases hsucc : lkIsNatUnaryOp nm = true
           · simp only [hsucc, ↓reduceIte]
             cases args with
             | cons a0 rest =>
               cases rest with
               | nil =>
                 dsimp only [lkMkAppSpine, List.foldl] at hhd ⊢
-                have ha0 := lkWhnfRel_natArg1 (nm := nm) (ih a0)
+                have ha0 := lkWhnfRel_natArg1 (nm := nm) hsucc (ih a0)
                 have h1 := lkWhnfRel_trans hhd ha0
                 cases hr : lkReduceNatOpPure nm [lkWhnfPure env k a0] with
-                | none => exact h1
+                | none => exact hhd
                 | some r =>
                   exact lkWhnfRel_trans h1 (.step (.natOp nm [lkWhnfPure env k a0] r hr) (.refl r))
               | cons a1 rest' =>
@@ -322,31 +322,43 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
               | none => exact hhd
               | some u => exact lkWhnfRel_trans hhd (.step (.delta _ _ hu) (ih u))
           · simp only [hsucc, Bool.false_eq_true, ↓reduceIte]
-            split
-            · cases args with
+            by_cases hbin : (args.length == 2 && lkIsNatBinOp nm) = true
+            · simp only [hbin, ↓reduceIte]
+              have hbinOp : lkIsNatBinOp nm = true := (Bool.and_eq_true _ _).mp hbin |>.2
+              cases args with
               | cons a0 rest =>
                 cases rest with
                 | cons a1 rest2 =>
                   cases rest2 with
                   | nil =>
                     dsimp only [lkMkAppSpine, List.foldl] at hhd ⊢
-                    have hL := lkWhnfRel_natArg2L (nm := nm) (b := a1) (ih a0)
-                    have hR := lkWhnfRel_natArg2R (nm := nm) (a := lkWhnfPure env k a0) (ih a1)
-                    have h12 := lkWhnfRel_trans (lkWhnfRel_trans hhd hL) hR
-                    cases hr : lkReduceNatOpPure nm [lkWhnfPure env k a0, lkWhnfPure env k a1] with
-                    | some r =>
-                      exact lkWhnfRel_trans h12
-                        (.step (.natOp nm [lkWhnfPure env k a0, lkWhnfPure env k a1] r hr)
-                          (.refl r))
+                    cases ha0n : lkExprToNat? (lkWhnfPure env k a0) with
+                    | some _ =>
+                      dsimp only
+                      have hL := lkWhnfRel_natArg2L (nm := nm) (b := a1) hbinOp (ih a0)
+                      have hR := lkWhnfRel_natArg2R (nm := nm) (a := lkWhnfPure env k a0)
+                        hbinOp (ih a1)
+                      have h12 := lkWhnfRel_trans (lkWhnfRel_trans hhd hL) hR
+                      cases hr : lkReduceNatOpPure nm
+                          [lkWhnfPure env k a0, lkWhnfPure env k a1] with
+                      | some r =>
+                        exact lkWhnfRel_trans h12
+                          (.step (.natOp nm [lkWhnfPure env k a0, lkWhnfPure env k a1] r hr)
+                            (.refl r))
+                      | none =>
+                        cases hu : lkUnfoldDefnPure env (.app (.app (.const nm []) a0) a1) with
+                        | none => exact hhd
+                        | some u => exact lkWhnfRel_trans hhd (.step (.delta _ _ hu) (ih u))
                     | none =>
-                      cases hu : lkUnfoldDefnPure env (.app (.app (.const nm [])
-                          (lkWhnfPure env k a0)) (lkWhnfPure env k a1)) with
-                      | none => exact h12
-                      | some u => exact lkWhnfRel_trans h12 (.step (.delta _ _ hu) (ih u))
+                      dsimp only
+                      cases hu : lkUnfoldDefnPure env (.app (.app (.const nm []) a0) a1) with
+                      | none => exact hhd
+                      | some u => exact lkWhnfRel_trans hhd (.step (.delta _ _ hu) (ih u))
                   | cons _ _ => exact hhd
                 | nil => exact hhd
               | nil => exact hhd
-            · cases hu : lkUnfoldDefnPure env (lkMkAppSpine (.const nm []) args) with
+            · simp only [hbin, Bool.false_eq_true, ↓reduceIte]
+              cases hu : lkUnfoldDefnPure env (lkMkAppSpine (.const nm []) args) with
               | none => exact hhd
               | some u => exact lkWhnfRel_trans hhd (.step (.delta _ _ hu) (ih u))
         | cons u us' =>
@@ -574,7 +586,7 @@ theorem lk_cinfo_can_unfold_wp (Γ : Env)
         rw [ite_eq_right hsc_ne]
         refine ⟨hdr, R, hm, ?_⟩
         by_cases h1 : hdr.tag = 1#8
-        · rw [ite_eq_left h1] at hbr
+        · rw [ite_eq_left (Or.inl h1)] at hbr
           rcases hbr with ⟨vp, cv, lp, n1, n2, R1, R2, R3, hc1, hc2, hc3, hch1, hch2, hQ⟩
           have ht1 : hdr.tag.setWidth 32 = 1#32 := by rw [h1]; rfl
           sym =>
@@ -595,7 +607,30 @@ theorem lk_cinfo_can_unfold_wp (Γ : Env)
                       beq_false_of_ne heq
                     rw [hbf] at hQ; sym => fsteps
         · have htne1 : hdr.tag.setWidth 32 ≠ 1#32 := fun he => h1 ((bv8_sw32_eq_iff _ _).mp he)
-          rw [ite_eq_right h1] at hbr; sym => fsteps
+          by_cases h2 : hdr.tag = 2#8
+          · rw [ite_eq_left (Or.inr h2)] at hbr
+            rcases hbr with ⟨vp, cv, lp, n1, n2, R1, R2, R3, hc1, hc2, hc3, hch1, hch2, hQ⟩
+            have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
+            sym =>
+              fsteps
+              ftactic =>
+                apply wp_call_of_spec; apply hNumLp
+                dsimp only [vals, Arg.val, lkCinfoNumLParamsSpec]
+                refine ⟨vp, cv, lp, n1, R1, R2, R3, hc1, hc2, hc3, hch1, ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    apply wp_call_of_spec; apply hLen
+                    dsimp only [vals, Arg.val, lkListLengthSpec]
+                    refine ⟨n2, hch2, ?_⟩
+                    by_cases heq : BitVec.ofNat 64 n1 = BitVec.ofNat 64 n2
+                    · simp only [heq, beq_self_eq_true, ↓reduceIte] at hQ; sym => fsteps
+                    · have hbf : (BitVec.ofNat 64 n1 == BitVec.ofNat 64 n2) = false :=
+                        beq_false_of_ne heq
+                      rw [hbf] at hQ; sym => fsteps
+          · have htne2 : hdr.tag.setWidth 32 ≠ 2#32 := fun he => h2 ((bv8_sw32_eq_iff _ _).mp he)
+            have hn12 : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8) := fun h => h.elim h1 h2
+            rw [ite_eq_right hn12] at hbr; sym => fsteps
 
 theorem lk_whnf_cache_init_wp (Γ : Env) :
     ∀ xs m Q X, lkWhnfCacheInitSpec xs m Q X → Func.wp Γ lk_whnf_cache_init.body xs m Q X := by

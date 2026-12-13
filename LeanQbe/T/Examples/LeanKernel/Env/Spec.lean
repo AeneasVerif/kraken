@@ -15,7 +15,9 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
+public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 
 /-!
@@ -53,7 +55,9 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
+open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 
 public section
@@ -232,17 +236,19 @@ inductive LkConstInfo where
   ci.toConstantVal.levelParams
 @[expose] def LkConstInfo.type (ci : LkConstInfo) : LkExpr := ci.toConstantVal.type
 
+/-- Upstream kernel `src/kernel/declaration.h:447-449`:
+`is_theorem() || is_definition() || (allow_opaque && is_opaque())`. -/
 @[expose] def LkConstInfo.hasValue (ci : LkConstInfo) (allowOpaque : Bool := false) : Bool :=
   match ci with
-  | .defnInfo _ => true
-  | .thmInfo _ | .opaqueInfo _ => allowOpaque
+  | .defnInfo _ | .thmInfo _ => true
+  | .opaqueInfo _ => allowOpaque
   | _ => false
 
 @[expose] def LkConstInfo.value? (ci : LkConstInfo) (allowOpaque : Bool := false) :
     Option LkExpr :=
   match ci with
   | .defnInfo v => some v.value
-  | .thmInfo v => if allowOpaque then some v.value else none
+  | .thmInfo v => some v.value
   | .opaqueInfo v => if allowOpaque then some v.value else none
   | _ => none
 
@@ -267,6 +273,7 @@ inductive LkConstInfo where
 @[expose] def LkConstInfo.canUnfold (ci : LkConstInfo) (us : List LkLevel) : Bool :=
   match ci with
   | .defnInfo v => v.toConstantVal.levelParams.length == us.length
+  | .thmInfo v => v.toConstantVal.levelParams.length == us.length
   | _ => false
 
 structure LkConstructor where
@@ -397,7 +404,9 @@ and no loose bound variables). -/
   | 0 => .const (lkStrName2 "Nat" "zero") []
   | n + 1 => .app (.const (lkStrName2 "Nat" "succ") []) (.lit (.natVal n))
 
-/-- Decode UTF-8 bytes into Unicode code points (matching `lk_str_lit_to_ctor`). -/
+/-- Decode UTF-8 bytes into Unicode scalar code points (matching `utf8.cpp:74-118` and
+`lk_str_lit_to_ctor`: validates continuation bytes, overlongs, surrogates, and `<= 0x10FFFF`,
+falling back to 1 raw byte on invalid sequences). -/
 @[expose] def lkUtf8CodePoints : List UInt8 → List Nat
   | [] => []
   | b0 :: rest =>
@@ -406,19 +415,33 @@ and no loose bound variables). -/
     else if (b0 &&& 0xE0) == 0xC0 then
       match rest with
       | b1 :: r1 =>
-        ((((b0 &&& 0x1F).toNat) <<< 6) ||| (b1 &&& 0x3F).toNat) :: lkUtf8CodePoints r1
+        let c := (((b0 &&& 0x1F).toNat) <<< 6) ||| (b1 &&& 0x3F).toNat
+        if (b1 &&& 0xC0) == 0x80 && 0x80 ≤ c then
+          c :: lkUtf8CodePoints r1
+        else
+          b0.toNat :: lkUtf8CodePoints (b1 :: r1)
       | [] => [b0.toNat]
     else if (b0 &&& 0xF0) == 0xE0 then
       match rest with
       | b1 :: b2 :: r2 =>
-        ((((b0 &&& 0x0F).toNat) <<< 12) ||| (((b1 &&& 0x3F).toNat) <<< 6) |||
-          (b2 &&& 0x3F).toNat) :: lkUtf8CodePoints r2
+        let c := (((b0 &&& 0x0F).toNat) <<< 12) ||| (((b1 &&& 0x3F).toNat) <<< 6) |||
+          (b2 &&& 0x3F).toNat
+        if (b1 &&& 0xC0) == 0x80 && (b2 &&& 0xC0) == 0x80 &&
+            0x800 ≤ c && (c < 0xD800 || 0xDFFF < c) then
+          c :: lkUtf8CodePoints r2
+        else
+          b0.toNat :: lkUtf8CodePoints (b1 :: b2 :: r2)
       | rest' => b0.toNat :: lkUtf8CodePoints rest'
     else if (b0 &&& 0xF8) == 0xF0 then
       match rest with
       | b1 :: b2 :: b3 :: r3 =>
-        ((((b0 &&& 0x07).toNat) <<< 18) ||| (((b1 &&& 0x3F).toNat) <<< 12) |||
-          (((b2 &&& 0x3F).toNat) <<< 6) ||| (b3 &&& 0x3F).toNat) :: lkUtf8CodePoints r3
+        let c := (((b0 &&& 0x07).toNat) <<< 18) ||| (((b1 &&& 0x3F).toNat) <<< 12) |||
+          (((b2 &&& 0x3F).toNat) <<< 6) ||| (b3 &&& 0x3F).toNat
+        if (b1 &&& 0xC0) == 0x80 && (b2 &&& 0xC0) == 0x80 && (b3 &&& 0xC0) == 0x80 &&
+            0x10000 ≤ c && c ≤ 0x10FFFF then
+          c :: lkUtf8CodePoints r3
+        else
+          b0.toNat :: lkUtf8CodePoints (b1 :: b2 :: b3 :: r3)
       | rest' => b0.toNat :: lkUtf8CodePoints rest'
     else
       b0.toNat :: lkUtf8CodePoints rest
@@ -434,7 +457,27 @@ termination_by xs => xs.length
     (fun cp acc => .app (.app consC (.app ofNatC (.lit (.natVal cp)))) acc) nilC
   .app (.const (lkStrName2 "String" "ofList") []) xs
 
-/-- Pure kernel reduction for all **15** upstream `Nat.*` operations. -/
+/-- Exact LP64 `nat_size_in_bytes` matching Lean `4.37.0` (`8` B for small `Nat`, `limbs * 8` B
+for `LkMpz`). -/
+@[expose] def lkNatSizeInBytesPure (n : Nat) : Nat :=
+  if n < 2 ^ 63 then 8 else ((Nat.log2 n) / 64 + 1) * 8
+
+/-- Recognizer for the unary kernel `Nat.*` reduction (`Nat.succ`). -/
+@[expose] def lkIsNatUnaryOp (nm : LkName) : Bool :=
+  nm == lkStrName2 "Nat" "succ"
+
+/-- Recognizer for the 14 binary kernel `Nat.*` reductions. -/
+@[expose] def lkIsNatBinOp (nm : LkName) : Bool :=
+  nm == lkStrName2 "Nat" "add" || nm == lkStrName2 "Nat" "sub" ||
+  nm == lkStrName2 "Nat" "mul" || nm == lkStrName2 "Nat" "div" ||
+  nm == lkStrName2 "Nat" "mod" || nm == lkStrName2 "Nat" "gcd" ||
+  nm == lkStrName2 "Nat" "pow" || nm == lkStrName2 "Nat" "beq" ||
+  nm == lkStrName2 "Nat" "ble" || nm == lkStrName2 "Nat" "land" ||
+  nm == lkStrName2 "Nat" "lor" || nm == lkStrName2 "Nat" "xor" ||
+  nm == lkStrName2 "Nat" "shiftLeft" || nm == lkStrName2 "Nat" "shiftRight"
+
+/-- Pure kernel reduction for all **15** upstream `Nat.*` operations (with `4.37.0`
+`UINT_MAX` and `128 MB` size-in-bytes bounds for `pow` and `shiftLeft`). -/
 @[expose] def lkReduceNatOpPure (nm : LkName) (args : List LkExpr) : Option LkExpr :=
   match args with
   | [a] =>
@@ -451,20 +494,25 @@ termination_by xs => xs.length
       else if nm == lkStrName2 "Nat" "mod" then some (.lit (.natVal (na % nb)))
       else if nm == lkStrName2 "Nat" "gcd" then some (.lit (.natVal (Nat.gcd na nb)))
       else if nm == lkStrName2 "Nat" "pow" then
-        if nb ≤ 16777216 then some (.lit (.natVal (na ^ nb))) else none
+        if nb ≤ 0xFFFFFFFF && (nb == 0 || na ≤ 1 || lkNatSizeInBytesPure na ≤ 134217728 / nb) then
+          some (.lit (.natVal (na ^ nb)))
+        else none
       else if nm == lkStrName2 "Nat" "beq" then some (lkBoolConst (na == nb))
       else if nm == lkStrName2 "Nat" "ble" then some (lkBoolConst (na ≤ nb))
       else if nm == lkStrName2 "Nat" "land" then some (.lit (.natVal (na &&& nb)))
       else if nm == lkStrName2 "Nat" "lor" then some (.lit (.natVal (na ||| nb)))
       else if nm == lkStrName2 "Nat" "xor" then some (.lit (.natVal (na ^^^ nb)))
       else if nm == lkStrName2 "Nat" "shiftLeft" then
-        if nb ≤ 16777216 then some (.lit (.natVal (na <<< nb))) else none
+        if na == 0 then some (.lit (.natVal 0))
+        else if nb ≤ 0xFFFFFFFF && lkNatSizeInBytesPure na + nb / 8 < 134217728 then
+          some (.lit (.natVal (na <<< nb)))
+        else none
       else if nm == lkStrName2 "Nat" "shiftRight" then some (.lit (.natVal (na >>> nb)))
       else none
     | _, _ => none
   | _ => none
 
-/-- Pure δ-unfolding matching `lk_unfold_definition`. -/
+/-- Pure δ-unfolding matching `lk_unfold_definition` (`defnInfo` and `thmInfo`). -/
 @[expose] def lkUnfoldDefnPure (env : LkEnv) (e : LkExpr) : Option LkExpr :=
   match lkAppSpine e with
   | (.const nm us, args) =>
@@ -474,7 +522,14 @@ termination_by xs => xs.length
         let inst := dv.value.instantiateLParamsPure dv.toConstantVal.levelParams us
         some (lkMkAppSpine inst args)
       else none
-    | none => none
+    | none =>
+      match env.findThm? nm with
+      | some tv =>
+        if tv.toConstantVal.levelParams.length == us.length then
+          let inst := tv.value.instantiateLParamsPure tv.toConstantVal.levelParams us
+          some (lkMkAppSpine inst args)
+        else none
+      | none => none
   | _ => none
 
 /-- Pure single-step βδιζ + `mdata` + `proj` + kernel `Nat.*` reduction relation. -/
@@ -509,11 +564,14 @@ inductive LkWhnfStep (env : LkEnv) : LkExpr → LkExpr → Prop where
   | projArg (sn : LkName) (idx : Nat) (e e' : LkExpr) :
       LkWhnfStep env e e' → LkWhnfStep env (.proj sn idx e) (.proj sn idx e')
   | natArg1 (nm : LkName) (a a' : LkExpr) :
+      lkIsNatUnaryOp nm = true →
       LkWhnfStep env a a' → LkWhnfStep env (.app (.const nm []) a) (.app (.const nm []) a')
   | natArg2L (nm : LkName) (a a' b : LkExpr) :
+      lkIsNatBinOp nm = true →
       LkWhnfStep env a a' →
       LkWhnfStep env (.app (.app (.const nm []) a) b) (.app (.app (.const nm []) a') b)
   | natArg2R (nm : LkName) (a b b' : LkExpr) :
+      lkIsNatBinOp nm = true →
       LkWhnfStep env b b' →
       LkWhnfStep env (.app (.app (.const nm []) a) b) (.app (.app (.const nm []) a) b')
 
@@ -546,10 +604,10 @@ inductive LkWhnfRel (env : LkEnv) : LkExpr → LkExpr → Prop where
                 args.length == cv.numParams + cv.numFields then
               match args[cv.numParams + idx]? with
               | some fld => lkWhnfPure env fuel fld
-              | none => .proj sn idx se'
-            else .proj sn idx se'
-          | none => .proj sn idx se'
-        | _ => .proj sn idx se'
+              | none => .proj sn idx se
+            else .proj sn idx se
+          | none => .proj sn idx se
+        | _ => .proj sn idx se
     | .app _ _ =>
       let (hd, args) := lkAppSpine e
       let hd' := lkWhnfPure env fuel hd
@@ -561,36 +619,36 @@ inductive LkWhnfRel (env : LkEnv) : LkExpr → LkExpr → Prop where
           lkWhnfPure env fuel next
         else lkMkAppSpine hd' args
       | .const nm [] =>
-        if nm == lkStrName2 "Nat" "succ" then
+        if lkIsNatUnaryOp nm then
           match args with
           | [a] =>
             let a' := lkWhnfPure env fuel a
             match lkReduceNatOpPure nm [a'] with
             | some r => r
-            | none => .app hd' a'
+            | none => .app hd' a
           | _ =>
             match lkUnfoldDefnPure env (lkMkAppSpine hd' args) with
             | some u => lkWhnfPure env fuel u
             | none => lkMkAppSpine hd' args
-        else if args.length == 2 &&
-            (nm == lkStrName2 "Nat" "add" || nm == lkStrName2 "Nat" "sub" ||
-             nm == lkStrName2 "Nat" "mul" || nm == lkStrName2 "Nat" "div" ||
-             nm == lkStrName2 "Nat" "mod" || nm == lkStrName2 "Nat" "gcd" ||
-             nm == lkStrName2 "Nat" "pow" || nm == lkStrName2 "Nat" "beq" ||
-             nm == lkStrName2 "Nat" "ble" || nm == lkStrName2 "Nat" "land" ||
-             nm == lkStrName2 "Nat" "lor" || nm == lkStrName2 "Nat" "xor" ||
-             nm == lkStrName2 "Nat" "shiftLeft" || nm == lkStrName2 "Nat" "shiftRight") then
+        else if args.length == 2 && lkIsNatBinOp nm then
           match args with
           | [a, b] =>
             let a' := lkWhnfPure env fuel a
-            let b' := lkWhnfPure env fuel b
-            match lkReduceNatOpPure nm [a', b'] with
-            | some r => r
+            match lkExprToNat? a' with
+            | some _ =>
+              let b' := lkWhnfPure env fuel b
+              match lkReduceNatOpPure nm [a', b'] with
+              | some r => r
+              | none =>
+                let orig := .app (.app hd' a) b
+                match lkUnfoldDefnPure env orig with
+                | some u => lkWhnfPure env fuel u
+                | none => orig
             | none =>
-              let rebuilt := .app (.app hd' a') b'
-              match lkUnfoldDefnPure env rebuilt with
+              let orig := .app (.app hd' a) b
+              match lkUnfoldDefnPure env orig with
               | some u => lkWhnfPure env fuel u
-              | none => rebuilt
+              | none => orig
           | _ => lkMkAppSpine hd' args
         else
           match lkUnfoldDefnPure env (lkMkAppSpine hd' args) with
@@ -629,9 +687,16 @@ inductive LkPiPeelsToProp (env : LkEnv) : LkExpr → List LkExpr → Prop where
     ci.levelParams.length = us.length ∧
     LkPiPeelsToProp env (ci.type.instantiateLParamsPure ci.levelParams us) args
 
+/-- Conservative syntactic guard for λ-η heads: rejects `Sort`, `ForallE`, and `Lit`, which can
+never inhabit a function type `∀ x : ty, _`. In full kernel typing (`try_eta_expansion_core`),
+η is additionally checked against `whnf(infer_type(f))` being a `forallE`. -/
+@[expose] def lkMayHaveFunType : LkExpr → Bool
+  | .sort _ | .forallE _ _ _ _ | .lit _ => false
+  | _ => true
+
 /-- Pure definitional-equality relation matching `lk_is_def_eq_core` (βδιζ WHNF, `eqv`,
-`Sort`/`Const`/`App`/`Lam`/`ForallE`/`Proj` congruence, λ-η, `Nat`/`String` literal conversion,
-and `Prop`-guarded `thmInfo` proof-irrelevance). -/
+`Sort`/`Const`/`App`/`Lam`/`ForallE`/`Proj` congruence, typed λ-η, `Nat`/`String` literal
+conversion, and `Prop`-guarded `thmInfo` proof-irrelevance). -/
 inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
   | refl (e : LkExpr) : LkDefEqRel env e e
   | symm {a b : LkExpr} : LkDefEqRel env a b → LkDefEqRel env b a
@@ -654,8 +719,11 @@ inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
   | strLit (bs : List UInt8) : LkDefEqRel env (.lit (.strVal bs)) (lkStrLitToCtorPure bs)
   | proj {s : LkName} {idx : Nat} {e1 e2 : LkExpr} :
       LkDefEqRel env e1 e2 → LkDefEqRel env (.proj s idx e1) (.proj s idx e2)
+  /-- Typed λ-η (`fun x : ty => f x ≡ lower(f, 1, 1)` when `¬hasLooseBVar f 0` and
+  `lkMayHaveFunType f = true`, modeling `type_checker.cpp:try_eta_expansion_core`). -/
   | eta {n : LkName} {ty f : LkExpr} {bi : LkBinderInfo} :
       f.hasLooseBVar 0 = false →
+      lkMayHaveFunType f = true →
       LkDefEqRel env (.lam n ty (.app f (.bvar 0)) bi) (f.lowerLooseBVarsPure 1 1)
   | proofIrrel {n1 n2 : LkName} {us1 us2 : List LkLevel} {tv1 tv2 : LkTheoremVal} :
       env.findThm? n1 = some tv1 → env.findThm? n2 = some tv2 →
@@ -1002,8 +1070,8 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     lkObjTagSpec (ci, ()) m
       (fun (k, ()) m' =>
         let r : BitVec 32 :=
-          if k = 1#32 then 1#32
-          else if k = 2#32 ∨ k = 3#32 then (if allowOpaque ≠ 0#32 then 1#32 else 0#32)
+          if k = 1#32 ∨ k = 2#32 then 1#32
+          else if k = 3#32 then (if allowOpaque ≠ 0#32 then 1#32 else 0#32)
           else 0#32
         Q (r, ()) m')
       (fun _ _ _ _ => False)
@@ -1013,7 +1081,7 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     isTaggedScalar ci = false ∧
     ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
       (LeanObjHdr.bytesRep.atPtr ci hdr ⋆ R) m ∧
-      if hdr.tag = 1#8 ∨ (allowOpaque ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8)) then
+      if hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (allowOpaque ≠ 0#32 ∧ hdr.tag = 3#8) then
         ∃ (vp val : BitVec 64) (R1 R2 : Mem 64 → Prop),
           (cell64 (ci + 8#64) vp ⋆ R1) m ∧ (cell64 (vp + 16#64) val ⋆ R2) m ∧ Q (val, ()) m
       else
@@ -1097,15 +1165,59 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
       ∀ m', (cell (t := i32) (env + 32#64) 1#32 ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆ R) m' →
         Q () m'
 
+@[expose] def lkUpEnvIsQuotInitSpec : Spec [i64] [i32] :=
+  fun (kenv, ()) m Q _ =>
+    if kenv = 0#64 ∨ isTaggedScalar kenv = true then Q (0#32, ()) m
+    else
+      ∃ (b : BitVec 8) (R : Mem 64 → Prop),
+        (cell (t := i8) (kenv + 72#64) b ⋆ R) m ∧
+        Q (if b ≠ 0#8 then 1#32 else 0#32, ()) m
+
+@[expose] def lkUpEnvTrustLevelSpec : Spec [i64] [i32] :=
+  fun (kenv, ()) m Q _ =>
+    if kenv = 0#64 ∨ isTaggedScalar kenv = true then Q (0#32, ()) m
+    else
+      ∃ (hdr : BitVec 64) (R1 : Mem 64 → Prop),
+        (cell64 (kenv + 64#64) hdr ⋆ R1) m ∧
+        if hdr = 0#64 ∨ isTaggedScalar hdr = true then Q (0#32, ()) m
+        else
+          ∃ (tl : BitVec 32) (R2 : Mem 64 → Prop),
+            (cell (t := i32) (hdr + 72#64) tl ⋆ R2) m ∧ Q (tl, ()) m
+
+@[expose] def lkEnvAttachUpstreamSpec : Spec [i64, i64, i64] [] :=
+  fun (env, kenv, gen, ()) m Q _ =>
+    ∃ (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
+        cell64 (env + 56#64) oldGen ⋆ R) m ∧
+      ∀ m',
+        (cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) kenv ⋆
+          cell64 (env + 56#64) gen ⋆ R) m' →
+        Q () m'
+
+@[expose] def lkEnvDetachUpstreamSpec : Spec [i64] [] :=
+  fun (env, ()) m Q _ =>
+    ∃ (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
+        cell64 (env + 56#64) oldGen ⋆ R) m ∧
+      ∀ m',
+        (cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) 0#64 ⋆
+          cell64 (env + 56#64) 0#64 ⋆ R) m' →
+        Q () m'
+
 @[expose] def lkEnvIsQuotInitSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
-    ∃ (q : BitVec 32) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 32#64) q ⋆ R) m ∧ Q (if q ≠ 0#32 then 1#32 else 0#32, ()) m
+    ∃ (q : BitVec 32) (upEnv : BitVec 64) (R : Mem 64 → Prop),
+      (cell (t := i32) (env + 32#64) q ⋆ cell64 (env + 48#64) upEnv ⋆ R) m ∧
+      if q ≠ 0#32 then Q (1#32, ()) m
+      else if upEnv = 0#64 then Q (0#32, ()) m
+      else lkUpEnvIsQuotInitSpec (upEnv, ()) m Q (fun _ _ _ _ => False)
 
 @[expose] def lkEnvTrustLevelSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
-    ∃ (tl : BitVec 32) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 36#64) tl ⋆ R) m ∧ Q (tl, ()) m
+    ∃ (tl : BitVec 32) (upEnv : BitVec 64) (R : Mem 64 → Prop),
+      (cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 48#64) upEnv ⋆ R) m ∧
+      if upEnv = 0#64 then Q (tl, ()) m
+      else lkUpEnvTrustLevelSpec (upEnv, ()) m Q (fun _ _ _ _ => False)
 
 @[expose] def lkHashU64Spec : Spec [i64] [i64] :=
   fun (x, ()) m Q _ => Q (lkHashU64 x, ()) m
@@ -1140,7 +1252,7 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
         (LeanObjHdr.bytesRep.atPtr ci hdr ⋆ R) m ∧
-        if hdr.tag = 1#8 then
+        if hdr.tag = 1#8 ∨ hdr.tag = 2#8 then
           ∃ (vp cv lp : BitVec 64) (n1 n2 : Nat) (R1 R2 R3 : Mem 64 → Prop),
             (cell64 (ci + 8#64) vp ⋆ R1) m ∧ (cell64 (vp + 8#64) cv ⋆ R2) m ∧
             (cell64 (cv + 16#64) lp ⋆ R3) m ∧

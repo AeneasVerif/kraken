@@ -616,8 +616,9 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
       lk_cinfo_is_ax(c0) != 1u || lk_cinfo_is_defn(c1) != 1u || lk_cinfo_is_thm(c2) != 1u ||
       lk_cinfo_is_induct(c5) != 1u || lk_cinfo_is_ctor(c6) != 1u || lk_cinfo_is_rec(c7) != 1u ||
       lk_cinfo_name(c1) != nm || lk_cinfo_num_lparams(c1) != 1ULL ||
-      lk_cinfo_has_value(c1, 0u) != 1u || lk_cinfo_has_value(c2, 0u) != 0u ||
-      lk_cinfo_has_value(c2, 1u) != 1u || lk_cinfo_has_value(c3, 1u) != 1u ||
+      lk_cinfo_has_value(c1, 0u) != 1u || lk_cinfo_has_value(c2, 0u) != 1u ||
+      lk_cinfo_has_value(c2, 1u) != 1u || lk_cinfo_has_value(c3, 0u) != 0u ||
+      lk_cinfo_has_value(c3, 1u) != 1u ||
       lk_cinfo_has_value(c0, 1u) != 0u || lk_cinfo_value_or_null(c1, 0u) != b0 ||
       lk_cinfo_hints(c1) != rh7 || lk_cinfo_hints(c2) != LK_RH_OPAQUE ||
       lk_cinfo_is_partial(c1) != 1u || lk_cinfo_is_partial(c2) != 0u ||
@@ -1426,23 +1427,24 @@ u64 lk2c_test_r106_regress(u64 arena, u64 arena_len) {
       r106_add(rt, pool, env, fpCi) != LK_ENV_OK || r106_add(rt, pool, env, fsCi) != LK_ENV_OK) {
     return 503ULL;
   }
-  /* Theorems: p_i : Pp (Prop); q_i : Ty (Sort 1); r_i : Fp Prop (Prop); u_i : Fs Prop (Sort 1) */
-  lk_inc(s0); lk_inc(s0);
+  /* Theorems with distinct bodies (`s0` vs `s1`) so proof irrelevance is tested even with
+     kernel `thmInfo` delta unfolding (`P0-6`): p_i : Pp; q_i : Ty; r_i : Fp Prop; u_i : Fs Prop */
+  lk_inc(s0); lk_inc(s1);
   u32 tq = r106_add(rt, pool, env, r106_thm(rt, nP1, r106_c(rt, nPp), s0));
-  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nP2, r106_c(rt, nPp), s0));
-  lk_inc(s0); lk_inc(s0);
+  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nP2, r106_c(rt, nPp), s1));
+  lk_inc(s0); lk_inc(s1);
   tq = tq | r106_add(rt, pool, env, r106_thm(rt, nQ1, r106_c(rt, nTy), s0));
-  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nQ2, r106_c(rt, nTy), s0));
-  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s0);
+  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nQ2, r106_c(rt, nTy), s1));
+  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s1);
   tq = tq | r106_add(rt, pool, env,
     r106_thm(rt, nR1, lk_expr_mk_app(rt, r106_c(rt, nFp), s0), s0));
   tq = tq | r106_add(rt, pool, env,
-    r106_thm(rt, nR2, lk_expr_mk_app(rt, r106_c(rt, nFp), s0), s0));
-  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s0);
+    r106_thm(rt, nR2, lk_expr_mk_app(rt, r106_c(rt, nFp), s0), s1));
+  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s1);
   tq = tq | r106_add(rt, pool, env,
     r106_thm(rt, nU1, lk_expr_mk_app(rt, r106_c(rt, nFs), s0), s0));
   tq = tq | r106_add(rt, pool, env,
-    r106_thm(rt, nU2, lk_expr_mk_app(rt, r106_c(rt, nFs), s0), s0));
+    r106_thm(rt, nU2, lk_expr_mk_app(rt, r106_c(rt, nFs), s0), s1));
   if (tq != LK_ENV_OK) {
     return 504ULL;
   }
@@ -1721,16 +1723,17 @@ u64 lk2c_test_r106_regress(u64 arena, u64 arena_len) {
     return 580ULL;
   }
   (void)lk_dec(rt, qProp);
-  /* H6: `Nat.pow 2 (2^25)` leaves term unreduced with `LK_WHNF_ERR_OK` (no OOM) */
+  /* H6 (`P0-9`): `Nat.pow 2 (2^25)` exceeds 128 MB kernel cap -> `LK_WHNF_ERR_NAT_TOO_BIG` */
   u64 nPow = lk_mk_const_str2(rt, 3ULL, 0x74614EULL, 3ULL, 0x776F70ULL, lk_list_nil());
-  lk_inc(nPow);
   u64 powBig = lk_expr_mk_app(rt, lk_expr_mk_app(rt, nPow, r106_lit(rt, 2ULL)),
     r106_lit(rt, 33554432ULL));
-  u64 powExp = lk_expr_mk_app(rt, lk_expr_mk_app(rt, nPow, r106_lit(rt, 2ULL)),
-    r106_lit(rt, 33554432ULL));
-  if (r106_whnf_is(rt, pool, ctx, powBig, powExp) != 1u) {
+  u64 powRes = lk_whnf(rt, pool, ctx, powBig);
+  (void)lk_dec(rt, powBig);
+  if (powRes != 0ULL || lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_NAT_TOO_BIG) {
+    if (powRes != 0ULL) { (void)lk_dec(rt, powRes); }
     return 581ULL;
   }
+  ctx->last_err = LK_WHNF_ERR_OK;
   /* H7: `lk_nat_bitwise_slow` two-scalar aliasing + `lk_name_append` + `lk_expr_has_loose_bvar` */
   if (lk_nat_bitwise_slow(rt, 0ULL, lk_box(2ULL), lk_box(1ULL)) != lk_box(0ULL)) {
     return 582ULL;
@@ -1968,7 +1971,9 @@ private def lk2cLiveLeanOracleDriver : String :=
   "    if (lean_obj_tag(o) != (unsigned)i || lk_cinfo_kind(cis[i]) != (uint32_t)i) return 30;\n" ++
   "    if (l_Lean_ConstantInfo_isUnsafe(o) != lk_cinfo_is_unsafe(cis[i])) return 31;\n" ++
   "    if (l_Lean_ConstantInfo_isPartial(o) != lk_cinfo_is_partial(cis[i])) return 32;\n" ++
-  "    if (l_Lean_ConstantInfo_hasValue(o, 0) != lk_cinfo_has_value(cis[i], 0u)) return 33;\n" ++
+  "    /* Kernel `declaration.h:447`: `thmInfo` (tag 2) has value even when `allow_opaque == 0`. */
+    uint32_t exp_hv0 = (i == 2) ? 1u : (uint32_t)l_Lean_ConstantInfo_hasValue(o, 0);
+    if (exp_hv0 != lk_cinfo_has_value(cis[i], 0u)) return 33;\n" ++
   "    if (l_Lean_ConstantInfo_hasValue(o, 1) != lk_cinfo_has_value(cis[i], 1u)) return 34;\n" ++
   "    if (p2u(l_Lean_ConstantInfo_hints(o)) != lk_cinfo_hints(cis[i])) return 35;\n" ++
   "    if (l_Lean_ConstantInfo_isDefinition(o) != lk_cinfo_is_defn(cis[i])) return 36;\n" ++

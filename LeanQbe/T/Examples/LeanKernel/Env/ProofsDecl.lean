@@ -1192,21 +1192,17 @@ theorem lk_cinfo_has_value_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjTagSpe
       apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
       refine lk_obj_tag_spec_mono hspec fun ⟨k, ⟨⟩⟩ m' hQ => ?_
       by_cases h1 : k = 1#32
-      · subst h1; simp only [↓reduceIte] at hQ; sym => fsteps
-      · rw [ite_eq_right h1] at hQ
-        by_cases h2 : k = 2#32
-        · subst h2; simp only [true_or, ↓reduceIte] at hQ
-          by_cases hao : ao = 0#32
-          · subst hao; simp only [not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
-          · rw [ite_eq_left hao] at hQ; sym => fsteps
-        · by_cases h3 : k = 3#32
-          · subst h3; simp only [or_true, ↓reduceIte] at hQ
+      · subst h1; simp only [true_or, ↓reduceIte] at hQ; sym => fsteps
+      · by_cases h2 : k = 2#32
+        · subst h2; simp only [or_true, ↓reduceIte] at hQ; sym => fsteps
+        · have hn12 : ¬ (k = 1#32 ∨ k = 2#32) := fun h => h.elim h1 h2
+          rw [ite_eq_right hn12] at hQ
+          by_cases h3 : k = 3#32
+          · subst h3; simp only [↓reduceIte] at hQ
             by_cases hao : ao = 0#32
             · subst hao; simp only [not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
             · rw [ite_eq_left hao] at hQ; sym => fsteps
-          · have hn23 : ¬ (k = 2#32 ∨ k = 3#32) := fun h => by
-              rcases h with rfl | rfl <;> contradiction
-            rw [ite_eq_right hn23] at hQ; sym => fsteps
+          · rw [ite_eq_right h3] at hQ; sym => fsteps
 
 theorem lk_cinfo_value_or_null_wp (Γ : Env)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
@@ -1238,32 +1234,32 @@ theorem lk_cinfo_value_or_null_wp (Γ : Env)
                 apply wp_call_of_spec; apply hDefV; dsimp only [vals, Arg.val, lkFieldGetSpec]
                 exact ⟨val, R2, hc2, hQ⟩
       · have htne1 : hdr.tag.setWidth 32 ≠ 1#32 := fun he => h1 ((bv8_sw32_eq_iff _ _).mp he)
-        by_cases hao : ao = 0#32
-        · subst hao
-          have hcond : ¬ (hdr.tag = 1#8 ∨ (0#32 ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))) := by
-            simp [h1]
-          rw [ite_eq_right hcond] at hbr; sym => fsteps
-        · by_cases h2 : hdr.tag = 2#8
-          · rw [ite_eq_left (Or.inr ⟨hao, Or.inl h2⟩)] at hbr
-            rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
-            have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
-            sym =>
-              fsteps
-              ftactic =>
-                apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
-                refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    apply wp_call_of_spec; apply hThmV; dsimp only [vals, Arg.val, lkFieldGetSpec]
-                    exact ⟨val, R2, hc2, hQ⟩
-          · have htne2 : hdr.tag.setWidth 32 ≠ 2#32 := fun he => h2 ((bv8_sw32_eq_iff _ _).mp he)
-            by_cases h3 : hdr.tag = 3#8
-            · rw [ite_eq_left (Or.inr ⟨hao, Or.inr h3⟩)] at hbr
-              rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
-              have ht3 : hdr.tag.setWidth 32 = 3#32 := by rw [h3]; rfl
+        by_cases h2 : hdr.tag = 2#8
+        · rw [ite_eq_left (Or.inr (Or.inl h2))] at hbr
+          rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
+          have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
+              refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
               sym =>
-                fsteps
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hThmV; dsimp only [vals, Arg.val, lkFieldGetSpec]
+                  exact ⟨val, R2, hc2, hQ⟩
+        · have htne2 : hdr.tag.setWidth 32 ≠ 2#32 := fun he => h2 ((bv8_sw32_eq_iff _ _).mp he)
+          by_cases h3 : hdr.tag = 3#8
+          · have ht3 : hdr.tag.setWidth 32 = 3#32 := by rw [h3]; rfl
+            by_cases hao : ao = 0#32
+            · subst hao
+              have hcond : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (0#32 ≠ 0#32 ∧ hdr.tag = 3#8)) := by
+                simp [h1, h2]
+              rw [ite_eq_right hcond] at hbr; sym => fsteps
+            · rw [ite_eq_left (Or.inr (Or.inr ⟨hao, h3⟩))] at hbr
+              rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
+              sym =>
+                fsteps_nogrp
                 ftactic =>
                   apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                   refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
@@ -1272,10 +1268,10 @@ theorem lk_cinfo_value_or_null_wp (Γ : Env)
                     ftactic =>
                       apply wp_call_of_spec; apply hOpqV; dsimp only [vals, Arg.val, lkFieldGetSpec]
                       exact ⟨val, R2, hc2, hQ⟩
-            · have htne3 : hdr.tag.setWidth 32 ≠ 3#32 := fun he => h3 ((bv8_sw32_eq_iff _ _).mp he)
-              have hcond : ¬ (hdr.tag = 1#8 ∨ (ao ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))) := by
-                simp [h1, h2, h3]
-              rw [ite_eq_right hcond] at hbr; sym => fsteps
+          · have htne3 : hdr.tag.setWidth 32 ≠ 3#32 := fun he => h3 ((bv8_sw32_eq_iff _ _).mp he)
+            have hcond : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (ao ≠ 0#32 ∧ hdr.tag = 3#8)) := by
+              simp [h1, h2, h3]
+            rw [ite_eq_right hcond] at hbr; sym => fsteps
 
 theorem lk_cinfo_hints_wp (Γ : Env)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
@@ -1470,6 +1466,20 @@ theorem lk_env_init_wp (Γ : Env) :
   unfold Func.wp lk_env_init_body
   sym => fsteps; tactic => rename_i hm1; unfold lkEnvStructMem; framecalc using hm1
 
+theorem lk_env_attach_upstream_wp (Γ : Env) :
+    ∀ xs m Q X, lkEnvAttachUpstreamSpec xs m Q X →
+      Func.wp Γ lk_env_attach_upstream.body xs m Q X := by
+  dsimp [lk_env_attach_upstream]; rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨ver, oldUp, oldGen, R, hm, hQ⟩
+  unfold Func.wp lk_env_attach_upstream_body
+  sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+
+theorem lk_env_detach_upstream_wp (Γ : Env) :
+    ∀ xs m Q X, lkEnvDetachUpstreamSpec xs m Q X →
+      Func.wp Γ lk_env_detach_upstream.body xs m Q X := by
+  dsimp [lk_env_detach_upstream]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨ver, oldUp, oldGen, R, hm, hQ⟩
+  unfold Func.wp lk_env_detach_upstream_body
+  sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+
 theorem lk_env_len_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvLenSpec xs m Q X → Func.wp Γ lk_env_len.body xs m Q X := by
   dsimp [lk_env_len]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨len, R, hm, hQ⟩
@@ -1482,20 +1492,36 @@ theorem lk_env_mark_quot_init_wp (Γ : Env) :
   unfold Func.wp lk_env_mark_quot_init_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 
-theorem lk_env_is_quot_init_wp (Γ : Env) :
+theorem lk_env_is_quot_init_wp (Γ : Env)
+    (hUpQ : Γ.Has "lk_up_env_is_quot_init" lkUpEnvIsQuotInitSpec) :
     ∀ xs m Q X, lkEnvIsQuotInitSpec xs m Q X →
       Func.wp Γ lk_env_is_quot_init.body xs m Q X := by
-  dsimp [lk_env_is_quot_init]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨q, R, hm, hQ⟩
+  dsimp [lk_env_is_quot_init]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨q, upEnv, R, hm, hbr⟩
   unfold Func.wp lk_env_is_quot_init_body
   by_cases hq : q = 0#32
-  · subst hq; simp only [ne_eq, not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
-  · rw [ite_eq_left hq] at hQ; sym => fsteps
+  · subst hq; simp only [ne_eq, not_true_eq_false, ↓reduceIte] at hbr
+    by_cases hu : upEnv = 0#64
+    · subst hu; simp only [↓reduceIte] at hbr; sym => fsteps
+    · rw [ite_eq_right hu] at hbr
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          apply wp_call_of_spec; apply hUpQ; dsimp only [vals, Arg.val]; exact hbr
+  · rw [ite_eq_left hq] at hbr; sym => fsteps
 
-theorem lk_env_trust_level_wp (Γ : Env) :
+theorem lk_env_trust_level_wp (Γ : Env)
+    (hUpTL : Γ.Has "lk_up_env_trust_level" lkUpEnvTrustLevelSpec) :
     ∀ xs m Q X, lkEnvTrustLevelSpec xs m Q X →
       Func.wp Γ lk_env_trust_level.body xs m Q X := by
-  dsimp [lk_env_trust_level]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨tl, R, hm, hQ⟩
-  unfold Func.wp lk_env_trust_level_body; sym => fsteps
+  dsimp [lk_env_trust_level]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨tl, upEnv, R, hm, hbr⟩
+  unfold Func.wp lk_env_trust_level_body
+  by_cases hu : upEnv = 0#64
+  · subst hu; simp only [↓reduceIte] at hbr; sym => fsteps
+  · rw [ite_eq_right hu] at hbr
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hUpTL; dsimp only [vals, Arg.val]; exact hbr
 
 end
 
