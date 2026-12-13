@@ -91,82 +91,66 @@ def lz4RoundtripSpec : Spec [i64, i64, i64, i64, i64, i64, i64, i64] [i64, i64]
 
 end
 
-public section
+section
 
-private theorem crc32cBitByte_wf : Func.Wf crc32c_bit_byte_body := by t_wf_reify
-private theorem crc32cInitSlice8_wf : Func.Wf crc32c_init_slice8_body := by t_wf_reify
-private theorem crc32cUpdateSlice8_wf : Func.Wf crc32c_update_slice8_body := by t_wf_reify
-private theorem crc32cBytes_wf : Func.Wf crc32c_bytes_body := by t_wf_reify
-private theorem lz4WriteExt_wf : Func.Wf lz4_write_ext_body := by t_wf_reify
-private theorem lz4EmitFinal_wf : Func.Wf lz4_emit_final_body := by t_wf_reify
-private theorem lz4CompressBlock_wf : Func.Wf lz4_compress_block_body := by t_wf_reify
-private theorem lz4CopyMatch_wf : Func.Wf lz4_copy_match_body := by t_wf_reify
-private theorem lz4DecompressBlock_wf : Func.Wf lz4_decompress_block_body := by t_wf_reify
-private theorem utf8ValidateBytes_wf : Func.Wf utf8_validate_bytes_body := by t_wf_reify
-private theorem lz4RoundtripProg_wf : Func.Wf lz4RoundtripProg := by t_wf_reify
-
-theorem codecsModule_acyclic : codecsModule.checkAcyclic = true := by decide
+private theorem codecsModule_acyclic : codecsModule.checkAcyclic = true := by decide
 
 private theorem codecsTable_names :
-    codecsTable.map SpecEntry.name = codecsModule.fns.map Fn.name := by
-  decide
+    codecsTable.map SpecEntry.name = codecsModule.fns.map Fn.name := by decide
 
-private theorem codecsFns_wf : AllFns Fn.Wf codecsModule.fns :=
-  ⟨crc32cBitByte_wf, crc32cInitSlice8_wf, crc32cUpdateSlice8_wf, crc32cBytes_wf,
-   lz4WriteExt_wf, lz4EmitFinal_wf, lz4CompressBlock_wf, lz4CopyMatch_wf,
-   lz4DecompressBlock_wf, utf8ValidateBytes_wf, trivial⟩
+private theorem codecsFns_wf : AllFns Fn.Wf codecsModule.fns := by
+  dsimp only [codecsModule, codecs_fns, AllFns]
+  repeat (apply And.intro; · t_wf_reify)
+  exact trivial
 
-private theorem sat_row {Γ : Env} (hΓ : Γ.Sat codecsTable) (fn : Fn) (S : Spec fn.as fn.rs)
-    (hm : SpecEntry.ofFn fn S true ∈ codecsTable) (hx : Spec.XFree S) :
-    Γ.Has fn.name S :=
+private theorem sat_row {Γ : Env} (hΓ : Γ.Sat codecsTable) (fn : Fn) {S : Spec fn.as fn.rs}
+    (hm : SpecEntry.ofFn fn S true ∈ codecsTable := by
+      dsimp only [codecsTable]; repeat first | exact List.Mem.head _ | apply List.Mem.tail)
+    (hx : Spec.XFree S := by xfree) : Γ.Has fn.name S :=
   hΓ.has (e := SpecEntry.ofFn fn S true) hm hx
 
 private theorem codecsTable_impl (Γ : Env) (hΓ : Γ.Sat codecsTable) :
     TableImpl Γ codecsModule.fns codecsTable :=
+  let r := @sat_row Γ hΓ
   ⟨SpecEntry.Impl.of (crc32cBitByte_wp Γ),
-   SpecEntry.Impl.of (crc32cInitSlice8_wp Γ
-     (sat_row hΓ crc32c_bit_byte crc32cBitByteSpec (by simp [codecsTable]) (by xfree))),
-   SpecEntry.Impl.of (crc32cUpdateSlice8_wp Γ
-     (sat_row hΓ crc32c_bit_byte crc32cBitByteSpec (by simp [codecsTable]) (by xfree))),
+   SpecEntry.Impl.of (crc32cInitSlice8_wp Γ (r crc32c_bit_byte)),
+   SpecEntry.Impl.of (crc32cUpdateSlice8_wp Γ (r crc32c_bit_byte)),
    SpecEntry.Impl.of (crc32cBytes_wp Γ
-     (sat_row hΓ crc32c_bit_byte crc32cBitByteSpec (by simp [codecsTable]) (by xfree))
-     (sat_row hΓ crc32c_init_slice8 crc32cInitSlice8Spec (by simp [codecsTable]) (by xfree))
-     (sat_row hΓ crc32c_update_slice8 crc32cUpdateSlice8Spec (by simp [codecsTable]) (by xfree))),
+     (r crc32c_bit_byte) (r crc32c_init_slice8) (r crc32c_update_slice8)),
    SpecEntry.Impl.of (lz4WriteExt_wp Γ),
-   SpecEntry.Impl.of (lz4EmitFinal_wp Γ
-     (sat_row hΓ lz4_write_ext lz4WriteExtSpec (by simp [codecsTable]) (by xfree))),
-   SpecEntry.Impl.of (lz4CompressBlock_wp Γ
-     (sat_row hΓ lz4_write_ext lz4WriteExtSpec (by simp [codecsTable]) (by xfree))
-     (sat_row hΓ lz4_emit_final lz4EmitFinalSpec (by simp [codecsTable]) (by xfree))),
+   SpecEntry.Impl.of (lz4EmitFinal_wp Γ (r lz4_write_ext)),
+   SpecEntry.Impl.of (lz4CompressBlock_wp Γ (r lz4_write_ext) (r lz4_emit_final)),
    SpecEntry.Impl.of (lz4CopyMatch_wp Γ),
-   SpecEntry.Impl.of (lz4DecompressBlock_wp Γ
-     (sat_row hΓ lz4_copy_match lz4CopyMatchSpec (by simp [codecsTable]) (by xfree))),
+   SpecEntry.Impl.of (lz4DecompressBlock_wp Γ (r lz4_copy_match)),
    SpecEntry.Impl.of (utf8ValidateBytes_wp Γ),
    trivial⟩
+
+private theorem codecsEnv_sat : codecsEnv.Sat codecsTable :=
+  Env.Sat.ofTable_self (nodup_of_checkAcyclic codecsModule_acyclic codecsTable_names)
+
+end
+
+public section
 
 /-- Closed `ModuleOk` for all 10 functions in `codecsModule` under `codecsEnv` (`≤ std3`). -/
 theorem codecsModule_ok : ModuleOk codecsEnv codecsModule :=
   ModuleOk.ofCanonical codecsModule_acyclic codecsFns_wf codecsTable_names codecsTable_impl
 
-private theorem codecsEnv_sat : codecsEnv.Sat codecsTable :=
-  Env.Sat.ofTable_self (nodup_of_checkAcyclic codecsModule_acyclic codecsTable_names)
-
 theorem codecsEnv_has_lz4Compress :
     Env.Has codecsEnv "lz4_compress_block" lz4CompressBlockSpec :=
-  sat_row codecsEnv_sat lz4_compress_block lz4CompressBlockSpec (by simp [codecsTable]) (by xfree)
+  sat_row codecsEnv_sat lz4_compress_block
 
 theorem codecsEnv_has_lz4Decompress :
     Env.Has codecsEnv "lz4_decompress_block" lz4DecompressBlockSpec :=
-  sat_row codecsEnv_sat lz4_decompress_block lz4DecompressBlockSpec (by simp [codecsTable])
-    (by xfree)
+  sat_row codecsEnv_sat lz4_decompress_block
 
 theorem codecsEnv_has_crc32cBytes :
     Env.Has codecsEnv "crc32c_bytes" crc32cBytesSpec :=
-  sat_row codecsEnv_sat crc32c_bytes crc32cBytesSpec (by simp [codecsTable]) (by xfree)
+  sat_row codecsEnv_sat crc32c_bytes
 
 theorem codecsEnv_has_utf8Validate :
     Env.Has codecsEnv "utf8_validate_bytes" utf8ValidateBytesSpec :=
-  sat_row codecsEnv_sat utf8_validate_bytes utf8ValidateBytesSpec (by simp [codecsTable]) (by xfree)
+  sat_row codecsEnv_sat utf8_validate_bytes
 
 private theorem lz4_roundtrip_seq
     {C : Tup Val [i64, i64, i64, i64, i64, i64] → Mem 64 → Post [i64] → XPost → Prop}
@@ -197,17 +181,14 @@ private theorem lz4_roundtrip_seq
       X := by
   refine hC _ m _ X
     ⟨src, dst, wb, (bytes recPtr rec ⋆ R), hsrcMax, hsrcLe, hsrcFit, hdstCap, hdstLe, hdstFit,
-      hworkLe, hworkFit, by framecalc using hm,
+      hworkLe, hworkFit, by fperm hm,
       fun outLen dst' wb' m₁ hdst' hwb' houtLe henc hm₁ => ?_⟩
   have hdec : lz4Decode (dst'.take outLen.toNat) = some (src.take srcLen.toNat) :=
     lz4Decode_of_encodes henc
   have houtFit : outLen.toNat ≤ dst'.length := by omega
-  have hhm1 :
-      (bytes dstPtr dst' ⋆ bytes recPtr rec ⋆ (bytes srcPtr src ⋆ bytes workPtr wb' ⋆ R)) m₁ := by
-    framecalc using hm₁
   refine hD _ m₁ _ X
     ⟨dst', rec, (bytes srcPtr src ⋆ bytes workPtr wb' ⋆ R), houtFit, by omega, hrecLe, hrecFit,
-      hhm1, fun decLen rec' m₂ hrec' hpost hm₂ => ?_⟩
+      by fperm hm₁, fun decLen rec' m₂ hrec' hpost hm₂ => ?_⟩
   rw [hdec] at hpost
   dsimp only at hpost
   have hsliceLen : (src.take srcLen.toNat).length = srcLen.toNat := List.length_take_of_le hsrcLe
@@ -218,7 +199,7 @@ private theorem lz4_roundtrip_seq
     rw [hdecEq]
     exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt srcLen.isLt])
   exact hQ decLen outLen dst' wb' rec' m₂ hdst' hwb' hrec' houtLe hdecSrc htake
-    (by framecalc using hm₂)
+    (by fperm hm₂)
 
 /-- End-to-end sequential `lz4RoundtripProg` WP soundness under `codecsEnv` (`≤ std3`). -/
 theorem lz4Roundtrip_wp :
@@ -268,11 +249,9 @@ theorem lz4_compress_decompress_roundtrip_wp
           (fun (decLen, ()) m₂ => Q decLen outLen m₂) X)
       X :=
   lz4_roundtrip_seq
-    (lz4CompressBlock_wp codecsEnv
-      (sat_row codecsEnv_sat lz4_write_ext lz4WriteExtSpec (by simp [codecsTable]) (by xfree))
-      (sat_row codecsEnv_sat lz4_emit_final lz4EmitFinalSpec (by simp [codecsTable]) (by xfree)))
-    (lz4DecompressBlock_wp codecsEnv
-      (sat_row codecsEnv_sat lz4_copy_match lz4CopyMatchSpec (by simp [codecsTable]) (by xfree)))
+    (lz4CompressBlock_wp codecsEnv (sat_row codecsEnv_sat lz4_write_ext)
+      (sat_row codecsEnv_sat lz4_emit_final))
+    (lz4DecompressBlock_wp codecsEnv (sat_row codecsEnv_sat lz4_copy_match))
     srcPtr srcLen dstPtr dstCap workPtr workLen recPtr recCap src dst wb rec R m
     (fun (decLen, outLen, ()) m₂ => Q decLen outLen m₂) X
     hsrcMax hsrcLe hsrcFit hdstCap hdstLe hdstFit hworkLe hworkFit hrecCap hrecCapNe hrecLe

@@ -155,16 +155,21 @@ private theorem crc32c_init_row0_step {ws : List (BitVec 32)} {i : BitVec 64}
   · rw [C0Grind.list_getD_set_ne (Ne.symm heq)]
     exact hT0 j (by omega)
 
+private theorem crc32c_rowk_idx {k j : BitVec 64}
+    (hkGe : 1 ≤ k.toNat) (hkLt : k.toNat < 8) (hjLt : j.toNat < 256) :
+    ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4 = 256 * (k.toNat - 1) + j.toNat ∧
+    ((k * 256#64 + j) * 4#64).toNat / 4 = 256 * k.toNat + j.toNat := by
+  refine ⟨?_, ?_⟩
+  · rw [bv64_mul4_div4 (by wnf_omega)]; wnf_omega
+  · rw [bv64_mul4_div4 (by wnf_omega)]; wnf_omega
+
 private theorem crc32c_init_rowk_bnds {ws : List (BitVec 32)} {k j : BitVec 64}
     (hwsLen : ws.length = 2048) (hkGe : 1 ≤ k.toNat) (hkLt : k.toNat < 8) (hjLt : j.toNat < 256) :
     let pb := ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4
     pb < ws.length ∧
     ∀ h : pb < ws.length, (ws[pb]'h &&& 255#32).toNat < ws.length ∧
       ((k * 256#64 + j) * 4#64).toNat / 4 < ws.length := by
-  have hpb : ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4 = 256 * (k.toNat - 1) + j.toNat := by
-    rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
-  have hb : ((k * 256#64 + j) * 4#64).toNat / 4 = 256 * k.toNat + j.toNat := by
-    rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
+  obtain ⟨hpb, hb⟩ := crc32c_rowk_idx hkGe hkLt hjLt
   refine ⟨by rw [hpb, hwsLen]; omega, fun h => ⟨?_, by rw [hb, hwsLen]; omega⟩⟩
   have h256 := bv32_and255_lt (ws[((k * 256#64 - 256#64 + j) * 4#64).toNat / 4]'h)
   omega
@@ -182,10 +187,7 @@ private theorem crc32c_init_rowk_step {ws : List (BitVec 32)} {k j : BitVec 64}
     (∀ r < k.toNat, ∀ c < 256, ws'.getD (256 * r + c) 0#32 = crc32cTable r c) ∧
     (∀ c < (j + 1#64).toNat, ws'.getD (256 * k.toNat + c) 0#32 = crc32cTable k.toNat c) := by
   intro v ws'
-  have hpbIdx : ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4 = 256 * (k.toNat - 1) + j.toNat := by
-    rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
-  have hbIdx : ((k * 256#64 + j) * 4#64).toNat / 4 = 256 * k.toNat + j.toNat := by
-    rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
+  obtain ⟨hpbIdx, hbIdx⟩ := crc32c_rowk_idx hkGe hkLt hjLt
   have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_toNat (by omega)
   let prevVal := ws.getD (256 * (k.toNat - 1) + j.toNat) 0#32
   have hprevEq : prevVal = crc32cTable (k.toNat - 1) j.toNat :=
@@ -382,42 +384,35 @@ private theorem bv32_shr24_lt_256 (x : BitVec 32) : (x >>> (24 : Nat)).toNat < 2
   have hx := x.isLt
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
 
-private theorem bv64_tbl_off_addr_eq (tblPtr : BitVec 64) (k : Nat) (hk : k < 8)
+private theorem crc32c_tbl_elem {ws : List (BitVec 32)} (hTbl : crc32cTblOk ws)
+    (k : Nat) (hk : k < 8) (off : BitVec 64) (hoff : off = BitVec.ofNat 64 (256 * k))
     (y : BitVec 32) (hy : y.toNat < 256) :
-    tblPtr + (BitVec.ofNat 64 (256 * k) + BitVec.setWidth 64 y) * 4 =
-      tblPtr + BitVec.ofNat 64 (i32.bytes * (256 * k + y.toNat)) := by
-  rw [show i32.bytes = 4 from rfl]; congr 1; apply BitVec.eq_of_toNat_eq
-  have h1 : (BitVec.setWidth 64 y).toNat = y.toNat := LeanQbe.T.FC.bv32_setWidth64_toNat y
-  have h2 : (BitVec.ofNat 64 (256 * k) + BitVec.setWidth 64 y).toNat = 256 * k + y.toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, h1,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, h2, BitVec.toNat_ofNat, show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-
-private theorem wp_load_crc_tbl {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a offBv : BitVec 64} {ws : List (BitVec 32)} {R : Mem 64 → Prop}
-    (k : Nat) (y : BitVec 32) (kCont : Val i32 → Expr Val Cont rs)
-    (hk8 : k < 8) (hoff : offBv = BitVec.ofNat 64 (256 * k)) (hy : y.toNat < 256)
-    (hTbl : crc32cTblOk ws) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hk : ∀ v : Val i32, v = crc32cTable k y.toNat → wp Γ Q X (kCont v) m) :
-    wp Γ Q X (.load i32 (.var (a + (offBv + BitVec.setWidth 64 y) * 4)) kCont) m := by
+    ((off + BitVec.setWidth 64 y) * 4#64).toNat / 4 < ws.length ∧
+    ∀ h : ((off + BitVec.setWidth 64 y) * 4#64).toNat / 4 < ws.length,
+      ws[((off + BitVec.setWidth 64 y) * 4#64).toNat / 4]'h = crc32cTable k y.toNat := by
   subst hoff
+  have hidx : ((BitVec.ofNat 64 (256 * k) + BitVec.setWidth 64 y) * 4#64).toNat / 4 =
+      256 * k + y.toNat := by
+    rw [bv64_mul4_div4 (by rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+      LeanQbe.T.FC.bv32_setWidth64_toNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]; omega)]
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, LeanQbe.T.FC.bv32_setWidth64_toNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have hlt : 256 * k + y.toNat < ws.length := by rw [hTbl.1]; omega
-  exact wp_load_array (t := i32) (by decide) (bv64_tbl_off_addr_eq a k hk8 y hy) hlt hm
-    (hk _ ((list_getD_eq_getElem ws 0#32 hlt).symm.trans (hTbl.2 k hk8 y.toNat hy)))
+  refine ⟨hidx ▸ hlt, fun h => ?_⟩
+  rw [← list_getD_eq_getElem ws 0#32 h, hidx]
+  exact hTbl.2 k hk y.toNat hy
 
-private theorem wp_load_crc_tbl0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : BitVec 64} {ws : List (BitVec 32)} {R : Mem 64 → Prop}
-    (y : BitVec 32) (kCont : Val i32 → Expr Val Cont rs) (hy : y.toNat < 256)
-    (hTbl : crc32cTblOk ws) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hk : ∀ v : Val i32, v = crc32cTable 0 y.toNat → wp Γ Q X (kCont v) m) :
-    wp Γ Q X (.load i32 (.var (a + BitVec.setWidth 64 y * 4)) kCont) m := by
+private theorem crc32c_tbl0_elem {ws : List (BitVec 32)} (hTbl : crc32cTblOk ws)
+    (y : BitVec 32) (hy : y.toNat < 256) :
+    (BitVec.setWidth 64 y * 4#64).toNat / 4 < ws.length ∧ y.toNat < ws.length ∧
+    ∀ h : y.toNat < ws.length, ws[y.toNat]'h = crc32cTable 0 y.toNat := by
   have hlt : y.toNat < ws.length := by rw [hTbl.1]; omega
-  have haddr : a + BitVec.setWidth 64 y * 4 = a + BitVec.ofNat 64 (i32.bytes * y.toNat) := by
-    simpa using bv64_tbl_off_addr_eq a 0 (by decide) y hy
-  exact wp_load_array (t := i32) (by decide) haddr hlt hm
-    (hk _ ((list_getD_eq_getElem ws 0#32 hlt).symm.trans
-      (by simpa using hTbl.2 0 (by decide) y.toNat hy)))
+  have h0 := (crc32c_tbl_elem hTbl 0 (by decide) 0#64 rfl y hy).1
+  rw [BitVec.zero_add] at h0
+  refine ⟨h0, hlt, fun h => ?_⟩
+  rw [← list_getD_eq_getElem ws 0#32 h]
+  simpa using hTbl.2 0 (by decide) y.toNat hy
 
 private theorem crc32cBitUpdate_take_succ (c : BitVec 32) (bs : List UInt8) {i : Nat}
     (hi : i < bs.length) :
@@ -451,27 +446,27 @@ private theorem crc32c_slice8_step_eq (crc0 : BitVec 32) (bs : List UInt8) {len 
     (hlen : len.toNat ≤ bs.length) (h8 : idx.toNat + 8 ≤ len.toNat) :
     let q := BitVec.ofInt 64 (Int.ofBytes ((bs.drop idx.toNat).take 8))
     let d0 := crc32cBitUpdate crc0 ((bs.take len.toNat).take idx.toNat) ^^^ BitVec.setWidth 32 q
-    let d1 := BitVec.setWidth 32 (q >>> 32#64)
+    let d1 := BitVec.setWidth 32 (q >>> (32 : Nat))
     (((((((crc32cTable 7 (d0 &&& 255#32).toNat ^^^
-      crc32cTable 6 ((d0 >>> 8#32) &&& 255#32).toNat) ^^^
-      crc32cTable 5 ((d0 >>> 16#32) &&& 255#32).toNat) ^^^
+      crc32cTable 6 ((d0 >>> (8 : Nat)) &&& 255#32).toNat) ^^^
+      crc32cTable 5 ((d0 >>> (16 : Nat)) &&& 255#32).toNat) ^^^
       crc32cTable 4 (d0 >>> (24 : Nat)).toNat) ^^^
       crc32cTable 3 (d1 &&& 255#32).toNat) ^^^
-      crc32cTable 2 ((d1 >>> 8#32) &&& 255#32).toNat) ^^^
-      crc32cTable 1 ((d1 >>> 16#32) &&& 255#32).toNat) ^^^
+      crc32cTable 2 ((d1 >>> (8 : Nat)) &&& 255#32).toNat) ^^^
+      crc32cTable 1 ((d1 >>> (16 : Nat)) &&& 255#32).toNat) ^^^
       crc32cTable 0 (d1 >>> (24 : Nat)).toNat) =
-      crc32cBitUpdate crc0 ((bs.take len.toNat).take (idx + 8#64).toNat) := by
+      crc32cBitUpdate crc0 ((bs.take len.toNat).take (idx + 8).toNat) := by
   have hbs8 : idx.toNat + 8 ≤ bs.length := Nat.le_trans h8 hlen
   have hidx8 : (idx + 8).toNat = idx.toNat + 8 :=
     (ProofKit.bv64_stepK_of_le (k := 8) len.isLt h8 (by decide)).1
   dsimp only
-  change _ = crc32cBitUpdate crc0 ((bs.take len.toNat).take (idx + 8).toNat)
   rw [hidx8, List.take_take, Nat.min_eq_left (Nat.le_trans (Nat.le_add_right _ 8) h8),
     List.take_take, Nat.min_eq_left h8,
     crc32cBitUpdate_take_add8 crc0 bs hbs8, ← crc32cSlice8Step_eq_bitUpdate]
   obtain ⟨hw0, hw1⟩ := bv64_ofInt_ofBytes_take8 bs idx.toNat hbs8
   dsimp only [crc32cSlice8Step]
-  rw [← hw0, ← hw1]; simp [BitVec.ushiftRight_eq']
+  rw [BitVec.ushiftRight_eq'] at hw1
+  rw [← hw0, ← hw1]; rfl
 
 /-- `crc32c_update_slice8` satisfies `crc32cUpdateSlice8Spec`. -/
 theorem crc32cUpdateSlice8_wp (Γ : Env)
@@ -498,66 +493,34 @@ theorem crc32cUpdateSlice8_wp (Γ : Env)
               have h8 : idx.toNat + 8 ≤ len.toNat :=
                 (ProofKit.raw_sub64_ge_iff hidxLe len.isLt).mp hc
               have hbs8 : idx.toNat + 8 ≤ bs.length := Nat.le_trans h8 hlen
-              have hmArr : (array (t := i32) tblPtr ws ⋆ (bytes bufPtr bs ⋆ R)) ml := by
-                fperm hm
-              clear hm; dsimp only [Prod.fst]
+              let q := BitVec.ofInt 64 (Int.ofBytes ((bs.drop idx.toNat).take 8))
+              let d0 := crc32cBitUpdate crc0 ((bs.take len.toNat).take idx.toNat) ^^^
+                BitVec.setWidth 32 q
+              let d1 := BitVec.setWidth 32 (q >>> (32 : Nat))
+              obtain ⟨hb7, he7⟩ := crc32c_tbl_elem hTblOk 7 (by decide) 1792#64 rfl _
+                (bv32_and255_lt d0)
+              obtain ⟨hb6, he6⟩ := crc32c_tbl_elem hTblOk 6 (by decide) 1536#64 rfl _
+                (bv32_and255_lt (d0 >>> (8 : Nat)))
+              obtain ⟨hb5, he5⟩ := crc32c_tbl_elem hTblOk 5 (by decide) 1280#64 rfl _
+                (bv32_and255_lt (d0 >>> (16 : Nat)))
+              obtain ⟨hb4, he4⟩ := crc32c_tbl_elem hTblOk 4 (by decide) 1024#64 rfl _
+                (bv32_shr24_lt_256 d0)
+              obtain ⟨hb3, he3⟩ := crc32c_tbl_elem hTblOk 3 (by decide) 768#64 rfl _
+                (bv32_and255_lt d1)
+              obtain ⟨hb2, he2⟩ := crc32c_tbl_elem hTblOk 2 (by decide) 512#64 rfl _
+                (bv32_and255_lt (d1 >>> (8 : Nat)))
+              obtain ⟨hb1, he1⟩ := crc32c_tbl_elem hTblOk 1 (by decide) 256#64 rfl _
+                (bv32_and255_lt (d1 >>> (16 : Nat)))
+              obtain ⟨hb0, hb0', he0⟩ := crc32c_tbl0_elem hTblOk _ (bv32_shr24_lt_256 d1)
               sym =>
-                fsteps_nogrp
-                tactic =>
-                  dsimp only [Arg.val, Prod.fst]
-                  refine wp_load_crc_tbl 7 _ _ (by decide) rfl (bv32_and255_lt _) hTblOk hmArr
-                    fun _ h => ?_
-                  subst h; sym =>
-                    fsteps_nogrp
-                    tactic =>
-                      dsimp only [Arg.val, Prod.fst]
-                      refine wp_load_crc_tbl 6 _ _ (by decide) rfl (bv32_and255_lt _) hTblOk hmArr
-                        fun _ h => ?_
-                      subst h; sym =>
-                        fsteps_nogrp
-                        tactic =>
-                          dsimp only [Arg.val, Prod.fst]
-                          refine wp_load_crc_tbl 5 _ _ (by decide) rfl (bv32_and255_lt _) hTblOk
-                            hmArr fun _ h => ?_
-                          subst h; sym =>
-                            fsteps_nogrp
-                            tactic =>
-                              dsimp only [Arg.val, Prod.fst]
-                              refine wp_load_crc_tbl 4 _ _ (by decide) rfl (bv32_shr24_lt_256 _)
-                                hTblOk hmArr fun _ h => ?_
-                              subst h; sym =>
-                                fsteps_nogrp
-                                tactic =>
-                                  dsimp only [Arg.val, Prod.fst]
-                                  refine wp_load_crc_tbl 3 _ _ (by decide) rfl (bv32_and255_lt _)
-                                    hTblOk hmArr fun _ h => ?_
-                                  subst h; sym =>
-                                    fsteps_nogrp
-                                    tactic =>
-                                      dsimp only [Arg.val, Prod.fst]
-                                      refine wp_load_crc_tbl 2 _ _ (by decide) rfl
-                                        (bv32_and255_lt _) hTblOk hmArr fun _ h => ?_
-                                      subst h; sym =>
-                                        fsteps_nogrp
-                                        tactic =>
-                                          dsimp only [Arg.val, Prod.fst]
-                                          refine wp_load_crc_tbl 1 _ _ (by decide) rfl
-                                            (bv32_and255_lt _) hTblOk hmArr fun _ h => ?_
-                                          subst h; sym =>
-                                            fsteps_nogrp
-                                            tactic =>
-                                              dsimp only [Arg.val, Prod.fst]
-                                              refine wp_load_crc_tbl0 _ _ (bv32_shr24_lt_256 _)
-                                                hTblOk hmArr fun _ hld0 => ?_
-                                              subst hld0; sym =>
-                                                fsteps_nogrp
-                                                · tactic =>
-                                                    exact (ProofKit.bv64_stepK_of_le (k := 8)
-                                                      len.isLt h8 (by decide)).2.2.1
-                                                · tactic =>
-                                                    exact ⟨rfl, (ProofKit.bv64_stepK_of_le (k := 8)
-                                                      len.isLt h8 (by decide)).2.1,
-                                                      crc32c_slice8_step_eq crc0 bs hlen h8⟩
+                fsteps
+                · tactic =>
+                    exact (ProofKit.bv64_stepK_of_le (k := 8) len.isLt h8 (by decide)).2.2.1
+                · tactic =>
+                    refine ⟨rfl, (ProofKit.bv64_stepK_of_le (k := 8) len.isLt h8 (by decide)).2.1,
+                      ?_⟩
+                    rw [he7, he6, he5, he4, he3, he2, he1, he0]
+                    exact crc32c_slice8_step_eq crc0 bs hlen h8
           · ftactic =>
               refine wp_loop_inv (ts := [i32, i64])
                 (fun (c1, i, ()) ml2 =>

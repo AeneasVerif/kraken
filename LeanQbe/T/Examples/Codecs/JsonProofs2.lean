@@ -420,35 +420,60 @@ private theorem jsonMatch_k_iff {src : List UInt8} {len pos : BitVec 64} {n : Na
   exact ProofKit.u8_slice_beq_of_load hlen hk
     (ProofKit.bv64_add_const_of_le (Nat.le_of_lt hk) len.isLt).1 v
 
+private theorem jsonMatchLit4_facts {src : List UInt8} {len pos : BitVec 64}
+    (a0 a1 a2 a3 : UInt8) (hlen : len.toNat ≤ src.length) (hposLe : pos.toNat ≤ len.toNat)
+    (hc : ¬ (2 ^ 64 - pos.toNat + len.toNat) % 2 ^ 64 < 4 % 2 ^ 64) :
+    let m := jsonMatchLit (src.take len.toNat) [a0, a1, a2, a3] pos.toNat
+    let ld (k : Nat) := BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+      ((src.drop (pos + BitVec.ofNat 64 k).toNat).take 1)))
+    (pos + 0#64).toNat + 1 ≤ src.length ∧
+    (pos + 1#64).toNat + 1 ≤ src.length ∧
+    (pos + 2#64).toNat + 1 ≤ src.length ∧
+    (pos + 3#64).toNat + 1 ≤ src.length ∧
+    (ld 0 ≠ BitVec.ofNat 64 a0.toNat → m = false) ∧
+    (ld 1 ≠ BitVec.ofNat 64 a1.toNat → m = false) ∧
+    (ld 2 ≠ BitVec.ofNat 64 a2.toNat → m = false) ∧
+    (ld 3 ≠ BitVec.ofNat 64 a3.toNat → m = false) ∧
+    (ld 0 = BitVec.ofNat 64 a0.toNat → ld 1 = BitVec.ofNat 64 a1.toNat →
+      ld 2 = BitVec.ofNat 64 a2.toNat → ld 3 = BitVec.ofNat 64 a3.toNat → m = true) := by
+  intro m ld
+  obtain ⟨hge, _, hbK⟩ := jsonMatch_ge_bnds hlen hposLe (by decide : 4 < 2 ^ 64) hc
+  have hmEq : m = ((src.take len.toNat)[pos.toNat]'(by omega) == a0 &&
+      (src.take len.toNat)[pos.toNat + 1]'(by omega) == a1 &&
+      (src.take len.toNat)[pos.toNat + 2]'(by omega) == a2 &&
+      (src.take len.toNat)[pos.toNat + 3]'(by omega) == a3) := jsonMatchLit4_eq hge
+  have hk0 := jsonMatch_k_iff 0 a0 hlen hge (by decide)
+  simp only [Nat.add_zero] at hk0
+  refine ⟨hbK 0 (by decide), hbK 1 (by decide), hbK 2 (by decide), hbK 3 (by decide),
+    fun h => by rw [hmEq, hk0.2 h]; simp,
+    fun h => by rw [hmEq, (jsonMatch_k_iff 1 a1 hlen hge (by decide)).2 h]; simp,
+    fun h => by rw [hmEq, (jsonMatch_k_iff 2 a2 hlen hge (by decide)).2 h]; simp,
+    fun h => by rw [hmEq, (jsonMatch_k_iff 3 a3 hlen hge (by decide)).2 h]; simp,
+    fun h0 h1 h2 h3 => by
+      rw [hmEq, hk0.1 h0, (jsonMatch_k_iff 1 a1 hlen hge (by decide)).1 h1,
+        (jsonMatch_k_iff 2 a2 hlen hge (by decide)).1 h2,
+        (jsonMatch_k_iff 3 a3 hlen hge (by decide)).1 h3]; rfl⟩
+
 theorem jsonMatchTrue_wp (Γ : Env) :
     ∀ xs m Q X, jsonMatchTrueSpec xs m Q X → Func.wp Γ json_match_true_body xs m Q X := by
   rintro ⟨bufPtr, len, pos, ⟨⟩⟩ mem Q X ⟨src, R, hlen, _hltMax, hsFit, hposLe, hm, hQ⟩
   unfold Func.wp json_match_true_body
   sym =>
     fstep; fstep; fstep; fstep
-    · fsteps_nogrp; tactic =>
+    · fsteps; tactic =>
         simpa [jsonMatchLit4_false_len
           (jsonMatch_lt_of_lt hlen hposLe (by decide : 4 < 2 ^ 64) hc)] using hQ
     · tactic =>
-        obtain ⟨hge, hb0', hbK⟩ := jsonMatch_ge_bnds hlen hposLe (by decide : 4 < 2 ^ 64) hc
-        have hb0 := hb0' (by decide); have hb1 := hbK 1 (by decide)
-        have hb2 := hbK 2 (by decide); have hb3 := hbK 3 (by decide)
-        rw [jsonMatchLit4_eq hge] at hQ
+        obtain ⟨hb0, hb1, hb2, hb3, c0, c1, c2, c3, c4⟩ :=
+          jsonMatchLit4_facts 0x74 0x72 0x75 0x65 hlen hposLe hc
         sym =>
-          fsteps_nogrp
+          fsteps
+          · tactic => simpa [c0 hc] using hQ
+          · tactic => simpa [c1 hc] using hQ
+          · tactic => simpa [c2 hc] using hQ
+          · tactic => simpa [c3 hc] using hQ
           · tactic =>
-              have hf := (jsonMatch_k_iff 0 116 hlen hge (by decide)).2 hc
-              simp only [Nat.add_zero] at hf; rw [hf] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 1 114 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 2 117 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 3 101 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic =>
-              have he0 := (jsonMatch_k_iff 0 116 hlen hge (by decide)).1 (by assumption)
-              simp only [Nat.add_zero] at he0
-              rw [he0, (jsonMatch_k_iff 1 114 hlen hge (by decide)).1 (by assumption),
-                (jsonMatch_k_iff 2 117 hlen hge (by decide)).1 (by assumption),
-                (jsonMatch_k_iff 3 101 hlen hge (by decide)).1 hc] at hQ
-              simpa using hQ
+              simpa [c4 (by assumption) (by assumption) (by assumption) hc] using hQ
 
 theorem jsonMatchFalse_wp (Γ : Env) :
     ∀ xs m Q X, jsonMatchFalseSpec xs m Q X → Func.wp Γ json_match_false_body xs m Q X := by
@@ -456,7 +481,7 @@ theorem jsonMatchFalse_wp (Γ : Env) :
   unfold Func.wp json_match_false_body
   sym =>
     fstep; fstep; fstep; fstep
-    · fsteps_nogrp; tactic =>
+    · fsteps; tactic =>
         simpa [jsonMatchLit5_false_len
           (jsonMatch_lt_of_lt hlen hposLe (by decide : 5 < 2 ^ 64) hc)] using hQ
     · tactic =>
@@ -465,7 +490,7 @@ theorem jsonMatchFalse_wp (Γ : Env) :
         have hb3 := hbK 3 (by decide); have hb4 := hbK 4 (by decide)
         rw [jsonMatchLit5_eq hge] at hQ
         sym =>
-          fsteps_nogrp
+          fsteps
           · tactic =>
               have hf := (jsonMatch_k_iff 0 102 hlen hge (by decide)).2 hc
               simp only [Nat.add_zero] at hf; rw [hf] at hQ; simpa using hQ
@@ -488,36 +513,28 @@ theorem jsonMatchNull_wp (Γ : Env) :
   unfold Func.wp json_match_null_body
   sym =>
     fstep; fstep; fstep; fstep
-    · fsteps_nogrp; tactic =>
+    · fsteps; tactic =>
         simpa [jsonMatchLit4_false_len
           (jsonMatch_lt_of_lt hlen hposLe (by decide : 4 < 2 ^ 64) hc)] using hQ
     · tactic =>
-        obtain ⟨hge, hb0', hbK⟩ := jsonMatch_ge_bnds hlen hposLe (by decide : 4 < 2 ^ 64) hc
-        have hb0 := hb0' (by decide); have hb1 := hbK 1 (by decide)
-        have hb2 := hbK 2 (by decide); have hb3 := hbK 3 (by decide)
-        rw [jsonMatchLit4_eq hge] at hQ
+        obtain ⟨hb0, hb1, hb2, hb3, c0, c1, c2, c3, c4⟩ :=
+          jsonMatchLit4_facts 0x6e 0x75 0x6c 0x6c hlen hposLe hc
         sym =>
-          fsteps_nogrp
+          fsteps
+          · tactic => simpa [c0 hc] using hQ
+          · tactic => simpa [c1 hc] using hQ
+          · tactic => simpa [c2 hc] using hQ
+          · tactic => simpa [c3 hc] using hQ
           · tactic =>
-              have hf := (jsonMatch_k_iff 0 110 hlen hge (by decide)).2 hc
-              simp only [Nat.add_zero] at hf; rw [hf] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 1 117 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 2 108 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic => rw [(jsonMatch_k_iff 3 108 hlen hge (by decide)).2 hc] at hQ; simpa using hQ
-          · tactic =>
-              have he0 := (jsonMatch_k_iff 0 110 hlen hge (by decide)).1 (by assumption)
-              simp only [Nat.add_zero] at he0
-              rw [he0, (jsonMatch_k_iff 1 117 hlen hge (by decide)).1 (by assumption),
-                (jsonMatch_k_iff 2 108 hlen hge (by decide)).1 (by assumption),
-                (jsonMatch_k_iff 3 108 hlen hge (by decide)).1 hc] at hQ
-              simpa using hQ
+              simpa [c4 (by assumption) (by assumption) (by assumption) hc] using hQ
 
 private theorem jsonScanAtom_lit_val {src : List UInt8} {len p : BitVec 64}
-    (lit : List UInt8) (hlen : len.toNat ≤ src.length) :
+    (n : Nat) (lit : List UInt8) (hlen : len.toNat ≤ src.length) (hn : lit.length = n) :
     jsonOptPosVal (if jsonMatchLit (src.take len.toNat) lit p.toNat
-      then some (p.toNat + lit.length) else none) =
+      then some (p.toNat + n) else none) =
     if jsonMatchLit (src.take len.toNat) lit p.toNat
-      then p + BitVec.ofNat 64 lit.length else 0xffffffffffffffff#64 := by
+      then p + BitVec.ofNat 64 n else 0xffffffffffffffff#64 := by
+  subst hn
   cases hmL : jsonMatchLit (src.take len.toNat) lit p.toNat with
   | false => rfl
   | true =>
@@ -546,31 +563,22 @@ theorem jsonScanAtom_wp (Γ : Env)
     fsteps_nogrp
     · tactic =>
         simp [jsonU8_eq_of_bv (k := 0x22) hbEq hc] at hQ
-        sym => fcall hStr; fsteps_nogrp; tactic => simpa [hbs] using hQ
+        sym => fcall hStr; fsteps; tactic => simpa [hbs] using hQ
     · tactic =>
         simp [jsonU8_eq_of_bv (k := 0x74) hbEq hc] at hQ
-        sym =>
-          fcall hTrue; fsteps_nogrp; tactic =>
-            have h := jsonScanAtom_lit_val [0x74, 0x72, 0x75, 0x65] (p := p) hlen
-            dsimp only [List.length_cons, List.length_nil] at h
-            rw [hbs, h] at hQ; exact hQ
+        sym => fcall hTrue; fsteps; tactic =>
+          simpa [hbs, jsonScanAtom_lit_val 4 [0x74, 0x72, 0x75, 0x65] hlen rfl] using hQ
     · tactic =>
         simp [jsonU8_eq_of_bv (k := 0x66) hbEq hc] at hQ
-        sym =>
-          fcall hFalse; fsteps_nogrp; tactic =>
-            have h := jsonScanAtom_lit_val [0x66, 0x61, 0x6c, 0x73, 0x65] (p := p) hlen
-            dsimp only [List.length_cons, List.length_nil] at h
-            rw [hbs, h] at hQ; exact hQ
+        sym => fcall hFalse; fsteps; tactic =>
+          simpa [hbs, jsonScanAtom_lit_val 5 [0x66, 0x61, 0x6c, 0x73, 0x65] hlen rfl] using hQ
     · tactic =>
         simp [jsonU8_eq_of_bv (k := 0x6e) hbEq hc] at hQ
-        sym =>
-          fcall hNull; fsteps_nogrp; tactic =>
-            have h := jsonScanAtom_lit_val [0x6e, 0x75, 0x6c, 0x6c] (p := p) hlen
-            dsimp only [List.length_cons, List.length_nil] at h
-            rw [hbs, h] at hQ; exact hQ
+        sym => fcall hNull; fsteps; tactic =>
+          simpa [hbs, jsonScanAtom_lit_val 4 [0x6e, 0x75, 0x6c, 0x6c] hlen rfl] using hQ
     · tactic =>
         simp [jsonU8_eq_of_bv (k := 0x2d) hbEq hc] at hQ
-        sym => fcall hNum; fsteps_nogrp; tactic => simpa [hbs] using hQ
+        sym => fcall hNum; fsteps; tactic => simpa [hbs] using hQ
     · tactic =>
         simp only [beq_false_of_ne (jsonU8_ne_of_bv (k := 0x22) hbEq (by assumption)),
           beq_false_of_ne (jsonU8_ne_of_bv (k := 0x74) hbEq (by assumption)),
@@ -585,7 +593,7 @@ theorem jsonScanAtom_wp (Γ : Env)
                 dsimp +zetaDelta only at hc
                 simp only [u8_of_ofInt_mod src p.toNat hsCur, ← hbEq] at hc
                 simp only [eq_true_of_ite_bv hc, ↓reduceIte] at hQ
-                sym => fcall hNum; fsteps_nogrp; tactic => simpa [hbs] using hQ
+                sym => fcall hNum; fsteps; tactic => simpa [hbs] using hQ
             · tactic =>
                 dsimp +zetaDelta only at hc
                 simp only [u8_of_ofInt_mod src p.toNat hsCur, ← hbEq] at hc
@@ -610,11 +618,9 @@ private theorem jsonFinishVal_bounds (st : JsonScanSt) (nextPos kind : Nat)
     by_cases h0 : st.rootKind = 0 <;> simp [h0, hk, hrk0]
   have hmd' : (if emptyCont && st.stk.length + 1 > st.maxDepth then st.stk.length + 1
       else st.maxDepth) ≤ nextPos := by
-    split
-    · rcases hpos2 with rfl | h2
-      · simp at *
-      · omega
-    · omega
+    rcases hpos2 with rfl | h2
+    · simp [Nat.le_trans hmd (Nat.le_of_lt hpos)]
+    · split <;> omega
   exact ⟨by omega, hmd', hrk⟩
 
 private theorem jsonFinishVal_core_inv {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}

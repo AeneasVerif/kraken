@@ -2,10 +2,12 @@ module
 
 public import LeanQbe.T.Examples.Codecs.Spec
 public import LeanQbe.T.Examples.Codecs.Program
+public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.WP
-public import LeanQbe.T.Logic.FrameCalc
-public import LeanQbe.T.Logic.FrameCalc.Std.C0
-public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Codecs.ProofKit
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
 
@@ -214,6 +216,23 @@ private theorem ule_bv_ne0_toNat {a b : BitVec 64}
   | false => simp [hule] at h
   | true => simpa [BitVec.ule, BitVec.le_def] using hule
 
+private theorem swar_ule_bound {len i : BitVec 64} {k : Nat} (hiLe : i.toNat ≤ len.toNat)
+    (hk : k < 2 ^ 64) (hne : BitVec.ofNat 64 ((BitVec.ofNat 64 k).ule (len - i)).toNat ≠ 0#64) :
+    i.toNat + k ≤ len.toNat := by
+  have hle := ule_bv_ne0_toNat hne
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hiLe),
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at hle
+  omega
+
+private theorem swar_step_var {len i : BitVec 64} {k : Nat} {kbv go nextGo : BitVec 64}
+    (hkbv : kbv = BitVec.ofNat 64 k)
+    (hgoNe : go ≠ 0#64) (hiB : i.toNat + k ≤ len.toNat) (hkPos : 0 < k) :
+    len.toNat - (i + kbv).toNat + (if nextGo = 0#64 then 0 else 1) <
+      len.toNat - i.toNat + (if go = 0#64 then 0 else 1) := by
+  subst hkbv
+  rw [(ProofKit.bv64_stepK_of_le len.isLt hiB hkPos).1, ite_eq_right hgoNe]
+  split <;> omega
+
 private abbrev c0Utf8ByteClsExpr (ld64 : BitVec 64) : BitVec 64 :=
   (((13133678630146146304 : BitVec 64) >>>
       ((ld64 >>> (4 : BitVec 64) <<< (2 : BitVec 64)).toNat % 64) &&& (15 : BitVec 64)) +
@@ -297,10 +316,110 @@ theorem utf8Step_wp (Γ : Env) :
   rintro ⟨st, b, ⟨⟩⟩ mem Q X ⟨hstLt, hbLt, hQ⟩
   unfold Func.wp utf8_step_body
   sym =>
-    fsteps_nogrp
+    fsteps
     tactic =>
       change Q (c0Utf8StepExpr st (c0Utf8ByteClsExpr b), ()) mem
       rwa [c0Utf8Step_u64_eq hstLt hbLt]
+
+private theorem utf8_dfa_byte_facts {bs : List UInt8} {off len i2 st : BitVec 64}
+    (hlenLe : off.toNat + len.toNat ≤ bs.length) (hbsFit : bs.length ≤ 2 ^ 64)
+    (hstLt : st.toNat < 9) (hi2Lt : i2.toNat < len.toNat)
+    (hRun2 : st.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i2.toNat))) :
+    let ld := BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((bs.drop (off + i2).toNat).take 1)))
+    let next := c0Utf8StepExpr st (c0Utf8ByteClsExpr ld)
+    (off + i2).toNat < bs.length ∧
+    (next = (1 : BitVec 64) →
+      validUtf8 (sliceRange bs off.toNat (off.toNat + len.toNat)) = false) ∧
+    (next ≠ (1 : BitVec 64) →
+      next.toNat < 9 ∧ next.toNat ≠ 1 ∧ (i2 + (1 : BitVec 64)).toNat ≤ len.toNat ∧
+      next.toNat =
+        utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + (i2 + (1 : BitVec 64)).toNat)) ∧
+      ∀ i : BitVec 64, i.toNat ≤ i2.toNat → i.toNat < (i2 + (1 : BitVec 64)).toNat) := by
+  intro ld next
+  have hposEq : (off + i2).toNat = off.toNat + i2.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have hi2Idx : off.toNat + i2.toNat < bs.length := by omega
+  have hOffLt : (off + i2).toNat < bs.length := hposEq ▸ hi2Idx
+  have hstep := c0Utf8Step_eq_spec (bs := bs) (pos := (off + i2).toNat) (st := st) hstLt hOffLt rfl
+  have hbe : bs[(off + i2).toNat]'hOffLt = bs[off.toNat + i2.toNat]'hi2Idx := by simp [hposEq]
+  rw [hbe] at hstep
+  have hstLt' := utf8DfaStep_lt hstLt (utf8ByteClass_lt (bs[off.toNat + i2.toNat]'hi2Idx))
+  have hstMod : utf8DfaStep st.toNat (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) < 2 ^ 64 :=
+    Nat.lt_trans hstLt' (by decide)
+  have hstepNat : next.toNat =
+      utf8DfaStep st.toNat (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) := by
+    dsimp only [next, ld]; rw [hstep, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hstMod]
+  obtain ⟨hi21, hi21Le, _, _⟩ := ProofKit.bv64_step1_bv hi2Lt
+  have h1Eq : (1 : BitVec 64) = 1#64 := rfl
+  refine ⟨hOffLt, fun h1 => ?_, fun hne1 => ?_⟩
+  · have ht := congrArg BitVec.toNat h1
+    rw [hstepNat, show ((1 : BitVec 64)).toNat = 1 from rfl] at ht
+    exact utf8_range_false_of_state1 hi2Lt hlenLe hRun2 ht
+  · rw [h1Eq]
+    refine ⟨hstepNat ▸ hstLt', fun h1 => hne1 ?_, hi21Le, ?_, fun i hi => by rw [hi21]; omega⟩
+    · rw [hstepNat] at h1; dsimp only [next, ld]; rw [hstep, h1]; rfl
+    · rw [hstepNat, hi21, utf8_range_run_next hi2Lt hlenLe hRun2]
+
+private theorem utf8_swar16_facts {bs : List UInt8} {off len i1 : BitVec 64}
+    (hlenLe : off.toNat + len.toNat ≤ bs.length) (hbsFit : bs.length ≤ 2 ^ 64)
+    (h16B : i1.toNat + 16 ≤ len.toNat)
+    (hRun16 : utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i1.toNat)) = 0) :
+    (off + i1).toNat + 8 ≤ bs.length ∧ (off + i1 + 8#64).toNat + 8 ≤ bs.length ∧
+    (((BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off + i1).toNat).take 8)) |||
+        BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off + i1 + 8#64).toNat).take 8))) &&&
+        (0x8080808080808080 : BitVec 64)) = (0 : BitVec 64) →
+      ∀ i : BitVec 64, i.toNat ≤ i1.toNat →
+        i.toNat ≤ (i1 + (16 : BitVec 64)).toNat ∧
+        (i1 + (16 : BitVec 64)).toNat ≤ len.toNat ∧
+        (BitVec.ofNat 64 (((16 : BitVec 64)).ule (len - (i1 + (16 : BitVec 64)))).toNat ≠ 0#64 →
+          (i1 + (16 : BitVec 64)).toNat + 16 ≤ len.toNat) ∧
+        utf8DfaRun 0 (sliceRange bs off.toNat
+          (off.toNat + (i1 + (16 : BitVec 64)).toNat)) = 0) := by
+  have hOffI1 : (off + i1).toNat = off.toNat + i1.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have hOffI18 : (off + i1 + 8#64).toNat = off.toNat + i1.toNat + 8 := by
+    rw [BitVec.toNat_add, hOffI1, show (8#64 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨hi16Nat, hi16Le, _, _⟩ := ProofKit.bv64_stepK_of_le (k := 16) len.isLt h16B (by decide)
+  have h16Eq : (16 : BitVec 64) = 16#64 := rfl
+  refine ⟨by omega, by omega, fun hhc i hi => ?_⟩
+  rw [hOffI1, hOffI18] at hhc
+  have hand0 : ((BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off.toNat + i1.toNat)).take 8)) |||
+      BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off.toNat + i1.toNat + 8)).take 8))) &&&
+      0x8080808080808080#64) = 0#64 := hhc
+  rw [h16Eq]
+  refine ⟨by rw [hi16Nat]; omega, hi16Le,
+    fun hne => swar_ule_bound (k := 16) hi16Le (by decide) hne, ?_⟩
+  rw [hi16Nat]
+  exact utf8DfaRun_range_ascii_extend16 hlenLe h16B hRun16 hand0
+
+private theorem utf8_swar8_facts {bs : List UInt8} {off len i2 : BitVec 64}
+    (hlenLe : off.toNat + len.toNat ≤ bs.length) (hbsFit : bs.length ≤ 2 ^ 64)
+    (h8B : i2.toNat + 8 ≤ len.toNat)
+    (hRun8 : utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i2.toNat)) = 0) :
+    (off + i2).toNat + 8 ≤ bs.length ∧
+    ((BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off + i2).toNat).take 8)) &&&
+        (0x8080808080808080 : BitVec 64)) = (0 : BitVec 64) →
+      ∀ i : BitVec 64, i.toNat ≤ i2.toNat →
+        i.toNat ≤ (i2 + (8 : BitVec 64)).toNat ∧
+        (i2 + (8 : BitVec 64)).toNat ≤ len.toNat ∧
+        (BitVec.ofNat 64 (((8 : BitVec 64)).ule (len - (i2 + (8 : BitVec 64)))).toNat ≠ 0#64 →
+          (i2 + (8 : BitVec 64)).toNat + 8 ≤ len.toNat) ∧
+        utf8DfaRun 0 (sliceRange bs off.toNat
+          (off.toNat + (i2 + (8 : BitVec 64)).toNat)) = 0) := by
+  have hOffI2 : (off + i2).toNat = off.toNat + i2.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨hi8Nat, hi8Le, _, _⟩ := ProofKit.bv64_stepK_of_le (k := 8) len.isLt h8B (by decide)
+  have h8Eq : (8 : BitVec 64) = 8#64 := rfl
+  refine ⟨by omega, fun hhc i hi => ?_⟩
+  rw [hOffI2] at hhc
+  have hand0 : (BitVec.ofInt 64 (Int.ofBytes ((bs.drop (off.toNat + i2.toNat)).take 8)) &&&
+      0x8080808080808080#64) = 0#64 := hhc
+  rw [h8Eq]
+  refine ⟨by rw [hi8Nat]; omega, hi8Le,
+    fun hne => swar_ule_bound (k := 8) hi8Le (by decide) hne, ?_⟩
+  rw [hi8Nat]
+  exact utf8DfaRun_range_ascii_extend8 hlenLe h8B hRun8 hand0
 
 /-- Shared WP proof for `utf8_range_body` (SWAR 16B/8B ASCII skip + Hoehrmann DFA, `≤ std3`). -/
 theorem utf8Range_wp (Γ : Env) :
@@ -313,19 +432,16 @@ theorem utf8Range_wp (Γ : Env) :
     tactic =>
       refine wp_loop_inv (ts := [i64, i64])
         (fun (st, i, ()) ml =>
-          ml = mem ∧
-          st.toNat < 9 ∧
-          st.toNat ≠ 1 ∧
-          i.toNat ≤ len.toNat ∧
+          ml = mem ∧ st.toNat < 9 ∧ st.toNat ≠ 1 ∧ i.toNat ≤ len.toNat ∧
           st.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i.toNat)))
-        (fun (st, i, ()) _ => len.toNat - i.toNat)
-        (fun J hJ => ?_)
-        (fun J (st, i, ()) ml hi ih => ?_)
+        (fun (_, i, ()) _ => len.toNat - i.toNat)
+        (fun _ _ => ?_)
+        (fun _ (st, i, ()) ml hi ih => ?_)
       · sym =>
           fsteps
           tactic =>
-            refine ⟨rfl, by decide, by decide, Nat.zero_le _, ?_⟩
-            simp [sliceRange_self_empty, utf8DfaRun]
+            exact ⟨rfl, by decide, by decide, Nat.zero_le _, by
+              simp [sliceRange_self_empty, utf8DfaRun]⟩
       · rcases hi with ⟨hmEq, hstLt, hstNe1, hiLe, hRunEq⟩
         subst ml
         sym =>
@@ -334,330 +450,113 @@ theorem utf8Range_wp (Γ : Env) :
               have hiLt : i.toNat < len.toNat := by assumption
               refine wp_join_group (ts := [i64])
                 (fun (i2, ()) m2 =>
-                  m2 = mem ∧
-                  i.toNat ≤ i2.toNat ∧
-                  i2.toNat ≤ len.toNat ∧
+                  m2 = mem ∧ i.toNat ≤ i2.toNat ∧ i2.toNat ≤ len.toNat ∧
                   st.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i2.toNat)) ∧
                   (i.toNat < i2.toNat ∨ i2.toNat < len.toNat))
-                (fun _Js (i2, ()) m2 ⟨hm2, hi2Ge, hi2Le, hRun2, hProg⟩ => by
+                (fun _ (i2, ()) m2 ⟨hm2, hi2Ge, hi2Le, hRun2, hProg⟩ => by
                   subst m2
                   simp only [Blocks.get]
                   refine wp_join_group (ts := [i64, i64])
                     (fun (st', i', ()) m' =>
-                      m' = mem ∧
-                      st'.toNat < 9 ∧
-                      st'.toNat ≠ 1 ∧
-                      i'.toNat ≤ len.toNat ∧
+                      m' = mem ∧ st'.toNat < 9 ∧ st'.toNat ≠ 1 ∧ i'.toNat ≤ len.toNat ∧
                       st'.toNat = utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i'.toNat)) ∧
                       i.toNat < i'.toNat)
-                    (fun _JsT (st', i', ()) m' ⟨hm', hsL, hsN, hiL', hR', hLt'⟩ => by
+                    (fun _ (st', i', ()) m' ⟨hm', hsL, hsN, hiL', hR', hLt'⟩ => by
                       subst m'
                       simp only [Blocks.get, wp, vals]
                       exact ih (st', i', ()) mem (by dsimp only; omega) ⟨rfl, hsL, hsN, hiL', hR'⟩)
-                    (fun JsT hJsT => by
-                      have hOffI2 : i2.toNat < len.toNat →
-                          (off + i2).toNat = off.toNat + i2.toNat := fun hlt => by
-                        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                    (fun _ _ => by
+                      have hdf := fun hlt : i2.toNat < len.toNat =>
+                        utf8_dfa_byte_facts hlenLe hbsFit hstLt hlt hRun2
                       have hOffI2Lt : i2.toNat < len.toNat → (off + i2).toNat < bs.length :=
-                        fun hlt => by rw [hOffI2 hlt]; omega
+                        fun hlt => (hdf hlt).1
                       sym =>
                         fsteps_nogrp
                         · tactic =>
-                            have hi2Lt : i2.toNat < len.toNat := by assumption
-                            have hposEq := hOffI2 hi2Lt
-                            have hi2Idx : off.toNat + i2.toNat < bs.length := by omega
-                            have hstep :=
-                              c0Utf8Step_eq_spec (bs := bs) (pos := (off + i2).toNat) (st := st)
-                                hstLt (hOffI2Lt hi2Lt) rfl
-                            have h1 : utf8DfaStep st.toNat
-                                (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) = 1 := by
-                              have hc' : c0Utf8StepExpr st
-                                  (c0Utf8ByteClsExpr (BitVec.setWidth 64
-                                    (BitVec.ofInt 8 (Int.ofBytes
-                                      ((bs.drop (off + i2).toNat).take 1))))) = (1 : BitVec 64) :=
-                                hc
-                              rw [hstep] at hc'
-                              have hbe : bs[(off + i2).toNat]'(hOffI2Lt hi2Lt) =
-                                  bs[off.toNat + i2.toNat]'hi2Idx := by simp [hposEq]
-                              rw [hbe] at hc'
-                              have hlt : utf8DfaStep st.toNat
-                                  (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) < 2 ^ 64 :=
-                                Nat.lt_trans (utf8DfaStep_lt hstLt (utf8ByteClass_lt _)) (by decide)
-                              have ht := congrArg BitVec.toNat hc'
-                              simpa [Nat.mod_eq_of_lt hlt] using ht
-                            have hfalse := utf8_range_false_of_state1 hi2Lt hlenLe hRun2 h1
-                            rw [hfalse] at hQ
-                            exact hQ
+                            rw [(hdf (by assumption)).2.1 hc] at hQ; exact hQ
                         · tactic =>
-                            have hi2Lt : i2.toNat < len.toNat := by assumption
-                            have hposEq := hOffI2 hi2Lt
-                            have hi2Idx : off.toNat + i2.toNat < bs.length := by omega
-                            have hi21 : (i2 + (1 : BitVec 64)).toNat = i2.toNat + 1 := by
-                              rw [BitVec.toNat_add,
-                                show ((1 : BitVec 64)).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
-                            have hstep :=
-                              c0Utf8Step_eq_spec (bs := bs) (pos := (off + i2).toNat) (st := st)
-                                hstLt (hOffI2Lt hi2Lt) rfl
-                            have hbe : bs[(off + i2).toNat]'(hOffI2Lt hi2Lt) =
-                                bs[off.toNat + i2.toNat]'hi2Idx := by simp [hposEq]
-                            rw [hbe] at hstep
-                            have hstLt' := utf8DfaStep_lt hstLt
-                              (utf8ByteClass_lt (bs[off.toNat + i2.toNat]'hi2Idx))
-                            have hstMod : utf8DfaStep st.toNat
-                                (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) < 2 ^ 64 :=
-                              Nat.lt_trans hstLt' (by decide)
-                            have hstepNat : (c0Utf8StepExpr st
-                                (c0Utf8ByteClsExpr (BitVec.setWidth 64
-                                  (BitVec.ofInt 8 (Int.ofBytes
-                                    ((bs.drop (off + i2).toNat).take 1)))))).toNat =
-                                utf8DfaStep st.toNat
-                                  (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) := by
-                              rw [hstep, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hstMod]
-                            have hnot1 :
-                                utf8DfaStep st.toNat
-                                  (utf8ByteClass (bs[off.toNat + i2.toNat]'hi2Idx)) ≠ 1 := by
-                              intro h1
-                              apply hc
-                              exact (show c0Utf8StepExpr st (c0Utf8ByteClsExpr (BitVec.setWidth 64
-                                  (BitVec.ofInt 8 (Int.ofBytes
-                                    ((bs.drop (off + i2).toNat).take 1))))) = (1 : BitVec 64) by
-                                rw [hstep, h1]; rfl)
-                            have hrunN := utf8_range_run_next hi2Lt hlenLe hRun2
-                            refine ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩
-                            · change (c0Utf8StepExpr st (c0Utf8ByteClsExpr _)).toNat < 9
-                              rw [hstepNat]; exact hstLt'
-                            · intro h1
-                              have h1' : (c0Utf8StepExpr st (c0Utf8ByteClsExpr
-                                  (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
-                                    ((bs.drop (off + i2).toNat).take 1)))))).toNat = 1 := h1
-                              rw [hstepNat] at h1'
-                              exact hnot1 h1'
-                            · change (i2 + (1 : BitVec 64)).toNat ≤ len.toNat
-                              rw [hi21]; omega
-                            · change (c0Utf8StepExpr st (c0Utf8ByteClsExpr _)).toNat = _
-                              rw [hstepNat, hi21, hrunN]
-                            · change i.toNat < (i2 + (1 : BitVec 64)).toNat
-                              rw [hi21]; omega
-                        · tactic =>
-                            exact ⟨rfl, hstLt, hstNe1, hi2Le, hRun2, by omega⟩))
-                    (fun Js0 hJs0 => by
-                      sym =>
-                        fsteps_nogrp
-                        · tactic =>
-                            have hst0 : st = 0#64 := by assumption
-                            rw [hst0] at hRunEq
-                            refine wp_loop_inv (ts := [i64, i64])
-                              (fun (i1, go16, ()) ml1 =>
-                                ml1 = mem ∧
-                                i.toNat ≤ i1.toNat ∧
-                                i1.toNat ≤ len.toNat ∧
-                                (go16 ≠ 0#64 → i1.toNat + 16 ≤ len.toNat) ∧
-                                utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i1.toNat)) = 0)
-                              (fun (i1, go16, ()) _ =>
-                                len.toNat - i1.toNat + (if go16 = 0#64 then 0 else 1))
-                              (fun J16 hJ16 => ?_)
-                              (fun J16 (i1, go16, ()) ml1 hi16 ih16 => ?_)
-                            · sym =>
+                            obtain ⟨h1, h2, h3, h4, h5⟩ := (hdf (by assumption)).2.2 hc
+                            exact ⟨rfl, h1, h2, h3, h4, h5 i hi2Ge⟩
+                        · tactic => exact ⟨rfl, hstLt, hstNe1, hi2Le, hRun2, by omega⟩))
+                (fun _ _ => by
+                  sym =>
+                    fsteps_nogrp
+                    · tactic =>
+                        have hst0 : st = 0#64 := by assumption
+                        rw [hst0] at hRunEq
+                        refine wp_loop_inv (ts := [i64, i64])
+                          (fun (i1, go16, ()) ml1 =>
+                            ml1 = mem ∧ i.toNat ≤ i1.toNat ∧ i1.toNat ≤ len.toNat ∧
+                            (go16 ≠ 0#64 → i1.toNat + 16 ≤ len.toNat) ∧
+                            utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i1.toNat)) = 0)
+                          (fun (i1, go16, ()) _ =>
+                            len.toNat - i1.toNat + (if go16 = 0#64 then 0 else 1))
+                          (fun _ _ => by
+                            sym => fsteps; tactic =>
+                              exact ⟨rfl, Nat.le_refl _, hiLe,
+                                fun hne => swar_ule_bound (k := 16) hiLe (by decide) hne,
+                                hRunEq.symm⟩)
+                          (fun _ (i1, go16, ()) ml1 ⟨hm1Eq, hi1Ge, hi1Le, hgo16, hRun16⟩ _ => ?_)
+                        subst ml1
+                        sym =>
+                          fsteps_nogrp
+                          · tactic =>
+                              have hgoNe : go16 ≠ 0#64 := hc
+                              obtain ⟨hl0, hl1, hStep16⟩ :=
+                                utf8_swar16_facts hlenLe hbsFit (hgo16 hgoNe) hRun16
+                              clear hc
+                              sym =>
                                 fsteps
-                                tactic =>
-                                  refine ⟨rfl, Nat.le_refl _, hiLe, ?_, hRunEq.symm⟩
-                                  intro hne
-                                  have hle := ule_bv_ne0_toNat hne
-                                  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hiLe),
-                                    show (16 : BitVec 64).toNat = 16 from rfl] at hle
-                                  omega
-                            · rcases hi16 with ⟨hm1Eq, hi1Ge, hi1Le, hgo16, hRun16⟩
-                              subst ml1
+                                · tactic =>
+                                    exact swar_step_var (k := 16) rfl hgoNe (hgo16 hgoNe)
+                                      (by decide)
+                                · tactic =>
+                                    obtain ⟨g1, g2, g3, g4⟩ := hStep16 hc i hi1Ge
+                                    exact ⟨rfl, g1, g2, g3, g4⟩
+                                · tactic => rw [ite_eq_right hgoNe]; simp
+                                · tactic =>
+                                    exact ⟨rfl, hi1Ge, hi1Le, fun h => False.elim (h rfl), hRun16⟩
+                          · tactic =>
+                              refine wp_loop_inv (ts := [i64, i64])
+                                (fun (i2, go8, ()) ml2 =>
+                                  ml2 = mem ∧ i.toNat ≤ i2.toNat ∧ i2.toNat ≤ len.toNat ∧
+                                  (go8 ≠ 0#64 → i2.toNat + 8 ≤ len.toNat) ∧
+                                  utf8DfaRun 0 (sliceRange bs off.toNat (off.toNat + i2.toNat)) = 0)
+                                (fun (i2, go8, ()) _ =>
+                                  len.toNat - i2.toNat + (if go8 = 0#64 then 0 else 1))
+                                (fun _ _ => by
+                                  sym => fsteps; tactic =>
+                                    exact ⟨rfl, hi1Ge, hi1Le,
+                                      fun hne => swar_ule_bound (k := 8) hi1Le (by decide) hne,
+                                      hRun16⟩)
+                                (fun _ (i2, go8, ()) ml2 ⟨hm2Eq, hi2Ge, hi2Le, hgo8, hRun8⟩ _ => ?_)
+                              subst ml2
                               sym =>
                                 fsteps_nogrp
                                 · tactic =>
-                                    have hgoNe : go16 ≠ 0#64 := hc
-                                    have h16B := hgo16 hgoNe
-                                    have hOffI1 : (off + i1).toNat = off.toNat + i1.toNat := by
-                                      rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                    have hOffI18 :
-                                        (off + i1 + 8#64).toNat = off.toNat + i1.toNat + 8 := by
-                                      rw [BitVec.toNat_add, hOffI1,
-                                        show (8#64 : BitVec 64).toNat = 8 from rfl,
-                                        Nat.mod_eq_of_lt (by omega)]
-                                    have hl0 : (off + i1).toNat + 8 ≤ bs.length := by omega
-                                    have hl1 : (off + i1 + 8#64).toNat + 8 ≤ bs.length := by omega
+                                    have hgo8Ne : go8 ≠ 0#64 := hc
+                                    obtain ⟨hl0, hStep8⟩ :=
+                                      utf8_swar8_facts hlenLe hbsFit (hgo8 hgo8Ne) hRun8
                                     clear hc
                                     sym =>
                                       fsteps
                                       · tactic =>
-                                          have hi16Nat :
-                                              (i1 + (16 : BitVec 64)).toNat = i1.toNat + 16 := by
-                                            rw [BitVec.toNat_add,
-                                              show ((16 : BitVec 64)).toNat = 16 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]
-                                          rw [ite_eq_right hgoNe]
-                                          change len.toNat - (i1 + (16 : BitVec 64)).toNat + _ < _
-                                          rw [hi16Nat]
-                                          split <;> omega
+                                          exact swar_step_var (k := 8) rfl hgo8Ne (hgo8 hgo8Ne)
+                                            (by decide)
                                       · tactic =>
-                                          have hi16Nat :
-                                              (i1 + (16 : BitVec 64)).toNat = i1.toNat + 16 := by
-                                            rw [BitVec.toNat_add,
-                                              show ((16 : BitVec 64)).toNat = 16 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]
-                                          have hand0 :
-                                              ((BitVec.ofInt 64 (Int.ofBytes
-                                                  ((bs.drop (off.toNat + i1.toNat)).take 8)) |||
-                                                BitVec.ofInt 64 (Int.ofBytes
-                                                  ((bs.drop
-                                                    (off.toNat + i1.toNat + 8)).take 8))) &&&
-                                                0x8080808080808080#64) = 0#64 := by
-                                            have hhc :
-                                                ((BitVec.ofInt 64 (Int.ofBytes
-                                                    ((bs.drop (off + i1).toNat).take 8)) |||
-                                                  BitVec.ofInt 64 (Int.ofBytes
-                                                    ((bs.drop
-                                                      (off + i1 + 8#64).toNat).take 8))) &&&
-                                                  (0x8080808080808080 : BitVec 64)) =
-                                                  (0 : BitVec 64) := hc
-                                            rw [hOffI1, hOffI18] at hhc
-                                            simpa only [
-                                              show (0x8080808080808080 : BitVec 64) =
-                                                0x8080808080808080#64 from rfl,
-                                              show (0 : BitVec 64) = 0#64 from rfl] using hhc
-                                          have hRNext :=
-                                            utf8DfaRun_range_ascii_extend16 hlenLe h16B hRun16 hand0
-                                          change _ ∧ i.toNat ≤ (i1 + (16 : BitVec 64)).toNat ∧
-                                            (i1 + (16 : BitVec 64)).toNat ≤ len.toNat ∧
-                                            (BitVec.ofNat 64 (((16 : BitVec 64)).ule
-                                              (len - (i1 + (16 : BitVec 64)))).toNat ≠ 0#64 →
-                                              (i1 + (16 : BitVec 64)).toNat + 16 ≤ len.toNat) ∧
-                                            utf8DfaRun 0 (sliceRange bs off.toNat
-                                              (off.toNat + (i1 + (16 : BitVec 64)).toNat)) = 0
-                                          refine ⟨rfl, by rw [hi16Nat]; omega,
-                                            by rw [hi16Nat]; omega, ?_,
-                                            by rw [hi16Nat]; exact hRNext⟩
-                                          intro hne
-                                          have hle := ule_bv_ne0_toNat hne
-                                          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-                                              (by rw [hi16Nat]; omega)),
-                                            show ((16 : BitVec 64)).toNat = 16 from rfl,
-                                            hi16Nat] at hle
-                                          omega
+                                          obtain ⟨g1, g2, g3, g4⟩ := hStep8 hc i hi2Ge
+                                          exact ⟨rfl, g1, g2, g3, g4⟩
+                                      · tactic => rw [ite_eq_right hgo8Ne]; simp
                                       · tactic =>
-                                          rw [ite_eq_right hgoNe,
-                                            show (0 : BitVec 64) = 0#64 from rfl]
-                                          simp
-                                      · tactic =>
-                                          refine ⟨rfl, hi1Ge, hi1Le,
-                                            fun h => False.elim (h rfl), hRun16⟩
+                                          exact ⟨rfl, hi2Ge, hi2Le,
+                                            fun h => False.elim (h rfl), hRun8⟩
                                 · tactic =>
-                                    refine wp_loop_inv (ts := [i64, i64])
-                                      (fun (i2, go8, ()) ml2 =>
-                                        ml2 = mem ∧
-                                        i.toNat ≤ i2.toNat ∧
-                                        i2.toNat ≤ len.toNat ∧
-                                        (go8 ≠ 0#64 → i2.toNat + 8 ≤ len.toNat) ∧
-                                        utf8DfaRun 0 (sliceRange bs off.toNat
-                                          (off.toNat + i2.toNat)) = 0)
-                                      (fun (i2, go8, ()) _ =>
-                                        len.toNat - i2.toNat + (if go8 = 0#64 then 0 else 1))
-                                      (fun J8 hJ8 => ?_)
-                                      (fun J8 (i2, go8, ()) ml2 hi8 ih8 => ?_)
-                                    · sym =>
-                                        fsteps
-                                        tactic =>
-                                          refine ⟨rfl, hi1Ge, hi1Le, ?_, hRun16⟩
-                                          intro hne
-                                          have hle := ule_bv_ne0_toNat hne
-                                          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hi1Le),
-                                            show (8 : BitVec 64).toNat = 8 from rfl] at hle
-                                          omega
-                                    · rcases hi8 with ⟨hm2Eq, hi2Ge, hi2Le, hgo8, hRun8⟩
-                                      subst ml2
-                                      sym =>
-                                        fsteps_nogrp
-                                        · tactic =>
-                                            have hgo8Ne : go8 ≠ 0#64 := hc
-                                            have h8B := hgo8 hgo8Ne
-                                            have hOffI2 :
-                                                (off + i2).toNat = off.toNat + i2.toNat := by
-                                              rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                            have hl0 : (off + i2).toNat + 8 ≤ bs.length := by omega
-                                            clear hc
-                                            sym =>
-                                              fsteps
-                                              · tactic =>
-                                                  have hi8Nat :
-                                                      (i2 + (8 : BitVec 64)).toNat =
-                                                        i2.toNat + 8 := by
-                                                    rw [BitVec.toNat_add,
-                                                      show ((8 : BitVec 64)).toNat = 8 from rfl,
-                                                      Nat.mod_eq_of_lt (by omega)]
-                                                  rw [ite_eq_right hgo8Ne]
-                                                  change len.toNat -
-                                                    (i2 + (8 : BitVec 64)).toNat + _ < _
-                                                  rw [hi8Nat]
-                                                  split <;> omega
-                                              · tactic =>
-                                                  have hi8Nat :
-                                                      (i2 + (8 : BitVec 64)).toNat =
-                                                        i2.toNat + 8 := by
-                                                    rw [BitVec.toNat_add,
-                                                      show ((8 : BitVec 64)).toNat = 8 from rfl,
-                                                      Nat.mod_eq_of_lt (by omega)]
-                                                  have hand0 :
-                                                      (BitVec.ofInt 64 (Int.ofBytes
-                                                          ((bs.drop (off.toNat +
-                                                            i2.toNat)).take 8)) &&&
-                                                        0x8080808080808080#64) = 0#64 := by
-                                                    have hhc :
-                                                        (BitVec.ofInt 64 (Int.ofBytes
-                                                            ((bs.drop (off + i2).toNat).take 8)) &&&
-                                                          (0x8080808080808080 : BitVec 64)) =
-                                                          (0 : BitVec 64) := hc
-                                                    rw [hOffI2] at hhc
-                                                    simpa only [
-                                                      show (0x8080808080808080 : BitVec 64) =
-                                                        0x8080808080808080#64 from rfl,
-                                                      show (0 : BitVec 64) = 0#64 from rfl]
-                                                        using hhc
-                                                  have hRNext :=
-                                                    utf8DfaRun_range_ascii_extend8 hlenLe h8B hRun8
-                                                      hand0
-                                                  change _ ∧
-                                                    i.toNat ≤ (i2 + (8 : BitVec 64)).toNat ∧
-                                                    (i2 + (8 : BitVec 64)).toNat ≤ len.toNat ∧
-                                                    (BitVec.ofNat 64 (((8 : BitVec 64)).ule
-                                                      (len - (i2 + (8 : BitVec 64)))).toNat ≠
-                                                        0#64 →
-                                                      (i2 + (8 : BitVec 64)).toNat + 8 ≤
-                                                        len.toNat) ∧
-                                                    utf8DfaRun 0 (sliceRange bs off.toNat
-                                                      (off.toNat +
-                                                        (i2 + (8 : BitVec 64)).toNat)) = 0
-                                                  refine ⟨rfl, by rw [hi8Nat]; omega,
-                                                    by rw [hi8Nat]; omega, ?_,
-                                                    by rw [hi8Nat]; exact hRNext⟩
-                                                  intro hne
-                                                  have hle := ule_bv_ne0_toNat hne
-                                                  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-                                                      (by rw [hi8Nat]; omega)),
-                                                    show ((8 : BitVec 64)).toNat = 8 from rfl,
-                                                    hi8Nat] at hle
-                                                  omega
-                                              · tactic =>
-                                                  rw [ite_eq_right hgo8Ne,
-                                                    show (0 : BitVec 64) = 0#64 from rfl]
-                                                  simp
-                                              · tactic =>
-                                                  refine ⟨rfl, hi2Ge, hi2Le,
-                                                    fun h => False.elim (h rfl), hRun8⟩
-                                        · tactic =>
-                                            exact ⟨rfl, hi2Ge, hi2Le,
-                                              by rw [hst0, show (0#64 : BitVec 64).toNat = 0
-                                                from rfl, hRun8],
-                                              (if h : i.toNat < i2.toNat then Or.inl h
-                                               else Or.inr (by omega))⟩
-                        · tactic =>
-                            exact ⟨rfl, Nat.le_refl _, hiLe, hRunEq, Or.inr hiLt⟩)
+                                    exact ⟨rfl, hi2Ge, hi2Le,
+                                      by rw [hst0, show (0#64 : BitVec 64).toNat = 0 from rfl,
+                                        hRun8],
+                                      if h : i.toNat < i2.toNat then Or.inl h
+                                      else Or.inr (by omega)⟩
+                    · tactic => exact ⟨rfl, Nat.le_refl _, hiLe, hRunEq, Or.inr hiLt⟩)
           · tactic =>
               have hv := utf8_range_end_valid_decide (len := len) (by omega) hRunEq
               have hst0 : st = 0#64 := hc
@@ -666,8 +565,8 @@ theorem utf8Range_wp (Γ : Env) :
               simpa [hv1, show (1 : BitVec 64) = 1#64 from rfl] using hQ
           · tactic =>
               have hv := utf8_range_end_valid_decide (len := len) (by omega) hRunEq
-              have hstNe0 : st.toNat ≠ 0 := by
-                intro h0; apply hc; apply BitVec.eq_of_toNat_eq; simp [h0]
+              have hstNe0 : st.toNat ≠ 0 := fun h0 =>
+                hc (BitVec.eq_of_toNat_eq (by simp [h0]))
               have hv0 : validUtf8 (sliceRange bs off.toNat (off.toNat + len.toNat)) = false := by
                 rw [hv]; exact decide_eq_false hstNe0
               simpa [hv0, show (0 : BitVec 64) = 0#64 from rfl] using hQ

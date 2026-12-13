@@ -43,7 +43,11 @@ open LeanQbe.T.Native
 open LeanQbe.T.FastInterp
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open CertKit (wp_ofMod_of_env)
+open CertKit (wp_ofMod_of_env buf1Dom_spec list_replicate_add ba_append_rep_size
+  arena_in1_unpack arena_scr2_unpack sep_at0_append2 sep_at0_append3
+  extract_of_loadBytes bv64_ofNat_lt arena_in1_scr2_bounds arenaReadsOut_scr2_1
+  append_rep_inj append_rep2_inj loadBytes_exact_of_sep callSpec_in1_scr1_rc
+  callSpec_in1_scr1_imm_opt specAt_in1_scr1_imm_opt cross_arch_eq_rc runVerifiedPackedOpt_eq)
 
 @[expose] public section
 
@@ -184,9 +188,6 @@ end
 
 public section
 
-private abbrev cjBuf1Dom_spec {abi : NativeAbi} {extra : List UInt8 → Bool}
-    {ins : NativeInputs} := CertKit.buf1Dom_spec (abi := abi) (extra := extra) (ins := ins)
-
 theorem cjBuf1Dom_of {abi : NativeAbi} {extra : List UInt8 → Bool} {bs : List UInt8}
     (hwf : abi.wellFormed 1 = true)
     (hfit : bs.length + abi.scratch.toList.sum ≤ maxNativeArenaBytes)
@@ -194,35 +195,13 @@ theorem cjBuf1Dom_of {abi : NativeAbi} {extra : List UInt8 → Bool} {bs : List 
     cjBuf1Dom abi extra #[bs] = true :=
   CertKit.buf1Dom_of hwf hfit hex
 
-private abbrev cj_list_replicate_add := CertKit.list_replicate_add
-private abbrev cj_ba_append_rep_size := CertKit.ba_append_rep_size
-private abbrev cj_loadBytes_prefix {m : Mem 64} {a : BitVec 64} {k n : Nat} {bs : List UInt8} :=
-  CertKit.loadBytes_prefix (m := m) (a := a) (k := k) (n := n) (bs := bs)
-private abbrev cj_arena_in1_unpack {ins : NativeInputs} {inBufs : List (BitVec 64 × List UInt8)}
-    {bs : List UInt8} := CertKit.arena_in1_unpack (ins := ins) (inBufs := inBufs) (bs := bs)
-private abbrev cj_arena_scr1_unpack {cap : Nat} {scrBufs : List (BitVec 64 × List UInt8)} :=
-  CertKit.arena_scr1_unpack (cap := cap) (scrBufs := scrBufs)
-private abbrev cj_arena_scr2_unpack {c0 c1 : Nat} {scrBufs : List (BitVec 64 × List UInt8)} :=
-  CertKit.arena_scr2_unpack (c0 := c0) (c1 := c1) (scrBufs := scrBufs)
-
-private theorem cborHeadBytes_len_le9 (mt val : Nat) :
-    (cborHeadBytes mt val).length ≤ 9 := by
-  unfold cborHeadBytes
-  split
-  · simp
-  · split
-    · simp [beBytesNat_length]
-    · split
-      · simp [beBytesNat_length]
-      · split <;> simp [beBytesNat_length]
+private theorem cborHeadBytes_len_le9 (mt val : Nat) : (cborHeadBytes mt val).length ≤ 9 := by
+  unfold cborHeadBytes; repeat (split; · simp [beBytesNat_length])
+  simp [beBytesNat_length]
 
 private theorem cborEncodeAbi_wf (isText : Bool) (dstCap : Nat) :
     (cborEncodeAbi isText dstCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborEncodeAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.le_refl, and_true]
-  rw [show #[dstCap].size = 1 from rfl]
-  clear dstCap
-  cases isText <;> decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborEncodeAbi, NativeAbi.ofArgs]
 
 private theorem cborDecodeAbi_wf (expectedMt : UInt64) (dstCap : Nat) :
     (cborDecodeAbi expectedMt dstCap).wellFormed 1 = true := by
@@ -230,27 +209,15 @@ private theorem cborDecodeAbi_wf (expectedMt : UInt64) (dstCap : Nat) :
 
 private theorem cborValidateDetAbi_wf (workCap : Nat) :
     (cborValidateDetAbi workCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborValidateDetAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, and_true]
-  rw [show #[workCap].size = 1 from rfl]
-  clear workCap
-  decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborValidateDetAbi, NativeAbi.ofArgs]
 
 private theorem jsonValidateAbi_wf (workCap : Nat) :
     (jsonValidateAbi workCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonValidateAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, and_true]
-  rw [show #[workCap].size = 1 from rfl]
-  clear workCap
-  decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonValidateAbi, NativeAbi.ofArgs]
 
 private theorem jsonScanStatsAbi_wf (workCap : Nat) :
     (jsonScanStatsAbi workCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonScanStatsAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.le_refl, and_true]
-  rw [show #[workCap, jsonStatsOutBytes].size = 2 from rfl]
-  clear workCap
-  decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonScanStatsAbi, NativeAbi.ofArgs]
 
 private theorem isText_imm_beq (isText : Bool) :
     ((if isText then (1 : UInt64) else 0).toBitVec != 0#64) = isText := by
@@ -260,182 +227,58 @@ private theorem isText_imm_beq (isText : Bool) :
 theorem cborEncode_callSpec (isText : Bool) (dstCap : Nat := defaultCborCap) :
     QbeCallSpec cborUnit "cbor_encode_bytes"
       (cborEncodeAbi isText dstCap) (cborEncodeDom isText dstCap)
-      (CborEncodeNativePost isText dstCap) := by
-  refine QbeCallSpec.ofIn (U := cborUnit)
-    ⟨⟨cbor_encode_bytes, by dsimp [cborUnit, cborModule, cbor_fns]; simp, rfl⟩,
-      NativeAbi.scratchWellFormed_of_wellFormed (cborEncodeAbi_wf isText dstCap),
-      (fun ins hdom => (cjBuf1Dom_spec hdom).1), ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨harena, src, hins, _⟩ := cjBuf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := cj_arena_in1_unpack hins hin hnwi
-  obtain ⟨pd, dst, rfl, hdstLen, hpd, hdstRep, haScr⟩ := cj_arena_scr1_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (cborEncodeAbi isText dstCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hcapMax : dstCap ≤ maxNativeArenaBytes := by
-    simp only [hins, cborEncodeAbi, NativeAbi.ofArgs] at hsum; simp at hsum; omega
-  have hcapLt64 : dstCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hcapMax (by unfold maxNativeArenaBytes; decide)
-  rw [haIn, haScr] at hm
-  dsimp only [cborUnit, cborEncodeAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
-  rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
-    show [(pd, dst)].getD 0 (0#64, []) = (pd, dst) from rfl]
-  dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlenCap : (BitVec.ofNat 64 dst.length).toNat = dstCap := by
-    rw [hdstLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
-  refine cborEnv_has_encodeBytes _ m _ _
-    ⟨src, dst, emp, (by rw [hlenSrc]; exact Nat.le_refl _), (by omega),
-      (by rw [hlenCap, hdstLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc dst' m' hdst' hpost hm' => ?_⟩
-  have hdst'Len : dst'.length = dstCap := hdst'.trans hdstLen
-  have hload : m'.loadBytes pd dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  rw [hdst'Len] at hload
-  refine ⟨#[dst'], ArenaReadsOuts.singleton (j := 0) (len := dstCap) hload,
-    src, dst', hins, rfl, hdst'Len, ?_⟩
-  rw [hlenSrc, List.take_length, isText_imm_beq, hlenCap] at hpost
-  cases henc : cborEncodeBytes isText src with
-  | none => rw [henc] at hpost; dsimp only at hpost; simpa [hdstRep] using hpost
-  | some e =>
-    rw [henc] at hpost
-    dsimp only at hpost ⊢
-    by_cases hle : e.length ≤ dstCap
-    · rw [ite_eq_left hle] at hpost ⊢; exact hpost
-    · rw [ite_eq_right hle] at hpost ⊢; simpa [hdstRep] using hpost
+      (CborEncodeNativePost isText dstCap) :=
+  callSpec_in1_scr1_imm_opt (U := cborUnit) (f := cbor_encode_bytes)
+    (by dsimp [cborUnit, cborModule, cbor_fns]; simp) rfl (if isText then 1 else 0) dstCap
+    (cborEncodeBytes isText)
+    fun _ _ src dst m _ _ h1 _ h2 hdst _ hm hQ =>
+      cborEnv_has_encodeBytes _ m _ _
+        ⟨src, dst, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
+          (by rw [h2, hdst]; exact Nat.le_refl _), (by omega), hm,
+          fun rc dst' m' hdst' hpost hm' => hQ rc dst' m' hdst'
+            (by rw [h1, h2, List.take_length, isText_imm_beq] at hpost; exact hpost) hm'⟩
 
 /-- `QbeCallSpec` for `cbor_decode_bytes(src, src_len, dst, dst_cap, expected_mt)` (`≤ std3`). -/
 theorem cborDecode_callSpec (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
     QbeCallSpec cborUnit "cbor_decode_bytes"
       (cborDecodeAbi expectedMt dstCap) (cborDecodeDom expectedMt dstCap)
-      (CborDecodeNativePost expectedMt dstCap) := by
-  refine QbeCallSpec.ofIn (U := cborUnit)
-    ⟨⟨cbor_decode_bytes, by dsimp [cborUnit, cborModule, cbor_fns]; simp, rfl⟩,
-      NativeAbi.scratchWellFormed_of_wellFormed (cborDecodeAbi_wf expectedMt dstCap),
-      (fun ins hdom => (cjBuf1Dom_spec hdom).1), ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨harena, src, hins, _⟩ := cjBuf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := cj_arena_in1_unpack hins hin hnwi
-  obtain ⟨pd, dst, rfl, hdstLen, hpd, hdstRep, haScr⟩ := cj_arena_scr1_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (cborDecodeAbi expectedMt dstCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hcapMax : dstCap ≤ maxNativeArenaBytes := by
-    simp only [hins, cborDecodeAbi, NativeAbi.ofArgs] at hsum; simp at hsum; omega
-  have hcapLt64 : dstCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hcapMax (by unfold maxNativeArenaBytes; decide)
-  rw [haIn, haScr] at hm
-  dsimp only [cborUnit, cborDecodeAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
-  rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
-    show [(pd, dst)].getD 0 (0#64, []) = (pd, dst) from rfl]
-  dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlenCap : (BitVec.ofNat 64 dst.length).toNat = dstCap := by
-    rw [hdstLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
-  refine cborEnv_has_decodeBytes _ m _ _
-    ⟨src, dst, emp, (by rw [hlenSrc]; exact Nat.le_refl _), (by omega),
-      (by rw [hlenCap, hdstLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc dst' m' hdst' hpost hm' => ?_⟩
-  have hdst'Len : dst'.length = dstCap := hdst'.trans hdstLen
-  have hload : m'.loadBytes pd dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  rw [hdst'Len] at hload
-  refine ⟨#[dst'], ArenaReadsOuts.singleton (j := 0) (len := dstCap) hload,
-    src, dst', hins, rfl, hdst'Len, ?_⟩
-  rw [hlenSrc, List.take_length, hlenCap] at hpost
-  change match cborDecodeBytes expectedMt.toNat src with
-    | some p => if p.length ≤ dstCap then rc = BitVec.ofNat 64 p.length ∧ dst'.take p.length = p
-      else rc = 0xffffffffffffffff#64 ∧ dst' = dst
-    | none => rc = 0xffffffffffffffff#64 ∧ dst' = dst at hpost
-  cases hdec : cborDecodeBytes expectedMt.toNat src with
-  | none => rw [hdec] at hpost; dsimp only at hpost; simpa [hdstRep] using hpost
-  | some p =>
-    rw [hdec] at hpost
-    dsimp only at hpost ⊢
-    by_cases hle : p.length ≤ dstCap
-    · rw [ite_eq_left hle] at hpost ⊢; exact hpost
-    · rw [ite_eq_right hle] at hpost ⊢; simpa [hdstRep] using hpost
+      (CborDecodeNativePost expectedMt dstCap) :=
+  callSpec_in1_scr1_imm_opt (U := cborUnit) (f := cbor_decode_bytes)
+    (by dsimp [cborUnit, cborModule, cbor_fns]; simp) rfl expectedMt dstCap
+    (cborDecodeBytes expectedMt.toNat)
+    fun _ _ src dst m _ _ h1 _ h2 hdst _ hm hQ =>
+      cborEnv_has_decodeBytes _ m _ _
+        ⟨src, dst, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
+          (by rw [h2, hdst]; exact Nat.le_refl _), (by omega), hm,
+          fun rc dst' m' hdst' hpost hm' => hQ rc dst' m' hdst'
+            (by rw [h1, h2, List.take_length] at hpost; exact hpost) hm'⟩
 
 /-- `QbeCallSpec` for `cbor_validate_det(src, src_len, work, work_cap)` (`≤ std3`). -/
 theorem cborValidateDet_callSpec (workCap : Nat := cborWorkDetBytes) :
     QbeCallSpec cborUnit "cbor_validate_det"
       (cborValidateDetAbi workCap) (cborValidateDetDom workCap)
-      (CborValidateDetNativePost workCap) := by
-  refine QbeCallSpec.ofIn (U := cborUnit)
-    ⟨⟨cbor_validate_det, by dsimp [cborUnit, cborModule, cbor_fns]; simp, rfl⟩,
-      NativeAbi.scratchWellFormed_of_wellFormed (cborValidateDetAbi_wf workCap),
-      (fun ins hdom => (cjBuf1Dom_spec hdom).1), ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨harena, src, hins, _⟩ := cjBuf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := cj_arena_in1_unpack hins hin hnwi
-  obtain ⟨pw, wb, rfl, hwbLen, hpw, _, haScr⟩ := cj_arena_scr1_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (cborValidateDetAbi workCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hcapMax : workCap ≤ maxNativeArenaBytes := by
-    simp only [hins, cborValidateDetAbi, NativeAbi.ofArgs] at hsum; simp at hsum; omega
-  have hcapLt64 : workCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hcapMax (by unfold maxNativeArenaBytes; decide)
-  rw [haIn, haScr] at hm
-  dsimp only [cborUnit, cborValidateDetAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
-  rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
-    show [(pw, wb)].getD 0 (0#64, []) = (pw, wb) from rfl]
-  dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlenCap : (BitVec.ofNat 64 wb.length).toNat = workCap := by
-    rw [hwbLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
-  refine cborEnv_has_validateDet _ m _ _
-    ⟨src, wb, emp, (by rw [hlenSrc]; exact Nat.le_refl _), (by omega),
-      (by rw [hlenCap, hwbLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc wb' m' _ hrc _ => ?_⟩
-  rw [hlenSrc, hlenCap, List.take_length] at hrc
-  exact ⟨#[], ArenaReadsOuts.empty, src, hins, hrc, rfl⟩
+      (CborValidateDetNativePost workCap) :=
+  callSpec_in1_scr1_rc (U := cborUnit) (f := cbor_validate_det)
+    (by dsimp [cborUnit, cborModule, cbor_fns]; simp) rfl workCap
+    (fun bs => if cborValidDetDepth (workCap / 40) bs then 1#64 else 0#64)
+    fun _ _ src wb m _ _ h1 _ h2 hwb _ hm hQ =>
+      cborEnv_has_validateDet _ m _ _
+        ⟨src, wb, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
+          (by rw [h2, hwb]; exact Nat.le_refl _), (by omega), hm,
+          fun _ _ m' _ hrc _ => by rw [h1, h2, List.take_length] at hrc; exact hrc ▸ hQ m'⟩
 
 /-- `QbeCallSpec` for `json_validate_bytes(buf, len, work, work_cap)` (`≤ std3`). -/
 theorem jsonValidate_callSpec (workCap : Nat := jsonWorkBytes) :
     QbeCallSpec jsonUnit "json_validate_bytes"
-      (jsonValidateAbi workCap) (jsonValidateDom workCap) (JsonValidateNativePost workCap) := by
-  refine QbeCallSpec.ofIn (U := jsonUnit)
-    ⟨⟨json_validate_bytes, by dsimp [jsonUnit, jsonModule, json_fns]; simp, rfl⟩,
-      NativeAbi.scratchWellFormed_of_wellFormed (jsonValidateAbi_wf workCap),
-      (fun ins hdom => (cjBuf1Dom_spec hdom).1), ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨harena, src, hins, _⟩ := cjBuf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := cj_arena_in1_unpack hins hin hnwi
-  obtain ⟨pw, wb, rfl, hwbLen, hpw, _, haScr⟩ := cj_arena_scr1_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (jsonValidateAbi workCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hsrcLtMax : src.length < 2 ^ 64 - 1 := by
-    simp only [hins, jsonValidateAbi, NativeAbi.ofArgs] at hsum
-    have : maxNativeArenaBytes = 2 ^ 40 := rfl
-    simp at hsum; omega
-  have hcapLt64 : workCap < 2 ^ 64 := by
-    simp only [hins, jsonValidateAbi, NativeAbi.ofArgs] at hsum
-    have : maxNativeArenaBytes = 2 ^ 40 := rfl
-    simp at hsum; omega
-  rw [haIn, haScr] at hm
-  dsimp only [jsonUnit, jsonValidateAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
-  rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
-    show [(pw, wb)].getD 0 (0#64, []) = (pw, wb) from rfl]
-  dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlenCap : (BitVec.ofNat 64 wb.length).toNat = workCap := by
-    rw [hwbLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
-  refine jsonEnv_has_validate _ m _ _
-    ⟨src, wb, emp, (by rw [hlenSrc]; exact Nat.le_refl _), (by rw [hlenSrc]; exact hsrcLtMax),
-      (by omega), (by rw [hlenCap, hwbLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc wb' m' _ hrc _ => ?_⟩
-  rw [hlenSrc, hlenCap, List.take_length] at hrc
-  exact ⟨#[], ArenaReadsOuts.empty, src, hins, hrc, rfl⟩
+      (jsonValidateAbi workCap) (jsonValidateDom workCap) (JsonValidateNativePost workCap) :=
+  callSpec_in1_scr1_rc (U := jsonUnit) (f := json_validate_bytes)
+    (by dsimp [jsonUnit, jsonModule, json_fns]; simp) rfl workCap
+    (fun bs => if (jsonScanStatsSpec workCap bs).isSome then 1#64 else 0#64)
+    fun _ _ src wb m _ _ h1 hsrcLt h2 hwb _ hm hQ =>
+      jsonEnv_has_validate _ m _ _
+        ⟨src, wb, emp, (by rw [h1]; exact Nat.le_refl _), (by rw [h1]; exact hsrcLt),
+          (by omega), (by rw [h2, hwb]; exact Nat.le_refl _), (by omega), hm,
+          fun _ _ m' _ hrc _ => by rw [h1, h2, List.take_length] at hrc; exact hrc ▸ hQ m'⟩
 
 /-- `QbeCallSpec` for `json_scan_stats(buf, len, work, work_cap, out_stats)` (`≤ std3`). -/
 theorem jsonScanStats_callSpec (workCap : Nat := jsonWorkBytes) :
@@ -444,60 +287,39 @@ theorem jsonScanStats_callSpec (workCap : Nat := jsonWorkBytes) :
   refine QbeCallSpec.ofIn (U := jsonUnit)
     ⟨⟨json_scan_stats, by dsimp [jsonUnit, jsonModule, json_fns]; simp, rfl⟩,
       NativeAbi.scratchWellFormed_of_wellFormed (jsonScanStatsAbi_wf workCap),
-      (fun ins hdom => (cjBuf1Dom_spec hdom).1), ?_⟩
+      (fun ins hdom => (buf1Dom_spec hdom).1), ?_⟩
   intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨harena, src, hins, _⟩ := cjBuf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := cj_arena_in1_unpack hins hin hnwi
+  obtain ⟨harena, src, hins, _⟩ := buf1Dom_spec hdom
+  obtain ⟨p0, rfl, hp0, haIn⟩ := arena_in1_unpack hins hin hnwi
   obtain ⟨pw, po, wb, outBs, rfl, hwbLen, houtLen, houtRep, hpw, hpo, haScr⟩ :=
-    cj_arena_scr2_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (jsonScanStatsAbi workCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hsrcLtMax : src.length < 2 ^ 64 - 1 := by
-    simp only [hins, jsonScanStatsAbi, NativeAbi.ofArgs] at hsum
-    have : maxNativeArenaBytes = 2 ^ 40 := rfl
-    simp at hsum; omega
-  have hcapLt64 : workCap < 2 ^ 64 := by
-    simp only [hins, jsonScanStatsAbi, NativeAbi.ofArgs] at hsum
-    have : maxNativeArenaBytes = 2 ^ 40 := rfl
-    simp at hsum; omega
+    arena_scr2_unpack hscr hnws
+  obtain ⟨hsrcLtMax, hcapLt64, _⟩ := arena_in1_scr2_bounds (hins ▸ harena) rfl
   rw [haIn, haScr] at hm
   dsimp only [jsonUnit, jsonScanStatsAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
   rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
     show [(pw, wb), (po, outBs)].getD 0 (0#64, []) = (pw, wb) from rfl,
     show [(pw, wb), (po, outBs)].getD 1 (0#64, []) = (po, outBs) from rfl]
   dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hlenSrc := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
   have hlenCap : (BitVec.ofNat 64 wb.length).toNat = workCap := by
-    rw [hwbLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
+    rw [hwbLen, bv64_ofNat_lt hcapLt64]
   refine jsonEnv_has_scanStats _ m _ _
     ⟨src, wb, outBs, emp,
       (by rw [hlenSrc]; exact Nat.le_refl _), (by rw [hlenSrc]; exact hsrcLtMax), (by omega),
       (by rw [hlenCap, hwbLen]; exact Nat.le_refl _), (by omega),
       (by rw [houtLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc wb' outBs' m' _ hout' hpost hm' => ?_⟩
-  have hout'Len : outBs'.length = jsonStatsOutBytes := hout'.trans houtLen
-  have hload : m'.loadBytes po outBs'.length = some outBs' :=
-    loadBytes_sep_At (by unfold jsonStatsOutBytes at hout'Len; omega) (by framecalc using hm')
-  rw [hout'Len] at hload
-  refine ⟨#[outBs'], ArenaReadsOuts.singleton (j := 1) (len := jsonStatsOutBytes) hload,
-    src, outBs', hins, rfl, hout'Len, ?_⟩
+      by fperm hm, fun _ _ outBs' m' _ hout' hpost hm' => ?_⟩
+  obtain ⟨hout'Len, houts⟩ := arenaReadsOut_scr2_1 hout' houtLen hpo (by fperm hm')
+  refine ⟨#[outBs'], houts, src, outBs', hins, rfl, hout'Len, ?_⟩
   rw [hlenSrc, hlenCap, List.take_length] at hpost
   cases hjs : jsonScanStatsSpec workCap src with
-  | none =>
-    rw [hjs] at hpost
-    dsimp only at hpost
-    simpa [houtRep] using hpost
+  | none => rw [hjs] at hpost; simpa [houtRep] using hpost
   | some t =>
     rcases t with ⟨vc, md, rk⟩
     rw [hjs] at hpost
     dsimp only at hpost
     have hout24 : outBs'.length = 24 := by simpa [jsonStatsOutBytes] using hout'Len
-    have htake : outBs'.take 24 = outBs' := List.take_of_length_le (by omega)
-    rw [htake] at hpost
-    exact hpost
+    rwa [List.take_of_length_le (by omega : outBs'.length ≤ 24)] at hpost
 
 end
 
@@ -586,20 +408,12 @@ def DualArchCborJsonCert.ofExported {x64Sem arm64Sem : NativeSem}
     (haj1 : exported "json_validate_bytes" rAJ.exports = true)
     (haj2 : exported "json_scan_stats" rAJ.exports = true) :
     DualArchCborJsonCert x64Sem arm64Sem :=
-  { x64CborReal := rXC
-    arm64CborReal := rAC
-    x64JsonReal := rXJ
-    arm64JsonReal := rAJ
-    hx64CborEnc := mem_of_exported hxc1
-    hx64CborDec := mem_of_exported hxc2
-    hx64CborVal := mem_of_exported hxc3
-    harmCborEnc := mem_of_exported hac1
-    harmCborDec := mem_of_exported hac2
-    harmCborVal := mem_of_exported hac3
-    hx64JsonVal := mem_of_exported hxj1
-    hx64JsonStats := mem_of_exported hxj2
-    harmJsonVal := mem_of_exported haj1
-    harmJsonStats := mem_of_exported haj2 }
+  { x64CborReal := rXC, arm64CborReal := rAC, x64JsonReal := rXJ, arm64JsonReal := rAJ
+    hx64CborEnc := mem_of_exported hxc1, hx64CborDec := mem_of_exported hxc2
+    hx64CborVal := mem_of_exported hxc3, harmCborEnc := mem_of_exported hac1
+    harmCborDec := mem_of_exported hac2, harmCborVal := mem_of_exported hac3
+    hx64JsonVal := mem_of_exported hxj1, hx64JsonStats := mem_of_exported hxj2
+    harmJsonVal := mem_of_exported haj1, harmJsonStats := mem_of_exported haj2 }
 
 theorem real_cborEncode_spec {sem : NativeSem} (R : Realization sem cborUnit)
     (hfn : "cbor_encode_bytes" ∈ R.exports)
@@ -643,26 +457,12 @@ theorem DualArchCborJsonCert.cborValidateDet_cross_arch_eq {x64Sem arm64Sem : Na
       (cborValidateDetAbi workCap) #[bs] obsA) :
     obsX = obsA ∧
     obsX.rc = (if cborValidDetDepth (workCap / 40) bs then 1#64 else 0#64) := by
-  have hdom : (cborValidateDetProc workCap).dom #[bs] = true := by
-    refine cjBuf1Dom_of (abi := cborValidateDetAbi workCap) (extra := fun _ => true)
-      (cborValidateDetAbi_wf workCap) ?_ rfl
-    change bs.length + [workCap].sum ≤ maxNativeArenaBytes
-    simpa using hlen
-  have hpX := NativeProc.post_of_returns
-    (C.x64CborReal.returns (P := cborValidateDetProc workCap) (ins := #[bs])
-      C.hx64CborVal hdom hrX)
-  have hpA := NativeProc.post_of_returns
-    (C.arm64CborReal.returns (P := cborValidateDetProc workCap) (ins := #[bs])
-      C.harmCborVal hdom hrA)
-  rcases hpX with ⟨bsX, h1, hrcX, hoX⟩
-  rcases hpA with ⟨bsA, h2, hrcA, hoA⟩
-  have hbsX : bs = bsX := by simpa using h1
-  have hbsA : bs = bsA := by simpa using h2
-  subst hbsX; subst hbsA
-  cases obsX; cases obsA
-  simp only at hrcX hoX hrcA hoA
-  subst hrcX; subst hoX; subst hrcA; subst hoA
-  exact ⟨rfl, rfl⟩
+  have hdom : cborValidateDetDom workCap #[bs] = true :=
+    cjBuf1Dom_of (abi := cborValidateDetAbi workCap) (extra := fun _ => true)
+      (cborValidateDetAbi_wf workCap)
+      (by change bs.length + [workCap].sum ≤ maxNativeArenaBytes; simpa using hlen) rfl
+  exact cross_arch_eq_rc (P := cborValidateDetProc workCap) C.x64CborReal C.arm64CborReal
+    (fun _ _ h => h) C.hx64CborVal C.harmCborVal hdom hrX hrA
 
 theorem DualArchCborJsonCert.jsonValidate_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (C : DualArchCborJsonCert x64Sem arm64Sem)
@@ -674,25 +474,12 @@ theorem DualArchCborJsonCert.jsonValidate_cross_arch_eq {x64Sem arm64Sem : Nativ
       (jsonValidateAbi workCap) #[bs] obsA) :
     obsX = obsA ∧
     obsX.rc = (if (jsonScanStatsSpec workCap bs).isSome then 1#64 else 0#64) := by
-  have hdom : (jsonValidateProc workCap).dom #[bs] = true := by
-    refine cjBuf1Dom_of (abi := jsonValidateAbi workCap) (extra := fun _ => true)
-      (jsonValidateAbi_wf workCap) ?_ rfl
-    change bs.length + [workCap].sum ≤ maxNativeArenaBytes
-    simpa using hlen
-  have hpX := NativeProc.post_of_returns
-    (C.x64JsonReal.returns (P := jsonValidateProc workCap) (ins := #[bs]) C.hx64JsonVal hdom hrX)
-  have hpA := NativeProc.post_of_returns
-    (C.arm64JsonReal.returns (P := jsonValidateProc workCap) (ins := #[bs])
-      C.harmJsonVal hdom hrA)
-  rcases hpX with ⟨bsX, h1, hrcX, hoX⟩
-  rcases hpA with ⟨bsA, h2, hrcA, hoA⟩
-  have hbsX : bs = bsX := by simpa using h1
-  have hbsA : bs = bsA := by simpa using h2
-  subst hbsX; subst hbsA
-  cases obsX; cases obsA
-  simp only at hrcX hoX hrcA hoA
-  subst hrcX; subst hoX; subst hrcA; subst hoA
-  exact ⟨rfl, rfl⟩
+  have hdom : jsonValidateDom workCap #[bs] = true :=
+    cjBuf1Dom_of (abi := jsonValidateAbi workCap) (extra := fun _ => true)
+      (jsonValidateAbi_wf workCap)
+      (by change bs.length + [workCap].sum ≤ maxNativeArenaBytes; simpa using hlen) rfl
+  exact cross_arch_eq_rc (P := jsonValidateProc workCap) C.x64JsonReal C.arm64JsonReal
+    (fun _ _ h => h) C.hx64JsonVal C.harmJsonVal hdom hrX hrA
 
 theorem DualArchCborJsonCert.jsonScanStats_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (C : DualArchCborJsonCert x64Sem arm64Sem)
@@ -843,26 +630,20 @@ def jsonVerifiedMod {P : Prog} (hc : FastInterp.compile jsonModule = .ok P) : Ve
 def jsonPackedProg {P : Prog} (hc : FastInterp.compile jsonModule = .ok P) : PackedProg :=
   (jsonVerifiedMod hc).pack64
 
-private theorem cj_bv64_lt {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Base-0 `SpecAt` precondition for `cbor_encode_bytes`. -/
 def CborEncodeFiPre (isText : Bool) (dstCap : Nat) :
     Tup Val [i64, i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pDst, cDst, fTxt, ()), mem =>
-    ∃ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 ∧
-      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
-      pDst = BitVec.ofNat 64 src.length ∧ cDst = BitVec.ofNat 64 dstCap ∧
-      fTxt = (if isText then 1#64 else 0#64) ∧ src.length + dstCap < 2 ^ 64 ∧
-      dstCap < 2 ^ 64 - 1
+    ∃ src : List UInt8, mem = src ++ List.replicate dstCap 0 ∧ pSrc = 0#64 ∧
+      lSrc = BitVec.ofNat 64 src.length ∧ pDst = BitVec.ofNat 64 src.length ∧
+      cDst = BitVec.ofNat 64 dstCap ∧ fTxt = (if isText then 1#64 else 0#64) ∧
+      src.length + dstCap < 2 ^ 64 ∧ dstCap < 2 ^ 64 - 1
 
 /-- Base-0 `SpecAt` postcondition for `cbor_encode_bytes`. -/
 def CborEncodeFiPost (isText : Bool) (dstCap : Nat) :
     Tup Val [i64, i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, _, ()), mem, rc, m' =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 → src.length + dstCap < 2 ^ 64 →
+    ∀ src : List UInt8, mem = src ++ List.replicate dstCap 0 → src.length + dstCap < 2 ^ 64 →
       dstCap < 2 ^ 64 - 1 →
       match cborEncodeBytes isText src with
       | some e =>
@@ -876,19 +657,16 @@ def CborEncodeFiPost (isText : Bool) (dstCap : Nat) :
 def CborDecodeFiPre (expectedMt : UInt64) (dstCap : Nat) :
     Tup Val [i64, i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pDst, cDst, fMt, ()), mem =>
-    ∃ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 ∧
-      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
-      pDst = BitVec.ofNat 64 src.length ∧ cDst = BitVec.ofNat 64 dstCap ∧
-      fMt = expectedMt.toBitVec ∧ src.length + dstCap < 2 ^ 64 ∧
-      dstCap < 2 ^ 64 - 1
+    ∃ src : List UInt8, mem = src ++ List.replicate dstCap 0 ∧ pSrc = 0#64 ∧
+      lSrc = BitVec.ofNat 64 src.length ∧ pDst = BitVec.ofNat 64 src.length ∧
+      cDst = BitVec.ofNat 64 dstCap ∧ fMt = expectedMt.toBitVec ∧
+      src.length + dstCap < 2 ^ 64 ∧ dstCap < 2 ^ 64 - 1
 
 /-- Base-0 `SpecAt` postcondition for `cbor_decode_bytes`. -/
 def CborDecodeFiPost (expectedMt : UInt64) (dstCap : Nat) :
     Tup Val [i64, i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, _, ()), mem, rc, m' =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 → src.length + dstCap < 2 ^ 64 →
+    ∀ src : List UInt8, mem = src ++ List.replicate dstCap 0 → src.length + dstCap < 2 ^ 64 →
       dstCap < 2 ^ 64 - 1 →
       match cborDecodeBytes expectedMt.toNat src with
       | some p =>
@@ -899,64 +677,51 @@ def CborDecodeFiPost (expectedMt : UInt64) (dstCap : Nat) :
       | none => rc = 0xffffffffffffffff#64
 
 /-- Base-0 `SpecAt` precondition for `cbor_validate_det`. -/
-def CborValidateDetFiPre (workCap : Nat) :
-    Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
+def CborValidateDetFiPre (workCap : Nat) : Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pWork, cWork, ()), mem =>
-    ∃ src : List UInt8,
-      mem = src ++ List.replicate workCap 0 ∧
-      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
-      pWork = BitVec.ofNat 64 src.length ∧ cWork = BitVec.ofNat 64 workCap ∧
-      src.length + workCap < 2 ^ 64
+    ∃ src : List UInt8, mem = src ++ List.replicate workCap 0 ∧ pSrc = 0#64 ∧
+      lSrc = BitVec.ofNat 64 src.length ∧ pWork = BitVec.ofNat 64 src.length ∧
+      cWork = BitVec.ofNat 64 workCap ∧ src.length + workCap < 2 ^ 64
 
 /-- Base-0 `SpecAt` postcondition for `cbor_validate_det`. -/
 def CborValidateDetFiPost (workCap : Nat) :
     Tup Val [i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, ()), mem, rc, _ =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate workCap 0 → src.length + workCap < 2 ^ 64 →
+    ∀ src : List UInt8, mem = src ++ List.replicate workCap 0 → src.length + workCap < 2 ^ 64 →
       rc = (if cborValidDetDepth (workCap / 40) src then 1#64 else 0#64)
 
 /-- Base-0 `SpecAt` precondition for `json_validate_bytes`. -/
-def JsonValidateFiPre (workCap : Nat) :
-    Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
+def JsonValidateFiPre (workCap : Nat) : Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pWork, cWork, ()), mem =>
-    ∃ src : List UInt8,
-      mem = src ++ List.replicate workCap 0 ∧
-      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
-      pWork = BitVec.ofNat 64 src.length ∧ cWork = BitVec.ofNat 64 workCap ∧
-      src.length < 2 ^ 64 - 1 ∧ src.length + workCap < 2 ^ 64
+    ∃ src : List UInt8, mem = src ++ List.replicate workCap 0 ∧ pSrc = 0#64 ∧
+      lSrc = BitVec.ofNat 64 src.length ∧ pWork = BitVec.ofNat 64 src.length ∧
+      cWork = BitVec.ofNat 64 workCap ∧ src.length < 2 ^ 64 - 1 ∧ src.length + workCap < 2 ^ 64
 
 /-- Base-0 `SpecAt` postcondition for `json_validate_bytes`. -/
 def JsonValidateFiPost (workCap : Nat) :
     Tup Val [i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, ()), mem, rc, _ =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate workCap 0 → src.length < 2 ^ 64 - 1 →
+    ∀ src : List UInt8, mem = src ++ List.replicate workCap 0 → src.length < 2 ^ 64 - 1 →
       src.length + workCap < 2 ^ 64 →
       rc = (if (jsonScanStatsSpec workCap src).isSome then 1#64 else 0#64)
 
 /-- Base-0 `SpecAt` precondition for `json_scan_stats`. -/
-def JsonScanStatsFiPre (workCap : Nat) :
-    Tup Val [i64, i64, i64, i64, i64] → List UInt8 → Prop
+def JsonScanStatsFiPre (workCap : Nat) : Tup Val [i64, i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pWork, cWork, pOut, ()), mem =>
-    ∃ src : List UInt8,
-      mem = src ++ List.replicate (workCap + jsonStatsOutBytes) 0 ∧
-      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
-      pWork = BitVec.ofNat 64 src.length ∧ cWork = BitVec.ofNat 64 workCap ∧
-      pOut = BitVec.ofNat 64 (src.length + workCap) ∧
+    ∃ src : List UInt8, mem = src ++ List.replicate (workCap + jsonStatsOutBytes) 0 ∧
+      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧ pWork = BitVec.ofNat 64 src.length ∧
+      cWork = BitVec.ofNat 64 workCap ∧ pOut = BitVec.ofNat 64 (src.length + workCap) ∧
       src.length < 2 ^ 64 - 1 ∧ src.length + workCap + jsonStatsOutBytes < 2 ^ 64
 
 /-- Base-0 `SpecAt` postcondition for `json_scan_stats`. -/
 def JsonScanStatsFiPost (workCap : Nat) :
     Tup Val [i64, i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, _, ()), mem, rc, m' =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate (workCap + jsonStatsOutBytes) 0 →
+    ∀ src : List UInt8, mem = src ++ List.replicate (workCap + jsonStatsOutBytes) 0 →
       src.length < 2 ^ 64 - 1 → src.length + workCap + jsonStatsOutBytes < 2 ^ 64 →
       match jsonScanStatsSpec workCap src with
       | some (vc, md, rk) =>
-        rc = 1#64 ∧
-        m'.loadBytes (BitVec.ofNat 64 (src.length + workCap)) jsonStatsOutBytes =
+        rc = 1#64 ∧ m'.loadBytes (BitVec.ofNat 64 (src.length + workCap)) jsonStatsOutBytes =
           some (bytesOf (t := i64) [BitVec.ofNat 64 vc, BitVec.ofNat 64 md, BitVec.ofNat 64 rk])
       | none => rc = 0#64
 
@@ -964,151 +729,93 @@ end
 
 public section
 
-private abbrev cj_sep_at0_append2 := CertKit.sep_at0_append2
-private abbrev cj_sep_at0_append3 := CertKit.sep_at0_append3
-
 theorem cborEncode_specAt (isText : Bool) (dstCap : Nat) :
     SpecAt [i64, i64, i64, i64, i64] cborEnv cborModule cbor_encode_bytes
-      (CborEncodeFiPre isText dstCap) (CborEncodeFiPost isText dstCap) := by
-  refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pDst, cDst, fTxt, ⟨⟩⟩ mem ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, hfit, _⟩ _
-  have hm := cj_sep_at0_append2 src (List.replicate dstCap 0) (by simp; omega)
-  have h1 := cj_bv64_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := cj_bv64_lt (show dstCap < 2 ^ 64 by omega)
-  refine wp_ofMod_of_env cborModule_ok (by dsimp [cborModule, cbor_fns]; simp)
-    (cborEnv_has_encodeBytes _ _ _ _
-      ⟨src, List.replicate dstCap 0, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
-        (by rw [h2]; simp), (by simp; omega), by framecalc using hm,
-        fun rc dst' m' hdst' hpost hm' => ?_⟩)
-  intro src' hmEq _ _
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq; simp at this; omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  have hdstLen : dst'.length = dstCap := by simpa using hdst'
-  have hload : m'.loadBytes (BitVec.ofNat 64 src.length) dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  have htxtB : ((if isText then 1#64 else 0#64) != 0#64) = isText := by cases isText <;> decide
-  rw [h1, List.take_length, h2, htxtB] at hpost
-  cases henc : cborEncodeBytes isText src with
-  | none => rw [henc] at hpost; exact hpost.1
-  | some e =>
-    rw [henc] at hpost
-    dsimp only at hpost ⊢
-    by_cases hle : e.length ≤ dstCap
-    · rw [ite_eq_left hle] at hpost ⊢
-      refine ⟨hpost.1, ?_⟩
-      have hp := cj_loadBytes_prefix hle (hdstLen ▸ hload)
-      rw [hpost.2] at hp
-      exact hp
-    · rw [ite_eq_right hle] at hpost ⊢; exact hpost.1
+      (CborEncodeFiPre isText dstCap) (CborEncodeFiPost isText dstCap) :=
+  specAt_in1_scr1_imm_opt cborModule_ok (by dsimp [cborModule, cbor_fns]; simp) rfl rfl
+    (if isText then 1#64 else 0#64) dstCap (cborEncodeBytes isText)
+    (by rintro ⟨_, _, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, h1, h2⟩
+        exact ⟨src, rfl, rfl, h1, h2⟩)
+    (by rintro ⟨_, _, _, _, _, ⟨⟩⟩ src _ _ hopt src' hmEq _ _
+        cases append_rep_inj hmEq; exact hopt)
+    fun src m _ _ h1 h2 hfit hm hQ =>
+      cborEnv_has_encodeBytes _ m _ _
+        ⟨src, List.replicate dstCap 0, emp, (by rw [h1]; exact Nat.le_refl _),
+          (by omega), (by rw [h2]; simp), (by simp; omega), hm,
+          fun rc dst' m' hdst' hpost hm' => hQ rc dst' m' hdst'
+            (by have htxtB : ((if isText then 1#64 else 0#64) != 0#64) = isText := by
+                  cases isText <;> decide
+                rw [h1, h2, List.take_length, htxtB] at hpost; exact hpost) hm'⟩
 
 theorem cborDecode_specAt (expectedMt : UInt64) (dstCap : Nat) :
     SpecAt [i64, i64, i64, i64, i64] cborEnv cborModule cbor_decode_bytes
-      (CborDecodeFiPre expectedMt dstCap) (CborDecodeFiPost expectedMt dstCap) := by
-  refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pDst, cDst, fMt, ⟨⟩⟩ mem ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, hfit, _⟩ _
-  have hm := cj_sep_at0_append2 src (List.replicate dstCap 0) (by simp; omega)
-  have h1 := cj_bv64_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := cj_bv64_lt (show dstCap < 2 ^ 64 by omega)
-  refine wp_ofMod_of_env cborModule_ok (by dsimp [cborModule, cbor_fns]; simp)
-    (cborEnv_has_decodeBytes _ _ _ _
-      ⟨src, List.replicate dstCap 0, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
-        (by rw [h2]; simp), (by simp; omega), by framecalc using hm,
-        fun rc dst' m' hdst' hpost hm' => ?_⟩)
-  intro src' hmEq _ _
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq; simp at this; omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  have hdstLen : dst'.length = dstCap := by simpa using hdst'
-  have hload : m'.loadBytes (BitVec.ofNat 64 src.length) dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  rw [h1, List.take_length, h2] at hpost
-  change match cborDecodeBytes expectedMt.toNat src with
-    | some p => if p.length ≤ dstCap then rc = BitVec.ofNat 64 p.length ∧ dst'.take p.length = p
-      else rc = 0xffffffffffffffff#64 ∧ dst' = List.replicate dstCap 0
-    | none => rc = 0xffffffffffffffff#64 ∧ dst' = List.replicate dstCap 0 at hpost
-  cases hdec : cborDecodeBytes expectedMt.toNat src with
-  | none => rw [hdec] at hpost; exact hpost.1
-  | some p =>
-    rw [hdec] at hpost
-    dsimp only at hpost ⊢
-    by_cases hle : p.length ≤ dstCap
-    · rw [ite_eq_left hle] at hpost ⊢
-      refine ⟨hpost.1, ?_⟩
-      have hp := cj_loadBytes_prefix hle (hdstLen ▸ hload)
-      rw [hpost.2] at hp
-      exact hp
-    · rw [ite_eq_right hle] at hpost ⊢; exact hpost.1
+      (CborDecodeFiPre expectedMt dstCap) (CborDecodeFiPost expectedMt dstCap) :=
+  specAt_in1_scr1_imm_opt cborModule_ok (by dsimp [cborModule, cbor_fns]; simp) rfl rfl
+    expectedMt.toBitVec dstCap (cborDecodeBytes expectedMt.toNat)
+    (by rintro ⟨_, _, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, h1, h2⟩
+        exact ⟨src, rfl, rfl, h1, h2⟩)
+    (by rintro ⟨_, _, _, _, _, ⟨⟩⟩ src _ _ hopt src' hmEq _ _
+        cases append_rep_inj hmEq; exact hopt)
+    fun src m _ _ h1 h2 hfit hm hQ =>
+      cborEnv_has_decodeBytes _ m _ _
+        ⟨src, List.replicate dstCap 0, emp, (by rw [h1]; exact Nat.le_refl _),
+          (by omega), (by rw [h2]; simp), (by simp; omega), hm,
+          fun rc dst' m' hdst' hpost hm' => hQ rc dst' m' hdst'
+            (by rw [h1, h2, List.take_length] at hpost; exact hpost) hm'⟩
 
 theorem cborValidateDet_specAt (workCap : Nat) :
     SpecAt [i64, i64, i64, i64] cborEnv cborModule cbor_validate_det
       (CborValidateDetFiPre workCap) (CborValidateDetFiPost workCap) := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pWork, cWork, ⟨⟩⟩ mem ⟨src, rfl, rfl, rfl, rfl, rfl, hfit⟩ _
-  have hm := cj_sep_at0_append2 src (List.replicate workCap 0) (by simp; omega)
-  have h1 := cj_bv64_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := cj_bv64_lt (show workCap < 2 ^ 64 by omega)
+  rintro ⟨_, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, hfit⟩ _
+  have hm := sep_at0_append2 src (List.replicate workCap 0) (by simp; omega)
+  have h1 := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
+  have h2 := bv64_ofNat_lt (show workCap < 2 ^ 64 by omega)
   refine wp_ofMod_of_env cborModule_ok (by dsimp [cborModule, cbor_fns]; simp)
     (cborEnv_has_validateDet _ _ _ _
       ⟨src, List.replicate workCap 0, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
-        (by rw [h2]; simp), (by simp; omega), by framecalc using hm,
-        fun rc wb' m' _ hrc _ => ?_⟩)
-  intro src' hmEq _
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq; simp at this; omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
+        (by rw [h2]; simp), (by simp; omega), by fperm hm,
+        fun _ _ _ _ hrc _ src' hmEq _ => ?_⟩)
+  cases append_rep_inj hmEq
   simpa [h1, h2, List.take_length] using hrc
 
 theorem jsonValidate_specAt (workCap : Nat) :
     SpecAt [i64, i64, i64, i64] jsonEnv jsonModule json_validate_bytes
       (JsonValidateFiPre workCap) (JsonValidateFiPost workCap) := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pWork, cWork, ⟨⟩⟩ mem ⟨src, rfl, rfl, rfl, rfl, rfl, hlt, hfit⟩ _
-  have hm := cj_sep_at0_append2 src (List.replicate workCap 0) (by simp; omega)
-  have h1 := cj_bv64_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := cj_bv64_lt (show workCap < 2 ^ 64 by omega)
+  rintro ⟨_, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, hlt, hfit⟩ _
+  have hm := sep_at0_append2 src (List.replicate workCap 0) (by simp; omega)
+  have h1 := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
+  have h2 := bv64_ofNat_lt (show workCap < 2 ^ 64 by omega)
   refine wp_ofMod_of_env jsonModule_ok (by dsimp [jsonModule, json_fns]; simp)
     (jsonEnv_has_validate _ _ _ _
       ⟨src, List.replicate workCap 0, emp, (by rw [h1]; exact Nat.le_refl _),
         (by rw [h1]; exact hlt), (by omega), (by rw [h2]; simp), (by simp; omega),
-        by framecalc using hm, fun rc wb' m' _ hrc _ => ?_⟩)
-  intro src' hmEq _ _
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq; simp at this; omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
+        by fperm hm, fun _ _ _ _ hrc _ src' hmEq _ _ => ?_⟩)
+  cases append_rep_inj hmEq
   simpa [h1, h2, List.take_length] using hrc
 
 theorem jsonScanStats_specAt (workCap : Nat) :
     SpecAt [i64, i64, i64, i64, i64] jsonEnv jsonModule json_scan_stats
       (JsonScanStatsFiPre workCap) (JsonScanStatsFiPost workCap) := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pWork, cWork, pOut, ⟨⟩⟩ mem ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, hlt, hfit⟩ _
-  have hm := cj_sep_at0_append3 src (List.replicate workCap 0)
+  rintro ⟨_, _, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, hlt, hfit⟩ _
+  have hm := sep_at0_append3 src (List.replicate workCap 0)
     (List.replicate jsonStatsOutBytes 0) (by simp; omega)
-  have heqRep : List.replicate (workCap + jsonStatsOutBytes) (0 : UInt8) =
-      List.replicate workCap 0 ++ List.replicate jsonStatsOutBytes 0 :=
-    cj_list_replicate_add workCap jsonStatsOutBytes 0
-  rw [heqRep, ← List.append_assoc]
+  rw [list_replicate_add workCap jsonStatsOutBytes 0, ← List.append_assoc]
   simp only [List.length_replicate] at hm
-  have h1 := cj_bv64_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := cj_bv64_lt (show workCap < 2 ^ 64 by omega)
+  have h1 := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
+  have h2 := bv64_ofNat_lt (show workCap < 2 ^ 64 by omega)
   refine wp_ofMod_of_env jsonModule_ok (by dsimp [jsonModule, json_fns]; simp)
     (jsonEnv_has_scanStats _ _ _ _
       ⟨src, List.replicate workCap 0, List.replicate jsonStatsOutBytes 0, emp,
         (by rw [h1]; exact Nat.le_refl _), (by rw [h1]; exact hlt), (by omega),
         (by rw [h2]; simp), (by simp; omega), (by decide), (by decide),
-        by framecalc using hm, fun rc wb' outBs' m' _ hout' hpost hm' => ?_⟩)
-  intro src' hmEq _ _
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq; simp at this; omega
-  rw [List.append_assoc, ← cj_list_replicate_add] at hmEq
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  have houtLen : outBs'.length = jsonStatsOutBytes := by simpa using hout'
+        by fperm hm, fun _ _ outBs' m' _ hout' hpost hm' src' hmEq _ _ => ?_⟩)
+  rw [List.append_assoc] at hmEq
+  cases append_rep2_inj hmEq
+  obtain ⟨houtLen, hload⟩ := loadBytes_exact_of_sep hout' (by fperm hm') (by decide)
   have hout24 : outBs'.length = 24 := by simpa [jsonStatsOutBytes] using houtLen
-  have hload : m'.loadBytes (BitVec.ofNat 64 (src.length + workCap)) jsonStatsOutBytes =
-      some outBs' := by
-    rw [← houtLen]
-    exact loadBytes_sep_At (by omega) (by framecalc using hm')
   rw [h1, h2, List.take_length] at hpost
   cases hjs : jsonScanStatsSpec workCap src with
   | none => rw [hjs] at hpost; exact hpost.1
@@ -1116,11 +823,8 @@ theorem jsonScanStats_specAt (workCap : Nat) :
     rcases t with ⟨vc, md, rk⟩
     rw [hjs] at hpost
     dsimp only at hpost ⊢
-    have htake : outBs'.take 24 = outBs' := List.take_of_length_le (by omega)
-    rw [htake] at hpost
-    refine ⟨hpost.1, ?_⟩
-    rw [← hpost.2]
-    exact hload
+    rw [List.take_of_length_le (by omega : outBs'.length ≤ 24)] at hpost
+    exact ⟨hpost.1, hpost.2 ▸ hload⟩
 
 end
 
@@ -1128,44 +832,33 @@ end
 
 /-- Extract verified `Pack64` entrypoint for `cbor_encode_bytes`. -/
 def cborEncodeFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
-    (isText : Bool) (dstCap : Nat := defaultCborCap) :
-    Verified [i64, i64, i64, i64, i64] :=
+    (isText : Bool) (dstCap : Nat := defaultCborCap) : Verified [i64, i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
-      cborModule, cbor_fns]; simp)
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
     (cborEncode_specAt isText dstCap)
-
 /-- Extract verified `Pack64` entrypoint for `cbor_decode_bytes`. -/
 def cborDecodeFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
-    (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
-    Verified [i64, i64, i64, i64, i64] :=
+    (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) : Verified [i64, i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
-      cborModule, cbor_fns]; simp)
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
     (cborDecode_specAt expectedMt dstCap)
-
 /-- Extract verified `Pack64` entrypoint for `cbor_validate_det`. -/
 def cborValidateDetFiVerified {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     (workCap : Nat := cborWorkDetBytes) : Verified [i64, i64, i64, i64] :=
   (cborVerifiedMod hc).entry cborModule_ok rfl
-    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile,
-      cborModule, cbor_fns]; simp)
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
     (cborValidateDet_specAt workCap)
-
 /-- Extract verified `Pack64` entrypoint for `json_validate_bytes`. -/
 def jsonValidateFiVerified {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     (workCap : Nat := jsonWorkBytes) : Verified [i64, i64, i64, i64] :=
   (jsonVerifiedMod hc).entry jsonModule_ok rfl
-    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile,
-      jsonModule, json_fns]; simp)
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile, jsonModule, json_fns]; simp)
     (jsonValidate_specAt workCap)
-
 /-- Extract verified `Pack64` entrypoint for `json_scan_stats`. -/
 def jsonScanStatsFiVerified {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     (workCap : Nat := jsonWorkBytes) : Verified [i64, i64, i64, i64, i64] :=
   (jsonVerifiedMod hc).entry jsonModule_ok rfl
-    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile,
-      jsonModule, json_fns]; simp)
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile, jsonModule, json_fns]; simp)
     (jsonScanStats_specAt workCap)
 
 /-- Fuel-free `Pack64` CBOR byte/text string encoding returning `some encoded` or `none`. -/
@@ -1180,7 +873,7 @@ def cborEncodeFiRun {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     mem0
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le, hCapNe⟩
-    (by rw [cj_ba_append_rep_size]; exact hFit)
+    (by rw [ba_append_rep_size]; exact hFit)
     fun rc mem' =>
       if rc == 0xffffffffffffffff then none
       else some (mem'.extract src.size (src.size + rc.toNat))
@@ -1197,7 +890,7 @@ def cborDecodeFiRun {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     mem0
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le, hCapNe⟩
-    (by rw [cj_ba_append_rep_size]; exact hFit)
+    (by rw [ba_append_rep_size]; exact hFit)
     fun rc mem' =>
       if rc == 0xffffffffffffffff then none
       else some (mem'.extract src.size (src.size + rc.toNat))
@@ -1213,7 +906,7 @@ def cborValidateDetFiRun {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
     mem0
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le⟩
-    (by rw [cj_ba_append_rep_size]; exact hFit)
+    (by rw [ba_append_rep_size]; exact hFit)
 
 /-- Fuel-free `Pack64` strict JSON validation execution returning `1` (valid) or `0`. -/
 def jsonValidateFiRun {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
@@ -1226,7 +919,7 @@ def jsonValidateFiRun {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     mem0
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, hLt, Nat.lt_of_lt_of_le hFit USize.size_le⟩
-    (by rw [cj_ba_append_rep_size]; exact hFit)
+    (by rw [ba_append_rep_size]; exact hFit)
 
 /-- Fuel-free `Pack64` JSON stats scan returning `some stats24Bytes` or `none`. -/
 def jsonScanStatsFiRun {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
@@ -1241,7 +934,7 @@ def jsonScanStatsFiRun {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
     mem0
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, rfl, hLt, Nat.lt_of_lt_of_le hFit USize.size_le⟩
-    (by rw [cj_ba_append_rep_size]; omega)
+    (by rw [ba_append_rep_size]; omega)
     fun rc mem' =>
       if rc == 0 then none
       else some (mem'.extract (src.size + workCap) (src.size + workCap + jsonStatsOutBytes))
@@ -1249,10 +942,6 @@ def jsonScanStatsFiRun {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
 end
 
 public section
-
-private abbrev cj_extract_of_loadBytes {mem' : ByteArray} {m' : Mem 64}
-    {off k : Nat} {out : List UInt8} :=
-  CertKit.extract_of_loadBytes (mem' := mem') (m' := m') (off := off) (k := k) (out := out)
 
 /-- Exact `Pack64` FastInterp correctness for `cbor_encode_bytes` (`≤ std3`). -/
 theorem cborEncodeFiRun_eq {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
@@ -1264,50 +953,17 @@ theorem cborEncodeFiRun_eq {P : Prog} (hc : FastInterp.compile cborModule = .ok 
       | some e => if e.length ≤ dstCap then some ⟨e.toArray⟩ else none
       | none => none := by
   dsimp only [cborEncodeFiRun]
-  let args : Tup Val [i64, i64, i64, i64, i64] :=
+  rw [runVerifiedPackedOpt_eq (cborEncodeFiVerified hc isText dstCap) pp
     (0#64, BitVec.ofNat 64 src.size, BitVec.ofNat 64 src.size, BitVec.ofNat 64 dstCap,
       (if isText then 1#64 else 0#64), ())
-  let mem0 : ByteArray := src ++ ByteArray.mk (Array.replicate dstCap 0)
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hsrcSz : src.data.toList.length = src.size := by simp
-  have hPre : (cborEncodeFiVerified hc isText dstCap).Pre args mem0.data.toList :=
-    ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
-      rfl, rfl, rfl, rfl, rfl, by omega, hCapNe⟩
-  have hMemSz : mem0.size < USize.size := by rw [cj_ba_append_rep_size]; exact hFit
-  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
-    runVerifiedPackedWith_sound (cborEncodeFiVerified hc isText dstCap) pp args mem0 hPre hMemSz
-      (fun rc mem' => if rc == 0xffffffffffffffff then none
-        else some (mem'.extract src.size (src.size + rc.toNat)))
-  erw [heq]
-  have hmemSize : mem'.size = src.size + dstCap := by rw [hsz, cj_ba_append_rep_size]
-  have hsp := hpost src.data.toList (by simp [mem0, ByteArray.data_append, Array.toList_replicate])
-    (by omega) hCapNe
-  cases henc : cborEncodeBytes isText src.data.toList with
-  | none =>
-    rw [henc] at hsp; dsimp only at hsp
-    have hrc : rc = 0xffffffffffffffff := UInt64.eq_of_toBitVec_eq hsp
-    simp [hrc]
-  | some e =>
-    rw [henc] at hsp; dsimp only at hsp ⊢
-    by_cases hle : e.length ≤ dstCap
-    · rw [ite_eq_left hle] at hsp ⊢
-      rcases hsp with ⟨hrcBv, hload⟩
-      have hrcLt : e.length < 2 ^ 64 := by omega
-      have hrcNat : rc.toNat = e.length := by
-        have ht := congrArg BitVec.toNat hrcBv
-        rwa [cj_bv64_lt hrcLt] at ht
-      have hrcNe : (rc == 0xffffffffffffffff) = false := by
-        rw [beq_false_of_ne]
-        intro hbad
-        have ht := congrArg UInt64.toNat hbad
-        change rc.toNat = 2 ^ 64 - 1 at ht
-        omega
-      rw [hrcNe]; simp only [Bool.false_eq_true, ↓reduceIte, hrcNat]
-      exact congrArg some
-        (cj_extract_of_loadBytes href (by rw [hmemSize]; exact hFit) (by omega) hload)
-    · rw [ite_eq_right hle] at hsp ⊢
-      have hrc : rc = 0xffffffffffffffff := UInt64.eq_of_toBitVec_eq hsp
-      simp [hrc]
+    src dstCap hFit hCapNe
+    ⟨src.data.toList, by simp [ByteArray.data_append, Array.toList_replicate],
+      rfl, rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le, hCapNe⟩
+    (cborEncodeBytes isText src.data.toList)
+    fun _ _ hpost => hpost src.data.toList
+      (by simp [ByteArray.data_append, Array.toList_replicate])
+      (Nat.lt_of_lt_of_le hFit USize.size_le) hCapNe]
+  cases cborEncodeBytes isText src.data.toList <;> rfl
 
 /-- Exact `Pack64` FastInterp correctness for `cbor_decode_bytes` (`≤ std3`). -/
 theorem cborDecodeFiRun_eq {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
@@ -1319,50 +975,17 @@ theorem cborDecodeFiRun_eq {P : Prog} (hc : FastInterp.compile cborModule = .ok 
       | some p => if p.length ≤ dstCap then some ⟨p.toArray⟩ else none
       | none => none := by
   dsimp only [cborDecodeFiRun]
-  let args : Tup Val [i64, i64, i64, i64, i64] :=
+  rw [runVerifiedPackedOpt_eq (cborDecodeFiVerified hc expectedMt dstCap) pp
     (0#64, BitVec.ofNat 64 src.size, BitVec.ofNat 64 src.size, BitVec.ofNat 64 dstCap,
       expectedMt.toBitVec, ())
-  let mem0 : ByteArray := src ++ ByteArray.mk (Array.replicate dstCap 0)
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hsrcSz : src.data.toList.length = src.size := by simp
-  have hPre : (cborDecodeFiVerified hc expectedMt dstCap).Pre args mem0.data.toList :=
-    ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
-      rfl, rfl, rfl, rfl, rfl, by omega, hCapNe⟩
-  have hMemSz : mem0.size < USize.size := by rw [cj_ba_append_rep_size]; exact hFit
-  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
-    runVerifiedPackedWith_sound (cborDecodeFiVerified hc expectedMt dstCap) pp args mem0 hPre
-      hMemSz (fun rc mem' => if rc == 0xffffffffffffffff then none
-        else some (mem'.extract src.size (src.size + rc.toNat)))
-  erw [heq]
-  have hmemSize : mem'.size = src.size + dstCap := by rw [hsz, cj_ba_append_rep_size]
-  have hsp := hpost src.data.toList (by simp [mem0, ByteArray.data_append, Array.toList_replicate])
-    (by omega) hCapNe
-  cases hdec : cborDecodeBytes expectedMt.toNat src.data.toList with
-  | none =>
-    rw [hdec] at hsp; dsimp only at hsp
-    have hrc : rc = 0xffffffffffffffff := UInt64.eq_of_toBitVec_eq hsp
-    simp [hrc]
-  | some p =>
-    rw [hdec] at hsp; dsimp only at hsp ⊢
-    by_cases hle : p.length ≤ dstCap
-    · rw [ite_eq_left hle] at hsp ⊢
-      rcases hsp with ⟨hrcBv, hload⟩
-      have hrcLt : p.length < 2 ^ 64 := by omega
-      have hrcNat : rc.toNat = p.length := by
-        have ht := congrArg BitVec.toNat hrcBv
-        rwa [cj_bv64_lt hrcLt] at ht
-      have hrcNe : (rc == 0xffffffffffffffff) = false := by
-        rw [beq_false_of_ne]
-        intro hbad
-        have ht := congrArg UInt64.toNat hbad
-        change rc.toNat = 2 ^ 64 - 1 at ht
-        omega
-      rw [hrcNe]; simp only [Bool.false_eq_true, ↓reduceIte, hrcNat]
-      exact congrArg some
-        (cj_extract_of_loadBytes href (by rw [hmemSize]; exact hFit) (by omega) hload)
-    · rw [ite_eq_right hle] at hsp ⊢
-      have hrc : rc = 0xffffffffffffffff := UInt64.eq_of_toBitVec_eq hsp
-      simp [hrc]
+    src dstCap hFit hCapNe
+    ⟨src.data.toList, by simp [ByteArray.data_append, Array.toList_replicate],
+      rfl, rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le, hCapNe⟩
+    (cborDecodeBytes expectedMt.toNat src.data.toList)
+    fun _ _ hpost => hpost src.data.toList
+      (by simp [ByteArray.data_append, Array.toList_replicate])
+      (Nat.lt_of_lt_of_le hFit USize.size_le) hCapNe]
+  cases cborDecodeBytes expectedMt.toNat src.data.toList <;> rfl
 
 /-- Exact `Pack64` FastInterp correctness for `cbor_validate_det` (`≤ std3`). -/
 theorem cborValidateDetFiRun_eq {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
@@ -1414,14 +1037,14 @@ theorem jsonScanStatsFiRun_eq {P : Prog} (hc : FastInterp.compile jsonModule = .
   have hPre : (jsonScanStatsFiVerified hc workCap).Pre args mem0.data.toList :=
     ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, rfl, by omega, by omega⟩
-  have hMemSz : mem0.size < USize.size := by rw [cj_ba_append_rep_size]; omega
+  have hMemSz : mem0.size < USize.size := by rw [ba_append_rep_size]; omega
   obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
     runVerifiedPackedWith_sound (jsonScanStatsFiVerified hc workCap) pp args mem0 hPre hMemSz
       (fun rc mem' => if rc == 0 then none
         else some (mem'.extract (src.size + workCap) (src.size + workCap + jsonStatsOutBytes)))
   erw [heq]
   have hmemSize : mem'.size = src.size + (workCap + jsonStatsOutBytes) := by
-    rw [hsz, cj_ba_append_rep_size]
+    rw [hsz, ba_append_rep_size]
   have hsp := hpost src.data.toList (by simp [mem0, ByteArray.data_append, Array.toList_replicate])
     (by omega) (by omega)
   cases hjs : jsonScanStatsSpec workCap src.data.toList with
@@ -1437,8 +1060,9 @@ theorem jsonScanStatsFiRun_eq {P : Prog} (hc : FastInterp.compile jsonModule = .
     simp only [hrc1, show ((1 : UInt64) == 0) = false from by decide,
       Bool.false_eq_true, ↓reduceIte]
     rw [hsrcSz] at hload
-    exact congrArg some (cj_extract_of_loadBytes href
-      (by rw [hmemSize]; exact hFit) (by unfold jsonStatsOutBytes at *; omega) hload)
+    have hBound : src.size + workCap + jsonStatsOutBytes ≤ mem'.size := by rw [hmemSize]; omega
+    exact congrArg some (extract_of_loadBytes href
+      (by rw [hmemSize]; exact hFit) hBound hload)
 
 /-- End-to-end zero-copy, fuel-free `Pack64` FastInterp CBOR round-trip theorem (`≤ std3`). -/
 theorem cbor_fastInterp_roundtrip {P : Prog} (hc : FastInterp.compile cborModule = .ok P)

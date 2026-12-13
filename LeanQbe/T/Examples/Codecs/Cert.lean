@@ -47,7 +47,10 @@ open LeanQbe.T.FastInterp
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open CertKit (buf1Dom_spec list_replicate_add ba_append_rep_size loadBytes_prefix
-  arena_in1_unpack arena_scr0_empty sep_at0_append2 sep_at0_append3 extract_of_loadBytes)
+  arena_in1_unpack arena_scr0_empty sep_at0_append2 sep_at0_append3 extract_of_loadBytes
+  bv64_ofNat_lt bv64_ne_allOnes arena_in1_scr1_bounds arenaReadsOut_scr1 arenaReadsOut_scr2_0
+  append_rep_inj append_rep2_inj loadBytes_exact_of_sep loadBytes_prefix_of_sep
+  callSpec_in1_scr1_rc cross_arch_eq_rc runVerifiedPackedOpt_eq)
 
 @[expose] public section
 
@@ -168,63 +171,25 @@ theorem buf1Dom_of {abi : NativeAbi} {extra : List UInt8 → Bool} {bs : List UI
     buf1Dom abi extra #[bs] = true :=
   CertKit.buf1Dom_of hwf hfit hex
 
-private theorem arena_scr1_unpack {cap : Nat} {scrBufs : List (BitVec 64 × List UInt8)}
-    (hscr : ArenaMatchesScratch scrBufs #[cap]) (hnw : ArenaNoWrap scrBufs) :
-    ∃ (p : BitVec 64) (wb : List UInt8),
-      scrBufs = [(p, wb)] ∧ wb.length = cap ∧ p.toNat + wb.length < 2 ^ 64 ∧
-      arenaMem scrBufs = bytes p wb := by
-  obtain ⟨p, wb, h1, h2, h3, _, h5⟩ := CertKit.arena_scr1_unpack hscr hnw
-  exact ⟨p, wb, h1, h2, h3, h5⟩
-
-private theorem arena_scr2_unpack {c0 c1 : Nat} {scrBufs : List (BitVec 64 × List UInt8)}
-    (hscr : ArenaMatchesScratch scrBufs #[c0, c1]) (hnw : ArenaNoWrap scrBufs) :
-    ∃ (p0 p1 : BitVec 64) (w0 w1 : List UInt8),
-      scrBufs = [(p0, w0), (p1, w1)] ∧ w0.length = c0 ∧ w1.length = c1 ∧
-      p0.toNat + w0.length < 2 ^ 64 ∧ p1.toNat + w1.length < 2 ^ 64 ∧
-      arenaMem scrBufs = (bytes p0 w0 ⋆ bytes p1 w1) := by
-  obtain ⟨p0, p1, w0, w1, h1, h2, h3, _, h5, h6, h7⟩ := CertKit.arena_scr2_unpack hscr hnw
-  exact ⟨p0, p1, w0, w1, h1, h2, h3, h5, h6, h7⟩
-
 private theorem lz4CompressAbi_wf (dstCap : Nat) :
     (lz4CompressAbi dstCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lz4CompressAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.le_refl, and_true]
-  rw [show #[dstCap, codecsWorkLz4Bytes].size = 2 from rfl]
-  clear dstCap
-  decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lz4CompressAbi, NativeAbi.ofArgs]
 
 private theorem lz4DecompressAbi_wf (dstCap : Nat) :
     (lz4DecompressAbi dstCap).wellFormed 1 = true := by
-  dsimp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lz4DecompressAbi, NativeAbi.ofArgs]
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Nat.le_refl, and_true]
-  rw [show #[dstCap].size = 1 from rfl]
-  clear dstCap
-  decide
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lz4DecompressAbi, NativeAbi.ofArgs]
 
 /-- `QbeCallSpec` for `crc32c_bytes(buf, len, work, work_len)` over `codecsUnit` (`≤ std3`). -/
 theorem crc32c_callSpec :
-    QbeCallSpec codecsUnit "crc32c_bytes" crc32cAbi crc32cDom Crc32cNativePost := by
-  refine QbeCallSpec.ofIn (U := codecsUnit)
-    ⟨⟨crc32c_bytes, by dsimp [codecsUnit, codecsModule, codecs_fns]; simp, rfl⟩,
-      rfl, (fun ins hdom => (buf1Dom_spec hdom).1), ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  obtain ⟨_, bs, hins, _⟩ := buf1Dom_spec hdom
-  obtain ⟨p0, rfl, hp0, haIn⟩ := arena_in1_unpack hins hin hnwi
-  obtain ⟨pw, wb, rfl, hwb, hpw, haScr⟩ := arena_scr1_unpack hscr hnws
-  rw [haIn, haScr] at hm
-  dsimp only [codecsUnit, crc32cAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
-  rw [show [(p0, bs)].getD 0 (0#64, []) = (p0, bs) from rfl,
-    show [(pw, wb)].getD 0 (0#64, []) = (pw, wb) from rfl]
-  dsimp only
-  refine codecsEnv_has_crc32cBytes _ m _ _
-    ⟨bs, wb, emp,
-      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact Nat.le_refl _),
-      by omega,
-      (by rw [hwb, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact Nat.le_refl _),
-      by omega, by framecalc using hm, fun wb' m' _ _ => ?_⟩
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show bs.length < 2 ^ 64 by omega),
-    List.take_length]
-  exact ⟨#[], ArenaReadsOuts.empty, bs, hins, rfl, rfl⟩
+    QbeCallSpec codecsUnit "crc32c_bytes" crc32cAbi crc32cDom Crc32cNativePost :=
+  callSpec_in1_scr1_rc (U := codecsUnit) (f := crc32c_bytes)
+    (by dsimp [codecsUnit, codecsModule, codecs_fns]; simp) rfl codecsWorkCrcBytes
+    (fun bs => (crc32cSpec bs).setWidth 64)
+    fun _ _ bs wb m _ _ h1 _ h2 hwb _ hm hQ =>
+      codecsEnv_has_crc32cBytes _ m _ _
+        ⟨bs, wb, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
+          (by rw [h2, hwb]; exact Nat.le_refl _), (by omega), hm,
+          fun _ m' _ _ => by rw [h1, List.take_length]; exact hQ m'⟩
 
 /-- `QbeCallSpec` for `utf8_validate_bytes(buf, len)` over `codecsUnit` (`≤ std3`). -/
 theorem utf8_callSpec :
@@ -236,16 +201,14 @@ theorem utf8_callSpec :
   obtain ⟨_, bs, hins, _⟩ := buf1Dom_spec hdom
   obtain ⟨p0, rfl, hp0, haIn⟩ := arena_in1_unpack hins hin hnwi
   obtain ⟨rfl, haScr⟩ := arena_scr0_empty hscr
-  rw [haIn, haScr, Std.ExtHashMap.sep_emp] at hm
+  rw [haIn, haScr] at hm
   dsimp only [codecsUnit, utf8Abi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
   rw [show [(p0, bs)].getD 0 (0#64, []) = (p0, bs) from rfl]
   dsimp only
+  have hlenBs := bv64_ofNat_lt (show bs.length < 2 ^ 64 by omega)
   refine codecsEnv_has_utf8Validate _ m _ _
-    ⟨bs, emp,
-      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact Nat.le_refl _),
-      by omega, by framecalc using hm, ?_⟩
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show bs.length < 2 ^ 64 by omega),
-    List.take_length]
+    ⟨bs, emp, (by rw [hlenBs]; exact Nat.le_refl _), by omega, by fperm hm, ?_⟩
+  rw [hlenBs, List.take_length]
   exact ⟨#[], ArenaReadsOuts.empty, bs, hins, rfl, rfl⟩
 
 /-- `QbeCallSpec` for `lz4_compress_block` at buffer capacity `dstCap` (`≤ std3`). -/
@@ -261,32 +224,28 @@ theorem lz4Compress_callSpec (dstCap : Nat := defaultLz4Cap) :
   simp only [decide_eq_true_eq] at hex
   rcases hex with ⟨hsrcMax, hcap⟩
   obtain ⟨p0, rfl, hp0, haIn⟩ := arena_in1_unpack hins hin hnwi
-  obtain ⟨pd, pw, dst, wb, rfl, hdstLen, hwbLen, hpd, hpw, haScr⟩ := arena_scr2_unpack hscr hnws
+  obtain ⟨pd, pw, dst, wb, rfl, hdstLen, hwbLen, _, hpd, hpw, haScr⟩ :=
+    CertKit.arena_scr2_unpack hscr hnws
   rw [haIn, haScr] at hm
   dsimp only [codecsUnit, lz4CompressAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
   rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
     show [(pd, dst), (pw, wb)].getD 0 (0#64, []) = (pd, dst) from rfl,
     show [(pd, dst), (pw, wb)].getD 1 (0#64, []) = (pw, wb) from rfl]
   dsimp only
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hlenSrc := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
   have hlenCap : (BitVec.ofNat 64 dst.length).toNat = dstCap := by
-    rw [hdstLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [hdstLen, bv64_ofNat_lt (by omega)]
   have hlenWork : (BitVec.ofNat 64 wb.length).toNat = codecsWorkLz4Bytes := by
-    rw [hwbLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [hwbLen, bv64_ofNat_lt (by omega)]
   refine codecsEnv_has_lz4Compress _ m _ _
     ⟨src, dst, wb, emp,
       (by rw [hlenSrc]; exact hsrcMax), (by rw [hlenSrc]; exact Nat.le_refl _), (by omega),
       (by rw [hlenSrc, hlenCap]; exact hcap),
       (by rw [hlenCap, hdstLen]; exact Nat.le_refl _), (by omega),
-      (by rw [hlenWork, hwbLen]; exact Nat.le_refl _), (by omega), by framecalc using hm,
-      fun outLen dst' wb' m' hdst' hwb' houtLe henc hm' => ?_⟩
-  have hdst'Len : dst'.length = dstCap := hdst'.trans hdstLen
-  have hload : m'.loadBytes pd dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  rw [hdst'Len] at hload
-  refine ⟨#[dst'], ArenaReadsOuts.singleton (j := 0) (len := dstCap) hload,
-    src, dst', hins, rfl, hdst'Len, ?_, ?_⟩
+      (by rw [hlenWork, hwbLen]; exact Nat.le_refl _), (by omega), by fperm hm,
+      fun outLen dst' wb' m' hdst' _ houtLe henc hm' => ?_⟩
+  obtain ⟨hdst'Len, houts⟩ := arenaReadsOut_scr2_0 hdst' hdstLen hpd (by fperm hm')
+  refine ⟨#[dst'], houts, src, dst', hins, rfl, hdst'Len, ?_, ?_⟩
   · simpa [hlenSrc] using houtLe
   · simpa [hlenSrc, List.take_length] using henc
 
@@ -301,28 +260,12 @@ theorem lz4Decompress_callSpec (dstCap : Nat := defaultLz4Cap) :
   intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
   obtain ⟨harena, src, hins, _⟩ := buf1Dom_spec hdom
   obtain ⟨p0, rfl, hp0, haIn⟩ := arena_in1_unpack hins hin hnwi
-  obtain ⟨pd, dst, rfl, hdstLen, hpd, haScr⟩ := arena_scr1_unpack hscr hnws
-  have hsum : (ins.toList.map List.length).sum +
-      (lz4DecompressAbi dstCap).scratch.toList.sum ≤ maxNativeArenaBytes := by
-    have hx := NativeAbi.extra_of_guardDom harena
-    simpa using hx
-  have hcapMax : dstCap ≤ maxNativeArenaBytes := by
-    simp only [hins, lz4DecompressAbi, NativeAbi.ofArgs] at hsum
-    simp at hsum
-    omega
-  have hcapLt64 : dstCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hcapMax (by unfold maxNativeArenaBytes; decide)
-  have hcapNeMax : BitVec.ofNat 64 dst.length ≠ 0xFFFFFFFFFFFFFFFF#64 := by
-    intro heq
-    have htn := congrArg BitVec.toNat heq
-    rw [hdstLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64,
-      show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl] at htn
-    unfold maxNativeArenaBytes at hcapMax
-    omega
-  have hlenSrc : (BitVec.ofNat 64 src.length).toNat = src.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨pd, dst, rfl, hdstLen, hpd, _, haScr⟩ := CertKit.arena_scr1_unpack hscr hnws
+  obtain ⟨_, _, hcapLt64, hcapNe0⟩ := arena_in1_scr1_bounds (hins ▸ harena) rfl
+  have hcapNeMax : BitVec.ofNat 64 dst.length ≠ 0xFFFFFFFFFFFFFFFF#64 := hdstLen ▸ hcapNe0
+  have hlenSrc := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
   have hlenCap : (BitVec.ofNat 64 dst.length).toNat = dstCap := by
-    rw [hdstLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcapLt64]
+    rw [hdstLen, bv64_ofNat_lt hcapLt64]
   rw [haIn, haScr] at hm
   dsimp only [codecsUnit, lz4DecompressAbi, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg]
   rw [show [(p0, src)].getD 0 (0#64, []) = (p0, src) from rfl,
@@ -331,31 +274,20 @@ theorem lz4Decompress_callSpec (dstCap : Nat := defaultLz4Cap) :
   refine codecsEnv_has_lz4Decompress _ m _ _
     ⟨src, dst, emp, (by rw [hlenSrc]; exact Nat.le_refl _), (by omega),
       (by rw [hlenCap, hdstLen]; exact Nat.le_refl _), (by omega),
-      by framecalc using hm, fun rc dst' m' hdst' hpost hm' => ?_⟩
-  have hdst'Len : dst'.length = dstCap := hdst'.trans hdstLen
-  have hload : m'.loadBytes pd dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
-  rw [hdst'Len] at hload
-  refine ⟨#[dst'], ArenaReadsOuts.singleton (j := 0) (len := dstCap) hload,
-    src, dst', hins, rfl, hdst'Len, ?_⟩
+      by fperm hm, fun rc dst' m' hdst' hpost hm' => ?_⟩
+  obtain ⟨hdst'Len, houts⟩ := arenaReadsOut_scr1 hdst' hdstLen hpd (by fperm hm')
+  refine ⟨#[dst'], houts, src, dst', hins, rfl, hdst'Len, ?_⟩
   rw [hlenSrc, List.take_length, hlenCap] at hpost
   cases hdec : lz4Decode src with
-  | none =>
-    rw [hdec] at hpost
-    dsimp only at hpost
-    exact hpost
+  | none => rwa [hdec] at hpost
   | some out =>
     rw [hdec] at hpost
-    dsimp only at hpost
+    dsimp only at hpost ⊢
     by_cases hfit : out.length ≤ dstCap
     · rw [ite_eq_left ⟨hfit, hcapNeMax⟩] at hpost
-      dsimp only
-      rw [ite_eq_left hfit]
-      exact hpost
+      rwa [ite_eq_left hfit]
     · rw [ite_eq_right (fun h => hfit h.1)] at hpost
-      dsimp only
-      rw [ite_eq_right hfit]
-      exact hpost
+      rwa [ite_eq_right hfit]
 
 end
 
@@ -428,16 +360,11 @@ def DualArchCodecsCert.ofExported {x64Sem arm64Sem : NativeSem}
     (ha3 : exported "lz4_decompress_block" rA.exports = true)
     (ha4 : exported "utf8_validate_bytes" rA.exports = true) :
     DualArchCodecsCert x64Sem arm64Sem :=
-  { x64Real := rX
-    arm64Real := rA
-    hx64Crc := mem_of_exported hx1
-    hx64Lz4Comp := mem_of_exported hx2
-    hx64Lz4Decomp := mem_of_exported hx3
-    hx64Utf8 := mem_of_exported hx4
-    harmCrc := mem_of_exported ha1
-    harmLz4Comp := mem_of_exported ha2
-    harmLz4Decomp := mem_of_exported ha3
-    harmUtf8 := mem_of_exported ha4 }
+  { x64Real := rX, arm64Real := rA
+    hx64Crc := mem_of_exported hx1, hx64Lz4Comp := mem_of_exported hx2
+    hx64Lz4Decomp := mem_of_exported hx3, hx64Utf8 := mem_of_exported hx4
+    harmCrc := mem_of_exported ha1, harmLz4Comp := mem_of_exported ha2
+    harmLz4Decomp := mem_of_exported ha3, harmUtf8 := mem_of_exported ha4 }
 
 theorem real_crc32c_spec {sem : NativeSem} (R : Realization sem codecsUnit)
     (hfn : "crc32c_bytes" ∈ R.exports) :
@@ -470,23 +397,10 @@ theorem DualArchCodecsCert.crc32c_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     obsX = obsA ∧ obsX.rc = (crc32cSpec bs).setWidth 64 := by
   have hdom : crc32cProc.dom #[bs] = true := by
     dsimp only [crc32cProc, crc32cDom]
-    refine buf1Dom_of (abi := crc32cAbi) (extra := fun _ => true) (by decide) ?_ rfl
-    change bs.length + [codecsWorkCrcBytes].sum ≤ maxNativeArenaBytes
-    simp only [List.sum_cons, List.sum_nil, Nat.add_zero]
-    exact hlen
-  have hpX := NativeProc.post_of_returns
-    (C.x64Real.returns (P := crc32cProc) (ins := #[bs]) C.hx64Crc hdom hrX)
-  have hpA := NativeProc.post_of_returns
-    (C.arm64Real.returns (P := crc32cProc) (ins := #[bs]) C.harmCrc hdom hrA)
-  rcases hpX with ⟨bsX, h1, hrcX, hoX⟩
-  rcases hpA with ⟨bsA, h2, hrcA, hoA⟩
-  have hbsX : bs = bsX := by simpa using h1
-  have hbsA : bs = bsA := by simpa using h2
-  subst hbsX; subst hbsA
-  cases obsX; cases obsA
-  simp only at hrcX hoX hrcA hoA
-  subst hrcX; subst hoX; subst hrcA; subst hoA
-  exact ⟨rfl, rfl⟩
+    exact buf1Dom_of (abi := crc32cAbi) (extra := fun _ => true) rfl
+      (by change bs.length + [codecsWorkCrcBytes].sum ≤ maxNativeArenaBytes; simpa using hlen) rfl
+  exact cross_arch_eq_rc (P := crc32cProc) C.x64Real C.arm64Real (fun _ _ h => h)
+    C.hx64Crc C.harmCrc hdom hrX hrA
 
 theorem DualArchCodecsCert.utf8_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (C : DualArchCodecsCert x64Sem arm64Sem)
@@ -498,19 +412,8 @@ theorem DualArchCodecsCert.utf8_cross_arch_eq {x64Sem arm64Sem : NativeSem}
   have hdom : utf8Proc.dom #[bs] = true :=
     buf1Dom_of (abi := utf8Abi) (extra := fun _ => true) rfl
       (by dsimp [utf8Abi, NativeAbi.ofArgs]; simpa using hlen) rfl
-  have hpX := NativeProc.post_of_returns
-    (C.x64Real.returns (P := utf8Proc) (ins := #[bs]) C.hx64Utf8 hdom hrX)
-  have hpA := NativeProc.post_of_returns
-    (C.arm64Real.returns (P := utf8Proc) (ins := #[bs]) C.harmUtf8 hdom hrA)
-  rcases hpX with ⟨bsX, h1, hrcX, hoX⟩
-  rcases hpA with ⟨bsA, h2, hrcA, hoA⟩
-  have hbsX : bs = bsX := by simpa using h1
-  have hbsA : bs = bsA := by simpa using h2
-  subst hbsX; subst hbsA
-  cases obsX; cases obsA
-  simp only at hrcX hoX hrcA hoA
-  subst hrcX; subst hoX; subst hrcA; subst hoA
-  exact ⟨rfl, rfl⟩
+  exact cross_arch_eq_rc (P := utf8Proc) C.x64Real C.arm64Real (fun _ _ h => h)
+    C.hx64Utf8 C.harmUtf8 hdom hrX hrA
 
 /-- End-to-end native LZ4 compress-then-decompress round-trip across ANY two realized machines
     (`semC`, `semD`), including cross-ISA compression on x86-64 -> decompression on AArch64. -/
@@ -588,27 +491,19 @@ def codecsVerifiedMod {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) 
 def codecsPackedProg {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) : PackedProg :=
   (codecsVerifiedMod hc).pack64
 
-private theorem bv64_eq_ofNat_lt {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Base-0 `SpecAt` contract for `crc32c_bytes` (`bs ++ replicate 8192 0` at `0#64`). -/
 def Crc32cFiPre : Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
   | (pBuf, len, pWork, wLen, ()), mem =>
     ∃ bs : List UInt8,
-      mem = bs ++ List.replicate codecsWorkCrcBytes 0 ∧
-      pBuf = 0#64 ∧
-      len = BitVec.ofNat 64 bs.length ∧
-      pWork = BitVec.ofNat 64 bs.length ∧
-      wLen = BitVec.ofNat 64 codecsWorkCrcBytes ∧
-      bs.length + codecsWorkCrcBytes < 2 ^ 64
+      mem = bs ++ List.replicate codecsWorkCrcBytes 0 ∧ pBuf = 0#64 ∧
+      len = BitVec.ofNat 64 bs.length ∧ pWork = BitVec.ofNat 64 bs.length ∧
+      wLen = BitVec.ofNat 64 codecsWorkCrcBytes ∧ bs.length + codecsWorkCrcBytes < 2 ^ 64
 
 /-- Base-0 `SpecAt` postcondition for `crc32c_bytes`. -/
 def Crc32cFiPost : Tup Val [i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, ()), mem, rc, _ =>
-    ∀ bs : List UInt8,
-      mem = bs ++ List.replicate codecsWorkCrcBytes 0 →
-      bs.length + codecsWorkCrcBytes < 2 ^ 64 →
-      rc = (crc32cSpec bs).setWidth 64
+    ∀ bs : List UInt8, mem = bs ++ List.replicate codecsWorkCrcBytes 0 →
+      bs.length + codecsWorkCrcBytes < 2 ^ 64 → rc = (crc32cSpec bs).setWidth 64
 
 /-- Base-0 `SpecAt` precondition for `utf8_validate_bytes` (`bs` at `0#64`). -/
 def Utf8FiPre : Tup Val [i64, i64] → List UInt8 → Prop
@@ -623,15 +518,11 @@ def Lz4CompFiPre (dstCap : Nat) : Tup Val [i64, i64, i64, i64, i64, i64] → Lis
   | (pSrc, lSrc, pDst, cDst, pWork, lWork, ()), mem =>
     ∃ src : List UInt8,
       mem = src ++ List.replicate (dstCap + codecsWorkLz4Bytes) 0 ∧
-      pSrc = 0#64 ∧
-      lSrc = BitVec.ofNat 64 src.length ∧
-      pDst = BitVec.ofNat 64 src.length ∧
-      cDst = BitVec.ofNat 64 dstCap ∧
+      pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
+      pDst = BitVec.ofNat 64 src.length ∧ cDst = BitVec.ofNat 64 dstCap ∧
       pWork = BitVec.ofNat 64 (src.length + dstCap) ∧
-      lWork = BitVec.ofNat 64 codecsWorkLz4Bytes ∧
-      src.length ≤ 0x7E000000 ∧
-      lz4MaxCompressedSize src.length ≤ dstCap ∧
-      src.length + dstCap + codecsWorkLz4Bytes < 2 ^ 64
+      lWork = BitVec.ofNat 64 codecsWorkLz4Bytes ∧ src.length ≤ 0x7E000000 ∧
+      lz4MaxCompressedSize src.length ≤ dstCap ∧ src.length + dstCap + codecsWorkLz4Bytes < 2 ^ 64
 
 /-- Base-0 `SpecAt` postcondition for `lz4_compress_block`. -/
 def Lz4CompFiPost (dstCap : Nat) :
@@ -639,12 +530,10 @@ def Lz4CompFiPost (dstCap : Nat) :
   | (_, _, _, _, _, _, ()), mem, rc, m' =>
     ∀ src : List UInt8,
       mem = src ++ List.replicate (dstCap + codecsWorkLz4Bytes) 0 →
-      src.length ≤ 0x7E000000 →
-      lz4MaxCompressedSize src.length ≤ dstCap →
+      src.length ≤ 0x7E000000 → lz4MaxCompressedSize src.length ≤ dstCap →
       src.length + dstCap + codecsWorkLz4Bytes < 2 ^ 64 →
       rc.toNat ≤ lz4MaxCompressedSize src.length ∧
-      ∃ dst' : List UInt8,
-        dst'.length = dstCap ∧
+      ∃ dst' : List UInt8, dst'.length = dstCap ∧
         m'.loadBytes (BitVec.ofNat 64 src.length) dstCap = some dst' ∧
         Lz4Encodes [] src (dst'.take rc.toNat)
 
@@ -652,102 +541,74 @@ def Lz4CompFiPost (dstCap : Nat) :
 def Lz4DecFiPre (dstCap : Nat) : Tup Val [i64, i64, i64, i64] → List UInt8 → Prop
   | (pSrc, lSrc, pDst, cDst, ()), mem =>
     ∃ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 ∧
-      pSrc = 0#64 ∧
-      lSrc = BitVec.ofNat 64 src.length ∧
-      pDst = BitVec.ofNat 64 src.length ∧
-      cDst = BitVec.ofNat 64 dstCap ∧
-      src.length + dstCap < 2 ^ 64 ∧
-      dstCap < 2 ^ 64 - 1
+      mem = src ++ List.replicate dstCap 0 ∧ pSrc = 0#64 ∧ lSrc = BitVec.ofNat 64 src.length ∧
+      pDst = BitVec.ofNat 64 src.length ∧ cDst = BitVec.ofNat 64 dstCap ∧
+      src.length + dstCap < 2 ^ 64 ∧ dstCap < 2 ^ 64 - 1
 
 /-- Base-0 `SpecAt` postcondition for `lz4_decompress_block`. -/
 def Lz4DecFiPost (dstCap : Nat) :
     Tup Val [i64, i64, i64, i64] → List UInt8 → BitVec 64 → Mem 64 → Prop
   | (_, _, _, _, ()), mem, rc, m' =>
-    ∀ src : List UInt8,
-      mem = src ++ List.replicate dstCap 0 →
-      src.length + dstCap < 2 ^ 64 →
-      dstCap < 2 ^ 64 - 1 →
+    ∀ src : List UInt8, mem = src ++ List.replicate dstCap 0 →
+      src.length + dstCap < 2 ^ 64 → dstCap < 2 ^ 64 - 1 →
       match lz4Decode src with
       | some out =>
         if out.length ≤ dstCap then
           rc = BitVec.ofNat 64 out.length ∧
           m'.loadBytes (BitVec.ofNat 64 src.length) out.length = some out
-        else
-          rc = 0xFFFFFFFFFFFFFFFF#64
+        else rc = 0xFFFFFFFFFFFFFFFF#64
       | none => rc = 0xFFFFFFFFFFFFFFFF#64
 
 end
 
 public section
-
-
-
 theorem crc32c_specAt :
     SpecAt [i64, i64, i64, i64] codecsEnv codecsModule crc32c_bytes Crc32cFiPre Crc32cFiPost := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pBuf, len, pWork, wLen, ⟨⟩⟩ mem ⟨bs, rfl, rfl, rfl, rfl, rfl, hfit⟩ _
+  rintro ⟨_, _, _, _, ⟨⟩⟩ _ ⟨bs, rfl, rfl, rfl, rfl, rfl, hfit⟩ _
   have hm := sep_at0_append2 bs (List.replicate codecsWorkCrcBytes 0) (by simp; omega)
   refine wp_ofModule_of_env (by dsimp [codecsModule, codecs_fns]; simp)
     (codecsEnv_has_crc32cBytes _ _ _ _
       ⟨bs, List.replicate codecsWorkCrcBytes 0, emp,
-        (by rw [bv64_eq_ofNat_lt (by omega)]; exact Nat.le_refl _), (by omega),
-        (by rw [bv64_eq_ofNat_lt (by unfold codecsWorkCrcBytes; decide)]; simp),
-        (by simp; omega), by framecalc using hm, fun wb' m' _ _ => ?_⟩)
-  intro bs' hmEq hfit'
-  have hlenEq : bs.length = bs'.length := by
-    have := congrArg List.length hmEq
-    simp only [List.length_append, List.length_replicate] at this
-    omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  rw [bv64_eq_ofNat_lt (by omega), List.take_length]
+        (by rw [bv64_ofNat_lt (by omega)]; exact Nat.le_refl _), (by omega),
+        (by rw [bv64_ofNat_lt (by unfold codecsWorkCrcBytes; decide)]; simp),
+        (by simp; omega), by fperm hm, fun _ _ _ _ bs' hmEq _ => ?_⟩)
+  cases append_rep_inj hmEq
+  rw [bv64_ofNat_lt (by omega), List.take_length]
 
 theorem utf8_specAt :
     SpecAt [i64, i64] codecsEnv codecsModule utf8_validate_bytes Utf8FiPre Utf8FiPost := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pBuf, len, ⟨⟩⟩ bs ⟨rfl, rfl, hfit⟩ _
+  rintro ⟨_, _, ⟨⟩⟩ bs ⟨rfl, rfl, hfit⟩ _
+  have hm : bytes 0#64 bs (bs.At 0#64) := rfl
   refine wp_ofModule_of_env (by dsimp [codecsModule, codecs_fns]; simp)
     (codecsEnv_has_utf8Validate _ _ _ _
-      ⟨bs, emp, (by rw [bv64_eq_ofNat_lt hfit]; exact Nat.le_refl _), (by omega),
-        by change (Eq (bs.At 0#64) ⋆ emp) (bs.At 0#64); simp [Std.ExtHashMap.sep_emp], ?_⟩)
-  intro _
-  rw [bv64_eq_ofNat_lt hfit, List.take_length]
+      ⟨bs, emp, (by rw [bv64_ofNat_lt hfit]; exact Nat.le_refl _), (by omega),
+        by fperm hm, fun _ => by rw [bv64_ofNat_lt hfit, List.take_length]⟩)
 
 theorem lz4Compress_specAt (dstCap : Nat) :
     SpecAt [i64, i64, i64, i64, i64, i64] codecsEnv codecsModule lz4_compress_block
       (Lz4CompFiPre dstCap) (Lz4CompFiPost dstCap) := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pDst, cDst, pWork, lWork, ⟨⟩⟩ mem
+  rintro ⟨_, _, _, _, _, _, ⟨⟩⟩ _
     ⟨src, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hmax, hcap, hfit⟩ _
   have hm := sep_at0_append3 src (List.replicate dstCap 0)
     (List.replicate codecsWorkLz4Bytes 0) (by simp; omega)
-  have heqRep : List.replicate (dstCap + codecsWorkLz4Bytes) (0 : UInt8) =
-      List.replicate dstCap 0 ++ List.replicate codecsWorkLz4Bytes 0 :=
-    list_replicate_add dstCap codecsWorkLz4Bytes 0
-  rw [heqRep, ← List.append_assoc]
+  rw [list_replicate_add dstCap codecsWorkLz4Bytes 0, ← List.append_assoc]
   simp only [List.length_replicate] at hm
-  have h1 := bv64_eq_ofNat_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := bv64_eq_ofNat_lt (show dstCap < 2 ^ 64 by omega)
-  have h3 := bv64_eq_ofNat_lt
-    (show codecsWorkLz4Bytes < 2 ^ 64 by unfold codecsWorkLz4Bytes; decide)
+  have h1 := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
+  have h2 := bv64_ofNat_lt (show dstCap < 2 ^ 64 by omega)
+  have h3 := bv64_ofNat_lt (show codecsWorkLz4Bytes < 2 ^ 64 by unfold codecsWorkLz4Bytes; decide)
   refine wp_ofModule_of_env (by dsimp [codecsModule, codecs_fns]; simp)
     (codecsEnv_has_lz4Compress _ _ _ _
       ⟨src, List.replicate dstCap 0, List.replicate codecsWorkLz4Bytes 0, emp,
         (by rw [h1]; exact hmax), (by rw [h1]; exact Nat.le_refl _), (by omega),
         (by rw [h1, h2]; exact hcap), (by rw [h2]; simp), (by simp; omega),
-        (by rw [h3]; simp), (by simp; omega), by framecalc using hm,
-        fun outLen dst' wb' m' hdst' hwb' houtLe henc hm' => ?_⟩)
-  intro src' hmEq hmax' hcap' hfit'
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq
-    simp only [List.length_append, List.length_replicate] at this
-    omega
-  rw [List.append_assoc, ← list_replicate_add] at hmEq
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  have hdstLen : dst'.length = dstCap := by simpa using hdst'
-  have hload : m'.loadBytes (BitVec.ofNat 64 src.length) dstCap = some dst' := by
-    rw [← hdstLen]
-    exact loadBytes_sep_At (by omega) (by framecalc using hm')
+        (by rw [h3]; simp), (by simp; omega), by fperm hm,
+        fun _ dst' _ m' hdst' _ houtLe henc hm' src' hmEq _ _ _ => ?_⟩)
+  rw [List.append_assoc] at hmEq
+  cases append_rep2_inj hmEq
+  obtain ⟨hdstLen, hload⟩ := loadBytes_exact_of_sep hdst' (by fperm hm') (by omega)
   exact ⟨by simpa [h1] using houtLe, dst', hdstLen, hload,
     by simpa [h1, List.take_length] using henc⟩
 
@@ -755,52 +616,29 @@ theorem lz4Decompress_specAt (dstCap : Nat) :
     SpecAt [i64, i64, i64, i64] codecsEnv codecsModule lz4_decompress_block
       (Lz4DecFiPre dstCap) (Lz4DecFiPost dstCap) := by
   refine ⟨⟨rfl, rfl⟩, ?_⟩
-  rintro ⟨pSrc, lSrc, pDst, cDst, ⟨⟩⟩ mem
-    ⟨src, rfl, rfl, rfl, rfl, rfl, hfit, hcapNe⟩ _
+  rintro ⟨_, _, _, _, ⟨⟩⟩ _ ⟨src, rfl, rfl, rfl, rfl, rfl, hfit, hcapNe⟩ _
   have hm := sep_at0_append2 src (List.replicate dstCap 0) (by simp; omega)
-  have h1 := bv64_eq_ofNat_lt (show src.length < 2 ^ 64 by omega)
-  have h2 := bv64_eq_ofNat_lt (show dstCap < 2 ^ 64 by omega)
-  have hne : BitVec.ofNat 64 dstCap ≠ 0xFFFFFFFFFFFFFFFF#64 := by
-    intro heq
-    have ht := congrArg BitVec.toNat heq
-    rw [h2, show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl] at ht
-    omega
+  have h1 := bv64_ofNat_lt (show src.length < 2 ^ 64 by omega)
+  have h2 := bv64_ofNat_lt (show dstCap < 2 ^ 64 by omega)
+  have hne := bv64_ne_allOnes hcapNe
   refine wp_ofModule_of_env (by dsimp [codecsModule, codecs_fns]; simp)
     (codecsEnv_has_lz4Decompress _ _ _ _
       ⟨src, List.replicate dstCap 0, emp, (by rw [h1]; exact Nat.le_refl _), (by omega),
-        (by rw [h2]; simp), (by simp; omega), by framecalc using hm,
-        fun rc dst' m' hdst' hpost hm' => ?_⟩)
-  intro src' hmEq hfit' hcapNe'
-  have hlenEq : src.length = src'.length := by
-    have := congrArg List.length hmEq
-    simp only [List.length_append, List.length_replicate] at this
-    omega
-  obtain ⟨rfl, _⟩ := List.append_inj hmEq hlenEq
-  have hdstLen : dst'.length = dstCap := by simpa using hdst'
-  have hload : m'.loadBytes (BitVec.ofNat 64 src.length) dst'.length = some dst' :=
-    loadBytes_sep_At (by omega) (by framecalc using hm')
+        (by rw [h2]; simp), (by simp; omega), by fperm hm,
+        fun _ dst' m' hdst' hpost hm' src' hmEq _ _ => ?_⟩)
+  cases append_rep_inj hmEq
   rw [h1, List.take_length, h2] at hpost
   cases hdec : lz4Decode src with
-  | none =>
-    rw [hdec] at hpost
-    dsimp only at hpost
-    exact hpost
+  | none => rwa [hdec] at hpost
   | some out =>
     rw [hdec] at hpost
-    dsimp only at hpost
+    dsimp only at hpost ⊢
     by_cases hfitOut : out.length ≤ dstCap
     · rw [ite_eq_left ⟨hfitOut, hne⟩] at hpost
-      dsimp only
       rw [ite_eq_left hfitOut]
-      rcases hpost with ⟨rfl, htake⟩
-      refine ⟨rfl, ?_⟩
-      have hp := loadBytes_prefix hfitOut (hdstLen ▸ hload)
-      rw [htake] at hp
-      exact hp
+      exact ⟨hpost.1, loadBytes_prefix_of_sep hdst' hfitOut hpost.2 (by fperm hm') (by omega)⟩
     · rw [ite_eq_right (fun h => hfitOut h.1)] at hpost
-      dsimp only
-      rw [ite_eq_right hfitOut]
-      exact hpost
+      rwa [ite_eq_right hfitOut]
 
 end
 
@@ -810,32 +648,25 @@ end
 def crc32cFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
     Verified [i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
-      codecsModule, codecs_fns]; simp)
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile, codecsModule, codecs_fns]; simp)
     crc32c_specAt
-
 /-- Extract verified `Pack64` entrypoint for `utf8_validate_bytes`. -/
 def utf8FiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P) :
     Verified [i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
-      codecsModule, codecs_fns]; simp)
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile, codecsModule, codecs_fns]; simp)
     utf8_specAt
-
 /-- Extract verified `Pack64` entrypoint for `lz4_compress_block`. -/
 def lz4CompressFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (dstCap : Nat := defaultLz4Cap) : Verified [i64, i64, i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
-      codecsModule, codecs_fns]; simp)
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile, codecsModule, codecs_fns]; simp)
     (lz4Compress_specAt dstCap)
-
 /-- Extract verified `Pack64` entrypoint for `lz4_decompress_block`. -/
 def lz4DecompressFiVerified {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (dstCap : Nat := defaultLz4Cap) : Verified [i64, i64, i64, i64] :=
   (codecsVerifiedMod hc).entry codecsModule_ok rfl
-    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile,
-      codecsModule, codecs_fns]; simp)
+    (by dsimp [codecsVerifiedMod, VerifiedMod.ofCompile, codecsModule, codecs_fns]; simp)
     (lz4Decompress_specAt dstCap)
 
 /-- Fuel-free `Pack64` CRC32C execution over `bs : ByteArray`. -/
@@ -898,8 +729,6 @@ end
 
 public section
 
-
-
 /-- Exact `Pack64` FastInterp correctness for `crc32c_bytes` (`≤ std3`). -/
 theorem crc32cFiRun_eq {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (pp : PackedProg := codecsPackedProg hc)
@@ -907,8 +736,7 @@ theorem crc32cFiRun_eq {P : Prog} (hc : FastInterp.compile codecsModule = .ok P)
     (crc32cFiRun hc pp bs hFit).toBitVec = (crc32cSpec bs.data.toList).setWidth 64 := by
   dsimp only [crc32cFiRun]
   obtain ⟨_, _, _, _, hpost⟩ := runVerifiedPackedRc_post (crc32cFiVerified hc) pp _ _ _ _
-  exact hpost bs.data.toList
-    (by simp [ByteArray.data_append, Array.toList_replicate])
+  exact hpost bs.data.toList (by simp [ByteArray.data_append, Array.toList_replicate])
     (Nat.lt_of_lt_of_le hFit USize.size_le)
 
 /-- Exact `Pack64` FastInterp correctness for `utf8_validate_bytes` (`≤ std3`). -/
@@ -974,54 +802,16 @@ theorem lz4DecompressFiRun_eq {P : Prog} (hc : FastInterp.compile codecsModule =
       | some out => if out.length ≤ dstCap then some ⟨out.toArray⟩ else none
       | none => none := by
   dsimp only [lz4DecompressFiRun]
-  let args : Tup Val [i64, i64, i64, i64] :=
+  rw [runVerifiedPackedOpt_eq (lz4DecompressFiVerified hc dstCap) pp
     (0#64, BitVec.ofNat 64 src.size, BitVec.ofNat 64 src.size, BitVec.ofNat 64 dstCap, ())
-  let mem0 : ByteArray := src ++ ByteArray.mk (Array.replicate dstCap 0)
-  have hPre : (lz4DecompressFiVerified hc dstCap).Pre args mem0.data.toList :=
-    ⟨src.data.toList, by simp [mem0, ByteArray.data_append, Array.toList_replicate],
+    src dstCap hFit hCapNe
+    ⟨src.data.toList, by simp [ByteArray.data_append, Array.toList_replicate],
       rfl, rfl, rfl, rfl, Nat.lt_of_lt_of_le hFit USize.size_le, hCapNe⟩
-  have hMemSz : mem0.size < USize.size := by rw [ba_append_rep_size]; exact hFit
-  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
-    runVerifiedPackedWith_sound (lz4DecompressFiVerified hc dstCap) pp args mem0 hPre hMemSz
-      (fun rc mem' =>
-        if rc == 0xFFFFFFFFFFFFFFFF then none
-        else some (mem'.extract src.size (src.size + rc.toNat)))
-  erw [heq]
-  have hmemSize : mem'.size = src.size + dstCap := by rw [hsz, ba_append_rep_size]
-  have hsp := hpost src.data.toList
-    (by simp [mem0, ByteArray.data_append, Array.toList_replicate])
-    (Nat.lt_of_lt_of_le hFit USize.size_le) hCapNe
-  cases hdec : lz4Decode src.data.toList with
-  | none =>
-    rw [hdec] at hsp
-    dsimp only at hsp
-    have hrc : rc = 0xFFFFFFFFFFFFFFFF := UInt64.eq_of_toBitVec_eq hsp
-    simp [hrc]
-  | some out =>
-    rw [hdec] at hsp
-    dsimp only at hsp
-    by_cases hfitOut : out.length ≤ dstCap
-    · rw [ite_eq_left hfitOut] at hsp
-      rcases hsp with ⟨hrcBv, hload⟩
-      have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-      have hrcLt : out.length < 2 ^ 64 := by omega
-      have hrcNat : rc.toNat = out.length := by
-        have ht := congrArg BitVec.toNat hrcBv
-        rwa [bv64_eq_ofNat_lt hrcLt] at ht
-      have hrcNe : (rc == 0xFFFFFFFFFFFFFFFF) = false := by
-        rw [beq_false_of_ne]
-        intro hbad
-        have ht := congrArg UInt64.toNat hbad
-        change rc.toNat = 2 ^ 64 - 1 at ht
-        omega
-      dsimp only
-      rw [hrcNe, ite_eq_left hfitOut]
-      simp only [Bool.false_eq_true, ↓reduceIte, hrcNat]
-      apply congrArg some
-      exact extract_of_loadBytes href (by rw [hmemSize]; exact hFit) (by omega) hload
-    · rw [ite_eq_right hfitOut] at hsp
-      have hrc : rc = 0xFFFFFFFFFFFFFFFF := UInt64.eq_of_toBitVec_eq hsp
-      simp [hrc, hfitOut]
+    (lz4Decode src.data.toList)
+    fun _ _ hpost => hpost src.data.toList
+      (by simp [ByteArray.data_append, Array.toList_replicate])
+      (Nat.lt_of_lt_of_le hFit USize.size_le) hCapNe]
+  cases lz4Decode src.data.toList <;> rfl
 
 /-- End-to-end zero-copy, fuel-free `Pack64` FastInterp LZ4 round-trip theorem (`≤ std3`):
     compressing `src` then decompressing always returns `some src`. -/

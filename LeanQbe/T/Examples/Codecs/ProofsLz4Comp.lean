@@ -43,6 +43,7 @@ open Std Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
+open ProofKit (take_add1_splice toBytes1_bv8)
 
 private theorem bv32_hash_shr20_lt4096 (v : BitVec 32) :
     ((BitVec.setWidth 64 ((v * 2654435761#32) >>> 20#32))).toNat < 4096 := by
@@ -125,7 +126,7 @@ private theorem lz4_compress_work_carve {workPtr : BitVec 64} {wb : List UInt8}
         region (workPtr + 16384#64) (wb.length - 16384) ⋆ R) m := by
   have hreg : (region workPtr wb.length ⋆ R) m := sep_mono (fun _ h => bytes_to_region h) hm
   obtain ⟨ws, hws, hm'⟩ := region_carve_array32_frame (cnt := 4096) (by omega) hwFit hreg
-  exact ⟨ws, hws, by framecalc using hm'⟩
+  exact ⟨ws, hws, by fperm hm'⟩
 
 private theorem lz4_compress_work_rejoin {workPtr : BitVec 64} {wLen : Nat}
     {ws : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -136,10 +137,10 @@ private theorem lz4_compress_work_rejoin {workPtr : BitVec 64} {wLen : Nat}
   have hm1 : ((region workPtr (4 * 4096) ⋆
       region (workPtr + BitVec.ofNat 64 (4 * 4096)) (wLen - 16384)) ⋆ R) m := by
     have ha : (array (t := i32) workPtr ws ⋆
-        (region (workPtr + 16384#64) (wLen - 16384) ⋆ R)) m := by framecalc using hm
+        (region (workPtr + 16384#64) (wLen - 16384) ⋆ R)) m := by fperm hm
     rcases sep_iff.mp ha with ⟨ml, mr, hu, hd, hArr, hRest⟩
     have hmB := sep_iff.mpr ⟨ml, mr, hu, hd, array_i32_to_region_len hws (by omega) hArr, hRest⟩
-    framecalc using hmB
+    fperm hmB
   rw [region_merge_of_sum rfl (by omega : 4 * 4096 + (wLen - 16384) = wLen) hwFit] at hm1
   rcases sep_iff.mp hm1 with ⟨ml, mr, hu, hd, hReg, hRest⟩
   obtain ⟨wb', hwbLen, hbytes⟩ := region_open workPtr wLen ml hReg
@@ -368,13 +369,6 @@ private def lz4MatchCandPred (src : List UInt8) (ip mref : BitVec 64) (vip : Bit
     (mrefExpr : Mem 64) (v : BitVec 64) (m : Mem 64) : Prop :=
   m = mrefExpr ∧ (v ≠ 0#64 → mref.toNat < ip.toNat ∧ ip.toNat - mref.toNat < 65536 ∧
     BitVec.ofInt 32 (Int.ofBytes ((src.drop mref.toNat).take 4)) = vip)
-
-private def lz4MatchExtPred (srcSlice : List UInt8) (srcLen ip mref : BitVec 64)
-    (mrefExpr : Mem 64) (m0 m' c' : BitVec 64) (ml : Mem 64) : Prop :=
-  ml = mrefExpr ∧ 4 ≤ m'.toNat ∧ ip.toNat + m'.toNat ≤ srcLen.toNat ∧
-    (∀ k < m'.toNat, srcSlice[mref.toNat + k]? = srcSlice[ip.toNat + k]?) ∧
-    (srcLen.toNat - 5 - (ip.toNat + m'.toNat) + (if c' = 0#64 then 0 else 1) <
-      srcLen.toNat - 5 - (ip.toNat + m0.toNat) + 1)
 
 private abbrev EmitBlock : List Ty → Type := fun ts => Tup Val ts → Mem 64 → Prop
 
@@ -791,7 +785,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                         bv64_sub_toNat (show (15 : BitVec 64).toNat ≤ _ from hge15)]
                       rfl)
                     (fun hlt15 => ite_eq_right (Nat.not_le_of_lt hlt15))
-                    (by dsimp only [frame]; framecalc using hmTok)
+                    (by dsimp only [frame]; fperm hmTok)
                     (fun op2 dst2 m2 hdst2Len hop2 hdst2Take hm2' => ?_)
                   dsimp only
                   have hop2LitLe : op2.toNat + litLen.toNat + 2 ≤ dstLen := by
@@ -811,7 +805,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                           fsteps
                           tactic =>
                             exact ⟨dst2, hdst2Len, Nat.zero_le _, by simp, by
-                              dsimp only [frame] at hm2'; framecalc using hm2'⟩
+                              dsimp only [frame] at hm2'; fperm hm2'⟩
                       · rcases hiLit with ⟨dstL, hdstLLen, hliLe, hdstLPref, hmL⟩
                         have hdstLLt64 : dstL.length ≤ 2 ^ 64 := hdstLLen ▸ hdstFit
                         sym =>
@@ -825,7 +819,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                   (Nat.le_trans (Nat.le_add_right _ _) hipmLe) hlitLen
                                   (Nat.le_trans (Nat.le_add_right _ 2) hop2LitLe) hdstFit
                                   hdstLLen hc hdstLPref).2.2,
-                                by framecalc using hmL'⟩
+                                by fperm hmL'⟩
                           · tactic =>
                               have hlieq := ProofKit.nat_eq_of_le_not_lt hliLe hc
                               have hoff64 : op2.toNat + litLen.toNat + 2 < 2 ^ 64 :=
@@ -848,7 +842,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                           (show (15 : BitVec 64).toNat ≤ _ from hge15M)]
                                       rfl)
                                     (fun hlt15M => ite_eq_right (Nat.not_le_of_lt hlt15M))
-                                    (by dsimp only [frame]; framecalc using hmO1)
+                                    (by dsimp only [frame]; fperm hmO1)
                                     (fun op5 dst5 m5 hdst5Len hop5 hdst5Take hm5 => ?_)
                                   have hseqAll := lz4_emit_seq_eq hsrcLe hancIp hipmLe hmGe4
                                     hlitLen (hoffNat ▸ hmref65) hdst2Take (hlieq ▸ hdstLPref)
@@ -856,7 +850,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                         rwa [hmlAdj] at hdst5Take)
                                   dsimp only
                                   sym =>
-                                    fsteps_nogrp
+                                    fsteps
                                     tactic =>
                                       refine hNext dst5 m5 op5 hdst5Len (hipm.symm ▸ hipmLe)
                                         (by rw [hop5, hop2, hipm]; exact hbOutAll)
@@ -868,7 +862,7 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                             rw [hoffNat, Nat.sub_sub_self (Nat.le_of_lt hmrefLt)]
                                             exact hMatchK k hk)
                                           hEncInv (hipm ▸ hTail) hseqAll)
-                                        (by dsimp only [frame] at hm5; framecalc using hm5)
+                                        (by dsimp only [frame] at hm5; fperm hm5)
                                 all_goals tactic =>
                                   try rename_i pkO0 _ hpkO0Len _; try rw [hpkO0Len]
                                   first
@@ -916,7 +910,7 @@ private theorem lz4_compress_small_post {src dst dst' wb : List UInt8}
     simpa [show (0 : BitVec 64).toNat = 0 from rfl] using htake'
   exact hQ _ dst' wb m' hlen' rfl (by rw [hlenOut]; dsimp only [lz4MaxCompressedSize]; omega)
     (by rw [hlenOut, htk]; exact Lz4Encodes.final [] (src.take srcLen.toNat))
-    (by framecalc using hm')
+    (by fperm hm')
 
 private theorem lz4_compress_small_bnds {src dst : List UInt8} {srcLen dstCap : BitVec 64}
     (hsrcLe : srcLen.toNat ≤ src.length)
@@ -973,7 +967,7 @@ private theorem lz4_compress_emit_cont_pred {src dst5 : List UInt8} {wsCur pk1 :
     Lz4CompLoopInv srcPtr srcLen dstPtr workPtr src dstLen wbLen R (ip + m) (ip + m) op5 m5 := by
   have hipmEq := bv64_add_toNat (Nat.lt_of_le_of_lt hipmLe srcLen.isLt)
   exact ⟨by rw [hipmEq]; omega, ⟨dst5, pk1, hdst5Len, hpk1.trans hwsCurLen, Nat.le_refl _,
-    hipmLe', hop5B, hEnc5, by framecalc using hm5⟩⟩
+    hipmLe', hop5B, hEnc5, by fperm hm5⟩⟩
 
 private theorem lz4_ext {src : List UInt8} {srcLen ip mref m cont : BitVec 64}
     {w : BitVec 32} {ld1 ld2 : BitVec 8} (hmrefLt : mref.toNat < ip.toNat)
@@ -1040,34 +1034,31 @@ private theorem lz4_match_ext_emit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             exact ⟨rfl, by decide, by rw [show (4 : BitVec 64).toNat = 4 from rfl]; omega, hmBase⟩)
         (fun _ (m, cont, ()) ml4 ⟨rfl, hmGe4, hipmLe, hMatchK⟩ ihM => ?_)
       sym =>
-        fsteps_nogrp
+        fstep; fstep
         · ftactic =>
             have hcne : cont ≠ 0#64 := hc
-            refine wp_join_group (ts := [i64, i64])
-              (fun (m', c', ()) ml => lz4MatchExtPred srcSlice srcLen ip mref ml4 m m' c' ml)
-              (fun _ (m', c', ()) ml ⟨hml, hG, hL, hK, hMs⟩ =>
-                ihM (m', c', ()) ml (by dsimp only; rw [ite_eq_right hcne]; exact hMs)
-                  ⟨hml, hG, hL, hK⟩)
-              (fun JsM hJsM => by
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      obtain ⟨hipmLt, hmrefM, hipM, hloadW⟩ :=
-                        lz4_ext_facts hsrcMax hsrcLe hmrefLt hmGe4 hipmLe rfl hc
-                      have hloadIp : (ip + m).toNat + 1 ≤ src.length := by
-                        rw [bv64_add_toNat (by have := srcLen.isLt; omega)]; exact hipM
-                      refine wp_join_group (ts := [i64, i64])
-                        (fun (m', c', ()) ml =>
-                          lz4MatchExtPred srcSlice srcLen ip mref ml4 m m' c' ml)
-                        (fun _ (m', c', ()) ml h => hJsM _ _ h)
-                        (fun _ _ => by
-                          sym =>
-                            fsteps_nogrp
-                            · tactic =>
-                                exact ⟨rfl, lz4_ext hmrefLt hmrefM hipM hipmLt hmGe4 srcLen.isLt
-                                  rfl rfl rfl hc hMatchK hcne⟩
-                            · tactic => exact ⟨rfl, hmGe4, hipmLe, hMatchK, by simp⟩)
-                  · tactic => exact ⟨rfl, hmGe4, hipmLe, hMatchK, by simp⟩)
+          fstep; fstep; fstep; fstep
+          · tactic =>
+              obtain ⟨hipmLt, hmrefM, hipM, hloadW⟩ :=
+                lz4_ext_facts hsrcMax hsrcLe hmrefLt hmGe4 hipmLe rfl hc
+              have hloadIp : (ip + m).toNat + 1 ≤ src.length := by
+                rw [bv64_add_toNat (by have := srcLen.isLt; omega)]; exact hipM
+              sym =>
+                fsteps
+                · tactic =>
+                    simpa only [ite_eq_right hcne] using
+                      (lz4_ext hmrefLt hmrefM hipM hipmLt hmGe4 srcLen.isLt rfl rfl rfl hc
+                        hMatchK hcne).2.2.2
+                · tactic =>
+                    obtain ⟨h1, h2, h3, _⟩ :=
+                      lz4_ext hmrefLt hmrefM hipM hipmLt hmGe4 srcLen.isLt rfl rfl rfl hc
+                        hMatchK hcne
+                    exact ⟨rfl, h1, h2, h3⟩
+                · tactic => rw [ite_eq_right hcne]; simp
+                · tactic => exact ⟨rfl, hmGe4, hipmLe, hMatchK⟩
+          · fsteps
+            · tactic => rw [ite_eq_right hcne]; simp
+            · tactic => exact ⟨rfl, hmGe4, hipmLe, hMatchK⟩
         · tactic =>
             exact lz4_compress_emit_wp hWriteExt hsrcMax hsrcLe hsrcFit hdstCap hdstLe
               hdstCurLen hdstFit hancIp hmGe4 hipmLe houtBound hmrefLt hmref65 hMatchK hEncInv
@@ -1117,7 +1108,7 @@ private theorem lz4_compress_final_emit_post {src dst dstCur dst' wb : List UInt
     rw [htake']; exact hEncInv _ (Lz4Encodes.final _ _)
   obtain ⟨wb', hwbLen, hmRe⟩ := lz4_compress_work_rejoin hwbGe hworkFit hwsLen hmWreg
   exact hQ _ dst' wb' m' (hlen'.trans hdstCurLen) hwbLen (hlenOut ▸ hmaxF)
-    (hlenOut ▸ hEncAll) (by framecalc using hmRe)
+    (hlenOut ▸ hEncAll) (by fperm hmRe)
 
 private theorem lz4_compress_need_false {srcLen dstCap : BitVec 64}
     (hsrcMax : srcLen.toNat ≤ 2113929216)
@@ -1187,7 +1178,7 @@ theorem lz4CompressBlock_wp (Γ : Env)
                   have hwbGe := Nat.le_trans
                     (Nat.le_of_not_lt (by assumption : ¬ workLen.toNat < 16384)) hworkLe
                   obtain ⟨ws0, hws0Len, hmArr0⟩ := lz4_compress_work_carve hwbGe hworkFit
-                    (by framecalc using hm :
+                    (by fperm hm :
                       (bytes workPtr wb ⋆ (bytes srcPtr src ⋆ bytes dstPtr dst ⋆ R)) mem)
                   sym =>
                     ftactic =>
@@ -1199,7 +1190,7 @@ theorem lz4CompressBlock_wp (Γ : Env)
                         (fun (hi, ()) _ => 4096 - hi.toNat)
                         (fun _ _ => by
                           sym => fsteps; tactic =>
-                            exact ⟨ws0, hws0Len, Nat.zero_le _, by framecalc using hmArr0⟩)
+                            exact ⟨ws0, hws0Len, Nat.zero_le _, by fperm hmArr0⟩)
                         (fun _ (hi, ()) ml1 ⟨ws1, hws1Len, hhiLe, hm1⟩ _ => ?_)
                       sym =>
                         fsteps_nogrp
@@ -1209,7 +1200,7 @@ theorem lz4CompressBlock_wp (Γ : Env)
                             rename_i m_nxt pk _ hpk hm_nxt
                             exact ⟨pk, hpk.trans hws1Len,
                               (ProofKit.bv64_step1_of_lt (by decide : 4096 < 2 ^ 64) hc).2.1,
-                              by framecalc using hm_nxt⟩
+                              by fperm hm_nxt⟩
                         · tactic =>
                             have hsrc4 : 4 ≤ src.length :=
                               Nat.le_trans (by decide : 4 ≤ 13) (Nat.le_trans hge13 hsrcLe)
@@ -1226,7 +1217,7 @@ theorem lz4CompressBlock_wp (Γ : Env)
                                       rename_i pk0 _ hpk0 hm0'
                                       exact ⟨dst, pk0, rfl, hpk0.trans hws1Len, by decide,
                                         Nat.le_trans (by decide : 1 ≤ 13) hge13, by decide,
-                                        fun _ hEnc => by simpa using hEnc, by framecalc using hm0'⟩)
+                                        fun _ hEnc => by simpa using hEnc, by fperm hm0'⟩)
                                   (fun J2 (anchor, ip, outPos, ()) ml2
                                     ⟨dstCur, wsCur, hdstCurLen, hwsCurLen, hancIp, hipSrc,
                                       houtBound, hEncInv, hm2⟩ ih2 => ?_)
@@ -1270,53 +1261,36 @@ theorem lz4CompressBlock_wp (Γ : Env)
                                                       hsrcLe hsrcFit hdstCap hdstLe hdstCurLen
                                                       hdstFit hwsCurLen hpk1 hancIp hipLim houtBound
                                                       hmrefLt hmref65 hmBase hEncInv
-                                                      (by framecalc using hm_post) hJsIf ih2
+                                                      (by fperm hm_post) hJsIf ih2
                                                 · tactic => exact hip1Var
                                                 · tactic =>
                                                     subst hml3Eq
                                                     exact ⟨dstCur, pk1, hdstCurLen,
                                                       hpk1.trans hwsCurLen, hancIp1, hip1Le,
                                                       houtBound, hEncInv,
-                                                      by framecalc using hm_post⟩
+                                                      by fperm hm_post⟩
                                             · sym =>
                                                 fsteps_nogrp
                                                 · ftactic =>
                                                     have hmrefLt : mref.toNat < ip.toNat := by
                                                       dsimp only [mref, hIdxNat, vip]
                                                       rw [BitVec.toNat_setWidth]; exact hc
-                                                    refine wp_join_group (ts := [i64])
-                                                      (fun (v, ()) m => lz4MatchCandPred src ip mref
-                                                        vip mref_expr v m)
-                                                      (fun _ _ _ h => by
-                                                        dsimp only [Blocks.get, wp, vals]
-                                                        exact hJs _ _ h)
-                                                      (fun Js1 hJs1 => by
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          · ftactic =>
-                                                              obtain ⟨hdiffLt, hmrefM⟩ :=
-                                                                lz4_comp_cand_diff hsrcLe hipLim
-                                                                  hmrefLt hc
-                                                              have hmrefM' : mref.toNat + 4 ≤
-                                                                  src.length := hmrefM
-                                                              refine wp_join_group (ts := [i64])
-                                                                (fun (v, ()) m =>
-                                                                  lz4MatchCandPred src ip mref vip
-                                                                    mref_expr v m)
-                                                                (fun _ _ _ h => by
-                                                                  dsimp only [Blocks.get, wp, vals]
-                                                                  exact hJs1 _ _ h)
-                                                                (fun _ _ => by
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    · tactic =>
-                                                                        exact ⟨rfl, fun _ =>
-                                                                          ⟨hmrefLt, hdiffLt, hc⟩⟩
-                                                                    · tactic =>
-                                                                        exact ⟨rfl, fun h0 =>
-                                                                          absurd rfl h0⟩)
-                                                          · tactic =>
-                                                              exact ⟨rfl, fun h0 => absurd rfl h0⟩)
+                                                    clear hc
+                                                  fstep; fstep; fstep; fstep
+                                                  · tactic =>
+                                                      obtain ⟨hdiffLt, hmrefM⟩ :=
+                                                        lz4_comp_cand_diff hsrcLe hipLim hmrefLt hc
+                                                      have hmrefM' : mref.toNat + 4 ≤ src.length :=
+                                                        hmrefM
+                                                      sym =>
+                                                        fsteps
+                                                        · tactic =>
+                                                            exact ⟨rfl, fun _ =>
+                                                              ⟨hmrefLt, hdiffLt, hc⟩⟩
+                                                        · tactic =>
+                                                            exact ⟨rfl, fun h0 => absurd rfl h0⟩
+                                                  · fsteps
+                                                    tactic => exact ⟨rfl, fun h0 => absurd rfl h0⟩
                                                 · tactic => exact ⟨rfl, fun h0 => absurd rfl h0⟩
                                   · tactic =>
                                       have hancLe := Nat.le_trans hancIp hipSrc
@@ -1328,6 +1302,6 @@ theorem lz4CompressBlock_wp (Γ : Env)
                                           exact lz4_compress_final_emit_post hsrcMax hsrcLe hdstCap
                                             hdstLe hdstCurLen hancLe houtBound hworkFit hwsCurLen
                                             hwbGe hEncInv hQ (by assumption) (by assumption)
-                                            (by framecalc using hm))
+                                            (by fperm hm))
 
 end LeanQbe.T.Examples.Codecs
