@@ -18,8 +18,8 @@ Defines:
 1. `WpCodeOk m img`: direct byte-level validity of `lowerWpMod m` (zero `Host`, zero `ImageCheck`).
 2. `WpCtx`, `WpCtxOk` (requiring only `headerOk ctx.m = true` — NO `ModuleOk`!), `wpSavedStackWords`
    (only 4 regs `[X19, X22, X29, X30]` = 32 B!), `WpCallStackRel`, `WpMemInv`, `WpStateInv`
-   (pinning only `X19 = arenaBase`, `X22 = fp`, `SP` — NO `X20`/`X21`/`X23`/`X24`/`fuel`/`GuardInv`!),
-   and `WpAtOk` (at `wpOkIdx = 33`).
+   (pinning only `X19 = arenaBase`, `X22 = fp`, `SP` — NO `X20`/`X21`/`X23`/`X24`, `fuel`, or
+   `GuardInv`!), and `WpAtOk` (at `wpOkIdx = 33`).
 3. Direct `wpStepB_at_idx` and `wpByteStep1_at_idx` connecting `lowerWpMod m` straight to
    `Arm64.Native.byteSem`.
 -/

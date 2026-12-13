@@ -20,7 +20,7 @@ Zero proofs, zero ISA semantics, zero `SfiWrapC0`:
    `requiredWpWsWords`.
 4. **Stage-T2 4-word metadata contract**: `wpDecodeJitEmitMeta`, `wpMetaOfWords`,
    `JitWpEmitMetaRel`, `JitWpEmitWorkRel`.
-5. Per-function `Spec` contracts for all 16 functions (`3` `CoreVM` + `13` Mode-V backend)
+5. Per-function `Spec` contracts for all 17 functions (`3` `CoreVM` + `14` Mode-V backend)
    in `jitWpA64EmitSpecs` / `jitWpA64EmitEnv`.
 -/
 
@@ -265,7 +265,7 @@ def JitWpEmitWorkRel (progBs : List UInt8) (cap workWords rc : Nat)
     (rc = emitStatusWorkTooSmall ∧ meta_ = ⟨0, 0, 0, false⟩) ∨
     JitWpEmitMetaRel progBs cap rc meta_ outBs'
 
-/-! ## 4. Per-Function `Spec` Contracts (`13` Mode-V Backend Functions) -/
+/-! ## 4. Per-Function `Spec` Contracts (`14` Mode-V Backend Functions) -/
 
 def jwaArmLenSpec : Spec [i64] [i64] :=
   fun (op, ()) m Q _ =>
@@ -403,7 +403,7 @@ def jitwpa64EmitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (Eq (progBs.At modPtr) ⋆ Eq (outBs'.At outPtr) ⋆ array64 workPtr ws' ⋆ R) m' →
         Q (rc, ()) m'
 
-/-! ## 5. Canonical Composed Specification Table & Environment (`16` Functions) -/
+/-! ## 5. Canonical Composed Specification Table & Environment (`17` Functions) -/
 
 def jitWpA64BackendSpecs : List SpecEntry :=
   [ ⟨"jwa_arm_len", [i64], [i64], jwaArmLenSpec, true⟩

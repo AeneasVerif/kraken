@@ -21,7 +21,7 @@ Architecture-free (`0` ISA imports, `0` `SfiWrapC0` imports, `0` externs in comp
 
 1. **Reused `CoreVM` wire helpers (`3` fns, imported directly from `CoreVM.Program`)**:
    `lqb0_load_le`, `lqb0_store_le`, `lqb0_validate_mod` — ZERO `SfiWrapC0` rewriting!
-2. **Strictly linear `O(total_words)` Mode-V AArch64 backend (`13` fns)**:
+2. **Strictly linear `O(total_words)` Mode-V AArch64 backend (`14` fns)**:
    - Pass 1 (`jwa_build_tables`): single linear scan over `mod_ptr` populating
      `work[0..num_fns)` with `wpFnStartIdx` and `work[num_fns..num_fns+total_instrs)` with
      `wpInstrStartIdx`, returning `wpTotalArmInstrs m`.

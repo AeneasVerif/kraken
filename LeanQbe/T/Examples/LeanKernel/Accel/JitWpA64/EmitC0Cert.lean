@@ -26,8 +26,8 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `Amd64`/`Kraken.X64` imports, zero `SfiWrapC0`, `<= std3` verified via single-pass
 `#assert_std3`:
-1. `jitWpA64EmitMod_ok`: closed `ModuleOk jitWpA64EmitEnv jitWpA64Emit_module` (`16` functions =
-   `3` reused `CoreVM` wire helpers + `13` strictly-linear Mode-V AArch64 backend functions).
+1. `jitWpA64EmitMod_ok`: closed `ModuleOk jitWpA64EmitEnv jitWpA64Emit_module` (`17` functions =
+   `3` reused `CoreVM` wire helpers + `14` strictly-linear Mode-V AArch64 backend functions).
 2. `jitWpA64EmitUnit : QbeUnit`, `jitWpA64EmitProc : NativeProc`, `jitWpA64EmitFlatMod`.
 3. Arch-parametric `Realization sem jitWpA64EmitUnit` lifting theorems
    (`jitWpA64Emit_realized_sound`, `jitWpA64Emit_realized_meta`, `jitWpA64Emit_realized_complete`,
@@ -49,7 +49,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.Accel.JitA64
 
-/-! ## 1. Closed Composed Module Soundness (`jitWpA64EmitMod_ok`, 16 Functions) -/
+/-! ## 1. Closed Composed Module Soundness (`jitWpA64EmitMod_ok`, 17 Functions) -/
 
 theorem jitWpA64EmitSpecs_nodup : (jitWpA64EmitSpecs.map SpecEntry.name).Nodup := by decide
 
@@ -146,7 +146,7 @@ public theorem jitWpA64EmitMod_ok : LeanQbe.T.ModuleOk jitWpA64EmitEnv jitWpA64E
 
 /-! ## 2. Verified `QbeUnit`, Exports, `FlatModule`, & `ModuleNoStackAlloc` -/
 
-/-- Verified 16-function Mode-V zero-SFI C0 `LQBA -> AArch64` emitter `QbeUnit`. -/
+/-- Verified 17-function Mode-V zero-SFI C0 `LQBA -> AArch64` emitter `QbeUnit`. -/
 @[expose] public def jitWpA64EmitUnit : QbeUnit :=
   ⟨jitWpA64Emit_module, jitWpA64EmitEnv, jitWpA64EmitMod_ok⟩
 

@@ -211,7 +211,8 @@ public theorem callSafe_inBuf_encoded {prog inBuf scrLen : Nat}
     ∃ m, decodeMod0 prog = some m ∧
       headerOk m = true ∧
       encodeBytesU8 (LeanQbe.T.Native.decodeBytes inBuf) = inBuf ∧
-      ModCallSpec m (encodeBytesU8 (LeanQbe.T.Native.decodeBytes inBuf)) scrLen (fun _ => True) := by
+      ModCallSpec m (encodeBytesU8 (LeanQbe.T.Native.decodeBytes inBuf)) scrLen
+        (fun _ => True) := by
   obtain ⟨m, hdec, st0, inLen, hinit, hwp⟩ := hsafe
   obtain ⟨hh, hsz, _, _⟩ := initState_bounds hinit
   have henc := encodeBytesU8_decodeBytes (sizedBytesLen?_iff_native.mp hsz).2.1

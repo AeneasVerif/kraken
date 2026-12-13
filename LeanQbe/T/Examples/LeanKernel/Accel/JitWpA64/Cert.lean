@@ -15,7 +15,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Instantiates `JitWp.JitWpBackend` for zero-SFI, zero-fuel AArch64 (`jitWpA64Backend`), giving:
 1. Direct `Arm64.Native.byteSem` `CodeImage.Spec` from `ModCallSpec` (`jitWpCompileMod_spec_wp`)
    with ZERO SFI checks, ZERO per-op fuel checks, and ZERO `< 2^63` fuel cap!
-2. Direct `evalFuelFree` agreement (`jitWpCompileMod_returns_eq_evalFuelFree`), `SoundInterp`
+2. Direct `evalFuelFree` agreement (`jitWpA64_returns_eq_evalFuelFree`), `SoundInterp`
    plug-in (`jitWpA64Interp`), `jitWpA64Interp_eq_evalFuelFree`, and closed `JitWpA64Cert`
    verified `<= std3` via single-pass `#assert_std3`.
 -/

@@ -20,10 +20,10 @@ meta import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.Cert
 Arch-isolated (`0` `Arm64` / `Kraken.AArch64` imports, `<= std3`) end-to-end verification of
 `JitWpX64`:
 1. Architecture-isolation guard (`0` AArch64 imports).
-2. Live host-free `Amd64.Native.stepB` execution on `progCopyXor` and `progAll30Ops` (all 30
-   opcodes `0..29`, including zero-byte erased `sfiCheckMem` / `sfiCheckDepth`), verifying Intel
-   XED `decodeXed?`/`decodeToKraken`/`dirClean`, dirty `0xAA` arena tail-zeroing, and full SysV
-   AMD64 `RSP` + `RBX`/`RBP`/`R12..R15` canary preservation.
+2. Live host-free `Amd64.Native.stepB` execution on `progCopyXor`, `progAll30Ops` (all 30
+   opcodes `0..29`, including zero-byte erased `sfiCheckMem` / `sfiCheckDepth`), and
+   `progReadZeroTail`, verifying Intel XED `decodeXed?`/`decodeToKraken`/`dirClean`, falsifiable
+   dirty `0xAA` arena tail-zeroing, and full SysV AMD64 `RSP` + `RBX`/`RBP`/`R12..R15` canaries.
 3. Quantitative Mode-V (`JitWpX64`) vs Mode-S (`JitX64`) code-size and dynamic `stepB`
    instruction-count comparison on `progCopyXor` and `progAll30Ops`.
 4. Formal instantiations of `jitWpCompileMod_ok`, `jitWpCompileMod_spec_wp`,
@@ -120,6 +120,24 @@ private def all30ExpectedOut : Nat :=
     , 0x7C, 0x56, 0x34, 0x12, 0x00, 0x00, 0x00, 0x00 ]
 private def sampleInBs : List UInt8 := [0x10, 0x20, 0x30, 0x40]
 
+/-- Falsifiable dirty-arena tail-zeroing test: loads an 8-byte word from `out` (`r2`) and an
+8-byte word from `scr` (`r4`), ORs them together, and returns the result without writing to
+`out` or `scr` first. Under `dirtyFill := 0xAA`, deleting the entry stub's tail-zeroing loop
+immediately yields `rc = 0xAAAAAAAAAAAAAAAA ≠ 0` and non-zero `out`/`scr` bytes. -/
+private def progReadZeroTail : FlatMod0 :=
+  { outLen := 8
+    maxDepth := 1
+    fns :=
+      [ { numArgs := 6
+          numRegs := 9
+          code :=
+            [ mkLoad opLoad64 6 2
+            , mkLoad opLoad64 7 4
+            , mkBin opBor 8 6 7
+            , mkRet 8 ] } ] }
+
+private def zeroTailExpectedOut : Nat := encodeBytesNat (List.replicate 8 0)
+
 /-! ## 3. Direct Computable x86-64 `stepB` Execution & Mode-V vs Mode-S Benchmark -/
 
 meta def writeMemBytes (dmem : Mem 64) (base : BitVec 64) (bs : List UInt8) : Mem 64 :=
@@ -157,10 +175,10 @@ meta def runStepBLoop (img : CodeImage) (baseAddr ra : Int64) (seed : UInt64) (s
 
 /-- Execute Mode-V (`JitWpX64`) bytes via host-free `stepB`, verifying XED decode + `dirClean`,
 dirty `0xAA` tail-zeroing, and full SysV AMD64 callee-saved canaries (`RBX, RBP, R12..R15, RSP`).
-Returns `(bytes, steps, rc, out)`. -/
+Returns `(bytes, steps, rc, out, arenaBs)`. -/
 meta def execWpStepB (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
     (dirtyFill : UInt8 := 0xAA) (maxSteps : Nat := 10000) :
-    Except String (Nat × Nat × Nat × Nat) := do
+    Except String (Nat × Nat × Nat × Nat × List UInt8) := do
   let img ← jitWpCompileMod m
   if img.text.size != wpTotalX64Bytes m then
     throw s!"image size {img.text.size} != wpTotalX64Bytes {wpTotalX64Bytes m}"
@@ -203,7 +221,7 @@ meta def execWpStepB (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
   let arenaBs ← match stEnd.data.dmem.loadBytes arenaBase arenaLen with
     | some bs => pure bs | none => throw "failed to read arena"
   pure (img.text.size, steps, (stEnd.data.regs.get64 .rax).toNat,
-    JitCommon.encodeBytesU8 ((arenaBs.drop inBs.length).take m.outLen))
+    JitCommon.encodeBytesU8 ((arenaBs.drop inBs.length).take m.outLen), arenaBs)
 
 /-- Execute Mode-S (`JitX64`, post-`C-ACCEL-5b` with runtime fuel in `R9` and dirty `0xAA`
 arena tail-zeroing) via `stepB` for apples-to-apples Mode-V vs Mode-S benchmarking. -/
@@ -243,9 +261,11 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
     if !ops.contains op then
       throwError "progAll30Ops missing opcode {op}!"
   match execWpStepB progCopyXor sampleInBs 8, execModeSStepB progCopyXor sampleInBs 8 with
-  | .ok (wpBytes, wpSteps, rc, out), .ok (sfiBytes, sfiSteps) =>
+  | .ok (wpBytes, wpSteps, rc, out, arenaBs), .ok (sfiBytes, sfiSteps) =>
     if rc != 4 || out != sampleOutBuf then
       throwError "progCopyXor mismatch: rc={rc} out={out} expected=(4, {sampleOutBuf})"
+    if arenaBs.take sampleInBs.length != sampleInBs then
+      throwError "progCopyXor arena input prefix corrupted"
     IO.println (s!"[JitWpX64] progCopyXor: Mode-V={wpBytes}B ({wpSteps} steps) " ++
       s!"vs Mode-S={sfiBytes}B ({sfiSteps} steps)")
     if !(wpBytes < sfiBytes && wpSteps < sfiSteps) then
@@ -254,9 +274,12 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
   | .error e, _ => throwError "Mode-V progCopyXor failed: {e}"
   | _, .error e => throwError "Mode-S progCopyXor failed: {e}"
   match execWpStepB progAll30Ops all30InBs 16, execModeSStepB progAll30Ops all30InBs 16 with
-  | .ok (wpBytes, wpSteps, rc, out), .ok (sfiBytes, sfiSteps) =>
+  | .ok (wpBytes, wpSteps, rc, out, arenaBs), .ok (sfiBytes, sfiSteps) =>
     if rc != all30ExpectedRc || out != all30ExpectedOut then
       throwError "progAll30Ops mismatch: rc={rc} out={out}"
+    let unwrittenScr := arenaBs.drop (all30InBs.length + progAll30Ops.outLen + 4)
+    if unwrittenScr != List.replicate 12 0 then
+      throwError "progAll30Ops unwritten scratch bytes not zeroed: {unwrittenScr}"
     IO.println (s!"[JitWpX64] progAll30Ops: Mode-V={wpBytes}B ({wpSteps} steps) " ++
       s!"vs Mode-S={sfiBytes}B ({sfiSteps} steps)")
     if !(wpBytes < sfiBytes && wpSteps < sfiSteps) then
@@ -264,6 +287,20 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
         m!"({wpBytes}B, {wpSteps}) vs ({sfiBytes}B, {sfiSteps})")
   | .error e, _ => throwError "Mode-V progAll30Ops failed: {e}"
   | _, .error e => throwError "Mode-S progAll30Ops failed: {e}"
+  -- Falsifiable dirty-arena (`0xAA`) tail-zeroing check: reads unwritten `out` and `scr`.
+  match execWpStepB progReadZeroTail sampleInBs 16 (dirtyFill := 0xAA) with
+  | .ok (wpBytes, wpSteps, rc, out, arenaBs) =>
+    if rc != 0 || out != zeroTailExpectedOut then
+      throwError (m!"progReadZeroTail dirty-arena tail-zeroing failed: " ++
+        m!"rc={rc} out={out} expected=(0, {zeroTailExpectedOut})")
+    if arenaBs.take sampleInBs.length != sampleInBs then
+      throwError "progReadZeroTail arena input prefix mismatch"
+    let tailBs := arenaBs.drop sampleInBs.length
+    if tailBs != List.replicate (progReadZeroTail.outLen + 16) 0 then
+      throwError "progReadZeroTail unwritten out/scr bytes not all zero: {tailBs}"
+    IO.println (s!"[JitWpX64] progReadZeroTail (dirtyFill=0xAA): Mode-V={wpBytes}B " ++
+      s!"({wpSteps} steps), rc=0, {tailBs.length} unwritten out/scr bytes zeroed")
+  | .error e => throwError "Mode-V progReadZeroTail failed: {e}"
 
 /-! ## 4. Formal Kernel Instantiations & `#assert_std3` Axiom Guards -/
 
@@ -325,6 +362,27 @@ private theorem test_all30_wp_interp :
   rw [← jitWpX64Interp_eq_evalFuelFree]
   exact evalFuelFree_eq_of_runSafe test_all30_runSafe _
 
+private theorem test_readZeroTail_runSafe :
+    runSafeLqb0 (encodeMod0 progReadZeroTail) sampleInBuf 16 (2 ^ 4) =
+      .ok (0, zeroTailExpectedOut) := rfl
+
+private theorem test_readZeroTail_safe : CallSafe (encodeMod0 progReadZeroTail) sampleInBuf 16 :=
+  (runSafeLqb0_complete test_readZeroTail_runSafe).toSafe
+
+private theorem test_readZeroTail_dom :
+    JitWpX64Dom (encodeMod0 progReadZeroTail) sampleInBuf 16 :=
+  ⟨progReadZeroTail, rfl, show wpTotalX64Bytes progReadZeroTail < wpMaxBytes by decide⟩
+
+private theorem test_readZeroTail_compile_ok :
+    ∃ img, jitWpCompileMod progReadZeroTail = .ok img ∧ WpCodeOk progReadZeroTail img :=
+  jitWpCompileMod_ok (by decide) (by decide)
+
+private theorem test_readZeroTail_wp_interp :
+    jitWpX64Interp.run (encodeMod0 progReadZeroTail) sampleInBuf 16
+      test_readZeroTail_safe test_readZeroTail_dom = (0, zeroTailExpectedOut) := by
+  rw [← jitWpX64Interp_eq_evalFuelFree]
+  exact evalFuelFree_eq_of_runSafe test_readZeroTail_runSafe _
+
 private theorem lkM2eJitWpX64Test_std3_bundle : True := by
   let _ := @test_copyXor_safe
   let _ := @test_copyXor_dom
@@ -335,6 +393,10 @@ private theorem lkM2eJitWpX64Test_std3_bundle : True := by
   let _ := @test_all30_dom
   let _ := @test_all30_compile_ok
   let _ := @test_all30_wp_interp
+  let _ := @test_readZeroTail_safe
+  let _ := @test_readZeroTail_dom
+  let _ := @test_readZeroTail_compile_ok
+  let _ := @test_readZeroTail_wp_interp
   let _ := @jitWpX64Backend
   let _ := @jitWpX64Interp
   let _ := @jitWpX64Cert

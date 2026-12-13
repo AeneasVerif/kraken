@@ -297,7 +297,8 @@ theorem lowerWpMod_at_instr {m : FlatMod0} {fnIdx pc j : Nat} {fn : FlatFn0} {in
     lowerWpFnPrologue_length,
     show wpFnPrologueLen + wpPcOffsetAux 0 fn.code pc + j - wpFnPrologueLen =
       wpPcOffsetAux 0 fn.code pc + j by omega]
-  have h2 := lowerWpCodeAux_at m fnIdx (wpFnStartIdx m fnIdx + wpFnPrologueLen) fn.code pc j ins hi hj
+  have h2 := lowerWpCodeAux_at m fnIdx (wpFnStartIdx m fnIdx + wpFnPrologueLen)
+    fn.code pc j ins hi hj
   rw [show wpFnStartIdxAux wpEntryStubLen m.fns fnIdx = wpFnStartIdx m fnIdx from rfl]
   rw [h2]
   have hcurEq : wpPcOffsetAux (wpFnStartIdx m fnIdx + wpFnPrologueLen) fn.code pc =
@@ -347,7 +348,8 @@ private theorem lowerWpBinOp_clean (ins : Instr0) :
   all_goals
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl
-    all_goals exact instrOk_of_ne_tbz rfl rfl (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
+    all_goals
+      exact instrOk_of_ne_tbz rfl rfl (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
 
 private theorem lowerWpInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
     ∀ x ∈ lowerWpInstrAt m fnIdx cur ins, instrOk x := by
@@ -381,7 +383,8 @@ private theorem lowerWpInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Ins
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals exact instrOk_of_ne_tbz rfl rfl (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
+    all_goals
+      exact instrOk_of_ne_tbz rfl rfl (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
 
 private theorem lowerWpMod_clean (m : FlatMod0) :
     ∀ x ∈ lowerWpMod m, instrOk x := by
@@ -551,7 +554,8 @@ private theorem enc_str64_slot (rt : XRegOrXzr) (r : Nat) :
 private theorem mem_enc_4 {a b c d x : Instr}
     (ha : (encodeJitInstr a).isOk = true) (hb : (encodeJitInstr b).isOk = true)
     (hc : (selectEncoding noLabelResolver noPoolResolver c none).isOk = true)
-    (hd : (encodeJitInstr d).isOk = true) (hx : x ∈ [a, b, c, d]) : (encodeJitInstr x).isOk = true := by
+    (hd : (encodeJitInstr d).isOk = true) (hx : x ∈ [a, b, c, d]) :
+    (encodeJitInstr x).isOk = true := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl
   · exact ha
@@ -577,12 +581,14 @@ private theorem enc_b_delta {fromIdx toIdx : Nat}
     (hf : fromIdx < wpMaxInstrs) (ht : toIdx < wpMaxInstrs) :
     (encodeJitInstr (iB (relDelta fromIdx toIdx))).isOk = true := by
   apply enc_sel
-  unfold iB relDelta selectEncoding resolveTarget checkWordOffset checkSignedBits emitRow; dsimp only
+  unfold iB relDelta selectEncoding resolveTarget checkWordOffset checkSignedBits emitRow
+  dsimp only
   dsimp only [wpMaxInstrs, jitMaxInstrs] at hf ht
   rw [int64_int_toInt (by omega) (by omega)]
   have hmod : (4 * ((toIdx : Int) - (fromIdx : Int)) % 4 != 0) = false := by
     rw [bne_eq_false_iff_eq]; omega
-  have hdiv : 4 * ((toIdx : Int) - (fromIdx : Int)) / 4 = (toIdx : Int) - (fromIdx : Int) := by omega
+  have hdiv : 4 * ((toIdx : Int) - (fromIdx : Int)) / 4 =
+      (toIdx : Int) - (fromIdx : Int) := by omega
   have hrng : ((toIdx : Int) - (fromIdx : Int) < -(Int.ofNat (1 <<< (26 - 1))) ||
       (toIdx : Int) - (fromIdx : Int) > Int.ofNat ((1 <<< (26 - 1)) - 1)) = false := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, Int.ofNat_eq_natCast]
@@ -594,12 +600,14 @@ private theorem enc_bl_delta {fromIdx toIdx : Nat}
     (hf : fromIdx < wpMaxInstrs) (ht : toIdx < wpMaxInstrs) :
     (encodeJitInstr (iBl (relDelta fromIdx toIdx))).isOk = true := by
   apply enc_sel
-  unfold iBl relDelta selectEncoding resolveTarget checkWordOffset checkSignedBits emitRow; dsimp only
+  unfold iBl relDelta selectEncoding resolveTarget checkWordOffset checkSignedBits emitRow
+  dsimp only
   dsimp only [wpMaxInstrs, jitMaxInstrs] at hf ht
   rw [int64_int_toInt (by omega) (by omega)]
   have hmod : (4 * ((toIdx : Int) - (fromIdx : Int)) % 4 != 0) = false := by
     rw [bne_eq_false_iff_eq]; omega
-  have hdiv : 4 * ((toIdx : Int) - (fromIdx : Int)) / 4 = (toIdx : Int) - (fromIdx : Int) := by omega
+  have hdiv : 4 * ((toIdx : Int) - (fromIdx : Int)) / 4 =
+      (toIdx : Int) - (fromIdx : Int) := by omega
   have hrng : ((toIdx : Int) - (fromIdx : Int) < -(Int.ofNat (1 <<< (26 - 1))) ||
       (toIdx : Int) - (fromIdx : Int) > Int.ofNat ((1 <<< (26 - 1)) - 1)) = false := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, Int.ofNat_eq_natCast]
@@ -629,10 +637,15 @@ private theorem wpCallTarget_lt {m : FlatMod0} (htot : wpTotalArmInstrs m < wpMa
   split
   · rename_i hlt
     have hget : ∃ fn, getFn? m.fns tgtFn = some fn := by
-      have aux : ∀ (fns : List FlatFn0) (k : Nat), k < fns.length → ∃ fn, getFn? fns k = some fn := by
+      have aux : ∀ (fns : List FlatFn0) (k : Nat),
+          k < fns.length → ∃ fn, getFn? fns k = some fn := by
         intro fns; induction fns with
         | nil => intro k hk; simp at hk
-        | cons f rest ih => intro k hk; cases k with | zero => exact ⟨f, rfl⟩ | succ j => exact ih j (by simpa using hk)
+        | cons f rest ih =>
+          intro k hk
+          cases k with
+          | zero => exact ⟨f, rfl⟩
+          | succ j => exact ih j (by simpa using hk)
       exact aux m.fns tgtFn hlt
     obtain ⟨fn, hfn⟩ := hget
     have := (wpFnStartIdx_bound hfn).2
@@ -709,7 +722,8 @@ private theorem lowerWpInstrAt_enc_ok {m : FlatMod0} (htot : wpTotalArmInstrs m 
       rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact enc_sel rfl
-      | exact enc_addImm _ _ (by unfold slotOff; have := Nat.mod_lt ins.src1 (by decide : 0 < 256); omega)
+      | exact enc_addImm _ _ (by
+          unfold slotOff; have := Nat.mod_lt ins.src1 (by decide : 0 < 256); omega)
       | exact enc_movz _ (by have := Nat.mod_lt ins.src2 (by decide : 0 < 256); omega) _
       | exact enc_bl_delta (by omega) (wpCallTarget_lt htot (by omega))
       | exact enc_str64_slot _ _
@@ -757,7 +771,8 @@ theorem jitWpCompileMod_ok {m : FlatMod0} (hh : headerOk m = true)
     rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact enc_sel rfl
-      | exact enc_addImm _ _ (by unfold slotOff; have := Nat.mod_lt fn.numArgs (by decide : 0 < 256); omega)
+      | exact enc_addImm _ _ (by
+          unfold slotOff; have := Nat.mod_lt fn.numArgs (by decide : 0 < 256); omega)
       | exact enc_movz _ (Nat.mod_lt _ (by decide)) _
   have hcode : ∀ (fnIdx cur : Nat) (code : List Instr0),
       cur + wpCodeArmLen code ≤ wpTotalArmInstrs m →
