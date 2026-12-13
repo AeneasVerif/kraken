@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.Bare.Vm.ProofsRom
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -22,6 +23,7 @@ ROM validation functions of `barevm_module` directly against `Bare.Rom.decodeRom
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -32,17 +34,12 @@ public section
 
 /-! ## 1. Pure Per-Opcode `romNodeWfB`, Address, & Call Helpers -/
 
-private theorem u8_eq_of_toNat {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
-  UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
 private theorem u16_eq_of_toNat {a b : UInt16} (h : a.toNat = b.toNat) : a = b :=
-  UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
+  (BvBits.u16_eq_iff a b).mpr h
 private theorem u32_eq_of_toNat {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
-  UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
+  (BvBits.u32_eq_iff a b).mpr h
 private theorem u64_eq_of_toNat {a b : UInt64} (h : a.toNat = b.toNat) : a = b :=
-  UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
+  (BvBits.u64_eq_iff a b).mpr h
 
 private theorem u8_beq_false_of_toNat {a b : UInt8} (h : a.toNat ≠ b.toNat) : (a == b) = false :=
   beq_false_of_ne (fun he => h (congrArg UInt8.toNat he))

@@ -20,6 +20,7 @@ modular per-frame / per-opcode step lemmas used by `bare_vm_exec_wp` in `ProofsE
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -260,7 +261,7 @@ theorem array64_store4_at {base : BitVec 64} {xs : List (BitVec 64)} {top : Val 
   exact ⟨h0, h1, h2, h3, by simp [List.length_set], hm4⟩
 
 /-- Helper invoking `vm_emit_tape_step` directly from `VmConstOk` + `VmHeap`. -/
-theorem vm_emit_and_cont {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem vm_emit_and_cont {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : VmConst} {wsTape wsTmp4 wsStk wsKdescs wsStmp : List (BitVec 64)}
     {emitted : List TapeNode} {tn : TapeNode} {fs' : List VmFrame} {ks' : List (Nat × Nat)}
     {twpos tnodes : Val i64} {fuel pos' : Nat} {m : Mem 64}

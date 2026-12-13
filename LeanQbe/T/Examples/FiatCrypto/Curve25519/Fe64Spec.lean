@@ -11,6 +11,9 @@ public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Math
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Functional Correctness, Aliasing, `ModuleOk`, & DOIT CT for Curve25519 `4×64` (`Fe64Spec`)
@@ -35,6 +38,7 @@ open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Sat
+open scoped LeanQbe.T.FC
 
 @[expose] public section
 
@@ -327,7 +331,7 @@ private theorem sqr4_off_lt_pow384 (a0 a1 a2 a3 : Nat)
 /-! ## 2. Register-Level WP Proofs Refining `Fe64Math` Limb-for-Limb -/
 
 /-- Exact refinement of `Fe64Math.mul4x4` by `mul4x4K`. -/
-theorem mul4x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem mul4x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ prod8, prod8.length = 8 →
@@ -401,7 +405,7 @@ theorem mul4x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
   rw [evalSat_argVals, hm_eval, evalSat_argVals, evalSat_argVals, hprod]
 
 /-- Exact refinement of `Fe64Math.sqr4` by `fe64Sqr4K`. -/
-theorem fe64Sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem fe64Sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ prod8, prod8.length = 8 →
@@ -508,7 +512,7 @@ theorem fe64Sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
   rw [evalSat_argVals, hs_eval, evalSat_argVals, hs8_eq_val]
 
 /-- Exact refinement of `Fe64Math.solinasFold8` by `solinasFold8K`. -/
-theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (t0 t1 t2 t3 t4 t5 t6 t7 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ out4, out4.length = 4 →
@@ -585,57 +589,62 @@ theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
     simpa using this
   -- Step 2: `f0 = uTop * 38`
   dsimp only [i64]
-  t_wp_unfold
-  let f0 : BitVec 64 := uTop.val * c25519FoldBV
-  have hf0_nat : f0.toNat = 38 * u4M := by
-    have h38 : c25519FoldBV.toNat = 38 := by decide
-    have hlt : u4M * 38 < 2 ^ 64 := by omega
-    simp only [f0, BitVec.toNat_mul, huTop_nat, h38, Nat.mod_eq_of_lt hlt, Nat.mul_comm]
-  refine addK_spec [u0, u1, u2, u3] [.var f0, .imm 0#64, .imm 0#64, .imm 0#64] _
-    fun v4s c3 hvLen hvAdd => ?_
-  obtain ⟨v0, v1, v2, v3, rfl⟩ := list4_arg_eq hvLen
-  have hsc_eq : Fe64Math.addScalar4 uM (38 * u4M) = (argVals [v0, v1, v2, v3], c3.val.toNat) := by
-    obtain ⟨m0, m1, m2, m3, rfl, _⟩ := Fe64Math.limbs64_4_unpack huM_limbs
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf0v : (Arg.var f0 : Arg Val i64).val.toNat = 38 * u4M := hf0_nat
-    rw [hu4s_eq] at hvAdd
-    simp only [argVals_cons, argVals_nil, h0, hf0v] at hvAdd
-    change Fe64Math.add4 [m0, m1, m2, m3] [38 * u4M, 0, 0, 0] = _
-    rw [← wsAdd4_eq_fe64Add4]
-    exact hvAdd
-  -- Step 3: branchless select & final `+ corr` on limb 0
-  t_wp_unfold
-  let corr : BitVec 64 := if c3.val then c25519FoldBV else 0#64
-  have hcorr_nat : corr.toNat = Fe64Math.select64 c3.val.toNat 0 38 := by
-    dsimp only [corr]; cases c3.val <;> decide
-  have hw0_no_ovf : v0.val.toNat + corr.toNat < 2 ^ 64 := by
-    rw [hcorr_nat]
-    cases hc : c3.val
-    · have := v0.val.isLt; simp [Fe64Math.select64]; omega
-    · have hlt := Fe64Math.addScalar4_carry1_limb0_lt huM_limbs (by omega : 38 * u4M < 2 ^ 64)
-        (by rw [hsc_eq]; simp [hc])
-      rw [hsc_eq] at hlt
-      dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-        Option.getD] at hlt
-      simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-      omega
-  refine hk [.var (v0.val + corr), v1, v2, v3] rfl ?_
-  unfold Fe64Math.solinasFold8 Fe64Math.solinasFold8Step2
-  rw [hst1]
-  dsimp only [Fe64Math.c25519Fold]
-  have hms : Fe64Math.mulSplit64 38 u4M = (38 * u4M, 0) := by
-    dsimp only [Fe64Math.mulSplit64]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
-  rw [hms]
-  dsimp only
-  rw [hsc_eq]
-  have hv0_var : (Arg.var (v0.val + corr) : Arg Val i64).val = v0.val + corr := rfl
-  dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-    List.getElem?_cons_succ, Option.getD, Fe64Math.addCarry64]
-  rw [hv0_var, ← hcorr_nat, Nat.zero_add, BitVec.toNat_add, Nat.mod_eq_of_lt hw0_no_ovf]
+  sym =>
+    fsteps
+    tactic =>
+      let f0 : BitVec 64 := uTop.val * c25519FoldBV
+      have hf0_nat : f0.toNat = 38 * u4M := by
+        have h38 : c25519FoldBV.toNat = 38 := by decide
+        have hlt : u4M * 38 < 2 ^ 64 := by omega
+        simp only [f0, BitVec.toNat_mul, huTop_nat, h38, Nat.mod_eq_of_lt hlt, Nat.mul_comm]
+      refine addK_spec [u0, u1, u2, u3] [.var f0, .imm 0#64, .imm 0#64, .imm 0#64] _
+        fun v4s c3 hvLen hvAdd => ?_
+      obtain ⟨v0, v1, v2, v3, rfl⟩ := list4_arg_eq hvLen
+      have hsc_eq :
+          Fe64Math.addScalar4 uM (38 * u4M) = (argVals [v0, v1, v2, v3], c3.val.toNat) := by
+        obtain ⟨m0, m1, m2, m3, rfl, _⟩ := Fe64Math.limbs64_4_unpack huM_limbs
+        have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
+        have hf0v : (Arg.var f0 : Arg Val i64).val.toNat = 38 * u4M := hf0_nat
+        rw [hu4s_eq] at hvAdd
+        simp only [argVals_cons, argVals_nil, h0, hf0v] at hvAdd
+        change Fe64Math.add4 [m0, m1, m2, m3] [38 * u4M, 0, 0, 0] = _
+        rw [← wsAdd4_eq_fe64Add4]
+        exact hvAdd
+      -- Step 3: branchless select & final `+ corr` on limb 0
+      sym =>
+        fsteps
+        tactic =>
+          let corr : BitVec 64 := if c3.val then c25519FoldBV else 0#64
+          have hcorr_nat : corr.toNat = Fe64Math.select64 c3.val.toNat 0 38 := by
+            dsimp only [corr]; cases c3.val <;> decide
+          have hw0_no_ovf : v0.val.toNat + corr.toNat < 2 ^ 64 := by
+            rw [hcorr_nat]
+            cases hc : c3.val
+            · have := v0.val.isLt; simp [Fe64Math.select64]; omega
+            · have hlt := Fe64Math.addScalar4_carry1_limb0_lt huM_limbs
+                (by omega : 38 * u4M < 2 ^ 64) (by rw [hsc_eq]; simp [hc])
+              rw [hsc_eq] at hlt
+              dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+                Option.getD] at hlt
+              simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
+              omega
+          refine hk [.var (v0.val + corr), v1, v2, v3] rfl ?_
+          unfold Fe64Math.solinasFold8 Fe64Math.solinasFold8Step2
+          rw [hst1]
+          dsimp only [Fe64Math.c25519Fold]
+          have hms : Fe64Math.mulSplit64 38 u4M = (38 * u4M, 0) := by
+            dsimp only [Fe64Math.mulSplit64]
+            rw [Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
+          rw [hms]
+          dsimp only
+          rw [hsc_eq]
+          have hv0_var : (Arg.var (v0.val + corr) : Arg Val i64).val = v0.val + corr := rfl
+          dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+            List.getElem?_cons_succ, Option.getD, Fe64Math.addCarry64]
+          rw [hv0_var, ← hcorr_nat, Nat.zero_add, BitVec.toNat_add, Nat.mod_eq_of_lt hw0_no_ovf]
 
 /-- Exact refinement of `Fe64Math.fe64_mul` by `fe64MulCoreK`. -/
-theorem fe64MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem fe64MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ out4, out4.length = 4 →
@@ -649,7 +658,7 @@ theorem fe64MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   exact hk out4 hoLen (by unfold Fe64Math.fe64_mul; rw [← hprod, hoEq])
 
 /-- Exact refinement of `Fe64Math.fe64_sqr` by `fe64SqrCoreK`. -/
-theorem fe64SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem fe64SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ out4, out4.length = 4 →
@@ -663,7 +672,7 @@ theorem fe64SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   exact hk out4 hoLen (by unfold Fe64Math.fe64_sqr; rw [← hprod, hoEq])
 
 /-- Exact refinement of `Fe64Math.fe64_add` by `fe64AddCoreK`. -/
-theorem fe64AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem fe64AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ out4, out4.length = 4 →
@@ -674,50 +683,50 @@ theorem fe64AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   refine addK_spec [a0, a1, a2, a3] [b0, b1, b2, b3] _ fun s4 c hsLen hsAdd => ?_
   obtain ⟨s0, s1, s2, s3, rfl⟩ := list4_arg_eq hsLen
   have hadd4 : Fe64Math.add4 (argVals [a0, a1, a2, a3]) (argVals [b0, b1, b2, b3]) =
-      (argVals [s0, s1, s2, s3], c.val.toNat) := by
-    rw [← hsAdd]; rfl
-  dsimp only [i64]; t_wp_unfold
-  let k1 : BitVec 64 := if c.val then c25519FoldBV else 0#64
-  have hk1_nat : k1.toNat = Fe64Math.select64 c.val.toNat 0 38 := by
-    dsimp only [k1]; cases c.val <;> decide
-  refine addK_spec [s0, s1, s2, s3] [.var k1, .imm 0#64, .imm 0#64, .imm 0#64] _
-    fun t4 c' htLen htAdd => ?_
-  obtain ⟨t0, t1, t2, t3, rfl⟩ := list4_arg_eq htLen
-  have hsc4 : Fe64Math.addScalar4 (argVals [s0, s1, s2, s3]) k1.toNat =
-      (argVals [t0, t1, t2, t3], c'.val.toNat) := by
-    have harg : argVals [.var k1, .imm 0#64, .imm 0#64, .imm 0#64] = [k1.toNat, 0, 0, 0] := rfl
-    rw [harg] at htAdd
-    rw [← htAdd]; rfl
-  t_wp_unfold
-  let k2 : BitVec 64 := if c'.val then c25519FoldBV else 0#64
-  have hk2_nat : k2.toNat = Fe64Math.select64 c'.val.toNat 0 38 := by
-    dsimp only [k2]; cases c'.val <;> decide
-  have hr0_lt : t0.val.toNat + k2.toNat < 2 ^ 64 := by
-    rw [hk2_nat]
-    cases hc' : c'.val
-    · have := t0.val.isLt; simp [Fe64Math.select64]; omega
-    · have hlt := Fe64Math.addScalar4_carry1_limb0_lt (fe64Limbs64_argVals rfl) k1.isLt
-        (by rw [hsc4]; simp [hc'])
-      rw [hsc4] at hlt
-      dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-        Option.getD] at hlt
-      have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases c.val <;> decide
-      simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-      omega
-  refine hk [.var (t0.val + k2), t1, t2, t3] rfl ?_
-  unfold Fe64Math.fe64_add
-  rw [hadd4]
-  dsimp only [Fe64Math.c25519Fold]
-  rw [← hk1_nat, hsc4]
-  dsimp only
-  rw [← hk2_nat]
-  have ht0_var : (Arg.var (t0.val + k2) : Arg Val i64).val = t0.val + k2 := rfl
-  dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-    List.getElem?_cons_succ, Option.getD, Fe64Math.addCarry64]
-  rw [ht0_var, Nat.zero_add, BitVec.toNat_add, Nat.mod_eq_of_lt hr0_lt]
+      (argVals [s0, s1, s2, s3], c.val.toNat) := by rw [← hsAdd]; rfl
+  dsimp only [i64]
+  sym =>
+    fsteps
+    tactic =>
+      let k1 : BitVec 64 := if c.val then c25519FoldBV else 0#64
+      have hk1_nat : k1.toNat = Fe64Math.select64 c.val.toNat 0 38 := by
+        dsimp only [k1]; cases c.val <;> decide
+      refine addK_spec [s0, s1, s2, s3] [.var k1, .imm 0#64, .imm 0#64, .imm 0#64] _
+        fun t4 c' htLen htAdd => ?_
+      obtain ⟨t0, t1, t2, t3, rfl⟩ := list4_arg_eq htLen
+      have hsc4 : Fe64Math.addScalar4 (argVals [s0, s1, s2, s3]) k1.toNat =
+          (argVals [t0, t1, t2, t3], c'.val.toNat) := by
+        have harg : argVals [.var k1, .imm 0#64, .imm 0#64, .imm 0#64] = [k1.toNat, 0, 0, 0] := rfl
+        rw [harg] at htAdd; rw [← htAdd]; rfl
+      sym =>
+        fsteps
+        tactic =>
+          let k2 : BitVec 64 := if c'.val then c25519FoldBV else 0#64
+          have hk2_nat : k2.toNat = Fe64Math.select64 c'.val.toNat 0 38 := by
+            dsimp only [k2]; cases c'.val <;> decide
+          have hr0_lt : t0.val.toNat + k2.toNat < 2 ^ 64 := by
+            rw [hk2_nat]
+            cases hc' : c'.val
+            · have := t0.val.isLt; simp [Fe64Math.select64]; omega
+            · have hlt := Fe64Math.addScalar4_carry1_limb0_lt (fe64Limbs64_argVals rfl) k1.isLt
+                (by rw [hsc4]; simp [hc'])
+              rw [hsc4] at hlt
+              dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+                Option.getD] at hlt
+              have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases c.val <;> decide
+              simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
+              omega
+          refine hk [.var (t0.val + k2), t1, t2, t3] rfl ?_
+          unfold Fe64Math.fe64_add
+          rw [hadd4]; dsimp only [Fe64Math.c25519Fold]; rw [← hk1_nat, hsc4]; dsimp only
+          rw [← hk2_nat]
+          have ht0_var : (Arg.var (t0.val + k2) : Arg Val i64).val = t0.val + k2 := rfl
+          dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+            List.getElem?_cons_succ, Option.getD, Fe64Math.addCarry64]
+          rw [ht0_var, Nat.zero_add, BitVec.toNat_add, Nat.mod_eq_of_lt hr0_lt]
 
 /-- Exact refinement of `Fe64Math.fe64_sub` by `fe64SubCoreK`. -/
-theorem fe64SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem fe64SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
     (k : List (Arg Val i64) → Expr Val Cont rs)
     (hk : ∀ out4, out4.length = 4 →
@@ -733,81 +742,102 @@ theorem fe64SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     have heq := wsSubBorrow4_eq_fe64Sub4 a0.val.toNat a1.val.toNat a2.val.toNat a3.val.toNat
       b0.val.toNat b1.val.toNat b2.val.toNat b3.val.toNat
     have hf : (Arg.imm false : Arg Val .bool).val = false := rfl
-    rw [hf] at hdSub
-    dsimp only [argVals, List.map] at hdSub ⊢
-    rw [hdSub] at heq
-    exact heq.symm
-  dsimp only [i64]; t_wp_unfold
-  let k1 : BitVec 64 := if bw.val then c25519FoldBV else 0#64
-  have hk1_nat : k1.toNat = Fe64Math.select64 bw.val.toNat 0 38 := by
-    dsimp only [k1]; cases bw.val <;> decide
-  refine subBorrowK_spec [d0, d1, d2, d3] [.var k1, .imm 0#64, .imm 0#64, .imm 0#64] (.imm false) _
-    fun e4 bw' heLen heSub => ?_
-  obtain ⟨e0, e1, e2, e3, rfl⟩ := list4_arg_eq heLen
-  have hsc4 : Fe64Math.subScalar4 (argVals [d0, d1, d2, d3]) k1.toNat =
-      (argVals [e0, e1, e2, e3], bw'.val.toNat) := by
-    have heq := wsSubBorrow4_eq_fe64Sub4 d0.val.toNat d1.val.toNat d2.val.toNat d3.val.toNat
-      k1.toNat 0 0 0
-    have hf : (Arg.imm false : Arg Val .bool).val = false := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hk1v : (Arg.var k1 : Arg Val i64).val.toNat = k1.toNat := rfl
-    rw [hf] at heSub
-    simp only [argVals_cons, argVals_nil, h0, hk1v] at heSub
-    rw [heSub] at heq
-    exact heq.symm
-  t_wp_unfold
-  let k2 : BitVec 64 := if bw'.val then c25519FoldBV else 0#64
-  have hk2_nat : k2.toNat = Fe64Math.select64 bw'.val.toNat 0 38 := by
-    dsimp only [k2]; cases bw'.val <;> decide
-  have hk2_le : k2.toNat ≤ e0.val.toNat := by
-    rw [hk2_nat]
-    cases hbw' : bw'.val
-    · simp [Fe64Math.select64]
-    · have hge := Fe64Math.subScalar4_borrow1_limb0_ge (fe64Limbs64_argVals rfl) k1.isLt
-        (by rw [hsc4]; simp [hbw'])
-      rw [hsc4] at hge
-      dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-        Option.getD] at hge
-      have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases bw.val <;> decide
-      simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-      omega
-  refine hk [.var (e0.val - k2), e1, e2, e3] rfl ?_
-  unfold Fe64Math.fe64_sub
-  rw [hsub4]
-  dsimp only [Fe64Math.c25519Fold]
-  rw [← hk1_nat, hsc4]
-  dsimp only
-  rw [← hk2_nat]
-  have he0_var : (Arg.var (e0.val - k2) : Arg Val i64).val = e0.val - k2 := rfl
-  dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
-    List.getElem?_cons_succ, Option.getD, Fe64Math.subBorrow64]
-  rw [he0_var, Nat.add_zero]
-  simp only [hk2_le, ↓reduceIte, BitVec.toNat_sub_of_le hk2_le]
+    rw [hf] at hdSub; dsimp only [argVals, List.map] at hdSub ⊢; rw [hdSub] at heq; exact heq.symm
+  dsimp only [i64]
+  sym =>
+    fsteps
+    tactic =>
+      let k1 : BitVec 64 := if bw.val then c25519FoldBV else 0#64
+      have hk1_nat : k1.toNat = Fe64Math.select64 bw.val.toNat 0 38 := by
+        dsimp only [k1]; cases bw.val <;> decide
+      refine subBorrowK_spec [d0, d1, d2, d3] [.var k1, .imm 0#64, .imm 0#64, .imm 0#64]
+        (.imm false) _ fun e4 bw' heLen heSub => ?_
+      obtain ⟨e0, e1, e2, e3, rfl⟩ := list4_arg_eq heLen
+      have hsc4 : Fe64Math.subScalar4 (argVals [d0, d1, d2, d3]) k1.toNat =
+          (argVals [e0, e1, e2, e3], bw'.val.toNat) := by
+        have heq := wsSubBorrow4_eq_fe64Sub4 d0.val.toNat d1.val.toNat d2.val.toNat d3.val.toNat
+          k1.toNat 0 0 0
+        have hf : (Arg.imm false : Arg Val .bool).val = false := rfl
+        have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
+        have hk1v : (Arg.var k1 : Arg Val i64).val.toNat = k1.toNat := rfl
+        rw [hf] at heSub; simp only [argVals_cons, argVals_nil, h0, hk1v] at heSub
+        rw [heSub] at heq; exact heq.symm
+      sym =>
+        fsteps
+        tactic =>
+          let k2 : BitVec 64 := if bw'.val then c25519FoldBV else 0#64
+          have hk2_nat : k2.toNat = Fe64Math.select64 bw'.val.toNat 0 38 := by
+            dsimp only [k2]; cases bw'.val <;> decide
+          have hk2_le : k2.toNat ≤ e0.val.toNat := by
+            rw [hk2_nat]
+            cases hbw' : bw'.val
+            · simp [Fe64Math.select64]
+            · have hge := Fe64Math.subScalar4_borrow1_limb0_ge (fe64Limbs64_argVals rfl) k1.isLt
+                (by rw [hsc4]; simp [hbw'])
+              rw [hsc4] at hge
+              dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+                Option.getD] at hge
+              have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases bw.val <;> decide
+              simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
+              omega
+          refine hk [.var (e0.val - k2), e1, e2, e3] rfl ?_
+          unfold Fe64Math.fe64_sub
+          rw [hsub4]; dsimp only [Fe64Math.c25519Fold]; rw [← hk1_nat, hsc4]; dsimp only
+          rw [← hk2_nat]
+          have he0_var : (Arg.var (e0.val - k2) : Arg Val i64).val = e0.val - k2 := rfl
+          dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
+            List.getElem?_cons_succ, Option.getD, Fe64Math.subBorrow64]
+          rw [he0_var, Nat.add_zero]
+          simp only [hk2_le, ↓reduceIte, BitVec.toNat_sub_of_le hk2_le]
 
 /-! ## 3. Four-Layout Aliasing Correctness & `ModuleOk` -/
 
-/-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `fe64_mul`. -/
-theorem fe64_mul_correct (Γ : Env) :
-    ∀ args m Q X, fe64MulSpec args m Q X → Func.spec Γ fe64Mul args m Q X :=
+private theorem fe64Bin_correct_of_core (Γ : Env)
+    (coreK : ∀ {V L rs}, Arg V i64 → Arg V i64 → Arg V i64 → Arg V i64 →
+      Arg V i64 → Arg V i64 → Arg V i64 → Arg V i64 → (List (Arg V i64) → Expr V L rs) →
+      Expr V L rs)
+    (mathFn : List Nat → List Nat → List Nat)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hcore : ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+      (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64) (k : List (Arg Val i64) → Expr Val Cont rs),
+      (∀ out4, out4.length = 4 →
+        argVals out4 = mathFn (argVals [a0, a1, a2, a3]) (argVals [b0, b1, b2, b3]) →
+        wp Γ Q X (k out4) m) →
+      wp Γ Q X (coreK a0 a1 a2 a3 b0 b1 b2 b3 k) m)
+    (hpost : ∀ (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 64) (rs : List (BitVec 64)),
+      bvVals rs = mathFn (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3]) →
+      Rel [a0, a1, a2, a3] [b0, b1, b2, b3] rs) :
+    ∀ args m Q X, binAllLayoutsSpec 4 (fun _ _ => True) Rel args m Q X →
+      Func.spec (as := [i64, i64, i64]) (rs := []) Γ
+        (fun {_V _L} (out, pa, pb, ()) =>
+          load4K pa fun a0 a1 a2 a3 =>
+          load4K pb fun b0 b1 b2 b3 =>
+          coreK (.var a0) (.var a1) (.var a2) (.var a3) (.var b0) (.var b1) (.var b2) (.var b3)
+            fun zs => storeArgsK out zs (.ret ()))
+        args m Q X :=
   binAllLayouts_prove
     fun out pa pb as bs out0 Rout m Q X has hbs hout0 _ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, fe64Mul]
     refine load4K_of_loadVal has hloadA fun a0 a1 a2 a3 hA => ?_
     subst hA
     refine load4K_of_loadVal hbs hloadB fun b0 b1 b2 b3 hB => ?_
     subst hB
-    refine fe64MulCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
+    refine hcore (.var a0) (.var a1) (.var a2) (.var a3)
       (.var b0) (.var b1) (.var b2) (.var b3) _ fun zs hzLen hzEq => ?_
     refine storeArgsK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
     let rs := zs.map Arg.val
-    have hbv : bvVals rs = Fe64Math.fe64_mul (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3]) :=
-      (bvVals_map_argVal zs).trans hzEq
-    have hmod := (Fe64Math.fe64_mul_correct
-      (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
-      (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
-    rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
-    exact hQ rs m' (by simp [rs, hzLen]) ⟨hbv, hmod⟩ hm'
+    exact hQ rs m' (by simp [rs, hzLen])
+      (hpost a0 a1 a2 a3 b0 b1 b2 b3 rs ((bvVals_map_argVal zs).trans hzEq)) hm'
+
+/-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `fe64_mul`. -/
+theorem fe64_mul_correct (Γ : Env) :
+    ∀ args m Q X, fe64MulSpec args m Q X → Func.spec Γ fe64Mul args m Q X :=
+  fe64Bin_correct_of_core Γ fe64MulCoreK Fe64Math.fe64_mul fe64MulRel fe64MulCoreK_spec
+    fun a0 a1 a2 a3 b0 b1 b2 b3 rs hbv => by
+      have hmod := (Fe64Math.fe64_mul_correct
+        (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
+        (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
+      rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
+      exact ⟨hbv, hmod⟩
 
 /-- Two-layout aliasing correctness (`disjoint ∨ out=a`) for `fe64_sqr`. -/
 theorem fe64_sqr_correct (Γ : Env) :
@@ -818,7 +848,6 @@ theorem fe64_sqr_correct (Γ : Env) :
     subst hA
     refine fe64SqrCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3) _ fun zs hzLen hzEq => ?_
     refine storeArgsK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
     let rs := zs.map Arg.val
     have hbv : bvVals rs = Fe64Math.fe64_sqr (bvVals [a0, a1, a2, a3]) :=
       (bvVals_map_argVal zs).trans hzEq
@@ -830,54 +859,30 @@ theorem fe64_sqr_correct (Γ : Env) :
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `fe64_add`. -/
 theorem fe64_add_correct (Γ : Env) :
     ∀ args m Q X, fe64AddSpec args m Q X → Func.spec Γ fe64Add args m Q X :=
-  binAllLayouts_prove
-    fun out pa pb as bs out0 Rout m Q X has hbs hout0 _ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, fe64Add]
-    refine load4K_of_loadVal has hloadA fun a0 a1 a2 a3 hA => ?_
-    subst hA
-    refine load4K_of_loadVal hbs hloadB fun b0 b1 b2 b3 hB => ?_
-    subst hB
-    refine fe64AddCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
-      (.var b0) (.var b1) (.var b2) (.var b3) _ fun zs hzLen hzEq => ?_
-    refine storeArgsK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
-    let rs := zs.map Arg.val
-    have hbv : bvVals rs = Fe64Math.fe64_add (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3]) :=
-      (bvVals_map_argVal zs).trans hzEq
-    have hmod := (Fe64Math.fe64_add_correct
-      (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
-      (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
-    rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
-    exact hQ rs m' (by simp [rs, hzLen]) ⟨hbv, hmod⟩ hm'
+  fe64Bin_correct_of_core Γ fe64AddCoreK Fe64Math.fe64_add fe64AddRel fe64AddCoreK_spec
+    fun a0 a1 a2 a3 b0 b1 b2 b3 rs hbv => by
+      have hmod := (Fe64Math.fe64_add_correct
+        (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
+        (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
+      rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
+      exact ⟨hbv, hmod⟩
 
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `fe64_sub`. -/
 theorem fe64_sub_correct (Γ : Env) :
     ∀ args m Q X, fe64SubSpec args m Q X → Func.spec Γ fe64Sub args m Q X :=
-  binAllLayouts_prove
-    fun out pa pb as bs out0 Rout m Q X has hbs hout0 _ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, fe64Sub]
-    refine load4K_of_loadVal has hloadA fun a0 a1 a2 a3 hA => ?_
-    subst hA
-    refine load4K_of_loadVal hbs hloadB fun b0 b1 b2 b3 hB => ?_
-    subst hB
-    refine fe64SubCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
-      (.var b0) (.var b1) (.var b2) (.var b3) _ fun zs hzLen hzEq => ?_
-    refine storeArgsK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
-    let rs := zs.map Arg.val
-    have hbv : bvVals rs = Fe64Math.fe64_sub (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3]) :=
-      (bvVals_map_argVal zs).trans hzEq
-    have hmod := (Fe64Math.fe64_sub_correct
-      (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
-      (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
-    rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
-    exact hQ rs m' (by simp [rs, hzLen]) ⟨hbv, hmod.1, hmod.2⟩ hm'
+  fe64Bin_correct_of_core Γ fe64SubCoreK Fe64Math.fe64_sub fe64SubRel fe64SubCoreK_spec
+    fun a0 a1 a2 a3 b0 b1 b2 b3 rs hbv => by
+      have hmod := (Fe64Math.fe64_sub_correct
+        (fe64Limbs64_bvVals (xs := [a0, a1, a2, a3]) rfl)
+        (fe64Limbs64_bvVals (xs := [b0, b1, b2, b3]) rfl)).2
+      rw [← hbv, evalSat_bvVals, evalSat_bvVals, evalSat_bvVals] at hmod
+      exact ⟨hbv, hmod.1, hmod.2⟩
 
 theorem fe64Mul_wf : Func.Wf fe64Mul := by t_wf_reify
 theorem fe64Sqr_wf : Func.Wf fe64Sqr := by t_wf_reify
 theorem fe64Add_wf : Func.Wf fe64Add := by t_wf_reify
 theorem fe64Sub_wf : Func.Wf fe64Sub := by t_wf_reify
-theorem fe64Module_checkAcyclic : fe64Module.checkAcyclic = true := by rfl
+private theorem fe64Module_checkAcyclic : fe64Module.checkAcyclic = true := by rfl
 
 /-- Closed `ModuleOk` proof for `fe64Module` (`<= std3`). -/
 theorem fe64_moduleOk : ModuleOk fe64Env fe64Module :=
@@ -980,6 +985,42 @@ private theorem fe64SubCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Bool.not_false]
   exact ⟨rfl, rfl, hk _ rfl⟩
 
+private theorem fe64Bin_isCT_of_core (Γ : WpEnvG LeakTrace)
+    (coreK : ∀ {V L rs}, Arg V i64 → Arg V i64 → Arg V i64 → Arg V i64 →
+      Arg V i64 → Arg V i64 → Arg V i64 → Arg V i64 → (List (Arg V i64) → Expr V L rs) →
+      Expr V L rs)
+    (hcore : ∀ {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64}
+      {tr : LeakTrace} (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
+      (k : List (Arg Val i64) → Expr Val (ContG LeakTrace) rs),
+      (∀ out4, out4.length = 4 → wpGen ObsSem.ct Γ Q X (k out4) m tr) →
+      wpGen ObsSem.ct Γ Q X (coreK a0 a1 a2 a3 b0 b1 b2 b3 k) m tr) :
+    Func.IsCT (as := [i64, i64, i64]) (rs := [])
+      (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := Fe64BinSec)
+      Γ
+      (fun {_V _L} (out, pa, pb, ()) =>
+        load4K pa fun a0 a1 a2 a3 =>
+        load4K pb fun b0 b1 b2 b3 =>
+        coreK (.var a0) (.var a1) (.var a2) (.var a3) (.var b0) (.var b1) (.var b2) (.var b3)
+          fun zs => storeArgsK out zs (.ret ()))
+      (fun pub _ => (pub.1, pub.2.1, pub.2.2, ()))
+      (fun _ sec => sec.m)
+      (fun pub sec =>
+        sec.as.length = 4 ∧ sec.bs.length = 4 ∧ sec.out0.length = 4 ∧
+        (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
+      fe64BinLeak := by
+  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
+  dsimp only [Func.wpGen] at has hbs hout hm ⊢
+  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
+  obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
+  refine load4K_ct (x0 := a0) (x1 := a1) (x2 := a2) (x3 := a3)
+    (R := array64 out out0 ⋆ array64 pb [b0, b1, b2, b3] ⋆ R) (by fperm hm) ?_
+  refine load4K_ct (x0 := b0) (x1 := b1) (x2 := b2) (x3 := b3)
+    (R := array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆ R) (by fperm hm) ?_
+  refine hcore _ _ _ _ _ _ _ _ _ fun zs hzs => ?_
+  refine storeArgs4K_ct hout hzs
+    (R := array64 pa [a0, a1, a2, a3] ⋆ array64 pb [b0, b1, b2, b3] ⋆ R) (by fperm hm) fun _ => ?_
+  dsimp only [wpGen, fe64BinLeak]; simp only [List.append_assoc]
+
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `fe64_mul`. -/
 theorem fe64Mul_isCT (Γ : WpEnvG LeakTrace) :
     Func.IsCT (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := Fe64BinSec)
@@ -989,17 +1030,8 @@ theorem fe64Mul_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 4 ∧ sec.bs.length = 4 ∧ sec.out0.length = 4 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      fe64BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only at has hbs hout hm
-  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
-  obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
-  dsimp only [Func.wpGen, fe64Mul]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
-  refine fe64MulCoreK_ct _ _ _ _ _ _ _ _ _ fun zs hzs => ?_
-  refine storeArgs4K_ct hout hzs (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ => ?_
-  dsimp only [wpGen, fe64BinLeak]; simp only [List.append_assoc]
+      fe64BinLeak :=
+  fe64Bin_isCT_of_core Γ fe64MulCoreK fe64MulCoreK_ct
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `fe64_sqr`. -/
 theorem fe64Sqr_isCT (Γ : WpEnvG LeakTrace) :
@@ -1015,9 +1047,10 @@ theorem fe64Sqr_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only at has hout hm
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   dsimp only [Func.wpGen, fe64Sqr]
-  refine load4K_ct (R := array64 out out0 ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (x0 := a0) (x1 := a1) (x2 := a2) (x3 := a3)
+    (R := array64 out out0 ⋆ R) (by fperm hm) ?_
   refine fe64SqrCoreK_ct _ _ _ _ _ fun zs hzs => ?_
-  refine storeArgs4K_ct hout hzs (R := array64 pa _ ⋆ R) (sep_ac hm) fun _ => ?_
+  refine storeArgs4K_ct hout hzs (R := array64 pa [a0, a1, a2, a3] ⋆ R) (by fperm hm) fun _ => ?_
   dsimp only [wpGen, fe64UnaryLeak]; simp only [List.append_assoc]
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `fe64_add`. -/
@@ -1029,17 +1062,8 @@ theorem fe64Add_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 4 ∧ sec.bs.length = 4 ∧ sec.out0.length = 4 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      fe64BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only at has hbs hout hm
-  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
-  obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
-  dsimp only [Func.wpGen, fe64Add]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
-  refine fe64AddCoreK_ct _ _ _ _ _ _ _ _ _ fun zs hzs => ?_
-  refine storeArgs4K_ct hout hzs (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ => ?_
-  dsimp only [wpGen, fe64BinLeak]; simp only [List.append_assoc]
+      fe64BinLeak :=
+  fe64Bin_isCT_of_core Γ fe64AddCoreK fe64AddCoreK_ct
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `fe64_sub`. -/
 theorem fe64Sub_isCT (Γ : WpEnvG LeakTrace) :
@@ -1050,17 +1074,8 @@ theorem fe64Sub_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 4 ∧ sec.bs.length = 4 ∧ sec.out0.length = 4 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      fe64BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only at has hbs hout hm
-  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
-  obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
-  dsimp only [Func.wpGen, fe64Sub]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
-  refine fe64SubCoreK_ct _ _ _ _ _ _ _ _ _ fun zs hzs => ?_
-  refine storeArgs4K_ct hout hzs (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ => ?_
-  dsimp only [wpGen, fe64BinLeak]; simp only [List.append_assoc]
+      fe64BinLeak :=
+  fe64Bin_isCT_of_core Γ fe64SubCoreK fe64SubCoreK_ct
 
 end
 

@@ -12,10 +12,12 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -67,35 +69,18 @@ public theorem lcnf_array_mk_wp (Γ : Env)
     sym =>
       fsteps
       · tactic =>
-          have heven : cur &&& 1#64 = 0#64 := by bv_omega
-          have hcap : (33554428#64).toNat ≤
-              (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := by bv_omega
+          have heven : cur &&& 1#64 = 0#64 := by wnf_omega
           obtain ⟨hd, tl, nxt, node, hremEq, _, _, _, _, _⟩ :=
             (isListInHeap_and1 hcur).1 heven
-          have hkVal : (BitVec.ofNat 64 (elems.length - remElems.length)).toNat =
-              elems.length - remElems.length :=
-            bv64_toNat_ofNat_lt (by simp only [arrMaxCap] at hkCap; omega)
-          have hlenGt : arrMaxCap < elems.length := by
-            have h1 : 33554428 ≤ (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := hcap
-            rw [hkVal] at h1
-            have hpos : 0 < remElems.length := by rw [hremEq]; simp
-            simp only [arrMaxCap]; omega
-          rw [ite_eq_left hlenGt] at hspec
-          exact hspec
+          have hpos : 0 < remElems.length := by rw [hremEq]; simp
+          have hlenGt : arrMaxCap < elems.length := by dsimp [arrMaxCap] at hkCap ⊢; wnf_omega
+          rw [ite_eq_left hlenGt] at hspec; exact hspec
       · tactic => {
-      have heven : cur &&& 1#64 = 0#64 := by bv_omega
-      have hnotCap : ¬ ((33554428#64).toNat ≤
-          (BitVec.ofNat 64 (elems.length - remElems.length)).toNat) := by bv_omega
+      have heven : cur &&& 1#64 = 0#64 := by wnf_omega
       obtain ⟨hd, tl, nxt, node, hremEq, hmem, haddr, hcan, hf, hnext⟩ :=
         (isListInHeap_and1 hcur).1 heven
-      have hkVal : (BitVec.ofNat 64 (elems.length - remElems.length)).toNat =
-          elems.length - remElems.length :=
-        bv64_toNat_ofNat_lt (by simp only [arrMaxCap] at hkCap; omega)
       have hkLt : elems.length - remElems.length < arrMaxCap := by
-        have hnot : ¬ (33554428 ≤ (BitVec.ofNat 64 (elems.length - remElems.length)).toNat) :=
-          hnotCap
-        rw [hkVal] at hnot
-        simp only [arrMaxCap]; omega
+        dsimp [arrMaxCap] at hkCap ⊢; wnf_omega
       obtain ⟨iNode, hiNode, heqNode, hfocusNode⟩ := lcnfHeap_focus_obj hmem
       obtain ⟨hd0, tl0, hf0, hmemNode⟩ := lcnfObjMem_listCons_eq hcan
       rw [hf] at hf0
@@ -127,15 +112,9 @@ public theorem lcnf_array_mk_wp (Γ : Env)
                 rw [hremEq] at hleLen ⊢; simp at hleLen ⊢; omega
               refine ⟨_, nxt, tl, rfl, ?_, htlLe, by simp only [arrMaxCap] at hkLt ⊢; omega,
                 rfl, hnext, rfl⟩
-              rw [hsub]
-              have hkLt1 : elems.length - remElems.length + 1 < 2 ^ 64 := by
-                simp only [arrMaxCap] at hkLt; omega
-              apply BitVec.eq_of_toNat_eq
-              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hkLt1] }
+              rw [hsub]; exact RtCommon.u64_ofNat_add1 _ }
       · tactic => {
-      have hodd : ¬ (cur &&& 1#64 = 0#64) := by bv_omega
+      have hodd : ¬ (cur &&& 1#64 = 0#64) := by wnf_omega
       obtain ⟨rfl, hnil⟩ := (isListInHeap_and1 hcur).2 hodd
       rw [hnil] at hleLen hkCap ⊢
       simp only [List.length_nil, Nat.sub_zero] at hkCap
@@ -185,7 +164,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
         sym =>
           fsteps
           · tactic => {
-          have heven2 : cur2 &&& 1#64 = 0#64 := by bv_omega
+          have heven2 : cur2 &&& 1#64 = 0#64 := by wnf_omega
           obtain ⟨hd, tl, nxt, node2, hremEq2, hmem2, haddr2, hcan2, hf2, hnext2⟩ :=
             (isListInHeap_and1 hlist2).1 heven2
           obtain ⟨iN2, hiN2, heqN2, hfocusN2⟩ := lcnfHeap_focus_obj hmem2
@@ -320,7 +299,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
               incObjList_wf hd hwf2, fun v hv => incObjList_has_addr hd v (hev2 v hv), ?_⟩
             framecalc [-FC.cell64_eq_bytes, -FC.region_open] } } } } } }
           · tactic => {
-          have hodd2 : ¬ (cur2 &&& 1#64 = 0#64) := by bv_omega
+          have hodd2 : ¬ (cur2 &&& 1#64 = 0#64) := by wnf_omega
           obtain ⟨rfl, rfl⟩ := (isListInHeap_and1 hlist2).2 hodd2
           simp only [List.append_nil] at hsplit
           rw [← hsplit] at hwf2 hm2

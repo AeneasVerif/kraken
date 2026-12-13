@@ -20,7 +20,7 @@ meta import Lean
 `<= std3`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` warnings) reusable helpers for
 lifting concrete kernel-checked `Core.stepCpuAclk` execution traces to full 3-clock-domain
 `VexCoreBusStep` (`Core.qVexRiscvCore ⊗ CacheRams16 ⊗ Bao1xBusEnvState`) traces with bit-exact
-`coreTimingTrace` projections, plus shared initial states for:
+`coreTimingTrace` projections, plus shared initial states and balanced-tree RAM/bus schedules for:
 - `addMul32` Run A `(6, 7, 0) → 42` vs Run B `(13, 19, 5) → 252` (`41` cycles),
 - `ctMemEqual32` Run Eq `[0x12345678] == [0x12345678] → 1` vs Run Neq
   `[0x12345678] != [0xdeadbeef] → 0` (`242` cycles).
@@ -67,70 +67,7 @@ def ctVexOutTrace (core0 : VexCoreState.interp) (ramTrace : Nat → CacheRams16)
   (qVexRiscvCore.stepFn (ctVexStateTrace core0 ramTrace envTrace t).1
     (ctVexEffInputs ramTrace envTrace t)).2
 
-/-- Single-cycle kernel-checkable witness obligation for a concrete `(cpu, ram, env, out)` trace. -/
-def CtCycleStepOk (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
-    (ra : BitVec 32) (t : Nat) (tap : BitVec 79) (ds df : BitVec 1) : Prop :=
-  combEval stepCpuAclk
-    (cpuTrace t,
-      feedRamsToCpuAclk (ramTrace t) (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) =
-    (cpuTrace (t + 1), outTrace t, Debug.DebugCoreTapIn.unpack tap, ds, df, ()) ∧
-  qget((Debug.DebugCoreTapIn.unpack tap) .pipe.execEbreak) = 0#1 ∧
-  CacheRams16Step (projCmdsFromCoreOut (outTrace t)) (ramTrace t) (ramTrace (t + 1)) ∧
-  Bao1xBusEnvStep (busCmdOfCoreOut (outTrace t)) (envTrace t) (envTrace (t + 1)) ∧
-  absPc (cpuTrace t) ≠ ra
-
-/-- Existential per-cycle witness obligation (hiding `tap, ds, df`). -/
-def CtCycleStep (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
-    (ra : BitVec 32) (t : Nat) : Prop :=
-  ∃ tap ds df, CtCycleStepOk cpuTrace ramTrace envTrace outTrace ra t tap ds df
-
-/-! ## 2. Concrete Initial States for `addMul32` Run A/B and `ctMemEqual32(1)` Eq/Neq -/
-
-/-- Packed `VexCoreOut` trace for `addMul32(6, 7, 0)` (reusing `Bao1xConcreteWitnessData`). -/
-def addMulAOutTrace : Nat → VexCoreOut.interp
-  | 0  => VexCoreOut.unpack addMulOut_0
-  | 1  => VexCoreOut.unpack addMulOut_1
-  | 2  => VexCoreOut.unpack addMulOut_2
-  | 3  => VexCoreOut.unpack addMulOut_3
-  | 4  => VexCoreOut.unpack addMulOut_4
-  | 5  => VexCoreOut.unpack addMulOut_5
-  | 6  => VexCoreOut.unpack addMulOut_6
-  | 7  => VexCoreOut.unpack addMulOut_7
-  | 8  => VexCoreOut.unpack addMulOut_8
-  | 9  => VexCoreOut.unpack addMulOut_9
-  | 10 => VexCoreOut.unpack addMulOut_10
-  | 11 => VexCoreOut.unpack addMulOut_11
-  | 12 => VexCoreOut.unpack addMulOut_12
-  | 13 => VexCoreOut.unpack addMulOut_13
-  | 14 => VexCoreOut.unpack addMulOut_14
-  | 15 => VexCoreOut.unpack addMulOut_15
-  | 16 => VexCoreOut.unpack addMulOut_16
-  | 17 => VexCoreOut.unpack addMulOut_17
-  | 18 => VexCoreOut.unpack addMulOut_18
-  | 19 => VexCoreOut.unpack addMulOut_19
-  | 20 => VexCoreOut.unpack addMulOut_20
-  | 21 => VexCoreOut.unpack addMulOut_21
-  | 22 => VexCoreOut.unpack addMulOut_22
-  | 23 => VexCoreOut.unpack addMulOut_23
-  | 24 => VexCoreOut.unpack addMulOut_24
-  | 25 => VexCoreOut.unpack addMulOut_25
-  | 26 => VexCoreOut.unpack addMulOut_26
-  | 27 => VexCoreOut.unpack addMulOut_27
-  | 28 => VexCoreOut.unpack addMulOut_28
-  | 29 => VexCoreOut.unpack addMulOut_29
-  | 30 => VexCoreOut.unpack addMulOut_30
-  | 31 => VexCoreOut.unpack addMulOut_31
-  | 32 => VexCoreOut.unpack addMulOut_32
-  | 33 => VexCoreOut.unpack addMulOut_33
-  | 34 => VexCoreOut.unpack addMulOut_34
-  | 35 => VexCoreOut.unpack addMulOut_35
-  | 36 => VexCoreOut.unpack addMulOut_36
-  | 37 => VexCoreOut.unpack addMulOut_37
-  | 38 => VexCoreOut.unpack addMulOut_38
-  | 39 => VexCoreOut.unpack addMulOut_39
-  | _  => VexCoreOut.unpack addMulOut_40
+/-! ## 2. Concrete Initial States & Shared Schedules for `addMul32` and `ctMemEqual32(1)` -/
 
 abbrev addMulBArgA0 : BitVec 32 := 13#32
 abbrev addMulBArgA1 : BitVec 32 := 19#32
@@ -175,105 +112,194 @@ def ctMemBusEnvEq0 : Bao1xBusEnvState :=
 def ctMemBusEnvNeq0 : Bao1xBusEnvState :=
   Bao1xBusEnvState.init ctMemCodeMem ctMemExtMemNeq0
 
-/-! ### Reusable Definitional Tuple Checkers & Range Prover -/
-
-/-- Reconstruct a `CacheRams16` trace snapshot via `mkTraceRams` from its own fields. -/
-def mkTraceRamsSame (r : CacheRams16) : CacheRams16 :=
-  mkTraceRams r (r.dcacheData ⟨0, by decide⟩).mem
-    (r.icacheBanks ⟨0, by decide⟩).rdReg
-    (r.icacheTags ⟨0, by decide⟩).rdReg
-    (r.dcacheTags ⟨0, by decide⟩).rdReg
-    (r.dcacheData ⟨0, by decide⟩).rdReg
-
-/-- Expected next `CacheRams16` trace snapshot given `r`, `r'`, and `out`. -/
-def nextTraceRams (r r' : CacheRams16) (out : VexCoreOut.interp) : CacheRams16 :=
-  let cDcD0 := (projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩
-  let dcMem' :=
-    if ramWrEn (ramCmdWr cDcD0) == 1#1 then
-      updWordMem10 (ramWrAddr (ramCmdWr cDcD0)) (ramWrData (ramCmdWr cDcD0))
-        (r.dcacheData ⟨0, by decide⟩).mem
+/-- Shared `dcacheData[0]` write-snapshot index schedule across Eq/Neq `ctMemEqual32(1)` runs. -/
+def ctMemDcIdx (t : Nat) : Nat :=
+  if t < 76 then
+    if t < 20 then
+      if t < 9 then
+        if t < 7 then 0 else if t < 8 then 1 else 2
+      else
+        if t < 10 then 3 else if t < 14 then 4 else if t < 18 then 5 else 6
     else
-      (r.dcacheData ⟨0, by decide⟩).mem
-  mkTraceRams r dcMem'
-    (r'.icacheBanks ⟨0, by decide⟩).rdReg
-    (r'.icacheTags ⟨0, by decide⟩).rdReg
-    (r'.dcacheTags ⟨0, by decide⟩).rdReg
-    (r'.dcacheData ⟨0, by decide⟩).rdReg
-
-/-- Unified boolean `CacheRams16Step` checker dispatching on `dcacheData[0]` write-enable. -/
-def checkCtRamsStep (r r' : CacheRams16) (out : VexCoreOut.interp) : Bool :=
-  let cDcD0 := (projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩
-  let dcMem0 := (r.dcacheData ⟨0, by decide⟩).mem
-  let icB0 := (r.icacheBanks ⟨0, by decide⟩).rdReg
-  let icT0 := (r.icacheTags ⟨0, by decide⟩).rdReg
-  let dcT0 := (r.dcacheTags ⟨0, by decide⟩).rdReg
-  let dcD0 := (r.dcacheData ⟨0, by decide⟩).rdReg
-  let icB0' := (r'.icacheBanks ⟨0, by decide⟩).rdReg
-  let icT0' := (r'.icacheTags ⟨0, by decide⟩).rdReg
-  let dcT0' := (r'.dcacheTags ⟨0, by decide⟩).rdReg
-  let dcD0' := (r'.dcacheData ⟨0, by decide⟩).rdReg
-  if ramWrEn (ramCmdWr cDcD0) == 1#1 then
-    checkDcWr0Rams r dcMem0 icB0 icT0 dcT0 dcD0
-      (ramWrAddr (ramCmdWr cDcD0)) (ramWrData (ramCmdWr cDcD0))
-      icB0' icT0' dcT0' dcD0' out
+      if t < 30 then
+        if t < 22 then 7 else if t < 26 then 8 else 9
+      else
+        if t < 38 then 10 else if t < 56 then 11 else if t < 67 then 12 else 13
   else
-    checkNoWrRams r dcMem0 icB0 icT0 dcT0 dcD0 icB0' icT0' dcT0' dcD0' out
+    if t < 174 then
+      if t < 119 then
+        if t < 104 then 14 else if t < 110 then 15 else 16
+      else
+        if t < 147 then 17 else if t < 158 then 18 else if t < 169 then 19 else 20
+    else
+      if t < 195 then
+        if t < 183 then 21 else if t < 187 then 22 else if t < 191 then 23 else 24
+      else
+        if t < 203 then 25 else if t < 218 then 26 else if t < 231 then 27 else 28
 
-/-- Unified boolean `Bao1xBusEnvStep` checker dispatching on `awValid`. -/
-def checkCtBusStep (out : VexCoreOut.interp) : Bool :=
-  let b := busCmdOfCoreOut out
-  if b.awValid == 1#1 then checkBusWr b.awAddr b.wData out else checkBusNoWr out
-
-/-- Expected next `Bao1xBusEnvState` snapshot given `env` and `out`. -/
-def nextTraceBusEnv (env : Bao1xBusEnvState) (out : VexCoreOut.interp) : Bao1xBusEnvState :=
-  let b := busCmdOfCoreOut out
-  if b.awValid == 1#1 then
-    mkTraceBusEnv env.codeMem
-      (env.extMem.writeMasked32 (wordAlign32 b.awAddr) b.wData 0xf#4) 1#1
+/-- Shared `icacheBanks[0].rdReg` schedule across Eq/Neq `ctMemEqual32(1)` runs. -/
+def ctMemIcB (t : Nat) : BitVec 64 :=
+  if t < 125 then
+    if t < 55 then
+      if t < 27 then
+        if t < 11 then
+          if t < 1 then 0x0000000000000000#64 else if t < 3 then 0x04112823fa010113#64
+          else if t < 5 then 0x00b1222300a12023#64 else if t < 7 then 0x0001228300c12423#64
+          else 0x0041228300512623#64
+        else
+          if t < 15 then 0x0000029300512823#64 else if t < 17 then 0x0000029304512423#64
+          else if t < 19 then 0x0481228304512623#64 else if t < 23 then 0x04c1228300512a23#64
+          else 0x0040006f00512c23#64
+      else
+        if t < 41 then
+          if t < 30 then 0x0081230301412283#64 else if t < 34 then 0x00512e230062b2b3#64
+          else if t < 36 then 0x0402946301c12283#64 else if t < 39 then 0x0000031301812283#64
+          else 0x0402946301c12283#64
+        else
+          if t < 45 then 0x0000031301812283#64 else if t < 46 then 0x0012b293406282b3#64
+          else if t < 47 then 0x0141228300008067#64 else if t < 49 then 0x006292b300200313#64
+          else if t < 53 then 0x00c1228302512023#64 else 0x006282b302012303#64
+    else
+      if t < 89 then
+        if t < 69 then
+          if t < 58 then 0x0241228302512223#64 else if t < 60 then 0x006282b302012303#64
+          else if t < 64 then 0x0241228302512223#64 else if t < 68 then 0x0281228302512423#64
+          else 0x0241228302512223#64
+        else
+          if t < 73 then 0x0281228302512423#64 else if t < 77 then 0x0012c3830002c303#64
+          else if t < 78 then 0x0281228302512423#64 else if t < 82 then 0x0012c3830002c303#64
+          else if t < 86 then 0x0073633300839393#64 else 0x010393930022c383#64
+      else
+        if t < 107 then
+          if t < 94 then 0x0032c38300736333#64 else if t < 98 then 0x007362b301839393#64
+          else if t < 101 then 0x0101228302512623#64 else if t < 103 then 0x006282b302012303#64
+          else 0x0301228302512823#64
+        else
+          if t < 111 then 0x0341228302512a23#64 else if t < 112 then 0x0301228302512823#64
+          else if t < 116 then 0x0341228302512a23#64 else if t < 120 then 0x0012c3830002c303#64
+          else if t < 121 then 0x0341228302512a23#64 else 0x0012c3830002c303#64
   else
-    mkTraceBusEnv env.codeMem env.extMem 0#1
+    if t < 193 then
+      if t < 160 then
+        if t < 144 then
+          if t < 129 then 0x0073633300839393#64 else if t < 132 then 0x010393930022c383#64
+          else if t < 137 then 0x0032c38300736333#64 else if t < 141 then 0x007362b301839393#64
+          else 0x02c1228302512c23#64
+        else
+          if t < 146 then 0x0062c2b303812303#64 else if t < 149 then 0x0181228302512e23#64
+          else if t < 151 then 0x0062c2b303812303#64 else if t < 155 then 0x0181228302512e23#64
+          else if t < 157 then 0x0062e2b303c12303#64 else 0x0141228304512023#64
+      else
+        if t < 175 then
+          if t < 162 then 0x0062e2b303c12303#64 else if t < 166 then 0x0141228304512023#64
+          else if t < 168 then 0x006282b300100313#64 else if t < 171 then 0x0441228304512223#64
+          else 0x0401228304512423#64
+        else
+          if t < 176 then 0x0441228304512223#64 else if t < 180 then 0x0401228304512423#64
+          else if t < 184 then 0x0481228304512623#64 else if t < 188 then 0x04c1228300512a23#64
+          else if t < 192 then 0xeb5ff06f00512c23#64 else 0x0000000000000000#64
+    else
+      if t < 220 then
+        if t < 206 then
+          if t < 195 then 0x0081230301412283#64 else if t < 199 then 0x00512e230062b2b3#64
+          else if t < 201 then 0x0402946301c12283#64 else if t < 204 then 0x0000031301812283#64
+          else 0x0402946301c12283#64
+        else
+          if t < 210 then 0x0000031301812283#64 else if t < 213 then 0x0012b293406282b3#64
+          else if t < 215 then 0x0201228302512023#64 else if t < 217 then 0x0000039300100313#64
+          else if t < 219 then 0x00734333405002b3#64 else 0x0201228302512023#64
+      else
+        if t < 230 then
+          if t < 222 then 0x0000039300100313#64 else if t < 224 then 0x00734333405002b3#64
+          else if t < 226 then 0x0063c2b300537333#64 else if t < 228 then 0x0241250302512223#64
+          else 0x0601011305012083#64
+        else
+          if t < 233 then 0x0141228300008067#64 else if t < 234 then 0x0241250302512223#64
+          else if t < 236 then 0x0601011305012083#64 else if t < 239 then 0x0141228300008067#64
+          else if t < 241 then 0x006292b300200313#64 else 0x04112823fa010113#64
 
-/-- Tuple type capturing one cycle of `CtCycleStep` obligations checked by definitional `Eq`. -/
-abbrev CtCycleTuple : Type :=
-  (CpuAclkState.interp × VexCoreOut.interp × BitVec 1 × Bool) ×
-    CacheRams16 × CacheRams16 × Bool × Bao1xBusEnvState × Bao1xBusEnvState × Bool
+/-- Shared `icacheTags[0].rdReg` schedule across Eq/Neq `ctMemEqual32(1)` runs. -/
+def ctMemIcT (t : Nat) : BitVec 22 :=
+  if t < 1 then 0x000000#22 else 0x180001#22
 
-/-- Combinational CPU step output projection tuple for `CtCycleStep`. -/
-def ctCycleCpuTuple
-    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (ra : BitVec 32) (t : Nat) :
-    CpuAclkState.interp × VexCoreOut.interp × BitVec 1 × Bool :=
-  let cpu0 := cpuTrace t
-  match combEval stepCpuAclk
-      (cpu0, feedRamsToCpuAclk (ramTrace t) (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) with
-  | (c', o', tapV, _, _, _) => (c', o', qget(tapV .pipe.execEbreak), absPc cpu0 != ra)
+/-- Shared `dcacheTags[0].rdReg` schedule across Eq/Neq `ctMemEqual32(1)` runs. -/
+def ctMemDcT (t : Nat) : BitVec 22 :=
+  if t < 102 then
+    if t < 5 then 0x000000#22 else if t < 83 then 0x180005#22 else 0x18000d#22
+  else
+    if t < 126 then 0x180005#22 else if t < 145 then 0x18000d#22 else if t < 241 then 0x180005#22
+    else 0x18000d#22
 
-/-- Single-cycle actual computation tuple for `CtCycleStep`. -/
-def ctCycleActual
-    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
-    (ra : BitVec 32) (t : Nat) : CtCycleTuple :=
-  let ram0 := ramTrace t
-  let ram1 := ramTrace (t + 1)
-  let env0 := envTrace t
-  let env1 := envTrace (t + 1)
-  let out0 := outTrace t
-  (ctCycleCpuTuple cpuTrace ramTrace envTrace ra t,
-   ram0, ram1, checkCtRamsStep ram0 ram1 out0,
-   env0, env1, checkCtBusStep out0)
+/-- Shared prefix (`t < 126`) `dcacheData[0].rdReg` schedule across Eq/Neq `ctMemEqual32(1)`. -/
+def ctMemPreDcRd (t : Nat) : BitVec 32 :=
+  if t < 56 then
+    if t < 32 then
+      if t < 9 then 0x00000000#32 else if t < 12 then 0x60003000#32
+      else if t < 13 then 0x00000000#32 else if t < 16 then 0x60003020#32 else 0x00000000#32
+    else
+      if t < 36 then 0x00000001#32 else if t < 42 then 0x00000000#32
+      else if t < 46 then 0x00000001#32 else if t < 55 then 0x00000000#32 else 0x60003000#32
+  else
+    if t < 102 then
+      if t < 71 then 0x00000000#32 else if t < 74 then 0x60003000#32
+      else if t < 80 then 0x00000000#32 else if t < 83 then 0x60003000#32 else 0x12345678#32
+    else
+      if t < 103 then 0x00000000#32 else if t < 104 then 0x60003020#32
+      else if t < 114 then 0x00000000#32 else if t < 117 then 0x60003020#32
+      else if t < 123 then 0x00000000#32 else 0x60003020#32
 
-/-- Single-cycle expected tuple matched definitionally against `ctCycleActual`. -/
-def ctCycleExpected
-    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
-    (t : Nat) : CtCycleTuple :=
-  let ram0 := ramTrace t
-  let ram1 := ramTrace (t + 1)
-  let env0 := envTrace t
-  let out0 := outTrace t
-  ((cpuTrace (t + 1), out0, 0#1, true),
-   mkTraceRamsSame ram0, nextTraceRams ram0 ram1 out0, true,
-   mkTraceBusEnv env0.codeMem env0.extMem env0.bValid, nextTraceBusEnv env0 out0, true)
+/-- Shared `(extMemIdx, bValid)` bus-environment schedule across Eq/Neq `ctMemEqual32(1)` runs. -/
+def ctMemEnvIdxBv (t : Nat) : Nat × BitVec 1 :=
+  if t < 106 then
+    if t < 24 then
+      if t < 15 then
+        if t < 8 then (0, 0#1) else if t < 9 then (1, 1#1) else if t < 10 then (2, 1#1)
+        else if t < 11 then (3, 1#1) else if t < 12 then (4, 1#1) else (4, 0#1)
+      else
+        if t < 20 then
+          if t < 16 then (5, 1#1) else if t < 19 then (5, 0#1) else (6, 1#1)
+        else
+          if t < 21 then (6, 0#1) else if t < 22 then (7, 1#1) else if t < 23 then (7, 0#1)
+          else (8, 1#1)
+    else
+      if t < 57 then
+        if t < 31 then
+          if t < 27 then (8, 0#1) else if t < 28 then (9, 1#1) else (9, 0#1)
+        else
+          if t < 32 then (10, 1#1) else if t < 39 then (10, 0#1) else if t < 40 then (11, 1#1)
+          else (11, 0#1)
+      else
+        if t < 69 then
+          if t < 58 then (12, 1#1) else if t < 68 then (12, 0#1) else (13, 1#1)
+        else
+          if t < 77 then (13, 0#1) else if t < 78 then (14, 1#1) else if t < 105 then (14, 0#1)
+          else (15, 1#1)
+  else
+    if t < 184 then
+      if t < 149 then
+        if t < 111 then (15, 0#1) else if t < 112 then (16, 1#1) else if t < 120 then (16, 0#1)
+        else if t < 121 then (17, 1#1) else if t < 148 then (17, 0#1) else (18, 1#1)
+      else
+        if t < 170 then
+          if t < 159 then (18, 0#1) else if t < 160 then (19, 1#1) else (19, 0#1)
+        else
+          if t < 171 then (20, 1#1) else if t < 175 then (20, 0#1) else if t < 176 then (21, 1#1)
+          else (21, 0#1)
+    else
+      if t < 197 then
+        if t < 189 then
+          if t < 185 then (22, 1#1) else if t < 188 then (22, 0#1) else (23, 1#1)
+        else
+          if t < 192 then (23, 0#1) else if t < 193 then (24, 1#1) else if t < 196 then (24, 0#1)
+          else (25, 1#1)
+      else
+        if t < 219 then
+          if t < 204 then (25, 0#1) else if t < 205 then (26, 1#1) else (26, 0#1)
+        else
+          if t < 220 then (27, 1#1) else if t < 232 then (27, 0#1) else if t < 233 then (28, 1#1)
+          else (28, 0#1)
+
+/-! ### Lockstep Prefix Definitional Tuple Checkers -/
 
 /-- Scalar check that Eq and Neq RAM/bus traces present identical registered inputs to `Core`. -/
 def checkCtPreFeed (ramEq ramNeq : CacheRams16) (envEq envNeq : Bao1xBusEnvState) : Bool :=
@@ -326,13 +352,6 @@ end
 public section
 
 /-! ## 3. Universal Lifting & Disjoint-Memory Preservation Lemmas -/
-
-theorem ctAbsPc_ne_of_check {st : BitVec CpuAclkState.size} {ra : BitVec 32}
-    (h : (absPc (CpuAclkState.unpack st) != ra) = true) :
-    absPc (CpuAclkState.unpack st) ≠ ra := by
-  intro heq
-  rw [heq, bne_self_eq_false] at h
-  exact Bool.false_ne_true h
 
 private theorem ctVexEffInputs_ticks (ramTrace : Nat → CacheRams16)
     (envTrace : Nat → Bao1xBusEnvState) (k : Nat) :
@@ -478,22 +497,6 @@ theorem coreTimingTrace_eq_of_pointwise
   intro t ht
   exact h t (List.mem_range.mp ht)
 
-theorem ctWriteMasked32_preserves_bytes_above
-    {mem : PhysMem} {base wordAddr data : BitVec 32} {bs : ByteArray}
-    (hMem : PhysMemHasBytes mem base bs)
-    (hDisj : base.toNat + bs.size ≤ wordAddr.toNat)
-    (hNoWrapW : wordAddr.toNat + 4 ≤ 2 ^ 32) :
-    PhysMemHasBytes (mem.writeMasked32 wordAddr data 0xf#4) base bs := by
-  intro i hi
-  rw [PhysMem.writeMasked32_disjoint_byte]
-  · exact hMem i hi
-  · intro k hk _ heq
-    have hnat := congrArg BitVec.toNat heq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hnat
-    have h1 : base.toNat + i < 2 ^ 32 := by omega
-    have h2 : wordAddr.toNat + k < 2 ^ 32 := by omega
-    omega
-
 theorem ctWriteMasked32_preserves_word32_disjoint
     {mem : PhysMem} {target wordAddr data w : BitVec 32}
     (hMem : mem.readWord32 target = w)
@@ -531,6 +534,23 @@ theorem ctWriteMasked32_preserves_words32_singleton
   subst hi0
   have h0 : mem.readWord32 arrPtr = w := by simpa using hMem 0 (by simp)
   simpa using ctWriteMasked32_preserves_word32_disjoint h0 hDisj hNoWrapA hNoWrapW
+
+theorem ctWriteAlignedList_preserves_words32_singleton
+    {arrPtr w : BitVec 32} (hNoWrapA : arrPtr.toNat + 4 ≤ 2 ^ 32)
+    {wrs : List (BitVec 32 × BitVec 32)} {mem : PhysMem}
+    (hMem : PhysMemHasWords32 mem arrPtr [w])
+    (hAll : (wrs.all fun p =>
+      decide (((wordAlign32 p.1).toNat + 4 ≤ arrPtr.toNat ∨
+          arrPtr.toNat + 4 ≤ (wordAlign32 p.1).toNat) ∧
+        (wordAlign32 p.1).toNat + 4 ≤ 2 ^ 32)) = true) :
+    PhysMemHasWords32 (writeAlignedWords32 mem wrs) arrPtr [w] := by
+  induction wrs generalizing mem with
+  | nil => exact hMem
+  | cons p rest ih =>
+    rcases p with ⟨a, d⟩
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hAll
+    exact ih (ctWriteMasked32_preserves_words32_singleton (wordAddr := wordAlign32 a) (data := d)
+      hMem hAll.1.1 hNoWrapA hAll.1.2) hAll.2
 
 theorem ctMemExtMemEq0_hasBytes :
     PhysMemHasBytes ctMemExtMemEq0 addMulBaseAddr ctMemEqual32Bytes := by
@@ -591,131 +611,6 @@ theorem ctMemExtMemNeq0_hasWordsY :
   exact readWord32_writeMasked32_full
     (writeWords32 ctMemXPtr [ctMemWordX] ctMemCodeMem)
     (ctMemYPtr + BitVec.ofNat 32 0) ctMemWordYNeq
-
-theorem traceRams_step_auto (r r' : CacheRams16) (out : VexCoreOut.interp)
-    (hR : r = mkTraceRamsSame r)
-    (hR' : r' = nextTraceRams r r' out)
-    (hChk : checkCtRamsStep r r' out = true) :
-    CacheRams16Step (projCmdsFromCoreOut out) r r' := by
-  have hEq1 :
-      CacheRams16Step (projCmdsFromCoreOut out) r r' =
-      CacheRams16Step (projCmdsFromCoreOut out) (mkTraceRamsSame r) (nextTraceRams r r' out) :=
-    (congrArg (fun x => CacheRams16Step (projCmdsFromCoreOut out) x r') hR).trans
-      (congrArg (fun y => CacheRams16Step (projCmdsFromCoreOut out) (mkTraceRamsSame r) y) hR')
-  refine hEq1.mpr ?_
-  dsimp only [mkTraceRamsSame]
-  cases hWr : ramWrEn (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)) == 1#1
-  · have hChk' : checkNoWrRams r (r.dcacheData ⟨0, by decide⟩).mem
-        (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
-        (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
-        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
-        out = true := by
-      simpa only [checkCtRamsStep, hWr, Bool.false_eq_true, ↓reduceIte] using hChk
-    have hNext : nextTraceRams r r' out = mkTraceRams r (r.dcacheData ⟨0, by decide⟩).mem
-        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg := by
-      simp only [nextTraceRams, hWr, Bool.false_eq_true, ↓reduceIte]
-    rw [hNext]
-    exact traceRams_step_noWr r (r.dcacheData ⟨0, by decide⟩).mem
-      (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
-      (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
-      (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-      (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
-      out hChk'
-  · have hChk' : checkDcWr0Rams r (r.dcacheData ⟨0, by decide⟩).mem
-        (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
-        (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
-        (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-        (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
-        out = true := by
-      simpa only [checkCtRamsStep, hWr, ↓reduceIte] using hChk
-    have hNext : nextTraceRams r r' out = mkTraceRams r
-        (updWordMem10
-          (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-          (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-          (r.dcacheData ⟨0, by decide⟩).mem)
-        (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-        (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg := by
-      simp only [nextTraceRams, hWr, ↓reduceIte]
-    rw [hNext]
-    exact traceRams_step_dcWr0 r (r.dcacheData ⟨0, by decide⟩).mem
-      (r.icacheBanks ⟨0, by decide⟩).rdReg (r.icacheTags ⟨0, by decide⟩).rdReg
-      (r.dcacheTags ⟨0, by decide⟩).rdReg (r.dcacheData ⟨0, by decide⟩).rdReg
-      (ramWrAddr (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-      (ramWrData (ramCmdWr ((projCmdsFromCoreOut out).dcacheData ⟨0, by decide⟩)))
-      (r'.icacheBanks ⟨0, by decide⟩).rdReg (r'.icacheTags ⟨0, by decide⟩).rdReg
-      (r'.dcacheTags ⟨0, by decide⟩).rdReg (r'.dcacheData ⟨0, by decide⟩).rdReg
-      out hChk'
-
-theorem traceBusEnv_step_auto (env env' : Bao1xBusEnvState) (out : VexCoreOut.interp)
-    (hE : env = mkTraceBusEnv env.codeMem env.extMem env.bValid)
-    (hE' : env' = nextTraceBusEnv env out)
-    (hChk : checkCtBusStep out = true) :
-    Bao1xBusEnvStep (busCmdOfCoreOut out) env env' := by
-  have hEq1 :
-      Bao1xBusEnvStep (busCmdOfCoreOut out) env env' =
-      Bao1xBusEnvStep (busCmdOfCoreOut out)
-        (mkTraceBusEnv env.codeMem env.extMem env.bValid) (nextTraceBusEnv env out) :=
-    (congrArg (fun x => Bao1xBusEnvStep (busCmdOfCoreOut out) x env') hE).trans
-      (congrArg (fun y =>
-        Bao1xBusEnvStep (busCmdOfCoreOut out)
-          (mkTraceBusEnv env.codeMem env.extMem env.bValid) y) hE')
-  refine hEq1.mpr ?_
-  cases hWr : (busCmdOfCoreOut out).awValid == 1#1
-  · have hChk' : checkBusNoWr out = true := by
-      simpa only [checkCtBusStep, hWr, Bool.false_eq_true, ↓reduceIte] using hChk
-    have hNext : nextTraceBusEnv env out = mkTraceBusEnv env.codeMem env.extMem 0#1 := by
-      simp only [nextTraceBusEnv, hWr, Bool.false_eq_true, ↓reduceIte]
-    rw [hNext]
-    exact traceBusEnv_step_noWr env.codeMem env.extMem env.bValid out hChk'
-  · have hChk' :
-        checkBusWr (busCmdOfCoreOut out).awAddr (busCmdOfCoreOut out).wData out = true := by
-      simpa only [checkCtBusStep, hWr, ↓reduceIte] using hChk
-    have hNext : nextTraceBusEnv env out =
-        mkTraceBusEnv env.codeMem
-          (env.extMem.writeMasked32 (wordAlign32 (busCmdOfCoreOut out).awAddr)
-            (busCmdOfCoreOut out).wData 0xf#4) 1#1 := by
-      simp only [nextTraceBusEnv, hWr, ↓reduceIte]
-    rw [hNext]
-    exact traceBusEnv_step_wr env.codeMem env.extMem env.bValid
-      (busCmdOfCoreOut out).awAddr (busCmdOfCoreOut out).wData out hChk'
-
-/-- Lift a single-cycle `ctCycleActual = ctCycleExpected` witness to `CtCycleStep`. -/
-theorem ctCycleStep_of_eq
-    (cpuTrace : Nat → CpuAclkState.interp) (ramTrace : Nat → CacheRams16)
-    (envTrace : Nat → Bao1xBusEnvState) (outTrace : Nat → VexCoreOut.interp)
-    (ra : BitVec 32) (t : Nat)
-    (h : ctCycleActual cpuTrace ramTrace envTrace outTrace ra t =
-         ctCycleExpected cpuTrace ramTrace envTrace outTrace t) :
-    CtCycleStep cpuTrace ramTrace envTrace outTrace ra t := by
-  dsimp only [ctCycleActual, ctCycleExpected, ctCycleCpuTuple] at h
-  have hFst := congrArg Prod.fst h
-  have hR0 := congrArg (fun p => p.2.1) h
-  have hR1 := congrArg (fun p => p.2.2.1) h
-  have hRChk := congrArg (fun p => p.2.2.2.1) h
-  have hE0 := congrArg (fun p => p.2.2.2.2.1) h
-  have hE1 := congrArg (fun p => p.2.2.2.2.2.1) h
-  have hEChk := congrArg (fun p => p.2.2.2.2.2.2) h
-  cases hRes : combEval stepCpuAclk
-      (cpuTrace t, feedRamsToCpuAclk (ramTrace t)
-        (feedCoreBusEnv (envTrace t) addMulBaseCpuIn)) with
-  | mk c' rest =>
-    rcases rest with ⟨o', tapV, ds, df, ⟨⟩⟩
-    rw [hRes] at hFst
-    dsimp only at hFst
-    have hCpu : c' = cpuTrace (t + 1) := congrArg Prod.fst hFst
-    have hOut : o' = outTrace t := congrArg (fun p => p.2.1) hFst
-    have hEb : qget(tapV .pipe.execEbreak) = 0#1 := congrArg (fun p => p.2.2.1) hFst
-    have hPc : (absPc (cpuTrace t) != ra) = true := congrArg (fun p => p.2.2.2) hFst
-    refine ⟨Debug.DebugCoreTapIn.pack tapV, ds, df, ?_, ?_,
-      traceRams_step_auto _ _ _ hR0 hR1 hRChk,
-      traceBusEnv_step_auto _ _ _ hE0 hE1 hEChk,
-      bne_iff_ne.mp hPc⟩
-    · rw [QType.unpack_pack, ← hCpu, ← hOut]; exact hRes
-    · rw [QType.unpack_pack]; exact hEb
 
 end
 
@@ -828,36 +723,9 @@ theorem ctPreCycleStep_of_eq
       traceBusEnv_step_auto _ _ _ hE0 hE1 hEChk,
       hC0 ▸ hPc⟩⟩
 
-/-- Empty upper-bound base case for cycle-range assembly. -/
-theorem ctRange_nil {P : Nat → Prop} (hi : Nat) :
-    ∀ t, hi ≤ t → t < hi → P t := by
-  intro _ hlo hhi
-  omega
-
-/-- Prepend one verified cycle `lo` onto a verified `[lo + 1, hi)` range. -/
-theorem ctRange_cons {P : Nat → Prop} (lo hi : Nat)
-    (hHead : P lo) (hTail : ∀ t, lo + 1 ≤ t → t < hi → P t) :
-    ∀ t, lo ≤ t → t < hi → P t := by
-  intro t hlo hhi
-  by_cases hEq : t = lo
-  · subst hEq; exact hHead
-  · exact hTail t (by omega) hhi
-
-/-- Shared final-register checker for `ctMemEq_final_regs` and `ctMemNeq_final_regs`. -/
-theorem ctMemFinalRegs_of_check (st : CpuAclkState.interp) (ra sp a0 : BitVec 32)
-    (h : (absPc st == ra && absReg st regA0 == a0 && absReg st regSp == sp &&
-          absReg st regZero == 0#32 &&
-          calleeSavedRegs.all (fun r => absReg st r == 0#32)) = true) :
-    absPc st = ra ∧ absReg st regA0 = a0 ∧ absReg st regSp = sp ∧
-    absReg st regZero = 0#32 ∧ ∀ r ∈ calleeSavedRegs, absReg st r = 0#32 := by
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
-    beq_iff_eq, beq_iff_eq, beq_iff_eq, beq_iff_eq, List.all_eq_true] at h
-  rcases h with ⟨⟨⟨⟨hPc, hA0⟩, hSp⟩, hZ⟩, hCallee⟩
-  exact ⟨hPc, hA0, hSp, hZ, fun r hr => beq_iff_eq.mp (hCallee r hr)⟩
-
 end
 
-/-! ## 4. Per-Cycle Kernel `ct_step_trace` Tactic -/
+/-! ## 4. Per-Cycle Kernel `ct_step_trace` & `ct_obs_eq_trace` Tactics -/
 
 meta section CtStepTraceElab
 open Lean Meta Elab Tactic
@@ -888,11 +756,41 @@ private def findRangeBounds (tExpr : Lean.Expr) :
     throwError "ct_step_trace: empty/invalid range [{lo}, {hi})"
   return (hlo, lo, hhi, hi)
 
+private partial def reducePackedArg (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e.consumeMData
+  if e.isConst then
+    return e
+  if e.isAppOfArity ``ite 5 then
+    let args := e.getAppArgs
+    let dec ← whnf args[2]!
+    if dec.isAppOf ``Decidable.isTrue then
+      return ← reducePackedArg args[3]!
+    if dec.isAppOf ``Decidable.isFalse then
+      return ← reducePackedArg args[4]!
+  if let .app f x := e then
+    if (← inferType x).isConstOf ``Nat && (← getNatValue? x).isNone then
+      return ← reducePackedArg (.app f (← whnf x))
+  match ← reduceMatcher? e with
+  | .reduced e' => return ← reducePackedArg e'
+  | _ =>
+    if let some e' ← unfoldDefinition? e then
+      return ← reducePackedArg e'
+    return e
+
 private partial def reduceTraceUnpack (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e.consumeMData
   if e.getAppFn.isConstOf ``QType.unpack then
+    let args := e.getAppArgs
+    if h : args.size > 0 then
+      let lastIdx := args.size - 1
+      return mkAppN e.getAppFn (args.set! lastIdx (← reducePackedArg args[lastIdx]))
     return e
   let e ← whnfCore e
   if e.getAppFn.isConstOf ``QType.unpack then
+    let args := e.getAppArgs
+    if h : args.size > 0 then
+      let lastIdx := args.size - 1
+      return mkAppN e.getAppFn (args.set! lastIdx (← reducePackedArg args[lastIdx]))
     return e
   match ← reduceMatcher? e with
   | .reduced e' => return ← reduceTraceUnpack e'
@@ -961,6 +859,62 @@ elab "ct_step_trace" : tactic => withMainContext do
             argsEq[2]!, argsNeq[2]!, argsEq[3]!, argsNeq[3]!,
             argsEq[4]!, midCpu0, midCpu1, midOut0, tLit, rflPrf]
     let auxName := mkPrivateName (← getEnv) (baseName ++ Name.mkSimple s!"step_{t}")
+    withCurrHeartbeats do
+      withoutExporting <| addDecl <| .thmDecl {
+        name := auxName
+        levelParams := []
+        type := stepTy
+        value := stepVal
+      }
+    stepNames := stepNames.push auxName
+  let mut acc := mkApp2 (mkConst ``ctRange_nil) predLam (mkNatLit hi)
+  for off in [:stepNames.size] do
+    let idx := stepNames.size - 1 - off
+    let tLit := mkNatLit (lo + idx)
+    acc := mkAppN (mkConst ``ctRange_cons)
+      #[predLam, tLit, mkNatLit hi, mkConst stepNames[idx]!, acc]
+  mvar.assign (mkAppN acc #[tExpr, mkFVar hloFVar, mkFVar hhiFVar])
+
+/-- Prove `[lo, hi)` `coreTimingObsOfCoreOut` equality goals by emitting one standalone
+`private theorem` per cycle via `addDecl`. -/
+elab "ct_obs_eq_trace" : tactic => withMainContext do
+  let mvar ← getMainGoal
+  let gTy := (← instantiateMVars (← mvar.getType)).consumeMData
+  let some (α, lhs0, rhs0) := gTy.eq?
+    | throwError "ct_obs_eq_trace: expected Eq goal, got {gTy}"
+  let lhs := lhs0.consumeMData
+  let rhs := rhs0.consumeMData
+  unless lhs.isAppOfArity ``coreTimingObsOfCoreOut 2 &&
+      rhs.isAppOfArity ``coreTimingObsOfCoreOut 2 do
+    throwError "ct_obs_eq_trace: expected coreTimingObsOfCoreOut equality, got {gTy}"
+  let la := lhs.getAppArgs
+  let ra := rhs.getAppArgs
+  let .app cpu1 tExpr := la[0]!.consumeMData
+    | throwError "ct_obs_eq_trace: expected application `cpu1 t`, got {la[0]!}"
+  let .app out1 t1 := la[1]!.consumeMData
+    | throwError "ct_obs_eq_trace: expected application `out1 t`, got {la[1]!}"
+  let .app cpu2 t2 := ra[0]!.consumeMData
+    | throwError "ct_obs_eq_trace: expected application `cpu2 t`, got {ra[0]!}"
+  let .app out2 t3 := ra[1]!.consumeMData
+    | throwError "ct_obs_eq_trace: expected application `out2 t`, got {ra[1]!}"
+  unless (← isDefEq tExpr t1) && (← isDefEq tExpr t2) && (← isDefEq tExpr t3) do
+    throwError "ct_obs_eq_trace: cycle index mismatch across arguments"
+  let (hloFVar, lo, hhiFVar, hi) ← findRangeBounds tExpr
+  let u ← getLevel α
+  let baseName := (← Term.getDeclName?).getD `ctObsEq
+  let obsConst := mkConst ``coreTimingObsOfCoreOut
+  let predLam ← withLocalDeclD `t (mkConst ``Nat) fun tv => do
+    let l := mkApp2 obsConst (mkApp cpu1 tv) (mkApp out1 tv)
+    let r := mkApp2 obsConst (mkApp cpu2 tv) (mkApp out2 tv)
+    mkLambdaFVars #[tv] (mkApp3 (mkConst ``Eq [u]) α l r)
+  let mut stepNames : Array Name := #[]
+  for t in [lo:hi] do
+    let tLit := mkNatLit t
+    let l := mkApp2 obsConst (mkApp cpu1 tLit) (mkApp out1 tLit)
+    let r := mkApp2 obsConst (mkApp cpu2 tLit) (mkApp out2 tLit)
+    let stepTy := mkApp3 (mkConst ``Eq [u]) α l r
+    let stepVal := mkApp2 (mkConst ``Eq.refl [u]) α l
+    let auxName := mkPrivateName (← getEnv) (baseName ++ Name.mkSimple s!"obs_{t}")
     withCurrHeartbeats do
       withoutExporting <| addDecl <| .thmDecl {
         name := auxName

@@ -50,10 +50,23 @@ structure JitAtOk (ctx : JitCtx) (rc : Nat) (mem : List Nat) (ms : MachineState)
     fw.length = jitFrameBufWords ctx.m.maxDepth ∧
     JitMemInv ctx mem fw (ctx.m.maxDepth + 1) [] ms.data.dmem
 
-/-- Machine state positioned at `L_trap` (`jitTrapOff = 133`) after an SFI guard or `trap` jumps
+/-- Machine state positioned at `L_trap` (`jitTrapOff = 175`) after an SFI guard or `trap` jumps
 to the trap epilogue from any call depth. -/
 structure JitAtTrap (ctx : JitCtx) (ms : MachineState) : Prop where
   pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat jitTrapOff
+  r13 : ms.data.regs.get64 .r13 =
+    ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes
+  r14 : ms.data.regs.get64 .r14 = ctx.frameBase
+  mem_ex : ∃ (mem : List Nat) (fw : List (BitVec 64)) (remDepth : Nat) (raStack : List (BitVec 64)),
+    mem.length = ctx.arenaLen ∧
+    fw.length = jitFrameBufWords ctx.m.maxDepth ∧
+    raStack.length + remDepth = ctx.m.maxDepth + 1 ∧
+    JitMemInv ctx mem fw remDepth raStack ms.data.dmem
+
+/-- Machine state positioned at `L_oof` (`jitOofOff = 201`) after the runtime fuel counter
+`[R14 + 8]` hits `0` at any call depth. -/
+structure JitAtOof (ctx : JitCtx) (ms : MachineState) : Prop where
+  pc_eq : ms.pc = ctx.baseAddr + Int64.ofNat jitOofOff
   r13 : ms.data.regs.get64 .r13 =
     ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes
   r14 : ms.data.regs.get64 .r14 = ctx.frameBase
@@ -1180,15 +1193,17 @@ private theorem sim_zero_locals {ctx : JitCtx} (hctx : JitCtxOk ctx)
 /-- Full 8-instruction function-prologue simulation: zeros local virtual registers
 `fn.numArgs .. fn.numRegs - 1`, landing at `instrStartOff ctx.m st.fnIdx 0` in `JitStateInv`. -/
 theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
-    {st : ExecState} {fn : FlatFn0}
+    {st : ExecState} {fn : FlatFn0} {fuel : Nat}
     (hguard : GuardInv ctx.m st)
     (hfn : getFn? ctx.m.fns st.fnIdx = some fn)
     (hpc0 : st.pc = 0)
     (hregs : st.regs = (st.regs.take fn.numArgs) ++ List.replicate (fn.numRegs - fn.numArgs) 0)
     (hmemLen : st.mem.length = ctx.arenaLen)
+    (hfuelLt : fuel < u64Mod)
     (hdepth : st.frames.length + st.remDepth = ctx.m.maxDepth)
     {fw : List (BitVec 64)} {raStack : List (BitVec 64)} {ms : MachineState}
     (hfwLen : fw.length = jitFrameBufWords ctx.m.maxDepth)
+    (hfwFuel : fw[1]? = some (BitVec.ofNat 64 fuel))
     (hargs : ∀ r < fn.numArgs,
       fw[jitFrameHdrWords + jitFrameWords * st.frames.length + r]? =
         some (BitVec.ofNat 64 (nthNat st.regs r)))
@@ -1205,7 +1220,7 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
     (hrsp : ms.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 (jitSavedRegsBytes + 8 * (st.frames.length + 1)))
     (hmem : JitMemInv ctx st.mem fw st.remDepth raStack ms.data.dmem) :
-    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st) ms := by
+    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st fuel) ms := by
   have ⟨_, hargsLe, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hfn
   have hdLe : st.frames.length ≤ ctx.m.maxDepth := by omega
   let cur := fnStartOff ctx.m st.fnIdx
@@ -1260,8 +1275,10 @@ theorem sim_fnPrologue {ctx : JitCtx} (hctx : JitCtxOk ctx)
   have hregsLen : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hguard
     rw [hfn] at hfn'; cases hfn'; exact hrl
-  refine ⟨hguard, hpcEq, hmemLen, hrbx', hrbp', hr12', hr13', hr14', hr15', hrsp', hdepth,
-    fw', raStack, hfw'Len, ?_, hcs', hmem'⟩
+  have hfwFuel' : fw'[1]? = some (BitVec.ofNat 64 fuel) := by
+    rw [hpre' 1 (by dsimp only [jitFrameHdrWords]; omega)]; exact hfwFuel
+  refine ⟨hguard, hpcEq, hmemLen, hfuelLt, hrbx', hrbp', hr12', hr13', hr14', hr15', hrsp', hdepth,
+    fw', raStack, hfw'Len, hfwFuel', ?_, hcs', hmem'⟩
   intro r hr
   by_cases hlt : r < fn.numArgs
   · rw [hpre' _ (by omega)]

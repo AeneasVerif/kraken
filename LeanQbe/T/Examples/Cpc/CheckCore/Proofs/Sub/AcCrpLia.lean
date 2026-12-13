@@ -369,7 +369,7 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     TableImpl.append h6 rfl <|
     TableImpl.append h7 rfl h8
 
-theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
+private theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
   intro fn hfn
   simp only [checkCoreLocalFns, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hfn
   rcases hfn with ((((((((h1 | h2) | h3) | h3a) | h4) | h4a) | rfl) | h6) | (rfl | rfl)) | h8

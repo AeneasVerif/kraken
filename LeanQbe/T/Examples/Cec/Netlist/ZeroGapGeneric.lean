@@ -11,23 +11,30 @@ public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Chip-Agnostic Tier-0 Zero-Gap Specification & Multi-Cut Live Composition (`ZeroGapGeneric`)
+# Chip-Agnostic Tier-0 Silicon Miter Spec & Multi-Cut Live Composition (`ZeroGapGeneric`)
 
-Pure-Lean `<= std3` (`0` Bao1x/ISA/solver/`LeanQbeAttest` imports) chip-parameterized zero-gap
-silicon verification core shared across Baochip-1x (`cram_axi`, `1` multiplier cut), BIO
-(`bio_bdma`, `0..4` multiplier cuts), and future Quartz-modeled ASIC blocks:
+Pure-Lean `<= std3` (`0` Bao1x/ISA/solver/`LeanQbeAttest` imports) chip-parameterized silicon
+miter composition core shared across Baochip-1x (`cram_axi`, `1` multiplier cut), BIO (`bio_bdma`,
+`0..N` multiplier cuts), and future Quartz-modeled ASIC blocks:
 
 1. **`ChipZeroGapSpec`:** Pure Tier-0 chip-description record packaging a chip's Quartz model
    `mod : QSeqModule In State Out`, its kernel-verified `W2AG` v1 `ModWordPkg` (`pkg`, `callees`,
    `pkgSb`), physical pin precondition `pinPred` together with non-vacuity witness `hPinNonEmpty`,
    connected output projection `projOut`, canonical `MWW1` PI/PO index maps (`piLitFn`, `poSrcBit`)
    with their proofs, and pinned SHA-256 digest `netlistSha256`.
-2. **`ChipZeroGapCert` & `chipZeroGapCert_of_posts`:** Zero-hypothesis conjunction of
+2. **`ChipZeroGapCert` & `chipZeroGapCert_of_posts`:** Conjunction of
    `Nonempty (BijectiveRMap spec.State.size rmap)`, `∃ inp, spec.pinPred inp`,
-   `QSeqSiliconStepEquiv`, SHA-256 pinning of `nlBs`, and raw-Verilog `ByteSpanNetlistSat`.
-3. **`LiveMulCutSbBundle` & `chip_zero_gap_live`:** Master `SizedBytes`-level composition theorem
-   uniting all `8` verified native checkers with `0`, `1`, `4`, or arbitrary `N` multiplier-cut
-   shards into `ChipZeroGapCert spec`.
+   `QSeqSiliconStepEquiv` on `siliconStepOfElabWire w`, SHA-256 pinning of `nlBs`, and
+   `ByteSpanNetlistSat nlBs w v`.
+3. **`LiveMulCutSbBundle` & `chip_zero_gap_live`:** `SizedBytes`-level composition theorem
+   combining the verified native checker postconditions with `0`, `1`, or arbitrary `N`
+   multiplier-cut shards into `ChipZeroGapCert spec`.
+
+**TCB boundary:** `ByteSpanNetlistSat` (`VSP1`) verifies contiguous byte-span partitioning of
+`nlBs` and structural/dead-net self-consistency against `w : ElabAigWire`; it does **not** parse
+Verilog syntax or verify cell-type/port bindings against `nlBs`. The Lean netlist elaborator
+(`Parser`, `Hier`, `ClockTrace`, `Elab`, composite sequential wrappers such as `D-MB-CDN`,
+`tieUndrivenModOutputs`, and `emitElabAigWitness`) remains in the TCB for `nlBs → w`.
 -/
 
 set_option autoImplicit false
@@ -53,7 +60,7 @@ open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 /-! ## 1. Tier-0 Chip-Description Record (`ChipZeroGapSpec`) & Certificate -/
 
 /-- Pure Tier-0 chip-description record instantiated by both main Baochip-1x (`cram_axi`) and
-BIO (`bio_bdma`) to drive the shared zero-gap composition theorem `chip_zero_gap_live`
+BIO (`bio_bdma`) to drive the shared silicon miter composition theorem `chip_zero_gap_live`
 (`<= std3`). -/
 public structure ChipZeroGapSpec where
   In            : QType
@@ -82,11 +89,13 @@ public structure ChipZeroGapSpec where
   h32           : 2 * (In.size + 1 + State.size) < 2 ^ 32
   netlistSha256 : List UInt8
 
-/-- Generic zero-gap ground silicon certificate for any `spec : ChipZeroGapSpec`:
+/-- Generic silicon miter certificate for any `spec : ChipZeroGapSpec`:
 non-vacuous conjunction of bijective register correspondence `Nonempty (BijectiveRMap ...)`,
 pin-precondition satisfiability `∃ inp, spec.pinPred inp`, `QSeqSiliconStepEquiv` on concrete
-`siliconStepOfElabWire`, SHA-256 pinning of `nlBs` to `spec.netlistSha256`, and raw-Verilog
-`ByteSpanNetlistSat` on that same `nlBs`. -/
+`siliconStepOfElabWire w`, SHA-256 pinning of `nlBs` to `spec.netlistSha256`, and byte-span /
+`ELAG` witness consistency `ByteSpanNetlistSat nlBs w v` (note: `ByteSpanNetlistSat` does not
+verify Verilog parsing/elaboration semantics of `nlBs → w`; the Lean netlist elaborator remains
+in the TCB for that step). -/
 public abbrev ChipZeroGapCert (spec : ChipZeroGapSpec)
     (nlBs vspWitBs : List UInt8)
     (w : ElabAigWire) (poMap : Array Nat) (hFlopSz : w.nFlop = spec.State.size)
@@ -206,13 +215,15 @@ def LiveMulCutSbBundle.toMulCutShardBundle (c : LiveMulCutSbBundle) : MulCutShar
         rcases List.mem_map.mp hb with ⟨sb, hsb, rfl⟩
         exact c.hArisca sb hsb prog hP }
 
-/-! ## 3. Master Generic Zero-Gap Multi-Cut Live Composition (`chip_zero_gap_live`, `<= std3`) -/
+/-! ## 3. Generic Multi-Cut Live Composition Theorem (`chip_zero_gap_live`, `<= std3`) -/
 
-/-- **Generic Zero-Gap Live Composition Theorem (`chip_zero_gap_live`, `<= std3`):**
-Composes kernel `BijectiveRMap` + ALL `8` verified native checkers with arbitrary `0..N`
-multiplier-cut shards (`cutBundles`) directly into `ChipZeroGapCert spec` (`BijectiveRMap` +
-non-vacuous `pinPred` + `QSeqSiliconStepEquiv` + SHA-256 pinning + raw-Verilog
-`ByteSpanNetlistSat`) for any `spec : ChipZeroGapSpec`. -/
+/-- **Generic Live Composition Theorem (`chip_zero_gap_live`, `<= std3`):**
+Composes kernel `BijectiveRMap`, the verified native checker postconditions, shard equivalences,
+and `0..N` multiplier-cut shards (`cutBundles`) into `ChipZeroGapCert spec` (`BijectiveRMap` +
+non-vacuous `pinPred` + `QSeqSiliconStepEquiv` on `siliconStepOfElabWire w` + SHA-256 pinning +
+`ByteSpanNetlistSat nlBs w v`) for any `spec : ChipZeroGapSpec`. Note that `ByteSpanNetlistSat`
+checks byte-span/structural witness consistency rather than Verilog syntax/cell semantics, so the
+Lean netlist elaborator remains in the TCB for `nlBs → w`. -/
 theorem chip_zero_gap_live
     (spec : ChipZeroGapSpec) (covCap : Nat)
     (rmap : Fin spec.State.size → Fin spec.State.size)

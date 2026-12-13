@@ -30,6 +30,29 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
+private theorem bv_toNat_eq_of_eq {op : BitVec 64} {k : Nat} (hk : k < 2 ^ 64 := by decide)
+    (h : op = BitVec.ofNat 64 k) : op.toNat = k := by
+  subst h; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
+
+private theorem bv_toNat_ne_of_ne {op : BitVec 64} {k : Nat}
+    (h : op ≠ BitVec.ofNat 64 k) : op.toNat ≠ k :=
+  fun e => h (by rw [← e]; simp)
+
+private theorem mem_1_8 {n : Nat} (h1 : 1 ≤ n) (h8 : n ≤ 8) :
+    n ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by simp; omega
+
+private theorem not_mem_1_8 {n : Nat} (h : ¬ n ≤ 8 ∨ ¬ 1 ≤ n) :
+    n ∉ [1, 2, 3, 4, 5, 6, 7, 8] := by simp; omega
+
+private theorem not_mem_arith {n : Nat} (h18 : n ∉ [1, 2, 3, 4, 5, 6, 7, 8]) (h17 : n ≠ 17) :
+    n ∉ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by simp_all
+
+private theorem mem_9_15 {n : Nat} (h9 : 9 ≤ n) (h15 : n ≤ 15) :
+    n ∈ [9, 10, 11, 12, 13, 14, 15, 19] := by simp; omega
+
+private theorem not_mem_9_15 {n : Nat} (h : ¬ n ≤ 15 ∨ ¬ 9 ≤ n) :
+    n ∉ [9, 10, 11, 12, 13, 14, 15] := by simp; omega
+
 /-- `Γ`-parametric WP soundness proof for `lcnf_nat_slow` against `lcnfNatSlowSpec`. -/
 public theorem lcnf_nat_slow_wp (Γ : Env)
     (hNatPow : Γ.Has "bn_nat_pow" bnNatPowSpec)
@@ -40,98 +63,64 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
   rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X ⟨st, scr, scrLimbs, objs, R, hWf, hm, hOp⟩
   dsimp only [Func.wp, lcnf_nat_slow, lcnf_nat_slow_body]
   fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17])
-  · rename_i m' hmEq hop
-    subst m'
+  · rename_i m' hmEq hop; subst m'
     simp only [hop, ↓reduceIte] at hOp
     rcases hOp with ⟨aVal, bVal, ha, hb, hOk, hPost⟩
     sym =>
       fcall hNatArith
       fstep
-      ftactic =>
-        exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
+      ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
   · fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∉ [1, 2, 3, 4, 5, 6, 7, 8])
-    · rename_i m1 hmEq hop18
-      subst m1
+    · rename_i m1 hmEq hop18; subst m1
       sym =>
         fsteps_nogrp
+        · ftactic => exact ⟨rfl, by simp [bv_toNat_eq_of_eq (h := ‹_›) (k := 17)]⟩
         · ftactic =>
-            have hop17 : op.toNat = 17 := by bv_omega
-            exact ⟨rfl, by simp [hop17]⟩
-        · ftactic =>
-            have hne17 : op.toNat ≠ 17 := by bv_omega
-            have hnotArith : op.toNat ∉ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by
-              intro hmem
-              rcases List.mem_cons.mp hmem with h | h
-              · exact hop18 (by simp [h])
-              · simp at h; simp_all
+            have hnotArith := not_mem_arith hop18 (bv_toNat_ne_of_ne (k := 17) ‹_›)
             simp only [hnotArith, ↓reduceIte] at hOp
             fjoin0 (fun (m' : Mem 64) =>
                 m' = m ∧ op.toNat ∈ [9, 10, 11, 12, 13, 14, 15, 19])
-            · rename_i m2 hmEq hopB
-              subst m2
+            · rename_i m2 hmEq hopB; subst m2
               simp only [hopB, ↓reduceIte] at hOp
               rcases hOp with ⟨aVal, ha, hOk, hPost⟩
               sym =>
                 fcall hNatBits
                 fstep
-                ftactic =>
-                  exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
             · fjoin0 (fun (m' : Mem 64) =>
                   m' = m ∧ op.toNat ∉ [9, 10, 11, 12, 13, 14, 15])
-              · rename_i m2 hmEq hnotB
-                subst m2
+              · rename_i m2 hmEq hnotB; subst m2
                 sym =>
                   fsteps_nogrp
+                  · ftactic => exact ⟨rfl, by simp [bv_toNat_eq_of_eq (h := ‹_›) (k := 19)]⟩
                   · ftactic =>
-                      have hop19 : op.toNat = 19 := by bv_omega
-                      exact ⟨rfl, by simp [hop19]⟩
-                  · ftactic =>
-                      have hop16 : op.toNat = 16 := by bv_omega
-                      simp only [hop16] at hOp
+                      simp only [bv_toNat_eq_of_eq (h := ‹_›) (k := 16)] at hOp
                       rcases hOp with ⟨aVal, bVal, ha, hb, hOk, hPost⟩
                       sym =>
                         fcall hNatPow
                         fstep
-                        ftactic =>
-                          exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
                   · ftactic =>
-                      have hop18' : op.toNat = 18 := by bv_omega
-                      simp only [hop18'] at hOp
+                      simp only [bv_toNat_eq_of_eq (h := ‹_›) (k := 18)] at hOp
                       rcases hOp with ⟨aVal, bVal, ha, hb, hOk, hPost⟩
                       sym =>
                         fcall hNatGcd
                         fstep
-                        ftactic =>
-                          exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
                   · ftactic =>
-                      have hne19 : op.toNat ≠ 19 := by bv_omega
-                      have hne16 : op.toNat ≠ 16 := by bv_omega
-                      have hne18 : op.toNat ≠ 18 := by bv_omega
-                      have : False := by simp_all
-                      contradiction
+                      have hne19 := bv_toNat_ne_of_ne (k := 19) ‹_›
+                      have hne16 := bv_toNat_ne_of_ne (k := 16) ‹_›
+                      have hne18 := bv_toNat_ne_of_ne (k := 18) ‹_›
+                      simp_all
               · sym =>
                   fsteps_nogrp
-                  · ftactic =>
-                      have h9 : 9 ≤ op.toNat := by bv_omega
-                      have h15 : op.toNat ≤ 15 := by bv_omega
-                      exact ⟨rfl, by simp; omega⟩
-                  · ftactic =>
-                      have hgt15 : ¬ op.toNat ≤ 15 := by bv_omega
-                      exact ⟨rfl, by simp; omega⟩
-                  · ftactic =>
-                      have hlt9 : ¬ 9 ≤ op.toNat := by bv_omega
-                      exact ⟨rfl, by simp; omega⟩
+                  · ftactic => exact ⟨rfl, mem_9_15 ‹_› ‹_›⟩
+                  · ftactic => exact ⟨rfl, not_mem_9_15 (Or.inl ‹_›)⟩
+                  · ftactic => exact ⟨rfl, not_mem_9_15 (Or.inr ‹_›)⟩
     · sym =>
         fsteps_nogrp
-        · ftactic =>
-            have h1 : 1 ≤ op.toNat := by bv_omega
-            have h8 : op.toNat ≤ 8 := by bv_omega
-            exact ⟨rfl, by simp; omega⟩
-        · ftactic =>
-            have hgt8 : ¬ op.toNat ≤ 8 := by bv_omega
-            exact ⟨rfl, by simp; omega⟩
-        · ftactic =>
-            have hlt1 : ¬ 1 ≤ op.toNat := by bv_omega
-            exact ⟨rfl, by simp; omega⟩
+        · ftactic => exact ⟨rfl, mem_1_8 ‹_› ‹_›⟩
+        · ftactic => exact ⟨rfl, not_mem_1_8 (Or.inl ‹_›)⟩
+        · ftactic => exact ⟨rfl, not_mem_1_8 (Or.inr ‹_›)⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

@@ -473,7 +473,7 @@ public theorem cpc_replay_one_step_wp (Γ : Env) (R : RawStepRulePred)
       (bytes in0Ptr in0 ⋆
         CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
           (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F))
-      m := sep_cast hm (by ac_rfl)
+      m := by fperm hm
   have hmSh :=
     bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) (by omega) (by omega) hmCertOnly
   have hdagTrue : RawDagFramed true in0Ptr in0 certPtr cert := by
@@ -597,12 +597,12 @@ private theorem unpack_workReady_replay
         CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws0 ⋆ F) m := by
   dsimp only
   have hm1 : (CpcWorkReady in0Ptr in0Len certPtr certLen workPtr workLen p c ⋆
-      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by fperm hm
   rcases sep_iff.mp hm1 with ⟨mW, mRest, hun, hdisj, hW, hRest⟩
   unfold CpcWorkReady at hW
   rcases hW with ⟨hfit, hle, ws0, hst, hfL, hfT, hscL, hmL, hmT, hAt⟩
   exact ⟨hfit, hle, ws0, hst, hfL, hfT, hscL, hmL, hmT,
-    sep_cast (sep_iff.mpr ⟨mW, mRest, hun, hdisj, hAt, hRest⟩) (by ac_rfl)⟩
+    (by fperm (sep_iff.mpr ⟨mW, mRest, hun, hdisj, hAt, hRest⟩))⟩
 
 private theorem tables_of_validateTables? {p : Prob} {c : Cert}
     {allSorts allSyms allNodes} (_hpWf : p.WellFramed) (hcWf : c.WellFramed)
@@ -679,9 +679,8 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ F) mL :=
     fun {ws mL} hfL hscL hmL' hmL => by
       have hmFront : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆
-          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mL := sep_cast hmL (by ac_rfl)
-      exact sep_cast (cpcWork_collapse_region htotN32 hworkFit hwlLe hfL hscL hmL' hmFront)
-        (by ac_rfl)
+          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mL := by fperm hmL
+      fperm (cpcWork_collapse_region htotN32 hworkFit hwlLe hfL hscL hmL' hmFront)
   have hinv0 : RawStepLoopInv in0Ptr in0Len certPtr certLen workPtr workLen cert
       p c allNodes 0 0 ws0 := by
     have hcd0 : ws0.state.cur_depth = 0#32 := by rw [hst0]; rfl
@@ -703,13 +702,13 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
   have hmSt0 : (bytes workPtr ws0.state.toBytes ⋆
       (Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
         ws0 [.state] ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m :=
-    sep_cast hmWs0 (by ac_rfl)
+    (by fperm hmWs0)
   let ch := certHdrAt cert
   have hmCh : (bytes certPtr ch.toBytes ⋆
       (bytes (certPtr + 64#64) (cert.drop 64) ⋆
        (bytes in0Ptr in0 ⋆
         CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws0 ⋆ F))) m :=
-    bytes_focus_certHdr hcf.1 (by omega) (sep_cast hm0 (by ac_rfl))
+    bytes_focus_certHdr hcf.1 (by omega) (by fperm hm0)
   have hst0NSteps : ws0.state.n_steps = c.header.nSteps.toBitVec := by rw [hst0]; rfl
   have hst0Cd : ws0.state.cur_depth = 0#32 := by rw [hst0]; rfl
   have hst0Cert : ws0.state.cert_ptr = certPtr := by rw [hst0]; rfl
@@ -778,7 +777,7 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
     have hmStL : (bytes workPtr ws.state.toBytes ⋆
         (Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
            ws [.state] ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mL :=
-      sep_cast hmWsL (by ac_rfl)
+      (by fperm hmWsL)
     have hstNSteps : ws.state.n_steps = c.header.nSteps.toBitVec := by rw [hstEq]; rfl
     try c0_hstraight
     refine wp_load_state_u32 112 hmStL (congrArg (_ + ·) rfl) (by decide)
@@ -834,7 +833,7 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
       have hmFactFront : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
           (Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
              ws [.fact] ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F))) mL :=
-        sep_cast hmFactL (by ac_rfl)
+        (by fperm hmFactL)
       have hlastIdxLt : c.header.nSteps.toNat - 1 < ws.fact.length := by
         rw [hfactLen]; have := hwp.2.2.2.2.1; omega
       have hsub1 : (c.header.nSteps.toBitVec - 1#32).toNat = c.header.nSteps.toNat - 1 := by
@@ -889,7 +888,7 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
       rw [hstIn0, hstCert]
       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hIsFalse
       refine ⟨p, c, in0, cert, CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F,
-        hdagTrue, ⟨rom, hsp⟩, hdc, hlastLtNodes, sep_cast hmL (by ac_rfl), ?_⟩
+        hdagTrue, ⟨rom, hsp⟩, hdc, hlastLtNodes, (by fperm hmL), ?_⟩
       c0_hfast_nogrp_nobound
       have hmRegL := collapseToReg hfactLen hscopeLen hmarkLen hmL
       cases hfls : (DagView.mk p c).isFalseNodeB (UInt32.ofBitVec lastW) with

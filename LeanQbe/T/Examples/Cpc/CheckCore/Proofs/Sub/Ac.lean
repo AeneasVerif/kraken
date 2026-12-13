@@ -304,7 +304,7 @@ public theorem cpc_ac_match_rpn_wp (Γ : Env)
   dsimp only at hwp hwlLe hm hQ
   have hmWorkFront : (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
       (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆
-      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by fperm hm
   obtain ⟨stkWs0, Rrest, hstk0Len, hmCarved, hRestore⟩ :=
     cpcWork_carve_u32_ac htotN32 hworkFit hwlLe hmWorkFront
   generalize hwl : computeWorkLayout p.header.nNodes.toNat c.header = wl
@@ -317,8 +317,8 @@ public theorem cpc_ac_match_rpn_wp (Γ : Env)
     have hm1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs' ⋆
         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m' := by framecalc using hm'
-    exact hQ 0#64 m' (Or.inl rfl) (sep_cast (hRestore stkWs' m' (hlen'.trans hstk0Len) hm1)
-      (by ac_rfl)) (fun h => absurd h (by decide))
+    exact hQ 0#64 m' (Or.inl rfl) (by fperm (hRestore stkWs' m' (hlen'.trans hstk0Len) hm1))
+      (fun h => absurd h (by decide))
   have hmSt : (bytes workPtr ws.state.toBytes ⋆
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs0 ⋆ Rrest ⋆
        bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by framecalc using hmCarved
@@ -390,7 +390,7 @@ public theorem cpc_ac_match_rpn_wp (Γ : Env)
           bytes workPtr ws.state.toBytes ⋆ Rrest ⋆
           (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) ml := by framecalc using hml
       exact hQ 1#64 ml (Or.inr rfl)
-        (sep_cast (hRestore stkWs ml (hstkLen.trans hstk0Len) hml1) (by ac_rfl))
+        (by fperm (hRestore stkWs ml (hstkLen.trans hstk0Len) hml1))
         (fun _ => acRpnMatchesDag_of_sem_zero hnPos hsem)
     · exact hret0 stkWs ml hstkLen hml
     · exact hret0 stkWs ml hstkLen hml
@@ -763,9 +763,9 @@ private theorem ac_mem_pack {in0Ptr certPtr workPtr apPtr : BitVec 64}
   have h1 : (bytes workPtr ws.state.toBytes ⋆
       ((region scrBase swLen ⋆ region pTail (remScr - swLen)) ⋆
         (bytes apPtr apBytes ⋆ RcertRest) ⋆ Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF :=
-    sep_cast hreg (by ac_rfl)
+    (by fperm hreg)
   dsimp only [pTail, RcertRest] at h1; rw [← hspSw, ← hcertSlice] at h1
-  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; ac_rfl)
+  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; sep_perm)
 
 private theorem ac_concl_eq_props {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
@@ -1358,10 +1358,10 @@ public theorem cpc_check_sub_ac_wp (Γ : Env) (hAgree : AgreesSharedSubs Γ)
   have hconclNatEq : sh.concl.toNat = s.header.concl.toNat := by rw [hconclW, UInt32.toNat_ofBitVec]
   let ch := certHdrAt cert; obtain ⟨Rst0, hmSt0⟩ := cpcWork_focus_state hm
   have hmCert0 : (bytes certPtr cert ⋆
-      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmBufs0 : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (CpcWork.At workPtr wl remScr ws ⋆ F)) m := by
-    unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
+    unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert0
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert0
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl

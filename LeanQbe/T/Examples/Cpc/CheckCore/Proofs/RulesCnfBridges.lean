@@ -135,7 +135,7 @@ public theorem pureDag_unwrapNot_holds (hctx : PureDagEvalCtx d tm ev holds)
       exact pureDag_holds_not hctx hr ((arityCode_beq_iff _ _).mp hcond.1) hcond.2
     · simp [hcond] at hu
 
-public theorem pureDag_matchNot_holds (hctx : PureDagEvalCtx d tm ev holds)
+private theorem pureDag_matchNot_holds (hctx : PureDagEvalCtx d tm ev holds)
     {i : Nat} {a : UInt32} (hm : dagMatchNotB d i a = true) :
     holds i ↔ ¬ holds a.toNat := by
   unfold dagMatchNotB at hm
@@ -955,7 +955,7 @@ private theorem pureDag_tseitinNary_sound (hctx : PureDagEvalCtx d tm ev holds)
                          exact hlk,
                       hmk ▸ hpkH⟩
 
-public theorem pureDag_rawTseitinStepOk_sound
+private theorem pureDag_rawTseitinStepOk_sound
     {p : Prob} {c : Cert} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
     (hctx : PureDagEvalCtx ⟨p, c⟩ tm ev holds)

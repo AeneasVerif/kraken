@@ -147,6 +147,14 @@ private def progExplicitTrap : FlatMod0 :=
           numRegs := 6
           code := [mkTrap] } ] }
 
+private def progInfiniteLoop : FlatMod0 :=
+  { outLen := 0
+    maxDepth := 1
+    fns :=
+      [ { numArgs := 6
+          numRegs := 6
+          code := [mkJmp 0] } ] }
+
 /-! ## 3. Direct Computable x86-64 `stepB` Execution & Image Verification (`#eval`) -/
 
 meta def writeMemBytes (dmem : Mem 64) (base : BitVec 64) (bs : List UInt8) : Mem 64 :=
@@ -187,6 +195,7 @@ checking XED decoding + `dirClean` (`opClean`) over every byte of `img.text` and
 AMD64 `RSP` and `RBX`/`RBP`/`R12..R15` preservation with canary values, returning
 `(status, rc, outBuf)`. -/
 meta def execJitStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
+    (fuel : Nat := 2000) (dirtyFill : UInt8 := 0xAA)
     (maxSteps : Nat := 10000) : Except String (Nat × Nat × Nat) := do
   let m := sfiWrap p
   let img ← jitCompileMod p
@@ -206,7 +215,8 @@ meta def execJitStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
   let dmem1 := writeMemBytes dmem0 (sp0 - BitVec.ofNat 64 stkBound) (List.replicate stkBound 0)
   let dmem2 := writeMemBytes dmem1 sp0 (Int.toBytes 8 ra.toBitVec.toInt)
   let dmem3 := writeMemBytes dmem2 inPtr inBs
-  let dmem4 := writeMemBytes dmem3 arenaBase (List.replicate arenaLen 0)
+  -- Pre-fill arena with non-zero canary bytes (Wave 1 P0-6 dirty-arena tail-zeroing test)
+  let dmem4 := writeMemBytes dmem3 arenaBase (List.replicate arenaLen dirtyFill)
   let dmem5 := writeMemBytes dmem4 frameBase (List.replicate frameBytes 0)
   let regs0 : Reg64s :=
     { rdi := UInt64.ofBitVec inPtr
@@ -214,7 +224,7 @@ meta def execJitStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
       rdx := UInt64.ofBitVec arenaBase
       rcx := UInt64.ofNat arenaLen
       r8 := UInt64.ofBitVec frameBase
-      r9 := UInt64.ofNat m.outLen
+      r9 := UInt64.ofNat fuel
       rbx := 0x1111111111111111
       rbp := 0x2222222222222222
       r12 := 0x1212121212121212
@@ -289,6 +299,17 @@ meta def execJitStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
     | .ok (st, rc, _) =>
       if st != 1 || rc != 0 then
         throwError "{name} expected trap (status=1, rc=0), got (status={st}, rc={rc})"
+  -- 5. Wave 1 P0-2 runtime fuel metering: out-of-fuel returns status = 2, rc = 0 cleanly!
+  match execJitStepB progInfiniteLoop [] 0 (fuel := 10) with
+  | .error e => throwError "execJitStepB progInfiniteLoop failed: {e}"
+  | .ok (st, rc, _) =>
+    if st != 2 || rc != 0 then
+      throwError "progInfiniteLoop expected OOF (status=2, rc=0), got (status={st}, rc={rc})"
+  match execJitStepB progCopyXor sampleInBs 8 (fuel := 3) with
+  | .error e => throwError "execJitStepB progCopyXor low-fuel failed: {e}"
+  | .ok (st, rc, _) =>
+    if st != 2 || rc != 0 then
+      throwError "progCopyXor(fuel=3) expected OOF (status=2, rc=0), got (status={st}, rc={rc})"
 
 /-! ## 4. Formal Kernel Instantiations & `#assert_std3` Axiom Guards -/
 
@@ -312,11 +333,13 @@ private theorem test_all30_runSafe :
 
 private theorem test_copyXor_dom :
     JitX64Dom (encodeMod0 progCopyXor) sampleInBuf 8 :=
-  ⟨progCopyXor, rfl, by decide⟩
+  ⟨progCopyXor, rfl, show totalX64Bytes (sfiWrap progCopyXor) < jitMaxBytes by decide,
+    2 ^ 6, by decide, by rw [test_copyXor_runSafe]; rfl⟩
 
 private theorem test_all30_dom :
     JitX64Dom (encodeMod0 progAll30Ops) all30InBuf 16 :=
-  ⟨progAll30Ops, rfl, by decide⟩
+  ⟨progAll30Ops, rfl, show totalX64Bytes (sfiWrap progAll30Ops) < jitMaxBytes by decide,
+    2 ^ 6, by decide, by rw [test_all30_runSafe]; rfl⟩
 
 private theorem test_copyXor_compile_ok :
     ∃ img, jitCompileLqb0 (encodeMod0 progCopyXor) = .ok img :=
@@ -329,14 +352,14 @@ private theorem test_all30_compile_ok :
 private theorem test_copyXor_spec {img : CodeImage}
     (hcomp : jitCompileMod progCopyXor = .ok img) :
     img.Spec byteSem (jitFuelDom progCopyXor 4 8 (2 ^ 7)) jitEntrySym
-      (jitAbi 4 (sfiWrap progCopyXor).outLen 8 (sfiWrap progCopyXor).maxDepth)
+      (jitAbi 4 (sfiWrap progCopyXor).outLen 8 (sfiWrap progCopyXor).maxDepth (2 ^ 7))
       (jitFuelPost progCopyXor 8 (2 ^ 7)) :=
   jitCompileMod_spec_fuel progCopyXor 4 8 (2 ^ 7) hcomp
 
 private theorem test_all30_spec {img : CodeImage}
     (hcomp : jitCompileMod progAll30Ops = .ok img) :
     img.Spec byteSem (jitFuelDom progAll30Ops 8 16 (2 ^ 8)) jitEntrySym
-      (jitAbi 8 (sfiWrap progAll30Ops).outLen 16 (sfiWrap progAll30Ops).maxDepth)
+      (jitAbi 8 (sfiWrap progAll30Ops).outLen 16 (sfiWrap progAll30Ops).maxDepth (2 ^ 8))
       (jitFuelPost progAll30Ops 16 (2 ^ 8)) :=
   jitCompileMod_spec_fuel progAll30Ops 8 16 (2 ^ 8) hcomp
 
@@ -361,7 +384,8 @@ private theorem test_all30_interp_eq_evalFuelFree
 private theorem test_oobLoad_returns_traps {img : CodeImage} {obs : NativeObs}
     (hcomp : jitCompileMod progOobLoad = .ok img)
     (hret : img.Returns byteSem jitEntrySym
-      (jitAbi 2 (sfiWrap progOobLoad).outLen 0 (sfiWrap progOobLoad).maxDepth) #[[1, 2]] obs) :
+      (jitAbi 2 (sfiWrap progOobLoad).outLen 0 (sfiWrap progOobLoad).maxDepth 32)
+      #[[1, 2]] obs) :
     decodeU64LE obs.outs[1]! = 1 ∧ obs.rc = 0#64 := by
   have hdom : jitFuelDom progOobLoad 2 0 32 #[[1, 2]] = true := by decide
   have hrel := jitCompileMod_returns_sound (inBs := [1, 2]) (scrLen := 0) (fuel := 32)
@@ -374,7 +398,7 @@ private theorem test_oobLoad_returns_traps {img : CodeImage} {obs : NativeObs}
 private theorem test_wraparound_returns_traps {img : CodeImage} {obs : NativeObs}
     (hcomp : jitCompileMod progWraparoundStore = .ok img)
     (hret : img.Returns byteSem jitEntrySym
-      (jitAbi 2 (sfiWrap progWraparoundStore).outLen 8 (sfiWrap progWraparoundStore).maxDepth)
+      (jitAbi 2 (sfiWrap progWraparoundStore).outLen 8 (sfiWrap progWraparoundStore).maxDepth 32)
       #[[1, 2]] obs) :
     decodeU64LE obs.outs[1]! = 1 ∧ obs.rc = 0#64 := by
   have hdom : jitFuelDom progWraparoundStore 2 8 32 #[[1, 2]] = true := by decide
@@ -388,7 +412,8 @@ private theorem test_wraparound_returns_traps {img : CodeImage} {obs : NativeObs
 private theorem test_infRec_returns_traps {img : CodeImage} {obs : NativeObs}
     (hcomp : jitCompileMod progInfiniteRec = .ok img)
     (hret : img.Returns byteSem jitEntrySym
-      (jitAbi 0 (sfiWrap progInfiniteRec).outLen 0 (sfiWrap progInfiniteRec).maxDepth) #[[]] obs) :
+      (jitAbi 0 (sfiWrap progInfiniteRec).outLen 0 (sfiWrap progInfiniteRec).maxDepth 64)
+      #[[]] obs) :
     decodeU64LE obs.outs[1]! = 1 ∧ obs.rc = 0#64 := by
   have hdom : jitFuelDom progInfiniteRec 0 0 64 #[[]] = true := by decide
   have hrel := jitCompileMod_returns_sound (inBs := []) (scrLen := 0) (fuel := 64)
@@ -401,7 +426,7 @@ private theorem test_infRec_returns_traps {img : CodeImage} {obs : NativeObs}
 private theorem test_malformed_returns_traps {img : CodeImage} {obs : NativeObs}
     (hcomp : jitCompileMod progMalformed = .ok img)
     (hret : img.Returns byteSem jitEntrySym
-      (jitAbi 0 (sfiWrap progMalformed).outLen 0 (sfiWrap progMalformed).maxDepth) #[[]] obs) :
+      (jitAbi 0 (sfiWrap progMalformed).outLen 0 (sfiWrap progMalformed).maxDepth 8) #[[]] obs) :
     decodeU64LE obs.outs[1]! = 1 ∧ obs.rc = 0#64 := by
   have hdom : jitFuelDom progMalformed 0 0 8 #[[]] = true := by decide
   have hrel := jitCompileMod_returns_sound (inBs := []) (scrLen := 0) (fuel := 8)
@@ -411,31 +436,56 @@ private theorem test_malformed_returns_traps {img : CodeImage} {obs : NativeObs}
   rw [hst] at hm
   exact hm
 
+private theorem test_infLoop_returns_oof {img : CodeImage} {obs : NativeObs}
+    (hcomp : jitCompileMod progInfiniteLoop = .ok img)
+    (hret : img.Returns byteSem jitEntrySym
+      (jitAbi 0 (sfiWrap progInfiniteLoop).outLen 0 (sfiWrap progInfiniteLoop).maxDepth 10)
+      #[[]] obs) :
+    decodeU64LE obs.outs[1]! = 2 ∧ obs.rc = 0#64 := by
+  have hdom : jitFuelDom progInfiniteLoop 0 0 10 #[[]] = true := by decide
+  have hrel := jitCompileMod_returns_sound (inBs := []) (scrLen := 0) (fuel := 10)
+    hcomp hdom hret
+  have hst : runSafeMod0 (sfiWrap progInfiniteLoop) (encodeBytesU8 []) 0 10 = .outOfFuel := rfl
+  have hm := hrel.2.2.2
+  rw [hst] at hm
+  exact hm
+
+private theorem test_copyXor_reflect {img : CodeImage} {obs : NativeObs} {out : Nat × Nat}
+    (hcomp : jitCompileLqb0 (encodeMod0 progCopyXor) = .ok img)
+    (hret : img.Returns byteSem jitEntrySym
+      (jitAbi 4 (sfiWrap progCopyXor).outLen 8 (sfiWrap progCopyXor).maxDepth 128)
+      #[sampleInBs] obs)
+    (hok : decodeJitOk 4 (sfiWrap progCopyXor).outLen obs = some out) :
+    CallSpec (encodeMod0 progCopyXor) (encodeBytesU8 sampleInBs) 8 (Eq out) := by
+  have hdom : jitFuelDom progCopyXor 4 8 128 #[sampleInBs] = true := by decide
+  exact (jitCompileMod_returns_ok_reflect rfl hcomp hdom hret hok).2.2.1
+
 private theorem test_jitX64Cert : JitX64Cert := jitX64Cert
 
-#assert_std3 test_copyXor_runSafe
-#assert_std3 test_all30_runSafe
-#assert_std3 test_copyXor_dom
-#assert_std3 test_all30_dom
-#assert_std3 test_copyXor_compile_ok
-#assert_std3 test_all30_compile_ok
-#assert_std3 test_copyXor_spec
-#assert_std3 test_all30_spec
-#assert_std3 test_copyXor_interp_eq_evalFuelFree
-#assert_std3 test_all30_interp_eq_evalFuelFree
-#assert_std3 test_oobLoad_returns_traps
-#assert_std3 test_wraparound_returns_traps
-#assert_std3 test_infRec_returns_traps
-#assert_std3 test_malformed_returns_traps
-#assert_std3 test_jitX64Cert
-#assert_std3 jitCompileMod_ok
-#assert_std3 jitCompileMod_codeOk
-#assert_std3 jitCompileMod_spec_fuel
-#assert_std3 jitCompileMod_returns_sound
-#assert_std3 jitCompileMod_exists_returns
-#assert_std3 jitCompileMod_returns_ok_eq_evalFuelFree
-#assert_std3 jitX64Interp
-#assert_std3 jitX64Interp_eq_evalFuelFree
-#assert_std3 jitX64Cert
+private theorem lkM2JitX64Test_std3_bundle : True := by
+  let _ := @test_copyXor_runSafe
+  let _ := @test_all30_runSafe
+  let _ := @test_copyXor_dom
+  let _ := @test_all30_dom
+  let _ := @test_copyXor_compile_ok
+  let _ := @test_all30_compile_ok
+  let _ := @test_copyXor_spec
+  let _ := @test_all30_spec
+  let _ := @test_copyXor_interp_eq_evalFuelFree
+  let _ := @test_all30_interp_eq_evalFuelFree
+  let _ := @test_oobLoad_returns_traps
+  let _ := @test_wraparound_returns_traps
+  let _ := @test_infRec_returns_traps
+  let _ := @test_malformed_returns_traps
+  let _ := @test_infLoop_returns_oof
+  let _ := @test_copyXor_reflect
+  let _ := @test_jitX64Cert
+  let _ := @jitX64Backend
+  let _ := @jitX64FuelInterp
+  let _ := @jitX64Interp
+  let _ := @jitX64Cert
+  trivial
+
+#assert_std3 lkM2JitX64Test_std3_bundle
 
 end LeanQbeTest.T.LkM2JitX64Test

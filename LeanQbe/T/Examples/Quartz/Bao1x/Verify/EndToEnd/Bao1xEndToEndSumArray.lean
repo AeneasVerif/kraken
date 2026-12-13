@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Rv32.Examples.CompiledBytesLiteral
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xConcreteWitness
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEndCore
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEndAddMul
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xSumArrayDatapath
 import LeanQbe.T.Rv32.Examples.SumArray32Spec
 import LeanQbe.T.Rv32.Examples.CompiledBytes
@@ -50,10 +52,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 @[expose] public section
 
 /-- RISC-V ILP32 callee-saved register indices `s0..s11` (`x8`, `x9`, `x18`–`x27`). -/
-def bao1xCalleeSavedRegs : List (Fin 32) :=
-  [⟨8, by decide⟩, ⟨9, by decide⟩, ⟨18, by decide⟩, ⟨19, by decide⟩,
-   ⟨20, by decide⟩, ⟨21, by decide⟩, ⟨22, by decide⟩, ⟨23, by decide⟩,
-   ⟨24, by decide⟩, ⟨25, by decide⟩, ⟨26, by decide⟩, ⟨27, by decide⟩]
+abbrev bao1xCalleeSavedRegs : List (Fin 32) := calleeSavedRegs
 
 end
 
@@ -930,263 +929,6 @@ section PrivateSumArrayHelpers
 open Kraken.RISCV
 open Std Std.ExtHashMap
 
-private def regFileOfBao1xSa (r : Fin 32 → BitVec 32) : RegFile 32 where
-  X1  := r 1;  X2  := r 2;  X3  := r 3;  X4  := r 4;  X5  := r 5;  X6  := r 6;  X7  := r 7
-  X8  := r 8;  X9  := r 9;  X10 := r 10; X11 := r 11; X12 := r 12; X13 := r 13; X14 := r 14
-  X15 := r 15; X16 := r 16; X17 := r 17; X18 := r 18; X19 := r 19; X20 := r 20; X21 := r 21
-  X22 := r 22; X23 := r 23; X24 := r 24; X25 := r 25; X26 := r 26; X27 := r 27; X28 := r 28
-  X29 := r 29; X30 := r 30; X31 := r 31
-
-private theorem regsAgree32_of_regFileOfBao1xSa {regs : Fin 32 → BitVec 32}
-    (hx0 : regs ⟨0, by decide⟩ = 0#32) :
-    regsAgree32 regs (regFileOfBao1xSa regs) := by
-  intro r; cases r
-  · exact hx0.symm
-  all_goals rfl
-
-private def physMemReadBytesSa (mem : PhysMem) (base : BitVec 32) (n : Nat) : List UInt8 :=
-  (List.range n).map fun i => UInt8.ofBitVec (mem (base + BitVec.ofNat 32 i))
-
-private theorem physMemReadBytesSa_length (mem : PhysMem) (base : BitVec 32) (n : Nat) :
-    (physMemReadBytesSa mem base n).length = n := by
-  simp [physMemReadBytesSa]
-
-private theorem physMemReadBytesSa_At_eq (mem : PhysMem) (base : BitVec 32) (n : Nat)
-    (hn : n ≤ 2 ^ 32) (a : BitVec 32) (b : UInt8)
-    (h : ((physMemReadBytesSa mem base n).At base)[a]? = some b) :
-    mem a = b.toBitVec := by
-  have hlen : (physMemReadBytesSa mem base n).length ≤ 2 ^ 32 := by
-    rw [physMemReadBytesSa_length]; exact hn
-  rw [get?_At _ base a hlen] at h
-  by_cases hlt : (a - base).toNat < n
-  · have hlt' : (a - base).toNat < (physMemReadBytesSa mem base n).length := by
-      rw [physMemReadBytesSa_length]; exact hlt
-    rw [List.getElem?_eq_getElem hlt', Option.some.injEq] at h
-    subst h
-    simp only [physMemReadBytesSa, List.getElem_map, List.getElem_range, UInt8.toBitVec_ofBitVec]
-    have hself : BitVec.ofNat 32 (a - base).toNat = a - base :=
-      BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a - base).isLt])
-    rw [hself, BitVec.add_comm, BitVec.sub_add_cancel]
-  · have hge : (physMemReadBytesSa mem base n).length ≤ (a - base).toNat := by
-      rw [physMemReadBytesSa_length]; omega
-    rw [List.getElem?_eq_none hge] at h
-    cases h
-
-private theorem memEmb_inj_left_sa {m32 m32' : _root_.Mem 32} {m64 : _root_.Mem 64}
-    (h1 : LeanQbe.T.Rv32.MemEmb m32 m64) (h2 : LeanQbe.T.Rv32.MemEmb m32' m64) : m32 = m32' := by
-  apply ExtHashMap.ext_getElem?
-  intro a
-  have hlt : (a.zeroExtend 64).toNat < 2 ^ 32 := by
-    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
-    have ha : a.toNat < 2 ^ 32 := a.isLt
-    rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64)]; exact ha
-  have hsw : (a.zeroExtend 64).setWidth 32 = a := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
-    have ha : a.toNat < 2 ^ 32 := a.isLt
-    rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64), Nat.mod_eq_of_lt ha]
-  have e1 := LeanQbe.T.Rv32.memEmb_get?_lt h1 hlt
-  have e2 := LeanQbe.T.Rv32.memEmb_get?_lt h2 hlt
-  rw [hsw] at e1 e2
-  exact e1.symm.trans e2
-
-private theorem memEmb_At_sa (a : BitVec 32) (bs : List UInt8)
-    (hbound : a.toNat + bs.length ≤ 2 ^ 32) :
-    LeanQbe.T.Rv32.MemEmb (bs.At a) (bs.At (a.zeroExtend 64)) := by
-  have ha64 : (a.zeroExtend 64).toNat = a.toNat := by
-    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
-    exact Nat.mod_eq_of_lt (by have := a.isLt; omega)
-  have hlen32 : bs.length ≤ 2 ^ 32 := by omega
-  have hlen64 : bs.length ≤ 2 ^ 64 := by omega
-  intro k
-  by_cases hk : k.toNat < 2 ^ 32
-  · simp only [hk, ↓reduceIte]
-    rw [get?_At bs (a.zeroExtend 64) k hlen64, get?_At bs a (k.setWidth 32) hlen32]
-    have hk32 : (k.setWidth 32).toNat = k.toNat := by
-      simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hk]
-    by_cases hak : a.toNat ≤ k.toNat
-    · have h64 : (k - a.zeroExtend 64).toNat = k.toNat - a.toNat := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [ha64]; exact hak)), ha64]
-      have h32 : (k.setWidth 32 - a).toNat = k.toNat - a.toNat := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hk32]; exact hak)), hk32]
-      rw [h64, h32]
-    · have h64 : bs.length ≤ (k - a.zeroExtend 64).toNat := by
-        rw [BitVec.toNat_sub, ha64]; omega
-      have h32 : bs.length ≤ (k.setWidth 32 - a).toNat := by
-        rw [BitVec.toNat_sub, hk32]; omega
-      rw [List.getElem?_eq_none h64, List.getElem?_eq_none h32]
-  · simp only [hk, ↓reduceIte]
-    apply ExtHashMap.getElem?_eq_none
-    intro hm
-    rw [mem_At_iff] at hm
-    rcases hm with ⟨i, hi, rfl⟩
-    have hadd : (a.zeroExtend 64 + BitVec.ofNat 64 i).toNat = a.toNat + i := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, ha64,
-        Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : a.toNat + i < 2 ^ 64)]
-    omega
-
-private theorem disjoint_At_of_ranges_sa {a b : BitVec 32} {bs1 bs2 : List UInt8}
-    (ha : a.toNat + bs1.length ≤ 2 ^ 32) (hb : b.toNat + bs2.length ≤ 2 ^ 32)
-    (hdisj : a.toNat + bs1.length ≤ b.toNat ∨ b.toNat + bs2.length ≤ a.toNat) :
-    (bs1.At a).inter (bs2.At b) = ∅ := by
-  rw [ExtHashMap.eq_empty_iff_forall_not_mem]
-  intro k hk
-  rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, mem_At_iff, mem_At_iff] at hk
-  rcases hk with ⟨⟨i, hi, rfl⟩, ⟨j, hj, heq⟩⟩
-  have hn := congrArg BitVec.toNat heq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hn
-  omega
-
-private theorem toBytes4_eq_extract_sa (v : BitVec 32) :
-    Int.toBytes 4 v.toInt =
-      [ UInt8.ofBitVec (v.extractLsb' 0 8), UInt8.ofBitVec (v.extractLsb' 8 8),
-        UInt8.ofBitVec (v.extractLsb' 16 8), UInt8.ofBitVec (v.extractLsb' 24 8) ] := by
-  let b0 : UInt8 := UInt8.ofBitVec (v.extractLsb' 0 8)
-  let b1 : UInt8 := UInt8.ofBitVec (v.extractLsb' 8 8)
-  let b2 : UInt8 := UInt8.ofBitVec (v.extractLsb' 16 8)
-  let b3 : UInt8 := UInt8.ofBitVec (v.extractLsb' 24 8)
-  have hof : UInt32.ofBytes [b0, b1, b2, b3] = UInt32.ofBitVec v := by
-    apply congrArg UInt32.ofBitVec; apply BitVec.eq_of_toNat_eq
-    have hb0 : b0.toNat = v.toNat % 256 := by simp [b0, UInt8.toNat, BitVec.extractLsb'_toNat]
-    have hb1 : b1.toNat = (v.toNat / 256) % 256 := by
-      simp [b1, UInt8.toNat, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-    have hb2 : b2.toNat = (v.toNat / 65536) % 256 := by
-      simp [b2, UInt8.toNat, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-    have hb3 : b3.toNat = (v.toNat / 16777216) % 256 := by
-      simp [b3, UInt8.toNat, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-    have hvlt : v.toNat < 2 ^ 32 := v.isLt
-    have hsum : Int.ofBytes [b0, b1, b2, b3] = (v.toNat : Int) := by
-      simp only [Int.ofBytes, List.foldr, Int.zero_mul, Int.zero_add, hb0, hb1, hb2, hb3]; omega
-    rw [hsum, BitVec.toNat_ofInt]
-    have hmod : (v.toNat : Int) % ((2 ^ 32 : Nat) : Int) = (v.toNat : Int) :=
-      Int.emod_eq_of_lt (by omega) (by omega)
-    rw [hmod, Int.toNat_natCast]
-  have htb := UInt32.toBytes_ofBytes [b0, b1, b2, b3] (by simp)
-  rw [hof] at htb
-  simpa [UInt32.toBytes, List.take] using htb
-
-private theorem readWord32_eq_iff_bytes_sa (mem : PhysMem) (addr v : BitVec 32) :
-    mem.readWord32 addr = v ↔
-      mem addr = v.extractLsb' 0 8 ∧ mem (addr + 1#32) = v.extractLsb' 8 8 ∧
-      mem (addr + 2#32) = v.extractLsb' 16 8 ∧ mem (addr + 3#32) = v.extractLsb' 24 8 := by
-  constructor
-  · rintro rfl
-    refine ⟨?_, ?_, ?_, ?_⟩ <;>
-      (apply BitVec.eq_of_getLsbD_eq; intro i hi;
-       simp only [PhysMem.readWord32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; grind)
-  · rintro ⟨h0, h1, h2, h3⟩
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [PhysMem.readWord32, h0, h1, h2, h3, BitVec.getLsbD_append,
-      BitVec.getLsbD_extractLsb']; grind
-
-private theorem physMemHasWords32_iff_bytesOf (mem : PhysMem) :
-    ∀ (xs : List (BitVec 32)) (base : BitVec 32),
-      base.toNat + 4 * xs.length < 2 ^ 32 →
-      (PhysMemHasWords32 mem base xs ↔
-        ∀ (a : BitVec 32) (b : UInt8),
-          ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At base)[a]? = some b →
-            mem a = b.toBitVec)
-  | [], base, _ => by
-    constructor
-    · intro _ a b hab
-      have hnot : a ∉ ([] : List UInt8).At base := by
-        rw [mem_At_iff]; rintro ⟨_, hi, _⟩; cases hi
-      change (([] : List UInt8).At base)[a]? = some b at hab
-      rw [ExtHashMap.getElem?_eq_none hnot] at hab; cases hab
-    · intro _ i hi; cases hi
-  | x :: xs, base, hbound => by
-    have hbytes : LeanQbe.T.bytesOf (t := LeanQbe.T.i32) (x :: xs) =
-        Int.toBytes 4 x.toInt ++ LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs := rfl
-    have hlen1 : (Int.toBytes 4 x.toInt).length = 4 := by simp [toBytes4_eq_extract_sa]
-    have hlen2 : (LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).length = 4 * xs.length := by
-      have hb : LeanQbe.T.i32.bytes = 4 := rfl
-      simpa [hb] using LeanQbe.T.bytesOf_length (t := LeanQbe.T.i32) xs
-    have hAt : (LeanQbe.T.bytesOf (t := LeanQbe.T.i32) (x :: xs)).At base =
-        ((Int.toBytes 4 x.toInt).At base).union
-          ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (base + 4#32)) := by
-      rw [hbytes, List.At_append _ _ _ (by rw [hlen1, hlen2]; simp at hbound; omega), hlen1]
-    have hbase4 : (base + 4#32).toNat + 4 * xs.length < 2 ^ 32 := by
-      simp only [List.length_cons] at hbound
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    have ih := physMemHasWords32_iff_bytesOf mem xs (base + 4#32) hbase4
-    have hReadHead : mem.readWord32 base = x ↔
-        ∀ (a : BitVec 32) (b : UInt8), ((Int.toBytes 4 x.toInt).At base)[a]? = some b →
-          mem a = b.toBitVec := by
-      rw [readWord32_eq_iff_bytes_sa, toBytes4_eq_extract_sa]
-      let bs : List UInt8 :=
-        [UInt8.ofBitVec (x.extractLsb' 0 8), UInt8.ofBitVec (x.extractLsb' 8 8),
-         UInt8.ofBitVec (x.extractLsb' 16 8), UInt8.ofBitVec (x.extractLsb' 24 8)]
-      constructor
-      · rintro ⟨h0, h1, h2, h3⟩ a b hab
-        rw [get?_At bs base a (by simp [bs])] at hab
-        have hself : BitVec.ofNat 32 (a - base).toNat = a - base :=
-          BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a - base).isLt])
-        have haEq : base + BitVec.ofNat 32 (a - base).toNat = a := by
-          rw [hself, BitVec.add_comm, BitVec.sub_add_cancel]
-        rcases hcase : (a - base).toNat with _ | _ | _ | _ | k
-        · rw [hcase] at hab haEq; simp [bs] at hab; subst hab; simpa [← haEq] using h0
-        · rw [hcase] at hab haEq; simp [bs] at hab; subst hab; simpa [← haEq] using h1
-        · rw [hcase] at hab haEq; simp [bs] at hab; subst hab; simpa [← haEq] using h2
-        · rw [hcase] at hab haEq; simp [bs] at hab; subst hab; simpa [← haEq] using h3
-        · rw [hcase] at hab; simp [bs] at hab
-      · intro h
-        have hget : ∀ (j : Nat) (hj : j < 4),
-            mem (base + BitVec.ofNat 32 j) = (bs[j]'(by simpa [bs] using hj)).toBitVec := by
-          intro j hj; apply h
-          have hg := get?_At_idx bs base j (by omega) (by simp [bs])
-          rw [ExtHashMap.get?_eq_getElem?] at hg
-          rw [hg, List.getElem?_eq_getElem (by simpa [bs] using hj)]
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · simpa [bs, BitVec.add_zero] using hget 0 (by decide)
-        · simpa [bs] using hget 1 (by decide)
-        · simpa [bs] using hget 2 (by decide)
-        · simpa [bs] using hget 3 (by decide)
-    have hConsIff : PhysMemHasWords32 mem base (x :: xs) ↔
-        mem.readWord32 base = x ∧ PhysMemHasWords32 mem (base + 4#32) xs := by
-      constructor
-      · intro h; refine ⟨by simpa [BitVec.add_zero] using h 0 (Nat.zero_lt_succ _), fun i hi => ?_⟩
-        have hEq : base + 4#32 + BitVec.ofNat 32 (4 * i) =
-            base + BitVec.ofNat 32 (4 * (i + 1)) := by
-          rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-        rw [hEq]; exact h (i + 1) (Nat.succ_lt_succ hi)
-      · rintro ⟨h0, htl⟩ i hi
-        cases i with
-        | zero => simpa [BitVec.add_zero] using h0
-        | succ k =>
-          have hEq : base + BitVec.ofNat 32 (4 * (k + 1)) =
-              base + 4#32 + BitVec.ofNat 32 (4 * k) := by
-            rw [BitVec.add_assoc]; congr 1
-            apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-          rw [hEq]; exact htl k (Nat.lt_of_succ_lt_succ hi)
-    rw [hConsIff, hReadHead, ih, hAt]
-    constructor
-    · rintro ⟨h1, h2⟩ a b hab
-      rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union] at hab
-      cases hr : ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (base + 4#32))[a]? with
-      | some b2 => rw [hr, Option.some_or, Option.some.injEq] at hab; subst hab; exact h2 a b2 hr
-      | none => rw [hr, Option.none_or] at hab; exact h1 a b hab
-    · intro hAll
-      have hDisj : ((Int.toBytes 4 x.toInt).At base).inter
-          ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (base + 4#32)) = ∅ :=
-        disjoint_At_of_ranges_sa (by rw [hlen1]; simp at hbound; omega)
-          (by rw [hlen2]; omega)
-          (Or.inl (by
-            rw [hlen1, BitVec.toNat_add, BitVec.toNat_ofNat]
-            simp only [List.length_cons] at hbound; omega))
-      refine ⟨fun a b hab => hAll a b ?_, fun a b hab => hAll a b ?_⟩
-      · rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union]
-        have hNot : a ∉ (LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (base + 4#32) := by
-          intro hm
-          have hIn : a ∈ ((Int.toBytes 4 x.toInt).At base).inter
-              ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (base + 4#32)) := by
-            rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff]
-            exact ⟨ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hab]), hm⟩
-          rw [hDisj] at hIn; exact absurd hIn (by simp)
-        rw [ExtHashMap.getElem?_eq_none hNot, Option.none_or]; exact hab
-      · rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union, hab, Option.some_or]
-
 private abbrev sumArray32KrakenPost (arrPtr : BitVec 32) (xs : List (BitVec 32))
     (kregs0 : RegFile 32) (st : MachineState 32) : Prop :=
   let arrBs := LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs
@@ -1225,21 +967,21 @@ private theorem sumArray32_kraken_setup
       KrakenDmemInM2 ks0 ∧
       Eventually (byteStep1 .rv32im sumArray32Bytes baseAddr)
         (fun st => st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧
-          sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0) st) ks0 := by
+          sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0) st) ks0 := by
   let arrBs : List UInt8 := LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs
   let m32 : _root_.Mem 32 := arrBs.At arrPtr
   let m64 : _root_.Mem 64 := arrBs.At (arrPtr.zeroExtend 64)
   let stackBase : BitVec 32 := sp0 - BitVec.ofNat 32 sumArray32StackBound
-  let stackBs : List UInt8 := physMemReadBytesSa mem0 stackBase sumArray32StackBound
+  let stackBs : List UInt8 := physMemReadBytes mem0 stackBase sumArray32StackBound
   let stackMem : _root_.Mem 32 := stackBs.At stackBase
   let kdmem : _root_.Mem 32 := m32.union stackMem
-  let kdata : MachineData 32 := { regs := regFileOfBao1xSa regs0, dmem := kdmem }
+  let kdata : MachineData 32 := { regs := regFileOfBao1x regs0, dmem := kdmem }
   let ks0 : MachineState 32 := ⟨kdata, Int64.ofBitVec (baseAddr.zeroExtend 64)⟩
   have hArrBsLen : arrBs.length = 4 * xs.length := by
     have hb : LeanQbe.T.i32.bytes = 4 := rfl
     simpa [arrBs, hb] using LeanQbe.T.bytesOf_length (t := LeanQbe.T.i32) xs
   have hStackLen : stackBs.length = sumArray32StackBound :=
-    physMemReadBytesSa_length mem0 stackBase sumArray32StackBound
+    physMemReadBytes_length mem0 stackBase sumArray32StackBound
   have hStackBaseNat : stackBase.toNat = sp0.toNat - sumArray32StackBound := by
     have hle : BitVec.ofNat 32 sumArray32StackBound ≤ sp0 := by
       rw [BitVec.le_def, BitVec.toNat_ofNat]; exact hSpBound
@@ -1247,7 +989,7 @@ private theorem sumArray32_kraken_setup
   have hArrNw := hArrM2.no_wrap
   have hStackNw := hStackM2.no_wrap
   have hDisj : m32.inter stackMem = ∅ :=
-    disjoint_At_of_ranges_sa (by rw [hArrBsLen]; omega) (by rw [hStackLen]; omega)
+    disjoint_At_of_ranges (by rw [hArrBsLen]; omega) (by rw [hStackLen]; omega)
       (by rw [hArrBsLen, hStackLen, hStackBaseNat]
           exact hArrDisj.elim Or.inl (fun h => Or.inr (by omega)))
   have hm32Mem0 : ∀ (a : BitVec 32) (b : UInt8), m32[a]? = some b → mem0 a = b.toBitVec :=
@@ -1260,7 +1002,7 @@ private theorem sumArray32_kraken_setup
     cases h2 : stackMem[a]? with
     | some b2 =>
       rw [h2, Option.some_or, Option.some.injEq] at hab; subst hab
-      exact physMemReadBytesSa_At_eq mem0 stackBase sumArray32StackBound (by decide) a b2 h2
+      exact physMemReadBytes_At_eq mem0 stackBase sumArray32StackBound (by decide) a b2 h2
     | none =>
       rw [h2, Option.none_or] at hab; exact hm32Mem0 a b hab
   have hDom0 : KrakenDmemInM2 ks0 := by
@@ -1280,7 +1022,7 @@ private theorem sumArray32_kraken_setup
       rw [mem_At_iff] at hm1; rcases hm1 with ⟨i, hi, rfl⟩
       rw [hArrBsLen] at hi; exact hArrM2.offset_inM2 hi
   have hemb0 : LeanQbe.T.Rv32.MemEmb m32 m64 :=
-    memEmb_At_sa arrPtr arrBs (by rw [hArrBsLen]; omega)
+    memEmb_At arrPtr arrBs (by rw [hArrBsLen]; omega)
   have hm64Arr : m64 =⋆ LeanQbe.T.array (t := LeanQbe.T.i32) (arrPtr.zeroExtend 64) xs ⋆
       Std.ExtHashMap.emp := by
     rw [Std.ExtHashMap.sep_emp]
@@ -1320,7 +1062,7 @@ private theorem sumArray32_kraken_setup
   have hEntry0 : baseAddr + BitVec.ofNat 32 sumArray32EntryOff = baseAddr := by
     change baseAddr + 0#32 = baseAddr; simp
   rw [hEntry0] at hev
-  exact ⟨ks0, regsAgree32_of_regFileOfBao1xSa hX0, hMem0, rfl, hSp, hRa, hDom0, hev⟩
+  exact ⟨ks0, regsAgree32_of_regFileOfBao1x hX0, hMem0, rfl, hSp, hRa, hDom0, hev⟩
 
 private theorem sumArray32_extract_post
     {arrPtr sp0 : BitVec 32} {xs : List (BitVec 32)}
@@ -1328,7 +1070,7 @@ private theorem sumArray32_extract_post
     {ks_f : MachineState 32}
     (hArrM2 : InM2Aperture arrPtr (4 * xs.length))
     (hSp : regs0 ⟨2, by decide⟩ = sp0)
-    (hP : sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0) ks_f)
+    (hP : sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0) ks_f)
     (hRegsT : regsAgree32 regsT ks_f.data.regs)
     (hMemT : memAgrees32 memT ks_f.data.dmem) :
     regsT ⟨10, by decide⟩ = xs.foldl (· + ·) 0#32 ∧
@@ -1343,9 +1085,9 @@ private theorem sumArray32_extract_post
   have hArrNw := hArrM2.no_wrap
   have hemb0 : LeanQbe.T.Rv32.MemEmb ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At arrPtr)
       ((LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At (arrPtr.zeroExtend 64)) :=
-    memEmb_At_sa arrPtr _ (by rw [hArrBsLen]; omega)
+    memEmb_At arrPtr _ (by rw [hArrBsLen]; omega)
   have hm32Eq : m32' = (LeanQbe.T.bytesOf (t := LeanQbe.T.i32) xs).At arrPtr :=
-    memEmb_inj_left_sa hemb' hemb0
+    memEmb_inj_left hemb' hemb0
   subst hm32Eq
   refine ⟨?_, ?_, ?_, ?_⟩
   · have h := hRegsT .a0; change ks_f.data.regs.get .a0 = regsT ⟨10, by decide⟩ at h
@@ -1358,7 +1100,7 @@ private theorem sumArray32_extract_post
     rcases hr with ⟨kr, hkr, rfl⟩
     have hT := hRegsT kr
     have hR := hrest.2 kr hkr
-    have h0 : (regFileOfBao1xSa regs0).get kr = regs0 kr.toFin := by
+    have h0 : (regFileOfBao1x regs0).get kr = regs0 kr.toFin := by
       cases kr <;> first | rfl | simp [LeanQbe.T.Rv32.calleeSaved] at hkr
     rw [← hT, hR, h0]
   · rw [physMemHasWords32_iff_bytesOf memT xs arrPtr (by omega)]
@@ -1430,11 +1172,11 @@ theorem sumArray32_vexCore_bridge
     hArrM2 hArrDisj hArr0 hX0 hRa hSp hA0 hA1
   have hM2264 : InM2Aperture baseAddr 264 := by simpa [sumArray32Bytes_size] using hCodeM2
   let pol := sumArray32GuardPolicy baseAddr ra sp0 ks0
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0))
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0))
     hM2264 hBase4 hRa4 hRaOut hSp16 hSpBound hStackM2 hSpM2 hKSp0 hKRa0
   obtain ⟨hIdleT, hCodeT, hx0T, ks_f, hPf, hRegsT, hMemT, _⟩ := bao1xVexCore_joint_sound
     sumArray32Bytes baseAddr baseAddr ra
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0)) ks0 pol
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0)) ks0 pol
     vs env inps t hClean0 hInc0 hIcNoErr0 ⟨hCodeM2.1, by have := hCodeM2.2; omega⟩ hRaOut
     hStepAll hTickAclkAll hNoRstAll hFccAll hRegs0 hMem0 hPc0 hDom0 hev hBefore hat
   obtain ⟨ha0T, hspT, hcsT, harrT⟩ := sumArray32_extract_post hArrM2 hSp hPf hRegsT hMemT
@@ -1503,11 +1245,11 @@ theorem sumArray32_quartz_bridge
     hArrM2 hArrDisj hArr0 hX0 hRa hSp hA0 hA1
   have hM2264 : InM2Aperture baseAddr 264 := by simpa [sumArray32Bytes_size] using hCodeM2
   let pol := sumArray32GuardPolicy baseAddr ra sp0 ks0
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0))
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0))
     hM2264 hBase4 hRa4 hRaOut hSp16 hSpBound hStackM2 hSpM2 hKSp0 hKRa0
   obtain ⟨hIdleT, hSyncT, hx0T, ks_f, hPf, hRegsT, hMemT, _⟩ := bao1xQuartz_joint_sound
     sumArray32Bytes baseAddr baseAddr ra
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0)) ks0 pol
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0)) ks0 pol
     q0 inputs ramTrace envTrace coreEnv t hClean0 hInc0 hIcNoErr0
     ⟨hCodeM2.1, by have := hCodeM2.2; omega⟩ hRaOut
     hPins hRun hCoupled hFccAll hRegs0 hMem0 hPc0 hDom0 hev hBefore hat
@@ -1585,11 +1327,11 @@ theorem sumArray32_silicon_bridge
     hArrM2 hArrDisj hArr0 hX0 hRa hSp hA0 hA1
   have hM2264 : InM2Aperture baseAddr 264 := by simpa [sumArray32Bytes_size] using hCodeM2
   let pol := sumArray32GuardPolicy baseAddr ra sp0 ks0
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0))
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0))
     hM2264 hBase4 hRa4 hRaOut hSp16 hSpBound hStackM2 hSpM2 hKSp0 hKRa0
   obtain ⟨hIdleT, hSyncT, hx0T, ks_f, hPf, hRegsT, hMemT, _⟩ := bao1xSilicon_joint_sound
     hBij invBit hStep sumArray32Bytes baseAddr baseAddr ra
-    (sumArray32KrakenPost arrPtr xs (regFileOfBao1xSa regs0)) ks0 pol
+    (sumArray32KrakenPost arrPtr xs (regFileOfBao1x regs0)) ks0 pol
     a0 inputs ramTrace envTrace coreEnv t hClean0 hInc0 hIcNoErr0
     ⟨hCodeM2.1, by have := hCodeM2.2; omega⟩ hRaOut
     hPins hSiRun hCoupled hFccAll hRegs0 hMem0 hPc0 hDom0 hev hBefore hat

@@ -25,6 +25,7 @@ extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) an
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.HybFull
 
@@ -126,19 +127,6 @@ public theorem cecHybEnv_row_at (i : Nat) (e : SpecEntry)
   fun xs m Q X h =>
     Env.ofTable_of_mem (List.mem_of_getElem? hi) cecHybSpecTable_nodup (hno xs m Q X h)
 
-private theorem ofTable_elim_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
-    (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
-    {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
-    (h : Env.ofTable tbl e.name e.as e.rs xs m Q X) : e.eff xs m Q X := by
-  induction tbl with
-  | nil => nomatch he
-  | cons e' es ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp he with rfl | hmem
-    · exact (Env.ofTable_cons_self _ _ _ _ _ _).mp h
-    · have hne : e'.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
-      exact ih hmem hnd.2 ((Env.ofTable_cons_ne hne _ _ _ _).mp h)
-
 /-- Invert `cecHybEnv` at row index `i` into the row's effective specification `e.eff`. -/
 public theorem cecHybEnv_elim_at (i : Nat) (e : SpecEntry)
     (hi : cecHybSpecTable[i]? = some e := by rfl)
@@ -227,14 +215,6 @@ private theorem cecHybEnv_sat_artDeps : cecHybEnv.Sat Proofs.ArtBridge.deps := b
   · exact cecHybEnv_row_at 37 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 65 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
-private theorem tableImpl_append_trailing {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ =>
-    ⟨h, tableImpl_append_trailing (Nat.succ.inj hl) t⟩
-
 private theorem cecHybModule_fns_nodup : (cecHybModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic cecHybModule_checkAcyclic
 
@@ -244,7 +224,9 @@ public theorem cecHyb_tableImpl : TableImpl cecHybEnv cecHybModule.fns cecHybSpe
   have hArt := Proofs.ArtBridge.cert cecHybEnv cecHybEnv_sat_artDeps (Env.Sat.right hOwn)
   have hAll53 := TableImpl.append_sigs cecHyb_tableImpl_core cecOwnSpecs_sigs hArt
   have hLen : cecHybModule.fns.length = cecHybOwnSpecs.length := rfl
-  exact tableImpl_append_trailing hLen hAll53
+  exact List.append_nil cecHybModule.fns ▸
+    TableImpl.append (f₁ := cecHybModule.fns) (r₁ := cecHybOwnSpecs)
+      (f₂ := []) (r₂ := cecHybExternRows) hAll53 hLen trivial
 
 /-- Closed-to-externs `ModuleOk` for `cecHybModule` (`53` fns + `13` `FullMem`-free externs). -/
 public theorem cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule :=

@@ -1415,10 +1415,10 @@ private theorem tseitin_fast_wp (Γ : Env)
   let stepOff := c.header.layout.stepOff
   let sh := stepHdrAt cert (stepOff + 4 * pos.toNat)
   have hmDag : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-      (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m := by fperm hm
   have hmCertOnly : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   let factBase := workPtr + BitVec.ofNat 64 wl.factOff
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   rcases cpcWork_focus_fact hm with ⟨_, hmFact⟩
@@ -1658,7 +1658,7 @@ private theorem tseitin_clausal_wp (Γ : Env)
   let sh := stepHdrAt cert (stepOff + 4 * pos.toNat)
   have hmDag : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hopc16 : (sh.opc_flags &&& (65535 : BitVec 32)).toNat < 2 ^ 16 := by
     change (sh.opc_flags &&& 0xFFFF#32).toNat < 2 ^ 16; rw [← hopcNat]; omega
   have hopcW' : UInt16.ofNat (lift2 (fun {n} x1 x2 => x1 &&& x2) (fun x1 x2 => x1 && x2)
@@ -1921,7 +1921,7 @@ public theorem cpc_check_tseitin_wp (Γ : Env)
   let sh := stepHdrAt cert (stepOff + 4 * pos.toNat)
   have hmCertOnly : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCertOnly
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   have hshAddr : stepBase + (pos <<< (OfNat.ofNat 2 : Nat)) =

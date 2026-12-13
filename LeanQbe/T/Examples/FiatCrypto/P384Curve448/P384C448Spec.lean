@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Functional Correctness, Aliasing, `ModuleOk`, & DOIT CT for P-384 & Curve448 (`P384C448Spec`)
@@ -41,6 +42,7 @@ open LeanQbe.T.Examples.FiatCrypto.Sat
 open LeanQbe.T.Examples.FiatCrypto.Core
 open LeanQbe.T.Examples.FiatCrypto.Secp256k1
 open LeanQbe.T.Examples.FiatCrypto.WideMath
+open scoped LeanQbe.T.FC
 
 @[expose] public section
 
@@ -509,7 +511,7 @@ private theorem p384CondSub7_eq_condSubK_spec {Γ : Env} {rs : List Ty} {Q : Pos
     · rfl
   rw [hsel7, wsSelect'_eq_selectChain64 bw7 [u0, u1, u2, u3, u4, u5] d6 (by simp [hd6_len])]
 
-theorem p384MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem p384MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (as bs : List (Arg Val i64)) (has : as.length = 6) (hbs : bs.length = 6)
     (k : List (BitVec 64) → Expr Val Cont rs)
     (hk : ∀ zs, zs.length = 6 →
@@ -528,7 +530,7 @@ theorem p384MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   rw [has6, hbs6]
   rfl
 
-theorem p384AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem p384AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (as bs : List (Arg Val i64)) (has : as.length = 6) (hbs : bs.length = 6)
     (k : List (BitVec 64) → Expr Val Cont rs)
     (hk : ∀ zs, zs.length = 6 →
@@ -549,7 +551,7 @@ theorem p384AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
       c.val.toNat := by cases c.val <;> decide
   simp only [argVals_append, argVals_cons, argVals_nil, hc_nat]
 
-theorem p384SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem p384SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (as bs : List (Arg Val i64)) (has : as.length = 6) (hbs : bs.length = 6)
     (k : List (BitVec 64) → Expr Val Cont rs)
     (hk : ∀ zs, zs.length = 6 →
@@ -575,103 +577,70 @@ theorem p384SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   dsimp only
   exact wsSelect'_eq_selectChain64 bw.val (argVals s6) (argVals d6) (by simp [hs6])
 
-private theorem loadNKFrom_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {p : BitVec 64} :
-    ∀ (off n : Nat) (xs : List (BitVec 64))
-      {k : List (BitVec 64) → Expr Val Cont rs},
-      (hlen : xs.length = n) →
-      (∀ (i : Nat) (hi : i < n),
-        loadVal m i64 (p + BitVec.ofNat 64 (8 * (off + i))) = some (xs[i]'(hlen ▸ hi))) →
-      wp Γ Q X (k xs) m →
-      wp Γ Q X (loadNKFrom p off n k) m
-  | _, 0, [], _, _, _, hk => hk
-  | _, 0, _ :: _, _, hl, _, _ => by simp at hl
-  | _, _ + 1, [], _, hl, _, _ => by simp at hl
-  | off, n + 1, x :: rest, k, hl, hload, hk => by
-    have h0 := hload 0 (Nat.zero_lt_succ n)
-    simp only [Nat.add_zero, List.getElem_cons_zero] at h0
-    have hrest : ∀ (i : Nat) (hi : i < n),
-        loadVal m i64 (p + BitVec.ofNat 64 (8 * (off + 1 + i))) =
-          some (rest[i]'(by simp at hl; omega)) := fun i hi => by
-      have h := hload (i + 1) (Nat.succ_lt_succ hi)
-      rw [show off + (i + 1) = off + 1 + i by omega] at h
-      exact h
-    unfold loadNKFrom
-    by_cases hoff : off = 0
-    · subst hoff
-      simp only [beq_self_eq_true, ↓reduceIte]
-      have hp0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
-      rw [hp0] at h0
-      exact ⟨x, h0, loadNKFrom_of_loadVal 1 n rest (by simp at hl; omega) hrest hk⟩
-    · simp only [beq_iff_eq, hoff, ↓reduceIte]
-      t_wp_unfold
-      exact ⟨x, h0, loadNKFrom_of_loadVal (off + 1) n rest (by simp at hl; omega) hrest hk⟩
-
-private theorem loadNK_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {p : BitVec 64} {n : Nat} {xs : List (BitVec 64)}
-    {k : List (BitVec 64) → Expr Val Cont rs}
-    (hlen : xs.length = n)
-    (hload : ∀ (i : Nat) (hi : i < n),
-      loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (xs[i]'(hlen ▸ hi)))
-    (hk : wp Γ Q X (k xs) m) :
-    wp Γ Q X (loadNK n p k) m :=
-  loadNKFrom_of_loadVal 0 n xs hlen (fun i hi => by simpa using hload i hi) hk
+private theorem p384Bin_correct_of_core (Γ : Env)
+    (coreK : ∀ {V L rs}, List (Arg V i64) → List (Arg V i64) →
+      (List (V i64) → Expr V L rs) → Expr V L rs)
+    (mathFn : List Nat → List Nat → List Nat)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hcore : ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+      (as bs : List (Arg Val i64)), as.length = 6 → bs.length = 6 →
+      ∀ (k : List (BitVec 64) → Expr Val Cont rs),
+        (∀ zs, zs.length = 6 → bvVals zs = mathFn (argVals as) (argVals bs) → wp Γ Q X (k zs) m) →
+        wp Γ Q X (coreK as bs k) m)
+    (hpost : ∀ (as bs zs : List (BitVec 64)), as.length = 6 → bs.length = 6 →
+      limbsVal as < P384Curve448Math.p384 → limbsVal bs < P384Curve448Math.p384 →
+      bvVals zs = mathFn (bvVals as) (bvVals bs) → Rel as bs zs) :
+    ∀ args m Q X,
+      binAllLayoutsSpec 6
+        (fun as bs => limbsVal as < P384Curve448Math.p384 ∧ limbsVal bs < P384Curve448Math.p384)
+        Rel args m Q X →
+      Func.spec (as := [i64, i64, i64]) (rs := []) Γ
+        (fun {_V _L} (out, pa, pb, ()) =>
+          loadNK 6 pa fun as =>
+          loadNK 6 pb fun bs =>
+          coreK (as.map Arg.var) (bs.map Arg.var) fun zs => storeNK out zs (.ret ()))
+        args m Q X :=
+  binAllLayouts_prove
+    fun out pa pb as bs out0 Rout m Q X has hbs hout0 ⟨haLt, hbLt⟩ hloadA hloadB hm hQ => by
+    refine loadNK_of_loadVal has hloadA ?_
+    refine loadNK_of_loadVal hbs hloadB ?_
+    refine hcore (as.map Arg.var) (bs.map Arg.var) (by simp [has]) (by simp [hbs]) _
+      fun zs hzLen hzEq => ?_
+    refine storeNK_spec (by omega) hm fun m' hm' => ?_
+    rw [argVals_map_var, argVals_map_var] at hzEq
+    exact hQ zs m' hzLen (hpost as bs zs has hbs haLt hbLt hzEq) hm'
 
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `p384_mul`. -/
 theorem p384_mul_correct (Γ : Env) :
     ∀ args m Q X, p384MulSpec args m Q X → Func.spec Γ p384Mul args m Q X :=
-  binAllLayouts_prove
-    fun out pa pb as bs out0 Rout m Q X has hbs hout0 ⟨_, hbLt⟩ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, p384Mul]
-    refine loadNK_of_loadVal has hloadA ?_
-    refine loadNK_of_loadVal hbs hloadB ?_
-    refine p384MulCoreK_spec (as.map Arg.var) (bs.map Arg.var) (by simp [has]) (by simp [hbs]) _
-      fun zs hzLen hzEq => ?_
-    refine storeNK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
-    rw [argVals_map_var, argVals_map_var] at hzEq
-    have ⟨_, hmont, hlt, _⟩ := P384Curve448Math.p384_mul_correct
-      (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs) (by rw [evalSat_bvVals]; exact hbLt)
-    simp only [← hzEq, evalSat_bvVals] at hmont hlt
-    exact hQ zs m' hzLen ⟨hzEq, hmont, hlt⟩ hm'
+  p384Bin_correct_of_core Γ p384MulCoreK P384Curve448Math.p384_mul p384MulRel p384MulCoreK_spec
+    fun as bs zs has hbs _ hbLt hzEq => by
+      have ⟨_, hmont, hlt, _⟩ := P384Curve448Math.p384_mul_correct
+        (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs) (by rw [evalSat_bvVals]; exact hbLt)
+      simp only [← hzEq, evalSat_bvVals] at hmont hlt
+      exact ⟨hzEq, hmont, hlt⟩
 
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `p384_add`. -/
 theorem p384_add_correct (Γ : Env) :
     ∀ args m Q X, p384AddSpec args m Q X → Func.spec Γ p384Add args m Q X :=
-  binAllLayouts_prove
-    fun out pa pb as bs out0 Rout m Q X has hbs hout0 ⟨haLt, hbLt⟩ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, p384Add]
-    refine loadNK_of_loadVal has hloadA ?_
-    refine loadNK_of_loadVal hbs hloadB ?_
-    refine p384AddCoreK_spec (as.map Arg.var) (bs.map Arg.var) (by simp [has]) (by simp [hbs]) _
-      fun zs hzLen hzEq => ?_
-    refine storeNK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
-    rw [argVals_map_var, argVals_map_var] at hzEq
-    have ⟨_, hmod, hlt⟩ := P384Curve448Math.p384_add_correct
-      (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs)
-      (by rw [evalSat_bvVals]; exact haLt) (by rw [evalSat_bvVals]; exact hbLt)
-    simp only [← hzEq, evalSat_bvVals] at hmod hlt
-    exact hQ zs m' hzLen ⟨hzEq, hmod, hlt⟩ hm'
+  p384Bin_correct_of_core Γ p384AddCoreK P384Curve448Math.p384_add p384AddRel p384AddCoreK_spec
+    fun as bs zs has hbs haLt hbLt hzEq => by
+      have ⟨_, hmod, hlt⟩ := P384Curve448Math.p384_add_correct
+        (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs)
+        (by rw [evalSat_bvVals]; exact haLt) (by rw [evalSat_bvVals]; exact hbLt)
+      simp only [← hzEq, evalSat_bvVals] at hmod hlt
+      exact ⟨hzEq, hmod, hlt⟩
 
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `p384_sub`. -/
 theorem p384_sub_correct (Γ : Env) :
     ∀ args m Q X, p384SubSpec args m Q X → Func.spec Γ p384Sub args m Q X :=
-  binAllLayouts_prove
-    fun out pa pb as bs out0 Rout m Q X has hbs hout0 ⟨haLt, hbLt⟩ hloadA hloadB hm hQ => by
-    dsimp only [Func.wp, p384Sub]
-    refine loadNK_of_loadVal has hloadA ?_
-    refine loadNK_of_loadVal hbs hloadB ?_
-    refine p384SubCoreK_spec (as.map Arg.var) (bs.map Arg.var) (by simp [has]) (by simp [hbs]) _
-      fun zs hzLen hzEq => ?_
-    refine storeNK_spec (by omega) hm fun m' hm' => ?_
-    wp_unfold
-    rw [argVals_map_var, argVals_map_var] at hzEq
-    have ⟨_, _, hint, hlt⟩ := P384Curve448Math.p384_sub_correct
-      (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs)
-      (by rw [evalSat_bvVals]; exact haLt) (by rw [evalSat_bvVals]; exact hbLt)
-    simp only [← hzEq, evalSat_bvVals] at hint hlt
-    exact hQ zs m' hzLen ⟨hzEq, hint, hlt⟩ hm'
+  p384Bin_correct_of_core Γ p384SubCoreK P384Curve448Math.p384_sub p384SubRel p384SubCoreK_spec
+    fun as bs zs has hbs haLt hbLt hzEq => by
+      have ⟨_, _, hint, hlt⟩ := P384Curve448Math.p384_sub_correct
+        (p384Limbs64_bvVals has) (p384Limbs64_bvVals hbs)
+        (by rw [evalSat_bvVals]; exact haLt) (by rw [evalSat_bvVals]; exact hbLt)
+      simp only [← hzEq, evalSat_bvVals] at hint hlt
+      exact ⟨hzEq, hint, hlt⟩
 
 /-! ## 3. Curve448 `8×56` `Core.LowerK` Interval & Aliasing Proofs -/
 
@@ -769,7 +738,6 @@ private theorem eval_c448BinCore {Γ : Env} {es : List E}
   refine lowerListK_spec (B := c448BinB) hB hcs hin (CacheOk.nil c448BinB _)
     fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 8 := by simp [rs, hlen, hesLen]
   have hbv : (bvVals rs).map Int.ofNat = es.map (E.eval (mkBinEnv8 as bs)) := by
@@ -909,7 +877,7 @@ theorem p384Sub_wf : Func.Wf p384Sub := by t_wf_reify
 theorem c448Mul_wf : Func.Wf c448Mul := by t_wf_reify
 theorem c448Add_wf : Func.Wf c448Add := by t_wf_reify
 theorem c448Sub_wf : Func.Wf c448Sub := by t_wf_reify
-theorem p384C448Module_checkAcyclic : p384C448Module.checkAcyclic = true := by t_kernel_rfl
+private theorem p384C448Module_checkAcyclic : p384C448Module.checkAcyclic = true := by t_kernel_rfl
 
 /-- Closed `ModuleOk` proof for `p384C448Module` (`<= std3`). -/
 theorem p384C448_moduleOk : ModuleOk p384C448Env p384C448Module :=
@@ -963,6 +931,40 @@ private theorem p384WbwLoopK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     have hmlo6 : mlo.length = 6 := by simpa [p384Limbs6BV] using hmlo
     refine ⟨rfl, rfl, rfl, rfl, p384WbwLoopK_ct b hb rest _ k (by simp [hmlo6]) hk⟩
 
+private theorem p384Bin_isCT_of_core (Γ : WpEnvG LeakTrace)
+    (coreK : ∀ {V L rs}, List (Arg V i64) → List (Arg V i64) →
+      (List (V i64) → Expr V L rs) → Expr V L rs)
+    (hcore : ∀ {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64}
+      {tr : LeakTrace} (as bs : List (BitVec 64)), as.length = 6 → bs.length = 6 →
+      ∀ (k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs),
+        (∀ zs, zs.length = 6 → wpGen ObsSem.ct Γ Q X (k zs) m tr) →
+        wpGen ObsSem.ct Γ Q X (coreK (as.map Arg.var) (bs.map Arg.var) k) m tr) :
+    Func.IsCT (as := [i64, i64, i64]) (rs := [])
+      (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := P384BinSec)
+      Γ
+      (fun {_V _L} (out, pa, pb, ()) =>
+        loadNK 6 pa fun as =>
+        loadNK 6 pb fun bs =>
+        coreK (as.map Arg.var) (bs.map Arg.var) fun zs => storeNK out zs (.ret ()))
+      (fun pub _ => (pub.1, pub.2.1, pub.2.2, ())) (fun _ sec => sec.m)
+      (fun pub sec =>
+        sec.as.length = 6 ∧ sec.bs.length = 6 ∧ sec.out0.length = 6 ∧
+        (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
+      p384BinLeak := by
+  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
+  dsimp only [Func.wpGen, loadNK] at has hbs hout hm ⊢
+  have hma : (array64 (pa + BitVec.ofNat 64 (8 * 0)) as ⋆
+      (array64 out out0 ⋆ array64 pb bs ⋆ R)) m := by rw [BitVec.add_zero]; fperm hm
+  have hmb : (array64 (pb + BitVec.ofNat 64 (8 * 0)) bs ⋆
+      (array64 out out0 ⋆ array64 pa as ⋆ R)) m := by rw [BitVec.add_zero]; fperm hm
+  have hmo : (array64 (out + BitVec.ofNat 64 (8 * 0)) out0 ⋆
+      (array64 pa as ⋆ array64 pb bs ⋆ R)) m := by rw [BitVec.add_zero]; fperm hm
+  refine loadNKFrom_ct 0 6 as has hma <| loadNKFrom_ct 0 6 bs hbs hmb ?_
+  refine hcore as bs has hbs _ fun zs hzs => ?_
+  refine storeArgsFromK_ct 0 out0 (zs.map Arg.var) (by simp [hout, hzs]) hmo fun _ => ?_
+  change tr₀ ++ _ ++ _ ++ _ = _
+  simp only [p384BinLeak, List.length_map, hzs, List.append_assoc]
+
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p384_mul`. -/
 theorem p384Mul_isCT (Γ : WpEnvG LeakTrace) :
     Func.IsCT (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := P384BinSec)
@@ -970,27 +972,11 @@ theorem p384Mul_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 6 ∧ sec.bs.length = 6 ∧ sec.out0.length = 6 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      p384BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only [Func.wpGen, p384Mul, loadNK] at has hbs hout hm ⊢
-  have h0a : pa + BitVec.ofNat 64 (8 * 0) = pa := by simp
-  have h0b : pb + BitVec.ofNat 64 (8 * 0) = pb := by simp
-  have h0o : out + BitVec.ofNat 64 (8 * 0) = out := by simp
-  have hma : (array64 (pa + BitVec.ofNat 64 (8 * 0)) as ⋆
-      (array64 out out0 ⋆ array64 pb bs ⋆ R)) m := by rw [h0a]; exact sep_ac hm
-  have hmb : (array64 (pb + BitVec.ofNat 64 (8 * 0)) bs ⋆
-      (array64 out out0 ⋆ array64 pa as ⋆ R)) m := by rw [h0b]; exact sep_ac hm
-  have hmo : (array64 (out + BitVec.ofNat 64 (8 * 0)) out0 ⋆
-      (array64 pa as ⋆ array64 pb bs ⋆ R)) m := by rw [h0o]; exact sep_ac hm
-  refine loadNKFrom_ct 0 6 as has hma ?_
-  refine loadNKFrom_ct 0 6 bs hbs hmb ?_
-  unfold p384MulCoreK
-  refine p384WbwLoopK_ct (bs.map Arg.var) (by simp [hbs]) (as.map Arg.var) _ _ rfl
-    fun acc7 hacc7 => ?_
-  refine condSubK_len_ct 6 acc7 p384Limbs7BV (by omega) _ fun zs hzs => ?_
-  refine storeArgsFromK_ct 0 out0 (zs.map Arg.var) (by simp [hout, hzs]) hmo fun _ => ?_
-  change tr₀ ++ _ ++ _ ++ _ = _
-  simp only [p384BinLeak, List.length_map, hzs, List.append_assoc]
+      p384BinLeak :=
+  p384Bin_isCT_of_core Γ p384MulCoreK fun as bs _ hbs _ hk => by
+    unfold p384MulCoreK
+    refine p384WbwLoopK_ct (bs.map Arg.var) (by simp [hbs]) (as.map Arg.var) _ _ rfl
+      fun acc7 hacc7 => condSubK_len_ct 6 acc7 p384Limbs7BV (by omega) _ hk
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p384_add`. -/
 theorem p384Add_isCT (Γ : WpEnvG LeakTrace) :
@@ -999,27 +985,12 @@ theorem p384Add_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 6 ∧ sec.bs.length = 6 ∧ sec.out0.length = 6 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      p384BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only [Func.wpGen, p384Add, loadNK] at has hbs hout hm ⊢
-  have h0a : pa + BitVec.ofNat 64 (8 * 0) = pa := by simp
-  have h0b : pb + BitVec.ofNat 64 (8 * 0) = pb := by simp
-  have h0o : out + BitVec.ofNat 64 (8 * 0) = out := by simp
-  have hma : (array64 (pa + BitVec.ofNat 64 (8 * 0)) as ⋆
-      (array64 out out0 ⋆ array64 pb bs ⋆ R)) m := by rw [h0a]; exact sep_ac hm
-  have hmb : (array64 (pb + BitVec.ofNat 64 (8 * 0)) bs ⋆
-      (array64 out out0 ⋆ array64 pa as ⋆ R)) m := by rw [h0b]; exact sep_ac hm
-  have hmo : (array64 (out + BitVec.ofNat 64 (8 * 0)) out0 ⋆
-      (array64 pa as ⋆ array64 pb bs ⋆ R)) m := by rw [h0o]; exact sep_ac hm
-  refine loadNKFrom_ct 0 6 as has hma ?_
-  refine loadNKFrom_ct 0 6 bs hbs hmb ?_
-  unfold p384AddCoreK
-  refine addK_len_ct _ _ _ fun s6 c hs6 => ?_
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
-  refine ⟨rfl, condSubK_len_ct 6 _ _ (by simp [hs6, has]) _ fun zs hzs => ?_⟩
-  refine storeArgsFromK_ct 0 out0 (zs.map Arg.var) (by simp [hout, hzs]) hmo fun _ => ?_
-  change tr₀ ++ _ ++ _ ++ _ = _
-  simp only [p384BinLeak, List.length_map, hzs, List.append_assoc]
+      p384BinLeak :=
+  p384Bin_isCT_of_core Γ p384AddCoreK fun as _ has _ _ hk => by
+    unfold p384AddCoreK
+    refine addK_len_ct _ _ _ fun s6 c hs6 => ?_
+    dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+    exact ⟨rfl, condSubK_len_ct 6 _ _ (by simp [hs6, has]) _ hk⟩
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p384_sub`. -/
 theorem p384Sub_isCT (Γ : WpEnvG LeakTrace) :
@@ -1028,28 +999,12 @@ theorem p384Sub_isCT (Γ : WpEnvG LeakTrace) :
       (fun pub sec =>
         sec.as.length = 6 ∧ sec.bs.length = 6 ∧ sec.out0.length = 6 ∧
         (array64 pub.1 sec.out0 ⋆ array64 pub.2.1 sec.as ⋆ array64 pub.2.2 sec.bs ⋆ sec.R) sec.m)
-      p384BinLeak := by
-  rintro ⟨out, pa, pb⟩ ⟨as, bs, out0, R, m⟩ tr₀ ⟨has, hbs, hout, hm⟩
-  dsimp only [Func.wpGen, p384Sub, loadNK] at has hbs hout hm ⊢
-  have h0a : pa + BitVec.ofNat 64 (8 * 0) = pa := by simp
-  have h0b : pb + BitVec.ofNat 64 (8 * 0) = pb := by simp
-  have h0o : out + BitVec.ofNat 64 (8 * 0) = out := by simp
-  have hma : (array64 (pa + BitVec.ofNat 64 (8 * 0)) as ⋆
-      (array64 out out0 ⋆ array64 pb bs ⋆ R)) m := by rw [h0a]; exact sep_ac hm
-  have hmb : (array64 (pb + BitVec.ofNat 64 (8 * 0)) bs ⋆
-      (array64 out out0 ⋆ array64 pa as ⋆ R)) m := by rw [h0b]; exact sep_ac hm
-  have hmo : (array64 (out + BitVec.ofNat 64 (8 * 0)) out0 ⋆
-      (array64 pa as ⋆ array64 pb bs ⋆ R)) m := by rw [h0o]; exact sep_ac hm
-  refine loadNKFrom_ct 0 6 as has hma ?_
-  refine loadNKFrom_ct 0 6 bs hbs hmb ?_
-  unfold p384SubCoreK
-  refine subBorrowK_len_ct _ _ _ _ fun d6 bw hd6 => ?_
-  refine addK_len_ct _ _ _ fun s6 _ hs6 => ?_
-  refine selectNK_len_ct bw s6 d6 _ (by omega) fun zs hzs => ?_
-  have hzs6 : zs.length = 6 := by simp [hzs, hs6, hd6, has]
-  refine storeArgsFromK_ct 0 out0 (zs.map Arg.var) (by simp [hout, hzs6]) hmo fun _ => ?_
-  change tr₀ ++ _ ++ _ ++ _ = _
-  simp only [p384BinLeak, List.length_map, hzs6, List.append_assoc]
+      p384BinLeak :=
+  p384Bin_isCT_of_core Γ p384SubCoreK fun as _ has _ _ hk => by
+    unfold p384SubCoreK
+    refine subBorrowK_len_ct _ _ _ _ fun d6 bw hd6 => ?_
+    refine addK_len_ct _ _ _ fun s6 _ hs6 => ?_
+    refine selectNK_len_ct bw s6 d6 _ (by omega) fun zs hzs => hk zs (by simp [hzs, hs6, hd6, has])
 
 private theorem c448BinLowerFn_isCT (Γ : WpEnvG LeakTrace) (es : List E) (hes : es.length = 8) :
     Func.IsCT Γ (mkC448BinLowerFn es)

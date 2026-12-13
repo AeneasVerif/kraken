@@ -1178,7 +1178,7 @@ public theorem cpc_check_sub_art_wp (Γ : Env)
   let ch := certHdrAt cert
   obtain ⟨Rst0, hmSt0⟩ := cpcWork_state_sep_art hm
   have hmCert0 : (bytes certPtr cert ⋆
-      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert0
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert0
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
@@ -1418,7 +1418,7 @@ public theorem cpc_check_sub_art_wp (Γ : Env)
     let Rrest := region (scrPtr + BitVec.ofNat 64 wcap.toNat) (remScr - wcap.toNat) ⋆
       Rws ⋆ bytes in0Ptr in0 ⋆ F
     have hmCertSw : ((bytes certPtr cert ⋆ Rrest) ⋆ region scrPtr wcap.toNat) m := by
-      have h1 := hm; rw [cpcWorkAt_art_eq, hspSw] at h1
+      have h1 := hm; rw [cpcWorkAt_eq, hspSw] at h1
       dsimp only [scrPtr, Rrest, Rws]; framecalc using h1
     have hToInv : ∀ m', (region scrPtr wcap.toNat ⋆ bytes certPtr cert ⋆ Rrest) m' → InvMem m' := by
       intro m' hm'
@@ -1427,7 +1427,7 @@ public theorem cpc_check_sub_art_wp (Γ : Env)
           (Rws ⋆ (region scrPtr wcap.toNat ⋆ region pTail (remScr - wcap.toNat))) ⋆ F) m' := by
         dsimp only [pTail]; dsimp only [Rrest] at hm'; framecalc using hm'
       dsimp only [pTail] at h1; rw [← hspSw] at h1
-      dsimp only [InvMem]; rw [cpcWorkAt_art_eq]
+      dsimp only [InvMem]; rw [cpcWorkAt_eq]
       dsimp only [scrPtr, Rws] at h1; framecalc using h1
     obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hmCertSw
     obtain ⟨_, _, Fprog, hmProg1, hjoinProg1⟩ := cert_slice_mem hprogPtrEq

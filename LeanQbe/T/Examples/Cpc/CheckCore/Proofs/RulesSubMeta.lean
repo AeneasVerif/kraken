@@ -499,11 +499,9 @@ private theorem mkArtDagAssign_get (d : DagView) (bval : (w : Nat) → Nat → B
 theorem u32At_eq_auxRd32 (bs : List UInt8) (idx : Nat) :
     u32At bs idx = (auxRd32 bs (4 * idx)).toNat := by
   unfold u32At u32OfBytesLE auxRd32
-  have h0 := (bs.getD (4 * idx) 0).toNat_lt
-  have h1 := (bs.getD (4 * idx + 1) 0).toNat_lt
-  have h2 := (bs.getD (4 * idx + 2) 0).toNat_lt
-  have h3 := (bs.getD (4 * idx + 3) 0).toNat_lt
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  have := (bs.getD (4 * idx) 0).toNat_lt; have := (bs.getD (4 * idx + 1) 0).toNat_lt
+  have := (bs.getD (4 * idx + 2) 0).toNat_lt; have := (bs.getD (4 * idx + 3) 0).toNat_lt
+  rw [cpc_bv64_ofNat_lt (by omega)]; omega
 
 theorem bvpEvalBv_cast {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
     {nid w1 w2 : Nat} {v : BitVec w1} (hw : w2 = w1) (h : BvpEvalBv nodes assign nid w1 v) :
@@ -1681,32 +1679,6 @@ theorem bvpEval_int_eq_of_bv {nodes : BinTree ProgNode} {assign : BVExpr.Assignm
     (hx : (BitVec.ofInt w x).toInt = x) (hy : (BitVec.ofInt w y).toInt = y) :
     BvpEvalBool nodes assign cmp (x = y) :=
   bvpEvalBool_iff_congr hev ⟨fun h => by rw [← hx, ← hy, h], fun h => by rw [h]⟩
-
-theorem bvpEval_sdiv_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {br w : Nat} {neg : Bool} {va vb vz : BitVec w} (hbr : BvpEvalBool nodes assign br
-      (Core.smtIte (vb = 0#w)
-        (vz = if neg then BitVec.ofNat w 1 else BitVec.allOnes w)
-        (vz = if neg then -(va / vb) else va / vb)))
-    (hvz : vz = if vb == 0#w then (if neg then BitVec.ofNat w 1 else BitVec.allOnes w)
-                else (if neg then -(va / vb) else va / vb)) :
-    BvpEvalBool nodes assign br True := by
-  refine bvpEvalBool_iff_congr hbr ⟨fun _ => trivial, fun _ => ?_⟩
-  unfold Core.smtIte
-  by_cases hb0 : vb = 0#w
-  · simp [hb0, hvz]
-  · simp [hb0, beq_eq_false_iff_ne.mpr hb0, hvz]
-
-theorem bvpEval_smod_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {br w : Nat} {isSub : Bool} {vu vy vz : BitVec w} (hbr : BvpEvalBool nodes assign br
-      (Core.smtIte (vu = 0#w) (vz = vu)
-        (vz = if isSub then vy + (-vu) else vu + vy)))
-    (hvz : vz = if vu == 0#w then 0#w else (if isSub then vy - vu else vu + vy)) :
-    BvpEvalBool nodes assign br True := by
-  refine bvpEvalBool_iff_congr hbr ⟨fun _ => trivial, fun _ => ?_⟩
-  unfold Core.smtIte
-  by_cases hu0 : vu = 0#w
-  · simp [hu0, hvz]
-  · simp [hu0, beq_eq_false_iff_ne.mpr hu0, BitVec.sub_eq_add_neg, hvz]
 
 theorem bvpEval_signed_div_4way_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
     {cj w : Nat} {vx vy : BitVec w} {PTT PTF PFT PFF : Prop} (_hw : 0 < w)

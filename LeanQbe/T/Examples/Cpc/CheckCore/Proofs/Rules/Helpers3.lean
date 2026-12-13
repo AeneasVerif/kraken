@@ -575,9 +575,9 @@ public theorem cpc_check_dt_quant_wp (Γ : Env) (hSplit : Γ.Has "cpc_check_dt_s
     rw [hstepBase]; congr 1; congr 1; dsimp [stepWordOff, stepOff]; omega
   let Rbuf : Mem 64 → Prop := CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F
   have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m := sep_cast hm
-    (by dsimp only [Rbuf, wl]; ac_rfl)
+    (by dsimp only [Rbuf, wl]; sep_perm)
   have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m := sep_cast hm
-    (by dsimp only [Rbuf, wl]; ac_rfl)
+    (by dsimp only [Rbuf, wl]; sep_perm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   rcases cpcWork_focus_fact hm with ⟨_, hmFact⟩
@@ -2074,7 +2074,7 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
     hQ 0#64 _ (Or.inl rfl) hmC (fun h => absurd h (by decide))
   rcases cpcWork_focus_state hm with ⟨_, hmSt0⟩
   have hmDag0 : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl); unfold Func.wp cpc_check_subst_iter_body
+    (by fperm hm); unfold Func.wp cpc_check_subst_iter_body
   (try c0_hstraight); refine wp_load_state_0 hmSt0 rfl ?_; rw [hstIn0]
   step_state_u64 16, hmSt0, ws.state.slice_cert_ptr; rw [hstCert]; clear hmSt0
   c0_refine wp_call_node_addr_ctx hAddr hctx hmDag0 rfl rfl hqLt rfl fun _ _ _ hmQnr0 => ?_
@@ -2107,9 +2107,9 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
   c0_refine wp_jnz_split' (fun hkLtB => ?_) (fun hkGeB => ?_)
   · have hkLt : kW.toNat < nv := hnvNat ▸ bv32_ult_true hkLtB
     have hmDagK : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F)) mK
-      := sep_cast hmK (by ac_rfl)
+      := by fperm hmK
     have hmCertK : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F))
-      mK := sep_cast hmK (by ac_rfl)
+      mK := by fperm hmK
     c0_refine wp_call_rd_pool_at hRd32 hctx hmDagK rfl (idx := qnr.a0.toNat + kW.toNat)
       ((cpc_bv64_sw_add_toNat _ _).trans (by rw [hqa0Eq, UInt32.toNat_toBitVec])) (by omega) ?_
     let vtid := (d.poolForNode qTid.toNat)[qnr.a0.toNat + kW.toNat]'(by omega)
@@ -2155,7 +2155,7 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
     have hclK : DagTermIsClosed d (targAt kW.toNat) := hrClOk (hrCl01.resolve_left
       (of_decide_eq_false hrClNzB))
     have hmDagK' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F))
-      mK' := sep_cast hmK' (by ac_rfl)
+      mK' := by fperm hmK'
     c0_refine wp_loop_inv_mu (ts := [i32])
       (fun ⟨jW, ⟨⟩⟩ mJ => mJ = mK' ∧ jW.toNat ≤ kW.toNat ∧
         ∀ i < jW.toNat, bvarSym i ≠ bvarSym kW.toNat)

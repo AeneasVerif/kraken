@@ -17,7 +17,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -425,7 +424,7 @@ theorem cborDecodeBytes_wp (Γ : Env) (hIsBm : Γ.Has "cbor_is_bytes_mt" cborIsB
                   exact hQ rc dst' m' hdl (cborDecodeBytes_copy_match hmtn hsLen
                     (by rw [show (src.take srcLen.toNat).drop 1 = rest by rw [htk]; rfl]
                         exact hdec)
-                    hseg heq.symm hcapOk hcopy) (by framecalc using hm)
+                    hseg heq.symm hcapOk hcopy) (by fperm hm)
             · tactic =>
                 dsimp +zetaDelta only at *; simp only [ofInt_ofBytes_head src hs0, hb0] at *
                 have hmtSame : b0.toNat / 32 = expectedMt.toNat := by
@@ -534,7 +533,7 @@ theorem cborDecodeBytes_wp (Γ : Env) (hIsBm : Γ.Has "cbor_is_bytes_mt" cborIsB
                               exact hQ rc dst' m' hdl
                                 (cborDecodeBytes_copy_match hmtn hsLen hdec hseg heq.symm hcapOk
                                   hcopy)
-                                (by framecalc using hm)
+                                (by fperm hm)
   · have hbm : (expectedMt == 2#64 || expectedMt == 3#64) = false := by
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
       exact ⟨fun he => hmt (Or.inl he), fun he => hmt (Or.inr he)⟩
@@ -821,7 +820,7 @@ theorem cborPopFrames_wp (Γ : Env) (hLexLt : Γ.Has "cbor_lex_lt" cborLexLtSpec
                   (hm2 : (bytes srcPtr src ⋆ (array64 workPtr w2 ⋆ R)) m2) : Q (spCur, ()) m2 :=
                 retTop ⟨cborFrmMapVal, fr.rem, fr.curStart, pos.toNat, fr.curStart⟩ hcfr w2 m2
                   (cborPopFrames_set_mapVal hmCur hw2' hposLe pos.isLt hcfr) hpop
-                  (by framecalc using hm2)
+                  (by fperm hm2)
               have hremAt := cborStack_rem_at hmCur hm5
               have h1mod : OfNat.ofNat 1 % 2 ^ 64 = 1 := rfl
               have hlinLt (k : Nat) (kbv : BitVec 64) (hk : k < 5)
@@ -847,7 +846,7 @@ theorem cborPopFrames_wp (Γ : Env) (hLexLt : Γ.Has "cbor_lex_lt" cborLexLtSpec
                       (cborPopFrames_set_arr hmCur (by
                         rw [w0h, hs1, list_set_congr_idx (j_of 1 (by decide)),
                           bv64_ofNat_sub1 hc hfb.2.1]))
-                      (hArrDec hk0 hc) (by framecalc using hm0)
+                      (hArrDec hk0 hc) (by fperm hm0)
                 · tactic => exact hdecSp
                 · tactic =>
                     have hk0 := cborStack_kind_eq 0 hmCur hm5 (by decide) (by assumption)
@@ -912,7 +911,7 @@ theorem cborPopFrames_wp (Γ : Env) (hLexLt : Γ.Has "cbor_lex_lt" cborLexLtSpec
                           list_set_congr_idx (j_of 0 (by decide)),
                           list_set_congr_idx (j_of 1 (by decide)),
                           list_set_congr_idx (j_of 4 (by decide))]) hposLe pos.isLt)
-                      (hMvDec hne0 hne1 hne2 hc) (by framecalc using hm2)
+                      (hMvDec hne0 hne1 hne2 hc) (by fperm hm2)
                 · tactic => exact hdecSp
                 · tactic =>
                     have hne0 := cborStack_kind_ne 0 hmCur hm5 (by assumption)
@@ -946,7 +945,7 @@ private theorem cborValidateDet_exit_ret {srcPtr workPtr : BitVec 64} {src wb : 
     (hQ : ∀ (rc' : BitVec 64) (wb' : List UInt8) (m'' : Mem 64), wb'.length = wb.length →
       rc' = (if cborValidDetDepth maxDepth bs then 1#64 else 0#64) →
       (bytes srcPtr src ⋆ bytes workPtr wb' ⋆ R) m'' → Q (rc', ()) m'') : Q (rc, ()) m' := by
-  obtain ⟨bs0, hbs0, h1⟩ := array64_to_byteArr_frame (by framecalc using hm' :
+  obtain ⟨bs0, hbs0, h1⟩ := array64_to_byteArr_frame (by fperm hm' :
     (array64 workPtr wsCur ⋆
       (byteArr (workPtr + BitVec.ofNat 64 (40 * maxDepth)) (wb.drop (40 * maxDepth)) ⋆
         bytes srcPtr src ⋆ R)) m')
@@ -954,11 +953,11 @@ private theorem cborValidateDet_exit_ret {srcPtr workPtr : BitVec 64} {src wb : 
   have h2 : (byteArr workPtr (bs0 ++ wb.drop (40 * maxDepth)) ⋆ (bytes srcPtr src ⋆ R)) m' := by
     rw [← byteArr_join (a := workPtr) (p := workPtr + BitVec.ofNat 64 (40 * maxDepth))
       (xs := bs0) (ys := wb.drop (40 * maxDepth)) (by rw [hbs0Eq])]
-    framecalc using h1
+    fperm h1
   have hlen : (bs0 ++ wb.drop (40 * maxDepth)).length = wb.length := by
     rw [List.length_append, hbs0Eq, List.length_drop]; omega
   have h3 := byteArr_to_bytes_frame (hlen ▸ hwbFit) h2
-  exact hQ rc _ m' hlen (by rw [hrc, hb]) (by framecalc using h3)
+  exact hQ rc _ m' hlen (by rw [hrc, hb]) (by fperm h3)
 
 private theorem cborValidateDet_step_fuel {maxDepth : Nat} {bs : List UInt8}
     {pos pos' : Nat} {stk stk' : List CborFrame}
@@ -1088,7 +1087,7 @@ private theorem cborVal_doPop (ctx : CborValCtx srcPtr srcLen workPtr workCap sr
   obtain ⟨hNone, hSome⟩ := cborValidateDet_pop_of_rc ctx.hm5 hpopEq (by simpa [hpNat] using hpopRes)
   refine ⟨fun h => cborVal_doFail ctx posCur stkCur hrunEq
       (by rw [hStep]; dsimp only [cborPopStep]; rw [hNone h])
-      (by rw [hws1, hwsCur]) (by framecalc using hm1),
+      (by rw [hws1, hwsCur]) (by fperm hm1),
     fun b hneF hrc0 hb => ?_, by rw [hpNat]; omega, fun hneF hne0 => ?_⟩
   · obtain ⟨stk', hpn, hrcLen, _, _⟩ := hSome hneF
     have hnil : stk' = [] := List.length_eq_zero_iff.mp (by rw [← hrcLen, hrc0]; rfl)
@@ -1105,7 +1104,7 @@ private theorem cborVal_doPop (ctx : CborValCtx srcPtr srcLen workPtr workCap sr
           (hb.mpr (BitVec.eq_of_toNat_eq (by rwa [hpNat, ← hbl])))
       · have hnat := congrArg BitVec.toNat (hb.mp rfl); rw [hpNat, ← hbl] at hnat; simp [hnat]
     exact cborValidateDet_exit_ret (Nat.le_trans ctx.h40 ctx.hwbLe) ctx.hwbFit
-      (by rw [hws1, hwsCur]) (by framecalc using hm1) rfl (hstop.trans hdec) ctx.hQ
+      (by rw [hws1, hwsCur]) (by fperm hm1) rfl (hstop.trans hdec) ctx.hQ
   · obtain ⟨stk', hpn, hrcLen, hstk', hcs'⟩ := hSome hneF
     have hfinF : stk'.isEmpty = false := by
       cases hst : stk' with
@@ -1114,7 +1113,7 @@ private theorem cborVal_doPop (ctx : CborValCtx srcPtr srcLen workPtr workCap sr
     have hsStep : cborStepDet (workCap.toNat / 40) (src.take srcLen.toNat) posCur stkCur =
         some (pEndNat, stk', false) := by rw [hStep]; simp [cborPopStep, hpn, hfinF]
     exact ⟨ws1, stk', by rw [hws1, hwsCur], by rw [hpNat]; exact hLe, hrcLen, hstk',
-      by rw [hpNat]; exact hcs', by framecalc using hm1,
+      by rw [hpNat]; exact hcs', by fperm hm1,
       by rw [hpNat]; exact (cborValidateDet_step_fuel hsStep).trans hrunEq⟩
 
 private theorem cborVal_doPush (_ctx : CborValCtx srcPtr srcLen workPtr workCap src wb R Q)
@@ -1137,7 +1136,7 @@ private theorem cborVal_doPush (_ctx : CborValCtx srcPtr srcLen workPtr workCap 
   have hsp1 : (spCur + 1#64).toNat = (fr :: stkCur).length := by
     rw [BitVec.toNat_add, hspCur, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt hlt64]; simp
   refine ⟨by rw [hpNat]; omega, ws1, fr :: stkCur, hstk1.2.1, by rw [hpNat]; exact hp1LeLen,
-    hsp1, hstk1, fun f hf => ?_, by framecalc using hm1,
+    hsp1, hstk1, fun f hf => ?_, by fperm hm1,
     by rw [hpNat]; exact (cborValidateDet_step_fuel hsStep).trans hrunEq⟩
   rcases List.mem_cons.mp hf with rfl | hr
   · rw [hpNat]; exact hfrCs
@@ -1382,11 +1381,11 @@ theorem cborValidateDet_wp (Γ : Env)
     have h40 : 40 * maxDepth ≤ workCap.toNat := Nat.mul_div_le _ 40
     have hm5 : 5 * maxDepth ≤ 2 ^ 61 := by have := workCap.isLt; omega
     have hm1 : (byteArr workPtr wb ⋆ (bytes srcPtr src ⋆ R)) mem :=
-      bytes_to_byteArr_frame hwbFit (by framecalc using hm)
+      bytes_to_byteArr_frame hwbFit (by fperm hm)
     rw [byteArr_split workPtr wb (off := 40 * maxDepth) (Nat.le_trans h40 hwbLe)] at hm1
     have hm1' : (byteArr workPtr (wb.take (40 * maxDepth)) ⋆
         (byteArr (workPtr + BitVec.ofNat 64 (40 * maxDepth))
-          (wb.drop (40 * maxDepth)) ⋆ bytes srcPtr src ⋆ R)) mem := by framecalc using hm1
+          (wb.drop (40 * maxDepth)) ⋆ bytes srcPtr src ⋆ R)) mem := by fperm hm1
     obtain ⟨ws0, hws0, hm2⟩ := byteArr_to_array64_frame (5 * maxDepth)
       (by rw [List.length_take_of_le (Nat.le_trans h40 hwbLe)]; omega) (by omega) hm1'
     have hmdBv : workCap / 40#64 = BitVec.ofNat 64 maxDepth := BitVec.eq_of_toNat_eq (by
@@ -1410,7 +1409,7 @@ theorem cborValidateDet_wp (Γ : Env)
             sym => fsteps; tactic =>
               exact ⟨ws0, [], hws0, Nat.zero_le _, rfl,
                 ⟨Nat.zero_le _, hws0, (fun _ h => by cases h), by simp⟩,
-                (fun _ h => by cases h), by framecalc using hm2,
+                (fun _ h => by cases h), by fperm hm2,
                 by simp [cborValidDetDepth, hneEmpty, bs]⟩)
           (fun _ ⟨posCur, spCur, ⟨⟩⟩ m
             ⟨wsCur, stkCur, hwsCur, hposLe, hspCur, hstkCur, hcsCur, hmCur, hrunEq⟩ _ => ?_)

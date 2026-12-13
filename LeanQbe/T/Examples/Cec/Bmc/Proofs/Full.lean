@@ -46,6 +46,7 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
@@ -147,9 +148,6 @@ private theorem bmcFull_ret_len {preLen probLen postLen padN restLen wCap : Nat}
     (hPad : padN ≤ postLen) (hRest : restLen = postLen - padN) :
     preLen + probLen + (padN + restLen) = wCap := by omega
 
-private theorem bf_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 /-- FrameCalc V2 WP soundness for `aig_bmc`. -/
 public theorem aig_bmc_wp (Γ : Env)
     (hBuild : Γ.Has "bmc_build" bmcBuildSpec)
@@ -163,7 +161,7 @@ public theorem aig_bmc_wp (Γ : Env)
     ftactic =>
       have hmB : (bmcDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆ bytesMem d.work_ptr workBs ⋆
           (bytesMem hintsPtr hintsBs ⋆ R)) m := by
-        rw [bmcDescMem_eq_At]; exact bf_sep_of_eq hm (by ac_rfl)
+        rw [bmcDescMem_eq_At]; fperm hm
       apply wp_call_of_spec; apply hBuild
       dsimp only [vals, Arg.val]
       refine ⟨d, aigBs, workBs, bytesMem hintsPtr hintsBs ⋆ R, hDescNz, hA, hW, hmB, ?_⟩
@@ -175,7 +173,7 @@ public theorem aig_bmc_wp (Γ : Env)
           fsteps
           ftactic =>
             exact hQ 0#64 workBs' m1 hW' (Or.inr (Or.inr rfl)) (fun h => absurd h (by decide))
-              (fun h => absurd h (by decide)) (bf_sep_of_eq hm1 (by ac_rfl))
+              (fun h => absurd h (by decide)) (sep_cast hm1 (by sep_perm))
       · obtain ⟨g, p, pre, post, hP, hProb, hPl, hPp, hLen, hFit, hm1⟩ := hT rfl
         have hwf := parseAiger19_wf hP
         have hRound := parseCecProb_encodeCecProbOf (bmcProb_wf hwf hProb)
@@ -194,7 +192,7 @@ public theorem aig_bmc_wp (Γ : Env)
                 (Or.inr (Or.inr rfl)) (fun h => absurd h (by decide))
                 (fun h => absurd h (by decide)) ?_
               rw [← hJoin] at *
-              exact bf_sep_of_eq hm1 (by ac_rfl)
+              fperm hm1
           · ftactic =>
               have h8 : (8 : BitVec 64).toNat = 8 := rfl
               rw [h8, hppN, hPl] at hc
@@ -219,7 +217,7 @@ public theorem aig_bmc_wp (Γ : Env)
               refine ⟨encodeCecProbOf p, hintsBs, post.drop padN,
                 bytesMem d.work_ptr pre ⋆ bytesMem (pp + pl) (post.take padN) ⋆
                   Eq ((toBmcDesc d).toBytes.At descPtr) ⋆ bytesMem d.aig_ptr aigBs ⋆ R,
-                hPl.symm, hH, hRestLen, bf_sep_of_eq hm1 (by ac_rfl), ?_⟩
+                hPl.symm, hH, hRestLen, sep_cast hm1 (by sep_perm), ?_⟩
               intro resC rest' m2 hRest' hResC hAcc hSat hm2
               rw [wp_ret]
               have hPadL : (post.take padN).length = padN := by
@@ -246,7 +244,7 @@ public theorem aig_bmc_wp (Γ : Env)
               · rw [← bytesMem_join (a := d.work_ptr) (xs := pre ++ encodeCecProbOf p) hEnd,
                   ← bytesMem_join (a := d.work_ptr) (xs := pre) hPp,
                   ← bytesMem_join (a := pp + pl) (xs := post.take padN) hCw']
-                exact bf_sep_of_eq hm2 (by ac_rfl)
+                fperm hm2
 
 /-! ## 2. Canonical `25`-Row Specification Table & `ModuleOk` -/
 
@@ -295,14 +293,6 @@ private theorem bmc_has_at {Γ : Env} (hSat : Γ.Sat aigBmcSpecs)
     Γ.Has n S :=
   hSat.has (List.mem_of_getElem? hi) hX
 
-private theorem tableImpl_append_trailing {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ =>
-    ⟨h, tableImpl_append_trailing (Nat.succ.inj hl) t⟩
-
 private theorem aigBmc_ownImpl :
     TableImpl aigBmcEnv aigBmcModule.fns aigBmcOwnSpecs := by
   have hSat : aigBmcEnv.Sat aigBmcSpecs := Env.Sat.ofTable_self aigBmcSpecs_nodup
@@ -346,9 +336,11 @@ private theorem aigBmc_ownImpl :
     , trivial ⟩
 
 /-- All `24` C0 functions of `aigBmcModule` implement `aigBmcSpecs`. -/
-public theorem aigBmc_tableImpl : TableImpl aigBmcEnv aigBmcModule.fns aigBmcSpecs :=
-  tableImpl_append_trailing (show aigBmcModule.fns.length = aigBmcOwnSpecs.length from rfl)
-    aigBmc_ownImpl
+public theorem aigBmc_tableImpl : TableImpl aigBmcEnv aigBmcModule.fns aigBmcSpecs := by
+  simpa only [aigBmcSpecs, List.append_nil] using
+    TableImpl.append (f₂ := []) (r₂ := [⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+      cecCheckBytesSpec, true⟩]) aigBmc_ownImpl
+      (show aigBmcModule.fns.length = aigBmcOwnSpecs.length from rfl) trivial
 
 private theorem aigBmcModule_fns_nodup : (aigBmcModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic aigBmcModule_checkAcyclic

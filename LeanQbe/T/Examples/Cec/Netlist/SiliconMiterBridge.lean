@@ -13,31 +13,34 @@ public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Arch-Free Tier-0 Master Zero-Gap Silicon Composition Bridge
+# Arch-Free Tier-0 Silicon Miter Composition Bridge
   (`LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge`)
 
 Strictly Tier-0, ISA-free, solver-free, `<= std3` (`0` `sorry`, `0` warnings, `0` `LeanQbeAttest` /
-`Amd64` / `Arm64` / `FastInterp` / `Kissat` imports) master composition theorem uniting all five
-verified native checkers into a single closed end-to-end correctness theorem with **ZERO unproved
-`FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
+`Amd64` / `Arm64` / `FastInterp` / `Kissat` imports) composition theorems uniting the verified
+native miter checkers for a chip's Quartz model `m : QSeqModule` and elaborated `ElabAigWire` `w`:
 
 1. **Left half (`WordAigNative.modWordToMiterCheckProc`):**
    `QSeqModule.stepFn` → `origProb.outs[*].1` (`modWordPkg_eq_origProb_left_of_post`).
 2. **Right half (`ElabAigNative.elabAigCheckProc` + `elabToMiterCheckProc` +
    `VerilogSpanNative.verilogSpanCheckProc`):**
-   Raw Verilog bytes `nlBs` → `ByteSpanNetlistSat nlBs w v` → concrete `siliconStepOfElabWire` →
-   `origProb.outs[*].2` (`elabWire_eq_origProb_right` + `checkVerilogSpanWire_sound`).
+   `w : ElabAigWire` → concrete `siliconStepOfElabWire` → `origProb.outs[*].2`
+   (`elabWire_eq_origProb_right`), together with `ByteSpanNetlistSat nlBs w v`
+   (`checkVerilogSpanWire_sound`).
 3. **Full Miter Equivalence (`ShardCoverNative` + `MulCutNative` v2):**
-   - `47` non-`MulStage1` shards + `48` `trimWitnessProc` + `1` `maskCoverProc`
-     (`miterEquiv_of_native_trim_cover`),
-   - `MulStage1` shard discharged by `aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` +
-     `mul1Shell` `MiterEquiv` + `4` `BVP1` lane UNSAT packs
-     (`miterEquiv_mul1Sub_of_mulCutLinkPosts`).
-4. **Master Conclusion:**
-   - Generic chip-parameterized `QSeqSiliconStepEquiv` &
-     `qSeqSiliconStepEquiv_of_zero_gap_posts` (chip-specific specializations, such as
-     `baochip1xSiliconCorrectness_of_zero_gap_posts`, live under
-     `Quartz/Bao1x/Netlist/SiliconMiterBao1x.lean`).
+   - `plainShards` + `0..N` `cutShards`, each linked by `trimWitnessProc` and covered by
+     `maskCoverProc` (`miterEquiv_of_native_trim_cover`),
+   - each multiplier cut shard discharged by `aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` +
+     shell `MiterEquiv` + `BVP1` lane UNSAT packs (`miterEquiv_mul1Sub_of_mulCutLinkPosts`).
+4. **Master Conclusion & TCB Boundary:**
+   - Generic chip-parameterized `QSeqSiliconStepEquiv` & `qSeqSiliconStepEquiv_of_multiCut_posts`
+     (chip-specific specializations, such as `baochip1xSiliconCorrectness_of_zero_gap_posts`, live
+     under `Quartz/Bao1x/Netlist/SiliconMiterBao1x.lean`).
+   - **TCB note:** `VSP1` (`ByteSpanNetlistSat`) checks contiguous byte-span partitioning of `nlBs`
+     and `ELAG` structural/dead-net self-consistency; it does **not** parse Verilog syntax or
+     verify cell/port semantic binding to `nlBs`. The Lean netlist elaborator (`Parser`, `Hier`,
+     `ClockTrace`, `Elab`, composite sequential wrappers such as `D-MB-CDN`,
+     `tieUndrivenModOutputs`, and `emitElabAigWitness`) remains in the TCB for `nlBs → w`.
 -/
 
 set_option autoImplicit false
@@ -122,7 +125,8 @@ when instantiated to `qBaochip1xSiliconWrap`, `SiliconFunctionalPins`, and `proj
 
 /-- Native multiplier-cut shard bundle for ONE cut shard (`MulCutNative` v2: `aigCutSubstCheckProc`
 × `2`, `mulCutLinkCheckProc` × `1`, `shell` `MiterEquiv`, and `BVP1` lane UNSAT packs) (`<= std3`).
-Allows a chip to carry `0`, `1` (`cram_axi`), `4` (`bio_bdma`), or arbitrary `N` cut shards. -/
+Allows a chip to carry `0`, `1` (e.g. `cram_axi` or a grouped `bio_bdma` cut), or arbitrary `N`
+cut shards. -/
 public structure MulCutShardBundle where
   shard        : NativeShardEntry
   shellBs      : List UInt8
@@ -146,8 +150,8 @@ public structure MulCutShardBundle where
 
 /-- Generalized full-miter equivalence bundle combining `ShardCoverNative` (`plainShards` +
 `0..N` `cutShards`, `trimWitnessPost` × `M`, `maskCoverPost` × `1`) and `MulCutNative` v2
-per cut shard (`<= std3`). Supports `0` cuts (SAT-only or hypothesis-discharged), `1` cut
-(`cram_axi`), `4` cuts (`bio_bdma`), or arbitrary `N` cuts uniformly. -/
+per cut shard (`<= std3`). Supports `0` cuts, `1` cut (e.g. `cram_axi` or a grouped `bio_bdma`
+cut), or arbitrary `N` cuts uniformly. -/
 public structure MultiCutFullMiterBundle (origBs : List UInt8) (origProb : CecProb) where
   plainShards : List NativeShardEntry
   cutShards   : List MulCutShardBundle
@@ -452,11 +456,10 @@ def FullMiterNativeBundle.toMultiCut {origBs : List UInt8} {origProb : CecProb}
   hCoverPost := b.hCoverPost
   hPlainEquiv := b.hNonMul1Equiv
 
-/-- **Full-Miter Equivalence from Zero-Gap Native Posts (`<= std3`):**
+/-- **Full-Miter Equivalence from Native Checker Posts (`<= std3`):**
 Composes `ShardCoverNative.miterEquiv_of_native_trim_cover` (`nonMul1Shards` + `mul1Shard`) with
-`MulCutNative.miterEquiv_mul1Sub_of_mulCutLinkPosts` (discharging all 4 `MulStage1` linkage
-obligations `hMulDims`, `hMul1Link`, `hMul1Shell`, `hMul1Lanes` natively) into full
-`MiterEquiv origProb.toMiter`. -/
+`MulCutNative.miterEquiv_mul1Sub_of_mulCutLinkPosts` (discharging the single-cut `MulStage1`
+linkage obligations natively) into full `MiterEquiv origProb.toMiter`. -/
 theorem miterEquiv_full_of_zero_gap_posts
     {origBs : List UInt8} {origProb : CecProb}
     (hOrig : parseCecProb origBs = some origProb)
@@ -464,17 +467,17 @@ theorem miterEquiv_full_of_zero_gap_posts
     MiterEquiv origProb.toMiter :=
   miterEquiv_of_multiCut_bundle hOrig b.toMultiCut
 
-/-! ## 5. Generic Zero-Gap Silicon Correctness Theorems (`<= std3`) -/
+/-! ## 5. Generic Silicon Miter Composition Theorems (`<= std3`) -/
 
-/-- **Generic Zero-Gap Single-Step Composition (`qSeqSiliconStepEquiv_of_miter_and_posts`,
-`<= std3`):**
+/-- **Generic Single-Step Composition (`qSeqSiliconStepEquiv_of_miter_and_posts`, `<= std3`):**
 Unites:
 - Left half: `WordAigNative.modWordPkg_eq_origProb_left_of_post`
-- Right half: `ElabAigNative.elabWire_eq_origProb_right`
+- Right half: `ElabAigNative.elabWire_eq_origProb_right` + `checkVerilogSpanWire_sound`
 - Full miter equivalence: `MiterEquiv origProb.toMiter`
 - Boundary alignment: `BoundaryAlign`
-into exact `QSeqSiliconStepEquiv` on the concrete `siliconStepOfElabWire` with **ZERO unproved
-`FrontEndLowering` hypothesis**! -/
+into `QSeqSiliconStepEquiv` on the concrete `siliconStepOfElabWire w` alongside
+`ByteSpanNetlistSat nlBs w v` (which checks byte-span partitioning of `nlBs` and `ELAG` structural
+consistency; the Lean netlist elaborator remains in the TCB for `nlBs → w`). -/
 theorem qSeqSiliconStepEquiv_of_miter_and_posts
     {In State Out : QType} {nConnPo : Nat}
     {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
@@ -574,12 +577,12 @@ theorem qSeqSiliconStepEquiv_of_miter_and_posts
       exact hPo.symm.trans (hEqL.symm.trans (hEqM.trans hEqR))
   · exact ⟨vV, hVVParse, hByteSat⟩
 
-/-- **Generic Zero-Gap End-to-End Composition (`qSeqSiliconStepEquiv_of_zero_gap_posts`,
+/-- **Generic Single-Cut End-to-End Composition (`qSeqSiliconStepEquiv_of_zero_gap_posts`,
 `<= std3`):**
-Unites ALL native checkers (`modWordToMiterCheckProc`, `elabAigCheckProc`, `elabToMiterCheckProc`,
+Unites the native checkers (`modWordToMiterCheckProc`, `elabAigCheckProc`, `elabToMiterCheckProc`,
 `verilogSpanCheckProc`, `trimWitnessProc`, `maskCoverProc`, `aigCutSubstCheckProc`,
-`mulCutLinkCheckProc`, plus `MiterEquiv` on non-`MulStage1` shards + `mul1Shell` and `Unsat` on
-`BVP1` lanes) into `QSeqSiliconStepEquiv` + `ByteSpanNetlistSat` in one call. -/
+`mulCutLinkCheckProc`, plus `MiterEquiv` on plain shards + shell and `Unsat` on `BVP1` lanes) into
+`QSeqSiliconStepEquiv` on `siliconStepOfElabWire w` plus `ByteSpanNetlistSat nlBs w v`. -/
 theorem qSeqSiliconStepEquiv_of_zero_gap_posts
     {In State Out : QType} {nConnPo : Nat}
     {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
@@ -607,7 +610,7 @@ theorem qSeqSiliconStepEquiv_of_zero_gap_posts
   qSeqSiliconStepEquiv_of_miter_and_posts m pinPred projOut encodePhysPi rmap invBit
     hOrig hFlopSz hConnPoEq hLeft hRight (miterEquiv_full_of_zero_gap_posts hOrig hMiter) hBound
 
-/-- **Generic Multi-Cut Zero-Gap End-to-End Composition (`qSeqSiliconStepEquiv_of_multiCut_posts`,
+/-- **Generic Multi-Cut End-to-End Composition (`qSeqSiliconStepEquiv_of_multiCut_posts`,
 `<= std3`):**
 Generalizes `qSeqSiliconStepEquiv_of_zero_gap_posts` to arbitrary `0..N` multiplier-cut shards
 (`MultiCutFullMiterBundle`). -/
