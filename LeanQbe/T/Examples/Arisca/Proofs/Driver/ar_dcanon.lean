@@ -591,9 +591,10 @@ private theorem dcanonMem_iff_gate {cx dPtr : Val i64} {s : ArCtxState}
          (array64 dPtr d ⋆ arrayPad i32 s.gsy gsy ⋆ array64 s.gcl gcl ⋆
           array64 s.gch gch ⋆ R)) m := by
   dsimp only [DcanonMem]
-  simp only [Std.ExtHashMap.sep_assoc]
-  rw [arCtxMem_iff_gate]
-  simp only [Std.ExtHashMap.sep_assoc]
+  have hiff := arCtxMem_iff_gate (cx := cx) (s := s) (m := m)
+    (R := array64 dPtr d ⋆ arrayPad i32 s.gsy gsy ⋆ array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ R)
+  exact ⟨fun h => let ⟨hl, hm⟩ := hiff.mp (by fperm h); ⟨hl, hm⟩,
+    fun ⟨hl, hm⟩ => by have h := hiff.mpr ⟨hl, hm⟩; fperm h⟩
 
 private theorem dcanonMem_repack_gsy {cx dPtr : Val i64} {s : ArCtxState}
     {d : List (BitVec 64)} {gsy0 gsy' : List (BitVec 32)}
@@ -607,7 +608,7 @@ private theorem dcanonMem_repack_gsy {cx dPtr : Val i64} {s : ArCtxState}
   dsimp only [DcanonMem]
   rw [fc_arrayPad (ty := i32),
     show (i32 : Ty).bytes = (32 + 7) / 8 from rfl, hlen]
-  exact sep_cast hm (by simp only [Std.ExtHashMap.sep_assoc])
+  fperm hm
 
 private theorem dcanonMem_repack_gcl_gch {cx dPtr : Val i64} {s : ArCtxState}
     (hl : ArCtxLengthsOk s) {d : List (BitVec 64)} {gsy : List (BitVec 32)}
@@ -618,7 +619,7 @@ private theorem dcanonMem_repack_gcl_gch {cx dPtr : Val i64} {s : ArCtxState}
     DcanonMem cx dPtr s d gsy gcl gch R m := by
   rw [toArCtx_set_gcl, show { s with gcl := s.toArCtx.gcl } = s from rfl,
     ← arCtxMem_eq_bytes hl] at hm
-  exact sep_cast hm (by simp only [Std.ExtHashMap.sep_assoc])
+  dsimp only [DcanonMem]; fperm hm
 
 private theorem dcanonMem_repack_gsy_gcl_gch {cx dPtr : Val i64} {s : ArCtxState}
     (hl : ArCtxLengthsOk s) {d : List (BitVec 64)} {gsy0 gsy' : List (BitVec 32)}

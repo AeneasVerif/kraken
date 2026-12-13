@@ -1085,11 +1085,8 @@ public theorem ar_do_gate_eval_wp {Γ : LeanQbe.T.Env}
                   array (t := i32) s.partner partnerArr ⋆ rsMem sO rM rL rH rP ⋆ F) mC := by
                 rw [show sO.gsy = s.gsy by rw [hsO_eq], show sO.gcl = s.gcl by rw [hsO_eq],
                   show sO.gch = s.gch by rw [hsO_eq]] at hmC
-                by_cases ho0 : o = 0#32
-                · exact sep_cast hmC
-                    (by simp only [pD, dD, dOther, pOther, ite_eq_left ho0]; sep_perm)
-                · exact sep_cast hmC
-                    (by simp only [pD, dD, dOther, pOther, ite_eq_right ho0]; sep_perm)
+                by_cases ho0 : o = 0#32 <;>
+                  simp only [pD, dD, dOther, pOther, ho0, ↓reduceIte] at hmC <;> fperm hmC
               clear hmD hmC hmO
               have hgY1_l : gY1.length = gsy.length := hgY1.trans hgY_l
               have hgL1_l : gL1.length = gcl.length := hgL1.trans hgL_l

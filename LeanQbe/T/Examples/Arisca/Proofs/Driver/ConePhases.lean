@@ -116,7 +116,7 @@ public abbrev ConeSame (s s' : ArCtxState) : Prop :=
     ix := s'.ix, ix2 := s'.ix2, cur_rm := s'.cur_rm, cur_rl := s'.cur_rl,
     cur_rh := s'.cur_rh, cur_rp := s'.cur_rp, cur_nr := s'.cur_nr }
 
-public abbrev ConeTQSame (s s' : ArCtxState) : Prop :=
+private abbrev ConeTQSame (s s' : ArCtxState) : Prop :=
   s' = { s with
     pos := s'.pos, tc := s'.tc, tn := s'.tn, pc := s'.pc, ptop := s'.ptop,
     qn := s'.qn, ix := s'.ix, ix2 := s'.ix2, cur_rm := s'.cur_rm,
@@ -1073,7 +1073,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
           apply cone_wp_call; dsimp only [vals, Arg.val]
           refine hNW _ _ _ _ ⟨sL, artBytes, RnwL,
             by rw [hsL_art]; exact hart64, by rw [hsL_nw]; exact hnw4,
-            sep_cast hmL (by dsimp only [RnwL]; sep_perm),
+            (by dsimp only [RnwL]; fperm hmL),
             fun okV v sV mV hifV hmV => ?_⟩
           cases hokV : okV
           · rw [hokV] at hifV
@@ -1087,7 +1087,8 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
                 aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
               rw [hsV_eq] at hmV ⊢
-              exact sep_cast hmV (by dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf]; sep_perm)
+              dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmV ⊢
+              fperm hmV
             exact hQ false sV ruleOff ruleN rsM rsL rsH rsPool aL mV
               (by rw [hsV_eq]; exact hpcL) (by rw [hsV_eq]; exact htcL)
               (by rw [hsV_eq, hsL]; exact hrsn_le) (by rw [hsV_eq, hsL]; exact hrspt_le)
@@ -1121,7 +1122,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
               dsimp only [RnwL] at hmV
               rw [cone_rbase_pos_eq (s := sL) (s' := sV) (by rw [hsV_eq])] at hmV
               rw [show sV.art = sL.art by rw [hsV_eq]]
-              exact sep_cast hmV (by dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf]; sep_perm)
+              dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf]; fperm hmV
             change wp Γ Q X (coneAfterNwExpr cx root k i v okL J) mV
             exact cone_step_v_wp hApply hV0 hRep0 hro_len hrn_len hrsm_len hrsl_len hrsh_len
               hi_lt hip1 hpcL htcL htnL htcap30 hqcap16 hqcap32 hptL hpcap32 hnnets30 h2nnets32

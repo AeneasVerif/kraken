@@ -323,4 +323,19 @@ public theorem tgeom_rw {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
     gsy_eq := h16 ▸ h15 ▸ ht.gsy_eq, gcl_eq := h17 ▸ h16 ▸ ht.gcl_eq,
     gch_eq := h18 ▸ h17 ▸ ht.gch_eq }
 
+public theorem bindRep_rw {s0 s : ArCtxState} {g : Aig}
+    {bindArr inNetArr outRefArr : List (BitVec 32)}
+    (hb : BindRep s0 g bindArr inNetArr outRefArr)
+    (h1 : s.n_nets = s0.n_nets) (h2 : s.n_in = s0.n_in)
+    (h3 : s.n_out = s0.n_out) (h4 : s.spec = s0.spec) :
+    BindRep s g bindArr inNetArr outRefArr :=
+  { nets_le := h1 ▸ hb.nets_le, bind_len := h1 ▸ hb.bind_len,
+    bind_bound := h1 ▸ hb.bind_bound, spec_bd := h4 ▸ hb.spec_bd,
+    in_len := h2 ▸ hb.in_len, in_eq := h2 ▸ hb.in_eq, i_even := h4 ▸ hb.i_even,
+    in_ok := fun i hi => by rw [h2] at hi; rw [h1, h4]; exact hb.in_ok i hi,
+    out_len := h3 ▸ hb.out_len, out_eq := h3 ▸ hb.out_eq, out_even := h4 ▸ hb.out_even,
+    out_bounds := by
+      rw [show s.modW = s0.modW by simp only [ArCtxState.modW, h4, h3]]; exact hb.out_bounds,
+    out_ok := fun j hj => by rw [h3] at hj; rw [h1, h4]; exact hb.out_ok j hj }
+
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

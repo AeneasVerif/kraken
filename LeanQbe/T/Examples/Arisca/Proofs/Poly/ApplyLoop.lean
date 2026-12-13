@@ -754,7 +754,7 @@ private theorem apply_je_wp (Γ : T.Env)
       · ftactic => rfl
       · ftactic => rfl
       · ftactic =>
-          obtain ⟨rfl, rfl⟩ : l = 0#64 ∧ h = 0#64 := ⟨by bv_omega, by bv_omega⟩
+          obtain ⟨rfl, rfl⟩ : l = 0#64 ∧ h = 0#64 := ⟨by wnf_omega, by wnf_omega⟩
           try apply hJs
           exact apply_inner_skip_step hr_lt (fun σ hV => by
             dsimp only [termEval]; rw [← hrl_eq, ← hrh_eq]

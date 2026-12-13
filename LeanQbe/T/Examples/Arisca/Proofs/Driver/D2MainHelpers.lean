@@ -201,20 +201,14 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
       rw [hcm, hcl, hch, hcp,
         show s1'.rs_m = sR.rs_m by rw [hsR], show s1'.rs_l = sR.rs_l by rw [hsR],
         show s1'.rs_h = sR.rs_h by rw [hsR], show s1'.rs_pool = sR.rs_pool by rw [hsR]]
-      exact sep_cast hmR_ar (by dsimp only [Rapply]; sep_perm)
+      dsimp only [Rapply]; fperm hmR_ar
     have hrsn_eq : s1'.rs_n = s2.rs_n := by rw [hs1'_s1]
-    refine main_apply_step Γ hApply hb htLen hdLenR
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
+    refine main_apply_step Γ hApply hb hdLenR
       (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
       (by rw [hsR_s1, hs1_eq])
       (by simp only [ArCtxState.modW, show sR.spec = s0.spec by rw [hsR_s1, hs1_eq],
             show sR.n_out = s0.n_out by rw [hsR_s1, hs1_eq]])
-      (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
+      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
       hpcR htcR htnR hptR hixSwR (fun ρ => (hRep ρ).1)
       (fun ρ => by
         rw [hsym_val, hcnr, hrsm_eq, hrsl_eq, hrsh_eq, hrsp_eq]
@@ -286,19 +280,13 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
       rw [hcm, hcl, hch, hcp,
         show s1'.rm2 = sR.rm2 by rw [hsR], show s1'.rl2 = sR.rl2 by rw [hsR],
         show s1'.rh2 = sR.rh2 by rw [hsR], show s1'.rpool = sR.rpool by rw [hsR]]
-      exact sep_cast hmR_ar (by dsimp only [Rapply]; sep_perm)
-    refine main_apply_step Γ hApply hb htLen hdLenR
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
+      dsimp only [Rapply]; fperm hmR_ar
+    refine main_apply_step Γ hApply hb hdLenR
       (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
       (by rw [hsR_s1, hs1_eq])
       (by simp only [ArCtxState.modW, show sR.spec = s0.spec by rw [hsR_s1, hs1_eq],
             show sR.n_out = s0.n_out by rw [hsR_s1, hs1_eq]])
-      (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
-      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
+      (by rw [hsR_s1, hs1_eq]) (by rw [hsR_s1, hs1_eq])
       hpcR htcR htnR hptR hixSwR (fun ρ => (hRep ρ).1)
       (fun ρ => by
         rw [hsym_val]
@@ -577,18 +565,12 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
       RcurF ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mF := by
     dsimp only [RcurF, sF, dF, rmF, rlF, rhF, rpF] at hmF ⊢
     fperm hmF
-  refine main_apply_step Γ hApply hb htLen hdLenF (sA := sF)
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
+  refine main_apply_step Γ hApply hb hdLenF (sA := sF)
     (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
     (by rw [hsF_s1, hs1_eq])
     (by simp only [ArCtxState.modW, show sF.spec = s0.spec by rw [hsF_s1, hs1_eq],
           show sF.n_out = s0.n_out by rw [hsF_s1, hs1_eq]])
-    (by rw [hsF_s1, hs1_eq])
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
-    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
+    (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
     hpcL htcL htnL hptL hixSw1' (fun ρ => (hRep ρ).1)
     (fun ρ => by
       dsimp only [rmF, rlF, rhF, rpF]

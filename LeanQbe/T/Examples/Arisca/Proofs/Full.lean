@@ -25,7 +25,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 Upward-only composition of the `4` segment certificates (`Header`, `Parse`, `Poly`, `Driver`) into
 flat `ariscaModule_ok : ModuleOk ariscaEnv ariscaModule`, deriving top-level
-`arisca_check_aig_sound`, `arisca_check_bytes_sound`, `nvMem_ok`, and `arisca_check_bytes_nv`
+`arisca_check_bytes_sound`, `nvMem_ok`, and `arisca_check_bytes_nv`
 with `XPost := False` (`0` `public section`, `0` `Arisca.Proof.*` imports, `<= std3`).
 -/
 
@@ -47,18 +47,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Driver
 
 /-- Canonical closed `Env` implementing `ariscaModule` (`45` rows). -/
 @[expose] public def ariscaEnv : T.Env := T.Env.ofTable ariscaSpecTable
-
-/-- Callee prefix before `arisca_check_aig` inside `ariscaModule.fns` (`42` fns). -/
-public def ariscaAigPre : List Fn :=
-  Src.Header.fns ++ Src.Parse.fns ++ Src.Poly.fns ++ Src.Driver.fns.take 11
-
-/-- Shared AIG+ART checker `arisca_check_aig` (`43`rd slot of `ariscaModule.fns`). -/
-public def ariscaCheckAigFn : Fn :=
-  ⟨"arisca_check_aig", [i64, i64, i64], [.bool], Src.Driver.arisca_check_aig_body⟩
-
-/-- Restricted `Env` visible to `arisca_check_aig` (`42` declared internal callees). -/
-public def ariscaAigSolvedEnv : T.Env :=
-  T.Env.restrict ariscaEnv (ariscaAigPre.map Fn.sig ++ ariscaModule.externs.map Extern.sig)
 
 /-- Callee prefix before `arisca_check_bytes` inside `ariscaModule.fns` (`44` fns). -/
 public def ariscaPre : List Fn :=
@@ -177,49 +165,9 @@ public theorem ariscaModule_ok : ModuleOk ariscaEnv ariscaModule :=
   Module.moduleOk_of_checkAcyclic ariscaModule_checkAcyclic ariscaModule_wf
     (Env.ofTable_sound ariscaModule_fns_nodup ariscaModule_tableImpl)
 
-private theorem ariscaModule_fns_aig_split :
-    ariscaModule.fns = ariscaAigPre ++ ariscaCheckAigFn :: Src.Driver.fns.drop 12 := by
-  rfl
-
 private theorem ariscaModule_fns_split :
     ariscaModule.fns = ariscaPre ++ [ariscaCheckBytesFn] := by
   rfl
-
-/-- Top-level `arisca_check_aig` ART v1.5 soundness (`XPost := False`, `<= std3`) restricted to
-the `42` declared internal callees (`spec = 0 / 1` multiplier and `spec = 2` `SPEC_MITER`). -/
-private theorem arisca_check_aig_sound (cx art artLen : BitVec 64)
-    (m : Mem 64) (Q : Post [.bool]) (s : ArCtxState) (g : Aig)
-    (aig : List (BitVec 64)) (olit : List (BitVec 32)) (artBytes : List UInt8) (R : Mem 64 → Prop)
-    (hwPos : 0 < s.w.toNat) (hwFit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
-    (htop : s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length)
-    (htle : s.top.toNat ≤ s.wlen.toNat)
-    (haig : s.aig = s.w + 776#64)
-    (hol : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)))
-    (hAigArr : AigArraysRep g aig olit)
-    (hM : s.M.toNat = g.M) (hI : s.I.toNat = g.I)
-    (hA : s.A.toNat = g.ands.length) (hO : s.O.toNat = g.outs.length)
-    (hrsn : s.rs_n = 0#32) (hrspt : s.rs_ptop = 0#64) (hrscap : s.rs_cap = 0#32)
-    (hrspcap : s.rs_pcap = 0#64) (hptop : s.ptop = 0#64) (htn : s.tn = 0#32) (hqn : s.qn = 0#32)
-    (hpc : s.pc = 0#32) (htc : s.tc = 0#32) (hcnr : s.cur_nr = 0#32)
-    (hartLen : artLen.toNat = artBytes.length) (hartFit : art.toNat + artBytes.length < 2 ^ 64)
-    (hm : (arCtxMem cx s ⋆ array64 s.aig aig ⋆
-      array (t := i32) s.olit olit ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-      bytes art artBytes ⋆ R) m)
-    (hQ : ∀ (ok : Bool) (m' : Mem 64),
-      (ok = true → ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-      (∃ s' : ArCtxState,
-        (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-          bytes art artBytes ⋆ R) m') →
-      Q (ok, ⟨⟩) m') :
-    Func.wp ariscaAigSolvedEnv Src.Driver.arisca_check_aig_body
-      (cx, art, artLen, ⟨⟩) m Q (fun _ _ _ _ => False) :=
-  ariscaModule_ok.wp_restrict (fn := ariscaCheckAigFn) ariscaModule_fns_aig_split
-    (ariscaEnv_row_at 42 ⟨"arisca_check_aig", [i64, i64, i64], [.bool],
-        ariscaCheckAigSpec, true⟩ (by rfl) (by intro _ _ _ _ h; exact h)
-      (cx, art, artLen, ⟨⟩) m Q (fun _ _ _ _ => False)
-      ⟨s, g, aig, olit, artBytes, R, hwPos, hwFit, htop, htle, haig, hol, hAigArr,
-        hM, hI, hA, hO, hrsn, hrspt, hrscap, hrspcap, hptop, htn, hqn, hpc, htc, hcnr,
-        hartLen, hartFit, hm, fun ok m' hok hm' => hQ ok m' hok hm'⟩)
 
 /-- Top-level `arisca_check_bytes` ART v1.5 soundness (`XPost := False`, `<= std3`) restricted to
 the `44` declared internal callees (`spec = 0 / 1` multiplier and `spec = 2` `SPEC_MITER`). -/
