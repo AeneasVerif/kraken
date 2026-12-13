@@ -48,9 +48,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Iterative Cold-Dec State, Invariants & Transition Helpers -/
 
-private structure Hide (P : Prop) : Prop where
-  val : P
-
 private structure DecState where
   st : RtC0State
   curObjs : List LcnfObj
@@ -687,13 +684,13 @@ private theorem dec_inner_child_step_wp {Γ : Env} {Q : Post []} {X : XPost}
               rw [show ds.st.hdr.s_work = dis.st.hdr.s_work from
                 hPreL.2.2.2.2.1.symm.trans hPreI.2.2.2.2.1]
               refine FC.Head.head_wp_store rfl (by erw [bv64_mul8_comm dis.wl.length]; rfl)
-                (rtC0Inv_store_work hIdxWork c (by simpa [sep_assoc] using hmIH.val))
+                (rtC0Inv_store_work hIdxWork c (by fperm hmIH.val))
                 (fun mI2 hmI2 => ?_)
               let wbI2 := dis.st.workBuf.set dis.wl.length c
               let hlenI2 : wbI2.length = dis.st.hdr.s_work_cap.toNat := by
                 simpa [wbI2] using dis.st.workLen
               have hmI2H : Hide ((rtC0Inv rt (RtC0State.withWorkBuf dis.st wbI2 hlenI2) ⋆
-                  lcnfHeap dis.curObjs ⋆ R) mI2) := ⟨by simpa [sep_assoc] using hmI2⟩
+                  lcnfHeap dis.curObjs ⋆ R) mI2) := ⟨by fperm hmI2⟩
               clear hmI2
               sym =>
                 fsteps_nogrp
@@ -787,10 +784,13 @@ private theorem dec_inner_free_exit_wp {Γ : Env} {Q : Post []} {X : XPost}
       (lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ R)) mI := by
     have hf1 := hm_heap_left hmI
     rw [lcnfHeap_focus dis.curObjs hxI, ← lcnfHeap_eraseIdx] at hf1
-    have hf2 : ((freeObjLayout dis.curObjs[idxX].addr dis.curObjs[idxX].totalBytes
-          dis.curObjs[idxX].header ⋆ lcnfHeap (dis.curObjs.eraseIdx idxX)) ⋆
-        (rtC0Inv rt dis.st ⋆ R)) mI :=
-      sep_mono (fun _ h => sep_mono (fun _ h0 => lcnfObjMem_to_freeObjLayout hwfXI h0) h) hf1
+    have hf1' : (lcnfObjMem dis.curObjs[idxX] ⋆
+        (lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ rtC0Inv rt dis.st ⋆ R)) mI := by fperm hf1
+    have hf2 : (freeObjLayout dis.curObjs[idxX].addr dis.curObjs[idxX].totalBytes
+          dis.curObjs[idxX].header ⋆
+        (lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ rtC0Inv rt dis.st ⋆ R)) mI := by
+      sep_frame hf1'
+      exact fun _ => lcnfObjMem_to_freeObjLayout hwfXI
     fperm hf2
   rw [← hxIA]; simp only [wp]
   refine ⟨(fun _ m' => J (BitVec.ofNat 64 dis.wl.length, ()) m'), X,
@@ -803,8 +803,7 @@ private theorem dec_inner_free_exit_wp {Γ : Env} {Q : Post []} {X : XPost}
     hwfXI.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.2.1, hmFocus,
     fun st' m' hM' hR' hW' hm' => hIH ⟨st', dis.curObjs.eraseIdx idxX, dis.wl⟩ m'
       (by rw [List.length_eraseIdx_of_lt hxI, hlenI]; omega)
-      (dec_free_inv hNodupO hWfO hAllH.val hxI hiEq hM' hR' hW'
-        (by simpa only [sep_assoc] using hm'))⟩
+      (dec_free_inv hNodupO hWfO hAllH.val hxI hiEq hM' hR' hW' (by fperm hm'))⟩
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_dec_ref_cold`. -/
 public theorem lcnf_dec_ref_cold_wp (Γ : Env)
@@ -820,7 +819,7 @@ public theorem lcnf_dec_ref_cold_wp (Γ : Env)
   have hNodupO := lcnfHeap_nodup_addrs (hm_heap_left hm)
   obtain ⟨idx0, hidx0, rfl⟩ := List.mem_iff_getElem.mp ho0
   subst had0
-  have hmF := rtC0Inv_focus_hdr (R := lcnfHeap objs ⋆ R) (by rw [← sep_assoc]; exact hm)
+  have hmF := rtC0Inv_focus_hdr (R := lcnfHeap objs ⋆ R) (by fperm hm)
   clear hm
   sym =>
     fsteps_nogrp
@@ -833,16 +832,15 @@ public theorem lcnf_dec_ref_cold_wp (Γ : Env)
       let st1 := RtC0State.withColdDecsInc st
       have hWork0 : 0 < st1.workBuf.length := by rw [st1.workLen]; change 0 < st.workCap; omega
       simp only [toRtHdrRec_set_s_st_cold_decs] at hm1p
-      have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs ⋆ R)) m1p := by
-        apply rtC0Inv_withHdr_rec (st := st)
-        rw [sep_assoc]; exact hm1p
+      have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs ⋆ R)) m1p :=
+        rtC0Inv_withHdr_rec (st := st) (hm := by fperm hm1p)
       clear hm1p
       refine FC.Head.head_wp_store rfl
         (by simp [st1, RtC0State.withColdDecsInc, RtC0State.withColdDecs])
         (rtC0Inv_store_work hWork0 objs[idx0].addr hmWork1) (fun m2 hm2 => ?_)
       let wb2 := st1.workBuf.set 0 objs[idx0].addr
       let st2 := RtC0State.withWorkBuf st1 wb2 (by simpa [wb2] using st1.workLen)
-      have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs ⋆ R) m2 := by simpa [sep_assoc] using hm2
+      have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs ⋆ R) m2 := by fperm hm2
       clear hm2
       refine rt_wp_while_state1 (fun ds : DecState => BitVec.ofNat 64 ds.wl.length)
         (fun ds : DecState => ds.curObjs.length) (DecInv rt objs[idx0].addr objs st R)
@@ -894,8 +892,7 @@ public theorem lcnf_dec_ref_cold_wp (Γ : Env)
             rw [show st.hdr.s_work = ds.st.hdr.s_work from hPreL.2.2.2.2.1]
             have hloadWork : loadVal mL i64 (ds.st.hdr.s_work + BitVec.ofNat 64 (8 * sp')) =
                 some ds.curObjs[idxX].addr := by
-              simpa only [hWorkAtSp] using rtC0Inv_load_work hSpWork
-                (by simpa [sep_assoc] using hmLH.val)
+              simpa only [hWorkAtSp] using rtC0Inv_load_work hSpWork (by fperm hmLH.val)
             refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ ds.curObjs[idxX].addr hloadWork ?_
             refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ ds.curObjs[idxX].header
               (lcnfHeap_load_header hxC (hm_heap_left hmLH.val)) ?_

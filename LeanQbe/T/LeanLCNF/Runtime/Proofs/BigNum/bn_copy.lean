@@ -61,12 +61,14 @@ public theorem bn_copy_wp (Γ : Env) :
           sym =>
             fsteps
             ftactic =>
-              rw [bv_toNat_ofNat_lt hlt64] at *
+              rename_i mPost pk hpk _ hmPost
+              subst hpk
+              simp only [bv64_mul8_toNat_div8 hlt61] at hmPost
               rw [bv_ofNat_add_one]
               refine hRec (idx + 1, xs.set idx srcXs[idx]) _ (by omega)
                 ⟨hiLt, by simp [hlenEq],
                   by dsimp only; rw [hxsEq, replacePrefix_set (by omega) (by omega)]⟩
-                (by simp only [bv64_mul8_toNat_div8 hlt61] at *; framecalc)
+                (by framecalc using hmPost)
       · ftactic =>
           have hDone : idx = n.toNat := by wnf_omega
           rw [hDone] at hxsEq

@@ -62,65 +62,34 @@ private theorem ne_add_pos {a k : Nat} (hk : 0 < k) : a ≠ a + k :=
 
 /-! ## 1. Algebraic Invariant Maintenance & Shared 1× Loop Helpers -/
 
-private theorem mul1_inv_step1 {outP bP a0 carry s cy bj : Nat} {j : Nat}
+private theorem mul1_inv_step {step outP bP a0 carry s cy bj j : Nat}
     (hInv : outP + 2 ^ (64 * j) * carry = bP * a0)
-    (hStep : s + 2 ^ 64 * cy = bj * a0 + carry) :
-    (outP + 2 ^ (64 * j) * s) + 2 ^ (64 * (j + 1)) * cy =
+    (hStep : s + 2 ^ (64 * step) * cy = bj * a0 + carry) :
+    (outP + 2 ^ (64 * j) * s) + 2 ^ (64 * (j + step)) * cy =
       (bP + 2 ^ (64 * j) * bj) * a0 := by
-  have hp : 2 ^ (64 * (j + 1)) = 2 ^ (64 * j) * 2 ^ 64 := by rw [Nat.mul_add, Nat.pow_add]
-  rw [hp]
-  generalize (2 : Nat) ^ (64 * j) = P at hInv ⊢
-  grind
+  have hP := congrArg (2 ^ (64 * j) * ·) hStep
+  rw [Nat.mul_add 64 j step, Nat.pow_add, Nat.add_mul bP]
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at hP ⊢
+  omega
 
-private theorem mul1_inv_step4 {outP bP a0 carry s4 cy b4 : Nat} {j : Nat}
-    (hInv : outP + 2 ^ (64 * j) * carry = bP * a0)
-    (hStep : s4 + 2 ^ 256 * cy = b4 * a0 + carry) :
-    (outP + 2 ^ (64 * j) * s4) + 2 ^ (64 * (j + 4)) * cy =
-      (bP + 2 ^ (64 * j) * b4) * a0 := by
-  have hp : 2 ^ (64 * (j + 4)) = 2 ^ (64 * j) * 2 ^ 256 := by
-    rw [show 64 * (j + 4) = 64 * j + 256 by omega, Nat.pow_add]
-  rw [hp]
-  generalize (2 : Nat) ^ (64 * j) = P at hInv ⊢
-  grind
-
-private theorem addmul1_inv_step1 {outPre outNew aPrev carry cy ai cur o0 bj bPre : Nat}
-    {i j : Nat}
-    (hSwap : outNew + 2 ^ (64 * (i + j)) * cur = outPre + 2 ^ (64 * (i + j)) * o0)
-    (hStep : o0 + 2 ^ 64 * cy = cur + bj * ai + carry)
+private theorem addmul1_inv_step {step outPre outNew aPrev carry cy ai cur o bj bPre i j : Nat}
+    (hSwap : outNew + 2 ^ (64 * (i + j)) * cur = outPre + 2 ^ (64 * (i + j)) * o)
+    (hStep : o + 2 ^ (64 * step) * cy = cur + bj * ai + carry)
     (hInv : outPre + 2 ^ (64 * (i + j)) * carry = aPrev + 2 ^ (64 * i) * (bPre * ai)) :
-    outNew + 2 ^ (64 * (i + (j + 1))) * cy =
+    outNew + 2 ^ (64 * (i + (j + step))) * cy =
       aPrev + 2 ^ (64 * i) * ((bPre + 2 ^ (64 * j) * bj) * ai) := by
-  have hp1 : 2 ^ (64 * (i + (j + 1))) = 2 ^ (64 * (i + j)) * 2 ^ 64 := by
-    rw [show 64 * (i + (j + 1)) = 64 * (i + j) + 64 by omega, Nat.pow_add]
-  have hp2 : 2 ^ (64 * (i + j)) = 2 ^ (64 * i) * 2 ^ (64 * j) := by
-    rw [Nat.mul_add, Nat.pow_add]
-  rw [hp1]
-  rw [hp2] at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * i) = Pi at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * j) = Pj at hSwap hInv ⊢
-  grind
-
-private theorem addmul1_inv_step4 {outPre outNew aPrev carry cy ai cur4 o4 b4 bPre : Nat}
-    {i j : Nat}
-    (hSwap : outNew + 2 ^ (64 * (i + j)) * cur4 = outPre + 2 ^ (64 * (i + j)) * o4)
-    (hStep : o4 + 2 ^ 256 * cy = cur4 + b4 * ai + carry)
-    (hInv : outPre + 2 ^ (64 * (i + j)) * carry = aPrev + 2 ^ (64 * i) * (bPre * ai)) :
-    outNew + 2 ^ (64 * (i + (j + 4))) * cy =
-      aPrev + 2 ^ (64 * i) * ((bPre + 2 ^ (64 * j) * b4) * ai) := by
-  have hp1 : 2 ^ (64 * (i + (j + 4))) = 2 ^ (64 * (i + j)) * 2 ^ 256 := by
-    rw [show 64 * (i + (j + 4)) = 64 * (i + j) + 256 by omega, Nat.pow_add]
-  have hp2 : 2 ^ (64 * (i + j)) = 2 ^ (64 * i) * 2 ^ (64 * j) := by
-    rw [Nat.mul_add, Nat.pow_add]
-  rw [hp1]
-  rw [hp2] at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * i) = Pi at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * j) = Pj at hSwap hInv ⊢
-  grind
+  have hp1 : 2 ^ (64 * (i + (j + step))) = 2 ^ (64 * (i + j)) * 2 ^ (64 * step) := by
+    rw [← Nat.add_assoc i j step, Nat.mul_add 64 (i + j) step, Nat.pow_add]
+  have hp2 : 2 ^ (64 * (i + j)) = 2 ^ (64 * i) * 2 ^ (64 * j) := by rw [Nat.mul_add, Nat.pow_add]
+  have hP := congrArg ((2 ^ (64 * i) * 2 ^ (64 * j)) * ·) hStep
+  rw [hp1]; rw [hp2] at hSwap hInv ⊢
+  simp only [Nat.mul_add, Nat.add_mul, ← Nat.mul_assoc] at hP hSwap hInv ⊢
+  omega
 
 private theorem mul_row_finish {outP aPrev ai bAll carry : Nat} {i nb : Nat}
     (hInv : outP + 2 ^ (64 * (i + nb)) * carry = aPrev * bAll + 2 ^ (64 * i) * (bAll * ai)) :
     outP + 2 ^ (64 * (i + nb)) * carry = (aPrev + 2 ^ (64 * i) * ai) * bAll := by
-  rw [hInv]; grind
+  rw [hInv, Nat.add_mul, Nat.mul_comm bAll ai, ← Nat.mul_assoc]
 
 private theorem mul_row0_val {aXs bXs outXs0 : List (BitVec 64)} {nb : Nat} {carry0 : BitVec 64}
     (ha0 : 0 < aXs.length) (hnbO : nb < outXs0.length)
@@ -172,7 +141,7 @@ private theorem mul_row0_step1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : 
   rw [← bv64_ofNat_add_ofNat j 1, ← bv64_1]
   refine hRec0 cy (outXs0.set j s) m1 hlt ⟨by simp [hlen0], ?_, hm1⟩
   rw [limbsVal_take_set_succ outXs0 s hjO, limbsVal_take_succ hjB]
-  exact mul1_inv_step1 hInv0 (mul1_step1_nat hmul (add0_eq hadd) hcy)
+  exact mul1_inv_step (step := 1) hInv0 (mul1_step1_nat hmul (add0_eq hadd) hcy)
 
 /-- Shared inner `1×` `addmul_1` loop body + carry store for both `mulSmall_wp` and `mulFast_wp`. -/
 private theorem mul_inner_1x_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mIn : Mem 64}
@@ -236,7 +205,7 @@ private theorem mul_inner_1x_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mI
     · dsimp only
       rw [bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hltJ nb.isLt)]; omega
     · rw [limbsVal_take_succ hjB]
-      exact addmul1_inv_step1
+      exact addmul1_inv_step (step := 1)
         (limbsVal_take_set_of_lt outXs'' o0 (p := iNat + j) (M := iNat + nb.toNat)
           (Nat.add_lt_add_left hltJ _) (Nat.le_of_lt (hlen''.symm ▸ hinbOut)))
         (addmul1_step1_nat hmul (add0_eq ht0) (add0_eq ho0) hc1 hc2)
@@ -446,7 +415,7 @@ private theorem mulFast_row0_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
         limbsVal (bXs.take (jNat + 4)) * av0.toNat := by
     rw [limbsVal_set4_take outXs0 s0 s1 s2 s3 (Nat.succ_le_of_lt ho3),
       limbsVal_take_add4 bXs (Nat.succ_le_of_lt hb3)]
-    exact mul1_inv_step4 hInv0
+    exact mul1_inv_step (step := 4) hInv0
       (mul1_step4_nat hm0' hm1' hm2' hm3' (add0_eq ha0) ha1 ha2 ha3 hcy)
   step_addr
   by_cases hDone : jNat + 4 = nb4Bv.toNat
@@ -573,7 +542,7 @@ private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL 
       limbsVal (aXs.take iNat) * limbsVal (bXs.take nbNat) +
         2 ^ (64 * iNat) * (limbsVal (bXs.take (jNat + 4)) * ai.toNat) := by
     rw [limbsVal_take_add4 bXs (Nat.succ_le_of_lt hb3)]
-    exact addmul1_inv_step4
+    exact addmul1_inv_step (step := 4)
       (limbsVal_set4_window outXs'' o0 o1 o2 o3 (i := iNat + jNat) (M := iNat + nbNat)
         hij4Le (hlen''.symm ▸ houtBound))
       (addmul1_step4_nat hm0 hm1' hm2' hm3'

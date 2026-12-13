@@ -109,8 +109,7 @@ private theorem limbsVal_bitwise_eq
 public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnBitwiseSpec xs m Q X → Func.wp Γ bn_bitwise_body xs m Q X := by
   intro ⟨op, a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hop, hna, hnb, hnout, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := by
-    rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
   have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
   have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_bitwise_body
@@ -123,8 +122,8 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   have hnresToNat : (BitVec.ofNat 64 nres).toNat = nres := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnresLt64]
   refine wp_join_tup _ _ (fun p1 m1 => p1.1 = BitVec.ofNat 64 nres ∧ m1 = m) ?_ ?_
-  · intro ⟨nresBv, ⟨⟩⟩ m1 ⟨hnresEq, hm1⟩
-    dsimp only at hnresEq; subst hnresEq; rw [hm1] at *
+  · rintro ⟨nresBv, ⟨⟩⟩ m1 ⟨hnresEq, hm1⟩
+    dsimp only at hnresEq; subst hnresEq; subst m1
     refine wp_cursor_up_loop 0 nres hnresLt64 (α := List (BitVec 64))
       (fun i outXs' mL => outXs'.length = outXs.length ∧
         (∀ j, j < i → ∀ (hjOut : j < outXs'.length), outXs'[j]'hjOut =
@@ -151,28 +150,27 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             hiToNat.symm ▸ Nat.lt_of_lt_of_le hlt (hlenOut'.symm ▸ hnresLeOut)
           refine wp_join_tup _ _ (fun p m1 => p.1 = vaRef ∧ m1 = mL) ?_ ?_
           · rintro ⟨va, ⟨⟩⟩ m1 ⟨hva, hm1⟩
-            dsimp only at hva hm1; rw [hva, hm1] at *
+            dsimp only at hva; subst hva; subst m1
             refine wp_join_tup _ _ (fun p m2 => p.1 = vbRef ∧ m2 = mL) ?_ ?_
             · rintro ⟨vb, ⟨⟩⟩ m2 ⟨hvb, hm2⟩
-              dsimp only at hvb hm2; rw [hvb, hm2] at *
+              dsimp only at hvb; subst hvb; subst m2
               sym =>
                 fsteps
                 all_goals
                   tactic =>
                     rename_i mPost pk hpk_eq _ hmPost
                     subst hpk_eq
-                    rw [← sep_assoc (array64 a aXs)] at hmPost
                     have hm' : (array64 out (outXs'.set i (bwOp op vaRef vbRef)) ⋆
                         (array64 a aXs ⋆ array64 b bXs ⋆ R)) mPost := by
                       dsimp only [bwOp]
                       first
-                      | (rw [(by assumption : op = 0#64)]; simp only [↓reduceIte]; exact hmPost)
+                      | (rw [(by assumption : op = 0#64)]; simp only [↓reduceIte]; fperm hmPost)
                       | (have h1 : op = 1#64 := by assumption
                          simp only [h1, show (1#64 = 0#64) ↔ False by decide, ↓reduceIte]
-                         exact hmPost)
+                         fperm hmPost)
                       | (have hne0 : op ≠ 0#64 := by assumption
                          have hne1 : op ≠ 1#64 := by assumption
-                         simp only [hne0, hne1, ↓reduceIte]; exact hmPost)
+                         simp only [hne0, hne1, ↓reduceIte]; fperm hmPost)
                     refine hRec (outXs'.set i (bwOp op vaRef vbRef)) mPost hlt
                       ⟨by simp [hlenOut'], fun j hj hjOut => ?_, hm'⟩
                     by_cases hjEq : j = i

@@ -122,10 +122,10 @@ public theorem bn_shr_wp (Γ : Env)
         have hout1Len : out1.length = outXs.length := by
           dsimp [out1]; simp [List.length_take, List.length_drop]; omega
         have hmRestored : (array64 out out1 ⋆ (array64 a aXs ⋆ R)) m1 := by
-          have hjoin : (array64 a (aXs.take ws.toNat) ⋆
-              array64 (a + 8 * ws) (aXs.drop ws.toNat) ⋆
+          have hjoin : ((array64 a (aXs.take ws.toNat) ⋆
+              array64 (a + 8 * ws) (aXs.drop ws.toNat)) ⋆
               (array64 out out1 ⋆ R)) m1 := by fperm hm1
-          rw [← sep_assoc, ← hsp] at hjoin
+          rw [← hsp] at hjoin
           fperm hjoin
         have hout1Val : limbsVal (out1.take nres) =
             limbsVal (aXs.take na.toNat) >>> (64 * ws.toNat + bs.toNat) := by
@@ -211,7 +211,8 @@ public theorem bn_shr_wp (Γ : Env)
                   (by dsimp [out2]; rw [List.getElem_set_self])
                   fun j hj => by
                     dsimp [out2]; rw [List.getElem_set_ne (by omega)]
-                    exact hShrInv j (by omega) (by dsimp [nres] at *; omega) (by omega)
+                    exact hShrInv j (by omega)
+                      (by dsimp only [nres] at hiEqLast hj ⊢; omega) (by omega)
               rw [← bv64_ofNat_toNat (na - ws), hsubEq]
               exact bn_trim_tail_wp hTrim hnresLt64 (hout2Len.symm ▸ hnresLeOut)
                 hmPost hout2Val fun hLenLe hTakeEq =>

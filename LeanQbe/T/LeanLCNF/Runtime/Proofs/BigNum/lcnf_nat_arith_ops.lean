@@ -272,50 +272,44 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
     cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
     array64 (scr + BitVec.ofNat 64 (8 * (limbLenNat aVal + limbLenNat bVal))) scrOut ⋆
       lcnfHeap objs ⋆ R
-  dsimp only [natArithOp678Expr, natArithCmpExpr]
+  have hcmp_step : ∀ (cmp : CmpOp) (P : Prop) [Decidable P]
+      (hiff : cmp.evalBits (cmpResult64 aVal bVal) 0#64 = true ↔ P)
+      (hp6 : op.toNat = 6 → (P ↔ aVal = bVal))
+      (hp7 : op.toNat = 7 → (P ↔ aVal < bVal))
+      (hp8 : op.toNat = 8 → (P ↔ aVal ≤ bVal)),
+      wp Γ Q X (natArithCmpExpr scr aVal bVal cmp) m := by
+    intro cmp P _ hiff hp6 hp7 hp8
+    dsimp only [natArithCmpExpr]
+    apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
+      (xs.fst = if P then 1#64 else 0#64) ∧ m' = m)
+    · intro _ xs m' ⟨hxs, hm'⟩
+      simp only [Blocks.get_here]; rw [wp_ret]
+      exact hret_cmp P hp6 hp7 hp8 xs.fst m' ⟨hxs, hm'⟩
+    · intro _ hJs
+      apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
+        (by dsimp only [R_cmp]; framecalc using hm)
+      c0_hstraight
+      rw [hvalA', hvalB']
+      by_cases hP : P
+      · apply l2c_wp_jnz_true Γ (by dsimp only [liftCmp]; exact hiff.mpr hP)
+        rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [hP], rfl⟩
+      · apply l2c_wp_jnz_false Γ
+          (by dsimp only [liftCmp]; exact Bool.eq_false_iff.mpr fun ht => hP (hiff.mp ht))
+        rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [hP], rfl⟩
+  dsimp only [natArithOp678Expr]
   c0_hstraight
   by_cases h6 : op = 6#64
   · subst h6
     apply l2c_wp_jnz_true Γ rfl
-    apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
-      (xs.fst = if aVal = bVal then 1#64 else 0#64) ∧ m' = m)
-    · intro _ xs m' ⟨hxs, hm'⟩
-      simp only [Blocks.get_here]; rw [wp_ret]
-      exact hret_cmp (aVal = bVal) (fun _ => Iff.rfl) (fun h => by simp at h)
-        (fun h => by simp at h) xs.fst m' ⟨hxs, hm'⟩
-    · intro _ hJs
-      apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
-        (by dsimp only [R_cmp]; framecalc using hm)
-      c0_hstraight; rw [hvalA', hvalB']
-      by_cases heq : aVal = bVal
-      · apply l2c_wp_jnz_true Γ ((cmpResult64_eq0_iff aVal bVal).mpr heq)
-        rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [heq], rfl⟩
-      · have hf0 : (cmpResult64 aVal bVal == 0#64) = false :=
-          Bool.eq_false_iff.mpr fun ht => heq ((cmpResult64_eq0_iff aVal bVal).mp ht)
-        apply l2c_wp_jnz_false Γ hf0
-        rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [heq], rfl⟩
+    exact hcmp_step CmpOp.eq (aVal = bVal) (cmpResult64_eq0_iff aVal bVal)
+      (fun _ => Iff.rfl) (fun h => by simp at h) (fun h => by simp at h)
   · apply l2c_wp_jnz_false Γ (beq_false_of_ne h6)
     c0_hstraight
     by_cases h7 : op = 7#64
     · subst h7
       apply l2c_wp_jnz_true Γ rfl
-      apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
-        (xs.fst = if aVal < bVal then 1#64 else 0#64) ∧ m' = m)
-      · intro _ xs m' ⟨hxs, hm'⟩
-        simp only [Blocks.get_here]; rw [wp_ret]
-        exact hret_cmp (aVal < bVal) (fun h => by simp at h) (fun _ => Iff.rfl)
-          (fun h => by simp at h) xs.fst m' ⟨hxs, hm'⟩
-      · intro _ hJs
-        apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
-          (by dsimp only [R_cmp]; framecalc using hm)
-        c0_hstraight; rw [hvalA', hvalB']
-        by_cases hlt : aVal < bVal
-        · apply l2c_wp_jnz_true Γ ((cmpResult64_slt0_iff aVal bVal).mpr hlt)
-          rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [hlt], rfl⟩
-        · have hf0 : (cmpResult64 aVal bVal).slt 0#64 = false :=
-            Bool.eq_false_iff.mpr fun ht => hlt ((cmpResult64_slt0_iff aVal bVal).mp ht)
-          apply l2c_wp_jnz_false Γ hf0
-          rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [hlt], rfl⟩
+      exact hcmp_step CmpOp.slt (aVal < bVal) (cmpResult64_slt0_iff aVal bVal)
+        (fun h => by simp at h) (fun _ => Iff.rfl) (fun h => by simp at h)
     · apply l2c_wp_jnz_false Γ (beq_false_of_ne h7)
       c0_hstraight
       have h8 : op = 8#64 := by
@@ -325,23 +319,8 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
         · exact BitVec.eq_of_toNat_eq (by simpa using h)
       subst h8
       apply l2c_wp_jnz_true Γ rfl
-      apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
-        (xs.fst = if aVal ≤ bVal then 1#64 else 0#64) ∧ m' = m)
-      · intro _ xs m' ⟨hxs, hm'⟩
-        simp only [Blocks.get_here]; rw [wp_ret]
-        exact hret_cmp (aVal ≤ bVal) (fun h => by simp at h) (fun h => by simp at h)
-          (fun _ => Iff.rfl) xs.fst m' ⟨hxs, hm'⟩
-      · intro _ hJs
-        apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
-          (by dsimp only [R_cmp]; framecalc using hm)
-        c0_hstraight; rw [hvalA', hvalB']
-        by_cases hle : aVal ≤ bVal
-        · apply l2c_wp_jnz_true Γ ((cmpResult64_sle0_iff aVal bVal).mpr hle)
-          rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [hle], rfl⟩
-        · have hf0 : (cmpResult64 aVal bVal).sle 0#64 = false :=
-            Bool.eq_false_iff.mpr fun ht => hle ((cmpResult64_sle0_iff aVal bVal).mp ht)
-          apply l2c_wp_jnz_false Γ hf0
-          rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [hle], rfl⟩
+      exact hcmp_step CmpOp.sle (aVal ≤ bVal) (cmpResult64_sle0_iff aVal bVal)
+        (fun h => by simp at h) (fun h => by simp at h) (fun _ => Iff.rfl)
 
 private theorem nat_arith_finish
     {rt : BitVec 64} (op : Nat) {aVal bVal : Nat} {st st' : RtC0State} {scr : BitVec 64}

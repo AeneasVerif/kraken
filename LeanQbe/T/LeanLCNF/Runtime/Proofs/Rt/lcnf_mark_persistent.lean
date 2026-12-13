@@ -47,9 +47,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Persistence DFS State, Invariants & Transition Helpers -/
 
-private structure Hide (P : Prop) : Prop where
-  val : P
-
 private structure MarkState where
   st : RtC0State
   curObjs : List LcnfObj
@@ -375,8 +372,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
               (lcnfHeap_store_rc hidx0 0#32 (hm_heap_left (hmWrap trivial))) (fun m1 hm1 => ?_)
             let objs1 := objs.set idx0 (objs[idx0].withRc 0#32)
             have hm1' : (rtC0Inv rt st ⋆ lcnfHeap objs1 ⋆ R) m1 := hm_heap_unleft hm1
-            have hm1F := rtC0Inv_focus_hdr (R := lcnfHeap objs1 ⋆ R)
-              (by rw [← sep_assoc]; exact hm1')
+            have hm1F := rtC0Inv_focus_hdr (R := lcnfHeap objs1 ⋆ R) (by fperm hm1')
             clear hm1 hm1'
             sym =>
               fsteps_nogrp
@@ -390,17 +386,15 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                 have hWork0 : 0 < st1.workBuf.length := by
                   rw [st1.workLen]; change 0 < st.workCap; omega
                 simp only [toRtHdrRec_set_s_st_persistent] at hm1p
-                have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs1 ⋆ R)) m1p := by
-                  apply rtC0Inv_withHdr_rec (st := st)
-                  rw [sep_assoc]; exact hm1p
+                have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs1 ⋆ R)) m1p :=
+                  rtC0Inv_withHdr_rec (st := st) (hm := by fperm hm1p)
                 clear hm1p
                 refine FC.Head.head_wp_store rfl
                   (by simp [st1, RtC0State.withPersistInc, RtC0State.withPersist])
                   (rtC0Inv_store_work hWork0 objs[idx0].addr hmWork1) (fun m2 hm2 => ?_)
                 let wb2 := st1.workBuf.set 0 objs[idx0].addr
                 let st2 := RtC0State.withWorkBuf st1 wb2 (by simpa [wb2] using st1.workLen)
-                have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs1 ⋆ R) m2 := by
-                  simpa [sep_assoc] using hm2
+                have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs1 ⋆ R) m2 := by fperm hm2
                 clear hm2
                 refine rt_wp_while_state1 (fun ms : MarkState => BitVec.ofNat 64 ms.wl.length)
                   (markMeasure objs) (MarkInv rt objs[idx0].addr objs st R)
@@ -475,7 +469,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                       have hloadWork : loadVal mL i64 (ms.st.hdr.s_work +
                           BitVec.ofNat 64 (8 * sp')) = some xAddr := by
                         simpa only [hWorkAtSp] using rtC0Inv_load_work hSpWork
-                          (by simpa [sep_assoc] using hmLWrap trivial)
+                          (by fperm (hmLWrap trivial))
                       refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ xAddr hloadWork ?_
                       refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ ms.curObjs[idxX].header
                         (hxAddrC ▸ lcnfHeap_load_header hxC (hm_heap_left (hmLWrap trivial))) ?_
@@ -631,8 +625,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                                               have hmI1' : (rtC0Inv rt mis.st ⋆
                                                   lcnfHeap curObjs' ⋆ R) mI1 := hm_heap_unleft hmI1
                                               have hmI1F := rtC0Inv_focus_hdr
-                                                (R := lcnfHeap curObjs' ⋆ R)
-                                                (by rw [← sep_assoc]; exact hmI1')
+                                                (R := lcnfHeap curObjs' ⋆ R) (by fperm hmI1')
                                               clear hmI1 hmI1'
                                               sym =>
                                                 fsteps_nogrp
@@ -649,9 +642,9 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                                                   simp only [toRtHdrRec_set_s_st_persistent]
                                                     at hmI1p
                                                   have hmWork1 : (rtC0Inv rt stI1 ⋆
-                                                      (lcnfHeap curObjs' ⋆ R)) mI1p := by
-                                                    apply rtC0Inv_withHdr_rec (st := mis.st)
-                                                    rw [sep_assoc]; exact hmI1p
+                                                      (lcnfHeap curObjs' ⋆ R)) mI1p :=
+                                                    rtC0Inv_withHdr_rec (st := mis.st)
+                                                      (hm := by fperm hmI1p)
                                                   clear hmI1p
                                                   rw [show ms.st.hdr.s_work = mis.st.hdr.s_work
                                                     from hPreL.2.2.2.2.1.symm.trans
@@ -664,8 +657,8 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                                                     hWorkLtCap c
                                                   have hmI2' : (rtC0Inv rt stI2 ⋆
                                                       lcnfHeap curObjs' ⋆ R) mI2 := by
-                                                    simpa [stI2, markPushState, stI1, sep_assoc]
-                                                      using hmI2
+                                                    dsimp only [stI2, markPushState, stI1]
+                                                    fperm hmI2
                                                   have hInvNext := hPushInv hWorkLtCap mI2 hmI2'
                                                   clear hmI2 hmI2'
                                                   sym =>

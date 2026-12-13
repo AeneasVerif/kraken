@@ -239,7 +239,9 @@ private theorem limbsVal_div_pow_top2 (xs : List (BitVec 64)) (n s : Nat)
       (xs[n - 1]'(by omega)).toNat * 2 ^ s + (xs[n - 2]'(by omega)).toNat / 2 ^ (64 - s) := by
     rw [hsplit1, hpow1,
       show 2 ^ (64 * (n - 1) - s) * 2 ^ s * (xs[n - 1]'(by omega)).toNat =
-        ((xs[n - 1]'(by omega)).toNat * 2 ^ s) * 2 ^ (64 * (n - 1) - s) by ac_rfl,
+        ((xs[n - 1]'(by omega)).toNat * 2 ^ s) * 2 ^ (64 * (n - 1) - s) by
+        rw [Nat.mul_comm (2 ^ (64 * (n - 1) - s)) (2 ^ s), Nat.mul_right_comm (2 ^ s),
+          Nat.mul_comm (2 ^ s)],
       Nat.add_mul_div_right _ _ (Nat.two_pow_pos _),
       hsplit2, hpow2, ← Nat.div_div_eq_div_mul,
       Nat.mul_comm (2 ^ (64 * (n - 2))),
@@ -555,14 +557,16 @@ private theorem lehmer_step_core {u0 v0 S Uk Vk : Nat}
   have htB_inv : (mB.toNat + q1.toNat * mD.toNat) * vh.toNat +
       mD.toNat * (uh.toNat - q1.toNat * vh.toNat) = uh0.toNat := by
     rw [Nat.add_mul, Nat.mul_sub_left_distrib]
-    have h1 : mD.toNat * (q1.toNat * vh.toNat) = q1.toNat * mD.toNat * vh.toNat := by ac_rfl
+    have h1 := Nat.mul_left_comm mD.toNat q1.toNat vh.toNat
+    rw [← Nat.mul_assoc q1.toNat mD.toNat vh.toNat] at h1
     have h2 : mD.toNat * (q1.toNat * vh.toNat) ≤ mD.toNat * uh.toNat :=
       Nat.mul_le_mul_left _ hq_vh_le
     omega
   have htA_inv : (mA.toNat + q1.toNat * mC.toNat) * vh.toNat +
       mC.toNat * (uh.toNat - q1.toNat * vh.toNat) = vh0.toNat := by
     rw [Nat.add_mul, Nat.mul_sub_left_distrib]
-    have h1 : mC.toNat * (q1.toNat * vh.toNat) = q1.toNat * mC.toNat * vh.toNat := by ac_rfl
+    have h1 := Nat.mul_left_comm mC.toNat q1.toNat vh.toNat
+    rw [← Nat.mul_assoc q1.toNat mC.toNat vh.toNat] at h1
     have h2 : mC.toNat * (q1.toNat * vh.toNat) ≤ mC.toNat * uh.toNat :=
       Nat.mul_le_mul_left _ hq_vh_le
     omega
@@ -616,12 +620,14 @@ private theorem lehmer_step_core {u0 v0 S Uk Vk : Nat}
     rw [← hmodEq, Nat.gcd_comm, ← Nat.gcd_rec, Nat.gcd_comm, hgcd]
   have hu0' : u0 = (mB + q1 * mD).toNat * Vk + mD.toNat * (Uk - q1.toNat * Vk) := by
     rw [htB_nat, Nat.add_mul, Nat.mul_sub_left_distrib]
-    have h1 : mD.toNat * (q1.toNat * Vk) = q1.toNat * mD.toNat * Vk := by ac_rfl
+    have h1 := Nat.mul_left_comm mD.toNat q1.toNat Vk
+    rw [← Nat.mul_assoc q1.toNat mD.toNat Vk] at h1
     have h2 : mD.toNat * (q1.toNat * Vk) ≤ mD.toNat * Uk := Nat.mul_le_mul_left _ hqVk_le
     omega
   have hv0' : v0 = (mA + q1 * mC).toNat * Vk + mC.toNat * (Uk - q1.toNat * Vk) := by
     rw [htA_nat, Nat.add_mul, Nat.mul_sub_left_distrib]
-    have h1 : mC.toNat * (q1.toNat * Vk) = q1.toNat * mC.toNat * Vk := by ac_rfl
+    have h1 := Nat.mul_left_comm mC.toNat q1.toNat Vk
+    rw [← Nat.mul_assoc q1.toNat mC.toNat Vk] at h1
     have h2 : mC.toNat * (q1.toNat * Vk) ≤ mC.toNat * Uk := Nat.mul_le_mul_left _ hqVk_le
     omega
   have hVk'_lt_v0 : Uk - q1.toNat * Vk < v0 := Nat.lt_of_lt_of_le hVk'_lt hVkLeV0
@@ -631,6 +637,32 @@ private theorem lehmer_step_core {u0 v0 S Uk Vk : Nat}
     hu0', hv0', by rw [htB_nat, hrem_nat]; exact htB_inv.symm,
     by rw [htA_nat, hrem_nat]; exact htA_inv.symm,
     by rw [hrem_nat]; have := Nat.mul_pos hqPos (show 0 < vh.toNat by omega); omega⟩
+
+private theorem lehmer_step_bounds {S Uk Vk x0 y0 qn uhn vhn remn mX mY mZ mW tX tY : Nat}
+    (hq_vh_le : qn * vhn ≤ uhn) (hqVk_le : qn * Vk ≤ Uk) (hrem : remn = uhn - qn * vhn)
+    (htX : tX = mX + qn * mZ) (htY : tY = mY + qn * mW)
+    (hUeq : Uk + mY * y0 = mX * x0) (hVeq : Vk + mZ * x0 = mW * y0)
+    (hUlo : uhn * 2 ^ S ≤ Uk + mY * 2 ^ S) (hUhi : Uk < (uhn + mX) * 2 ^ S)
+    (hVlo : vhn * 2 ^ S ≤ Vk + mZ * 2 ^ S) (hVhi : Vk < (vhn + mW) * 2 ^ S) :
+    (Uk - qn * Vk) + tY * y0 = tX * x0 ∧
+      remn * 2 ^ S ≤ (Uk - qn * Vk) + tY * 2 ^ S ∧
+      (Uk - qn * Vk) < (remn + tX) * 2 ^ S := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [htY, htX, Nat.add_mul, Nat.add_mul]
+    have h1 := congrArg (qn * ·) hVeq
+    rw [Nat.mul_add, ← Nat.mul_assoc qn mZ x0, ← Nat.mul_assoc qn mW y0] at h1
+    omega
+  · rw [hrem, htY, Nat.sub_mul, Nat.add_mul]
+    have h1 := Nat.mul_le_mul_left qn (Nat.le_of_lt hVhi)
+    rw [Nat.add_mul, Nat.mul_add, ← Nat.mul_assoc qn vhn, ← Nat.mul_assoc qn mW] at h1
+    have hle1 : qn * vhn * 2 ^ S ≤ uhn * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
+    omega
+  · rw [hrem, htX, Nat.add_mul, Nat.sub_mul, Nat.add_mul]
+    have h1 := Nat.mul_le_mul_left qn hVlo
+    rw [Nat.mul_add, ← Nat.mul_assoc qn vhn, ← Nat.mul_assoc qn mZ] at h1
+    have hle1 : qn * vhn * 2 ^ S ≤ uhn * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
+    rw [Nat.add_mul] at hUhi
+    omega
 
 /-- Even Lehmer step (`even = true` -> `even' = false`). -/
 public theorem lehmer_step_even {u0 v0 S Uk Vk : Nat} {uh0 vh0 uh vh mA mB mC mD : BitVec 64}
@@ -654,49 +686,16 @@ public theorem lehmer_step_even {u0 v0 S Uk Vk : Nat} {uh0 vh0 uh vh mA mB mC mD
     hmDLe hu0Eq hv0Eq huh0Eq hvh0Eq
     hmALe hmBLe hmDLe hUlo hUhi hVlo hVhi hvhGt huhGe hqEq hqNe
   dsimp only at hc
-  obtain ⟨hAdd0, hSub1, hSub2, hAdd3, hqPos, hq1_nat, hq2_nat, hq_vh_le, hrem_nat, hrem_lt,
+  obtain ⟨_, _, _, _, _, _, _, hq_vh_le, hrem_nat, hrem_lt,
     htA_nat, htB_nat, htA_le, htB_le, htB_pos, hqVk_le, hVk'_lt, hgcd', hVk'_v0,
     hu0', hv0', huh0', hvh0', hmeas⟩ := hc
-  let q1 := (uh + mA) / (vh - mC)
-  let tA := mA + q1 * mC
-  let tB := mB + q1 * mD
-  let rem := uh - q1 * vh
-  let Vk' := Uk - q1.toNat * Vk
-  refine ⟨⟨Nat.le_of_lt hVk'_lt, hgcd', Nat.le_trans hVkLe hUkLe, Nat.le_of_lt hVk'_v0,
+  obtain ⟨hb1, hb2, hb3⟩ :=
+    lehmer_step_bounds hq_vh_le hqVk_le hrem_nat htA_nat htB_nat hUeq hVeq hUlo hUhi hVlo hVhi
+  exact ⟨⟨Nat.le_of_lt hVk'_lt, hgcd', Nat.le_trans hVkLe hUkLe, Nat.le_of_lt hVk'_v0,
     Nat.lt_of_le_of_lt hvhLe huhLt, Nat.le_of_lt hrem_lt, htB_pos,
     hmCLe, hmDLe, htA_le, htB_le, hu0', hv0', huh0', hvh0',
-    (fun h => by cases h),
-    (fun _ => ⟨hVeq, ?_, hVlo, hVhi, ?_, ?_⟩),
+    (fun h => by cases h), (fun _ => ⟨hVeq, hb1, hVlo, hVhi, hb2, hb3⟩),
     (fun _ => hVk'_v0)⟩, hmeas⟩
-  · -- Vk' + tB * v0 = tA * u0
-    rw [htB_nat, htA_nat, Nat.add_mul, Nat.add_mul]
-    have h1 := congrArg (q1.toNat * ·) hVeq
-    rw [Nat.mul_add] at h1
-    have ha1 : q1.toNat * mC.toNat * u0 = q1.toNat * (mC.toNat * u0) := by ac_rfl
-    have ha2 : q1.toNat * mD.toNat * v0 = q1.toNat * (mD.toNat * v0) := by ac_rfl
-    dsimp only [q1] at h1 ha1 ha2
-    omega
-  · -- rem * 2^S ≤ Vk' + tB * 2^S
-    rw [hrem_nat, htB_nat, Nat.sub_mul, Nat.add_mul]
-    have h1 : q1.toNat * Vk ≤ q1.toNat * ((vh.toNat + mD.toNat) * 2 ^ S) :=
-      Nat.mul_le_mul_left _ (Nat.le_of_lt hVhi)
-    rw [Nat.add_mul, Nat.mul_add] at h1
-    have ha1 : q1.toNat * vh.toNat * 2 ^ S = q1.toNat * (vh.toNat * 2 ^ S) := by ac_rfl
-    have ha2 : q1.toNat * mD.toNat * 2 ^ S = q1.toNat * (mD.toNat * 2 ^ S) := by ac_rfl
-    have hle1 : q1.toNat * vh.toNat * 2 ^ S ≤ uh.toNat * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
-    dsimp only [q1] at h1 ha1 ha2 hle1
-    omega
-  · -- Vk' < (rem + tA) * 2^S
-    rw [hrem_nat, htA_nat, Nat.add_mul, Nat.sub_mul, Nat.add_mul]
-    have h1 : q1.toNat * (vh.toNat * 2 ^ S) ≤ q1.toNat * (Vk + mC.toNat * 2 ^ S) :=
-      Nat.mul_le_mul_left _ hVlo
-    rw [Nat.mul_add] at h1
-    have ha1 : q1.toNat * vh.toNat * 2 ^ S = q1.toNat * (vh.toNat * 2 ^ S) := by ac_rfl
-    have ha2 : q1.toNat * mC.toNat * 2 ^ S = q1.toNat * (mC.toNat * 2 ^ S) := by ac_rfl
-    have hle1 : q1.toNat * vh.toNat * 2 ^ S ≤ uh.toNat * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
-    rw [Nat.add_mul] at hUhi
-    dsimp only [q1] at h1 ha1 ha2 hle1
-    omega
 
 /-- Odd Lehmer step (`even = false` -> `even' = true`). -/
 public theorem lehmer_step_odd {u0 v0 S Uk Vk : Nat} {uh0 vh0 uh vh mA mB mC mD : BitVec 64}
@@ -720,49 +719,16 @@ public theorem lehmer_step_odd {u0 v0 S Uk Vk : Nat} {uh0 vh0 uh vh mA mB mC mD 
     hmDLe hu0Eq hv0Eq huh0Eq hvh0Eq
     hmBLe hmALe hmCLe hUlo hUhi hVlo hVhi hvhGt huhGe hqEq hqNe
   dsimp only at hc
-  obtain ⟨hAdd0, hSub1, hSub2, hAdd3, hqPos, hq1_nat, hq2_nat, hq_vh_le, hrem_nat, hrem_lt,
+  obtain ⟨_, _, _, _, _, _, _, hq_vh_le, hrem_nat, hrem_lt,
     htA_nat, htB_nat, htA_le, htB_le, htB_pos, hqVk_le, hVk'_lt, hgcd', hVk'_v0,
     hu0', hv0', huh0', hvh0', hmeas⟩ := hc
-  let q1 := (uh + mB) / (vh - mD)
-  let tA := mA + q1 * mC
-  let tB := mB + q1 * mD
-  let rem := uh - q1 * vh
-  let Vk' := Uk - q1.toNat * Vk
-  refine ⟨⟨Nat.le_of_lt hVk'_lt, hgcd', Nat.le_trans hVkLe hUkLe, Nat.le_of_lt hVk'_v0,
+  obtain ⟨hb1, hb2, hb3⟩ :=
+    lehmer_step_bounds hq_vh_le hqVk_le hrem_nat htB_nat htA_nat hUeq hVeq hUlo hUhi hVlo hVhi
+  exact ⟨⟨Nat.le_of_lt hVk'_lt, hgcd', Nat.le_trans hVkLe hUkLe, Nat.le_of_lt hVk'_v0,
     Nat.lt_of_le_of_lt hvhLe huhLt, Nat.le_of_lt hrem_lt, htB_pos,
     hmCLe, hmDLe, htA_le, htB_le, hu0', hv0', huh0', hvh0',
-    (fun _ => ⟨hVeq, ?_, hVlo, hVhi, ?_, ?_⟩),
-    (fun h => by cases h),
+    (fun _ => ⟨hVeq, hb1, hVlo, hVhi, hb2, hb3⟩), (fun h => by cases h),
     (fun _ => hVk'_v0)⟩, hmeas⟩
-  · -- Vk' + tA * u0 = tB * v0
-    rw [htA_nat, htB_nat, Nat.add_mul, Nat.add_mul]
-    have h1 := congrArg (q1.toNat * ·) hVeq
-    rw [Nat.mul_add] at h1
-    have ha1 : q1.toNat * mC.toNat * u0 = q1.toNat * (mC.toNat * u0) := by ac_rfl
-    have ha2 : q1.toNat * mD.toNat * v0 = q1.toNat * (mD.toNat * v0) := by ac_rfl
-    dsimp only [q1] at h1 ha1 ha2
-    omega
-  · -- rem * 2^S ≤ Vk' + tA * 2^S
-    rw [hrem_nat, htA_nat, Nat.sub_mul, Nat.add_mul]
-    have h1 : q1.toNat * Vk ≤ q1.toNat * ((vh.toNat + mC.toNat) * 2 ^ S) :=
-      Nat.mul_le_mul_left _ (Nat.le_of_lt hVhi)
-    rw [Nat.add_mul, Nat.mul_add] at h1
-    have ha1 : q1.toNat * vh.toNat * 2 ^ S = q1.toNat * (vh.toNat * 2 ^ S) := by ac_rfl
-    have ha2 : q1.toNat * mC.toNat * 2 ^ S = q1.toNat * (mC.toNat * 2 ^ S) := by ac_rfl
-    have hle1 : q1.toNat * vh.toNat * 2 ^ S ≤ uh.toNat * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
-    dsimp only [q1] at h1 ha1 ha2 hle1
-    omega
-  · -- Vk' < (rem + tB) * 2^S
-    rw [hrem_nat, htB_nat, Nat.add_mul, Nat.sub_mul, Nat.add_mul]
-    have h1 : q1.toNat * (vh.toNat * 2 ^ S) ≤ q1.toNat * (Vk + mD.toNat * 2 ^ S) :=
-      Nat.mul_le_mul_left _ hVlo
-    rw [Nat.mul_add] at h1
-    have ha1 : q1.toNat * vh.toNat * 2 ^ S = q1.toNat * (vh.toNat * 2 ^ S) := by ac_rfl
-    have ha2 : q1.toNat * mD.toNat * 2 ^ S = q1.toNat * (mD.toNat * 2 ^ S) := by ac_rfl
-    have hle1 : q1.toNat * vh.toNat * 2 ^ S ≤ uh.toNat * 2 ^ S := Nat.mul_le_mul_right _ hq_vh_le
-    rw [Nat.add_mul] at hUhi
-    dsimp only [q1] at h1 ha1 ha2 hle1
-    omega
 
 /-! ## 4. Cofactor Linear-Combination Subtraction (`lincomb_sub`) Lemmas -/
 

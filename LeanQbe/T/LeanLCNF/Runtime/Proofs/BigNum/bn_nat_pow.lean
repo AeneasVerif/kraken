@@ -141,7 +141,8 @@ private theorem bn_nat_pow_mul_step {Γ : Env}
       (limbsVal_take_append_prefix hll_rb_to (hsProd1_len ▸ hprod1_le) hprod1_val)
       (by framecalc using hm1)
     rw [show expBV.toNat = 2 * (expBV.toNat / 2) + 1 by omega, Nat.pow_succ] at heq
-    rw [← heq]; ac_rfl
+    rw [← heq, ← Nat.mul_assoc, Nat.mul_assoc resVal, Nat.mul_comm baseVal (baseVal ^ _),
+      ← Nat.mul_assoc]
   · have he : (expBV &&& 1#64) = 0#64 := BitVec.eq_of_toNat_eq (by
       rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
       rcases Nat.mod_two_eq_zero_or_one expBV.toNat with h0 | h1

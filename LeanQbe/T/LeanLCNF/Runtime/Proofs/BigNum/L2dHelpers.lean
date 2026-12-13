@@ -36,9 +36,12 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public theorem l2d_preservesMeta_trans {st2 st1 st0 : RtC0State}
     (h21 : st2.PreservesMeta st1) (h10 : st1.PreservesMeta st0) :
-    st2.PreservesMeta st0 := by
-  simp only [RtC0State.PreservesMeta] at h21 h10 ⊢
-  grind
+    st2.PreservesMeta st0 :=
+  ⟨h10.1.trans h21.1, h10.2.1.trans h21.2.1, h10.2.2.1.trans h21.2.2.1,
+    h10.2.2.2.1.trans h21.2.2.2.1, h10.2.2.2.2.1.trans h21.2.2.2.2.1,
+    h10.2.2.2.2.2.1.trans h21.2.2.2.2.2.1, h10.2.2.2.2.2.2.1.trans h21.2.2.2.2.2.2.1,
+    h10.2.2.2.2.2.2.2.1.trans h21.2.2.2.2.2.2.2.1,
+    h10.2.2.2.2.2.2.2.2.trans h21.2.2.2.2.2.2.2.2⟩
 
 public theorem limbLenNat_le_of_lt_pow {n k : Nat} (h : n < 2 ^ (64 * k)) :
     limbLenNat n ≤ k := by

@@ -722,7 +722,10 @@ private theorem lincomb_step_arith {sDst sPos sNeg : List (BitVec 64)}
   have hyv : (if h : k < nNeg then sNeg[k]'(Nat.lt_of_lt_of_le h hnNeg) else 0#64).toNat =
       yk.toNat := by rw [hyk]
   rw [hxv, hyv]
-  simp only [Nat.mul_add] at hInv hstep ⊢; grind
+  simp only [Nat.mul_add, ← Nat.mul_assoc,
+    Nat.mul_left_comm cPos.toNat (2 ^ (64 * k)),
+    Nat.mul_left_comm cNeg.toNat (2 ^ (64 * k))] at hInv hstep ⊢
+  omega
 
 private theorem trim_len_and_val {xs : List (BitVec 64)} {n val : Nat}
     (hn : n ≤ xs.length) (hval : limbsVal (xs.take n) = val) :

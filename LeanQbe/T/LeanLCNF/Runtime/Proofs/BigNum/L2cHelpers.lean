@@ -94,7 +94,8 @@ public theorem array64_split4 (a : BitVec 64) (xs : List (BitVec 64)) (k1 k2 k3 
   have hadd : a + BitVec.ofNat 64 (8 * (k1 + k2)) + BitVec.ofNat 64 (8 * k3) =
       a + BitVec.ofNat 64 (8 * (k1 + k2 + k3)) := by
     apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  rw [hs1, hs2, hadd, List.drop_drop, ← sep_assoc]
+  rw [hs1, hs2, hadd, List.drop_drop]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 public theorem array64_join4 (a : BitVec 64) (s1 s2 s3 s4 : List (BitVec 64)) (k1 k2 k3 : Nat)
     (h1 : s1.length = k1) (h2 : s2.length = k2) (h3 : s3.length = k3) :
@@ -130,8 +131,8 @@ public theorem readLimbsVal_eq_of_array64 :
     cases xs with
     | nil => simp at hle
     | cons x xs' =>
-      rw [array64_cons, sep_assoc] at hm
-      have hld : loadVal m i64 p = some x := loadVal_cell64 hm
+      rw [array64_cons] at hm
+      have hld : loadVal m i64 p = some x := loadVal_cell64 (by fperm hm)
       have hm' : (array64 (p + 8) xs' ⋆ (cell64 p x ⋆ R)) m := by sep_use hm
       have hrec := readLimbsVal_eq_of_array64 (k := k) (p := p + 8) (xs := xs') hm'
         (by simp at hle; omega)

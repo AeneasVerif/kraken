@@ -277,7 +277,7 @@ public theorem muldiv_finish_hk {Q : Post [i64]} {rt scr : BitVec 64}
         sRest' ⋆ lcnfHeap objs' ⋆ R) m') :
     Q (res, ()) m' := by
   have hlen_app : (sA' ++ sB' ++ sRest').length = scrLimbs.length := by
-    simp only [List.length_append] at *; omega
+    simp only [List.length_append]; omega
   apply hk res st' (sA' ++ sB' ++ sRest') objs' m' hpm hrem
     (BigNumRtWf.with_state_len hwf hb' hlen_app) hres hpres
   have hj := array64_join3 scr sA' sB' sRest'

@@ -101,12 +101,12 @@ public theorem bn_mul_wp (Γ : Env)
     · have hnbPos : 0 < nb.toNat := Nat.pos_of_ne_zero hnb0
       refine wp_jnz_false (bv64_beq_ofNat_false hnb0) ?_
       refine wp_join_tup _ _ (fun _ m1 => m1 = m) ?_ ?_
-      · rintro ⟨⟩ m1 hm1; rw [hm1] at *
+      · rintro ⟨⟩ m1 hm1; subst m1
         have habFalse : (a == b) = false := beq_false_of_ne
           (array64_ne_of_pos (aXs := aXs) (bXs := bXs) (R := array64 out outXs ⋆ R)
             (Nat.lt_of_lt_of_le hnaPos hna) (Nat.lt_of_lt_of_le hnbPos hnb) (by fperm hm))
         refine wp_join_tup _ _ (fun _ m2 => m2 = m) ?_ ?_
-        · rintro ⟨⟩ m2 hm2; rw [hm2] at *
+        · rintro ⟨⟩ m2 hm2; subst m2
           refine wp_join_tup _ _
             (fun p m3 => m3 = m ∧
               ∃ aXs' bXs' : List (BitVec 64),
@@ -123,7 +123,7 @@ public theorem bn_mul_wp (Γ : Env)
             ?_ ?_
           · rintro ⟨a', na', b', nb', ⟨⟩⟩ m3
               ⟨hm3, aXs', bXs', hna'P, hnb'P, hna', hnb', hnout', hsum', hProdEq, hm', hBack⟩
-            rw [hm3] at *
+            subst m3
             dsimp only [Blocks.get_here]; c0_hstraight
             by_cases hlt4 : nb'.toNat < 4
             · refine wp_jnz_true (by rw [Arg.val_var, BitVec.ult, decide_eq_true_eq]; exact hlt4) ?_
@@ -170,7 +170,7 @@ public theorem bn_mul_wp (Γ : Env)
             have ha4 : 4 ≤ aXs.length := hna4 ▸ hna
             have hb4 : 4 ≤ bXs.length := hnb4 ▸ hnb
             have hmA : (array64 a aXs ⋆ (array64 b bXs ⋆ array64 out outXs ⋆ R)) m := by
-              simpa [sep_assoc] using hm
+              fperm hm
             exact mul4x4_wp hTrim (na := na) (nb := nb) (bXs := bXs) (outXs := outXs)
               (R := array64 a aXs ⋆ R)
               (loadVal_array64 (i := 0) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
@@ -217,7 +217,7 @@ public theorem bn_mul_sqr_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     c0_hstraight
     refine wp_jnz_false hnaNe0 ?_
     refine wp_join_tup _ _ (fun _ m1 => m1 = m) ?_ ?_
-    · rintro ⟨⟩ m1 hm1; rw [hm1] at *
+    · rintro ⟨⟩ m1 hm1; subst m1
       refine wp_join_tup _ _ (fun _ _ => False) (by rintro _ _ hF; exact hF.elim) ?_
       intro _ _
       c0_hstraight
@@ -236,7 +236,7 @@ public theorem bn_mul_sqr_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         c0_hstraight
         refine wp_jnz_true hna4T ?_
         have ha4 : 4 ≤ aXs.length := hna4 ▸ hna
-        have hmA : (array64 a aXs ⋆ (array64 out outXs ⋆ R)) m := by rwa [← sep_assoc]
+        have hmA : (array64 a aXs ⋆ (array64 out outXs ⋆ R)) m := by fperm hm
         exact mul4x4_wp hTrim (na := na) (nb := na) (bXs := aXs) (outXs := outXs) (R := R)
           (loadVal_array64 (i := 0) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
           (loadVal_array64 (i := 1) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
