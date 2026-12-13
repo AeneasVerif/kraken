@@ -14,6 +14,8 @@ import LeanQbe.T.RegaLemmas4Base
 import LeanQbe.T.RegaLemmasRemat
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.FcFields
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Soundness & Label-Cleanliness of Stack-Argument Lowering (`LeanQbe.T.RegaStackLemmas`)
@@ -760,7 +762,7 @@ private theorem loadInStackArgsGo_ok {tmp : T.Reg} {σ_in : List (BitVec 64)} {m
     obtain ⟨hc1, hc2⟩ := hc12.append
     refine T.frameSpec.slotLd_spec htmpScr (hsp' ▸ hspOk) (by
         have h1 := hmem'; unfold Fr at h1; rw [array64_split_at _ σ_in hj_in] at h1
-        rw [hsp', haddr]; exact sep_cast h1 (by dsimp only [spIn, b]; ac_rfl) :
+        rw [hsp', haddr]; dsimp only [spIn, b] at h1 ⊢; fperm h1 :
       T.mach.mem s =⋆ cell64 (T.mach.getGpr s T.frame.sp +
           BitVec.ofNat 64 (8 * T.toIsa.inArgSlot hints j)) σ_in[j] ⋆
         (Eq m ⋆ array64 b σ ⋆ csSaved T hL s₀ ra ⋆
@@ -777,8 +779,9 @@ private theorem loadInStackArgsGo_ok {tmp : T.Reg} {σ_in : List (BitVec 64)} {m
         (σ.drop (hints.outSlots + j + 1)) ⋆ Eq m ⋆ Fr T hL s₀ ra n (array64 spIn σ_in ⋆ RfRest)
     refine T.frameSpec.slotSt_spec htmpScr (hsp1 ▸ hspOk) (by
         rw [hm1, hsp1]; have h1 := hmem'; rw [array64_split_at _ σ hidx] at h1
-        exact sep_mono (fun _ => cell64_region) (sep_cast h1 (by dsimp only [Gst]; ac_rfl) :
-          (cell64 (b + BitVec.ofNat 64 (8 * (hints.outSlots + j))) σ[hints.outSlots + j] ⋆ Gst) _) :
+        exact sep_mono (fun _ => cell64_region) (by dsimp only [Gst]; fperm h1 :
+          (cell64 (b + BitVec.ofNat 64 (8 * (hints.outSlots + j))) σ[hints.outSlots + j] ⋆ Gst)
+            (T.mach.mem s)) :
       T.mach.mem s1 =⋆
         region (T.mach.getGpr s1 T.frame.sp + BitVec.ofNat 64 (8 * (hints.outSlots + j))) 8 ⋆ Gst)
       hc2 fun s2 hm2 hfr2 => ?_
@@ -795,7 +798,7 @@ private theorem loadInStackArgsGo_ok {tmp : T.Reg} {σ_in : List (BitVec 64)} {m
         (σ.drop (hints.outSlots + j + 1))
       rw [List.length_take_of_le (Nat.le_of_lt hidx), List.length_singleton, array64_single] at h1
       rw [hsp1] at hm2; rw [show array64 b σ1 = _ from h1, ← hr1]
-      exact sep_cast hm2 (by dsimp only [Gst]; ac_rfl)
+      dsimp only [Gst] at hm2; fperm hm2
     refine loadInStackArgsGo_ok hfs htmp hspOk count (j + 1) _ s2 σ1 (by omega) (by omega) hI2
       (fun j' hj' => by
         have hw1 : ([σ_in[j]] : List (BitVec 64)).length = 1 := rfl
@@ -922,8 +925,9 @@ private theorem fn_entry_stack_ok {as : List Ty}
   obtain ⟨hal, htr⟩ := hargs
   let spIn := T.mach.getGpr s₀ T.frame.sp + BitVec.ofNat 64 T.frame.raBytes
   obtain ⟨m_s, m_r, hu, hd, hsm, hmr⟩ := sep_iff.mp (by
-    unfold Target.EntryStack at hmem; exact sep_cast hmem (by ac_rfl) :
-    (StackArgsMem _ argLocs args ⋆ (Eq m ⋆ T.Entry _ ra n ⋆ (Eq ro.mem ⋆ R))) _)
+    unfold Target.EntryStack at hmem; dsimp only [spIn]; fperm hmem :
+    (StackArgsMem spIn argLocs args ⋆
+      (Eq m ⋆ T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆ (Eq ro.mem ⋆ R))) (T.mach.mem s₀))
   obtain ⟨σ_in, hsw, harr⟩ := stackArgsMem_to_exists_array64 T.toIsa _ hal hsm
   have hσ_in_len : σ_in.length = T.toIsa.stackArgCount as :=
     (StackWordsHold_length hsw).trans (abiLocStackCount_assignSigStack T.toIsa hal)
@@ -933,18 +937,16 @@ private theorem fn_entry_stack_ok {as : List Ty}
   rw [← fnPrologueSave_effExtStack] at hc1 hc2 kont
   refine fn_entry_ok hy.toBase ⟨locs', hal', htr'⟩ hra (by
       rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at harr
-      exact sep_cast (sep_iff.mpr ⟨m_s, m_r, hu, hd, harr, hmr⟩) (by dsimp only [spIn]; ac_rfl) :
+      have hcomb := sep_iff.mpr ⟨m_s, m_r, hu, hd, harr, hmr⟩
+      dsimp only [spIn] at hcomb ⊢; fperm hcomb :
     T.mach.mem s₀ =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆
       (array64 spIn σ_in ⋆ (Eq ro.mem ⋆ R))) hal' hb1 hc1 fun s1 σ1 hA1 hI1 => ?_
   rw [isZeroLeaf_effExtStack] at hI1; have htr1 := hextr s1 σ1 _ _ (fun _ h => h) hA1
-  have hA0 : ∀ s σ, Agree T [] 0
-      { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s σ := fun _ _ => by
-    constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
   rcases huc with ⟨hkz, rfl⟩ | ⟨hkz, hble, tmp, htmp, rfl⟩
   · have hσnil : σ_in = [] := List.eq_nil_of_length_eq_zero (hσ_in_len.trans hkz)
     have hA := bindAbiParamsStack_aux as args argLocs 0 σ_in [] 0 _ st0 rfl hb
       (filterRegArgs_toLoc (by rw [hfg]; exact htr1)) hsw
-      (fun _ _ hd => by subst hσnil; cases hd) (hA0 s1 σ1)
+      (fun _ _ hd => by subst hσnil; cases hd) (Agree.init T s1 σ1)
     rw [List.append_nil, Nat.zero_add] at hA
     rw [show (array64 spIn σ_in ⋆ (Eq ro.mem ⋆ R)) =
         (Eq ro.mem ⋆ (region spIn (8 * T.toIsa.stackArgCount as) ⋆ R)) by
@@ -958,9 +960,9 @@ private theorem fn_entry_stack_ok {as : List Ty}
         simpa [base, frame, Hints.toLocalHints_totalSlots] using
           T.frameSpec.spOk_frame _ hints.totalSlots hy.spE)
       (T.toIsa.stackArgCount as) 0 _ s1 σ1 (by omega) (by omega)
-      (hI1.reframe (Rf' := array64 spIn σ_in ⋆ (slabRegion T hL s₀ ⋆ (Eq ro.mem ⋆ R)))
+      (hI1.reframe (m' := m) (Rf' := array64 spIn σ_in ⋆ (slabRegion T hL s₀ ⋆ (Eq ro.mem ⋆ R)))
         fun _ hM => by simp only [RfTop, Bool.false_eq_true, ↓reduceIte] at hM
-                       exact sep_cast hM (by dsimp only [spIn]; ac_rfl))
+                       dsimp only [spIn] at hM ⊢; fperm hM)
       (fun _ h => by omega) hc2 fun s2 σ2 hI2 hσ2 hk2 hv2 => ?_
     have hdisj := T.frameSpec.callIdxReg_disj htmp
     have hA := bindAbiParamsStack_aux as args argLocs 0 σ_in [] 0 _ st0 rfl hb
@@ -970,14 +972,15 @@ private theorem fn_entry_stack_ok {as : List Ty}
           IsAbi.not_scratch (.inl hrA)])) hv2 htr1)) hsw
       (fun d w hd => by
         have := (List.getElem?_eq_some_iff.mp hd).1
-        simpa [Nat.zero_add, hd] using hσ2 d (by omega)) (hA0 s2 σ2)
+        simpa [Nat.zero_add, hd] using hσ2 d (by omega)) (Agree.init T s2 σ2)
     rw [List.append_nil, Nat.zero_add] at hA
     have h8k : 8 * σ_in.length ≤ 2 ^ 64 := by have := hy.stack_bound; omega
     have := kont s2 σ2 hA (by
-      rw [hzl]; refine hI2.reframe fun _ hM => ?_; simp only [RfTop, Bool.false_eq_true, ↓reduceIte]
-      exact sep_cast (sep_mono (fun _ ha => hσ_in_len ▸ array64_toRegion _ σ_in _ h8k ha)
-        (sep_cast hM (by dsimp only [spIn]; ac_rfl) : (array64 spIn σ_in ⋆
-          (Eq m ⋆ slabRegion T hL s₀ ⋆ (Eq ro.mem ⋆ R))) _)) (by dsimp only [spIn]; ac_rfl))
+      rw [hzl]; refine hI2.reframe fun M hM => ?_; simp only [RfTop, Bool.false_eq_true, ↓reduceIte]
+      have hreg := sep_mono (fun _ ha => hσ_in_len ▸ array64_toRegion _ σ_in _ h8k ha)
+        (by dsimp only [spIn] at hM ⊢; fperm hM :
+          (array64 spIn σ_in ⋆ (Eq m ⋆ slabRegion T hL s₀ ⋆ (Eq ro.mem ⋆ R))) M)
+      dsimp only [spIn] at hreg; fperm hreg)
     rwa [List.length_append, ← Nat.add_assoc] at this
 
 end EntryStack
@@ -1188,15 +1191,15 @@ private theorem callStack_post_ok {RfInv : Mem 64 → Prop}
     ⟨hal, hab2⟩ hra2 (by rw [hsp2]; simpa [base, frame, Hints.toLocalHints_totalSlots] using
           T.frameSpec.spEntry_call _ hints.totalSlots hy.spE)
     (by rw [hσArr] at hm2; unfold Target.EntryStack
-        exact sep_cast (sep_mono (P' := StackArgsMem (T.mach.getGpr s2 T.frame.sp +
+        have hst := sep_mono (P' := StackArgsMem (T.mach.getGpr s2 T.frame.sp +
             BitVec.ofNat 64 T.frame.raBytes) argLocs (vals args₁))
           (fun _ ha => stackArgsMem_of_array64 T.toIsa _ hal hsw2 (by
             rwa [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, hsp2Add]))
-          (by unfold Target.Entry; dsimp only [TailFr]; rw [hsp2]; rw [hsp2] at hm2
-              exact sep_cast hm2 (by ac_rfl) :
+          (by unfold Target.Entry; dsimp only [TailFr]; rw [hsp2]; rw [hsp2] at hm2; fperm hm2 :
             (array64 (base T hL s₀) (σ.take (T.toIsa.stackArgCount as)) ⋆
               (Eq m ⋆ T.Entry (T.mach.getGpr s2 T.frame.sp) (T.mach.addrOf host kRet) (bound f) ⋆
-                (Eq ro.mem ⋆ (TailFr ⋆ RfInv)))) _)) (by ac_rfl))) ?_
+                (Eq ro.mem ⋆ (TailFr ⋆ RfInv)))) (T.mach.mem s2))
+        fperm hst)) ?_
   rintro st0 (⟨hpc, rets, m', hP, ⟨locs', hl', hrets⟩, ⟨hres, hspr⟩, hmx⟩ |
     ⟨sym', cs, xs, m', hX', hdef, hpc, has, hspE', ra', n', F, hnX, hb', hra', hmx⟩)
   · rw [hrl, Option.some.injEq] at hl'; subst hl'
@@ -1207,8 +1210,9 @@ private theorem callStack_post_ok {RfInv : Mem 64 → Prop}
       fun r hr => (hkeep r (hsub r hr)).trans (hcs1 r (hsub r hr))
     rw [exitStack_split (by omega), hsp2Add] at hmx
     obtain ⟨σ_clob, hclob_len, hmx2⟩ := region_array64_sep (by omega)
-      (sep_cast hmx (by ac_rfl) : (region (base T hL s₀) (8 * T.toIsa.stackArgCount as) ⋆ (Eq m' ⋆
-        T.Exit (T.mach.getGpr s2 T.frame.sp) (bound f) ⋆ (Eq ro.mem ⋆ (TailFr ⋆ RfInv)))) _)
+      (by fperm hmx : (region (base T hL s₀) (8 * T.toIsa.stackArgCount as) ⋆ (Eq m' ⋆
+        T.Exit (T.mach.getGpr s2 T.frame.sp) (bound f) ⋆ (Eq ro.mem ⋆ (TailFr ⋆ RfInv))))
+        (T.mach.mem (T.mach.data st0)))
     let σ' := splice σ 0 (T.toIsa.stackArgCount as) σ_clob
     have hA_base : Agree T G nv (afterCallState T.toIsa hints.saved st) (T.mach.data st0) σ :=
       hA.afterCall hcsK
@@ -1236,31 +1240,15 @@ private theorem callStack_post_ok {RfInv : Mem 64 → Prop}
       rw [hclob_len] at hσ'Eq
       rw [show σ' = σ_clob ++ σ.drop (T.toIsa.stackArgCount as) by simp [σ', splice], hσ'Eq]
       unfold Target.Exit at hmx2; rw [region_split (by omega), BitVec.sub_add_cancel] at hmx2
-      dsimp only [TailFr] at hmx2; rw [hsp2] at hmx2; exact sep_cast hmx2 (by ac_rfl)
+      dsimp only [TailFr] at hmx2; rw [hsp2] at hmx2; fperm hmx2
     have := kont rets m' _ σ' hP (bindAbiParams_ok hb hrets hA') (by rw [hzl]; exact hI')
     rw [← T.mach.mk_eta st0, hpc]; exact this
   · obtain ⟨m_fn, hXfn, hmap⟩ := hX sym' cs xs m' hX'
-    have hmx2 := sep_mono hmap (sep_cast hmx (by ac_rfl) : ((Eq m' ⋆ RfInv) ⋆
-      (T.Entry (T.mach.getGpr (T.mach.data st0) T.frame.sp) ra' n' ⋆ (F ⋆ (Eq ro.mem ⋆ TailFr)))) _)
+    have hmx2 := sep_mono hmap (by fperm hmx : ((Eq m' ⋆ RfInv) ⋆
+      (T.Entry (T.mach.getGpr (T.mach.data st0) T.frame.sp) ra' n' ⋆
+        (F ⋆ (Eq ro.mem ⋆ TailFr)))) (T.mach.mem (T.mach.data st0)))
     exact .done _ (Or.inr ⟨sym', cs, xs, m_fn, hXfn, hdef, hpc, has, hspE', ra', n',
-      F ⋆ (TailFr ⋆ slabRegion T hL s₀), hnX, hb', hra', sep_cast hmx2 (by ac_rfl)⟩)
-private theorem callStack_prep_mem {RfInv : Mem 64 → Prop} {s1 : T.mach.MData}
-    {σ : List (BitVec 64)} {m : Mem 64} {b : Nat}
-    (hI1 : Inv T hL s₀ ra n (Eq ro.mem ⋆ RfInv) m s1 σ false)
-    (hbd' : frame T hL + T.frame.raBytes + b ≤ n) (hn : n ≤ 2 ^ 64) :
-    T.mach.mem s1 =⋆ region (T.mach.getGpr s1 T.frame.sp - BitVec.ofNat 64 T.frame.raBytes)
-        T.frame.raBytes ⋆ (Eq m ⋆ region (base T hL s₀ - BitVec.ofNat 64 T.frame.raBytes -
-          BitVec.ofNat 64 b) b ⋆ ((array64 (base T hL s₀) σ ⋆ csSaved T hL s₀ ra ⋆
-          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frame T hL - (b + T.frame.raBytes))) ⋆ (Eq ro.mem ⋆ RfInv))) := by
-  have hmem1' : T.mach.mem s1 =⋆ Eq m ⋆
-      (array64 (base T hL s₀) σ ⋆ Fr T hL s₀ ra n (Eq ro.mem ⋆ RfInv)) := hI1.2.2.2.1
-  unfold Fr at hmem1'; rw [callee_split hbd' hn] at hmem1'
-  rw [hI1.2.1]; exact sep_cast hmem1' (by ac_rfl)
-private theorem calleeAllowed_mem {f : Sym} {as bs : List Ty}
-    (h : calleeAllowed E f as bs = true) : (f, as, bs) ∈ E.callees := by
-  simp only [calleeAllowed, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, listTyEq_iff] at h
-  obtain ⟨⟨_, _, _⟩, hm, ⟨rfl, rfl⟩, rfl⟩ := h; exact hm
+      F ⋆ (TailFr ⋆ slabRegion T hL s₀), hnX, hb', hra', by fperm hmx2⟩)
 private theorem callStack_canon_ok {RfInv : Mem 64 → Prop} {G : VCtx} {nv k : Nat} {as : List Ty}
     {args₁ : Tup (Arg Val) as} {args : Tup (Arg VNat) as} {locs : Tup (AbiReg T.Reg T.VReg) as}
     {tgts : List (SymArg × T.toIsa.Loc)} {st : SymState T.toIsa} {s : T.mach.MData}
@@ -1860,27 +1848,8 @@ private theorem lowerExprStack_stackalloc_ok
         rcases List.mem_cons.mp hm with rfl | hscr
         · rw [isMoveGpr_of_alloc hrd.1.1] at hr; cases hr
         · rw [isMoveGpr_scratch hscr] at hr; cases hr
-  let tailSA : Mem 64 → Prop := array64 (baseZ T hL s₀ false) σ1 ⋆
-    FrZ T hL s₀ ra n (Eq ro.mem ⋆ RfAt T hL s₀ false spNext (pad ⋆ Rest)) false
-  obtain ⟨bs, hbs_bytes⟩ := sep_ex_l.mp (by
-    have hm := hI2.2.2.2.1; simp only [RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hm
-    unfold FrZ at hm
-    exact sep_cast hm (by dsimp only [tailSA, FrZ, RfAt]
-                          simp only [Bool.false_eq_true, ↓reduceIte]; ac_rfl) :
-    (region p size ⋆ (Eq m ⋆ tailSA)) (T.mach.mem s2))
-  obtain ⟨hbs, hbytes⟩ := sep_pure_l.mp hbs_bytes
-  rw [show (fun m => m = bs.At p) = bytes p bs from funext fun _ => propext eq_comm] at hbytes
-  have hdisjRo : (bs.At p).inter ro.mem = ∅ := by
-    have hsepRo : ((bytes p bs ⋆ Eq ro.mem) ⋆ (Eq m ⋆ array64 (baseZ T hL s₀ false) σ1 ⋆
-        (if false then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
-         else csSaved T hL s₀ ra) ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T hL false) ⋆
-        RfAt T hL s₀ false spNext (pad ⋆ Rest))) (T.mach.mem s2) := by
-      dsimp only [tailSA, FrZ] at hbytes; exact sep_cast hbytes (by ac_rfl)
-    obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
-    obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair; exact hd
-  obtain ⟨m_all, hm_all, hmem_all⟩ :=
-    sep_extract_eq2 (sep_cast hbytes (by ac_rfl) : ((Eq m ⋆ bytes p bs) ⋆ tailSA) _)
+  obtain ⟨⟨bs, hbs, hdisjRo, m_all, hm_all, hI_body0⟩, hrecomb0⟩ :=
+    stackalloc_carve_inv hcarve hI2
   have hABody : Agree T (⟨i64, p, nv⟩ :: G) (nv + 1) stBody s2 σ1 :=
     (((hA1.kill hfr2).clearVolatile).bindNonVec (t := i64) p id).pushRegFresh (rl := .gpr rd)
       (fun _ _ hm => mem_head_cases hA1.ctx_lt hm
@@ -1889,9 +1858,7 @@ private theorem lowerExprStack_stackalloc_ok
       (Nat.lt_succ_self _) (fun y mw c1 hsf => (hA1.subZext_ok y mw c1 hsf).1)
   have hrecomb : ∀ m' m_out M, (Eq m' ⋆ region p size) m_out →
       (Eq m_out ⋆ RfAt T hL s₀ zlS spNext (pad ⋆ Rest)) M →
-      (Eq m' ⋆ RfAt T hL s₀ zlS spCur Rest) M := fun m' m_out M hsp hM => by
-    rw [hzl] at hM ⊢; simp only [RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hM ⊢
-    exact sep_cast (sep_eq_subst hsp hM) (by ac_rfl)
+      (Eq m' ⋆ RfAt T hL s₀ zlS spCur Rest) M := hzl.symm ▸ hrecomb0
   let done : Cont ts := LabJ T host hL ES [] fn s₀ ra n nX (Eq ro.mem ⋆ Rf)
     (Eq ro.mem ⋆ RfAt T hL s₀ zlS spNext (pad ⋆ Rest)) Q X G nl nl
   simp only [wpRo] at hwp
@@ -1918,7 +1885,7 @@ private theorem lowerExprStack_stackalloc_ok
                             fun _ hq => List.mem_cons_of_mem _ hq, rfl⟩)
       hABody
       (MemDefsOk.empty _ _ _)
-      (by rw [hzl]; exact ⟨hI2.1, hI2.2.1, hI2.2.2.1, hmem_all, hI2.2.2.2.2⟩)
+      (hzl.symm ▸ hI_body0)
       (hwp.2 p bs haligned hbs hdisjRo m_all hm_all done fun res m_out ⟨m', hsp, hwpK⟩ =>
         ⟨k + (mc ++ spOffFn rd ptrOff ++ cb).length, en, hlabExit, hen,
           fun sE σE hlive hparams hliveZ hparamsZ hIE => T.frameSpec.label_spec hlabExit (by
@@ -1990,7 +1957,7 @@ private theorem lowerExprStack_call_ok
     fun s10 hab0 _ hcs10 hI10 => vzero_abi_ok_s hv128 hcVz hab0 fun s3 hab hkg1 hm1' => ?_
   have hI3 := hI10.keep hm1' fun r _ => hkg1 r
   refine T.frameSpec.call_spec hcCall
-    (callStack_prep_mem hI3 hbd' (by have := hy.stack_bound; omega)) fun s4 hsp4 hfr4 hra4 hm4 => ?_
+    (call_prep_mem hI3 hbd' (by have := hy.stack_bound; omega)) fun s4 hsp4 hfr4 hra4 hm4 => ?_
   have hsp3' : T.mach.getGpr s3 T.frame.sp = base T hL s₀ := hI3.2.1; rw [hsp3'] at hsp4
   exact callStack_post_ok hy hal hrl hkOut hb hzl hf hbd' hA2
     (fun r hr => (hkg1 r).trans (hcs10 r hr)) hI3 hsp4
@@ -2079,7 +2046,7 @@ private theorem lowerExprStack_callTable_ok
       refine T.frameSpec.callTable_spec hir (by
           simpa only [canonArgs, idxCanon, vzCode, List.length_append, ← Nat.add_assoc] using hcTbl)
         (by rw [hkg1 idxReg]; exact hidx10)
-        (callStack_prep_mem hI3 hbd' (by have := hy.stack_bound; omega))
+        (call_prep_mem hI3 hbd' (by have := hy.stack_bound; omega))
         fun s4 hsp4 hfr4 hra4 hm4 => ?_
       have hsp3' : T.mach.getGpr s3 T.frame.sp = base T hL s₀ := hI3.2.1; rw [hsp3'] at hsp4
       refine eventually_trans _ _ _ _ (hy.tablesOk tbl hmemT idx₁.val.toNat f hget s4)
@@ -2404,10 +2371,10 @@ public theorem lowerFnStack_tables_ro_correct (T : Target) (host : T.mach.Host)
     rcases hp with ⟨hpc, rets, m', hQ, hrets, hrest', hmem'⟩ |
       ⟨sym', cs, xs, m', hX, hdef, hpc, hargs', hsp, ra', n', F, hnX, hb', hra', hmem'⟩
     · exact Or.inl ⟨hpc, rets, m', hQ, hrets, hrest', by
-        rw [exitStack_split hn]; exact sep_cast hmem' (by ac_rfl)⟩
+        rw [exitStack_split hn]; fperm hmem'⟩
     · exact Or.inr ⟨sym', cs, xs, m', hX, hdef, hpc, hargs', hsp, ra', n',
         F ⋆ region (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 T.frame.raBytes)
-          (8 * T.toIsa.stackArgCount f.as), hnX, hb', hra', sep_cast hmem' (by ac_rfl)⟩)
+          (8 * T.toIsa.stackArgCount f.as), hnX, hb', hra', by fperm hmem'⟩)
   refine T.frameSpec.label_spec hlab ?_; obtain ⟨hpro, hbody⟩ := List.IsInfixAt.append hrest
   refine fn_entry_stack_ok hy hargs hra hmem hucSpec hb hpro fun s' σ hA hI => ?_
   let RfIn : Mem 64 → Prop :=
@@ -2418,10 +2385,8 @@ public theorem lowerFnStack_tables_ro_correct (T : Target) (host : T.mach.Host)
   have hRfEq : RfAt T hints.toLocalHints s
       (isZeroLeafStack T.toIsa hints E tables (T.toIsa.stackArgCount f.as)) 0 Rest0 =
       RfTop T hints.toLocalHints s
-        (isZeroLeafStack T.toIsa hints E tables (T.toIsa.stackArgCount f.as)) RfIn := by
-    cases hzl : isZeroLeafStack T.toIsa hints E tables (T.toIsa.stackArgCount f.as) with
-    | true => simp [Rest0, RfAt, RfTop, hzl]
-    | false =>
+        (isZeroLeafStack T.toIsa hints E tables (T.toIsa.stackArgCount f.as)) RfIn :=
+    rfAt_zero_eq_rfTop fun hzl => by
       have : 8 * hints.toLocalHints.totalSlots ≤ frame T hints.toLocalHints :=
         T.frameSpec.slots_le_frameSize _
       have hFn : frame T hints.toLocalHints ≤ n := by
@@ -2430,9 +2395,7 @@ public theorem lowerFnStack_tables_ro_correct (T : Target) (host : T.mach.Host)
         simpa [frame, Hints.toLocalHints_totalSlots] using this
       have : hints.toLocalHints.frameLocalSlots ≤ hints.toLocalHints.totalSlots :=
         Nat.le_add_right _ _
-      simp only [Rest0, RfAt, RfTop, hzl, Bool.false_eq_true, ↓reduceIte,
-        slabRegion_eq_freeSlab_pad (T := T) (hints := hints.toLocalHints) (s₀ := s) (by omega)]
-      ac_rfl
+      omega
   exact lowerExprStack_correct (usesYmm := fnUsesYmm hints.toLocalHints f)
     (fn := f.name) (Q := Q) (X := X) (Rf := RfIn) (ra := ra) hy
     (hwf Val VNat Cont LNat args (Tup.levels f.as 0))

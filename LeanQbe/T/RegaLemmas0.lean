@@ -31,7 +31,7 @@ public def slice (σ : List (BitVec 64)) (i k : Nat) : List (BitVec 64) := (σ.d
 
 /-! ## Slot words and splices -/
 
-public theorem unpack_ofFn (w : SlotWidth) (bv : BitVec 512) :
+private theorem unpack_ofFn (w : SlotWidth) (bv : BitVec 512) :
     unpackSlotWords w bv = List.ofFn (n := w.slots) fun n => bv.extractLsb' (64 * n) 64 := by
   cases w <;> (dsimp only [unpackSlotWords, SlotWidth.slots]; simp [List.ofFn_succ])
 
@@ -39,7 +39,7 @@ public def packW : List (BitVec 64) → BitVec 512
   | [] => 0
   | x :: xs => x.setWidth 512 ||| (packW xs <<< 64)
 
-public theorem extract_packW : ∀ (xs : List (BitVec 64)) (n : Nat) (h : n < xs.length), n < 8 →
+private theorem extract_packW : ∀ (xs : List (BitVec 64)) (n : Nat) (h : n < xs.length), n < 8 →
     (packW xs).extractLsb' (64 * n) 64 = xs[n]
   | [], _, h, _ => by simp at h
   | x :: xs, 0, _, _ => by
@@ -183,7 +183,7 @@ public theorem ctx_uniq_cons {G : Ctx Val VNat} {nv : Nat}
   · cases e2; exact absurd (hlt _ m1) (Nat.lt_irrefl _)
   · exact hu m1 m2
 
-public theorem mem_zip_levels_ge :
+private theorem mem_zip_levels_ge :
     ∀ {ts : List Ty} {rvs : Tup Val ts} {nv0 : Nat} {p : (t : Ty) × Val t × VNat t},
       p ∈ Tup.zip rvs (Tup.levels ts nv0) → nv0 ≤ p.2.2
   | [], _, _, _, h => nomatch h
@@ -313,7 +313,7 @@ public def DefOk (G : VCtx) (x : Nat) : DefFact → Prop
   | .vecConst w c => ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G →
     t.size ≤ w.bits ∧ (toBits t v).setWidth 512 = c
 
-public theorem scope_lt {nv x : Nat} (h : symArgScopeOk nv (.var x) = true) : x < nv := by
+private theorem scope_lt {nv x : Nat} (h : symArgScopeOk nv (.var x) = true) : x < nv := by
   dsimp only [symArgScopeOk] at h; rw [Nat.ble_eq] at h; exact h
 
 public theorem mem_grow {G G' : VCtx} {nv : Nat} (hG : ∀ p ∈ G', p ∈ G ∨ nv ≤ p.2.2) {sa : SymArg}
@@ -512,6 +512,12 @@ private theorem defOk_addBase {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
   dsimp only [recordAddBase] at h
   cases dfx with
   | addImm64 b d1 =>
+    have hfall : DefOk (⟨i64, vx + vy, nv⟩ :: G) nv (.addrSum b y 0 d1) := by
+      refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
+      cases mem_cons_top hlt hv
+      obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
+      refine ⟨vb, vy, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hmy, ?_⟩
+      rw [hvx]; simp only [BitVec.shiftLeft_zero]; ac_rfl
     cases dfy? with
     | some dy =>
       cases dy with
@@ -522,18 +528,8 @@ private theorem defOk_addBase {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}
         obtain ⟨vb2, hb2, hvy⟩ := (hy (.addImm64 b2 d2) rfl).2.1 vy hmy
         refine ⟨vb, vb2, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hb2, ?_⟩
         rw [hvx, hvy]; simp only [BitVec.shiftLeft_zero]; ac_rfl
-      | _ =>
-        cases h; refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
-        cases mem_cons_top hlt hv
-        obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
-        refine ⟨vb, vy, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hmy, ?_⟩
-        rw [hvx]; simp only [BitVec.shiftLeft_zero]; ac_rfl
-    | none =>
-      cases h; refine ⟨fun v hv => ?_, ⟨vx + vy, List.mem_cons_self⟩⟩
-      cases mem_cons_top hlt hv
-      obtain ⟨vb, hb, hvx⟩ := hx.2.1 vx hmx
-      refine ⟨vb, vy, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hmy, ?_⟩
-      rw [hvx]; simp only [BitVec.shiftLeft_zero]; ac_rfl
+      | _ => cases h; exact hfall
+    | none => cases h; exact hfall
   | _ => cases h
 
 private theorem defOk_addVarVar {G : VCtx} {nv x y : Nat} {vx vy : BitVec 64}

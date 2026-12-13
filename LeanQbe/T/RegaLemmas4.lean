@@ -535,26 +535,12 @@ private theorem callTable_ok {RfInv : Mem 64 → Prop}
       fun r hr => (hkg1 r).trans (hcs10 r hr)
     have hI1 : Inv T hints s₀ ra n (Eq ro.mem ⋆ RfInv) m s1' σ false :=
       hI10.keep hm1'' fun r _ => hkg1 r
-    have hsp1' : T.mach.getGpr s1' T.frame.sp = base T hints s₀ := hI1.2.1
-    have hmem1' :
-        T.mach.mem s1' =⋆
-          Eq m ⋆ (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (Eq ro.mem ⋆ RfInv)) :=
-      hI1.2.2.2.1
-    delta Fr at hmem1'
-    rw [callee_split hbd (by omega)] at hmem1'
-    have hm1 : T.mach.mem s1' =⋆
-        region (T.mach.getGpr s1' T.frame.sp - BitVec.ofNat 64 T.frame.raBytes) T.frame.raBytes ⋆
-        (Eq m ⋆ region (base T hints s₀ - BitVec.ofNat 64 T.frame.raBytes -
-            BitVec.ofNat 64 (bound f)) (bound f) ⋆
-          ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
-            region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-              (n - frame T hints - (bound f + T.frame.raBytes))) ⋆ (Eq ro.mem ⋆ RfInv))) := by
-      rw [hsp1']; exact sep_cast hmem1' (by ac_rfl)
     have hc3' : (T.frame.callTable tbl.name idxReg).IsInfixAt (T.mach.prog host)
         (k + (canonArgs ++ idxCanon).length + vzCode.length) := by
       simpa only [canonArgs, idxCanon, vzCode, List.length_append, ← Nat.add_assoc] using hc3
-    refine T.frameSpec.callTable_spec hidxReg hc3' hidx1 hm1 fun s2 hsp2 hfr2 hra2 hm2 => ?_
-    rw [hsp1'] at hsp2
+    refine T.frameSpec.callTable_spec hidxReg hc3' hidx1 (call_prep_mem hI1 hbd (by omega))
+      fun s2 hsp2 hfr2 hra2 hm2 => ?_
+    rw [show T.mach.getGpr s1' T.frame.sp = base T hints s₀ from hI1.2.1] at hsp2
     refine eventually_trans _ _ _ _ (hy.tablesOk tbl hmemT idx₁.val.toNat f hget s2) ?_
     intro stT ⟨hpcT, hfrT, hmemT'⟩
     have hsp3 : T.mach.getGpr (T.mach.data stT) T.frame.sp =
@@ -877,52 +863,13 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
               rcases List.mem_cons.mp hm with rfl | hscr
               · rw [isMoveGpr_of_alloc hrdAlloc] at hr; cases hr
               · rw [isMoveGpr_scratch hscr] at hr; cases hr
-            have hmem2 : T.mach.mem s2 =⋆
-                (Eq m ⋆ region p size) ⋆
-                  (array64 (baseZ T hints s₀ false) σ1 ⋆
-                  FrZ T hints s₀ ra n
-                    (Eq ro.mem ⋆ RfAt T hints s₀ false spNext (pad ⋆ Rest))
-                    false) := by
-              have hm := hI2.2.2.2.1
-              simp only [RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hm ⊢
-              delta FrZ at hm ⊢
-              exact sep_cast hm (by ac_rfl)
-            have hregEx : (region p size ⋆
-                (Eq m ⋆ (array64 (baseZ T hints s₀ false) σ1 ⋆
-                  FrZ T hints s₀ ra n
-                    (Eq ro.mem ⋆ RfAt T hints s₀ false spNext (pad ⋆ Rest)) false)))
-                (T.mach.mem s2) := sep_cast hmem2 (by ac_rfl)
-            obtain ⟨bs, hbs_bytes⟩ := sep_ex_l.mp hregEx
-            obtain ⟨hbs, hbytes⟩ := sep_pure_l.mp hbs_bytes
-            have hfeq : (fun m => m = bs.At p) = bytes p bs :=
-              funext fun _ => propext eq_comm
-            rw [hfeq] at hbytes
-            have hbytes' : ((Eq m ⋆ bytes p bs) ⋆
-                (array64 (baseZ T hints s₀ false) σ1 ⋆
-                  FrZ T hints s₀ ra n
-                    (Eq ro.mem ⋆ RfAt T hints s₀ false spNext (pad ⋆ Rest)) false))
-                (T.mach.mem s2) := sep_cast hbytes (by ac_rfl)
-            have hdisjRo : (bs.At p).inter ro.mem = ∅ := by
-              have hsepRo : ((bytes p bs ⋆ Eq ro.mem) ⋆
-                  (Eq m ⋆ array64 (baseZ T hints s₀ false) σ1 ⋆
-                    (if false then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
-                     else csSaved T hints s₀ ra) ⋆
-                    region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-                      (n - frameZ T hints false) ⋆
-                    RfAt T hints s₀ false spNext (pad ⋆ Rest)))
-                  (T.mach.mem s2) := by
-                delta FrZ at hbytes'
-                exact sep_cast hbytes' (by ac_rfl)
-              obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
-              obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair
-              exact hd
-            obtain ⟨m_all, hm_all, hmem_all⟩ := sep_extract_eq2 hbytes'
+            obtain ⟨⟨bs, hbs, hdisjRo, m_all, hm_all, hI_body0⟩, hrecomb0⟩ :=
+              stackalloc_carve_inv hcarve hI2
             have hI_body : Inv T hints s₀ ra n
                 (Eq ro.mem ⋆
                   RfAt T hints s₀ (isZeroLeaf T.toIsa hints E tables) spNext (pad ⋆ Rest))
-                m_all s2 σ1 (isZeroLeaf T.toIsa hints E tables) := by
-              rw [hzl]
-              exact ⟨hI2.1, hI2.2.1, hI2.2.2.1, hmem_all, hI2.2.2.2.2⟩
+                m_all s2 σ1 (isZeroLeaf T.toIsa hints E tables) :=
+              hzl.symm ▸ hI_body0
             have hA_body : Agree T (⟨i64, p, nv⟩ :: G) (nv + 1) stBody s2 σ1 :=
               (((hA1.kill hfr2).clearVolatile).bindNonVec (t := i64) p
                 (by simp [IsVecBankTy])).pushRegFresh (rl := .gpr rd)
@@ -937,10 +884,7 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                 (Eq m_out ⋆ RfAt T hints s₀ (isZeroLeaf T.toIsa hints E tables) spNext
                   (pad ⋆ Rest)) M →
                 (Eq m' ⋆ RfAt T hints s₀ (isZeroLeaf T.toIsa hints E tables) spCur Rest) M :=
-              fun m' m_out M hsp hM => by
-                rw [hzl] at hM ⊢
-                simp only [RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hM ⊢
-                exact sep_cast (sep_eq_subst hsp hM) (by ac_rfl)
+              hzl.symm ▸ hrecomb0
             have hRec_body : SlabRec T hints E tables s₀ Rf Q X spNext (pad ⋆ Rest)
                 Q_body X_body :=
               { reclaimQ := fun r m_out ⟨m', hsp, hQ⟩ =>
@@ -1588,19 +1532,13 @@ private theorem lowerFn_gen_correct_core (T : Target) (host : T.mach.Host) (hint
       let Rest0 : Mem 64 → Prop :=
         if isZeroLeaf T.toIsa hints E tables then R else SlabPad T hints s ⋆ R
       have hRfEq : RfAt T hints s (isZeroLeaf T.toIsa hints E tables) 0 Rest0 =
-          RfTop T hints s (isZeroLeaf T.toIsa hints E tables) R := by
-        cases hzl : isZeroLeaf T.toIsa hints E tables with
-        | true => simp [Rest0, RfAt, RfTop, hzl]
-        | false =>
-          have hF : frame T hints + T.frame.raBytes ≤ 2 ^ 64 := by
-            have := hy.frame_bound
-            simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
-          have h8t : 8 * hints.totalSlots ≤ frame T hints :=
-            T.frameSpec.slots_le_frameSize _
-          have hfl : hints.frameLocalSlots ≤ hints.totalSlots := Nat.le_add_right _ _
-          simp only [Rest0, RfAt, RfTop, hzl, Bool.false_eq_true, ↓reduceIte,
-            slabRegion_eq_freeSlab_pad (T := T) (hints := hints) (s₀ := s) (by omega)]
-          ac_rfl
+          RfTop T hints s (isZeroLeaf T.toIsa hints E tables) R :=
+        rfAt_zero_eq_rfTop fun hzl => by
+          have hF := hy.frame_bound
+          simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at hF
+          have := T.frameSpec.slots_le_frameSize hints.totalSlots
+          have : hints.frameLocalSlots ≤ hints.totalSlots := Nat.le_add_right _ _
+          omega
       have hRfRoEq :
           (Eq ro.mem ⋆ RfAt T hints s (isZeroLeaf T.toIsa hints E tables) 0 Rest0) =
           RfTop T hints s (isZeroLeaf T.toIsa hints E tables) (Eq ro.mem ⋆ R) := by
