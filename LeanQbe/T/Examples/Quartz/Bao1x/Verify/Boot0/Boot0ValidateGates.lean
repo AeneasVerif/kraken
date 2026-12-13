@@ -158,115 +158,8 @@ end -- @[expose] public section
 
 /-! ## 2. Private Kernel-Safe Stepping & Separation Helpers -/
 
-private theorem pcInImage_boot0_of_dec {pc : BitVec 32} {p : Nat × Instr}
-    (hDec : boot0FetchDecode pc = some p) :
-    pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 pc) := by
-  unfold boot0FetchDecode fetchDecodeFast at hDec
-  split at hDec
-  · rename_i hCond
-    unfold pcInImage
-    rw [pc64_toUInt64_toNat, bao1xBoot0Bytes_size]
-    have hSz : bao1xBoot0Size = 93296 := rfl
-    rw [hSz] at hCond
-    exact ⟨by decide, hCond.1, hCond.2.1⟩
-  · cases hDec
-
-private theorem pc64_add_nat' (a : BitVec 32) (sz : Nat) :
-    Int64.ofBitVec (((pc64 a).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64) =
-      pc64 (a + BitVec.ofNat 32 sz) := by
-  rw [pc32_pc64]; rfl
-
-private theorem pc64_add_i64_w32 (a : BitVec 32) (imm : Int64) :
-    (pc64 a + imm).toBitVec.setWidth 32 = a + imm.toBitVec.setWidth 32 := by
-  unfold pc64
-  apply BitVec.eq_of_toNat_eq
-  change ((a.setWidth 64 + imm.toBitVec).setWidth 32).toNat =
-    (a + imm.toBitVec.setWidth 32).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have h1 := a.isLt
-  have h2 : a.toNat % 2 ^ 64 = a.toNat := Nat.mod_eq_of_lt (Nat.lt_trans h1 (by decide))
-  rw [h2, Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.add_mod, Nat.mod_eq_of_lt h1]
-
-private theorem req_access_mmio (env : MmioEnv 32) (orig : MachineState 32) (tick : Nat)
-    (log : List (MmioEvent 32))
-    (access : Std.Rco (Kraken.AddressBound 32) → (Unit → Effects 32) → Effects 32) {uCause : Nat}
-    (hAcc : ∀ span ok, evalEffectsMmio bao1xCfg.priv env orig tick log (access span ok) uCause =
-      evalEffectsMmio bao1xCfg.priv env orig tick log (ok ()) uCause)
-    (addr bytes : BitVec 32) (ok : Unit → Effects 32) :
-    evalEffectsMmio bao1xCfg.priv env orig tick log
-        (Kraken.require_access access addr bytes ok) uCause =
-      evalEffectsMmio bao1xCfg.priv env orig tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
-
-private theorem bv32_sext (x : BitVec 32) : x.signExtend 32 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-
-private theorem bv32_zext (x : BitVec 32) : x.zeroExtend 32 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-
-private theorem bv32_w32 (x : BitVec 32) : x.setWidth 32 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-
-private theorem bv32_ofInt_nat (x : BitVec 32) : BitVec.ofInt 32 (x.toNat : Int) = x := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; have := x.isLt; omega
-
 private theorem bv8_ofInt_nat (x : BitVec 8) : BitVec.ofInt 8 (x.toNat : Int) = x := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; have := x.isLt; omega
-
-private theorem mmioStep_mk_gen (img : ByteArray) {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {ins : Instr} {mach' : MachineState 32}
-    {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hIn : pcInImage BOOT0_START img.size (pc64 pc))
-    (hStepB : ∀ d : MachineData 32,
-      stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
-        execDecoded bao1xCfg ⟨d, pc64 pc⟩ sz ins .done)
-    (hEv : ∀ uCause, evalEffectsMmio bao1xCfg.priv env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩ st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩ sz ins .done) uCause = some (mach', log')) :
-    MmioByteStep bao1xCfg img BOOT0_START env st
-      { mach := mach', mmioLog := log', tick := st.tick + 1 } := by
-  refine ⟨by rw [hPc]; exact hIn, ?_⟩
-  dsimp only
-  rw [hPc, hStepB, hEv]
-
-private theorem boot0Step_mk_core {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {ins : Instr} {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ins))
-    (hEv : ∀ uCause, evalEffectsMmio bao1xCfg.priv env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩ st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩ sz ins .done) uCause = some (mach', log')) :
-    Boot0Step env st { mach := mach', mmioLog := log', tick := st.tick + 1 } :=
-  mmioStep_mk_gen bao1xBoot0Bytes hPc (pcInImage_boot0_of_dec hDec)
-    (stepB_of_boot0FetchDecode hDec) hEv
-
-private theorem step_next {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {ins : Instr}
-    (regs' : RegFile 32) (dmem' : Mem 32) (pc' : BitVec 32) (log' : List (MmioEvent 32))
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ins))
-    (hEv : ∀ uCause, evalEffectsMmio bao1xCfg.priv env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩ st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩ sz ins .done) uCause =
-      some (⟨{ regs := regs', dmem := dmem',
-               csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-             pc64 pc'⟩, log')) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 pc' ∧ st'.mach.data.regs = regs' ∧
-      st'.mach.data.dmem = dmem' ∧ st'.mmioLog = log' :=
-  ⟨nextMmio env st regs' dmem' pc' log', boot0Step_mk_core hPc hDec hEv, rfl, rfl, rfl, rfl⟩
 
 private theorem boot0ReadNatLE_byte (off : Nat) :
     ∀ (n i : Nat), i < n →
@@ -463,210 +356,6 @@ theorem bao1xBoot0Pubkey_tag_bytes {dmem : Mem 32} (hLayout : Bao1xMmioMemLayout
         (bao1xBoot0Pubkeys j).tag := by decide
   exact this ⟨kv, hkv⟩
 
-/-- Direct `Boot0Step` constructors returning existential opaque states (linear term size). -/
-theorem step_lui {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.LUI rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [bv32_sext, pc64_add_nat'])
-
-theorem step_auipc {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.AUIPC rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [pc64_add_nat', pc32_pc64, bv32_sext])
-
-theorem step_addi {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.ADDI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 + imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [h1, pc64_add_nat'])
-
-theorem step_xori {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.XORI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 ^^^ imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [h1, pc64_add_nat'])
-
-theorem step_ori {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.ORI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 ||| imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [h1, pc64_add_nat'])
-
-theorem step_andi {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.ANDI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 &&& imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-    rw [h1, pc64_add_nat'])
-
-theorem step_slli {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {sh : Nat} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (hSh : sh < 32) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.SLLI rd rs1 sh⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 <<< sh) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]
-    rw [decide_eq_true hSh]; dsimp only [evalEffectsMmio]; rw [h1, pc64_add_nat'])
-
-theorem step_add {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.ADD rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 + v2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_sub {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.SUB rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 - v2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_xor {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.XOR rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 ^^^ v2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_or {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.OR rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 ||| v2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_sltu {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.SLTU rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (if v1.ult v2 then 1#32 else 0#32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_mul {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 rs2 : Reg} {v1 v2 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc)
-    (h1 : st.mach.data.regs.get rs1 = v1) (h2 : st.mach.data.regs.get rs2 = v2)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.MUL rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (v1 * v2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [h1, h2, pc64_add_nat'])
-
-theorem step_fence_i {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} {sz : Nat}
-    (hPc : st.mach.pc = pc64 pc) (hDec : boot0FetchDecode pc = some (sz, ⟨.FENCE_I⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat'])
-
-theorem step_cflush {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} {sz : Nat}
-    (hPc : st.mach.pc = pc64 pc) (hDec : boot0FetchDecode pc = some (sz, ⟨.CFLUSH_D_L1⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp
-    dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat'])
-
-theorem step_jal {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
-    (hAl : (pc + imm.toBitVec.setWidth 32).toNat % 2 = 0)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.JAL rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget MachineData.setReg
-    dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]
-    rw [pc64_add_nat', pc32_pc64, pc64_add_i64_w32]; simp only [hAl, ↓reduceIte]; rfl)
-
-theorem step_jalr {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
-    (hPc : st.mach.pc = pc64 pc) (h1 : st.mach.data.regs.get rs1 = v1)
-    (hAl : ((v1 + imm.toBitVec.setWidth 32) &&& ~~~1#32).toNat % 2 = 0)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.JALR rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 ((v1 + imm.toBitVec.setWidth 32) &&& ~~~1#32) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
-  step_next _ _ _ _ hPc hDec (fun uCause => by
-    unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-    have hTgt : (Int64.ofBitVec
-        (((v1 + imm.toBitVec.setWidth 32) &&& ~~~1#32).zeroExtend 64)).toBitVec.setWidth 32 =
-        (v1 + imm.toBitVec.setWidth 32) &&& ~~~1#32 := pc32_pc64 _
-    have hLnk : (Int64.ofBitVec ((pc + BitVec.ofNat 32 sz).zeroExtend 64)).toBitVec.setWidth 32 =
-        pc + BitVec.ofNat 32 sz := pc32_pc64 _
-    simp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Config.ialign, Xlen.bits,
-      bao1xCfg, h1, pc32_pc64, hTgt, hLnk, hAl, ↓reduceIte]; rfl)
-
 theorem step_beq {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs1 rs2 : Reg} {imm : Int64} {v1 v2 : BitVec 32}
     (hPc : st.mach.pc = pc64 pc)
@@ -682,7 +371,7 @@ theorem step_beq {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
     dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]; rw [h1, h2]
     cases (v1 == v2) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat', pc64_add_i64_w32, hAl] <;> rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat, pc64_add_int64, hAl] <;> rfl)
 
 theorem step_bne {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs1 rs2 : Reg} {imm : Int64} {v1 v2 : BitVec 32}
@@ -699,7 +388,7 @@ theorem step_bne {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
     dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]; rw [h1, h2]
     cases (v1 != v2) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat', pc64_add_i64_w32, hAl] <;> rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat, pc64_add_int64, hAl] <;> rfl)
 
 theorem step_blt {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs1 rs2 : Reg} {imm : Int64} {v1 v2 : BitVec 32}
@@ -716,7 +405,7 @@ theorem step_blt {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
     dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]; rw [h1, h2]
     cases (v1.slt v2) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat', pc64_add_i64_w32, hAl] <;> rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat, pc64_add_int64, hAl] <;> rfl)
 
 theorem step_bltu {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs1 rs2 : Reg} {imm : Int64} {v1 v2 : BitVec 32}
@@ -733,7 +422,7 @@ theorem step_bltu {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
     dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]; rw [h1, h2]
     cases (v1.ult v2) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat', pc64_add_i64_w32, hAl] <;> rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat, pc64_add_int64, hAl] <;> rfl)
 
 theorem step_bgeu {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs1 rs2 : Reg} {imm : Int64} {v1 v2 : BitVec 32}
@@ -750,7 +439,7 @@ theorem step_bgeu {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
     dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]; rw [h1, h2]
     cases (!v1.ult v2) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat', pc64_add_i64_w32, hAl] <;> rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte, pc64_add_nat, pc64_add_int64, hAl] <;> rfl)
 
 theorem step_lw_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rd rs1 : Reg} {imm : Int64} {v : BitVec 32} (hPc : st.mach.pc = pc64 pc)
@@ -767,12 +456,12 @@ theorem step_lw_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
       MemWidth.bytes]
     simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [req_access_mmio _ _ _ _ .require_read_access (fun _ _ => rfl)]
+    rw [require_access_evalMmio bao1xCfg.priv _ _ _ _ .require_read_access (fun _ _ => rfl)]
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
     rw [hMem]; dsimp only [evalEffectsMmio, MemWidth.bits]
-    rw [bv32_ofInt_nat, bv32_sext, pc64_add_nat'])
+    rw [bv32_ofInt_natCast, bv32_signExtend_self, pc64_add_nat])
 
 theorem step_lbu_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rd rs1 : Reg} {imm : Int64} {b : BitVec 8} (hPc : st.mach.pc = pc64 pc)
@@ -788,12 +477,12 @@ theorem step_lbu_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
       MemWidth.bytes, isAligned]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [req_access_mmio _ _ _ _ .require_read_access (fun _ _ => rfl)]
+    rw [require_access_evalMmio bao1xCfg.priv _ _ _ _ .require_read_access (fun _ _ => rfl)]
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 1 with | _ => _) uCause = _
     rw [hMem]; dsimp only [evalEffectsMmio, MemWidth.bits]
-    rw [bv8_ofInt_nat, pc64_add_nat'])
+    rw [bv8_ofInt_nat, pc64_add_nat])
 
 theorem step_sw_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs2 rs1 : Reg} {imm : Int64} {oldV : Int} (hPc : st.mach.pc = pc64 pc)
@@ -811,11 +500,11 @@ theorem step_sw_m2 {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
       MemWidth.bytes]
     simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [req_access_mmio _ _ _ _ .require_write_access (fun _ _ => rfl)]
+    rw [require_access_evalMmio bao1xCfg.priv _ _ _ _ .require_write_access (fun _ _ => rfl)]
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
-    rw [hMem]; dsimp only [evalEffectsMmio]; rw [bv32_w32, pc64_add_nat'])
+    rw [hMem]; dsimp only [evalEffectsMmio]; rw [bv32_setWidth_self, pc64_add_nat])
 
 theorem step_sw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rs2 rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
@@ -832,11 +521,12 @@ theorem step_sw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
       MemWidth.bytes]
     simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [req_access_mmio _ _ _ _ .require_write_access (fun _ _ => rfl)]
+    rw [require_access_evalMmio bao1xCfg.priv _ _ _ _ .require_write_access (fun _ _ => rfl)]
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
-    rw [hNone]; dsimp only [evalEffectsMmio]; rw [bv32_w32, bv32_zext, pc64_add_nat'])
+    rw [hNone]; dsimp only [evalEffectsMmio]
+    rw [bv32_setWidth_self, bv32_zeroExtend_self, pc64_add_nat])
 
 theorem step_lw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rd rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
@@ -856,11 +546,12 @@ theorem step_lw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
       MemWidth.bytes]
     simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [req_access_mmio _ _ _ _ .require_read_access (fun _ _ => rfl)]
+    rw [require_access_evalMmio bao1xCfg.priv _ _ _ _ .require_read_access (fun _ _ => rfl)]
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
-    rw [hNone]; dsimp only [evalEffectsMmio]; rw [bv32_sext, bv32_zext, pc64_add_nat'])
+    rw [hNone]; dsimp only [evalEffectsMmio]
+    rw [bv32_signExtend_self, bv32_zeroExtend_self, pc64_add_nat])
 
 /-- `rvSatAdd32 acc x = 0#32` iff BOTH `acc = 0#32` AND `x = 0#32`. -/
 theorem rvSatAdd32_eq_zero_iff (acc x : BitVec 32) :

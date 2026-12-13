@@ -68,7 +68,7 @@ theorem montP1_fst_eq (z : Fin 17 → BitVec 64) : (((montP0 z).1 + z (f17 1) + 
 theorem u64_mul_L8_lo_p1 (z : Fin 17 → BitVec 64) : (s64Lo ((montP0 z).1 + z (f17 1) + mL64
     (montP0 z).2 (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP1 z).2 (f9 8)) :=
   u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m1 (z : Fin 17 → BitVec 64) : (montP1 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m1 (z : Fin 17 → BitVec 64) : (montP1 z).2 <<< 20 = s64Lo (mL64
     (montP1 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p1 (z : Fin 17 → BitVec 64) : (montP1 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP1 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -81,7 +81,7 @@ theorem montP2_fst_eq (z : Fin 17 → BitVec 64) : (((montP1 z).1 + z (f17 2) + 
 theorem u64_mul_L8_lo_p2 (z : Fin 17 → BitVec 64) : (s64Lo ((montP1 z).1 + z (f17 2) + mL64
     (montP0 z).2 (f9 2) + mL64 (montP1 z).2 (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64
     (montP2 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m2 (z : Fin 17 → BitVec 64) : (montP2 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m2 (z : Fin 17 → BitVec 64) : (montP2 z).2 <<< 20 = s64Lo (mL64
     (montP2 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p2 (z : Fin 17 → BitVec 64) : (montP2 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP2 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -94,7 +94,7 @@ theorem montP3_fst_eq (z : Fin 17 → BitVec 64) : (((montP2 z).1 + z (f17 3) + 
 theorem u64_mul_L8_lo_p3 (z : Fin 17 → BitVec 64) : (s64Lo ((montP2 z).1 + z (f17 3) + mL64
     (montP0 z).2 (f9 3) + mL64 (montP1 z).2 (f9 2) + mL64 (montP2 z).2 (f9 1)) *
     SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP3 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m3 (z : Fin 17 → BitVec 64) : (montP3 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m3 (z : Fin 17 → BitVec 64) : (montP3 z).2 <<< 20 = s64Lo (mL64
     (montP3 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p3 (z : Fin 17 → BitVec 64) : (montP3 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP3 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -107,7 +107,7 @@ theorem montP4_fst_eq (z : Fin 17 → BitVec 64) : (((montP3 z).1 + z (f17 4) + 
 theorem u64_mul_L8_lo_p4 (z : Fin 17 → BitVec 64) : (s64Lo ((montP3 z).1 + z (f17 4) + mL64
     (montP0 z).2 (f9 4) + mL64 (montP1 z).2 (f9 3) + mL64 (montP2 z).2 (f9 2) + mL64 (montP3 z).2
     (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP4 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m4 (z : Fin 17 → BitVec 64) : (montP4 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m4 (z : Fin 17 → BitVec 64) : (montP4 z).2 <<< 20 = s64Lo (mL64
     (montP4 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p4 (z : Fin 17 → BitVec 64) : (montP4 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP4 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -120,7 +120,7 @@ theorem montP5_fst_eq (z : Fin 17 → BitVec 64) : (((montP4 z).1 + z (f17 5) + 
 theorem u64_mul_L8_lo_p5 (z : Fin 17 → BitVec 64) : (s64Lo ((montP4 z).1 + z (f17 5) + mL64
     (montP1 z).2 (f9 4) + mL64 (montP2 z).2 (f9 3) + mL64 (montP3 z).2 (f9 2) + mL64 (montP4 z).2
     (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP5 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m5 (z : Fin 17 → BitVec 64) : (montP5 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m5 (z : Fin 17 → BitVec 64) : (montP5 z).2 <<< 20 = s64Lo (mL64
     (montP5 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p5 (z : Fin 17 → BitVec 64) : (montP5 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP5 z).2 (f9 8)) := u64_mul_L8_hi_part1 _

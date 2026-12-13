@@ -587,7 +587,7 @@ private theorem tight_odd {a : Fin 10 → BitVec 32} (h : Fe2625TightBound a)
 /-- Tight-bound corollary: under `Fe2625TightBound a` (`even < 2 ^ 26`, `odd < 3 * 2 ^ 24`),
 every 64-bit output limb of `dalekSqInternalSpec a` fits strictly `< 2 ^ 60` (matching the exact
 precondition of `bao1xBoot0_fe2625_reduce_mod_p25519`!). -/
-theorem dalekSqInternalSpec_tight_mod_p25519 (a : Fin 10 → BitVec 32)
+private theorem dalekSqInternalSpec_tight_mod_p25519 (a : Fin 10 → BitVec 32)
     (hTight : Fe2625TightBound a) :
     fe2625Val64 (dalekSqInternalSpec a) % p25519 = (fe2625Val a * fe2625Val a) % p25519 ∧
     ∀ i : Fin 10, (dalekSqInternalSpec a i).toNat < 2 ^ 60 := by

@@ -44,7 +44,7 @@ public section
 
 private local instance : NeZero p25519 := ⟨by decide⟩
 
-private abbrev Fp := Fin p25519
+abbrev Fp := Fin p25519
 private def toFp (n : Nat) : Fp := ⟨n % p25519, Nat.mod_lt n p25519_pos⟩
 private def fpInv (x : Fp) : Fp := toFp (feInv x.val)
 
@@ -118,10 +118,10 @@ private theorem fp_div_neg_sq_ne_edD {u v : Fp} (hv : v ≠ 0) :
 private def OnAff (p : Fp × Fp) : Prop :=
   p.2 * p.2 = p.1 * p.1 + 1 + toFp edD * ((p.1 * p.2) * (p.1 * p.2))
 
-private def aff (P : ExtPoint) : Fp × Fp :=
+def aff (P : ExtPoint) : Fp × Fp :=
   (toFp P.X * toFp (feInv P.Z), toFp P.Y * toFp (feInv P.Z))
 
-private def affAdd (p q : Fp × Fp) : Fp × Fp :=
+def affAdd (p q : Fp × Fp) : Fp × Fp :=
   let t := toFp edD * (p.1 * p.2 * q.1 * q.2)
   ((p.1 * q.2 + p.2 * q.1) * fpInv (1 + t), (p.2 * q.2 + p.1 * q.1) * fpInv (1 - t))
 
@@ -273,7 +273,7 @@ theorem edPointSub_valid {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
 theorem edPointMul8_valid {P : ExtPoint} (hP : P.Valid) : (edPointMul8 P).Valid :=
   edPointDouble_valid (edPointDouble_valid (edPointDouble_valid hP))
 
-theorem edScalarmultAux_valid {P : ExtPoint} (hP : P.Valid) :
+private theorem edScalarmultAux_valid {P : ExtPoint} (hP : P.Valid) :
     ∀ rem k Q, Q.Valid → (edScalarmultAux rem k P Q).Valid
   | 0, _, _, hQ => hQ
   | r + 1, k, Q, hQ => by
@@ -294,7 +294,7 @@ private theorem extPointEquiv_iff_fp {P Q : ExtPoint} :
                 toFp P.Y * toFp Q.Z = toFp Q.Y * toFp P.Z := by
   unfold ExtPoint.Equiv; rw [← toFp_eq_iff, ← toFp_eq_iff, toFp_mul, toFp_mul, toFp_mul, toFp_mul]
 
-private theorem extPointEquiv_iff_aff {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
+theorem extPointEquiv_iff_aff {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     P.Equiv Q ↔ aff P = aff Q := by
   obtain ⟨_, _, hZP⟩ := aff_onCurve hP; obtain ⟨_, _, hZQ⟩ := aff_onCurve hQ
   rw [extPointEquiv_iff_fp, Prod.ext_iff]; unfold aff; dsimp only
@@ -372,7 +372,7 @@ private theorem ring_aff_add_proj_y {R : Type} [Lean.Grind.CommRing R]
   rw [h2, hIV]
   clear hTP hZP hTQ hZQ hZR hY hIV h2; grind
 
-private theorem aff_edPointAdd {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
+theorem aff_edPointAdd {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     aff (edPointAdd P Q) = affAdd (aff P) (aff Q) := by
   obtain ⟨hAP, hTP, hZP⟩ := aff_onCurve hP
   obtain ⟨hAQ, hTQ, hZQ⟩ := aff_onCurve hQ
@@ -394,7 +394,7 @@ private theorem aff_edPointAdd {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
       (toFp (feInv Q.Z)) (toFp (edPointAdd P Q).Y) (toFp (edPointAdd P Q).Z)
       (toFp (feInv (edPointAdd P Q).Z)) _ hTP hZP hTQ hZQ hZR hY hInvV))
 
-private theorem aff_edPointDouble {P : ExtPoint} (hP : P.Valid) :
+theorem aff_edPointDouble {P : ExtPoint} (hP : P.Valid) :
     aff (edPointDouble P) = affAdd (aff P) (aff P) := by
   rw [← aff_edPointAdd hP hP]
   exact (extPointEquiv_iff_aff (edPointDouble_valid hP) (edPointAdd_valid hP hP)).mp
@@ -688,7 +688,7 @@ theorem edPointAdd_congr {P1 P2 Q1 Q2 : ExtPoint}
       aff_edPointAdd hP1 hQ1, aff_edPointAdd hP2 hQ2,
       (extPointEquiv_iff_aff hP1 hP2).mp hP, (extPointEquiv_iff_aff hQ1 hQ2).mp hQ]
 
-theorem edPointDouble_congr {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (h : P.Equiv Q) :
+private theorem edPointDouble_congr {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (h : P.Equiv Q) :
     (edPointDouble P).Equiv (edPointDouble Q) := by
   rw [extPointEquiv_iff_aff (edPointDouble_valid hP) (edPointDouble_valid hQ),
       aff_edPointDouble hP, aff_edPointDouble hQ, (extPointEquiv_iff_aff hP hQ).mp h]
@@ -698,7 +698,7 @@ theorem edPointNeg_congr {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (h : P.E
   rw [extPointEquiv_iff_aff (edPointNeg_valid hP) (edPointNeg_valid hQ),
       aff_edPointNeg hP, aff_edPointNeg hQ, (extPointEquiv_iff_aff hP hQ).mp h]
 
-theorem edPointSub_congr {P1 P2 Q1 Q2 : ExtPoint}
+private theorem edPointSub_congr {P1 P2 Q1 Q2 : ExtPoint}
     (hP1 : P1.Valid) (hP2 : P2.Valid) (hQ1 : Q1.Valid) (hQ2 : Q2.Valid)
     (hP : P1.Equiv P2) (hQ : Q1.Equiv Q2) :
     (edPointSub P1 Q1).Equiv (edPointSub P2 Q2) :=
@@ -712,17 +712,18 @@ theorem edPointMul8_congr {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (h : P.
     (edPointDouble_congr (edPointDouble_valid hP) (edPointDouble_valid hQ)
       (edPointDouble_congr hP hQ h))
 
-theorem edPointNeg_neg {P : ExtPoint} (hP : P.Valid) : (edPointNeg (edPointNeg P)).Equiv P := by
+private theorem edPointNeg_neg {P : ExtPoint} (hP : P.Valid) :
+    (edPointNeg (edPointNeg P)).Equiv P := by
   rw [extPointEquiv_iff_aff (edPointNeg_valid (edPointNeg_valid hP)) hP,
       aff_edPointNeg (edPointNeg_valid hP), aff_edPointNeg hP, affNeg_neg]
 
-theorem edPointAdd_neg_right {P : ExtPoint} (hP : P.Valid) :
+private theorem edPointAdd_neg_right {P : ExtPoint} (hP : P.Valid) :
     (edPointAdd P (edPointNeg P)).Equiv edPointNeutral := by
   rw [extPointEquiv_iff_aff (edPointAdd_valid hP (edPointNeg_valid hP)) edPointNeutral_valid,
       aff_edPointAdd hP (edPointNeg_valid hP), aff_edPointNeg hP, aff_edPointNeutral]
   exact affAdd_neg_right (aff_onCurve hP).1
 
-theorem edPointAdd_neg_left {P : ExtPoint} (hP : P.Valid) :
+private theorem edPointAdd_neg_left {P : ExtPoint} (hP : P.Valid) :
     (edPointAdd (edPointNeg P) P).Equiv edPointNeutral := by
   rw [extPointEquiv_iff_aff (edPointAdd_valid (edPointNeg_valid hP) hP) edPointNeutral_valid,
       aff_edPointAdd (edPointNeg_valid hP) hP, aff_edPointNeg hP, aff_edPointNeutral, affAdd_comm]
@@ -738,7 +739,7 @@ theorem edPointAdd_assoc {P Q R : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (hR : 
       aff_edPointAdd hP (edPointAdd_valid hQ hR), aff_edPointAdd hQ hR]
   exact affAdd_assoc (aff_onCurve hP).1 (aff_onCurve hQ).1 (aff_onCurve hR).1
 
-theorem edPointAdd_sub_iff {P Q R : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (hR : R.Valid) :
+private theorem edPointAdd_sub_iff {P Q R : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (hR : R.Valid) :
     (edPointSub P Q).Equiv R ↔ P.Equiv (edPointAdd R Q) := by
   have hp := (aff_onCurve hP).1; have hq := (aff_onCurve hQ).1; have hr := (aff_onCurve hR).1
   have hnq := onAff_neg hq
@@ -750,7 +751,7 @@ theorem edPointAdd_sub_iff {P Q R : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) (hR 
       affAdd_zero_right]
   · intro h; rw [h, affAdd_assoc hr hq hnq, affAdd_neg_right hq, affAdd_zero_right]
 
-theorem edPointDouble_add {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
+private theorem edPointDouble_add {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     (edPointDouble (edPointAdd P Q)).Equiv (edPointAdd (edPointDouble P) (edPointDouble Q)) := by
   have hp := (aff_onCurve hP).1; have hq := (aff_onCurve hQ).1
   rw [extPointEquiv_iff_aff (edPointDouble_valid (edPointAdd_valid hP hQ))
@@ -779,7 +780,7 @@ theorem edPointMul8_add {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
       ← aff_edPointDouble (edPointAdd_valid h2P h2Q), d2,
       ← aff_edPointDouble (edPointAdd_valid h4P h4Q), d3]
 
-theorem edPointNeg_add {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
+private theorem edPointNeg_add {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     (edPointNeg (edPointAdd P Q)).Equiv (edPointAdd (edPointNeg P) (edPointNeg Q)) := by
   rw [extPointEquiv_iff_aff (edPointNeg_valid (edPointAdd_valid hP hQ))
         (edPointAdd_valid (edPointNeg_valid hP) (edPointNeg_valid hQ)),
@@ -808,7 +809,7 @@ theorem edZMul_valid {P : ExtPoint} (hP : P.Valid) : ∀ k, (edZMul k P).Valid
   | Int.ofNat n => edNMul_valid hP n
   | Int.negSucc n => edPointNeg_valid (edNMul_valid hP (n + 1))
 
-private theorem aff_edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
+theorem aff_edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
     aff (edNMul (m + n) P) = affAdd (aff (edNMul m P)) (aff (edNMul n P)) := by
   induction n with
   | zero => rw [Nat.add_zero, edNMul, aff_edPointNeutral, affAdd_zero_right]
@@ -818,18 +819,18 @@ private theorem aff_edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
         affAdd_assoc (aff_onCurve (edNMul_valid hP m)).1 (aff_onCurve (edNMul_valid hP n)).1
           (aff_onCurve hP).1]
 
-theorem edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
+private theorem edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
     (edNMul (m + n) P).Equiv (edPointAdd (edNMul m P) (edNMul n P)) := by
   rw [extPointEquiv_iff_aff (edNMul_valid hP (m + n))
         (edPointAdd_valid (edNMul_valid hP m) (edNMul_valid hP n)),
       aff_edPointAdd (edNMul_valid hP m) (edNMul_valid hP n), aff_edNMul_add hP m n]
 
-theorem edNMul_two_mul {P : ExtPoint} (hP : P.Valid) (n : Nat) :
+private theorem edNMul_two_mul {P : ExtPoint} (hP : P.Valid) (n : Nat) :
     (edNMul (2 * n) P).Equiv (edPointDouble (edNMul n P)) := by
   rw [extPointEquiv_iff_aff (edNMul_valid hP (2 * n)) (edPointDouble_valid (edNMul_valid hP n)),
       show 2 * n = n + n by omega, aff_edNMul_add hP n n, aff_edPointDouble (edNMul_valid hP n)]
 
-theorem edNMul_mul {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
+private theorem edNMul_mul {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
     (edNMul (m * n) P).Equiv (edNMul m (edNMul n P)) := by
   rw [extPointEquiv_iff_aff (edNMul_valid hP (m * n)) (edNMul_valid (edNMul_valid hP n) m)]
   induction m with
@@ -838,7 +839,7 @@ theorem edNMul_mul {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
     rw [Nat.succ_mul, aff_edNMul_add hP (m * n) n, edNMul,
         aff_edPointAdd (edNMul_valid (edNMul_valid hP n) m) (edNMul_valid hP n), ih]
 
-theorem edNMul_neg {P : ExtPoint} (hP : P.Valid) (n : Nat) :
+private theorem edNMul_neg {P : ExtPoint} (hP : P.Valid) (n : Nat) :
     (edNMul n (edPointNeg P)).Equiv (edPointNeg (edNMul n P)) := by
   rw [extPointEquiv_iff_aff (edNMul_valid (edPointNeg_valid hP) n)
         (edPointNeg_valid (edNMul_valid hP n))]
@@ -876,11 +877,11 @@ private theorem aff_edNMul_add_point {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Val
 private theorem aff_edNMul_one {P : ExtPoint} (hP : P.Valid) : aff (edNMul 1 P) = aff P := by
   rw [edNMul, edNMul, aff_edPointAdd edPointNeutral_valid hP, aff_edPointNeutral, affAdd_zero_left]
 
-private theorem aff_edNMul_two {P : ExtPoint} (hP : P.Valid) :
+theorem aff_edNMul_two {P : ExtPoint} (hP : P.Valid) :
     aff (edNMul 2 P) = affAdd (aff P) (aff P) := by
   rw [edNMul, aff_edPointAdd (edNMul_valid hP 1) hP, aff_edNMul_one hP]
 
-theorem edScalarmultAux_equiv {P : ExtPoint} (hP : P.Valid) :
+private theorem edScalarmultAux_equiv {P : ExtPoint} (hP : P.Valid) :
     ∀ rem k Q, Q.Valid →
       (edScalarmultAux rem k P Q).Equiv
         (edPointAdd (edNMul (2 ^ rem) Q) (edNMul (k % 2 ^ rem) P))
@@ -950,7 +951,7 @@ theorem edScalarmult_equiv_edNMul {P : ExtPoint} (hP : P.Valid) {k : Nat} (hk : 
         (edNMul_valid hP (k % 2 ^ 256)),
       hNeu, affAdd_zero_left, Nat.mod_eq_of_lt hk]
 
-theorem edScalarmult_neg {P : ExtPoint} (hP : P.Valid) {k : Nat} (hk : k < 2 ^ 256) :
+private theorem edScalarmult_neg {P : ExtPoint} (hP : P.Valid) {k : Nat} (hk : k < 2 ^ 256) :
     (edScalarmult k (edPointNeg P)).Equiv (edPointNeg (edScalarmult k P)) :=
   extPointEquiv_trans (edNMul_valid (edPointNeg_valid hP) k)
     (edScalarmult_equiv_edNMul (edPointNeg_valid hP) hk)
@@ -971,7 +972,7 @@ theorem edOddMul_equiv_edNMul {P : ExtPoint} (hP : P.Valid) :
         show 2 * (j + 1) + 1 = 2 + (2 * j + 1) by omega, aff_edNMul_add hP 2 (2 * j + 1),
         aff_edNMul_two hP]
 
-theorem edZMul_neg {P : ExtPoint} (hP : P.Valid) (a : Int) :
+private theorem edZMul_neg {P : ExtPoint} (hP : P.Valid) (a : Int) :
     (edZMul (-a) P).Equiv (edPointNeg (edZMul a P)) := by
   cases a with
   | ofNat n =>
@@ -1032,13 +1033,13 @@ private theorem aff_edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
             (aff_onCurve (edNMul_valid hP (n + 1))).1,
           aff_edPointNeg (edNMul_valid hP (m + 1)), aff_edPointNeg (edNMul_valid hP (n + 1))]
 
-theorem edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
+private theorem edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
     (edZMul (a + b) P).Equiv (edPointAdd (edZMul a P) (edZMul b P)) := by
   rw [extPointEquiv_iff_aff (edZMul_valid hP (a + b))
         (edPointAdd_valid (edZMul_valid hP a) (edZMul_valid hP b)),
       aff_edPointAdd (edZMul_valid hP a) (edZMul_valid hP b), aff_edZMul_add hP a b]
 
-theorem edZMul_two_mul {P : ExtPoint} (hP : P.Valid) (a : Int) :
+private theorem edZMul_two_mul {P : ExtPoint} (hP : P.Valid) (a : Int) :
     (edZMul (2 * a) P).Equiv (edPointDouble (edZMul a P)) := by
   rw [extPointEquiv_iff_aff (edZMul_valid hP (2 * a)) (edPointDouble_valid (edZMul_valid hP a)),
       show 2 * a = a + a by omega, aff_edZMul_add hP a a, aff_edPointDouble (edZMul_valid hP a)]
@@ -1074,7 +1075,7 @@ theorem edZMul_straus_step {A B Q : ExtPoint} (hA : A.Valid) (hB : B.Valid) (hQ 
       ← affAdd_assoc a2u adA a2v, affAdd_assoc (affAdd_onAff a2u adA) a2v adB]
 
 /-- Horner descending evaluation of a 256-digit NAF array equals `nafSum naf`. -/
-@[expose] def nafHorner (naf : Nat → UInt8) : Nat → Int
+private def nafHorner (naf : Nat → UInt8) : Nat → Int
   | 0 => 0
   | k + 1 => i8Val (naf 0) + 2 * nafHorner (fun i => naf (i + 1)) k
 
@@ -1085,7 +1086,7 @@ private theorem nafSumPrefix_shift (naf : Nat → UInt8) :
     rw [nafSumPrefix, nafSumPrefix_shift naf n, nafSumPrefix, Int.mul_add, Int.add_assoc]
     congr 1; congr 1; rw [Int.pow_succ]; grind
 
-theorem nafHorner_eq_nafSumPrefix (naf : Nat → UInt8) :
+private theorem nafHorner_eq_nafSumPrefix (naf : Nat → UInt8) :
     ∀ n, nafHorner naf n = nafSumPrefix naf n
   | 0 => rfl
   | n + 1 => by rw [nafHorner, nafSumPrefix_shift, nafHorner_eq_nafSumPrefix]
@@ -1356,7 +1357,7 @@ theorem edPointDecode_edPointEncode {P : ExtPoint} (hP : P.Valid) :
   obtain ⟨hRV, _, hREnc⟩ := edPointDecode_valid hDec
   exact ⟨R, hDec, edPointEncode_inj hP hRV hREnc.symm⟩
 
-theorem edPointEncode_eq_implies_equiv_decode {P R : ExtPoint} {bs : List UInt8}
+private theorem edPointEncode_eq_implies_equiv_decode {P R : ExtPoint} {bs : List UInt8}
     (hP : P.Valid) (hEnc : edPointEncode P = bs) (hDec : edPointDecode bs = some R) :
     P.Equiv R := by
   obtain ⟨hRV, _, hREnc⟩ := edPointDecode_valid hDec

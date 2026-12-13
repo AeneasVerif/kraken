@@ -1238,28 +1238,6 @@ private theorem boot0CfgInv_step {env : MmioEnv 32} {s s' : MmioState 32}
 
 /-! ## 4. Unconditional No-Trap Entry Preamble (`0x6000_0000 → 0x6000_0450 → Boot0CfgInv`) -/
 
-private theorem pre_pc64_add_int64 (pc : BitVec 32) (i : Int64) :
-    (pc64 pc + i).toBitVec.setWidth 32 = pc + i.toBitVec.setWidth 32 := by
-  unfold pc64; apply BitVec.eq_of_toNat_eq
-  change ((pc.setWidth 64 + i.toBitVec).setWidth 32).toNat = (pc + i.toBitVec.setWidth 32).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have hlt := pc.isLt
-  rw [Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide)),
-    Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64),
-    Nat.add_mod, Nat.mod_eq_of_lt hlt]
-
-private theorem pre_require_access {env : MmioEnv 32}
-    {stIn : MachineState 32} {tick uCause : Nat} {log : List (MmioEvent 32)}
-    {acc : Std.Rco (Kraken.AddressBound 32) → (Unit → Effects 32) → Effects 32}
-    (hAcc : ∀ sp ok, evalEffectsMmio .M env stIn tick log (acc sp ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause)
-    (addr bytes : BitVec 32) (ok : Unit → Effects 32) :
-    evalEffectsMmio .M env stIn tick log (Kraken.require_access acc addr bytes ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
-
 private theorem boot0Step_exec_of_decode_gen (img : ByteArray)
     (hStepB : ∀ pc sz ins d, boot0FetchDecode pc = some (sz, ins) →
       stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
@@ -1306,7 +1284,7 @@ private theorem pre_jal {env : MmioEnv 32} {s s' : MmioState 32}
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     MachineData.setReg, evalEffectsMmio, bao1xCfg, Config.rv32imacM, Config.bits, Config.ialign,
     Xlen.bits] at hEv
-  simp only [pre_pc64_add_int64, hAl, ↓reduceIte] at hEv
+  simp only [pc64_add_int64_setWidth32, hAl, ↓reduceIte] at hEv
   dsimp only [evalEffectsMmio] at hEv
   injection hEv with hp; injection hp with hm _
   have hPc' : s'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) := by rw [← hm]; rfl
@@ -1398,7 +1376,7 @@ private theorem pre_bltu {env : MmioEnv 32} {s s' : MmioState 32}
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.rv32imacM, Config.bits, Config.ialign, Xlen.bits] at hEv
   split at hEv
-  · simp only [pre_pc64_add_int64, hAl, ↓reduceIte] at hEv
+  · simp only [pc64_add_int64_setWidth32, hAl, ↓reduceIte] at hEv
     dsimp only [evalEffectsMmio] at hEv; injection hEv with hp; injection hp with hm _
     have hPc' : s'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) := by rw [← hm]; rfl
     exact ⟨by unfold pc32; rw [hPc', pc32_pc64],
@@ -1423,7 +1401,7 @@ private theorem pre_bne {env : MmioEnv 32} {s s' : MmioState 32}
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.rv32imacM, Config.bits, Config.ialign, Xlen.bits] at hEv
   split at hEv
-  · simp only [pre_pc64_add_int64, hAl, ↓reduceIte] at hEv
+  · simp only [pc64_add_int64_setWidth32, hAl, ↓reduceIte] at hEv
     dsimp only [evalEffectsMmio] at hEv; injection hEv with hp; injection hp with hm _
     have hPc' : s'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) := by rw [← hm]; rfl
     exact ⟨by unfold pc32; rw [hPc', pc32_pc64],
@@ -1448,7 +1426,8 @@ private theorem pre_sw {env : MmioEnv 32} {s s' : MmioState 32}
     ConstExpr.interp!, evalEffectsMmio, bao1xCfg, Config.rv32imacM, Config.bits, Xlen.bits,
     MemWidth.bytes] at hEv
   simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hEv
-  rw [pre_require_access (acc := Kraken.Effects.require_write_access) (fun _ _ => rfl)] at hEv
+  rw [require_access_evalMmio .M _ _ _ _ Kraken.Effects.require_write_access (fun _ _ => rfl)]
+    at hEv
   cases hLd : Mem.loadInt s.mach.data.dmem
       (s.mach.data.regs.get breg + imm.toBitVec.setWidth 32) 4 with
   | some _ =>
@@ -1480,7 +1459,8 @@ private theorem pre_lw {env : MmioEnv 32} {s s' : MmioState 32}
     MemExpr.eval, ConstExpr.interp!, evalEffectsMmio, bao1xCfg, Config.rv32imacM, Config.bits,
     Xlen.bits, MemWidth.bytes] at hEv
   simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hEv
-  rw [pre_require_access (acc := Kraken.Effects.require_read_access) (fun _ _ => rfl)] at hEv
+  rw [require_access_evalMmio .M _ _ _ _ Kraken.Effects.require_read_access (fun _ _ => rfl)]
+    at hEv
   cases hLd : Mem.loadInt s.mach.data.dmem
       (s.mach.data.regs.get breg + imm.toBitVec.setWidth 32) 4 with
   | some _ =>

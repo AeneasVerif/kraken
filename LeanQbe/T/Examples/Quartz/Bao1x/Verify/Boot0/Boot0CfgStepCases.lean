@@ -1076,80 +1076,6 @@ theorem decode16_classify {h : BitVec 16} {op : Operation}
 
 /-! ### Generic `evalEffectsMmio` PC & `mtvec` Step Characterization -/
 
-private theorem evalEffectsMmio_require_access {env : MmioEnv 32}
-    {stIn : MachineState 32} {tick uCause : Nat} {log : List (MmioEvent 32)}
-    {acc : Std.Rco (Kraken.AddressBound 32) → (Unit → Effects 32) → Effects 32}
-    (hAcc : ∀ sp ok, evalEffectsMmio .M env stIn tick log (acc sp ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause)
-    (addr bytes : BitVec 32) (ok : Unit → Effects 32) :
-    evalEffectsMmio .M env stIn tick log (Kraken.require_access acc addr bytes ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
-
-private theorem evalEffectsMmio_load_elim {env : MmioEnv 32}
-    {stIn : MachineState 32} {tick uCause : Nat} {log : List (MmioEvent 32)}
-    {d : MachineData 32} {addr : BitVec 32} {mw : MemWidth}
-    {ret : mw.type → MachineData 32 → Effects 32}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (h : evalEffectsMmio .M env stIn tick log (d.load addr mw ret) uCause =
-      some (mach', log')) :
-    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
-      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
-    (∃ val d' log1, d'.csrs.mtvec = d.csrs.mtvec ∧
-      evalEffectsMmio .M env stIn tick log1 (ret val d') uCause = some (mach', log')) := by
-  unfold MachineData.load at h
-  split at h
-  · dsimp only [evalEffectsMmio, mModeTrap] at h; injection h with hp; injection hp with hm _
-    subst hm; exact Or.inl ⟨rfl, rfl⟩
-  · rw [evalEffectsMmio_require_access (acc := Kraken.Effects.require_read_access) (fun _ _ =>
-      rfl)] at h
-    cases hm : Mem.loadInt d.dmem addr mw.bytes with
-    | some i => rw [hm] at h; exact Or.inr ⟨_, d, log, rfl, h⟩
-    | none => rw [hm] at h; dsimp only [evalEffectsMmio] at h; exact Or.inr ⟨_, _, _, rfl, h⟩
-
-private theorem evalEffectsMmio_store_elim {env : MmioEnv 32}
-    {stIn : MachineState 32} {tick uCause : Nat} {log : List (MmioEvent 32)}
-    {d : MachineData 32} {addr : BitVec 32} {mw : MemWidth} {v : mw.type}
-    {ret : MachineData 32 → Effects 32}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (h : evalEffectsMmio .M env stIn tick log (d.store addr v ret) uCause =
-      some (mach', log')) :
-    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
-      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
-    (∃ d' log1, d'.csrs.mtvec = d.csrs.mtvec ∧
-      evalEffectsMmio .M env stIn tick log1 (ret d') uCause = some (mach', log')) := by
-  unfold MachineData.store at h
-  split at h
-  · dsimp only [evalEffectsMmio, mModeTrap] at h; injection h with hp; injection hp with hm _
-    subst hm; exact Or.inl ⟨rfl, rfl⟩
-  · rw [evalEffectsMmio_require_access (acc := Kraken.Effects.require_write_access) (fun _ _ =>
-      rfl)] at h
-    cases hm : Mem.loadInt d.dmem addr mw.bytes with
-    | some _ =>
-      rw [hm] at h; dsimp only at h
-      exact Or.inr ⟨{ d with dmem := Mem.storeInt d.dmem addr mw.bytes v.toInt }, log, rfl, h⟩
-    | none => rw [hm] at h; dsimp only [evalEffectsMmio] at h; exact Or.inr ⟨_, _, rfl, h⟩
-
-private theorem evalEffectsMmio_jmp_elim {env : MmioEnv 32}
-    {stIn : MachineState 32} {tick uCause : Nat} {log : List (MmioEvent 32)}
-    {d' : MachineData 32} {tgt : Int64}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (h : evalEffectsMmio .M env stIn tick log
-      (let tgtWord : BitVec 32 := tgt.toBitVec.setWidth 32
-       if tgtWord.toNat % 2 = 0 then .done ⟨d', Int64.ofBitVec (tgtWord.zeroExtend 64)⟩
-       else .gp_unaligned tgtWord 2) uCause = some (mach', log')) :
-    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
-      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
-    (mach'.pc = pc64 (tgt.toBitVec.setWidth 32) ∧ mach'.data = d') := by
-  dsimp only at h
-  split at h
-  · dsimp only [evalEffectsMmio] at h; injection h with hp; injection hp with hm _
-    subst hm; exact Or.inr ⟨rfl, rfl⟩
-  · dsimp only [evalEffectsMmio, mModeTrap] at h; injection h with hp; injection hp with hm _
-    subst hm; exact Or.inl ⟨rfl, rfl⟩
-
 private theorem csrWrite_mtvec_ne (c : CsrFile 32) {csr : BitVec 12} (v : BitVec 32)
     (hne : csr ≠ 0x305#12) : (c.write csr v).mtvec = c.mtvec := by
   unfold CsrFile.write
@@ -1188,16 +1114,6 @@ private theorem csrWrite_mtvec_ne (c : CsrFile 32) {csr : BitVec 12} (v : BitVec
     pcOut = dIn.csrs.mepc &&& ~~~1#32 ∧
     dOut.csrs.mtvec = dIn.csrs.mtvec
   | .trap => False
-
-private theorem pc64_add_int64_setWidth (pc : BitVec 32) (i : Int64) :
-    (pc64 pc + i).toBitVec.setWidth 32 = pc + i.toBitVec.setWidth 32 := by
-  unfold pc64; apply BitVec.eq_of_toNat_eq
-  change ((pc.setWidth 64 + i.toBitVec).setWidth 32).toNat = (pc + i.toBitVec.setWidth 32).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have hlt := pc.isLt
-  rw [Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide)),
-    Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64),
-      Nat.add_mod, Nat.mod_eq_of_lt hlt]
 
 private def StepCasePost (pc : BitVec 32) (sz : Nat) (op : Operation)
     (dIn : MachineData 32) (mach' : MachineState 32) : Prop :=
@@ -1307,7 +1223,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       · exact stepCasePost_of_trap ht1 ht2
       · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
         unfold OpStepPost; dsimp only [classifyOp]
-        exact ⟨by rw [hj1, pc32_pc64, pc64_add_int64_setWidth], by rw [hj2]⟩
+        exact ⟨by rw [hj1, pc32_pc64, pc64_add_int64_setWidth32], by rw [hj2]⟩
     | _ => exact False.elim hTgt64
   | JALR rd rs1 off =>
     cases off with
@@ -1330,7 +1246,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
         · exact stepCasePost_of_trap ht1 ht2
         · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
           unfold OpStepPost; dsimp only [classifyOp]
-          exact ⟨Or.inr (by rw [hj1, pc32_pc64, pc64_add_int64_setWidth]), by rw [hj2]⟩
+          exact ⟨Or.inr (by rw [hj1, pc32_pc64, pc64_add_int64_setWidth32]), by rw [hj2]⟩
       · dsimp only [evalEffectsMmio] at hRes; injection hRes with hp; injection hp with hm _
         subst hm
         refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
@@ -1441,6 +1357,10 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
         unfold OpStepPost; dsimp only [classifyOp]
         exact ⟨by rw [hj1, pc32_pc64]; exact pc32_pc64 _, by rw [hj2]⟩
+  | _ =>
+    dsimp only [Operation.interp, Config.hasZbb, Config.hasZba, Config.hasZbs,
+      Config.hasZbkb, Config.hasZbkc, Config.hasZicond] at hRes
+    exact stepCasePost_of_unimp hRes
 
 private theorem stepB_none_is_trap (cfg : Config) (img : ByteArray) {base : BitVec cfg.bits}
     {dIn : MachineData cfg.bits} {pc : Int64}
@@ -1461,9 +1381,13 @@ private theorem stepB_none_is_trap (cfg : Config) (img : ByteArray) {base : BitV
       · simp only [h32, ↓reduceIte] at hKr ⊢
         by_cases h4 : pc.toUInt64.toNat - base.toNat + 4 ≤ img.size
         · simp only [h4, ↓reduceIte] at hKr ⊢
-          cases hd32 : decode32 cfg.xlen (readU32LE img (pc.toUInt64.toNat - base.toNat)) with
-          | some ins => rw [hd32] at hKr; cases hKr
-          | none => exact Or.inl ⟨_, rfl⟩
+          cases hExt : cfg.hasExt32 <;> simp only [hExt] at hKr ⊢
+          · cases hd32 : decode32 cfg.xlen (readU32LE img (pc.toUInt64.toNat - base.toNat)) with
+            | some ins => rw [hd32] at hKr; cases hKr
+            | none => exact Or.inl ⟨_, rfl⟩
+          · cases hd32 : decode32With cfg (readU32LE img (pc.toUInt64.toNat - base.toNat)) with
+            | some ins => rw [hd32] at hKr; cases hKr
+            | none => exact Or.inl ⟨_, rfl⟩
         · simp only [h4, ↓reduceIte]; exact Or.inl ⟨_, rfl⟩
       · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hKr ⊢
         by_cases hC : cfg.hasC = true
@@ -1557,7 +1481,7 @@ theorem boot0Step_step_cases {env : MmioEnv 32} {st st' : MmioState 32} {pc : Bi
     (fun off => BitVec.ofNat 32 (rawU32Fast off))
     pc
 
-theorem boot0FetchDecode_eq_fast (pc : BitVec 32)
+private theorem boot0FetchDecode_eq_fast (pc : BitVec 32)
     (hLo : BOOT0_START.toNat ≤ pc.toNat)
     (hLt : pc.toNat - BOOT0_START.toNat < 0x14004)
     (hEven : pc.toNat % 2 = 0) :

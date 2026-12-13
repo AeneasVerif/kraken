@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulPhase1
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 2B (Part 2): Formal Verification of `FieldElement2625::mul` (`0x6000_f630`)
@@ -913,47 +915,6 @@ theorem dalekMulSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
     ∀ i : Fin 10, (dalekMulSpec a b i).toNat < 2 ^ 26 :=
   dalekMulSpec_mod_p25519_gen a b ⟨by decide, by decide, by decide⟩ hA hB
 
-private theorem wordRegionV2_valid_split {base : BitVec 32} {n1 n2 : Nat} {w : Nat → BitVec 32}
-    (hN2 : 0 < n2) (hV : (CryptoRegionV2.word base (n1 + n2) w).Valid) :
-    (CryptoRegionV2.word base n1 w).Valid ∧
-    (CryptoRegionV2.word (base + BitVec.ofNat 32 (4 * n1)) n2 (fun i => w (n1 + i))).Valid := by
-  rcases hV with ⟨hAl, hFit⟩
-  have h4n1 : (BitVec.ofNat 32 (4 * n1)).toNat = 4 * n1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hAdd : (base + BitVec.ofNat 32 (4 * n1)).toNat = base.toNat + 4 * n1 := by
-    rw [BitVec.toNat_add, h4n1, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨⟨hAl, by omega⟩, by rw [hAdd]; omega, by rw [hAdd]; omega⟩
-
-private theorem flatMap_congr_m2 {α β : Type} {l : List α} {f g : α → List β}
-    (h : ∀ x ∈ l, f x = g x) : l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons a t ih =>
-    simp only [List.flatMap_cons]
-    rw [h a (List.mem_cons_self ..), ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
-
-private theorem wordRegionV2_merge (base : BitVec 32) (n1 n2 : Nat)
-    (w1 w2 : Nat → BitVec 32) (hSz : 4 * (n1 + n2) ≤ 2 ^ 32) :
-    let w : Nat → BitVec 32 := fun i => if i < n1 then w1 i else w2 (i - n1)
-    (CryptoRegionV2.word base n1 w1).asSep ⋆
-      (CryptoRegionV2.word (base + BitVec.ofNat 32 (4 * n1)) n2 w2).asSep =
-    (CryptoRegionV2.word base (n1 + n2) w).asSep := by
-  intro w
-  rw [wordRegionV2_split_at base n1 n2 w hSz]
-  congr 1
-  · unfold CryptoRegionV2.asSep CryptoRegionV2.toBytes; dsimp only
-    congr 2; apply flatMap_congr_m2; intro i hi; rw [List.mem_range] at hi
-    dsimp only [w]; rw [ite_eq_left hi]
-  · unfold CryptoRegionV2.asSep CryptoRegionV2.toBytes; dsimp only
-    congr 2; apply flatMap_congr_m2; intro i _
-    dsimp only [w]; rw [ite_eq_right (by omega : ¬(n1 + i < n1)), Nat.add_sub_cancel_left]
-
-local instance : Std.Associative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
-
-local instance : Std.Commutative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_comm⟩
-
 private theorem sep_ac {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) : m =⋆ Q :=
   h ▸ hm
 
@@ -1006,7 +967,7 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519_gen (env : MmioEnv 32)
       ((CryptoRegionV2.word spBase 8 stackW).asSep ⋆
         (CryptoRegionV2.word pOut 10 outInit).asSep ⋆ frame) := by
     rw [wordRegionV2_split_at spBase 8 216 stackW (by decide)] at hMem
-    exact sep_ac (by ac_rfl) hMem
+    fperm hMem
   obtain ⟨st437, hB1, hL1, hM437⟩ := fe2625_mul_phase1_correct env st
     ((CryptoRegionV2.word spBase 8 stackW).asSep ⋆
       (CryptoRegionV2.word pOut 10 outInit).asSep ⋆ frame)
@@ -1039,7 +1000,7 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519_gen (env : MmioEnv 32)
        (CryptoRegionV2.word ((mulSp + 728#32) + 80#32) 14 (fun i => sw (182 + (20 + i)))).asSep ⋆
        (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) := by
     rw [hSwEq] at hMem2
-    exact sep_ac (by ac_rfl) hMem2
+    fperm hMem2
   obtain ⟨st1240, stackW8', outW, inW', hB3, hL3, hPc3, hSp3, hMem3, hOutSpec⟩ :=
     fe2625_reduce_exact_v2 env st1062
       ((CryptoRegionV2.word mulSp 182 sw).asSep ⋆
@@ -1063,7 +1024,7 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519_gen (env : MmioEnv 32)
        (CryptoRegionV2.word pOut 10 outW).asSep ⋆
        (CryptoRegionV2.word pA 10 aW).asSep ⋆ (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame) := by
     rw [← hSw216Eq]
-    exact sep_ac (by ac_rfl) hMem3
+    fperm hMem3
   obtain ⟨st1255, hB4, hL4, hPc4, hSp4, hCal4, hMem4⟩ :=
     fe2625_mul_epilogue env st1240
       ((CryptoRegionV2.word spBase 8 stackW8').asSep ⋆
@@ -1078,7 +1039,7 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519_gen (env : MmioEnv 32)
       (CryptoRegionV2.word pA 10 aW).asSep ⋆
       (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame := by
     rw [← wordRegionV2_merge spBase 8 216 stackW8' sw216 (by decide)]
-    exact sep_ac (by ac_rfl) hMem4
+    fperm hMem4
   have hAlg := dalekMulSpec_mod_p25519_gen a b hOk
     (fun i => hABnd i.val i.isLt) (fun i => hBBnd i.val i.isLt)
   have hOutFn : (fun i : Fin 10 => outW i.val) = dalekMulSpec a b := funext hOutSpec
@@ -1123,7 +1084,7 @@ theorem bao1xBoot0_fe2625_mul_mod_p25519 (env : MmioEnv 32)
 /-- **Compositional `CryptoCallSpec` wrapper for `FieldElement2625::mul` (`0x6000_f630`, `224` w):**
 Because `CryptoCallSpec` carries no ghost heap variable, `Post` existentially quantifies input
 limbs; Boot0 callers compose `bao1xBoot0_fe2625_mul_mod_p25519{_gen}` directly for limb binding. -/
-@[expose] def fe2625MulCallSpec (env : MmioEnv 32) : CryptoCallSpec env 0x6000_f630#32 where
+private def fe2625MulCallSpec (env : MmioEnv 32) : CryptoCallSpec env 0x6000_f630#32 where
   Pre rf P := ∃ (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32),
     rf.get .sp = spBase + 896#32 ∧ rf.get .a0 = pOut ∧ rf.get .a1 = pA ∧ rf.get .a2 = pB ∧
     (CryptoRegionV2.word spBase 224 stackW).Valid ∧

@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMemcpy
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Combinators & `from_bytes` Machine-Code Proof for `CompressedEdwardsY::decompress`
@@ -339,12 +341,6 @@ theorem frame184_glue (spF : BitVec 32)
 
 /-! ## 2. Zero-Assumption `CurveAt` Framed Call Combinators (`sp = spBase + 1712#32`) -/
 
-private theorem emptyMemV2_dc (dmem : Mem 32) :
-    (CryptoMemV2.mk .empty .empty .empty .empty .empty .empty).Matches (Eq dmem) dmem := by
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep; dsimp only
-  simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
-
 abbrev dcAluRunCheck {α : Type} (n : Nat) (rf : RegFile 32)
     (pc0 spV : BitVec 32) (c0 : CurveCal12) (proj : CryptoRegsV2 → α)
     (pc1 sp1 : BitVec 32) (c1 : CurveCal12) (out : α) : Prop :=
@@ -394,7 +390,7 @@ theorem dcAluRun_curveAt {α : Type} {env : MmioEnv 32} {st0 s : MmioState 32}
     cryptoSymRunV2_checkpoint env n ⟨pc0, r0, mE⟩ (Eq s.mach.data.dmem) s
       (fun cs => match cs with
         | ⟨pc, regs, mem⟩ => (mem, pc, (regs.get .sp).eval, cal12OfSym regs, proj regs))
-      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_dc _⟩ hRun
+      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_matches _⟩ hRun
   have hMEq : mem1 = mE := congrArg Prod.fst hEq; subst hMEq
   have hDmem : st1.mach.data.dmem = s.mach.data.dmem := by
     rcases hMem1 with ⟨_, _, _, _, _, _, hSep⟩
@@ -481,7 +477,7 @@ private theorem aluStepA0_curveAt {α : Type} {env : MmioEnv 32} {st0 s : MmioSt
     cryptoSymRunV2_checkpoint env n ⟨pc0, r0, mE⟩ (Eq s.mach.data.dmem) s
       (fun cs => match cs with
         | ⟨pc, regs, mem⟩ => (mem, pc, (regs.get .sp).eval, cal12OfSym regs, proj regs))
-      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_dc _⟩ hRun
+      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_matches _⟩ hRun
   have hMEq : mem1 = mE := congrArg Prod.fst hEq; subst hMEq
   have hDmem : st1.mach.data.dmem = s.mach.data.dmem := by
     rcases hMem1 with ⟨_, _, _, _, _, _, hSep⟩
@@ -573,7 +569,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
   have hMF1 : M = (CryptoRegionV2.word spBase 428 calW).asSep ⋆
       (CryptoRegionV2.word pScr 20 scrW).asSep ⋆ (CryptoRegionV2.word pIn 10 inW).asSep ⋆
       ((CryptoRegionV2.word pOut 10 outInit).asSep ⋆ fr) := by
-    rw [hMF, ← hGlueS]; ac_rfl
+    rw [hMF, ← hGlueS]; sep_perm
   obtain ⟨s1, _, ⟨⟨_, hB1⟩, hL1, hPc1, hSp1, hC1, hM1⟩, hR1, hO1⟩ :=
     dcAluRun_curveAt nSq _ 0x6001_05d2#32 _ c1 _ (hAt.reframe hMF1) hRunSq
   obtain ⟨_, hVT1, hSpT1, hSpEq1⟩ :=
@@ -596,7 +592,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
     refine ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT1,
       (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩
     rw [← glue_top_stack calW tW1' (N := 428) (k := 68) (by decide) (by have := hVC.2; omega)]
-    exact sep_ac (by ac_rfl) hM2
+    fperm hM2
   obtain ⟨s3, _, ⟨⟨_, hB3⟩, hL3, hPc3, hSp3, hC3, hM3⟩, hR3, hO3⟩ :=
     dcAluRun_curveAt nRed _ PC_FE2625_REDUCE _ c2 _ hAt2 (hRunRed s2.mach.data.regs)
   have hVC1 : (CryptoRegionV2.word spBase 428 calW1).Valid := ⟨hVC.1, hVC.2⟩
@@ -620,7 +616,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
     hRedMod.trans hSqMod, hTight⟩
   rw [← glue_top_stack calW1 tW2' (N := 428) (k := 8) (by decide) (by have := hVC.2; omega)]
   rw [word20_split10 pScr sqW'] at hM4
-  exact sep_ac (by ac_rfl) hM4
+  fperm hM4
 
 theorem dc_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pDst pSrc pc0 a0V : BitVec 32} {calW dstInit srcW : Nat → BitVec 32}
@@ -942,8 +938,6 @@ theorem dc_pow2k {env : MmioEnv 32} {st0 s : MmioState 32}
   rw [← glue_top_stack calW tW' (N := 428) (k := 104) (by decide) (by have := hVC.2; omega),
       sep_rot3]; exact hM2
 
-private theorem sep_rot1 (A B C : Mem 32 → Prop) : (A ⋆ B) ⋆ C = B ⋆ (A ⋆ C) := by ac_rfl
-
 theorem dc_subtle_bb {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pc0 x : BitVec 32} {calW : Nat → BitVec 32}
     {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
@@ -962,21 +956,22 @@ theorem dc_subtle_bb {env : MmioEnv 32} {st0 s : MmioState 32}
     dcAluRun_curveAt n _ PC_SUBTLE_BLACK_BOX _ c1 _ (hAt.reframe hMF) hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ :=
     carve_top_stack (N := 428) (k := 4) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq, wordRegionV2_eq_byteRegionV2 _ 4, sep_rot1] at hM1
+  rw [hSpEq, wordRegionV2_eq_byteRegionV2 _ 4] at hM1
   have hVB : (CryptoRegionV2.byte (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 16
       (wordBytes (fun i => calW (428 - 4 + i)))).Valid := hVT.2
   obtain ⟨s2, tB', hB2, hL2, hPc2, hSp2, hA0_2, hC2, hM2⟩ :=
     subtle_black_box_framed env s1 ((CryptoRegionV2.word spBase (428 - 4) calW).asSep ⋆ fr)
-      _ _ x raC hPc1 (hSp1.trans hSpT.symm)
+      (spBase + BitVec.ofNat 32 (4 * (428 - 4))) (wordBytes (fun i => calW (428 - 4 + i)))
+      x raC hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg Prod.snd hO)).trans hA0e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVB hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVB (by fperm hM1)
   obtain ⟨tW', hTB⟩ := byte16_to_word4 _ tB'
   rw [hTB] at hM2
   let calW' := fun i => if i < 428 - 4 then calW i else tW' (i - (428 - 4))
   refine ⟨s2, calW', ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hA0_2⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by have := hVC.2; omega),
-      sep_rot1]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by have := hVC.2; omega)]
+  fperm hM2
 
 /-- Combined `fe2625_to_bytes(sp+88, sp+532)` + `LBU a0, 88(sp); ANDI a0, 1` + `subtle_black_box`
 (`0x6001_1572..0x6001_158c`), returning `a0 = if (feVal rW % p25519) % 2 = 1 then 1#32 else 0`. -/
@@ -1017,7 +1012,7 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
   let pR := (CryptoRegionV2.word (spF + 532#32) 10 rW).asSep
   have hM1' : s1.mach.data.dmem =⋆ pT1 ⋆ pB32i ⋆ pR ⋆ (pC0 ⋆ pW2 ⋆ fr) := by
     change s1.mach.data.dmem =⋆ (pC0 ⋆ pT1) ⋆ (pB32i ⋆ pW2) ⋆ pR ⋆ fr at hM1
-    exact sep_ac (by ac_rfl) hM1
+    fperm hM1
   obtain ⟨s2, tW1', outB, hB2, hL2, hPc2, hSp2, hC2, hM2, hLeB, _⟩ :=
     bao1xBoot0_fe2625_to_bytes_correct env s1 (pC0 ⋆ pW2 ⋆ fr)
       _ (spF + 88#32) (spF + 532#32) 0x6001157e#32 _ rW (wordBytes s88Init)
@@ -1035,7 +1030,7 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
     let pT1' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 40))) 40 tW1').asSep
     change s2.mach.data.dmem =⋆ pT1' ⋆ pOutB ⋆ pR ⋆ (pC0 ⋆ pW2 ⋆ fr) at hM2
     change s2.mach.data.dmem =⋆ pOutB ⋆ ((pC0 ⋆ pT1') ⋆ pW2 ⋆ pR ⋆ fr)
-    exact sep_ac (by ac_rfl) hM2
+    fperm hM2
   let mPar : CryptoMemV2 :=
     ⟨.byte (spF + 88#32) 32 outB, .empty, .empty, .empty, .empty, .empty⟩
   let rPar : CryptoRegsV2 := mkCryptoRegsV2 s2.mach.data.regs
@@ -1065,7 +1060,7 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
     (wordBytes (fun i => calW1 (428 - 4 + i)))).asSep
   have hM3B : s3.mach.data.dmem =⋆ pT2 ⋆ (pC1 ⋆ pOutB ⋆ pW2 ⋆ pR ⋆ fr) := by
     change s3.mach.data.dmem =⋆ pOutB ⋆ ((pC1 ⋆ pT2) ⋆ pW2 ⋆ pR ⋆ fr) at hM3Sep
-    exact sep_ac (by ac_rfl) hM3Sep
+    fperm hM3Sep
   have hSp3 : s3.mach.data.regs.get .sp = spF :=
     (evAg hR3 .sp (v := (spF + 88#32) + (-88#32)) (by rw [← hEq3]; try rfl)).trans
       (by rw [BitVec.add_assoc]; simp)
@@ -1089,7 +1084,7 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
   let pT2' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 4 tW2').asSep
   change s4.mach.data.dmem =⋆ pT2' ⋆ (pC1 ⋆ pOutB ⋆ pW2 ⋆ pR ⋆ fr) at hM4
   change s4.mach.data.dmem =⋆ (pC1 ⋆ pT2') ⋆ (pOutB ⋆ pW2) ⋆ pR ⋆ fr
-  exact sep_ac (by ac_rfl) hM4
+  fperm hM4
 
 /-- Unaligned 40-byte `memcpy` round-trip `sp+532 → sp+331 → sp+88` (`0x6001_15c8..0x6001_15f0`),
 setting `s1 = a0 &&& 255#32`, `s0 = spF + 331#32`, and copying exact `rW` into `spF + 88#32`. -/
@@ -1129,7 +1124,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
     let p328i := (CryptoRegionV2.word (spF + 328#32) 10 s328Init).asSep
     let p368i := (CryptoRegionV2.word (spF + 368#32) 1 s368Init).asSep
     change pCal0 ⋆ p88i ⋆ p328i ⋆ p368i ⋆ pR ⋆ fr = pCal0 ⋆ (p328i ⋆ p368i) ⋆ pR ⋆ (p88i ⋆ fr)
-    ac_rfl
+    sep_perm
   obtain ⟨s1, _, ⟨⟨_, hB1⟩, hL1, hPc1, hSp1, hC1, hM1⟩, hR1, hO1⟩ :=
     aluStepA0_curveAt 7
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
@@ -1165,7 +1160,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
     let pT1' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 4 tW1').asSep
     change s2.mach.data.dmem =⋆ pT1' ⋆ pStg ⋆ pR ⋆ (pC0 ⋆ (p88i ⋆ fr)) at hM2
     change s2.mach.data.dmem =⋆ (pC0 ⋆ pT1') ⋆ p88i ⋆ pStg ⋆ (pR ⋆ fr)
-    exact sep_ac (by ac_rfl) hM2
+    fperm hM2
   obtain ⟨s3, _, ⟨⟨_, hB3⟩, hL3, hPc3, hSp3, hC3, hM3⟩, hR3, hO3⟩ :=
     dcAluRun_curveAt 5
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
@@ -1200,7 +1195,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
   let p368' := (CryptoRegionV2.word (spF + 368#32) 1 (fun i => stageW (10 + i))).asSep
   change s4.mach.data.dmem =⋆ pT2' ⋆ p88' ⋆ (p328' ⋆ p368') ⋆ (pC1 ⋆ (pR ⋆ fr)) at hM4
   change s4.mach.data.dmem =⋆ (pC1 ⋆ pT2') ⋆ p88' ⋆ p328' ⋆ p368' ⋆ pR ⋆ fr
-  exact sep_ac (by ac_rfl) hM4
+  fperm hM4
 
 
 /-! ## 3. Prologue + `from_bytes` + Initial `reduce` (`0x6001_1232..0x6001_13a8`) -/
@@ -1455,7 +1450,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
     rw [← wordRegionV2_eq_wordTree (spF + 692#32) 2 11 s692Init (by decide)]
     change st.mach.data.dmem =⋆ pCal0 ⋆ p88i ⋆ p128i ⋆ p248i ⋆ p692i ⋆ pPk ⋆ fr at hMem
     change st.mach.data.dmem =⋆ p692i ⋆ pPk ⋆ fr1
-    exact sep_ac (by dsimp only [fr1]; ac_rfl) hMem
+    exact sep_ac (by dsimp only [fr1]; sep_perm) hMem
   let get1 (cs : CryptoSymStateV2) :=
     match cs with
     | ⟨pc, rg, ⟨q0, q1, q2, q3, q4, q5⟩⟩ =>
@@ -1507,7 +1502,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
           (congrArg Fb1Ckpt.sv5 hC1) (congrArg Fb1Ckpt.sv6 hC1) (congrArg Fb1Ckpt.sv7 hC1)
           (congrArg Fb1Ckpt.sv8 hC1) (congrArg Fb1Ckpt.sv9 hC1)
           (congrArg Fb1Ckpt.sv10 hC1))] at hSep
-      exact sep_ac (sep_rot1 _ pPk fr1) hSep
+      fperm hSep
     -- Stage 2: `tr_dc_fb2` (`0x600112d2..0x6001133a`), read-only on `pkPtr`
     have hSpF1 : spF + 692#32 + (44#32 + (-736#32)) = spF := by rw [BitVec.add_assoc]; simp
     let m1 : CryptoMemV2 := ⟨.byte pkPtr 32 pk, .empty, .empty, .empty, .empty, .empty⟩
@@ -1623,7 +1618,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
     obtain ⟨⟨_, rg3a, mem3a⟩, s3a, hB3a, hL3a, ⟨hPc3a, hR3a, hM3a⟩, hCk3a⟩ :=
       cryptoSymRunV2_checkpoint env 19 ⟨0x6001133a#32, r2, mE⟩
         (Eq s2.mach.data.dmem) s2 get3a (ck3a, mE)
-        ⟨hPc2.trans (congrArg pc64 (congrArg Fb2Ckpt.pc hC2)), hAg2, emptyMemV2_dc _⟩ rfl
+        ⟨hPc2.trans (congrArg pc64 (congrArg Fb2Ckpt.pc hC2)), hAg2, emptyMemV2_matches _⟩ rfl
     have hC3a := congrArg Prod.fst hCk3a
     have hMem3aEq : mem3a = mE := congrArg Prod.snd hCk3a; subst hMem3aEq
     have hD3aEq : s3a.mach.data.dmem = s2.mach.data.dmem := by
@@ -1647,7 +1642,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
       have hSep := (cryptoMemV2_mk1_unmatch hM2).2
       change s2.mach.data.dmem =⋆ pPk ⋆ (p692' ⋆ fr1) at hSep
       change s2.mach.data.dmem =⋆ (p88i ⋆ p128i) ⋆ fr3b
-      exact sep_ac (by dsimp only [fr3b, fr1]; ac_rfl) hSep
+      exact sep_ac (by dsimp only [fr3b, fr1]; sep_perm) hSep
     let cEnd : CurveCal12 :=
       ⟨fb 1, (v 31 <<< 25).ushiftRight 7, outPtr, (v 14 <<< 10) ||| (v 13 <<< 2),
        (v 8 <<< 13) ||| (v 7 <<< 5), v 31, (v 17 <<< 8) ||| v 16, v 25 <<< 21,
@@ -1771,7 +1766,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
           (fun i => calW (428 - 8 + i))).asSep
         change s3b.mach.data.dmem =⋆ pW20 ⋆ ((pC0 ⋆ pT0) ⋆ p248i ⋆ p692' ⋆ pPk ⋆ fr) at hSep
         change s3b.mach.data.dmem =⋆ pT0 ⋆ p248i ⋆ pW20 ⋆ (pC0 ⋆ p692' ⋆ pPk ⋆ fr)
-        exact sep_ac (by ac_rfl) hSep
+        fperm hSep
       have hSp3b : s3b.mach.data.regs.get .sp = spF :=
         ((hR3b .sp).1.trans (congrArg Fb3bCkpt.sp hC3b)).trans
           (by dsimp only [ck3b]; rw [BitVec.add_assoc spF]; simp)
@@ -1807,7 +1802,7 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
       let pY := (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep
       change s4.mach.data.dmem =⋆ pT' ⋆ pY ⋆ (p88' ⋆ p128') ⋆ (pC0 ⋆ p692' ⋆ pPk ⋆ fr) at hM4
       change s4.mach.data.dmem =⋆ (pC0 ⋆ pT') ⋆ p88' ⋆ p128' ⋆ pY ⋆ p692' ⋆ pPk ⋆ fr
-      exact sep_ac (by ac_rfl) hM4
+      fperm hM4
 
 end
 

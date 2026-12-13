@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashDrivers
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier-4A Shard 3: `Sha512::finalize` (`0x6000_6d02`) & Concrete Non-Vacuity Witness
@@ -386,8 +388,9 @@ private theorem sha512_finalize_tail (env : MmioEnv 32)
       (bv32_nw_sram hSpSram (show 68 + 64 ≤ 304 by omega))
       (by
         rw [hDc1]; dsimp only [tailRest] at hM7
-        rw [byte_eq_word_bytesU32LEAt (spBase + 132#32) 16 pad2LoF] at hM7
-        dsimp only [dWords, dBytes, pad2LoW]; exact chSep hM7)
+        rw [byte_eq_word_bytesU32LEAt (spBase + 132#32) 16 pad2LoF,
+            show 4 * 16 = 64 from rfl] at hM7
+        dsimp only [dWords, dBytes, pad2LoW]; fperm hM7)
   let rfc2 := c2.mach.data.regs
   have hSpc2' : c2.mach.data.regs.get .sp = spBase + 64#32 := by rw [hSpc2, BitVec.add_assoc]; rfl
   have hS2c2 : c2.mach.data.regs.get .s2 = outPtr := by
@@ -423,7 +426,7 @@ private theorem sha512_finalize_tail (env : MmioEnv 32)
           have hA : (hiHKeep = (CryptoRegionV2.word (spBase + 260#32) 11 ownW).asSep ⋆
               (CryptoRegionV2.word outPtr 16 outW).asSep ⋆
               ((CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW).asSep ⋆ hKeep ⋆ frame)) := by
-            dsimp only [hiHKeep, hiKeep, outKeep]; ac_rfl
+            dsimp only [hiHKeep, hiKeep, outKeep]; sep_perm
           rw [hA] at hMc2; exact hMc2
         dsimp only [cp2Rest, cp2NoOut]; exact chSep h1)
   let rfc4 := c4.mach.data.regs
@@ -1155,7 +1158,7 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
       wordRegionV2_congr _ 43 (fun i => stackW (17 + (16 + i))) (fun i => stackW (33 + i))
         (fun _ _ => congrArg stackW (by omega)), show (43 : Nat) = 32 + 11 from rfl, hSpS4,
       wordRegionV2_congr _ 11 (fun i => stackW (33 + (32 + i))) (fun i => stackW (65 + i))
-        (fun _ _ => congrArg stackW (by omega)), hDigF0, hPad2F0]; ac_rfl
+        (fun _ _ => congrArg stackW (by omega)), hDigF0, hPad2F0]; sep_perm
   rw [hStSp] at hMem
   let pad1Sep := (CryptoRegionV2.word (spBase + 64#32) 1 (fun i => stackW (16 + i))).asSep
   let stRest := (CryptoRegionV2.word spBase 16 stackW).asSep ⋆
@@ -1467,7 +1470,7 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
     have hA : spKeep ⋆ (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF0).asSep =
         (CryptoRegionV2.word spBase 16 stackW).asSep ⋆
         (CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆ restTail := by
-      rw [hA1, hA2]; dsimp only [stRest]; ac_rfl
+      rw [hA1, hA2]; dsimp only [stRest]; sep_perm
     have hB : ((CryptoRegionV2.byte (hasherPtr + 32#32) 128 blkF1).asSep ⋆
        (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
        (spKeep ⋆ (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF0).asSep)) s7.mach.data.dmem := by
@@ -1546,7 +1549,7 @@ private theorem ch_glue_stack76 (spBase : BitVec 32)
             (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 17)) 16 w3).asSep) ⋆
             (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 33)) 16 w4).asSep) ⋆
             (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 49)) 16 w5).asSep) ⋆
-            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 65)) 11 w6).asSep := by ac_rfl
+            (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * 65)) 11 w6).asSep := by sep_perm
     _ = (CryptoRegionV2.word spBase 76 g6).asSep := by rw [h1, h2, h3, h4, h5, h6]
 
 private theorem ch_glue_hasher42 (hasherPtr : BitVec 32) (hdrW : Nat → BitVec 32)
@@ -1571,7 +1574,7 @@ private theorem ch_glue_hasher42 (hasherPtr : BitVec 32) (hdrW : Nat → BitVec 
       (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep
       = ((CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
           (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 8)) 32 blkW).asSep) ⋆
-          (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep := by ac_rfl
+          (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep := by sep_perm
     _ = (CryptoRegionV2.word hasherPtr 42 g2).asSep := by rw [h1, h2]
 
 /-- **Framed + Read-Address-Refined `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
@@ -1696,7 +1699,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
         (CryptoRegionV2.word (spBase + 196#32) 16 pad2HiW').asSep
       have hR : restTail = (CryptoRegionV2.byte (spBase + 68#32) 64 (fun _ => 0)).asSep ⋆
           (CryptoRegionV2.word (spBase + 260#32) 11 ownW1).asSep ⋆ (pad1Sep ⋆ gTail) := by
-        dsimp only [restTail, gTail]; ac_rfl
+        dsimp only [restTail, gTail]; sep_perm
       have h0 : (gCal ⋆ gPad ⋆ (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ blkSep ⋆ restTail)
           m := by dsimp only [gCal, gPad]; exact chSep hm
       rw [hR] at h0
@@ -1707,7 +1710,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
           (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆
           (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF0).asSep ⋆
           (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ (blkSep ⋆ pad1Sep ⋆ frame) := by
-        dsimp only [gMid, gTail]; ac_rfl
+        dsimp only [gMid, gTail]; sep_perm
       rw [h2] at h1; simpa only [gCal, gPad, Std.ExtHashMap.sep_assoc] using h1
     by_cases hLt112 : payload.length % 128 < 112
     · simp only [hLt112, ↓reduceIte] at hPcZ hPadEq

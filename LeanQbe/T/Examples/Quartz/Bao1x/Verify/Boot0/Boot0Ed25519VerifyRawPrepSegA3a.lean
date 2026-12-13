@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepSegA2
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `VerifyingKey::verify_raw` Segment A3 Part 1: `3× memset(64)`, BitLen, & SHA-512 Padding
@@ -208,58 +210,6 @@ theorem sha512BitLenBswap_bytes_eq_le25 (blocks pos : Nat)
       hb14.trans (congrArg UInt8.ofBitVec (hLoEq 8 (by decide)).symm),
       hb15.trans (congrArg UInt8.ofBitVec (hLoEq 0 (by decide)).symm)⟩
 
-private theorem bv32_xor_127_vr (pos : Nat) (h : pos < 128) :
-    BitVec.ofNat 32 pos ^^^ 127#32 = BitVec.ofNat 32 (127 - pos) := by
-  have hAnd0 : pos &&& (pos ^^^ 127) = 0 := by
-    apply Nat.eq_of_testBit_eq; intro j
-    rw [Nat.testBit_and, Nat.testBit_xor, Nat.zero_testBit]
-    by_cases hj : j < 7
-    · have h7 : (127 : Nat).testBit j = true := by
-        match j with | 0 | 1 | 2 | 3 | 4 | 5 | 6 => decide | _ + 7 => omega
-      rw [h7]; cases pos.testBit j <;> rfl
-    · have hp0 : pos.testBit j = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show pos < 2 ^ 7 from h)
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hp0]
-  have hOr127 : pos ||| (pos ^^^ 127) = 127 := by
-    apply Nat.eq_of_testBit_eq; intro j
-    rw [Nat.testBit_or, Nat.testBit_xor]
-    by_cases hj : j < 7
-    · have h7 : (127 : Nat).testBit j = true := by
-        match j with | 0 | 1 | 2 | 3 | 4 | 5 | 6 => decide | _ + 7 => omega
-      rw [h7]; cases pos.testBit j <;> rfl
-    · have hp0 : pos.testBit j = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show pos < 2 ^ 7 from h)
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      have h7 : (127 : Nat).testBit j = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 127 < 2 ^ 7)
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hp0, h7]
-  have hLt128 : pos ^^^ 127 < 128 := by
-    have hGe : ∀ j, 7 ≤ j → (pos ^^^ 127).testBit j = false := fun j hj => by
-      rw [Nat.testBit_xor]
-      have hp0 : pos.testBit j = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show pos < 2 ^ 7 from h)
-          (Nat.pow_le_pow_right (by decide) hj))
-      have h7 : (127 : Nat).testBit j = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 127 < 2 ^ 7)
-          (Nat.pow_le_pow_right (by decide) hj))
-      simp [hp0, h7]
-    have hMod7 : (pos ^^^ 127) % 2 ^ 7 = pos ^^^ 127 := by
-      apply Nat.eq_of_testBit_eq; intro j
-      rw [Nat.testBit_mod_two_pow]
-      by_cases hj : j < 7
-      · simp [hj]
-      · simp [hj, hGe j (by omega)]
-    rw [← hMod7]; exact Nat.mod_lt _ (by decide)
-  have hEqSum := nat_add_eq_or_of_and_zero 7 pos (pos ^^^ 127) h hLt128 hAnd0
-  rw [hOr127] at hEqSum
-  have hNat : pos ^^^ 127 = 127 - pos := by omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_xor, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : pos < 2 ^ 32), Nat.mod_eq_of_lt (by decide : 127 < 2 ^ 32),
-      Nat.mod_eq_of_lt (by omega : 127 - pos < 2 ^ 32), hNat]
-
 private theorem bv32_and_112_eq_112_vr (pos : Nat) (h : pos < 128) :
     ((BitVec.ofNat 32 pos &&& 112#32) != 112#32) = decide (pos < 112) := by
   have hAnd : (pos &&& 112) = (pos / 16) * 16 := by
@@ -417,7 +367,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           rw [hSp, BitVec.add_assoc]; rfl)
       hA1_1a hA2_1a hRa1a (by decide)
       (inSramSpan_sub_vr hSpSr (off := 3976) (len := 64) (by decide))
-      (by rw [hD1a]; exact sep_rw (by dsimp only [frM1]; ac_rfl) hMem)
+      (by rw [hD1a]; exact sep_rw (by dsimp only [frM1]; sep_perm) hMem)
   let rf1 := s1.mach.data.regs
   obtain ⟨s2a, hB2a, hL2a, hP2a, hD2a, hLy2a, hA0_2a, hA1_2a, hA2_2a, _, _, _, _, _, _, hRa2a,
     hSp2a, hCal2a⟩ :=
@@ -432,7 +382,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (by rw [hA0_2a]; change rf1.get .sp + 624#32 = _
           rw [hSp1, hSp1a]; change rf0.get .sp + 624#32 = _; rw [hSp])
       hA1_2a hA2_2a hRa2a (by decide) (inSramSpan_sub_vr hSpSr (off := 624) (len := 64) (by decide))
-      (by rw [hD2a]; exact sep_rw (by dsimp only [frM1, frM2]; ac_rfl) hM1)
+      (by rw [hD2a]; exact sep_rw (by dsimp only [frM1, frM2]; sep_perm) hM1)
   let rf2 := s2.mach.data.regs
   obtain ⟨s3a, hB3a, hL3a, hP3a, hD3a, hLy3a, hA0_3a, hA1_3a, hA2_3a, _, _, _, _, _, _, hRa3a,
     hSp3a, hCal3a⟩ :=
@@ -448,7 +398,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           rw [hSp2, hSp2a]; change rf1.get .sp + 880#32 = _
           rw [hSp1, hSp1a]; change rf0.get .sp + 880#32 = _; rw [hSp])
       hA1_3a hA2_3a hRa3a (by decide) (inSramSpan_sub_vr hSpSr (off := 880) (len := 64) (by decide))
-      (by rw [hD3a]; exact sep_rw (by dsimp only [frM2, frM3]; ac_rfl) hM2)
+      (by rw [hD3a]; exact sep_rw (by dsimp only [frM2, frM3]; sep_perm) hM2)
   have hB03 := ((hB1a.trans hB1).trans (hB2a.trans hB2)).trans (hB3a.trans hB3)
   have hL03 : s3.mmioLog = st.mmioLog := by rw [hL3, hL3a, hL2, hL2a, hL1, hL1a]
   have hSp3' : s3.mach.data.regs.get .sp = spF :=
@@ -480,7 +430,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           s5 := (UInt8.ofNat posF).toBitVec.zeroExtend 32, s7 := (spF + 2576#32) + (-160#32) } }
       hP3 hAg3 (Nat.le_of_lt (inSramSpan_noWrap hSr2576))
       (by dsimp only [frM3] at hM3; rw [hSha2416 bufF] at hM3
-          exact sep_rw (by dsimp only [frPos, frZero3]; ac_rfl) hM3)
+          exact sep_rw (by dsimp only [frPos, frZero3]; sep_perm) hM3)
       hSr2576 hLy3 rfl
   have hPosZext : (UInt8.ofNat posF).toBitVec.zeroExtend 32 = BitVec.ofNat 32 posF := by
     apply BitVec.eq_of_toNat_eq
@@ -511,7 +461,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (0x60012f38#32, BitVec.ofNat 32 blocks, 0#32, 0#32, 0#32, rf4.X2,
         { rfCalleeRegs rf4 with s7 := (spF + 2416#32) + 0#32 })
       ⟨hP4, hAg4,
-        cryptoMemV2_mk1_matches hV2416 (sep_rw (by dsimp only [frPos, frBlk]; ac_rfl) hM4)⟩
+        cryptoMemV2_mk1_matches hV2416 (sep_rw (by dsimp only [frPos, frBlk]; sep_perm) hM4)⟩
       ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
        fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h⟩
       hLy4 rfl
@@ -617,7 +567,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (hP7.trans (congrArg pc64 e7P)) hT3_7 hA6_7
       (inSramSpan_sub_vr hSpSr (off := 2448) (len := 128) (by decide))
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hPosLt) hLy7
-      (by rw [hD7, hD6, hD5]; exact sep_rw (by dsimp only [frPos, frSb]; ac_rfl) hM4)
+      (by rw [hD7, hD6, hD5]; exact sep_rw (by dsimp only [frPos, frSb]; sep_perm) hM4)
   have hB08 := ((((hB03.trans hB4).trans hB5).trans hB6).trans hB7).trans hB8
   have hL08 : s8.mmioLog = st.mmioLog := by rw [hL8, hL7, hL6, hL5, hL4, hL03]
   have hP8' : s8.mach.pc = pc64 0x60012fea#32 := hP8.trans (by decide)
@@ -651,7 +601,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       dsimp only [buf8, bufPad]; by_cases hje : j = posF
       · subst hje; simp
       · simp [beq_eq_false_iff_ne.mpr hje, show j < posF by omega])] at hM8b
-    rw [hSha2416 bufPad]; exact sep_rw (by dsimp only [frSb, frZero3]; ac_rfl) hM8b
+    rw [hSha2416 bufPad]; exact sep_rw (by dsimp only [frSb, frZero3]; sep_perm) hM8b
   · have hBr9 : (s8.mach.data.regs.get .s5 == s8.mach.data.regs.get .a7) = false := by
       rw [hR8, hS5_7, hA7_7]; apply beq_false_of_ne; intro heq
       have hN := congrArg BitVec.toNat heq
@@ -675,12 +625,12 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
                 show (1#32 : BitVec 32) = BitVec.ofNat 32 1 from rfl, ← BitVec.ofNat_add])
         hA1_10
         (by rw [hA2_10]; change rf9.get .s5 ^^^ 127#32 = _
-            rw [(hR9All .s5).trans hS5_7, bv32_xor_127_vr posF hPosLt])
+            rw [(hR9All .s5).trans hS5_7, bv32_xor_127 posF hPosLt])
         hRa10 (by decide)
         (by rw [BitVec.add_assoc, show (2448#32 : BitVec 32) = BitVec.ofNat 32 2448 from rfl,
                 ← BitVec.ofNat_add]
             exact inSramSpan_sub_vr hSpSr (by omega))
-        (by rw [hD10, hD9]; rw [hSpBuf8] at hM8b; exact sep_rw (by dsimp only [frPm]; ac_rfl) hM8b)
+        (by rw [hD10, hD9]; rw [hSpBuf8] at hM8b; dsimp only [frPm]; fperm hM8b)
     let rf11 := s11.mach.data.regs
     have hCal11 : rfCalleeRegs rf11 = rfCalleeRegs rf9 :=
       (calleeRegs_of_forall hCal11f).trans hCal10
@@ -732,9 +682,9 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
     have hM11' : s11.mach.data.dmem =⋆
         ((CryptoRegionV2.byte (spF + 2448#32) (posF + 1) buf8).asSep ⋆
          (CryptoRegionV2.byte ((spF + 2448#32) + BitVec.ofNat 32 (posF + 1)) (127 - posF)
-           (fun _ => 0)).asSep) ⋆ frSb := sep_rw (by ac_rfl) hM11
+           (fun _ => 0)).asSep) ⋆ frSb := by fperm hM11
     rw [hGluePad] at hM11'; rw [hSha2416 bufPad]
-    exact sep_rw (by dsimp only [frSb, frZero3]; ac_rfl) hM11'
+    exact sep_rw (by dsimp only [frSb, frZero3]; sep_perm) hM11'
 
 end -- public section
 

@@ -496,13 +496,6 @@ def sramSymSteps : Nat → SramSymState → Option SramSymState
     | none      => none
     | some sym' => sramSymSteps n sym'
 
-private theorem fastRegs_optMap {f : BitVec 32 →
-  BitVec 32} {oa : Option (BitVec 32)} {a : BitVec 32}
-    (ha : ∀ x, oa = some x → x = a) : ∀ y, oa.map f = some y → y = f a := by
-  intro y hy; cases oa with
-  | none => cases hy
-  | some x => simp only [Option.map_some, Option.some.injEq] at hy; rw [← hy, ha x rfl]
-
 private theorem fastRegs_optBin {f : BitVec 32 → BitVec 32 → BitVec 32}
     {oa ob : Option (BitVec 32)} {a b : BitVec 32}
     (ha : ∀ x, oa = some x → x = a) (hb : ∀ x, ob = some x → x = b) :
@@ -907,7 +900,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
         have hSe : ((i.toBitVec.setWidth 32) <<< 12).signExtend 32 =
           (i.toBitVec.setWidth 32) <<< 12 := by
           apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [hk]
-        rw [hSe, pc64_add_nat']
+        rw [hSe, pc64_add_nat]
       | _ => cases hStep
     | AUIPC rd imm =>
       cases imm with
@@ -1120,58 +1113,58 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
       | int64 i =>
         injection hStep with hEq
         refine hPure rd (st.mach.data.regs.get rs1 + i.toBitVec.setWidth 32) _
-          (fastRegs_optMap (f := fun (x : BitVec 32) => x + i.toBitVec.setWidth 32)
+          (optMap_sound (f := fun (x : BitVec 32) => x + i.toBitVec.setWidth 32)
             (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
         intro uCause
         unfold execDecoded Instr.interp Operation.interp MachineData.setReg
         dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-        rw [pc64_add_nat']
+        rw [pc64_add_nat]
       | _ => cases hStep
     | XORI rd rs1 imm =>
       cases imm with
       | int64 i =>
         injection hStep with hEq
         refine hPure rd (st.mach.data.regs.get rs1 ^^^ i.toBitVec.setWidth 32) _
-          (fastRegs_optMap (f := fun (x : BitVec 32) => x ^^^ i.toBitVec.setWidth 32)
+          (optMap_sound (f := fun (x : BitVec 32) => x ^^^ i.toBitVec.setWidth 32)
             (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
         intro uCause
         unfold execDecoded Instr.interp Operation.interp MachineData.setReg
         dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-        rw [pc64_add_nat']
+        rw [pc64_add_nat]
       | _ => cases hStep
     | ORI rd rs1 imm =>
       cases imm with
       | int64 i =>
         injection hStep with hEq
         refine hPure rd (st.mach.data.regs.get rs1 ||| i.toBitVec.setWidth 32) _
-          (fastRegs_optMap (f := fun (x : BitVec 32) => x ||| i.toBitVec.setWidth 32)
+          (optMap_sound (f := fun (x : BitVec 32) => x ||| i.toBitVec.setWidth 32)
             (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
         intro uCause
         unfold execDecoded Instr.interp Operation.interp MachineData.setReg
         dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-        rw [pc64_add_nat']
+        rw [pc64_add_nat]
       | _ => cases hStep
     | ANDI rd rs1 imm =>
       cases imm with
       | int64 i =>
         injection hStep with hEq
         refine hPure rd (st.mach.data.regs.get rs1 &&& i.toBitVec.setWidth 32) _
-          (fastRegs_optMap (f := fun (x : BitVec 32) => x &&& i.toBitVec.setWidth 32)
+          (optMap_sound (f := fun (x : BitVec 32) => x &&& i.toBitVec.setWidth 32)
             (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
         intro uCause
         unfold execDecoded Instr.interp Operation.interp MachineData.setReg
         dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-        rw [pc64_add_nat']
+        rw [pc64_add_nat]
       | _ => cases hStep
     | SLLI rd rs1 sh =>
       dsimp only at hStep; split at hStep
       · rename_i hSh; injection hStep with hEq
         refine hPure rd (st.mach.data.regs.get rs1 <<< sh) _
-          (fastRegs_optMap (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
+          (optMap_sound _ (fun x hx => (hMatch.2.1 rs1 x hx).symm)) hEq.symm ?_
         intro uCause
         unfold execDecoded Instr.interp Operation.interp MachineData.setReg
         dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]
-        rw [decide_eq_true hSh]; dsimp only [evalEffectsMmio]; rw [pc64_add_nat']
+        rw [decide_eq_true hSh]; dsimp only [evalEffectsMmio]; rw [pc64_add_nat]
       · cases hStep
     | ADD rd rs1 rs2 =>
       injection hStep with hEq
@@ -1180,7 +1173,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
           (hMatch.2.1 rs2 x hx).symm)) hEq.symm ?_
       intro uCause
       unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat']
+      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat]
     | SUB rd rs1 rs2 =>
       injection hStep with hEq
       refine hPure rd (st.mach.data.regs.get rs1 - st.mach.data.regs.get rs2) _
@@ -1188,7 +1181,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
           (hMatch.2.1 rs2 x hx).symm)) hEq.symm ?_
       intro uCause
       unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat']
+      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat]
     | SLL rd rs1 rs2 =>
       injection hStep with hEq
       refine hPure rd (st.mach.data.regs.get rs1 <<< ((st.mach.data.regs.get rs2).toNat % 32)) _
@@ -1196,7 +1189,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
           (hMatch.2.1 rs2 x hx).symm)) hEq.symm ?_
       intro uCause
       unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat']
+      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat]
     | OR rd rs1 rs2 =>
       injection hStep with hEq
       refine hPure rd (st.mach.data.regs.get rs1 ||| st.mach.data.regs.get rs2) _
@@ -1204,7 +1197,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
           (hMatch.2.1 rs2 x hx).symm)) hEq.symm ?_
       intro uCause
       unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat']
+      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat]
     | AND rd rs1 rs2 =>
       injection hStep with hEq
       refine hPure rd (st.mach.data.regs.get rs1 &&& st.mach.data.regs.get rs2) _
@@ -1212,7 +1205,7 @@ private theorem sramSymStep_sound (env : MmioEnv 32) {sym sym' : SramSymState} {
           (hMatch.2.1 rs2 x hx).symm)) hEq.symm ?_
       intro uCause
       unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat']
+      dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]; rw [pc64_add_nat]
     | SW _ _ | SB _ _ | LW _ _ | LBU _ _ =>
       exact sramSymStep_sound_mem env hSpanBase hLayout hSram hMatch hOrd hAny hd trivial hStep
     | _ => cases hStep

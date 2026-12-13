@@ -528,7 +528,7 @@ theorem bao1xBoot0_entry_trampolines (env : MmioEnv 32) (st0 : MmioState 32)
 def PC_RESUME_CONTEXT_HALT : BitVec 32 := 0x6000_236c#32
 
 /-- Exact 17 compressed `c.j <base>` halfwords forming every `die_no_std` glitch-hardened sled. -/
-def dieSledHalfword (k : Nat) : BitVec 16 :=
+private def dieSledHalfword (k : Nat) : BitVec 16 :=
   match k with
   | 0  => 0xa001#16 | 1  => 0xbffd#16 | 2  => 0xbff5#16 | 3  => 0xbfed#16
   | 4  => 0xbfe5#16 | 5  => 0xbfdd#16 | 6  => 0xbfd5#16 | 7  => 0xbfcd#16
@@ -1542,7 +1542,7 @@ private theorem resetSensors_post_ret_noCsr :
 `0x6000_36ca → 0x6000_36ec`: establishes all 5 ordered `SENSORC` writes +
 `CORESUB_SRAMTRM.SFR_RAMSEC = 0xf`,
 preserving `dmem` and all CPU IRQ CSRs (`mstatus`, `mie`, `mim`). -/
-theorem bao1xBoot0_reset_sensors (env : MmioEnv 32) (st0 : MmioState 32)
+private theorem bao1xBoot0_reset_sensors (env : MmioEnv 32) (st0 : MmioState 32)
     (hPc0 : st0.mach.pc = pc64 PC_RESET_SENSORS)
     (hRa : st0.mach.data.regs.get .ra = 0x6000_36ca#32)
     (hLayout : Bao1xMmioMemLayout st0.mach.data.dmem) :
@@ -1631,9 +1631,9 @@ private theorem boot0Step_or_ex {env : MmioEnv 32} {st : MmioState 32} {pc : Bit
   intro uCause
   unfold execDecoded Instr.interp Operation.interp MachineData.setReg
   dsimp only [evalEffectsMmio, Config.bits, Xlen.bits, bao1xCfg]
-  rw [pc64_add_nat']
+  rw [pc64_add_nat]
 
-private theorem boot0Step_auipc_ex {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
+theorem boot0Step_auipc_ex {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rd : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.AUIPC rd (.int64 imm)⟩)) :
@@ -1653,10 +1653,7 @@ private theorem boot0Step_auipc_ex {env : MmioEnv 32} {st : MmioState 32} {pc : 
   intro uCause
   unfold execDecoded Instr.interp Operation.interp MachineData.setReg
   dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-  have hSe : ((imm.toBitVec.setWidth 32) <<< 12).signExtend 32 =
-    (imm.toBitVec.setWidth 32) <<< 12 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-  rw [pc32_pc64, hSe]; rfl
+  rw [pc32_pc64, bv32_signExtend_self]; rfl
 
 private theorem irq_setup_pre1_exec :
     (symExecSteps 10 { pc := 0x6000_3674#32, regs := SymRegs.empty }).map

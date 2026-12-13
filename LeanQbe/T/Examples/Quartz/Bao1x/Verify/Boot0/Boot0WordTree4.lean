@@ -107,13 +107,13 @@ splitting `.leaf v0` on sparse trees so zero thunks accumulate across `> 1,000` 
     else if q == 2 then c2.getMsb d idx
     else c3.getMsb d idx
 
-private theorem Tree4.withChild0_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
+theorem Tree4.withChild0_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
     Tree4.withChild0 c0 c1 c2 c3 k = k (.node c0 c1 c2 c3) := by cases c0 <;> rfl
-private theorem Tree4.withChild1_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
+theorem Tree4.withChild1_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
     Tree4.withChild1 c0 c1 c2 c3 k = k (.node c0 c1 c2 c3) := by cases c1 <;> rfl
-private theorem Tree4.withChild2_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
+theorem Tree4.withChild2_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
     Tree4.withChild2 c0 c1 c2 c3 k = k (.node c0 c1 c2 c3) := by cases c2 <;> rfl
-private theorem Tree4.withChild3_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
+theorem Tree4.withChild3_eq {α β : Type} (c0 c1 c2 c3 : Tree4 α) (k : Tree4 α → β) :
     Tree4.withChild3 c0 c1 c2 c3 k = k (.node c0 c1 c2 c3) := by cases c3 <;> rfl
 
 public theorem Tree4.withSet_eq {α β : Type} :
@@ -139,7 +139,7 @@ public theorem Tree4.withSet_eq {α β : Type} :
         · rw [withSet_eq, withSet_eq, withChild2_eq, withChild2_eq]; rfl
         · rw [withSet_eq, withSet_eq, withChild3_eq, withChild3_eq]; rfl
 
-private theorem Tree4.set_node {α : Type} (d : Nat) (c0 c1 c2 c3 : Tree4 α) (i : Nat) (v : α) :
+theorem Tree4.set_node {α : Type} (d : Nat) (c0 c1 c2 c3 : Tree4 α) (i : Nat) (v : α) :
     Tree4.set (d + 1) (.node c0 c1 c2 c3) i v =
       let r := i % 4
       if r == 0 then .node (c0.set d (i / 4) v) c1 c2 c3
@@ -657,5 +657,84 @@ public theorem u32AtOf_in_chunk (sz : Nat) (getChunk : Nat → Nat) (off : Nat)
       · simp only [show ¬(i < 8 + (8 + 8)) by omega]
         exact (u8_ofNat_getLsbD w 24 (i - (8 + (8 + 8))) (by omega)).trans
           (congrArg w.testBit (by omega))
+
+/-! ## Shared BitVec & Nat Arithmetic Helpers (`Verify/Boot0` Deduplicated Core) -/
+
+public theorem bv32_and_m29_toNat (x : BitVec 32) :
+    (x &&& 0x1fffffff#32).toNat = x.toNat % 2 ^ 29 := by
+  rw [BitVec.toNat_and, show (0x1fffffff#32 : BitVec 32).toNat = 2 ^ 29 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+
+public theorem bv32_ushiftRight_toNat (x : BitVec 32) (k : Nat) :
+    (x.ushiftRight k).toNat = x.toNat / 2 ^ k := by
+  change (x >>> k).toNat = _; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+public theorem bv64_ushiftRight_toNat (x : BitVec 64) (k : Nat) :
+    (x.ushiftRight k).toNat = x.toNat / 2 ^ k := by
+  change (x >>> k).toNat = _; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+public theorem u64Lo_toNat (x : BitVec 64) : (u64Lo x).toNat = x.toNat % 2 ^ 32 := by
+  unfold u64Lo; rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
+
+public theorem bv64_and_m26_toNat (x : BitVec 64) :
+    (x &&& 0x03ffffff#64).toNat = x.toNat % 2 ^ 26 := by
+  rw [BitVec.toNat_and, show (0x03ffffff#64 : BitVec 64).toNat = 2 ^ 26 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+
+public theorem bv64_and_m25_toNat (x : BitVec 64) :
+    (x &&& 0x01ffffff#64).toNat = x.toNat % 2 ^ 25 := by
+  rw [BitVec.toNat_and, show (0x01ffffff#64 : BitVec 64).toNat = 2 ^ 25 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+
+public theorem carry_preserves (x y k : Nat) :
+    x % 2 ^ k + (y + x / 2 ^ k) * 2 ^ k = x + y * 2 ^ k := by
+  have h := Nat.mod_add_div x (2 ^ k)
+  rw [Nat.add_mul, ← Nat.add_assoc, Nat.add_comm (x % 2 ^ k) (y * 2 ^ k), Nat.add_assoc,
+      Nat.mul_comm (x / 2 ^ k) (2 ^ k), h, Nat.add_comm]
+
+public theorem bv32_and3_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
+    x &&& 3#32 = 0#32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, show (3#32 : BitVec 32).toNat = 2 ^ 2 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]; exact h
+
+public theorem bv32_neg_and3_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
+    (0#32 - x) &&& 3#32 = 0#32 := by
+  apply bv32_and3_of_mod4
+  rw [BitVec.toNat_sub, BitVec.toNat_zero]; have := x.isLt; omega
+
+public theorem bv32_and_neg4_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
+    x &&& (-4 : Int64).toBitVec.setWidth 32 = x := by
+  have hm : ((-4 : Int64).toBitVec.setWidth 32 : BitVec 32) = ~~~3#32 := by decide
+  rw [hm]
+  have hAnd0 : x &&& 3#32 = 0#32 := bv32_and3_of_mod4 x h
+  have hSplit : (x &&& ~~~3#32) ||| (x &&& 3#32) = x := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi,
+               decide_true, Bool.true_and]
+    cases x.getLsbD i <;> cases (3#32 : BitVec 32).getLsbD i <;> rfl
+  rw [hAnd0, BitVec.or_zero] at hSplit; exact hSplit
+
+public theorem bv32_xor_127 (k : Nat) (hk : k < 128) :
+    BitVec.ofNat 32 k ^^^ 127#32 = BitVec.ofNat 32 (127 - k) := by
+  have h1 : BitVec.ofNat 32 k = (BitVec.ofNat 7 k).setWidth 32 := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_ofNat, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hk,
+        Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)]
+  rw [h1, show (127#32 : BitVec 32) = (BitVec.allOnes 7).setWidth 32 by decide,
+      ← BitVec.setWidth_xor, BitVec.xor_allOnes]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk,
+      Nat.mod_eq_of_lt (by omega : 127 - k < 2 ^ 32)]
+
+public theorem bv32_in_span_iff {a k : BitVec 32} {n : Nat} (hNW : a.toNat + n ≤ 2 ^ 32) :
+    (k - a).toNat < n ↔ a.toNat ≤ k.toNat ∧ k.toNat < a.toNat + n := by
+  have hk := k.isLt; have ha := a.isLt; rw [BitVec.toNat_sub]
+  by_cases hle : a.toNat ≤ k.toNat
+  · have hMod : (2 ^ 32 - a.toNat + k.toNat) % 2 ^ 32 = k.toNat - a.toNat := by
+      rw [show 2 ^ 32 - a.toNat + k.toNat = 2 ^ 32 + (k.toNat - a.toNat) by omega,
+          Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+    rw [hMod]; omega
+  · rw [Nat.mod_eq_of_lt (by omega)]; omega
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0

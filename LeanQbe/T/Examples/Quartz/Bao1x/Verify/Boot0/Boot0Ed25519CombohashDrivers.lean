@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashBase
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier-4A Shard 2: SHA-512 DMA Burst, General `memset`, FIPS 180-4 Math, & Readout Loop
@@ -1497,18 +1499,6 @@ theorem combohashPrefixWrites_one (blk : List UInt8) (hLen : blk.length = 128) :
   unfold combohashPrefixWritesAux; rw [hLen, show 128 / 128 = 1 by decide]; dsimp only
   simp only [show (1 = 0) = False by decide, ↓reduceIte, show min 1 4 = 1 by decide, Nat.mul_one,
     List.take_of_length_le (by omega : blk.length ≤ 128), combohashPrefixWritesAux, List.append_nil]
-
-theorem bv32_xor_127 (k : Nat) (hk : k < 128) :
-    BitVec.ofNat 32 k ^^^ 127#32 = BitVec.ofNat 32 (127 - k) := by
-  have h1 : BitVec.ofNat 32 k = (BitVec.ofNat 7 k).setWidth 32 := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ofNat, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hk,
-        Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)]
-  rw [h1, show (127#32 : BitVec 32) = (BitVec.allOnes 7).setWidth 32 by decide,
-      ← BitVec.setWidth_xor, BitVec.xor_allOnes]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk,
-      Nat.mod_eq_of_lt (by omega : 127 - k < 2 ^ 32)]
 
 theorem bv32_and_112_eq (k : Nat) (hk : k < 128) :
     (BitVec.ofNat 32 k &&& 112#32 == 112#32) = decide (112 ≤ k) := by

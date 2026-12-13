@@ -66,17 +66,6 @@ matching instructions `0x6001_1cf6..0x6001_1e4c` verbatim. -/
   | 7 => ((w ⟨7, by decide⟩ <<< 21) ||| (w ⟨6, by decide⟩).ushiftRight 11) &&& SCALAR_M29
   | _ => (w ⟨7, by decide⟩).ushiftRight 8
 
-private theorem bv32_and_m29_toNat (x : BitVec 32) :
-    (x &&& SCALAR_M29).toNat = x.toNat % 2 ^ 29 := by
-  have hm : SCALAR_M29 = BitVec.ofNat 32 (2 ^ 29 - 1) := rfl
-  rw [hm, BitVec.toNat_and, show (BitVec.ofNat 32 (2 ^ 29 - 1)).toNat = 2 ^ 29 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv32_shr_toNat_stf (x : BitVec 32) (k : Nat) :
-    (x.ushiftRight k).toNat = x.toNat / 2 ^ k := by
-  change (x >>> k).toNat = x.toNat / 2 ^ k
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
 theorem unpackWords8ToScalar29_lt_29 (w : Fin 8 → BitVec 32) (i : Fin 9) :
     (unpackWords8ToScalar29 w i).toNat < 2 ^ 29 := by
   have hAnd : ∀ x : BitVec 32, (x &&& SCALAR_M29).toNat < 2 ^ 29 := fun x => by
@@ -86,7 +75,7 @@ theorem unpackWords8ToScalar29_lt_29 (w : Fin 8 → BitVec 32) (i : Fin 9) :
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => exact hAnd _
   | 8, _ =>
     change ((w ⟨7, by decide⟩).ushiftRight 8).toNat < 2 ^ 29
-    rw [bv32_shr_toNat_stf]
+    rw [bv32_ushiftRight_toNat]
     have h8 := Nat.div_lt_of_lt_mul
       (Nat.lt_of_lt_of_le (w ⟨7, by decide⟩).isLt (by decide : 2 ^ 32 ≤ 2 ^ 8 * 2 ^ 24))
     exact Nat.lt_trans h8 (by decide)
@@ -95,7 +84,7 @@ theorem unpackWords8ToScalar29_lt_29 (w : Fin 8 → BitVec 32) (i : Fin 9) :
 theorem unpackWords8ToScalar29_lt_24_8 (w : Fin 8 → BitVec 32) :
     (unpackWords8ToScalar29 w (f9 8)).toNat < 2 ^ 24 := by
   change ((w ⟨7, by decide⟩).ushiftRight 8).toNat < 2 ^ 24
-  rw [bv32_shr_toNat_stf]
+  rw [bv32_ushiftRight_toNat]
   exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le (w ⟨7, by decide⟩).isLt (by decide))
 
 private theorem unpack_limb_toNat (wHi wLo : BitVec 32) (k : Nat) (hk : 1 ≤ k) (hk21 : k ≤ 21) :
@@ -120,7 +109,7 @@ private theorem unpack_limb_toNat (wHi wLo : BitVec 32) (k : Nat) (hk : 1 ≤ k)
       (wHi <<< k).toNat + (wLo.ushiftRight (32 - k)).toNat := by
     rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hDisj, BitVec.toNat_add]
     have hShrLt : (wLo.ushiftRight (32 - k)).toNat < 2 ^ k := by
-      rw [bv32_shr_toNat_stf]
+      rw [bv32_ushiftRight_toNat]
       refine Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le wLo.isLt ?_)
       rw [← Nat.pow_add, show (32 - k) + k = 32 by omega]; exact Nat.le_refl _
     have hShlMul : (wHi <<< k).toNat = (wHi.toNat % 2 ^ (32 - k)) * 2 ^ k := by
@@ -136,7 +125,7 @@ private theorem unpack_limb_toNat (wHi wLo : BitVec 32) (k : Nat) (hk : 1 ≤ k)
       rw [Nat.add_mul, Nat.one_mul, ← Nat.pow_add, show (32 - k) + k = 32 by omega] at h1
       omega
     exact Nat.mod_eq_of_lt hLt32
-  rw [hMod, hOr, bv32_shr_toNat_stf, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  rw [hMod, hOr, bv32_ushiftRight_toNat, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   have h29 : 2 ^ 29 = 2 ^ (29 - k) * 2 ^ k := by
     rw [← Nat.pow_add, show (29 - k) + k = 29 by omega]
   have hDvd : 2 ^ 29 ∣ 2 ^ 32 := ⟨2 ^ 3, by decide⟩
@@ -186,7 +175,7 @@ theorem unpackWords8ToScalar29_val (w : Fin 8 → BitVec 32) :
       (w ⟨6, by decide⟩).toNat / 2 ^ 11 + (w ⟨7, by decide⟩).toNat % 2 ^ 8 * 2 ^ 21 :=
     unpack_limb_toNat (w ⟨7, by decide⟩) (w ⟨6, by decide⟩) 21 (by decide) (by decide)
   have e8 : (unpackWords8ToScalar29 w (f9 8)).toNat = (w ⟨7, by decide⟩).toNat / 2 ^ 8 :=
-    bv32_shr_toNat_stf _ 8
+    bv32_ushiftRight_toNat _ 8
   rw [e0, e1, e2, e3, e4, e5, e6, e7, e8]
   have hd : ∀ (x k : Nat), x % 2 ^ k + x / 2 ^ k * 2 ^ k = x := fun x k => by
     rw [Nat.mul_comm, Nat.add_comm]; exact Nat.div_add_mod x (2 ^ k)
@@ -306,7 +295,7 @@ private theorem leBytesToNat_inj_list : ∀ (l1 l2 : List UInt8),
     have hTl : t1 = t2 := leBytesToNat_inj_list t1 t2 (by simp at hLen; exact hLen) hT
     rw [hAb, hTl]
 
-theorem leBytesToNat_inj_32 (a b : Nat → UInt8) :
+private theorem leBytesToNat_inj_32 (a b : Nat → UInt8) :
     (∀ i < 32, a i = b i) ↔
       leBytesToNat ((List.range 32).map a) = leBytesToNat ((List.range 32).map b) := by
   constructor
@@ -358,7 +347,7 @@ theorem canonical_bytes_iff_lt_edL (sB outB : Nat → UInt8)
 
 /-! ## 2. Shift-Mul Identities (`R_5..R_8`) & `montP0_hi_eq_zero` -/
 
-theorem montP0_hi_eq_zero (z : Fin 17 → BitVec 64) (h0 : (z (f17 0)).toNat < 2 ^ 58) :
+private theorem montP0_hi_eq_zero (z : Fin 17 → BitVec 64) (h0 : (z (f17 0)).toNat < 2 ^ 58) :
     s64Hi (montP0 z).1 = 0#32 := by
   apply BitVec.eq_of_toNat_eq
   have hn : (montP0 z).2.toNat < 2 ^ 29 := by
@@ -384,7 +373,7 @@ theorem montP0_hi_eq_zero (z : Fin 17 → BitVec 64) (h0 : (z (f17 0)).toNat < 2
   change (((montP0 z).1).extractLsb' 32 32).toNat = 0
   rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hShr]
 
-theorem u64_mul_m29_lo (x : BitVec 32) :
+private theorem u64_mul_m29_lo (x : BitVec 32) :
     (x <<< 29) - x = s64Lo (x.zeroExtend 64 * (0x1fffffff#32 : BitVec 32).zeroExtend 64) := by
   rw [← u64_mul_lo_s]
   have hm : (0x1fffffff#32 : BitVec 32) = (1#32 <<< 29) - 1#32 := rfl
@@ -394,7 +383,7 @@ theorem u64_mul_m29_lo (x : BitVec 32) :
         BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   rw [hm, BitVec.mul_sub, BitVec.mul_one, hsh]
 
-theorem u64_mul_m20_lo (x : BitVec 32) :
+private theorem u64_mul_m20_lo (x : BitVec 32) :
     (x <<< 20) - x = s64Lo (x.zeroExtend 64 * (0x000fffff#32 : BitVec 32).zeroExtend 64) := by
   rw [← u64_mul_lo_s]
   have hm : (0x000fffff#32 : BitVec 32) = (1#32 <<< 20) - 1#32 := rfl
@@ -404,7 +393,7 @@ theorem u64_mul_m20_lo (x : BitVec 32) :
         BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   rw [hm, BitVec.mul_sub, BitVec.mul_one, hsh]
 
-theorem shl29_unpack_eq (wHi wLo : BitVec 32) (sh1 sh2 : Nat) (hsh : 3 ≤ sh1) :
+private theorem shl29_unpack_eq (wHi wLo : BitVec 32) (sh1 sh2 : Nat) (hsh : 3 ≤ sh1) :
     (wLo.ushiftRight sh2) <<< 29 =
       (((wHi <<< sh1) ||| (wLo.ushiftRight sh2)) &&& SCALAR_M29) <<< 29 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -418,7 +407,7 @@ theorem shl29_unpack_eq (wHi wLo : BitVec 32) (sh1 sh2 : Nat) (hsh : 3 ≤ sh1) 
     have hHi : ¬(sh1 ≤ i - 29) := by omega
     simp [h29, hM, hHi]
 
-theorem shl20_unpack_eq (wHi wLo : BitVec 32) (sh1 sh2 : Nat) (hsh : 12 ≤ sh1) :
+private theorem shl20_unpack_eq (wHi wLo : BitVec 32) (sh1 sh2 : Nat) (hsh : 12 ≤ sh1) :
     (wLo.ushiftRight sh2) <<< 20 =
       (((wHi <<< sh1) ||| (wLo.ushiftRight sh2)) &&& SCALAR_M29) <<< 20 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -892,7 +881,7 @@ structure HiProds16 where
   hi37 : BitVec 32
   hi40 : BitVec 32
 
-@[expose] def hiProds16Raw (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32) : HiProds16 :=
+private def hiProds16Raw (w : Nat → BitVec 32) (s : Fin 9 → BitVec 32) : HiProds16 :=
   { lo25 := (((w 94).ushiftRight 17 <<< 29) - s (f9 5)),
     lo28 := (((w 94).ushiftRight 17 <<< 20) - (0#32 + s (f9 5))),
     lo29 := (((w 95).ushiftRight 14 <<< 29) - s (f9 6)),
@@ -911,7 +900,7 @@ structure HiProds16 where
     hi25 := hi (f65 25), hi28 := hi (f65 28), hi29 := hi (f65 29), hi32 := hi (f65 32),
     hi33 := hi (f65 33), hi36 := hi (f65 36), hi37 := hi (f65 37), hi40 := hi (f65 40) }
 
-theorem hiProds16Raw_eq_canon (w : Nat → BitVec 32) :
+private theorem hiProds16Raw_eq_canon (w : Nat → BitVec 32) :
     let s := unpackWords8ToScalar29 (fun i => w (90 + i.val))
     let P := scalarKaratsubaProd65 s scalarR
     hiProds16Raw w s = hiProds16Canon (fun k => s64Lo (P k)) (fun k => s64Hi (P k)) := by

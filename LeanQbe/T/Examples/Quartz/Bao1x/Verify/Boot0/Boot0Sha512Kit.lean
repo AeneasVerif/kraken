@@ -163,7 +163,7 @@ structure Blk512N where
   h6 := BitVec.ofNat 64 s.h6
   h7 := BitVec.ofNat 64 s.h7
 
-@[expose] def St512N.ofSpec (s : State512) : St512N where
+private def St512N.ofSpec (s : State512) : St512N where
   h0 := s.h0.toNat
   h1 := s.h1.toNat
   h2 := s.h2.toNat
@@ -533,7 +533,7 @@ theorem initState512N_toSpec : initState512N.toSpec = initState512 := rfl
 theorem initState512N_valid : initState512N.Valid := by
   unfold St512N.Valid initState512N M64N; decide
 
-theorem zeroBlk512N_valid : zeroBlk512N.Valid := by
+private theorem zeroBlk512N_valid : zeroBlk512N.Valid := by
   unfold Blk512N.Valid zeroBlk512N M64N; decide
 
 private theorem mul256_add_lt {a b k : Nat} (ha : a < 256) (hb : b < k) :
@@ -542,7 +542,7 @@ private theorem mul256_add_lt {a b k : Nat} (ha : a < 256) (hb : b < k) :
   have hmul : 256 * (b + 1) ≤ 256 * k := Nat.mul_le_mul_left 256 hb'
   rw [Nat.mul_add, Nat.mul_one] at hmul; omega
 
-theorem bswap64N_lt (x : Nat) : bswap64N x < M64N := by
+private theorem bswap64N_lt (x : Nat) : bswap64N x < M64N := by
   unfold bswap64N M64N
   dsimp only
   have h0 : x % 256 < 256 := Nat.mod_lt _ (by decide)
@@ -562,7 +562,7 @@ theorem bswap64N_lt (x : Nat) : bswap64N x < M64N := by
   have g7 := mul256_add_lt h7 g6
   exact g7
 
-theorem blkOfChunk1024_valid (c : Nat) : (blkOfChunk1024 c).Valid :=
+private theorem blkOfChunk1024_valid (c : Nat) : (blkOfChunk1024 c).Valid :=
   ⟨bswap64N_lt _, bswap64N_lt _, bswap64N_lt _, bswap64N_lt _,
    bswap64N_lt _, bswap64N_lt _, bswap64N_lt _, bswap64N_lt _,
    bswap64N_lt _, bswap64N_lt _, bswap64N_lt _, bswap64N_lt _,
@@ -1091,11 +1091,12 @@ private theorem drop_list_getD (xs : List UInt8) (k i : Nat) :
   rw [List.getD_eq_getElem?_getD, List.getElem?_drop, ← List.getD_eq_getElem?_getD]
 
 /-- Helper: `bao1xBoot0Bytes.data.toList.length = 93296`. -/
-theorem bao1xBoot0Bytes_toList_length : bao1xBoot0Bytes.data.toList.length = bao1xBoot0Size :=
+private theorem bao1xBoot0Bytes_toList_length :
+    bao1xBoot0Bytes.data.toList.length = bao1xBoot0Size :=
   mkBytesOfFn_toList_length bao1xBoot0Size boot0ByteAt
 
 /-- Helper: `bao1xBoot0Bytes.data.toList.getD i 0 = boot0ByteAt i` for all `i < 93296`. -/
-theorem bao1xBoot0Bytes_toList_getD (i : Nat) (hi : i < bao1xBoot0Size) :
+private theorem bao1xBoot0Bytes_toList_getD (i : Nat) (hi : i < bao1xBoot0Size) :
     bao1xBoot0Bytes.data.toList.getD i 0 = boot0ByteAt i :=
   mkBytesOfFn_toList_getD bao1xBoot0Size boot0ByteAt i hi
 

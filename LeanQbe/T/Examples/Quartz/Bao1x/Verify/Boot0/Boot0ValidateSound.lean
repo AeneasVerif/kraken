@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.Sha256.Spec
 import Kraken.RISCV.Regs
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Soundness of `validate_image` on `bao1x-boot0.img` under Trace-Specific `SigCheckRunContract`
@@ -45,32 +47,7 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha256
 
-/-! ## 1. Private Separation & Jump-Table Helpers -/
-
-private theorem sep_rot2 {A B R : Mem 32 → Prop} {m : Mem 32}
-    (h : m =⋆ A ⋆ (B ⋆ R)) : m =⋆ B ⋆ (A ⋆ R) :=
-  (Std.ExtHashMap.sep_comm_l A B R) ▸ h
-
-private theorem sep_rot3 {A B C R : Mem 32 → Prop} {m : Mem 32}
-    (h : m =⋆ A ⋆ (B ⋆ (C ⋆ R))) : m =⋆ C ⋆ (A ⋆ (B ⋆ R)) := by
-  have h1 : A ⋆ (B ⋆ (C ⋆ R)) = C ⋆ (A ⋆ (B ⋆ R)) := by
-    rw [Std.ExtHashMap.sep_comm_l B C R, Std.ExtHashMap.sep_comm_l A C (B ⋆ R)]
-  exact h1 ▸ h
-
-private theorem sep_rot4 {A B C D R : Mem 32 → Prop} {m : Mem 32}
-    (h : m =⋆ A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) : m =⋆ D ⋆ (A ⋆ (B ⋆ (C ⋆ R))) := by
-  have h1 : A ⋆ (B ⋆ (C ⋆ (D ⋆ R))) = D ⋆ (A ⋆ (B ⋆ (C ⋆ R))) := by
-    rw [Std.ExtHashMap.sep_comm_l C D R, Std.ExtHashMap.sep_comm_l B D (C ⋆ R),
-        Std.ExtHashMap.sep_comm_l A D (B ⋆ (C ⋆ R))]
-  exact h1 ▸ h
-
-private theorem sep_rot5 {A B C D E R : Mem 32 → Prop} {m : Mem 32}
-    (h : m =⋆ A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R))))) : m =⋆ E ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) := by
-  have h1 : A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R)))) = E ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) := by
-    rw [Std.ExtHashMap.sep_comm_l D E R, Std.ExtHashMap.sep_comm_l C E (D ⋆ R),
-        Std.ExtHashMap.sep_comm_l B E (C ⋆ (D ⋆ R)),
-        Std.ExtHashMap.sep_comm_l A E (B ⋆ (C ⋆ (D ⋆ R)))]
-  exact h1 ▸ h
+/-! ## 1. Private Jump-Table Helpers -/
 
 private theorem validTargetFuncCode_lt8 {target fc : BitVec 32}
     (h : ValidTargetFunctionCode target fc) : fc.toNat < 8 := by
@@ -814,7 +791,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
   have hSep1 : s11.mach.data.dmem =⋆ Eq (b1.At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ (Eq (b2.At (sretPtr + 8#32)) ⋆
       (Eq (b3.At (sretPtr + 12#32)) ⋆ (Eq (b4.At (sretPtr + 16#32)) ⋆ R)))) := by
-    rw [hD11']; exact sep_rot2 hSretSep
+    rw [hD11']; fperm hSretSep
   have hL1' := Mem.loadInt_sep b1 (sretPtr + 4#32) 4 _ _ hSep1 hLens.2.1 (by decide)
   obtain ⟨s12, h12, hPc12, hR12, hD12, hL12⟩ := step_sw_m2 (oldV := Int.ofBytes b1)
     (pc64_rw hPc11 (by decide)) (by rw [hS2_11]; exact aligned_add_const hAlSret (by decide))
@@ -825,7 +802,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq (b0.At sretPtr) ⋆ (Eq (b3.At (sretPtr + 12#32)) ⋆
       (Eq (b4.At (sretPtr + 16#32)) ⋆ R)))) := by
     rw [hD12, hS2_11, hS4_11]
-    exact sep_rot3 (Mem.storeInt_sep (sretPtr + 4#32) 4 b1 _ s11.mach.data.dmem
+    fperm (Mem.storeInt_sep (sretPtr + 4#32) 4 b1 _ s11.mach.data.dmem
       ⟨hSep1, hLens.2.1⟩ (BitVec.ofNat 32 k.val).toInt)
   have hL2' := Mem.loadInt_sep b2 (sretPtr + 8#32) 4 _ _ hSep2 hLens.2.2.1 (by decide)
   obtain ⟨s13, h13, hPc13, hR13, hD13, hL13⟩ := step_sw_m2 (oldV := Int.ofBytes b2)
@@ -837,7 +814,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ (Eq (b4.At (sretPtr + 16#32)) ⋆ R)))) := by
     rw [hD13, hR12, hS2_11, hS6_11]
-    exact sep_rot4 (Mem.storeInt_sep (sretPtr + 8#32) 4 b2 _ s12.mach.data.dmem
+    fperm (Mem.storeInt_sep (sretPtr + 8#32) 4 b2 _ s12.mach.data.dmem
       ⟨hSep2, hLens.2.2.1⟩ (~~~(BitVec.ofNat 32 k.val)).toInt)
   have hL3' := Mem.loadInt_sep b3 (sretPtr + 12#32) 4 _ _ hSep3 hLens.2.2.2.1 (by decide)
   obtain ⟨s14, h14, hPc14, hR14, hD14, hL14⟩ := step_sw_m2 (oldV := Int.ofBytes b3)
@@ -858,7 +835,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ R)))) := by
     rw [hD16, hD15, hD14, hR13, hR12, hS2_11, hA1_11]
-    exact sep_rot5 (Mem.storeInt_sep (sretPtr + 12#32) 4 b3 _ s13.mach.data.dmem
+    fperm (Mem.storeInt_sep (sretPtr + 12#32) 4 b3 _ s13.mach.data.dmem
       ⟨hSep3, hLens.2.2.2.1⟩ tag.toInt)
   have hL4' := Mem.loadInt_sep b4 (sretPtr + 16#32) 4 _ _ hSep4 hLens.2.2.2.2 (by decide)
   have hA1_16 : s16.mach.data.regs.get .a1 = sretPtr + 16#32 := by
@@ -877,7 +854,7 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆ R)))) := by
     rw [hD17, hA1_16, hS0_16]
     simp only [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
-    exact sep_rot5 (Mem.storeInt_sep (sretPtr + 16#32) 4 b4 _ s16.mach.data.dmem
+    fperm (Mem.storeInt_sep (sretPtr + 16#32) 4 b4 _ s16.mach.data.dmem
       ⟨hSep4, hLens.2.2.2.2⟩ (imgBase ^^^ tag).toInt)
   have hL0' := Mem.loadInt_sep b0 sretPtr 4 _ _ hSep5 hLens.1 (by decide)
   have hS2_17 : s17.mach.data.regs.get .s2 = sretPtr := by
@@ -906,10 +883,10 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
     by unfold pc32; rw [hPc19, pc32_pc64]; decide,
     by rw [hL19, hL18, hL17, hL16, hL15, hL14, hL13, hL12, hL11'],
     { discrim   := memLoadU32_of_sep hSepEnd
-    , keyIdx    := memLoadU32_of_sep (sep_rot5 hSepEnd)
-    , keyInv    := memLoadU32_of_sep (sep_rot4 hSepEnd)
-    , tagWord   := memLoadU32_of_sep (sep_rot3 hSepEnd)
-    , targetVal := memLoadU32_of_sep (sep_rot2 hSepEnd) }⟩
+    , keyIdx    := memLoadU32_of_sep (by framecalc)
+    , keyInv    := memLoadU32_of_sep (by framecalc)
+    , tagWord   := memLoadU32_of_sep (by framecalc)
+    , targetVal := memLoadU32_of_sep (by framecalc) }⟩
 
 /-- **Kernel-Checked `validate_image` Call-Site & Return-Discriminant Certificate:**
 Certifies all 3 Ed25519 leaf call sites, the `aad_len` reload at `0x6000_b4be`, all 6 error-path

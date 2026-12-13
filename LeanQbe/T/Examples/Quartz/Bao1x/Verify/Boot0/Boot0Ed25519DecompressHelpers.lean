@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressMath
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Framed V2 Callee Wrappers for `CompressedEdwardsY::decompress` (`0x6001_1232`)
@@ -564,7 +566,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
       ⟨hVF.1, hVF.2, by decide, WordTree4.wf_ofFn 3 _⟩ hVA hVB
     rw [← wordRegionV2_eq_wordTree spF 3 36 (fun i => stackW (8 + i)) (by decide)]
     rw [wordRegionV2_split_at spBase 8 36 stackW (by decide)] at hMem
-    exact sep_ac (by rw [show BitVec.ofNat 32 (4 * 8) = 32#32 from rfl]; dsimp only [spF]; ac_rfl)
+    exact sep_ac (by rw [show BitVec.ofNat 32 (4 * 8) = 32#32 from rfl]; dsimp only [spF]; sep_perm)
       hMem
   let get1 (cs : CryptoSymStateV2) :=
     match cs with
@@ -639,7 +641,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
             funext fun i => by congr 1; omega,
           show (fun i => wF1 (2 + (10 + (20 + i)))) = fun i => wF1 (32 + i) from
             funext fun i => by congr 1; omega] at hSep
-      exact sep_ac (by ac_rfl) hSep
+      fperm hSep
     -- Build `L` and call `fe2625_reduce_tight_v2`
     let L : Fin 10 → BitVec 64 := fun i => (aW i.val + p16LimbV2 i - bW i.val).zeroExtend 64
     obtain ⟨hLBnd, hLMod⟩ := fe2625_sub_alg_v2 (fun i => aW i.val) (fun i => bW i.val)
@@ -690,7 +692,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
         ((hR1 .a1).1.trans (congrArg Prep10Ckpt.a1 hC1))
         ((hR1 .ra).1.trans (congrArg Prep10Ckpt.ra hC1)) (by decide)
         hVCal hVOut hVIn hLo hHi (fun i => Nat.lt_trans (hLBnd i) (by decide))
-        (sep_ac (by dsimp only [frRed]; ac_rfl) hD1)
+        (sep_ac (by dsimp only [frRed]; sep_perm) hD1)
     have hCal2Eq : cal12OfRf st2.mach.data.regs = exp1.cal :=
       (cal12_eq_of_rvCallee hCal2).trans
         ((cal12_of_agrees_h hR1).trans (congrArg Prep10Ckpt.cal hC1))
@@ -744,7 +746,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
       rw [hD3Eq]; rw [wordRegionV2_split_at spBase 4 4 calW2 (by decide)] at hD2
       exact sep_ac (by
         rw [show BitVec.ofNat 32 (4 * 4) = 16#32 from rfl]
-        dsimp only [frRed, frMc]; ac_rfl) hD2
+        dsimp only [frRed, frMc]; sep_perm) hD2
     obtain ⟨kMc, st4, mcStk', hBMc, hLMc, hPc4, _, hSp4, hCal4, hD4⟩ :=
       bao1xBoot0_memcpy_aligned_correct env st3 frMc (spBase + 16#32) pA (spF + 8#32) 0x6000f626#32
         10 (fun i => calW2 (4 + i)) aW outW hPc3 (hSp3.trans hMcSp.symm)
@@ -771,7 +773,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
       (CryptoRegionV2.word (spF + 48#32) 20 inW2).asSep ⋆
       (CryptoRegionV2.word pB 10 bW).asSep ⋆ frame
     have hM4 : m4.Matches frEpi st4.mach.data.dmem :=
-      cryptoMemV2_mk1_matches hVSav (sep_ac (by dsimp only [frMc, frEpi]; ac_rfl) hD4)
+      cryptoMemV2_mk1_matches hVSav (sep_ac (by dsimp only [frMc, frEpi]; sep_perm) hD4)
     have hCal4Eq : cal12OfRf st4.mach.data.regs = exp1.cal :=
       (cal12_eq_of_rvCallee hCal4).trans (hCal3Eq.trans hCal2Eq)
     have hSavRa : wF1 35 = ra := congrArg Prep10Ckpt.sav0 hC1
@@ -804,7 +806,7 @@ public theorem fe2625_sub_assign_v2 (env : MmioEnv 32)
             show BitVec.ofNat 32 (4 * 2) = 8#32 from rfl,
             show BitVec.ofNat 32 (4 * 12) = 48#32 from rfl,
             show BitVec.ofNat 32 (4 * 32) = 128#32 from rfl]
-        dsimp only [spF, frEpi]; ac_rfl) h5
+        dsimp only [spF, frEpi]; sep_perm) h5
     have hCal6 : cal12OfRf st6.mach.data.regs = cal12OfRf rf0 := by
       rw [hR6, hCal5]; dsimp only; rw [hSavS0, hSavS1]
       apply CurveCal12.ext <;> dsimp only [cal12OfRf]
@@ -882,7 +884,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       ⟨hVF.1, hVF.2, by decide, WordTree4.wf_ofFn 3 _⟩ hVA
     rw [← wordRegionV2_eq_wordTree spF 3 32 (fun i => stackW (8 + i)) (by decide)]
     rw [wordRegionV2_split_at spBase 8 32 stackW (by decide)] at hMem
-    exact sep_ac (by rw [show BitVec.ofNat 32 (4 * 8) = 32#32 from rfl]; dsimp only [spF]; ac_rfl)
+    exact sep_ac (by rw [show BitVec.ofNat 32 (4 * 8) = 32#32 from rfl]; dsimp only [spF]; sep_perm)
       hMem
   let get1 (cs : CryptoSymStateV2) :=
     match cs with
@@ -947,7 +949,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
         rw [BitVec.add_assoc]; rfl
       rw [ha1, ha2, show (fun i => wF1 (20 + (10 + i))) = fun i => wF1 (30 + i) from
             funext fun i => by congr 1; omega] at hSep
-      exact sep_ac (by ac_rfl) hSep
+      fperm hSep
     let L : Fin 10 → BitVec 64 := fun i => (p16LimbV2 i - aW i.val).zeroExtend 64
     obtain ⟨hLBnd, hLMod⟩ := fe2625_neg_alg_v2 (fun i => aW i.val) (fun i => hABnd i.val i.isLt)
     have hHz := hz10_elim (congrArg Prep10Ckpt.hiZero hC1)
@@ -991,7 +993,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
         (((hR1 .a1).1.trans (congrArg Prep10Ckpt.a1 hC1)).trans (BitVec.add_zero spF))
         ((hR1 .ra).1.trans (congrArg Prep10Ckpt.ra hC1)) (by decide)
         hVCal hVOut hVIn hLo hHi (fun i => Nat.lt_trans (hLBnd i) (by decide))
-        (sep_ac (by dsimp only [frRed]; ac_rfl) hD1)
+        (sep_ac (by dsimp only [frRed]; sep_perm) hD1)
     have hCal2Eq : cal12OfRf st2.mach.data.regs = exp1.cal :=
       (cal12_eq_of_rvCallee hCal2).trans
         ((cal12_of_agrees_h hR1).trans (congrArg Prep10Ckpt.cal hC1))
@@ -1042,7 +1044,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       rw [hD3Eq]; rw [wordRegionV2_split_at spBase 4 4 calW2 (by decide)] at hD2
       exact sep_ac (by
         rw [show BitVec.ofNat 32 (4 * 4) = 16#32 from rfl]
-        dsimp only [frRed, frMc]; ac_rfl) hD2
+        dsimp only [frRed, frMc]; sep_perm) hD2
     obtain ⟨kMc, st4, mcStk', hBMc, hLMc, hPc4, _, hSp4, hCal4, hD4⟩ :=
       bao1xBoot0_memcpy_aligned_correct env st3 frMc (spBase + 16#32) pA (spF + 80#32) 0x60011070#32
         10 (fun i => calW2 (4 + i)) aW outW hPc3 (hSp3.trans hMcSp.symm)
@@ -1066,7 +1068,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
       (CryptoRegionV2.word spBase 4 calW2).asSep ⋆
       (CryptoRegionV2.word spF 20 inW2).asSep ⋆ frame
     have hM4 : m4.Matches frEpi st4.mach.data.dmem :=
-      cryptoMemV2_mk1_matches hVSav (sep_ac (by dsimp only [frMc, frEpi]; ac_rfl) hD4)
+      cryptoMemV2_mk1_matches hVSav (sep_ac (by dsimp only [frMc, frEpi]; sep_perm) hD4)
     have hCal4Eq : cal12OfRf st4.mach.data.regs = exp1.cal :=
       (cal12_eq_of_rvCallee hCal4).trans (hCal3Eq.trans hCal2Eq)
     have hSavRa : wF1 31 = ra := congrArg Prep10Ckpt.sav0 hC1
@@ -1095,7 +1097,7 @@ public theorem fe2625_neg_v2 (env : MmioEnv 32)
         rw [show BitVec.ofNat 32 (4 * 4) = 16#32 from rfl,
             show BitVec.ofNat 32 (4 * 20) = 80#32 from rfl,
             show BitVec.ofNat 32 (4 * 30) = 120#32 from rfl]
-        dsimp only [spF, frEpi]; ac_rfl) h5
+        dsimp only [spF, frEpi]; sep_perm) h5
     have hCal6 : cal12OfRf st6.mach.data.regs = cal12OfRf rf0 := by
       rw [hR6, hCal5]; dsimp only; rw [hSavS0]
       apply CurveCal12.ext <;> dsimp only [cal12OfRf]

@@ -35,7 +35,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 /-! ## 1. Pure-GMP Quadrant Equivalence & `mkChunk1024` -/
 
-private theorem radix_quad_eq (d idx : Nat) :
+theorem radix_quad_eq (d idx : Nat) :
     (idx / 4 ^ d) % 4 = (idx >>> (2 * d)) &&& 3 := by
   rw [Nat.shiftRight_eq_div_pow, show (3 : Nat) = 2 ^ 2 - 1 by rfl,
     Nat.and_two_pow_sub_one_eq_mod, show 2 ^ (2 * d) = 4 ^ d by rw [Nat.pow_mul]]

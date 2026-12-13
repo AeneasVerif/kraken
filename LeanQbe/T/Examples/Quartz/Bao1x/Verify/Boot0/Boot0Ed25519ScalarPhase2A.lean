@@ -71,7 +71,7 @@ inductive BVLinExpr where
   | _ :: xs, n + 1 => bvEnv xs n
 
 /-- Evaluate a signed atom list in `BitVec w`. -/
-@[expose] def bvLinEval {w : Nat} (env : Nat → BitVec w) : List (Nat × Int) → BitVec w
+private def bvLinEval {w : Nat} (env : Nat → BitVec w) : List (Nat × Int) → BitVec w
   | [] => 0#w
   | (i, c) :: t => BitVec.ofInt w c * env i + bvLinEval env t
 
@@ -158,18 +158,18 @@ theorem edL29_1_eq : (0x009318d2#32 : BitVec 32) = edL29 (f9 1) := by decide
 theorem edL29_2_eq : (0x1de73596#32 : BitVec 32) = edL29 (f9 2) := by decide
 theorem edL29_3_eq : (0x1df3bd45#32 : BitVec 32) = edL29 (f9 3) := by decide
 theorem edL29_4_eq : (0x0000014d#32 : BitVec 32) = edL29 (f9 4) := by decide
-theorem edL29_8_eq : (0x00100000#32 : BitVec 32) = edL29 (f9 8) := by decide
+private theorem edL29_8_eq : (0x00100000#32 : BitVec 32) = edL29 (f9 8) := by decide
 
-theorem u64_add_lo_s (x y : BitVec 64) : s64Lo x + s64Lo y = s64Lo (x + y) :=
+private theorem u64_add_lo_s (x y : BitVec 64) : s64Lo x + s64Lo y = s64Lo (x + y) :=
   u64_add_lo_v2 x y
 
-theorem u64_sub_lo_s (x y : BitVec 64) : s64Lo x - s64Lo y = s64Lo (x - y) := by
+private theorem u64_sub_lo_s (x y : BitVec 64) : s64Lo x - s64Lo y = s64Lo (x - y) := by
   have h : s64Lo (x - y) + s64Lo y = s64Lo x := by
     rw [u64_add_lo_s, BitVec.sub_add_cancel]
   have h2 := congrArg (· - s64Lo y) h
   rw [BitVec.add_sub_cancel] at h2; exact h2.symm
 
-theorem bv32_sub_borrow_eq (x y : BitVec 64) :
+private theorem bv32_sub_borrow_eq (x y : BitVec 64) :
     (if (s64Lo x).ult (s64Lo y) then 1#32 else 0#32) = s64Hi x - s64Hi y - s64Hi (x - y) := by
   have h := u64_add_hi_v2 (x - y) y
   rw [BitVec.sub_add_cancel] at h
@@ -206,7 +206,7 @@ theorem u64_mul_lo_s (a b : BitVec 32) :
 theorem u64_mul_hi_s (a b : BitVec 32) :
     rvMulhu a b = s64Hi (a.zeroExtend 64 * b.zeroExtend 64) := u32_mul_hi a b
 
-theorem rvMulhu_comm_s (a b : BitVec 32) : rvMulhu a b = rvMulhu b a := by
+private theorem rvMulhu_comm_s (a b : BitVec 32) : rvMulhu a b = rvMulhu b a := by
   unfold rvMulhu; rw [BitVec.mul_comm]
 
 theorem u64_mul_L8_lo_raw (x : BitVec 32) :
@@ -290,7 +290,7 @@ theorem montP0_snd_eq (z : Fin 17 → BitVec 64) :
 theorem montP0_fst_eq (z : Fin 17 → BitVec 64) :
     (z (f17 0) + mL64 (montP0 z).2 (f9 0)).ushiftRight 29 = (montP0 z).1 := rfl
 
-theorem montP0_fst_p0 (P : Fin 65 → BitVec 64) :
+private theorem montP0_fst_p0 (P : Fin 65 → BitVec 64) :
     let z := scalarKaratsubaRecombine P
     (mL64 (montP0 z).2 (f9 0) + P (f65 0)).ushiftRight 29 = (montP0 z).1 := by
   intro z
@@ -329,7 +329,7 @@ theorem hi_sub {a b x y : BitVec 32} (v : BitVec 32) (hv : v = a - b)
     (h1 : a = x) (h2 : b = y) : v = x - y := by rw [hv, h1, h2]
 theorem hi_sub_to {a b x y : BitVec 32} (v z : BitVec 32) (hv : v = a - b)
     (h1 : a = x) (h2 : b = y) (he : x - y = z) : v = z := by rw [hv, h1, h2, he]
-theorem lo_zadd {a : BitVec 32} {x : BitVec 64} (v : BitVec 32) (hv : v = 0#32 + a)
+private theorem lo_zadd {a : BitVec 32} {x : BitVec 64} (v : BitVec 32) (hv : v = 0#32 + a)
     (h : a = s64Lo x) : v = s64Lo x := by rw [hv, BitVec.zero_add, h]
 theorem hi_zadd {a x : BitVec 32} (v : BitVec 32) (hv : v = 0#32 + a)
     (h : a = x) : v = x := by rw [hv, BitVec.zero_add, h]

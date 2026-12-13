@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarPhase2B
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 2C (Part 5): Full Universal Machine-Code Proof of `Scalar29::montgomery_mul`
@@ -42,7 +44,7 @@ theorem montP6_fst_eq (z : Fin 17 → BitVec 64) : (((montP5 z).1 + z (f17 6) + 
 theorem u64_mul_L8_lo_p6 (z : Fin 17 → BitVec 64) : (s64Lo ((montP5 z).1 + z (f17 6) + mL64
     (montP2 z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) + mL64 (montP5 z).2
     (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m6 (z : Fin 17 → BitVec 64) : (montP6 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m6 (z : Fin 17 → BitVec 64) : (montP6 z).2 <<< 20 = s64Lo (mL64
     (montP6 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p6 (z : Fin 17 → BitVec 64) : (montP6 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -55,7 +57,7 @@ theorem montP7_fst_eq (z : Fin 17 → BitVec 64) : (((montP6 z).1 + z (f17 7) + 
 theorem u64_mul_L8_lo_p7 (z : Fin 17 → BitVec 64) : (s64Lo ((montP6 z).1 + z (f17 7) + mL64
     (montP3 z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) + mL64 (montP6 z).2
     (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m7 (z : Fin 17 → BitVec 64) : (montP7 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m7 (z : Fin 17 → BitVec 64) : (montP7 z).2 <<< 20 = s64Lo (mL64
     (montP7 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p7 (z : Fin 17 → BitVec 64) : (montP7 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -71,7 +73,7 @@ theorem u64_mul_L8_lo_p8 (z : Fin 17 → BitVec 64) : (s64Lo ((montP7 z).1 + z (
     (montP0 z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) + mL64 (montP6 z).2
     (f9 2) + mL64 (montP7 z).2 (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP8 z).2
     (f9 8)) := u64_mul_L8_lo_part1 _
-theorem u64_mul_L8_lo_m8 (z : Fin 17 → BitVec 64) : (montP8 z).2 <<< 20 = s64Lo (mL64
+private theorem u64_mul_L8_lo_m8 (z : Fin 17 → BitVec 64) : (montP8 z).2 <<< 20 = s64Lo (mL64
     (montP8 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
 theorem u64_mul_L8_hi_p8 (z : Fin 17 → BitVec 64) : (montP8 z).2.ushiftRight 12 = s64Hi
     (mL64 (montP8 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
@@ -1844,47 +1846,6 @@ private theorem scalar29_mmul_epil_ret (env : MmioEnv 32) (st0 : MmioState 32)
   · rw [hR2]; exact ((hAg1 .s11).1.trans (congrArg MmulCal12.s11 hCal)).trans
       (congrArg ScalarSaved13.w_107 hSav)
 
-private theorem wordRegionV2_valid_split_sp {base : BitVec 32} {n1 n2 : Nat} {w : Nat → BitVec 32}
-    (hN2 : 0 < n2) (hV : (CryptoRegionV2.word base (n1 + n2) w).Valid) :
-    (CryptoRegionV2.word base n1 w).Valid ∧
-    (CryptoRegionV2.word (base + BitVec.ofNat 32 (4 * n1)) n2 (fun i => w (n1 + i))).Valid := by
-  rcases hV with ⟨hAl, hFit⟩
-  have h4n1 : (BitVec.ofNat 32 (4 * n1)).toNat = 4 * n1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hAdd : (base + BitVec.ofNat 32 (4 * n1)).toNat = base.toNat + 4 * n1 := by
-    rw [BitVec.toNat_add, h4n1, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨⟨hAl, by omega⟩, by rw [hAdd]; omega, by rw [hAdd]; omega⟩
-
-private theorem flatMap_congr_sp {α β : Type} {l : List α} {f g : α → List β}
-    (h : ∀ x ∈ l, f x = g x) : l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons a t ih =>
-    simp only [List.flatMap_cons]
-    rw [h a (List.mem_cons_self ..), ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
-
-private theorem wordRegionV2_merge_sp (base : BitVec 32) (n1 n2 : Nat)
-    (w1 w2 : Nat → BitVec 32) (hSz : 4 * (n1 + n2) ≤ 2 ^ 32) :
-    let w : Nat → BitVec 32 := fun i => if i < n1 then w1 i else w2 (i - n1)
-    (CryptoRegionV2.word base n1 w1).asSep ⋆
-      (CryptoRegionV2.word (base + BitVec.ofNat 32 (4 * n1)) n2 w2).asSep =
-    (CryptoRegionV2.word base (n1 + n2) w).asSep := by
-  intro w
-  rw [wordRegionV2_split_at base n1 n2 w hSz]
-  congr 1
-  · unfold CryptoRegionV2.asSep CryptoRegionV2.toBytes; dsimp only
-    congr 2; apply flatMap_congr_sp; intro i hi; rw [List.mem_range] at hi
-    dsimp only [w]; rw [ite_eq_left hi]
-  · unfold CryptoRegionV2.asSep CryptoRegionV2.toBytes; dsimp only
-    congr 2; apply flatMap_congr_sp; intro i _
-    dsimp only [w]; rw [ite_eq_right (by omega : ¬(n1 + i < n1)), Nat.add_sub_cancel_left]
-
-local instance : Std.Associative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
-
-local instance : Std.Commutative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_comm⟩
-
 private theorem sep_ac_sp {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
     m =⋆ Q := h ▸ hm
 
@@ -1945,7 +1906,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
   let mulSp : BitVec 32 := spBase + 96#32
   have hSpEq : spBase + 576#32 = mulSp + 480#32 := by
     dsimp only [mulSp]; rw [BitVec.add_assoc]; rfl
-  have hStSplitV := wordRegionV2_valid_split_sp (n1 := 24) (n2 := 120) (by decide) hStV
+  have hStSplitV := wordRegionV2_valid_split (n1 := 24) (n2 := 120) (by decide) hStV
   have hV24 : (CryptoRegionV2.word spBase 24 stackW).Valid := hStSplitV.1
   have hV120 : (CryptoRegionV2.word mulSp 120 (fun i => stackW (24 + i))).Valid := hStSplitV.2
   let frame1 : Mem 32 → Prop :=
@@ -1956,7 +1917,8 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word pA 9 aW).asSep ⋆ (CryptoRegionV2.word pB 9 bW).asSep ⋆ frame1 := by
     rw [wordRegionV2_split_at spBase 24 120 stackW (by decide)] at hMem
     exact sep_ac_sp (by
-      dsimp only [frame1, mulSp]; rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; ac_rfl) hMem
+      dsimp only [frame1, mulSp]
+      rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; sep_perm) hMem
   obtain ⟨st303, hB1, hL1, hM303⟩ := scalar29_mmul_phase1_correct env st frame1
     mulSp pOut pA pB ra (fun i => stackW (24 + i)) aW bW
     hPc (hSp.trans hSpEq) hA0 hA1 hA2 hRa hV120 hAV hBV hMem1
@@ -2010,8 +1972,8 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (fun j => hABnd j.val j.isLt) (fun j => hBBnd j.val j.isLt)
     exact (dalekScalarMontReduceSpec_sound (dalekScalarMulInternal a b) hZ
       (hZV.symm ▸ hProd)).1 ⟨i, hi⟩
-  have hSwSplitA := wordRegionV2_valid_split_sp (n1 := 98) (n2 := 22) (by decide) hWV717
-  have hSwSplitB := wordRegionV2_valid_split_sp (n1 := 9) (n2 := 13) (by decide) hSwSplitA.2
+  have hSwSplitA := wordRegionV2_valid_split (n1 := 98) (n2 := 22) (by decide) hWV717
+  have hSwSplitB := wordRegionV2_valid_split (n1 := 9) (n2 := 13) (by decide) hSwSplitA.2
   have hInV : (CryptoRegionV2.word (mulSp + 392#32) 9 (fun i => w1240 (98 + i))).Valid :=
     hSwSplitB.1
   have hSwEq : (CryptoRegionV2.word mulSp 120 w1240).asSep =
@@ -2031,7 +1993,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word (mulSp + 392#32) 9 (fun i => w1240 (98 + i))).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frameSub := by
     rw [hSwEq] at hMem1240
-    exact sep_ac_sp (by dsimp only [frameP, frame1, frameSub]; ac_rfl) hMem1240
+    exact sep_ac_sp (by dsimp only [frameP, frame1, frameSub]; sep_perm) hMem1240
   obtain ⟨kSub, stSub, sw24', outW, hBSub, hLSub, hPcSub, hSpSub, _, hMemSub', hOutSub, _, _⟩ :=
     bao1xBoot0_scalar29_sub_l_correct env st1240 frameSub spBase pOut (mulSp + 392#32)
       0x6000_f074#32 stackW outInit (fun i => w1240 (98 + i))
@@ -2044,7 +2006,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
     (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame
   have hMemEp : stSub.mach.data.dmem =⋆
       (CryptoRegionV2.word mulSp 120 w1240).asSep ⋆ frameEp := by
-    rw [hSwEq]; exact sep_ac_sp (by dsimp only [frameSub, frameEp]; ac_rfl) hMemSub'
+    rw [hSwEq]; exact sep_ac_sp (by dsimp only [frameSub, frameEp]; sep_perm) hMemSub'
   obtain ⟨stFin, hBEp, hLEp, hPcFin, hSpFin, hCalFin, hMemFin⟩ :=
     scalar29_mmul_epil_ret env stSub frameEp mulSp ra w1240 st.mach.data.regs
       hPcSub hSpSub hRaAl hWV717 hMemEp hSav717
@@ -2054,9 +2016,9 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word pOut 9 outW).asSep ⋆
       (CryptoRegionV2.word pA 9 aW).asSep ⋆ (CryptoRegionV2.word pB 9 bW).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame := by
-    rw [← wordRegionV2_merge_sp spBase 24 120 sw24' w1240 (by decide)]
+    rw [← wordRegionV2_merge spBase 24 120 sw24' w1240 (by decide)]
     exact sep_ac_sp (by
-      dsimp only [frameEp, mulSp]; rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; ac_rfl)
+      dsimp only [frameEp, mulSp]; rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; sep_perm)
       hMemFin
   have hOutSpec : ∀ i : Fin 9, outW i.val = dalekScalarMontMulSpec a b i := by
     intro i
@@ -2077,7 +2039,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
 /-- **Compositional `CryptoCallSpec` for `Scalar29::montgomery_mul` (`0x6000_e164`, `144` stack
 words = `576` bytes):** Ready for direct composition in `Scalar29::montgomery_invert` and
 Ed25519 signature verification! -/
-@[expose] def scalar29MontMulCallSpec (env : MmioEnv 32) :
+private def scalar29MontMulCallSpec (env : MmioEnv 32) :
     CryptoCallSpec env 0x6000_e164#32 where
   Pre rf P := ∃ (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32),
     rf.get .sp = spBase + 576#32 ∧ rf.get .a0 = pOut ∧ rf.get .a1 = pA ∧ rf.get .a2 = pB ∧

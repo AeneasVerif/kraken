@@ -66,7 +66,7 @@ BOOT0_START (pc64 pc)` below! -/
 @[expose] def boot0FetchDecode (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
   fetchDecodeFast boot0U16At boot0U32At pc
 
-theorem pc64_toUInt64_toNat (a : BitVec 32) : (pc64 a).toUInt64.toNat = a.toNat := by
+private theorem pc64_toUInt64_toNat (a : BitVec 32) : (pc64 a).toUInt64.toNat = a.toNat := by
   unfold pc64
   change ((Int64.ofBitVec (a.zeroExtend 64)).toBitVec).toNat = a.toNat
   rw [Int64.toBitVec_ofBitVec]
@@ -155,8 +155,8 @@ private theorem boot0FetchDecode_to_kraken_gen (img : ByteArray)
     · cases h
   · cases h
 
-private theorem fetchDecode_elim (cfg : Config) {img : ByteArray} {base : BitVec cfg.bits}
-    {pc : Int64} {sz : Nat} {ins : Instr}
+private theorem fetchDecode_elim (cfg : Config) (hNoExt : cfg.hasExt32 = false)
+    {img : ByteArray} {base : BitVec cfg.bits} {pc : Int64} {sz : Nat} {ins : Instr}
     (h : Kraken.RISCV.fetchDecode cfg img base pc = some (sz, ins)) :
     pcInImage base img.size pc ∧
     pc.toUInt64.toNat % cfg.ialign = 0 ∧
@@ -167,6 +167,7 @@ private theorem fetchDecode_elim (cfg : Config) {img : ByteArray} {base : BitVec
     else
       cfg.hasC = true ∧ sz = 2 ∧ decode16 cfg.xlen (readU16LE img off) = some ins := by
   unfold Kraken.RISCV.fetchDecode at h
+  rw [hNoExt] at h
   by_cases hIn : pcInImage base img.size pc
   · rw [ite_eq_left hIn] at h
     by_cases hAl : pc.toUInt64.toNat % cfg.ialign = 0
@@ -210,7 +211,7 @@ private theorem kraken_to_boot0FetchDecode_gen (img : ByteArray)
   have hSz : bao1xBoot0Size = 93296 := rfl
   rw [hSz]
   have hPcNat := pc64_toUInt64_toNat pc
-  obtain ⟨hIn, hAl, h2, hBody⟩ := fetchDecode_elim bao1xCfg h
+  obtain ⟨hIn, hAl, h2, hBody⟩ := fetchDecode_elim bao1xCfg rfl h
   unfold pcInImage at hIn
   rw [hPcNat, hImgSz] at hIn h2
   rw [hPcNat] at hAl
@@ -278,12 +279,19 @@ private theorem stepB_of_fetchDecode (cfg : Config) (img : ByteArray) (baseAddr 
           split at hDec
           · rename_i h4
             simp only [h4, ↓reduceIte]
-            cases hd : decode32 cfg.xlen
-              (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
-            | none => rw [hd] at hDec; cases hDec
-            | some i =>
-              rw [hd] at hDec; injection hDec with hp; injection hp with hsz hi; subst hsz
-              subst hi; rfl
+            cases hExt : cfg.hasExt32 <;> simp only [hExt] at hDec ⊢
+            · cases hd : decode32 cfg.xlen
+                (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+              | none => rw [hd] at hDec; cases hDec
+              | some i =>
+                rw [hd] at hDec; injection hDec with hp; injection hp with hsz hi
+                subst hsz; subst hi; rfl
+            · cases hd : decode32With cfg
+                (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+              | none => rw [hd] at hDec; cases hDec
+              | some i =>
+                rw [hd] at hDec; injection hDec with hp; injection hp with hsz hi
+                subst hsz; subst hi; rfl
           · cases hDec
         · rename_i h16
           simp only [h16]
@@ -902,7 +910,7 @@ structure SymBlockState where
     (symExecAlu sz op sym).isSome || (symExecMem boot0ByteAt boot0U16At boot0U32At sz op sym).isSome
 
 /-- Predicate that all `n` steps of `symExecSteps n sym` execute only non-CSR instructions. -/
-@[expose] def symStepsAreNonCsr : Nat → SymBlockState → Bool
+private def symStepsAreNonCsr : Nat → SymBlockState → Bool
   | 0, _ => true
   | n + 1, sym =>
     symStepIsNonCsr sym &&
@@ -925,7 +933,7 @@ private theorem isTrackedCsr_spec {csr : BitVec 12} (h : isTrackedCsr csr = true
   simp only [Bool.or_eq_true, beq_iff_eq] at h
   rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h <;> simp [h]
 
-private theorem csrAccessible_of_isTrackedCsr {csr : BitVec 12}
+theorem csrAccessible_of_isTrackedCsr {csr : BitVec 12}
     (h : isTrackedCsr csr = true) (isWrite : Bool) :
     csrAccessible .M csr isWrite = true := by
   rcases isTrackedCsr_spec h with
@@ -999,7 +1007,7 @@ private theorem symCsrSet_sound {cs : List (BitVec 12 × BitVec 32)} {c : CsrFil
       rw [csrFile_read_write_ne c v hcTr hne]
       exact hCsrs p hf.1
 
-private theorem optMap_sound (f : BitVec 32 → BitVec 32) {oa : Option (BitVec 32)} {a : BitVec 32}
+theorem optMap_sound (f : BitVec 32 → BitVec 32) {oa : Option (BitVec 32)} {a : BitVec 32}
     (ha : ∀ x, oa = some x → x = a) :
     ∀ y, oa.map f = some y → y = f a := by
   intro y hy
@@ -1023,12 +1031,12 @@ private theorem optBin_sound (f : BitVec 32 → BitVec 32 → BitVec 32)
       simp only [optBin, Option.some.injEq] at hy
       rw [← hy, ha x1 rfl, hb x2 rfl]
 
-private theorem pc64_add_nat (a : BitVec 32) (sz : Nat) :
+theorem pc64_add_nat (a : BitVec 32) (sz : Nat) :
     Int64.ofBitVec (((pc64 a).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64) =
       pc64 (a + BitVec.ofNat 32 sz) := by
   rw [pc32_pc64]; rfl
 
-private theorem pc64_add_int64_setWidth32 (a : BitVec 32) (imm : Int64) :
+theorem pc64_add_int64_setWidth32 (a : BitVec 32) (imm : Int64) :
     (pc64 a + imm).toBitVec.setWidth 32 = a + imm.toBitVec.setWidth 32 := by
   unfold pc64
   apply BitVec.eq_of_toNat_eq
@@ -1053,14 +1061,15 @@ private theorem pcInImage_of_fetchDecodeFast {r16 : Nat → BitVec 16} {r32 : Na
     exact ⟨by decide, hCond.1, hCond.2.1⟩
   · cases hDec
 
-private theorem pcInImage_of_boot0FetchDecode {pc : BitVec 32} {p : Nat × Kraken.RISCV.Instr}
+theorem pcInImage_of_boot0FetchDecode {pc : BitVec 32} {p : Nat × Kraken.RISCV.Instr}
     (hDec : boot0FetchDecode pc = some p) :
     pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 pc) :=
   pcInImage_of_fetchDecodeFast hDec
 
-private theorem require_access_evalMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
-    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) (uCause : Nat)
+theorem require_access_evalMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
+    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
     (access : Std.Rco (Kraken.AddressBound w) → (Unit → Effects w) → Effects w)
+    {uCause : Nat}
     (hAcc : ∀ span ok,
       evalEffectsMmio priv env orig tick log (access span ok) uCause =
         evalEffectsMmio priv env orig tick log (ok ()) uCause)
@@ -1074,13 +1083,65 @@ private theorem require_access_evalMmio {w : Nat} (priv : PrivMode) (env : MmioE
   · exact hAcc _ _
   · rw [hAcc, hAcc]
 
+theorem evalEffectsMmio_load_elim {env : MmioEnv 32} {stIn : MachineState 32} {tick : Nat}
+    {log : List (MmioEvent 32)} {d : MachineData 32} {addr : BitVec 32} {mw : MemWidth}
+    {ret : mw.type → MachineData 32 → Effects 32}
+    {mach' : MachineState 32} {log' : List (MmioEvent 32)} {uCause : Nat}
+    (h : evalEffectsMmio .M env stIn tick log (d.load addr mw ret) uCause = some (mach', log')) :
+    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
+      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
+    (∃ val d' log1, d'.csrs.mtvec = d.csrs.mtvec ∧
+      evalEffectsMmio .M env stIn tick log1 (ret val d') uCause = some (mach', log')) := by
+  unfold MachineData.load at h; split at h
+  · dsimp only [evalEffectsMmio, mModeTrap] at h
+    injection h with hp; injection hp with hm _; subst hm; exact Or.inl ⟨rfl, rfl⟩
+  · rw [require_access_evalMmio .M env stIn tick log .require_read_access (fun _ _ => rfl)] at h
+    cases hm : Mem.loadInt d.dmem addr mw.bytes with
+    | some _ => rw [hm] at h; exact Or.inr ⟨_, d, log, rfl, h⟩
+    | none => rw [hm] at h; dsimp only [evalEffectsMmio] at h; exact Or.inr ⟨_, _, _, rfl, h⟩
+
+theorem evalEffectsMmio_store_elim {env : MmioEnv 32} {stIn : MachineState 32} {tick : Nat}
+    {log : List (MmioEvent 32)} {d : MachineData 32} {addr : BitVec 32} {mw : MemWidth}
+    {v : mw.type} {ret : MachineData 32 → Effects 32}
+    {mach' : MachineState 32} {log' : List (MmioEvent 32)} {uCause : Nat}
+    (h : evalEffectsMmio .M env stIn tick log (d.store addr v ret) uCause = some (mach', log')) :
+    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
+      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
+    (∃ d' log1, d'.csrs.mtvec = d.csrs.mtvec ∧
+      evalEffectsMmio .M env stIn tick log1 (ret d') uCause = some (mach', log')) := by
+  unfold MachineData.store at h; split at h
+  · dsimp only [evalEffectsMmio, mModeTrap] at h
+    injection h with hp; injection hp with hm _; subst hm; exact Or.inl ⟨rfl, rfl⟩
+  · rw [require_access_evalMmio .M env stIn tick log .require_write_access (fun _ _ => rfl)] at h
+    cases hm : Mem.loadInt d.dmem addr mw.bytes with
+    | some _ =>
+      rw [hm] at h; dsimp only at h
+      exact Or.inr ⟨{ d with dmem := Mem.storeInt d.dmem addr mw.bytes v.toInt }, log, rfl, h⟩
+    | none => rw [hm] at h; dsimp only [evalEffectsMmio] at h; exact Or.inr ⟨_, _, rfl, h⟩
+
+theorem evalEffectsMmio_jmp_elim {env : MmioEnv 32} {stIn : MachineState 32} {tick : Nat}
+    {log : List (MmioEvent 32)} {d' : MachineData 32} {tgt : Int64}
+    {mach' : MachineState 32} {log' : List (MmioEvent 32)} {uCause : Nat}
+    (h : evalEffectsMmio .M env stIn tick log
+      (let tgtWord : BitVec 32 := tgt.toBitVec.setWidth 32
+       if tgtWord.toNat % 2 = 0 then .done ⟨d', Int64.ofBitVec (tgtWord.zeroExtend 64)⟩
+       else .gp_unaligned tgtWord 2) uCause = some (mach', log')) :
+    (mach'.pc = pc64 (stIn.data.csrs.mtvec &&& ~~~3#32) ∧
+      mach'.data.csrs.mtvec = stIn.data.csrs.mtvec) ∨
+    (mach'.pc = pc64 (tgt.toBitVec.setWidth 32) ∧ mach'.data = d') := by
+  dsimp only at h; split at h
+  · dsimp only [evalEffectsMmio] at h
+    injection h with hp; injection hp with hm _; subst hm; exact Or.inr ⟨rfl, rfl⟩
+  · dsimp only [evalEffectsMmio, mModeTrap] at h
+    injection h with hp; injection hp with hm _; subst hm; exact Or.inl ⟨rfl, rfl⟩
+
 private theorem isTrackedCsr_of_not_neg {csr : BitVec 12} (h : (!isTrackedCsr csr) ≠ true) :
     isTrackedCsr csr = true := by
   cases hc : isTrackedCsr csr with
   | true => rfl
   | false => exfalso; exact h (by simp [hc])
 
-private theorem bv32_ofInt_natCast (x : BitVec 32) : BitVec.ofInt 32 (x.toNat : Int) = x := by
+theorem bv32_ofInt_natCast (x : BitVec 32) : BitVec.ofInt 32 (x.toNat : Int) = x := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]
   have hlt := x.isLt; omega
 
@@ -1103,13 +1164,13 @@ private theorem boot0_rom_addr_eq (addr : BitVec 32) (hLo : BOOT0_START.toNat �
     Nat.mod_eq_of_lt (by omega)
   rw [hsub, Nat.add_sub_of_le hLo, Nat.mod_eq_of_lt hlt]
 
-private theorem bv32_signExtend_self (x : BitVec 32) : x.signExtend 32 = x := by
+theorem bv32_signExtend_self (x : BitVec 32) : x.signExtend 32 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
-private theorem bv32_zeroExtend_self (x : BitVec 32) : x.zeroExtend 32 = x := by
+theorem bv32_zeroExtend_self (x : BitVec 32) : x.zeroExtend 32 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
-private theorem bv32_setWidth_self (x : BitVec 32) : x.setWidth 32 = x := by
+theorem bv32_setWidth_self (x : BitVec 32) : x.setWidth 32 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
 /-- Parameterized memory-layout predicate (abstracting over ROM read functions for fast
@@ -1529,7 +1590,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_write_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
             rw [hNone]; dsimp only [evalEffectsMmio]
             rw [hPc, pc64_add_nat, bv32_setWidth_self, bv32_zeroExtend_self]
           · cases hRs2 : sym.regs.get rs2 with
@@ -1568,7 +1629,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_write_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
             rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
           · cases hRs2 : sym.regs.get rs2 with
             | none => exact hasOrderedMmio_cons_head ev hOrd
@@ -1605,7 +1666,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes, isAligned]
             rw [hB]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_write_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
             rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
           · cases hRs2 : sym.regs.get rs2 with
             | none => exact hasOrderedMmio_cons_head ev hOrd
@@ -1647,7 +1708,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
             rw [hNone]; dsimp only [evalEffectsMmio]
             rw [hPc, pc64_add_nat, bv32_signExtend_self, bv32_zeroExtend_self]
           · split at hStep
@@ -1671,7 +1732,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
                 MemWidth.bytes]
               rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+              rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
               change evalEffectsMmio bao1xCfg.priv env stIn tick log
                 (match Mem.loadInt stIn.data.dmem addr 4 with | _ => _) uCause = _
               rw [hLoad]; dsimp only [evalEffectsMmio, MemWidth.bits]
@@ -1710,7 +1771,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
             rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
           · split at hStep
             · rename_i hRom; injection hStep with hEq; subst hEq
@@ -1734,7 +1795,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
                 MemWidth.bytes]
               rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+              rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
               change evalEffectsMmio bao1xCfg.priv env stIn tick log
                 (match Mem.loadInt stIn.data.dmem addr 2 with | _ => _) uCause = _
               rw [hLoad]; dsimp only [evalEffectsMmio, MemWidth.bits]
@@ -1772,7 +1833,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
           dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
             MemWidth.bytes, isAligned]
           rw [hB]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+          rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
           rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
         · split at hStep
           · rename_i hRom; injection hStep with hEq; subst hEq
@@ -1796,7 +1857,7 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg,
               MemWidth.bytes, isAligned]
             rw [hB]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [require_access_evalMmio _ _ _ _ _ uCause .require_read_access (fun _ _ => rfl)]
+            rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
             change evalEffectsMmio bao1xCfg.priv env stIn tick log
               (match Mem.loadInt stIn.data.dmem addr 1 with | _ => _) uCause = _
             rw [hLoad]; dsimp only [evalEffectsMmio, MemWidth.bits]

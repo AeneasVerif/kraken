@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519NafProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 3C Base: `VerifyingKey::verify_raw` Straus Math & Compress/Epilogue Proof
@@ -195,31 +197,15 @@ theorem edPointSub_scale_pm1_left (P1 P2 Q : ExtPoint)
     edPointSub P1 Q = edPointSub P2 Q :=
   edPointAdd_scale_pm1_left P2 P1 (edPointNeg Q) hX hY hZ hT
 
-private theorem feNeg_eq_mul_pm1' (x : Nat) : feNeg x = feMul (p25519 - 1) x := by
-  have hp := p25519_pos'
-  have hxm := Nat.mod_lt x hp
-  unfold feNeg feSub feMul; rw [Nat.zero_add, ← Nat.mul_mod_mod]
-  cases hm : x % p25519 with
-  | zero => simp
-  | succ k =>
-    have hk : k + 1 < p25519 := hm ▸ hxm
-    have hEq : (p25519 - 1) * (k + 1) = k * p25519 + (p25519 - (k + 1)) := by
-      have hA : (p25519 - 1) * (k + 1) + (k + 1) = p25519 * (k + 1) := by
-        rw [← Nat.add_one_mul, Nat.sub_add_cancel hp]
-      have hB : k * p25519 + (p25519 - (k + 1)) + (k + 1) = p25519 * (k + 1) := by
-        rw [Nat.add_assoc, Nat.sub_add_cancel (Nat.le_of_lt hk), Nat.mul_succ, Nat.mul_comm]
-      exact Nat.add_right_cancel (hA.trans hB.symm)
-    rw [hEq, Nat.mul_add_mod_self_right]
-
 private theorem edPointNeg_onCurve {Q : ExtPoint} (hQ : Q.OnCurve) : (edPointNeg Q).OnCurve := by
   rcases hQ with ⟨_, _, _, _, hC, hT⟩
   unfold edPointNeg ExtPoint.OnCurve; dsimp only
   have hp := p25519_pos'
   have hNegSq : ∀ a : Nat, (feNeg a * feNeg a) % p25519 = (a * a) % p25519 := fun a => by
     change feMul (feNeg a) (feNeg a) = feMul a a
-    rw [feNeg_eq_mul_pm1', feMul_pm1_pm1_pair]
+    rw [feNeg_eq_mul_pm1, feMul_pm1_pm1_pair]
   have hNegMul : ∀ a b : Nat, (feNeg a * b) % p25519 = feNeg (a * b) % p25519 := fun a b => by
-    rw [feNeg_eq_mul_pm1' a, feNeg_eq_mul_pm1' (a * b)]; unfold feMul
+    rw [feNeg_eq_mul_pm1 a, feNeg_eq_mul_pm1 (a * b)]; unfold feMul
     rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_assoc, Nat.mod_mod]
   refine ⟨feNeg_lt _, Nat.mod_lt _ hp, Nat.mod_lt _ hp, feNeg_lt _, ?_, ?_⟩
   · rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, hC]
@@ -322,16 +308,6 @@ theorem naf5_dispatch_spec {b : UInt8} (h : naf5ValidDigit b) :
 
 /-! ### Exact Byte-31 Sign-Bit Compression Identity (`to_bytes` + `XOR << 7` = `edPointEncode`) -/
 
-private theorem leBytesToNat_append' (a b : List UInt8) :
-    leBytesToNat (a ++ b) = leBytesToNat a + 2 ^ (8 * a.length) * leBytesToNat b := by
-  induction a with
-  | nil => simp [leBytesToNat]
-  | cons x xs ih =>
-    simp only [List.cons_append, leBytesToNat, List.length_cons, ih]
-    rw [show 8 * (xs.length + 1) = 8 + 8 * xs.length by omega, Nat.pow_add,
-        show (2 : Nat) ^ 8 = 256 by decide, Nat.mul_add, Nat.mul_assoc]
-    omega
-
 private theorem xor_128_eq_add (n : Nat) (hn : n < 128) : 128 ^^^ n = n + 128 := by
   apply Nat.eq_of_testBit_eq; intro k
   rw [Nat.testBit_xor]
@@ -392,14 +368,14 @@ private theorem compress_bytes_eq_edPointEncode (yB xB : Nat → UInt8) (y x : N
   intro xb b31 outB
   have hxMod : xb = x % 2 := by
     rw [← hx, show (32 : Nat) = 1 + 31 from rfl, List.range_add, List.map_append,
-        leBytesToNat_append']
+        leBytesToNat_append]
     simp only [List.range_one, List.map_cons, List.map_nil, leBytesToNat, List.length_cons,
       List.length_nil, Nat.mul_zero, Nat.add_zero]
     have : 2 ^ 8 = 256 := rfl; rw [this]; omega
   have hSplit : ∀ f : Nat → UInt8,
       leBytesToNat ((List.range 32).map f) =
         leBytesToNat ((List.range 31).map f) + 2 ^ 248 * (f 31).toNat := fun f => by
-    rw [List.range_succ, List.map_append, List.map_singleton, leBytesToNat_append',
+    rw [List.range_succ, List.map_append, List.map_singleton, leBytesToNat_append,
         List.length_map, List.length_range]
     simp only [leBytesToNat, Nat.mul_zero, Nat.add_zero, show 8 * 31 = 248 by decide]
   have hy31 : (yB 31).toNat < 128 := by
@@ -1240,32 +1216,6 @@ private theorem slot_valid_of_frame {spF : BitVec 32} (hAl : spF.toNat % 4 = 0)
     rw [BitVec.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
   exact ⟨⟨by rw [hN]; omega, by rw [hN]; omega⟩, by rw [hN]; omega, by rw [hN]; omega⟩
 
-private theorem sep_cmp_init (A B C D E F G H I J : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J =
-      A ⋆ G ⋆ H ⋆ I ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ J) := by ac_rfl
-
-private theorem sep_cmp_p2_in (A B C D E F G H I J : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J =
-      A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ (G ⋆ H ⋆ I ⋆ J) := by ac_rfl
-
-private theorem sep_cmp_tail2 (A B C D E F : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F = A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F) := by ac_rfl
-
-private theorem sep_cmp_epi (A B C D E F G S H : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F ⋆ G ⋆ S ⋆ H) = S ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) := by ac_rfl
-
-private theorem sep_cmp_outer (A B C D E F G H I J K L : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L =
-      A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ (J ⋆ K ⋆ L) := by ac_rfl
-
-private theorem sep_cmp_mid (A B C D E F G H I J K L : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ (J ⋆ K ⋆ L) =
-      A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ I ⋆ J ⋆ K ⋆ (G ⋆ H ⋆ L) := by ac_rfl
-
-private theorem sep_cmp_out (A B C D E F G H I J K L : Mem 32 → Prop) :
-    A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ I ⋆ J ⋆ K ⋆ (G ⋆ H ⋆ L) =
-      A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L := by ac_rfl
-
 private theorem compress_part1 (env : MmioEnv 32) (calWords : Nat) (hCal : 428 ≤ calWords)
     (st0 : MmioState 32) (frame : Mem 32 → Prop) (spCal : BitVec 32)
     (c0 : CurveCal12)
@@ -1330,11 +1280,8 @@ private theorem compress_part1 (env : MmioEnv 32) (calWords : Nat) (hCal : 428 �
        rSl 3816#32 20 s3816 ⋆
        rSl 3976#32 10 exW ⋆ rSl 4016#32 10 eyW ⋆ rSl 4056#32 10 ezW ⋆ rSl 4096#32 10 etW ⋆
        rPre) := hAt0.reframe (by
-    dsimp only [rPre, rSl]
-    rw [sep_cmp_init]
-    unfold ProjPointRegion ExtPointRegion
-    rw [hP3696, hP3776, hE4016, hE4056, hE4096]
-    simp only [Std.ExtHashMap.sep_assoc]; rfl)
+    dsimp only [spF, rPre, rSl]; unfold ProjPointRegion ExtPointRegion
+    rw [hP3696, hP3776, hE4016, hE4056, hE4096]; sep_perm)
   -- 0. mul(3976, 3696, 3776): R.X = Q.X * Q.Z
   let fr0 := rSl 3736#32 10 qyW ⋆ rSl 3816#32 20 s3816 ⋆
     rSl 4016#32 10 eyW ⋆ rSl 4056#32 10 ezW ⋆ rSl 4096#32 10 etW ⋆ rPre
@@ -1398,7 +1345,7 @@ private theorem compress_part1 (env : MmioEnv 32) (calWords : Nat) (hCal : 428 �
       ((CryptoRegionV2.word spCal calWords cW5).asSep ⋆
        rSl 2416#32 10 s2416 ⋆ rSl 2456#32 10 s2456 ⋆ rSl 4056#32 10 rzW ⋆
        (rSl 624#32 10 s624 ⋆ rSl 880#32 10 s880 ⋆ rSl 1136#32 10 s1136 ⋆ rPost)) :=
-    hAt5.reframe (by dsimp only [fr4, rPre, rPost, rSl]; ac_rfl)
+    hAt5.reframe (by dsimp only [fr4, rPre, rPost, rSl]; sep_perm)
   -- 5. pow22501(2416, 4056): (t19 = R.Z^(2^250-1), t3 = R.Z^11)
   let fr5 := rSl 624#32 10 s624 ⋆ rSl 880#32 10 s880 ⋆ rSl 1136#32 10 s1136 ⋆ rPost
   have h2416_80 := hSl 2416 20 (by decide) (by decide) s2416
@@ -1445,9 +1392,9 @@ private theorem compress_part1 (env : MmioEnv 32) (calWords : Nat) (hCal : 428 �
   have hPostEq : rPostZ = ProjPointRegion (spF + 3696#32) qxW qyW qzW ⋆
       rSl 3816#32 20 s3816' ⋆ ExtPointRegion (spF + 3976#32) rxW ryW rzW rtW ⋆ frame := by
     unfold ProjPointRegion ExtPointRegion; rw [hP3696, hP3776, hE4016, hE4056, hE4096]
-    dsimp only [rPostZ, rPost, rSl]; ac_rfl
+    dsimp only [rPostZ, rPost, rSl]; sep_perm
   refine ⟨st9, cW9, t19W, t3W, p5W, t3W, s3816', rxW, ryW, rzW, rtW,
-    hAt9.reframe (by dsimp only [fr8]; rw [hPostEq]; dsimp only [rSl]; ac_rfl),
+    hAt9.reframe (by dsimp only [fr8]; rw [hPostEq]; dsimp only [rSl]; sep_perm),
     hRxM, hRyM, hRzEq, hRtM, fe2625Bnd27_of_tight hRxT, fe2625Bnd27_of_tight hRyT,
     hP5R, hT3R, fe2625Bnd27_of_tight hP5T, fe2625Bnd27_of_tight hT3T⟩
 
@@ -1514,15 +1461,13 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
   let c1 : CurveCal12 := { c0 with s0 := spF + 4056#32, s1 := spF + 4016#32 }
   have hExtSplit : ExtPointRegion (spF + 3976#32) rxW ryW rzW rtW ⋆ rSv ⋆ rOut outInit ⋆ frame =
       rSl 3976#32 10 rxW ⋆ rSl 4016#32 10 ryW ⋆ rZT := by
-    unfold ExtPointRegion; rw [hE4016, hE4056, hE4096]; dsimp only [rZT, rSl]; ac_rfl
+    unfold ExtPointRegion; rw [hE4016, hE4056, hE4096]; dsimp only [rZT, rSl]; sep_perm
   have hAt1' : CurveAt env st0 st1 0x6001_374e#32 spF c1
       ((CryptoRegionV2.word spCal calWords cW1).asSep ⋆
        rSl 624#32 10 s624 ⋆ rSl 880#32 10 s880 ⋆ rSl 1136#32 10 s1136 ⋆
        rSl 2416#32 10 s2416 ⋆ rSl 2456#32 10 s2456 ⋆
        rSl 3976#32 10 rxW ⋆ rSl 4016#32 10 ryW ⋆ rZT) := hAt1.reframe (by
-    dsimp only [rSl, rSv, rOut] at hExtSplit ⊢
-    rw [sep_cmp_p2_in, hExtSplit]
-    simp only [Std.ExtHashMap.sep_assoc]; rfl)
+    unfold ExtPointRegion; rw [hE4016, hE4056, hE4096]; dsimp only [rZT, rSl, rSv, rOut]; sep_perm)
   -- 9. mul(624, 2416, 1136): z_inv = feInv R.Z
   let fr9 := rSl 880#32 10 s880 ⋆ rSl 2456#32 10 s2456 ⋆
     rSl 3976#32 10 rxW ⋆ rSl 4016#32 10 ryW ⋆ rZT
@@ -1588,7 +1533,8 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
       (CryptoRegionV2.word (spF + 912#32) 2 (fun i => s880 (8 + i))).asSep ⋆
       (CryptoRegionV2.word (spF + 1168#32) 2 (fun i => s1136 (8 + i))).asSep ⋆
       rSl 3976#32 10 rxW ⋆ rSl 4016#32 10 ryW ⋆ rZT = rTail2 := by
-    rw [sep_cmp_tail2, ← hExtSplit]; dsimp only [rTail2, rExtA]; ac_rfl
+    dsimp only [rTail2, rExtA, rZT, rSl, rSv, rOut]
+    unfold ExtPointRegion; rw [hE4016, hE4056, hE4096]; sep_perm
   let fr12 := (CryptoRegionV2.byte (spF + 1136#32) 32 xInitB).asSep ⋆
     rSl 2416#32 10 xaW ⋆ rTail2
   have hV880B : (CryptoRegionV2.byte (spF + 880#32) 32 yInitB).Valid :=
@@ -1629,7 +1575,7 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
         exact ⟨by dsimp only; decide, hAt6.2.2.2.1.trans hSp1136'.symm, rfl⟩,
        cryptoMemV2_mk1_matches hV1136B (by
          have h := hAt6.2.2.2.2.2; dsimp only [fr13, fr14, rSl] at h ⊢
-         refine Eq.mp (congrFun ?_ _) h; ac_rfl)⟩ rfl
+         fperm h)⟩ rfl
   have hM14e : m14' = m14 := congrArg Prod.fst hCk14; subst hM14e
   have h7aM := (cryptoMemV2_mk1_unmatch hM7a).2
   obtain ⟨_, hVTbb, hSpTbb, hSpEqbb⟩ := carve_top_stack (by decide : 0 < 4) (calW := cW6)
@@ -1649,7 +1595,7 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
       ((hAg7a .a0).1.trans (congrArg (fun x => x.2.2.2.2.1) hCk14))
       ((hAg7a .ra).1.trans (congrArg (fun x => x.2.2.2.1) hCk14)) (by decide)
       hVTbb.2 (by dsimp only [fr14, frBB] at h7aM ⊢; rw [hSpEqbb, hbb0] at h7aM
-                  refine Eq.mp (congrFun ?_ _) h7aM; ac_rfl)
+                  fperm h7aM)
   let cW7 : Nat → BitVec 32 :=
     fun i => if i < calWords - 4 then cW6 i else leBytesToWord bb1 (i - (calWords - 4))
   have hM7w : st7.mach.data.dmem =⋆
@@ -1661,7 +1607,7 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
     dsimp only [frBB] at hM7
     rw [← glue_top_stack (spCal := spCal) cW6 (leBytesToWord bb1) (by omega)
           (by have := hVC.2; omega)]
-    refine Eq.mp (congrFun ?_ _) hM7; ac_rfl
+    fperm hM7
   have hA0Bit : st7.mach.data.regs.get .a0 = BitVec.ofNat 32 ((xB 0).toNat % 2) := by
     rw [hA07]; apply BitVec.eq_of_toNat_eq
     change ((((xB 0).toBitVec.setWidth 32) &&& 1#32) &&& 0xff#32).toNat = _
@@ -1718,9 +1664,10 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
       hPc8.trans (congrArg pc64 (congrArg (fun x => x.2.1) hCk15)),
       ((hAg8 .sp).1.trans (congrArg (fun x => x.2.2.1) hCk15)).trans hSp880', hCal8, ?_⟩
     have hm := (cryptoMemV2_mk1_unmatch hM8).2
-    rw [wordRegionV2_leBytesToWord_eq_byte pOut32 8 outInit,
-        wordRegionV2_leBytesToWord_eq_byte (spF + 880#32) 8 outB]
-    dsimp only [fr15, fr16, rTail2, rOut] at hm ⊢; refine Eq.mp (congrFun ?_ _) hm; ac_rfl
+    dsimp only [fr15, fr16, rTail2, rOut] at hm ⊢
+    rw [← wordRegionV2_leBytesToWord_eq_byte pOut32 8 outInit,
+        ← wordRegionV2_leBytesToWord_eq_byte (spF + 880#32) 8 outB] at hm
+    fperm hm
   -- 16. memcpy(pOut32, spF + 880, 32)
   have h880_32 := hSl 880 8 (by decide) (by decide) (leBytesToWord outB)
   obtain ⟨st9, cW9, hAt9⟩ := stepMemcpyN_zero (nW := 8)
@@ -1752,8 +1699,8 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp
         exact ⟨by dsimp only; decide, hAt9.2.2.2.1.trans hSp4140.symm, rfl⟩,
        cryptoMemV2_mk1_matches (hSl 4140 13 (by decide) (by decide) svW).1 (by
-         have h := hAt9.2.2.2.2.2; dsimp only [fr16, frEpi, rSv] at h ⊢
-         exact sep_ac (sep_cmp_epi _ _ _ _ _ _ _ _ _) h)⟩ rfl
+         have h := hAt9.2.2.2.2.2; dsimp only [fr16, frEpi, rSv, rTail2] at h ⊢
+         fperm h)⟩ rfl
   have hMEe : mE1 = mEpi := congrArg Prod.fst hCkEpi; subst hMEe
   obtain ⟨stF, hRet, hLRet, hPcF, hRF, hDF⟩ := boot0Step_ret env
     (hPc10.trans (congrArg pc64 (congrArg (fun x => x.2.1) hCkEpi)))
@@ -1780,7 +1727,7 @@ private theorem compress_part2_epilogue (env : MmioEnv 32) (calWords : Nat) (hCa
         show (spF + 880#32) + BitVec.ofNat 32 (4 * 8) = spF + 912#32 by rw [BitVec.add_assoc]; rfl,
         show (spF + 1136#32) + BitVec.ofNat 32 (4 * 8) = spF + 1168#32 by
           rw [BitVec.add_assoc]; rfl]
-    refine Eq.mp (congrFun ?_ _) hm; ac_rfl
+    fperm hm
   · unfold edPointEncode; dsimp only
     exact compress_bytes_eq_edPointEncode yB xB (feMul R.Y (feInv R.Z)) (feMul R.X (feInv R.Z))
       (hYBVal.trans hYaEq) (feMul_lt R.Y (feInv R.Z)) (hXBVal.trans hXaEq)
@@ -1862,7 +1809,7 @@ theorem bao1xBoot0_verify_raw_compress_epilogue_correct (env : MmioEnv 32)
        (CryptoRegionV2.word (spF + 3816#32) 20 s3816).asSep ⋆
        ExtPointRegion (spF + 3976#32) exW eyW ezW etW ⋆ fr1) :=
     ⟨⟨0, .refl (cfg := bao1xCfg) st⟩, rfl, hPc, hSp, rfl,
-      by dsimp only [fr1]; exact sep_ac (sep_cmp_outer _ _ _ _ _ _ _ _ _ _ _ _) hMem⟩
+      by dsimp only at hMem; dsimp only [spF, fr1]; fperm hMem⟩
   obtain ⟨st1, cW1, s880a, s1136a, s2416a, s2456a, s3816', rxW, ryW, rzW, rtW,
           hAt1, hRxM, hRyM, _, _, hBRx, hBRy, hP5R, hT3R, hBP5, hBT3⟩ :=
     compress_part1 env calWords hCal st fr1 spCal c0 hS3 hS4
@@ -1877,10 +1824,10 @@ theorem bao1xBoot0_verify_raw_compress_epilogue_correct (env : MmioEnv 32)
       ⟨hVC.1, hVC.2⟩ hCalNW hSpFAl hSpFNW hOutAl hOutNW hRaAl
       (hRxM.trans (feMul_mod_p _ _).symm) (hRyM.trans (feMul_mod_p _ _).symm)
       hBRx hBRy hP5R hT3R hBP5 hBT3
-      (hAt1.reframe (by dsimp only [fr1, fr2]; exact sep_cmp_mid _ _ _ _ _ _ _ _ _ _ _ _))
+      (hAt1.reframe (by dsimp only [spF, fr1, fr2]; sep_perm))
   exact ⟨k, stF, cW', s624', s880', s1136', s2416', s2456', s3816', rxW, ryW, rzW, rtW, outB,
     hBF, hLF, hPcF, hSpF, hCalF,
-    sep_ac (by dsimp only [fr2]; exact sep_cmp_out _ _ _ _ _ _ _ _ _ _ _ _) hMemF,
+    by dsimp only [spF, fr2] at hMemF ⊢; fperm hMemF,
     hEnc, projAsExt_equiv Q⟩
 
 end

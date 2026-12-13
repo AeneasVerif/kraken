@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1MemProof
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier-4A: Hardware `COMBOHASH` SHA-256 & SHA-512 Driver Machine-Code Verification
@@ -145,7 +147,7 @@ public section
 /-! ## 2. `CryptoSymV2` Layout-Preserving Engine, MMIO Stepper, & Poll Loop -/
 
 theorem chSep {P Q : Mem 32 → Prop} {m : Mem 32} (h : P m)
-    (hEq : P = Q := by ac_rfl) : Q m := hEq ▸ h
+    (hEq : P = Q := by sep_perm) : Q m := hEq ▸ h
 
 theorem sram_top_lt_pow32_ch : SRAM_TOP.toNat < 2 ^ 32 := by decide
 
@@ -175,31 +177,6 @@ theorem bv32_ult_add (a : BitVec 32) (x y : Nat) (hx : a.toNat + x < 2 ^ 32)
       bv32_add_toNat_noWrap _ _ (by rw [bv32_ofNat_toNat_lt _ (by omega)]; omega),
       bv32_ofNat_toNat_lt _ (by omega), bv32_ofNat_toNat_lt _ (by omega)]
   by_cases h : x < y <;> simp [h, show (a.toNat + x < a.toNat + y) ↔ x < y by omega]
-
-private theorem bv32_and3_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) : x &&& 3#32 = 0#32 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, show (3#32 : BitVec 32).toNat = 2 ^ 2 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]; exact h
-
-private theorem bv32_neg_and3_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
-    (0#32 - x) &&& 3#32 = 0#32 := by
-  apply bv32_and3_mod4; rw [BitVec.toNat_sub, BitVec.toNat_zero]; have := x.isLt; omega
-
-private theorem bv32_and_neg4_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
-    x &&& (-4 : Int64).toBitVec.setWidth 32 = x := by
-  rw [show ((-4 : Int64).toBitVec.setWidth 32 : BitVec 32) = ~~~3#32 by decide]
-  have h0 := bv32_and3_mod4 x h
-  have hSp : (x &&& ~~~3#32) ||| (x &&& 3#32) = x := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi,
-      decide_true, Bool.true_and]
-    cases x.getLsbD i <;> cases (3#32 : BitVec 32).getLsbD i <;> rfl
-  rw [h0, BitVec.or_zero] at hSp; exact hSp
-
-private theorem isAligned_w32_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
-    isAligned .W32 a = true := by
-  unfold isAligned; apply beq_iff_eq.mpr; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.extractLsb'_toNat]; simp [h]
 
 theorem hasOrderedMmio_rev_self :
     ∀ evs : List (MmioEvent 32), HasOrderedMmio evs.reverse evs
@@ -419,7 +396,7 @@ private theorem mmioByteStep_execDecoded_eq {img : ByteArray} {env : MmioEnv 32}
 @[expose] def opNoStoreB : Operation → Bool | .SW _ _ | .SB _ _ => false | _ => true
 @[expose] def trNoStoreB (tr : List (BitVec 32 × Nat × Operation)) : Bool :=
   tr.all fun (_, _, op) => opNoStoreB op
-abbrev opHasNoStore : Operation → Bool := opNoStoreB
+private abbrev opHasNoStore : Operation → Bool := opNoStoreB
 abbrev trHasNoStore : List (BitVec 32 × Nat × Operation) → Bool := trNoStoreB
 
 theorem cryptoSymTraceV2W_sound (env : MmioEnv 32) (wmask : Nat → Bool) :
@@ -761,10 +738,10 @@ private theorem mmioStepExec_sw (pc : BitVec 32) (sz : Nat) (rs2 : Reg) (imm : I
     mmioStepExec (.sw pc sz rs2 imm addr :: rest) rf log =
       mmioStepExec rest rf (.write addr (rf.get rs2) 32 :: log) := rfl
 
-private theorem mmioStepCheck_nil (baseReg : Reg) (pc0 pc1 : BitVec 32) :
+theorem mmioStepCheck_nil (baseReg : Reg) (pc0 pc1 : BitVec 32) :
     mmioStepCheck baseReg pc0 pc1 [] = (pc0 == pc1) := rfl
 
-private theorem mmioStepCheck_alu (baseReg : Reg) (pc0 pc1 pc : BitVec 32) (sz : Nat)
+theorem mmioStepCheck_alu (baseReg : Reg) (pc0 pc1 pc : BitVec 32) (sz : Nat)
     (op : Operation) (rest : List MmioStepSpec) :
     mmioStepCheck baseReg pc0 pc1 (.alu pc sz op :: rest) =
       ((pc0 == pc) && (mmioAluRd op).isSome && decide (mmioAluRd op ≠ some baseReg) &&
@@ -1312,8 +1289,8 @@ private theorem bao1xBoot0_memcpy_gen (env : MmioEnv 32) (st : MmioState 32)
       rf2.X14 ((0#32 - rf2.X10) &&& 3#32) rf2.X17 (rf2.X10 + ((0#32 - rf2.X10) &&& 3#32))
       rf2.X8 rf2.X1 rf2.X2 (rfCalleeRegs rf2) rfl
   obtain ⟨s4, hS4, hL4, hP4, hR4, hD4⟩ := boot0Step_bgeu env hP3 hB.2.1 (by decide)
-  rw [h2A0] at h3A0; rw [h2A0, bv32_neg_and3_mod4 dst hDstAl] at h3A6
-  rw [h2A0, bv32_neg_and3_mod4 dst hDstAl, BitVec.add_zero] at h3T6
+  rw [h2A0] at h3A0; rw [h2A0, bv32_neg_and3_of_mod4 dst hDstAl] at h3A6
+  rw [h2A0, bv32_neg_and3_of_mod4 dst hDstAl, BitVec.add_zero] at h3T6
   rw [show (s3.mach.data.regs.get .a0).ult (s3.mach.data.regs.get .t6) = false by
     rw [h3A0, h3T6]; simp [BitVec.ult]] at hP4
   simp only [Bool.not_false, ↓reduceIte] at hP4
@@ -1336,12 +1313,12 @@ private theorem bao1xBoot0_memcpy_gen (env : MmioEnv 32) (st : MmioState 32)
         rf4.X11 + rf4.X16 } rfl
   obtain ⟨s6, hS6, hP6, hR6, hD6, hL6⟩ :=
     boot0Step_br_ex (env := env) .bne hP5 hB.2.2.1 (fun _ => by decide)
-  rw [h4A1, h4A6, BitVec.add_zero, bv32_and3_mod4 src hSrcAl] at h5A2
+  rw [h4A1, h4A6, BitVec.add_zero, bv32_and3_of_mod4 src hSrcAl] at h5A2
   rw [show BrKind.bne.eval (s5.mach.data.regs.get .a2) (s5.mach.data.regs.get .x0) = false by
     rw [h5A2, regFile_get_x0]; rfl] at hP6
   simp only [Bool.false_eq_true, ↓reduceIte] at hP6
   rw [h4T6, h4A2, h4A6, BitVec.sub_zero,
-      bv32_and_neg4_mod4 _ (by rw [bv32_ofNat_toNat_lt _ hN4Lt]; omega)] at h5A3
+      bv32_and_neg4_of_mod4 _ (by rw [bv32_ofNat_toNat_lt _ hN4Lt]; omega)] at h5A3
   rw [h4T6] at h5T6; rw [h4A1, h4A6, BitVec.add_zero] at h5S0
   rw [h4A2, h4A6, BitVec.sub_zero] at h5A7
   obtain ⟨s7, hS7, hL7, hP7, hR7, hD7⟩ := boot0Step_bgeu env hP6 hB.2.2.2.1 (by decide)
@@ -1448,7 +1425,7 @@ private theorem bao1xBoot0_memcpy_gen (env : MmioEnv 32) (st : MmioState 32)
   obtain ⟨e2, hSe1, hLe2, hPe2, hRe2, hDe2⟩ := boot0Step_bltu env hPe1 hB.2.2.2.2.2.2.1 (by decide)
   rw [show (e1.mach.data.regs.get .a3).ult (e1.mach.data.regs.get .a4) = false by
     rw [he1A3, he1A4, show rfL.X17 = BitVec.ofNat 32 (4 * nWords) from hLA7,
-        bv32_and3_mod4 _ (by rw [bv32_ofNat_toNat_lt _ hN4Lt]; omega), BitVec.add_zero]
+        bv32_and3_of_mod4 _ (by rw [bv32_ofNat_toNat_lt _ hN4Lt]; omega), BitVec.add_zero]
     simp [BitVec.ult]] at hPe2
   simp only [Bool.false_eq_true, ↓reduceIte] at hPe2
   obtain ⟨hLyL, _, hSpMemL⟩ := hInvSp sL.mach.data.dmem sL.mmioLog hMemL
@@ -1519,7 +1496,8 @@ theorem bao1xBoot0_memcpy_m2_to_m0_correct (env : MmioEnv 32)
         ((CryptoRegionV2.word spBase 4 sw1).asSep ⋆ frame)) hM⟩)
       (fun _ _ ⟨hL, hM, _⟩ => ⟨hL, _, hM⟩)
       (fun i s hi ⟨hL, hM, hLog⟩ hPcs hT6 hA5 => by
-        have hAlI : isAligned .W32 (dst + BitVec.ofNat 32 (4 * i)) = true := isAligned_w32_mod4 (by
+        have hAlI : isAligned .W32 (dst + BitVec.ofNat 32 (4 * i)) = true :=
+          isAligned_w32_of_mod4 (by
           rw [bv32_add_toNat_noWrap _ _ (by rw [bv32_ofNat_toNat_lt _ (by omega)]; omega),
               bv32_ofNat_toNat_lt _ (by omega)]; omega)
         have hSw := chMmioSw (env := env) (addr := dst + BitVec.ofNat 32 (4 * i)) hL hPcs

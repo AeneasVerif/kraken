@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressHelpers
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `VerifyingKey::verify_raw` Segments B & C: Wide Scalar Reduction, Negate `A`, NAF-5, & Tables
@@ -269,10 +271,10 @@ private theorem chk_bc_br :
 
 /-! ## 3. Generic Stack-Peel & Framed `CurveAt` Call Combinators -/
 
-theorem sep_eq_vr {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
+private theorem sep_eq_vr {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
     m =⋆ Q := h ▸ hm
 
-theorem cal12_of_list12 {rf1 rf2 : RegFile 32}
+private theorem cal12_of_list12 {rf1 rf2 : RegFile 32}
     (h : ∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
       rf1.get r = rf2.get r) :
     cal12OfRf rf1 = cal12OfRf rf2 := by
@@ -281,7 +283,7 @@ theorem cal12_of_list12 {rf1 rf2 : RegFile 32}
     (h .s4 (by simp)) (h .s5 (by simp)) (h .s6 (by simp)) (h .s7 (by simp))
     (h .s8 (by simp)) (h .s9 (by simp)) (h .s10 (by simp)) (h .s11 (by simp))
 
-theorem cal12_of_rvCallee {rf1 rf2 : RegFile 32}
+private theorem cal12_of_rvCallee {rf1 rf2 : RegFile 32}
     (h : ∀ r ∈ rvCalleeSaved, rf1.get r = rf2.get r) :
     cal12OfRf rf1 = cal12OfRf rf2 :=
   cal12_of_list12 (fun r hr => h r (by
@@ -289,7 +291,7 @@ theorem cal12_of_rvCallee {rf1 rf2 : RegFile 32}
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       simp [rvCalleeSaved]))
 
-theorem cal12_of_curveCallee {rf1 rf2 : RegFile 32}
+private theorem cal12_of_curveCallee {rf1 rf2 : RegFile 32}
     (h : ∀ r ∈ curveCalleeRegs, rf1.get r = rf2.get r) :
     cal12OfRf rf1 = cal12OfRf rf2 :=
   cal12_of_list12 (fun r hr => h r (by
@@ -308,7 +310,7 @@ theorem vr_slot_valid {spF : BitVec 32}
         Nat.mod_eq_of_lt (by omega)]
   exact ⟨⟨by rw [hAdd]; omega, by rw [hAdd]; omega⟩, by rw [hAdd]; omega, by rw [hAdd]; omega⟩
 
-theorem vr_cal_peel {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
+private theorem vr_cal_peel {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
     (calW : Nat → BitVec 32)
     (hVCal : (CryptoRegionV2.word spCal calWords calW).Valid)
     (hCalNW : spCal.toNat + 4 * calWords < 2 ^ 32) :
@@ -332,7 +334,7 @@ theorem vr_cal_peel {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
   exact ⟨hSp2, hSp, ⟨by rw [hAdd]; have := hVCal.1; omega, by rw [hAdd]; omega⟩,
     by rw [hAdd]; have := hVCal.1; omega, by rw [hAdd]; omega⟩
 
-theorem vr_cal_glue {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
+private theorem vr_cal_glue {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
     (hCalLt : 4 * calWords < 2 ^ 32) (calW topW : Nat → BitVec 32) :
     ∃ calW' : Nat → BitVec 32,
       (CryptoRegionV2.word spCal (calWords - k) calW).asSep ⋆
@@ -349,7 +351,7 @@ theorem vr_cal_glue {spCal : BitVec 32} {calWords k : Nat} (hk : k ≤ calWords)
       wordRegionV2_congr _ k (fun i => calW' (calWords - k + i)) topW (fun i _ => by
         dsimp only [calW']; simp [show ¬(calWords - k + i < calWords - k) by omega])]
 
-theorem vr_memset {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem vr_memset {env : MmioEnv 32} {st0 s : MmioState 32}
     {spF pc0 retPc dst : BitVec 32} {nW : Nat} {c0 c1 : CurveCal12}
     {dInit : Nat → BitVec 32} {M0 : Mem 32 → Prop} (fr : Mem 32 → Prop)
     (tr : VrTrace) (hChk : boot0CheckTrace tr)
@@ -409,7 +411,7 @@ theorem vr_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pDst ⋆ pSrc ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pDst ⋆ pSrc ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm
+    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
   obtain ⟨k2, s2, topW', hB2, hL2, hP2, _, hSp2, hCal2, hM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env s1 frIn spTop dst src retPc nW
       (fun i => calW (calWords - 4 + i)) dInit sW hAt1.2.2.1
@@ -427,7 +429,7 @@ theorem vr_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
   let pDst' := (CryptoRegionV2.word dst nW sW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pDst' ⋆ pSrc ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pDst' ⋆ pSrc ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hM2
+  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
 
 private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
     {st0 s : MmioState 32} {spCal pOut pA pB pc0 retPc : BitVec 32} {calWords : Nat}
@@ -471,7 +473,7 @@ private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pOutR ⋆ pAR ⋆ pBR ⋆ pL ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pOutR ⋆ pAR ⋆ pBR ⋆ pL ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm
+    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hOB, hOLt, hOC⟩ :=
     vc.montMul s1 frIn spTop pOut pA pB (fun i => calW (calWords - 144 + i)) outInit aW bW retPc
       hAt1.2.2.1 (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -488,7 +490,7 @@ private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env
   let pOut' := (CryptoRegionV2.word pOut 9 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pOut' ⋆ pAR ⋆ pBR ⋆ pL ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pOut' ⋆ pAR ⋆ pBR ⋆ pL ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hM2
+  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
 
 private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
     {st0 s : MmioState 32} {spCal pOut pIn pc0 retPc : BitVec 32} {calWords : Nat}
@@ -529,7 +531,7 @@ private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pO ⋆ pI ⋆ pL ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pI ⋆ pL ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm
+    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hOB, hOSub⟩ :=
     vc.subL s1 frIn spTop pOut pIn retPc (fun i => calW (calWords - 24 + i)) outInit inW
       hAt1.2.2.1 (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -547,7 +549,7 @@ private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   let pO' := (CryptoRegionV2.word pOut 9 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pO' ⋆ pI ⋆ pL ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pO' ⋆ pI ⋆ pL ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hM2
+  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
 
 private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pOut pIn pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -585,7 +587,7 @@ private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pI ⋆ fr at hm
     change s1.mach.data.dmem =⋆ pTop ⋆ pO ⋆ pI ⋆ frIn
-    exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm
+    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
   obtain ⟨s2, topW', outB, hB2, hL2, hP2, hSp2, hCal2, hM2, hVal⟩ :=
     bao1xBoot0_scalar29_to_bytes_correct env s1 frIn spTop pOut pIn
       (fun i => calW (calWords - 8 + i)) outInit inW retPc hAt1.2.2.1
@@ -604,7 +606,7 @@ private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
   let pO' := (CryptoRegionV2.byte pOut 32 outB).asSep
   have hm2 : s2.mach.data.dmem =⋆ pTop' ⋆ pO' ⋆ pI ⋆ frIn := hM2.2.2.2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pO' ⋆ pI ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm2
+  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm2
 
 theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pA pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -636,7 +638,7 @@ theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pA0 ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pA0 ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hm
+    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hMod, hTight⟩ :=
     fe2625_neg_v2 env s1 frIn spTop pA retPc (fun i => calW (calWords - 40 + i)) aW hAt1.2.2.1
       (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -652,7 +654,7 @@ theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
   let pA' := (CryptoRegionV2.word pA 10 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pA' ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pA' ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; ac_rfl) hM2
+  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
 
 theorem vr_naf5 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pOut pSc pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -692,7 +694,7 @@ theorem vr_naf5 {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM1 : s1.mach.data.dmem =⋆ pLo ⋆ pTop ⋆ pO ⋆ pS ⋆ fr := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pS ⋆ fr at hm
-    exact sep_eq_vr (by ac_rfl) hm
+    fperm hm
   obtain ⟨k2, s2, loW', topW', nafOut, hB2, hL2, hP2, hSp2, hCal2, hM2, hDig, hSum⟩ :=
     bao1xBoot0_scalar_naf5_correct env calLo (by omega) s1 fr spCal pOut pSc calW
       (fun i => calW (calLo + i)) outInit sB retPc hAt1.2.2.1
@@ -711,7 +713,7 @@ theorem vr_naf5 {env : MmioEnv 32} {st0 s : MmioState 32}
   let pO' := (CryptoRegionV2.byte pOut 256 nafOut).asSep
   change s2.mach.data.dmem =⋆ pLo' ⋆ pTop' ⋆ pO' ⋆ pS ⋆ fr at hM2
   change s2.mach.data.dmem =⋆ (pLo' ⋆ pTop') ⋆ pO' ⋆ pS ⋆ fr
-  exact sep_eq_vr (by ac_rfl) hM2
+  fperm hM2
 
 theorem vr_nafTable {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
     {st0 s : MmioState 32} {spCal pOut pP pc0 retPc : BitVec 32} {calWords : Nat}
@@ -756,7 +758,7 @@ theorem vr_nafTable {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   have hM1 : s1.mach.data.dmem =⋆ pLo ⋆ pTop ⋆ pO ⋆ pE ⋆ pD2 ⋆ fr := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pE ⋆ pD2 ⋆ fr at hm
-    exact sep_eq_vr (by ac_rfl) hm
+    fperm hm
   obtain ⟨k2, s2, loW', topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hTbl⟩ :=
     bao1xBoot0_naf_table5_from_correct env vc.cb vc.asExt calLo
       ⟨by omega, by omega, by omega, by omega⟩ s1 fr spCal pOut pP calW
@@ -776,59 +778,10 @@ theorem vr_nafTable {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   let pO' := (CryptoRegionV2.word pOut 320 outW).asSep
   change s2.mach.data.dmem =⋆ pLo' ⋆ pTop' ⋆ pO' ⋆ pE ⋆ pD2 ⋆ fr at hM2
   change s2.mach.data.dmem =⋆ (pLo' ⋆ pTop') ⋆ pO' ⋆ pE ⋆ pD2 ⋆ fr
-  exact sep_eq_vr (by ac_rfl) hM2
+  fperm hM2
 
 
 /-! ## 4. Segment B1 (`0x6001_311a..0x6001_32de`): 64-Byte Unpack → `(lo, hi)` `Scalar29` -/
-
-private theorem nat_or_add_shift_vr {a b s : Nat} (ha : a < 2 ^ s) :
-    (b * 2 ^ s ||| a) = a + b * 2 ^ s := by
-  have hAnd : (b * 2 ^ s) &&& a = 0 := by
-    apply Nat.eq_of_testBit_eq; intro i
-    rw [Nat.testBit_and, Nat.zero_testBit]
-    by_cases hi : i < s
-    · rw [Nat.mul_comm, Nat.testBit_two_pow_mul]; simp [show ¬(s ≤ i) by omega]
-    · have ha0 : a.testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [ha0]
-  have hOr : ∀ x y : Nat, x &&& y = 0 → (x ||| y) = x + y := by
-    intro x
-    induction x using Nat.strongRecOn with
-    | ind x ih =>
-      intro y h0
-      by_cases hx : x = 0
-      · subst hx; simp
-      · have hMod : x % 2 = 0 ∨ y % 2 = 0 := by
-          have hb := congrArg (fun n => n.testBit 0) h0
-          rw [Nat.testBit_and, Nat.zero_testBit] at hb; simp only [Nat.testBit_zero] at hb
-          rcases Nat.mod_two_eq_zero_or_one x with hx2 | hx2
-          · exact Or.inl hx2
-          · rcases Nat.mod_two_eq_zero_or_one y with hy2 | hy2
-            · exact Or.inr hy2
-            · simp [hx2, hy2] at hb
-        have hDiv2 : ∀ (n i : Nat), (n / 2).testBit i = n.testBit (i + 1) := fun n i => by
-          rw [show n / 2 = n / 2 ^ 1 from rfl, ← Nat.shiftRight_eq_div_pow,
-              Nat.testBit_shiftRight, Nat.add_comm]
-        have hDiv : (x / 2) &&& (y / 2) = 0 := by
-          apply Nat.eq_of_testBit_eq; intro i
-          have hb := congrArg (fun n => n.testBit (i + 1)) h0
-          rw [Nat.testBit_and, Nat.zero_testBit] at hb ⊢
-          rw [hDiv2 x i, hDiv2 y i]; exact hb
-        have hRec := ih (x / 2) (Nat.div_lt_self (Nat.pos_of_ne_zero hx) (by decide)) (y / 2) hDiv
-        have hOrDiv : (x ||| y) / 2 = (x / 2) ||| (y / 2) := by
-          apply Nat.eq_of_testBit_eq; intro i
-          rw [hDiv2 (x ||| y) i, Nat.testBit_or, Nat.testBit_or, hDiv2 x i, hDiv2 y i]
-        have hOrMod : (x ||| y) % 2 = x % 2 + y % 2 := by
-          have hb : (x ||| y).testBit 0 = (x.testBit 0 || y.testBit 0) := Nat.testBit_or x y 0
-          simp only [Nat.testBit_zero] at hb
-          rcases Nat.mod_two_eq_zero_or_one (x ||| y) with hxy | hxy <;>
-            rcases Nat.mod_two_eq_zero_or_one x with hx2 | hx2 <;>
-            rcases Nat.mod_two_eq_zero_or_one y with hy2 | hy2 <;> simp_all
-        have hS1 := Nat.div_add_mod (x ||| y) 2
-        have hS2 := Nat.div_add_mod x 2
-        have hS3 := Nat.div_add_mod y 2
-        omega
-  rw [hOr _ _ hAnd, Nat.add_comm]
 
 private theorem bv32_leBytesToWord_or (b : Nat → UInt8) (j : Nat) :
     (((0#32 ||| ((b (4 * j)).toBitVec.zeroExtend 32 <<< (0#32 : BitVec 32).toNat)) |||
@@ -856,11 +809,11 @@ private theorem bv32_leBytesToWord_or (b : Nat → UInt8) (j : Nat) :
       BitVec.zero_or, BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or,
       hsh _ 0 (by decide), hsh _ 8 (by decide), hsh _ 16 (by decide), hsh _ 24 (by decide)]
   rw [Nat.or_comm _ ((b (4 * j + 1)).toNat * 2 ^ 8),
-      nat_or_add_shift_vr (s := 8) (by omega),
+      nat_or_add_shift (s := 8) (by omega),
       Nat.or_comm _ ((b (4 * j + 2)).toNat * 2 ^ 16),
-      nat_or_add_shift_vr (s := 16) (by omega),
+      nat_or_add_shift (s := 16) (by omega),
       Nat.or_comm _ ((b (4 * j + 3)).toNat * 2 ^ 24),
-      nat_or_add_shift_vr (s := 24) (by omega)]
+      nat_or_add_shift (s := 24) (by omega)]
   omega
 
 /-- Single inner iteration (`0x6001_3144..0x6001_3152` + `BNE`) of the 16×4 unpack loop. -/
@@ -1348,7 +1301,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let fr1 := pLo0 ⋆ pHi0 ⋆ fr
   have hM0 : m0.Matches fr1 s.mach.data.dmem :=
     cryptoMemV2_mk1_matches hV1136 (sep_eq_vr (by
-      change pW16 ⋆ pLo0 ⋆ pHi0 ⋆ fr = pW16 ⋆ fr1; dsimp only [fr1]; ac_rfl) hAt.2.2.2.2.2)
+      change pW16 ⋆ pLo0 ⋆ pHi0 ⋆ fr = pW16 ⋆ fr1; dsimp only [fr1]; sep_perm) hAt.2.2.2.2.2)
   let ck1 : Unp1Ckpt :=
     { pc := 0x6001324c#32, sp := (spF + 1136#32) + (-1136#32), s2 := c0.s2,
       s3 := 0x20000000#32 + (-1#32), s7 := spF + 2416#32,
@@ -1375,7 +1328,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let fr2 := pW16 ⋆ fr
   have hM1b : m1.Matches fr2 s1.mach.data.dmem :=
     cryptoMemV2_mk2_matches hV464 hV3816
-      (sep_eq_vr (by dsimp only [fr1, fr2]; ac_rfl) hSep1)
+      (sep_eq_vr (by dsimp only [fr1, fr2]; sep_perm) hSep1)
   let rf1 := s1.mach.data.regs
   let r1 : CryptoRegsV2 :=
     ⟨⟨⟨.val 0#32, .val rf1.X1, .ptr 0 (spF + 464#32) (-464#32), .val rf1.X3⟩,
@@ -1486,7 +1439,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let pHiW := (CryptoRegionV2.word (spF + 3816#32) 9 (scalarWideHiLimbs w)).asSep
   change s2.mach.data.dmem =⋆ pLoW ⋆ pHiW ⋆ fr2 at hSep2
   change s2.mach.data.dmem =⋆ pW16 ⋆ pLoW ⋆ pHiW ⋆ fr
-  exact sep_eq_vr (by dsimp only [fr2]; ac_rfl) hSep2
+  exact sep_eq_vr (by dsimp only [fr2]; sep_perm) hSep2
 
 
 /-! ## 5. Segment B2 (`0x6001_32de..0x6001_3398`): Montgomery Mul, Carry-Add, `sub_l`, `to_bytes` -/
@@ -1763,13 +1716,13 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
     fr1 tr_b_ms64 hT1.1 (by decide) h1136.2.1 h1136.2.2 (by decide) hAt (by
       change pCal0 ⋆ p432i ⋆ p464i ⋆ p880i ⋆ p1136i ⋆ p3696i ⋆ p3816i ⋆ pH ⋆
         pRoR ⋆ pRoRR ⋆ pRoL ⋆ fr = p1136i ⋆ fr1
-      dsimp only [fr1, bRo]; ac_rfl) rfl
+      dsimp only [fr1, bRo]; sep_perm) rfl
   -- 2. 16×4 byte-to-u32 unpack loop (`0x60013130..0x60013160`)
   let p1136z := (CryptoRegionV2.word (spF + 1136#32) 16 (fun _ => 0#32)).asSep
   let fr2 := pCal0 ⋆ p432i ⋆ p464i ⋆ p880i ⋆ p3696i ⋆ p3816i ⋆ bRo
   obtain ⟨s2, c2, hAt2, hC2S2, hC2S7⟩ :=
     vr_unpack_bytes64_loop (c0 := { c0 with s3 := spF + 1136#32 }) fr2 hSpFAl hSpFNW hS1 rfl
-      (hAt1.reframe (by change p1136z ⋆ fr1 = p1136z ⋆ pH ⋆ fr2; dsimp only [fr1, fr2]; ac_rfl))
+      (hAt1.reframe (by change p1136z ⋆ fr1 = p1136z ⋆ pH ⋆ fr2; dsimp only [fr1, fr2]; sep_perm))
   -- 3. 100-insn 16-word → `(lo, hi)` `Scalar29` unpack (`0x60013160..0x600132de`)
   let w := leBytesToWord hB
   let loW := scalarWideLoLimbs w
@@ -1780,7 +1733,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
     vr_unpack_wide_16w fr3 hSpFAl hSpFNW (hC2S7.trans hS7)
       (hAt2.reframe (by
         change p1136w ⋆ pH ⋆ fr2 = p1136w ⋆ p464i ⋆ p3816i ⋆ fr3
-        dsimp only [fr2, fr3]; ac_rfl))
+        dsimp only [fr2, fr3]; sep_perm))
   have hBndWide := scalarWide_bnds w
   have hLoLt261 : scalar29Val (fun i => loW i.val) < 2 ^ 261 :=
     scalar29Val_lt_pow261 _ (fun i => hBndWide.1 i.val i.isLt)
@@ -1812,7 +1765,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       (by decide) hAt3 (by
         have hR := rodata_scalarR_eq_word
         change p1136w ⋆ pLo ⋆ pHi ⋆ fr3 = pCal0 ⋆ p880i ⋆ pLo ⋆ pRWord ⋆ pRoL ⋆ fr4
-        dsimp only [fr3, bRo, fr4, pRoR, pRWord]; rw [hR]; ac_rfl) rfl
+        dsimp only [fr3, bRo, fr4, pRoR, pRWord]; rw [hR]; sep_perm) rfl
   have hLoMEq : scalar29Val (fun i => loMW i.val) = scalar29Val (fun i => loW i.val) % edL :=
     scalar29_mont_lo_eq hLoMLt (by rw [← rodata_scalarR_val]; exact hLoMC)
   -- 5. `memcpy(sp+464, sp+880, 36)` (`loMW → sp+464`)
@@ -1824,7 +1777,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       fr5 tr_b_cp1 hT2.2.1 (by omega) ⟨hVCal.1, hVCal.2⟩ hCalNW (by decide)
       h464.2.1 h464.2.2 h880.2.1 h880.2.2 (by decide) hAt4
       (by change pCal4 ⋆ pLoM880 ⋆ pLo ⋆ pRWord ⋆ pRoL ⋆ fr4 = pCal4 ⋆ pLo ⋆ pLoM880 ⋆ fr5
-          dsimp only [fr5]; ac_rfl) rfl
+          dsimp only [fr5]; sep_perm) rfl
   -- 6. `montMul(sp+880, sp+3816, RODATA_RR)` (`s0 := spF + 880`, `s1 := spF + 3816`)
   let pCal5 := (CryptoRegionV2.word spCal calWords calW5).asSep
   let pLoM464 := (CryptoRegionV2.word (spF + 464#32) 9 loMW).asSep
@@ -1844,7 +1797,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       hBndWide.2 rodata_scalarRR_bnd hProdRR (by decide) hAt5
       (by have hRR := rodata_scalarRR_eq_word
           change pCal5 ⋆ pLoM464 ⋆ pLoM880 ⋆ fr5 = pCal5 ⋆ pLoM880 ⋆ pHi ⋆ pRRWord ⋆ pRoL ⋆ fr6
-          dsimp only [fr5, fr4, fr6, pRoRR, pRRWord]; rw [hRR]; ac_rfl)
+          dsimp only [fr5, fr4, fr6, pRoRR, pRRWord]; rw [hRR]; sep_perm)
       (by dsimp only [c6]; rw [h3816Eq]; rfl)
   have hHiMEq : scalar29Val (fun i => hiMW i.val) =
       (scalar29Val (fun i => hiW i.val) * 2 ^ 261) % edL :=
@@ -1858,7 +1811,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       fr7 tr_b_cp2 hT2.2.2.2.1 (by omega) ⟨hVCal.1, hVCal.2⟩ hCalNW (by decide)
       h3816.2.1 h3816.2.2 h880.2.1 h880.2.2 (by decide) hAt6
       (by change pCal6 ⋆ pHiM880 ⋆ pHi ⋆ pRRWord ⋆ pRoL ⋆ fr6 = pCal6 ⋆ pHi ⋆ pHiM880 ⋆ fr7
-          dsimp only [fr7]; ac_rfl)
+          dsimp only [fr7]; sep_perm)
       (by rw [h3816Eq]; rfl)
   -- 8. `memset(sp+880, 0, 36)`
   let pCal7 := (CryptoRegionV2.word spCal calWords calW7).asSep
@@ -1867,7 +1820,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
   obtain ⟨s8, hAt8⟩ :=
     vr_memset (retPc := 0x60013350#32) (c1 := c6)
       fr8 tr_b_ms36 hT2.2.2.2.2.1 (by decide) h880.2.1 h880.2.2 (by decide) hAt7
-      (by change pCal7 ⋆ pHiM3816 ⋆ pHiM880 ⋆ fr7 = pHiM880 ⋆ fr8; dsimp only [fr8]; ac_rfl) rfl
+      (by change pCal7 ⋆ pHiM3816 ⋆ pHiM880 ⋆ fr7 = pHiM880 ⋆ fr8; dsimp only [fr8]; sep_perm) rfl
   -- 9. 9-limb carry-add loop (`0x60013350..0x60013370`)
   let pZero880 := (CryptoRegionV2.word (spF + 880#32) 9 (fun _ => 0#32)).asSep
   let fr9 := pCal7 ⋆ pRRWord ⋆ pRoL ⋆ p1136w ⋆ p432i ⋆ p3696i ⋆ pH ⋆ pRWord ⋆ fr
@@ -1875,7 +1828,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
     vr_carry_add_loop (c0 := c6) fr9 hSpFAl hSpFNW rfl rfl hC3S3 rfl
       (hAt8.reframe (by
         change pZero880 ⋆ fr8 = pZero880 ⋆ pLoM464 ⋆ pHiM3816 ⋆ fr9
-        dsimp only [fr8, fr7, fr6, fr9]; ac_rfl))
+        dsimp only [fr8, fr7, fr6, fr9]; sep_perm))
   have hSumLt261 : scalar29Val (fun i => loMW i.val) + scalar29Val (fun i => hiMW i.val) <
       2 ^ 261 := Nat.lt_trans (by omega : _ < 2 * edL) edL_double_lt_pow261
   obtain ⟨hAddBnd, hAddVal⟩ := scalar29_carryAdd_sound loMW hiMW hLoMB hHiMB hSumLt261
@@ -1888,7 +1841,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       fr10 tr_b_subl hT2.2.2.2.2.2.2.2.1 (by omega) ⟨hVCal.1, hVCal.2⟩ hCalNW
       h3696.1 h3696.2.2 ⟨h880.2.1, Nat.le_of_lt h880.2.2⟩ hAddBnd (by decide) hAt9
       (by change pSum ⋆ pLoM464 ⋆ pHiM3816 ⋆ fr9 = pCal7 ⋆ p3696i ⋆ pSum ⋆ pRoL ⋆ fr10
-          dsimp only [fr9, fr10]; ac_rfl)
+          dsimp only [fr9, fr10]; sep_perm)
       (by rw [h3696Eq]; rfl)
   rw [hAddVal] at hRedSub
   obtain ⟨hRedMod, hRedLt⟩ := scalar29_fromBytesWide_sound hLoMLt hHiMLt hLoMEq hHiMEq hRedSub
@@ -1903,7 +1856,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
       h432NW ⟨h3696.2.1, Nat.le_of_lt h3696.2.2⟩
       (fun i hi => hRedBnd i (by omega)) hRedBnd8 (by decide) hAt10
       (by change pCal10 ⋆ pRed ⋆ pSum ⋆ pRoL ⋆ fr10 = pCal10 ⋆ p432i ⋆ pRed ⋆ fr11
-          dsimp only [fr10, fr11]; ac_rfl)
+          dsimp only [fr10, fr11]; sep_perm)
       (by rw [h3696Eq]; rfl)
   have hFinalEq : leBytesToNat ((List.range 32).map hCanon) =
       leBytesToNat ((List.range 64).map hB) % edL := by
@@ -1916,7 +1869,7 @@ theorem vr_segment_b_correct {env : MmioEnv 32} (vc : VerifyRawScalarContracts e
   change pCal11 ⋆ pCanon ⋆ pRed ⋆ fr11 =
     pCal11 ⋆ pCanon ⋆ pLoM464 ⋆ pSum ⋆ p1136w ⋆ pRed ⋆ pHiM3816 ⋆ pH ⋆ pRoR ⋆ pRoRR ⋆ pRoL ⋆ fr
   dsimp only [fr11, pRoR, pRoRR, pRWord, pRRWord]
-  rw [rodata_scalarR_eq_word, rodata_scalarRR_eq_word]; ac_rfl
+  rw [rodata_scalarR_eq_word, rodata_scalarRR_eq_word]; sep_perm
 
 
 
