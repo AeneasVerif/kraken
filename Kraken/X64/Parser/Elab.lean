@@ -1031,9 +1031,9 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
 -- ============================================================================
 
 /-- Parse and elaborate an X64 assembly string (with `# ...` line comments) into a `Lean.Expr`
-    representing a Kraken `Program`. -/
+    representing a Kraken `Program`. Tabs are read as spaces (see `replaceTabs`). -/
 public def elabX64 (s : String) : TermElabM Expr :=
-  elabCategory `x64_prog elabProgram (replaceLineComments "#" s)
+  elabCategory `x64_prog elabProgram (replaceTabs (replaceLineComments "#" s))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨operand|`, `⸨mem|`, `⸨reg|`, `⸨const|`)
