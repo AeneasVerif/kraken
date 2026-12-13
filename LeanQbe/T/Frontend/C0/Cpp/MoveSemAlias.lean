@@ -853,14 +853,16 @@ private def expandDerefBaseChainsWithWidened (am : MoveAliasMap) (root : String)
   (chains, widened)
 
 def expandArrowFieldDerefKeys (localTys : Std.HashMap String QualType) (am : MoveAliasMap)
-    (ptr : CppExpr) (tailFlds : List String) : Option (List MoveConflictKey) :=
+    (ptr : CppExpr) (tailFlds : List String) : Option (List MoveConflictKey × Bool) :=
   (unwrapArrowFieldChain? localTys ptr).map fun (baseR, baseOff?, midFlds) =>
-    let (bases, widened) := expandDerefBaseChainsWithWidened am baseR baseOff? localTys
-    dedupConflictKeys (bases.flatMap fun (b, bfs) =>
-      let exact := expandConflictKey am
+    let (bases, baseWidened) := expandDerefBaseChainsWithWidened am baseR baseOff? localTys
+    let (keys, innerWidened) := bases.foldl (fun (kAcc, wAcc) (b, bfs) =>
+      let (exact, w) := expandConflictKeyWithWidened am
         (.derefElem (synthFieldKey b (bfs ++ midFlds)) (some 0) tailFlds)
         (includeCap := false)
-      if widened then .wholeVar b :: exact else exact)
+      let ks := if baseWidened then .wholeVar b :: exact else exact
+      (kAcc ++ ks, wAcc || w)) ([], baseWidened)
+    (dedupConflictKeys keys, innerWidened)
 
 /-- Shared helper for resolving reference-alias targets when checking whether a dereference root
 is explicitly or potentially unknown. -/
@@ -1010,7 +1012,7 @@ mutual
       | some (nm, off?) =>
         expandConflictKey am (.derefElem nm off? flds) ++
           expandConflictKey am (.dotRoot nm) ++ goOff ptr
-      | none => (expandArrowFieldDerefKeys localTys am ptr flds).getD [] ++ go ptr
+      | none => ((expandArrowFieldDerefKeys localTys am ptr flds).map (·.1)).getD [] ++ go ptr
     match e with
     | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr
     | .qualVar _ _ | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ => []
@@ -1067,7 +1069,7 @@ private partial def collectConsumedTargetKeys (localTys : Std.HashMap String Qua
     (encl? : Option String := none) (thisIsConst : Bool := false) : List MoveConflictKey :=
   let recSub (s : CppExpr) := collectConsumedTargetKeys localTys am s sym? encl? thisIsConst
   let viaArrowOrRec (sub : CppExpr) (flds : List String) :=
-    match expandArrowFieldDerefKeys localTys am sub flds with
+    match (expandArrowFieldDerefKeys localTys am sub flds).map (·.1) with
     | some ks => if !ks.isEmpty then ks else recSub sub
     | none => recSub sub
   match exprAccessKey? localTys e (some am) sym? encl? thisIsConst with

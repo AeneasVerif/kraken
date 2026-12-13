@@ -639,6 +639,7 @@ private def sumCtxChanged (prev next : SumCtx) : Bool :=
 
 partial def sumRootVarsOfLValExpr : CppExpr → List String
   | .var nm => [nm]
+  | .thisExpr | .unary .deref .thisExpr | .arrow .thisExpr _ => ["__this__"]
   | .field b _ | .index b _ | .cast _ b | .staticCast _ b
   | .reinterpretCast _ b | .stdMove b => sumRootVarsOfLValExpr b
   | .ternary _ t f => sumRootVarsOfLValExpr t ++ sumRootVarsOfLValExpr f

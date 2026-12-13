@@ -1631,6 +1631,73 @@ private def r131NegCases : List (String × Bool) := [
     }" "read-only")
 ]
 
+private def r133NegCases : List (String × Bool) := [
+  ("R133 P0-1 <64-bit p[2]/p[3] from .rodata struct in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct Pair { uint32_t a; uint32_t b; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static const struct Pair kP = { 1u, 2u, (uint32_t *)kArr };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct Pair locP = { 0 };
+      locP.q = &loc;
+      uint32_t * p = &locP.a;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = p[2];
+          uint32_t hi = p[3];
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        p = (uint32_t *)&kP.a;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R133 P0-2a hp[1].lo/hi from .rodata struct in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct Half { uint32_t lo; uint32_t hi; };
+    struct TwoHalves { struct Half h0; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    static const struct TwoHalves kTH = { { 1u, 2u }, (uint32_t *)kArr };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct TwoHalves locTH = { 0 };
+      locTH.q = &loc;
+      struct Half * hp = &locTH.h0;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = hp[1].lo;
+          uint32_t hi = hp[1].hi;
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        hp = (struct Half *)&kTH.h0;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R133 P0-2b hp[1].lo/hi from stack struct sibling ptr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct Half { uint32_t lo; uint32_t hi; };
+    struct TwoHalves { struct Half h0; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct TwoHalves locTH = { 0 };
+      locTH.q = &loc;
+      struct Half * hp = &locTH.h0;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = hp[1].lo;
+          uint32_t hi = hp[1].hi;
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        locTH.q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only")
+]
+
 private def r131PosSiblingSrc : String := "
   #include <stdint.h>
   static const uint32_t kArr[2] = { 10u, 20u };
@@ -1671,6 +1738,9 @@ private def r131PosSiblingSrc : String := "
   for (lbl, ok) in r131NegCases do
     if !ok then
       throw <| IO.userError s!"R131 expected rejection failed: {lbl}"
+  for (lbl, ok) in r133NegCases do
+    if !ok then
+      throw <| IO.userError s!"R133 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
