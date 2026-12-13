@@ -1484,6 +1484,17 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
+public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
+public import LeanQbe.T.Examples.LeanKernel.Spec.Quot
+public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
+public import LeanQbe.T.Examples.LeanKernel.Spec.TrExpr
+public import LeanQbe.T.Examples.LeanKernel.Spec.Typing
+public import LeanQbe.T.Examples.LeanKernel.Spec.VDecl
+public import LeanQbe.T.Examples.LeanKernel.Spec.VEnv
+public import LeanQbe.T.Examples.LeanKernel.Spec.VExpr
+public import LeanQbe.T.Examples.LeanKernel.Spec.VLevel
+public import LeanQbe.T.Examples.LeanKernel.Spec.VName
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
