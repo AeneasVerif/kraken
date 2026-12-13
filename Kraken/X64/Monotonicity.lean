@@ -86,8 +86,8 @@ theorem ShiftCountExpr.interpMasked_mono (c : ShiftCountExpr)
 
 theorem AvxShiftCount.interp_mono [AddressSize] (c : AvxShiftCount)
     (hb : ∀ l ∈ c.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
-    (ret : Nat → MachineData → Effects) :
-    @AvxShiftCount.interp L₁ _ c s p ret = @AvxShiftCount.interp L₂ _ c s p ret := by
+    (ret : Nat → MachineData → Effects) (checkAlign : Bool) :
+    @AvxShiftCount.interp L₁ _ c s p ret checkAlign = @AvxShiftCount.interp L₂ _ c s p ret checkAlign := by
   cases c with
   | regOrMem o => simp only [AvxShiftCount.interp, AvxRegOrMem.interp_mono hL o hb]
   | imm8 v => simp only [AvxShiftCount.interp, ConstExpr.interp!_mono hL v hb]
