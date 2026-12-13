@@ -341,19 +341,14 @@ theorem Vec.At_to_bytes {v buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVe
   have hfit_xs : 8 * xs.length ≤ bufCap := by omega
   have hfit_rem : bufCap - 8 * xs.length ≤ 2 ^ 64 := by omega
   have hm1 : (region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length) ⋆
-      (bytes v hdr.toBytes ⋆ array64 buf xs ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (bytes v hdr.toBytes ⋆ array64 buf xs ⋆ R)) m := by fperm hm
   obtain ⟨bsTail, hlenTail, hm2⟩ := region_to_byteArr_frame hfit_rem hm1
   have hbytes_xs : array64 buf xs = bytes buf (bytesOf (t := i64) xs) :=
     array64_eq_bytes buf xs (by omega)
   have hbytes_tail : byteArr (buf + BitVec.ofNat 64 (8 * xs.length)) bsTail =
       bytes (buf + BitVec.ofNat 64 (8 * xs.length)) bsTail :=
     byteArr_eq_bytes _ bsTail (by omega)
-  rw [hbytes_tail] at hm2
-  have hm3 : (bytes buf (bytesOf (t := i64) xs) ⋆
-      bytes (buf + BitVec.ofNat 64 (8 * xs.length)) bsTail ⋆
-      (bytes v hdr.toBytes ⋆ R)) m := by
-    rw [← hbytes_xs]
-    exact sep_cast hm2 (by ac_rfl)
+  rw [hbytes_tail, hbytes_xs] at hm2
   have hlen_prefix : (bytesOf (t := i64) xs).length = 8 * xs.length :=
     LeanQbe.T.FC.bytesOf_i64_length xs
   have hjoin : (bytes buf (bytesOf (t := i64) xs) ⋆
@@ -367,9 +362,9 @@ theorem Vec.At_to_bytes {v buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVe
       bytes buf (bytesOf (t := i64) xs ++ bsTail) ⋆ R) m := by
     have ha : ((bytes buf (bytesOf (t := i64) xs) ⋆
         bytes (buf + BitVec.ofNat 64 (8 * xs.length)) bsTail) ⋆
-        (bytes v hdr.toBytes ⋆ R)) m := sep_cast hm3 (by ac_rfl)
+        (bytes v hdr.toBytes ⋆ R)) m := by fperm hm2
     rw [hjoin] at ha
-    exact sep_cast ha (by ac_rfl)
+    fperm ha
   refine ⟨bytesOf (t := i64) xs ++ bsTail, ?_, ?_, hm4⟩
   · simp [hlen_prefix, hlenTail]; omega
   · rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
@@ -396,20 +391,13 @@ theorem Vec.bytes_to_At {v p2 : BitVec 64} {cap newBufCap : Nat}
   have hbytes_xs : bytes p2 (bytesOf (t := i64) xs) = array64 p2 xs :=
     (array64_eq_bytes p2 xs (by omega)).symm
   rw [hbytes_xs] at hsp
-  have hm1 : (bytes (p2 + BitVec.ofNat 64 (8 * xs.length)) (bs.drop (8 * xs.length)) ⋆
-      (bytes v hdr.toBytes ⋆ array64 p2 xs ⋆ R)) m := by
-    have ha : (bytes v hdr.toBytes ⋆ bytes p2 bs ⋆ R) m := hm0
-    rw [hsp] at ha
-    exact sep_cast ha (by ac_rfl)
+  rw [hsp] at hm0
   have hlen_drop : (bs.drop (8 * xs.length)).length = newBufCap - 8 * xs.length := by
     simp [List.length_drop, hlen]
-  have hm2 : (region (p2 + BitVec.ofNat 64 (8 * xs.length)) (newBufCap - 8 * xs.length) ⋆
-      (bytes v hdr.toBytes ⋆ array64 p2 xs ⋆ R)) m := by
-    have hr := sep_mono (fun _ hx => bytes_to_region hx) hm1
-    rwa [hlen_drop] at hr
   unfold Vec.At
   rw [ite_eq_right hb]
-  exact sep_cast hm2 (by ac_rfl)
+  sep_frame hm0
+  exact fun _ hx => hlen_drop ▸ bytes_to_region hx
 
 theorem vecReallocLive_ne {live : AllocMap} {oldBuf newBuf : BitVec 64} {newCap : Nat}
     {q : BitVec 64} (hne1 : q ≠ oldBuf) (hne2 : q ≠ newBuf) :

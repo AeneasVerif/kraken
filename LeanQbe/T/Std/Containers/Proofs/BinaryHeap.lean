@@ -45,7 +45,6 @@ set_option autoImplicit false
 set_option linter.unusedSimpArgs true
 set_option linter.unusedVariables true
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BinaryHeap
 
@@ -84,7 +83,7 @@ private theorem rawAt_intro {pH pData : BitVec 64} {xs slack : List (BitVec 64)}
   have hm' :
       ((bytes pH (C0BinHeap.mk pData (BitVec.ofNat 64 xs.length)
                     (BitVec.ofNat 64 cap)).toBytes ⋆
-        array (t := i64) pData (xs ++ slack)) ⋆ R) m := sep_cast hm (by sep_perm)
+        array (t := i64) pData (xs ++ slack)) ⋆ R) m := by fperm hm
   rcases sep_iff.mp hm' with ⟨m1, m2, hu, hd, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨slack, hwf, hm1⟩, hm2⟩
 
@@ -103,15 +102,6 @@ private theorem at_intro {pH pData : BitVec 64} {xs : List (BitVec 64)} {cap : N
 
 private theorem isMinHeap_nil : IsMinHeap [] :=
   fun _ h => absurd h (Nat.not_lt_zero _)
-
-private theorem rawAt_append_elim {pH pData : BitVec 64} {xs : List (BitVec 64)} {cap : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (BinHeap.RawAt pH pData xs cap ⋆ R) m) :
-    ∃ slack : List (BitVec 64),
-      BinHeap.Wf cap xs slack ∧
-      (bytes pH (C0BinHeap.mk pData (BitVec.ofNat 64 xs.length) (BitVec.ofNat 64 cap)).toBytes ⋆
-        (array (t := i64) pData (xs ++ slack) ⋆ R)) m := by
-  obtain ⟨slack, hwf, hm1⟩ := rawAt_elim hm
-  exact ⟨slack, hwf, sep_cast hm1 (by sep_perm)⟩
 
 private theorem listSwap_comm {α : Type _} [Inhabited α] (xs : List α) {i j : Nat}
     (hne : i ≠ j) (hi : i < xs.length) (hj : j < xs.length) :
@@ -145,10 +135,7 @@ private theorem c0_bheap_init_wp (Γ : Env) :
   dsimp only [c0_bheap_init]
   rintro ⟨pH, pData, cap, ⟨⟩⟩ m Q X ⟨hcap61, hdr0, initSlots, R, hhdr0, hinitLen, hm, hQ⟩
   have hm_reg : (region pH C0BinHeap.sizeof ⋆ (array (t := i64) pData initSlots ⋆ R)) m := by
-    have hm1 : (bytes pH hdr0 ⋆ (array (t := i64) pData initSlots ⋆ R)) m :=
-      sep_cast hm (by sep_perm)
-    have h2 := sep_mono (fun _ h => bytes_to_region h) hm1
-    rwa [hhdr0] at h2
+    sep_frame hm; exact fun _ h => hhdr0 ▸ bytes_to_region h
   obtain ⟨h0, hm_h0⟩ := C0BinHeap.of_region_frame hm_reg
   clear hm hm_reg
   have hcapBv : BitVec.ofNat 64 cap.toNat = cap := by simp
@@ -159,7 +146,7 @@ private theorem c0_bheap_init_wp (Γ : Env) :
       refine at_intro isMinHeap_nil
         (rawAt_intro (slack := initSlots) ⟨hcap61, by simpa using hinitLen⟩ ?_)
       simp only [List.length_nil, List.nil_append, hcapBv]
-      framecalc
+      fperm
 
 private theorem c0_bheap_clear_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_clear.as) (m : Mem 64)
@@ -175,7 +162,7 @@ private theorem c0_bheap_clear_wp (Γ : Env) :
       refine at_intro isMinHeap_nil
         (rawAt_intro (slack := xs ++ slack) ⟨hwf.1, by simp [hwf.2]⟩ ?_)
       simp only [List.length_nil, List.nil_append]
-      framecalc
+      fperm
 
 private theorem c0_bheap_len_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_len.as) (m : Mem 64)
@@ -225,7 +212,7 @@ private theorem c0_bheap_peek_wp (Γ : Env) :
   dsimp only [c0_bheap_peek]
   rintro ⟨pH, pOut, ⟨⟩⟩ m Q X ⟨pData, oldOut, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim (pH := pH) (pData := pData) (xs := xs) (cap := cap)
-    (R := cell64 pOut oldOut ⋆ R) (sep_cast hm_at (by sep_perm))
+    (R := cell64 pOut oldOut ⋆ R) (by fperm hm_at)
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
   unfold Func.wp c0_bheap_peek_body
   cases xs with
@@ -246,10 +233,11 @@ private theorem c0_bheap_peek_wp (Γ : Env) :
            have ht := congrArg BitVec.toNat ‹_›
            simp only [List.length_cons, show (0 : BitVec 64).toNat = 0 from rfl] at ht hlen61
            rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
-        | (refine sep_cast
-             (rawAt_intro (pH := pH) (pData := pData) hwf (R := cell64 pOut v ⋆ R) ?_)
-             (by sep_perm)
-           rw [List.cons_append, ← array64_eq_array, array64_isArray.cons]; framecalc)
+        | (rename_i hm'
+           have h0 := rawAt_intro (pH := pH) (pData := pData) hwf
+             (R := cell64 pOut v ⋆ R)
+             (by rw [List.cons_append, ← array64_eq_array, array64_isArray.cons]; fperm hm')
+           fperm h0)
 
 private theorem bheap_raw_mul8_div8 {i : Nat} (hi : i < 2 ^ 61) :
     i % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = i := by
@@ -316,14 +304,12 @@ private theorem c0_bheap_sift_up_wp (Γ : Env) :
         dsimp only at hclen hilt hsu hml ⊢
         cases i with
         | zero =>
-          t_wp_unfold
-          constructor <;> intro hc
-          · exfalso
-            exact absurd hc (by decide)
-          · apply hQ ml
-            have h0 : siftUpList cur 0 = cur := by unfold siftUpList; rfl
-            rw [← hsu, h0]
-            exact hml
+          sym =>
+            fsteps
+            ftactic =>
+              have h0 : siftUpList cur 0 = cur := by unfold siftUpList; rfl
+              rw [← hsu, h0]
+              exact hml
         | succ i' =>
           have hp_bv : (BitVec.ofNat 64 (i' + 1) - 1#64) >>> (1 : Nat) =
               BitVec.ofNat 64 (i' / 2) := by
@@ -553,34 +539,32 @@ private theorem c0_bheap_sift_down_wp (Γ : Env) :
                                         exact hc hcond.2)]
                                     exact ⟨rfl, bheap_left_pair_eq
                                       hleft_lt hleft_div hleft_bv hb_eq _⟩
-                  · t_wp_unfold
-                    constructor <;> intro hc
-                    · exfalso
-                      simp only [BitVec.ult, decide_eq_true_eq] at hc
-                      rw [show (BitVec.ofNat 64 i <<< OfNat.ofNat 1 + 1 + 1 : BitVec 64) =
-                        BitVec.ofNat 64 (2 * i + 2) from hright_bv,
-                        bv64_toNat_of_lt61 (by omega), ← hlen] at hc
-                      exact hr (hclen.symm ▸ hc)
-                    · have hb_eq : best = 2 * i + 1 := by
-                        dsimp [best]; rw [ite_eq_right (fun hcond => hr hcond.1)]
-                      dsimp only [vals, Arg.val]
-                      exact hJ1 _ ml ⟨rfl, bheap_left_pair_eq hleft_lt hleft_div hleft_bv hb_eq _⟩
+                  · have hright_to :
+                        (BitVec.ofNat 64 i <<< OfNat.ofNat 1 + 1 + 1 : BitVec 64).toNat =
+                          2 * i + 2 := by
+                      change (BitVec.ofNat 64 i <<< (1 : Nat) + 1#64 + 1#64).toNat = _
+                      rw [hright_bv, bv64_toNat_of_lt61 (by omega)]
+                    sym =>
+                      fsteps
+                      ftactic =>
+                        have hb_eq : best = 2 * i + 1 := by
+                          dsimp [best]; rw [ite_eq_right (fun hcond => hr hcond.1)]
+                        exact ⟨rfl, bheap_left_pair_eq hleft_lt hleft_div hleft_bv hb_eq _⟩
             · tactic =>
                 exfalso
                 simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
                   Nat.pow_one, ← hlen] at *
                 rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)] at *
                 omega
-        · t_wp_unfold
-          constructor <;> intro hc
-          · exfalso
-            simp only [BitVec.ult, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-              Nat.pow_one, ← hlen, decide_eq_true_eq] at hc
-            rw [bv64_toNat_of_lt61 (by omega)] at hc
-            exact hlt hc
-          · apply hQ ml
-            rw [← hsd, siftDownList_ge cur (by omega)]
-            exact hml
+        · have hi_to : (BitVec.ofNat 64 i).toNat = i := bv64_toNat_of_lt61 (by omega)
+          have hhalf_to : (len >>> OfNat.ofNat 1).toNat = xs.length / 2 := by
+            change (len >>> (1 : Nat)).toNat = _
+            simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hlen]
+          sym =>
+            fsteps
+            ftactic =>
+              rw [← hsd, siftDownList_ge cur (by omega)]
+              exact hml
 
 private theorem list_cons_set_zero_append {α : Type _} (v u : α) (zs slack : List α)
     (hne : zs ≠ []) :
@@ -626,7 +610,7 @@ private theorem c0_bheap_push_wp (Γ : Env) (hSiftUp : Γ.Has "c0_bheap_sift_up"
               bytes pH (C0BinHeap.mk pData (BitVec.ofNat 64 xs.length + 1#64)
                 (BitVec.ofNat 64 cap)).toBytes ⋆ R,
               by simp [bv64_toNat_of_lt61 hlen61], by have := hwf.2; simp at this ⊢; omega,
-              sep_cast hm_post (by sep_perm), fun m' hm' => ?_⟩
+              by fperm hm_post, fun m' hm' => ?_⟩
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -657,7 +641,7 @@ private theorem c0_bheap_pop_wp (Γ : Env)
   dsimp only [c0_bheap_pop]
   rintro ⟨pH, pOut, ⟨⟩⟩ m Q X ⟨pData, oldOut, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim (pH := pH) (pData := pData) (xs := xs) (cap := cap)
-    (R := cell64 pOut oldOut ⋆ R) (sep_cast hm_at (by sep_perm))
+    (R := cell64 pOut oldOut ⋆ R) (by fperm hm_at)
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
   unfold Func.wp c0_bheap_pop_body
   cases xs with
@@ -677,12 +661,15 @@ private theorem c0_bheap_pop_wp (Γ : Env)
       sym =>
         fsteps
         ftactic =>
-          refine sep_cast (rawAt_intro (pH := pH) (pData := pData) (xs := []) (slack := v :: slack)
-              (R := cell64 pOut v ⋆ R)
-            ⟨hwf.1, by have := hwf.2; simp at this ⊢; omega⟩ ?_) (by sep_perm)
-          simp only [List.length_nil, List.nil_append, ← array64_eq_array, array64_isArray.cons]
-          rw [hsub0] at *
-          framecalc
+          rename_i m' hm'
+          have h0 := rawAt_intro (m := m') (pH := pH) (pData := pData) (xs := [])
+            (slack := v :: slack) (R := cell64 pOut v ⋆ R)
+            ⟨hwf.1, by have := hwf.2; simp at this ⊢; omega⟩
+            (by
+              simp only [List.length_nil, List.nil_append, ← array64_eq_array, array64_isArray.cons]
+              rw [hsub0] at hm'
+              fperm hm')
+          fperm h0
     | cons b bs =>
       have hlen_bb : (b :: bs).length + 1 < 2 ^ 61 := hlen61
       have hsub : BitVec.ofNat 64 (v :: b :: bs).length - 1#64 =
@@ -733,23 +720,24 @@ private theorem c0_bheap_pop_wp (Γ : Env)
                          BitVec.ofNat 64 (b :: bs).length from hsub, bv64_toNat_of_lt61 (by omega)]
                        simp,
                     by simp, by have := hwf.1; have := hwf.2; simp at *; omega,
-                    sep_cast hm_post (by sep_perm), fun m' hm' => ?_⟩
+                    by fperm hm_post, fun m' hm' => ?_⟩
                   rw [wp_jump]
-                  refine hJ2 () m' (sep_cast
-                    (rawAt_intro (pH := pH) (pData := pData) (xs := bheapPopList (v :: b :: bs))
-                      (R := cell64 pOut v ⋆ R) (slack := (b :: bs).getLast (by simp) :: slack)
-                      ⟨hwf.1, ?_⟩ ?_) (by sep_perm))
-                  · dsimp only [bheapPopList]
-                    rw [siftDownList_length]
-                    have := hwf.2; simp at this ⊢; omega
-                  · have hpop_eq : bheapPopList (v :: b :: bs) =
-                        siftDownList ((b :: bs).getLast (by simp) :: (b :: bs).dropLast) 0 := rfl
-                    have hpop_len :
-                        (bheapPopList (v :: b :: bs)).length = (b :: bs).length := by
-                      rw [hpop_eq, siftDownList_length]; simp
-                    rw [show BitVec.toNat (0 : BitVec 64) = 0 from rfl] at hm'
-                    rw [hpop_len, ← hsub, hpop_eq]
-                    fperm hm'
+                  have h0 := rawAt_intro (pH := pH) (pData := pData)
+                    (xs := bheapPopList (v :: b :: bs))
+                    (R := cell64 pOut v ⋆ R) (slack := (b :: bs).getLast (by simp) :: slack)
+                    ⟨hwf.1, by
+                      dsimp only [bheapPopList]; rw [siftDownList_length]
+                      have := hwf.2; simp at this ⊢; omega⟩
+                    (by
+                      have hpop_eq : bheapPopList (v :: b :: bs) =
+                          siftDownList ((b :: bs).getLast (by simp) :: (b :: bs).dropLast) 0 := rfl
+                      have hpop_len :
+                          (bheapPopList (v :: b :: bs)).length = (b :: bs).length := by
+                        rw [hpop_eq, siftDownList_length]; simp
+                      rw [show BitVec.toNat (0 : BitVec 64) = 0 from rfl] at hm'
+                      rw [hpop_len, ← hsub, hpop_eq]
+                      fperm hm')
+                  exact hJ2 () m' (by fperm h0)
 
 private theorem c0_bheap_heapify_wp (Γ : Env)
     (hSiftDown : Γ.Has "c0_bheap_sift_down" c0BHeapSiftDownSpec) :
@@ -804,17 +792,16 @@ private theorem c0_bheap_heapify_wp (Γ : Env)
             dsimp only at hclen hile hhl hml ⊢
             cases i with
             | zero =>
-              t_wp_unfold
-              constructor <;> intro hc
-              · exfalso; exact absurd hc (by decide)
-              · apply hQ ml
-                have hdone : heapifyLoop cur 0 = cur := rfl
-                rw [hdone] at hhl
-                have hmin : IsMinHeap cur := hhl ▸ isMinHeap_heapifyList xs
-                rw [← hhl]
-                exact at_intro hmin
-                  (rawAt_intro (slack := slack) ⟨hwf.1, by rw [hclen]; exact hwf.2⟩
-                    (by rw [hclen]; exact hml))
+              sym =>
+                fsteps
+                ftactic =>
+                  have hdone : heapifyLoop cur 0 = cur := rfl
+                  rw [hdone] at hhl
+                  have hmin : IsMinHeap cur := hhl ▸ isMinHeap_heapifyList xs
+                  rw [← hhl]
+                  exact at_intro hmin
+                    (rawAt_intro (slack := slack) ⟨hwf.1, by rw [hclen]; exact hwf.2⟩
+                      (by rw [hclen]; exact hml))
             | succ i' =>
               have hsub1 : (BitVec.ofNat 64 (i' + 1) - 1 : BitVec 64) = BitVec.ofNat 64 i' :=
                 bv64_sub_ofNat_eq (a := i' + 1) (b := 1) (by omega) (by omega)
@@ -830,7 +817,7 @@ private theorem c0_bheap_heapify_wp (Γ : Env)
                       by rw [bv64_toNat_of_lt61 hlen61, hclen],
                       by rw [hsub1, bv64_toNat_of_lt61 (by omega), hclen]; omega,
                       by have := hwf.1; have := hwf.2; omega,
-                      (sep_cast hml (by sep_perm)), fun m' hm' => ?_⟩
+                      (by fperm hml), fun m' hm' => ?_⟩
                     rw [hsub1, bv64_toNat_of_lt61 (by omega)] at hm'
                     rw [wp_jump]
                     dsimp only [vals, Arg.val]
@@ -961,16 +948,16 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
                  dsimp only at hm'
                  rw [hdiv, hset] at hm'
                  apply hQ m' tmpVal
-                 refine sep_cast
-                   (rawAt_intro (pH := pH) (pData := pData) (xs := xs ++ [arg])
-                     (slack := slack') (R := R1)
-                     ⟨hwf.1, by
-                       have := hwf.2
-                       simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢
-                       omega⟩ ?_)
-                   (by dsimp only [R1]; sep_perm)
-                 rw [List.length_append, List.length_singleton, ← hadd1]
-                 dsimp only [R1] at hm' ⊢; fperm hm')
+                 have h0 := rawAt_intro (pH := pH) (pData := pData) (xs := xs ++ [arg])
+                   (slack := slack') (R := R1)
+                   ⟨hwf.1, by
+                     have := hwf.2
+                     simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢
+                     omega⟩
+                   (by
+                     rw [List.length_append, List.length_singleton, ← hadd1]
+                     dsimp only [R1] at hm' ⊢; fperm hm')
+                 dsimp only [R1] at h0; fperm h0)
       · simp only [hcap, ↓reduceIte] at hQ ⊢
         sym =>
           fsteps
@@ -1026,7 +1013,7 @@ theorem c0_bheap_exec_wp (Γ : Env)
       c0_bheap_exec_step_wp Γ hPush hPop hPeek hClear hHeapify hEmpty hLen pH pD pTmp c a tv s
         hs Rr ms Q X J hms hPost)
     (fun _P _pH pD s Rr m1 _ hm1 hOk =>
-      ⟨pD, s, 64, Rr, sep_cast hm1 (by sep_perm), fun m2 hm2 => hOk m2 hm2⟩)
+      ⟨pD, s, 64, Rr, by fperm hm1, fun m2 hm2 => hOk m2 hm2⟩)
     (fun _pH _pD s Rr msFin _ hmsFin => by
       obtain ⟨slackFin, hwfFin, hm_raw⟩ := rawAt_elim (R := Rr) hmsFin
       exact ⟨_, s ++ slackFin, C0BinHeap.toBytes_length _,
