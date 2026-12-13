@@ -36,13 +36,20 @@ private structure RoCheckCtx where
   curFn : String := ""
   roParamReached : Std.HashSet (String × Nat) := {}
 
+private structure RoParamPath where
+  paramIdx : Nat
+  segs : List (List String)
+  pendingAddr : Bool := false
+  overflow : Bool := false
+  deriving BEq, Hashable, Inhabited
+
 private structure RoCheckFnState where
   roVars : Std.HashSet String := {}
   varTys : Std.HashMap String C0Type := {}
   paramAliases : Std.HashMap String (Std.HashSet Nat) := {}
   paramFieldAliases : Std.HashMap String (Std.HashSet (Nat × List String)) := {}
   paramDerefFields : Std.HashMap String (Std.HashSet (Nat × List String)) := {}
-  paramAccessPaths : Std.HashMap String (Std.HashSet (Nat × List (List String) × Bool)) := {}
+  paramAccessPaths : Std.HashMap String (Std.HashSet RoParamPath) := {}
   addrOfLocal : Std.HashMap String (Std.HashSet String) := {}
   mutFlags : Array Bool := #[]
   mutFields : Std.HashSet (Nat × List String) := {}
@@ -64,9 +71,7 @@ private def roCapFlds (fs : List String) : List String :=
   fs.take 4
 
 private def roAppendFldsNoCycle (a b : List String) : List String :=
-  let merged := b.foldl (fun acc f =>
-    if acc.length ≥ 4 || acc.contains f then acc else acc ++ [f]) (a.take 4)
-  merged.take 4
+  (a ++ b).take 4
 
 private def roIsUnionType (layout : LayoutEnv) (ty : C0Type) : Bool :=
   match resolveType layout ty with
@@ -291,43 +296,44 @@ private def roPathAppendField (segs : List (List String)) (fld : String) : List 
   | [] => [[fld]]
   | last :: initRev => (initRev.reverse) ++ [roAppendFldsNoCycle last [fld]]
 
-private def roPathAppendFields (p : List (List String) × Bool) (flds : List String)
-    (skip : Bool := false) : List (List String) × Bool :=
+private def roPathAppendFields (p : List (List String) × Bool × Bool) (flds : List String)
+    (skip : Bool := false) : List (List String) × Bool × Bool :=
   if skip || flds.isEmpty then p
-  else (flds.foldl roPathAppendField p.1, p.2)
+  else (flds.foldl roPathAppendField p.1, p.2.1, p.2.2)
 
-private def roPathDeref (p : List (List String) × Bool) : List (List String) × Bool :=
-  if p.2 then (p.1, false)
-  else if p.1.length ≥ roMaxDerefDepth then (p.1, false)
-  else (p.1 ++ [[]], false)
+private def roPathDeref (p : List (List String) × Bool × Bool) : List (List String) × Bool × Bool :=
+  if p.2.1 then (p.1, false, p.2.2)
+  else if p.1.length ≥ roMaxDerefDepth then (p.1, false, true)
+  else (p.1 ++ [[]], false, p.2.2)
 
-private def roMapFieldPaths (s : Std.HashSet (Nat × List (List String) × Bool)) (fld : String)
-    (skip : Bool := false) : Std.HashSet (Nat × List (List String) × Bool) :=
+private def roPathDerefFields (p : RoParamPath) (flds : List String := []) :
+    List (List String) × Bool × Bool :=
+  roPathAppendFields (roPathDeref (p.segs, p.pendingAddr, p.overflow)) (roCapFlds flds)
+
+private def roMapFieldPaths (s : Std.HashSet RoParamPath) (fld : String)
+    (skip : Bool := false) : Std.HashSet RoParamPath :=
   if skip then s
-  else s.fold (fun acc (i, segs, pend) =>
-    acc.insert (i, roPathAppendField segs fld, pend)) {}
+  else s.fold (fun acc p =>
+    acc.insert { p with segs := roPathAppendField p.segs fld }) {}
 
-private def roMapAppendFields (s : Std.HashSet (Nat × List (List String) × Bool))
-    (flds : List String) (skip : Bool := false) :
-    Std.HashSet (Nat × List (List String) × Bool) :=
+private def roMapAppendFields (s : Std.HashSet RoParamPath)
+    (flds : List String) (skip : Bool := false) : Std.HashSet RoParamPath :=
   if skip || flds.isEmpty then s
-  else s.fold (fun acc (i, segs, pend) =>
-    let p := roPathAppendFields (segs, pend) flds
-    acc.insert (i, p.1, p.2)) {}
+  else s.fold (fun acc p =>
+    let (segs', pend', ovf') := roPathAppendFields (p.segs, p.pendingAddr, p.overflow) flds
+    acc.insert { p with segs := segs', pendingAddr := pend', overflow := ovf' }) {}
 
-private def roMapDerefPaths (s : Std.HashSet (Nat × List (List String) × Bool)) :
-    Std.HashSet (Nat × List (List String) × Bool) :=
-  s.fold (fun acc (i, segs, pend) =>
-    let p := roPathDeref (segs, pend)
-    acc.insert (i, p.1, p.2)) {}
+private def roMapDerefPaths (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p =>
+    let (segs', pend', ovf') := roPathDeref (p.segs, p.pendingAddr, p.overflow)
+    acc.insert { p with segs := segs', pendingAddr := pend', overflow := ovf' }) {}
 
-private def roMapArrowPaths (s : Std.HashSet (Nat × List (List String) × Bool)) (fld : String)
-    (skip : Bool := false) : Std.HashSet (Nat × List (List String) × Bool) :=
+private def roMapArrowPaths (s : Std.HashSet RoParamPath) (fld : String)
+    (skip : Bool := false) : Std.HashSet RoParamPath :=
   roMapFieldPaths (roMapDerefPaths s) fld skip
 
-private def roMarkPendingAddr (s : Std.HashSet (Nat × List (List String) × Bool)) :
-    Std.HashSet (Nat × List (List String) × Bool) :=
-  s.fold (fun acc (i, segs, _) => acc.insert (i, segs, true)) {}
+private def roMarkPendingAddr (s : Std.HashSet RoParamPath) : Std.HashSet RoParamPath :=
+  s.fold (fun acc p => acc.insert { p with pendingAddr := true }) {}
 
 private def roIsVecLoadu (fn : String) : Bool :=
   fn == "c0_v4f64_loadu" || fn == "c0_v4f64_loadu_f32" || fn == "c0_v8f64_loadu"
@@ -519,7 +525,9 @@ mutual
     else
       ((roExprStructKeys ctx st fnSums e).any fun sk =>
         let k := roAppendFieldSuffix ctx st.varTys sk flds
-        ctx.roSyms.contains k || st.roVars.contains k) ||
+        let kCap := roAppendFieldSuffix ctx st.varTys sk (roCapFlds flds)
+        ctx.roSyms.contains k || st.roVars.contains k ||
+        ctx.roSyms.contains kCap || st.roVars.contains kCap) ||
       match e with
       | .cast _ sub => roExprFieldIsRo ctx roRet fnSums st sub flds
       | .ternary _ t el =>
@@ -642,14 +650,20 @@ mutual
         let acc1 := sum.retParamFields.foldl (fun acc2 (i, pFlds) =>
           match rArgs[i]? with
           | some a =>
-            roUnionPSet acc2 (roExtendParamFields (roExprParamFields ctx st fnSums a)
-              (roCapFlds (pFlds ++ flds)))
+            let subFlds := roCapFlds (pFlds ++ flds)
+            let direct := roExtendParamFields (roExprParamFields ctx st fnSums a) subFlds
+            let nested :=
+              if subFlds.isEmpty then {} else roExprFieldParamFields ctx st fnSums a subFlds
+            roUnionPSet acc2 (roUnionPSet direct nested)
           | none => acc2) acc
         sum.retFieldParamFields.foldl (fun acc2 (retFlds, i, srcFlds) =>
           match roStripPrefix? retFlds flds, rArgs[i]? with
           | some rem, some a =>
-            roUnionPSet acc2 (roExtendParamFields (roExprParamFields ctx st fnSums a)
-              (roCapFlds (srcFlds ++ rem)))
+            let subFlds := roCapFlds (srcFlds ++ rem)
+            let direct := roExtendParamFields (roExprParamFields ctx st fnSums a) subFlds
+            let nested :=
+              if subFlds.isEmpty then {} else roExprFieldParamFields ctx st fnSums a subFlds
+            roUnionPSet acc2 (roUnionPSet direct nested)
           | _, _ => acc2) acc1) {}
     | _ => {}
 
@@ -774,7 +788,7 @@ mutual
 
   private partial def roExprParamPaths (ctx : RoCheckCtx) (st : RoCheckFnState)
       (fnSums : Std.HashMap String RoFnSummary) :
-      Expr → Std.HashSet (Nat × List (List String) × Bool)
+      Expr → Std.HashSet RoParamPath
     | .var nm => st.paramAccessPaths.getD nm {}
     | .cast _ e | .unary .pos e | .unary .neg e | .unary .bitnot e =>
       roExprParamPaths ctx st fnSums e
@@ -812,7 +826,7 @@ mutual
         let keys := roAddrOfBaseTargets ctx st fnSums (.field base fld)
         let (root, chain) := collectFieldChain base [fld]
         let fromCall := (roExprFieldParamFields ctx st fnSums root chain).fold
-          (fun acc (i, fs) => acc.insert (i, [fs], false)) {}
+          (fun acc (i, fs) => acc.insert { paramIdx := i, segs := [fs] }) {}
         let acc0 := roUnionPSet fromBase fromCall
         keys.foldl (fun acc k => roUnionPSet acc (st.paramAccessPaths.getD k {})) acc0
     | .arrow base fld =>
@@ -899,7 +913,7 @@ private def roCopyMapPrefix {α : Type} [BEq α] [Hashable α] (mapKey : String 
 private def roRecordKeyAliases (st : RoCheckFnState) (key : String)
     (pSet : Std.HashSet Nat) (pfSet pdSet : Std.HashSet (Nat × List String))
     (addrs : List String)
-    (paSet : Std.HashSet (Nat × List (List String) × Bool) := {}) : RoCheckFnState :=
+    (paSet : Std.HashSet RoParamPath := {}) : RoCheckFnState :=
   let addrSet := addrs.foldl (·.insert ·) (st.addrOfLocal.getD key {})
   { st with
     paramAliases := roUnionKeySet st.paramAliases key pSet
@@ -927,24 +941,111 @@ private def roCopyStructSubfields (ctx : RoCheckCtx) (st : RoCheckFnState)
     paramAccessPaths := roCopyMapPrefix mapKey st.paramAccessPaths
     addrOfLocal := roCopyMapPrefix mapKey st.addrOfLocal }
 
+private partial def roFieldValueExprTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
+    (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String) :
+    List String × List RoParamPath :=
+  match e with
+  | .cast _ sub => roFieldValueExprTargets ctx st fnSums sub flds
+  | .ternary _ t el =>
+    let (k1, p1) := roFieldValueExprTargets ctx st fnSums t flds
+    let (k2, p2) := roFieldValueExprTargets ctx st fnSums el flds
+    let ps := roUnionPSet (p1.foldl (·.insert ·) {}) (p2.foldl (·.insert ·) {})
+    (roDedup (k1 ++ k2), ps.toList)
+  | f@(.field base fld) =>
+    if (roFieldKeyOfExpr ctx st f).isNone then
+      let (root, chain) := collectFieldChain base [fld]
+      roFieldValueExprTargets ctx st fnSums root (chain ++ flds)
+    else
+      let sks := roExprStructKeys ctx st fnSums e
+      let fKeys := sks.map (roAppendFieldSuffix ctx st.varTys · flds)
+      let direct := roDedup <| fKeys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+      let pfxKeys :=
+        if !direct.isEmpty then direct
+        else roDedup <| fKeys.flatMap fun v =>
+          let pfx := v ++ "."
+          st.addrOfLocal.toList.flatMap fun (k, s) => if k.startsWith pfx then s.toList else []
+      let found :=
+        if !pfxKeys.isEmpty then pfxKeys
+        else
+          let skDirect := roDedup <| sks.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+          if !skDirect.isEmpty then skDirect
+          else roDedup (fKeys.map roPtrSymTarget)
+      let paramPs := fKeys.foldl (fun acc fk => roUnionPSet acc (st.paramAccessPaths.getD fk {})) {}
+      (found, paramPs.toList)
+  | c@(.call _ _) | c@(.callInd _ _) => Id.run do
+    let mut keys : List String := []
+    let mut paths : Std.HashSet RoParamPath := {}
+    for (tgt, rArgs) in roCalleeTargets ctx st c do
+      let sum := fnSums.getD tgt {}
+      for (srcIdx, pFlds) in sum.retParamFields do
+        if let some srcA := rArgs[srcIdx]? then
+          let fullSrcFlds := roCapFlds (pFlds ++ flds)
+          if fullSrcFlds.isEmpty then
+            keys := keys ++ roExprAddrTargets ctx st fnSums srcA
+            for p in (roExprParamPaths ctx st fnSums srcA).toList do
+              paths := paths.insert p
+          else
+            let (sks, sps) := roFieldValueExprTargets ctx st fnSums srcA fullSrcFlds
+            keys := keys ++ sks
+            for p in sps do paths := paths.insert p
+      for (retFlds, srcIdx, srcFlds) in sum.retFieldParamFields do
+        if let (some rem, some srcA) := (roStripPrefix? retFlds flds, rArgs[srcIdx]?) then
+          let fullSrcFlds := roCapFlds (srcFlds ++ rem)
+          if fullSrcFlds.isEmpty then
+            keys := keys ++ roExprAddrTargets ctx st fnSums srcA
+            for p in (roExprParamPaths ctx st fnSums srcA).toList do
+              paths := paths.insert p
+          else
+            let (sks, sps) := roFieldValueExprTargets ctx st fnSums srcA fullSrcFlds
+            keys := keys ++ sks
+            for p in sps do paths := paths.insert p
+    (roDedup keys, paths.toList)
+  | _ =>
+    let sks := roExprStructKeys ctx st fnSums e
+    let fKeys := sks.map (roAppendFieldSuffix ctx st.varTys · flds)
+    let direct := roDedup <| fKeys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+    let pfxKeys :=
+      if !direct.isEmpty then direct
+      else roDedup <| fKeys.flatMap fun v =>
+        let pfx := v ++ "."
+        st.addrOfLocal.toList.flatMap fun (k, s) => if k.startsWith pfx then s.toList else []
+    let found :=
+      if !pfxKeys.isEmpty then pfxKeys
+      else
+        let skDirect := roDedup <| sks.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+        if !skDirect.isEmpty then skDirect
+        else roDedup (fKeys.map roPtrSymTarget)
+    let paramPs := fKeys.foldl (fun acc fk => roUnionPSet acc (st.paramAccessPaths.getD fk {})) {}
+    (found, paramPs.toList)
+
 private structure RoExtractedAliases where
   srcRo : Bool
   srcPSet : Std.HashSet Nat
   srcPFs : Std.HashSet (Nat × List String)
   srcPDs : Std.HashSet (Nat × List String)
-  srcPAs : Std.HashSet (Nat × List (List String) × Bool)
+  srcPAs : Std.HashSet RoParamPath
   srcAddrs : List String
 
 private def roExtractFieldAliases (ctx : RoCheckCtx) (fnSums : Std.HashMap String RoFnSummary)
     (roRet : Std.HashSet String) (cur : RoCheckFnState) (srcA : Expr) (srcFlds : List String) :
     RoExtractedAliases :=
   let srcRo := roExprFieldIsRo ctx roRet fnSums cur srcA srcFlds
+  let (fvKeys, fvPaths) :=
+    if srcFlds.isEmpty then ([], [])
+    else roFieldValueExprTargets ctx cur fnSums srcA srcFlds
   let srcAddrs :=
     if srcFlds.isEmpty then roExprAddrTargets ctx cur fnSums srcA
-    else (roExprStructKeys ctx cur fnSums srcA).map (roAppendFieldSuffix ctx cur.varTys · srcFlds)
-  let srcPFs := roExtendParamFields (roExprParamFields ctx cur fnSums srcA) srcFlds
-  let srcPSet := srcPFs.fold (fun m (idx, _) => m.insert idx) {}
-  let srcPAs := roMapAppendFields (roExprParamPaths ctx cur fnSums srcA) srcFlds
+    else
+      roDedup <| fvKeys ++
+        (roExprStructKeys ctx cur fnSums srcA).map (roAppendFieldSuffix ctx cur.varTys · srcFlds)
+  let srcPFs0 := roExtendParamFields (roExprParamFields ctx cur fnSums srcA) srcFlds
+  let srcPFs :=
+    if srcFlds.isEmpty then srcPFs0
+    else roUnionPSet srcPFs0 (roExprFieldParamFields ctx cur fnSums srcA srcFlds)
+  let srcPAs0 := roMapAppendFields (roExprParamPaths ctx cur fnSums srcA) srcFlds
+  let srcPAs := fvPaths.foldl (fun acc p => acc.insert p) srcPAs0
+  let srcPSet0 := srcPFs.fold (fun m (idx, _) => m.insert idx) {}
+  let srcPSet := srcPAs.fold (fun m p => m.insert p.paramIdx) srcPSet0
   { srcRo, srcPSet, srcPFs, srcPDs := roExprParamDerefFields ctx cur fnSums srcA,
     srcPAs, srcAddrs }
 
@@ -1107,75 +1208,28 @@ private def roRecordSubOutTaintSegs (ctx : RoCheckCtx) (cur : RoCheckFnState) (d
     (dstSegs : List (List String)) (subRo : List (List String))
     (subP : List (List String × Nat × List String)) : RoCheckFnState :=
   let c1 := subRo.foldl (fun s rf =>
-    let p := roPathAppendFields (dstSegs, false) rf
+    let p := roPathAppendFields (dstSegs, false, false) rf
     roRecordOutRo s dstIdx p.1) cur
   subP.foldl (fun s (rf, cSrc, cSrcFlds) =>
-    let p := roPathAppendFields (dstSegs, false) rf
+    let p := roPathAppendFields (dstSegs, false, false) rf
     roRecordOutParam ctx s dstIdx p.1 cSrc [roCapFlds cSrcFlds]) c1
 
-private partial def roFieldValueExprTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
-    (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String) :
-    List String × List (Nat × List (List String) × Bool) :=
-  match e with
-  | .cast _ sub => roFieldValueExprTargets ctx st fnSums sub flds
-  | .ternary _ t el =>
-    let (k1, p1) := roFieldValueExprTargets ctx st fnSums t flds
-    let (k2, p2) := roFieldValueExprTargets ctx st fnSums el flds
-    let ps := roUnionPSet (p1.foldl (·.insert ·) {}) (p2.foldl (·.insert ·) {})
-    (roDedup (k1 ++ k2), ps.toList)
-  | c@(.call _ _) | c@(.callInd _ _) => Id.run do
-    let mut keys : List String := []
-    let mut paths : Std.HashSet (Nat × List (List String) × Bool) := {}
-    for (tgt, rArgs) in roCalleeTargets ctx st c do
-      let sum := fnSums.getD tgt {}
-      for (retFlds, srcIdx, srcFlds) in sum.retFieldParamFields do
-        if let (some rem, some srcA) := (roStripPrefix? retFlds flds, rArgs[srcIdx]?) then
-          let fullSrcFlds := roCapFlds (srcFlds ++ rem)
-          if fullSrcFlds.isEmpty then
-            keys := keys ++ roExprAddrTargets ctx st fnSums srcA
-            for p in (roExprParamPaths ctx st fnSums srcA).toList do
-              paths := paths.insert p
-          else
-            let (sks, sps) := roFieldValueExprTargets ctx st fnSums srcA fullSrcFlds
-            keys := keys ++ sks
-            for p in sps do paths := paths.insert p
-    (roDedup keys, paths.toList)
-  | _ =>
-    let sks := roExprStructKeys ctx st fnSums e
-    let fKeys := sks.map (roAppendFieldSuffix ctx st.varTys · flds)
-    let direct := roDedup <| fKeys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
-    let pfxKeys :=
-      if !direct.isEmpty then direct
-      else roDedup <| fKeys.flatMap fun v =>
-        let pfx := v ++ "."
-        st.addrOfLocal.toList.flatMap fun (k, s) => if k.startsWith pfx then s.toList else []
-    let found :=
-      if !pfxKeys.isEmpty then pfxKeys
-      else
-        let skDirect := roDedup <| sks.flatMap fun k => (st.addrOfLocal.getD k {}).toList
-        if !skDirect.isEmpty then skDirect
-        else roDedup (fKeys.map roPtrSymTarget)
-    let paramPs := fKeys.foldl (fun acc fk => roUnionPSet acc (st.paramAccessPaths.getD fk {})) {}
-    (found, paramPs.toList)
+private def roIdxPathDeref (p : RoParamPath) : RoParamPath :=
+  let (s, pend, ovf) := roPathDeref (p.segs, p.pendingAddr, p.overflow)
+  { p with segs := s, pendingAddr := pend, overflow := ovf }
 
-private def roIdxPathDeref (p : Nat × List (List String) × Bool) :
-    Nat × List (List String) × Bool :=
-  let (s, pend) := roPathDeref (p.2.1, p.2.2)
-  (p.1, s, pend)
-
-private def roIdxPathAppendFields (p : Nat × List (List String) × Bool) (flds : List String) :
-    Nat × List (List String) × Bool :=
-  let (s, pend) := roPathAppendFields (p.2.1, p.2.2) flds
-  (p.1, s, pend)
+private def roIdxPathAppendFields (p : RoParamPath) (flds : List String) : RoParamPath :=
+  let (s, pend, ovf) := roPathAppendFields (p.segs, p.pendingAddr, p.overflow) flds
+  { p with segs := s, pendingAddr := pend, overflow := ovf }
 
 private def roResolveSegsTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
     (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (segs : List (List String)) :
-    List String × List (Nat × List (List String) × Bool) := Id.run do
+    List String × List RoParamPath := Id.run do
   match segs with
   | [] | [_] => ([], [])
   | seg0 :: rest =>
     let mut keys : List String := []
-    let mut pPaths : Std.HashSet (Nat × List (List String) × Bool) := {}
+    let mut pPaths : Std.HashSet RoParamPath := {}
     let ePaths := (roExprParamPaths ctx st fnSums e).toList
     if seg0.isEmpty then
       keys := roExprAddrTargets ctx st fnSums e
@@ -1194,7 +1248,7 @@ private def roResolveSegsTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
       let nextFieldKeys :=
         if seg.isEmpty then keys
         else keys.map (roAppendFieldSuffix ctx st.varTys · seg)
-      let mut nextPPaths : Std.HashSet (Nat × List (List String) × Bool) := {}
+      let mut nextPPaths : Std.HashSet RoParamPath := {}
       for p in pPaths.toList do
         nextPPaths := nextPPaths.insert (roIdxPathDeref (roIdxPathAppendFields p seg))
       for fk in nextFieldKeys do
@@ -1230,155 +1284,11 @@ private def roExprSegsIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
     let (ks, _) := roResolveSegsTargets ctx st fnSums e segs
     ks.any fun k => ctx.roSyms.contains k || st.roVars.contains k
 
-private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
-    (fnSums : Std.HashMap String RoFnSummary) (roRet : Std.HashSet String)
-    (disp : String) (args : List Expr) (sum : RoFnSummary) : Except String RoCheckFnState := do
-  let mut cur := st0
-  let allMut := sum.mutFields ++
-    (sum.mutFlags.zipIdx.filterMap fun (isMut, i) => if isMut then some (i, []) else none)
-  for (i, flds) in allMut do
-    if let some a := args[i]? then
-      let bad :=
-        if flds.isEmpty then roExprHasAnySubfieldRo ctx roRet fnSums cur a
-        else roExprFieldIsRo ctx roRet fnSums cur a flds
-      if bad then
-        throw s!"cannot pass read-only .rodata pointer to mutating call '{disp}'"
-      for (cIdx, cFlds) in (roExprParamFields ctx cur fnSums a).toList do
-        cur := roMarkParamMut cur cIdx
-          (if flds.isEmpty then cFlds else roAppendFldsNoCycle cFlds flds)
-  for (i, flds) in sum.derefMutFields do
-    if let some a := args[i]? then
-      let valBad := !flds.isEmpty && roExprIsStructVal ctx cur a &&
-        (roFieldValueExprTargets ctx cur fnSums a flds).1.any fun k =>
-          ctx.roSyms.contains k || roKeySubfieldIsRo cur k
-      if roExprAddrFieldContentIsRo ctx roRet fnSums cur a flds || valBad then
-        throw s!"cannot pass read-only .rodata pointer contents to mutating call '{disp}'"
-      let pfs := roUnionPSet (roExprParamFields ctx cur fnSums a)
-        (roExprParamDerefFields ctx cur fnSums a)
-      for (cIdx, cFlds) in pfs.toList do
-        let dm := cur.derefMutFields.insert (cIdx, roAppendFldsNoCycle cFlds flds)
-        cur := { cur with derefMutFields := dm }
-  for (i, flds) in sum.outRoFields do
-    if let some a := args[i]? then
-      for tgt in roExprAddrTargets ctx cur fnSums a do
-        let k := roAppendFieldSuffix ctx cur.varTys tgt flds
-        cur := { cur with roVars := cur.roVars.insert k }
-      for (cIdx, cSegs, cPend) in (roExprParamPaths ctx cur fnSums a).toList do
-        let (tSegs, tPend) := roPathAppendFields (roPathDeref (cSegs, cPend)) (roCapFlds flds)
-        if !tPend && tSegs.length ≥ 2 then
-          cur := roRecordOutRo cur cIdx tSegs
-  let mut outPCache : Std.HashMap (Nat × List String) RoExtractedAliases := {}
-  let mut outPDstCache : Std.HashMap Nat
-      (List String × List (Nat × List (List String) × Bool)) := {}
-  let mut outPSrcPathCache : Std.HashMap Nat (List (Nat × List (List String) × Bool)) := {}
-  for (dstIdx, dstFlds, srcIdx, srcFlds) in sum.outParamFields do
-    if let (some dstA, some srcA) := (args[dstIdx]?, args[srcIdx]?) then
-      let (dstTgts, dstPaths) ← match outPDstCache.get? dstIdx with
-        | some v => pure v
-        | none =>
-          let v := (roExprAddrTargets ctx cur fnSums dstA,
-            (roExprParamPaths ctx cur fnSums dstA).toList)
-          outPDstCache := outPDstCache.insert dstIdx v
-          pure v
-      if !dstTgts.isEmpty || !dstPaths.isEmpty then
-        let info ← match outPCache.get? (srcIdx, srcFlds) with
-          | some i => pure i
-          | none =>
-            let i := roExtractFieldAliases ctx fnSums roRet cur srcA srcFlds
-            outPCache := outPCache.insert (srcIdx, srcFlds) i
-            pure i
-        for tgt in dstTgts do
-          let dk := roAppendFieldSuffix ctx cur.varTys tgt dstFlds
-          cur := roApplyExtractedAliases cur dk info
-          if dstFlds.isEmpty && srcFlds.isEmpty then
-            for sk in roExprStructKeys ctx cur fnSums srcA do
-              cur := roCopyStructSubfields ctx cur sk dk
-        let (subRo, subP) :=
-          if dstFlds.isEmpty && srcFlds.isEmpty && roExprIsStructVal ctx cur srcA then
-            roCollectStructExprTaint ctx roRet fnSums cur srcA
-          else ([], [])
-        let srcPaths ← match outPSrcPathCache.get? srcIdx with
-          | some ps => pure ps
-          | none =>
-            let ps := (roExprParamPaths ctx cur fnSums srcA).toList
-            outPSrcPathCache := outPSrcPathCache.insert srcIdx ps
-            pure ps
-        for (cDst, cDstSegs, cDstPend) in dstPaths do
-          let (dSegs, dPend) :=
-            roPathAppendFields (roPathDeref (cDstSegs, cDstPend)) (roCapFlds dstFlds)
-          if !dPend && dSegs.length ≥ 2 then
-            if info.srcRo then
-              cur := roRecordOutRo cur cDst dSegs
-            for (cSrc, cSrcSegs, cSrcPend) in srcPaths do
-              if !cSrcPend then
-                let (sSegs, _) := roPathAppendFields (cSrcSegs, false) (roCapFlds srcFlds)
-                cur := roRecordOutParam ctx cur cDst dSegs cSrc sSegs
-            cur := roRecordSubOutTaintSegs ctx cur cDst dSegs subRo subP
-  for (i, dstSegs) in sum.derefOutRoFields do
-    if let some a := args[i]? then
-      let (localKeys, outPaths) := roResolveSegsTargets ctx cur fnSums a dstSegs
-      for k in localKeys do
-        cur := { cur with roVars := cur.roVars.insert k }
-      for (cIdx, cSegs, cPend) in outPaths do
-        if !cPend && cSegs.length ≥ 2 then
-          cur := roRecordOutRo cur cIdx cSegs
-  let mut dDstCache : Std.HashMap (Nat × List (List String))
-      (List String × List (Nat × List (List String) × Bool)) := {}
-  let mut dSrcCache : Std.HashMap (Nat × List (List String))
-      (Bool × List String × List (Nat × List (List String) × Bool)) := {}
-  for (dstIdx, dstSegs, srcIdx, srcSegs) in sum.derefOutParamFields do
-    if let (some dstA, some srcA) := (args[dstIdx]?, args[srcIdx]?) then
-      let (dstLocalKeys, dstOutPaths) ← match dDstCache.get? (dstIdx, dstSegs) with
-        | some v => pure v
-        | none =>
-          let v := roResolveSegsTargets ctx cur fnSums dstA dstSegs
-          dDstCache := dDstCache.insert (dstIdx, dstSegs) v
-          pure v
-      if !dstLocalKeys.isEmpty || !dstOutPaths.isEmpty then
-        let (srcRo, srcLocalKeys, srcOutPaths) ← match dSrcCache.get? (srcIdx, srcSegs) with
-          | some v => pure v
-          | none =>
-            let sRo := roExprSegsIsRo ctx roRet fnSums cur srcA srcSegs
-            let (sKs, sPs) :=
-              if srcSegs == [[]] then
-                (roExprAddrTargets ctx cur fnSums srcA,
-                  (roExprParamPaths ctx cur fnSums srcA).toList)
-              else if srcSegs.length == 1 then
-                let sf := srcSegs.headD []
-                let (ks, ps) := roFieldValueExprTargets ctx cur fnSums srcA sf
-                let ps' := ps ++ (roExprParamPaths ctx cur fnSums srcA).toList.map
-                  (roIdxPathAppendFields · sf)
-                (ks, ps')
-              else roResolveSegsTargets ctx cur fnSums srcA srcSegs
-            let v := (sRo, sKs, sPs)
-            dSrcCache := dSrcCache.insert (srcIdx, srcSegs) v
-            pure v
-        for dk in dstLocalKeys do
-          if srcSegs == [[]] then
-            cur := roApplyStoreAliases ctx cur fnSums roRet dk srcA
-          else if srcSegs.length == 1 then
-            let info := roExtractFieldAliases ctx fnSums roRet cur srcA (srcSegs.headD [])
-            cur := roApplyExtractedAliases cur dk info
-          else
-            if srcRo then
-              cur := { cur with roVars := cur.roVars.insert dk }
-            let srcPSet := srcOutPaths.foldl (fun s (idx, _, _) => s.insert idx) {}
-            let srcPASet := srcOutPaths.foldl (fun s p => s.insert p) {}
-            let filteredKeys := srcLocalKeys.filter (· != dk)
-            cur := roRecordKeyAliases cur dk srcPSet {} {} filteredKeys srcPASet
-        let (subRo, subP) :=
-          if srcSegs == [[]] && roExprIsStructVal ctx cur srcA then
-            roCollectStructExprTaint ctx roRet fnSums cur srcA
-          else ([], [])
-        for (cDst, cDstSegs, cDstPend) in dstOutPaths do
-          if !cDstPend && cDstSegs.length ≥ 2 then
-            if srcRo then
-              cur := roRecordOutRo cur cDst cDstSegs
-            for (cSrc, cSrcSegs, cSrcPend) in srcOutPaths do
-              if !cSrcPend then
-                cur := roRecordOutParam ctx cur cDst cDstSegs cSrc cSrcSegs
-            cur := roRecordSubOutTaintSegs ctx cur cDst cDstSegs subRo subP
-  pure cur
+private def roPathsHaveReached (ctx : RoCheckCtx) (ps : List RoParamPath) : Bool :=
+  ps.any fun p => !p.pendingAddr && ctx.roParamReached.contains (ctx.curFn, p.paramIdx)
+
+private def roPathsHaveReachedOvf (ctx : RoCheckCtx) (ps : List RoParamPath) : Bool :=
+  ps.any fun p => p.overflow && ctx.roParamReached.contains (ctx.curFn, p.paramIdx)
 
 private def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
     (roParamReached : Std.HashSet (String × Nat)) (curFn : String)
@@ -1408,7 +1318,7 @@ private def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
             return true
       for (ak, paSet) in st.paramAccessPaths.toList do
         if ak == k || ak.startsWith pfx then
-          if paSet.toList.any (fun (idx, _, _) => roParamReached.contains (curFn, idx)) then
+          if paSet.toList.any (fun p => roParamReached.contains (curFn, p.paramIdx)) then
             return true
       for (ak, nextSet) in st.addrOfLocal.toList do
         if ak == k || ak.startsWith pfx then
@@ -1417,18 +1327,241 @@ private def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
               work := nk :: work
   return false
 
-private def roArgMayCarryRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
+private partial def roArgMayCarryRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
     (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState)
     (roParamReached : Std.HashSet (String × Nat)) (curFn : String) (e : Expr) : Bool :=
-  roExprHasAnySubfieldRo ctx roRet fnSums st e ||
-  (roExprParamFields ctx st fnSums e).toList.any
-    (fun (idx, _) => roParamReached.contains (curFn, idx)) ||
-  (roExprParamDerefFields ctx st fnSums e).toList.any
-    (fun (idx, _) => roParamReached.contains (curFn, idx)) ||
-  (roExprParamPaths ctx st fnSums e).toList.any
-    (fun (idx, _, _) => roParamReached.contains (curFn, idx)) ||
-  roKeyReachableMayBeRo ctx st roParamReached curFn
-    (roDedup (roExprAddrTargets ctx st fnSums e ++ roExprStructKeys ctx st fnSums e))
+  let direct :=
+    roExprHasAnySubfieldRo ctx roRet fnSums st e ||
+    (roExprParamFields ctx st fnSums e).toList.any
+      (fun (idx, _) => roParamReached.contains (curFn, idx)) ||
+    (roExprParamDerefFields ctx st fnSums e).toList.any
+      (fun (idx, _) => roParamReached.contains (curFn, idx)) ||
+    (roExprParamPaths ctx st fnSums e).toList.any
+      (fun p => roParamReached.contains (curFn, p.paramIdx)) ||
+    roKeyReachableMayBeRo ctx st roParamReached curFn
+      (roDedup (roExprAddrTargets ctx st fnSums e ++ roExprStructKeys ctx st fnSums e)) ||
+    (roExprIsStructVal ctx st e &&
+      (roCollectStructExprTaint ctx roRet fnSums st e).2.any
+        (fun (_, idx, _) => roParamReached.contains (curFn, idx)))
+  direct ||
+  match e with
+  | .cast _ sub | .unary .pos sub | .unary .neg sub | .unary .bitnot sub
+  | .unary .deref sub =>
+    roArgMayCarryRo ctx roRet fnSums st roParamReached curFn sub
+  | .ternary _ t el =>
+    roArgMayCarryRo ctx roRet fnSums st roParamReached curFn t ||
+    roArgMayCarryRo ctx roRet fnSums st roParamReached curFn el
+  | .binary op l r =>
+    roPreservingBinOp op &&
+    (roArgMayCarryRo ctx roRet fnSums st roParamReached curFn l ||
+     roArgMayCarryRo ctx roRet fnSums st roParamReached curFn r)
+  | .field base _ =>
+    (roFieldKeyOfExpr ctx st e).isNone &&
+    roArgMayCarryRo ctx roRet fnSums st roParamReached curFn base
+  | .arrow base _ =>
+    match base with
+    | .call _ _ | .callInd _ _ | .field _ _ | .ternary _ _ _ | .cast _ _ =>
+      roArgMayCarryRo ctx roRet fnSums st roParamReached curFn base
+    | _ => false
+  | c@(.call _ _) | c@(.callInd _ _) =>
+    if let some args := roVecLoaduArgs? ctx st c then
+      args.any (roArgMayCarryRo ctx roRet fnSums st roParamReached curFn)
+    else if let some args := roDirectIntrinsicArgs? ctx st false c then
+      args.any (roArgMayCarryRo ctx roRet fnSums st roParamReached curFn)
+    else
+      (roCalleeTargets ctx st c).any fun (tgt, rArgs) =>
+        let sum := fnSums.getD tgt {}
+        roRet.contains tgt || sum.retRo || !sum.retRoFields.isEmpty ||
+        sum.retParamFields.any (fun (i, _) =>
+          (rArgs[i]?).any (roArgMayCarryRo ctx roRet fnSums st roParamReached curFn)) ||
+        sum.retFieldParamFields.any (fun (_, i, _) =>
+          (rArgs[i]?).any (roArgMayCarryRo ctx roRet fnSums st roParamReached curFn))
+  | _ => false
+
+private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
+    (fnSums : Std.HashMap String RoFnSummary) (roRet : Std.HashSet String)
+    (disp : String) (args : List Expr) (sum : RoFnSummary) : Except String RoCheckFnState := do
+  let mut cur := st0
+  let allMut := sum.mutFields ++
+    (sum.mutFlags.zipIdx.filterMap fun (isMut, i) => if isMut then some (i, []) else none)
+  for (i, flds) in allMut do
+    if let some a := args[i]? then
+      let bad :=
+        if flds.isEmpty then roExprHasAnySubfieldRo ctx roRet fnSums cur a
+        else roExprFieldIsRo ctx roRet fnSums cur a flds
+      if bad then
+        throw s!"cannot pass read-only .rodata pointer to mutating call '{disp}'"
+      if roPathsHaveReachedOvf ctx (roExprParamPaths ctx cur fnSums a).toList then
+        throw s!"cannot pass >={roMaxDerefDepth}-deref read-only pointer to mutating call '{disp}'"
+      for (cIdx, cFlds) in (roExprParamFields ctx cur fnSums a).toList do
+        cur := roMarkParamMut cur cIdx
+          (if flds.isEmpty then cFlds else roAppendFldsNoCycle cFlds flds)
+  for (i, flds) in sum.derefMutFields do
+    if let some a := args[i]? then
+      let valBad := !flds.isEmpty && roExprIsStructVal ctx cur a &&
+        (roFieldValueExprTargets ctx cur fnSums a flds).1.any fun k =>
+          ctx.roSyms.contains k || roKeySubfieldIsRo cur k
+      if roExprAddrFieldContentIsRo ctx roRet fnSums cur a flds || valBad then
+        throw s!"cannot pass read-only .rodata pointer contents to mutating call '{disp}'"
+      let aPaths := (roExprParamPaths ctx cur fnSums a).toList
+      if aPaths.any (fun p =>
+          (p.overflow || (!p.pendingAddr && p.segs.length ≥ roMaxDerefDepth)) &&
+          ctx.roParamReached.contains (ctx.curFn, p.paramIdx)) then
+        throw s!"cannot pass >={roMaxDerefDepth}-deref read-only contents to mutating call '{disp}'"
+      let pfs := roUnionPSet (roExprParamFields ctx cur fnSums a)
+        (roExprParamDerefFields ctx cur fnSums a)
+      for (cIdx, cFlds) in pfs.toList do
+        let dm := cur.derefMutFields.insert (cIdx, roAppendFldsNoCycle cFlds flds)
+        cur := { cur with derefMutFields := dm }
+  for (i, flds) in sum.outRoFields do
+    if let some a := args[i]? then
+      for tgt in roExprAddrTargets ctx cur fnSums a do
+        let k := roAppendFieldSuffix ctx cur.varTys tgt flds
+        cur := { cur with roVars := cur.roVars.insert k }
+      for p in (roExprParamPaths ctx cur fnSums a).toList do
+        let (tSegs, tPend, tOvf) := roPathDerefFields p flds
+        if !tPend && tOvf then
+          throw s!"cannot store read-only .rodata pointer through >={roMaxDerefDepth} dereferences"
+        if !tPend && !tOvf && tSegs.length ≥ 2 then
+          cur := roRecordOutRo cur p.paramIdx tSegs
+  let mut outPCache : Std.HashMap (Nat × List String) RoExtractedAliases := {}
+  let mut outPDstCache : Std.HashMap Nat (List String × List RoParamPath) := {}
+  let mut outPSrcPathCache : Std.HashMap Nat (List RoParamPath) := {}
+  for (dstIdx, dstFlds, srcIdx, srcFlds) in sum.outParamFields do
+    if let (some dstA, some srcA) := (args[dstIdx]?, args[srcIdx]?) then
+      let (dstTgts, dstPaths) ← match outPDstCache.get? dstIdx with
+        | some v => pure v
+        | none =>
+          let v := (roExprAddrTargets ctx cur fnSums dstA,
+            (roExprParamPaths ctx cur fnSums dstA).toList)
+          outPDstCache := outPDstCache.insert dstIdx v
+          pure v
+      if !dstTgts.isEmpty || !dstPaths.isEmpty then
+        let info ← match outPCache.get? (srcIdx, srcFlds) with
+          | some i => pure i
+          | none =>
+            let i := roExtractFieldAliases ctx fnSums roRet cur srcA srcFlds
+            outPCache := outPCache.insert (srcIdx, srcFlds) i
+            pure i
+        for tgt in dstTgts do
+          let dk := roAppendFieldSuffix ctx cur.varTys tgt dstFlds
+          cur := roApplyExtractedAliases cur dk info
+          if dstFlds.isEmpty && srcFlds.isEmpty then
+            for sk in roExprStructKeys ctx cur fnSums srcA do
+              cur := roCopyStructSubfields ctx cur sk dk
+        let (subRo, subP) :=
+          if srcFlds.isEmpty && roExprIsStructVal ctx cur srcA then
+            roCollectStructExprTaint ctx roRet fnSums cur srcA
+          else ([], [])
+        let srcPaths ← match outPSrcPathCache.get? srcIdx with
+          | some ps => pure ps
+          | none =>
+            let ps := (roExprParamPaths ctx cur fnSums srcA).toList
+            outPSrcPathCache := outPSrcPathCache.insert srcIdx ps
+            pure ps
+        let srcFieldPaths :=
+          if srcFlds.isEmpty then []
+          else (roFieldValueExprTargets ctx cur fnSums srcA srcFlds).2
+        if roPathsHaveReachedOvf ctx srcPaths || roPathsHaveReachedOvf ctx srcFieldPaths then
+          throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} dereferences"
+        let srcMayCarryRo :=
+          info.srcRo || !subRo.isEmpty || roPathsHaveReached ctx srcPaths ||
+          roPathsHaveReached ctx srcFieldPaths ||
+          subP.any (fun (_, cSrc, _) => ctx.roParamReached.contains (ctx.curFn, cSrc)) ||
+          roArgMayCarryRo ctx roRet fnSums cur ctx.roParamReached ctx.curFn srcA
+        for dp in dstPaths do
+          let (dSegs, dPend, dOvf) := roPathDerefFields dp dstFlds
+          if !dPend && dOvf then
+            if srcMayCarryRo then
+              throw s!"cannot store read-only pointer through >={roMaxDerefDepth} dereferences"
+          else if !dPend && dSegs.length ≥ 2 then
+            if info.srcRo then
+              cur := roRecordOutRo cur dp.paramIdx dSegs
+            for sp in srcPaths do
+              if !sp.pendingAddr then
+                let (sSegs, _, _) :=
+                  roPathAppendFields (sp.segs, false, sp.overflow) (roCapFlds srcFlds)
+                cur := roRecordOutParam ctx cur dp.paramIdx dSegs sp.paramIdx sSegs
+            for sp in srcFieldPaths do
+              if !sp.pendingAddr then
+                cur := roRecordOutParam ctx cur dp.paramIdx dSegs sp.paramIdx sp.segs
+            cur := roRecordSubOutTaintSegs ctx cur dp.paramIdx dSegs subRo subP
+  for (i, dstSegs) in sum.derefOutRoFields do
+    if let some a := args[i]? then
+      let (localKeys, outPaths) := roResolveSegsTargets ctx cur fnSums a dstSegs
+      for k in localKeys do
+        cur := { cur with roVars := cur.roVars.insert k }
+      for p in outPaths do
+        if !p.pendingAddr && p.overflow then
+          throw s!"cannot store read-only .rodata pointer through >={roMaxDerefDepth} dereferences"
+        if !p.pendingAddr && !p.overflow && p.segs.length ≥ 2 then
+          cur := roRecordOutRo cur p.paramIdx p.segs
+  let mut dDstCache : Std.HashMap (Nat × List (List String))
+      (List String × List RoParamPath) := {}
+  let mut dSrcCache : Std.HashMap (Nat × List (List String))
+      (Bool × List String × List RoParamPath) := {}
+  for (dstIdx, dstSegs, srcIdx, srcSegs) in sum.derefOutParamFields do
+    if let (some dstA, some srcA) := (args[dstIdx]?, args[srcIdx]?) then
+      let (dstLocalKeys, dstOutPaths) ← match dDstCache.get? (dstIdx, dstSegs) with
+        | some v => pure v
+        | none =>
+          let v := roResolveSegsTargets ctx cur fnSums dstA dstSegs
+          dDstCache := dDstCache.insert (dstIdx, dstSegs) v
+          pure v
+      if !dstLocalKeys.isEmpty || !dstOutPaths.isEmpty then
+        let (srcRo, srcLocalKeys, srcOutPaths) ← match dSrcCache.get? (srcIdx, srcSegs) with
+          | some v => pure v
+          | none =>
+            let sRo := roExprSegsIsRo ctx roRet fnSums cur srcA srcSegs
+            let (sKs, sPs) :=
+              if srcSegs == [[]] then
+                (roExprAddrTargets ctx cur fnSums srcA,
+                  (roExprParamPaths ctx cur fnSums srcA).toList)
+              else if srcSegs.length == 1 then
+                let sf := srcSegs.headD []
+                let (ks, ps) := roFieldValueExprTargets ctx cur fnSums srcA sf
+                let ps' := ps ++ (roExprParamPaths ctx cur fnSums srcA).toList.map
+                  (roIdxPathAppendFields · sf)
+                (ks, ps')
+              else roResolveSegsTargets ctx cur fnSums srcA srcSegs
+            let v := (sRo, sKs, sPs)
+            dSrcCache := dSrcCache.insert (srcIdx, srcSegs) v
+            pure v
+        if roPathsHaveReachedOvf ctx srcOutPaths then
+          throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} dereferences"
+        for dk in dstLocalKeys do
+          if srcSegs == [[]] then
+            cur := roApplyStoreAliases ctx cur fnSums roRet dk srcA
+          else if srcSegs.length == 1 then
+            let info := roExtractFieldAliases ctx fnSums roRet cur srcA (srcSegs.headD [])
+            cur := roApplyExtractedAliases cur dk info
+          else
+            if srcRo then
+              cur := { cur with roVars := cur.roVars.insert dk }
+            let srcPSet := srcOutPaths.foldl (fun s p => s.insert p.paramIdx) {}
+            let srcPASet := srcOutPaths.foldl (fun s p => s.insert p) {}
+            let filteredKeys := srcLocalKeys.filter (· != dk)
+            cur := roRecordKeyAliases cur dk srcPSet {} {} filteredKeys srcPASet
+        let (subRo, subP) :=
+          if srcSegs == [[]] && roExprIsStructVal ctx cur srcA then
+            roCollectStructExprTaint ctx roRet fnSums cur srcA
+          else ([], [])
+        let srcMayCarryRo :=
+          srcRo || !subRo.isEmpty || roPathsHaveReached ctx srcOutPaths ||
+          subP.any (fun (_, cSrc, _) => ctx.roParamReached.contains (ctx.curFn, cSrc)) ||
+          roArgMayCarryRo ctx roRet fnSums cur ctx.roParamReached ctx.curFn srcA
+        for dp in dstOutPaths do
+          if !dp.pendingAddr && dp.overflow then
+            if srcMayCarryRo then
+              throw s!"cannot store read-only pointer through >={roMaxDerefDepth} dereferences"
+          else if !dp.pendingAddr && dp.segs.length ≥ 2 then
+            if srcRo then
+              cur := roRecordOutRo cur dp.paramIdx dp.segs
+            for sp in srcOutPaths do
+              if !sp.pendingAddr then
+                cur := roRecordOutParam ctx cur dp.paramIdx dp.segs sp.paramIdx sp.segs
+            cur := roRecordSubOutTaintSegs ctx cur dp.paramIdx dp.segs subRo subP
+  pure cur
 
 mutual
   private partial def roCheckExprCalls (ctx : RoCheckCtx) (st : RoCheckFnState)
@@ -1460,19 +1593,28 @@ mutual
           for (pIdx, flds) in pPFs do
             cur := roMarkParamMut cur pIdx flds
           let pPaths := (roExprParamPaths ctx cur fnSums p).toList
+          let vPaths := (roExprParamPaths ctx cur fnSums v).toList
+          if roPathsHaveReachedOvf ctx vPaths then
+            throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} dereferences"
+          let vMayCarryRo := roExprIsRo ctx roRet fnSums cur v ||
+            roArgMayCarryRo ctx roRet fnSums cur ctx.roParamReached ctx.curFn v
+          for dp in pPaths do
+            let (_, tPend, tOvf) := roPathDerefFields dp
+            if !tPend && tOvf && vMayCarryRo then
+              throw s!"cannot store read-only pointer through >={roMaxDerefDepth} dereferences"
           if roExprIsRo ctx roRet fnSums cur v then
             for tgt in roExprAddrTargets ctx cur fnSums p do
               cur := { cur with roVars := cur.roVars.insert tgt }
-            for (pIdx, pSegs, pPend) in pPaths do
-              let (tSegs, tPend) := roPathDeref (pSegs, pPend)
-              if !tPend && tSegs.length ≥ 2 then
-                cur := roRecordOutRo cur pIdx tSegs
-          for (srcIdx, srcSegs, srcPend) in (roExprParamPaths ctx cur fnSums v).toList do
-            if !srcPend then
-              for (dstIdx, dstSegs, dstPend) in pPaths do
-                let (tSegs, tPend) := roPathDeref (dstSegs, dstPend)
-                if !tPend && tSegs.length ≥ 2 then
-                  cur := roRecordOutParam ctx cur dstIdx tSegs srcIdx srcSegs
+            for dp in pPaths do
+              let (tSegs, tPend, tOvf) := roPathDerefFields dp
+              if !tPend && !tOvf && tSegs.length ≥ 2 then
+                cur := roRecordOutRo cur dp.paramIdx tSegs
+          for sp in vPaths do
+            if !sp.pendingAddr then
+              for dp in pPaths do
+                let (tSegs, tPend, tOvf) := roPathDerefFields dp
+                if !tPend && !tOvf && tSegs.length ≥ 2 then
+                  cur := roRecordOutParam ctx cur dp.paramIdx tSegs sp.paramIdx sp.segs
           return cur
       | _ => pure ()
       for (disp, tgt, rArgs) in roCalleeTargetsWithDisp ctx cur c do
@@ -1513,30 +1655,47 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
       cur := { cur with derefMutFields := dm }
     let ptrPaths := (roExprParamPaths ctx cur fnSums ptrE).toList
     let tgts := roExprAddrTargets ctx cur fnSums ptrE
+    let rhsPaths := match rhs? with
+      | some rhs => (roExprParamPaths ctx cur fnSums rhs).toList
+      | none => []
+    let (rhsSubRo, rhsSubP) := match rhs? with
+      | some rhs =>
+        if roExprIsStructVal ctx cur rhs then roCollectStructExprTaint ctx roRet fnSums cur rhs
+        else ([], [])
+      | none => ([], [])
+    if roPathsHaveReachedOvf ctx rhsPaths then
+      throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} levels of indirection"
+    let rhsMayCarryRo := rhs?.any fun rhs =>
+      rhsIsRo || !rhsSubRo.isEmpty || roPathsHaveReached ctx rhsPaths ||
+      rhsSubP.any (fun (_, cSrc, _) => ctx.roParamReached.contains (ctx.curFn, cSrc)) ||
+      roArgMayCarryRo ctx roRet fnSums cur ctx.roParamReached ctx.curFn rhs
+    for p in ptrPaths do
+      let (_, tPend, tOvf) := roPathDerefFields p flds
+      if !tPend && tOvf then
+        if rhsIsRo then
+          throw s!"cannot store read-only .rodata pointer through >={roMaxDerefDepth} dereferences"
+        if ctx.roParamReached.contains (ctx.curFn, p.paramIdx) then
+          throw s!"cannot write through >={roMaxDerefDepth} derefs on potentially read-only param"
+        if rhsMayCarryRo then
+          throw s!"cannot store potentially read-only pointer through >={roMaxDerefDepth} derefs"
     if rhsIsRo then
       for v in tgts do
         cur := { cur with roVars := cur.roVars.insert (roAppendLValSuffix ctx cur.varTys v steps) }
-      for (pIdx, pSegs, pPend) in ptrPaths do
-        if rhsIsRo && !pPend && pSegs.length ≥ roMaxDerefDepth then
-          throw "cannot store read-only .rodata pointer through >=8 levels of indirection"
-        let (tSegs, tPend) := roPathAppendFields (roPathDeref (pSegs, pPend)) (roCapFlds flds)
-        if !tPend && tSegs.length ≥ 2 then
-          cur := roRecordOutRo cur pIdx tSegs
+      for p in ptrPaths do
+        let (tSegs, tPend, tOvf) := roPathDerefFields p flds
+        if !tPend && !tOvf && tSegs.length ≥ 2 then
+          cur := roRecordOutRo cur p.paramIdx tSegs
     if let some rhs := rhs? then
       for v in tgts do
         cur := roApplyStoreAliases ctx cur fnSums roRet
           (roAppendLValSuffix ctx cur.varTys v steps) rhs
-      let rhsPaths := (roExprParamPaths ctx cur fnSums rhs).toList
-      let (rhsSubRo, rhsSubP) :=
-        if roExprIsStructVal ctx cur rhs then roCollectStructExprTaint ctx roRet fnSums cur rhs
-        else ([], [])
-      for (dstIdx, dstSegs, dstPend) in ptrPaths do
-        let (tSegs, tPend) := roPathAppendFields (roPathDeref (dstSegs, dstPend)) (roCapFlds flds)
-        if !tPend && tSegs.length ≥ 2 then
-          for (srcIdx, srcSegs, srcPend) in rhsPaths do
-            if !srcPend then
-              cur := roRecordOutParam ctx cur dstIdx tSegs srcIdx srcSegs
-          cur := roRecordSubOutTaintSegs ctx cur dstIdx tSegs rhsSubRo rhsSubP
+      for p in ptrPaths do
+        let (tSegs, tPend, tOvf) := roPathDerefFields p flds
+        if !tPend && !tOvf && tSegs.length ≥ 2 then
+          for sp in rhsPaths do
+            if !sp.pendingAddr then
+              cur := roRecordOutParam ctx cur p.paramIdx tSegs sp.paramIdx sp.segs
+          cur := roRecordSubOutTaintSegs ctx cur p.paramIdx tSegs rhsSubRo rhsSubP
   else if let some key := roFieldKeyOfLVal ctx cur lv then
     if ctx.roSyms.contains key then
       throw s!"cannot write to read-only .rodata object '{key}'"
@@ -1608,6 +1767,8 @@ private partial def roWalkStmts (ctx : RoCheckCtx) (st0 : RoCheckFnState)
     | .retStmt vs =>
       for v in vs do
         cur ← roCheckExprCalls ctx cur fnSums roRet v
+        if roPathsHaveReachedOvf ctx (roExprParamPaths ctx cur fnSums v).toList then
+          throw s!"cannot return read-only pointer from >={roMaxDerefDepth} levels of indirection"
         if roExprIsRo ctx roRet fnSums cur v then
           cur := { cur with retRo := true }
         let pfs := roExprParamFields ctx cur fnSums v
@@ -1796,7 +1957,7 @@ def checkRoWritesInUnit (layout : LayoutEnv) (allFns : List FnDef)
     allFns.zipIdx.foldl (fun m (fd, i) => m.insert fd.name i) {}
   let mut dirty : Std.HashSet String := allFns.foldl (fun s fd => s.insert fd.name) {}
   let mut roParamReached : Std.HashSet (String × Nat) := {}
-  let maxRounds := 2 * allFns.length + 4
+  let maxRounds := 4 * allFns.length + 16
   for _ in [:maxRounds] do
     let mut nextDirty : Std.HashSet String := {}
     for (fd, curIdx) in allFns.zipIdx do
@@ -1825,8 +1986,8 @@ def checkRoWritesInUnit (layout : LayoutEnv) (allFns : List FnDef)
               let s0 : Std.HashSet (Nat × List String) := {}
               st.paramFieldAliases.insert pnm (s0.insert (idx, []))
             paramAccessPaths :=
-              let s0 : Std.HashSet (Nat × List (List String) × Bool) := {}
-              st.paramAccessPaths.insert pnm (s0.insert (idx, [[]], false))
+              let s0 : Std.HashSet RoParamPath := {}
+              st.paramAccessPaths.insert pnm (s0.insert { paramIdx := idx, segs := [[]] })
           }
         for _ in [:16] do
           let prevM := roStateMeasure st
@@ -1838,10 +1999,11 @@ def checkRoWritesInUnit (layout : LayoutEnv) (allFns : List FnDef)
         for (tgt, aIdx) in st.newReached.toList do
           if !roParamReached.contains (tgt, aIdx) then
             roParamReached := roParamReached.insert (tgt, aIdx)
-            if fnIdxMap.getD tgt 0 ≤ curIdx then
-              nextDirty := nextDirty.insert tgt
-            else
-              dirty := dirty.insert tgt
+            if fnIdxMap.contains tgt then
+              if fnIdxMap.getD tgt 0 ≤ curIdx then
+                nextDirty := nextDirty.insert tgt
+              else
+                dirty := dirty.insert tgt
         let newSum := roSummaryOfState st
         let mut fnChanged := false
         if newSum.mutFlags != prevSum.mutFlags || newSum.retRo != prevSum.retRo ||
@@ -1854,12 +2016,15 @@ def checkRoWritesInUnit (layout : LayoutEnv) (allFns : List FnDef)
           fnChanged := true
         if fnChanged then
           for caller in callersOf.getD fd.name [] do
-            if fnIdxMap.getD caller 0 ≤ curIdx then
-              nextDirty := nextDirty.insert caller
-            else
-              dirty := dirty.insert caller
+            if fnIdxMap.contains caller then
+              if fnIdxMap.getD caller 0 ≤ curIdx then
+                nextDirty := nextDirty.insert caller
+              else
+                dirty := dirty.insert caller
     dirty := nextDirty
     if dirty.isEmpty then break
+  if !dirty.isEmpty then
+    throw s!"rodata write-check fixpoint did not converge within {maxRounds} rounds"
   pure { fnMutatedParams := fnMut, roRetFns := roRet, fnSummaries := fnSums }
 
 end
