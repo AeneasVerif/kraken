@@ -61,7 +61,7 @@ public theorem kissat_sweep_solve_wp (Γ : Env)
         ftactic =>
           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSolve
           refine ⟨P, h, scr1, array (t := i32) h.glue_used gu1 ⋆ R,
-            ⟨hmin_scr, hcap, hscr1, hK1⟩, sep_cast hm1 (by fperm), ?_⟩
+            ⟨hmin_scr, hcap, hscr1, hK1⟩, by fperm hm1, ?_⟩
           intro r fuel2 scr2 m2 hpost hm2
           sym =>
             fsteps_nogrp
@@ -73,6 +73,6 @@ public theorem kissat_sweep_solve_wp (Γ : Env)
                 (hpost.nassump_eq.trans hna1)
                 (hpost.assump_eq.trans hass1)
                 (hpost.neq_eq.trans hnq1)
-                hpost.res_dom hpost.unsat_ok (sep_cast hm2 (by fperm))
+                hpost.res_dom hpost.unsat_ok (by fperm hm2)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

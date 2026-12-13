@@ -47,31 +47,16 @@ private theorem kcf_swap_trl_flags
     (A0 A1 A2 TR FL REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (TR ⋆ (FL ⋆ REST))))) =
     (TR ⋆ (FL ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ REST))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem kcf_swap_rsn (A0 A1 RS REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (RS ⋆ REST))) = (RS ⋆ (A0 ⋆ (A1 ⋆ REST))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem kcf_swap_flags_ana_kl (A0 A1 A2 A3 FL AN KL REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (FL ⋆ (AN ⋆ (KL ⋆ REST))))))) =
     (FL ⋆ (AN ⋆ (KL ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ REST))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
-
-private theorem kcf_pull1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-
-private theorem kcf_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [kcf_pull1 (A0 := A1), kcf_pull1]
-
-private theorem kcf_rev3 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A2 ⋆ (A1 ⋆ (A0 ⋆ R))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) := by
-  rw [kcf_pull1 (A0 := A1), ← kcf_pull2]
+  fperm
 
 private theorem kcf_wp_load_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {xs : List (BitVec 32)} {i : Nat} {a : Arg Val i64}
@@ -565,14 +550,10 @@ private theorem kcf_opn_step_res {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hnc_le := hcl.nc_le
   have hr_co : r.toNat < ks.clOff.length := by rw [hsh.clOff_len]; omega
   have hr_cs : r.toNat < ks.clSz.length := by rw [hsh.clSz_len]; omega
-  have hm1_co := hm1; rw [kcf_swap_cloff_clsz] at hm1_co
   c0_hstraight
-  refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_co hm1_co ?_
-  have hm1_cs := sep_cast hm1_co (kcf_pull1 (A0 := array (t := i32) _ ks.clOff))
-  clear hm1_co
+  refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_co (by fperm [K2CfMem] hm1) ?_
   c0_hstraight
-  refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_cs hm1_cs ?_
-  clear hm1_cs
+  refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_cs (by fperm [K2CfMem] hm1) ?_
   c0_hstraight
   have hcoff : (ks.clOff[r.toNat]'hr_co).toNat = kittenClauseOff ks r.toNat := by
     unfold kittenClauseOff; rw [List.getElem?_eq_getElem hr_co, Option.getD_some]
@@ -885,14 +866,12 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hm_tf := hm_i; dsimp only [K2CfMem] at hm_tf; rw [kcf_swap_trl_flags] at hm_tf
       c0_hstraight
       refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (tidx - 1#32)) ht'_trl hm_tf ?_
-      have hm_fl := sep_cast hm_tf (kcf_pull1 (A0 := array (t := i32) _ ks.trl))
-      clear hm_tf
       c0_hstraight
       refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ((ks.trl[(tidx - 1#32).toNat]'ht'_trl)
         >>>
         1#32))
-        hv_fl hm_fl ?_
-      clear hm_fl
+        hv_fl (by fperm hm_tf) ?_
+      clear hm_tf
       c0_hstraight; c0_hstep_np
       · have hfl0 : (fls[(ks.trl[(tidx - 1#32).toNat]?.getD 0#32).toNat / 2]?.getD
             0#32 &&& 2#32) = 0#32 := by
@@ -1150,10 +1129,6 @@ private theorem kcf_res_pro_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hsh := kittenInv_shapes_at hE hinv hmv
   have hnv := hcl.nv_le
   have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hsh.hdrTail_len
-  have h1 : (kittenHdrWords ks)[1]'(by rw [hkh]; decide) = ks.nc := rfl
-  have h4 : (kittenHdrWords ks)[4]'(by rw [hkh]; decide) = ks.trl_end := rfl
-  have h13 : (kittenHdrWords ks)[13]'(by rw [hkh]; decide) = ks.alen := rfl
-  have h14 : (kittenHdrWords ks)[14]'(by rw [hkh]; decide) = ks.acap := rfl
   have hfv_div : (failed >>> 1#32).toNat = failed.toNat / 2 := by
     show (failed >>> (1 : Nat)).toNat = _
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -1171,31 +1146,29 @@ private theorem kcf_res_pro_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     hm_fl
     => ?_
   clear hm0'
-  have hm_an := sep_cast hm_fl (kcf_pull1 (A0 := array (t := i32) _ _))
+  c0_hstraight
+  refine kcf_wp_store_i32 (i := 0) rfl h0_ana (by fperm hm_fl) fun m_an hm_an => ?_
   clear hm_fl
   c0_hstraight
-  refine kcf_wp_store_i32 (i := 0) rfl h0_ana hm_an fun m_an hm_an => ?_
-  have hm_kl := sep_cast hm_an
-    (kcf_pull2 (A0 := array (t := i32) _ _) (A1 := array (t := i32) _ _))
+  refine kcf_wp_store_i32 (i := 0) rfl h0_kl (by fperm hm_an) fun m1 hm_kl' => ?_
   clear hm_an
-  c0_hstraight
-  refine kcf_wp_store_i32 (i := 0) rfl h0_kl hm_kl fun m1 hm_kl' => ?_
-  clear hm_kl
   let fls0 := ks.flags.set (failed >>> 1#32).toNat
     ((ks.flags[(failed >>> 1#32).toNat]'hfv_fl) ||| 2#32)
   let ana0 := ks.ana.set 0 (failed >>> 1#32)
   let kl0 := ks.kl.set 0 (failed ^^^ 1#32)
-  have hm1_sw := sep_cast hm_kl' (kcf_rev3 (A0 := array (t := i32) _ _)
-    (A1 := array (t := i32) _ _) (A2 := array (t := i32) _ _))
+  have hm1_sw :
+      K2CfMem E kPtr { ks with flags := fls0, ana := ana0, kl := kl0, arena := ks.arena } R m1 := by
+    dsimp only [Arg.val, fls0, ana0, kl0] at hm_kl' ⊢
+    fperm [K2CfMem, kittenCfRest] hm_kl'
   clear hm_kl'
-  rw [← kcf_swap_flags_ana_kl] at hm1_sw
-  c0_hstraight; refine kcf_wp_load_i32 (i := 1) rfl (by rw [hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 13) rfl (by rw [hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 14) rfl (by rw [hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 4) rfl (by rw [hkh]; decide) hm1_sw ?_
-  rw [h1, h13, h14, h4]
-  change K2CfMem E kPtr { ks with flags := fls0, ana := ana0, kl := kl0, arena := ks.arena } R m1
-    at hm1_sw
+  have hhdr_sw :
+      kittenHdrWords { ks with flags := fls0, ana := ana0, kl := kl0, arena := ks.arena } =
+        kittenHdrWords ks := rfl
+  c0_hstraight; refine kcf_wp_load_i32 (i := 1) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  c0_hstraight; refine kcf_wp_load_i32 (i := 13) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  c0_hstraight; refine kcf_wp_load_i32 (i := 14) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  c0_hstraight; refine kcf_wp_load_i32 (i := 4) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  change wp Γ Q X (cont ks.nc ks.alen ks.acap ks.trl_end) m1
   obtain ⟨j_fv, hj_lt, hj_eq⟩ := kitten_falsified_to_trail hinv.assign hsync hf_lt hf_val
   have hfl0_len : fls0.length = E.effV := by simp [fls0, hsh.flags_len]
   have hana0_len : ana0.length = E.effV := by simp [ana0, hsh.ana_len]

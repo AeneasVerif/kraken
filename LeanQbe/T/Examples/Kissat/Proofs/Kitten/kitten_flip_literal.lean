@@ -271,9 +271,9 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     c0_hstraight; c0_hstep_np
     · c0_hstraight; exact hret_f hmF0
     · rw [h21, h23, k1_ptr_vals kPtr hE]
-      have hm_v := sep_cast hmF0 (k1f_pull2 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
       c0_hstraight
-      refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2 hm_v ?_
+      refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2
+        (by fperm [K1FlipMem] hmF0) ?_
       c0_hstraight; c0_hstep_np
       · c0_hstraight; exact hret_f hmF0
       · have hval_ne0 : ks.vals[lit.toNat]? ≠ some 0#8 := fun h0 => by
@@ -281,7 +281,7 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             by assumption
           rw [List.getElem?_eq_getElem hlit_mv2] at h0
           exact hc0 (by rw [Option.some.inj h0]; decide)
-        have hm_l := sep_cast hmF0 (k1f_pull1 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
+        have hm_l := hmF0; rw [k1f_pull1] at hm_l
         c0_hstraight
         refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (lit >>> (1 : BitVec 32))) hlit_v
           hm_l
@@ -302,7 +302,7 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             exact hCont lit1 hlit1_2nv hval1 hlvl_nz
           · intro Jlit hJlit
             exact k1_flip_lit_norm Jlit hsh hinv hnv hlit_2nv hlit_mv2
-              hval_ne0 hlvl_nz0 hm_v hJlit
+              hval_ne0 hlvl_nz0 (by fperm [K1FlipMem] hmF0) hJlit
 
 private theorem k1f_ptrs_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState} {lit1 : BitVec 32}
@@ -324,12 +324,11 @@ private theorem k1f_ptrs_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (k1fPtrsSub kPtr E.mv32 E.mc32 lit1 cont) m := by
   have hlit1_wh : lit1.toNat < ks.whead.length := by rw [hsh.whead_len]; omega
   unfold k1fPtrsSub
-  dsimp only [K1FlipMem] at hmF0
-  have hm_wh := sep_cast hmF0 (k1f_pull3 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
   c0_hstraight
   rw [k1_ptr_whead kPtr hE, k1_ptr_wlink_step kPtr hE, k1_ptr_cloff_step kPtr hE,
     k1_ptr_clsz_step kPtr hE, k1_ptr_arena_step kPtr hE, k1_ptr_wtail_step kPtr hE]
-  refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ lit1) hlit1_wh hm_wh ?_
+  refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ lit1) hlit1_wh
+    (by fperm [K1FlipMem] hmF0) ?_
   exact hCont hlit1_wh
 
 private c0_subexpr_slice! k1fLoopShellSub from k1fLoopSub at []
@@ -575,7 +574,7 @@ public theorem kitten_flip_literal_full_wp (Γ : Env)
       Func.wp Γ kitten_flip_literal_body args m Q X := by
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨P, h, scr, R, ⟨hscr_ge, hscr_lt, hscr_len, hinv, hlit_lt⟩, hm, hQ⟩
   rw [Func.wp, k1f_body_eq]
-  refine k1f_maxv_wp hMaxV hscr_ge hscr_lt (by simpa only [sep_assoc] using hm) fun hL => ?_
+  refine k1f_maxv_wp hMaxV hscr_ge hscr_lt (by fperm hm) fun hL => ?_
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks := kittenStateOfScratch L scr
   let E := kittenSubOf L ks.max_v.toNat

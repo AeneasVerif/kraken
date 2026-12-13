@@ -46,29 +46,19 @@ public theorem kcf_swap_arena
     (A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 AR REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (AR ⋆ REST)))))))))))) =
     (AR ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ REST)))))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
-public theorem kcf_swap_cloff_clsz
-    (A0 A1 A2 A3 A4 A5 A6 A7 A8 CO CS REST : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (CO ⋆ (CS ⋆ REST))))))))))) =
-    (CO ⋆ (CS ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ REST))))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
-
-public theorem kcf_swap_flags_ana
+private theorem kcf_swap_flags_ana
     (A0 A1 A2 A3 FL AN REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (FL ⋆ (AN ⋆ REST)))))) =
     (FL ⋆ (AN ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ REST)))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem kcf_swap_lvl_rsn
     (A0 LV RS REST : Mem 64 → Prop) :
     (A0 ⋆ (LV ⋆ (RS ⋆ REST))) =
     (LV ⋆ (RS ⋆ (A0 ⋆ REST))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem kcf_kl_set_step {kl : List (BitVec 32)} {nkl v_lit lit_bv : BitVec 32}
     {effV nv : Nat} (hnkl_kl : nkl.toNat < kl.length) (hkl_len : kl.length = effV)
@@ -1205,8 +1195,7 @@ public theorem kcf_j_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 private theorem kcf_swap_assump_vals (A0 A1 A2 A3 A4 A5 A6 AS VL REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (AS ⋆ (VL ⋆ REST))))))))) =
     (AS ⋆ (VL ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ REST))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 @[expose, reducible] public noncomputable def kcfAssumpLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (nassump fail_lit : BitVec 32) (Js_exit : Cont [i32, i32, i32, i32]) :

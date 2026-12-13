@@ -381,7 +381,7 @@ private theorem vars_merge_eq {h h' : FullHdr} {hp sub vs vs_sub R m} (hsub : su
     (hm : (Eq (h'.At hp) ⋆ ArrSet h' sub vs_sub ⋆
       (ArrSet h (sweepVarsArrs.filter (· ∉ sub)) vs ⋆ R)) m) : VarsMem hp h' vs_sub R m := by
   obtain ⟨hm', _, _⟩ := arrSet_merge_call (hp := hp) (vs := vs) (vs_sub := vs_sub) (R := R)
-    hsub sweepVarsArrs_nodup hnd hcfg (sep_cast hm (by fperm))
+    hsub sweepVarsArrs_nodup hnd hcfg (by fperm hm)
   have hvs : (ArrVals.ofFn fun a => if a ∈ sub then vs_sub a else vs a) = vs_sub := ArrVals.ext
     fun a => by rw [ArrVals.get_ofFn]; by_cases hmem : a ∈ sub <;> simp [hmem, hout]
   rwa [hvs] at hm'
@@ -858,11 +858,11 @@ private theorem vars_congFind_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFind
   refine ⟨F_cur, 2 * h.cur_vars.toNat, vs.repr,
     Eq (h.At hp) ⋆ ArrSet h (sweepVarsArrs.erase .repr) vs ⋆ R,
-    hrp, hlit, sep_cast hm_rp (by fperm), fun rep rp' m' hlen' hrp' _ _ _ hm' => ?_⟩
+    hrp, hlit, by fperm hm_rp, fun rep rp' m' hlen' hrp' _ _ _ hm' => ?_⟩
   let vs' := vs.set .repr rp'
   have hst' := vars_set_arr hst .repr (Or.inr (Or.inl rfl)) (hlen'.trans hst.rp_len)
   have hm'' := vars_arr_reasm (hp := hp) (vs := vs) (R := R) .repr (by decide) (by decide) rp'
-    (array (t := i32) h.repr rp') rfl (sep_cast hm' (by fperm))
+    (array (t := i32) h.repr rp') rfl (by fperm hm')
   exact hk rep vs' m' hst' (by rw [show vs'.repr = rp' from @ArrVals.get_set_self vs .repr rp']
                                exact hrp')
     (@ArrVals.get_set_ne vs .repr .glue_used (by decide) rp')
@@ -945,7 +945,7 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
       rw [List.getElem?_set_ne hne23]; exact hst1.slen
     exact ⟨vs1.set .glue_used (vs1.glue_used.set idx val), vars_set_gu hst1 hlen' hsl',
       vars_arr_reasm (hp := hp) (vs := vs1) .glue_used (by decide) (by decide) _
-        (array (t := i32) h.glue_used _) rfl (sep_cast hm1 (by fperm))⟩
+        (array (t := i32) h.glue_used _) rfl (by fperm hm1)⟩
   refine wp_join_state (ts := [i64, i64]) (α := BitVec 64 × BitVec 64) (fun x => (x.1, x.2, ()))
     (fun _ m1 => ∃ vs1, VarsState F0 F_cur hp h₀ h vs1 ∧
       VarsMem hp h vs1 (swpSchedRegion h₀ ⋆ R) m1) ?_ ?_
@@ -963,7 +963,7 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
               rename_i gu' hgu' _ hm'
               rw [hgu'] at hm'
               obtain ⟨vs3, hst3, hm3⟩ := h_gu_set hst2 32 (by decide) (by decide) sw32
-                (sep_cast hm' (by fperm))
+                (by fperm hm')
               exact hst3.ret ctx.post ctx.geom 1#64 (Or.inl rfl) (fun h => by cases h) hm3)
           (fun _ _ => by sym => (fsteps_nogrp; all_goals exact rfl))
     · intro _ hJend
@@ -975,7 +975,7 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
           rename_i gu' hgu' _ hm'
           rw [hgu'] at hm'
           obtain ⟨vs2, hst2, hm2⟩ := h_gu_set hst1 29 (by decide) (by decide) 0#32
-            (sep_cast hm' (by fperm))
+            (by fperm hm')
           refine wp_join0 (fun m3 => ∃ vs3, VarsState F0 F_cur hp h₀ h vs3 ∧
             VarsMem hp h vs3 (swpSchedRegion h₀ ⋆ R) m3)
             (fun _ m3 h3 => by rw [Blocks.get_here]; sym => (fstep; exact hJend m3 h3)) ?_
@@ -994,7 +994,7 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
         · ftactic =>
           rename_i gu' hgu' _ hm'
           rw [hgu'] at hm'
-          exact h_gu_set hst1 29 (by decide) (by decide) 1#32 (sep_cast hm' (by fperm))
+          exact h_gu_set hst1 29 (by decide) (by decide) 1#32 (by fperm hm')
   · intro _ hJia
     refine wp_while_record_mem (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
       (fun iv => h.cur_vars.toNat - iv.toNat)
@@ -1063,7 +1063,7 @@ private theorem vars_post_wp {Γ Q X F0 F_cur hp h₀ h vs nodes swept_cnt R m}
               fstep
               exact hJw (0#32, vs.glue_used[6]'h6_bd, 0, sched0) m
                 ⟨Nat.zero_le _, hcur_eq.symm ▸ vars_walk_init hs, hsch0_len,
-                  sep_cast hm_sc0 (by fperm)⟩) ?_
+                  by fperm hm_sc0⟩) ?_
         rintro Jw ⟨nsched, cur_s, k, sched⟩ mp ⟨hns_le, hwalk, hsch_len, hmp⟩ hJw
         rw [Blocks.get_here]; dsimp only at hns_le hwalk hsch_len hmp ⊢
         refine wp_join0 (fun m1 => ∃ sched', sched'.length = swpSchedBytes h / 4 ∧
@@ -1135,7 +1135,7 @@ private theorem vars_post_wp {Γ Q X F0 F_cur hp h₀ h vs nodes swept_cnt R m}
                       rename_i sched' hsch' _ hm'
                       exact ⟨by rw [hns1]; omega, sched',
                         by rw [hsch']; exact List.length_set.trans hsch_len,
-                        sep_cast hm' (by fperm)⟩
+                        by fperm hm'⟩
                   · sym => (fstep; exact hJstep _ _ ⟨hns_le, sched, hsch_len, hmp⟩)
             · ftactic => exact ⟨sched, hsch_len, hmp⟩
             · ftactic => exact ⟨sched, hsch_len, hmp⟩
@@ -1977,7 +1977,7 @@ private theorem vars_load_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim slen R 
           · ftactic => exact ⟨st, hsti, hhwmi, hsoki, hmpi⟩
     · ftactic =>
       have hm_reg : (swpSchedRegion h ⋆ (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs st ⋆ R)) mp :=
-        swpSched_pack hsti.khdr.toBounds hsch_len (sep_cast hmpi (by fperm))
+        swpSched_pack hsti.khdr.toBounds hsch_len (by fperm hmpi)
       rw [swpSchedRegion_cfgEq hcfg0] at hm_reg
       have hmp_v : VarsMem hp h st (swpSchedRegion h₀ ⋆ R) mp := by
         unfold VarsMem; fperm hm_reg
@@ -2128,7 +2128,7 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
   unfold Func.wp; rw [swVarsTopAst_rfl]; unfold swVarsTopAst
   have hgu_len : vs₀.glue_used.length = 64 := hlen₀ .glue_used (by decide)
   have hm₀' : VarsMem hp h₀ vs₀ (swpSchedRegion h₀ ⋆ R) m := by
-    unfold VarsMem; exact sep_cast hm₀ (by fperm)
+    dsimp only [VarsMem, FullHdr.At] at hm₀ ⊢; fperm hm₀
   have hm_gu := vars_ext .glue_used (by decide) (array _ _) rfl hm₀'
   clear hm₀'
   have h0_lt : (BitVec.signExtend 64 0#32).toNat < vs₀.glue_used.length := by rw [hgu_len]; decide
@@ -2200,7 +2200,7 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
     clear hm_gu
     have hret1 : Q (1#64, ()) _ := hQ 1#64 h₀ vs1 _ (SweepDenseFrame.refl hdw1.cur_level_zero)
       rfl (Nat.le_refl _) hg₀ ⟨F_cur, hdw1⟩ hlen1 href1 htmk1 hslen1 (Or.inl rfl)
-      (fun h => by cases h) (by dsimp only [VarsMem] at hm1'; exact sep_cast hm1' (by fperm))
+      (fun h => by cases h) (by dsimp only [VarsMem, FullHdr.At] at hm1' ⊢; fperm hm1')
     refine wp_call_of_spec _ _ (hMaxV (h₀.scratch_cap, ()) _ _ X ?_)
     dsimp only [kittenMaxVarsSpec]
     sym =>

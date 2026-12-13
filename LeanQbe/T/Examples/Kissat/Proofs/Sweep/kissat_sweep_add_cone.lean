@@ -344,12 +344,12 @@ attribute [irreducible] coneOccScanVarSub coneOccScanNonposSub coneOccScanIterSu
 /-! ## 2. Occurrence Scan Pure Helpers & Drop-Garbage Lemma -/
 
 private theorem cone_ws_perm {h : FullHdr} {hp : BitVec 64} {A R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (Eq (h.toBytes.At hp) ⋆ R)) m) : (Eq (h.At hp) ⋆ A ⋆ R) m :=
-  sep_cast hm (by dsimp only [FullHdr.At]; fperm)
+    (hm : (A ⋆ (Eq (h.toBytes.At hp) ⋆ R)) m) : (Eq (h.At hp) ⋆ A ⋆ R) m := by
+  fperm hm
 
 private theorem cone_hdr_assoc {H A R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (H ⋆ (A ⋆ R)) m) : (H ⋆ A ⋆ R) m :=
-  sep_cast hm (by simp only [sep_assoc])
+    (hm : (H ⋆ (A ⋆ R)) m) : (H ⋆ A ⋆ R) m := by
+  fperm hm
 
 private theorem cone_occ_scan_tmp_step {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {cv qi_l savedNv nv_k nv_u cr sz cnt idx lit_k : BitVec 32} {sw_n : BitVec 64}
@@ -2469,8 +2469,8 @@ public theorem kissat_sweep_add_cone_wp (Γ : Env)
   refine cone_entry_wp hMaxV hb hmin hlen0 hclean0 hm0 ?_
   intro comp dlim mvC mcC gu0 m_gu hcomp_eq hdlim_le hgu0_len64 hgu0_oth hclean_gu0 hm_gu
   have hm_gu_hdr :
-      (Eq (h.toBytes.At hp) ⋆ (ArrSet h sweepConeArrs (vs0.set .glue_used gu0) ⋆ R)) m_gu :=
-    sep_cast hm_gu (by dsimp only [FullHdr.At]; simp only [sep_assoc])
+      (Eq (h.toBytes.At hp) ⋆ (ArrSet h sweepConeArrs (vs0.set .glue_used gu0) ⋆ R)) m_gu := by
+    fperm hm_gu
   refine cone_mvAlloc_wp hmin hL hcomp_eq hm_gu_hdr fun mvAlloc hmvAlloc_nat => ?_
   rw [conePostMvSub_decomp]
   refine cone_pre_init_wp hInit hb hmin hlen0 hmvAlloc_nat hgu0_len64 hclean_gu0 hm_gu ?_

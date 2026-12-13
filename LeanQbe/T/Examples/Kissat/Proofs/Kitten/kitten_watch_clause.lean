@@ -258,7 +258,14 @@ public theorem kitten_watch_clause_wp (Γ : Env) :
   have hks1_def : ks1 = kittenWatchStep0 ks w0 l0 (l1 ||| bf) := rfl
   clear_value ks1
   unfold Func.wp kitten_watch_clause_body
-  rw [kittenMem_eq_watch, sep_assoc] at hm
+  have hm : (array (t := i32) kPtr (kittenHdrWords ks) ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
+        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+          (kittenInterleave ks.wnext ks.wblit) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+              (kittenWatchRest E kPtr ks ⋆ R)))))) m := by
+    rw [kittenMem_eq_watch] at hm; fperm hm
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -319,9 +326,8 @@ public theorem kitten_watch_clause_wp (Γ : Env) :
                         have hrest_eq : kittenWatchRest E kPtr ks2 =
                             kittenWatchRest E kPtr ks := by
                           rw [hks2_def]; rfl
-                        simp only [kittenMem_eq_watch, sep_assoc, ← hks2_def, hhdr_eq, ← hwt_eq,
-                          hcsz_eq, hrest_eq]
-                        exact hm3
+                        rw [← hks2_def, kittenMem_eq_watch, hhdr_eq, ← hwt_eq, hcsz_eq, hrest_eq]
+                        fperm hm3
                   · intro _J2 hJ2
                     refine k1_wc_tail_wp hmc_b.2 hl1 hwl_eq1 hw1.2 hsh1.whead_len hsh1.wtail_len
                       htl1_bd hsh1.wnext_len (by rw [pwl1_h, pwl0_h]) _J2 hm1' ?_

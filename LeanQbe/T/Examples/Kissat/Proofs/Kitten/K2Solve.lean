@@ -19,6 +19,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared Invariants, Memory View, & Post Helpers for `kitten_solve` (`Proofs.Kitten.K2Solve`)
@@ -71,46 +73,16 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
           (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
             (Eq (h.At hp) ⋆ (kittenSolveRest E kPtr ks ⋆ R))))))
 
-private theorem k2s_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k1f_pull4 (A0 := A1), k1f_pull1]
-
-private theorem k2s_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1f_pull4 (A0 := A3), k1f_pull2 (A0 := A1), k1f_pull1]
-
-private theorem kittenMem_eq_solve_inner (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
-    kittenMem E kPtr ks =
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQPrev)) ks.qprev ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
-              (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
-                kittenSolveRest E kPtr ks))))) := by
-  unfold kittenMem kittenSolveRest; simp only [sep_assoc]
-  congr 1
-  rw [k1f_pull2]; congr 1
-  rw [k2s_pull5]; congr 1
-  rw [k2s_pull7]; congr 1
-  rw [k2s_pull7]
-
 public theorem kittenMem_eq_solve (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ (Eq (h.At hp) ⋆ R)) = K2SolveMem E kPtr ks h hp R := by
-  rw [kittenMem_eq_solve_inner]; unfold K2SolveMem; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; congr 1; congr 1
-  rw [k1f_pull1]
+  fperm [kittenMem, K2SolveMem, kittenSolveRest]
 
 public theorem k2_ptr_assump (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (9 : BitVec 32) * E.mv32) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oAssump) := by
   have := kittenSub_effV_bounds hE; have := kittenSub_mv32_toNat hE
   unfold KittenSub.oAssump; grind
-
-public theorem k2_solve_hdr_set_lvl (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (8 / 4) x = kittenHdrWords { ks with lvl := x } := rfl
 
 public theorem k2_solve_hdr_set_unass (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (20 / 4) x = kittenHdrWords { ks with unass := x } := rfl
@@ -295,7 +267,7 @@ public theorem k2_inc_lvl_sat_preserves {L : KittenLayout} {P : (Nat → Bool) �
   have hna_le8 : ks.nassump.toNat ≤ 8192 := by
     have heff_eq : (kittenSubOf L ks.max_v.toNat).effV = ks.max_v.toNat := kittenSubOf_effV hmE
     omega
-  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_omega
+  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by wnf_omega
   have hinv' := k2_inv_set_lvl hinv (ks.lvl + 1#32) fun w hw => by
     change (ks.lvlArr[w]?.getD 0#32).toNat ≤ (ks.lvl + 1#32).toNat
     rw [hlvl1]; have := hinv.assign.trl_lvl_le w hw; omega
@@ -333,7 +305,7 @@ public theorem k2_decide_step_preserves {L : KittenLayout} {P : (Nat → Bool) �
     have heff_eq : (kittenSubOf L ks.max_v.toNat).effV = ks.max_v.toNat := kittenSubOf_effV hmE
     omega
   have hle_te := k2_lvl_le_nassump_add_trl_end hinv hup; have hte_le := hinv.assign.trl_end_le
-  have hlvl1_nat : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_omega
+  have hlvl1_nat : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by wnf_omega
   have hlvl1_ne0 : ks.lvl + 1#32 ≠ 0#32 := by grind
   have hinv1 := k2_inv_set_lvl hinv (ks.lvl + 1#32) fun v hv => by
     change (ks.lvlArr[v]?.getD 0#32).toNat ≤ (ks.lvl + 1#32).toNat
@@ -349,7 +321,7 @@ public theorem k2_decide_step_preserves {L : KittenLayout} {P : (Nat → Bool) �
   have hte_lt := kitten_trl_end_lt_of_unassigned hinv.shapes hnv hinv.assign hlit (by simp [hun])
   have hv_div := (k1_bv32_div2_lt hlit).1
   have e_te : ks'.trl_end.toNat = ks.trl_end.toNat + 1 := by
-    dsimp only [ks', kittenAssignStep]; bv_omega
+    dsimp only [ks', kittenAssignStep]; wnf_omega
   have e_trl_lt : ∀ i < ks.trl_end.toNat, ks'.trl[i]? = ks.trl[i]? := fun i hi => by
     dsimp only [ks', kittenAssignStep]; exact List.getElem?_set_ne (by omega)
   have e_trl_end : ks'.trl[ks.trl_end.toNat]? = some lit := by

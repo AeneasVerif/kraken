@@ -15,6 +15,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Analyze
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # V2 Prelude WP Proof for `kitten_solve` (`Proofs.Kitten.K2SolvePrelude`)
@@ -68,9 +70,7 @@ private def k2PreRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) : Me
 private theorem kittenMem_eq_pre (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ (Eq (h.At hp) ⋆ R)) = K2PreMem E kPtr ks h hp R := by
-  funext m; apply propext
-  unfold kittenMem K2PreMem k2PreRest
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, K2PreMem, k2PreRest]
 
 private theorem k2SolveMem_eq_pre (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop) :
@@ -234,7 +234,7 @@ private theorem k2_pre_l1_step {E : KittenSub} {P : (Nat → Bool) → Prop} {ks
   have hxor_lt : (lit ^^^ 1#32).toNat < 2 * ks0.nv.toNat := by
     rw [hxor_nat]
     rcases k1_nat_xor1_cases lit.toNat with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
-  have hti1 : (ti + 1#32).toNat = ti.toNat + 1 := by bv_omega
+  have hti1 : (ti + 1#32).toNat = ti.toNat + 1 := by wnf_omega
   have hvl_l1 : (vl.set lit.toNat 0#8).length = 2 * E.effV := by simp [hl1.hvl_len]
   have hxor_vl : (lit ^^^ 1#32).toNat < (vl.set lit.toNat 0#8).length := by rw [hvl_l1]; omega
   refine ⟨hvl_ne, hv_nat, by omega, hxor_lt, hti1,
@@ -531,7 +531,7 @@ private theorem k2_pre_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hui_lt : ui.toNat < nunits.toNat := by assumption
           have hnu_le := hcl0.nunits_le
           have hmE := (kittenSub_effV_bounds hE).2.1
-          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by bv_omega
+          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
           have hui_u : ui.toNat < ks0.units.length := by rw [hsh0.units_len]; omega
           obtain ⟨huc_lt, _, hu_lt, _⟩ := k2_unit_clause_lits hE hinv0 hmv0 hui_lt
           let uc := ks0.units[ui.toNat]'hui_u
@@ -697,7 +697,7 @@ private theorem k2_pre_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             Nat.lt_of_lt_of_le hui_lt hnu
           have hnu_le : nunits.toNat ≤ E.effV := Nat.le_trans hnu hcl.nunits_le
           have hmE := (kittenSub_effV_bounds hE).2.1
-          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by bv_omega
+          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
           obtain ⟨huc_lt, huc_lits, hu_lt, hu_vl⟩ := k2_unit_clause_lits hE hinv hmv hui_lt'
           have hui_u : ui.toNat < ks.units.length := by rw [hsh.units_len]; omega
           have huc_co : (ks.units[ui.toNat]'hui_u).toNat < ks.clOff.length := by

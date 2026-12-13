@@ -516,9 +516,8 @@ private theorem kittenInv_set_assump_only {L : KittenLayout} {P : (Nat → Bool)
     hinv.watches, kittenBaseAssignOk_cast hinv.assign, hinv.reasons⟩
 
 private theorem list_set_comm {α : Type _} (xs : List α) {i j : Nat} (hne : i ≠ j) (u v : α) :
-    (xs.set i u).set j v = (xs.set j v).set i u := by
-  apply List.ext_getElem?; intro k; simp only [List.getElem?_set, List.length_set]
-  split <;> simp_all <;> exact absurd ‹_› hne
+    (xs.set i u).set j v = (xs.set j v).set i u :=
+  List.set_comm u v hne
 
 public theorem sweep_prep_solve1 {P : (Nat → Bool) → Prop} {h : FullHdr} {gu scr : List (BitVec 32)}
     {a0 : BitVec 32} (hscr_ge : kittenMinScr ≤ h.scratch_cap.toNat)
@@ -716,8 +715,7 @@ public theorem sweep_expose_kvals {L : KittenLayout} {P : (Nat → Bool) → Pro
        array (t := i32) (off E.oArena) ks.arena)) := by
   intro ks E kp off; dsimp only [kp, off]; rw [array_scratch_eq_kitten hL hlen]
   change (array (t := i32) p (scr.take L.k6Base) ⋆ kittenMem E (L.kPtr p) ks) = _
-  unfold kittenMem; funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem]
 
 public theorem sweep_expose_kvals_lvl {L : KittenLayout} {P : (Nat → Bool) → Prop} {p : BitVec 64}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
@@ -739,8 +737,7 @@ public theorem sweep_expose_kvals_lvl {L : KittenLayout} {P : (Nat → Bool) →
        array (t := i32) (off E.oArena) ks.arena)) := by
   intro ks E kp off; dsimp only [kp, off]; rw [array_scratch_eq_kitten hL hlen]
   change (array (t := i32) p (scr.take L.k6Base) ⋆ kittenMem E (L.kPtr p) ks) = _
-  unfold kittenMem; funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem]
 
 public theorem sweepEqBufOk_push {F_cur : List (List Nat)} {cv neq : Nat}
     {ws2 : List (BitVec 32)} {la lc : BitVec 32}
@@ -792,36 +789,12 @@ public theorem nat_xor1_lit2 (x b : Nat) (hb : b < 2) : (2 * x + b) ^^^ 1 = 2 * 
 public theorem litEquiv_of_bin_entails {F_cur : List (List Nat)} {gl go : Nat}
     (h1 : (cnfOfClauses F_cur).EntailsClause (cnfClause [gl, go ^^^ 1]))
     (h2 : (cnfOfClauses F_cur).EntailsClause (cnfClause [gl ^^^ 1, go])) :
-    LitEquiv (cnfOfClauses F_cur) gl go := by
-  rw [CNF.entails_clause_def] at h1 h2; refine litEquiv_iff_eval.mpr fun α hα => ?_
-  have hs1 := (clause_sat_cnfClause_iff α _).mp (h1 α hα)
-  have hs2 := (clause_sat_cnfClause_iff α _).mp (h2 α hα)
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs1 hs2
-  have hnl : gl ^^^ 1 = litNeg gl := rfl
-  have hno : go ^^^ 1 = litNeg go := rfl
-  rcases hs1 with ⟨l1, h1e | h1e, hl1⟩ <;> rcases hs2 with ⟨l2, h2e | h2e, hl2⟩
-  · simp only [h1e] at hl1; simp only [h2e] at hl2
-    exfalso; rw [hnl, litVar_litNeg, litSign_litNeg, Bool.not_not] at hl2
-    cases hval : α (litVar gl) <;> cases hsgn : litSign gl <;> simp_all
-  · simp only [h1e] at hl1; simp only [h2e] at hl2; simp only [evalLitVal]
-    cases hva : α (litVar gl) <;> cases hsa : litSign gl <;>
-      cases hvc : α (litVar go) <;> cases hsc : litSign go <;> simp_all
-  · simp only [h1e] at hl1; simp only [h2e] at hl2
-    rw [hno, litVar_litNeg, litSign_litNeg, Bool.not_not] at hl1
-    rw [hnl, litVar_litNeg, litSign_litNeg, Bool.not_not] at hl2
-    simp only [evalLitVal]
-    cases hva : α (litVar gl) <;> cases hsa : litSign gl <;>
-      cases hvc : α (litVar go) <;> cases hsc : litSign go <;> simp_all
-  · simp only [h1e] at hl1; simp only [h2e] at hl2
-    exfalso; rw [hno, litVar_litNeg, litSign_litNeg, Bool.not_not] at hl1
-    cases hval : α (litVar go) <;> cases hsgn : litSign go <;> simp_all
+    LitEquiv (cnfOfClauses F_cur) gl go :=
+  ⟨h2, h1⟩
 
 public theorem litEquiv_xor1 {F : CNF Nat} {a b : Nat} (h : LitEquiv F a b) :
-    LitEquiv F (a ^^^ 1) (b ^^^ 1) := by
-  refine litEquiv_iff_eval.mpr fun α hα => ?_
-  have heq := litEquiv_iff_eval.mp h α hα
-  rw [show a ^^^ 1 = litNeg a from rfl, show b ^^^ 1 = litNeg b from rfl,
-    evalLitVal_litNeg, evalLitVal_litNeg, heq]
+    LitEquiv F (a ^^^ 1) (b ^^^ 1) :=
+  litEquiv_neg h
 
 /-! ## 6. Shared C0 AST Builder Shorthands -/
 

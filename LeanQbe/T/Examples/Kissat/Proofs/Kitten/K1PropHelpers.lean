@@ -15,6 +15,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc Helpers for `kitten_propagate` (`Proofs.Kitten.K1PropHelpers`)
@@ -64,7 +66,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 public theorem k1p_pull1 {A0 A1 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
+  fperm
 
 public theorem k1p_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
@@ -76,7 +78,7 @@ public theorem k1p_pull3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
 
 private theorem k1p_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [k1p_pull2 (A0 := A2), k1p_pull2]
+  fperm
 
 public theorem k1p_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
@@ -91,12 +93,12 @@ public theorem k1p_pull6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
 public theorem k1p_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
       (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1p_pull4 (A0 := A3), k1p_pull3]
+  fperm
 
 public theorem k1p_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
       (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k1p_pull4 (A0 := A4), k1p_pull4]
+  fperm
 
 public theorem k1p_pull10 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ R))))))))))) =
@@ -118,8 +120,7 @@ public theorem k1p_pull_wh_wl_wt {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 R : Mem 64 �
 public theorem kittenMem_eq_prop_fr (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ R) = K1PropMem E kPtr ks ks R := by
-  rw [kittenMem_eq_prop, sep_assoc]
-  unfold K1PropMem; simp only [sep_assoc]
+  fperm [kittenMem, kittenPropRest, K1PropMem]
 
 /-! ## 2. `K1PropStateInv`, Watch Cursor Assign Cast & Pure Clauses/Conflict Lemmas -/
 
@@ -193,7 +194,7 @@ public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Pro
   have hte_lt := kitten_trl_end_lt_of_unassigned hsh hnv h.inv.assign hlit (by simp [hun])
   have hun_pos : 0 < ks.unass.toNat := by have := h.inv.assign.unass_eq; omega
   have he_te : ks'.trl_end.toNat = ks.trl_end.toNat + 1 := by
-    dsimp only [ks', kittenAssignStep]; bv_omega
+    dsimp only [ks', kittenAssignStep]; wnf_omega
   have hpres' : KittenPropPreserved ks ks' :=
     ⟨rfl, Nat.le_refl _, rfl, rfl, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩,
      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -237,7 +238,7 @@ public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Pro
       rw [htr_i, hv_eq, List.getElem?_set_ne hne.symm, List.getElem?_set_ne hne.symm]
       exact h.new_trl i h1 hi_lt
 
-public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool) → Prop}
+private theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks0 ks ks' : KittenState} {prop te lit rsn : BitVec 32}
     (h : K1PropStateInv E P ks0 prop te ks)
     (hE : E.Valid) (hlit : lit.toNat < 2 * ks.nv.toNat) (hun : ks.vals[lit.toNat]? = some 0#8)
@@ -248,7 +249,7 @@ public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool)
   have hnv := (kittenInv_clauses_at hE h.inv h.mv_eq).nv_le
   have hte_lt := kitten_trl_end_lt_of_unassigned hsh hnv h.inv.assign hlit (by simp [hun])
   have he_te : ks'.trl_end.toNat = ks.trl_end.toNat + 1 := by
-    rw [hpost.te_eq]; change (ks.trl_end + 1#32).toNat = ks.trl_end.toNat + 1; bv_omega
+    rw [hpost.te_eq]; change (ks.trl_end + 1#32).toNat = ks.trl_end.toNat + 1; wnf_omega
   have hv_eq : (lit >>> (1 : Nat)).toNat = lit.toNat / 2 := (k1_bv32_div2_lt hlit).1
   have hnot_trl : ∀ i < ks.trl_end.toNat, (ks.trl[i]?.getD 0#32).toNat / 2 ≠ lit.toNat / 2 :=
     fun i hi heq => by
@@ -300,14 +301,14 @@ private theorem k1_prop_hdr_commit {ksW : KittenState}
     (((kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (12 / 4) prop).set
       (16 / 4) te).set (44 / 4) tk' =
       kittenHdrWords { ksW with prop := prop, ticks := tk' } := by
-  cases ksW; simp_all [kittenHdrWords]
+  subst hte; cases ksW; rfl
 
 private theorem k1_prop_hdr_sync_assign {ksW : KittenState}
     (prop0 hdrTe te : BitVec 32)
     (hte : ksW.trl_end = te) :
     (kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (16 / 4) te =
       kittenHdrWords { ksW with prop := prop0 } := by
-  cases ksW; simp_all [kittenHdrWords]
+  subst hte; cases ksW; rfl
 
 private theorem k1_prop_hdr_unass_set {ksW : KittenState}
     (prop0 hdrTe un' : BitVec 32) :
@@ -1262,7 +1263,7 @@ private theorem k1_prop_assign_rsn_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
                   exact hm4
 
 set_option framecalc.foldPk false in
-public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
+private theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks0 ks : KittenState} {hdrTe prop te cid lit : BitVec 32}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
@@ -1551,7 +1552,7 @@ public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
                   have hte_le' : te.toNat ≤ ks'.trl_end.toNat := by
                     rw [hpost.te_eq, ← hsi.te_eq]
                     change ks.trl_end.toNat ≤ (ks.trl_end + 1#32).toNat
-                    bv_omega
+                    wnf_omega
                   have hks'_hdr :
                       kittenHdrWords (k1PropHdrState ks0.prop ks'.trl_end ks') =
                         kittenHdrWords ks' := by
@@ -1589,7 +1590,7 @@ public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
                   rfl, hsi2, by
                     have hte2 :
                         (kittenAssignStep ks lit cid).trl_end.toNat = ks.trl_end.toNat + 1 := by
-                      dsimp only [kittenAssignStep]; bv_omega
+                      dsimp only [kittenAssignStep]; wnf_omega
                     rw [hte2, hsi.te_eq]; omega, by
                     have hnl_len : nl.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
                     dsimp only [kittenAssignStep]

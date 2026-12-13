@@ -390,21 +390,21 @@ public theorem sweepClasses_carve_reprFlags (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.repr vs.repr ⋆ array (t := i32) h.flags vs.flags ⋆
        ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs) := by
   rw [ArrSet.carve [.repr, .flags] (by decide) sweepClassesArrs_nodup (by decide)]
-  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; rw [sep_emp, sep_assoc]
+  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; fperm
 
 public theorem sweepClasses_carve_valsFlags (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepClassesArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
        ArrSet h (sweepClassesArrs.filter (· ∉ [.values, .flags])) vs) := by
   rw [ArrSet.carve [.values, .flags] (by decide) sweepClassesArrs_nodup (by decide)]
-  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; rw [sep_emp, sep_assoc]
+  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; fperm
 
 public theorem sweepClasses_carve_ws2Scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepClassesArrs vs =
       (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
        ArrSet h (sweepClassesArrs.filter (· ∉ [.work_stk2, .scratch_buf])) vs) := by
   rw [ArrSet.carve [.work_stk2, .scratch_buf] (by decide) sweepClassesArrs_nodup (by decide)]
-  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; rw [sep_emp, sep_assoc]
+  dsimp only [ArrSet, ArrSet.cons, ArrSet.nil, arrAtom]; fperm
 
 private theorem classesInv_scr_upd {F0 F_cur h₀ hp nv vs₀ h h' vs part_n neq}
     {gu' scr' : List (BitVec 32)}
@@ -1588,7 +1588,7 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                           fun i hi => by
                                             rw [hpar, List.getElem?_set_ne (by omega)]
                                             exact har_old i hi,
-                                          sep_cast hm_st (by simp only [sep_assoc])⟩
+                                          by fperm hm_st⟩
                                     · ftactic => exact hJfi () ml ⟨ar, har_len, har_old, hml⟩
                                 · intro Jex hJex
                                   exact hk_in L E ks k_ext_sl ar _ _ _ cid.toNat (Jex, ()) _ ml

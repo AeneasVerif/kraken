@@ -119,7 +119,7 @@ private theorem addImp_arr_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf) := by
   unfold sweepAddImportedArrs ArrSet
-  simp only [List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [List.map, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 private theorem addImp_arr_set_eq (h : FullHdr) (vs : ArrVals) (gu' scr' : List (BitVec 32)) :
     ArrSet h sweepAddImportedArrs ((vs.set .glue_used gu').set .scratch_buf scr') =
@@ -789,27 +789,7 @@ private theorem addImp_mem_focus_pre {hp lits_ptr : BitVec 64} {h : FullHdr} {vs
   refine ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get, hkh_len,
     h1, h13, h14, h23, hhdr_sp, ?_⟩
   rw [addImp_arr_eq, hscr_sp, hhdr_sp] at hm
-  have ha : (Eq (h.At hp) ⋆
-      ((array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-        array (t := i32) h.glue_used vs.glue_used) ⋆
-       ((array (t := i32) h.scratch_buf scr_pre ⋆ array (t := i32) pImp k_imp0) ⋆
-        array (t := i32) pExt k_ext0) ⋆
-       (array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
-        array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
-          (k_slab.drop 32))) ⋆
-      array (t := i32) lits_ptr xs ⋆ R) m :=
-    sep_cast hm (by dsimp only [scr_pre, k_imp0, k_ext0, k_slab, pImp, pExt, L]
-                    simp only [sep_assoc])
-  have hb : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
-      (A ⋆ ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) ⋆ I ⋆ J) =
-      (A ⋆ G ⋆ C ⋆ B ⋆ E1 ⋆ F ⋆ I ⋆ (D ⋆ H1 ⋆ J)) := fun A B C D E1 F G H1 I J => by
-    have h1' : ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) =
-        (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1) := by fperm
-    rw [h1']
-    have h2' : A ⋆ ((G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1)) ⋆ I ⋆ J =
-        A ⋆ (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ I ⋆ ((D ⋆ H1) ⋆ J) := by fperm
-    rw [h2']; simp only [sep_assoc]
-  exact sep_cast ha (hb _ _ _ _ _ _ _ _ _ _)
+  fperm [scr_pre, k_imp0, k_ext0, k_slab, pImp, pExt, L] hm
 
 private theorem addImp_post_loop_spec
     {hp lits_ptr : BitVec 64} {sz xi n_imp n0_bv : BitVec 32}
@@ -923,19 +903,9 @@ private theorem addImp_post_loop_spec
   have hm_call : (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu1 ⋆
       array (t := i32) h.scratch_buf scr1 ⋆ array (t := i32) lits_ptr xs' ⋆
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)) m_gu := by
+    dsimp only at hm_gu
     rw [hscr1_arr, hhdr_sp]
-    have hp_eq : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
-        (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
-          = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by
-      intro A B C D E1 F G H1 I J
-      have h1 : (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) =
-          (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := by fperm
-      calc
-        (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
-          = (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) := by simp only [sep_assoc]
-        _ = (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := h1
-        _ = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by simp only [sep_assoc]
-    exact sep_cast hm_gu (hp_eq _ _ _ _ _ _ _ _ _ _)
+    fperm [L, scr_pre, k_slab, scr1] hm_gu
   have hn_le_nv : n_imp.toNat ≤ nv_cone := by
     rw [hli.count_eq]
     have := List.countP_le_length
@@ -1193,8 +1163,7 @@ private theorem addImp_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ftactic =>
             rename_i _ xs'' hxs'' _ hm2'
             rw [hxs''] at hm2'
-            exact hStep n_imp1 k_imp1 k_ext1 _ _ hli1
-              (sep_cast hm2' (by dsimp only [lin]; simp only [sep_assoc]))
+            exact hStep n_imp1 k_imp1 k_ext1 _ _ hli1 (by fperm [lin] hm2')
       · intro Jk hJk
         sym =>
           fsteps_nogrp
@@ -1219,7 +1188,7 @@ private theorem addImp_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rw [hk2]; congr 1
                   rw [hki1_eq, hke1_eq] at hm_al
                   exact hJk (n_imp + 1, n_imp, _, _) _
-                    ⟨hli_alloc, sep_cast hm_al (by simp only [sep_assoc])⟩
+                    ⟨hli_alloc, by fperm hm_al⟩
           · ftactic =>
               have hki_ne : k_imp'[(lin >>> (1 : Nat)).toNat]'hci_inb ≠ 0xFFFFFFFF#32 := by
                 assumption
@@ -1301,26 +1270,6 @@ private theorem addImp_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddCl
       exact hCall gu1 m_gu _ hgu1 hm_gu (fun _ _ h => h)
 
-private theorem addImp_perm_scr (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ (B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
-
-private theorem addImp_perm_cap (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (B ⋆ (A ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
-
-private theorem addImp_perm_setup (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ C ⋆ (B ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
-
-private theorem addImp_perm_loop_in (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (E1 ⋆ F ⋆ G ⋆ (D ⋆ (A ⋆ C ⋆ B ⋆ H1))) := by fperm
-
-private theorem addImp_perm_tail_in (I E1 Xs W H G KH SP : Mem 64 → Prop) :
-    (I ⋆ E1 ⋆ Xs ⋆ (W ⋆ (H ⋆ G ⋆ KH ⋆ SP))) =
-      (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ SP))))))) := by fperm
-
-private theorem addImp_perm_tail_out (G I E1 Xs W H KH SP1 SP2 R : Mem 64 → Prop) :
-    (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ (SP1 ⋆ SP2 ⋆ R)))))))) =
-      (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (G ⋆ (KH ⋆ (SP1 ⋆ (SP2 ⋆ R))))))))) := by fperm
-
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_imported_clause`. -/
 public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
@@ -1358,12 +1307,12 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
       L.kPtr h.scratch_buf := by
     rw [hmv_L]; exact sim_kPtr_eq L hL h.scratch_buf
   unfold addImpScrAst
-  refine addImp_scr_load_wp _ (sep_cast hm1 (addImp_perm_scr _ _ _ _ _ _ _ _)) ?_
+  refine addImp_scr_load_wp _ (by fperm hm1) ?_
   unfold addImpCapAst
   refine addImp_cap_wp _ hkh_len
-    (by rw [hkPtr]; exact sep_cast hm1 (addImp_perm_cap _ _ _ _ _ _ _ _)) hRetFalse ?_
+    (by rw [hkPtr]; fperm hm1) hRetFalse ?_
   unfold addImpSetupAst
-  refine addImp_setup_wp _ hgu_len (sep_cast hm1 (addImp_perm_setup _ _ _ _ _ _ _ _)) ?_
+  refine addImp_setup_wp _ hgu_len (by fperm hm1) ?_
   rw [hmv_L]
   unfold addImpLoopAst
   let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
@@ -1379,14 +1328,14 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
   refine addImp_loop_wp Rro1 hL hnv_L hnv_cv hws1_len hcv_le hcone_lt hcone_nd hsz_le hxs_b
     (addImp_inv_init hnv_L himp_len hext_len himp0_get hext0_get hn0_eq hcnt0 hsurj0 hkimp0
       hkext_lt0 hkext_nd0)
-    (sep_cast hm1 (addImp_perm_loop_in _ _ _ _ _ _ _ _)) ?_
+    (by fperm hm1) ?_
   intro n_imp xi k_imp' k_ext' xs' ml hli hxi_eq hml
   clear hm1
   refine addImp_tail_wp _ hAddCl hgu_len
-    (sep_cast hml (addImp_perm_tail_in _ _ _ _ _ _ _ _)) ?_
+    (by fperm [Rro1, pImp, pExt, L, ks] hml) ?_
   intro gu1 m_gu Qret hgu1 hm_gu hQret
   exact addImp_post_loop_spec hk hL hL_scr hnv_L hgu_len hpre_len hslab_len hext0_get hn0_eq
     hcnt0 hks_nv hinv0 hsync0 hlvl0 hna0 hbdd0 htrl0 hhwm0 hn_hwm0 hsz_le hsz_28 hent0 hli hxi_eq
-    hgu1 hhdr_sp (sep_cast hm_gu (addImp_perm_tail_out _ _ _ _ _ _ _ _ _ _)) hQ hQret
+    hgu1 hhdr_sp (by dsimp only; fperm [Rro1, pImp, pExt, L, ks] hm_gu) hQ hQret
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

@@ -50,20 +50,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 /-! ## 1. Pure Semantic & Memory Helpers -/
 
-private theorem applyCore_sepL_append :
-    ∀ (xs ys : List (Mem 64 → Prop)),
-      ArrSet.sepL (xs ++ ys) = (ArrSet.sepL xs ⋆ ArrSet.sepL ys)
-  | [], ys => by simp [ArrSet.sepL, emp_sep]
-  | x :: xs, ys => by
-      simp only [List.cons_append, ArrSet.sepL, applyCore_sepL_append xs ys, sep_assoc]
-
 private theorem applyCore_arr_split (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepApplyCoreArrs vs =
       (ArrSet h assignUnitArrs vs ⋆ array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  unfold sweepApplyCoreArrs ArrSet
-  rw [List.map_append, applyCore_sepL_append]
-  change (ArrSet h assignUnitArrs vs ⋆ (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ emp)) = _
-  rw [sep_emp]; rfl
+  simp only [sweepApplyCoreArrs, assignUnitArrs, List.cons_append, List.nil_append,
+    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 
 private def applyCoreAuArrs (h : FullHdr) (vs : ArrVals) : Mem 64 → Prop :=
   ArrSet h assignUnitArrs vs
@@ -80,30 +72,6 @@ private theorem applyCore_au_eq (h : FullHdr) (vs : ArrVals) :
 private theorem applyCore_au_congr_hdr {h h' : FullHdr} (hcfg : h.CfgEq h') (vs : ArrVals) :
     applyCoreAuArrs h vs = applyCoreAuArrs h' vs := by
   unfold applyCoreAuArrs; exact ArrSet.congr_hdr hcfg
-
-private theorem applyCore_perm_pre {H0 A0 P0 Kx Kh C1 C2 C3 Cr R0 : Mem 64 → Prop} :
-    (H0 ⋆ A0 ⋆ P0 ⋆ Kx ⋆ Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr ⋆ R0) =
-      (H0 ⋆ Kh ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Cr ⋆ R0)) := by
-  have ha : (H0 ⋆ A0 ⋆ P0) ⋆ (Kx ⋆ Kh) = (H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx) := by fperm
-  have hb : ((H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx)) ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ (Cr ⋆ R0) =
-      (H0 ⋆ Kh ⋆ A0) ⋆ (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ (Cr ⋆ R0)) := by fperm
-  calc
-    (H0 ⋆ A0 ⋆ P0 ⋆ Kx ⋆ Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr ⋆ R0)
-      = ((H0 ⋆ A0 ⋆ P0) ⋆ (Kx ⋆ Kh)) ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ (Cr ⋆ R0) := by simp only [sep_assoc]
-    _ = ((H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx)) ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ (Cr ⋆ R0) := by rw [ha]
-    _ = (H0 ⋆ Kh ⋆ A0) ⋆ (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ (Cr ⋆ R0)) := hb
-    _ = (H0 ⋆ Kh ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Cr ⋆ R0)) := by simp only [sep_assoc]
-
-private theorem applyCore_perm_post {H0 A0 P0 Kx Kh C1 C2 C3 Cr R0 : Mem 64 → Prop} :
-    (H0 ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Kh ⋆ Cr ⋆ R0)) =
-      (H0 ⋆ A0 ⋆ ((P0 ⋆ Kx) ⋆ (Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr)) ⋆ R0) := by
-  have h1 : (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ Kh ⋆ (Cr ⋆ R0)) =
-      ((P0 ⋆ Kx) ⋆ (Kh ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ Cr)) ⋆ R0 := by fperm
-  calc
-    (H0 ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Kh ⋆ Cr ⋆ R0))
-      = (H0 ⋆ A0) ⋆ ((Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ Kh ⋆ (Cr ⋆ R0))) := by simp only [sep_assoc]
-    _ = (H0 ⋆ A0) ⋆ (((P0 ⋆ Kx) ⋆ (Kh ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ Cr)) ⋆ R0) := by rw [h1]
-    _ = (H0 ⋆ A0 ⋆ ((P0 ⋆ Kx) ⋆ (Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr)) ⋆ R0) := by simp only [sep_assoc]
 
 private theorem applyCore_clause_global_sat {F_cur : List (List Nat)} {L : KittenLayout}
     {scr : List (BitVec 32)} {ks : KittenState} {cid : Nat}
@@ -151,7 +119,7 @@ private theorem applyCore_clause_global_sat {F_cur : List (List Nat)} {L : Kitte
     unfold litSign; simp
   rw [hvar, hsgn, ← hkext_eq]
   change (β (litVar il) != litSign il) = true
-  cases hv : β (litVar il) <;> cases hs : litSign il <;> simp_all
+  revert hil_true; cases β (litVar il) <;> cases litSign il <;> decide
 
 private theorem applyCore_val_false_not_sat {F_cur : List (List Nat)} {cv g : Nat}
     {vals : List (BitVec 8)} (hvs : SweepValsSound F_cur cv vals)
@@ -165,9 +133,9 @@ private theorem applyCore_val_false_not_sat {F_cur : List (List Nat)} {cv g : Na
     have hgn : g ^^^ 1 = litNeg g := rfl
     rw [hgn] at h
     unfold evalLitVal
-    cases hv : α (litVar (litNeg g)) <;> cases hs : litSign (litNeg g) <;> simp_all
+    revert h; cases α (litVar (litNeg g)) <;> cases litSign (litNeg g) <;> decide
   rw [evalLitVal_litNeg] at hneg
-  cases hv : evalLitVal α g <;> simp_all
+  revert hneg; cases evalLitVal α g <;> decide
 
 private theorem applyCore_scan_done {F_cur : List (List Nat)} {L : KittenLayout}
     {scr : List (BitVec 32)} {ks : KittenState} {vals : List (BitVec 8)}
@@ -191,7 +159,8 @@ private theorem applyCore_scan_done {F_cur : List (List Nat)} {L : KittenLayout}
     obtain ⟨t, ht_sz, ht_sat⟩ := applyCore_clause_global_sat hknv_le hinv hcid α hα
     obtain ⟨hg_lt, hg_st⟩ := hscan t ht_sz
     rcases hg_st with hf | ⟨hpos, _⟩
-    · have := applyCore_val_false_not_sat hvs hg_lt hf hα; simp_all
+    · have hfalse := applyCore_val_false_not_sat hvs hg_lt hf hα
+      dsimp only at ht_sat; rw [hfalse] at ht_sat; cases ht_sat
     · subst hz0; simp at hpos
   · intro hz1
     refine ⟨hunit_lt hz1, ?_⟩
@@ -200,16 +169,18 @@ private theorem applyCore_scan_done {F_cur : List (List Nat)} {L : KittenLayout}
     obtain ⟨t, ht_sz, ht_sat⟩ := applyCore_clause_global_sat hknv_le hinv hcid α hα
     obtain ⟨hg_lt, hg_st⟩ := hscan t ht_sz
     rcases hg_st with hf | ⟨_, heq⟩
-    · have := applyCore_val_false_not_sat hvs hg_lt hf hα; simp_all
+    · have hfalse := applyCore_val_false_not_sat hvs hg_lt hf hα
+      dsimp only at ht_sat; rw [hfalse] at ht_sat; cases ht_sat
     · refine ⟨unit.toNat, List.mem_cons_self, ?_⟩
       rw [← heq hz1]
       dsimp only [evalLitVal] at ht_sat
-      cases hv : α (litVar (2 * (scr[1280 + L.maxV + (ks.arena[kittenClauseOff ks cid + t]?.getD
+      revert ht_sat
+      cases α (litVar (2 * (scr[1280 + L.maxV + (ks.arena[kittenClauseOff ks cid + t]?.getD
           0#32).toNat / 2]?.getD 0#32).toNat +
           (ks.arena[kittenClauseOff ks cid + t]?.getD 0#32).toNat % 2)) <;>
-        cases hs : litSign (2 * (scr[1280 + L.maxV + (ks.arena[kittenClauseOff ks cid + t]?.getD
+        cases litSign (2 * (scr[1280 + L.maxV + (ks.arena[kittenClauseOff ks cid + t]?.getD
           0#32).toNat / 2]?.getD 0#32).toNat +
-          (ks.arena[kittenClauseOff ks cid + t]?.getD 0#32).toNat % 2) <;> simp_all
+          (ks.arena[kittenClauseOff ks cid + t]?.getD 0#32).toNat % 2) <;> decide
 
 private theorem applyCore_unpack_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {F_cur : List (List Nat)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -321,9 +292,9 @@ private theorem applyCore_unpack_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
         array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
         array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
         array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-        kittenCoreRest E (L.kPtr h.scratch_buf) ks ⋆ R) m :=
-      sep_cast hm (by simp only [sep_assoc])
-    exact sep_cast h1 applyCore_perm_pre
+        kittenCoreRest E (L.kPtr h.scratch_buf) ks ⋆ R) m := by
+      fperm hm
+    fperm h1
   have hrepack : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       h'.CfgEq h → vs'.scratch_buf = vs.scratch_buf →
       (Eq (h'.At hp) ⋆ applyCoreAuArrs h' vs' ⋆ Rkc ⋆ Ridle) m' →
@@ -339,9 +310,9 @@ private theorem applyCore_unpack_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
           array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
           array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
           array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-          kittenCoreRest E (L.kPtr h.scratch_buf) ks)) ⋆ R) m' :=
-      sep_cast hm' applyCore_perm_post
-    exact sep_cast h1 (by simp only [sep_assoc])
+          kittenCoreRest E (L.kPtr h.scratch_buf) ks)) ⋆ R) m' := by
+      fperm hm'
+    fperm h1
   exact ⟨hL, hL_scr, hE, hE_acap_lt, hkh_len, fun _ => hE_mv, fun _ => hE_mc, fun _ => rfl,
     hkext_len, hkext_get, hknv_le, hinv.clauses.nc_le, hacap_eq, hm_pre, hrepack⟩
 
@@ -819,16 +790,7 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 private theorem applyCore_inner_mem_cast {H0 V0 T0 Kx C1 C2 Ar R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ (V0 ⋆ T0) ⋆ ((Kx ⋆ C1 ⋆ C2) ⋆ Ar) ⋆ R0) m) :
     (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ T0 ⋆ C1 ⋆ C2 ⋆ R0)) m := by
-  have h1 : (H0 ⋆ (V0 ⋆ T0)) ⋆ ((Kx ⋆ (C1 ⋆ C2)) ⋆ Ar) ⋆ R0 =
-      (Ar ⋆ Kx ⋆ V0) ⋆ ((H0 ⋆ T0) ⋆ (C1 ⋆ C2) ⋆ R0) := by fperm
-  have heq : (H0 ⋆ (V0 ⋆ T0) ⋆ ((Kx ⋆ C1 ⋆ C2) ⋆ Ar) ⋆ R0) =
-      (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ T0 ⋆ C1 ⋆ C2 ⋆ R0)) := by
-    calc
-      (H0 ⋆ (V0 ⋆ T0) ⋆ ((Kx ⋆ C1 ⋆ C2) ⋆ Ar) ⋆ R0)
-        = (H0 ⋆ (V0 ⋆ T0)) ⋆ ((Kx ⋆ (C1 ⋆ C2)) ⋆ Ar) ⋆ R0 := by simp only [sep_assoc]
-      _ = (Ar ⋆ Kx ⋆ V0) ⋆ ((H0 ⋆ T0) ⋆ (C1 ⋆ C2) ⋆ R0) := h1
-      _ = (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ T0 ⋆ C1 ⋆ C2 ⋆ R0)) := by simp only [sep_assoc]
-  exact sep_cast hm heq
+  fperm hm
 
 /-! ## 4. Outer Loop & Top-Level Sub-WP Lemmas -/
 
@@ -887,12 +849,12 @@ private theorem applyCore_assign_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           apply hAssignU
           refine ⟨F0, F_cur, h', vs', Rkc ⋆ Ridle,
             applyCore_assignUnit_ok hb' hw' hlen', fun _ => hu_ent,
-            by rw [applyCore_au_eq] at hml_k; exact sep_cast hml_k (by simp only [sep_assoc]), ?_⟩
+            by rw [applyCore_au_eq] at hml_k; fperm hml_k, ?_⟩
           intro ok te' pr' cl' ua' uf' inc' ta' ba' hl' qsi' qss' qf' ql' vs'' m'' h'' hau hm''
           obtain ⟨hfr'', hb'', hw'', hout'', hscr''⟩ :=
             applyCore_assignUnit_post hfr' hb' hw' hout' hau
           have hm''_s : (Eq (h''.At hp) ⋆ applyCoreAuArrs h'' vs'' ⋆ Rkc ⋆ Ridle) m'' := by
-            rw [applyCore_au_eq]; exact sep_cast hm'' (by simp only [sep_assoc])
+            rw [applyCore_au_eq]; fperm hm''
           clear hm''
           sym =>
             fsteps_nogrp
@@ -907,7 +869,7 @@ private theorem applyCore_assign_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   (sweepCoreInvW_congr hw'' rfl rfl rfl rfl hw''.cur_level_zero rfl
                     hw''.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl)
                   (arrLensOk_congr_hdr (by rfl) hau.ok_post.arr_lens)
-                  hout'' (sep_cast hm_sc (by simp only [sep_assoc])))
+                  hout'' (by fperm hm_sc))
             · ftactic =>
                 have hokf : ok = false := by assumption
                 have hout_f : ∀ a, a ∉ sweepApplyCoreArrs → vs'' a = vs a := fun a ha =>
@@ -940,8 +902,7 @@ private theorem applyCore_post_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · ftactic => exact hCont
     · ftactic =>
         rename_i _ hm_inc
-        exact hU.2 (by assumption) (by assumption) _
-          (sep_cast hm_inc (by simp only [sep_assoc]))
+        exact hU.2 (by assumption) (by assumption) _ (by fperm hm_inc)
     · ftactic =>
         exact hA.2 (by assumption) (by assumption)
 
@@ -1192,10 +1153,9 @@ private theorem applyCore_setup_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 swp_ptr_arena_step (L.kPtr h.scratch_buf) hE]
               have hm_loop0 := applyCore_pre_to_loop hm_pre
               exact hLoop hE_acap_lt hacap_eq hkext_len hkext_get hknv_le hnc_le
-                (sep_cast hm_loop0 (by simp only [sep_assoc]))
+                (by fperm hm_loop0)
                 (fun h' vs' m' hcfg hscr' hm' =>
-                  hrepack h' vs' m' hcfg hscr'
-                    (sep_cast hm' (by simp only [sep_assoc])))
+                  hrepack h' vs' m' hcfg hscr' (by fperm hm'))
 
 /-! ## 5. WP Soundness Proof -/
 

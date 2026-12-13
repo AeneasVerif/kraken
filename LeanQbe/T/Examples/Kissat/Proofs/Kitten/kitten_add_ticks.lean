@@ -41,7 +41,7 @@ public theorem kitten_add_ticks_wp (Γ : Env) :
   have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hsh.hdrTail_len
   have h11 : (kittenHdrWords ks)[44 / 4]'(by omega) = ks.ticks := rfl
   unfold Func.wp kitten_add_ticks_body
-  rw [kittenMem_eq_hdr_tail, sep_assoc] at hm
+  rw [kittenMem_eq_hdr_tail] at hm
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -59,8 +59,7 @@ public theorem kitten_add_ticks_wp (Γ : Env) :
                 { ks with ticks := kittenAddTicksVal ks.ticks delta } := by
               rw [pk_h, k1_hdr_set_ticks]
             refine hQ (kittenAddTicksVal ks.ticks delta) _ ?_
-            rw [kittenMem_eq_hdr_tail, sep_assoc, htail_eq, ← hhd]
-            exact hm'
+            rw [kittenMem_eq_hdr_tail, htail_eq, ← hhd]; fperm hm'
       · intro J hJ
         rw [h11]
         t_wp_unfold

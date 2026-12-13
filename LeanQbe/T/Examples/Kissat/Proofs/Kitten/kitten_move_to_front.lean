@@ -125,8 +125,7 @@ private theorem K1MtfSt.finish {E : KittenSub} {ks ks' : KittenState} {kPtr : Bi
       ks'.ShapesOk E → (kittenMem E kPtr ks' ⋆ R) m' → Q () m')
     (r : K1MtfSt E ks ks') (hm' : K1MtfMem E kPtr ks' R m') : Q () m' := by
   rcases r with ⟨hsh, qf, ql, qs, qst, qp, qn, qsa, rfl⟩
-  dsimp only [K1MtfMem] at hm'
-  exact hQ qf ql qs qst qp qn qsa m' hsh (by simp only [kittenMem_eq_mtf, sep_assoc]; exact hm')
+  exact hQ qf ql qs qst qp qn qsa m' hsh (by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm')
 
 private theorem k1_mtf_hdr_set7 (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (28 / 4) x = kittenHdrWords { ks with qfirst := x } := rfl
@@ -333,13 +332,16 @@ public theorem kitten_move_to_front_wp (Γ : Env) :
   have hptr_qs := k1_ptr_qstamp kPtr hE
   have hptr_vl := k1_ptr_vals kPtr hE
   unfold Func.wp kitten_move_to_front_body
-  simp only [kittenMem_eq_mtf, sep_assoc] at hm
+  have hm : K1MtfMem E kPtr ks R m := by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm
+  dsimp only [K1MtfMem] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ _ _ _ _ _ _ _ m hsh (by simp only [kittenMem_eq_mtf, sep_assoc]; exact hm)
+        exact hQ ks.qfirst ks.qlast ks.qsearch ks.qstamp ks.qprev ks.qnext ks.qstampArr m hsh
+          (by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm)
     · ftactic =>
-        exact hQ _ _ _ _ _ _ _ m hsh (by simp only [kittenMem_eq_mtf, sep_assoc]; exact hm)
+        exact hQ ks.qfirst ks.qlast ks.qsearch ks.qstamp ks.qprev ks.qnext ks.qstampArr m hsh
+          (by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm)
     · ftactic =>
         have hv_lt : v.toNat < ks.nv.toNat := by
           have hc : ¬ (kittenHdrWords ks)[0 / 4].toNat ≤ v.toNat := by assumption

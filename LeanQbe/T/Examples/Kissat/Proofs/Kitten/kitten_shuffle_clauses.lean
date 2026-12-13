@@ -57,10 +57,6 @@ private theorem k3sh_wchain_next {wn : List (BitVec 32)} :
   | _, _, .cons _ hc', t + 1, ht => by
     simpa using k3sh_wchain_next hc' t (by simp at ht; omega)
 
-private theorem k3sh_pull4 (A0 A1 A2 A3 A4 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  fperm
-
 private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks0 : KittenState} {alen room w0 lit : BitVec 32} {rng0 : BitVec 64}
@@ -219,8 +215,7 @@ private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
         rw [List.getElem?_eq_getElem (by rw [hsh0.wnext_len]; exact hwn_lt),
           Option.some.injEq] at hn
         exact hn
-      have hm_aw := sep_cast hmc (k3sh_pull_arena_wlink _ _ _ _ _ _ _ _ _ _)
-      clear hmc
+      dsimp only [K3ShuffleMem] at hmc
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -229,7 +224,6 @@ private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
           change Jc ((kittenInterleave ks0.wnext ks0.wblit)[(wOf cnt <<< (1 : Nat)).toNat],
             BitVec.ofNat 32 cnt + 1, ()) _
           simp only [hw_shl, hwn_ex]
-          have hm_back := sep_cast hm_st (k3sh_sep_arena_wlink_out _ _ _ _ _ _ _ _ _ _)
           have hadd_cnt : BitVec.ofNat 32 cnt + 1 = BitVec.ofNat 32 (cnt + 1) := by
             apply BitVec.eq_of_toNat_eq
             simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
@@ -251,7 +245,7 @@ private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
               simp only [wOf, hcnt_lt, ↓reduceDIte]
             · rw [List.getElem?_set_ne (by omega)]
               exact har_ws t (by omega)
-          · exact hm_back
+          · fperm [K3ShuffleMem, k3ShuffleRest] hm_st
 
 private theorem k3sh_watches_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
@@ -307,15 +301,14 @@ private theorem k3sh_watches_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hcl := kittenInv_clauses_at hE hinv hmv
     have hwh_lt : (BitVec.ofNat 32 lit).toNat < ks.whead.length := by
       rw [hsh.whead_len, hblit]; have := hcl.nv_le; rw [hnv] at this; omega
-    have hm_w := sep_cast hmc (k3sh_pull4 _ _ _ _ _ _)
-    clear hmc
+    dsimp only [K3ShuffleMem] at hmc
     sym =>
       fsteps_nogrp
       ftactic =>
-        have hm_back := sep_cast hm_w (k3sh_sep_whead_out _ _ _ _ _ _ _ _ _ _)
         refine k3sh_collect_if_wp hE hinv hmv (hal.trans (halen.symm)).symm
           (by rw [hac, hal]; exact hroom) (by rw [hblit, hnv, ← hnl_toNat]; exact hlt_bv)
-          (by rw [List.getElem?_eq_getElem hwh_lt, Option.getD_some]) hm_back
+          (by rw [List.getElem?_eq_getElem hwh_lt, Option.getD_some])
+          (by fperm [K3ShuffleMem, k3ShuffleRest] hmc)
           (fun rng' ks' m' a1 a2 a3 a4 a5 a6 a7 a8 a9 => ?_)
         have hadd_l : BitVec.ofNat 32 lit + 1 = BitVec.ofNat 32 (lit + 1) := by
           apply BitVec.eq_of_toNat_eq
@@ -329,18 +322,6 @@ private theorem k3sh_watches_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           (by change nl.toNat - (lit + 1) < nl.toNat - lit; omega)
           ⟨Nat.succ_le_of_lt hlt_bv, a1, a2, a3.trans hna, a4.trans hnv, a5.trans hnc,
             a6.trans hac, a7.trans hal, a8.trans hht, a9⟩
-
-private theorem k3sh_pull12 (A0 A1 A2 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) := by fperm
-
-private theorem k3sh_sep12_out (A1 A2 A0 R : Mem 64 → Prop) :
-    (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) := by fperm
-
-private theorem k3sh_pull3_hdr (A0 A1 A2 A3 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by fperm
-
-private theorem k3sh_sep3_hdr_out (A0 A3 A1 A2 R : Mem 64 → Prop) :
-    (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) := by fperm
 
 private theorem k3sh_qlink_next_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState} {c val nv : BitVec 32}
@@ -380,15 +361,13 @@ private theorem k3sh_qlink_next_wp {Γ : Env} {Q : Post []} {X : XPost}
   · rw [BitVec.ult_iff_toNat_lt] at hlt
     have hc_lt : c.toNat < ks.qnext.length := by rw [hqn]; omega
     unfold K3ShuffleMem at hm0
-    have hm_qn := sep_cast hm0 k1f_pull2
-    clear hm0
     sym =>
       fsteps_nogrp
       ftactic =>
         rename_i _ hpk _ hm_st
         rw [hpk] at hm_st
-        have hm_back := sep_cast hm_st (k3sh_sep_qnext_out _ _ _ _ _ _ _ _ _ _)
-        exact hJ ks.qfirst (ks.qnext.set c.toNat val) _ (by simp [hqn]) hm_back
+        exact hJ ks.qfirst (ks.qnext.set c.toNat val) _ (by simp [hqn])
+          (by fperm [K3ShuffleMem, k3ShuffleRest] hm_st)
   · have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hht
     unfold K3ShuffleMem at hm0
     sym =>
@@ -436,15 +415,13 @@ private theorem k3sh_qlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
   · rw [BitVec.ult_iff_toNat_lt] at hlt
     have hc_lt : c.toNat < ks.qprev.length := by rw [hqp]; omega
     unfold K3ShuffleMem at hm0
-    have hm_qp := sep_cast hm0 k1f_pull1
-    clear hm0
     sym =>
       fsteps_nogrp
       ftactic =>
         rename_i _ hpk _ hm_st
         rw [hpk] at hm_st
-        have hm_back := sep_cast hm_st (k3sh_sep_qprev_out _ _ _ _ _ _ _ _ _ _)
-        exact hJ ks.qlast (ks.qprev.set c.toNat val) _ (by simp [hqp]) hm_back
+        exact hJ ks.qlast (ks.qprev.set c.toNat val) _ (by simp [hqp])
+          (by fperm [K3ShuffleMem, k3ShuffleRest] hm_st)
   · have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hht
     unfold K3ShuffleMem at hm0
     sym =>
@@ -507,8 +484,6 @@ private theorem k3sh_qtail_step_wp {Γ : Env} {Q : Post []} {X : XPost}
         fun p =>
       Expr.jump J (Arg.var rng1, Arg.var p.fst, ()))))) m0 := by
   unfold K3ShuffleMem at hm0
-  have hm_q3 := sep_cast hm0 (k3sh_pull3_hdr _ _ _ _ _)
-  clear hm0
   have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hht
   have hkh_idx : (kittenHdrWords { ks with qlast := idx }).length = 32 :=
     kittenHdrWords_length hht
@@ -519,8 +494,7 @@ private theorem k3sh_qtail_step_wp {Γ : Env} {Q : Post []} {X : XPost}
       simp only [hpk2, hpk1, hpk0, show 32 / 4 = 8 from rfl, show 40 / 4 = 10 from rfl,
         k3sh_hdr_set_qlast, show (kittenHdrWords { ks with qlast := idx })[10] = ks.qstamp from rfl,
         k3sh_hdr_set_qstamp] at hm_end
-      have hm_out := sep_cast hm_end (k3sh_sep3_hdr_out _ _ _ _ _)
-      exact hm_out
+      fperm [K3ShuffleMem, k3ShuffleRest] hm_end
 
 private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
@@ -581,12 +555,12 @@ private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hidx_eff : idx.toNat < E.effV := by omega
     have hidx_qp : idx.toNat < ks.qprev.length := by rw [hsh.qprev_len]; exact hidx_eff
     have hidx_qn : idx.toNat < ks.qnext.length := by rw [hsh.qnext_len]; exact hidx_eff
-    have hm12 := sep_cast hmc (k3sh_pull12 _ _ _ _)
-    clear hmc
+    dsimp only [K3ShuffleMem] at hmc
     sym =>
       fsteps_nogrp
       ftactic =>
-        have hm0' : K3ShuffleMem E kPtr ks Rtail _ := sep_cast hm12 (k3sh_sep12_out _ _ _ _)
+        have hm0' : K3ShuffleMem E kPtr ks Rtail mc := by fperm [K3ShuffleMem, k3ShuffleRest] hmc
+        clear hmc
         let pv := ks.qprev[idx.toNat]'hidx_qp
         let nx := ks.qnext[idx.toNat]'hidx_qn
         refine wp_join_state (ts := []) (α := BitVec 32 × List (BitVec 32)) (fun _ => ())
@@ -612,12 +586,12 @@ private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                 ql2 := rfl
             have hidx_qp2 : idx.toNat < qp2.length := by rw [hqp2]; exact hidx_eff
             have hidx_qn2 : idx.toNat < qn1.length := by rw [hqn1]; exact hidx_eff
-            have hm2_12 := sep_cast hm2 (k3sh_pull12 _ _ _ _)
-            clear hm2 hm1 hm0'
+            dsimp only [K3ShuffleMem] at hm2
+            clear hm1 hm0'
             sym =>
               fsteps_nogrp
               ftactic =>
-                rename_i pk0 hpk0 _ _ _ pk1 hpk1 _ hm_st2
+                rename_i pk0 hpk0 _ _ m_st2 pk1 hpk1 _ hm_st2
                 rw [hpk1, hpk0, h2_8] at hm_st2
                 let qp3 := qp2.set idx.toNat ql2
                 let qn3 := qn1.set idx.toNat 0xFFFFFFFF#32
@@ -627,8 +601,8 @@ private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                     { ks with
                       qfirst := qf1, qlast := ql2,
                       qprev := qp3, qnext := qn3 }
-                    Rtail _ :=
-                  sep_cast hm_st2 (k3sh_sep12_out _ _ _ _)
+                    Rtail m_st2 := by
+                  fperm [K3ShuffleMem, k3ShuffleRest, qp3, qn3] hm_st2
                 refine wp_join_state (ts := []) (α := BitVec 32 × List (BitVec 32))
                   (fun _ => ())
                   (fun p ms => p.2.length = E.effV ∧

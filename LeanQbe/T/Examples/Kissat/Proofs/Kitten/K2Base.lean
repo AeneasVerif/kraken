@@ -13,6 +13,8 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared K2 Invariant, Refutation, & Full-Contract Helpers (`Proofs.Kitten.K2Base`)
@@ -408,9 +410,9 @@ public theorem kittenAddClause_ge2_preserves {E : KittenSub} (hE : E.Valid)
   have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
   have := kittenSub_acap_bounds hE
   have hsh := kittenInv_shapes_at hE hinv hmv; have hcl := kittenInv_clauses_at hE hinv hmv
-  have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by bv_omega
+  have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by wnf_omega
   have hal1 : (ks.alen + sz).toNat = ks.alen.toNat + sz.toNat := by
-    unfold dimacsBound at *; bv_omega
+    unfold dimacsBound at *; wnf_omega
   have hsz_mask : (sz &&& 0x3FFF#32) = sz := by grind
   have hsz_core : (sz &&& 0x8000#32) = 0#32 := by grind
   have hsz_lrn : (sz &&& 0x4000#32) = 0#32 := by grind

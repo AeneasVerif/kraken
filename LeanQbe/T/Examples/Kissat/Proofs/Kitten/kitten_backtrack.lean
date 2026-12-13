@@ -49,15 +49,6 @@ private theorem k1_bt_hdr_set2 (ks : KittenState) (x : BitVec 32) :
 private theorem k1_bt_hdr_set3 (ks : KittenState) (x : BitVec 32) :
     (kittenHdrWords ks).set (12 / 4) x = kittenHdrWords { ks with prop := x } := rfl
 
-private theorem k1_bt_hdr_set4 (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (16 / 4) x = kittenHdrWords { ks with trl_end := x } := rfl
-
-private theorem k1_bt_hdr_set5 (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (20 / 4) x = kittenHdrWords { ks with unass := x } := rfl
-
-private theorem k1_bt_hdr_set9 (ks : KittenState) (x : BitVec 32) :
-    (kittenHdrWords ks).set (36 / 4) x = kittenHdrWords { ks with qsearch := x } := rfl
-
 private theorem k1_bt_tail_step (L : KittenLayout) {ks st : KittenState}
     (htail : kittenTailEq L ks st) (hnv : st.nv = ks.nv)
     (lit : BitVec 32) (hlit : lit.toNat < 2 * ks.nv.toNat) :
@@ -273,7 +264,7 @@ private theorem k1_bt_exit (Γ : Env) (kPtr : BitVec 64) (target_lvl : BitVec 32
             change K1BtMem E kPtr { stP with lvl := target_lvl } R _ at hm2
             rw [heq] at hm2
             have hpost := k1_bt_finish_post best_v hE hinv hmv hbt htail hsync hexit
-            exact hQ ksFin _ hpost (by simp only [kittenMem_eq_bt, sep_assoc]; exact hm2)
+            exact hQ ksFin _ hpost (by fperm [kittenMem, kittenBtRest, K1BtMem] hm2)
       · intro Jf hJf
         have hkhU : (kittenHdrWords stU).length = 32 := kittenHdrWords_length hsh_st.hdrTail_len
         have hpr3 : (kittenHdrWords stU)[12 / 4]'(by omega) = st.prop := rfl
@@ -596,7 +587,7 @@ public theorem kitten_backtrack_wp (Γ : Env) :
   have hptr_tr := k1_ptr_trl kPtr hE
   have hptr_vl := k1_ptr_vals kPtr hE
   unfold Func.wp kitten_backtrack_body
-  simp only [kittenMem_eq_bt, sep_assoc] at hm
+  have hm : K1BtMem E kPtr ks R m := by fperm [kittenMem, kittenBtRest, K1BtMem] hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -636,7 +627,7 @@ public theorem kitten_backtrack_wp (Γ : Env) :
                     target_lvl.toNat →
                   i < ksEx.trl_end.toNat := fun i hi _ => by rw [hte0] at hi; simp at hi
               exact hQ ksEx _ ⟨h1, h2, h3, h4, h5, htail_fin, h6, h7⟩
-                (by simp only [kittenMem_eq_bt, sep_assoc]; exact hm')
+                (by fperm [kittenMem, kittenBtRest, K1BtMem] hm')
         · intro Jf hJf
           sym =>
             fsteps_nogrp

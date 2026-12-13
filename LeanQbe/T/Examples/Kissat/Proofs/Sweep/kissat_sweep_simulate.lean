@@ -54,19 +54,8 @@ private theorem sim_arr_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i64) h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrset_simp, array64_eq_array, sep_emp,
-    sep_assoc]
-
-private theorem sim_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
-    (h01 : kittenTailEq L ks0 ks1) (h12 : kittenTailEq L ks1 ks2) :
-    kittenTailEq L ks0 ks2 :=
-  ⟨h12.1.trans h01.1, h12.2.1.trans h01.2.1, fun v hv1 hv2 => by
-    have a := h01.2.2 v hv1 hv2
-    have b := h12.2.2 v (h01.1 ▸ hv1) (h01.2.1 ▸ hv2)
-    exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
-      b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
-      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
-      b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩⟩
+  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrset_simp, array64_eq_array, sep_emp]
+  fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_simulate`. -/
 public theorem kissat_sweep_simulate_wp (Γ : Env)
@@ -134,7 +123,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                     fsteps_nogrp
                     ftactic =>
                       refine ⟨Nat.zero_le _, vs.sim_sig, hsig_len, ?_⟩
-                      exact sep_cast hm (by dsimp only [Rloop]; fperm)
+                      fperm [Rloop] hm
                 · rintro _ ⟨i, ⟨⟩⟩ ml ⟨hi_le, sig, hsigL, hml⟩ hJ
                   rw [Blocks.get_here]; dsimp only
                   dsimp only [Rloop] at hml
@@ -166,8 +155,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                           · ftactic =>
                               rename_i _ sig' _ hsig' hm_next
                               dsimp only [Rloop, FullHdr.At]
-                              exact ⟨by grind, sig', hsig'.trans hsigL,
-                                sep_cast hm_next (by simp only [sep_assoc])⟩
+                              exact ⟨by grind, sig', hsig'.trans hsigL, by fperm hm_next⟩
                     · ftactic =>
                         let P := ConeModelSet F_cur (sweepKExt L vs.scratch_buf) ks.nv.toNat
                         have hinv : KittenInv L P ks := by
@@ -210,14 +198,14 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                               have hsr1 : kittenSimRest E (L.kPtr h.scratch_buf) ks1 =
                                   kittenSimRest E (L.kPtr h.scratch_buf) ks := rfl
                               rw [kittenMem_eq_sim, hfl1, hvs1, hsr1]
-                              exact sep_cast hm1_raw (by simp only [sep_assoc])
+                              fperm hm1_raw
                             have hm1 : (Eq (h.At hp) ⋆
                                 array (t := i32) h.scratch_buf (vs.scratch_buf.take L.k6Base) ⋆
                                 kittenMem E (L.kPtr h.scratch_buf) ks1 ⋆
                                 (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                   array (t := i64) h.sim_sig sig ⋆
-                                  array (t := i32) h.glue_used vs.glue_used ⋆ R)) m1 :=
-                              sep_cast hm1_k (by fperm)
+                                  array (t := i32) h.glue_used vs.glue_used ⋆ R)) m1 := by
+                              fperm hm1_k
                             have hsh1 : ks1.ShapesOk E := { hsh_ks with }
                             have hinv1 := kittenInv_set_nassump0 hinv
                             have htl1 := kittenTailEq_set_nassump (L := L) ks 0#32
@@ -234,7 +222,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                   array (t := i64) h.sim_sig sig ⋆
                                   array (t := i32) h.glue_used vs.glue_used ⋆ R)
                                 hL_scr hscr_len hE (kittenSubOf_cap L ks.max_v.toNat) hsh1 hE_mv
-                                (sep_cast hm1 (by fperm))
+                                (by fperm hm1)
                               dsimp only at hj1
                               rcases hj1 with ⟨hscr1_len, hpre1, hof1, hm1_arr⟩
                               let scr1 := vs.scratch_buf.take L.k6Base ++ kittenToSlab ks1
@@ -243,7 +231,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                 array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                   array (t := i64) h.sim_sig sig ⋆ R,
                                 hcap_lt, hgu_len, hscr1_len, hof1 ▸ hinv1, hcone.nv_le_maxV,
-                                sep_cast hm1_arr (by fperm), ?_⟩
+                                by fperm hm1_arr, ?_⟩
                               intro st0 fuel' gu2 scr2 m2
                               dsimp only
                               intro hgu2_len hscr2_len hfuel' hgu2_other hpre2_1 hinv2 _ hnv2 htl2
@@ -251,7 +239,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                               have hpre2 : ∀ i < L.k6Base, scr2[i]? = vs.scratch_buf[i]? :=
                                 fun i hi => (hpre2_1 i hi).trans (hpre1 i hi)
                               have htl12 : kittenTailEq L ks (kittenStateOfScratch L scr2) := by
-                                rw [hof1] at htl2; exact sim_tailEq_trans htl1 htl2
+                                rw [hof1] at htl2; exact kittenTailEq_trans htl1 htl2
                               have hgu2_hwm : gu2[swpGuHwm]? = vs.glue_used[swpGuHwm]? :=
                                 hgu2_other swpGuHwm (by unfold swpGuHwm; omega)
                                   (by unfold swpGuHwm; decide) (by unfold swpGuHwm; decide)

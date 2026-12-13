@@ -379,7 +379,7 @@ private theorem k1_ana_exit_mem {E : KittenSub} {kPtr : BitVec 64} {ks st : Kitt
   have heq_ar : (k1AnaMemState ks st).arena = st.arena := rfl
   have heq_rst : kittenAnaRest E kPtr (k1AnaMemState ks st) = kittenAnaRest E kPtr st := rfl
   rw [heq_lvl, heq_rsn, heq_fl, heq_an, heq_kl, heq_co, heq_cs, heq_ar, heq_rst] at hm
-  rw [kittenMem_eq_ana E kPtr st]; simpa only [sep_assoc] using hm
+  fperm [kittenMem, kittenAnaRest, K1AnaMem] hm
 
 private theorem k1_ana_exit {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks st : KittenState}
@@ -523,7 +523,7 @@ private theorem k1_ana_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
     simp only [Arg.val, h4b]; congr 1; apply BitVec.eq_of_toNat_eq
     unfold Ref.dimacsBound at hmc_b
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; omega
-  rw [kittenMem_eq_ana] at hm; simp only [sep_assoc] at hm
+  have hm : K1AnaMem E kPtr ks R m := by fperm [kittenMem, kittenAnaRest, K1AnaMem] hm
   sym =>
     fsteps_nogrp
     ftactic =>

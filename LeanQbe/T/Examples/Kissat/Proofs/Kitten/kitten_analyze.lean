@@ -21,6 +21,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc WP Proof of `kitten_analyze` (`Proofs.Kitten.kitten_analyze`)
@@ -51,39 +53,6 @@ private theorem k2a_rebox {P : Mem 64 → Prop} {E : KittenSub} {kPtr : BitVec 6
     {ks : KittenState} {R : Mem 64 → Prop} {m : Mem 64}
     (heq : K2AnaBox E kPtr ks R = P) (hm : P m) : K2AnaBox E kPtr ks R m := by
   rw [heq]; exact hm
-
-private theorem k2a_p1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-private theorem k2a_p2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [k2a_p1 (A0 := A1), k2a_p1]
-private theorem k2a_p3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-  rw [k2a_p2 (A0 := A1), k2a_p1]
-private theorem k2a_p4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [k2a_p2 (A0 := A2), k2a_p2]
-private theorem k2a_p5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k2a_p3 (A0 := A2), k2a_p2]
-private theorem k2a_p6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R))))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R))))))) := by
-  rw [k2a_p3 (A0 := A3), k2a_p3]
-private theorem k2a_p7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k2a_p4 (A0 := A3), k2a_p3]
-private theorem k2a_p8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k2a_p4 (A0 := A4), k2a_p4]
-private theorem k2a_p9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
-      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
-  rw [k2a_p5 (A0 := A4), k2a_p4]
 
 private def k2aHdrTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -140,7 +109,7 @@ private theorem k2a_box_jlvl (E : KittenSub) (kPtr : BitVec 64) (ks : KittenStat
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
           (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
             k2aJlvlTail E kPtr ks R))) := by
-  unfold K2AnaBox K2AnalyzeMem k2aJlvlTail; congr 1; congr 1; exact k2a_p4
+  fperm [K2AnaBox, K2AnalyzeMem, k2aJlvlTail]
 
 private def k2aClearTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -160,7 +129,7 @@ private theorem k2a_box_clear (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSta
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
           k2aClearTail E kPtr ks R)) := by
-  unfold K2AnaBox K2AnalyzeMem k2aClearTail; rw [k2a_p4]; congr 1; exact k2a_p4
+  fperm [K2AnaBox, K2AnalyzeMem, k2aClearTail]
 
 private def k2aCopyTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -180,7 +149,7 @@ private theorem k2a_box_copy (E : KittenSub) (kPtr : BitVec 64) (ks : KittenStat
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
           k2aCopyTail E kPtr ks R)) := by
-  unfold K2AnaBox K2AnalyzeMem k2aCopyTail; rw [k2a_p6]; congr 1; exact k2a_p8
+  fperm [K2AnaBox, K2AnalyzeMem, k2aCopyTail]
 
 private def k2aLearnHdrTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -200,7 +169,7 @@ private theorem k2a_box_learn_hdr (E : KittenSub) (kPtr : BitVec 64) (ks : Kitte
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
           (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
             k2aLearnHdrTail E kPtr ks R))) := by
-  unfold K2AnaBox K2AnalyzeMem k2aLearnHdrTail; congr 1; rw [k2a_p6]; congr 1; exact k2a_p6
+  fperm [K2AnaBox, K2AnalyzeMem, k2aLearnHdrTail]
 
 private def k2aKlTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -219,7 +188,7 @@ private theorem k2a_box_kl (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) :
     K2AnaBox E kPtr ks R =
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆ k2aKlTail E kPtr ks R) := by
-  unfold K2AnaBox K2AnalyzeMem k2aKlTail; exact k2a_p6
+  fperm [K2AnaBox, K2AnalyzeMem, k2aKlTail]
 
 private def k2aAnaTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -238,7 +207,7 @@ private theorem k2a_box_ana (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState
     (R : Mem 64 → Prop) :
     K2AnaBox E kPtr ks R =
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆ k2aAnaTail E kPtr ks R) := by
-  unfold K2AnaBox K2AnalyzeMem k2aAnaTail; exact k2a_p5
+  fperm [K2AnaBox, K2AnalyzeMem, k2aAnaTail]
 
 private def k2aUnitTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -268,9 +237,7 @@ private theorem k2a_box_unit (E : KittenSub) (kPtr : BitVec 64) (ks : KittenStat
       (array (t := i32) kPtr (kittenHdrWords ks) ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
           k2aUnitTail E kPtr ks R)) := by
-  unfold K2AnaBox K2AnalyzeMem k2aUnitTail
-  rw [k2a_units_to_front, sep_assoc]
-  congr 1; exact k2a_p9
+  fperm [K2AnaBox, K2AnalyzeMem, kittenAnalyzeRest, k2aUnitTail]
 
 private c0_subexpr_slice! k2aPrologueSub from kitten_analyze_body at []
   cut [cont at [to_call]]
@@ -680,7 +647,7 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have _hlv_lt' : ((klc[i.toNat]'hi_kl) >>> 1).toNat < stF.lvlArr.length := by
                 rwa [hl_div]
               have hi1_add : (i + 1#32).toNat = i.toNat + 1 := by
-                have := hclF.nkl_le; bv_omega
+                have := hclF.nkl_le; wnf_omega
               let il := stF.lvlArr[(klc[i.toNat]'hi_kl).toNat / 2]'hlv_lt
               have hil_lt : il.toNat < ks.lvl.toNat := by
                 dsimp only [il]
@@ -1104,7 +1071,7 @@ private theorem k2a_unit_or_watch_assign {Γ : Env} {Q : Post [.bool]} {X : XPos
         have hw0_eq : old_nc <<< 1#32 = old_nc <<< (1 : Nat) := rfl
         have hw0_val : (old_nc <<< (1 : Nat)).toNat = 2 * old_nc.toNat := by
           have : old_nc.toNat < 32768 := by wnf_omega
-          bv_omega
+          wnf_omega
         have hw0_ge : 2 * old_nc.toNat ≤ (old_nc <<< 1#32).toNat := by rw [hw0_eq]; wnf_omega
         have hw1_ge : 2 * old_nc.toNat ≤ ((old_nc <<< 1#32) ||| 1#32).toNat := by
           have h_or := k2a_bv32_shl1_or1 (by wnf_omega : old_nc.toNat < 32768)

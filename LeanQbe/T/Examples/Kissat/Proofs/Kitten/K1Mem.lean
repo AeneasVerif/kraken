@@ -685,7 +685,7 @@ public theorem array_toSlab_eq_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks 
   rw [k1_arr32_append _ _ _ E.effV h18.symm, k1_ptr_add4,
     show E.oUnits + E.effV = E.oArena by
       unfold KittenSub.oUnits KittenSub.oWTail KittenSub.oArena; omega]
-  simp only [sep_assoc]
+  fperm
 
 public theorem array_scratch_eq_kitten {L : KittenLayout} {p : BitVec 64}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen) :

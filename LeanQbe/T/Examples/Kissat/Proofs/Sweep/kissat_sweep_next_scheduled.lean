@@ -52,7 +52,7 @@ private theorem nsHeap_eq_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         ((vs.set .tarjan_reach trc).set .glue_used gu) ⋆ R) := by
   dsimp only [nsHeap]
   unfold sweepScheduleArrs ArrSet
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_next_scheduled`. -/
 public theorem kissat_sweep_next_scheduled_wp (Γ : Env) :

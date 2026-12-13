@@ -83,17 +83,6 @@ private theorem randPh_tailEq_refl (L : KittenLayout) (ks : KittenState) :
     kittenTailEq L ks ks :=
   ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-private theorem randPh_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
-    (h01 : kittenTailEq L ks0 ks1) (h12 : kittenTailEq L ks1 ks2) :
-    kittenTailEq L ks0 ks2 :=
-  ⟨h12.1.trans h01.1, h12.2.1.trans h01.2.1, fun v hv1 hv2 => by
-    have a := h01.2.2 v hv1 hv2
-    have b := h12.2.2 v (h01.1 ▸ hv1) (h01.2.1 ▸ hv2)
-    exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
-      b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
-      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
-      b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩⟩
-
 private theorem randPh_rest_props (vars : BitVec 32) (_hv : vars.toNat < 2 ^ 31) :
     (vars &&& ~~~63#32).toNat ≤ vars.toNat ∧ (vars &&& ~~~63#32).toNat % 64 = 0 := by
   have heq : vars &&& ~~~63#32 = (vars >>> (6 : Nat)) <<< (6 : Nat) := by
@@ -152,7 +141,7 @@ private theorem randPh_step_flag {L : KittenLayout} {P : (Nat → Bool) → Prop
   have hinv2 := kittenInv_set_flags_bit0 (i := idx.toNat) (by dsimp only; omega) bit hinv1
   have htl2 := kittenTailEq_set_flags (L := L) (ks := { ks with flags := fls })
     (i := idx.toNat) hidx_lt v
-  refine ⟨by simp [fls', hflL], ?_, randPh_tailEq_trans htl1 htl2⟩
+  refine ⟨by simp [fls', hflL], ?_, kittenTailEq_trans htl1 htl2⟩
   dsimp only [fls', v]
   simpa [List.getElem?_eq_getElem (by omega : idx.toNat < fls.length), hbit] using hinv2
 
@@ -182,37 +171,6 @@ private theorem randPh_flGood_step {L : KittenLayout} {P : (Nat → Bool) → Pr
 private theorem bv32_ushr1_lt31 (x : BitVec 32) : (x >>> (1 : BitVec 32)).toNat < 2 ^ 31 := by
   change (x >>> (1 : Nat)).toNat < 2 ^ 31
   rw [Common.bv32_shr1_toNat]; have := x.isLt; omega
-
-private theorem randPh_perm_setup (H G ST KH KF KV KR R : Mem 64 → Prop) :
-    (H ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR)) ⋆ R) =
-      (H ⋆ G ⋆ KH ⋆ (ST ⋆ KF ⋆ KV ⋆ KR ⋆ R)) := by
-  fperm
-
-private theorem randPh_perm_loop (H G ST KH KF KV KR R : Mem 64 → Prop) :
-    (H ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR)) ⋆ R) =
-      (KF ⋆ (G ⋆ KH ⋆ (H ⋆ ST ⋆ KV ⋆ KR ⋆ R))) := by
-  fperm
-
-private theorem randPh_perm_clamp (KF G KH R1 : Mem 64 → Prop) :
-    (KF ⋆ (G ⋆ KH ⋆ R1)) = (G ⋆ (KF ⋆ KH ⋆ R1)) := by
-  fperm
-
-private theorem randPh_perm_epil (KF G KH R1 : Mem 64 → Prop) :
-    (KF ⋆ (G ⋆ KH ⋆ R1)) = (G ⋆ KH ⋆ (KF ⋆ R1)) := by
-  fperm
-
-private theorem randPh_perm_out (G KH KF H ST KV KR R : Mem 64 → Prop) :
-    (G ⋆ KH ⋆ (KF ⋆ (H ⋆ ST ⋆ KV ⋆ KR ⋆ R))) =
-      (H ⋆ G ⋆ ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR) ⋆ R) := by
-  fperm
-
-private theorem randPh_perm_join (H G ST KM R : Mem 64 → Prop) :
-    (H ⋆ G ⋆ ST ⋆ KM ⋆ R) = (ST ⋆ KM ⋆ (H ⋆ G ⋆ R)) := by
-  fperm
-
-private theorem randPh_perm_arr (S H G R : Mem 64 → Prop) :
-    (S ⋆ (H ⋆ G ⋆ R)) = (H ⋆ G ⋆ S ⋆ R) := by
-  fperm
 
 private theorem randPh_head_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {nv : BitVec 32} {h : FullHdr}
@@ -522,7 +480,7 @@ private theorem randPh_epil_wp {Γ : Env} {Q : Post []} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i _ gu1_a hgu1_a _ _ _ gu1_b hgu1_b _ _ m_end hdr1 hhdr1 _ hm_end
-      exact hDone gu1_b hdr1 m_end (by rw [hgu1_b, hgu1_a]) hhdr1 (sep_cast hm_end (by fperm))
+      exact hDone gu1_b hdr1 m_end (by rw [hgu1_b, hgu1_a]) hhdr1 (by fperm hm_end)
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_randomize_phases`. -/
 public theorem kissat_sweep_randomize_phases_wp (Γ : Env)
@@ -579,15 +537,15 @@ public theorem kissat_sweep_randomize_phases_wp (Γ : Env)
   change wp Γ Q X (randPhAfterGuardsSub hp mv) m
   rw [randPhSetup1Slice_eq hp mv]
   refine randPh_setup1_wp _ hkPtr hgu_len hkh_len (fun _ => hE_mv) (fun _ => rfl) hpFlags
-    (sep_cast hm (randPh_perm_setup _ _ _ _ _ _ _ _)) ?_
+    (by fperm hm) ?_
   let pFlags := BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf
   let Rtail := Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆
     array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals ⋆
     kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R
   let Rloop := array (t := i32) h.glue_used gu ⋆
     array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆ Rtail
-  have hm_loop : (array (t := i32) pFlags ks.flags ⋆ Rloop) m :=
-    sep_cast hm (randPh_perm_loop _ _ _ _ _ _ _ _)
+  have hm_loop : (array (t := i32) pFlags ks.flags ⋆ Rloop) m := by
+    fperm [pFlags, Rloop, Rtail] hm
   let vars0 := gu[4]'(by omega) >>> (1 : BitVec 32)
   change wp Γ Q X
     (randPhClampSub (L.kPtr h.scratch_buf) ks.nv pFlags h.glue_used vars0) m
@@ -596,7 +554,7 @@ public theorem kissat_sweep_randomize_phases_wp (Γ : Env)
       array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆ Rtail)
     hgu_len (by change ks.nv.toNat < 2 ^ 31; omega)
     (bv32_ushr1_lt31 _)
-    (sep_cast hm_loop (randPh_perm_clamp _ _ _ _)) ?_
+    (by fperm [Rloop] hm_loop) ?_
   intro vars rng0 hvars_lt31
   have hrest_p := randPh_rest_props vars hvars_lt31
   have hgood0 := randPh_flGood_init hfl_len hinv
@@ -618,7 +576,7 @@ public theorem kissat_sweep_randomize_phases_wp (Γ : Env)
     hknv_fl hstep hm1 ?_
   intro flsT mT hgoodT hmT
   refine randPh_epil_wp (array (t := i32) pFlags flsT ⋆ Rtail) hgu_len hkh_len
-    (sep_cast hmT (randPh_perm_epil _ _ _ _)) ?_
+    (by fperm [Rloop] hmT) ?_
   intro gu1 hdr1 m_end hgu1 hhdr1 hm_end
   let ks1 := ksWithFlagsPhase0 ks flsT
   have hhdr_eq : hdr1 = kittenHdrWords ks1 := hhdr1.trans (sim_hdr_set_phase ks 0#32)
@@ -632,21 +590,21 @@ public theorem kissat_sweep_randomize_phases_wp (Γ : Env)
     have hsr1 : kittenSimRest E (L.kPtr h.scratch_buf) ks1 =
         kittenSimRest E (L.kPtr h.scratch_buf) ks := rfl
     rw [hfl1, hvs1, hsr1, hfl_addr, hvl_addr]
-    exact sep_cast hm_end (randPh_perm_out _ _ _ _ _ _ _ _)
+    fperm [pFlags, Rtail] hm_end
   have hsh1 : ks1.ShapesOk E :=
     { hsh_ks with flags_len := by change flsT.length = E.effV; rw [hgoodT.1, ← hE_eff] }
   have hinv1 : KittenInv L P ks1 := kittenInv_set_phase 0#32 hgoodT.2.1
   have htl1 : kittenTailEq L ks ks1 :=
-    randPh_tailEq_trans hgoodT.2.2 (kittenTailEq_set_phase _ 0#32)
+    kittenTailEq_trans hgoodT.2.2 (kittenTailEq_set_phase _ 0#32)
   obtain ⟨hscr1_len, hpre1, hof1, hm_arr⟩ := sim_join_scratch
     (R0 := Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu1 ⋆ R)
     hL_scr hscr_len hE (kittenSubOf_cap L ks.max_v.toNat) hsh1 hE_mv
-    (sep_cast hm1' (randPh_perm_join _ _ _ _ _))
+    (by fperm hm1')
   have hgu1_other : ∀ i < 64, i ≠ 2 → i ≠ 3 → gu1[i]? = gu[i]? := fun i _ h2 h3 => by
     rw [hgu1, List.getElem?_set_ne (Ne.symm h3), List.getElem?_set_ne (Ne.symm h2)]
   refine hQ gu1 (scr.take L.k6Base ++ kittenToSlab ks1) m_end
     (by rw [hgu1]; simp [hgu_len]) hscr1_len hgu1_other hpre1 ?_ ?_ ?_ ?_ ?_ ?_
-    (sep_cast hm_arr (randPh_perm_arr _ _ _ _))
+    (by fperm hm_arr)
   · rw [hof1]; exact hinv1
   · rw [hof1, ← hks]; rfl
   · rw [hof1, ← hks]; exact htl1

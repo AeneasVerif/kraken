@@ -46,27 +46,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 private theorem k2i_sep_work_in (H G S R1 R2 R3 R : Mem 64 → Prop) :
     ((H ⋆ (R1 ⋆ G ⋆ R2 ⋆ S ⋆ R3) ⋆ R) =
       (H ⋆ G ⋆ S ⋆ (R1 ⋆ R2 ⋆ R3 ⋆ R))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem k2i_sep_scr_to_front (H G A K R : Mem 64 → Prop) :
     ((H ⋆ G ⋆ (A ⋆ K) ⋆ R) = (K ⋆ (H ⋆ G ⋆ A ⋆ R))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem k2i_hdr_hp_sep (H A1 A2 A3 A4 A5 A6 A7 A8 A9 K HP G S R : Mem 64 → Prop) :
     (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
       (K ⋆ (HP ⋆ (G ⋆ (S ⋆ R)))))))))))))) =
     (H ⋆ (HP ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆
       (A9 ⋆ (K ⋆ (G ⋆ (S ⋆ R)))))))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
-
-private theorem k2i_with_rest {A R : Mem 64 → Prop} {m : Mem 64} {G : Prop}
-    (hm : (A ⋆ R) m)
-    (h : ∀ Rest : Mem 64 → Prop, (A ⋆ Rest) m →
-      (∀ B m', (B ⋆ Rest) m' → (B ⋆ R) m') → G) : G :=
-  h R hm (fun _ _ hB => hB)
+  fperm
 
 private noncomputable def k2iHdrState
     (E : KittenSub) (ks0 : KittenState) (nv : BitVec 32) : KittenState :=
@@ -212,17 +203,18 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆
           (array (t := i32) h.glue_used gu ⋆ (Eq (h.At hp) ⋆ R)))) m_w := by
       rw [kittenMem_eq_init]
-      exact sep_cast hm_w (by dsimp only [K2InitMem, ks', k2iHdrState, kittenInitRest]; fperm)
+      dsimp only [K2InitMem, ks', k2iHdrState, kittenInitRest] at hm_w ⊢
+      fperm hm_w
     have hjoin := kitten_append_eq_array_scratch (p := h.scratch_buf) hE htk_len hsh'
     have hm_j : (array (t := i32) h.glue_used gu ⋆ (Eq (h.At hp) ⋆
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆
-          kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m_w := sep_cast hm_k (by fperm)
+          kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m_w := by fperm hm_k
     rwa [hjoin] at hm_j
   exact ⟨hm_pack, fun gu' mF hlen_g hoth h5z h33e hmF =>
     hcont gu' scr' mF
       (k2i_build_full_post hE hEcap hge hscr_len hsh' hinvF hsyncF hhwmF
         rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hlen_g hoth h5z h33e)
-      (sep_cast hmF (by fperm))⟩
+      (by fperm hmF)⟩
 
 private theorem k2i_wp_load_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {xs : List (BitVec 32)} {i : Nat} {a : Arg Val i64}
@@ -1099,7 +1091,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
       Func.wp Γ kitten_init_body (hp, nv, ()) m Q X := by
   intro hp nv h gu scr R m Q X hgu_len hscr_len hscr_lt hm hbad hok
   rw [Func.wp, k2i_body_eq]
-  refine k2i_entry_wp hMaxV hscr_lt (by simpa only [sep_assoc] using hm) hbad ?_
+  refine k2i_entry_wp hMaxV hscr_lt (by fperm hm) hbad ?_
   intro hge hnv_le hL
   obtain ⟨hhwm0, hcont⟩ := hok hge hnv_le
   refine k2i_mv_mc_phase hL hnv_le fun E hEcap hE hnv_mv => ?_
@@ -1125,7 +1117,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
           (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆ R)))) m := by
     have hs := array_scratch_eq_kittenAt (E := E) (p := h.scratch_buf) hE hscr_lenL
     rw [hs, k2i_sep_scr_to_front, kittenMem_eq_init] at hm
-    simpa only [K2InitMem, sep_assoc] using hm
+    fperm [K2InitMem] hm
   clear hm
   rw [← hEcap]
   refine k2i_kptr_lim_wp (by rwa [hEcap]) hgu_len rfl hkh0 hmSplit ?_

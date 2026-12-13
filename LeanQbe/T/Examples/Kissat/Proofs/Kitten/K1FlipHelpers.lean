@@ -66,7 +66,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 public theorem k1f_pull1 {A0 A1 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
+  fperm
 
 public theorem k1f_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
@@ -83,50 +83,26 @@ public theorem k1f_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
 private theorem k1f_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
       (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1f_pull4 (A0 := A3), k1f_pull2 (A0 := A1), k1f_pull1]
+  fperm
 
 private theorem k1f_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
       (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k1f_pull7 (A0 := A1), k1f_pull1]
-
-private theorem k1f_pull9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
-      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
-  rw [k1f_pull4 (A0 := A5), k1f_pull4 (A0 := A1), k1f_pull1]
-
-private theorem k1f_pull10 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ R))))))))))) =
-      (A10 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R))))))))))) := by
-  rw [k1f_pull9 (A0 := A1), k1f_pull1]
-
-private theorem k1f_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k1f_pull4 (A0 := A1), k1f_pull1]
+  fperm
 
 private theorem k1f_pull_wh_wl_wt {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
       (A3 ⋆ (A4 ⋆ (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1f_pull7, k1f_pull5 (A0 := A7), k1f_pull5 (A0 := A4)]
+  fperm
 
 public theorem kittenMem_eq_flip_fr (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ R) = K1FlipMem E kPtr ks R := by
-  unfold kittenMem K1FlipMem kittenFlipRest; simp only [sep_assoc]
-  congr 1; congr 1
-  rw [k1f_pull9]
-  congr 1; rw [k1f_pull9]
-  congr 1; rw [k1f_pull9]
-  congr 1; rw [k1f_pull9]
-  congr 1; rw [k1f_pull9]
-  congr 1; rw [k1f_pull9]
-  congr 1; rw [k1f_pull10]
+  fperm [kittenMem, K1FlipMem, kittenFlipRest]
 
 public theorem k1_flip_post_sep_in (E A K R : Mem 64 → Prop) :
     ((E ⋆ (A ⋆ K)) ⋆ R) = (K ⋆ (A ⋆ (E ⋆ R))) := by
-  rw [sep_assoc E (A ⋆ K) R, sep_assoc A K R, k1f_pull1, sep_comm E (K ⋆ R),
-    sep_assoc K R E, sep_comm R E, ← sep_assoc A K, sep_comm A K, sep_assoc K]
+  fperm
 
 public theorem k1_flip_post_sep_out (E A K R : Mem 64 → Prop) :
     (K ⋆ (A ⋆ (E ⋆ R))) = ((E ⋆ (A ⋆ K)) ⋆ R) :=
@@ -186,7 +162,7 @@ public theorem k1_flip_post {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : Bi
       by unfold kittenAssumpLits; rw [hof, hna', hass'], by rw [hof]; exact hneq'⟩
     hm_arr
 
-public theorem k1_flip_kPtr_eq (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
+private theorem k1_flip_kPtr_eq (L : KittenLayout) (hL : L.Valid) (pScr : BitVec 64) :
     pScr + BitVec.setWidth 64 (1280#32 + (L.mv32 <<< (1 : BitVec 32))) * 4 = L.kPtr pScr := by
   have hmv := kittenLayout_mv32_toNat hL
   have h1 := hL.2.1; have hscr := kittenLayout_scr_lt hL

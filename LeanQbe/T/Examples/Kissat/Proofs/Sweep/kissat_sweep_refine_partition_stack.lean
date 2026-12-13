@@ -49,7 +49,7 @@ private theorem refPart_arr_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i64) h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [sweepRefinePartStackArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
-    array64_eq_array, sep_emp, sep_assoc]
+    array64_eq_array, sep_emp]; fperm
 
 private theorem refPart_set_wsort_sim (h : FullHdr) (vs : ArrVals) (ws' : List (BitVec 32))
     (sig' : List (BitVec 64)) :
@@ -60,23 +60,6 @@ private theorem refPart_set_wsort_sim (h : FullHdr) (vs : ArrVals) (ws' : List (
        array (t := i64) h.sim_sig sig' ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   rw [refPart_arr_eq]; rfl
-
-private theorem refPart_perm10_pre (a b c d e f g h1 i1 j1 : Mem 64 → Prop) :
-    a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ h1 ⋆ i1 ⋆ j1 =
-      a ⋆ h1 ⋆ d ⋆ e ⋆ b ⋆ c ⋆ g ⋆ j1 ⋆ f ⋆ i1 := by
-  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e) = (a ⋆ d ⋆ e ⋆ b ⋆ c) := by fperm
-  rw [p1]; simp only [sep_assoc]
-  rw [show f ⋆ (g ⋆ (h1 ⋆ (i1 ⋆ j1))) = h1 ⋆ (g ⋆ (j1 ⋆ (f ⋆ i1))) by fperm]
-  simp only [← sep_assoc]
-  have p3 : (a ⋆ d ⋆ e ⋆ b ⋆ c ⋆ h1) = (a ⋆ h1 ⋆ d ⋆ e ⋆ b ⋆ c) := by fperm
-  rw [p3]
-
-private theorem refPart_perm10_post (a b c d e f g h1 i1 j1 : Mem 64 → Prop) :
-    a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ h1 ⋆ i1 ⋆ j1 =
-      g ⋆ c ⋆ d ⋆ b ⋆ a ⋆ i1 ⋆ e ⋆ h1 ⋆ j1 ⋆ f := by
-  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g) = (g ⋆ c ⋆ d ⋆ b ⋆ a ⋆ e ⋆ f) := by fperm
-  rw [p1]; simp only [sep_assoc]; congr 5
-  exact show (e ⋆ (f ⋆ (h1 ⋆ (i1 ⋆ j1)))) = (i1 ⋆ (e ⋆ (h1 ⋆ (j1 ⋆ f)))) by fperm
 
 private theorem refPart_lit_toNat (a b : BitVec 32) (ha : a.toNat < 2 ^ 31) :
     ((a <<< (1 : Nat)) ||| (b &&& 1#32)).toNat = 2 * a.toNat + b.toNat % 2 := by
@@ -595,19 +578,14 @@ private theorem refPart_unpack_setup {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
     have hE_eq : kittenSubOfSlab L (vs.scratch_buf.drop L.k6Base) = E := rfl
     rw [array_scratch_eq_kitten hL hscr_L, hE_eq, kittenMem_eq_sim,
       hk_split, hfl_addr, hvl_addr] at hm
-    dsimp only [Ridle, FullHdr.At] at hm ⊢
-    simp only [← sep_assoc] at hm ⊢
-    exact sep_cast hm (congrArg (· ⋆ kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R)
-      (refPart_perm10_pre _ _ _ _ _ _ _ _ _ _))
+    fperm [Ridle] hm
   exact ⟨hL, hL_scr, hE, hkh_len, fun _ => hE_mv, hkext_len, hkext_get, hknv_le_L,
     hkvals_ge, hk_split, hm_pre⟩
 
 private theorem refPart_pre_to_loop0 {H1 H2 W S V M K KV Ri : Mem 64 → Prop} {m : Mem 64}
     (hm : (H1 ⋆ H2 ⋆ W ⋆ S ⋆ V ⋆ M ⋆ K ⋆ KV ⋆ Ri) m) :
     (W ⋆ S ⋆ ((V ⋆ M ⋆ K ⋆ KV) ⋆ (H1 ⋆ H2) ⋆ Ri)) m := by
-  have h1 : ((H1 ⋆ H2) ⋆ W ⋆ S ⋆ (V ⋆ M ⋆ K ⋆ KV) ⋆ Ri) m :=
-    sep_cast hm (by simp only [sep_assoc])
-  fperm h1
+  fperm hm
 
 /-- Repack split scratch/Kitten/partition memory back to `ArrSet h sweepRefinePartStackArrs`. -/
 private theorem refPart_repack_post {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
@@ -660,10 +638,8 @@ private theorem refPart_repack_post {h : FullHdr} {hp : BitVec 64} {vs : ArrVals
     swp_array_i64_pack_eq_i32 h.sim_sig pt hpt_ev
       (by rw [hpt_len]; unfold dimacsBound at hmv_lt; omega),
     array_scratch_eq_kitten hL hscr_L, hE_eq, kittenMem_eq_sim, hk_split, hfl_addr, hvl_addr]
-  dsimp only [FullHdr.At] at hmc ⊢
-  simp only [← sep_assoc] at hmc ⊢
-  exact sep_cast hmc (congrArg (· ⋆ kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R)
-    (refPart_perm10_post _ _ _ _ _ _ _ _ _ _))
+  dsimp only at hmc
+  fperm [kittenSimRest] hmc
 
 /-! ## Modular Sub-WP Helpers -/
 
@@ -708,7 +684,7 @@ private theorem refPart_else_gt1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               ftactic =>
                 rename_i _ p2' hp2' _ hm'
                 rw [hp2'] at hm'
-                exact hJs (out + 1, p2') _ (hGt1 hgt _ (sep_cast hm' (by simp only [sep_assoc])))
+                exact hJs (out + 1, p2') _ (hGt1 hgt _ (by fperm hm'))
         · ftactic =>
             have h0 := refPart_bv32_zero_of_ne1_nlt1 hcnt_ne1 (by assumption)
             exact hJs (out, p2) m (hZero h0))
@@ -760,7 +736,7 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       ftactic =>
         exact ⟨Nat.zero_le _, part0, hpart0_len, fun _ h => absurd h (Nat.not_lt_zero _),
-          sep_cast hml (by fperm)⟩
+          by fperm hml⟩
   · rintro _ ⟨ci, ⟨⟩⟩ mc ⟨hci_le, pt, hpt_len, hpt_eq, hmc⟩ hJc
     rw [Blocks.get_here]; dsimp only
     sym =>
@@ -778,7 +754,7 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hci1 : (ci + 1).toNat = ci.toNat + 1 :=
             Common.bv32_add1_bv_toNat (by omega)
           refine ⟨by rw [hci1]; omega, pt', by rw [hpt', List.length_set, hpt_len],
-            fun i hi => ?_, sep_cast hmc' (by fperm)⟩
+            fun i hi => ?_, by fperm hmc'⟩
           rw [hci1] at hi; rw [hpt']
           by_cases hie : i = ci.toNat
           · subst hie
@@ -1082,7 +1058,7 @@ private theorem refPart_filter_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       exact hJk (out + 1, cnt + 1, _) _
                         ⟨refPart_push_step hpart0_ok hmv_30 hpq hq_lt hec_lt hq_inb hkv_inb hq_ne
                           hkv hpass hout_lt rfl,
-                         sep_cast hm' (by dsimp only [Rro]; simp only [sep_assoc])⟩
+                         by fperm [Rro] hm'⟩
               · ftactic => exact hJk (out, cnt, p2) m ⟨hskip, hm⟩)
 
 private theorem refPart_finish_pass_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
@@ -1210,14 +1186,14 @@ private theorem refPart_pass2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok hknv_mv hknv_le_L
             hkext_len hkvals_ge hkext_get hkext_lt hpq2 hq2_lt hec_lt
             (hne_ec q2.toNat hpq2 hq2_lt) (by have := hstm.1; omega) hp2
-            (by dsimp only [Rro, Rread] at hm2; exact sep_cast hm2 (by simp only [sep_assoc])) ?_
+            (by fperm [Rro, Rread] hm2) ?_
           intro o' nf' p2' m' hfin hm'
           sym =>
             fsteps_nogrp
             · ftactic => rw [hq2_1]; omega
             · ftactic =>
                 exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2', hfin,
-                  sep_cast hm' (by dsimp only [Rro, Rread]; simp only [sep_assoc])⟩
+                  by fperm [Rro, Rread] hm'⟩
       · ftactic =>
           have hge : ¬(q2.toNat < ec.toNat) := by assumption
           have hq2_eq : q2.toNat = ec.toNat := by omega
@@ -1317,14 +1293,14 @@ private theorem refPart_pass1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok hknv_mv hknv_le_L
             hkext_len hkvals_ge hkext_get hkext_lt hpq hq_lt hec_lt
             (hne_ec q.toNat hpq hq_lt) (by have := hst0.1; omega) hp1
-            (by dsimp only [Rro, Rread] at hm1; exact sep_cast hm1 (by simp only [sep_assoc])) ?_
+            (by fperm [Rro, Rread] hm1) ?_
           intro o' nt' p2' m' hfin hm'
           sym =>
             fsteps_nogrp
             · ftactic => rw [hq1]; omega
             · ftactic =>
                 exact ⟨by rw [hq1]; omega, by rw [hq1]; omega, p2', hfin,
-                  sep_cast hm' (by dsimp only [Rro, Rread]; simp only [sep_assoc])⟩
+                  by fperm [Rro, Rread] hm'⟩
       · ftactic =>
           have hq_eq : q.toNat = ec.toNat := by
             have hge : ¬(q.toNat < ec.toNat) := by assumption
@@ -1415,10 +1391,6 @@ private theorem refPart_head_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fsteps_nogrp
         ftactic => rw [hmv_eq]; exact hk
 
-private theorem refPart_perm_setup (A B C D E1 F G H1 I : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I) = (A ⋆ B ⋆ (C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I)) := by
-  fperm
-
 private theorem refPart_setup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp pVals : BitVec 64} {mv kmv : BitVec 32} {h : FullHdr}
     {khdr : List (BitVec 32)} (R1 : Mem 64 → Prop) {m : Mem 64}
@@ -1506,7 +1478,7 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
     rw [hkPtr]; exact (swp_ptr_vals (L.kPtr h.scratch_buf) hE).trans hvl_addr
   unfold refPartSetupAst
   refine refPart_setup_wp _ hkh_len h21 hpVals
-    (by rw [hkPtr]; exact sep_cast hm_pre (refPart_perm_setup _ _ _ _ _ _ _ _ _)) ?_
+    (by rw [hkPtr]; fperm hm_pre) ?_
   have hm_loop0 : (array (t := i32) h.wsort vs.wsort ⋆
       array (t := i32) h.sim_sig part0 ⋆ Rro) m := refPart_pre_to_loop0 hm_pre
   clear hm_pre
@@ -1535,7 +1507,7 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
           refine refPart_endc_wp (array (t := i32) h.wsort p2 ⋆ Rro) hp_lt
             (by rw [hpart0_len]; exact hpart0_ok.1)
             (by have := hpart0_ok.1; omega) (hpart0_ok.2.2.1 (by omega))
-            (sep_cast hml (by fperm)) ?_
+            (by fperm hml) ?_
           intro ec hec_inb hpec hec_lt hec_sent hne_ec
           exact refPart_pass1_wp hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok
             hpart_ns_le hknv_mv hknv_le_L hkext_len hkvals_ge hkext_get hkext_lt
@@ -1551,7 +1523,6 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
                   (refPart_u32_eq_prefix hst0.2.2.2.1 hpt_eq))
                 (refPart_repack_post hk hscr_len hpt_len hL hL_scr hk_split
                   (by change (array _ _ ⋆ array _ _ ⋆ Rread ⋆ Rhdr ⋆ Ridle) mc
-                      dsimp only [Rro] at hmc
-                      exact sep_cast hmc (by simp only [sep_assoc])))
+                      fperm [Rro] hmc))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep
