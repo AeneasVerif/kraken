@@ -76,7 +76,7 @@ private def roIsUnionOrArrayType (layout : LayoutEnv) (ty : C0Type) : Bool :=
   | .ok (.array _ _) => true
   | _ => false
 
-private def roResolveKeyType? (ctx : RoCheckCtx) (varTys : Std.HashMap String C0Type)
+def roResolveKeyType? (ctx : RoCheckCtx) (varTys : Std.HashMap String C0Type)
     (key : String) : Option C0Type :=
   let chars := key.toList
   let nStars := (chars.takeWhile (· == '*')).length
@@ -396,11 +396,12 @@ private def roExprIsIntLt64 (ctx : RoCheckCtx) (st : RoCheckFnState) (e : Expr) 
 def roPtrTargetTypeMismatch (ctx : RoCheckCtx) (st : RoCheckFnState)
     (ptrE : Expr) (tgt : String) : Bool :=
   match roInferResolvedType? ctx st ptrE true, roResolveKeyType? ctx st.varTys tgt with
+  | some (.ptr .void), _ => true
+  | some (.int _ 64), _ => true
   | some (.ptr elemTy), some tgtTy =>
     match tgtTy with
     | .array ae _ => elemTy != ae
     | _ => elemTy != tgtTy
-  | some (.ptr .void), _ => true
   | _, _ => false
 
 private def roStripLeadingStars (k : String) : String :=
@@ -663,7 +664,9 @@ mutual
     | e@(.unary .deref sub) =>
       if !roExprMayHoldPtr ctx st e then
         if roExprIsIntLt64 ctx st e then
-          (roExprAddrTargets ctx st fnSums sub).any st.roVars.contains
+          (roExprAddrTargets ctx st fnSums sub).any fun v =>
+            roKeyOrPrefixIsRo st v ||
+            (roPtrTargetTypeMismatch ctx st sub v && roKeySubfieldIsRo st v)
         else false
       else
         let checkKey (v : String) : Bool :=
@@ -682,11 +685,11 @@ mutual
       if !roExprMayHoldPtr ctx st e then
         if roExprIsIntLt64 ctx st e then
           match roFieldKeyOfExpr ctx st e with
-          | some key => st.roVars.contains key
+          | some key => roKeyOrPrefixIsRo st key
           | none =>
             let (root, chain) := collectFieldChain base [fld]
             let skHit := (roExprStructKeys ctx st fnSums root).any fun sk =>
-              st.roVars.contains (roAppendFieldSuffix ctx st.varTys sk chain)
+              roKeyOrPrefixIsRo st (roAppendFieldSuffix ctx st.varTys sk chain)
             let callHit := match root with
               | c@(.call _ _) | c@(.callInd _ _) =>
                 (roCalleeTargets ctx st c).any fun (tgt, rArgs) =>
@@ -722,7 +725,8 @@ mutual
       if !roExprMayHoldPtr ctx st e then
         if roExprIsIntLt64 ctx st e then
           (roExprAddrTargets ctx st fnSums base).any fun v =>
-            st.roVars.contains (roAppendFieldKey ctx st.varTys v fld isUA)
+            roKeyOrPrefixIsRo st (roAppendFieldKey ctx st.varTys v fld isUA) ||
+            (roPtrTargetTypeMismatch ctx st base v && roKeySubfieldIsRo st v)
         else false
       else
         roExprIsRo ctx roRet fnSums st base ||
@@ -736,9 +740,14 @@ mutual
           match roInferExprType? ctx st arr false with
           | some ty =>
             if resolveType ctx.layout ty matches .ok (.ptr _) then
-              (roExprAddrTargets ctx st fnSums arr).any st.roVars.contains
-            else (roAddrOfBaseTargets ctx st fnSums arr).any st.roVars.contains
-          | none => (roExprAddrTargets ctx st fnSums arr).any st.roVars.contains
+              (roExprAddrTargets ctx st fnSums arr).any fun v =>
+                roKeyOrPrefixIsRo st v ||
+                (roPtrTargetTypeMismatch ctx st arr v && roKeySubfieldIsRo st v)
+            else (roAddrOfBaseTargets ctx st fnSums arr).any (roKeyOrPrefixIsRo st)
+          | none =>
+            (roExprAddrTargets ctx st fnSums arr).any fun v =>
+              roKeyOrPrefixIsRo st v ||
+              (roPtrTargetTypeMismatch ctx st arr v && roKeySubfieldIsRo st v)
         else false
       else
         let checkKey (k : String) : Bool :=

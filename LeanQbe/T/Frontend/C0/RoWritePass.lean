@@ -268,6 +268,10 @@ private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         for dk in dstLocalKeys do
           if srcSegs == [[]] then
             cur := roApplyStoreAliases ctx cur fnSums roRet dk srcA
+            let isAgg := (roResolveKeyType? ctx cur.varTys dk).any fun t =>
+              t matches .structRef _ | .unionRef _ | .anonAggregate _ _ | .array _ _
+            if !isAgg && roExprHasAnySubfieldRo ctx roRet fnSums cur srcA then
+              cur := { cur with roVars := cur.roVars.insert dk }
           else if srcSegs.length == 1 then
             let info := roExtractFieldAliases ctx fnSums roRet cur srcA (srcSegs.headD [])
             cur := roApplyExtractedAliases cur dk info
@@ -456,24 +460,32 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
           throw s!"cannot write through >={roMaxDerefDepth} derefs on potentially read-only param"
         if rhsMayCarryRo then
           throw s!"cannot store potentially read-only pointer through >={roMaxDerefDepth} derefs"
+    let anyPtrPun := tgts.any (roPtrTargetTypeMismatch ctx cur ptrE)
     if rhsIsRo then
       for v in tgts do
-        cur := { cur with roVars := cur.roVars.insert (roAppendLValSuffix ctx cur.varTys v steps) }
+        let dstK :=
+          if steps.isEmpty || roPtrTargetTypeMismatch ctx cur ptrE v then v
+          else roAppendLValSuffix ctx cur.varTys v steps
+        cur := { cur with roVars := cur.roVars.insert dstK }
       for p in ptrPaths do
         let (tSegs, tPend, tOvf) := roPathDerefFields p flds
         if !tPend && !tOvf && tSegs.length ≥ 2 then
-          cur := roRecordOutRo cur p.paramIdx tSegs
+          let tSegs' := if anyPtrPun && !flds.isEmpty then tSegs.dropLast ++ [[]] else tSegs
+          cur := roRecordOutRo cur p.paramIdx tSegs'
     if let some rhs := rhs? then
       for v in tgts do
-        cur := roApplyStoreAliases ctx cur fnSums roRet
-          (roAppendLValSuffix ctx cur.varTys v steps) rhs
+        let dstK :=
+          if steps.isEmpty || roPtrTargetTypeMismatch ctx cur ptrE v then v
+          else roAppendLValSuffix ctx cur.varTys v steps
+        cur := roApplyStoreAliases ctx cur fnSums roRet dstK rhs
       for p in ptrPaths do
         let (tSegs, tPend, tOvf) := roPathDerefFields p flds
         if !tPend && !tOvf && tSegs.length ≥ 2 then
+          let tSegs' := if anyPtrPun && !flds.isEmpty then tSegs.dropLast ++ [[]] else tSegs
           for sp in rhsPaths do
             if !sp.pendingAddr then
-              cur := roRecordOutParam ctx cur p.paramIdx tSegs sp.paramIdx sp.segs
-          cur := roRecordSubOutTaintSegs ctx cur p.paramIdx tSegs rhsSubRo rhsSubP rhsSubA
+              cur := roRecordOutParam ctx cur p.paramIdx tSegs' sp.paramIdx sp.segs
+          cur := roRecordSubOutTaintSegs ctx cur p.paramIdx tSegs' rhsSubRo rhsSubP rhsSubA
   else if let some key := roFieldKeyOfLVal ctx cur lv then
     if ctx.roSyms.contains key || (roLValRootVar lv).any ctx.roSyms.contains then
       throw s!"cannot write to read-only constant .rodata object '{key}'"
