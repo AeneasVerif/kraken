@@ -161,6 +161,10 @@ def Bao1xSiliconNetlistRun
   (∀ k < t, siliconAbsPc hBij invBit (siliconStateAt siliconStep a0 effIn k) ≠ ra) ∧
   siliconAbsPc hBij invBit (siliconStateAt siliconStep a0 effIn t) = ra
 
+end
+
+public section
+
 /-! ## 2. Exported End-to-End Hardware & Silicon Correctness Theorems (All 9, `<= std3`) -/
 
 /-- **1. VexRiscv Core (`VexCoreBusStep`) — `addMul32` (`a * b + c`):**

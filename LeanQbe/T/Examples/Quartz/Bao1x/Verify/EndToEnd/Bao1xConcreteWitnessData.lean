@@ -1043,46 +1043,38 @@ def addMulOut_40 : BitVec 1118 :=
     , (0, 0x2000000000002088000000000000600000000180000000060000000018000000) ]
 
 def addMulTap_0 : BitVec 79 := 0x04800000000000000000#79
-def addMulTap_1 : BitVec 79 := 0x04060000000100000000#79
-def addMulTap_2 : BitVec 79 := 0x09060000000100000000#79
-def addMulTap_3 : BitVec 79 := 0x09060000000900000000#79
-def addMulTap_4 : BitVec 79 := 0x09060000004b00000000#79
-def addMulTap_5 : BitVec 79 := 0x09060000008f60001fe0#79
-def addMulTap_6 : BitVec 79 := 0x0906000000cf00000000#79
-def addMulTap_7 : BitVec 79 := 0x09060000010f00000000#79
-def addMulTap_8 : BitVec 79 := 0x09060000014f00000000#79
-def addMulTap_9 : BitVec 79 := 0x0a060000018f00000000#79
-def addMulTap_10 : BitVec 79 := 0x0a06000001c700000006#79
-def addMulTap_11 : BitVec 79 := 0x0a06000001c500000007#79
-def addMulTap_12 : BitVec 79 := 0x0906000001c900000000#79
-def addMulTap_13 : BitVec 79 := 0x09060000020300000006#79
-def addMulTap_14 : BitVec 79 := 0x0906000002050000002a#79
-def addMulTap_15 : BitVec 79 := 0x09060000020960001fec#79
-def addMulTap_16 : BitVec 79 := 0x09060000024b60001fec#79
-def addMulTap_17 : BitVec 79 := 0x0a060000028f00000000#79
-def addMulTap_18 : BitVec 79 := 0x0a06000002c700000000#79
-def addMulTap_19 : BitVec 79 := 0x0206000002c060001fe8#79
-def addMulTap_20 : BitVec 79 := 0x01060000024100000031#79
-def addMulTap_21 : BitVec 79 := 0x09060000024100000007#79
-def addMulTap_22 : BitVec 79 := 0x09060000024900000031#79
-def addMulTap_23 : BitVec 79 := 0x0a060000028b60001ff0#79
-def addMulTap_24 : BitVec 79 := 0x0a06000002c70000002a#79
-def addMulTap_25 : BitVec 79 := 0x0a06000002c500000000#79
-def addMulTap_26 : BitVec 79 := 0x0906000002c900000031#79
-def addMulTap_27 : BitVec 79 := 0x09060000030b00000031#79
-def addMulTap_28 : BitVec 79 := 0x09060000034f0000002a#79
-def addMulTap_29 : BitVec 79 := 0x09060000038f00000000#79
-def addMulTap_30 : BitVec 79 := 0x0806000003cf00000000#79
-def addMulTap_31 : BitVec 79 := 0x00060000040060001ff4#79
-def addMulTap_32 : BitVec 79 := 0x00060000034160002000#79
-def addMulTap_33 : BitVec 79 := 0x09060000034160000044#79
-def addMulTap_34 : BitVec 79 := 0x09060000034960000038#79
-def addMulTap_35 : BitVec 79 := 0x09060000038b00000000#79
-def addMulTap_36 : BitVec 79 := 0x0806000003cf0000002a#79
-def addMulTap_37 : BitVec 79 := 0x08060000040760001000#79
-def addMulTap_38 : BitVec 79 := 0x08060000040d60002000#79
-def addMulTap_39 : BitVec 79 := 0x00060000044260000044#79
-def addMulTap_40 : BitVec 79 := 0x00060000044560000044#79
+
+def addMulCpuPacked : Nat → BitVec 4213
+  | 0 => addMulCpuSt_0 | 1 => addMulCpuSt_1 | 2 => addMulCpuSt_2
+  | 3 => addMulCpuSt_3 | 4 => addMulCpuSt_4 | 5 => addMulCpuSt_5
+  | 6 => addMulCpuSt_6 | 7 => addMulCpuSt_7 | 8 => addMulCpuSt_8
+  | 9 => addMulCpuSt_9 | 10 => addMulCpuSt_10 | 11 => addMulCpuSt_11
+  | 12 => addMulCpuSt_12 | 13 => addMulCpuSt_13 | 14 => addMulCpuSt_14
+  | 15 => addMulCpuSt_15 | 16 => addMulCpuSt_16 | 17 => addMulCpuSt_17
+  | 18 => addMulCpuSt_18 | 19 => addMulCpuSt_19 | 20 => addMulCpuSt_20
+  | 21 => addMulCpuSt_21 | 22 => addMulCpuSt_22 | 23 => addMulCpuSt_23
+  | 24 => addMulCpuSt_24 | 25 => addMulCpuSt_25 | 26 => addMulCpuSt_26
+  | 27 => addMulCpuSt_27 | 28 => addMulCpuSt_28 | 29 => addMulCpuSt_29
+  | 30 => addMulCpuSt_30 | 31 => addMulCpuSt_31 | 32 => addMulCpuSt_32
+  | 33 => addMulCpuSt_33 | 34 => addMulCpuSt_34 | 35 => addMulCpuSt_35
+  | 36 => addMulCpuSt_36 | 37 => addMulCpuSt_37 | 38 => addMulCpuSt_38
+  | 39 => addMulCpuSt_39 | 40 => addMulCpuSt_40 | _ => addMulCpuSt_41
+
+def addMulOutPacked : Nat → BitVec 1118
+  | 0 => addMulOut_0 | 1 => addMulOut_1 | 2 => addMulOut_2
+  | 3 => addMulOut_3 | 4 => addMulOut_4 | 5 => addMulOut_5
+  | 6 => addMulOut_6 | 7 => addMulOut_7 | 8 => addMulOut_8
+  | 9 => addMulOut_9 | 10 => addMulOut_10 | 11 => addMulOut_11
+  | 12 => addMulOut_12 | 13 => addMulOut_13 | 14 => addMulOut_14
+  | 15 => addMulOut_15 | 16 => addMulOut_16 | 17 => addMulOut_17
+  | 18 => addMulOut_18 | 19 => addMulOut_19 | 20 => addMulOut_20
+  | 21 => addMulOut_21 | 22 => addMulOut_22 | 23 => addMulOut_23
+  | 24 => addMulOut_24 | 25 => addMulOut_25 | 26 => addMulOut_26
+  | 27 => addMulOut_27 | 28 => addMulOut_28 | 29 => addMulOut_29
+  | 30 => addMulOut_30 | 31 => addMulOut_31 | 32 => addMulOut_32
+  | 33 => addMulOut_33 | 34 => addMulOut_34 | 35 => addMulOut_35
+  | 36 => addMulOut_36 | 37 => addMulOut_37 | 38 => addMulOut_38
+  | 39 => addMulOut_39 | _ => addMulOut_40
 def addMulChipSocOut0 : BitVec 824 :=
   BitVec.ofNat 824 <| packShift
     [ (256, 0x6000000000000000000000000000000000000000000100100000)

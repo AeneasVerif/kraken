@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xConcreteWitnessData
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemEqData0
 
 /-!
 # Packed Suffix Trace Data (`184..241` + state `242`) for `ctMemEqual32(1)` (Eq)
@@ -1452,64 +1453,87 @@ def ctMemEqOut_241 : BitVec 1118 :=
     , (256, 0x600000000180000000060000000018008520000000000021480000000000085)
     , (0, 0x2000000000002148000000000000600000000180000000060000000018000000) ]
 
-def ctMemEqTap_184 : BitVec 79 := 0x09060000180960001fec#79
-def ctMemEqTap_185 : BitVec 79 := 0x09060000184b60001fec#79
-def ctMemEqTap_186 : BitVec 79 := 0x09060000188700000000#79
-def ctMemEqTap_187 : BitVec 79 := 0x09060000188500000001#79
-def ctMemEqTap_188 : BitVec 79 := 0x09060000188960001fb4#79
-def ctMemEqTap_189 : BitVec 79 := 0x0906000018cb60001fb4#79
-def ctMemEqTap_190 : BitVec 79 := 0x09060000190700000000#79
-def ctMemEqTap_191 : BitVec 79 := 0x09060000190500000000#79
-def ctMemEqTap_192 : BitVec 79 := 0x0b060000190960001fb8#79
-def ctMemEqTap_193 : BitVec 79 := 0x00060000194b60001fb8#79
-def ctMemEqTap_194 : BitVec 79 := 0x09060000048700000000#79
-def ctMemEqTap_195 : BitVec 79 := 0x09060000048d60000198#79
-def ctMemEqTap_196 : BitVec 79 := 0x0a06000004cb00000000#79
-def ctMemEqTap_197 : BitVec 79 := 0x0a060000050700000001#79
-def ctMemEqTap_198 : BitVec 79 := 0x0a060000050500000001#79
-def ctMemEqTap_199 : BitVec 79 := 0x09060000050900000001#79
-def ctMemEqTap_200 : BitVec 79 := 0x09060000054b00000000#79
-def ctMemEqTap_201 : BitVec 79 := 0x0a060000058f00000000#79
-def ctMemEqTap_202 : BitVec 79 := 0x0a06000005c700000001#79
-def ctMemEqTap_203 : BitVec 79 := 0x0a06000005c500000001#79
-def ctMemEqTap_204 : BitVec 79 := 0x0106000005c100000000#79
-def ctMemEqTap_205 : BitVec 79 := 0x09060000058100000000#79
-def ctMemEqTap_206 : BitVec 79 := 0x0a060000058900000001#79
-def ctMemEqTap_207 : BitVec 79 := 0x0a06000005c360001fb8#79
-def ctMemEqTap_208 : BitVec 79 := 0x0a06000005c500000000#79
-def ctMemEqTap_209 : BitVec 79 := 0x0906000005c900000000#79
-def ctMemEqTap_210 : BitVec 79 := 0x08060000060b00000000#79
-def ctMemEqTap_211 : BitVec 79 := 0x0a060000064f00000000#79
-def ctMemEqTap_212 : BitVec 79 := 0x0a060000068700000000#79
-def ctMemEqTap_213 : BitVec 79 := 0x0a060000068d00000000#79
-def ctMemEqTap_214 : BitVec 79 := 0x0906000006cb00000000#79
-def ctMemEqTap_215 : BitVec 79 := 0x09060000070f00000000#79
-def ctMemEqTap_216 : BitVec 79 := 0x08060000074f00000001#79
-def ctMemEqTap_217 : BitVec 79 := 0x08060000078f00000000#79
-def ctMemEqTap_218 : BitVec 79 := 0x0806000007cf00000000#79
-def ctMemEqTap_219 : BitVec 79 := 0x03060000080100000001#79
-def ctMemEqTap_220 : BitVec 79 := 0x09060000074100000000#79
-def ctMemEqTap_221 : BitVec 79 := 0x08060000074900000000#79
-def ctMemEqTap_222 : BitVec 79 := 0x08060000078b12000000#79
-def ctMemEqTap_223 : BitVec 79 := 0x0806000007cf00000001#79
-def ctMemEqTap_224 : BitVec 79 := 0x0b060000080f00000001#79
-def ctMemEqTap_225 : BitVec 79 := 0x0b060000084f00000000#79
-def ctMemEqTap_226 : BitVec 79 := 0x0b060000088fffffffff#79
-def ctMemEqTap_227 : BitVec 79 := 0x0906000008cf00000001#79
-def ctMemEqTap_228 : BitVec 79 := 0x09060000090f00000001#79
-def ctMemEqTap_229 : BitVec 79 := 0x09060000094f00000001#79
-def ctMemEqTap_230 : BitVec 79 := 0x09060000098f60003000#79
-def ctMemEqTap_231 : BitVec 79 := 0x0806000009cf60003000#79
-def ctMemEqTap_232 : BitVec 79 := 0x000600000a0060001ff0#79
-def ctMemEqTap_233 : BitVec 79 := 0x01060000094160002000#79
-def ctMemEqTap_234 : BitVec 79 := 0x090600000941600000a4#79
-def ctMemEqTap_235 : BitVec 79 := 0x09060000094960000098#79
-def ctMemEqTap_236 : BitVec 79 := 0x09060000098b60001fb4#79
-def ctMemEqTap_237 : BitVec 79 := 0x0806000009cf00000001#79
-def ctMemEqTap_238 : BitVec 79 := 0x080600000a0760001000#79
-def ctMemEqTap_239 : BitVec 79 := 0x090600000a0d60002000#79
-def ctMemEqTap_240 : BitVec 79 := 0x080600000a4b600000a4#79
-def ctMemEqTap_241 : BitVec 79 := 0x020600000a85600000a4#79
+def ctMemEqCpuPackedSuffix : Nat → BitVec 4213
+  | 0 => ctMemEqCpuSt_127 | 1 => ctMemEqCpuSt_128 | 2 => ctMemEqCpuSt_129
+  | 3 => ctMemEqCpuSt_130 | 4 => ctMemEqCpuSt_131 | 5 => ctMemEqCpuSt_132
+  | 6 => ctMemEqCpuSt_133 | 7 => ctMemEqCpuSt_134 | 8 => ctMemEqCpuSt_135
+  | 9 => ctMemEqCpuSt_136 | 10 => ctMemEqCpuSt_137 | 11 => ctMemEqCpuSt_138
+  | 12 => ctMemEqCpuSt_139 | 13 => ctMemEqCpuSt_140 | 14 => ctMemEqCpuSt_141
+  | 15 => ctMemEqCpuSt_142 | 16 => ctMemEqCpuSt_143 | 17 => ctMemEqCpuSt_144
+  | 18 => ctMemEqCpuSt_145 | 19 => ctMemEqCpuSt_146 | 20 => ctMemEqCpuSt_147
+  | 21 => ctMemEqCpuSt_148 | 22 => ctMemEqCpuSt_149 | 23 => ctMemEqCpuSt_150
+  | 24 => ctMemEqCpuSt_151 | 25 => ctMemEqCpuSt_152 | 26 => ctMemEqCpuSt_153
+  | 27 => ctMemEqCpuSt_154 | 28 => ctMemEqCpuSt_155 | 29 => ctMemEqCpuSt_156
+  | 30 => ctMemEqCpuSt_157 | 31 => ctMemEqCpuSt_158 | 32 => ctMemEqCpuSt_159
+  | 33 => ctMemEqCpuSt_160 | 34 => ctMemEqCpuSt_161 | 35 => ctMemEqCpuSt_162
+  | 36 => ctMemEqCpuSt_163 | 37 => ctMemEqCpuSt_164 | 38 => ctMemEqCpuSt_165
+  | 39 => ctMemEqCpuSt_166 | 40 => ctMemEqCpuSt_167 | 41 => ctMemEqCpuSt_168
+  | 42 => ctMemEqCpuSt_169 | 43 => ctMemEqCpuSt_170 | 44 => ctMemEqCpuSt_171
+  | 45 => ctMemEqCpuSt_172 | 46 => ctMemEqCpuSt_173 | 47 => ctMemEqCpuSt_174
+  | 48 => ctMemEqCpuSt_175 | 49 => ctMemEqCpuSt_176 | 50 => ctMemEqCpuSt_177
+  | 51 => ctMemEqCpuSt_178 | 52 => ctMemEqCpuSt_179 | 53 => ctMemEqCpuSt_180
+  | 54 => ctMemEqCpuSt_181 | 55 => ctMemEqCpuSt_182 | 56 => ctMemEqCpuSt_183
+  | 57 => ctMemEqCpuSt_184 | 58 => ctMemEqCpuSt_185 | 59 => ctMemEqCpuSt_186
+  | 60 => ctMemEqCpuSt_187 | 61 => ctMemEqCpuSt_188 | 62 => ctMemEqCpuSt_189
+  | 63 => ctMemEqCpuSt_190 | 64 => ctMemEqCpuSt_191 | 65 => ctMemEqCpuSt_192
+  | 66 => ctMemEqCpuSt_193 | 67 => ctMemEqCpuSt_194 | 68 => ctMemEqCpuSt_195
+  | 69 => ctMemEqCpuSt_196 | 70 => ctMemEqCpuSt_197 | 71 => ctMemEqCpuSt_198
+  | 72 => ctMemEqCpuSt_199 | 73 => ctMemEqCpuSt_200 | 74 => ctMemEqCpuSt_201
+  | 75 => ctMemEqCpuSt_202 | 76 => ctMemEqCpuSt_203 | 77 => ctMemEqCpuSt_204
+  | 78 => ctMemEqCpuSt_205 | 79 => ctMemEqCpuSt_206 | 80 => ctMemEqCpuSt_207
+  | 81 => ctMemEqCpuSt_208 | 82 => ctMemEqCpuSt_209 | 83 => ctMemEqCpuSt_210
+  | 84 => ctMemEqCpuSt_211 | 85 => ctMemEqCpuSt_212 | 86 => ctMemEqCpuSt_213
+  | 87 => ctMemEqCpuSt_214 | 88 => ctMemEqCpuSt_215 | 89 => ctMemEqCpuSt_216
+  | 90 => ctMemEqCpuSt_217 | 91 => ctMemEqCpuSt_218 | 92 => ctMemEqCpuSt_219
+  | 93 => ctMemEqCpuSt_220 | 94 => ctMemEqCpuSt_221 | 95 => ctMemEqCpuSt_222
+  | 96 => ctMemEqCpuSt_223 | 97 => ctMemEqCpuSt_224 | 98 => ctMemEqCpuSt_225
+  | 99 => ctMemEqCpuSt_226 | 100 => ctMemEqCpuSt_227 | 101 => ctMemEqCpuSt_228
+  | 102 => ctMemEqCpuSt_229 | 103 => ctMemEqCpuSt_230 | 104 => ctMemEqCpuSt_231
+  | 105 => ctMemEqCpuSt_232 | 106 => ctMemEqCpuSt_233 | 107 => ctMemEqCpuSt_234
+  | 108 => ctMemEqCpuSt_235 | 109 => ctMemEqCpuSt_236 | 110 => ctMemEqCpuSt_237
+  | 111 => ctMemEqCpuSt_238 | 112 => ctMemEqCpuSt_239 | 113 => ctMemEqCpuSt_240
+  | 114 => ctMemEqCpuSt_241 | _ => ctMemEqCpuSt_242
+
+def ctMemEqOutPackedSuffix : Nat → BitVec 1118
+  | 0 => ctMemEqOut_126 | 1 => ctMemEqOut_127 | 2 => ctMemEqOut_128
+  | 3 => ctMemEqOut_129 | 4 => ctMemEqOut_130 | 5 => ctMemEqOut_131
+  | 6 => ctMemEqOut_132 | 7 => ctMemEqOut_133 | 8 => ctMemEqOut_134
+  | 9 => ctMemEqOut_135 | 10 => ctMemEqOut_136 | 11 => ctMemEqOut_137
+  | 12 => ctMemEqOut_138 | 13 => ctMemEqOut_139 | 14 => ctMemEqOut_140
+  | 15 => ctMemEqOut_141 | 16 => ctMemEqOut_142 | 17 => ctMemEqOut_143
+  | 18 => ctMemEqOut_144 | 19 => ctMemEqOut_145 | 20 => ctMemEqOut_146
+  | 21 => ctMemEqOut_147 | 22 => ctMemEqOut_148 | 23 => ctMemEqOut_149
+  | 24 => ctMemEqOut_150 | 25 => ctMemEqOut_151 | 26 => ctMemEqOut_152
+  | 27 => ctMemEqOut_153 | 28 => ctMemEqOut_154 | 29 => ctMemEqOut_155
+  | 30 => ctMemEqOut_156 | 31 => ctMemEqOut_157 | 32 => ctMemEqOut_158
+  | 33 => ctMemEqOut_159 | 34 => ctMemEqOut_160 | 35 => ctMemEqOut_161
+  | 36 => ctMemEqOut_162 | 37 => ctMemEqOut_163 | 38 => ctMemEqOut_164
+  | 39 => ctMemEqOut_165 | 40 => ctMemEqOut_166 | 41 => ctMemEqOut_167
+  | 42 => ctMemEqOut_168 | 43 => ctMemEqOut_169 | 44 => ctMemEqOut_170
+  | 45 => ctMemEqOut_171 | 46 => ctMemEqOut_172 | 47 => ctMemEqOut_173
+  | 48 => ctMemEqOut_174 | 49 => ctMemEqOut_175 | 50 => ctMemEqOut_176
+  | 51 => ctMemEqOut_177 | 52 => ctMemEqOut_178 | 53 => ctMemEqOut_179
+  | 54 => ctMemEqOut_180 | 55 => ctMemEqOut_181 | 56 => ctMemEqOut_182
+  | 57 => ctMemEqOut_183 | 58 => ctMemEqOut_184 | 59 => ctMemEqOut_185
+  | 60 => ctMemEqOut_186 | 61 => ctMemEqOut_187 | 62 => ctMemEqOut_188
+  | 63 => ctMemEqOut_189 | 64 => ctMemEqOut_190 | 65 => ctMemEqOut_191
+  | 66 => ctMemEqOut_192 | 67 => ctMemEqOut_193 | 68 => ctMemEqOut_194
+  | 69 => ctMemEqOut_195 | 70 => ctMemEqOut_196 | 71 => ctMemEqOut_197
+  | 72 => ctMemEqOut_198 | 73 => ctMemEqOut_199 | 74 => ctMemEqOut_200
+  | 75 => ctMemEqOut_201 | 76 => ctMemEqOut_202 | 77 => ctMemEqOut_203
+  | 78 => ctMemEqOut_204 | 79 => ctMemEqOut_205 | 80 => ctMemEqOut_206
+  | 81 => ctMemEqOut_207 | 82 => ctMemEqOut_208 | 83 => ctMemEqOut_209
+  | 84 => ctMemEqOut_210 | 85 => ctMemEqOut_211 | 86 => ctMemEqOut_212
+  | 87 => ctMemEqOut_213 | 88 => ctMemEqOut_214 | 89 => ctMemEqOut_215
+  | 90 => ctMemEqOut_216 | 91 => ctMemEqOut_217 | 92 => ctMemEqOut_218
+  | 93 => ctMemEqOut_219 | 94 => ctMemEqOut_220 | 95 => ctMemEqOut_221
+  | 96 => ctMemEqOut_222 | 97 => ctMemEqOut_223 | 98 => ctMemEqOut_224
+  | 99 => ctMemEqOut_225 | 100 => ctMemEqOut_226 | 101 => ctMemEqOut_227
+  | 102 => ctMemEqOut_228 | 103 => ctMemEqOut_229 | 104 => ctMemEqOut_230
+  | 105 => ctMemEqOut_231 | 106 => ctMemEqOut_232 | 107 => ctMemEqOut_233
+  | 108 => ctMemEqOut_234 | 109 => ctMemEqOut_235 | 110 => ctMemEqOut_236
+  | 111 => ctMemEqOut_237 | 112 => ctMemEqOut_238 | 113 => ctMemEqOut_239
+  | 114 => ctMemEqOut_240 | _ => ctMemEqOut_241
 
 end
 
