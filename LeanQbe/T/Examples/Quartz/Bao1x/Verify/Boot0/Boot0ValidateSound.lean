@@ -801,7 +801,8 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ (Eq (b3.At (sretPtr + 12#32)) ⋆
       (Eq (b4.At (sretPtr + 16#32)) ⋆ R)))) := by
-    rw [hD12, hS2_11, hS4_11]
+    rw [hD12, hS2_11, hS4_11,
+      show BitVec.setWidth 32 (Int64.toBitVec 4) = 4#32 from rfl]
     fperm (Mem.storeInt_sep (sretPtr + 4#32) 4 b1 _ s11.mach.data.dmem
       ⟨hSep1, hLens.2.1⟩ (BitVec.ofNat 32 k.val).toInt)
   have hL2' := Mem.loadInt_sep b2 (sretPtr + 8#32) 4 _ _ hSep2 hLens.2.2.1 (by decide)
@@ -813,7 +814,8 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (~~~(BitVec.ofNat 32 k.val)).toInt).At (sretPtr + 8#32)) ⋆
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ (Eq (b4.At (sretPtr + 16#32)) ⋆ R)))) := by
-    rw [hD13, hR12, hS2_11, hS6_11]
+    rw [hD13, hR12, hS2_11, hS6_11,
+      show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 from rfl]
     fperm (Mem.storeInt_sep (sretPtr + 8#32) 4 b2 _ s12.mach.data.dmem
       ⟨hSep2, hLens.2.2.1⟩ (~~~(BitVec.ofNat 32 k.val)).toInt)
   have hL3' := Mem.loadInt_sep b3 (sretPtr + 12#32) 4 _ _ hSep3 hLens.2.2.2.1 (by decide)
@@ -834,7 +836,8 @@ theorem bao1xBoot0_validateImage_ok_packaging (env : MmioEnv 32) (st : MmioState
       (Eq ((Int.toBytes 4 (~~~(BitVec.ofNat 32 k.val)).toInt).At (sretPtr + 8#32)) ⋆
       (Eq ((Int.toBytes 4 (BitVec.ofNat 32 k.val).toInt).At (sretPtr + 4#32)) ⋆
       (Eq (b0.At sretPtr) ⋆ R)))) := by
-    rw [hD16, hD15, hD14, hR13, hR12, hS2_11, hA1_11]
+    rw [hD16, hD15, hD14, hR13, hR12, hS2_11, hA1_11,
+      show BitVec.setWidth 32 (Int64.toBitVec 12) = 12#32 from rfl]
     fperm (Mem.storeInt_sep (sretPtr + 12#32) 4 b3 _ s13.mach.data.dmem
       ⟨hSep3, hLens.2.2.2.1⟩ tag.toInt)
   have hL4' := Mem.loadInt_sep b4 (sretPtr + 16#32) 4 _ _ hSep4 hLens.2.2.2.2 (by decide)

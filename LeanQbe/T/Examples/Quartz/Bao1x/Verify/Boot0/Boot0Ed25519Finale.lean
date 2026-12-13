@@ -717,7 +717,7 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
        (CryptoRegionV2.word (spF + 4040#32) 24 (fun i => stkW (1010 + i))).asSep ⋆
        (CryptoRegionV2.word (spF + 4136#32) 1 (fun i => stkW (1034 + i))).asSep ⋆
        (CryptoRegionV2.word (spF + 4140#32) 13 svW).asSep) ⋆ Eq mOutRest :=
-    sep_uncarve_rest (by dsimp only [frA2] at hM2; fperm hM2) hMsgSplit
+    sep_uncarve_rest (by fperm [frA2, CryptoRegionV2.asSep] hM2) hMsgSplit
   -- Phase 3 (`vr_seg_a3_finalize` + `vr_seg_a4_digest`, `0x6001_2eee..0x6001_311a`)
   let ch := vrSha512Challenge prehashed RL pkL msg
   let frA3 :=
@@ -991,7 +991,7 @@ private theorem vr_seg_bc_straus_rodata (env : MmioEnv 32)
        (CryptoRegionV2.word (spF + 4140#32) 13 svW).asSep ⋆
        (CryptoRegionV2.word pOut 8 outInit).asSep) ⋆ Eq mRest :=
     sep_uncarve_rest (sep_uncarve_rest (sep_uncarve_rest (sep_uncarve_rest (sep_uncarve_rest
-      (by dsimp only [frBC] at hAtEnd; fperm hAtEnd.2.2.2.2.2)
+      (by fperm [frBC, CryptoRegionV2.asSep] hAtEnd.2.2.2.2.2)
       hS5) hS4) hS3) hS2) hS1
   obtain ⟨rOne, hSOne, _⟩ := carve_rodata_fin sA.mach.data.dmem mRest RODATA_FE2625_ONE_OFF 40
     hLayA (by decide) (hRestRom _ _ (by decide))
@@ -1029,7 +1029,7 @@ private theorem vr_seg_bc_straus_rodata (env : MmioEnv 32)
   have hMF' : stF.mach.data.dmem =⋆
       (CryptoRegionV2.word spCal 1856 stackW').asSep ⋆
       (CryptoRegionV2.byte pOut 32 outB).asSep ⋆ Eq mRest := by
-    apply sep_uncarve_rest _ hSOne; rw [← hGlueSt]; fperm hMemF
+    apply sep_uncarve_rest _ hSOne; rw [← hGlueSt]; fperm [CryptoRegionV2.asSep] hMemF
   exact ⟨kBC + kSt, stF, stackW', outB, aNaf, bNaf, i0,
     hBBC.trans hBSt, hLSt.trans hAtEnd.2.1, hPcF, hSpF, hCalF, hMF',
     hi0, hADig, hASum, hBDig, hBSum, hZero, hEnc⟩
