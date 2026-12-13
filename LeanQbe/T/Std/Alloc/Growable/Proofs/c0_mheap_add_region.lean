@@ -11,6 +11,7 @@ public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -35,33 +36,6 @@ open LeanQbe.T.Std.Alloc.Proofs.Lib
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open scoped LeanQbe.T.FC
-
-private theorem sep_swap12_mar (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem mar_load_mh {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
-    (hm : ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m) :
-    (C1 ⋆ (C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ Reg ⋆ R)) m := by
-  simpa only [sep_assoc] using hm
-
-private theorem mar_init_pre {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
-    (hm : ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m) :
-    (Reg ⋆ (C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ R)) m := by
-  have h0 : (C1 ⋆ (C2 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (RM ⋆ (Reg ⋆ R))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_mar RM Reg, sep_swap12_mar A3 Reg, sep_swap12_mar A2 Reg,
-    sep_swap12_mar A1 Reg, sep_swap12_mar C2 Reg, sep_swap12_mar C1 Reg] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem mar_init_fail {C1 C2 A1 A2 A3 RM Reg R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Reg ⋆ (C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM ⋆ R)) m) :
-    ((C1 ⋆ C2 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ RM) ⋆ Reg ⋆ R) m := by
-  have h0 : (Reg ⋆ (C1 ⋆ (C2 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (RM ⋆ R))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_mar Reg C1, sep_swap12_mar Reg C2, sep_swap12_mar Reg A1,
-    sep_swap12_mar Reg A2, sep_swap12_mar Reg A3, sep_swap12_mar Reg RM] at h0
-  simpa only [sep_assoc] using h0
 
 private theorem add_region_post_wf {st : MultiHeapState} {h base len : BitVec 64}
     (hwf : st.Wf) (hn_lt : st.regs.length < 64)
@@ -140,10 +114,8 @@ private theorem add_region_post_wf {st : MultiHeapState} {h base len : BitVec 64
         rw [hlen_bv]; rfl
   exact ⟨hwf', multiLive_append_empty st.regs rNew rfl⟩
 
-public section
-
 /-- WP soundness proof for `c0_mheap_add_region` against `c0MheapAddRegionSpec`. -/
-theorem c0_mheap_add_region_wp (Γ : Env)
+public theorem c0_mheap_add_region_wp (Γ : Env)
     (hHeapInit : Γ.Has "c0_heap_init" c0HeapInitSpec) :
     ∀ (xs : Tup Val c0_mheap_add_region.as) (m : Mem 64) (Q : Post c0_mheap_add_region.rs)
       (X : XPost),
@@ -172,8 +144,9 @@ theorem c0_mheap_add_region_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         tactic => left; exact ⟨rfl, Or.inr (Or.inl rfl), hm_fail⟩
-    · have hload_mh : loadVal m i64 mh = some (BitVec.ofNat 64 st.regs.length) :=
-        loadVal_cell64 (mar_load_mh hm1)
+    · have hload_mh : loadVal m i64 mh = some (BitVec.ofNat 64 st.regs.length) := by
+        have ⟨_, h0⟩ : ∃ F, (cell64 mh (BitVec.ofNat 64 st.regs.length) ⋆ F) m := by fperm hm1
+        exact loadVal_cell64 h0
       have huge_f : BitVec.ule (64 : BitVec 64) (BitVec.ofNat 64 st.regs.length) = false := by
         simp [BitVec.ule, hn_toNat]; omega
       have hlen_beq : decide (len = (0 : BitVec 64)) = false := decide_eq_false hl0
@@ -233,37 +206,15 @@ theorem c0_mheap_add_region_wp (Γ : Env)
           by_cases hilt : i.toNat < st.regs.length
           · have hult : i.ult (BitVec.ofNat 64 st.regs.length) = true := by
               simp [BitVec.ult, hn_toNat, hilt]
-            have hri := hwf.2.2.2.2.2.2.2 i.toNat hilt
-            have hbi : st.bases.getD i.toNat 0#64 = (st.regs[i.toNat]'hilt).base := hri.2.2.1
-            have hei : st.ends.getD i.toNat 0#64 =
-                (st.regs[i.toNat]'hilt).base + BitVec.ofNat 64 (st.regs[i.toNat]'hilt).cap :=
-              hri.2.2.2
-            have hei_toNat : (st.ends.getD i.toNat 0#64).toNat =
-                (st.regs[i.toNat]'hilt).base.toNat + (st.regs[i.toNat]'hilt).cap := by
-              rw [hei]; exact bv64_add_cap_toNat hri.1.2.2.2.1
-            have hblen : i.toNat < st.bases.length := by
-              have := hwf.2.2.1; unfold mheapMaxRegions at this; omega
-            have helen : i.toNat < st.ends.length := by
-              have := hwf.2.2.2.1; unfold mheapMaxRegions at this; omega
-            have himul : (i * 8#64).toNat / 8 = i.toNat := bv64_mul8_div8_of_lt (by omega)
-            have hbi_get : st.bases[(i * 8#64).toNat / 8]'(by rw [himul]; exact hblen) =
-                (st.regs[i.toNat]'hilt).base := by
-              simp only [himul]; rw [← hbi, List.getD_eq_getElem?_getD,
-                List.getElem?_eq_getElem hblen]; rfl
-            have hei_get : st.ends[(i * 8#64).toNat / 8]'(by rw [himul]; exact helen) =
-                st.ends.getD i.toNat 0#64 := by
-              simp only [himul]; rw [List.getD_eq_getElem?_getD,
-                List.getElem?_eq_getElem helen]; rfl
+            obtain ⟨hbi, hei, hbi_get, hei_get, hei_toNat⟩ := mheap_bases_ends_get hwf hilt
             have hi1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 :=
               bv64_add1_of_lt64 i (by omega)
             by_cases hovlp : base.toNat < (st.regs[i.toNat]'hilt).base.toNat +
                 (st.regs[i.toNat]'hilt).cap ∧
                 (st.regs[i.toNat]'hilt).base.toNat < base.toNat + len.toNat
-            · have hlt1 : base.ult (st.ends[(i * 8#64).toNat / 8]'(by
-                  rw [himul]; exact helen)) = true := by
+            · have hlt1 : base.ult (st.ends[(i * 8#64).toNat / 8]'hei) = true := by
                 rw [hei_get]; unfold BitVec.ult; rw [hei_toNat]; simp [hovlp.1]
-              have hlt2 : (st.bases[(i * 8#64).toNat / 8]'(by
-                  rw [himul]; exact hblen)).ult (base + len) = true := by
+              have hlt2 : (st.bases[(i * 8#64).toNat / 8]'hbi).ult (base + len) = true := by
                 rw [hbi_get]; unfold BitVec.ult; rw [hend_toNat]; simp [hovlp.2]
               sym =>
                 fsteps
@@ -277,11 +228,9 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                 unfold DisjointInterval; omega
               by_cases hlt1 : base.toNat < (st.regs[i.toNat]'hilt).base.toNat +
                   (st.regs[i.toNat]'hilt).cap
-              · have h1t : base.ult (st.ends[(i * 8#64).toNat / 8]'(by
-                    rw [himul]; exact helen)) = true := by
+              · have h1t : base.ult (st.ends[(i * 8#64).toNat / 8]'hei) = true := by
                   rw [hei_get]; unfold BitVec.ult; rw [hei_toNat]; simp [hlt1]
-                have h2f : (st.bases[(i * 8#64).toNat / 8]'(by
-                    rw [himul]; exact hblen)).ult (base + len) = false := by
+                have h2f : (st.bases[(i * 8#64).toNat / 8]'hbi).ult (base + len) = false := by
                   rw [hbi_get]; unfold BitVec.ult; rw [hend_toNat]; simp; omega
                 sym =>
                   fsteps
@@ -293,8 +242,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                       · subst hki; exact hdisj_i
                       · exact hprev k hk (by omega)
                   · tactic => rw [emp_sep]
-              · have h1f : base.ult (st.ends[(i * 8#64).toNat / 8]'(by
-                    rw [himul]; exact helen)) = false := by
+              · have h1f : base.ult (st.ends[(i * 8#64).toNat / 8]'hei) = false := by
                   rw [hei_get]; unfold BitVec.ult; rw [hei_toNat]; simp; omega
                 sym =>
                   fsteps
@@ -322,7 +270,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                   array64 (mh + 528#64) st.bases ⋆
                   array64 (mh + 1040#64) st.ends ⋆
                   regionsMem st.regs ⋆ R,
-                  mar_init_pre hm1, ?_⟩
+                  by fperm hm1, ?_⟩
                 intro h m3 hres
                 rcases hres with ⟨rfl, hbad, hm3⟩ |
                     ⟨hst, hnz, hheq, hal, hfit', hmin, hst_wf, hst_live, _, hm3⟩
@@ -335,7 +283,7 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                         · exact Or.inr (Or.inr (Or.inl h1))
                         · exact Or.inr (Or.inr (Or.inr (Or.inl h2)))
                       · refine pack_mheapInv2 hwf rfl rfl ?_
-                        unfold mheapMem; exact mar_init_fail hm3
+                        unfold mheapMem; fperm hm3
                 · have hawf : AllocWf hst h base len.toNat := allocWf_of_empty hst_wf hst_live
                   have hm3_inv : (AllocHeapInv h base len.toNat AllocMap.empty ⋆
                       cell64 mh (BitVec.ofNat 64 st.regs.length) ⋆
@@ -343,11 +291,8 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                       array64 (mh + 16#64) st.heaps ⋆
                       array64 (mh + 528#64) st.bases ⋆
                       array64 (mh + 1040#64) st.ends ⋆
-                      regionsMem st.regs ⋆ R) m3 :=
-                    sep_cast
-                      (sep_mono (P' := AllocHeapInv h base len.toNat AllocMap.empty)
-                        (fun _ hx => ⟨hst, hawf, hst_live, hx⟩) hm3)
-                      (by ac_rfl)
+                      regionsMem st.regs ⋆ R) m3 := by
+                    sep_frame hm3; exact fun _ hx => ⟨hst, hawf, hst_live, hx⟩
                   have hhl_lt : st.regs.length < st.heaps.length := by
                     have := hwf.2.1; unfold mheapMaxRegions at this; omega
                   have hbl_lt : st.regs.length < st.bases.length := by
@@ -392,7 +337,5 @@ theorem c0_mheap_add_region_wp (Γ : Env)
                       rw [regionsMem_append_singleton]
                       dsimp only [rNew]
                       framecalc using hm4
-
-end
 
 end LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap

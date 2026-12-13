@@ -32,7 +32,6 @@ precondition lemmas shared across `Proofs/{BitSet,RingBuf,BinaryHeap}`:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 
@@ -617,7 +616,7 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
   rw [hSub] at hm_pre
   obtain ⟨hdr0, tv0, initSlots, hhdr0, hInitLen, hm_init⟩ :=
     exec_slot64_carve (workPtr := workPtr) hFit hTmp hData (Rrest := Rtail)
-      (sep_cast hm_pre (by dsimp only [Rtail, Rbase]; sep_perm))
+      (by fperm hm_pre)
   unfold Func.wp
   dsimp only [slot64ExecDriverExpr]
   refine wp_containerExecPreamble _ (by rw [bv64_toNat_of_lt61 hCap61]; exact hMin) ?_
@@ -667,7 +666,7 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
         (tv := tv)
         (Rrest := array (t := i64) workPtr [acc, BitVec.ofNat 64 (lenNat sFinal)] ⋆
           array (t := i64) opsPtr opWords ⋆ Rframe)
-        (sep_cast hm_raw (by sep_perm))
+        (by fperm hm_raw)
       rw [← hSub] at hm_reg
       have hmod := hModel opsBytes sFinal acc
         (by rw [hpf, execLoopGen_eq_prefix s0 step loopFn hLoopNil hLoopCons])

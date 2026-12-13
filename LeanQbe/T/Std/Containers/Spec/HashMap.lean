@@ -585,22 +585,13 @@ theorem HashMap.At_to_region {mPtr tbl : BitVec 64} {len used cap bufCap : Nat}
   have hlen : slots.length = cap := hswf.1
   unfold HashMap.At at hm
   rw [ite_eq_right ht] at hm
-  have hm1 : (mapSlotArray tbl slots ⋆
-      (bytes mPtr hdr.toBytes ⋆
-        region (tbl + BitVec.ofNat 64 (24 * slots.length))
-          (bufCap - 24 * slots.length) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  have hm2 : (region tbl (24 * slots.length) ⋆
-      (bytes mPtr hdr.toBytes ⋆
-        region (tbl + BitVec.ofNat 64 (24 * slots.length))
-          (bufCap - 24 * slots.length) ⋆ R)) m :=
-    sep_mono (fun _ hx => mapSlotArray_to_region (by rw [hlen]; omega) hx) hm1
   have hm3 : ((region tbl (24 * slots.length) ⋆
       region (tbl + BitVec.ofNat 64 (24 * slots.length)) (bufCap - 24 * slots.length)) ⋆
-      (bytes mPtr hdr.toBytes ⋆ R)) m := sep_cast hm2 (by ac_rfl)
+      (bytes mPtr hdr.toBytes ⋆ R)) m := by
+    sep_frame hm; exact fun _ hx => mapSlotArray_to_region (by rw [hlen]; omega) hx
   have hbuf : 24 * slots.length + (bufCap - 24 * slots.length) = bufCap := by rw [hlen]; omega
   rw [region_merge_of_sum rfl hbuf (by omega)] at hm3
-  exact sep_cast hm3 (by ac_rfl)
+  fperm hm3
 
 theorem SlotsModelWf_replicate_empty {cap : Nat} :
     SlotsModelWf (List.replicate cap { key := 0#64, val := 0#64, state := mapEmpty })
@@ -1229,11 +1220,11 @@ theorem rehash_carve_slot {p2 : BitVec 64} {rcap bufCap2 i : Nat}
     rw [ptr_add_ofNat_assoc, show 24 * i + 24 = 24 * (i + 1) by omega] at h1; exact h1
   rw [hsp] at hm
   have hm1 : (region (p2 + BitVec.ofNat 64 (24 * i)) 24 ⋆
-      (region (p2 + BitVec.ofNat 64 (24 * (i + 1))) (bufCap2 - 24 * (i + 1)) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+      (region (p2 + BitVec.ofNat 64 (24 * (i + 1))) (bufCap2 - 24 * (i + 1)) ⋆ R)) m := by
+    fperm hm
   obtain ⟨bs, hlen, hm_ba⟩ := region_to_byteArr_frame (by decide) hm1
   rw [byteArr_eq_bytes _ bs (by omega)] at hm_ba
-  exact ⟨bs, hlen, sep_cast hm_ba (by ac_rfl)⟩
+  exact ⟨bs, hlen, by fperm hm_ba⟩
 
 theorem HashMap.At_split_slot {mPtr tbl : BitVec 64} {len used cap bufCap k : Nat}
     {slots : List C0MapSlot} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1246,7 +1237,7 @@ theorem HashMap.At_split_slot {mPtr tbl : BitVec 64} {len used cap bufCap k : Na
       region (tbl + BitVec.ofNat 64 (24 * cap)) (bufCap - 24 * cap) ⋆ R) m := by
   unfold HashMap.At at hm
   rw [ite_eq_right ht, hlen, mapSlotArray_split_idx tbl slots k (by omega)] at hm
-  unfold slotCell at hm; exact sep_cast hm (by ac_rfl)
+  fperm [slotCell] hm
 
 theorem HashMap.At_repack_slot {mPtr tbl : BitVec 64} {len' used' cap bufCap k : Nat}
     {slots : List C0MapSlot} {ns : C0MapSlot} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1259,7 +1250,7 @@ theorem HashMap.At_repack_slot {mPtr tbl : BitVec 64} {len' used' cap bufCap k :
     (HashMap.At mPtr tbl len' used' cap bufCap (slots.set k ns) ⋆ R) m := by
   unfold HashMap.At
   rw [ite_eq_right ht, List.length_set, hlen, mapSlotArray_set_idx tbl slots ns k (by omega)]
-  unfold slotCell; exact sep_cast hm (by ac_rfl)
+  fperm [slotCell] hm
 
 theorem list_take_set_of_lt {α : Type} (xs : List α) (i j : Nat) (v : α) :
     (xs.set i v).take j = (xs.take j).set i v := by
@@ -1297,8 +1288,7 @@ theorem mapSlotArray_extract2 (tbl : BitVec 64) (slots : List C0MapSlot)
     refine ⟨mapSlotArray tbl ((slots.take j).take i) ⋆
       mapSlotArray (tbl + BitVec.ofNat 64 (24 * i + 24)) ((slots.take j).drop (i + 1)) ⋆
       mapSlotArray (tbl + BitVec.ofNat 64 (24 * j + 24)) (slots.drop (j + 1)), ?_, fun ns => ?_⟩
-    · rw [hsp1, hsp2, hgi]
-      funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+    · rw [hsp1, hsp2, hgi]; sep_perm
     · have hsp3 := mapSlotArray_split_idx tbl (slots.set i ns) j (by rw [List.length_set]; exact hj)
       have hsp4 := mapSlotArray_set_idx tbl (slots.take j) ns i (by simp; omega)
       have hgj : (slots.set i ns).getD j default = slots.getD j default := by
@@ -1306,7 +1296,7 @@ theorem mapSlotArray_extract2 (tbl : BitVec 64) (slots : List C0MapSlot)
           List.getElem_set_ne (by omega), ← getD_eq_getElem slots hj]
       rw [hsp3, list_take_set_of_lt slots i j, list_drop_set_of_le slots (Nat.lt_succ_of_lt hij),
         hgj, hsp4]
-      funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+      sep_perm
   · have hji : j < i := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hij) hne.symm
     have hsp1 := mapSlotArray_split_idx tbl slots i hi
     have hsp2 := mapSlotArray_split_idx tbl (slots.take i) j (by simp [List.length_take]; omega)
@@ -1316,10 +1306,8 @@ theorem mapSlotArray_extract2 (tbl : BitVec 64) (slots : List C0MapSlot)
     refine ⟨mapSlotArray tbl ((slots.take i).take j) ⋆
       mapSlotArray (tbl + BitVec.ofNat 64 (24 * j + 24)) ((slots.take i).drop (j + 1)) ⋆
       mapSlotArray (tbl + BitVec.ofNat 64 (24 * i + 24)) (slots.drop (i + 1)), ?_, fun ns => ?_⟩
-    · rw [hsp1, hsp2, hgj]
-      funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
-    · rw [mapSlotArray_set_idx tbl slots ns i hi, hsp2, hgj]
-      funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+    · rw [hsp1, hsp2, hgj]; sep_perm
+    · rw [mapSlotArray_set_idx tbl slots ns i hi, hsp2, hgj]; sep_perm
 
 theorem rehash_old_slots_to_region {mPtr tbl p2 : BitVec 64}
     {len used cap bufCap rcap2 bufCap2 : Nat}
@@ -1332,26 +1320,19 @@ theorem rehash_old_slots_to_region {mPtr tbl p2 : BitVec 64}
     (R1 ⋆ region tbl bufCap ⋆ (mapSlotArray p2 nslots ⋆
       mapTail p2 (List.replicate rcap2 emptyMapSlot) bufCap2 ⋆
       bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R2)) mlj := by
-  have ha : (mapSlotArray tbl slots ⋆ (mapTail tbl slots bufCap ⋆
-      (mapSlotArray p2 nslots ⋆ mapTail p2 (List.replicate rcap2 emptyMapSlot) bufCap2 ⋆
-       R1 ⋆ bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R2))) mlj :=
-    sep_cast hm_j (by ac_rfl)
-  have hb : (region tbl (24 * slots.length) ⋆ (mapTail tbl slots bufCap ⋆
-      (mapSlotArray p2 nslots ⋆ mapTail p2 (List.replicate rcap2 emptyMapSlot) bufCap2 ⋆
-       R1 ⋆ bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R2))) mlj :=
-    sep_mono (fun _ hx =>
-      mapSlotArray_to_region (by rw [hlen]; unfold mapMaxCap at hcm; omega) hx) ha
-  dsimp only [mapTail] at hb ⊢
-  rw [hlen] at hb
+  dsimp only [mapTail] at hm_j ⊢
   have hc : ((region tbl (24 * cap) ⋆
       region (tbl + BitVec.ofNat 64 (24 * cap)) (bufCap - 24 * cap)) ⋆
       (mapSlotArray p2 nslots ⋆
        region (p2 + BitVec.ofNat 64 (24 * (List.replicate rcap2 emptyMapSlot).length))
          (bufCap2 - 24 * (List.replicate rcap2 emptyMapSlot).length) ⋆
-       R1 ⋆ bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R2)) mlj :=
-    sep_cast hb (by ac_rfl)
+       R1 ⋆ bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R2)) mlj := by
+    rw [hlen] at hm_j
+    sep_frame hm_j
+    exact fun _ hx =>
+      hlen ▸ mapSlotArray_to_region (by rw [hlen]; unfold mapMaxCap at hcm; omega) hx
   rw [region_merge_of_sum rfl (by omega) hbb] at hc
-  exact sep_cast hc (by ac_rfl)
+  fperm hc
 
 theorem c0MapPut_rehash_fail {h : BitVec 64}
     {len cap tcap : Nat} {live : AllocMap} {poolBase : BitVec 64} {poolCap : Nat}
@@ -1390,7 +1371,7 @@ theorem c0MapPut_rehash_ok_unfold {mPtr tbl' : BitVec 64}
   have hlt' : len < cap' := by unfold mapMinCap at hmin'; omega
   unfold HashMap.At at hm_ok; rw [ite_eq_right ht'_nz] at hm_ok
   dsimp only [mapHdr, mapTail] at hm_ok ⊢
-  exact ⟨hpow', hmin', hmax', hlt', h24', hal', hbb', hswf', sep_cast hm_ok (by ac_rfl)⟩
+  exact ⟨hpow', hmin', hmax', hlt', h24', hal', hbb', hswf', by fperm hm_ok⟩
 
 theorem c0MapPut_rehash_ok_pack {mPtr tbl' : BitVec 64}
     {len cap' bufCap' : Nat} {slots' slots'' : List C0MapSlot} {key val : BitVec 64}
@@ -1416,7 +1397,7 @@ theorem c0MapPut_rehash_ok_pack {mPtr tbl' : BitVec 64}
     rw [htl] at hm_ins
     unfold HashMap.At; rw [ite_eq_right ht'_nz, hswf''.1]
     dsimp only [mapHdr] at hm_ins ⊢
-    exact sep_cast hm_ins (by ac_rfl)
+    fperm hm_ins
 
 theorem bv64_used1_mul4_eq {used cap : Nat} (hmax : cap ≤ mapMaxCap) (hu : used < cap) :
     ((BitVec.ofNat 64 used + (1 : BitVec 64)) * (4 : BitVec 64)).toNat = (used + 1) * 4 := by
@@ -1475,8 +1456,8 @@ theorem c0MapPut_tomb_unfold {h mPtr tbl poolBase : BitVec 64}
   refine ⟨Qrest, hsp2, hrep2, ?_⟩
   have ht := hm_lp_at
   unfold HashMap.At at ht; rw [ite_eq_right htbl0, hsp2] at ht
-  unfold slotCell at ht; dsimp only [mapHdr, mapTail] at ht ⊢
-  rw [hlen_s] at ht; rw [hft_mul, hmul, hlen_s]; exact sep_cast ht (by ac_rfl)
+  dsimp only [mapHdr, mapTail] at ht ⊢
+  rw [hlen_s] at ht; rw [hft_mul, hmul, hlen_s]; fperm [slotCell] ht
 
 theorem c0MapPut_tomb_pack {h mPtr tbl poolBase key val : BitVec 64}
     {len used cap bufCap poolCap ft idx : Nat}
@@ -1507,8 +1488,8 @@ theorem c0MapPut_tomb_pack {h mPtr tbl poolBase key val : BitVec 64}
     exact ⟨hpow, hmin, hmax, hswf'.len_le_used, hload, h24, hal, hbb, hswf'⟩
   · unfold HashMap.At
     rw [ite_eq_right htbl0, List.length_set, hlen_s, ← hrep2]
-    unfold slotCell; dsimp only [mapHdr, mapTail] at hm_out ⊢
-    rw [hlen_s] at hm_out; exact sep_cast hm_out (by ac_rfl)
+    dsimp only [mapHdr, mapTail] at hm_out ⊢
+    rw [hlen_s] at hm_out; fperm [slotCell] hm_out
 
 theorem bv64_add1_lit_ofNat_eq {k : Nat} (hk : k + 1 < 2 ^ 64) :
     BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) := by
@@ -1542,8 +1523,8 @@ theorem c0MapPut_slot_pack {h mPtr tbl poolBase : BitVec 64}
     exact ⟨hpow, hmin, hmax, hle, hload, h24, hal, hbb, hswf'⟩
   · have hm_rep := HashMap.At_repack_slot htbl0 hlen_s hidx_lt
       (len' := len) (used' := used) (ns := ns)
-      (R := AllocHeapInv h poolBase poolCap live ⋆ R) (sep_cast hm_sp (by ac_rfl))
-    exact sep_cast hm_rep (by ac_rfl)
+      (R := AllocHeapInv h poolBase poolCap live ⋆ R) (by fperm hm_sp)
+    fperm hm_rep
 
 theorem nextTombStep_props {slots : List C0MapSlot} {key : BitVec 64} {cap s st : Nat}
     (hst_le : st ≤ s)
@@ -1632,7 +1613,7 @@ theorem c0MapRehash_ok_final {h mPtr tbl p2 poolBase : BitVec 64}
     hl_eq, hoth, ?_⟩
   unfold HashMap.At; rw [ite_eq_right hp2nz, hswf'.1]
   unfold mapTail at hm_f; rw [List.length_replicate] at hm_f
-  dsimp only [mapHdr] at hm_f ⊢; exact sep_cast hm_f (by ac_rfl)
+  dsimp only [mapHdr] at hm_f ⊢; fperm hm_f
 
 theorem c0MapPut_tc_dbl {cap : Nat} (hpow : IsPow2 cap) (hlt : cap < mapMaxCap) :
     2 * cap < 2 ^ 64 ∧ BitVec.ofNat 64 cap * (2 : BitVec 64) = BitVec.ofNat 64 (2 * cap) ∧
@@ -1697,7 +1678,7 @@ theorem rehash_carve_3cells {base : BitVec 64} {idx cap bufCap : Nat}
       _ = _ := by
             rw [BitVec.add_assoc _ 8#64 8#64, show (8#64 : BitVec 64) + 8#64 = 16#64 from rfl,
               sep_assoc]
-  rw [hsp] at hm_c; exact sep_cast hm_c (by ac_rfl)
+  rw [hsp] at hm_c; fperm hm_c
 
 theorem bytes_3cells_empty (a : BitVec 64) :
     (bytes a (Int.toBytes 8 (0#64).toInt) ⋆ bytes (a + 8#64) (Int.toBytes 8 (0#64).toInt) ⋆
@@ -1744,7 +1725,9 @@ theorem c0MapRehash_copy_finish {mPtr tbl p2 poolBase h : BitVec 64}
         bytes mPtr (mapHdr tbl len used cap).toBytes ⋆ R)) mlj := by
   have htk : slots.take cap = slots := by rw [← hso.1, List.take_length]
   rw [htk, ← hso.2.2.1, rehashPrefixModel_full_eq hso] at hsw_j
-  exact ⟨hsw_j, rehash_old_slots_to_region hso.1 h24c (by omega) hcm (sep_cast hm_j (by ac_rfl))⟩
+  exact ⟨hsw_j, rehash_old_slots_to_region hso.1 h24c (by omega) hcm
+    (R1 := AllocHeapInv h poolBase poolCap (AllocMap.insert live p2 bufCap2)) (R2 := R)
+    (by fperm hm_j)⟩
 
 end
 

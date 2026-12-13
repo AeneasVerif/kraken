@@ -34,7 +34,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Arena
 
@@ -59,26 +58,14 @@ private theorem chunkOwnMem_to_full_region (nxt : BitVec 64) (c : ArenaChunk)
   let hdr : C0ArenaChunk :=
     { next := nxt, used := BitVec.ofNat 64 c.used,
       cap := BitVec.ofNat 64 c.cap, _pad := c.pad }
-  have h1 : (bytes c.ptr hdr.toBytes ⋆
-      (region (c.ptr + 32#64) c.used ⋆
-       region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used) ⋆ R)) m :=
-    sep_cast hm (by sep_perm)
   have hlen : hdr.toBytes.length = 32 := C0ArenaChunk.toBytes_length hdr
-  have hm1 : (region c.ptr 32 ⋆
-      region (c.ptr + BitVec.ofNat 64 32) c.used ⋆
-      region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used) ⋆ R) m := by
-    have h2 : (region c.ptr 32 ⋆
-        (region (c.ptr + 32#64) c.used ⋆
-         region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used) ⋆ R)) m :=
-      sep_mono (fun _ hx => by rw [← hlen]; exact bytes_to_region hx) h1
-    fperm h2
   have hm2 : ((region c.ptr 32 ⋆ region (c.ptr + BitVec.ofNat 64 32) c.used) ⋆
-      (region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used) ⋆ R)) m :=
-    sep_cast hm1 (by sep_perm)
+      (region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used) ⋆ R)) m := by
+    sep_frame hm; exact fun _ hx => hlen ▸ bytes_to_region hx
   rw [region_merge_of_sum (n1 := 32) (n2 := c.used) (n := 32 + c.used) rfl rfl (by omega)] at hm2
   have hm3 : ((region c.ptr (32 + c.used) ⋆
-      region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used)) ⋆ R) m :=
-    sep_cast hm2 (by sep_perm)
+      region (c.ptr + BitVec.ofNat 64 (32 + c.used)) (c.allocCap - 32 - c.used)) ⋆ R) m := by
+    fperm hm2
   rw [region_merge_of_sum (n1 := 32 + c.used) (n2 := c.allocCap - 32 - c.used)
     (n := c.allocCap) rfl (by omega) (by omega)] at hm3
   exact hm3
@@ -262,7 +249,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                             unfold Arena.At chunksOwnMem arenaBumpHead chunkHeadPtr chunkOwnMem
                             dsimp only
                             rw [hptr_eq', ← hused_bv]
-                            framecalc⟩
+                            fperm⟩
             · unfold Arena.At chunksOwnMem at hm
               sym =>
                 fsteps_nogrp
@@ -353,8 +340,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                         bytes a
                                           ({ head := chunkHeadPtr chunks,
                                              chunk_cap := dcap } : C0Arena).toBytes ⋆
-                                        chunksOwnMem chunks ⋆ R)) ml2 :=
-                                    sep_cast hm_blk (by sep_perm)
+                                        chunksOwnMem chunks ⋆ R)) ml2 := by fperm hm_blk
                                   rw [hreg_32_rem] at h1
                                   fperm h1
                                 obtain ⟨c0, hm_c0⟩ := C0ArenaChunk.of_region_frame hm_blk'
@@ -409,7 +395,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                        unfold chunkOwnMem
                                        dsimp only [nc]
                                        rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-                                       framecalc)
+                                       fperm)
                         · intro J3 hJ3
                           by_cases hgt : dcap.toNat < asz.toNat
                           · sym =>
@@ -648,14 +634,6 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                   (popped.take k ++ [c]) ++ popped.drop (k + 1))
             rw [hdrop_succ, List.cons_append] at hm_k
             simp only [chunksOwnMem, chunksFullUsed] at hm_k
-            have hm_exp : (chunkOwnMem (chunkHeadPtr (popped.drop (k + 1) ++ tail)) c ⋆
-                (region (c.ptr + 32#64) c.used ⋆
-                  (AllocHeapInv h poolBase poolCap (eraseChunks live (popped.take k)) ⋆
-                    chunksOwnMem (popped.drop (k + 1) ++ tail) ⋆
-                    chunksFullUsed (popped.drop (k + 1)) ⋆
-                    bytes a ({ head := chunkHeadPtr chunks, chunk_cap := dcap } : C0Arena).toBytes ⋆
-                    tailMem ⋆ R))) ml :=
-              sep_cast hm_k (by sep_perm)
             have hm_hdr : ((bytes c.ptr
                 ({ next := chunkHeadPtr (popped.drop (k + 1) ++ tail),
                    used := BitVec.ofNat 64 c.used, cap := BitVec.ofNat 64 c.cap,
@@ -667,8 +645,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                    chunksFullUsed (popped.drop (k + 1)) ⋆
                    bytes a ({ head := chunkHeadPtr chunks, chunk_cap := dcap } : C0Arena).toBytes ⋆
                    tailMem ⋆ R)))) ml := by
-              unfold chunkOwnMem at hm_exp
-              fperm hm_exp
+              fperm [chunkOwnMem] hm_k
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -700,8 +677,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                              (chunksOwnMem (popped.drop (k + 1) ++ tail) ⋆
                                chunksFullUsed (popped.drop (k + 1)) ⋆
                                bytes a ({ head := chunkHeadPtr chunks, chunk_cap := dcap } :
-                                 C0Arena).toBytes ⋆ tailMem ⋆ R)) ml :=
-                         sep_cast hm_reg (by sep_perm)
+                                 C0Arena).toBytes ⋆ tailMem ⋆ R)) ml := by fperm hm_reg
                        apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
                        refine ⟨poolBase, poolCap, eraseChunks live (popped.take k),
                          chunksOwnMem (popped.drop (k + 1) ++ tail) ⋆
@@ -773,7 +749,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                             all_goals ftactic =>
                               first
                               | exact False.elim (by rw [hmc0] at *; contradiction)
-                              | (apply hJs2 () _; framecalc)
+                              | (apply hJs2 () _; fperm)
                   · obtain ⟨hmc_eq, hmc_nz, hmu_le, hmu_al16⟩ := htail_hd_wf mcC suf htail_eq
                     have hcwf_mc :=
                       (hawf.2.1 mcC (hsplit ▸ List.mem_append_right popped
@@ -868,7 +844,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                               first
                               | exact False.elim (hmc_nz (‹mcC.ptr = 0›.trans rfl))
                               | exact False.elim (by contradiction)
-                              | (apply hJs2 () _; framecalc using ‹_›)
+                              | (apply hJs2 () _; fperm)
                 · intro Js hJs
                   sym =>
                     fsteps

@@ -374,54 +374,54 @@ theorem wordsPopcnt_eq_bsCount {nbits : Nat} {bs : List Bool} {ws : List (BitVec
 theorem bsUnion_length {xs ys : List Bool} (h : xs.length = ys.length) :
     (bsUnion xs ys).length = xs.length := by
   induction xs generalizing ys with
-  | nil => cases ys <;> simp_all [bsUnion]
+  | nil => cases ys <;> simp only [bsUnion, List.length_nil]
   | cons x xs ih =>
     cases ys with
-    | nil => simp at h
+    | nil => nomatch h
     | cons y ys =>
-      simp only [bsUnion, List.length_cons]
-      rw [ih (by simp_all)]
+      dsimp only [bsUnion, List.length_cons]
+      rw [ih (Nat.succ.inj h)]
 
 theorem bsUnion_getElem {xs ys : List Bool} (h : xs.length = ys.length) {i : Nat}
     (hi : i < xs.length) :
     (bsUnion xs ys)[i]! = (xs[i]! || ys[i]!) := by
   induction xs generalizing ys i with
-  | nil => simp at hi
+  | nil => nomatch hi
   | cons x xs ih =>
     cases ys with
-    | nil => simp at h
+    | nil => nomatch h
     | cons y ys =>
       cases i with
-      | zero => simp [bsUnion]
+      | zero => rfl
       | succ i =>
         simp only [bsUnion, List.getElem!_cons_succ]
-        exact ih (by simp_all) (by simp at hi; omega)
+        exact ih (Nat.succ.inj h) (Nat.lt_of_succ_lt_succ hi)
 
 theorem bsInter_length {xs ys : List Bool} (h : xs.length = ys.length) :
     (bsInter xs ys).length = xs.length := by
   induction xs generalizing ys with
-  | nil => cases ys <;> simp_all [bsInter]
+  | nil => cases ys <;> simp only [bsInter, List.length_nil]
   | cons x xs ih =>
     cases ys with
-    | nil => simp at h
+    | nil => nomatch h
     | cons y ys =>
-      simp only [bsInter, List.length_cons]
-      rw [ih (by simp_all)]
+      dsimp only [bsInter, List.length_cons]
+      rw [ih (Nat.succ.inj h)]
 
 theorem bsInter_getElem {xs ys : List Bool} (h : xs.length = ys.length) {i : Nat}
     (hi : i < xs.length) :
     (bsInter xs ys)[i]! = (xs[i]! && ys[i]!) := by
   induction xs generalizing ys i with
-  | nil => simp at hi
+  | nil => nomatch hi
   | cons x xs ih =>
     cases ys with
-    | nil => simp at h
+    | nil => nomatch h
     | cons y ys =>
       cases i with
-      | zero => simp [bsInter]
+      | zero => rfl
       | succ i =>
         simp only [bsInter, List.getElem!_cons_succ]
-        exact ih (by simp_all) (by simp at hi; omega)
+        exact ih (Nat.succ.inj h) (Nat.lt_of_succ_lt_succ hi)
 
 theorem bsNextSetAux_spec (bs : List Bool) (start fuel : Nat)
     (hfuel : bs.length - start ≤ fuel) :

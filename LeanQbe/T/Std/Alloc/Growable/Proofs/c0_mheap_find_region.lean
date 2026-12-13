@@ -33,10 +33,8 @@ open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open scoped LeanQbe.T.FC
 
-public section
-
 /-- WP soundness proof for `c0_mheap_find_region` against `c0MheapFindRegionSpec`. -/
-theorem c0_mheap_find_region_wp (Γ : Env) :
+public theorem c0_mheap_find_region_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_mheap_find_region.as) (m : Mem 64) (Q : Post c0_mheap_find_region.rs)
       (X : XPost),
     c0MheapFindRegionSpec xs m Q X → Func.wp Γ c0_mheap_find_region.body xs m Q X := by
@@ -69,24 +67,9 @@ theorem c0_mheap_find_region_wp (Γ : Env) :
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       have hact_ult : (BitVec.ofNat 64 st.active).ult (BitVec.ofNat 64 st.regs.length) = true := by
         simp [BitVec.ult, hact_toNat, hn_toNat, hact_lt]
-      have hract := hwf.2.2.2.2.2.2.2 st.active hact_lt
-      have hb_act : st.bases.getD st.active 0#64 = (st.regs[st.active]'hact_lt).base := hract.2.2.1
-      have he_act_toNat : (st.ends.getD st.active 0#64).toNat =
-          (st.regs[st.active]'hact_lt).base.toNat + (st.regs[st.active]'hact_lt).cap := by
-        rw [hract.2.2.2]; exact bv64_add_cap_toNat hract.1.2.2.2.1
-      have hblen_a : st.active < st.bases.length := by
-        have := hwf.2.2.1; unfold mheapMaxRegions at this; omega
-      have helen_a : st.active < st.ends.length := by
-        have := hwf.2.2.2.1; unfold mheapMaxRegions at this; omega
-      have hamul : (BitVec.ofNat 64 st.active * 8#64).toNat / 8 = st.active := by
-        simpa [hact_toNat] using bv64_mul8_div8_of_lt (x := BitVec.ofNat 64 st.active) (by omega)
-      have hb_act_get : st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-          rw [hamul]; exact hblen_a) = (st.regs[st.active]'hact_lt).base := by
-        simp only [hamul]; rw [← hb_act, List.getD_eq_getElem?_getD,
-          List.getElem?_eq_getElem hblen_a]; rfl
-      have he_act_get : st.ends[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-          rw [hamul]; exact helen_a) = st.ends.getD st.active 0#64 := by
-        simp only [hamul]; rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem helen_a]; rfl
+      obtain ⟨hba, hea, hb_act_get, he_act_get, he_act_toNat⟩ :=
+        mheap_bases_ends_get hwf (idx := BitVec.ofNat 64 st.active) (by rwa [hact_toNat])
+      simp only [hact_toNat] at hb_act_get he_act_get he_act_toNat
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -108,44 +91,23 @@ theorem c0_mheap_find_region_wp (Γ : Env) :
               by_cases hilt : i.toNat < st.regs.length
               · have hult : i.ult (BitVec.ofNat 64 st.regs.length) = true := by
                   simp [BitVec.ult, hn_toNat, hilt]
-                have hri := hwf.2.2.2.2.2.2.2 i.toNat hilt
-                have hbi : st.bases.getD i.toNat 0#64 = (st.regs[i.toNat]'hilt).base := hri.2.2.1
-                have hei_toNat : (st.ends.getD i.toNat 0#64).toNat =
-                    (st.regs[i.toNat]'hilt).base.toNat + (st.regs[i.toNat]'hilt).cap := by
-                  rw [hri.2.2.2]; exact bv64_add_cap_toNat hri.1.2.2.2.1
-                have hblen : i.toNat < st.bases.length := by
-                  have := hwf.2.2.1; unfold mheapMaxRegions at this; omega
-                have helen : i.toNat < st.ends.length := by
-                  have := hwf.2.2.2.1; unfold mheapMaxRegions at this; omega
-                have himul : (i * 8#64).toNat / 8 = i.toNat := bv64_mul8_div8_of_lt (by omega)
-                have hbi_get : st.bases[(i * 8#64).toNat / 8]'(by rw [himul]; exact hblen) =
-                    (st.regs[i.toNat]'hilt).base := by
-                  simp only [himul]; rw [← hbi, List.getD_eq_getElem?_getD,
-                    List.getElem?_eq_getElem hblen]; rfl
-                have hei_get : st.ends[(i * 8#64).toNat / 8]'(by rw [himul]; exact helen) =
-                    st.ends.getD i.toNat 0#64 := by
-                  simp only [himul]; rw [List.getD_eq_getElem?_getD,
-                    List.getElem?_eq_getElem helen]; rfl
+                obtain ⟨hbi, hei, hbi_get, hei_get, hei_toNat⟩ := mheap_bases_ends_get hwf hilt
                 have hi1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 :=
                   bv64_add1_of_lt64 i (by omega)
                 by_cases hhit : (st.regs[i.toNat]'hilt).contains p
-                · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'(by rw [himul]; exact hblen)) =
-                      false := by
+                · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'hbi) = false := by
                     rw [hbi_get]; unfold RegionEntry.contains at hhit
                     unfold BitVec.ult; simp; omega
-                  have h3 : p.ult (st.ends[(i * 8#64).toNat / 8]'(by rw [himul]; exact helen)) =
-                      true := by
+                  have h3 : p.ult (st.ends[(i * 8#64).toNat / 8]'hei) = true := by
                     rw [hei_get]; unfold RegionEntry.contains at hhit
                     unfold BitVec.ult; rw [hei_toNat]; simp [hhit.2]
                   sym =>
                     fsteps
                     tactic => left; exact ⟨hilt, hp0, hilt, hhit⟩
                 · by_cases hge_i : (st.regs[i.toNat]'hilt).base.toNat ≤ p.toNat
-                  · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'(by rw [himul]; exact hblen)) =
-                        false := by
+                  · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'hbi) = false := by
                       rw [hbi_get]; unfold BitVec.ult; simp; omega
-                    have h3 : p.ult (st.ends[(i * 8#64).toNat / 8]'(by rw [himul]; exact helen)) =
-                        false := by
+                    have h3 : p.ult (st.ends[(i * 8#64).toNat / 8]'hei) = false := by
                       rw [hei_get]; unfold RegionEntry.contains at hhit
                       unfold BitVec.ult; rw [hei_toNat]; simp; omega
                     sym =>
@@ -158,8 +120,7 @@ theorem c0_mheap_find_region_wp (Γ : Env) :
                           · subst hki; exact hhit
                           · exact hprev k hk (by omega)
                       · tactic => rw [emp_sep]
-                  · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'(by rw [himul]; exact hblen)) =
-                        true := by
+                  · have h2 : p.ult (st.bases[(i * 8#64).toNat / 8]'hbi) = true := by
                       rw [hbi_get]; unfold BitVec.ult; simp; omega
                     sym =>
                       fsteps
@@ -183,12 +144,12 @@ theorem c0_mheap_find_region_wp (Γ : Env) :
                     exact hprev k hk (by omega)
           · intro J hJ
             by_cases hhit_act : (st.regs[st.active]'hact_lt).contains p
-            · have hge_b : p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-                  rw [hamul]; exact hblen_a)) = false := by
+            · have hge_b :
+                  p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'hba) = false := by
                 rw [hb_act_get]; unfold RegionEntry.contains at hhit_act
                 unfold BitVec.ult; simp; omega
-              have hlt_e : p.ult (st.ends[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-                  rw [hamul]; exact helen_a)) = true := by
+              have hlt_e :
+                  p.ult (st.ends[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'hea) = true := by
                 rw [he_act_get]; unfold RegionEntry.contains at hhit_act
                 unfold BitVec.ult; rw [he_act_toNat]; simp [hhit_act.2]
               sym =>
@@ -199,19 +160,17 @@ theorem c0_mheap_find_region_wp (Γ : Env) :
                     by rw [hact_toNat]; exact hact_lt, ?_⟩
                   simpa [hact_toNat] using hhit_act
             · by_cases hge_b_nat : (st.regs[st.active]'hact_lt).base.toNat ≤ p.toNat
-              · have hge_b : p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-                    rw [hamul]; exact hblen_a)) = false := by
+              · have hge_b :
+                    p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'hba) = false := by
                   rw [hb_act_get]; unfold BitVec.ult; simp; omega
-                have hlt_e : p.ult (st.ends[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-                    rw [hamul]; exact helen_a)) = false := by
+                have hlt_e :
+                    p.ult (st.ends[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'hea) = false := by
                   rw [he_act_get]; unfold RegionEntry.contains at hhit_act
                   unfold BitVec.ult; rw [he_act_toNat]; simp; omega
                 sym => fsteps_nogrp; tactic => exact hJ () m rfl
-              · have hge_b : p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'(by
-                    rw [hamul]; exact hblen_a)) = true := by
+              · have hge_b :
+                    p.ult (st.bases[(BitVec.ofNat 64 st.active * 8#64).toNat / 8]'hba) = true := by
                   rw [hb_act_get]; unfold BitVec.ult; simp; omega
                 sym => fsteps_nogrp; tactic => exact hJ () m rfl
-
-end
 
 end LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap

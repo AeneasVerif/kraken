@@ -13,6 +13,7 @@ public import LeanQbe.T.Std.Containers.GenMap
 public import LeanQbe.T.Std.Containers.Spec.Vec
 public import LeanQbe.T.Std.Containers.Spec.HashMap
 public import LeanQbe.T.Std.Alloc.Spec.Slab
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -38,7 +39,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Std.Containers.RepSpec
 
 open _root_.Std _root_.Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Rep
+open LeanQbe.T LeanQbe.T.Rep LeanQbe.T.FC
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Containers
 
@@ -332,11 +333,8 @@ theorem VecStateAt_to_VecStateBy (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 <
     region (data + BitVec.ofNat 64 (t.bytes * xs.length))
       (t.bytes * (xs.length + slack.length) - t.bytes * xs.length)) m
   rw [hSub]
-  have hm' : ((hdrAt pVec data (BitVec.ofNat 32 xs.length) cap ⋆
-      arrayBy (BytesRep.scalar t h hpos).toRep data xs) ⋆
-      array (t := t) (data + BitVec.ofNat 64 (t.bytes * xs.length)) slack) m :=
-    sep_cast hm (by ac_rfl)
-  exact sep_mono_r (fun _ hs => array_to_region hslFit hs) hm'
+  sep_frame hm
+  exact fun _ hs => array_to_region hslFit hs
 
 /-- Converse bridge: reconstruct `GenVec.VecStateAt` (`∃ slack`) from `VecStateBy` on byte-width
 scalars when `bufCap = t.bytes * cap.toNat`. -/
@@ -363,15 +361,14 @@ theorem VecStateBy_to_VecStateAt (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 <
   have hmReg : (region (data + BitVec.ofNat 64 ((BytesRep.scalar t h hpos).toRep.size * xs.length))
         ((BytesRep.scalar t h hpos).size * (cap.toNat - xs.length)) ⋆
       (hdrAt pVec data (BitVec.ofNat 32 xs.length) cap ⋆
-        arrayBy (BytesRep.scalar t h hpos).toRep data xs)) m :=
-    sep_cast hm (by ac_rfl)
+        arrayBy (BytesRep.scalar t h hpos).toRep data xs)) m := by fperm hm
   obtain ⟨slack, hslLen, hmArr⟩ :=
     region_to_arrayBy_frame (BytesRep.scalar t h hpos) (cap.toNat - xs.length) hslFit hmReg rfl
   refine ⟨slack, hslLen, by omega, ?_⟩
   dsimp only [VecStateAt]
   rw [array_append, ← arrayBy_scalar_eq t h hpos data xs,
     ← arrayBy_scalar_eq t h hpos _ slack]
-  exact sep_cast hmArr (by ac_rfl)
+  fperm hmArr
 
 theorem VecStateBy.init_region {α : Type} (R : Rep α)
     (hdrAt : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → Mem 64 → Prop)
@@ -408,9 +405,9 @@ theorem VecStateBy.open_push_slot_frame {α : Type} (R : BytesRep α)
     rw [hrem, region_split_repSpec _ R.size _ (by omega), BitVec.add_assoc, ← BitVec.ofNat_add,
       show R.size * xs.length + R.size = R.size * (xs.length + 1) by
         rw [Nat.mul_add, Nat.mul_one]] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   obtain ⟨slot, hslot⟩ := R.of_region_frame hmSplit hSurj
-  exact ⟨slot, sep_cast hslot (by ac_rfl)⟩
+  exact ⟨slot, by fperm hslot⟩
 
 theorem VecStateBy.close_push_slot_frame {α : Type} (R : BytesRep α)
     {hdrAt : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → Mem 64 → Prop}
@@ -424,7 +421,7 @@ theorem VecStateBy.close_push_slot_frame {α : Type} (R : BytesRep α)
     (VecStateBy R.toRep hdrAt pVec data cap bufCap (xs ++ [v]) ⋆ F) m := by
   dsimp only [VecStateBy]
   rw [List.length_append, List.length_singleton, arrayBy_append_singleton]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 theorem VecStateBy.pop_last_frame {α : Type} (R : BytesRep α)
     {hdrAt : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → Mem 64 → Prop}
@@ -441,12 +438,7 @@ theorem VecStateBy.pop_last_frame {α : Type} (R : BytesRep α)
       region (data + BitVec.ofNat 64 (R.size * (xs.length + 1)))
         (bufCap - R.size * (xs.length + 1))) ⋆
       (hdrAt pVec data (BitVec.ofNat 32 xs.length) cap ⋆ arrayBy R.toRep data xs ⋆ F)) m := by
-    have hm1 : (R.atPtr (data + BitVec.ofNat 64 (R.size * xs.length)) last ⋆
-        (region (data + BitVec.ofNat 64 (R.size * (xs.length + 1)))
-          (bufCap - R.size * (xs.length + 1)) ⋆
-          (hdrAt pVec data (BitVec.ofNat 32 xs.length) cap ⋆ arrayBy R.toRep data xs ⋆ F))) m :=
-      sep_cast hm (by ac_rfl)
-    exact sep_cast (R.atPtr_to_region_frame hm1) (by ac_rfl)
+    sep_frame hm; exact fun _ => R.atPtr_to_region
   have hAddr : data + BitVec.ofNat 64 (R.size * (xs.length + 1)) =
       data + BitVec.ofNat 64 (R.size * xs.length) + BitVec.ofNat 64 R.size := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add, Nat.mul_one]
@@ -454,7 +446,7 @@ theorem VecStateBy.pop_last_frame {α : Type} (R : BytesRep α)
     rw [Nat.mul_add, Nat.mul_one] at hcapBytes ⊢; omega
   rw [hAddr, ← region_split_repSpec _ R.size _ (by omega), hSum] at hmReg
   dsimp only [VecStateBy]
-  exact sep_cast hmReg (by ac_rfl)
+  fperm hmReg
 
 theorem VecStateBy.to_region {α : Type} (R : BytesRep α)
     {hdrAt : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → Mem 64 → Prop}
@@ -463,17 +455,13 @@ theorem VecStateBy.to_region {α : Type} (R : BytesRep α)
     (hm : VecStateBy R.toRep hdrAt pVec data cap bufCap xs m) :
     (hdrAt pVec data (BitVec.ofNat 32 xs.length) cap ⋆ region data bufCap) m := by
   dsimp only [VecStateBy] at hm
-  have hm1 : (arrayBy R.toRep data xs ⋆
-      (region (data + BitVec.ofNat 64 (R.size * xs.length)) (bufCap - R.size * xs.length) ⋆
-        hdrAt pVec data (BitVec.ofNat 32 xs.length) cap)) m :=
-    sep_cast hm (by ac_rfl)
   have hm2 : ((region data (R.size * xs.length) ⋆
       region (data + BitVec.ofNat 64 (R.size * xs.length)) (bufCap - R.size * xs.length)) ⋆
-      hdrAt pVec data (BitVec.ofNat 32 xs.length) cap) m :=
-    sep_cast (arrayBy_to_region_frame R (by omega) hm1) (by ac_rfl)
+      hdrAt pVec data (BitVec.ofNat 32 xs.length) cap) m := by
+    sep_frame hm; exact fun _ => arrayBy_to_region R (by omega)
   rw [← region_split_repSpec data (R.size * xs.length) _ (by omega),
     Nat.add_sub_of_le hcapBytes] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 /-- Exact spatial bridge from verified `Std.Containers.Spec.Vec.At` to `arrayBy Rep.u64`. -/
 theorem c0VecAt_eq_arrayBy_u64 (v buf : BitVec 64) (cap bufCap : Nat) (xs : List (BitVec 64))
@@ -488,7 +476,7 @@ theorem c0VecAt_eq_arrayBy_u64 (v buf : BitVec 64) (cap bufCap : Nat) (xs : List
     simp only [h0, ↓reduceIte, arrayBy_nil, List.length_nil, Nat.mul_zero, Nat.sub_zero,
       region_zero_repSpec, sep_emp]
   · simp only [h0, ↓reduceIte, arrayBy_u64_eq_array64]
-    ac_rfl
+    sep_perm
 
 /-! ### `FxMapStateBy` / Robin-Hood & `Spec.HashMap` Bridges -/
 
@@ -558,17 +546,13 @@ theorem FxMapStateBy.to_region {σ : Type} (RSlot : BytesRep σ)
     (hm : FxMapStateBy RSlot.toRep hdrAt pMap pSlots len cap bufCap slots m) :
     (hdrAt pMap pSlots len cap ⋆ region pSlots bufCap) m := by
   dsimp only [FxMapStateBy] at hm
-  have hm1 : (arrayBy RSlot.toRep pSlots slots ⋆
-      (region (pSlots + BitVec.ofNat 64 (RSlot.size * slots.length))
-        (bufCap - RSlot.size * slots.length) ⋆ hdrAt pMap pSlots len cap)) m :=
-    sep_cast hm (by ac_rfl)
   have hm2 : ((region pSlots (RSlot.size * slots.length) ⋆
       region (pSlots + BitVec.ofNat 64 (RSlot.size * slots.length))
-        (bufCap - RSlot.size * slots.length)) ⋆ hdrAt pMap pSlots len cap) m :=
-    sep_cast (arrayBy_to_region_frame RSlot (by omega) hm1) (by ac_rfl)
+        (bufCap - RSlot.size * slots.length)) ⋆ hdrAt pMap pSlots len cap) m := by
+    sep_frame hm; exact fun _ => arrayBy_to_region RSlot (by omega)
   rw [← region_split_repSpec pSlots (RSlot.size * slots.length) _ (by omega),
     Nat.add_sub_of_le hcapBytes] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 /-- Exact bridge from verified `Std.Containers.Spec.HashMap.mapSlotArray` to
 `arrayBy c0MapSlotBytesRep.toRep`. -/
@@ -600,7 +584,7 @@ theorem c0HashMapAt_eq_arrayBy (mPtr tbl : BitVec 64) (len used cap bufCap : Nat
     simp only [h0, ↓reduceIte, arrayBy_nil, List.length_nil, Nat.mul_zero, Nat.sub_zero,
       region_zero_repSpec, sep_emp]
   · simp only [h0, ↓reduceIte, mapSlotArray_eq_arrayBy]
-    ac_rfl
+    sep_perm
 
 /-! ### `UndoTrailStateBy` Invariant Transitions -/
 

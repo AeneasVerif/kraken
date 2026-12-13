@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -30,10 +31,8 @@ open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open scoped LeanQbe.T.FC
 
-public section
-
 /-- WP soundness proof for `c0_mheap_init` against `c0MheapInitSpec`. -/
-theorem c0_mheap_init_wp (Γ : Env) :
+public theorem c0_mheap_init_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_mheap_init.as) (m : Mem 64) (Q : Post c0_mheap_init.rs) (X : XPost),
     c0MheapInitSpec xs m Q X → Func.wp Γ c0_mheap_init.body xs m Q X := by
   dsimp [c0_mheap_init]
@@ -55,7 +54,7 @@ theorem c0_mheap_init_wp (Γ : Env) :
       have hm_loop :
           (array64 (mh + 16#64) hs ⋆ array64 (mh + 528#64) bs ⋆ array64 (mh + 1040#64) es ⋆
             (cell64 mh 0#64 ⋆ cell64 (mh + 8#64) 0#64 ⋆ R)) m1 := by
-        framecalc using hm1'
+        fperm hm1'
       clear hm1 hm1'
       generalize hF_eq : (cell64 mh 0#64 ⋆ cell64 (mh + 8#64) 0#64 ⋆ R) = F at hm_loop
       refine wp_while_record (ts := [i64])
@@ -94,8 +93,6 @@ theorem c0_mheap_init_wp (Γ : Env) :
                   fun _ _ hi => by simp [st0] at hi, fun _ hi => by simp [st0] at hi⟩
               refine pack_mheapInv hwf0 rfl rfl ?_
               dsimp only [st0, mheapMem, regionsMem]
-              framecalc using hm2
-
-end
+              fperm hm2
 
 end LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap

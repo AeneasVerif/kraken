@@ -34,7 +34,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.RingBuf
 
@@ -65,7 +64,8 @@ private theorem ringBuf_at_elim {pR pData : BitVec 64} {q : List (BitVec 64)} {c
                  , len := BitVec.ofNat 64 q.length } : C0RingBuf).toBytes ⋆
         array (t := i64) pData slots ⋆ R) m := by
   rcases sep_iff.mp hm with ⟨m1, m2, hun, hd, ⟨head, slots, hwf, hq, hm1⟩, hm2⟩
-  exact ⟨head, slots, hwf, hq, sep_cast (sep_iff.mpr ⟨m1, m2, hun, hd, hm1, hm2⟩) (by sep_perm)⟩
+  have h0 := sep_iff.mpr ⟨m1, m2, hun, hd, hm1, hm2⟩
+  exact ⟨head, slots, hwf, hq, by fperm h0⟩
 
 private theorem ringBuf_at_cell_elim {pR pData pOut oldOut : BitVec 64}
     {q : List (BitVec 64)} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -96,8 +96,7 @@ private theorem ringBuf_at_intro {pR pData : BitVec 64} {q : List (BitVec 64)} {
                    , cap := BitVec.ofNat 64 cap
                    , head := BitVec.ofNat 64 head
                    , len := BitVec.ofNat 64 q.length } : C0RingBuf).toBytes ⋆
-        array (t := i64) pData slots) ⋆ R) m :=
-    sep_cast hm (by sep_perm)
+        array (t := i64) pData slots) ⋆ R) m := by fperm hm
   rcases sep_iff.mp hm' with ⟨m1, m2, hun, hd, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hun, hd, ⟨head, slots, hwf, hq, hm1⟩, hm2⟩
 
@@ -164,10 +163,7 @@ theorem c0_ring_init_wp (Γ : Env) :
   dsimp only [c0RingInitSpec] at hSpec
   rcases hSpec with ⟨hlt61, hdr0, initSlots, R, hLen0, hInitLen, hm0, hQ⟩
   have hm_reg : (region pR C0RingBuf.sizeof ⋆ (array (t := i64) pData initSlots ⋆ R)) m := by
-    have hm1 : (bytes pR hdr0 ⋆ (array (t := i64) pData initSlots ⋆ R)) m :=
-      sep_cast hm0 (by sep_perm)
-    have h2 := sep_mono (fun _ h => bytes_to_region h) hm1
-    rwa [hLen0] at h2
+    sep_frame hm0; exact fun _ h => hLen0 ▸ bytes_to_region h
   obtain ⟨s0, hm_s0⟩ := C0RingBuf.of_region_frame hm_reg
   clear hm0 hm_reg
   have hcap_eq : BitVec.ofNat 64 cap.toNat = cap := by simp
@@ -177,7 +173,7 @@ theorem c0_ring_init_wp (Γ : Env) :
     ftactic =>
       refine ringBuf_at_intro (head := 0) (slots := initSlots)
         ⟨hlt61, hInitLen, Nat.zero_le _, by split <;> omega⟩ rfl ?_
-      rw [hcap_eq]; simp only [List.length_nil]; framecalc
+      rw [hcap_eq]; simp only [List.length_nil]; fperm
 
 theorem c0_ring_clear_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_clear.as) (m : Mem 64)
@@ -192,7 +188,7 @@ theorem c0_ring_clear_wp (Γ : Env) :
     ftactic =>
       refine ringBuf_at_intro (head := 0) (slots := slots)
         ⟨hwf.1, hwf.2.1, Nat.zero_le _, by split <;> omega⟩ rfl ?_
-      simp only [List.length_nil]; framecalc
+      simp only [List.length_nil]; fperm
 
 theorem c0_ring_len_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_len.as) (m : Mem 64)
@@ -316,7 +312,7 @@ theorem c0_ring_push_back_wp (Γ : Env) :
              omega)
           | (try simp only [hrem_eq] at *
              exact ring_write_repack ⟨hwf.1, by simp [hwf.2.1], by simp; omega, hwf.2.2.2⟩
-               hpb hphys_s hmul_if rfl hlen1_eq (by framecalc)))
+               hpb hphys_s hmul_if rfl hlen1_eq (by fperm)))
   · dsimp only at hQ
     simp only [hok, ↓reduceIte] at hQ ⊢
     sym =>
@@ -386,7 +382,7 @@ theorem c0_ring_pop_front_wp (Γ : Env) :
           | (exfalso; rename_i hc
              rw [hnh_eq, bv64_toNat_of_lt61 (by omega), bv64_toNat_of_lt61 hcap61] at hc; omega)
           | exact ring_read_repack hwf' hrest_eq hhead_s hv_eq hmul_eq hnh_if hlen_sub
-              (by framecalc))
+              (by fperm))
 
 theorem c0_ring_peek_front_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_peek_front.as) (m : Mem 64)
@@ -429,7 +425,7 @@ theorem c0_ring_peek_front_wp (Γ : Env) :
            rw [bv64_toNat_of_lt61 hlen61, show (0 : BitVec 64).toNat = 0 from rfl] at ht
            simp only [List.length_cons] at ht
            omega)
-        | exact ring_read_repack hwf hq hhead_s hv_eq hmul_eq rfl rfl (by framecalc)
+        | exact ring_read_repack hwf hq hhead_s hv_eq hmul_eq rfl rfl (by fperm)
 
 theorem c0_ring_peek_at_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_peek_at.as) (m : Mem 64)
@@ -479,7 +475,7 @@ theorem c0_ring_peek_at_wp (Γ : Env) :
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61] at *; omega)
           | (exfalso; rw [hrem_eq, bv64_toNat_of_lt61 hrem_lt] at *; omega)
           | (try simp only [hrem_eq] at *
-             exact ring_read_repack hwf hq hphys_s hv_eq hmul_if rfl rfl (by framecalc)))
+             exact ring_read_repack hwf hq hphys_s hv_eq hmul_if rfl rfl (by fperm)))
   · simp only [hidx, ↓reduceDIte] at hQ ⊢
     sym =>
       fsteps
@@ -535,7 +531,7 @@ theorem c0_ring_push_front_wp (Γ : Env) :
           first
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
           | (exfalso; simp only [h0, BitVec.ofNat_zero] at *; exact absurd rfl ‹_›)
-          | exact ring_write_repack hwf' hpf hprev_s hmul_if hprev_if hlen1_eq (by framecalc)
+          | exact ring_write_repack hwf' hpf hprev_s hmul_if hprev_if hlen1_eq (by fperm)
     · rw [ite_eq_right h0] at hprev_if hmul_if
       rw [← hmul_if] at hm
       sym =>
@@ -545,7 +541,7 @@ theorem c0_ring_push_front_wp (Γ : Env) :
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
           | (exfalso; have ht := congrArg BitVec.toNat ‹_›
              rw [bv64_toNat_of_lt61 (by omega)] at ht; exact h0 ht)
-          | exact ring_write_repack hwf' hpf hprev_s hmul_if hprev_if hlen1_eq (by framecalc)
+          | exact ring_write_repack hwf' hpf hprev_s hmul_if hprev_if hlen1_eq (by fperm)
   · simp only [hok, ↓reduceIte] at hQ ⊢
     sym =>
       fsteps
@@ -609,7 +605,7 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
                bv64_toNat_of_lt61 hrem_lt] at *; omega)
           | (try simp only [hlast_eq, hrem_eq] at *
              exact ring_read_repack hwf' hdrop_eq hphys_s hv_eq hmul_if rfl rfl
-               (by framecalc)))
+               (by fperm)))
   · have hnil : q = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst hnil
     simp only [List.length_nil, show ¬ (0 < 0) by omega, ↓reduceDIte] at hQ ⊢

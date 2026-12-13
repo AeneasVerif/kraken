@@ -10,6 +10,7 @@ public import LeanQbe.T.Std.Alloc.Spec.Slab
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -38,6 +39,7 @@ open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open LeanQbe.T.FC
 
 public section
 
@@ -51,10 +53,6 @@ theorem SameRegionsGeom.trans {a b c : List RegionEntry}
     let ⟨h1, b1, c1⟩ := hab.2 i hi hib
     let ⟨h2, b2, c2⟩ := hbc.2 i hib hic
     ⟨h2.trans h1, b2.trans b1, c2.trans c1⟩⟩
-
-private theorem sep_swap12_mh (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
 
 private theorem regionsMemExcl_of_ge (excl : Nat) :
     ∀ (base : Nat) (regs : List RegionEntry),
@@ -87,7 +85,7 @@ private theorem regionsMem_focus_aux (excl : Nat) :
         dsimp only [regionsMem, regionsMemExcl]
         rw [ite_eq_right heq, ih]
         simp only [hsub, List.getElem_cons_succ]
-        rw [sep_swap12_mh (AllocHeapInv r.h r.base r.cap r.live)]
+        sep_perm
 
 theorem regionsMem_focus (regs : List RegionEntry) {i : Nat} (hi : i < regs.length) :
     regionsMem regs =
@@ -437,6 +435,158 @@ theorem MultiHeapInv.destroy {mh : BitVec 64} {regs : List RegionEntry} {m : Mem
   exact sep_mono2
     (fun _ hx => ⟨_, _, st.heaps, st.bases, st.ends, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, hx⟩)
     (fun _ hx => hraw st.regs _ hempty hx) m hmem
+
+theorem allocHeapInv_live_contains_sep {h base : BitVec 64} {cap : Nat} {live : AllocMap}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (AllocHeapInv h base cap live ⋆ R) m)
+    {p : BitVec 64} {c : Nat} (hl : live p = some c) :
+    base.toNat ≤ p.toNat ∧ p.toNat < base.toNat + cap := by
+  rcases sep_iff.mp hm with ⟨m1, _, _, _, hm1, _⟩
+  exact allocHeapInv_live_contains hm1 hl
+
+theorem mheap_heaps_get {st : MultiHeapState} (hwf : st.Wf) {idx : BitVec 64}
+    (hi : idx.toNat < st.regs.length) :
+    have himul : (idx * 8#64).toNat / 8 = idx.toNat :=
+      bv64_mul8_div8_of_lt (by have h1 := hwf.1; unfold mheapMaxRegions at h1; omega)
+    have hhlen : idx.toNat < st.heaps.length := by
+      have h1 := hwf.1; have h2 := hwf.2.1; unfold mheapMaxRegions at h1 h2; omega
+    st.heaps[(idx * 8#64).toNat / 8]'(by rw [himul]; exact hhlen) =
+      (st.regs[idx.toNat]'hi).h := by
+  intro himul hhlen
+  simp only [himul]
+  rw [← (hwf.2.2.2.2.2.2.2 idx.toNat hi).2.1, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem hhlen]
+  rfl
+
+theorem mheap_bases_ends_get {st : MultiHeapState} (hwf : st.Wf) {idx : BitVec 64}
+    (hi : idx.toNat < st.regs.length) :
+    ∃ (hb : (idx * 8#64).toNat / 8 < st.bases.length)
+      (he : (idx * 8#64).toNat / 8 < st.ends.length),
+      st.bases[(idx * 8#64).toNat / 8]'hb = (st.regs[idx.toNat]'hi).base ∧
+      st.ends[(idx * 8#64).toNat / 8]'he = st.ends.getD idx.toNat 0#64 ∧
+      (st.ends.getD idx.toNat 0#64).toNat =
+        (st.regs[idx.toNat]'hi).base.toNat + (st.regs[idx.toNat]'hi).cap := by
+  have himul : (idx * 8#64).toNat / 8 = idx.toNat :=
+    bv64_mul8_div8_of_lt (by have h1 := hwf.1; unfold mheapMaxRegions at h1; omega)
+  have hblen : idx.toNat < st.bases.length := by
+    have h1 := hwf.1; have h2 := hwf.2.2.1; unfold mheapMaxRegions at h1 h2; omega
+  have helen : idx.toNat < st.ends.length := by
+    have h1 := hwf.1; have h2 := hwf.2.2.2.1; unfold mheapMaxRegions at h1 h2; omega
+  have hri := hwf.2.2.2.2.2.2.2 idx.toNat hi
+  refine ⟨by rw [himul]; exact hblen, by rw [himul]; exact helen, ?_, ?_,
+    by rw [hri.2.2.2]; exact bv64_add_cap_toNat hri.1.2.2.2.1⟩
+  · simp only [himul]
+    rw [← hri.2.2.1, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hblen]; rfl
+  · simp only [himul]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem helen]; rfl
+
+theorem mheap_erase_region_live {st : MultiHeapState} (hwf : st.Wf)
+    {i : Nat} (hi : i < st.regs.length) {p : BitVec 64}
+    (hcon : (st.regs[i]'hi).contains p) :
+    let r' := { st.regs[i]'hi with live := AllocMap.erase (st.regs[i]'hi).live p }
+    let st' := { st with regs := st.regs.set i r' }
+    st'.Wf ∧ SameRegionsGeom st.regs st'.regs ∧
+      multiLive st'.regs = AllocMap.erase (multiLive st.regs) p := by
+  dsimp only
+  have hri := hwf.2.2.2.2.2.2.2 i hi
+  have hcon' : ∀ q c, (AllocMap.erase (st.regs[i]'hi).live p) q = some c →
+      (st.regs[i]'hi).contains q := fun q c hqc => by
+    by_cases hqp : q = p
+    · subst hqp; simp at hqc
+    · rw [AllocMap.erase_ne _ hqp] at hqc; exact hri.1.2.2.2.2.2 q c hqc
+  have ⟨hwf', hgeom⟩ := mheapState_wf_set_region_live hwf hi _ hcon'
+  have hu := multiLive_set_update hwf.2.2.2.2.2.2.1
+    (fun j hj => (hwf.2.2.2.2.2.2.2 j hj).1) hi _ hcon'
+    (fun q hqp => AllocMap.erase_ne _ hqp) hcon
+  rw [AllocMap.erase_self] at hu
+  exact ⟨hwf', hgeom, hu⟩
+
+theorem pack_mheapInv_set_live {mh : BitVec 64} {st : MultiHeapState}
+    {i act' : Nat} (hi : i < st.regs.length) {live' liveOut : AllocMap}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hwf' : MultiHeapState.Wf
+      { st with active := act', regs := st.regs.set i { st.regs[i]'hi with live := live' } })
+    (hml' : multiLive (st.regs.set i { st.regs[i]'hi with live := live' }) = liveOut)
+    (hm : (cell64 mh (BitVec.ofNat 64 st.regs.length) ⋆
+      cell64 (mh + 8#64) (BitVec.ofNat 64 act') ⋆
+      array64 (mh + 16#64) st.heaps ⋆ array64 (mh + 528#64) st.bases ⋆
+      array64 (mh + 1040#64) st.ends ⋆
+      AllocHeapInv (st.regs[i]'hi).h (st.regs[i]'hi).base (st.regs[i]'hi).cap live' ⋆
+      regionsMemExcl i 0 st.regs ⋆ F) m) :
+    (MultiHeapInv mh (st.regs.set i { st.regs[i]'hi with live := live' }) liveOut ⋆ F) m := by
+  refine pack_mheapInv hwf' rfl hml' ?_
+  unfold mheapMem
+  have hi' : i < (st.regs.set i { st.regs[i]'hi with live := live' }).length := by simp [hi]
+  rw [regionsMem_focus _ hi']
+  dsimp only
+  rw [List.length_set, List.getElem_set_self, regionsMemExcl_set]
+  fperm hm
+
+/-- Small-allocation non-OOM lemma (`sz ≤ 2048`) when `live = AllocMap.empty`. -/
+theorem not_mayOom_small_empty {h poolBase : BitVec 64} {poolCap sz : Nat}
+    (hsz : sz ≤ 2048) : ¬MayOom h poolBase poolCap AllocMap.empty sz := by
+  rintro ⟨st, hawf, hlive_eq, hcond⟩
+  rw [ite_eq_left hsz] at hcond
+  have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
+  have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hnp1 : 1 ≤ st.numPages := hlay.2.2.2.2.2.2.2.2.1
+  obtain ⟨j, _, hj_lt, hj_ne, _⟩ := (hwf.2.2.1 0 (by omega)).elim False.elim id
+  have hst_le : (st.pages.getD j default).state.toNat ≤ 3 := (hbm.1 j hj_lt).1
+  have hcases : (st.pages.getD j default).state = pageInterior ∨
+      (st.pages.getD j default).state = pageFree ∨
+      (st.pages.getD j default).state = pageLarge ∨
+      (st.pages.getD j default).state = pageSlab := by
+    unfold pageInterior pageFree pageLarge pageSlab
+    rcases (by omega : (st.pages.getD j default).state.toNat = 0 ∨
+        (st.pages.getD j default).state.toNat = 1 ∨
+        (st.pages.getD j default).state.toNat = 2 ∨
+        (st.pages.getD j default).state.toNat = 3) with h | h | h | h
+    · exact Or.inl (BitVec.eq_of_toNat_eq h)
+    · exact Or.inr (Or.inl (BitVec.eq_of_toNat_eq h))
+    · exact Or.inr (Or.inr (Or.inl (BitVec.eq_of_toNat_eq h)))
+    · exact Or.inr (Or.inr (Or.inr (BitVec.eq_of_toNat_eq h)))
+  rcases hcases with hint | hfr | hlg | hsl
+  · exact hj_ne hint
+  · have hpos : 0 < 1 <<< (st.pages.getD j default).sc_or_ord.toNat := by
+      rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
+    have hge : 1 <<< (st.pages.getD j default).sc_or_ord.toNat ≤ freePagesCount st.pages := by
+      have haux : ∀ (l : List C0PageMeta) (k : Nat), k < l.length →
+          (l.getD k default).state = pageFree →
+          1 <<< (l.getD k default).sc_or_ord.toNat ≤ freePagesCount l := by
+        intro l; induction l with
+        | nil => intro k hk; simp at hk
+        | cons x l ih =>
+          intro k hk hfk; unfold freePagesCount; simp only [List.map_cons, List.sum_cons]
+          cases k with
+          | zero => simp only [List.getD_cons_zero] at hfk ⊢; rw [ite_eq_left hfk]; omega
+          | succ k' =>
+            simp only [List.length_cons, Nat.add_lt_add_iff_right] at hk
+            simp only [List.getD_cons_succ] at hfk ⊢
+            have := ih k' hk hfk; unfold freePagesCount at this; omega
+      exact haux st.pages j hj_lt hfr
+    have := hwf.2.2.2.2; omega
+  · have hpa := layoutWf_pageAddr_toNat hlay (by omega : j ≤ st.numPages)
+    have hde := layoutWf_dataEnd_toNat hlay
+    have hlive_j : st.liveAt (st.pageAddr j) =
+        some ((st.pages.getD j default).run_pages.toNat * Spec.pageSize) := by
+      unfold HeapState.liveAt
+      rw [ite_eq_left (by rw [hpa, hde]; unfold Spec.pageSize; omega)]; dsimp only
+      have hoff : (st.pageAddr j).toNat - st.dataBase.toNat = j * 4096 := by
+        rw [hpa]; unfold Spec.pageSize; omega
+      have hidx : ((st.pageAddr j).toNat - st.dataBase.toNat) >>> pageShift = j := by
+        rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
+      have hpo : ((st.pageAddr j).toNat - st.dataBase.toNat) &&& pageMask = 0 := by
+        rw [hoff]; unfold pageMask; rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl,
+          Nat.and_two_pow_sub_one_eq_mod]; omega
+      rw [hidx, hpo, List.getElem?_eq_getElem hj_lt, ← getD_eq_getElem_pm st.pages hj_lt]
+      dsimp only; rw [ite_eq_left ⟨hlg, rfl⟩]
+    rw [hlive_eq] at hlive_j; nomatch hlive_j
+  · rcases (hbm.1 j hj_lt).2.2.2 hsl with ⟨hsc, _, ⟨s, hs_lt, hs_f⟩, _⟩
+    have hlive_q : st.liveAt (st.pageAddr j +
+        BitVec.ofNat 64 (s * slabStride (st.pages.getD j default).sc_or_ord.toNat)) =
+        some (slabStride (st.pages.getD j default).sc_or_ord.toNat) := by
+      rw [liveAt_at_slabSlot hlay (by omega) hsc hs_lt hsl rfl]
+      unfold C0PageMeta.isSlotFree; rw [hs_f]; rfl
+    rw [hlive_eq] at hlive_q; nomatch hlive_q
 
 end
 
