@@ -51,21 +51,21 @@ open Kraken.RISCV
 
 public section
 
-def PC_UNWRAP_OR_DIE             : BitVec 32 := 0x6000_0682#32
-def PC_RUST_ENTRY_SELF_CHK1      : BitVec 32 := 0x6000_5564#32
-def PC_RUST_ENTRY_SELF_GUARD     : BitVec 32 := 0x6000_55da#32
-def PC_RUST_ENTRY_SELF_CHK2      : BitVec 32 := 0x6000_5668#32
-def PC_RUST_ENTRY_DEV1_BR        : BitVec 32 := 0x6000_5828#32
-def PC_RUST_ENTRY_DEV2_BR        : BitVec 32 := 0x6000_58d4#32
+private def PC_UNWRAP_OR_DIE             : BitVec 32 := 0x6000_0682#32
+private def PC_RUST_ENTRY_SELF_CHK1      : BitVec 32 := 0x6000_5564#32
+private def PC_RUST_ENTRY_SELF_GUARD     : BitVec 32 := 0x6000_55da#32
+private def PC_RUST_ENTRY_SELF_CHK2      : BitVec 32 := 0x6000_5668#32
+private def PC_RUST_ENTRY_DEV1_BR        : BitVec 32 := 0x6000_5828#32
+private def PC_RUST_ENTRY_DEV2_BR        : BitVec 32 := 0x6000_58d4#32
 def PC_RUST_ENTRY_BOOT_ORDER     : BitVec 32 := 0x6000_592a#32
-def PC_RUST_ENTRY_LOOP_CALL      : BitVec 32 := 0x6000_5c1a#32
+private def PC_RUST_ENTRY_LOOP_CALL      : BitVec 32 := 0x6000_5c1a#32
 def PC_RUST_ENTRY_DISCRIM_CHK    : BitVec 32 := 0x6000_5c2a#32
 def PC_RUST_ENTRY_LOOP_NEXT      : BitVec 32 := 0x6000_5d3c#32
-def PC_RUST_ENTRY_OK_GUARD       : BitVec 32 := 0x6000_5e84#32
+private def PC_RUST_ENTRY_OK_GUARD       : BitVec 32 := 0x6000_5e84#32
 def PC_RUST_ENTRY_ERASE_POLICY   : BitVec 32 := 0x6000_6368#32
-def PC_RUST_ENTRY_TAG_DEV_CHK    : BitVec 32 := 0x6000_63ee#32
-def PC_RUST_ENTRY_INV_DEV_CHK    : BitVec 32 := 0x6000_648c#32
-def PC_RUST_ENTRY_PARANOID_RECHK : BitVec 32 := 0x6000_69ac#32
+private def PC_RUST_ENTRY_TAG_DEV_CHK    : BitVec 32 := 0x6000_63ee#32
+private def PC_RUST_ENTRY_INV_DEV_CHK    : BitVec 32 := 0x6000_648c#32
+private def PC_RUST_ENTRY_PARANOID_RECHK : BitVec 32 := 0x6000_69ac#32
 def PC_RUST_ENTRY_SKIP_DISABLE   : BitVec 32 := 0x6000_6a44#32
 
 def PC_DIE_SLED_SELF1            : BitVec 32 := 0x6000_5a82#32
@@ -263,7 +263,7 @@ theorem bao1xBoot0_rustEntry_sites_exact :
 /-- **Gate R1 (`bao1xBoot0_unwrapOrDie_gate`, `0x6000_0682..0x6000_0684`):**
 Executes `unwrap_or_else(|_| die())`'s discriminant check: falls through to `0x6000_0686` (`Ok`
 payload copy) **iff** `disc = 0#32`, else jumps to `0x6000_0698` (`die()`). -/
-theorem bao1xBoot0_unwrapOrDie_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_unwrapOrDie_gate (env : MmioEnv 32) (st : MmioState 32)
     (srcPtr disc : BitVec 32)
     (hPc : st.mach.pc = pc64 PC_UNWRAP_OR_DIE) (hA1 : st.mach.data.regs.get .a1 = srcPtr)
     (hAl : isAligned .W32 srcPtr = true) (hDisc : memLoadU32 st.mach.data.dmem srcPtr disc) :
@@ -289,7 +289,7 @@ theorem bao1xBoot0_unwrapOrDie_gate (env : MmioEnv 32) (st : MmioState 32)
 Executes `if paranoid1 != paranoid2 || boot0_check1.0 != !boot0_check1.1 { die(); }`:
 reaches `0x6000_55ee` **iff** `p1 = p2 ∧ keyIdx = ~~~keyInv` (else branches to `0x6000_5966`
 `die()`). -/
-theorem bao1xBoot0_rustEntry_selfCheck_guard (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_rustEntry_selfCheck_guard (env : MmioEnv 32) (st : MmioState 32)
     (spMain p1 p2 keyIdx keyInv : BitVec 32)
     (hPc : st.mach.pc = pc64 PC_RUST_ENTRY_SELF_GUARD)
     (hSp : st.mach.data.regs.get .sp = spMain)
@@ -348,7 +348,7 @@ Directly executes BOTH `DEVELOPER_MODE` OWC #85 check branches on `bao1x-boot0.i
 - If `dev1 ≠ 0`, `0x6000_5828..0x6000_5832` (`5` steps) calls `PC_ERASE_SECRETS` (`ra=0x6000_5836`).
 - If `dev2 ≠ 0`, `0x6000_58d4..0x6000_58de` (`5` steps) calls `PC_ERASE_SECRETS`
   (`ra=0x6000_58e2`). -/
-theorem bao1xBoot0_rustEntry_devMode_owc_gates (env : MmioEnv 32)
+private theorem bao1xBoot0_rustEntry_devMode_owc_gates (env : MmioEnv 32)
     (st1 st2 : MmioState 32) (dev1 dev2 : BitVec 32)
     (hPc1 : st1.mach.pc = pc64 PC_RUST_ENTRY_DEV1_BR) (hA0 : st1.mach.data.regs.get .a0 = dev1)
     (hPc2 : st2.mach.pc = pc64 PC_RUST_ENTRY_DEV2_BR) (hS1 : st2.mach.data.regs.get .s1 = dev2) :
@@ -479,7 +479,7 @@ theorem bao1xBoot0_rustEntry_bootOrder_select (env : MmioEnv 32) (st : MmioState
 /-- **Gate R5a (`bao1xBoot0_rustEntry_discrim_gate`, `0x6000_5c2a..0x6000_5c2e`):**
 Reads `0(spMain + 1320)`: branches to `PC_RUST_ENTRY_OK_GUARD` (`0x6000_5e84`) **iff**
 `disc = 0#32`, else falls through to `0x6000_5c32` (`Err` log + fallback). -/
-theorem bao1xBoot0_rustEntry_discrim_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_rustEntry_discrim_gate (env : MmioEnv 32) (st : MmioState 32)
     (spMain disc : BitVec 32) (hAl : isAligned .W32 spMain = true)
     (hPc : st.mach.pc = pc64 PC_RUST_ENTRY_DISCRIM_CHK)
     (hSp : st.mach.data.regs.get .sp = spMain)
@@ -509,7 +509,7 @@ theorem bao1xBoot0_rustEntry_discrim_gate (env : MmioEnv 32) (st : MmioState 32)
 /-- **Gate R5b (`bao1xBoot0_rustEntry_loopNext_gate`, `0x6000_5d3c..0x6000_5d44`):**
 Loops back to `0x6000_5b18` (try next partition in `boot_order`) **iff** `idx ≠ len`, else falls
 through to `0x6000_5d48` (`die_no_std`!). -/
-theorem bao1xBoot0_rustEntry_loopNext_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_rustEntry_loopNext_gate (env : MmioEnv 32) (st : MmioState 32)
     (spMain idx len : BitVec 32) (hAl : isAligned .W32 spMain = true)
     (hPc : st.mach.pc = pc64 PC_RUST_ENTRY_LOOP_NEXT)
     (hSp : st.mach.data.regs.get .sp = spMain)
@@ -542,7 +542,7 @@ theorem bao1xBoot0_rustEntry_loopNext_gate (env : MmioEnv 32) (st : MmioState 32
 Executes `if key != !key_inv { die(); }` on `ValidateImageOkResult` at `spMain + 1320`:
 reaches `PC_RUST_ENTRY_ERASE_POLICY` (`0x6000_6368`) with `a0 = keyIdx` and `s1 = keyInv` **iff**
 `keyIdx = ~~~keyInv` (else falls through to `0x6000_5e96` `die()`). -/
-theorem bao1xBoot0_rustEntry_okGuard_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_rustEntry_okGuard_gate (env : MmioEnv 32) (st : MmioState 32)
     (spMain keyIdx keyInv : BitVec 32)
     (hAl : isAligned .W32 spMain = true)
     (hPc : st.mach.pc = pc64 PC_RUST_ENTRY_OK_GUARD)
@@ -599,7 +599,7 @@ theorem bao1xBoot0_rustEntry_okGuard_gate (env : MmioEnv 32) (st : MmioState 32)
 Loads `s4 := tag` (`1332(sp)`) and `s3 := target` (`1336(sp)`); when `keyIdx = 3`
 (`DEVELOPER_KEY_SLOT`), executes `8` steps directly into `PC_ERASE_SECRETS` (`ra = 0x6000_68f8`);
 when `keyIdx ≠ 3`, executes `4` steps to `0x6000_6376` (`s4 = tag`, `s3 = target`). -/
-theorem bao1xBoot0_rustEntry_devKey_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_rustEntry_devKey_gate (env : MmioEnv 32) (st : MmioState 32)
     (spMain keyIdx tag target : BitVec 32) (hAl : isAligned .W32 spMain = true)
     (hPc : st.mach.pc = pc64 PC_RUST_ENTRY_ERASE_POLICY)
     (hSp : st.mach.data.regs.get .sp = spMain) (hA0 : st.mach.data.regs.get .a0 = keyIdx)
@@ -667,7 +667,7 @@ theorem bao1xBoot0_rustEntry_devKey_gate (env : MmioEnv 32) (st : MmioState 32)
 Redundant glitch-hardened developer-key checks in `hardened_erase_policy`:
 1. Tag `"dev "` (`0x2076_6564`) at `0x6000_63ee` → `7` steps into `PC_ERASE_SECRETS`,
 2. Inverse key `~~~3` (`-4`) at `0x6000_648c` → `6` steps into `PC_ERASE_SECRETS`. -/
-theorem bao1xBoot0_rustEntry_devRedundant_gates (env : MmioEnv 32)
+private theorem bao1xBoot0_rustEntry_devRedundant_gates (env : MmioEnv 32)
     (st2 st3 : MmioState 32) (tag keyInv : BitVec 32)
     (hPc2 : st2.mach.pc = pc64 PC_RUST_ENTRY_TAG_DEV_CHK) (hS42 : st2.mach.data.regs.get .s4 = tag)
     (hPc3 : st3.mach.pc = pc64 PC_RUST_ENTRY_INV_DEV_CHK)

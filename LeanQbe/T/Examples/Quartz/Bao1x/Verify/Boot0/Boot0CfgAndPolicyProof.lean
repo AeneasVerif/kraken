@@ -80,253 +80,103 @@ public section
   Mem.loadInt dmem addr 4 = some (val.toNat : Int)
 
 /-- `HardenedBool::TRUE` constant (`0x5a5a_a5a5`). -/
-def HARDENED_TRUE : BitVec 32 := 0x5a5a_a5a5#32
+private def HARDENED_TRUE : BitVec 32 := 0x5a5a_a5a5#32
 
 /-- Addresses of `.rodata` `SecurityConfiguration` structs and `ALTBOOT_TBL`. -/
-def ADDR_CFG_SELF_CHECK : BitVec 32 := 0x6001_4da8#32
-def ADDR_CFG_BOOT1      : BitVec 32 := 0x6001_4dfc#32
-def ADDR_CFG_ALTBOOT1   : BitVec 32 := 0x6001_4e1c#32
-def ADDR_ALTBOOT_TBL    : BitVec 32 := 0x6001_4dc4#32
+private def ADDR_CFG_SELF_CHECK : BitVec 32 := 0x6001_4da8#32
+private def ADDR_CFG_BOOT1      : BitVec 32 := 0x6001_4dfc#32
+private def ADDR_CFG_ALTBOOT1   : BitVec 32 := 0x6001_4e1c#32
+private def ADDR_ALTBOOT_TBL    : BitVec 32 := 0x6001_4dc4#32
 
-theorem boot0Steps_deterministic {env : MmioEnv 32}
+private theorem boot0Steps_deterministic {env : MmioEnv 32}
     {n : Nat} {s s1 s2 : MmioState 32}
     (h1 : Boot0Steps env n s s1) (h2 : Boot0Steps env n s s2) : s1 = s2 :=
   MmioByteSteps.deterministic h1 h2
 
-theorem boot0Step_log_extends {env : MmioEnv 32} {s s' : MmioState 32}
+private theorem boot0Step_log_extends {env : MmioEnv 32} {s s' : MmioState 32}
     (h : Boot0Step env s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
   MmioByteStep.log_extends h
 
-theorem boot0Steps_log_extends {env : MmioEnv 32}
+private theorem boot0Steps_log_extends {env : MmioEnv 32}
     {n : Nat} {s s' : MmioState 32}
     (h : Boot0Steps env n s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
   MmioByteSteps.log_extends h
 
-theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
+private theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
     (hExt : MmioLogExtends l1 l2) (h : SecretsWipedSpec l1) : SecretsWipedSpec l2 := by
   rcases h with ⟨⟨h1, ⟨v2, h2⟩, ⟨v3, h3⟩, ⟨v4, h4b, h4⟩⟩, ⟨w, hw⟩⟩
   exact ⟨⟨hasMmioEvent_of_extends hExt h1, ⟨v2, hasMmioEvent_of_extends hExt h2⟩,
           ⟨v3, hasMmioEvent_of_extends hExt h3⟩, ⟨v4, h4b, hasMmioEvent_of_extends hExt h4⟩⟩,
          ⟨w, hasMmioEvent_of_extends hExt hw⟩⟩
 
-private theorem bv32_signExtend_self (x : BitVec 32) : x.signExtend 32 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+-- Existential O(1)-size single-step lemmas reusing `Boot0ProofKit.step_*`
 
-private theorem bv32_ofInt_toNat (v : BitVec 32) : BitVec.ofInt 32 (v.toNat : Int) = v := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofInt, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr v.isLt)]
-  exact Int.toNat_natCast _
-
--- Existential O(1)-size single-step lemmas (prevent exponential record-update nesting!)
-
-private theorem step_lui {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.LUI rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, ConstExpr.interp!, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64, bv32_signExtend_self]; rfl
-
-private theorem step_auipc {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.AUIPC rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, ConstExpr.interp!, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64, bv32_signExtend_self]; rfl
-
-private theorem step_addi {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
+private theorem step_addi' {env : MmioEnv 32} {st : MmioState 32}
+    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.ADDI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, ConstExpr.interp!, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_addi hPc rfl hDec
 
-private theorem step_andi {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
+private theorem step_andi' {env : MmioEnv 32} {st : MmioState 32}
+    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.ANDI rd rs1 (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd
         (st.mach.data.regs.get rs1 &&& imm.toBitVec.setWidth 32) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 &&& imm.toBitVec.setWidth 32),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, ConstExpr.interp!, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_andi hPc rfl hDec
 
-private theorem step_slli {env : MmioEnv 32} {st : MmioState 32}
+private theorem step_slli' {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {sh : Nat}
     (hSh : sh < 32) (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.SLLI rd rs1 sh⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd (st.mach.data.regs.get rs1 <<< sh) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 <<< sh),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits]
-  simp only [hSh, decide_true, pc32_pc64]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_slli hPc hSh rfl hDec
 
-private theorem step_add {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd rs1 rs2 : Reg}
-    (hPc : st.mach.pc = pc64 pc)
+private theorem step_add' {env : MmioEnv 32} {st : MmioState 32}
+    {pc : BitVec 32} {sz : Nat} {rd rs1 rs2 : Reg} (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.ADD rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd
         (st.mach.data.regs.get rs1 + st.mach.data.regs.get rs2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + st.mach.data.regs.get rs2),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_add hPc rfl rfl hDec
 
-private theorem step_xor {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd rs1 rs2 : Reg}
-    (hPc : st.mach.pc = pc64 pc)
+private theorem step_xor' {env : MmioEnv 32} {st : MmioState 32}
+    {pc : BitVec 32} {sz : Nat} {rd rs1 rs2 : Reg} (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.XOR rd rs1 rs2⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd
         (st.mach.data.regs.get rs1 ^^^ st.mach.data.regs.get rs2) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 ^^^ st.mach.data.regs.get rs2),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits]
-  rw [pc32_pc64]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_xor hPc rfl rfl hDec
 
-private theorem step_jal {env : MmioEnv 32} {st : MmioState 32}
+private theorem step_jal' {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rd : Reg} {imm : Int64}
-    (hAl : (pc + imm.toBitVec.setWidth 32).toNat % 2 = 0)
-    (hPc : st.mach.pc = pc64 pc)
+    (hAl : (pc + imm.toBitVec.setWidth 32).toNat % 2 = 0) (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.JAL rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) ∧
+    ∃ st', Boot0Step env st st' ∧ st'.mach.pc = pc64 (pc + imm.toBitVec.setWidth 32) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    ConstExpr.evalBranchTarget, evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits, Config.ialign]
-  have h1 : (Int64.ofBitVec
-      (((pc64 pc).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)).toBitVec.setWidth 32 =
-      pc + BitVec.ofNat 32 sz := by rw [pc32_pc64]; exact pc32_pc64 _
-  simp only [h1, pc64_add_int64, hAl, ↓reduceIte]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog :=
+  step_jal hPc hAl hDec
 
-private theorem step_jalr {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
+private theorem step_jalr' {env : MmioEnv 32} {st : MmioState 32}
+    {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
     (hDec : boot0FetchDecode pc = some (sz, ⟨.JALR rd rs1 (.int64 imm)⟩)) :
     ∃ st', Boot0Step env st st' ∧
       st'.mach.pc = pc64 ((st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32) ∧
       st'.mach.data.regs = st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mmioLog = st.mmioLog := by
-  let tgt := (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32
-  let d' := { st.mach.data with
-    regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
-    csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
-  refine ⟨{ mach := ⟨d', pc64 tgt⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
-          rfl, rfl, rfl, rfl⟩
-  intro uCause
-  dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
-    ConstExpr.interp!, evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits,
-    Config.ialign, Config.hasC]
-  have h1 : (Int64.ofBitVec
-      (((pc64 pc).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)).toBitVec.setWidth 32 =
-      pc + BitVec.ofNat 32 sz := by rw [pc32_pc64]; exact pc32_pc64 _
-  have hEv : tgt.toNat % 2 = 0 := by
-    have h0 : tgt.getLsbD 0 = false := by dsimp only [tgt]; simp
-    rw [BitVec.getLsbD_eq_getElem (by decide), BitVec.getElem_eq_testBit_toNat,
-        Nat.testBit_zero] at h0
-    have hlt2 : tgt.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-    cases h : tgt.toNat % 2 with
-    | zero => rfl
-    | succ k =>
-      have hk : k = 0 := by omega
-      subst hk; rw [h] at h0; cases h0
-  have hTgtEq : (Int64.ofBitVec
-      (((st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32).zeroExtend
-        64)).toBitVec.setWidth 32 =
-      (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32 := pc32_pc64 _
-  have hEv' : ((st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32).toNat % 2 = 0 :=
-    hEv
-  simp only [h1, hTgtEq, hEv', ↓reduceIte]; rfl
+      st'.mach.data.dmem = st.mach.data.dmem ∧ st'.mmioLog = st.mmioLog := by
+  refine step_jalr hPc rfl ?_ hDec
+  have h0 : ((st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) &&& ~~~1#32).getLsbD 0 =
+      false := by simp
+  simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at h0
+  omega
 
 private theorem step_beq_taken {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -440,7 +290,7 @@ private theorem step_lw_dmem {env : MmioEnv 32} {st : MmioState 32}
         (st.mach.data.regs.get base + imm.toBitVec.setWidth 32) 4 with
      | _ => _) uCause = _
   rw [hMem]; dsimp only [evalEffectsMmio, MemWidth.bits]
-  rw [bv32_ofInt_toNat, bv32_signExtend_self, pc32_pc64]; rfl
+  rw [bv32_ofInt_natCast, bv32_signExtend_self, pc32_pc64]; rfl
 
 private theorem isAligned_add_const {a c : BitVec 32}
     (ha : isAligned .W32 a = true) (hc : isAligned .W32 c = true) :
@@ -463,7 +313,7 @@ private theorem isAligned_add_const {a c : BitVec 32}
 /-- Exact `.rodata` certificate for `BOOT0_SELF_CHECK` (`0x6001_4da8`), `BOOT0_TO_BOOT1`
 (`0x6001_4dfc`), `BOOT0_TO_ALTBOOT1` (`0x6001_4e1c`), their `function_codes` arrays, and
 `ALTBOOT_TBL` (`0x6001_4dc4` = `[0, 1]`), directly over `bao1x-boot0.img`. -/
-theorem bao1xBoot0_policy_rodata_exact :
+private theorem bao1xBoot0_policy_rodata_exact :
     rodataU32Fast 0x14da8 = 0x6001_4d8c ∧
     rodataU32Fast 0x14dac = 1 ∧
     rodataU32Fast 0x14db0 = BOOT0_START.toNat ∧
@@ -495,7 +345,7 @@ theorem bao1xBoot0_policy_rodata_exact :
   decide
 
 /-- Bridge connecting `ALTBOOT_TBL` loads in `Bao1xMmioMemLayout` directly to `[0, 1]`. -/
-theorem altBootTbl_memHasU32 {dmem : Mem 32} (hLayout : Bao1xMmioMemLayout dmem) :
+private theorem altBootTbl_memHasU32 {dmem : Mem 32} (hLayout : Bao1xMmioMemLayout dmem) :
     memHasU32 dmem ADDR_ALTBOOT_TBL 0#32 ∧
     memHasU32 dmem (ADDR_ALTBOOT_TBL + 4#32) 1#32 := by
   have h0 : boot0U32At 0x14dc4 = 0#32 := by decide
@@ -534,7 +384,7 @@ private theorem trapped_of_fast_selfLoop (env : MmioEnv 32) {st : MmioState 32} 
 Every terminal `c.j .` self-loop reachable from `abort`, `die`, `die_no_std`, `BOOT0_SELF_CHECK`,
 2-slot boot-loop exhaustion, and anti-glitch checks permanently traps execution inside
 `InBoot0Rom` (`TrappedInBoot0`)! -/
-theorem bao1xBoot0_policy_traps_exact (env : MmioEnv 32) (st : MmioState 32) :
+private theorem bao1xBoot0_policy_traps_exact (env : MmioEnv 32) (st : MmioState 32) :
     (st.mach.pc = pc64 PC_ABORT_HALT → TrappedInBoot0 env st) ∧
     (st.mach.pc = pc64 PC_UNWRAP_DIE_HALT → TrappedInBoot0 env st) ∧
     (st.mach.pc = pc64 PC_DIE_NO_STD_HALT → TrappedInBoot0 env st) ∧
@@ -591,13 +441,13 @@ theorem bao1xBoot0_jump_to_exact (env : MmioEnv 32) (st : MmioState 32)
       st'.mach.data.dmem = st.mach.data.dmem := by
   obtain ⟨hd1, hd2, hd3, hd4, hd5, hd6, hd7, hd8⟩ := jump_to_decode_exact
   obtain ⟨s1, h1, hPc1, hR1, hD1, hL1⟩ := step_lui (env := env) hPc hd1
-  obtain ⟨s2, h2, hPc2, hR2, hD2, hL2⟩ := step_addi (env := env) hPc1 hd2
-  obtain ⟨s3, h3, hPc3, hR3, hD3, hL3⟩ := step_add (env := env) hPc2 hd3
-  obtain ⟨s4, h4, hPc4, hR4, hD4, hL4⟩ := step_add (env := env) hPc3 hd4
-  obtain ⟨s5, h5, hPc5, hR5, hD5, hL5⟩ := step_add (env := env) hPc4 hd5
-  obtain ⟨s6, h6, hPc6, hR6, hD6, hL6⟩ := step_addi (env := env) hPc5 hd6
-  obtain ⟨s7, h7, hPc7, hR7, hD7, hL7⟩ := step_xor (env := env) hPc6 hd7
-  obtain ⟨s8, h8, hPc8, hR8, hD8, hL8⟩ := step_jalr (env := env) hPc7 hd8
+  obtain ⟨s2, h2, hPc2, hR2, hD2, hL2⟩ := step_addi' (env := env) hPc1 hd2
+  obtain ⟨s3, h3, hPc3, hR3, hD3, hL3⟩ := step_add' (env := env) hPc2 hd3
+  obtain ⟨s4, h4, hPc4, hR4, hD4, hL4⟩ := step_add' (env := env) hPc3 hd4
+  obtain ⟨s5, h5, hPc5, hR5, hD5, hL5⟩ := step_add' (env := env) hPc4 hd5
+  obtain ⟨s6, h6, hPc6, hR6, hD6, hL6⟩ := step_addi' (env := env) hPc5 hd6
+  obtain ⟨s7, h7, hPc7, hR7, hD7, hL7⟩ := step_xor' (env := env) hPc6 hd7
+  obtain ⟨s8, h8, hPc8, hR8, hD8, hL8⟩ := step_jalr' (env := env) hPc7 hd8
   have hKern : (((0x600a0 : Int64).toBitVec.setWidth 32) <<< 12) +
       ((-768 : Int64).toBitVec.setWidth 32) = KERNEL_START := by decide
   have hTgtAlign : (target + (0 : Int64).toBitVec.setWidth 32) &&& ~~~1#32 = target := by
@@ -627,7 +477,7 @@ theorem bao1xBoot0_jump_to_exact (env : MmioEnv 32) (st : MmioState 32)
 /-- Cross-check of `jump_to` (`0x6000_6a54..0x6000_6a68`) directly via
 `Boot0VerifierCore.symExecSteps_sound` on concrete `(BOOT1_START, TAG_BAO1)`!
 Uses `jump_to_decode_exact` (pure GMP) so `symExecSteps 8` reduces in <5ms! -/
-theorem bao1xBoot0_jump_to_symExec_crosscheck (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_jump_to_symExec_crosscheck (env : MmioEnv 32) (st : MmioState 32)
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 PC_JUMP_TO_ENTRY)
     (hS3 : st.mach.data.regs.get .s3 = BOOT1_START ^^^ TAG_BAO1)
@@ -713,7 +563,7 @@ Directly on `bao1x-boot0.img` under `Boot0Steps`:
 - Call 2 (`0x6000_493c`) calls `PC_COMPARE_REFKEYS` with `a2 = BOOT1_START`,
   `a3 = OWC_BOOT1_PUBKEY_FAIL` (`88`). Upon return at `0x6000_4956` (with `s1 = HARDENED_TRUE`),
   if `a0 ≠ HARDENED_TRUE`, execution unconditionally calls `PC_ERASE_SECRETS`! -/
-theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
+private theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
     (∀ st, st.mach.pc = pc64 0x6000_4878#32 →
       ∃ st', Boot0Steps env 6 st st' ∧
         st'.mach.pc = pc64 PC_COMPARE_REFKEYS ∧
@@ -802,12 +652,12 @@ theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
       (1445 : Int64).toBitVec.setWidth 32 = HARDENED_TRUE := by decide
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro st hPc
-    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi (env := env) hPc d1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 d2
+    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi' (env := env) hPc d1
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 d2
     obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_lui (env := env) hPc2 d3
-    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi (env := env) hPc3 d4
+    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi' (env := env) hPc3 d4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 d5
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 d6
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 d6
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_, ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide
@@ -818,7 +668,7 @@ theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
     · rw [hR6]; simp_abi_regs; decide
   · intro st hPc
     obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_lui (env := env) hPc d7
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 d8
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 d8
     have hS1 : s2.mach.data.regs.get .s1 = HARDENED_TRUE := by
       rw [hR2, hR1]; simp_abi_regs; exact hHT
     have hA0 : s2.mach.data.regs.get .a0 = st.mach.data.regs.get .a0 := by
@@ -827,11 +677,11 @@ theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
     · intro hNe
       obtain ⟨s3, h3, hPc3, _, _, _⟩ :=
         step_beq_notTaken (env := env) (by rw [hA0, hS1]; exact hNe) hPc2 d9
-      obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 d10
-      obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi (env := env) hPc4 d11
-      obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_addi (env := env) hPc5 d12
+      obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 d10
+      obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi' (env := env) hPc4 d11
+      obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_addi' (env := env) hPc5 d12
       obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_auipc (env := env) hPc6 d13
-      obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_jalr (env := env) hPc7 d14
+      obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_jalr' (env := env) hPc7 d14
       refine ⟨s8, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
         (.step h7 (.step h8 (.refl (cfg := bao1xCfg) s8)))))))), ?_, ?_⟩
       · rw [hPc8, hR7]; simp_abi_regs; decide
@@ -842,13 +692,13 @@ theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
       exact ⟨s3, .step h1 (.step h2 (.step h3 (.refl (cfg := bao1xCfg) s3))),
         by rw [hPc3]; decide, by rw [hR3, hS1]⟩
   · intro st hPc
-    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi (env := env) hPc e1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 e2
+    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi' (env := env) hPc e1
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 e2
     obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_lui (env := env) hPc2 e3
-    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi (env := env) hPc3 e4
+    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi' (env := env) hPc3 e4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_lui (env := env) hPc4 e5
     obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_auipc (env := env) hPc5 e6
-    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr (env := env) hPc6 e7
+    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr' (env := env) hPc6 e7
     refine ⟨s7, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6 (.step h7
       (.refl (cfg := bao1xCfg) s7))))))), ?_, ?_, ?_, ?_⟩
     · rw [hPc7, hR6]; simp_abi_regs; decide
@@ -860,11 +710,11 @@ theorem bao1xBoot0_compare_refkeys_gates (env : MmioEnv 32) :
   · intro st hPc hS1 hNe
     obtain ⟨s1, h1, hPc1, _, _, _⟩ :=
       step_beq_notTaken (env := env) (by rw [hS1]; exact hNe) hPc e8
-    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi (env := env) hPc1 e9
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 e10
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 e11
+    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi' (env := env) hPc1 e9
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 e10
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 e11
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 e12
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 e13
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 e13
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide
@@ -877,7 +727,7 @@ Directly on `bao1x-boot0.img` under `Boot0Steps`:
 - IFR vs `BOOT1` all-match check (`0x6000_504a`, `s2 ≠ HARDENED_TRUE`) unconditionally calls
   `PC_ERASE_SECRETS` (`0x6000_978e`),
 - Receipt mismatch (`0x6000_528e`) unconditionally calls `PC_ERASE_COLLATERAL` (`0x6000_bee4`)! -/
-theorem bao1xBoot0_mutual_distrust_gates (env : MmioEnv 32) :
+private theorem bao1xBoot0_mutual_distrust_gates (env : MmioEnv 32) :
     (∀ st, st.mach.pc = pc64 0x6000_4c44#32 → st.mach.data.regs.get .s0 ≠ 0#32 →
       ∃ st', Boot0Steps env 6 st st' ∧
         st'.mach.pc = pc64 PC_ERASE_COLLATERAL ∧
@@ -934,34 +784,34 @@ theorem bao1xBoot0_mutual_distrust_gates (env : MmioEnv 32) :
   · intro st hPc hNe
     obtain ⟨s1, h1, hPc1, _, _, _⟩ :=
       step_beq_notTaken (env := env) (by simpa [RegFile.get_x0] using hNe) hPc a1
-    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi (env := env) hPc1 a2
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 a3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 a4
+    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi' (env := env) hPc1 a2
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 a3
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 a4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 a5
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 a6
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 a6
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide
     · rw [hR6]; simp_abi_regs; decide
   · intro st hPc hNe
     obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_lui (env := env) hPc b1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 b2
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 b2
     obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_beq_notTaken (env := env)
       (by rw [hR2, hR1]; simp_abi_regs; exact hHT.symm ▸ hNe) hPc2 b3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 b4
-    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi (env := env) hPc4 b5
-    obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_addi (env := env) hPc5 b6
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 b4
+    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi' (env := env) hPc4 b5
+    obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_addi' (env := env) hPc5 b6
     obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_auipc (env := env) hPc6 b7
-    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_jalr (env := env) hPc7 b8
+    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_jalr' (env := env) hPc7 b8
     refine ⟨s8, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.step h7 (.step h8 (.refl (cfg := bao1xCfg) s8)))))))), ?_, ?_⟩
     · rw [hPc8, hR7]; simp_abi_regs; decide
     · rw [hR8]; simp_abi_regs; decide
   · intro st hPc
-    obtain ⟨s1, h1, hPc1, _, _, _⟩ := step_addi (env := env) hPc c1
-    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi (env := env) hPc1 c2
+    obtain ⟨s1, h1, hPc1, _, _, _⟩ := step_addi' (env := env) hPc c1
+    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi' (env := env) hPc1 c2
     obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_auipc (env := env) hPc2 c3
-    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_jalr (env := env) hPc3 c4
+    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_jalr' (env := env) hPc3 c4
     refine ⟨s4, .step h1 (.step h2 (.step h3 (.step h4 (.refl (cfg := bao1xCfg) s4)))), ?_, ?_⟩
     · rw [hPc4, hR3]; simp_abi_regs; decide
     · rw [hR4]; simp_abi_regs; decide
@@ -975,7 +825,7 @@ Directly on `bao1x-boot0.img` under `Boot0Steps`:
 - `0x6000_55da..0x6000_55ee`: requires `s0 = s1` (`PARANOID_MODE = PARANOID_MODE_DUPE`) AND
   `500(sp) ^^^ 504(sp) = 0xffff_ffff#32` (`key = ~~~key_inv`), otherwise jumps directly to
   inlined `die()` at `0x6000_5966`! -/
-theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
+private theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
     (∀ st, st.mach.pc = pc64 0x6000_5564#32 →
       ∃ st', Boot0Steps env 6 st st' ∧
         st'.mach.pc = pc64 PC_VALIDATE_IMAGE ∧
@@ -1032,11 +882,11 @@ theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
   refine ⟨?_, ?_, ?_⟩
   · intro st hPc
     obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_lui (env := env) hPc a1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 a2
-    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi (env := env) hPc2 a3
-    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi (env := env) hPc3 a4
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 a2
+    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi' (env := env) hPc2 a3
+    obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_addi' (env := env) hPc3 a4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 a5
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 a6
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 a6
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide
@@ -1063,8 +913,8 @@ theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
         (by rw [hR2, hR1]; simp_abi_regs; simp only [hSp]
             exact isAligned_add_const hAl (by decide))
         (by rw [hD2, hD1, hR2, hR1]; simp_abi_regs; simp only [hSp]; exact hKi) hPc2 g3
-      obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_xor (env := env) hPc3 g4
-      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_addi (env := env) hPc4 g5
+      obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_xor' (env := env) hPc3 g4
+      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_addi' (env := env) hPc4 g5
       obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_bne_taken (env := env)
         (by rw [hR5, hR4, hR3, hR2]
             simp_abi_regs; simp only [BitVec.zero_add]; exact hXorNe)
@@ -1080,8 +930,8 @@ theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
         (by rw [hR2, hR1]; simp_abi_regs; simp only [hSp]
             exact isAligned_add_const hAl (by decide))
         (by rw [hD2, hD1, hR2, hR1]; simp_abi_regs; simp only [hSp]; exact hKi) hPc2 g3
-      obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_xor (env := env) hPc3 g4
-      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_addi (env := env) hPc4 g5
+      obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_xor' (env := env) hPc3 g4
+      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_addi' (env := env) hPc4 g5
       obtain ⟨s6, h6, hPc6, _, _, _⟩ := step_bne_notTaken (env := env)
         (by rw [hR5, hR4, hR3, hR2]
             simp_abi_regs; simp only [BitVec.zero_add]; exact hXorEq) hPc5 g6
@@ -1092,7 +942,7 @@ theorem bao1xBoot0_selfCheck_gates (env : MmioEnv 32) :
 Directly on `bao1x-boot0.img` under `Boot0Steps`:
 if either read of `owcAddr OWC_DEVELOPER_MODE` (`a0` at `0x6000_5828`, `s1` at `0x6000_58d4`) is
 nonzero, execution unconditionally calls `PC_ERASE_SECRETS` (`0x6000_978e`)! -/
-theorem bao1xBoot0_devMode_gates (env : MmioEnv 32) :
+private theorem bao1xBoot0_devMode_gates (env : MmioEnv 32) :
     (∀ st, st.mach.pc = pc64 0x6000_5828#32 → st.mach.data.regs.get .a0 ≠ 0#32 →
       ∃ st', Boot0Steps env 5 st st' ∧
         st'.mach.pc = pc64 PC_ERASE_SECRETS ∧
@@ -1127,10 +977,10 @@ theorem bao1xBoot0_devMode_gates (env : MmioEnv 32) :
   · intro st hPc hNe
     obtain ⟨s1, h1, hPc1, _, _, _⟩ :=
       step_beq_notTaken (env := env) (by simpa [RegFile.get_x0] using hNe) hPc a1
-    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi (env := env) hPc1 a2
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 a3
+    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi' (env := env) hPc1 a2
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 a3
     obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_auipc (env := env) hPc3 a4
-    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr (env := env) hPc4 a5
+    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr' (env := env) hPc4 a5
     refine ⟨s5, .step h1 (.step h2 (.step h3 (.step h4 (.step h5
       (.refl (cfg := bao1xCfg) s5))))), ?_, ?_⟩
     · rw [hPc5, hR4]; simp_abi_regs; decide
@@ -1138,10 +988,10 @@ theorem bao1xBoot0_devMode_gates (env : MmioEnv 32) :
   · intro st hPc hNe
     obtain ⟨s1, h1, hPc1, _, _, _⟩ :=
       step_beq_notTaken (env := env) (by simpa [RegFile.get_x0] using hNe) hPc b1
-    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi (env := env) hPc1 b2
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 b3
+    obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_addi' (env := env) hPc1 b2
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 b3
     obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_auipc (env := env) hPc3 b4
-    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr (env := env) hPc4 b5
+    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr' (env := env) hPc4 b5
     refine ⟨s5, .step h1 (.step h2 (.step h3 (.step h4 (.step h5
       (.refl (cfg := bao1xCfg) s5))))), ?_, ?_⟩
     · rw [hPc5, hR4]; simp_abi_regs; decide
@@ -1156,7 +1006,7 @@ reads `owcAddr OWC_ALT_BOOT_CODING` (`-1472(s7)` with `s7 = ONEWAY2_START`), ind
   `ADDR_CFG_BOOT1` (`BOOT1_START`) first (followed by `ADDR_CFG_ALTBOOT1` = `LOADER_START`),
 - When `altBoot &&& 1#32 = 1#32` (odd): falls through `0x6000_5946` and calls `memcpy` copying
   `ADDR_CFG_ALTBOOT1` (`LOADER_START`) first (followed by `ADDR_CFG_BOOT1` = `BOOT1_START`)! -/
-theorem bao1xBoot0_altBoot_selection_exact (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_altBoot_selection_exact (env : MmioEnv 32) (st : MmioState 32)
     (altBoot : BitVec 32)
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 0x6000_592a#32)
@@ -1224,11 +1074,11 @@ theorem bao1xBoot0_altBoot_selection_exact (env : MmioEnv 32) (st : MmioState 32
       owcAddr OWC_ALT_BOOT_CODING := by decide
   obtain ⟨s1, h1, hPc1, hR1, hD1, _⟩ := step_lw_dmem (env := env)
     (by rw [hS7, hOwcAddr]; decide) (by rw [hS7, hOwcAddr]; exact hOwc) hPc d1
-  obtain ⟨s2, h2, hPc2, hR2, hD2, _⟩ := step_andi (env := env) hPc1 d2
-  obtain ⟨s3, h3, hPc3, hR3, hD3, _⟩ := step_slli (env := env) (by decide) hPc2 d3
+  obtain ⟨s2, h2, hPc2, hR2, hD2, _⟩ := step_andi' (env := env) hPc1 d2
+  obtain ⟨s3, h3, hPc3, hR3, hD3, _⟩ := step_slli' (env := env) (by decide) hPc2 d3
   obtain ⟨s4, h4, hPc4, hR4, hD4, _⟩ := step_lui (env := env) hPc3 d4
-  obtain ⟨s5, h5, hPc5, hR5, hD5, _⟩ := step_addi (env := env) hPc4 d5
-  obtain ⟨s6, h6, hPc6, hR6, hD6, _⟩ := step_add (env := env) hPc5 d6
+  obtain ⟨s5, h5, hPc5, hR5, hD5, _⟩ := step_addi' (env := env) hPc4 d5
+  obtain ⟨s6, h6, hPc6, hR6, hD6, _⟩ := step_add' (env := env) hPc5 d6
   have hD6eq : s6.mach.data.dmem = st.mach.data.dmem := by rw [hD6, hD5, hD4, hD3, hD2, hD1]
   have hA0_6 : s6.mach.data.regs.get .a0 = ((altBoot &&& 1#32) <<< 2) + ADDR_ALTBOOT_TBL := by
     rw [hR6, hR5, hR4, hR3, hR2, hR1]
@@ -1244,15 +1094,15 @@ theorem bao1xBoot0_altBoot_selection_exact (env : MmioEnv 32) (st : MmioState 32
       rw [hA0_6, hEven]; decide
     obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_lw_dmem (env := env)
       (by rw [hAddr]; decide) (by rw [hD6eq, hAddr]; exact hTbl0) hPc6 d7
-    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_addi (env := env) hPc7 d8
+    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_addi' (env := env) hPc7 d8
     obtain ⟨s9, h9, hPc9, _, _, _⟩ := step_beq_taken (env := env)
       (by rw [hR8, hR7]; simp_abi_regs) (by decide) hPc8 d9
     obtain ⟨t1, ht1, hPct1, hRt1, _, _⟩ := step_lui (env := env) (by rw [hPc9]; decide) e1
-    obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi (env := env) hPct1 e2
-    obtain ⟨t3, ht3, hPct3, hRt3, _, _⟩ := step_addi (env := env) hPct2 e3
-    obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_addi (env := env) hPct3 e4
+    obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi' (env := env) hPct1 e2
+    obtain ⟨t3, ht3, hPct3, hRt3, _, _⟩ := step_addi' (env := env) hPct2 e3
+    obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_addi' (env := env) hPct3 e4
     obtain ⟨t5, ht5, hPct5, hRt5, _, _⟩ := step_auipc (env := env) hPct4 e5
-    obtain ⟨t6, ht6, hPct6, hRt6, _, _⟩ := step_jalr (env := env) hPct5 e6
+    obtain ⟨t6, ht6, hPct6, hRt6, _, _⟩ := step_jalr' (env := env) hPct5 e6
     refine ⟨t6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6 (.step h7 (.step h8
       (.step h9 (.step ht1 (.step ht2 (.step ht3 (.step ht4 (.step ht5 (.step ht6
         (.refl (cfg := bao1xCfg) t6))))))))))))))), ?_, ?_, ?_, ?_⟩
@@ -1268,15 +1118,15 @@ theorem bao1xBoot0_altBoot_selection_exact (env : MmioEnv 32) (st : MmioState 32
       rw [hA0_6, hOdd]; decide
     obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_lw_dmem (env := env)
       (by rw [hAddr]; decide) (by rw [hD6eq, hAddr]; exact hTbl1) hPc6 d7
-    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_addi (env := env) hPc7 d8
+    obtain ⟨s8, h8, hPc8, hR8, _, _⟩ := step_addi' (env := env) hPc7 d8
     obtain ⟨s9, h9, hPc9, _, _, _⟩ := step_beq_notTaken (env := env)
       (by rw [hR8, hR7]; simp_abi_regs; decide) hPc8 d9
     obtain ⟨t1, ht1, hPct1, hRt1, _, _⟩ := step_lui (env := env) hPc9 o1
-    obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi (env := env) hPct1 o2
-    obtain ⟨t3, ht3, hPct3, hRt3, _, _⟩ := step_addi (env := env) hPct2 o3
-    obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_addi (env := env) hPct3 o4
+    obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi' (env := env) hPct1 o2
+    obtain ⟨t3, ht3, hPct3, hRt3, _, _⟩ := step_addi' (env := env) hPct2 o3
+    obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_addi' (env := env) hPct3 o4
     obtain ⟨t5, ht5, hPct5, hRt5, _, _⟩ := step_auipc (env := env) hPct4 o5
-    obtain ⟨t6, ht6, hPct6, hRt6, _, _⟩ := step_jalr (env := env) hPct5 o6
+    obtain ⟨t6, ht6, hPct6, hRt6, _, _⟩ := step_jalr' (env := env) hPct5 o6
     refine ⟨t6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6 (.step h7 (.step h8
       (.step h9 (.step ht1 (.step ht2 (.step ht3 (.step ht4 (.step ht5 (.step ht6
         (.refl (cfg := bao1xCfg) t6))))))))))))))), ?_, ?_, ?_, ?_⟩
@@ -1298,7 +1148,7 @@ Directly on `bao1x-boot0.img` under `Boot0Steps`:
   passed), jumps unconditionally via `0x6000_5d48` to inlined `die_no_std` at `0x6000_5d6a`
   (halting at `PC_BOOTLOOP_DIE_HALT = 0x6000_5e60` → `TrappedInBoot0`); if `696(sp) ≠ 700(sp)`,
   loops back to slot 2 at `0x6000_5b18`! -/
-theorem bao1xBoot0_bootLoop_gates (env : MmioEnv 32) :
+private theorem bao1xBoot0_bootLoop_gates (env : MmioEnv 32) :
     (∀ st, st.mach.pc = pc64 0x6000_5c1a#32 →
       ∃ st', Boot0Steps env 5 st st' ∧
         st'.mach.pc = pc64 PC_VALIDATE_IMAGE ∧
@@ -1345,11 +1195,11 @@ theorem bao1xBoot0_bootLoop_gates (env : MmioEnv 32) :
   rcases hd with ⟨a1, a2, a3, a4, a5, b1, b2, c1, c2, c3, c4⟩
   refine ⟨?_, ?_, ?_⟩
   · intro st hPc
-    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi (env := env) hPc a1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 a2
-    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi (env := env) hPc2 a3
+    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi' (env := env) hPc a1
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 a2
+    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi' (env := env) hPc2 a3
     obtain ⟨s4, h4, hPc4, hR4, _, _⟩ := step_auipc (env := env) hPc3 a4
-    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr (env := env) hPc4 a5
+    obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jalr' (env := env) hPc4 a5
     refine ⟨s5, .step h1 (.step h2 (.step h3 (.step h4 (.step h5
       (.refl (cfg := bao1xCfg) s5))))), ?_, ?_, ?_, ?_⟩
     · rw [hPc5, hR4]; simp_abi_regs; decide
@@ -1386,7 +1236,7 @@ theorem bao1xBoot0_bootLoop_gates (env : MmioEnv 32) :
     · intro hEq
       obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_bne_notTaken (env := env)
         (by rw [hR2, hR1]; simp_abi_regs; exact hEq.symm) hPc2 c3
-      obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_jal (env := env) (by decide) hPc3 c4
+      obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_jal' (env := env) (by decide) hPc3 c4
       exact ⟨s4, .step h1 (.step h2 (.step h3 (.step h4 (.refl (cfg := bao1xCfg) s4)))),
         by rw [hPc4]; decide⟩
     · intro hNe
@@ -1401,7 +1251,7 @@ loads `a0 = 1324(sp)` (`key`), `s1 = 1328(sp)` (`key_inv`), computes `a1 = s1 ^^
 - iff `key ^^^ key_inv = 0xffff_ffff#32` (`key = ~~~key_inv`), branches to `0x6000_6368`
   (preserving `a0 = key`, `s1 = key_inv`, `sp = spVal`, `dmem`, `mmioLog`),
 - otherwise falls through to `0x6000_5e96` (inlined `die()`, halting at `PC_ANTIGLITCH_DIE_HLT`)! -/
-theorem bao1xBoot0_antiGlitch_gate (env : MmioEnv 32) (st : MmioState 32)
+private theorem bao1xBoot0_antiGlitch_gate (env : MmioEnv 32) (st : MmioState 32)
     (spVal key kInv : BitVec 32)
     (hPc : st.mach.pc = pc64 0x6000_5e84#32)
     (hSp : st.mach.data.regs.get .sp = spVal)
@@ -1439,8 +1289,8 @@ theorem bao1xBoot0_antiGlitch_gate (env : MmioEnv 32) (st : MmioState 32)
         exact isAligned_add_const hAl (by decide))
     (by rw [hD1, hR1]; simp_abi_regs; simp only [hSp]
         exact hKInv) hPc1 d2
-  obtain ⟨s3, h3, hPc3, hR3, hD3, hL3⟩ := step_xor (env := env) hPc2 d3
-  obtain ⟨s4, h4, hPc4, hR4, hD4, hL4⟩ := step_addi (env := env) hPc3 d4
+  obtain ⟨s3, h3, hPc3, hR3, hD3, hL3⟩ := step_xor' (env := env) hPc2 d3
+  obtain ⟨s4, h4, hPc4, hR4, hD4, hL4⟩ := step_addi' (env := env) hPc3 d4
   have hComm : kInv ^^^ key = key ^^^ kInv := BitVec.xor_comm kInv key
   have hA1 : s4.mach.data.regs.get .a1 = key ^^^ kInv := by
     rw [hR4, hR3, hR2, hR1]
@@ -1604,7 +1454,7 @@ theorem bao1xBoot0_devKey_forces_erase_secrets (env : MmioEnv 32) :
           exact isAligned_add_const hAl (by decide))
       (by rw [hD1, hR1]; simp_abi_regs; simp only [hSp]
           exact hTgt) hPc1 a2
-    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi (env := env) hPc2 a3
+    obtain ⟨s3, h3, hPc3, hR3, _, _⟩ := step_addi' (env := env) hPc2 a3
     have hA0_3 : s3.mach.data.regs.get .a0 = st.mach.data.regs.get .a0 := by
       rw [hR3, hR2, hR1]; simp_abi_regs
     have hA1_3 : s3.mach.data.regs.get .a1 = BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val := by
@@ -1613,10 +1463,10 @@ theorem bao1xBoot0_devKey_forces_erase_secrets (env : MmioEnv 32) :
     · intro hDev
       obtain ⟨s4, h4, hPc4, hR4, _, _⟩ :=
         step_beq_taken (env := env) (by rw [hA0_3, hA1_3]; exact hDev) (by decide) hPc3 a4
-      obtain ⟨t1, ht1, hPct1, hRt1, _, _⟩ := step_addi (env := env) (by rw [hPc4]; decide) e1
-      obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi (env := env) hPct1 e2
+      obtain ⟨t1, ht1, hPct1, hRt1, _, _⟩ := step_addi' (env := env) (by rw [hPc4]; decide) e1
+      obtain ⟨t2, ht2, hPct2, hRt2, _, _⟩ := step_addi' (env := env) hPct1 e2
       obtain ⟨t3, ht3, hPct3, hRt3, _, _⟩ := step_auipc (env := env) hPct2 e3
-      obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_jalr (env := env) hPct3 e4
+      obtain ⟨t4, ht4, hPct4, hRt4, _, _⟩ := step_jalr' (env := env) hPct3 e4
       refine ⟨t4, .step h1 (.step h2 (.step h3 (.step h4 (.step ht1 (.step ht2
         (.step ht3 (.step ht4 (.refl (cfg := bao1xCfg) t4)))))))), ?_, ?_, ?_, ?_⟩
       · rw [hPct4, hRt3]; simp_abi_regs; decide
@@ -1628,7 +1478,7 @@ theorem bao1xBoot0_devKey_forces_erase_secrets (env : MmioEnv 32) :
     · intro hNe
       obtain ⟨s4, h4, hPc4, hR4, _, _⟩ :=
         step_beq_notTaken (env := env) (by rw [hA0_3, hA1_3]; exact hNe) hPc3 a4
-      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jal (env := env) (by decide) hPc4 a5
+      obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_jal' (env := env) (by decide) hPc4 a5
       refine ⟨s5, .step h1 (.step h2 (.step h3 (.step h4 (.step h5
         (.refl (cfg := bao1xCfg) s5))))), by rw [hPc5]; decide, ?_, ?_, ?_⟩
       · rw [hR5, hR4, hR3, hR2]
@@ -1639,52 +1489,52 @@ theorem bao1xBoot0_devKey_forces_erase_secrets (env : MmioEnv 32) :
         simp_abi_regs
   · intro st hPc hTag
     obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_lui (env := env) hPc b1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 b2
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 b2
     obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_bne_notTaken (env := env)
       (by rw [hR2, hR1]; simp_abi_regs; exact hTag.trans hDevTag.symm) hPc2 b3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 b4
-    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi (env := env) hPc4 b5
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 b4
+    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi' (env := env) hPc4 b5
     obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_auipc (env := env) hPc5 b6
-    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr (env := env) hPc6 b7
+    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr' (env := env) hPc6 b7
     refine ⟨s7, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6 (.step h7
       (.refl (cfg := bao1xCfg) s7))))))), ?_, ?_⟩
     · rw [hPc7, hR6]; simp_abi_regs; decide
     · rw [hR7]; simp_abi_regs; decide
   · intro st hPc hInv
-    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi (env := env) hPc c1
+    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi' (env := env) hPc c1
     obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_bne_notTaken (env := env)
       (by rw [hR1]; simp_abi_regs; simp only [BitVec.zero_add]; exact hInv.trans hDevInv.symm)
       hPc1 c2
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 c3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 c4
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 c3
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 c4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 c5
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 c6
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 c6
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide
     · rw [hR6]; simp_abi_regs; decide
   · intro st hPc hTag
     obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_lui (env := env) hPc p1
-    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi (env := env) hPc1 p2
+    obtain ⟨s2, h2, hPc2, hR2, _, _⟩ := step_addi' (env := env) hPc1 p2
     obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_bne_notTaken (env := env)
       (by rw [hR2, hR1]; simp_abi_regs; exact hTag.trans hDevTag.symm) hPc2 p3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 p4
-    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi (env := env) hPc4 p5
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 p4
+    obtain ⟨s5, h5, hPc5, _, _, _⟩ := step_addi' (env := env) hPc4 p5
     obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_auipc (env := env) hPc5 p6
-    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr (env := env) hPc6 p7
+    obtain ⟨s7, h7, hPc7, hR7, _, _⟩ := step_jalr' (env := env) hPc6 p7
     refine ⟨s7, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6 (.step h7
       (.refl (cfg := bao1xCfg) s7))))))), ?_, ?_⟩
     · rw [hPc7, hR6]; simp_abi_regs; decide
     · rw [hR7]; simp_abi_regs; decide
   · intro st hPc hInv
-    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi (env := env) hPc q1
+    obtain ⟨s1, h1, hPc1, hR1, _, _⟩ := step_addi' (env := env) hPc q1
     obtain ⟨s2, h2, hPc2, _, _, _⟩ := step_bne_notTaken (env := env)
       (by rw [hR1]; simp_abi_regs; simp only [BitVec.zero_add]; exact hInv.trans hDevInv.symm)
       hPc1 q2
-    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi (env := env) hPc2 q3
-    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi (env := env) hPc3 q4
+    obtain ⟨s3, h3, hPc3, _, _, _⟩ := step_addi' (env := env) hPc2 q3
+    obtain ⟨s4, h4, hPc4, _, _, _⟩ := step_addi' (env := env) hPc3 q4
     obtain ⟨s5, h5, hPc5, hR5, _, _⟩ := step_auipc (env := env) hPc4 q5
-    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr (env := env) hPc5 q6
+    obtain ⟨s6, h6, hPc6, hR6, _, _⟩ := step_jalr' (env := env) hPc5 q6
     refine ⟨s6, .step h1 (.step h2 (.step h3 (.step h4 (.step h5 (.step h6
       (.refl (cfg := bao1xCfg) s6)))))), ?_, ?_⟩
     · rw [hPc6, hR5]; simp_abi_regs; decide

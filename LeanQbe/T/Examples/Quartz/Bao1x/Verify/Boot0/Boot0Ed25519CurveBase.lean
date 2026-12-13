@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SqProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 3A: Curve25519 Group Operations & Semantic `is_small_order`
@@ -102,7 +104,7 @@ theorem word30_eq_projPointRegion (p : BitVec 32) (w : Nat → BitVec 32) :
   have h1 : BitVec.ofNat 32 (4 * 10) = 40#32 := rfl
   have h2 : p + 40#32 + 40#32 = p + 80#32 := by rw [BitVec.add_assoc]; rfl
   rw [h1, h2, show (fun i => w (10 + (10 + i))) = fun i => w (20 + i) from
-      funext fun i => by congr 1; omega]; ac_rfl
+      funext fun i => by congr 1; omega]; sep_perm
 
 theorem word40_eq_extPointRegion (p : BitVec 32) (w : Nat → BitVec 32) :
     (CryptoRegionV2.word p 40 w).asSep =
@@ -118,7 +120,7 @@ theorem word40_eq_extPointRegion (p : BitVec 32) (w : Nat → BitVec 32) :
   rw [h1, h2, h3, show (fun i => w (10 + (10 + i))) = fun i => w (20 + i) from
       funext fun i => by congr 1; omega,
       show (fun i => w (10 + (10 + (10 + i)))) = fun i => w (30 + i) from
-      funext fun i => by congr 1; omega]; ac_rfl
+      funext fun i => by congr 1; omega]; sep_perm
 
 private theorem p25519_pos : 0 < p25519 := by decide
 private theorem pm1_sq_mod : ((p25519 - 1) * (p25519 - 1)) % p25519 = 1 := by decide
@@ -157,7 +159,7 @@ theorem feMul_mod_congr {a a' b b' : Nat}
 theorem feSqr_mod_congr {a a' : Nat} (ha : a % p25519 = a' % p25519) :
     feSqr a = feSqr a' := feMul_mod_congr ha ha
 
-private theorem feNeg_eq_mul_pm1 (x : Nat) : feNeg x = feMul (p25519 - 1) x := by
+public theorem feNeg_eq_mul_pm1 (x : Nat) : feNeg x = feMul (p25519 - 1) x := by
   unfold feNeg feSub feMul
   have hp := p25519_pos; have hxm := Nat.mod_lt x hp
   rw [Nat.zero_add, ← mod_mul_r (p25519 - 1) x p25519]
@@ -720,12 +722,6 @@ theorem byte16_to_word4 (b : BitVec 32) (bs : Nat → UInt8) :
   rw [hR4, hR16]; simp only [List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
     h4, List.cons_append, List.nil_append]
 
-private theorem emptyMemV2_matches (dmem : Mem 32) :
-    (CryptoMemV2.mk .empty .empty .empty .empty .empty .empty).Matches (Eq dmem) dmem := by
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep; dsimp only
-  simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
-
 @[expose] def CurveAt (env : MmioEnv 32) (st0 s : MmioState 32) (pc sp : BitVec 32)
     (cal : CurveCal12) (M : Mem 32 → Prop) : Prop :=
   (∃ k, Boot0Steps env k st0 s) ∧ s.mmioLog = st0.mmioLog ∧
@@ -808,21 +804,6 @@ theorem aluStep_curveAt {α : Type} {env : MmioEnv 32} {st0 s : MmioState 32}
 
 /-! ### Fast One-Step `CryptoSymOpV2` Lemmas & Generic `add10` / `shl1_64` Loops -/
 
-private theorem regsV2_withSet_eq {α : Type} (cr : CryptoRegsV2) (rg : Reg) (v : RVal)
-    (k : CryptoRegsV2 → α) : cr.withSet rg v k = k (cr.set rg v) := by
-  have hQ : ∀ {β : Type} (q : RQuad) (j : Nat) (v : RVal) (f : RQuad → β),
-      q.withSet j v f = f (q.set j v) := fun q j v f => by
-    cases q; match j with | 0 | 1 | 2 | _ + 3 => rfl
-  have hB : ∀ {β : Type} (b : RBank16) (j : Nat) (v : RVal) (f : RBank16 → β),
-      b.withSet j v f = f (b.set j v) := fun b j v f => by
-    cases b; dsimp only [RBank16.withSet, RBank16.set]
-    split; · rw [hQ, hQ]; rfl
-    · split; · rw [hQ, hQ]; rfl
-      · split <;> (rw [hQ, hQ]; rfl)
-  cases cr; dsimp only [CryptoRegsV2.withSet, CryptoRegsV2.set]
-  split; · rfl
-  · split <;> (rw [hB, hB]; rfl)
-
 private theorem memV2_withSet_eq {α : Type} (mm : CryptoMemV2) (tg : Nat) (rg : CryptoRegionV2)
     (k : CryptoMemV2 → α) : mm.withSet tg rg k = k (mm.set tg rg) := by
   cases mm; match tg with | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
@@ -840,7 +821,7 @@ private theorem opV2_lw_word {pc : BitVec 32} {sz : Nat} {rd br : Reg} {imm : In
   have hc : (((off + imm.toBitVec.setWidth 32).toNat % 4 == 0) &&
       Nat.ble ((off + imm.toBitVec.setWidth 32).toNat + 4) (4 * n)) = true := by
     rw [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq]; exact ⟨hAl, hLe⟩
-  rw [hc]; simp only [↓reduceIte, regsV2_withSet_eq]
+  rw [hc]; simp only [↓reduceIte, CryptoRegsV2.withSet_eq]
 
 private theorem opV2_sw_word {pc : BitVec 32} {sz : Nat} {rs br : Reg} {imm : Int64}
     {r : CryptoRegsV2} {m : CryptoMemV2} {tg : Nat} {b off v : BitVec 32} {n : Nat}
@@ -863,35 +844,36 @@ private theorem opV2_add_val {pc : BitVec 32} {sz : Nat} {rd r1 r2 : Reg} {r : C
     {m : CryptoMemV2} {v1 v2 : BitVec 32} (h1 : r.get r1 = .val v1) (h2 : r.get r2 = .val v2) :
     cryptoSymOpV2 sz (.ADD rd r1 r2) ⟨pc, r, m⟩ =
       some ⟨pc + BitVec.ofNat 32 sz, r.set rd (.val (v1 + v2)), m⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [h1, h2]; dsimp only; rw [regsV2_withSet_eq]
+  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [h1, h2]; dsimp only
+  rw [CryptoRegsV2.withSet_eq]
 
 private theorem opV2_addi_ptr {pc : BitVec 32} {sz : Nat} {rd r1 : Reg} {imm : Int64}
     {r : CryptoRegsV2} {m : CryptoMemV2} {tg : Nat} {b off : BitVec 32}
     (h1 : r.get r1 = .ptr tg b off) :
     cryptoSymOpV2 sz (.ADDI rd r1 (.int64 imm)) ⟨pc, r, m⟩ =
       some ⟨pc + BitVec.ofNat 32 sz, r.set rd (.ptr tg b (off + imm.toBitVec.setWidth 32)), m⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [h1]; dsimp only; rw [regsV2_withSet_eq]
+  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [h1]; dsimp only; rw [CryptoRegsV2.withSet_eq]
 
 private theorem opV2_slli_val {pc : BitVec 32} {sz sh : Nat} {rd r1 : Reg} {r : CryptoRegsV2}
     {m : CryptoMemV2} {v1 : BitVec 32} (hSh : sh < 32) (h1 : r.get r1 = .val v1) :
     cryptoSymOpV2 sz (.SLLI rd r1 sh) ⟨pc, r, m⟩ =
       some ⟨pc + BitVec.ofNat 32 sz, r.set rd (.val (v1 <<< sh)), m⟩ := by
   unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only
-  rw [Nat.blt_eq.mpr hSh, h1]; simp only [↓reduceIte, withVal1, regsV2_withSet_eq]
+  rw [Nat.blt_eq.mpr hSh, h1]; simp only [↓reduceIte, withVal1, CryptoRegsV2.withSet_eq]
 
 private theorem opV2_srli_val {pc : BitVec 32} {sz sh : Nat} {rd r1 : Reg} {r : CryptoRegsV2}
     {m : CryptoMemV2} {v1 : BitVec 32} (hSh : sh < 32) (h1 : r.get r1 = .val v1) :
     cryptoSymOpV2 sz (.SRLI rd r1 sh) ⟨pc, r, m⟩ =
       some ⟨pc + BitVec.ofNat 32 sz, r.set rd (.val (v1.ushiftRight sh)), m⟩ := by
   unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only
-  rw [Nat.blt_eq.mpr hSh, h1]; simp only [↓reduceIte, withVal1, regsV2_withSet_eq]
+  rw [Nat.blt_eq.mpr hSh, h1]; simp only [↓reduceIte, withVal1, CryptoRegsV2.withSet_eq]
 
 private theorem opV2_or_val {pc : BitVec 32} {sz : Nat} {rd r1 r2 : Reg} {r : CryptoRegsV2}
     {m : CryptoMemV2} {v1 v2 : BitVec 32} (h1 : r.get r1 = .val v1) (h2 : r.get r2 = .val v2) :
     cryptoSymOpV2 sz (.OR rd r1 r2) ⟨pc, r, m⟩ =
       some ⟨pc + BitVec.ofNat 32 sz, r.set rd (.val (v1 ||| v2)), m⟩ := by
   unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [h1, h2]
-  dsimp only [withVal2]; rw [regsV2_withSet_eq]
+  dsimp only [withVal2]; rw [CryptoRegsV2.withSet_eq]
 
 private theorem trV2_cons {pc : BitVec 32} {sz : Nat} {op : Operation}
     {rest : List (BitVec 32 × Nat × Operation)} {rg : CryptoRegsV2} {mm : CryptoMemV2}

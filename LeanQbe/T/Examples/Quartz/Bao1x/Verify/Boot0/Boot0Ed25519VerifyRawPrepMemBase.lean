@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1MemP
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMath
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Bao1x Boot0 `verify_raw` Memory, Layout, & M0 MMIO Primitives
@@ -52,27 +54,11 @@ theorem inSramSpan_sub_vr {p : BitVec 32} {n off len : Nat} (h : InSramSpan p n)
         Nat.mod_eq_of_lt (by omega)]
   exact ⟨by rw [hAdd]; have := h.1; omega, by rw [hAdd]; have := h.2; omega⟩
 
-theorem bv32_add_ofNat_toNat_vr {p : BitVec 32} {k : Nat} (h : p.toNat + k < 2 ^ 32) :
-    (p + BitVec.ofNat 32 k).toNat = p.toNat + k := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 32),
-      Nat.mod_eq_of_lt h]
-
-private theorem isAligned_w32_of_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
-    isAligned .W32 a = true := by
-  unfold isAligned; apply beq_iff_eq.mpr; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.extractLsb'_toNat]; simp [h]
+abbrev bv32_add_ofNat_toNat_vr {p : BitVec 32} {k : Nat} := @bv32_add_ofNat_toNat p k
 
 private theorem isAligned_w16_of_mod2 {a : BitVec 32} (h : a.toNat % 2 = 0) :
     isAligned .W16 a = true := by
   unfold isAligned; dsimp only; rw [BitVec.getLsbD, Nat.testBit_zero]; simp [h]
-
-private theorem aligned4_neg_and3 {b : BitVec 32} (h4 : b.toNat % 4 = 0) :
-    (0#32 - b) &&& 3#32 = 0#32 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_sub,
-      show (0#32 : BitVec 32).toNat = 0 from rfl, show (3#32 : BitVec 32).toNat = 3 from rfl,
-      show (3 : Nat) = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  have hb := b.isLt; omega
 
 theorem aligned4_or_lt4 {b c : BitVec 32}
     (h4 : b.toNat % 4 = 0) (hc : c.toNat < 4) : (b ||| c) = b + c := by
@@ -116,8 +102,8 @@ theorem byte4_split_2_2 (base : BitVec 32) (bs : Nat → UInt8) :
 
 /-- `rfl`-identical aliases to `CombohashDriver` specifications in `Boot0Ed25519CombohashBase`. -/
 abbrev vrBytesU32LEAt := CombohashDriver.bytesU32LEAt
-abbrev vrCombohashSha512ChunkWrites := CombohashDriver.combohashSha512ChunkWrites
-abbrev vrCombohashPrefixWritesAux := CombohashDriver.combohashPrefixWritesAux
+private abbrev vrCombohashSha512ChunkWrites := CombohashDriver.combohashSha512ChunkWrites
+private abbrev vrCombohashPrefixWritesAux := CombohashDriver.combohashPrefixWritesAux
 abbrev vrCombohashPrefixWrites := CombohashDriver.combohashPrefixWrites
 abbrev vrCombohashDoneLiveness := CombohashDriver.CombohashDoneLiveness
 
@@ -303,41 +289,6 @@ theorem symV2W_mk1_snap (env : MmioEnv 32)
 private theorem i64_zero_bv32 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
 
 private abbrev symV2_sb0_byte_vr := @symV2_sb0_byte
-
-theorem symV2_lbu0_byte_vr (sz : Nat) (rd breg : Reg) (cpc base : BitVec 32)
-    (tag nBytes : Nat) (bytes : Nat → UInt8) (off : BitVec 32) (regs : CryptoRegsV2)
-    (mem : CryptoMemV2) (hB : regs.get breg = .ptr tag base off)
-    (hG : mem.get tag = some (.byte base nBytes bytes)) (hBnd : off.toNat < nBytes) :
-    cryptoSymOpV2 sz (.LBU rd ⟨breg, .int64 0⟩) ⟨cpc, regs, mem⟩ =
-      some ⟨cpc + BitVec.ofNat 32 sz,
-        regs.set rd (.val ((bytes off.toNat).toBitVec.zeroExtend 32)), mem⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2 cryptoSymMemV2
-  simp only [hB, hG, i64_zero_bv32, BitVec.add_zero, Nat.blt_eq.mpr hBnd, ↓reduceIte,
-             CryptoRegsV2.withSet_eq]
-
-private theorem symV2_sw0_word_vr (sz : Nat) (rs2 breg : Reg) (cpc base v : BitVec 32)
-    (tag nWords : Nat) (words : Nat → BitVec 32) (off : BitVec 32) (regs : CryptoRegsV2)
-    (mem : CryptoMemV2) (hB : regs.get breg = .ptr tag base off) (hV : regs.get rs2 = .val v)
-    (hG : mem.get tag = some (.word base nWords words))
-    (hAl : off.toNat % 4 = 0) (hBnd : off.toNat + 4 ≤ 4 * nWords) :
-    cryptoSymOpV2 sz (.SW rs2 ⟨breg, .int64 0⟩) ⟨cpc, regs, mem⟩ =
-      some ⟨cpc + BitVec.ofNat 32 sz, regs,
-        mem.set tag (.word base nWords
-          (fun j => if j == off.toNat / 4 then v else words j))⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2 cryptoSymMemV2
-  simp only [hB, hV, hG, i64_zero_bv32, BitVec.add_zero, hAl, beq_self_eq_true, Bool.true_and,
-             Nat.ble_eq.mpr hBnd, ↓reduceIte, withVal1, CryptoMemV2.withSet_eq]
-
-private theorem symV2_lw0_word_vr (sz : Nat) (rd breg : Reg) (cpc base : BitVec 32)
-    (tag nWords : Nat) (words : Nat → BitVec 32) (off : BitVec 32) (regs : CryptoRegsV2)
-    (mem : CryptoMemV2) (hB : regs.get breg = .ptr tag base off)
-    (hG : mem.get tag = some (.word base nWords words))
-    (hAl : off.toNat % 4 = 0) (hBnd : off.toNat + 4 ≤ 4 * nWords) :
-    cryptoSymOpV2 sz (.LW rd ⟨breg, .int64 0⟩) ⟨cpc, regs, mem⟩ =
-      some ⟨cpc + BitVec.ofNat 32 sz, regs.set rd (.val (words (off.toNat / 4))), mem⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2 cryptoSymMemV2
-  simp only [hB, hG, i64_zero_bv32, BitVec.add_zero, hAl, beq_self_eq_true, Bool.true_and,
-             Nat.ble_eq.mpr hBnd, ↓reduceIte, CryptoRegsV2.withSet_eq]
 
 /-! ## 3. Single-Step M0 MMIO `.SW` & Layout-Preserving `.SH` (`0x6001_3f72`) -/
 
@@ -783,7 +734,7 @@ private theorem ms_word_loop (env : MmioEnv 32) {base : BitVec 32} {nW : Nat}
       · exact ⟨by simp, h4, rfl⟩
       · exact ⟨by simp, h5, trivial⟩
     have hOffNat : (BitVec.ofNat 32 (4 * i)).toNat = 4 * i := Nat.mod_eq_of_lt (by omega)
-    have hSw := symV2_sw0_word_vr 2 .a5 .a4 0x60013e3e#32 base 0#32 0 nW (curW i)
+    have hSw := symV2_sw0_word 2 .a5 .a4 0x60013e3e#32 base 0#32 0 nW (curW i)
       (BitVec.ofNat 32 (4 * i)) rs0 ms0 rfl rfl rfl (by omega) (by omega)
     have hRun1 : cryptoSymTraceV2W (fun t => t == 0) tr_ms_wsw ⟨0x60013e3e#32, rs0, ms0⟩ =
         some ⟨0x60013e40#32, rs0,
@@ -1032,7 +983,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
           wordRegionV2_leBytesToWord_eq_byte baseAl nW bRem,
           byteRegionV2_congr pTailAddr tail (fun i => bRem (4 * nW + i)) bTail0
             (fun i _ => by dsimp only [bRem, bTail0]; congr 1; omega)]
-      ac_rfl
+      sep_perm
     have hGlueMem : (CryptoRegionV2.byte dst head (fun _ => 0)).asSep ⋆
         (CryptoRegionV2.word baseAl nW (fun _ => 0#32)).asSep ⋆
         (CryptoRegionV2.byte pTailAddr tail (fun _ => 0)).asSep =
@@ -1044,7 +995,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
           wordRegionV2_eq_byteRegionV2 baseAl nW (fun _ => 0#32),
           byteRegionV2_congr baseAl (4 * nW) (wordBytes (fun _ => 0#32)) (fun _ => 0)
             (fun i _ => wordBytes_zero_eq i)]
-      dsimp only [pTailAddr]; ac_rfl
+      dsimp only [pTailAddr]; sep_perm
     let rf2 := s2.mach.data.regs
     obtain ⟨s3, hB3, hL3, hP3, hD3, hLy3, h0_3, h1_3, h2_3, _, h4_3, _, h6_3, _, _, hR_3,
       hSp_3, hC_3⟩ :=
@@ -1091,7 +1042,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
         have hZ0 : (CryptoRegionV2.byte dst head dstInit).asSep =
             (CryptoRegionV2.byte dst head (fun _ => 0)).asSep :=
           byteRegionV2_congr dst head dstInit (fun _ => 0) (fun j hj => by omega)
-        rw [hZ0] at hMem; dsimp only [frH]; exact sep_rw (by ac_rfl) hMem
+        rw [hZ0] at hMem; dsimp only [frH]; fperm hMem
       · simp only [hGeHead, decide_eq_false hh, Bool.false_eq_true, ↓reduceIte] at hP4
         let rf4 := s4.mach.data.regs
         obtain ⟨s5, hB5, hL5, hP5, hD5, hLy5, _, h1_5, h2_5, h3_5, h4_5, h5_5, h6_5, _, _,
@@ -1111,7 +1062,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
             (h6_5.trans (get_eq_of_rf hR4 hA6_3))
             (hR_5.trans hRa4) (hC_5.trans hCal4)
             (by rw [hD5, hD34]; rw [hSpMem] at hMem
-                exact sep_rw (by dsimp only [frH]; ac_rfl) hMem)
+                exact sep_rw (by dsimp only [frH]; sep_perm) hMem)
         exact ⟨_, s6, hB5.trans hB6, hL6.trans (hL5.trans (hL4.trans (hL3.trans hL12))),
           hP6, h1_6, h2_6, h4_6, h6_6, hR6, hSp6.trans (hSp_5.trans hSp4), hC6, hLy6, hM6⟩
     obtain ⟨kH, sH, hBH, hLH, hPH, h1H, h2H, h4H, h6H, hRH, hSpH, hCH, hLyH, hMH⟩ := hAfterHead
@@ -1172,7 +1123,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
         (h1_9.trans hA1_8) (h2_9.trans (get_eq_of_rf hR8 hA2_7))
         (h3_9.trans (get_eq_of_rf hR8 hA3_7)) (h4_9.trans (get_eq_of_rf hR8 hA4_7))
         hA5_9 hRa9 hCal9
-        (by rw [hD79]; exact sep_rw (by dsimp only [frH, frW]; ac_rfl) hMH)
+        (by rw [hD79]; exact sep_rw (by dsimp only [frH, frW]; sep_perm) hMH)
     -- Epilogue (`tr_ms_ep` + `BGEU a3, a4` + optional `ms_tail_loop`)
     have hAnd3 : BitVec.ofNat 32 (n - head) &&& 3#32 = BitVec.ofNat 32 tail := by
       apply BitVec.eq_of_toNat_eq
@@ -1223,7 +1174,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
         have hZT : (CryptoRegionV2.byte pTailAddr tail bTail0).asSep =
             (CryptoRegionV2.byte pTailAddr tail (fun _ => 0)).asSep :=
           byteRegionV2_congr pTailAddr tail bTail0 (fun _ => 0) (fun j hj => by omega)
-        exact sep_rw (by dsimp only [frW]; rw [hZT]; ac_rfl) hM10
+        exact sep_rw (by dsimp only [frW]; rw [hZT]; sep_perm) hM10
       obtain ⟨kF, sF, hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩ :=
         hRet s12 hP12 hLog12 hRa12 hSp12 hCal12 (hD1012 ▸ hLy10) hM12
       exact ⟨_, sF, hPref.trans hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩
@@ -1235,10 +1186,10 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
           (hD1012 ▸ hLy10) hP12
           (by rw [hR12]; exact h1_11.trans h1_10) (by rw [hR12]; exact hA2_11)
           (by rw [hR12]; exact hA3_11) hRa12 hCal12
-          (by rw [hD1012]; exact sep_rw (by dsimp only [frW, frT]; ac_rfl) hM10)
+          (by rw [hD1012]; exact sep_rw (by dsimp only [frW, frT]; sep_perm) hM10)
       have hM13' : s13.mach.data.dmem =⋆
           (CryptoRegionV2.byte dst n (fun _ => 0)).asSep ⋆ frame := by
-        rw [← hGlueMem]; exact sep_rw (by dsimp only [frT]; ac_rfl) hM13
+        rw [← hGlueMem]; exact sep_rw (by dsimp only [frT]; sep_perm) hM13
       obtain ⟨kF, sF, hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩ :=
         hRet s13 hP13 (hL13.trans hLog12) hR13 (hSp13.trans hSp12) hC13 hLy13 hM13'
       exact ⟨_, sF, (hPref.trans hB13).trans hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩
@@ -1370,7 +1321,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
     symV2W_mk1_snap env tr_m0_pre hT.1 (r0 := .word spBase 4 stackW) (r1 := .word spBase 4 stW1)
       (frame := frSp) 0x60013e6e#32
       { rfAluSnap rf0 with a3 := 16#32, sp := spBase + (16#32 + (-16#32)) }
-      hPc hAg0 ⟨hSpAl, Nat.le_of_lt hSpNW⟩ (sep_rw (by dsimp only [frSp]; ac_rfl) hMem)
+      hPc hAg0 ⟨hSpAl, Nat.le_of_lt hSpNW⟩ (sep_rw (by dsimp only [frSp]; sep_perm) hMem)
       hSpSr hLay rfl
   obtain ⟨s2, hS2, hL2, hP2, hR2, hD2⟩ := boot0Step_bltu env hP1 hBr.1 (by decide)
   have hBr2 : (s1.mach.data.regs.get .a2).ult (s1.mach.data.regs.get .a3) = false := by
@@ -1390,7 +1341,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
       { rfAluSnap rf2 with
         a3 := 0#32 - rf2.X10, a6 := (0#32 - rf2.X10) &&& 3#32,
         t6 := rf2.X10 + ((0#32 - rf2.X10) &&& 3#32) } hP2 (hD2 ▸ hLy1) rfl
-  have hA6Z : (0#32 - dst) &&& 3#32 = 0#32 := aligned4_neg_and3 hDstAl
+  have hA6Z : (0#32 - dst) &&& 3#32 = 0#32 := bv32_neg_and3_of_mod4 _ hDstAl
   have hA6_3 : s3.mach.data.regs.get .a6 = 0#32 := by
     rw [h6_3]; change (0#32 - rf2.get .a0) &&& 3#32 = 0#32; rw [hA0_2]; exact hA6Z
   have hT6_3 : s3.mach.data.regs.get .t6 = dst := by
@@ -1510,7 +1461,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
       · exact ⟨by simp, hSaA5, trivial⟩
       · exact ⟨by simp, (hSaNe (r := .t6) (by decide)).trans ht6, rfl⟩
     have hOffN : (BitVec.ofNat 32 (4 * i)).toNat = 4 * i := Nat.mod_eq_of_lt (by omega)
-    have hSw := symV2_sw0_word_vr 4 .a5 .t6 0x60013eb6#32 dst wi 0 16 curW
+    have hSw := symV2_sw0_word 4 .a5 .t6 0x60013eb6#32 dst wi 0 16 curW
       (BitVec.ofNat 32 (4 * i)) rs0 ms0 rfl rfl rfl (by omega) (by omega)
     have hRun1 : cryptoSymTraceV2W (fun t => t == 0) tr_m0_sw1 ⟨0x60013eb6#32, rs0, ms0⟩ =
         some ⟨0x60013eba#32, rs0,
@@ -1608,7 +1559,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
        hA3_8, hA4_8, hA7_8, by rw [hT6_8]; exact (BitVec.add_zero _).symm,
        hSp8, hRa8, hCal8, hLy8, by
          rw [hD18, wordRegionV2_congr dst 16 _ dstInit (fun j _ => by simp)]
-         exact sep_rw (by dsimp only [frSp, frDst]; ac_rfl) hM1s⟩
+         exact sep_rw (by dsimp only [frSp, frDst]; sep_perm) hM1s⟩
   simp only [Nat.zero_add, Nat.lt_irrefl, ↓reduceIte] at hP9
   -- Epilogue (`tr_m0_ep1` + `BLTU a3, a4` not taken + `tr_m0_ep2` + `ret`)
   let rf9 := s9.mach.data.regs
@@ -1637,7 +1588,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
     rw [hD11, hD10]
     rw [wordRegionV2_congr dst 16 (fun j => if j < 16 then w j else dstInit j) w
       (fun j hj => by simp [hj])] at hM9
-    exact sep_rw (by dsimp only [frDst, frW]; ac_rfl) hM9
+    exact sep_rw (by dsimp only [frDst, frW]; sep_perm) hM9
   obtain ⟨s12, hB12, hL12, hP12, hM12, hLy12, _, _, _, _, _, _, _, _, _, hR_12, hSp_12, hC_12⟩ :=
     symV2W_mk1_snap env tr_m0_ep2 hT.2.2.2.2.2.2.2
       (r0 := .word spBase 4 stW1) (r1 := .word spBase 4 stW1) (frame := frW) 0x60013ef2#32
@@ -1658,7 +1609,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
   exact ⟨_, s13, stW1, w, evs, hAllB, hL13.trans (hL12.trans (hL11.trans (hL10.trans hL9))),
     hEvsEq9, hOrd9, hP13, by rw [hR13, hSp_12]; simp,
     calleeRegs_to_forall (cal_eq_of_rf hR13 hCal12), hD13 ▸ hLy12,
-    by rw [hD13]; exact sep_rw (by dsimp only [frW]; ac_rfl) hM12⟩
+    by rw [hD13]; exact sep_rw (by dsimp only [frW]; sep_perm) hM12⟩
 
 end -- public section
 

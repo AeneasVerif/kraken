@@ -417,31 +417,6 @@ private theorem sha512_kat_setup_dec :
     boot0FetchDecode 0x6000_4176#32 = some (2, ⟨.BNE .a0 .x0 (.int64 198)⟩) := by
   decide
 
-private theorem boot0Step_auipc_ex {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
-    {sz : Nat} {rd : Reg} {imm : Int64}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨.AUIPC rd (.int64 imm)⟩)) :
-    ∃ st', Boot0Step env st st' ∧
-      st'.mach.pc = pc64 (pc + BitVec.ofNat 32 sz) ∧
-      st'.mach.data.dmem = st.mach.data.dmem ∧
-      st'.mach.data.regs = st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)) ∧
-      st'.mach.data.csrs = { st.mach.data.csrs with mip := env.extMip st.tick } ∧
-      st'.mmioLog = st.mmioLog ∧
-      st'.tick = st.tick + 1 := by
-  refine ⟨{ mach := ⟨{ st.mach.data with
-                        regs := st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12))
-                        csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-                     pc64 (pc + BitVec.ofNat 32 sz)⟩
-          , mmioLog := st.mmioLog
-          , tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  intro uCause
-  unfold execDecoded Instr.interp Operation.interp MachineData.setReg
-  dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg]
-  have hSe : ((imm.toBitVec.setWidth 32) <<< 12).signExtend 32 =
-      (imm.toBitVec.setWidth 32) <<< 12 := by
-    apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [hk]
-  rw [pc32_pc64, hSe]; rfl
-
 /-- Part B of Theorem 8: Exact machine-code verification of the SHA-512 KAT gate
 (`0x6000_415e..0x6000_4176` calling `memcmp` `0x6001_3dd4` against `.rodata` `0x6001_4569`):
 - If all 64 computed digest bytes at `sp + 1320` equal `boot0ByteAt (0x14569 + i)`,
@@ -449,7 +424,7 @@ private theorem boot0Step_auipc_ex {env : MmioEnv 32} {st : MmioState 32} {pc : 
 - If any byte `i < 64` differs (taking the first differing byte `d < 64`),
   execution branches to `0x6000_423c` (mismatch trap path → `die` → `0x6000_6344` `TrappedInBoot0`)!
   -/
-theorem bao1xBoot0_sha512_kat_gate (env : MmioEnv 32) (st0 : MmioState 32)
+private theorem bao1xBoot0_sha512_kat_gate (env : MmioEnv 32) (st0 : MmioState 32)
     (digest : Nat → UInt8)
     (hPc0 : st0.mach.pc = pc64 0x6000_415e#32)
     (hLayout : Bao1xMmioMemLayout st0.mach.data.dmem)
@@ -673,7 +648,7 @@ noncomputable def earlyInitAfterCoreUser (env : MmioEnv 32) (st0 : MmioState 32)
   Classical.choose
     (Classical.choose_spec (bao1xBoot0_entry_to_coreUser env st0 hDuart hPc0 hLayout0 hSram0))
 
-theorem earlyInitAfterCoreUser_spec (env : MmioEnv 32) (st0 : MmioState 32)
+private theorem earlyInitAfterCoreUser_spec (env : MmioEnv 32) (st0 : MmioState 32)
     (hDuart : DuartReadyLiveness env) (hPc0 : st0.mach.pc = pc64 BOOT0_START)
     (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
     (hSram0 : SramMapped st0.mach.data.dmem) :
@@ -703,7 +678,7 @@ noncomputable def earlyInitAfterClock (env : MmioEnv 32) (stB1 : MmioState 32)
     (Classical.choose_spec
       (bao1xBoot0_clock_350mhz_init env stB1 hPc hS10 hLayout hSram hTimer hPllLock))
 
-theorem earlyInitAfterClock_spec (env : MmioEnv 32) (stB1 : MmioState 32)
+private theorem earlyInitAfterClock_spec (env : MmioEnv 32) (stB1 : MmioState 32)
     (hPc : stB1.mach.pc = pc64 0x6000_2f18#32)
     (hS10 : stB1.mach.data.regs.get .s10 = 0x0f1f#32)
     (hLayout : Bao1xMmioMemLayout stB1.mach.data.dmem)
@@ -732,7 +707,7 @@ noncomputable def earlyInitAfterIrq1 (env : MmioEnv 32) (stB2 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) : MmioState 32 :=
   Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).1 stB2 hPc hLayout)
 
-theorem earlyInitAfterIrq1_spec (env : MmioEnv 32) (stB2 : MmioState 32)
+private theorem earlyInitAfterIrq1_spec (env : MmioEnv 32) (stB2 : MmioState 32)
     (hPc : stB2.mach.pc = pc64 0x6000_3674#32)
     (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) :
     let stIrq1 := earlyInitAfterIrq1 env stB2 hPc hLayout
@@ -771,7 +746,7 @@ noncomputable def earlyInitAfterIrq2 (env : MmioEnv 32) (stB3 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) : MmioState 32 :=
   Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).2.1 stB3 hPc hLayout)
 
-theorem earlyInitAfterIrq2_spec (env : MmioEnv 32) (stB3 : MmioState 32)
+private theorem earlyInitAfterIrq2_spec (env : MmioEnv 32) (stB3 : MmioState 32)
     (hPc : stB3.mach.pc = pc64 0x6000_37fe#32)
     (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) :
     let stIrq2 := earlyInitAfterIrq2 env stB3 hPc hLayout
@@ -807,7 +782,7 @@ noncomputable def earlyInitAfterTimer0 (env : MmioEnv 32) (stB4 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB4.mach.data.dmem) : MmioState 32 :=
   Classical.choose (bao1xBoot0_timer0_init env stB4 hPc hS6 hA5 hA0 hA2 hLayout)
 
-theorem earlyInitAfterTimer0_spec (env : MmioEnv 32) (stB4 : MmioState 32)
+private theorem earlyInitAfterTimer0_spec (env : MmioEnv 32) (stB4 : MmioState 32)
     (hPc : stB4.mach.pc = pc64 0x6000_3994#32)
     (hS6 : stB4.mach.data.regs.get .s6 = HW_TIMER0_BASE)
     (hA5 : stB4.mach.data.regs.get .a5 = HW_TIMER0_BASE)
@@ -837,7 +812,7 @@ noncomputable def earlyInitAfterHash (env : MmioEnv 32) (stB5 : MmioState 32)
     (Classical.choose_spec
       (bao1xBoot0_init_hash env stB5 hHashLive hPc hSpAl hSpan hLayout hSram))
 
-theorem earlyInitAfterHash_spec (env : MmioEnv 32) (stB5 : MmioState 32)
+private theorem earlyInitAfterHash_spec (env : MmioEnv 32) (stB5 : MmioState 32)
     (hHashLive : CombohashDoneLiveness env)
     (hPc : stB5.mach.pc = pc64 0x6000_3b16#32)
     (hSpAl : (stB5.mach.data.regs.get .sp).toNat % 4 = 0)

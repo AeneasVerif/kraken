@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1PointsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressHelpers
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Zero-Assumption Curve25519 Group Operations & `FieldElement2625::{sub_assign, neg}`
@@ -40,17 +42,13 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 
 public section
 
-local instance : Std.Associative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
 
-local instance : Std.Commutative (fun P Q : Mem 32 → Prop => P ⋆ Q) :=
-  ⟨Std.ExtHashMap.sep_comm⟩
 
 /-! ## 1. Shared Helpers (`byteRegionV2_exists_word`, `16p` Algebra, Tight-Bound Bridge) -/
 
 /-- General converse of `wordRegionV2_exists_byte`: any `4 * nWords`-byte region equals
 a `nWords`-word region (packs every 4 consecutive LE bytes via `byteRegionV2_eq_wordRegionV2`). -/
-theorem byteRegionV2_exists_word (base : BitVec 32) (nWords : Nat) (bs : Nat → UInt8) :
+private theorem byteRegionV2_exists_word (base : BitVec 32) (nWords : Nat) (bs : Nat → UInt8) :
     ∃ w : Nat → BitVec 32,
       (CryptoRegionV2.byte base (4 * nWords) bs).asSep =
       (CryptoRegionV2.word base nWords w).asSep :=
@@ -158,7 +156,8 @@ theorem curveBaseContracts_concrete_subStack (env : MmioEnv 32) :
 /-- Zero-assumption instantiation of `SmallOrderContracts`: discharges ALL 4 remaining callees
 (`memset(0, 40)`, `CompletedPoint::as_projective`, `CompletedPoint::as_extended`,
 `FieldElement2625::ct_eq`) directly from `Tier1MemProof` & `Tier1PointsProof`! -/
-noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) : SmallOrderContracts env where
+private noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) :
+    SmallOrderContracts env where
   base := curveBaseContracts_concrete env
   memsetStack := 1
   hMemsetPos := by decide
@@ -173,9 +172,9 @@ noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) : SmallOrderCo
     obtain ⟨k, st', hB, hL, hPc', _, hSp', hCal, hM'⟩ :=
       bao1xBoot0_memset_aligned_correct env st
         ((CryptoRegionV2.word spBase 1 stackW).asSep ⋆ frame) pDst 0#32 ra 10 dstInit
-        hPc hA0 hA1 hA2 hRa hRaAl (by decide) hVD.1 hVD.2 (sep_ac (by ac_rfl) hMem)
+        hPc hA0 hA1 hA2 hRa hRaAl (by decide) hVD.1 hVD.2 (by fperm hMem)
     exact ⟨k, st', stackW, fun _ => 0#32, hB, hL, hPc', hSp'.trans hSp, hCal,
-      sep_ac (by ac_rfl) hM', fun _ _ => rfl⟩
+      sep_ac (by sep_perm) hM', fun _ _ => rfl⟩
   completedAsProj := fun st frame spBase pOut pIn stackW o0 o1 o2 xW yW zW tW ra
       hPc hSp hA0 hA1 hRa hRaAl hVSp hVO hVI hBX hBY hBZ hBT hMem => by
     have hOX : WordNoWrap pOut 10 := ⟨hVO.1, by have := hVO.2; omega⟩
@@ -195,9 +194,9 @@ noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) : SmallOrderCo
       bao1xBoot0_completedPoint_as_projective_bnd27 env st frame spBase pOut pIn ra stackW
         o0 o1 o2 xW yW zW tW hPc hSp hA0 hA1 hRa hRaAl hVSp.toValid
         hOX.toValid hOY.toValid hOZ.toValid hIX.toValid hIY.toValid hIZ.toValid hIT.toValid
-        hBX hBY hBZ hBT (sep_ac (by unfold ProjPointRegion ExtPointRegion; ac_rfl) hMem)
+        hBX hBY hBZ hBT (sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hMem)
     exact ⟨k, st', stackW', pxW, pyW, pzW, hB, hL, hPc', hSp', hCal,
-      sep_ac (by unfold ProjPointRegion ExtPointRegion; ac_rfl) hM', hx, hy, hz,
+      sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hM', hx, hy, hz,
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz⟩
   completedAsExt := fun st frame spBase pOut pIn stackW o0 o1 o2 o3 xW yW zW tW ra
@@ -222,9 +221,9 @@ noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) : SmallOrderCo
         o0 o1 o2 o3 xW yW zW tW hPc hSp hA0 hA1 hRa hRaAl hVSp.toValid
         hOX.toValid hOY.toValid hOZ.toValid hOT.toValid
         hIX.toValid hIY.toValid hIZ.toValid hIT.toValid
-        hBX hBY hBZ hBT (sep_ac (by unfold ExtPointRegion; ac_rfl) hMem)
+        hBX hBY hBZ hBT (sep_ac (by unfold ExtPointRegion; sep_perm) hMem)
     exact ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp', hCal,
-      sep_ac (by unfold ExtPointRegion; ac_rfl) hM', hx, hy, hz, ht,
+      sep_ac (by unfold ExtPointRegion; sep_perm) hM', hx, hy, hz, ht,
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
   feCtEq := fun st frame spBase pA pB stackW aW bW ra
@@ -283,14 +282,14 @@ theorem bao1xBoot0_ed_as_projective_niels_zeroAssump (env : MmioEnv 32)
   obtain ⟨k, st', calW', stkW', ypxW, ymxW, zOutW, t2dW, hB, hL, hPc', hSp', hCal, hM',
           h1, h2, h3, h4, hb1, hb2, hb3, hb4⟩ :=
     bao1xBoot0_ed_as_projective_niels_correct env (curveBaseContracts_concrete env) 224
-      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pIn stackW _
-      o0 o1 o2 o3
+      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pIn stackW
+      (fun i => stackW (252 - 28 + i)) o0 o1 o2 o3
       xW yW zW tW ra hPc hSp hA0 hA1 hRa hRaAl hVL hVT hVOut hVIn hBX hBY hBZ hBT
-      (sep_ac (by ac_rfl) hMem)
+      (by fperm hMem)
   refine ⟨k, st', fun i => if i < 224 then calW' i else stkW' (i - 224),
     ypxW, ymxW, zOutW, t2dW, hB, hL, hPc', hSp', hCal, ?_, h1, h2, h3, h4, hb1, hb2, hb3, hb4⟩
   rw [← glue_top_stack (N := 252) (k := 28) calW' stkW' (by decide) (by decide)]
-  exact sep_ac (by ac_rfl) hM'
+  fperm hM'
 
 /-- **ZERO-ASSUMPTION Machine-Code Proof of `ProjectivePoint::double` (`0x6001_0e04`):**
 Directly over `Boot0Steps` with `156`-word stack and ZERO unproved callees. -/
@@ -328,15 +327,15 @@ theorem bao1xBoot0_proj_double_zeroAssump (env : MmioEnv 32)
   obtain ⟨k, st', calW', stkW', cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, hM',
           h1, h2, h3, h4, hEqv, hb1, hb2, hb3, hb4⟩ :=
     bao1xBoot0_proj_double_correct env (curveBaseContracts_concrete env) 68
-      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pIn stackW _
-      o0 o1 o2 o3
+      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pIn stackW
+      (fun i => stackW (156 - 88 + i)) o0 o1 o2 o3
       xW yW zW ra hPc hSp hA0 hA1 hRa hRaAl hVL hVT hVOut hVIn hBX hBY hBZ
-      (sep_ac (by ac_rfl) hMem)
+      (by fperm hMem)
   refine ⟨k, st', fun i => if i < 68 then calW' i else stkW' (i - 68),
     cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, ?_,
     h1, h2, h3, h4, hEqv, hb1, hb2, hb3, hb4⟩
   rw [← glue_top_stack (N := 156) (k := 88) calW' stkW' (by decide) (by decide)]
-  exact sep_ac (by ac_rfl) hM'
+  fperm hM'
 
 /-- **ZERO-ASSUMPTION Machine-Code Proof of `EdwardsPoint::is_small_order` (`0x6001_1ad8`):**
 Exact biconditional `a0 = 1#32 ↔ edIsSmallOrder P` directly over `Boot0Steps` on
@@ -371,12 +370,13 @@ theorem bao1xBoot0_ed_is_small_order_zeroAssump (env : MmioEnv 32)
   obtain ⟨k, st', calW', stkW', hB, hL, hPc', hSp', hCal, hM', hBool, hIff⟩ :=
     bao1xBoot0_ed_is_small_order_correct env (smallOrderContracts_concrete env) 232
       (by dsimp only [smallOrderContracts_concrete, curveBaseContracts_concrete]; decide)
-      st frame spBase pIn stackW _ xW yW zW tW ra hPc hSp hA0 hRa hRaAl hVL hVT hVIn
-      hBX hBY hBZ (sep_ac (by ac_rfl) hMem)
+      st frame spBase pIn stackW (fun i => stackW (408 - 176 + i)) xW yW zW tW ra hPc hSp hA0 hRa
+      hRaAl hVL hVT hVIn
+      hBX hBY hBZ (by fperm hMem)
   refine ⟨k, st', fun i => if i < 232 then calW' i else stkW' (i - 232),
     hB, hL, hPc', hSp', hCal, ?_, hBool, hIff⟩
   rw [← glue_top_stack (N := 408) (k := 176) calW' stkW' (by decide) (by decide)]
-  exact sep_ac (by ac_rfl) hM'
+  fperm hM'
 
 /-- **ZERO-ASSUMPTION Machine-Code Proof of `EdwardsPoint + ProjectiveNielsPoint` (`0x6001_0c24`):**
 Directly over `Boot0Steps` with `320`-word stack and ZERO unproved callees. -/
@@ -423,14 +423,15 @@ theorem bao1xBoot0_ed_add_niels_zeroAssump (env : MmioEnv 32)
   obtain ⟨k, st', calW', stkW', cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, hM',
           hAdd, hb1, hb2, hb3, hb4⟩ :=
     bao1xBoot0_ed_add_niels_correct env (curveBaseContracts_concrete env) 224
-      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pP pQ stackW _
+      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pP pQ stackW
+      (fun i => stackW (320 - 96 + i))
       o0 o1 o2 o3 pxW pyW pzW ptW q0 q1 q2 q3 Q ra hPc hSp hA0 hA1 hA2 hRa hRaAl
       hVL hVT hVOut hVP hVQ hBPx hBPy hBPz hBPt hBQ0 hBQ1 hBQ2 hBQ3 hQ0 hQ1 hQ2 hQ3
-      (sep_ac (by ac_rfl) hMem)
+      (by fperm hMem)
   refine ⟨k, st', fun i => if i < 224 then calW' i else stkW' (i - 224),
     cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, ?_, hAdd, hb1, hb2, hb3, hb4⟩
   rw [← glue_top_stack (N := 320) (k := 96) calW' stkW' (by decide) (by decide)]
-  exact sep_ac (by ac_rfl) hM'
+  fperm hM'
 
 /-- **ZERO-ASSUMPTION Machine-Code Proof of `EdwardsPoint - ProjectiveNielsPoint` (`0x6001_16ee`):**
 Directly over `Boot0Steps` with `320`-word stack and ZERO unproved callees. -/
@@ -477,14 +478,15 @@ theorem bao1xBoot0_ed_sub_niels_zeroAssump (env : MmioEnv 32)
   obtain ⟨k, st', calW', stkW', cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, hM',
           hSub, hb1, hb2, hb3, hb4⟩ :=
     bao1xBoot0_ed_sub_niels_correct env (curveBaseContracts_concrete env) 224
-      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pP pQ stackW _
+      (by dsimp only [curveBaseContracts_concrete]; decide) st frame spBase pOut pP pQ stackW
+      (fun i => stackW (320 - 96 + i))
       o0 o1 o2 o3 pxW pyW pzW ptW q0 q1 q2 q3 Q ra hPc hSp hA0 hA1 hA2 hRa hRaAl
       hVL hVT hVOut hVP hVQ hBPx hBPy hBPz hBPt hBQ0 hBQ1 hBQ2 hBQ3 hQ0 hQ1 hQ2 hQ3
-      (sep_ac (by ac_rfl) hMem)
+      (by fperm hMem)
   refine ⟨k, st', fun i => if i < 224 then calW' i else stkW' (i - 224),
     cxW, cyW, czW, ctW, hB, hL, hPc', hSp', hCal, ?_, hSub, hb1, hb2, hb3, hb4⟩
   rw [← glue_top_stack (N := 320) (k := 96) calW' stkW' (by decide) (by decide)]
-  exact sep_ac (by ac_rfl) hM'
+  fperm hM'
 
 end
 

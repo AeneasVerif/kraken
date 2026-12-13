@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # RFC 8032 `SigCheckRunContract` Bridge (`validate_image` ↔ Phase-2B Machine-Code Proofs)
@@ -78,21 +80,7 @@ private theorem bv32_isAligned_w32_mod4 {a : BitVec 32} (h : isAligned .W32 a = 
   rw [BitVec.extractLsb'_toNat] at hN
   simpa using hN
 
-private theorem bv32_in_span_iff {a k : BitVec 32} {n : Nat}
-    (hNW : a.toNat + n ≤ 2 ^ 32) :
-    (k - a).toNat < n ↔ a.toNat ≤ k.toNat ∧ k.toNat < a.toNat + n := by
-  have hk := k.isLt; have ha := a.isLt
-  rw [BitVec.toNat_sub]
-  by_cases hle : a.toNat ≤ k.toNat
-  · have hMod : (2 ^ 32 - a.toNat + k.toNat) % 2 ^ 32 = k.toNat - a.toNat := by
-      have : 2 ^ 32 - a.toNat + k.toNat = 2 ^ 32 + (k.toNat - a.toNat) := by omega
-      rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hMod]; omega
-  · have hMod : (2 ^ 32 - a.toNat + k.toNat) % 2 ^ 32 = 2 ^ 32 - a.toNat + k.toNat :=
-      Nat.mod_eq_of_lt (by omega)
-    rw [hMod]; omega
-
-private theorem disjointSpan_sub_ge {a1 a2 : BitVec 32} {n1 n2 : Nat}
+public theorem disjointSpan_sub_ge {a1 a2 : BitVec 32} {n1 n2 : Nat}
     (h1 : a1.toNat + n1 ≤ 2 ^ 32) (h2 : a2.toNat + n2 ≤ 2 ^ 32)
     (hDisj : DisjointSpan a1 n1 a2 n2) {i : Nat} (hi : i < n2) :
     n1 ≤ (a2 + BitVec.ofNat 32 i - a1).toNat := by
@@ -106,14 +94,14 @@ private theorem disjointSpan_sub_ge {a1 a2 : BitVec 32} {n1 n2 : Nat}
     rw [hAdd] at hIn
     rcases hDisj with hL | hR <;> omega
 
-private theorem extHashMap_not_mem_of_get?_none {m : Mem 32} {k : BitVec 32}
+public theorem extHashMap_not_mem_of_get?_none {m : Mem 32} {k : BitVec 32}
     (h : m.get? k = none) : k ∉ m := by
   intro hm
   rw [Std.ExtHashMap.get?_eq_getElem?] at h
   have hS : m[k]?.isSome = true := Std.ExtHashMap.mem_iff_isSome_getElem?.mp hm
   rw [h] at hS; cases hS
 
-private theorem foldl_erase_get? (base : BitVec 32) :
+public theorem foldl_erase_get? (base : BitVec 32) :
     ∀ (n : Nat) (m : Mem 32), n ≤ 2 ^ 32 → ∀ (k : BitVec 32),
       ((List.range n).foldl (fun acc i => acc.erase (base + BitVec.ofNat 32 i)) m).get? k =
         if n ≤ (k - base).toNat then m.get? k else none
@@ -347,16 +335,6 @@ private theorem sep_unfold_union {a b d : Mem 32}
   rcases h with ⟨a', b', hu, hi, rfl, rfl⟩
   exact ⟨hu.symm, hi⟩
 
-private theorem sram_addr_disjoint_m0_m1 {a : BitVec 32}
-    (hLo : SRAM_BASE.toNat ≤ a.toNat) (hHi : a.toNat < SRAM_TOP.toNat) :
-    ¬ (boot0Aperture a = .m0 ∨ boot0Aperture a = .m1) := by
-  have hBase : SRAM_BASE.toNat = 0x6100_0000 := by decide
-  have hTop : SRAM_TOP.toNat = 0x6120_0000 := by decide
-  have hHi4 : a.extractLsb' 28 4 = 0x6#4 := by
-    apply BitVec.eq_of_toNat_eq; rw [BitVec.extractLsb'_toNat]
-    change (a.toNat >>> 28) % 16 = 6; omega
-  unfold boot0Aperture; rw [hHi4]; decide
-
 private theorem sram_disjoint_boot0_rom {spCal : BitVec 32} {n : Nat}
     (hSpan : InSramSpan spCal n) :
     DisjointSpan spCal n BOOT0_START bao1xBoot0Size := by
@@ -365,22 +343,13 @@ private theorem sram_disjoint_boot0_rom {spCal : BitVec 32} {n : Nat}
   have hSz : bao1xBoot0Size = 93296 := rfl
   exact Or.inr (by have := hSpan.1; omega)
 
-private theorem loadInt_eq_of_get?_eq {m1 m2 : Mem 32} {a : BitVec 32} {n : Nat}
+public theorem loadInt_eq_of_get?_eq {m1 m2 : Mem 32} {a : BitVec 32} {n : Nat}
     (h : ∀ i < n, m1.get? (a + BitVec.ofNat 32 i) = m2.get? (a + BitVec.ofNat 32 i)) :
     Mem.loadInt m1 a n = Mem.loadInt m2 a n := by
   rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadInt_def,
       LeanQbe.T.mem_loadBytes_def, LeanQbe.T.mem_loadBytes_def]
   congr 2; apply List.map_congr_left
   intro i hi; exact h i (List.mem_range.mp hi)
-
-private theorem word_toBytes_len (spCal : BitVec 32) (n : Nat) (w : Nat → BitVec 32) :
-    (CryptoRegionV2.word spCal n w).toBytes.length = 4 * n := by
-  have h1 : ∀ l : List Nat,
-      (l.flatMap (fun i => Int.toBytes 4 (w i).toInt)).length = 4 * l.length := by
-    intro l; induction l with
-    | nil => rfl
-    | cons _ tl ih => simp [List.flatMap_cons, Int.toBytes_length, ih]; omega
-  simpa [CryptoRegionV2.toBytes] using h1 (List.range n)
 
 /-- **Zero-Assumption Proof of `LayoutPreservingFrame`:**
 Whenever `dmem0` satisfies `Bao1xMmioMemLayout`, `[spCal, spCal + 4 * totalWords)` lies in SRAM,
@@ -396,7 +365,7 @@ private theorem layoutPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal
   have hTopLt : SRAM_TOP.toNat < 2 ^ 32 := by decide
   have hNW : spCal.toNat + 4 * totalWords ≤ 2 ^ 32 := by have := hSpan.2; omega
   let bs := (CryptoRegionV2.word spCal totalWords w).toBytes
-  have hBsLen : bs.length = 4 * totalWords := word_toBytes_len spCal totalWords w
+  have hBsLen : bs.length = 4 * totalWords := word_toBytes_len_v2 spCal totalWords w
   have hSep' : (Eq (bs.At spCal) ⋆ Eq rest) d := hSep
   obtain ⟨hD, _⟩ := sep_unfold_union hSep'
   have hGetOut : ∀ k : BitVec 32, 4 * totalWords ≤ (k - spCal).toNat →
@@ -423,7 +392,7 @@ private theorem layoutPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal
     · exact hGe
     · exfalso
       have hIn := (bv32_in_span_iff hNW).mp (Nat.lt_of_not_ge hGe)
-      exact sram_addr_disjoint_m0_m1 (by have := hSpan.1; omega) (by have := hSpan.2; omega) hAp
+      exact sram_disjoint_m0_m1 (by have := hSpan.1; omega) (by have := hSpan.2; omega) hAp
   have hNone0 : dmem0.get? addr = none := by
     have hL1 := hLay0.1 addr hAp 1 (by decide)
     rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at hL1
@@ -473,7 +442,7 @@ private theorem msgPreservingFrame_of_sram_carve {dmem0 rest : Mem 32} {spCal ms
   have hTopLt : SRAM_TOP.toNat < 2 ^ 32 := by decide
   have hNW : spCal.toNat + 4 * totalWords ≤ 2 ^ 32 := by have := hSpan.2; omega
   let bs := (CryptoRegionV2.word spCal totalWords w).toBytes
-  have hBsLen : bs.length = 4 * totalWords := word_toBytes_len spCal totalWords w
+  have hBsLen : bs.length = 4 * totalWords := word_toBytes_len_v2 spCal totalWords w
   have hSep' : (Eq (bs.At spCal) ⋆ Eq rest) d := hSep
   obtain ⟨hD, _⟩ := sep_unfold_union hSep'
   rw [loadInt_eq_of_get?_eq (m1 := d) (m2 := dmem0) fun j hj => by
@@ -681,7 +650,7 @@ private theorem carve_sep_chain2 {m m1 m2 : Mem 32} {P1 P2 : Mem 32 → Prop}
     refine ⟨a1, a2.union m2, by rw [hu2]; exact hu1, by rw [hu2]; exact hi1, hp1, ?_⟩
     rw [LeanQbe.T.sep_iff]
     exact ⟨a2, m2, rfl, hi2, hp2, rfl⟩
-  exact sep_ac (by ac_rfl) h12
+  fperm h12
 
 /-- **Zero-Assumption Bridge `MemHasVerifyingKey` → `VerifyingKeyRegion` (`192` B):**
 Carves the `192`-byte `VerifyingKeyRegion` (`32` B compressed `pk` + `160` B `EdwardsPoint` `P`
@@ -1011,7 +980,7 @@ private theorem bao1xBoot0_rfc8032_obligation1_decompress_exec (env : MmioEnv 32
           (CryptoRegionV2.word (spVal + 1040#32) 1 outW).asSep ⋆
           ExtPointRegion (spVal + 1040#32 + 4#32)
             (fun i => outW (1 + i)) (fun i => outW (11 + i))
-            (fun i => outW (21 + i)) (fun i => outW (31 + i)) by ac_rfl] at hAll
+            (fun i => outW (21 + i)) (fun i => outW (31 + i)) by sep_perm] at hAll
     exact hAll
   obtain ⟨n, st', stackW', xW, yW, zW, tW, hB, hLog, hPc', hSp', _, hMem', hValid, hCompl, _, _⟩ :=
     bao1xBoot0_decompress_correct env stFromCall (Eq r6) spBase (spVal + 1040#32) (spVal + 1320#32)

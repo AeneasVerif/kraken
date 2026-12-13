@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRaw
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Outer-Wrapper Specs, Trace-Scoped Callee Contracts, & Separation Bridges
@@ -696,15 +698,6 @@ theorem bv32_add_ofNat_toNat_ow {a : BitVec 32} {i : Nat} (hNW : a.toNat + i < 2
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 32),
       Nat.mod_eq_of_lt hNW]
 
-private theorem word_toBytes_len_ow (base : BitVec 32) (n : Nat) (w : Nat → BitVec 32) :
-    (CryptoRegionV2.word base n w).toBytes.length = 4 * n := by
-  have h1 : ∀ l : List Nat,
-      (l.flatMap (fun i => Int.toBytes 4 (w i).toInt)).length = 4 * l.length := by
-    intro l; induction l with
-    | nil => rfl
-    | cons _ tl ih => simp [List.flatMap_cons, Int.toBytes_length, ih]; omega
-  simpa [CryptoRegionV2.toBytes] using h1 (List.range n)
-
 private theorem sep_replace_word_ow {base : BitVec 32} {n : Nat} {w0 w1 : Nat → BitVec 32}
     {F : Mem 32 → Prop} {d0 : Mem 32} (hLen : 4 * n ≤ 2 ^ 32)
     (h0 : ((CryptoRegionV2.word base n w0).asSep ⋆ F) d0) :
@@ -713,8 +706,8 @@ private theorem sep_replace_word_ow {base : BitVec 32} {n : Nat} {w0 w1 : Nat �
   rcases h0 with ⟨m0, mF, _, hInter0, hm0, hF⟩
   let bs0 := (CryptoRegionV2.word base n w0).toBytes
   let bs1 := (CryptoRegionV2.word base n w1).toBytes
-  have hL0 : bs0.length = 4 * n := word_toBytes_len_ow base n w0
-  have hL1 : bs1.length = 4 * n := word_toBytes_len_ow base n w1
+  have hL0 : bs0.length = 4 * n := word_toBytes_len_v2 base n w0
+  have hL1 : bs1.length = 4 * n := word_toBytes_len_v2 base n w1
   have hm0' : m0 = bs0.At base := hm0.symm
   refine ⟨(bs1.At base).union mF, ?_⟩
   rw [LeanQbe.T.sep_iff]
@@ -787,7 +780,7 @@ theorem msgPreservingFrame_disjoint_span {spCal msgPtr : BitVec 32} {totalWords 
             ((CryptoRegionV2.byte spCal off (fun _ => b)).asSep ⋆
              (CryptoRegionV2.byte (spCal + BitVec.ofNat 32 off + BitVec.ofNat 32 1)
                (4 * totalWords - off - 1) (fun _ => b)).asSep ⋆ F)
-            d (sep_ac (by ac_rfl) hD) rfl (by decide)
+            d (by fperm hD) rfl (by decide)
           simpa [Int.ofBytes] using hL
         have hZ : Mem.loadInt dZ (spCal + BitVec.ofNat 32 off) 1 = some 0 :=
           hLoadVal 0#32 0 dZ (fun idx _ => by
@@ -852,7 +845,7 @@ theorem list_range_map_eq_iff {α : Type} {n : Nat} {f g : Nat → α} :
     exact hL
   · intro h; apply List.map_congr_left; intro i hi; exact h i (List.mem_range.mp hi)
 
-theorem bv32_zero_ult_false_iff (x : BitVec 32) :
+private theorem bv32_zero_ult_false_iff (x : BitVec 32) :
     ((0#32 : BitVec 32).ult x = false) ↔ x = 0#32 := by
   rw [BitVec.ult, show (0#32 : BitVec 32).toNat = 0 from rfl]
   constructor
@@ -919,7 +912,7 @@ theorem inSramSpan_sub {p : BitVec 32} {n off len : Nat} (h : InSramSpan p n)
     bv32_add_ofNat_toNat_ow (by have := h.2; omega)
   exact ⟨by have := h.1; omega, by have := h.2; omega⟩
 
-theorem word_valid_of_sram {p : BitVec 32} {n : Nat} {w : Nat → BitVec 32}
+private theorem word_valid_of_sram {p : BitVec 32} {n : Nat} {w : Nat → BitVec 32}
     (hAl : p.toNat % 4 = 0) (hSram : InSramSpan p (4 * n)) :
     (CryptoRegionV2.word p n w).Valid := by
   have hTopLt : SRAM_TOP.toNat < 2 ^ 32 := by decide

@@ -301,16 +301,12 @@ abbrev mL64 (n : BitVec 32) (i : Fin 9) : BitVec 64 :=
 
 /-! ## 2. Karatsuba Recombination & Mod-`edL` Montgomery Soundness (`<= std3`) -/
 
-private theorem bv32_zext64_toNat_p1 (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat := by
-  change (x.setWidth 64).toNat = x.toNat
-  rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
-
 private theorem bv32_zext64_add_p1 {x y : BitVec 32} (hx : x.toNat < 2 ^ 29)
     (hy : y.toNat < 2 ^ 29) :
     (x + y).zeroExtend 64 = x.zeroExtend 64 + y.zeroExtend 64 := by
   apply BitVec.eq_of_toNat_eq
-  rw [bv32_zext64_toNat_p1, BitVec.toNat_add, BitVec.toNat_add,
-      bv32_zext64_toNat_p1, bv32_zext64_toNat_p1,
+  rw [zext64_toNat_v2, BitVec.toNat_add, BitVec.toNat_add,
+      zext64_toNat_v2, zext64_toNat_v2,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv64_add_sub_cancel_p1 (x y : BitVec 64) : x + y - y = x :=
@@ -452,29 +448,14 @@ theorem scalarKaratsubaRecombine_eq_schoolbook (a b : Fin 9 → BitVec 32)
     rw [hm, bv64_add_sub_cancel_p1]; ac_rfl
   | _ + 17, h => exact absurd h (by omega)
 
-private theorem bv32_and_m29_p1 (x : BitVec 32) :
-    (x &&& SCALAR_M29).toNat = x.toNat % 2 ^ 29 := by
-  have hm : SCALAR_M29 = BitVec.ofNat 32 (2 ^ 29 - 1) := rfl
-  rw [hm, BitVec.toNat_and]
-  have h1 : (BitVec.ofNat 32 (2 ^ 29 - 1)).toNat = 2 ^ 29 - 1 := rfl
-  rw [h1, Nat.and_two_pow_sub_one_eq_mod]
-
 private theorem bv64_mul_zext_toNat_p1 (x y : BitVec 32) :
     (x.zeroExtend 64 * y.zeroExtend 64).toNat = x.toNat * y.toNat := by
   have hlt : x.toNat * y.toNat < 2 ^ 64 :=
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt x.isLt y.isLt) (by decide)
-  rw [BitVec.toNat_mul, bv32_zext64_toNat_p1, bv32_zext64_toNat_p1, Nat.mod_eq_of_lt hlt]
+  rw [BitVec.toNat_mul, zext64_toNat_v2, zext64_toNat_v2, Nat.mod_eq_of_lt hlt]
 
 private theorem u64Lo_toNat_p1 (x : BitVec 64) : (s64Lo x).toNat = x.toNat % 2 ^ 32 := by
   unfold s64Lo; rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
-
-private theorem bv64_shr_toNat_p1 (x : BitVec 64) (k : Nat) :
-    (x.ushiftRight k).toNat = x.toNat / 2 ^ k := by
-  change (x >>> k).toNat = x.toNat / 2 ^ k
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem edL29_lt_29_p1 (i : Fin 9) : (edL29 i).toNat < 2 ^ 29 :=
-  (show ∀ k : Fin 9, (edL29 k).toNat < 2 ^ 29 by decide) i
 
 private theorem pow2_add_eq {a b c : Nat} (h : a + b = c) : 2 ^ (a + b) = 2 ^ c :=
   congrArg (2 ^ ·) h
@@ -510,7 +491,7 @@ private theorem mont_part1_nat (s : BitVec 64) (hS : s.toNat < 2 ^ 63) :
   have hLF : SCALAR_LFACTOR.toNat = 0x12547e1b := rfl
   have hN : p.2.toNat = (s.toNat * 0x12547e1b) % 2 ^ 29 := by
     dsimp only [p, scalarMontPart1]
-    rw [bv32_and_m29_p1, BitVec.toNat_mul, u64Lo_toNat_p1, hLF]
+    rw [bv32_and_m29_toNat, BitVec.toNat_mul, u64Lo_toNat_p1, hLF]
     have hd1 : 2 ^ 29 ∣ 2 ^ 32 := ⟨2 ^ 3, by decide⟩
     rw [Nat.mod_mod_of_dvd _ hd1, Nat.mul_mod, Nat.mod_mod_of_dvd _ hd1, ← Nat.mul_mod]
   have hNlt : p.2.toNat < 2 ^ 29 := by rw [hN]; exact Nat.mod_lt _ (by decide)
@@ -525,7 +506,7 @@ private theorem mont_part1_nat (s : BitVec 64) (hS : s.toNat < 2 ^ 63) :
     rw [← Nat.add_mod, hFac, Nat.mul_mod, hInv, Nat.mul_zero, Nat.zero_mod]
   have hC : p.1.toNat = (s.toNat + p.2.toNat * (edL29 (f9 0)).toNat) / 2 ^ 29 := by
     change ((s + p.2.zeroExtend 64 * (edL29 (f9 0)).zeroExtend 64).ushiftRight 29).toNat = _
-    rw [bv64_shr_toNat_p1, BitVec.toNat_add, hProd, Nat.mod_eq_of_lt hSumLt]
+    rw [bv64_ushiftRight_toNat, BitVec.toNat_add, hProd, Nat.mod_eq_of_lt hSumLt]
   refine ⟨hNlt, ?_, ?_⟩
   · rw [hC]
     have hd := Nat.div_add_mod (s.toNat + p.2.toNat * (edL29 (f9 0)).toNat) (2 ^ 29)
@@ -539,9 +520,9 @@ private theorem mont_part2_nat (s : BitVec 64) :
   intro q
   have hW : q.2.toNat = s.toNat % 2 ^ 29 := by
     dsimp only [q, scalarMontPart2]
-    rw [bv32_and_m29_p1, u64Lo_toNat_p1]
+    rw [bv32_and_m29_toNat, u64Lo_toNat_p1]
     exact Nat.mod_mod_of_dvd _ ⟨2 ^ 3, by decide⟩
-  have hC : q.1.toNat = s.toNat / 2 ^ 29 := bv64_shr_toNat_p1 s 29
+  have hC : q.1.toNat = s.toNat / 2 ^ 29 := bv64_ushiftRight_toNat s 29
   refine ⟨by rw [hW]; exact Nat.mod_lt _ (by decide), ?_⟩
   rw [hC, hW]
   have hd := Nat.div_add_mod s.toNat (2 ^ 29); rw [Nat.mul_comm] at hd; exact hd
@@ -561,7 +542,7 @@ private theorem mont_p2_eq {q : BitVec 64 × BitVec 32} {s : BitVec 64}
   subst hq
   obtain ⟨h1, h2⟩ := mont_part2_nat s
   refine ⟨h1, h2, ?_⟩
-  dsimp only [scalarMontPart2]; rw [bv64_shr_toNat_p1]; omega
+  dsimp only [scalarMontPart2]; rw [bv64_ushiftRight_toNat]; omega
 
 private theorem bv64_add_noWrap_p1 {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
     (x + y).toNat = x.toNat + y.toNat := by
@@ -1038,7 +1019,7 @@ private theorem mont_addM {u : BitVec 64} {n : BitVec 32} {i : Fin 9} {k : Nat}
   have bm : (mL64 n i).toNat < 2 ^ 58 := by
     change (n.zeroExtend 64 * (edL29 i).zeroExtend 64).toNat < 2 ^ 58
     rw [em]
-    exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt hn (edL29_lt_29_p1 i)) (by decide)
+    exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt hn (edL29_lt_29 i)) (by decide)
   have hlt : u.toNat + (mL64 n i).toNat < (k + 1) * 2 ^ 58 := by
     rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add hu bm
   have h64 : u.toNat + (mL64 n i).toNat < 2 ^ 64 :=

@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepScalar
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `VerifyingKey::verify_raw` Segment C & Combined Segments B + C (`0x6001_311a..0x6001_3490`)
@@ -545,7 +547,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
         change pC ⋆ (pAX ⋆ pAY ⋆ pAZ ⋆ pAT) ⋆ pS ⋆ pH ⋆
           (p464_0 ⋆ p504_0 ⋆ p544_0 ⋆ p584_0) ⋆ pANaf0 ⋆ pBNaf0 ⋆
           (p1136_0 ⋆ p1176) ⋆ (p2416_0 ⋆ p2456) ⋆ pRoD2 ⋆ pRoBP ⋆ fr = pC ⋆ p1136_0 ⋆ pAX ⋆ fr1
-        dsimp only [fr1, bKeep]; ac_rfl) rfl
+        dsimp only [fr1, bKeep]; sep_perm) rfl
   -- 2. `fe2625_neg(sp+1136)` (`nxW` at `sp+1136`)
   let fr2 := pAX ⋆ fr1
   obtain ⟨s2, calW2, nxW, hAt2, hNXMod, hNXBnd⟩ :=
@@ -555,7 +557,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       (fun i hi => Nat.lt_trans (hBAX i hi) (by decide)) (by decide) hAt1 (by
         let pC := (CryptoRegionV2.word spCal calWords calW1).asSep
         let p1136x := (CryptoRegionV2.word (spF + 1136#32) 10 axW).asSep
-        change pC ⋆ p1136x ⋆ pAX ⋆ fr1 = pC ⋆ p1136x ⋆ fr2; dsimp only [fr2]; ac_rfl) rfl
+        change pC ⋆ p1136x ⋆ pAX ⋆ fr1 = pC ⋆ p1136x ⋆ fr2; dsimp only [fr2]; sep_perm) rfl
   -- 3. `memcpy(sp+504, sp+248, 40)` (`A.Y → sp+504`)
   let pNX := (CryptoRegionV2.word (spF + 1136#32) 10 nxW).asSep
   let fr3 := pNX ⋆ pAX ⋆ pAZ ⋆ pAT ⋆ (p464_0 ⋆ p544_0 ⋆ p584_0) ⋆ p1176 ⋆ p2416_0 ⋆ p2456 ⋆ bKeep
@@ -565,7 +567,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h504.2.1 h504.2.2 h248.2.1 h248.2.2 (by decide) hAt2 (by
         let pC := (CryptoRegionV2.word spCal calWords calW2).asSep
         change pC ⋆ pNX ⋆ fr2 = pC ⋆ p504_0 ⋆ pAY ⋆ fr3
-        dsimp only [fr2, fr1, fr3]; ac_rfl) rfl
+        dsimp only [fr2, fr1, fr3]; sep_perm) rfl
   -- 4. `memcpy(sp+544, sp+288, 40)` (`A.Z → sp+544`)
   let p504y := (CryptoRegionV2.word (spF + 504#32) 10 ayW).asSep
   let fr4 := p504y ⋆ pAY ⋆ pNX ⋆ pAX ⋆ pAT ⋆ (p464_0 ⋆ p584_0) ⋆ p1176 ⋆ p2416_0 ⋆ p2456 ⋆ bKeep
@@ -575,7 +577,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h544.2.1 h544.2.2 h288.2.1 h288.2.2 (by decide) hAt3 (by
         let pC := (CryptoRegionV2.word spCal calWords calW3).asSep
         change pC ⋆ p504y ⋆ pAY ⋆ fr3 = pC ⋆ p544_0 ⋆ pAZ ⋆ fr4
-        dsimp only [fr3, fr4]; ac_rfl) rfl
+        dsimp only [fr3, fr4]; sep_perm) rfl
   -- 5. `memcpy(sp+2416, sp+328, 40)` (`A.T → sp+2416`)
   let p544z := (CryptoRegionV2.word (spF + 544#32) 10 azW).asSep
   let fr5 := p544z ⋆ pAZ ⋆ p504y ⋆ pAY ⋆ pNX ⋆ pAX ⋆ (p464_0 ⋆ p584_0) ⋆ p1176 ⋆ p2456 ⋆ bKeep
@@ -585,7 +587,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h2416.2.1 h2416.2.2 h328.2.1 h328.2.2 (by decide) hAt4 (by
         let pC := (CryptoRegionV2.word spCal calWords calW4).asSep
         change pC ⋆ p544z ⋆ pAZ ⋆ fr4 = pC ⋆ p2416_0 ⋆ pAT ⋆ fr5
-        dsimp only [fr4, fr5]; ac_rfl) (by rw [h2416Eq]; rfl)
+        dsimp only [fr4, fr5]; sep_perm) (by rw [h2416Eq]; rfl)
   -- 6. `fe2625_neg(sp+2416)` (`ntW` at `sp+2416`)
   let fr6 := pAT ⋆ fr5
   obtain ⟨s6, calW6, ntW, hAt6, hNTMod, hNTBnd⟩ :=
@@ -595,7 +597,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       (fun i hi => Nat.lt_trans (hBAT i hi) (by decide)) (by decide) hAt5 (by
         let pC := (CryptoRegionV2.word spCal calWords calW5).asSep
         let p2416t := (CryptoRegionV2.word (spF + 2416#32) 10 atW).asSep
-        change pC ⋆ p2416t ⋆ pAT ⋆ fr5 = pC ⋆ p2416t ⋆ fr6; dsimp only [fr6]; ac_rfl)
+        change pC ⋆ p2416t ⋆ pAT ⋆ fr5 = pC ⋆ p2416t ⋆ fr6; dsimp only [fr6]; sep_perm)
       (by rw [h2416Eq]; rfl)
   -- 7. `memcpy(sp+464, sp+1136, 40)` (`nxW → sp+464`)
   let pNT := (CryptoRegionV2.word (spF + 2416#32) 10 ntW).asSep
@@ -606,7 +608,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h464.2.1 h464.2.2 h1136.2.1 h1136.2.2 (by decide) hAt6 (by
         let pC := (CryptoRegionV2.word spCal calWords calW6).asSep
         change pC ⋆ pNT ⋆ fr6 = pC ⋆ p464_0 ⋆ pNX ⋆ fr7
-        dsimp only [fr6, fr5, fr7]; ac_rfl) rfl
+        dsimp only [fr6, fr5, fr7]; sep_perm) rfl
   -- 8. `memcpy(sp+584, sp+2416, 40)` (`ntW → sp+584`)
   let p464nx := (CryptoRegionV2.word (spF + 464#32) 10 nxW).asSep
   let fr8 := p464nx ⋆ pNX ⋆ pAT ⋆ p544z ⋆ pAZ ⋆ p504y ⋆ pAY ⋆ pAX ⋆ p1176 ⋆ p2456 ⋆ bKeep
@@ -616,7 +618,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h584.2.1 h584.2.2 h2416.2.1 h2416.2.2 (by decide) hAt7 (by
         let pC := (CryptoRegionV2.word spCal calWords calW7).asSep
         change pC ⋆ p464nx ⋆ pNX ⋆ fr7 = pC ⋆ p584_0 ⋆ pNT ⋆ fr8
-        dsimp only [fr7, fr8]; ac_rfl) (by rw [h2416Eq]; rfl)
+        dsimp only [fr7, fr8]; sep_perm) (by rw [h2416Eq]; rfl)
   -- Reassemble `ExtPointRegion (spF + 208)`, `ExtPointRegion (spF + 464)`, `tblA0`, `tblB0`!
   let p584nt := (CryptoRegionV2.word (spF + 584#32) 10 ntW).asSep
   have hNegA : ExtPointRegion (spF + 464#32) nxW ayW azW ntW =
@@ -657,12 +659,12 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
         have hSep12 : ∀ {a b c d e f g h i j k l : Mem 32 → Prop},
             a ⋆ b ⋆ (c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ h ⋆ i ⋆ j ⋆ k ⋆ l) =
             (j ⋆ i ⋆ g ⋆ e) ⋆ (c ⋆ h ⋆ f ⋆ a) ⋆ (d ⋆ k) ⋆ (b ⋆ l) := by
-          intros; ac_rfl
+          intros; sep_perm
         have hM : p584nt ⋆ pNT ⋆ (p464nx ⋆ pNX ⋆ pAT ⋆ p544z ⋆ pAZ ⋆ p504y ⋆ pAY ⋆ pAX ⋆
             p1176 ⋆ p2456) = pExtA ⋆ pExtNegA ⋆ pTblA0 ⋆ pTblB0 := by
           rw [hSep12]; dsimp only [pExtA, pExtNegA, pTblA0, pTblB0]
           rw [hSpA, hNegA, ← hG1136, ← hG2416]
-        dsimp only [fr8, fr9, bCmn, bKeep]; rw [← hM]; ac_rfl) rfl
+        dsimp only [fr8, fr9, bCmn, bKeep]; rw [← hM]; sep_perm) rfl
   -- 10. `naf5(sp+880, sp+400)` (`a1 := s0 = sp+400`)
   let pANaf := (CryptoRegionV2.byte (spF + 624#32) 256 aNaf).asSep
   let fr10 := pANaf ⋆ pH ⋆ bCmn
@@ -672,7 +674,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h880.2.1 h880.2.2 h400.2.1 h400.2.2 hSBnd (by decide) hAt9 (by
         let pC := (CryptoRegionV2.word spCal calWords calW9).asSep
         change pC ⋆ pANaf ⋆ pH ⋆ fr9 = pC ⋆ pBNaf0 ⋆ pS ⋆ fr10
-        dsimp only [fr9, fr10]; ac_rfl)
+        dsimp only [fr9, fr10]; sep_perm)
       (by rw [show spF + 400#32 = 0#32 + (spF + 400#32) by rw [BitVec.zero_add]]; rfl)
   -- 11. Leading-zero scan loop (`0x60013440..0x6001345e`, finds `i0 < 256` in `s0`)
   let pCal10 := (CryptoRegionV2.word spCal calWords calW10).asSep
@@ -681,7 +683,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
   obtain ⟨s11, c11, i0, hi0, hZero, hAt11, hC11S0, hC11S2⟩ :=
     vr_leading_zero_scan (c0 := c9) fr11 hSpFAl hSpFNW rfl hS3 (hAt10.reframe (by
       change pCal10 ⋆ pBNaf ⋆ pS ⋆ fr10 = pANaf ⋆ pBNaf ⋆ fr11
-      dsimp only [fr10, fr11]; ac_rfl))
+      dsimp only [fr10, fr11]; sep_perm))
   -- 12. `NafLookupTable5::from(sp+1136, sp+464)` (`s6 := sp+1136`, table for `edPointNeg A`)
   let c12 : CurveCal12 := { c11 with s6 := spF + 1136#32 }
   let fr12 := pANaf ⋆ pBNaf ⋆ pS ⋆ pH ⋆ pExtA ⋆ pTblB0 ⋆ pRoBP ⋆ fr
@@ -691,7 +693,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       h1136_320.2.1 h1136_320.2.2 ⟨h464_40.2.1, h464_40.2.2⟩ h464_40.2.2
       hNXBnd hBAY hBAZ hNTBnd (by decide) hAt11 (by
         change pANaf ⋆ pBNaf ⋆ fr11 = pCal10 ⋆ pTblA0 ⋆ pExtNegA ⋆ pRoD2 ⋆ fr12
-        dsimp only [fr11, bCmn, fr12]; ac_rfl) rfl
+        dsimp only [fr11, bCmn, fr12]; sep_perm) rfl
   have hTblA : ∀ j < 8, NafTable5EntryOk (edPointNeg A) tblA j := fun j hj =>
     nafTable5EntryOk_mod_congr (edPointNeg_mod_eq hAX hAY hAZ hAT hNXMod hNTMod) (hTblA1 j hj)
   -- 13. `NafLookupTable5::from(sp+2416, 0x6001_6880)` (`s7 := sp+2416`, table for `edPointBase`)
@@ -708,7 +710,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
       rodata_basepoint_bnds.1 rodata_basepoint_bnds.2.1 rodata_basepoint_bnds.2.2.1
       rodata_basepoint_bnds.2.2.2 (by decide) hAt12 (by
         change pCal12 ⋆ pTblA ⋆ pExtNegA ⋆ pRoD2 ⋆ fr12 = pCal12 ⋆ pTblB0 ⋆ pBpExt ⋆ pRoD2 ⋆ fr13
-        dsimp only [fr12, fr13, pRoBP, pBpExt]; rw [rodata_basepoint_eq_ext]; ac_rfl)
+        dsimp only [fr12, fr13, pRoBP, pBpExt]; rw [rodata_basepoint_eq_ext]; sep_perm)
       (by dsimp only [c13]; rw [h2416Eq]; rfl)
   have hTblB : ∀ j < 8, NafTable5EntryOk edPointBase tblB j := fun j hj => by
     rw [← rodata_basepoint_val]; exact hTblB1 j hj
@@ -736,7 +738,7 @@ private theorem vr_segment_c_correct {env : MmioEnv 32} (vc : VerifyRawScalarCon
   rw [hNegAW]
   change pCal13 ⋆ pTblB ⋆ pBpExt ⋆ pRoD2 ⋆ fr13 =
     pCal13 ⋆ pExtA ⋆ pS ⋆ pH ⋆ pExtNegA ⋆ pANaf ⋆ pBNaf ⋆ pTblA ⋆ pTblB ⋆ pRoD2 ⋆ pRoBP ⋆ fr
-  dsimp only [fr13, pRoBP, pBpExt]; rw [rodata_basepoint_eq_ext]; ac_rfl
+  dsimp only [fr13, pRoBP, pBpExt]; rw [rodata_basepoint_eq_ext]; sep_perm
 
 
 /-! ## 7. Combined Segments B + C Headline Theorem (`0x6001_311a..0x6001_3490`) -/
@@ -872,7 +874,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
       (s1136 := s1136) (s3696 := qW) (s3816 := rRegW) (hB := hB) frB (by omega)
       hVCal hCalNW hSpFAl hSpFNW hS1 hS7 (hAt.reframe (by
         rw [hSp464, hSp880, hSp1136, hSp3696, hSp3816]
-        dsimp only [frB, bLoKeep, bTailB, bRoC, spF]; ac_rfl))
+        dsimp only [frB, bLoKeep, bTailB, bRoC, spF]; sep_perm))
   -- Reglue slices for Segment C
   let s464B : Nat → BitVec 32 := fun i => if i < 9 then s464' i else s464 i
   have hG464 : (CryptoRegionV2.word (spF + 464#32) 9 s464').asSep ⋆
@@ -994,7 +996,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
         (CryptoRegionV2.word (spF + 3816#32) 40 rWB).asSep ⋆
         (CryptoRegionV2.word (spF + 3976#32) 40 eWB).asSep := by
       rw [← hG464, ← hG880, ← hG1136, ← hG3696, ← hG3816, ← hG3976]
-      dsimp only [bTailB, pAN0, pS24]; ac_rfl
+      dsimp only [bTailB, pAN0, pS24]; sep_perm
     have h3 : pC ⋆ pHC ⋆ (CryptoRegionV2.word (spF + 464#32) 9 s464').asSep ⋆
         (CryptoRegionV2.word (spF + 880#32) 9 s880').asSep ⋆
         (CryptoRegionV2.word (spF + 1136#32) 16 s1136').asSep ⋆
@@ -1012,7 +1014,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
          (CryptoRegionV2.word (spF + 3816#32) 9 s3816').asSep ⋆
          (CryptoRegionV2.byte (spF + 3976#32) 64 hB).asSep ⋆ bTailB) ⋆
         bRoB ⋆ bLoKeep ⋆ bRoC := by
-      dsimp only [frB, bRoB]; ac_rfl
+      dsimp only [frB, bRoB]; sep_perm
     change pC ⋆ pHC ⋆ (CryptoRegionV2.word (spF + 464#32) 9 s464').asSep ⋆
         (CryptoRegionV2.word (spF + 880#32) 9 s880').asSep ⋆
         (CryptoRegionV2.word (spF + 1136#32) 16 s1136').asSep ⋆
@@ -1025,7 +1027,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
         pC ⋆ pExtA ⋆ pS ⋆ pHC ⋆ (CryptoRegionV2.word (spF + 464#32) 40 s464B).asSep ⋆
         pAN0 ⋆ (CryptoRegionV2.byte (spF + 880#32) 256 bNafB).asSep ⋆
         (CryptoRegionV2.word (spF + 1136#32) 320 s1136B).asSep ⋆ pS24 ⋆ pD2 ⋆ pBP ⋆ frC
-    rw [h3, h1]; dsimp only [bLoKeep, bRoC, frC, pExtA, pS, pD2, pBP]; ac_rfl)
+    rw [h3, h1]; dsimp only [bLoKeep, bRoC, frC, pExtA, pS, pD2, pBP]; sep_perm)
   obtain ⟨sEnd, cEnd, calWC, negAW, tblA, tblB, aNaf, bNaf, i0, hi0, hZero, hAtC, hS0E, hS2E,
     hS6E, hS7E, hADig, hBDig, hASum, hBSum, hTblA, hTblB⟩ :=
     vr_segment_c_correct vc frC hCal ⟨hVCal.1, hVCal.2⟩ hCalNW hSpFAl hSpFNW hCBS3
@@ -1109,7 +1111,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
             show ¬(116 + i < 72) by omega, show ¬(116 + i < 82) by omega,
             show ¬(116 + i < 92) by omega, show ¬(116 + i < 100) by omega,
             show ¬(116 + i < 108) by omega, show ¬(116 + i < 116) by omega])]
-    ac_rfl
+    sep_perm
   refine ⟨sEnd, cEnd, i0, calWC, loW', tblA, tblB,
     qWB, (fun i => qWB (10 + i)), (fun i => qWB (20 + i)),
     rWB, (fun i => rWB (10 + i)), (fun i => rWB (20 + i)), (fun i => rWB (30 + i)),
@@ -1119,7 +1121,7 @@ theorem bao1xBoot0_verify_raw_scalar_naf_correct (env : MmioEnv 32)
   rw [← word30_eq_projPointRegion (spF + 3696#32) qWB,
       ← word40_eq_extPointRegion (spF + 3816#32) rWB,
       ← word40_eq_extPointRegion (spF + 3976#32) eWB, ← hGLo]
-  dsimp only [frC, bRoB, spF]; ac_rfl
+  dsimp only [frC, bRoB, spF]; sep_perm
 
 end -- public section
 

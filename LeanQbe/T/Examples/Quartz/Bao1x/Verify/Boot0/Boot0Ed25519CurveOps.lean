@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 3A: Curve25519 Niels Conversion & Point Doubling
@@ -28,13 +30,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 
-public section
 
-private theorem emptyMemV2_c (dmem : Mem 32) :
-    (CryptoMemV2.mk .empty .empty .empty .empty .empty .empty).Matches (Eq dmem) dmem := by
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  unfold CryptoMemV2.asSep CryptoRegionV2.asSep; dsimp only
-  simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
+public section
 
 abbrev cAluRunCheck {α : Type} (n : Nat) (rf : RegFile 32)
     (pc0 spV : BitVec 32) (c0 : CurveCal12) (proj : CryptoRegsV2 → α)
@@ -85,7 +82,7 @@ private theorem cAluRun_curveAt {α : Type} {env : MmioEnv 32} {st0 s : MmioStat
     cryptoSymRunV2_checkpoint env n ⟨pc0, r0, mE⟩ (Eq s.mach.data.dmem) s
       (fun cs => match cs with
         | ⟨pc, regs, mem⟩ => (mem, pc, (regs.get .sp).eval, cal12OfSym regs, proj regs))
-      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_c _⟩ hRun
+      (mE, pc1, sp1, c1, out) ⟨hPc, hAg, emptyMemV2_matches _⟩ hRun
   have hMEq : mem1 = mE := congrArg Prod.fst hEq; subst hMEq
   have hDmem : st1.mach.data.dmem = s.mach.data.dmem := by
     rcases hMem1 with ⟨_, _, _, _, _, _, hSep⟩
@@ -971,7 +968,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
       (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 23)) 5 (fun i => stkW (23 + i))).asSep ⋆
         fr0 := by
     rw [hSplitStk, hExtO, hExtI, hD2Eq] at hMem
-    dsimp only [fr0, rC, rD2]; refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
+    dsimp only [fr0, rC, rD2]; fperm hMem
   let c0P : CurveCal12 :=
     { c0 with s0 := (spF + 92#32) + (-80 : Int64).toBitVec.setWidth 32,
               s1 := 0#32 + pIn, s2 := pIn + 40#32, s3 := 0#32 + pOut }
@@ -1000,7 +997,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM1) := by
     have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM1] at hM ⊢
     have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 3 stk3 ⋆ rI 10 yW ⋆ frM1 := by
-      dsimp only [frM1]; refine Eq.mp (congrFun ?_ _) hM; ac_rfl
+      dsimp only [frM1]; fperm hM
     dsimp only [rC] at hM'; rw [hSpEqM1, sep_rot3] at hM'; exact hM'
   obtain ⟨_, st2, tW1, s0W1, hB1, hL1, hPc2, hSp2, hC2', hM2', hs0Eq1⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM1)
@@ -1094,7 +1091,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
     fun i hi => by rw [hzEq i hi]; exact hBZ i hi, hT2dBnd⟩
   rw [← hwC, ← hwB, ← hwA, hExtO, hExtI, hD2Eq]
   dsimp only [rC, rPad, rS, rO, rI, rD2, rSv] at hMemF ⊢
-  refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl
+  fperm hMemF
 
 /-! ## 4. `ProjectivePoint::double` (`0x6001_0e04`, 120 insns, via `CurveBaseContracts`) -/
 
@@ -1201,7 +1198,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
       spF + BitVec.ofNat 32 (4 * 82) by rw [BitVec.add_assoc]; rfl] at h7
     rw [show spF + BitVec.ofNat 32 (4 * 82) + BitVec.ofNat 32 (4 * 1) =
       spF + BitVec.ofNat 32 (4 * 83) by rw [BitVec.add_assoc]; rfl] at h8s
-    rw [h0, h1, h2, h3, h4, h5, h6, h7, h8s]; ac_rfl
+    rw [h0, h1, h2, h3, h4, h5, h6, h7, h8s]; sep_perm
   have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 88 →
       WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
     wordNoWrap_offset (off := o) (m := m) hVStk hm ho
@@ -1224,7 +1221,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
       (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 83)) 5 (fun i => stkW (83 + i))).asSep ⋆
         fr0 := by
     rw [hSplitStk, hExtO, hProjI] at hMem; dsimp only [fr0, rC]
-    refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
+    fperm hMem
   let c0P : CurveCal12 := { c0 with s2 := 0#32 + pOut, s3 := 0#32 + pIn }
   obtain ⟨st1, _, svW, hAt1, hR1, hO1, hsv0, hsv1, hsv2, hsv3, hsv4⟩ :=
     enterSave5Run fr0 11
@@ -1252,7 +1249,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal (calWords - 68) calW).asSep ⋆ frS0) := by
     have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frS0] at hM ⊢
     have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rTmp (fun i => stkW (62 + i)) ⋆ rI 0 xW ⋆ frS0 := by
-      dsimp only [frS0]; refine Eq.mp (congrFun ?_ _) hM; ac_rfl
+      dsimp only [frS0]; fperm hM
     dsimp only [rC] at hM'; rw [hSpEqS0, sep_rot3] at hM'; exact hM'
   obtain ⟨st2, tW0, tmpW0, hB1, hL1, hPc2, hSp2, hC2', hM2', hXLo, hXHi, hXB63, hXMod⟩ :=
     bao1xBoot0_fe2625_square_internal_correct env st1
@@ -1319,7 +1316,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
       (by rw [(hR6b .a0).trans hO6b, BitVec.add_assoc spF]; rfl)
       (hVSl 62 20 tmpW4 (by decide) (by decide)).toValid hZLo hZHi
       (by have hM := hAt6b.2.2.2.2.2; dsimp only [rC, rS, rTmp, rO, rI, rPad2, rPad1, rSv] at hM ⊢
-          refine Eq.mp (congrFun ?_ _) hM; ac_rfl)
+          fperm hM)
   have hAt7 : CurveAt env st st7 0x6001_0e7a#32 spF c3 (rTmp tmpW5 ⋆ (rC cW5 ⋆ rPad2 ⋆ rS 2 xxW ⋆
     rS 12 yyW ⋆ rS 22 stk22 ⋆ rS 32 stk32 ⋆ rS 42 stk42 ⋆ rS 52 stk52 ⋆ rPad1 ⋆ rSv ⋆ rO 0 o0 ⋆
     rO 10 o1 ⋆ rO 20 o2 ⋆ rO 30 o3 ⋆ rI 0 xW ⋆ rI 10 yW ⋆ rI 20 zW ⋆ frame)) := by
@@ -1496,7 +1493,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
     fun i hi => by rw [hCtEq i hi]; exact hTOutBnd i hi⟩
   rw [← hg9, ← hg8, ← hg7, ← hg6, ← hg5, ← hg4, ← hg3, ← hg2, ← hg1, hExtO, hProjI]
   dsimp only [rC, rPad2, rS, rTmp, rPad1, rO, rI, rSv] at hMemF ⊢
-  refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl
+  fperm hMemF
 
 /-- `ProjectivePoint::double` step combinator (parameterized over `CurveBaseContracts`). -/
 theorem stepDouble {env : MmioEnv 32} (cb : CurveBaseContracts env)

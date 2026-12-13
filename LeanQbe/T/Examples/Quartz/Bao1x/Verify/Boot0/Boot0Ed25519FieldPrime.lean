@@ -99,7 +99,7 @@ private theorem prime_coprime_of_ne {p q : Nat} (hp : IsPrime p) (hq : IsPrime q
     · have := hp.1; omega
     · exact hne hEq
 
-theorem prime_dvd_mul {p a b : Nat} (hp : IsPrime p) (h : p ∣ a * b) : p ∣ a ∨ p ∣ b := by
+private theorem prime_dvd_mul {p a b : Nat} (hp : IsPrime p) (h : p ∣ a * b) : p ∣ a ∨ p ∣ b := by
   by_cases ha : p ∣ a
   · exact Or.inl ha
   · exact Or.inr ((prime_coprime_of_not_dvd hp ha).dvd_of_dvd_mul_left h)
@@ -357,7 +357,7 @@ private theorem mod_add_one_eq_one {x r : Nat} (hr : 2 ≤ r) (h : (x + 1) % r =
   apply mod_add_cancel (x := 1) (by omega)
   rw [Nat.add_comm, h, Nat.mod_eq_of_lt (by omega)]
 
-theorem prime_mul_cancel_left {p a b c : Nat} (hp : IsPrime p) (ha : ¬ (p ∣ a))
+private theorem prime_mul_cancel_left {p a b c : Nat} (hp : IsPrime p) (ha : ¬ (p ∣ a))
     (h : (a * b) % p = (a * c) % p) : b % p = c % p := by
   have hpPos : 0 < p := by have := hp.1; omega
   have hSub : ∀ x y : Nat, x < p → y < p → x ≤ y → (a * x) % p = (a * y) % p → x = y := by

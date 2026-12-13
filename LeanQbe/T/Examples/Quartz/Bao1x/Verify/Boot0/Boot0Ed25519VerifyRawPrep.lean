@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRaw
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepNaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarSubL
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # End-to-End Verification of `VerifyingKey::verify_raw` Top Half (`0x6001_2cfe..0x6001_3490`)
@@ -85,7 +87,7 @@ private theorem split_word_at (p : BitVec 32) (n1 n2 : Nat) (w : Nat → BitVec 
       (CryptoRegionV2.word (p + BitVec.ofNat 32 (4 * n1)) n2 (fun i => w (n1 + i))).asSep :=
   wordRegionV2_split_at p n1 n2 w h
 
-private theorem split_stk1048_for_seg_a (spF : BitVec 32) (stkW : Nat → BitVec 32) :
+public theorem split_stk1048_for_seg_a (spF : BitVec 32) (stkW : Nat → BitVec 32) :
     (CryptoRegionV2.word spF 1048 stkW).asSep =
       (CryptoRegionV2.word spF 2 stkW).asSep ⋆
       (CryptoRegionV2.word (spF + 8#32) 42 (fun i => stkW (2 + i))).asSep ⋆
@@ -132,7 +134,7 @@ private theorem split_stk1048_for_seg_a (spF : BitVec 32) (stkW : Nat → BitVec
       show (92 : Nat) = 44 + 48 from rfl, stepL 44 48 (by decide),
       show (44 : Nat) = 2 + 42 from rfl, stepL 2 42 (by decide)]
 
-private theorem glue_word_pair (p : BitVec 32) (n1 n2 : Nat) (w1 w2 : Nat → BitVec 32)
+public theorem glue_word_pair (p : BitVec 32) (n1 n2 : Nat) (w1 w2 : Nat → BitVec 32)
     (h : 4 * (n1 + n2) ≤ 2 ^ 32) :
     ∃ w, (CryptoRegionV2.word p n1 w1).asSep ⋆
          (CryptoRegionV2.word (p + BitVec.ofNat 32 (4 * n1)) n2 w2).asSep =
@@ -145,7 +147,7 @@ private theorem glue_word_pair (p : BitVec 32) (n1 n2 : Nat) (w1 w2 : Nat → Bi
         dsimp only [w]; simp only [show ¬(n1 + i < n1) by omega, ↓reduceIte]
         exact congrArg w2 (by omega))]
 
-private theorem glue_byte_pair (p : BitVec 32) (n1 n2 : Nat) (b1 b2 : Nat → UInt8)
+public theorem glue_byte_pair (p : BitVec 32) (n1 n2 : Nat) (b1 b2 : Nat → UInt8)
     (h : n1 + n2 ≤ 2 ^ 32) :
     ∃ b, (CryptoRegionV2.byte p n1 b1).asSep ⋆
          (CryptoRegionV2.byte (p + BitVec.ofNat 32 n1) n2 b2).asSep =
@@ -157,33 +159,6 @@ private theorem glue_byte_pair (p : BitVec 32) (n1 n2 : Nat) (b1 b2 : Nat → UI
       byteRegionV2_congr _ n2 (fun i => b (n1 + i)) b2 (fun i _ => by
         dsimp only [b]; simp only [show ¬(n1 + i < n1) by omega, ↓reduceIte]
         exact congrArg b2 (by omega))]
-
-private theorem sep_prep_in (c0 c16 s0 s8 s176 s368 s432 s464 s624 s688 s880 s944 s1136 s1264
-    s2416 s2584 s3696 s3816 s3976 s4040 pad sv vk1 vk2 sg mg roDom roR roRR roL roD2 roBP
-    fr : Mem 32 → Prop) :
-    (c0 ⋆ c16) ⋆ (s0 ⋆ s8 ⋆ s176 ⋆ s368 ⋆ s432 ⋆ s464 ⋆ s624 ⋆ s688 ⋆ s880 ⋆ s944 ⋆ s1136 ⋆
-      s1264 ⋆ s2416 ⋆ s2584 ⋆ s3696 ⋆ s3816 ⋆ s3976 ⋆ s4040 ⋆ pad ⋆ sv) ⋆
-      vk1 ⋆ vk2 ⋆ sg ⋆ mg ⋆ roDom ⋆ roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆ fr =
-    c16 ⋆ s8 ⋆ s176 ⋆ s368 ⋆ s624 ⋆ s880 ⋆ s1136 ⋆ s2416 ⋆ s3976 ⋆ sv ⋆ vk1 ⋆ vk2 ⋆ sg ⋆ mg ⋆
-      roDom ⋆ (c0 ⋆ s0 ⋆ s432 ⋆ s464 ⋆ s688 ⋆ s944 ⋆ s1264 ⋆ s2584 ⋆ s3696 ⋆ s3816 ⋆ s4040 ⋆ pad ⋆
-      roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆ fr) := by ac_rfl
-
-private theorem sep_prep_mid (c16 s8 pk ex r368 s400 s624 s880 s1136 s2416 hB sv vk1 vk2 sg mg
-    roDom c0 s0 s432 s464 s688 s944 s1264 s2584 s3696 s3816 s4040 pad roR roRR roL roD2 roBP
-    fr : Mem 32 → Prop) :
-    c16 ⋆ s8 ⋆ pk ⋆ ex ⋆ r368 ⋆ s400 ⋆ s624 ⋆ s880 ⋆ s1136 ⋆ s2416 ⋆ hB ⋆ sv ⋆ vk1 ⋆ vk2 ⋆ sg ⋆
-      mg ⋆ roDom ⋆ (c0 ⋆ s0 ⋆ s432 ⋆ s464 ⋆ s688 ⋆ s944 ⋆ s1264 ⋆ s2584 ⋆ s3696 ⋆ s3816 ⋆ s4040 ⋆
-      pad ⋆ roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆ fr) =
-    (c0 ⋆ c16) ⋆ ((s0 ⋆ s8) ⋆ pk) ⋆ ex ⋆ r368 ⋆ s400 ⋆ s432 ⋆ s464 ⋆ (s624 ⋆ s688) ⋆
-      (s880 ⋆ s944) ⋆ (s1136 ⋆ s1264) ⋆ (s2416 ⋆ s2584) ⋆ s3696 ⋆ s3816 ⋆ hB ⋆ s4040 ⋆
-      roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆ (pad ⋆ sv ⋆ vk1 ⋆ vk2 ⋆ sg ⋆ mg ⋆ roDom ⋆ fr) := by ac_rfl
-
-private theorem sep_prep_out (c lo aN bN tA tB q r e roR roRR roL roD2 roBP pad sv vk1 vk2 sg mg
-    roDom fr : Mem 32 → Prop) :
-    c ⋆ lo ⋆ aN ⋆ bN ⋆ tA ⋆ tB ⋆ q ⋆ r ⋆ e ⋆ roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆
-      (pad ⋆ sv ⋆ vk1 ⋆ vk2 ⋆ sg ⋆ mg ⋆ roDom ⋆ fr) =
-    c ⋆ lo ⋆ aN ⋆ bN ⋆ tA ⋆ tB ⋆ q ⋆ r ⋆ e ⋆ pad ⋆ sv ⋆ vk1 ⋆ vk2 ⋆ sg ⋆ mg ⋆ roDom ⋆
-      roR ⋆ roRR ⋆ roL ⋆ roD2 ⋆ roBP ⋆ fr := by ac_rfl
 
 /-! ## 3. Master End-to-End Theorem (`0x6001_2cfe..0x6001_3490`, ALL 576 Insns) -/
 
@@ -346,11 +321,17 @@ theorem bao1xBoot0_verify_raw_prep_correct (env : MmioEnv 32)
   obtain ⟨kA, sA, cal16A, s8A, s1136A, s2416A, hW, pfxRd, pfxWr, hBA, hLA, hRdEq, hWrRds, hOrdA,
     hPA, hSpA, hS1A, hS2A, hS7A, _, hMA⟩ :=
     bao1xBoot0_verify_raw_seg_a_correct env cc
-      (frame := frSegA) hLay hLive hPc (hSp.trans hSpEq) hA0 hA1 hA2 hA3 hA4 hA5 hRa hSpFAl hSpFSr
+      (frame := frSegA) (cal16W := fun i => calW (calWords - 16 + i))
+      (s8W := fun i => stkW (2 + i)) (s176W := fun i => stkW (44 + i))
+      (s368W := fun i => stkW (92 + i)) (s624W := fun i => stkW (156 + i))
+      (s880W := fun i => stkW (220 + i)) (s1136W := fun i => stkW (284 + i))
+      (s2416W := fun i => stkW (604 + i)) (s3976W := fun i => stkW (994 + i))
+      (sv0W := fun i => stkW (1035 + i)) (axW := axW) (ayW := ayW) (azW := azW) (atW := atW)
+      (pkB := pkB) (sigB := sigB)
+      hLay hLive hPc (hSp.trans hSpEq) hA0 hA1 hA2 hA3 hA4 hA5 hRa hSpFAl hSpFSr
       hCal16Al hCal16Sr hVkNW hSigNW hMsgLt hMsgNW hRemAl
       (by dsimp only at hMem; rw [hCalSplit, split_stk1048_for_seg_a spF stkW] at hMem
-          exact sep_rw (sep_prep_in _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-            _) hMem)
+          dsimp only [spF, frSegA] at hMem ⊢; fperm hMem)
   -- Glue Segment A outputs into exact Segments B + C regions
   obtain ⟨calWA, hGCal⟩ := glue_word_pair spCal (calWords - 16) 16 calW cal16A (by omega)
   rw [show calWords - 16 + 16 = calWords by omega, hCalOff] at hGCal
@@ -404,13 +385,12 @@ theorem bao1xBoot0_verify_raw_prep_correct (env : MmioEnv 32)
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆
       (CryptoRegionV2.rodata RODATA_EDWARDS_D2_OFF 40).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_X_OFF 160).asSep ⋆ frBC := by
-    have hM1 := sep_rw (sep_prep_mid _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      _ _ _ _) hMA
-    rw [wordRegionV2_eq_byteRegionV2 (spF + 432#32) 8,
+    dsimp only [frSegA] at hMA
+    rw [wordRegionV2_eq_byteRegionV2 (spF + 432#32) 8, show (4 : Nat) * 8 = 32 from rfl,
         wordRegionV2_eq_byteRegionV2 (spF + 688#32) 48,
-        wordRegionV2_eq_byteRegionV2 (spF + 944#32) 48] at hM1
-    rw [hGCal, hGLo44, hGLo0, hG624, hG880, hG1136, hG2416] at hM1
-    exact hM1
+        wordRegionV2_eq_byteRegionV2 (spF + 944#32) 48] at hMA
+    dsimp only [frBC, svW, rf0]
+    rw [← hGCal, ← hGLo0, ← hGLo44, ← hG624, ← hG880, ← hG1136, ← hG2416]; fperm hMA
   -- Segments B + C (`0x6001_311a..0x6001_3490`, 0 additional MMIO events!)
   have hAtA : CurveAt env sA sA 0x6001311a#32 spF (cal12OfRf sA.mach.data.regs) _ :=
     ⟨⟨0, .refl _⟩, rfl, hPA, hSpA, rfl, hMBC⟩
@@ -433,7 +413,7 @@ theorem bao1xBoot0_verify_raw_prep_correct (env : MmioEnv 32)
     (congrArg CurveCal12.s2 hAtEnd.2.2.2.2.1).trans hS2E,
     (congrArg CurveCal12.s6 hAtEnd.2.2.2.2.1).trans hS6E,
     (congrArg CurveCal12.s7 hAtEnd.2.2.2.2.1).trans hS7E,
-    sep_rw (sep_prep_out _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) hAtEnd.2.2.2.2.2,
+    by dsimp only [spF, frBC] at hAtEnd ⊢; fperm hAtEnd.2.2.2.2.2,
     hADig, hBDig, hASum, hBSum, hTblA, hTblB⟩
 
 /-! ## 4. Trace-Scoped COMBOHASH Hardware Digest Consistency Bridge -/

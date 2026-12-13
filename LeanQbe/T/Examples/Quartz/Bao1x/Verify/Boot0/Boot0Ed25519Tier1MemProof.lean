@@ -252,32 +252,6 @@ public theorem boot0Steps_one {env : MmioEnv 32} {s1 s2 : MmioState 32}
     (h : Boot0Step env s1 s2) : Boot0Steps env 1 s1 s2 :=
   MmioByteSteps.step h (MmioByteSteps.refl _)
 
-private theorem rquad_ws {α : Type} (q : RQuad) (i : Nat) (v : RVal) (k : RQuad → α) :
-    q.withSet i v k = k (q.set i v) := by
-  cases q; match i with | 0 | 1 | 2 | _ + 3 => rfl
-
-private theorem rbank_ws {α : Type} (b : RBank16) (i : Nat) (v : RVal) (k : RBank16 → α) :
-    b.withSet i v k = k (b.set i v) := by
-  cases b; dsimp only [RBank16.withSet, RBank16.set]
-  split
-  · rw [rquad_ws, rquad_ws]; rfl
-  · split
-    · rw [rquad_ws, rquad_ws]; rfl
-    · split
-      · rw [rquad_ws, rquad_ws]; rfl
-      · rw [rquad_ws, rquad_ws]; rfl
-
-private theorem cregs_ws {α : Type} (cr : CryptoRegsV2) (r : Reg) (v : RVal)
-    (k : CryptoRegsV2 → α) : cr.withSet r v k = k (cr.set r v) := by
-  dsimp only [CryptoRegsV2.withSet, CryptoRegsV2.set]
-  split
-  · rfl
-  · cases cr; split <;> (rw [rbank_ws, rbank_ws]; rfl)
-
-private theorem cmem_ws {α : Type} (m : CryptoMemV2) (tag : Nat) (r : CryptoRegionV2)
-    (k : CryptoMemV2 → α) : m.withSet tag r k = k (m.set tag r) := by
-  cases m; match tag with | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
-
 public theorem mem_matches_cast {m1 m2 : CryptoMemV2} {frame : Mem 32 → Prop}
     {dmem : Mem 32} (hEq : m1 = m2) (h : m1.Matches frame dmem) : m2.Matches frame dmem :=
   hEq ▸ h
@@ -303,7 +277,7 @@ public theorem symV2_lw0_word (sz : Nat) (rd breg : Reg) (cpc base : BitVec 32)
     simp only [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq]; exact ⟨hAl, hBnd⟩
   simp only [hB, hG, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
              BitVec.add_zero, hC, ↓reduceIte]
-  rw [cregs_ws]
+  rw [CryptoRegsV2.withSet_eq]
 
 public theorem symV2_sw0_word (sz : Nat) (rs2 breg : Reg) (cpc base v : BitVec 32)
     (tag nWords : Nat) (words : Nat → BitVec 32) (off : BitVec 32)
@@ -320,7 +294,7 @@ public theorem symV2_sw0_word (sz : Nat) (rs2 breg : Reg) (cpc base v : BitVec 3
     simp only [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq]; exact ⟨hAl, hBnd⟩
   simp only [hB, hG, hV, withVal1, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
              BitVec.add_zero, hC, ↓reduceIte]
-  rw [cmem_ws]
+  rw [CryptoMemV2.withSet_eq]
 
 public theorem symV2_lbu0_byte (sz : Nat) (rd breg : Reg) (cpc base : BitVec 32)
     (tag nBytes : Nat) (bytes : Nat → UInt8) (off : BitVec 32)
@@ -335,7 +309,7 @@ public theorem symV2_lbu0_byte (sz : Nat) (rd breg : Reg) (cpc base : BitVec 32)
   have hC : Nat.blt off.toNat nBytes = true := Nat.blt_eq.mpr hBnd
   simp only [hB, hG, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
              BitVec.add_zero, hC, ↓reduceIte]
-  rw [cregs_ws]
+  rw [CryptoRegsV2.withSet_eq]
 
 public theorem symV2_addi_ptr (sz : Nat) (rd rs1 : Reg) (imm : Int64) (cpc base off : BitVec 32)
     (tag : Nat) (regs : CryptoRegsV2) (mem : CryptoMemV2)
@@ -343,31 +317,7 @@ public theorem symV2_addi_ptr (sz : Nat) (rd rs1 : Reg) (imm : Int64) (cpc base 
     cryptoSymOpV2 sz (.ADDI rd rs1 (.int64 imm)) ⟨cpc, regs, mem⟩ =
       some ⟨cpc + BitVec.ofNat 32 sz,
         regs.set rd (.ptr tag base (off + imm.toBitVec.setWidth 32)), mem⟩ := by
-  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [hB]; dsimp only; rw [cregs_ws]
-
-private theorem bv32_and3_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
-    x &&& 3#32 = 0#32 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, show (3#32 : BitVec 32).toNat = 2 ^ 2 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]; exact h
-
-private theorem bv32_neg_and3_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
-    (0#32 - x) &&& 3#32 = 0#32 := by
-  apply bv32_and3_of_mod4
-  rw [BitVec.toNat_sub, BitVec.toNat_zero]
-  have hx := x.isLt; omega
-
-private theorem bv32_and_neg4_of_mod4 (x : BitVec 32) (h : x.toNat % 4 = 0) :
-    x &&& (-4 : Int64).toBitVec.setWidth 32 = x := by
-  have hm : ((-4 : Int64).toBitVec.setWidth 32 : BitVec 32) = ~~~3#32 := by decide
-  rw [hm]
-  have hAnd0 : x &&& 3#32 = 0#32 := bv32_and3_of_mod4 x h
-  have hSplit : (x &&& ~~~3#32) ||| (x &&& 3#32) = x := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi,
-               decide_true, Bool.true_and]
-    cases x.getLsbD i <;> cases (3#32 : BitVec 32).getLsbD i <;> rfl
-  rw [hAnd0, BitVec.or_zero] at hSplit; exact hSplit
+  unfold cryptoSymOpV2 cryptoSymAluV2; dsimp only; rw [hB]; dsimp only; rw [CryptoRegsV2.withSet_eq]
 
 private theorem bv32_ult_iff (a b : BitVec 32) : a.ult b = true ↔ a.toNat < b.toNat := by
   simp [BitVec.ult]

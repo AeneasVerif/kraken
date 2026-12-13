@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveOps
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 3A: Curve25519 Group Operations & Semantic `is_small_order`
@@ -29,6 +31,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
+
 
 public section
 
@@ -184,7 +187,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       spF + BitVec.ofNat 32 (4 * 161) by rw [BitVec.add_assoc]; rfl] at h5
     rw [show spF + BitVec.ofNat 32 (4 * 161) + BitVec.ofNat 32 (4 * 10) =
       spF + BitVec.ofNat 32 (4 * 171) by rw [BitVec.add_assoc]; rfl] at h6
-    rw [h0, h1, h2, h3a, h3b, h3c, h4, h5, h6]; ac_rfl
+    rw [h0, h1, h2, h3a, h3b, h3c, h4, h5, h6]; sep_perm
   have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 176 →
       WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
     wordNoWrap_offset (off := o) (m := m) hVStk hm ho
@@ -218,7 +221,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 171)) 5 (fun i => stkW (171 + i))).asSep ⋆
         fr0 := by
     rw [hSplitStk, hExtI, hOneEq] at hMem
-    dsimp only [fr0, rC, rOne]; refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
+    dsimp only [fr0, rC, rOne]; fperm hMem
   let c0P : CurveCal12 := { c0 with s0 := 0#32 + pIn }
   obtain ⟨st1, _, svW, hAt1, hR1, hO1, hsv0, hsv1, hsv2, hsv3, hsv4⟩ :=
     enterSave5Run fr0 12
@@ -244,7 +247,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal (calWords - so.base.memcpyStack) calW).asSep ⋆ frM0) := by
     have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
     have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 91 stk91 ⋆ rI 10 yW ⋆ frM0 := by
-      dsimp only [frM0]; refine Eq.mp (congrFun ?_ _) hM; ac_rfl
+      dsimp only [frM0]; fperm hM
     dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
   obtain ⟨_, st2, tW0, py0, hB1, hL1, hPc2, hSp2, hC2', hM2', hpyEq⟩ :=
     so.base.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - so.base.memcpyStack) calW).asSep ⋆
@@ -444,7 +447,7 @@ private theorem so_final_mem {m : Mem 32}
       (q0 ⋆ q3 ⋆ d0 ⋆ t1 ⋆ t2 ⋆ (d3 ⋆ mOne ⋆ (mPad ⋆ mIn ⋆ mFr))))) :
     m =⋆ mCal ⋆ (mPad ⋆ (q0 ⋆ q1 ⋆ q2 ⋆ q3) ⋆ (c0 ⋆ c1 ⋆ c2 ⋆ c3) ⋆ (p0 ⋆ p1 ⋆ p2) ⋆
       (d0 ⋆ d1 ⋆ d2 ⋆ d3) ⋆ t1 ⋆ t2 ⋆ mSv) ⋆ mIn ⋆ mOne ⋆ mFr := by
-  refine Eq.mp (congrFun ?_ _) h; ac_rfl
+  fperm h
 
 /-- Universal semantic machine-code proof of `EdwardsPoint::is_small_order` (`0x6001_1ad8`,
 113 insns): directly composes `bao1xBoot0_proj_double_correct` ×3 +
@@ -726,7 +729,7 @@ private theorem splitStk96 (spF : BitVec 32) (w : Nat → BitVec 32) :
   rw [show spF + BitVec.ofNat 32 (4 * 80) + BitVec.ofNat 32 (4 * 10) =
     spF + BitVec.ofNat 32 (4 * 90) by rw [BitVec.add_assoc]; rfl] at h8
   rw [show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero]
-  rw [h0, h1, h2, h3, h4, h5, h6, h7, h8]; ac_rfl
+  rw [h0, h1, h2, h3, h4, h5, h6, h7, h8]; sep_perm
 
 private theorem glueStk96 (spF : BitVec 32) (w0 w1 w2 w3 w4 w5 w6 w7 w8 sv : Nat → BitVec 32) :
     ∃ stkW' : Nat → BitVec 32,
@@ -858,7 +861,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
       ExtPointRegion pQ q0 q1 q2 q3 ⋆ frame at hMem
     rw [splitStk96, hExtO, hExtP, hExtQ] at hMem
     dsimp only [fr0, rOut0, rS, stk0, stk10, stk20, stk30, stk40, stk50, stk60, stk70, stk80]
-    refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
+    fperm hMem
   let c0P : CurveCal12 :=
     { c0 with s0 := 0#32 + pP, s1 := (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32,
               s2 := 0#32 + pOut, s3 := pP + 40#32, s4 := 0#32 + pQ }
@@ -888,7 +891,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0) := by
     have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
     have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 40 stk40 ⋆ rP 10 pyW ⋆ frM0 := by
-      dsimp only [frM0]; refine Eq.mp (congrFun ?_ _) hM; ac_rfl
+      dsimp only [frM0]; fperm hM
     dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
   obtain ⟨_, st2, tW0, s4Init, hBm0, hLm0, hPc2, hSp2, hC2', hM2', hs4Eq⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0)
@@ -1086,7 +1089,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     by rw [← hGlue, hExtO, hExtP, hExtQ]
        dsimp only [rTail, rPQ, rC, rS, rO, rP, rQ, rSv] at hMemF ⊢
        rw [show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero] at hMemF
-       refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl,
+       fperm hMemF,
     dalekAddNiels_asExt_eq P Q ⟨feVal cxW, feVal cyW, feVal czW, feVal ctW⟩
       (by rw [feVal_congr cxW xS hCxEq, hXMod, feVal_congr s7Init ppW hs7Eq]
           exact feSub_mod_congr (hPP.trans (feMul_mod_p _ _).symm)
@@ -1210,7 +1213,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
       ExtPointRegion pQ q0 q1 q2 q3 ⋆ frame at hMem
     rw [splitStk96, hExtO, hExtP, hExtQ] at hMem
     dsimp only [fr0, rOut0, rS, stk0, stk10, stk20, stk30, stk40, stk50, stk60, stk70, stk80]
-    refine Eq.mp (congrFun ?_ _) hMem; ac_rfl
+    fperm hMem
   let c0P : CurveCal12 :=
     { c0 with s0 := 0#32 + pP, s1 := (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32,
               s2 := 0#32 + pOut, s3 := pP + 40#32, s4 := 0#32 + pQ }
@@ -1240,7 +1243,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0) := by
     have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
     have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 40 stk40 ⋆ rP 10 pyW ⋆ frM0 := by
-      dsimp only [frM0]; refine Eq.mp (congrFun ?_ _) hM; ac_rfl
+      dsimp only [frM0]; fperm hM
     dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
   obtain ⟨_, st2, tW0, s4Init, hBm0, hLm0, hPc2, hSp2, hC2', hM2', hs4Eq⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0)
@@ -1441,7 +1444,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     by rw [← hGlue, hExtO, hExtP, hExtQ]
        dsimp only [rTail, rPQ, rC, rS, rO, rP, rQ, rSv] at hMemF ⊢
        rw [show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero] at hMemF
-       refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl,
+       fperm hMemF,
     dalekSubNiels_asExt_eq P Q ⟨feVal cxW, feVal cyW, feVal czW, feVal ctW⟩
       (by rw [feVal_congr cxW xS hCxEq, hXMod, feVal_congr s7Init pmW hs7Eq]
           exact feSub_mod_congr (hPM.trans (feMul_mod_p _ _).symm)

@@ -185,11 +185,6 @@ theorem rodata_basepoint_val :
   (w 10).toNat * 2 ^ 320 + (w 11).toNat * 2 ^ 352 + (w 12).toNat * 2 ^ 384 +
   (w 13).toNat * 2 ^ 416 + (w 14).toNat * 2 ^ 448 + (w 15).toNat * 2 ^ 480
 
-private theorem bv32_and_m29_toNat (x : BitVec 32) :
-    (x &&& 0x1fffffff#32).toNat = x.toNat % 2 ^ 29 := by
-  rw [BitVec.toNat_and, show (0x1fffffff#32 : BitVec 32).toNat = 2 ^ 29 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-
 private theorem bv32_and_m29_lt (x : BitVec 32) : (x &&& 0x1fffffff#32).toNat < 2 ^ 29 := by
   rw [bv32_and_m29_toNat]; exact Nat.mod_lt _ (by decide)
 
@@ -197,7 +192,7 @@ private theorem nat_testBit_div_pow2 (n k i : Nat) :
     (n / 2 ^ k).testBit i = n.testBit (i + k) := by
   rw [← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight, Nat.add_comm]
 
-private theorem nat_or_add_shift {a b s : Nat} (ha : a < 2 ^ s) :
+public theorem nat_or_add_shift {a b s : Nat} (ha : a < 2 ^ s) :
     (b * 2 ^ s ||| a) = a + b * 2 ^ s := by
   have hAnd : (b * 2 ^ s) &&& a = 0 := by
     apply Nat.eq_of_testBit_eq; intro i
@@ -313,16 +308,9 @@ private theorem leBytes4_eq_word (b : Nat → UInt8) (j : Nat) :
   have h2 := (b (4 * j + 2)).toNat_lt; have h3 := (b (4 * j + 3)).toNat_lt
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem leBytesToNat_append (xs ys : List UInt8) :
+private theorem leBytesToNat_append' (xs ys : List UInt8) :
     leBytesToNat (xs ++ ys) = leBytesToNat xs + leBytesToNat ys * 2 ^ (8 * xs.length) := by
-  induction xs with
-  | nil => simp [leBytesToNat]
-  | cons a rest ih =>
-    simp only [List.cons_append, leBytesToNat, List.length_cons, ih]
-    rw [Nat.mul_add, Nat.mul_comm 256 (leBytesToNat ys * _), Nat.mul_assoc,
-        show (2 : Nat) ^ (8 * rest.length) * 256 = 2 ^ (8 * (rest.length + 1)) by
-          rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_add]; congr 1]
-    omega
+  rw [leBytesToNat_append, Nat.mul_comm]
 
 private theorem leBytesToNat_4word (b : Nat → UInt8) (j : Nat) :
     leBytesToNat [b (4 * j), b (4 * j + 1), b (4 * j + 2), b (4 * j + 3)] =
@@ -346,7 +334,7 @@ private theorem leBytesToNat_4k (b : Nat → UInt8) :
     ∀ k, leBytesToNat ((List.range (4 * k)).map b) = leWordsNToNat (leBytesToWord b) k
   | 0 => rfl
   | k + 1 => by
-    rw [range_map_4_step, leBytesToNat_append, leBytesToNat_4k b k, leBytesToNat_4word,
+    rw [range_map_4_step, leBytesToNat_append', leBytesToNat_4k b k, leBytesToNat_4word,
         List.length_map, List.length_range, show 8 * (4 * k) = 32 * k by omega, leWordsNToNat]
 
 theorem leBytesToNat_64_eq_leWords16 (b : Nat → UInt8) :
@@ -1046,7 +1034,7 @@ private theorem extPoint_double_mod_congr {P1 P2 : ExtPoint}
   unfold edPointDouble; dsimp only
   rw [feSqr_mod_vr hP.1, feSqr_mod_vr hP.2.1, feSqr_mod_vr hP.2.2.1, feAdd_mod_vr hP.1 hP.2.1]
 
-theorem extToProjNiels_edOddMul_mod_congr {P1 P2 : ExtPoint}
+private theorem extToProjNiels_edOddMul_mod_congr {P1 P2 : ExtPoint}
     (hP : P1.X % p25519 = P2.X % p25519 ∧ P1.Y % p25519 = P2.Y % p25519 ∧
           P1.Z % p25519 = P2.Z % p25519 ∧ P1.T % p25519 = P2.T % p25519) :
     ∀ j, extToProjNiels (edOddMul P1 j) = extToProjNiels (edOddMul P2 j)

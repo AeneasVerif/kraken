@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromPhase2C
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMemcpy
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Phase-2B Tier 2D (Final): End-to-End Proof of `InternalSignature::try_from` (`0x6001_1c42`)
@@ -100,18 +102,6 @@ private theorem wGlue {b : BitVec 32} {n1 n2 : Nat} (w1 w2 : Nat → BitVec 32)
   rw [wordRegionV2_split_at b n1 n2 _ hSz]; congr 1
   · exact wordRegionV2_congr b n1 _ _ (fun i hi => by simp [hi])
   · exact wordRegionV2_congr _ n2 _ _ (fun i _ => by simp [show ¬(n1 + i < n1) by omega])
-
-private theorem wEmpty_matches (dmem : Mem 32) :
-    (CryptoMemV2.mk .empty .empty .empty .empty .empty .empty).Matches (Eq dmem) dmem := by
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  dsimp only [CryptoMemV2.asSep, CryptoRegionV2.asSep]
-  simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp]
-
-private theorem wEmpty_unmatch {dmem dmem' : Mem 32}
-    (h : (CryptoMemV2.mk .empty .empty .empty .empty .empty .empty).Matches (Eq dmem) dmem') :
-    dmem' = dmem := by
-  have h1 := h.2.2.2.2.2.2; dsimp only [CryptoMemV2.asSep, CryptoRegionV2.asSep] at h1
-  simp only [Std.ExtHashMap.emp_sep, Std.ExtHashMap.sep_emp] at h1; exact h1.symm
 
 private theorem wordBytes_bytesWord_eq (bs : Nat → UInt8) (i : Nat) :
     stfWordBytes (stfBytesWord bs) i = bs i := by
@@ -470,9 +460,9 @@ private theorem stf_unpack_all (env : MmioEnv 32) (st0 : MmioState 32)
     · exact ⟨by simp, hS2, trivial⟩
     · exact ⟨by simp, hS7, trivial⟩
   obtain ⟨csI, stI, hTI, hBI, hLI, hPcI, hRI, hMI⟩ := stfRunMcExact env 3
-    hPc hAgI (wEmpty_matches st0.mach.data.dmem) 0x60011cce#32 mEmp rfl
+    hPc hAgI (emptyMemV2_matches st0.mach.data.dmem) 0x60011cce#32 mEmp rfl
   have hEqI := Option.some.inj hTI
-  have hDI : stI.mach.data.dmem = st0.mach.data.dmem := wEmpty_unmatch hMI
+  have hDI : stI.mach.data.dmem = st0.mach.data.dmem := emptyMemV2_unmatch hMI
   let Inv : Nat → MmioState 32 → Prop := fun n s =>
     n ≤ 8 ∧ s.mach.pc = pc64 (if n < 8 then 0x60011cce#32 else 0x60011cf6#32) ∧
     s.mach.data.regs.get .sp = mulSp ∧ s.mach.data.regs.get .s7 = srcBase ∧
@@ -563,7 +553,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
       ((CryptoRegionV2.word spBase 24 stackW).asSep ⋆
        (CryptoRegionV2.byte pSig 64 sigBytes).asSep ⋆ frame) := by
     rw [wordRegionV2_split_at spBase 24 144 stackW (by decide)] at hMem
-    exact sep_ac_stf (by ac_rfl) hMem
+    fperm hMem
   let m0 : CryptoMemV2 :=
     ⟨.word mulSp 144 (fun i => stackW (24 + i)), .empty, .empty, .empty, .empty, .empty⟩
   let r0 := mkCryptoRegsV2 rf0
@@ -647,7 +637,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 (fun i => wP (122 + i))).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) := by
-    rw [hFr144, hSp24, hSigSp] at hSep1; exact sep_ac_stf (by ac_rfl) hSep1
+    rw [hFr144, hSp24, hSigSp] at hSep1; fperm hSep1
   have hSp80Al : (spBase + 80#32).toNat % 4 = 0 ∧ (spBase + 80#32).toNat + 16 < 2 ^ 32 := by
     have := hSpV.1
     rw [BitVec.toNat_add, show (80#32 : BitVec 32).toNat = 80 from rfl,
@@ -699,7 +689,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 (fun i => wP (122 + i))).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) := by
-    rw [hS456Byte] at hMem2; exact sep_ac_stf (by ac_rfl) hMem2
+    rw [hS456Byte] at hMem2; fperm hMem2
   obtain ⟨cs3, st3, hT3, hB3, hL3, hPc3, hR3, hM3⟩ := stfRunMcExact env 5
     hPc2 hAg2 (cryptoMemV2_mk1_matches hVS456 hMem2b) PC_SUBTLE_BLACK_BOX m2 rfl
   have hEq3 := Option.some.inj hT3
@@ -724,7 +714,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) := by
     have hS := (cryptoMemV2_mk1_unmatch hM3).2
     rw [stfWordRegionV2_eq_byteRegionV2 (spBase + 80#32) 4 sw4'] at hS
-    exact sep_ac_stf (by ac_rfl) hS
+    fperm hS
   obtain ⟨st4, sb16', hB4, hL4, hPc4, hSp4, hA0_4, hCal4, hMem4⟩ :=
     subtle_black_box_framed env st3 _ (spBase + 80#32) (stfWordBytes sw4')
       (if (sB 31).toNat < 128 then 1#32 else 0#32) 0x6001_1cb0#32
@@ -758,7 +748,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 (fun i => wP (122 + i))).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) :=
-    sep_ac_stf (by ac_rfl) hMem4
+    sep_ac_stf (by sep_perm) hMem4
   obtain ⟨cs5, st5, hT5, hB5, hL5, hPc5, hR5, hM5⟩ := stfRunMcExact env 7
     hPc4 hAg4 (cryptoMemV2_mk1_matches hV99 hMem4') PC_MEMSET m5 rfl
   have hEq5 := Option.some.inj hT5
@@ -774,7 +764,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
           rw [BitVec.add_assoc]; rfl,
         wordRegionV2_congr (mulSp + 392#32) 1 _ (fun i => wP2 (98 + i))
           (fun i _ => by congr 1; omega)]
-    ac_rfl
+    sep_perm
   have hMemMs : st5.mach.data.dmem =⋆
       (CryptoRegionV2.word (mulSp + 360#32) 8 (fun i => wP2 (90 + i))).asSep ⋆
       ((CryptoRegionV2.word mulSp 90 wP2).asSep ⋆
@@ -788,7 +778,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) := by
     have hS := (cryptoMemV2_mk1_unmatch hM5).2
-    rw [hSplit99] at hS; exact sep_ac_stf (by ac_rfl) hS
+    rw [hSplit99] at hS; fperm hS
   have hM360Al : (mulSp + 360#32).toNat % 4 = 0 ∧ (mulSp + 360#32).toNat + 4 * 8 < 2 ^ 32 := by
     rw [BitVec.toNat_add, hMulSpN, show (360#32 : BitVec 32).toNat = 360 from rfl,
         Nat.mod_eq_of_lt (by omega : spBase.toNat + 96 + 360 < 2 ^ 32)]
@@ -830,7 +820,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 (fun i => wP (122 + i))).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 32 sigBytes).asSep ⋆ frame) :=
-    sep_ac_stf (by ac_rfl) hMem6
+    sep_ac_stf (by sep_perm) hMem6
   obtain ⟨kUpk, st7, hB7, hL7, hPc7, hSp7, hS7_7, hMem7⟩ :=
     stf_unpack_all env st6 _ (mulSp + 360#32) (mulSp + 456#32) mulSp sB
       ⟨hM360Al.1, by omega⟩ hVS456 hPc6 hSp6' hS0_6 hS2_6 hS7_6 hMemUpk
@@ -854,7 +844,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
         wordRegionV2_congr (mulSp + 392#32) 1 _ (fun i => wP2 (98 + i)) (fun i hi => by
           have hi0 : i = 0 := by omega
           subst hi0; rfl)]
-    ac_rfl
+    sep_perm
   refine ⟨_, st7, cal24, w54, (fun i => wP (99 + i)), (fun i => wP (122 + i)),
     ((((hB1.trans hBMc).trans hB3).trans hB4).trans hB5).trans (hB6.trans hB7),
     by rw [hL7, hL6, hL5, hL4, hL3, hLMc, hL1], hPc7, hSp7, hS7_7,
@@ -862,7 +852,7 @@ private theorem stf_prologue_to_mont (env : MmioEnv 32) (st : MmioState 32)
       show 90 + i < 98 by omega], ?_⟩
   rw [← hGCal, show BitVec.ofNat 32 (4 * 20) = 80#32 from rfl,
       ← stfByteRegionV2_eq_wordRegionV2 (spBase + 80#32) 4 sb16', hGW54, hSigSp]
-  exact sep_ac_stf (by ac_rfl) hMem7
+  fperm hMem7
 
 /-! ## 4. 32-Byte Constant-Time Equality Loop (`0x6001_2c2c..0x6001_2c60`) -/
 
@@ -924,9 +914,9 @@ private theorem stf_ct_eq_all (env : MmioEnv 32) (st0 : MmioState 32)
     · exact ⟨by simp, hS0, trivial⟩
     · exact ⟨by simp, hS7, trivial⟩
   obtain ⟨csI, stI, hTI, hBI, hLI, hPcI, hRI, hMI⟩ := stfRunMcExact env 2
-    hPc hAgI (wEmpty_matches st0.mach.data.dmem) 0x6001_2c32#32 mEmp rfl
+    hPc hAgI (emptyMemV2_matches st0.mach.data.dmem) 0x6001_2c32#32 mEmp rfl
   have hEqI := Option.some.inj hTI
-  have hDI : stI.mach.data.dmem = st0.mach.data.dmem := wEmpty_unmatch hMI
+  have hDI : stI.mach.data.dmem = st0.mach.data.dmem := emptyMemV2_unmatch hMI
   have hSpBb : mulSp = (spBase + 80#32) + 16#32 := by rw [hSpEq, BitVec.add_assoc]; rfl
   have h392 : mulSp + 392#32 = (mulSp + 360#32) + 32#32 := by rw [BitVec.add_assoc]; rfl
   let Inv : Nat → MmioState 32 → Prop := fun n s =>
@@ -957,7 +947,7 @@ private theorem stf_ct_eq_all (env : MmioEnv 32) (st0 : MmioState 32)
       · exact ⟨by simp, hs0, rfl⟩
       · exact ⟨by simp, hs7, rfl⟩
     have hMA : mA.Matches ((CryptoRegionV2.byte (spBase + 80#32) 16 sb).asSep ⋆ frame)
-        s.mach.data.dmem := cryptoMemV2_mk2_matches hVRed hVS (sep_ac_stf (by ac_rfl) hm)
+        s.mach.data.dmem := cryptoMemV2_mk2_matches hVRed hVS (by fperm hm)
     obtain ⟨csA, stA, hBA, hLA, ⟨hPcA, hRA, hMA'⟩, hCkA⟩ :=
       cryptoSymRunV2_checkpoint env 11 ⟨0x6001_2c32#32, rA, mA⟩ _ s _ _
         ⟨hp, hAgA, hMA⟩ (stf_ct_a_rfl s.mach.data.regs mulSp redB sB i hi)
@@ -984,7 +974,7 @@ private theorem stf_ct_eq_all (env : MmioEnv 32) (st0 : MmioState 32)
         (spBase + 80#32) sb
         (if sB i = redB i then 1#32 else 0#32) 0x6001_2c56#32
         (hPcA.trans (congrArg pc64 (congrArg Prod.fst hCkA))) hSpA hA0A hRaA (by decide) hV16
-        (sep_ac_stf (by ac_rfl) (cryptoMemV2_mk2_unmatch hMA').2.2)
+        (sep_ac_stf (by sep_perm) (cryptoMemV2_mk2_unmatch hMA').2.2)
     have hA0B' : stB.mach.data.regs.get .a0 = if sB i = redB i then 1#32 else 0#32 := by
       rw [hA0B]; split <;> rfl
     let rB := mkCryptoRegsV2 stB.mach.data.regs
@@ -1004,9 +994,9 @@ private theorem stf_ct_eq_all (env : MmioEnv 32) (st0 : MmioState 32)
       · exact ⟨by simp, (hCalB .s7 (by simp [rvCalleeSaved])).trans hS7A, trivial⟩
       · exact ⟨by simp, hSpB.trans hSpBb.symm, trivial⟩
     obtain ⟨csC, stC, hTC, hBC, hLC, hPcC, hRC, hMC⟩ := stfRunMcExact env 3
-      hPcB hAgB (wEmpty_matches stB.mach.data.dmem) 0x6001_2c5c#32 mEmp rfl
+      hPcB hAgB (emptyMemV2_matches stB.mach.data.dmem) 0x6001_2c5c#32 mEmp rfl
     have hEqC := Option.some.inj hTC
-    have hDC : stC.mach.data.dmem = stB.mach.data.dmem := wEmpty_unmatch hMC
+    have hDC : stC.mach.data.dmem = stB.mach.data.dmem := emptyMemV2_unmatch hMC
     have hi1 : BitVec.ofNat 32 i + 1#32 = BitVec.ofNat 32 (i + 1) :=
       (BitVec.ofNat_add i 1).symm
     have hS0C : stC.mach.data.regs.get .s0 = (mulSp + 360#32) + BitVec.ofNat 32 (i + 1) := by
@@ -1045,7 +1035,7 @@ private theorem stf_ct_eq_all (env : MmioEnv 32) (st0 : MmioState 32)
       by rw [hRD]; exact hS0C, by rw [hRD]; exact hS1C, by rw [hRD]; exact hS2C,
       by rw [hRD, stfEvAg hRC .s7 (v := ((mulSp + 456#32) + BitVec.ofNat 32 i) + 1#32)
            (by rw [← hEqC]; rfl), BitVec.add_assoc, hi1],
-      sb', by rw [hDD, hDC]; exact sep_ac_stf (by ac_rfl) hMemB⟩
+      sb', by rw [hDD, hDC]; fperm hMemB⟩
   have hInv0 : Inv 0 stI := by
     refine ⟨by decide, hPcI, stfEvAg hRI .sp (v := mulSp) (by rw [← hEqI]; rfl),
       (stfEvAg hRI .s0 (v := mulSp + 360#32) (by rw [← hEqI]; rfl)).trans (by simp),
@@ -1119,7 +1109,7 @@ private theorem stf_epilogue (env : MmioEnv 32) (stE : MmioState 32)
   obtain ⟨csE, stE1, hTE, hBE, hLE, hPcE1, hRE1, hME1⟩ := stfRunMcExact env 14
     hPcE hAgE
     (cryptoMemV2_mk1_matches (frame := epFr) hVSav
-      (sep_ac_stf (by dsimp only [epFr, mulSp]; ac_rfl) hMemE))
+      (sep_ac_stf (by dsimp only [epFr, mulSp]; sep_perm) hMemE))
     0x6001_2cfc#32 mE rfl
   have hEqE := Option.some.inj hTE
   have hRaE1 : stE1.mach.data.regs.get .ra = ra :=
@@ -1156,7 +1146,7 @@ private theorem stf_epilogue (env : MmioEnv 32) (stE : MmioState 32)
         show spBase + BitVec.ofNat 32 (4 * 155) = mulSp + 524#32 by
           dsimp only [mulSp]; rw [BitVec.add_assoc]; rfl,
         ← stfByteRegionV2_eq_wordRegionV2 (mulSp + 456#32) 8 sB]
-    exact sep_ac_stf (by dsimp only [epFr, mulSp]; ac_rfl) hS
+    exact sep_ac_stf (by dsimp only [epFr, mulSp]; sep_perm) hS
 
 private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
     (frame : Mem 32 → Prop) (spBase sret pSig ra : BitVec 32)
@@ -1260,7 +1250,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
     have hS := (cryptoMemV2_mk1_unmatch hMO1).2
     rw [stfByteRegionV2_eq_wordRegionV2 (spBase + 80#32) 4 sb16_2,
         stfByteRegionV2_eq_wordRegionV2 (mulSp + 360#32) 8 redB, hSplit99, hSigSplit] at hS
-    rw [← hGW392]; exact sep_ac_stf (by dsimp only [mulSp]; ac_rfl) hS
+    rw [← hGW392]; exact sep_ac_stf (by dsimp only [mulSp]; sep_perm) hS
   obtain ⟨kMc1, stM1, c4_1, hBMc1, hLMc1, hPcM1, _, hSpM1, hCalM1, hMemM1⟩ :=
     bao1xBoot0_memcpy_aligned_correct env stO1 _ (spBase + 80#32) (mulSp + 392#32) (pSig + 32#32)
       0x6001_2c9c#32 8 (stfBytesWord sb16_2) w392_0 (fun i => stfBytesWord sigBytes (8 + i)) hPcO1
@@ -1294,7 +1284,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
   obtain ⟨csO2, stO2, hTO2, hBO2, hLO2, hPcO2, hRO2, hMO2⟩ :=
     stfRunMcExact env 5 hPcM1 hAgO2
       (cryptoMemV2_mk1_matches (frame := frO2) hV90
-        (sep_ac_stf (by dsimp only [frO2]; ac_rfl) hMemM1))
+        (sep_ac_stf (by dsimp only [frO2]; sep_perm) hMemM1))
       PC_MEMCPY m90 rfl
   have hEqO2 := Option.some.inj hTO2
   have hMemO2 : stO2.mach.data.dmem =⋆
@@ -1310,7 +1300,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 wSub).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte sret 65 sretInit).asSep ⋆ frame) :=
-    sep_ac_stf (by dsimp only [frO2]; ac_rfl) (cryptoMemV2_mk1_unmatch hMO2).2
+    sep_ac_stf (by dsimp only [frO2]; sep_perm) (cryptoMemV2_mk1_unmatch hMO2).2
   obtain ⟨kMc2, stM2, c4_2, hBMc2, hLMc2, hPcM2, _, hSpM2, hCalM2, hMemM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env stO2 _ (spBase + 80#32) (mulSp + 360#32) pSig
       0x6001_2cac#32 8 c4_1 (stfBytesWord redB) (stfBytesWord sigBytes) hPcO2
@@ -1333,9 +1323,9 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
     · exact ⟨by simp, hSpM2.trans hSpBb.symm, trivial⟩
     · exact ⟨by simp, hS0M2, trivial⟩
   obtain ⟨csO3, stO3, hTO3, hBO3, hLO3, hPcO3, hRO3, hMO3⟩ :=
-    stfRunMcExact env 5 hPcM2 hAgO3 (wEmpty_matches stM2.mach.data.dmem)
+    stfRunMcExact env 5 hPcM2 hAgO3 (emptyMemV2_matches stM2.mach.data.dmem)
       PC_MEMCPY mEmp rfl
-  have hEqO3 := Option.some.inj hTO3; have hDO3 := wEmpty_unmatch hMO3
+  have hEqO3 := Option.some.inj hTO3; have hDO3 := emptyMemV2_unmatch hMO3
   have hMrg16 : (CryptoRegionV2.word (mulSp + 360#32) 16 (stfBytesWord sigBytes)).asSep =
       (CryptoRegionV2.word (mulSp + 360#32) 8 (stfBytesWord sigBytes)).asSep ⋆
       (CryptoRegionV2.word (mulSp + 392#32) 8 (fun i => stfBytesWord sigBytes (8 + i))).asSep := by
@@ -1353,7 +1343,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
        (CryptoRegionV2.word (mulSp + 488#32) 9 wSub).asSep ⋆
        (CryptoRegionV2.word (mulSp + 524#32) 13 wSaved).asSep ⋆
        (CryptoRegionV2.byte pSig 64 sigBytes).asSep ⋆ frame) := by
-    rw [hDO3, hMrg16, hSigSplit]; exact sep_ac_stf (by ac_rfl) hMemM2
+    rw [hDO3, hMrg16, hSigSplit]; fperm hMemM2
   have hM360W64 : (mulSp + 360#32).toNat + 64 < 2 ^ 32 := by
     rw [BitVec.toNat_add, hMulN, show (360#32 : BitVec 32).toNat = 360 from rfl,
         Nat.mod_eq_of_lt (by omega : spBase.toNat + 96 + 360 < 2 ^ 32)]
@@ -1392,7 +1382,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
   obtain ⟨csO4, stO4, hTO4, hBO4, hLO4, hPcO4, hRO4, hMO4⟩ :=
     stfRunMcExact env 2 hPcM3 hAgO4
       (cryptoMemV2_mk1_matches (frame := frO4) hVSret
-        (sep_ac_stf (by dsimp only [frO4]; ac_rfl) hMemM3))
+        (sep_ac_stf (by dsimp only [frO4]; sep_perm) hMemM3))
       0x6001_2cc4#32 mS2 rfl
   have hEqO4 := Option.some.inj hTO4
   have hMemO4 : stO4.mach.data.dmem =⋆
@@ -1409,7 +1399,7 @@ private theorem stf_ok_branch (env : MmioEnv 32) (stJ : MmioState 32)
       (CryptoRegionV2.byte pSig 64 sigBytes).asSep ⋆ frame := by
     have hS := (cryptoMemV2_mk1_unmatch hMO4).2
     dsimp only [frO4] at hS
-    rw [hMrg16] at hS; exact sep_ac_stf (by ac_rfl) hS
+    rw [hMrg16] at hS; fperm hS
   obtain ⟨kE, st', stackW', hBE, hLE, hPc', hSp', hCal', hMem'⟩ :=
     stf_epilogue env stO4 frame spBase sret pSig ra cal20 c4_3 w90 (stfBytesWord sigBytes)
       (fun i => stfBytesWord sigBytes (8 + i)) (fun i => w99 (7 + i)) wSub wSaved sB sretOut
@@ -1498,9 +1488,9 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
     · exact ⟨by simp, hSp, trivial⟩
     · exact ⟨by simp, hS1, trivial⟩
   obtain ⟨csF1, stF1, hTF1, hBF1, hLF1, hPcF1, hRF1, hMF1⟩ :=
-    stfRunMcExact env 3 hPc hAgF1 (wEmpty_matches st0.mach.data.dmem)
+    stfRunMcExact env 3 hPc hAgF1 (emptyMemV2_matches st0.mach.data.dmem)
       PC_SUBTLE_BLACK_BOX mEmp rfl
-  have hEqF1 := Option.some.inj hTF1; have hDF1 := wEmpty_unmatch hMF1
+  have hEqF1 := Option.some.inj hTF1; have hDF1 := emptyMemV2_unmatch hMF1
   have hA0F1 : stF1.mach.data.regs.get .a0 = if bytesEqUpTo sB redB 32 then 1#32 else 0#32 := by
     rw [stfEvAg hRF1 .a0 (v := (if bytesEqUpTo sB redB 32 then 1#32 else 0#32) &&& 255#32)
       (by rw [← hEqF1]; rfl)]
@@ -1510,7 +1500,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
       (spBase + 80#32) sb16 (if bytesEqUpTo sB redB 32 then 1#32 else 0#32) 0x6001_2c6c#32
       hPcF1 ((stfEvAg hRF1 .sp (v := mulSp) (by rw [← hEqF1]; rfl)).trans hSpBb) hA0F1
       (stfEvAg hRF1 .ra (by rw [← hEqF1]; try rfl)) (by decide) hV16
-      (by rw [hDF1]; exact sep_ac_stf (by dsimp only [frRest, mulSp]; ac_rfl) hMem)
+      (by rw [hDF1]; exact sep_ac_stf (by dsimp only [frRest, mulSp]; sep_perm) hMem)
   have hA0B1' : stB1.mach.data.regs.get .a0 = if bytesEqUpTo sB redB 32 then 1#32 else 0#32 := by
     rw [hA0B1]; cases bytesEqUpTo sB redB 32 <;> rfl
   let m90 : CryptoMemV2 := ⟨.word mulSp 90 w90, .empty, .empty, .empty, .empty, .empty⟩
@@ -1526,7 +1516,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
     stfRunMcExact env 5 hPcB1 hAgF2
       (cryptoMemV2_mk1_matches
         (frame := (CryptoRegionV2.byte (spBase + 80#32) 16 sb16_1).asSep ⋆ frRest)
-        hV90 (sep_ac_stf (by ac_rfl) hMemB1))
+        hV90 (by fperm hMemB1))
       PC_SUBTLE_BLACK_BOX m90 rfl
   have hEqF2 := Option.some.inj hTF2
   have hCanVal : stF2.mach.data.regs.get .a0 = if leBytesToNat sList < edL then 1#32 else 0#32 := by
@@ -1550,7 +1540,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
       hPcF2 ((stfEvAg hRF2 .sp (v := mulSp + 0#32) (by rw [← hEqF2]; rfl)).trans
         ((BitVec.add_zero mulSp).trans hSpBb))
       hCanVal (stfEvAg hRF2 .ra (by rw [← hEqF2]; try rfl)) (by decide) hV16
-      (sep_ac_stf (by ac_rfl) (cryptoMemV2_mk1_unmatch hMF2).2)
+      (sep_ac_stf (by sep_perm) (cryptoMemV2_mk1_unmatch hMF2).2)
   have hA0B2' : stB2.mach.data.regs.get .a0 = if leBytesToNat sList < edL then 1#32 else 0#32 := by
     rw [hA0B2]; split <;> rfl
   let rBr := mkCryptoRegsV2 stB2.mach.data.regs
@@ -1565,7 +1555,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
     stfRunMcExact env 3 hPcB2 hAgBr
       (cryptoMemV2_mk1_matches
         (frame := (CryptoRegionV2.byte (spBase + 80#32) 16 sb16_2).asSep ⋆ frRest)
-        hV90 (sep_ac_stf (by ac_rfl) hMemB2))
+        hV90 (by fperm hMemB2))
       0x6001_2c88#32 m90 rfl
   have hEqBr := Option.some.inj hTBr
   have hA1Br : stBr.mach.data.regs.get .a1 = if leBytesToNat sList < edL then 1#32 else 0#32 := by
@@ -1635,7 +1625,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
     obtain ⟨csEr, stEr, hTEr, hBEr, hLEr, hPcEr, hREr, hMEr⟩ :=
       stfRunMcExact env 1 hPcJErr hAgEr
         (cryptoMemV2_mk1_matches (frame := frEr) hVSret
-          (sep_ac_stf (by dsimp only [frEr, frRest]; ac_rfl) hMemJ))
+          (sep_ac_stf (by dsimp only [frEr, frRest]; sep_perm) hMemJ))
         0x6001_2cc4#32 mS1 rfl
     have hEqEr := Option.some.inj hTEr
     have hMemEr : stEr.mach.data.dmem =⋆
@@ -1654,7 +1644,7 @@ private theorem stf_branch_and_epilogue (env : MmioEnv 32) (st0 : MmioState 32)
       dsimp only [frEr] at hS
       rw [stfByteRegionV2_eq_wordRegionV2 (spBase + 80#32) 4 sb16_2,
           stfByteRegionV2_eq_wordRegionV2 (mulSp + 360#32) 8 redB, hSplit99] at hS
-      rw [← hGW392]; exact sep_ac_stf (by ac_rfl) hS
+      rw [← hGW392]; fperm hS
     obtain ⟨kE, st', stackW', hBE, hLE, hPc', hSp', hCal', hMem'⟩ :=
       stf_epilogue env stEr frame spBase sret pSig ra cal20 (stfBytesWord sb16_2) w90
         (stfBytesWord redB)
@@ -1715,7 +1705,7 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
     stf_prologue_to_mont env st
       ((CryptoRegionV2.byte sret 65 sretInit).asSep ⋆ roSep ⋆ frame)
       spBase sret pSig ra stackW sigBytes hPc hSp hA0 hA1 hRa hSpV hSpFit hSigAl hSigFit
-      (sep_ac_stf (by ac_rfl) hMem)
+      (by fperm hMem)
   -- 2. Inlined `Scalar29::montgomery_mul(s, R)` (`54..1313`, 1,260 steps)
   let wSav : Nat → BitVec 32 := fun i => match i with
     | 0 => rf0.X27 | 1 => rf0.X26 | 2 => rf0.X25 | 3 => rf0.X24 | 4 => rf0.X23 | 5 => rf0.X22
@@ -1735,7 +1725,7 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
   obtain ⟨st1314, w1314, hBMont, hLMont, hPc1314, hSp1314, hS7_1314, hA0_1314, hA1_1314,
     hS0_1314, hRa1314, hVW1314, hMem1314, hMontSpec, hMontBnd, hM0, hM1, hM77, hM78⟩ :=
     sigTryFrom_mont_red_correct env st54 frMont mulSp w54 hPc54 hSp54 hVW54
-      (sep_ac_stf (by dsimp only [frMont, mulSp, wSav, sB]; ac_rfl) hMem54)
+      (sep_ac_stf (by dsimp only [frMont, mulSp, wSav, sB]; sep_perm) hMem54)
   -- 3. `Scalar29::sub_l(mulSp + 488, mulSp + 360)` (`0x6000_df36 -> 0x6001_2c20`)
   have hSplit1314 : (CryptoRegionV2.word mulSp 99 w1314).asSep =
       (CryptoRegionV2.word mulSp 90 w1314).asSep ⋆
@@ -1769,7 +1759,7 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
        (CryptoRegionV2.byte pSig 64 sigBytes).asSep ⋆
        (CryptoRegionV2.byte sret 65 sretInit).asSep ⋆ frame) := by
     rw [hSplit1314] at hMem1314
-    exact sep_ac_stf (by dsimp only [frMont]; ac_rfl) hMem1314
+    exact sep_ac_stf (by dsimp only [frMont]; sep_perm) hMem1314
   obtain ⟨kSub, stSub, cal24', subW, hBSub, hLSub, hPcSub, hSpSub, hCalSub, hMemSub',
     hSubSpec, hSubLt29, hSubVal⟩ :=
     bao1xBoot0_scalar29_sub_l_correct env st1314 _ spBase (mulSp + 488#32) (mulSp + 360#32)
@@ -1811,8 +1801,8 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
     · exact ⟨by simp, (hCalSub .s7 (by simp)).trans (hS7_1314.trans hS7_54), trivial⟩
   obtain ⟨csTb, stTb, hTTb, hBTb, hLTb, hPcTb, hRTb, hMTb⟩ :=
     stfRunMcExact env 4 hPcSub hAgTb
-      (wEmpty_matches stSub.mach.data.dmem) PC_SCALAR29_TO_BYTES mEmp rfl
-  have hEqTb := Option.some.inj hTTb; have hDTb := wEmpty_unmatch hMTb
+      (emptyMemV2_matches stSub.mach.data.dmem) PC_SCALAR29_TO_BYTES mEmp rfl
+  have hEqTb := Option.some.inj hTTb; have hDTb := emptyMemV2_unmatch hMTb
   have hCal24Sp : (CryptoRegionV2.word spBase 24 cal24').asSep =
       (CryptoRegionV2.word spBase 16 cal24').asSep ⋆
       (CryptoRegionV2.word (spBase + 64#32) 8 (fun i => cal24' (16 + i))).asSep := by
@@ -1844,7 +1834,7 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
        (CryptoRegionV2.byte sret 65 sretInit).asSep ⋆ frame) stTb.mach.data.dmem := by
     rw [cryptoMemV2_eq_v1_wbw]
     refine cryptoMemV2_mk3_matches hVSp8 hVRedB hVOutSub ?_
-    rw [hDTb]; rw [hCal24Sp, hIn9Sp] at hMemSub'; exact sep_ac_stf (by ac_rfl) hMemSub'
+    rw [hDTb]; rw [hCal24Sp, hIn9Sp] at hMemSub'; fperm hMemSub'
   obtain ⟨st2B, sw8', redB, hB2B, hL2B, hPc2B, hSp2B, hCal2B, hMem2B, hRedVal⟩ :=
     bao1xBoot0_scalar29_to_bytes_correct env stTb _ (spBase + 64#32) (mulSp + 360#32)
       (mulSp + 488#32) (fun i => cal24' (16 + i)) (stfWordBytes (fun i => w1314 (90 + i))) subW
@@ -1893,7 +1883,7 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
        (CryptoRegionV2.byte pSig 64 sigBytes).asSep ⋆ roSep ⋆ frame) := by
     have hS := (cryptoMemV2_mk3_unmatch hMem2B).2.2.2
     rw [hSw8Sp] at hS; rw [← hGCal20, show BitVec.ofNat 32 (4 * 16) = 64#32 from rfl]
-    exact sep_ac_stf (by ac_rfl) hS
+    fperm hS
   have hSp2B' : st2B.mach.data.regs.get .sp = mulSp := by
     rw [hSp2B]; dsimp only [mulSp]; rw [BitVec.add_assoc]; rfl
   obtain ⟨kCt, stCt, sb16', hBCt, hLCt, hPcCt, hSpCt, hS1Ct, hMemCt'⟩ :=
@@ -1912,11 +1902,11 @@ theorem bao1xBoot0_internalSignature_tryFrom_correct (env : MmioEnv 32) (st : Mm
       (fun i => w1314 (98 + i)) w99 subW wSav
       sb16' redB sB sretInit sigBytes hCan hPcCt hSpCt hS1Ct (hM0.trans hW0) (hM1.trans hW1)
       (hM77.trans hW77) (hM78.trans hW78) hSpV.1 hSpFit hSretAl hSretFit
-      hSigAl hSigFit hRaAl rfl (sep_ac_stf (by dsimp only [mulSp]; ac_rfl) hMemCt')
+      hSigAl hSigFit hRaAl rfl (sep_ac_stf (by dsimp only [mulSp]; sep_perm) hMemCt')
   refine ⟨_, st', stackW', sretOut,
     (((((hBPro.trans hBMont).trans hBSub).trans hBTb).trans hB2B).trans hBCt).trans hBFin,
     by rw [hLFin, hLCt, hL2B, hLTb, hLSub, hLMont, hLPro],
-    hPc', hSp', curveCalleeRegs_of_cal12_eq hCal12', sep_ac_stf (by ac_rfl) hMem', hDisc, hCopy⟩
+    hPc', hSp', curveCalleeRegs_of_cal12_eq hCal12', sep_ac_stf (by sep_perm) hMem', hDisc, hCopy⟩
 
 /-- **Composable `CryptoCallSpec` for `InternalSignature::try_from` (`0x6001_1c42`, `168` words):**
 Ready to plug directly into `VerifyingKey::verify_prehashed` (`0x6000_6c72`) and

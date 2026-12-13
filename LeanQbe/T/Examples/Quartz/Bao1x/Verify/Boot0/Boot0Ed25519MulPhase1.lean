@@ -89,13 +89,6 @@ abbrev f10 (n : Nat) (h : n < 10 := by decide) : Fin 10 := ⟨n, h⟩
 /-- Alias for `dalekReduceSpec` (`FieldElement2625::reduce`) used for `< 2 ^ 63` limb bounds. -/
 abbrev dalekReduceSpec63 (L : Fin 10 → BitVec 64) : Fin 10 → BitVec 32 := dalekReduceSpec L
 
-private theorem bv32_zext64_toNat (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat := by
-  change (x.setWidth 64).toNat = x.toNat
-  rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
-
-private theorem u64Lo_toNat_p1 (x : BitVec 64) : (u64Lo x).toNat = x.toNat % 2 ^ 32 := by
-  unfold u64Lo; rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
-
 /-- Exact limb-bound admissibility predicate for `FieldElement2625::mul`:
 `2 * Ba ≤ 2^32` (no 32-bit `2*a_i` overflow), `19 * Bb ≤ 2^32` (no 32-bit `19*b_j` overflow),
 and `267 * (Ba * Bb) ≤ 2^63` (exact max per-limb coeff sum `267` fits strictly `< 2^63`,
@@ -104,7 +97,7 @@ covering `(2^27, 2^27)`, `(2^27, 3 * 2^26)`, `(3 * 2^26, 2^27)`, etc.). -/
   2 * Ba ≤ 2 ^ 32 ∧ 19 * Bb ≤ 2 ^ 32 ∧ 267 * (Ba * Bb) ≤ 2 ^ 63
 
 /-- Exact scalar coefficient (`1, 2, 19,` or `38`) of partial product `(i, j)` in `mul`. -/
-@[expose] def mulCoeff (i j : Fin 10) : Nat :=
+private def mulCoeff (i j : Fin 10) : Nat :=
   (if i.val % 2 = 1 ∧ j.val % 2 = 1 then 2 else 1) * (if i.val + j.val < 10 then 1 else 19)
 
 private theorem fe2625MulProd_toNat_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
@@ -148,7 +141,7 @@ private theorem fe2625MulProd_toNat_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Na
     omega
   have hEq : (fe2625MulProd a b i j).toNat = mulCoeff i j * ((a i).toNat * (b j).toNat) := by
     unfold fe2625MulProd mulCoeff; dsimp only [odd2, wrap] at hFA hFB hProdLt64 ⊢
-    rw [BitVec.toNat_mul, bv32_zext64_toNat, bv32_zext64_toNat, hFA, hFB,
+    rw [BitVec.toNat_mul, zext64_toNat_v2, zext64_toNat_v2, hFA, hFB,
         Nat.mod_eq_of_lt hProdLt64]
     ac_rfl
   refine ⟨hEq, ?_⟩
@@ -211,7 +204,7 @@ theorem dalekMulRawSpec_lt_2_63_gen (a b : Fin 10 → BitVec 32) {Ba Bb : Nat}
 
 /-- Every unreduced output limb of `dalekMulRawSpec a b` fits strictly below `2 ^ 63` (zero 64-bit
 overflow) for ALL inputs with `< 2 ^ 27` per limb! -/
-theorem dalekMulRawSpec_lt_2_63 (a b : Fin 10 → BitVec 32)
+private theorem dalekMulRawSpec_lt_2_63 (a b : Fin 10 → BitVec 32)
     (hA : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) (hB : ∀ i : Fin 10, (b i).toNat < 2 ^ 27)
     (k : Fin 10) : (dalekMulRawSpec a b k).toNat < 2 ^ 63 :=
   dalekMulRawSpec_lt_2_63_gen a b ⟨by decide, by decide, by decide⟩ hA hB k
@@ -423,33 +416,9 @@ theorem dalekMulRawSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
       (fe2625Val a * fe2625Val b) % p25519 :=
   dalekMulRawSpec_mod_p25519_gen a b ⟨by decide, by decide, by decide⟩ hA hB
 
-private theorem bv64_and_m26_toNat_p1 (x : BitVec 64) :
-    (x &&& 0x03ffffff#64).toNat = x.toNat % 2 ^ 26 := by
-  have hm : (0x03ffffff#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 26 - 1) := rfl
-  rw [hm, BitVec.toNat_and]
-  have h1 : (BitVec.ofNat 64 (2 ^ 26 - 1)).toNat = 2 ^ 26 - 1 := rfl
-  rw [h1, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv64_and_m25_toNat_p1 (x : BitVec 64) :
-    (x &&& 0x01ffffff#64).toNat = x.toNat % 2 ^ 25 := by
-  have hm : (0x01ffffff#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 25 - 1) := rfl
-  rw [hm, BitVec.toNat_and]
-  have h1 : (BitVec.ofNat 64 (2 ^ 25 - 1)).toNat = 2 ^ 25 - 1 := rfl
-  rw [h1, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv64_shr_toNat_p1 (x : BitVec 64) (k : Nat) :
-    (x.ushiftRight k).toNat = x.toNat / 2 ^ k := by
-  change (x >>> k).toNat = x.toNat / 2 ^ k
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem carry_preserves_p1 (x y k : Nat) :
-    x % 2 ^ k + (y + x / 2 ^ k) * 2 ^ k = x + y * 2 ^ k := by
-  have h := Nat.div_add_mod x (2 ^ k)
-  rw [Nat.add_mul, Nat.mul_comm (x / 2 ^ k) (2 ^ k)]; omega
-
 private theorem carry_preserves_sh (x y k s : Nat) :
     x % 2 ^ k * 2 ^ s + (y + x / 2 ^ k) * 2 ^ (k + s) = x * 2 ^ s + y * 2 ^ (k + s) := by
-  have h := congrArg (· * 2 ^ s) (carry_preserves_p1 x y k)
+  have h := congrArg (· * 2 ^ s) (carry_preserves x y k)
   rw [Nat.pow_add, ← Nat.mul_assoc (y + x / 2 ^ k), ← Nat.mul_assoc y, ← Nat.add_mul, ← Nat.add_mul]
   exact h
 
@@ -518,35 +487,35 @@ theorem dalekReduceSpec63_mod_p25519 (L : Fin 10 → BitVec 64)
   have u0_2 : m0_2 < 2 ^ 44 := red_m0_2_lt u9_1
   have u1_3 : m1_3 < 2 ^ 26 := red_m1_3_lt u0_2
   have h1_1 : b1_1.toNat = m1_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, Nat.mod_eq_of_lt (red_lt64 u1_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, Nat.mod_eq_of_lt (red_lt64 u1_1)]
   have h5_1 : b5_1.toNat = m5_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, Nat.mod_eq_of_lt (red_lt64 u5_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, Nat.mod_eq_of_lt (red_lt64 u5_1)]
   have h2_1 : b2_1.toNat = m2_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h1_1, Nat.mod_eq_of_lt (red_lt64 u2_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h1_1, Nat.mod_eq_of_lt (red_lt64 u2_1)]
   have h6_1 : b6_1.toNat = m6_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h5_1, Nat.mod_eq_of_lt (red_lt64 u6_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h5_1, Nat.mod_eq_of_lt (red_lt64 u6_1)]
   have h3_1 : b3_1.toNat = m3_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h2_1, Nat.mod_eq_of_lt (red_lt64 u3_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h2_1, Nat.mod_eq_of_lt (red_lt64 u3_1)]
   have h7_1 : b7_1.toNat = m7_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h6_1, Nat.mod_eq_of_lt (red_lt64 u7_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h6_1, Nat.mod_eq_of_lt (red_lt64 u7_1)]
   have h4_2 : b4_2.toNat = m4_2 := by
-    rw [BitVec.toNat_add, bv64_and_m26_toNat_p1, bv64_shr_toNat_p1, h3_1,
+    rw [BitVec.toNat_add, bv64_and_m26_toNat, bv64_ushiftRight_toNat, h3_1,
         Nat.mod_eq_of_lt (Nat.lt_trans u4_2 (by decide))]
   have h8_1 : b8_1.toNat = m8_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h7_1, Nat.mod_eq_of_lt (red_lt64 u8_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h7_1, Nat.mod_eq_of_lt (red_lt64 u8_1)]
   have h5_3 : b5_3.toNat = m5_3 := by
-    rw [BitVec.toNat_add, bv64_and_m25_toNat_p1, h5_1, bv64_shr_toNat_p1, h4_2,
+    rw [BitVec.toNat_add, bv64_and_m25_toNat, h5_1, bv64_ushiftRight_toNat, h4_2,
         Nat.mod_eq_of_lt (Nat.lt_trans u5_3 (by decide))]
   have h9_1 : b9_1.toNat = m9_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat_p1, h8_1, Nat.mod_eq_of_lt (red_lt64 u9_1)]
+    rw [BitVec.toNat_add, bv64_ushiftRight_toNat, h8_1, Nat.mod_eq_of_lt (red_lt64 u9_1)]
   have h0_2 : b0_2.toNat = m0_2 := by
     have h19 : (19#64 : BitVec 64).toNat = 19 := rfl
     have hmul : m9_1 / 2 ^ 25 * 19 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _)
       (Nat.lt_trans u0_2 (by decide))
-    rw [BitVec.toNat_add, bv64_and_m26_toNat_p1, BitVec.toNat_mul, bv64_shr_toNat_p1, h9_1, h19,
+    rw [BitVec.toNat_add, bv64_and_m26_toNat, BitVec.toNat_mul, bv64_ushiftRight_toNat, h9_1, h19,
         Nat.mod_eq_of_lt hmul, Nat.mod_eq_of_lt (Nat.lt_trans u0_2 (by decide))]
   have h1_3 : b1_3.toNat = m1_3 := by
-    rw [BitVec.toNat_add, bv64_and_m25_toNat_p1, h1_1, bv64_shr_toNat_p1, h0_2,
+    rw [BitVec.toNat_add, bv64_and_m25_toNat, h1_1, bv64_ushiftRight_toNat, h0_2,
         Nat.mod_eq_of_lt (Nat.lt_trans u1_3 (by decide))]
   have lt32_26 : ∀ x, x % 2 ^ 26 < 2 ^ 32 := fun x =>
     Nat.lt_trans (Nat.mod_lt x (by decide)) (by decide)
@@ -554,40 +523,40 @@ theorem dalekReduceSpec63_mod_p25519 (L : Fin 10 → BitVec 64)
     Nat.lt_trans (Nat.mod_lt x (by decide)) (by decide)
   have o0 : (dalekReduceSpec63 L (f10 0)).toNat = m0_2 % 2 ^ 26 := by
     change (u64Lo (b0_2 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m26_toNat_p1, h0_2, Nat.mod_eq_of_lt (lt32_26 _)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h0_2, Nat.mod_eq_of_lt (lt32_26 _)]
   have o1 : (dalekReduceSpec63 L (f10 1)).toNat = m1_3 := by
     change (u64Lo b1_3).toNat = _
-    rw [u64Lo_toNat_p1, h1_3, Nat.mod_eq_of_lt (Nat.lt_trans u1_3 (by decide))]
+    rw [u64Lo_toNat, h1_3, Nat.mod_eq_of_lt (Nat.lt_trans u1_3 (by decide))]
   have o2 : (dalekReduceSpec63 L (f10 2)).toNat = m2_1 % 2 ^ 26 := by
     change (u64Lo (b2_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m26_toNat_p1, h2_1, Nat.mod_eq_of_lt (lt32_26 _)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h2_1, Nat.mod_eq_of_lt (lt32_26 _)]
   have o3 : (dalekReduceSpec63 L (f10 3)).toNat = m3_1 % 2 ^ 25 := by
     change (u64Lo (b3_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m25_toNat_p1, h3_1, Nat.mod_eq_of_lt (lt32_25 _)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h3_1, Nat.mod_eq_of_lt (lt32_25 _)]
   have o4 : (dalekReduceSpec63 L (f10 4)).toNat = m4_2 % 2 ^ 26 := by
     change (u64Lo (b4_2 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m26_toNat_p1, h4_2, Nat.mod_eq_of_lt (lt32_26 _)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h4_2, Nat.mod_eq_of_lt (lt32_26 _)]
   have o5 : (dalekReduceSpec63 L (f10 5)).toNat = m5_3 := by
     change (u64Lo b5_3).toNat = _
-    rw [u64Lo_toNat_p1, h5_3, Nat.mod_eq_of_lt (Nat.lt_trans u5_3 (by decide))]
+    rw [u64Lo_toNat, h5_3, Nat.mod_eq_of_lt (Nat.lt_trans u5_3 (by decide))]
   have o6 : (dalekReduceSpec63 L (f10 6)).toNat = m6_1 % 2 ^ 26 := by
     change (u64Lo (b6_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m26_toNat_p1, h6_1, Nat.mod_eq_of_lt (lt32_26 _)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h6_1, Nat.mod_eq_of_lt (lt32_26 _)]
   have o7 : (dalekReduceSpec63 L (f10 7)).toNat = m7_1 % 2 ^ 25 := by
     change (u64Lo (b7_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m25_toNat_p1, h7_1, Nat.mod_eq_of_lt (lt32_25 _)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h7_1, Nat.mod_eq_of_lt (lt32_25 _)]
   have o8 : (dalekReduceSpec63 L (f10 8)).toNat = m8_1 % 2 ^ 26 := by
     change (u64Lo (b8_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m26_toNat_p1, h8_1, Nat.mod_eq_of_lt (lt32_26 _)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h8_1, Nat.mod_eq_of_lt (lt32_26 _)]
   have o9 : (dalekReduceSpec63 L (f10 9)).toNat = m9_1 % 2 ^ 25 := by
     change (u64Lo (b9_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat_p1, bv64_and_m25_toNat_p1, h9_1, Nat.mod_eq_of_lt (lt32_25 _)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h9_1, Nat.mod_eq_of_lt (lt32_25 _)]
   refine ⟨?_, ?_⟩
   · have hValEq : fe2625Val (dalekReduceSpec63 L) + (m9_1 / 2 ^ 25) * p25519 = fe2625Val64 L := by
       unfold fe2625Val fe2625Val64
       rw [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9]
       have h01 : m0_2 % 2 ^ 26 + m1_3 * 2 ^ 26 = m0_2 + m1_1 % 2 ^ 25 * 2 ^ 26 :=
-        carry_preserves_p1 m0_2 (m1_1 % 2 ^ 25) 26
+        carry_preserves m0_2 (m1_1 % 2 ^ 25) 26
       have s45 : m4_2 % 2 ^ 26 * 2 ^ 102 + m5_3 * 2 ^ 128 =
           m4_2 * 2 ^ 102 + m5_1 % 2 ^ 25 * 2 ^ 128 :=
         carry_preserves_sh m4_2 (m5_1 % 2 ^ 25) 26 102
@@ -606,7 +575,7 @@ theorem dalekReduceSpec63_mod_p25519 (L : Fin 10 → BitVec 64)
         carry_preserves_sh m7_1 n8 25 179
       have s89 : m8_1 % 2 ^ 26 * 2 ^ 204 + m9_1 * 2 ^ 230 = m8_1 * 2 ^ 204 + n9 * 2 ^ 230 :=
         carry_preserves_sh m8_1 n9 26 204
-      have h0s : n0 % 2 ^ 26 + m1_1 * 2 ^ 26 = n0 + n1 * 2 ^ 26 := carry_preserves_p1 n0 n1 26
+      have h0s : n0 % 2 ^ 26 + m1_1 * 2 ^ 26 = n0 + n1 * 2 ^ 26 := carry_preserves n0 n1 26
       have s4s : n4 % 2 ^ 26 * 2 ^ 102 + m5_1 * 2 ^ 128 = n4 * 2 ^ 102 + n5 * 2 ^ 128 :=
         carry_preserves_sh n4 n5 26 102
       have h9w : m9_1 % 2 ^ 25 * 2 ^ 230 + (m9_1 / 2 ^ 25) * 2 ^ 255 = m9_1 * 2 ^ 230 := by

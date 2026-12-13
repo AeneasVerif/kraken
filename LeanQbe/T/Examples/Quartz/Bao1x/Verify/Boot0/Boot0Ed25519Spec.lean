@@ -1649,4 +1649,17 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in
 #print axioms rfc8032_ed25519ph_abc_points_valid
 
+public theorem leBytesToNat_append (a b : List UInt8) :
+    LeanQbe.T.Examples.Crypto.Ed25519.leBytesToNat (a ++ b) =
+      LeanQbe.T.Examples.Crypto.Ed25519.leBytesToNat a +
+        2 ^ (8 * a.length) * LeanQbe.T.Examples.Crypto.Ed25519.leBytesToNat b := by
+  induction a with
+  | nil => simp [LeanQbe.T.Examples.Crypto.Ed25519.leBytesToNat]
+  | cons x xs ih =>
+    simp only [List.cons_append, LeanQbe.T.Examples.Crypto.Ed25519.leBytesToNat,
+               List.length_cons, ih]
+    rw [show 8 * (xs.length + 1) = 8 + 8 * xs.length by omega, Nat.pow_add,
+        show (2 : Nat) ^ 8 = 256 by decide, Nat.mul_add, Nat.mul_assoc]
+    omega
+
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
