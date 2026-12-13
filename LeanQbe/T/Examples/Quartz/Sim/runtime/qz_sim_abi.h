@@ -89,8 +89,9 @@ int      qz_is_4state(const void* ctx);
 void     qz_get_xmask(const void* ctx, uint32_t sig_id, uint64_t* dst_limbs);
 void     qz_set_xmask(void* ctx, uint32_t sig_id, const uint64_t* src_limbs);
 
-/* Tight single-domain fast-path loop (inlined comb + domain tick) */
+/* Tight single-domain & multi-domain batch cycle runners */
 void     qz_run_cycles(void* ctx, uint32_t dom_id, uint64_t n_cycles);
+void     qz_run_cycles_mask(void* ctx, uint64_t dom_mask, uint64_t n_cycles);
 
 /* Event-Time AMS Scheduler (femtosecond precision; uint64_t -> ~213 days @ 1 fs) */
 void     qz_register_blackbox(void* ctx, uint32_t bb_id, qz_bb_fn_t cb, void* user);

@@ -3,13 +3,16 @@
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
  * QuartzSim Header-Only C++23 Runtime (`qz_sim_rt.hpp`)
- *   - UB-free `BitInt23` (`unsigned _BitInt(W)` for 1 <= W <= 128)
- *   - Wide `QBits<W>` (`uint64_t` limbs for W > 128)
+ *   - UB-free `BitInt23` (`unsigned _BitInt(W)` for 1 <= W <= 128, native
+ *     `signed _BitInt(W)` `slt`/`ashr` for 2 <= W <= 128)
+ *   - Wide `QBits<W>` (`uint64_t` limbs for W > 128) with O(W/64) word-shifted
+ *     `slice` and `concat`
  *   - Compiled 4-state `Bits4<W>` (IEEE 1364 X/Z with bit-merging `ite(X, a, b)`)
- *   - Femtosecond event-time scheduler (`QzScheduler`) with coincident NBA masks
+ *   - Stateless-rewind femtosecond event-time scheduler (`QzScheduler`) with
+ *     O(1) `next_edge_after` (100% XSPICE `qz_restore` rollback-safe!)
  *   - Deterministic SplitMix64 CDC fault-injection PRNG (`QzCdcFuzz`)
- *   - Zero-overhead opt-in VCD waveform writer (`QzVcdWriter`)
- *   - Zero global mutable state (multi-instance BIO-Bus8 / multi-chip safe)
+ *   - Delta-compressed zero-overhead opt-in VCD writer (`QzVcdWriter`)
+ *   - Zero global / thread_local mutable state (multi-instance BIO-Bus8 safe)
  */
 
 #ifndef QUARTZ_SIM_RT_HPP
@@ -48,6 +51,16 @@ struct QBits {
 
   constexpr void mask_top() { d[kLimbs - 1] &= kTopMask; }
 
+  template <typename... Ts>
+  static constexpr QBits of_words(Ts... ws) {
+    QBits r;
+    const uint64_t arr[] = {static_cast<uint64_t>(ws)...};
+    constexpr size_t N = sizeof...(Ts);
+    for (size_t i = 0; i < N && i < kLimbs; ++i) r.d[i] = arr[i];
+    r.mask_top();
+    return r;
+  }
+
   static constexpr QBits zero() { return QBits{}; }
   static constexpr QBits all_ones() {
     QBits r;
@@ -56,14 +69,14 @@ struct QBits {
     return r;
   }
 
-  static QBits from_limbs(const uint64_t* src) {
+  static constexpr QBits from_limbs(const uint64_t* src) {
     QBits r;
     for (size_t i = 0; i < kLimbs; ++i) r.d[i] = src[i];
     r.mask_top();
     return r;
   }
 
-  void to_limbs(uint64_t* dst) const {
+  constexpr void to_limbs(uint64_t* dst) const {
     for (size_t i = 0; i < kLimbs; ++i) dst[i] = d[i];
   }
 
@@ -72,18 +85,7 @@ struct QBits {
     return ((d[idx / 64] >> (idx % 64)) & UINT64_C(1)) != 0;
   }
 
-  constexpr void set_bit(size_t idx, bool v) {
-    if (idx >= W) return;
-    if (v) d[idx / 64] |= (UINT64_C(1) << (idx % 64));
-    else   d[idx / 64] &= ~(UINT64_C(1) << (idx % 64));
-  }
-
   constexpr bool msb() const { return get_bit(W - 1); }
-  constexpr bool is_zero() const {
-    uint64_t acc = 0;
-    for (size_t i = 0; i < kLimbs; ++i) acc |= d[i];
-    return acc == 0;
-  }
 
   constexpr QBits operator~() const {
     QBits r;
@@ -114,7 +116,8 @@ struct QBits {
     QBits r;
     unsigned __int128 carry = 0;
     for (size_t i = 0; i < kLimbs; ++i) {
-      unsigned __int128 s = (unsigned __int128)d[i] + (unsigned __int128)o.d[i] + carry;
+      unsigned __int128 s =
+          (unsigned __int128)d[i] + (unsigned __int128)o.d[i] + carry;
       r.d[i] = (uint64_t)s;
       carry = s >> 64;
     }
@@ -172,7 +175,8 @@ struct QBits {
     size_t bit_s = (size_t)(s % 64);
     for (size_t i = word_s; i < kLimbs; ++i) {
       uint64_t lo = d[i - word_s] << bit_s;
-      uint64_t hi = (bit_s != 0 && i > word_s) ? (d[i - word_s - 1] >> (64 - bit_s)) : 0;
+      uint64_t hi =
+          (bit_s != 0 && i > word_s) ? (d[i - word_s - 1] >> (64 - bit_s)) : 0;
       r.d[i] = lo | hi;
     }
     r.mask_top();
@@ -242,7 +246,21 @@ constexpr UVal<W> u_from_u64(uint64_t v) {
 }
 
 template <size_t W>
-inline UVal<W> u_from_limbs(const uint64_t* src) {
+constexpr UVal<W> u_from_u128(uint64_t lo, uint64_t hi) {
+  if constexpr (kIsBitInt<W>) {
+    unsigned __int128 v = ((unsigned __int128)hi << 64) | (unsigned __int128)lo;
+    return (UVal<W>)v;
+  } else {
+    QBits<W> r;
+    r.d[0] = lo;
+    if constexpr (QBits<W>::kLimbs > 1) r.d[1] = hi;
+    r.mask_top();
+    return r;
+  }
+}
+
+template <size_t W>
+constexpr UVal<W> u_from_limbs(const uint64_t* src) {
   if constexpr (kIsBitInt<W>) {
     if constexpr (W <= 64) {
       return (UVal<W>)src[0];
@@ -257,7 +275,7 @@ inline UVal<W> u_from_limbs(const uint64_t* src) {
 }
 
 template <size_t W>
-inline void u_to_limbs(const UVal<W>& v, uint64_t* dst) {
+constexpr void u_to_limbs(const UVal<W>& v, uint64_t* dst) {
   if constexpr (kIsBitInt<W>) {
     if constexpr (W <= 64) {
       dst[0] = (uint64_t)v;
@@ -316,17 +334,19 @@ constexpr UVal<W> u_lshr(const UVal<W>& a, const UVal<NW>& s) {
 template <size_t W, size_t NW>
 constexpr UVal<W> u_ashr(const UVal<W>& a, const UVal<NW>& s) {
   uint64_t sh = u_to_u64_sat<NW>(s);
-  bool neg = u_msb<W>(a);
-  if (sh >= W) return neg ? u_all_ones<W>() : u_zero<W>();
-  if constexpr (kIsBitInt<W>) {
-    UVal<W> r = (UVal<W>)(a >> sh);
-    if (neg && sh > 0) {
-      UVal<W> fill = (UVal<W>)(u_all_ones<W>() << (W - sh));
-      r = (UVal<W>)(r | fill);
-    }
-    return r;
+  if constexpr (kIsBitInt<W> && W >= 2) {
+    using SVal = signed _BitInt(W);
+    SVal sa = (SVal)a;
+    if (sh >= W) return (sa < (SVal)0) ? u_all_ones<W>() : u_zero<W>();
+    return (UVal<W>)(sa >> sh);
   } else {
-    return a.ashr(sh);
+    bool neg = u_msb<W>(a);
+    if (sh >= W) return neg ? u_all_ones<W>() : u_zero<W>();
+    if constexpr (kIsBitInt<W>) {
+      return a; /* W == 1 and sh == 0 */
+    } else {
+      return a.ashr(sh);
+    }
   }
 }
 
@@ -342,12 +362,18 @@ constexpr UVal<1> u_ult(const UVal<W>& a, const UVal<W>& b) {
 
 template <size_t W>
 constexpr UVal<1> u_slt(const UVal<W>& a, const UVal<W>& b) {
-  bool sa = u_msb<W>(a);
-  bool sb = u_msb<W>(b);
-  if (sa != sb) return u_from_u64<1>(sa ? 1U : 0U);
-  return u_from_u64<1>((a < b) ? 1U : 0U);
+  if constexpr (kIsBitInt<W> && W >= 2) {
+    using SVal = signed _BitInt(W);
+    return u_from_u64<1>(((SVal)a < (SVal)b) ? 1U : 0U);
+  } else {
+    bool sa = u_msb<W>(a);
+    bool sb = u_msb<W>(b);
+    if (sa != sb) return u_from_u64<1>(sa ? 1U : 0U);
+    return u_from_u64<1>((a < b) ? 1U : 0U);
+  }
 }
 
+/* Word-shifted O(LEN/64) extract for arbitrary widths (zero bit-by-bit loops!) */
 template <size_t AW, size_t LO, size_t LEN>
 constexpr UVal<LEN> u_extract(const UVal<AW>& a) {
   if constexpr (LO >= AW) {
@@ -355,40 +381,52 @@ constexpr UVal<LEN> u_extract(const UVal<AW>& a) {
   } else if constexpr (kIsBitInt<AW> && kIsBitInt<LEN>) {
     return (UVal<LEN>)(a >> LO);
   } else {
-    UVal<LEN> r = u_zero<LEN>();
-    uint64_t src[(AW + 63) / 64]{};
-    uint64_t dst[(LEN + 63) / 64]{};
+    constexpr size_t kSrcL = (AW + 63) / 64;
+    constexpr size_t kDstL = (LEN + 63) / 64;
+    uint64_t src[kSrcL]{};
+    uint64_t dst[kDstL]{};
     u_to_limbs<AW>(a, src);
-    for (size_t i = 0; i < LEN && (LO + i) < AW; ++i) {
-      size_t sidx = LO + i;
-      if ((src[sidx / 64] >> (sidx % 64)) & UINT64_C(1)) {
-        dst[i / 64] |= (UINT64_C(1) << (i % 64));
+    constexpr size_t word_off = LO / 64;
+    constexpr size_t bit_off = LO % 64;
+    for (size_t i = 0; i < kDstL; ++i) {
+      size_t si = i + word_off;
+      uint64_t lo_w = (si < kSrcL) ? (src[si] >> bit_off) : 0ULL;
+      uint64_t hi_w = 0ULL;
+      if constexpr (bit_off != 0) {
+        if ((si + 1) < kSrcL) hi_w = (src[si + 1] << (64 - bit_off));
       }
+      dst[i] = lo_w | hi_w;
     }
     return u_from_limbs<LEN>(dst);
   }
 }
 
+/* Word-shifted O((W1+W2)/64) concat for arbitrary widths */
 template <size_t W1, size_t W2>
 constexpr UVal<W1 + W2> u_concat(const UVal<W1>& hi, const UVal<W2>& lo) {
   constexpr size_t RW = W1 + W2;
   if constexpr (kIsBitInt<RW> && kIsBitInt<W1> && kIsBitInt<W2>) {
     return (UVal<RW>)(((UVal<RW>)hi << W2) | (UVal<RW>)lo);
   } else {
-    uint64_t h[(W1 + 63) / 64]{};
-    uint64_t l[(W2 + 63) / 64]{};
-    uint64_t dst[(RW + 63) / 64]{};
+    constexpr size_t kHiL = (W1 + 63) / 64;
+    constexpr size_t kLoL = (W2 + 63) / 64;
+    constexpr size_t kDstL = (RW + 63) / 64;
+    uint64_t h[kHiL]{};
+    uint64_t l[kLoL]{};
+    uint64_t dst[kDstL]{};
     u_to_limbs<W1>(hi, h);
     u_to_limbs<W2>(lo, l);
-    for (size_t i = 0; i < W2; ++i) {
-      if ((l[i / 64] >> (i % 64)) & UINT64_C(1)) {
-        dst[i / 64] |= (UINT64_C(1) << (i % 64));
+    for (size_t i = 0; i < kLoL; ++i) dst[i] = l[i];
+    constexpr size_t word_off = W2 / 64;
+    constexpr size_t bit_off = W2 % 64;
+    for (size_t i = 0; i < kHiL; ++i) {
+      if (i + word_off < kDstL) {
+        dst[i + word_off] |= (h[i] << bit_off);
       }
-    }
-    for (size_t i = 0; i < W1; ++i) {
-      if ((h[i / 64] >> (i % 64)) & UINT64_C(1)) {
-        size_t d = W2 + i;
-        dst[d / 64] |= (UINT64_C(1) << (d % 64));
+      if constexpr (bit_off != 0) {
+        if ((i + word_off + 1) < kDstL) {
+          dst[i + word_off + 1] |= (h[i] >> (64 - bit_off));
+        }
       }
     }
     return u_from_limbs<RW>(dst);
@@ -402,31 +440,40 @@ constexpr UVal<W2> u_zext(const UVal<AW>& a) {
 
 template <size_t AW, size_t W2>
 constexpr UVal<W2> u_sext(const UVal<AW>& a) {
-  UVal<W2> r = u_extract<AW, 0, W2>(a);
-  if constexpr (W2 > AW) {
-    if (u_msb<AW>(a)) {
-      UVal<W2> mask = u_shl<W2, 64>(u_all_ones<W2>(), u_from_u64<64>(AW));
-      r = (UVal<W2>)(r | mask);
+  if constexpr (kIsBitInt<AW> && kIsBitInt<W2> && AW >= 2 && W2 > AW) {
+    using SA = signed _BitInt(AW);
+    using SW = signed _BitInt(W2);
+    return (UVal<W2>)(SW)(SA)a;
+  } else {
+    UVal<W2> r = u_extract<AW, 0, W2>(a);
+    if constexpr (W2 > AW) {
+      if (u_msb<AW>(a)) {
+        UVal<W2> mask = u_shl<W2, 64>(u_all_ones<W2>(), u_from_u64<64>(AW));
+        r = (UVal<W2>)(r | mask);
+      }
     }
+    return r;
   }
-  return r;
 }
 
 template <size_t EW, size_t N>
 constexpr UVal<EW * N> u_rep(const UVal<EW>& a) {
   constexpr size_t RW = EW * N;
-  uint64_t src[(EW + 63) / 64]{};
-  uint64_t dst[(RW + 63) / 64]{};
-  u_to_limbs<EW>(a, src);
-  for (size_t r = 0; r < N; ++r) {
-    for (size_t i = 0; i < EW; ++i) {
-      if ((src[i / 64] >> (i % 64)) & UINT64_C(1)) {
-        size_t d = r * EW + i;
-        dst[d / 64] |= (UINT64_C(1) << (d % 64));
-      }
+  if constexpr (kIsBitInt<RW> && kIsBitInt<EW>) {
+    UVal<RW> r = u_zero<RW>();
+    UVal<RW> ext = (UVal<RW>)a;
+    for (size_t k = 0; k < N; ++k) {
+      r = (UVal<RW>)(r | (ext << (k * EW)));
     }
+    return r;
+  } else {
+    QBits<RW> r;
+    QBits<RW> ext = u_extract<EW, 0, RW>(a);
+    for (size_t k = 0; k < N; ++k) {
+      r = r | ext.shl(k * EW);
+    }
+    return r;
   }
-  return u_from_limbs<RW>(dst);
 }
 
 template <size_t W>
@@ -487,7 +534,6 @@ constexpr Bits4<W> b4_xor(const Bits4<W>& a, const Bits4<W>& b) {
   return {v_out, x_out};
 }
 
-/* IEEE 1364 arithmetic: any X operand yields all-X result. */
 template <size_t W>
 constexpr Bits4<W> b4_add(const Bits4<W>& a, const Bits4<W>& b) {
   if (a.has_x() || b.has_x()) return Bits4<W>::all_x();
@@ -521,16 +567,20 @@ constexpr Bits4<W> b4_lshr(const Bits4<W>& a, const Bits4<NW>& s) {
 template <size_t W, size_t NW>
 constexpr Bits4<W> b4_ashr(const Bits4<W>& a, const Bits4<NW>& s) {
   if (s.has_x()) return Bits4<W>::all_x();
-  return {u_ashr<W, NW>(a.v, s.v), u_ashr<W, NW>(a.x, s.v)};
+  return Bits4<W>{u_ashr<W, NW>(a.v, s.v), u_ashr<W, NW>(a.x, s.v)}.canon();
 }
 
 template <size_t W>
 constexpr Bits4<1> b4_eq(const Bits4<W>& a, const Bits4<W>& b) {
-  /* If any bit is known in both and differs, equality is definitively 0. */
+#if defined(QZ_4STATE_RTL_PESSIMISTIC_EQ)
+  if (a.has_x() || b.has_x()) return Bits4<1>::all_x();
+  return Bits4<1>::known(u_eq<W>(a.v, b.v));
+#else
   UVal<W> both_known = (UVal<W>)(~(a.x | b.x));
   if (!(((a.v ^ b.v) & both_known) == u_zero<W>())) return Bits4<1>::zero();
   if (a.has_x() || b.has_x()) return Bits4<1>::all_x();
   return Bits4<1>::known(u_from_u64<1>(1U));
+#endif
 }
 
 template <size_t W>
@@ -562,7 +612,7 @@ constexpr Bits4<W2> b4_zext(const Bits4<AW>& a) {
 
 template <size_t AW, size_t W2>
 constexpr Bits4<W2> b4_sext(const Bits4<AW>& a) {
-  return {u_sext<AW, W2>(a.v), u_sext<AW, W2>(a.x)};
+  return Bits4<W2>{u_sext<AW, W2>(a.v), u_sext<AW, W2>(a.x)}.canon();
 }
 
 template <size_t EW, size_t N>
@@ -604,23 +654,44 @@ struct QzCdcFuzz {
   }
 
   /* Returns 0 = normal, 1 = hold previous (-1 cyc slip), 2 = random metastability */
-  uint32_t sample_fault() {
+  uint32_t sample_fault(uint64_t skew_fs = 0) {
     if (prob_ppm == 0) return 0;
+    if (aperture_fs != 0 && skew_fs > aperture_fs) return 0;
     uint64_t r = next_u64();
     if ((r % UINT64_C(1000000)) >= (uint64_t)prob_ppm) return 0;
     return (uint32_t)(1U + ((r >> 32) & UINT64_C(1)));
   }
+
+  template <size_t W>
+  UVal<W> random_uval() {
+    constexpr size_t kL = (W + 63) / 64;
+    uint64_t limbs[kL]{};
+    for (size_t i = 0; i < kL; ++i) limbs[i] = next_u64();
+    return u_from_limbs<W>(limbs);
+  }
+
+  template <size_t W>
+  Bits4<W> random_bits4() {
+    return Bits4<W>::known(random_uval<W>());
+  }
 };
 
 /* ========================================================================== */
-/* 5. Femtosecond Event-Time Scheduler (`QzScheduler`)                        */
-/*    Collects coincident edges at exact `t_fs` into one `dom_mask` NBA tick! */
+/* 5. Stateless-Rewind Femtosecond Event-Time Scheduler (`QzScheduler`)       */
+/*    O(1) `next_edge_after(now_fs)` -> 100% XSPICE `qz_restore` rollback safe*/
 /* ========================================================================== */
 
 struct QzClockEntry {
   uint32_t dom_id;
   uint64_t period_fs;
-  uint64_t next_edge_fs;
+  uint64_t offset_fs; /* canonical phase in [0, period_fs) */
+
+  /* Strictly > t_fs in O(1), zero loops, zero signed overflow UB! */
+  constexpr uint64_t next_edge_after(uint64_t t_fs) const {
+    if (t_fs < offset_fs) return offset_fs;
+    uint64_t k = (t_fs - offset_fs) / period_fs + UINT64_C(1);
+    return offset_fs + k * period_fs;
+  }
 };
 
 struct QzScheduler {
@@ -629,18 +700,31 @@ struct QzScheduler {
 
   void clear() { clocks.clear(); }
 
-  void add_clock(uint32_t dom_id, uint64_t half_period_fs, int64_t phase_fs) {
+  /* Safe for all int64_t including INT64_MIN (cast before unsigned negation);
+   * deduplicates dom_id if re-configured. */
+  void add_clock(uint32_t dom_id, uint64_t half_period_fs, int64_t phase_fs,
+                 bool is_negedge = false) {
     if (half_period_fs == 0 || dom_id >= 64U) return;
     uint64_t period = half_period_fs * UINT64_C(2);
-    uint64_t first_edge = 0;
+    uint64_t offset = 0;
     if (phase_fs >= 0) {
-      first_edge = (uint64_t)phase_fs;
+      offset = (uint64_t)phase_fs % period;
     } else {
-      uint64_t neg = (uint64_t)(-phase_fs) % period;
-      first_edge = (neg == 0) ? 0 : (period - neg);
+      uint64_t abs_p = UINT64_C(0) - (uint64_t)phase_fs; /* INT64_MIN safe! */
+      uint64_t rem = abs_p % period;
+      offset = (rem == 0) ? 0 : (period - rem);
     }
-    while (first_edge <= now_fs) first_edge += period;
-    clocks.push_back({dom_id, period, first_edge});
+    if (is_negedge) {
+      offset = (offset + half_period_fs) % period;
+    }
+    for (auto& c : clocks) {
+      if (c.dom_id == dom_id) {
+        c.period_fs = period;
+        c.offset_fs = offset;
+        return;
+      }
+    }
+    clocks.push_back({dom_id, period, offset});
   }
 
   template <typename TickMaskFn, typename CombFn>
@@ -649,19 +733,19 @@ struct QzScheduler {
     while (!clocks.empty()) {
       uint64_t next_t = UINT64_MAX;
       for (const auto& c : clocks) {
-        if (c.next_edge_fs < next_t) next_t = c.next_edge_fs;
+        uint64_t e = c.next_edge_after(now_fs);
+        if (e < next_t) next_t = e;
       }
       if (next_t > target_t_fs) break;
       now_fs = next_t;
       uint64_t mask = 0;
-      for (auto& c : clocks) {
-        if (c.next_edge_fs == next_t) {
+      for (const auto& c : clocks) {
+        if (c.next_edge_after(now_fs - UINT64_C(1)) == next_t) {
           mask |= (UINT64_C(1) << c.dom_id);
-          c.next_edge_fs += c.period_fs;
         }
       }
+      /* Note: tick_mask already calls qz_eval_comb at the end of NBA commit! */
       tick_mask(mask);
-      eval_comb();
       if (cb) cb(ctx, now_fs, user);
     }
     if (target_t_fs > now_fs) {
@@ -673,11 +757,17 @@ struct QzScheduler {
 };
 
 /* ========================================================================== */
-/* 6. Zero-Overhead Opt-In VCD Writer (`QzVcdWriter`)                         */
+/* 6. Delta-Compressed Zero-Overhead Opt-In VCD Writer (`QzVcdWriter`)        */
 /* ========================================================================== */
 
 struct QzVcdWriter {
-  FILE* fp = nullptr;
+  FILE*                 fp = nullptr;
+  bool                  first_dump = true;
+  std::vector<uint64_t> prev_v;
+  std::vector<uint64_t> prev_x;
+  std::vector<size_t>   sig_limb_off;
+  std::vector<uint64_t> scratch_v;
+  std::vector<uint64_t> scratch_x;
 
   ~QzVcdWriter() { close(); }
 
@@ -696,6 +786,19 @@ struct QzVcdWriter {
     close();
     fp = std::fopen(path, "w");
     if (!fp) return -1;
+    first_dump = true;
+    sig_limb_off.resize(n_sigs + 1, 0);
+    size_t max_nl = 1;
+    for (uint32_t i = 0; i < n_sigs; ++i) {
+      size_t nl = (sigs[i].width == 0) ? 0 : ((sigs[i].width + 63U) / 64U);
+      sig_limb_off[i + 1] = sig_limb_off[i] + nl;
+      if (nl > max_nl) max_nl = nl;
+    }
+    prev_v.assign(sig_limb_off[n_sigs], 0);
+    prev_x.assign(sig_limb_off[n_sigs], 0);
+    scratch_v.assign(max_nl, 0);
+    scratch_x.assign(max_nl, 0);
+
     std::fprintf(fp, "$timescale 1fs $end\n");
     std::fprintf(fp, "$scope module %s $end\n", mod_name ? mod_name : "top");
     for (uint32_t i = 0; i < n_sigs; ++i) {
@@ -713,30 +816,42 @@ struct QzVcdWriter {
   void dump(uint64_t t_fs, const qz_signal_desc_t* sigs, uint32_t n_sigs,
             bool is_4state, GetBitsFn&& get_bits, GetXFn&& get_x) {
     if (!fp) return;
-    std::fprintf(fp, "#%llu\n", (unsigned long long)t_fs);
-    std::vector<uint64_t> vl, xl;
+    bool header_emitted = false;
     for (uint32_t i = 0; i < n_sigs; ++i) {
       uint32_t w = sigs[i].width;
       if (w == 0) continue;
       size_t nl = (w + 63U) / 64U;
-      vl.assign(nl, 0);
-      xl.assign(nl, 0);
-      get_bits(i, vl.data());
-      if (is_4state) get_x(i, xl.data());
+      size_t off = sig_limb_off[i];
+      std::memset(scratch_v.data(), 0, nl * sizeof(uint64_t));
+      std::memset(scratch_x.data(), 0, nl * sizeof(uint64_t));
+      get_bits(i, scratch_v.data());
+      if (is_4state) get_x(i, scratch_x.data());
+      if (!first_dump &&
+          std::memcmp(&prev_v[off], scratch_v.data(), nl * sizeof(uint64_t)) == 0 &&
+          std::memcmp(&prev_x[off], scratch_x.data(), nl * sizeof(uint64_t)) == 0) {
+        continue;
+      }
+      std::memcpy(&prev_v[off], scratch_v.data(), nl * sizeof(uint64_t));
+      std::memcpy(&prev_x[off], scratch_x.data(), nl * sizeof(uint64_t));
+      if (!header_emitted) {
+        std::fprintf(fp, "#%llu\n", (unsigned long long)t_fs);
+        header_emitted = true;
+      }
       std::string code = id_code(i);
       if (w == 1) {
-        char ch = (xl[0] & 1U) ? 'x' : ((vl[0] & 1U) ? '1' : '0');
+        char ch = (scratch_x[0] & 1U) ? 'x' : ((scratch_v[0] & 1U) ? '1' : '0');
         std::fprintf(fp, "%c%s\n", ch, code.c_str());
       } else {
         std::fputc('b', fp);
         for (uint32_t b = w; b-- > 0;) {
-          bool xb = ((xl[b / 64U] >> (b % 64U)) & UINT64_C(1)) != 0;
-          bool vb = ((vl[b / 64U] >> (b % 64U)) & UINT64_C(1)) != 0;
+          bool xb = ((scratch_x[b / 64U] >> (b % 64U)) & UINT64_C(1)) != 0;
+          bool vb = ((scratch_v[b / 64U] >> (b % 64U)) & UINT64_C(1)) != 0;
           std::fputc(xb ? 'x' : (vb ? '1' : '0'), fp);
         }
         std::fprintf(fp, " %s\n", code.c_str());
       }
     }
+    first_dump = false;
   }
 
   void close() {
