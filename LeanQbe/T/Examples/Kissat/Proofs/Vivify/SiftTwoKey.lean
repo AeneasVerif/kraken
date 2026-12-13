@@ -43,56 +43,30 @@ open LeanQbe.T.Examples.Kissat.Src.Vivify
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 /-- Opaque wrapper around `red_refs` membership so `grind` does not E-match over `∀ k < bn`. -/
-public def SiftRrInv (ar : List (BitVec 32)) (al bn : Nat) (rr : List (BitVec 32)) : Prop :=
+private def SiftRrInv (ar : List (BitVec 32)) (al bn : Nat) (rr : List (BitVec 32)) : Prop :=
   ∀ k < bn, (rr[k]?.getD 0#32).toNat ∈ arenaClauseRefs ar al
 
-public theorem sift_rr_get {ar : List (BitVec 32)} {al bn k : Nat} {rr : List (BitVec 32)}
+private theorem sift_rr_get {ar : List (BitVec 32)} {al bn k : Nat} {rr : List (BitVec 32)}
     (hk : k < bn) (hkl : k < rr.length) (h : SiftRrInv ar al bn rr) :
     (rr[k]'hkl).toNat ∈ arenaClauseRefs ar al :=
   viv_rr_get_mem hk hkl h
 
-public theorem sift_rr_set {ar : List (BitVec 32)} {al bn idx : Nat} {rr : List (BitVec 32)}
+private theorem sift_rr_set {ar : List (BitVec 32)} {al bn idx : Nat} {rr : List (BitVec 32)}
     {v : BitVec 32} (h : SiftRrInv ar al bn rr) (hidx : idx < rr.length)
     (hv : v.toNat ∈ arenaClauseRefs ar al) :
     SiftRrInv ar al bn (rr.set idx v) :=
   viv_rr_set_mem h hidx hv
 
-public theorem sift_rr_take {ar : List (BitVec 32)} {al bn : Nat} {rr : List (BitVec 32)}
+private theorem sift_rr_take {ar : List (BitVec 32)} {al bn : Nat} {rr : List (BitVec 32)}
     (h : SiftRrInv ar al bn rr) : SiftRrInv ar al bn (rr.take bn) :=
   viv_rr_take_mem h
 
-public theorem sift_rr_append {ar : List (BitVec 32)} {al bn : Nat}
+private theorem sift_rr_append {ar : List (BitVec 32)} {al bn : Nat}
     {rrLo rrHi : List (BitVec 32)} (hlo : rrLo.length = bn) (h : SiftRrInv ar al bn rrLo) :
     SiftRrInv ar al bn (rrLo ++ rrHi) :=
   viv_rr_append_mem hlo h
 
-public theorem sift_tarjan_wp {Γ : Env} {Q : Post []} {X : XPost}
-    {cntPtr nlits : BitVec 64} {cnt : List (BitVec 32)}
-    {R : Mem 64 → Prop} {mi : Mem 64} (x : BitVec 32)
-    (hcnt : nlits.toNat ≤ cnt.length)
-    (J : Cont [i32]) (hJ : ∀ v : BitVec 32, J (v, ()) mi)
-    (hm : (array (t := i32) cntPtr cnt ⋆ R) mi) :
-    wp Γ Q X
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (.var x, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool (by decide),
-            args := (.var p.1, .var nlits, ()) } fun p =>
-        Expr.jnz (.var p.1)
-          (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (.var x, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64,
-                args := (.var p.1, .imm 4, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (.var cntPtr, .var p.1, ()) } fun p =>
-            Expr.load i32 (.var p.1) fun ld => Expr.jump J (.var ld, ()))
-          (Expr.jump J (.imm 0, ()))) mi := by
-  rw [wp_let_zext_eq]
-  refine bv_jnz_ult (fun hlt => ?_) (fun _ => by rw [wp_jump]; exact hJ 0#32)
-  rw [wp_let_zext_eq]
-  exact bv_load_u32 hm (Nat.lt_of_lt_of_le hlt hcnt) (by rw [wp_jump]; exact hJ _)
-
-public theorem sift_j0_blk {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
+private theorem sift_j0_blk {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {entry : Tup Cont [[]] → Expr Val Cont []} {J0 : Cont []}
     (hb : J0 () m)
     (he : ∀ J : Cont [], (∀ u m', m' = m → J u m') → wp Γ Q X (entry (J, ())) m) :

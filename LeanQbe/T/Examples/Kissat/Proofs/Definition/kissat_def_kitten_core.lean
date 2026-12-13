@@ -249,10 +249,6 @@ private theorem core_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exfalso
-        change ((scr0[4214]'h4214) <<< 2#32).toNat < (scr0[4193]'h4193).toNat at hc
-        rw [hmv_def, hnc_def, fa2_bv32_shl2_toNat (by omega)] at hc; omega
-    · ftactic =>
         change (scr0[4214]'h4214).toNat < (scr0[4192]'h4192).toNat at hc
         rw [hmv_def, hnv_def, ← hmv_n, ← hnv_n] at hc
         exact hc
@@ -538,6 +534,7 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
                             hpk_b _ (by assumption) hstep_b0.1
                           have hmb : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) _ :=
                             (by assumption : _ = scrb) ▸ hstep_b0.2
+                          clear hstep_b0; rename_i pk pk_h _ hm_pk; subst pk_h; clear hm_pk
                           have hinc_core_b' : dk6IsCore scrb inc.toNat := by
                             have hmv_a : (scra[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
                               rw [hika.2.2.1 fkhMaxV (by unfold fkhMaxV; omega)

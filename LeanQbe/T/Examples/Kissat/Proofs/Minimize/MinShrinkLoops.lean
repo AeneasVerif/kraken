@@ -894,9 +894,6 @@ private theorem minShrink_mk2_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : 
                         · ftactic =>
                             rw [hpack] at hm_i
                             exact hJnw () () m_i ⟨bi, hbs, hbw1, hbr, hskip_inv, hm_i⟩
-                        · ftactic =>
-                            rw [hpack] at hm_i
-                            exact hJnw () () m_i ⟨bi, hbs, hbw1, hbr, hskip_inv, hm_i⟩
             · ftactic =>
                 have hmeq : mk2_bv.toNat = end_bv.toNat := by
                   have : ¬ (mk2_bv.toNat < end_bv.toNat) := by assumption

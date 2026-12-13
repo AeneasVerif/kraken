@@ -84,7 +84,7 @@ public theorem viv_rel_mark_added_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
       (Arg.var hp, larg, ()) k .auto) m := by
   have hsub : ([.flags, .glue_used] : List ArrayFieldTag) ⊆ vivFullArrs := by decide
   have hm_c := viv_carve_x hsub vivFullArrs_nodup (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm_c
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm_c
   have hdb := r.bounds
   have hmv := hdb.max_vars_lt; unfold dimacsBound at hmv
   have hfl_len : vs.flags.length = h.max_vars.toNat := r.lens .flags (by decide)
@@ -135,7 +135,7 @@ public theorem viv_rel_mark_added_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
     have hm_m : (Eq (h.At hp) ⋆ ArrSet h [.flags, .glue_used] vs' ⋆
         (array64 (hp - 2304#64) e ⋆
           ArrSet h (vivFullArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) m' := by
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
       framecalc using hm'
     exact hk fl' gu' m' (r.trans r1)
       (viv_merge_x hsub vivFullArrs_nodup (by decide) rfl hun hm_m)

@@ -17,6 +17,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sort_sift`
@@ -49,7 +51,7 @@ open LeanQbe.T.Examples.Kissat.Src.Vivify
 
 private theorem sift_arrset_redmem (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSortSiftArrs vs = RedMem h vs := by
-  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem sift_set4_self (vs : ArrVals) :
     (((vs.set .arena vs.arena).set .tmp_lits vs.tmp_lits).set .red_refs vs.red_refs).set
@@ -89,7 +91,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
             ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ (fun hs => hs) hmem0
             (fun _ => ⟨rfl, rfl⟩) (by rw [sift_set4_self]; exact hm)
       · ftactic =>
-          have hbn_gt1 : 1 < bn.toNat := by first | omega | bv_omega
+          have hbn_gt1 : 1 < bn.toNat := by first | omega | wnf_omega
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -159,9 +161,9 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
           vivSortSiftArrs := by decide
       rw [ArrSet.carve (h := h) (as := vivSortSiftArrs) (vs := vs)
         [.arena, .red_refs, .tarjan_reach, .scratch_buf] hsub (by decide) (by decide)] at hm
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
       refine sift_twokey_wp hcb hdb hlen ha hbn_le hbn_gt1 h10 hmode' hmem0
-        (by simpa only [sep_assoc] using hm)
+        (by fperm hm)
         fun rr' scr' m' hrr' hsc' hmem' hm' => ?_
       let vs' : ArrVals := { vs with red_refs := rr', scratch_buf := scr' }
       have hvs'_eq :
@@ -175,8 +177,8 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
         rw [ArrSet.carve (h := h) (as := vivSortSiftArrs) (vs := vs')
           [.arena, .red_refs, .tarjan_reach, .scratch_buf] hsub (by decide) (by decide)]
         rw [← viv_arrSet_congr_unowned (h := h) (h' := h) (vs := vs) (vs' := vs') rfl hoth']
-        simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-        simpa only [sep_assoc] using hm'
+        simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+        fperm hm'
       exact hQ vs.arena vs.tmp_lits rr' scr' m'
         (sift_arrLens_set4 hlen (hlen .arena (by decide))
           (hlen .tmp_lits (by decide)) hrr' hsc')

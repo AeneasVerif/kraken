@@ -11,6 +11,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Phase-2 BFS Loop of `kissat_vivify_deduce` (`Proofs.Vivify.DeduceBfs`)
@@ -131,7 +133,7 @@ public theorem ded_p2_wp (Γ : Env)
   have hmx := hbd.max_vars_lt; have hcv_le := hbd.cur_vars_le
   have hmx' := hmx; unfold dimacsBound at hmx'
   have htmp_len : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
-  simp only [DedMem, sep_assoc] at hm
+  dsimp only [DedMem] at hm
   dsimp only [dedP2BodyExpr, dfv]
   sym =>
     fsteps_nogrp
@@ -198,12 +200,12 @@ public theorem ded_p2_wp (Γ : Env)
       · exact hJ31 (qlen, 0#64, olen, false, ()) m ⟨ar, mclr, mrk, ws1, ws2, asz, rsz, har,
           hmclr, Nat.le_refl _, Nat.zero_le _, fun _ _ => rfl, hws2_len, hq, hsub, hsw, hout,
           fun hasz => ⟨fun k hk => absurd hk (Nat.not_lt_zero _), hsd hasz⟩,
-          by simp only [DedMem, sep_assoc]; exact hm⟩
+          by fperm [DedMem, FullHdr.At] hm⟩
       · obtain ⟨qlen_c, qi_c, olen_c, taut_c, ⟨⟩⟩ := a
         obtain ⟨ar', mclr', mrk', ws1', ws2', asz', rsz', har', hmclr', hql_i, hqi_le, heq_i,
           hws2', hq', hsub', hsw', hout', hcs, hmc⟩ := hinv
         rw [Blocks.get_here]
-        simp only [DedMem, sep_assoc] at hmc
+        dsimp only [DedMem] at hmc
         dsimp only [dfv]
         have hcov : implied ≠ 0xFFFFFFFF#32 →
             (vs.level[implied.toNat / 2]?.getD 0#32).toNat = 0 ∨
@@ -224,7 +226,7 @@ public theorem ded_p2_wp (Γ : Env)
               obtain ⟨hclo, hsd'⟩ := hcs rfl
               refine ded_p2_step_wp Γ hPromote hSubBin hSubCl hbd hlen hw har' hmclr' hlm_len
                 hlm_dom hws2' himp hq' hqi hclo hout' hsd'
-                (by simp only [DedMem, sep_assoc]; exact hmc) ?_ ?_
+                (by fperm [DedMem, FullHdr.At] hmc) ?_ ?_
               · intro ar'' mclr'' asz'' rsz'' m'' h1 h2 h3 h4 h5 hm''
                 exact hJ30 (qlen_c, qi_c + 1#64, olen_c, taut_c, ()) m''
                   ⟨ar'', mclr'', mrk', ws1', ws2', asz'', rsz'', h1, h2, hq', hws2', h3,
@@ -232,7 +234,7 @@ public theorem ded_p2_wp (Γ : Env)
                     fun h => absurd h h4, hm''⟩
               · intro ar'' mclr'' q'' mrk'' ws1'' ws2'' o'' t'' rsz'' m'' h1 h2 h3 h4 h5 h6 h7 h8
                   h9 hm''
-                have hqi1 : (qi_c + 1#64).toNat = qi_c.toNat + 1 := by bv_omega
+                have hqi1 : (qi_c + 1#64).toNat = qi_c.toNat + 1 := by wnf_omega
                 have := h6.qlen_le
                 exact hrec (q'', qi_c + 1#64, o'', t'', ()) m'' (by dsimp only; omega)
                   ⟨ar'', mclr'', mrk'', ws1'', ws2'', _, rsz'', h1, h2, by omega, by omega,
@@ -243,13 +245,13 @@ public theorem ded_p2_wp (Γ : Env)
               have hne : ¬asz' = 0xFFFFFFFFFFFFFFFF#64 := by assumption
               exact ⟨ar', mclr', mrk', ws1', ws2', asz', rsz', har', hmclr', hq', hws2', hsub',
                 fun ht => ⟨(hout' ht).1, (hout' ht).2.1⟩, hsw', fun h => absurd h hne,
-                by simp only [sep_assoc]; exact hmc⟩
+                by fperm [DedMem, FullHdr.At] hmc⟩
           · ftactic =>
               have hge : ¬qi_c.toNat < qlen_c.toNat := by assumption
               have hqe : qi_c.toNat = qlen_c.toNat := by omega
               refine ⟨ar', mclr', mrk', ws1', ws2', asz', rsz', har', hmclr', hq', hws2', hsub',
                 fun ht => ⟨(hout' ht).1, (hout' ht).2.1⟩, hsw', fun hasz ht => ?_,
-                by simp only [sep_assoc]; exact hmc⟩
+                by fperm [DedMem, FullHdr.At] hmc⟩
               subst ht
               obtain ⟨hclo, hsd'⟩ := hcs hasz
               rw [hqe] at hclo hout'

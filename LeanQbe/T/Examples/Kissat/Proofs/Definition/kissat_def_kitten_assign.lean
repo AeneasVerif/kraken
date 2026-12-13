@@ -1120,11 +1120,6 @@ private theorem assign_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
               assign_pre3_ok (te := te) hmv_lo hlit_lt hfit hpk1' hpk2' hpk3'
             have hm3 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf pk3 ⋆ R) m3 := by framecalc
             dsimp only
-            have hget_4195 :
-                (pk1.set (4224 + 9 * (scr[4214]'h4214).toNat + (lit ^^^ 1#32).toNat) 2#32)[4195]'(by
-                  rw [List.length_set, hpk1_len]; omega) = pk2[4195]'h4195_pk2 := by
-              congr 1; exact hpk2.symm
-            rw [hget_4195]
             have hc := hCont mv te (pk2[4195]'h4195_pk2) pk3 m3
               hmv_eq hte_eq hpk2_4195.symm hmv_lo hmv_hi hlit_lt hte_lt hfit
               hpk3_len hpre3 hm3

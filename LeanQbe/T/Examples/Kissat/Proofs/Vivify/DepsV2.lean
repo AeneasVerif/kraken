@@ -80,7 +80,7 @@ public theorem viv_carve {hp : BitVec 64} {h : FullHdr} {as sub : List ArrayFiel
     (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ (ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub hnd hnds] at hm
-  simpa only [sep_assoc] using hm
+  fperm hm
 
 /-- Merge a callee post-state `ArrSet h' sub vs'` back with the framed remainder. -/
 public theorem viv_merge {hp : BitVec 64} {h h' : FullHdr} {as sub : List ArrayFieldTag}
@@ -91,7 +91,7 @@ public theorem viv_merge {hp : BitVec 64} {h h' : FullHdr} {as sub : List ArrayF
     (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m := by
   rw [viv_arrSet_congr_unowned (as := as) hcfg hun] at hm
   rw [ArrSet.carve sub hsub hnd hnds]
-  simpa only [sep_assoc] using hm
+  fperm hm
 
 /-- Carve `sub ⊆ as` for a callee that does not own `M6HdrExt` (framing `array64 ext`). -/
 public theorem viv_carve_x {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
@@ -101,13 +101,7 @@ public theorem viv_carve_x {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (array64 (hp - 2304#64) ext ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub hnd hnds] at hm
-  have hc : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      (ArrSet h sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs) ⋆ R) =
-      (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
-        (array64 (hp - 2304#64) ext ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) := by
-    fperm
-  rw [hc] at hm
-  exact hm
+  fperm hm
 
 /-- Merge back after a callee that does not own `M6HdrExt`. -/
 public theorem viv_merge_x {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec 64)}
@@ -119,13 +113,7 @@ public theorem viv_merge_x {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec
     (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' as vs' ⋆ R) m := by
   rw [viv_arrSet_congr_unowned (as := as) hcfg hun] at hm
   rw [ArrSet.carve sub hsub hnd hnds]
-  have hc : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
-      (array64 (hp - 2304#64) ext ⋆ ArrSet h' (as.filter (· ∉ sub)) vs' ⋆ R)) =
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        (ArrSet h' sub vs' ⋆ ArrSet h' (as.filter (· ∉ sub)) vs') ⋆ R) := by
-    fperm
-  rw [← hc]
-  exact hm
+  fperm hm
 
 /-- Carve `sub ⊆ as` for a callee that also owns `M6HdrExt`. -/
 public theorem viv_carve_xin {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
@@ -135,7 +123,7 @@ public theorem viv_carve_xin {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 
     (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h sub vs ⋆
       (ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub hnd hnds] at hm
-  simpa only [sep_assoc] using hm
+  fperm hm
 
 /-- Merge back after a callee that also owns `M6HdrExt`. -/
 public theorem viv_merge_xin {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec 64)}
@@ -147,7 +135,7 @@ public theorem viv_merge_xin {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitV
     (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' as vs' ⋆ R) m := by
   rw [viv_arrSet_congr_unowned (as := as) hcfg hun] at hm
   rw [ArrSet.carve sub hsub hnd hnds]
-  simpa only [sep_assoc] using hm
+  fperm hm
 
 /-- Unowned-tag preservation is monotone in the owned footprint. -/
 public theorem viv_unowned_mono {sub as : List ArrayFieldTag} {vs vs' : ArrVals}
@@ -272,7 +260,7 @@ public theorem vivBestWatchSliceArrs_sub_commit :
 @[expose] public def vivAssignArrs : List ArrayFieldTag :=
   [.values, .phases, .flags, .level, .reason, .trail, .trail_pos]
 
-public theorem vivAssignArrs_nodup : vivAssignArrs.Nodup := by decide
+private theorem vivAssignArrs_nodup : vivAssignArrs.Nodup := by decide
 
 public theorem vivAssignArrs_sub_full : vivAssignArrs ⊆ vivFullArrs := by decide
 
@@ -315,7 +303,7 @@ private theorem assignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals
     (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail vs.trail_pos ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h vivAssignArrs vs ⋆ R) := by
   simp only [AssignMem, ArrSet, vivAssignArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
-  sep_perm
+  fperm
 
 public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : vivAssignArrs ⊆ as)
@@ -334,7 +322,7 @@ public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
       ArrSet hdr (as.filter (· ∉ vivAssignArrs)) vs ⋆ R, hok, ?_⟩
   dsimp only
   rw [ite_eq_left_of_eq_true _ _ (eq_true (Or.inr (Or.inr (Or.inr halvl))))]
-  refine ⟨by simpa only [sep_assoc] using hm1, ?_⟩
+  refine ⟨by fperm hm1, ?_⟩
   split
   · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
   · rename_i hcond
@@ -397,7 +385,7 @@ public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFiel
   refine h (hp, lit, ()) m Q X
     ⟨hdr, vs.flags, vs.glue_used,
       ArrSet hdr (as.filter (· ∉ vivMarkAddedLitArrs)) vs ⋆ R,
-      h1, h2, h3, by simpa only [sep_assoc] using hm1, ?_⟩
+      h1, h2, h3, by fperm hm1, ?_⟩
   dsimp only
   split
   · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
@@ -418,7 +406,7 @@ public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFiel
         (array (t := i32) hdr.flags fl' ⋆ array (t := i32) hdr.glue_used gu') := by
       simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
     rw [heq']
-    simpa only [sep_assoc] using hm'
+    fperm hm'
 
 /-- Exact `6`-array footprint of `Spec.Collect.watchLargeClausesSpec`. -/
 @[expose] public def vivWatchLargeArrs : List ArrayFieldTag :=

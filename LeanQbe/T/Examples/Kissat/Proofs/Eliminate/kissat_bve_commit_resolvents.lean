@@ -1021,7 +1021,7 @@ private theorem commit_ps_loop_slice_wp (Γ : Env) (F : ElimExtraFrame) (hF : El
                       · ftactic =>
                           rename_i m2 ws2' _ hpk_l hm2
                           exact hJo ws2' m2 ⟨hpk_l.trans hws2_l,
-                            hback_ws2 ws2' m2 (by simpa only [sep_assoc] using hm2)⟩
+                            hback_ws2 ws2' m2 (by fperm hm2)⟩
                       · ftactic =>
                           exact hJo vsP1.work_stk2 mP1
                             ⟨hws2_l, hback_ws2 vsP1.work_stk2 mP1 hmO⟩
@@ -1179,7 +1179,7 @@ private theorem commit_cp_loop_slice_wp (Γ : Env) (F : ElimExtraFrame)
               have harK1_len : arK1.length = h0.arena_cap.toNat := hpk_len.trans harK_len
               have hmK1_c : CommitMem F hp hA
                   { vsF with arena := arK1, flags := flK, glue_used := guK } R mK1 :=
-                hback_at arK1 mK1 (by simpa only [sep_assoc] using hmK1)
+                hback_at arK1 mK1 (by fperm hmK1)
               clear hmAT hmK1 hback_at R_at
               have hhold1 : ∀ i < hL.arena_len.toNat + 3, arK1[i]? = arS0[i]? := fun i hi => by
                 rw [harK1, List.getElem?_set_ne (by omega)]; exact hhold i hi
@@ -1359,14 +1359,14 @@ private theorem commit_bin_occ2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   fsteps_nogrp
                   · ftactic =>
                       rename_i mB ws2b _ hpk_l hmB
-                      exact hJb2 ws2b mB ⟨hpk_l.trans hws2a, by simpa only [sep_assoc] using hmB⟩
+                      exact hJb2 ws2b mB ⟨hpk_l.trans hws2a, by fperm hmB⟩
                   · ftactic => exact hJb2 ws2a mA ⟨hws2a, hmA⟩
             · ftactic => exact hJb ws2a mA ⟨hws2a, hmA⟩
         · sym =>
             fsteps_nogrp
             · ftactic =>
                 rename_i mA ws2a _ hpk_l hmA
-                exact hJa ws2a mA ⟨hpk_l.trans hws2_l, by simpa only [sep_assoc] using hmA⟩
+                exact hJa ws2a mA ⟨hpk_l.trans hws2_l, by fperm hmA⟩
             · ftactic => exact hJa ws2 m1 ⟨hws2_l, hmO⟩
     · ftactic => exact hJocc ws2 m1 ⟨hws2_l, hmO⟩
 
@@ -1522,7 +1522,6 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
       ftactic =>
         rename_i mS0 arS0 harS0 hpk_len hmS0
         unfocus_slice at hmS0
-        dsimp only [SetLens.set, arrSetLens, id] at hmS0
         rw [wsAt_eq_arrSet hA bveCommitArrs bveCommitArrs_nodup] at hmS0
         have harS0_len : arS0.length = h0.arena_cap.toNat := hpk_len.trans harA_len
         have harA_0 : arA[hL.arena_len.toNat] = arenaHdrWord 0#32 false := by
@@ -1746,7 +1745,7 @@ private theorem commit_flt_body_wp (Γ : Env)
                       ⟨hpk_len.trans htmpK_len,
                        by rw [hnsz1_n, hflt_succ, List.length_append, List.length_singleton,
                            hnsz_len],
-                       ?_, by simpa only [sep_assoc] using hmK1⟩
+                       ?_, by fperm hmK1⟩
                     intro j hj; rw [hnsz1_n] at hj; rw [hflt_succ]
                     by_cases hjn : j = nsz.toNat
                     · subst hjn
@@ -1869,7 +1868,7 @@ private theorem commit_post_flt_unit_wp {Γ : Env} {F : ElimExtraFrame}
         · ftactic => exact hStep (kB, h1, vs1) m1 ⟨hst1, hm1⟩
         · ftactic =>
             exact hRet 20#64 h1 vs1 m1 hst1 (Or.inr (Or.inr rfl))
-              (fun _ => huns1 (by cases ok <;> simp_all)) hm1
+              (fun _ => huns1 (by cases ok <;> first | rfl | contradiction)) hm1
 
 private theorem commit_post_flt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : ElimExtraFrame} (hF : ElimFrameOk F)
@@ -1933,7 +1932,7 @@ private theorem commit_post_flt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           ftactic =>
             rename_i m1 hm1
-            have hsat_f : sat = false := by cases sat <;> simp_all
+            have hsat_f : sat = false := by cases sat <;> first | rfl | contradiction
             obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
             obtain ⟨_, _, _, _, hflt_ent⟩ := commit_flt_facts hst hcvL
               hb0.cur_vars_le htmpF_len hsz_le_cv hlits_lt hnd_lits
@@ -1950,7 +1949,7 @@ private theorem commit_post_flt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 ← ArrSet.congr_hdr (rfl : hL.CfgEq (hL.set_inconsistent 1#64))]
             framecalc
     · ftactic =>
-        have hsat_f : sat = false := by cases sat <;> simp_all
+        have hsat_f : sat = false := by cases sat <;> first | rfl | contradiction
         obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
         obtain ⟨_, hnsz_le_tmp, hflt_lt, hflt_nd, hflt_ent⟩ :=
           commit_flt_facts hst hcvL hb0.cur_vars_le htmpF_len hsz_le_cv
@@ -2107,7 +2106,7 @@ private theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
         hst.refs_mono hr huns hst.gu23 hm
   unfold Func.wp
   have hm0_hdr : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := by
-    simpa only [sep_assoc] using hm0
+    fperm hm0
   fsplit_wp (commit_hdr_loads_wp hm0_hdr)
   clear hm0_hdr
   fjoin_same fun (hidx, ()) => hidx.toNat = bveHeapIdx h0
@@ -2126,7 +2125,7 @@ private theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
       exact commit_outer_iter_wp hF hUnit hBin hAlloc hPush hMark hUpd
         hb0 hsc0' hscr0_len hdm0 hre0 hhidx_lt hinv hLoop hRet
   · have hm0_sc : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := by
-      simpa only [sep_assoc] using hm0
+      fperm hm0
     clear hm0
     sym =>
       fsteps_nogrp

@@ -18,6 +18,8 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_vivify_deduce` (`Proofs.Vivify.kissat_vivify_deduce`)
@@ -170,7 +172,7 @@ private theorem ded_p1_wp (Γ : Env)
       exact ded_p2_wp Γ hPromote hSubBin hSubCl hbd hlen hw h1 h2 hsz_le htmp_lt hlm_len hlm_dom
         h4 himp h5 hcr_ref hcr_ng hconfl h3 h6 h7 h8 h9 hmi hQ)
     (fun _ hJ27 => ?_)
-  simp only [DedMem, sep_assoc] at hm
+  dsimp only [DedMem] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -190,7 +192,7 @@ private theorem ded_p1_wp (Γ : Env)
               mrk_i lm ⋆ R) mj)
           (fun _ (qlen_i, ()) mj ⟨mrk_i, ws1_i, hq_i, hcov_i, hmj⟩ => by
             rw [Blocks.get_here]
-            simp only [DedMem, sep_assoc] at hmj
+            dsimp only [DedMem] at hmj
             have hws2_get0 : (vs.work_stk2.set 0 implied)[0]? = some implied :=
               List.getElem?_set_self hws2_pos
             have ho_0 : VivOutOk h vs implied ws1_i (vs.work_stk2.set 0 implied) 0 1 false := by
@@ -246,7 +248,7 @@ private theorem ded_p1_wp (Γ : Env)
                 by assumption
               have hlvl0 : (vs.level[implied.toNat / 2]?.getD 0#32).toNat = 0 := by
                 rw [List.getElem?_eq_getElem himp_lvl, Option.getD_some]; simp at hle0; omega
-              exact ⟨vs.mark, vs.work_stk1, hq0, Or.inl hlvl0, by simpa only [sep_assoc] using hm⟩
+              exact ⟨vs.mark, vs.work_stk1, hq0, Or.inl hlvl0, by fperm [DedMem, FullHdr.At] hm⟩
     · ftactic =>
         have himp_eq : implied = 0xFFFFFFFF#32 := by assumption
         have hcf := hconfl himp_eq
@@ -281,7 +283,7 @@ private theorem ded_p1_wp (Γ : Env)
                 exact hJ27 (qlen_v, 0#32, ()) mk ⟨ar, mclr, mrk1, ws1_1, vs.work_stk2, asz1, rsz1,
                   h1, h2, h3, hws2_len, fun h => absurd himp_eq h, ho_0 ws1_1, h4, h5, h6, hmk⟩)
               (fun _ hJ31 => ?_)
-            simp only [DedMem, sep_assoc] at hmj
+            dsimp only [DedMem] at hmj
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -289,7 +291,7 @@ private theorem ded_p1_wp (Γ : Env)
                   have hcw : VivConflictOk F_cur h vs := hcf.resolve_right fun ⟨h0, _⟩ => by
                     rw [hct1] at h0; exact absurd h0 (by decide)
                   exact ded_p1b_bin_wp Γ hSubBin hbd hlen hw hlm_len hlm_dom himp_eq hct1 hcw hq0
-                    (by simp only [DedMem, sep_assoc]; exact hmj)
+                    (by fperm [DedMem, FullHdr.At] hmj)
                     fun qlen_v mrk1 ws1_1 asz1 m' h1 h2 h3 h4 hm' => hJ31 (qlen_v, ()) m'
                       ⟨vs.arena, vs.min_clr, mrk1, ws1_1, asz1, 0#64, har0, hmclr, h1,
                         h3.elim (fun e => e ▸ dedSubOk_none h vs) (fun e => e ▸ dedSubOk_bin h vs),
@@ -298,7 +300,7 @@ private theorem ded_p1_wp (Γ : Env)
                   have hct_ne1 : ¬h.confl_type = 1#64 := by assumption
                   exact ded_p1b_large_wp Γ hPromote hSubCl hbd hlen hw hnd hlm_len hlm_dom himp_eq
                     hct_ne1 hsrc_eq hsrc_ref hsrc_ng (hfal hct_ne1) hq0
-                    (by simp only [DedMem, sep_assoc]; exact hmj)
+                    (by fperm [DedMem, FullHdr.At] hmj)
                     fun qlen_v ar mclr mrk1 ws1_1 asz1 rsz1 m' h1 h2 h3 h4 h5 h6 hm' =>
                       hJ31 (qlen_v, ()) m' ⟨ar, mclr, mrk1, ws1_1, asz1, rsz1, h1, h2, h3, h5, h6,
                         h4, hm'⟩)
@@ -316,12 +318,12 @@ private theorem ded_p1_wp (Γ : Env)
                   simp only [BitVec.toNat_setWidth]; omega
                 exact ⟨by rw [hcr64]; simp [hct2], by rw [hcr64]; exact href_c,
                   by rw [hcr64]; exact hng_c, fun _ => by rw [hcr64]; exact hfal_c,
-                  by simp only [sep_assoc]; exact hm⟩
+                  by fperm [DedMem, FullHdr.At] hm⟩
               · exact absurd (hct0.symm.trans hct2) (by decide)
           · ftactic =>
               have hct_ne2 : ¬h.confl_type = 2#64 := by assumption
               refine ⟨by simp [hct_ne2], hcr_ref, hcr_ng, fun hne1 => ?_,
-                by simp only [sep_assoc]; exact hm⟩
+                by fperm [DedMem, FullHdr.At] hm⟩
               rcases hcf with (⟨hct1, _⟩ | ⟨hct2, _⟩) | ⟨_, hf⟩
               · exact absurd hct1 hne1
               · exact absurd hct2 hct_ne2
@@ -416,10 +418,10 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
         by rw [har'.garb hr]; exact hg⟩
     · show (Eq ((dedHdr h asz' rsz').At hp) ⋆ ArrSet (dedHdr h asz' rsz') vivDeduceArrs _ ⋆ R) m'
       rw [← ArrSet.congr_hdr (dedHdr_cfg h asz' rsz')]
-      simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
-      simp only [DedMem, sep_assoc] at hm'
+      simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
+      dsimp only [DedMem] at hm'
       framecalc
-  simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm
+  simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm
   unfold Func.wp kissat_vivify_deduce_body
   sym =>
     fsteps_nogrp
@@ -432,11 +434,11 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
           (DedMem0 hp h vs lm ⋆ R) mk)
         (fun (k, ()) _ => sz.toNat - k.toNat) (fun Js hJs => ?_) (fun Js a mk hinv hrec => ?_)
       · exact hJs (0#32, ()) m ⟨vs.lit_mark, Nat.zero_le _, hlm0_len,
-          fun l hl hne => absurd (hlmc l hl) hne, by simp only [DedMem0, sep_assoc]; exact hm⟩
+          fun l hl hne => absurd (hlmc l hl) hne, by fperm [DedMem0, FullHdr.At] hm⟩
       · obtain ⟨k, ⟨⟩⟩ := a
         obtain ⟨lm, hk_le, hlm_len, hlm_dom, hmk⟩ := hinv
         rw [Blocks.get_here]
-        simp only [DedMem0, sep_assoc] at hmk
+        dsimp only [DedMem0] at hmk
         dsimp only
         sym =>
           fsteps_nogrp
@@ -446,7 +448,7 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
               have hlt := htmp_lt k.toNat hk
               rw [List.getElem?_eq_getElem hk_tmp, Option.getD_some] at hlt
               have hlit_lm : (vs.tmp_lits[k.toNat]'hk_tmp).toNat < lm.length := by omega
-              have hk1 : (k + (1 : BitVec 32)).toNat = k.toNat + 1 := by bv_omega
+              have hk1 : (k + (1 : BitVec 32)).toNat = k.toNat + 1 := by wnf_omega
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -454,7 +456,7 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
                 · ftactic =>
                     refine ⟨lm.set (vs.tmp_lits[k.toNat]'hk_tmp).toNat 1#8,
                       by simp only [hk1]; omega, by simp [hlm_len], fun l hl hne => ?_,
-                      by simp only [sep_assoc]; framecalc⟩
+                      by framecalc⟩
                     simp only [hk1]
                     by_cases hll : l = (vs.tmp_lits[k.toNat]'hk_tmp).toNat
                     · exact ⟨k.toNat, by omega, by
@@ -468,7 +470,8 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
               have hk_eq : k.toNat = sz.toNat := by omega
               rw [hk_eq] at hlm_dom
               exact ded_p1_wp Γ hPromote hSubBin hSubCl hbd hlen hw hnd hmz hcr_ref hcr_ng hsz_le
-                htmp_lt hlm_len hlm_dom hconfl himp (by simp only [DedMem, sep_assoc]; assumption)
+                htmp_lt hlm_len hlm_dom hconfl himp
+                (by rename_i hm_p1; fperm [DedMem, FullHdr.At] hm_p1)
                 hQ'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

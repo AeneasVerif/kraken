@@ -166,13 +166,13 @@ private theorem binOnlySlice_largePairs_nil {F_cur : List (List Nat)} {cv : Nat}
     rw [h0]; simp only [Option.getD_some, ite_eq_right hne]
     exact ih
 
-public theorem viv_binOnly_to_watchesInv {F_cur : List (List Nat)} {cv alen wlen : Nat}
+private theorem viv_binOnly_to_watchesInv {F_cur : List (List Nat)} {cv alen wlen : Nat}
     {ar wvec wstk : List (BitVec 32)}
     (hb : BinOnlyWatchesInv F_cur cv wlen wvec wstk) :
     WatchesInv F_cur cv alen wlen ar wvec wstk :=
   ⟨hb.layout, fun l hl => binOnlySlice_to_watchSlice (hb.slices l hl)⟩
 
-public theorem viv_binOnly_largePairs_nil {F_cur : List (List Nat)} {cv wlen : Nat}
+private theorem viv_binOnly_largePairs_nil {F_cur : List (List Nat)} {cv wlen : Nat}
     {wvec wstk : List (BitVec 32)}
     (hb : BinOnlyWatchesInv F_cur cv wlen wvec wstk) :
     ∀ l < 2 * cv, arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l) = [] :=
@@ -330,7 +330,7 @@ public theorem viv_tier_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 
       ps_len := by rw [hps]; exact hcv
       sc_len := by rw [hsc]; exact hcv }
 
-public theorem viv_tier_bt0_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_tier_bt0_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     {ta' ba' hl' unass' qsi' qss' te' prop' : BitVec 64}
     {vals' ptgt' pbst' : List (BitVec 8)} {lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)}
@@ -419,7 +419,7 @@ public theorem viv_tier_bt0_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 3. Transition Helpers Across `wm`, `clause`, `prop`, `bt0` & Exits -/
 
-public theorem viv_tier_of_wm {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+private theorem viv_tier_of_wm {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext ext' : List (BitVec 64)} {bn : BitVec 64}
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
     (hi' : Config.M6ExtInitOk ext') (heq : Config.M6ExtInitOk ext → ext' = ext) :
@@ -431,7 +431,7 @@ public theorem viv_tier_of_wm {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
       subst heqc
       exact ⟨hci, M6ExtW2bPres.refl _⟩ }
 
-public theorem viv_tier_of_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_tier_of_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
     {ext0 ext ext' : List (BitVec 64)} {bn : BitVec 64}
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
@@ -479,7 +479,7 @@ public theorem viv_tier_of_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     bn_le := by rw [hrc]; exact hinv.bn_le
     rr_in := fun k hk => by rw [harefs, hrr]; exact hinv.rr_in k hk }
 
-public theorem viv_tier_of_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_tier_of_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
     {ext0 ext ext' : List (BitVec 64)} {bn r : BitVec 64}
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
@@ -881,7 +881,7 @@ private theorem viv_watchLarge_sub_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
        array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-  simp only [vivWatchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [vivWatchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem viv_tier_watch_large_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp bn bn_out : BitVec 64} {h0 h : FullHdr}
@@ -1027,7 +1027,7 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (viv_tier_of_clause hinv hcfg hm6' hmrel' hdb' hlen' hw' hfd' hnd' hlm' hmrk' hdm'
       hprob' hfl' hal' hfr' htl' hmcl' hext' hdw' harefs hrr hun hgu') hret huns hm'
 
-public theorem viv_tier_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_tier_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp bn : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
     (hw : CoreWitnessInv F0 F_cur h vs) (huns : (cnfOfClauses F_cur).Unsat) :

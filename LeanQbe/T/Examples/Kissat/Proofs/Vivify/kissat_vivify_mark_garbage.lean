@@ -46,7 +46,7 @@ private theorem mg_arrSet_carve (h : FullHdr) (vs : ArrVals) :
        ArrSet h (vivMarkGarbArrs.filter (· ∉ [.arena, .flags])) vs) := by
   rw [ArrSet.carve (h := h) (as := vivMarkGarbArrs) (vs := vs) [.arena, .flags]
     (by decide) vivMarkGarbArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem mg_empty_watchesInv (F_cur : List (List Nat)) (cv al wlen : Nat)
     (dm : BitVec 64) (ar : List (BitVec 32)) :
@@ -371,7 +371,7 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
       unfold dimacsBound at hmx1 harc1
       have hcr0_lt : cref.toNat < vs1.arena.length := by have := hbd1.arena_len_le; omega
       have hcr2_lt : cref.toNat + 2 < vs1.arena.length := by have := hbd1.arena_len_le; omega
-      rw [mg_arrSet_carve] at hm1; simp only [sep_assoc] at hm1
+      rw [mg_arrSet_carve] at hm1
       sym =>
         fsteps_nogrp
         · ftactic =>

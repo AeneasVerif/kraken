@@ -555,7 +555,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.red_refs vs.red_refs ⋆
         array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf) := by
-    simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+    simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
   rw [harr_eq] at hm
   have hnlits : (h.cur_vars <<< 1#64).toNat ≤ vs.tarjan_reach.length := by
     have hshl : (h.cur_vars <<< 1#64).toNat = 2 * h.cur_vars.toNat := by bv_arith
@@ -576,8 +576,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
           exact sched_after_part_wp (har_len ▸ hal_le) hal_bd (by pruned_omega) hbn_le hbn_gt1
             hrr_len hsc_len hnlits ha hbound hmem hm fun rr' scr' m' h1 h2 h3 h4 =>
               hQ rr' scr' m' h1 h2 h3 (by
-                simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
-                  sep_emp, sep_assoc]
+                simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
                 framecalc using h4)
         · intro _ hJs
           sym =>
@@ -586,8 +585,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
                 exact sched_part_wp (har_len ▸ hal_le) hal_bd ha hbn_le hbn_gt1 hrr_len hsc_len
                   hmem hm fun rr' scr' m' h1 h2 h3 h4 =>
                     hQ rr' scr' m' h1 h2 h3 (by
-                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
-                        sep_emp, sep_assoc]
+                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
                       framecalc using h4)
             · ftactic =>
                 refine hJs () m ⟨Or.inr ?_, rfl⟩

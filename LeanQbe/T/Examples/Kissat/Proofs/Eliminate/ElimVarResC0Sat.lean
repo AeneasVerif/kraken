@@ -231,13 +231,16 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 public theorem bveSlotOk_of_entry {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {lit : Nat} {w : BitVec 32}
     (h : BveEntryOk F_cur cv al ar lit w) : BveSlotOk F_cur cv al ar lit w := by
-  unfold BveEntryOk at h; unfold BveSlotOk; split at h <;> simp_all
+  unfold BveEntryOk at h; unfold BveSlotOk
+  by_cases hc : (w &&& 0x80000000#32) ≠ 0#32
+  · simp only [eq_true hc, ↓reduceIte] at h ⊢; exact h
+  · simp only [eq_false hc, ↓reduceIte] at h ⊢; exact h.1
 
 public theorem bveSlotOk_congr_refs {F_cur : List (List Nat)} {cv al al' : Nat}
     {ar ar' : List (BitVec 32)} {lit : Nat} {w : BitVec 32}
     (h : BveSlotOk F_cur cv al ar lit w) (hr : arenaClauseRefs ar' al' = arenaClauseRefs ar al) :
     BveSlotOk F_cur cv al' ar' lit w := by
-  unfold BveSlotOk at h ⊢; split at h <;> simp_all
+  unfold BveSlotOk; rwa [hr]
 
 @[expose] public def EvC0Ok (F_cur : List (List Nat)) (cv al : Nat) (ar : List (BitVec 32))
     (vals : List (BitVec 8)) (a_lit c0 : BitVec 32) : Prop :=

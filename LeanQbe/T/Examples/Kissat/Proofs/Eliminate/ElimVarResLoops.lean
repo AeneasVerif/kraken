@@ -463,14 +463,19 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       (cnfOfClauses F_cur).EntailsClause (cnfClause (arenaClauseLits vsI.arena c0.toNat)) := by
     unfold EvC0Ok at hc0_ok
     rw [hstI.cv, hstI.alen]
-    split at hc0_ok <;> simp_all
+    by_cases hc : (c0 &&& 0x80000000#32) ≠ 0#32
+    · simp only [eq_true hc, ↓reduceIte] at hc0_ok ⊢; exact ⟨hc0_ok.1, hc0_ok.2.1⟩
+    · simp only [eq_false hc, ↓reduceIte] at hc0_ok ⊢
+      exact ⟨hc0_ok.1, hc0_ok.2.1, hc0_ok.2.2.1, hc0_ok.2.2.2.1⟩
   have hpc_nsat : if (c0 &&& 0x80000000#32) ≠ 0#32 then
       vsI.values[(c0 &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 ≠ 1#8
     else
       ∀ l ∈ arenaClauseLits vsI.arena c0.toNat, l ≠ a_lit.toNat →
         vsI.values[l]?.getD 0#8 ≠ 1#8 := by
     unfold EvC0Ok at hc0_ok
-    split at hc0_ok <;> simp_all
+    by_cases hc : (c0 &&& 0x80000000#32) ≠ 0#32
+    · simp only [eq_true hc, ↓reduceIte] at hc0_ok ⊢; exact hc0_ok.2.2
+    · simp only [eq_false hc, ↓reduceIte] at hc0_ok ⊢; exact hc0_ok.2.2.2.2
   sym =>
    fsteps_nogrp
    ftactic =>

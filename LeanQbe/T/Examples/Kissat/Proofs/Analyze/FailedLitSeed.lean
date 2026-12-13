@@ -287,16 +287,6 @@ public theorem fl_seed_bin_wp {Γ Q X}
               · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0_b⟩
               · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0_b⟩
               · ftactic =>
-                  have : h.cur_vars.toNat ≤ (h0.confl_lit0.setWidth 32 >>> 1).toNat % 2 ^ 64 := by
-                    assumption
-                  rw [hct_eq0] at this; change h.cur_vars.toNat ≤ (c0 >>> 1).toNat % 2 ^ 64 at this
-                  rw [fl_bv32_lshr1] at this; omega
-              · ftactic =>
-                  have : h.cur_vars.toNat ≤ (h0.confl_lit1.setWidth 32 >>> 1).toNat % 2 ^ 64 := by
-                    assumption
-                  rw [hct_eq1] at this; change h.cur_vars.toNat ≤ (c1 >>> 1).toNat % 2 ^ 64 at this
-                  rw [fl_bv32_lshr1] at this; omega
-              · ftactic =>
                   refine wp_join_group (ts := [i64])
                     (fun (u1, ()) m1 => ∃ ha vsa, u1.toNat ≤ h.cur_vars.toNat ∧
                       FailedStateOk h ha vs vsa cut ∧

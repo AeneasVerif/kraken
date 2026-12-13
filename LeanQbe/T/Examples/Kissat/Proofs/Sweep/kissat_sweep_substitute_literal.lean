@@ -2060,8 +2060,6 @@ private theorem elsLit_top_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · ftactic => exact hJret () m rfl
           · ftactic => exact hJret () m rfl
           · ftactic => exact hJret () m rfl
-          · ftactic => exact hJret () m rfl
-          · ftactic => exact hJret () m rfl
           · ftactic =>
             refine wp_call_of_spec _ _ (hMaxV (h0.scratch_cap, ()) m _ X ?_)
             unfold kittenMaxVarsSpec; dsimp only

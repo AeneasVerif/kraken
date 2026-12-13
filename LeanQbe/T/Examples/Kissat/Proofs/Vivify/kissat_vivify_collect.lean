@@ -19,6 +19,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_vivify_collect` (`Proofs.Vivify.kissat_vivify_collect`)
@@ -278,7 +280,7 @@ private theorem CollectInv.push_rr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrr_len : vs.red_refs.length = h0.red_cap.toNat := by
     rw [← hrc_eq]; exact hi.lens .red_refs (by decide)
   have hbn1 : (bn + 1#64).toNat = bn.toNat + 1 := by
-    unfold dimacsBound at hrc; bv_omega
+    unfold dimacsBound at hrc; wnf_omega
   have hp32 : (p.truncate 32).toNat = p.toNat := by
     simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth]
     exact Nat.mod_eq_of_lt hp_lt
@@ -748,7 +750,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
         · ftactic =>
             rename_i pk hpk _ hm_z
             have hl_lt : l.toNat < 2 * h0.cur_vars.toNat := by assumption
-            have hl1 : (l + 1#64).toNat = l.toNat + 1 := by unfold dimacsBound at hmv0; bv_omega
+            have hl1 : (l + 1#64).toNat = l.toNat + 1 := by unfold dimacsBound at hmv0; wnf_omega
             refine hLoopZ (l + 1#64, tr.set l.toNat 0#32) _ (by dsimp only; rw [hl1]; omega)
               ⟨by rw [hl1]; omega, by simp [htr_l], ?_⟩
             rw [← hpk]; framecalc using hm_z
@@ -767,7 +769,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hpass_lt : pass.toNat < 2 := by bv_omega
+                    have hpass_lt : pass.toNat < 2 := by wnf_omega
                     refine wp_while_state (ts := [i64, .bool, i64])
                       (fun (bn', ap', p, _, _) => (bn', ap', p, ()))
                       (fun (_, _, p, h, _) => h.arena_len.toNat - p.toNat) Inv2 ?_ ?_
@@ -783,7 +785,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hp_lt : p.toNat < h2.arena_len.toNat := by bv_omega
+                            have hp_lt : p.toNat < h2.arena_len.toNat := by wnf_omega
                             have hp_mem : p.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat :=
                               hp_in.resolve_left (by omega)
                             have hwf2 := hinv2.core.arena.refs_wf p.toNat hp_mem
@@ -953,7 +955,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                                     · ftactic =>
                                                                         have hbn2_lt : bn2.toNat <
                                                                             h0.red_cap.toNat := by
-                                                                          bv_omega
+                                                                          wnf_omega
                                                                         have hrr3_ptr :
                                                                             h3.red_refs =
                                                                               h0.red_refs :=
@@ -1092,7 +1094,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                   by rw [hvs_id]; exact hm2'⟩
                                     · ftactic => exact ⟨h2, vs2, hinv2, rfl, hm2'⟩
                         · ftactic =>
-                            have hpass1 : (pass + 1#64).toNat = pass.toNat + 1 := by bv_omega
+                            have hpass1 : (pass + 1#64).toNat = pass.toNat + 1 := by wnf_omega
                             exact hLoop1 (bn2, ap2, pass + 1#64, h2, vs2) m2
                               (by dsimp only; rw [hpass1]; omega)
                               ⟨by rw [hpass1]; omega, hinv2, hm2⟩

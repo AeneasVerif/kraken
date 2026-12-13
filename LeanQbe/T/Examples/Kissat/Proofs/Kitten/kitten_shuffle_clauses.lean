@@ -831,10 +831,9 @@ public theorem kitten_shuffle_clauses_wp (Γ : Env)
       have hkh2 :
           (kittenHdrWords { ks1 with qsearch := ks1.qlast }).length = 32 :=
         kittenHdrWords_length hsh1.hdrTail_len
-      rw [hpk_qs, h1_8, k3sh_hdr_set_qsearch] at hm_qs
-      have h13 : (kittenHdrWords { ks1 with qsearch := ks1.qlast })[52 / 4] = ks1.alen := rfl
-      have h14 : (kittenHdrWords { ks1 with qsearch := ks1.qlast })[56 / 4] = ks1.acap := rfl
-      try simp only [h1_8, k3sh_hdr_set_qsearch, h13, h14]
+      subst hpk_qs
+      rw [h1_8, k3sh_hdr_set_qsearch] at hm_qs
+      simp only [h1_8]
       have heff_b := kittenSub_effV_bounds hE
       have hcl1 := kittenInv_clauses_at hE hinv1 hmv1
       have hnv_le0 : ks0.nv.toNat ≤ E.effV := by rw [← hnv1]; exact hcl1.nv_le

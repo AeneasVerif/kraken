@@ -41,14 +41,12 @@ public theorem kissat_mark_added_literal_wp (Γ : Env)
   sym =>
     fsteps
     · ftactic =>
-        have hsh : (lit >>> (OfNat.ofNat 1 : Nat)).toNat = lit.toNat / 2 := by
-          rw [show (OfNat.ofNat 1 : Nat) = 1 from rfl]; bv_omega
+        have hsh : (lit >>> 1).toNat = lit.toNat / 2 := by wnf_omega
         have hcv_le : h.cur_vars.toNat ≤ lit.toNat / 2 := by omega
         simp only [hcv_le, ↓reduceIte] at hQ
         exact hQ
     all_goals ftactic =>
-        have hsh : (lit >>> (OfNat.ofNat 1 : Nat)).toNat = lit.toNat / 2 := by
-          rw [show (OfNat.ofNat 1 : Nat) = 1 from rfl]; bv_omega
+        have hsh : (lit >>> 1).toNat = lit.toNat / 2 := by wnf_omega
         have hv_not : ¬ h.cur_vars.toNat ≤ lit.toNat / 2 := by omega
         have hv_lt : lit.toNat / 2 < fl.length := by omega
         have hv_eq : ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 := by

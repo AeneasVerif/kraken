@@ -55,32 +55,7 @@ private theorem wunit_arrSet_eq (h : FullHdr) (vs : ArrVals) :
        array64 h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.extend_stk vs.extend_stk ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [bveWeakenUnitArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-
-private theorem wunit_sep_delBin
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P13 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P13 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
-  rw [heq]
-
-private theorem wunit_sep_dec
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
-  rw [heq]
-
-private theorem wunit_sep_push
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P10 ⋆ P9 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P10 ⋆ P9 ⋆ P13 ⋆
-        (P1 ⋆ P2 ⋆ P3 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
-  rw [heq]
+  simp only [bveWeakenUnitArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem wunit_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
     {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
@@ -94,21 +69,7 @@ private theorem wunit_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
       array64 h0.sim_sig vsL.sim_sig ⋆
       array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
-  rw [wunit_arrSet_eq hL vsL] at hm
-  have hp1 : hL.values = h0.values := congrArg FullHdrCfg.values hcfg
-  have hp2 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
-  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
-  have hp4 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
-  have hp5 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hp6 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
-  have hp7 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
-  have hp8 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
-  have hp8b : hL.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hcfg
-  have hp9 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
-  have hp10 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hp11 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [← hp1, ← hp2, ← hp3, ← hp4, ← hp5, ← hp6, ← hp7, ← hp8, ← hp8b, ← hp9, ← hp10, ← hp11]
-  simpa only [sep_assoc] using hm
+  rw [← ArrSet.congr_hdr hcfg, wunit_arrSet_eq h0 vsL] at hm; fperm hm
 
 private theorem wunit_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
     {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
@@ -122,21 +83,7 @@ private theorem wunit_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
       array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL) :
     (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenUnitArrs vsL ⋆ F hp hL ⋆ R) mL := by
-  rw [wunit_arrSet_eq hL vsL]
-  have hp1 : hL.values = h0.values := congrArg FullHdrCfg.values hcfg
-  have hp2 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
-  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
-  have hp4 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
-  have hp5 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hp6 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
-  have hp7 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
-  have hp8 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
-  have hp8b : hL.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hcfg
-  have hp9 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
-  have hp10 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hp11 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, hp8b, hp9, hp10, hp11]
-  simpa only [sep_assoc] using hm
+  rw [← ArrSet.congr_hdr hcfg, wunit_arrSet_eq h0 vsL]; fperm hm
 
 private theorem wunit_scrFrame_refl (s : List (BitVec 32)) (k : Nat) :
     ScrFrame s s k (k + 1) :=
@@ -378,10 +325,10 @@ private theorem wunit_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (L
     wunit_heap_push_ok hb hinv.fr hinv.lens,
     hinv.lens .work_stk2 (by decide),
     modeWatchesInv_layout hinv.wat,
-    by rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_w2, hp_ss]; exact wunit_sep_push.mp hm1,
+    by rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_w2, hp_ss]; fperm hm1,
     fun hlen' ws1' ss' m2 hws1' hss' hbd hm2 => ?_⟩
   rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_w2, hp_ss] at hm2
-  exact hK hlen' ws1' ss' m2 (hbd hcur_le) hws1' hss' (wunit_sep_push.mpr hm2)
+  exact hK hlen' ws1' ss' m2 (hbd hcur_le) hws1' hss' (by fperm hm2)
 
 private theorem wunit_inv_after_push {F : ElimExtraFrame} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop}
@@ -538,7 +485,7 @@ private theorem wunit_delBin_call {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
     modeWatchesInv_layout hinv.wat,
     by rw [hmv]; have := hb.cur_vars_le; omega,
     by rw [hmv]; have := hb.cur_vars_le; omega,
-    by rw [hpf, hpwv, hpws]; exact wunit_sep_delBin.mp hinv.mem,
+    by rw [hpf, hpwv, hpws]; fperm hinv.mem,
     fun wu' nb' fl' wvec' wstk' m2 hfl' hwv' hws' _ hmw_pres hm2 => ?_⟩
   rw [hpf, hpwv, hpws] at hm2
   exact hk ((hL.set_wusable wu').set_num_binary nb')
@@ -546,7 +493,7 @@ private theorem wunit_delBin_call {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
     ⟨wunit_frame_delBin hinv.fr, hinv.ext_len, wunit_arrLens_delBin hinv.lens hfl' hwv' hws',
      hinv.vals, hinv.qs, hinv.sc, hinv.scr, hinv.hhi, hinv.ar, hinv.srch, hinv.nd,
      hmw_pres F_cur hL.arena_len.toNat vsL.arena hinv.wat, hinv.refs,
-     wunit_sep_delBin.mpr hm2⟩ rfl rfl
+     by fperm hm2⟩ rfl rfl
 
 private noncomputable def wunitOccDecSubExpr {τ : List Ty} (occ_p : BitVec 64)
     (lit old_l new_l : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
@@ -854,7 +801,7 @@ private theorem wunit_push_cand_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame
     fsteps_nogrp
     · ftactic =>
         rename_i m1 fl1 hfl1_eq hfl1_len hm1
-        refine wunit_push_call hb hPush hinv hhidx (by simpa only [sep_assoc] using hm1)
+        refine wunit_push_call hb hPush hinv hhidx (by fperm hm1)
           (fun hlen' ws1' ss' m2 hbd hws1' hss' hm2 => ?_)
         sym =>
           fsteps_nogrp
@@ -863,8 +810,7 @@ private theorem wunit_push_cand_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame
             let vsC' :=
               { vsC with flags := fl1, work_stk1 := ws1', sim_sig := ss', scratch_buf := scr1 }
             exact hJ vsC' m3 rfl
-              (wunit_inv_after_push hb hinv hhidx hfl1_len hws1' hss' hbd hscr1_eq
-                (by simpa only [sep_assoc] using hm3))
+              (wunit_inv_after_push hb hinv hhidx hfl1_len hws1' hss' hbd hscr1_eq (by fperm hm3))
     all_goals (ftactic => exact hJ vsC mC rfl hinv)
 
 private noncomputable def wunitBinBranchExpr {τ : List Ty}
@@ -1049,7 +995,7 @@ private theorem wunit_large_branch_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFr
       array (t := i32) h.work_stk2 vsL.work_stk2 ⋆ array64 h.sim_sig vsL.sim_sig ⋆
       array (t := i32) h.extend_stk vsL.extend_stk ⋆
       array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
-    wunit_sep_dec.mp hinvL.mem, fun m2 hm2 => ?_⟩
+    by fperm hinvL.mem, fun m2 hm2 => ?_⟩
   obtain ⟨h2, hh2⟩ : ∃ h2, h2 = decClauseCountHdr hL hdrW := ⟨_, rfl⟩
   have hm2' : (Eq (h2.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
       array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.arena vsL.arena ⋆
@@ -1058,7 +1004,7 @@ private theorem wunit_large_branch_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFr
       array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
       array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
       array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp h2 ⋆ R) m2 := by
-    rw [hh2]; exact wunit_sep_dec.mpr hm2
+    rw [hh2]; fperm hm2
   clear hm2
   sym =>
     fsteps_nogrp
@@ -1078,7 +1024,7 @@ private theorem wunit_large_branch_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFr
           array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
           array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
           array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp h2 ⋆ R) m3 := by
-        rw [hh3]; simpa only [sep_assoc] using hm3
+        rw [hh3]; fperm hm3
       have hinv3 := wunit_after_mark_garb hF hinvL hrefL hw_ar hw2_ar (by omega)
         har1_eq hhdrW rfl hh2 hh3 hm3_g
       have hsz_eq : sz.toNat = arenaClauseSize vsL.arena crW.toNat := by
@@ -1258,7 +1204,7 @@ private theorem wunit_iter_bin_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List 
         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
         array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
         array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL := by
-    rw [hpwvL]; exact sep_cast hinvL.mem (by fperm)
+    rw [hpwvL]; fperm hinvL.mem
   fsplit_wp (wunit_iter_bin_slice_wp hb hwv_l hblk hot_lt hm_wv (fun _ _ => by
     clear hm_wv
     exact wunit_bin_branch_wp hb hDb hPush hinvL hblk hot_lt hhidx hJ))
@@ -1286,15 +1232,7 @@ private theorem wunit_iter_large_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : Lis
   have hw_ar : w.toNat < vsL.arena.length := by omega
   have hw2_ar : w.toNat + 2 < vsL.arena.length := by omega
   have _har_bd : vsL.arena.length < 2 ^ 30 := by omega
-  have hm_ar : (array (t := i32) h.arena vsL.arena ⋆
-      (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-        array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.watch_vec vsL.watch_vec ⋆
-        array (t := i32) h.watch_stk vsL.watch_stk ⋆
-        array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
-        array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
-        array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
-        array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL :=
-    sep_cast hinvL.mem (by fperm)
+  have hm_ar := hinvL.mem
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1327,7 +1265,7 @@ private theorem wunit_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i ext1 hext1 _ _ m1 hm1
-      exact hk ext1 m1 (by rw [hext1, List.length_set]) (by simpa only [sep_assoc] using hm1)
+      exact hk ext1 m1 (by rw [hext1, List.length_set]) (by fperm hm1)
 
 private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
     {Q : Post [.bool]} {X : XPost}
@@ -1376,8 +1314,8 @@ private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
         array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
         array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
-        F hp hL ⋆ R)) mL :=
-    sep_cast hinvL.mem (by fperm)
+        F hp hL ⋆ R)) mL := by
+    fperm hinvL.mem
   fsplit_wp (wunit_iter_slice_wp (F := F) (F_cur := F_cur) (hp := hp) (h := h) (vs := vs)
     (R := R) (by rw [hscr_lenL]; exact hcap_bd) (by rw [hscr_lenL]; omega) hm_sb hLoop
     (fun hi_lt hidx_lt J_nxt hJ_nxt hbin => by
@@ -1418,7 +1356,7 @@ private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
             array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
             array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.scratch_buf vsL.scratch_buf ⋆
             F hp hL ⋆ R)) mL := by
-        rw [hptrs_ext]; exact sep_cast hinvL.mem (by fperm)
+        rw [hptrs_ext]; fperm hinvL.mem
       exact wunit_exit_wp hel_ltL (by rw [hext_lenL]; omega) hm_ext fun ext1 m1 hext1_l hm1 => by
         have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
           rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -1450,7 +1388,7 @@ private theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
   have hm0 := wunit_unpack_mem rfl hm
   have hm_hdr : (Eq (h.At hp) ⋆
       (ArrSet h bveWeakenUnitArrs vs ⋆ F hp h ⋆ R)) m := by
-    simpa only [sep_assoc] using hm
+    fperm hm
   unfold Func.wp
   fsplit_wp (wunit_entry_slice_wp hm_hdr
     (hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl

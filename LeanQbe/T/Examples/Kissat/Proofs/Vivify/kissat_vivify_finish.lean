@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_vivify_finish` (`Proofs.Vivify.kissat_vivify_finish`)
@@ -231,7 +233,7 @@ private theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hidx_eq : (sref + 3#64 + k.setWidth 64).toNat = sref.toNat + 3 + k.toNat := by
             have : (k.setWidth 64).toNat = k.toNat := by
               simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
-            bv_omega
+            wnf_omega
           have hidx' : (sref + 3#64 + k.setWidth 64).toNat < vs'.arena.length := by
             rw [har_eq]; omega
           have hv2 : (vs'.arena[sref.toNat + k.toNat + 3]'(by rw [har_eq]; omega)).toNat / 2 <
@@ -261,9 +263,9 @@ private theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               refine viv_rel_mark_added_call hMarkAdded _ r1 hm1' _ fun fl2 gu2 m2 r2 hm2 => ?_
               sym =>
                 fsteps_nogrp
-                · ftactic => bv_omega
+                · ftactic => wnf_omega
                 · ftactic =>
-                    exact ⟨{ vs' with flags := fl2, glue_used := gu2 }, by bv_omega,
+                    exact ⟨{ vs' with flags := fl2, glue_used := gu2 }, by wnf_omega,
                       har_eq, r2, hm2⟩
       · ftactic => exact hJ vs' mo r' hmo
 

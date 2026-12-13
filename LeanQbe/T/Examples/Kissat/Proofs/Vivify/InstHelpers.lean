@@ -30,10 +30,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 
 /-! ## 1. List Helpers -/
 
-public theorem inst_bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  simp [BitVec.toNat_xor]
-
-public theorem inst_take_snoc {α : Type} {xs : List α} {n : Nat} (hn : 0 < n)
+private theorem inst_take_snoc {α : Type} {xs : List α} {n : Nat} (hn : 0 < n)
     (hle : n ≤ xs.length) :
     xs.take n = xs.take (n - 1) ++ [xs[n - 1]'(by omega)] := by
   refine List.ext_getElem? fun k => ?_
@@ -53,166 +50,24 @@ public theorem inst_take_snoc {α : Type} {xs : List α} {n : Nat} (hn : 0 < n)
       rw [hlen, show k - (n - 1) = (k - n) + 1 by omega, List.getElem?_cons_succ,
         List.getElem?_nil]
 
-public theorem inst_entails_of_perm {F : CNF Nat} {xs ys : List Nat}
-    (hp : xs.Perm ys) (h : F.EntailsClause (cnfClause ys)) :
-    F.EntailsClause (cnfClause xs) := by
-  rw [CNF.entails_clause_def] at h ⊢
-  intro α hsat
-  rw [clause_sat_cnfClause_iff]
-  obtain ⟨l, hl, hls⟩ := (clause_sat_cnfClause_iff α ys).mp (h α hsat)
-  exact ⟨l, hp.mem_iff.mpr hl, hls⟩
+/-! ## 2. V2 Direct Instantiation Entailment & Length Bounds -/
 
-public theorem inst_take_eq_of_copy {ws2 tmp : List (BitVec 32)} {n : Nat}
-    (hcp : ∀ j < n, ws2[j]? = tmp[j]?) : ws2.take n = tmp.take n := by
-  refine List.ext_getElem? fun j => ?_
-  by_cases hj : j < n
-  · rw [List.getElem?_take, ite_eq_left hj, List.getElem?_take, ite_eq_left hj]; exact hcp j hj
-  · rw [List.getElem?_take, ite_eq_right hj, List.getElem?_take, ite_eq_right hj]
-
-public theorem inst_nodup_prefix_of_perm {xs : List (BitVec 32)} {lits : List Nat} {sz : Nat}
-    (hsz : 1 ≤ sz) (hperm : ((xs.take sz).map BitVec.toNat).Perm lits)
-    (hnd : (lits.map (· / 2)).Nodup) :
-    ((xs.take (sz - 1)).map fun x => x.toNat / 2).Nodup := by
-  have hnd_sz : (((xs.take sz).map BitVec.toNat).map (· / 2)).Nodup :=
-    (hperm.map (· / 2)).nodup_iff.mpr hnd
-  rw [List.map_map] at hnd_sz
-  have htake : xs.take (sz - 1) = (xs.take sz).take (sz - 1) := by
-    rw [List.take_take, Nat.min_eq_left (by omega)]
-  rw [htake, List.map_take]
-  exact hnd_sz.sublist (List.take_sublist _ _)
-
-/-- Members of a permuted prefix are clause literals. -/
-public theorem inst_tmp_mem_of_perm {tmp : List (BitVec 32)} {lits : List Nat} {sz : Nat}
-    (hlen : sz ≤ tmp.length) (hperm : ((tmp.take sz).map BitVec.toNat).Perm lits) :
-    ∀ k < sz, (tmp[k]?.getD 0#32).toNat ∈ lits := by
-  intro k hk
-  apply hperm.mem_iff.mp
-  rw [List.mem_map]
-  refine ⟨tmp[k]'(by omega), ?_, ?_⟩
-  · rw [List.mem_iff_getElem]
-    exact ⟨k, by rw [List.length_take]; omega, by simp [List.getElem_take]⟩
-  · rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-
-/-! ## 2. Entailment Helpers -/
-
-public theorem inst_resolve_entails {F : CNF Nat} {out rest : List Nat} {lit : Nat}
-    (hout : F.EntailsClause (cnfClause out))
-    (hfull : F.EntailsClause (cnfClause (rest ++ [lit])))
-    (hsub : ∀ x ∈ out, x = lit ^^^ 1 ∨ x ∈ rest) :
-    F.EntailsClause (cnfClause rest) := by
-  rw [CNF.entails_clause_def] at hout hfull ⊢
-  intro α hα
-  obtain ⟨x, hx_mem, hx_sat⟩ := (clause_sat_cnfClause_iff α _).mp (hout α hα)
-  rcases hsub x hx_mem with hx_eq | hx_rest
-  · obtain ⟨y, hy_mem, hy_sat⟩ := (clause_sat_cnfClause_iff α _).mp (hfull α hα)
-    rw [List.mem_append, List.mem_singleton] at hy_mem
-    rcases hy_mem with hy_rest | hy_eq
-    · exact (clause_sat_cnfClause_iff α _).mpr ⟨y, hy_rest, hy_sat⟩
-    · exfalso
-      rw [hx_eq] at hx_sat; rw [hy_eq] at hy_sat
-      have hx_neg : (cnfClause [lit ^^^ 1]).Sat α := (sat_cnfClause_singleton α _).mpr hx_sat
-      have hy_pos : (cnfClause [lit]).Sat α := (sat_cnfClause_singleton α _).mpr hy_sat
-      exact ((sat_cnfClause_litNeg_iff α lit).mp hx_neg) hy_pos
-  · exact (clause_sat_cnfClause_iff α _).mpr ⟨x, hx_rest, hx_sat⟩
-
-/-- Instantiation from the deduced clause: `out ⊆ tmp[0 ..< sz - 1) ∪ {¬lit}` resolves with the
-original clause `tmp[0 ..< sz)` (`tmp[sz - 1] = lit`). -/
-public theorem inst_entails_of_deduce {F_cur : List (List Nat)} {tmp ws2 : List (BitVec 32)}
-    {sz iolen : Nat} {lit : BitVec 32}
-    (hsz1 : 1 ≤ sz) (hsz_tmp : sz ≤ tmp.length)
-    (hclause : (cnfOfClauses F_cur).EntailsClause (cnfClause ((tmp.take sz).map BitVec.toNat)))
-    (hlit_eq : lit = tmp[sz - 1]'(by omega))
-    (hiol_le : iolen ≤ ws2.length)
-    (hws2_ent : (cnfOfClauses F_cur).EntailsClause
-      (cnfClause ((ws2.take iolen).map BitVec.toNat)))
-    (hsub_ic : ∀ i < iolen,
-      ws2[i]?.getD 0#32 = lit ^^^ 1#32 ∨
-      ∃ j, j + 1 < sz ∧ ws2[i]?.getD 0#32 = tmp[j]?.getD 0#32) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause ((tmp.take (sz - 1)).map BitVec.toNat)) := by
-  have hfull : (cnfOfClauses F_cur).EntailsClause
-      (cnfClause (((tmp.take (sz - 1)).map BitVec.toNat) ++ [lit.toNat])) := by
-    have hsnoc : (tmp.take sz).map BitVec.toNat =
-        ((tmp.take (sz - 1)).map BitVec.toNat) ++ [lit.toNat] := by
-      rw [inst_take_snoc (by omega) hsz_tmp, List.map_append, List.map_singleton, ← hlit_eq]
-    rw [← hsnoc]; exact hclause
-  refine inst_resolve_entails hws2_ent hfull fun x hx => ?_
-  rw [List.mem_map] at hx
-  obtain ⟨y, hy, rfl⟩ := hx
-  rw [List.mem_iff_getElem] at hy
-  obtain ⟨idx, hidx, hyeq⟩ := hy
-  have hidx_lt : idx < iolen := by rw [List.length_take] at hidx; omega
-  have hyeq' : ws2[idx]?.getD 0#32 = y := by
-    have hlt_w : idx < ws2.length := by omega
-    rw [List.getElem?_eq_getElem hlt_w, Option.getD_some]
-    simpa [List.getElem_take] using hyeq
-  rcases hsub_ic idx hidx_lt with heq_not | ⟨j, hj, heq_j⟩
-  · left; rw [← hyeq', heq_not, inst_bv32_xor1_toNat]
-  · right; rw [List.mem_map]
-    refine ⟨y, ?_, rfl⟩
-    rw [List.mem_iff_getElem]
-    refine ⟨j, by rw [List.length_take]; omega, ?_⟩
-    rw [List.getElem_take, ← hyeq', heq_j]
-    have hlt_t : j < tmp.length := by omega
-    rw [List.getElem?_eq_getElem hlt_t, Option.getD_some]
-
-/-- Instantiation from a subsumption witness: the decision literal `tmp[sz - 1]` (true, no
-reason) cannot occur in the witness, so the witness lies in `tmp[0 ..< sz - 1)` up to root-level
-false literals. -/
-public theorem inst_sub_witness_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) {sz : Nat}
-    (hsz : 1 ≤ sz) (hsz_tmp : sz ≤ vs.tmp_lits.length)
-    (hsub : VivDeduceSubWitness F_cur h vs sz)
-    (hlit_val : vs.values[(vs.tmp_lits[sz - 1]'(by omega)).toNat]?.getD 0#8 = 1#8)
-    (hlit_rsn : vs.reason[(vs.tmp_lits[sz - 1]'(by omega)).toNat / 2]?.getD 0xFFFFFFFF#32 =
-      0xFFFFFFFF#32) :
-    (cnfOfClauses F_cur).EntailsClause
-      (cnfClause ((vs.tmp_lits.take (sz - 1)).map BitVec.toNat)) := by
-  obtain ⟨sub, hent, hmem⟩ := hsub
-  refine entails_of_mem_or_false hent fun l hl => ?_
-  obtain ⟨hl_lt, hcase⟩ := hmem l hl
-  rcases hcase with ⟨⟨k, hk, hkeq⟩, hnot⟩ | ⟨hff, hlvl0⟩
-  · left
-    have hkne : k ≠ sz - 1 := by
-      intro hk_eq; subst hk_eq
-      rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hkeq
-      simp only [hkeq] at hlit_val hlit_rsn
-      rcases hnot with hv | hr
-      · exact hv hlit_val
-      · exact hr hlit_rsn
-    rw [List.mem_map]
-    refine ⟨vs.tmp_lits[k]'(by omega), ?_, ?_⟩
-    · rw [List.mem_iff_getElem]
-      exact ⟨k, by simp [List.length_take]; omega, by simp [List.getElem_take]⟩
-    · rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hkeq
-  · right
-    have h1 := (hw.vals_neg_iff l hl_lt).mp hff
-    have hlt1 : l ^^^ 1 < 2 * h.cur_vars.toNat := xor1_lt_two_mul hl_lt
-    exact hw.vals_level0_sound (l ^^^ 1) hlt1 h1
-      (by rw [show (l ^^^ 1) / 2 = l / 2 from litVar_litNeg l]; exact hlvl0)
-
-/-! ## 3. V2 Direct Instantiation Entailment & Length Bounds -/
-
-private theorem inst_nodup_len_le {α : Type} [DecidableEq α] :
-    ∀ {xs ys : List α}, xs.Nodup → (∀ x ∈ xs, x ∈ ys) → xs.length ≤ ys.length
-  | [], _, _, _ => Nat.zero_le _
-  | a :: xs, ys, hnd, hsub => by
-    rw [List.nodup_cons] at hnd
-    have ha : a ∈ ys := hsub a (List.mem_cons_self ..)
-    have hsub' : ∀ x ∈ xs, x ∈ ys.erase a := fun x hx =>
-      (List.mem_erase_of_ne (fun h => hnd.1 (by rw [← h]; exact hx))).mpr
-        (hsub x (List.mem_cons_of_mem a hx))
-    have ih := inst_nodup_len_le hnd.2 hsub'
-    have hlen : (ys.erase a).length + 1 = ys.length := by
-      rw [List.length_erase_of_mem ha]
-      have hpos : 0 < ys.length := List.length_pos_of_mem ha
-      omega
-    simp only [List.length_cons]
-    omega
+public theorem inst_nodup_div2_len_le {xs : List (BitVec 32)} {cv : Nat}
+    (hnd : ((xs.map BitVec.toNat).map (· / 2)).Nodup)
+    (hlt : ∀ l ∈ xs.map BitVec.toNat, l < 2 * cv) :
+    xs.length ≤ cv := by
+  have hsub : ∀ v ∈ (xs.map BitVec.toNat).map (· / 2), v ∈ List.range cv := by
+    intro v hv
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hv
+    exact List.mem_range.mpr (by have := hlt l hl; omega)
+  have hle := viv_nodup_len_le hnd hsub
+  simp only [List.length_map, List.length_range] at hle
+  exact hle
 
 /-- V2 direct instantiation soundness: if propagating `lit` on top of decision levels
 `1 ..< cur_level` (whose negations lie in `kept`) hits a conflict (`VivConflictOk`), and every
 literal of live clause `cref` is `lit`, level-0 false, or in `kept`, then `F_cur ⊨ kept`. -/
-public theorem inst_kept_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem inst_kept_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {cref lit : Nat} {kept : List Nat}
     (hw : CoreWitnessInv F0 F_cur h vs) (hconf : VivConflictOk F_cur h vs)
     (hcref : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -315,7 +170,7 @@ public theorem inst_kept_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-- Lower bound `cur_level - 1 ≤ kept.length` when every decision literal `frame_dec[L]` for
 `1 ≤ L < cur_level` has its negation in `kept`. -/
-public theorem inst_kept_len_ge {h : FullHdr} {vs : ArrVals} {kept : List Nat}
+private theorem inst_kept_len_ge {h : FullHdr} {vs : ArrVals} {kept : List Nat}
     (hfd : VivFrameDecOk h vs)
     (hin : ∀ L, 1 ≤ L → L < h.cur_level.toNat →
       (vs.frame_dec[L]?.getD 0#32).toNat ^^^ 1 ∈ kept) :
@@ -345,47 +200,11 @@ public theorem inst_kept_len_ge {h : FullHdr} {vs : ArrVals} {kept : List Nat}
     simp only [negs, lvls, List.mem_map, List.mem_range] at hx
     obtain ⟨L, ⟨k, hk, rfl⟩, rfl⟩ := hx
     exact hin (k + 1) (by omega) (by omega)
-  have hle := inst_nodup_len_le hnd hsub
+  have hle := viv_nodup_len_le hnd hsub
   simp only [negs, lvls, List.length_map, List.length_range] at hle
   exact hle
 
-/-- Every positive-level decision on the trail after `propagate_ignore` was already present at
-the same index before `propagate_ignore` (by `dec_earliest` + `levels_inhabited`). -/
-public theorem inst_dec_before_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h2 h3 : FullHdr} {vs2 vs3 : ArrVals}
-    (hw2 : CoreWitnessInv F0 F_cur h2 vs2) (hw3 : CoreWitnessInv F0 F_cur h3 vs3)
-    (hcl : h3.cur_level = h2.cur_level) (hte : h2.trail_end.toNat ≤ h3.trail_end.toNat)
-    (htr : ∀ i < h2.trail_end.toNat, vs3.trail[i]? = vs2.trail[i]?)
-    (hlv : ∀ i < h2.trail_end.toNat,
-      vs3.level[(vs2.trail[i]?.getD 0#32).toNat / 2]? =
-        vs2.level[(vs2.trail[i]?.getD 0#32).toNat / 2]?)
-    (hrs : ∀ i < h2.trail_end.toNat,
-      vs3.reason[(vs2.trail[i]?.getD 0#32).toNat / 2]? =
-        vs2.reason[(vs2.trail[i]?.getD 0#32).toNat / 2]?)
-    {j : Nat} (hj : j < h3.trail_end.toNat)
-    (hpos : 0 < (vs3.level[(vs3.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
-    (hrsn : vs3.reason[(vs3.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) :
-    j < h2.trail_end.toNat ∧
-    (vs3.trail[j]?.getD 0#32).toNat = (vs2.trail[j]?.getD 0#32).toNat ∧
-    (vs2.level[(vs2.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
-      (vs3.level[(vs3.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ∧
-    vs2.reason[(vs2.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
-  let L := (vs3.level[(vs3.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
-  have hL_le : L ≤ h2.cur_level.toNat := by
-    rw [← hcl]
-    exact hw3.vals_lvl_le _ (hw3.trail_lits_lt j hj) (hw3.trail_vals_true j hj)
-  obtain ⟨i, hi2, hi_lvl⟩ := hw2.levels_inhabited L hpos hL_le
-  have hi3 : i < h3.trail_end.toNat := Nat.lt_of_lt_of_le hi2 hte
-  have hi_lvl3 : (vs3.level[(vs3.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L := by
-    rw [htr i hi2, hlv i hi2]; exact hi_lvl
-  have hj_le_i : j ≤ i := hw3.dec_earliest i j hi3 hj hi_lvl3 ⟨hpos, hrsn⟩
-  have hj2 : j < h2.trail_end.toNat := Nat.lt_of_le_of_lt hj_le_i hi2
-  have htr_j := htr j hj2
-  refine ⟨hj2, by rw [htr_j], ?_, ?_⟩
-  · rw [htr_j, hlv j hj2]
-  · rw [htr_j, hrs j hj2] at hrsn; exact hrsn
-
-/-! ## 4. V2 Instantiation State Preservation & Compaction Helpers -/
+/-! ## 3. V2 Instantiation State Preservation & Compaction Helpers -/
 
 public theorem inst_bv8_sext32_slt0_iff {v : BitVec 8}
     (hv : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) :
@@ -462,10 +281,6 @@ public theorem inst_prop_lvl0_pres {F0 : CNF Nat} {F_cur : List (List Nat)} {hp 
     (lvl : List (BitVec 32)) (lit : BitVec 32) (cref i : Nat) : List (BitVec 32) :=
   ((List.range i).map fun j => ar[cref + 3 + j]?.getD 0#32).filter (instKeepPred vals lvl lit)
 
-public theorem instKeptBv_zero (ar : List (BitVec 32)) (vals : List (BitVec 8))
-    (lvl : List (BitVec 32)) (lit : BitVec 32) (cref : Nat) :
-    instKeptBv ar vals lvl lit cref 0 = [] := rfl
-
 public theorem instKeptBv_succ (ar : List (BitVec 32)) (vals : List (BitVec 8))
     (lvl : List (BitVec 32)) (lit : BitVec 32) (cref i : Nat) :
     instKeptBv ar vals lvl lit cref (i + 1) =
@@ -476,15 +291,6 @@ public theorem instKeptBv_succ (ar : List (BitVec 32)) (vals : List (BitVec 8))
   rw [List.range_succ, List.map_append, List.filter_append]
   simp only [List.map_cons, List.map_nil, List.filter_cons, List.filter_nil]
   split <;> simp
-
-public theorem instKeptBv_length_le (ar : List (BitVec 32)) (vals : List (BitVec 8))
-    (lvl : List (BitVec 32)) (lit : BitVec 32) (cref i : Nat) :
-    (instKeptBv ar vals lvl lit cref i).length ≤ i := by
-  unfold instKeptBv
-  have h1 := List.length_filter_le (instKeepPred vals lvl lit)
-    ((List.range i).map fun j => ar[cref + 3 + j]?.getD 0#32)
-  rw [List.length_map, List.length_range] at h1
-  exact h1
 
 private theorem inst_slice_eq_range_map {ar : List (BitVec 32)} {cref sz : Nat}
     (hsz : arenaClauseSize ar cref = sz) (hbd : cref + 3 + sz ≤ ar.length) :
@@ -663,7 +469,7 @@ public theorem instKeptBv_len_le_two {keptBv : List (BitVec 32)} {tmp0 : List (B
     rw [List.Nodup, List.pairwise_iff_getElem] at hnd ⊢
     intro i j hi hj hij heq
     exact hnd i j (by simpa using hi) (by simpa using hj) hij (by simpa using congrArg (· / 2) heq)
-  have hle := inst_nodup_len_le hnd_nat hsub
+  have hle := viv_nodup_len_le hnd_nat hsub
   simp only [List.length_map, List.length_take] at hle
   omega
 

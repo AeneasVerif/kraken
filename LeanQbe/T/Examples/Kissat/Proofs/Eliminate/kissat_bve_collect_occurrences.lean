@@ -70,118 +70,17 @@ private theorem col_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
        array64 h.sim_sig vs.sim_sig ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
        array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveCollectArrs, bveElimClauseArrs, List.cons_append, List.nil_append,
-    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private noncomputable def ColHeap (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (wu nb : BitVec 64) (fl wvec wstk ws1 ws2 : List (BitVec 32))
-    (ss : List (BitVec 64)) (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
-  (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i8) h.values vs.values ⋆
+    (ss : List (BitVec 64)) (scr : List (BitVec 32)) : Mem 64 → Prop :=
+  Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i8) h.values vs.values ⋆
    array (t := i32) h.flags fl ⋆ array (t := i32) h.arena vs.arena ⋆
    array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
    array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
    array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-   array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R) m
-
-private theorem col_sep_rembin_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P0 ⋆ (P4 ⋆ P5) ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ (P4 ⋆ P5) ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12)) by fperm]
-
-private theorem col_sub_lg_raw {A B C D E F : Mem 64 → Prop} {m : Mem 64} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m ↔ (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F)) by fperm]
-
-private theorem col_sub_bin_raw {A B C D E F : Mem 64 → Prop} {m : Mem 64} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m ↔ (A ⋆ C ⋆ D ⋆ E ⋆ (B ⋆ F)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (A ⋆ C ⋆ D ⋆ E ⋆ (B ⋆ F)) by fperm]
-
-private theorem col_sub_cand_fv_raw {A B C D E : Mem 64 → Prop} {m : Mem 64} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) m ↔ (C ⋆ B ⋆ (A ⋆ D ⋆ E)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E) = (C ⋆ B ⋆ (A ⋆ D ⋆ E)) by fperm]
-
-section
-variable {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {wu nb : BitVec 64}
-  {fl wvec wstk ws1 ws2 : List (BitVec 32)} {ss : List (BitVec 64)} {scr : List (BitVec 32)}
-  {m : Mem 64}
-private theorem col_sep_rembin :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (Eq ((collectHdr h wu nb).At hp) ⋆
-     (array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk) ⋆
-     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
-      array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
-      array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-      array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_rembin_raw
-private theorem col_sep_hpush :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-     array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
-     array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-     array (t := i32) h.work_stk2 ws2 ⋆
-     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
-      array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; fperm
-private theorem col_sep_occ :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-     array (t := i32) h.work_stk2 ws2 ⋆
-     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
-      array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk wstk ⋆
-      array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
-      array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-      array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; fperm
-private theorem col_sep_cand :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i8) h.values vs.values ⋆
-     array (t := i32) h.flags fl ⋆ array (t := i32) h.scratch_buf scr ⋆
-     (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_vec wvec ⋆
-      array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
-      array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-      array64 h.sim_sig ss ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  unfold ColHeap; fperm
-private theorem col_sep_tail :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-     array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
-      array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
-      array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-      array64 h.sim_sig ss ⋆ array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; fperm
-private theorem col_sep_main :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
-     array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-     array (t := i32) h.scratch_buf scr ⋆
-     (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.flags fl ⋆
-      array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
-      array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-      array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  unfold ColHeap; fperm
-private theorem col_sep_lg :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.arena vs.arena ⋆
-     array (t := i32) h.scratch_buf scr ⋆
-     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec wvec ⋆
-      (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.flags fl ⋆
-       array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
-       array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-       array (t := i32) h.work_stk2 ws2 ⋆ R))) m :=
-  col_sep_main.trans col_sub_lg_raw
-private theorem col_sep_bin :
-    ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
-    (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec wvec ⋆
-     array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.scratch_buf scr ⋆
-     (array (t := i32) h.arena vs.arena ⋆
-      (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.flags fl ⋆
-       array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
-       array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-       array (t := i32) h.work_stk2 ws2 ⋆ R))) m :=
-  col_sep_main.trans col_sub_bin_raw
-end
+   array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R
 
 private noncomputable def colFinVs (vs : ArrVals)
     (fl wvec wstk ws1 ws2 : List (BitVec 32)) (ss : List (BitVec 64))
@@ -720,7 +619,7 @@ private noncomputable def ColBinSatOccInv (hp : BitVec 64) (h : FullHdr) (vs : A
 private noncomputable def ColBinSatNbInv (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (wu1 : BitVec 64) (fl wvec1 wstk1 ws1 ws2_1 : List (BitVec 32))
     (ss : List (BitVec 64)) (scr : List (BitVec 32)) : BitVec 64 → Mem 64 → Prop :=
-  fun nb1 m2 => ColHeap hp h vs R wu1 nb1 fl wvec1 wstk1 ws1 ws2_1 ss scr m2
+  fun nb1 => ColHeap hp h vs R wu1 nb1 fl wvec1 wstk1 ws1 ws2_1 ss scr
 
 private noncomputable def ColBinSatUInv (hp : BitVec 64) (F_cur : List (List Nat))
     (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) (out_off : Nat) (cap lit cnt : BitVec 32)
@@ -893,7 +792,7 @@ private theorem collect_bin_cand_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X :
         refine wp_join_group (ts := []) (fun _ m' => SInv m')
           (by intro _ _ m' hs'; rw [Blocks.get_here, wp_jump]; exact hJs m' hs')
           fun JsP hJp => hPush fl3 m3 JsP hfl3_l hfrel3
-            (by simpa only [sep_assoc] using hm3) (fun m' hs' => hJp () m' hs')
+            (by fperm hm3) (fun m' hs' => hJp () m' hs')
 
 private theorem collect_bin_occ_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X : XPost}
     {hp wvec_p occ_p : BitVec 64} {h_cur : FullHdr} {R_occ : Mem 64 → Prop}
@@ -914,7 +813,7 @@ private theorem collect_bin_occ_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X : 
     · ftactic =>
         rename_i m1o ws2_1 hws2_1 _ hm1o
         exact hJocc ws2_1 m1o (by rw [hws2_1, List.length_set]; exact hws2)
-          (by simpa only [sep_assoc] using hm1o)
+          (by fperm hm1o)
     · ftactic => exact hJocc ws2 m1 hws2 hm1
     · ftactic => exact hJocc ws2 m1 hws2 hm1
     · ftactic => exact hJocc ws2 m1 hws2 hm1
@@ -973,7 +872,7 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
     col_watchBase_lens hw.wvec_len hw.wstk_len,
     fun _ => hw.lay.bounds ot.toNat hot, ?_,
     fun wvec1 wstk1 wu1 m1 hl1 _ hother1 hout1 hws_ot hds_ot hlay1 _ _ hm1 => ?_⟩
-  · rw [col_watchBase_arrSet]; exact col_sep_rembin.mp hmC
+  · rw [col_watchBase_arrSet]; fperm [ColHeap] hmC
   · have hwv1 : wvec1.length = 4 * h.max_vars.toNat := hl1 .watch_vec (by decide)
     have hws1 : wstk1.length = h.wcap.toNat := hl1 .watch_stk (by decide)
     have hlay1' : WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec1 wstk1 := hlay1 hw.lay
@@ -991,11 +890,8 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
       colWatchInv_rembin hw hlit hot hot_ne hq_lo hq_le hp_lt hwl hwv1 hws1 hlay1' hother1 hout1
         hot_slice1 hsuf1
     have hm1_u : ColHeap hp h vs R wu1 nb fl wvec1 wstk1 ws1 ws2 ss scr m1 := by
-      unfold ColHeap; rw [col_watchBase_arrSet] at hm1
-      have hwu_eq := collectHdr_set_wu h wu wu1 nb
-      have hm1' := col_sep_rembin_raw.mpr hm1
-      simpa only [hwu_eq, collectHdr, FullHdr.set_wusable, FullHdr.set_num_binary,
-        sep_assoc] using hm1'
+      rw [col_watchBase_arrSet, collectHdr_set_wu] at hm1
+      fperm [ColHeap, collectHdr, FullHdr.set_wusable, FullHdr.set_num_binary] hm1
     clear hmC hm1
     refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
       (ColBinSatOccInv hp h vs R wu1 nb fl wvec1 wstk1 ws1 ss scr) ?_ ?_
@@ -1022,16 +918,20 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                   exact hCont wu1 nb1 flU wvec1 wstk1 ws1U ws2_1 ssU scrU mU h1' h2' hws2_1 h3'
                     h4' hw1 h5' h6'
                 · intro Ju hJu
-                  have hm2_fv := col_sub_cand_fv_raw.mp (col_sep_cand.mp hm2)
                   refine collect_bin_cand_wp
+                    (R_fv := Eq ((collectHdr h wu1 nb1).At hp) ⋆
+                      array (t := i32) h.scratch_buf scr ⋆
+                      array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_vec wvec1 ⋆
+                      array (t := i32) h.watch_stk wstk1 ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
+                      array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                      array64 h.sim_sig ss ⋆ array (t := i32) h.work_stk2 ws2_1 ⋆ R)
                     (SInv := fun m' => ∃ st,
                       ColBinSatUInv hp F_cur h vs R out_off cap lit cnt wu1 nb1 wvec1 wstk1 ws2_1
                         st m')
-                    hb hva_len hfl_len hfrel hm2_fv ⟨(fl, ws1, ss, scr), hU0⟩
+                    hb hva_len hfl_len hfrel (by fperm [ColBinSatNbInv, ColHeap] hm2)
+                    ⟨(fl, ws1, ss, scr), hU0⟩
                     (fun m' ⟨st, hst'⟩ => hJu st m' hst')
-                    fun fl3 m3 JsP hfl3_l hfrel3 hm3_fv hJp => ?_
-                  have hm3 := col_sub_cand_fv_raw.mpr hm3_fv
-                  clear hm2_fv hm3_fv
+                    fun fl3 m3 JsP hfl3_l hfrel3 hm3 hJp => ?_
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -1041,10 +941,6 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            have hm3_l : ColHeap hp h vs R wu1 nb1 fl3 wvec1 wstk1 ws1
-                                ws2_1 ss scr m3 :=
-                              col_sep_cand.mpr (by simpa only [sep_assoc] using hm3)
-                            clear hm3
                             refine wp_call_of_spec _ _ (hHPush _ _ _ X ?_)
                             dsimp only [elimHeapPushSpec, vals, Arg.val]
                             refine ⟨collectHdr h wu1 nb1, wvec1, wstk1, vs.q_stamp, ws1,
@@ -1055,7 +951,7 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                               array (t := i32) h.scratch_buf scr ⋆ R,
                               col_heap_push_arrs hb hwv1 hws1 hqs_len hws1_len hsc_len
                                 hss_len, hws2_1, hlay1',
-                              by dsimp only [bveOccFrame]; exact col_sep_hpush.mp hm3_l,
+                              by fperm [bveOccFrame, collectHdr, FullHdr.At] hm3,
                               fun hlen' ws1' ss' m4 hws1' hss' hbd hm4 => ?_⟩
                             have hbd' : hlen'.toNat ≤ h.cur_vars.toNat := by
                               apply hbd; rw [Common.bv32_setWidth64_toNat]
@@ -1065,39 +961,40 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                               exact hok0
                             dsimp only [bveOccFrame, collectHdr, FullHdr.set_wusable,
                               FullHdr.set_num_binary] at hm4
-                            have hm4_u : ColHeap hp h vs R wu1 nb1 fl3 wvec1 wstk1 ws1'
-                                ws2_1 ss' scr m4 := by
-                              dsimp only [ColHeap, collectHdr, FullHdr.set_wusable,
-                                FullHdr.set_num_binary]
-                              fperm hm4
-                            have hm4_cand := col_sep_cand.mp hm4_u
-                            clear hm2 hm3_l hm4 hm4_u
+                            clear hm2 hm3
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 rename_i m5 scr' hscr' _ hm5
                                 refine ⟨(fl3, ws1', ss', scr'), hfl3_l, hws1', hss',
                                   hfrel3, ?_,
-                                  col_sep_cand.mpr (by simpa only [sep_assoc] using hm5)⟩
+                                  by fperm [ColHeap, collectHdr, FullHdr.At, FullHdr.set_wusable,
+                                    FullHdr.set_num_binary] hm5⟩
                                 rw [hscr', hhidx]
                                 exact colScrOk_set_heap hscr h2048 hdisj (by omega) hbd'
                     · ftactic =>
                         exact ⟨(fl3, ws1, ss, scr), hfl3_l, hws1_len, hss_len, hfrel3,
-                          hscr, col_sep_cand.mpr (by simpa only [sep_assoc] using hm3)⟩
+                          hscr, by fperm [ColHeap, collectHdr, FullHdr.At] hm3⟩
           · intro _ hJnb
-            have hm1o_occ := col_sep_occ.mp hm1o
+            have hm1o_u := hm1o; unfold ColHeap at hm1o_u
             sym =>
               fsteps_nogrp
               · ftactic =>
                   rename_i m2 hm2
                   refine hJnb (nb - 1#64) m2 ?_
                   rw [collectHdr_set_nb] at hm2
-                  exact col_sep_occ.mpr (by simpa only [sep_assoc] using hm2)
+                  fperm [ColBinSatNbInv, ColHeap, FullHdr.At] hm2
               · ftactic => exact hJnb nb m1o hm1o
     · intro Jocc hJocc
-      exact collect_bin_occ_wp (h_cur := collectHdr h wu1 nb) hcv hot hwv1 hws2_len
-        (col_sep_occ.mp hm1_u) fun ws2_1 m1o hws2_1 hm1o =>
-          hJocc ws2_1 m1o ⟨hws2_1, col_sep_occ.mpr hm1o⟩
+      exact collect_bin_occ_wp (h_cur := collectHdr h wu1 nb)
+        (R_occ := array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
+          array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk wstk1 ⋆
+          array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
+          array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
+          array (t := i32) h.scratch_buf scr ⋆ R)
+        hcv hot hwv1 hws2_len
+        (by fperm [ColHeap] hm1_u) fun ws2_1 m1o hws2_1 hm1o =>
+          hJocc ws2_1 m1o ⟨hws2_1, by fperm [ColHeap] hm1o⟩
 
 private noncomputable def collectTailTLoop
     (wstk_p endv pB qB : BitVec 64)
@@ -1193,9 +1090,9 @@ private def ColTailFSt : Type := BitVec 64 × List (BitVec 32) × List (BitVec 3
 private def ColTailZSt : Type := BitVec 64 × List (BitVec 32)
 
 private noncomputable def ColTailHeap (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64)
-    (wvec wstk ws2 : List (BitVec 32)) (R_tl : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-    array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R_tl) m
+    (wvec wstk ws2 : List (BitVec 32)) (R_tl : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
+    array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R_tl
 
 private noncomputable def ColTailTInv (h : FullHdr)
     (R_ws : Mem 64 → Prop) (offv endv pB qB : BitVec 64)
@@ -1294,7 +1191,7 @@ private theorem collect_tail_t_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                rw [hws1T, List.getElem?_set_ne (by rw [hp1_n] at hi; omega)]
                exact hsufT idx (by rw [hp1_n] at hi; omega),
              fun idx hi => by rw [hws1T, List.getElem?_set_ne (by omega)]; exact houtT idx hi,
-             fun k hk' => ?_, by simpa only [sep_assoc] using hm1T⟩
+             fun k hk' => ?_, by fperm hm1T⟩
           rw [hp1_n] at hk'
           by_cases hke : k = pT.toNat - pB.toNat
           · subst hke
@@ -1361,7 +1258,7 @@ private theorem collect_tail_z_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
              by rw [hws1Z, List.length_set]; exact hwsZ,
              fun idx hi => by
                rw [hws1Z, List.getElem?_set_ne (by omega)]; exact hpresZ idx hi,
-             by simpa only [sep_assoc] using hm1Z⟩
+             by fperm hm1Z⟩
       · ftactic => exact hk wsZ mZ hwsZ hpresZ hmZ
 
 private theorem collect_tail_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
@@ -1385,7 +1282,7 @@ private theorem collect_tail_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             ftactic =>
               rename_i m3 ws2F hws2F _ hm3
               exact hJo ws2F m3 (by rw [hws2F, List.length_set]; exact hws2B)
-                (by simpa only [sep_assoc] using hm3)
+                (by fperm hm3)
         · intro _ _hJt; sym => fsteps_nogrp <;> ftactic => exact rfl
     · ftactic => exact hJo ws2B m2 hws2B hm2
 
@@ -1420,8 +1317,8 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   unfold ColTailHeap at hmB
   have hmB_ws : (array (t := i32) h.watch_stk wstkB ⋆
       (Eq ((collectHdr h wuB nbB).At hp) ⋆ array (t := i32) h.watch_vec wvecB ⋆
-        array (t := i32) h.work_stk2 ws2B ⋆ R_tl)) mB :=
-    sep_cast hmB (by fperm)
+        array (t := i32) h.work_stk2 ws2B ⋆ R_tl)) mB := by
+    fperm hmB
   refine collect_tail_t_loop_wp hb hlit hend_n hqB_lo hqB_le hpB_le hwB hmB_ws
     fun _pT qT wsT mT _hpT_eq hqT_eq hwsT hlayT hsliceT hothT hmT_ws => ?_
   clear hmB hmB_ws
@@ -1444,10 +1341,6 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           refine collect_tail_z_loop_wp hwsT (by omega) (by omega) hmT_ws
             fun wsZ mZ hwsZ hpresZ hmZ_ws => ?_
           clear hmT_ws
-          have hmZ_u : (Eq ((collectHdr h wuB nbB).At hp) ⋆ array (t := i32) h.watch_vec wvecB ⋆
-              (array (t := i32) h.watch_stk wsZ ⋆ array (t := i32) h.work_stk2 ws2B ⋆ R_tl)) mZ :=
-            sep_cast hmZ_ws (by fperm)
-          clear hmZ_ws
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -1484,8 +1377,8 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 have hm2_occ : (Eq ((collectHdr h (wuB + (endv - qT)) nbB).At hp) ⋆
                     array (t := i32) h.work_stk2 ws2B ⋆
                     (array (t := i32) h.watch_vec wvec1 ⋆
-                      array (t := i32) h.watch_stk wsZ ⋆ R_tl)) m2 :=
-                  sep_cast hm2 (by fperm)
+                      array (t := i32) h.watch_stk wsZ ⋆ R_tl)) m2 := by
+                  fperm [FullHdr.At] hm2
                 exact collect_tail_occ_wp
                   (h_cur := collectHdr h (wuB + (endv - qT)) nbB) hcv hlit hws2B hm2_occ
                   fun ws2F mF hws2F hmF_occ =>
@@ -1541,17 +1434,14 @@ private theorem collect_tail_wp (Γ : Env) (Q : Post [i32]) (X : XPost) (hp : Bi
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags flB ⋆
         array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
         array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1B ⋆
-        array64 h.sim_sig ssB ⋆ array (t := i32) h.scratch_buf scrB ⋆ R) mB :=
-    col_sep_tail.mp hmB
+        array64 h.sim_sig ssB ⋆ array (t := i32) h.scratch_buf scrB ⋆ R) mB := by
+    fperm [ColHeap, ColTailHeap] hmB
   refine collect_tail_core_wp hb hlit hend_n hqB_lo hqB_le hpB_le hws2B hwB hmB_tl
     fun r wuF wvecF wsF ws2F mF hr hwvF hwsF hws2F hmwF hmF_tl => ?_
-  have hmF : ColHeap hp h vs R wuF nbB flB wvecF wsF ws1B ws2F ssB scrB mF :=
-    col_sep_tail.mpr hmF_tl
   have hmFin : (Eq ((collectHdr h wuF nbB).At hp) ⋆ ArrSet (collectHdr h wuF nbB)
       bveCollectArrs (colFinVs vs flB wvecF wsF ws1B ws2F ssB scrB) ⋆ R) mF := by
     rw [← ArrSet.congr_hdr (h := h) (h' := collectHdr h wuF nbB) rfl, col_arrSet_unpack]
-    unfold ColHeap at hmF; dsimp only [colFinVs]
-    simpa only [sep_assoc] using hmF
+    fperm [ColTailHeap, colFinVs] hmF_tl
   have hlFin := col_arrLensOk_upd (wu := wuF) (nb := nbB) hl_arr hflB hwvF hwsF hws1B
     hws2F hssB hscrB.len
   rcases hr with rfl | rfl
@@ -1721,7 +1611,7 @@ private theorem collect_main_bin_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hw1 := colWatchInv_keep_bin hwC hlit hq_lo hq_le (by omega) hq_ws
           hbin0 hne0 hot_lt hent0 hsuf1'
         exact hFail ws1_b m1 hq1_n hp1_n (by rw [hq1_n, hp1_n, hws1_b]; exact hw1)
-          (by simpa only [sep_assoc] using hm1_b)
+          (by fperm hm1_b)
     · ftactic =>
         rename_i ws1_b hws1_b _ _ m2 scr2 hscr2 _ hm2
         have hcnt_lt : cnt.toNat < cap.toNat := by omega
@@ -1733,7 +1623,7 @@ private theorem collect_main_bin_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             lit.toNat wstk[p.toNat] := col_bveEntryOk_bin hbin0 hot_lt hent0
         exact hPush ws1_b scr2 m2 hq1_n hp1_n (by rw [hq1_n, hp1_n, hws1_b]; exact hw1)
           (by rw [hcnt1_n, hscr2]; exact colScrOk_set_out hscrC hcap_bd hdisj hcnt_lt hval)
-          (by simpa only [sep_assoc] using hm2)
+          (by fperm hm2)
 
 private theorem collect_main_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hRemBin : Γ.Has "kissat_remove_binary_watch" Spec.Watch.removeBinaryWatchSpec)
@@ -1774,8 +1664,13 @@ private theorem collect_main_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     wp Γ Q X (collectMainBinSub hp lit (h.scratch_buf + BitVec.ofNat 64 (4 * out_off)) cap
       h.watch_vec h.watch_stk h.values h.flags h.scratch_buf h.work_stk2 h.cur_vars bv hidx
       (JB, ()) (JL, ()) q cnt rem w0 p1) mC :=
-  collect_main_bin_core_wp hb hsc_lt hcap_bd hdisj hval_lit hbv hlit hva_len hend_n
-    hp_lt hp1_eq hw0_eq hbin_raw hq_lo hq_le hwC hscrC (col_sep_bin.mp hmC)
+  collect_main_bin_core_wp
+    (R_bin := array (t := i32) h.arena vs.arena ⋆ Eq ((collectHdr h wu nb).At hp) ⋆
+      array (t := i32) h.flags fl ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
+      array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
+      array (t := i32) h.work_stk2 ws2 ⋆ R)
+    hb hsc_lt hcap_bd hdisj hval_lit hbv hlit hva_len hend_n
+    hp_lt hp1_eq hw0_eq hbin_raw hq_lo hq_le hwC hscrC (by fperm [ColHeap] hmC)
     (fun hot_lt hot_ne hsuf1' old_ot =>
       collect_bin_sat_wp (τ := [i32]) Γ hRemBin hHPush Q X hp F_cur h vs
         R out_off cap lit (wstk[p.toNat] &&& 0x7FFFFFFF#32) hidx cnt rem old_ot offv
@@ -1797,13 +1692,13 @@ private theorem collect_main_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ws1, ws2, ss, scr) m1
         ⟨by rw [hq1_n]; omega, by rw [hq1_n, hp1_n]; omega,
          by rw [hp1_n]; omega, hflC, hws1C, hws2C, hssC, hfrelC,
-         hw1, hscrC, col_sep_bin.mpr hm1_b⟩)
+         hw1, hscrC, by fperm [ColHeap] hm1_b⟩)
     (fun ws1_b scr2 m2 hq1_n hp1_n hw1 hscr2 hm2 =>
       hL (p + 1#64, q + 1#64, cnt + 1#32, rem, wu, nb, fl, wvec, ws1_b,
         ws1, ws2, ss, scr2) m2 (by dsimp only; rw [hp1_n]; omega)
         ⟨by rw [hq1_n]; omega, by rw [hq1_n, hp1_n]; omega,
          by rw [hp1_n]; omega, hflC, hws1C, hws2C, hssC, hfrelC,
-         hw1, hscr2, col_sep_bin.mpr hm2⟩)
+         hw1, hscr2, by fperm [ColHeap] hm2⟩)
 
 private theorem collect_main_large_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {offv szv endv p p1 q : BitVec 64}
@@ -1894,14 +1789,14 @@ private theorem collect_main_large_core_wp {Γ : Env} {Q : Post [i32]} {X : XPos
                 hnb0 hsz3 hcr_lt href hsuf2'
               exact hFail ws2_l m2 hq2_n hp2_n (by omega)
                 (by rw [hq2_n, hp2_n, hws2_l, hws1_l, hcr_eq]; exact hw2)
-                (by simpa only [sep_assoc] using hm2)
+                (by fperm hm2)
           · ftactic =>
               rename_i ws1_l hws1_l _ _ m2 ws2_l hws2_l _ hm2 _
               have hw2 := colWatchInv_keep_large hwC hlit hq_lo hq_le (by omega) hq1_ws
                 hnb0 hsz3 hcr_lt href hsuf2'
               exact hFail ws2_l m2 hq2_n hp2_n (by omega)
                 (by rw [hq2_n, hp2_n, hws2_l, hws1_l, hcr_eq]; exact hw2)
-                (by simpa only [sep_assoc] using hm2)
+                (by fperm hm2)
           · ftactic =>
               rename_i ws1_l hws1_l _ _ _ ws2_l hws2_l _ _ _ m3 scr3 hscr3 _ hm3
               have hcnt_lt : cnt.toNat < cap.toNat := by omega
@@ -1927,7 +1822,7 @@ private theorem collect_main_large_core_wp {Γ : Env} {Q : Post [i32]} {X : XPos
                 (by rw [hq2_n, hp2_n, hws2_l, hws1_l, hcr_eq]; exact hw2)
                 (by rw [hcnt1_n, hscr3, hcr_eq]
                     exact colScrOk_set_out hscrC hcap_bd hdisj hcnt_lt hval)
-                (by simpa only [sep_assoc] using hm3)
+                (by fperm hm3)
 
 private theorem collect_main_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp offv szv endv p p1 q wu nb : BitVec 64}
@@ -1962,8 +1857,14 @@ private theorem collect_main_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       JL (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()) m') :
     wp Γ Q X (collectMainLargeSub (h.scratch_buf + BitVec.ofNat 64 (4 * out_off)) cap
       h.watch_stk h.arena endv (JB, ()) (JL, ()) q cnt rem w0 p1) mC :=
-  collect_main_large_core_wp hb hsc_lt ha har_len hcap_bd hdisj hlit hend_n hp_lt
-    hp1_eq hw0_eq hnb_raw hq_lo hq_le hwC hscrC (col_sep_lg.mp hmC)
+  collect_main_large_core_wp
+    (R_lg := array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec wvec ⋆
+      Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.flags fl ⋆
+      array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
+      array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
+      array (t := i32) h.work_stk2 ws2 ⋆ R)
+    hb hsc_lt ha har_len hcap_bd hdisj hlit hend_n hp_lt
+    hp1_eq hw0_eq hnb_raw hq_lo hq_le hwC hscrC (by fperm [ColHeap] hmC)
     (fun hp2_n hp2_le hw' =>
       hL (p + 1#64 + 1#64, q, cnt, rem + 1#32, wu, nb, fl, wvec, wstk,
         ws1, ws2, ss, scr) mC (by dsimp only; rw [hp2_n]; omega)
@@ -1974,13 +1875,13 @@ private theorem collect_main_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ws2_l, ws1, ws2, ss, scr) m2
         ⟨by rw [hq2_n]; omega, by rw [hq2_n, hp2_n]; omega,
          by rw [hp2_n]; exact hp2_le, hflC, hws1C, hws2C, hssC, hfrelC,
-         hw2, hscrC, col_sep_lg.mpr hm2⟩)
+         hw2, hscrC, by fperm [ColHeap] hm2⟩)
     (fun ws2_l scr3 m3 hq2_n hp2_n hp2_le hw2 hscr3 hm3 =>
       hL (p + 1#64 + 1#64, q + 2#64, cnt + 1#32, rem, wu, nb, fl, wvec,
         ws2_l, ws1, ws2, ss, scr3) m3 (by dsimp only; rw [hp2_n]; omega)
         ⟨by rw [hq2_n]; omega, by rw [hq2_n, hp2_n]; omega,
          by rw [hp2_n]; exact hp2_le, hflC, hws1C, hws2C, hssC, hfrelC,
-         hw2, hscr3, col_sep_lg.mpr hm3⟩)
+         hw2, hscr3, by fperm [ColHeap] hm3⟩)
 
 private theorem collect_pre_loop_slice_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {wvec_p : BitVec 64} {lit : BitVec 32} {wvec : List (BitVec 32)}
@@ -2068,8 +1969,8 @@ private theorem collect_main_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.flags fl ⋆
           array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
           array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-          array (t := i32) h.work_stk2 ws2 ⋆ R))) mC :=
-    sep_cast (col_sep_main.mp hmC) (by fperm)
+          array (t := i32) h.work_stk2 ws2 ⋆ R))) mC := by
+    fperm [ColHeap] hmC
   fsplit_wp (collect_main_iter_slice_wp (by omega) hmC_ws
     (fun _ => hB (p, q, cnt, rem, false, wu, nb, fl, wvec, wstk, ws1, ws2, ss, scr) mC
       ⟨hq_lo, hq_le, hp_le, hflC, hws1C, hws2C, hssC, hfrelC, hwC, hscrC, hmC⟩)
@@ -2113,16 +2014,15 @@ public theorem kissat_bve_collect_occurrences_wp (Γ : Env)
   have hss_len : vs.sim_sig.length = h.max_vars.toNat := hl_arr .sim_sig (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hl_arr .scratch_buf (by decide)
   have hm_hdr : (Eq (h.At hp) ⋆ (ArrSet h bveCollectArrs vs ⋆ R)) m := by
-    simpa only [sep_assoc] using hm
+    fperm hm
   have hm0 : ColHeap hp h vs R h.wusable h.num_binary vs.flags vs.watch_vec vs.watch_stk
       vs.work_stk1 vs.work_stk2 vs.sim_sig vs.scratch_buf m := by
     unfold ColHeap; rw [collectHdr_self]; rw [col_arrSet_unpack] at hm
-    simpa only [sep_assoc] using hm
+    fperm hm
   clear hm
   unfold Func.wp
   fsplit_wp (collect_hdr_loads_wp hm_hdr)
   clear hm_hdr
-  have hm0_tail := col_sep_tail.mp hm0
   refine wp_join_state1 (t := i32) (α := BitVec 32) (fun s => s)
     (fun hidx m' => hidx.toNat = bveHeapIdx h ∧ m = m') ?_ ?_
   · rintro _ hidx m' ⟨hhidx, rfl⟩
@@ -2152,9 +2052,8 @@ public theorem kissat_bve_collect_occurrences_wp (Γ : Env)
             array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
             array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
             array64 h.sim_sig vs.sim_sig ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-            R))) m :=
-      sep_cast hm0_tail (by fperm)
-    clear hm0_tail
+            R))) m := by
+      fperm [ColHeap] hm0
     change wp Γ Q X (collectPreLoopSub hp lit (h.scratch_buf + BitVec.ofNat 64 (4 * out_off)) cap
       h.watch_vec h.watch_stk h.arena h.values h.flags h.scratch_buf h.work_stk2 h.cur_vars
       (lit >>> (1 : BitVec 32)) hidx) m
@@ -2197,7 +2096,7 @@ public theorem kissat_bve_collect_occurrences_wp (Γ : Env)
            rw [← hoff_n, ← hsz_n] at hi; exact hi,
          colScrOk_init hscr_len hhi0, hm0⟩
   · intro _ hJh
-    rw [collectHdr_self] at hm0_tail
+    have hm0_u := hm0; unfold ColHeap at hm0_u; rw [collectHdr_self] at hm0_u
     sym =>
       fsteps_nogrp
       · ftactic =>

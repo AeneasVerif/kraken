@@ -60,32 +60,31 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. `ArrSet` Carve / Merge for Simplify -/
 
-public abbrev vivSimpRemArrs : List ArrayFieldTag :=
+@[expose] public def vivSimpRemArrs : List ArrayFieldTag :=
   vivSimplifyArrs.filter (· ∉ [.arena, .values])
 
-public theorem viv_simplify_carve_eq (h : FullHdr) (vs : ArrVals) :
+private theorem viv_simplify_carve_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSimplifyArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
        ArrSet h vivSimpRemArrs vs) := by
+  unfold vivSimpRemArrs
   rw [ArrSet.carve (h := h) (as := vivSimplifyArrs) (vs := vs) [.arena, .values]
     (by decide) vivSimplifyArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem viv_simplify_merge_of_carved {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i8) h.values vs.values ⋆ ArrSet h vivSimpRemArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h vivSimplifyArrs vs ⋆ R) m := by
-  rw [viv_simplify_carve_eq]
-  simpa only [sep_assoc] using hm
+  rw [viv_simplify_carve_eq]; fperm hm
 
 public theorem viv_simplify_carve_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h vivSimplifyArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i8) h.values vs.values ⋆ ArrSet h vivSimpRemArrs vs ⋆ R) m := by
-  rw [viv_simplify_carve_eq] at hm
-  simpa only [sep_assoc] using hm
+  rw [viv_simplify_carve_eq] at hm; fperm hm
 
 /-! ## 2. Pure Compaction Sequence `vivSimpKept` -/
 
@@ -93,9 +92,6 @@ public theorem viv_simplify_carve_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
     (cref i : Nat) : List (BitVec 32) :=
   ((List.range i).map (fun j => ar[cref + 3 + j]?.getD 0#32)).filter
     fun lit => decide (vals[lit.toNat]?.getD 0#8 = 0#8)
-
-public theorem vivSimpKept_zero (ar : List (BitVec 32)) (vals : List (BitVec 8)) (cref : Nat) :
-    vivSimpKept ar vals cref 0 = [] := rfl
 
 public theorem vivSimpKept_succ (ar : List (BitVec 32)) (vals : List (BitVec 8)) (cref i : Nat) :
     vivSimpKept ar vals cref (i + 1) =
@@ -189,7 +185,7 @@ public theorem vivSimpKept_props {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 3. Branch Postcondition Builders for Simplify -/
 
-public theorem viv_clauseTrailOk_set_meta_arena {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_clauseTrailOk_set_meta_arena {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
     (hcv : h'.cur_vars = h.cur_vars) (hcl : h'.cur_level = h.cur_level)
     (hte : h'.trail_end = h.trail_end) (hinc : h'.inconsistent = h.inconsistent)
@@ -214,7 +210,7 @@ public theorem viv_clauseTrailOk_set_meta_arena {F0 : CNF Nat} {F_cur : List (Li
     frame_trail_mono := by rw [hcl]; exact ht.frame_trail_mono
     frame_trail_before_lt := by rw [hcl]; exact ht.frame_trail_before_lt }
 
-public theorem viv_simplify_early_sat_post
+private theorem viv_simplify_early_sat_post
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h_unw : FullHdr} {vs0 vs_unw : ArrVals}
     {cref : BitVec 32} {hp : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
     {ag' ni nr : BitVec 64} {m' : Mem 64}
@@ -427,7 +423,7 @@ public theorem viv_simplify_nsz1_cw_garb
     rfl rfl rfl rfl rfl rfl hmg_ar.2.1 hmw' hsrch_g
   exact ⟨hb', hlen', hcw', hmg_ar.2.2.1⟩
 
-public theorem viv_simplify_nsz2_cw_garb
+private theorem viv_simplify_nsz2_cw_garb
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h2 h3 : FullHdr}
     {vs0 vs2 vs3 : ArrVals} {cref : BitVec 32} {hp : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {r : BitVec 64} {ar_g : List (BitVec 32)}
@@ -707,13 +703,6 @@ public theorem viv_simplify_shrink_post
 
 /-! ## 4. Shared WP Helper Lifts for `kissat_vivify_simplify` -/
 
-public theorem viv_arrVals_set_watches_ne (vs : ArrVals) (wv ws : List (BitVec 32))
-    {a : ArrayFieldTag} (ha : a ∉ vivSimplifyArrs) :
-    ({ vs with watch_vec := wv, watch_stk := ws } : ArrVals).get a = vs.get a := by
-  have h1 : a ≠ .watch_vec := fun h => ha (h ▸ by decide)
-  have h2 : a ≠ .watch_stk := fun h => ha (h ▸ by decide)
-  cases a <;> first | exact False.elim (h1 rfl) | exact False.elim (h2 rfl) | rfl
-
 public theorem viv_simplify_nsz1_wp {Γ : Env}
     (hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h3 : FullHdr} {vs0 vs3 : ArrVals}
@@ -852,14 +841,11 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
                       hcv5, hal5, hfr5, hpr5, hfl5, htl5, hmcl5, hext5, hbin5, har5, hgu5, hun5,
                       Or.inl rfl, fun h20 => False.elim (by cases h20), hm5⟩
   · intro Js hJs
-    rw [sep_assoc] at hm
-    change (Eq (FullHdr.At h3 hp) ⋆ (ArrSet h3 vivSimplifyArrs vs3 ⋆ R)) m at hm
-    exact viv_decr_red_irred_wp (h := h3) (R := ArrSet h3 vivSimplifyArrs vs3 ⋆ R) hm
-      fun ni nr m_f _ _ hm_f => by
-        rw [← sep_assoc] at hm_f
+    exact viv_decr_red_irred_wp (h := h3) (R := ArrSet h3 vivSimplifyArrs vs3 ⋆ R)
+      (by fperm hm) fun ni nr m_f _ _ hm_f => by
         rw [ArrSet.congr_hdr (h := h3)
           (h' := (h3.set_num_irred ni).set_num_redundant nr) rfl] at hm_f
-        exact hJs PUnit.unit m_f ⟨ni, nr, hm_f⟩
+        exact hJs PUnit.unit m_f ⟨ni, nr, by fperm hm_f⟩
 
 public theorem viv_simplify_early_sat_wp {Γ : Env}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h2 : FullHdr} {vs0 vs2 : ArrVals}
@@ -934,9 +920,8 @@ public theorem viv_simplify_early_sat_wp {Γ : Env}
           (hp := hp) (R := R) hb2 hlen2 hcw2 (by rw [har2, hal2]; exact hnd0) hcfg02
           hl2 hdm2 hcv2 hal2 hfr2 hpr2 hfl2 htl2 hmcl2 hext2 hbin2 hrefs2 hun2 hgu2 href2 hQ hm_fin
   · intro Js hJs
-    exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f => by
-      rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm_f
-      exact hJs PUnit.unit m_f ⟨ni, nr, hm_f⟩
+    exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f =>
+      hJs PUnit.unit m_f ⟨ni, nr, by fperm hm_f⟩
 
 public theorem viv_simplify_nsz2_wp {Γ : Env}
     (hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec)
@@ -1129,8 +1114,7 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
                 (fun h20 => False.elim (by cases h20))
                 (fun h2c => False.elim (by cases h2c)) (hgu3.trans hgu2) hQ hm_fin
       · intro Js hJs
-        exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f => by
-          rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm_f
-          exact hJs PUnit.unit m_f ⟨ni, nr, hm_f⟩
+        exact viv_decr_red_irred_wp hm_es fun ni nr m_f _ _ hm_f =>
+          hJs PUnit.unit m_f ⟨ni, nr, by fperm hm_f⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

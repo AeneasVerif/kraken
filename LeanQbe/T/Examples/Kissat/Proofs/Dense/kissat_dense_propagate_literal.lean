@@ -1211,10 +1211,6 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
                   clear hmL_fl
                   exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩,
                     hslice1⟩
-              · ftactic =>
-                  clear hmL_fl
-                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩,
-                    hslice1⟩
       · ftactic =>
           exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_box ()⟩
       · ftactic =>

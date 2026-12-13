@@ -1479,7 +1479,7 @@ private theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFr
     ⟨ElimVarsFrame.refl hcap0.elim.extend_len_le hcap0.elim.tmp_len_le hcl0,
      hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hfrok0, hdm0, rfl, hm0⟩
   have hm0_hdr : (Eq (h0.At hp) ⋆ (ArrSet h0 elimVarsArrs vs0 ⋆ F hp h0 ⋆ R)) m := by
-    simpa only [sep_assoc] using hm0
+    fperm hm0
   unfold Func.wp
   fsplit_wp (elimVars_hdr_loads_wp hm0_hdr)
   clear hm0_hdr
