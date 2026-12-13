@@ -205,8 +205,8 @@ u64 sundance_cdcl_lrat_solve(const u8 *cnf_ptr, u64 cnf_len_and_fuel,
                              u8 *work_ptr, u64 work_cap) {
   if (cnf_ptr == nullptr || work_ptr == nullptr) { return 0ULL; }
   u64 cnf_len = cnf_len_and_fuel & 0xFFFFFFFFULL;
-  u32 f32 = static_cast<u32>(cnf_len_and_fuel >> 32);
-  u32 max_confls = (f32 == 0u) ? ::sundance::cdcl::CDCL_DEFAULT_CONFLS : f32;
+  u32 fuel = static_cast<u32>(cnf_len_and_fuel >> 32);
+  u32 max_confls = (fuel == 0u) ? ::sundance::cdcl::CDCL_DEFAULT_CONFLS : fuel;
   u64 prf_cap = prf_cap_and_mode & 0xFFFFFFFFULL;
   u32 mode = static_cast<u32>(prf_cap_and_mode >> 32);
   auto hdr_opt = cdcl_lrat_peek_hdr(cnf_ptr, cnf_len);
@@ -246,9 +246,9 @@ u64 capture_binary_lrat_fueled(const u8 *cnf_ptr, u64 cnf_len,
                                u8 *work_ptr, u64 work_cap) {
   if (cnf_len > 0xFFFFFFFFULL) { return 0ULL; }
   u64 prf_cap = prf_cap_and_fuel & 0xFFFFFFFFULL;
-  u64 f32 = prf_cap_and_fuel >> 32;
+  u64 fuel = prf_cap_and_fuel >> 32;
   u64 res = sundance_cdcl_lrat_solve(
-      cnf_ptr, cnf_len | (f32 << 32), prf_out, prf_cap | (1ULL << 32),
+      cnf_ptr, cnf_len | (fuel << 32), prf_out, prf_cap | (1ULL << 32),
       work_ptr, work_cap);
   return ((res & 0xFFULL) == 20ULL) ? (res >> 8) : 0ULL;
 }

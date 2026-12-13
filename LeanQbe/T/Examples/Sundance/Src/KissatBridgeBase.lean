@@ -1376,7 +1376,7 @@ extern \"C\" u64 sundance_prop_close_frontend(const u8 *fe_ptr, u64 fe_len_and_f
                                               u8 *work_ptr, u64 work_cap) {
   if (fe_ptr == nullptr || out_ptr == nullptr || work_ptr == nullptr) { return 0ULL; }
   u64 fe_len = fe_len_and_fuel & 0xFFFFFFFFULL;
-  u32 f32 = static_cast<u32>(fe_len_and_fuel >> 32);
+  u32 fuel = static_cast<u32>(fe_len_and_fuel >> 32);
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
   u64 hdr_sz = align8_u64(static_cast<u64>(sizeof(ProbView))) +
@@ -1453,7 +1453,7 @@ extern \"C\" u64 sundance_prop_close_frontend(const u8 *fe_ptr, u64 fe_len_and_f
     dm_buf = dm_mut;
   }
   if (dm_len > 0xFFFFFFFFULL) { return 0ULL; }
-  u64 pk_dm = dm_len | (static_cast<u64>(f32) << 32);
+  u64 pk_dm = dm_len | (static_cast<u64>(fuel) << 32);
   u64 pk_lrcap = (lr_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : lr_cap);
   u64 res = sundance_cdcl_lrat_solve(dm_buf, pk_dm, lr_buf, pk_lrcap, k_work, k_wcap);
   u64 rc = res & 0xFFULL;

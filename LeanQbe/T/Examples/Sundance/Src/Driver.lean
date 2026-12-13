@@ -20,7 +20,6 @@ public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
-public import LeanQbe.T.Examples.Sundance.Src.NopCombine
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
 meta import LeanQbe.T.Examples.Sundance.Src.DriverRouter
@@ -35,7 +34,6 @@ meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbe.T.Examples.Sundance.Src.CdclT
 meta import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
-meta import LeanQbe.T.Examples.Sundance.Src.NopCombine
 
 /-!
 # Unified Self-Certifying Sundance SMT-LIB2 / `CPC1` Driver (`Sundance/Src/Driver.lean`)
@@ -87,7 +85,7 @@ open LeanQbe.T.Examples.Sundance.Src LeanQbe.T.Examples.Sundance.Src.BvLower
 open LeanQbe.T.Examples.Sundance.Src.BvPolyEmit LeanQbe.T.Examples.Sundance.Src.KissatBridge
 open LeanQbe.T.Examples.Sundance.Src.LiraTableau LeanQbe.T.Examples.Sundance.Src.LraSimplex
 open LeanQbe.T.Examples.Sundance.Src.LiraBb LeanQbe.T.Examples.Sundance.Src.FarkasEmit
-open LeanQbe.T.Examples.Sundance.Src.LiraSmt2 LeanQbe.T.Examples.Sundance.Src.NopCombine
+open LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 
 @[expose] public section
 
@@ -103,15 +101,17 @@ sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
 `cpc_check_sundance_core_bytes`), `Std.BigNum` (`biCore` + `brCore` `30`),
 `Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
 `bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge` (including `CdclCore`),
-`CdclT` (`cdclTNoCoreFns`) + `DriverModelEval` (`sundanceModelEvalFns`) + `BvTheoryElim`,
-`LiraSmt2` + `NopCombine`, and `drv_router_gate_fns`. -/
+`LIRA` (`LiraTableau` + `LraSimplex` + `LiraBb` + `FarkasEmit`), unified `CdclT` (`cdclTNoCoreFns`),
+`DriverModelEval` (`sundanceModelEvalFns`), `BvTheoryElim`, `LiraSmt2`, and
+`drv_router_gate_fns`. -/
 def sundanceSolverFns : List Fn :=
   Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biCore_fns ++
   BigRat.brCore_fns ++ Header.sd_header_fns ++ Arena.sd_arena_fns ++ Parser.sd_parser_fns ++
   Cnf.sd_cnf_fns ++ kissatFns ++ [bvSolveBytesFn] ++ bvLowerFns ++ bvPolyEmitFns ++
-  kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTNoCoreFns ++ sundanceModelEvalFns ++
-  bvTheoryElimFns ++ liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++
-  liraSmt2Fns ++ nopCombineFns ++ drv_router_gate_fns
+  kissatBridgeFns ++ kissat_prop_driver_fns ++
+  liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++
+  cdclTNoCoreFns ++ sundanceModelEvalFns ++ bvTheoryElimFns ++
+  liraSmt2Fns ++ drv_router_gate_fns
 
 /-- Closed, acyclic, `0`-extern, `0`-exit unified self-certifying Sundance SMT-LIB2 / `CPC1`
 solver + verified proof checker module. -/
@@ -203,7 +203,7 @@ private theorem crpIntCoreFns_wf_local : ∀ f ∈ crpIntCore_fns, f.Wf :=
 private theorem bigNumMod_wf_local : ∀ f ∈ BigRat.bigNumMod.fns, f.Wf := fun f hf =>
   sundanceLiraCoreMod_wf f
     (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ (List.mem_append_right _ hf)))))
+      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf))))))
 
 private theorem sharedSubCheckerFns_wf_local : ∀ f ∈ sharedSubCheckerFns, f.Wf :=
   let h : ∀ f ∈ liaBnPrims, f.Wf :=
@@ -250,11 +250,10 @@ theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
   let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local
   let h := append_wf h bvLowerModule_wf; let h := append_wf h bvPolyEmitModule_wf
   let h := append_wf h kissatBridgeModule_wf; let h := append_wf h kissat_prop_driver_fns_wf
-  let h := append_wf h cdclTNoCore_fns_wf; let h := append_wf h sundanceModelEvalFns_wf
-  let h := append_wf h bvTheoryElimFns_wf
   let h := append_wf h liraTableauFns_wf; let h := append_wf h lraSimplexFns_wf
   let h := append_wf h liraBbFns_wf; let h := append_wf h farkasEmitFns_wf
-  let h := append_wf h liraSmt2Fns_wf; let h := append_wf h nopCombineFns_wf
+  let h := append_wf h cdclTNoCore_fns_wf; let h := append_wf h sundanceModelEvalFns_wf
+  let h := append_wf h bvTheoryElimFns_wf; let h := append_wf h liraSmt2Fns_wf
   append_wf h drv_router_gate_fns_wf
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl

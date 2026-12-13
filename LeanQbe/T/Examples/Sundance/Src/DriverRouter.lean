@@ -46,12 +46,11 @@ u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_and_fuel,
                                   u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
 u64 sundance_cdclt_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_it,
                                   u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
-                             u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
-u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
-                                u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 cpc_check_sundance_core_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
-                                  u64 work_ptr, u64 work_len);
+u64 sundance_lira_solve_cpcp(const u8 *in_ptr, u64 in_len_and_query,
+                             u8 *out_ptr, u64 out_cap, u8 *heap_ptr, u64 heap_cap);
+u64 cpc_check_sundance_core_bytes(const u8 *prob_ptr, u64 prob_len,
+                                  const u8 *cert_ptr, u64 cert_len,
+                                  u8 *work_ptr, u64 work_len);
 }
 
 #endif
@@ -205,14 +204,16 @@ static bool drv_prob_matches_orig(const u8 *orig, u64 orig_len, const u8 *ext, u
   return true;
 }
 
+struct DrvGateCtx { u8 *wptr; u64 wcap; const u8 *orig_prob; u64 orig_plen; };
+
 static u64 drv_gate_scpr_core(const u8 *scpr, u64 scpr_len, u64 meta_packed,
-                              u8 *out_ptr, u64 out_cap, u64 *work_pair2) {
+                              u8 *out_ptr, u64 out_cap, const DrvGateCtx *gctx) {
   u32 eng = static_cast<u32>(meta_packed & 0xFFULL);
   u32 tmask = static_cast<u32>((meta_packed >> 8) & 0xFFFFFFULL);
   u32 lid = static_cast<u32>(meta_packed >> 32);
-  u8 *wptr = reinterpret_cast<u8 *>(work_pair2[0]); u64 wcap = work_pair2[1];
-  const u8 *orig_prob = reinterpret_cast<const u8 *>(work_pair2[2]);
-  u64 orig_plen = work_pair2[3];
+  u8 *wptr = gctx->wptr; u64 wcap = gctx->wcap;
+  const u8 *orig_prob = gctx->orig_prob;
+  u64 orig_plen = gctx->orig_plen;
   drv_reset_sund_hdr(out_ptr, eng, 0u, tmask, lid);
   if (orig_prob != nullptr && orig_plen > 0ULL) {
     drv_copy_prob_to_sund(out_ptr, out_cap, orig_prob, orig_plen);
@@ -238,9 +239,7 @@ static u64 drv_gate_scpr_core(const u8 *scpr, u64 scpr_len, u64 meta_packed,
   drv_copy_prob_to_sund(out_ptr, out_cap, prob, p_len);
   u64 out_pay_off = align8_u64(64ULL + p_len);
   if (verdict == SUND_UNSAT) {
-    u64 chk = cpc_check_sundance_core_bytes(reinterpret_cast<u64>(prob), p_len,
-                                            reinterpret_cast<u64>(pay), pay_len,
-                                            reinterpret_cast<u64>(wptr), wcap);
+    u64 chk = cpc_check_sundance_core_bytes(prob, p_len, pay, pay_len, wptr, wcap);
     if (chk != 1ULL) { drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_FAILCLOSE); return 0ULL; }
     if (out_pay_off + pay_len > out_cap || out_pay_off + pay_len > 0xFFFFFFFFULL) { return 0ULL; }
     for (u64 z = 64ULL + p_len; z < out_pay_off; z = z + 1ULL) { out_ptr[z] = 0u; }
@@ -273,9 +272,10 @@ extern \"C\" u64 sundance_certify_scpr_bytes(const u8 *scpr_ptr, u64 scpr_len,
     return 0ULL;
   }
   u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
-  u64 *wp2 = reinterpret_cast<u64 *>(waddr);
-  wp2[0] = waddr + 32ULL; wp2[1] = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
-  wp2[2] = 0ULL; wp2[3] = 0ULL;
+  DrvGateCtx *wp2 = reinterpret_cast<DrvGateCtx *>(waddr);
+  wp2->wptr = reinterpret_cast<u8 *>(waddr + 32ULL);
+  wp2->wcap = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
+  wp2->orig_prob = nullptr; wp2->orig_plen = 0ULL;
   return drv_gate_scpr_core(scpr_ptr, scpr_len, 0ULL, out_ptr, out_cap, wp2);
 }
 
@@ -296,9 +296,10 @@ extern \"C\" u64 sundance_certify_scpr_for_prob(const u8 *in_ptr, u64 in_len,
     return 0ULL;
   }
   u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
-  u64 *wp2 = reinterpret_cast<u64 *>(waddr);
-  wp2[0] = waddr + 32ULL; wp2[1] = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
-  wp2[2] = reinterpret_cast<u64>(in_ptr + 16ULL); wp2[3] = orig_plen;
+  DrvGateCtx *wp2 = reinterpret_cast<DrvGateCtx *>(waddr);
+  wp2->wptr = reinterpret_cast<u8 *>(waddr + 32ULL);
+  wp2->wcap = work_cap - (waddr - reinterpret_cast<u64>(work_ptr)) - 32ULL;
+  wp2->orig_prob = in_ptr + 16ULL; wp2->orig_plen = orig_plen;
   return drv_gate_scpr_core(in_ptr + scpr_off, scpr_len, 0ULL, out_ptr, out_cap, wp2);
 }
 
@@ -318,7 +319,8 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
   u64 waddr = (reinterpret_cast<u64>(work_ptr) + 7ULL) & ~7ULL;
   u64 pad = waddr - reinterpret_cast<u64>(work_ptr);
   if (work_cap <= pad + 524288ULL) { return 0ULL; }
-  u8 *wbase = reinterpret_cast<u8 *>(waddr); u64 *wp2 = reinterpret_cast<u64 *>(wbase);
+  u8 *wbase = reinterpret_cast<u8 *>(waddr);
+  DrvGateCtx *wp2 = reinterpret_cast<DrvGateCtx *>(wbase);
   u8 *pool_base = wbase + 32ULL; u64 avail = work_cap - pad - 32ULL;
   u64 fe_cap = align8_u64(avail >> 3); u64 want_scpr = align8_u64(out_cap + 64ULL);
   u64 qtr_avail = align8_u64(avail >> 2);
@@ -368,35 +370,23 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     eng = ENG_CDCLT;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
-    if ((tmask & THEORY_LIA) != 0u &&
-        (rc == 0ULL || (rc == 10ULL && drv_rd32(scpr_buf, 0ULL) == SCPR_MAGIC_U32 &&
-          32ULL + static_cast<u64>(drv_rd32(scpr_buf, 12ULL)) <= scpr_cap &&
-          static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
-            static_cast<u64>(drv_rd32(scpr_buf, 20ULL)) <= scpr_cap &&
-          sundance_validate_model_bytes(scpr_buf + 32ULL, drv_rd32(scpr_buf, 12ULL),
-            scpr_buf + drv_rd32(scpr_buf, 16ULL), drv_rd32(scpr_buf, 20ULL),
-            eng_work, eng_wcap) != 1ULL))) {
-      eng = ENG_NOP;
-      rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
-    }
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     eng = ENG_LIRA;
-    rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(fe_buf + fe_poff), fe_plen,
-                                  reinterpret_cast<u64>(scpr_buf), scpr_cap,
-                                  reinterpret_cast<u64>(eng_work), eng_wcap);
+    rc = sundance_lira_solve_cpcp(fe_buf + fe_poff, fe_plen, scpr_buf, scpr_cap,
+                                  eng_work, eng_wcap);
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
                         THEORY_QUANT | THEORY_DT)) == 0u) {
     eng = ENG_NOP;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
-    rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
+    rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
   } else { drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE); return 0ULL; }
   drv_wr32(out_ptr, 12ULL, eng);
   if (rc != 10ULL && rc != 20ULL) { return 0ULL; }
   u64 scpr_tot = static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
                  static_cast<u64>(drv_rd32(scpr_buf, 20ULL));
   if (scpr_tot > scpr_cap) { return 0ULL; }
-  wp2[0] = reinterpret_cast<u64>(eng_work); wp2[1] = eng_wcap;
-  wp2[2] = reinterpret_cast<u64>(fe_buf + fe_poff); wp2[3] = fe_plen;
+  wp2->wptr = eng_work; wp2->wcap = eng_wcap;
+  wp2->orig_prob = fe_buf + fe_poff; wp2->orig_plen = fe_plen;
   u64 meta = static_cast<u64>(eng) | (static_cast<u64>(tmask & 0xFFFFFFu) << 8) |
              (static_cast<u64>(lid) << 32);
   return drv_gate_scpr_core(scpr_buf, scpr_tot, meta, out_ptr, out_cap, wp2);
