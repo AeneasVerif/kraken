@@ -459,6 +459,7 @@ public import LeanQbe.T.MainLinkReuseCover
 public import LeanQbe.T.MainLinkReuseElab
 public import LeanQbe.T.MainLinkReuseLegalCalls
 public import LeanQbe.T.MainLinkScc
+public import LeanQbe.T.MainLinkSccAuto
 public import LeanQbe.T.MainLinkSplice
 public import LeanQbe.T.MainSplice
 public import LeanQbe.T.MemLoad

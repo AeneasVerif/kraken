@@ -52,9 +52,6 @@ public structure PendingVTable : Type where
   targets : List String
   deriving Inhabited
 
-private def paramTypesEqVT (a b : List ParamDecl) : Bool :=
-  a.length == b.length && (a.zip b).all fun (pa, pb) => pa.ty == pb.ty
-
 /-- Count how many GPR argument registers `qt` occupies after `StdTypes` + `ConstRef` lowering. -/
 private def countParamGprSlots (sym : SymbolTable) (qt : QualType) : Except String Nat := do
   if isStdSroaQualTy qt then
@@ -89,7 +86,8 @@ def findFinalOverrider (sym : SymbolTable) (subCanon : String) (sl : VirtualSlot
     if let some ancCi := sym.classes.get? anc then
       let cands := ancCi.methods.getD sl.methodName []
       if let some mi := cands.find? (fun m =>
-          !m.isStatic && m.isConst == sl.isConst && paramTypesEqVT m.params sl.params) then
+          !m.isStatic && m.isConst == sl.isConst &&
+            paramTypesEqCore true m.params sl.params sym) then
         if mi.isPureVirtual || !mi.hasBody then
           throw (s!"concrete class '{subCanon}' has unimplemented pure virtual method " ++
             s!"'{anc}::{sl.methodName}'")
