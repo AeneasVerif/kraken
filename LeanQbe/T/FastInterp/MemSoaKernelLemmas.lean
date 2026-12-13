@@ -84,8 +84,6 @@ private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b 
     (if p then a else b) = a := by split <;> first | rfl | exact absurd hp ‹_›
 private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
     (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
-private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
-    P := by cases h
 /-! ## 1. Pure Descriptor Equality & Side-Table Validator Soundness (`0` `@[extern]`) -/
 /-- `BEq` lawfulness for `SoaStreamDesc`. -/
 public theorem soaStreamDesc_eq_of_beq {a b : SoaStreamDesc} (h : (a == b) = true) : a = b := by

@@ -24,10 +24,7 @@ set_option genSizeOf false
 set_option genSizeOfSpec false
 set_option genInjectivity false
 
-private theorem ss_and_all1 (x : UInt64) : x &&& 0xffffffffffffffff = x :=
-  UInt64.toNat.inj (by
-    rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 64 - 1) = x.toNat
-    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt x.toNat_lt])
+private abbrev ss_and_all1 := @u64_and_allOnes_eq
 
 private theorem ss_add_mask_eq_sub1 (x m : UInt64)
     (hm : m = 0xffffffff ∨ m = 0xffffffffffffffff) :
@@ -72,9 +69,7 @@ private theorem sortCommArg?_spec {a b key out : Slot}
     · cases h
 
 private theorem step_shlI {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {d s : Slot} {sh : UInt8} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.shlI d s sh 0xffffffffffffffff))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -82,88 +77,40 @@ private theorem step_shlI {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
     LocalSteps P pc hi mem (pc + 1)
       (Frame.set hi d (getSlotD hi s <<< sh.toUInt64) hd hhi) mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hs hhi, ss_and_all1]
+      (pc + 1).toNat = fn.entry.toNat + (k + 1) :=
+  kp_step_seq hwf hcode hk hpc hk1 hmem hhi rfl ⟨hd, hs⟩
+    (by dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq hs hhi, u64_and_allOnes_eq])
 
-private theorem step_lshrI {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
-    {k : Nat} {d s : Slot} {sh : UInt8} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.lshrI d s sh))
-    (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
-    (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (getSlotD hi s >>> sh.toUInt64) hd hhi) mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hs hhi]
-
-private theorem step_addM {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
-    {k : Nat} {d a b : Slot} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.addM d a b 0xffffffffffffffff))
-    (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
-    (hd : Frame.SlotOk hi d) (ha : Frame.SlotOk hi a) (hb : Frame.SlotOk hi b) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (getSlotD hi a + getSlotD hi b) hd hhi) mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, ha, hb⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq ha hhi, getSlotD_eq hb hhi, ss_and_all1]
+private abbrev step_lshrI := @kp_step_lshrI
+private abbrev step_addM := @kp_step_addM64
+private abbrev step_mov := @kp_step_mov
+private abbrev step_ld4x0 := @kp_step_ld4x0
 
 private theorem step_subI1 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {d s : Slot} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.subI d s 1 0xffffffffffffffff) ∨
       slice[k]? = some (.addI d s 0xffffffffffffffff 0xffffffffffffffff))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (getSlotD hi s - 1) hd hhi) mem ∧
+    LocalSteps P pc hi mem (pc + 1) (Frame.set hi d (getSlotD hi s - 1) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
   rcases hk with hsub | hadd
-  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hsub
-    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-      rw [pc_add1_toNat hwf hk1Lt]; omega
-    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-    dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq hs hhi, ss_and_all1]
-  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hadd
-    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-      rw [pc_add1_toNat hwf hk1Lt]; omega
-    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-    dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ (Or.inr rfl), ss_and_all1]
+  · exact kp_step_seq hwf hcode hsub hpc hk1 hmem hhi rfl ⟨hd, hs⟩
+      (by dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq hs hhi, u64_and_allOnes_eq])
+  · exact kp_step_seq hwf hcode hadd hpc hk1 hmem hhi rfl ⟨hd, hs⟩
+      (by dsimp only [vmStep0, VM.stepSafeAux]
+          rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ (Or.inr rfl), u64_and_allOnes_eq])
+
+private theorem ss_and_u32_of_lt {x : UInt64} (hx : x.toNat < 2 ^ 32) :
+    x &&& 0xffffffff = x :=
+  UInt64.toNat.inj (by
+    rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 32 - 1) = x.toNat
+    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx])
 
 private theorem step_st8 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {v a : Slot} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.st8 v a))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -173,22 +120,15 @@ private theorem step_st8 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     LocalSteps P pc hi mem (pc + 1) hi
       (st8 mem (getSlotD hi a).toUSize (getSlotD hi v) hfit hmem) ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  have hfit' : (Frame.get hi a ha hhi).toUSize.toNat + 7 < mem.size := by
-    rwa [← getSlotD_eq ha hhi]
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hv, ha, fun _ _ => hfit'⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hv hhi]
-  congr 1
-  exact st8_off_congr (by rw [getSlotD_eq ha hhi]) hfit' hfit
+  have hfit' : (Frame.get hi a ha hhi).toUSize.toNat + 7 < mem.size := by rwa [← getSlotD_eq ha hhi]
+  exact kp_step_seq hwf hcode hk hpc hk1 hmem hhi rfl ⟨hv, ha, fun _ _ => hfit'⟩
+    (by dsimp only [vmStep0, VM.stepSafeAux]
+        simp only [dite_eq_ite, ite_self, ← getSlotD_eq hv hhi]
+        exact congrArg (fun m => VM.LoopOut.next (pc + 1) hi m ⟨[], [], 0, 0⟩)
+          (st8_off_congr (by rw [getSlotD_eq ha hhi]) hfit' hfit))
 
 private theorem step_ld8 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {d a : Slot} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.ld8 d a 0xffffffffffffffff))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -198,20 +138,13 @@ private theorem step_ld8 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     LocalSteps P pc hi mem (pc + 1)
       (Frame.set hi d (ld8 mem (getSlotD hi a).toUSize hfit hmem) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  have hfit' : (Frame.get hi a ha hhi).toUSize.toNat + 7 < mem.size := by
-    rwa [← getSlotD_eq ha hhi]
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, ha, fun _ _ => hfit'⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [ld8_off_congr (by rw [getSlotD_eq ha hhi]) hfit' hfit, ss_and_all1]
+  have hfit' : (Frame.get hi a ha hhi).toUSize.toNat + 7 < mem.size := by rwa [← getSlotD_eq ha hhi]
+  exact kp_step_seq hwf hcode hk hpc hk1 hmem hhi rfl ⟨hd, ha, fun _ _ => hfit'⟩
+    (by dsimp only [vmStep0, VM.stepSafeAux]
+        rw [ld8_off_congr (by rw [getSlotD_eq ha hhi]) hfit' hfit, u64_and_allOnes_eq])
 
 private theorem step_jeqI0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {s : Slot} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.jeqI s 0 tgt))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -219,22 +152,11 @@ private theorem step_jeqI0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     let nextPc := if getSlotD hi s == 0 then tgt.toUSize else pc + 1
     LocalSteps P pc hi mem nextPc hi mem ∧
       nextPc.toNat = if getSlotD hi s == 0 then tgt.toNat else fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  dsimp only
-  refine ⟨.one hpcLt hmem hhi hget rfl hs ?_, ?_⟩
-  · dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq hs hhi]
-  · split
-    · exact UInt32.toNat_toUSize tgt
-    · exact hpc1
+  obtain ⟨hst, hpc1⟩ := kp_step_jeqI hwf hcode hk hpc hk1 hmem hhi hs
+  exact ⟨hst, by split <;> first | exact UInt32.toNat_toUSize tgt | exact hpc1⟩
 
 private theorem step_jult {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {a b : Slot} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.jult a b tgt))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -244,94 +166,35 @@ private theorem step_jult {P : Prog} {fn : FnInfo} {slice : Array Instr}
     LocalSteps P pc hi mem nextPc hi mem ∧
       nextPc.toNat =
         if getSlotD hi a < getSlotD hi b then tgt.toNat else fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  dsimp only
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨ha, hb⟩ ?_, ?_⟩
-  · dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq ha hhi, getSlotD_eq hb hhi]
-  · split
-    · exact UInt32.toNat_toUSize tgt
-    · exact hpc1
+  obtain ⟨hst, hpc1⟩ := kp_step_jult hwf hcode hk hpc hk1 hmem hhi ha hb
+  exact ⟨hst, by split <;> first | exact UInt32.toNat_toUSize tgt | exact hpc1⟩
 
 private theorem step_jmp {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hcode : SliceCode P fn slice)
     {k : Nat} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.jmp tgt))
-    (hpc : pc.toNat = fn.entry.toNat + k)
+    (hk : slice[k]? = some (.jmp tgt)) (hpc : pc.toNat = fn.entry.toNat + k)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) :
-    LocalSteps P pc hi mem tgt.toUSize hi mem ∧ tgt.toUSize.toNat = tgt.toNat := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  exact ⟨.one hpcLt hmem hhi hget rfl trivial rfl, UInt32.toNat_toUSize tgt⟩
-
-private theorem ss_and_u32_of_lt {x : UInt64} (hx : x.toNat < 2 ^ 32) :
-    x &&& 0xffffffff = x :=
-  UInt64.toNat.inj (by
-    rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 32 - 1) = x.toNat
-    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx])
-
-private theorem ld4_and_all32 (mem : ByteArray) (off : USize)
-    (hfit : off.toNat + 3 < mem.size) (hmem : mem.size < USize.size) :
-    ld4 mem off hfit hmem &&& 0xffffffff = ld4 mem off hfit hmem := by
-  dsimp only [ld4]
-  exact ss_and_u32_of_lt (mem.ugetUInt32LE off (by omega)).toBitVec.isLt
-
-private theorem step_mov {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
-    {k : Nat} {d s : Slot} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.mov d s))
-    (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
-    (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (getSlotD hi s) hd hhi) mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hs hhi]
+    LocalSteps P pc hi mem tgt.toUSize hi mem ∧ tgt.toUSize.toNat = tgt.toNat :=
+  ⟨kp_step_jmp hcode hk hpc hmem hhi, UInt32.toNat_toUSize tgt⟩
 
 private theorem step_subI1_mask {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {d s : Slot} {m : UInt64} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.subI d s 1 m) ∨
       (slice[k]? = some (.addI d s m m) ∧ (m = 0xffffffff ∨ m = 0xffffffffffffffff)))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d ((getSlotD hi s - 1) &&& m) hd hhi) mem ∧
+    LocalSteps P pc hi mem (pc + 1) (Frame.set hi d ((getSlotD hi s - 1) &&& m) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
   rcases hk with hsub | ⟨hadd, hm⟩
-  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hsub
-    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-      rw [pc_add1_toNat hwf hk1Lt]; omega
-    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-    dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq hs hhi]
-  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hadd
-    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-      rw [pc_add1_toNat hwf hk1Lt]; omega
-    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-    dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ hm]
+  · exact kp_step_seq hwf hcode hsub hpc hk1 hmem hhi rfl ⟨hd, hs⟩
+      (by dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq hs hhi])
+  · exact kp_step_seq hwf hcode hadd hpc hk1 hmem hhi rfl ⟨hd, hs⟩
+      (by dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ hm])
 
 private theorem step_juge {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {a b : Slot} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.juge a b tgt))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -341,22 +204,13 @@ private theorem step_juge {P : Prog} {fn : FnInfo} {slice : Array Instr}
     LocalSteps P pc hi mem nextPc hi mem ∧
       nextPc.toNat =
         if getSlotD hi b ≤ getSlotD hi a then tgt.toNat else fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  dsimp only
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨ha, hb⟩ ?_, ?_⟩
-  · dsimp only [vmStep0, VM.stepSafeAux]
-    rw [getSlotD_eq ha hhi, getSlotD_eq hb hhi]
-  · split
-    · exact UInt32.toNat_toUSize tgt
-    · exact hpc1
+  obtain ⟨hst, hpc1⟩ := kp_step_br (pc' := if getSlotD hi b ≤ getSlotD hi a then tgt.toUSize
+      else pc + 1) hwf hcode hk hpc hk1 hmem hhi rfl ⟨ha, hb⟩
+    (by dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi])
+  exact ⟨hst, by split <;> first | exact UInt32.toNat_toUSize tgt | exact hpc1⟩
 
 private theorem step_ld8x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.ld8x d b i 0 0xffffffffffffffff))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -365,56 +219,18 @@ private theorem step_ld8x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hfit : (getSlotD hi b + (getSlotD hi i <<< 3)).toUSize.toNat + 7 < mem.size) :
     LocalSteps P pc hi mem (pc + 1)
       (Frame.set hi d (ld8 mem (getSlotD hi b + (getSlotD hi i <<< 3)).toUSize hfit hmem) hd hhi)
-      mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
+      mem ∧ (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
   have hAddr : Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 3) + (0 : UInt64) =
       getSlotD hi b + (getSlotD hi i <<< 3) := by
     rw [UInt64.add_zero, ← getSlotD_eq hb hhi, ← getSlotD_eq hiS hhi]
-  have hfit' :
-      (Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 3) + (0 : UInt64)).toUSize.toNat + 7 <
-        mem.size := by
-    rwa [hAddr]
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hb, hiS, fun _ _ _ => hfit'⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [ld8_off_congr (congrArg UInt64.toUSize hAddr) hfit' hfit, ss_and_all1]
-
-private theorem step_ld4x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
-    {k : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.ld4x d b i 0 0xffffffff))
-    (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
-    (hd : Frame.SlotOk hi d) (hb : Frame.SlotOk hi b) (hiS : Frame.SlotOk hi i)
-    (hfit : (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize.toNat + 3 < mem.size) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (ld4 mem (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize hfit hmem) hd hhi)
-      mem ∧
-      (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  have hAddr : Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 2) + (0 : UInt64) =
-      getSlotD hi b + (getSlotD hi i <<< 2) := by
-    rw [UInt64.add_zero, ← getSlotD_eq hb hhi, ← getSlotD_eq hiS hhi]
-  have hfit' :
-      (Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 2) + (0 : UInt64)).toUSize.toNat + 3 <
-        mem.size := by
-    rwa [hAddr]
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hb, hiS, fun _ _ _ => hfit'⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [ld4_off_congr (congrArg UInt64.toUSize hAddr) hfit' hfit, ld4_and_all32]
+  exact kp_step_seq hwf hcode hk hpc hk1 hmem hhi rfl
+    ⟨hd, hb, hiS, fun _ _ _ => by rwa [hAddr]⟩
+    (by dsimp only [vmStep0, VM.stepSafeAux]
+        rw [ld8_off_congr (congrArg UInt64.toUSize hAddr) (by rwa [hAddr]) hfit,
+          u64_and_allOnes_eq])
 
 private theorem step_st4x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hwf : Prog.wf P = true) (hcode : SliceCode P fn slice)
     {k : Nat} {v b i : Slot} {pc : USize} {hi mem : ByteArray}
     (hk : slice[k]? = some (.st4x v b i 0))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
@@ -424,22 +240,10 @@ private theorem step_st4x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     LocalSteps P pc hi mem (pc + 1) hi
       (st4 mem (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize (getSlotD hi v) hfit hmem) ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  have hAddr : Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 2) + (0 : UInt64) =
-      getSlotD hi b + (getSlotD hi i <<< 2) := by
-    rw [UInt64.add_zero, ← getSlotD_eq hb hhi, ← getSlotD_eq hiS hhi]
-  have hfit' :
-      (Frame.get hi b hb hhi + (Frame.get hi i hiS hhi <<< 2) + (0 : UInt64)).toUSize.toNat + 3 <
-        mem.size := by
-    rwa [hAddr]
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hv, hb, hiS, fun _ _ _ => hfit'⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hv hhi]
-  congr 1
-  exact st4_off_congr (congrArg UInt64.toUSize hAddr) hfit' hfit
+  have hfit0 : (getSlotD hi b + (getSlotD hi i <<< 2) + 0).toUSize.toNat + 3 < mem.size := by
+    rwa [UInt64.add_zero]
+  obtain ⟨h1, h2⟩ := kp_step_st4x hwf hcode hk hpc hk1 hmem hhi hv hb hiS hfit0
+  exact ⟨by rwa [st4_off_congr (by rw [UInt64.add_zero]) hfit0 hfit] at h1, h2⟩
 
 /-- Extracted single-iteration contract for a validated insertion-sort `SortShiftDesc`. -/
 private def SortShiftContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
