@@ -1,0 +1,238 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.IL
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.Examples.BoringSsl.Types
+public import LeanQbe.T.Examples.BoringSsl.LibCrypto
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# Upstream BoringSSL `SSLAEADContext` & TLS 1.3 Record Layer (`BoringSsl.Record`)
+
+Matches upstream `ssl/ssl_aead_ctx.cc` and `ssl/tls_record.cc`:
+- Initializes `SSL_AEAD_CTX` (`608` B) from `.data.rel.ro` `EVP_AEAD *` (`aes128-gcm`, `aes256-gcm`,
+  `chacha20-poly1305`) invoking `EVP_AEAD::init`, `::sealv`, `::openv`, `::cleanup` via real 8-byte
+  `Expr.callInd` function pointers (`0` `call_table`s).
+- Enforces BoringSSL `tls13_record_seal` & `tls_open_record` invariants:
+  - `seq < 2^64 - 1` (`BSSL_AD_INTERNAL_ERROR = 80`)
+  - pre-unpad `TLSInnerPlaintext ≤ 16385` (`BSSL_AD_RECORD_OVERFLOW = 22`)
+  - wire ciphertext `≤ 16640` (`BSSL_AD_RECORD_OVERFLOW = 22`)
+  - outer record type `0x17` (`UNEXPECTED_MESSAGE = 10`) & version `0x0303`
+    (`PROTOCOL_VERSION = 70`)
+  - AEAD tag failure (`BAD_RECORD_MAC = 20`)
+  - constant-time reverse unpadding scan rejecting all-zero inner plaintext with
+    **`DECRYPT_ERROR = 51`**
+  - rejecting inner CCS `0x14` or empty `0x15`/`0x16` with `UNEXPECTED_MESSAGE = 10`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.BoringSsl.Record
+
+open LeanQbe.T
+open LeanQbe.T.Examples.BoringSsl.LibCrypto
+
+public section
+
+run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_rec) "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+void bssl_memzero_u8(u8 *dst, size_t n);
+void bssl_store_u16_be(u8 *p, u16 v);
+void bssl_store_u64_be(u8 *p, u64 v);
+const EVP_AEAD *bssl_evp_aead_aes128_gcm();
+const EVP_AEAD *bssl_evp_aead_aes256_gcm();
+const EVP_AEAD *bssl_evp_aead_chacha20_poly1305();
+}
+
+static void rec_zero_aead_ctx(SSL_AEAD_CTX *actx) {
+  actx->cipher_id = 0u;
+  actx->version = 0u;
+  actx->secret_len = 0u;
+  actx->fixed_nonce_len = 0u;
+  actx->variable_nonce_len = 0u;
+  actx->xor_fixed_nonce = 0u;
+  actx->seq = 0ULL;
+  actx->ctx.aead = nullptr;
+  bssl_memzero_u8(reinterpret_cast<u8 *>(&actx->ctx.state[0]), 560ULL);
+  actx->ctx.tag_len = 0u;
+  bssl_memzero_u8(&actx->fixed_nonce[0], 12ULL);
+  actx->_pad0 = 0u;
+}
+
+extern \"C\" i32 bssl_aead_ctx_init(SSL_AEAD_CTX *actx, u16 cipher_id,
+                                    const u8 *key, size_t key_len,
+                                    const u8 *iv, size_t iv_len) {
+  rec_zero_aead_ctx(actx);
+  const EVP_AEAD *aead = bssl_evp_aead_aes128_gcm();
+  if (cipher_id == 0x1302u) aead = bssl_evp_aead_aes256_gcm();
+  else if (cipher_id == 0x1303u) aead = bssl_evp_aead_chacha20_poly1305();
+  if (iv_len != 12ULL) return 0;
+  actx->cipher_id = cipher_id;
+  actx->version = 0x0304u;
+  actx->secret_len = static_cast<u8>(key_len);
+  actx->fixed_nonce_len = 12u;
+  actx->variable_nonce_len = 8u;
+  actx->xor_fixed_nonce = 1u;
+  actx->seq = 0ULL;
+  actx->ctx.aead = aead;
+  actx->ctx.tag_len = 16u;
+  if (!aead->init(reinterpret_cast<u8 *>(&actx->ctx.state[0]), key, key_len, 16ULL)) {
+    return 0;
+  }
+  bssl_memcpy_u8(&actx->fixed_nonce[0], iv, 12ULL);
+  return 1;
+}
+
+extern \"C\" void bssl_aead_ctx_cleanup(SSL_AEAD_CTX *actx) {
+  if (actx->ctx.aead != nullptr && actx->ctx.aead->cleanup != nullptr) {
+    actx->ctx.aead->cleanup(reinterpret_cast<u8 *>(&actx->ctx.state[0]));
+  }
+  rec_zero_aead_ctx(actx);
+}
+
+static void rec_build_nonce(u8 *nonce12, const u8 *fixed12, u64 seq) {
+  bssl_memcpy_u8(nonce12, fixed12, 12ULL);
+  u8 seq_be[8];
+  bssl_store_u64_be(&seq_be[0], seq);
+  for (size_t i = 0; i < 8ULL; i++) {
+    nonce12[4ULL + i] = nonce12[4ULL + i] ^ seq_be[i];
+  }
+}
+
+extern \"C\" i64 bssl_tls_seal_record(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
+                                      const u8 *pt, size_t pt_len,
+                                      u8 *out_rec, size_t *out_len) {
+  u8 ctype = static_cast<u8>(ctype_and_pad & 0xffULL);
+  size_t pad_zeros = static_cast<size_t>(ctype_and_pad >> 8);
+  if (actx->seq == 0xffffffffffffffffULL || ctype == 0u || actx->ctx.aead == nullptr) {
+    return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  }
+  size_t inner_len = pt_len + 1ULL + pad_zeros;
+  if (inner_len > BSSL_MAX_INNER_PLAINTEXT) {
+    return -static_cast<i64>(BSSL_AD_RECORD_OVERFLOW);
+  }
+  size_t cipher_len = inner_len + 16ULL;
+  u8 hdr[5];
+  hdr[0] = 0x17u;
+  hdr[1] = 0x03u;
+  hdr[2] = 0x03u;
+  bssl_store_u16_be(&hdr[3], static_cast<u16>(cipher_len));
+  bssl_memcpy_u8(out_rec, &hdr[0], 5ULL);
+
+  u8 inner_buf[16385];
+  if (pt_len > 0ULL) bssl_memcpy_u8(&inner_buf[0], pt, pt_len);
+  inner_buf[pt_len] = ctype;
+  if (pad_zeros > 0ULL) bssl_memzero_u8(&inner_buf[pt_len + 1ULL], pad_zeros);
+
+  u8 nonce[12];
+  rec_build_nonce(&nonce[0], &actx->fixed_nonce[0], actx->seq);
+  CRYPTO_IOVEC iov;
+  iov.in = &inner_buf[0];
+  iov.out = out_rec + 5;
+  iov.len = inner_len;
+  CRYPTO_IVEC ad;
+  ad.in = &hdr[0];
+  ad.len = 5ULL;
+  i32 ok = actx->ctx.aead->sealv(
+    reinterpret_cast<const u8 *>(&actx->ctx.state[0]), &iov, 1ULL, &nonce[0], &ad, 1ULL);
+  bssl_memzero_u8(&inner_buf[0], inner_len);
+  bssl_memzero_u8(&nonce[0], 12ULL);
+  if (ok == 0) return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  actx->seq = actx->seq + 1ULL;
+  *out_len = 5ULL + cipher_len;
+  return 1;
+}
+
+extern \"C\" i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t rec_len,
+                                      u8 *out_pt, size_t *out_len, u8 *out_type) {
+  if (rec_len < 5ULL) return -static_cast<i64>(BSSL_AD_DECODE_ERROR);
+  if (rec[0] != 0x17u) return -static_cast<i64>(BSSL_AD_UNEXPECTED_MESSAGE);
+  if (rec[1] != 0x03u || rec[2] != 0x03u) return -static_cast<i64>(BSSL_AD_PROTOCOL_VERSION);
+  size_t wire_len = (static_cast<size_t>(rec[3]) << 8) | static_cast<size_t>(rec[4]);
+  if (rec_len != 5ULL + wire_len || wire_len < 16ULL) {
+    return -static_cast<i64>(BSSL_AD_DECODE_ERROR);
+  }
+  if (rec_len > BSSL_MAX_CIPHERTEXT_RECORD) return -static_cast<i64>(BSSL_AD_RECORD_OVERFLOW);
+  if (actx->seq == 0xffffffffffffffffULL || actx->ctx.aead == nullptr) {
+    return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  }
+  size_t inner_len = wire_len - 16ULL;
+  if (inner_len > BSSL_MAX_INNER_PLAINTEXT) return -static_cast<i64>(BSSL_AD_RECORD_OVERFLOW);
+
+  u8 inner_buf[16385];
+  u8 nonce[12];
+  rec_build_nonce(&nonce[0], &actx->fixed_nonce[0], actx->seq);
+  CRYPTO_IOVEC iov;
+  iov.in = rec + 5;
+  iov.out = &inner_buf[0];
+  iov.len = wire_len;
+  CRYPTO_IVEC ad;
+  ad.in = rec;
+  ad.len = 5ULL;
+  i32 ok = actx->ctx.aead->openv(
+    reinterpret_cast<const u8 *>(&actx->ctx.state[0]), &iov, 1ULL, &nonce[0], &ad, 1ULL);
+  bssl_memzero_u8(&nonce[0], 12ULL);
+  if (ok == 0) {
+    bssl_memzero_u8(&inner_buf[0], 16385ULL);
+    return -static_cast<i64>(BSSL_AD_BAD_RECORD_MAC);
+  }
+
+  // Constant-time reverse unpadding scan matching `ssl/tls_record.cc:215-225`.
+  u64 found = 0ULL;
+  u64 found_idx = 0ULL;
+  u8 found_type = 0u;
+  for (size_t rev = 0; rev < inner_len; rev++) {
+    size_t idx = inner_len - 1ULL - rev;
+    u8 b = inner_buf[idx];
+    u64 nz = (b != 0u) ? 1ULL : 0ULL;
+    u64 take = nz & (found ^ 1ULL);
+    found_idx = (take != 0ULL) ? static_cast<u64>(idx) : found_idx;
+    found_type = (take != 0ULL) ? b : found_type;
+    found = found | nz;
+  }
+  if (found == 0ULL) {
+    bssl_memzero_u8(&inner_buf[0], inner_len);
+    return -static_cast<i64>(BSSL_AD_DECRYPT_ERROR);
+  }
+  if (found_type == 0x14u ||
+      ((found_type == 0x15u || found_type == 0x16u) && found_idx == 0ULL)) {
+    bssl_memzero_u8(&inner_buf[0], inner_len);
+    return -static_cast<i64>(BSSL_AD_UNEXPECTED_MESSAGE);
+  }
+  size_t msg_len = static_cast<size_t>(found_idx);
+  if (msg_len > 0ULL) bssl_memcpy_u8(out_pt, &inner_buf[0], msg_len);
+  bssl_memzero_u8(&inner_buf[0], inner_len);
+  actx->seq = actx->seq + 1ULL;
+  *out_len = msg_len;
+  *out_type = found_type;
+  return 1;
+}
+" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+
+public theorem bssl_rec_no_callTables : bsslModNoCallTables bssl_rec_module = true := by
+  t_kernel_rfl
+
+public theorem bssl_rec_uses_callInd : bsslModUsesCallInd bssl_rec_module = true := by
+  t_kernel_rfl
+
+#assert_std3 bssl_rec_no_callTables
+#assert_std3 bssl_rec_uses_callInd
+
+end
+
+end LeanQbe.T.Examples.BoringSsl.Record

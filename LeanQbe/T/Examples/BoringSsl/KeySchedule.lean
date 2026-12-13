@@ -1,0 +1,353 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.IL
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.Examples.BoringSsl.Types
+public import LeanQbe.T.Examples.BoringSsl.LibCrypto
+public import LeanQbe.T.Examples.BoringSsl.Record
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# Upstream BoringSSL TLS 1.3 Key Schedule & Secret Zeroization (`BoringSsl.KeySchedule`)
+
+Implements `ssl/tls13_enc.cc` (`init_key_schedule`, `advance_key_schedule`,
+`derive_handshake_secrets`, `derive_application_secrets`, `derive_resumption_secret`,
+`rotate_traffic_key` with `BSSL_MAX_KEY_UPDATES = 32`, `finished_mac`, `set_read_state`,
+`set_write_state`) and fail-closed secret zeroization (`bssl_tls13_fail_closed`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.BoringSsl.KeySchedule
+
+open LeanQbe.T
+open LeanQbe.T.Examples.BoringSsl.LibCrypto
+
+public section
+
+run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_hs_prim) "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+void bssl_memzero_u8(u8 *dst, size_t n);
+const EVP_MD *bssl_evp_sha256();
+const EVP_MD *bssl_evp_sha384();
+i32 bssl_tls13_hkdf_expand_label(
+    u8 *out, size_t out_len, const EVP_MD *md,
+    const CRYPTO_IVEC *secret, const CRYPTO_IVEC *label, const CRYPTO_IVEC *hash);
+u64 hkdf_extract_sha256_bssl_outlen(u8 *out_ws, u64 *out_len, const u8 *secret, u64 slen,
+                                    const u8 *salt, u64 salt_len);
+u64 bssl_hkdf_extract_sha384(u8 *out_ws, u64 *out_len, const u8 *secret, u64 slen,
+                             const u8 *salt, u64 salt_len);
+}
+
+extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
+                                      const u8 *secret, size_t secret_len,
+                                      const u8 *salt, size_t salt_len) {
+  u8 ws[1200];
+  u64 out_len = 0ULL;
+  u64 rc = 0ULL;
+  size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
+  if (hlen == 48ULL) {
+    rc = bssl_hkdf_extract_sha384(&ws[0], &out_len, secret, secret_len, salt, salt_len);
+  } else {
+    rc = hkdf_extract_sha256_bssl_outlen(&ws[0], &out_len, secret, secret_len, salt, salt_len);
+  }
+  if (rc == 1ULL) {
+    bssl_memcpy_u8(out, &ws[0], hlen);
+  }
+  bssl_memzero_u8(&ws[0], 1200ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
+                                       const u8 *secret, const u8 *label, size_t label_len,
+                                       const u8 *hash) {
+  const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
+  size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
+  CRYPTO_IVEC sec_v;
+  sec_v.in = secret;
+  sec_v.len = hlen;
+  CRYPTO_IVEC lbl_v;
+  lbl_v.in = label;
+  lbl_v.len = label_len;
+  CRYPTO_IVEC hsh_v;
+  hsh_v.in = hash;
+  hsh_v.len = hlen;
+  return bssl_tls13_hkdf_expand_label(out, hlen, md, &sec_v, &lbl_v, &hsh_v);
+}
+
+extern \"C\" i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
+                                      const u8 *secret, const u8 *label, size_t label_len) {
+  const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
+  size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
+  CRYPTO_IVEC sec_v;
+  sec_v.in = secret;
+  sec_v.len = hlen;
+  CRYPTO_IVEC lbl_v;
+  lbl_v.in = label;
+  lbl_v.len = label_len;
+  CRYPTO_IVEC hsh_v;
+  hsh_v.in = secret;
+  hsh_v.len = 0ULL;
+  return bssl_tls13_hkdf_expand_label(out, out_len, md, &sec_v, &lbl_v, &hsh_v);
+}
+" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+
+run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_hs_enc) "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+void bssl_memzero_u8(u8 *dst, size_t n);
+i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
+                         const u8 *secret, size_t secret_len,
+                         const u8 *salt, size_t salt_len);
+i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
+                          const u8 *secret, const u8 *label, size_t label_len,
+                          const u8 *hash);
+i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
+                         const u8 *secret, const u8 *label, size_t label_len);
+i32 bssl_transcript_get_hash(const SSL_TRANSCRIPT *tr, u8 *out, size_t *out_len);
+i32 bssl_aead_ctx_init(SSL_AEAD_CTX *actx, u16 cipher_id,
+                        const u8 *key, size_t key_len, const u8 *iv, size_t iv_len);
+void bssl_aead_ctx_cleanup(SSL_AEAD_CTX *actx);
+u64 hmac_sha256(u8 *out32, const u8 *key, u64 key_len,
+                const u8 *data, u64 data_len, u8 *work576);
+u64 hmac_sha384(u8 *out48, const u8 *key, u64 key_len,
+                const u8 *data, u64 data_len, u8 *work1104);
+}
+
+static const u8 k_bssl_empty_sha256[32] = {
+  0xe3u, 0xb0u, 0xc4u, 0x42u, 0x98u, 0xfcu, 0x1cu, 0x14u,
+  0x9au, 0xfbu, 0xf4u, 0xc8u, 0x99u, 0x6fu, 0xb9u, 0x24u,
+  0x27u, 0xaeu, 0x41u, 0xe4u, 0x64u, 0x9bu, 0x93u, 0x4cu,
+  0xa4u, 0x95u, 0x99u, 0x1bu, 0x78u, 0x52u, 0xb8u, 0x55u
+};
+
+static const u8 k_bssl_empty_sha384[48] = {
+  0x38u, 0xb0u, 0x60u, 0xa7u, 0x51u, 0xacu, 0x96u, 0x38u,
+  0x4cu, 0xd9u, 0x32u, 0x7eu, 0xb1u, 0xb1u, 0xe3u, 0x6au,
+  0x21u, 0xfdu, 0xb7u, 0x11u, 0x14u, 0xbeu, 0x07u, 0x43u,
+  0x4cu, 0x0cu, 0xc7u, 0xbfu, 0x63u, 0xf6u, 0xe1u, 0xdau,
+  0x27u, 0x4eu, 0xdeu, 0xbfu, 0xe7u, 0x6fu, 0x65u, 0xfbu,
+  0xd5u, 0x1au, 0xd2u, 0xf1u, 0x48u, 0x98u, 0xb9u, 0x5bu
+};
+
+extern \"C\" i32 bssl_tls13_init_key_schedule(SSL_HANDSHAKE *hs, const u8 *psk, size_t psk_len) {
+  size_t hlen = (hs->cipher_id == 0x1302u) ? 48ULL : 32ULL;
+  hs->hash_len = static_cast<u8>(hlen);
+  hs->key_len = (hs->cipher_id == 0x1301u) ? 16u : 32u;
+  u8 zeros[48];
+  bssl_memzero_u8(&zeros[0], 48ULL);
+  if (psk_len > 0ULL && psk != nullptr) {
+    return bssl_hs_hkdf_extract(hs->cipher_id, &hs->secret[0], psk, psk_len, &zeros[0], hlen);
+  }
+  return bssl_hs_hkdf_extract(hs->cipher_id, &hs->secret[0], &zeros[0], hlen, &zeros[0], hlen);
+}
+
+extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in, size_t len) {
+  size_t hlen = static_cast<size_t>(hs->hash_len);
+  const u8 *empty_h = (hlen == 48ULL) ? &k_bssl_empty_sha384[0] : &k_bssl_empty_sha256[0];
+  u8 derived[48];
+  i32 d_ok = bssl_hs_derive_secret(
+    hs->cipher_id, &derived[0], &hs->secret[0],
+    reinterpret_cast<const u8 *>(\"derived\"), 7ULL, empty_h);
+  if (d_ok == 0) {
+    bssl_memzero_u8(&derived[0], 48ULL);
+    return 0;
+  }
+  i32 ok = bssl_hs_hkdf_extract(hs->cipher_id, &hs->secret[0], in, len, &derived[0], hlen);
+  bssl_memzero_u8(&derived[0], 48ULL);
+  return ok;
+}
+
+extern \"C\" i32 bssl_tls13_set_traffic_key(SSL_HANDSHAKE *hs, i32 is_read,
+                                            const u8 *secret, size_t secret_len) {
+  size_t klen = static_cast<size_t>(hs->key_len);
+  u8 *k_dst = &hs->early_traffic_secret[0];
+  u8 *iv_dst = &hs->early_traffic_secret[32];
+  if (!bssl_hs_expand_empty(hs->cipher_id, k_dst, klen, secret,
+                            reinterpret_cast<const u8 *>(\"key\"), 3ULL)) {
+    bssl_memzero_u8(k_dst, 48ULL);
+    return 0;
+  }
+  if (!bssl_hs_expand_empty(hs->cipher_id, iv_dst, 12ULL, secret,
+                            reinterpret_cast<const u8 *>(\"iv\"), 2ULL)) {
+    bssl_memzero_u8(k_dst, 48ULL);
+    return 0;
+  }
+  i32 ok = 0;
+  if (is_read != 0) {
+    ok = bssl_aead_ctx_init(&hs->read_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    if (ok != 0) bssl_memcpy_u8(&hs->read_traffic_secret[0], secret, secret_len);
+  } else {
+    ok = bssl_aead_ctx_init(&hs->write_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    if (ok != 0) bssl_memcpy_u8(&hs->write_traffic_secret[0], secret, secret_len);
+  }
+  bssl_memzero_u8(k_dst, 48ULL);
+  return ok;
+}
+
+extern \"C\" i32 bssl_tls13_set_read_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
+  return bssl_tls13_set_traffic_key(hs, 1, sec, len);
+}
+
+extern \"C\" i32 bssl_tls13_set_write_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
+  return bssl_tls13_set_traffic_key(hs, 0, sec, len);
+}
+
+extern \"C\" i32 bssl_tls13_derive_handshake_secrets(SSL_HANDSHAKE *hs) {
+  u8 thash[48];
+  size_t hlen = 0ULL;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
+  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->client_handshake_secret[0],
+                             &hs->secret[0], reinterpret_cast<const u8 *>(\"c hs traffic\"),
+                             12ULL, &thash[0])) return 0;
+  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->server_handshake_secret[0],
+                             &hs->secret[0], reinterpret_cast<const u8 *>(\"s hs traffic\"),
+                             12ULL, &thash[0])) return 0;
+  return 1;
+}
+
+extern \"C\" i32 bssl_tls13_derive_application_secrets(SSL_HANDSHAKE *hs) {
+  u8 thash[48];
+  size_t hlen = 0ULL;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
+  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->client_traffic_secret_0[0],
+                             &hs->secret[0], reinterpret_cast<const u8 *>(\"c ap traffic\"),
+                             12ULL, &thash[0])) return 0;
+  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->server_traffic_secret_0[0],
+                             &hs->secret[0], reinterpret_cast<const u8 *>(\"s ap traffic\"),
+                             12ULL, &thash[0])) return 0;
+  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->exporter_secret[0],
+                             &hs->secret[0], reinterpret_cast<const u8 *>(\"exp master\"),
+                             10ULL, &thash[0])) return 0;
+  return 1;
+}
+
+extern \"C\" i32 bssl_tls13_derive_resumption_secret(SSL_HANDSHAKE *hs) {
+  u8 thash[48];
+  size_t hlen = 0ULL;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
+  if (static_cast<size_t>(hs->hash_len) > 48ULL) return 0;
+  return bssl_hs_derive_secret(hs->cipher_id, &hs->resumption_master_secret[0],
+                               &hs->secret[0], reinterpret_cast<const u8 *>(\"res master\"),
+                               10ULL, &thash[0]);
+}
+
+extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
+  if (hs->key_update_count >= BSSL_MAX_KEY_UPDATES) return 0;
+  size_t hlen = static_cast<size_t>(hs->hash_len);
+  u8 next_sec[48];
+  i32 ok = 0;
+  if (is_read != 0) {
+    if (!bssl_hs_expand_empty(hs->cipher_id, &next_sec[0], hlen, &hs->read_traffic_secret[0],
+                              reinterpret_cast<const u8 *>(\"traffic upd\"), 11ULL)) {
+      bssl_memzero_u8(&next_sec[0], 48ULL);
+      return 0;
+    }
+    bssl_memcpy_u8(&hs->read_traffic_secret[0], &next_sec[0], hlen);
+    bssl_memzero_u8(&next_sec[0], 48ULL);
+    ok = hs->method->set_read_state(hs, &hs->read_traffic_secret[0], hlen);
+    if (ok == 0) bssl_memzero_u8(&hs->read_traffic_secret[0], 48ULL);
+  } else {
+    if (!bssl_hs_expand_empty(hs->cipher_id, &next_sec[0], hlen, &hs->write_traffic_secret[0],
+                              reinterpret_cast<const u8 *>(\"traffic upd\"), 11ULL)) {
+      bssl_memzero_u8(&next_sec[0], 48ULL);
+      return 0;
+    }
+    bssl_memcpy_u8(&hs->write_traffic_secret[0], &next_sec[0], hlen);
+    bssl_memzero_u8(&next_sec[0], 48ULL);
+    ok = hs->method->set_write_state(hs, &hs->write_traffic_secret[0], hlen);
+    if (ok == 0) bssl_memzero_u8(&hs->write_traffic_secret[0], 48ULL);
+  }
+  if (ok != 0) hs->key_update_count = hs->key_update_count + 1u;
+  return ok;
+}
+
+extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
+                                         size_t *out_len, i32 is_server) {
+  size_t hlen = static_cast<size_t>(hs->hash_len);
+  const u8 *base_sec = (is_server != 0)
+    ? &hs->server_handshake_secret[0] : &hs->client_handshake_secret[0];
+  u8 fkey[48];
+  if (!bssl_hs_expand_empty(hs->cipher_id, &fkey[0], hlen, base_sec,
+                            reinterpret_cast<const u8 *>(\"finished\"), 8ULL)) {
+    return 0;
+  }
+  u8 thash[48];
+  size_t thlen = 0ULL;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &thlen)) {
+    bssl_memzero_u8(&fkey[0], 48ULL);
+    return 0;
+  }
+  u8 ws[1200];
+  u64 rc = 0ULL;
+  if (hlen == 48ULL) {
+    rc = hmac_sha384(out, &fkey[0], hlen, &thash[0], thlen, &ws[0]);
+  } else {
+    rc = hmac_sha256(out, &fkey[0], hlen, &thash[0], thlen, &ws[0]);
+  }
+  bssl_memzero_u8(&fkey[0], 48ULL);
+  bssl_memzero_u8(&thash[0], 48ULL);
+  bssl_memzero_u8(&ws[0], 1200ULL);
+  if (rc == 1ULL) {
+    *out_len = hlen;
+    return 1;
+  }
+  return 0;
+}
+
+extern \"C\" void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert) {
+  hs->state = BSSL_STATE_DEAD;
+  hs->wait = BSSL_WAIT_ERROR;
+  hs->dead = 1u;
+  hs->last_alert = alert;
+  bssl_memzero_u8(&hs->secret[0], 48ULL);
+  bssl_memzero_u8(&hs->early_traffic_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->client_handshake_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->server_handshake_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->client_traffic_secret_0[0], 48ULL);
+  bssl_memzero_u8(&hs->server_traffic_secret_0[0], 48ULL);
+  bssl_memzero_u8(&hs->exporter_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->resumption_master_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->read_traffic_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->write_traffic_secret[0], 48ULL);
+  bssl_memzero_u8(&hs->expected_verify_data[0], 48ULL);
+  bssl_memzero_u8(&hs->ecdhe_private[0], 32ULL);
+  bssl_memzero_u8(&hs->ecdhe_shared[0], 32ULL);
+  bssl_aead_ctx_cleanup(&hs->read_aead);
+  bssl_aead_ctx_cleanup(&hs->write_aead);
+}
+" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+
+public theorem bssl_hs_enc_no_callTables :
+    bsslModNoCallTables bssl_hs_prim_module = true ∧
+    bsslModNoCallTables bssl_hs_enc_module = true :=
+  ⟨by t_kernel_rfl, by t_kernel_rfl⟩
+
+public theorem bssl_hs_enc_uses_callInd :
+    bsslModUsesCallInd bssl_hs_enc_module = true := by
+  t_kernel_rfl
+
+#assert_std3 bssl_hs_enc_no_callTables
+#assert_std3 bssl_hs_enc_uses_callInd
+
+end
+
+end LeanQbe.T.Examples.BoringSsl.KeySchedule

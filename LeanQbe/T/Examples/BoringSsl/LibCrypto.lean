@@ -1,0 +1,735 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.IL
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.Examples.BoringSsl.Types
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# Upstream BoringSSL Modern `libcrypto`, `.data.rel.ro` Vtables, & `SSLTranscript` (`LibCrypto`)
+
+Elaborated via `cpp0_rodata! (wf := true, real_fnptr := true)` against `"bssl_tls13.hpp"`:
+- Real `.data.rel.ro` `EVP_MD` (`56` B: `k_evp_sha256`, `k_evp_sha384`), `EVP_AEAD` (`72` B:
+  `k_aead_aes_128_gcm`, `k_aead_aes_256_gcm`, `k_aead_chacha20_poly1305`), and `BIO_METHOD` (`72` B:
+  `k_bio_mem_method`) using genuine 8-byte `Expr.fnAddr`/`Expr.callInd` function pointers (`0`
+  `call_table`s).
+- Streaming `SHA256_CTX` (`112` B) and `SHA512_CTX` (`208` B) dispatch via `EVP_MD::init`/`update`/
+  `final_md`, delegating block compression and AEAD cores directly to the verified BoringSSL
+  kernels (`bsslHmacHkdfFns`, `boringSha384Fns`, `aesGcmBsslFns`, `chaChaPolyBsslFns`).
+- `CBS`/`CBB` codecs, `CRYPTO_tls13_hkdf_expand_label`, and `SSL_TRANSCRIPT` (`Init`, `InitHash`,
+  `Update`, `GetHash`, `UpdateForHelloRetryRequest`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.BoringSsl.LibCrypto
+
+open LeanQbe.T
+
+public section
+
+run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_lc_core) "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void sha256_init_k(u8 *k256);
+void sha256_init_iv(u8 *st32);
+void sha256_compress_w(u8 *st32, const u8 *blk64, const u8 *k256, u8 *w256);
+void sha256_compress_blocks(u8 *st32, const u8 *data, u64 nblk, const u8 *k256, u8 *w256);
+void sha256_store_be(u8 *out32, const u8 *st32);
+u64 hkdf_expand_sha256_bssl(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
+                            const u8 *info, u64 info_len);
+
+void sha512_init_k(u8 *k640);
+u64 bssl_sha384_init(u8 *ctx208);
+u64 bssl_sha384_update(u8 *ctx208, const u8 *data, u64 len, const u8 *k640, u8 *w128);
+u64 bssl_sha384_final(u8 *out48, u8 *ctx208, const u8 *k640, u8 *w128);
+u64 bssl_hkdf_expand_sha384(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
+                            const u8 *info, u64 info_len);
+
+u64 aes128_gcm_bssl_seal(u8 *out, const u8 *cfg52, const u8 *aad, u64 aad_len,
+                         const u8 *pt, u64 pt_len);
+u64 aes128_gcm_bssl_open(u8 *out, const u8 *cfg52, const u8 *aad, u64 aad_len,
+                         const u8 *ct, u64 ct_len);
+u64 aes256_gcm_bssl_seal(u8 *out, const u8 *cfg68, const u8 *aad, u64 aad_len,
+                         const u8 *pt, u64 pt_len);
+u64 aes256_gcm_bssl_open(u8 *out, const u8 *cfg68, const u8 *aad, u64 aad_len,
+                         const u8 *ct, u64 ct_len);
+u64 aead_chacha20_poly1305_bssl_seal(u8 *out, const u8 *cfg60, const u8 *aad, u64 aad_len,
+                                     const u8 *pt, u64 pt_len);
+u64 aead_chacha20_poly1305_bssl_open(u8 *out, const u8 *cfg60, const u8 *aad, u64 aad_len,
+                                     const u8 *ct, u64 ct_len);
+}
+
+// ---- Basic Memory & Constant-Time Helpers ----
+extern \"C\" void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    dst[i] = src[i];
+  }
+}
+
+extern \"C\" void bssl_memzero_u8(u8 *dst, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    dst[i] = 0u;
+  }
+}
+
+extern \"C\" u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n) {
+  u64 diff = 0ULL;
+  for (size_t i = 0; i < n; i++) {
+    diff = diff | static_cast<u64>(a[i] ^ b[i]);
+  }
+  u64 nz = (diff | (0ULL - diff)) >> 63;
+  return 1ULL ^ nz;
+}
+
+extern \"C\" void bssl_ct_zero_mask(u8 *buf, size_t n, u64 keep) {
+  u64 nz = (keep | (0ULL - keep)) >> 63;
+  u8 mask = static_cast<u8>((0ULL - nz) & 0xffULL);
+  for (size_t i = 0; i < n; i++) {
+    buf[i] = buf[i] & mask;
+  }
+}
+
+extern \"C\" void bssl_store_u16_be(u8 *p, u16 v) {
+  p[0] = static_cast<u8>((v >> 8) & 0xffu);
+  p[1] = static_cast<u8>(v & 0xffu);
+}
+
+extern \"C\" void bssl_store_u64_be(u8 *p, u64 v) {
+  p[0] = static_cast<u8>((v >> 56) & 0xffu);
+  p[1] = static_cast<u8>((v >> 48) & 0xffu);
+  p[2] = static_cast<u8>((v >> 40) & 0xffu);
+  p[3] = static_cast<u8>((v >> 32) & 0xffu);
+  p[4] = static_cast<u8>((v >> 24) & 0xffu);
+  p[5] = static_cast<u8>((v >> 16) & 0xffu);
+  p[6] = static_cast<u8>((v >> 8) & 0xffu);
+  p[7] = static_cast<u8>(v & 0xffu);
+}
+
+// ---- CBS & CBB Byte Codecs ----
+extern \"C\" void bssl_cbs_init(CBS *cbs, const u8 *data, size_t len) {
+  cbs->data = data;
+  cbs->len = len;
+}
+
+extern \"C\" i32 bssl_cbs_get_u8(CBS *cbs, u8 *out) {
+  if (cbs->len < 1ULL) return 0;
+  *out = cbs->data[0];
+  cbs->data = cbs->data + 1;
+  cbs->len = cbs->len - 1ULL;
+  return 1;
+}
+
+extern \"C\" i32 bssl_cbs_get_u16(CBS *cbs, u16 *out) {
+  if (cbs->len < 2ULL) return 0;
+  *out = static_cast<u16>((static_cast<u16>(cbs->data[0]) << 8) |
+                          static_cast<u16>(cbs->data[1]));
+  cbs->data = cbs->data + 2;
+  cbs->len = cbs->len - 2ULL;
+  return 1;
+}
+
+extern \"C\" i32 bssl_cbs_get_u24(CBS *cbs, u32 *out) {
+  if (cbs->len < 3ULL) return 0;
+  *out = (static_cast<u32>(cbs->data[0]) << 16) |
+         (static_cast<u32>(cbs->data[1]) << 8) |
+         static_cast<u32>(cbs->data[2]);
+  cbs->data = cbs->data + 3;
+  cbs->len = cbs->len - 3ULL;
+  return 1;
+}
+
+extern \"C\" i32 bssl_cbs_get_bytes(CBS *cbs, CBS *out, size_t n) {
+  if (cbs->len < n) return 0;
+  out->data = cbs->data;
+  out->len = n;
+  cbs->data = cbs->data + n;
+  cbs->len = cbs->len - n;
+  return 1;
+}
+
+extern \"C\" i32 bssl_cbs_get_u8_len_prefixed(CBS *cbs, CBS *out) {
+  u8 n = 0u;
+  if (!bssl_cbs_get_u8(cbs, &n)) return 0;
+  return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
+}
+
+extern \"C\" i32 bssl_cbs_get_u16_len_prefixed(CBS *cbs, CBS *out) {
+  u16 n = 0u;
+  if (!bssl_cbs_get_u16(cbs, &n)) return 0;
+  return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
+}
+
+extern \"C\" i32 bssl_cbs_get_u24_len_prefixed(CBS *cbs, CBS *out) {
+  u32 n = 0u;
+  if (!bssl_cbs_get_u24(cbs, &n)) return 0;
+  return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
+}
+
+extern \"C\" i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap) {
+  bssl_memzero_u8(reinterpret_cast<u8 *>(cbb), 48ULL);
+  cbb->child = nullptr;
+  cbb->is_child = 0;
+  cbb->u.base.buf = buf;
+  cbb->u.base.len = 0ULL;
+  cbb->u.base.cap = cap;
+  cbb->u.base.can_resize = 0u;
+  cbb->u.base.error = 0u;
+  return 1;
+}
+
+static cbb_buffer_st *cbb_get_base(CBB *cbb) {
+  if (cbb->is_child != 0) return cbb->u.child.base;
+  return &cbb->u.base;
+}
+
+extern \"C\" i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len) {
+  cbb_buffer_st *base = cbb_get_base(cbb);
+  if (cbb->child != nullptr || base->error != 0u) return 0;
+  if (len > base->cap - base->len) {
+    base->error = 1u;
+    return 0;
+  }
+  if (len > 0ULL) {
+    bssl_memcpy_u8(base->buf + base->len, data, len);
+    base->len = base->len + len;
+  }
+  return 1;
+}
+
+extern \"C\" i32 bssl_cbb_add_u8(CBB *cbb, u8 v) {
+  return bssl_cbb_add_bytes(cbb, &v, 1ULL);
+}
+
+extern \"C\" i32 bssl_cbb_add_u16(CBB *cbb, u16 v) {
+  u8 buf[2];
+  buf[0] = static_cast<u8>((v >> 8) & 0xffu);
+  buf[1] = static_cast<u8>(v & 0xffu);
+  return bssl_cbb_add_bytes(cbb, buf, 2ULL);
+}
+
+extern \"C\" i32 bssl_cbb_add_u24(CBB *cbb, u32 v) {
+  u8 buf[3];
+  buf[0] = static_cast<u8>((v >> 16) & 0xffu);
+  buf[1] = static_cast<u8>((v >> 8) & 0xffu);
+  buf[2] = static_cast<u8>(v & 0xffu);
+  return bssl_cbb_add_bytes(cbb, buf, 3ULL);
+}
+
+extern \"C\" i32 bssl_cbb_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
+  if (cbb->is_child != 0 || cbb->child != nullptr || cbb->u.base.error != 0u) {
+    return 0;
+  }
+  *out_data = cbb->u.base.buf;
+  *out_len = cbb->u.base.len;
+  return 1;
+}
+" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+
+run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_lc_evp) "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+void bssl_memzero_u8(u8 *dst, size_t n);
+void bssl_store_u64_be(u8 *p, u64 v);
+i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap);
+i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len);
+i32 bssl_cbb_add_u8(CBB *cbb, u8 v);
+i32 bssl_cbb_add_u16(CBB *cbb, u16 v);
+i32 bssl_cbb_finish(CBB *cbb, u8 **out_data, size_t *out_len);
+
+void sha256_init_k(u8 *k256);
+void sha256_init_iv(u8 *st32);
+void sha256_compress_w(u8 *st32, const u8 *blk64, const u8 *k256, u8 *w256);
+void sha256_compress_blocks(u8 *st32, const u8 *data, u64 nblk, const u8 *k256, u8 *w256);
+void sha256_store_be(u8 *out32, const u8 *st32);
+u64 hkdf_expand_sha256_bssl(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
+                            const u8 *info, u64 info_len);
+
+void sha512_init_k(u8 *k640);
+u64 bssl_sha384_init(u8 *ctx208);
+u64 bssl_sha384_update(u8 *ctx208, const u8 *data, u64 len, const u8 *k640, u8 *w128);
+u64 bssl_sha384_final(u8 *out48, u8 *ctx208, const u8 *k640, u8 *w128);
+u64 bssl_hkdf_expand_sha384(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
+                            const u8 *info, u64 info_len);
+
+u64 aes128_gcm_bssl_seal(u8 *out, const u8 *cfg52, const u8 *aad, u64 aad_len,
+                         const u8 *pt, u64 pt_len);
+u64 aes128_gcm_bssl_open(u8 *out, const u8 *cfg52, const u8 *aad, u64 aad_len,
+                         const u8 *ct, u64 ct_len);
+u64 aes256_gcm_bssl_seal(u8 *out, const u8 *cfg68, const u8 *aad, u64 aad_len,
+                         const u8 *pt, u64 pt_len);
+u64 aes256_gcm_bssl_open(u8 *out, const u8 *cfg68, const u8 *aad, u64 aad_len,
+                         const u8 *ct, u64 ct_len);
+u64 aead_chacha20_poly1305_bssl_seal(u8 *out, const u8 *cfg60, const u8 *aad, u64 aad_len,
+                                     const u8 *pt, u64 pt_len);
+u64 aead_chacha20_poly1305_bssl_open(u8 *out, const u8 *cfg60, const u8 *aad, u64 aad_len,
+                                     const u8 *ct, u64 ct_len);
+}
+
+// ---- Real `EVP_MD` Streaming Callbacks (`SHA256_CTX` 112B & `SHA512_CTX` 208B) ----
+extern \"C\" void bssl_md_sha256_init(u8 *raw_ctx) {
+  SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
+  bssl_memzero_u8(raw_ctx, 112ULL);
+  sha256_init_iv(reinterpret_cast<u8 *>(ctx->h));
+  ctx->md_len = 32u;
+}
+
+extern \"C\" void bssl_md_sha256_update(u8 *raw_ctx, const u8 *data, size_t len) {
+  if (len == 0ULL) return;
+  SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
+  u8 kbuf[256];
+  u8 wbuf[256];
+  sha256_init_k(kbuf);
+
+  u64 bits = len << 3;
+  u32 n_nl = ctx->Nl + static_cast<u32>(bits & 0xffffffffULL);
+  u32 carry = (n_nl < ctx->Nl) ? 1u : 0u;
+  ctx->Nl = n_nl;
+  ctx->Nh = ctx->Nh + static_cast<u32>(bits >> 32) + carry;
+
+  size_t num = static_cast<size_t>(ctx->num);
+  size_t pos = 0ULL;
+  if (num != 0ULL) {
+    size_t need = 64ULL - num;
+    if (len < need) {
+      bssl_memcpy_u8(&ctx->data[num], data, len);
+      ctx->num = static_cast<u32>(num + len);
+      bssl_memzero_u8(kbuf, 256ULL);
+      bssl_memzero_u8(wbuf, 256ULL);
+      return;
+    }
+    bssl_memcpy_u8(&ctx->data[num], data, need);
+    sha256_compress_w(reinterpret_cast<u8 *>(&ctx->h[0]), &ctx->data[0], kbuf, wbuf);
+    pos = need;
+    ctx->num = 0u;
+  }
+  size_t rem = len - pos;
+  size_t nblk = rem >> 6;
+  if (nblk > 0ULL) {
+    sha256_compress_blocks(reinterpret_cast<u8 *>(&ctx->h[0]), data + pos, nblk, kbuf, wbuf);
+    pos = pos + (nblk << 6);
+    rem = len - pos;
+  }
+  if (rem > 0ULL) {
+    bssl_memcpy_u8(&ctx->data[0], data + pos, rem);
+    ctx->num = static_cast<u32>(rem);
+  }
+  bssl_memzero_u8(kbuf, 256ULL);
+  bssl_memzero_u8(wbuf, 256ULL);
+}
+
+extern \"C\" void bssl_md_sha256_final(u8 *out32, u8 *raw_ctx) {
+  SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
+  u8 kbuf[256];
+  u8 wbuf[256];
+  sha256_init_k(kbuf);
+  size_t n = static_cast<size_t>(ctx->num);
+  if (n >= 64ULL) n = 0ULL;
+  ctx->data[n] = 0x80u;
+  n = n + 1ULL;
+  if (n > 56ULL) {
+    bssl_memzero_u8(&ctx->data[n], 64ULL - n);
+    sha256_compress_w(reinterpret_cast<u8 *>(&ctx->h[0]), &ctx->data[0], kbuf, wbuf);
+    n = 0ULL;
+  }
+  bssl_memzero_u8(&ctx->data[n], 56ULL - n);
+  u64 bits = (static_cast<u64>(ctx->Nh) << 32) | static_cast<u64>(ctx->Nl);
+  bssl_store_u64_be(&ctx->data[56], bits);
+  sha256_compress_w(reinterpret_cast<u8 *>(&ctx->h[0]), &ctx->data[0], kbuf, wbuf);
+  sha256_store_be(out32, reinterpret_cast<u8 *>(&ctx->h[0]));
+  bssl_memzero_u8(raw_ctx, 112ULL);
+  bssl_memzero_u8(kbuf, 256ULL);
+  bssl_memzero_u8(wbuf, 256ULL);
+}
+
+extern \"C\" void bssl_md_sha384_init(u8 *raw_ctx) {
+  bssl_sha384_init(raw_ctx);
+}
+
+extern \"C\" void bssl_md_sha384_update(u8 *raw_ctx, const u8 *data, size_t len) {
+  if (len == 0ULL) return;
+  u8 kbuf[640];
+  u8 wbuf[128];
+  sha512_init_k(kbuf);
+  bssl_sha384_update(raw_ctx, data, len, kbuf, wbuf);
+  bssl_memzero_u8(kbuf, 640ULL);
+  bssl_memzero_u8(wbuf, 128ULL);
+}
+
+extern \"C\" void bssl_md_sha384_final(u8 *out48, u8 *raw_ctx) {
+  u8 kbuf[640];
+  u8 wbuf[128];
+  sha512_init_k(kbuf);
+  bssl_sha384_final(out48, raw_ctx, kbuf, wbuf);
+  bssl_memzero_u8(kbuf, 640ULL);
+  bssl_memzero_u8(wbuf, 128ULL);
+}
+
+static const EVP_MD k_evp_sha256 = {
+  672, 32u, 0u,
+  &bssl_md_sha256_init,
+  &bssl_md_sha256_update,
+  &bssl_md_sha256_final,
+  nullptr,
+  64u, 112u
+};
+
+static const EVP_MD k_evp_sha384 = {
+  673, 48u, 0u,
+  &bssl_md_sha384_init,
+  &bssl_md_sha384_update,
+  &bssl_md_sha384_final,
+  nullptr,
+  128u, 208u
+};
+
+extern \"C\" const EVP_MD *bssl_evp_sha256() { return &k_evp_sha256; }
+extern \"C\" const EVP_MD *bssl_evp_sha384() { return &k_evp_sha384; }
+
+// ---- Real `EVP_AEAD` Vtables (72 B in `.data.rel.ro`) ----
+static i32 aead_key_init(u8 *raw_ctx, const u8 *key, size_t key_len,
+                         size_t want_key_len, size_t tag_len) {
+  if (key_len != want_key_len || tag_len != 16ULL) return 0;
+  bssl_memzero_u8(raw_ctx, 560ULL);
+  bssl_memcpy_u8(raw_ctx, key, want_key_len);
+  u64 *words = reinterpret_cast<u64 *>(raw_ctx);
+  words[4] = want_key_len;
+  words[5] = tag_len;
+  return 1;
+}
+
+extern \"C\" i32 bssl_aead_aes128_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
+  return aead_key_init(ctx, key, key_len, 16ULL, tag_len);
+}
+
+extern \"C\" i32 bssl_aead_aes256_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
+  return aead_key_init(ctx, key, key_len, 32ULL, tag_len);
+}
+
+extern \"C\" i32 bssl_aead_chacha_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
+  return aead_key_init(ctx, key, key_len, 32ULL, tag_len);
+}
+
+extern \"C\" void bssl_aead_cleanup(u8 *raw_ctx) {
+  bssl_memzero_u8(raw_ctx, 560ULL);
+}
+
+static void fill_cfg_words(u8 *cfg, const u8 *key_bytes, size_t key_len,
+                           const u8 *nonce12, size_t max_out, i32 with_taglen) {
+  bssl_memcpy_u8(cfg, key_bytes, key_len);
+  bssl_memcpy_u8(cfg + key_len, nonce12, 12ULL);
+  u64 *meta = reinterpret_cast<u64 *>(cfg + key_len + 12ULL);
+  meta[0] = 12ULL;
+  if (with_taglen != 0) {
+    meta[1] = 16ULL;
+    meta[2] = max_out;
+  } else {
+    meta[1] = max_out;
+  }
+}
+
+extern \"C\" i32 bssl_aead_aes128_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL) return 0;
+  u8 cfg[52];
+  size_t max_out = iovs[0].len + 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 16ULL, nonce, max_out, 1);
+  u64 rc = aes128_gcm_bssl_seal(iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 52ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_aead_aes128_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL || iovs[0].len < 16ULL) return 0;
+  u8 cfg[52];
+  size_t max_out = iovs[0].len - 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 16ULL, nonce, max_out, 1);
+  u64 rc = aes128_gcm_bssl_open(iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 52ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_aead_aes256_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL) return 0;
+  u8 cfg[68];
+  size_t max_out = iovs[0].len + 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 32ULL, nonce, max_out, 1);
+  u64 rc = aes256_gcm_bssl_seal(iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 68ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_aead_aes256_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL || iovs[0].len < 16ULL) return 0;
+  u8 cfg[68];
+  size_t max_out = iovs[0].len - 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 32ULL, nonce, max_out, 1);
+  u64 rc = aes256_gcm_bssl_open(iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 68ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_aead_chacha_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL) return 0;
+  u8 cfg[60];
+  size_t max_out = iovs[0].len + 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 32ULL, nonce, max_out, 0);
+  u64 rc = aead_chacha20_poly1305_bssl_seal(
+    iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 60ULL);
+  return static_cast<i32>(rc);
+}
+
+extern \"C\" i32 bssl_aead_chacha_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
+                                      size_t num_iovs, const u8 *nonce,
+                                      const CRYPTO_IVEC *ad, size_t num_ad) {
+  if (num_iovs != 1ULL || num_ad != 1ULL || iovs[0].len < 16ULL) return 0;
+  u8 cfg[60];
+  size_t max_out = iovs[0].len - 16ULL;
+  fill_cfg_words(cfg, raw_ctx, 32ULL, nonce, max_out, 0);
+  u64 rc = aead_chacha20_poly1305_bssl_open(
+    iovs[0].out, cfg, ad[0].in, ad[0].len, iovs[0].in, iovs[0].len);
+  bssl_memzero_u8(cfg, 60ULL);
+  return static_cast<i32>(rc);
+}
+
+static const EVP_AEAD k_aead_aes_128_gcm = {
+  16u, 12u, 16u, 16u,
+  &bssl_aead_aes128_init, nullptr, &bssl_aead_cleanup,
+  &bssl_aead_aes128_openv, &bssl_aead_aes128_sealv, nullptr, nullptr, nullptr
+};
+
+static const EVP_AEAD k_aead_aes_256_gcm = {
+  32u, 12u, 16u, 16u,
+  &bssl_aead_aes256_init, nullptr, &bssl_aead_cleanup,
+  &bssl_aead_aes256_openv, &bssl_aead_aes256_sealv, nullptr, nullptr, nullptr
+};
+
+static const EVP_AEAD k_aead_chacha20_poly1305 = {
+  32u, 12u, 16u, 16u,
+  &bssl_aead_chacha_init, nullptr, &bssl_aead_cleanup,
+  &bssl_aead_chacha_openv, &bssl_aead_chacha_sealv, nullptr, nullptr, nullptr
+};
+
+extern \"C\" const EVP_AEAD *bssl_evp_aead_aes128_gcm() { return &k_aead_aes_128_gcm; }
+extern \"C\" const EVP_AEAD *bssl_evp_aead_aes256_gcm() { return &k_aead_aes_256_gcm; }
+extern \"C\" const EVP_AEAD *bssl_evp_aead_chacha20_poly1305() {
+  return &k_aead_chacha20_poly1305;
+}
+
+// ---- Real `BIO_METHOD` (72 B in `.data.rel.ro`) ----
+extern \"C\" i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l) { (void)b; (void)d; return l; }
+extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) { (void)b; (void)d; (void)l; return 0; }
+extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) { (void)b; (void)s; return 0; }
+extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
+  (void)b; (void)s; (void)l; return 0;
+}
+extern \"C\" i64 bssl_bio_mem_ctrl(void *b, i32 cmd, i64 larg, void *parg) {
+  (void)b; (void)cmd; (void)larg; (void)parg; return 0;
+}
+extern \"C\" i32 bssl_bio_mem_create(void *b) { (void)b; return 1; }
+extern \"C\" i32 bssl_bio_mem_destroy(void *b) { (void)b; return 1; }
+
+static const BIO_METHOD k_bio_mem_method = {
+  1025, \"memory buffer\",
+  &bssl_bio_mem_bwrite, &bssl_bio_mem_bread, &bssl_bio_mem_bputs, &bssl_bio_mem_bgets,
+  &bssl_bio_mem_ctrl, &bssl_bio_mem_create, &bssl_bio_mem_destroy
+};
+
+extern \"C\" const BIO_METHOD *bssl_bio_s_mem() { return &k_bio_mem_method; }
+
+// ---- TLS 1.3 `HKDF-Expand-Label` (`tls13_enc.cc`) ----
+extern \"C\" i32 bssl_tls13_hkdf_expand_label(
+    u8 *out, size_t out_len, const EVP_MD *md,
+    const CRYPTO_IVEC *secret, const CRYPTO_IVEC *label, const CRYPTO_IVEC *hash) {
+  if (out_len > 255ULL || label->len > 249ULL || hash->len > 255ULL) return 0;
+  u8 info_buf[520];
+  size_t pos = 0ULL;
+  info_buf[0] = static_cast<u8>((out_len >> 8) & 0xffu);
+  info_buf[1] = static_cast<u8>(out_len & 0xffu);
+  info_buf[2] = static_cast<u8>(6ULL + label->len);
+  info_buf[3] = 0x74u;
+  info_buf[4] = 0x6cu;
+  info_buf[5] = 0x73u;
+  info_buf[6] = 0x31u;
+  info_buf[7] = 0x33u;
+  info_buf[8] = 0x20u;
+  pos = 9ULL;
+  if (label->len > 0ULL) {
+    bssl_memcpy_u8(&info_buf[pos], label->in, label->len);
+    pos = pos + label->len;
+  }
+  info_buf[pos] = static_cast<u8>(hash->len);
+  pos = pos + 1ULL;
+  if (hash->len > 0ULL) {
+    bssl_memcpy_u8(&info_buf[pos], hash->in, hash->len);
+    pos = pos + hash->len;
+  }
+
+  u8 ws[1680];
+  u64 rc = 0ULL;
+  if (md->md_size == 32u) {
+    rc = hkdf_expand_sha256_bssl(&ws[0], out_len, secret->in, secret->len, &info_buf[0], pos);
+  } else if (md->md_size == 48u) {
+    rc = bssl_hkdf_expand_sha384(&ws[0], out_len, secret->in, secret->len, &info_buf[0], pos);
+  } else {
+    bssl_memzero_u8(&info_buf[0], 520ULL);
+    return 0;
+  }
+  if (rc == 1ULL) bssl_memcpy_u8(out, &ws[0], out_len);
+  bssl_memzero_u8(&ws[0], 1680ULL);
+  bssl_memzero_u8(&info_buf[0], 520ULL);
+  return static_cast<i32>(rc);
+}
+
+// ---- `SSL_TRANSCRIPT` (`ssl/ssl_transcript.cc`) ----
+extern \"C\" i32 bssl_transcript_init(SSL_TRANSCRIPT *tr, u8 *buf, size_t cap) {
+  tr->md = nullptr;
+  tr->active_hash_type = 0u;
+  tr->error = 0u;
+  tr->buffer = buf;
+  tr->buffer_len = 0ULL;
+  tr->buffer_cap = cap;
+  bssl_memzero_u8(&tr->hash.raw[0], 208ULL);
+  return 1;
+}
+
+extern \"C\" i32 bssl_transcript_update(SSL_TRANSCRIPT *tr, const u8 *data, size_t len) {
+  if (tr->error != 0u) return 0;
+  if (tr->md != nullptr) {
+    tr->md->update(tr->hash.raw, data, len);
+    return 1;
+  }
+  if (len > tr->buffer_cap - tr->buffer_len) {
+    tr->error = 1u;
+    return 0;
+  }
+  bssl_memcpy_u8(tr->buffer + tr->buffer_len, data, len);
+  tr->buffer_len = tr->buffer_len + len;
+  return 1;
+}
+
+extern \"C\" i32 bssl_transcript_init_hash(SSL_TRANSCRIPT *tr, u16 cipher_id) {
+  if (tr->error != 0u || tr->md != nullptr) return 0;
+  const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
+  tr->md = md;
+  tr->active_hash_type = md->md_size;
+  md->init(tr->hash.raw);
+  if (tr->buffer_len > 0ULL) {
+    md->update(tr->hash.raw, tr->buffer, tr->buffer_len);
+    bssl_memzero_u8(tr->buffer, tr->buffer_len);
+    tr->buffer_len = 0ULL;
+  }
+  return 1;
+}
+
+extern \"C\" i32 bssl_transcript_get_hash(const SSL_TRANSCRIPT *tr, u8 *out, size_t *out_len) {
+  if (tr->error != 0u || tr->md == nullptr) return 0;
+  bssl_hash_ctx_u tmp;
+  bssl_memcpy_u8(tmp.raw, tr->hash.raw, 208ULL);
+  tr->md->final_md(out, tmp.raw);
+  bssl_memzero_u8(tmp.raw, 208ULL);
+  *out_len = static_cast<size_t>(tr->md->md_size);
+  return 1;
+}
+
+extern \"C\" i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr) {
+  if (tr->error != 0u || tr->md == nullptr) return 0;
+  u8 old_hash[48];
+  size_t hlen = 0ULL;
+  if (!bssl_transcript_get_hash(tr, old_hash, &hlen)) return 0;
+  u8 hdr[4];
+  hdr[0] = 254u;
+  hdr[1] = 0u;
+  hdr[2] = 0u;
+  hdr[3] = static_cast<u8>(hlen & 0xffu);
+  tr->md->init(tr->hash.raw);
+  tr->md->update(tr->hash.raw, hdr, 4ULL);
+  tr->md->update(tr->hash.raw, old_hash, hlen);
+  bssl_memzero_u8(old_hash, 48ULL);
+  return 1;
+}
+" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+
+mutual
+  @[expose] public def bsslTflatHasCallTable {rs : List Ty} : TFlat rs → Bool
+    | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+    | .call _ _ _ k _ | .callInd _ _ _ k => bsslTflatHasCallTable k
+    | .callTable _ _ _ _ _ => true
+    | .stackalloc _ _ _ b k => bsslTflatHasCallTable b || bsslTflatHasCallTable k
+    | .jnz _ t e => bsslTflatHasCallTable t || bsslTflatHasCallTable e
+    | .group bs k => bsslTblocksHasCallTable bs || bsslTflatHasCallTable k
+    | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+
+  @[expose] public def bsslTblocksHasCallTable {rs : List Ty} :
+      {sig : List (List Ty)} → TBlocks rs sig → Bool
+    | _, .nil => false
+    | _, .cons b bs => bsslTflatHasCallTable b || bsslTblocksHasCallTable bs
+end
+
+mutual
+  @[expose] public def bsslTflatHasCallInd {rs : List Ty} : TFlat rs → Bool
+    | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+    | .call _ _ _ k _ | .callTable _ _ _ _ k => bsslTflatHasCallInd k
+    | .callInd _ _ _ _ => true
+    | .stackalloc _ _ _ b k => bsslTflatHasCallInd b || bsslTflatHasCallInd k
+    | .jnz _ t e => bsslTflatHasCallInd t || bsslTflatHasCallInd e
+    | .group bs k => bsslTblocksHasCallInd bs || bsslTflatHasCallInd k
+    | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+
+  @[expose] public def bsslTblocksHasCallInd {rs : List Ty} :
+      {sig : List (List Ty)} → TBlocks rs sig → Bool
+    | _, .nil => false
+    | _, .cons b bs => bsslTflatHasCallInd b || bsslTblocksHasCallInd bs
+end
+
+@[expose] public def bsslModNoCallTables (M : Module) : Bool :=
+  M.fns.all fun fn => !(bsslTflatHasCallTable (reifyFunc fn.body))
+
+@[expose] public def bsslModUsesCallInd (M : Module) : Bool :=
+  M.fns.any fun fn => bsslTflatHasCallInd (reifyFunc fn.body)
+
+public theorem bssl_lc_no_callTables :
+    bsslModNoCallTables bssl_lc_core_module = true ∧
+    bsslModNoCallTables bssl_lc_evp_module = true :=
+  ⟨by t_kernel_rfl, by t_kernel_rfl⟩
+
+public theorem bssl_lc_uses_callInd :
+    bsslModUsesCallInd bssl_lc_evp_module = true := by
+  t_kernel_rfl
+
+public theorem bssl_lc_has_relocs :
+    bssl_lc_evp_module.rodata.any RodataDef.hasRelocs = true :=
+  bssl_lc_evp_rodata_hasRelocs
+
+#assert_std3 bssl_lc_no_callTables
+#assert_std3 bssl_lc_uses_callInd
+#assert_std3 bssl_lc_has_relocs
+
+end
+
+end LeanQbe.T.Examples.BoringSsl.LibCrypto
